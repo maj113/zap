@@ -1,0 +1,23 @@
+//===------------------------------------- --------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+///
+/// Definitions for ELF files.
+///
+//===----------------------------------------------------------------------===//
+
+#ifdef ELF_MACHINE
+// ELF_MACHINE(EM_name, number, arch name, GNU name)
+// Only the machines Zap generates code for. The registered list is at
+// https://gabi.xinuos.com/elf/a-emachine.html.
+ELF_MACHINE(EM_NONE,            0, "None", "None") // No machine
+ELF_MACHINE(EM_386,             3, "386", "Intel 80386") // Intel 386
+ELF_MACHINE(EM_IAMCU,           6, "iamcu", "EM_IAMCU") // Intel MCU
+ELF_MACHINE(EM_X86_64,         62, "x86_64", "Advanced Micro Devices X86-64")
+ELF_MACHINE(EM_AARCH64,       183, "aarch64", "AArch64")
+#undef ELF_MACHINE
+#endif

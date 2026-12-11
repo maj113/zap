@@ -1,0 +1,379 @@
+//===- SplitModule.cpp - Split a module into partitions -------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file defines the function llvm::SplitModule, which splits a module
+// into multiple linkable partitions. It can be used to implement parallel code
+// generation for link-time optimization.
+//
+//===----------------------------------------------------------------------===//
+
+#include "llvm/Transforms/Utils/SplitModule.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/EquivalenceClasses.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringRef.h"
+#include "llvm/IR/Comdat.h"
+#include "llvm/IR/Constant.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalAlias.h"
+#include "llvm/IR/GlobalObject.h"
+#include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Instruction.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/User.h"
+#include "llvm/IR/Value.h"
+#include "llvm/Support/Casting.h"
+#include "llvm/Support/Debug.h"
+#include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MD5.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/ValueMapper.h"
+#include <cassert>
+#include <iterator>
+#include <memory>
+#include <queue>
+#include <utility>
+#include <vector>
+
+using namespace llvm;
+
+#define DEBUG_TYPE "split-module"
+
+namespace {
+
+using ClusterMapType = EquivalenceClasses<const GlobalValue *>;
+using ComdatMembersType = DenseMap<const Comdat *, const GlobalValue *>;
+using ClusterIDMapType = DenseMap<const GlobalValue *, unsigned>;
+
+bool compareClusters(const std::pair<unsigned, unsigned> &A,
+                     const std::pair<unsigned, unsigned> &B) {
+  if (A.second || B.second)
+    return A.second > B.second;
+  return A.first > B.first;
+}
+
+using BalancingQueueType =
+    std::priority_queue<std::pair<unsigned, unsigned>,
+                        std::vector<std::pair<unsigned, unsigned>>,
+                        decltype(compareClusters) *>;
+
+} // end anonymous namespace
+
+static void addNonConstUser(ClusterMapType &GVtoClusterMap,
+                            const GlobalValue *GV, const User *U) {
+  assert((!isa<Constant>(U) || isa<GlobalValue>(U)) && "Bad user");
+
+  if (const Instruction *I = dyn_cast<Instruction>(U)) {
+    const GlobalValue *F = I->getParent()->getParent();
+    GVtoClusterMap.unionSets(GV, F);
+  } else if (const GlobalValue *GVU = dyn_cast<GlobalValue>(U)) {
+    GVtoClusterMap.unionSets(GV, GVU);
+  } else {
+    llvm_unreachable("Underimplemented use case");
+  }
+}
+
+// Adds all GlobalValue users of V to the same cluster as GV.
+static void addAllGlobalValueUsers(ClusterMapType &GVtoClusterMap,
+                                   const GlobalValue *GV, const Value *V) {
+  for (const auto *U : V->users()) {
+    SmallVector<const User *, 4> Worklist;
+    Worklist.push_back(U);
+    while (!Worklist.empty()) {
+      const User *UU = Worklist.pop_back_val();
+      // For each constant that is not a GV (a pure const) recurse.
+      if (isa<Constant>(UU) && !isa<GlobalValue>(UU)) {
+        Worklist.append(UU->user_begin(), UU->user_end());
+        continue;
+      }
+      addNonConstUser(GVtoClusterMap, GV, UU);
+    }
+  }
+}
+
+static const GlobalObject *getGVPartitioningRoot(const GlobalValue *GV) {
+  const GlobalObject *GO = GV->getAliaseeObject();
+  if (const auto *GI = dyn_cast_or_null<GlobalIFunc>(GO))
+    GO = GI->getResolverFunction();
+  return GO;
+}
+
+// Find partitions for module in the way that no locals need to be
+// globalized.
+// Try to balance pack those partitions into N files since this roughly equals
+// thread balancing for the backend codegen step.
+static void findPartitions(Module &M, ClusterIDMapType &ClusterIDMap,
+                           unsigned N) {
+  // At this point module should have the proper mix of globals and locals.
+  // As we attempt to partition this module, we must not change any
+  // locals to globals.
+  LLVM_DEBUG(dbgs() << "Partition module with (" << M.size()
+                    << ") functions\n");
+  ClusterMapType GVtoClusterMap;
+  ComdatMembersType ComdatMembers;
+
+  auto recordGVSet = [&GVtoClusterMap, &ComdatMembers](GlobalValue &GV) {
+    if (GV.isDeclaration())
+      return;
+
+    GV.nameUnnamed();
+
+    // Comdat groups must not be partitioned. For comdat groups that contain
+    // locals, record all their members here so we can keep them together.
+    // Comdat groups that only contain external globals are already handled by
+    // the MD5-based partitioning.
+    if (const Comdat *C = GV.getComdat()) {
+      auto &Member = ComdatMembers[C];
+      if (Member)
+        GVtoClusterMap.unionSets(Member, &GV);
+      else
+        Member = &GV;
+    }
+
+    // Aliases should not be separated from their aliasees and ifuncs should
+    // not be separated from their resolvers regardless of linkage.
+    if (const GlobalObject *Root = getGVPartitioningRoot(&GV))
+      if (&GV != Root)
+        GVtoClusterMap.unionSets(&GV, Root);
+
+    if (const Function *F = dyn_cast<Function>(&GV)) {
+      for (const BasicBlock &BB : *F) {
+        BlockAddress *BA = BlockAddress::lookup(&BB);
+        if (!BA || !BA->isConstantUsed())
+          continue;
+        addAllGlobalValueUsers(GVtoClusterMap, F, BA);
+      }
+    }
+
+    if (GV.hasLocalLinkage())
+      addAllGlobalValueUsers(GVtoClusterMap, &GV, &GV);
+  };
+
+  llvm::for_each(M.functions(), recordGVSet);
+  llvm::for_each(M.globals(), recordGVSet);
+  llvm::for_each(M.aliases(), recordGVSet);
+  llvm::for_each(M.ifuncs(), recordGVSet);
+
+  // Assigned all GVs to merged clusters while balancing number of objects in
+  // each.
+  BalancingQueueType BalancingQueue(compareClusters);
+  // Pre-populate priority queue with N slot blanks.
+  for (unsigned i = 0; i < N; ++i)
+    BalancingQueue.push(std::make_pair(i, 0));
+
+  SmallPtrSet<const GlobalValue *, 32> Visited;
+
+  // To guarantee determinism, we have to sort SCC according to size.
+  // When size is the same, use leader's name.
+  for (const auto &C : GVtoClusterMap) {
+    if (!C->isLeader())
+      continue;
+
+    unsigned CurrentClusterID = BalancingQueue.top().first;
+    unsigned CurrentClusterSize = BalancingQueue.top().second;
+    BalancingQueue.pop();
+
+    LLVM_DEBUG(dbgs() << "Root[" << CurrentClusterID << "] cluster_size("
+                      << std::distance(GVtoClusterMap.member_begin(*C),
+                                       GVtoClusterMap.member_end())
+                      << ") ----> " << C->getData()->getName() << "\n");
+
+    for (ClusterMapType::member_iterator MI = GVtoClusterMap.findLeader(*C);
+         MI != GVtoClusterMap.member_end(); ++MI) {
+      if (!Visited.insert(*MI).second)
+        continue;
+      LLVM_DEBUG(dbgs() << "----> " << (*MI)->getName()
+                        << ((*MI)->hasLocalLinkage() ? " l " : " e ") << "\n");
+      Visited.insert(*MI);
+      ClusterIDMap[*MI] = CurrentClusterID;
+      CurrentClusterSize++;
+    }
+    // Add this set size to the number of entries in this cluster.
+    BalancingQueue.push(std::make_pair(CurrentClusterID, CurrentClusterSize));
+  }
+}
+
+// Returns the partition (0-based) of N that GV is assigned to by name hash.
+static unsigned getHashPartition(const GlobalValue *GV, unsigned N) {
+  if (const GlobalObject *Root = getGVPartitioningRoot(GV))
+    GV = Root;
+
+  StringRef Name;
+  if (const Comdat *C = GV->getComdat())
+    Name = C->getName();
+  else
+    Name = GV->getName();
+
+  // Partition by MD5 hash. We only need a few bits for evenness as the number
+  // of partitions will generally be in the 1-2 figure range; the low 16 bits
+  // are enough.
+  MD5 H;
+  MD5::MD5Result R;
+  H.update(Name);
+  H.final(R);
+  return (R[0] | (R[1] << 8)) % N;
+}
+
+// Returns the partition (0-based) of N that GV should be in.
+static unsigned getPartition(const GlobalValue *GV,
+                             const ClusterIDMapType &ClusterIDMap, unsigned N) {
+  if (auto It = ClusterIDMap.find(GV); It != ClusterIDMap.end())
+    return It->second;
+  return getHashPartition(GV, N);
+}
+
+// Returns whether C is plain data: it references no global value, block
+// address or other symbol, so it means the same thing in every partition.
+static bool isPlainData(const Constant *C,
+                        SmallPtrSetImpl<const Constant *> &Visited) {
+  if (isa<ConstantData>(C))
+    return true;
+  if (!isa<ConstantAggregate>(C) && !isa<ConstantExpr>(C))
+    return false;
+  if (!Visited.insert(C).second)
+    return true;
+  for (const Use &Op : C->operands())
+    if (!isPlainData(cast<Constant>(Op), Visited))
+      return false;
+  return true;
+}
+
+// Returns whether partitions that read GV but do not own it can be given an
+// available_externally copy of it. The copy is not emitted, so references
+// still resolve to the single definition in the owning partition, but codegen
+// there can fold reads of the initializer (e.g. a memcpy from a string literal
+// becomes immediate stores), as it could before the module was split.
+static bool isCopyableConstant(const GlobalVariable &GV) {
+  if (!GV.isConstant() || !GV.hasDefinitiveInitializer() ||
+      GV.hasLocalLinkage() || GV.isThreadLocal() ||
+      GV.getName().starts_with("llvm."))
+    return false;
+  SmallPtrSet<const Constant *, 8> Visited;
+  return isPlainData(GV.getInitializer(), Visited);
+}
+
+// Collects, for each partition, the copyable constant globals that functions
+// in the partition read but that are defined in another partition.
+static void findConstantCopies(
+    Module &M, const ClusterIDMapType &ClusterIDMap, unsigned N,
+    SmallVectorImpl<SmallVector<GlobalVariable *, 0>> &ConstantCopies) {
+  DenseMap<const Function *, unsigned> FunctionPartitions;
+  SmallVector<unsigned, 4> Readers;
+  SmallVector<const User *, 4> Worklist;
+  for (GlobalVariable &GV : M.globals()) {
+    if (!isCopyableConstant(GV))
+      continue;
+    unsigned Owner = getPartition(&GV, ClusterIDMap, N);
+    Readers.clear();
+    Worklist.assign(GV.user_begin(), GV.user_end());
+    while (!Worklist.empty()) {
+      const User *U = Worklist.pop_back_val();
+      if (isa<Constant>(U) && !isa<GlobalValue>(U)) {
+        Worklist.append(U->user_begin(), U->user_end());
+        continue;
+      }
+      const auto *I = dyn_cast<Instruction>(U);
+      if (!I)
+        continue;
+      const Function *F = I->getFunction();
+      auto [It, Inserted] = FunctionPartitions.try_emplace(F);
+      if (Inserted)
+        It->second = getPartition(F, ClusterIDMap, N);
+      if (It->second != Owner)
+        Readers.push_back(It->second);
+    }
+    llvm::sort(Readers);
+    Readers.erase(llvm::unique(Readers), Readers.end());
+    for (unsigned P : Readers)
+      ConstantCopies[P].push_back(&GV);
+  }
+}
+
+void llvm::SplitModule(
+    Module &M, unsigned N,
+    function_ref<void(std::unique_ptr<Module> MPart)> ModuleCallback,
+    bool PreserveLocals, bool RoundRobin) {
+  if (!PreserveLocals) {
+    for (Function &F : M)
+      F.externalize();
+    for (GlobalVariable &GV : M.globals())
+      GV.externalize();
+    for (GlobalAlias &GA : M.aliases())
+      GA.externalize();
+    for (GlobalIFunc &GIF : M.ifuncs())
+      GIF.externalize();
+  }
+
+  // This performs splitting without a need for externalization, which might not
+  // always be possible.
+  ClusterIDMapType ClusterIDMap;
+  findPartitions(M, ClusterIDMap, N);
+
+  // Find functions not mapped to modules in ClusterIDMap and count functions
+  // per module. Map unmapped functions using round-robin so that they skip
+  // being distributed by getHashPartition() based on function name hashes
+  // below. This provides better uniformity of distribution of functions to
+  // modules in some cases - for example when the number of functions equals
+  // to N.
+  if (RoundRobin) {
+    DenseMap<unsigned, unsigned> ModuleFunctionCount;
+    SmallVector<const GlobalValue *> UnmappedFunctions;
+    for (const auto &F : M.functions()) {
+      if (F.isDeclaration() ||
+          F.getLinkage() != GlobalValue::LinkageTypes::ExternalLinkage)
+        continue;
+      auto It = ClusterIDMap.find(&F);
+      if (It == ClusterIDMap.end())
+        UnmappedFunctions.push_back(&F);
+      else
+        ++ModuleFunctionCount[It->second];
+    }
+    BalancingQueueType BalancingQueue(compareClusters);
+    for (unsigned I = 0; I < N; ++I) {
+      if (auto It = ModuleFunctionCount.find(I);
+          It != ModuleFunctionCount.end())
+        BalancingQueue.push(*It);
+      else
+        BalancingQueue.push({I, 0});
+    }
+    for (const auto *const F : UnmappedFunctions) {
+      const unsigned I = BalancingQueue.top().first;
+      const unsigned Count = BalancingQueue.top().second;
+      BalancingQueue.pop();
+      ClusterIDMap.insert({F, I});
+      BalancingQueue.push({I, Count + 1});
+    }
+  }
+
+  SmallVector<SmallVector<GlobalVariable *, 0>> ConstantCopies(N);
+  findConstantCopies(M, ClusterIDMap, N, ConstantCopies);
+
+  // FIXME: We should be able to reuse M as the last partition instead of
+  // cloning it. Note that the callers at the moment expect the module to
+  // be preserved, so will need some adjustments as well.
+  for (unsigned I = 0; I < N; ++I) {
+    ValueToValueMapTy VMap;
+    std::unique_ptr<Module> MPart(
+        CloneModule(M, VMap, [&](const GlobalValue *GV) {
+          return getPartition(GV, ClusterIDMap, N) == I;
+        }));
+    // The initializers are plain data, so they need no remapping.
+    for (GlobalVariable *GV : ConstantCopies[I]) {
+      auto *Copy = cast<GlobalVariable>(VMap[GV]);
+      Copy->setInitializer(GV->getInitializer());
+      Copy->setLinkage(GlobalValue::AvailableExternallyLinkage);
+    }
+    if (I != 0)
+      MPart->removeModuleInlineAsm();
+    ModuleCallback(std::move(MPart));
+  }
+}
