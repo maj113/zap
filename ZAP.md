@@ -3,22 +3,106 @@
 Zap is a performance-first hard fork of LLVM: a C and C++ toolchain for x86-64 and AArch64 on PE/COFF,
 ELF and Mach-O (Windows and Linux first, Darwin kept). LLVM is the donor, not the authority: no LLVM
 API, ABI, IR or bitcode compatibility is kept. This file is the retention whitelist: every directory
-and library that stays has one line saying why. Anything not listed here is to be deleted.
+and library that stays has a line saying why. Anything not listed here is to be deleted.
 
 Source: the llvm-pe fork at toolchain-2026.12.09.1 (8473b96175), including its the reference app patches.
+Phase 1 (static elimination, no builds) is complete; nothing in this tree has been compiled since
+the fork point.
 
 ## Checks
 
-- `python utils/zap/closure.py [--owner SLICE] [--rev REV]`: the include and reference closure. It
-  reports every `#include`, TableGen `include`, CMake path, module, command, target, library and
-  LLVM component reference, and every pass, target or lld-driver registration that the fork point
-  (8473b96175) could resolve and the checked tree cannot. Output is grouped by owning slice. A
-  Phase 1 tree must report nothing.
+- `python utils/zap/closure.py [--owner SLICE] [--rev REV] [--all]`: the include and reference
+  closure. It reports every `#include`, TableGen `include`, CMake path, module, command, target,
+  library and LLVM component reference, and every pass initializer, pass-registry class, target
+  initializer or lld driver registration that the fork point (8473b96175) could resolve and the
+  checked tree cannot. Output is grouped by owning slice; exit status 1 if anything dangles. zap/main
+  reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
+
+## Size
+
+| Tree | Files | Lines |
+|---|---:|---:|
+| Fork point 8473b96175 | 190,253 | 51,453,930 |
+| After the project removal 136f6a942c | 140,107 | 43,100,915 |
+| zap/main after Phase 1 | 5,193 | 3,758,050 |
+
+Per project (fork point → zap/main):
+
+| Project | Files before | Lines before | Files after | Lines after |
+|---|---:|---:|---:|---:|
+| llvm | 84,266 | 30,904,098 | 3,215 | 2,202,452 |
+| clang | 36,384 | 7,962,724 | 1,465 | 1,443,411 |
+| lld | 4,215 | 362,163 | 196 | 83,212 |
+| compiler-rt | 5,063 | 686,027 | 287 | 26,127 |
+| top level, cmake, runtimes, third-party, utils | 1,039 | 341,398 | 30 | 2,848 |
+| libc, mlir, libcxx, libcxxabi, libunwind, lldb, clang-tools-extra, flang, flang-rt, polly, bolt, openmp, offload, libclc, orc-rt, libsycl, llvm-libgcc, cross-project-tests, .github, .ci | 59,286 | 11,197,520 | 0 | 0 |
+
+Retained source directories (fork point → zap/main; tests, docs and the like are 0 afterwards):
+
+| Directory | Files before | Lines before | Files after | Lines after |
+|---|---:|---:|---:|---:|
+| llvm/lib/Target | 2,815 | 2,003,432 | 364 | 526,692 |
+| llvm/include/llvm | 2,363 | 666,953 | 1,372 | 452,025 |
+| llvm/lib/Transforms | 400 | 467,762 | 246 | 330,431 |
+| clang/lib/Sema | 98 | 344,026 | 83 | 336,357 |
+| llvm/lib/CodeGen | 373 | 399,060 | 281 | 317,183 |
+| clang/include/clang | 993 | 433,702 | 561 | 315,907 |
+| clang/lib/AST | 160 | 203,900 | 158 | 203,742 |
+| clang/lib/CodeGen | 151 | 215,585 | 114 | 189,135 |
+| llvm/lib/Support | 243 | 141,045 | 206 | 131,653 |
+| clang/lib/Headers | 304 | 198,494 | 255 | 125,690 |
+| llvm/lib/Analysis | 137 | 112,674 | 86 | 96,062 |
+| llvm/lib/IR | 94 | 84,874 | 88 | 81,393 |
+| llvm/utils/TableGen | 147 | 82,675 | 109 | 62,057 |
+| clang/lib/Parse | 20 | 50,599 | 20 | 50,491 |
+| llvm/lib/MC | 100 | 54,033 | 69 | 43,765 |
+| clang/lib/Serialization | 22 | 43,688 | 22 | 43,629 |
+| clang/lib/Driver | 142 | 70,283 | 35 | 34,440 |
+| lld/ELF (with Arch) | 72 | 52,910 | 55 | 34,833 |
+| clang/lib/Lex | 29 | 32,511 | 29 | 32,511 |
+| llvm/lib/DebugInfo | 246 | 66,579 | 101 | 25,366 |
+| clang/lib/Frontend | 43 | 40,812 | 30 | 24,467 |
+| lld/MachO (with Arch) | 63 | 24,867 | 63 | 24,774 |
+| clang/lib/Analysis | 85 | 45,529 | 31 | 22,531 |
+| llvm/lib/Frontend | 29 | 23,174 | 26 | 21,084 |
+| clang/utils/TableGen | 28 | 24,936 | 22 | 21,054 |
+| clang/lib/Basic | 103 | 35,908 | 54 | 20,605 |
+| lld/COFF | 40 | 22,463 | 38 | 20,331 |
+| llvm/lib/Object | 40 | 27,611 | 28 | 17,609 |
+| llvm/lib/Bitcode | 21 | 21,553 | 20 | 17,199 |
+| compiler-rt/lib/builtins | 554 | 43,937 | 245 | 16,943 |
+| llvm/include/llvm-c | 32 | 13,296 | 30 | 12,971 |
+| llvm/lib/TableGen | 17 | 11,929 | 17 | 11,929 |
+| clang/include/clang-c | 13 | 9,074 | 9 | 8,185 |
+| clang/lib/APINotes | 7 | 6,886 | 7 | 6,886 |
+| llvm/lib/TargetParser | 22 | 12,085 | 10 | 5,964 |
+| llvm/lib/Demangle | 7 | 5,939 | 7 | 5,939 |
+| llvm/lib/TextAPI | 20 | 5,072 | 20 | 5,072 |
+| compiler-rt/lib/profile | 31 | 9,038 | 22 | 4,980 |
+| llvm/lib/ProfileData | 27 | 18,005 | 7 | 4,713 |
+| llvm/lib/ABI | 11 | 3,435 | 8 | 2,984 |
+| llvm/tools (llvm-ar, llvm-profdata, llvm-driver) | 730 | 187,726 | 7 | 3,103 |
+| llvm/lib/Remarks | 14 | 2,552 | 14 | 2,552 |
+| clang/lib/CodeGenUtils | 13 | 2,526 | 13 | 2,526 |
+| llvm/lib/Linker | 4 | 2,389 | 4 | 2,389 |
+| clang/lib/Edit | 4 | 2,084 | 4 | 2,084 |
+| llvm/lib/BinaryFormat | 15 | 4,184 | 8 | 2,021 |
+| llvm/lib/Passes | 12 | 10,459 | 9 | 1,955 |
+| clang/tools/driver | 6 | 2,050 | 5 | 1,683 |
+| llvm/lib/Option | 6 | 1,669 | 6 | 1,669 |
+| lld/include, lld/Common, lld/tools, lld/cmake | 40 | 3,310 | 34 | 2,778 |
+| llvm/lib/LTO | 7 | 6,145 | 3 | 1,018 |
+| llvm/cmake (all) | 55 | 12,684 | 39 | 9,839 |
+| other retained llvm/lib libraries (ToolDrivers, WindowsDriver, WindowsManifest, Bitstream, IRReader, CodeGenTypes, IRPrinter) | 21 | 3,509 | 18 | 2,997 |
+
+Every removed library of llvm/lib: ExecutionEngine (203 files / 66,494 lines), DWARFLinker, ObjectYAML,
+AsmParser, ObjCopy, CAS, MCA, SandboxIR, FileCheck, XRay, FuzzMutate, CGData, DWP, InterfaceStub,
+HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fuzzer.
 
 ## Retained tree
 
-### Top level
+### Top level and build (ZapCore)
 
 | Path | Why |
 |---|---|
@@ -26,80 +110,103 @@ Source: the llvm-pe fork at toolchain-2026.12.09.1 (8473b96175), including its t
 | `README.md`, `ZAP.md` | What Zap is; this whitelist. |
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
 | `cmake/Modules` | Shared CMake helpers (version, policies, toolchain dirs, compiler-rt lookup) used by llvm, clang, lld, compiler-rt and runtimes. |
-| `runtimes` | The bootstrapping build that compiles compiler-rt per target triple (`LLVM_RUNTIME_TARGETS`, `LLVM_BUILTIN_TARGETS`), so one build produces the x86-64 and AArch64 builtins and profile runtimes. |
+| `runtimes`, `llvm/runtimes` | The bootstrapping build that compiles compiler-rt per target triple, so one build produces the x86-64 and AArch64 builtins and profile runtimes. Cut to compiler-rt only. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
 | `utils/zap` | `closure.py` and `size.py`. |
-
-### llvm (build system and tools)
-
-| Path | Why |
-|---|---|
-| `llvm/CMakeLists.txt`, `llvm/cmake` | The build: projects clang and lld, runtime compiler-rt, targets X86 and AArch64. |
+| `llvm/CMakeLists.txt`, `llvm/cmake` | The build: projects clang and lld, runtime compiler-rt, targets X86 and AArch64. Options for deleted features, tests, docs, bindings, plugins, the libLLVM/LLVM-C dylibs, llvm-config, module maps and MLGO are gone. |
 | `llvm/include/llvm/Config` | Generated configuration headers (`config.h`, `llvm-config.h`, `Targets.def`, ...). |
-| `llvm/runtimes` | Hands compiler-rt to the `runtimes` bootstrapping build. |
-| `llvm/tools/llvm-ar` | The archiver (`ar`, `ranlib`, `lib` modes): writes symbol tables for bitcode archives (full LTO). the reference app's build runs `llvm-ar` (ELF) and `llvm-lib` (COFF, including `/DEF` import libraries). |
-| `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Instrumentation profiles only. |
+| `llvm/tools/llvm-ar` | The archiver (`ar`, `ranlib`, `lib` modes): symbol tables for bitcode archives (full LTO). the reference app's build runs `llvm-ar` (ELF) and `llvm-lib` (COFF, including `/DEF` import libraries). The dlltool mode is gone. |
+| `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Instrumentation profiles only (ZapMiddle cut it). |
 | `llvm/tools/llvm-driver` | Optional multicall binary (`LLVM_TOOL_LLVM_DRIVER_BUILD`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
-| `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. |
+| `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. Emitters of deleted targets and features are gone. |
+| `clang/utils/TableGen` | `clang-tblgen`: generates clang's attribute, diagnostic, builtin and option tables (ZapClang kept it for the same reason). |
 
-### llvm/lib and llvm/include/llvm (ZapCore's libraries)
+### llvm/lib and llvm/include/llvm libraries owned by ZapCore
 
 | Library | Why |
 |---|---|
-| `ADT` | Core containers and algorithms used everywhere. |
-| `Support` | Platform layer and utilities used everywhere (see Support below). |
-| `Demangle` | Symbol demangling in lld diagnostics and maps, DebugInfo, clang's `-Wl` diagnostics. |
+| `ADT` | Core containers and algorithms used everywhere. Unused headers deleted (DeltaAlgorithm, DynamicAPInt, ConcurrentHashtable, IntervalTree, TrieRawHashMap, RewriteRope/Buffer, ...). |
+| `Support` | Platform layer and utilities (see the Support section). |
+| `Demangle` | Symbol demangling in lld diagnostics and maps, DebugInfo, clang diagnostics. |
 | `Option` | Command-line option tables of the clang and lld drivers. |
 | `TableGen` | The TableGen library behind `llvm-tblgen` and `clang-tblgen`. |
-| `BinaryFormat` (format-neutral parts: `Dwarf`, `MsgPack`, `Magic`) | DWARF constants for debug-info emission, file-type detection. |
+| `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `SFrame`, `Swift`, `DXContainer`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). DXContainer stays only for clang's HLSL and Swift for Mach-O reflection sections, both Phase 2. |
 | `Frontend/Driver` | `CodeGenOptions` helpers shared by clang's backend setup. |
-| `Frontend/Atomic` | Atomic lowering helpers used by clang CodeGen. |
 | `Frontend/Debug` | Debug-info option enums shared by the clang driver and frontend. |
-| `Frontend/Directive`, `Frontend/OpenMP` | Open item: clang still uses the OpenMP directive tables (OMP.td) in Basic/AST/Sema; they go when ZapClang removes OpenMP. |
-| `Frontend/OpenACC`, `Frontend/HLSL`, `Frontend/Offloading` | Open item: go when clang's OpenACC, HLSL and CUDA/HIP offloading users are removed. |
+| `Frontend/OpenMP`, `Frontend/Directive`, `Frontend/Atomic` | clang's OpenMP implementation (OMP.td tables in Basic/AST/Parse/Sema/Serialization, OMPIRBuilder in CodeGen); goes with the Phase 2 removal of OpenMP from clang. |
+| `Frontend/OpenACC` | ACC.td directive tables used by clang's OpenACC Sema; Phase 2 with OpenACC. |
+| `Frontend/HLSL` | HLSL resources, root signatures and semantic signatures used by clang's HLSL AST, Parse, Sema and CodeGen; Phase 2 with HLSL. Root-signature metadata is deleted. |
+| `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
 | `ToolDrivers/llvm-lib` | `lld-link /lib` and `llvm-lib`: the COFF librarian. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
 | `WindowsManifest` | Manifest merging in lld-link (`/manifest:embed`). |
 | `WindowsResource` (headers) | `.res` to COFF conversion in lld-link. |
 | `ABI` | The ABI lowering library used by clang CodeGen (X86 and AArch64 only). |
-| `Remarks`, `Plugins`, `Extensions` | Open items: go once the remark-file, pass-plugin and static-extension users in IR, LTO, CodeGen, clang and lld are cut. |
+| `Remarks` | Still used by the IR remark streamer (`LLVMRemarkStreamer`, LLVMContext) and clang's `-Rpass` plumbing; remark files are gone from clang, LTO and lld. Phase 2: fold the in-memory remark diagnostics into IR and delete the library. |
 
 ### Support
 
-Support keeps the platform layer and the utilities that the retained compiler, linker and archiver
-call. Removed so far: the libc-backed `exp` in APFloat (and with it all of libc), Mustache,
-PluginLoader, SourceMgrDiagnosticVerifier, SystemUtils, raw_socket_stream, raw_sha1_ostream,
-HashingOutputBackend, ErrorExtras, MSVCErrorWorkarounds, the Solaris header hack. The per-file
-retained list is in the Support section of the Phase 1 report; it is recomputed after every slice
-merge (a header stays only while a retained file outside Support names it).
+Support keeps the platform layer (`Path`, `Process`, `Program`, `Memory`, `Signals`, `Threading`,
+`DynamicLibrary`, `Unix/` and `Windows/`), the numeric core (`APInt`, `APFloat`, `APFixedPoint`,
+`APSInt`, `KnownBits`, `KnownFPClass`, `DivisionByConstantInfo`, `ScaledNumber`, `BlockFrequency`,
+`BranchProbability`, `InstructionCost`), memory and containers (`Allocator`, `MemAlloc`,
+`StringMap`, `SmallVector`, `SmallPtrSet`, `DenseMap`, `FoldingSet`, `IntEqClasses`,
+`IntervalMap`, `StringSaver`), text and streams (`raw_ostream`, `FormattedStream`,
+`FormatVariadic`, `NativeFormatting`, `Twine`, `StringRef`, `StringExtras`, `ConvertUTF`,
+`Unicode*`, `Regex` and the regex engine, `GlobPattern`, `SpecialCaseList`, `SourceMgr`,
+`WithColor`, `ScopedPrinter`, `LineIterator`), files and buffers (`MemoryBuffer`,
+`FileOutputBuffer`, `ToolOutputFile`, `VirtualFileSystem`, `VirtualOutput*`, `FileCollector`,
+`TarWriter` for `--reproduce`, `LockFileManager` for PCH/module caches, `FileUtilities`,
+`Compression`), hashing and checksums (`xxhash`, `BLAKE3` for lld build IDs and CodeView type
+hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and writers
+(`DataExtractor`, `BinaryStream*`, `LEB128`), parallelism (`Parallel`, `ThreadPool`, `Jobserver`,
+`RWMutex`, `ExponentialBackoff`), crash and error handling (`Error`, `ErrorHandling`,
+`CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
+format helpers that the two targets and three formats use (`AArch64AttributeParser`,
+`AArch64BuildAttributes`, `ARMBuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
+`Win64EH`, `DXILABI` for clang HLSL), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
+`PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
+Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
+infrastructure that the retained passes still call (`Statistic`, `DebugCounter`, `Debug`, `Timer`,
+`TimeProfiler`, `GraphWriter`, `Signposts`, `ManagedStatic`), and allocator options (`rpmalloc`).
+A Support header stays only while a retained file outside Support names it;
+`android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
+
+Removed from Support and ADT in Phase 1: libc (APFloat's `exp`), Mustache, PluginLoader,
+SourceMgrDiagnosticVerifier, SystemUtils, raw_socket_stream, raw_sha1_ostream, raw_os_ostream,
+HashingOutputBackend, ErrorExtras, MSVCErrorWorkarounds, CachePruning and the LTO file cache, the
+attribute and metadata support of deleted targets (ARM attribute parser, ARM EHABI/WinEH, AMDGPU,
+AMDHSA, CSKY, Hexagon, MIPS, MSP430, RISC-V, SPIR-V, z/OS), BCD, CHERI capabilities,
+CodeGenCoverage, DebugLog, the Solaris and z/OS header hacks, LSP, ThreadSafeAllocator, the Z3
+solver wrapper, and 19 unused ADT headers.
 
 ### Other slices
 
-The slices own and justify their directories; their lines are merged here as they hand over.
+Each slice's report lists its retained files with reasons; the summaries:
 
-| Path | Owner | Why |
-|---|---|---|
-| `llvm/lib/{IR,AsmParser,IRReader,IRPrinter,Bitcode,Bitstream,Analysis,Transforms,Passes,LTO,Linker,ProfileData,SandboxIR,CGData}` | ZapMiddle | The IR and its optimiser; bitcode for LTO; PGO profile reading. |
-| `llvm/lib/{CodeGen,CodeGenTypes,MC,DebugInfo}` | ZapCodegen | Instruction selection, register allocation, the integrated assembler and object writers, DWARF and CodeView. |
-| `llvm/lib/{Target/X86,Target/AArch64,TargetParser,Object}` | ZapTargets | The two targets, triples and CPU tables, object-file reading for the linker and LTO. |
-| `clang` | ZapClang | The C and C++ frontend and the clang driver. |
-| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three object formats. |
-| `compiler-rt/lib/{builtins,profile}` | ZapLld | Compiler builtins for x86-64 and AArch64; the PGO instrumentation runtime. |
+| Path | Owner | Why | Report |
+|---|---|---|---|
+| `llvm/lib/{IR,Analysis,Transforms,Passes,Bitcode,Bitstream,IRReader,IRPrinter,LTO,Linker,ProfileData}` | ZapMiddle | The IR, the default optimisation pipelines, bitcode for full LTO, instrumentation PGO. ThinLTO, the summary index, sanitizers, sample and memory profiles, SandboxIR, CGData, ObjC ARC and the textual IR parser are gone. | `android/ZapMiddle.md` |
+| `llvm/lib/{CodeGen,CodeGenTypes,MC,DebugInfo}` | ZapCodegen | SelectionDAG/FastISel, the schedulers, Greedy and Fast RA, the integrated assembler and object writers, DWARF and CodeView, the fork's IPRA/outliner/prolog features. GlobalISel, MIR, MCA, disassemblers, pipelining, GSYM, LogicalView, Symbolize and PDB DIA are gone. | `android/ZapCodegen.md` |
+| `llvm/lib/{Target/X86,Target/AArch64,TargetParser,Object}` | ZapTargets | The two targets, triples and CPU tables, object reading for the linker and LTO (COFF, ELF, Mach-O). | `android/ZapTargets.md` |
+| `clang` | ZapClang | The C and C++ frontend (with PCH/modules via Serialization) and the clang driver. Tools, StaticAnalyzer, Tooling, Format, Index, Interpreter, CIR, ASTMatchers and the other libraries are gone. | `android/ZapClang.md` |
+| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW and the other ELF targets are gone. | `android/ZapLld.md` |
+| `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants); the PGO instrumentation runtime. | `android/ZapLld.md` |
 
-## Removed
+## Removed (by category)
 
 | What | Why |
 |---|---|
 | libcxx, libcxxabi, libunwind, lldb, mlir, flang, flang-rt, polly, bolt, clang-tools-extra, libclc, offload, openmp, cross-project-tests, orc-rt, libsycl, llvm-libgcc, utils, .ci | Not part of a C/C++ toolchain for Zap's targets (first commit). |
-| libc | Its only user was `llvm::exp(APFloat)`, which had no callers. |
-| llvm/test, llvm/unittests, llvm/docs, llvm/examples, llvm/benchmarks, llvm/bindings, llvm/utils (but TableGen), llvm/projects | Tests, docs and tooling; Zap gets its own test infrastructure later. |
-| llvm/tools (but llvm-ar, llvm-profdata, llvm-driver) | Developer, JIT and binutils tools. |
-| ExecutionEngine (JIT, ORC, interpreter), CAS, Debuginfod, HTTP, XRay, FuzzMutate, Fuzzer, FileCheck, LineEditor, ObjCopy, DWARFLinker, DWP, InterfaceStub, Testing, Telemetry, ToolDrivers/llvm-dlltool | Served only deleted tools, projects or MinGW. |
+| libc | Its only user was `llvm::exp(APFloat)`, which had no callers; compiler-rt's libc-backed builtins went with it (ZapLld). |
+| llvm/test, llvm/unittests, llvm/docs, llvm/examples, llvm/benchmarks, llvm/bindings, llvm/utils (but TableGen), llvm/projects; the same in clang, lld and compiler-rt | Tests, docs and tooling; Zap gets its own test infrastructure later. |
+| llvm/tools (but llvm-ar, llvm-profdata, llvm-driver), clang/tools (but the driver), the lld flavor dispatcher | Developer, JIT and binutils tools. |
+| ExecutionEngine (JIT, ORC, interpreter), CAS, Debuginfod, HTTP, XRay, FuzzMutate, Fuzzer, FileCheck, LineEditor, ObjCopy, DWARFLinker, DWP, InterfaceStub, Testing, Telemetry, ToolDrivers/llvm-dlltool, Plugins, Extensions | Served only deleted tools, projects, MinGW or plugin loading. |
 | .github, CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md, .mailmap, .git-blame-ignore-revs, pyproject.toml, third-party/{benchmark,boost-math,unittest} | Upstream project infrastructure; test and libc dependencies. |
-| CMake: lit/unittest/example/fuzzer/benchmark functions, Sphinx, OCaml, Doxygen, coverage, FFI, libedit, libpfm, curl, httplib, Z3, JIT event listeners, telemetry, libLLVM/LLVM-C dylibs, llvm-config, module maps, LLVM libc linking, OnDisk CAS, non-compiler-rt runtimes | Build switches and probes for deleted code. |
-
-Sizes: see the before/after table at the end.
+| CMake: lit/unittest/example/fuzzer/benchmark functions, Sphinx, OCaml, Doxygen, coverage, FFI, libedit, libpfm, curl, httplib, Z3, JIT event listeners, telemetry, libLLVM/LLVM-C dylibs, llvm-config, module maps, LLVM libc linking, OnDisk CAS, pass plugins and executable symbol export, MLGO/TensorFlow, non-compiler-rt runtimes | Build switches and probes for deleted code. |
+| Targets other than X86 and AArch64; object formats other than COFF, ELF and Mach-O; OSes other than Windows, Linux, Android and Darwin (ZapTargets) | Out of scope. |
+| Languages and features of clang, the optimiser, codegen and lld listed in the slice reports | Out of scope or unused by the retained pipelines. |
 
 ## Phase 2 rules for Zap's own binaries (owner requirements)
 
@@ -124,10 +231,10 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 5. **Startup.** Cold and warm process start are measured against upstream clang and lld on every
    change.
 
-## Phase 2 blockers (static inspection of zap/main 5d3a8bb18f, no builds)
+## Phase 2 blockers (static inspection of zap/main after Phase 1; no builds)
 
 Counts are over the retained production sources (llvm/lib, llvm/include, clang/lib without
-Headers, clang/include, lld, llvm/tools, clang/tools: 4,656 files). Raw numbers:
+Headers, clang/include, lld, llvm/tools, clang/tools: 4,022 files). Raw numbers:
 `android/ZapCore-blockers-raw.txt`; script: `android/zapcore_blockers.py`.
 
 ### Windows imports outside ntdll/kernel32/kernelbase
@@ -143,7 +250,7 @@ delay-loads shell32 and ole32; `#pragma comment(lib)` adds advapi32, ole32, psap
 | shell32 | `SHGetKnownFolderPath`, `SHFileOperationW` | `Support/Windows/Path.inc` (`home_directory`, `user_config_directory`, recursive remove) | Environment (`USERPROFILE`, `LOCALAPPDATA`) from the PEB; own recursive delete. |
 | ole32 + uuid | `CoInitializeEx`, `CoCreateInstance`, `CoTaskMemFree` | `Support/Windows/COM.inc`, `Support/Windows/Path.inc`, `WindowsDriver/MSVCPaths.cpp` (Visual Studio Setup Configuration COM API, `<comdef.h>`) | Read the VS instance JSON under `%ProgramData%\Microsoft\VisualStudio\Packages\_Instances` directly; no COM. |
 | version | `GetFileVersionInfoW`, `VerQueryValueW` | `clang/lib/Driver/ToolChains/MSVC.cpp` (cl.exe version probe) | Parse the PE resource directly, or require `-fms-compatibility-version`. |
-| psapi | `GetProcessMemoryInfo`, `EnumProcessModules` | `Support/Windows/Program.inc` (child peak memory), `Windows/DynamicLibrary.inc` | `NtQueryInformationProcess`; DynamicLibrary goes with plugins. |
+| psapi | `GetProcessMemoryInfo`, `EnumProcessModules` | `Support/Windows/Program.inc` (child peak memory), `Windows/DynamicLibrary.inc` | `NtQueryInformationProcess`; DynamicLibrary's last user is X86's load-value-injection hardening plugin hook. |
 | dbghelp | `SymInitialize`, `StackWalk64`, `MiniDumpWriteDump` (LoadLibrary at crash time) | `Support/Windows/Signals.inc` (stack traces, minidumps) | Drop symbolized crash traces from production; print raw addresses. |
 | ws2_32 | `WSA*` error codes only | `Support/ErrorHandling.cpp` (errno mapping) | Constants only; drop the import. |
 
@@ -153,8 +260,8 @@ delay-loads shell32 and ole32; `#pragma comment(lib)` adds advapi32, ole32, psap
   descriptor (`_open_osfhandle` over the `CreateFileW` handle, `_get_osfhandle` back, in
   `Windows/Path.inc` and `Path.cpp`), `raw_fd_ostream` writes through it, the environment comes from
   `_wgetenv`, errors go through the CRT's `errno` into `std::error_code`; `getenv` (55 call sites),
-  `exit`/`abort` (149), `printf`/`fprintf` (144, mostly debug output), `malloc`/`realloc`/`free`
-  (`Support/MemAlloc`, `SmallVector` growth, `BumpPtrAllocator` slabs, `StringMap` buckets, 190
+  `exit`/`abort` (126), `printf`/`fprintf` (142, mostly debug output), `malloc`/`realloc`/`free`
+  (`Support/MemAlloc`, `SmallVector` growth, `BumpPtrAllocator` slabs, `StringMap` buckets, 180
   sites), `atexit` (10), `qsort`, `strtol`/`strtod` and `snprintf` (number formatting and parsing).
 - C++ runtime: global `operator new/delete` everywhere (every `std::unique_ptr`, `std::vector`,
   `std::string`), `std::thread`/`std::mutex`/`std::condition_variable` in `ThreadPool`, `Parallel`,
@@ -168,17 +275,16 @@ delay-loads shell32 and ole32; `#pragma comment(lib)` adds advapi32, ole32, psap
 
 ### Standard library
 
-- 56,485 `std::` uses. Top names: `string` 7,659, `optional` 6,838, `move` 5,236, `nullopt` 4,309,
-  `vector` 4,023, `unique_ptr` 3,847, `pair` 3,600, `make_pair` 1,773, `error_code` 1,572,
-  `make_unique` 1,301, `function` 575, `map` 382, `tuple` 382, `shared_ptr` 267, `chrono` 138,
-  `mutex` 112. By area: llvm/include 12,192, Transforms 6,760, CodeGen 3,828, clang/include 3,353,
-  Support 2,732, Target 2,646, clang AST 2,572, Sema 2,217, clang CodeGen 2,104, lld ELF/COFF/MachO
-  854/829/588.
-- Standard headers included by retained files: `<cassert>` 828, `<cstdint>` 665, `<optional>` 656,
-  `<utility>` 531, `<vector>` 428, `<string>` 413, `<memory>` 367, `<algorithm>` 323, `<map>` 114,
-  `<tuple>` 114, `<system_error>` 87, `<functional>` 73, `<set>` 65, `<atomic>` 36,
-  `<mutex>` 31, `<sstream>` 18. 1,640 files include at least one (817 of them in llvm/include, so
-  most of the tree gets them transitively through ADT and Support).
+- 47,729 `std::` uses. Top names: `string` 6,283, `optional` 6,078, `move` 4,206, `nullopt` 3,883,
+  `pair` 3,179, `vector` 3,028, `unique_ptr` 2,973, `make_pair` 1,585, `error_code` 1,097,
+  `make_unique` 1,048, `function` 430, `tuple` 354, `shared_ptr` 213, `map` 209, `chrono` 126.
+  By area: llvm/include 9,679, Transforms 4,391, CodeGen 3,534, clang/include 3,323, Target 2,614,
+  clang AST 2,572, Support 2,516, Sema 2,217, clang CodeGen 1,954, lld ELF/COFF/MachO 854/829/588.
+- Standard headers included by retained files: `<cassert>` 752, `<cstdint>` 599, `<optional>` 590,
+  `<utility>` 474, `<vector>` 368, `<string>` 364, `<memory>` 310, `<algorithm>` 285, `<tuple>` 101,
+  `<map>` 88, `<system_error>` 67, `<functional>` 59, `<set>` 50, `<atomic>` 30, `<mutex>` 26.
+  1,984 of the 4,022 files include at least one (691 of them in llvm/include, so the rest of the
+  tree gets them transitively through ADT and Support).
 - The ADT layer (`SmallVector`, `DenseMap`, `StringMap`, `StringRef`, `ArrayRef`, `Twine`) is the
   natural replacement base, but it is itself built on `<type_traits>`, `<iterator>`, `<memory>`,
   `<utility>`, `<algorithm>` and `std::` algorithms; making ADT freestanding comes first.
@@ -187,13 +293,13 @@ delay-loads shell32 and ole32; `#pragma comment(lib)` adds advapi32, ole32, psap
 
 | Mechanism | Count | Where |
 |---|---:|---|
-| `STATISTIC` (each a global with a constructor and a registration) | 1,256 | Transforms 651, CodeGen 336, Target 128, Analysis 93, MC 26 |
-| `cl::opt`/`cl::list`/`cl::bits`/`cl::alias` globals (register into the global option map before `main`) | 930 | CodeGen 383, Transforms 327, llvm/tools 76, Analysis 34, IR 29, ProfileData 20 |
-| `INITIALIZE_PASS*` (legacy PassRegistry, `call_once` + global `PassInfo`) | 327 | CodeGen 138, Target 78, Analysis 56, Transforms 49 |
+| `STATISTIC` (each a global with a constructor and a registration) | 937 | Transforms 412, CodeGen 290, Target 128, Analysis 63, MC 26 |
+| `cl::opt`/`cl::list`/`cl::bits`/`cl::alias` globals (register into the global option map before `main`) | 583 | CodeGen 322, Transforms 126, llvm/tools 41, IR 26, Analysis 22, Target 16 |
+| `INITIALIZE_PASS*` (legacy PassRegistry, `call_once` + global `PassInfo`) | 270 | CodeGen 126, Target 76, Analysis 32, Transforms 31 |
 | Target registry (`RegisterTarget*`, `TargetRegistry` hooks called from `LLVMInitialize*`) | 31 | Target 26 |
 | `ManagedStatic` (lazy globals with `llvm_shutdown` destructors) | 31 | Support 24 |
-| `DEBUG_COUNTER` | 24 | Transforms 19 |
-| `MachinePassRegistry` nodes (`RegisterRegAlloc`, `RegisterScheduler`) | 12 | CodeGen 11 |
+| `DEBUG_COUNTER` | 16 | Transforms 11 |
+| `MachinePassRegistry` nodes (`RegisterRegAlloc`, `RegisterScheduler`) | 9 | CodeGen 8 |
 
 `lib/CMakeLists.txt` still lists the libraries allowed to have global constructors (the
 `-Wno-global-constructors` exemption); the list is the work queue. The `-mllvm` interface that
@@ -210,18 +316,68 @@ language removal (ZapClang).
 
 ## Open Phase 2 items
 
-### ZapCore
+Each slice's full list is in its report; the main items:
 
-- Support: statistics (`STATISTIC`, ~800 users across all slices), `Timer`/`-ftime-report`, `TimeProfiler`
-  (being cut from all slices now), `DebugCounter`, `CommandLine`'s global option registry, the
-  YAML parser/traits (remarks, clang) and JSON (time traces, compilation databases) go once their
-  users are cut; host-OS code for AIX, z/OS, Solaris, BSDs in `Support/Unix` and the CMake.
+### ZapCore (build, Support, ADT, Frontend, tools)
+
+- Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`, `Timer`
+  and `-ftime-report`, `TimeProfiler` (still used in IR `Module`/`Verifier`/`AutoUpgrade`/
+  `DebugInfo`/`LegacyPassManager`, Analysis `LoopPass`, Bitcode `MetadataLoader`, Transforms
+  `WholeProgramDevirt` and Coroutines), `GraphWriter`, `Signposts`, `CommandLine`'s global option
+  registry behind `-mllvm`. They go once their callers are cut.
+- `Remarks`: fold the in-memory remark diagnostics into IR and delete the library and the YAML
+  remark serializers.
+- Host-OS code for AIX, z/OS, Solaris and the BSDs in `Support/Unix`, the CMake modules and
+  `config-ix.cmake`; `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` allocators (a the reference app-style
+  arena allocator replaces them).
+- `Frontend/{OpenMP,Directive,Atomic,OpenACC,HLSL,Offloading}`: delete with the Phase 2 removal of
+  those languages from clang (see ZapClang).
 - Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
-  targets, distribution components, cross-compilation of tblgen, multi-config); Phase 2 replaces it
-  with a direct build of the few retained libraries and binaries.
-- `runtimes` and `llvm/runtimes`: reduce the bootstrapping build to a direct per-triple compiler-rt
-  build.
+  targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
+  `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
+  binaries, and a direct per-triple compiler-rt build.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
-- MLGO (`LLVM_HAVE_TFLITE`, `TENSORFLOW_AOT_PATH`, MLGOLower, TensorFlowCompile): delete with the ML
-  advisors once ZapMiddle and ZapCodegen remove them.
-- `llvm-driver` multicall: evaluate as the single zap executable (Phase 4).
+- `llvm-driver`: evaluate as the single Zap executable (Phase 4); `llvm-ar` and `llvm-profdata` as
+  personalities of it.
+- `TargetOpcodes.def`: remove `FAULTING_OP` with ZapCodegen (renumbers every opcode);
+  `Support/CodeGen.h` ExceptionHandling values ARM, Wasm, AIX, ZOS and Emscripten.
+- The Phase 2 rules and blockers above (imports, CRT, STL, static constructors, shipped headers).
+
+### ZapTargets
+
+- Triple enum values and predicates of deleted architectures and OSes; Object's AIX big-archive and
+  z/OS archive kinds; Swift reflection sections; the `llvm-c` Object and TargetMachine wrappers;
+  tools-only Object APIs; LFI support in X86, AArch64 and MC; the base `ToolChain` offload virtuals;
+  MCStreamer virtuals now used only by AIX; the `__zos_cxx_personality_v2` personality.
+
+### ZapMiddle
+
+- STATISTIC/DebugCounter, print and dump methods, PrintPasses/OptBisect/PassTimingInfo, the
+  AsmWriter/IRPrinter scope; pseudo-probe IR and FS discriminators; target intrinsic tables and the
+  AMDGPU/NVVM/DirectX/SPIR-V/wasm handling in ConstantFolding, AutoUpgrade, InstCombine,
+  ValueTracking and Verifier; RuntimeLibcalls sections of deleted targets; KCFI, GPU-offload PGO,
+  AllocToken, the legacy wrapper passes, folding `cl::opt`s into constants. CodeExtractor and
+  NVVM intrinsic utilities stay while OMPIRBuilder and those tables need them.
+
+### ZapCodegen
+
+- The new-PM machine pass classes and MachinePassManager; LLT virtual-register types and the
+  GlobalISel-only TLI hooks and TableGen fields; the GC/statepoint/stack-map stack; XRay sleds;
+  SwiftError, BasicBlockSections, hot-patching, JMC, EarlyIfPredicator; the remaining DWARF dumpers;
+  the X86 `GR64PLTSafe` class; Wasm/XCOFF/GOFF remnants in DWARF and TargetMachine; PDB writer size.
+
+### ZapClang
+
+- The Objective-C/C++, OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
+  serialization records, Sema, Parse, CodeGen; about 62k lines in Sema alone), the driver offload
+  pipeline, code completion and `clang-c/Index.h`, APINotes, ASTUnit/PrecompiledPreamble,
+  ASTImporter, InterfaceStubs, ModuleFileExtension, the dependency-directives scanner, Options.td
+  blocks of deleted targets and languages, attribute documentation text, the shipped language
+  wrapper headers.
+
+### ZapLld
+
+- PDB writing (about 15% of the COFF port): keep or drop; COFF i386 and ARMNT; the unreachable
+  Mach-O ILP32 paths; default-only TargetInfo hooks; the constant library-mode flags in
+  ErrorHandler; ObjC category merging; GNU plugin-option compatibility; OS `#ifdef` remnants in the
+  retained builtins and profile runtime; `InstrProfData.inc` kept in sync with LLVM's copy.
