@@ -1649,27 +1649,11 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
     return EM_AARCH64;
   case Triple::x86_64:
     return EM_X86_64;
-  case Triple::nvptx:
-  case Triple::nvptx64:
-    return EM_CUDA;
   default:
     ErrAlways(ctx) << path
                    << ": could not infer e_machine from bitcode target triple "
                    << t.str();
     return EM_NONE;
-  }
-}
-
-static uint8_t getOsAbi(const Triple &t) {
-  switch (t.getOS()) {
-  case Triple::AMDHSA:
-    return ELF::ELFOSABI_AMDGPU_HSA;
-  case Triple::AMDPAL:
-    return ELF::ELFOSABI_AMDGPU_PAL;
-  case Triple::Mesa3D:
-    return ELF::ELFOSABI_AMDGPU_MESA3D;
-  default:
-    return ELF::ELFOSABI_NONE;
   }
 }
 
@@ -1697,7 +1681,6 @@ BitcodeFile::BitcodeFile(Ctx &ctx, MemoryBufferRef mb, StringRef archiveName,
   Triple t(obj->getTargetTriple());
   ekind = getBitcodeELFKind(t);
   emachine = getBitcodeMachineKind(ctx, mb.getBufferIdentifier(), t);
-  osabi = getOsAbi(t);
 }
 
 static uint8_t mapVisibility(GlobalValue::VisibilityTypes gvVisibility) {

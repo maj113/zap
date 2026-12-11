@@ -320,10 +320,6 @@ static void checkOptions(Ctx &ctx) {
       ErrAlways(ctx) << "-z mark-plt requires -z rela";
   }
 
-  if (ctx.arg.emachine == EM_CUDA && !ctx.arg.ltoEmitAsm && !ctx.arg.emitLLVM)
-    ErrAlways(ctx) << "CUDA input is only supported with --lto-emit-asm or "
-                      "--lto-emit-llvm";
-
   if (ctx.arg.pie && ctx.arg.shared)
     ErrAlways(ctx) << "-shared and -pie may not be used together";
 
@@ -1410,7 +1406,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.zLrodataAfterBss =
       getZFlag(args, "lrodata-after-bss", "nolrodata-after-bss", false);
   ctx.arg.zMarkPlt = getZFlag(args, "mark-plt", "nomark-plt", false);
-  ctx.arg.zNoBtCfi = hasZOption(args, "nobtcfi");
   ctx.arg.zNodefaultlib = hasZOption(args, "nodefaultlib");
   ctx.arg.zNodelete = hasZOption(args, "nodelete");
   ctx.arg.zNodlopen = hasZOption(args, "nodlopen");
@@ -1427,7 +1422,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
       getZFlag(args, "start-stop-gc", "nostart-stop-gc", true);
   ctx.arg.zStartStopVisibility = getZStartStopVisibility(ctx, args);
   ctx.arg.zText = getZFlag(args, "text", "notext", true);
-  ctx.arg.zWxneeded = hasZOption(args, "wxneeded");
   setUnresolvedSymbolPolicy(ctx, args);
   ctx.arg.branchToBranch = args.hasFlag(
       OPT_branch_to_branch, OPT_no_branch_to_branch, ctx.arg.optimize >= 2);
@@ -1826,7 +1820,6 @@ void LinkerDriver::loadFiles() {
         std::lock_guard<std::mutex> lk(mu);
         auto f = std::make_unique<BitcodeFile>(ctx, *fatLTOData, arPath, offset,
                                                lazy);
-        f->obj->fatLTOObject(true);
         return f;
       }
     }

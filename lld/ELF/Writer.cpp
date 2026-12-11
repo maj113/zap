@@ -2232,23 +2232,6 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
     addHdr(PT_GNU_EH_FRAME, ctx.in.ehFrameHdr->getParent()->getPhdrFlags())
         ->add(ctx.in.ehFrameHdr->getParent());
 
-  if (ctx.arg.osabi == ELFOSABI_OPENBSD) {
-    // PT_OPENBSD_MUTABLE makes the dynamic linker fill the segment with
-    // zero data, like bss, but it can be treated differently.
-    if (OutputSection *cmd = findSection(ctx, ".openbsd.mutable"))
-      addHdr(PT_OPENBSD_MUTABLE, cmd->getPhdrFlags())->add(cmd);
-
-    // PT_OPENBSD_RANDOMIZE makes the dynamic linker fill the segment
-    // with random data.
-    if (OutputSection *cmd = findSection(ctx, ".openbsd.randomdata"))
-      addHdr(PT_OPENBSD_RANDOMIZE, cmd->getPhdrFlags())->add(cmd);
-
-    // PT_OPENBSD_SYSCALLS makes the kernel and dynamic linker register
-    // system call sites.
-    if (OutputSection *cmd = findSection(ctx, ".openbsd.syscalls"))
-      addHdr(PT_OPENBSD_SYSCALLS, cmd->getPhdrFlags())->add(cmd);
-  }
-
   if (ctx.arg.zGnustack != GnuStackKind::None) {
     // PT_GNU_STACK is a special section to tell the loader to make the
     // pages for the stack non-executable. If you really want an executable
@@ -2259,18 +2242,6 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
       perm |= PF_X;
     addHdr(PT_GNU_STACK, perm)->p_memsz = ctx.arg.zStackSize;
   }
-
-  // PT_OPENBSD_NOBTCFI is an OpenBSD-specific header to mark that the
-  // executable is expected to violate branch-target CFI checks.
-  if (ctx.arg.zNoBtCfi)
-    addHdr(PT_OPENBSD_NOBTCFI, PF_X);
-
-  // PT_OPENBSD_WXNEEDED is a OpenBSD-specific header to mark the executable
-  // is expected to perform W^X violations, such as calling mprotect(2) or
-  // mmap(2) with PROT_WRITE | PROT_EXEC, which is prohibited by default on
-  // OpenBSD.
-  if (ctx.arg.zWxneeded)
-    addHdr(PT_OPENBSD_WXNEEDED, PF_X);
 
   if (OutputSection *cmd = findSection(ctx, ".note.gnu.property"))
     addHdr(PT_GNU_PROPERTY, PF_R)->add(cmd);

@@ -374,7 +374,6 @@ struct Config {
   bool zKeepTextSectionPrefix;
   bool zLrodataAfterBss;
   bool zMarkPlt;
-  bool zNoBtCfi;
   bool zNodefaultlib;
   bool zNodelete;
   bool zNodlopen;
@@ -389,7 +388,6 @@ struct Config {
   uint8_t zStartStopVisibility;
   bool zText;
   bool zRetpolineplt;
-  bool zWxneeded;
   DiscardPolicy discard;
   GnuStackKind zGnustack;
   ICFLevel icf;
