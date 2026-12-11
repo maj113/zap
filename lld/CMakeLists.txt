@@ -167,5 +167,3 @@ if(LLD_LIBS)
     endif()
   endforeach()
 endif()
-
-add_subdirectory(cmake/modules)
