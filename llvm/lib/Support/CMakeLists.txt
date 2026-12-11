@@ -106,11 +106,6 @@ if (MSVC)
   set (delayload_flags $<$<NOT:$<LINK_LANGUAGE:Swift>>:delayimp ${WL}-delayload:shell32.dll ${WL}-delayload:ole32.dll>)
 endif()
 
-# Link Z3 if the user wants to build it.
-if(LLVM_WITH_Z3)
-  set(system_libs ${system_libs} ${Z3_LIBRARIES})
-endif()
-
 # Override the C runtime allocator on Windows and embed it into LLVM tools & libraries
 if(LLVM_INTEGRATED_CRT_ALLOC)
   if (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL$")
@@ -284,7 +279,6 @@ add_llvm_component_library(LLVMSupport
   regfree.c
   regstrlcpy.c
   xxhash.cpp
-  Z3Solver.cpp
 
   ${ALLOCATOR_FILES}
   $<TARGET_OBJECTS:LLVMSupportBlake3>
@@ -388,13 +382,6 @@ if(LLVM_INTEGRATED_CRT_ALLOC)
       set_property(TARGET LLVMSupport PROPERTY COMPILE_FLAGS "-mcx16")
     endif()
   endif()
-endif()
-
-if(LLVM_WITH_Z3)
-  target_include_directories(LLVMSupport SYSTEM
-    PRIVATE
-    ${Z3_INCLUDE_DIR}
-    )
 endif()
 
 target_include_directories(LLVMSupport
