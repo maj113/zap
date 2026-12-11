@@ -1473,8 +1473,6 @@ public:
   LLVM_ABI static MDNode *getMergedProfMetadata(MDNode *A, MDNode *B,
                                                 const Instruction *AInstr,
                                                 const Instruction *BInstr);
-  LLVM_ABI static MDNode *getMergedMemProfMetadata(MDNode *A, MDNode *B);
-  LLVM_ABI static MDNode *getMergedCallsiteMetadata(MDNode *A, MDNode *B);
   LLVM_ABI static MDNode *getMergedCalleeTypeMetadata(const MDNode *A,
                                                       const MDNode *B);
   LLVM_ABI static MDNode *getMergedCalleesMetadata(MDNode *A, MDNode *B);

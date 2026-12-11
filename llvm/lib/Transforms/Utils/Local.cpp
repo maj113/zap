@@ -3092,26 +3092,6 @@ static void combineMetadata(Instruction *K, const Instruction *J,
                    MMRAMetadata::combine(K->getContext(), JMMRA, KMMRA));
   }
 
-  // Merge memprof metadata.
-  // Handle separately to support cases where only one instruction has the
-  // metadata.
-  auto *JMemProf = J->getMetadata(LLVMContext::MD_memprof);
-  auto *KMemProf = K->getMetadata(LLVMContext::MD_memprof);
-  if (!AAOnly && (JMemProf || KMemProf)) {
-    K->setMetadata(LLVMContext::MD_memprof,
-                   MDNode::getMergedMemProfMetadata(KMemProf, JMemProf));
-  }
-
-  // Merge callsite metadata.
-  // Handle separately to support cases where only one instruction has the
-  // metadata.
-  auto *JCallSite = J->getMetadata(LLVMContext::MD_callsite);
-  auto *KCallSite = K->getMetadata(LLVMContext::MD_callsite);
-  if (!AAOnly && (JCallSite || KCallSite)) {
-    K->setMetadata(LLVMContext::MD_callsite,
-                   MDNode::getMergedCallsiteMetadata(KCallSite, JCallSite));
-  }
-
   // Merge prof metadata.
   // Handle separately to support cases where only one instruction has the
   // metadata.

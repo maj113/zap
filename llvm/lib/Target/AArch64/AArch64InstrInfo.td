@@ -1398,13 +1398,6 @@ let RecomputePerFunction = 1 in {
 
   def SLSBLRMitigation : Predicate<[{ MF->getSubtarget<AArch64Subtarget>().hardenSlsBlr() }]>;
   def NoSLSBLRMitigation : Predicate<[{ !MF->getSubtarget<AArch64Subtarget>().hardenSlsBlr() }]>;
-
-  // Toggles patterns which aren't beneficial in GlobalISel when we aren't
-  // optimizing. This allows us to selectively use patterns without impacting
-  // SelectionDAG's behaviour.
-  // FIXME: One day there will probably be a nicer way to check for this, but
-  // today is not that day.
-  def OptimizedGISelOrOtherSelector : Predicate<"!MF->getFunction().hasOptNone() || MF->getProperties().hasFailedISel() || !MF->getProperties().hasLegalized()">;
 }
 
 include "AArch64InstrFormats.td"
@@ -2724,12 +2717,8 @@ def trunc_imm : SDNodeXForm<imm, [{
 def gi_trunc_imm : GICustomOperandRenderer<"renderTruncImm">,
   GISDNodeXFormEquiv<trunc_imm>;
 
-let Predicates = [OptimizedGISelOrOtherSelector] in {
-// The SUBREG_TO_REG isn't eliminated at -O0, which can result in pointless
-// copies.
 def : Pat<(i64 i64imm_32bit:$src),
           (SUBREG_TO_REG (MOVi32imm (trunc_imm imm:$src)), sub_32)>;
-}
 
 // Materialize FP constants via MOVi32imm/MOVi64imm (MachO large code model).
 

@@ -723,7 +723,7 @@ bool TailDuplicator::isSimpleBB(MachineBasicBlock *TailBB) {
     return false;
   if (TailBB->pred_empty())
     return false;
-  MachineBasicBlock::iterator I = TailBB->getFirstNonDebugInstr(true);
+  MachineBasicBlock::iterator I = TailBB->getFirstNonDebugInstr();
   if (I == TailBB->end())
     return true;
   return I->isUnconditionalBranch();

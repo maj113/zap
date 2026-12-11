@@ -71,6 +71,7 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MD5.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/TargetParser/Triple.h"
@@ -362,6 +363,21 @@ static void checkDataLayoutConsistency(const TargetInfo &Target,
 #endif
 }
 
+// The -funique-internal-linkage-names suffix of the module: ".__uniq." and the
+// decimal MD5 of the source path ("__uniq" tells profilers and other tools that
+// the symbol has internal linkage; a demangler suffix holds digits or letters,
+// not both).
+static std::string getUniqueInternalLinkagePostfix(StringRef FName) {
+  llvm::MD5 Md5;
+  Md5.update(FName);
+  llvm::MD5::MD5Result R;
+  Md5.final(R);
+  SmallString<32> Str;
+  llvm::MD5::stringifyResult(R, Str);
+  llvm::APInt IntHash(128, Str.str(), 16);
+  return toString(IntHash, /*Radix=*/10, /*Signed=*/false).insert(0, ".__uniq.");
+}
+
 CodeGenModule::CodeGenModule(ASTContext &C,
                              IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS,
                              const HeaderSearchOptions &HSO,
@@ -477,7 +493,7 @@ CodeGenModule::CodeGenModule(ASTContext &C,
     // Check if a path substitution is needed from the MacroPrefixMap.
     clang::Preprocessor::processPathForFileMacro(Path, LangOpts,
                                                  Context.getTargetInfo());
-    ModuleNameHash = llvm::getUniqueInternalLinkagePostfix(Path);
+    ModuleNameHash = getUniqueInternalLinkagePostfix(Path);
   }
 
   // Record mregparm value now so it is visible through all of codegen.

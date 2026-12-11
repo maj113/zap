@@ -82,13 +82,3 @@ LLVMBool LLVMVerifyFunction(LLVMValueRef Fn, LLVMVerifierFailureAction Action) {
 
   return Result;
 }
-
-void LLVMViewFunctionCFG(LLVMValueRef Fn) {
-  Function *F = unwrap<Function>(Fn);
-  F->viewCFG();
-}
-
-void LLVMViewFunctionCFGOnly(LLVMValueRef Fn) {
-  Function *F = unwrap<Function>(Fn);
-  F->viewCFGOnly();
-}

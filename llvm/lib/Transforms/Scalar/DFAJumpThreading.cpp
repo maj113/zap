@@ -1446,9 +1446,6 @@ bool DFAJumpThreading::run(Function &F) {
     return false;
   }
 
-  if (Opts.dfa_jump_view_cfg_before)
-    F.viewCFG();
-
   SmallVector<AllSwitchPaths, 2> ThreadableLoops;
   bool MadeChanges = false;
   LoopInfoBroken = false;

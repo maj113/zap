@@ -51,11 +51,6 @@ LLVM_C_ABI LLVMBool LLVMVerifyModule(LLVMModuleRef M,
 LLVM_C_ABI LLVMBool LLVMVerifyFunction(LLVMValueRef Fn,
                                        LLVMVerifierFailureAction Action);
 
-/* Open up a ghostview window that displays the CFG of the current function.
-   Useful for debugging. */
-LLVM_C_ABI void LLVMViewFunctionCFG(LLVMValueRef Fn);
-LLVM_C_ABI void LLVMViewFunctionCFGOnly(LLVMValueRef Fn);
-
 /**
  * @}
  */

@@ -77,8 +77,6 @@ defm : ValueField<"dfa-cost-threshold", "unsigned", "50",
   "Maximum cost accepted for the transformation">;
 defm : BoolField<"dfa-early-exit-heuristic", "true",
   "Exit early if an unpredictable value come from the same loop">;
-defm : BoolField<"dfa-jump-view-cfg-before", "false",
-  "View the CFG before DFA Jump Threading">;
 defm : ValueField<"dfa-max-cloned-rate", "double", "7.5",
   "Maximum cloned instructions rate accepted for the transformation">;
 defm : ValueField<"dfa-max-num-paths", "unsigned", "200",

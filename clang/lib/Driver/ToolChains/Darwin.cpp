@@ -1443,13 +1443,11 @@ void Darwin::addProfileRTLibs(const ArgList &Args,
   // enabled, but this is expected to be the default in Xcode. Specifying the
   // extra alignment also allows the same binary to be used with/without sync
   // enabled.
-  if (!ForGCOV) {
-    for (auto IPSK : {llvm::IPSK_cnts, llvm::IPSK_bitmap, llvm::IPSK_data}) {
-      addSectalignToPage(
-          Args, CmdArgs, "__DATA",
-          llvm::getInstrProfSectionName(IPSK, llvm::Triple::MachO,
-                                        /*AddSegmentInfo=*/false));
-    }
+  for (auto IPSK : {llvm::IPSK_cnts, llvm::IPSK_bitmap, llvm::IPSK_data}) {
+    addSectalignToPage(
+        Args, CmdArgs, "__DATA",
+        llvm::getInstrProfSectionName(IPSK, llvm::Triple::MachO,
+                                      /*AddSegmentInfo=*/false));
   }
 }
 

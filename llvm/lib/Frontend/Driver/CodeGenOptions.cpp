@@ -10,7 +10,6 @@
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/TargetParser/Triple.h"
-#include "llvm/Transforms/Instrumentation/InstrProfiling.h"
 
 namespace llvm::driver {
 
@@ -47,7 +46,6 @@ TargetLibraryInfoImpl *createTLII(const llvm::Triple &TargetTriple,
 
 std::string
 getDefaultProfileGenName(const cl::LibraryOptionsContext &LibraryOptions) {
-  return isProfileCorrelationEnabled(LibraryOptions) ? "default_%m.proflite"
-                                                     : "default_%m.profraw";
+  return "default_%m.profraw";
 }
 } // namespace llvm::driver

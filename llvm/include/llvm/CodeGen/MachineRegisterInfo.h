@@ -662,9 +662,7 @@ public:
   /// This shouldn't be used directly unless \p Reg has a register class.
   /// \see getRegClassOrNull when this might happen.
   const TargetRegisterClass *getRegClass(Register Reg) const {
-    assert(isa<const TargetRegisterClass *>(VRegInfo[Reg.id()].first) &&
-           "Register class not set, wrong accessor");
-    return cast<const TargetRegisterClass *>(VRegInfo[Reg.id()].first);
+    return VRegInfo[Reg.id()].first;
   }
 
   /// Return the register class of \p Reg, or null if Reg has not been assigned

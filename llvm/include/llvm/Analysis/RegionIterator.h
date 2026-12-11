@@ -342,25 +342,6 @@ template <> struct GraphTraits<RegionInfo*>
   }
 };
 
-template <> struct GraphTraits<RegionInfoPass*>
-  : public GraphTraits<RegionInfo *> {
-  using nodes_iterator =
-      df_iterator<NodeRef, df_iterator_default_set<NodeRef>, false,
-                  GraphTraits<FlatIt<NodeRef>>>;
-
-  static NodeRef getEntryNode(RegionInfoPass *RI) {
-    return GraphTraits<RegionInfo*>::getEntryNode(&RI->getRegionInfo());
-  }
-
-  static nodes_iterator nodes_begin(RegionInfoPass* RI) {
-    return GraphTraits<RegionInfo*>::nodes_begin(&RI->getRegionInfo());
-  }
-
-  static nodes_iterator nodes_end(RegionInfoPass *RI) {
-    return GraphTraits<RegionInfo*>::nodes_end(&RI->getRegionInfo());
-  }
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_REGIONITERATOR_H

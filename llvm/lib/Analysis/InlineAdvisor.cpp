@@ -369,32 +369,6 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
   return IC;
 }
 
-std::string llvm::formatCallSiteLocation(DebugLoc DLoc,
-                                         const CallSiteFormat &Format) {
-  std::string Buffer;
-  raw_string_ostream CallSiteLoc(Buffer);
-  ListSeparator LS(" @ ");
-  for (DILocation *DIL = DLoc.get(); DIL; DIL = DIL->getInlinedAt()) {
-    CallSiteLoc << LS;
-    // Note that negative line offset is actually possible, but we use
-    // unsigned int to match line offset representation in remarks so
-    // it's directly consumable by relay advisor.
-    uint32_t Offset =
-        DIL->getLine() - DIL->getScope()->getSubprogram()->getLine();
-    uint32_t Discriminator = DIL->getBaseDiscriminator();
-    StringRef Name = DIL->getScope()->getSubprogram()->getLinkageName();
-    if (Name.empty())
-      Name = DIL->getScope()->getSubprogram()->getName();
-    CallSiteLoc << Name.str() << ":" << llvm::utostr(Offset);
-    if (Format.outputColumn())
-      CallSiteLoc << ":" << llvm::utostr(DIL->getColumn());
-    if (Format.outputDiscriminator() && Discriminator)
-      CallSiteLoc << "." << llvm::utostr(Discriminator);
-  }
-
-  return CallSiteLoc.str();
-}
-
 void llvm::addLocationToRemarks(OptimizationRemark &Remark, DebugLoc DLoc) {
   if (!DLoc)
     return;
