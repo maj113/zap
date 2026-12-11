@@ -24,6 +24,8 @@ class AArch64ELFStreamer;
 
 namespace llvm {
 
+class AssemblerConstantPools;
+
 class AArch64TargetStreamer : public MCTargetStreamer {
   const AArch64MCOptions &CLOpts;
 
