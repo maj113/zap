@@ -1035,7 +1035,7 @@ void RelocScan::processAux(RelExpr expr, RelType type, uint64_t offset,
     // that points to the real function is a dedicated got entry used by the
     // plt. That is identified by special relocation types (R_X86_64_JUMP_SLOT,
     // etc).
-
+    if (sym.isFunc()) {
       sym.setFlags(NEEDS_COPY | NEEDS_PLT);
       sec->addReloc({expr, type, offset, addend, &sym});
       return;
