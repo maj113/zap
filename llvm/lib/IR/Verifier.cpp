@@ -711,10 +711,6 @@ void Verifier::visitGlobalValue(const GlobalValue &GV) {
 }
 
 void Verifier::visitGlobalVariable(const GlobalVariable &GV) {
-  // Target-specific global variable checks. Done first because this function
-  // returns early for a global without an initializer.
-  verifyAMDGPUGlobalVariable(*this, GV);
-
   Type *GVType = GV.getValueType();
 
   if (MaybeAlign A = GV.getAlign()) {
@@ -2258,9 +2254,6 @@ Verifier::visitModuleFlag(const MDNode *Op,
       visitModuleFlagCGProfileEntry(MDO);
     return;
   }
-
-  // Target-specific module flag checks.
-  verifyAMDGPUModuleFlag(*this, ID, MFB, Op);
 }
 
 void Verifier::visitModuleFlagCGProfileEntry(const MDOperand &MDO) {
@@ -3475,9 +3468,6 @@ void Verifier::visitFunction(const Function &F) {
   assert(F.hasMetadata() != MDs.empty() && "Bit out-of-sync");
   verifyFunctionMetadata(MDs);
 
-  // Target-specific function metadata checks.
-  verifyAMDGPUFunctionMetadata(*this, F);
-
   // Check validity of the personality function
   if (F.hasPersonalityFn()) {
     auto *Per = dyn_cast<Function>(F.getPersonalityFn()->stripPointerCasts());
@@ -3800,9 +3790,8 @@ void Verifier::visitIndirectBrInst(IndirectBrInst &BI) {
 }
 
 static bool isSupportedCallBrIntrinsic(Intrinsic::ID ID) {
-  // Currently we only support callbr for amdgcn.kill. Add more checks here as
-  // needed.
-  return isAMDGPUCallBrIntrinsic(ID);
+  // Only AMDGPU's amdgcn.kill supported callbr; no retained target has one.
+  return false;
 }
 
 void Verifier::visitCallBrInst(CallBrInst &CBI) {
@@ -5071,9 +5060,6 @@ void Verifier::visitAllocaInst(AllocaInst &AI) {
   }
 
   visitInstruction(AI);
-
-  // Target-specific alloca checks.
-  verifyAMDGPUAlloca(*this, AI);
 }
 
 void Verifier::visitAtomicCmpXchgInst(AtomicCmpXchgInst &CXI) {
@@ -7603,10 +7589,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
       }
     }
   }
-
-  // Target-specific intrinsic call checks.
-  verifyAMDGPUIntrinsicCall(*this, ID, Call);
-  verifyNVVMIntrinsicCall(*this, ID, Call);
 }
 
 /// Carefully grab the subprogram from a local scope.

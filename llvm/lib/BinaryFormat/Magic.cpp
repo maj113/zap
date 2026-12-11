@@ -207,13 +207,6 @@ file_magic llvm::identify_magic(StringRef Magic) {
       return file_magic::coff_object;
     break;
 
-  case '_': {
-    const char OBMagic[] = "__CLANG_OFFLOAD_BUNDLE__";
-    if (Magic.size() >= sizeof(OBMagic) && startswith(Magic, OBMagic))
-      return file_magic::offload_bundle;
-    break;
-  }
-
   default:
     break;
   }

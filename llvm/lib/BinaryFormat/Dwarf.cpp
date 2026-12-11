@@ -1121,13 +1121,6 @@ StringRef llvm::dwarf::AddressSpaceString(unsigned AS, const llvm::Triple &TT) {
     break;
   }
 
-  bool SELECT_AMDGPU = TT.isAMDGPU();
-#define HANDLE_DW_ASPACE(ID, NAME)
-#define HANDLE_DW_ASPACE_PRED(ID, NAME, PRED)                                  \
-  if (DW_ASPACE_LLVM_##NAME == AS && PRED)                                     \
-    return "DW_ASPACE_LLVM_" #NAME;
-#include "llvm/BinaryFormat/Dwarf.def"
-
   return "";
 }
 

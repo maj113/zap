@@ -1832,15 +1832,6 @@ public:
   /// because we'll lose all important information after each repl.
   void moveLazyEmissionStates(CodeGenModule *NewBuilder);
 
-  /// Emit the IR encoding to attach the CUDA launch bounds attribute to \p F.
-  /// If \p MaxThreadsVal is not nullptr, the max threads value is stored in it,
-  /// if a valid one was found.
-  void handleCUDALaunchBoundsAttr(llvm::Function *F,
-                                  const CUDALaunchBoundsAttr *A,
-                                  int32_t *MaxThreadsVal = nullptr,
-                                  int32_t *MinBlocksVal = nullptr,
-                                  int32_t *MaxClusterRankVal = nullptr);
-
   llvm::Constant *
   GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty, LangAS AddrSpace,
                         const VarDecl *D,

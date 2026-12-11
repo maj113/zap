@@ -4197,18 +4197,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  if (IsCuda && !IsCudaDevice && !UsesLLVMOffloading) {
-    // We need to figure out which CUDA version we're compiling for, as that
-    // determines how we load and launch GPU kernels.
-    auto *CTC = static_cast<const toolchains::CudaToolChain *>(
-        C.getSingleOffloadToolChain<Action::OFK_Cuda>());
-    assert(CTC && "Expected valid CUDA Toolchain.");
-    if (CTC && CTC->CudaInstallation.version() != CudaVersion::UNKNOWN)
-      CmdArgs.push_back(Args.MakeArgString(
-          Twine("-target-sdk-version=") +
-          CudaVersionToString(CTC->CudaInstallation.version())));
-  }
-
   // Optimization level for CodeGen.
   if (const Arg *A = Args.getLastArg(options::OPT_O_Group)) {
     if (A->getOption().matches(options::OPT_O4)) {
@@ -5378,13 +5366,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     addPGOFlags(TC, Args, CmdArgs);
 
   Args.AddLastArg(CmdArgs, options::OPT_fclang_abi_compat_EQ);
-
-  // Add runtime flag for PS4/PS5 when PGO, coverage, or sanitizers are enabled.
-  if (RawTriple.isPS() &&
-      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    PScpu::addProfileRTArgs(TC, Args, CmdArgs);
-    PScpu::addSanitizerArgs(TC, Args, CmdArgs);
-  }
 
   // Pass options for controlling the default header search paths.
   if (Args.hasArg(options::OPT_nostdinc)) {
@@ -8480,20 +8461,11 @@ void LinkerWrapper::ConstructJob(Compilation &C, const JobAction &JA,
             "--device-linker=" + TC.getTripleString() + "=" + "-lm"));
       }
       auto HasCompilerRT = getToolChain().getVFS().exists(
-          TC.getCompilerRT(Args, "builtins", ToolChain::FT_Static,
-                           /*IsFortran=*/false));
+          TC.getCompilerRT(Args, "builtins", ToolChain::FT_Static));
       if (HasCompilerRT)
         CmdArgs.push_back(
             Args.MakeArgString("--device-linker=" + TC.getTripleString() + "=" +
                                "-lclang_rt.builtins"));
-
-      bool HasFlangRT = getToolChain().getVFS().exists(
-          TC.getCompilerRT(Args, "runtime", ToolChain::FT_Static,
-                           /*IsFortran=*/true));
-      if (HasFlangRT && C.getDriver().IsFlangMode())
-        CmdArgs.push_back(
-            Args.MakeArgString("--device-linker=" + TC.getTripleString() + "=" +
-                               "-lflang_rt.runtime"));
     });
   }
 

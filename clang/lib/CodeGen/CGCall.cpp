@@ -863,12 +863,6 @@ const CGFunctionInfo &CodeGenTypes::arrangeCall(const CGFunctionInfo &signature,
   return *newFI;
 }
 
-namespace clang {
-namespace CodeGen {
-void computeSPIRKernelABIInfo(CodeGenModule &CGM, CGFunctionInfo &FI);
-} // namespace CodeGen
-} // namespace clang
-
 #ifndef NDEBUG
 static const char *abiKindToString(ABIArgInfo::Kind K) {
   switch (K) {
@@ -1140,27 +1134,7 @@ CGFunctionInfo *CodeGenTypes::findOrInsertCGFunctionInfo(
   assert(inserted && "Recursively being processed?");
 
   // Compute ABI information.
-  if (info.getCC() == CC_DeviceKernel &&
-      (CC == llvm::CallingConv::SPIR_KERNEL || CC == llvm::CallingConv::C)) {
-    // Force target independent argument handling for the host visible
-    // kernel functions.
-    //
-    // For CPU targets, this currently only works for OpenCL.
-    assert(CC != llvm::CallingConv::C || getContext().getLangOpts().OpenCL);
-    // SPIR-V lowers OpenCL types to target extension types, which the ABI
-    // library cannot tell apart from the kernel pointers it coerces yet, so
-    // such kernels keep Clang's own lowering.
-    auto IsSPIRVOpenCLType = [&](const CGFunctionInfoArgInfo &Arg) {
-      return CGM.getTriple().isSPIRV() &&
-             Arg.type.getTypePtr()->isOpenCLSpecificType();
-    };
-    if (CC == llvm::CallingConv::SPIR_KERNEL &&
-        CGM.shouldUseLLVMABILowering(CC) &&
-        llvm::none_of(FI->arguments(), IsSPIRVOpenCLType))
-      CGM.computeABIInfoUsingLib(*FI);
-    else
-      computeSPIRKernelABIInfo(CGM, *FI);
-  } else if (info.getCC() == CC_Swift || info.getCC() == CC_SwiftAsync) {
+  if (info.getCC() == CC_Swift || info.getCC() == CC_SwiftAsync) {
     swiftcall::computeABIInfo(CGM, *FI);
   } else if (CGM.shouldUseLLVMABILowering(CC)) {
     CGM.computeABIInfoUsingLib(*FI);

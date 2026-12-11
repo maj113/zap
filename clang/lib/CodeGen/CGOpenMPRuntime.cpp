@@ -6550,30 +6550,6 @@ void CGOpenMPRuntime::computeMinAndMaxThreadsAndTeams(
                                     MaxTeamsVal);
   getNumThreadsExprForTargetDirective(CGF, D, MaxThreadsVal,
                                       /*UpperBoundOnly=*/true);
-
-  for (auto *C : D.getClausesOfKind<OMPXAttributeClause>()) {
-    for (auto *A : C->getAttrs()) {
-      int32_t AttrMinThreadsVal = 1, AttrMaxThreadsVal = -1;
-      int32_t AttrMinBlocksVal = 1, AttrMaxBlocksVal = -1;
-      if (auto *Attr = dyn_cast<CUDALaunchBoundsAttr>(A))
-        CGM.handleCUDALaunchBoundsAttr(nullptr, Attr, &AttrMaxThreadsVal,
-                                       &AttrMinBlocksVal, &AttrMaxBlocksVal);
-      else
-        continue;
-
-      Attrs.MinThreads.front() =
-          std::max(Attrs.MinThreads.front(), AttrMinThreadsVal);
-      if (AttrMaxThreadsVal > 0)
-        MaxThreadsVal = MaxThreadsVal > 0
-                            ? std::min(MaxThreadsVal, AttrMaxThreadsVal)
-                            : AttrMaxThreadsVal;
-      Attrs.MinTeams.front() =
-          std::max(Attrs.MinTeams.front(), AttrMinBlocksVal);
-      if (AttrMaxBlocksVal > 0)
-        MaxTeamsVal = MaxTeamsVal > 0 ? std::min(MaxTeamsVal, AttrMaxBlocksVal)
-                                      : AttrMaxBlocksVal;
-    }
-  }
 }
 
 void CGOpenMPRuntime::emitTargetOutlinedFunctionHelper(
