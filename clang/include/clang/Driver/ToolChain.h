@@ -56,7 +56,6 @@ class Driver;
 class InputInfo;
 class SanitizerArgs;
 class Tool;
-class XRayArgs;
 
 enum LTOKind : int;
 
@@ -353,8 +352,6 @@ public:
                                             BoundArch BA) const {
     return {};
   }
-
-  const XRayArgs getXRayArgs(const llvm::opt::ArgList &) const;
 
   // Returns the Arg * that explicitly turned on/off rtti, or nullptr.
   const llvm::opt::Arg *getRTTIArg() const { return CachedRTTIArg; }

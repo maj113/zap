@@ -23,7 +23,6 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/Types.h"
-#include "clang/Driver/XRayArgs.h"
 #include "clang/Options/OptionUtils.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -5916,9 +5915,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Args.hasFlag(options::OPT_foffload_via_llvm,
                    options::OPT_fno_offload_via_llvm, false))
     CmdArgs.push_back("-foffload-via-llvm");
-
-  const XRayArgs &XRay = TC.getXRayArgs(Args);
-  XRay.addArgs(TC, Args, CmdArgs, InputType);
 
   for (const auto &Filename :
        Args.getAllArgValues(options::OPT_fprofile_list_EQ)) {

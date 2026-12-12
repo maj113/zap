@@ -415,14 +415,6 @@ LANGOPT(SanitizeAddressFieldPadding, 2, 0, NotCompatible, "controls how aggressi
 
 LANGOPT(Cmse, 1, 0, NotCompatible, "ARM Security extensions support")
 
-LANGOPT(XRayInstrument, 1, 0, NotCompatible, "controls whether to do XRay instrumentation")
-LANGOPT(XRayAlwaysEmitCustomEvents, 1, 0, NotCompatible,
-        "controls whether to always emit intrinsic calls to "
-        "__xray_customevent(...) builtin.")
-LANGOPT(XRayAlwaysEmitTypedEvents, 1, 0, NotCompatible,
-        "controls whether to always emit intrinsic calls to "
-        "__xray_typedevent(...) builtin.")
-
 LANGOPT(ForceEmitVTables, 1, 0, NotCompatible, "whether to emit all vtables")
 
 LANGOPT(AllowEditorPlaceholders, 1, 0, Benign,

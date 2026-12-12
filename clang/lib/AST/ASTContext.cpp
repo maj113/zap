@@ -66,7 +66,6 @@
 #include "clang/Basic/Specifiers.h"
 #include "clang/Basic/TargetCXXABI.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Basic/XRayLists.h"
 #include "clang/Lex/MacroInfo.h"
 #include "llvm/ADT/APFixedPoint.h"
 #include "llvm/ADT/APInt.h"
@@ -937,9 +936,6 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       PackIndexingTemplates(this_()), ArrayParameterTypes(this_()),
       CanonTemplateTemplateParms(this_()), SourceMgr(SM), LangOpts(LOpts),
       NoSanitizeL(new NoSanitizeList(LangOpts.NoSanitizeFiles, SM)),
-      XRayFilter(new XRayFunctionFilter(LangOpts.XRayAlwaysInstrumentFiles,
-                                        LangOpts.XRayNeverInstrumentFiles,
-                                        LangOpts.XRayAttrListFiles, SM)),
       ProfList(new ProfileList(LangOpts.ProfileListFiles, SM)),
       PrintingPolicy(LOpts), ParentMapCtx(new ParentMapContext(*this)),
       Idents(idents), Selectors(sels), BuiltinInfo(builtins), TUKind(TUKind),
@@ -986,7 +982,6 @@ void ASTContext::cleanup() {
   ModuleInitializers.clear();
 
   TUDecl = nullptr;
-  XRayFilter.reset();
   NoSanitizeL.reset();
 }
 

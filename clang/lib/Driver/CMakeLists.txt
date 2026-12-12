@@ -42,7 +42,6 @@ add_clang_library(clangDriver
   ToolChains/MSVC.cpp
   ToolChains/InterfaceStubs.cpp
   Types.cpp
-  XRayArgs.cpp
 
   DEPENDS
   ClangDriverOptions

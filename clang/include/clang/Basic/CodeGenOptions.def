@@ -119,39 +119,12 @@ CODEGENOPT(FunctionReturnThunks, 1, 0, Benign) ///< -mfunction-return={keep|thun
 CODEGENOPT(IndirectBranchCSPrefix, 1, 0, Benign) ///< if -mindirect-branch-cs-prefix
                                                  ///< is set.
 
-CODEGENOPT(XRayInstrumentFunctions , 1, 0, Benign) ///< Set when -fxray-instrument is
-                                                   ///< enabled.
 CODEGENOPT(StackSizeSection  , 1, 0, Benign) ///< Set when -fstack-size-section is enabled.
 
 ///< Set when -femit-compact-unwind-non-canonical is enabled.
 CODEGENOPT(EmitCompactUnwindNonCanonical, 1, 0, Benign)
 
 CODEGENOPT(EmitSFrameUnwind, 1, 0, Benign) ///< Set when -sframe is enabled.
-
-///< Set when -fxray-always-emit-customevents is enabled.
-CODEGENOPT(XRayAlwaysEmitCustomEvents , 1, 0, Benign)
-
-///< Set when -fxray-always-emit-typedevents is enabled.
-CODEGENOPT(XRayAlwaysEmitTypedEvents , 1, 0, Benign)
-
-///< Set when -fxray-ignore-loops is enabled.
-CODEGENOPT(XRayIgnoreLoops , 1, 0, Benign)
-
-///< Emit the XRay function index section.
-CODEGENOPT(XRayFunctionIndex , 1, 1, Benign)
-
-///< Set when -fxray-shared is enabled
-CODEGENOPT(XRayShared , 1, 0, Benign)
-
-///< Set the minimum number of instructions in a function to determine selective
-///< XRay instrumentation.
-VALUE_CODEGENOPT(XRayInstructionThreshold , 32, 200, Benign)
-
-///< Only instrument 1 in N functions, by dividing functions into N total groups and
-///< instrumenting only the specified group at a time. Group numbers start at 0
-///< and end at N-1.
-VALUE_CODEGENOPT(XRayTotalFunctionGroups, 32, 1, Benign)
-VALUE_CODEGENOPT(XRaySelectedFunctionGroup, 32, 0, Benign)
 
 VALUE_CODEGENOPT(PatchableFunctionEntryCount , 32, 0, Benign) ///< Number of NOPs at function entry
 VALUE_CODEGENOPT(PatchableFunctionEntryOffset , 32, 0, Benign)
