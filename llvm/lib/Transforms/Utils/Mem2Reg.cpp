@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Utils/Mem2Reg.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
@@ -27,10 +26,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "mem2reg"
-
-STATISTIC(NumPromoted, "Number of alloca's promoted");
 
 static bool promoteMemoryToRegister(Function &F, DominatorTree &DT,
                                     AssumptionCache &AC) {
@@ -52,7 +47,6 @@ static bool promoteMemoryToRegister(Function &F, DominatorTree &DT,
       break;
 
     PromoteMemToReg(Allocas, DT, &AC);
-    NumPromoted += Allocas.size();
     Changed = true;
   }
   return Changed;

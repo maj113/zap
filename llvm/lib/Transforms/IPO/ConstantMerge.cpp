@@ -20,7 +20,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -29,17 +28,12 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/IPO.h"
 #include <algorithm>
 #include <cassert>
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "constmerge"
-
-STATISTIC(NumIdenticalMerged, "Number of identical global constants merged");
 
 /// Find values that are marked as llvm.used.
 static void FindUsedValues(GlobalVariable *LLVMUsed,
@@ -119,9 +113,6 @@ static CanMerge makeMergeable(GlobalVariable *Old, GlobalVariable *New) {
 static void replace(Module &M, GlobalVariable *Old, GlobalVariable *New) {
   Constant *NewConstant = New;
 
-  LLVM_DEBUG(dbgs() << "Replacing global: @" << Old->getName() << " -> @"
-                    << New->getName() << "\n");
-
   // Bump the alignment if necessary.
   if (Old->getAlign() || New->getAlign())
     New->setAlignment(std::max(getAlign(Old), getAlign(New)));
@@ -190,8 +181,6 @@ static bool mergeConstants(Module &M) {
       bool FirstConstantFound = !Slot;
       if (FirstConstantFound || IsBetterCanonical(GV, *Slot)) {
         Slot = &GV;
-        LLVM_DEBUG(dbgs() << "Cmap[" << *Init << "] = " << GV.getName()
-                          << (FirstConstantFound ? "\n" : " (updated)\n"));
       }
     }
 
@@ -222,8 +211,6 @@ static bool mergeConstants(Module &M) {
         continue;
 
       // Make all uses of the duplicate constant use the canonical version.
-      LLVM_DEBUG(dbgs() << "Will replace: @" << GV.getName() << " -> @"
-                        << Slot->getName() << "\n");
       SameContentReplacements.push_back(std::make_pair(&GV, Slot));
     }
 
@@ -233,7 +220,6 @@ static bool mergeConstants(Module &M) {
     for (const auto &[Old, New] : SameContentReplacements) {
       replace(M, Old, New);
       ++ChangesMade;
-      ++NumIdenticalMerged;
     }
 
     if (ChangesMade == OldChangesMade)

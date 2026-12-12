@@ -966,12 +966,6 @@ static SlotTracker *createSlotTracker(const Value *V) {
   return nullptr;
 }
 
-#if 0
-#define ST_DEBUG(X) dbgs() << X
-#else
-#define ST_DEBUG(X)
-#endif
-
 // Module level constructor. Causes the contents of the Module (sans functions)
 // to be added to the slot table.
 SlotTracker::SlotTracker(const Module *M, bool ShouldTrackMetadataDefinitions)
@@ -997,8 +991,6 @@ inline void SlotTracker::initializeIfNeeded() {
 // Iterate through all the global variables, functions, and global
 // variable initializers and create slots for them.
 void SlotTracker::processModule() {
-  ST_DEBUG("begin processModule!\n");
-
   // Add all of the unnamed global variables to the value table.
   for (const GlobalVariable &Var : TheModule->globals()) {
     if (!Var.hasName())
@@ -1032,13 +1024,10 @@ void SlotTracker::processModule() {
 
   if (ProcessModuleHookFn)
     ProcessModuleHookFn(this, TheModule);
-
-  ST_DEBUG("end processModule!\n");
 }
 
 // Process the arguments, basic blocks, and instructions  of a function.
 void SlotTracker::processFunction() {
-  ST_DEBUG("begin processFunction!\n");
   fNext = 0;
 
   // Add all the function arguments with no names.
@@ -1046,8 +1035,6 @@ void SlotTracker::processFunction() {
       AE = TheFunction->arg_end(); AI != AE; ++AI)
     if (!AI->hasName())
       CreateFunctionSlot(&*AI);
-
-  ST_DEBUG("Inserting Instructions:\n");
 
   // Add all of the basic blocks and instructions with no names.
   for (auto &BB : *TheFunction) {
@@ -1073,8 +1060,6 @@ void SlotTracker::processFunction() {
     ProcessFunctionHookFn(this, TheFunction);
 
   FunctionProcessed = true;
-
-  ST_DEBUG("end processFunction!\n");
 }
 
 namespace {
@@ -1245,11 +1230,9 @@ void ModuleSlotTracker::collectAdditionalMetadata(
 /// the function incorporation state that affects get*Slot/Create*Slot. Function
 /// incorporation state is indicated by TheFunction != 0.
 void SlotTracker::purgeFunction() {
-  ST_DEBUG("begin purgeFunction!\n");
   fMap.clear(); // Simply discard the function level map
   TheFunction = nullptr;
   FunctionProcessed = false;
-  ST_DEBUG("end purgeFunction!\n");
 }
 
 /// getGlobalSlot - Get the slot number of a global value.
@@ -1316,13 +1299,7 @@ void SlotTracker::CreateModuleSlot(const GlobalValue *V) {
   unsigned DestSlot = mNext++;
   mMap[V] = DestSlot;
 
-  ST_DEBUG("  Inserting value [" << V->getType() << "] = " << V << " slot=" <<
-           DestSlot << " [");
   // G = Global, F = Function, A = Alias, I = IFunc, o = other
-  ST_DEBUG((isa<GlobalVariable>(V) ? 'G' :
-            (isa<Function>(V) ? 'F' :
-             (isa<GlobalAlias>(V) ? 'A' :
-              (isa<GlobalIFunc>(V) ? 'I' : 'o')))) << "]\n");
 }
 
 /// CreateSlot - Create a new slot for the specified value if it has no name.
@@ -1333,8 +1310,6 @@ void SlotTracker::CreateFunctionSlot(const Value *V) {
   fMap[V] = DestSlot;
 
   // G = Global, F = Function, o = other
-  ST_DEBUG("  Inserting value [" << V->getType() << "] = " << V << " slot=" <<
-           DestSlot << " [o]\n");
 }
 
 /// CreateModuleSlot - Insert the specified MDNode* into the slot table.

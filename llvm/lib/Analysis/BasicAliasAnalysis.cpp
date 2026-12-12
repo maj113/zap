@@ -18,7 +18,6 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CFG.h"
@@ -63,16 +62,11 @@
 #include <optional>
 #include <utility>
 
-#define DEBUG_TYPE "basicaa"
-
 using namespace llvm;
 
 /// SearchLimitReached / SearchTimes shows how often the limit of
 /// to decompose GEPs is reached. It will affect the precision
 /// of basic alias analysis.
-STATISTIC(SearchLimitReached, "Number of times the limit to "
-                              "decompose GEPs is reached");
-STATISTIC(SearchTimes, "Number of times a GEP is decomposed");
 
 BasicAAResult::BasicAAResult(const DataLayout &DL, const Function &F,
                              const TargetLibraryInfo &TLI, AssumptionCache &AC,
@@ -629,7 +623,6 @@ BasicAAResult::DecomposeGEPExpression(const Value *V, const DataLayout &DL,
                                       AssumptionCache *AC, DominatorTree *DT) {
   // Limit recursion depth to limit compile time in crazy cases.
   unsigned MaxLookup = MaxLookupSearchDepth;
-  SearchTimes++;
   const Instruction *CtxI = dyn_cast<Instruction>(V);
 
   unsigned IndexSize = DL.getIndexTypeSizeInBits(V->getType());
@@ -789,7 +782,6 @@ BasicAAResult::DecomposeGEPExpression(const Value *V, const DataLayout &DL,
 
   // If the chain of expressions is too deep, just return early.
   Decomposed.Base = V;
-  SearchLimitReached++;
   return Decomposed;
 }
 

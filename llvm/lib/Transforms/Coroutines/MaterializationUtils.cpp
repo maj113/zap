@@ -26,8 +26,6 @@ using namespace coro;
 
 // The "coro-suspend-crossing" flag is very noisy. There is another debug type,
 // "coro-frame", which results in leaner debug spew.
-#define DEBUG_TYPE "coro-suspend-crossing"
-
 namespace {
 
 // RematGraph is used to construct a DAG for rematerializable instructions
@@ -352,18 +350,11 @@ void coro::doRematerializations(
       auto RematUPtr =
           std::make_unique<RematGraph>(IsMaterializable, U, Checker);
 
-      LLVM_DEBUG(dbgs() << "***** Next remat group *****\n";
-                 ReversePostOrderTraversal<RematGraph *> RPOT(RematUPtr.get());
-                 for (auto I = RPOT.begin(); I != RPOT.end();
-                      ++I) { (*I)->Node->dump(); } dbgs()
-                 << "\n";);
-
       It->second = std::move(RematUPtr);
     }
   }
 
   // Rewrite materializable instructions to be materialized at the use
   // point.
-  LLVM_DEBUG(dumpRemats("Materializations", AllRemats));
   rewriteMaterializableInstructions(AllRemats);
 }

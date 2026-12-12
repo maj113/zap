@@ -20,7 +20,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/InstructionSimplify.h"
@@ -55,13 +54,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "mem2reg"
-
-STATISTIC(NumLocalPromoted, "Number of alloca's promoted within one block");
-STATISTIC(NumSingleStore,   "Number of alloca's promoted with a single store");
-STATISTIC(NumDeadAlloca,    "Number of dead alloca's removed");
-STATISTIC(NumPHIInsert,     "Number of PHI nodes inserted");
 
 bool llvm::isAllocaPromotable(const AllocaInst *AI) {
   // Only allow direct and non-volatile loads and stores...
@@ -825,7 +817,6 @@ static bool promoteSingleBlockAlloca(
                              ->drop_front()));
   }
 
-  ++NumLocalPromoted;
   return true;
 }
 
@@ -924,7 +915,6 @@ void PromoteMem2Reg::run() {
 
       // Remove the alloca from the Allocas list, since it has been processed
       RemoveFromAllocasList(AllocaNum);
-      ++NumDeadAlloca;
       continue;
     }
 
@@ -939,7 +929,6 @@ void PromoteMem2Reg::run() {
                                    &DVRAssignsToDelete)) {
         // The alloca has been processed, move on.
         RemoveFromAllocasList(AllocaNum);
-        ++NumSingleStore;
         continue;
       }
     }
@@ -1219,7 +1208,6 @@ bool PromoteMem2Reg::QueuePhiNode(BasicBlock *BB, unsigned AllocaNo,
   PN = PHINode::Create(AllocaValueTypes[AllocaNo], getNumPreds(BB),
                        Allocas[AllocaNo]->getName() + "." + Twine(Version++));
   PN->insertBefore(BB->begin());
-  ++NumPHIInsert;
   PhiToAllocaMap[PN] = AllocaNo;
   return true;
 }

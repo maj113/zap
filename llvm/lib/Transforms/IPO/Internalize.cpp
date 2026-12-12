@@ -19,12 +19,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/Internalize.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Analysis/CallGraph.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/LineIterator.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -32,12 +30,6 @@
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "internalize"
-
-STATISTIC(NumAliases, "Number of aliases internalized");
-STATISTIC(NumFunctions, "Number of functions internalized");
-STATISTIC(NumGlobals, "Number of global vars internalized");
 
 // APIFile - A file which contains a list of symbol glob patterns that should
 // not be marked external.
@@ -241,9 +233,6 @@ bool InternalizePass::internalizeModule(Module &M) {
     if (!maybeInternalize(I, ComdatMap))
       continue;
     Changed = true;
-
-    ++NumFunctions;
-    LLVM_DEBUG(dbgs() << "Internalizing func " << I.getName() << "\n");
   }
 
   // Mark all global variables with initializers that are not in the api as
@@ -252,9 +241,6 @@ bool InternalizePass::internalizeModule(Module &M) {
     if (!maybeInternalize(GV, ComdatMap))
       continue;
     Changed = true;
-
-    ++NumGlobals;
-    LLVM_DEBUG(dbgs() << "Internalized gvar " << GV.getName() << "\n");
   }
 
   // Mark all aliases that are not in the api as internal as well.
@@ -262,9 +248,6 @@ bool InternalizePass::internalizeModule(Module &M) {
     if (!maybeInternalize(GA, ComdatMap))
       continue;
     Changed = true;
-
-    ++NumAliases;
-    LLVM_DEBUG(dbgs() << "Internalized alias " << GA.getName() << "\n");
   }
 
   return Changed;

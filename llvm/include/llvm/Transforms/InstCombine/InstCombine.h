@@ -21,7 +21,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 
-#define DEBUG_TYPE "instcombine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 
 namespace llvm {
@@ -92,6 +91,5 @@ public:
 LLVM_ABI FunctionPass *createInstructionCombiningPass();
 }
 
-#undef DEBUG_TYPE
 
 #endif

@@ -81,8 +81,6 @@
 using namespace llvm;
 using namespace PatternMatch;
 
-#define DEBUG_TYPE "loop-idiom-vectorize"
-
 namespace {
 class LoopIdiomVectorize {
   const VectorizeOptions &Opts;
@@ -204,14 +202,10 @@ bool LoopIdiomVectorize::run(Loop *L) {
   // Bail if vectorization is disabled on loop.
   LoopVectorizeHints Hints(Opts, L, /*InterleaveOnlyWhenForced=*/true, ORE);
   if (!Hints.allowVectorization(L, /*VectorizeOnlyWhenForced=*/false)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE << " is disabled on " << L->getName()
-                      << " due to vectorization hints\n");
     return false;
   }
 
   if (F.hasFnAttribute(Attribute::NoImplicitFloat)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE << " is disabled on " << F.getName()
-                      << " due to its NoImplicitFloat attribute");
     return false;
   }
 
@@ -219,9 +213,6 @@ bool LoopIdiomVectorize::run(Loop *L) {
   // indirectbr in it, just give up.
   if (!L->getLoopPreheader())
     return false;
-
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " Scanning: F[" << F.getName() << "] Loop %"
-                    << CurLoop->getHeader()->getName() << "\n");
 
   if (recognizeByteCompare())
     return true;
@@ -432,9 +423,6 @@ bool LoopIdiomVectorize::recognizeByteCompare() {
         return false;
     }
   }
-
-  LLVM_DEBUG(dbgs() << "FOUND IDIOM IN LOOP: \n"
-                    << *(EndBB->getParent()) << "\n\n");
 
   // The index is incremented before the GEP/Load pair so we need to
   // add 1 to the start value.
@@ -997,9 +985,6 @@ bool LoopIdiomVectorize::recognizeFindFirstByte() {
   LoopVectorizeHints Hints(Opts, InnerLoop, /*InterleaveOnlyWhenForced=*/true,
                            ORE);
   if (!Hints.allowVectorization(InnerLoop, /*VectorizeOnlyWhenForced=*/false)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE << " is disabled on inner loop "
-                      << InnerLoop->getName()
-                      << " due to vectorization hints\n");
     return false;
   }
 
@@ -1152,8 +1137,6 @@ bool LoopIdiomVectorize::recognizeFindFirstByte() {
       !CurLoop->isLoopInvariant(NeedleStart) ||
       !CurLoop->isLoopInvariant(NeedleEnd))
     return false;
-
-  LLVM_DEBUG(dbgs() << "Found idiom in loop: \n" << *CurLoop << "\n\n");
 
   transformFindFirstByte(IndPhi, VF, CharTy, ExitSucc, ExitFail, SearchStart,
                          SearchEnd, NeedleStart, NeedleEnd);

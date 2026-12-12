@@ -35,8 +35,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "lcg"
-
 void LazyCallGraph::EdgeSequence::insertEdgeInternal(Node &TargetN,
                                                      Edge::Kind EK) {
   EdgeIndexMap.try_emplace(&TargetN, Edges.size());
@@ -63,15 +61,11 @@ static void addEdge(SmallVectorImpl<LazyCallGraph::Edge> &Edges,
   if (!EdgeIndexMap.try_emplace(&N, Edges.size()).second)
     return;
 
-  LLVM_DEBUG(dbgs() << "    Added callable function: " << N.getName() << "\n");
   Edges.emplace_back(LazyCallGraph::Edge(N, EK));
 }
 
 LazyCallGraph::EdgeSequence &LazyCallGraph::Node::populateSlow() {
   assert(!Edges && "Must not have already populated the edges for this node!");
-
-  LLVM_DEBUG(dbgs() << "  Adding functions called by '" << getName()
-                    << "' to the graph.\n");
 
   Edges = EdgeSequence();
 
@@ -151,8 +145,6 @@ static bool isKnownLibFunction(Function &F, TargetLibraryInfo &TLI) {
 
 LazyCallGraph::LazyCallGraph(
     Module &M, function_ref<TargetLibraryInfo &(Function &)> GetTLI) {
-  LLVM_DEBUG(dbgs() << "Building CG for module: " << M.getModuleIdentifier()
-                    << "\n");
   for (Function &F : M) {
     if (F.isDeclaration())
       continue;
@@ -167,8 +159,6 @@ LazyCallGraph::LazyCallGraph(
 
     // External linkage defined functions have edges to them from other
     // modules.
-    LLVM_DEBUG(dbgs() << "  Adding '" << F.getName()
-                      << "' to entry set of the graph.\n");
     addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(F), Edge::Ref);
   }
 
@@ -178,9 +168,6 @@ LazyCallGraph::LazyCallGraph(
     if (A.hasLocalLinkage())
       continue;
     if (Function* F = dyn_cast<Function>(A.getAliasee())) {
-      LLVM_DEBUG(dbgs() << "  Adding '" << F->getName()
-                        << "' with alias '" << A.getName()
-                        << "' to entry set of the graph.\n");
       addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(*F), Edge::Ref);
     }
   }
@@ -193,9 +180,6 @@ LazyCallGraph::LazyCallGraph(
       if (Visited.insert(GV.getInitializer()).second)
         Worklist.push_back(GV.getInitializer());
 
-  LLVM_DEBUG(
-      dbgs() << "  Adding functions referenced by global initializers to the "
-                "entry set.\n");
   visitReferences(Worklist, Visited, [&](Function &F) {
     addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(F),
             LazyCallGraph::Edge::Ref);

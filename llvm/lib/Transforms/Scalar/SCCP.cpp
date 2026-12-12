@@ -19,7 +19,6 @@
 #include "llvm/Transforms/Scalar/SCCP.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -36,7 +35,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -44,19 +42,11 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "sccp"
-
-STATISTIC(NumInstRemoved, "Number of instructions removed");
-STATISTIC(NumDeadBlocks , "Number of basic blocks unreachable");
-STATISTIC(NumInstReplaced,
-          "Number of instructions replaced with (simpler) instruction");
-
 // runSCCP() - Run the Sparse Conditional Constant Propagation algorithm,
 // and return true if the function was modified.
 static bool runSCCP(Function &F, const DataLayout &DL,
                     const TargetLibraryInfo *TLI, DominatorTree &DT,
                     AssumptionCache &AC) {
-  LLVM_DEBUG(dbgs() << "SCCP on function '" << F.getName() << "'\n");
   SCCPSolver Solver(
       DL, [TLI](Function &F) -> const TargetLibraryInfo & { return *TLI; },
       F.getContext());
@@ -79,7 +69,6 @@ static bool runSCCP(Function &F, const DataLayout &DL,
   bool ResolvedUndefs = true;
   while (ResolvedUndefs) {
     Solver.solve();
-    LLVM_DEBUG(dbgs() << "RESOLVING UNDEFs\n");
     ResolvedUndefs = Solver.resolvedUndefsIn(F);
   }
 
@@ -93,22 +82,19 @@ static bool runSCCP(Function &F, const DataLayout &DL,
   SmallVector<BasicBlock *, 8> BlocksToErase;
   for (BasicBlock &BB : F) {
     if (!Solver.isBlockExecutable(&BB)) {
-      LLVM_DEBUG(dbgs() << "  BasicBlock Dead:" << BB);
-      ++NumDeadBlocks;
       BlocksToErase.push_back(&BB);
       MadeChanges = true;
       continue;
     }
 
-    MadeChanges |= Solver.simplifyInstsInBlock(BB, InsertedValues,
-                                               NumInstRemoved, NumInstReplaced);
+    MadeChanges |= Solver.simplifyInstsInBlock(BB, InsertedValues);
   }
 
   // Remove unreachable blocks and non-feasible edges.
   DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
   for (BasicBlock *DeadBB : BlocksToErase)
-    NumInstRemoved += changeToUnreachable(&*DeadBB->getFirstNonPHIIt(),
-                                          /*PreserveLCSSA=*/false, &DTU);
+    changeToUnreachable(&*DeadBB->getFirstNonPHIIt(),
+                        /*PreserveLCSSA=*/false, &DTU);
 
   BasicBlock *NewUnreachableBB = nullptr;
   for (BasicBlock &BB : F)

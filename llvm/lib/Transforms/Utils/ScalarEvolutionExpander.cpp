@@ -30,12 +30,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-#define SCEV_DEBUG_WITH_TYPE(TYPE, X) DEBUG_WITH_TYPE(TYPE, X)
-#else
-#define SCEV_DEBUG_WITH_TYPE(TYPE, X)
-#endif
-
 using namespace llvm;
 
 cl::opt<unsigned> llvm::SCEVCheapExpansionBudget(
@@ -995,8 +989,6 @@ SCEVExpander::getAddRecExprPHILiterally(const SCEVAddRecExpr *Normalized,
       // We should not look for a incomplete PHI. Getting SCEV for a incomplete
       // PHI has no meaning at all.
       if (!PN.isComplete()) {
-        SCEV_DEBUG_WITH_TYPE(
-            DebugType, dbgs() << "One incomplete PHI is found: " << PN << "\n");
         continue;
       }
 
@@ -1816,9 +1808,6 @@ void SCEVExpander::replaceCongruentIVInc(
     OrigInc->setHasNoSignedWrap(OBOIncV->hasNoSignedWrap() || BothHaveNSW);
   }
 
-  SCEV_DEBUG_WITH_TYPE(DebugType,
-                       dbgs() << "INDVARS: Eliminated congruent iv.inc: "
-                              << *IsomorphicInc << '\n');
   Value *NewInc = OrigInc;
   if (OrigInc->getType() != IsomorphicInc->getType()) {
     BasicBlock::iterator IP;
@@ -1886,9 +1875,6 @@ SCEVExpander::replaceCongruentIVs(Loop *L, const DominatorTree *DT,
       Phi->replaceAllUsesWith(V);
       DeadInsts.emplace_back(Phi);
       ++NumElim;
-      SCEV_DEBUG_WITH_TYPE(DebugType,
-                           dbgs() << "INDVARS: Eliminated constant iv: " << *Phi
-                                  << '\n');
       continue;
     }
 
@@ -1921,11 +1907,6 @@ SCEVExpander::replaceCongruentIVs(Loop *L, const DominatorTree *DT,
       continue;
 
     replaceCongruentIVInc(Phi, OrigPhiRef, L, DT, DeadInsts);
-    SCEV_DEBUG_WITH_TYPE(DebugType,
-                         dbgs() << "INDVARS: Eliminated congruent iv: " << *Phi
-                                << '\n');
-    SCEV_DEBUG_WITH_TYPE(
-        DebugType, dbgs() << "INDVARS: Original iv: " << *OrigPhiRef << '\n');
     ++NumElim;
     Value *NewIV = OrigPhiRef;
     if (OrigPhiRef->getType() != Phi->getType()) {

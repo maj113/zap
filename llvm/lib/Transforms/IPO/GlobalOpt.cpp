@@ -18,7 +18,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -56,7 +55,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/IPO.h"
@@ -72,26 +70,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "globalopt"
-
-STATISTIC(NumMarked    , "Number of globals marked constant");
-STATISTIC(NumUnnamed   , "Number of globals marked unnamed_addr");
-STATISTIC(NumSRA       , "Number of aggregate globals broken into scalars");
-STATISTIC(NumSubstitute,"Number of globals with initializers stored into them");
-STATISTIC(NumDeleted   , "Number of globals deleted");
-STATISTIC(NumGlobUses  , "Number of global uses devirtualized");
-STATISTIC(NumLocalized , "Number of globals localized");
-STATISTIC(NumShrunkToBool  , "Number of global vars shrunk to booleans");
-STATISTIC(NumFastCallFns   , "Number of functions converted to fastcc");
-STATISTIC(NumCtorsEvaluated, "Number of static ctors evaluated");
-STATISTIC(NumNestRemoved   , "Number of nest attributes removed");
-STATISTIC(NumAliasesResolved, "Number of global aliases resolved");
-STATISTIC(NumAliasesRemoved, "Number of global aliases eliminated");
-STATISTIC(NumCXXDtorsRemoved, "Number of global C++ destructors removed");
-STATISTIC(NumAtExitRemoved, "Number of atexit handlers removed");
-STATISTIC(NumInternalFunc, "Number of internal functions");
-STATISTIC(NumColdCC, "Number of functions marked coldcc");
-STATISTIC(NumIFuncsResolved, "Number of statically resolved IFuncs");
-STATISTIC(NumIFuncsDeleted, "Number of IFuncs removed");
 
 /// Is this global variable possibly used by a leak checker as a root?  If so,
 /// we might not really want to eliminate the stores to it.
@@ -378,9 +356,6 @@ static bool collectSRATypes(DenseMap<uint64_t, GlobalPart> &Parts,
         It->second.Initializer =
             ConstantFoldLoadFromConst(GV->getInitializer(), Ty, Offset, DL);
         if (!It->second.Initializer) {
-          LLVM_DEBUG(dbgs() << "Global SRA: Failed to evaluate initializer of "
-                            << *GV << " with type " << *Ty << " at offset "
-                            << Offset.getZExtValue());
           return false;
         }
       }
@@ -545,8 +520,6 @@ static GlobalVariable *SRAGlobal(GlobalVariable *GV, const DataLayout &DL) {
   if (Offset > GV->getGlobalSize(DL))
     return nullptr;
 
-  LLVM_DEBUG(dbgs() << "PERFORMING GLOBAL SRA ON: " << *GV << "\n");
-
   // Get the alignment of the global, either explicit or target-specific.
   Align StartAlignment =
       DL.getValueOrABITypeAlignment(GV->getAlign(), GV->getValueType());
@@ -628,7 +601,6 @@ static GlobalVariable *SRAGlobal(GlobalVariable *GV, const DataLayout &DL) {
   RecursivelyDeleteTriviallyDeadInstructions(DeadInsts);
   GV->removeDeadConstantUsers();
   GV->eraseFromParent();
-  ++NumSRA;
 
   assert(NewGlobals.size() > 0);
   return NewGlobals.begin()->second;
@@ -727,12 +699,6 @@ static bool OptimizeAwayTrappingUsesOfLoads(
     }
   }
 
-  if (Changed) {
-    LLVM_DEBUG(dbgs() << "OPTIMIZED LOADS FROM STORED ONCE POINTER: " << *GV
-                      << "\n");
-    ++NumGlobUses;
-  }
-
   // If we nuked all of the loads, then none of the stores are needed either,
   // nor is the global.
   if (AllNonStoreUsesGone) {
@@ -743,10 +709,8 @@ static bool OptimizeAwayTrappingUsesOfLoads(
       CleanupConstantGlobalUsers(GV, DL);
     }
     if (GV->use_empty()) {
-      LLVM_DEBUG(dbgs() << "  *** GLOBAL NOW DEAD!\n");
       Changed = true;
       GV->eraseFromParent();
-      ++NumDeleted;
     }
   }
   return Changed;
@@ -803,8 +767,6 @@ static bool TryToShrinkGlobalToBoolean(GlobalVariable *GV, Constant *OtherVal) {
     if (getLoadStoreType(U) != GVElType)
       return false;
   }
-
-  LLVM_DEBUG(dbgs() << "   *** SHRINKING TO BOOL: " << *GV << "\n");
 
   // Create the new global, initializing it to false.
   GlobalVariable *NewGV = new GlobalVariable(Type::getInt1Ty(GV->getContext()),
@@ -963,14 +925,12 @@ deleteIfDead(GlobalValue &GV,
   if (!Dead)
     return false;
 
-  LLVM_DEBUG(dbgs() << "GLOBAL DEAD: " << GV << "\n");
   if (auto *F = dyn_cast<Function>(&GV)) {
     if (DeleteFnCallback)
       DeleteFnCallback(*F);
   }
   ReplaceableUses::SalvageDebugInfo(GV);
   GV.eraseFromParent();
-  ++NumDeleted;
   return true;
 }
 
@@ -1102,7 +1062,6 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
                                           LookupDomTree)) {
     const DataLayout &DL = GV->getDataLayout();
 
-    LLVM_DEBUG(dbgs() << "LOCALIZING GLOBAL: " << *GV << "\n");
     BasicBlock::iterator FirstI =
         GS.AccessingFunction->getEntryBlock().begin().getNonConst();
     Type *ElemTy = GV->getValueType();
@@ -1120,7 +1079,6 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
 
     GV->replaceAllUsesWith(Alloca);
     GV->eraseFromParent();
-    ++NumLocalized;
     return true;
   }
 
@@ -1129,8 +1087,6 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
   // If the global is never loaded (but may be stored to), it is dead.
   // Delete it now.
   if (!GS.IsLoaded) {
-    LLVM_DEBUG(dbgs() << "GLOBAL NEVER LOADED: " << *GV << "\n");
-
     if (isLeakCheckerRoot(GV)) {
       // Delete any constant stores to the global.
       Changed = CleanupPointerRootUsers(GV, GetTLI);
@@ -1143,15 +1099,12 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
     // If the global is dead now, delete it.
     if (GV->use_empty()) {
       GV->eraseFromParent();
-      ++NumDeleted;
       Changed = true;
     }
     return Changed;
 
   }
   if (GS.StoredType <= GlobalStatus::InitializerStored) {
-    LLVM_DEBUG(dbgs() << "MARKING CONSTANT: " << *GV << "\n");
-
     // Don't actually mark a global constant if it's atomic because atomic loads
     // are implemented by a trivial cmpxchg in some edge-cases and that usually
     // requires write access to the variable even if it's not actually changed.
@@ -1166,15 +1119,11 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
 
     // If the global is dead now, just nuke it.
     if (GV->use_empty()) {
-      LLVM_DEBUG(dbgs() << "   *** Marking constant allowed us to simplify "
-                        << "all users and delete global!\n");
       GV->eraseFromParent();
-      ++NumDeleted;
       return true;
     }
 
     // Fall through to the next check; see if we can optimize further.
-    ++NumMarked;
   }
   if (!GV->getInitializer()->getType()->isSingleValueType()) {
     const DataLayout &DL = GV->getDataLayout();
@@ -1220,12 +1169,8 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
       CleanupConstantGlobalUsers(GV, DL);
 
       if (GV->use_empty()) {
-        LLVM_DEBUG(dbgs() << "   *** Substituting initializer allowed us to "
-                          << "simplify all users and delete global!\n");
         GV->eraseFromParent();
-        ++NumDeleted;
       }
-      ++NumSubstitute;
       return true;
     }
 
@@ -1246,7 +1191,6 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
         (!isa<UndefValue>(GV->getInitializer()) ||
          CanHaveNonUndefGlobalInitializer)) {
       if (TryToShrinkGlobalToBoolean(GV, SOVConstant)) {
-        ++NumShrunkToBool;
         return true;
       }
     }
@@ -1283,7 +1227,6 @@ processGlobal(GlobalValue &GV,
                                                : GlobalValue::UnnamedAddr::Local;
     if (NewUnnamedAddr != GV.getUnnamedAddr()) {
       GV.setUnnamedAddr(NewUnnamedAddr);
-      NumUnnamed++;
       Changed = true;
     }
   }
@@ -1637,7 +1580,6 @@ OptimizeFunctions(Module &M,
     }
 
     if (hasChangeableCC(&F, ChangeableCCCache)) {
-      NumInternalFunc++;
       TargetTransformInfo &TTI = GetTTI(F);
       // Change the calling convention to coldcc if either stress testing is
       // enabled or the target would like to use coldcc on functions which are
@@ -1650,7 +1592,6 @@ OptimizeFunctions(Module &M,
         F.setCallingConv(CallingConv::Cold);
         changeCallSitesToColdCC(&F);
         Changed = true;
-        NumColdCC++;
       }
     }
 
@@ -1662,7 +1603,6 @@ OptimizeFunctions(Module &M,
       if (TTI.useFastCCForInternalCall(F)) {
         F.setCallingConv(CallingConv::Fast);
         ChangeCalleesToFastCall(&F);
-        ++NumFastCallFns;
         Changed = true;
       }
     }
@@ -1672,7 +1612,6 @@ OptimizeFunctions(Module &M,
       // The function is not used by a trampoline intrinsic, so it is safe
       // to remove the 'nest' attribute.
       RemoveAttribute(&F, Attribute::Nest);
-      ++NumNestRemoved;
       Changed = true;
     }
   }
@@ -1727,13 +1666,8 @@ static bool EvaluateStaticConstructor(Function *F, const DataLayout &DL,
                                            SmallVector<Constant*, 0>());
 
   if (EvalSuccess) {
-    ++NumCtorsEvaluated;
-
     // We succeeded at evaluation: commit the result.
     auto NewInitializers = Eval.getMutatedInitializers();
-    LLVM_DEBUG(dbgs() << "FULLY EVALUATED GLOBAL CTOR FUNCTION '"
-                      << F->getName() << "' to " << NewInitializers.size()
-                      << " stores.\n");
     for (const auto &Pair : NewInitializers)
       Pair.first->setInitializer(Pair.second);
     for (GlobalVariable *GV : Eval.getInvariants())
@@ -1948,7 +1882,6 @@ OptimizeGlobalAliases(Module &M,
       continue;
 
     J.replaceAllUsesWith(Aliasee);
-    ++NumAliasesResolved;
     Changed = true;
 
     if (RenameTarget) {
@@ -1969,7 +1902,6 @@ OptimizeGlobalAliases(Module &M,
 
     // Delete the alias.
     M.eraseAlias(&J);
-    ++NumAliasesRemoved;
     Changed = true;
   }
 
@@ -2059,11 +1991,6 @@ static bool OptimizeEmptyGlobalAtExitDtors(Function *CXAAtExitFn, bool isCXX) {
     CI->replaceAllUsesWith(Constant::getNullValue(CI->getType()));
     CI->eraseFromParent();
 
-    if (isCXX)
-      ++NumCXXDtorsRemoved;
-    else
-      ++NumAtExitRemoved;
-
     Changed |= true;
   }
 
@@ -2108,7 +2035,6 @@ static bool OptimizeStaticIFuncs(Module &M) {
           (!Callee->isDeclaration() ||
            none_of(IF.users(), [](User *U) { return isa<GlobalAlias>(U); }))) {
         IF.replaceAllUsesWith(Callee);
-        NumIFuncsResolved++;
         Changed = true;
       }
   return Changed;
@@ -2120,7 +2046,6 @@ DeleteDeadIFuncs(Module &M,
   bool Changed = false;
   for (GlobalIFunc &IF : make_early_inc_range(M.ifuncs()))
     if (deleteIfDead(IF, NotDiscardableComdats)) {
-      NumIFuncsDeleted++;
       Changed = true;
     }
   return Changed;
@@ -2190,8 +2115,6 @@ static bool OptimizeNonTrivialIFuncs(
   SmallVector<GlobalIFunc *> IFuncs;
 
   for (GlobalIFunc &IF : M.ifuncs()) {
-    LLVM_DEBUG(dbgs() << "Examining IFUNC " << IF.getName() << "\n");
-
     if (IF.isInterposable())
       continue;
 
@@ -2273,9 +2196,6 @@ static bool OptimizeNonTrivialIFuncs(
     if (CallSites.empty())
       continue;
 
-    LLVM_DEBUG(dbgs() << "Statically resolving calls to function "
-                      << CalleeIF->getResolverFunction()->getName() << "\n");
-
     // The complexity of this algorithm is linear: O(NumCallers + NumCallees)
     // if NumCallers or NumCallees exceeds -max-ifunc-versions,
     // otherwise it is cubic: O((NumCallers ^ 2) x NumCallees).
@@ -2321,10 +2241,6 @@ static bool OptimizeNonTrivialIFuncs(
         if (BestCandidate == Callees.size())
           continue;
 
-        LLVM_DEBUG(dbgs() << "   Examining "
-                          << (CallerIsFMV ? "FMV" : "regular") << " caller "
-                          << Caller->getName() << "\n");
-
         Function *Callee = Callees[BestCandidate];
         APInt CalleeBits = FeatureMask[Callee];
 
@@ -2335,8 +2251,6 @@ static bool OptimizeNonTrivialIFuncs(
           // Not all caller versions are necessarily users of the callee IFUNC.
           if (auto It = CallSites.find(Caller); It != CallSites.end()) {
             for (CallBase *CS : It->second) {
-              LLVM_DEBUG(dbgs() << "   Redirecting call " << Caller->getName()
-                                << " -> " << Callee->getName() << "\n");
               CS->setCalledOperand(Callee);
             }
             Changed = true;
@@ -2368,10 +2282,6 @@ static bool OptimizeNonTrivialIFuncs(
       auto &Callers = VersionedFuncs[CallerIF];
       staticallyResolveCalls(Callers, Callees, /*CallerIsFMV=*/true);
     }
-
-    if (CalleeIF->use_empty() ||
-        all_of(CalleeIF->users(), [](User *U) { return isa<GlobalAlias>(U); }))
-      NumIFuncsResolved++;
   }
   return Changed;
 }

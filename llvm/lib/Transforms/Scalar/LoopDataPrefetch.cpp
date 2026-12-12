@@ -15,7 +15,6 @@
 #include "llvm/InitializePasses.h"
 
 #include "llvm/ADT/DepthFirstIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -25,7 +24,6 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
@@ -33,8 +31,6 @@
 #define DEBUG_TYPE "loop-data-prefetch"
 
 using namespace llvm;
-
-STATISTIC(NumPrefetches, "Number of prefetches inserted");
 
 namespace {
 
@@ -197,8 +193,6 @@ bool LoopDataPrefetch::run() {
   // opportunity for targets to run this pass for selected subtargets only
   // (whose TTI sets PrefetchDistance and CacheLineSize).
   if (getPrefetchDistance() == 0 || TTI->getCacheLineSize() == 0) {
-    LLVM_DEBUG(dbgs() << "Please set both PrefetchDistance and CacheLineSize "
-                         "for loop data prefetch.\n");
     return false;
   }
 
@@ -356,16 +350,6 @@ bool LoopDataPrefetch::runOnLoop(Loop *L) {
     getMinPrefetchStride(NumMemAccesses, NumStridedMemAccesses,
                          Prefetches.size(), HasCall);
 
-  LLVM_DEBUG(dbgs() << "Prefetching " << ItersAhead
-             << " iterations ahead (loop size: " << LoopSize << ") in "
-             << L->getHeader()->getParent()->getName() << ": " << *L);
-  LLVM_DEBUG(dbgs() << "Loop has: "
-             << NumMemAccesses << " memory accesses, "
-             << NumStridedMemAccesses << " strided memory accesses, "
-             << Prefetches.size() << " potential prefetch(es), "
-             << "a minimum stride of " << TargetMinStride << ", "
-             << (HasCall ? "calls" : "no calls") << ".\n");
-
   for (auto &P : Prefetches) {
     // Check if the stride of the accesses is large enough to warrant a
     // prefetch.
@@ -391,10 +375,6 @@ bool LoopDataPrefetch::runOnLoop(Loop *L) {
                             {PrefPtrValue, ConstantInt::get(I32, P.Writes),
                              ConstantInt::get(I32, 3),
                              ConstantInt::get(I32, 1)});
-    ++NumPrefetches;
-    LLVM_DEBUG(dbgs() << "  Access: "
-               << *P.MemI->getOperand(isa<LoadInst>(P.MemI) ? 0 : 1)
-               << ", SCEV: " << *P.LSCEVAddRec << "\n");
     ORE->emit([&]() {
         return OptimizationRemark(DEBUG_TYPE, "Prefetched", P.MemI)
           << "prefetched memory access";

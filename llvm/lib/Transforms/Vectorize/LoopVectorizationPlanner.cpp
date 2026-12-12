@@ -67,7 +67,6 @@ static OptimizationRemarkAnalysis createLVAnalysis(StringRef RemarkName,
 void LoopVectorizationUtils::reportVectorizationFailure(
     const StringRef DebugMsg, const StringRef OREMsg, const StringRef ORETag,
     OptimizationRemarkEmitter *ORE, const Loop *TheLoop, Instruction *I) {
-  LLVM_DEBUG(debugVectorizationMessage("Not vectorizing: ", DebugMsg, I));
   ORE->emit(createLVAnalysis(ORETag, TheLoop, I)
             << "loop not vectorized: " << OREMsg);
 }
@@ -75,7 +74,6 @@ void LoopVectorizationUtils::reportVectorizationFailure(
 void LoopVectorizationUtils::reportVectorizationInfo(
     const StringRef Msg, const StringRef ORETag, OptimizationRemarkEmitter *ORE,
     const Loop *TheLoop, Instruction *I, DebugLoc DL) {
-  LLVM_DEBUG(debugVectorizationMessage("", Msg, I));
   ORE->emit(createLVAnalysis(ORETag, TheLoop, I, DL) << Msg);
 }
 
@@ -83,9 +81,6 @@ void LoopVectorizationUtils::reportVectorization(OptimizationRemarkEmitter *ORE,
                                                  Loop *TheLoop,
                                                  ElementCount VFWidth,
                                                  unsigned IC) {
-  LLVM_DEBUG(debugVectorizationMessage(
-      "Vectorizing: ", TheLoop->isInnermost() ? "innermost loop" : "outer loop",
-      nullptr));
   StringRef LoopType = TheLoop->isInnermost() ? "" : "outer ";
   ORE->emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "Vectorized", TheLoop->getStartLoc(),
@@ -177,10 +172,6 @@ ElementCount VFSelectionContext::clampVFByMaxTripCount(
     auto ClampedUpperTripCount = llvm::bit_floor(MaxTripCount / IC);
     if (ClampedUpperTripCount == 0)
       ClampedUpperTripCount = 1;
-    LLVM_DEBUG(dbgs() << "LV: Clamping the MaxVF to maximum power of two not "
-                         "exceeding the constant trip count"
-                      << (UserIC > 0 ? " divided by UserIC" : "") << ": "
-                      << ClampedUpperTripCount << "\n");
     return ElementCount::get(ClampedUpperTripCount,
                              FoldTailByMasking ? VF.isScalable() : false);
   }
@@ -209,13 +200,8 @@ ElementCount VFSelectionContext::getMaximizedVFForTarget(
       llvm::bit_floor(WidestRegister.getKnownMinValue() / WidestType),
       ComputeScalableMaxVF);
   MaxVectorElementCount = MinVF(MaxVectorElementCount, MaxSafeVF);
-  LLVM_DEBUG(dbgs() << "LV: The Widest register safe to use is: "
-                    << (MaxVectorElementCount * WidestType) << " bits.\n");
 
   if (!MaxVectorElementCount) {
-    LLVM_DEBUG(dbgs() << "LV: The target has no "
-                      << (ComputeScalableMaxVF ? "scalable" : "fixed")
-                      << " vector registers.\n");
     return ElementCount::getFixed(1);
   }
 
@@ -241,8 +227,6 @@ ElementCount VFSelectionContext::getMaximizedVFForTarget(
     if (ElementCount MinVF =
             TTI.getMinimumVF(SmallestType, ComputeScalableMaxVF)) {
       if (ElementCount::isKnownLT(MaxVF, MinVF)) {
-        LLVM_DEBUG(dbgs() << "LV: Overriding calculated MaxVF(" << MaxVF
-                          << ") with target's minimum: " << MinVF << '\n');
         MaxVF = MinVF;
       }
     }
@@ -284,8 +268,6 @@ bool VFSelectionContext::isScalableVectorizationAllowed() {
                             "ScalableVectorizationDisabled", ORE, TheLoop);
     return false;
   }
-
-  LLVM_DEBUG(dbgs() << "LV: Scalable vectorization is available\n");
 
   auto MaxScalableVF = ElementCount::getScalable(
       std::numeric_limits<ElementCount::ScalarTy>::max());
@@ -375,11 +357,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
   if (!Legal->isSafeForAnyVectorWidth())
     MaxSafeElements = MaxSafeElementsPowerOf2;
 
-  LLVM_DEBUG(dbgs() << "LV: The max safe fixed VF is: " << MaxSafeFixedVF
-                    << ".\n");
-  LLVM_DEBUG(dbgs() << "LV: The max safe scalable VF is: " << MaxSafeScalableVF
-                    << ".\n");
-
   // First analyze the UserVF, fall back if the UserVF should be ignored.
   if (UserVF) {
     auto MaxSafeUserVF =
@@ -399,9 +376,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
     // Only clamp if the UserVF is not scalable. If the UserVF is scalable, it
     // is better to ignore the hint and let the compiler choose a suitable VF.
     if (!UserVF.isScalable()) {
-      LLVM_DEBUG(dbgs() << "LV: User VF=" << UserVF
-                        << " is unsafe, clamping to max safe VF="
-                        << MaxSafeFixedVF << ".\n");
       ORE->emit([&]() {
         return OptimizationRemarkAnalysis(DEBUG_TYPE, "VectorizationFactor",
                                           TheLoop->getStartLoc(),
@@ -415,9 +389,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
     }
 
     if (!supportsScalableVectors()) {
-      LLVM_DEBUG(dbgs() << "LV: User VF=" << UserVF
-                        << " is ignored because scalable vectors are not "
-                           "available.\n");
       ORE->emit([&]() {
         return OptimizationRemarkAnalysis(DEBUG_TYPE, "VectorizationFactor",
                                           TheLoop->getStartLoc(),
@@ -428,8 +399,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
                   "vectors. The compiler will pick a more suitable value.";
       });
     } else {
-      LLVM_DEBUG(dbgs() << "LV: User VF=" << UserVF
-                        << " is unsafe. Ignoring scalable UserVF.\n");
       ORE->emit([&]() {
         return OptimizationRemarkAnalysis(DEBUG_TYPE, "VectorizationFactor",
                                           TheLoop->getStartLoc(),
@@ -441,9 +410,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
       });
     }
   }
-
-  LLVM_DEBUG(dbgs() << "LV: The Smallest and Widest types: " << SmallestType
-                    << " / " << WidestType << " bits.\n");
 
   FixedScalableVFPair Result(ElementCount::getFixed(1),
                              ElementCount::getScalable(0));
@@ -457,8 +423,6 @@ FixedScalableVFPair VFSelectionContext::computeFeasibleMaxVF(
           FoldTailByMasking, RequiresScalarEpilogue))
     if (MaxVF.isScalable()) {
       Result.ScalableVF = MaxVF;
-      LLVM_DEBUG(dbgs() << "LV: Found feasible scalable VF = " << MaxVF
-                        << "\n");
     }
 
   return Result;
@@ -570,8 +534,6 @@ bool VFSelectionContext::useOrderedReductions(
 }
 
 bool VFSelectionContext::runtimeChecksRequired() {
-  LLVM_DEBUG(dbgs() << "LV: Performing code size checks.\n");
-
   Loop *L = const_cast<Loop *>(TheLoop);
   if (Legal->getRuntimePointerChecking()->Need) {
     reportVectorizationFailure(
@@ -650,8 +612,6 @@ void VFSelectionContext::collectInLoopReductions() {
 
     if (InLoop)
       InLoopReductions.insert(Phi);
-    LLVM_DEBUG(dbgs() << "LV: Using " << (InLoop ? "inloop" : "out of loop")
-                      << " reduction for phi: " << *Phi << "\n");
   }
 }
 
@@ -742,14 +702,6 @@ bool LoopVectorizationPlanner::isMoreProfitable(const VectorizationFactor &A,
   auto RTCostA = GetCostForTC(EstimatedWidthA, CostA, A.ScalarCost);
   auto RTCostB = GetCostForTC(EstimatedWidthB, CostB, B.ScalarCost);
   bool LowerCostWithTC = CmpFn(RTCostA, RTCostB);
-  LLVM_DEBUG(if (LowerCostWithTC != LowerCostWithoutTC) {
-    dbgs() << "LV: VF " << (LowerCostWithTC ? A.Width : B.Width)
-           << " has lower cost than VF "
-           << (LowerCostWithTC ? B.Width : A.Width)
-           << " when taking the cost of the remaining scalar loop iterations "
-              "into consideration for a maximum trip count of "
-           << MaxTripCount << ".\n";
-  });
   return LowerCostWithTC;
 }
 
@@ -793,20 +745,15 @@ VFSelectionContext::computeVPlanOuterloopVF(ElementCount UserVF) {
     unsigned N = std::max<uint64_t>(
         1, llvm::bit_floor(RegSize.getKnownMinValue() / WidestType));
     VF = ElementCount::get(N, RegSize.isScalable());
-    LLVM_DEBUG(dbgs() << "LV: VPlan computed VF " << VF << ".\n");
 
     // Make sure we have a VF > 1 for stress testing.
     if (Opts.vplan_build_outerloop_stress_test && VF.isScalar()) {
-      LLVM_DEBUG(dbgs() << "LV: VPlan stress testing: "
-                        << "overriding computed VF.\n");
       VF = ElementCount::getFixed(4);
     }
   }
   assert(VF.isPowerOf2() && "VF needs to be a power of two");
   if (VF.isScalar())
     return FixedScalableVFPair::getNone();
-  LLVM_DEBUG(dbgs() << "LV: Using " << (!UserVF.isZero() ? "user " : "")
-                    << "VF " << VF << " to build VPlans.\n");
   return FixedScalableVFPair(VF);
 }
 

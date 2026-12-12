@@ -22,8 +22,6 @@
 using namespace llvm;
 using namespace VPlanPatternMatch;
 
-#define DEBUG_TYPE "vplan"
-
 void llvm::collectEphemeralRecipesForVPlan(
     VPlan &Plan, DenseSet<VPRecipeBase *> &EphRecipes) {
   // First, collect seed recipes which are operands of assumes.
@@ -97,9 +95,6 @@ VPRegisterUsage::spillCost(const TargetTransformInfo &TTI,
           TTI.getRegisterClassSpillCost(RegClass, CostKind) +
           TTI.getRegisterClassReloadCost(RegClass, CostKind);
       InstructionCost TotalCost = Spills * SpillCost;
-      LLVM_DEBUG(dbgs() << "LV(REG): Cost of " << TotalCost << " from "
-                        << Spills << " spills of "
-                        << TTI.getRegisterClassName(RegClass) << "\n");
       Cost += TotalCost;
     }
   }
@@ -187,8 +182,6 @@ llvm::calculateRegisterUsageForPlan(VPlan &Plan, ArrayRef<ElementCount> VFs,
   SmallVector<VPRegisterUsage, 8> RUs(VFs.size());
   SmallVector<SmallMapVector<unsigned, unsigned, 4>, 8> MaxUsages(VFs.size());
 
-  LLVM_DEBUG(dbgs() << "LV(REG): Calculating max register usage:\n");
-
   const auto &TTICapture = TTI;
   auto GetRegUsage = [&TTICapture](Type *Ty, ElementCount VF) -> unsigned {
     if (Ty->isTokenTy() || !VectorType::isValidElementType(Ty) ||
@@ -267,8 +260,6 @@ llvm::calculateRegisterUsageForPlan(VPlan &Plan, ArrayRef<ElementCount> VFs,
           ElementCount VF = VFs[J];
           if (ScaleFactor > 1) {
             VF = VFs[J].divideCoefficientBy(ScaleFactor);
-            LLVM_DEBUG(dbgs() << "LV(REG): Scaled down VF from " << VFs[J]
-                              << " to " << VF << " for " << *R << "\n";);
           }
 
           Type *ScalarTy = VPV->getScalarType();
@@ -282,9 +273,6 @@ llvm::calculateRegisterUsageForPlan(VPlan &Plan, ArrayRef<ElementCount> VFs,
         Entry = std::max(Entry, Pair.second);
       }
     }
-
-    LLVM_DEBUG(dbgs() << "LV(REG): At #" << Idx << " Interval # "
-                      << OpenIntervals.size() << '\n');
 
     // Add used VPValues defined by the current recipe to the list of open
     // intervals.
@@ -314,24 +302,6 @@ llvm::calculateRegisterUsageForPlan(VPlan &Plan, ArrayRef<ElementCount> VFs,
           TTI.getRegisterClassForType(VF.isVector(), In->getScalarType());
       Invariant[ClassID] += GetRegUsage(In->getScalarType(), VF);
     }
-
-    LLVM_DEBUG({
-      dbgs() << "LV(REG): VF = " << VFs[Idx] << '\n';
-      dbgs() << "LV(REG): Found max usage: " << MaxUsages[Idx].size()
-             << " item\n";
-      for (const auto &pair : MaxUsages[Idx]) {
-        dbgs() << "LV(REG): RegisterClass: "
-               << TTI.getRegisterClassName(pair.first) << ", " << pair.second
-               << " registers\n";
-      }
-      dbgs() << "LV(REG): Found invariant usage: " << Invariant.size()
-             << " item\n";
-      for (const auto &pair : Invariant) {
-        dbgs() << "LV(REG): RegisterClass: "
-               << TTI.getRegisterClassName(pair.first) << ", " << pair.second
-               << " registers\n";
-      }
-    });
 
     RU.LoopInvariantRegs = Invariant;
     RU.MaxLocalUsers = MaxUsages[Idx];

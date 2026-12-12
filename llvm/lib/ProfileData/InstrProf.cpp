@@ -34,7 +34,6 @@
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Compression.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -58,8 +57,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "instrprof"
 
 static cl::opt<bool> StaticFuncFullModulePrefix(
     "static-func-full-module-prefix", cl::init(true), cl::Hidden,
@@ -522,8 +519,6 @@ Error InstrProfSymtab::addVTableWithName(GlobalVariable &VTable,
     bool Inserted = true;
     std::tie(std::ignore, Inserted) = MD5VTableMap.try_emplace(
         GlobalValue::getGUIDAssumingExternalLinkage(Name), &VTable);
-    if (!Inserted)
-      LLVM_DEBUG(dbgs() << "GUID conflict within one module");
     return Error::success();
   };
   if (Error E = NameToGUIDMap(VTablePGOName))

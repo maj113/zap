@@ -58,11 +58,6 @@ static CmpInst *getOuterLoopLatchCmp(const Loop &OuterLoop) {
   assert(BI && "Expecting loop latch terminator to be a branch instruction");
 
   CmpInst *OuterLoopLatchCmp = dyn_cast<CmpInst>(BI->getCondition());
-  DEBUG_WITH_TYPE(
-      VerboseDebug, if (OuterLoopLatchCmp) {
-        dbgs() << "Outer loop latch compare instruction: " << *OuterLoopLatchCmp
-               << "\n";
-      });
   return OuterLoopLatchCmp;
 }
 
@@ -71,11 +66,6 @@ static CmpInst *getInnerLoopGuardCmp(const Loop &InnerLoop) {
   CmpInst *InnerLoopGuardCmp =
       (InnerGuard) ? dyn_cast<CmpInst>(InnerGuard->getCondition()) : nullptr;
 
-  DEBUG_WITH_TYPE(
-      VerboseDebug, if (InnerLoopGuardCmp) {
-        dbgs() << "Inner loop guard compare instruction: " << *InnerLoopGuardCmp
-               << "\n";
-      });
   return InnerLoopGuardCmp;
 }
 
@@ -109,9 +99,6 @@ LoopNest::LoopNestEnum LoopNest::analyzeLoopNestForPerfectNest(
 
   assert(!OuterLoop.isInnermost() && "Outer loop should have subloops");
   assert(!InnerLoop.isOutermost() && "Inner loop should have a parent");
-  LLVM_DEBUG(dbgs() << "Checking whether loop '" << OuterLoop.getName()
-                    << "' and '" << InnerLoop.getName()
-                    << "' are perfectly nested.\n");
 
   // Determine whether the loops structure satisfies the following requirements:
   //  - the inner loop should be the outer loop's only child
@@ -120,15 +107,12 @@ LoopNest::LoopNestEnum LoopNest::analyzeLoopNestForPerfectNest(
   //  - if the inner loop latch exits the inner loop, it should 'flow' into
   //    the outer loop latch.
   if (!checkLoopsStructure(OuterLoop, InnerLoop, SE)) {
-    LLVM_DEBUG(dbgs() << "Not perfectly nested: invalid loop structure.\n");
     return InvalidLoopStructure;
   }
 
   // Bail out if we cannot retrieve the outer loop bounds.
   auto OuterLoopLB = OuterLoop.getBounds(SE);
   if (OuterLoopLB == std::nullopt) {
-    LLVM_DEBUG(dbgs() << "Cannot compute loop bounds of OuterLoop: "
-                      << OuterLoop << "\n";);
     return OuterLoopLowerBoundUnknown;
   }
 
@@ -144,12 +128,6 @@ LoopNest::LoopNestEnum LoopNest::analyzeLoopNestForPerfectNest(
     return llvm::all_of(BB, [&](const Instruction &I) {
       bool IsSafeInstr = checkSafeInstruction(I, InnerLoopGuardCmp,
                                               OuterLoopLatchCmp, OuterLoopLB);
-      if (IsSafeInstr) {
-        DEBUG_WITH_TYPE(VerboseDebug, {
-          dbgs() << "Instruction: " << I << "\nin basic block:" << BB
-                 << "is unsafe.\n";
-        });
-      }
       return IsSafeInstr;
     });
   };
@@ -165,13 +143,8 @@ LoopNest::LoopNestEnum LoopNest::analyzeLoopNestForPerfectNest(
       (InnerLoopPreHeader != OuterLoopHeader &&
        !containsOnlySafeInstructions(*InnerLoopPreHeader)) ||
       !containsOnlySafeInstructions(*InnerLoop.getExitBlock())) {
-    LLVM_DEBUG(dbgs() << "Not perfectly nested: code surrounding inner loop is "
-                         "unsafe\n";);
     return ImperfectLoopNest;
   }
-
-  LLVM_DEBUG(dbgs() << "Loop '" << OuterLoop.getName() << "' and '"
-                    << InnerLoop.getName() << "' are perfectly nested.\n");
 
   return PerfectLoopNest;
 }
@@ -181,18 +154,12 @@ LoopNest::InstrVectorTy LoopNest::getInterveningInstructions(
   InstrVectorTy Instr;
   switch (analyzeLoopNestForPerfectNest(OuterLoop, InnerLoop, SE)) {
   case PerfectLoopNest:
-    LLVM_DEBUG(dbgs() << "The loop Nest is Perfect, returning empty "
-                         "instruction vector. \n";);
     return Instr;
 
   case InvalidLoopStructure:
-    LLVM_DEBUG(dbgs() << "Not perfectly nested: invalid loop structure. "
-                         "Instruction vector is empty.\n";);
     return Instr;
 
   case OuterLoopLowerBoundUnknown:
-    LLVM_DEBUG(dbgs() << "Cannot compute loop bounds of OuterLoop: "
-                      << OuterLoop << "\nInstruction vector is empty.\n";);
     return Instr;
 
   case ImperfectLoopNest:
@@ -210,10 +177,6 @@ LoopNest::InstrVectorTy LoopNest::getInterveningInstructions(
       if (!checkSafeInstruction(I, InnerLoopGuardCmp, OuterLoopLatchCmp,
                                 OuterLoopLB)) {
         Instr.push_back(&I);
-        DEBUG_WITH_TYPE(VerboseDebug, {
-          dbgs() << "Instruction: " << I << "\nin basic block:" << BB
-                 << "is unsafe.\n";
-        });
       }
     }
   };
@@ -257,9 +220,6 @@ LoopNest::getPerfectLoops(ScalarEvolution &SE) const {
 }
 
 unsigned LoopNest::getMaxPerfectDepth(const Loop &Root, ScalarEvolution &SE) {
-  LLVM_DEBUG(dbgs() << "Get maximum perfect depth of loop nest rooted by loop '"
-                    << Root.getName() << "'\n");
-
   const Loop *CurrentLoop = &Root;
   const auto *SubLoops = &CurrentLoop->getSubLoops();
   unsigned CurrentDepth = 1;
@@ -267,11 +227,6 @@ unsigned LoopNest::getMaxPerfectDepth(const Loop &Root, ScalarEvolution &SE) {
   while (SubLoops->size() == 1) {
     const Loop *InnerLoop = SubLoops->front();
     if (!arePerfectlyNested(*CurrentLoop, *InnerLoop, SE)) {
-      LLVM_DEBUG({
-        dbgs() << "Not a perfect nest: loop '" << CurrentLoop->getName()
-               << "' is not perfectly nested with loop '"
-               << InnerLoop->getName() << "'\n";
-      });
       break;
     }
 
@@ -403,11 +358,6 @@ static bool checkLoopsStructure(const Loop &OuterLoop, const Loop &InnerLoop,
           continue;
         }
 
-        DEBUG_WITH_TYPE(VerboseDebug, {
-          dbgs() << "Inner loop guard successor " << Succ->getName()
-                 << " doesn't lead to inner loop preheader or "
-                    "outer loop latch.\n";
-        });
         return false;
       }
     }
@@ -420,10 +370,6 @@ static bool checkLoopsStructure(const Loop &OuterLoop, const Loop &InnerLoop,
                                       ExtraPhiBlock) != ExtraPhiBlock) &&
       (&LoopNest::skipEmptyBlockUntil(InnerLoop.getExitBlock(),
                                       OuterLoopLatch) != OuterLoopLatch)) {
-    DEBUG_WITH_TYPE(
-        VerboseDebug,
-        dbgs() << "Inner loop exit block " << *InnerLoopExit
-               << " does not directly lead to the outer loop latch.\n";);
     return false;
   }
 

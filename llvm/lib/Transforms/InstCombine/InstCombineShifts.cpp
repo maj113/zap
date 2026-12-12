@@ -962,11 +962,6 @@ Instruction *InstCombinerImpl::FoldShiftByConstant(Value *Op0, Constant *C1,
         IsLeftShift ? ShiftSemantics::Lossy : ShiftSemantics::Unsigned;
     if (canEvaluateShifted(Op0, Op1C->getZExtValue(), IsLeftShift, Semantics,
                            &I)) {
-      LLVM_DEBUG(
-          dbgs() << "ICE: GetShiftedValue propagating shift through expression"
-                    " to eliminate shift:\n  IN: "
-                 << *Op0 << "\n  SH: " << I << "\n");
-
       return replaceInstUsesWith(I, getShiftedValue(Op0, Op1C->getZExtValue(),
                                                     IsLeftShift, Semantics));
     }

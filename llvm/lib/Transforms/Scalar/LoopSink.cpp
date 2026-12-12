@@ -33,7 +33,6 @@
 #include "llvm/Transforms/Scalar/LoopSink.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/SetOperations.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -47,11 +46,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "loopsink"
-
-STATISTIC(NumLoopSunk, "Number of instructions sunk into loop");
-STATISTIC(NumLoopSunkCloned, "Number of cloned instructions sunk into loop");
 
 /// Return adjusted total frequency of \p BBs.
 ///
@@ -272,12 +266,7 @@ sinkInstruction(const ScalarOptions &Opts, Loop &L, Instruction &I,
     });
     // Replaces uses of I with IC in blocks dominated by N
     replaceDominatedUsesWith(&I, IC, DT, N);
-    LLVM_DEBUG(dbgs() << "Sinking a clone of " << I << " To: " << N->getName()
-                      << '\n');
-    NumLoopSunkCloned++;
   }
-  LLVM_DEBUG(dbgs() << "Sinking " << I << " To: " << MoveBB->getName() << '\n');
-  NumLoopSunk++;
   I.moveBefore(MoveBB->getFirstInsertionPt());
 
   if (MSSAU)

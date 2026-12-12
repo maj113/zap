@@ -24,13 +24,10 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <utility>
 #include <vector>
-
-#define DEBUG_TYPE "cfgmst"
 
 namespace llvm {
 
@@ -117,8 +114,6 @@ template <class Edge, class BBInfo> class CFGMST {
   // Edges with large weight will be put into MST first so they are less likely
   // to be instrumented.
   void buildEdges() {
-    LLVM_DEBUG(dbgs() << "Build Edge on " << F.getName() << "\n");
-
     BasicBlock *Entry = &(F.getEntryBlock());
     uint64_t EntryWeight =
         (BFI != nullptr ? BFI->getEntryFreq().getFrequency() : 2);
@@ -131,8 +126,6 @@ template <class Edge, class BBInfo> class CFGMST {
 
     // Add a fake edge to the entry.
     EntryIncoming = &addEdge(nullptr, Entry, EntryWeight);
-    LLVM_DEBUG(dbgs() << "  Edge: from fake node to " << Entry->getName()
-                      << " w = " << EntryWeight << "\n");
 
     // Special handling for single BB functions.
     if (succ_empty(Entry)) {
@@ -175,8 +168,6 @@ template <class Edge, class BBInfo> class CFGMST {
           auto *E = &addEdge(&BB, TargetBB, Weight);
           E->IsCritical = Critical;
           handleCoroSuspendEdge(E);
-          LLVM_DEBUG(dbgs() << "  Edge: from " << BB.getName() << " to "
-                            << TargetBB->getName() << "  w=" << Weight << "\n");
 
           // Keep track of entry/exit edges:
           if (&BB == Entry) {
@@ -200,8 +191,6 @@ template <class Edge, class BBInfo> class CFGMST {
           MaxExitOutWeight = BBWeight;
           ExitOutgoing = ExitO;
         }
-        LLVM_DEBUG(dbgs() << "  Edge: from " << BB.getName() << " to fake exit"
-                          << " w = " << BBWeight << "\n");
       }
     }
 
@@ -391,6 +380,5 @@ public:
 
 } // end namespace llvm
 
-#undef DEBUG_TYPE // "cfgmst"
 
 #endif // LLVM_TRANSFORMS_INSTRUMENTATION_CFGMST_H

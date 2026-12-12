@@ -16,7 +16,6 @@
 #include "llvm/Transforms/Scalar/LoopDeletion.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -34,10 +33,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "loop-delete"
-
-STATISTIC(NumDeleted, "Number of loops deleted");
-STATISTIC(NumBackedgesBroken,
-          "Number of loops for which we managed to break the backedge");
 
 enum class LoopDeletionResult {
   Unmodified,
@@ -383,7 +378,6 @@ breakBackedgeIfNotTaken(Loop *L, DominatorTree &DT, ScalarEvolution &SE,
         return LoopDeletionResult::Unmodified;
     }
   }
-  ++NumBackedgesBroken;
   breakLoopBackedge(L, DT, SE, LI, MSSA);
   return LoopDeletionResult::Deleted;
 }
@@ -413,9 +407,6 @@ static LoopDeletionResult deleteLoopIfDead(Loop *L, DominatorTree &DT,
   // of trouble.
   BasicBlock *Preheader = L->getLoopPreheader();
   if (!Preheader || !L->hasDedicatedExits()) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Deletion requires Loop with preheader and dedicated exits.\n");
     return LoopDeletionResult::Unmodified;
   }
 
@@ -424,12 +415,10 @@ static LoopDeletionResult deleteLoopIfDead(Loop *L, DominatorTree &DT,
   // We can't directly branch to an EH pad. Don't bother handling this edge
   // case.
   if (ExitBlock && ExitBlock->isEHPad()) {
-    LLVM_DEBUG(dbgs() << "Cannot delete loop exiting to EH pad.\n");
     return LoopDeletionResult::Unmodified;
   }
 
   if (ExitBlock && isLoopNeverExecuted(L)) {
-    LLVM_DEBUG(dbgs() << "Loop is proven to never execute, delete it!\n");
     // We need to forget the loop before setting the incoming values of the exit
     // phis to poison, so we properly invalidate the SCEV expressions for those
     // phis.
@@ -444,7 +433,6 @@ static LoopDeletionResult deleteLoopIfDead(Loop *L, DominatorTree &DT,
              << "Loop deleted because it never executes";
     });
     deleteDeadLoop(L, &DT, &SE, &LI, MSSA);
-    ++NumDeleted;
     return LoopDeletionResult::Deleted;
   }
 
@@ -458,26 +446,22 @@ static LoopDeletionResult deleteLoopIfDead(Loop *L, DominatorTree &DT,
   // will be branched to, or trying to preserve the branching logic in a loop
   // invariant manner.
   if (!ExitBlock && !LI.hasNoExitBlocks(*L)) {
-    LLVM_DEBUG(dbgs() << "Deletion requires at most one exit block.\n");
     return LoopDeletionResult::Unmodified;
   }
 
   // Finally, we have to check that the loop really is dead.
   bool Changed = false;
   if (!isLoopDead(L, SE, ExitingBlocks, ExitBlock, Changed, Preheader, LI)) {
-    LLVM_DEBUG(dbgs() << "Loop is not invariant, cannot delete.\n");
     return Changed ? LoopDeletionResult::Modified
                    : LoopDeletionResult::Unmodified;
   }
 
-  LLVM_DEBUG(dbgs() << "Loop is invariant, delete it!\n");
   ORE.emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "Invariant", L->getStartLoc(),
                               L->getHeader())
            << "Loop deleted because it is invariant";
   });
   deleteDeadLoop(L, &DT, &SE, &LI, MSSA);
-  ++NumDeleted;
 
   return LoopDeletionResult::Deleted;
 }
@@ -486,8 +470,6 @@ PreservedAnalyses LoopDeletionPass::run(Loop &L, LoopAnalysisManager &AM,
                                         LoopStandardAnalysisResults &AR,
                                         LPMUpdater &Updater) {
 
-  LLVM_DEBUG(dbgs() << "Analyzing Loop for deletion: ");
-  LLVM_DEBUG(L.dump());
   std::string LoopName = std::string(L.getName());
   // For the new PM, we can't use OptimizationRemarkEmitter as an analysis
   // pass. Function analyses need to be preserved across loop transformations

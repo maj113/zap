@@ -54,7 +54,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/Twine.h"
@@ -134,31 +133,6 @@ using namespace llvm;
 using VPCandidateInfo = ValueProfileCollector::CandidateInfo;
 
 #define DEBUG_TYPE "pgo-instrumentation"
-
-STATISTIC(NumOfPGOInstrument, "Number of edges instrumented.");
-STATISTIC(NumOfPGOSelectInsts, "Number of select instruction instrumented.");
-STATISTIC(NumOfPGOMemIntrinsics, "Number of mem intrinsics instrumented.");
-STATISTIC(NumOfPGOEdge, "Number of edges.");
-STATISTIC(NumOfPGOBB, "Number of basic-blocks.");
-STATISTIC(NumOfPGOSplit, "Number of critical edge splits.");
-STATISTIC(NumOfPGOFunc, "Number of functions having valid profile counts.");
-STATISTIC(NumOfPGOMismatch, "Number of functions having mismatch profile.");
-STATISTIC(NumOfPGOMissing, "Number of functions without profile.");
-STATISTIC(NumOfPGOICall, "Number of indirect call value instrumentations.");
-STATISTIC(NumOfCSPGOInstrument, "Number of edges instrumented in CSPGO.");
-STATISTIC(NumOfCSPGOSelectInsts,
-          "Number of select instruction instrumented in CSPGO.");
-STATISTIC(NumOfCSPGOMemIntrinsics,
-          "Number of mem intrinsics instrumented in CSPGO.");
-STATISTIC(NumOfCSPGOEdge, "Number of edges in CSPGO.");
-STATISTIC(NumOfCSPGOBB, "Number of basic-blocks in CSPGO.");
-STATISTIC(NumOfCSPGOSplit, "Number of critical edge splits in CSPGO.");
-STATISTIC(NumOfCSPGOFunc,
-          "Number of functions having valid profile counts in CSPGO.");
-STATISTIC(NumOfCSPGOMismatch,
-          "Number of functions having mismatch profile in CSPGO.");
-STATISTIC(NumOfCSPGOMissing, "Number of functions without profile in CSPGO.");
-STATISTIC(NumCoveredBlocks, "Number of basic blocks that were executed");
 
 namespace llvm {
 
@@ -486,16 +460,9 @@ public:
     SIVisitor.countSelects();
     ValueSites[IPVK_MemOPSize] = VPC.get(IPVK_MemOPSize);
     if (!IsCS) {
-      NumOfPGOSelectInsts += SIVisitor.getNumOfSelectInsts();
-      NumOfPGOMemIntrinsics += ValueSites[IPVK_MemOPSize].size();
-      NumOfPGOBB += MST.bbInfoSize();
       ValueSites[IPVK_IndirectCallTarget] = VPC.get(IPVK_IndirectCallTarget);
       if (EnableVTableValueProfiling)
         ValueSites[IPVK_VTableTarget] = VPC.get(IPVK_VTableTarget);
-    } else {
-      NumOfCSPGOSelectInsts += SIVisitor.getNumOfSelectInsts();
-      NumOfCSPGOMemIntrinsics += ValueSites[IPVK_MemOPSize].size();
-      NumOfCSPGOBB += MST.bbInfoSize();
     }
 
     FuncName = getIRPGOObjectName(F);
@@ -503,15 +470,6 @@ public:
     computeCFGHash();
     if (!ComdatMembers.empty())
       renameComdatFunction();
-    LLVM_DEBUG(dumpInfo("after CFGMST"));
-
-    for (const auto &E : MST.allEdges()) {
-      if (E->Removed)
-        continue;
-      IsCS ? NumOfCSPGOEdge++ : NumOfPGOEdge++;
-      if (!E->InMST)
-        IsCS ? NumOfCSPGOInstrument++ : NumOfPGOInstrument++;
-    }
 
     if (CreateGlobalVar)
       FuncNameVar = createPGOFuncNameVar(F, FuncName);
@@ -563,14 +521,6 @@ void FuncPGOInstrumentation<Edge, BBInfo>::computeCFGHash() {
   FunctionHash &= NamedInstrProfRecord::FUNC_HASH_MASK;
   if (IsCS)
     NamedInstrProfRecord::setCSFlagInHash(FunctionHash);
-  LLVM_DEBUG(dbgs() << "Function Hash Computation for " << F.getName() << ":\n"
-                    << " CRC = " << JC.getCRC()
-                    << ", Selects = " << SIVisitor.getNumOfSelectInsts()
-                    << ", Edges = " << MST.numEdges() << ", ICSites = "
-                    << ValueSites[IPVK_IndirectCallTarget].size()
-                    << ", Memops = " << ValueSites[IPVK_MemOPSize].size()
-                    << ", High32 CRC = " << JCH.getCRC()
-                    << ", Hash = " << FunctionHash << "\n";);
 
   if (Opts.pgo_trace_func_hash != "-" &&
       F.getName().contains(Opts.pgo_trace_func_hash))
@@ -701,15 +651,10 @@ BasicBlock *FuncPGOInstrumentation<Edge, BBInfo>::getInstrBB(Edge *E) {
   BasicBlock *InstrBB =
       isa<IndirectBrInst>(TI) ? nullptr : SplitCriticalEdge(TI, SuccNum);
   if (!InstrBB) {
-    LLVM_DEBUG(
-        dbgs() << "Fail to split critical edge: not instrument this edge.\n");
     return nullptr;
   }
   // For a critical edge, we have to split. Instrument the newly
   // created BB.
-  IsCS ? NumOfCSPGOSplit++ : NumOfPGOSplit++;
-  LLVM_DEBUG(dbgs() << "Split critical edge: " << getBBInfo(SrcBB).Index
-                    << " --> " << getBBInfo(DestBB).Index << "\n");
   // Need to add two new edges. First one: Add new edge of SrcBB->InstrBB.
   MST.addEdge(SrcBB, InstrBB, 0);
   // Second one: Add new edge of InstrBB->DestBB.
@@ -827,8 +772,6 @@ void FunctionInstrumenter::instrument() {
   if (isValueProfilingDisabled())
     return;
 
-  NumOfPGOICall += FuncInfo.ValueSites[IPVK_IndirectCallTarget].size();
-
   // Intrinsic function calls do not have funclet operand bundles needed for
   // Windows exception handling attached to them. However, if value profiling is
   // inserted for one of these calls, then a funclet value will need to be set
@@ -845,9 +788,6 @@ void FunctionInstrumenter::instrument() {
       continue;
 
     for (VPCandidateInfo Cand : FuncInfo.ValueSites[Kind]) {
-      LLVM_DEBUG(dbgs() << "Instrument one VP " << ValueProfKindDescr[Kind]
-                        << " site: CallSite Index = " << SiteIndex << "\n");
-
       IRBuilder<> Builder(Cand.InsertPt);
       assert(Builder.GetInsertPoint() != Cand.InsertPt->getParent()->end() &&
              "Cannot get the Instrumentation point");
@@ -1104,19 +1044,6 @@ bool PGOUseFunc::setInstrumentedCounts(
   // The number of counters here should match the number of counters
   // in profile. Return if they mismatch.
   if (NumCounters != CountFromProfile.size()) {
-    LLVM_DEBUG({
-      dbgs() << "PGO COUNTER MISMATCH for function " << F.getName() << ":\n";
-      dbgs() << "  Expected counters: " << NumCounters << "\n";
-      dbgs() << "    - From instrumented edges: " << NumInstrumentedBBs << "\n";
-      for (size_t i = 0; i < InstrumentBBs.size(); ++i) {
-        dbgs() << "      " << i << ": ";
-        InstrumentBBs[i]->printAsOperand(dbgs(), false);
-        dbgs() << "\n";
-      }
-      dbgs() << "    - From select instructions: " << NumSelects << "\n";
-      dbgs() << "  Actual counters from profile: " << CountFromProfile.size()
-             << "\n";
-    });
     return false;
   }
   auto *FuncEntry = &*F.begin();
@@ -1214,27 +1141,19 @@ void PGOUseFunc::handleInstrProfError(Error Err, uint64_t MismatchedFuncSum) {
     auto &Ctx = M->getContext();
     auto Err = IPE.get();
     bool SkipWarning = false;
-    LLVM_DEBUG(dbgs() << "Error in reading profile for Func "
-                      << FuncInfo.FuncName << ": ");
     if (Err == instrprof_error::unknown_function) {
-      IsCS ? NumOfCSPGOMissing++ : NumOfPGOMissing++;
       SkipWarning = !Opts.pgo_warn_missing_function;
-      LLVM_DEBUG(dbgs() << "unknown function");
     } else if (Err == instrprof_error::hash_mismatch ||
                Err == instrprof_error::malformed) {
-      IsCS ? NumOfCSPGOMismatch++ : NumOfPGOMismatch++;
       SkipWarning =
           NoPGOWarnMismatch ||
           (Opts.no_pgo_warn_mismatch_comdat_weak &&
            (F.hasComdat() || F.getLinkage() == GlobalValue::WeakAnyLinkage ||
             F.getLinkage() == GlobalValue::AvailableExternallyLinkage));
-      LLVM_DEBUG(dbgs() << "hash mismatch (hash= " << FuncInfo.FunctionHash
-                        << " skip=" << SkipWarning << ")");
       // Emit function metadata indicating PGO profile mismatch.
       annotateFunctionWithHashMismatch(F, M->getContext());
     }
 
-    LLVM_DEBUG(dbgs() << " IsCS=" << IsCS << "\n");
     if (SkipWarning)
       return;
 
@@ -1275,24 +1194,16 @@ bool PGOUseFunc::readCounters(bool &AllZeros,
   }
   std::vector<uint64_t> &CountFromProfile = ProfileRecord.Counts;
 
-  IsCS ? NumOfCSPGOFunc++ : NumOfPGOFunc++;
-  LLVM_DEBUG(dbgs() << CountFromProfile.size() << " counts\n");
-
   uint64_t ValueSum = 0;
   for (unsigned I = 0, S = CountFromProfile.size(); I < S; I++) {
-    LLVM_DEBUG(dbgs() << "  " << I << ": " << CountFromProfile[I] << "\n");
     ValueSum += CountFromProfile[I];
   }
   AllZeros = (ValueSum == 0);
-
-  LLVM_DEBUG(dbgs() << "SUM =  " << ValueSum << "\n");
 
   getBBInfo(nullptr).UnknownCountOutEdge = 2;
   getBBInfo(nullptr).UnknownCountInEdge = 2;
 
   if (!setInstrumentedCounts(CountFromProfile)) {
-    LLVM_DEBUG(
-        dbgs() << "Inconsistent number of counts, skipping this function");
     Ctx.diagnose(DiagnosticInfoPGOProfile(
         M->getName().data(),
         Twine("Inconsistent number of counts in ") + F.getName().str() +
@@ -1305,7 +1216,6 @@ bool PGOUseFunc::readCounters(bool &AllZeros,
 }
 
 void PGOUseFunc::populateCoverage() {
-  IsCS ? NumOfCSPGOFunc++ : NumOfPGOFunc++;
 
   ArrayRef<uint64_t> CountsFromProfile = ProfileRecord.Counts;
   DenseMap<const BasicBlock *, bool> Coverage;
@@ -1375,25 +1285,15 @@ void PGOUseFunc::populateCoverage() {
       return C == 0;
     return {};
   };
-  LLVM_DEBUG(dbgs() << "Block Coverage: (Instrumented=*, Covered=X)\n");
   for (auto &BB : F) {
-    LLVM_DEBUG(dbgs() << (FuncInfo.BCI->shouldInstrumentBlock(BB) ? "* " : "  ")
-                      << (Coverage[&BB] ? "X " : "  ") << " " << BB.getName()
-                      << "\n");
     // In some cases it is possible to find a covered block that has no covered
     // successors, e.g., when a block calls a function that may call exit(). In
     // those cases, BFI could find its successor to be covered while BCI could
     // find its successor to be dead.
     const bool &Cov = Coverage[&BB];
     if (Cov == IsBlockDead(BB).value_or(false)) {
-      LLVM_DEBUG(
-          dbgs() << "Found inconsistent block covearge for " << BB.getName()
-                 << ": BCI=" << (Cov ? "Covered" : "Dead") << " BFI="
-                 << (IsBlockDead(BB).value() ? "Dead" : "Covered") << "\n");
       ++NumCorruptCoverage;
     }
-    if (Cov)
-      ++NumCoveredBlocks;
   }
   if (Opts.pgo_verify_bfi && NumCorruptCoverage) {
     auto &Ctx = M->getContext();
@@ -1455,7 +1355,6 @@ void PGOUseFunc::populateCounters() {
     }
   }
 
-  LLVM_DEBUG(dbgs() << "Populate counts in " << NumPasses << " passes.\n");
   (void)NumPasses;
 #ifndef NDEBUG
   // Assert every BB has a valid counter.
@@ -1484,15 +1383,11 @@ void PGOUseFunc::populateCounters() {
     FuncEntryCount = 1;
   F.setEntryCount(FuncEntryCount);
   markFunctionAttributes(FuncEntryCount, FuncMaxCount);
-
-  LLVM_DEBUG(FuncInfo.dumpInfo("after reading profile."));
 }
 
 // Assign the scaled count values to the BB with multiple out edges.
 void PGOUseFunc::setBranchWeights() {
   // Generate MD_prof metadata for every branch instruction.
-  LLVM_DEBUG(dbgs() << "\nSetting branch weights for func " << F.getName()
-                    << " IsCS=" << IsCS << "\n");
   for (auto &BB : F) {
     Instruction *TI = BB.getTerminator();
     if (TI->getNumSuccessors() < 2)
@@ -1555,7 +1450,6 @@ static bool isIndirectBrTarget(BasicBlock *BB) {
 }
 
 void PGOUseFunc::annotateIrrLoopHeaderWeights() {
-  LLVM_DEBUG(dbgs() << "\nAnnotating irreducible loop header weights.\n");
   // Find irr loop headers
   for (auto &BB : F) {
     // As a heuristic also annotate indrectbr targets as they have a high chance
@@ -1596,13 +1490,6 @@ void PGOUseFunc::setBlockUniformityAttribute() {
     BB->getTerminator()->setMetadata(LLVMContext::MD_block_uniformity_profile,
                                      MD);
   }
-
-  LLVM_DEBUG({
-    dbgs() << "PGO: Set block uniformity profile for " << F.getName() << ": ";
-    for (size_t I = 0, E = InstrumentBBs.size(); I < E; ++I)
-      dbgs() << (ProfileRecord.isBlockUniform(I) ? 'U' : 'D');
-    dbgs() << "\n";
-  });
 }
 
 void SelectInstVisitor::instrumentOneSelectInst(SelectInst &SI) {
@@ -1724,9 +1611,6 @@ void PGOUseFunc::annotateValueSites(uint32_t Kind) {
   }
 
   for (VPCandidateInfo &I : ValueSites) {
-    LLVM_DEBUG(dbgs() << "Read one value site profile (kind = " << Kind
-                      << "): Index = " << ValueSiteIndex << " out of "
-                      << NumValueSites << "\n");
     annotateValueSite(
         *M, *I.AnnotatedInst, ProfileRecord,
         static_cast<InstrProfValueKind>(Kind), ValueSiteIndex,
@@ -1770,9 +1654,6 @@ static bool skipPGOUse(const InstrumentationOptions &Opts, const Function &F) {
     }
   }
   if (NumCriticalEdges > Opts.pgo_critical_edge_threshold) {
-    LLVM_DEBUG(dbgs() << "In func " << F.getName()
-                      << ", NumCriticalEdges=" << NumCriticalEdges
-                      << " exceed the threshold. Skip PGO.\n");
     return true;
   }
   return false;
@@ -1915,9 +1796,6 @@ static void fixFuncEntryCount(PGOUseFunc &Func, CycleInfo &CI,
     NewEntryCount = 1;
   if (NewEntryCount != FuncEntryCount) {
     F.setEntryCount(NewEntryCount);
-    LLVM_DEBUG(dbgs() << "FixFuncEntryCount: in " << F.getName()
-                      << ", entry_count " << FuncEntryCount << " --> "
-                      << NewEntryCount << "\n");
   }
 }
 
@@ -2006,7 +1884,6 @@ static bool annotateAllFunctions(
     function_ref<BlockFrequencyInfo *(Function &)> LookupBFI,
     function_ref<LoopInfo *(Function &)> LookupLI, ProfileSummaryInfo *PSI,
     bool IsCS) {
-  LLVM_DEBUG(dbgs() << "Read in profile counters: ");
   auto &Ctx = M.getContext();
   // Read the counter array from file.
   auto ReaderOrErr = IndexedInstrProfReader::create(ProfileFileName, FS,
@@ -2175,8 +2052,6 @@ static bool annotateAllFunctions(
   // inconsistent MST between prof-gen and prof-use.
   for (auto &F : HotFunctions) {
     F->addFnAttr(Attribute::InlineHint);
-    LLVM_DEBUG(dbgs() << "Set inline attribute to function: " << F->getName()
-                      << "\n");
   }
   for (auto &F : ColdFunctions) {
     // Only set when there is no Attribute::Hot set by the user. For Hot
@@ -2191,8 +2066,6 @@ static bool annotateAllFunctions(
       continue;
     }
     F->addFnAttr(Attribute::Cold);
-    LLVM_DEBUG(dbgs() << "Set cold attribute to function: " << F->getName()
-                      << "\n");
   }
   return true;
 }
@@ -2252,10 +2125,6 @@ static std::string getSimpleNodeName(const BasicBlock *Node) {
 void llvm::setProfMetadata(Instruction *TI, ArrayRef<uint64_t> EdgeCounts,
                            uint64_t MaxCount) {
   auto Weights = downscaleWeights(EdgeCounts, MaxCount);
-
-  LLVM_DEBUG(dbgs() << "Weight is: "; for (const auto &W : Weights) {
-    dbgs() << W << " ";
-  } dbgs() << "\n");
 
   misexpect::checkExpectAnnotations(*TI, Weights, /*IsFrontend=*/false);
 

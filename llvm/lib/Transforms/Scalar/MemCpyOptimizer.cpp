@@ -16,7 +16,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -52,7 +51,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <algorithm>
@@ -63,14 +61,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "memcpyopt"
-
-STATISTIC(NumMemCpyInstr, "Number of memcpy instructions deleted");
-STATISTIC(NumMemMoveInstr, "Number of memmove instructions deleted");
-STATISTIC(NumMemSetInfer, "Number of memsets inferred");
-STATISTIC(NumMoveToCpy, "Number of memmoves converted to memcpy");
-STATISTIC(NumCpyToSet, "Number of memcpys converted to memset");
-STATISTIC(NumCallSlot, "Number of call slot optimizations performed");
-STATISTIC(NumStackMove, "Number of stack-move optimizations performed");
 
 namespace {
 
@@ -472,10 +462,6 @@ Instruction *MemCpyOptPass::tryMergingIntoMemset(Instruction *StartInst,
                                    Range.Alignment);
     AMemSet->mergeDIAssignID(Range.TheStores);
 
-    LLVM_DEBUG(dbgs() << "Replace stores:\n"; for (Instruction *SI
-                                                   : Range.TheStores) dbgs()
-                                              << *SI << '\n';
-               dbgs() << "With: " << *AMemSet << '\n');
     if (!Range.TheStores.empty())
       AMemSet->setDebugLoc(Range.TheStores[0]->getDebugLoc());
 
@@ -489,8 +475,6 @@ Instruction *MemCpyOptPass::tryMergingIntoMemset(Instruction *StartInst,
     // Zap all the stores.
     for (Instruction *SI : Range.TheStores)
       eraseInstruction(SI);
-
-    ++NumMemSetInfer;
   }
 
   return AMemSet;
@@ -612,7 +596,6 @@ bool MemCpyOptPass::moveUp(StoreInst *SI, Instruction *P, const LoadInst *LI) {
 
   // We made it, we need to lift.
   for (auto *I : llvm::reverse(ToLift)) {
-    LLVM_DEBUG(dbgs() << "Lifting " << *I << " before " << *P << "\n");
     I->moveBefore(P->getIterator());
     assert(MemInsertPoint && "Must have found insert point");
     if (MemoryUseOrDef *MA = MSSA->getMemoryAccess(I)) {
@@ -674,16 +657,12 @@ bool MemCpyOptPass::processStoreOfLoad(StoreInst *SI, LoadInst *LI,
                                  LI->getPointerOperand(), LI->getAlign(), Size);
       M->copyMetadata(*SI, LLVMContext::MD_DIAssignID);
 
-      LLVM_DEBUG(dbgs() << "Promoting " << *LI << " to " << *SI << " => " << *M
-                        << "\n");
-
       auto *LastDef = cast<MemoryDef>(MSSA->getMemoryAccess(SI));
       auto *NewAccess = MSSAU->createMemoryAccessAfter(M, nullptr, LastDef);
       MSSAU->insertDef(cast<MemoryDef>(NewAccess), /*RenameUses=*/true);
 
       eraseInstruction(SI);
       eraseInstruction(LI);
-      ++NumMemCpyInstr;
 
       // Make sure we do not invalidate the iterator.
       BBI = M->getIterator();
@@ -711,7 +690,6 @@ bool MemCpyOptPass::processStoreOfLoad(StoreInst *SI, LoadInst *LI,
   if (Changed) {
     eraseInstruction(SI);
     eraseInstruction(LI);
-    ++NumMemCpyInstr;
     return true;
   }
 
@@ -725,7 +703,6 @@ bool MemCpyOptPass::processStoreOfLoad(StoreInst *SI, LoadInst *LI,
     BBI = SI->getNextNode()->getIterator();
     eraseInstruction(SI);
     eraseInstruction(LI);
-    ++NumMemCpyInstr;
     return true;
   }
 
@@ -791,8 +768,6 @@ bool MemCpyOptPass::processStore(StoreInst *SI, BasicBlock::iterator &BBI) {
                                  SI->getAlign());
   M->copyMetadata(*SI, LLVMContext::MD_DIAssignID);
 
-  LLVM_DEBUG(dbgs() << "Promoting " << *SI << " to " << *M << "\n");
-
   // The newly inserted memset is immediately overwritten by the original
   // store, so we do not need to rename uses.
   auto *StoreDef = cast<MemoryDef>(MSSA->getMemoryAccess(SI));
@@ -800,7 +775,6 @@ bool MemCpyOptPass::processStore(StoreInst *SI, BasicBlock::iterator &BBI) {
   MSSAU->insertDef(cast<MemoryDef>(NewAccess), /*RenameUses=*/false);
 
   eraseInstruction(SI);
-  NumMemSetInfer++;
 
   // Make sure we do not invalidate the iterator.
   BBI = M->getIterator();
@@ -871,7 +845,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
       return false;
 
   if (C->getParent() != cpyStore->getParent()) {
-    LLVM_DEBUG(dbgs() << "Call Slot: block local restriction\n");
     return false;
   }
 
@@ -885,7 +858,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
   Instruction *SkippedLifetimeStart = nullptr;
   if (accessedBetween(BAA, DestLoc, MSSA->getMemoryAccess(C),
                       MSSA->getMemoryAccess(cpyStore), &SkippedLifetimeStart)) {
-    LLVM_DEBUG(dbgs() << "Call Slot: Dest pointer modified after call\n");
     return false;
   }
 
@@ -915,7 +887,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
     // calls, as those are special cased later.
     if (!isGuaranteedToTransferExecutionToSuccessor(C->getIterator(),
                                                     cpyStore->getIterator())) {
-      LLVM_DEBUG(dbgs() << "Call Slot: Dest pointer not dereferenceable\n");
       return false;
     }
   }
@@ -935,7 +906,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
   //     renders accesses from other threads undefined.
   //     TODO: This is currently not checked.
   if (mayBeVisibleThroughUnwinding(cpyDest, C, cpyStore)) {
-    LLVM_DEBUG(dbgs() << "Call Slot: Dest may be visible through unwinding\n");
     return false;
   }
 
@@ -945,7 +915,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
   // If dest is not aligned enough and we can't increase its alignment then
   // bail out.
   if (!isDestSufficientlyAligned && !isa<AllocaInst>(cpyDest)) {
-    LLVM_DEBUG(dbgs() << "Call Slot: Dest not sufficiently aligned\n");
     return false;
   }
 
@@ -965,7 +934,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
       continue;
 
     if (U != C && U != cpyLoad) {
-      LLVM_DEBUG(dbgs() << "Call slot: Source accessed by " << *U << "\n");
       return false;
     }
   }
@@ -1086,7 +1054,6 @@ bool MemCpyOptPass::performCallSlotOptzn(Instruction *cpyLoad,
   if (cpyLoad != cpyStore)
     combineAAMetadata(C, cpyStore);
 
-  ++NumCallSlot;
   return true;
 }
 
@@ -1205,7 +1172,6 @@ bool MemCpyOptPass::processMemCpyMemCpyDependence(MemCpyInst *M,
   if (BAA.isMustAlias(M->getDest(), CopySource)) {
     // Remove the instruction we're replacing.
     eraseInstruction(M);
-    ++NumMemCpyInstr;
     return true;
   }
 
@@ -1225,9 +1191,6 @@ bool MemCpyOptPass::processMemCpyMemCpyDependence(MemCpyInst *M,
   }
 
   // If all checks passed, then we can transform M.
-  LLVM_DEBUG(dbgs() << "MemCpyOptPass: Forwarding memcpy->memcpy src:\n"
-                    << *MDep << '\n'
-                    << *M << '\n');
 
   // TODO: Is this worth it if we're creating a less aligned memcpy? For
   // example we could be moving from movaps -> movq on x86.
@@ -1255,7 +1218,6 @@ bool MemCpyOptPass::processMemCpyMemCpyDependence(MemCpyInst *M,
 
   // Remove the instruction we're replacing.
   eraseInstruction(M);
-  ++NumMemCpyInstr;
   return true;
 }
 
@@ -1508,9 +1470,6 @@ bool MemCpyOptPass::performMemCpyToMemSetOptzn(MemCpyInst *MemCpy,
 bool MemCpyOptPass::performStackMoveOptzn(Instruction *Load, Instruction *Store,
                                           Value *DestPtr, Value *SrcPtr,
                                           TypeSize Size, BatchAAResults &BAA) {
-  LLVM_DEBUG(dbgs() << "Stack Move: Attempting to optimize:\n"
-                    << *Store << "\n");
-
   AllocaInst *DestAlloca = dyn_cast<AllocaInst>(getUnderlyingObject(DestPtr));
   if (!DestAlloca)
     return false;
@@ -1527,7 +1486,6 @@ bool MemCpyOptPass::performStackMoveOptzn(Instruction *Load, Instruction *Store,
 
   // Make sure the two allocas are in the same address space.
   if (SrcAlloca->getAddressSpace() != DestAlloca->getAddressSpace()) {
-    LLVM_DEBUG(dbgs() << "Stack Move: Address space mismatch\n");
     return false;
   }
 
@@ -1556,7 +1514,6 @@ bool MemCpyOptPass::performStackMoveOptzn(Instruction *Load, Instruction *Store,
       return false;
   // Check that copy covers entirety of dest alloca.
   if (Size != *DestSize || *DestOffset != 0) {
-    LLVM_DEBUG(dbgs() << "Stack Move: Destination alloca size mismatch\n");
     return false;
   }
 
@@ -1599,9 +1556,6 @@ bool MemCpyOptPass::performStackMoveOptzn(Instruction *Load, Instruction *Store,
         auto *UI = cast<Instruction>(U.getUser());
 
         if (Visited.size() >= MaxUsesToExplore) {
-          LLVM_DEBUG(
-              dbgs()
-              << "Stack Move: Exceeded max uses to see ModRef, bailing\n");
           return false;
         }
         if (!Visited.insert(&U).second)
@@ -1773,8 +1727,6 @@ bool MemCpyOptPass::performStackMoveOptzn(Instruction *Load, Instruction *Store,
     I->setMetadata(LLVMContext::MD_tbaa_struct, nullptr);
   }
 
-  LLVM_DEBUG(dbgs() << "Stack Move: Performed stack-move optimization\n");
-  NumStackMove++;
   return true;
 }
 
@@ -1831,7 +1783,6 @@ bool MemCpyOptPass::processMemCpy(MemCpyInst *M, BasicBlock::iterator &BBI) {
         MSSAU->insertDef(cast<MemoryDef>(NewAccess), /*RenameUses=*/true);
 
         eraseInstruction(M);
-        ++NumCpyToSet;
         return true;
       }
 
@@ -1871,11 +1822,7 @@ bool MemCpyOptPass::processMemCpy(MemCpyInst *M, BasicBlock::iterator &BBI) {
                                    TypeSize::getFixed(CopySize->getZExtValue()),
                                    M->getDestAlign().valueOrOne(), BAA,
                                    [C]() -> CallInst * { return C; })) {
-            LLVM_DEBUG(dbgs() << "Performed call slot optimization:\n"
-                              << "    call: " << *C << "\n"
-                              << "    memcpy: " << *M << "\n");
             eraseInstruction(M);
-            ++NumMemCpyInstr;
             return true;
           }
         }
@@ -1885,18 +1832,14 @@ bool MemCpyOptPass::processMemCpy(MemCpyInst *M, BasicBlock::iterator &BBI) {
           return true;
       if (auto *MDep = dyn_cast<MemSetInst>(MI)) {
         if (performMemCpyToMemSetOptzn(M, MDep, BAA)) {
-          LLVM_DEBUG(dbgs() << "Converted memcpy to memset\n");
           eraseInstruction(M);
-          ++NumCpyToSet;
           return true;
         }
       }
     }
 
     if (hasUndefContents(MSSA, BAA, M->getSource(), MD)) {
-      LLVM_DEBUG(dbgs() << "Removed memcpy from undef\n");
       eraseInstruction(M);
-      ++NumMemCpyInstr;
       return true;
     }
   }
@@ -1912,7 +1855,6 @@ bool MemCpyOptPass::processMemCpy(MemCpyInst *M, BasicBlock::iterator &BBI) {
     // Avoid invalidating the iterator.
     BBI = M->getNextNode()->getIterator();
     eraseInstruction(M);
-    ++NumMemCpyInstr;
     return true;
   }
 
@@ -1981,17 +1923,12 @@ bool MemCpyOptPass::processMemMove(MemMoveInst *M, BasicBlock::iterator &BBI) {
     // On the off-chance the memmove clobbers src with previously memset'd
     // bytes, the memmove may be redundant.
     if (!M->isVolatile() && isMemMoveMemSetDependency(M)) {
-      LLVM_DEBUG(dbgs() << "Removed redundant memmove.\n");
       ++BBI;
       eraseInstruction(M);
-      ++NumMemMoveInstr;
       return true;
     }
     return false;
   }
-
-  LLVM_DEBUG(dbgs() << "MemCpyOptPass: Optimizing memmove -> memcpy: " << *M
-                    << "\n");
 
   // If not, then we know we can transform this.
   Type *ArgTys[3] = {M->getRawDest()->getType(), M->getRawSource()->getType(),
@@ -2002,7 +1939,6 @@ bool MemCpyOptPass::processMemMove(MemMoveInst *M, BasicBlock::iterator &BBI) {
   // For MemorySSA nothing really changes (except that memcpy may imply stricter
   // aliasing guarantees).
 
-  ++NumMoveToCpy;
   return true;
 }
 
@@ -2065,14 +2001,9 @@ bool MemCpyOptPass::processByValArgument(CallBase &CB, unsigned ArgNo) {
                      MSSA->getMemoryAccess(MDep), CallAccess))
     return false;
 
-  LLVM_DEBUG(dbgs() << "MemCpyOptPass: Forwarding memcpy to byval:\n"
-                    << "  " << *MDep << "\n"
-                    << "  " << CB << "\n");
-
   // Otherwise we're good!  Update the byval argument.
   combineAAMetadata(&CB, MDep);
   CB.setArgOperand(ArgNo, MDep->getSource());
-  ++NumMemCpyInstr;
   return true;
 }
 
@@ -2169,14 +2100,9 @@ bool MemCpyOptPass::processImmutArgument(CallBase &CB, unsigned ArgNo) {
   if (isModSet(BAA.getModRefInfo(&CB, MemoryLocation::getForSource(MDep))))
     return false;
 
-  LLVM_DEBUG(dbgs() << "MemCpyOptPass: Forwarding memcpy to Immut src:\n"
-                    << "  " << *MDep << "\n"
-                    << "  " << CB << "\n");
-
   // Otherwise we're good!  Update the immut argument.
   combineAAMetadata(&CB, MDep);
   CB.setArgOperand(ArgNo, MDep->getSource());
-  ++NumMemCpyInstr;
   return true;
 }
 

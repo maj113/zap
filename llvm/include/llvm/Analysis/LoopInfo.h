@@ -408,8 +408,7 @@ public:
   LocRange getLocRange() const;
 
   /// Return a string containing the debug location of the loop (file name +
-  /// line number if present, otherwise module name). Meant to be used for debug
-  /// printing within LLVM_DEBUG.
+  /// line number if present, otherwise module name).
   std::string getLocStr() const;
 
   StringRef getName() const {

@@ -67,8 +67,6 @@ const char LLVMLoopVectorizeFollowupEpilogue[] =
     "llvm.loop.vectorize.followup_epilogue";
 /// @}
 
-#define DEBUG_TYPE "loop-vectorize"
-
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 raw_ostream &llvm::operator<<(raw_ostream &OS, const VPRecipeBase &R) {
   const VPBasicBlock *Parent = R.getParent();
@@ -321,9 +319,6 @@ void VPTransformState::setDebugLocFrom(DebugLoc DL) {
         DIL->cloneByMultiplyingDuplicationFactor(UF * VF.getKnownMinValue());
     if (NewDIL)
       Builder.SetCurrentDebugLocation(*NewDIL);
-    else
-      LLVM_DEBUG(dbgs() << "Failed to create new discriminator: "
-                        << DIL->getFilename() << " Line: " << DIL->getLine());
   } else
     Builder.SetCurrentDebugLocation(DL);
 }
@@ -357,7 +352,6 @@ BasicBlock *VPBasicBlock::createEmptyBasicBlock(VPTransformState &State) {
   BasicBlock *PrevBB = CFG.PrevBB;
   BasicBlock *NewBB = BasicBlock::Create(PrevBB->getContext(), getName(),
                                          PrevBB->getParent(), CFG.ExitBB);
-  LLVM_DEBUG(dbgs() << "LV: created " << NewBB->getName() << '\n');
 
   return NewBB;
 }
@@ -398,7 +392,6 @@ void VPBasicBlock::connectToPredecessors(VPTransformState &State) {
            "Predecessor basic-block not found building successor.");
     BasicBlock *PredBB = CFG.VPBB2IRBB[PredVPBB];
     auto *PredBBTerminator = PredBB->getTerminator();
-    LLVM_DEBUG(dbgs() << "LV: draw edge from " << PredBB->getName() << '\n');
 
     if (isa<UnreachableInst>(PredBBTerminator)) {
       assert(PredVPSuccessors.size() == 1 &&
@@ -513,17 +506,12 @@ VPBasicBlock *VPBasicBlock::clone() {
 }
 
 void VPBasicBlock::executeRecipes(VPTransformState *State, BasicBlock *BB) {
-  LLVM_DEBUG(dbgs() << "LV: vectorizing VPBB: " << getName()
-                    << " in BB: " << BB->getName() << '\n');
-
   State->CFG.PrevVPBB = this;
 
   for (VPRecipeBase &Recipe : Recipes) {
     State->setDebugLocFrom(Recipe.getDebugLoc());
     Recipe.execute(*State);
   }
-
-  LLVM_DEBUG(dbgs() << "LV: filled BB: " << *BB);
 }
 
 VPBasicBlock *VPBasicBlock::splitAt(iterator SplitAt) {
@@ -781,8 +769,6 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     auto AddCost = [&](InstructionCost C, const char *Name) {
       if (Ctx.Opts.force_target_instruction_cost)
         C = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-      LLVM_DEBUG(dbgs() << "Cost of " << C << " for VF " << VF << ": " << Name
-                        << "\n");
       Cost += C;
     };
     AddCost(Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind),
@@ -826,9 +812,6 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     ThenBranchCost /=
         Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
   }
-  LLVM_DEBUG(dbgs() << "Cost of " << ThenBranchCost << " for VF " << VF
-                    << ": unconditional branches from " << Then->getName()
-                    << "\n");
   return Cost + ThenBranchCost;
 }
 
@@ -956,13 +939,10 @@ void VPlan::execute(VPTransformState *State) {
   State->CFG.DTU.applyUpdates(
       {{DominatorTree::Delete, VectorPreHeader, State->CFG.ExitBB}});
 
-  LLVM_DEBUG(dbgs() << "Executing best plan with VF=" << State->VF
-                    << ", UF=" << getConcreteUF() << '\n');
   setName("Final VPlan");
   // TODO: RUN_VPLAN_PASS/VPlanTransforms::runPass should automatically dump
   // VPlans after some specific stages when "-debug" is specified, but that
   // hasn't been implemented yet. For now, just do both:
-  LLVM_DEBUG(dump());
   RUN_VPLAN_PASS(printFinalVPlan, *this);
 
   BasicBlock *ScalarPh = State->CFG.ExitBB;

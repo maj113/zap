@@ -20,7 +20,6 @@
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CaptureTracking.h"
@@ -52,12 +51,7 @@
 using namespace llvm;
 using namespace llvm::PatternMatch;
 
-#define DEBUG_TYPE "instsimplify"
-
 enum { RecursionLimit = 3 };
-
-STATISTIC(NumExpand, "Number of expansions");
-STATISTIC(NumReassoc, "Number of reassociations");
 
 static Value *simplifyAndInst(Value *, Value *, const SimplifyQuery &,
                               unsigned);
@@ -214,7 +208,6 @@ static Value *expandBinOp(Instruction::BinaryOps Opcode, Value *V,
   // Does the expanded pair of binops simplify to the existing binop?
   if ((L == B0 && R == B1) ||
       (Instruction::isCommutative(OpcodeToExpand) && L == B1 && R == B0)) {
-    ++NumExpand;
     return B;
   }
 
@@ -223,7 +216,6 @@ static Value *expandBinOp(Instruction::BinaryOps Opcode, Value *V,
   if (!S)
     return nullptr;
 
-  ++NumExpand;
   return S;
 }
 
@@ -274,7 +266,6 @@ static Value *simplifyAssociativeBinOp(Instruction::BinaryOps Opcode,
         return LHS;
       // Otherwise return "A op V" if it simplifies.
       if (Value *W = simplifyBinOp(Opcode, A, V, Q, MaxRecurse)) {
-        ++NumReassoc;
         return W;
       }
     }
@@ -294,7 +285,6 @@ static Value *simplifyAssociativeBinOp(Instruction::BinaryOps Opcode,
         return RHS;
       // Otherwise return "V op C" if it simplifies.
       if (Value *W = simplifyBinOp(Opcode, V, C, Q, MaxRecurse)) {
-        ++NumReassoc;
         return W;
       }
     }
@@ -318,7 +308,6 @@ static Value *simplifyAssociativeBinOp(Instruction::BinaryOps Opcode,
         return LHS;
       // Otherwise return "V op B" if it simplifies.
       if (Value *W = simplifyBinOp(Opcode, V, B, Q, MaxRecurse)) {
-        ++NumReassoc;
         return W;
       }
     }
@@ -338,7 +327,6 @@ static Value *simplifyAssociativeBinOp(Instruction::BinaryOps Opcode,
         return RHS;
       // Otherwise return "B op V" if it simplifies.
       if (Value *W = simplifyBinOp(Opcode, B, V, Q, MaxRecurse)) {
-        ++NumReassoc;
         return W;
       }
     }
@@ -793,7 +781,6 @@ static Value *simplifySubInst(Value *Op0, Value *Op1, bool IsNSW, bool IsNUW,
       // It does!  Now see if "X + V" simplifies.
       if (Value *W = simplifyBinOp(Instruction::Add, X, V, Q, MaxRecurse - 1)) {
         // It does, we successfully reassociated!
-        ++NumReassoc;
         return W;
       }
     // See if "V === X - Z" simplifies.
@@ -801,7 +788,6 @@ static Value *simplifySubInst(Value *Op0, Value *Op1, bool IsNSW, bool IsNUW,
       // It does!  Now see if "Y + V" simplifies.
       if (Value *W = simplifyBinOp(Instruction::Add, Y, V, Q, MaxRecurse - 1)) {
         // It does, we successfully reassociated!
-        ++NumReassoc;
         return W;
       }
   }
@@ -815,7 +801,6 @@ static Value *simplifySubInst(Value *Op0, Value *Op1, bool IsNSW, bool IsNUW,
       // It does!  Now see if "V - Z" simplifies.
       if (Value *W = simplifyBinOp(Instruction::Sub, V, Z, Q, MaxRecurse - 1)) {
         // It does, we successfully reassociated!
-        ++NumReassoc;
         return W;
       }
     // See if "V === X - Z" simplifies.
@@ -823,7 +808,6 @@ static Value *simplifySubInst(Value *Op0, Value *Op1, bool IsNSW, bool IsNUW,
       // It does!  Now see if "V - Y" simplifies.
       if (Value *W = simplifyBinOp(Instruction::Sub, V, Y, Q, MaxRecurse - 1)) {
         // It does, we successfully reassociated!
-        ++NumReassoc;
         return W;
       }
   }
@@ -837,7 +821,6 @@ static Value *simplifySubInst(Value *Op0, Value *Op1, bool IsNSW, bool IsNUW,
       // It does!  Now see if "V + Y" simplifies.
       if (Value *W = simplifyBinOp(Instruction::Add, V, Y, Q, MaxRecurse - 1)) {
         // It does, we successfully reassociated!
-        ++NumReassoc;
         return W;
       }
 

@@ -71,8 +71,6 @@ using namespace llvm;
 using namespace PatternMatch;
 using namespace SCEVPatternMatch;
 
-#define DEBUG_TYPE "hash-recognize"
-
 /// Checks if there's a stray instruction in the loop \p L outside of the
 /// use-def chains from \p Roots, or if we escape the loop during the use-def
 /// walk.
@@ -318,8 +316,6 @@ bool RecurrenceInfo::matchConditionalRecurrence(
     return false;
 
   if (BOWithConstOpToMatch != Instruction::BinaryOpsEnd && !ExtraConst) {
-    LLVM_DEBUG(dbgs() << "HashRecognize: Unable to match single BinaryOp "
-                         "with constant in conditional recurrence\n");
     return false;
   }
 

@@ -34,7 +34,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator.h"
@@ -100,22 +99,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "sroa"
-
-STATISTIC(NumAllocasAnalyzed, "Number of allocas analyzed for replacement");
-STATISTIC(NumAllocaPartitions, "Number of alloca partitions formed");
-STATISTIC(MaxPartitionsPerAlloca, "Maximum number of partitions per alloca");
-STATISTIC(NumAllocaPartitionUses, "Number of alloca partition uses rewritten");
-STATISTIC(MaxUsesPerAllocaPartition, "Maximum number of uses of a partition");
-STATISTIC(NumNewAllocas, "Number of new, smaller allocas introduced");
-STATISTIC(NumPromoted, "Number of allocas promoted to SSA values");
-STATISTIC(NumLoadsSpeculated, "Number of loads speculated to allow promotion");
-STATISTIC(NumLoadsPredicated,
-          "Number of loads rewritten into predicated loads to allow promotion");
-STATISTIC(
-    NumStoresPredicated,
-    "Number of stores rewritten into predicated stores to allow promotion");
-STATISTIC(NumDeleted, "Number of instructions deleted");
-STATISTIC(NumVectorized, "Number of vectorized aggregates");
 
 namespace {
 
@@ -387,18 +370,6 @@ static void migrateDebugInfo(AllocaInst *OldAlloca, bool IsSplit,
   if (DVRAssignMarkerRange.empty())
     return;
 
-  LLVM_DEBUG(dbgs() << "  migrateDebugInfo\n");
-  LLVM_DEBUG(dbgs() << "    OldAlloca: " << *OldAlloca << "\n");
-  LLVM_DEBUG(dbgs() << "    IsSplit: " << IsSplit << "\n");
-  LLVM_DEBUG(dbgs() << "    OldAllocaOffsetInBits: " << OldAllocaOffsetInBits
-                    << "\n");
-  LLVM_DEBUG(dbgs() << "    SliceSizeInBits: " << SliceSizeInBits << "\n");
-  LLVM_DEBUG(dbgs() << "    OldInst: " << *OldInst << "\n");
-  LLVM_DEBUG(dbgs() << "    Inst: " << *Inst << "\n");
-  LLVM_DEBUG(dbgs() << "    Dest: " << *Dest << "\n");
-  if (Value)
-    LLVM_DEBUG(dbgs() << "    Value: " << *Value << "\n");
-
   /// Map of aggregate variables to their fragment associated with OldAlloca.
   DenseMap<DebugVariable, std::optional<DIExpression::FragmentInfo>>
       BaseFragments;
@@ -415,8 +386,6 @@ static void migrateDebugInfo(AllocaInst *OldAlloca, bool IsSplit,
   assert(OldAlloca->isStaticAlloca());
 
   auto MigrateDbgAssign = [&](DbgVariableRecord *DbgAssign) {
-    LLVM_DEBUG(dbgs() << "      existing dbg.assign is: " << *DbgAssign
-                      << "\n");
     auto *Expr = DbgAssign->getExpression();
     bool SetKillLocation = false;
 
@@ -516,7 +485,6 @@ static void migrateDebugInfo(AllocaInst *OldAlloca, bool IsSplit,
       NewAssign->moveBefore(DbgAssign->getIterator());
       NewAssign->setDebugLoc(DbgAssign->getDebugLoc());
     }
-    LLVM_DEBUG(dbgs() << "Created new assign: " << *NewAssign << "\n");
   };
 
   for_each(DVRAssignMarkerRange, MigrateDbgAssign);
@@ -1074,12 +1042,6 @@ private:
     // Completely skip uses which have a zero size or start either before or
     // past the end of the allocation.
     if (Size == 0 || Offset.uge(AllocSize)) {
-      LLVM_DEBUG(dbgs() << "WARNING: Ignoring " << Size << " byte use @"
-                        << Offset
-                        << " which has zero size or starts outside of the "
-                        << AllocSize << " byte alloca:\n"
-                        << "    alloca: " << AS.AI << "\n"
-                        << "       use: " << I << "\n");
       return markAsDead(I);
     }
 
@@ -1094,11 +1056,6 @@ private:
     // them, and so have to record at least the information here.
     assert(AllocSize >= BeginOffset); // Established above.
     if (Size > AllocSize - BeginOffset) {
-      LLVM_DEBUG(dbgs() << "WARNING: Clamping a " << Size << " byte use @"
-                        << Offset << " to remain within the " << AllocSize
-                        << " byte alloca:\n"
-                        << "    alloca: " << AS.AI << "\n"
-                        << "       use: " << I << "\n");
       EndOffset = AllocSize;
     }
 
@@ -1185,11 +1142,6 @@ private:
     // FIXME: We should instead consider the pointer to have escaped if this
     // function is being instrumented for addressing bugs or race conditions.
     if (Size > AllocSize || Offset.ugt(AllocSize - Size)) {
-      LLVM_DEBUG(dbgs() << "WARNING: Ignoring " << Size << " byte store @"
-                        << Offset << " which extends past the end of the "
-                        << AllocSize << " byte alloca:\n"
-                        << "    alloca: " << AS.AI << "\n"
-                        << "       use: " << SI << "\n");
       return markAsDead(SI);
     }
 
@@ -1734,8 +1686,6 @@ static StoreInst *getPHIStoreToRewrite(PHINode &PN, bool PreserveCFG,
 }
 
 static void speculatePHINodeLoads(IRBuilderTy &IRB, PHINode &PN) {
-  LLVM_DEBUG(dbgs() << "    original: " << PN << "\n");
-
   LoadInst *SomeLoad = cast<LoadInst>(PN.user_back());
   Type *LoadTy = SomeLoad->getType();
   IRB.SetInsertPoint(&PN);
@@ -1775,14 +1725,12 @@ static void speculatePHINodeLoads(IRBuilderTy &IRB, PHINode &PN) {
     LoadInst *Load = IRB.CreateAlignedLoad(
         LoadTy, InVal, Alignment,
         (PN.getName() + ".sroa.speculate.load." + Pred->getName()));
-    ++NumLoadsSpeculated;
     if (AATags)
       Load->setAAMetadata(AATags);
     NewPN->addIncoming(Load, Pred);
     InjectedLoads[Pred] = Load;
   }
 
-  LLVM_DEBUG(dbgs() << "          speculated to: " << *NewPN << "\n");
   PN.eraseFromParent();
 }
 
@@ -1790,9 +1738,6 @@ static void speculatePHINodeLoads(IRBuilderTy &IRB, PHINode &PN) {
 /// Returns whether this required modifying the CFG.
 static bool rewritePHINodeStore(PHINode &PN, StoreInst &SI, DomTreeUpdater &DTU,
                                 SmallSetVector<AllocaInst *, 16> &Worklist) {
-  LLVM_DEBUG(dbgs() << "    original: " << PN << "\n"
-                    << "              " << SI << "\n");
-
   // Splitting one edge rewrites all PHIs in the destination block. Snapshot
   // the original predecessor/value pairs before making any CFG changes.
   SmallVector<std::pair<BasicBlock *, Value *>, 4> IncomingValues;
@@ -1822,8 +1767,6 @@ static bool rewritePHINodeStore(PHINode &PN, StoreInst &SI, DomTreeUpdater &DTU,
     auto *NewStore = cast<StoreInst>(SI.clone());
     NewStore->setOperand(StoreInst::getPointerOperandIndex(), InVal);
     NewStore->insertBefore(StoreBB->getTerminator()->getIterator());
-    ++NumStoresPredicated;
-    LLVM_DEBUG(dbgs() << "          to: " << *NewStore << "\n");
   }
 
   SI.eraseFromParent();
@@ -1929,8 +1872,6 @@ SROA::isSafeSelectToSpeculateOrPredicate(SelectInst &SI, bool PreserveCFG) {
 
 static void speculateSelectInstLoads(SelectInst &SI, LoadInst &LI,
                                      IRBuilderTy &IRB) {
-  LLVM_DEBUG(dbgs() << "    original load: " << SI << "\n");
-
   Value *TV = SI.getTrueValue();
   Value *FV = SI.getFalseValue();
   // Replace the given load of the select with a select of two loads.
@@ -1951,7 +1892,6 @@ static void speculateSelectInstLoads(SelectInst &SI, LoadInst &LI,
   LoadInst *FL =
       IRB.CreateAlignedLoad(LI.getType(), FV, LI.getAlign(),
                             LI.getName() + ".sroa.speculate.load.false");
-  NumLoadsSpeculated += 2;
 
   // Transfer alignment and AA info if present.
   TL->setAlignment(LI.getAlign());
@@ -1966,7 +1906,6 @@ static void speculateSelectInstLoads(SelectInst &SI, LoadInst &LI,
   Value *V = IRB.CreateSelect(SI.getCondition(), TL, FL,
                               LI.getName() + ".sroa.speculated", &SI);
 
-  LLVM_DEBUG(dbgs() << "          speculated to: " << *V << "\n");
   LI.replaceAllUsesWith(V);
 }
 
@@ -1975,7 +1914,6 @@ static void rewriteMemOpOfSelect(SelectInst &SI, T &I,
                                  SelectHandSpeculativity Spec, IRBuilderTy &IRB,
                                  DomTreeUpdater &DTU) {
   assert((isa<LoadInst>(I) || isa<StoreInst>(I)) && "Only for load and store!");
-  LLVM_DEBUG(dbgs() << "    original mem op: " << I << "\n");
   BasicBlock *Head = I.getParent();
   Instruction *ThenTerm = nullptr;
   Instruction *ElseTerm = nullptr;
@@ -2003,13 +1941,8 @@ static void rewriteMemOpOfSelect(SelectInst &SI, T &I,
     auto &CondMemOp = cast<T>(*I.clone());
     if (NewMemOpBB != Head) {
       NewMemOpBB->setName(Head->getName() + (IsThen ? ".then" : ".else"));
-      if (isa<LoadInst>(I))
-        ++NumLoadsPredicated;
-      else
-        ++NumStoresPredicated;
     } else {
       CondMemOp.dropUBImplyingAttrsAndMetadata();
-      ++NumLoadsSpeculated;
     }
     CondMemOp.insertBefore(NewMemOpBB->getTerminator()->getIterator());
     Value *Ptr = SI.getOperand(1 + SuccIdx);
@@ -2023,12 +1956,10 @@ static void rewriteMemOpOfSelect(SelectInst &SI, T &I,
     if (isa<LoadInst>(I)) {
       CondMemOp.setName(I.getName() + (IsThen ? ".then" : ".else") + ".val");
       PN->addIncoming(&CondMemOp, NewMemOpBB);
-    } else
-      LLVM_DEBUG(dbgs() << "                 to: " << CondMemOp << "\n");
+    }
   }
   if (isa<LoadInst>(I)) {
     PN->takeName(&I);
-    LLVM_DEBUG(dbgs() << "          to: " << *PN << "\n");
     I.replaceAllUsesWith(PN);
   }
 }
@@ -2048,7 +1979,6 @@ static bool rewriteSelectInstMemOps(SelectInst &SI,
                                     const RewriteableMemOps &Ops,
                                     IRBuilderTy &IRB, DomTreeUpdater *DTU) {
   bool CFGChanged = false;
-  LLVM_DEBUG(dbgs() << "    original select: " << SI << "\n");
 
   for (const RewriteableMemOp &Op : Ops) {
     SelectHandSpeculativity Spec;
@@ -2637,7 +2567,6 @@ static bool isIntegerWideningViable(Partition &P, Type *AllocaTy,
 static Value *extractInteger(const DataLayout &DL, IRBuilderTy &IRB, Value *V,
                              IntegerType *Ty, uint64_t Offset,
                              const Twine &Name) {
-  LLVM_DEBUG(dbgs() << "       start: " << *V << "\n");
   IntegerType *IntTy = cast<IntegerType>(V->getType());
   assert(DL.getTypeStoreSize(Ty).getFixedValue() + Offset <=
              DL.getTypeStoreSize(IntTy).getFixedValue() &&
@@ -2648,13 +2577,11 @@ static Value *extractInteger(const DataLayout &DL, IRBuilderTy &IRB, Value *V,
                  DL.getTypeStoreSize(Ty).getFixedValue() - Offset);
   if (ShAmt) {
     V = IRB.CreateLShr(V, ShAmt, Name + ".shift");
-    LLVM_DEBUG(dbgs() << "     shifted: " << *V << "\n");
   }
   assert(Ty->getBitWidth() <= IntTy->getBitWidth() &&
          "Cannot extract to a larger integer!");
   if (Ty != IntTy) {
     V = IRB.CreateTrunc(V, Ty, Name + ".trunc");
-    LLVM_DEBUG(dbgs() << "     trunced: " << *V << "\n");
   }
   return V;
 }
@@ -2665,10 +2592,8 @@ static Value *insertInteger(const DataLayout &DL, IRBuilderTy &IRB, Value *Old,
   IntegerType *Ty = cast<IntegerType>(V->getType());
   assert(Ty->getBitWidth() <= IntTy->getBitWidth() &&
          "Cannot insert a larger integer!");
-  LLVM_DEBUG(dbgs() << "       start: " << *V << "\n");
   if (Ty != IntTy) {
     V = IRB.CreateZExt(V, IntTy, Name + ".ext");
-    LLVM_DEBUG(dbgs() << "    extended: " << *V << "\n");
   }
   assert(DL.getTypeStoreSize(Ty).getFixedValue() + Offset <=
              DL.getTypeStoreSize(IntTy).getFixedValue() &&
@@ -2679,15 +2604,12 @@ static Value *insertInteger(const DataLayout &DL, IRBuilderTy &IRB, Value *Old,
                  DL.getTypeStoreSize(Ty).getFixedValue() - Offset);
   if (ShAmt) {
     V = IRB.CreateShl(V, ShAmt, Name + ".shift");
-    LLVM_DEBUG(dbgs() << "     shifted: " << *V << "\n");
   }
 
   if (ShAmt || Ty->getBitWidth() < IntTy->getBitWidth()) {
     APInt Mask = ~Ty->getMask().zext(IntTy->getBitWidth()).shl(ShAmt);
     Old = IRB.CreateAnd(Old, Mask, Name + ".mask");
-    LLVM_DEBUG(dbgs() << "      masked: " << *Old << "\n");
     V = IRB.CreateOr(Old, V, Name + ".insert");
-    LLVM_DEBUG(dbgs() << "    inserted: " << *V << "\n");
   }
   return V;
 }
@@ -2703,13 +2625,11 @@ static Value *extractVector(IRBuilderTy &IRB, Value *V, unsigned BeginIndex,
 
   if (NumElements == 1) {
     V = IRB.CreateExtractElement(V, BeginIndex, Name + ".extract");
-    LLVM_DEBUG(dbgs() << "     extract: " << *V << "\n");
     return V;
   }
 
   auto Mask = llvm::to_vector<8>(llvm::seq<int>(BeginIndex, EndIndex));
   V = IRB.CreateShuffleVector(V, Mask, Name + ".extract");
-  LLVM_DEBUG(dbgs() << "     shuffle: " << *V << "\n");
   return V;
 }
 
@@ -2722,7 +2642,6 @@ static Value *insertVector(IRBuilderTy &IRB, Value *Old, Value *V,
   if (!Ty) {
     // Single element to insert.
     V = IRB.CreateInsertElement(Old, V, BeginIndex, Name + ".insert");
-    LLVM_DEBUG(dbgs() << "     insert: " << *V << "\n");
     return V;
   }
 
@@ -2748,7 +2667,6 @@ static Value *insertVector(IRBuilderTy &IRB, Value *Old, Value *V,
     else
       Mask.push_back(-1);
   V = IRB.CreateShuffleVector(V, Mask, Name + ".expand");
-  LLVM_DEBUG(dbgs() << "    shuffle: " << *V << "\n");
 
   Mask.clear();
   for (unsigned Idx = 0; Idx != NumElements; ++Idx)
@@ -2757,7 +2675,6 @@ static Value *insertVector(IRBuilderTy &IRB, Value *Old, Value *V,
     else
       Mask.push_back(Idx + NumElements);
   V = IRB.CreateShuffleVector(V, Old, Mask, Name + "blend");
-  LLVM_DEBUG(dbgs() << "    blend: " << *V << "\n");
   return V;
 }
 
@@ -2806,7 +2723,6 @@ static Value *mergeTwoVectors(Value *V0, Value *V1, const DataLayout &DL,
       auto *NewVecType = FixedVectorType::get(NewAIEltTy, NewNumElts);
       V = Builder.CreateBitCast(V, NewVecType);
       VecType = NewVecType;
-      LLVM_DEBUG(dbgs() << "    bitcast " << DebugName << ": " << *V << "\n");
     }
   };
 
@@ -2835,7 +2751,6 @@ static Value *mergeTwoVectors(Value *V0, Value *V1, const DataLayout &DL,
       ExtendMask.push_back(PoisonMaskElem);
     ExtendedVec = Builder.CreateShuffleVector(
         ExtendedVec, PoisonValue::get(ExtendedVec->getType()), ExtendMask);
-    LLVM_DEBUG(dbgs() << "    shufflevector: " << *ExtendedVec << "\n");
     for (unsigned i = 0; i < NumElts0; ++i)
       ShuffleMask.push_back(i);
     for (unsigned i = 0; i < NumElts1; ++i)
@@ -2943,7 +2858,6 @@ public:
     if (VecTy) {
       assert((DL.getTypeSizeInBits(ElementTy).getFixedValue() % 8) == 0 &&
              "Only multiple-of-8 sized vector elements are viable");
-      ++NumVectorized;
     }
     assert((!IntTy && !VecTy) || (IntTy && !VecTy) || (!IntTy && VecTy));
   }
@@ -2955,9 +2869,6 @@ public:
     IsSplittable = I->isSplittable();
     IsSplit =
         BeginOffset < NewAllocaBeginOffset || EndOffset > NewAllocaEndOffset;
-    LLVM_DEBUG(dbgs() << "  rewriting " << (IsSplit ? "split " : ""));
-    LLVM_DEBUG(AS.printSlice(dbgs(), I, ""));
-    LLVM_DEBUG(dbgs() << "\n");
 
     // Compute the intersecting offset range.
     assert(BeginOffset < NewAllocaEndOffset);
@@ -2966,11 +2877,6 @@ public:
     NewEndOffset = std::min(EndOffset, NewAllocaEndOffset);
 
     SliceSize = NewEndOffset - NewBeginOffset;
-    LLVM_DEBUG(dbgs() << "   Begin:(" << BeginOffset << ", " << EndOffset
-                      << ") NewBegin:(" << NewBeginOffset << ", "
-                      << NewEndOffset << ") NewAllocaBegin:("
-                      << NewAllocaBeginOffset << ", " << NewAllocaEndOffset
-                      << ")\n");
     assert(IsSplit || NewBeginOffset == BeginOffset);
     OldUse = I->getUse();
     OldPtr = cast<Instruction>(OldUse->get());
@@ -3178,13 +3084,11 @@ public:
     // remains — the fully-merged vector.
     auto TreeMerge = [&](SmallVectorImpl<Value *> &Vals,
                          IRBuilder<> &B) -> Value * {
-      LLVM_DEBUG(dbgs() << "  Rewrite stores into shufflevectors:\n");
       while (Vals.size() > 1) {
         SmallVector<Value *, 8> Next;
         for (unsigned I = 0, E = Vals.size(); I + 1 < E; I += 2) {
           Value *M =
               mergeTwoVectors(Vals[I], Vals[I + 1], DL, AllocatedEltTy, B);
-          LLVM_DEBUG(dbgs() << "    shufflevector: " << *M << "\n");
           Next.push_back(M);
         }
         if (Vals.size() % 2 == 1)
@@ -3242,16 +3146,6 @@ public:
           if (!Info.Store->comesBefore(FullLoad))
             return std::nullopt;
       }
-
-      LLVM_DEBUG({
-        dbgs() << "Tree structured merge rewrite (stores-only):\n";
-        dbgs() << "  Load: " << *FullLoad << "\n Ordered stores:\n";
-        for (auto [I, Info] : enumerate(StoreInfos)) {
-          dbgs() << "    [" << I << "] Range[" << Info.BeginOffset << ", "
-                 << Info.EndOffset << ") \tStore: " << *Info.Store
-                 << "\tValue: " << *Info.StoredValue << "\n";
-        }
-      });
 
       // StoreInfos is sorted by offset, not by block order. Anchoring to
       // StoreInfos.back().Store (last by offset) can place shuffles before
@@ -3351,16 +3245,6 @@ public:
     if (Expected != NewAllocaEndOffset)
       return std::nullopt;
 
-    LLVM_DEBUG({
-      dbgs() << "Tree structured merge rewrite (RMW):\n";
-      dbgs() << "  Init store: " << *InitStore << "\n";
-      if (FullLoad)
-        dbgs() << "  Final load: " << *FullLoad << "\n";
-      dbgs() << "  Slice ranges (" << SortedRanges.size() << "):\n";
-      for (auto &Range : SortedRanges)
-        dbgs() << "    [" << Range.first << ", " << Range.second << ")\n";
-    });
-
     // Initialize SliceValues: one SSA value per slice range, tracking
     // the value the alloca currently holds at that range. Each entry
     // starts at the corresponding piece of the init store, obtained by
@@ -3434,7 +3318,6 @@ private:
 
   // Every instruction which can end up as a user must have a rewrite rule.
   bool visitInstruction(Instruction &I) {
-    LLVM_DEBUG(dbgs() << "    !!!! Cannot rewrite: " << I << "\n");
     llvm_unreachable("No rewrite rule for this instruction!");
   }
 
@@ -3532,7 +3415,6 @@ private:
   }
 
   bool visitLoadInst(LoadInst &LI) {
-    LLVM_DEBUG(dbgs() << "    original: " << LI << "\n");
     Value *OldOp = LI.getOperand(0);
     assert(OldOp == OldPtr);
 
@@ -3640,7 +3522,6 @@ private:
 
     Pass.DeadInsts.push_back(&LI);
     deleteIfTriviallyDead(OldOp);
-    LLVM_DEBUG(dbgs() << "          to: " << *V << "\n");
     return !LI.isVolatile() && !IsPtrAdjusted;
   }
 
@@ -3678,7 +3559,6 @@ private:
     // NOTE: Careful to use OrigV rather than V.
     migrateDebugInfo(&OldAI, IsSplit, NewBeginOffset * 8, SliceSize * 8, &SI,
                      Store, Store->getPointerOperand(), OrigV, DL);
-    LLVM_DEBUG(dbgs() << "          to: " << *Store << "\n");
     return true;
   }
 
@@ -3707,12 +3587,10 @@ private:
                      Store->getValueOperand(), DL);
 
     Pass.DeadInsts.push_back(&SI);
-    LLVM_DEBUG(dbgs() << "          to: " << *Store << "\n");
     return true;
   }
 
   bool visitStoreInst(StoreInst &SI) {
-    LLVM_DEBUG(dbgs() << "    original: " << SI << "\n");
     Value *OldOp = SI.getOperand(1);
     assert(OldOp == OldPtr);
 
@@ -3775,7 +3653,6 @@ private:
     Pass.DeadInsts.push_back(&SI);
     deleteIfTriviallyDead(OldOp);
 
-    LLVM_DEBUG(dbgs() << "          to: " << *NewSI << "\n");
     return NewSI->getPointerOperand() == &NewAI &&
            NewSI->getValueOperand()->getType() == NewAllocaTy &&
            !SI.isVolatile();
@@ -3810,12 +3687,10 @@ private:
   /// Compute a vector splat for a given element value.
   Value *getVectorSplat(Value *V, unsigned NumElements) {
     V = IRB.CreateVectorSplat(NumElements, V, "vsplat");
-    LLVM_DEBUG(dbgs() << "       splat: " << *V << "\n");
     return V;
   }
 
   bool visitMemSetInst(MemSetInst &II) {
-    LLVM_DEBUG(dbgs() << "    original: " << II << "\n");
     assert(II.getRawDest() == OldPtr);
 
     AAMDNodes AATags = II.getAAMetadata();
@@ -3873,7 +3748,6 @@ private:
       migrateDebugInfo(&OldAI, IsSplit, NewBeginOffset * 8, SliceSize * 8, &II,
                        New, New->getRawDest(), nullptr, DL);
 
-      LLVM_DEBUG(dbgs() << "          to: " << *New << "\n");
       return false;
     }
 
@@ -3950,15 +3824,12 @@ private:
     migrateDebugInfo(&OldAI, IsSplit, NewBeginOffset * 8, SliceSize * 8, &II,
                      New, New->getPointerOperand(), V, DL);
 
-    LLVM_DEBUG(dbgs() << "          to: " << *New << "\n");
     return !II.isVolatile();
   }
 
   bool visitMemTransferInst(MemTransferInst &II) {
     // Rewriting of memory transfer instructions can be a bit tricky. We break
     // them into two categories: split intrinsics and unsplit intrinsics.
-
-    LLVM_DEBUG(dbgs() << "    original: " << II << "\n");
 
     AAMDNodes AATags = II.getAAMetadata();
 
@@ -3990,7 +3861,6 @@ private:
         II.setSourceAlignment(SliceAlign);
       }
 
-      LLVM_DEBUG(dbgs() << "          to: " << II << "\n");
       deleteIfTriviallyDead(OldPtr);
       return false;
     }
@@ -4084,7 +3954,6 @@ private:
         migrateDebugInfo(Base, IsSplit, Offset.getZExtValue() * 8,
                          SliceSize * 8, &II, New, DestPtr, nullptr, DL);
       }
-      LLVM_DEBUG(dbgs() << "          to: " << *New << "\n");
       return false;
     }
 
@@ -4184,14 +4053,12 @@ private:
                        &II, Store, DstPtr, Src, DL);
     }
 
-    LLVM_DEBUG(dbgs() << "          to: " << *Store << "\n");
     return !II.isVolatile();
   }
 
   bool visitIntrinsicInst(IntrinsicInst &II) {
     assert((II.isLifetimeStartOrEnd() || II.isDroppable()) &&
            "Unexpected intrinsic!");
-    LLVM_DEBUG(dbgs() << "    original: " << II << "\n");
 
     // Record this instruction for deletion.
     Pass.DeadInsts.push_back(&II);
@@ -4213,7 +4080,6 @@ private:
       New = IRB.CreateLifetimeEnd(Ptr);
 
     (void)New;
-    LLVM_DEBUG(dbgs() << "          to: " << *New << "\n");
 
     return true;
   }
@@ -4248,7 +4114,6 @@ private:
   }
 
   bool visitPHINode(PHINode &PN) {
-    LLVM_DEBUG(dbgs() << "    original: " << PN << "\n");
     assert(BeginOffset >= NewAllocaBeginOffset && "PHIs are unsplittable");
     assert(EndOffset <= NewAllocaEndOffset && "PHIs are unsplittable");
 
@@ -4267,7 +4132,6 @@ private:
     // Replace the operands which were using the old pointer.
     std::replace(PN.op_begin(), PN.op_end(), cast<Value>(OldPtr), NewPtr);
 
-    LLVM_DEBUG(dbgs() << "          to: " << PN << "\n");
     deleteIfTriviallyDead(OldPtr);
 
     // Fix the alignment of any loads or stores using this PHI node.
@@ -4281,7 +4145,6 @@ private:
   }
 
   bool visitSelectInst(SelectInst &SI) {
-    LLVM_DEBUG(dbgs() << "    original: " << SI << "\n");
     assert((SI.getTrueValue() == OldPtr || SI.getFalseValue() == OldPtr) &&
            "Pointer isn't an operand!");
     assert(BeginOffset >= NewAllocaBeginOffset && "Selects are unsplittable");
@@ -4294,7 +4157,6 @@ private:
     if (SI.getOperand(2) == OldPtr)
       SI.setOperand(2, NewPtr);
 
-    LLVM_DEBUG(dbgs() << "          to: " << SI << "\n");
     deleteIfTriviallyDead(OldPtr);
 
     // Fix the alignment of any loads or stores using this select.
@@ -4339,7 +4201,6 @@ public:
   /// Rewrite loads and stores through a pointer and all pointers derived from
   /// it.
   bool rewrite(Instruction &I) {
-    LLVM_DEBUG(dbgs() << "  Rewriting FCA loads and stores...\n");
     enqueueUsers(I);
     bool Changed = false;
     while (!Queue.empty()) {
@@ -4490,7 +4351,6 @@ private:
       Components.push_back(Load);
 
       Agg = IRB.CreateInsertValue(Agg, Load, Indices, Name + ".insert");
-      LLVM_DEBUG(dbgs() << "          to: " << *Load << "\n");
     }
 
     // Stash the fake uses that use the value generated by this instruction.
@@ -4519,7 +4379,6 @@ private:
       return false;
 
     // We have an aggregate being loaded, split it apart.
-    LLVM_DEBUG(dbgs() << "    original: " << LI << "\n");
     LoadOpSplitter Splitter(&LI, *U, LI.getType(), LI.getAAMetadata(),
                             getAdjustedAlignment(&LI, 0), DL, IRB);
     Splitter.recordFakeUses(LI);
@@ -4581,7 +4440,6 @@ private:
                "AT: unexpected debug.assign linked to store through "
                "unbounded GEP");
       }
-      LLVM_DEBUG(dbgs() << "          to: " << *Store << "\n");
     }
   };
 
@@ -4593,7 +4451,6 @@ private:
       return false;
 
     // We have an aggregate being stored, split it apart.
-    LLVM_DEBUG(dbgs() << "    original: " << SI << "\n");
     StoreOpSplitter Splitter(&SI, *U, V->getType(), SI.getAAMetadata(), &SI,
                              getAdjustedAlignment(&SI, 0), DL, IRB);
     Splitter.emitSplitOps(V->getType(), V, V->getName() + ".fca");
@@ -4651,10 +4508,6 @@ private:
     if (!Sel)
       return false;
 
-    LLVM_DEBUG(dbgs() << "  Rewriting gep(select) -> select(gep):\n";
-               dbgs() << "    original: " << *Sel << "\n";
-               dbgs() << "              " << GEPI << "\n";);
-
     auto GetNewOps = [&](Value *SelOp) {
       SmallVector<Value *> NewOps;
       for (Value *Op : GEPI.operands())
@@ -4704,10 +4557,6 @@ private:
     Visited.insert(NSelI);
     enqueueUsers(*NSelI);
 
-    LLVM_DEBUG(dbgs() << "          to: " << *NTrue << "\n";
-               dbgs() << "              " << *NFalse << "\n";
-               dbgs() << "              " << *NSel << "\n";);
-
     return true;
   }
 
@@ -4755,10 +4604,6 @@ private:
     if (!Phi)
       return false;
 
-    LLVM_DEBUG(dbgs() << "  Rewriting gep(phi) -> phi(gep):\n";
-               dbgs() << "    original: " << *Phi << "\n";
-               dbgs() << "              " << GEPI << "\n";);
-
     auto GetNewOps = [&](Value *PhiOp) {
       SmallVector<Value *> NewOps;
       for (Value *Op : GEPI.operands())
@@ -4797,12 +4642,6 @@ private:
     GEPI.eraseFromParent();
     Visited.insert(NewPhi);
     enqueueUsers(*NewPhi);
-
-    LLVM_DEBUG(dbgs() << "          to: ";
-               for (Value *In
-                    : NewPhi->incoming_values()) dbgs()
-               << "\n              " << *In;
-               dbgs() << "\n              " << *NewPhi << '\n');
 
     return true;
   }
@@ -5082,8 +4921,6 @@ public:
     Slice S(BaseOffset + It.getOffset(),
             BaseOffset + It.getOffset() + It.getSize(),
             &I->getOperandUse(PtrIdx), /*IsSplittable*/ false);
-    LLVM_DEBUG(dbgs() << "    new slice [" << S.beginOffset() << ", "
-                      << S.endOffset() << "): " << *I << "\n");
     return S;
   }
 };
@@ -5151,8 +4988,6 @@ static Slice *findOverlappingCopySlice(Slice &S,
 ///
 /// \returns true if any changes are made.
 bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
-  LLVM_DEBUG(dbgs() << "Pre-splitting loads and stores\n");
-
   // Track the loads and stores which are candidates for pre-splitting here, in
   // the order they first appear during the partition scan. These give stable
   // iteration order and a basis for tracking which loads and stores we
@@ -5183,7 +5018,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
   // maybe it would make it more principled?
   SmallPtrSet<LoadInst *, 8> UnsplittableLoads;
 
-  LLVM_DEBUG(dbgs() << "  Searching for candidate loads and stores\n");
   for (auto &P : AS.partitions()) {
     InstructionSliceMap SliceMap;
     for (Slice &S : P) {
@@ -5244,7 +5078,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
       }
 
       // Record the initial split.
-      LLVM_DEBUG(dbgs() << "    Candidate: " << *I << "\n");
       auto &Offsets = SplitOffsetsMap[I];
       assert(Offsets.Splits.empty() &&
              "Should not have splits the first time we see an instruction!");
@@ -5324,10 +5157,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
     if (LoadOffsets.Splits == StoreOffsets.Splits)
       return false;
 
-    LLVM_DEBUG(dbgs() << "    Mismatched splits for load and store:\n"
-                      << "      " << *LI << "\n"
-                      << "      " << *SI << "\n");
-
     // We've found a store and load that we need to split
     // with mismatched relative splits. Just give up on them
     // and remove both instructions from our list of
@@ -5393,8 +5222,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
     Instruction *BasePtr = cast<Instruction>(LI->getPointerOperand());
     IRB.SetInsertPoint(LI);
 
-    LLVM_DEBUG(dbgs() << "  Splitting load: " << *LI << "\n");
-
     SliceSplitter Splitter(IRB, DL, Offsets.Splits, SliceSize);
     for (auto Part : Splitter) {
       LoadInst *PLoad = Splitter.createLoad(BasePtr, Part, LI);
@@ -5415,22 +5242,16 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
       StoreInst *SI = cast<StoreInst>(LU);
       if (!Stores.empty() && SplitOffsetsMap.count(SI)) {
         DeferredStores = true;
-        LLVM_DEBUG(dbgs() << "    Deferred splitting of store: " << *SI
-                          << "\n");
         continue;
       }
 
       Value *StoreBasePtr = SI->getPointerOperand();
       IRB.SetInsertPoint(SI);
 
-      LLVM_DEBUG(dbgs() << "    Splitting store of load: " << *SI << "\n");
-
       for (auto Part : Splitter) {
         LoadInst *PLoad = SplitLoads[Part.Idx];
         StoreInst *PStore = Splitter.createStore(PLoad, StoreBasePtr, Part, SI);
         (void)PStore;
-        LLVM_DEBUG(dbgs() << "      +" << Part.getOffset() << ":" << *PStore
-                          << "\n");
       }
 
       // We want to immediately iterate on any allocas impacted by splitting
@@ -5480,8 +5301,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
     Value *LoadBasePtr = LI->getPointerOperand();
     Instruction *StoreBasePtr = cast<Instruction>(SI->getPointerOperand());
 
-    LLVM_DEBUG(dbgs() << "  Splitting store: " << *SI << "\n");
-
     // Check whether we have an already split load.
     auto SplitLoadsMapI = SplitLoadsMap.find(LI);
     std::vector<LoadInst *> *SplitLoads = nullptr;
@@ -5489,8 +5308,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
       SplitLoads = &SplitLoadsMapI->second;
       assert(SplitLoads->size() == Offsets.Splits.size() + 1 &&
              "Too few split loads for the number of splits in the store!");
-    } else {
-      LLVM_DEBUG(dbgs() << "          of load: " << *LI << "\n");
     }
 
     SliceSplitter Splitter(IRB, DL, Offsets.Splits, StoreSize);
@@ -5510,9 +5327,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
 
       // Now build a new slice for the alloca.
       NewSlices.push_back(Splitter.createSlice(PStore, BaseOffset, Part));
-      if (!SplitLoads) {
-        LLVM_DEBUG(dbgs() << "      of split load: " << *PLoad << "\n");
-      }
     }
 
     // We want to immediately iterate on any allocas impacted by splitting
@@ -5555,12 +5369,6 @@ bool SROA::presplitLoadsAndStores(AllocaInst &AI, AllocaSlices &AS) {
   // Insert our new slices. This will sort and merge them into the sorted
   // sequence.
   AS.insert(NewSlices);
-
-  LLVM_DEBUG(dbgs() << "  Pre-split slices:\n");
-#ifndef NDEBUG
-  for (auto I = AS.begin(), E = AS.end(); I != E; ++I)
-    LLVM_DEBUG(AS.print(dbgs(), I, "    "));
-#endif
 
   // Finally, don't try to promote any allocas that new require re-splitting.
   // They have already been added to the worklist above.
@@ -5656,23 +5464,6 @@ selectPartitionType(Partition &P, const DataLayout &DL, AllocaInst &AI,
                     LLVMContext &C, bool AggregateToVector) {
   auto LogSelection = [&](StringRef Path, Type *SelectedTy,
                           VectorType *SelectedVecTy, bool SelectedIntWidening) {
-    LLVM_DEBUG({
-      dbgs() << "selectPartitionType path=" << Path
-             << " func=" << AI.getFunction()->getName() << " alloca=";
-      if (AI.hasName())
-        dbgs() << AI.getName();
-      else
-        dbgs() << "<unnamed>";
-      dbgs() << " partition=[" << P.beginOffset() << "," << P.endOffset()
-             << ") size=" << P.size();
-      if (std::optional<TypeSize> AllocSize = AI.getAllocationSize(DL))
-        dbgs() << " alloc-size=" << AllocSize->getKnownMinValue();
-      if (SelectedTy)
-        dbgs() << " chosen=" << *SelectedTy;
-      if (SelectedVecTy)
-        dbgs() << " vec=" << *SelectedVecTy;
-      dbgs() << " intwiden=" << SelectedIntWidening << "\n";
-    });
   };
   // First check if the partition is viable for vector promotion.
   //
@@ -5819,11 +5610,7 @@ SROA::rewritePartition(AllocaInst &AI, AllocaSlices &AS, Partition &P) {
     tryEnforceAlignment(NewAI, DL.getPrefTypeAlign(PartitionTy), DL);
     // Copy the old AI debug location over to the new one.
     NewAI->setDebugLoc(AI.getDebugLoc());
-    ++NumNewAllocas;
   }
-
-  LLVM_DEBUG(dbgs() << "Rewriting alloca partition " << "[" << P.beginOffset()
-                    << "," << P.endOffset() << ") to: " << *NewAI << "\n");
 
   // Track the high watermark on the worklist as it is only relevant for
   // promoted allocas. We will reset it to this point if the alloca is not in
@@ -5852,9 +5639,6 @@ SROA::rewritePartition(AllocaInst &AI, AllocaSlices &AS, Partition &P) {
       ++NumUses;
     }
   }
-
-  NumAllocaPartitionUses += NumUses;
-  MaxUsesPerAllocaPartition.updateMax(NumUses);
 
   // Now that we've processed all the slices in the new partition, check if any
   // PHIs or Selects would block promotion.
@@ -6083,7 +5867,6 @@ insertNewDbgInst(DIBuilder &DIB, DbgVariableRecord *Orig, AllocaInst *NewAddr,
   DbgVariableRecord *NewAssign = DbgVariableRecord::createLinkedDVRAssign(
       NewAddr, Orig->getValue(), Orig->getVariable(), NewFragmentExpr, NewAddr,
       NewAddrExpr, Orig->getDebugLoc());
-  LLVM_DEBUG(dbgs() << "Created new DVRAssign: " << *NewAssign << "\n");
   (void)NewAssign;
 }
 
@@ -6185,9 +5968,6 @@ bool SROA::splitAlloca(AllocaInst &AI, AllocaSlices &AS) {
     }
     ++NumPartitions;
   }
-
-  NumAllocaPartitions += NumPartitions;
-  MaxPartitionsPerAlloca.updateMax(NumPartitions);
 
   // Migrate debug information from the old alloca to the new alloca(s)
   // and the individual partitions.
@@ -6330,7 +6110,6 @@ bool SROA::propagateStoredValuesToLoads(AllocaInst &AI, AllocaSlices &AS) {
   // that do not overlap with any before them. The slices are sorted by
   // increasing beginOffset. We don't use AS.partitions(), as it will use a more
   // sophisticated algorithm that takes splittable slices into account.
-  LLVM_DEBUG(dbgs() << "Attempting to propagate values on " << AI << "\n");
   bool AllSameAndValid = true;
   Type *PartitionType = nullptr;
   SmallVector<Instruction *> Insts;
@@ -6339,8 +6118,6 @@ bool SROA::propagateStoredValuesToLoads(AllocaInst &AI, AllocaSlices &AS) {
 
   auto Flush = [&]() {
     if (AllSameAndValid && !Insts.empty()) {
-      LLVM_DEBUG(dbgs() << "Propagate values on slice [" << BeginOffset << ", "
-                        << EndOffset << ")\n");
       SmallVector<PHINode *, 4> NewPHIs;
       SSAUpdater SSA(&NewPHIs);
       Insts.push_back(&AI);
@@ -6355,10 +6132,6 @@ bool SROA::propagateStoredValuesToLoads(AllocaInst &AI, AllocaSlices &AS) {
   for (Slice &S : AS) {
     auto *User = cast<Instruction>(S.getUse()->getUser());
     if (isAssumeLikeIntrinsic(User)) {
-      LLVM_DEBUG({
-        dbgs() << "Ignoring slice: ";
-        AS.print(dbgs(), &S);
-      });
       continue;
     }
     if (S.beginOffset() >= EndOffset) {
@@ -6367,11 +6140,6 @@ bool SROA::propagateStoredValuesToLoads(AllocaInst &AI, AllocaSlices &AS) {
       EndOffset = S.endOffset();
     } else if (S.beginOffset() != BeginOffset || S.endOffset() != EndOffset) {
       if (AllSameAndValid) {
-        LLVM_DEBUG({
-          dbgs() << "Slice does not match range [" << BeginOffset << ", "
-                 << EndOffset << ")";
-          AS.print(dbgs(), &S);
-        });
         AllSameAndValid = false;
       }
       EndOffset = std::max(EndOffset, S.endOffset());
@@ -6410,9 +6178,6 @@ SROA::runOnAlloca(AllocaInst &AI) {
   bool Changed = false;
   bool CFGChanged = false;
 
-  LLVM_DEBUG(dbgs() << "SROA alloca: " << AI << "\n");
-  ++NumAllocasAnalyzed;
-
   // Special case dead allocas, as they're trivial.
   if (AI.use_empty()) {
     AI.eraseFromParent();
@@ -6434,7 +6199,6 @@ SROA::runOnAlloca(AllocaInst &AI) {
 
   // Build the slices using a recursive instruction-visiting builder.
   AllocaSlices AS(DL, AI);
-  LLVM_DEBUG(AS.print(dbgs()));
   if (AS.isEscaped())
     return {Changed, CFGChanged};
 
@@ -6467,11 +6231,9 @@ SROA::runOnAlloca(AllocaInst &AI) {
 
   Changed |= splitAlloca(AI, AS);
 
-  LLVM_DEBUG(dbgs() << "  Speculating PHIs\n");
   while (!SpeculatablePHIs.empty())
     speculatePHINodeLoads(IRB, *SpeculatablePHIs.pop_back_val());
 
-  LLVM_DEBUG(dbgs() << "  Rewriting stores through PHIs\n");
   auto RemainingPHIsWithStoreToRewrite = PHIsWithStoreToRewrite.takeVector();
   while (!RemainingPHIsWithStoreToRewrite.empty()) {
     PHINode *PN = RemainingPHIsWithStoreToRewrite.pop_back_val();
@@ -6479,7 +6241,6 @@ SROA::runOnAlloca(AllocaInst &AI) {
     CFGChanged |= rewritePHINodeStore(*PN, *SI, *DTU, Worklist);
   }
 
-  LLVM_DEBUG(dbgs() << "  Rewriting Selects\n");
   auto RemainingSelectsToRewrite = SelectsToRewrite.takeVector();
   while (!RemainingSelectsToRewrite.empty()) {
     const auto [K, V] = RemainingSelectsToRewrite.pop_back_val();
@@ -6506,7 +6267,6 @@ bool SROA::deleteDeadInstructions(
     Instruction *I = dyn_cast_or_null<Instruction>(DeadInsts.pop_back_val());
     if (!I)
       continue;
-    LLVM_DEBUG(dbgs() << "Deleting dead instruction: " << *I << "\n");
 
     // If the instruction is an alloca, find the possible dbg.declare connected
     // to it, and remove it too. We must do this before calling RAUW or we will
@@ -6528,7 +6288,6 @@ bool SROA::deleteDeadInstructions(
           DeadInsts.push_back(U);
       }
 
-    ++NumDeleted;
     I->eraseFromParent();
     Changed = true;
   }
@@ -6544,10 +6303,7 @@ bool SROA::promoteAllocas() {
     return false;
 
   if (getScalarOptions(*C).sroa_skip_mem2reg) {
-    LLVM_DEBUG(dbgs() << "Not promoting allocas with mem2reg!\n");
   } else {
-    LLVM_DEBUG(dbgs() << "Promoting allocas with mem2reg...\n");
-    NumPromoted += PromotableAllocas.size();
     PromoteMemToReg(PromotableAllocas.getArrayRef(), DTU->getDomTree(), AC);
   }
 
@@ -6556,8 +6312,6 @@ bool SROA::promoteAllocas() {
 }
 
 std::pair<bool /*Changed*/, bool /*CFGChanged*/> SROA::runSROA(Function &F) {
-  LLVM_DEBUG(dbgs() << "SROA function: " << F.getName() << "\n");
-
   const DataLayout &DL = F.getDataLayout();
   BasicBlock &EntryBB = F.getEntryBlock();
   for (BasicBlock::iterator I = EntryBB.begin(), E = std::prev(EntryBB.end());

@@ -17,26 +17,17 @@
 #include "llvm/Transforms/Scalar/BDCE.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DemandedBits.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "bdce"
-
-STATISTIC(NumRemoved, "Number of instructions removed (unused)");
-STATISTIC(NumSimplified, "Number of instructions trivialized (dead bits)");
-STATISTIC(NumSExt2ZExt,
-          "Number of sign extension instructions converted to zero extension");
 
 /// If an instruction is trivialized (dead), then the chain of users of that
 /// instruction may need to be cleared of assumptions that can no longer be
@@ -130,7 +121,6 @@ static bool bitTrackingDCE(Function &F, DemandedBits &DB) {
             Builder.CreateZExt(SE->getOperand(0), DstTy, SE->getName()));
         Worklist.push_back(SE);
         Changed = true;
-        NumSExt2ZExt++;
         continue;
       }
     }
@@ -162,7 +152,6 @@ static bool bitTrackingDCE(Function &F, DemandedBits &DB) {
             // can be salvaged below.
             BO->replaceNonMetadataUsesWith(BO->getOperand(0));
             Worklist.push_back(BO);
-            ++NumSimplified;
             Changed = true;
             continue;
           }
@@ -181,14 +170,11 @@ static bool bitTrackingDCE(Function &F, DemandedBits &DB) {
       if (!DB.isUseDead(&U))
         continue;
 
-      LLVM_DEBUG(dbgs() << "BDCE: Trivializing: " << U << " (all bits dead)\n");
-
       clearAssumptionsOfUsers(&I, DB);
 
       // Substitute all uses with zero. In theory we could use `freeze poison`
       // instead, but that seems unlikely to be profitable.
       U.set(ConstantInt::get(U->getType(), 0));
-      ++NumSimplified;
       Changed = true;
     }
   }
@@ -199,7 +185,6 @@ static bool bitTrackingDCE(Function &F, DemandedBits &DB) {
   }
 
   for (Instruction *&I : Worklist) {
-    ++NumRemoved;
     I->eraseFromParent();
   }
 

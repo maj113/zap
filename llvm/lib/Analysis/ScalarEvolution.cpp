@@ -69,7 +69,6 @@
 #include "llvm/ADT/Sequence.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -136,14 +135,6 @@ using namespace llvm;
 using namespace PatternMatch;
 using namespace SCEVPatternMatch;
 
-#define DEBUG_TYPE "scalar-evolution"
-
-STATISTIC(NumExitCountsComputed,
-          "Number of loop exits with predictable exit counts");
-STATISTIC(NumExitCountsNotComputed,
-          "Number of loop exits without predictable exit counts");
-STATISTIC(NumBruteForceTripCountsComputed,
-          "Number of loops with trip counts computed by force");
 
 #ifdef EXPENSIVE_CHECKS
 bool llvm::VerifySCEV = true;
@@ -5506,7 +5497,6 @@ ScalarEvolution::createAddRecFromPHIWithCastsImpl(const SCEVUnknown *SymbolicPHI
 
   const SCEV *StartExtended = getExtendedExpr(StartVal, Signed);
   if (PredIsKnownFalse(StartVal, StartExtended)) {
-    LLVM_DEBUG(dbgs() << "P2 is compile-time false\n";);
     return std::nullopt;
   }
 
@@ -5514,7 +5504,6 @@ ScalarEvolution::createAddRecFromPHIWithCastsImpl(const SCEVUnknown *SymbolicPHI
   // NSSW or NUSW)
   const SCEV *AccumExtended = getExtendedExpr(Accum, /*CreateSignExtend=*/true);
   if (PredIsKnownFalse(Accum, AccumExtended)) {
-    LLVM_DEBUG(dbgs() << "P3 is compile-time false\n";);
     return std::nullopt;
   }
 
@@ -5523,7 +5512,6 @@ ScalarEvolution::createAddRecFromPHIWithCastsImpl(const SCEVUnknown *SymbolicPHI
     if (Expr != ExtendedExpr &&
         !isKnownPredicate(ICmpInst::ICMP_EQ, Expr, ExtendedExpr)) {
       const SCEVPredicate *Pred = getEqualPredicate(Expr, ExtendedExpr);
-      LLVM_DEBUG(dbgs() << "Added Predicate: " << *Pred);
       Predicates.push_back(Pred);
     }
   };
@@ -8971,11 +8959,9 @@ ScalarEvolution::computeBackedgeTakenCount(const Loop *L,
 
     // 1. For each exit that can be computed, add an entry to ExitCounts.
     // CouldComputeBECount is true only if all exits can be computed.
-    if (EL.ExactNotTaken != getCouldNotCompute())
-      ++NumExitCountsComputed;
-    else
-      // We couldn't compute an exact value for this exit, so
-      // we won't be able to compute an exact value for the loop.
+    // We couldn't compute an exact value for this exit, so
+    // we won't be able to compute an exact value for the loop.
+    if (EL.ExactNotTaken == getCouldNotCompute())
       CouldComputeBECount = false;
     // Remember exit count if either exact or symbolic is known. Because
     // Exact always implies symbolic, only check symbolic.
@@ -8984,7 +8970,6 @@ ScalarEvolution::computeBackedgeTakenCount(const Loop *L,
     else {
       assert(EL.ExactNotTaken == getCouldNotCompute() &&
              "Exact is known but symbolic isn't?");
-      ++NumExitCountsNotComputed;
     }
 
     // 2. Derive the loop's MaxBECount from each exit's max number of
@@ -9962,7 +9947,6 @@ const SCEV *ScalarEvolution::computeExitCountExhaustively(const Loop *L,
     if (!CondVal) return getCouldNotCompute();
 
     if (CondVal->getValue() == uint64_t(ExitWhen)) {
-      ++NumBruteForceTripCountsComputed;
       return getConstant(Type::getInt32Ty(getContext()), IterationNum);
     }
 
@@ -10422,12 +10406,9 @@ GetQuadraticEquation(const SCEVAddRecExpr *AddRec) {
   const SCEVConstant *LC = dyn_cast<SCEVConstant>(AddRec->getOperand(0));
   const SCEVConstant *MC = dyn_cast<SCEVConstant>(AddRec->getOperand(1));
   const SCEVConstant *NC = dyn_cast<SCEVConstant>(AddRec->getOperand(2));
-  LLVM_DEBUG(dbgs() << __func__ << ": analyzing quadratic addrec: "
-                    << *AddRec << '\n');
 
   // We currently can only solve this if the coefficients are constants.
   if (!LC || !MC || !NC) {
-    LLVM_DEBUG(dbgs() << __func__ << ": coefficients are not constant\n");
     return std::nullopt;
   }
 
@@ -10438,8 +10419,6 @@ GetQuadraticEquation(const SCEVAddRecExpr *AddRec) {
 
   unsigned BitWidth = LC->getAPInt().getBitWidth();
   unsigned NewWidth = BitWidth + 1;
-  LLVM_DEBUG(dbgs() << __func__ << ": addrec coeff bw: "
-                    << BitWidth << '\n');
   // The sign-extension (as opposed to a zero-extension) here matches the
   // extension used in SolveQuadraticEquationWrap (with the same motivation).
   N = N.sext(NewWidth);
@@ -10460,9 +10439,6 @@ GetQuadraticEquation(const SCEVAddRecExpr *AddRec) {
   APInt B = 2 * M - A;
   APInt C = 2 * L;
   APInt T = APInt(NewWidth, 2);
-  LLVM_DEBUG(dbgs() << __func__ << ": equation " << A << "x^2 + " << B
-                    << "x + " << C << ", coeff bw: " << NewWidth
-                    << ", multiplied by " << T << '\n');
   return std::make_tuple(A, B, C, T, BitWidth);
 }
 
@@ -10527,7 +10503,6 @@ SolveQuadraticAddRecExact(const SCEVAddRecExpr *AddRec, ScalarEvolution &SE) {
     return std::nullopt;
 
   std::tie(A, B, C, M, BitWidth) = *T;
-  LLVM_DEBUG(dbgs() << __func__ << ": solving for unsigned overflow\n");
   std::optional<APInt> X =
       APIntOps::SolveQuadraticEquationWrap(A, B, C, BitWidth + 1);
   if (!X)
@@ -10556,8 +10531,6 @@ SolveQuadraticAddRecRange(const SCEVAddRecExpr *AddRec,
                           const ConstantRange &Range, ScalarEvolution &SE) {
   assert(AddRec->getOperand(0)->isZero() &&
          "Starting value of addrec should be 0");
-  LLVM_DEBUG(dbgs() << __func__ << ": solving boundary crossing for range "
-                    << Range << ", addrec " << *AddRec << '\n');
   // This case is handled in getNumIterationsInRange. Here we can assume that
   // we start in the range.
   assert(Range.contains(APInt(SE.getTypeSizeInBits(AddRec->getType()), 0)) &&
@@ -10581,18 +10554,12 @@ SolveQuadraticAddRecRange(const SCEVAddRecExpr *AddRec,
       [&](APInt Bound) -> std::pair<std::optional<APInt>, bool> {
     // Solve for signed overflow and unsigned overflow, pick the lower
     // solution.
-    LLVM_DEBUG(dbgs() << "SolveQuadraticAddRecRange: checking boundary "
-                      << Bound << " (before multiplying by " << M << ")\n");
     Bound *= M; // The quadratic equation multiplier.
 
     std::optional<APInt> SO;
     if (BitWidth > 1) {
-      LLVM_DEBUG(dbgs() << "SolveQuadraticAddRecRange: solving for "
-                           "signed overflow\n");
       SO = APIntOps::SolveQuadraticEquationWrap(A, B, -Bound, BitWidth);
     }
-    LLVM_DEBUG(dbgs() << "SolveQuadraticAddRecRange: solving for "
-                         "unsigned overflow\n");
     std::optional<APInt> UO =
         APIntOps::SolveQuadraticEquationWrap(A, B, -Bound, BitWidth + 1);
 

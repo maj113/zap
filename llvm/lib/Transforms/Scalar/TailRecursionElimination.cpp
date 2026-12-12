@@ -53,7 +53,6 @@
 #include "ScalarOptions.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BlockFrequencyInfoImpl.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -82,7 +81,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -90,13 +88,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "tailcallelim"
-
-STATISTIC(NumEliminated, "Number of tail calls removed");
-STATISTIC(NumRetDuped,   "Number of return duplicated");
-STATISTIC(NumAccumAdded, "Number of accumulators introduced");
-STATISTIC(NumTREPreventedCold,
-          "Number of tail calls/recursion eliminations prevented due to cold "
-          "calling convention or attribute");
 
 static bool shouldDisableTailCallsForCold(const ScalarOptions &Opts,
                                           const CallBase *CB,
@@ -335,9 +326,6 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
                       CI->hasOperandBundlesOtherThan(
                           {LLVMContext::OB_clang_arc_attachedcall,
                            LLVMContext::OB_ptrauth, LLVMContext::OB_kcfi});
-      if (!CI->isNoTailCall() && DisableForCold)
-        ++NumTREPreventedCold;
-
       if (!IsNoTail && CI->doesNotAccessMemory()) {
         // A call to a readnone function whose arguments are all things computed
         // outside this function can be marked tail. Even if you stored the
@@ -404,7 +392,6 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
     if (Visited[CI->getParent()] != ESCAPED) {
       // If the escape point was part way through the block, calls after the
       // escape point wouldn't have been put into DeferredTails.
-      LLVM_DEBUG(dbgs() << "Marked as tail call candidate: " << *CI << "\n");
       CI->setTailCall();
       Modified = true;
     }
@@ -798,8 +785,6 @@ void TailRecursionEliminator::insertAccumulator(Instruction *AccRecInstr) {
       AccPN->addIncoming(AccPN, P);
     }
   }
-
-  ++NumAccumAdded;
 }
 
 // Creates a copy of contents of ByValue operand of the specified
@@ -969,7 +954,6 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
   Ret->eraseFromParent();  // Remove return.
   CI->eraseFromParent();   // Remove call.
   DTU.applyUpdates({{DominatorTree::Insert, BB, HeaderBB}});
-  ++NumEliminated;
   if (!Opts.tre_disable_entrycount_recompute && UpdateFunctionEntryCount &&
       OrigEntryBBFreq) {
     assert(F.getEntryCount().has_value());
@@ -984,11 +968,6 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
         static_cast<uint64_t>(std::round(RelativeBBFreq * OrigEntryCount));
     auto OldEntryCount = *F.getEntryCount();
     if (OldEntryCount <= ToSubtract) {
-      LLVM_DEBUG(
-          errs() << "[TRE] The entrycount attributable to the recursive call, "
-                 << ToSubtract
-                 << ", should be strictly lower than the function entry count, "
-                 << OldEntryCount << "\n");
     } else {
       F.setEntryCount(OldEntryCount - ToSubtract);
     }
@@ -1117,10 +1096,7 @@ bool TailRecursionEliminator::processBlock(BasicBlock &BB) {
     if (!CI)
       return false;
 
-    LLVM_DEBUG(dbgs() << "FOLDING: " << *Succ
-                      << "INTO UNCOND BRANCH PRED: " << BB);
     FoldReturnIntoUncondBranch(Ret, Succ, &BB, &DTU);
-    ++NumRetDuped;
 
     // If all predecessors of Succ have been eliminated by
     // FoldReturnIntoUncondBranch, delete it.  It is important to empty it,

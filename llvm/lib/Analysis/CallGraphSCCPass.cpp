@@ -18,7 +18,6 @@
 #include "AnalysisOptions.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SCCIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/CallGraph.h"
 #include "llvm/IR/AbstractCallSite.h"
@@ -31,7 +30,6 @@
 #include "llvm/IR/PrintPasses.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Timer.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -41,14 +39,10 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "cgscc-passmgr"
-
 unsigned
 llvm::getMaxDevirtIterations(const cl::LibraryOptionsContext &LibraryOptions) {
   return LibraryOptions.get<AnalysisOptions>().max_devirt_iterations;
 }
-
-STATISTIC(MaxSCCIterations, "Maximum CGSCCPassMgr iterations on one SCC");
 
 //===----------------------------------------------------------------------===//
 // CGPassManager
@@ -186,8 +180,6 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
   // The function pass(es) modified the IR, they may have clobbered the
   // callgraph.
   if (Changed && CallGraphUpToDate) {
-    LLVM_DEBUG(dbgs() << "CGSCCPASSMGR: Pass Dirtied SCC: " << P->getPassName()
-                      << '\n');
     CallGraphUpToDate = false;
   }
   return Changed;
@@ -205,11 +197,6 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
 bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
                                      bool CheckingMode) {
   DenseMap<Value *, CallGraphNode *> Calls;
-
-  LLVM_DEBUG(dbgs() << "CGSCCPASSMGR: Refreshing SCC with " << CurSCC.size()
-                    << " nodes:\n";
-             for (CallGraphNode *CGN
-                  : CurSCC) CGN->dump(););
 
   bool MadeChange = false;
   bool DevirtualizedCall = false;
@@ -350,8 +337,6 @@ bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
             // one.
             if (!ExistingNode->getFunction()) {
               DevirtualizedCall = true;
-              LLVM_DEBUG(dbgs() << "  CGSCCPASSMGR: Devirtualized call to '"
-                                << Callee->getName() << "'\n");
             }
           } else {
             CalleeNode = CG.getCallsExternalNode();
@@ -406,15 +391,6 @@ bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
       Calls.clear();
   }
 
-  LLVM_DEBUG(if (MadeChange) {
-    dbgs() << "CGSCCPASSMGR: Refreshed SCC is now:\n";
-    for (CallGraphNode *CGN : CurSCC)
-      CGN->dump();
-    if (DevirtualizedCall)
-      dbgs() << "CGSCCPASSMGR: Refresh devirtualized a call!\n";
-  } else {
-    dbgs() << "CGSCCPASSMGR: SCC Refresh didn't change call graph.\n";
-  });
   (void)MadeChange;
 
   return DevirtualizedCall;
@@ -528,19 +504,9 @@ bool CGPassManager::runOnModule(Module &M) {
     unsigned Iteration = 0;
     bool DevirtualizedCall = false;
     do {
-      LLVM_DEBUG(if (Iteration) dbgs()
-                 << "  SCCPASSMGR: Re-visiting SCC, iteration #" << Iteration
-                 << '\n');
       DevirtualizedCall = false;
       Changed |= RunAllPassesOnSCC(CurSCC, CG, DevirtualizedCall);
     } while (Iteration++ < MaxDevirtIterations && DevirtualizedCall);
-
-    if (DevirtualizedCall)
-      LLVM_DEBUG(dbgs() << "  CGSCCPASSMGR: Stopped iteration after "
-                        << Iteration
-                        << " times, due to -max-devirt-iterations\n");
-
-    MaxSCCIterations.updateMax(Iteration);
   }
   Changed |= doFinalization(CG);
   return Changed;

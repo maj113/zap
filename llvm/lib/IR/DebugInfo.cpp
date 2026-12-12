@@ -2210,11 +2210,7 @@ static void emitDbgAssign(AssignmentInfo Info, Value *Val, Value *Dest,
   auto *Assign = DbgVariableRecord::createLinkedDVRAssign(
       &StoreLikeInst, Val, VarRec.Var, Expr, Dest, AddrExpr, VarRec.DL);
   (void)Assign;
-  LLVM_DEBUG(if (Assign) errs() << " > INSERT: " << *Assign << "\n");
 }
-
-#undef DEBUG_TYPE // Silence redefinition warning (from ConstantsContext.h).
-#define DEBUG_TYPE "assignment-tracking"
 
 void at::trackAssignments(Function::iterator Start, Function::iterator End,
                           const StorageToVarsMap &Vars, const DataLayout &DL,
@@ -2231,7 +2227,6 @@ void at::trackAssignments(Function::iterator Start, Function::iterator End,
   DIBuilder DIB(Module, /*AllowUnresolved*/ false);
 
   // Scan the instructions looking for stores to local variables' storage.
-  LLVM_DEBUG(errs() << "# Scanning instructions\n");
   for (auto BBI = Start; BBI != End; ++BBI) {
     for (Instruction &I : *BBI) {
 
@@ -2270,23 +2265,15 @@ void at::trackAssignments(Function::iterator Start, Function::iterator End,
       }
 
       assert(ValueComponent && DestComponent);
-      LLVM_DEBUG(errs() << "SCAN: Found store-like: " << I << "\n");
 
       // Check if getAssignmentInfo failed to understand this store.
       if (!Info.has_value()) {
-        LLVM_DEBUG(
-            errs()
-            << " | SKIP: Untrackable store (e.g. through non-const gep)\n");
         continue;
       }
-      LLVM_DEBUG(errs() << " | BASE: " << *Info->Base << "\n");
 
       //  Check if the store destination is a local variable with debug info.
       auto LocalIt = Vars.find(Info->Base);
       if (LocalIt == Vars.end()) {
-        LLVM_DEBUG(
-            errs()
-            << " | SKIP: Base address not associated with local variable\n");
         continue;
       }
 
@@ -2435,4 +2422,3 @@ PreservedAnalyses AssignmentTrackingPass::run(Module &M,
   return PA;
 }
 
-#undef DEBUG_TYPE

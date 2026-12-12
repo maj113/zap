@@ -13,7 +13,6 @@
 #include "InstCombineInternal.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/PatternMatch.h"
@@ -23,14 +22,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "instcombine"
-
-STATISTIC(NumPHIsOfInsertValues,
-          "Number of phi-of-insertvalue turned into insertvalue-of-phis");
-STATISTIC(NumPHIsOfExtractValues,
-          "Number of phi-of-extractvalue turned into extractvalue-of-phi");
-STATISTIC(NumPHICSEs, "Number of PHI's that got CSE'd");
 
 /// The PHI arguments will be folded into a single operation with a PHI node
 /// as input. The debug location of the single operation will be the merged
@@ -391,7 +382,6 @@ InstCombinerImpl::foldPHIArgInsertValueInstructionIntoPHI(PHINode &PN) {
                                          FirstIVI->getIndices(), PN.getName());
 
   PHIArgMergedDebugLoc(NewIVI, PN);
-  ++NumPHIsOfInsertValues;
   return NewIVI;
 }
 
@@ -428,7 +418,6 @@ InstCombinerImpl::foldPHIArgExtractValueInstructionIntoPHI(PHINode &PN) {
                                           FirstEVI->getIndices(), PN.getName());
 
   PHIArgMergedDebugLoc(NewEVI, PN);
-  ++NumPHIsOfExtractValues;
   return NewEVI;
 }
 
@@ -1145,10 +1134,6 @@ Instruction *InstCombinerImpl::SliceUpIllegalIntegerPHI(PHINode &FirstPhi) {
   // extracted out of it.  First, sort the users by their offset and size.
   array_pod_sort(PHIUsers.begin(), PHIUsers.end());
 
-  LLVM_DEBUG(dbgs() << "SLICING UP PHI: " << FirstPhi << '\n';
-             for (unsigned I = 1; I != PHIsToSlice.size(); ++I) dbgs()
-             << "AND USER PHI #" << I << ": " << *PHIsToSlice[I] << '\n');
-
   // PredValues - This is a temporary used when rewriting PHI nodes.  It is
   // hoisted out here to avoid construction/destruction thrashing.
   DenseMap<BasicBlock*, Value*> PredValues;
@@ -1227,8 +1212,6 @@ Instruction *InstCombinerImpl::SliceUpIllegalIntegerPHI(PHINode &FirstPhi) {
       }
       PredValues.clear();
 
-      LLVM_DEBUG(dbgs() << "  Made element PHI for offset " << Offset << ": "
-                        << *EltPHI << '\n');
       ExtractedVals[LoweredPHIRecord(PN, Offset, Ty)] = EltPHI;
     }
 
@@ -1585,7 +1568,6 @@ Instruction *InstCombinerImpl::visitPHINode(PHINode &PN) {
     if (!PN.isIdenticalToWhenDefined(&IdenticalPN))
       continue;
     // Just use that PHI instead then.
-    ++NumPHICSEs;
     return replaceInstUsesWith(PN, &IdenticalPN);
   }
 

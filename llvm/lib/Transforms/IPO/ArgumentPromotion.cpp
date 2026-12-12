@@ -35,7 +35,6 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
@@ -68,7 +67,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/PromoteMemToReg.h"
@@ -81,9 +79,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "argpromotion"
-
-STATISTIC(NumArgumentsPromoted, "Number of pointer arguments promoted");
-STATISTIC(NumArgumentsDead, "Number of dead pointer args eliminated");
 
 namespace {
 
@@ -140,7 +135,6 @@ doPromotion(Function *F, FunctionAnalysisManager &FAM,
       NewArgIndices.push_back(NewArgNo++);
     } else if (I->use_empty()) {
       // Dead argument (which are always marked as promotable)
-      ++NumArgumentsDead;
       ORE.emit([&]() {
         return OptimizationRemark(DEBUG_TYPE, "ArgumentRemoved", F)
                << "eliminating argument " << ore::NV("ArgName", I->getName())
@@ -154,7 +148,6 @@ doPromotion(Function *F, FunctionAnalysisManager &FAM,
         Params.push_back(Pair.second.Ty);
         ArgAttrVec.push_back(AttributeSet());
       }
-      ++NumArgumentsPromoted;
       ORE.emit([&]() {
         return OptimizationRemark(DEBUG_TYPE, "ArgumentPromoted", F)
                << "promoting argument " << ore::NV("ArgName", I->getName())
@@ -182,9 +175,6 @@ doPromotion(Function *F, FunctionAnalysisManager &FAM,
   // function. The original function may not be deleted, and dbg metadata need
   // to be unique, so we need to drop it.
   F->setSubprogram(nullptr);
-
-  LLVM_DEBUG(dbgs() << "ARG PROMOTION:  Promoting to:" << *NF << "\n"
-                    << "From: " << *F);
 
   uint64_t LargestVectorWidth = 0;
   for (auto *I : Params)
@@ -417,9 +407,6 @@ doPromotion(Function *F, FunctionAnalysisManager &FAM,
     }
   }
 
-  LLVM_DEBUG(dbgs() << "ARG PROMOTION: " << Allocas.size()
-                    << " alloca(s) are promotable by Mem2Reg\n");
-
   if (!Allocas.empty()) {
     // And we are able to call the `promoteMemoryToRegister()` function.
     // Our earlier checks have ensured that PromoteMemToReg() will
@@ -586,17 +573,12 @@ static bool findArgParts(Argument *Arg, const DataLayout &DL, AAResults &AAR,
     // We limit promotion to only promoting up to a fixed number of elements of
     // the aggregate.
     if (MaxElements > 0 && ArgParts.size() > MaxElements) {
-      LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                        << "more than " << MaxElements << " parts\n");
       return false;
     }
 
     // For now, we only support loading/storing one specific type at a given
     // offset.
     if (Part.Ty != Ty) {
-      LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                        << "accessed as both " << *Part.Ty << " and " << *Ty
-                        << " at offset " << Off << "\n");
       return false;
     }
 
@@ -685,23 +667,17 @@ static bool findArgParts(Argument *Arg, const DataLayout &DL, AAResults &AAR,
     Value *PtrArg = U->get();
     if (CB && CB->getCalledFunction() == CB->getFunction()) {
       if (PtrArg != Arg) {
-        LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                          << "pointer offset is not equal to zero\n");
         return false;
       }
 
       unsigned int ArgNo = Arg->getArgNo();
       if (U->getOperandNo() != ArgNo) {
-        LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                          << "arg position is different in callee\n");
         return false;
       }
 
       // We limit promotion to only promoting up to a fixed number of elements
       // of the aggregate.
       if (MaxElements > 0 && ArgParts.size() > MaxElements) {
-        LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                          << "more than " << MaxElements << " parts\n");
         return false;
       }
 
@@ -709,8 +685,6 @@ static bool findArgParts(Argument *Arg, const DataLayout &DL, AAResults &AAR,
       continue;
     }
     // Unknown user.
-    LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                      << "unknown user " << *V << "\n");
     return false;
   }
 
@@ -718,8 +692,6 @@ static bool findArgParts(Argument *Arg, const DataLayout &DL, AAResults &AAR,
     // Try to prove a required deref / aligned requirement.
     if (!allCallersPassValidPointerForArgument(Arg, RecursiveCalls, NeededAlign,
                                                NeededDerefBytes)) {
-      LLVM_DEBUG(dbgs() << "ArgPromotion of " << *Arg << " failed: "
-                        << "not dereferenceable or aligned\n");
       return false;
     }
   }

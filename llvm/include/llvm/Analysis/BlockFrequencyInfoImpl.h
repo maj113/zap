@@ -52,8 +52,6 @@
 #include <utility>
 #include <vector>
 
-#define DEBUG_TYPE "block-freq"
-
 namespace llvm {
 /// Return -check-bfi-unknown-block-queries.
 LLVM_ABI bool shouldCheckBFIUnknownBlockQueries(const LLVMContext &C);
@@ -964,10 +962,6 @@ void BlockFrequencyInfoImpl<BT>::calculate(const FunctionT &F,
   this->CheckUnknownBlockQueries =
       shouldCheckBFIUnknownBlockQueries(F.getFunction().getContext());
 
-  LLVM_DEBUG(dbgs() << "\nblock-frequency: " << F.getName()
-                    << "\n================="
-                    << std::string(F.getName().size(), '=') << "\n");
-
   // Mass flows over a DAG: loops are packaged into pseudo-nodes, and backedges
   // accumulate as loop mass instead of being followed.
 
@@ -1027,12 +1021,10 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeRPOT() {
   assert(RPOT.size() - 1 <= BlockNode::getMaxIndex() &&
          "More nodes in function than Block Frequency Info supports");
 
-  LLVM_DEBUG(dbgs() << "reverse-post-order-traversal\n");
   Nodes.resize(GraphTraits<const FunctionT *>::getMaxNumber(F));
   BlockNumberEpoch = GraphTraits<const FunctionT *>::getNumberEpoch(F);
   for (auto [Idx, Block] : enumerate(RPOT)) {
     BlockNode Node = BlockNode(Idx);
-    LLVM_DEBUG(dbgs() << " - " << Idx << ": " << getBlockName(Node) << "\n");
     Nodes[GraphTraits<const BlockT *>::getNumber(Block)] = Node;
   }
 
@@ -1043,10 +1035,6 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeRPOT() {
 }
 
 template <class BT> void BlockFrequencyInfoImpl<BT>::initializeLoops() {
-  LLVM_DEBUG(dbgs() << "loop-detection\n");
-
-  LLVM_DEBUG(CI->print(dbgs()));
-
   // Whether \p C describes a loop for BFI. An entry of a cycle an edge
   // re-enters heads a loop the forest does not represent, because the cycle
   // absorbed it; which entry that is depends on the order the search found
@@ -1077,7 +1065,6 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeLoops() {
       Loops.emplace_back(Parent, Header);
 
       Working[Header.Index].Loop = &Loops.back();
-      LLVM_DEBUG(dbgs() << " - loop = " << getBlockName(Header) << "\n");
       Parent = &Loops.back();
     } else if (!CI->isReducible(Cycle)) {
       // No LoopData yet; ask computeIrreducibleMass to package the SCC
@@ -1117,8 +1104,6 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::initializeLoops() {
 
     Working[Index].Loop = HeaderData.Loop;
     HeaderData.Loop->Nodes.push_back(Index);
-    LLVM_DEBUG(dbgs() << " - loop = " << getBlockName(Header)
-                      << ": member = " << getBlockName(Index) << "\n");
   }
 }
 
@@ -1135,10 +1120,7 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::computeMassInLoops() {
 
 template <class BT>
 void BlockFrequencyInfoImpl<BT>::computeMassInLoop(LoopData &Loop) {
-  LLVM_DEBUG(dbgs() << "compute-mass-in-loop: " << getLoopName(Loop) << "\n");
-
   if (Loop.isIrreducible()) {
-    LLVM_DEBUG(dbgs() << "isIrreducible = true\n");
     solveIrreducibleMass(Loop);
   } else {
     Working[Loop.getHeader().Index].getMass() = BlockMass::getFull();
@@ -1269,7 +1251,6 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::computeMassInFunction() {
   if (TopContainsIrreducible)
     computeIrreducibleMass(nullptr, Loops.begin());
 
-  LLVM_DEBUG(dbgs() << "compute-mass-in-function\n");
   assert(!Working.empty() && "no blocks in function");
   assert(!Working[0].isLoopHeader() && "entry block is a loop header");
 
@@ -1320,9 +1301,6 @@ template <class BT> void BlockFrequencyInfoImpl<BT>::applyIterativeInference() {
   }
   assert(!SumFreq.isZero() && "empty initial block frequencies");
 
-  LLVM_DEBUG(dbgs() << "Applying iterative inference for " << F->getName()
-                    << " with " << ReachableBlocks.count() << " blocks\n");
-
   // Normalizing frequencies so they sum up to 1.0
   for (auto &Value : Freq) {
     Value /= SumFreq;
@@ -1362,8 +1340,6 @@ void BlockFrequencyInfoImpl<BT>::iterativeInference(
       getIterativeBFIMaxIterationsPerBlock(C) * Blocks.count();
 
 #ifndef NDEBUG
-  LLVM_DEBUG(dbgs() << "  Initial discrepancy = "
-                    << discrepancy(ProbMatrix, Freq).toString() << "\n");
 #endif
 
   // Successors[I] holds unique sucessors of the I-th block
@@ -1427,12 +1403,7 @@ void BlockFrequencyInfoImpl<BT>::iterativeInference(
     Freq[I] = NewFreq;
   }
 
-  LLVM_DEBUG(dbgs() << "  Completed " << It << " inference iterations"
-                    << format(" (%0.0f per block)", double(It) / Freq.size())
-                    << "\n");
 #ifndef NDEBUG
-  LLVM_DEBUG(dbgs() << "  Final   discrepancy = "
-                    << discrepancy(ProbMatrix, Freq).toString() << "\n");
 #endif
 }
 
@@ -1577,11 +1548,6 @@ BlockFrequencyInfoImplBase::Scaled64 BlockFrequencyInfoImpl<BT>::discrepancy(
 template <class BT>
 void BlockFrequencyInfoImpl<BT>::computeIrreducibleMass(
     LoopData *OuterLoop, std::list<LoopData>::iterator Insert) {
-  LLVM_DEBUG(dbgs() << "analyze-irreducible-in-";
-             if (OuterLoop) dbgs()
-             << "loop: " << getLoopName(*OuterLoop) << "\n";
-             else dbgs() << "function\n");
-
   using namespace bfi_detail;
 
   auto addBlockEdges = [&](IrreducibleGraph &G, IrreducibleGraph::IrrNode &Irr,
@@ -1617,7 +1583,6 @@ inline uint32_t getWeightFromBranchProb(const BranchProbability Prob) {
 template <class BT>
 void BlockFrequencyInfoImpl<BT>::propagateMassToSuccessors(
     LoopData *OuterLoop, const BlockNode &Node) {
-  LLVM_DEBUG(dbgs() << " - node: " << getBlockName(Node) << "\n");
   // Calculate probability for successors.
   Distribution Dist;
   if (auto *Loop = Working[Node.Index].getPackagedLoop()) {
@@ -1822,6 +1787,5 @@ struct BFIDOTGraphTraitsBase : public DefaultDOTGraphTraits {
 
 } // end namespace llvm
 
-#undef DEBUG_TYPE
 
 #endif // LLVM_ANALYSIS_BLOCKFREQUENCYINFOIMPL_H

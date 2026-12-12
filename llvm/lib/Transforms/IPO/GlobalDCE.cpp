@@ -17,7 +17,6 @@
 #include "llvm/Transforms/IPO/GlobalDCE.h"
 #include "IPOOptions.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/TypeMetadataUtils.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
@@ -29,8 +28,6 @@
 #include "llvm/Transforms/Utils/GlobalStatus.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "globaldce"
 
 namespace {
 class GlobalDCELegacyPass : public ModulePass {
@@ -58,12 +55,6 @@ INITIALIZE_PASS(GlobalDCELegacyPass, "globaldce", "Dead Global Elimination",
 
 // Public interface to the GlobalDCEPass.
 ModulePass *llvm::createGlobalDCEPass() { return new GlobalDCELegacyPass(); }
-
-STATISTIC(NumAliases  , "Number of global aliases removed");
-STATISTIC(NumFunctions, "Number of functions removed");
-STATISTIC(NumIFuncs,    "Number of indirect functions removed");
-STATISTIC(NumVariables, "Number of global variables removed");
-STATISTIC(NumVFuncs,    "Number of virtual functions removed");
 
 /// Returns true if F is effectively empty.
 static bool isEmptyFunction(Function *F) {
@@ -117,8 +108,6 @@ void GlobalDCEPass::UpdateGVDependencies(GlobalValue &GV) {
     // though this vtable, then skip it, because the call site information will
     // be more precise.
     if (VFESafeVTables.count(GVU) && isa<Function>(&GV)) {
-      LLVM_DEBUG(dbgs() << "Ignoring dep " << GVU->getName() << " -> "
-                        << GV.getName() << "\n");
       continue;
     }
     GVDependencies[GVU].insert(&GV);
@@ -144,7 +133,6 @@ void GlobalDCEPass::MarkLive(GlobalValue &GV,
 
 void GlobalDCEPass::ScanVTables(Module &M) {
   SmallVector<MDNode *, 2> Types;
-  LLVM_DEBUG(dbgs() << "Building type info -> vtable map\n");
 
   for (GlobalVariable &GV : M.globals()) {
     Types.clear();
@@ -173,7 +161,6 @@ void GlobalDCEPass::ScanVTables(Module &M) {
     if (TypeVis == GlobalObject::VCallVisibilityTranslationUnit ||
         (InLTOPostLink &&
          TypeVis == GlobalObject::VCallVisibilityLinkageUnit)) {
-      LLVM_DEBUG(dbgs() << GV.getName() << " is safe for VFE\n");
       VFESafeVTables.insert(&GV);
     }
   }
@@ -189,26 +176,21 @@ void GlobalDCEPass::ScanVTableLoad(Function *Caller, Metadata *TypeId,
         getPointerAtOffset(VTable->getInitializer(), VTableOffset + CallOffset,
                            *Caller->getParent(), VTable);
     if (!Ptr) {
-      LLVM_DEBUG(dbgs() << "can't find pointer in vtable!\n");
       VFESafeVTables.erase(VTable);
       continue;
     }
 
     auto Callee = dyn_cast<Function>(Ptr->stripPointerCasts());
     if (!Callee) {
-      LLVM_DEBUG(dbgs() << "vtable entry is not function pointer!\n");
       VFESafeVTables.erase(VTable);
       continue;
     }
 
-    LLVM_DEBUG(dbgs() << "vfunc dep " << Caller->getName() << " -> "
-                      << Callee->getName() << "\n");
     GVDependencies[Caller].insert(Callee);
   }
 }
 
 void GlobalDCEPass::ScanTypeCheckedLoadIntrinsics(Module &M) {
-  LLVM_DEBUG(dbgs() << "Scanning type.checked.load intrinsics\n");
   Function *TypeCheckedLoadFunc =
       Intrinsic::getDeclarationIfExists(&M, Intrinsic::type_checked_load);
   Function *TypeCheckedLoadRelativeFunc = Intrinsic::getDeclarationIfExists(
@@ -262,12 +244,6 @@ void GlobalDCEPass::AddVirtualFunctionDependencies(Module &M) {
     return;
 
   ScanTypeCheckedLoadIntrinsics(M);
-
-  LLVM_DEBUG(
-    dbgs() << "VFE safe vtables:\n";
-    for (auto *VTable : VFESafeVTables)
-      dbgs() << "  " << VTable->getName() << "\n";
-  );
 }
 
 PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
@@ -393,14 +369,12 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     Changed = true;
   };
 
-  NumFunctions += DeadFunctions.size();
   for (Function *F : DeadFunctions) {
     if (!F->use_empty()) {
       // Virtual functions might still be referenced by one or more vtables,
       // but if we've proven them to be unused then it's safe to replace the
       // virtual function pointers with null, allowing us to remove the
       // function itself.
-      ++NumVFuncs;
 
       // Detect vfuncs that are referenced as "relative pointers" which are used
       // in Swift vtables, i.e. entries in the form of:
@@ -416,15 +390,12 @@ PreservedAnalyses GlobalDCEPass::run(Module &M, ModuleAnalysisManager &MAM) {
     EraseUnusedGlobalValue(F);
   }
 
-  NumVariables += DeadGlobalVars.size();
   for (GlobalVariable *GV : DeadGlobalVars)
     EraseUnusedGlobalValue(GV);
 
-  NumAliases += DeadAliases.size();
   for (GlobalAlias *GA : DeadAliases)
     EraseUnusedGlobalValue(GA);
 
-  NumIFuncs += DeadIFuncs.size();
   for (GlobalIFunc *GIF : DeadIFuncs)
     EraseUnusedGlobalValue(GIF);
 

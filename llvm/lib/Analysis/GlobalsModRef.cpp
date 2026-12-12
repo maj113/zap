@@ -17,7 +17,6 @@
 #include "AnalysisOptions.h"
 #include "llvm/ADT/SCCIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CallGraph.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -31,15 +30,6 @@
 #include "llvm/Pass.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "globalsmodref-aa"
-
-STATISTIC(NumNonAddrTakenGlobalVars,
-          "Number of global vars without address taken");
-STATISTIC(NumNonAddrTakenFunctions,"Number of functions without address taken");
-STATISTIC(NumNoMemFunctions, "Number of functions that do not access memory");
-STATISTIC(NumReadMemFunctions, "Number of functions that only read memory");
-STATISTIC(NumIndirectGlobalVars, "Number of indirect global objects");
 
 /// The mod/ref information collected for a particular function.
 ///
@@ -252,7 +242,6 @@ void GlobalsAAResult::AnalyzeGlobals(Module &M) {
         TrackedFunctions.insert(&F);
         Handles.emplace_front(*this, &F);
         Handles.front().I = Handles.begin();
-        ++NumNonAddrTakenFunctions;
       } else
         UnknownFunctionsWithLocalLinkage = true;
     }
@@ -283,12 +272,10 @@ void GlobalsAAResult::AnalyzeGlobals(Module &M) {
             }
             FunctionInfos[Writer].addModRefInfoForGlobal(GV, ModRefInfo::Mod);
           }
-        ++NumNonAddrTakenGlobalVars;
 
         // If this global holds a pointer type, see if it is an indirect global.
-        if (GV.getValueType()->isPointerTy() &&
-            AnalyzeIndirectGlobalMemory(&GV))
-          ++NumIndirectGlobalVars;
+        if (GV.getValueType()->isPointerTy())
+          AnalyzeIndirectGlobalMemory(&GV);
       }
       Readers.clear();
       Writers.clear();
@@ -597,11 +584,6 @@ void GlobalsAAResult::AnalyzeCallGraph(CallGraph &CG, Module &M) {
           FI.addModRefInfo(ModRefInfo::Mod);
       }
     }
-
-    if (!isModSet(FI.getModRefInfo()))
-      ++NumReadMemFunctions;
-    if (!isModOrRefSet(FI.getModRefInfo()))
-      ++NumNoMemFunctions;
 
     // Finally, now that we know the full effect on this SCC, clone the
     // information to each function in the SCC.

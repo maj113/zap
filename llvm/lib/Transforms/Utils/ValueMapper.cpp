@@ -37,15 +37,12 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include <cassert>
 #include <limits>
 #include <memory>
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "value-mapper"
 
 // Out of line method to get vtable etc for class.
 void ValueMapTypeRemapper::anchor() {}
@@ -649,8 +646,6 @@ MDNode *MDNodeMapper::mapDistinctNode(const MDNode &N) {
     NewM = M.mapToSelf(&N);
   } else {
     NewM = MDNode::replaceWithDistinct(N.clone());
-    LLVM_DEBUG(dbgs() << "\nMap " << N << "\n"
-                      << "To  " << *NewM << "\n\n");
     M.mapToMetadata(&N, NewM);
   }
   DistinctWorklist.push_back(cast<MDNode>(NewM));
@@ -702,9 +697,6 @@ void MDNodeMapper::remapOperands(MDNode &N, OperandMapper mapOperand) {
   for (unsigned I = 0, E = N.getNumOperands(); I != E; ++I) {
     Metadata *Old = N.getOperand(I);
     Metadata *New = mapOperand(Old);
-    if (Old != New)
-      LLVM_DEBUG(dbgs() << "Replacing Op " << Old << " with " << New << " in "
-                        << N << "\n");
 
     if (Old != New)
       N.replaceOperandWith(I, New);
@@ -824,10 +816,6 @@ void MDNodeMapper::mapNodesInPOT(UniquedGraph &G) {
     });
 
     auto *NewN = MDNode::replaceWithUniqued(std::move(ClonedN));
-    if (N && NewN && N != NewN) {
-      LLVM_DEBUG(dbgs() << "\nMap " << *N << "\n"
-                        << "To  " << *NewN << "\n\n");
-    }
 
     M.mapToMetadata(N, NewN);
 

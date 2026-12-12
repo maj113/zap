@@ -21,11 +21,8 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <deque>
-
-#define DEBUG_TYPE "float2int"
 
 using namespace llvm;
 
@@ -108,7 +105,6 @@ void Float2IntPass::findRoots(Function &F, const DominatorTree &DT) {
 
 // Helper - mark I as having been traversed, having range R.
 void Float2IntPass::seen(Instruction *I, ConstantRange R) {
-  LLVM_DEBUG(dbgs() << "F2I: " << *I << ":" << R << "\n");
   SeenInsts.insert_or_assign(I, std::move(R));
 }
 
@@ -335,7 +331,6 @@ bool Float2IntPass::validateAndTransform(const DataLayout &DL) {
         for (User *U : I->users()) {
           Instruction *UI = dyn_cast<Instruction>(U);
           if (!UI || !SeenInsts.contains(UI)) {
-            LLVM_DEBUG(dbgs() << "F2I: Failing because of " << *U << "\n");
             Fail = true;
             break;
           }
@@ -355,7 +350,6 @@ bool Float2IntPass::validateAndTransform(const DataLayout &DL) {
     // The number of bits required is the maximum of the upper and
     // lower limits, plus one so it can be signed.
     unsigned MinBW = R.getMinSignedBits() + 1;
-    LLVM_DEBUG(dbgs() << "F2I: MinBitwidth=" << MinBW << ", R: " << R << "\n");
 
     // If we've run off the realms of the exactly representable integers,
     // the floating point result will differ from an integer approximation.
@@ -366,7 +360,6 @@ bool Float2IntPass::validateAndTransform(const DataLayout &DL) {
     unsigned MaxRepresentableBits
       = APFloat::semanticsPrecision(ConvertedToTy->getFltSemantics()) - 1;
     if (MinBW > MaxRepresentableBits) {
-      LLVM_DEBUG(dbgs() << "F2I: Value not guaranteed to be representable!\n");
       continue;
     }
 
@@ -381,8 +374,6 @@ bool Float2IntPass::validateAndTransform(const DataLayout &DL) {
       } else if (MinBW <= 64) {
         Ty = Type::getInt64Ty(*Ctx);
       } else {
-        LLVM_DEBUG(dbgs() << "F2I: Value requires more bits to represent than "
-                             "the target supports!\n");
         continue;
       }
     }
@@ -477,7 +468,6 @@ void Float2IntPass::cleanup() {
 }
 
 bool Float2IntPass::runImpl(Function &F, const DominatorTree &DT) {
-  LLVM_DEBUG(dbgs() << "F2I: Looking at function " << F.getName() << "\n");
   // Clear out all state.
   ECs = EquivalenceClasses<Instruction*>();
   SeenInsts.clear();

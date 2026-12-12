@@ -23,14 +23,11 @@
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
 #define DL_NAME "delinearize"
-#define DEBUG_TYPE DL_NAME
-
 // Return true when S contains at least an undef value.
 static inline bool containsUndefs(const SCEV *S) {
   return SCEVExprContains(S, [](const SCEV *S) {
@@ -169,22 +166,10 @@ void llvm::collectParametricTerms(ScalarEvolution &SE, const SCEV *Expr,
   SCEVCollectStrides StrideCollector(SE, Strides);
   visitAll(Expr, StrideCollector);
 
-  LLVM_DEBUG({
-    dbgs() << "Strides:\n";
-    for (const SCEV *S : Strides)
-      dbgs().indent(2) << *S << "\n";
-  });
-
   for (const SCEV *S : Strides) {
     SCEVCollectTerms TermCollector(Terms);
     visitAll(S, TermCollector);
   }
-
-  LLVM_DEBUG({
-    dbgs() << "Terms:\n";
-    for (const SCEV *T : Terms)
-      dbgs().indent(2) << *T << "\n";
-  });
 
   SCEVCollectAddRecMultiplies MulCollector(Terms, SE);
   visitAll(Expr, MulCollector);
@@ -281,12 +266,6 @@ void llvm::findArrayDimensions(ScalarEvolution &SE,
   if (!containsParameters(Terms))
     return;
 
-  LLVM_DEBUG({
-    dbgs() << "Terms:\n";
-    for (const SCEV *T : Terms)
-      dbgs().indent(2) << *T << "\n";
-  });
-
   // Remove duplicates.
   array_pod_sort(Terms.begin(), Terms.end());
   Terms.erase(llvm::unique(Terms), Terms.end());
@@ -312,12 +291,6 @@ void llvm::findArrayDimensions(ScalarEvolution &SE,
     if (const SCEV *NewT = removeConstantFactors(SE, T))
       NewTerms.push_back(NewT);
 
-  LLVM_DEBUG({
-    dbgs() << "Terms after sorting:\n";
-    for (const SCEV *T : NewTerms)
-      dbgs().indent(2) << *T << "\n";
-  });
-
   if (NewTerms.empty() || !findArrayDimensionsRec(SE, NewTerms, Sizes)) {
     Sizes.clear();
     return;
@@ -325,12 +298,6 @@ void llvm::findArrayDimensions(ScalarEvolution &SE,
 
   // The last element to be pushed into Sizes is the size of an element.
   Sizes.push_back(ElementSize);
-
-  LLVM_DEBUG({
-    dbgs() << "Sizes:\n";
-    for (const SCEV *S : Sizes)
-      dbgs().indent(2) << *S << "\n";
-  });
 }
 
 void llvm::computeAccessFunctions(ScalarEvolution &SE, const SCEV *Expr,
@@ -347,9 +314,6 @@ void llvm::computeAccessFunctions(ScalarEvolution &SE, const SCEV *Expr,
   // Clear output vector.
   Subscripts.clear();
 
-  LLVM_DEBUG(dbgs() << "\ncomputeAccessFunctions\n"
-                    << "Memory Access Function: " << *Expr << "\n");
-
   const SCEV *Res = Expr;
   int Last = Sizes.size() - 1;
 
@@ -358,14 +322,6 @@ void llvm::computeAccessFunctions(ScalarEvolution &SE, const SCEV *Expr,
     const SCEV *Q, *R;
 
     SCEVDivision::divide(SE, Res, Size, &Q, &R);
-
-    LLVM_DEBUG({
-      dbgs() << "Computing 'MemAccFn / Sizes[" << i << "]':\n";
-      dbgs() << "  MemAccFn: " << *Res << "\n";
-      dbgs() << "  Sizes[" << i << "]: " << *Size << "\n";
-      dbgs() << "  Quotient (Leftover): " << *Q << "\n";
-      dbgs() << "  Remainder (Subscript Access Function): " << *R << "\n";
-    });
 
     Res = Q;
 
@@ -392,13 +348,6 @@ void llvm::computeAccessFunctions(ScalarEvolution &SE, const SCEV *Expr,
   Subscripts.push_back(Res);
 
   std::reverse(Subscripts.begin(), Subscripts.end());
-
-  LLVM_DEBUG({
-    dbgs() << "Subscripts:\n";
-    for (const SCEV *S : Subscripts)
-      dbgs().indent(2) << *S << "\n";
-    dbgs() << "\n";
-  });
 }
 
 /// Splits the SCEV into two vectors of SCEVs representing the subscripts and
@@ -691,8 +640,6 @@ bool llvm::validateDelinearizationResult(ScalarEvolution &SE,
     Subscript = SE.getNoopOrSignExtend(Subscript, WiderTy);
     Size = SE.getNoopOrSignExtend(Size, WiderTy);
     if (!SE.isKnownPredicate(ICmpInst::ICMP_SLT, Subscript, Size)) {
-      LLVM_DEBUG(dbgs() << "Range check failed: " << *Subscript << " <s "
-                        << *Size << "\n");
       return false;
     }
   }
@@ -749,7 +696,6 @@ bool llvm::getIndexExpressionsFromGEP(ScalarEvolution &SE,
   assert(Subscripts.empty() && Sizes.empty() &&
          "Expected output lists to be empty on entry to this function.");
   assert(GEP && "getIndexExpressionsFromGEP called with a null GEP");
-  LLVM_DEBUG(dbgs() << "\nGEP to delinearize: " << *GEP << "\n");
   Type *Ty = nullptr;
   Type *IndexTy = SE.getEffectiveSCEVType(GEP->getPointerOperandType());
   bool DroppedFirstDim = false;
@@ -768,8 +714,6 @@ bool llvm::getIndexExpressionsFromGEP(ScalarEvolution &SE,
 
     auto *ArrayTy = dyn_cast<ArrayType>(Ty);
     if (!ArrayTy) {
-      LLVM_DEBUG(dbgs() << "GEP delinearize failed: " << *Ty
-                        << " is not an array type.\n");
       Subscripts.clear();
       Sizes.clear();
       return false;
@@ -781,12 +725,6 @@ bool llvm::getIndexExpressionsFromGEP(ScalarEvolution &SE,
 
     Ty = ArrayTy->getElementType();
   }
-  LLVM_DEBUG({
-    dbgs() << "Subscripts:\n";
-    for (const SCEV *S : Subscripts)
-      dbgs() << *S << "\n";
-    dbgs() << "\n";
-  });
 
   return !Subscripts.empty();
 }

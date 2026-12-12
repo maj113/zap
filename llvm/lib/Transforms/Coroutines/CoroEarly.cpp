@@ -15,8 +15,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "coro-early"
-
 namespace {
 // Created on demand if the coro-early pass has work to do.
 class Lowerer : public coro::LowererBase {

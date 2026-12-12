@@ -29,7 +29,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator_range.h"
@@ -69,8 +68,6 @@
 using namespace llvm;
 
 #define LDIST_NAME "loop-distribute"
-#define DEBUG_TYPE LDIST_NAME
-
 /// @{
 /// Metadata attribute names
 static const char *const LLVMLoopDistributeFollowupAll =
@@ -84,8 +81,6 @@ static const char *const LLVMLoopDistributeFollowupFallback =
 /// @}
 
 static const char *DistributedMetaData = "llvm.loop.isdistributed";
-
-STATISTIC(NumLoopsDistributed, "Number of loops distributed");
 
 namespace {
 
@@ -340,12 +335,6 @@ public:
           std::tie(LoadToPart, NewElt) =
               LoadToPartition.insert(std::make_pair(Inst, PartI));
           if (!NewElt) {
-            LLVM_DEBUG(
-                dbgs()
-                << "LDist: Merging partitions due to this load in multiple "
-                << "partitions: " << PartI << ", " << LoadToPart->second << "\n"
-                << *Inst << "\n");
-
             auto PartJ = I;
             do {
               --PartJ;
@@ -601,7 +590,6 @@ public:
       const SmallVectorImpl<Dependence> &Dependences) {
     Accesses.append(Instructions.begin(), Instructions.end());
 
-    LLVM_DEBUG(dbgs() << "LDist: Backward dependences:\n");
     for (const auto &Dep : Dependences)
       if (Dep.isPossiblyBackward()) {
         // Note that the designations source and destination follow the program
@@ -609,8 +597,6 @@ public:
         // DepType.)
         ++Accesses[Dep.Source].NumUnsafeDependencesStartOrEnd;
         --Accesses[Dep.Destination].NumUnsafeDependencesStartOrEnd;
-
-        LLVM_DEBUG(Dep.print(dbgs(), 2, Instructions));
       }
   }
 
@@ -632,10 +618,6 @@ public:
   /// Try to distribute an inner-most loop.
   bool processLoop() {
     assert(L->isInnermost() && "Only process inner loops.");
-
-    LLVM_DEBUG(dbgs() << "\nLDist: Checking a loop in '"
-                      << L->getHeader()->getParent()->getName() << "' from "
-                      << L->getLocStr() << "\n");
 
     // Having a single exit block implies there's also one exiting block.
     if (!L->getExitBlock())
@@ -659,9 +641,6 @@ public:
     auto *Dependences = LAI->getDepChecker().getDependences();
     if (!Dependences || Dependences->empty())
       return fail("NoUnsafeDeps", "no unsafe dependences to isolate");
-
-    LLVM_DEBUG(dbgs() << "LDist: Found a candidate loop: "
-                      << L->getHeader()->getName() << "\n");
 
     InstPartitionContainer Partitions(L, LI, DT);
 
@@ -712,7 +691,6 @@ public:
     for (auto *Inst : DefsUsedOutside)
       Partitions.addToNewNonCyclicPartition(Inst);
 
-    LLVM_DEBUG(dbgs() << "LDist: Seeded partitions:\n" << Partitions);
     if (Partitions.getSize() < 2)
       return fail("CantIsolateUnsafeDeps",
                   "cannot isolate unsafe dependencies");
@@ -720,20 +698,16 @@ public:
     // Run the merge heuristics: Merge non-cyclic adjacent partitions since we
     // should be able to vectorize these together.
     Partitions.mergeBeforePopulating(Opts);
-    LLVM_DEBUG(dbgs() << "LDist: Merged partitions:\n" << Partitions);
     if (Partitions.getSize() < 2)
       return fail("CantIsolateUnsafeDeps",
                   "cannot isolate unsafe dependencies");
 
     // Now, populate the partitions with non-memory operations.
     Partitions.populateUsedSet();
-    LLVM_DEBUG(dbgs() << "LDist: Populated partitions:\n" << Partitions);
 
     // In order to preserve original lexical order for loads, keep them in the
     // partition that we set up in the MemoryInstructionDependences loop.
     if (Partitions.mergeToAvoidDuplicatedLoads()) {
-      LLVM_DEBUG(dbgs() << "LDist: Partitions merged to ensure unique loads:\n"
-                        << Partitions);
       if (Partitions.getSize() < 2)
         return fail("CantIsolateUnsafeDeps",
                     "cannot isolate unsafe dependencies");
@@ -757,8 +731,6 @@ public:
     if (!IsForced.value_or(false) && hasDisableAllTransformsHint(L))
       return fail("HeuristicDisabled", "distribution heuristic disabled");
 
-    LLVM_DEBUG(dbgs() << "LDist: Distributing loop: "
-                      << L->getHeader()->getName() << "\n");
     // We're done forming the partitions set up the reverse mapping from
     // instructions to partitions.
     Partitions.setupPartitionIdOnInstructions();
@@ -786,8 +758,6 @@ public:
 
       MDNode *OrigLoopID = L->getLoopID();
 
-      LLVM_DEBUG(dbgs() << "LDist: Pointers:\n");
-      LLVM_DEBUG(LAI->getRuntimePointerChecking()->printChecks(dbgs(), Checks));
       // Forming LCSSA is a precondition of versioning.
       if (!L->isRecursivelyLCSSAForm(*DT, *LI))
         formLCSSARecursively(*L, *DT, LI, SE);
@@ -814,15 +784,12 @@ public:
     // Now, we remove the instruction from each loop that don't belong to that
     // partition.
     Partitions.removeUnusedInsts();
-    LLVM_DEBUG(dbgs() << "LDist: After removing unused Instrs:\n");
-    LLVM_DEBUG(Partitions.printBlocks(dbgs()));
 
     if (Opts.loop_distribute_verify) {
       LI->verify();
       assert(DT->verify(DominatorTree::VerificationLevel::Fast));
     }
 
-    ++NumLoopsDistributed;
     // Report the success.
     ORE->emit([&]() {
       return OptimizationRemark(LDIST_NAME, "Distribute", L->getStartLoc(),
@@ -836,8 +803,6 @@ public:
   bool fail(StringRef RemarkName, StringRef Message) {
     LLVMContext &Ctx = F->getContext();
     bool Forced = isForced().value_or(false);
-
-    LLVM_DEBUG(dbgs() << "LDist: Skipping; " << Message << "\n");
 
     // With Rpass-missed report that distribution failed.
     ORE->emit([&]() {
@@ -965,8 +930,6 @@ static bool runImpl(Function &F, LoopInfo *LI, DominatorTree *DT,
 
     // Do not reprocess loops we already distributed
     if (getOptionalBoolLoopAttribute(L, DistributedMetaData).value_or(false)) {
-      LLVM_DEBUG(
-          dbgs() << "LDist: Distributed loop guarded for reprocessing\n");
       continue;
     }
 

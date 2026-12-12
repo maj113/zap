@@ -12,7 +12,6 @@
 
 #include "InstCombineInternal.h"
 #include "llvm/ADT/SmallString.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/Loads.h"
@@ -26,11 +25,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "instcombine"
-
-STATISTIC(NumDeadStore, "Number of dead stores eliminated");
-STATISTIC(NumGlobalCopies, "Number of allocas copied from constant global");
 
 /// isOnlyCopiedFromConstantMemory - Recursively walk the uses of a (derived)
 /// pointer to an alloca.  Ignore any reads of the pointer, return false if we
@@ -356,7 +350,6 @@ bool PointerReplacer::collectUsers() {
     } else {
       // TODO: For arbitrary uses with address space mismatches, should we check
       // if we can introduce a valid addrspacecast?
-      LLVM_DEBUG(dbgs() << "Cannot handle pointer user: " << *Inst << '\n');
       return false;
     }
   }
@@ -561,8 +554,6 @@ Instruction *InstCombinerImpl::visitAllocaInst(AllocaInst &AI) {
         !isa<Instruction>(TheSrc)) {
       // FIXME: Can we sink instructions without violating dominance when TheSrc
       // is an instruction instead of a constant or argument?
-      LLVM_DEBUG(dbgs() << "Found alloca equal to global: " << AI << '\n');
-      LLVM_DEBUG(dbgs() << "  memcpy = " << *Copy << '\n');
       unsigned SrcAddrSpace = TheSrc->getType()->getPointerAddressSpace();
       if (AI.getAddressSpace() == SrcAddrSpace) {
         for (Instruction *Delete : ToDelete)
@@ -570,7 +561,6 @@ Instruction *InstCombinerImpl::visitAllocaInst(AllocaInst &AI) {
 
         Instruction *NewI = replaceInstUsesWith(AI, TheSrc);
         eraseInstFromFunction(*Copy);
-        ++NumGlobalCopies;
         return NewI;
       }
 
@@ -580,7 +570,6 @@ Instruction *InstCombinerImpl::visitAllocaInst(AllocaInst &AI) {
           eraseInstFromFunction(*Delete);
 
         PtrReplacer.replacePointer(TheSrc);
-        ++NumGlobalCopies;
       }
     }
   }
@@ -1578,7 +1567,6 @@ Instruction *InstCombinerImpl::visitStoreInst(StoreInst &SI) {
           equivalentAddressValues(PrevSI->getOperand(1), SI.getOperand(1)) &&
           PrevSI->getValueOperand()->getType() ==
               SI.getValueOperand()->getType()) {
-        ++NumDeadStore;
         // Manually add back the original store to the worklist now, so it will
         // be processed after the operands of the removed store, as this may
         // expose additional DSE opportunities.

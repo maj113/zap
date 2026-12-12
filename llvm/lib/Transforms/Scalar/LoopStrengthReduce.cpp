@@ -64,7 +64,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -2501,9 +2500,6 @@ ICmpInst *LSRInstance::OptimizeLoopTermCondToEquality(
                         *Cond, ExitValue->getAPInt() + StepValue))
     return Cond;
 
-  LLVM_DEBUG(dbgs() << "  Rewriting loop exit to compare " << *IV << " against "
-                    << *ExitValue << '\n');
-
   auto *TermBr = cast<CondBrInst>(ExitingBlock->getTerminator());
   bool TrueContinues = L->contains(TermBr->getSuccessor(0));
   assert(TrueContinues != L->contains(TermBr->getSuccessor(1)) &&
@@ -2806,9 +2802,6 @@ LSRInstance::OptimizeLoopTermCond() {
           }
         }
 
-    LLVM_DEBUG(dbgs() << "  Change loop exiting icmp to use postinc iv: "
-                      << *Cond << '\n');
-
     // It's possible for the setcc instruction to be anywhere in the loop, and
     // possible for it to have multiple users.  If it is not immediately before
     // the exiting block branch, move it.
@@ -3050,8 +3043,6 @@ void LSRInstance::CollectInterestingTypesAndFactors() {
   // reuse.
   if (Types.size() == 1)
     Types.clear();
-
-  LLVM_DEBUG(print_factors_and_types(dbgs()));
 }
 
 /// Helper for CollectChains that finds an IV operand (computed by an AddRec in
@@ -3164,9 +3155,6 @@ static bool isProfitableChain(IVChain &Chain,
     return false;
 
   if (!Users.empty()) {
-    LLVM_DEBUG(dbgs() << "Chain: " << *Chain.Incs[0].UserInst << " users:\n";
-               for (Instruction *Inst
-                    : Users) { dbgs() << "  " << *Inst << "\n"; });
     return false;
   }
   assert(!Chain.Incs.empty() && "empty IV chains are not allowed");
@@ -3225,9 +3213,6 @@ static bool isProfitableChain(IVChain &Chain,
   // the stride.
   cost -= NumReusedIncrements;
 
-  LLVM_DEBUG(dbgs() << "Chain: " << *Chain.Incs[0].UserInst << " Cost: " << cost
-                    << "\n");
-
   return cost < 0;
 }
 
@@ -3281,7 +3266,6 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
     if (isa<PHINode>(UserInst))
       return;
     if (NChains >= MaxChains && !stressIVChain(Opts)) {
-      LLVM_DEBUG(dbgs() << "IV Chain Limit\n");
       return;
     }
     LastIncExpr = OperExpr;
@@ -3294,11 +3278,7 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
     IVChainVec.push_back(IVChain(IVInc(UserInst, IVOper, LastIncExpr),
                                  OperExprBase));
     ChainUsersVec.resize(NChains);
-    LLVM_DEBUG(dbgs() << "IV Chain#" << ChainIdx << " Head: (" << *UserInst
-                      << ") IV=" << *LastIncExpr << "\n");
   } else {
-    LLVM_DEBUG(dbgs() << "IV Chain#" << ChainIdx << "  Inc: (" << *UserInst
-                      << ") IV+" << *LastIncExpr << "\n");
     // Add this IV user to the end of the chain.
     IVChainVec[ChainIdx].add(IVInc(UserInst, IVOper, LastIncExpr));
   }
@@ -3367,7 +3347,6 @@ void LSRInstance::ChainInstruction(Instruction *UserInst, Instruction *IVOper,
 /// loop latch. This will discover chains on side paths, but requires
 /// maintaining multiple copies of the Chains state.
 void LSRInstance::CollectChains() {
-  LLVM_DEBUG(dbgs() << "Collecting IV Chains.\n");
   SmallVector<ChainUsers, 8> ChainUsersVec;
 
   SmallVector<BasicBlock *,8> LatchPath;
@@ -3441,10 +3420,8 @@ void LSRInstance::CollectChains() {
 
 void LSRInstance::FinalizeChain(IVChain &Chain) {
   assert(!Chain.Incs.empty() && "empty IV chains are not allowed");
-  LLVM_DEBUG(dbgs() << "Final Chain: " << *Chain.Incs[0].UserInst << "\n");
 
   for (const IVInc &Inc : Chain) {
-    LLVM_DEBUG(dbgs() << "        Inc: " << *Inc.UserInst << "\n");
     auto UseI = find(Inc.UserInst->operands(), Inc.IVOperand);
     assert(UseI != Inc.UserInst->op_end() && "cannot find IV operand");
     IVIncSet.insert(UseI);
@@ -3512,12 +3489,10 @@ void LSRInstance::GenerateIVChain(const IVChain &Chain,
   }
   if (IVOpIter == IVOpEnd) {
     // Gracefully give up on this chain.
-    LLVM_DEBUG(dbgs() << "Concealed chain head: " << *Head.UserInst << "\n");
     return;
   }
   assert(IVSrc && "Failed to find IV chain source");
 
-  LLVM_DEBUG(dbgs() << "Generate chain at: " << *IVSrc << "\n");
   Type *IVTy = IVSrc->getType();
   Type *IntTy = SE.getEffectiveSCEVType(IVTy);
   const SCEV *LeftOverExpr = nullptr;
@@ -3630,7 +3605,6 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
         find(UserInst->operands(), U.getOperandValToReplace());
     assert(UseI != UserInst->op_end() && "cannot find IV operand");
     if (IVIncSet.count(UseI)) {
-      LLVM_DEBUG(dbgs() << "Use is in profitable chain: " << **UseI << '\n');
       continue;
     }
 
@@ -3738,8 +3712,6 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
       CountRegisters(LU.Formulae.back(), LUIdx);
     }
   }
-
-  LLVM_DEBUG(print_fixups(dbgs()));
 }
 
 /// Insert a formula for the given expression into the given use, separating out
@@ -4633,12 +4605,6 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
     if (Imms.size() == 1)
       continue;
 
-    LLVM_DEBUG(dbgs() << "Generating cross-use offsets for " << *Reg << ':';
-               for (const auto &Entry
-                    : Imms) dbgs()
-               << ' ' << Entry.first;
-               dbgs() << '\n');
-
     // Examine each offset.
     for (ImmMapTy::const_iterator J = Imms.begin(), JE = Imms.end();
          J != JE; ++J) {
@@ -4649,8 +4615,6 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
 
       if (!isa<SCEVConstant>(OrigReg) &&
           UsedByIndicesMap[Reg].count() == 1) {
-        LLVM_DEBUG(dbgs() << "Skipping cross-use reuse for " << *OrigReg
-                          << '\n');
         continue;
       }
 
@@ -4659,8 +4623,6 @@ void LSRInstance::GenerateCrossUseConstantOffsets() {
       Immediate First = Imms.begin()->first;
       Immediate Last = std::prev(Imms.end())->first;
       if (!First.isCompatibleImmediate(Last)) {
-        LLVM_DEBUG(dbgs() << "Skipping cross-use reuse for " << *OrigReg
-                          << "\n");
         continue;
       }
       // Only scalable if both terms are scalable, or if one is scalable and
@@ -4834,10 +4796,6 @@ LSRInstance::GenerateAllReuseFormulae() {
   }
 
   GenerateCrossUseConstantOffsets();
-
-  LLVM_DEBUG(dbgs() << "\n"
-                       "After generating reuse formulae:\n";
-             print_uses(dbgs()));
 }
 
 /// If there are multiple formulae with the same set of registers used
@@ -4858,8 +4816,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
     LSRUse &LU = Uses[LUIdx];
-    LLVM_DEBUG(dbgs() << "Filtering for use "; LU.print(dbgs());
-               dbgs() << '\n');
 
     bool Any = false;
     for (size_t FIdx = 0, NumForms = LU.Formulae.size();
@@ -4884,8 +4840,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
         // as the basis of rediscovering the desired formula that uses an AddRec
         // corresponding to the existing phi. Once all formulae have been
         // generated, these initial losers may be pruned.
-        LLVM_DEBUG(dbgs() << "  Filtering loser "; F.print(dbgs());
-                   dbgs() << "\n");
       }
       else {
         SmallVector<const SCEV *, 4> Key;
@@ -4913,10 +4867,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
                              HardwareLoopProfitable);
         if (CostF.isLess(CostBest))
           std::swap(F, Best);
-        LLVM_DEBUG(dbgs() << "  Filtering out formula "; F.print(dbgs());
-                   dbgs() << "\n"
-                             "    in favor of formula ";
-                   Best.print(dbgs()); dbgs() << '\n');
       }
 #ifndef NDEBUG
       ChangedFormulae = true;
@@ -4934,12 +4884,6 @@ void LSRInstance::FilterOutUndesirableDedicatedRegisters() {
     // Reset this to prepare for the next use.
     BestFormulae.clear();
   }
-
-  LLVM_DEBUG(if (ChangedFormulae) {
-    dbgs() << "\n"
-              "After filtering out undesirable candidates:\n";
-    print_uses(dbgs());
-  });
 }
 
 /// Estimate the worst-case number of solutions the solver might have to
@@ -4965,12 +4909,6 @@ size_t LSRInstance::EstimateSearchSpaceComplexity() const {
 /// register pressure); remove it to simplify the system.
 void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
   if (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
-    LLVM_DEBUG(dbgs() << "The search space is too complex.\n");
-
-    LLVM_DEBUG(dbgs() << "Narrowing the search space by eliminating formulae "
-                         "which use a superset of registers used by other "
-                         "formulae.\n");
-
     for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
       LSRUse &LU = Uses[LUIdx];
       bool Any = false;
@@ -4993,8 +4931,6 @@ void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
             NewF.BaseRegs.erase(NewF.BaseRegs.begin() +
                                 (I - F.BaseRegs.begin()));
             if (LU.HasFormulaWithSameRegs(NewF)) {
-              LLVM_DEBUG(dbgs() << "  Deleting "; F.print(dbgs());
-                         dbgs() << '\n');
               LU.DeleteFormula(F);
               --i;
               --e;
@@ -5009,8 +4945,6 @@ void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
                 NewF.BaseRegs.erase(NewF.BaseRegs.begin() +
                                     (I - F.BaseRegs.begin()));
                 if (LU.HasFormulaWithSameRegs(NewF)) {
-                  LLVM_DEBUG(dbgs() << "  Deleting "; F.print(dbgs());
-                             dbgs() << '\n');
                   LU.DeleteFormula(F);
                   --i;
                   --e;
@@ -5024,8 +4958,6 @@ void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
       if (Any)
         LU.RecomputeRegs(LUIdx, RegUses);
     }
-
-    LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
   }
 }
 
@@ -5034,11 +4966,6 @@ void LSRInstance::NarrowSearchSpaceByDetectingSupersets() {
 void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
   if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
     return;
-
-  LLVM_DEBUG(
-      dbgs() << "The search space is too complex.\n"
-                "Narrowing the search space by assuming that uses separated "
-                "by a constant offset will use the same registers.\n");
 
   // This is especially useful for unrolled loops.
 
@@ -5058,8 +4985,6 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
                               LU.Kind, LU.AccessTy))
         continue;
 
-      LLVM_DEBUG(dbgs() << "  Deleting use "; LU.print(dbgs()); dbgs() << '\n');
-
       LUThatHas->AllFixupsOutsideLoop &= LU.AllFixupsOutsideLoop;
       LUThatHas->AllFixupsUnconditional &= LU.AllFixupsUnconditional;
 
@@ -5067,7 +4992,6 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
       for (LSRFixup &Fixup : LU.Fixups) {
         Fixup.Offset += F.BaseOffset;
         LUThatHas->pushFixup(Fixup);
-        LLVM_DEBUG(dbgs() << "New fixup has offset " << Fixup.Offset << '\n');
       }
 
 #ifndef NDEBUG
@@ -5083,7 +5007,6 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
         Formula &F = LUThatHas->Formulae[i];
         if (!isLegalUse(TTI, LUThatHas->MinOffset, LUThatHas->MaxOffset,
                         LUThatHas->Kind, LUThatHas->AccessTy, F)) {
-          LLVM_DEBUG(dbgs() << "  Deleting "; F.print(dbgs()); dbgs() << '\n');
           LUThatHas->DeleteFormula(F);
           --i;
           --e;
@@ -5101,8 +5024,6 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
       break;
     }
   }
-
-  LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
 }
 
 /// Call FilterOutUndesirableDedicatedRegisters again, if necessary, now that
@@ -5110,14 +5031,7 @@ void LSRInstance::NarrowSearchSpaceByCollapsingUnrolledCode() {
 /// eliminate.
 void LSRInstance::NarrowSearchSpaceByRefilteringUndesirableDedicatedRegisters(){
   if (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
-    LLVM_DEBUG(dbgs() << "The search space is too complex.\n");
-
-    LLVM_DEBUG(dbgs() << "Narrowing the search space by re-filtering out "
-                         "undesirable dedicated registers.\n");
-
     FilterOutUndesirableDedicatedRegisters();
-
-    LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
   }
 }
 
@@ -5134,11 +5048,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
   if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
     return;
 
-  LLVM_DEBUG(
-      dbgs() << "The search space is too complex.\n"
-                "Narrowing the search space by choosing the best Formula "
-                "from the Formulae with the same Scale and ScaledReg.\n");
-
   // Map the "Scale * ScaledReg" pair to the best formula of current LSRUse.
   using BestFormulaeTy = DenseMap<std::pair<const SCEV *, int64_t>, size_t>;
 
@@ -5151,8 +5060,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
     LSRUse &LU = Uses[LUIdx];
-    LLVM_DEBUG(dbgs() << "Filtering for use "; LU.print(dbgs());
-               dbgs() << '\n');
 
     // Return true if Formula FA is better than Formula FB.
     auto IsBetterThan = [&](Formula &FA, Formula &FB) {
@@ -5197,10 +5104,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
       Formula &Best = LU.Formulae[P.first->second];
       if (IsBetterThan(F, Best))
         std::swap(F, Best);
-      LLVM_DEBUG(dbgs() << "  Filtering out formula "; F.print(dbgs());
-                 dbgs() << "\n"
-                           "    in favor of formula ";
-                 Best.print(dbgs()); dbgs() << '\n');
 #ifndef NDEBUG
       ChangedFormulae = true;
 #endif
@@ -5215,12 +5118,6 @@ void LSRInstance::NarrowSearchSpaceByFilterFormulaWithSameScaledReg() {
     // Reset this to prepare for the next use.
     BestFormulae.clear();
   }
-
-  LLVM_DEBUG(if (ChangedFormulae) {
-    dbgs() << "\n"
-              "After filtering out undesirable candidates:\n";
-    print_uses(dbgs());
-  });
 }
 
 /// If we are over the complexity limit, filter out any post-inc prefering
@@ -5230,10 +5127,6 @@ void LSRInstance::NarrowSearchSpaceByFilterPostInc() {
     return;
   if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
     return;
-
-  LLVM_DEBUG(dbgs() << "The search space is too complex.\n"
-                       "Narrowing the search space by choosing the lowest "
-                       "register Formula for PostInc Uses.\n");
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
     LSRUse &LU = Uses[LUIdx];
@@ -5253,8 +5146,6 @@ void LSRInstance::NarrowSearchSpaceByFilterPostInc() {
          ++FIdx) {
       Formula &F = LU.Formulae[FIdx];
       if (F.getNumRegs() > MinRegs) {
-        LLVM_DEBUG(dbgs() << "  Filtering out formula "; F.print(dbgs());
-                   dbgs() << "\n");
         LU.DeleteFormula(F);
         --FIdx;
         --NumForms;
@@ -5267,18 +5158,11 @@ void LSRInstance::NarrowSearchSpaceByFilterPostInc() {
     if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
       break;
   }
-
-  LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
 }
 
 void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
   if (EstimateSearchSpaceComplexity() < Opts.lsr_complexity_limit)
     return;
-
-  LLVM_DEBUG(
-      dbgs() << "The search space is too complex.\n"
-                "Narrowing the search space by merging uses with fixups "
-                "entirely outside the loop with uses inside the loop.\n");
 
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
     LSRUse &LU = Uses[LUIdx];
@@ -5287,9 +5171,6 @@ void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
     if (!LU.AllFixupsOutsideLoop || LU.Formulae.empty() ||
         LU.Kind == LSRUse::ICmpZero)
       continue;
-
-    LLVM_DEBUG(dbgs() << "  Trying to eliminate use "; LU.print(dbgs());
-               dbgs() << '\n');
 
     // Find a compatible LSRUse inside the loop that we could merge LU with
     LSRUse *LUToMergeWith = nullptr;
@@ -5328,9 +5209,6 @@ void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
     if (!LUToMergeWith)
       continue;
 
-    LLVM_DEBUG(dbgs() << "   Merging with "; LUToMergeWith->print(dbgs());
-               dbgs() << '\n');
-
     // Copy fixups
     for (LSRFixup &Fixup : LU.Fixups) {
       LUToMergeWith->pushFixup(Fixup);
@@ -5341,8 +5219,6 @@ void LSRInstance::NarrowSearchSpaceByMergingUsesOutsideLoop() {
     --LUIdx;
     --NumUses;
   }
-
-  LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
 }
 
 /// The function delete formulas with high registers number expectation.
@@ -5397,7 +5273,6 @@ void LSRInstance::NarrowSearchSpaceByDeletingCostlyFormulas() {
   // Used in each formula of a solution (in example above this is reg(c)).
   // We can skip them in calculations.
   SmallPtrSet<const SCEV *, 4> UniqRegs;
-  LLVM_DEBUG(dbgs() << "The search space is too complex.\n");
 
   // Map each register to probability of not selecting
   DenseMap <const SCEV *, float> RegNumMap;
@@ -5416,9 +5291,6 @@ void LSRInstance::NarrowSearchSpaceByDeletingCostlyFormulas() {
     }
     RegNumMap.insert(std::make_pair(Reg, PNotSel));
   }
-
-  LLVM_DEBUG(
-      dbgs() << "Narrowing the search space by deleting costly formulas\n");
 
   // Delete formulas where registers number expectation is high.
   for (size_t LUIdx = 0, NumUses = Uses.size(); LUIdx != NumUses; ++LUIdx) {
@@ -5460,25 +5332,19 @@ void LSRInstance::NarrowSearchSpaceByDeletingCostlyFormulas() {
         MinIdx = i;
       }
     }
-    LLVM_DEBUG(dbgs() << "  The formula "; LU.Formulae[MinIdx].print(dbgs());
-               dbgs() << " with min reg num " << FMinRegNum << '\n');
     if (MinIdx != 0)
       std::swap(LU.Formulae[MinIdx], LU.Formulae[0]);
     while (LU.Formulae.size() != 1) {
-      LLVM_DEBUG(dbgs() << "  Deleting "; LU.Formulae.back().print(dbgs());
-                 dbgs() << '\n');
       LU.Formulae.pop_back();
     }
     LU.RecomputeRegs(LUIdx, RegUses);
     assert(LU.Formulae.size() == 1 && "Should be exactly 1 min regs formula");
     Formula &F = LU.Formulae[0];
-    LLVM_DEBUG(dbgs() << "  Leaving only "; F.print(dbgs()); dbgs() << '\n');
     // When we choose the formula, the regs become unique.
     UniqRegs.insert_range(F.BaseRegs);
     if (F.ScaledReg)
       UniqRegs.insert(F.ScaledReg);
   }
-  LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
 }
 
 // Check if Best and Reg are SCEVs separated by a constant amount C, and if so
@@ -5517,7 +5383,6 @@ void LSRInstance::NarrowSearchSpaceByPickingWinnerRegs() {
   while (EstimateSearchSpaceComplexity() >= Opts.lsr_complexity_limit) {
     // Ok, we have too many of formulae on our hands to conveniently handle.
     // Use a rough heuristic to thin out the list.
-    LLVM_DEBUG(dbgs() << "The search space is too complex.\n");
 
     // Pick the register which is used by the most LSRUses, which is likely
     // to be a good reuse register candidate.
@@ -5552,8 +5417,6 @@ void LSRInstance::NarrowSearchSpaceByPickingWinnerRegs() {
     }
     assert(Best && "Failed to find best LSRUse candidate");
 
-    LLVM_DEBUG(dbgs() << "Narrowing the search space by assuming " << *Best
-                      << " will yield profitable reuse.\n");
     Taken.insert(Best);
 
     // In any use with formulae which references this register, delete formulae
@@ -5566,7 +5429,6 @@ void LSRInstance::NarrowSearchSpaceByPickingWinnerRegs() {
       for (size_t i = 0, e = LU.Formulae.size(); i != e; ++i) {
         Formula &F = LU.Formulae[i];
         if (!F.referencesReg(Best)) {
-          LLVM_DEBUG(dbgs() << "  Deleting "; F.print(dbgs()); dbgs() << '\n');
           LU.DeleteFormula(F);
           --e;
           --i;
@@ -5579,8 +5441,6 @@ void LSRInstance::NarrowSearchSpaceByPickingWinnerRegs() {
       if (Any)
         LU.RecomputeRegs(LUIdx, RegUses);
     }
-
-    LLVM_DEBUG(dbgs() << "After pre-selection:\n"; print_uses(dbgs()));
   }
 }
 
@@ -5669,12 +5529,6 @@ void LSRInstance::SolveRecurse(SmallVectorImpl<const Formula *> &Solution,
         if (F.getNumRegs() == 1 && Workspace.size() == 1)
           VisitedRegs.insert(F.ScaledReg ? F.ScaledReg : F.BaseRegs[0]);
       } else {
-        LLVM_DEBUG(dbgs() << "New best at "; NewCost.print(dbgs());
-                   dbgs() << ".\nRegs:\n";
-                   for (const SCEV *S : NewRegs) dbgs()
-                      << "- " << *S << "\n";
-                   dbgs() << '\n');
-
         SolutionCost = NewCost;
         Solution = Workspace;
       }
@@ -5698,39 +5552,18 @@ void LSRInstance::Solve(SmallVectorImpl<const Formula *> &Solution) const {
   SolveRecurse(Solution, SolutionCost, Workspace, CurCost,
                CurRegs, VisitedRegs);
   if (Solution.empty()) {
-    LLVM_DEBUG(dbgs() << "\nNo Satisfactory Solution\n");
     return;
   }
 
   // Ok, we've now made all our decisions.
-  LLVM_DEBUG(dbgs() << "\n"
-                       "The chosen solution requires ";
-             SolutionCost.print(dbgs()); dbgs() << ":\n";
-             for (size_t i = 0, e = Uses.size(); i != e; ++i) {
-               dbgs() << "  ";
-               Uses[i].print(dbgs());
-               dbgs() << "\n"
-                         "    ";
-               Solution[i]->print(dbgs());
-               dbgs() << '\n';
-             });
 
   assert(Solution.size() == Uses.size() && "Malformed solution!");
 
   const bool EnableDropUnprofitableSolution = valueOr(
       Opts.lsr_drop_solution, TTI.shouldDropLSRSolutionIfLessProfitable());
 
-  if (BaselineCost.isLess(SolutionCost)) {
-    if (!EnableDropUnprofitableSolution)
-      LLVM_DEBUG(
-          dbgs() << "Baseline is more profitable than chosen solution, "
-                    "add option 'lsr-drop-solution' to drop LSR solution.\n");
-    else {
-      LLVM_DEBUG(dbgs() << "Baseline is more profitable than chosen "
-                           "solution, dropping LSR solution.\n";);
-      Solution.clear();
-    }
-  }
+  if (BaselineCost.isLess(SolutionCost) && EnableDropUnprofitableSolution)
+    Solution.clear();
 }
 
 /// Helper for AdjustInsertPositionForExpand. Climb up the dominator tree far as
@@ -6356,8 +6189,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
   for (const IVStrideUse &U : IU) {
     if (++NumUsers > MaxIVUsers) {
       (void)U;
-      LLVM_DEBUG(dbgs() << "LSR skipping loop, too many IV Users in " << U
-                        << "\n");
       return;
     }
     // Bail out if we have a PHI on an EHPad that gets a value from a
@@ -6372,10 +6203,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
              return;
     }
   }
-
-  LLVM_DEBUG(dbgs() << "\nLSR on loop ";
-             L->getHeader()->printAsOperand(dbgs(), /*PrintType=*/false);
-             dbgs() << ":\n");
 
   // Check if we expect this loop to use a hardware loop instruction, which will
   // be used when calculating the costs of formulas.
@@ -6400,7 +6227,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
 
   // Skip nested loops until we can model them better with formulae.
   if (!L->isInnermost()) {
-    LLVM_DEBUG(dbgs() << "LSR skipping outer loop " << *L << "\n");
     return;
   }
 
@@ -6418,11 +6244,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
 
   if (Uses.empty())
     return;
-
-  LLVM_DEBUG(dbgs() << "LSR found " << Uses.size() << " uses:\n";
-             print_uses(dbgs()));
-  LLVM_DEBUG(dbgs() << "The baseline solution requires ";
-             BaselineCost.print(dbgs()); dbgs() << "\n");
 
   // Now use the reuse data to generate a bunch of interesting ways
   // to formulate the values needed for the uses.
@@ -6735,9 +6556,6 @@ struct SCEVDbgValueBuilder {
   void createOffsetExpr(int64_t Offset, Value *OffsetValue) {
     pushLocation(OffsetValue);
     DIExpression::appendOffset(Expr, Offset);
-    LLVM_DEBUG(
-        dbgs() << "scev-salvage: Generated IV offset expression. Offset: "
-               << std::to_string(Offset) << "\n");
   }
 
   /// Combine a translation of the SCEV and the IV to create an expression that
@@ -6753,9 +6571,6 @@ struct SCEVDbgValueBuilder {
     // so its not expected this point will be reached.
     if (!isa<SCEVAddRecExpr>(S))
       return false;
-
-    LLVM_DEBUG(dbgs() << "scev-salvage: Location to salvage SCEV: " << *S
-                      << '\n');
 
     const auto *Rec = cast<SCEVAddRecExpr>(S);
     if (!Rec->isAffine())
@@ -6951,8 +6766,6 @@ static Value *getValueOrPoison(WeakVH &VH, LLVMContext &C) {
 /// Restore the DVI's pre-LSR arguments. Substitute undef for any erased values.
 static void restorePreTransformState(DVIRecoveryRec &DVIRec) {
   DbgVariableRecord *DbgVal = DVIRec.DbgRef;
-  LLVM_DEBUG(dbgs() << "scev-salvage: restore dbg.value to pre-LSR state\n"
-                    << "scev-salvage: post-LSR: " << *DbgVal << '\n');
   assert(DVIRec.Expr && "Expected an expression");
   DbgVal->setExpression(DVIRec.Expr);
 
@@ -6977,7 +6790,6 @@ static void restorePreTransformState(DVIRecoveryRec &DVIRec) {
     DbgVal->setRawLocation(
         llvm::DIArgList::get(DbgVal->getContext(), ValArrayRef));
   }
-  LLVM_DEBUG(dbgs() << "scev-salvage: pre-LSR: " << *DbgVal << '\n');
 }
 
 static bool SalvageDVI(llvm::Loop *L, ScalarEvolution &SE,
@@ -7009,8 +6821,6 @@ static bool SalvageDVI(llvm::Loop *L, ScalarEvolution &SE,
     if (VH && !isa<UndefValue>(VH)) {
       NewLocationOps.push_back(VH);
       LocationOpIndexMap[i] = NewLocationOps.size() - 1;
-      LLVM_DEBUG(dbgs() << "scev-salvage: Location index " << i
-                        << " now at index " << LocationOpIndexMap[i] << "\n");
       continue;
     }
 
@@ -7018,14 +6828,8 @@ static bool SalvageDVI(llvm::Loop *L, ScalarEvolution &SE,
     // optimised out by LSR.
     if (SE.containsErasedValue(DVIRec.SCEVs[i]) ||
         SE.containsUndefs(DVIRec.SCEVs[i])) {
-      LLVM_DEBUG(dbgs() << "scev-salvage: SCEV for location at index: " << i
-                        << " refers to a location that is now undef or erased. "
-                           "Salvage abandoned.\n");
       return false;
     }
-
-    LLVM_DEBUG(dbgs() << "scev-salvage: salvaging location at index " << i
-                      << " with SCEV: " << *DVIRec.SCEVs[i] << "\n");
 
     DVIRec.RecoveryExprs[i] = std::make_unique<SCEVDbgValueBuilder>();
     SCEVDbgValueBuilder *SalvageExpr = DVIRec.RecoveryExprs[i].get();
@@ -7081,7 +6885,6 @@ static bool SalvageDVI(llvm::Loop *L, ScalarEvolution &SE,
   }
 
   UpdateDbgValue(DVIRec, NewLocationOps, NewExpr);
-  LLVM_DEBUG(dbgs() << "scev-salvage: Updated DVI: " << *DVIRec.DbgRef << "\n");
   return true;
 }
 
@@ -7111,9 +6914,6 @@ static void DbgRewriteSalvageableDVIs(
     IterCountExpr.pushLocation(LSRInductionVar);
     if (!IterCountExpr.SCEVToIterCountExpr(*IVAddRec, SE))
       return;
-
-    LLVM_DEBUG(dbgs() << "scev-salvage: IV SCEV: " << *SCEVInductionVar
-                      << '\n');
 
     for (auto &DVIRec : DVIToUpdate) {
       SalvageDVI(L, SE, LSRInductionVar, *DVIRec, SCEVInductionVar,
@@ -7288,10 +7088,6 @@ static bool ReduceLoopStrength(Loop *L, IVUsers &IU, ScalarEvolution &SE,
   for (const auto &L : LI) {
     if (llvm::PHINode *IV = GetInductionVariable(*L, SE, Reducer))
       DbgRewriteSalvageableDVIs(L, SE, IV, SalvageableDVIRecords);
-    else {
-      LLVM_DEBUG(dbgs() << "scev-salvage: SCEV salvaging not possible. An IV "
-                           "could not be identified.\n");
-    }
   }
 
   for (auto &Rec : SalvageableDVIRecords)

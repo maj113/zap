@@ -17,7 +17,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ConstraintSystem.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -40,7 +39,6 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
@@ -53,10 +51,6 @@ using namespace PatternMatch;
 using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "constraint-elimination"
-
-STATISTIC(NumCondsRemoved, "Number of instructions removed");
-DEBUG_COUNTER(EliminatedCounter, "conds-eliminated",
-              "Controls which conditions are eliminated");
 
 static int64_t MaxConstraintValue = std::numeric_limits<int64_t>::max();
 static int64_t MinSignedConstraintValue = std::numeric_limits<int64_t>::min();
@@ -1646,12 +1640,10 @@ static bool tryToStrengthenFlags(Instruction *I, ConstraintInfo &Info) {
 
   bool Changed = false;
   if (!I->hasNoSignedWrap() && isKnownNoWrap(I, Info, /*Signed=*/true)) {
-    LLVM_DEBUG(dbgs() << "Adding nsw to " << *I << "\n");
     I->setHasNoSignedWrap();
     Changed = true;
   }
   if (!I->hasNoUnsignedWrap() && isKnownNoWrap(I, Info, /*Signed=*/false)) {
-    LLVM_DEBUG(dbgs() << "Adding nuw to " << *I << "\n");
     I->setHasNoUnsignedWrap();
     Changed = true;
   }
@@ -1903,8 +1895,6 @@ static void generateReproducer(Instruction *Cond, bool IsSigned, Module *M,
 
   LLVMContext &Ctx = Cond->getContext();
 
-  LLVM_DEBUG(dbgs() << "Creating reproducer for " << *Cond << "\n");
-
   ValueToValueMapTy Old2New;
   SmallVector<Value *> Args;
   SmallPtrSet<Value *, 8> Seen;
@@ -1930,7 +1920,6 @@ static void generateReproducer(Instruction *Cond, bool IsSigned, Module *M,
           !isa<CmpInst, BinaryOperator, GEPOperator, CastInst>(V)) {
         Old2New[V] = V;
         Args.push_back(V);
-        LLVM_DEBUG(dbgs() << "  found external input " << *V << "\n");
       } else {
         append_range(WorkList, I->operands());
       }
@@ -2005,9 +1994,6 @@ static void generateReproducer(Instruction *Cond, bool IsSigned, Module *M,
     if (Entry.Pred == ICmpInst::BAD_ICMP_PREDICATE)
       continue;
 
-    LLVM_DEBUG(dbgs() << "  Materializing assumption ";
-               dumpUnpackedICmp(dbgs(), Entry.Pred, Entry.LHS, Entry.RHS);
-               dbgs() << "\n");
     CloneInstructions({Entry.LHS, Entry.RHS}, CmpInst::isSigned(Entry.Pred));
 
     auto *Cmp = Builder.CreateICmp(Entry.Pred, Entry.LHS, Entry.RHS);
@@ -2047,27 +2033,13 @@ static RowTy getDecompositionLinkRow(Value *V, const ConstraintTy &C,
 static std::optional<bool> checkCondition(CmpInst::Predicate Pred, Value *A,
                                           Value *B, Instruction *CheckInst,
                                           ConstraintInfo &Info) {
-  LLVM_DEBUG(dbgs() << "Checking " << *CheckInst << "\n");
-
   auto TryWithConstraint = [&](const ConstraintTy &R) -> std::optional<bool> {
     if (R.empty()) {
-      LLVM_DEBUG(dbgs() << "   failed to decompose condition\n");
       return std::nullopt;
     }
 
     auto &CSToUse = Info.getCS(R.IsSigned);
     if (auto ImpliedCondition = R.isImpliedBy(CSToUse)) {
-      if (!DebugCounter::shouldExecute(EliminatedCounter))
-        return std::nullopt;
-      LLVM_DEBUG({
-        dbgs() << "Condition ";
-        dumpUnpackedICmp(dbgs(),
-                         *ImpliedCondition ? Pred
-                                           : CmpInst::getInversePredicate(Pred),
-                         A, B);
-        dbgs() << " implied by dominating constraints\n";
-        CSToUse.dump();
-      });
       return ImpliedCondition;
     }
     return std::nullopt;
@@ -2139,7 +2111,6 @@ static bool checkAndReplaceCondition(
       auto *II = dyn_cast<IntrinsicInst>(U.getUser());
       return !II || II->getIntrinsicID() != Intrinsic::assume;
     });
-    NumCondsRemoved++;
 
     // Update the debug value records that satisfy the same condition used
     // in replaceUsesWithIf.
@@ -2369,10 +2340,6 @@ void ConstraintInfo::tightenBoundUsingNe(
       if (!doesHold(NonStrict, A, B))
         continue;
       CmpInst::Predicate Strict = CmpInst::getStrictPredicate(NonStrict);
-      LLVM_DEBUG(dbgs() << "Tightening '";
-                 dumpUnpackedICmp(dbgs(), NonStrict, A, B); dbgs() << "' to '";
-                 dumpUnpackedICmp(dbgs(), Strict, A, B);
-                 dbgs() << "' using inequality\n");
       addFactImpl(Strict, A, B, NumIn, NumOut, DFSInStack,
                   /*ForceSignedSystem=*/false);
       break;
@@ -2400,8 +2367,6 @@ void ConstraintInfo::addFactImpl(CmpInst::Predicate Pred, Value *A, Value *B,
     if (CSToUse.isImpliedBySingleRow(R.Coefficients))
       return;
   }
-  LLVM_DEBUG(dbgs() << "Adding '"; dumpUnpackedICmp(dbgs(), Pred, A, B);
-             dbgs() << "'\n");
   bool Added = CSToUse.addRow(R.Coefficients, R.NumVars);
   if (!Added)
     return;
@@ -2416,12 +2381,6 @@ void ConstraintInfo::addFactImpl(CmpInst::Predicate Pred, Value *A, Value *B,
     Value2Index.try_emplace(V, Value2Index.size() + 1);
     ValuesToRelease.push_back(V);
   }
-
-  LLVM_DEBUG({
-    dbgs() << "  constraint: ";
-    dumpConstraint(R.Coefficients, getValue2Index(R.IsSigned));
-    dbgs() << "\n";
-  });
 
   DFSInStack.emplace_back(NumIn, NumOut, R.IsSigned,
                           std::move(ValuesToRelease));
@@ -2562,18 +2521,9 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
     // the corresponding entry from the constraint system.
     while (!DFSInStack.empty()) {
       auto &E = DFSInStack.back();
-      LLVM_DEBUG(dbgs() << "Top of stack : " << E.NumIn << " " << E.NumOut
-                        << "\n");
-      LLVM_DEBUG(dbgs() << "CB: " << CB.NumIn << " " << CB.NumOut << "\n");
       assert(E.NumIn <= CB.NumIn);
       if (CB.NumOut <= E.NumOut)
         break;
-      LLVM_DEBUG({
-        dbgs() << "Removing ";
-        dumpConstraint(Info.getCS(E.IsSigned).getLastConstraint(),
-                       Info.getValue2Index(E.IsSigned));
-        dbgs() << "\n";
-      });
       removeEntryFromStack(E, Info, ReproducerModule.get(), ReproducerCondStack,
                            DFSInStack);
     }
@@ -2590,8 +2540,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
         Changed |= tryToStrengthenFlags(Inst, Info);
         continue;
       }
-      LLVM_DEBUG(dbgs() << "Processing condition to simplify: " << *Inst
-                        << "\n");
       if (auto *II = dyn_cast<WithOverflowInst>(Inst)) {
         Changed |= tryToSimplifyOverflowMath(II, Info, ToRemove);
       } else if (match(Inst, m_ICmpLike(Pred, m_Value(A), m_Value(B)))) {
@@ -2617,13 +2565,8 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
     }
 
     auto AddFact = [&](CmpPredicate Pred, Value *A, Value *B) {
-      LLVM_DEBUG(dbgs() << "Processing fact to add to the system: ";
-                 dumpUnpackedICmp(dbgs(), Pred, A, B); dbgs() << "\n");
       if (Info.getCS(CmpInst::isSigned(Pred)).size() >
           Opts.constraint_elimination_max_rows) {
-        LLVM_DEBUG(
-            dbgs()
-            << "Skip adding constraint because system has too many rows.\n");
         return;
       }
 
@@ -2792,14 +2735,6 @@ static bool eliminateConstraints(Function &F, DominatorTree &DT, LoopInfo &LI,
       B = CB.Cond.Op1;
       if (CB.DoesHold.Pred != CmpInst::BAD_ICMP_PREDICATE &&
           !Info.doesHold(CB.DoesHold.Pred, CB.DoesHold.Op0, CB.DoesHold.Op1)) {
-        LLVM_DEBUG({
-          dbgs() << "Not adding fact ";
-          dumpUnpackedICmp(dbgs(), Pred, A, B);
-          dbgs() << " because precondition ";
-          dumpUnpackedICmp(dbgs(), CB.DoesHold.Pred, CB.DoesHold.Op0,
-                           CB.DoesHold.Op1);
-          dbgs() << " does not hold.\n";
-        });
         continue;
       }
     } else {

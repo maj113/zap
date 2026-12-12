@@ -9,8 +9,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/ProfileData/InstrProf.h"
 
-#define DEBUG_TYPE "static-data-profile-info"
-
 using namespace llvm;
 
 bool StaticDataProfileInfo::shouldPreserveHotDataSectionPrefix(
@@ -158,9 +156,6 @@ StringRef StaticDataProfileInfo::getConstantSectionPrefix(
 
       if (!Count) {
         StringRef Prefix = hotnessToStr(HotnessFromDataAccessProf);
-        LLVM_DEBUG(dbgs() << GV->getName() << " has section prefix "
-                          << DbgPrintPrefix(Prefix)
-                          << ", solely from data access profiles\n");
         return Prefix;
       }
 
@@ -177,13 +172,6 @@ StringRef StaticDataProfileInfo::getConstantSectionPrefix(
         GlobalVarHotness = StaticDataHotness::Cold;
       }
       StringRef Prefix = hotnessToStr(GlobalVarHotness);
-      LLVM_DEBUG(
-          dbgs() << GV->getName() << " has section prefix "
-                 << DbgPrintPrefix(Prefix)
-                 << ", the max from data access profiles as "
-                 << DbgPrintPrefix(hotnessToStr(HotnessFromDataAccessProf))
-                 << " and PGO counters as "
-                 << DbgPrintPrefix(hotnessToStr(HotnessFromPGO)) << "\n");
       return Prefix;
     }
   }

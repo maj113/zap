@@ -14,7 +14,6 @@
 
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SmallVectorExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/InstructionSimplify.h"
@@ -41,10 +40,6 @@
 #include <optional>
 using namespace llvm;
 
-#define DEBUG_TYPE "clone-function"
-
-STATISTIC(RemappedAtomMax, "Highest global NextAtomGroup (after mapping)");
-
 void llvm::mapAtomInstance(const DebugLoc &DL, ValueToValueMapTy &VMap) {
   uint64_t CurGroup = DL->getAtomGroup();
   if (!CurGroup)
@@ -60,8 +55,6 @@ void llvm::mapAtomInstance(const DebugLoc &DL, ValueToValueMapTy &VMap) {
   uint64_t NewGroup = DL->getContext().incNextDILocationAtomGroup();
   assert(NewGroup > CurGroup && "Next should always be greater than current");
   It->second = NewGroup;
-
-  RemappedAtomMax = std::max<uint64_t>(NewGroup, RemappedAtomMax);
 }
 
 static void collectDebugInfoFromInstructions(const Function &F,
@@ -1228,8 +1221,6 @@ void llvm::cloneAndAdaptNoAliasScopes(ArrayRef<MDNode *> NoAliasDeclScopes,
     return;
 
   DenseMap<MDNode *, MDNode *> ClonedScopes;
-  LLVM_DEBUG(dbgs() << "cloneAndAdaptNoAliasScopes: cloning "
-                    << NoAliasDeclScopes.size() << " node(s)\n");
 
   cloneNoAliasScopes(NoAliasDeclScopes, ClonedScopes, Ext, Context);
   // Identify instructions using metadata that needs adaptation
@@ -1245,8 +1236,6 @@ void llvm::cloneAndAdaptNoAliasScopes(ArrayRef<MDNode *> NoAliasDeclScopes,
     return;
 
   DenseMap<MDNode *, MDNode *> ClonedScopes;
-  LLVM_DEBUG(dbgs() << "cloneAndAdaptNoAliasScopes: cloning "
-                    << NoAliasDeclScopes.size() << " node(s)\n");
 
   cloneNoAliasScopes(NoAliasDeclScopes, ClonedScopes, Ext, Context);
   // Identify instructions using metadata that needs adaptation

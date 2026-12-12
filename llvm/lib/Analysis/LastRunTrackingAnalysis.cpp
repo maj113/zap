@@ -14,23 +14,16 @@
 
 #include "llvm/Analysis/LastRunTrackingAnalysis.h"
 #include "AnalysisOptions.h"
-#include "llvm/ADT/Statistic.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "last-run-tracking"
-STATISTIC(NumSkippedPasses, "Number of skipped passes");
-STATISTIC(NumLRTQueries, "Number of LastRunTracking queries");
 
 bool LastRunTrackingInfo::shouldSkipImpl(PassID ID, OptionPtr Ptr) const {
   if (!Opts.enable_last_run_tracking)
     return false;
-  ++NumLRTQueries;
   auto Iter = TrackedPasses.find(ID);
   if (Iter == TrackedPasses.end())
     return false;
   if (!Iter->second || Iter->second(Ptr)) {
-    ++NumSkippedPasses;
     return true;
   }
   return false;

@@ -17,7 +17,6 @@
 #include "llvm/Transforms/Utils/BreakCriticalEdges.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/CFG.h"
@@ -34,10 +33,6 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "break-crit-edges"
-
-STATISTIC(NumBroken, "Number of blocks inserted");
 
 namespace {
 struct BreakCriticalEdges : public FunctionPass {
@@ -57,7 +52,6 @@ struct BreakCriticalEdges : public FunctionPass {
     auto *LI = LIWP ? &LIWP->getLoopInfo() : nullptr;
     unsigned N = SplitAllCriticalEdges(
         F, CriticalEdgeSplittingOptions(DT, LI, nullptr, PDT));
-    NumBroken += N;
     return N > 0;
   }
 
@@ -87,7 +81,6 @@ PreservedAnalyses BreakCriticalEdgesPass::run(Function &F,
   auto *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
   auto *LI = AM.getCachedResult<LoopAnalysis>(F);
   unsigned N = SplitAllCriticalEdges(F, CriticalEdgeSplittingOptions(DT, LI));
-  NumBroken += N;
   if (N == 0)
     return PreservedAnalyses::all();
   PreservedAnalyses PA;

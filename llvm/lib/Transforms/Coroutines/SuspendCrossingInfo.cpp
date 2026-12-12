@@ -17,8 +17,6 @@
 
 // The "coro-suspend-crossing" flag is very noisy. There is another debug type,
 // "coro-frame", which results in leaner debug spew.
-#define DEBUG_TYPE "coro-suspend-crossing"
-
 namespace llvm {
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 static void dumpBasicBlockLabel(const BasicBlock *BB, ModuleSlotTracker &MST) {
@@ -72,8 +70,6 @@ bool SuspendCrossingInfo::hasPathCrossingSuspendPoint(BasicBlock *From,
   size_t const FromIndex = Mapping.blockToIndex(From);
   size_t const ToIndex = Mapping.blockToIndex(To);
   bool const Result = Block[ToIndex].Kills[FromIndex];
-  LLVM_DEBUG(if (Result) dbgs() << From->getName() << " => " << To->getName()
-                                << " crosses suspend point\n");
   return Result;
 }
 
@@ -83,8 +79,6 @@ bool SuspendCrossingInfo::hasPathOrLoopCrossingSuspendPoint(
   size_t const ToIndex = Mapping.blockToIndex(To);
   bool Result = Block[ToIndex].Kills[FromIndex] ||
                 (From == To && Block[ToIndex].KillLoop);
-  LLVM_DEBUG(if (Result) dbgs() << From->getName() << " => " << To->getName()
-                                << " crosses suspend point (path or loop)\n");
   return Result;
 }
 
@@ -205,8 +199,6 @@ SuspendCrossingInfo::SuspendCrossingInfo(Function &F, const coro::Shape &Shape)
   computeBlockData</*Initialize=*/true>(RPOT);
   while (computeBlockData</*Initialize*/ false>(RPOT))
     ;
-
-  LLVM_DEBUG(dump());
 }
 
 } // namespace llvm

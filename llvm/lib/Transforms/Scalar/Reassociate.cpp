@@ -28,7 +28,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -64,12 +63,6 @@
 using namespace llvm;
 using namespace reassociate;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "reassociate"
-
-STATISTIC(NumChanged, "Number of insts reassociated");
-STATISTIC(NumAnnihil, "Number of expr tree annihilated");
-STATISTIC(NumFactor , "Number of multiplies factored");
 
 #ifndef NDEBUG
 /// Print out the expression identified in the Ops list.
@@ -208,8 +201,6 @@ void ReassociatePass::BuildRankMap(Function &F,
   // Assign distinct ranks to function arguments.
   for (auto &Arg : F.args()) {
     ValueRankMap[&Arg] = ++Rank;
-    LLVM_DEBUG(dbgs() << "Calculated Rank[" << Arg.getName() << "] = " << Rank
-                      << "\n");
   }
 
   // Traverse basic blocks in ReversePostOrder.
@@ -260,9 +251,6 @@ unsigned ReassociatePass::getRank(Value *V) {
       if (!match(I, m_Not(m_Value())) && !match(I, m_Neg(m_Value())) &&
           !match(I, m_FNegOrFSubNegZero(m_Value())))
         ++Rank;
-
-      LLVM_DEBUG(dbgs() << "Calculated Rank[" << I->getName() << "] = " << Rank
-                        << "\n");
 
       ValueRankMap[I] = Rank;
     } else {
@@ -435,7 +423,6 @@ static bool LinearizeExprTree(Instruction *I,
                               OverflowTracking &Flags) {
   assert((isa<UnaryOperator>(I) || isa<BinaryOperator>(I)) &&
          "Expected a UnaryOperator or BinaryOperator!");
-  LLVM_DEBUG(dbgs() << "LINEARIZE: " << *I << '\n');
   unsigned Opcode = I->getOpcode();
   assert(I->isAssociative() && I->isCommutative() &&
          "Expected an associative and commutative operation!");
@@ -485,7 +472,6 @@ static bool LinearizeExprTree(Instruction *I,
 
     for (unsigned OpIdx = 0; OpIdx < I->getNumOperands(); ++OpIdx) { // Visit operands.
       Value *Op = I->getOperand(OpIdx);
-      LLVM_DEBUG(dbgs() << "OPERAND: " << *Op << " (" << Weight << ")\n");
       assert((!Op->hasUseList() || !Op->use_empty()) &&
              "No uses, so how did we get to it?!");
 
@@ -494,7 +480,6 @@ static bool LinearizeExprTree(Instruction *I,
       if (BinaryOperator *BO = isReassociableOp(Op, Opcode);
           BO && (Opcode != Instruction::FAdd || !isFMulAddCandidate(BO))) {
         assert(Visited.insert(Op).second && "Not first visit!");
-        LLVM_DEBUG(dbgs() << "DIRECT ADD: " << *Op << " (" << Weight << ")\n");
         Worklist.push_back(std::make_pair(BO, Weight));
         continue;
       }
@@ -507,8 +492,6 @@ static bool LinearizeExprTree(Instruction *I,
         if (!Op->hasOneUse()) {
           // This value has uses not accounted for by the expression, so it is
           // not safe to modify.  Mark it as being a leaf.
-          LLVM_DEBUG(dbgs()
-                     << "ADD USES LEAF: " << *Op << " (" << Weight << ")\n");
           LeafOrder.push_back(Op);
           Leaves[Op] = Weight;
           continue;
@@ -556,10 +539,7 @@ static bool LinearizeExprTree(Instruction *I,
            (Opcode == Instruction::FMul &&
             match(Op, m_FNegOrFSubNegZero(m_Value())))) &&
           match(Op, m_Instruction(Neg))) {
-        LLVM_DEBUG(dbgs()
-                   << "MORPH LEAF: " << *Op << " (" << Weight << ") TO ");
         Instruction *Mul = LowerNegateToMultiply(Neg);
-        LLVM_DEBUG(dbgs() << *Mul << '\n');
         Worklist.push_back(std::make_pair(Mul, Weight));
         for (User *U : Mul->users()) {
           if (BinaryOperator *UserBO = dyn_cast<BinaryOperator>(U))
@@ -572,7 +552,6 @@ static bool LinearizeExprTree(Instruction *I,
 
       // Failed to morph into an expression of the right type.  This really is
       // a leaf.
-      LLVM_DEBUG(dbgs() << "ADD LEAF: " << *Op << " (" << Weight << ")\n");
       assert((!isReassociableOp(Op, Opcode) || isFMulAddCandidate(Op)) &&
              "Value was morphed?");
       LeafOrder.push_back(Op);
@@ -677,17 +656,13 @@ void ReassociatePass::RewriteExprTree(BinaryOperator *I,
 
       if (NewLHS == OldRHS && NewRHS == OldLHS) {
         // The order of the operands was reversed.  Swap them.
-        LLVM_DEBUG(dbgs() << "RA: " << *Op << '\n');
         Op->swapOperands();
-        LLVM_DEBUG(dbgs() << "TO: " << *Op << '\n');
         MadeChange = true;
-        ++NumChanged;
         break;
       }
 
       // The new operation differs non-trivially from the original. Overwrite
       // the old operands with the new ones.
-      LLVM_DEBUG(dbgs() << "RA: " << *Op << '\n');
       if (NewLHS != OldLHS) {
         BinaryOperator *BO = isReassociableOp(OldLHS, Opcode);
         if (BO && !NotRewritable.count(BO))
@@ -702,13 +677,11 @@ void ReassociatePass::RewriteExprTree(BinaryOperator *I,
         salvageDebugInfo(*Op);
         Op->setOperand(1, NewRHS);
       }
-      LLVM_DEBUG(dbgs() << "TO: " << *Op << '\n');
 
       ExpressionChangedStart = Op;
       if (!ExpressionChangedEnd)
         ExpressionChangedEnd = Op;
       MadeChange = true;
-      ++NumChanged;
 
       break;
     }
@@ -717,7 +690,6 @@ void ReassociatePass::RewriteExprTree(BinaryOperator *I,
     // while the right-hand side will be the current element of Ops.
     Value *NewRHS = Ops[i].Op;
     if (NewRHS != Op->getOperand(1)) {
-      LLVM_DEBUG(dbgs() << "RA: " << *Op << '\n');
       if (NewRHS == Op->getOperand(0)) {
         // The new right-hand side was already present as the left operand.  If
         // we are lucky then swapping the operands will sort out both of them.
@@ -733,9 +705,7 @@ void ReassociatePass::RewriteExprTree(BinaryOperator *I,
         if (!ExpressionChangedEnd)
           ExpressionChangedEnd = Op;
       }
-      LLVM_DEBUG(dbgs() << "TO: " << *Op << '\n');
       MadeChange = true;
-      ++NumChanged;
     }
 
     // Now deal with the left-hand side.  If this is already an operation node
@@ -765,15 +735,12 @@ void ReassociatePass::RewriteExprTree(BinaryOperator *I,
       NewOp = NodesToRewrite.pop_back_val();
     }
 
-    LLVM_DEBUG(dbgs() << "RA: " << *Op << '\n');
     salvageDebugInfo(*Op);
     Op->setOperand(0, NewOp);
-    LLVM_DEBUG(dbgs() << "TO: " << *Op << '\n');
     ExpressionChangedStart = Op;
     if (!ExpressionChangedEnd)
       ExpressionChangedEnd = Op;
     MadeChange = true;
-    ++NumChanged;
     Op = NewOp;
   }
 
@@ -1015,7 +982,6 @@ static BinaryOperator *convertOrWithNoCommonBitsToAdd(Instruction *Or) {
   Or->replaceAllUsesWith(New);
   New->setDebugLoc(Or->getDebugLoc());
 
-  LLVM_DEBUG(dbgs() << "Converted or into an add: " << *New << '\n');
   return New;
 }
 
@@ -1128,7 +1094,6 @@ static BinaryOperator *BreakUpSubtract(Instruction *Sub,
   Sub->replaceAllUsesWith(New);
   New->setDebugLoc(Sub->getDebugLoc());
 
-  LLVM_DEBUG(dbgs() << "Negated: " << *New << '\n');
   return New;
 }
 
@@ -1325,7 +1290,6 @@ static Value *OptimizeAndOrXor(unsigned Opcode,
         // Drop duplicate values for And and Or.
         Ops.erase(Ops.begin()+i);
         --i; --e;
-        ++NumAnnihil;
         continue;
       }
 
@@ -1337,7 +1301,6 @@ static Value *OptimizeAndOrXor(unsigned Opcode,
       // Y ^ X^X -> Y
       Ops.erase(Ops.begin()+i, Ops.begin()+i+2);
       i -= 1; e -= 2;
-      ++NumAnnihil;
     }
   }
   return nullptr;
@@ -1620,10 +1583,6 @@ Value *ReassociatePass::OptimizeAdd(Instruction *I,
         ++NumFound;
       } while (i != Ops.size() && Ops[i].Op == TheOp);
 
-      LLVM_DEBUG(dbgs() << "\nFACTORING [" << NumFound << "]: " << *TheOp
-                        << '\n');
-      ++NumFactor;
-
       // Insert a new multiply.
       Type *Ty = TheOp->getType();
       // Truncate if NumFound overflows the type.
@@ -1680,7 +1639,6 @@ Value *ReassociatePass::OptimizeAdd(Instruction *I,
     else
       --i;   // Need to back up an extra one.
     Ops.erase(Ops.begin()+FoundX);
-    ++NumAnnihil;
     --i;     // Revisit element.
     e -= 2;  // Removed two elements.
 
@@ -1790,10 +1748,6 @@ Value *ReassociatePass::OptimizeAdd(Instruction *I,
 
   // If any factor occurred more than one time, we can pull it out.
   if (MaxOcc > 1) {
-    LLVM_DEBUG(dbgs() << "\nFACTORING [" << MaxOcc << "]: " << *MaxOccVal
-                      << '\n');
-    ++NumFactor;
-
     // Create a new instruction that uses the MaxOccVal twice.  If we don't do
     // this, we could otherwise run into situations where removing a factor
     // from an expression will drop a use of maxocc, and this can cause
@@ -2130,7 +2084,6 @@ void ReassociatePass::RecursivelyEraseDeadInsts(Instruction *I,
 /// Zap the given instruction, adding interesting operands to the work list.
 void ReassociatePass::EraseInst(Instruction *I) {
   assert(isInstructionTriviallyDead(I) && "Trivially dead instructions only!");
-  LLVM_DEBUG(dbgs() << "Erasing dead inst: "; I->dump());
 
   SmallVector<Value *, 8> Ops(I->operands());
   // Erase the dead instruction.
@@ -2185,7 +2138,6 @@ static void getNegatibleInsts(Value *V,
 
       if (match(I->getOperand(1), m_APFloat(C)) && C->isNegative()) {
         Candidates.push_back(I);
-        LLVM_DEBUG(dbgs() << "FMul with negative constant: " << *I << '\n');
       }
       getNegatibleInsts(I->getOperand(0), Candidates);
       getNegatibleInsts(I->getOperand(1), Candidates);
@@ -2199,7 +2151,6 @@ static void getNegatibleInsts(Value *V,
       if ((match(I->getOperand(0), m_APFloat(C)) && C->isNegative()) ||
           (match(I->getOperand(1), m_APFloat(C)) && C->isNegative())) {
         Candidates.push_back(I);
-        LLVM_DEBUG(dbgs() << "FDiv with negative constant: " << *I << '\n');
       }
       getNegatibleInsts(I->getOperand(0), Candidates);
       getNegatibleInsts(I->getOperand(1), Candidates);
@@ -2276,7 +2227,6 @@ Instruction *ReassociatePass::canonicalizeNegFPConstantsForOp(Instruction *I,
 /// The fadd/fsub opcode may be switched to allow folding a negation into the
 /// input instruction.
 Instruction *ReassociatePass::canonicalizeNegFPConstants(Instruction *I) {
-  LLVM_DEBUG(dbgs() << "Combine negations for: " << *I << '\n');
   Value *X;
   Instruction *Op;
   if (match(I, m_FAdd(m_Value(X), m_OneUse(m_Instruction(Op)))))
@@ -2455,8 +2405,6 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
   for (const RepeatedValue &E : Tree)
     Ops.append(E.second, ValueEntry(getRank(E.first), E.first));
 
-  LLVM_DEBUG(dbgs() << "RAIn:\t"; PrintOps(I, Ops); dbgs() << '\n');
-
   // Boost the rank of divergent operands so they sort towards the root of the
   // expression tree, clustering uniform operands together at the leaves. On
   // targets without divergence UniformityInfo is empty and this is a no-op.
@@ -2498,13 +2446,11 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
       return;
     // This expression tree simplified to something that isn't a tree,
     // eliminate it.
-    LLVM_DEBUG(dbgs() << "Reassoc to scalar: " << *V << '\n');
     I->replaceAllUsesWith(V);
     if (Instruction *VI = dyn_cast<Instruction>(V))
       if (I->getDebugLoc())
         VI->setDebugLoc(I->getDebugLoc());
     RedoInsts.insert(I);
-    ++NumAnnihil;
     return;
   }
 
@@ -2528,8 +2474,6 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
       Ops.insert(Ops.begin(), Tmp);
     }
   }
-
-  LLVM_DEBUG(dbgs() << "RAOut:\t"; PrintOps(I, Ops); dbgs() << '\n');
 
   if (Ops.size() == 1) {
     if (Ops[0].Op == I)
@@ -2608,8 +2552,6 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
           // Rewind the index once to point to the last value on the same basic
           // block.
           LimitIdx = i + 1;
-          LLVM_DEBUG(dbgs() << "CSE reordering: Consider values between ["
-                            << LimitIdx << ", " << StartIdx << "]\n");
           break;
         }
       }
@@ -2663,8 +2605,6 @@ void ReassociatePass::ReassociateExpression(BinaryOperator *I) {
       Ops.push_back(Op1);
     }
   }
-  LLVM_DEBUG(dbgs() << "RAOut after CSE reorder:\t"; PrintOps(I, Ops);
-             dbgs() << '\n');
   // Now that we ordered and optimized the expressions, splat them back into
   // the expression tree, removing any unneeded nodes.
   RewriteExprTree(I, Ops, Flags);

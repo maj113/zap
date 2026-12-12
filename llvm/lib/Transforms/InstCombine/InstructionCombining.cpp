@@ -40,7 +40,6 @@
 #include "llvm/ADT/SetOperations.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
@@ -92,8 +91,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/KnownFPClass.h"
@@ -109,30 +106,11 @@
 #include <string>
 #include <utility>
 
-#define DEBUG_TYPE "instcombine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 #include <optional>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-STATISTIC(NumWorklistIterations,
-          "Number of instruction combining iterations performed");
-STATISTIC(NumOneIteration, "Number of functions with one iteration");
-STATISTIC(NumTwoIterations, "Number of functions with two iterations");
-STATISTIC(NumThreeIterations, "Number of functions with three iterations");
-STATISTIC(NumFourOrMoreIterations,
-          "Number of functions with four or more iterations");
-
-STATISTIC(NumCombined , "Number of insts combined");
-STATISTIC(NumConstProp, "Number of constant folds");
-STATISTIC(NumDeadInst , "Number of dead inst eliminated");
-STATISTIC(NumSunkInst , "Number of instructions sunk");
-STATISTIC(NumExpand,    "Number of expansions");
-STATISTIC(NumFactor   , "Number of factorizations");
-STATISTIC(NumReassoc  , "Number of reassociations");
-DEBUG_COUNTER(VisitCounter, "instcombine-visit",
-              "Controls which instructions are visited");
 
 void InstCombiner::IRBuilderInstCombineInserter::InsertHelper(
     Instruction *I, const Twine &Name, BasicBlock::iterator InsertPt) const {
@@ -501,7 +479,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
         if (tryReassociateAndFoldSymmetricPair(I, *Op0, A, B, C)) {
           I.swapOperands();
           Changed = true;
-          ++NumReassoc;
           continue;
         }
 
@@ -527,7 +504,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
           }
 
           Changed = true;
-          ++NumReassoc;
           continue;
         }
       }
@@ -541,7 +517,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
         if (tryReassociateAndFoldSymmetricPair(I, *Op1, C, B, A)) {
           I.swapOperands();
           Changed = true;
-          ++NumReassoc;
           continue;
         }
 
@@ -555,7 +530,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
           if (!isa<FPMathOperator>(I))
             I.dropPoisonGeneratingFlags();
           Changed = true;
-          ++NumReassoc;
           continue;
         }
       }
@@ -564,7 +538,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
     if (I.isAssociative() && I.isCommutative()) {
       if (simplifyAssocCastAssoc(&I, *this)) {
         Changed = true;
-        ++NumReassoc;
         continue;
       }
 
@@ -576,7 +549,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
 
         if (tryReassociateAndFoldSymmetricPair(I, *Op0, B, A, C)) {
           Changed = true;
-          ++NumReassoc;
           continue;
         }
 
@@ -590,7 +562,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
           if (!isa<FPMathOperator>(I))
             I.dropPoisonGeneratingFlags();
           Changed = true;
-          ++NumReassoc;
           continue;
         }
       }
@@ -603,7 +574,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
 
         if (tryReassociateAndFoldSymmetricPair(I, *Op1, B, C, A)) {
           Changed = true;
-          ++NumReassoc;
           continue;
         }
 
@@ -617,7 +587,6 @@ bool InstCombinerImpl::SimplifyAssociativeOrCommutative(BinaryOperator &I) {
           if (!isa<FPMathOperator>(I))
             I.dropPoisonGeneratingFlags();
           Changed = true;
-          ++NumReassoc;
           continue;
         }
       }
@@ -801,7 +770,6 @@ static Value *tryFactorization(BinaryOperator &I, const SimplifyQuery &SQ,
   if (!RetVal)
     return nullptr;
 
-  ++NumFactor;
   RetVal->takeName(&I);
 
   // Try to add no-overflow flags to the final value.
@@ -1219,7 +1187,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Do "A op C" and "B op C" both simplify?
     if (L && R) {
       // They do! Return "L op' R".
-      ++NumExpand;
       C = Builder.CreateBinOp(InnerOpcode, L, R);
       C->takeName(&I);
       return C;
@@ -1228,7 +1195,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Does "A op C" simplify to the identity value for the inner opcode?
     if (L && L == ConstantExpr::getBinOpIdentity(InnerOpcode, L->getType())) {
       // They do! Return "B op C".
-      ++NumExpand;
       C = Builder.CreateBinOp(TopLevelOpcode, B, C);
       C->takeName(&I);
       return C;
@@ -1237,7 +1203,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Does "B op C" simplify to the identity value for the inner opcode?
     if (R && R == ConstantExpr::getBinOpIdentity(InnerOpcode, R->getType())) {
       // They do! Return "A op C".
-      ++NumExpand;
       C = Builder.CreateBinOp(TopLevelOpcode, A, C);
       C->takeName(&I);
       return C;
@@ -1258,7 +1223,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Do "A op B" and "A op C" both simplify?
     if (L && R) {
       // They do! Return "L op' R".
-      ++NumExpand;
       A = Builder.CreateBinOp(InnerOpcode, L, R);
       A->takeName(&I);
       return A;
@@ -1267,7 +1231,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Does "A op B" simplify to the identity value for the inner opcode?
     if (L && L == ConstantExpr::getBinOpIdentity(InnerOpcode, L->getType())) {
       // They do! Return "A op C".
-      ++NumExpand;
       A = Builder.CreateBinOp(TopLevelOpcode, A, C);
       A->takeName(&I);
       return A;
@@ -1276,7 +1239,6 @@ Value *InstCombinerImpl::foldUsingDistributiveLaws(BinaryOperator &I) {
     // Does "A op C" simplify to the identity value for the inner opcode?
     if (R && R == ConstantExpr::getBinOpIdentity(InnerOpcode, R->getType())) {
       // They do! Return "A op B".
-      ++NumExpand;
       A = Builder.CreateBinOp(TopLevelOpcode, A, B);
       A->takeName(&I);
       return A;
@@ -2219,10 +2181,6 @@ Instruction *InstCombinerImpl::foldBinopWithRecurrence(BinaryOperator &BO) {
     } else
       llvm_unreachable("Unexpected incoming value!");
   }
-
-  LLVM_DEBUG(dbgs() << "  Combined " << *PN0 << "\n           " << *BO0
-                    << "\n      with " << *PN1 << "\n           " << *BO1
-                    << '\n');
 
   // Insert the new recurrence and remove the old (dead) ones.
   InsertNewInstWith(NewPN, PN0->getIterator());
@@ -5694,7 +5652,6 @@ bool InstCombinerImpl::tryToSinkInstruction(Instruction *I,
 
   BasicBlock::iterator InsertPos = DestBlock->getFirstInsertionPt();
   I->moveBefore(*DestBlock, InsertPos);
-  ++NumSunkInst;
 
   // Sink the collected assumes right after I in DestBlock so that the
   // alignment/attribute guarantees they encode remain visible to later passes.
@@ -5827,7 +5784,6 @@ void InstCombinerImpl::tryToSinkInstructionDbgVariableRecords(
       continue;
 
     DVRClones.emplace_back(DVR->clone());
-    LLVM_DEBUG(dbgs() << "CLONE: " << *DVRClones.back() << '\n');
   }
 
   // Perform salvaging without the clones, then sink the clones.
@@ -5848,7 +5804,6 @@ void InstCombinerImpl::tryToSinkInstructionDbgVariableRecords(
   assert(InsertPos.getHeadBit());
   for (DbgVariableRecord *DVRClone : DVRClones) {
     InsertPos->getParent()->insertDbgRecordBefore(DVRClone, InsertPos);
-    LLVM_DEBUG(dbgs() << "SINK: " << *DVRClone << '\n');
   }
 }
 
@@ -5863,7 +5818,6 @@ bool InstCombinerImpl::run() {
       // the deferred worklist, so this will DCE whole instruction chains.
       if (isInstructionTriviallyDead(I, &TLI)) {
         eraseInstFromFunction(*I);
-        ++NumDeadInst;
         continue;
       }
 
@@ -5876,12 +5830,8 @@ bool InstCombinerImpl::run() {
     // Check to see if we can DCE the instruction.
     if (isInstructionTriviallyDead(I, &TLI)) {
       eraseInstFromFunction(*I);
-      ++NumDeadInst;
       continue;
     }
-
-    if (!DebugCounter::shouldExecute(VisitCounter))
-      continue;
 
     // See if we can trivially sink this instruction to its user if we can
     // prove that the successor is not executed more frequently than our block.
@@ -5959,7 +5909,6 @@ bool InstCombinerImpl::run() {
       auto *UserParent = *OptBB;
       // Okay, the CFG is simple enough, try to sink this instruction.
       if (tryToSinkInstruction(I, UserParent)) {
-        LLVM_DEBUG(dbgs() << "IC: Sink: " << *I << '\n');
         MadeIRChange = true;
         // We'll add uses of the sunk instruction below, but since
         // sinking can expose opportunities for it's *operands* add
@@ -5979,16 +5928,10 @@ bool InstCombinerImpl::run() {
 #ifndef NDEBUG
     std::string OrigI;
 #endif
-    LLVM_DEBUG(raw_string_ostream SS(OrigI); I->print(SS););
-    LLVM_DEBUG(dbgs() << "IC: Visiting: " << OrigI << '\n');
 
     if (Instruction *Result = visit(*I)) {
-      ++NumCombined;
       // Should we replace the old instruction with a new one?
       if (Result != I) {
-        LLVM_DEBUG(dbgs() << "IC: Old = " << *I << '\n'
-                          << "    New = " << *Result << '\n');
-
         // We copy the old instruction's DebugLoc to the new instruction, unless
         // InstCombine already assigned a DebugLoc to it, in which case we
         // should trust the more specifically selected DebugLoc.
@@ -6026,9 +5969,6 @@ bool InstCombinerImpl::run() {
 
         eraseInstFromFunction(*I);
       } else {
-        LLVM_DEBUG(dbgs() << "IC: Mod = " << OrigI << '\n'
-                          << "    New = " << *I << '\n');
-
         // If the instruction was modified, it's possible that it is now dead.
         // if so, remove it.
         if (isInstructionTriviallyDead(I, &TLI)) {
@@ -6177,10 +6117,7 @@ bool InstCombinerImpl::prepareWorklist(Function &F) {
       if (!Inst.use_empty() &&
           (Inst.getNumOperands() == 0 || isa<Constant>(Inst.getOperand(0))))
         if (Constant *C = ConstantFoldInstruction(&Inst, DL, &TLI)) {
-          LLVM_DEBUG(dbgs() << "IC: ConstFold to: " << *C << " from: " << Inst
-                            << '\n');
           Inst.replaceAllUsesWith(C);
-          ++NumConstProp;
           if (isInstructionTriviallyDead(&Inst, &TLI))
             Inst.eraseFromParent();
           MadeIRChange = true;
@@ -6198,9 +6135,6 @@ bool InstCombinerImpl::prepareWorklist(Function &F) {
           FoldRes = ConstantFoldConstant(C, DL, &TLI);
 
         if (FoldRes != C) {
-          LLVM_DEBUG(dbgs() << "IC: ConstFold operand of: " << Inst
-                            << "\n    Old = " << *C
-                            << "\n    New = " << *FoldRes << '\n');
           U = FoldRes;
           MadeIRChange = true;
         }
@@ -6254,7 +6188,6 @@ bool InstCombinerImpl::prepareWorklist(Function &F) {
     NumDeadInstInBB = removeAllNonTerminatorAndEHPadInstructions(&BB);
 
     MadeIRChange |= NumDeadInstInBB != 0;
-    NumDeadInst += NumDeadInstInBB;
   }
 
   // Once we've found all of the instructions to add to instcombine's worklist,
@@ -6268,8 +6201,6 @@ bool InstCombinerImpl::prepareWorklist(Function &F) {
     // order here, we will clean up whole chains of dead instructions.
     if (isInstructionTriviallyDead(Inst, &TLI) ||
         SeenAliasScopes.isNoAliasScopeDeclDead(Inst)) {
-      ++NumDeadInst;
-      LLVM_DEBUG(dbgs() << "IC: DCE: " << *Inst << '\n');
       salvageDebugInfo(*Inst);
       Inst->eraseFromParent();
       MadeIRChange = true;
@@ -6317,16 +6248,10 @@ static bool combineInstructionsOverFunction(
   unsigned Iteration = 0;
   while (true) {
     if (Iteration >= Opts.MaxIterations && !VerifyFixpoint) {
-      LLVM_DEBUG(dbgs() << "\n\n[IC] Iteration limit #" << Opts.MaxIterations
-                        << " on " << F.getName()
-                        << " reached; stopping without verifying fixpoint\n");
       break;
     }
 
     ++Iteration;
-    ++NumWorklistIterations;
-    LLVM_DEBUG(dbgs() << "\n\nINSTCOMBINE ITERATION #" << Iteration << " on "
-                      << F.getName() << "\n");
 
     InstCombinerImpl IC(Worklist, F, AA, AC, TLI, TTI, DT, ORE, BFI, BPI, PSI,
                         DL, RPOT, CLOpts);
@@ -6345,15 +6270,6 @@ static bool combineInstructionsOverFunction(
           "'instcombine-no-verify-fixpoint' to suppress this error.");
     }
   }
-
-  if (Iteration == 1)
-    ++NumOneIteration;
-  else if (Iteration == 2)
-    ++NumTwoIterations;
-  else if (Iteration == 3)
-    ++NumThreeIterations;
-  else
-    ++NumFourOrMoreIterations;
 
   return MadeIRChange;
 }

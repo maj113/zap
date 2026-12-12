@@ -26,7 +26,6 @@
 
 #include "AggressiveInstCombineInternal.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Dominators.h"
@@ -36,13 +35,6 @@
 #include "llvm/Support/KnownBits.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aggressive-instcombine"
-
-STATISTIC(NumExprsReduced, "Number of truncations eliminated by reducing bit "
-                           "width of expression graph");
-STATISTIC(NumInstrsReduced,
-          "Number of instructions whose bit width was reduced");
 
 /// Return whether operand \p OpNo of \p I is reducible.
 static bool isRelevantOperand(const Instruction *I, unsigned OpNo) {
@@ -416,7 +408,6 @@ Value *TruncInstCombine::getReducedOperand(Value *V, Type *SclTy) {
 }
 
 void TruncInstCombine::ReduceExpressionGraph(Type *SclTy) {
-  NumInstrsReduced += InstInfoMap.size();
   // Pairs of old and new phi-nodes
   SmallVector<std::pair<PHINode *, PHINode *>, 2> OldNewPHINodes;
   for (auto &Itr : InstInfoMap) { // Forward
@@ -597,12 +588,7 @@ bool TruncInstCombine::run(Function &F) {
     CurrentTruncInst = Worklist.pop_back_val();
 
     if (Type *NewDstSclTy = getBestTruncatedType()) {
-      LLVM_DEBUG(
-          dbgs() << "ICE: TruncInstCombine reducing type of expression graph "
-                    "post-dominated by: "
-                 << CurrentTruncInst << '\n');
       ReduceExpressionGraph(NewDstSclTy);
-      ++NumExprsReduced;
       MadeIRChange = true;
     }
   }

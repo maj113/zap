@@ -21,8 +21,6 @@
 #include "VPlanUtils.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
-#define DEBUG_TYPE "loop-vectorize"
-
 using namespace llvm;
 using namespace VPlanPatternMatch;
 

@@ -11,15 +11,12 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/Value.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 
 #include <numeric>
 #include <string>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "constraint-system"
 
 bool ConstraintSystem::eliminateUsingFM() {
   // Implementation of Fourier–Motzkin elimination, with some tricks from the
@@ -225,17 +222,12 @@ void ConstraintSystem::dump() const {
         Coefficient = std::to_string(E.Coefficient) + " * ";
       Parts.push_back(Coefficient + Name);
     }
-    LLVM_DEBUG(dbgs() << join(Parts, " + ") << " <= " << getConstant(Row)
-                      << "\n");
   }
 #endif
 }
 
 bool ConstraintSystem::mayHaveSolution() {
-  LLVM_DEBUG(dbgs() << "---\n");
-  LLVM_DEBUG(dump());
   bool HasSolution = mayHaveSolutionImpl();
-  LLVM_DEBUG(dbgs() << (HasSolution ? "sat" : "unsat") << "\n");
   return HasSolution;
 }
 

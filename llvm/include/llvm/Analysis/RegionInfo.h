@@ -97,9 +97,6 @@ struct RegionTraits<Function> {
   static unsigned getNumSuccessors(BasicBlock *BB) {
     return BB->getTerminator()->getNumSuccessors();
   }
-
-  /// Update statistics about created regions.
-  LLVM_ABI static void updateStatistics(Region *R);
 };
 
 /// Marker class to iterate over the elements of a Region in flat mode.

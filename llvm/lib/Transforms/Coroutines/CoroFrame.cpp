@@ -49,8 +49,6 @@ namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 }
 
-#define DEBUG_TYPE "coro-frame"
-
 namespace {
 class FrameTypeBuilder;
 // Mapping from the to-be-spilled value to all the users that need reload.
@@ -434,17 +432,6 @@ void FrameTypeBuilder::addFieldForAllocas(const Function &F,
     SWI->setDefaultDest(DestBB);
   }
   // This Debug Info could tell us which allocas are merged into one slot.
-  LLVM_DEBUG(for (auto &AllocaSet
-                  : NonOverlapedAllocas) {
-    if (AllocaSet.size() > 1) {
-      dbgs() << "In Function:" << F.getName() << "\n";
-      dbgs() << "Find Union Set "
-             << "\n";
-      dbgs() << "\tAllocas are \n";
-      for (auto Alloca : AllocaSet)
-        dbgs() << "\t\t" << *Alloca << "\n";
-    }
-  });
 }
 
 void FrameTypeBuilder::finish() {
@@ -589,7 +576,6 @@ static DIType *solveDIType(DIBuilder &Builder, Type *Ty,
 
     RetType = DIStruct;
   } else {
-    LLVM_DEBUG(dbgs() << "Unresolved Type: " << *Ty << "\n");
     TypeSize Size = Layout.getTypeSizeInBits(Ty);
     auto *CharSizeType = Builder.createBasicType(
         Name, 8, dwarf::DW_ATE_unsigned_char, llvm::DINode::FlagArtificial);
@@ -2036,9 +2022,6 @@ void coro::BaseABI::buildCoroutineFrame(bool OptimizeFrame) {
   coro::collectSpillsAndAllocasFromInsts(Spills, Allocas, DeadInstructions,
                                          LocalAllocas, F, Checker, DT, Shape);
   coro::collectSpillsFromDbgInfo(Spills, F, Checker);
-
-  LLVM_DEBUG(dumpAllocas(Allocas));
-  LLVM_DEBUG(dumpSpills("Spills", Spills));
 
   if (Shape.ABI == coro::ABI::Retcon || Shape.ABI == coro::ABI::RetconOnce ||
       Shape.ABI == coro::ABI::Async)

@@ -42,15 +42,12 @@
 
 #include "llvm/Transforms/Utils/CodeLayout.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 
 #include <cmath>
 #include <set>
 
 using namespace llvm;
 using namespace llvm::codelayout;
-
-#define DEBUG_TYPE "code-layout"
 
 namespace llvm {
 cl::opt<bool> EnableExtTspBlockPlacement(
@@ -1194,10 +1191,6 @@ private:
           Queue.insert(Edge);
       }
     }
-
-    LLVM_DEBUG(dbgs() << "Cache-directed function sorting reduced the number"
-                      << " of chains from " << NumNodes << " to "
-                      << NumActiveChains << "\n");
   }
 
   /// Compute the gain of merging two chains.

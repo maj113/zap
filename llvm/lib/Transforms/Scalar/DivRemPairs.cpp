@@ -14,27 +14,17 @@
 #include "llvm/Transforms/Scalar/DivRemPairs.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Transforms/Utils/BypassSlowDivision.h"
 #include <optional>
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "div-rem-pairs"
-STATISTIC(NumPairs, "Number of div/rem pairs");
-STATISTIC(NumRecomposed, "Number of instructions recomposed");
-STATISTIC(NumHoisted, "Number of instructions hoisted");
-STATISTIC(NumDecomposed, "Number of instructions decomposed");
-DEBUG_COUNTER(DRPCounter, "div-rem-pairs-transform",
-              "Controls transformations in div-rem-pairs pass");
 
 namespace {
 struct ExpandedMatch {
@@ -154,7 +144,6 @@ static DivRemWorklistTy getWorklist(Function &F) {
       continue;
 
     // We have a matching pair of div/rem instructions.
-    NumPairs++;
     Instruction *RemInst = RemPair.second;
 
     // Place it in the worklist.
@@ -188,9 +177,6 @@ static bool optimizeDivRem(Function &F, const TargetTransformInfo &TTI,
 
   // Process each entry in the worklist.
   for (DivRemPairWorklistEntry &E : Worklist) {
-    if (!DebugCounter::shouldExecute(DRPCounter))
-      continue;
-
     bool HasDivRemOp = TTI.hasDivRemOp(E.getType(), E.isSigned());
 
     auto &DivInst = E.DivInst;
@@ -217,7 +203,6 @@ static bool optimizeDivRem(Function &F, const TargetTransformInfo &TTI,
       OrigRemInst->replaceAllUsesWith(RealRem);
       RealRem->setDebugLoc(OrigRemInst->getDebugLoc());
       OrigRemInst->eraseFromParent();
-      NumRecomposed++;
       // Note that we have left ((X / Y) * Y) around.
       // If it had other uses we could rewrite it as X - X % Y
       Changed = true;
@@ -318,7 +303,6 @@ static bool optimizeDivRem(Function &F, const TargetTransformInfo &TTI,
         RemInst->moveAfter(DivInst);
       else
         DivInst->moveAfter(RemInst);
-      NumHoisted++;
     } else {
       // The target does not have a single div/rem operation,
       // and the rem is *not* in a already-expanded form.
@@ -410,7 +394,6 @@ static bool optimizeDivRem(Function &F, const TargetTransformInfo &TTI,
       // And replace the original instruction with the new one.
       OrigRemInst->replaceAllUsesWith(Sub);
       OrigRemInst->eraseFromParent();
-      NumDecomposed++;
     }
     Changed = true;
   }

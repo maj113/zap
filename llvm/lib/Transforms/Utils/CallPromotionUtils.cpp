@@ -24,8 +24,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "call-promotion-utils"
-
 /// Fix-up phi nodes in an invoke instruction's normal destination.
 ///
 /// After versioning an invoke instruction, values coming from the original
@@ -664,4 +662,3 @@ bool llvm::tryPromoteCall(CallBase &CB) {
   return true;
 }
 
-#undef DEBUG_TYPE

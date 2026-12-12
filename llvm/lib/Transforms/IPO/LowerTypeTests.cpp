@@ -23,7 +23,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/TypeMetadataUtils.h"
@@ -61,7 +60,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
@@ -83,12 +81,6 @@ using namespace llvm;
 using namespace lowertypetests;
 
 #define DEBUG_TYPE "lowertypetests"
-
-STATISTIC(ByteArraySizeBits, "Byte array size in bits");
-STATISTIC(ByteArraySizeBytes, "Byte array size in bytes");
-STATISTIC(NumByteArraysCreated, "Number of byte arrays created");
-STATISTIC(NumTypeTestCallsLowered, "Number of type test calls lowered");
-STATISTIC(NumTypeIdDisjointSets, "Number of disjoint sets of type identifiers");
 
 bool BitSetInfo::containsGlobalOffset(uint64_t Offset) const {
   if (Offset < ByteOffset)
@@ -597,11 +589,6 @@ void LowerTypeTestsModule::allocateByteArrays() {
     BAI->ByteArray->replaceAllUsesWith(Alias);
     BAI->ByteArray->eraseFromParent();
   }
-
-  ByteArraySizeBits = BAB.BitAllocs[0] + BAB.BitAllocs[1] + BAB.BitAllocs[2] +
-                      BAB.BitAllocs[3] + BAB.BitAllocs[4] + BAB.BitAllocs[5] +
-                      BAB.BitAllocs[6] + BAB.BitAllocs[7];
-  ByteArraySizeBytes = BAB.Bytes.size();
 }
 
 /// Build a test that bit BitOffset is set in the type identifier that was
@@ -873,13 +860,6 @@ buildBitSets(ArrayRef<Metadata *> TypeIds,
   BitSets.reserve(TypeIds.size());
   for (Metadata *TypeId : TypeIds) {
     BitSets.emplace_back(TypeId, buildBitSet(OffsetsByTypeID[TypeId]));
-    LLVM_DEBUG({
-      if (auto MDS = dyn_cast<MDString>(TypeId))
-        dbgs() << MDS->getString() << ": ";
-      else
-        dbgs() << "<unnamed>: ";
-      BitSets.back().second.print(dbgs());
-    });
   }
 
   return BitSets;
@@ -914,7 +894,6 @@ void LowerTypeTestsModule::lowerTypeTestCalls(
             (BSI.BitSize <= 32) ? Int32Ty : Int64Ty, InlineBits);
     } else {
       TIL.TheKind = TypeIdLowering::ByteArray;
-      ++NumByteArraysCreated;
       BAI = createByteArray(BSI);
       TIL.TheByteArray = BAI->ByteArray;
       TIL.BitMask = BAI->MaskGlobal;
@@ -922,7 +901,6 @@ void LowerTypeTestsModule::lowerTypeTestCalls(
 
     // Lower each call to llvm.type.test for this type identifier.
     for (CallInst *CI : TypeIdUsers[TypeId]) {
-      ++NumTypeTestCallsLowered;
       Value *Lowered = lowerTypeTestCall(TypeId, CI, TIL);
       if (Lowered) {
         CI->replaceAllUsesWith(Lowered);
@@ -1909,7 +1887,6 @@ bool LowerTypeTestsModule::lower() {
       if (!C->isLeader())
         continue;
 
-      ++NumTypeIdDisjointSets;
       // Build the list of type identifiers in this disjoint set.
       std::vector<Metadata *> TypeIds;
       std::vector<GlobalTypeMember *> Globals;

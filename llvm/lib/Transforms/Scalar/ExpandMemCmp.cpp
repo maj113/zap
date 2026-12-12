@@ -13,7 +13,6 @@
 
 #include "llvm/Transforms/Scalar/ExpandMemCmp.h"
 #include "ScalarOptions.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
@@ -35,12 +34,6 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "expand-memcmp"
-
-STATISTIC(NumMemCmpCalls, "Number of memcmp calls");
-STATISTIC(NumMemCmpNotConstant, "Number of memcmp calls without constant size");
-STATISTIC(NumMemCmpGreaterThanMax,
-          "Number of memcmp calls with size greater than max size");
-STATISTIC(NumMemCmpInlined, "Number of inlined memcmp calls");
 
 namespace {
 
@@ -965,8 +958,6 @@ static bool expandMemCmp(const ScalarOptions &Opts, CallInst *CI,
                          const TargetTransformInfo *TTI, const DataLayout *DL,
                          ProfileSummaryInfo *PSI, BlockFrequencyInfo *BFI,
                          DomTreeUpdater *DTU, const bool IsBCmp) {
-  NumMemCmpCalls++;
-
   // Early exit from expansion if -Oz.
   if (CI->getFunction()->hasMinSize())
     return false;
@@ -974,7 +965,6 @@ static bool expandMemCmp(const ScalarOptions &Opts, CallInst *CI,
   // Early exit from expansion if size is not a constant.
   ConstantInt *SizeCast = dyn_cast<ConstantInt>(CI->getArgOperand(2));
   if (!SizeCast) {
-    NumMemCmpNotConstant++;
     return false;
   }
   const uint64_t SizeVal = SizeCast->getZExtValue();
@@ -1030,11 +1020,8 @@ static bool expandMemCmp(const ScalarOptions &Opts, CallInst *CI,
 
   // Don't expand if this will require more loads than desired by the target.
   if (Expansion.getNumLoads() == 0) {
-    NumMemCmpGreaterThanMax++;
     return false;
   }
-
-  NumMemCmpInlined++;
 
   if (Value *Res = Expansion.getMemCmpExpansion()) {
     // Replace call with result of expansion and erase call.

@@ -13,8 +13,6 @@
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Type.h"
 
-#define DEBUG_TYPE "runtime-libcalls-info"
-
 using namespace llvm;
 using namespace RTLIB;
 

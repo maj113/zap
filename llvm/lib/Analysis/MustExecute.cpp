@@ -24,8 +24,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "must-execute"
-
 const DenseMap<BasicBlock *, ColorVector> &
 LoopSafetyInfo::getBlockColors() const {
   computeBlockColors();
@@ -429,18 +427,12 @@ MustBeExecutedContextExplorer::findForwardJoinPoint(const BasicBlock *InitBB) {
   const LoopInfo *LI = LIGetter(*InitBB->getParent());
   const PostDominatorTree *PDT = PDTGetter(*InitBB->getParent());
 
-  LLVM_DEBUG(dbgs() << "\tFind forward join point for " << InitBB->getName()
-                    << (LI ? " [LI]" : "") << (PDT ? " [PDT]" : ""));
-
   const Function &F = *InitBB->getParent();
   const Loop *L = LI ? LI->getLoopFor(InitBB) : nullptr;
   const BasicBlock *HeaderBB = L ? L->getHeader() : InitBB;
   bool WillReturnAndNoThrow = (F.hasFnAttribute(Attribute::WillReturn) ||
                                (L && !maybeEndlessLoop(*L))) &&
                               F.doesNotThrow();
-  LLVM_DEBUG(dbgs() << (L ? " [in loop]" : "")
-                    << (WillReturnAndNoThrow ? " [WillReturn] [NoUnwind]" : "")
-                    << "\n");
 
   // Determine the adjacent blocks in the given direction but exclude (self)
   // loops under certain circumstances.
@@ -452,7 +444,6 @@ MustBeExecutedContextExplorer::findForwardJoinPoint(const BasicBlock *InitBB) {
     if (!WillReturnAndNoThrow || !IsLatch)
       Worklist.push_back(SuccBB);
   }
-  LLVM_DEBUG(dbgs() << "\t\t#Worklist: " << Worklist.size() << "\n");
 
   // If there are no other adjacent blocks, there is no join point.
   if (Worklist.empty())
@@ -505,8 +496,6 @@ MustBeExecutedContextExplorer::findForwardJoinPoint(const BasicBlock *InitBB) {
   if (!JoinBB)
     return nullptr;
 
-  LLVM_DEBUG(dbgs() << "\t\tJoin block candidate: " << JoinBB->getName() << "\n");
-
   // In forward direction we check if control will for sure reach JoinBB from
   // InitBB, thus it can not be "stopped" along the way. Ways to "stop" control
   // are: infinite loops and instructions that do not necessarily transfer
@@ -557,15 +546,12 @@ MustBeExecutedContextExplorer::findForwardJoinPoint(const BasicBlock *InitBB) {
     }
   }
 
-  LLVM_DEBUG(dbgs() << "\tJoin block: " << JoinBB->getName() << "\n");
   return JoinBB;
 }
 const BasicBlock *
 MustBeExecutedContextExplorer::findBackwardJoinPoint(const BasicBlock *InitBB) {
   const LoopInfo *LI = LIGetter(*InitBB->getParent());
   const DominatorTree *DT = DTGetter(*InitBB->getParent());
-  LLVM_DEBUG(dbgs() << "\tFind backward join point for " << InitBB->getName()
-                    << (LI ? " [LI]" : "") << (DT ? " [DT]" : ""));
 
   // Try to determine a join block through the help of the dominance tree. If no
   // tree was provided, we perform simple pattern matching for one block
@@ -632,11 +618,9 @@ MustBeExecutedContextExplorer::getMustBeExecutedNextInstruction(
     MustBeExecutedIterator &It, const Instruction *PP) {
   if (!PP)
     return PP;
-  LLVM_DEBUG(dbgs() << "Find next instruction for " << *PP << "\n");
 
   // If we explore only inside a given basic block we stop at terminators.
   if (!ExploreInterBlock && PP->isTerminator()) {
-    LLVM_DEBUG(dbgs() << "\tReached terminator in intra-block mode, done\n");
     return nullptr;
   }
 
@@ -653,7 +637,6 @@ MustBeExecutedContextExplorer::getMustBeExecutedNextInstruction(
   // do not know any instruction that has to be executd next.
   if (!PP->isTerminator()) {
     const Instruction *NextPP = PP->getNextNode();
-    LLVM_DEBUG(dbgs() << "\tIntermediate instruction does transfer control\n");
     return NextPP;
   }
 
@@ -662,15 +645,12 @@ MustBeExecutedContextExplorer::getMustBeExecutedNextInstruction(
 
   // A terminator without a successor is not handled yet.
   if (PP->getNumSuccessors() == 0) {
-    LLVM_DEBUG(dbgs() << "\tUnhandled terminator\n");
     return nullptr;
   }
 
   // A terminator with a single successor, we will continue at the beginning of
   // that one.
   if (PP->getNumSuccessors() == 1) {
-    LLVM_DEBUG(
-        dbgs() << "\tUnconditional terminator, continue with successor\n");
     return &PP->getSuccessor(0)->front();
   }
 
@@ -680,7 +660,6 @@ MustBeExecutedContextExplorer::getMustBeExecutedNextInstruction(
   if (const BasicBlock *JoinBB = findForwardJoinPoint(PP->getParent()))
     return &JoinBB->front();
 
-  LLVM_DEBUG(dbgs() << "\tNo join point found\n");
   return nullptr;
 }
 
@@ -691,13 +670,10 @@ MustBeExecutedContextExplorer::getMustBeExecutedPrevInstruction(
     return PP;
 
   bool IsFirst = !(PP->getPrevNode());
-  LLVM_DEBUG(dbgs() << "Find next instruction for " << *PP
-                    << (IsFirst ? " [IsFirst]" : "") << "\n");
 
   // If we explore only inside a given basic block we stop at the first
   // instruction.
   if (!ExploreInterBlock && IsFirst) {
-    LLVM_DEBUG(dbgs() << "\tReached block front in intra-block mode, done\n");
     return nullptr;
   }
 
@@ -708,8 +684,6 @@ MustBeExecutedContextExplorer::getMustBeExecutedPrevInstruction(
   // previous one.
   if (!IsFirst) {
     const Instruction *PrevPP = PP->getPrevNode();
-    LLVM_DEBUG(
-        dbgs() << "\tIntermediate instruction, continue with previous\n");
     // We did not enter a callee so we simply return the previous instruction.
     return PrevPP;
   }
@@ -721,7 +695,6 @@ MustBeExecutedContextExplorer::getMustBeExecutedPrevInstruction(
   if (const BasicBlock *JoinBB = findBackwardJoinPoint(PPBlock))
     return &JoinBB->back();
 
-  LLVM_DEBUG(dbgs() << "\tNo join point found\n");
   return nullptr;
 }
 

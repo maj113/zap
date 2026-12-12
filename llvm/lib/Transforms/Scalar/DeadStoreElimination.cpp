@@ -38,7 +38,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -76,8 +75,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Coroutines/CoroInstr.h"
@@ -94,25 +91,6 @@
 
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "dse"
-
-STATISTIC(NumRemainingStores, "Number of stores remaining after DSE");
-STATISTIC(NumRedundantStores, "Number of redundant stores deleted");
-STATISTIC(NumFastStores, "Number of stores deleted");
-STATISTIC(NumFastOther, "Number of other instrs removed");
-STATISTIC(NumCompletePartials, "Number of stores dead by later partials");
-STATISTIC(NumModifiedStores, "Number of stores modified");
-STATISTIC(NumCFGChecks, "Number of stores modified");
-STATISTIC(NumCFGTries, "Number of stores modified");
-STATISTIC(NumCFGSuccess, "Number of stores modified");
-STATISTIC(NumGetDomMemoryDefPassed,
-          "Number of times a valid candidate is returned from getDomMemoryDef");
-STATISTIC(NumDomMemDefChecks,
-          "Number iterations check for reads in getDomMemoryDef");
-
-DEBUG_COUNTER(MemorySSACounter, "dse-memoryssa",
-              "Controls which MemoryDefs are eliminated.");
 
 //===----------------------------------------------------------------------===//
 // Helper functions
@@ -260,10 +238,6 @@ static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
 
     // Insert our part of the overlap into the map.
     auto &IM = IOL[DeadI];
-    LLVM_DEBUG(dbgs() << "DSE: Partial overwrite: DeadLoc [" << DeadOff << ", "
-                      << int64_t(DeadOff + DeadSize) << ") KillingLoc ["
-                      << KillingOff << ", " << int64_t(KillingOff + KillingSize)
-                      << ")\n");
 
     // Make sure that we only insert non-overlapping intervals and combine
     // adjacent intervals. The intervals are stored in the map with the ending
@@ -300,11 +274,6 @@ static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
 
     ILI = IM.begin();
     if (ILI->second <= DeadOff && ILI->first >= int64_t(DeadOff + DeadSize)) {
-      LLVM_DEBUG(dbgs() << "DSE: Full overwrite from partials: DeadLoc ["
-                        << DeadOff << ", " << int64_t(DeadOff + DeadSize)
-                        << ") Composite KillingLoc [" << ILI->second << ", "
-                        << ILI->first << ")\n");
-      ++NumCompletePartials;
       return OW_Complete;
     }
   }
@@ -314,10 +283,6 @@ static OverwriteResult isPartialOverwrite(const ScalarOptions &Opts,
   if (Opts.enable_dse_partial_store_merging && KillingOff >= DeadOff &&
       int64_t(DeadOff + DeadSize) > KillingOff &&
       uint64_t(KillingOff - DeadOff) + KillingSize <= DeadSize) {
-    LLVM_DEBUG(dbgs() << "DSE: Partial overwrite a dead load [" << DeadOff
-                      << ", " << int64_t(DeadOff + DeadSize)
-                      << ") by a killing store [" << KillingOff << ", "
-                      << int64_t(KillingOff + KillingSize) << ")\n");
     // TODO: Maybe come up with a better name?
     return OW_PartialEarlierWithFullLater;
   }
@@ -621,11 +586,6 @@ static bool tryToShorten(Instruction *DeadI, int64_t &DeadStart,
       return false;
   }
 
-  LLVM_DEBUG(dbgs() << "DSE: Remove Dead Store:\n  OW "
-                    << (IsOverwriteEnd ? "END" : "BEGIN") << ": " << *DeadI
-                    << "\n  KILLER [" << ToRemoveStart << ", "
-                    << int64_t(ToRemoveStart + ToRemoveSize) << ")\n");
-
   DeadIntrinsic->setLength(NewSize);
   DeadIntrinsic->setDestAlignment(PrefAlign);
 
@@ -763,9 +723,6 @@ tryToMergePartialOverlappingStores(StoreInst *KillingI, StoreInst *DeadI,
   // Clear the bits we'll be replacing, then OR with the smaller
   // store, shifted appropriately.
   APInt Merged = (DeadValue & ~Mask) | (KillingValue << LShiftAmount);
-  LLVM_DEBUG(dbgs() << "DSE: Merge Stores:\n  Dead: " << *DeadI
-                    << "\n  Killing: " << *KillingI
-                    << "\n  Merged Value: " << Merged << '\n');
   return ConstantInt::get(DeadI->getValueOperand()->getType(), Merged);
 }
 
@@ -1468,16 +1425,12 @@ bool DSEState::isCompleteOverwrite(const MemoryLocation &DefLoc,
 
 bool DSEState::isWriteAtEndOfFunction(MemoryDef *Def,
                                       const MemoryLocation &DefLoc) {
-  LLVM_DEBUG(dbgs() << "  Check if def " << *Def << " ("
-                    << *Def->getMemoryInst()
-                    << ") is at the end the function \n");
   SmallVector<MemoryAccess *, 4> WorkList;
   SmallPtrSet<MemoryAccess *, 8> Visited;
 
   pushMemUses(Def, WorkList, Visited);
   for (unsigned I = 0; I < WorkList.size(); I++) {
     if (WorkList.size() >= Opts.dse_memoryssa_scanlimit) {
-      LLVM_DEBUG(dbgs() << "  ... hit exploration limit.\n");
       return false;
     }
 
@@ -1496,7 +1449,6 @@ bool DSEState::isWriteAtEndOfFunction(MemoryDef *Def,
     // of times this is called and/or caching it.
     Instruction *UseInst = cast<MemoryUseOrDef>(UseAccess)->getMemoryInst();
     if (isReadClobber(DefLoc, UseInst)) {
-      LLVM_DEBUG(dbgs() << "  ... hit read clobber " << *UseInst << ".\n");
       return false;
     }
 
@@ -1604,13 +1556,11 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     unsigned &ScanLimit, unsigned &WalkerStepLimit, bool IsMemTerm,
     unsigned &PartialLimit, bool IsInitializesAttrMemLoc) {
   if (ScanLimit == 0 || WalkerStepLimit == 0) {
-    LLVM_DEBUG(dbgs() << "\n    ...  hit scan limit\n");
     return std::nullopt;
   }
 
   MemoryAccess *Current = StartAccess;
   Instruction *KillingI = KillingDef->getMemoryInst();
-  LLVM_DEBUG(dbgs() << "  trying to get dominating access\n");
 
   // Only optimize defining access of KillingDef when directly starting at its
   // defining access. The defining access also must only access KillingLoc. At
@@ -1624,17 +1574,8 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
   // Find the next clobbering Mod access for DefLoc, starting at StartAccess.
   std::optional<MemoryLocation> CurrentLoc;
   for (;; Current = cast<MemoryDef>(Current)->getDefiningAccess()) {
-    LLVM_DEBUG({
-      dbgs() << "   visiting " << *Current;
-      if (!MSSA.isLiveOnEntryDef(Current) && isa<MemoryUseOrDef>(Current))
-        dbgs() << " (" << *cast<MemoryUseOrDef>(Current)->getMemoryInst()
-               << ")";
-      dbgs() << "\n";
-    });
-
     // Reached TOP.
     if (MSSA.isLiveOnEntryDef(Current)) {
-      LLVM_DEBUG(dbgs() << "   ...  found LiveOnEntryDef\n");
       if (CanOptimize && Current != KillingDef->getDefiningAccess())
         // The first clobbering def is... none.
         KillingDef->setOptimized(Current);
@@ -1647,7 +1588,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
                             ? Opts.dse_memoryssa_samebb_cost
                             : Opts.dse_memoryssa_otherbb_cost;
     if (WalkerStepLimit <= StepCost) {
-      LLVM_DEBUG(dbgs() << "   ...  hit walker step limit\n");
       return std::nullopt;
     }
     WalkerStepLimit -= StepCost;
@@ -1655,7 +1595,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // Return for MemoryPhis. They cannot be eliminated directly and the
     // caller is responsible for traversing them.
     if (isa<MemoryPhi>(Current)) {
-      LLVM_DEBUG(dbgs() << "   ...  found MemoryPhi\n");
       return Current;
     }
 
@@ -1672,14 +1611,12 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // Before we try to remove anything, check for any extra throwing
     // instructions that block us from DSEing
     if (mayThrowBetween(KillingI, CurrentI, KillingUndObj)) {
-      LLVM_DEBUG(dbgs() << "  ... skip, may throw!\n");
       return std::nullopt;
     }
 
     // Check for anything that looks like it will be a barrier to further
     // removal
     if (isDSEBarrier(KillingUndObj, CurrentI)) {
-      LLVM_DEBUG(dbgs() << "  ... skip, barrier\n");
       return std::nullopt;
     }
 
@@ -1697,7 +1634,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
                    isReadClobber(KillingLoc, UseOrDef->getMemoryInst());
           return false;
         })) {
-      LLVM_DEBUG(dbgs() << "   ...  found a read clobber\n");
       return std::nullopt;
     }
 
@@ -1713,7 +1649,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // candidates for which we can guarantee they always store to the same
     // memory location and not located in different loops.
     if (!isGuaranteedLoopIndependent(CurrentI, KillingI, *CurrentLoc)) {
-      LLVM_DEBUG(dbgs() << "  ... not guaranteed loop independent\n");
       CanOptimize = false;
       continue;
     }
@@ -1756,8 +1691,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
         // which are less likely to be removable in the end.
         if (PartialLimit <= 1) {
           WalkerStepLimit -= 1;
-          LLVM_DEBUG(dbgs() << "   ... reached partial limit ... continue with "
-                               "next access\n");
           continue;
         }
         PartialLimit -= 1;
@@ -1775,8 +1708,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
   MemoryAccess *MaybeDeadAccess = Current;
   MemoryLocation MaybeDeadLoc = *CurrentLoc;
   Instruction *MaybeDeadI = cast<MemoryDef>(MaybeDeadAccess)->getMemoryInst();
-  LLVM_DEBUG(dbgs() << "  Checking for reads of " << *MaybeDeadAccess << " ("
-                    << *MaybeDeadI << ")\n");
 
   SmallVector<MemoryAccess *, 32> WorkList;
   SmallPtrSet<MemoryAccess *, 32> Visited;
@@ -1786,54 +1717,42 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
   for (unsigned I = 0; I < WorkList.size(); I++) {
     MemoryAccess *UseAccess = WorkList[I];
 
-    LLVM_DEBUG(dbgs() << "   " << *UseAccess);
     // Bail out if the number of accesses to check exceeds the scan limit.
     if (ScanLimit < (WorkList.size() - I)) {
-      LLVM_DEBUG(dbgs() << "\n    ...  hit scan limit\n");
       return std::nullopt;
     }
     --ScanLimit;
-    NumDomMemDefChecks++;
 
     if (isa<MemoryPhi>(UseAccess)) {
       if (any_of(KillingDefs, [this, UseAccess](Instruction *KI) {
             return DT.properlyDominates(KI->getParent(), UseAccess->getBlock());
           })) {
-        LLVM_DEBUG(dbgs() << " ... skipping, dominated by killing block\n");
         continue;
       }
-      LLVM_DEBUG(dbgs() << "\n    ... adding PHI uses\n");
       pushMemUses(UseAccess, WorkList, Visited);
       continue;
     }
 
     Instruction *UseInst = cast<MemoryUseOrDef>(UseAccess)->getMemoryInst();
-    LLVM_DEBUG(dbgs() << " (" << *UseInst << ")\n");
 
     if (any_of(KillingDefs, [this, UseInst](Instruction *KI) {
           return DT.dominates(KI, UseInst);
         })) {
-      LLVM_DEBUG(dbgs() << " ... skipping, dominated by killing def\n");
       continue;
     }
 
     // A memory terminator kills all preceeding MemoryDefs and all succeeding
     // MemoryAccesses. We do not have to check it's users.
     if (isMemTerminator(MaybeDeadLoc, MaybeDeadI, UseInst)) {
-      LLVM_DEBUG(
-          dbgs()
-          << " ... skipping, memterminator invalidates following accesses\n");
       continue;
     }
 
     if (isNoopIntrinsic(cast<MemoryUseOrDef>(UseAccess)->getMemoryInst())) {
-      LLVM_DEBUG(dbgs() << "    ... adding uses of intrinsic\n");
       pushMemUses(UseAccess, WorkList, Visited);
       continue;
     }
 
     if (UseInst->mayThrow() && !isInvisibleToCallerOnUnwind(KillingUndObj)) {
-      LLVM_DEBUG(dbgs() << "  ... found throwing instruction\n");
       return std::nullopt;
     }
 
@@ -1849,7 +1768,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     }
 
     if (isReadClobber(MaybeDeadLoc, UseInst) && !IsKillingDefFromInitAttr) {
-      LLVM_DEBUG(dbgs() << "    ... found read clobber\n");
       return std::nullopt;
     }
 
@@ -1858,7 +1776,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // store kills itself.
     if (MaybeDeadAccess == UseAccess &&
         !isGuaranteedLoopInvariant(MaybeDeadLoc.Ptr)) {
-      LLVM_DEBUG(dbgs() << "    ... found not loop invariant self access\n");
       return std::nullopt;
     }
     // Otherwise, for the KillingDef and MaybeDeadAccess we only have to check
@@ -1866,7 +1783,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
     // TODO: It would probably be better to check for self-reads before
     // calling the function.
     if (KillingDef == UseAccess || MaybeDeadAccess == UseAccess) {
-      LLVM_DEBUG(dbgs() << "    ... skipping killing def/dom access\n");
       continue;
     }
 
@@ -1887,13 +1803,9 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
             PostOrderNumbers.find(MaybeDeadAccess->getBlock())->second) {
           if (!isInvisibleToCallerAfterRet(KillingUndObj, KillingLoc.Ptr,
                                            KillingLoc.Size)) {
-            LLVM_DEBUG(dbgs()
-                       << "    ... found killing def " << *UseInst << "\n");
             KillingDefs.insert(UseInst);
           }
         } else {
-          LLVM_DEBUG(dbgs()
-                     << "    ... found preceeding def " << *UseInst << "\n");
           return std::nullopt;
         }
       } else
@@ -1951,11 +1863,9 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
         WorkList.insert(R);
     }
 
-    NumCFGTries++;
     // Check if all paths starting from an exit node go through one of the
     // killing blocks before reaching MaybeDeadAccess.
     for (unsigned I = 0; I < WorkList.size(); I++) {
-      NumCFGChecks++;
       BasicBlock *Current = WorkList[I];
       if (KillingBlocks.count(Current))
         continue;
@@ -1972,7 +1882,6 @@ std::optional<MemoryAccess *> DSEState::getDomMemoryDef(
       if (WorkList.size() >= Opts.dse_memoryssa_path_check_limit)
         return std::nullopt;
     }
-    NumCFGSuccess++;
   }
 
   // No aliasing MemoryUses of MaybeDeadAccess found, MaybeDeadAccess is
@@ -1985,11 +1894,9 @@ void DSEState::deleteDeadInstruction(Instruction *SI,
   MemorySSAUpdater Updater(&MSSA);
   SmallVector<Instruction *, 32> NowDeadInsts;
   NowDeadInsts.push_back(SI);
-  --NumFastOther;
 
   while (!NowDeadInsts.empty()) {
     Instruction *DeadInst = NowDeadInsts.pop_back_val();
-    ++NumFastOther;
 
     // Try to preserve debug information attached to the dead instruction.
     salvageDebugInfo(*DeadInst);
@@ -2080,8 +1987,6 @@ bool DSEState::isDSEBarrier(const Value *KillingUndObj, Instruction *DeadI) {
 
 bool DSEState::eliminateDeadWritesAtEndOfFunction() {
   bool MadeChange = false;
-  LLVM_DEBUG(
-      dbgs() << "Trying to eliminate MemoryDefs at the end of the function\n");
   do {
     ShouldIterateEndOfFunctionDSE = false;
     for (MemoryDef *Def : llvm::reverse(MemDefs)) {
@@ -2091,8 +1996,6 @@ bool DSEState::eliminateDeadWritesAtEndOfFunction() {
       Instruction *DefI = Def->getMemoryInst();
       auto DefLoc = getLocForWrite(DefI);
       if (!DefLoc || !isRemovable(DefI)) {
-        LLVM_DEBUG(dbgs() << "  ... could not get location for write or "
-                             "instruction not removable.\n");
         continue;
       }
 
@@ -2107,10 +2010,7 @@ bool DSEState::eliminateDeadWritesAtEndOfFunction() {
 
       if (isWriteAtEndOfFunction(Def, *DefLoc)) {
         // See through pointer-to-pointer bitcasts
-        LLVM_DEBUG(dbgs() << "   ... MemoryDef is not accessed until the end "
-                             "of the function\n");
         deleteDeadInstruction(DefI);
-        ++NumFastStores;
         MadeChange = true;
       }
     }
@@ -2120,8 +2020,6 @@ bool DSEState::eliminateDeadWritesAtEndOfFunction() {
 
 bool DSEState::eliminateRedundantStoresViaDominatingConditions() {
   bool MadeChange = false;
-  LLVM_DEBUG(dbgs() << "Trying to eliminate MemoryDefs whose value being "
-                       "written is implied by a dominating condition\n");
 
   using ConditionInfo = std::pair<Value *, Value *>;
   using ScopedHTType = ScopedHashTable<ConditionInfo, Instruction *>;
@@ -2198,10 +2096,7 @@ bool DSEState::eliminateRedundantStoresViaDominatingConditions() {
         MemoryAccess *ClobberingAccess =
             MSSA.getSkipSelfWalker()->getClobberingMemoryAccess(&Def, BatchAA);
         if (MSSA.dominates(ClobberingAccess, LoadAccess)) {
-          LLVM_DEBUG(dbgs()
-                     << "Removing No-Op Store:\n  DEAD: " << *SI << '\n');
           deleteDeadInstruction(SI);
-          NumRedundantStores++;
           MadeChange = true;
         }
       }
@@ -2440,8 +2335,6 @@ bool DSEState::removePartiallyOverlappedStores(InstOverlapIntervalsTy &IOL) {
 
 bool DSEState::eliminateRedundantStoresOfExistingValues() {
   bool MadeChange = false;
-  LLVM_DEBUG(dbgs() << "Trying to eliminate MemoryDefs that write the "
-                       "already existing value\n");
   for (auto *Def : MemDefs) {
     if (SkipStores.contains(Def) || MSSA.isLiveOnEntryDef(Def))
       continue;
@@ -2488,10 +2381,7 @@ bool DSEState::eliminateRedundantStoresOfExistingValues() {
 
     if (!IsRedundantStore() || isReadClobber(*MaybeDefLoc, DefInst))
       continue;
-    LLVM_DEBUG(dbgs() << "DSE: Remove No-Op Store:\n  DEAD: " << *DefInst
-                      << '\n');
     deleteDeadInstruction(DefInst);
-    NumRedundantStores++;
     MadeChange = true;
   }
   return MadeChange;
@@ -2608,13 +2498,10 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
         KillingLocWrapper.DefByInitializesAttr);
 
     if (!MaybeDeadAccess) {
-      LLVM_DEBUG(dbgs() << "  finished walk\n");
       continue;
     }
     MemoryAccess *DeadAccess = *MaybeDeadAccess;
-    LLVM_DEBUG(dbgs() << " Checking if we can kill " << *DeadAccess);
     if (isa<MemoryPhi>(DeadAccess)) {
-      LLVM_DEBUG(dbgs() << "\n  ... adding incoming values to worklist\n");
       for (Value *V : cast<MemoryPhi>(DeadAccess)->incoming_values()) {
         MemoryAccess *IncomingAccess = cast<MemoryAccess>(V);
         BasicBlock *IncomingBlock = IncomingAccess->getBlock();
@@ -2642,20 +2529,12 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
     assert(DeadDefWrapper.DefinedLocations.size() == 1);
     MemoryLocationWrapper &DeadLocWrapper =
         DeadDefWrapper.DefinedLocations.front();
-    LLVM_DEBUG(dbgs() << " (" << *DeadLocWrapper.DefInst << ")\n");
     ToCheck.insert(DeadLocWrapper.MemDef->getDefiningAccess());
-    NumGetDomMemoryDefPassed++;
 
-    if (!DebugCounter::shouldExecute(MemorySSACounter))
-      continue;
     if (isMemTerminatorInst(KillingLocWrapper.DefInst)) {
       if (KillingLocWrapper.UnderlyingObject != DeadLocWrapper.UnderlyingObject)
         continue;
-      LLVM_DEBUG(dbgs() << "DSE: Remove Dead Store:\n  DEAD: "
-                        << *DeadLocWrapper.DefInst << "\n  KILLER: "
-                        << *KillingLocWrapper.DefInst << '\n');
       deleteDeadInstruction(DeadLocWrapper.DefInst, &Deleted);
-      ++NumFastStores;
       Changed = true;
     } else {
       // Check if DeadI overwrites KillingI.
@@ -2685,7 +2564,6 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
 
             // Update stored value of earlier store to merged constant.
             DeadSI->setOperand(0, Merged);
-            ++NumModifiedStores;
             Changed = true;
             DeletedKillingLoc = true;
 
@@ -2700,11 +2578,7 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
         }
       }
       if (OR == OW_Complete) {
-        LLVM_DEBUG(dbgs() << "DSE: Remove Dead Store:\n  DEAD: "
-                          << *DeadLocWrapper.DefInst << "\n  KILLER: "
-                          << *KillingLocWrapper.DefInst << '\n');
         deleteDeadInstruction(DeadLocWrapper.DefInst, &Deleted);
-        ++NumFastStores;
         Changed = true;
       }
     }
@@ -2718,26 +2592,18 @@ DSEState::eliminateDeadDefs(const MemoryLocationWrapper &KillingLocWrapper) {
 
 bool DSEState::eliminateDeadDefs(const MemoryDefWrapper &KillingDefWrapper) {
   if (KillingDefWrapper.DefinedLocations.empty()) {
-    LLVM_DEBUG(dbgs() << "Failed to find analyzable write location for "
-                      << *KillingDefWrapper.DefInst << "\n");
     return false;
   }
 
   bool MadeChange = false;
   for (auto &KillingLocWrapper : KillingDefWrapper.DefinedLocations) {
-    LLVM_DEBUG(dbgs() << "Trying to eliminate MemoryDefs killed by "
-                      << *KillingLocWrapper.MemDef << " ("
-                      << *KillingLocWrapper.DefInst << ")\n");
     auto [Changed, DeletedKillingLoc] = eliminateDeadDefs(KillingLocWrapper);
     MadeChange |= Changed;
 
     // Check if the store is a no-op.
     if (!DeletedKillingLoc && storeIsNoop(KillingLocWrapper.MemDef,
                                           KillingLocWrapper.UnderlyingObject)) {
-      LLVM_DEBUG(dbgs() << "DSE: Remove No-Op Store:\n  DEAD: "
-                        << *KillingLocWrapper.DefInst << '\n');
       deleteDeadInstruction(KillingLocWrapper.DefInst);
-      NumRedundantStores++;
       MadeChange = true;
       continue;
     }
@@ -2745,8 +2611,6 @@ bool DSEState::eliminateDeadDefs(const MemoryDefWrapper &KillingDefWrapper) {
     if (!DeletedKillingLoc &&
         tryFoldIntoCalloc(KillingLocWrapper.MemDef,
                           KillingLocWrapper.UnderlyingObject)) {
-      LLVM_DEBUG(dbgs() << "DSE: Remove memset after forming calloc:\n"
-                        << "  DEAD: " << *KillingLocWrapper.DefInst << '\n');
       deleteDeadInstruction(KillingLocWrapper.DefInst);
       MadeChange = true;
       continue;
@@ -2804,12 +2668,6 @@ PreservedAnalyses DSEPass::run(Function &F, FunctionAnalysisManager &AM) {
 
   bool Changed = eliminateDeadStores(F, AA, MSSA, DT, PDT, TLI, CI);
 
-#ifdef LLVM_ENABLE_STATS
-  if (AreStatisticsEnabled())
-    for (auto &I : instructions(F))
-      NumRemainingStores += isa<StoreInst>(&I);
-#endif
-
   if (!Changed)
     return PreservedAnalyses::all();
 
@@ -2844,12 +2702,6 @@ public:
     CycleInfo &CI = getAnalysis<CycleInfoWrapperPass>().getResult();
 
     bool Changed = eliminateDeadStores(F, AA, MSSA, DT, PDT, TLI, CI);
-
-#ifdef LLVM_ENABLE_STATS
-    if (AreStatisticsEnabled())
-      for (auto &I : instructions(F))
-        NumRemainingStores += isa<StoreInst>(&I);
-#endif
 
     return Changed;
   }

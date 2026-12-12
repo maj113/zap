@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/FunctionSpecialization.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/InlineCost.h"
@@ -22,10 +21,6 @@
 #include "llvm/Transforms/Utils/SizeOpts.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "function-specialization"
-
-STATISTIC(NumSpecsCreated, "Number of specializations created");
 
 namespace llvm {
 
@@ -129,8 +124,6 @@ Cost InstCostVisitor::estimateBasicBlocks(
 
       Cost C = TTI.getInstructionCost(&I, TargetTransformInfo::TCK_CodeSize);
 
-      LLVM_DEBUG(dbgs() << "FnSpecialization:     CodeSize " << C
-                        << " for user " << I << "\n");
       CodeSize += C;
     }
 
@@ -164,16 +157,12 @@ Cost InstCostVisitor::getCodeSizeSavingsFromPendingPHIs() {
 
 /// Compute the codesize savings for replacing argument \p A with constant \p C.
 Cost InstCostVisitor::getCodeSizeSavingsForArg(Argument *A, Constant *C) {
-  LLVM_DEBUG(dbgs() << "FnSpecialization: Analysing bonus for constant: "
-                    << C->getNameOrAsOperand() << "\n");
   Cost CodeSize;
   for (auto *U : A->users())
     if (auto *UI = dyn_cast<Instruction>(U))
       if (isBlockExecutable(UI->getParent()))
         CodeSize += getCodeSizeSavingsForUser(UI, A, C);
 
-  LLVM_DEBUG(dbgs() << "FnSpecialization:   Accumulated bonus {CodeSize = "
-                    << CodeSize << "} for argument " << *A << "\n");
   return CodeSize;
 }
 
@@ -203,9 +192,6 @@ Cost InstCostVisitor::getLatencySavingsForKnownConstants() {
 
     Cost Latency =
         Weight * TTI.getInstructionCost(I, TargetTransformInfo::TCK_Latency);
-
-    LLVM_DEBUG(dbgs() << "FnSpecialization:     {Latency = " << Latency
-                      << "} for instruction " << *I << "\n");
 
     TotalLatency += Latency;
   }
@@ -240,9 +226,6 @@ Cost InstCostVisitor::getCodeSizeSavingsForUser(Instruction *User, Value *Use,
   KnownConstants.insert({User, C});
 
   CodeSize += TTI.getInstructionCost(User, TargetTransformInfo::TCK_CodeSize);
-
-  LLVM_DEBUG(dbgs() << "FnSpecialization:     {CodeSize = " << CodeSize
-                    << "} for user " << *User << "\n");
 
   for (auto *U : User->users())
     if (auto *UI = dyn_cast<Instruction>(U))
@@ -640,10 +623,6 @@ template <> struct llvm::DenseMapInfo<SpecSig> {
 };
 
 FunctionSpecializer::~FunctionSpecializer() {
-  LLVM_DEBUG(
-    if (NumSpecsCreated > 0)
-      dbgs() << "FnSpecialization: Created " << NumSpecsCreated
-             << " specializations in module " << M.getName() << "\n");
   // Eliminate dead code.
   removeDeadFunctions();
   cleanUpSSA();
@@ -709,16 +688,10 @@ bool FunctionSpecializer::run() {
     // It is safe to down cast from int64_t, NumInsts is always positive.
     unsigned FuncSize = static_cast<unsigned>(Sz);
 
-    LLVM_DEBUG(dbgs() << "FnSpecialization: Specialization cost for "
-                      << F.getName() << " is " << FuncSize << "\n");
-
     if (Inserted && Metrics.isRecursive)
       promoteConstantStackValues(&F);
 
     if (!findSpecializations(&F, FuncSize, AllSpecs, SM)) {
-      LLVM_DEBUG(
-          dbgs() << "FnSpecialization: No possible specializations found for "
-                 << F.getName() << "\n");
       continue;
     }
 
@@ -726,9 +699,6 @@ bool FunctionSpecializer::run() {
   }
 
   if (!NumCandidates) {
-    LLVM_DEBUG(
-        dbgs()
-        << "FnSpecialization: No possible specializations found in module\n");
     return false;
   }
 
@@ -745,11 +715,6 @@ bool FunctionSpecializer::run() {
   SmallVector<unsigned> BestSpecs(NSpecs + 1);
   std::iota(BestSpecs.begin(), BestSpecs.begin() + NSpecs, 0);
   if (AllSpecs.size() > NSpecs) {
-    LLVM_DEBUG(dbgs() << "FnSpecialization: Number of candidates exceed "
-                      << "the maximum number of clones threshold.\n"
-                      << "FnSpecialization: Specializing the "
-                      << NSpecs
-                      << " most profitable candidates.\n");
     std::make_heap(BestSpecs.begin(), BestSpecs.begin() + NSpecs, CompareScore);
     for (unsigned I = NSpecs, N = AllSpecs.size(); I < N; ++I) {
       BestSpecs[NSpecs] = I;
@@ -757,18 +722,6 @@ bool FunctionSpecializer::run() {
       std::pop_heap(BestSpecs.begin(), BestSpecs.end(), CompareScore);
     }
   }
-
-  LLVM_DEBUG(dbgs() << "FnSpecialization: List of specializations \n";
-             for (unsigned I = 0; I < NSpecs; ++I) {
-               const Spec &S = AllSpecs[BestSpecs[I]];
-               dbgs() << "FnSpecialization: Function " << S.F->getName()
-                      << " , score " << S.Score << "\n";
-               for (const ArgInfo &Arg : S.Sig.Args)
-                 dbgs() << "FnSpecialization:   FormalArg = "
-                        << Arg.Formal->getNameOrAsOperand()
-                        << ", ActualArg = " << Arg.Actual->getNameOrAsOperand()
-                        << "\n";
-             });
 
   // Create the chosen specializations.
   SmallPtrSet<Function *, 8> OriginalFuncs;
@@ -785,8 +738,6 @@ bool FunctionSpecializer::run() {
     // Update the known call sites to call the clone.
     for (CallBase *Call : S.CallSites) {
       Function *Clone = S.Clone;
-      LLVM_DEBUG(dbgs() << "FnSpecialization: Redirecting " << *Call
-                        << " to call " << Clone->getName() << "\n");
       Call->setCalledFunction(S.Clone);
       auto &BFI = GetBFI(*Call->getFunction());
       std::optional<uint64_t> Count =
@@ -804,7 +755,6 @@ bool FunctionSpecializer::run() {
             } else {
               // This should generally not happen as that would mean there are
               // more computed calls to the function than what was recorded.
-              LLVM_DEBUG(S.F->setEntryCount(0));
             }
           }
         }
@@ -861,8 +811,6 @@ bool FunctionSpecializer::run() {
 
 void FunctionSpecializer::removeDeadFunctions() {
   for (Function *F : DeadFunctions) {
-    LLVM_DEBUG(dbgs() << "FnSpecialization: Removing dead function "
-                      << F->getName() << "\n");
     if (FAM)
       FAM->clear(*F, F->getName());
 
@@ -933,9 +881,6 @@ bool FunctionSpecializer::findSpecializations(Function *F, unsigned FuncSize,
       Constant *C = getCandidateConstant(CS.getArgOperand(A->getArgNo()));
       if (!C)
         continue;
-      LLVM_DEBUG(dbgs() << "FnSpecialization: Found interesting argument "
-                        << A->getName() << " : " << C->getNameOrAsOperand()
-                        << "\n");
       S.Args.push_back({A, C});
     }
 
@@ -973,18 +918,9 @@ bool FunctionSpecializer::findSpecializations(Function *F, unsigned FuncSize,
         if (ForceSpecialization)
           return true;
 
-        LLVM_DEBUG(
-            dbgs() << "FnSpecialization: Specialization bonus {Inlining = "
-                   << Score << " (" << (Score * 100 / FuncSize) << "%)}\n");
-
         // Minimum inlining bonus.
         if (Score > MinInliningBonus * FuncSize / 100)
           return true;
-
-        LLVM_DEBUG(
-            dbgs() << "FnSpecialization: Specialization bonus {CodeSize = "
-                   << CodeSizeSavings << " ("
-                   << (CodeSizeSavings * 100 / FuncSize) << "%)}\n");
 
         // Minimum codesize savings.
         if (CodeSizeSavings < MinCodeSizeSavings * FuncSize / 100)
@@ -993,11 +929,6 @@ bool FunctionSpecializer::findSpecializations(Function *F, unsigned FuncSize,
         // Lazily compute the Latency, to avoid unnecessarily computing BFI.
         unsigned LatencySavings =
             getCostValue(Visitor.getLatencySavingsForKnownConstants());
-
-        LLVM_DEBUG(
-            dbgs() << "FnSpecialization: Specialization bonus {Latency = "
-                   << LatencySavings << " ("
-                   << (LatencySavings * 100 / FuncSize) << "%)}\n");
 
         // Minimum latency savings.
         if (LatencySavings < MinLatencySavings * FuncSize / 100)
@@ -1058,8 +989,6 @@ bool FunctionSpecializer::isCandidateFunction(Function *F) {
   if (F->hasFnAttribute(Attribute::AlwaysInline))
     return false;
 
-  LLVM_DEBUG(dbgs() << "FnSpecialization: Try function: " << F->getName()
-                    << "\n");
   return true;
 }
 
@@ -1084,7 +1013,6 @@ Function *FunctionSpecializer::createSpecialization(Function *F,
 
   // Mark all the specialized functions
   Specializations.insert(Clone);
-  ++NumSpecsCreated;
 
   return Clone;
 }
@@ -1135,9 +1063,6 @@ unsigned FunctionSpecializer::getInliningBonus(Argument *A, Constant *C) {
       InliningBonus += Params.DefaultThreshold;
     else if (IC.isVariable() && IC.getCostDelta() > 0)
       InliningBonus += IC.getCostDelta();
-
-    LLVM_DEBUG(dbgs() << "FnSpecialization:   Inlining bonus " << InliningBonus
-                      << " for user " << *U << "\n");
   }
 
   return InliningBonus > 0 ? static_cast<unsigned>(InliningBonus) : 0;
@@ -1171,14 +1096,6 @@ bool FunctionSpecializer::isArgumentInteresting(Argument *A) {
     ? any_of(Solver.getStructLatticeValueFor(A), SCCPSolver::isOverdefined)
     : SCCPSolver::isOverdefined(Solver.getLatticeValueFor(A));
 
-  LLVM_DEBUG(
-    if (IsOverdefined)
-      dbgs() << "FnSpecialization: Found interesting parameter "
-             << A->getNameOrAsOperand() << "\n";
-    else
-      dbgs() << "FnSpecialization: Nothing to do, parameter "
-             << A->getNameOrAsOperand() << " is already constant\n";
-  );
   return IsOverdefined;
 }
 
@@ -1234,8 +1151,6 @@ void FunctionSpecializer::updateCallSites(Function *F, const Spec *Begin,
     }
 
     if (BestSpec) {
-      LLVM_DEBUG(dbgs() << "FnSpecialization: Redirecting " << *CS
-                        << " to call " << BestSpec->Clone->getName() << "\n");
       CS->setCalledFunction(BestSpec->Clone);
       ShouldDecrementCount = true;
     }

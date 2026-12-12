@@ -30,8 +30,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "block-freq"
-
 StringRef llvm::getViewBlockFreqFuncName(const LLVMContext &C) {
   return getAnalysisOptions(C).view_bfi_func_name;
 }

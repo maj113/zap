@@ -16,7 +16,6 @@
 #include "llvm/Transforms/Scalar/LoopSimplifyCFG.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopIterator.h"
@@ -32,15 +31,6 @@
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include <optional>
 using namespace llvm;
-
-#define DEBUG_TYPE "loop-simplifycfg"
-
-STATISTIC(NumTerminatorsFolded,
-          "Number of terminators folded to unconditional branches");
-STATISTIC(NumLoopBlocksDeleted,
-          "Number of loop blocks deleted");
-STATISTIC(NumLoopExitsDeleted,
-          "Number of loop exiting edges deleted");
 
 /// If \p BB is a switch or a conditional branch, but only one of its successors
 /// can be reached from this block in runtime, return this successor. Otherwise,
@@ -386,7 +376,6 @@ private:
       assert(DummyIdx != 0 && "Too many dead exits!");
       DummySwitch->addCase(Builder.getInt32(DummyIdx++), BB);
       DTUpdates.push_back({DominatorTree::Insert, Preheader, BB});
-      ++NumLoopExitsDeleted;
     }
     // We don't really need to add branch weights to DummySwitch, because all
     // but one branches are just a temporary artifact - see the comment on top
@@ -480,8 +469,6 @@ private:
     for (auto *BB : DeadLoopBlocks) {
       assert(BB != L.getHeader() &&
              "Header of the current loop cannot be dead!");
-      LLVM_DEBUG(dbgs() << "Deleting dead loop block " << BB->getName()
-                        << "\n");
       LI.removeBlock(BB);
     }
 
@@ -490,8 +477,6 @@ private:
     DTUpdates.clear();
     for (auto *BB : DeadLoopBlocks)
       DTU.deleteBB(BB);
-
-    NumLoopBlocksDeleted += DeadLoopBlocks.size();
   }
 
   /// Constant-fold terminators of blocks accumulated in FoldCandidates into the
@@ -501,10 +486,6 @@ private:
       assert(LI.getLoopFor(BB) == &L && "Should be a loop block!");
       BasicBlock *TheOnlySucc = getOnlyLiveSuccessor(BB);
       assert(TheOnlySucc && "Should have one live successor!");
-
-      LLVM_DEBUG(dbgs() << "Replacing terminator of " << BB->getName()
-                        << " with an unconditional branch to the block "
-                        << TheOnlySucc->getName() << "\n");
 
       SmallPtrSet<BasicBlock *, 2> DeadSuccessors;
       // Remove all BB's successors except for the live one.
@@ -538,8 +519,6 @@ private:
 
       for (auto *DeadSucc : DeadSuccessors)
         DTUpdates.push_back({DominatorTree::Delete, BB, DeadSucc});
-
-      ++NumTerminatorsFolded;
     }
   }
 
@@ -558,34 +537,21 @@ public:
     BasicBlock *Header = L.getHeader();
     (void)Header;
 
-    LLVM_DEBUG(dbgs() << "In function " << Header->getParent()->getName()
-                      << ": ");
-
     if (HasIrreducibleCFG) {
-      LLVM_DEBUG(dbgs() << "Loops with irreducible CFG are not supported!\n");
       return false;
     }
 
     if (HasIndirectEntry) {
-      LLVM_DEBUG(dbgs() << "Loops which can be entered indirectly are not"
-                           " supported!\n");
       return false;
     }
 
     // Nothing to constant-fold.
     if (FoldCandidates.empty()) {
-      LLVM_DEBUG(
-          dbgs() << "No constant terminator folding candidates found in loop "
-                 << Header->getName() << "\n");
       return false;
     }
 
     // TODO: Support deletion of the current loop.
     if (DeleteCurrentLoop) {
-      LLVM_DEBUG(
-          dbgs()
-          << "Give up constant terminator folding in loop " << Header->getName()
-          << ": we don't currently support deletion of the current loop.\n");
       return false;
     }
 
@@ -593,11 +559,6 @@ public:
     // folding.
     if (BlocksInLoopAfterFolding.size() + DeadLoopBlocks.size() !=
         L.getNumBlocks()) {
-      LLVM_DEBUG(
-          dbgs() << "Give up constant terminator folding in loop "
-                 << Header->getName() << ": we don't currently"
-                    " support blocks that are not dead, but will stop "
-                    "being a part of the loop after constant-folding.\n");
       return false;
     }
 
@@ -607,18 +568,11 @@ public:
     if (!DeadExitBlocks.empty() && !L.isLCSSAForm(DT, /*IgnoreTokens*/ false)) {
       assert(L.isLCSSAForm(DT, /*IgnoreTokens*/ true) &&
              "LCSSA broken not by tokens?");
-      LLVM_DEBUG(dbgs() << "Give up constant terminator folding in loop "
-                        << Header->getName()
-                        << ": tokens uses potentially break LCSSA form.\n");
       return false;
     }
 
     SE.forgetTopmostLoop(&L);
     // Dump analysis results.
-    LLVM_DEBUG(dump());
-
-    LLVM_DEBUG(dbgs() << "Constant-folding " << FoldCandidates.size()
-                      << " terminators in loop " << Header->getName() << "\n");
 
     if (!DeadLoopBlocks.empty())
       SE.forgetBlockAndLoopDispositions();
@@ -628,8 +582,6 @@ public:
     foldTerminators();
 
     if (!DeadLoopBlocks.empty()) {
-      LLVM_DEBUG(dbgs() << "Deleting " << DeadLoopBlocks.size()
-                    << " dead blocks in loop " << Header->getName() << "\n");
       deleteDeadLoopBlocks();
     } else {
       // If we didn't do updates inside deleteDeadLoopBlocks, do them here.

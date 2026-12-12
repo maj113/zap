@@ -40,7 +40,6 @@
 #include "ScalarOptions.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PriorityWorklist.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AliasSetTracker.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -77,7 +76,6 @@
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/PredIteratorCache.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
@@ -94,27 +92,6 @@ class LPMUpdater;
 } // namespace llvm
 
 #define DEBUG_TYPE "licm"
-
-STATISTIC(NumSunk, "Number of instructions sunk out of loop");
-STATISTIC(NumHoisted, "Number of instructions hoisted out of loop");
-STATISTIC(NumMovedLoads, "Number of load insts hoisted or sunk");
-STATISTIC(NumMovedCalls, "Number of call insts hoisted or sunk");
-STATISTIC(NumPromotionCandidates, "Number of promotion candidates");
-STATISTIC(NumLoadPromoted, "Number of load-only promotions");
-STATISTIC(NumLoadStorePromoted, "Number of load and store promotions");
-STATISTIC(NumMinMaxHoisted,
-          "Number of min/max expressions hoisted out of the loop");
-STATISTIC(NumGEPsHoisted,
-          "Number of geps reassociated and hoisted out of the loop");
-STATISTIC(NumAddSubHoisted, "Number of add/subtract expressions reassociated "
-                            "and hoisted out of the loop");
-STATISTIC(NumFPAssociationsHoisted, "Number of invariant FP expressions "
-                                    "reassociated and hoisted out of the loop");
-STATISTIC(NumIntAssociationsHoisted,
-          "Number of invariant int expressions "
-          "reassociated and hoisted out of the loop");
-STATISTIC(NumBOAssociationsHoisted, "Number of invariant BinaryOp expressions "
-                                    "reassociated and hoisted out of the loop");
 
 unsigned
 llvm::getLicmMssaOptCap(const cl::LibraryOptionsContext &LibraryOptions) {
@@ -207,9 +184,6 @@ struct LegacyLICMPass : public LoopPass {
   bool runOnLoop(Loop *L, LPPassManager &LPM) override {
     if (skipLoop(L))
       return false;
-
-    LLVM_DEBUG(dbgs() << "Perform LICM on Loop with header at block "
-                      << L->getHeader()->getNameOrAsOperand() << "\n");
 
     Function *F = L->getHeader()->getParent();
 
@@ -551,7 +525,6 @@ bool llvm::sinkRegion(DomTreeNode *N, const LICMDependencies &Deps,
       // The instruction is not used in the loop if it is dead.  In this case,
       // we just delete it instead of sinking it.
       if (isInstructionTriviallyDead(&I, &Deps.TLI)) {
-        LLVM_DEBUG(dbgs() << "LICM deleting dead inst: " << I << '\n');
         salvageKnowledge(&I);
         salvageDebugInfo(I);
         ++II;
@@ -1314,7 +1287,6 @@ static void splitPredecessorsOfLoopExit(PHINode *PN, DominatorTree *DT,
 static bool sink(Instruction &I, const LICMDependencies &Deps,
                  const Loop *CurLoop) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "LICM sinking instruction: " << I << "\n");
 
   // Iterate over users to be ready for actual sinking. Replace users via
   // unreachable blocks with undef and make all user PHIs trivially replaceable.
@@ -1372,11 +1344,6 @@ static bool sink(Instruction &I, const LICMDependencies &Deps,
     return OptimizationRemark(DEBUG_TYPE, "InstSunk", &I)
            << "sinking " << ore::NV("Inst", &I);
   });
-  if (isa<LoadInst>(I))
-    ++NumMovedLoads;
-  else if (isa<CallInst>(I))
-    ++NumMovedCalls;
-  ++NumSunk;
 
 #ifndef NDEBUG
   SmallVector<BasicBlock *, 32> ExitBlocks;
@@ -1422,8 +1389,6 @@ static void hoist(Instruction &I, const DominatorTree *DT, const Loop *CurLoop,
                   BasicBlock *Dest, ICFLoopSafetyInfo *SafetyInfo,
                   MemorySSAUpdater &MSSAU, ScalarEvolution *SE,
                   OptimizationRemarkEmitter *ORE) {
-  LLVM_DEBUG(dbgs() << "LICM hoisting to " << Dest->getNameOrAsOperand() << ": "
-                    << I << "\n");
   ORE->emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "Hoisted", &I) << "hoisting "
                                                          << ore::NV("Inst", &I);
@@ -1454,12 +1419,6 @@ static void hoist(Instruction &I, const DominatorTree *DT, const Loop *CurLoop,
                           MSSAU, SE);
 
   I.updateLocationAfterHoist();
-
-  if (isa<LoadInst>(I))
-    ++NumMovedLoads;
-  else if (isa<CallInst>(I))
-    ++NumMovedCalls;
-  ++NumHoisted;
 }
 
 /// Only sink or hoist an instruction if it is not a trapping instruction,
@@ -1660,13 +1619,6 @@ bool llvm::promoteLoopAccessesToScalars(
   // Verify inputs.
   assert(CurLoop != nullptr &&
          "Unexpected Input to promoteLoopAccessesToScalars");
-
-  LLVM_DEBUG({
-    dbgs() << "Trying to promote set of must-aliased pointers:\n";
-    for (Value *Ptr : PointerMustAliases)
-      dbgs() << "  " << *Ptr << "\n";
-  });
-  ++NumPromotionCandidates;
 
   Value *SomePtr = *PointerMustAliases.begin();
   BasicBlock *Preheader = CurLoop->getLoopPreheader();
@@ -1870,7 +1822,6 @@ bool llvm::promoteLoopAccessesToScalars(
 
   // If we couldn't prove we can hoist the load, bail.
   if (!DereferenceableInPH) {
-    LLVM_DEBUG(dbgs() << "Not promoting: Not dereferenceable in preheader\n");
     return false;
   }
 
@@ -1899,15 +1850,6 @@ bool llvm::promoteLoopAccessesToScalars(
     return false;
 
   // Lets do the promotion!
-  if (StoreSafety == StoreSafe) {
-    LLVM_DEBUG(dbgs() << "LICM: Promoting load/store of the value: " << *SomePtr
-                      << '\n');
-    ++NumLoadStorePromoted;
-  } else {
-    LLVM_DEBUG(dbgs() << "LICM: Promoting load of the value: " << *SomePtr
-                      << '\n');
-    ++NumLoadPromoted;
-  }
 
   Deps.ORE->emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "PromoteLoopAccessesToScalar",
@@ -2824,44 +2766,29 @@ static bool hoistArithmetics(const ScalarOptions &Opts, Instruction &I, Loop &L,
   // into (x < min(INV1, INV2)), and hoisting the invariant part of this
   // expression out of the loop.
   if (hoistMinMax(I, L, Deps)) {
-    ++NumHoisted;
-    ++NumMinMaxHoisted;
     return true;
   }
 
   // Try to hoist GEPs by reassociation.
   if (hoistGEP(I, L, Deps)) {
-    ++NumHoisted;
-    ++NumGEPsHoisted;
     return true;
   }
 
   // Try to hoist add/sub's by reassociation.
   if (hoistAddSub(I, L, Deps)) {
-    ++NumHoisted;
-    ++NumAddSubHoisted;
     return true;
   }
 
   bool IsInt = I.getType()->isIntOrIntVectorTy();
   if (hoistMulAddAssociation(Opts, I, L, Deps)) {
-    ++NumHoisted;
-    if (IsInt)
-      ++NumIntAssociationsHoisted;
-    else
-      ++NumFPAssociationsHoisted;
     return true;
   }
 
   if (hoistBOAssociation(I, L, Deps)) {
-    ++NumHoisted;
-    ++NumBOAssociationsHoisted;
     return true;
   }
 
   if (hoistSubAddAssociation(I, L, Deps)) {
-    ++NumHoisted;
-    ++NumBOAssociationsHoisted;
     return true;
   }
 
