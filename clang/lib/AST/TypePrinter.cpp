@@ -977,8 +977,6 @@ StringRef clang::getParameterABISpelling(ParameterABI ABI) {
     return "swift_context";
   case ParameterABI::SwiftAsyncContext:
     return "swift_async_context";
-  case ParameterABI::SwiftErrorResult:
-    return "swift_error_result";
   case ParameterABI::SwiftIndirectResult:
     return "swift_indirect_result";
   case ParameterABI::HLSLOut:

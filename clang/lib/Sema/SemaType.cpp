@@ -2697,17 +2697,11 @@ static void checkExtParameterInfos(Sema &S, ArrayRef<QualType> paramTypes,
 
   bool emittedError = false;
   auto actualCC = EPI.ExtInfo.getCC();
-  enum class RequiredCC { OnlySwift, SwiftOrSwiftAsync };
-  auto checkCompatible = [&](unsigned paramIndex, RequiredCC required) {
-    bool isCompatible =
-        (required == RequiredCC::OnlySwift)
-            ? (actualCC == CC_Swift)
-            : (actualCC == CC_Swift || actualCC == CC_SwiftAsync);
-    if (isCompatible || emittedError)
+  auto checkCompatible = [&](unsigned paramIndex) {
+    if (actualCC == CC_Swift || actualCC == CC_SwiftAsync || emittedError)
       return;
     S.Diag(getParamLoc(paramIndex), diag::err_swift_param_attr_not_swiftcall)
-        << getParameterABISpelling(EPI.ExtParameterInfos[paramIndex].getABI())
-        << (required == RequiredCC::OnlySwift);
+        << getParameterABISpelling(EPI.ExtParameterInfos[paramIndex].getABI());
     emittedError = true;
   };
   for (size_t paramIndex = 0, numParams = paramTypes.size();
@@ -2722,7 +2716,7 @@ static void checkExtParameterInfos(Sema &S, ArrayRef<QualType> paramTypes,
     // swift_indirect_result parameters must be a prefix of the function
     // arguments.
     case ParameterABI::SwiftIndirectResult:
-      checkCompatible(paramIndex, RequiredCC::SwiftOrSwiftAsync);
+      checkCompatible(paramIndex);
       if (paramIndex != 0 &&
           EPI.ExtParameterInfos[paramIndex - 1].getABI()
             != ParameterABI::SwiftIndirectResult) {
@@ -2732,22 +2726,11 @@ static void checkExtParameterInfos(Sema &S, ArrayRef<QualType> paramTypes,
       continue;
 
     case ParameterABI::SwiftContext:
-      checkCompatible(paramIndex, RequiredCC::SwiftOrSwiftAsync);
+      checkCompatible(paramIndex);
       continue;
 
     // SwiftAsyncContext is not limited to swiftasynccall functions.
     case ParameterABI::SwiftAsyncContext:
-      continue;
-
-    // swift_error parameters must be preceded by a swift_context parameter.
-    case ParameterABI::SwiftErrorResult:
-      checkCompatible(paramIndex, RequiredCC::OnlySwift);
-      if (paramIndex == 0 ||
-          EPI.ExtParameterInfos[paramIndex - 1].getABI() !=
-              ParameterABI::SwiftContext) {
-        S.Diag(getParamLoc(paramIndex),
-               diag::err_swift_error_result_not_after_swift_context);
-      }
       continue;
     }
     llvm_unreachable("bad ABI kind");

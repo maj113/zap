@@ -8106,9 +8106,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_SwiftAsyncContext:
     S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftAsyncContext);
     break;
-  case ParsedAttr::AT_SwiftErrorResult:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftErrorResult);
-    break;
   case ParsedAttr::AT_SwiftIndirectResult:
     S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftIndirectResult);
     break;
