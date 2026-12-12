@@ -100,13 +100,6 @@ llvm::raw_fd_ostream Ctx::openAuxiliaryFile(llvm::StringRef filename,
   using namespace llvm::sys::fs;
   OpenFlags flags =
       auxiliaryFiles.insert(filename).second ? OF_None : OF_Append;
-  if (e.disableOutput && filename == "-") {
-#ifdef _WIN32
-    filename = "NUL";
-#else
-    filename = "/dev/null";
-#endif
-  }
   return {filename, ec, flags};
 }
 
@@ -125,12 +118,12 @@ static void initContext(Ctx &ctx, LinkerScript &script, StringRef arg0) {
 namespace lld {
 namespace elf {
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
-          llvm::raw_ostream &stderrOS, bool exitEarly, bool disableOutput) {
-  // This driver-specific context will be freed later by unsafeLldMain().
+          llvm::raw_ostream &stderrOS) {
+  // The context is never freed: the process exits through exitLld().
   auto *context = new Ctx;
   Ctx &ctx = *context;
   LinkerScript script(ctx);
-  ctx.e.initialize(stdoutOS, stderrOS, exitEarly, disableOutput);
+  ctx.e.initialize(stdoutOS, stderrOS);
   initContext(ctx, script, args[0]);
 
   ctx.driver.linkerMain(args);
@@ -2862,8 +2855,7 @@ template <class ELFT>
 static void linkDynamicDebug(Ctx &ctx, ArrayRef<WrappedSymbol> wrapped) {
   Ctx dctx;
   LinkerScript script(dctx);
-  dctx.e.initialize(ctx.e.outs(), ctx.e.errs(), ctx.e.exitEarly,
-                    ctx.e.disableOutput);
+  dctx.e.initialize(ctx.e.outs(), ctx.e.errs());
   initContext(dctx, script, ctx.arg.progName);
   dctx.inDynDbgLink = true;
   dctx.dynDbgRelocatable = !ctx.arg.relocatable;

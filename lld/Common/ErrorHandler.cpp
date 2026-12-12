@@ -12,7 +12,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
-#include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
@@ -28,19 +27,11 @@ static StringRef getSeparator(const Twine &msg) {
   return "";
 }
 
-ErrorHandler::~ErrorHandler() {
-  if (cleanupCallback)
-    cleanupCallback();
-}
-
 void ErrorHandler::initialize(llvm::raw_ostream &stdoutOS,
-                              llvm::raw_ostream &stderrOS, bool exitEarly,
-                              bool disableOutput) {
+                              llvm::raw_ostream &stderrOS) {
   this->stdoutOS = &stdoutOS;
   this->stderrOS = &stderrOS;
   stderrOS.enable_colors(stderrOS.has_colors());
-  this->exitEarly = exitEarly;
-  this->disableOutput = disableOutput;
 }
 
 void ErrorHandler::flushStreams() {
@@ -69,14 +60,10 @@ raw_ostream &lld::outs() {
 }
 
 raw_ostream &ErrorHandler::outs() {
-  if (disableOutput)
-    return llvm::nulls();
   return stdoutOS ? *stdoutOS : llvm::outs();
 }
 
 raw_ostream &ErrorHandler::errs() {
-  if (disableOutput)
-    return llvm::nulls();
   return stderrOS ? *stderrOS : llvm::errs();
 }
 
@@ -88,23 +75,16 @@ void lld::exitLld(int val) {
       e.outputBuffer->discard();
   }
 
-  // Re-throw a possible signal or exception once/if it was caught by
-  // safeLldMain().
-  CrashRecoveryContext::throwIfCrash(val);
-
   // Dealloc/destroy ManagedStatic variables before calling _exit().
-  // In an LTO build, allows us to get the output of -time-passes.
   // Ensures that the thread pool for the parallel algorithms is stopped to
   // avoid intermittent crashes on Windows when exiting.
-  if (!CrashRecoveryContext::GetCurrent())
-    llvm_shutdown();
+  llvm_shutdown();
 
   if (hasContext())
     lld::errorHandler().flushStreams();
 
-  // When running inside safeLldMain(), restore the control flow back to the
-  // CrashRecoveryContext. Otherwise simply use _exit(), meanning no cleanup,
-  // since we want to avoid further crashes on shutdown.
+  // Use _exit(), meaning no cleanup, since we want to avoid further crashes
+  // on shutdown.
   llvm::sys::Process::Exit(val, /*NoCleanup=*/true);
 }
 
@@ -223,15 +203,13 @@ void ErrorHandler::reportDiagnostic(StringRef location, Colors c,
 }
 
 void ErrorHandler::log(const Twine &msg) {
-  if (!verbose || disableOutput)
+  if (!verbose)
     return;
   std::lock_guard<std::mutex> lock(mu);
   reportDiagnostic(logName, Colors::RESET, "", msg);
 }
 
 void ErrorHandler::message(const Twine &msg, llvm::raw_ostream &s) {
-  if (disableOutput)
-    return;
   std::lock_guard<std::mutex> lock(mu);
   s << msg << "\n";
   s.flush();
@@ -275,7 +253,7 @@ void ErrorHandler::error(const Twine &msg) {
       reportDiagnostic(getLocation(msg), Colors::RED, "error", msg);
     } else if (errorCount == errorLimit) {
       reportDiagnostic(logName, Colors::RED, "error", errorLimitExceededMsg);
-      exit = exitEarly;
+      exit = true;
     }
 
     ++errorCount;
@@ -287,7 +265,7 @@ void ErrorHandler::error(const Twine &msg) {
 
 void ErrorHandler::error(const Twine &msg, ErrorTag tag,
                          ArrayRef<StringRef> args) {
-  if (errorHandlingScript.empty() || disableOutput) {
+  if (errorHandlingScript.empty()) {
     error(msg);
     return;
   }

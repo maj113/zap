@@ -992,8 +992,6 @@ void ObjCSelRefsHelper::initialize() {
   }
 }
 
-void ObjCSelRefsHelper::cleanup() { methnameToSelref.clear(); }
-
 ConcatInputSection *ObjCSelRefsHelper::makeSelRef(StringRef methname) {
   auto methnameOffset = in.objcMethnameSection->getStringOffset(methname);
 
