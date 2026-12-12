@@ -2,7 +2,7 @@
 """Builds Zap on Windows from a worktree into a build directory, inside a build slot.
 
 Usage: build.py BUILD_DIR [--source WORKTREE] [--host BIN] [--slot NAME] [--no-slot] [--jobs N (default 5)]
-                [--clean] [--configure-only]
+                [--lto thin|full] [--profile FILE.profdata | --instrument] [--clean] [--configure-only]
 
 The configuration is the llvm-pe Windows release workflow's (windows-toolchain-release.yml) without ThinLTO:
 clang-cl from the workflow's bootstrap release (toolchain-2026.11.30.2), Release, static MSVC runtime, rpmalloc,
@@ -13,6 +13,18 @@ installs a toolchain into BUILD_DIR/toolchain: bin/ with every driver name the r
 clang++, clang-cl, lld-link, ld.lld, llvm-ar, llvm-lib: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
 llvm-profdata.exe), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
 utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it.
+
+Release mode, for speed comparisons with the pin (which the workflow builds with the host's ThinLTO and -O3 LTO
+backends, no PGO): --lto thin is the pin's configuration (LLVM_ENABLE_LTO=Thin, lld-link /opt:lldlto=3), --lto
+full links each binary as one module. --profile FILE builds with an instrumentation profile
+(LLVM_PROFDATA_FILE, -fprofile-instr-use); --instrument builds an IR-instrumented toolchain
+(LLVM_BUILD_INSTRUMENTED=IR) that writes raw profiles to BUILD_DIR/profiles. A PGO release is: build.py A
+--instrument; build the reference app with A/toolchain (the training run); merge A/profiles/*.profraw into FILE with the
+host's llvm-profdata (the profile format is the host compiler's); build.py B --lto thin --profile FILE. The host
+needs the profile runtime (lib/clang/<v>/lib/windows/clang_rt.profile-x86_64.lib) for --instrument and an
+llvm-profdata for the merge. The pinned bootstrap has neither and this script's toolchain has only llvm-profdata,
+so a PGO run takes a host with compiler-rt's profile runtime added (--host). The everyday builds stay without
+LTO. A BUILD_DIR keeps its mode: asking for another one starts it over.
 
 A rebuild of an existing BUILD_DIR is incremental (--clean starts over). The slot is the shared build slot of
 C:/Users/Maj/AppData/Local/Temp/android/slot.sh (three slots; a waiting slot_take_all blocks new takes), worth
@@ -110,10 +122,14 @@ def msvc_environment():
     return env
 
 
-def configure(source, build, env, host):
+def configure(source, build, env, host, mode, jobs):
     mt = shutil.which("mt.exe", path=env.get("PATH"))
     if not mt:
         sys.exit("build: no mt.exe in the developer environment")
+    link_options = LINK_OPTIONS
+    if mode["lto"]:
+        # The LTO backends at -O3, as the release; two links at a time, each with half the slot's threads.
+        link_options += " /opt:lldlto=3 /opt:lldltojobs=%d" % max(1, jobs // 2)
     options = [
         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
         "-DCMAKE_C_COMPILER=%s/clang-cl.exe" % host, "-DCMAKE_CXX_COMPILER=%s/clang-cl.exe" % host,
@@ -128,8 +144,15 @@ def configure(source, build, env, host):
         "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_PE_NO_UNWIND_TABLES=ON",
         "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /clang:-O3 /DNDEBUG",
         "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /clang:-O3 /DNDEBUG",
-        "-DCMAKE_EXE_LINKER_FLAGS=%s" % LINK_OPTIONS, "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
+        "-DCMAKE_EXE_LINKER_FLAGS=%s" % link_options, "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
     ]
+    if mode["lto"]:
+        options.append("-DLLVM_ENABLE_LTO=%s" % mode["lto"].capitalize())
+    if mode["profile"]:
+        options.append("-DLLVM_PROFDATA_FILE=%s" % mode["profile"])
+    if mode["instrument"]:
+        options += ["-DLLVM_BUILD_INSTRUMENTED=IR",
+                    "-DLLVM_PROFILE_DATA_DIR=%s" % os.path.join(os.path.dirname(build), "profiles")]
     env = dict(env, CFLAGS="/GS- %s %s" % (TARGET_OPTIONS, LLVM_OPTIONS),
                CXXFLAGS="/GS- %s %s" % (TARGET_OPTIONS, LLVM_OPTIONS))
     subprocess.run(["cmake", "-G", "Ninja", "-S", os.path.join(source, "llvm"), "-B", build] + options,
@@ -166,6 +189,11 @@ def main():
     parser.add_argument("--slot", default="ZapBuild", help="the name written into the slot's owner file")
     parser.add_argument("--no-slot", action="store_true")
     parser.add_argument("--jobs", type=int, default=SLOT_JOBS)
+    parser.add_argument("--lto", choices=["thin", "full"], help="release mode: build with the host's LTO")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--profile", help="release mode: an instrumentation profile (.profdata) to optimise with")
+    group.add_argument("--instrument", action="store_true",
+                       help="build an instrumented toolchain that writes raw profiles to BUILD_DIR/profiles")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--configure-only", action="store_true")
     args = parser.parse_args()
@@ -175,6 +203,21 @@ def main():
     toolchain = os.path.join(os.path.abspath(args.build_dir), "toolchain")
     if not os.path.exists(os.path.join(args.host, "clang-cl.exe")):
         sys.exit("build: no host clang-cl.exe in %s" % args.host)
+    mode = {"lto": args.lto, "profile": os.path.abspath(args.profile) if args.profile else None,
+            "instrument": args.instrument}
+    if mode["profile"] and not os.path.isfile(mode["profile"]):
+        sys.exit("build: no profile %s" % mode["profile"])
+    if mode["instrument"] and not glob.glob(os.path.join(args.host, "..", "lib", "clang", "*", "lib", "windows",
+                                                         "clang_rt.profile*.lib")):
+        sys.exit("build: the host in %s has no profile runtime (clang_rt.profile) for --instrument" % args.host)
+    # A build directory keeps one mode: its objects (machine code, bitcode, instrumented) differ throughout.
+    stamp = os.path.join(build, "zap-mode.json")
+    if os.path.exists(build) and not args.clean:
+        try:
+            with open(stamp) as f:
+                args.clean = json.load(f) != mode
+        except OSError:
+            args.clean = any(mode.values())
     if args.clean and os.path.exists(build):
         shutil.rmtree(build)
     env = msvc_environment()
@@ -182,7 +225,9 @@ def main():
     with _NoSlot() if args.no_slot else Slot(args.slot):
         taken = time.monotonic()
         if not os.path.exists(os.path.join(build, "build.ninja")):
-            configure(source, build, env, args.host)
+            configure(source, build, env, args.host, mode, args.jobs)
+            with open(stamp, "w", newline="\n") as f:
+                json.dump(mode, f)
         configured = time.monotonic()
         if args.configure_only:
             return 0
