@@ -52,7 +52,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeInlineAsmPreparePass(Registry);
   initializeInterleavedLoadCombinePass(Registry);
   initializeInterleavedAccessPass(Registry);
-  initializeJMCInstrumenterPass(Registry);
   initializeLazyMachineBlockFrequencyInfoPassPass(Registry);
   initializeLibcallLoweringInfoWrapperPass(Registry);
   initializeLiveDebugValuesLegacyPass(Registry);
@@ -128,5 +127,4 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeVirtRegMapWrapperLegacyPass(Registry);
   initializeVirtRegRewriterLegacyPass(Registry);
   initializeWinEHPreparePass(Registry);
-  initializeWindowsSecureHotPatchingPass(Registry);
 }

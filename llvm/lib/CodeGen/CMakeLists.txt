@@ -52,7 +52,6 @@ add_llvm_component_library(LLVMCodeGen
   InterleavedAccessPass.cpp
   InterleavedLoadCombinePass.cpp
   IntrinsicLowering.cpp
-  JMCInstrumenter.cpp
   KCFI.cpp
   LatencyPriorityQueue.cpp
   LazyMachineBlockFrequencyInfo.cpp
@@ -181,7 +180,6 @@ add_llvm_component_library(LLVMCodeGen
   UnreachableBlockElim.cpp
   ValueTypes.cpp
   VirtRegMap.cpp
-  WindowsSecureHotPatching.cpp
   WinEHPrepare.cpp
 
   LiveDebugValues/LiveDebugValues.cpp

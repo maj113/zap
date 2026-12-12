@@ -103,8 +103,8 @@ public:
         EmitAddrsig(false), BBAddrMap(false), EmitCallGraphSection(false),
         EmitCallSiteInfo(false), EnableDebugEntryValues(false),
         ValueTrackingVariableLocations(false), ForceDwarfFrameSection(false),
-        DebugStrictDwarf(false), JMCInstrument(false),
-        EnableCFIFixup(false), MisExpect(false), XCOFFReadOnlyPointers(false),
+        DebugStrictDwarf(false), EnableCFIFixup(false), MisExpect(false),
+        XCOFFReadOnlyPointers(false),
         VerifyArgABICompliance(false) {}
 
   /// NoZerosInBSS - By default some codegens place zero-initialized data to
@@ -236,9 +236,6 @@ public:
   /// When set to true, don't use DWARF extensions in later DWARF versions.
   /// By default, it is set to false.
   unsigned DebugStrictDwarf : 1;
-
-  /// Enable JustMyCode instrumentation.
-  unsigned JMCInstrument : 1;
 
   /// Enable the CFIFixup pass.
   unsigned EnableCFIFixup : 1;

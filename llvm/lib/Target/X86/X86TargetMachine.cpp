@@ -413,9 +413,6 @@ void X86PassConfig::addIRPasses() {
     addPass(createCFGuardPass());
   }
 
-  if (TM->Options.JMCInstrument)
-    addPass(createJMCInstrumenterPass());
-
   addPass(createX86FenceNonTemporalStoresLegacyPass());
 }
 

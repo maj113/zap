@@ -109,7 +109,6 @@ CGOPT(bool, EnableStaticDataPartitioning)
 CGOPT(bool, EnableDebugEntryValues)
 CGOPT(bool, ForceDwarfFrameSection)
 CGOPT(bool, DebugStrictDwarf)
-CGOPT(bool, JMCInstrument)
 CGOPT(bool, XCOFFReadOnlyPointers)
 CGOPT(codegen::SaveStatsMode, SaveStats)
 
@@ -445,12 +444,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       "strict-dwarf", cl::desc("use strict dwarf"), cl::init(false));
   CGBINDOPT(DebugStrictDwarf);
 
-  static cl::opt<bool> JMCInstrument(
-      "enable-jmc-instrument",
-      cl::desc("Instrument functions with a call to __CheckForDebuggerJustMyCode"),
-      cl::init(false));
-  CGBINDOPT(JMCInstrument);
-
   static cl::opt<bool> XCOFFReadOnlyPointers(
       "mxcoff-roptr",
       cl::desc("When set to true, const objects with relocatable address "
@@ -540,7 +533,6 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.ForceDwarfFrameSection = getForceDwarfFrameSection();
   Options.DebugStrictDwarf = getDebugStrictDwarf();
   Options.LoopAlignment = BackendOpts.AlignLoops;
-  Options.JMCInstrument = getJMCInstrument();
   Options.XCOFFReadOnlyPointers = getXCOFFReadOnlyPointers();
 
   Options.MCOptions = mc::getMCTargetOptions(LibraryOptions);

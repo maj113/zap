@@ -461,9 +461,6 @@ void AArch64PassConfig::addIRPasses() {
     else
       addPass(createCFGuardPass());
   }
-
-  if (TM->Options.JMCInstrument)
-    addPass(createJMCInstrumenterPass());
 }
 
 // Pass Pipeline Configuration
