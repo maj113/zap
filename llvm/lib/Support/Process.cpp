@@ -107,6 +107,9 @@ static bool coreFilesPrevented = !LLVM_ENABLE_CRASH_DUMPS;
 
 bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
 
+// exit() with its atexit handlers and static destructors (the platform part).
+[[noreturn]] static void exitWithCleanup(int RetCode);
+
 [[noreturn]] void Process::Exit(int RetCode, bool NoCleanup) {
   if (CrashRecoveryContext *CRC = CrashRecoveryContext::GetCurrent())
     CRC->HandleExit(RetCode);
@@ -114,7 +117,7 @@ bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
   if (NoCleanup)
     ExitNoCleanup(RetCode);
   else
-    ::exit(RetCode);
+    exitWithCleanup(RetCode);
 }
 
 // Include the platform-specific parts of this class.
