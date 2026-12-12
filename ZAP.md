@@ -6,8 +6,11 @@ API, ABI, IR or bitcode compatibility is kept. This file is the retention whitel
 and library that stays has a line saying why. Anything not listed here is to be deleted.
 
 Source: the llvm-pe fork at toolchain-2026.12.09.1 (8473b96175), including its the reference app patches.
-Phase 1 (static elimination, no builds) is complete; nothing in this tree has been compiled since
-the fork point.
+Phase 1 (static elimination) is complete. Zap builds (zap/build, see `android/ZapBuild.md`), and
+the reference app built with it is byte-identical to the same build with toolchain-2026.12.09.1. The build
+needed no deleted file back: the fixes were missing includes, leftover uses of deleted targets and
+features, two CMake export remnants, an i386 cut that dropped one line too many in lld ELF, and link-time
+dead stripping for full LTO, rebuilt without the summary index.
 
 ## Checks
 
@@ -18,6 +21,13 @@ the fork point.
   checked tree cannot. Output is grouped by owning slice; exit status 1 if anything dangles. zap/main
   reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
+- `python utils/zap/build.py BUILD_DIR [--source WORKTREE]`: builds Zap on Windows (the llvm-pe
+  release workflow's configuration without ThinLTO) in a build slot, and installs
+  `BUILD_DIR/toolchain`.
+- `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: builds
+  the reference app's Windows client, Linux client and Android `libapp.so` with each toolchain and compares
+  the images with the reference app's `compare_image.py`; exit status 1 on any difference. The gate of every
+  change that reaches zap/main.
 
 ## Size
 
@@ -112,7 +122,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `cmake/Modules` | Shared CMake helpers (version, policies, toolchain dirs, compiler-rt lookup) used by llvm, clang, lld, compiler-rt and runtimes. |
 | `runtimes`, `llvm/runtimes` | The bootstrapping build that compiles compiler-rt per target triple, so one build produces the x86-64 and AArch64 builtins and profile runtimes. Cut to compiler-rt only. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
-| `utils/zap` | `closure.py` and `size.py`. |
+| `utils/zap` | `closure.py`, `size.py`, `build.py` and `identity.py`. |
 | `llvm/CMakeLists.txt`, `llvm/cmake` | The build: projects clang and lld, runtime compiler-rt, targets X86 and AArch64. Options for deleted features, tests, docs, bindings, plugins, the libLLVM/LLVM-C dylibs, llvm-config, module maps and MLGO are gone. |
 | `llvm/include/llvm/Config` | Generated configuration headers (`config.h`, `llvm-config.h`, `Targets.def`, ...). |
 | `llvm/tools/llvm-ar` | The archiver (`ar`, `ranlib`, `lib` modes): symbol tables for bitcode archives (full LTO). the reference app's build runs `llvm-ar` (ELF) and `llvm-lib` (COFF, including `/DEF` import libraries). The dlltool mode is gone. |
