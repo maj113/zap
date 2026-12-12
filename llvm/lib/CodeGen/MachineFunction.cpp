@@ -521,17 +521,9 @@ void MachineFunction::deleteMachineInstr(MachineInstr *MI) {
 /// Allocate a new MachineBasicBlock. Use this instead of
 /// `new MachineBasicBlock'.
 MachineBasicBlock *
-MachineFunction::CreateMachineBasicBlock(const BasicBlock *BB,
-                                         std::optional<UniqueBBID> BBID) {
-  MachineBasicBlock *MBB =
-      new (BasicBlockRecycler.Allocate<MachineBasicBlock>(Allocator))
-          MachineBasicBlock(*this, BB);
-  // Set BBID for `-basic-block-sections=list` and `-basic-block-address-map` to
-  // allow robust mapping of profiles to basic blocks.
-  if (Target.Options.BBAddrMap ||
-      Target.getBBSectionsType() == BasicBlockSection::List)
-    MBB->setBBID(BBID.has_value() ? *BBID : UniqueBBID{NextBBID++, 0});
-  return MBB;
+MachineFunction::CreateMachineBasicBlock(const BasicBlock *BB) {
+  return new (BasicBlockRecycler.Allocate<MachineBasicBlock>(Allocator))
+      MachineBasicBlock(*this, BB);
 }
 
 /// Delete the given MachineBasicBlock.

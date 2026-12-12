@@ -64,29 +64,11 @@ MCSymbol *MachineBasicBlock::getSymbol() const {
     const MachineFunction *MF = getParent();
     MCContext &Ctx = MF->getContext();
 
-    // We emit a non-temporary symbol -- with a descriptive name -- if it begins
-    // a section (with basic block sections). Otherwise we fall back to use temp
-    // label.
-    if (MF->hasBBSections() && isBeginSection()) {
-      SmallString<5> Suffix;
-      if (SectionID == MBBSectionID::ColdSectionID) {
-        Suffix += ".cold";
-      } else if (SectionID == MBBSectionID::ExceptionSectionID) {
-        Suffix += ".eh";
-      } else {
-        // For symbols that represent basic block sections, we add ".__part." to
-        // allow tools like symbolizers to know that this represents a part of
-        // the original function.
-        Suffix = (Suffix + Twine(".__part.") + Twine(SectionID.Number)).str();
-      }
-      CachedMCSymbol = Ctx.getOrCreateSymbol(MF->getName() + Suffix);
-    } else {
-      // If the block occurs as label in inline assembly, parsing the assembly
-      // needs an actual label name => set AlwaysEmit in these cases.
-      CachedMCSymbol = Ctx.createBlockSymbol(
-          "BB" + Twine(MF->getFunctionNumber()) + "_" + Twine(getNumber()),
-          /*AlwaysEmit=*/hasLabelMustBeEmitted());
-    }
+    // If the block occurs as label in inline assembly, parsing the assembly
+    // needs an actual label name => set AlwaysEmit in these cases.
+    CachedMCSymbol = Ctx.createBlockSymbol(
+        "BB" + Twine(MF->getFunctionNumber()) + "_" + Twine(getNumber()),
+        /*AlwaysEmit=*/hasLabelMustBeEmitted());
   }
   return CachedMCSymbol;
 }
@@ -593,13 +575,6 @@ void MachineBasicBlock::printName(raw_ostream &os, unsigned printNameFlags,
       default:
         os << getSectionID().Number;
       }
-      hasAttributes = true;
-    }
-    if (getBBID().has_value()) {
-      os << (hasAttributes ? ", " : " (");
-      os << "bb_id " << getBBID()->BaseID;
-      if (getBBID()->CloneID != 0)
-        os << " " << getBBID()->CloneID;
       hasAttributes = true;
     }
     if (CallFrameSize != 0) {

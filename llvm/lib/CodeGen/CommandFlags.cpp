@@ -91,13 +91,10 @@ CGOPT_EXP(bool, DataSections)
 CGOPT_EXP(bool, FunctionSections)
 CGOPT(bool, IgnoreXCOFFVisibility)
 CGOPT(bool, XCOFFTracebackTable)
-CGOPT(bool, EnableBBAddrMap)
-CGOPT(std::string, BBSections)
 CGOPT(unsigned, TLSSize)
 CGOPT_EXP(bool, EmulatedTLS)
 CGOPT_EXP(bool, EnableTLSDESC)
 CGOPT(bool, UniqueSectionNames)
-CGOPT(bool, UniqueBasicBlockSectionNames)
 CGOPT(bool, SeparateNamedSections)
 CGOPT(DebuggerKind, DebuggerTuningOpt)
 CGOPT(VectorLibrary, VectorLibrary)
@@ -326,18 +323,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       cl::init(true));
   CGBINDOPT(XCOFFTracebackTable);
 
-  static cl::opt<bool> EnableBBAddrMap(
-      "basic-block-address-map",
-      cl::desc("Emit the basic block address map section"), cl::init(false));
-  CGBINDOPT(EnableBBAddrMap);
-
-  static cl::opt<std::string> BBSections(
-      "basic-block-sections",
-      cl::desc("Emit basic blocks into separate sections"),
-      cl::value_desc("all | <function list (file)> | labels | none"),
-      cl::init("none"));
-  CGBINDOPT(BBSections);
-
   static cl::opt<unsigned> TLSSize(
       "tls-size", cl::desc("Bit size of immediate TLS offsets"), cl::init(0));
   CGBINDOPT(TLSSize);
@@ -355,12 +340,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       "unique-section-names", cl::desc("Give unique names to every section"),
       cl::init(true));
   CGBINDOPT(UniqueSectionNames);
-
-  static cl::opt<bool> UniqueBasicBlockSectionNames(
-      "unique-basic-block-section-names",
-      cl::desc("Give unique names to every basic block section"),
-      cl::init(false));
-  CGBINDOPT(UniqueBasicBlockSectionNames);
 
   static cl::opt<bool> SeparateNamedSections(
       "separate-named-sections",
@@ -479,25 +458,6 @@ codegen::RegisterSaveStatsFlag::RegisterSaveStatsFlag() {
   CGBINDOPT(SaveStats);
 }
 
-llvm::BasicBlockSection
-codegen::getBBSectionsMode(llvm::TargetOptions &Options) {
-  if (getBBSections() == "all")
-    return BasicBlockSection::All;
-  else if (getBBSections() == "none")
-    return BasicBlockSection::None;
-  else {
-    ErrorOr<std::unique_ptr<MemoryBuffer>> MBOrErr =
-        MemoryBuffer::getFile(getBBSections());
-    if (!MBOrErr) {
-      errs() << "Error loading basic block sections function list file: "
-             << MBOrErr.getError().message() << "\n";
-    } else {
-      Options.BBSectionsFuncListBuf = std::move(*MBOrErr);
-    }
-    return BasicBlockSection::List;
-  }
-}
-
 // Common utility function tightly tied to the options listed here. Initializes
 // a TargetOptions object with CodeGen options and returns it.
 TargetOptions
@@ -513,10 +473,7 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.FunctionSections = getFunctionSections();
   Options.IgnoreXCOFFVisibility = getIgnoreXCOFFVisibility();
   Options.XCOFFTracebackTable = getXCOFFTracebackTable();
-  Options.BBAddrMap = getEnableBBAddrMap();
-  Options.BBSections = getBBSectionsMode(Options);
   Options.UniqueSectionNames = getUniqueSectionNames();
-  Options.UniqueBasicBlockSectionNames = getUniqueBasicBlockSectionNames();
   Options.SeparateNamedSections = getSeparateNamedSections();
   Options.TLSSize = getTLSSize();
   Options.EmulatedTLS =

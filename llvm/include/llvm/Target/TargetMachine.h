@@ -326,11 +326,6 @@ public:
 
   bool getUniqueSectionNames() const { return Options.UniqueSectionNames; }
 
-  /// Return true if unique basic block section names must be generated.
-  bool getUniqueBasicBlockSectionNames() const {
-    return Options.UniqueBasicBlockSectionNames;
-  }
-
   bool getSeparateNamedSections() const {
     return Options.SeparateNamedSections;
   }
@@ -360,17 +355,6 @@ public:
   /// Return true if XCOFF traceback table should be emitted,
   /// corresponding to -xcoff-traceback-table.
   bool getXCOFFTracebackTable() const { return Options.XCOFFTracebackTable; }
-
-  /// If basic blocks should be emitted into their own section,
-  /// corresponding to -fbasic-block-sections.
-  llvm::BasicBlockSection getBBSectionsType() const {
-    return Options.BBSections;
-  }
-
-  /// Get the list of functions and basic block ids that need unique sections.
-  const MemoryBuffer *getBBSectionsFuncListBuf() const {
-    return Options.BBSectionsFuncListBuf.get();
-  }
 
   /// Returns true if a cast between SrcAS and DestAS is a noop.
   virtual bool isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,

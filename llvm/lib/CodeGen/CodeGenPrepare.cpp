@@ -35,7 +35,6 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
 #include "llvm/CodeGen/Analysis.h"
-#include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/TargetLowering.h"
@@ -172,7 +171,6 @@ class CodeGenPrepare {
   const TargetLowering *TLI = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
   const TargetTransformInfo *TTI = nullptr;
-  const BasicBlockSectionsProfileReader *BBSectionsProfileReader = nullptr;
   const TargetLibraryInfo *TLInfo = nullptr;
   DomTreeUpdater *DTU = nullptr;
   LoopInfo *LI = nullptr;
@@ -352,7 +350,6 @@ public:
     AU.addRequired<LoopInfoWrapperPass>();
     AU.addRequired<BranchProbabilityInfoWrapperPass>();
     AU.addRequired<BlockFrequencyInfoWrapperPass>();
-    AU.addUsedIfAvailable<BasicBlockSectionsProfileReaderWrapperPass>();
   }
 };
 
@@ -375,9 +372,6 @@ bool CodeGenPrepareLegacyPass::runOnFunction(Function &F) {
   CGP.BPI = &getAnalysis<BranchProbabilityInfoWrapperPass>().getBPI();
   CGP.BFI = &getAnalysis<BlockFrequencyInfoWrapperPass>().getBFI();
   CGP.PSI = &getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
-  auto BBSPRWP =
-      getAnalysisIfAvailable<BasicBlockSectionsProfileReaderWrapperPass>();
-  CGP.BBSectionsProfileReader = BBSPRWP ? &BBSPRWP->getBBSPR() : nullptr;
   DomTreeUpdater DTUpdater(
       &getAnalysis<DominatorTreeWrapperPass>().getDomTree(),
       DomTreeUpdater::UpdateStrategy::Lazy);
@@ -388,7 +382,6 @@ bool CodeGenPrepareLegacyPass::runOnFunction(Function &F) {
 
 INITIALIZE_PASS_BEGIN(CodeGenPrepareLegacyPass, DEBUG_TYPE,
                       "Optimize for code generation", false, false)
-INITIALIZE_PASS_DEPENDENCY(BasicBlockSectionsProfileReaderWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
@@ -406,12 +399,7 @@ bool CodeGenPrepare::_run(Function &F) {
   bool EverMadeChange = false;
 
   OptSize = F.hasOptSize();
-  // Use the basic-block-sections profile to promote hot functions to .text.hot
-  // if requested.
-  if (Opts.bbsections_guided_section_prefix && BBSectionsProfileReader &&
-      BBSectionsProfileReader->isFunctionHot(F.getName())) {
-    (void)F.setSectionPrefix("hot");
-  } else if (Opts.profile_guided_section_prefix) {
+  if (Opts.profile_guided_section_prefix) {
     // The hot attribute overwrites profile count based hotness while profile
     // counts based hotness overwrite the cold attribute.
     // This is a conservative behabvior.

@@ -1916,25 +1916,7 @@ bool DwarfDebug::buildLocationList(SmallVectorImpl<DebugLocEntry> &DebugLoc,
     for (auto &R : OpenRanges)
       Values.push_back(R.second);
 
-    // With Basic block sections, it is posssible that the StartLabel and the
-    // Instr are not in the same section.  This happens when the StartLabel is
-    // the function begin label and the dbg value appears in a basic block
-    // that is not the entry.  In this case, the range needs to be split to
-    // span each individual section in the range from StartLabel to EndLabel.
-    if (Asm->MF->hasBBSections() && StartLabel == Asm->getFunctionBegin() &&
-        !Instr->getParent()->sameSection(&Asm->MF->front())) {
-      for (const auto &[MBBSectionId, MBBSectionRange] :
-           Asm->MBBSectionRanges) {
-        if (Instr->getParent()->getSectionID() == MBBSectionId) {
-          DebugLoc.emplace_back(MBBSectionRange.BeginLabel, EndLabel, Values);
-          break;
-        }
-        DebugLoc.emplace_back(MBBSectionRange.BeginLabel,
-                              MBBSectionRange.EndLabel, Values);
-      }
-    } else {
-      DebugLoc.emplace_back(StartLabel, EndLabel, Values);
-    }
+    DebugLoc.emplace_back(StartLabel, EndLabel, Values);
 
     // Attempt to coalesce the ranges of two otherwise identical
     // DebugLocEntries.
@@ -1955,47 +1937,7 @@ bool DwarfDebug::buildLocationList(SmallVectorImpl<DebugLocEntry> &DebugLoc,
       !validThroughout(LScopes, StartDebugMI, EndMI, getInstOrdering()))
     return false;
 
-  if (DebugLoc.size() == 1)
-    return true;
-
-  if (!Asm->MF->hasBBSections())
-    return false;
-
-  // Check here to see if loclist can be merged into a single range. If not,
-  // we must keep the split loclists per section.  This does exactly what
-  // MergeRanges does without sections.  We don't actually merge the ranges
-  // as the split ranges must be kept intact if this cannot be collapsed
-  // into a single range.
-  const MachineBasicBlock *RangeMBB = nullptr;
-  if (DebugLoc[0].getBeginSym() == Asm->getFunctionBegin())
-    RangeMBB = &Asm->MF->front();
-  else
-    RangeMBB = Entries.begin()->getInstr()->getParent();
-  auto RangeIt = Asm->MBBSectionRanges.find(RangeMBB->getSectionID());
-  assert(RangeIt != Asm->MBBSectionRanges.end() &&
-         "Range MBB not found in MBBSectionRanges!");
-  auto *CurEntry = DebugLoc.begin();
-  auto *NextEntry = std::next(CurEntry);
-  auto NextRangeIt = std::next(RangeIt);
-  while (NextEntry != DebugLoc.end()) {
-    if (NextRangeIt == Asm->MBBSectionRanges.end())
-      return false;
-    // CurEntry should end the current section and NextEntry should start
-    // the next section and the Values must match for these two ranges to be
-    // merged.  Do not match the section label end if it is the entry block
-    // section.  This is because the end label for the Debug Loc and the
-    // Function end label could be different.
-    if ((RangeIt->second.EndLabel != Asm->getFunctionEnd() &&
-         CurEntry->getEndSym() != RangeIt->second.EndLabel) ||
-        NextEntry->getBeginSym() != NextRangeIt->second.BeginLabel ||
-        CurEntry->getValues() != NextEntry->getValues())
-      return false;
-    RangeIt = NextRangeIt;
-    NextRangeIt = std::next(RangeIt);
-    CurEntry = NextEntry;
-    NextEntry = std::next(CurEntry);
-  }
-  return true;
+  return DebugLoc.size() == 1;
 }
 
 DbgEntity *DwarfDebug::createConcreteEntity(DwarfCompileUnit &TheCU,

@@ -24,7 +24,6 @@
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/UniqueBBID.h"
 #include <cassert>
 #include <cstdint>
 #include <iterator>
@@ -206,10 +205,6 @@ private:
 
   /// Indicate that this basic block is the entry block of a cleanup funclet.
   bool IsCleanupFuncletEntry = false;
-
-  /// Fixed unique ID assigned to this basic block upon creation. Used with
-  /// basic block sections and basic block labels.
-  std::optional<UniqueBBID> BBID;
 
   /// With basic block sections, this stores the Section ID of the basic block.
   MBBSectionID SectionID{0};
@@ -711,16 +706,8 @@ public:
 
   void setIsEndSection(bool V = true) { IsEndSection = V; }
 
-  std::optional<UniqueBBID> getBBID() const { return BBID; }
-
   /// Returns the section ID of this basic block.
   MBBSectionID getSectionID() const { return SectionID; }
-
-  /// Sets the fixed BBID of this basic block.
-  void setBBID(const UniqueBBID &V) {
-    assert(!BBID.has_value() && "Cannot change BBID.");
-    BBID = V;
-  }
 
   /// Sets the section ID for this basic block.
   void setSectionID(MBBSectionID V) { SectionID = V; }

@@ -89,8 +89,6 @@ LLVM_ABI bool getIgnoreXCOFFVisibility();
 
 LLVM_ABI bool getXCOFFTracebackTable();
 
-LLVM_ABI std::string getBBSections();
-
 LLVM_ABI unsigned getTLSSize();
 
 LLVM_ABI bool getEmulatedTLS();
@@ -100,8 +98,6 @@ LLVM_ABI bool getEnableTLSDESC();
 LLVM_ABI std::optional<bool> getExplicitEnableTLSDESC();
 
 LLVM_ABI bool getUniqueSectionNames();
-
-LLVM_ABI bool getUniqueBasicBlockSectionNames();
 
 LLVM_ABI bool getSeparateNamedSections();
 
@@ -148,11 +144,6 @@ struct RegisterMTuneFlag {
 struct RegisterSaveStatsFlag {
   LLVM_ABI RegisterSaveStatsFlag();
 };
-
-LLVM_ABI bool getEnableBBAddrMap();
-
-LLVM_ABI llvm::BasicBlockSection
-getBBSectionsMode(llvm::TargetOptions &Options);
 
 /// Common utility function tightly tied to the options listed here. Initializes
 /// a TargetOptions object with CodeGen options and returns it.
