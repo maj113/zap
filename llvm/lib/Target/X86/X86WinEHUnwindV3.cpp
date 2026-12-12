@@ -144,8 +144,7 @@ FuncletInfo X86WinEHUnwindV3::analyzeFunclet(MachineFunction &MF,
   bool InEpilog = false;
   bool SeenProlog = false;
   unsigned CurrentEpilogOpCount = 0;
-  const unsigned ApproxBytesPerInstr =
-      MF.getSubtarget<X86Subtarget>().getCLOpts().wineh_unwindv3_instr_avg_size;
+  const unsigned ApproxBytesPerInstr = 7;
 
   for (; Iter != MF.end(); ++Iter) {
     MachineBasicBlock &MBB = *Iter;

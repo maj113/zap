@@ -346,11 +346,8 @@ runAnalysisOnFuncOrFunclet(MachineFunction &MF, MachineFunction::iterator &Iter,
 }
 
 bool runX86WinEHUnwindV2(MachineFunction &MF) {
-  const X86Options &CLOpts = MF.getSubtarget<X86Subtarget>().getCLOpts();
-  std::optional<unsigned> ForceMode = CLOpts.wineh_unwindv2_force_mode;
   WinX64EHUnwindMode Mode =
-      ForceMode ? static_cast<WinX64EHUnwindMode>(*ForceMode)
-                : MF.getFunction().getParent()->getWinX64EHUnwindMode();
+      MF.getFunction().getParent()->getWinX64EHUnwindMode();
 
   // Only act on V2 modes; V1 = disabled, V3 handled by the V3 pass.
   if (Mode != WinX64EHUnwindMode::V2BestEffort &&
@@ -394,8 +391,8 @@ bool runX86WinEHUnwindV2(MachineFunction &MF) {
           .setMIFlag(MachineInstr::FrameDestroy);
 
       if ((LastUnwindInfoEndPosition - Info.ApproximateInstructionPosition >=
-           CLOpts.wineh_unwindv2_instruction_count_threshold) ||
-          (UnwindCodeCount >= CLOpts.wineh_unwindv2_unwind_codes_threshold)) {
+           600) ||
+          (UnwindCodeCount >= UINT8_MAX)) {
         BuildMI(MBB, MBB.begin(), DL,
                 TII->get(X86::SEH_SplitChainedAtEndOfBlock))
             .setMIFlag(MachineInstr::FrameDestroy);

@@ -415,10 +415,6 @@ SDValue X86SelectionDAGInfo::EmitTargetCodeForMemcpy(
   if (isBaseRegConflictPossible(DAG, ClobberSet))
     return SDValue();
 
-  // If enabled and available, use fast short rep mov.
-  if (Subtarget.getCLOpts().use_fsrm_for_memcpy && Subtarget.hasFSRM())
-    return emitRepmovs(Subtarget, DAG, dl, Chain, Dst, Src, Size, MVT::i8);
-
   // Handle constant sizes
   if (ConstantSDNode *ConstantSize = dyn_cast<ConstantSDNode>(Size)) {
     Align Alignment = std::min(DstAlign, SrcAlign);

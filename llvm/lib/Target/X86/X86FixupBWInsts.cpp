@@ -154,9 +154,6 @@ FunctionPass *llvm::createX86FixupBWInstsLegacyPass() {
 
 bool X86FixupBWInstImpl::runOnMachineFunction(MachineFunction &MF) {
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (!ST.getCLOpts().fixup_byte_word_insts)
-    return false;
-
   this->MF = &MF;
   TII = ST.getInstrInfo();
   TRI = MF.getRegInfo().getTargetRegisterInfo();

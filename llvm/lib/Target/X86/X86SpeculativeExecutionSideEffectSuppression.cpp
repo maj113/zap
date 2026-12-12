@@ -44,31 +44,15 @@ public:
 
 char X86SpeculativeExecutionSideEffectSuppressionLegacy::ID = 0;
 
-// This function returns whether the passed instruction uses a memory addressing
-// mode that is constant. We treat all memory addressing modes that read
-// from a register that is not %rip as non-constant. Note that the use
-// of the EFLAGS register results in an addressing mode being considered
-// non-constant, therefore all JCC instructions will return false from this
-// function since one of their operands will always be the EFLAGS register.
-static bool hasConstantAddressingMode(const MachineInstr &MI) {
-  for (const MachineOperand &MO : MI.uses())
-    if (MO.isReg() && X86::RIP != MO.getReg())
-      return false;
-  return true;
-}
-
 static bool
 runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
 
   const auto &OptLevel = MF.getTarget().getOptLevel();
   const X86Subtarget &Subtarget = MF.getSubtarget<X86Subtarget>();
-  const X86Options &CLOpts = Subtarget.getCLOpts();
 
-  // Check whether SESES needs to run as the fallback for LVI at O0, whether the
-  // user explicitly passed an SESES flag, or whether the SESES target feature
-  // was set.
-  if (!CLOpts.seses_enable_without_lvi_cfi &&
-      !(Subtarget.useLVILoadHardening() && OptLevel == CodeGenOptLevel::None) &&
+  // Check whether SESES needs to run as the fallback for LVI at O0, or whether
+  // the SESES target feature was set.
+  if (!(Subtarget.useLVILoadHardening() && OptLevel == CodeGenOptLevel::None) &&
       !Subtarget.useSpeculativeExecutionSideEffectSuppression())
     return false;
 
@@ -90,13 +74,9 @@ runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
       // data due to a given load or store. This results in closing the cache
       // and memory timing side channels. We will treat terminators that load
       // or store separately.
-      if (MI.mayLoadOrStore() && !MI.isTerminator()) {
-        if (!PrevInstIsLFENCE) {
-          BuildMI(MBB, MI, DebugLoc(), TII->get(X86::LFENCE));
-          Modified = true;
-        }
-        if (CLOpts.seses_one_lfence_per_bb)
-          break;
+      if (MI.mayLoadOrStore() && !MI.isTerminator() && !PrevInstIsLFENCE) {
+        BuildMI(MBB, MI, DebugLoc(), TII->get(X86::LFENCE));
+        Modified = true;
       }
       // The following section will be LFENCEing before groups of terminators
       // that include branches. This will close the branch prediction side
@@ -116,15 +96,8 @@ runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
 
       // Look for branch instructions that will require an LFENCE to be put
       // before this basic block's terminators.
-      if (!MI.isBranch() || CLOpts.seses_omit_branch_lfences) {
-        // This isn't a branch or we're not putting LFENCEs before branches.
-        PrevInstIsLFENCE = false;
-        continue;
-      }
-
-      if (CLOpts.seses_only_lfence_non_const && hasConstantAddressingMode(MI)) {
-        // This is a branch, but it only has constant addressing mode and we're
-        // not adding LFENCEs before such branches.
+      if (!MI.isBranch()) {
+        // This isn't a branch.
         PrevInstIsLFENCE = false;
         continue;
       }

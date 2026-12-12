@@ -74,7 +74,6 @@ public:
 };
 
 class X86AsmBackend : public MCAsmBackend {
-  const X86MCOptions &CLOpts;
   const MCSubtargetInfo &STI;
   std::unique_ptr<const MCInstrInfo> MCII;
   X86AlignBranchKind AlignBranchType;
@@ -98,7 +97,7 @@ class X86AsmBackend : public MCAsmBackend {
 public:
   X86AsmBackend(const X86MCOptions &CLOpts, const Target &T,
                 const MCSubtargetInfo &STI)
-      : MCAsmBackend(llvm::endianness::little), CLOpts(CLOpts), STI(STI),
+      : MCAsmBackend(llvm::endianness::little), STI(STI),
         MCII(T.createMCInstrInfo()) {
     if (CLOpts.branches_within_32B_boundaries) {
       // At the moment, this defaults to aligning fused branches, unconditional
@@ -120,12 +119,9 @@ public:
 
     AllowAutoPadding =
         AlignBoundary != Align(1) && AlignBranchType != X86::AlignBranchNone;
-    AllowEnhancedRelaxation =
-        AllowAutoPadding && TargetPrefixMax != 0 && CLOpts.pad_for_branch_align;
+    AllowEnhancedRelaxation = AllowAutoPadding && TargetPrefixMax != 0;
     AllowBundling = true;
   }
-
-  const X86MCOptions &getCLOpts() const { return CLOpts; }
 
   // The streamer frees the fragments these point into.
   void reset() override {
@@ -428,7 +424,7 @@ void X86_MC::emitInstruction(MCObjectStreamer &S, const MCInst &Inst,
                              const MCSubtargetInfo &STI) {
   auto &Backend = static_cast<X86AsmBackend &>(S.getAssembler().getBackend());
   bool AutoPadding = S.getAllowAutoPadding();
-  if (LLVM_LIKELY(!AutoPadding && !Backend.getCLOpts().pad_for_align)) {
+  if (LLVM_LIKELY(!AutoPadding)) {
     S.MCObjectStreamer::emitInstruction(Inst, STI);
     return;
   }
@@ -1025,12 +1021,9 @@ bool X86AsmBackend::finishLayout() const {
   // decode limited.  It is often better to reduce the number of instructions
   // (i.e. eliminate nops) even at the cost of increasing the size and
   // complexity of others.
-  if (!CLOpts.pad_for_align && !CLOpts.pad_for_branch_align)
-    return false;
-
   // The processed regions are delimitered by LabeledFragments. -g may have more
-  // MCSymbols and therefore different relaxation results. -x86-pad-for-align is
-  // disabled by default to eliminate the -g vs non -g difference.
+  // MCSymbols and therefore different relaxation results, so align fragments
+  // are never padded.
   DenseSet<MCFragment *> LabeledFragments;
   for (const MCSymbol &S : Asm->symbols())
     LabeledFragments.insert(S.getFragment());
@@ -1056,18 +1049,8 @@ bool X86AsmBackend::finishLayout() const {
         continue;
       }
 
-      auto canHandle = [&](MCFragment &F) -> bool {
-        switch (F.getKind()) {
-        default:
-          return false;
-        case MCFragment::FT_Align:
-          return CLOpts.pad_for_align;
-        case MCFragment::FT_BoundaryAlign:
-          return CLOpts.pad_for_branch_align;
-        }
-      };
       // For any unhandled kind, assume we can't change layout.
-      if (!canHandle(F)) {
+      if (F.getKind() != MCFragment::FT_BoundaryAlign) {
         Relaxable.clear();
         continue;
       }

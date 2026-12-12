@@ -737,9 +737,6 @@ void X86DomainReassignmentImpl::initConverters() {
 
 bool X86DomainReassignmentImpl::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<X86Subtarget>();
-  if (STI->getCLOpts().disable_x86_domain_reassignment)
-    return false;
-
   // GPR->K is the only transformation currently supported, bail out early if no
   // AVX512.
   // TODO: We're also bailing of AVX512BW isn't supported since we use VK32 and

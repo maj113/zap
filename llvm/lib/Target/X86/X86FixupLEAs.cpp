@@ -404,7 +404,6 @@ static inline unsigned getINCDECFromLEA(unsigned LEAOpcode, bool IsINC) {
 MachineBasicBlock::iterator
 FixupLEAsImpl::searchALUInst(MachineBasicBlock::iterator &I,
                              MachineBasicBlock &MBB) const {
-  const X86Subtarget &ST = MBB.getParent()->getSubtarget<X86Subtarget>();
   unsigned InstrDistance = 1;
 
   unsigned LEAOpcode = I->getOpcode();
@@ -416,7 +415,7 @@ FixupLEAsImpl::searchALUInst(MachineBasicBlock::iterator &I,
        instructionsWithoutDebug(std::next(I), MBB.end())) {
     if (CurInst.isCall() || CurInst.isInlineAsm())
       break;
-    if (InstrDistance > ST.getCLOpts().fixup_leas_search_distance_threshold)
+    if (InstrDistance > 5)
       break;
 
     // Check if the lea dest register is used in an add/sub instruction only.

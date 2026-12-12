@@ -1068,8 +1068,7 @@ void X86DAGToDAGISel::PreprocessISelDAG() {
         Metadata *CFProtectionBranch =
             MF->getFunction().getParent()->getModuleFlag(
                 "cf-protection-branch");
-        if (CFProtectionBranch ||
-            Subtarget->getCLOpts().indirect_branch_tracking) {
+        if (CFProtectionBranch) {
           SDLoc dl(N);
           uint64_t ComplementImm =
               (~Imm) & maskTrailingOnes<uint64_t>(VT.getSizeInBits());
@@ -5892,7 +5891,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
     }
     if (matchBitExtract(Node))
       return;
-    if (Subtarget->getCLOpts().and_imm_shrink && shrinkAndImmediate(Node))
+    if (shrinkAndImmediate(Node))
       return;
 
     [[fallthrough]];

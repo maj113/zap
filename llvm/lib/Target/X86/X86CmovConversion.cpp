@@ -146,10 +146,6 @@ void X86CmovConversionLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
 
 bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<X86Subtarget>();
-  const X86Options &CLOpts = STI->getCLOpts();
-  if (!CLOpts.cmov_converter)
-    return false;
-
   // If the SelectOptimize pass is enabled, cmovs have already been optimized.
   if (!getCGPassBuilderOption(MF.getTarget()).DisableSelectOptimize)
     return false;
@@ -161,33 +157,24 @@ bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   TSchedModel.init(STI);
 
   // Before we handle the more subtle cases of register-register CMOVs inside
-  // of potentially hot loops, we want to quickly remove all CMOVs
-  // (cmov_converter_force_all) or the ones with a memory operand
-  // (cmov_converter_force_mem_operand). The latter CMOV will risk a stall
-  // waiting for the load to complete that speculative execution behind a branch
-  // is better suited to handle on modern x86 chips.
-  if (CLOpts.cmov_converter_force_mem_operand ||
-      CLOpts.cmov_converter_force_all) {
-    CmovGroups AllCmovGroups;
-    SmallVector<MachineBasicBlock *, 4> Blocks(llvm::make_pointer_range(MF));
-    if (collectCmovCandidates(Blocks, AllCmovGroups, /*IncludeLoads*/ true)) {
-      for (auto &Group : AllCmovGroups) {
-        // Skip any group that doesn't do at least one memory operand cmov.
-        if (CLOpts.cmov_converter_force_mem_operand &&
-            !CLOpts.cmov_converter_force_all &&
-            llvm::none_of(Group, [&](MachineInstr *I) { return I->mayLoad(); }))
-          continue;
+  // of potentially hot loops, we want to quickly remove the CMOVs with a memory
+  // operand. Such a CMOV will risk a stall waiting for the load to complete
+  // that speculative execution behind a branch is better suited to handle on
+  // modern x86 chips.
+  CmovGroups AllCmovGroups;
+  SmallVector<MachineBasicBlock *, 4> Blocks(llvm::make_pointer_range(MF));
+  if (collectCmovCandidates(Blocks, AllCmovGroups, /*IncludeLoads*/ true)) {
+    for (auto &Group : AllCmovGroups) {
+      // Skip any group that doesn't do at least one memory operand cmov.
+      if (llvm::none_of(Group, [&](MachineInstr *I) { return I->mayLoad(); }))
+        continue;
 
-        // For CMOV groups which we can rewrite and which contain a memory load,
-        // always rewrite them. On x86, a CMOV will dramatically amplify any
-        // memory latency by blocking speculative execution.
-        Changed = true;
-        convertCmovInstsToBranches(Group);
-      }
+      // For CMOV groups which we can rewrite and which contain a memory load,
+      // always rewrite them. On x86, a CMOV will dramatically amplify any
+      // memory latency by blocking speculative execution.
+      Changed = true;
+      convertCmovInstsToBranches(Group);
     }
-    // Early return as cmov_converter_force_all converts all CmovGroups.
-    if (CLOpts.cmov_converter_force_all)
-      return Changed;
   }
 
   //===--------------------------------------------------------------------===//
@@ -491,7 +478,7 @@ bool X86CmovConversionImpl::checkForProfitableCmovCandidates(
   //
   // If loop is not worth optimizing, remove all CMOV-group-candidates.
   //===--------------------------------------------------------------------===//
-  if (Diff[1] < STI->getCLOpts().cmov_converter_threshold)
+  if (Diff[1] < 4)
     return false;
 
   bool WorthOptLoop = false;
