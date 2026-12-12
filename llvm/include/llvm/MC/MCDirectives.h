@@ -28,10 +28,8 @@ enum MCSymbolAttr {
   MCSA_ELF_TypeNoType,          ///< .type _foo, STT_NOTYPE  # aka @notype
   MCSA_ELF_TypeGnuUniqueObject, /// .type _foo, @gnu_unique_object
   MCSA_Global,                  ///< .globl
-  MCSA_LGlobal,                 ///< .lglobl (XCOFF)
-  MCSA_Extern,                  ///< .extern (XCOFF)
+  MCSA_Extern,                  ///< .extern (MASM)
   MCSA_Hidden,                  ///< .hidden (ELF)
-  MCSA_Exported,                ///< .globl _foo, exported (XCOFF)
   MCSA_IndirectSymbol,          ///< .indirect_symbol (MachO)
   MCSA_Internal,                ///< .internal (ELF)
   MCSA_LazyReference,           ///< .lazy_reference (MachO)
@@ -48,8 +46,6 @@ enum MCSymbolAttr {
   MCSA_WeakDefAutoPrivate,      ///< .weak_def_can_be_hidden (MachO)
   MCSA_WeakAntiDep,             ///< .weak_anti_dep (COFF)
   MCSA_Memtag,                  ///< .memtag (ELF)
-  MCSA_OSLinkage,               ///< symbol uses OS linkage (GOFF)
-  MCSA_XPLinkage,               ///< symbol uses XP linkage (GOFF)
 };
 
 enum MCDataRegionType {
