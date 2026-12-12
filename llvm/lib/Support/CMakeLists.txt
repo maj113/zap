@@ -171,7 +171,6 @@ add_llvm_component_library(LLVMSupport
   BuryPointer.cpp
   circular_raw_ostream.cpp
   Chrono.cpp
-  COM.cpp
   CommandLine.cpp
   Compression.cpp
   CRC.cpp
