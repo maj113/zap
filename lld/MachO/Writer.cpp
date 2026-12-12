@@ -1456,4 +1456,3 @@ void macho::createSyntheticSections() {
 OutputSection *macho::firstTLVDataSection = nullptr;
 
 template void macho::writeResult<LP64>();
-template void macho::writeResult<ILP32>();
