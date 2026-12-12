@@ -1,25 +1,17 @@
 add_llvm_component_library(LLVMDebugInfoPDB
   GenericError.cpp
-  Native/DbiModuleDescriptor.cpp
   Native/DbiModuleDescriptorBuilder.cpp
-  Native/DbiModuleList.cpp
-  Native/DbiStream.cpp
   Native/DbiStreamBuilder.cpp
-  Native/GlobalsStream.cpp
   Native/GSIStreamBuilder.cpp
   Native/Hash.cpp
   Native/HashTable.cpp
   Native/InfoStream.cpp
   Native/InfoStreamBuilder.cpp
-  Native/InjectedSourceStream.cpp
   Native/NamedStreamMap.cpp
   Native/PDBFile.cpp
   Native/PDBFileBuilder.cpp
-  Native/PDBStringTable.cpp
   Native/PDBStringTableBuilder.cpp
-  Native/PublicsStream.cpp
   Native/RawError.cpp
-  Native/SymbolStream.cpp
   Native/TpiHashing.cpp
   Native/TpiStream.cpp
   Native/TpiStreamBuilder.cpp

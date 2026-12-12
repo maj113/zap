@@ -10,14 +10,8 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/DebugInfo/MSF/MSFCommon.h"
 #include "llvm/DebugInfo/MSF/MappedBlockStream.h"
-#include "llvm/DebugInfo/PDB/Native/DbiStream.h"
-#include "llvm/DebugInfo/PDB/Native/GlobalsStream.h"
 #include "llvm/DebugInfo/PDB/Native/InfoStream.h"
-#include "llvm/DebugInfo/PDB/Native/InjectedSourceStream.h"
-#include "llvm/DebugInfo/PDB/Native/PDBStringTable.h"
-#include "llvm/DebugInfo/PDB/Native/PublicsStream.h"
 #include "llvm/DebugInfo/PDB/Native/RawError.h"
-#include "llvm/DebugInfo/PDB/Native/SymbolStream.h"
 #include "llvm/DebugInfo/PDB/Native/TpiStream.h"
 #include "llvm/Support/BinaryStream.h"
 #include "llvm/Support/BinaryStreamReader.h"
@@ -248,24 +242,6 @@ msf::MSFStreamLayout PDBFile::getFpmStreamLayout() const {
   return msf::getFpmStreamLayout(ContainerLayout);
 }
 
-Expected<GlobalsStream &> PDBFile::getPDBGlobalsStream() {
-  if (!Globals) {
-    auto DbiS = getPDBDbiStream();
-    if (!DbiS)
-      return DbiS.takeError();
-
-    auto GlobalS =
-        safelyCreateIndexedStream(DbiS->getGlobalSymbolStreamIndex());
-    if (!GlobalS)
-      return GlobalS.takeError();
-    auto TempGlobals = std::make_unique<GlobalsStream>(std::move(*GlobalS));
-    if (auto EC = TempGlobals->reload())
-      return std::move(EC);
-    Globals = std::move(TempGlobals);
-  }
-  return *Globals;
-}
-
 Expected<InfoStream &> PDBFile::getPDBInfoStream() {
   if (!Info) {
     auto InfoS = safelyCreateIndexedStream(StreamPDB);
@@ -277,19 +253,6 @@ Expected<InfoStream &> PDBFile::getPDBInfoStream() {
     Info = std::move(TempInfo);
   }
   return *Info;
-}
-
-Expected<DbiStream &> PDBFile::getPDBDbiStream() {
-  if (!Dbi) {
-    auto DbiS = safelyCreateIndexedStream(StreamDBI);
-    if (!DbiS)
-      return DbiS.takeError();
-    auto TempDbi = std::make_unique<DbiStream>(std::move(*DbiS));
-    if (auto EC = TempDbi->reload(this))
-      return std::move(EC);
-    Dbi = std::move(TempDbi);
-  }
-  return *Dbi;
 }
 
 Expected<TpiStream &> PDBFile::getPDBTpiStream() {
@@ -321,102 +284,6 @@ Expected<TpiStream &> PDBFile::getPDBIpiStream() {
   return *Ipi;
 }
 
-Expected<PublicsStream &> PDBFile::getPDBPublicsStream() {
-  if (!Publics) {
-    auto DbiS = getPDBDbiStream();
-    if (!DbiS)
-      return DbiS.takeError();
-
-    auto PublicS =
-        safelyCreateIndexedStream(DbiS->getPublicSymbolStreamIndex());
-    if (!PublicS)
-      return PublicS.takeError();
-    auto TempPublics = std::make_unique<PublicsStream>(std::move(*PublicS));
-    if (auto EC = TempPublics->reload())
-      return std::move(EC);
-    Publics = std::move(TempPublics);
-  }
-  return *Publics;
-}
-
-Expected<SymbolStream &> PDBFile::getPDBSymbolStream() {
-  if (!Symbols) {
-    auto DbiS = getPDBDbiStream();
-    if (!DbiS)
-      return DbiS.takeError();
-
-    uint32_t SymbolStreamNum = DbiS->getSymRecordStreamIndex();
-    auto SymbolS = safelyCreateIndexedStream(SymbolStreamNum);
-    if (!SymbolS)
-      return SymbolS.takeError();
-
-    auto TempSymbols = std::make_unique<SymbolStream>(std::move(*SymbolS));
-    if (auto EC = TempSymbols->reload())
-      return std::move(EC);
-    Symbols = std::move(TempSymbols);
-  }
-  return *Symbols;
-}
-
-Expected<PDBStringTable &> PDBFile::getStringTable() {
-  if (!Strings) {
-    auto NS = safelyCreateNamedStream("/names");
-    if (!NS)
-      return NS.takeError();
-
-    auto N = std::make_unique<PDBStringTable>();
-    BinaryStreamReader Reader(**NS);
-    if (auto EC = N->reload(Reader))
-      return std::move(EC);
-    assert(Reader.bytesRemaining() == 0);
-    StringTableStream = std::move(*NS);
-    Strings = std::move(N);
-  }
-  return *Strings;
-}
-
-Expected<InjectedSourceStream &> PDBFile::getInjectedSourceStream() {
-  if (!InjectedSources) {
-    auto IJS = safelyCreateNamedStream("/src/headerblock");
-    if (!IJS)
-      return IJS.takeError();
-
-    auto Strings = getStringTable();
-    if (!Strings)
-      return Strings.takeError();
-
-    auto IJ = std::make_unique<InjectedSourceStream>(std::move(*IJS));
-    if (auto EC = IJ->reload(*Strings))
-      return std::move(EC);
-    InjectedSources = std::move(IJ);
-  }
-  return *InjectedSources;
-}
-
-uint32_t PDBFile::getPointerSize() {
-  auto DbiS = getPDBDbiStream();
-  if (!DbiS)
-    return 0;
-  PDB_Machine Machine = DbiS->getMachineType();
-  if (Machine == PDB_Machine::Amd64)
-    return 8;
-  return 4;
-}
-
-bool PDBFile::hasPDBDbiStream() const {
-  return StreamDBI < getNumStreams() && getStreamByteSize(StreamDBI) > 0;
-}
-
-bool PDBFile::hasPDBGlobalsStream() {
-  auto DbiS = getPDBDbiStream();
-  if (!DbiS) {
-    consumeError(DbiS.takeError());
-    return false;
-  }
-
-  return DbiS->getGlobalSymbolStreamIndex() < getNumStreams();
-}
-
 bool PDBFile::hasPDBInfoStream() const { return StreamPDB < getNumStreams(); }
 
 bool PDBFile::hasPDBIpiStream() const {
@@ -430,52 +297,6 @@ bool PDBFile::hasPDBIpiStream() const {
   return InfoStream.containsIdStream();
 }
 
-bool PDBFile::hasPDBPublicsStream() {
-  auto DbiS = getPDBDbiStream();
-  if (!DbiS) {
-    consumeError(DbiS.takeError());
-    return false;
-  }
-  return DbiS->getPublicSymbolStreamIndex() < getNumStreams();
-}
-
-bool PDBFile::hasPDBSymbolStream() {
-  auto DbiS = getPDBDbiStream();
-  if (!DbiS)
-    return false;
-  return DbiS->getSymRecordStreamIndex() < getNumStreams();
-}
-
-bool PDBFile::hasPDBTpiStream() const {
-  return StreamTPI < getNumStreams() && getStreamByteSize(StreamTPI) != 0;
-}
-
-bool PDBFile::hasPDBStringTable() {
-  auto IS = getPDBInfoStream();
-  if (!IS)
-    return false;
-  Expected<uint32_t> ExpectedNSI = IS->getNamedStreamIndex("/names");
-  if (!ExpectedNSI) {
-    consumeError(ExpectedNSI.takeError());
-    return false;
-  }
-  assert(*ExpectedNSI < getNumStreams());
-  return true;
-}
-
-bool PDBFile::hasPDBInjectedSourceStream() {
-  auto IS = getPDBInfoStream();
-  if (!IS)
-    return false;
-  Expected<uint32_t> ExpectedNSI = IS->getNamedStreamIndex("/src/headerblock");
-  if (!ExpectedNSI) {
-    consumeError(ExpectedNSI.takeError());
-    return false;
-  }
-  assert(*ExpectedNSI < getNumStreams());
-  return true;
-}
-
 /// Wrapper around MappedBlockStream::createIndexedStream() that checks if a
 /// stream with that index actually exists.  If it does not, the return value
 /// will have an MSFError with code msf_error_code::no_stream.  Else, the return
@@ -486,18 +307,4 @@ PDBFile::safelyCreateIndexedStream(uint32_t StreamIndex) const {
     // This rejects kInvalidStreamIndex with an error as well.
     return make_error<RawError>(raw_error_code::no_stream);
   return createIndexedStream(StreamIndex);
-}
-
-Expected<std::unique_ptr<MappedBlockStream>>
-PDBFile::safelyCreateNamedStream(StringRef Name) {
-  auto IS = getPDBInfoStream();
-  if (!IS)
-    return IS.takeError();
-
-  Expected<uint32_t> ExpectedNSI = IS->getNamedStreamIndex(Name);
-  if (!ExpectedNSI)
-    return ExpectedNSI.takeError();
-  uint32_t NameStreamIndex = *ExpectedNSI;
-
-  return safelyCreateIndexedStream(NameStreamIndex);
 }
