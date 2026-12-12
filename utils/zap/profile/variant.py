@@ -70,7 +70,8 @@ def main():
     build = os.path.join(os.path.abspath(args.build_dir), "build")
     env = recipe.msvc_environment()
     if not os.path.exists(os.path.join(build, "build.ninja")):
-        recipe.configure(source, build, env, args.host)
+        recipe.configure(source, build, env, args.host, {"lto": None, "profile": None, "instrument": False},
+                         args.jobs)
         extra = overrides(args.variant, build)
         if extra:
             subprocess.run(["cmake", build] + extra, env=env, check=True, stdout=subprocess.DEVNULL)
