@@ -136,11 +136,6 @@ namespace {
   };
 } // end anonymous namespace.
 
-static bool diagGroupBeforeByName(const Record *LHS, const Record *RHS) {
-  return LHS->getValueAsString("GroupName") <
-         RHS->getValueAsString("GroupName");
-}
-
 using DiagsInGroupTy = std::map<StringRef, GroupInfo>;
 
 /// Invert the 1-[0/1] mapping of diags to group into a one to many
@@ -1937,21 +1932,13 @@ static void emitDiagTable(DiagsInGroupTy &DiagsInGroup,
     const bool hasSubGroups =
         !SubGroups.empty() || (IsPedantic && !GroupsInPedantic.empty());
     if (hasSubGroups) {
-      OS << "/* DiagSubGroup" << GroupInfo.IDNo << " */ " << SubGroupIndex
-         << ", ";
+      OS << "/* DiagSubGroup" << GroupInfo.IDNo << " */ " << SubGroupIndex;
       if (IsPedantic)
         SubGroupIndex += GroupsInPedantic.size();
       SubGroupIndex += SubGroups.size() + 1;
     } else {
-      OS << "0, ";
+      OS << "0";
     }
-
-    std::string Documentation = GroupInfo.Defs.back()
-                                    ->getValue("Documentation")
-                                    ->getValue()
-                                    ->getAsUnquotedString();
-
-    OS << "R\"(" << StringRef(Documentation).trim() << ")\"";
 
     OS << ")\n";
   }

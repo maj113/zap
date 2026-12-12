@@ -6,75 +6,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-// The documentation is organized by category. Attributes can have category-
-// specific documentation that is collated within the larger document.
-class DocumentationCategory<string name> {
-  string Name = name;
-  code Content = [{}];
-}
-def DocCatFunction : DocumentationCategory<"Function Attributes">;
-def DocCatVariable : DocumentationCategory<"Variable Attributes">;
-def DocCatField : DocumentationCategory<"Field Attributes">;
-def DocCatType : DocumentationCategory<"Type Attributes">;
-def DocCatStmt : DocumentationCategory<"Statement Attributes">;
-def DocCatDecl : DocumentationCategory<"Declaration Attributes">;
-
-// This category is for attributes which have not yet been properly documented,
-// but should be.
-def DocCatUndocumented : DocumentationCategory<"Undocumented"> {
-  let Content = [{
-This section lists attributes which are recognized by Clang, but which are
-currently missing documentation.
-}];
-}
-
-// Attributes listed under the InternalOnly category do not generate any entry
-// in the documentation.  This category should be used only when we _want_
-// to not document the attribute, e.g. if the attribute has no spellings.
-def DocCatInternalOnly : DocumentationCategory<"InternalOnly">;
-
-class DocDeprecated<string replacement = ""> {
-  // If the Replacement field is empty, no replacement will be listed with the
-  // documentation. Otherwise, the documentation will specify the attribute has
-  // been superseded by this replacement.
-  string Replacement = replacement;
-}
-
-// Specifies the documentation to be associated with the given category.
-class Documentation {
-  DocumentationCategory Category;
-  code Content;
-
-  // If the heading is empty, one may be picked automatically. If the attribute
-  // only has one spelling, no heading is required as the attribute's sole
-  // spelling is sufficient. If all spellings are semantically common, the
-  // heading will be the semantic spelling. If the spellings are not
-  // semantically common and no heading is provided, an error will be emitted.
-  string Heading = "";
-
-  // When set, specifies that the attribute is deprecated and can optionally
-  // specify a replacement attribute.
-  DocDeprecated Deprecated;
-
-  // When set, specifies a label that can be used to reference the documentation.
-  string Label = "";
-}
-
-// Specifies that the attribute is explicitly omitted from the documentation,
-// because it is not intended to be user-facing.
-def InternalOnly : Documentation {
-  let Category = DocCatInternalOnly;
-}
-
-// Specifies that the attribute is undocumented, but that it _should_ have
-// documentation.
-def Undocumented : Documentation {
-  let Category = DocCatUndocumented;
-  let Content = "No documentation.";
-}
-
-include "clang/Basic/AttrDocs.td"
-
 // An attribute's subject is whatever it appertains to. In this file, it is
 // more accurately a list of things that an attribute can appertain to. All
 // Decls and Stmts are possibly AttrSubjects (even though the syntax may not
@@ -776,11 +707,6 @@ class Attr {
 
   string comparisonFn = "";
   string profileFn = "";
-
-  // Any documentation that should be associated with the attribute. Since an
-  // attribute may be documented under multiple categories, more than one
-  // Documentation entry may be listed.
-  list<Documentation> Documentation;
 }
 
 /// Used to define a set of mutually exclusive attributes.
@@ -851,7 +777,6 @@ class IgnoredAttr : Attr {
   let Ignored = 1;
   let ASTNode = 0;
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 //
@@ -863,20 +788,17 @@ def AbiTag : Attr {
   let Args = [VariadicStringArgument<"Tags">];
   let Subjects = SubjectList<[Struct, Var, Function, Namespace], ErrorDiag>;
   let MeaningfulToClassTemplateDefinition = 1;
-  let Documentation = [AbiTagsDocs];
 }
 
 def AddressSpace : TypeAttr {
   let Spellings = [Clang<"address_space">];
   let Args = [IntArgument<"AddressSpace">];
-  let Documentation = [AddressSpaceDocs];
 }
 
 def Alias : Attr {
   let Spellings = [GCC<"alias">];
   let Args = [StringArgument<"Aliasee">];
   let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def BuiltinAlias : Attr {
@@ -885,14 +807,12 @@ def BuiltinAlias : Attr {
                    GNU<"clang_builtin_alias">];
   let Args = [IdentifierArgument<"BuiltinName">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [BuiltinAliasDocs];
 }
 
 def ArmBuiltinAlias : InheritableAttr, TargetSpecificAttr<TargetAnyArm> {
   let Spellings = [Clang<"__clang_arm_builtin_alias">];
   let Args = [IdentifierArgument<"BuiltinName">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [ArmBuiltinAliasDocs];
 }
 
 def Aligned : InheritableAttr {
@@ -906,7 +826,6 @@ def Aligned : InheritableAttr {
                    Accessor<"isDeclspec",[Declspec<"align">]>];
   let comparisonFn = "areAlignedAttrsEqual";
   let profileFn = "profileAlignedAttr";
-  let Documentation = [Undocumented];
 }
 
 def AlignValue : Attr {
@@ -926,21 +845,18 @@ def AlignValue : Attr {
   ];
   let Args = [ExprArgument<"Alignment">];
   let Subjects = SubjectList<[Var, TypedefName]>;
-  let Documentation = [AlignValueDocs];
 }
 
 def AlignMac68k : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def AlignNatural : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def AlwaysInline : DeclOrStmtAttr {
@@ -956,13 +872,11 @@ def AlwaysInline : DeclOrStmtAttr {
                                                        C23<"msvc", "forceinline_calls">]>];
   let Subjects = SubjectList<[Function, Stmt], WarnDiag,
                              "functions and statements">;
-  let Documentation = [AlwaysInlineDocs];
 }
 
 def Artificial : InheritableAttr {
   let Spellings = [GCC<"artificial">];
   let Subjects = SubjectList<[InlineFunction]>;
-  let Documentation = [ArtificialDocs];
   let SimpleHandler = 1;
 }
 
@@ -974,7 +888,6 @@ def XRayInstrument : InheritableAttr {
                      [Clang<"xray_always_instrument">]>,
                    Accessor<"neverXRayInstrument",
                      [Clang<"xray_never_instrument">]>];
-  let Documentation = [XRayDocs];
   let SimpleHandler = 1;
 }
 
@@ -988,7 +901,6 @@ def XRayLogArgs : InheritableAttr {
   // to include any C++ implicit this parameter.  Thus, we just store it and
   // use it as an unsigned that never needs adjustment.
   let Args = [UnsignedArgument<"ArgumentCount">];
-  let Documentation = [XRayDocs];
 }
 
 def PatchableFunctionEntry
@@ -1001,14 +913,12 @@ def PatchableFunctionEntry
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let Args = [UnsignedArgument<"Count">, DefaultIntArgument<"Offset", 0>,
               StringArgument<"Section", /* optional */ 1>];
-  let Documentation = [PatchableFunctionEntryDocs];
 }
 
 def TLSModel : InheritableAttr {
   let Spellings = [GCC<"tls_model">];
   let Subjects = SubjectList<[TLSVar], ErrorDiag>;
   let Args = [StringArgument<"Model">];
-  let Documentation = [TLSModelDocs];
 }
 
 def AnalyzerNoReturn : InheritableAttr {
@@ -1017,14 +927,12 @@ def AnalyzerNoReturn : InheritableAttr {
   // analyzer?
   let Spellings = [GNU<"analyzer_noreturn">];
   // TODO: Add subject list.
-  let Documentation = [Undocumented];
 }
 
 def InferredNoReturn : InheritableAttr {
   let Spellings = [];
   let SemaHandler = 0;
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 def Annotate : InheritableParamOrStmtAttr {
@@ -1044,7 +952,6 @@ def Annotate : InheritableParamOrStmtAttr {
   }];
   let PragmaAttributeSupport = 1;
   let AcceptsExprPack = 1;
-  let Documentation = [AnnotateDocs];
 }
 
 def AnnotateType : TypeAttr {
@@ -1052,7 +959,6 @@ def AnnotateType : TypeAttr {
   let Args = [StringArgument<"Annotation">, VariadicExprArgument<"Args">];
   let HasCustomParsing = 1;
   let AcceptsExprPack = 1;
-  let Documentation = [AnnotateTypeDocs];
 }
 
 def ARMInterrupt : InheritableAttr, TargetSpecificAttr<TargetARM> {
@@ -1066,7 +972,6 @@ def ARMInterrupt : InheritableAttr, TargetSpecificAttr<TargetARM> {
                            1>];
   let ParseKind = "Interrupt";
   let HasCustomParsing = 1;
-  let Documentation = [ARMInterruptDocs];
 }
 
 def ARMInterruptSaveFP : InheritableAttr, TargetSpecificAttr<TargetARM> {
@@ -1076,26 +981,22 @@ def ARMInterruptSaveFP : InheritableAttr, TargetSpecificAttr<TargetARM> {
                            ["IRQ", "FIQ", "SWI", "ABORT", "UNDEF", "Generic"],
                            1>];
   let HasCustomParsing = 0;
-  let Documentation = [ARMInterruptSaveFPDocs];
 }
 
 def ARMSaveFP : InheritableAttr, TargetSpecificAttr<TargetARM> {
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [InternalOnly];
 }
 
 def AVRInterrupt : InheritableAttr, TargetSpecificAttr<TargetAVR> {
   let Spellings = [GCC<"interrupt">];
   let Subjects = SubjectList<[Function]>;
   let ParseKind = "Interrupt";
-  let Documentation = [AVRInterruptDocs];
 }
 
 def AVRSignal : InheritableAttr, TargetSpecificAttr<TargetAVR> {
   let Spellings = [GCC<"signal">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [AVRSignalDocs];
 }
 
 def AsmLabel : InheritableAttr {
@@ -1104,7 +1005,6 @@ def AsmLabel : InheritableAttr {
       // Label specifies the mangled name for the decl.
       StringArgument<"Label">, ];
   let SemaHandler = 0;
-  let Documentation = [AsmLabelDocs];
   let AdditionalMembers = [{
 bool isEquivalent(AsmLabelAttr *Other) const {
   return getLabel() == Other->getLabel();
@@ -1277,7 +1177,6 @@ const IdentifierInfo *getEffectiveEnvironment() const {
   let HasCustomParsing = 1;
   let InheritEvenIfAlreadyPresent = 1;
   let Subjects = SubjectList<[Named]>;
-  let Documentation = [AvailabilityDocs];
 }
 
 def ExternalSourceSymbol : InheritableAttr {
@@ -1289,14 +1188,12 @@ def ExternalSourceSymbol : InheritableAttr {
               StringArgument<"USR", 1>];
   let HasCustomParsing = 1;
   let Subjects = SubjectList<[Named]>;
-  let Documentation = [ExternalSourceSymbolDocs];
 }
 
 def Blocks : InheritableAttr {
   let Spellings = [Clang<"blocks">];
   let Args = [EnumArgument<"Type", "BlockType", /*is_string=*/true,
                            ["byref"], ["ByRef"]>];
-  let Documentation = [Undocumented];
 }
 
 def Bounded : IgnoredAttr {
@@ -1307,7 +1204,6 @@ def Bounded : IgnoredAttr {
 def CDecl : DeclOrTypeAttr {
   let Spellings = [GCC<"cdecl">, CustomKeyword<"__cdecl">, CustomKeyword<"_cdecl">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [Undocumented];
 }
 
 // cf_audited_transfer indicates that the given function has been
@@ -1317,7 +1213,6 @@ def CDecl : DeclOrTypeAttr {
 def CFAuditedTransfer : InheritableAttr {
   let Spellings = [Clang<"cf_audited_transfer">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -1327,7 +1222,6 @@ def CFAuditedTransfer : InheritableAttr {
 def CFUnknownTransfer : InheritableAttr {
   let Spellings = [Clang<"cf_unknown_transfer">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[CFAuditedTransfer, CFUnknownTransfer]>;
@@ -1335,19 +1229,16 @@ def : MutualExclusions<[CFAuditedTransfer, CFUnknownTransfer]>;
 def CFReturnsRetained : InheritableAttr {
   let Spellings = [Clang<"cf_returns_retained">];
 //  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def CFReturnsNotRetained : InheritableAttr {
   let Spellings = [Clang<"cf_returns_not_retained">];
 //  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def CFConsumed : InheritableParamAttr {
   let Spellings = [Clang<"cf_consumed">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 
@@ -1358,7 +1249,6 @@ def CoroOnlyDestroyWhenComplete : InheritableAttr {
   let Spellings = [Clang<"coro_only_destroy_when_complete">];
   let Subjects = SubjectList<[CXXRecord]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroOnlyDestroyWhenCompleteDocs];
   let SimpleHandler = 1;
 }
 
@@ -1366,7 +1256,6 @@ def CoroReturnType : InheritableAttr {
   let Spellings = [Clang<"coro_return_type">];
   let Subjects = SubjectList<[CXXRecord]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroReturnTypeAndWrapperDoc];
   let SimpleHandler = 1;
 }
 
@@ -1374,7 +1263,6 @@ def CoroWrapper : InheritableAttr {
   let Spellings = [Clang<"coro_wrapper">];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroReturnTypeAndWrapperDoc];
   let SimpleHandler = 1;
 }
 
@@ -1382,7 +1270,6 @@ def CoroLifetimeBound : InheritableAttr {
   let Spellings = [Clang<"coro_lifetimebound">];
   let Subjects = SubjectList<[CXXRecord]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroLifetimeBoundDoc];
   let SimpleHandler = 1;
 }
 
@@ -1390,7 +1277,6 @@ def CoroDisableLifetimeBound : InheritableAttr {
   let Spellings = [Clang<"coro_disable_lifetimebound">];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroLifetimeBoundDoc];
   let SimpleHandler = 1;
 }
 
@@ -1398,7 +1284,6 @@ def CoroAwaitElidable : InheritableAttr {
   let Spellings = [Clang<"coro_await_elidable">];
   let Subjects = SubjectList<[CXXRecord]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroAwaitElidableDoc];
   let SimpleHandler = 1;
 }
 
@@ -1406,7 +1291,6 @@ def CoroAwaitElidableArgument : InheritableAttr {
   let Spellings = [Clang<"coro_await_elidable_argument">];
   let Subjects = SubjectList<[ParmVar]>;
   let LangOpts = [CPlusPlus];
-  let Documentation = [CoroAwaitElidableArgumentDoc];
   let SimpleHandler = 1;
 }
 
@@ -1414,37 +1298,31 @@ def CoroAwaitElidableArgument : InheritableAttr {
 def OSConsumed : InheritableParamAttr {
   let Spellings = [Clang<"os_consumed">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def OSReturnsRetained : InheritableAttr {
   let Spellings = [Clang<"os_returns_retained">];
   let Subjects = SubjectList<[Function, ObjCMethod, ObjCProperty, ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def OSReturnsNotRetained : InheritableAttr {
   let Spellings = [Clang<"os_returns_not_retained">];
   let Subjects = SubjectList<[Function, ObjCMethod, ObjCProperty, ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def OSReturnsRetainedOnZero : InheritableAttr {
   let Spellings = [Clang<"os_returns_retained_on_zero">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def OSReturnsRetainedOnNonZero : InheritableAttr {
   let Spellings = [Clang<"os_returns_retained_on_non_zero">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def OSConsumesThis : InheritableAttr {
   let Spellings = [Clang<"os_consumes_this">];
   let Subjects = SubjectList<[NonStaticCXXMethod]>;
-  let Documentation = [RetainBehaviorDocs];
   let SimpleHandler = 1;
 }
 
@@ -1452,7 +1330,6 @@ def Cleanup : InheritableAttr {
   let Spellings = [GCC<"cleanup">];
   let Args = [DeclArgument<Function, "FunctionDecl">];
   let Subjects = SubjectList<[LocalVar]>;
-  let Documentation = [CleanupDocs];
   let IsTypeDependent = 1;
   // FIXME: DeclArgument should be reworked to also store the
   // Expr instead of adding attr specific hacks like the following.
@@ -1471,32 +1348,27 @@ def CmseNSEntry : InheritableAttr, TargetSpecificAttr<TargetARM> {
   let Spellings = [GNU<"cmse_nonsecure_entry">];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [Cmse];
-  let Documentation = [ArmCmseNSEntryDocs];
 }
 
 def CmseNSCall : TypeAttr, TargetSpecificAttr<TargetARM> {
   let Spellings = [GNU<"cmse_nonsecure_call">];
   let LangOpts = [Cmse];
-  let Documentation = [ArmCmseNSCallDocs];
 }
 
 def Cold : InheritableAttr {
   let Spellings = [GCC<"cold">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [ColdFunctionEntryDocs];
   let SimpleHandler = 1;
 }
 
 def Common : InheritableAttr {
   let Spellings = [GCC<"common">];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [Undocumented];
 }
 
 def Const : InheritableAttr {
   let Spellings = [GCC<"const">, GCC<"__const">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -1507,7 +1379,6 @@ def ConstInit : InheritableAttr {
                    Clang<"require_constant_initialization", 0>];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
   let Accessors = [Accessor<"isConstinit", [CustomKeyword<"constinit">]>];
-  let Documentation = [ConstInitDocs];
   let LangOpts = [CPlusPlus];
   let SimpleHandler = 1;
 }
@@ -1517,7 +1388,6 @@ def Constructor : InheritableAttr {
   let Args = [ExprArgument<"Priority", 1>];
   let Subjects = SubjectList<[Function]>;
   let TemplateDependent = 1;
-  let Documentation = [CtorDtorDocs];
   let AdditionalMembers = [{
     static constexpr unsigned DefaultPriority = 65535;
   }];
@@ -1527,7 +1397,6 @@ def CPUSpecific : InheritableAttr {
   let Spellings = [Clang<"cpu_specific">, Declspec<"cpu_specific">];
   let Args = [VariadicIdentifierArgument<"Cpus">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [CPUSpecificCPUDispatchDocs];
   let AdditionalMembers = [{
     const IdentifierInfo *getCPUName(unsigned Index) const {
       return *(cpus_begin() + Index);
@@ -1539,7 +1408,6 @@ def CPUDispatch : InheritableAttr {
   let Spellings = [Clang<"cpu_dispatch">, Declspec<"cpu_dispatch">];
   let Args = [VariadicIdentifierArgument<"Cpus">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [CPUSpecificCPUDispatchDocs];
 }
 
 // CUDA attributes are spelled __attribute__((attr)) or __declspec(__attr__),
@@ -1548,7 +1416,6 @@ def CUDAConstant : InheritableAttr {
   let Spellings = [GNU<"constant">, Declspec<"__constant__">];
   let Subjects = SubjectList<[Var]>;
   let LangOpts = [CUDA];
-  let Documentation = [Undocumented];
 }
 
 def CUDACudartBuiltin : IgnoredAttr {
@@ -1560,7 +1427,6 @@ def CUDADevice : InheritableAttr {
   let Spellings = [GNU<"device">, Declspec<"__device__">];
   let Subjects = SubjectList<[Function, Var]>;
   let LangOpts = [CUDA];
-  let Documentation = [Undocumented];
 }
 
 def CUDADeviceBuiltin : IgnoredAttr {
@@ -1573,7 +1439,6 @@ def CUDADeviceBuiltinSurfaceType : InheritableAttr {
                    Declspec<"__device_builtin_surface_type__">];
   let LangOpts = [CUDA];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [CUDADeviceBuiltinSurfaceTypeDocs];
   let MeaningfulToClassTemplateDefinition = 1;
   let SimpleHandler = 1;
 }
@@ -1583,7 +1448,6 @@ def CUDADeviceBuiltinTextureType : InheritableAttr {
                    Declspec<"__device_builtin_texture_type__">];
   let LangOpts = [CUDA];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [CUDADeviceBuiltinTextureTypeDocs];
   let MeaningfulToClassTemplateDefinition = 1;
   let SimpleHandler = 1;
 }
@@ -1594,7 +1458,6 @@ def CUDAGlobal : InheritableAttr {
   let Spellings = [GNU<"global">, Declspec<"__global__">];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [CUDA];
-  let Documentation = [Undocumented];
 }
 def : MutualExclusions<[CUDADevice, CUDAGlobal]>;
 
@@ -1602,7 +1465,6 @@ def CUDAHost : InheritableAttr {
   let Spellings = [GNU<"host">, Declspec<"__host__">];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [CUDA];
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[CUDAGlobal, CUDAHost]>;
@@ -1611,14 +1473,12 @@ def CUDAGridConstant : InheritableAttr {
   let Spellings = [GNU<"grid_constant">, Declspec<"__grid_constant__">];
   let Subjects = SubjectList<[ParmVar]>;
   let LangOpts = [CUDA];
-  let Documentation = [CUDAGridConstantAttrDocs];
 }
 
 def HIPManaged : InheritableAttr {
   let Spellings = [GNU<"managed">, Declspec<"__managed__">];
   let Subjects = SubjectList<[Var]>;
   let LangOpts = [HIP];
-  let Documentation = [HIPManagedAttrDocs];
 }
 
 def CUDAClusterDims : InheritableAttr {
@@ -1626,14 +1486,12 @@ def CUDAClusterDims : InheritableAttr {
   let Args = [ExprArgument<"X">, ExprArgument<"Y", /*opt=*/1>, ExprArgument<"Z", /*opt=*/1>];
   let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
   let LangOpts = [CUDA];
-  let Documentation = [CUDAClusterDimsAttrDoc];
 }
 
 def CUDANoCluster : InheritableAttr {
   let Spellings = [GNU<"no_cluster">];
   let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
   let LangOpts = [CUDA];
-  let Documentation = [CUDANoClusterAttrDoc];
 }
 
 def : MutualExclusions<[CUDAClusterDims, CUDANoCluster]>;
@@ -1642,7 +1500,6 @@ def CUDAInvalidTarget : InheritableAttr {
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
   let LangOpts = [CUDA];
-  let Documentation = [InternalOnly];
 }
 
 def CUDALaunchBounds : InheritableAttr {
@@ -1651,14 +1508,12 @@ def CUDALaunchBounds : InheritableAttr {
               ExprArgument<"MaxBlocks", 1>];
   let LangOpts = [CUDA];
   let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
-  let Documentation = [LaunchBoundsDocs];
 }
 
 def CUDAShared : InheritableAttr {
   let Spellings = [GNU<"shared">, Declspec<"__shared__">];
   let Subjects = SubjectList<[Var]>;
   let LangOpts = [CUDA];
-  let Documentation = [Undocumented];
 }
 def : MutualExclusions<[CUDAConstant, CUDAShared, HIPManaged]>;
 
@@ -1666,14 +1521,12 @@ def SYCLKernel : InheritableAttr {
   let Spellings = [Clang<"sycl_kernel">];
   let Subjects = SubjectList<[FunctionTmpl]>;
   let LangOpts = [SYCLDevice];
-  let Documentation = [SYCLKernelDocs];
 }
 
 def DeviceKernel : InheritableAttr {
   let Spellings = [Clang<"device_kernel">,
                    Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">,
                    CustomKeyword<"__kernel">, CustomKeyword<"kernel">];
-  let Documentation = [DeviceKernelDocs];
   let AdditionalMembers =
   [{
     static inline bool isAMDGPUSpelling(const AttributeCommonInfo& A) {
@@ -1712,7 +1565,6 @@ def SYCLExternal : InheritableAttr {
   let Spellings = [CXX11<"clang", "sycl_external">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLExternalDocs];
 }
 
 def SYCLKernelEntryPoint : InheritableAttr {
@@ -1728,7 +1580,6 @@ def SYCLKernelEntryPoint : InheritableAttr {
   let Subjects = SubjectList<[Function], ErrorDiag>;
   let TemplateDependent = 1;
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLKernelEntryPointDocs];
   let AdditionalMembers = [{
     void setInvalidAttr() { invalid = true; }
     bool isInvalidAttr() const { return invalid; }
@@ -1739,43 +1590,36 @@ def SYCLSpecialClass: InheritableAttr {
   let Spellings = [Clang<"sycl_special_class">];
   let Subjects = SubjectList<[CXXRecord]>;
   let LangOpts = [SYCLDevice];
-  let Documentation = [SYCLSpecialClassDocs];
 }
 
 def C11NoReturn : InheritableAttr {
   let Spellings = [CustomKeyword<"_Noreturn">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
   let SemaHandler = 0;
-  let Documentation = [C11NoReturnDocs];
 }
 
 def CXX11NoReturn : InheritableAttr {
   let Spellings = [CXX11<"", "noreturn", 200809>,
                    C23<"", "noreturn", 202202>, C23<"", "_Noreturn", 202202>];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [CXX11NoReturnDocs];
 }
 
 def NonBlocking : TypeAttr {
   let Spellings = [Clang<"nonblocking">];
   let Args = [ExprArgument<"Cond", /*optional*/1>];
-  let Documentation = [NonBlockingDocs];
 }
 
 def NonAllocating : TypeAttr {
   let Spellings = [Clang<"nonallocating">];
   let Args = [ExprArgument<"Cond", /*optional*/1>];
-  let Documentation = [NonAllocatingDocs];
 }
 
 def Blocking : TypeAttr {
   let Spellings = [Clang<"blocking">];
-  let Documentation = [BlockingDocs];
 }
 
 def Allocating : TypeAttr {
   let Spellings = [Clang<"allocating">];
-  let Documentation = [AllocatingDocs];
 }
 
 def OpenCLUnrollHint : StmtAttr {
@@ -1783,14 +1627,12 @@ def OpenCLUnrollHint : StmtAttr {
   let Subjects = SubjectList<[ForStmt, CXXForRangeStmt, WhileStmt, DoStmt],
                              ErrorDiag, "'for', 'while', and 'do' statements">;
   let Args = [UnsignedArgument<"UnrollHint", /*opt*/1>];
-  let Documentation = [OpenCLUnrollHintDocs];
 }
 
 def OpenCLIntelReqdSubGroupSize: InheritableAttr {
   let Spellings = [GNU<"intel_reqd_sub_group_size">];
   let Args = [UnsignedArgument<"SubGroupSize">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [OpenCLIntelReqdSubGroupSizeDocs];
 }
 
 // This attribute is both a type attribute, and a declaration attribute (for
@@ -1806,85 +1648,71 @@ def OpenCLAccess : Attr {
                                             CustomKeyword<"read_write">]>,
                    Accessor<"isWriteOnly", [CustomKeyword<"__write_only">,
                                             CustomKeyword<"write_only">]>];
-  let Documentation = [OpenCLAccessDocs];
 }
 
 def OpenCLPrivateAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__private">, CustomKeyword<"private">,
                    Clang<"opencl_private">];
-  let Documentation = [OpenCLAddressSpacePrivateDocs];
 }
 
 def OpenCLGlobalAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__global">, CustomKeyword<"global">,
                    Clang<"opencl_global">];
-  let Documentation = [OpenCLAddressSpaceGlobalDocs];
 }
 
 // TODO: Remove OpenCLGlobalDeviceAddressSpace after deprecation.
 def OpenCLGlobalDeviceAddressSpace : TypeAttr {
   let Spellings = [Clang<"opencl_global_device">];
-  let Documentation = [OpenCLAddressSpaceGlobalExtDocs];
 }
 
 // TODO: Remove OpenCLGlobalHostAddressSpace after deprecation.
 def OpenCLGlobalHostAddressSpace : TypeAttr {
   let Spellings = [Clang<"opencl_global_host">];
-  let Documentation = [OpenCLAddressSpaceGlobalExtDocs];
 }
 
 def OpenCLLocalAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__local">, CustomKeyword<"local">,
                    Clang<"opencl_local">];
-  let Documentation = [OpenCLAddressSpaceLocalDocs];
 }
 
 def OpenCLConstantAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__constant">, CustomKeyword<"constant">,
                    Clang<"opencl_constant">];
-  let Documentation = [OpenCLAddressSpaceConstantDocs];
 }
 
 def OpenCLGenericAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"__generic">, CustomKeyword<"generic">,
                    Clang<"opencl_generic">];
-  let Documentation = [OpenCLAddressSpaceGenericDocs];
 }
 
 def SYCLPrivateAddressSpace : TypeAttr {
   let Spellings = [CXX11<"clang", "sycl_private">];
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLAddressSpaceDocs];
 }
 
 def SYCLGlobalAddressSpace : TypeAttr {
   let Spellings = [CXX11<"clang", "sycl_global">];
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLAddressSpaceDocs];
 }
 
 def SYCLLocalAddressSpace : TypeAttr {
   let Spellings = [CXX11<"clang", "sycl_local">];
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLAddressSpaceDocs];
 }
 
 def SYCLConstantAddressSpace : TypeAttr {
   let Spellings = [CXX11<"clang", "sycl_constant">];
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLAddressSpaceDocs];
 }
 
 def SYCLGenericAddressSpace : TypeAttr {
   let Spellings = [CXX11<"clang", "sycl_generic">];
   let LangOpts = [SYCLHost, SYCLDevice];
-  let Documentation = [SYCLAddressSpaceDocs];
 }
 
 def OpenCLNoSVM : Attr {
   let Spellings = [GNU<"nosvm">];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [OpenCLNoSVMDocs];
   let LangOpts = [OpenCL];
   let ASTNode = 0;
 }
@@ -1898,7 +1726,6 @@ def Deprecated : InheritableAttr {
               // Fix-It.
               StringArgument<"Replacement", 1>];
   let MeaningfulToClassTemplateDefinition = 1;
-  let Documentation = [DeprecatedDocs];
 }
 
 def Destructor : InheritableAttr {
@@ -1906,7 +1733,6 @@ def Destructor : InheritableAttr {
   let Args = [ExprArgument<"Priority", 1>];
   let Subjects = SubjectList<[Function]>;
   let TemplateDependent = 1;
-  let Documentation = [CtorDtorDocs];
   let AdditionalMembers = [{
     static constexpr unsigned int DefaultPriority = 65535;
   }];
@@ -1915,7 +1741,6 @@ def Destructor : InheritableAttr {
 def EmptyBases : InheritableAttr, TargetSpecificAttr<TargetMicrosoftRecordLayout> {
   let Spellings = [Declspec<"empty_bases">];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [EmptyBasesDocs];
   let SimpleHandler = 1;
 }
 
@@ -1932,7 +1757,6 @@ def AllocSize : InheritableAttr {
   let Args = [ParamIdxArgument<"ElemSizeParam">,
               ParamIdxArgument<"NumElemsParam", /*opt*/ 1>];
   let TemplateDependent = 1;
-  let Documentation = [AllocSizeDocs];
 }
 
 def EnableIf : InheritableAttr {
@@ -1944,13 +1768,11 @@ def EnableIf : InheritableAttr {
   let Args = [ExprArgument<"Cond">, StringArgument<"Message">];
   let TemplateDependent = 1;
   let ParseArgsInFunctionScope = 1;
-  let Documentation = [EnableIfDocs];
 }
 
 def ExtVectorType : TypeAttr {
   let Spellings = [Clang<"ext_vector_type">];
   let Args = [ExprArgument<"NumElements">];
-  let Documentation = [ExtVectorTypeDocs];
 }
 
 def FallThrough : StmtAttr {
@@ -1961,17 +1783,14 @@ def FallThrough : StmtAttr {
   // behavior if applied to a case label.
   let Subjects = SubjectList<[NullStmt, SwitchCase], ErrorDiag,
                              "empty statements">;
-  let Documentation = [FallthroughDocs];
 }
 
 def Likely : StmtAttr {
   let Spellings = [CXX11<"", "likely", 201803>, C23<"clang", "likely">];
-  let Documentation = [LikelihoodDocs];
 }
 
 def Unlikely : StmtAttr {
   let Spellings = [CXX11<"", "unlikely", 201803>, C23<"clang", "unlikely">];
-  let Documentation = [LikelihoodDocs];
 }
 def : MutualExclusions<[Likely, Unlikely]>;
 
@@ -1979,20 +1798,17 @@ def CXXAssume : StmtAttr {
   let Spellings = [CXX11<"", "assume", 202207>, Clang<"assume">];
   let Subjects = SubjectList<[NullStmt], ErrorDiag, "empty statements">;
   let Args = [ExprArgument<"Assumption">];
-  let Documentation = [CXXAssumeDocs];
   let HasCustomParsing = 1;
 }
 
 def NoMerge : DeclOrStmtAttr {
   let Spellings = [Clang<"nomerge">];
-  let Documentation = [NoMergeDocs];
   let Subjects = SubjectList<[Function, Stmt, Var], ErrorDiag,
                              "functions, statements and variables">;
 }
 
 def MustTail : StmtAttr, TargetSpecificAttr<TargetMustTailAvailable> {
   let Spellings = [Clang<"musttail">];
-  let Documentation = [MustTailDocs];
   let Subjects = SubjectList<[ReturnStmt], ErrorDiag, "return statements">;
 }
 
@@ -2000,12 +1816,10 @@ def FastCall : DeclOrTypeAttr {
   let Spellings = [GCC<"fastcall">, CustomKeyword<"__fastcall">,
                    CustomKeyword<"_fastcall">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [FastCallDocs];
 }
 
 def RegCall : DeclOrTypeAttr {
   let Spellings = [GCC<"regcall">, CustomKeyword<"__regcall">];
-  let Documentation = [RegCallDocs];
 }
 
 def Final : InheritableAttr {
@@ -2014,19 +1828,16 @@ def Final : InheritableAttr {
   let SemaHandler = 0;
   // Omitted from docs, since this is language syntax, not an attribute, as far
   // as users are concerned.
-  let Documentation = [InternalOnly];
 }
 
 def MinSize : InheritableAttr {
   let Spellings = [Clang<"minsize">];
   let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
-  let Documentation = [MinSizeDocs];
 }
 
 def FlagEnum : InheritableAttr {
   let Spellings = [ClangGCC<"flag_enum">];
   let Subjects = SubjectList<[Enum]>;
-  let Documentation = [FlagEnumDocs];
   let SimpleHandler = 1;
 }
 
@@ -2035,13 +1846,11 @@ def EnumExtensibility : InheritableAttr {
   let Subjects = SubjectList<[Enum]>;
   let Args = [EnumArgument<"Extensibility", "Kind", /*is_string=*/false,
               ["closed", "open"], ["Closed", "Open"]>];
-  let Documentation = [EnumExtensibilityDocs];
 }
 
 def Flatten : InheritableAttr {
   let Spellings = [GCC<"flatten">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [FlattenDocs];
   let SimpleHandler = 1;
 }
 
@@ -2050,7 +1859,6 @@ def Format : InheritableAttr {
   let Args = [IdentifierArgument<"Type">, IntArgument<"FormatIdx">,
               IntArgument<"FirstArg">];
   let Subjects = SubjectList<[ObjCMethod, Block, HasFunctionProto]>;
-  let Documentation = [FormatDocs];
 }
 
 def FormatMatches : InheritableAttr {
@@ -2060,33 +1868,28 @@ def FormatMatches : InheritableAttr {
     StringLiteral *getFormatString() const;
   }];
   let Subjects = SubjectList<[ObjCMethod, Block, HasFunctionProto]>;
-  let Documentation = [FormatMatchesDocs];
 }
 
 def FormatArg : InheritableAttr {
   let Spellings = [GCC<"format_arg">];
   let Args = [ParamIdxArgument<"FormatIdx">];
   let Subjects = SubjectList<[ObjCMethod, HasFunctionProto]>;
-  let Documentation = [Undocumented];
 }
 
 def Callback : InheritableAttr {
   let Spellings = [Clang<"callback">];
   let Args = [VariadicParamOrParamIdxArgument<"Encoding">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [CallbackDocs];
 }
 
 def GNUInline : InheritableAttr {
   let Spellings = [GCC<"gnu_inline">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [GnuInlineDocs];
 }
 
 def Hot : InheritableAttr {
   let Spellings = [GCC<"hot">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [HotFunctionEntryDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[Hot, Cold]>;
@@ -2097,28 +1900,24 @@ def IBAction : InheritableAttr {
   // An AST node is created for this attribute, but is not used by other parts
   // of the compiler. However, this node needs to exist in the AST because
   // external tools rely on it.
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def IBOutlet : InheritableAttr {
   let Spellings = [Clang<"iboutlet">];
 //  let Subjects = [ObjCIvar, ObjCProperty];
-  let Documentation = [Undocumented];
 }
 
 def IBOutletCollection : InheritableAttr {
   let Spellings = [Clang<"iboutletcollection">];
   let Args = [TypeArgument<"Interface", 1>];
 //  let Subjects = [ObjCIvar, ObjCProperty];
-  let Documentation = [Undocumented];
 }
 
 def IFunc : Attr, TargetSpecificAttr<TargetIFuncSupport> {
   let Spellings = [GCC<"ifunc">];
   let Args = [StringArgument<"Resolver">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [IFuncDocs];
 }
 
 def Restrict : InheritableAttr {
@@ -2126,40 +1925,34 @@ def Restrict : InheritableAttr {
   let Args = [ExprArgument<"Deallocator", /*opt=*/ 1>,
               ParamIdxArgument<"DeallocatorPtrArgIndex", /*opt=*/ 1>];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [RestrictDocs];
 }
 
 def MallocSpan : InheritableAttr {
   let Spellings = [Clang<"malloc_span">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [MallocSpanDocs];
 }
 
 def LayoutVersion : InheritableAttr, TargetSpecificAttr<TargetMicrosoftRecordLayout> {
   let Spellings = [Declspec<"layout_version">];
   let Args = [UnsignedArgument<"Version">];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [LayoutVersionDocs];
 }
 
 def Leaf : InheritableAttr {
   let Spellings = [GCC<"leaf">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [LeafDocs];
   let SimpleHandler = 1;
 }
 
 def ExplicitInit : InheritableAttr {
   let Spellings = [Clang<"require_explicit_initialization">];
   let Subjects = SubjectList<[Field], ErrorDiag>;
-  let Documentation = [ExplicitInitDocs];
   let SimpleHandler = 1;
 }
 
 def LifetimeBound : DeclOrTypeAttr {
   let Spellings = [Clang<"lifetimebound", 1>];
   let Subjects = SubjectList<[ParmVar, ImplicitObjectParameter], ErrorDiag>;
-  let Documentation = [LifetimeBoundDocs];
   let SimpleHandler = 1;
 }
 
@@ -2177,7 +1970,6 @@ def LifetimeCaptureBy : DeclOrTypeAttr {
                             [Clang<"lifetime_capture_by_this">,
                              Clang<"lifetime_capture_by_global">,
                              Clang<"lifetime_capture_by_unknown">]>];
-  let Documentation = [LifetimeCaptureByDocs];
   let AdditionalMembers = [{
 private:
   ArrayRef<IdentifierInfo*> ArgIdents;
@@ -2211,7 +2003,6 @@ def TrivialABI : InheritableAttr {
   // CPlusPlus language option.
   let Spellings = [Clang<"trivial_abi", 0>];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [TrivialABIDocs];
   let LangOpts = [CPlusPlus];
   let SimpleHandler = 1;
 }
@@ -2221,26 +2012,22 @@ def MaxFieldAlignment : InheritableAttr {
   let Spellings = [];
   let Args = [UnsignedArgument<"Alignment">];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def MayAlias : InheritableAttr {
   // FIXME: this is a type attribute in GCC, but a declaration attribute here.
   let Spellings = [GCC<"may_alias">];
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def MIGServerRoutine : InheritableAttr {
   let Spellings = [Clang<"mig_server_routine">];
   let Subjects = SubjectList<[Function, ObjCMethod, Block]>;
-  let Documentation = [MIGConventionDocs];
 }
 
 def MSABI : DeclOrTypeAttr {
   let Spellings = [GCC<"ms_abi">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [MSABIDocs];
 }
 
 def MSP430Interrupt : InheritableAttr, TargetSpecificAttr<TargetMSP430> {
@@ -2250,13 +2037,11 @@ def MSP430Interrupt : InheritableAttr, TargetSpecificAttr<TargetMSP430> {
   let Args = [UnsignedArgument<"Number">];
   let ParseKind = "Interrupt";
   let HasCustomParsing = 1;
-  let Documentation = [Undocumented];
 }
 
 def Mips16 : InheritableAttr, TargetSpecificAttr<TargetMips32> {
   let Spellings = [GCC<"mips16">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -2274,14 +2059,12 @@ def MipsInterrupt : InheritableAttr, TargetSpecificAttr<TargetMips32> {
                             "hw4", "hw5", "eic", "eic"]
                            >];
   let ParseKind = "Interrupt";
-  let Documentation = [MipsInterruptDocs];
 }
 def : MutualExclusions<[Mips16, MipsInterrupt]>;
 
 def MicroMips : InheritableAttr, TargetSpecificAttr<TargetMips32> {
   let Spellings = [GCC<"micromips">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [MicroMipsDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[Mips16, MicroMips]>;
@@ -2289,14 +2072,12 @@ def : MutualExclusions<[Mips16, MicroMips]>;
 def MipsLongCall : InheritableAttr, TargetSpecificAttr<TargetAnyMips> {
   let Spellings = [GCC<"long_call">, GCC<"far">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [MipsLongCallStyleDocs];
   let SimpleHandler = 1;
 }
 
 def MipsShortCall : InheritableAttr, TargetSpecificAttr<TargetAnyMips> {
   let Spellings = [GCC<"short_call">, GCC<"near">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [MipsShortCallStyleDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[MipsLongCall, MipsShortCall]>;
@@ -2308,14 +2089,12 @@ def M68kInterrupt : InheritableAttr, TargetSpecificAttr<TargetM68k> {
   let Args = [UnsignedArgument<"Number">];
   let ParseKind = "Interrupt";
   let HasCustomParsing = 1;
-  let Documentation = [Undocumented];
 }
 
 def Mode : Attr {
   let Spellings = [GCC<"mode">];
   let Subjects = SubjectList<[Var, Enum, TypedefName, Field], ErrorDiag>;
   let Args = [IdentifierArgument<"Mode">];
-  let Documentation = [Undocumented];
   // This is notionally a type attribute, which #pragma clang attribute
   // generally does not support.
   let PragmaAttributeSupport = 0;
@@ -2324,13 +2103,11 @@ def Mode : Attr {
 def Naked : InheritableAttr {
   let Spellings = [GCC<"naked">, Declspec<"naked">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [Undocumented];
 }
 
 def NeonPolyVectorType : TypeAttr {
   let Spellings = [Clang<"neon_polyvector_type">];
   let Args = [IntArgument<"NumElements">];
-  let Documentation = [Undocumented];
   // Represented as VectorType instead.
   let ASTNode = 0;
 }
@@ -2338,7 +2115,6 @@ def NeonPolyVectorType : TypeAttr {
 def NeonVectorType : TypeAttr {
   let Spellings = [Clang<"neon_vector_type">];
   let Args = [IntArgument<"NumElements">];
-  let Documentation = [Undocumented];
   // Represented as VectorType instead.
   let ASTNode = 0;
 }
@@ -2347,7 +2123,6 @@ def ArmSveVectorBits : TypeAttr {
   let Spellings = [GNU<"arm_sve_vector_bits">];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
   let Args = [UnsignedArgument<"NumBits">];
-  let Documentation = [ArmSveVectorBitsDocs];
   let PragmaAttributeSupport = 0;
   // Represented as VectorType instead.
   let ASTNode = 0;
@@ -2355,7 +2130,6 @@ def ArmSveVectorBits : TypeAttr {
 
 def ArmMveStrictPolymorphism : TypeAttr, TargetSpecificAttr<TargetARM> {
   let Spellings = [Clang<"__clang_arm_mve_strict_polymorphism">];
-  let Documentation = [ArmMveStrictPolymorphismDocs];
 }
 
 def NoUniqueAddress : InheritableAttr {
@@ -2365,20 +2139,17 @@ def NoUniqueAddress : InheritableAttr {
     TargetSpecificSpelling<TargetItaniumCXXABI, [CXX11<"", "no_unique_address", 201803>]>,
     TargetSpecificSpelling<TargetMicrosoftRecordLayout, [CXX11<"msvc", "no_unique_address", 201803>]>,
   ];
-  let Documentation = [NoUniqueAddressDocs];
 }
 
 def ReturnsTwice : InheritableAttr {
   let Spellings = [GCC<"returns_twice">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def DisableTailCalls : InheritableAttr {
   let Spellings = [Clang<"disable_tail_calls">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
-  let Documentation = [DisableTailCallsDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[Naked, DisableTailCalls]>;
@@ -2386,27 +2157,23 @@ def : MutualExclusions<[Naked, DisableTailCalls]>;
 def NoAlias : InheritableAttr {
   let Spellings = [Declspec<"noalias">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NoAliasDocs];
   let SimpleHandler = 1;
 }
 
 def NoCommon : InheritableAttr {
   let Spellings = [GCC<"nocommon">];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def NoDebug : InheritableAttr {
   let Spellings = [GCC<"nodebug">];
   let Subjects = SubjectList<[TypedefName, FunctionLike, ObjCMethod, NonParmVar]>;
-  let Documentation = [NoDebugDocs];
 }
 
 def StandaloneDebug : InheritableAttr {
   let Spellings = [Clang<"standalone_debug", /*allowInC =*/0>];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [StandaloneDebugDocs];
   let SimpleHandler = 1;
   let LangOpts = [CPlusPlus];
 }
@@ -2414,14 +2181,12 @@ def StandaloneDebug : InheritableAttr {
 def NoDuplicate : InheritableAttr {
   let Spellings = [Clang<"noduplicate">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NoDuplicateDocs];
   let SimpleHandler = 1;
 }
 
 def Convergent : InheritableAttr {
   let Spellings = [Clang<"convergent">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [ConvergentDocs];
   let SimpleHandler = 1;
 }
 
@@ -2429,7 +2194,6 @@ def NoConvergent : InheritableAttr {
   let Spellings = [Clang<"noconvergent">, Declspec<"noconvergent">];
   let Subjects = SubjectList<[Function, Stmt], WarnDiag,
                              "functions and statements">;
-  let Documentation = [NoConvergentDocs];
   let SimpleHandler = 1;
 }
 
@@ -2444,7 +2208,6 @@ def NoInline : DeclOrStmtAttr {
                                                C23<"clang", "noinline">,
                                                CXX11<"msvc", "noinline">,
                                                C23<"msvc", "noinline">]>];
-  let Documentation = [NoInlineDocs];
   let Subjects = SubjectList<[Function, Stmt], WarnDiag,
                              "functions and statements">;
   let SimpleHandler = 1;
@@ -2455,21 +2218,18 @@ def : MutualExclusions<[AlwaysInline, NoInline]>;
 def NoOutline : DeclOrStmtAttr {
   let Spellings = [Clang<"no_outline">];
   let Subjects = SubjectList<[Function, ObjCMethod, Block], ErrorDiag>;
-  let Documentation = [NoOutlineDocs];
   let SimpleHandler = true;
 }
 
 def NoMips16 : InheritableAttr, TargetSpecificAttr<TargetMips32> {
   let Spellings = [GCC<"nomips16">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def NoMicroMips : InheritableAttr, TargetSpecificAttr<TargetMips32> {
   let Spellings = [GCC<"nomicromips">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [MicroMipsDocs];
   let SimpleHandler = 1;
 }
 
@@ -2496,13 +2256,11 @@ def RISCVInterrupt : InheritableAttr, TargetSpecificAttr<TargetRISCV> {
                                      "SiFiveCLICStackSwap",
                                    ]>];
   let ParseKind = "Interrupt";
-  let Documentation = [RISCVInterruptDocs];
 }
 
 def AMDGPUNamedBarrierWrapper : InheritableAttr {
   let Spellings = [];
   let Args = [];
-  let Documentation = [InternalOnly];
   let SemaHandler = 0;
 }
 
@@ -2510,7 +2268,6 @@ def BPFPreserveAccessIndex : InheritableAttr,
                              TargetSpecificAttr<TargetBPF>  {
   let Spellings = [Clang<"preserve_access_index">];
   let Subjects = SubjectList<[Record], ErrorDiag>;
-  let Documentation = [BPFPreserveAccessIndexDocs];
   let LangOpts = [COnly];
 }
 
@@ -2518,7 +2275,6 @@ def BPFPreserveStaticOffset : InheritableAttr,
                               TargetSpecificAttr<TargetBPF>  {
   let Spellings = [Clang<"preserve_static_offset">];
   let Subjects = SubjectList<[Record], ErrorDiag>;
-  let Documentation = [BPFPreserveStaticOffsetDocs];
   let LangOpts = [COnly];
 }
 
@@ -2527,14 +2283,12 @@ def BTFDeclTag : InheritableAttr {
   let Args = [StringArgument<"BTFDeclTag">];
   let Subjects = SubjectList<[Var, Function, Record, Field, TypedefName],
                              ErrorDiag>;
-  let Documentation = [BTFDeclTagDocs];
   let LangOpts = [COnly];
 }
 
 def BTFTypeTag : TypeAttr {
   let Spellings = [Clang<"btf_type_tag">];
   let Args = [StringArgument<"BTFTypeTag">];
-  let Documentation = [BTFTypeTagDocs];
   let LangOpts = [COnly];
 }
 
@@ -2542,7 +2296,6 @@ def BPFFastCall : InheritableAttr,
                   TargetSpecificAttr<TargetBPF> {
   let Spellings = [Clang<"bpf_fastcall">];
   let Subjects = SubjectList<[FunctionLike]>;
-  let Documentation = [BPFFastCallDocs];
   let LangOpts = [COnly];
   let SimpleHandler = 1;
 }
@@ -2551,7 +2304,6 @@ def WebAssemblyExportName : InheritableAttr,
                             TargetSpecificAttr<TargetWebAssembly> {
   let Spellings = [Clang<"export_name">];
   let Args = [StringArgument<"ExportName">];
-  let Documentation = [WebAssemblyExportNameDocs];
   let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
 }
 
@@ -2559,7 +2311,6 @@ def WebAssemblyImportModule : InheritableAttr,
                               TargetSpecificAttr<TargetWebAssembly> {
   let Spellings = [Clang<"import_module">];
   let Args = [StringArgument<"ImportModule">];
-  let Documentation = [WebAssemblyImportModuleDocs];
   let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
 }
 
@@ -2567,14 +2318,12 @@ def WebAssemblyImportName : InheritableAttr,
                             TargetSpecificAttr<TargetWebAssembly> {
   let Spellings = [Clang<"import_name">];
   let Args = [StringArgument<"ImportName">];
-  let Documentation = [WebAssemblyImportNameDocs];
   let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
 }
 
 def NoSplitStack : InheritableAttr {
   let Spellings = [GCC<"no_split_stack">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [NoSplitStackDocs];
   let SimpleHandler = 1;
 }
 
@@ -2594,20 +2343,17 @@ def NonNull : InheritableParamAttr {
   }];
   // FIXME: We should merge duplicates into a single nonnull attribute.
   let InheritEvenIfAlreadyPresent = 1;
-  let Documentation = [NonNullDocs];
 }
 
 def ReturnsNonNull : InheritableAttr {
   let Spellings = [GCC<"returns_nonnull">];
   let Subjects = SubjectList<[ObjCMethod, Function]>;
-  let Documentation = [ReturnsNonNullDocs];
 }
 
 def CalledOnce : Attr {
   let Spellings = [Clang<"called_once">];
   let Subjects = SubjectList<[ParmVar]>;
   let LangOpts = [ObjC];
-  let Documentation = [CalledOnceDocs];
 }
 
 // pass_object_size(N) indicates that the parameter should have
@@ -2618,29 +2364,24 @@ def PassObjectSize : InheritableParamAttr {
   let Accessors = [Accessor<"isDynamic", [Clang<"pass_dynamic_object_size">]>];
   let Args = [IntArgument<"Type">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [PassObjectSizeDocs];
 }
 
 // Nullability type attributes.
 def TypeNonNull : TypeAttr {
   let Spellings = [CustomKeyword<"_Nonnull">];
-  let Documentation = [TypeNonNullDocs];
 }
 
 def TypeNullable : DeclOrTypeAttr {
   let Spellings = [CustomKeyword<"_Nullable">];
-  let Documentation = [TypeNullableDocs];
 //  let Subjects = SubjectList<[CXXRecord], ErrorDiag>;
 }
 
 def TypeNullableResult : TypeAttr {
   let Spellings = [CustomKeyword<"_Nullable_result">];
-  let Documentation = [TypeNullableResultDocs];
 }
 
 def TypeNullUnspecified : TypeAttr {
   let Spellings = [CustomKeyword<"_Null_unspecified">];
-  let Documentation = [TypeNullUnspecifiedDocs];
 }
 
 def CountedBy : DeclOrTypeAttr {
@@ -2649,7 +2390,6 @@ def CountedBy : DeclOrTypeAttr {
   let Args = [ExprArgument<"Count">, IntArgument<"NestedLevel", 1>];
   let LateParsed = LateAttrParseExperimentalExt;
   let ParseArgumentsAsUnevaluated = 1;
-  let Documentation = [CountedByDocs];
   let LangOpts = [COnly];
 }
 
@@ -2659,20 +2399,17 @@ def CountedByOrNull : DeclOrTypeAttr {
   let Args = [ExprArgument<"Count">, IntArgument<"NestedLevel", 1>];
   let LateParsed = LateAttrParseExperimentalExt;
   let ParseArgumentsAsUnevaluated = 1;
-  let Documentation = [CountedByOrNullDocs];
   let LangOpts = [COnly];
 }
 
 def NoFieldProtection : DeclOrTypeAttr {
   let Spellings = [Clang<"no_field_protection">];
   let Subjects = SubjectList<[Field], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def PointerFieldProtection : DeclOrTypeAttr {
   let Spellings = [Clang<"pointer_field_protection">];
   let Subjects = SubjectList<[CXXRecord], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -2682,7 +2419,6 @@ def SizedBy : DeclOrTypeAttr {
   let Args = [ExprArgument<"Size">, IntArgument<"NestedLevel", 1>];
   let LateParsed = LateAttrParseExperimentalExt;
   let ParseArgumentsAsUnevaluated = 1;
-  let Documentation = [SizedByDocs];
   let LangOpts = [COnly];
 }
 
@@ -2692,7 +2428,6 @@ def SizedByOrNull : DeclOrTypeAttr {
   let Args = [ExprArgument<"Size">, IntArgument<"NestedLevel", 1>];
   let LateParsed = LateAttrParseExperimentalExt;
   let ParseArgumentsAsUnevaluated = 1;
-  let Documentation = [SizedByOrNullDocs];
   let LangOpts = [COnly];
 }
 
@@ -2701,24 +2436,20 @@ def SizedByOrNull : DeclOrTypeAttr {
 // qualifier is as an ObjCOwnership attribute with Kind == "none".
 def ObjCInertUnsafeUnretained : TypeAttr {
   let Spellings = [CustomKeyword<"__unsafe_unretained">];
-  let Documentation = [InternalOnly];
 }
 
 def ObjCKindOf : TypeAttr {
   let Spellings = [CustomKeyword<"__kindof">];
-  let Documentation = [Undocumented];
 }
 
 def NoEscape : Attr {
   let Spellings = [Clang<"noescape">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [NoEscapeDocs];
 }
 
 def MaybeUndef : InheritableAttr {
   let Spellings = [Clang<"maybe_undef">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [MaybeUndefDocs];
   let SimpleHandler = 1;
 }
 
@@ -2726,40 +2457,34 @@ def AssumeAligned : InheritableAttr {
   let Spellings = [GCC<"assume_aligned">];
   let Subjects = SubjectList<[ObjCMethod, Function]>;
   let Args = [ExprArgument<"Alignment">, ExprArgument<"Offset", 1>];
-  let Documentation = [AssumeAlignedDocs];
 }
 
 def AllocAlign : InheritableAttr {
   let Spellings = [GCC<"alloc_align">];
   let Subjects = SubjectList<[HasFunctionProto]>;
   let Args = [ParamIdxArgument<"ParamIndex">];
-  let Documentation = [AllocAlignDocs];
 }
 
 def NoReturn : InheritableAttr {
   let Spellings = [GCC<"noreturn">, Declspec<"noreturn">];
   // FIXME: Does GCC allow this on the function instead?
-  let Documentation = [Undocumented];
 }
 
 def NoInstrumentFunction : InheritableAttr {
   let Spellings = [GCC<"no_instrument_function">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def NoProfileFunction : InheritableAttr {
   let Spellings = [GCC<"no_profile_instrument_function">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NoProfileInstrumentFunctionDocs];
   let SimpleHandler = 1;
 }
 
 def NotTailCalled : InheritableAttr {
   let Spellings = [Clang<"not_tail_called">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NotTailCalledDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[AlwaysInline, NotTailCalled]>;
@@ -2768,34 +2493,29 @@ def NoStackProtector : InheritableAttr {
   let Spellings = [Clang<"no_stack_protector">, CXX11<"gnu", "no_stack_protector">,
                    C23<"gnu", "no_stack_protector">, Declspec<"safebuffers">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NoStackProtectorDocs];
   let SimpleHandler = 1;
 }
 
 def StackProtectorIgnore : InheritableAttr {
   let Spellings = [Clang<"stack_protector_ignore">];
   let Subjects = SubjectList<[LocalVar]>;
-  let Documentation = [StackProtectorIgnoreDocs];
   let SimpleHandler = 1;
 }
 
 def StrictGuardStackCheck : InheritableAttr {
   let Spellings = [Declspec<"strict_gs_check">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [StrictGuardStackCheckDocs];
   let SimpleHandler = 1;
 }
 
 def NoThrow : InheritableAttr {
   let Spellings = [GCC<"nothrow">, Declspec<"nothrow">];
   let Subjects = SubjectList<[FunctionLike]>;
-  let Documentation = [NoThrowDocs];
 }
 
 def NoUwtable : InheritableAttr {
   let Spellings = [Clang<"nouwtable">];
   let Subjects = SubjectList<[FunctionLike]>;
-  let Documentation = [NoUwtableDocs];
   let SimpleHandler = 1;
 }
 
@@ -2811,14 +2531,12 @@ def ObjCBridge : InheritableAttr {
   let Spellings = [Clang<"objc_bridge">];
   let Subjects = SubjectList<[Record, TypedefName], ErrorDiag>;
   let Args = [IdentifierArgument<"BridgedType">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCBridgeMutable : InheritableAttr {
   let Spellings = [Clang<"objc_bridge_mutable">];
   let Subjects = SubjectList<[Record], ErrorDiag>;
   let Args = [IdentifierArgument<"BridgedType">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCBridgeRelated : InheritableAttr {
@@ -2828,51 +2546,43 @@ def ObjCBridgeRelated : InheritableAttr {
           IdentifierArgument<"ClassMethod">,
           IdentifierArgument<"InstanceMethod">];
   let HasCustomParsing = 1;
-  let Documentation = [Undocumented];
 }
 
 def NSErrorDomain : InheritableAttr {
   let Spellings = [GNU<"ns_error_domain">];
   let Subjects = SubjectList<[Enum], ErrorDiag>;
   let Args = [IdentifierArgument<"ErrorDomain">];
-  let Documentation = [NSErrorDomainDocs];
 }
 
 def NSReturnsRetained : DeclOrTypeAttr {
   let Spellings = [Clang<"ns_returns_retained">];
 //  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def NSReturnsNotRetained : InheritableAttr {
   let Spellings = [Clang<"ns_returns_not_retained">];
 //  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def NSReturnsAutoreleased : InheritableAttr {
   let Spellings = [Clang<"ns_returns_autoreleased">];
 //  let Subjects = SubjectList<[ObjCMethod, ObjCProperty, Function]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def NSConsumesSelf : InheritableAttr {
   let Spellings = [Clang<"ns_consumes_self">];
   let Subjects = SubjectList<[ObjCMethod]>;
-  let Documentation = [RetainBehaviorDocs];
   let SimpleHandler = 1;
 }
 
 def NSConsumed : InheritableParamAttr {
   let Spellings = [Clang<"ns_consumed">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [RetainBehaviorDocs];
 }
 
 def ObjCException : InheritableAttr {
   let Spellings = [Clang<"objc_exception">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -2883,41 +2593,34 @@ def ObjCMethodFamily : InheritableAttr {
                ["none", "alloc", "copy", "init", "mutableCopy", "new"],
                ["OMF_None", "OMF_alloc", "OMF_copy", "OMF_init",
                 "OMF_mutableCopy", "OMF_new"]>];
-  let Documentation = [ObjCMethodFamilyDocs];
 }
 
 def ObjCNSObject : InheritableAttr {
   let Spellings = [Clang<"NSObject">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCIndependentClass : InheritableAttr {
   let Spellings = [Clang<"objc_independent_class">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCPreciseLifetime : InheritableAttr {
   let Spellings = [Clang<"objc_precise_lifetime">];
   let Subjects = SubjectList<[Var], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def ObjCReturnsInnerPointer : InheritableAttr {
   let Spellings = [Clang<"objc_returns_inner_pointer">];
   let Subjects = SubjectList<[ObjCMethod, ObjCProperty], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def ObjCRequiresSuper : InheritableAttr {
   let Spellings = [Clang<"objc_requires_super">];
   let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-  let Documentation = [ObjCRequiresSuperDocs];
 }
 
 def ObjCRootClass : InheritableAttr {
   let Spellings = [Clang<"objc_root_class">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -2925,48 +2628,41 @@ def ObjCNonLazyClass : Attr {
   let Spellings = [Clang<"objc_nonlazy_class">];
   let Subjects = SubjectList<[ObjCInterface, ObjCImpl], ErrorDiag>;
   let LangOpts = [ObjC];
-  let Documentation = [ObjCNonLazyClassDocs];
   let SimpleHandler = 1;
 }
 
 def ObjCSubclassingRestricted : InheritableAttr {
   let Spellings = [Clang<"objc_subclassing_restricted">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [ObjCSubclassingRestrictedDocs];
   let SimpleHandler = 1;
 }
 
 def ObjCExplicitProtocolImpl : InheritableAttr {
   let Spellings = [Clang<"objc_protocol_requires_explicit_implementation">];
   let Subjects = SubjectList<[ObjCProtocol], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def ObjCDesignatedInitializer : Attr {
   let Spellings = [Clang<"objc_designated_initializer">];
   let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def ObjCDirect : Attr {
   let Spellings = [Clang<"objc_direct">];
   let Subjects = SubjectList<[ObjCMethod], ErrorDiag>;
   let LangOpts = [ObjC];
-  let Documentation = [ObjCDirectDocs];
 }
 
 def ObjCDirectMembers : Attr {
   let Spellings = [Clang<"objc_direct_members">];
   let Subjects = SubjectList<[ObjCImpl, ObjCInterface, ObjCCategory], ErrorDiag>;
   let LangOpts = [ObjC];
-  let Documentation = [ObjCDirectMembersDocs];
 }
 
 def ObjCNonRuntimeProtocol : Attr {
   let Spellings = [Clang<"objc_non_runtime_protocol">];
   let Subjects = SubjectList<[ObjCProtocol], ErrorDiag>;
   let LangOpts = [ObjC];
-  let Documentation = [ObjCNonRuntimeProtocolDocs];
   let SimpleHandler = 1;
 }
 
@@ -2974,20 +2670,17 @@ def ObjCRuntimeName : Attr {
   let Spellings = [Clang<"objc_runtime_name">];
   let Subjects = SubjectList<[ObjCInterface, ObjCProtocol], ErrorDiag>;
   let Args = [StringArgument<"MetadataName">];
-  let Documentation = [ObjCRuntimeNameDocs];
 }
 
 def ObjCRuntimeVisible : Attr {
   let Spellings = [Clang<"objc_runtime_visible">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [ObjCRuntimeVisibleDocs];
   let SimpleHandler = 1;
 }
 
 def ObjCClassStub : Attr {
   let Spellings = [Clang<"objc_class_stub">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [ObjCClassStubDocs];
   let LangOpts = [ObjCNonFragileRuntime];
   let SimpleHandler = 1;
 }
@@ -2995,19 +2688,16 @@ def ObjCClassStub : Attr {
 def ObjCBoxable : Attr {
   let Spellings = [Clang<"objc_boxable">];
   let Subjects = SubjectList<[Record], ErrorDiag>;
-  let Documentation = [ObjCBoxableDocs];
 }
 
 def OptimizeNone : InheritableAttr {
   let Spellings = [Clang<"optnone">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
-  let Documentation = [OptnoneDocs];
 }
 
 def Overloadable : Attr {
   let Spellings = [Clang<"overloadable">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [OverloadableDocs];
   let SimpleHandler = 1;
 }
 
@@ -3016,7 +2706,6 @@ def Override : InheritableAttr {
   let SemaHandler = 0;
   // Omitted from docs, since this is language syntax, not an attribute, as far
   // as users are concerned.
-  let Documentation = [InternalOnly];
 }
 
 def Ownership : InheritableAttr {
@@ -3036,19 +2725,16 @@ def Ownership : InheritableAttr {
   let Args = [IdentifierArgument<"Module">,
               VariadicParamIdxArgument<"Args">];
   let Subjects = SubjectList<[HasFunctionProto]>;
-  let Documentation = [OwnershipDocs];
 }
 
 def Packed : InheritableAttr {
   let Spellings = [GCC<"packed">];
 //  let Subjects = [Tag, Field];
-  let Documentation = [Undocumented];
 }
 
 def IntelOclBicc : DeclOrTypeAttr {
   let Spellings = [Clang<"intel_ocl_bicc", 0>];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [Undocumented];
 }
 
 def Pcs : DeclOrTypeAttr {
@@ -3057,36 +2743,30 @@ def Pcs : DeclOrTypeAttr {
                            ["aapcs", "aapcs-vfp"],
                            ["AAPCS", "AAPCS_VFP"]>];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [PcsDocs];
 }
 
 def AArch64VectorPcs: DeclOrTypeAttr {
   let Spellings = [Clang<"aarch64_vector_pcs">];
-  let Documentation = [AArch64VectorPcsDocs];
 }
 
 def AArch64SVEPcs: DeclOrTypeAttr {
   let Spellings = [Clang<"aarch64_sve_pcs">];
-  let Documentation = [AArch64SVEPcsDocs];
 }
 
 def ArmStreaming : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_streaming">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmSmeStreamingDocs];
 }
 
 def ArmStreamingCompatible : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_streaming_compatible">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmSmeStreamingCompatibleDocs];
 }
 
 def ArmNew : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_new">];
   let Args = [VariadicStringArgument<"NewArgs">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [ArmNewDocs];
 
   let AdditionalMembers = [{
     bool isNewZA() const {
@@ -3102,55 +2782,47 @@ def ArmIn : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_in">];
   let Args = [VariadicStringArgument<"InArgs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmInDocs];
 }
 
 def ArmOut : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_out">];
   let Args = [VariadicStringArgument<"OutArgs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmOutDocs];
 }
 
 def ArmInOut : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_inout">];
   let Args = [VariadicStringArgument<"InOutArgs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmInOutDocs];
 }
 
 def ArmPreserves : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_preserves">];
   let Args = [VariadicStringArgument<"PreserveArgs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmPreservesDocs];
 }
 
 def ArmAgnostic : TypeAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_agnostic">];
   let Args = [VariadicStringArgument<"AgnosticArgs">];
   let Subjects = SubjectList<[HasFunctionProto], ErrorDiag>;
-  let Documentation = [ArmAgnosticDocs];
 }
 
 def ArmLocallyStreaming : InheritableAttr, TargetSpecificAttr<TargetAArch64> {
   let Spellings = [RegularKeyword<"__arm_locally_streaming">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [ArmSmeLocallyStreamingDocs];
 }
 
 
 def Pure : InheritableAttr {
   let Spellings = [GCC<"pure">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def Regparm : TypeAttr {
   let Spellings = [GCC<"regparm">];
   let Args = [UnsignedArgument<"NumParams">];
-  let Documentation = [RegparmDocs];
   // Represented as part of the enclosing function type.
   let ASTNode = 0;
 }
@@ -3172,7 +2844,6 @@ def SwiftType : Attr {
   let Spellings = [];
   let Args = [StringArgument<"TypeString">];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def SwiftNullability : Attr {
@@ -3183,20 +2854,17 @@ def SwiftNullability : Attr {
                            ["non_null", "nullable", "unspecified", "nullable_result"],
                            ["NonNull", "Nullable", "Unspecified", "NullableResult"]>];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def SwiftAsyncName : InheritableAttr {
   let Spellings = [GNU<"swift_async_name">];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[ObjCMethod, Function], ErrorDiag>;
-  let Documentation = [SwiftAsyncNameDocs];
 }
 
 def SwiftAttr : DeclOrTypeAttr {
   let Spellings = [GNU<"swift_attr">];
   let Args = [StringArgument<"Attribute">];
-  let Documentation = [SwiftAttrDocs];
   let PragmaAttributeSupport = 1;
 }
 
@@ -3205,20 +2873,17 @@ def SwiftBridge : InheritableAttr {
   let Args = [StringArgument<"SwiftType">];
   let Subjects = SubjectList<[Tag, TypedefName, ObjCInterface, ObjCProtocol],
                              ErrorDiag>;
-  let Documentation = [SwiftBridgeDocs];
 }
 
 def SwiftBridgedTypedef : InheritableAttr {
   let Spellings = [GNU<"swift_bridged_typedef">];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let Documentation = [SwiftBridgedTypedefDocs];
   let SimpleHandler = 1;
 }
 
 def SwiftObjCMembers : Attr {
   let Spellings = [GNU<"swift_objc_members">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [SwiftObjCMembersDocs];
   let SimpleHandler = 1;
 }
 
@@ -3230,7 +2895,6 @@ def SwiftError : InheritableAttr {
                    ["None", "NonNullError", "NullResult", "ZeroResult", "NonZeroResult"]>
   ];
   let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
-  let Documentation = [SwiftErrorDocs];
 }
 
 def SwiftImportAsNonGeneric : InheritableAttr {
@@ -3238,7 +2902,6 @@ def SwiftImportAsNonGeneric : InheritableAttr {
   // from API notes.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def SwiftImportPropertyAsAccessors : InheritableAttr {
@@ -3246,13 +2909,11 @@ def SwiftImportPropertyAsAccessors : InheritableAttr {
   // from API notes.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def SwiftName : InheritableAttr {
   let Spellings = [GNU<"swift_name">];
   let Args = [StringArgument<"Name">];
-  let Documentation = [SwiftNameDocs];
 }
 
 def SwiftNewType : InheritableAttr {
@@ -3260,13 +2921,11 @@ def SwiftNewType : InheritableAttr {
   let Args = [EnumArgument<"NewtypeKind", "NewtypeKind", /*is_string=*/false,
                            ["struct", "enum"], ["NK_Struct", "NK_Enum"]>];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let Documentation = [SwiftNewTypeDocs];
   let HasCustomParsing = 1;
 }
 
 def SwiftPrivate : InheritableAttr {
   let Spellings = [GNU<"swift_private">];
-  let Documentation = [SwiftPrivateDocs];
   let SimpleHandler = 1;
 }
 
@@ -3302,7 +2961,6 @@ def SwiftVersionedAddition : Attr {
               BoolArgument<"IsReplacedByActive">,
               UnsignedArgument<"SliceGroup">];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def SwiftVersionedRemoval : Attr {
@@ -3316,7 +2974,6 @@ def SwiftVersionedRemoval : Attr {
               BoolArgument<"IsReplacedByActive">,
               UnsignedArgument<"SliceGroup">];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
   let AdditionalMembers = [{
     attr::Kind getAttrKindToRemove() const {
       return static_cast<attr::Kind>(getRawKind());
@@ -3339,17 +2996,14 @@ def SwiftVersionedSlice : Attr {
   let Spellings = [];
   let Args = [VersionArgument<"Version">, UnsignedArgument<"SliceGroup">];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def NoDeref : TypeAttr {
   let Spellings = [Clang<"noderef">];
-  let Documentation = [NoDerefDocs];
 }
 
 def CFIUncheckedCallee : TypeAttr {
   let Spellings = [Clang<"cfi_unchecked_callee">];
-  let Documentation = [CFIUncheckedCalleeDocs];
 }
 
 def ReqdWorkGroupSize : InheritableAttr {
@@ -3357,7 +3011,6 @@ def ReqdWorkGroupSize : InheritableAttr {
   let Spellings = [GNU<"reqd_work_group_size">];
   let Args = [ExprArgument<"XDim">, ExprArgument<"YDim">, ExprArgument<"ZDim">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def WorkGroupSizeHint :  InheritableAttr {
@@ -3365,14 +3018,12 @@ def WorkGroupSizeHint :  InheritableAttr {
   let Spellings = [GNU<"work_group_size_hint">];
   let Args = [ExprArgument<"XDim">, ExprArgument<"YDim">, ExprArgument<"ZDim">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def InitPriority : InheritableAttr {
   let Spellings = [GCC<"init_priority", /*AllowInC*/0>];
   let Args = [UnsignedArgument<"Priority">];
   let Subjects = SubjectList<[Var], ErrorDiag>;
-  let Documentation = [InitPriorityDocs];
   let IsTypeDependent = 1;
 }
 
@@ -3381,7 +3032,6 @@ def Section : InheritableAttr {
   let Args = [StringArgument<"Name">];
   let Subjects =
       SubjectList<[ Function, GlobalVar, ObjCMethod, ObjCProperty ], ErrorDiag>;
-  let Documentation = [SectionDocs];
 }
 
 // This is used for `__declspec(code_seg("segname"))`, but not for
@@ -3390,7 +3040,6 @@ def CodeSeg : InheritableAttr {
   let Spellings = [Declspec<"code_seg">];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[Function, CXXRecord], ErrorDiag>;
-  let Documentation = [CodeSegDocs];
 }
 
 def PragmaClangBSSSection : InheritableAttr {
@@ -3398,7 +3047,6 @@ def PragmaClangBSSSection : InheritableAttr {
   let Spellings = [];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 def PragmaClangDataSection : InheritableAttr {
@@ -3406,7 +3054,6 @@ def PragmaClangDataSection : InheritableAttr {
   let Spellings = [];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 def PragmaClangRodataSection : InheritableAttr {
@@ -3414,7 +3061,6 @@ def PragmaClangRodataSection : InheritableAttr {
   let Spellings = [];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 def PragmaClangRelroSection : InheritableAttr {
@@ -3422,7 +3068,6 @@ def PragmaClangRelroSection : InheritableAttr {
   let Spellings = [];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 def StrictFP : InheritableAttr {
@@ -3430,7 +3075,6 @@ def StrictFP : InheritableAttr {
   // Function uses strict floating point operations.
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [InternalOnly];
 }
 
 def PragmaClangTextSection : InheritableAttr {
@@ -3438,7 +3082,6 @@ def PragmaClangTextSection : InheritableAttr {
   let Spellings = [];
   let Args = [StringArgument<"Name">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [InternalOnly];
 }
 
 // The code model attribute only applies to LoongArch and x86-64, but for NVPTX
@@ -3456,7 +3099,6 @@ def CodeModel
       ["Small", "Small", "Medium", "Large", "Large"],
       /*opt=*/0, /*fake=*/0, /*isExternalType=*/1, /*isCovered=*/0>];
   let Subjects = SubjectList<[NonTLSGlobalVar], ErrorDiag>;
-  let Documentation = [CodeModelDocs];
 }
 
 def Sentinel : InheritableAttr {
@@ -3464,45 +3106,37 @@ def Sentinel : InheritableAttr {
   let Args = [DefaultIntArgument<"Sentinel", 0>,
               DefaultIntArgument<"NullPos", 0>];
 //  let Subjects = SubjectList<[Function, ObjCMethod, Block, Var]>;
-  let Documentation = [SentinelDocs];
 }
 
 def StdCall : DeclOrTypeAttr {
   let Spellings = [GCC<"stdcall">, CustomKeyword<"__stdcall">,
                    CustomKeyword<"_stdcall">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [StdCallDocs];
 }
 
 def SwiftCall : DeclOrTypeAttr {
   let Spellings = [Clang<"swiftcall">];
 //  let Subjects = SubjectList<[Function]>;
-  let Documentation = [SwiftCallDocs];
 }
 
 def SwiftAsyncCall : DeclOrTypeAttr {
   let Spellings = [Clang<"swiftasynccall">];
-  let Documentation = [SwiftAsyncCallDocs];
 }
 
 def SwiftContext : ParameterABIAttr {
   let Spellings = [Clang<"swift_context">];
-  let Documentation = [SwiftContextDocs];
 }
 
 def SwiftAsyncContext : ParameterABIAttr {
   let Spellings = [Clang<"swift_async_context">];
-  let Documentation = [SwiftAsyncContextDocs];
 }
 
 def SwiftErrorResult : ParameterABIAttr {
   let Spellings = [Clang<"swift_error_result">];
-  let Documentation = [SwiftErrorResultDocs];
 }
 
 def SwiftIndirectResult : ParameterABIAttr {
   let Spellings = [Clang<"swift_indirect_result">];
-  let Documentation = [SwiftIndirectResultDocs];
 }
 
 def SwiftAsync : InheritableAttr {
@@ -3512,7 +3146,6 @@ def SwiftAsync : InheritableAttr {
                 ["none", "swift_private", "not_swift_private"],
                 ["None", "SwiftPrivate", "NotSwiftPrivate"]>,
               ParamIdxArgument<"CompletionHandlerIndex", /*opt=*/1>];
-  let Documentation = [SwiftAsyncDocs];
 }
 
 def SwiftAsyncError : InheritableAttr {
@@ -3522,7 +3155,6 @@ def SwiftAsyncError : InheritableAttr {
               ["none", "nonnull_error", "zero_argument", "nonzero_argument"],
               ["None", "NonNullError", "ZeroArgument", "NonZeroArgument"]>,
               UnsignedArgument<"HandlerParamIdx", /*opt=*/1>];
-  let Documentation = [SwiftAsyncErrorDocs];
 }
 
 def Suppress : DeclOrStmtAttr {
@@ -3536,27 +3168,23 @@ def Suppress : DeclOrStmtAttr {
     Stmt, Var, Field, ObjCProperty, Function, ObjCMethod, Record, ObjCInterface,
     ObjCImplementation, Namespace, Empty
   ], ErrorDiag, "variables, functions, structs, interfaces, and namespaces">;
-  let Documentation = [SuppressDocs];
 }
 
 def SysVABI : DeclOrTypeAttr {
   let Spellings = [GCC<"sysv_abi">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [SysVABIDocs];
 }
 
 def ThisCall : DeclOrTypeAttr {
   let Spellings = [GCC<"thiscall">, CustomKeyword<"__thiscall">,
                    CustomKeyword<"_thiscall">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [ThisCallDocs];
 }
 
 def VectorCall : DeclOrTypeAttr {
   let Spellings = [Clang<"vectorcall">, CustomKeyword<"__vectorcall">,
                    CustomKeyword<"_vectorcall">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [VectorCallDocs];
 }
 
 def ZeroCallUsedRegs : InheritableAttr {
@@ -3569,21 +3197,18 @@ def ZeroCallUsedRegs : InheritableAttr {
                  ["Skip", "UsedGPRArg", "UsedGPR", "UsedArg", "Used",
                   "AllGPRArg", "AllGPR", "AllArg", "All"]>
   ];
-  let Documentation = [ZeroCallUsedRegsDocs];
 }
 
 def Pascal : DeclOrTypeAttr {
   let Spellings = [Clang<"pascal">, CustomKeyword<"__pascal">,
                    CustomKeyword<"_pascal">];
 //  let Subjects = [Function, ObjCMethod];
-  let Documentation = [Undocumented];
 }
 
 def PreferredName : InheritableAttr {
   let Spellings = [Clang<"preferred_name", /*AllowInC*/0>];
   let Subjects = SubjectList<[ClassTmpl]>;
   let Args = [TypeArgument<"TypedefType">];
-  let Documentation = [PreferredNameDocs];
   let InheritEvenIfAlreadyPresent = 1;
   let MeaningfulToClassTemplateDefinition = 1;
   let TemplateDependent = 1;
@@ -3591,31 +3216,26 @@ def PreferredName : InheritableAttr {
 
 def PreserveMost : DeclOrTypeAttr {
   let Spellings = [Clang<"preserve_most">];
-  let Documentation = [PreserveMostDocs];
 }
 
 def PreserveAll : DeclOrTypeAttr {
   let Spellings = [Clang<"preserve_all">];
-  let Documentation = [PreserveAllDocs];
 }
 
 def M68kRTD: DeclOrTypeAttr {
   let Spellings = [Clang<"m68k_rtd">];
-  let Documentation = [M68kRTDDocs];
 }
 
 def PreserveNone : DeclOrTypeAttr,
                    TargetSpecificAttr<TargetArch<!listconcat(TargetAArch64.Arches, TargetAnyX86.Arches)>> {
   let Spellings = [Clang<"preserve_none">];
   let Subjects = SubjectList<[FunctionLike]>;
-  let Documentation = [PreserveNoneDocs];
 }
 
 def RISCVVectorCC: DeclOrTypeAttr, TargetSpecificAttr<TargetRISCV> {
  let Spellings = [CXX11<"riscv", "vector_cc">,
                   C23<"riscv", "vector_cc">,
                   Clang<"riscv_vector_cc">];
- let Documentation = [RISCVVectorCCDocs];
 }
 
 def RISCVVLSCC: DeclOrTypeAttr, TargetSpecificAttr<TargetRISCV> {
@@ -3623,14 +3243,12 @@ def RISCVVLSCC: DeclOrTypeAttr, TargetSpecificAttr<TargetRISCV> {
                   C23<"riscv", "vls_cc">,
                   Clang<"riscv_vls_cc">];
  let Args = [UnsignedArgument<"VectorWidth", /*opt*/1>];
- let Documentation = [RISCVVLSCCDocs];
 }
 
 def Target : InheritableAttr {
   let Spellings = [GCC<"target">];
   let Args = [StringArgument<"featuresStr">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [TargetDocs];
   let AdditionalMembers = [{
     std::optional<StringRef> getX86Architecture() const {
       StringRef Features = getFeaturesStr();
@@ -3668,7 +3286,6 @@ def TargetVersion : InheritableAttr, TargetSpecificAttr<TargetArch<!listconcat(T
   let Spellings = [GCC<"target_version">];
   let Args = [StringArgument<"NamesStr">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [TargetVersionDocs];
   let AdditionalMembers = [{
     StringRef getName() const { return getNamesStr().trim(); }
 
@@ -3692,7 +3309,6 @@ def TargetVersion : InheritableAttr, TargetSpecificAttr<TargetArch<!listconcat(T
 def TargetClones : InheritableAttr {
   let Spellings = [GCC<"target_clones">];
   let Args = [VariadicStringArgument<"featuresStrs">];
-  let Documentation = [TargetClonesDocs];
   let Subjects = SubjectList<[Function], ErrorDiag>;
   let AdditionalMembers = [{
     StringRef getFeatureStr(unsigned Index) const {
@@ -3767,13 +3383,11 @@ def MinVectorWidth : InheritableAttr {
   let Spellings = [Clang<"min_vector_width">];
   let Args = [UnsignedArgument<"VectorWidth">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [MinVectorWidthDocs];
 }
 
 def TransparentUnion : InheritableAttr {
   let Spellings = [GCC<"transparent_union">];
 //  let Subjects = SubjectList<[Record, TypedefName]>;
-  let Documentation = [TransparentUnionDocs];
   let LangOpts = [COnly];
 }
 
@@ -3788,7 +3402,6 @@ def Unavailable : InheritableAttr {
                  "IR_ARCForbiddenConversion",
                  "IR_ARCInitReturnsUnrelated",
                  "IR_ARCFieldWithOwnership"], 1, /*fake*/ 1>];
-  let Documentation = [Undocumented];
   let MeaningfulToClassTemplateDefinition = 1;
 }
 
@@ -3810,14 +3423,12 @@ def DiagnoseIf : InheritableAttr {
   let InheritEvenIfAlreadyPresent = 1;
   let LateParsed = LateAttrParseStandard;
   let TemplateDependent = 1;
-  let Documentation = [DiagnoseIfDocs];
 }
 
 def NoSpecializations : InheritableAttr {
   let Spellings = [Clang<"no_specializations", /*AllowInC*/0>];
   let Args = [StringArgument<"Message", 1>];
   let Subjects = SubjectList<[ClassTmpl, FunctionTmpl, VarTmpl]>;
-  let Documentation = [NoSpecializationsDocs];
   let MeaningfulToClassTemplateDefinition = 1;
   let TemplateDependent = 1;
 }
@@ -3825,26 +3436,22 @@ def NoSpecializations : InheritableAttr {
 def ArcWeakrefUnavailable : InheritableAttr {
   let Spellings = [Clang<"objc_arc_weak_reference_unavailable">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def ObjCGC : TypeAttr {
   let Spellings = [Clang<"objc_gc">];
   let Args = [IdentifierArgument<"Kind">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCOwnership : DeclOrTypeAttr {
   let Spellings = [Clang<"objc_ownership">];
   let Args = [IdentifierArgument<"Kind">];
-  let Documentation = [Undocumented];
 }
 
 def ObjCRequiresPropertyDefs : InheritableAttr {
   let Spellings = [Clang<"objc_requires_property_definitions">];
   let Subjects = SubjectList<[ObjCInterface], ErrorDiag>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -3853,7 +3460,6 @@ def PointerAuth : TypeAttr {
   let Args = [IntArgument<"Key">,
               BoolArgument<"AddressDiscriminated", 1>,
               IntArgument<"ExtraDiscriminator", 1>];
-  let Documentation = [PtrAuthDocs];
 }
 
 def Unused : InheritableAttr {
@@ -3861,20 +3467,17 @@ def Unused : InheritableAttr {
                    C23<"", "maybe_unused", 202106>];
   let Subjects = SubjectList<[Var, Binding, ObjCIvar, Type, Enum, EnumConstant, Label,
                               Field, ObjCMethod, FunctionLike]>;
-  let Documentation = [WarnMaybeUnusedDocs];
 }
 
 def Used : InheritableAttr {
   let Spellings = [GCC<"used">];
   let Subjects = SubjectList<[NonLocalVar, Function, ObjCMethod]>;
-  let Documentation = [UsedDocs];
   let SimpleHandler = 1;
 }
 
 def Retain : InheritableAttr {
   let Spellings = [GCC<"retain">];
   let Subjects = SubjectList<[NonLocalVar, Function, ObjCMethod]>;
-  let Documentation = [RetainDocs];
   let SimpleHandler = 1;
 }
 
@@ -3886,13 +3489,11 @@ def Uuid : InheritableAttr {
   // FIXME: Allow expressing logical AND for LangOpts. Our condition should be:
   // CPlusPlus && (MicrosoftExt || Borland)
   let LangOpts = [MicrosoftExt, Borland];
-  let Documentation = [Undocumented];
 }
 
 def VectorSize : TypeAttr {
   let Spellings = [GCC<"vector_size">];
   let Args = [ExprArgument<"NumBytes">];
-  let Documentation = [Undocumented];
   // Represented as VectorType instead.
   let ASTNode = 0;
 }
@@ -3902,14 +3503,12 @@ def VecTypeHint : InheritableAttr {
   let Spellings = [GNU<"vec_type_hint">];
   let Args = [TypeArgument<"TypeHint">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def MatrixType : TypeAttr {
   let Spellings = [Clang<"matrix_type">];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
   let Args = [ExprArgument<"NumRows">, ExprArgument<"NumColumns">];
-  let Documentation = [Undocumented];
   let ASTNode = 0;
   let PragmaAttributeSupport = 0;
 }
@@ -3922,7 +3521,6 @@ def Visibility : InheritableAttr {
                            ["Default", "Hidden", "Hidden", "Protected"]>];
   let MeaningfulToClassTemplateDefinition = 1;
   let PragmaAttributeSupport = 1;
-  let Documentation = [Undocumented];
 }
 
 def TypeVisibility : InheritableAttr {
@@ -3932,7 +3530,6 @@ def TypeVisibility : InheritableAttr {
                            ["default", "hidden", "internal", "protected"],
                            ["Default", "Hidden", "Hidden", "Protected"]>];
   // let Subjects = SubjectList<[Tag, ObjCInterface, Namespace], ErrorDiag>;
-  let Documentation = [TypeVisibilityDocs];
 }
 
 def VecReturn : InheritableAttr {
@@ -3941,13 +3538,11 @@ def VecReturn : InheritableAttr {
   // FIXME: should this attribute have a CPlusPlus language option?
   let Spellings = [Clang<"vecreturn", 0>];
   let Subjects = SubjectList<[CXXRecord], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def WarnUnused : InheritableAttr {
   let Spellings = [GCC<"warn_unused">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [WarnUnusedDocs];
   let SimpleHandler = 1;
 }
 
@@ -3958,7 +3553,6 @@ def WarnUnusedResult : InheritableAttr {
                    GCC<"warn_unused_result">];
   let Subjects = SubjectList<[ObjCMethod, Enum, Record, FunctionLike, TypedefName]>;
   let Args = [StringArgument<"Message", 1>];
-  let Documentation = [WarnUnusedResultsDocs];
   let AdditionalMembers = [{
     // Check whether this the C++11 nodiscard version, even in non C++11
     // spellings.
@@ -3971,7 +3565,6 @@ def WarnUnusedResult : InheritableAttr {
 def Weak : InheritableAttr {
   let Spellings = [GCC<"weak">];
   let Subjects = SubjectList<[Var, Function, CXXRecord]>;
-  let Documentation = [WeakDocs];
   let SimpleHandler = 1;
 }
 
@@ -3979,7 +3572,6 @@ def : MutualExclusions<[IFunc, Weak]>;
 
 def WeakImport : InheritableAttr {
   let Spellings = [Clang<"weak_import">];
-  let Documentation = [Undocumented];
 }
 
 def WeakRef : InheritableAttr {
@@ -3987,13 +3579,11 @@ def WeakRef : InheritableAttr {
   // A WeakRef that has an argument is treated as being an AliasAttr
   let Args = [StringArgument<"Aliasee", 1>];
   let Subjects = SubjectList<[Var, Function], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def LTOVisibilityPublic : InheritableAttr {
   let Spellings = [Clang<"lto_visibility_public">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [LTOVisibilityDocs];
   let SimpleHandler = 1;
 }
 
@@ -4004,20 +3594,17 @@ def AnyX86Interrupt : InheritableAttr, TargetSpecificAttr<TargetAnyX86> {
   let Subjects = SubjectList<[HasFunctionProto]>;
   let ParseKind = "Interrupt";
   let HasCustomParsing = 1;
-  let Documentation = [AnyX86InterruptDocs];
 }
 
 def AnyX86NoCallerSavedRegisters : InheritableAttr,
                                    TargetSpecificAttr<TargetAnyX86> {
   let Spellings = [GCC<"no_caller_saved_registers">];
-  let Documentation = [AnyX86NoCallerSavedRegistersDocs];
   let SimpleHandler = 1;
 }
 
 def AnyX86NoCfCheck : DeclOrTypeAttr, TargetSpecificAttr<TargetAnyX86>{
   let Spellings = [GCC<"nocf_check">];
   let Subjects = SubjectList<[FunctionLike]>;
-  let Documentation = [AnyX86NoCfCheckDocs];
 }
 
 def X86ForceAlignArgPointer : InheritableAttr, TargetSpecificAttr<TargetAnyX86> {
@@ -4025,14 +3612,12 @@ def X86ForceAlignArgPointer : InheritableAttr, TargetSpecificAttr<TargetAnyX86> 
   // Technically, this appertains to a FunctionDecl, but the target-specific
   // code silently allows anything function-like (such as typedefs or function
   // pointers), but does not apply the attribute to them.
-  let Documentation = [X86ForceAlignArgPointerDocs];
 }
 
 def NoSanitize : InheritableAttr {
   let Spellings = [ClangGCC<"no_sanitize">];
   let Args = [VariadicStringArgument<"Sanitizers">];
   let Subjects = SubjectList<[Function, ObjCMethod, GlobalVar], ErrorDiag>;
-  let Documentation = [NoSanitizeDocs];
   let AdditionalMembers = [{
     SanitizerMask getMask() const {
       SanitizerMask Mask;
@@ -4056,7 +3641,6 @@ def NoSanitizeAddress : InheritableAttr {
   let Spellings = [GCC<"no_address_safety_analysis">,
                    GCC<"no_sanitize_address">];
   let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
-  let Documentation = [NoSanitizeAddressDocs];
   let ASTNode = 0;
 }
 
@@ -4065,7 +3649,6 @@ def NoSanitizeAddress : InheritableAttr {
 def NoSanitizeThread : InheritableAttr {
   let Spellings = [GCC<"no_sanitize_thread">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [NoSanitizeThreadDocs];
   let ASTNode = 0;
 }
 
@@ -4074,21 +3657,18 @@ def NoSanitizeThread : InheritableAttr {
 def NoSanitizeMemory : InheritableAttr {
   let Spellings = [Clang<"no_sanitize_memory">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [NoSanitizeMemoryDocs];
   let ASTNode = 0;
 }
 
 def DisableSanitizerInstrumentation : InheritableAttr {
   let Spellings = [Clang<"disable_sanitizer_instrumentation">];
   let Subjects = SubjectList<[Function, ObjCMethod, GlobalVar]>;
-  let Documentation = [DisableSanitizerInstrumentationDocs];
   let SimpleHandler = 1;
 }
 
 def CFICanonicalJumpTable : InheritableAttr {
   let Spellings = [Clang<"cfi_canonical_jump_table">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [CFICanonicalJumpTableDocs];
   let SimpleHandler = 1;
 }
 
@@ -4096,7 +3676,6 @@ def CFISalt : TypeAttr {
   let Spellings = [Clang<"cfi_salt">];
   let Args = [StringArgument<"Salt">];
   let Subjects = SubjectList<[FunctionLike], ErrorDiag>;
-  let Documentation = [CFISaltDocs];
   let LangOpts = [COnly];
 }
 
@@ -4109,27 +3688,23 @@ def CFISalt : TypeAttr {
 def GuardedVar : InheritableAttr {
   let Spellings = [Clang<"guarded_var", 0>];
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
 def PtGuardedVar : InheritableAttr {
   let Spellings = [Clang<"pt_guarded_var", 0>];
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
 }
 
 def Lockable : InheritableAttr {
   let Spellings = [GNU<"lockable">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [Undocumented];
   let ASTNode = 0;  // Replaced by Capability
 }
 
 def ScopedLockable : InheritableAttr {
   let Spellings = [Clang<"scoped_lockable", 0>];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -4139,7 +3714,6 @@ def Capability : InheritableAttr {
   let Args = [StringArgument<"Name">];
   let Accessors = [Accessor<"isShared",
                     [Clang<"shared_capability", 0>]>];
-  let Documentation = [Undocumented];
 }
 
 def AssertCapability : InheritableAttr {
@@ -4158,7 +3732,6 @@ def AssertCapability : InheritableAttr {
   let Accessors = [Accessor<"isShared",
                     [Clang<"assert_shared_capability", 0>,
                      GNU<"assert_shared_lock">]>];
-  let Documentation = [AssertCapabilityDocs];
 }
 
 def AcquireCapability : InheritableAttr {
@@ -4177,7 +3750,6 @@ def AcquireCapability : InheritableAttr {
   let Accessors = [Accessor<"isShared",
                     [Clang<"acquire_shared_capability", 0>,
                      GNU<"shared_lock_function">]>];
-  let Documentation = [AcquireCapabilityDocs];
 }
 
 def TryAcquireCapability : InheritableAttr {
@@ -4196,7 +3768,6 @@ def TryAcquireCapability : InheritableAttr {
   let Accessors = [Accessor<"isShared",
                     [Clang<"try_acquire_shared_capability", 0>,
                      GNU<"shared_trylock_function">]>];
-  let Documentation = [TryAcquireCapabilityDocs];
 }
 
 def ReleaseCapability : InheritableAttr {
@@ -4217,7 +3788,6 @@ def ReleaseCapability : InheritableAttr {
                    Accessor<"isGeneric",
                      [Clang<"release_generic_capability", 0>,
                       Clang<"unlock_function", 0>]>];
-  let Documentation = [ReleaseCapabilityDocs];
 }
 
 def RequiresCapability : InheritableAttr {
@@ -4235,13 +3805,11 @@ def RequiresCapability : InheritableAttr {
   let Subjects = SubjectList<[Function, Var, Field]>;
   let Accessors = [Accessor<"isShared", [Clang<"requires_shared_capability", 0>,
                                          Clang<"shared_locks_required", 0>]>];
-  let Documentation = [Undocumented];
 }
 
 def NoThreadSafetyAnalysis : InheritableAttr {
   let Spellings = [Clang<"no_thread_safety_analysis">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -4253,7 +3821,6 @@ def GuardedBy : InheritableAttr {
   let ParseArgumentsAsUnevaluated = 1;
   let InheritEvenIfAlreadyPresent = 1;
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
 }
 
 def PtGuardedBy : InheritableAttr {
@@ -4264,7 +3831,6 @@ def PtGuardedBy : InheritableAttr {
   let ParseArgumentsAsUnevaluated = 1;
   let InheritEvenIfAlreadyPresent = 1;
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
 }
 
 def AcquiredAfter : InheritableAttr {
@@ -4276,7 +3842,6 @@ def AcquiredAfter : InheritableAttr {
   let ParseArgumentsAsUnevaluated = 1;
   let InheritEvenIfAlreadyPresent = 1;
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
 }
 
 def AcquiredBefore : InheritableAttr {
@@ -4288,7 +3853,6 @@ def AcquiredBefore : InheritableAttr {
   let ParseArgumentsAsUnevaluated = 1;
   let InheritEvenIfAlreadyPresent = 1;
   let Subjects = SubjectList<[Field, SharedVar]>;
-  let Documentation = [Undocumented];
 }
 
 def LockReturned : InheritableAttr {
@@ -4299,7 +3863,6 @@ def LockReturned : InheritableAttr {
   let ParseArgumentsAsUnevaluated = 1;
   let ParseArgsInFunctionScope = 1;
   let Subjects = SubjectList<[Function, Var, Field]>;
-  let Documentation = [Undocumented];
 }
 
 def LocksExcluded : InheritableAttr {
@@ -4312,13 +3875,11 @@ def LocksExcluded : InheritableAttr {
   let InheritEvenIfAlreadyPresent = 1;
   let ParseArgsInFunctionScope = 1;
   let Subjects = SubjectList<[Function, Var, Field]>;
-  let Documentation = [Undocumented];
 }
 
 def ReentrantCapability : InheritableAttr {
   let Spellings = [Clang<"reentrant_capability">];
   let Subjects = SubjectList<[Record, TypedefName]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -4333,7 +3894,6 @@ def Consumable : InheritableAttr {
   let Args = [EnumArgument<"DefaultState", "ConsumedState", /*is_string=*/false,
                            ["unknown", "consumed", "unconsumed"],
                            ["Unknown", "Consumed", "Unconsumed"]>];
-  let Documentation = [ConsumableDocs];
 }
 
 def ConsumableAutoCast : InheritableAttr {
@@ -4342,7 +3902,6 @@ def ConsumableAutoCast : InheritableAttr {
   // FIXME: should this attribute have a CPlusPlus language option?
   let Spellings = [Clang<"consumable_auto_cast_state", 0>];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -4352,7 +3911,6 @@ def ConsumableSetOnRead : InheritableAttr {
   // FIXME: should this attribute have a CPlusPlus language option?
   let Spellings = [Clang<"consumable_set_state_on_read", 0>];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [Undocumented];
   let SimpleHandler = 1;
 }
 
@@ -4366,7 +3924,6 @@ def CallableWhen : InheritableAttr {
                                    /*is_string=*/true,
                                    ["unknown", "consumed", "unconsumed"],
                                    ["Unknown", "Consumed", "Unconsumed"]>];
-  let Documentation = [CallableWhenDocs];
 }
 
 def ParamTypestate : InheritableAttr {
@@ -4378,7 +3935,6 @@ def ParamTypestate : InheritableAttr {
   let Args = [EnumArgument<"ParamState", "ConsumedState", /*is_string=*/false,
                            ["unknown", "consumed", "unconsumed"],
                            ["Unknown", "Consumed", "Unconsumed"]>];
-  let Documentation = [ParamTypestateDocs];
 }
 
 def ReturnTypestate : InheritableAttr {
@@ -4390,7 +3946,6 @@ def ReturnTypestate : InheritableAttr {
   let Args = [EnumArgument<"State", "ConsumedState", /*is_string=*/false,
                            ["unknown", "consumed", "unconsumed"],
                            ["Unknown", "Consumed", "Unconsumed"]>];
-  let Documentation = [ReturnTypestateDocs];
 }
 
 def SetTypestate : InheritableAttr {
@@ -4402,7 +3957,6 @@ def SetTypestate : InheritableAttr {
   let Args = [EnumArgument<"NewState", "ConsumedState", /*is_string=*/false,
                            ["unknown", "consumed", "unconsumed"],
                            ["Unknown", "Consumed", "Unconsumed"]>];
-  let Documentation = [SetTypestateDocs];
 }
 
 def TestTypestate : InheritableAttr {
@@ -4414,7 +3968,6 @@ def TestTypestate : InheritableAttr {
   let Args = [EnumArgument<"TestState", "ConsumedState", /*is_string=*/false,
                            ["consumed", "unconsumed"],
                            ["Consumed", "Unconsumed"]>];
-  let Documentation = [TestTypestateDocs];
 }
 
 // Type safety attributes for `void *' pointers and type tags.
@@ -4427,7 +3980,6 @@ def ArgumentWithTypeTag : InheritableAttr {
               ParamIdxArgument<"ArgumentIdx">,
               ParamIdxArgument<"TypeTagIdx">,
               BoolArgument<"IsPointer", /*opt*/0, /*fake*/1>];
-  let Documentation = [ArgumentWithTypeTagDocs, PointerWithTypeTagDocs];
 }
 
 def TypeTagForDatatype : InheritableAttr {
@@ -4438,21 +3990,18 @@ def TypeTagForDatatype : InheritableAttr {
               BoolArgument<"MustBeNull">];
 //  let Subjects = SubjectList<[Var], ErrorDiag>;
   let HasCustomParsing = 1;
-  let Documentation = [TypeTagForDatatypeDocs];
 }
 
 def Owner : InheritableAttr {
   let Spellings = [CXX11<"gsl", "Owner">];
   let Subjects = SubjectList<[Struct]>;
   let Args = [TypeArgument<"DerefType", /*opt=*/1>];
-  let Documentation = [LifetimeOwnerDocs];
 }
 
 def Pointer : InheritableAttr {
   let Spellings = [CXX11<"gsl", "Pointer">];
   let Subjects = SubjectList<[Struct]>;
   let Args = [TypeArgument<"DerefType", /*opt=*/1>];
-  let Documentation = [LifetimePointerDocs];
 }
 def : MutualExclusions<[Owner, Pointer]>;
 
@@ -4463,13 +4012,11 @@ def MSConstexpr : InheritableAttr {
   let Spellings = [CXX11<"msvc", "constexpr">];
   let Subjects = SubjectList<[Function, ReturnStmt], ErrorDiag,
                              "functions and return statements">;
-  let Documentation = [MSConstexprDocs];
 }
 
 def MSNoVTable : InheritableAttr, TargetSpecificAttr<TargetMicrosoftCXXABI> {
   let Spellings = [Declspec<"novtable">];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [MSNoVTableDocs];
   let SimpleHandler = 1;
 }
 
@@ -4480,7 +4027,6 @@ def : IgnoredAttr {
 def MSAllocator : InheritableAttr {
   let Spellings = [Declspec<"allocator">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [MSAllocatorDocs];
 }
 
 def CFGuard : InheritableAttr, TargetSpecificAttr<TargetWindows> {
@@ -4490,25 +4036,21 @@ def CFGuard : InheritableAttr, TargetSpecificAttr<TargetWindows> {
   let Subjects = SubjectList<[Function]>;
   let Args = [EnumArgument<"Guard", "GuardArg", /*is_string=*/false,
                            ["nocf"], ["nocf"]>];
-  let Documentation = [CFGuardDocs];
 }
 
 def MSStruct : InheritableAttr {
   let Spellings = [GCC<"ms_struct">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [MSStructDocs];
 }
 
 def GCCStruct : InheritableAttr {
   let Spellings = [GCC<"gcc_struct">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [MSStructDocs]; // Covers this attribute too.
 }
 
 def DLLExport : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
   let Spellings = [Declspec<"dllexport">, GCC<"dllexport">];
   let Subjects = SubjectList<[Function, Var, CXXRecord, ObjCInterface]>;
-  let Documentation = [DLLExportDocs];
 }
 
 def DLLExportOnDecl : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
@@ -4516,7 +4058,6 @@ def DLLExportOnDecl : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExpo
   // on a declaration, but not on the defintion of an explicit instantiation
   let Spellings = [];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [InternalOnly];
 }
 
 def DLLExportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
@@ -4527,13 +4068,11 @@ def DLLExportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImpor
   // the function has local static variables, the function is dllexported too.
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [InternalOnly];
 }
 
 def DLLImport : InheritableAttr, TargetSpecificAttr<TargetHasDLLImportExport> {
   let Spellings = [Declspec<"dllimport">, GCC<"dllimport">];
   let Subjects = SubjectList<[Function, Var, CXXRecord, ObjCInterface]>;
-  let Documentation = [DLLImportDocs];
 
 
   let AdditionalMembers = [{
@@ -4553,25 +4092,21 @@ def DLLImportStaticLocal : InheritableAttr, TargetSpecificAttr<TargetHasDLLImpor
   // attribute is used to determine whether the variables are imported or not.
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [InternalOnly];
 }
 
 def SelectAny : InheritableAttr {
   let Spellings = [Declspec<"selectany">, GCC<"selectany">];
-  let Documentation = [SelectAnyDocs];
   let SimpleHandler = 1;
 }
 
 def HybridPatchable : InheritableAttr, TargetSpecificAttr<TargetWindowsArm64EC> {
   let Spellings = [Declspec<"hybrid_patchable">, Clang<"hybrid_patchable">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [HybridPatchableDocs];
 }
 
 def Thread : Attr {
   let Spellings = [Declspec<"thread">];
   let LangOpts = [MicrosoftExt];
-  let Documentation = [ThreadDocs];
   let Subjects = SubjectList<[Var]>;
 }
 
@@ -4582,22 +4117,18 @@ def Win64 : IgnoredAttr {
 
 def Ptr32 : TypeAttr {
   let Spellings = [CustomKeyword<"__ptr32">];
-  let Documentation = [Ptr32Docs];
 }
 
 def Ptr64 : TypeAttr {
   let Spellings = [CustomKeyword<"__ptr64">];
-  let Documentation = [Ptr64Docs];
 }
 
 def SPtr : TypeAttr {
   let Spellings = [CustomKeyword<"__sptr">];
-  let Documentation = [SPtrDocs];
 }
 
 def UPtr : TypeAttr {
   let Spellings = [CustomKeyword<"__uptr">];
-  let Documentation = [UPtrDocs];
 }
 
 def MSInheritance : InheritableAttr {
@@ -4622,7 +4153,6 @@ def MSInheritance : InheritableAttr {
     return MSInheritanceModel(getSemanticSpelling());
   }
   }];
-  let Documentation = [MSInheritanceDocs];
 }
 
 def MSVtorDisp : InheritableAttr {
@@ -4634,7 +4164,6 @@ def MSVtorDisp : InheritableAttr {
   let AdditionalMembers = [{
   MSVtorDispMode getVtorDispMode() const { return MSVtorDispMode(vdm); }
   }];
-  let Documentation = [InternalOnly];
 }
 
 def InitSeg : Attr {
@@ -4642,7 +4171,6 @@ def InitSeg : Attr {
   let Args = [StringArgument<"Section">,
               DeclArgument<Function, "Func", /*optional=*/1>];
   let SemaHandler = 0;
-  let Documentation = [InitSegDocs];
   let AdditionalMembers = [{
   void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const {
     OS << " (" << getSection();
@@ -4723,7 +4251,6 @@ def LoopHint : Attr {
   std::string getDiagnosticName(const PrintingPolicy &Policy) const;
   }];
 
-  let Documentation = [LoopHintDocs, UnrollHintDocs, PipelineHintDocs];
   let HasCustomParsing = 1;
 }
 
@@ -4736,7 +4263,6 @@ def HLSLLoopHint: StmtAttr {
   let Subjects = SubjectList<[ForStmt, WhileStmt, DoStmt],
                               ErrorDiag, "'for', 'while', and 'do' statements">;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLLoopHintDocs, HLSLUnrollHintDocs];
 }
 
 def HLSLControlFlowHint: StmtAttr {
@@ -4746,34 +4272,29 @@ def HLSLControlFlowHint: StmtAttr {
   let Subjects = SubjectList<[IfStmt, SwitchStmt],
                               ErrorDiag, "'if' and 'switch' statements">;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLControlFlowHintDocs];
 }
 
 def CapturedRecord : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def OMPThreadPrivateDecl : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def OMPGroupPrivateDecl : InheritableAttr {
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def OMPCaptureNoInit : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def OMPCaptureKind : Attr {
@@ -4781,7 +4302,6 @@ def OMPCaptureKind : Attr {
   let Spellings = [];
   let SemaHandler = 0;
   let Args = [UnsignedArgument<"CaptureKindVal">];
-  let Documentation = [InternalOnly];
   let HasCustomTextNodeDump = 1;
   let AdditionalMembers = [{
     llvm::omp::Clause getCaptureKind() const {
@@ -4795,7 +4315,6 @@ def OMPReferencedVar : Attr {
   let Spellings = [];
   let SemaHandler = 0;
   let Args = [ExprArgument<"Ref">];
-  let Documentation = [InternalOnly];
 }
 
 def OMPDeclareSimdDecl : Attr {
@@ -4803,7 +4322,6 @@ def OMPDeclareSimdDecl : Attr {
   let Subjects = SubjectList<[Function]>;
   let SemaHandler = 0;
   let HasCustomParsing = 1;
-  let Documentation = [OMPDeclareSimdDocs];
   let Args = [
     EnumArgument<"BranchState", "BranchStateTy", /*is_string=*/false,
                  [ "", "inbranch", "notinbranch" ],
@@ -4823,7 +4341,6 @@ def OMPDeclareTargetDecl : InheritableAttr {
   let Spellings = [Pragma<"omp", "declare target">];
   let SemaHandler = 0;
   let Subjects = SubjectList<[Function, SharedVar]>;
-  let Documentation = [OMPDeclareTargetDocs];
   let Args = [EnumArgument<
                   "MapType", "MapTypeTy",
                   /*is_string=*/false, ["to", "enter", "link", "local"],
@@ -4849,7 +4366,6 @@ def OMPTargetIndirectCall : InheritableAttr {
   // an indirect call in a OMP target region.
   let Spellings = [];
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def OMPAllocateDecl : InheritableAttr {
@@ -4875,7 +4391,6 @@ def OMPAllocateDecl : InheritableAttr {
     ExprArgument<"Allocator">,
     ExprArgument<"Alignment">
   ];
-  let Documentation = [InternalOnly];
 }
 
 def OMPDeclareVariant : InheritableAttr {
@@ -4884,7 +4399,6 @@ def OMPDeclareVariant : InheritableAttr {
   let SemaHandler = 0;
   let HasCustomParsing = 1;
   let InheritEvenIfAlreadyPresent = 1;
-  let Documentation = [OMPDeclareVariantDocs];
   let Args = [
     ExprArgument<"VariantFuncRef">,
     OMPTraitInfoArgument<"TraitInfos">,
@@ -4909,7 +4423,6 @@ def OMPAssume : InheritableAttr {
   let Spellings = [CXX11<"omp", "assume">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let InheritEvenIfAlreadyPresent = 1;
-  let Documentation = [OMPAssumeDocs];
   let Args = [StringArgument<"Assumption">];
 }
 
@@ -4924,20 +4437,17 @@ def OMPInvariantPredicateBound : StmtAttr {
   let Subjects = SubjectList<[Stmt], ErrorDiag>;
   let Args = [ExprArgument<"RectCond">, ExprArgument<"TileSize">,
               ExprArgument<"Predicate", 1>];
-  let Documentation = [InternalOnly];
 }
 
 def InternalLinkage : InheritableAttr {
   let Spellings = [Clang<"internal_linkage">];
   let Subjects = SubjectList<[Var, Function, CXXRecord]>;
-  let Documentation = [InternalLinkageDocs];
 }
 def : MutualExclusions<[Common, InternalLinkage]>;
 
 def ExcludeFromExplicitInstantiation : InheritableAttr {
   let Spellings = [Clang<"exclude_from_explicit_instantiation">];
   let Subjects = SubjectList<[Var, Function, CXXRecord]>;
-  let Documentation = [ExcludeFromExplicitInstantiationDocs];
   let MeaningfulToClassTemplateDefinition = 1;
   let SimpleHandler = 1;
 }
@@ -4945,34 +4455,29 @@ def ExcludeFromExplicitInstantiation : InheritableAttr {
 def Reinitializes : InheritableAttr {
   let Spellings = [Clang<"reinitializes", 0>];
   let Subjects = SubjectList<[NonStaticNonConstCXXMethod], ErrorDiag>;
-  let Documentation = [ReinitializesDocs];
   let SimpleHandler = 1;
 }
 
 def NoDestroy : InheritableAttr {
   let Spellings = [Clang<"no_destroy", 0>];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [NoDestroyDocs];
 }
 
 def AlwaysDestroy : InheritableAttr {
   let Spellings = [Clang<"always_destroy", 0>];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [AlwaysDestroyDocs];
 }
 def : MutualExclusions<[NoDestroy, AlwaysDestroy]>;
 
 def SpeculativeLoadHardening : InheritableAttr {
   let Spellings = [Clang<"speculative_load_hardening">];
   let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
-  let Documentation = [SpeculativeLoadHardeningDocs];
   let SimpleHandler = 1;
 }
 
 def NoSpeculativeLoadHardening : InheritableAttr {
   let Spellings = [Clang<"no_speculative_load_hardening">];
   let Subjects = SubjectList<[Function, ObjCMethod], ErrorDiag>;
-  let Documentation = [NoSpeculativeLoadHardeningDocs];
   let SimpleHandler = 1;
 }
 def : MutualExclusions<[SpeculativeLoadHardening, NoSpeculativeLoadHardening]>;
@@ -4981,13 +4486,11 @@ def Uninitialized : InheritableAttr {
   let Spellings = [Clang<"uninitialized", 0>];
   let Subjects = SubjectList<[LocalVar]>;
   let PragmaAttributeSupport = 1;
-  let Documentation = [UninitializedDocs];
 }
 
 def LoaderUninitialized : Attr {
   let Spellings = [Clang<"loader_uninitialized">];
   let Subjects = SubjectList<[GlobalVar]>;
-  let Documentation = [LoaderUninitializedDocs];
   let SimpleHandler = 1;
 }
 
@@ -4995,14 +4498,12 @@ def ObjCExternallyRetained : InheritableAttr {
   let LangOpts = [ObjCAutoRefCount];
   let Spellings = [Clang<"objc_externally_retained">];
   let Subjects = SubjectList<[NonParmVar, Function, Block, ObjCMethod]>;
-  let Documentation = [ObjCExternallyRetainedDocs];
 }
 
 def NoBuiltin : Attr {
   let Spellings = [Clang<"no_builtin">];
   let Args = [VariadicStringArgument<"BuiltinNames">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [NoBuiltinDocs];
 }
 
 def UsingIfExists : InheritableAttr {
@@ -5010,7 +4511,6 @@ def UsingIfExists : InheritableAttr {
   let Subjects = SubjectList<[Using,
                               UnresolvedUsingTypename,
                               UnresolvedUsingValue], ErrorDiag>;
-  let Documentation = [UsingIfExistsDocs];
 }
 
 // FIXME: This attribute is not inheritable, it will not be propagated to
@@ -5020,21 +4520,18 @@ def AcquireHandle : DeclOrTypeAttr {
   let Spellings = [Clang<"acquire_handle">];
   let Args = [StringArgument<"HandleType">];
   let Subjects = SubjectList<[Function, TypedefName, ParmVar]>;
-  let Documentation = [AcquireHandleDocs];
 }
 
 def UseHandle : InheritableParamAttr {
   let Spellings = [Clang<"use_handle">];
   let Args = [StringArgument<"HandleType">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [UseHandleDocs];
 }
 
 def ReleaseHandle : InheritableParamAttr {
   let Spellings = [Clang<"release_handle">];
   let Args = [StringArgument<"HandleType">];
   let Subjects = SubjectList<[ParmVar]>;
-  let Documentation = [ReleaseHandleDocs];
 }
 
 def UnsafeBufferUsage : InheritableAttr {
@@ -5042,7 +4539,6 @@ def UnsafeBufferUsage : InheritableAttr {
                    Clang<"unsafe_buffer_usage_in_container">];
   let Args = [StringArgument<"Category", 1>];
   let Subjects = SubjectList<[Function, Field]>;
-  let Documentation = [UnsafeBufferUsageDocs];
 }
 
 def DiagnoseAsBuiltin : InheritableAttr {
@@ -5050,7 +4546,6 @@ def DiagnoseAsBuiltin : InheritableAttr {
   let Args = [DeclArgument<Function, "Function">,
               VariadicUnsignedArgument<"ArgIndices">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [DiagnoseAsBuiltinDocs];
 }
 
 def Builtin : InheritableAttr {
@@ -5058,14 +4553,12 @@ def Builtin : InheritableAttr {
   let Args = [UnsignedArgument<"ID">];
   let Subjects = SubjectList<[Function]>;
   let SemaHandler = 0;
-  let Documentation = [InternalOnly];
 }
 
 def EnforceTCB : InheritableAttr {
   let Spellings = [Clang<"enforce_tcb">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let Args = [StringArgument<"TCBName">];
-  let Documentation = [EnforceTCBDocs];
   bit InheritEvenIfAlreadyPresent = 1;
 }
 
@@ -5073,7 +4566,6 @@ def EnforceTCBLeaf : InheritableAttr {
   let Spellings = [Clang<"enforce_tcb_leaf">];
   let Subjects = SubjectList<[Function, ObjCMethod]>;
   let Args = [StringArgument<"TCBName">];
-  let Documentation = [EnforceTCBLeafDocs];
   bit InheritEvenIfAlreadyPresent = 1;
 }
 
@@ -5083,7 +4575,6 @@ def Error : InheritableAttr {
                    Accessor<"isWarning", [GCC<"warning">]>];
   let Args = [StringArgument<"UserDiagnostic">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-  let Documentation = [ErrorAttrDocs];
 }
 
 /// HLSL Root Signature Attribute
@@ -5095,7 +4586,6 @@ def RootSignature : Attr {
   let Subjects = SubjectList<[Function],
                              ErrorDiag, "'function'">;
   let LangOpts = [HLSL];
-  let Documentation = [RootSignatureDocs];
 }
 
 def HLSLNumThreads: InheritableAttr {
@@ -5103,7 +4593,6 @@ def HLSLNumThreads: InheritableAttr {
   let Args = [IntArgument<"X">, IntArgument<"Y">, IntArgument<"Z">];
   let Subjects = SubjectList<[HLSLEntry]>;
   let LangOpts = [HLSL];
-  let Documentation = [NumThreadsDocs];
 }
 
 def HLSLVkBinding : InheritableAttr {
@@ -5111,7 +4600,6 @@ def HLSLVkBinding : InheritableAttr {
   let Subjects = SubjectList<[HLSLBufferObj, ExternalGlobalVar], ErrorDiag>;
   let Args = [IntArgument<"Binding">, IntArgument<"Set", 1>];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLVkBindingDocs];
 }
 
 def HLSLResourceBinding: InheritableAttr {
@@ -5119,7 +4607,6 @@ def HLSLResourceBinding: InheritableAttr {
   let Subjects = SubjectList<[HLSLBufferObj, ExternalGlobalVar], ErrorDiag>;
   let LangOpts = [HLSL];
   let Args = [StringArgument<"Slot">, StringArgument<"Space", 1>];
-  let Documentation = [HLSLResourceBindingDocs];
   let AdditionalMembers = [{
   public:
       enum class RegisterType : unsigned { SRV, UAV, CBuffer, Sampler, C, I };
@@ -5181,7 +4668,6 @@ def HLSLAssociatedResourceDecl : InheritableAttr {
   let Args = [DeclArgument<Var, "ResDecl">];
   let Subjects = SubjectList<[ExternalGlobalVar], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [InternalOnly];
 }
 
 def HLSLUnparsedSemantic : HLSLAnnotationAttr {
@@ -5190,7 +4676,6 @@ def HLSLUnparsedSemantic : HLSLAnnotationAttr {
               DefaultBoolArgument<"ExplicitIndex", 0>];
   let Subjects = SubjectList<[ParmVar, Field, Function]>;
   let LangOpts = [HLSL];
-  let Documentation = [InternalOnly];
 }
 
 class HLSLSemanticBaseAttr : HLSLAnnotationAttr {
@@ -5207,21 +4692,18 @@ def HLSLParsedSemantic : HLSLSemanticBaseAttr {
   let Spellings = [];
   let Subjects = SubjectList<[ParmVar, Field, Function]>;
   let LangOpts = [HLSL];
-  let Documentation = [InternalOnly];
 }
 
 def HLSLAppliedSemantic : HLSLSemanticBaseAttr {
   let Spellings = [];
   let Subjects = SubjectList<[ParmVar, Field, Function]>;
   let LangOpts = [HLSL];
-  let Documentation = [InternalOnly];
 }
 
 def HLSLPackOffset: HLSLAnnotationAttr {
   let Spellings = [HLSLAnnotation<"packoffset">];
   let LangOpts = [HLSL];
   let Args = [IntArgument<"Subcomponent">, IntArgument<"Component">];
-  let Documentation = [HLSLPackOffsetDocs];
   let AdditionalMembers = [{
   unsigned getOffsetInBytes() {
     return subcomponent * 16 + component * 4;
@@ -5243,7 +4725,6 @@ def HLSLShader : InheritableAttr {
                   "Miss", "Callable", "Mesh", "Amplification"],
                   /*opt=*/0, /*fake=*/0, /*isExternalType=*/1, /*isCovered=*/0>
   ];
-  let Documentation = [HLSLSV_ShaderTypeAttrDocs];
   let AdditionalMembers =
 [{
   static bool isValidShaderType(llvm::Triple::EnvironmentType ShaderType) {
@@ -5260,7 +4741,6 @@ def HLSLResourceClass : TypeAttr {
       /*is_string=*/true, ["SRV", "UAV", "CBuffer", "Sampler"],
       ["SRV", "UAV", "CBuffer", "Sampler"],
       /*opt=*/0, /*fake=*/0, /*isExternalType=*/1>];
-  let Documentation = [HLSLResourceClassDocs];
 }
 
 def HLSLResourceDimension : TypeAttr {
@@ -5271,50 +4751,42 @@ def HLSLResourceDimension : TypeAttr {
       /*is_string=*/true, ["Unknown", "1D", "2D", "3D", "Cube"],
       ["Unknown", "Dim1D", "Dim2D", "Dim3D", "Cube"],
       /*opt=*/0, /*fake=*/0, /*isExternalType=*/1>];
-  let Documentation = [HLSLResourceDimensionDocs];
 }
 
 def HLSLContainedType : TypeAttr {
   let Spellings = [CXX11<"hlsl", "contained_type">];
   let LangOpts = [HLSL];
   let Args = [TypeArgument<"Type", /*opt=*/0>];
-  let Documentation = [HLSLContainedTypeDocs];
 }
 
 def HLSLRawBuffer : TypeAttr {
   let Spellings = [CXX11<"hlsl", "raw_buffer">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLRawBufferDocs];
 }
 
 def HLSLIsArray : TypeAttr {
   let Spellings = [CXX11<"hlsl", "is_array">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLIsArrayDocs];
 }
 
 def HLSLIsMultiSampled : TypeAttr {
   let Spellings = [CXX11<"hlsl", "is_ms">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLIsMultiSampledDocs];
 }
 
 def HLSLIsROV : TypeAttr {
   let Spellings = [CXX11<"hlsl", "is_rov">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLIsROVDocs];
 }
 
 def HLSLIsCounter : TypeAttr {
   let Spellings = [CXX11<"hlsl", "is_counter">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLIsCounterDocs];
 }
 
 def HLSLGroupSharedAddressSpace : TypeAttr {
   let Spellings = [CustomKeyword<"groupshared">];
   let Subjects = SubjectList<[Var]>;
-  let Documentation = [HLSLGroupSharedAddressSpaceDocs];
 }
 
 def HLSLInterpolationModifiersArgument : UnsignedArgument<"Modifiers"> {
@@ -5328,7 +4800,6 @@ def HLSLInterpolationModifier : InheritableAttr {
   let Args = [HLSLInterpolationModifiersArgument];
   let Subjects = SubjectList<[ParmVar, Field, Function], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLInterpolationModifierDocs];
 }
 
 def HLSLParamModifier : ParameterABIAttr {
@@ -5338,7 +4809,6 @@ def HLSLParamModifier : ParameterABIAttr {
                    Accessor<"isOut", [CustomKeyword<"out">]>,
                    Accessor<"isAnyOut", [CustomKeyword<"out">, CustomKeyword<"inout">]>,
                    Accessor<"isAnyIn", [CustomKeyword<"in">, CustomKeyword<"inout">]>];
-  let Documentation = [HLSLParamQualifierDocs];
   let Args = [DefaultBoolArgument<"MergedSpelling", /*default*/0, /*fake*/1>];
 }
 
@@ -5355,7 +4825,6 @@ def HLSLWaveSize: InheritableAttr {
       void setSpelledArgsCount(int C) { SpelledArgsCount = C; }
       int getSpelledArgsCount() const { return SpelledArgsCount; }
   }];
-  let Documentation = [WaveSizeDocs];
 }
 
 def HLSLVkExtBuiltinInput : InheritableAttr {
@@ -5363,7 +4832,6 @@ def HLSLVkExtBuiltinInput : InheritableAttr {
   let Args = [UnsignedArgument<"BuiltIn">];
   let Subjects = SubjectList<[HLSLInputBuiltin], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLVkExtBuiltinInputDocs];
 }
 
 def HLSLVkExtBuiltinOutput : InheritableAttr {
@@ -5371,7 +4839,6 @@ def HLSLVkExtBuiltinOutput : InheritableAttr {
   let Args = [UnsignedArgument<"BuiltIn">];
   let Subjects = SubjectList<[HLSLOutputBuiltin], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLVkExtBuiltinOutputDocs];
 }
 
 def HLSLVkPushConstant : InheritableAttr {
@@ -5379,7 +4846,6 @@ def HLSLVkPushConstant : InheritableAttr {
   let Args = [];
   let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLVkPushConstantDocs];
 }
 
 def HLSLVkConstantId : InheritableAttr {
@@ -5387,7 +4853,6 @@ def HLSLVkConstantId : InheritableAttr {
   let Args = [IntArgument<"Id">];
   let Subjects = SubjectList<[ExternalGlobalVar]>;
   let LangOpts = [HLSL];
-  let Documentation = [VkConstantIdDocs];
 }
 
 def HLSLVkLocation : HLSLAnnotationAttr {
@@ -5395,7 +4860,6 @@ def HLSLVkLocation : HLSLAnnotationAttr {
   let Args = [IntArgument<"Location">];
   let Subjects = SubjectList<[ParmVar, Field, Function], ErrorDiag>;
   let LangOpts = [HLSL];
-  let Documentation = [HLSLVkLocationDocs];
 }
 
 // `row_major` / `column_major` are HLSL keywords that select the in-memory
@@ -5403,26 +4867,22 @@ def HLSLVkLocation : HLSLAnnotationAttr {
 def HLSLRowMajor : TypeAttr {
   let Spellings = [CustomKeyword<"row_major">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLMatrixLayoutDocs];
 }
 
 def HLSLColumnMajor : TypeAttr {
   let Spellings = [CustomKeyword<"column_major">];
   let LangOpts = [HLSL];
-  let Documentation = [HLSLMatrixLayoutDocs];
 }
 
 def RandomizeLayout : InheritableAttr {
   let Spellings = [GCC<"randomize_layout">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [ClangRandomizeLayoutDocs];
   let LangOpts = [COnly];
 }
 
 def NoRandomizeLayout : InheritableAttr {
   let Spellings = [GCC<"no_randomize_layout">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [ClangRandomizeLayoutDocs];
   let LangOpts = [COnly];
 }
 def : MutualExclusions<[RandomizeLayout, NoRandomizeLayout]>;
@@ -5430,7 +4890,6 @@ def : MutualExclusions<[RandomizeLayout, NoRandomizeLayout]>;
 def VTablePointerAuthentication : InheritableAttr {
   let Spellings = [Clang<"ptrauth_vtable_pointer">];
   let Subjects = SubjectList<[CXXRecord]>;
-  let Documentation = [Undocumented];
   let StrictEnumParameters = 1;
   let Args = [EnumArgument<"Key", "VPtrAuthKeyType", /*is_string=*/ true,
                 ["default_key", "no_authentication", "process_dependent",
@@ -5460,32 +4919,27 @@ def FunctionReturnThunks : InheritableAttr,
     ["Keep", "Extern"]
   >];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [FunctionReturnThunksDocs];
 }
 
 def WebAssemblyFuncref : TypeAttr, TargetSpecificAttr<TargetWebAssembly> {
   let Spellings = [CustomKeyword<"__funcref">];
-  let Documentation = [WebAssemblyExportNameDocs];
   let Subjects = SubjectList<[FunctionPointer], ErrorDiag>;
 }
 
 def ReadOnlyPlacement : InheritableAttr {
   let Spellings = [Clang<"enforce_read_only_placement">];
   let Subjects = SubjectList<[Record]>;
-  let Documentation = [ReadOnlyPlacementDocs];
 }
 
 def AvailableOnlyInDefaultEvalMethod : InheritableAttr {
   let Spellings = [Clang<"available_only_in_default_eval_method">];
   let Subjects = SubjectList<[TypedefName], ErrorDiag>;
-  let Documentation = [Undocumented];
 }
 
 def PreferredType: InheritableAttr {
   let Spellings = [Clang<"preferred_type">];
   let Subjects = SubjectList<[BitField], ErrorDiag>;
   let Args = [TypeArgument<"Type", 1>];
-  let Documentation = [PreferredTypeDocumentation];
 }
 
 def CodeAlign: StmtAttr {
@@ -5493,7 +4947,6 @@ def CodeAlign: StmtAttr {
   let Subjects = SubjectList<[ForStmt, CXXForRangeStmt, WhileStmt, DoStmt],
                               ErrorDiag, "'for', 'while', and 'do' statements">;
   let Args = [ExprArgument<"Alignment">];
-  let Documentation = [CodeAlignAttrDocs];
   let AdditionalMembers = [{
     static constexpr int MinimumAlignment = 1;
     static constexpr int MaximumAlignment = 4096;
@@ -5503,14 +4956,12 @@ def CodeAlign: StmtAttr {
 def ClspvLibclcBuiltin: InheritableAttr {
   let Spellings = [Clang<"clspv_libclc_builtin">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [ClspvLibclcBuiltinDoc];
   let SimpleHandler = 1;
 }
 
 def NoTrivialAutoVarInit: InheritableAttr {
   let Spellings = [Declspec<"no_init_all">];
   let Subjects = SubjectList<[Function, Tag]>;
-  let Documentation = [NoTrivialAutoVarInitDocs];
   let SimpleHandler = 1;
 }
 
@@ -5525,7 +4976,6 @@ def Atomic : StmtAttr {
                                     "fine_grained_memory", "no_fine_grained_memory",
                                     "ignore_denormal_mode", "no_ignore_denormal_mode"]>];
   let Subjects = SubjectList<[CompoundStmt], ErrorDiag, "compound statements">;
-  let Documentation = [AtomicDocs];
   let StrictEnumParameters = 1;
 }
 
@@ -5540,7 +4990,6 @@ def OpenACCRoutineAnnot : InheritableAttr {
   // clauses, since this is needed for a diagnostic.
   let Spellings = [];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [InternalOnly];
 }
 
 def OpenACCRoutineDecl :InheritableAttr {
@@ -5551,7 +5000,6 @@ def OpenACCRoutineDecl :InheritableAttr {
   let SemaHandler = 0;
   let HasCustomParsing = 1;
   let HasCustomSerialization = 1;
-  let Documentation = [InternalOnly];
   let AdditionalMembers = [{
     llvm::SmallVector<const OpenACCClause *> Clauses;
     void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const;
@@ -5561,7 +5009,6 @@ def OpenACCRoutineDecl :InheritableAttr {
 def NonString : InheritableAttr {
   let Spellings = [GCC<"nonstring">];
   let Subjects = SubjectList<[Var, Field]>;
-  let Documentation = [NonStringDocs];
 }
 
 def ModularFormat : InheritableAttr {
@@ -5569,7 +5016,6 @@ def ModularFormat : InheritableAttr {
   let Args = [IdentifierArgument<"ModularImplFn">, StringArgument<"ImplName">,
               VariadicStringArgument<"Aspects">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [ModularFormatDocs];
 }
 
 def OverflowBehavior : TypeAttr {
@@ -5577,12 +5023,10 @@ def OverflowBehavior : TypeAttr {
   let Args = [IdentifierArgument<"BehaviorKind">];
   let Subjects = SubjectList<[Var, TypedefName, Field], WarnDiag,
                              "variables, typedefs, and data members">;
-  let Documentation = [OverflowBehaviorDocs];
 }
 
 def Personality : InheritableAttr {
   let Spellings = [Clang<"personality">];
   let Args = [DeclArgument<Function, "Routine">];
   let Subjects = SubjectList<[Function]>;
-  let Documentation = [PersonalityDocs];
 }
