@@ -43,7 +43,6 @@ class MCAsmParser;
 class MCCodeEmitter;
 class MCContext;
 class MCInstPrinter;
-class MCInstrAnalysis;
 class MCInstrInfo;
 class MCObjectWriter;
 class MCRegisterInfo;
@@ -113,7 +112,6 @@ public:
                                                          bool PIC,
                                                          bool LargeCodeModel);
   using MCInstrInfoCtorFnTy = MCInstrInfo *(*)();
-  using MCInstrAnalysisCtorFnTy = MCInstrAnalysis *(*)(const MCInstrInfo *Info);
   using MCRegInfoCtorFnTy = MCRegisterInfo *(*)(const Triple &TT);
   using MCSubtargetInfoCtorFnTy = MCSubtargetInfo *(*)(const Triple &TT,
                                                        StringRef CPU,
@@ -197,10 +195,6 @@ private:
   /// MCInstrInfoCtorFn - Constructor function for this target's MCInstrInfo,
   /// if registered.
   MCInstrInfoCtorFnTy MCInstrInfoCtorFn;
-
-  /// MCInstrAnalysisCtorFn - Constructor function for this target's
-  /// MCInstrAnalysis, if registered.
-  MCInstrAnalysisCtorFnTy MCInstrAnalysisCtorFn;
 
   /// MCRegInfoCtorFn - Constructor function for this target's MCRegisterInfo,
   /// if registered.
@@ -326,14 +320,6 @@ public:
     if (!MCInstrInfoCtorFn)
       return nullptr;
     return MCInstrInfoCtorFn();
-  }
-
-  /// createMCInstrAnalysis - Create a MCInstrAnalysis implementation.
-  ///
-  MCInstrAnalysis *createMCInstrAnalysis(const MCInstrInfo *Info) const {
-    if (!MCInstrAnalysisCtorFn)
-      return nullptr;
-    return MCInstrAnalysisCtorFn(Info);
   }
 
   /// Create a MCRegisterInfo implementation.
@@ -626,13 +612,6 @@ struct TargetRegistry {
     T.MCInstrInfoCtorFn = Fn;
   }
 
-  /// RegisterMCInstrAnalysis - Register a MCInstrAnalysis implementation for
-  /// the given target.
-  static void RegisterMCInstrAnalysis(Target &T,
-                                      Target::MCInstrAnalysisCtorFnTy Fn) {
-    T.MCInstrAnalysisCtorFn = Fn;
-  }
-
   /// RegisterMCRegInfo - Register a MCRegisterInfo implementation for the
   /// given target.
   ///
@@ -896,39 +875,6 @@ private:
 struct RegisterMCInstrInfoFn {
   RegisterMCInstrInfoFn(Target &T, Target::MCInstrInfoCtorFnTy Fn) {
     TargetRegistry::RegisterMCInstrInfo(T, Fn);
-  }
-};
-
-/// RegisterMCInstrAnalysis - Helper template for registering a target
-/// instruction analyzer implementation.  This invokes the static "Create"
-/// method on the class to actually do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCInstrAnalysis<FooMCInstrAnalysis> X(TheFooTarget);
-/// }
-template <class MCInstrAnalysisImpl> struct RegisterMCInstrAnalysis {
-  RegisterMCInstrAnalysis(Target &T) {
-    TargetRegistry::RegisterMCInstrAnalysis(T, &Allocator);
-  }
-
-private:
-  static MCInstrAnalysis *Allocator(const MCInstrInfo *Info) {
-    return new MCInstrAnalysisImpl(Info);
-  }
-};
-
-/// RegisterMCInstrAnalysisFn - Helper template for registering a target
-/// instruction analyzer implementation.  This invokes the specified function
-/// to do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCInstrAnalysisFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCInstrAnalysisFn {
-  RegisterMCInstrAnalysisFn(Target &T, Target::MCInstrAnalysisCtorFnTy Fn) {
-    TargetRegistry::RegisterMCInstrAnalysis(T, Fn);
   }
 };
 
