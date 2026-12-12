@@ -262,16 +262,6 @@ void DependenceAnalysisWrapperPass::print(raw_ostream &OS,
       getAnalysis<LoopInfoWrapperPass>().getLoopInfo(), false);
 }
 
-PreservedAnalyses
-DependenceAnalysisPrinterPass::run(Function &F, FunctionAnalysisManager &FAM) {
-  OS << "Printing analysis 'Dependence Analysis' for function '" << F.getName()
-     << "':\n";
-  dumpExampleDependence(OS, &FAM.getResult<DependenceAnalysis>(F),
-                        FAM.getResult<ScalarEvolutionAnalysis>(F),
-                        FAM.getResult<LoopAnalysis>(F), NormalizeResults);
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 // Dependence methods
 
@@ -1672,7 +1662,6 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
   // Setting j = j' doesn't help matters, so we end up with a direction vector
   // of [<>, *]
 
-  bool Improved = false;
   const SCEV *Coefficients = Src;
   while (const SCEVAddRecExpr *AddRec =
              dyn_cast<SCEVAddRecExpr>(Coefficients)) {
@@ -1702,7 +1691,6 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
       if (Remainder != 0) {
         unsigned Level = mapSrcLoop(CurLoop);
         Result.DV[Level - 1].Direction &= ~Dependence::DVEntry::EQ;
-        Improved = true;
       }
     }
   }
@@ -1961,13 +1949,10 @@ bool DependenceInfo::banerjeeMIVtest(const SCEV *Src, const SCEV *Dst,
     return true;
   }
 
-  bool Improved = false;
   for (unsigned K = 1; K <= CommonLevels; ++K) {
     if (!Loops[K])
       continue;
-    unsigned Old = Result.DV[K - 1].Direction;
-    Result.DV[K - 1].Direction = Old & Bound[K].DirSet;
-    Improved |= Old != Result.DV[K - 1].Direction;
+    Result.DV[K - 1].Direction &= Bound[K].DirSet;
     if (!Result.DV[K - 1].Direction) {
       return true;
     }
