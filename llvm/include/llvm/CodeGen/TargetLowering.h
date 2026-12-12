@@ -454,13 +454,6 @@ public:
   /// amounts, returns MVT::i32.
   EVT getShiftAmountTy(EVT LHSTy, const DataLayout &DL) const;
 
-  /// Return the preferred type to use for a shift opcode, given the shifted
-  /// amount type is \p ShiftValueTy.
-  LLVM_READONLY
-  virtual LLT getPreferredShiftAmountTy(LLT ShiftValueTy) const {
-    return ShiftValueTy;
-  }
-
   /// Returns the type to be used for the index operand vector operations. By
   /// default we assume it will have the same size as an address space 0
   /// pointer.
@@ -473,13 +466,6 @@ public:
   /// ISD::INSERT_SUBVECTOR, and ISD::EXTRACT_SUBVECTOR
   MVT getVectorIdxTy(const DataLayout &DL) const {
     return MVT::getIntegerVT(getVectorIdxWidth(DL));
-  }
-
-  /// Returns the type to be used for the index operand of:
-  /// G_INSERT_VECTOR_ELT, G_EXTRACT_VECTOR_ELT,
-  /// G_INSERT_SUBVECTOR, and G_EXTRACT_SUBVECTOR
-  LLT getVectorIdxLLT(const DataLayout &DL) const {
-    return LLT::integer(getVectorIdxWidth(DL));
   }
 
   /// Returns the type to be used for the EVL/AVL operand of VP nodes:
@@ -1011,11 +997,6 @@ public:
   /// takes more cycles to execute than FADD.
   virtual bool enableAggressiveFMAFusion(EVT VT) const { return false; }
 
-  /// Return true if target always benefits from combining into FMA for a
-  /// given value type. This must typically return false on targets where FMA
-  /// takes more cycles to execute than FADD.
-  virtual bool enableAggressiveFMAFusion(LLT Ty) const { return false; }
-
   /// Return the ValueType of the result of SETCC operations.
   virtual EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                                  EVT VT) const;
@@ -1320,12 +1301,6 @@ public:
 
   /// Returns how the legalizer should materialize the specified FP immediate.
   virtual FPImmAction getFPImmAction(const APFloat & /*Imm*/, EVT /*VT*/,
-                                     bool ForCodeSize = false) const {
-    return FPImmAction::ConstantPool;
-  }
-
-  /// \copydoc getFPImmAction(const APFloat&,EVT,bool) const
-  virtual FPImmAction getFPImmAction(const APFloat & /*Imm*/, LLT /*Ty*/,
                                      bool ForCodeSize = false) const {
     return FPImmAction::ConstantPool;
   }
@@ -2079,14 +2054,6 @@ public:
     return false;
   }
 
-  /// LLT handling variant.
-  virtual bool allowsMisalignedMemoryAccesses(
-      LLT, unsigned AddrSpace = 0, Align Alignment = Align(1),
-      MachineMemOperand::Flags Flags = MachineMemOperand::MONone,
-      unsigned * /*Fast*/ = nullptr) const {
-    return false;
-  }
-
   /// This function returns true if the memory access is aligned or if the
   /// target allows this specific unaligned memory access. If the access is
   /// allowed, the optional final parameter returns a relative speed of the
@@ -2124,11 +2091,6 @@ public:
                           const MachineMemOperand &MMO,
                           unsigned *Fast = nullptr) const;
 
-  /// LLT handling variant.
-  bool allowsMemoryAccess(LLVMContext &Context, const DataLayout &DL, LLT Ty,
-                          const MachineMemOperand &MMO,
-                          unsigned *Fast = nullptr) const;
-
   /// Returns the target specific optimal type for load and store operations as
   /// a result of memset, memcpy, and memmove lowering.
   /// It returns EVT::Other if the type should be determined using generic
@@ -2137,13 +2099,6 @@ public:
   getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,
                       const AttributeList & /*FuncAttributes*/) const {
     return MVT::Other;
-  }
-
-  /// LLT returning variant.
-  virtual LLT
-  getOptimalMemOpLLT(const MemOp &Op,
-                     const AttributeList & /*FuncAttributes*/) const {
-    return LLT();
   }
 
   /// Returns true if it's safe to use load / store of the specified type to
@@ -3254,10 +3209,6 @@ public:
   }
 
   virtual bool isTruncateFree(EVT FromVT, EVT ToVT) const { return false; }
-  virtual bool isTruncateFree(LLT FromTy, LLT ToTy, LLVMContext &Ctx) const {
-    return isTruncateFree(getApproximateEVTForLLT(FromTy, Ctx),
-                          getApproximateEVTForLLT(ToTy, Ctx));
-  }
 
   /// Return true if truncating the specific node Val to type VT2 is free.
   virtual bool isTruncateFree(SDValue Val, EVT VT2) const {
@@ -3340,10 +3291,6 @@ public:
   }
 
   virtual bool isZExtFree(EVT FromTy, EVT ToTy) const { return false; }
-  virtual bool isZExtFree(LLT FromTy, LLT ToTy, LLVMContext &Ctx) const {
-    return isZExtFree(getApproximateEVTForLLT(FromTy, Ctx),
-                      getApproximateEVTForLLT(ToTy, Ctx));
-  }
 
   /// Return true if zero-extending the specific node Val to type VT2 is free
   /// (either because it's implicitly zero-extended such as ARM ldrb / ldrh or
@@ -3494,14 +3441,6 @@ public:
   /// Return true if an fpext operation input to an \p Opcode operation is free
   /// (for instance, because half-precision floating-point numbers are
   /// implicitly extended to float-precision) for an FMA instruction.
-  virtual bool isFPExtFoldable(const MachineInstr &MI, unsigned Opcode,
-                               LLT DestTy, LLT SrcTy) const {
-    return false;
-  }
-
-  /// Return true if an fpext operation input to an \p Opcode operation is free
-  /// (for instance, because half-precision floating-point numbers are
-  /// implicitly extended to float-precision) for an FMA instruction.
   virtual bool isFPExtFoldable(const SelectionDAG &DAG, unsigned Opcode,
                                EVT DestVT, EVT SrcVT) const {
     assert(DestVT.isFloatingPoint() && SrcVT.isFloatingPoint() &&
@@ -3543,44 +3482,8 @@ public:
     return false;
   }
 
-  /// Return true if an FMA operation is faster than a pair of fmul and fadd
-  /// instructions. fmuladd intrinsics will be expanded to FMAs when this method
-  /// returns true, otherwise fmuladd is expanded to fmul + fadd.
-  ///
-  /// NOTE: This may be called before legalization on types for which FMAs are
-  /// not legal, but should return true if those types will eventually legalize
-  /// to types that support FMAs. After legalization, it will only be called on
-  /// types that support FMAs (via Legal or Custom actions)
-  virtual bool isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
-                                          LLT) const {
-    return false;
-  }
-
   /// IR version
   virtual bool isFMAFasterThanFMulAndFAdd(const Function &F, Type *) const {
-    return false;
-  }
-
-  /// Returns true if \p MI can be combined with another instruction to
-  /// form TargetOpcode::G_FMAD. \p N may be an TargetOpcode::G_FADD,
-  /// TargetOpcode::G_FSUB, or an TargetOpcode::G_FMUL which will be
-  /// distributed into an fadd/fsub.
-  virtual bool isFMADLegal(const MachineInstr &MI, LLT Ty) const {
-    assert((MI.getOpcode() == TargetOpcode::G_FADD ||
-            MI.getOpcode() == TargetOpcode::G_FSUB ||
-            MI.getOpcode() == TargetOpcode::G_FMUL) &&
-           "unexpected node in FMAD forming combine");
-    switch (Ty.getScalarSizeInBits()) {
-    case 16:
-      return isOperationLegal(TargetOpcode::G_FMAD, MVT::f16);
-    case 32:
-      return isOperationLegal(TargetOpcode::G_FMAD, MVT::f32);
-    case 64:
-      return isOperationLegal(TargetOpcode::G_FMAD, MVT::f64);
-    default:
-      break;
-    }
-
     return false;
   }
 
