@@ -32,6 +32,7 @@ public:
   LinkerDriver driver;
   SymbolTable symtab;
   COFFOptTable optTable;
+  DirectivesOptTable directivesTable;
 
   // A native ARM64 symbol table on ARM64X target.
   std::optional<SymbolTable> hybridSymtab;

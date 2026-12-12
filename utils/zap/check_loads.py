@@ -36,12 +36,12 @@ def cases(bin_dir):
     yield "cc-coff", "clang.exe", ["--target=x86_64-pc-windows-msvc", "-c", "e.c", "-o", "e.obj"], "e.obj"
     yield "cc-elf", "clang.exe", ["--target=x86_64-linux-gnu", "-c", "e.c", "-o", "e.o"], "e.o"
     yield "cc-aarch64-elf", "clang.exe", ["--target=aarch64-linux-gnu", "-c", "e.c", "-o", "a64.o"], "a64.o"
-    yield ("link-coff", "lld-link.exe", ["/nodefaultlib", "/entry:main", "/subsystem:console", "e.obj", "/out:e.exe"],
-           "e.exe")
+    yield ("link-coff", "lld-link.exe", ["--nodefaultlib", "--entry=main", "--subsystem=console", "e.obj", "-o",
+                                         "e.exe"], "e.exe")
     yield "link-elf", "ld.lld.exe", ["-e", "main", "e.o", "-o", "e.elf"], "e.elf"
     if os.path.exists(os.path.join(bin_dir, "ld64.lld.exe")):
-        yield ("link-macho", "ld64.lld.exe", ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib",
-                                              "macho.o", "-o", "e.dylib"], "e.dylib")
+        yield ("link-macho", "ld64.lld.exe", ["--arch", "arm64", "--platform-version", "macos", "13.0", "13.0",
+                                              "-shared", "macho.o", "-o", "e.dylib"], "e.dylib")
     yield "ar", "llvm-ar.exe", ["rcs", "e.a", "e.o"], "e.a"
     yield "lib", "llvm-ar.exe", ["qc", "--format=coff", "e.lib", "e.obj"], "e.lib"
     yield "profdata", "llvm-profdata.exe", ["merge", "-o", "e.profdata", "e.proftext"], "e.profdata"

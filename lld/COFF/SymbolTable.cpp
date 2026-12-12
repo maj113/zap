@@ -925,7 +925,7 @@ WindowsSubsystem SymbolTable::inferSubsystem() {
     if (haveWinMain || haveWWinMain) {
       Warn(ctx) << "found " << (haveMain ? "main" : "wmain") << " and "
                 << (haveWinMain ? "WinMain" : "wWinMain")
-                << "; defaulting to /subsystem:console";
+                << "; defaulting to --subsystem=console";
     }
     return IMAGE_SUBSYSTEM_WINDOWS_CUI;
   }
@@ -937,7 +937,7 @@ WindowsSubsystem SymbolTable::inferSubsystem() {
 void SymbolTable::addUndefinedGlob(StringRef arg) {
   Expected<GlobPattern> pat = GlobPattern::create(arg);
   if (!pat) {
-    Err(ctx) << "/includeglob: " << toString(pat.takeError());
+    Err(ctx) << "--undefined-glob: " << toString(pat.takeError());
     return;
   }
 
@@ -957,9 +957,9 @@ static StringRef exportSourceName(ExportSource s) {
   case ExportSource::Directives:
     return "source file (directives)";
   case ExportSource::Export:
-    return "/export";
+    return "--export";
   case ExportSource::ModuleDefinition:
-    return "/def";
+    return "--def";
   default:
     llvm_unreachable("unknown ExportSource");
   }
@@ -1137,10 +1137,10 @@ void SymbolTable::parseModuleDefs(StringRef path) {
 void SymbolTable::parseAlternateName(StringRef s) {
   auto [from, to] = s.split('=');
   if (from.empty() || to.empty())
-    Fatal(ctx) << "/alternatename: invalid argument: " << s;
+    Fatal(ctx) << "--alternatename: invalid argument: " << s;
   auto it = alternateNames.find(from);
   if (it != alternateNames.end() && it->second != to)
-    Fatal(ctx) << "/alternatename: conflicts: " << s;
+    Fatal(ctx) << "--alternatename: conflicts: " << s;
   alternateNames.insert(it, std::make_pair(from, to));
 }
 
@@ -1186,12 +1186,12 @@ void SymbolTable::resolveAlternateNames() {
 void SymbolTable::parseAligncomm(StringRef s) {
   auto [name, align] = s.split(',');
   if (name.empty() || align.empty()) {
-    Err(ctx) << "/aligncomm: invalid argument: " << s;
+    Err(ctx) << "--aligncomm: invalid argument: " << s;
     return;
   }
   int v;
   if (align.getAsInteger(0, v)) {
-    Err(ctx) << "/aligncomm: invalid argument: " << s;
+    Err(ctx) << "--aligncomm: invalid argument: " << s;
     return;
   }
   alignComm[std::string(name)] = std::max(alignComm[std::string(name)], 1 << v);

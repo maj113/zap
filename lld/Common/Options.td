@@ -1,5 +1,17 @@
 include "llvm/Option/OptParser.td"
 
+// The one command line of lld's three linkers: ld.lld (ELF), lld-link (COFF)
+// and ld64.lld (Mach-O). Its syntax is GNU ld's. An option's Visibility names
+// the linkers that accept it: DefaultVis is ld.lld, COFFOption is lld-link and
+// MachOOption is ld64.lld (lld/Common/Args.h defines their masks). Options
+// without a Visibility are ld.lld's only. A concept the formats share has one
+// spelling (-o, -e, -shared, -L/-l, --gc-sections, --icf=, -Map, -mllvm,
+// --threads, --lto-*); options of one format only follow at the end of the
+// table.
+def COFFOption : OptionVisibility;
+def MachOOption : OptionVisibility;
+defvar ELF_COFF = [DefaultVis, COFFOption];
+
 // Convenience classes for long options which only accept two dashes. For lld
 // specific or newer long options, we prefer two dashes to avoid collision with
 // short options. For many others, we have to accept both forms to be compatible
@@ -50,8 +62,8 @@ def Bdynamic: F<"Bdynamic">, HelpText<"Link against shared libraries (default)">
 def Bstatic: F<"Bstatic">, HelpText<"Do not link against shared libraries">;
 
 def build_id: J<"build-id=">, HelpText<"Generate build ID note">,
-  MetaVarName<"[fast,md5,sha1,uuid,0x<hexstring>]">;
-def : F<"build-id">, Alias<build_id>, AliasArgs<["sha1"]>, HelpText<"Alias for --build-id=sha1">;
+  MetaVarName<"[fast,md5,sha1,uuid,0x<hexstring>]">, Visibility<ELF_COFF>;
+def : F<"build-id">, Alias<build_id>, AliasArgs<["sha1"]>, Visibility<ELF_COFF>, HelpText<"Alias for --build-id=sha1">;
 
 defm branch_to_branch: BB<"branch-to-branch",
     "Enable branch-to-branch optimization (default at -O2)",
@@ -95,7 +107,7 @@ def Ttext_segment: Separate<["-", "--"], "Ttext-segment">;
 
 defm allow_multiple_definition: B<"allow-multiple-definition",
     "Allow multiple definitions",
-    "Do not allow multiple definitions (default)">;
+    "Do not allow multiple definitions (default)">, Visibility<ELF_COFF>;
 
 defm allow_shlib_undefined: B<"allow-shlib-undefined",
     "Allow unresolved references in shared libraries (default when linking a shared library)",
@@ -114,13 +126,13 @@ defm as_needed: B<"as-needed",
     "Always set DT_NEEDED for shared libraries (default)">;
 
 defm call_graph_ordering_file:
-  Eq<"call-graph-ordering-file", "Layout sections to optimize the given callgraph">;
+  Eq<"call-graph-ordering-file", "Layout sections to optimize the given callgraph">, Visibility<ELF_COFF>;
 
 def call_graph_profile_sort: JJ<"call-graph-profile-sort=">,
   HelpText<"Reorder input sections with call graph profile using the specified algorithm (default: cdsort)">,
   MetaVarName<"[none,hfsort,cdsort]">,
-  Values<"none,hfsort,cdsort">;
-def : FF<"no-call-graph-profile-sort">, Alias<call_graph_profile_sort>, AliasArgs<["none"]>,
+  Values<"none,hfsort,cdsort">, Visibility<ELF_COFF>;
+def : FF<"no-call-graph-profile-sort">, Alias<call_graph_profile_sort>, AliasArgs<["none"]>, Visibility<ELF_COFF>,
   Flags<[HelpHidden]>;
 
 defm irpgo_profile: EEq<"irpgo-profile",
@@ -144,10 +156,10 @@ def chroot: Separate<["--"], "chroot">;
 
 def color_diagnostics: JJ<"color-diagnostics=">,
   HelpText<"Use colors in diagnostics (default: auto)">,
-  MetaVarName<"[auto,always,never]">;
-def : Flag<["--"], "color-diagnostics">, Alias<color_diagnostics>, AliasArgs<["always"]>,
+  MetaVarName<"[auto,always,never]">, Visibility<ELF_COFF>;
+def : Flag<["--"], "color-diagnostics">, Alias<color_diagnostics>, AliasArgs<["always"]>, Visibility<ELF_COFF>,
   HelpText<"Alias for --color-diagnostics=always">;
-def : Flag<["--"], "no-color-diagnostics">, Alias<color_diagnostics>, AliasArgs<["never"]>,
+def : Flag<["--"], "no-color-diagnostics">, Alias<color_diagnostics>, AliasArgs<["never"]>, Visibility<ELF_COFF>,
   HelpText<"Alias for --color-diagnostics=never">;
 
 def cref: FF<"cref">,
@@ -161,7 +173,7 @@ defm default_script: EEq<"default-script", "In the absence of --script, read thi
 
 defm demangle: B<"demangle",
     "Demangle symbol names (default)",
-    "Do not demangle symbol names">;
+    "Do not demangle symbol names">, Visibility<ELF_COFF>;
 
 defm dependency_file: EEq<"dependency-file", "Write a dependency file">,
   MetaVarName<"<file>">;
@@ -203,13 +215,13 @@ def end_group: F<"end-group">,
   HelpText<"Ignored for compatibility with GNU unless you pass --warn-backrefs">;
 
 def end_lib: F<"end-lib">,
-  HelpText<"End a grouping of objects that should be treated as if they were together in an archive">;
+  HelpText<"End a grouping of objects that should be treated as if they were together in an archive">, Visibility<ELF_COFF>;
 
 defm entry: Eq<"entry", "Name of entry point symbol">,
-  MetaVarName<"<entry>">;
+  MetaVarName<"<entry>">, Visibility<ELF_COFF>;
 
 defm error_limit:
-  EEq<"error-limit", "Maximum number of errors to emit before stopping (0 = no limit)">;
+  EEq<"error-limit", "Maximum number of errors to emit before stopping (0 = no limit)">, Visibility<ELF_COFF>;
 
 def error_unresolved_symbols: F<"error-unresolved-symbols">,
   HelpText<"Report unresolved symbols as errors">;
@@ -240,7 +252,7 @@ defm export_dynamic_symbol_list : EEq<"export-dynamic-symbol-list",
 
 defm fatal_warnings: B<"fatal-warnings",
     "Treat warnings as errors",
-    "Do not treat warnings as errors (default)">;
+    "Do not treat warnings as errors (default)">, Visibility<ELF_COFF>;
 
 defm filter: Eq<"filter", "Set DT_FILTER field to the specified name">;
 
@@ -257,7 +269,7 @@ defm format: Eq<"format", "Change the input format of the inputs following this 
 
 defm gc_sections: B<"gc-sections",
     "Enable garbage collection of unused sections",
-    "Disable garbage collection of unused sections (default)">;
+    "Disable garbage collection of unused sections (default)">, Visibility<ELF_COFF>;
 
 defm gdb_index: BB<"gdb-index",
     "Generate .gdb_index section",
@@ -269,13 +281,13 @@ defm gnu_unique: BB<"gnu-unique",
 
 defm hash_style: Eq<"hash-style", "Specify hash style (sysv, gnu or both)">;
 
-def help: F<"help">, HelpText<"Print option help">;
+def help: F<"help">, HelpText<"Print option help">, Visibility<ELF_COFF>;
 
-def icf_all: F<"icf=all">, HelpText<"Enable identical code folding">;
+def icf_all: F<"icf=all">, HelpText<"Enable identical code folding">, Visibility<ELF_COFF>;
 
-def icf_safe: F<"icf=safe">, HelpText<"Enable safe identical code folding">;
+def icf_safe: F<"icf=safe">, HelpText<"Enable safe identical code folding">, Visibility<ELF_COFF>;
 
-def icf_none: F<"icf=none">, HelpText<"Disable identical code folding (default)">;
+def icf_none: F<"icf=none">, HelpText<"Disable identical code folding (default)">, Visibility<ELF_COFF>;
 
 def ignore_function_address_equality: FF<"ignore-function-address-equality">,
   HelpText<"lld can break the address equality of functions">;
@@ -283,7 +295,7 @@ def ignore_function_address_equality: FF<"ignore-function-address-equality">,
 def ignore_data_address_equality: FF<"ignore-data-address-equality">,
   HelpText<"lld can break the address equality of data">;
 
-defm image_base: EEq<"image-base", "Set the base address">;
+defm image_base: EEq<"image-base", "Set the base address">, Visibility<ELF_COFF>;
 
 defm init: Eq<"init", "Specify an initializer function">,
   MetaVarName<"<symbol>">;
@@ -293,13 +305,13 @@ defm just_symbols: Eq<"just-symbols", "Just link symbols">;
 defm keep_unique: Eq<"keep-unique", "Do not fold this symbol during ICF">;
 
 def library: JoinedOrSeparate<["-"], "l">, MetaVarName<"<libname>">,
-  HelpText<"Search for library <libname>">;
+  HelpText<"Search for library <libname>">, Visibility<ELF_COFF>;
 def library_path: JoinedOrSeparate<["-"], "L">, MetaVarName<"<dir>">,
-  HelpText<"Add <dir> to the library search path">;
+  HelpText<"Add <dir> to the library search path">, Visibility<ELF_COFF>;
 
-def m: JoinedOrSeparate<["-"], "m">, HelpText<"Set target emulation">;
+def m: JoinedOrSeparate<["-"], "m">, HelpText<"Set target emulation">, Visibility<ELF_COFF>;
 
-defm Map: Eq<"Map", "Print a link map to the specified file">;
+defm Map: Eq<"Map", "Print a link map to the specified file">, Visibility<ELF_COFF>;
 
 defm mmap_output_file: BB<"mmap-output-file",
     "Mmap the output file for writing (default)",
@@ -333,7 +345,7 @@ def no_warnings: FF<"no-warnings">, HelpText<"Suppress warnings and cancel --fat
 def : Flag<["-"], "w">, Alias<no_warnings>, HelpText<"Alias for --no-warnings">;
 
 def o: JoinedOrSeparate<["-"], "o">, MetaVarName<"<path>">,
-  HelpText<"Path to file to write output">;
+  HelpText<"Path to file to write output">, Visibility<ELF_COFF>;
 
 defm oformat: EEq<"oformat", "Specify the binary format for the output object file">,
   MetaVarName<"[elf,binary]">;
@@ -375,7 +387,7 @@ def print_archive_stats: J<"print-archive-stats=">,
            "Print the numbers of members and extracted members for each archive">;
 
 defm print_symbol_order: Eq<"print-symbol-order",
-  "Print a symbol order specified by --call-graph-ordering-file into the specified file">;
+  "Print a symbol order specified by --call-graph-ordering-file into the specified file">, Visibility<ELF_COFF>;
 
 def pop_state: F<"pop-state">,
   HelpText<"Restore the states saved by --push-state">;
@@ -403,7 +415,7 @@ def remap_inputs_file: JJ<"remap-inputs-file=">,
 
 defm reproduce:
   EEq<"reproduce",
-     "Write tar file containing inputs and command to reproduce link">;
+     "Write tar file containing inputs and command to reproduce link">, Visibility<ELF_COFF>;
 
 defm rosegment: BB<"rosegment",
   "Put read-only non-executable sections in their own segment (default)",
@@ -426,7 +438,7 @@ defm script: Eq<"script", "Read linker script">;
 defm section_start: Eq<"section-start", "Set address of section">,
   MetaVarName<"<address>">;
 
-def shared: F<"shared">, HelpText<"Build a shared object">;
+def shared: F<"shared">, HelpText<"Build a shared object">, Visibility<ELF_COFF>;
 
 def randomize_section_padding: JJ<"randomize-section-padding=">,
   HelpText<"Randomly insert padding between input sections and at the start of each segment using given seed">;
@@ -440,49 +452,49 @@ def start_group: F<"start-group">,
   HelpText<"Ignored for compatibility with GNU unless you pass --warn-backrefs">;
 
 def start_lib: F<"start-lib">,
-  HelpText<"Start a grouping of objects that should be treated as if they were together in an archive">;
+  HelpText<"Start a grouping of objects that should be treated as if they were together in an archive">, Visibility<ELF_COFF>;
 
 def strip_all: F<"strip-all">, HelpText<"Strip all symbols. Implies --strip-debug">;
 
 def strip_debug: F<"strip-debug">, HelpText<"Strip debugging information">;
 
 defm symbol_ordering_file:
-  EEq<"symbol-ordering-file", "Layout sections to place symbols in the order specified by symbol ordering file">;
+  EEq<"symbol-ordering-file", "Layout sections to place symbols in the order specified by symbol ordering file">, Visibility<ELF_COFF>;
 
 defm sysroot: Eq<"sysroot", "Set the system root">;
 
 defm threads
     : EEq<"threads",
          "Number of threads. '1' disables multi-threading. By default all "
-         "available hardware threads are used">;
+         "available hardware threads are used">, Visibility<ELF_COFF>;
 
 def trace: F<"trace">, HelpText<"Print the names of the input files">;
 
 defm trace_symbol: Eq<"trace-symbol", "Trace references to symbols">;
 
 defm undefined: Eq<"undefined", "Force undefined symbol during linking">,
-  MetaVarName<"<symbol>">;
+  MetaVarName<"<symbol>">, Visibility<ELF_COFF>;
 
 defm undefined_glob: EEq<"undefined-glob", "Force undefined symbol during linking">,
-  MetaVarName<"<pattern>">;
+  MetaVarName<"<pattern>">, Visibility<ELF_COFF>;
 
 def unique: F<"unique">, HelpText<"Creates a separate output section for every orphan input section">;
 
 defm unresolved_symbols:
-  Eq<"unresolved-symbols", "Determine how to handle unresolved symbols">;
+  Eq<"unresolved-symbols", "Determine how to handle unresolved symbols">, Visibility<ELF_COFF>;
 
 defm undefined_version: B<"undefined-version",
   "Allow unused version in version script (disabled by default)",
   "Report version scripts that refer undefined symbols">;
 
 defm rsp_quoting: EEq<"rsp-quoting", "Quoting style for response files">,
-  MetaVarName<"[posix,windows]">;
+  MetaVarName<"[posix,windows]">, Visibility<ELF_COFF>;
 
 def v: Flag<["-"], "v">, HelpText<"Display the version number">;
 
-def verbose: F<"verbose">, HelpText<"Verbose mode">;
+def verbose: F<"verbose">, HelpText<"Verbose mode">, Visibility<ELF_COFF>;
 
-def version: F<"version">, HelpText<"Display the version number and exit">;
+def version: F<"version">, HelpText<"Display the version number and exit">, Visibility<ELF_COFF>;
 
 defm version_script: Eq<"version-script", "Read a version script">;
 
@@ -513,7 +525,7 @@ def warn_unresolved_symbols: F<"warn-unresolved-symbols">,
 
 defm whole_archive: B<"whole-archive",
     "Force load of all members in a static library",
-    "Do not force load of all members in a static library (default)">;
+    "Do not force load of all members in a static library (default)">, Visibility<ELF_COFF>;
 
 def why_extract: JJ<"why-extract=">, HelpText<"Print to a file about why archive members are extracted">;
 
@@ -547,18 +559,18 @@ def: Flag<["-"], "x">, Alias<discard_all>, HelpText<"Alias for --discard-all">;
 def: Flag<["-"], "X">, Alias<discard_locals>, HelpText<"Alias for --discard-locals">;
 def: Flag<["-"], "q">, Alias<emit_relocs>, HelpText<"Alias for --emit-relocs">;
 def: Flag<["-"], ")">, Alias<end_group>, HelpText<"Alias for --end-group">;
-def: JoinedOrSeparate<["-"], "e">, Alias<entry>, HelpText<"Alias for --entry">;
+def: JoinedOrSeparate<["-"], "e">, Alias<entry>, Visibility<ELF_COFF>, HelpText<"Alias for --entry">;
 def: Flag<["-"], "E">, Alias<export_dynamic>, HelpText<"Alias for --export-dynamic">;
 def: Separate<["-"], "F">, Alias<filter>, HelpText<"Alias for --filter">;
 def: Separate<["-"], "b">, Alias<format>, HelpText<"Alias for --format">;
-def: Separate<["--", "-"], "library">, Alias<library>;
-def: Joined<["--", "-"], "library=">, Alias<library>;
-def: Separate<["--", "-"], "library-path">, Alias<library_path>;
-def: Joined<["--", "-"], "library-path=">, Alias<library_path>;
+def: Separate<["--", "-"], "library">, Alias<library>, Visibility<ELF_COFF>;
+def: Joined<["--", "-"], "library=">, Alias<library>, Visibility<ELF_COFF>;
+def: Separate<["--", "-"], "library-path">, Alias<library_path>, Visibility<ELF_COFF>;
+def: Joined<["--", "-"], "library-path=">, Alias<library_path>, Visibility<ELF_COFF>;
 def: Flag<["-"], "n">, Alias<nmagic>, HelpText<"Alias for --nmagic">;
 def: Flag<["-"], "N">, Alias<omagic>, HelpText<"Alias for --omagic">;
-def: Joined<["--"], "output=">, Alias<o>, HelpText<"Alias for -o">;
-def: Separate<["--"], "output">, Alias<o>, HelpText<"Alias for -o">;
+def: Joined<["--"], "output=">, Alias<o>, Visibility<ELF_COFF>, HelpText<"Alias for -o">;
+def: Separate<["--"], "output">, Alias<o>, Visibility<ELF_COFF>, HelpText<"Alias for -o">;
 def: F<"pic-executable">, Alias<pie>, HelpText<"Alias for --pie">;
 def: Flag<["-"], "M">, Alias<print_map>, HelpText<"Alias for --print-map">;
 def: Flag<["-"], "r">, Alias<relocatable>, HelpText<"Alias for --relocatable">;
@@ -572,31 +584,31 @@ def: Flag<["-"], "S">, Alias<strip_debug>, HelpText<"Alias for --strip-debug">;
 def: Flag<["-"], "t">, Alias<trace>, HelpText<"Alias for --trace">;
 def: Joined<["-", "--"], "Ttext-segment=">, Alias<Ttext_segment>;
 def: JoinedOrSeparate<["-"], "y">, Alias<trace_symbol>, HelpText<"Alias for --trace-symbol">;
-def: JoinedOrSeparate<["-"], "u">, Alias<undefined>, HelpText<"Alias for --undefined">;
+def: JoinedOrSeparate<["-"], "u">, Alias<undefined>, Visibility<ELF_COFF>, HelpText<"Alias for --undefined">;
 def: Flag<["-"], "V">, Alias<v>, HelpText<"Alias for -v">;
 
 // LTO-related options.
 
 def lto_emit_asm: FF<"lto-emit-asm">,
-  HelpText<"Emit assembly code">;
+  HelpText<"Emit assembly code">, Visibility<ELF_COFF>;
 def lto_emit_llvm: FF<"lto-emit-llvm">,
-  HelpText<"Emit LLVM-IR bitcode">;
+  HelpText<"Emit LLVM-IR bitcode">, Visibility<ELF_COFF>;
 def lto_O: JJ<"lto-O">, MetaVarName<"<opt-level>">,
-  HelpText<"Optimization level for LTO">;
+  HelpText<"Optimization level for LTO">, Visibility<ELF_COFF>;
 def lto_CGO: JJ<"lto-CGO">, MetaVarName<"<cgopt-level>">,
-  HelpText<"Codegen optimization level for LTO">;
+  HelpText<"Codegen optimization level for LTO">, Visibility<ELF_COFF>;
 def lto_partitions: JJ<"lto-partitions=">,
-  HelpText<"Number of LTO codegen partitions">;
+  HelpText<"Number of LTO codegen partitions">, Visibility<ELF_COFF>;
 def lto_cs_profile_generate: FF<"lto-cs-profile-generate">,
-  HelpText<"Perform context sensitive PGO instrumentation">;
+  HelpText<"Perform context sensitive PGO instrumentation">, Visibility<ELF_COFF>;
 def lto_cs_profile_file: JJ<"lto-cs-profile-file=">,
-  HelpText<"Context sensitive profile file path">;
+  HelpText<"Context sensitive profile file path">, Visibility<ELF_COFF>;
 defm lto_pgo_warn_mismatch: BB<"lto-pgo-warn-mismatch",
   "turn on warnings about profile cfg mismatch (default)",
-  "turn off warnings about profile cfg mismatch">;
+  "turn off warnings about profile cfg mismatch">, Visibility<ELF_COFF>;
 defm lto_known_safe_vtables : EEq<"lto-known-safe-vtables",
   "When --lto-validate-all-vtables-have-type-infos is enabled, skip validation on these vtables (_ZTV symbols)">;
-def lto_obj_path_eq: JJ<"lto-obj-path=">;
+def lto_obj_path_eq: JJ<"lto-obj-path=">, Visibility<ELF_COFF>;
 defm lto_validate_all_vtables_have_type_infos: BB<"lto-validate-all-vtables-have-type-infos",
   "Validate that all vtables have type infos for LTO link",
   "Do not validate that all vtables have type infos for LTO link">;
@@ -604,10 +616,10 @@ defm lto_whole_program_visibility: BB<"lto-whole-program-visibility",
   "Asserts that the LTO link has whole program visibility",
   "Asserts that the LTO link does not have whole program visibility">;
 def disable_verify: F<"disable-verify">;
-defm mllvm: Eq<"mllvm", "Additional arguments to forward to LLVM's option processing">;
-def save_temps: F<"save-temps">, HelpText<"Save intermediate LTO compilation results">;
+defm mllvm: Eq<"mllvm", "Additional arguments to forward to LLVM's option processing">, Visibility<ELF_COFF>;
+def save_temps: F<"save-temps">, HelpText<"Save intermediate LTO compilation results">, Visibility<ELF_COFF>;
 def save_temps_eq: JJ<"save-temps=">, HelpText<"Save select intermediate LTO compilation results">,
-  Values<"resolution,preopt,internalize,opt,precodegen,prelink">;
+  Values<"resolution,preopt,internalize,opt,precodegen,prelink">, Visibility<ELF_COFF>;
 def lto_basic_block_sections: JJ<"lto-basic-block-sections=">,
   HelpText<"Enable basic block sections for LTO">;
 defm lto_basic_block_address_map: BB<"lto-basic-block-address-map",
@@ -622,12 +634,12 @@ defm shuffle_sections: EEq<"shuffle-sections",
   MetaVarName<"<section-glob>=<seed>">;
 defm fat_lto_objects: BB<"fat-lto-objects",
     "Use the .llvm.lto section, which contains LLVM bitcode, in fat LTO object files to perform LTO.",
-    "Ignore the .llvm.lto section in relocatable object files (default).">;
+    "Ignore the .llvm.lto section in relocatable object files (default).">, Visibility<ELF_COFF>;
 
 def: J<"plugin-opt=O">, Alias<lto_O>, HelpText<"Alias for --lto-O">;
 def: F<"plugin-opt=disable-verify">, Alias<disable_verify>, HelpText<"Alias for --disable-verify">;
 def plugin_opt_dwo_dir_eq: J<"plugin-opt=dwo_dir=">,
-  HelpText<"Directory to store .dwo files when LTO and debug fission are used">;
+  HelpText<"Directory to store .dwo files when LTO and debug fission are used">, Visibility<ELF_COFF>;
 def plugin_opt_emit_asm: F<"plugin-opt=emit-asm">,
   Alias<lto_emit_asm>, HelpText<"Alias for --lto-emit-asm">;
 def plugin_opt_emit_llvm: F<"plugin-opt=emit-llvm">,
@@ -678,3 +690,194 @@ defm check_dynamic_relocations: BB<"check-dynamic-relocations",
 defm android_memtag_note
     : BB<"android-memtag-note", "Emit the Android-specific legacy memtag note",
          "">;
+
+//===----------------------------------------------------------------------===//
+// lld-link (COFF) only
+//===----------------------------------------------------------------------===//
+
+class CF<string name> : Flag<["--"], name>, Visibility<[COFFOption]>;
+class CJ<string name> : Joined<["--"], name>, Visibility<[COFFOption]>;
+
+multiclass CEq<string name, string help> {
+  def NAME : SeparateOrEq<["--"], name>, HelpText<help>,
+             Visibility<[COFFOption]>;
+}
+
+multiclass CB<string name, string help1, string help2> {
+  def NAME : Flag<["--"], name>, HelpText<help1>, Visibility<[COFFOption]>;
+  def no_ # NAME : Flag<["--"], "no-" # name>, HelpText<help2>,
+                   Visibility<[COFFOption]>;
+}
+
+// Inputs and symbols.
+defm aligncomm : CEq<"aligncomm", "Set the alignment of a common symbol">,
+  MetaVarName<"<symbol>,<log2-alignment>">;
+defm alternatename : CEq<"alternatename",
+  "Make <from> a weak alias of <to> if <from> stays undefined">,
+  MetaVarName<"<from>=<to>">;
+defm arm64xsameaddress : CEq<"arm64x-same-address",
+  "Generate a thunk for the symbol with the same address in both native and "
+  "EC views on ARM64X">;
+defm defaultlib : CEq<"defaultlib", "Add a library after the other inputs">;
+def nodefaultlib_all : CF<"nodefaultlib">,
+  HelpText<"Ignore the default libraries named by the inputs">;
+def nodefaultlib : CJ<"nodefaultlib=">,
+  HelpText<"Ignore one default library named by the inputs">;
+defm export : CEq<"export", "Export a symbol">,
+  MetaVarName<"<name>[=<internal>][,@<ordinal>[,NONAME]][,DATA][,PRIVATE]">;
+defm deffile : CEq<"def", "Read exports from a module-definition file">;
+defm defarm64native : CEq<"def-arm64-native",
+  "Read the native view's exports of a hybrid image from a module-definition "
+  "file">;
+defm failifmismatch : CEq<"failifmismatch",
+  "Report an error if another input sets <key> to a different value">,
+  MetaVarName<"<key>=<value>">;
+defm include_optional : CEq<"include-optional",
+  "Add an undefined symbol that may stay undefined">;
+def force_multipleres : CF<"allow-multiple-resources">,
+  HelpText<"Allow duplicate resources">;
+defm ignore : CEq<"ignore-warning",
+  "Silence the warnings LNK4037, LNK4099, LNK4217, longsections or "
+  "importeddllmain">;
+defm discard_section : CEq<"discard-section", "Discard input sections by name">;
+defm vfsoverlay : CEq<"vfsoverlay",
+  "Look up --defaultlib libraries through a VFS overlay YAML file">;
+def lldignoreenv : CF<"ignore-lib-env">,
+  HelpText<"Do not search %LIB% or the detected MSVC and Windows SDK paths">;
+defm winsysroot : CEq<"winsysroot",
+  "Search the MSVC and Windows SDK libraries under this root">;
+defm vctoolsdir : CEq<"vctoolsdir", "Set the location of the MSVC tools">;
+defm vctoolsversion : CEq<"vctoolsversion", "Select the MSVC tools version">;
+defm winsdkdir : CEq<"winsdkdir", "Set the location of the Windows SDK">;
+defm winsdkversion : CEq<"winsdkversion", "Select the Windows SDK version">;
+defm diasdkdir : CEq<"diasdkdir", "Set the location of the DIA SDK">;
+
+// The image.
+def noentry : CF<"no-entry">,
+  HelpText<"Link a DLL without an entry point">;
+defm subsystem : CEq<"subsystem", "Set the subsystem and its version">,
+  MetaVarName<"<name>[:<major>[.<minor>]]">;
+defm stack : CEq<"stack", "Set the stack reserve and commit sizes">,
+  MetaVarName<"<reserve>[,<commit>]">;
+defm heap : CEq<"heap", "Set the heap reserve and commit sizes">,
+  MetaVarName<"<reserve>[,<commit>]">;
+defm align : CEq<"section-alignment", "Set the section alignment">;
+defm filealign : CEq<"file-alignment",
+  "Set the section alignment in the output file">;
+defm image_version : CEq<"image-version", "Set the image version">,
+  MetaVarName<"<major>[.<minor>]">;
+defm timestamp : CEq<"timestamp", "Set the PE header timestamp">;
+def repro : CF<"brepro">,
+  HelpText<"Use a hash of the image as the PE header timestamp">;
+defm stub : CEq<"dos-stub", "Use this file as the DOS stub">;
+defm merge : CEq<"merge", "Merge section <from> into <to>">,
+  MetaVarName<"<from>=<to>">;
+defm section : CEq<"section", "Set the attributes of a section">,
+  MetaVarName<"<name>,[[!]{DEKPRSW}]">;
+defm sectionlayout : CEq<"section-layout",
+  "Read the order of output sections from a file">;
+defm implib : CEq<"out-implib", "Write an import library">;
+defm incremental : CB<"incremental",
+  "Keep an unchanged import library's file",
+  "Always rewrite the import library (default)">;
+defm delayload : CEq<"delayload", "Load this DLL at its first call">;
+defm guard : CEq<"guard", "Control Flow Guard">,
+  MetaVarName<"[cf,nocf,longjmp,nolongjmp,ehcont,noehcont]">;
+def functionpadmin : CF<"function-pad-min">,
+  HelpText<"Pad functions for hotpatching by the machine's default">;
+def functionpadmin_opt : CJ<"function-pad-min=">,
+  HelpText<"Pad functions for hotpatching by this many bytes">;
+def dependentloadflag : CF<"dependent-load-flag">;
+def dependentloadflag_opt : CJ<"dependent-load-flag=">,
+  HelpText<"Set the load flags of the image's static imports">;
+def driver : CF<"driver">, HelpText<"Write a kernel mode driver">;
+def driver_eq : CJ<"driver=">,
+  HelpText<"Write a kernel mode driver with these PE header bits">,
+  MetaVarName<"[wdm,uponly]">;
+defm swaprun : CEq<"swaprun", "Run the image from swap">,
+  MetaVarName<"[cd,net]">;
+def release : CF<"release">, HelpText<"Set the PE header checksum">;
+def profile : CF<"profile">,
+  HelpText<"Keep the image usable by profilers (no ICF)">;
+defm branch_relax : CB<"branch-relax",
+  "Shorten x86-64 jumps whose targets are in range",
+  "Do not shorten jumps (default)">;
+defm allowbind : CB<"bind", "Allow binding the image's imports (default)",
+  "Mark the image as not bindable">;
+defm allowisolation : CB<"isolation", "Enable DLL isolation (default)",
+  "Disable DLL isolation">;
+defm appcontainer : CB<"appcontainer",
+  "Run the image only in an app container",
+  "Run the image outside app containers too (default)">;
+defm cetcompat : CB<"cetcompat",
+  "Mark the image as CET shadow stack compatible",
+  "Do not mark the image as CET shadow stack compatible (default)">;
+defm cetcompatstrict : CB<"cetcompat-strict",
+  "Mark the image as CET shadow stack compatible in strict mode",
+  "Do not use strict mode (default)">;
+defm cetdynamicapisinproc : CB<"cet-dynamic-apis-in-proc",
+  "Allow CET dynamic APIs only in process",
+  "Do not restrict CET dynamic APIs (default)">;
+defm cetipvalidationrelaxed : CB<"cet-ip-validation-relaxed",
+  "Relax CET context IP validation",
+  "Do not relax CET context IP validation (default)">;
+defm dynamicbase : CB<"dynamicbase", "Enable ASLR (default unless --fixed)",
+  "Disable ASLR">;
+defm fixed : CB<"fixed", "Write no base relocations",
+  "Write base relocations (default)">;
+defm highentropyva : CB<"high-entropy-va", "Enable 64-bit ASLR (default)",
+  "Disable 64-bit ASLR">;
+defm hotpatchcompatible : CB<"hotpatch-compatible",
+  "Mark the image as hotpatch compatible",
+  "Do not mark the image as hotpatch compatible (default)">;
+defm integritycheck : CB<"integrity-check",
+  "Set the FORCE_INTEGRITY bit in the PE header",
+  "Do not set the FORCE_INTEGRITY bit (default)">;
+defm largeaddressaware : CB<"large-address-aware",
+  "Enable large addresses (default)", "Disable large addresses">;
+defm nxcompat : CB<"nxcompat", "Enable data execution prevention (default)",
+  "Disable data execution prevention">;
+defm tsaware : CB<"tsaware", "Mark the image Terminal Server aware (default)",
+  "Do not mark the image Terminal Server aware">;
+
+// Manifests.
+defm manifest : CEq<"manifest",
+  "Write the manifest beside the image (side), into it (embed) or not (no)">,
+  MetaVarName<"[side,embed,no]">;
+defm manifest_id : CEq<"manifest-id",
+  "Resource ID of an embedded manifest (default: 1, a DLL's 2)">;
+defm manifestuac : CEq<"manifest-uac", "User access control of the manifest">;
+defm manifestfile : CEq<"manifest-file", "Path of a side-by-side manifest">;
+defm manifestdependency : CEq<"manifest-dependency",
+  "Add a <dependency> element to the manifest">;
+defm manifestinput : CEq<"manifest-input",
+  "Merge this manifest into the embedded one">;
+
+// Debug information.
+def debug : CF<"debug">, HelpText<"Write debug information and a PDB">;
+def debug_opt : CJ<"debug=">, HelpText<"Write this debug information">,
+  MetaVarName<"[full,ghash,noghash,dwarf,nodwarf,symtab,nosymtab,none]">;
+defm debugtype : CEq<"debug-type", "Debug directory entries to write">,
+  MetaVarName<"[cv,pdata,fixup]">;
+defm pdb : CEq<"pdb", "PDB file path">;
+defm pdbaltpath : CEq<"pdb-altpath", "PDB file path to embed in the image">;
+defm pdbpagesize : CEq<"pdb-page-size", "PDB page size">;
+defm pdbstripped : CEq<"pdb-stripped", "Stripped PDB file path">;
+defm pdbstream : CEq<"pdb-stream",
+  "Embed the contents of <file> in the PDB as named stream <name>">,
+  MetaVarName<"<name>=<file>">;
+defm pdb_source_path : CEq<"pdb-source-path",
+  "Make relative source file paths in the PDB absolute under this path">;
+defm natvis : CEq<"natvis", "Embed this natvis file in the PDB">;
+def nodbgdirmerge : CF<"no-debug-dir-merge">,
+  HelpText<"Write the debug directory in a separate section">;
+
+// Diagnostics and maps.
+defm lldmap_file : CEq<"lld-map", "Write lld's map of the link to a file">;
+defm map_info : CEq<"map-info", "Add this information to the -Map file">,
+  MetaVarName<"[exports]">;
+def summary : CF<"summary">, HelpText<"Print link statistics">;
+def print_search_paths : CF<"print-search-paths">,
+  HelpText<"Print the library search paths">;
+defm prefetch_inputs : CB<"prefetch-inputs",
+  "Ask the OS to read the inputs early", "Do not prefetch inputs (default)">;
