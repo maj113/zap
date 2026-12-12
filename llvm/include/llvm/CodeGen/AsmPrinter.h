@@ -421,9 +421,6 @@ public:
 
   void emitStackUsage(const MachineFunction &MF);
 
-  void emitKCFITrapEntry(const MachineFunction &MF, const MCSymbol *Symbol);
-  virtual void emitKCFITypeId(const MachineFunction &MF);
-
   void emitCallGraphSection(const MachineFunction &MF,
                             FunctionCallGraphInfo &FuncCGInfo);
 

@@ -697,8 +697,6 @@ private:
     bool SchedulerWorklistVisited;
   };
 
-  uint32_t CFIType = 0;
-
 public:
   //===--------------------------------------------------------------------===//
   //  Accessors
@@ -1128,9 +1126,6 @@ public:
   bool hasPoisonGeneratingFlags() const {
     return Flags.Flags & SDNodeFlags::PoisonGeneratingFlags;
   }
-
-  void setCFIType(uint32_t Type) { CFIType = Type; }
-  uint32_t getCFIType() const { return CFIType; }
 
   /// Return the number of values defined/returned by this operator.
   unsigned getNumValues() const { return NumValues; }

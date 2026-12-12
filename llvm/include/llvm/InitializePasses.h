@@ -91,7 +91,6 @@ LLVM_ABI void initializeIndirectBrExpandLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeInlineAsmPreparePass(PassRegistry &);
 LLVM_ABI void initializeInterleavedAccessPass(PassRegistry &);
 LLVM_ABI void initializeInterleavedLoadCombinePass(PassRegistry &);
-LLVM_ABI void initializeMachineKCFILegacyPass(PassRegistry &);
 LLVM_ABI void initializeLCSSAVerificationPassPass(PassRegistry &);
 LLVM_ABI void initializeLCSSAWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeLazyBFIPassPass(PassRegistry &);

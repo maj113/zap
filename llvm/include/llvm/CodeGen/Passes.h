@@ -417,8 +417,6 @@ LLVM_ABI FunctionPass *createSelectOptimizePass();
 
 LLVM_ABI FunctionPass *createInlineAsmPreparePass();
 
-/// Lowers KCFI operand bundles for indirect calls.
-LLVM_ABI FunctionPass *createKCFIPass();
 } // namespace llvm
 
 #endif

@@ -317,17 +317,15 @@ void MachineInstr::setExtraInfo(MachineFunction &MF,
                                 MCSymbol *PreInstrSymbol,
                                 MCSymbol *PostInstrSymbol,
                                 MDNode *HeapAllocMarker, MDNode *PCSections,
-                                uint32_t CFIType, MDNode *MMRAs, Value *DS) {
+                                MDNode *MMRAs, Value *DS) {
   bool HasPreInstrSymbol = PreInstrSymbol != nullptr;
   bool HasPostInstrSymbol = PostInstrSymbol != nullptr;
   bool HasHeapAllocMarker = HeapAllocMarker != nullptr;
   bool HasPCSections = PCSections != nullptr;
-  bool HasCFIType = CFIType != 0;
   bool HasMMRAs = MMRAs != nullptr;
   bool HasDS = DS != nullptr;
   int NumPointers = MMOs.size() + HasPreInstrSymbol + HasPostInstrSymbol +
-                    HasHeapAllocMarker + HasPCSections + HasCFIType + HasMMRAs +
-                    HasDS;
+                    HasHeapAllocMarker + HasPCSections + HasMMRAs + HasDS;
 
   // Drop all extra info if there is none.
   if (NumPointers <= 0) {
@@ -340,10 +338,10 @@ void MachineInstr::setExtraInfo(MachineFunction &MF,
   // 32-bit pointers.
   // FIXME: Maybe we should make the symbols in the extra info mutable?
   else if (NumPointers > 1 || HasMMRAs || HasHeapAllocMarker || HasPCSections ||
-           HasCFIType || HasDS) {
+           HasDS) {
     Info.set<EIIK_OutOfLine>(
         MF.createMIExtraInfo(MMOs, PreInstrSymbol, PostInstrSymbol,
-                             HeapAllocMarker, PCSections, CFIType, MMRAs, DS));
+                             HeapAllocMarker, PCSections, MMRAs, DS));
     return;
   }
 
@@ -361,8 +359,8 @@ void MachineInstr::dropMemRefs(MachineFunction &MF) {
     return;
 
   setExtraInfo(MF, {}, getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setMemRefs(MachineFunction &MF,
@@ -373,8 +371,8 @@ void MachineInstr::setMemRefs(MachineFunction &MF,
   }
 
   setExtraInfo(MF, MMOs, getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::addMemOperand(MachineFunction &MF,
@@ -489,8 +487,8 @@ void MachineInstr::setPreInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
   }
 
   setExtraInfo(MF, memoperands(), Symbol, getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setPostInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
@@ -505,8 +503,8 @@ void MachineInstr::setPostInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
   }
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), Symbol,
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setHeapAllocMarker(MachineFunction &MF, MDNode *Marker) {
@@ -515,7 +513,7 @@ void MachineInstr::setHeapAllocMarker(MachineFunction &MF, MDNode *Marker) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               Marker, getPCSections(), getCFIType(), getMMRAMetadata(),
+               Marker, getPCSections(), getMMRAMetadata(),
                getDeactivationSymbol());
 }
 
@@ -525,17 +523,7 @@ void MachineInstr::setPCSections(MachineFunction &MF, MDNode *PCSections) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), PCSections, getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
-}
-
-void MachineInstr::setCFIType(MachineFunction &MF, uint32_t Type) {
-  // Do nothing if old and new types are the same.
-  if (Type == getCFIType())
-    return;
-
-  setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), Type, getMMRAMetadata(),
+               getHeapAllocMarker(), PCSections, getMMRAMetadata(),
                getDeactivationSymbol());
 }
 
@@ -545,7 +533,7 @@ void MachineInstr::setMMRAMetadata(MachineFunction &MF, MDNode *MMRAs) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(), MMRAs,
+               getHeapAllocMarker(), getPCSections(), MMRAs,
                getDeactivationSymbol());
 }
 
@@ -555,8 +543,7 @@ void MachineInstr::setDeactivationSymbol(MachineFunction &MF, Value *DS) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), DS);
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(), DS);
 }
 
 void MachineInstr::cloneInstrSymbols(MachineFunction &MF,
@@ -748,9 +735,6 @@ bool MachineInstr::isIdenticalTo(const MachineInstr &Other,
       getPostInstrSymbol() != Other.getPostInstrSymbol())
     return false;
   if (isCall()) {
-    // Call instructions with different CFI types are not identical.
-    if (getCFIType() != Other.getCFIType())
-      return false;
     // Even if the call instructions have the same ops, they are not identical
     // if they are for different globals (this may happen with indirect calls).
     if (isCandidateForAdditionalCallInfo()) {
@@ -2046,11 +2030,6 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     }
     OS << " mmra ";
     MMRA->printAsOperand(OS, MST);
-  }
-  if (uint32_t CFIType = getCFIType()) {
-    if (!FirstOp)
-      OS << ',';
-    OS << " cfi-type " << CFIType;
   }
   if (getDeactivationSymbol())
     OS << ", deactivation-symbol " << getDeactivationSymbol()->getName();

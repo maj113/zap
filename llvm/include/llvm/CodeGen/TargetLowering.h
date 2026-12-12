@@ -2459,18 +2459,6 @@ public:
   }
 
   //===--------------------------------------------------------------------===//
-  /// \name KCFI check lowering.
-  /// @{
-
-  virtual MachineInstr *EmitKCFICheck(MachineBasicBlock &MBB,
-                                      MachineBasicBlock::instr_iterator &MBBI,
-                                      const TargetInstrInfo *TII) const {
-    llvm_unreachable("KCFI is not supported on this target");
-  }
-
-  /// @}
-
-  //===--------------------------------------------------------------------===//
   /// \name Speculative load lowering.
   /// @{
 
@@ -4864,9 +4852,6 @@ public:
     return false;
   }
 
-  /// Return true if the target supports kcfi operand bundles.
-  virtual bool supportKCFIBundles() const { return false; }
-
   /// Return true if the target supports ptrauth operand bundles.
   virtual bool supportPtrAuthBundles() const { return false; }
 
@@ -5020,7 +5005,6 @@ public:
     SmallVector<SDValue, 32> OutVals;
     SmallVector<ISD::InputArg, 32> Ins;
     SmallVector<SDValue, 4> InVals;
-    const ConstantInt *CFIType = nullptr;
     SDValue ConvergenceControlToken;
     GlobalValue *DeactivationSymbol = nullptr;
 
@@ -5157,11 +5141,6 @@ public:
 
     CallLoweringInfo &setIsPostTypeLegalization(bool Value=true) {
       IsPostTypeLegalization = Value;
-      return *this;
-    }
-
-    CallLoweringInfo &setCFIType(const ConstantInt *Type) {
-      CFIType = Type;
       return *this;
     }
 

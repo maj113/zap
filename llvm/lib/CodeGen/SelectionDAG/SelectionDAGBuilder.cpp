@@ -3500,7 +3500,7 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
   // anything here to lower funclet bundles.
   failForInvalidBundles(I, "invokes",
                         {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
-                         LLVMContext::OB_ptrauth, LLVMContext::OB_kcfi});
+                         LLVMContext::OB_ptrauth});
 
   const Value *Callee(I.getCalledOperand());
   const Function *Fn = dyn_cast<Function>(Callee);
@@ -9308,17 +9308,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
   if (TLI.supportSwiftError() && SwiftErrorVal)
     isTailCall = false;
 
-  ConstantInt *CFIType = nullptr;
-  if (CB.isIndirectCall()) {
-    if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_kcfi)) {
-      if (!TLI.supportKCFIBundles())
-        report_fatal_error(
-            "Target doesn't support calls with kcfi operand bundles.");
-      CFIType = cast<ConstantInt>(Bundle->Inputs[0]);
-      assert(CFIType->getType()->isIntegerTy(32) && "Invalid CFI type");
-    }
-  }
-
   SDValue ConvControlToken;
   if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_convergencectrl)) {
     auto *Token = Bundle->Inputs[0].get();
@@ -9338,7 +9327,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
       .setConvergent(CB.isConvergent())
       .setIsPreallocated(
           CB.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0)
-      .setCFIType(CFIType)
       .setConvergenceControlToken(ConvControlToken)
       .setDeactivationSymbol(DeactivationSymbol);
 
@@ -9934,8 +9922,8 @@ void SelectionDAGBuilder::visitCall(const CallInst &I) {
   failForInvalidBundles(
       I, "calls",
       {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
-       LLVMContext::OB_preallocated, LLVMContext::OB_kcfi,
-       LLVMContext::OB_convergencectrl, LLVMContext::OB_deactivation_symbol});
+       LLVMContext::OB_preallocated, LLVMContext::OB_convergencectrl,
+       LLVMContext::OB_deactivation_symbol});
 
   SDValue Callee = getValue(I.getCalledOperand());
 

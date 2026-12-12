@@ -955,8 +955,6 @@ bool AArch64ExpandPseudoImpl::expandCALL_BTI(MachineBasicBlock &MBB,
                                   // Regmask starts after the call target.
                                   /*RegMaskStartIdx=*/1);
 
-  Call->setCFIType(*MBB.getParent(), MI.getCFIType());
-
   MachineInstr *BTI =
       BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(AArch64::HINT))
           // BTI J so that setjmp can to BR to this.
