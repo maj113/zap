@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "InlineSpiller.h"
 #include "AllocationOrder.h"
 #include "SplitKit.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -38,7 +37,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/Spiller.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -70,11 +68,6 @@ STATISTIC(NumReloadsRemoved,  "Number of reloads removed");
 STATISTIC(NumFolded,          "Number of folded stack accesses");
 STATISTIC(NumFoldedLoads,     "Number of folded loads");
 STATISTIC(NumRemats,          "Number of rematerialized defs for spilling");
-
-static cl::opt<bool>
-RestrictStatepointRemat("restrict-statepoint-remat",
-                       cl::init(false), cl::Hidden,
-                       cl::desc("Restrict remat for statepoint operands"));
 
 namespace {
 class HoistSpillHelper : private LiveRangeEdit::Delegate {
@@ -328,27 +321,17 @@ bool InlineSpiller::isSnippet(const LiveInterval &SnipLI) {
 
   // A snippet is a tiny live range with only a single instruction using it
   // besides copies to/from Reg or spills/fills.
-  // Exception is done for statepoint instructions which will fold fills
-  // into their operands.
   // We accept:
   //
   //   %snip = COPY %Reg / FILL fi#
   //   %snip = USE %snip
-  //   %snip = STATEPOINT %snip in var arg area
   //   %Reg = COPY %snip / SPILL %snip, fi#
   //
   if (!LIS.intervalIsInOneMBB(SnipLI))
     return false;
 
-  // Number of defs should not exceed 2 not accounting defs coming from
-  // statepoint instructions.
-  unsigned NumValNums = SnipLI.getNumValNums();
-  for (auto *VNI : SnipLI.vnis()) {
-    MachineInstr *MI = LIS.getInstructionFromIndex(VNI->def);
-    if (MI->getOpcode() == TargetOpcode::STATEPOINT)
-      --NumValNums;
-  }
-  if (NumValNums > 2)
+  // Number of defs should not exceed 2.
+  if (SnipLI.getNumValNums() > 2)
     return false;
 
   MachineInstr *UseMI = nullptr;
@@ -371,9 +354,6 @@ bool InlineSpiller::isSnippet(const LiveInterval &SnipLI) {
 
     // Allow stack slot stores.
     if (SnipLI.reg() == TII.isStoreToStackSlot(MI, FI) && FI == StackSlot)
-      continue;
-
-    if (StatepointOpers::isFoldableReg(&MI, SnipLI.reg()))
       continue;
 
     // Allow a single additional instruction.
@@ -619,40 +599,6 @@ void InlineSpiller::markValueUsed(LiveInterval *LI, VNInfo *VNI) {
   } while (!WorkList.empty());
 }
 
-bool llvm::canGuaranteeAssignmentAfterRemat(Register VReg,
-                                            const MachineInstr &MI) {
-  if (!RestrictStatepointRemat)
-    return true;
-  // Here's a quick explanation of the problem we're trying to handle here:
-  // * There are some pseudo instructions with more vreg uses than there are
-  //   physical registers on the machine.
-  // * This is normally handled by spilling the vreg, and folding the reload
-  //   into the user instruction.  (Thus decreasing the number of used vregs
-  //   until the remainder can be assigned to physregs.)
-  // * However, since we may try to spill vregs in any order, we can end up
-  //   trying to spill each operand to the instruction, and then rematting it
-  //   instead.  When that happens, the new live intervals (for the remats) are
-  //   expected to be trivially assignable (i.e. RS_Done).  However, since we
-  //   may have more remats than physregs, we're guaranteed to fail to assign
-  //   one.
-  // At the moment, we only handle this for STATEPOINTs since they're the only
-  // pseudo op where we've seen this.  If we start seeing other instructions
-  // with the same problem, we need to revisit this.
-  if (MI.getOpcode() != TargetOpcode::STATEPOINT)
-    return true;
-  // For STATEPOINTs we allow re-materialization for fixed arguments only hoping
-  // that number of physical registers is enough to cover all fixed arguments.
-  // If it is not true we need to revisit it.
-  for (unsigned Idx = StatepointOpers(&MI).getVarIdx(),
-                EndIdx = MI.getNumOperands();
-       Idx < EndIdx; ++Idx) {
-    const MachineOperand &MO = MI.getOperand(Idx);
-    if (MO.isReg() && MO.getReg() == VReg)
-      return false;
-  }
-  return true;
-}
-
 /// hasPhysRegAvailable - Check if there is an available physical register for
 /// rematerialization.
 bool InlineSpiller::hasPhysRegAvailable(const MachineInstr &MI) {
@@ -777,14 +723,6 @@ bool InlineSpiller::reMaterializeFor(LiveInterval &VirtReg, MachineInstr &MI) {
     Edit->markRematerialized(RM.ParentVNI);
     ++NumFoldedLoads;
     return true;
-  }
-
-  // If we can't guarantee that we'll be able to actually assign the new vreg,
-  // we can't remat.
-  if (!canGuaranteeAssignmentAfterRemat(VirtReg.reg(), MI)) {
-    markValueUsed(&VirtReg, ParentVNI);
-    LLVM_DEBUG(dbgs() << "\tcannot remat for " << UseIdx << '\t' << MI);
-    return false;
   }
 
   // Allocate a new register for the remat.
@@ -1014,20 +952,8 @@ foldMemoryOperand(ArrayRef<std::pair<MachineInstr *, unsigned>> Ops,
   bool WasCopy = TII.isCopyInstr(*MI).has_value();
   Register ImpReg;
 
-  // TII::foldMemoryOperand will do what we need here for statepoint
-  // (fold load into use and remove corresponding def). We will replace
-  // uses of removed def with loads (spillAroundUses).
-  // For that to work we need to untie def and use to pass it through
-  // foldMemoryOperand and signal foldPatchpoint that it is allowed to
-  // fold them.
-  bool UntieRegs = MI->getOpcode() == TargetOpcode::STATEPOINT;
-
   // Spill subregs if the target allows it.
-  // We always want to spill subregs for stackmap/patchpoint pseudos.
-  bool SpillSubRegs = TII.isSubregFoldable() ||
-                      MI->getOpcode() == TargetOpcode::STATEPOINT ||
-                      MI->getOpcode() == TargetOpcode::PATCHPOINT ||
-                      MI->getOpcode() == TargetOpcode::STACKMAP;
+  bool SpillSubRegs = TII.isSubregFoldable();
 
   // TargetInstrInfo::foldMemoryOperand only expects explicit, non-tied
   // operands.
@@ -1054,7 +980,7 @@ foldMemoryOperand(ArrayRef<std::pair<MachineInstr *, unsigned>> Ops,
     if (LoadMI && MO.isDef())
       return false;
     // Tied use operands should not be passed to foldMemoryOperand.
-    if (UntieRegs || !MI->isRegTiedToDefOperand(Idx))
+    if (!MI->isRegTiedToDefOperand(Idx))
       FoldOps.push_back(Idx);
   }
 
@@ -1065,33 +991,13 @@ foldMemoryOperand(ArrayRef<std::pair<MachineInstr *, unsigned>> Ops,
 
   MachineInstrSpan MIS(MI, MI->getParent());
 
-  SmallVector<std::pair<unsigned, unsigned> > TiedOps;
-  if (UntieRegs)
-    for (unsigned Idx : FoldOps) {
-      MachineOperand &MO = MI->getOperand(Idx);
-      if (!MO.isTied())
-        continue;
-      unsigned Tied = MI->findTiedOperandIdx(Idx);
-      if (MO.isUse())
-        TiedOps.emplace_back(Tied, Idx);
-      else {
-        assert(MO.isDef() && "Tied to not use and def?");
-        TiedOps.emplace_back(Idx, Tied);
-      }
-      MI->untieRegOperand(Idx);
-    }
-
   MachineInstr *CopyMI = nullptr;
   MachineInstr *FoldMI =
       LoadMI
           ? TII.foldMemoryOperand(*MI, FoldOps, *LoadMI, CopyMI, &LIS, &VRM)
           : TII.foldMemoryOperand(*MI, FoldOps, StackSlot, CopyMI, &LIS, &VRM);
-  if (!FoldMI) {
-    // Re-tie operands.
-    for (auto Tied : TiedOps)
-      MI->tieOperands(Tied.first, Tied.second);
+  if (!FoldMI)
     return false;
-  }
 
   // Remove LIS for any dead defs in the original MI not in FoldMI.
   for (MIBundleOperands MO(*MI); MO.isValid(); ++MO) {

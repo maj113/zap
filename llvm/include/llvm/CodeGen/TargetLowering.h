@@ -4200,11 +4200,6 @@ protected:
   bool isLegalRC(const TargetRegisterInfo &TRI,
                  const TargetRegisterClass &RC) const;
 
-  /// Replace/modify any TargetFrameIndex operands with a targte-dependent
-  /// sequence of memory operands that is recognized by PrologEpilogInserter.
-  MachineBasicBlock *emitPatchPoint(MachineInstr &MI,
-                                    MachineBasicBlock *MBB) const;
-
   bool IsStrictFPEnabled;
 };
 
@@ -5004,7 +4999,6 @@ public:
     bool DoesNotReturn     : 1;
     bool IsReturnValueUsed : 1;
     bool IsConvergent      : 1;
-    bool IsPatchPoint      : 1;
     bool IsPreallocated : 1;
     bool NoMerge           : 1;
 
@@ -5035,8 +5029,7 @@ public:
     CallLoweringInfo(SelectionDAG &DAG)
         : RetSExt(false), RetZExt(false), IsVarArg(false), IsInReg(false),
           DoesNotReturn(false), IsReturnValueUsed(true), IsConvergent(false),
-          IsPatchPoint(false), IsPreallocated(false), NoMerge(false),
-          DAG(DAG) {}
+          IsPreallocated(false), NoMerge(false), DAG(DAG) {}
 
     CallLoweringInfo &setDebugLoc(const SDLoc &dl) {
       DL = dl;
@@ -5149,11 +5142,6 @@ public:
 
     CallLoweringInfo &setZExtResult(bool Value = true) {
       RetZExt = Value;
-      return *this;
-    }
-
-    CallLoweringInfo &setIsPatchPoint(bool Value = true) {
-      IsPatchPoint = Value;
       return *this;
     }
 
@@ -5346,12 +5334,6 @@ public:
   virtual bool
   shouldSplitFunctionArgumentsAsLittleEndian(const DataLayout &DL) const {
     return DL.isLittleEndian();
-  }
-
-  /// Returns a 0 terminated array of registers that can be safely used as
-  /// scratch registers.
-  virtual const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const {
-    return nullptr;
   }
 
   /// Returns a 0 terminated array of rounding control registers that can be

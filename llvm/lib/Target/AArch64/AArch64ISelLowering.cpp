@@ -3571,22 +3571,6 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     return EmitEntryPStateSM(MI, BB);
   case AArch64::F128CSEL:
     return EmitF128CSEL(MI, BB);
-  case TargetOpcode::STATEPOINT:
-    // STATEPOINT is a pseudo instruction which has no implicit defs/uses
-    // while bl call instruction (where statepoint will be lowered at the end)
-    // has implicit def. This def is early-clobber as it will be set at
-    // the moment of the call and earlier than any use is read.
-    // Add this implicit dead def here as a workaround.
-    MI.addOperand(*MI.getMF(),
-                  MachineOperand::CreateReg(
-                      AArch64::LR, /*isDef*/ true,
-                      /*isImp*/ true, /*isKill*/ false, /*isDead*/ true,
-                      /*isUndef*/ false, /*isEarlyClobber*/ true));
-    [[fallthrough]];
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::PATCHPOINT:
-    return emitPatchPoint(MI, BB);
-
   case TargetOpcode::PATCHABLE_EVENT_CALL:
   case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
     return BB;
@@ -20378,17 +20362,6 @@ bool AArch64TargetLowering::generateFMAsInMachineCombiner(
     EVT VT, CodeGenOptLevel OptLevel) const {
   return (OptLevel >= CodeGenOptLevel::Aggressive) && !VT.isScalableVector() &&
          !useSVEForFixedLengthVectorVT(VT);
-}
-
-const MCPhysReg *
-AArch64TargetLowering::getScratchRegisters(CallingConv::ID) const {
-  // LR is a callee-save register, but we must treat it as clobbered by any call
-  // site. Hence we include LR in the scratch registers, which are in turn added
-  // as implicit-defs for stackmaps and patchpoints.
-  static const MCPhysReg ScratchRegs[] = {
-    AArch64::X16, AArch64::X17, AArch64::LR, 0
-  };
-  return ScratchRegs;
 }
 
 ArrayRef<MCPhysReg> AArch64TargetLowering::getRoundingControlRegisters() const {

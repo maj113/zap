@@ -35,8 +35,6 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
-#include "llvm/CodeGen/GCMetadata.h"
-#include "llvm/CodeGen/GCMetadataPrinter.h"
 #include "llvm/CodeGen/InsertCodePrefetch.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -55,7 +53,6 @@
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
@@ -72,7 +69,6 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/GCStrategy.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalObject.h"
@@ -405,8 +401,7 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
                        char &ID)
     : MachineFunctionPass(ID), TM(tm), MAI(tm.getMCAsmInfo()),
       OutContext(Streamer->getContext()), OutStreamer(std::move(Streamer)),
-      PointerSize(tm.getTargetTriple().getArchPointerBitWidth() / 8),
-      SM(*this) {
+      PointerSize(tm.getTargetTriple().getArchPointerBitWidth() / 8) {
   VerboseAsm = OutStreamer->isVerboseAsm();
   DwarfUsesRelocationsAcrossSections =
       MAI.doesDwarfUseRelocationsAcrossSections();
@@ -439,40 +434,6 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
     auto *BBSPRPass =
         getAnalysisIfAvailable<BasicBlockSectionsProfileReaderWrapperPass>();
     return BBSPRPass ? &BBSPRPass->getBBSPR() : nullptr;
-  };
-  BeginGCAssembly = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    for (const auto &I : *MI)
-      if (GCMetadataPrinter *MP = getOrCreateGCPrinter(*I))
-        MP->beginAssembly(M, *MI, *this);
-  };
-  FinishGCAssembly = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    for (GCModuleInfo::iterator I = MI->end(), E = MI->begin(); I != E;)
-      if (GCMetadataPrinter *MP = getOrCreateGCPrinter(**--I))
-        MP->finishAssembly(M, *MI, *this);
-  };
-  EmitStackMaps = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    bool NeedsDefault = false;
-    if (MI->begin() == MI->end())
-      // No GC strategy, use the default format.
-      NeedsDefault = true;
-    else
-      for (const auto &I : *MI) {
-        if (GCMetadataPrinter *MP = getOrCreateGCPrinter(*I))
-          if (MP->emitStackMaps(SM, *this))
-            continue;
-        // The strategy doesn't have printer or doesn't emit custom stack maps.
-        // Use the default format.
-        NeedsDefault = true;
-      }
-
-    if (NeedsDefault)
-      SM.serializeToStackMapSection();
   };
   AssertDebugEHFinalized = [&]() {
     assert(!DD && Handlers.size() == NumUserHandlers &&
@@ -521,7 +482,6 @@ void AsmPrinter::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
   MachineFunctionPass::getAnalysisUsage(AU);
   AU.addRequired<MachineOptimizationRemarkEmitterPass>();
-  AU.addRequired<GCModuleInfo>();
   AU.addRequired<LazyMachineBlockFrequencyInfoPass>();
   AU.addRequired<MachineBranchProbabilityInfoWrapperPass>();
   if (shouldEmitBBHash())
@@ -568,8 +528,6 @@ bool AsmPrinter::doInitialization(Module &M) {
     OutStreamer->emitFileDirective(
         llvm::sys::path::filename(M.getSourceFileName()));
   }
-
-  BeginGCAssembly(M);
 
   // Emit module-level inline asm if it exists.
   if (M.hasModuleInlineAsm()) {
@@ -2956,12 +2914,6 @@ bool AsmPrinter::doFinalization(Module &M) {
   if (auto *TS = OutStreamer->getTargetStreamer())
     TS->emitConstantPools();
 
-  // Emit Stack maps before any debug info. Mach-O requires that no data or
-  // text sections come after debug info has been emitted. This matters for
-  // stack maps as they are arbitrary data, and may even have a custom format
-  // through user plugins.
-  EmitStackMaps(M);
-
   // Print aliases in topological order, that is, for each alias a = b,
   // b must be printed before a.
   // This is because on some targets (e.g. PowerPC) linker expects aliases in
@@ -3026,8 +2978,6 @@ bool AsmPrinter::doFinalization(Module &M) {
       }
     }
   }
-
-  FinishGCAssembly(M);
 
   // Emit llvm.ident metadata in an '.ident' directive.
   emitModuleIdents(M);
@@ -4879,28 +4829,6 @@ isBlockOnlyReachableByFallthrough(const MachineBasicBlock *MBB) const {
   }
 
   return true;
-}
-
-GCMetadataPrinter *AsmPrinter::getOrCreateGCPrinter(GCStrategy &S) {
-  if (!S.usesMetadata())
-    return nullptr;
-
-  auto [GCPI, Inserted] = GCMetadataPrinters.try_emplace(&S);
-  if (!Inserted)
-    return GCPI->second.get();
-
-  auto Name = S.getName();
-
-  for (const GCMetadataPrinterRegistry::entry &GCMetaPrinter :
-       GCMetadataPrinterRegistry::entries())
-    if (Name == GCMetaPrinter.getName()) {
-      std::unique_ptr<GCMetadataPrinter> GMP = GCMetaPrinter.instantiate();
-      GMP->S = &S;
-      GCPI->second = std::move(GMP);
-      return GCPI->second.get();
-    }
-
-  report_fatal_error("no GCMetadataPrinter registered for GC: " + Twine(Name));
 }
 
 void AsmPrinter::addAsmPrinterHandler(

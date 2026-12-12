@@ -41,11 +41,7 @@ add_llvm_component_library(LLVMCodeGen
   ExpandVectorPredication.cpp
   FEntryInserter.cpp
   FinalizeISel.cpp
-  FixupStatepointCallerSaved.cpp
   FuncletLayout.cpp
-  GCMetadata.cpp
-  GCMetadataPrinter.cpp
-  GCRootLowering.cpp
   GlobalMerge.cpp
   IndirectBrExpandPass.cpp
   InitUndef.cpp
@@ -158,15 +154,12 @@ add_llvm_component_library(LLVMCodeGen
   ScheduleDAGPrinter.cpp
   ScoreboardHazardRecognizer.cpp
   SelectOptimize.cpp
-  ShadowStackGCLowering.cpp
   ShrinkWrap.cpp
   SjLjEHPrepare.cpp
   SlotIndexes.cpp
   SpillPlacement.cpp
   SplitKit.cpp
   StackColoring.cpp
-  StackMapLivenessAnalysis.cpp
-  StackMaps.cpp
   StackProtector.cpp
   StackSlotColoring.cpp
   StaticDataSplitter.cpp

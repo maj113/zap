@@ -157,9 +157,6 @@ protected:
   /// Null if this target doesn't support a BSS section. ELF and MachO only.
   MCSection *TLSBSSSection = nullptr; // Defaults to ".tbss".
 
-  /// StackMap section.
-  MCSection *StackMapSection = nullptr;
-
   /// EH frame section.
   ///
   /// It is initialized on demand so it can be overwritten (with uniquing).
@@ -328,8 +325,6 @@ public:
   MCSection *getTLSExtraDataSection() const { return TLSExtraDataSection; }
   const MCSection *getTLSDataSection() const { return TLSDataSection; }
   MCSection *getTLSBSSSection() const { return TLSBSSSection; }
-
-  MCSection *getStackMapSection() const { return StackMapSection; }
 
   MCSection *getCallGraphSection(const MCSection &TextSec) const;
 

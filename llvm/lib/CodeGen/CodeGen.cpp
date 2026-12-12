@@ -45,10 +45,7 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeExpandReductionsPass(Registry);
   initializeFEntryInserterLegacyPass(Registry);
   initializeFinalizeISelPass(Registry);
-  initializeFixupStatepointCallerSavedLegacyPass(Registry);
   initializeFuncletLayoutLegacyPass(Registry);
-  initializeGCMachineCodeAnalysisPass(Registry);
-  initializeGCModuleInfoPass(Registry);
   initializeGlobalMergePass(Registry);
   initializeIndirectBrExpandLegacyPassPass(Registry);
   initializeInsertCodePrefetchPass(Registry);
@@ -114,12 +111,10 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeReplaceWithVeclibLegacyPass(Registry);
   initializeSSAMachineSchedulerLegacyPass(Registry);
   initializeSelectOptimizePass(Registry);
-  initializeShadowStackGCLoweringPass(Registry);
   initializeShrinkWrapLegacyPass(Registry);
   initializeSjLjEHPreparePass(Registry);
   initializeSlotIndexesWrapperPassPass(Registry);
   initializeStackColoringLegacyPass(Registry);
-  initializeStackMapLivenessPass(Registry);
   initializeStackProtectorPass(Registry);
   initializeStackSlotColoringLegacyPass(Registry);
   initializeStaticDataSplitterLegacyPass(Registry);

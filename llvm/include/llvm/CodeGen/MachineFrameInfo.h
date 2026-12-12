@@ -146,13 +146,6 @@ private:
     // cannot alias any other memory objects.
     bool isSpillSlot;
 
-    /// If true, this stack slot is used to spill a value (could be deopt
-    /// and/or GC related) over a statepoint. We know that the address of the
-    /// slot can't alias any LLVM IR value.  This is very similar to a Spill
-    /// Slot, but is created by statepoint lowering is SelectionDAG, not the
-    /// register allocator.
-    bool isStatepointSpillSlot = false;
-
     /// If true, this stack slot is used for spilling a callee saved register
     /// in the calling convention of the containing function.
     bool isCalleeSaved = false;
@@ -241,14 +234,6 @@ private:
   /// This boolean keeps track of whether there is a call
   /// to builtin \@llvm.returnaddress.
   bool ReturnAddressTaken = false;
-
-  /// This boolean keeps track of whether there is a call
-  /// to builtin \@llvm.experimental.stackmap.
-  bool HasStackMap = false;
-
-  /// This boolean keeps track of whether there is a call
-  /// to builtin \@llvm.experimental.patchpoint.
-  bool HasPatchPoint = false;
 
   /// The prolog/epilog code inserter calculates the final stack
   /// offsets for all of the fixed size objects, updating the Objects list
@@ -396,18 +381,6 @@ public:
   /// \@llvm.returnaddress in this function.
   bool isReturnAddressTaken() const { return ReturnAddressTaken; }
   void setReturnAddressIsTaken(bool s) { ReturnAddressTaken = s; }
-
-  /// This method may be called any time after instruction
-  /// selection is complete to determine if there is a call to builtin
-  /// \@llvm.experimental.stackmap.
-  bool hasStackMap() const { return HasStackMap; }
-  void setHasStackMap(bool s = true) { HasStackMap = s; }
-
-  /// This method may be called any time after instruction
-  /// selection is complete to determine if there is a call to builtin
-  /// \@llvm.experimental.patchpoint.
-  bool hasPatchPoint() const { return HasPatchPoint; }
-  void setHasPatchPoint(bool s = true) { HasPatchPoint = s; }
 
   /// Return true if this function requires a split stack prolog, even if it
   /// uses no stack space. This is only meaningful for functions where
@@ -776,12 +749,6 @@ public:
     return Objects[ObjectIdx+NumFixedObjects].isSpillSlot;
   }
 
-  bool isStatepointSpillSlotObjectIndex(int ObjectIdx) const {
-    assert(unsigned(ObjectIdx+NumFixedObjects) < Objects.size() &&
-           "Invalid Object Idx!");
-    return Objects[ObjectIdx+NumFixedObjects].isStatepointSpillSlot;
-  }
-
   bool isCalleeSavedObjectIndex(int ObjectIdx) const {
     assert(unsigned(ObjectIdx + NumFixedObjects) < Objects.size() &&
            "Invalid Object Idx!");
@@ -821,13 +788,6 @@ public:
     assert(unsigned(ObjectIdx + NumFixedObjects) < Objects.size() &&
            "Invalid Object Idx!");
     return Objects[ObjectIdx + NumFixedObjects].Size == 0;
-  }
-
-  void markAsStatepointSpillSlotObjectIndex(int ObjectIdx) {
-    assert(unsigned(ObjectIdx+NumFixedObjects) < Objects.size() &&
-           "Invalid Object Idx!");
-    Objects[ObjectIdx+NumFixedObjects].isStatepointSpillSlot = true;
-    assert(isStatepointSpillSlotObjectIndex(ObjectIdx) && "inconsistent");
   }
 
   /// Create a new statically sized stack object, returning

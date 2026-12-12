@@ -24,7 +24,6 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/DwarfStringPoolEntry.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/DebugInfo/CodeView/CodeView.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/Support/Compiler.h"
@@ -50,8 +49,6 @@ class DIE;
 class DIEAbbrev;
 class DwarfDebug;
 class EHStreamer;
-class GCMetadataPrinter;
-class GCStrategy;
 class GlobalAlias;
 class GlobalObject;
 class GlobalValue;
@@ -181,9 +178,6 @@ public:
   /// Returns the basic block sections profile reader if available, nullptr
   /// otherwise.
   std::function<BasicBlockSectionsProfileReader *(MachineFunction &)> GetBBSPR;
-  std::function<void(Module &)> BeginGCAssembly;
-  std::function<void(Module &)> FinishGCAssembly;
-  std::function<void(Module &)> EmitStackMaps;
   std::function<void()> AssertDebugEHFinalized;
 
 private:
@@ -201,9 +195,6 @@ private:
   /// This map keeps track of which symbol is being used for the specified basic
   /// block's address of label.
   std::unique_ptr<AddrLabelMap> AddrLabelSymbols;
-
-  /// The garbage collection metadata printer table.
-  DenseMap<GCStrategy *, std::unique_ptr<GCMetadataPrinter>> GCMetadataPrinters;
 
   /// Emit comments in assembly output if this is true.
   bool VerboseAsm;
@@ -247,8 +238,6 @@ protected:
   // emitters.
   SmallVector<std::unique_ptr<AsmPrinterHandler>, 2> Handlers;
   size_t NumUserHandlers = 0;
-
-  StackMaps SM;
 
 private:
   /// If generated on the fly this own the instance.
@@ -1019,7 +1008,6 @@ private:
   /// Emit bytes for llvm.commandline metadata.
   virtual void emitModuleCommandLines(Module &M);
 
-  GCMetadataPrinter *getOrCreateGCPrinter(GCStrategy &S);
   virtual void emitGlobalIFunc(Module &M, const GlobalIFunc &GI);
 
   /// This method decides whether the specified basic block requires a label.

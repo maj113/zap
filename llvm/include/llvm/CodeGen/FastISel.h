@@ -76,7 +76,6 @@ public:
     bool IsInReg : 1;
     bool DoesNotReturn : 1;
     bool IsReturnValueUsed : 1;
-    bool IsPatchPoint : 1;
 
     // IsTailCall Should be modified by implementations of FastLowerCall
     // that perform tail call conversions.
@@ -100,7 +99,7 @@ public:
 
     CallLoweringInfo()
         : RetSExt(false), RetZExt(false), IsVarArg(false), IsInReg(false),
-          DoesNotReturn(false), IsReturnValueUsed(true), IsPatchPoint(false) {}
+          DoesNotReturn(false), IsReturnValueUsed(true) {}
 
     CallLoweringInfo &setCallee(Type *ResultTy, FunctionType *FuncTy,
                                 const Value *Target, ArgListTy &&ArgsList,
@@ -177,11 +176,6 @@ public:
 
     CallLoweringInfo &setTailCall(bool Value = true) {
       IsTailCall = Value;
-      return *this;
-    }
-
-    CallLoweringInfo &setIsPatchPoint(bool Value = true) {
-      IsPatchPoint = Value;
       return *this;
     }
 
@@ -513,8 +507,6 @@ protected:
   bool selectBinaryOp(const User *I, unsigned ISDOpcode);
   bool selectFNeg(const User *I, const Value *In);
   bool selectGetElementPtr(const User *I);
-  bool selectStackmap(const CallInst *I);
-  bool selectPatchpoint(const CallInst *I);
   bool selectCall(const User *I);
   bool selectIntrinsicCall(const IntrinsicInst *II);
   bool selectBitCast(const User *I);
@@ -568,14 +560,6 @@ private:
 
   /// Insertion point before trying to select the current instruction.
   MachineBasicBlock::iterator SavedInsertPt;
-
-  /// Add a stackmap or patchpoint intrinsic call's live variable
-  /// operands to a stackmap or patchpoint machine instruction.
-  bool addStackMapLiveVars(SmallVectorImpl<MachineOperand> &Ops,
-                           const CallInst *CI, unsigned StartIdx);
-  bool lowerCallOperands(const CallInst *CI, unsigned ArgIdx, unsigned NumArgs,
-                         const Value *Callee, bool ForceRetVoidTy,
-                         CallLoweringInfo &CLI);
 };
 
 } // end namespace llvm

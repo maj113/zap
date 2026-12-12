@@ -986,20 +986,6 @@ bool AArch64RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
       MI.getOperand(FIOperandNum).getTargetFlags() & AArch64II::MO_TAGGED;
   Register FrameReg;
 
-  // Special handling of dbg_value, stackmap patchpoint statepoint instructions.
-  if (MI.getOpcode() == TargetOpcode::STACKMAP ||
-      MI.getOpcode() == TargetOpcode::PATCHPOINT ||
-      MI.getOpcode() == TargetOpcode::STATEPOINT) {
-    StackOffset Offset =
-        TFI->resolveFrameIndexReference(MF, FrameIndex, FrameReg,
-                                        /*PreferFP=*/true,
-                                        /*ForSimm=*/false);
-    Offset += StackOffset::getFixed(MI.getOperand(FIOperandNum + 1).getImm());
-    MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false /*isDef*/);
-    MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset.getFixed());
-    return false;
-  }
-
   if (MI.getOpcode() == TargetOpcode::LOCAL_ESCAPE) {
     MachineOperand &FI = MI.getOperand(FIOperandNum);
     StackOffset Offset = TFI->getNonLocalFrameIndexReference(MF, FrameIndex);

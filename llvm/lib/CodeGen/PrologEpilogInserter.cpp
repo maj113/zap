@@ -1447,25 +1447,6 @@ bool PEIImpl::replaceFrameIndexDebugInstr(MachineFunction &MF, MachineInstr &MI,
     return true;
   }
 
-  // TODO: This code should be commoned with the code for
-  // PATCHPOINT. There's no good reason for the difference in
-  // implementation other than historical accident.  The only
-  // remaining difference is the unconditional use of the stack
-  // pointer as the base register.
-  if (MI.getOpcode() == TargetOpcode::STATEPOINT) {
-    assert((!MI.isDebugValue() || OpIdx == 0) &&
-           "Frame indices can only appear as the first operand of a "
-           "DBG_VALUE machine instruction");
-    Register Reg;
-    MachineOperand &Offset = MI.getOperand(OpIdx + 1);
-    StackOffset refOffset = TFI->getFrameIndexReferencePreferSP(
-        MF, MI.getOperand(OpIdx).getIndex(), Reg, /*IgnoreSPUpdates*/ false);
-    assert(!refOffset.getScalable() &&
-           "Frame offsets with a scalable component are not supported");
-    Offset.setImm(Offset.getImm() + refOffset.getFixed() + SPAdj);
-    MI.getOperand(OpIdx).ChangeToRegister(Reg, false /*isDef*/);
-    return true;
-  }
   return false;
 }
 

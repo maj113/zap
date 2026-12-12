@@ -20,7 +20,6 @@ add_llvm_component_library(LLVMSelectionDAG
   SelectionDAGISel.cpp
   SelectionDAGPrinter.cpp
   SelectionDAGTargetInfo.cpp
-  StatepointLowering.cpp
   TargetLowering.cpp
 
   DEPENDS

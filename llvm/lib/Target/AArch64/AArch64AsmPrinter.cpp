@@ -39,7 +39,6 @@
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/DataLayout.h"
@@ -127,13 +126,6 @@ public:
   void LowerHardenedBRJumpTable(const MachineInstr &MI);
 
   void LowerMOPS(MCStreamer &OutStreamer, const MachineInstr &MI);
-
-  void LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
-                     const MachineInstr &MI);
-  void LowerPATCHPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                       const MachineInstr &MI);
-  void LowerSTATEPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                       const MachineInstr &MI);
 
   void LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI);
   void LowerPATCHABLE_FUNCTION_EXIT(const MachineInstr &MI);
@@ -1518,114 +1510,6 @@ void AArch64AsmPrinter::LowerMOPS(llvm::MCStreamer &OutStreamer,
 
     EmitToStreamer(OutStreamer, MCIB);
   }
-}
-
-void AArch64AsmPrinter::LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
-                                      const MachineInstr &MI) {
-  unsigned NumNOPBytes = StackMapOpers(&MI).getNumPatchBytes();
-
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-
-  SM.recordStackMap(*MILabel, MI);
-  assert(NumNOPBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-
-  // Scan ahead to trim the shadow.
-  const MachineBasicBlock &MBB = *MI.getParent();
-  MachineBasicBlock::const_iterator MII(MI);
-  ++MII;
-  while (NumNOPBytes > 0) {
-    if (MII != MBB.end() && MII->isDebugInstr()) {
-      ++MII;
-      continue;
-    }
-    if (MII == MBB.end() || MII->isCall() ||
-        MII->getOpcode() == TargetOpcode::PATCHPOINT ||
-        MII->getOpcode() == TargetOpcode::STACKMAP)
-      break;
-    ++MII;
-    NumNOPBytes -= 4;
-  }
-
-  // Emit nops.
-  for (unsigned i = 0; i < NumNOPBytes; i += 4)
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-}
-
-// Lower a patchpoint of the form:
-// [<def>], <id>, <numBytes>, <target>, <numArgs>
-void AArch64AsmPrinter::LowerPATCHPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                                        const MachineInstr &MI) {
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-  SM.recordPatchPoint(*MILabel, MI);
-
-  PatchPointOpers Opers(&MI);
-
-  int64_t CallTarget = Opers.getCallTarget().getImm();
-  unsigned EncodedBytes = 0;
-  if (CallTarget) {
-    assert((CallTarget & 0xFFFFFFFFFFFF) == CallTarget &&
-           "High 16 bits of call target should be zero.");
-    Register ScratchReg = MI.getOperand(Opers.getNextScratchIdx()).getReg();
-    EncodedBytes = 16;
-    // Materialize the jump address:
-    emitMOVZ(ScratchReg, (CallTarget >> 32) & 0xFFFF, 32);
-    emitMOVK(ScratchReg, (CallTarget >> 16) & 0xFFFF, 16);
-    emitMOVK(ScratchReg, CallTarget & 0xFFFF, 0);
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::BLR).addReg(ScratchReg));
-  }
-  // Emit padding.
-  unsigned NumBytes = Opers.getNumPatchBytes();
-  assert(NumBytes >= EncodedBytes &&
-         "Patchpoint can't request size less than the length of a call.");
-  assert((NumBytes - EncodedBytes) % 4 == 0 &&
-         "Invalid number of NOP bytes requested!");
-  for (unsigned i = EncodedBytes; i < NumBytes; i += 4)
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-}
-
-void AArch64AsmPrinter::LowerSTATEPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                                        const MachineInstr &MI) {
-  StatepointOpers SOpers(&MI);
-  if (unsigned PatchBytes = SOpers.getNumPatchBytes()) {
-    assert(PatchBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-    for (unsigned i = 0; i < PatchBytes; i += 4)
-      EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-  } else {
-    // Lower call target and choose correct opcode
-    const MachineOperand &CallTarget = SOpers.getCallTarget();
-    MCOperand CallTargetMCOp;
-    unsigned CallOpcode;
-    switch (CallTarget.getType()) {
-    case MachineOperand::MO_GlobalAddress:
-    case MachineOperand::MO_ExternalSymbol:
-      MCInstLowering.lowerOperand(CallTarget, CallTargetMCOp);
-      CallOpcode = AArch64::BL;
-      break;
-    case MachineOperand::MO_Immediate:
-      CallTargetMCOp = MCOperand::createImm(CallTarget.getImm());
-      CallOpcode = AArch64::BL;
-      break;
-    case MachineOperand::MO_Register:
-      CallTargetMCOp = MCOperand::createReg(CallTarget.getReg());
-      CallOpcode = AArch64::BLR;
-      break;
-    default:
-      llvm_unreachable("Unsupported operand type in statepoint call target");
-      break;
-    }
-
-    EmitToStreamer(OutStreamer,
-                   MCInstBuilder(CallOpcode).addOperand(CallTargetMCOp));
-  }
-
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-  SM.recordStatepoint(*MILabel, MI);
 }
 
 void AArch64AsmPrinter::emitMovXReg(Register Dest, Register Src) {
@@ -3628,15 +3512,6 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case AArch64::MOPSMemorySetTaggingPseudo:
     LowerMOPS(*OutStreamer, *MI);
     return;
-
-  case TargetOpcode::STACKMAP:
-    return LowerSTACKMAP(*OutStreamer, SM, *MI);
-
-  case TargetOpcode::PATCHPOINT:
-    return LowerPATCHPOINT(*OutStreamer, SM, *MI);
-
-  case TargetOpcode::STATEPOINT:
-    return LowerSTATEPOINT(*OutStreamer, SM, *MI);
 
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     LowerPATCHABLE_FUNCTION_ENTER(*MI);

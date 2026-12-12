@@ -16,7 +16,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -208,16 +207,6 @@ bool VirtRegAuxInfo::allUsesAvailableAt(const MachineInstr *MI,
   return true;
 }
 
-bool VirtRegAuxInfo::isLiveAtStatepointVarArg(LiveInterval &LI) {
-  return any_of(VRM.getRegInfo().reg_operands(LI.reg()),
-                [](MachineOperand &MO) {
-    MachineInstr *MI = MO.getParent();
-    if (MI->getOpcode() != TargetOpcode::STATEPOINT)
-      return false;
-    return StatepointOpers(MI).getVarIdx() <= MO.getOperandNo();
-  });
-}
-
 void VirtRegAuxInfo::calculateSpillWeightAndHint(LiveInterval &LI) {
   float Weight = weightCalcHelper(LI);
   // Check if unspillable.
@@ -373,15 +362,10 @@ float VirtRegAuxInfo::weightCalcHelper(LiveInterval &LI) {
 
   // Mark li as unspillable if all live ranges are tiny and the interval
   // is not live at any reg mask.  If the interval is live at a reg mask
-  // spilling may be required. If li is live as use in statepoint instruction
-  // spilling may be required due to if we mark interval with use in statepoint
-  // as not spillable we are risky to end up with no register to allocate.
-  // At the same time STATEPOINT instruction is perfectly fine to have this
-  // operand on stack, so spilling such interval and folding its load from stack
-  // into instruction itself makes perfect sense.
+  // spilling may be required.
   if (LI.isZeroLength(LIS.getSlotIndexes()) &&
       !LI.isLiveAtIndexes(LIS.getRegMaskSlots()) &&
-      !isLiveAtStatepointVarArg(LI) && !canMemFoldInlineAsm(LI, MRI)) {
+      !canMemFoldInlineAsm(LI, MRI)) {
     LI.markNotSpillable();
     return -1.0;
   }

@@ -80,7 +80,6 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
 
   Subtarget = &MF.getSubtarget<X86Subtarget>();
 
-  SMShadowTracker.startFunction(MF);
   CodeEmitter.reset(TM.getTarget().createMCCodeEmitter(
       *Subtarget->getInstrInfo(), MF.getContext()));
 
@@ -514,7 +513,6 @@ void X86AsmPrinter::emitBasicBlockEnd(const MachineBasicBlock &MBB) {
     SplitChainedAtEndOfBlock = false;
   }
   AsmPrinter::emitBasicBlockEnd(MBB);
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
 }
 
 void X86AsmPrinter::PrintMemReference(const MachineInstr *MI, unsigned OpNo,

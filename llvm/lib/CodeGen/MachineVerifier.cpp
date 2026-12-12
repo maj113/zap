@@ -49,7 +49,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/SlotIndexes.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -1162,50 +1161,6 @@ void MachineVerifier::visitMachineInstrBefore(const MachineInstr *MI) {
 
     break;
   }
-  case TargetOpcode::STATEPOINT: {
-    StatepointOpers SO(MI);
-    if (!MI->getOperand(SO.getIDPos()).isImm() ||
-        !MI->getOperand(SO.getNBytesPos()).isImm() ||
-        !MI->getOperand(SO.getNCallArgsPos()).isImm()) {
-      report("meta operands to STATEPOINT not constant!", MI);
-      break;
-    }
-
-    auto VerifyStackMapConstant = [&](unsigned Offset) {
-      if (Offset >= MI->getNumOperands()) {
-        report("stack map constant to STATEPOINT is out of range!", MI);
-        return;
-      }
-      if (!MI->getOperand(Offset - 1).isImm() ||
-          MI->getOperand(Offset - 1).getImm() != StackMaps::ConstantOp ||
-          !MI->getOperand(Offset).isImm())
-        report("stack map constant to STATEPOINT not well formed!", MI);
-    };
-    VerifyStackMapConstant(SO.getCCIdx());
-    VerifyStackMapConstant(SO.getFlagsIdx());
-    VerifyStackMapConstant(SO.getNumDeoptArgsIdx());
-    VerifyStackMapConstant(SO.getNumGCPtrIdx());
-    VerifyStackMapConstant(SO.getNumAllocaIdx());
-    VerifyStackMapConstant(SO.getNumGcMapEntriesIdx());
-
-    // Verify that all explicit statepoint defs are tied to gc operands as
-    // they are expected to be a relocation of gc operands.
-    unsigned FirstGCPtrIdx = SO.getFirstGCPtrIdx();
-    unsigned LastGCPtrIdx = SO.getNumAllocaIdx() - 2;
-    for (unsigned Idx = 0; Idx < MI->getNumDefs(); Idx++) {
-      unsigned UseOpIdx;
-      if (!MI->isRegTiedToUseOperand(Idx, &UseOpIdx)) {
-        report("STATEPOINT defs expected to be tied", MI);
-        break;
-      }
-      if (UseOpIdx < FirstGCPtrIdx || UseOpIdx > LastGCPtrIdx) {
-        report("STATEPOINT def tied to non-gc operand", MI);
-        break;
-      }
-    }
-
-    // TODO: verify we have properly encoded deopt arguments
-  } break;
   case TargetOpcode::INSERT_SUBREG: {
     unsigned InsertedSize;
     if (unsigned SubIdx = MI->getOperand(2).getSubReg())
@@ -1257,8 +1212,6 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
   const MachineInstr *MI = MO->getParent();
   const MCInstrDesc &MCID = MI->getDesc();
   unsigned NumDefs = MCID.getNumDefs();
-  if (MCID.getOpcode() == TargetOpcode::PATCHPOINT)
-    NumDefs = (MONum == 0 && MO->isReg()) ? NumDefs : 0;
 
   // The first MCID.NumDefs operands must be explicit register defines
   if (MONum < NumDefs) {

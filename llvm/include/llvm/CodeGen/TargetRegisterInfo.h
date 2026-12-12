@@ -481,11 +481,6 @@ public:
     return false;
   }
 
-  /// Prior to adding the live-out mask to a stackmap or patchpoint
-  /// instruction, provide the target the opportunity to adjust it (mainly to
-  /// remove pseudo-registers that should be ignored).
-  virtual void adjustStackMapLiveOutMask(uint32_t *Mask) const {}
-
   /// Return a subclass of the register class \p A so that each register in it
   /// has a sub-register of sub-register index \p Idx which is in the register
   /// class \p B.

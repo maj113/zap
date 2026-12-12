@@ -894,7 +894,6 @@ namespace llvm {
                         LLVMContext &Context,
                         const Type *RetTy) const override;
 
-    const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const override;
     ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
 
     TargetLoweringBase::AtomicExpansionKind

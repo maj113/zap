@@ -548,7 +548,6 @@ bool AArch64FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   if (MF.disableFramePointerElim())
     return true;
   if (MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
-      MFI.hasStackMap() || MFI.hasPatchPoint() ||
       RegInfo->hasStackRealignment(MF))
     return true;
 
