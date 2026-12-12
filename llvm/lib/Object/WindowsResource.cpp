@@ -980,9 +980,6 @@ void WindowsResourceCOFFWriter::writeFirstSectionRelocations() {
     Reloc->VirtualAddress = RelocationAddresses[i];
     Reloc->SymbolTableIndex = NextSymbolIndex++;
     switch (getMachineArchType(MachineType)) {
-    case Triple::thumb:
-      Reloc->Type = COFF::IMAGE_REL_ARM_ADDR32NB;
-      break;
     case Triple::x86_64:
       Reloc->Type = COFF::IMAGE_REL_AMD64_ADDR32NB;
       break;
@@ -991,9 +988,6 @@ void WindowsResourceCOFFWriter::writeFirstSectionRelocations() {
       break;
     case Triple::aarch64:
       Reloc->Type = COFF::IMAGE_REL_ARM64_ADDR32NB;
-      break;
-    case Triple::mipsel:
-      Reloc->Type = COFF::IMAGE_REL_MIPS_REFWORDNB;
       break;
     default:
       llvm_unreachable("unknown machine type");

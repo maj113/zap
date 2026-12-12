@@ -2018,9 +2018,8 @@ static bool targetSupportsIRelativeRelocation(const Triple &TT) {
   if (!TT.isOSBinFormatELF())
     return false;
 
-  // IFUNCs are supported on glibc, bionic, and some but not all of the BSDs.
-  return TT.isOSGlibc() || TT.isAndroid() || TT.isOSFreeBSD() ||
-         TT.isOSDragonFly() || TT.isOSNetBSD();
+  // IFUNCs are supported on glibc and bionic.
+  return TT.isOSGlibc() || TT.isAndroid();
 }
 
 // Emit an ifunc resolver that returns a signed pointer to the specified target,

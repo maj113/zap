@@ -1191,17 +1191,6 @@ public:
   }
 };
 
-class ELFX86_IAMCUAsmBackend : public ELFX86AsmBackend {
-public:
-  using ELFX86AsmBackend::ELFX86AsmBackend;
-
-  std::unique_ptr<MCObjectTargetWriter>
-  createObjectTargetWriter() const override {
-    return createX86ELFObjectWriter(/*IsELF64*/ false, OSABI,
-                                    ELF::EM_IAMCU);
-  }
-};
-
 class ELFX86_64AsmBackend : public ELFX86AsmBackend {
 public:
   using ELFX86AsmBackend::ELFX86AsmBackend;
@@ -1611,9 +1600,6 @@ MCAsmBackend *llvm::createX86_32AsmBackend(const Target &T,
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 
-  if (TheTriple.isOSIAMCU())
-    return new ELFX86_IAMCUAsmBackend(CLOpts, T, OSABI, STI);
-
   return new ELFX86_32AsmBackend(CLOpts, T, OSABI, STI);
 }
 
@@ -1628,12 +1614,6 @@ MCAsmBackend *llvm::createX86_64AsmBackend(const Target &T,
 
   if (TheTriple.isOSWindows() && TheTriple.isOSBinFormatCOFF())
     return new WindowsX86AsmBackend(CLOpts, T, true, STI);
-
-  if (TheTriple.isUEFI()) {
-    assert(TheTriple.isOSBinFormatCOFF() &&
-         "Only COFF format is supported in UEFI environment.");
-    return new WindowsX86AsmBackend(CLOpts, T, true, STI);
-  }
 
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
 

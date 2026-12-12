@@ -491,10 +491,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   setOperationAction(ISD::TRAP, MVT::Other, Legal);
   setOperationAction(ISD::DEBUGTRAP, MVT::Other, Legal);
-  if (Subtarget.isTargetPS())
-    setOperationAction(ISD::UBSANTRAP, MVT::Other, Expand);
-  else
-    setOperationAction(ISD::UBSANTRAP, MVT::Other, Legal);
+  setOperationAction(ISD::UBSANTRAP, MVT::Other, Legal);
 
   // VASTART needs to be custom lowered to use the VarArgsFrameIndex
   setOperationAction(ISD::VASTART           , MVT::Other, Custom);
@@ -2741,8 +2738,8 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
 
   // The Win64 C ABI passes i128 by reference and returns it in XMM0. The
   // libcalls for i128 division, remainder and floating point conversions are
-  // compiled with that ABI wherever it is the default C convention (Windows and
-  // UEFI), so lower them accordingly there.
+  // compiled with that ABI wherever it is the default C convention (Windows),
+  // so lower them accordingly there.
   if (Subtarget.isCallingConvWin64(CallingConv::C)) {
     setOperationAction(ISD::SDIV, MVT::i128, Custom);
     setOperationAction(ISD::UDIV, MVT::i128, Custom);
@@ -65747,7 +65744,7 @@ bool X86TargetLowering::hasStackProbeSymbol(const MachineFunction &MF) const {
 bool X86TargetLowering::hasInlineStackProbe(const MachineFunction &MF) const {
 
   // No inline stack probe for Windows, they have their own mechanism.
-  if (Subtarget.isOSWindowsOrUEFI() ||
+  if (Subtarget.isOSWindows() ||
       MF.getFunction().hasFnAttribute("no-stack-arg-probe"))
     return false;
 
@@ -65773,7 +65770,7 @@ X86TargetLowering::getStackProbeSymbolName(const MachineFunction &MF) const {
 
   // Generally, if we aren't on Windows, the platform ABI does not include
   // support for stack probes, so don't emit them.
-  if (!Subtarget.isOSWindowsOrUEFI() || Subtarget.isTargetMachO() ||
+  if (!Subtarget.isOSWindows() || Subtarget.isTargetMachO() ||
       MF.getFunction().hasFnAttribute("no-stack-arg-probe"))
     return "";
 

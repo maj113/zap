@@ -46,7 +46,7 @@ static bool ShouldSignWithBKey(const Function &F, const AArch64Subtarget &STI) {
   if (F.hasFnAttribute("ptrauth-returns"))
     return true;
   if (!F.hasFnAttribute("sign-return-address-key")) {
-    if (STI.getTargetTriple().isOSWindowsOrUEFI())
+    if (STI.getTargetTriple().isOSWindows())
       return true;
     return false;
   }
@@ -54,7 +54,7 @@ static bool ShouldSignWithBKey(const Function &F, const AArch64Subtarget &STI) {
   const StringRef Key =
       F.getFnAttribute("sign-return-address-key").getValueAsString();
   assert(Key == "a_key" || Key == "b_key");
-  if (STI.getTargetTriple().isOSWindowsOrUEFI() && Key == "a_key" &&
+  if (STI.getTargetTriple().isOSWindows() && Key == "a_key" &&
       GetSignReturnAddress(F) != SignReturnAddress::None) {
     F.getContext().diagnose(DiagnosticInfoUnsupported{
         F, "A-key return address signing is unsupported on AArch64 Windows"});
@@ -117,7 +117,7 @@ AArch64FunctionInfo::AArch64FunctionInfo(const Function &F,
     ProbeSize = PS->getZExtValue();
   assert(int64_t(ProbeSize) > 0 && "Invalid stack probe size");
 
-  if (STI->isTargetWindowsOrUEFI()) {
+  if (STI->isTargetWindows()) {
     if (!F.hasFnAttribute("no-stack-arg-probe"))
       StackProbeSize = ProbeSize;
   } else {

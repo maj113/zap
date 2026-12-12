@@ -283,35 +283,19 @@ public:
   const Triple &getTargetTriple() const { return TargetTriple; }
 
   bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
-  bool isTargetFreeBSD() const { return TargetTriple.isOSFreeBSD(); }
-  bool isTargetDragonFly() const { return TargetTriple.isOSDragonFly(); }
-  bool isTargetSolaris() const { return TargetTriple.isOSSolaris(); }
-  bool isTargetPS() const { return TargetTriple.isPS(); }
 
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
   bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }
 
   bool isTargetLinux() const { return TargetTriple.isOSLinux(); }
-  bool isTargetKFreeBSD() const { return TargetTriple.isOSKFreeBSD(); }
-  bool isTargetHurd() const { return TargetTriple.isOSHurd(); }
   bool isTargetGlibc() const { return TargetTriple.isOSGlibc(); }
   bool isTargetMusl() const { return TargetTriple.isMusl(); }
   bool isTargetAndroid() const { return TargetTriple.isAndroid(); }
-  bool isTargetMCU() const { return TargetTriple.isOSIAMCU(); }
-  bool isTargetFuchsia() const { return TargetTriple.isOSFuchsia(); }
 
 
   bool isTargetWindowsMSVC() const {
     return TargetTriple.isWindowsMSVCEnvironment();
-  }
-
-  bool isTargetWindowsCoreCLR() const {
-    return TargetTriple.isWindowsCoreCLREnvironment();
-  }
-
-  bool isTargetWindowsCygwin() const {
-    return TargetTriple.isWindowsCygwinEnvironment();
   }
 
   bool isTargetWindowsGNU() const {
@@ -324,13 +308,7 @@ public:
 
   bool isTargetCygMing() const { return TargetTriple.isOSCygMing(); }
 
-  bool isUEFI() const { return TargetTriple.isUEFI(); }
-
   bool isOSWindows() const { return TargetTriple.isOSWindows(); }
-
-  bool isOSWindowsOrUEFI() const { return TargetTriple.isOSWindowsOrUEFI(); }
-
-  bool isTargetUEFI64() const { return Is64Bit && isUEFI(); }
 
   bool isTargetWin64() const { return Is64Bit && isOSWindows(); }
 
@@ -351,7 +329,7 @@ public:
     case CallingConv::C:
     case CallingConv::Fast:
     case CallingConv::Tail:
-      return isTargetWin64() || isTargetUEFI64();
+      return isTargetWin64();
     case CallingConv::Swift:
     case CallingConv::SwiftTail:
     case CallingConv::X86_FastCall:
@@ -407,10 +385,7 @@ public:
     default:
       return false;
     case Triple::IOS:
-    case Triple::TvOS:
       return Major < 15;
-    case Triple::WatchOS:
-      return Major < 8;
     case Triple::MacOSX:
     case Triple::Darwin:
       return Major < 12;

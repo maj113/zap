@@ -540,7 +540,7 @@ unsigned X86TargetLowering::getAddressSpace() const {
 
 static bool hasStackGuardSlotTLS(const Triple &TargetTriple) {
   return TargetTriple.isOSGlibc() || TargetTriple.isMusl() ||
-         TargetTriple.isOSFuchsia() || TargetTriple.isAndroid();
+         TargetTriple.isAndroid();
 }
 
 static Constant* SegmentOffset(IRBuilderBase &IRB,
@@ -553,15 +553,11 @@ static Constant* SegmentOffset(IRBuilderBase &IRB,
 Value *
 X86TargetLowering::getIRStackGuard(IRBuilderBase &IRB,
                                    const LibcallLoweringInfo &Libcalls) const {
-  // glibc, bionic, and Fuchsia have a special slot for the stack guard in
-  // tcbhead_t; use it instead of the usual global variable (see
+  // glibc and bionic have a special slot for the stack guard in tcbhead_t; use
+  // it instead of the usual global variable (see
   // sysdeps/{i386,x86_64}/nptl/tls.h)
   if (hasStackGuardSlotTLS(Subtarget.getTargetTriple())) {
     unsigned AddressSpace = getAddressSpace();
-
-    // <zircon/tls.h> defines ZX_TLS_STACK_GUARD_OFFSET with this value.
-    if (Subtarget.isTargetFuchsia())
-      return SegmentOffset(IRB, 0x10, AddressSpace);
 
     Module *M = IRB.getModule();
     // Specially, some users may customize the base reg and offset.
@@ -670,7 +666,7 @@ bool X86TargetLowering::CanLowerReturn(
     case CallingConv::Win64:
       return true;
     case CallingConv::C:
-      return Subtarget.isOSWindowsOrUEFI();
+      return Subtarget.isOSWindows();
     default:
       return false;
     }
@@ -1224,10 +1220,9 @@ static bool hasCalleePopSRet(const SmallVectorImpl<T> &Args,
                 "requires ISD::OutputArg or ISD::InputArg");
 
   // Popping the sret pointer only happens on x86-32 System V ABI platforms
-  // (Linux, Cygwin, BSDs, Mac, etc). That excludes Windows-minus-Cygwin and
-  // MCU.
+  // (Linux, Mac). That excludes Windows.
   const Triple &TT = Subtarget.getTargetTriple();
-  if (!TT.isX86_32() || TT.isOSMSVCRT() || TT.isOSIAMCU())
+  if (!TT.isX86_32() || TT.isOSMSVCRT())
     return false;
 
   // Check if the first argument is marked sret and if it is passed in memory.

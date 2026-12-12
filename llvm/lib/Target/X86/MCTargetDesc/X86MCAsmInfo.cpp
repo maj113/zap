@@ -168,8 +168,7 @@ void X86MCAsmInfoGNUCOFF::anchor() { }
 X86MCAsmInfoGNUCOFF::X86MCAsmInfoGNUCOFF(const Triple &Triple,
                                          const MCTargetOptions &Options)
     : MCAsmInfoGNUCOFF(Options) {
-  assert(Triple.isOSWindowsOrUEFI() &&
-         "Windows and UEFI are the only supported COFF targets");
+  assert(Triple.isOSWindows() && "Windows is the only supported COFF target");
   if (Triple.isX86_64()) {
     InternalSymbolPrefix = ".L";
     CodePointerSize = 8;
