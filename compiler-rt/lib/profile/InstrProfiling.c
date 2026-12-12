@@ -20,7 +20,7 @@
 #include "InstrProfilingInternal.h"
 
 #define INSTR_PROF_VALUE_PROF_DATA
-#include "profile/InstrProfData.inc"
+#include "llvm/ProfileData/InstrProfData.inc"
 
 static uint32_t __llvm_profile_global_timestamp = 1;
 
