@@ -145,17 +145,6 @@ public:
   LLVM_ABI DominanceFrontier run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Printer pass for the \c DominanceFrontier.
-class DominanceFrontierPrinterPass
-    : public RequiredPassInfoMixin<DominanceFrontierPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit DominanceFrontierPrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_DOMINANCEFRONTIER_H

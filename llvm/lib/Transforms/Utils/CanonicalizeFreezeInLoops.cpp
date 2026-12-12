@@ -28,7 +28,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/CanonicalizeFreezeInLoops.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
@@ -224,16 +223,6 @@ bool CanonicalizeFreezeInLoops::runOnLoop(Loop *L, LPPassManager &) {
   auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
   auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
   return CanonicalizeFreezeInLoopsImpl(L, SE, DT).run();
-}
-
-PreservedAnalyses
-CanonicalizeFreezeInLoopsPass::run(Loop &L, LoopAnalysisManager &AM,
-                                   LoopStandardAnalysisResults &AR,
-                                   LPMUpdater &U) {
-  if (!CanonicalizeFreezeInLoopsImpl(&L, AR.SE, AR.DT).run())
-    return PreservedAnalyses::all();
-
-  return getLoopPassPreservedAnalyses();
 }
 
 INITIALIZE_PASS_BEGIN(CanonicalizeFreezeInLoops, "canon-freeze",

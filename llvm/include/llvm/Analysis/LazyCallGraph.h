@@ -1282,32 +1282,6 @@ public:
     return LazyCallGraph(M, GetTLI);
   }
 };
-
-/// A pass which prints the call graph to a \c raw_ostream.
-///
-/// This is primarily useful for testing the analysis.
-class LazyCallGraphPrinterPass
-    : public RequiredPassInfoMixin<LazyCallGraphPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit LazyCallGraphPrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-};
-
-/// A pass which prints the call graph as a DOT file to a \c raw_ostream.
-///
-/// This is primarily useful for visualization purposes.
-class LazyCallGraphDOTPrinterPass
-    : public RequiredPassInfoMixin<LazyCallGraphDOTPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit LazyCallGraphDOTPrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-};
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_LAZYCALLGRAPH_H

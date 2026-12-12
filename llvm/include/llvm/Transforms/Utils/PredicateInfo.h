@@ -234,22 +234,6 @@ private:
   DenseMap<const Value *, const PredicateBase *> PredicateMap;
 };
 
-/// Printer pass for \c PredicateInfo.
-class PredicateInfoPrinterPass
-    : public RequiredPassInfoMixin<PredicateInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit PredicateInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Verifier pass for \c PredicateInfo.
-struct PredicateInfoVerifierPass
-    : RequiredPassInfoMixin<PredicateInfoVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_TRANSFORMS_UTILS_PREDICATEINFO_H

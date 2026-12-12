@@ -617,22 +617,3 @@ CacheCostTy CacheCost::computeRefGroupCacheCost(const ReferenceGroupTy &RG,
 }
 
 //===----------------------------------------------------------------------===//
-// LoopCachePrinterPass implementation
-//
-PreservedAnalyses LoopCachePrinterPass::run(Function &F,
-                                            FunctionAnalysisManager &FAM) {
-  OS << "Printing analysis 'Loop Cache Analysis' for function '" << F.getName()
-     << "':\n";
-
-  auto &LI = FAM.getResult<LoopAnalysis>(F);
-  auto &SE = FAM.getResult<ScalarEvolutionAnalysis>(F);
-  auto &TTI = FAM.getResult<TargetIRAnalysis>(F);
-  auto &AA = FAM.getResult<AAManager>(F);
-  auto &DI = FAM.getResult<DependenceAnalysis>(F);
-  for (Loop *L : LI.getTopLevelLoops())
-    if (std::unique_ptr<CacheCost> CC =
-            getCacheCostImpl(*L, LI, SE, TTI, AA, DI, /*TRT=*/std::nullopt))
-      OS << *CC;
-
-  return PreservedAnalyses::all();
-}

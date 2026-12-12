@@ -259,15 +259,6 @@ inline raw_ostream& operator<<(raw_ostream &OS, const AliasSetTracker &AST) {
   return OS;
 }
 
-class AliasSetsPrinterPass
-    : public RequiredPassInfoMixin<AliasSetsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit AliasSetsPrinterPass(raw_ostream &OS);
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_ALIASSETTRACKER_H

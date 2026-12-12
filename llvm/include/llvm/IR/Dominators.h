@@ -250,23 +250,6 @@ public:
   LLVM_ABI DominatorTree run(Function &F, FunctionAnalysisManager &);
 };
 
-/// Printer pass for the \c DominatorTree.
-class DominatorTreePrinterPass
-    : public RequiredPassInfoMixin<DominatorTreePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit DominatorTreePrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Verifier pass for the \c DominatorTree.
-struct DominatorTreeVerifierPass
-    : RequiredPassInfoMixin<DominatorTreeVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Enables verification of dominator trees.
 ///
 /// This check is expensive and is disabled by default.  `-verify-dom-info`

@@ -20,14 +20,6 @@ class CallBase;
 class FunctionPass;
 class GlobalValue;
 
-class CFGuardPass : public OptionalPassInfoMixin<CFGuardPass> {
-public:
-  enum class Mechanism { Check, Dispatch };
-
-  CFGuardPass() {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
-
 /// Insert Control Flow Guard checks on indirect function calls.
 LLVM_ABI FunctionPass *createCFGuardPass();
 

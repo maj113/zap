@@ -281,37 +281,6 @@ AssumptionCache AssumptionAnalysis::run(Function &F,
 
 AnalysisKey AssumptionAnalysis::Key;
 
-PreservedAnalyses AssumptionPrinterPass::run(Function &F,
-                                             FunctionAnalysisManager &AM) {
-  AssumptionCache &AC = AM.getResult<AssumptionAnalysis>(F);
-
-  OS << "Cached assumptions for function: " << F.getName() << "\n";
-  for (auto &VH : AC.assumptions()) {
-    if (!VH)
-      continue;
-
-    auto *Assume = cast<CallInst>(VH);
-    if (!Assume->hasOperandBundles()) {
-      OS << "  " << *Assume->getArgOperand(0) << "\n";
-      continue;
-    }
-
-    assert(match(Assume->getArgOperand(0), m_One()) &&
-           "assume must have trivial cond");
-    OS << "  [ ";
-    ListSeparator LS;
-    for (const OperandBundleUse &BU : Assume->operand_bundles()) {
-      OS << LS << '"' << BU.getTagName() << "\"(";
-      interleaveComma(BU.Inputs, OS,
-                      [&](const Use &Input) { Input->printAsOperand(OS); });
-      OS << ')';
-    }
-    OS << " ]\n";
-  }
-
-  return PreservedAnalyses::all();
-}
-
 void AssumptionCacheTracker::FunctionCallbackVH::deleted() {
   auto I = ACT->AssumptionCaches.find_as(cast<Function>(getValPtr()));
   if (I != ACT->AssumptionCaches.end())

@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/LoopDataPrefetch.h"
 #include "ScalarOptions.h"
 #include "llvm/InitializePasses.h"
 
@@ -143,30 +142,6 @@ bool LoopDataPrefetch::isStrideLargeEnough(const SCEVAddRecExpr *AR,
 
   unsigned AbsStride = std::abs(ConstStride->getAPInt().getSExtValue());
   return TargetMinStride <= AbsStride;
-}
-
-PreservedAnalyses LoopDataPrefetchPass::run(Function &F,
-                                            FunctionAnalysisManager &AM) {
-  DominatorTree *DT = &AM.getResult<DominatorTreeAnalysis>(F);
-  LoopInfo *LI = &AM.getResult<LoopAnalysis>(F);
-  ScalarEvolution *SE = &AM.getResult<ScalarEvolutionAnalysis>(F);
-  AssumptionCache *AC = &AM.getResult<AssumptionAnalysis>(F);
-  OptimizationRemarkEmitter *ORE =
-      &AM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-  const TargetTransformInfo *TTI = &AM.getResult<TargetIRAnalysis>(F);
-
-  const ScalarOptions &Opts = getScalarOptions(F);
-  LoopDataPrefetch LDP(Opts, AC, DT, LI, SE, TTI, ORE);
-  bool Changed = LDP.run();
-
-  if (Changed) {
-    PreservedAnalyses PA;
-    PA.preserve<DominatorTreeAnalysis>();
-    PA.preserve<LoopAnalysis>();
-    return PA;
-  }
-
-  return PreservedAnalyses::all();
 }
 
 bool LoopDataPrefetchLegacyPass::runOnFunction(Function &F) {

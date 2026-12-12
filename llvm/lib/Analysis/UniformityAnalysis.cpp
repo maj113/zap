@@ -179,17 +179,6 @@ llvm::UniformityInfo UniformityInfoAnalysis::run(Function &F,
 
 AnalysisKey UniformityInfoAnalysis::Key;
 
-UniformityInfoPrinterPass::UniformityInfoPrinterPass(raw_ostream &OS)
-    : OS(OS) {}
-
-PreservedAnalyses UniformityInfoPrinterPass::run(Function &F,
-                                                 FunctionAnalysisManager &AM) {
-  OS << "UniformityInfo for function '" << F.getName() << "':\n";
-  AM.getResult<UniformityInfoAnalysis>(F).print(OS);
-
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 //  UniformityInfoWrapperPass Implementation
 //===----------------------------------------------------------------------===//

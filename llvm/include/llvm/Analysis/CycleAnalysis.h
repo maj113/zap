@@ -65,20 +65,6 @@ public:
   // TODO: verify analysis?
 };
 
-class CycleInfoPrinterPass
-    : public RequiredPassInfoMixin<CycleInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit CycleInfoPrinterPass(raw_ostream &OS);
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-struct CycleInfoVerifierPass
-    : public RequiredPassInfoMixin<CycleInfoVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_CYCLEANALYSIS_H

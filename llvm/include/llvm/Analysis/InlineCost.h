@@ -344,18 +344,6 @@ LLVM_ABI std::optional<int> getInliningCostEstimate(
 /// See also \p CanInlineCallSite as an additional precondition necessary to
 /// perform a valid inline in a particular use context.
 LLVM_ABI InlineResult isInlineViable(Function &Callee);
-
-// This pass is used to annotate instructions during the inline process for
-// debugging and analysis. The main purpose of the pass is to see and test
-// inliner's decisions when creating new optimizations to InlineCost.
-struct InlineCostAnnotationPrinterPass
-    : RequiredPassInfoMixin<InlineCostAnnotationPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit InlineCostAnnotationPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
 } // namespace llvm
 
 #endif

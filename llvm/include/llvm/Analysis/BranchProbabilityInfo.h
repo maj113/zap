@@ -215,17 +215,6 @@ public:
   LLVM_ABI BranchProbabilityInfo run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Printer pass for the \c BranchProbabilityAnalysis results.
-class BranchProbabilityPrinterPass
-    : public RequiredPassInfoMixin<BranchProbabilityPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit BranchProbabilityPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Legacy analysis pass which computes \c BranchProbabilityInfo.
 class LLVM_ABI BranchProbabilityInfoWrapperPass : public FunctionPass {
   BranchProbabilityInfo BPI;

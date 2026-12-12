@@ -40,17 +40,6 @@ public:
   // TODO: verify analysis
 };
 
-/// Printer pass for the \c UniformityInfo.
-class UniformityInfoPrinterPass
-    : public RequiredPassInfoMixin<UniformityInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit UniformityInfoPrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Legacy analysis pass which computes a \ref CycleInfo.
 class LLVM_ABI UniformityInfoWrapperPass : public FunctionPass {
   Function *Fn = nullptr;

@@ -43,17 +43,6 @@ private:
   Value *GetBaseValue(const SCEV *S);
 };
 
-/// Analysis pass providing a never-invalidated alias analysis result.
-class SCEVAA : public AnalysisInfoMixin<SCEVAA> {
-  friend AnalysisInfoMixin<SCEVAA>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  typedef SCEVAAResult Result;
-
-  LLVM_ABI SCEVAAResult run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Legacy wrapper pass to provide the SCEVAAResult object.
 class LLVM_ABI SCEVAAWrapperPass : public FunctionPass {
   std::unique_ptr<SCEVAAResult> Result;

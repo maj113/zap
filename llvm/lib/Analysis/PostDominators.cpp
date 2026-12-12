@@ -97,13 +97,3 @@ PostDominatorTree PostDominatorTreeAnalysis::run(Function &F,
   return PDT;
 }
 
-PostDominatorTreePrinterPass::PostDominatorTreePrinterPass(raw_ostream &OS)
-  : OS(OS) {}
-
-PreservedAnalyses
-PostDominatorTreePrinterPass::run(Function &F, FunctionAnalysisManager &AM) {
-  OS << "PostDominatorTree for function: " << F.getName() << "\n";
-  AM.getResult<PostDominatorTreeAnalysis>(F).print(OS);
-
-  return PreservedAnalyses::all();
-}

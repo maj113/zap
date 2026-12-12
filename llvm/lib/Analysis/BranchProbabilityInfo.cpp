@@ -1233,10 +1233,3 @@ BranchProbabilityAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
   return BPI;
 }
 
-PreservedAnalyses
-BranchProbabilityPrinterPass::run(Function &F, FunctionAnalysisManager &AM) {
-  OS << "Printing analysis 'Branch Probability Analysis' for function '"
-     << F.getName() << "':\n";
-  AM.getResult<BranchProbabilityAnalysis>(F).print(OS);
-  return PreservedAnalyses::all();
-}

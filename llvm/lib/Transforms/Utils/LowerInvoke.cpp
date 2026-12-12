@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/LowerInvoke.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
@@ -58,11 +57,3 @@ FunctionPass *llvm::createLowerInvokePass() {
   return new LowerInvokeLegacyPass();
 }
 
-PreservedAnalyses LowerInvokePass::run(Function &F,
-                                       FunctionAnalysisManager &AM) {
-  bool Changed = runImpl(F);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return PreservedAnalyses::none();
-}

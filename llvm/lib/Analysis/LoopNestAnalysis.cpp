@@ -398,11 +398,3 @@ raw_ostream &llvm::operator<<(raw_ostream &OS, const LoopNest &LN) {
 // LoopNestPrinterPass implementation
 //
 
-PreservedAnalyses LoopNestPrinterPass::run(Loop &L, LoopAnalysisManager &AM,
-                                           LoopStandardAnalysisResults &AR,
-                                           LPMUpdater &U) {
-  if (auto LN = LoopNest::getLoopNest(L, AR.SE))
-    OS << *LN << "\n";
-
-  return PreservedAnalyses::all();
-}
