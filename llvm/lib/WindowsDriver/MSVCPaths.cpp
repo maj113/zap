@@ -12,6 +12,9 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/Support/ConvertUTF.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
@@ -23,55 +26,8 @@
 #include <string>
 
 #ifdef _WIN32
-#include "llvm/Support/ConvertUTF.h"
-#endif
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#define NOGDI
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
-// Make sure this comes before MSVCSetupApi.h
-#include <comdef.h>
-
-#include "llvm/Support/COM.h"
-#ifdef __clang__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wnon-virtual-dtor"
-#endif
-#include "llvm/WindowsDriver/MSVCSetupApi.h"
-#ifdef __clang__
-#pragma clang diagnostic pop
-#endif
-#ifdef __MINGW32__
-// mingw-w64 emulates __uuidof, which takes the IIDs from __CRT_UUID_DECL
-// rather than from the DECLSPEC_UUID in MSVCSetupApi.h.
-__CRT_UUID_DECL(ISetupInstance, 0xB41463C3, 0x8866, 0x43B5, 0xBC, 0x33, 0x2B,
-                0x06, 0x76, 0xF7, 0xF4, 0x2E)
-__CRT_UUID_DECL(ISetupInstance2, 0x89143C9A, 0x05AF, 0x49B0, 0xB7, 0x17, 0x72,
-                0xE2, 0x18, 0xA2, 0x18, 0x5C)
-__CRT_UUID_DECL(IEnumSetupInstances, 0x6380BCFF, 0x41D3, 0x4B2E, 0x8B, 0x2E,
-                0xBF, 0x8A, 0x68, 0x10, 0xC8, 0x48)
-__CRT_UUID_DECL(ISetupConfiguration, 0x42843719, 0xDB4C, 0x46C2, 0x8E, 0x7C,
-                0x64, 0xF1, 0x81, 0x6E, 0xFD, 0x5B)
-__CRT_UUID_DECL(ISetupConfiguration2, 0x26AAB78C, 0x4A60, 0x49D6, 0xAF, 0x3B,
-                0x3C, 0x35, 0xBC, 0x93, 0x36, 0x5D)
-__CRT_UUID_DECL(ISetupHelper, 0x42B21B78, 0x6192, 0x463E, 0x87, 0xBF, 0xD5,
-                0x77, 0x83, 0x8F, 0x1D, 0x5C)
-__CRT_UUID_DECL(SetupConfiguration, 0x177F0C4A, 0x1CD3, 0x4DE7, 0xA3, 0x2C,
-                0x71, 0xDB, 0xBB, 0x9F, 0xA3, 0x6D)
-#endif
-_COM_SMARTPTR_TYPEDEF(ISetupConfiguration, __uuidof(ISetupConfiguration));
-_COM_SMARTPTR_TYPEDEF(ISetupConfiguration2, __uuidof(ISetupConfiguration2));
-_COM_SMARTPTR_TYPEDEF(ISetupHelper, __uuidof(ISetupHelper));
-_COM_SMARTPTR_TYPEDEF(IEnumSetupInstances, __uuidof(IEnumSetupInstances));
-_COM_SMARTPTR_TYPEDEF(ISetupInstance, __uuidof(ISetupInstance));
-_COM_SMARTPTR_TYPEDEF(ISetupInstance2, __uuidof(ISetupInstance2));
+// The registry through ntdll (advapi32 would load four more DLLs).
+#include "llvm/Support/Windows/WindowsSupport.h"
 #endif
 
 static std::string
@@ -146,34 +102,91 @@ static bool getWindowsSDKDirViaCommandLine(
 }
 
 #ifdef _WIN32
-static bool readFullStringValue(HKEY hkey, const char *valueName,
-                                std::string &value) {
-  std::wstring WideValueName;
-  if (!llvm::ConvertUTF8toWide(valueName, WideValueName))
-    return false;
+/// Opens HKLM\KeyPath (KeyPath starts with "SOFTWARE\") in the 32-bit view,
+/// the one KEY_WOW64_32KEY selects in a 64-bit process.
+static HANDLE openSoftwareKey(llvm::StringRef KeyPath) {
+  KeyPath.consume_front("SOFTWARE\\");
+  return llvm::sys::windows::openRegistryKey(
+      nullptr,
+      (llvm::Twine("\\Registry\\Machine\\SOFTWARE\\WOW6432Node\\") + KeyPath)
+          .str());
+}
 
-  DWORD result = 0;
-  DWORD valueSize = 0;
-  DWORD type = 0;
-  // First just query for the required size.
-  result = RegQueryValueExW(hkey, WideValueName.c_str(), NULL, &type, NULL,
-                            &valueSize);
-  if (result != ERROR_SUCCESS || type != REG_SZ || !valueSize)
+/// The REG_SZ value ValueName of Key, without its terminating null.
+static bool readFullStringValue(HANDLE Key, const char *ValueName,
+                                std::string &Value) {
+  DWORD Type = 0;
+  llvm::SmallVector<char, 512> Data;
+  if (!llvm::sys::windows::queryRegistryValue(Key, ValueName, Type, Data) ||
+      Type != REG_SZ || Data.empty())
     return false;
-  std::vector<BYTE> buffer(valueSize);
-  result = RegQueryValueExW(hkey, WideValueName.c_str(), NULL, NULL, &buffer[0],
-                            &valueSize);
-  if (result == ERROR_SUCCESS) {
-    std::wstring WideValue(reinterpret_cast<const wchar_t *>(buffer.data()),
-                           valueSize / sizeof(wchar_t));
-    if (valueSize && WideValue.back() == L'\0') {
-      WideValue.pop_back();
+  llvm::SmallVector<wchar_t, 256> Wide(Data.size() / sizeof(wchar_t));
+  memcpy(Wide.data(), Data.data(), Wide.size() * sizeof(wchar_t));
+  if (!Wide.empty() && Wide.back() == L'\0')
+    Wide.pop_back();
+  llvm::SmallString<256> Narrow;
+  if (llvm::sys::windows::UTF16ToUTF8(Wide.data(), Wide.size(), Narrow))
+    return false;
+  Value = std::string(Narrow);
+  return true;
+}
+
+/// The string member Key of the JSON object in Text, unescaped: the first
+/// "Key": "..." pair. The members read from state.json are unique top-level
+/// ones (paths and versions: no control-character escapes).
+static bool findJSONString(llvm::StringRef Text, llvm::StringRef Key,
+                           std::string &Value) {
+  std::string Quoted = ("\"" + Key + "\"").str();
+  for (size_t At = Text.find(Quoted); At != llvm::StringRef::npos;
+       At = Text.find(Quoted, At + 1)) {
+    llvm::StringRef Rest = Text.substr(At + Quoted.size()).ltrim();
+    if (!Rest.consume_front(":"))
+      continue;
+    Rest = Rest.ltrim();
+    if (!Rest.consume_front("\""))
+      continue;
+    Value.clear();
+    for (size_t I = 0; I < Rest.size(); ++I) {
+      char C = Rest[I];
+      if (C == '"')
+        return true;
+      if (C != '\\') {
+        Value += C;
+        continue;
+      }
+      if (++I == Rest.size())
+        return false;
+      if (Rest[I] == '"' || Rest[I] == '\\' || Rest[I] == '/') {
+        Value += Rest[I];
+        continue;
+      }
+      unsigned Code;
+      if (Rest[I] != 'u' || Rest.substr(I + 1, 4).getAsInteger(16, Code) ||
+          (Code >= 0xD800 && Code < 0xE000))
+        return false;
+      char Buffer[4], *End = Buffer;
+      llvm::ConvertCodePointToUTF8(Code, End);
+      Value.append(Buffer, End);
+      I += 4;
     }
-    // The destination buffer must be empty as an invariant of the conversion
-    // function; but this function is sometimes called in a loop that passes in
-    // the same buffer, however. Simply clear it out so we can overwrite it.
-    value.clear();
-    return llvm::convertWideToUTF8(WideValue, value);
+    return false;
+  }
+  return false;
+}
+
+/// ISetupHelper::ParseVersion: up to four dotted numbers below 65536, packed
+/// 16 bits each from the top.
+static bool parseSetupVersion(llvm::StringRef Text, uint64_t &Version) {
+  Version = 0;
+  for (unsigned Part = 0; Part < 4; ++Part) {
+    llvm::StringRef Number;
+    std::tie(Number, Text) = Text.split('.');
+    unsigned Value;
+    if (Number.getAsInteger(10, Value) || Value > 0xFFFF)
+      return false;
+    Version |= uint64_t(Value) << (48 - 16 * Part);
+    if (Text.empty())
+      return true;
   }
   return false;
 }
@@ -192,85 +205,57 @@ static bool getSystemRegistryString(const char *keyPath, const char *valueName,
 #ifndef _WIN32
   return false;
 #else
-  HKEY hRootKey = HKEY_LOCAL_MACHINE;
-  HKEY hKey = NULL;
-  long lResult;
-  bool returnValue = false;
+  using llvm::ScopedRegHandle;
+  llvm::StringRef Path(keyPath);
+  size_t Placeholder = Path.find("$VERSION");
+  if (Placeholder == llvm::StringRef::npos) {
+    ScopedRegHandle Key(openSoftwareKey(Path));
+    if (!Key)
+      return false;
+    bool Found = readFullStringValue(Key, valueName, value);
+    if (phValue)
+      phValue->clear();
+    return Found;
+  }
 
-  const char *placeHolder = strstr(keyPath, "$VERSION");
-  std::string bestName;
-  // If we have a $VERSION placeholder, do the highest-version search.
-  if (placeHolder) {
-    const char *keyEnd = placeHolder - 1;
-    const char *nextKey = placeHolder;
-    // Find end of previous key.
-    while ((keyEnd > keyPath) && (*keyEnd != '\\'))
-      keyEnd--;
-    // Find end of key containing $VERSION.
-    while (*nextKey && (*nextKey != '\\'))
-      nextKey++;
-    size_t partialKeyLength = keyEnd - keyPath;
-    char partialKey[256];
-    if (partialKeyLength >= sizeof(partialKey))
-      partialKeyLength = sizeof(partialKey) - 1;
-    strncpy(partialKey, keyPath, partialKeyLength);
-    partialKey[partialKeyLength] = '\0';
-    HKEY hTopKey = NULL;
-    lResult = RegOpenKeyExA(hRootKey, partialKey, 0, KEY_READ | KEY_WOW64_32KEY,
-                            &hTopKey);
-    if (lResult == ERROR_SUCCESS) {
-      char keyName[256];
-      double bestValue = 0.0;
-      DWORD index, size = sizeof(keyName) - 1;
-      for (index = 0; RegEnumKeyExA(hTopKey, index, keyName, &size, NULL, NULL,
-                                    NULL, NULL) == ERROR_SUCCESS;
-           index++) {
-        const char *sp = keyName;
-        while (*sp && !llvm::isDigit(*sp))
-          sp++;
-        if (!*sp)
-          continue;
-        const char *ep = sp + 1;
-        while (*ep && (llvm::isDigit(*ep) || (*ep == '.')))
-          ep++;
-        char numBuf[32];
-        strncpy(numBuf, sp, sizeof(numBuf) - 1);
-        numBuf[sizeof(numBuf) - 1] = '\0';
-        double dvalue = strtod(numBuf, NULL);
-        if (dvalue > bestValue) {
-          // Test that InstallDir is indeed there before keeping this index.
-          // Open the chosen key path remainder.
-          bestName = keyName;
-          // Append rest of key.
-          bestName.append(nextKey);
-          lResult = RegOpenKeyExA(hTopKey, bestName.c_str(), 0,
-                                  KEY_READ | KEY_WOW64_32KEY, &hKey);
-          if (lResult == ERROR_SUCCESS) {
-            if (readFullStringValue(hKey, valueName, value)) {
-              bestValue = dvalue;
-              if (phValue)
-                *phValue = bestName;
-              returnValue = true;
-            }
-            RegCloseKey(hKey);
-          }
-        }
-        size = sizeof(keyName) - 1;
+  // The highest-version search: the subkeys of the key before the component
+  // with $VERSION, each with the rest of the path after that component.
+  size_t ComponentStart = Path.rfind('\\', Placeholder);
+  size_t RestStart = Path.find('\\', Placeholder);
+  llvm::StringRef Parent = ComponentStart == llvm::StringRef::npos
+                               ? ""
+                               : Path.take_front(ComponentStart);
+  llvm::StringRef Rest =
+      RestStart == llvm::StringRef::npos ? "" : Path.substr(RestStart);
+  ScopedRegHandle TopKey(openSoftwareKey(Parent));
+  if (!TopKey)
+    return false;
+  bool Found = false;
+  double BestValue = 0.0;
+  llvm::SmallString<256> KeyName;
+  for (unsigned Index = 0;
+       llvm::sys::windows::enumerateRegistryKey(TopKey, Index, KeyName);
+       ++Index) {
+    // The number from the key name's first digit on, as strtod reads it.
+    size_t Digit = llvm::StringRef(KeyName).find_if(llvm::isDigit);
+    if (Digit == llvm::StringRef::npos)
+      continue;
+    std::string Number(llvm::StringRef(KeyName).substr(Digit).take_front(31));
+    double Version = strtod(Number.c_str(), nullptr);
+    if (Version > BestValue) {
+      // Test that the value is indeed there before keeping this index.
+      std::string BestName = (llvm::Twine(KeyName) + Rest).str();
+      ScopedRegHandle Key(
+          llvm::sys::windows::openRegistryKey(TopKey, BestName));
+      if (Key && readFullStringValue(Key, valueName, value)) {
+        BestValue = Version;
+        if (phValue)
+          *phValue = BestName;
+        Found = true;
       }
-      RegCloseKey(hTopKey);
-    }
-  } else {
-    lResult =
-        RegOpenKeyExA(hRootKey, keyPath, 0, KEY_READ | KEY_WOW64_32KEY, &hKey);
-    if (lResult == ERROR_SUCCESS) {
-      if (readFullStringValue(hKey, valueName, value))
-        returnValue = true;
-      if (phValue)
-        phValue->clear();
-      RegCloseKey(hKey);
     }
   }
-  return returnValue;
+  return Found;
 #endif // _WIN32
 }
 
@@ -652,68 +637,46 @@ bool llvm::findVCToolChainViaSetupConfig(
 #ifndef _WIN32
   return false;
 #else
-  // FIXME: This really should be done once in the top-level program's main
-  // function, as it may have already been initialized with a different
-  // threading model otherwise.
-  sys::InitializeCOMRAII COM(sys::COMThreadingMode::SingleThreaded);
-  HRESULT HR;
-
-  // _com_ptr_t will throw a _com_error if a COM calls fail.
-  // The LLVM coding standards forbid exception handling, so we'll have to
-  // stop them from being thrown in the first place.
-  // The destructor will put the regular error handler back when we leave
-  // this scope.
-  struct SuppressCOMErrorsRAII {
-    static void __stdcall handler(HRESULT hr, IErrorInfo *perrinfo) {}
-
-    SuppressCOMErrorsRAII() { _set_com_error_handler(handler); }
-
-    ~SuppressCOMErrorsRAII() { _set_com_error_handler(_com_raise_error); }
-
-  } COMErrorSuppressor;
-
-  ISetupConfigurationPtr Query;
-  HR = Query.CreateInstance(__uuidof(SetupConfiguration));
-  if (FAILED(HR))
+  // The instances the Visual Studio Setup Configuration COM API enumerates are
+  // the directories of %ProgramData%\Microsoft\VisualStudio\Packages\_Instances,
+  // each with a state.json: read them directly (COM would load ole32, combase,
+  // clbcatq, the setup DLL and shell32 with its tail). As with
+  // EnumAllInstances and ParseVersion, the newest installationVersion wins.
+  std::optional<std::string> ProgramData = sys::Process::GetEnv("ProgramData");
+  if (!ProgramData)
     return false;
-
-  IEnumSetupInstancesPtr EnumInstances;
-  HR = ISetupConfiguration2Ptr(Query)->EnumAllInstances(&EnumInstances);
-  if (FAILED(HR))
-    return false;
-
-  ISetupInstancePtr Instance;
-  HR = EnumInstances->Next(1, &Instance, nullptr);
-  if (HR != S_OK)
-    return false;
-
-  ISetupInstancePtr NewestInstance;
+  SmallString<256> Instances(*ProgramData);
+  sys::path::append(Instances, "Microsoft", "VisualStudio", "Packages",
+                    "_Instances");
   std::optional<uint64_t> NewestVersionNum;
-  do {
-    bstr_t VersionString;
+  std::string NewestPath;
+  std::error_code EC;
+  for (sys::fs::directory_iterator It(Instances, EC), End; !EC && It != End;
+       It.increment(EC)) {
+    SmallString<256> StatePath(It->path());
+    sys::path::append(StatePath, "state.json");
+    auto State = MemoryBuffer::getFile(StatePath);
+    if (!State)
+      continue;
+    std::string InstallPath, VersionString;
     uint64_t VersionNum;
-    HR = Instance->GetInstallationVersion(VersionString.GetAddress());
-    if (FAILED(HR))
+    if (!findJSONString((*State)->getBuffer(), "installationPath",
+                        InstallPath) ||
+        !findJSONString((*State)->getBuffer(), "installationVersion",
+                        VersionString) ||
+        !parseSetupVersion(VersionString, VersionNum))
       continue;
-    HR = ISetupHelperPtr(Query)->ParseVersion(VersionString, &VersionNum);
-    if (FAILED(HR))
-      continue;
-    if (!NewestVersionNum || (VersionNum > NewestVersionNum)) {
-      NewestInstance = Instance;
+    if (!NewestVersionNum || VersionNum > *NewestVersionNum) {
+      NewestPath = std::move(InstallPath);
       NewestVersionNum = VersionNum;
     }
-  } while ((HR = EnumInstances->Next(1, &Instance, nullptr)) == S_OK);
-
-  if (!NewestInstance)
+  }
+  if (!NewestVersionNum)
     return false;
 
-  bstr_t VCPathWide;
-  HR = NewestInstance->ResolvePath(L"VC", VCPathWide.GetAddress());
-  if (FAILED(HR))
-    return false;
-
-  std::string VCRootPath;
-  convertWideToUTF8(std::wstring(VCPathWide), VCRootPath);
+  // ISetupInstance::ResolvePath(L"VC").
+  SmallString<256> VCRootPath(NewestPath);
+  sys::path::append(VCRootPath, "VC");
 
   std::string ToolsVersion;
   if (VCToolsVersion.has_value()) {

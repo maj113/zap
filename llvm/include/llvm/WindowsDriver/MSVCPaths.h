@@ -93,9 +93,10 @@ LLVM_ABI bool findVCToolChainViaEnvironment(vfs::FileSystem &VFS,
                                             std::string &Path,
                                             ToolsetLayout &VSLayout);
 
-// Query the Setup Config server for installs, then pick the newest version
-// and find its default VC toolchain. If `VCToolsVersion` is specified, that
-// version is preferred over the latest version.
+// Read the Visual Studio instances' state (what the Setup Configuration API
+// reports, without COM), then pick the newest version and find its default VC
+// toolchain. If `VCToolsVersion` is specified, that version is preferred over
+// the latest version.
 //
 // This is the preferred way to discover new Visual Studios, as they're no
 // longer listed in the registry.
