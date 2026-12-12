@@ -6,7 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-// Convenience macros for obtaining offsets of members in structs.
+// Convenience macros for obtaining offsets of members in structs of the
+// 64-bit Mach-O targets.
 //
 // Usage:
 //
@@ -23,30 +24,22 @@
 //     uint32_t bazOffset;
 //     uint32_t totalSize;
 //
-//     FooLayout(size_t wordSize) {
-//       if (wordSize == 8)
-//         init<uint64_t>();
-//       else {
-//         assert(wordSize == 4);
-//         init<uint32_t>();
-//       }
+//     FooLayout() {
+//       barOffset = offsetof(Layout, bar);
+//       bazOffset = offsetof(Layout, baz);
+//       totalSize = sizeof(Layout);
 //     }
 //
 //   private:
-//     template <class Ptr> void init() {
-//       FOR_EACH_FIELD(_INIT_OFFSET);
-//       barOffset = offsetof(Layout<Ptr>, bar);
-//       bazOffset = offsetof(Layout<Ptr>, baz);
-//       totalSize = sizeof(Layout<Ptr>);
-//     }
-//     template <class Ptr> struct Layout {
+//     using Ptr = uint64_t;
+//     struct Layout {
 //       Ptr bar;
 //       uint32_t baz;
 //     };
 //   };
 
 #define _OFFSET_FOR_FIELD(_, name) uint32_t name##Offset;
-#define _INIT_OFFSET(type, name) name##Offset = offsetof(Layout<Ptr>, name);
+#define _INIT_OFFSET(type, name) name##Offset = offsetof(Layout, name);
 #define _LAYOUT_ENTRY(type, name) type name;
 
 #define CREATE_LAYOUT_CLASS(className, FOR_EACH_FIELD)                         \
@@ -54,21 +47,14 @@
     FOR_EACH_FIELD(_OFFSET_FOR_FIELD)                                          \
     uint32_t totalSize;                                                        \
                                                                                \
-    className##Layout(size_t wordSize) {                                       \
-      if (wordSize == 8)                                                       \
-        init<uint64_t>();                                                      \
-      else {                                                                   \
-        assert(wordSize == 4);                                                 \
-        init<uint32_t>();                                                      \
-      }                                                                        \
+    className##Layout() {                                                      \
+      FOR_EACH_FIELD(_INIT_OFFSET);                                            \
+      totalSize = sizeof(Layout);                                              \
     }                                                                          \
                                                                                \
   private:                                                                     \
-    template <class Ptr> void init() {                                         \
-      FOR_EACH_FIELD(_INIT_OFFSET);                                            \
-      totalSize = sizeof(Layout<Ptr>);                                         \
-    }                                                                          \
-    template <class Ptr> struct Layout {                                       \
+    using Ptr = uint64_t;                                                      \
+    struct Layout {                                                            \
       FOR_EACH_FIELD(_LAYOUT_ENTRY)                                            \
     };                                                                         \
   }

@@ -9,26 +9,23 @@
 // llvm-pe: on x86-64 Windows, a function that only its own module calls, and
 // only directly, need not follow the Win64 convention. This pass gives such
 // functions (and their call sites) X86::InternalCC: no 32-byte shadow space,
-// six or eight argument registers of each kind and the callee-saved set
-// chosen by -x86-internal-cc-csr. Together with -enable-ipra, callers then
-// treat only what the callee's subtree really clobbers as clobbered.
+// six argument registers of each kind and the Win64 callee-saved set.
+// Together with -enable-ipra, callers then treat only what the callee's
+// subtree really clobbers as clobbered.
 //
 // A function qualifies when it has local linkage, a C-like convention, no
 // varargs, no address taken (no indirect, callback, cast or llvm.used use),
 // no special argument attributes, no musttail call on either side, only call
-// (not invoke) callers, and neither it nor any caller has an unwind table
-// (-x86-internal-cc-with-unwind-tables lifts that for measurements; unwind
-// data still describes every frame, but registers a Win64 unwind would
-// restore may not be preserved). A function whose return-position tail call
-// goes to code that stays Win64 keeps Win64 too, so that its sibcall
-// survives (-x86-internal-cc-keep-sibcalls).
+// (not invoke) callers, and neither it nor any caller has an unwind table. A
+// function whose return-position tail call goes to code that stays Win64
+// keeps Win64 too, so that its sibcall survives.
 //
 // X86InternalReturnsPass makes the same functions return an aggregate of up
 // to 16 bytes, which Win64 returns through a hidden sret pointer, in
 // registers as SysV does: each eightbyte in RAX/RDX, or in XMM0/XMM1 when it
-// holds only floats or a double (-x86-internal-cc-returns). The callee
-// writes its result to a stack slot that it then loads and returns, and each
-// caller stores the returned value where the sret pointer pointed. It runs
+// holds only floats or a double. The callee writes its result to a stack slot
+// that it then loads and returns, and each caller stores the returned value
+// where the sret pointer pointed. It runs
 // where the module's sret attributes are still the frontend's (argument
 // promotion turns them into plain pointers): at the start of the pipeline of
 // each compile and of the full LTO link, so that SROA removes both slots.
@@ -38,7 +35,6 @@
 #include "X86.h"
 #include "X86CallingConv.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
@@ -55,25 +51,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-internal-call-contract"
-
-STATISTIC(NumInternal, "Functions given the internal call contract");
-STATISTIC(NumKeptForSibcall,
-          "Candidates kept on Win64 for a sibcall to Win64 code");
-STATISTIC(NumRegisterReturns,
-          "Functions that return their sret aggregate in registers");
-
-static cl::opt<bool> InternalCCWithUnwindTables(
-    "x86-internal-cc-with-unwind-tables", cl::init(false), cl::Hidden,
-    cl::desc("Also give it to functions with unwind tables (measurements)"));
-
-static cl::opt<bool> KeepSibcalls(
-    "x86-internal-cc-keep-sibcalls", cl::init(true), cl::Hidden,
-    cl::desc("Keep Win64 on functions whose tail call goes to Win64 code"));
-
-static cl::opt<bool> InternalCCReturns(
-    "x86-internal-cc-returns", cl::init(true), cl::Hidden,
-    cl::desc("Return the sret aggregates of up to 16 bytes of functions only "
-             "called directly from their module in registers (llvm-pe)"));
 
 bool X86::vexOnlyCalleesEnabled() {
   return valueOr(BackendOpts.X86VexOnlyCallees, BackendOpts.X86InternalCC);
@@ -106,10 +83,6 @@ ModulePass *llvm::createX86InternalCallContractPass() {
   return new X86InternalCallContract();
 }
 
-static bool hasUnwindTable(const Function &F) {
-  return !InternalCCWithUnwindTables && F.hasUWTable();
-}
-
 static bool isCandidate(const Function &F) {
   if (F.isDeclaration() || !F.hasLocalLinkage() || F.isVarArg())
     return false;
@@ -122,7 +95,7 @@ static bool isCandidate(const Function &F) {
     return false;
   }
   if (F.hasFnAttribute(Attribute::Naked) || F.hasPersonalityFn() ||
-      F.hasPrefixData() || F.hasPrologueData() || hasUnwindTable(F) ||
+      F.hasPrefixData() || F.hasPrologueData() || F.hasUWTable() ||
       F.hasAddressTaken())
     return false;
   for (const Argument &A : F.args())
@@ -133,7 +106,7 @@ static bool isCandidate(const Function &F) {
   for (const User *U : F.users()) {
     // hasAddressTaken() leaves only direct calls of the exact type.
     const auto *CI = dyn_cast<CallInst>(U);
-    if (!CI || CI->isMustTailCall() || hasUnwindTable(*CI->getFunction()))
+    if (!CI || CI->isMustTailCall() || CI->getFunction()->hasUWTable())
       return false;
   }
   for (const BasicBlock &BB : F)
@@ -175,24 +148,20 @@ static bool assignInternalCC(Module &M) {
 
   // Dropping one candidate can turn another's tail call into one to Win64
   // code: iterate until nothing changes.
-  if (KeepSibcalls) {
-    SmallVector<Function *, 16> Drop;
-    do {
-      Drop.clear();
-      for (Function *F : Cands)
-        if (tailCallsWin64Code(*F, Cands))
-          Drop.push_back(F);
-      for (Function *F : Drop)
-        Cands.remove(F);
-      NumKeptForSibcall += Drop.size();
-    } while (!Drop.empty());
-  }
+  SmallVector<Function *, 16> Drop;
+  do {
+    Drop.clear();
+    for (Function *F : Cands)
+      if (tailCallsWin64Code(*F, Cands))
+        Drop.push_back(F);
+    for (Function *F : Drop)
+      Cands.remove(F);
+  } while (!Drop.empty());
 
   for (Function *F : Cands) {
     F->setCallingConv(X86::InternalCC);
     for (User *U : F->users())
       cast<CallInst>(U)->setCallingConv(X86::InternalCC);
-    ++NumInternal;
   }
   return !Cands.empty();
 }
@@ -438,11 +407,10 @@ static void returnInRegisters(Function &F, unsigned ArgNo,
 
   FAM.clear(F, "");
   F.eraseFromParent();
-  ++NumRegisterReturns;
 }
 
 bool X86InternalReturnsPass::isEnabled() {
-  return BackendOpts.X86InternalCC && InternalCCReturns;
+  return BackendOpts.X86InternalCC;
 }
 
 PreservedAnalyses X86InternalReturnsPass::run(Module &M,

@@ -174,12 +174,6 @@ StringRef Triple::getArchName(ArchType Kind, SubArchType SubArch) {
       return "arm64e";
     if (SubArch == AArch64SubArch_arm64e_x1)
       return "arm64e.x1";
-    if (SubArch == AArch64SubArch_lfi)
-      return "aarch64_lfi";
-    break;
-  case Triple::x86_64:
-    if (SubArch == X86_64SubArch_lfi)
-      return "x86_64_lfi";
     break;
   default:
     break;
@@ -389,11 +383,10 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
       .Cases({"i386", "i486", "i586", "i686"}, Triple::x86)
       // FIXME: Do we need to support these?
       .Cases({"i786", "i886", "i986"}, Triple::x86)
-      .Cases({"amd64", "x86_64", "x86_64h", "x86_64_lfi"}, Triple::x86_64)
+      .Cases({"amd64", "x86_64", "x86_64h"}, Triple::x86_64)
       .Case("aarch64", Triple::aarch64)
       .Case("aarch64_be", Triple::aarch64_be)
       .Case("aarch64_32", Triple::aarch64_32)
-      .Case("aarch64_lfi", Triple::aarch64)
       .Case("arm64", Triple::aarch64)
       .Case("arm64_32", Triple::aarch64_32)
       .Case("arm64e", Triple::aarch64)
@@ -447,12 +440,6 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
 
   if (SubArchName == "arm64ec")
     return Triple::AArch64SubArch_arm64ec;
-
-  if (SubArchName == "aarch64_lfi")
-    return Triple::AArch64SubArch_lfi;
-
-  if (SubArchName == "x86_64_lfi")
-    return Triple::X86_64SubArch_lfi;
 
   return Triple::NoSubArch;
 }

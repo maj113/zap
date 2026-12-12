@@ -19,7 +19,6 @@
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -28,8 +27,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-indirect-branch-tracking"
-
-STATISTIC(NumEndBranchAdded, "Number of ENDBR instructions added");
 
 namespace {
 class X86IndirectBranchTrackingLegacy : public MachineFunctionPass {
@@ -63,7 +60,6 @@ static bool addENDBR(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) {
   // insert ENDBR instruction to the location of I.
   if (I == MBB.end() || I->getOpcode() != EndbrOpcode) {
     BuildMI(MBB, I, MBB.findDebugLoc(I), TII->get(EndbrOpcode));
-    ++NumEndBranchAdded;
     return true;
   }
   return false;
@@ -114,15 +110,13 @@ static bool runIndirectBranchTracking(MachineFunction &MF) {
 
   //  NB: We need to enable IBT in jitted code if JIT compiler is CET
   //  enabled.
-  const X86TargetMachine *TM =
-      static_cast<const X86TargetMachine *>(&MF.getTarget());
 #ifdef __CET__
-  bool isJITwithCET = TM->isJIT();
+  bool isJITwithCET =
+      static_cast<const X86TargetMachine *>(&MF.getTarget())->isJIT();
 #else
   bool isJITwithCET = false;
 #endif
-  if (!isCFProtectionSupported && !TM->getCLOpts().indirect_branch_tracking &&
-      !isJITwithCET)
+  if (!isCFProtectionSupported && !isJITwithCET)
     return false;
 
   const bool IsSjLj = M->getExceptionModel() == ExceptionHandling::SjLj;

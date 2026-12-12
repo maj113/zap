@@ -13,15 +13,12 @@
 
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/ARMTargetParserCommon.h"
 #include "llvm/TargetParser/Triple.h"
 #include <cctype>
 #include <vector>
-
-#define DEBUG_TYPE "target-parser"
 
 using namespace llvm;
 
@@ -275,10 +272,6 @@ void AArch64::ExtensionSet::enable(ArchExtKind E) {
   if (Enabled.test(E))
     return;
 
-  LLVM_DEBUG(llvm::dbgs() << "Enable "
-                          << StrTab[lookupExtensionByID(E).UserVisibleName]
-                          << "\n");
-
   Touched.set(E);
   Enabled.set(E);
 
@@ -344,10 +337,6 @@ void AArch64::ExtensionSet::disable(ArchExtKind E) {
   if (!Enabled.test(E))
     return;
 
-  LLVM_DEBUG(llvm::dbgs() << "Disable "
-                          << StrTab[lookupExtensionByID(E).UserVisibleName]
-                          << "\n");
-
   Touched.set(E);
   Enabled.reset(E);
 
@@ -358,7 +347,6 @@ void AArch64::ExtensionSet::disable(ArchExtKind E) {
 }
 
 void AArch64::ExtensionSet::addCPUDefaults(const CpuInfo &CPU) {
-  LLVM_DEBUG(llvm::dbgs() << "addCPUDefaults(" << StrTab[CPU.Name] << ")\n");
   BaseArch = &ArchInfos[CPU.ArchIdx];
 
   for (const auto &E : Extensions)
@@ -376,7 +364,6 @@ void AArch64::ExtensionSet::addCPUDefaults(const CpuInfo &CPU) {
 }
 
 void AArch64::ExtensionSet::addArchDefaults(const ArchInfo &Arch) {
-  LLVM_DEBUG(llvm::dbgs() << "addArchDefaults(" << StrTab[Arch.Name] << ")\n");
   BaseArch = &Arch;
 
   for (const auto &E : Extensions)
@@ -386,7 +373,6 @@ void AArch64::ExtensionSet::addArchDefaults(const ArchInfo &Arch) {
 
 bool AArch64::ExtensionSet::parseModifier(StringRef Modifier,
                                           const bool AllowNoDashForm) {
-  LLVM_DEBUG(llvm::dbgs() << "parseModifier(" << Modifier << ")\n");
 
   size_t NChars = 0;
   // The "no-feat" form is allowed in the target attribute but nowhere else.
@@ -423,14 +409,6 @@ void AArch64::ExtensionSet::reconstructFromParsedFeatures(
     }
     NonExtensions.push_back(F);
   }
-}
-
-void AArch64::ExtensionSet::dump() const {
-  std::vector<StringRef> Features;
-  toLLVMFeatureList(Features);
-  for (StringRef F : Features)
-    llvm::outs() << F << " ";
-  llvm::outs() << "\n";
 }
 
 const AArch64::ExtensionInfo &

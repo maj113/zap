@@ -48,7 +48,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -66,7 +65,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/CGPassBuilderOption.h"
 #include <algorithm>
@@ -77,11 +75,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-cmov-conversion"
-
-STATISTIC(NumOfSkippedCmovGroups, "Number of unsupported CMOV-groups");
-STATISTIC(NumOfCmovGroupCandidate, "Number of CMOV-group candidates");
-STATISTIC(NumOfLoopCandidate, "Number of CMOV-conversion profitable loops");
-STATISTIC(NumOfOptimizedCmovGroups, "Number of optimized CMOV-groups");
 
 namespace {
 
@@ -153,16 +146,9 @@ void X86CmovConversionLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
 
 bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<X86Subtarget>();
-  const X86Options &CLOpts = STI->getCLOpts();
-  if (!CLOpts.cmov_converter)
-    return false;
-
   // If the SelectOptimize pass is enabled, cmovs have already been optimized.
   if (!getCGPassBuilderOption(MF.getTarget()).DisableSelectOptimize)
     return false;
-
-  LLVM_DEBUG(dbgs() << "********** " << DEBUG_TYPE << " : " << MF.getName()
-                    << "**********\n");
 
   bool Changed = false;
   MRI = &MF.getRegInfo();
@@ -171,33 +157,24 @@ bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   TSchedModel.init(STI);
 
   // Before we handle the more subtle cases of register-register CMOVs inside
-  // of potentially hot loops, we want to quickly remove all CMOVs
-  // (cmov_converter_force_all) or the ones with a memory operand
-  // (cmov_converter_force_mem_operand). The latter CMOV will risk a stall
-  // waiting for the load to complete that speculative execution behind a branch
-  // is better suited to handle on modern x86 chips.
-  if (CLOpts.cmov_converter_force_mem_operand ||
-      CLOpts.cmov_converter_force_all) {
-    CmovGroups AllCmovGroups;
-    SmallVector<MachineBasicBlock *, 4> Blocks(llvm::make_pointer_range(MF));
-    if (collectCmovCandidates(Blocks, AllCmovGroups, /*IncludeLoads*/ true)) {
-      for (auto &Group : AllCmovGroups) {
-        // Skip any group that doesn't do at least one memory operand cmov.
-        if (CLOpts.cmov_converter_force_mem_operand &&
-            !CLOpts.cmov_converter_force_all &&
-            llvm::none_of(Group, [&](MachineInstr *I) { return I->mayLoad(); }))
-          continue;
+  // of potentially hot loops, we want to quickly remove the CMOVs with a memory
+  // operand. Such a CMOV will risk a stall waiting for the load to complete
+  // that speculative execution behind a branch is better suited to handle on
+  // modern x86 chips.
+  CmovGroups AllCmovGroups;
+  SmallVector<MachineBasicBlock *, 4> Blocks(llvm::make_pointer_range(MF));
+  if (collectCmovCandidates(Blocks, AllCmovGroups, /*IncludeLoads*/ true)) {
+    for (auto &Group : AllCmovGroups) {
+      // Skip any group that doesn't do at least one memory operand cmov.
+      if (llvm::none_of(Group, [&](MachineInstr *I) { return I->mayLoad(); }))
+        continue;
 
-        // For CMOV groups which we can rewrite and which contain a memory load,
-        // always rewrite them. On x86, a CMOV will dramatically amplify any
-        // memory latency by blocking speculative execution.
-        Changed = true;
-        convertCmovInstsToBranches(Group);
-      }
+      // For CMOV groups which we can rewrite and which contain a memory load,
+      // always rewrite them. On x86, a CMOV will dramatically amplify any
+      // memory latency by blocking speculative execution.
+      Changed = true;
+      convertCmovInstsToBranches(Group);
     }
-    // Early return as cmov_converter_force_all converts all CmovGroups.
-    if (CLOpts.cmov_converter_force_all)
-      return Changed;
   }
 
   //===--------------------------------------------------------------------===//
@@ -347,8 +324,6 @@ bool X86CmovConversionImpl::collectCmovCandidates(
         // it as a CMOV-group-candidate.
         if (!SkipGroup)
           CmovInstGroups.push_back(Group);
-        else
-          ++NumOfSkippedCmovGroups;
         Group.clear();
       }
     }
@@ -358,11 +333,8 @@ bool X86CmovConversionImpl::collectCmovCandidates(
       continue;
     if (!SkipGroup)
       CmovInstGroups.push_back(Group);
-    else
-      ++NumOfSkippedCmovGroups;
   }
 
-  NumOfCmovGroupCandidate += CmovInstGroups.size();
   return !CmovInstGroups.empty();
 }
 
@@ -506,7 +478,7 @@ bool X86CmovConversionImpl::checkForProfitableCmovCandidates(
   //
   // If loop is not worth optimizing, remove all CMOV-group-candidates.
   //===--------------------------------------------------------------------===//
-  if (Diff[1] < STI->getCLOpts().cmov_converter_threshold)
+  if (Diff[1] < 4)
     return false;
 
   bool WorthOptLoop = false;
@@ -519,8 +491,6 @@ bool X86CmovConversionImpl::checkForProfitableCmovCandidates(
 
   if (!WorthOptLoop)
     return false;
-
-  ++NumOfLoopCandidate;
 
   //===--------------------------------------------------------------------===//
   // Step 3: Check for each CMOV-group-candidate if it worth to be optimized.
@@ -617,7 +587,6 @@ static void packCmovGroup(MachineInstr *First, MachineInstr *Last) {
 void X86CmovConversionImpl::convertCmovInstsToBranches(
     SmallVectorImpl<MachineInstr *> &Group) const {
   assert(!Group.empty() && "No CMOV instructions to convert");
-  ++NumOfOptimizedCmovGroups;
 
   // If the CMOV group is not packed, e.g., there are debug instructions between
   // first CMOV and last CMOV, then pack the group and make the CMOV instruction
@@ -776,7 +745,6 @@ void X86CmovConversionImpl::convertCmovInstsToBranches(
     auto *NewCMOV = NewMIs.pop_back_val();
     assert(X86::getCondFromCMov(*NewCMOV) == OppCC &&
            "Last new instruction isn't the expected CMOV!");
-    LLVM_DEBUG(dbgs() << "\tRewritten cmov: "; NewCMOV->dump());
     MBB->insert(MachineBasicBlock::iterator(MI), NewCMOV);
     if (&*MIItBegin == &MI)
       MIItBegin = MachineBasicBlock::iterator(NewCMOV);
@@ -787,7 +755,6 @@ void X86CmovConversionImpl::convertCmovInstsToBranches(
     // Sink whatever instructions were needed to produce the unfolded operand
     // into the false block.
     for (auto *NewMI : NewMIs) {
-      LLVM_DEBUG(dbgs() << "\tRewritten load instr: "; NewMI->dump());
       FalseMBB->insert(FalseInsertionPoint, NewMI);
       // Re-map any operands that are from other cmovs to the inputs for this block.
       for (auto &MOp : NewMI->uses()) {
@@ -848,8 +815,6 @@ void X86CmovConversionImpl::convertCmovInstsToBranches(
               .addReg(Op2Reg)
               .addMBB(MBB);
     (void)MIB;
-    LLVM_DEBUG(dbgs() << "\tFrom: "; MIIt->dump());
-    LLVM_DEBUG(dbgs() << "\tTo: "; MIB->dump());
 
     // debug-info: we can just copy the instr-ref number from one instruction
     // to the other, seeing how it's a one-for-one substitution.

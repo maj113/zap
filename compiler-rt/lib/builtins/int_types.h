@@ -63,8 +63,7 @@ typedef union {
   } s;
 } udwords;
 
-#if defined(__LP64__) || defined(__wasm__) || defined(__mips64) ||             \
-    defined(__SIZEOF_INT128__) || defined(_WIN64)
+#if defined(__LP64__) || defined(__SIZEOF_INT128__) || defined(_WIN64)
 #define CRT_HAS_128BIT
 #endif
 
@@ -72,11 +71,6 @@ typedef union {
 // compiler-rt with clang, but if they happen to be doing a standalone build for
 // asan or something else, disable the 128 bit parts so things sort of work.
 #if defined(_MSC_VER) && !defined(__clang__)
-#undef CRT_HAS_128BIT
-#endif
-
-// The core SPIR-V specification does not support 128-bit integers.
-#if defined(__SPIRV__)
 #undef CRT_HAS_128BIT
 #endif
 
@@ -126,15 +120,6 @@ static __inline tu_int make_tu(du_int h, du_int l) {
 
 #endif // CRT_HAS_128BIT
 
-// FreeBSD's boot environment does not support using floating-point and poisons
-// the float and double keywords.
-#if defined(__FreeBSD__) && defined(_STANDALONE)
-#define CRT_HAS_FLOATING_POINT 0
-#else
-#define CRT_HAS_FLOATING_POINT 1
-#endif
-
-#if CRT_HAS_FLOATING_POINT
 typedef union {
   su_int u;
   float f;
@@ -156,14 +141,9 @@ typedef struct {
 } uqwords;
 
 // Check if the target supports 80 bit extended precision long doubles.
-// Notably, on x86 Windows, MSVC only provides a 64-bit long double, but GCC
-// still makes it 80 bits. Clang will match whatever compiler it is trying to
-// be compatible with. On 32-bit x86 Android, long double is 64 bits, while on
+// Notably, on x86-64 Windows, MSVC only provides a 64-bit long double. On
 // x86_64 Android, long double is 128 bits.
-#if (defined(__i386__) || defined(__x86_64__)) &&                              \
-    !(defined(_MSC_VER) || defined(__ANDROID__))
-#define HAS_80_BIT_LONG_DOUBLE 1
-#elif defined(__m68k__) || defined(__ia64__)
+#if defined(__x86_64__) && !(defined(_MSC_VER) || defined(__ANDROID__))
 #define HAS_80_BIT_LONG_DOUBLE 1
 #else
 #define HAS_80_BIT_LONG_DOUBLE 0
@@ -177,33 +157,12 @@ typedef union {
 } xf_bits;
 #endif
 
-#ifdef __powerpc64__
-// From https://gcc.gnu.org/wiki/Ieee128PowerPC:
-// PowerPC64 uses the following suffixes:
-// IFmode: IBM extended double
-// KFmode: IEEE 128-bit floating point
-// TFmode: Matches the default for long double. With -mabi=ieeelongdouble,
-//         it is IEEE 128-bit, with -mabi=ibmlongdouble IBM extended double
-// Since compiler-rt only implements the tf set of libcalls, we use long double
-// for the tf_float typedef.
-typedef long double tf_float;
-#define CRT_LDBL_128BIT
-#define CRT_HAS_F128
-#if __LDBL_MANT_DIG__ == 113 && !defined(__LONG_DOUBLE_IBM128__)
-#define CRT_HAS_IEEE_TF
-#define CRT_LDBL_IEEE_F128
-#endif
-#define TF_C(x) x##L
-#elif __LDBL_MANT_DIG__ == 113 ||                                              \
-    (__FLT_RADIX__ == 16 && __LDBL_MANT_DIG__ == 28)
-// Use long double instead of __float128 if it matches the IEEE 128-bit format
-// or the IBM hexadecimal format.
-#define CRT_LDBL_128BIT
-#define CRT_HAS_F128
 #if __LDBL_MANT_DIG__ == 113
+// Use long double instead of __float128 if it matches the IEEE 128-bit format.
+#define CRT_LDBL_128BIT
+#define CRT_HAS_F128
 #define CRT_HAS_IEEE_TF
 #define CRT_LDBL_IEEE_F128
-#endif
 typedef long double tf_float;
 #define TF_C(x) x##L
 #elif defined(__FLOAT128__) || defined(__SIZEOF_FLOAT128__)
@@ -276,6 +235,4 @@ typedef struct {
 #define COMPLEXTF_REAL(x) (x).real
 #define COMPLEXTF_IMAGINARY(x) (x).imaginary
 #endif
-
-#endif // CRT_HAS_FLOATING_POINT
 #endif // INT_TYPES_H

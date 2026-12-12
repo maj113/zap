@@ -36,8 +36,6 @@ protected:
   MCAssembler *Asm = nullptr;
   /// List of declared file names
   SmallVector<std::pair<std::string, size_t>, 0> FileNames;
-  // XCOFF specific: Optional compiler version.
-  std::string CompilerVersion;
   std::vector<const MCSymbol *> AddrsigSyms;
   bool EmitAddrsigSection = false;
   bool SubsectionsViaSymbols = false;
@@ -99,9 +97,6 @@ public:
     return FileNames;
   }
   void addFileName(StringRef FileName);
-  void setCompilerVersion(StringRef CompilerVers) {
-    CompilerVersion = CompilerVers;
-  }
 
   /// Tell the object writer to emit an address-significance table during
   /// writeObject(). If this function is not called, all symbols are treated as

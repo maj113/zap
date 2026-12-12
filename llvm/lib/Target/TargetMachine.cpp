@@ -28,11 +28,6 @@
 #include "llvm/Target/TargetLoweringObjectFile.h"
 using namespace llvm;
 
-cl::opt<bool> llvm::NoKernelInfoEndLTO(
-    "no-kernel-info-end-lto",
-    cl::desc("remove the kernel-info pass at the end of the full LTO pipeline"),
-    cl::init(false), cl::Hidden);
-
 //---------------------------------------------------------------------------
 // TargetMachine Class
 //
@@ -49,14 +44,11 @@ static bool isExceptionModelSupportedByDefault(const Triple &TT,
   case ExceptionHandling::WinEH:
     return TT.isOSBinFormatCOFF();
   case ExceptionHandling::ARM:
-    return (TT.isARM() || TT.isThumb()) && TT.isOSBinFormatELF();
   case ExceptionHandling::AIX:
-    return TT.isOSBinFormatXCOFF();
   case ExceptionHandling::ZOS:
-    return TT.isOSBinFormatGOFF();
   case ExceptionHandling::Wasm:
   case ExceptionHandling::Emscripten:
-    return TT.isWasm();
+    return false;
   case ExceptionHandling::None:
   case ExceptionHandling::Default:
     break;
@@ -291,17 +283,13 @@ bool TargetMachine::shouldAssumeDSOLocal(const GlobalValue *GV) const {
     return true;
   }
 
-  if (TT.isOSBinFormatGOFF())
-    return true;
-
   if (TT.isOSBinFormatMachO()) {
     if (RM == Reloc::Static)
       return true;
     return GV->isStrongDefinitionForLinker();
   }
 
-  assert(TT.isOSBinFormatELF() || TT.isOSBinFormatWasm() ||
-         TT.isOSBinFormatXCOFF());
+  assert(TT.isOSBinFormatELF());
   return false;
 }
 

@@ -201,8 +201,8 @@ Each slice's report lists its retained files with reasons; the summaries:
 | `llvm/lib/{CodeGen,CodeGenTypes,MC,DebugInfo}` | ZapCodegen | SelectionDAG/FastISel, the schedulers, Greedy and Fast RA, the integrated assembler and object writers, DWARF and CodeView, the fork's IPRA/outliner/prolog features. GlobalISel, MIR, MCA, disassemblers, pipelining, GSYM, LogicalView, Symbolize and PDB DIA are gone. | `android/ZapCodegen.md` |
 | `llvm/lib/{Target/X86,Target/AArch64,TargetParser,Object}` | ZapTargets | The two targets, triples and CPU tables, object reading for the linker and LTO (COFF, ELF, Mach-O). | `android/ZapTargets.md` |
 | `clang` | ZapClang | The C and C++ frontend (with PCH/modules via Serialization) and the clang driver. Tools, StaticAnalyzer, Tooling, Format, Index, Interpreter, CIR, ASTMatchers and the other libraries are gone. | `android/ZapClang.md` |
-| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW and the other ELF targets are gone. | `android/ZapLld.md` |
-| `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants); the PGO instrumentation runtime. | `android/ZapLld.md` |
+| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x64 and ARM64/ARM64EC/ARM64X PE with PDB output, x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW, i386/ARMNT PE, 32-bit Mach-O and the other ELF targets are gone. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
+| `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants) on Windows, Linux, Android and Darwin; the PGO instrumentation runtime, which includes LLVM's `InstrProfData.inc`. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
 
 ## Removed (by category)
 
@@ -277,22 +277,23 @@ Counts are over the retained production sources (llvm/lib, llvm/include, clang/l
 Headers, clang/include, lld, llvm/tools, clang/tools: 4,022 files). Raw numbers:
 `android/ZapCore-blockers-raw.txt`; script: `android/zapcore_blockers.py`.
 
-### Windows imports outside ntdll/kernel32/kernelbase
+### Windows imports outside ntdll/kernel32/kernelbase (resolved, ZapImports)
 
-`llvm/lib/Support/CMakeLists.txt` links `psapi shell32 ole32 uuid advapi32 ws2_32 ntdll` and
-delay-loads shell32 and ole32; `#pragma comment(lib)` adds advapi32, ole32, psapi, shell32. Callers:
+Zap's Windows executables import only ntdll.dll and kernel32.dll, and every tool's process loads
+only its image, ntdll, kernel32 and kernelbase (was 15 to 35 DLLs). `utils/zap/build.py` checks
+both at every build: `audit_imports.py` (import and delay-load directories) and `check_loads.py`
+(cdb ModLoad lines for clang COFF/ELF/AArch64-ELF compiles, lld-link, ld.lld, ld64.lld when
+installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`.
 
-| DLL | API | Where | Replacement direction |
-|---|---|---|---|
-| advapi32 | `CryptAcquireContextW`, `CryptGenRandom` | Support `RandomNumberGenerator.cpp`, `Windows/Process.inc` (`getRandomNumbers`), `Windows/Path.inc` (temporary file names) | A local generator seeded from `rdrand`/`rdseed` or the high-resolution counter; `BCryptGenRandom` would add bcrypt.dll. |
-| advapi32 | `RegOpenKeyExW`, `RegQueryValueExW`, `RegGetValueW` | `TargetParser/Host.cpp` (CPU name on Windows/ARM64), `WindowsDriver/MSVCPaths.cpp` (VS/SDK lookup), `Support/Windows/Signals.inc` (LocalDumps key) | `NtOpenKey`/`NtQueryValueKey` (ntdll). |
-| advapi32 | `OpenProcessToken` | `Support/Windows/Memory.inc` (large pages), `Support/rpmalloc` | `NtOpenProcessToken` (ntdll) or drop large pages. |
-| shell32 | `SHGetKnownFolderPath`, `SHFileOperationW` | `Support/Windows/Path.inc` (`home_directory`, `user_config_directory`, recursive remove) | Environment (`USERPROFILE`, `LOCALAPPDATA`) from the PEB; own recursive delete. |
-| ole32 + uuid | `CoInitializeEx`, `CoCreateInstance`, `CoTaskMemFree` | `Support/Windows/COM.inc`, `Support/Windows/Path.inc`, `WindowsDriver/MSVCPaths.cpp` (Visual Studio Setup Configuration COM API, `<comdef.h>`) | Read the VS instance JSON under `%ProgramData%\Microsoft\VisualStudio\Packages\_Instances` directly; no COM. |
-| version | `GetFileVersionInfoW`, `VerQueryValueW` | `clang/lib/Driver/ToolChains/MSVC.cpp` (cl.exe version probe) | Parse the PE resource directly, or require `-fms-compatibility-version`. |
-| psapi | `GetProcessMemoryInfo`, `EnumProcessModules` | `Support/Windows/Program.inc` (child peak memory), `Windows/DynamicLibrary.inc` | `NtQueryInformationProcess`; DynamicLibrary's last user is X86's load-value-injection hardening plugin hook. |
-| dbghelp | `SymInitialize`, `StackWalk64`, `MiniDumpWriteDump` (LoadLibrary at crash time) | `Support/Windows/Signals.inc` (stack traces, minidumps) | Drop symbolized crash traces from production; print raw addresses. |
-| ws2_32 | `WSA*` error codes only | `Support/ErrorHandling.cpp` (errno mapping) | Constants only; drop the import. |
+| DLL | Was | Now |
+|---|---|---|
+| advapi32 (+ sechost, rpcrt4, bcryptprimitives; cryptbase, cryptsp, rsaenh) | `CryptGenRandom` (temporary names, build ids), registry (`Host.cpp`, `MSVCPaths.cpp`, WER LocalDumps), `OpenProcessToken` (large pages in `Memory.inc`, rpmalloc) | A SplitMix64 counter seeded from the performance counter; the registry through `NtOpenKey`/`NtEnumerateKey`/`NtQueryValueKey` (`sys::windows::openRegistryKey`...); large-page requests ignored as on Unix (no caller asks). |
+| ole32, combase, clbcatq, oleaut32, the VS Setup DLL | Visual Studio Setup Configuration COM API, `_bstr_t` | `%ProgramData%\Microsoft\VisualStudio\Packages\_Instances\*\state.json` (newest `installationVersion`). |
+| shell32 and its tail | `SHGetKnownFolderPath`, `IFileOperation` | `USERPROFILE`/`LOCALAPPDATA`; `fs::remove_directories` deleted (no caller). |
+| version | cl.exe's `GetFileVersionInfoW` | The PE version resource read from the file. |
+| dbghelp, dbgcore | Loaded at start for crash traces and minidumps | Raw frames (address, module+offset) via `RtlVirtualUnwind` and a return-address scan; no minidump, no llvm-symbolizer. |
+| kernel.appcore | The UCRT's app-model policy queries in `_beginthreadex` and `exit()` | `CreateThread` for `llvm::thread` (Parallel too); `_cexit()` + `ExitProcess` in `Process::Exit`, which the tool mains end with. |
+| psapi, ws2_32 | Link only | Not linked (kernel32's K32 functions; WSA constants). |
 
 ### CRT and C++ runtime
 
@@ -433,7 +434,10 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
 
 ### ZapLld
 
-- PDB writing (about 15% of the COFF port): keep or drop; COFF i386 and ARMNT; the unreachable
-  Mach-O ILP32 paths; default-only TargetInfo hooks; the constant library-mode flags in
-  ErrorHandler; ObjC category merging; GNU plugin-option compatibility; OS `#ifdef` remnants in the
-  retained builtins and profile runtime; `InstrProfData.inc` kept in sync with LLVM's copy.
+- Done in pass 2 (`android/ZapLld-p2.md`): COFF i386, ARMNT and MIPS; Mach-O ILP32; default-only
+  ELF TargetInfo hooks; library mode (exitEarly, disableOutput, cleanup callbacks); ObjC category
+  merging; GNU plugin and collect2 options; other-OS/architecture branches in builtins and profile;
+  one `InstrProfData.inc` (LLVM's).
+- PDB writing stays: it runs only with `/DEBUG`, costs about 207 KB of the 44.7 MB `lld.exe`
+  (`PDB.cpp`, `DebugTypes.cpp`, DebugInfoPDB, DebugInfoMSF), and a Windows C/C++ toolchain needs
+  it for debugging; the reference app's links do not pass `/DEBUG`.

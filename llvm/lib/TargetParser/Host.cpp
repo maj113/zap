@@ -13,6 +13,7 @@
 #include "llvm/TargetParser/Host.h"
 #include "llvm/ADT/Bitfields.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
@@ -49,8 +50,6 @@
 #include <cpuid.h>
 #endif
 #endif
-
-#define DEBUG_TYPE "host-detection"
 
 //===----------------------------------------------------------------------===//
 //
@@ -1313,59 +1312,46 @@ StringRef sys::getHostCPUName() {
 #elif defined(_M_ARM64) || defined(_M_ARM64EC)
 
 StringRef sys::getHostCPUName() {
-  constexpr char CentralProcessorKeyName[] =
-      "HARDWARE\\DESCRIPTION\\System\\CentralProcessor";
-  // Sub keys names are simple numbers ("0", "1", etc.) so 10 chars should be
-  // enough for the slash and name.
-  constexpr size_t SubKeyNameMaxSize = ARRAYSIZE(CentralProcessorKeyName) + 10;
-
+  // The registry through ntdll (advapi32 would load four more DLLs).
+  using llvm::ScopedRegHandle;
   SmallVector<uint64_t> Values;
   uint64_t PrimaryCpuInfo;
-  char PrimaryPartKeyName[SubKeyNameMaxSize];
-  DWORD PrimaryPartKeyNameSize = 0;
-  HKEY CentralProcessorKey;
-  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, CentralProcessorKeyName, 0, KEY_READ,
-                    &CentralProcessorKey) == ERROR_SUCCESS) {
-    for (unsigned Index = 0; Index < UINT32_MAX; ++Index) {
-      char SubKeyName[SubKeyNameMaxSize];
-      DWORD SubKeySize = SubKeyNameMaxSize;
-      HKEY SubKey;
-      if ((RegEnumKeyExA(CentralProcessorKey, Index, SubKeyName, &SubKeySize,
-                         nullptr, nullptr, nullptr,
-                         nullptr) == ERROR_SUCCESS) &&
-          (RegOpenKeyExA(CentralProcessorKey, SubKeyName, 0, KEY_READ,
-                         &SubKey) == ERROR_SUCCESS)) {
-        // The "CP 4000" registry key contains a cached copy of the MIDR_EL1
-        // register.
-        uint64_t RegValue;
-        DWORD ActualType;
-        DWORD RegValueSize = sizeof(RegValue);
-        if ((RegQueryValueExA(SubKey, "CP 4000", nullptr, &ActualType,
-                              (PBYTE)&RegValue,
-                              &RegValueSize) == ERROR_SUCCESS) &&
-            (ActualType == REG_QWORD) && RegValueSize == sizeof(RegValue)) {
-          // Assume that the part with the "highest" reg key name is the primary
-          // part (to match the way that Linux's cpuinfo is written). Win32
-          // makes no guarantees about the order of sub keys, so we have to
-          // compare the names.
-          if (PrimaryPartKeyNameSize < SubKeySize ||
-              (PrimaryPartKeyNameSize == SubKeySize &&
-               ::memcmp(SubKeyName, PrimaryPartKeyName, SubKeySize) > 0)) {
-            PrimaryCpuInfo = RegValue;
-            ::memcpy(PrimaryPartKeyName, SubKeyName, SubKeySize + 1);
-            PrimaryPartKeyNameSize = SubKeySize;
-          }
-          if (!llvm::is_contained(Values, RegValue)) {
-            Values.push_back(RegValue);
-          }
-        }
-        RegCloseKey(SubKey);
-      } else {
-        // No more sub keys.
-        break;
+  SmallString<16> PrimaryPartKeyName;
+  ScopedRegHandle CentralProcessorKey(sys::windows::openRegistryKey(
+      nullptr,
+      "\\Registry\\Machine\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor"));
+  SmallString<16> SubKeyName;
+  for (unsigned Index = 0;
+       CentralProcessorKey && sys::windows::enumerateRegistryKey(
+                                  CentralProcessorKey, Index, SubKeyName);
+       ++Index) {
+    ScopedRegHandle SubKey(
+        sys::windows::openRegistryKey(CentralProcessorKey, SubKeyName));
+    if (!SubKey)
+      break;
+    // The "CP 4000" registry key contains a cached copy of the MIDR_EL1
+    // register.
+    DWORD ActualType;
+    SmallVector<char, 8> Data;
+    if (sys::windows::queryRegistryValue(SubKey, "CP 4000", ActualType,
+                                         Data) &&
+        ActualType == REG_QWORD && Data.size() == sizeof(uint64_t)) {
+      uint64_t RegValue;
+      ::memcpy(&RegValue, Data.data(), sizeof(RegValue));
+      // Assume that the part with the "highest" reg key name is the primary
+      // part (to match the way that Linux's cpuinfo is written). Win32
+      // makes no guarantees about the order of sub keys, so we have to
+      // compare the names.
+      if (PrimaryPartKeyName.size() < SubKeyName.size() ||
+          (PrimaryPartKeyName.size() == SubKeyName.size() &&
+           StringRef(SubKeyName) > StringRef(PrimaryPartKeyName))) {
+        PrimaryCpuInfo = RegValue;
+        PrimaryPartKeyName = SubKeyName;
+      }
+      if (!llvm::is_contained(Values, RegValue)) {
+        Values.push_back(RegValue);
       }
     }
-    RegCloseKey(CentralProcessorKey);
   }
 
   if (Values.empty()) {

@@ -14,7 +14,6 @@
 
 #include "X86.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -25,13 +24,6 @@
 #include "llvm/IR/Module.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-wineh-unwindv2"
-
-STATISTIC(MeetsUnwindV2Criteria,
-          "Number of functions that meet Unwind v2 criteria");
-STATISTIC(FailsUnwindV2Criteria,
-          "Number of functions that fail Unwind v2 criteria");
 
 namespace {
 
@@ -68,7 +60,6 @@ std::nullopt_t rejectCurrentFunctionInternalError(const MachineFunction &MF,
                              "generated incompatible code in function '" +
                              MF.getName() + "': " + Reason);
 
-  FailsUnwindV2Criteria++;
   return std::nullopt;
 }
 
@@ -355,11 +346,8 @@ runAnalysisOnFuncOrFunclet(MachineFunction &MF, MachineFunction::iterator &Iter,
 }
 
 bool runX86WinEHUnwindV2(MachineFunction &MF) {
-  const X86Options &CLOpts = MF.getSubtarget<X86Subtarget>().getCLOpts();
-  std::optional<unsigned> ForceMode = CLOpts.wineh_unwindv2_force_mode;
   WinX64EHUnwindMode Mode =
-      ForceMode ? static_cast<WinX64EHUnwindMode>(*ForceMode)
-                : MF.getFunction().getParent()->getWinX64EHUnwindMode();
+      MF.getFunction().getParent()->getWinX64EHUnwindMode();
 
   // Only act on V2 modes; V1 = disabled, V3 handled by the V3 pass.
   if (Mode != WinX64EHUnwindMode::V2BestEffort &&
@@ -386,8 +374,6 @@ bool runX86WinEHUnwindV2(MachineFunction &MF) {
   if (FrameInfos.empty())
     return false;
 
-  MeetsUnwindV2Criteria++;
-
   const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
   for (auto &FI : FrameInfos) {
     // Walk the list of epilogs backwards and add new SEH pseudo instructions:
@@ -405,8 +391,8 @@ bool runX86WinEHUnwindV2(MachineFunction &MF) {
           .setMIFlag(MachineInstr::FrameDestroy);
 
       if ((LastUnwindInfoEndPosition - Info.ApproximateInstructionPosition >=
-           CLOpts.wineh_unwindv2_instruction_count_threshold) ||
-          (UnwindCodeCount >= CLOpts.wineh_unwindv2_unwind_codes_threshold)) {
+           600) ||
+          (UnwindCodeCount >= UINT8_MAX)) {
         BuildMI(MBB, MBB.begin(), DL,
                 TII->get(X86::SEH_SplitChainedAtEndOfBlock))
             .setMIFlag(MachineInstr::FrameDestroy);

@@ -100,13 +100,6 @@ llvm::raw_fd_ostream Ctx::openAuxiliaryFile(llvm::StringRef filename,
   using namespace llvm::sys::fs;
   OpenFlags flags =
       auxiliaryFiles.insert(filename).second ? OF_None : OF_Append;
-  if (e.disableOutput && filename == "-") {
-#ifdef _WIN32
-    filename = "NUL";
-#else
-    filename = "/dev/null";
-#endif
-  }
   return {filename, ec, flags};
 }
 
@@ -125,12 +118,12 @@ static void initContext(Ctx &ctx, LinkerScript &script, StringRef arg0) {
 namespace lld {
 namespace elf {
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
-          llvm::raw_ostream &stderrOS, bool exitEarly, bool disableOutput) {
-  // This driver-specific context will be freed later by unsafeLldMain().
+          llvm::raw_ostream &stderrOS) {
+  // The context is never freed: the process exits through exitLld().
   auto *context = new Ctx;
   Ctx &ctx = *context;
   LinkerScript script(ctx);
-  ctx.e.initialize(stdoutOS, stderrOS, exitEarly, disableOutput);
+  ctx.e.initialize(stdoutOS, stderrOS);
   initContext(ctx, script, args[0]);
 
   ctx.driver.linkerMain(args);
@@ -1576,17 +1569,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
     parseClangOption(ctx, std::string("-") + arg->getValue(),
                      arg->getSpelling());
 
-  // GCC collect2 passes -plugin-opt=path/to/lto-wrapper with an absolute or
-  // relative path. Just ignore. If not ended with "lto-wrapper" (or
-  // "lto-wrapper.exe" for GCC cross-compiled for Windows), consider it an
-  // unsupported LLVMgold.so option and error.
-  for (opt::Arg *arg : args.filtered(OPT_plugin_opt_eq)) {
-    StringRef v(arg->getValue());
-    if (!v.ends_with("lto-wrapper") && !v.ends_with("lto-wrapper.exe"))
-      ErrAlways(ctx) << arg->getSpelling() << ": unknown plugin option '"
-                     << arg->getValue() << "'";
-  }
-
   // Parse -mllvm options.
   for (const auto *arg : args.filtered(OPT_mllvm))
     parseClangOption(ctx, arg->getValue(), arg->getSpelling());
@@ -1729,7 +1711,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 // of these values.
 static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ELFKind k = ctx.arg.ekind;
-  uint16_t m = ctx.arg.emachine;
 
   ctx.arg.copyRelocs = (ctx.arg.relocatable || ctx.arg.emitRelocs);
   ctx.arg.is64 = (k == ELF64LEKind || k == ELF64BEKind);
@@ -2862,8 +2843,7 @@ template <class ELFT>
 static void linkDynamicDebug(Ctx &ctx, ArrayRef<WrappedSymbol> wrapped) {
   Ctx dctx;
   LinkerScript script(dctx);
-  dctx.e.initialize(ctx.e.outs(), ctx.e.errs(), ctx.e.exitEarly,
-                    ctx.e.disableOutput);
+  dctx.e.initialize(ctx.e.outs(), ctx.e.errs());
   initContext(dctx, script, ctx.arg.progName);
   dctx.inDynDbgLink = true;
   dctx.dynDbgRelocatable = !ctx.arg.relocatable;

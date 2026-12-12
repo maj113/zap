@@ -40,7 +40,6 @@ namespace llvm {
 class APInt;
 class MCAsmBackend;
 class MCAssembler;
-class MCLFIRewriter;
 class MCContext;
 class MCExpr;
 class MCInst;
@@ -217,8 +216,6 @@ protected:
   /// Returns true if the .cv_loc directive is in the right section.
   bool checkCVLocSection(unsigned FuncId, SMLoc Loc);
 
-  std::unique_ptr<MCLFIRewriter> LFIRewriter;
-
 public:
   MCStreamer(const MCStreamer &) = delete;
   MCStreamer &operator=(const MCStreamer &) = delete;
@@ -235,10 +232,6 @@ public:
   SMLoc getStartTokLoc() const {
     return StartTokLocPtr ? *StartTokLocPtr : SMLoc();
   }
-
-  void setLFIRewriter(std::unique_ptr<MCLFIRewriter> Rewriter);
-
-  MCLFIRewriter *getLFIRewriter() { return LFIRewriter.get(); }
 
   /// State management
   ///
@@ -754,10 +747,6 @@ public:
   /// Switch to a new logical file.  This is used to implement the '.file
   /// "foo.c"' assembler directive.
   virtual void emitFileDirective(StringRef Filename);
-
-  /// Emit ".file assembler diretive with additioal info.
-  virtual void emitFileDirective(StringRef Filename, StringRef CompilerVersion,
-                                 StringRef TimeStamp, StringRef Description);
 
   /// Emit the "identifiers" directive.  This implements the
   /// '.ident "version foo"' assembler directive.

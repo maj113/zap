@@ -272,7 +272,7 @@ private:
 };
 
 // This symbol is used for linker-synthesized symbols like __ImageBase and
-// __safe_se_handler_table.
+// __guard_fids_table.
 class DefinedSynthetic : public Defined {
 public:
   explicit DefinedSynthetic(StringRef name, Chunk *c, uint32_t offset = 0)
@@ -283,7 +283,7 @@ public:
   }
 
   // A null chunk indicates that this is __ImageBase. Otherwise, this is some
-  // other synthesized chunk, like SEHTableChunk.
+  // other synthesized chunk, like the /guard:cf function table.
   uint32_t getRVA() { return c ? c->getRVA() + offset : 0; }
   Chunk *getChunk() { return c; }
 

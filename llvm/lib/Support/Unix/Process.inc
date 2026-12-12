@@ -430,3 +430,5 @@ unsigned llvm::sys::Process::GetRandomNumber() {
 }
 
 [[noreturn]] void Process::ExitNoCleanup(int RetCode) { _Exit(RetCode); }
+
+[[noreturn]] static void exitWithCleanup(int RetCode) { ::exit(RetCode); }

@@ -89,23 +89,17 @@ enum class ErrorTag { LibNotFound, SymbolNotFound };
 
 class ErrorHandler {
 public:
-  ~ErrorHandler();
-
-  void initialize(llvm::raw_ostream &stdoutOS, llvm::raw_ostream &stderrOS,
-                  bool exitEarly, bool disableOutput);
+  void initialize(llvm::raw_ostream &stdoutOS, llvm::raw_ostream &stderrOS);
 
   uint64_t errorCount = 0;
   uint64_t errorLimit = 20;
   StringRef errorLimitExceededMsg = "too many errors emitted, stopping now";
   StringRef errorHandlingScript;
   StringRef logName = "lld";
-  bool exitEarly = true;
   bool fatalWarnings = false;
   bool suppressWarnings = false;
   bool verbose = false;
   bool vsDiagnostics = false;
-  bool disableOutput = false;
-  std::function<void()> cleanupCallback;
 
   void error(const Twine &msg);
   void error(const Twine &msg, ErrorTag tag, ArrayRef<StringRef> args);

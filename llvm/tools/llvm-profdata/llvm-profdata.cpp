@@ -27,6 +27,7 @@
 #include "llvm/Support/LineIterator.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/ThreadPool.h"
 #include "llvm/Support/Threading.h"
@@ -1347,8 +1348,7 @@ static Error order_main() {
   return Error::success();
 }
 
-int main(int argc, const char *argv[]) {
-  InitLLVM X(argc, argv);
+static int profdataMain(int argc, const char *argv[]) {
   StringRef ProgName(sys::path::filename(argv[0]));
 
   if (argc < 2) {
@@ -1375,4 +1375,14 @@ int main(int argc, const char *argv[]) {
   errs() << ProgName
          << ": Unknown command. Run llvm-profdata --help for usage.\n";
   return 1;
+}
+
+int main(int argc, const char *argv[]) {
+  int Result;
+  {
+    InitLLVM X(argc, argv);
+    Result = profdataMain(argc, argv);
+  }
+  // Not a return: on Windows, the CRT's exit loads kernel.appcore.dll.
+  sys::Process::Exit(Result);
 }

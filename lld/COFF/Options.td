@@ -225,13 +225,10 @@ defm integritycheck : B<"integritycheck",
                         "Set FORCE_INTEGRITY bit in PE header",
                         "No effect (default)">;
 defm largeaddressaware : B<"largeaddressaware",
-                           "Enable large addresses (default on 64-bit)",
-                           "Disable large addresses (default on 32-bit)">;
+                           "Enable large addresses (default)",
+                           "Disable large addresses">;
 defm nxcompat : B<"nxcompat", "Enable data execution prevention (default)",
                   "Disable data execution provention">;
-defm safeseh : B<"safeseh",
-                 "Produce an image with Safe Exception Handler (only for x86)",
-                 "Don't produce an image with Safe Exception Handler">;
 defm tsaware  : B<"tsaware",
                   "Create Terminal Server aware executable (default)",
                   "Create non-Terminal Server aware executable">;
@@ -250,7 +247,6 @@ defm demangle : B<"demangle",
 def include_optional : Joined<["/", "-", "/?", "-?"], "includeoptional:">,
     HelpText<"Add symbol as undefined, but allow it to remain undefined">;
 def lldemit : P<"lldemit", "Specify output type">;
-def noseh : F<"noseh">;
 def pdb_source_path : P<"pdbsourcepath",
     "Base path used to make relative source file path absolute in PDB">;
 def rsp_quoting : Joined<["--"], "rsp-quoting=">,
@@ -333,6 +329,8 @@ defm emittoolversioninfo: B<
 def nocoffgrpinfo: F<"nocoffgrpinfo">;
 def noexp : F<"noexp">;
 def novcfeature: F<"novcfeature">;
+def noseh : F<"noseh">;
+defm safeseh : B_priv<"safeseh">;
 
 def delay : P_priv<"delay">;
 def errorreport : P_priv<"errorreport">;

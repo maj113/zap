@@ -15,7 +15,6 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCExpr.h"
-#include "llvm/MC/MCLFIRewriter.h"
 #include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSFrame.h"
@@ -413,9 +412,6 @@ bool MCObjectStreamer::mayHaveInstructions(MCSection &Sec) const {
 
 void MCObjectStreamer::emitInstruction(const MCInst &Inst,
                                        const MCSubtargetInfo &STI) {
-  if (LFIRewriter && LFIRewriter->rewriteInst(Inst, *this, STI))
-    return;
-
   MCStreamer::emitInstruction(Inst, STI);
 
   MCSection *Sec = getCurrentSectionOnly();
@@ -791,18 +787,6 @@ void MCObjectStreamer::emitNops(int64_t NumBytes, int64_t ControlledNopLength,
 void MCObjectStreamer::emitFileDirective(StringRef Filename) {
   MCAssembler &Asm = getAssembler();
   Asm.getWriter().addFileName(Filename);
-}
-
-void MCObjectStreamer::emitFileDirective(StringRef Filename,
-                                         StringRef CompilerVersion,
-                                         StringRef TimeStamp,
-                                         StringRef Description) {
-  MCObjectWriter &W = getAssembler().getWriter();
-  W.addFileName(Filename);
-  if (CompilerVersion.size())
-    W.setCompilerVersion(CompilerVersion);
-  // TODO: add TimeStamp and Description to .file symbol table entry
-  // with the integrated assembler.
 }
 
 void MCObjectStreamer::emitAddrsig() {

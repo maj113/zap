@@ -44,10 +44,7 @@ LLVM_ABI Expected<std::string> computeArchiveRelativePath(StringRef From,
 
 enum class SymtabWritingMode {
   NoSymtab,     // Do not write symbol table.
-  NormalSymtab, // Write symbol table. For the Big Archive format, write both
-                // 32-bit and 64-bit symbol tables.
-  BigArchive32, // Only write the 32-bit symbol table.
-  BigArchive64  // Only write the 64-bit symbol table.
+  NormalSymtab  // Write symbol table.
 };
 
 LLVM_ABI void warnToStderr(Error Err);

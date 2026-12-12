@@ -16,7 +16,6 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <chrono>
-#include <random>
 
 namespace llvm {
 
@@ -57,7 +56,6 @@ private:
   duration MinWait;
   duration MaxWait;
   time_point EndTime;
-  std::random_device RandDev;
   int64_t CurrentMultiplier = 1;
 };
 

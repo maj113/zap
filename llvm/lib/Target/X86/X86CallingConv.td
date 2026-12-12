@@ -1086,8 +1086,8 @@ def CC_X86_32 : CallingConv<[
 // llvm-pe: the internal call contract of x86-64 Windows (X86::InternalCC,
 // given by X86InternalCallContract to functions only ever called directly from
 // their module). No shadow space, independent integer and vector argument
-// counters as on SysV, and as many argument registers as the callee-saved set
-// chosen by -x86-internal-cc-csr leaves free. Byval, x87 and fp128 arguments
+// counters as on SysV, and as many argument registers as the Win64
+// callee-saved set leaves free. Byval, x87 and fp128 arguments
 // go by pointer as on Win64; the pass rejects every other special attribute.
 class CC_X86_Win64_Internal_Base<list<Register> GPR8, list<Register> GPR16,
                                  list<Register> GPR32, list<Register> GPR64,
@@ -1125,29 +1125,17 @@ class CC_X86_Win64_Internal_Base<list<Register> GPR8, list<Register> GPR16,
 ]>;
 
 // RSI, RDI and XMM6-15 callee-saved (the Win64 set): six of each.
-def CC_X86_Win64_Internal6 : CC_X86_Win64_Internal_Base<
+def CC_X86_Win64_Internal : CC_X86_Win64_Internal_Base<
   [CL, DL, R8B, R9B, R10B, R11B], [CX, DX, R8W, R9W, R10W, R11W],
   [ECX, EDX, R8D, R9D, R10D, R11D], [RCX, RDX, R8, R9, R10, R11],
   [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5], [YMM0, YMM1, YMM2, YMM3, YMM4, YMM5]>;
-
-// RSI and RDI scratch (the SysV general-purpose set): eight of each.
-def CC_X86_Win64_Internal8 : CC_X86_Win64_Internal_Base<
-  [CL, DL, R8B, R9B, R10B, R11B, SIL, DIL],
-  [CX, DX, R8W, R9W, R10W, R11W, SI, DI],
-  [ECX, EDX, R8D, R9D, R10D, R11D, ESI, EDI],
-  [RCX, RDX, R8, R9, R10, R11, RSI, RDI],
-  [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7],
-  [YMM0, YMM1, YMM2, YMM3, YMM4, YMM5, YMM6, YMM7]>;
 
 // This is the root argument convention for the X86-64 backend.
 def CC_X86_64 : CallingConv<[
   CCIfCC<"CallingConv::GHC", CCDelegateTo<CC_X86_64_GHC>>,
   CCIfCC<"CallingConv::HiPE", CCDelegateTo<CC_X86_64_HiPE>>,
   CCIfCC<"CallingConv::AnyReg", CCDelegateTo<CC_X86_64_AnyReg>>,
-  CCIfCC<"X86::InternalCC",
-    CCIf<"X86::internalCCPreservesWin64Set()",
-         CCDelegateTo<CC_X86_Win64_Internal6>>>,
-  CCIfCC<"X86::InternalCC", CCDelegateTo<CC_X86_Win64_Internal8>>,
+  CCIfCC<"X86::InternalCC", CCDelegateTo<CC_X86_Win64_Internal>>,
   CCIfCC<"CallingConv::Win64", CCDelegateTo<CC_X86_Win64_C>>,
   CCIfCC<"CallingConv::X86_64_SysV", CCDelegateTo<CC_X86_64_C>>,
   CCIfCC<"CallingConv::X86_VectorCall", CCDelegateTo<CC_X86_Win64_VectorCall>>,

@@ -40,7 +40,7 @@ namespace lld {
 #define LLD_DRIVER(name)                                                       \
   namespace name {                                                             \
   bool link(llvm::ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,    \
-            llvm::raw_ostream &stderrOS, bool exitEarly, bool disableOutput);  \
+            llvm::raw_ostream &stderrOS);                                      \
   }
 LLD_DRIVER(coff)
 LLD_DRIVER(elf)
@@ -115,16 +115,13 @@ int lld_main(int argc, char **argv, const llvm::ToolContext &) {
   // Each driver exits through exitLld() without running destructors.
   switch (parseFlavor(argsV)) {
   case Gnu:
-    ok = elf::link(argsV, llvm::outs(), llvm::errs(), /*exitEarly=*/true,
-                   /*disableOutput=*/false);
+    ok = elf::link(argsV, llvm::outs(), llvm::errs());
     break;
   case WinLink:
-    ok = coff::link(argsV, llvm::outs(), llvm::errs(), /*exitEarly=*/true,
-                    /*disableOutput=*/false);
+    ok = coff::link(argsV, llvm::outs(), llvm::errs());
     break;
   case Darwin:
-    ok = macho::link(argsV, llvm::outs(), llvm::errs(), /*exitEarly=*/true,
-                     /*disableOutput=*/false);
+    ok = macho::link(argsV, llvm::outs(), llvm::errs());
     break;
   case Invalid:
     break;

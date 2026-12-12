@@ -252,7 +252,6 @@
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -263,8 +262,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "frame-info"
 
 int64_t
 AArch64FrameLowering::getArgumentStackToRestore(MachineFunction &MF,
@@ -393,8 +390,6 @@ bool AArch64FrameLowering::homogeneousPrologEpilog(
       MF.getSubtarget<AArch64Subtarget>().getCLOpts();
   if (!BackendOpts.HomogeneousPrologEpilog)
     return false;
-  if (CLOpts.redzone)
-    return false;
 
   // TODO: Window is supported yet.
   if (isTargetWindows(MF))
@@ -519,34 +514,6 @@ AArch64FrameLowering::getFixedObjectSize(const MachineFunction &MF,
     }
     return alignTo(FixedObjectSize, 16);
   }
-}
-
-bool AArch64FrameLowering::canUseRedZone(const MachineFunction &MF) const {
-  if (!MF.getSubtarget<AArch64Subtarget>().getCLOpts().redzone)
-    return false;
-
-  // Don't use the red zone if the function explicitly asks us not to.
-  // This is typically used for kernel code.
-  const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
-  const unsigned RedZoneSize =
-      Subtarget.getTargetLowering()->getRedZoneSize(MF.getFunction());
-  if (!RedZoneSize)
-    return false;
-
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
-  uint64_t NumBytes = AFI->getLocalStackSize();
-
-  // If neither NEON or SVE are available, a COPY from one Q-reg to
-  // another requires a spill -> reload sequence. We can do that
-  // using a pre-decrementing store/post-decrementing load, but
-  // if we do so, we can't use the Red Zone.
-  bool LowerQRegCopyThroughMem = Subtarget.hasFPARMv8() &&
-                                 !Subtarget.isNeonAvailable() &&
-                                 !Subtarget.hasSVE();
-
-  return !(MFI.hasCalls() || hasFP(MF) || NumBytes > RedZoneSize ||
-           AFI->hasSVEStackSize() || LowerQRegCopyThroughMem);
 }
 
 /// hasFPImpl - Return true if the specified function should have a dedicated
@@ -1562,11 +1529,6 @@ StackOffset AArch64FrameLowering::resolveFrameOffsetReference(
     assert(!MFI.hasVarSizedObjects() &&
            "Can't use SP when we have var sized objects.");
     FrameReg = AArch64::SP;
-    // If we're using the red zone for this function, the SP won't actually
-    // be adjusted, so the offsets will be negative. They're also all
-    // within range of the signed 9-bit immediate instructions.
-    if (canUseRedZone(MF))
-      Offset -= AFI->getLocalStackSize();
   }
 
   return StackOffset::getFixed(Offset) + SVEAreaOffset;
@@ -1717,15 +1679,6 @@ struct RegGroupInfo {
            (Reg2 - AArch64::Z0);
   }
 
-  void dump(const TargetRegisterInfo *TRI) const {
-    dbgs() << "(";
-    interleaveComma(getRegisters(), dbgs(),
-                    [&](Register Reg) { dbgs() << printReg(Reg, TRI); });
-    dbgs() << ") -> fi#(";
-    interleaveComma(getFrameIndexes(), dbgs(),
-                    [&](int FrameIdx) { dbgs() << FrameIdx; });
-    dbgs() << ")\n";
-  }
 };
 
 } // end anonymous namespace
@@ -1743,9 +1696,6 @@ MCRegister findFreePredicateReg(BitVector &SavedRegs) {
 // The multivector LD/ST are available only for SME or SVE2p1 targets
 bool enableMultiVectorSpillFill(const AArch64Subtarget &Subtarget,
                                 MachineFunction &MF) {
-  if (Subtarget.getCLOpts().disable_multivector_spill_fill)
-    return false;
-
   SMEAttrs FuncAttrs = MF.getInfo<AArch64FunctionInfo>()->getSMEFnAttrs();
   bool IsLocallyStreaming =
       FuncAttrs.hasStreamingBody() && !FuncAttrs.hasStreamingInterface();
@@ -2213,9 +2163,6 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
       }
     }
 
-    LLVM_DEBUG(dbgs() << "CSR spill: ");
-    LLVM_DEBUG(RGI.dump(TRI));
-
     assert((!isTargetWindows(MF) ||
             !(Reg1 == AArch64::LR && Reg2 == AArch64::FP)) &&
            "Windows unwdinding requires a consecutive (FP,LR) pair");
@@ -2379,9 +2326,6 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
       continue;
     }
 
-    LLVM_DEBUG(dbgs() << "CSR restore: ");
-    LLVM_DEBUG(RGI.dump(TRI));
-
     AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
     unsigned PnReg = AFI->getPredicateRegForFillSpill();
 
@@ -2506,10 +2450,7 @@ void AArch64FrameLowering::determineStackHazardSlot(
 
   // Stack hazards are only needed in streaming functions.
   SMEAttrs Attrs = AFI->getSMEFnAttrs();
-  const AArch64Options &CLOpts =
-      MF.getSubtarget<AArch64Subtarget>().getCLOpts();
-  if (!CLOpts.stack_hazard_in_non_streaming &&
-      Attrs.hasNonStreamingInterfaceAndBody())
+  if (Attrs.hasNonStreamingInterfaceAndBody())
     return;
 
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -2526,123 +2467,105 @@ void AArch64FrameLowering::determineStackHazardSlot(
   });
   bool HasFPRStackObjects = false;
   bool HasPPRStackObjects = false;
-  if (!HasFPRCSRs || CLOpts.split_sve_objects) {
-    enum SlotType : uint8_t {
-      Unknown = 0,
-      ZPRorFPR = 1 << 0,
-      PPR = 1 << 1,
-      GPR = 1 << 2,
-      LLVM_MARK_AS_BITMASK_ENUM(GPR)
-    };
+  enum SlotType : uint8_t {
+    Unknown = 0,
+    ZPRorFPR = 1 << 0,
+    PPR = 1 << 1,
+    GPR = 1 << 2,
+    LLVM_MARK_AS_BITMASK_ENUM(GPR)
+  };
 
-    // Find stack slots solely used for one kind of register (ZPR, PPR, etc.),
-    // based on the kinds of accesses used in the function.
-    SmallVector<SlotType> SlotTypes(MFI.getObjectIndexEnd(), SlotType::Unknown);
-    for (auto &MBB : MF) {
-      for (auto &MI : MBB) {
-        std::optional<int> FI = getLdStFrameID(MI, MFI);
-        if (!FI || FI < 0 || FI > int(SlotTypes.size()))
-          continue;
-        if (MFI.hasScalableStackID(*FI)) {
-          SlotTypes[*FI] |=
-              isPPRAccess(MI) ? SlotType::PPR : SlotType::ZPRorFPR;
-        } else {
-          SlotTypes[*FI] |= AArch64InstrInfo::isFpOrNEON(MI)
-                                ? SlotType::ZPRorFPR
-                                : SlotType::GPR;
-        }
+  // Find stack slots solely used for one kind of register (ZPR, PPR, etc.),
+  // based on the kinds of accesses used in the function.
+  SmallVector<SlotType> SlotTypes(MFI.getObjectIndexEnd(), SlotType::Unknown);
+  for (auto &MBB : MF) {
+    for (auto &MI : MBB) {
+      std::optional<int> FI = getLdStFrameID(MI, MFI);
+      if (!FI || FI < 0 || FI > int(SlotTypes.size()))
+        continue;
+      if (MFI.hasScalableStackID(*FI)) {
+        SlotTypes[*FI] |=
+            isPPRAccess(MI) ? SlotType::PPR : SlotType::ZPRorFPR;
+      } else {
+        SlotTypes[*FI] |= AArch64InstrInfo::isFpOrNEON(MI)
+                              ? SlotType::ZPRorFPR
+                              : SlotType::GPR;
       }
     }
+  }
 
-    for (int FI = 0; FI < int(SlotTypes.size()); ++FI) {
-      HasFPRStackObjects |= SlotTypes[FI] == SlotType::ZPRorFPR;
-      // For SplitSVEObjects remember that this stack slot is a predicate, this
-      // will be needed later when determining the frame layout.
-      if (SlotTypes[FI] == SlotType::PPR) {
-        MFI.setStackID(FI, TargetStackID::ScalablePredicateVector);
-        HasPPRStackObjects = true;
-      }
+  for (int FI = 0; FI < int(SlotTypes.size()); ++FI) {
+    HasFPRStackObjects |= SlotTypes[FI] == SlotType::ZPRorFPR;
+    // For SplitSVEObjects remember that this stack slot is a predicate, this
+    // will be needed later when determining the frame layout.
+    if (SlotTypes[FI] == SlotType::PPR) {
+      MFI.setStackID(FI, TargetStackID::ScalablePredicateVector);
+      HasPPRStackObjects = true;
     }
   }
 
   if (HasFPRCSRs || HasFPRStackObjects) {
     int ID = MFI.CreateStackObject(StackHazardSize, Align(16), false);
-    LLVM_DEBUG(dbgs() << "Created Hazard slot at " << ID << " size "
-                      << StackHazardSize << "\n");
     AFI->setStackHazardSlotIndex(ID);
   }
 
   if (!AFI->hasStackHazardSlotIndex())
     return;
 
-  if (CLOpts.split_sve_objects) {
-    CallingConv::ID CC = MF.getFunction().getCallingConv();
-    if (AFI->isSVECC() || CC == CallingConv::AArch64_SVE_VectorCall) {
-      AFI->setSplitSVEObjects(true);
-      LLVM_DEBUG(dbgs() << "Using SplitSVEObjects for SVE CC function\n");
-      return;
-    }
-
-    // We only use SplitSVEObjects in non-SVE CC functions if there's a
-    // possibility of a stack hazard between PPRs and ZPRs/FPRs.
-    LLVM_DEBUG(dbgs() << "Determining if SplitSVEObjects should be used in "
-                         "non-SVE CC function...\n");
-
-    // If another calling convention is explicitly set FPRs can't be promoted to
-    // ZPR callee-saves.
-    if (!is_contained({CallingConv::C, CallingConv::Fast}, CC)) {
-      LLVM_DEBUG(
-          dbgs()
-          << "Calling convention is not supported with SplitSVEObjects\n");
-      return;
-    }
-
-    if (!HasPPRCSRs && !HasPPRStackObjects) {
-      LLVM_DEBUG(
-          dbgs() << "Not using SplitSVEObjects as no PPRs are on the stack\n");
-      return;
-    }
-
-    if (!HasFPRCSRs && !HasFPRStackObjects) {
-      LLVM_DEBUG(
-          dbgs()
-          << "Not using SplitSVEObjects as no FPRs or ZPRs are on the stack\n");
-      return;
-    }
-
-    [[maybe_unused]] const AArch64Subtarget &Subtarget =
-        MF.getSubtarget<AArch64Subtarget>();
-    assert(Subtarget.isSVEorStreamingSVEAvailable() &&
-           "Expected SVE to be available for PPRs");
-
-    const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
-    // With SplitSVEObjects the CS hazard padding is placed between the
-    // PPRs and ZPRs. If there are any FPR CS there would be a hazard between
-    // them and the CS GRPs. Avoid this by promoting all FPR CS to ZPRs.
-    BitVector FPRZRegs(SavedRegs.size());
-    for (size_t Reg = 0, E = SavedRegs.size(); HasFPRCSRs && Reg < E; ++Reg) {
-      BitVector::reference RegBit = SavedRegs[Reg];
-      if (!RegBit)
-        continue;
-      unsigned SubRegIdx = 0;
-      if (AArch64::FPR64RegClass.contains(Reg))
-        SubRegIdx = AArch64::dsub;
-      else if (AArch64::FPR128RegClass.contains(Reg))
-        SubRegIdx = AArch64::zsub;
-      else
-        continue;
-      // Clear the bit for the FPR save.
-      RegBit = false;
-      // Mark that we should save the corresponding ZPR.
-      Register ZReg =
-          TRI->getMatchingSuperReg(Reg, SubRegIdx, &AArch64::ZPRRegClass);
-      FPRZRegs.set(ZReg);
-    }
-    SavedRegs |= FPRZRegs;
-
+  CallingConv::ID CC = MF.getFunction().getCallingConv();
+  if (AFI->isSVECC() || CC == CallingConv::AArch64_SVE_VectorCall) {
     AFI->setSplitSVEObjects(true);
-    LLVM_DEBUG(dbgs() << "SplitSVEObjects enabled!\n");
+    return;
   }
+
+  // We only use SplitSVEObjects in non-SVE CC functions if there's a
+  // possibility of a stack hazard between PPRs and ZPRs/FPRs.
+
+  // If another calling convention is explicitly set FPRs can't be promoted to
+  // ZPR callee-saves.
+  if (!is_contained({CallingConv::C, CallingConv::Fast}, CC)) {
+    return;
+  }
+
+  if (!HasPPRCSRs && !HasPPRStackObjects) {
+    return;
+  }
+
+  if (!HasFPRCSRs && !HasFPRStackObjects) {
+    return;
+  }
+
+  [[maybe_unused]] const AArch64Subtarget &Subtarget =
+      MF.getSubtarget<AArch64Subtarget>();
+  assert(Subtarget.isSVEorStreamingSVEAvailable() &&
+         "Expected SVE to be available for PPRs");
+
+  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  // With SplitSVEObjects the CS hazard padding is placed between the
+  // PPRs and ZPRs. If there are any FPR CS there would be a hazard between
+  // them and the CS GRPs. Avoid this by promoting all FPR CS to ZPRs.
+  BitVector FPRZRegs(SavedRegs.size());
+  for (size_t Reg = 0, E = SavedRegs.size(); HasFPRCSRs && Reg < E; ++Reg) {
+    BitVector::reference RegBit = SavedRegs[Reg];
+    if (!RegBit)
+      continue;
+    unsigned SubRegIdx = 0;
+    if (AArch64::FPR64RegClass.contains(Reg))
+      SubRegIdx = AArch64::dsub;
+    else if (AArch64::FPR128RegClass.contains(Reg))
+      SubRegIdx = AArch64::zsub;
+    else
+      continue;
+    // Clear the bit for the FPR save.
+    RegBit = false;
+    // Mark that we should save the corresponding ZPR.
+    Register ZReg =
+        TRI->getMatchingSuperReg(Reg, SubRegIdx, &AArch64::ZPRRegClass);
+    FPRZRegs.set(ZReg);
+  }
+  SavedRegs |= FPRZRegs;
+
+  AFI->setSplitSVEObjects(true);
 }
 
 void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
@@ -2827,13 +2750,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
     SavedRegs.set(AArch64::LR);
   }
 
-  LLVM_DEBUG({
-    dbgs() << "*** determineCalleeSaves\nSaved CSRs:";
-    for (unsigned Reg : SavedRegs.set_bits())
-      dbgs() << ' ' << printReg(MCRegister(Reg), RegInfo);
-    dbgs() << "\n";
-  });
-
   // If any callee-saved registers are used, the frame cannot be eliminated.
   auto [ZPRLocalStackSize, PPRLocalStackSize] =
       determineSVEStackSizes(MF, AssignObjectOffsets::No);
@@ -2870,8 +2786,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // here.
   if (BigStack) {
     if (!ExtraCSSpill.isValid() && UnspilledCSGPR.isValid()) {
-      LLVM_DEBUG(dbgs() << "Spilling " << printReg(UnspilledCSGPR, RegInfo)
-                        << " to get a scratch register.\n");
       SavedRegs.set(UnspilledCSGPR);
       ExtraCSSpill = UnspilledCSGPR;
 
@@ -2900,8 +2814,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
       Align Alignment = TRI->getSpillAlign(RC);
       int FI = MFI.CreateSpillStackObject(Size, Alignment);
       RS->addScavengingFrameIndex(FI);
-      LLVM_DEBUG(dbgs() << "No available CS registers, allocated fi#" << FI
-                        << " as the emergency spill slot.\n");
     }
   }
 
@@ -2914,8 +2826,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
     CSStackSize += 8;
 
   uint64_t AlignedCSStackSize = alignTo(CSStackSize, 16);
-  LLVM_DEBUG(dbgs() << "Estimated stack frame size: "
-                    << EstimatedStackSize + AlignedCSStackSize << " bytes.\n");
 
   assert((!MFI.isCalleeSavedInfoValid() ||
           AFI->getCalleeSavedStackSize() == AlignedCSStackSize) &&
@@ -3092,8 +3002,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
       assert(HazardSlotIndex == std::numeric_limits<int>::max() &&
              "Unexpected register order for hazard slot");
       HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-      LLVM_DEBUG(dbgs() << "Created CSR Hazard at slot " << HazardSlotIndex
-                        << "\n");
       AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
       MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
     }
@@ -3117,8 +3025,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
   if (AFI->isStackHazardIncludedInCalleeSaveArea() &&
       HazardSlotIndex == std::numeric_limits<int>::max()) {
     HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-    LLVM_DEBUG(dbgs() << "Created CSR Hazard at slot " << HazardSlotIndex
-                      << "\n");
     AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
     MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
   }
@@ -3210,7 +3116,6 @@ static SVEStackSizes determineSVEStackSizes(MachineFunction &MF,
     if (AssignOffsets == AssignObjectOffsets::Yes)
       MFI.setObjectOffset(FI, Offset);
 
-    LLVM_DEBUG(dbgs() << "alloc FI(" << FI << ") at SP[" << Offset << "]\n");
   };
 
   // Then process all callee saved slots.
@@ -3457,12 +3362,6 @@ void TagStoreEdit::emitLoop(MachineBasicBlock::iterator InsertI) {
 
   int64_t ExtraBaseRegUpdate =
       FrameRegUpdate ? (*FrameRegUpdate - FrameRegOffset.getFixed() - Size) : 0;
-  LLVM_DEBUG(dbgs() << "TagStoreEdit::emitLoop: LoopSize=" << LoopSize
-                    << ", Size=" << Size
-                    << ", ExtraBaseRegUpdate=" << ExtraBaseRegUpdate
-                    << ", FrameRegUpdate=" << FrameRegUpdate
-                    << ", FrameRegOffset.getFixed()="
-                    << FrameRegOffset.getFixed() << "\n");
   if (LoopSize < Size) {
     assert(FrameRegUpdate);
     assert(Size - LoopSize == 16);
@@ -3562,13 +3461,6 @@ void TagStoreEdit::emitCode(MachineBasicBlock::iterator &InsertI,
 
   mergeMemRefs(TagStores, CombinedMemRefs);
 
-  LLVM_DEBUG({
-    dbgs() << "Replacing adjacent STG instructions:\n";
-    for (const auto &Instr : TagStores) {
-      dbgs() << "  " << *Instr.MI;
-    }
-  });
-
   // Size threshold where a loop becomes shorter than a linear sequence of
   // tagging instructions.
   const int kSetTagLoopThreshold = 176;
@@ -3589,8 +3481,6 @@ void TagStoreEdit::emitCode(MachineBasicBlock::iterator &InsertI,
           canMergeRegUpdate(InsertI, FrameReg, FrameRegOffset.getFixed() + Size,
                             &TotalOffset)) {
         UpdateInstr = &*InsertI++;
-        LLVM_DEBUG(dbgs() << "Folding SP update into loop:\n  "
-                          << *UpdateInstr);
       }
     }
 
@@ -3745,9 +3635,6 @@ MachineBasicBlock::iterator tryMergeAdjacentSTG(MachineBasicBlock::iterator II,
   // to the unrolled sequence.
   if (countAvailableScavengerSlots(LiveRegs, MBB->getParent()->getRegInfo(),
                                    RS) < 2) {
-    LLVM_DEBUG(
-        dbgs() << "Failed to merge MTE stack tagging instructions into loop "
-               << "due to high register pressure.\n");
     return InsertI;
   }
 
@@ -3791,14 +3678,9 @@ MachineBasicBlock::iterator tryMergeAdjacentSTG(MachineBasicBlock::iterator II,
 
 void AArch64FrameLowering::processFunctionBeforeFrameIndicesReplaced(
     MachineFunction &MF, RegScavenger *RS = nullptr) const {
-  bool MergeSetTag = MF.getSubtarget<AArch64Subtarget>()
-                         .getCLOpts()
-                         .stack_tagging_merge_settag;
   for (auto &BB : MF)
-    for (MachineBasicBlock::iterator II = BB.begin(); II != BB.end();) {
-      if (MergeSetTag)
-        II = tryMergeAdjacentSTG(II, this, RS);
-    }
+    for (MachineBasicBlock::iterator II = BB.begin(); II != BB.end();)
+      II = tryMergeAdjacentSTG(II, this, RS);
 
   // By the time this method is called, most of the prologue/epilogue code is
   // already emitted, whether its location was affected by the shrink-wrapping
@@ -3816,8 +3698,6 @@ StackOffset AArch64FrameLowering::getFrameIndexReferencePreferSP(
     bool IgnoreSPUpdates) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   if (IgnoreSPUpdates) {
-    LLVM_DEBUG(dbgs() << "Offset from the SP for " << FI << " is "
-                      << MFI.getObjectOffset(FI) << "\n");
     FrameReg = AArch64::SP;
     return StackOffset::getFixed(MFI.getObjectOffset(FI));
   }
@@ -3883,12 +3763,9 @@ public:
       // Create a new group with the current member list. This might remove them
       // from their pre-existing groups. That's OK, dealing with overlapping
       // groups is too hard and unlikely to make a difference.
-      LLVM_DEBUG(dbgs() << "group:");
       for (int Index : CurrentMembers) {
         Objects[Index].GroupIndex = NextGroupIndex;
-        LLVM_DEBUG(dbgs() << " " << Index);
       }
-      LLVM_DEBUG(dbgs() << "\n");
       NextGroupIndex++;
     }
     CurrentMembers.clear();
@@ -3928,9 +3805,7 @@ void AArch64FrameLowering::orderFrameObjects(
     const MachineFunction &MF, SmallVectorImpl<int> &ObjectsToAllocate) const {
   const AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();
 
-  if ((!MF.getSubtarget<AArch64Subtarget>().getCLOpts().order_frame_objects &&
-       !AFI.hasSplitSVEObjects()) ||
-      ObjectsToAllocate.empty())
+  if (ObjectsToAllocate.empty())
     return;
 
   const MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -4032,19 +3907,6 @@ void AArch64FrameLowering::orderFrameObjects(
     ObjectsToAllocate[i++] = Obj.ObjectIndex;
   }
 
-  LLVM_DEBUG({
-    dbgs() << "Final frame order:\n";
-    for (auto &Obj : FrameObjects) {
-      if (!Obj.IsValid)
-        break;
-      dbgs() << "  " << Obj.ObjectIndex << ": group " << Obj.GroupIndex;
-      if (Obj.ObjectFirst)
-        dbgs() << ", first";
-      if (Obj.GroupFirst)
-        dbgs() << ", group-first";
-      dbgs() << "\n";
-    }
-  });
 }
 
 /// Emit a loop to decrement SP until it is equal to TargetReg, with probes at
@@ -4122,10 +3984,6 @@ void AArch64FrameLowering::inlineStackProbeFixed(
   int64_t ProbeSize = MF.getInfo<AArch64FunctionInfo>()->getStackProbeSize();
   int64_t NumBlocks = FrameSize / ProbeSize;
   int64_t ResidualSize = FrameSize % ProbeSize;
-
-  LLVM_DEBUG(dbgs() << "Stack probing: total " << FrameSize << " bytes, "
-                    << NumBlocks << " blocks of " << ProbeSize
-                    << " bytes, plus " << ResidualSize << " bytes\n");
 
   // Decrement SP by NumBlock * ProbeSize bytes, with either unrolled or
   // ordinary loop.
@@ -4219,169 +4077,3 @@ void AArch64FrameLowering::inlineStackProbe(MachineFunction &MF,
   }
 }
 
-struct StackAccess {
-  enum AccessType {
-    NotAccessed = 0, // Stack object not accessed by load/store instructions.
-    GPR = 1 << 0,    // A general purpose register.
-    PPR = 1 << 1,    // A predicate register.
-    FPR = 1 << 2,    // A floating point/Neon/SVE register.
-  };
-
-  int Idx;
-  StackOffset Offset;
-  int64_t Size;
-  unsigned AccessTypes;
-
-  StackAccess() : Idx(0), Offset(), Size(0), AccessTypes(NotAccessed) {}
-
-  bool operator<(const StackAccess &Rhs) const {
-    return std::make_tuple(start(), Idx) <
-           std::make_tuple(Rhs.start(), Rhs.Idx);
-  }
-
-  bool isCPU() const {
-    // Predicate register load and store instructions execute on the CPU.
-    return AccessTypes & (AccessType::GPR | AccessType::PPR);
-  }
-  bool isSME() const { return AccessTypes & AccessType::FPR; }
-  bool isMixed() const { return isCPU() && isSME(); }
-
-  int64_t start() const { return Offset.getFixed() + Offset.getScalable(); }
-  int64_t end() const { return start() + Size; }
-
-  std::string getTypeString() const {
-    switch (AccessTypes) {
-    case AccessType::FPR:
-      return "FPR";
-    case AccessType::PPR:
-      return "PPR";
-    case AccessType::GPR:
-      return "GPR";
-    case AccessType::NotAccessed:
-      return "NA";
-    default:
-      return "Mixed";
-    }
-  }
-
-  void print(raw_ostream &OS) const {
-    OS << getTypeString() << " stack object at [SP"
-       << (Offset.getFixed() < 0 ? "" : "+") << Offset.getFixed();
-    if (Offset.getScalable())
-      OS << (Offset.getScalable() < 0 ? "" : "+") << Offset.getScalable()
-         << " * vscale";
-    OS << "]";
-  }
-};
-
-static inline raw_ostream &operator<<(raw_ostream &OS, const StackAccess &SA) {
-  SA.print(OS);
-  return OS;
-}
-
-void AArch64FrameLowering::emitRemarks(
-    const MachineFunction &MF, MachineOptimizationRemarkEmitter *ORE) const {
-
-  auto *AFI = MF.getInfo<AArch64FunctionInfo>();
-  if (AFI->getSMEFnAttrs().hasNonStreamingInterfaceAndBody())
-    return;
-
-  uint64_t HazardSize = getStackHazardSize(MF);
-  if (!HazardSize)
-    HazardSize = MF.getSubtarget<AArch64Subtarget>()
-                     .getCLOpts()
-                     .stack_hazard_remark_size;
-
-  if (HazardSize == 0)
-    return;
-
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  // Bail if function has no stack objects.
-  if (!MFI.hasStackObjects())
-    return;
-
-  std::vector<StackAccess> StackAccesses(MFI.getNumObjects());
-
-  size_t NumFPLdSt = 0;
-  size_t NumNonFPLdSt = 0;
-
-  // Collect stack accesses via Load/Store instructions.
-  for (const MachineBasicBlock &MBB : MF) {
-    for (const MachineInstr &MI : MBB) {
-      if (!MI.mayLoadOrStore() || MI.getNumMemOperands() < 1)
-        continue;
-      for (MachineMemOperand *MMO : MI.memoperands()) {
-        std::optional<int> FI = getMMOFrameID(MMO, MFI);
-        if (FI && !MFI.isDeadObjectIndex(*FI)) {
-          int FrameIdx = *FI;
-
-          size_t ArrIdx = FrameIdx + MFI.getNumFixedObjects();
-          if (StackAccesses[ArrIdx].AccessTypes == StackAccess::NotAccessed) {
-            StackAccesses[ArrIdx].Idx = FrameIdx;
-            StackAccesses[ArrIdx].Offset =
-                getFrameIndexReferenceFromSP(MF, FrameIdx);
-            StackAccesses[ArrIdx].Size = MFI.getObjectSize(FrameIdx);
-          }
-
-          unsigned RegTy = StackAccess::AccessType::GPR;
-          if (MFI.hasScalableStackID(FrameIdx))
-            RegTy = isPPRAccess(MI) ? StackAccess::PPR : StackAccess::FPR;
-          else if (AArch64InstrInfo::isFpOrNEON(MI))
-            RegTy = StackAccess::FPR;
-
-          StackAccesses[ArrIdx].AccessTypes |= RegTy;
-
-          if (RegTy == StackAccess::FPR)
-            ++NumFPLdSt;
-          else
-            ++NumNonFPLdSt;
-        }
-      }
-    }
-  }
-
-  if (NumFPLdSt == 0 || NumNonFPLdSt == 0)
-    return;
-
-  llvm::sort(StackAccesses);
-  llvm::erase_if(StackAccesses, [](const StackAccess &S) {
-    return S.AccessTypes == StackAccess::NotAccessed;
-  });
-
-  SmallVector<const StackAccess *> MixedObjects;
-  SmallVector<std::pair<const StackAccess *, const StackAccess *>> HazardPairs;
-
-  if (StackAccesses.front().isMixed())
-    MixedObjects.push_back(&StackAccesses.front());
-
-  for (auto It = StackAccesses.begin(), End = std::prev(StackAccesses.end());
-       It != End; ++It) {
-    const auto &First = *It;
-    const auto &Second = *(It + 1);
-
-    if (Second.isMixed())
-      MixedObjects.push_back(&Second);
-
-    if ((First.isSME() && Second.isCPU()) ||
-        (First.isCPU() && Second.isSME())) {
-      uint64_t Distance = static_cast<uint64_t>(Second.start() - First.end());
-      if (Distance < HazardSize)
-        HazardPairs.emplace_back(&First, &Second);
-    }
-  }
-
-  auto EmitRemark = [&](llvm::StringRef Str) {
-    ORE->emit([&]() {
-      auto R = MachineOptimizationRemarkAnalysis(
-          "sme", "StackHazard", MF.getFunction().getSubprogram(), &MF.front());
-      return R << formatv("stack hazard in '{0}': ", MF.getName()).str() << Str;
-    });
-  };
-
-  for (const auto &P : HazardPairs)
-    EmitRemark(formatv("{0} is too close to {1}", *P.first, *P.second).str());
-
-  for (const auto *Obj : MixedObjects)
-    EmitRemark(
-        formatv("{0} accessed by both GP and FP instructions", *Obj).str());
-}

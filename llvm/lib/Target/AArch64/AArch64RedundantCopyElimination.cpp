@@ -52,19 +52,13 @@
 #include "AArch64.h"
 #include "AArch64InstrInfo.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-copyelim"
-
-STATISTIC(NumCopiesRemoved, "Number of copies removed.");
 
 namespace {
 class AArch64RedundantCopyEliminationImpl {
@@ -426,15 +420,9 @@ bool AArch64RedundantCopyEliminationImpl::optimizeBlock(
               continue;
           }
 
-          if (IsCopy)
-            LLVM_DEBUG(dbgs() << "Remove redundant Copy : " << *MI);
-          else
-            LLVM_DEBUG(dbgs() << "Remove redundant Move : " << *MI);
-
           MI->eraseFromParent();
           Changed = true;
           LastChange = I;
-          NumCopiesRemoved++;
           UsedKnownRegs.insert(KnownReg.Reg);
           RemovedMI = true;
           break;
@@ -473,10 +461,6 @@ bool AArch64RedundantCopyEliminationImpl::optimizeBlock(
 
   // Clear kills in the range where changes were made.  This is conservative,
   // but should be okay since kill markers are being phased out.
-  LLVM_DEBUG(dbgs() << "Clearing kill flags.\n\tFirstUse: " << *FirstUse
-                    << "\tLastChange: ";
-             if (LastChange == MBB->end()) dbgs() << "<end>\n";
-             else dbgs() << *LastChange);
   for (MachineInstr &MMI : make_range(FirstUse, PredMBB->end()))
     MMI.clearKillInfo();
   for (MachineInstr &MMI : make_range(MBB->begin(), LastChange))

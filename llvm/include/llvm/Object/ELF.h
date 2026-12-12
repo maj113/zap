@@ -34,43 +34,6 @@
 namespace llvm {
 namespace object {
 
-struct VerdAux {
-  unsigned Offset;
-  std::string Name;
-};
-
-struct VerDef {
-  unsigned Offset;
-  uint16_t Version;
-  uint16_t Flags;
-  uint16_t Ndx;
-  uint16_t Cnt;
-  unsigned Hash;
-  std::string Name;
-  std::vector<VerdAux> AuxV;
-};
-
-struct VernAux {
-  unsigned Hash;
-  unsigned Flags;
-  unsigned Other;
-  unsigned Offset;
-  std::string Name;
-};
-
-struct VerNeed {
-  unsigned Version;
-  unsigned Cnt;
-  unsigned Offset;
-  std::string File;
-  std::vector<VernAux> AuxV;
-};
-
-struct VersionEntry {
-  std::string Name;
-  bool IsVerDef;
-};
-
 LLVM_ABI StringRef getELFRelocationTypeName(uint32_t Machine, uint32_t Type);
 LLVM_ABI uint32_t getELFRelativeRelocationType(uint32_t Machine);
 LLVM_ABI StringRef getELFSectionTypeName(uint32_t Machine, uint32_t Type);
@@ -340,16 +303,6 @@ public:
   template <typename T>
   Expected<const T *> getEntry(const Elf_Shdr &Section, uint32_t Entry) const;
 
-  Expected<std::vector<VerDef>>
-  getVersionDefinitions(const Elf_Shdr &Sec) const;
-  Expected<std::vector<VerNeed>> getVersionDependencies(
-      const Elf_Shdr &Sec,
-      WarningHandler WarnHandler = &defaultWarningHandler) const;
-  Expected<StringRef> getSymbolVersionByIndex(
-      uint32_t SymbolVersionIndex, bool &IsDefault,
-      SmallVector<std::optional<VersionEntry>, 0> &VersionMap,
-      std::optional<bool> IsSymHidden) const;
-
   Expected<StringRef>
   getStringTable(const Elf_Shdr &Section,
                  WarningHandler WarnHandler = &defaultWarningHandler) const;
@@ -375,9 +328,6 @@ public:
   /// Get the symbol for a given relocation.
   Expected<const Elf_Sym *> getRelocationSymbol(const Elf_Rel &Rel,
                                                 const Elf_Shdr *SymTab) const;
-
-  Expected<SmallVector<std::optional<VersionEntry>, 0>>
-  loadVersionMap(const Elf_Shdr *VerNeedSec, const Elf_Shdr *VerDefSec) const;
 
   static Expected<ELFFile> create(StringRef Object);
 
@@ -413,7 +363,6 @@ public:
 
   std::vector<Elf_Rel> decode_relrs(Elf_Relr_Range relrs) const;
 
-  Expected<uint64_t> getCrelHeader(ArrayRef<uint8_t> Content) const;
   using RelsOrRelas = std::pair<std::vector<Elf_Rel>, std::vector<Elf_Rela>>;
   Expected<RelsOrRelas> decodeCrel(ArrayRef<uint8_t> Content) const;
   Expected<RelsOrRelas> crels(const Elf_Shdr &Sec) const;
@@ -555,17 +504,6 @@ public:
   Expected<ArrayRef<T>> getSectionContentsAsArray(const Elf_Shdr &Sec) const;
   Expected<ArrayRef<uint8_t>> getSectionContents(const Elf_Shdr &Sec) const;
   Expected<ArrayRef<uint8_t>> getSegmentContents(const Elf_Phdr &Phdr) const;
-
-  /// Returns a vector of BBAddrMap structs corresponding to each function
-  /// within the text section that the SHT_LLVM_BB_ADDR_MAP section \p Sec
-  /// is associated with. If the current ELFFile is relocatable, a corresponding
-  /// \p RelaSec must be passed in as an argument.
-  /// Optional out variable to collect all PGO Analyses. New elements are only
-  /// added if no error occurs. If not provided, the PGO Analyses are decoded
-  /// then ignored.
-  Expected<std::vector<BBAddrMap>>
-  decodeBBAddrMap(const Elf_Shdr &Sec, const Elf_Shdr *RelaSec = nullptr,
-                  std::vector<PGOAnalysisMap> *PGOAnalyses = nullptr) const;
 
   /// Returns a map from every section matching \p IsMatch to its relocation
   /// section, or \p nullptr if it has no relocation section. This function
@@ -742,43 +680,6 @@ void ELFFile<ELFT>::getRelocationTypeName(uint32_t Type,
 template <class ELFT>
 uint32_t ELFFile<ELFT>::getRelativeRelocationType() const {
   return getELFRelativeRelocationType(getHeader().e_machine);
-}
-
-template <class ELFT>
-Expected<SmallVector<std::optional<VersionEntry>, 0>>
-ELFFile<ELFT>::loadVersionMap(const Elf_Shdr *VerNeedSec,
-                              const Elf_Shdr *VerDefSec) const {
-  SmallVector<std::optional<VersionEntry>, 0> VersionMap;
-
-  // The first two version indexes are reserved.
-  // Index 0 is VER_NDX_LOCAL, index 1 is VER_NDX_GLOBAL.
-  VersionMap.push_back(VersionEntry());
-  VersionMap.push_back(VersionEntry());
-
-  auto InsertEntry = [&](unsigned N, StringRef Version, bool IsVerdef) {
-    if (N >= VersionMap.size())
-      VersionMap.resize(N + 1);
-    VersionMap[N] = {std::string(Version), IsVerdef};
-  };
-
-  if (VerDefSec) {
-    Expected<std::vector<VerDef>> Defs = getVersionDefinitions(*VerDefSec);
-    if (!Defs)
-      return Defs.takeError();
-    for (const VerDef &Def : *Defs)
-      InsertEntry(Def.Ndx & ELF::VERSYM_VERSION, Def.Name, true);
-  }
-
-  if (VerNeedSec) {
-    Expected<std::vector<VerNeed>> Deps = getVersionDependencies(*VerNeedSec);
-    if (!Deps)
-      return Deps.takeError();
-    for (const VerNeed &Dep : *Deps)
-      for (const VernAux &Aux : Dep.AuxV)
-        InsertEntry(Aux.Other & ELF::VERSYM_VERSION, Aux.Name, false);
-  }
-
-  return VersionMap;
 }
 
 template <class ELFT>
@@ -1070,209 +971,6 @@ Expected<const T *> ELFFile<ELFT>::getEntry(const Elf_Shdr &Section,
         ": it goes past the end of the section (0x" +
         Twine::utohexstr(Section.sh_size) + ")");
   return &Arr[Entry];
-}
-
-template <typename ELFT>
-Expected<StringRef> ELFFile<ELFT>::getSymbolVersionByIndex(
-    uint32_t SymbolVersionIndex, bool &IsDefault,
-    SmallVector<std::optional<VersionEntry>, 0> &VersionMap,
-    std::optional<bool> IsSymHidden) const {
-  size_t VersionIndex = SymbolVersionIndex & llvm::ELF::VERSYM_VERSION;
-
-  // Special markers for unversioned symbols.
-  if (VersionIndex == llvm::ELF::VER_NDX_LOCAL ||
-      VersionIndex == llvm::ELF::VER_NDX_GLOBAL) {
-    IsDefault = false;
-    return "";
-  }
-
-  // Lookup this symbol in the version table.
-  if (VersionIndex >= VersionMap.size() || !VersionMap[VersionIndex])
-    return createError("SHT_GNU_versym section refers to a version index " +
-                       Twine(VersionIndex) + " which is missing");
-
-  const VersionEntry &Entry = *VersionMap[VersionIndex];
-  // A default version (@@) is only available for defined symbols.
-  if (!Entry.IsVerDef || IsSymHidden.value_or(false))
-    IsDefault = false;
-  else
-    IsDefault = !(SymbolVersionIndex & llvm::ELF::VERSYM_HIDDEN);
-  return Entry.Name.c_str();
-}
-
-template <class ELFT>
-Expected<std::vector<VerDef>>
-ELFFile<ELFT>::getVersionDefinitions(const Elf_Shdr &Sec) const {
-  Expected<StringRef> StrTabOrErr = getLinkAsStrtab(Sec);
-  if (!StrTabOrErr)
-    return StrTabOrErr.takeError();
-
-  Expected<ArrayRef<uint8_t>> ContentsOrErr = getSectionContents(Sec);
-  if (!ContentsOrErr)
-    return createError("cannot read content of " + describe(*this, Sec) + ": " +
-                       toString(ContentsOrErr.takeError()));
-
-  const uint8_t *Start = ContentsOrErr->data();
-  const uint8_t *End = Start + ContentsOrErr->size();
-
-  auto ExtractNextAux = [&](const uint8_t *&VerdauxBuf,
-                            unsigned VerDefNdx) -> Expected<VerdAux> {
-    if (VerdauxBuf + sizeof(Elf_Verdaux) > End)
-      return createError("invalid " + describe(*this, Sec) +
-                         ": version definition " + Twine(VerDefNdx) +
-                         " refers to an auxiliary entry that goes past the end "
-                         "of the section");
-
-    auto *Verdaux = reinterpret_cast<const Elf_Verdaux *>(VerdauxBuf);
-    VerdauxBuf += Verdaux->vda_next;
-
-    VerdAux Aux;
-    Aux.Offset = VerdauxBuf - Start;
-    if (Verdaux->vda_name < StrTabOrErr->size())
-      Aux.Name = std::string(StrTabOrErr->drop_front(Verdaux->vda_name).data());
-    else
-      Aux.Name = ("<invalid vda_name: " + Twine(Verdaux->vda_name) + ">").str();
-    return Aux;
-  };
-
-  std::vector<VerDef> Ret;
-  const uint8_t *VerdefBuf = Start;
-  for (unsigned I = 1; I <= /*VerDefsNum=*/Sec.sh_info; ++I) {
-    if (VerdefBuf + sizeof(Elf_Verdef) > End)
-      return createError("invalid " + describe(*this, Sec) +
-                         ": version definition " + Twine(I) +
-                         " goes past the end of the section");
-
-    if (reinterpret_cast<uintptr_t>(VerdefBuf) % sizeof(uint32_t) != 0)
-      return createError(
-          "invalid " + describe(*this, Sec) +
-          ": found a misaligned version definition entry at offset 0x" +
-          Twine::utohexstr(VerdefBuf - Start));
-
-    unsigned Version = *reinterpret_cast<const Elf_Half *>(VerdefBuf);
-    if (Version != 1)
-      return createError("unable to dump " + describe(*this, Sec) +
-                         ": version " + Twine(Version) +
-                         " is not yet supported");
-
-    const Elf_Verdef *D = reinterpret_cast<const Elf_Verdef *>(VerdefBuf);
-    VerDef &VD = *Ret.emplace(Ret.end());
-    VD.Offset = VerdefBuf - Start;
-    VD.Version = D->vd_version;
-    VD.Flags = D->vd_flags;
-    VD.Ndx = D->vd_ndx;
-    VD.Cnt = D->vd_cnt;
-    VD.Hash = D->vd_hash;
-
-    const uint8_t *VerdauxBuf = VerdefBuf + D->vd_aux;
-    for (unsigned J = 0; J < D->vd_cnt; ++J) {
-      if (reinterpret_cast<uintptr_t>(VerdauxBuf) % sizeof(uint32_t) != 0)
-        return createError("invalid " + describe(*this, Sec) +
-                           ": found a misaligned auxiliary entry at offset 0x" +
-                           Twine::utohexstr(VerdauxBuf - Start));
-
-      Expected<VerdAux> AuxOrErr = ExtractNextAux(VerdauxBuf, I);
-      if (!AuxOrErr)
-        return AuxOrErr.takeError();
-
-      if (J == 0)
-        VD.Name = AuxOrErr->Name;
-      else
-        VD.AuxV.push_back(*AuxOrErr);
-    }
-
-    VerdefBuf += D->vd_next;
-  }
-
-  return Ret;
-}
-
-template <class ELFT>
-Expected<std::vector<VerNeed>>
-ELFFile<ELFT>::getVersionDependencies(const Elf_Shdr &Sec,
-                                      WarningHandler WarnHandler) const {
-  StringRef StrTab;
-  Expected<StringRef> StrTabOrErr = getLinkAsStrtab(Sec);
-  if (!StrTabOrErr) {
-    if (Error E = WarnHandler(toString(StrTabOrErr.takeError())))
-      return std::move(E);
-  } else {
-    StrTab = *StrTabOrErr;
-  }
-
-  Expected<ArrayRef<uint8_t>> ContentsOrErr = getSectionContents(Sec);
-  if (!ContentsOrErr)
-    return createError("cannot read content of " + describe(*this, Sec) + ": " +
-                       toString(ContentsOrErr.takeError()));
-
-  const uint8_t *Start = ContentsOrErr->data();
-  const uint8_t *End = Start + ContentsOrErr->size();
-  const uint8_t *VerneedBuf = Start;
-
-  std::vector<VerNeed> Ret;
-  for (unsigned I = 1; I <= /*VerneedNum=*/Sec.sh_info; ++I) {
-    if (VerneedBuf + sizeof(Elf_Verdef) > End)
-      return createError("invalid " + describe(*this, Sec) +
-                         ": version dependency " + Twine(I) +
-                         " goes past the end of the section");
-
-    if (reinterpret_cast<uintptr_t>(VerneedBuf) % sizeof(uint32_t) != 0)
-      return createError(
-          "invalid " + describe(*this, Sec) +
-          ": found a misaligned version dependency entry at offset 0x" +
-          Twine::utohexstr(VerneedBuf - Start));
-
-    unsigned Version = *reinterpret_cast<const Elf_Half *>(VerneedBuf);
-    if (Version != 1)
-      return createError("unable to dump " + describe(*this, Sec) +
-                         ": version " + Twine(Version) +
-                         " is not yet supported");
-
-    const Elf_Verneed *Verneed =
-        reinterpret_cast<const Elf_Verneed *>(VerneedBuf);
-
-    VerNeed &VN = *Ret.emplace(Ret.end());
-    VN.Version = Verneed->vn_version;
-    VN.Cnt = Verneed->vn_cnt;
-    VN.Offset = VerneedBuf - Start;
-
-    if (Verneed->vn_file < StrTab.size())
-      VN.File = std::string(StrTab.data() + Verneed->vn_file);
-    else
-      VN.File = ("<corrupt vn_file: " + Twine(Verneed->vn_file) + ">").str();
-
-    const uint8_t *VernauxBuf = VerneedBuf + Verneed->vn_aux;
-    for (unsigned J = 0; J < Verneed->vn_cnt; ++J) {
-      if (reinterpret_cast<uintptr_t>(VernauxBuf) % sizeof(uint32_t) != 0)
-        return createError("invalid " + describe(*this, Sec) +
-                           ": found a misaligned auxiliary entry at offset 0x" +
-                           Twine::utohexstr(VernauxBuf - Start));
-
-      if (VernauxBuf + sizeof(Elf_Vernaux) > End)
-        return createError(
-            "invalid " + describe(*this, Sec) + ": version dependency " +
-            Twine(I) +
-            " refers to an auxiliary entry that goes past the end "
-            "of the section");
-
-      const Elf_Vernaux *Vernaux =
-          reinterpret_cast<const Elf_Vernaux *>(VernauxBuf);
-
-      VernAux &Aux = *VN.AuxV.emplace(VN.AuxV.end());
-      Aux.Hash = Vernaux->vna_hash;
-      Aux.Flags = Vernaux->vna_flags;
-      Aux.Other = Vernaux->vna_other;
-      Aux.Offset = VernauxBuf - Start;
-      if (StrTab.size() <= Vernaux->vna_name)
-        Aux.Name = "<corrupt>";
-      else
-        Aux.Name = std::string(StrTab.drop_front(Vernaux->vna_name));
-
-      VernauxBuf += Vernaux->vna_next;
-    }
-    VerneedBuf += Verneed->vn_next;
-  }
-  return Ret;
 }
 
 template <class ELFT>

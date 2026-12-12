@@ -33,7 +33,3 @@ COMPILER_RT_ABI di_int __ashldi3(di_int a, int b) {
   }
   return result.all;
 }
-
-#if defined(__ARM_EABI__)
-COMPILER_RT_ALIAS(__ashldi3, __aeabi_llsl)
-#endif

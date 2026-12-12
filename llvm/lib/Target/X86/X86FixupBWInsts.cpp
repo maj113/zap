@@ -47,7 +47,6 @@
 #include "X86.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
@@ -58,14 +57,11 @@
 #include "llvm/CodeGen/MachineSizeOpts.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
 #define FIXUPBW_DESC "X86 Byte/Word Instruction Fixup"
 #define FIXUPBW_NAME "x86-fixup-bw-insts"
-
-#define DEBUG_TYPE FIXUPBW_NAME
 
 namespace {
 class X86FixupBWInstImpl {
@@ -158,21 +154,14 @@ FunctionPass *llvm::createX86FixupBWInstsLegacyPass() {
 
 bool X86FixupBWInstImpl::runOnMachineFunction(MachineFunction &MF) {
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (!ST.getCLOpts().fixup_byte_word_insts)
-    return false;
-
   this->MF = &MF;
   TII = ST.getInstrInfo();
   TRI = MF.getRegInfo().getTargetRegisterInfo();
   LiveUnits.init(TII->getRegisterInfo());
 
-  LLVM_DEBUG(dbgs() << "Start X86FixupBWInsts\n";);
-
   // Process all basic blocks.
   for (auto &MBB : MF)
     processBasicBlock(MF, MBB);
-
-  LLVM_DEBUG(dbgs() << "End X86FixupBWInsts\n";);
 
   return true;
 }

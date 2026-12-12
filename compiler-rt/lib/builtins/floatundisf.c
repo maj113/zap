@@ -24,15 +24,3 @@
 #include "int_to_fp_impl.inc"
 
 COMPILER_RT_ABI float __floatundisf(du_int a) { return __floatXiYf__(a); }
-
-#if defined(__ARM_EABI__)
-#if defined(COMPILER_RT_ARMHF_TARGET)
-AEABI_RTABI float __aeabi_ul2f(du_int a) { return __floatundisf(a); }
-#else
-COMPILER_RT_ALIAS(__floatundisf, __aeabi_ul2f)
-#endif
-#endif
-
-#if defined(__MINGW32__) && defined(__arm__)
-COMPILER_RT_ALIAS(__floatundisf, __u64tos)
-#endif

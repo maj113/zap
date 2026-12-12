@@ -153,7 +153,6 @@ public:
   MachineTypes getMachineType() const override;
   ArrayRef<Chunk *> getChunks() { return chunks; }
   ArrayRef<SectionChunk *> getDebugChunks() { return debugChunks; }
-  ArrayRef<SectionChunk *> getSXDataChunks() { return sxDataChunks; }
   ArrayRef<SectionChunk *> getGuardFidChunks() { return guardFidChunks; }
   ArrayRef<SectionChunk *> getGuardIATChunks() { return guardIATChunks; }
   ArrayRef<SectionChunk *> getGuardLJmpChunks() { return guardLJmpChunks; }
@@ -188,10 +187,6 @@ public:
   // indicate if an object was compiled with certain security features enabled
   // like stack guard, safeseh, /guard:cf, or other things.
   uint32_t feat00Flags = 0;
-
-  // True if this object file is compatible with SEH.  COFF-specific and
-  // x86-only. COFF spec 5.10.1. The .sxdata section.
-  bool hasSafeSEH() { return feat00Flags & 0x1; }
 
   // True if this file was compiled with /guard:cf.
   bool hasGuardCF() { return feat00Flags & 0x800; }
@@ -286,10 +281,6 @@ private:
 
   // CodeView debug info sections.
   std::vector<SectionChunk *> debugChunks;
-
-  // Chunks containing symbol table indices of exception handlers. Only used for
-  // 32-bit x86.
-  std::vector<SectionChunk *> sxDataChunks;
 
   // Chunks containing symbol table indices of address taken symbols, address
   // taken IAT entries, longjmp and ehcont targets. These are not linked into

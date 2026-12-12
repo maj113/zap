@@ -10,4 +10,4 @@
 
 xf_float __floatdixf(int64_t a) { return (xf_float)a; }
 
-#endif // __i386__
+#endif // __x86_64__

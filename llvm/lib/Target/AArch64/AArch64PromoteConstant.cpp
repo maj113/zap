@@ -23,7 +23,6 @@
 #include "AArch64Subtarget.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/Constants.h"
@@ -41,17 +40,11 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-promote-const"
-
-STATISTIC(NumPromoted, "Number of promoted constants");
-STATISTIC(NumPromotedUses, "Number of promoted constants uses");
 
 //===----------------------------------------------------------------------===//
 //                       AArch64PromoteConstant
@@ -111,7 +104,6 @@ public:
   /// Iterate over the functions and promote the interesting constants into
   /// global variables with module scope.
   bool runOnModule(Module &M) override {
-    LLVM_DEBUG(dbgs() << getPassName() << '\n');
     if (skipModule(M))
       return false;
     bool Changed = false;
@@ -344,11 +336,6 @@ static bool shouldConvertImpl(const Constant *Cst) {
   if (Cst->getType()->isScalableTy())
     return false;
 
-  const AArch64Options &CLOpts =
-      Cst->getContext().getLibraryOptions().get<AArch64Options>();
-  if (CLOpts.stress_promote_const)
-    return true;
-
   // FIXME: see function \todo
   if (Cst->getType()->isVectorTy())
     return false;
@@ -391,9 +378,6 @@ bool AArch64PromoteConstant::isDominated(Instruction *NewPt, Instruction *User,
         (IPI.first->getParent() != NewPt->getParent() &&
          DT.dominates(IPI.first->getParent(), NewPt->getParent()))) {
       // No need to insert this point. Just record the dominated use.
-      LLVM_DEBUG(dbgs() << "Insertion point dominated by:\n");
-      LLVM_DEBUG(IPI.first->print(dbgs()));
-      LLVM_DEBUG(dbgs() << '\n');
       IPI.second.emplace_back(User, OpNo);
       return true;
     }
@@ -419,9 +403,6 @@ bool AArch64PromoteConstant::tryAndMerge(Instruction *NewPt, Instruction *User,
       // Instructions are in the same block.
       // By construction, NewPt is dominating the other.
       // Indeed, isDominated returned false with the exact same arguments.
-      LLVM_DEBUG(dbgs() << "Merge insertion point with:\n");
-      LLVM_DEBUG(IPI->first->print(dbgs()));
-      LLVM_DEBUG(dbgs() << "\nat considered insertion point.\n");
       appendAndTransferDominatedUses(NewPt, User, OpNo, IPI, InsertPts);
       return true;
     }
@@ -441,11 +422,6 @@ bool AArch64PromoteConstant::tryAndMerge(Instruction *NewPt, Instruction *User,
     }
     // else, CommonDominator is the block of NewBB, hence NewBB is the last
     // possible insertion point in that block.
-    LLVM_DEBUG(dbgs() << "Merge insertion point with:\n");
-    LLVM_DEBUG(IPI->first->print(dbgs()));
-    LLVM_DEBUG(dbgs() << '\n');
-    LLVM_DEBUG(NewPt->print(dbgs()));
-    LLVM_DEBUG(dbgs() << '\n');
     appendAndTransferDominatedUses(NewPt, User, OpNo, IPI, InsertPts);
     return true;
   }
@@ -454,15 +430,8 @@ bool AArch64PromoteConstant::tryAndMerge(Instruction *NewPt, Instruction *User,
 
 void AArch64PromoteConstant::computeInsertionPoint(
     Instruction *User, unsigned OpNo, InsertionPoints &InsertPts) {
-  LLVM_DEBUG(dbgs() << "Considered use, opidx " << OpNo << ":\n");
-  LLVM_DEBUG(User->print(dbgs()));
-  LLVM_DEBUG(dbgs() << '\n');
 
   Instruction *InsertionPoint = findInsertionPoint(*User, OpNo);
-
-  LLVM_DEBUG(dbgs() << "Considered insertion point:\n");
-  LLVM_DEBUG(InsertionPoint->print(dbgs()));
-  LLVM_DEBUG(dbgs() << '\n');
 
   if (isDominated(InsertionPoint, User, OpNo, InsertPts))
     return;
@@ -470,8 +439,6 @@ void AArch64PromoteConstant::computeInsertionPoint(
   // point in a common dominator or if NewPt dominates an existing one.
   if (tryAndMerge(InsertionPoint, User, OpNo, InsertPts))
     return;
-
-  LLVM_DEBUG(dbgs() << "Keep considered insertion point\n");
 
   // It is definitely useful by its own
   InsertPts[InsertionPoint].emplace_back(User, OpNo);
@@ -487,10 +454,6 @@ static void ensurePromotedGV(Function &F, Constant &C,
       *F.getParent(), C.getType(), true, GlobalValue::InternalLinkage, nullptr,
       "_PromotedConst", nullptr, GlobalVariable::NotThreadLocal);
   PC.GV->setInitializer(&C);
-  LLVM_DEBUG(dbgs() << "Global replacement: ");
-  LLVM_DEBUG(PC.GV->print(dbgs()));
-  LLVM_DEBUG(dbgs() << '\n');
-  ++NumPromoted;
 }
 
 void AArch64PromoteConstant::insertDefinitions(Function &F,
@@ -507,10 +470,6 @@ void AArch64PromoteConstant::insertDefinitions(Function &F,
     IRBuilder<> Builder(IPI.first);
     LoadInst *LoadedCst =
         Builder.CreateLoad(PromotedGV.getValueType(), &PromotedGV);
-    LLVM_DEBUG(dbgs() << "**********\n");
-    LLVM_DEBUG(dbgs() << "New def: ");
-    LLVM_DEBUG(LoadedCst->print(dbgs()));
-    LLVM_DEBUG(dbgs() << '\n');
 
     // Update the dominated uses.
     for (auto Use : IPI.second) {
@@ -519,13 +478,7 @@ void AArch64PromoteConstant::insertDefinitions(Function &F,
                           findInsertionPoint(*Use.first, Use.second)) &&
              "Inserted definition does not dominate all its uses!");
 #endif
-      LLVM_DEBUG({
-        dbgs() << "Use to update " << Use.second << ":";
-        Use.first->print(dbgs());
-        dbgs() << '\n';
-      });
       Use.first->setOperand(Use.second, LoadedCst);
-      ++NumPromotedUses;
     }
   }
 }
@@ -535,7 +488,6 @@ void AArch64PromoteConstant::promoteConstants(
     PromotionCacheTy &PromotionCache) {
   // Promote the constants.
   for (auto U = Updates.begin(), E = Updates.end(); U != E;) {
-    LLVM_DEBUG(dbgs() << "** Compute insertion points **\n");
     auto First = U;
     Constant *C = First->C;
     InsertionPoints InsertPts;

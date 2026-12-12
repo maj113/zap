@@ -39,10 +39,8 @@ if(LLVM_ENABLE_ZSTD)
 endif()
 
 if( WIN32 )
-  # libuuid required for FOLDERID_Profile usage in lib/Support/Windows/Path.inc.
-  # advapi32 required for CryptAcquireContextW in lib/Support/Windows/Path.inc.
-  # ntdll required for RtlGetLastNtStatus in lib/Support/ErrorHandling.cpp.
-  set(system_libs ${system_libs} psapi shell32 ole32 uuid advapi32 ws2_32 ntdll)
+  # Zap's Windows images import only ntdll, kernel32 and kernelbase.
+  set(system_libs ${system_libs} ntdll)
   if( HAVE_WINDOWS_ICU )
     list(APPEND system_libs icu)
   endif()
@@ -92,15 +90,8 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.25"
   set(WL "$<$<OR:$<LINK_LANG_AND_ID:C,IntelLLVM>,$<LINK_LANG_AND_ID:CXX,IntelLLVM>,$<LINK_LANG_AND_ID:Fortran,IntelLLVM>>:-Qoption,link,>")
 endif()
 
-# Delay load shell32.dll if possible to speed up process startup.
+# Link flags of the integrated CRT allocator.
 set (delayload_flags)
-if (MSVC)
-  # When linking with Swift, `swiftc.exe` is used as the linker drive rather
-  # than invoking `link.exe` directly.  In such a case, the flags should be
-  # marked as `-Xlinker` to pass them directly to the linker.  As a temporary
-  # workaround simply elide the delay loading.
-  set (delayload_flags $<$<NOT:$<LINK_LANGUAGE:Swift>>:delayimp ${WL}-delayload:shell32.dll ${WL}-delayload:ole32.dll>)
-endif()
 
 # Override the C runtime allocator on Windows and embed it into LLVM tools & libraries
 if(LLVM_INTEGRATED_CRT_ALLOC)
@@ -167,7 +158,6 @@ add_llvm_component_library(LLVMSupport
   BuryPointer.cpp
   circular_raw_ostream.cpp
   Chrono.cpp
-  COM.cpp
   CommandLine.cpp
   Compression.cpp
   CRC.cpp

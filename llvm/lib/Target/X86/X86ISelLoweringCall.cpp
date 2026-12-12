@@ -19,7 +19,6 @@
 #include "X86InstrBuilder.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86TargetMachine.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
@@ -28,11 +27,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/Transforms/CFGuard.h"
 
-#define DEBUG_TYPE "x86-isel"
-
 using namespace llvm;
-
-STATISTIC(NumTailCalls, "Number of tail calls");
 
 /// Call this when the user attempts to do something unsupported, like
 /// returning a double without SSE2 enabled on x86_64. This is not fatal, unlike
@@ -2146,9 +2141,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     isTailCall = IsSibcall || IsMustTail || ShouldGuaranteeTCO;
   }
 
-  if (isTailCall)
-    ++NumTailCalls;
-
   if (IsMustTail && !isTailCall)
     report_fatal_error("failed to perform tail call elimination on a call "
                        "site marked musttail");
@@ -2978,11 +2970,6 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
   bool IsCallerWin64 = Subtarget.isCallingConvWin64(CallerCC);
   if (IsCalleeWin64 != IsCallerWin64 &&
       !(IsCallerWin64 && CalleeCC == X86::InternalCC))
-    return false;
-
-  // Do not optimize vararg calls with 6 arguments for LFI since LFI reserves
-  // %r11, meaning there will not be enough registers available.
-  if (Subtarget.isLFI() && ArgLocs.size() > 5)
     return false;
 
   // If we are using a GOT, don't generate sibling calls to non-local,

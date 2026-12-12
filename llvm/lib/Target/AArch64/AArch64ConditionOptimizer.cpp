@@ -73,7 +73,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -86,17 +85,12 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstdlib>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-condopt"
-
-STATISTIC(NumConditionsAdjusted, "Number of conditions adjusted");
 
 namespace {
 
@@ -185,14 +179,10 @@ void AArch64ConditionOptimizerLegacy::getAnalysisUsage(
 bool AArch64ConditionOptimizerImpl::canAdjustCmp(MachineInstr &CmpMI) {
   unsigned ShiftAmt = AArch64_AM::getShiftValue(CmpMI.getOperand(3).getImm());
   if (!CmpMI.getOperand(2).isImm()) {
-    LLVM_DEBUG(dbgs() << "Immediate of cmp is symbolic, " << CmpMI << '\n');
     return false;
   } else if (CmpMI.getOperand(2).getImm() << ShiftAmt >= 0xfff) {
-    LLVM_DEBUG(dbgs() << "Immediate of cmp may be out of range, " << CmpMI
-                      << '\n');
     return false;
   } else if (!MRI->use_nodbg_empty(CmpMI.getOperand(0).getReg())) {
-    LLVM_DEBUG(dbgs() << "Destination of cmp is not dead, " << CmpMI << '\n');
     return false;
   }
 
@@ -209,7 +199,6 @@ bool AArch64ConditionOptimizerImpl::registersMatch(MachineInstr *FirstMI,
   Register SecondCmpReg =
       SecondReg.isVirtual() ? TRI->lookThruCopyLike(SecondReg, MRI) : SecondReg;
   if (FirstCmpReg != SecondCmpReg) {
-    LLVM_DEBUG(dbgs() << "CMPs compare different registers\n");
     return false;
   }
 
@@ -220,9 +209,6 @@ bool AArch64ConditionOptimizerImpl::registersMatch(MachineInstr *FirstMI,
 bool AArch64ConditionOptimizerImpl::nzcvLivesOut(MachineBasicBlock *MBB) {
   for (auto *SuccBB : MBB->successors()) {
     if (SuccBB->isLiveIn(AArch64::NZCV)) {
-      LLVM_DEBUG(dbgs() << "NZCV live into successor "
-                        << printMBBReference(*SuccBB) << " from "
-                        << printMBBReference(*MBB) << '\n');
       return true;
     }
   }
@@ -249,14 +235,10 @@ MachineInstr *
 AArch64ConditionOptimizerImpl::getBccTerminator(MachineBasicBlock *MBB) {
   MachineBasicBlock::iterator Term = MBB->getFirstTerminator();
   if (Term == MBB->end()) {
-    LLVM_DEBUG(dbgs() << "No terminator in " << printMBBReference(*MBB)
-                      << '\n');
     return nullptr;
   }
 
   if (Term->getOpcode() != AArch64::Bcc) {
-    LLVM_DEBUG(dbgs() << "Non-Bcc terminator in " << printMBBReference(*MBB)
-                      << ": " << *Term);
     return nullptr;
   }
 
@@ -294,8 +276,6 @@ AArch64ConditionOptimizerImpl::findAdjustableCmp(MachineInstr *CondMI) {
     if (I.modifiesRegister(AArch64::NZCV, /*TRI=*/nullptr))
       return nullptr;
   }
-  LLVM_DEBUG(dbgs() << "Flags not defined in " << printMBBReference(*MBB)
-                    << '\n');
   return nullptr;
 }
 
@@ -391,7 +371,6 @@ void AArch64ConditionOptimizerImpl::updateCondInstr(MachineInstr *CondMI,
       AArch64InstrInfo::findCondCodeUseOperandIdxForBranchOrSelect(*CondMI);
   assert(CCOpIdx >= 0 && "Unsupported conditional instruction");
   CondMI->getOperand(CCOpIdx).setImm(NewCC);
-  ++NumConditionsAdjusted;
 }
 
 // Applies a comparison adjustment to a cmp/cond instruction pair.
@@ -459,15 +438,6 @@ bool AArch64ConditionOptimizerImpl::tryOptimizePair(CmpCondPair &First,
     if (FirstAdj.Imm != SecondAdj.Imm || FirstAdj.Opc != SecondAdj.Opc)
       return false;
 
-    LLVM_DEBUG(dbgs() << "Optimized (opposite): "
-                      << AArch64CC::getCondCodeName(First.CC) << " #"
-                      << First.getImm() << ", "
-                      << AArch64CC::getCondCodeName(Second.CC) << " #"
-                      << Second.getImm() << " -> "
-                      << AArch64CC::getCondCodeName(FirstAdj.CC) << " #"
-                      << FirstAdj.Imm << ", "
-                      << AArch64CC::getCondCodeName(SecondAdj.CC) << " #"
-                      << SecondAdj.Imm << '\n');
     applyCmpAdjustment(First, FirstAdj);
     applyCmpAdjustment(Second, SecondAdj);
     return true;
@@ -500,11 +470,6 @@ bool AArch64ConditionOptimizerImpl::tryOptimizePair(CmpCondPair &First,
     if (Adj.Imm != Target.getImm() || Adj.Opc != Target.getOpc())
       return false;
 
-    LLVM_DEBUG(dbgs() << "Optimized (same-direction): "
-                      << AArch64CC::getCondCodeName(ToChange.CC) << " #"
-                      << ToChange.getImm() << " -> "
-                      << AArch64CC::getCondCodeName(Adj.CC) << " #" << Adj.Imm
-                      << '\n');
     applyCmpAdjustment(ToChange, Adj);
     return true;
   }
@@ -734,12 +699,6 @@ bool AArch64ConditionOptimizerImpl::optimizeCrossBlock(MachineBasicBlock &HBB) {
   if (!registersMatch(HeadCmpMI, TrueCmpMI))
     return false;
 
-  LLVM_DEBUG(dbgs() << "Checking cross-block pair: "
-                    << AArch64CC::getCondCodeName(HeadCondCode) << " #"
-                    << HeadCmpMI->getOperand(2).getImm() << ", "
-                    << AArch64CC::getCondCodeName(TrueCondCode) << " #"
-                    << TrueCmpMI->getOperand(2).getImm() << '\n');
-
   CmpCondPair Head{HeadCmpMI, HeadCondMI, HeadCondCode};
   CmpCondPair True{TrueCmpMI, TrueCondMI, TrueCondCode};
 
@@ -757,8 +716,6 @@ bool AArch64ConditionOptimizerLegacy::runOnMachineFunction(
 
 bool AArch64ConditionOptimizerImpl::run(MachineFunction &MF,
                                         MachineDominatorTree &MDT) {
-  LLVM_DEBUG(dbgs() << "********** AArch64 Conditional Compares **********\n"
-                    << "********** Function: " << MF.getName() << '\n');
 
   TII = static_cast<const AArch64InstrInfo *>(MF.getSubtarget().getInstrInfo());
   TRI = MF.getSubtarget().getRegisterInfo();

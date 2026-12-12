@@ -66,32 +66,6 @@ __inline static void lock(Lock *l) { pthread_mutex_lock(l); }
 /// locks for atomic operations
 static Lock locks[SPINLOCK_COUNT];
 
-#elif defined(__FreeBSD__) || defined(__DragonFly__)
-#include <errno.h>
-// clang-format off
-#include <sys/types.h>
-#include <machine/atomic.h>
-#include <sys/umtx.h>
-// clang-format on
-typedef struct _usem Lock;
-__inline static void unlock(Lock *l) {
-  __c11_atomic_store((_Atomic(uint32_t) *)&l->_count, 1, __ATOMIC_RELEASE);
-  __c11_atomic_thread_fence(__ATOMIC_SEQ_CST);
-  if (l->_has_waiters)
-    _umtx_op(l, UMTX_OP_SEM_WAKE, 1, 0, 0);
-}
-__inline static void lock(Lock *l) {
-  uint32_t old = 1;
-  while (!__c11_atomic_compare_exchange_weak((_Atomic(uint32_t) *)&l->_count,
-                                             &old, 0, __ATOMIC_ACQUIRE,
-                                             __ATOMIC_RELAXED)) {
-    _umtx_op(l, UMTX_OP_SEM_WAIT, 0, 0, 0);
-    old = 1;
-  }
-}
-/// locks for atomic operations
-static Lock locks[SPINLOCK_COUNT] = {[0 ... SPINLOCK_COUNT - 1] = {0, 1, 0}};
-
 #elif defined(__APPLE__)
 #include <libkern/OSAtomic.h>
 typedef OSSpinLock Lock;

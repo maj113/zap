@@ -35,7 +35,6 @@
 #include "AArch64InstrInfo.h"
 #include "AArch64Subtarget.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -56,11 +55,6 @@
 #include <map>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-simd-instr-opt"
-
-STATISTIC(NumModifiedInstr,
-          "Number of SIMD instructions modified");
 
 #define AARCH64_VECTOR_BY_ELEMENT_OPT_NAME                                     \
   "AArch64 SIMD instructions optimization pass"
@@ -498,7 +492,6 @@ bool AArch64SIMDInstrOptImpl::optimizeVectElement(MachineInstr &MI) {
     return false;
   }
 
-  ++NumModifiedInstr;
   return true;
 }
 
@@ -653,7 +646,6 @@ bool AArch64SIMDInstrOptImpl::optimizeLdStInterleave(MachineInstr &MI) {
     break;
   }
 
-  ++NumModifiedInstr;
   return true;
 }
 

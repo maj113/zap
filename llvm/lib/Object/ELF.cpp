@@ -9,8 +9,6 @@
 #include "llvm/Object/ELF.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/ELF.h"
-#include "llvm/Object/BBAddrMap.h"
-#include "llvm/Object/Decompressor.h"
 #include "llvm/Support/Compiler.h"
 
 using namespace llvm;
@@ -196,18 +194,6 @@ ELFFile<ELFT>::decode_relrs(Elf_Relr_Range relrs) const {
   }
 
   return Relocs;
-}
-
-template <class ELFT>
-Expected<uint64_t>
-ELFFile<ELFT>::getCrelHeader(ArrayRef<uint8_t> Content) const {
-  DataExtractor Data(Content, isLE());
-  Error Err = Error::success();
-  uint64_t Hdr = 0;
-  Hdr = Data.getULEB128(&Hdr, &Err);
-  if (Err)
-    return Err;
-  return Hdr;
 }
 
 template <class ELFT>
@@ -469,129 +455,6 @@ ELFFile<ELFT>::toMappedAddr(uint64_t VAddr, WarningHandler WarnHandler) const {
                        Twine::utohexstr(getBufSize()) + ")");
 
   return base() + Offset;
-}
-
-/// Address extractor for ELF BB address map sections.
-class ELFBBAddrMapAddressExtractor : public AddressExtractor {
-  bool IsRelocatable;
-  // Maps the offset of each address field in the BB addr map section to the
-  // resolved function address (the relocation addend).
-  DenseMap<uint64_t, uint64_t> FunctionOffsetTranslations;
-
-  ELFBBAddrMapAddressExtractor(
-      const DataExtractor &Data, unsigned AddressSize, bool IsRelocatable,
-      DenseMap<uint64_t, uint64_t> FunctionOffsetTranslations)
-      : AddressExtractor(Data, AddressSize), IsRelocatable(IsRelocatable),
-        FunctionOffsetTranslations(std::move(FunctionOffsetTranslations)) {}
-
-public:
-  template <typename ELFT>
-  static Expected<ELFBBAddrMapAddressExtractor>
-  create(const DataExtractor &Data, const ELFFile<ELFT> &EF,
-         const typename ELFFile<ELFT>::Elf_Shdr &Sec,
-         const typename ELFFile<ELFT>::Elf_Shdr *RelaSec) {
-    bool IsRelocatable = EF.getHeader().e_type == ELF::ET_REL;
-
-    // Build relocation offset-to-addend map.
-    DenseMap<uint64_t, uint64_t> FunctionOffsetTranslations;
-    if (IsRelocatable && RelaSec) {
-      assert(RelaSec &&
-             "Can't read a SHT_LLVM_BB_ADDR_MAP section in a relocatable "
-             "object file without providing a relocation section.");
-      if (RelaSec->sh_type == ELF::SHT_CREL) {
-        Expected<typename ELFFile<ELFT>::RelsOrRelas> Relas =
-            EF.crels(*RelaSec);
-        if (!Relas)
-          return createError("unable to read CREL relocations for section " +
-                             describe(EF, Sec) + ": " +
-                             toString(Relas.takeError()));
-        for (typename ELFFile<ELFT>::Elf_Rela Rela : std::get<1>(*Relas))
-          FunctionOffsetTranslations[Rela.r_offset] = Rela.r_addend;
-      } else {
-        Expected<typename ELFFile<ELFT>::Elf_Rela_Range> Relas =
-            EF.relas(*RelaSec);
-        if (!Relas)
-          return createError("unable to read relocations for section " +
-                             describe(EF, Sec) + ": " +
-                             toString(Relas.takeError()));
-        for (typename ELFFile<ELFT>::Elf_Rela Rela : *Relas)
-          FunctionOffsetTranslations[Rela.r_offset] = Rela.r_addend;
-      }
-    }
-
-    unsigned AddressSize = sizeof(typename ELFFile<ELFT>::uintX_t);
-    return ELFBBAddrMapAddressExtractor(Data, AddressSize, IsRelocatable,
-                                        std::move(FunctionOffsetTranslations));
-  }
-
-  Expected<uint64_t> extractAddress(DataExtractor::Cursor &Cur) override {
-    uint64_t Offset = Cur.tell();
-    Expected<uint64_t> AddressOrErr = AddressExtractor::extractAddress(Cur);
-    if (!AddressOrErr)
-      return AddressOrErr.takeError();
-    if (!IsRelocatable)
-      return *AddressOrErr;
-    auto FOTIterator = FunctionOffsetTranslations.find(Offset);
-    if (FOTIterator == FunctionOffsetTranslations.end())
-      return createError("failed to get relocation data for offset: " +
-                         Twine::utohexstr(Offset));
-    return FOTIterator->second;
-  }
-};
-
-template <typename ELFT>
-static Expected<std::vector<BBAddrMap>>
-decodeBBAddrMapImpl(const ELFFile<ELFT> &EF,
-                    const typename ELFFile<ELFT>::Elf_Shdr &Sec,
-                    const typename ELFFile<ELFT>::Elf_Shdr *RelaSec,
-                    std::vector<PGOAnalysisMap> *PGOAnalyses) {
-  // Read and optionally decompress section contents.
-  Expected<ArrayRef<uint8_t>> ContentsOrErr = EF.getSectionContents(Sec);
-  if (!ContentsOrErr)
-    return ContentsOrErr.takeError();
-  ArrayRef<uint8_t> Content = *ContentsOrErr;
-
-  std::unique_ptr<uint8_t[]> DecompressedContent;
-  if (Sec.sh_flags & llvm::ELF::SHF_COMPRESSED) {
-    Expected<StringRef> SectionNameOrErr = EF.getSectionName(Sec);
-    if (!SectionNameOrErr)
-      return SectionNameOrErr.takeError();
-    auto DecompressorOrErr =
-        Decompressor::create(*SectionNameOrErr, toStringRef(*ContentsOrErr),
-                             EF.isLE(), ELFT::Is64Bits);
-    if (!DecompressorOrErr)
-      return DecompressorOrErr.takeError();
-    size_t DecompressedSize = DecompressorOrErr->getDecompressedSize();
-    DecompressedContent = std::make_unique<uint8_t[]>(DecompressedSize);
-    MutableArrayRef<uint8_t> DecompressedContentRef(DecompressedContent.get(),
-                                                    DecompressedSize);
-    if (Error Err = DecompressorOrErr->decompress(DecompressedContentRef))
-      return std::move(Err);
-    Content = DecompressedContentRef;
-  }
-
-  DataExtractor Data(Content, EF.isLE());
-  auto ExtractorOrErr =
-      ELFBBAddrMapAddressExtractor::create(Data, EF, Sec, RelaSec);
-  if (!ExtractorOrErr)
-    return ExtractorOrErr.takeError();
-  auto BBAddrMapsOrErr = decodeBBAddrMapPayload(*ExtractorOrErr, PGOAnalyses);
-  if (!BBAddrMapsOrErr)
-    return createError(toString(BBAddrMapsOrErr.takeError()) + " in " +
-                       describe(EF, Sec));
-  return BBAddrMapsOrErr;
-}
-
-template <class ELFT>
-Expected<std::vector<BBAddrMap>>
-ELFFile<ELFT>::decodeBBAddrMap(const Elf_Shdr &Sec, const Elf_Shdr *RelaSec,
-                               std::vector<PGOAnalysisMap> *PGOAnalyses) const {
-  size_t OriginalPGOSize = PGOAnalyses ? PGOAnalyses->size() : 0;
-  auto AddrMapsOrErr = decodeBBAddrMapImpl(*this, Sec, RelaSec, PGOAnalyses);
-  // remove new analyses when an error occurs
-  if (!AddrMapsOrErr && PGOAnalyses)
-    PGOAnalyses->resize(OriginalPGOSize);
-  return std::move(AddrMapsOrErr);
 }
 
 template <class ELFT>

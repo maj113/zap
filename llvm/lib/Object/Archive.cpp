@@ -18,7 +18,6 @@
 #include "llvm/Object/Binary.h"
 #include "llvm/Object/Error.h"
 #include "llvm/Support/Chrono.h"
-#include "llvm/Support/ConvertEBCDIC.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/Error.h"
@@ -91,7 +90,6 @@ template <class T> uint64_t CommonArchiveMemberHeader<T>::getOffset() const {
 }
 
 template class object::CommonArchiveMemberHeader<UnixArMemHdrType>;
-template class object::CommonArchiveMemberHeader<BigArMemHdrType>;
 
 ArchiveMemberHeader::ArchiveMemberHeader(const Archive *Parent,
                                          const char *RawHeaderPtr,
@@ -106,14 +104,7 @@ ArchiveMemberHeader::ArchiveMemberHeader(const Archive *Parent,
     *Err = createMemberHeaderParseError(this, RawHeaderPtr, Size);
     return;
   }
-  // '\x79\x15' is the EBCDIC equivalent of '`\n' for the z/OS archive
-  // terminator.
-  bool ValidTerminator =
-      Parent->kind() == Archive::K_ZOS
-          ? (ArMemHdr->Terminator[0] == '\x79' &&
-             ArMemHdr->Terminator[1] == '\x15')
-          : (ArMemHdr->Terminator[0] == '`' && ArMemHdr->Terminator[1] == '\n');
-  if (!ValidTerminator) {
+  if (ArMemHdr->Terminator[0] != '`' || ArMemHdr->Terminator[1] != '\n') {
     if (Err) {
       std::string Buf;
       raw_string_ostream OS(Buf);
@@ -135,31 +126,6 @@ ArchiveMemberHeader::ArchiveMemberHeader(const Archive *Parent,
   }
 }
 
-BigArchiveMemberHeader::BigArchiveMemberHeader(const Archive *Parent,
-                                               const char *RawHeaderPtr,
-                                               uint64_t Size, Error *Err)
-    : CommonArchiveMemberHeader<BigArMemHdrType>(
-          Parent, reinterpret_cast<const BigArMemHdrType *>(RawHeaderPtr)) {
-  if (RawHeaderPtr == nullptr)
-    return;
-  ErrorAsOutParameter ErrAsOutParam(Err);
-
-  if (RawHeaderPtr + getSizeOf() >= Parent->getData().end()) {
-    if (Err)
-      *Err = malformedError("malformed AIX big archive: remaining buffer is "
-                            "unable to contain next archive member");
-    return;
-  }
-
-  if (Size < getSizeOf()) {
-    Error SubErr = createMemberHeaderParseError(this, RawHeaderPtr, Size);
-    if (Err)
-      *Err = std::move(SubErr);
-  }
-}
-
-// This gets the raw name from the ArMemHdr->Name field and checks that it is
-// valid for the kind of archive.  If it is not valid it returns an Error.
 Expected<StringRef> ArchiveMemberHeader::getRawName() const {
   char EndCond;
   auto Kind = Parent->kind();
@@ -221,35 +187,6 @@ getArchiveMemberOctField(Twine FieldName, const StringRef RawField,
   return Value;
 }
 
-Expected<StringRef> BigArchiveMemberHeader::getRawName() const {
-  Expected<uint64_t> NameLenOrErr = getArchiveMemberDecField(
-      "NameLen", getFieldRawString(ArMemHdr->NameLen), Parent, this);
-  if (!NameLenOrErr)
-    // TODO: Out-of-line.
-    return NameLenOrErr.takeError();
-  uint64_t NameLen = NameLenOrErr.get();
-
-  // If the name length is odd, pad with '\0' to get an even length. After
-  // padding, there is the name terminator "`\n".
-  uint64_t NameLenWithPadding = alignTo(NameLen, 2);
-  StringRef NameTerminator = "`\n";
-  StringRef NameStringWithNameTerminator =
-      StringRef(ArMemHdr->Name, NameLenWithPadding + NameTerminator.size());
-  if (!NameStringWithNameTerminator.ends_with(NameTerminator)) {
-    uint64_t Offset =
-        reinterpret_cast<const char *>(ArMemHdr->Name + NameLenWithPadding) -
-        Parent->getData().data();
-    // TODO: Out-of-line.
-    return malformedError(
-        "name does not have name terminator \"`\\n\" for archive member"
-        "header at offset " +
-        Twine(Offset));
-  }
-  return StringRef(ArMemHdr->Name, NameLen);
-}
-
-// member including the header, so the size of any name following the header
-// is checked to make sure it does not overflow.
 Expected<StringRef> ArchiveMemberHeader::getName(uint64_t Size) const {
 
   // This can be called from the ArchiveMemberHeader constructor when the
@@ -356,148 +293,9 @@ Expected<StringRef> ArchiveMemberHeader::getName(uint64_t Size) const {
   return Name.drop_back(1);
 }
 
-Expected<StringRef> BigArchiveMemberHeader::getName(uint64_t Size) const {
-  return getRawName();
-}
-
 Expected<uint64_t> ArchiveMemberHeader::getSize() const {
   return getArchiveMemberDecField("size", getFieldRawString(ArMemHdr->Size),
                                   Parent, this);
-}
-
-Expected<uint64_t> BigArchiveMemberHeader::getSize() const {
-  Expected<uint64_t> SizeOrErr = getArchiveMemberDecField(
-      "size", getFieldRawString(ArMemHdr->Size), Parent, this);
-  if (!SizeOrErr)
-    return SizeOrErr.takeError();
-
-  Expected<uint64_t> NameLenOrErr = getRawNameSize();
-  if (!NameLenOrErr)
-    return NameLenOrErr.takeError();
-
-  return *SizeOrErr + alignTo(*NameLenOrErr, 2);
-}
-
-template <std::size_t N>
-std::string ebcdicFieldToASCII(const char (&Field)[N]) {
-  SmallString<64> Dst;
-  StringRef Src = StringRef(Field, N);
-  ConverterEBCDIC::convertToUTF8(Src, Dst);
-  return Dst.str().rtrim(" ").str();
-}
-
-ZOSArchiveMemberHeader::ZOSArchiveMemberHeader(const Archive *Parent,
-                                               const char *RawHeaderPtr,
-                                               uint64_t Size, Error *Err)
-    : ArchiveMemberHeader(Parent, RawHeaderPtr, Size, Err) {
-  ErrorAsOutParameter ErrAsOutParam(Err);
-  // If the base class constructor already detected an error
-  // do not attempt to read header fields
-  if (Err && *Err)
-    return;
-  setMemberHeaderStrings(Err, Size);
-}
-
-Expected<uint64_t> ZOSArchiveMemberHeader::getSize() const {
-  return getArchiveMemberDecField("size", ebcdicFieldToASCII(ArMemHdr->Size),
-                                  Parent, this);
-}
-
-Expected<StringRef> ZOSArchiveMemberHeader::getRawName() const {
-  return StringRef(RawMemberName);
-}
-
-Expected<StringRef> ZOSArchiveMemberHeader::getName(uint64_t /*Size*/) const {
-  return StringRef(MemberName);
-}
-
-StringRef ZOSArchiveMemberHeader::getRawAccessMode() const {
-  return StringRef(AccessMode);
-}
-
-StringRef ZOSArchiveMemberHeader::getRawLastModified() const {
-  return StringRef(LastModified);
-}
-
-StringRef ZOSArchiveMemberHeader::getRawUID() const { return StringRef(UID); }
-
-StringRef ZOSArchiveMemberHeader::getRawGID() const { return StringRef(GID); }
-
-void ZOSArchiveMemberHeader::setMemberHeaderStrings(Error *Err, uint64_t Size) {
-  uint64_t Offset =
-      reinterpret_cast<const char *>(ArMemHdr) - Parent->getData().data();
-
-  // Set RawMemberName
-  RawMemberName = ebcdicFieldToASCII(ArMemHdr->Name);
-  if (RawMemberName.empty() || RawMemberName[0] == ' ') {
-    *Err = malformedError("name contains a leading space for archive member "
-                          "header at offset " +
-                          Twine(Offset));
-    return;
-  }
-
-  // Set MemberName.
-  if (StringRef(RawMemberName).starts_with("#1/")) {
-    Expected<StringRef> NameOrErr = ArchiveMemberHeader::getName(Size);
-    if (!NameOrErr) {
-      *Err = NameOrErr.takeError();
-      return;
-    }
-    StringRef Name = NameOrErr.get();
-    SmallString<64> ConvertedName;
-    ConverterEBCDIC::convertToUTF8(Name, ConvertedName);
-    MemberName = std::string(ConvertedName);
-  } else {
-    MemberName = RawMemberName;
-  }
-
-  // LastModified
-  LastModified = ebcdicFieldToASCII(ArMemHdr->LastModified);
-  if (LastModified.empty()) {
-    *Err =
-        malformedError("LastModified field is empty or contains only spaces in "
-                       "archive member header at offset " +
-                       Twine(Offset));
-    return;
-  }
-
-  // UID
-  UID = ebcdicFieldToASCII(ArMemHdr->UID);
-  if (UID.empty()) {
-    *Err = malformedError("UID field is empty or contains only spaces in "
-                          "archive member header at offset " +
-                          Twine(Offset));
-    return;
-  }
-
-  // GID
-  GID = ebcdicFieldToASCII(ArMemHdr->GID);
-  if (GID.empty()) {
-    *Err = malformedError("GID field is empty or contains only spaces in "
-                          "archive member header at offset " +
-                          Twine(Offset));
-    return;
-  }
-
-  // AccessMode
-  AccessMode = ebcdicFieldToASCII(ArMemHdr->AccessMode);
-  if (AccessMode.empty()) {
-    *Err =
-        malformedError("AccessMode field is empty or contains only spaces in "
-                       "archive member header at offset " +
-                       Twine(Offset));
-    return;
-  }
-}
-
-Expected<uint64_t> BigArchiveMemberHeader::getRawNameSize() const {
-  return getArchiveMemberDecField(
-      "NameLen", getFieldRawString(ArMemHdr->NameLen), Parent, this);
-}
-
-Expected<uint64_t> BigArchiveMemberHeader::getNextOffset() const {
-  return getArchiveMemberDecField(
-      "NextOffset", getFieldRawString(ArMemHdr->NextOffset), Parent, this);
 }
 
 Expected<sys::fs::perms> AbstractArchiveMemberHeader::getAccessMode() const {
@@ -586,28 +384,6 @@ Expected<const char *> ArchiveMemberHeader::getNextChildLoc() const {
   return NextLoc;
 }
 
-Expected<const char *> BigArchiveMemberHeader::getNextChildLoc() const {
-  if (getOffset() ==
-      static_cast<const BigArchive *>(Parent)->getLastChildOffset())
-    return nullptr;
-
-  Expected<uint64_t> NextOffsetOrErr = getNextOffset();
-  if (!NextOffsetOrErr)
-    return NextOffsetOrErr.takeError();
-
-  // NextOffset is read from the member header, so check it against the
-  // archive's size before forming the pointer. Adding a large offset to the
-  // start of the buffer wraps, and the result then compares as though it
-  // pointed inside the archive, so Child::getNext() cannot catch it.
-  uint64_t NextOffset = NextOffsetOrErr.get();
-  if (Error Err = checkNextMemberOffset(
-          NextOffset, Parent->getData().size(),
-          [this]() { return getRawName(); }, getOffset()))
-    return std::move(Err);
-
-  return Parent->getData().data() + NextOffset;
-}
-
 Archive::Child::Child(const Archive *Parent, StringRef Data,
                       uint16_t StartOfFile)
     : Parent(Parent), Data(Data), StartOfFile(StartOfFile) {
@@ -667,11 +443,7 @@ Archive::Child::Child(const Archive *Parent, const char *Start, Error *Err)
   }
   StringRef Name = NameOrErr.get();
 
-  if (Parent->kind() == Archive::K_AIXBIG) {
-    // The actual start of the file is after the name and any necessary
-    // even-alignment padding.
-    StartOfFile += ((Name.size() + 1) >> 1) << 1;
-  } else if (Name.starts_with("#1/")) {
+  if (Name.starts_with("#1/")) {
     uint64_t NameSize;
     StringRef RawNameSize = Name.substr(3).rtrim(' ');
     if (RawNameSize.getAsInteger(10, NameSize)) {
@@ -810,15 +582,7 @@ Archive::Child::getAsBinary(LLVMContext *Context) const {
 
 Expected<std::unique_ptr<Archive>> Archive::create(MemoryBufferRef Source) {
   Error Err = Error::success();
-  std::unique_ptr<Archive> Ret;
-  StringRef Buffer = Source.getBuffer();
-
-  if (Buffer.starts_with(BigArchiveMagic))
-    Ret = std::make_unique<BigArchive>(Source, Err);
-  else if (Buffer.starts_with(ZOSArchiveMagic))
-    Ret = std::make_unique<ZOSArchive>(Source, Err);
-  else
-    Ret = std::make_unique<Archive>(Source, Err);
+  std::unique_ptr<Archive> Ret = std::make_unique<Archive>(Source, Err);
 
   if (Err)
     return std::move(Err);
@@ -830,21 +594,12 @@ Archive::createArchiveMemberHeader(const char *RawHeaderPtr, uint64_t Size,
                                    Error *Err) const {
   ErrorAsOutParameter ErrAsOutParam(Err);
 
-  if (kind() == K_ZOS)
-    return std::make_unique<ZOSArchiveMemberHeader>(this, RawHeaderPtr, Size,
-                                                    Err);
-  if (kind() != K_AIXBIG)
-    return std::make_unique<ArchiveMemberHeader>(this, RawHeaderPtr, Size, Err);
-  return std::make_unique<BigArchiveMemberHeader>(this, RawHeaderPtr, Size,
-                                                  Err);
+  return std::make_unique<ArchiveMemberHeader>(this, RawHeaderPtr, Size, Err);
 }
 
 uint64_t Archive::getArchiveMagicLen() const {
   if (isThin())
     return sizeof(ThinArchiveMagic) - 1;
-
-  if (Kind() == K_AIXBIG)
-    return sizeof(BigArchiveMagic) - 1;
 
   return sizeof(ArchiveMagic) - 1;
 }
@@ -863,14 +618,6 @@ Archive::Archive(MemoryBufferRef Source, Error &Err)
     IsThin = true;
   } else if (Buffer.starts_with(ArchiveMagic)) {
     IsThin = false;
-  } else if (Buffer.starts_with(BigArchiveMagic)) {
-    Format = K_AIXBIG;
-    IsThin = false;
-    return;
-  } else if (Buffer.starts_with(ZOSArchiveMagic)) {
-    Format = K_ZOS;
-    IsThin = false;
-    return;
   } else {
     Err = make_error<GenericBinaryError>("file too small to be an archive",
                                          object_error::invalid_file_type);
@@ -1124,12 +871,8 @@ Archive::Archive(MemoryBufferRef Source, Error &Err)
 object::Archive::Kind Archive::getDefaultKindForTriple(const Triple &T) {
   if (T.isOSDarwin())
     return object::Archive::K_DARWIN;
-  if (T.isOSAIX())
-    return object::Archive::K_AIXBIG;
   if (T.isOSWindows())
     return object::Archive::K_COFF;
-  if (T.isOSzOS())
-    return object::Archive::K_ZOS;
   return object::Archive::K_GNU;
 }
 
@@ -1166,18 +909,6 @@ bool Archive::Symbol::isECSymbol() const {
          SymbolIndex < SymbolCount + Parent->getNumberOfECSymbols();
 }
 
-uint32_t Archive::Symbol::getZOSAttributes() const {
-  assert(Parent->kind() == K_ZOS && "Cannot get z/OS attributes for non-z/OS "
-                                    "archives");
-  if (SymbolIndex >= Parent->getNumberOfSymbols())
-    return 0;
-
-  // The z/OS symbol table layout is:
-  //   NumSyms * { uint32_t member_offset, uint32_t attrs }  (big-endian)
-  const char *Buf = Parent->getSymbolTable().begin();
-  return read32be(Buf + sizeof(uint32_t) + SymbolIndex * 8 + sizeof(uint32_t));
-}
-
 StringRef Archive::Symbol::getName() const {
   if (isECSymbol())
     return Parent->ECSymbolTable.begin() + StringIndex;
@@ -1187,15 +918,14 @@ StringRef Archive::Symbol::getName() const {
 Expected<Archive::Child> Archive::Symbol::getMember() const {
   const char *Buf = Parent->getSymbolTable().begin();
   const char *Offsets = Buf;
-  if (Parent->kind() == K_GNU64 || Parent->kind() == K_DARWIN64 ||
-      Parent->kind() == K_AIXBIG)
+  if (Parent->kind() == K_GNU64 || Parent->kind() == K_DARWIN64)
     Offsets += sizeof(uint64_t);
   else
     Offsets += sizeof(uint32_t);
   uint64_t Offset = 0;
   if (Parent->kind() == K_GNU) {
     Offset = read32be(Offsets + SymbolIndex * 4);
-  } else if (Parent->kind() == K_GNU64 || Parent->kind() == K_AIXBIG) {
+  } else if (Parent->kind() == K_GNU64) {
     Offset = read64be(Offsets + SymbolIndex * 8);
   } else if (Parent->kind() == K_BSD) {
     // The SymbolIndex is an index into the ranlib structs that start at
@@ -1213,12 +943,6 @@ Expected<Archive::Child> Archive::Symbol::getMember() const {
     // the archive of the member that defines the symbol.  Which is what
     // is needed here.
     Offset = read64le(Offsets + SymbolIndex * 16 + 8);
-  } else if (Parent->kind() == K_ZOS) {
-    // Each entry in the offset array is 8 bytes long:
-    // A 4-byte offset followed by 4 bytes of coded attributes.
-    // We multiply the SymbolIndex by 8 to reach the correct entry,
-    // and read the first 4 bytes (the offset).
-    Offset = read32be(Offsets + SymbolIndex * 8);
   } else {
     // Skip offsets.
     uint32_t MemberCount = read32le(Buf);
@@ -1352,17 +1076,6 @@ Archive::symbol_iterator Archive::symbol_begin() const {
     // Skip the byte count of the string table.
     buf += sizeof(uint64_t);
     buf += ran_strx;
-  } else if (kind() == K_AIXBIG) {
-    buf = getStringTable().begin();
-  } else if (kind() == K_ZOS) {
-    // The contents of the z/OS symbol table member are:
-    // 1. The number of symbols, NS (4-byte integer).
-    // 2. NS pairs of 4-byte integers (offset and attributes). Length is NS*8
-    // bytes.
-    // 3. NS null terminated strings of corresponding symbol names.
-    // Here we skip parts 1 and 2 to reach the start of the string table.
-    uint32_t SymbolCount = read32be(buf);
-    buf += sizeof(uint32_t) + (SymbolCount * (sizeof(uint64_t)));
   } else {
     uint32_t member_count = 0;
     uint32_t symbol_count = 0;
@@ -1430,14 +1143,12 @@ uint32_t Archive::getNumberOfSymbols() const {
   const char *buf = getSymbolTable().begin();
   if (kind() == K_GNU)
     return read32be(buf);
-  if (kind() == K_GNU64 || kind() == K_AIXBIG)
+  if (kind() == K_GNU64)
     return read64be(buf);
   if (kind() == K_BSD)
     return read32le(buf) / 8;
   if (kind() == K_DARWIN64)
     return read64le(buf) / 16;
-  if (kind() == K_ZOS)
-    return read32be(buf);
   uint32_t member_count = 0;
   member_count = read32le(buf);
   buf += 4 + (member_count * 4); // Skip offsets.
@@ -1473,244 +1184,3 @@ bool Archive::isEmpty() const {
 
 bool Archive::hasSymbolTable() const { return !SymbolTable.empty(); }
 
-static Error getGlobalSymtabLocAndSize(const MemoryBufferRef &Data,
-                                       uint64_t GlobalSymtabOffset,
-                                       const char *&GlobalSymtabLoc,
-                                       uint64_t &Size, const char *BitMessage) {
-  uint64_t BufferSize = Data.getBufferSize();
-  uint64_t GlobalSymtabContentOffset =
-      GlobalSymtabOffset + sizeof(BigArMemHdrType);
-  if (GlobalSymtabContentOffset > BufferSize)
-    return malformedError(
-        Twine(BitMessage) + " global symbol table header at offset 0x" +
-        Twine::utohexstr(GlobalSymtabOffset) + " and size 0x" +
-        Twine::utohexstr(sizeof(BigArMemHdrType)) +
-        " goes past the end of file");
-
-  GlobalSymtabLoc = Data.getBufferStart() + GlobalSymtabOffset;
-  const BigArMemHdrType *GlobalSymHdr =
-      reinterpret_cast<const BigArMemHdrType *>(GlobalSymtabLoc);
-  StringRef RawOffset = getFieldRawString(GlobalSymHdr->Size);
-  if (RawOffset.getAsInteger(10, Size))
-    return malformedError(Twine(BitMessage) + " global symbol table size \"" +
-                          RawOffset + "\" is not a number");
-
-  if (GlobalSymtabContentOffset + Size > BufferSize)
-    return malformedError(
-        Twine(BitMessage) + " global symbol table content at offset 0x" +
-        Twine::utohexstr(GlobalSymtabContentOffset) + " and size 0x" +
-        Twine::utohexstr(Size) + " goes past the end of file");
-
-  return Error::success();
-}
-
-struct GlobalSymtabInfo {
-  uint64_t SymNum;
-  StringRef SymbolTable;
-  StringRef SymbolOffsetTable;
-  StringRef StringTable;
-};
-
-static void
-appendGlobalSymbolTableInfo(SmallVector<GlobalSymtabInfo> &SymtabInfos,
-                            const char *GlobalSymtabLoc, uint64_t Size) {
-  // In a big archive, a global symbol table contains the following information:
-  // - The number of symbols.
-  // - The array of offsets into the archive file. The length is eight
-  //   times the number of symbols.
-  // - The name-string table. The size is:
-  //   Size-(8*(the number of symbols + 1)).
-
-  StringRef SymbolTable =
-      StringRef(GlobalSymtabLoc + sizeof(BigArMemHdrType), Size);
-  uint64_t SymNum = read64be(GlobalSymtabLoc + sizeof(BigArMemHdrType));
-  StringRef SymbolOffsetTable = StringRef(SymbolTable.data() + 8, 8 * SymNum);
-  unsigned SymOffsetsSize = 8 * (SymNum + 1);
-  uint64_t SymbolTableStringSize = Size - SymOffsetsSize;
-  StringRef StringTable =
-      StringRef(SymbolTable.data() + SymOffsetsSize, SymbolTableStringSize);
-  SymtabInfos.push_back({SymNum, SymbolTable, SymbolOffsetTable, StringTable});
-}
-
-BigArchive::BigArchive(MemoryBufferRef Source, Error &Err)
-    : Archive(Source, Err) {
-  ErrorAsOutParameter ErrAsOutParam(&Err);
-  StringRef Buffer = Data.getBuffer();
-  ArFixLenHdr = reinterpret_cast<const FixLenHdr *>(Buffer.data());
-  uint64_t BufferSize = Data.getBufferSize();
-
-  if (BufferSize < sizeof(FixLenHdr)) {
-    Err = malformedError("malformed AIX big archive: incomplete fixed length "
-                         "header, the archive is only" +
-                         Twine(BufferSize) + " byte(s)");
-    return;
-  }
-
-  StringRef RawOffset = getFieldRawString(ArFixLenHdr->FirstChildOffset);
-  if (RawOffset.getAsInteger(10, FirstChildOffset))
-    // TODO: Out-of-line.
-    Err = malformedError("malformed AIX big archive: first member offset \"" +
-                         RawOffset + "\" is not a number");
-
-  RawOffset = getFieldRawString(ArFixLenHdr->LastChildOffset);
-  if (RawOffset.getAsInteger(10, LastChildOffset))
-    // TODO: Out-of-line.
-    Err = malformedError("malformed AIX big archive: last member offset \"" +
-                         RawOffset + "\" is not a number");
-
-  uint64_t GlobSymtab32Offset = 0;
-  RawOffset = getFieldRawString(ArFixLenHdr->GlobSymOffset);
-  if (RawOffset.getAsInteger(10, GlobSymtab32Offset)) {
-    Err = malformedError("global symbol table "
-                         "offset of 32-bit members \"" +
-                         RawOffset + "\" is not a number");
-    return;
-  }
-
-  uint64_t GlobSymtab64Offset = 0;
-  RawOffset = getFieldRawString(ArFixLenHdr->GlobSym64Offset);
-  if (RawOffset.getAsInteger(10, GlobSymtab64Offset)) {
-    Err = malformedError("global symbol table "
-                         "offset of 64-bit members\"" +
-                         RawOffset + "\" is not a number");
-    return;
-  }
-
-  const char *GlobSymtab32Loc = nullptr;
-  const char *GlobSymtab64Loc = nullptr;
-  uint64_t GlobSymtab32Size = 0;
-  uint64_t GlobSymtab64Size = 0;
-  const MemoryBufferRef &MemBuffRef = getMemoryBufferRef();
-
-  if (GlobSymtab32Offset) {
-    Err =
-        getGlobalSymtabLocAndSize(MemBuffRef, GlobSymtab32Offset,
-                                  GlobSymtab32Loc, GlobSymtab32Size, "32-bit");
-    if (Err)
-      return;
-
-    Has32BitGlobalSymtab = true;
-  }
-
-  if (GlobSymtab64Offset) {
-    Err =
-        getGlobalSymtabLocAndSize(MemBuffRef, GlobSymtab64Offset,
-                                  GlobSymtab64Loc, GlobSymtab64Size, "64-bit");
-    if (Err)
-      return;
-
-    Has64BitGlobalSymtab = true;
-  }
-
-  SmallVector<GlobalSymtabInfo> SymtabInfos;
-
-  if (GlobSymtab32Offset)
-    appendGlobalSymbolTableInfo(SymtabInfos, GlobSymtab32Loc, GlobSymtab32Size);
-  if (GlobSymtab64Offset)
-    appendGlobalSymbolTableInfo(SymtabInfos, GlobSymtab64Loc, GlobSymtab64Size);
-
-  if (SymtabInfos.size() == 1) {
-    SymbolTable = SymtabInfos[0].SymbolTable;
-    StringTable = SymtabInfos[0].StringTable;
-  } else if (SymtabInfos.size() == 2) {
-    // In order to let the Archive::Symbol::getNext() work for both 32-bit and
-    // 64-bit global symbol tables, we need to merge them into a single table.
-    raw_string_ostream Out(MergedGlobalSymtabBuf);
-    uint64_t SymNum = SymtabInfos[0].SymNum + SymtabInfos[1].SymNum;
-    write(Out, SymNum, llvm::endianness::big);
-    // Merge symbol offset.
-    Out << SymtabInfos[0].SymbolOffsetTable;
-    Out << SymtabInfos[1].SymbolOffsetTable;
-    // Merge string table.
-    Out << SymtabInfos[0].StringTable;
-    Out << SymtabInfos[1].StringTable;
-    SymbolTable = MergedGlobalSymtabBuf;
-    // The size of the symbol offset to the member file is 8 bytes.
-    StringTable = StringRef(SymbolTable.begin() + (SymNum + 1) * 8,
-                            SymtabInfos[0].StringTable.size() +
-                                SymtabInfos[1].StringTable.size());
-  }
-
-  child_iterator I = child_begin(Err, false);
-  if (Err)
-    return;
-  child_iterator E = child_end();
-  if (I == E) {
-    Err = Error::success();
-    return;
-  }
-  setFirstRegular(*I);
-  Err = Error::success();
-}
-
-ZOSArchive::ZOSArchive(MemoryBufferRef Source, Error &Err)
-    : Archive(Source, Err) {
-  ErrorAsOutParameter ErrAsOutParam(&Err);
-
-  // Get the special members.
-  child_iterator I = child_begin(Err, false);
-  if (Err)
-    return;
-  child_iterator E = child_end();
-
-  // See if this is a valid empty archive and if so return.
-  if (I == E) {
-    Err = Error::success();
-    return;
-  }
-  const Child *C = &*I;
-
-  Expected<StringRef> NameOrErr = C->getRawName();
-  if (!NameOrErr) {
-    Err = NameOrErr.takeError();
-    return;
-  }
-  StringRef Name = NameOrErr.get();
-
-  if (Name == "__.SYMDEF") {
-    // Copy symbol table converting embedded EBCDIC names to ASCII.
-    // getBuffer() cannot fail here because the Child constructor and
-    // getNext() already validate that the member's size fits within
-    // the archive.
-    StringRef EbcdicSymbolTable = cantFail(C->getBuffer());
-    if (EbcdicSymbolTable.size() < sizeof(uint32_t)) {
-      Err = malformedError(
-          "z/OS archive symbol table is too small to read the symbol count, "
-          "symbol table size is " +
-          Twine(EbcdicSymbolTable.size()));
-      return;
-    }
-    uint64_t EbcdicSymbolCount = read32be(EbcdicSymbolTable.data());
-    uint64_t OffsetToEbcdicNames =
-        sizeof(uint32_t) + (EbcdicSymbolCount * (sizeof(uint64_t)));
-    if (OffsetToEbcdicNames > EbcdicSymbolTable.size()) {
-      Err = malformedError("z/OS archive symbol table names offset " +
-                           Twine(OffsetToEbcdicNames) +
-                           " exceeds symbol table size " +
-                           Twine(EbcdicSymbolTable.size()));
-      return;
-    }
-    uint64_t EbcdicNamesSize = EbcdicSymbolTable.size() - OffsetToEbcdicNames;
-    const char *EbcdicNamesPtr = EbcdicSymbolTable.data() + OffsetToEbcdicNames;
-    StringRef EbcdicNames(EbcdicNamesPtr, EbcdicNamesSize);
-
-    SmallString<64> Dst;
-    ConverterEBCDIC::convertToUTF8(EbcdicNames, Dst);
-    SymbolTableBuf.append(EbcdicSymbolTable.data(), OffsetToEbcdicNames);
-    SymbolTableBuf.append(Dst.str());
-    SymbolTable = StringRef(SymbolTableBuf.data(), SymbolTableBuf.size());
-
-    ++I;
-    if (Err)
-      return;
-    C = &*I;
-
-    setFirstRegular(*C);
-    Err = Error::success();
-    return;
-  }
-
-  setFirstRegular(*C);
-  Err = Error::success();
-  return;
-}

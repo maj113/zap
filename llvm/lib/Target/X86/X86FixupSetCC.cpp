@@ -27,7 +27,6 @@
 #include "X86.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -36,8 +35,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fixup-setcc"
-
-STATISTIC(NumSubstZexts, "Number of setcc + zext pairs substituted");
 
 namespace {
 class X86FixupSetCCLegacy : public MachineFunctionPass {
@@ -121,7 +118,6 @@ static bool fixupSetCC(MachineFunction &MF) {
         continue;
       }
 
-      ++NumSubstZexts;
       Changed = true;
 
       // X86 setcc/setzucc only takes an output GR8, so fake a GR32 input by

@@ -300,12 +300,8 @@ bool MCMachOStreamer::emitSymbolAttribute(MCSymbol *Sym,
   case MCSA_Protected:
   case MCSA_Weak:
   case MCSA_Local:
-  case MCSA_LGlobal:
-  case MCSA_Exported:
   case MCSA_Memtag:
   case MCSA_WeakAntiDep:
-  case MCSA_OSLinkage:
-  case MCSA_XPLinkage:
     return false;
 
   case MCSA_Global:

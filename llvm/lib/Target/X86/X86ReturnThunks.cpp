@@ -36,13 +36,11 @@
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCInstrDesc.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
 
 #define PASS_KEY "x86-return-thunks"
-#define DEBUG_TYPE PASS_KEY
 
 constexpr StringRef X86ReturnThunksPassName = "X86 Return Thunks";
 
@@ -58,7 +56,6 @@ struct X86ReturnThunksLegacy final : public MachineFunctionPass {
 char X86ReturnThunksLegacy::ID = 0;
 
 static bool runX86ReturnThunks(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << X86ReturnThunksPassName << "\n");
 
   bool Modified = false;
 

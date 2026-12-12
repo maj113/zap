@@ -16,22 +16,14 @@
 
 #include "AArch64.h"
 #include "AArch64Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-fix-cortex-a53-835769"
-
-STATISTIC(NumNopsAdded, "Number of Nops added to work around erratum 835769");
-STATISTIC(NumMoved, "Number of instructions moved to work around erratum "
-                    "835769 instead of a nop");
 
 //===----------------------------------------------------------------------===//
 // Helper functions
@@ -73,7 +65,6 @@ static bool isSecondInstructionInSequence(MachineInstr *MI) {
     return false;
   }
 }
-
 
 //===----------------------------------------------------------------------===//
 
@@ -132,7 +123,6 @@ bool AArch64A53Fix835769Legacy::runOnMachineFunction(MachineFunction &F) {
 }
 
 bool AArch64A53Fix835769Impl::run(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "***** AArch64A53Fix835769 *****\n");
   auto &STI = MF.getSubtarget<AArch64Subtarget>();
   // Fix not requested, skip pass.
   if (!STI.fixCortexA53_835769())
@@ -241,14 +231,12 @@ static bool separateByMove(MachineBasicBlock &MBB, MachineInstr &Mem,
     MachineInstr &Prev = *std::prev(MemI);
     if (canSwap(Prev, Mem, Prev, TRI)) {
       MBB.splice(MAccI, &MBB, Prev.getIterator());
-      ++NumMoved;
       return true;
     }
   }
   MachineBasicBlock::instr_iterator NextI = std::next(MAccI);
   if (NextI != MBB.instr_end() && canSwap(MAcc, *NextI, *NextI, TRI)) {
     MBB.splice(MAccI, &MBB, NextI);
-    ++NumMoved;
     return true;
   }
   return false;
@@ -268,13 +256,10 @@ static void insertNopBeforeInstruction(MachineBasicBlock &MBB, MachineInstr* MI,
     BuildMI(MBB, MI, DL, TII->get(AArch64::NOP));
   }
 
-  ++NumNopsAdded;
 }
 
 bool AArch64A53Fix835769Impl::runOnBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "Running on MBB: " << MBB
-                    << " - scanning instructions...\n");
 
   // First, scan the basic block, looking for a sequence of 2 instructions
   // that match the conditions under which the erratum may trigger.
@@ -291,17 +276,9 @@ bool AArch64A53Fix835769Impl::runOnBasicBlock(MachineBasicBlock &MBB) {
 
   for (auto &MI : MBB) {
     MachineInstr *CurrInstr = &MI;
-    LLVM_DEBUG(dbgs() << "  Examining: " << MI);
     if (PrevInstr) {
-      LLVM_DEBUG(dbgs() << "    PrevInstr: " << *PrevInstr
-                        << "    CurrInstr: " << *CurrInstr
-                        << "    isFirstInstructionInSequence(PrevInstr): "
-                        << isFirstInstructionInSequence(PrevInstr) << "\n"
-                        << "    isSecondInstructionInSequence(CurrInstr): "
-                        << isSecondInstructionInSequence(CurrInstr) << "\n");
       if (isFirstInstructionInSequence(PrevInstr) &&
           isSecondInstructionInSequence(CurrInstr)) {
-        LLVM_DEBUG(dbgs() << "   ** pattern found at Idx " << Idx << "!\n");
         (void) Idx;
         Sequences.push_back({PrevInstr, CurrInstr});
       }
@@ -310,9 +287,6 @@ bool AArch64A53Fix835769Impl::runOnBasicBlock(MachineBasicBlock &MBB) {
       PrevInstr = CurrInstr;
     ++Idx;
   }
-
-  LLVM_DEBUG(dbgs() << "Scan complete, " << Sequences.size()
-                    << " occurrences of pattern found.\n");
 
   // Then update the basic block, moving an instruction or inserting a nop
   // between the detected sequences.

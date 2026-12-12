@@ -17,8 +17,10 @@
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/ConvertUTF.h"
+#include "llvm/Support/Endian.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -613,36 +615,103 @@ bool MSVCToolChain::getUniversalCRTLibraryPath(const ArgList &Args,
   return true;
 }
 
+/// The file version of cl.exe in BinDir, from the VS_FIXEDFILEINFO of its
+/// version resource, read from the file: GetFileVersionInfoW would load
+/// version.dll.
 static VersionTuple getMSVCVersionFromExe(const std::string &BinDir) {
   VersionTuple Version;
 #ifdef _WIN32
   SmallString<128> ClExe(BinDir);
   llvm::sys::path::append(ClExe, "cl.exe");
+  auto File = llvm::MemoryBuffer::getFile(ClExe, /*IsText=*/false,
+                                          /*RequiresNullTerminator=*/false);
+  if (!File)
+    return Version;
+  StringRef Data = (*File)->getBuffer();
+  auto Read16 = [&](uint64_t Offset, uint32_t &Value) {
+    if (Offset + 2 > Data.size())
+      return false;
+    Value = llvm::support::endian::read16le(Data.data() + Offset);
+    return true;
+  };
+  auto Read32 = [&](uint64_t Offset, uint32_t &Value) {
+    if (Offset + 4 > Data.size())
+      return false;
+    Value = llvm::support::endian::read32le(Data.data() + Offset);
+    return true;
+  };
 
-  std::wstring ClExeWide;
-  if (!llvm::ConvertUTF8toWide(ClExe.c_str(), ClExeWide))
+  // The PE headers: the resource directory (data directory 2) and the
+  // sections that map RVAs to file offsets.
+  uint32_t PE, Signature, SectionCount, OptionalSize, Magic, DirectoryCount;
+  if (!Read32(0x3C, PE) || !Read32(PE, Signature) || Signature != 0x4550 ||
+      !Read16(PE + 6, SectionCount) || !Read16(PE + 20, OptionalSize) ||
+      !Read16(PE + 24, Magic))
+    return Version;
+  uint64_t Optional = PE + 24;
+  uint64_t Directories = Optional + (Magic == 0x20B ? 112 : 96);
+  uint32_t ResourceRVA;
+  if (!Read32(Directories - 4, DirectoryCount) || DirectoryCount < 3 ||
+      !Read32(Directories + 2 * 8, ResourceRVA) || !ResourceRVA)
+    return Version;
+  auto ToOffset = [&](uint32_t RVA, uint64_t &Offset) {
+    for (uint32_t I = 0; I < SectionCount; ++I) {
+      uint64_t Header = Optional + OptionalSize + 40 * I;
+      uint32_t Address, RawSize, RawPointer;
+      if (!Read32(Header + 12, Address) || !Read32(Header + 16, RawSize) ||
+          !Read32(Header + 20, RawPointer))
+        return false;
+      if (RVA >= Address && RVA - Address < RawSize) {
+        Offset = uint64_t(RawPointer) + (RVA - Address);
+        return true;
+      }
+    }
+    return false;
+  };
+  uint64_t Resources;
+  if (!ToOffset(ResourceRVA, Resources))
     return Version;
 
-  const DWORD VersionSize = ::GetFileVersionInfoSizeW(ClExeWide.c_str(),
-                                                      nullptr);
-  if (VersionSize == 0)
+  // The resource tree: type RT_VERSION (16), name VS_VERSION_INFO (1), the
+  // first language. An entry's high bit marks a subdirectory.
+  auto Find = [&](uint32_t Directory, std::optional<uint32_t> Id,
+                  uint32_t &Target) {
+    uint32_t Named, Ids;
+    uint64_t At = Resources + Directory;
+    if (!Read16(At + 12, Named) || !Read16(At + 14, Ids))
+      return false;
+    for (uint32_t I = Id ? Named : 0; I < Named + Ids; ++I) {
+      uint32_t Name;
+      if (!Read32(At + 16 + 8 * I, Name) ||
+          !Read32(At + 16 + 8 * I + 4, Target))
+        return false;
+      if (!Id || Name == *Id)
+        return true;
+    }
+    return false;
+  };
+  uint32_t Type, NameDirectory, Leaf, DataRVA;
+  uint64_t Info;
+  if (!Find(0, 16, Type) || !(Type & 0x80000000) ||
+      !Find(Type & 0x7FFFFFFF, 1, NameDirectory) ||
+      !(NameDirectory & 0x80000000) ||
+      !Find(NameDirectory & 0x7FFFFFFF, std::nullopt, Leaf) ||
+      (Leaf & 0x80000000) || !Read32(Resources + Leaf, DataRVA) ||
+      !ToOffset(DataRVA, Info))
     return Version;
 
-  SmallVector<uint8_t, 4 * 1024> VersionBlock(VersionSize);
-  if (!::GetFileVersionInfoW(ClExeWide.c_str(), 0, VersionSize,
-                             VersionBlock.data()))
+  // VS_VERSIONINFO: wLength, wValueLength, wType, L"VS_VERSION_INFO", padding
+  // to 4 bytes, then VS_FIXEDFILEINFO (52 bytes) with its signature, the
+  // structure version and the file version.
+  uint32_t ValueLength, FixedSignature, VersionMS, VersionLS;
+  if (!Read16(Info + 2, ValueLength) || ValueLength < 52 ||
+      !Read32(Info + 40, FixedSignature) || FixedSignature != 0xFEEF04BD ||
+      !Read32(Info + 48, VersionMS) || !Read32(Info + 52, VersionLS))
     return Version;
 
-  VS_FIXEDFILEINFO *FileInfo = nullptr;
-  UINT FileInfoSize = 0;
-  if (!::VerQueryValueW(VersionBlock.data(), L"\\",
-                        reinterpret_cast<LPVOID *>(&FileInfo), &FileInfoSize) ||
-      FileInfoSize < sizeof(*FileInfo))
-    return Version;
-
-  const unsigned Major = (FileInfo->dwFileVersionMS >> 16) & 0xFFFF;
-  const unsigned Minor = (FileInfo->dwFileVersionMS      ) & 0xFFFF;
-  const unsigned Micro = (FileInfo->dwFileVersionLS >> 16) & 0xFFFF;
+  const unsigned Major = (VersionMS >> 16) & 0xFFFF;
+  const unsigned Minor = (VersionMS      ) & 0xFFFF;
+  const unsigned Micro = (VersionLS >> 16) & 0xFFFF;
 
   Version = VersionTuple(Major, Minor, Micro);
 #endif

@@ -22,7 +22,6 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -68,8 +67,6 @@
 #include <list>
 #include <numeric>
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-isel"
 
 X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
                                      const X86Subtarget &STI)
@@ -3918,13 +3915,12 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
                                                  const Value *Rhs,
                                                  const Function *) const {
   using namespace llvm::PatternMatch;
-  const X86Options &CLOpts = Subtarget.getCLOpts();
-  int BaseCost = CLOpts.br_merging_base_cost;
+  int BaseCost = 2;
   // With CCMP, branches can be merged in a more efficient way.
-  if (BaseCost >= 0 && Subtarget.hasCCMP())
-    BaseCost += CLOpts.br_merging_ccmp_bias;
+  if (Subtarget.hasCCMP())
+    BaseCost += 6;
   // a == b && a == c is a fast pattern on x86.
-  if (BaseCost >= 0 && Opc == Instruction::And &&
+  if (Opc == Instruction::And &&
       match(Lhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())) &&
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     BaseCost += 1;
@@ -3933,13 +3929,12 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   // (unless CCMP is available). OR+EQ cannot be optimized via bitwise ops,
   // unlike OR+NE which becomes (P|Q)!=0. Similarly, don't split signed
   // comparisons (SLT, SGT) that can be optimized.
-  if (BaseCost >= 0 && !Subtarget.hasCCMP() && Opc == Instruction::Or &&
+  if (!Subtarget.hasCCMP() && Opc == Instruction::Or &&
       match(Lhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())) &&
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     return {-1, -1, -1};
 
-  return {BaseCost, CLOpts.br_merging_likely_bias,
-          CLOpts.br_merging_unlikely_bias};
+  return {BaseCost, 0, -1};
 }
 
 bool X86TargetLowering::preferScalarizeSplat(SDNode *N) const {
@@ -18359,7 +18354,6 @@ static int match1BitShuffleAsKSHIFT(unsigned &Opcode, ArrayRef<int> Mask,
   return -1;
 }
 
-
 // Lower vXi1 vector shuffles.
 // There is no a dedicated instruction on AVX-512 that shuffles the masks.
 // The only way to shuffle bits is to sign-extend the mask vector to SIMD
@@ -20063,13 +20057,6 @@ X86TargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
 
   if (Subtarget.isTargetELF()) {
     TLSModel::Model model = DAG.getTarget().getTLSModel(GV);
-    // LFI does not support dlopen, so all TLS can be statically resolved. We
-    // automatically upgrade dynamic models to InitialExec because the dynamic
-    // TLS sequences are slower than necessary and interact poorly with LFI
-    // rewriting combined with rewrites from linker relaxation.
-    if (Subtarget.isLFI())
-      if (model == TLSModel::GeneralDynamic || model == TLSModel::LocalDynamic)
-        model = TLSModel::InitialExec;
     switch (model) {
       case TLSModel::GeneralDynamic:
         if (Subtarget.is64Bit()) {
@@ -35070,10 +35057,6 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
 
   switch (Opc) {
   default:
-#ifndef NDEBUG
-    dbgs() << "ReplaceNodeResults: ";
-    N->dump(&DAG);
-#endif
     llvm_unreachable("Do not know how to custom type legalize this operation!");
   case ISD::FADD:
   case ISD::FSUB:
@@ -36041,7 +36024,6 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
         Results.push_back(Chain);
       return;
     }
-
 
     if (VT == MVT::v2i32) {
       assert((!IsStrict || IsSigned || Subtarget.hasAVX512()) &&
@@ -39448,8 +39430,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     int64_t PreallocatedId = MI.getOperand(0).getImm();
     size_t StackAdjustment = MFI->getPreallocatedStackSize(PreallocatedId);
     assert(StackAdjustment != 0 && "0 stack adjustment");
-    LLVM_DEBUG(dbgs() << "PREALLOCATED_SETUP stack adjustment "
-                      << StackAdjustment << "\n");
     BuildMI(*BB, MI, MIMD, TII->get(X86::SUB32ri), X86::ESP)
         .addReg(X86::ESP)
         .addImm(StackAdjustment);
@@ -39462,8 +39442,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     int64_t ArgIdx = MI.getOperand(2).getImm();
     auto *MFI = MF->getInfo<X86MachineFunctionInfo>();
     size_t ArgOffset = MFI->getPreallocatedArgOffsets(PreallocatedId)[ArgIdx];
-    LLVM_DEBUG(dbgs() << "PREALLOCATED_ARG arg index " << ArgIdx
-                      << ", arg offset " << ArgOffset << "\n");
     // stack pointer + offset
     addRegOffset(BuildMI(*BB, MI, MIMD, TII->get(X86::LEA32r),
                          MI.getOperand(0).getReg()),
@@ -65923,11 +65901,3 @@ X86TargetLowering::getStackProbeSize(const MachineFunction &MF) const {
                                                         4096);
 }
 
-Align X86TargetLowering::getPrefLoopAlignment(
-    MachineLoop *ML, const MachineBasicBlock *BlockToAlign) const {
-  std::optional<int> InnermostAlign =
-      Subtarget.getCLOpts().experimental_pref_innermost_loop_alignment;
-  if (ML && ML->isInnermost() && InnermostAlign)
-    return Align::fromLog2(*InnermostAlign);
-  return TargetLowering::getPrefLoopAlignment();
-}

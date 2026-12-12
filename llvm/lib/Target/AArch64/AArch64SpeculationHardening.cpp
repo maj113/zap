@@ -103,13 +103,10 @@
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Target/TargetMachine.h"
 #include <cassert>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-speculation-hardening"
 
 #define AARCH64_SPECULATION_HARDENING_NAME "AArch64 speculation hardening pass"
 
@@ -235,7 +232,6 @@ void AArch64SpeculationHardening::insertTrackingCode(
 
 bool AArch64SpeculationHardening::instrumentControlFlow(
     MachineBasicBlock &MBB, bool &UsesFullSpeculationBarrier) {
-  LLVM_DEBUG(dbgs() << "Instrument control flow tracking on MBB: " << MBB);
 
   bool Modified = false;
   MachineBasicBlock *TBB = nullptr;
@@ -243,7 +239,6 @@ bool AArch64SpeculationHardening::instrumentControlFlow(
   AArch64CC::CondCode CondCode;
 
   if (!endsWithCondControlFlow(MBB, TBB, FBB, CondCode)) {
-    LLVM_DEBUG(dbgs() << "... doesn't end with CondControlFlow\n");
   } else {
     // Now insert:
     // "CSEL MisSpeculatingR, MisSpeculatingR, XZR, cond" on the True edge and
@@ -264,8 +259,6 @@ bool AArch64SpeculationHardening::instrumentControlFlow(
     insertTrackingCode(*SplitEdgeTBB, CondCode, DL);
     insertTrackingCode(*SplitEdgeFBB, InvCondCode, DL);
 
-    LLVM_DEBUG(dbgs() << "SplitEdgeTBB: " << *SplitEdgeTBB << "\n");
-    LLVM_DEBUG(dbgs() << "SplitEdgeFBB: " << *SplitEdgeFBB << "\n");
     Modified = true;
   }
 
@@ -303,10 +296,6 @@ bool AArch64SpeculationHardening::instrumentControlFlow(
     // though. Maybe RegisterScavenger::findSurvivorBackwards has some logic
     // already to do this - but it's unclear if that could easily be used here.
     Register TmpReg = RS.FindUnusedReg(&AArch64::GPR64commonRegClass);
-    LLVM_DEBUG(dbgs() << "RS finds "
-                      << ((TmpReg == 0) ? "no register " : "register ");
-               if (TmpReg != 0) dbgs() << printReg(TmpReg, TRI) << " ";
-               dbgs() << "to be available at MI " << MI);
     if (TmpReg == 0)
       TmpRegisterNotAvailableEverywhere = true;
     if (MI.isReturn())
@@ -327,21 +316,12 @@ bool AArch64SpeculationHardening::instrumentControlFlow(
   } else {
     for (auto MI_Reg : ReturnInstructions) {
       assert(MI_Reg.second != 0);
-      LLVM_DEBUG(
-          dbgs()
-          << " About to insert Reg to SP taint propagation with temp register "
-          << printReg(MI_Reg.second, TRI)
-          << " on instruction: " << *MI_Reg.first);
       insertRegToSPTaintPropagation(MBB, MI_Reg.first, MI_Reg.second);
       Modified = true;
     }
 
     for (auto MI_Reg : CallInstructions) {
       assert(MI_Reg.second != 0);
-      LLVM_DEBUG(dbgs() << " About to insert Reg to SP and back taint "
-                           "propagation with temp register "
-                        << printReg(MI_Reg.second, TRI)
-                        << " around instruction: " << *MI_Reg.first);
       // Just after the call:
       insertSPToRegTaintPropagation(
           MBB, std::next((MachineBasicBlock::iterator)MI_Reg.first));
@@ -444,7 +424,6 @@ bool AArch64SpeculationHardening::makeGPRSpeculationSafe(
     return false;
 
   const bool Is64Bit = AArch64::GPR64allRegClass.contains(Reg);
-  LLVM_DEBUG(dbgs() << "About to harden register : " << Reg << "\n");
   BuildMI(MBB, MBBI, MI.getDebugLoc(),
           TII->get(Is64Bit ? AArch64::SpeculationSafeValueX
                            : AArch64::SpeculationSafeValueW))
@@ -457,8 +436,6 @@ bool AArch64SpeculationHardening::makeGPRSpeculationSafe(
 bool AArch64SpeculationHardening::slhLoads(MachineBasicBlock &MBB) {
   bool Modified = false;
 
-  LLVM_DEBUG(dbgs() << "slhLoads running on MBB: " << MBB);
-
   RegsAlreadyMasked.reset();
 
   MachineBasicBlock::iterator MBBI = MBB.begin(), E = MBB.end();
@@ -469,8 +446,6 @@ bool AArch64SpeculationHardening::slhLoads(MachineBasicBlock &MBB) {
     // Only harden loaded values or addresses used in loads.
     if (!MI.mayLoad())
       continue;
-
-    LLVM_DEBUG(dbgs() << "About to harden: " << MI);
 
     // For general purpose register loads, harden the registers loaded into.
     // For other loads, harden the address loaded from.
@@ -662,18 +637,10 @@ bool AArch64SpeculationHardening::runOnMachineFunction(MachineFunction &MF) {
   bool Modified = false;
 
   // Step 1: Enable automatic insertion of SpeculationSafeValue.
-  if (MF.getSubtarget<AArch64Subtarget>().getCLOpts().slh_loads) {
-    LLVM_DEBUG(
-        dbgs() << "***** AArch64SpeculationHardening - automatic insertion of "
-                  "SpeculationSafeValue intrinsics *****\n");
-    for (auto &MBB : MF)
-      Modified |= slhLoads(MBB);
-  }
+  for (auto &MBB : MF)
+    Modified |= slhLoads(MBB);
 
   // 2. Add instrumentation code to function entry and exits.
-  LLVM_DEBUG(
-      dbgs()
-      << "***** AArch64SpeculationHardening - track control flow *****\n");
 
   SmallVector<MachineBasicBlock *, 2> EntryBlocks;
   EntryBlocks.push_back(&MF.front());

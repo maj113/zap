@@ -346,7 +346,6 @@ public:
   }
 
   static uint32_t getInstanceCount() { return instanceCount; }
-  static void resetInstanceCount() { instanceCount = 0; }
 
 private:
   LoadCommandType type;
@@ -1414,8 +1413,6 @@ template <class LP> void Writer::run() {
 
 template <class LP> void macho::writeResult() { Writer().run<LP>(); }
 
-void macho::resetWriter() { LCDylib::resetInstanceCount(); }
-
 void macho::createSyntheticSections() {
   in.header = make<MachHeaderSection>();
   // Materialize cstring and objcMethname sections
@@ -1459,4 +1456,3 @@ void macho::createSyntheticSections() {
 OutputSection *macho::firstTLVDataSection = nullptr;
 
 template void macho::writeResult<LP64>();
-template void macho::writeResult<ILP32>();

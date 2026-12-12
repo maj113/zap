@@ -38,11 +38,6 @@
 #include <sys/prctl.h>
 #endif
 
-#if defined(__FreeBSD__)
-#include <signal.h>
-#include <sys/procctl.h>
-#endif
-
 #include "InstrProfiling.h"
 #include "InstrProfilingUtil.h"
 
@@ -401,12 +396,6 @@ COMPILER_RT_VISIBILITY int lprofSuspendSigKill(void) {
   if (prctl(PR_GET_PDEATHSIG, &PDeachSig) == 0 && PDeachSig == SIGKILL)
     prctl(PR_SET_PDEATHSIG, 0);
   return (PDeachSig == SIGKILL);
-#elif defined(__FreeBSD__)
-  int PDeachSig = 0, PDisableSig = 0;
-  if (procctl(P_PID, 0, PROC_PDEATHSIG_STATUS, &PDeachSig) == 0 &&
-      PDeachSig == SIGKILL)
-    procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &PDisableSig);
-  return (PDeachSig == SIGKILL);
 #else
   return 0;
 #endif
@@ -415,9 +404,6 @@ COMPILER_RT_VISIBILITY int lprofSuspendSigKill(void) {
 COMPILER_RT_VISIBILITY void lprofRestoreSigKill(void) {
 #if defined(__linux__)
   prctl(PR_SET_PDEATHSIG, SIGKILL);
-#elif defined(__FreeBSD__)
-  int PEnableSig = SIGKILL;
-  procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &PEnableSig);
 #endif
 }
 

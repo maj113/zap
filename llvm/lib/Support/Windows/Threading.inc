@@ -15,7 +15,6 @@
 #include "llvm/Support/thread.h"
 
 #include "llvm/Support/Windows/WindowsSupport.h"
-#include <process.h>
 
 #include <bitset>
 
@@ -28,11 +27,15 @@ namespace llvm {
 HANDLE
 llvm_execute_on_thread_impl(unsigned(__stdcall *ThreadFunc)(void *), void *Arg,
                             std::optional<unsigned> StackSizeInBytes) {
-  HANDLE hThread = (HANDLE)::_beginthreadex(NULL, StackSizeInBytes.value_or(0),
-                                            ThreadFunc, Arg, 0, NULL);
+  // Not _beginthreadex: the UCRT's thread start asks for the app-model thread
+  // initialization policy, which loads kernel.appcore.dll. The UCRT sets up a
+  // CreateThread thread's state on first use and frees it at thread exit.
+  HANDLE hThread =
+      ::CreateThread(NULL, StackSizeInBytes.value_or(0),
+                     (LPTHREAD_START_ROUTINE)(void *)ThreadFunc, Arg, 0, NULL);
 
   if (!hThread)
-    ReportLastErrorFatal("_beginthreadex failed");
+    ReportLastErrorFatal("CreateThread failed");
 
   return hThread;
 }

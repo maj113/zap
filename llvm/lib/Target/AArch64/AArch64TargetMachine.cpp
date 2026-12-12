@@ -63,7 +63,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64A53Fix835769LegacyPass(PR);
   initializeAArch64A57FPLoadBalancingLegacyPass(PR);
   initializeAArch64CodeLayoutOptPass(PR);
-  initializeAArch64AdvSIMDScalarLegacyPass(PR);
   initializeAArch64AsmPrinterPass(PR);
   initializeAArch64BranchTargetsLegacyPass(PR);
   initializeAArch64CollectLOHLegacyPass(PR);
@@ -76,7 +75,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64MIPeepholeOptLegacyPass(PR);
   initializeAArch64PTrueCoalescingLegacyPass(PR);
   initializeAArch64SIMDInstrOptLegacyPass(PR);
-  initializeAArch64PredicateAsCounterLoopRewritesPass(PR);
   initializeAArch64PointerAuthLegacyPass(PR);
   initializeAArch64PostCoalescerLegacyPass(PR);
   initializeAArch64PromoteConstantPass(PR);
@@ -85,7 +83,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64StorePairSuppressPass(PR);
   initializeFalkorHWPFFixPass(PR);
   initializeFalkorMarkStridedAccessesLegacyPass(PR);
-  initializeLDTLSCleanupPass(PR);
   initializeMachineKCFILegacyPass(PR);
   initializeMachineSMEABIPass(PR);
   initializeAArch64SRLTDefineSuperRegsLegacyPass(PR);
@@ -226,11 +223,9 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   StringRef FS = FSAttr.isValid() ? FSAttr.getValueAsString() : TargetFS;
   bool HasMinSize = F.hasMinSize();
 
-  bool IsStreaming = CLOpts.force_streaming ||
-                     F.hasFnAttribute("aarch64_pstate_sm_enabled") ||
+  bool IsStreaming = F.hasFnAttribute("aarch64_pstate_sm_enabled") ||
                      F.hasFnAttribute("aarch64_pstate_sm_body");
-  bool IsStreamingCompatible = CLOpts.force_streaming_compatible ||
-                               F.hasFnAttribute("aarch64_pstate_sm_compatible");
+  bool IsStreamingCompatible = F.hasFnAttribute("aarch64_pstate_sm_compatible");
 
   unsigned MinSVEVectorSize = 0;
   unsigned MaxSVEVectorSize = 0;
@@ -238,9 +233,6 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
     ConstantRange CR = getVScaleRange(&F, 64);
     MinSVEVectorSize = CR.getUnsignedMin().getZExtValue() * 128;
     MaxSVEVectorSize = CR.getUnsignedMax().getZExtValue() * 128;
-  } else {
-    MinSVEVectorSize = CLOpts.sve_vector_bits_min;
-    MaxSVEVectorSize = CLOpts.sve_vector_bits_max;
   }
 
   assert(MinSVEVectorSize % 128 == 0 &&
@@ -277,8 +269,7 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   if (!I) {
     I = std::make_unique<AArch64Subtarget>(
         TargetTriple, CPU, TuneCPU, FS, *this, isLittle, MinSVEVectorSize,
-        MaxSVEVectorSize, IsStreaming, IsStreamingCompatible, HasMinSize,
-        CLOpts.srlt_mitigate_sr2r);
+        MaxSVEVectorSize, IsStreaming, IsStreamingCompatible, HasMinSize);
   }
 
   if (IsStreaming && !I->hasSME())
@@ -368,7 +359,7 @@ public:
       : TargetPassConfig(TM, PM), CLOpts(TM.getCLOpts()) {
     if (TM.getOptLevel() != CodeGenOptLevel::None)
       substitutePass(&PostRASchedulerID, &PostMachineSchedulerID);
-    setEnableSinkAndFold(CLOpts.enable_sink_fold);
+    setEnableSinkAndFold(true);
   }
 
   AArch64TargetMachine &getAArch64TargetMachine() const {
@@ -420,16 +411,10 @@ void AArch64PassConfig::addIRPasses() {
   // ourselves.
   addPass(createAtomicExpandLegacyPass());
 
-  if (getOptLevel() >= CodeGenOptLevel::Default &&
-      CLOpts.enable_subreg_liveness_tracking &&
-      CLOpts.enable_predicate_as_counter_loop_rewrites)
-    addPass(createAArch64PredicateAsCounterLoopRewritesPass());
-
   // Cmpxchg instructions are often used with a subsequent comparison to
   // determine whether it succeeded. We can exploit existing control-flow in
   // ldrex/strex loops to simplify this, but it needs tidying up.
-  if (TM->getOptLevel() != CodeGenOptLevel::None &&
-      CLOpts.enable_atomic_cfg_tidy)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createCFGSimplificationPass(SimplifyCFGOptions()
                                             .forwardSwitchCondToPhi(true)
                                             .convertSwitchRangeToICmp(true)
@@ -443,35 +428,20 @@ void AArch64PassConfig::addIRPasses() {
   // Run this before LSR to remove the multiplies involved in computing the
   // pointer values N iterations ahead.
   if (TM->getOptLevel() != CodeGenOptLevel::None) {
-    if (CLOpts.enable_loop_data_prefetch)
-      addPass(createLoopDataPrefetchPass());
-    if (CLOpts.enable_falkor_hwpf_fix)
-      addPass(createFalkorMarkStridedAccessesPass());
-  }
-
-  if (CLOpts.enable_gep_opt) {
-    // Call SeparateConstOffsetFromGEP pass to extract constants within indices
-    // and lower a GEP with multiple indices to either arithmetic operations or
-    // multiple GEPs with single index.
-    addPass(createSeparateConstOffsetFromGEPPass(true));
-    // Call EarlyCSE pass to find and remove subexpressions in the lowered
-    // result.
-    addPass(createEarlyCSEPass());
-    // Do loop invariant code motion in case part of the lowered result is
-    // invariant.
-    addPass(createLICMPass());
+    addPass(createLoopDataPrefetchPass());
+    addPass(createFalkorMarkStridedAccessesPass());
   }
 
   TargetPassConfig::addIRPasses();
 
-  if (getOptLevel() == CodeGenOptLevel::Aggressive && CLOpts.select_opt)
+  if (getOptLevel() == CodeGenOptLevel::Aggressive)
     addPass(createSelectOptimizePass());
 
   // Try to use tbl in place of other shuffling operations if doing so would
   // reduce the total number of instructions. Shuffle masks for big endian may
   // be different, so require a little endian target.
   if (getOptLevel() >= CodeGenOptLevel::Default &&
-      CLOpts.enable_sve_shuffle_opts && TM->getTargetTriple().isLittleEndian())
+      TM->getTargetTriple().isLittleEndian())
     addPass(createSVEShuffleOptsPass());
 
   // Match complex arithmetic patterns
@@ -500,7 +470,7 @@ void AArch64PassConfig::addIRPasses() {
 bool AArch64PassConfig::addPreISel() {
   // Run promote constant before global merge, so that the promoted constants
   // get a chance to be merged
-  if (TM->getOptLevel() != CodeGenOptLevel::None && CLOpts.enable_promote_const)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64PromoteConstantPass());
   // FIXME: On AArch64, this depends on the type.
   // Basically, the addressable offsets are up to 4095 * Ty.getSizeInBytes().
@@ -535,17 +505,10 @@ bool AArch64PassConfig::addInstSelector() {
 }
 
 void AArch64PassConfig::addMachineSSAOptimization() {
-  // For ELF, cleanup any local-dynamic TLS accesses
-  // (i.e. combine as many references to _TLS_MODULE_BASE_ as possible.
-  if (TM->getTargetTriple().isOSBinFormatELF() &&
-      getOptLevel() != CodeGenOptLevel::None)
-    addPass(createAArch64CleanupLocalDynamicTLSPass());
-
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createMachineSMEABIPass(TM->getOptLevel()));
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None &&
-      CLOpts.enable_aarch64_sme_peephole_opt)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createSMEPeepholeOptPass());
 
   // Run default MachineSSAOptimization first.
@@ -558,18 +521,12 @@ void AArch64PassConfig::addMachineSSAOptimization() {
 }
 
 bool AArch64PassConfig::addILPOpts() {
-  if (CLOpts.enable_condopt)
-    addPass(createAArch64ConditionOptimizerLegacyPass());
-  if (CLOpts.enable_ccmp)
-    addPass(createAArch64ConditionalCompares());
-  if (CLOpts.enable_mcr)
-    addPass(&MachineCombinerID);
-  if (CLOpts.enable_cond_br_tune)
-    addPass(createAArch64CondBrTuning());
-  if (CLOpts.enable_early_ifcvt)
-    addPass(&EarlyIfConverterLegacyID);
-  if (CLOpts.enable_stp_suppress)
-    addPass(createAArch64StorePairSuppressPass());
+  addPass(createAArch64ConditionOptimizerLegacyPass());
+  addPass(createAArch64ConditionalCompares());
+  addPass(&MachineCombinerID);
+  addPass(createAArch64CondBrTuning());
+  addPass(&EarlyIfConverterLegacyID);
+  addPass(createAArch64StorePairSuppressPass());
   addPass(createAArch64SIMDInstrOptPass());
   return true;
 }
@@ -579,26 +536,17 @@ void AArch64PassConfig::addPreRegAlloc() {
     addPass(createMachineSMEABIPass(CodeGenOptLevel::None));
 
   // Change dead register definitions to refer to the zero register.
-  if (TM->getOptLevel() != CodeGenOptLevel::None && CLOpts.enable_dead_defs)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64DeadRegisterDefinitions());
-
-  // Use AdvSIMD scalar instructions whenever profitable.
-  if (TM->getOptLevel() != CodeGenOptLevel::None && CLOpts.enable_simd_scalar) {
-    addPass(createAArch64AdvSIMDScalar());
-    // The AdvSIMD pass may produce copies that can be rewritten to
-    // be register coalescer friendly.
-    addPass(&PeepholeOptimizerLegacyID);
-  }
 }
 
 void AArch64PassConfig::addPostRewrite() {
-  if (CLOpts.srlt_mitigate_sr2r)
-    addPass(createAArch64SRLTDefineSuperRegsLegacyPass());
+  addPass(createAArch64SRLTDefineSuperRegsLegacyPass());
 }
 
 void AArch64PassConfig::addPostRegAlloc() {
   // Remove redundant copy instructions.
-  if (TM->getOptLevel() != CodeGenOptLevel::None && CLOpts.enable_copyelim)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64RedundantCopyEliminationPass());
 
   if (TM->getOptLevel() != CodeGenOptLevel::None && usingDefaultRegAlloc())
@@ -613,10 +561,8 @@ void AArch64PassConfig::addPreSched2() {
   // Expand some pseudo instructions to allow proper scheduling.
   addPass(createAArch64ExpandPseudoLegacyPass());
   // Use load/store pair instructions when possible.
-  if (TM->getOptLevel() != CodeGenOptLevel::None) {
-    if (CLOpts.enable_ldst_opt)
-      addPass(createAArch64LoadStoreOptLegacyPass());
-  }
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
+    addPass(createAArch64LoadStoreOptLegacyPass());
   // Emit KCFI checks for indirect calls.
   addPass(createKCFIPass());
 
@@ -627,23 +573,18 @@ void AArch64PassConfig::addPreSched2() {
   // info.
   addPass(createAArch64SpeculationHardeningPass());
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None) {
-    if (CLOpts.enable_falkor_hwpf_fix)
-      addPass(createFalkorHWPFFixPass());
-  }
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
+    addPass(createFalkorHWPFFixPass());
 }
 
 void AArch64PassConfig::addPreEmitPass() {
   // Machine Block Placement might have created new opportunities when run
   // at O3, where the Tail Duplication Threshold is set to 4 instructions.
   // Run the load/store optimizer once more.
-  if (TM->getOptLevel() >= CodeGenOptLevel::Aggressive &&
-      CLOpts.enable_ldst_opt)
+  if (TM->getOptLevel() >= CodeGenOptLevel::Aggressive) {
     addPass(createAArch64LoadStoreOptLegacyPass());
-
-  if (TM->getOptLevel() >= CodeGenOptLevel::Aggressive &&
-      CLOpts.enable_copy_propagation)
     addPass(createMachineCopyPropagationPass(true));
+  }
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64RedundantCondBranchPass());
 
@@ -656,7 +597,7 @@ void AArch64PassConfig::addPreEmitPass() {
     addPass(createEHContGuardTargetsLegacy());
   }
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None && CLOpts.enable_collect_loh &&
+  if (TM->getOptLevel() != CodeGenOptLevel::None &&
       TM->getTargetTriple().isOSBinFormatMachO())
     addPass(createAArch64CollectLOHPass());
 
@@ -669,15 +610,12 @@ void AArch64PassConfig::addPreEmitPass() {
 void AArch64PassConfig::addPostBBSections() {
   addPass(createAArch64SLSHardeningLegacyPass());
   addPass(createAArch64PointerAuthPass());
-  if (CLOpts.enable_branch_targets)
-    addPass(createAArch64BranchTargetsPass());
+  addPass(createAArch64BranchTargetsPass());
   // Relax conditional branch instructions if they're otherwise out of
   // range of their destination.
-  if (CLOpts.enable_branch_relax)
-    addPass(&BranchRelaxationPassID);
+  addPass(&BranchRelaxationPassID);
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None &&
-      CLOpts.enable_compress_jump_tables)
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64CompressJumpTablesPass());
 }
 

@@ -20,8 +20,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-redundantcondbranch"
-
 namespace {
 
 class AArch64RedundantCondBranchLegacy : public MachineFunctionPass {

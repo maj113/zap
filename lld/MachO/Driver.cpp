@@ -42,7 +42,6 @@
 #include "llvm/Object/Archive.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
@@ -307,22 +306,12 @@ static SerialBackgroundWorkQueue pageInQueue;
 void multiThreadedPageInBackground(DeferredFiles &deferred) {
   static const size_t pageSize = Process::getPageSizeEstimate();
   static const size_t largeArchive = 10 * 1024 * 1024;
-#ifndef NDEBUG
-  using namespace std::chrono;
-  static std::atomic_uint64_t totalBytes = 0;
-  std::atomic_int numDeferedFilesAdvised = 0;
-  auto t0 = high_resolution_clock::now();
-#endif
 
   auto preloadDeferredFile = [&](const DeferredFile &deferredFile) {
     const StringRef &buff = deferredFile.buffer.getBuffer();
     if (buff.size() > largeArchive)
       return;
 
-#ifndef NDEBUG
-    totalBytes += buff.size();
-    numDeferedFilesAdvised += 1;
-#endif
 #if _WIN32
     // Reference all file's mmap'd pages to load them into memory.
     for (const char *page = buff.data(), *end = page + buff.size();
@@ -331,12 +320,9 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
       (void)t;
     }
 #else
-#define DEBUG_TYPE "lld-madvise"
     auto aligned =
         llvm::alignDown(reinterpret_cast<uintptr_t>(buff.data()), pageSize);
-    if (madvise((void *)aligned, buff.size(), MADV_WILLNEED) < 0)
-      LLVM_DEBUG(llvm::dbgs() << "madvise error: " << strerror(errno) << "\n");
-#undef DEBUG_TYPE
+    madvise((void *)aligned, buff.size(), MADV_WILLNEED);
 #endif
   };
 
@@ -353,14 +339,6 @@ void multiThreadedPageInBackground(DeferredFiles &deferred) {
         }
       });
   }
-
-#ifndef NDEBUG
-  auto dt = high_resolution_clock::now() - t0;
-  if (Process::GetEnv("LLD_MULTI_THREAD_PAGE"))
-    llvm::dbgs() << "multiThreadedPageIn " << totalBytes << "/"
-                 << numDeferedFilesAdvised << "/" << deferred.size() << "/"
-                 << duration_cast<milliseconds>(dt).count() / 1000. << "\n";
-#endif
 }
 
 static void multiThreadedPageIn(const DeferredFiles &deferred) {
@@ -1709,38 +1687,11 @@ static void computeColdness() {
 namespace lld {
 namespace macho {
 bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
-          llvm::raw_ostream &stderrOS, bool exitEarly, bool disableOutput) {
-  // This driver-specific context will be freed later by lldMain().
+          llvm::raw_ostream &stderrOS) {
+  // The context is never freed: the process exits through exitLld().
   auto *ctx = new CommonLinkerContext;
 
-  ctx->e.initialize(stdoutOS, stderrOS, exitEarly, disableOutput);
-  ctx->e.cleanupCallback = []() {
-    resolvedFrameworks.clear();
-    resolvedLibraries.clear();
-    cachedReads.clear();
-    concatOutputSections.clear();
-    inputFiles.clear();
-    inputSections.clear();
-    inputSectionsOrder = 0;
-    loadedArchives.clear();
-    loadedObjectFrameworks.clear();
-    missingAutolinkWarnings.clear();
-    syntheticSections.clear();
-    thunkMap.clear();
-    unprocessedLCLinkerOptions.clear();
-    ObjCSelRefsHelper::cleanup();
-
-    firstTLVDataSection = nullptr;
-    tar = nullptr;
-    in = InStruct();
-
-    resetLoadedDylibs();
-    resetOutputSegments();
-    resetWriter();
-    InputFile::resetIdCount();
-
-    objc::doCleanup();
-  };
+  ctx->e.initialize(stdoutOS, stderrOS);
 
   ctx->e.logName = args::getFilenameWithoutExe(argsArr[0]);
 
@@ -2410,18 +2361,6 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     if (args.hasArg(OPT_check_category_conflicts))
       objc::checkCategories();
 
-    // Category merging uses "->live = false" to erase old category data, so
-    // it has to run after dead-stripping (markLive).
-    if (args.hasFlag(OPT_objc_category_merging, OPT_no_objc_category_merging,
-                     false)) {
-      // FIXME: Merge arm64e categories too, as ld64 does by default. Merging
-      // doesn't preserve the signing schemas in arm64e category data yet.
-      if (config->arch() == AK_arm64e)
-        warn("-objc_category_merging is not supported on arm64e, ignoring");
-      else
-        objc::mergeCategories();
-    }
-
     computeColdness();
 
     // ICF assumes that all literals have been folded already, so we must run
@@ -2439,10 +2378,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     stripSwiftForceLoadFixups();
 
     // Write to an output file.
-    if (target->wordSize == 8)
-      writeResult<LP64>();
-    else
-      writeResult<ILP32>();
+    writeResult<LP64>();
 
     depTracker->write(getLLDVersion(), inputFiles, config->outputFile);
   }

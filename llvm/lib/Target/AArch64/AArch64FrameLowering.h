@@ -13,7 +13,6 @@
 #ifndef LLVM_LIB_TARGET_AARCH64_AARCH64FRAMELOWERING_H
 #define LLVM_LIB_TARGET_AARCH64_AARCH64FRAMELOWERING_H
 
-#include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/Support/TypeSize.h"
 
@@ -83,9 +82,6 @@ public:
                               MachineBasicBlock::iterator MI,
                               MutableArrayRef<CalleeSavedInfo> CSI,
                               const TargetRegisterInfo *TRI) const override;
-
-  /// Can this function use the red zone for local allocations.
-  bool canUseRedZone(const MachineFunction &MF) const;
 
   /// Returns how much of the incoming argument stack area (in bytes) we should
   /// clean up in an epilogue. For the C calling convention this will be 0, for
@@ -237,9 +233,6 @@ private:
   inlineStackProbeLoopExactMultiple(MachineBasicBlock::iterator MBBI,
                                     int64_t NegProbeSize,
                                     Register TargetReg) const;
-
-  void emitRemarks(const MachineFunction &MF,
-                   MachineOptimizationRemarkEmitter *ORE) const override;
 
   bool windowsRequiresStackProbe(const MachineFunction &MF,
                                  uint64_t StackSizeInBytes) const;

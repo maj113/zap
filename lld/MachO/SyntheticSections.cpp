@@ -992,8 +992,6 @@ void ObjCSelRefsHelper::initialize() {
   }
 }
 
-void ObjCSelRefsHelper::cleanup() { methnameToSelref.clear(); }
-
 ConcatInputSection *ObjCSelRefsHelper::makeSelRef(StringRef methname) {
   auto methnameOffset = in.objcMethnameSection->getStringOffset(methname);
 
@@ -1387,8 +1385,7 @@ static std::vector<MachO::data_in_code_entry> collectDataInCodeEntries() {
 }
 
 void DataInCodeSection::finalizeContents() {
-  entries = target->wordSize == 8 ? collectDataInCodeEntries<LP64>()
-                                  : collectDataInCodeEntries<ILP32>();
+  entries = collectDataInCodeEntries<LP64>();
 }
 
 void DataInCodeSection::writeTo(uint8_t *buf) const {
@@ -2924,4 +2921,3 @@ void ChainedFixupsSection::finalizeContents() {
 }
 
 template SymtabSection *macho::makeSymtabSection<LP64>(StringTableSection &);
-template SymtabSection *macho::makeSymtabSection<ILP32>(StringTableSection &);

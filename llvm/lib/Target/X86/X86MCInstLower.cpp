@@ -27,7 +27,6 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/ELF.h"
-#include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
@@ -2582,23 +2581,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
     if (EnableImportCallOptimization && isCallToCFGuardFunction(MI)) {
       emitLabelAndRecordForImportCallOptimization(
           IMAGE_RETPOLINE_AMD64_CFG_CALL);
-    }
-    break;
-
-  case X86::JCC_1:
-    // Two instruction prefixes (2EH for branch not-taken and 3EH for branch
-    // taken) are used as branch hints. Here we add branch taken prefix for
-    // jump instruction with higher probability than threshold.
-    if (getSubtarget().hasBranchHint() &&
-        getSubtarget().getCLOpts().enable_branch_hint) {
-      const MachineBranchProbabilityInfo *MBPI = GetMBPI(*MF);
-      MachineBasicBlock *DestBB = MI->getOperand(0).getMBB();
-      BranchProbability EdgeProb =
-          MBPI->getEdgeProbability(MI->getParent(), DestBB);
-      BranchProbability Threshold(
-          getSubtarget().getCLOpts().branch_hint_probability_threshold, 100);
-      if (EdgeProb > Threshold)
-        EmitAndCountInstruction(MCInstBuilder(X86::DS_PREFIX));
     }
     break;
 

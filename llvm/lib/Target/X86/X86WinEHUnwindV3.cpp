@@ -24,7 +24,6 @@
 
 #include "X86.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -33,16 +32,8 @@
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-wineh-unwindv3"
-
-STATISTIC(FunctionsProcessed,
-          "Number of functions processed by Unwind v3 pass");
-STATISTIC(SubFragmentSplits,
-          "Number of sub-fragment splits inserted for Unwind v3");
 
 /// V3 limits from the format specification.
 static constexpr unsigned MaxV3PrologOps = 31;
@@ -153,8 +144,7 @@ FuncletInfo X86WinEHUnwindV3::analyzeFunclet(MachineFunction &MF,
   bool InEpilog = false;
   bool SeenProlog = false;
   unsigned CurrentEpilogOpCount = 0;
-  const unsigned ApproxBytesPerInstr =
-      MF.getSubtarget<X86Subtarget>().getCLOpts().wineh_unwindv3_instr_avg_size;
+  const unsigned ApproxBytesPerInstr = 7;
 
   for (; Iter != MF.end(); ++Iter) {
     MachineBasicBlock &MBB = *Iter;
@@ -198,9 +188,6 @@ FuncletInfo X86WinEHUnwindV3::analyzeFunclet(MachineFunction &MF,
       case X86::SEH_BeginEpilogue:
         InEpilog = true;
         CurrentEpilogOpCount = 0;
-        LLVM_DEBUG(dbgs() << "  epilog " << Info.Epilogs.size()
-                          << " begins at approx byte position " << ApproxBytePos
-                          << "\n");
         Info.Epilogs.push_back({&MI, ApproxBytePos});
         break;
       case X86::SEH_EndEpilogue:
@@ -215,9 +202,6 @@ FuncletInfo X86WinEHUnwindV3::analyzeFunclet(MachineFunction &MF,
   }
 
   Info.EndBytePos = ApproxBytePos;
-  LLVM_DEBUG(dbgs() << "  funclet has " << Info.Epilogs.size()
-                    << " epilog(s); ends at approx byte position "
-                    << ApproxBytePos << "\n");
   return Info;
 }
 
@@ -241,8 +225,6 @@ bool X86WinEHUnwindV3::runOnMachineFunction(MachineFunction &MF) {
   bool Changed = false;
   unsigned ApproxBytePos = 0;
   MachineFunction::iterator Iter = MF.begin();
-
-  LLVM_DEBUG(dbgs() << "X86WinEHUnwindV3: processing " << MF.getName() << "\n");
 
   // Process each funclet (and the main function body) independently.
   // Each funclet gets its own UNWIND_INFO, so V3 limits apply per funclet.
@@ -306,7 +288,6 @@ bool X86WinEHUnwindV3::runOnMachineFunction(MachineFunction &MF) {
       BuildMI(*MBB, MBB->begin(), Epilog.BeginEpilog->getDebugLoc(),
               TII->get(X86::SEH_SplitChainedAtEndOfBlock))
           .setMIFlag(MachineInstr::FrameDestroy);
-      SubFragmentSplits++;
       Changed = true;
     };
 
@@ -323,17 +304,6 @@ bool X86WinEHUnwindV3::runOnMachineFunction(MachineFunction &MF) {
             Epilog.ApproxBytePos - LastEpilog->ApproxBytePos >=
             EpilogDistanceThreshold;
         if (ExceedsEpilogCount || ExceedsDistance) {
-          LLVM_DEBUG({
-            dbgs() << "  splitting after epilog " << LastEpilogIdx
-                   << " because adding epilog " << Idx << " would exceed the ";
-            if (ExceedsEpilogCount)
-              dbgs() << "7-epilog-per-fragment limit\n";
-            else
-              dbgs() << "epilog distance threshold (gap from previous epilog "
-                        "at "
-                     << LastEpilog->ApproxBytePos << " to epilog at "
-                     << Epilog.ApproxBytePos << ")\n";
-          });
           SplitAfter(*LastEpilog);
           EpilogsInFragment = 0;
         }
@@ -347,16 +317,9 @@ bool X86WinEHUnwindV3::runOnMachineFunction(MachineFunction &MF) {
     // trailing code becomes its own epilog-free chained fragment.
     if (LastEpilog && Info.EndBytePos - LastEpilog->ApproxBytePos >=
                           EpilogDistanceThreshold) {
-      LLVM_DEBUG(dbgs() << "  splitting after last epilog " << LastEpilogIdx
-                        << " to isolate the trailing tail (gap from epilog at "
-                        << LastEpilog->ApproxBytePos << " to funclet end "
-                        << Info.EndBytePos << ")\n");
       SplitAfter(*LastEpilog);
     }
   }
-
-  if (Changed)
-    FunctionsProcessed++;
 
   return Changed;
 }

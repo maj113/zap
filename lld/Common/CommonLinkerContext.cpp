@@ -49,9 +49,3 @@ CommonLinkerContext &lld::commonContext() {
 }
 
 bool lld::hasContext() { return lctx != nullptr; }
-
-void CommonLinkerContext::destroy() {
-  if (lctx == nullptr)
-    return;
-  delete lctx;
-}

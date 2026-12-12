@@ -21,7 +21,6 @@
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -32,14 +31,10 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Analysis.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fast-pre-tile-config"
-
-STATISTIC(NumStores, "Number of stores added");
-STATISTIC(NumLoads, "Number of loads added");
 
 namespace {
 
@@ -218,15 +213,12 @@ void X86FastPreTileConfigImpl::InitializeTileConfigStackSpace() {
 /// TODO: Update DBG_VALUEs with \p VirtReg operands with the stack slot.
 void X86FastPreTileConfigImpl::spill(MachineBasicBlock::iterator Before,
                                      Register VirtReg, bool Kill) {
-  LLVM_DEBUG(dbgs() << "Spilling " << printReg(VirtReg, TRI) << " \n");
   int FI = getStackSpaceFor(VirtReg);
-  LLVM_DEBUG(dbgs() << " to stack slot #" << FI << '\n');
 
   const TargetRegisterClass &RC = *MRI->getRegClass(VirtReg);
   // Don't need shape information for tile store, becasue it is adjacent to
   // the tile def instruction.
   TII->storeRegToStackSlot(*MBB, Before, VirtReg, Kill, FI, &RC, Register());
-  ++NumStores;
 
   // TODO: update DBG_VALUEs
 }
@@ -279,9 +271,6 @@ void X86FastPreTileConfigImpl::reload(MachineBasicBlock::iterator UseMI,
     }
   }
 
-  ++NumLoads;
-  LLVM_DEBUG(dbgs() << "Reloading " << printReg(OrigReg, TRI) << " into "
-                    << printReg(TileReg, TRI) << '\n');
 }
 
 static bool isTileRegister(MachineRegisterInfo *MRI, Register Reg) {

@@ -391,7 +391,6 @@ void X86AvoidSFBImpl::buildCopy(MachineInstr *LoadInst, unsigned NLoadOpcode,
           .addReg(X86::NoRegister)
           .addMemOperand(
               MBB->getParent()->getMachineMemOperand(LMMO, Offset, Size));
-  LLVM_DEBUG(NewLoad->dump());
   // If the load and store are consecutive, use the loadInst location to
   // reduce register pressure.
   MachineInstr *StInst = StoreInst;
@@ -409,7 +408,6 @@ void X86AvoidSFBImpl::buildCopy(MachineInstr *LoadInst, unsigned NLoadOpcode,
           .addReg(Reg1)
           .addMemOperand(
               MBB->getParent()->getMachineMemOperand(SMMO, Offset, Size));
-  LLVM_DEBUG(NewStore->dump());
 }
 
 void X86AvoidSFBImpl::buildCopies(int Size, MachineInstr *LoadInst,
@@ -613,14 +611,13 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
   bool Changed = false;
 
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().disable_avoid_SFB || !ST.is64Bit())
+  if (!ST.is64Bit())
     return false;
 
   MRI = &MF.getRegInfo();
   assert(MRI->isSSA() && "Expected MIR to be in SSA form");
   TII = MF.getSubtarget<X86Subtarget>().getInstrInfo();
   TRI = MF.getSubtarget<X86Subtarget>().getRegisterInfo();
-  LLVM_DEBUG(dbgs() << "Start X86AvoidStoreForwardBlocks\n";);
   // Look for a load then a store to XMM/YMM which look like a memcpy
   findPotentiallylBlockedCopies(MF);
 
@@ -630,7 +627,7 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
     DisplacementSizeMap BlockingStoresDispSizeMap;
 
     SmallVector<MachineInstr *, 2> PotentialBlockers =
-        findPotentialBlockers(LoadInst, ST.getCLOpts().sfb_inspection_limit);
+        findPotentialBlockers(LoadInst, 20);
     for (auto *PBInst : PotentialBlockers) {
       if (!isPotentialBlockingStoreInst(PBInst->getOpcode(),
                                         LoadInst->getOpcode()) ||
@@ -656,10 +653,6 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
     // into smaller copies such that each smaller store that was causing
     // a store block would now be copied separately.
     MachineInstr *StoreInst = LoadStoreInstPair.second;
-    LLVM_DEBUG(dbgs() << "Blocked load and store instructions: \n");
-    LLVM_DEBUG(LoadInst->dump());
-    LLVM_DEBUG(StoreInst->dump());
-    LLVM_DEBUG(dbgs() << "Replaced with:\n");
     removeRedundantBlockingStores(BlockingStoresDispSizeMap);
     breakBlockedCopies(LoadInst, StoreInst, BlockingStoresDispSizeMap);
     ForRemoval.push_back(LoadInst);
@@ -670,7 +663,6 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
   }
   ForRemoval.clear();
   BlockedLoadsStoresPairs.clear();
-  LLVM_DEBUG(dbgs() << "End X86AvoidStoreForwardBlocks\n";);
 
   return Changed;
 }
