@@ -22,7 +22,6 @@
 namespace llvm {
 
 class raw_ostream;
-class ScopedPrinter;
 
 /// The accelerator tables are designed to allow efficient random access
 /// (using a symbol name as a key) into debug info by providing an index of the
@@ -90,7 +89,6 @@ public:
   virtual ~DWARFAcceleratorTable();
 
   virtual Error extract() = 0;
-  virtual void dump(raw_ostream &OS) const = 0;
 
   DWARFAcceleratorTable(const DWARFAcceleratorTable &) = delete;
   void operator=(const DWARFAcceleratorTable &) = delete;
@@ -106,8 +104,6 @@ class LLVM_ABI AppleAcceleratorTable : public DWARFAcceleratorTable {
     uint32_t BucketCount;
     uint32_t HashCount;
     uint32_t HeaderDataLength;
-
-    LLVM_ABI void dump(ScopedPrinter &W) const;
   };
 
   struct HeaderData {
@@ -126,11 +122,6 @@ class LLVM_ABI AppleAcceleratorTable : public DWARFAcceleratorTable {
   dwarf::FormParams FormParams;
   uint32_t HashDataEntryLength;
   bool IsValid = false;
-
-  /// Returns true if we should continue scanning for entries or false if we've
-  /// reached the last (sentinel) entry of encountered a parsing error.
-  bool dumpName(ScopedPrinter &W, SmallVectorImpl<DWARFFormValue> &AtomForms,
-                uint64_t *DataOffset) const;
 
   /// Reads an uint32_t from the accelerator table at Offset, which is
   /// incremented by the number of bytes read.
@@ -362,7 +353,6 @@ public:
   /// related to the input hash data offset.
   /// DieTag is the tag of the DIE
   std::pair<uint64_t, dwarf::Tag> readAtoms(uint64_t *HashDataOffset);
-  void dump(raw_ostream &OS) const override;
 
   /// Look up all entries in the accelerator table matching \c Key.
   iterator_range<SameNameIterator> equal_range(StringRef Key) const;
@@ -415,7 +405,6 @@ public:
     SmallString<8> AugmentationString;
 
     LLVM_ABI Error extract(const DWARFDataExtractor &AS, uint64_t *Offset);
-    LLVM_ABI void dump(ScopedPrinter &W) const;
   };
 
   /// Index attribute and its encoding.
@@ -443,8 +432,6 @@ public:
            std::vector<AttributeEncoding> Attributes)
         : AbbrevOffset(AbbrevOffset), Code(Code), Tag(Tag),
           Attributes(std::move(Attributes)) {}
-
-    LLVM_ABI void dump(ScopedPrinter &W) const;
   };
 
   /// DWARF v5-specific implementation of an Accelerator Entry.
@@ -514,9 +501,6 @@ public:
     /// Returns the value of the Index Attribute in this Accelerator Entry, if
     /// the Entry contains such Attribute.
     std::optional<DWARFFormValue> lookup(dwarf::Index Index) const;
-
-    void dump(ScopedPrinter &W) const;
-    void dumpParentIdx(ScopedPrinter &W, const DWARFFormValue &FormValue) const;
 
     friend class NameIndex;
     friend class ValueIterator;
@@ -618,15 +602,6 @@ public:
     uint64_t Base;
     DWARFDebugNamesOffsets Offsets;
 
-    void dumpCUs(ScopedPrinter &W) const;
-    void dumpLocalTUs(ScopedPrinter &W) const;
-    void dumpForeignTUs(ScopedPrinter &W) const;
-    void dumpAbbreviations(ScopedPrinter &W) const;
-    bool dumpEntry(ScopedPrinter &W, uint64_t *Offset) const;
-    void dumpName(ScopedPrinter &W, const NameTableEntry &NTE,
-                  std::optional<uint32_t> Hash) const;
-    void dumpBucket(ScopedPrinter &W, uint32_t Bucket) const;
-
     Expected<AttributeEncoding> extractAttributeEncoding(uint64_t *Offset);
 
     Expected<std::vector<AttributeEncoding>>
@@ -699,7 +674,6 @@ public:
       return Base + dwarf::getUnitLengthFieldByteSize(Hdr.Format) +
              Hdr.UnitLength;
     }
-    LLVM_ABI void dump(ScopedPrinter &W) const;
 
     friend class DWARFDebugNames;
   };
@@ -835,7 +809,6 @@ public:
       : DWARFAcceleratorTable(AccelSection, StringSection) {}
 
   Error extract() override;
-  void dump(raw_ostream &OS) const override;
 
   /// Look up all entries in the accelerator table matching \c Key.
   iterator_range<ValueIterator> equal_range(StringRef Key) const;
@@ -856,29 +829,6 @@ LLVM_ABI DWARFDebugNames::DWARFDebugNamesOffsets
 findDebugNamesOffsets(uint64_t EndOfHeaderOffset,
                       const DWARFDebugNames::Header &Hdr);
 }
-
-/// If `Name` is the name of a templated function that includes template
-/// parameters, returns a substring of `Name` containing no template
-/// parameters.
-/// E.g.: StripTemplateParameters("foo<int>") = "foo".
-LLVM_ABI std::optional<StringRef> StripTemplateParameters(StringRef Name);
-
-struct ObjCSelectorNames {
-  /// For "-[A(Category) method:]", this would be "method:"
-  StringRef Selector;
-  /// For "-[A(Category) method:]", this would be "A(category)"
-  StringRef ClassName;
-  /// For "-[A(Category) method:]", this would be "A"
-  std::optional<StringRef> ClassNameNoCategory;
-  /// For "-[A(Category) method:]", this would be "A method:"
-  std::optional<std::string> MethodNameNoCategory;
-};
-
-/// If `Name` is the AT_name of a DIE which refers to an Objective-C selector,
-/// returns an instance of ObjCSelectorNames. The Selector and ClassName fields
-/// are guaranteed to be non-empty in the result.
-LLVM_ABI std::optional<ObjCSelectorNames>
-getObjCNamesIfSelector(StringRef Name);
 
 } // end namespace llvm
 

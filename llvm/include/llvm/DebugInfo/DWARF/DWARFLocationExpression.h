@@ -14,8 +14,6 @@
 
 namespace llvm {
 
-class raw_ostream;
-
 /// Represents a single DWARF expression, whose value is location-dependent.
 /// Typically used in DW_AT_location attributes to describe the location of
 /// objects.
@@ -38,9 +36,6 @@ inline bool operator!=(const DWARFLocationExpression &L,
                        const DWARFLocationExpression &R) {
   return !(L == R);
 }
-
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS,
-                                 const DWARFLocationExpression &Loc);
 
 /// Represents a set of absolute location expressions.
 using DWARFLocationExpressionsVector = std::vector<DWARFLocationExpression>;

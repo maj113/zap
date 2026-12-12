@@ -102,8 +102,6 @@ public:
 
     uint32_t sizeofPrologueLength() const { return isDWARF64() ? 8 : 4; }
 
-    LLVM_ABI bool totalLengthIsValid() const;
-
     /// Length of the prologue in bytes.
     LLVM_ABI uint64_t getLength() const;
 
@@ -123,7 +121,6 @@ public:
                        sys::path::Style Style = sys::path::Style::native) const;
 
     LLVM_ABI void clear();
-    LLVM_ABI void dump(raw_ostream &OS, DIDumpOptions DumpOptions) const;
     LLVM_ABI Error parse(DWARFDataExtractor Data, uint64_t *OffsetPtr,
                          function_ref<void(Error)> RecoverableErrorHandler,
                          const DWARFContext &Ctx, const DWARFUnit *U = nullptr);
@@ -136,9 +133,6 @@ public:
     /// Called after a row is appended to the matrix.
     LLVM_ABI void postAppend();
     LLVM_ABI void reset(bool DefaultIsStmt);
-    LLVM_ABI void dump(raw_ostream &OS) const;
-
-    LLVM_ABI static void dumpTableHeader(raw_ostream &OS, unsigned Indent);
 
     static bool orderByAddress(const Row &LHS, const Row &RHS) {
       return std::tie(LHS.Address.SectionIndex, LHS.Address.Address) <
@@ -292,14 +286,12 @@ public:
     LLVM_ABI bool getDirectoryForEntry(const FileNameEntry &Entry,
                                        std::string &Directory) const;
 
-    LLVM_ABI void dump(raw_ostream &OS, DIDumpOptions DumpOptions) const;
     LLVM_ABI void clear();
 
     /// Parse prologue and all rows.
     LLVM_ABI Error parse(DWARFDataExtractor &DebugLineData, uint64_t *OffsetPtr,
                          const DWARFContext &Ctx, const DWARFUnit *U,
-                         function_ref<void(Error)> RecoverableErrorHandler,
-                         raw_ostream *OS = nullptr, bool Verbose = false);
+                         function_ref<void(Error)> RecoverableErrorHandler);
 
     using RowVector = std::vector<Row>;
     using RowIter = RowVector::const_iterator;
@@ -342,62 +334,6 @@ public:
                       const DWARFContext &Ctx, const DWARFUnit *U,
                       function_ref<void(Error)> RecoverableErrorHandler);
   LLVM_ABI void clearLineTable(uint64_t Offset);
-
-  /// Helper to allow for parsing of an entire .debug_line section in sequence.
-  class SectionParser {
-  public:
-    using LineToUnitMap = std::map<uint64_t, DWARFUnit *>;
-
-    LLVM_ABI SectionParser(DWARFDataExtractor &Data, const DWARFContext &C,
-                           DWARFUnitVector::iterator_range Units);
-
-    /// Get the next line table from the section. Report any issues via the
-    /// handlers.
-    ///
-    /// \param RecoverableErrorHandler - any issues that don't prevent further
-    /// parsing of the table will be reported through this handler.
-    /// \param UnrecoverableErrorHandler - any issues that prevent further
-    /// parsing of the table will be reported through this handler.
-    /// \param OS - if not null, the parser will print information about the
-    /// table as it parses it.
-    /// \param Verbose - if true, the parser will print verbose information when
-    /// printing to the output.
-    LLVM_ABI LineTable
-    parseNext(function_ref<void(Error)> RecoverableErrorHandler,
-              function_ref<void(Error)> UnrecoverableErrorHandler,
-              raw_ostream *OS = nullptr, bool Verbose = false);
-
-    /// Skip the current line table and go to the following line table (if
-    /// present) immediately.
-    ///
-    /// \param RecoverableErrorHandler - report any recoverable prologue
-    /// parsing issues via this handler.
-    /// \param UnrecoverableErrorHandler - report any unrecoverable prologue
-    /// parsing issues via this handler.
-    LLVM_ABI void skip(function_ref<void(Error)> RecoverableErrorHandler,
-                       function_ref<void(Error)> UnrecoverableErrorHandler);
-
-    /// Indicates if the parser has parsed as much as possible.
-    ///
-    /// \note Certain problems with the line table structure might mean that
-    /// parsing stops before the end of the section is reached.
-    bool done() const { return Done; }
-
-    /// Get the offset the parser has reached.
-    uint64_t getOffset() const { return Offset; }
-
-  private:
-    DWARFUnit *prepareToParse(uint64_t Offset);
-    void moveToNextTable(uint64_t OldOffset, const Prologue &P);
-    bool hasValidVersion(uint64_t Offset);
-
-    LineToUnitMap LineToUnit;
-
-    DWARFDataExtractor &DebugLineData;
-    const DWARFContext &Context;
-    uint64_t Offset = 0;
-    bool Done = false;
-  };
 
 private:
   struct ParsingState {

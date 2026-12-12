@@ -135,42 +135,6 @@ Error DWARFDebugAddrTable::extract(const DWARFDataExtractor &Data,
   return extractV5(Data, OffsetPtr, CUAddrSize, WarnCallback);
 }
 
-void DWARFDebugAddrTable::dump(raw_ostream &OS, DIDumpOptions DumpOpts) const {
-  if (DumpOpts.Verbose)
-    OS << formatv("{0:x+8}: ", Offset);
-  if (Length) {
-    int OffsetDumpWidth = 2 * dwarf::getDwarfOffsetByteSize(Format);
-    OS << "Address table header: "
-       << formatv("length = 0x{0:x-}",
-                  fmt_align(Length, AlignStyle::Right, OffsetDumpWidth, '0'))
-       << ", format = " << dwarf::FormatString(Format)
-       << formatv(", version = {0:x+4}", Version)
-       << formatv(", addr_size = {0:x+2}", AddrSize)
-       << formatv(", seg_size = {0:x+2}", SegSize) << "\n";
-  }
-
-  if (Addrs.size() > 0) {
-    const char *AddrFmt;
-    switch (AddrSize) {
-    case 2:
-      AddrFmt = "{0:x+4}\n";
-      break;
-    case 4:
-      AddrFmt = "{0:x+8}\n";
-      break;
-    case 8:
-      AddrFmt = "{0:x+16}\n";
-      break;
-    default:
-      llvm_unreachable("unsupported address size");
-    }
-    OS << "Addrs: [\n";
-    for (uint64_t Addr : Addrs)
-      OS << formatv(AddrFmt, Addr);
-    OS << "]\n";
-  }
-}
-
 Expected<uint64_t> DWARFDebugAddrTable::getAddrEntry(uint32_t Index) const {
   if (Index < Addrs.size())
     return Addrs[Index];

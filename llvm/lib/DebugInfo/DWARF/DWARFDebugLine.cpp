@@ -16,8 +16,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFDie.h"
 #include "llvm/DebugInfo/DWARF/DWARFFormValue.h"
 #include "llvm/Support/Errc.h"
-#include "llvm/Support/FormatAdapters.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -114,76 +112,6 @@ void DWARFDebugLine::Prologue::clear() {
   StandardOpcodeLengths.clear();
   IncludeDirectories.clear();
   FileNames.clear();
-}
-
-void DWARFDebugLine::Prologue::dump(raw_ostream &OS,
-                                    DIDumpOptions DumpOptions) const {
-  if (!totalLengthIsValid())
-    return;
-  int OffsetDumpWidth = 2 * dwarf::getDwarfOffsetByteSize(FormParams.Format);
-  OS << "Line table prologue:\n"
-     << formatv("    total_length: 0x{0:x-}\n",
-                fmt_align(TotalLength, AlignStyle::Right, OffsetDumpWidth, '0'))
-     << "          format: " << dwarf::FormatString(FormParams.Format) << "\n"
-     << formatv("         version: {0}\n", getVersion());
-  if (!versionIsSupported(getVersion()))
-    return;
-  if (getVersion() >= 5)
-    OS << formatv("    address_size: {0}\n", getAddressSize())
-       << formatv(" seg_select_size: {0}\n", SegSelectorSize);
-  OS << formatv(
-            " prologue_length: 0x{0:x-}\n",
-            fmt_align(PrologueLength, AlignStyle::Right, OffsetDumpWidth, '0'))
-     << formatv(" min_inst_length: {0}\n", MinInstLength);
-  if (getVersion() >= 4)
-    OS << formatv("max_ops_per_inst: {0}\n", MaxOpsPerInst);
-  OS << formatv(" default_is_stmt: {0}\n", DefaultIsStmt)
-     << formatv("       line_base: {0}\n", static_cast<int>(LineBase))
-     << formatv("      line_range: {0}\n", LineRange)
-     << formatv("     opcode_base: {0}\n", OpcodeBase);
-
-  for (uint32_t I = 0; I != StandardOpcodeLengths.size(); ++I)
-    OS << formatv("standard_opcode_lengths[{0}] = {1}\n",
-                  static_cast<dwarf::LineNumberOps>(I + 1),
-                  StandardOpcodeLengths[I]);
-
-  if (!IncludeDirectories.empty()) {
-    // DWARF v5 starts directory indexes at 0.
-    uint32_t DirBase = getVersion() >= 5 ? 0 : 1;
-    for (uint32_t I = 0; I != IncludeDirectories.size(); ++I) {
-      OS << formatv("include_directories[{0,3}] = ", I + DirBase);
-      IncludeDirectories[I].dump(OS, DumpOptions);
-      OS << '\n';
-    }
-  }
-
-  if (!FileNames.empty()) {
-    // DWARF v5 starts file indexes at 0.
-    uint32_t FileBase = getVersion() >= 5 ? 0 : 1;
-    for (uint32_t I = 0; I != FileNames.size(); ++I) {
-      const FileNameEntry &FileEntry = FileNames[I];
-      OS << formatv("file_names[{0,3}]:\n", I + FileBase);
-      OS << "           name: ";
-      FileEntry.Name.dump(OS, DumpOptions);
-      OS << '\n' << formatv("      dir_index: {0}\n", FileEntry.DirIdx);
-      if (ContentTypes.HasMD5)
-        OS << "   md5_checksum: " << FileEntry.Checksum.digest() << '\n';
-      if (ContentTypes.HasModTime)
-        OS << formatv("       mod_time: {0:x8}\n", FileEntry.ModTime);
-      if (ContentTypes.HasLength)
-        OS << formatv("         length: {0:x8}\n", FileEntry.Length);
-      if (ContentTypes.HasSource) {
-        auto Source = FileEntry.Source.getAsCString();
-        if (!Source)
-          consumeError(Source.takeError());
-        else if ((*Source)[0]) {
-          OS << "         source: ";
-          FileEntry.Source.dump(OS, DumpOptions);
-          OS << '\n';
-        }
-      }
-    }
-  }
 }
 
 // Parse v2-v4 directory and file tables.
@@ -508,24 +436,6 @@ void DWARFDebugLine::Row::reset(bool DefaultIsStmt) {
   EpilogueBegin = false;
 }
 
-void DWARFDebugLine::Row::dumpTableHeader(raw_ostream &OS, unsigned Indent) {
-  OS.indent(Indent)
-      << "Address            Line   Column File   ISA Discriminator OpIndex "
-         "Flags\n";
-  OS.indent(Indent)
-      << "------------------ ------ ------ ------ --- ------------- ------- "
-         "-------------\n";
-}
-
-void DWARFDebugLine::Row::dump(raw_ostream &OS) const {
-  OS << formatv("{0:x16} {1,6} {2,6}", Address.Address, Line, Column)
-     << formatv(" {0,6} {1,3} {2,13} {3,7} ", File, Isa, Discriminator, OpIndex)
-     << (IsStmt ? " is_stmt" : "") << (BasicBlock ? " basic_block" : "")
-     << (PrologueEnd ? " prologue_end" : "")
-     << (EpilogueBegin ? " epilogue_begin" : "")
-     << (EndSequence ? " end_sequence" : "") << '\n';
-}
-
 DWARFDebugLine::Sequence::Sequence() { reset(); }
 
 void DWARFDebugLine::Sequence::reset() {
@@ -539,23 +449,6 @@ void DWARFDebugLine::Sequence::reset() {
 }
 
 DWARFDebugLine::LineTable::LineTable() { clear(); }
-
-void DWARFDebugLine::LineTable::dump(raw_ostream &OS,
-                                     DIDumpOptions DumpOptions) const {
-  Prologue.dump(OS, DumpOptions);
-
-  if (!Rows.empty()) {
-    OS << '\n';
-    Row::dumpTableHeader(OS, 0);
-    for (const Row &R : Rows) {
-      R.dump(OS);
-    }
-  }
-
-  // Terminate the table with a final blank line to clearly delineate it from
-  // later dumps.
-  OS << '\n';
-}
 
 void DWARFDebugLine::LineTable::clear() {
   Prologue.clear();
@@ -793,29 +686,14 @@ static std::optional<T> parseULEB128(DWARFDataExtractor &Data,
 Error DWARFDebugLine::LineTable::parse(
     DWARFDataExtractor &DebugLineData, uint64_t *OffsetPtr,
     const DWARFContext &Ctx, const DWARFUnit *U,
-    function_ref<void(Error)> RecoverableErrorHandler, raw_ostream *OS,
-    bool Verbose) {
-  assert((OS || !Verbose) && "cannot have verbose output without stream");
+    function_ref<void(Error)> RecoverableErrorHandler) {
   const uint64_t DebugLineOffset = *OffsetPtr;
 
   clear();
 
-  Error PrologueErr =
-      Prologue.parse(DebugLineData, OffsetPtr, RecoverableErrorHandler, Ctx, U);
-
-  if (OS) {
-    DIDumpOptions DumpOptions;
-    DumpOptions.Verbose = Verbose;
-    Prologue.dump(*OS, DumpOptions);
-  }
-
-  if (PrologueErr) {
-    // Ensure there is a blank line after the prologue to clearly delineate it
-    // from later dumps.
-    if (OS)
-      *OS << "\n";
+  if (Error PrologueErr = Prologue.parse(DebugLineData, OffsetPtr,
+                                         RecoverableErrorHandler, Ctx, U))
     return PrologueErr;
-  }
 
   uint64_t ProgramLength = Prologue.TotalLength + Prologue.sizeofTotalLength();
   if (!DebugLineData.isValidOffsetForDataOfSize(DebugLineOffset,
@@ -848,38 +726,20 @@ Error DWARFDebugLine::LineTable::parse(
   ParsingState State(this, DebugLineOffset, RecoverableErrorHandler);
 
   *OffsetPtr = DebugLineOffset + Prologue.getLength();
-  if (OS && *OffsetPtr < EndOffset) {
-    *OS << '\n';
-    Row::dumpTableHeader(*OS, /*Indent=*/Verbose ? 12 : 0);
-  }
   // *OffsetPtr points to the end of the prologue - i.e. the start of the first
   // sequence. So initialize the first sequence offset accordingly.
   State.resetRowAndSequence(*OffsetPtr);
 
   bool TombstonedAddress = false;
   auto EmitRow = [&] {
-    if (!TombstonedAddress) {
-      if (Verbose) {
-        *OS << "\n";
-        OS->indent(12);
-      }
-      if (OS)
-        State.Row.dump(*OS);
+    if (!TombstonedAddress)
       State.appendRowToMatrix();
-    }
   };
   while (*OffsetPtr < EndOffset) {
     DataExtractor::Cursor Cursor(*OffsetPtr);
 
-    if (Verbose)
-      *OS << formatv("{0:x8}: ", *OffsetPtr);
-
     uint64_t OpcodeOffset = *OffsetPtr;
     uint8_t Opcode = TableData.getU8(Cursor);
-    size_t RowCount = Rows.size();
-
-    if (Cursor && Verbose)
-      *OS << formatv("{0:x-2} ", Opcode);
 
     if (Opcode == 0) {
       // Extended Opcodes always start with a zero opcode followed by
@@ -889,23 +749,13 @@ Error DWARFDebugLine::LineTable::parse(
 
       // Tolerate zero-length; assume length is correct and soldier on.
       if (Len == 0) {
-        if (Cursor && Verbose)
-          *OS << "Badly formed extended line op (length 0)\n";
-        if (!Cursor) {
-          if (Verbose)
-            *OS << "\n";
+        if (!Cursor)
           RecoverableErrorHandler(Cursor.takeError());
-        }
         *OffsetPtr = Cursor.tell();
         continue;
       }
 
       uint8_t SubOpcode = TableData.getU8(Cursor);
-      // OperandOffset will be the same as ExtOffset, if it was not possible to
-      // read the SubOpcode.
-      uint64_t OperandOffset = Cursor.tell();
-      if (Verbose)
-        *OS << LNExtendedString(SubOpcode);
       switch (SubOpcode) {
       case DW_LNE_end_sequence:
         // Set the end_sequence register of the state machine to true and
@@ -973,13 +823,6 @@ Error DWARFDebugLine::LineTable::parse(
             if (ExtractorAddressSize != 0)
               TableData.setAddressSize(ExtractorAddressSize);
           }
-
-          if (Cursor && Verbose) {
-            *OS << " (";
-            DWARFFormValue::dumpAddress(*OS, OpcodeAddressSize,
-                                        State.Row.Address.Address);
-            *OS << ')';
-          }
         }
         break;
 
@@ -1013,23 +856,14 @@ Error DWARFDebugLine::LineTable::parse(
           FileEntry.ModTime = TableData.getULEB128(Cursor);
           FileEntry.Length = TableData.getULEB128(Cursor);
           Prologue.FileNames.push_back(FileEntry);
-          if (Cursor && Verbose)
-            *OS << " (" << Name << ", dir=" << FileEntry.DirIdx
-                << ", mod_time=" << formatv("({0:x16})", FileEntry.ModTime)
-                << ", length=" << FileEntry.Length << ")";
         }
         break;
 
       case DW_LNE_set_discriminator:
         State.Row.Discriminator = TableData.getULEB128(Cursor);
-        if (Cursor && Verbose)
-          *OS << " (" << State.Row.Discriminator << ")";
         break;
 
       default:
-        if (Cursor && Verbose)
-          *OS << formatv("Unrecognized extended op {0:x2}", SubOpcode)
-              << formatv(" length {0:x-}", Len);
         // Len doesn't include the zero opcode byte or the length itself, but
         // it does include the sub_opcode, so we have to adjust for that.
         TableData.skip(Cursor, Len - 1);
@@ -1046,27 +880,8 @@ Error DWARFDebugLine::LineTable::parse(
             "unexpected line op length at offset 0x%8.8" PRIx64
             " expected 0x%2.2" PRIx64 " found 0x%2.2" PRIx64,
             ExtOffset, Len, Cursor.tell() - ExtOffset));
-      if (!Cursor && Verbose) {
-        DWARFDataExtractor::Cursor ByteCursor(OperandOffset);
-        uint8_t Byte = TableData.getU8(ByteCursor);
-        if (ByteCursor) {
-          *OS << " (<parsing error>";
-          do {
-            *OS << formatv(" {0:x-2}", Byte);
-            Byte = TableData.getU8(ByteCursor);
-          } while (ByteCursor);
-          *OS << ")";
-        }
-
-        // The only parse failure in this case should be if the end was reached.
-        // In that case, throw away the error, as the main Cursor's error will
-        // be sufficient.
-        consumeError(ByteCursor.takeError());
-      }
       *OffsetPtr = End;
     } else if (Opcode < Prologue.OpcodeBase) {
-      if (Verbose)
-        *OS << LNStandardString(Opcode);
       switch (Opcode) {
       // Standard Opcodes
       case DW_LNS_copy:
@@ -1080,13 +895,8 @@ Error DWARFDebugLine::LineTable::parse(
         // and modifies the address and op_index registers of the state machine
         // according to that.
         if (std::optional<uint64_t> Operand =
-                parseULEB128<uint64_t>(TableData, Cursor)) {
-          ParsingState::AddrOpIndexDelta Advance =
-              State.advanceAddrOpIndex(*Operand, Opcode, OpcodeOffset);
-          if (Verbose)
-            *OS << " (addr += " << Advance.AddrOffset
-                << ", op-index += " << Advance.OpIndexDelta << ")";
-        }
+                parseULEB128<uint64_t>(TableData, Cursor))
+          State.advanceAddrOpIndex(*Operand, Opcode, OpcodeOffset);
         break;
 
       case DW_LNS_advance_line:
@@ -1094,11 +904,8 @@ Error DWARFDebugLine::LineTable::parse(
         // the line register of the state machine.
         {
           int64_t LineDelta = TableData.getSLEB128(Cursor);
-          if (Cursor) {
+          if (Cursor)
             State.Row.Line += LineDelta;
-            if (Verbose)
-              *OS << " (" << State.Row.Line << ")";
-          }
         }
         break;
 
@@ -1106,22 +913,16 @@ Error DWARFDebugLine::LineTable::parse(
         // Takes a single unsigned LEB128 operand and stores it in the file
         // register of the state machine.
         if (std::optional<uint16_t> File =
-                parseULEB128<uint16_t>(TableData, Cursor)) {
+                parseULEB128<uint16_t>(TableData, Cursor))
           State.Row.File = *File;
-          if (Verbose)
-            *OS << " (" << State.Row.File << ")";
-        }
         break;
 
       case DW_LNS_set_column:
         // Takes a single unsigned LEB128 operand and stores it in the
         // column register of the state machine.
         if (std::optional<uint16_t> Column =
-                parseULEB128<uint16_t>(TableData, Cursor)) {
+                parseULEB128<uint16_t>(TableData, Cursor))
           State.Row.Column = *Column;
-          if (Verbose)
-            *OS << " (" << State.Row.Column << ")";
-        }
         break;
 
       case DW_LNS_negate_stmt:
@@ -1148,13 +949,7 @@ Error DWARFDebugLine::LineTable::parse(
         // of two bytes. Only if it needs to advance the address by more
         // than twice that range will it need to use both DW_LNS_advance_pc
         // and a special opcode, requiring three or more bytes.
-        {
-          ParsingState::OpcodeAdvanceResults Advance =
-              State.advanceForOpcode(Opcode, OpcodeOffset);
-          if (Verbose)
-            *OS << formatv(" (addr += {0:x16}, op-index += {1})",
-                           Advance.AddrDelta, Advance.OpIndexDelta);
-        }
+        State.advanceForOpcode(Opcode, OpcodeOffset);
         break;
 
       case DW_LNS_fixed_advance_pc:
@@ -1173,8 +968,6 @@ Error DWARFDebugLine::LineTable::parse(
           if (Cursor) {
             State.Row.Address.Address += PCOffset;
             State.Row.OpIndex = 0;
-            if (Verbose)
-              *OS << formatv(" (addr += {0:x4}, op-index = 0)", PCOffset);
           }
         }
         break;
@@ -1195,11 +988,8 @@ Error DWARFDebugLine::LineTable::parse(
         // Takes a single unsigned LEB128 operand and stores it in the
         // ISA register of the state machine.
         if (std::optional<uint8_t> Isa =
-                parseULEB128<uint8_t>(TableData, Cursor)) {
+                parseULEB128<uint8_t>(TableData, Cursor))
           State.Row.Isa = *Isa;
-          if (Verbose)
-            *OS << " (" << (uint64_t)State.Row.Isa << ")";
-        }
         break;
 
       default:
@@ -1208,24 +998,10 @@ Error DWARFDebugLine::LineTable::parse(
         // as a multiple of LEB128 operands for each opcode.
         {
           assert(Opcode - 1U < Prologue.StandardOpcodeLengths.size());
-          if (Verbose)
-            *OS << "Unrecognized standard opcode";
           uint8_t OpcodeLength = Prologue.StandardOpcodeLengths[Opcode - 1];
-          std::vector<uint64_t> Operands;
-          for (uint8_t I = 0; I < OpcodeLength; ++I) {
-            if (std::optional<uint64_t> Value =
-                    parseULEB128<uint64_t>(TableData, Cursor))
-              Operands.push_back(*Value);
-            else
+          for (uint8_t I = 0; I < OpcodeLength; ++I)
+            if (!parseULEB128<uint64_t>(TableData, Cursor))
               break;
-          }
-          if (Verbose && !Operands.empty()) {
-            *OS << " (operands: ";
-            ListSeparator LS;
-            for (uint64_t Value : Operands)
-              *OS << LS << formatv("{0:x16}", Value);
-            *OS << ')';
-          }
         }
         break;
       }
@@ -1233,30 +1009,17 @@ Error DWARFDebugLine::LineTable::parse(
       *OffsetPtr = Cursor.tell();
     } else {
       // Special Opcodes.
-      ParsingState::SpecialOpcodeDelta Delta =
-          State.handleSpecialOpcode(Opcode, OpcodeOffset);
-
-      if (Verbose)
-        *OS << "address += " << Delta.Address << ",  line += " << Delta.Line
-            << ",  op-index += " << Delta.OpIndex;
+      State.handleSpecialOpcode(Opcode, OpcodeOffset);
       EmitRow();
       *OffsetPtr = Cursor.tell();
     }
 
-    // When a row is added to the matrix, it is also dumped, which includes a
-    // new line already, so don't add an extra one.
-    if (Verbose && Rows.size() == RowCount)
-      *OS << "\n";
-
     // Most parse failures other than when parsing extended opcodes are due to
     // failures to read ULEBs. Bail out of parsing, since we don't know where to
     // continue reading from as there is no stated length for such byte
-    // sequences. Print the final trailing new line if needed before doing so.
-    if (!Cursor && Opcode != 0) {
-      if (Verbose)
-        *OS << "\n";
+    // sequences.
+    if (!Cursor && Opcode != 0)
       return Cursor.takeError();
-    }
 
     if (!Cursor)
       RecoverableErrorHandler(Cursor.takeError());
@@ -1283,11 +1046,6 @@ Error DWARFDebugLine::LineTable::parse(
     // rudimentary sequences for address ranges [0x0, 0xsomething).
     // Address ranges may also overlap when using ICF.
   }
-
-  // Terminate the table with a final blank line to clearly delineate it from
-  // later dumps.
-  if (OS)
-    *OS << "\n";
 
   return Error::success();
 }
@@ -1564,127 +1322,4 @@ bool DWARFDebugLine::LineTable::getDirectoryForEntry(
     return true;
   }
   return false;
-}
-
-// We want to supply the Unit associated with a .debug_line[.dwo] table when
-// we dump it, if possible, but still dump the table even if there isn't a Unit.
-// Therefore, collect up handles on all the Units that point into the
-// line-table section.
-static DWARFDebugLine::SectionParser::LineToUnitMap
-buildLineToUnitMap(DWARFUnitVector::iterator_range Units) {
-  DWARFDebugLine::SectionParser::LineToUnitMap LineToUnit;
-  for (const auto &U : Units)
-    if (auto CUDIE = U->getUnitDIE())
-      if (auto StmtOffset = toSectionOffset(CUDIE.find(DW_AT_stmt_list)))
-        LineToUnit.insert(std::make_pair(*StmtOffset, &*U));
-  return LineToUnit;
-}
-
-DWARFDebugLine::SectionParser::SectionParser(
-    DWARFDataExtractor &Data, const DWARFContext &C,
-    DWARFUnitVector::iterator_range Units)
-    : DebugLineData(Data), Context(C) {
-  LineToUnit = buildLineToUnitMap(Units);
-  if (!DebugLineData.isValidOffset(Offset))
-    Done = true;
-}
-
-bool DWARFDebugLine::Prologue::totalLengthIsValid() const {
-  return TotalLength != 0u;
-}
-
-DWARFDebugLine::LineTable DWARFDebugLine::SectionParser::parseNext(
-    function_ref<void(Error)> RecoverableErrorHandler,
-    function_ref<void(Error)> UnrecoverableErrorHandler, raw_ostream *OS,
-    bool Verbose) {
-  assert(DebugLineData.isValidOffset(Offset) &&
-         "parsing should have terminated");
-  DWARFUnit *U = prepareToParse(Offset);
-  uint64_t OldOffset = Offset;
-  LineTable LT;
-  if (Error Err = LT.parse(DebugLineData, &Offset, Context, U,
-                           RecoverableErrorHandler, OS, Verbose))
-    UnrecoverableErrorHandler(std::move(Err));
-  moveToNextTable(OldOffset, LT.Prologue);
-  return LT;
-}
-
-void DWARFDebugLine::SectionParser::skip(
-    function_ref<void(Error)> RecoverableErrorHandler,
-    function_ref<void(Error)> UnrecoverableErrorHandler) {
-  assert(DebugLineData.isValidOffset(Offset) &&
-         "parsing should have terminated");
-  DWARFUnit *U = prepareToParse(Offset);
-  uint64_t OldOffset = Offset;
-  LineTable LT;
-  if (Error Err = LT.Prologue.parse(DebugLineData, &Offset,
-                                    RecoverableErrorHandler, Context, U))
-    UnrecoverableErrorHandler(std::move(Err));
-  moveToNextTable(OldOffset, LT.Prologue);
-}
-
-DWARFUnit *DWARFDebugLine::SectionParser::prepareToParse(uint64_t Offset) {
-  DWARFUnit *U = nullptr;
-  auto It = LineToUnit.find(Offset);
-  if (It != LineToUnit.end())
-    U = It->second;
-  DebugLineData.setAddressSize(U ? U->getAddressByteSize() : 0);
-  return U;
-}
-
-bool DWARFDebugLine::SectionParser::hasValidVersion(uint64_t Offset) {
-  DataExtractor::Cursor Cursor(Offset);
-  auto [TotalLength, _] = DebugLineData.getInitialLength(Cursor);
-  DWARFDataExtractor HeaderData(DebugLineData, Cursor.tell() + TotalLength);
-  uint16_t Version = HeaderData.getU16(Cursor);
-  if (!Cursor) {
-    // Ignore any error here.
-    // If this is not the end of the section parseNext() will still be
-    // attempted, where this error will occur again (and can be handled).
-    consumeError(Cursor.takeError());
-    return false;
-  }
-  return versionIsSupported(Version);
-}
-
-void DWARFDebugLine::SectionParser::moveToNextTable(uint64_t OldOffset,
-                                                    const Prologue &P) {
-  // If the length field is not valid, we don't know where the next table is, so
-  // cannot continue to parse. Mark the parser as done, and leave the Offset
-  // value as it currently is. This will be the end of the bad length field.
-  if (!P.totalLengthIsValid()) {
-    Done = true;
-    return;
-  }
-
-  // Prevent an overflowing length from wrapping back into the section.
-  Offset = SaturatingAdd(OldOffset, P.TotalLength,
-                         static_cast<uint64_t>(P.sizeofTotalLength()));
-  if (!DebugLineData.isValidOffset(Offset)) {
-    Done = true;
-    return;
-  }
-
-  // Heuristic: If the version is valid, then this is probably a line table.
-  // Otherwise, the offset might need alignment (to a 4 or 8 byte boundary).
-  if (hasValidVersion(Offset))
-    return;
-
-  // ARM C/C++ Compiler aligns each line table to word boundaries and pads out
-  // the .debug_line section to a word multiple. Note that in the specification
-  // this does not seem forbidden since each unit has a DW_AT_stmt_list.
-  for (unsigned Align : {4, 8}) {
-    uint64_t AlignedOffset = alignTo(Offset, Align);
-    if (!DebugLineData.isValidOffset(AlignedOffset)) {
-      // This is almost certainly not another line table but some alignment
-      // padding. This assumes the alignments tested are ordered, and are
-      // smaller than the header size (which is true for 4 and 8).
-      Done = true;
-      return;
-    }
-    if (hasValidVersion(AlignedOffset)) {
-      Offset = AlignedOffset;
-      break;
-    }
-  }
 }

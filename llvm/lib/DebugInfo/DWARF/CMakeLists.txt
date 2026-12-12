@@ -2,7 +2,6 @@ add_subdirectory(LowLevel)
 
 add_llvm_component_library(LLVMDebugInfoDWARF
   DWARFAbbreviationDeclaration.cpp
-  DWARFAddressRange.cpp
   DWARFAcceleratorTable.cpp
   DWARFCompileUnit.cpp
   DWARFContext.cpp
@@ -17,12 +16,8 @@ add_llvm_component_library(LLVMDebugInfoDWARF
   DWARFDebugRangeList.cpp
   DWARFDebugRnglists.cpp
   DWARFDie.cpp
-  DWARFExpressionPrinter.cpp
-  DWARFExpressionUnit.cpp
   DWARFFormValue.cpp
   DWARFListTable.cpp
-  DWARFLocationExpression.cpp
-  DWARFTypeUnit.cpp
   DWARFUnitIndex.cpp
   DWARFUnit.cpp
 

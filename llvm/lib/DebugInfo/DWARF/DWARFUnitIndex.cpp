@@ -112,11 +112,6 @@ bool DWARFUnitIndex::Header::parse(DataExtractor IndexData,
   return true;
 }
 
-void DWARFUnitIndex::Header::dump(raw_ostream &OS) const {
-  OS << formatv("version = {0}, units = {1}, slots = {2}\n\n", Version,
-                NumUnits, NumBuckets);
-}
-
 bool DWARFUnitIndex::parse(DataExtractor IndexData) {
   bool b = parseImpl(IndexData);
   if (!b) {
@@ -147,7 +142,6 @@ bool DWARFUnitIndex::parseImpl(DataExtractor IndexData) {
   auto Contribs =
       std::make_unique<Entry::SectionContribution *[]>(Header.NumUnits);
   ColumnKinds = std::make_unique<DWARFSectionKind[]>(Header.NumColumns);
-  RawSectionIds = std::make_unique<uint32_t[]>(Header.NumColumns);
 
   // Read Hash Table of Signatures
   for (unsigned i = 0; i != Header.NumBuckets; ++i)
@@ -166,8 +160,8 @@ bool DWARFUnitIndex::parseImpl(DataExtractor IndexData) {
 
   // Read the Column Headers
   for (unsigned i = 0; i != Header.NumColumns; ++i) {
-    RawSectionIds[i] = IndexData.getU32(&Offset);
-    ColumnKinds[i] = deserializeSectionKind(RawSectionIds[i], Header.Version);
+    ColumnKinds[i] =
+        deserializeSectionKind(IndexData.getU32(&Offset), Header.Version);
     if (ColumnKinds[i] == InfoColumnKind) {
       if (InfoColumn != -1)
         return false;
@@ -193,70 +187,6 @@ bool DWARFUnitIndex::parseImpl(DataExtractor IndexData) {
   }
 
   return true;
-}
-
-StringRef DWARFUnitIndex::getColumnHeader(DWARFSectionKind DS) {
-  switch (DS) {
-#define HANDLE_DW_SECT(ID, NAME)                                               \
-  case DW_SECT_##NAME:                                                         \
-    return #NAME;
-#include "llvm/BinaryFormat/Dwarf.def"
-  case DW_SECT_EXT_TYPES:
-    return "TYPES";
-  case DW_SECT_EXT_LOC:
-    return "LOC";
-  case DW_SECT_EXT_MACINFO:
-    return "MACINFO";
-  case DW_SECT_EXT_unknown:
-    return StringRef();
-  }
-  llvm_unreachable("Unknown DWARFSectionKind");
-}
-
-void DWARFUnitIndex::dump(raw_ostream &OS) const {
-  if (!*this)
-    return;
-
-  Header.dump(OS);
-  OS << "Index Signature         ";
-  for (unsigned i = 0; i != Header.NumColumns; ++i) {
-    DWARFSectionKind Kind = ColumnKinds[i];
-    StringRef Name = getColumnHeader(Kind);
-    if (!Name.empty())
-      OS << ' '
-         << left_justify(Name,
-                         Kind == DWARFSectionKind::DW_SECT_INFO ? 40 : 24);
-    else
-      OS << formatv(" Unknown: {0,-15}", RawSectionIds[i]);
-  }
-  OS << "\n----- ------------------";
-  for (unsigned i = 0; i != Header.NumColumns; ++i) {
-    DWARFSectionKind Kind = ColumnKinds[i];
-    if (Kind == DWARFSectionKind::DW_SECT_INFO ||
-        Kind == DWARFSectionKind::DW_SECT_EXT_TYPES)
-      OS << " ----------------------------------------";
-    else
-      OS << " ------------------------";
-  }
-  OS << '\n';
-  for (unsigned i = 0; i != Header.NumBuckets; ++i) {
-    auto &Row = Rows[i];
-    if (auto *Contribs = Row.Contributions.get()) {
-      OS << formatv("{0,5} {1:x16} ", i + 1, Row.Signature);
-      for (unsigned i = 0; i != Header.NumColumns; ++i) {
-        auto &Contrib = Contribs[i];
-        DWARFSectionKind Kind = ColumnKinds[i];
-        if (Kind == DWARFSectionKind::DW_SECT_INFO ||
-            Kind == DWARFSectionKind::DW_SECT_EXT_TYPES)
-          OS << formatv("[{0:x16}, {1:x16}) ", Contrib.getOffset(),
-                        Contrib.getOffset() + Contrib.getLength());
-        else
-          OS << formatv("[{0:x8}, {1:x8}) ", Contrib.getOffset32(),
-                        Contrib.getOffset32() + Contrib.getLength32());
-      }
-      OS << '\n';
-    }
-  }
 }
 
 const DWARFUnitIndex::Entry::SectionContribution *

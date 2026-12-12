@@ -17,7 +17,6 @@
 
 namespace llvm {
 class DWARFUnit;
-struct DIDumpOptions;
 class MCRegisterInfo;
 class raw_ostream;
 

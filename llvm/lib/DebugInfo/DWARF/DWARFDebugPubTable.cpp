@@ -90,36 +90,3 @@ void DWARFDebugPubTable::extract(
           SetOffset, C.tell() - OffsetSize, Offset - OffsetSize));
   }
 }
-
-void DWARFDebugPubTable::dump(raw_ostream &OS) const {
-  for (const Set &S : Sets) {
-    int OffsetDumpWidth = 2 * dwarf::getDwarfOffsetByteSize(S.Format);
-    OS << "length = "
-       << formatv("0x{0:x-}",
-                  fmt_align(S.Length, AlignStyle::Right, OffsetDumpWidth, '0'));
-    OS << ", format = " << dwarf::FormatString(S.Format);
-    OS << ", version = " << formatv("{0:x4}", S.Version);
-    OS << ", unit_offset = "
-       << formatv("0x{0:x-}",
-                  fmt_align(S.Offset, AlignStyle::Right, OffsetDumpWidth, '0'));
-    OS << ", unit_size = "
-       << formatv("0x{0:x-}",
-                  fmt_align(S.Size, AlignStyle::Right, OffsetDumpWidth, '0'))
-       << '\n';
-    OS << (GnuStyle ? "Offset     Linkage  Kind     Name\n"
-                    : "Offset     Name\n");
-
-    for (const Entry &E : S.Entries) {
-      OS << formatv("0x{0:x-} ", fmt_align(E.SecOffset, AlignStyle::Right,
-                                           OffsetDumpWidth, '0'));
-      if (GnuStyle) {
-        StringRef EntryLinkage =
-            GDBIndexEntryLinkageString(E.Descriptor.Linkage);
-        StringRef EntryKind = dwarf::GDBIndexEntryKindString(E.Descriptor.Kind);
-        OS << formatv("{0,-8}", EntryLinkage.data()) << ' '
-           << formatv("{0,-8}", EntryKind.data()) << ' ';
-      }
-      OS << '\"' << E.Name << "\"\n";
-    }
-  }
-}
