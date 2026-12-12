@@ -2779,7 +2779,6 @@ static bool hoistArithmetics(const ScalarOptions &Opts, Instruction &I, Loop &L,
     return true;
   }
 
-  bool IsInt = I.getType()->isIntOrIntVectorTy();
   if (hoistMulAddAssociation(Opts, I, L, Deps)) {
     return true;
   }

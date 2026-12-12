@@ -5616,7 +5616,6 @@ SROA::rewritePartition(AllocaInst &AI, AllocaSlices &AS, Partition &P) {
   // promoted allocas. We will reset it to this point if the alloca is not in
   // fact scheduled for promotion.
   unsigned PPWOldSize = PostPromotionWorklist.size();
-  unsigned NumUses = 0;
   SmallSetVector<PHINode *, 8> PHIUsers;
   SmallSetVector<SelectInst *, 8> SelectUsers;
 
@@ -5626,18 +5625,13 @@ SROA::rewritePartition(AllocaInst &AI, AllocaSlices &AS, Partition &P) {
   bool Promotable = true;
   // Check whether we can have tree-structured merge.
   if (auto DeletedValues = Rewriter.rewriteTreeStructuredMerge(P)) {
-    NumUses += DeletedValues->size() + 1;
     for (Value *V : *DeletedValues)
       DeadInsts.push_back(V);
   } else {
-    for (Slice *S : P.splitSliceTails()) {
+    for (Slice *S : P.splitSliceTails())
       Promotable &= Rewriter.visit(S);
-      ++NumUses;
-    }
-    for (Slice &S : P) {
+    for (Slice &S : P)
       Promotable &= Rewriter.visit(&S);
-      ++NumUses;
-    }
   }
 
   // Now that we've processed all the slices in the new partition, check if any
@@ -5876,7 +5870,6 @@ bool SROA::splitAlloca(AllocaInst &AI, AllocaSlices &AS) {
   if (AS.begin() == AS.end())
     return false;
 
-  unsigned NumPartitions = 0;
   bool Changed = false;
   const DataLayout &DL = AI.getDataLayout();
 
@@ -5966,7 +5959,6 @@ bool SROA::splitAlloca(AllocaInst &AI, AllocaSlices &AS) {
             Fragment(NewAI, P.beginOffset() * SizeOfByte, Size));
       }
     }
-    ++NumPartitions;
   }
 
   // Migrate debug information from the old alloca to the new alloca(s)

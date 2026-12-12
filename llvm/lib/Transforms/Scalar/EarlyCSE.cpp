@@ -1067,10 +1067,8 @@ bool EarlyCSE::handleBranchCondition(Instruction *CondInst,
 
     AvailableValues.insert(Curr, TorF);
     // Replace all dominated uses with the known value.
-    if (unsigned Count = replaceDominatedUsesWith(Curr, TorF, DT,
-                                                  BasicBlockEdge(Pred, BB))) {
+    if (replaceDominatedUsesWith(Curr, TorF, DT, BasicBlockEdge(Pred, BB)))
       MadeChanges = true;
-    }
 
     Value *LHS, *RHS;
     if (MatchBinOp(Curr, PropagateOpcode, LHS, RHS))

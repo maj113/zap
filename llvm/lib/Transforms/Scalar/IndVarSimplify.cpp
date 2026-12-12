@@ -2030,12 +2030,10 @@ bool IndVarSimplify::run(Loop *L) {
   // that are recurrent in the loop, and substitute the exit values from the
   // loop into any instructions outside of the loop that use the final values
   // of the current expressions.
-  if (Opts.replexitval != NeverRepl) {
-    if (int Rewrites = rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT,
-                                             Opts.replexitval, DeadInsts)) {
-      Changed = true;
-    }
-  }
+  if (Opts.replexitval != NeverRepl &&
+      rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT,
+                            Opts.replexitval, DeadInsts))
+    Changed = true;
 
   // Eliminate redundant IV cycles.
   Rewriter.replaceCongruentIVs(L, DT, DeadInsts, TTI);
