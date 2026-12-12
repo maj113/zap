@@ -2035,9 +2035,7 @@ void AsmPrinter::emitFunctionBody() {
     OutStreamer->emitFill(*FillExpr, FillValue);
   }
 
-  // Even though wasm supports .type and .size in general, function symbols
-  // are automatically sized.
-  bool EmitFunctionSize = MAI.hasDotTypeDotSizeDirective() && !TT.isWasm();
+  bool EmitFunctionSize = MAI.hasDotTypeDotSizeDirective();
 
   // SPIR-V supports label instructions only inside a block, not after the
   // function body.

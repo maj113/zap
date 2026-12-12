@@ -21,20 +21,6 @@ namespace llvm {
 class AsmPrinter;
 class GlobalValue;
 
-/// This struct describes target specific location.
-struct TargetIndexLocation {
-  int Index;
-  int Offset;
-
-  TargetIndexLocation() = default;
-  TargetIndexLocation(unsigned Idx, int64_t Offset)
-      : Index(Idx), Offset(Offset) {}
-
-  bool operator==(const TargetIndexLocation &Other) const {
-    return Index == Other.Index && Offset == Other.Offset;
-  }
-};
-
 /// This struct describes the address of a global, displaced by a constant.
 struct GlobalAddressLocation {
   const GlobalValue *GV;
@@ -60,7 +46,6 @@ class DbgValueLocEntry {
     E_Integer,
     E_ConstantFP,
     E_ConstantInt,
-    E_TargetIndexLocation,
     E_GlobalAddress
   };
   enum EntryType EntryKind;
@@ -75,8 +60,6 @@ class DbgValueLocEntry {
   union {
     /// Or a location in the machine frame.
     MachineLocation Loc;
-    /// Or a location from target specific location.
-    TargetIndexLocation TIL;
     /// Or the address of a global.
     GlobalAddressLocation GAL;
   };
@@ -90,17 +73,12 @@ public:
     Constant.CIP = CIP;
   }
   DbgValueLocEntry(MachineLocation Loc) : EntryKind(E_Location), Loc(Loc) {}
-  DbgValueLocEntry(TargetIndexLocation Loc)
-      : EntryKind(E_TargetIndexLocation), TIL(Loc) {}
   DbgValueLocEntry(GlobalAddressLocation GAL)
       : EntryKind(E_GlobalAddress), GAL(GAL) {}
 
   bool isLocation() const { return EntryKind == E_Location; }
   bool isIndirectLocation() const {
     return EntryKind == E_Location && Loc.isIndirect();
-  }
-  bool isTargetIndexLocation() const {
-    return EntryKind == E_TargetIndexLocation;
   }
   bool isInt() const { return EntryKind == E_Integer; }
   bool isConstantFP() const { return EntryKind == E_ConstantFP; }
@@ -112,7 +90,6 @@ public:
   const GlobalValue *getGlobalAddress() const { return GAL.GV; }
   int64_t getGlobalOffset() const { return GAL.Offset; }
   MachineLocation getLoc() const { return Loc; }
-  TargetIndexLocation getTargetIndexLocation() const { return TIL; }
   friend bool operator==(const DbgValueLocEntry &, const DbgValueLocEntry &);
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
   LLVM_DUMP_METHOD void dump() const {
@@ -281,8 +258,6 @@ inline bool operator==(const DbgValueLocEntry &A, const DbgValueLocEntry &B) {
   switch (A.EntryKind) {
   case DbgValueLocEntry::E_Location:
     return A.Loc == B.Loc;
-  case DbgValueLocEntry::E_TargetIndexLocation:
-    return A.TIL == B.TIL;
   case DbgValueLocEntry::E_Integer:
     return A.Constant.Int == B.Constant.Int;
   case DbgValueLocEntry::E_ConstantFP:

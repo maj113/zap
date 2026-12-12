@@ -287,9 +287,7 @@ void FunctionLoweringInfo::set(const Function &fn, MachineFunction &mf,
                "WinEHPrepare failed to remove PHIs from imaginary BBs");
         continue;
       }
-      if (isa<FuncletPadInst>(PadInst) &&
-          Personality != EHPersonality::Wasm_CXX &&
-          Personality != EHPersonality::Wasm_D)
+      if (isa<FuncletPadInst>(PadInst))
         assert(BB.begin() == PadInst && "WinEHPrepare failed to demote PHIs");
     }
 
