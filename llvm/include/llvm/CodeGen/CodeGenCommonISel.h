@@ -235,12 +235,6 @@ LLVM_ABI FPClassTest invertFPClassTestIfSimpler(FPClassTest Test, bool UseFCmp);
 LLVM_ABI const MDNode *getMemCacheHintMetadata(const Instruction &I,
                                                unsigned OperandNo = 0);
 
-/// Assuming the instruction \p MI is going to be deleted, attempt to salvage
-/// debug users of \p MI by writing the effect of \p MI in a DIExpression.
-LLVM_ABI void salvageDebugInfoForDbgValue(const MachineRegisterInfo &MRI,
-                                          MachineInstr &MI,
-                                          ArrayRef<MachineOperand *> DbgUsers);
-
 } // namespace llvm
 
 #endif // LLVM_CODEGEN_CODEGENCOMMONISEL_H
