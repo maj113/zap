@@ -13,12 +13,12 @@
 #include "llvm/Support/Jobserver.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Threading.h"
+#include "llvm/Support/thread.h"
 
 #include <atomic>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 using namespace llvm;
@@ -48,7 +48,9 @@ public:
     // Use operator[] before creating the thread to avoid data race in .size()
     // in 'safe libc++' mode.
     auto &Thread0 = Threads[0];
-    Thread0 = std::thread([this, S] {
+    // llvm::thread, not std::thread: on Windows the latter starts through
+    // _beginthreadex, which loads kernel.appcore.dll.
+    Thread0 = llvm::thread([this, S] {
       for (unsigned I = 1; I < ThreadCount; ++I) {
         Threads.emplace_back([this, S, I] { work(S, I); });
         if (Stop)
@@ -73,8 +75,8 @@ public:
     Cond.notify_all();
     ThreadsCreated.get_future().wait();
 
-    std::thread::id CurrentThreadId = std::this_thread::get_id();
-    for (std::thread &T : Threads)
+    llvm::thread::id CurrentThreadId = llvm::this_thread::get_id();
+    for (llvm::thread &T : Threads)
       if (T.get_id() == CurrentThreadId)
         T.detach();
       else
@@ -188,7 +190,7 @@ private:
   std::mutex Mutex;
   std::condition_variable Cond;
   std::promise<void> ThreadsCreated;
-  std::vector<std::thread> Threads;
+  std::vector<llvm::thread> Threads;
   unsigned ThreadCount;
 
   JobserverClient *TheJobserver = nullptr;

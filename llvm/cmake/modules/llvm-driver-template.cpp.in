@@ -9,10 +9,16 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/Driver.h"
+#include "llvm/Support/Process.h"
 
 int @TOOL_NAME@_main(int argc, char **, const llvm::ToolContext &);
 
 int main(int argc, char **argv) {
-  llvm::InitLLVM X(argc, argv@INITLLVM_ARGS@);
-  return @TOOL_NAME@_main(argc, argv, {argv[0], nullptr, false});
+  int Result;
+  {
+    llvm::InitLLVM X(argc, argv@INITLLVM_ARGS@);
+    Result = @TOOL_NAME@_main(argc, argv, {argv[0], nullptr, false});
+  }
+  // Not a return: on Windows, the CRT's exit loads kernel.appcore.dll.
+  llvm::sys::Process::Exit(Result);
 }

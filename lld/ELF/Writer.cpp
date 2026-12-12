@@ -30,6 +30,7 @@
 #include "llvm/Support/BLAKE3.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/RandomNumberGenerator.h"
 #include "llvm/Support/xxhash.h"
 #include <climits>
@@ -945,7 +946,8 @@ static void maybeShuffle(Ctx &ctx,
       // reliably.
       std::reverse(matched.begin(), matched.end());
     } else {
-      std::mt19937 g(seed ? seed : std::random_device()());
+      // Not std::random_device: MSVC's calls rand_s, which loads advapi32.
+      std::mt19937 g(seed ? seed : llvm::sys::Process::GetRandomNumber());
       llvm::shuffle(matched.begin(), matched.end(), g);
     }
     size_t i = 0;

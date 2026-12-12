@@ -38,11 +38,8 @@
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/Support/ExitCodes.h"
 #include "llvm/Support/FileSystem.h"
-#include "llvm/Support/FileUtilities.h"
 #include "llvm/Support/Format.h"
-#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Mutex.h"
-#include "llvm/Support/Program.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -55,12 +52,6 @@
 #include <dlfcn.h>
 #if HAVE_MACH_MACH_H
 #include <mach/mach.h>
-#endif
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-#if __has_include(<link.h>)
-#include <link.h>
 #endif
 #ifdef HAVE__UNWIND_BACKTRACE
 // FIXME: We should be able to use <unwind.h> for any target that has an
@@ -237,8 +228,6 @@ struct FilesToRemoveCleanup {
   }
 };
 } // namespace
-
-static StringRef Argv0;
 
 /// Signals that represent requested termination. There's no bug or failure, or
 /// if there is, it's not our direct responsibility. For whatever reason, our
@@ -582,235 +571,6 @@ void llvm::sys::AddSignalHandler(sys::SignalHandlerCallback FnPtr, void *Cookie,
   RegisterHandlers(NeedsPOSIXUtilitySignalHandling);
 }
 
-#if ENABLE_BACKTRACES && defined(HAVE_BACKTRACE) &&                            \
-    (defined(__linux__) || defined(__FreeBSD__) ||                             \
-     defined(__FreeBSD_kernel__) || defined(__NetBSD__) ||                     \
-     defined(__OpenBSD__) || defined(__DragonFly__))
-struct DlIteratePhdrData {
-  void **StackTrace;
-  int depth;
-  bool first;
-  const char **modules;
-  intptr_t *offsets;
-  const char *main_exec_name;
-};
-
-static int dl_iterate_phdr_cb(dl_phdr_info *info, size_t size, void *arg) {
-  DlIteratePhdrData *data = (DlIteratePhdrData *)arg;
-  const char *name = data->first ? data->main_exec_name : info->dlpi_name;
-  data->first = false;
-  for (int i = 0; i < info->dlpi_phnum; i++) {
-    const auto *phdr = &info->dlpi_phdr[i];
-    if (phdr->p_type != PT_LOAD)
-      continue;
-    intptr_t beg = info->dlpi_addr + phdr->p_vaddr;
-    intptr_t end = beg + phdr->p_memsz;
-    for (int j = 0; j < data->depth; j++) {
-      if (data->modules[j])
-        continue;
-      intptr_t addr = (intptr_t)data->StackTrace[j];
-      if (beg <= addr && addr < end) {
-        data->modules[j] = name;
-        data->offsets[j] = addr - info->dlpi_addr;
-      }
-    }
-  }
-  return 0;
-}
-
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-#if !defined(HAVE_BACKTRACE)
-#error DebugLoc origin-tracking currently requires `backtrace()`.
-#endif
-namespace llvm {
-namespace sys {
-template <unsigned long MaxDepth>
-int getStackTrace(std::array<void *, MaxDepth> &StackTrace) {
-  return backtrace(StackTrace.data(), MaxDepth);
-}
-template int getStackTrace<16ul>(std::array<void *, 16ul> &);
-} // namespace sys
-} // namespace llvm
-#endif
-
-/// If this is an ELF platform, we can find all loaded modules and their virtual
-/// addresses with dl_iterate_phdr.
-static bool findModulesAndOffsets(void **StackTrace, int Depth,
-                                  const char **Modules, intptr_t *Offsets,
-                                  const char *MainExecutableName,
-                                  StringSaver &StrPool) {
-  DlIteratePhdrData data = {StackTrace, Depth,   true,
-                            Modules,    Offsets, MainExecutableName};
-  dl_iterate_phdr(dl_iterate_phdr_cb, &data);
-  return true;
-}
-
-class DSOMarkupPrinter {
-  llvm::raw_ostream &OS;
-  const char *MainExecutableName;
-  size_t ModuleCount = 0;
-  bool IsFirst = true;
-
-public:
-  DSOMarkupPrinter(llvm::raw_ostream &OS, const char *MainExecutableName)
-      : OS(OS), MainExecutableName(MainExecutableName) {}
-
-  /// Print llvm-symbolizer markup describing the layout of the given DSO.
-  void printDSOMarkup(dl_phdr_info *Info) {
-    bool WasFirst = IsFirst;
-    IsFirst = false;
-    ArrayRef<uint8_t> BuildID = findBuildID(Info);
-    if (BuildID.empty())
-      return;
-    OS << format("{{{module:%d:%s:elf:", ModuleCount,
-                 WasFirst ? MainExecutableName : Info->dlpi_name);
-    for (uint8_t X : BuildID)
-      OS << format("%02x", X);
-    OS << "}}}\n";
-
-    for (int I = 0; I < Info->dlpi_phnum; I++) {
-      const auto *Phdr = &Info->dlpi_phdr[I];
-      if (Phdr->p_type != PT_LOAD)
-        continue;
-      uintptr_t StartAddress = Info->dlpi_addr + Phdr->p_vaddr;
-      uintptr_t ModuleRelativeAddress = Phdr->p_vaddr;
-      std::array<char, 4> ModeStr = modeStrFromFlags(Phdr->p_flags);
-      OS << format("{{{mmap:%#016x:%#x:load:%d:%s:%#016x}}}\n", StartAddress,
-                   Phdr->p_memsz, ModuleCount, &ModeStr[0],
-                   ModuleRelativeAddress);
-    }
-    ModuleCount++;
-  }
-
-  /// Callback for use with dl_iterate_phdr. The last dl_iterate_phdr argument
-  /// must be a pointer to an instance of this class.
-  static int printDSOMarkup(dl_phdr_info *Info, size_t Size, void *Arg) {
-    static_cast<DSOMarkupPrinter *>(Arg)->printDSOMarkup(Info);
-    return 0;
-  }
-
-  // Returns the build ID for the given DSO as an array of bytes. Returns an
-  // empty array if none could be found.
-  ArrayRef<uint8_t> findBuildID(dl_phdr_info *Info) {
-    for (int I = 0; I < Info->dlpi_phnum; I++) {
-      const auto *Phdr = &Info->dlpi_phdr[I];
-      if (Phdr->p_type != PT_NOTE)
-        continue;
-
-      ArrayRef<uint8_t> Notes(
-          reinterpret_cast<const uint8_t *>(Info->dlpi_addr + Phdr->p_vaddr),
-          Phdr->p_memsz);
-      while (Notes.size() > 12) {
-        uint32_t NameSize = *reinterpret_cast<const uint32_t *>(Notes.data());
-        Notes = Notes.drop_front(4);
-        uint32_t DescSize = *reinterpret_cast<const uint32_t *>(Notes.data());
-        Notes = Notes.drop_front(4);
-        uint32_t Type = *reinterpret_cast<const uint32_t *>(Notes.data());
-        Notes = Notes.drop_front(4);
-
-        ArrayRef<uint8_t> Name = Notes.take_front(NameSize);
-        auto CurPos = reinterpret_cast<uintptr_t>(Notes.data());
-        uint32_t BytesUntilDesc =
-            alignToPowerOf2(CurPos + NameSize, 4) - CurPos;
-        if (BytesUntilDesc >= Notes.size())
-          break;
-        Notes = Notes.drop_front(BytesUntilDesc);
-
-        ArrayRef<uint8_t> Desc = Notes.take_front(DescSize);
-        CurPos = reinterpret_cast<uintptr_t>(Notes.data());
-        uint32_t BytesUntilNextNote =
-            alignToPowerOf2(CurPos + DescSize, 4) - CurPos;
-        if (BytesUntilNextNote > Notes.size())
-          break;
-        Notes = Notes.drop_front(BytesUntilNextNote);
-
-        if (Type == 3 /*NT_GNU_BUILD_ID*/ && Name.size() >= 3 &&
-            Name[0] == 'G' && Name[1] == 'N' && Name[2] == 'U')
-          return Desc;
-      }
-    }
-    return {};
-  }
-
-  // Returns a symbolizer markup string describing the permissions on a DSO
-  // with the given p_flags.
-  std::array<char, 4> modeStrFromFlags(uint32_t Flags) {
-    std::array<char, 4> Mode;
-    char *Cur = &Mode[0];
-    if (Flags & PF_R)
-      *Cur++ = 'r';
-    if (Flags & PF_W)
-      *Cur++ = 'w';
-    if (Flags & PF_X)
-      *Cur++ = 'x';
-    *Cur = '\0';
-    return Mode;
-  }
-};
-
-static bool printMarkupContext(llvm::raw_ostream &OS,
-                               const char *MainExecutableName) {
-  OS << "{{{reset}}}\n";
-  DSOMarkupPrinter MP(OS, MainExecutableName);
-  dl_iterate_phdr(DSOMarkupPrinter::printDSOMarkup, &MP);
-  return true;
-}
-
-#elif ENABLE_BACKTRACES && defined(__APPLE__) && defined(__LP64__)
-static bool findModulesAndOffsets(void **StackTrace, int Depth,
-                                  const char **Modules, intptr_t *Offsets,
-                                  const char *MainExecutableName,
-                                  StringSaver &StrPool) {
-  uint32_t NumImgs = _dyld_image_count();
-  for (uint32_t ImageIndex = 0; ImageIndex < NumImgs; ImageIndex++) {
-    const char *Name = _dyld_get_image_name(ImageIndex);
-    intptr_t Slide = _dyld_get_image_vmaddr_slide(ImageIndex);
-    auto *Header =
-        (const struct mach_header_64 *)_dyld_get_image_header(ImageIndex);
-    if (Header == NULL)
-      continue;
-    auto Cmd = (const struct load_command *)(&Header[1]);
-    for (uint32_t CmdNum = 0; CmdNum < Header->ncmds; ++CmdNum) {
-      uint32_t BaseCmd = Cmd->cmd & ~LC_REQ_DYLD;
-      if (BaseCmd == LC_SEGMENT_64) {
-        auto CmdSeg64 = (const struct segment_command_64 *)Cmd;
-        for (int j = 0; j < Depth; j++) {
-          if (Modules[j])
-            continue;
-          intptr_t Addr = (intptr_t)StackTrace[j];
-          if ((intptr_t)CmdSeg64->vmaddr + Slide <= Addr &&
-              Addr < intptr_t(CmdSeg64->vmaddr + CmdSeg64->vmsize + Slide)) {
-            Modules[j] = Name;
-            Offsets[j] = Addr - Slide;
-          }
-        }
-      }
-      Cmd = (const load_command *)(((const char *)Cmd) + (Cmd->cmdsize));
-    }
-  }
-  return true;
-}
-
-static bool printMarkupContext(llvm::raw_ostream &OS,
-                               const char *MainExecutableName) {
-  return false;
-}
-#else
-/// Backtraces are not enabled or we don't yet know how to find all loaded DSOs
-/// on this platform.
-static bool findModulesAndOffsets(void **StackTrace, int Depth,
-                                  const char **Modules, intptr_t *Offsets,
-                                  const char *MainExecutableName,
-                                  StringSaver &StrPool) {
-  return false;
-}
-
-static bool printMarkupContext(llvm::raw_ostream &OS,
-                               const char *MainExecutableName) {
-  return false;
-}
-#endif // ENABLE_BACKTRACES && ... (findModulesAndOffsets variants)
-
 #if ENABLE_BACKTRACES && defined(HAVE__UNWIND_BACKTRACE)
 static int unwindBacktrace(void **StackTrace, int MaxEntries) {
   if (MaxEntries < 0)
@@ -942,13 +702,8 @@ void llvm::sys::PrintStackTrace(raw_ostream &OS, int Depth) {
   // backtrace() for printing a symbolized stack trace.
   if (!Depth)
     Depth = depth;
-  if (printMarkupStackTrace(Argv0, StackTrace, Depth, OS))
-    return;
-  if (printSymbolizedStackTrace(Argv0, StackTrace, Depth, OS))
-    return;
-  OS << "Stack dump without symbol names (ensure you have llvm-symbolizer in "
-        "your PATH or set the environment var `LLVM_SYMBOLIZER_PATH` to point "
-        "to it):\n";
+  // Raw addresses with the dynamic symbols dladdr finds; no llvm-symbolizer.
+  OS << "Stack dump:\n";
 #if HAVE_DLOPEN && !defined(_AIX)
   int width = 0;
   for (int i = 0; i < depth; ++i) {
@@ -1018,8 +773,6 @@ void llvm::sys::DisableSystemDialogsOnCrash() {}
 /// process, print a stack trace and then exit.
 void llvm::sys::PrintStackTraceOnErrorSignal(StringRef Argv0,
                                              bool DisableCrashReporting) {
-  ::Argv0 = Argv0;
-
   AddSignalHandler(PrintStackTraceSignalHandler, nullptr);
 
 #if defined(__APPLE__) && ENABLE_CRASH_OVERRIDES

@@ -23,11 +23,8 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-// These two headers must be included last, and make sure shlobj is required
-// after Windows.h to make sure it picks up our definition of _WIN32_WINNT
+// This header must be included last.
 #include "llvm/Support/Windows/WindowsSupport.h"
-#include <shellapi.h>
-#include <shlobj.h>
 #include <winioctl.h>
 #include <winternl.h>
 
@@ -37,11 +34,6 @@
 #ifndef _ERRNO_T_DEFINED
 #define _ERRNO_T_DEFINED
 typedef int errno_t;
-#endif
-
-#ifdef _MSC_VER
-#pragma comment(lib, "advapi32.lib") // This provides CryptAcquireContextW.
-#pragma comment(lib, "ole32.lib")    // This provides CoTaskMemFree
 #endif
 
 #ifndef __MINGW32__
@@ -1663,56 +1655,6 @@ std::error_code closeFile(file_t &F) {
   return std::error_code();
 }
 
-std::error_code remove_directories(const Twine &path, bool IgnoreErrors) {
-  SmallString<128> NativePath;
-  llvm::sys::path::native(path, NativePath, path::Style::windows_backslash);
-  // Convert to utf-16.
-  SmallVector<wchar_t, 128> Path16;
-  std::error_code EC = widenPath(NativePath, Path16);
-  if (EC && !IgnoreErrors)
-    return EC;
-
-  // SHFileOperation() accepts a list of paths, and so must be double null-
-  // terminated to indicate the end of the list.  The buffer is already null
-  // terminated, but since that null character is not considered part of the
-  // vector's size, pushing another one will just consume that byte.  So we
-  // need to push 2 null terminators.
-  Path16.push_back(0);
-  Path16.push_back(0);
-
-  HRESULT HR;
-  do {
-    HR =
-        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (FAILED(HR))
-      break;
-    llvm::scope_exit Uninitialize([] { CoUninitialize(); });
-    IFileOperation *FileOp = NULL;
-    HR = CoCreateInstance(CLSID_FileOperation, NULL, CLSCTX_ALL,
-                          IID_PPV_ARGS(&FileOp));
-    if (FAILED(HR))
-      break;
-    llvm::scope_exit FileOpRelease([&FileOp] { FileOp->Release(); });
-    HR = FileOp->SetOperationFlags(FOF_NO_UI | FOFX_NOCOPYHOOKS);
-    if (FAILED(HR))
-      break;
-    PIDLIST_ABSOLUTE PIDL = ILCreateFromPathW(Path16.data());
-    llvm::scope_exit FreePIDL([&PIDL] { ILFree(PIDL); });
-    IShellItem *ShItem = NULL;
-    HR = SHCreateItemFromIDList(PIDL, IID_PPV_ARGS(&ShItem));
-    if (FAILED(HR))
-      break;
-    llvm::scope_exit ShItemRelease([&ShItem] { ShItem->Release(); });
-    HR = FileOp->DeleteItem(ShItem, NULL);
-    if (FAILED(HR))
-      break;
-    HR = FileOp->PerformOperations();
-  } while (false);
-  if (FAILED(HR) && !IgnoreErrors)
-    return mapWindowsError(HRESULT_CODE(HR));
-  return std::error_code();
-}
-
 static void expandTildeExpr(SmallVectorImpl<char> &Path) {
   // Path does not begin with a tilde expression.
   if (Path.empty() || Path[0] != '~')
@@ -1876,33 +1818,6 @@ std::error_code readlink(const Twine &path, SmallVectorImpl<char> &dest) {
 } // end namespace fs
 
 namespace path {
-static bool getKnownFolderPath(KNOWNFOLDERID folderId,
-                               SmallVectorImpl<char> &result) {
-  wchar_t *path = nullptr;
-  if (::SHGetKnownFolderPath(folderId, KF_FLAG_CREATE, nullptr, &path) != S_OK)
-    return false;
-
-  bool ok = !UTF16ToUTF8(path, ::wcslen(path), result);
-  ::CoTaskMemFree(path);
-  if (ok)
-    llvm::sys::path::make_preferred(result);
-  return ok;
-}
-
-bool home_directory(SmallVectorImpl<char> &result) {
-  return getKnownFolderPath(FOLDERID_Profile, result);
-}
-
-bool user_config_directory(SmallVectorImpl<char> &result) {
-  // Either local or roaming appdata may be suitable in some cases, depending
-  // on the data. Local is more conservative, Roaming may not always be correct.
-  return getKnownFolderPath(FOLDERID_LocalAppData, result);
-}
-
-bool cache_directory(SmallVectorImpl<char> &result) {
-  return getKnownFolderPath(FOLDERID_LocalAppData, result);
-}
-
 static bool getTempDirEnvVar(const wchar_t *Var, SmallVectorImpl<char> &Res) {
   SmallVector<wchar_t, 1024> Buf;
   size_t Size = 1024;
@@ -1926,6 +1841,31 @@ static bool getTempDirEnvVar(SmallVectorImpl<char> &Res) {
       return true;
   }
   return false;
+}
+
+// The known folders from the environment Windows sets up for every process
+// (SHGetKnownFolderPath would load shell32 and its dependencies).
+static bool getFolderEnvVar(const wchar_t *Var,
+                            SmallVectorImpl<char> &Result) {
+  Result.clear();
+  if (!getTempDirEnvVar(Var, Result))
+    return false;
+  llvm::sys::path::make_preferred(Result);
+  return true;
+}
+
+bool home_directory(SmallVectorImpl<char> &result) {
+  return getFolderEnvVar(L"USERPROFILE", result);
+}
+
+bool user_config_directory(SmallVectorImpl<char> &result) {
+  // Either local or roaming appdata may be suitable in some cases, depending
+  // on the data. Local is more conservative, Roaming may not always be correct.
+  return getFolderEnvVar(L"LOCALAPPDATA", result);
+}
+
+bool cache_directory(SmallVectorImpl<char> &result) {
+  return getFolderEnvVar(L"LOCALAPPDATA", result);
 }
 
 void system_temp_directory(bool ErasedOnReboot, SmallVectorImpl<char> &Result) {
