@@ -4442,16 +4442,6 @@ defm function_sections : BoolFOption<"function-sections",
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
           "Place each function in its own section">,
   NegFlag<SetFalse, [], [FlangOption, FC1Option]>>;
-defm basic_block_address_map : BoolFOption<"basic-block-address-map",
-  CodeGenOpts<"BBAddrMap">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Emit the basic block address map section.">,
-  NegFlag<SetFalse>>;
-def fbasic_block_sections_EQ : Joined<["-"], "fbasic-block-sections=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
-  HelpText<"Place each function's basic blocks in unique sections (ELF Only)">,
-  DocBrief<[{Place each basic block or a subset of basic blocks in its own section.}]>,
-  Values<"all,none,list=">,
-  MarshallingInfoString<CodeGenOpts<"BBSections">, [{"none"}]>;
 defm data_sections : BoolFOption<"data-sections",
   CodeGenOpts<"DataSections">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
@@ -4487,11 +4477,6 @@ def fextend_variable_liveness : Flag<["-"], "fextend-variable-liveness">,
   Alias<fextend_variable_liveness_EQ>, AliasArgs<["all"]>,
   HelpText<"Alias for -fextend-variable-liveness=all.">;
 
-defm unique_basic_block_section_names : BoolFOption<"unique-basic-block-section-names",
-  CodeGenOpts<"UniqueBasicBlockSectionNames">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Use unique names for basic block sections (ELF Only)">,
-  NegFlag<SetFalse>>;
 defm unique_internal_linkage_names : BoolFOption<"unique-internal-linkage-names",
   CodeGenOpts<"UniqueInternalLinkageNames">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
@@ -4508,12 +4493,6 @@ defm separate_named_sections : BoolFOption<"separate-named-sections",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Use separate unique sections for named sections (ELF Only)">,
   NegFlag<SetFalse>>;
-
-defm split_machine_functions: BoolFOption<"split-machine-functions",
-  CodeGenOpts<"SplitMachineFunctions">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Disable">,
-  BothFlags<[], [ClangOption], " late function splitting using profile information (x86 and aarch64 ELF)">>;
 
 defm partition_static_data_sections: BoolFOption<"partition-static-data-sections",
   CodeGenOpts<"PartitionStaticDataSections">, DefaultFalse,
