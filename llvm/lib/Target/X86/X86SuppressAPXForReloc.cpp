@@ -107,11 +107,8 @@ static bool handleInstructionWithEGPR(MachineFunction &MF,
     const MachineOperand &MO = MI.getOperand(X86::AddrDisp + MemOpNo);
     if (MO.getTargetFlags() == X86II::MO_GOTTPOFF ||
         MO.getTargetFlags() == X86II::MO_GOTPCREL) {
-      LLVM_DEBUG(dbgs() << "Transform instruction with relocation type:\n  "
-                        << MI);
       for (unsigned OpNo : OpNoArray)
         suppressEGPRRegClassInRegAndUses(MRI, MI, ST, OpNo);
-      LLVM_DEBUG(dbgs() << "to:\n  " << MI << "\n");
     }
   };
 
@@ -185,8 +182,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
         const MachineOperand &MO = MI.getOperand(X86::AddrDisp + MemOpNo);
         if (MO.getTargetFlags() == X86II::MO_GOTTPOFF ||
             MO.getTargetFlags() == X86II::MO_GOTPCREL) {
-          LLVM_DEBUG(dbgs() << "Transform instruction with relocation type:\n  "
-                            << MI);
           Register Reg = MRI->createVirtualRegister(&X86::GR64_NOREX2RegClass);
           [[maybe_unused]] MachineInstrBuilder CopyMIB =
               BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(TargetOpcode::COPY),
@@ -197,8 +192,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
           MI.setDesc(NewDesc);
           suppressEGPRRegClassInRegAndUses(MRI, MI, ST, 0);
           MI.tieOperands(0, 1);
-          LLVM_DEBUG(dbgs() << "to:\n  " << *CopyMIB << "\n");
-          LLVM_DEBUG(dbgs() << "  " << MI << "\n");
         }
         break;
       }
@@ -206,8 +199,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
         int MemRefBegin = X86II::getMemoryOperandNo(MI.getDesc().TSFlags);
         const MachineOperand &MO = MI.getOperand(MemRefBegin + X86::AddrDisp);
         if (MO.getTargetFlags() == X86II::MO_GOTTPOFF) {
-          LLVM_DEBUG(dbgs() << "Transform instruction with relocation type:\n  "
-                            << MI);
           suppressEGPRRegClassInRegAndUses(MRI, MI, ST, 0);
           Register Reg = MRI->createVirtualRegister(&X86::GR64_NOREX2RegClass);
           [[maybe_unused]] MachineInstrBuilder CopyMIB =
@@ -232,8 +223,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
               NewFlagDef->setIsDead();
           }
           MI.eraseFromParent();
-          LLVM_DEBUG(dbgs() << "to:\n  " << *CopyMIB << "\n");
-          LLVM_DEBUG(dbgs() << "  " << *NewMIB << "\n");
         }
         break;
       }
@@ -245,8 +234,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
 
 static bool suppressAPXForRelocation(MachineFunction &MF) {
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().enable_apx_for_relocation)
-    return false;
   bool Changed = handleInstructionWithEGPR(MF, ST);
   Changed |= handleNDDOrNFInstructions(MF, ST);
 

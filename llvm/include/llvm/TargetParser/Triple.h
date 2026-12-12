@@ -160,9 +160,6 @@ public:
     AArch64SubArch_arm64e,
     AArch64SubArch_arm64e_x1,
     AArch64SubArch_arm64ec,
-    AArch64SubArch_lfi,
-
-    X86_64SubArch_lfi,
 
     KalimbaSubArch_v3,
     KalimbaSubArch_v4,
@@ -1005,14 +1002,6 @@ public:
   /// Tests whether the target is ARM (little and big endian).
   bool isARM() const {
     return getArch() == Triple::arm || getArch() == Triple::armeb;
-  }
-
-  /// Tests whether the target is LFI.
-  bool isLFI() const {
-    return (getArch() == Triple::aarch64 &&
-            getSubArch() == Triple::AArch64SubArch_lfi) ||
-           (getArch() == Triple::x86_64 &&
-            getSubArch() == Triple::X86_64SubArch_lfi);
   }
 
   /// Tests whether the target supports the EHABI exception

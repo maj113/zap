@@ -76,15 +76,6 @@ public:
 
 FunctionPass *createX86FPStackifierLegacyPass();
 
-/// This pass aligns the code so that it conforms to the LFI sandboxing rules.
-class X86LFIRewritePass : public RequiredPassInfoMixin<X86LFIRewritePass> {
-public:
-  PreservedAnalyses run(MachineFunction &MF,
-                        MachineFunctionAnalysisManager &MFAM);
-};
-
-FunctionPass *createX86LFIRewritePass();
-
 /// This pass inserts AVX vzeroupper instructions before each call to avoid
 /// transition penalty between functions encoded with AVX and SSE.
 class X86InsertVZeroUpperPass
@@ -463,20 +454,6 @@ public:
 
 FunctionPass *createX86SuppressAPXForRelocationLegacyPass();
 
-/// The pass transforms amx intrinsics to scalar operation if the function has
-/// optnone attribute or it is O0.
-class X86LowerAMXIntrinsicsPass
-    : public RequiredPassInfoMixin<X86LowerAMXIntrinsicsPass> {
-private:
-  const TargetMachine *TM;
-
-public:
-  X86LowerAMXIntrinsicsPass(const TargetMachine *TM) : TM(TM) {}
-  PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
-
-FunctionPass *createX86LowerAMXIntrinsicsLegacyPass();
-
 /// Capacity check and sub-fragment splitting for Win x64 Unwind V3.
 FunctionPass *createX86WinEHUnwindV3Pass();
 
@@ -558,7 +535,6 @@ void initializeX86IndirectBranchTrackingLegacyPass(PassRegistry &);
 void initializeX86LoadValueInjectionLoadHardeningLegacyPass(PassRegistry &);
 void initializeX86LoadValueInjectionRetHardeningLegacyPass(PassRegistry &);
 void initializeX86InternalCallContractPass(PassRegistry &);
-void initializeX86LowerAMXIntrinsicsLegacyPassPass(PassRegistry &);
 void initializeX86LowerAMXTypeLegacyPassPass(PassRegistry &);
 void initializeX86LowerTileCopyLegacyPass(PassRegistry &);
 void initializeX86OptimizeLEAsLegacyPass(PassRegistry &);

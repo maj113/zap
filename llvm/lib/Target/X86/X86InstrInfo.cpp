@@ -37,7 +37,6 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
@@ -45,8 +44,6 @@
 #include <optional>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-instr-info"
 
 #define GET_INSTRINFO_CTOR_DTOR
 #include "X86GenInstrInfo.inc"
@@ -902,8 +899,7 @@ bool X86InstrInfo::isReMaterializableImpl(
       if (BaseReg == 0 || BaseReg == X86::RIP)
         return true;
       // Allow re-materialization of PIC load.
-      if (!(!Subtarget.getCLOpts().remat_pic_stub_load &&
-            MI.getOperand(1 + X86::AddrDisp).isGlobal())) {
+      if (!MI.getOperand(1 + X86::AddrDisp).isGlobal()) {
         const MachineFunction &MF = *MI.getParent()->getParent();
         const MachineRegisterInfo &MRI = MF.getRegInfo();
         if (regIsPICBase(BaseReg, MRI))
@@ -3242,9 +3238,7 @@ unsigned X86::getNFVariantIfClobberRemovable(const MachineInstr &MI,
   // optimization for replacing non-NF with NF. This is to keep backward
   // compatiblity with old version of linkers without APX relocation type
   // support on Linux OS.
-  const X86Subtarget &ST = MI.getMF()->getSubtarget<X86Subtarget>();
-  if (!ST.getCLOpts().enable_apx_for_relocation &&
-      isAddMemInstrWithRelocation(MI))
+  if (isAddMemInstrWithRelocation(MI))
     return 0;
   return X86::getNFVariant(MI.getOpcode());
 }
@@ -4361,8 +4355,6 @@ void X86InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     report_fatal_error("Unable to copy EFLAGS physical register!");
   }
 
-  LLVM_DEBUG(dbgs() << "Cannot copy " << RI.getName(SrcReg) << " to "
-                    << RI.getName(DestReg) << '\n');
   report_fatal_error("Cannot emit physreg copy instruction");
 }
 
@@ -5280,8 +5272,7 @@ MachineInstr *X86InstrInfo::findDominatingRedundantFlagInstr(
     SmallVectorImpl<std::pair<MachineInstr *, unsigned>> &InstsToUpdate) const {
   assert(Subtarget.hasNF() && "NF feature required");
   const TargetRegisterInfo *TRI = &getRegisterInfo();
-  const unsigned MaxNFConversions =
-      Subtarget.getCLOpts().max_nf_conversions_for_cmp_reuse;
+  const unsigned MaxNFConversions = 6;
 
   // The caller already scanned MultiPredMBB without finding the producer, so it
   // must live in a block that strictly dominates MultiPredMBB. Walk
@@ -7024,7 +7015,7 @@ unsigned X86InstrInfo::getPartialRegUpdateClearance(const MachineInstr &MI,
   // If any instructions in the clearance range are reading Reg, insert a
   // dependency breaking instruction, which is inexpensive and is likely to
   // be hidden in other instruction's cycles.
-  return Subtarget.getCLOpts().partial_reg_update_clearance;
+  return 64;
 }
 
 // Return true for any instruction the copies the high bits of the first source
@@ -7377,7 +7368,7 @@ unsigned X86InstrInfo::getUndefRegClearance(const MachineInstr &MI,
                                             unsigned OpNum) const {
   const MachineOperand &MO = MI.getOperand(OpNum);
   if (MO.getReg().isPhysical() && hasUndefRegUpdate(MI.getOpcode(), OpNum))
-    return Subtarget.getCLOpts().undef_reg_clearance;
+    return 128;
 
   return 0;
 }
@@ -7497,10 +7488,6 @@ static void updateOperandRegConstraints(MachineFunction &MF,
     auto *NewRC =
         MRI.constrainRegClass(Reg, TII.getRegClass(NewMI.getDesc(), Idx));
     if (!NewRC) {
-      LLVM_DEBUG(
-          dbgs() << "WARNING: Unable to update register constraint for operand "
-                 << Idx << " of instruction:\n";
-          NewMI.dump(); dbgs() << "\n");
     }
   }
 }
@@ -7697,12 +7684,6 @@ unsigned X86InstrInfo::commuteOperandsForFold(MachineInstr &MI,
   return commuteInstruction(MI, false, Idx1, Idx2) ? Idx2 : Idx1;
 }
 
-static void printFailMsgforFold(const MachineInstr &MI, unsigned Idx) {
-  const X86Subtarget &ST = MI.getMF()->getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().print_failed_fuse_candidates && !MI.isCopy())
-    dbgs() << "We failed to fuse operand " << Idx << " in " << MI;
-}
-
 MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
     MachineFunction &MF, MachineInstr &MI, unsigned OpNum,
     ArrayRef<MachineOperand> MOs, MachineBasicBlock::iterator InsertPt,
@@ -7866,10 +7847,8 @@ MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
     // If the instruction and target operand are commutable, commute the
     // instruction and try again.
     unsigned CommuteOpIdx2 = commuteOperandsForFold(MI, OpNum);
-    if (CommuteOpIdx2 == OpNum) {
-      printFailMsgforFold(MI, OpNum);
+    if (CommuteOpIdx2 == OpNum)
       return nullptr;
-    }
     // Attempt to fold with the commuted version of the instruction.
     NewMI = foldMemoryOperandImpl(MF, MI, CommuteOpIdx2, MOs, InsertPt, Size,
                                   Alignment, /*AllowCommute=*/false, CopyMI);
@@ -7879,7 +7858,6 @@ MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
     commuteInstruction(MI, false, OpNum, CommuteOpIdx2);
   }
 
-  printFailMsgforFold(MI, OpNum);
   return nullptr;
 }
 
@@ -7889,10 +7867,6 @@ X86InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
                                     MachineInstr *&CopyMI, LiveIntervals *LIS,
                                     VirtRegMap *VRM) const {
   MachineBasicBlock::iterator InsertPt = MI;
-  // Check switch flag
-  if (Subtarget.getCLOpts().disable_spill_fusing)
-    return nullptr;
-
   // Avoid partial and undef register update stalls unless optimizing for size.
   if (!MF.getFunction().hasOptSize() &&
       (hasPartialRegUpdate(MI.getOpcode(), Subtarget, /*ForLoadFold*/ true) ||
@@ -8460,10 +8434,6 @@ X86InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
     return foldMemoryOperandImpl(MF, MI, Ops, FrameIndex, CopyMI, LIS, VRM);
   }
 
-  // Check switch flag
-  if (Subtarget.getCLOpts().disable_spill_fusing)
-    return nullptr;
-
   // Avoid partial and undef register update stalls unless optimizing for size.
   if (!MF.getFunction().hasOptSize() &&
       (hasPartialRegUpdate(MI.getOpcode(), Subtarget, /*ForLoadFold*/ true) ||
@@ -8474,8 +8444,7 @@ X86InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
   // avoid emit APX relocation when the flag is disabled for backward
   // compatibility.
   uint64_t TSFlags = MI.getDesc().TSFlags;
-  if (!Subtarget.getCLOpts().enable_apx_for_relocation &&
-      isMemInstrWithGOTPCREL(LoadMI) && X86II::hasNewDataDest(TSFlags))
+  if (isMemInstrWithGOTPCREL(LoadMI) && X86II::hasNewDataDest(TSFlags))
     return nullptr;
 
   // Determine the alignment of the load.
@@ -8710,10 +8679,8 @@ X86InstrInfo::foldMemoryBroadcast(MachineFunction &MF, MachineInstr &MI,
     // If the instruction and target operand are commutable, commute the
     // instruction and try again.
     unsigned CommuteOpIdx2 = commuteOperandsForFold(MI, OpNum);
-    if (CommuteOpIdx2 == OpNum) {
-      printFailMsgforFold(MI, OpNum);
+    if (CommuteOpIdx2 == OpNum)
       return nullptr;
-    }
     MachineInstr *NewMI =
         foldMemoryBroadcast(MF, MI, CommuteOpIdx2, MOs, InsertPt, BitsSize,
                             /*AllowCommute=*/false);
@@ -8723,7 +8690,6 @@ X86InstrInfo::foldMemoryBroadcast(MachineFunction &MF, MachineInstr &MI,
     commuteInstruction(MI, false, OpNum, CommuteOpIdx2);
   }
 
-  printFailMsgforFold(MI, OpNum);
   return nullptr;
 }
 

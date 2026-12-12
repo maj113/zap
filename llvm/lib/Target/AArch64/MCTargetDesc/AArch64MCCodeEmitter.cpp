@@ -14,7 +14,6 @@
 #include "MCTargetDesc/AArch64FixupKinds.h"
 #include "MCTargetDesc/AArch64MCAsmInfo.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
@@ -29,11 +28,6 @@
 #include <cstdint>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "mccodeemitter"
-
-STATISTIC(MCNumEmitted, "Number of MC instructions emitted.");
-STATISTIC(MCNumFixups, "Number of MC fixups created.");
 
 namespace {
 
@@ -253,7 +247,6 @@ AArch64MCCodeEmitter::getLdStUImm12OpValue(const MCInst &MI, unsigned OpIdx,
     assert(MO.isExpr() && "unable to encode load/store imm operand");
     MCFixupKind Kind = MCFixupKind(FixupKind);
     addFixup(Fixups, 0, MO.getExpr(), Kind);
-    ++MCNumFixups;
   }
 
   return ImmVal;
@@ -277,7 +270,6 @@ AArch64MCCodeEmitter::getAdrLabelOpValue(const MCInst &MI, unsigned OpIdx,
                       ? AArch64::fixup_aarch64_pcrel_adr_imm21
                       : AArch64::fixup_aarch64_pcrel_adrp_imm21;
   addFixup(Fixups, 0, Expr, Kind, true);
-  MCNumFixups += 1;
   return 0;
 }
 
@@ -305,8 +297,6 @@ AArch64MCCodeEmitter::getAddSubImmOpValue(const MCInst &MI, unsigned OpIdx,
   MCFixupKind Kind = AArch64::fixup_aarch64_add_imm12;
   addFixup(Fixups, 0, Expr, Kind);
 
-  ++MCNumFixups;
-
   // Set the shift bit of the add instruction for relocation types
   // R_AARCH64_TLSLE_ADD_TPREL_HI12 and R_AARCH64_TLSLD_ADD_DTPREL_HI12.
   if (auto *A64E = dyn_cast<MCSpecifierExpr>(Expr)) {
@@ -332,7 +322,6 @@ uint32_t AArch64MCCodeEmitter::getCondBranchTargetOpValue(
 
   addFixup(Fixups, 0, MO.getExpr(), AArch64::fixup_aarch64_pcrel_branch19,
            true);
-  ++MCNumFixups;
   return 0;
 }
 
@@ -350,7 +339,6 @@ uint32_t AArch64MCCodeEmitter::getCondCompBranchTargetOpValue(
 
   Fixups.push_back(MCFixup::create(0, MO.getExpr(),
                                    AArch64::fixup_aarch64_pcrel_branch9, true));
-  ++MCNumFixups;
   return 0;
 }
 
@@ -370,7 +358,6 @@ AArch64MCCodeEmitter::getPAuthPCRelOpValue(const MCInst &MI, unsigned OpIdx,
 
   addFixup(Fixups, 0, MO.getExpr(), AArch64::fixup_aarch64_pcrel_branch16,
            true);
-  ++MCNumFixups;
   return 0;
 }
 
@@ -389,7 +376,6 @@ AArch64MCCodeEmitter::getLoadLiteralOpValue(const MCInst &MI, unsigned OpIdx,
 
   addFixup(Fixups, 0, MO.getExpr(), AArch64::fixup_aarch64_ldr_pcrel_imm19,
            true);
-  ++MCNumFixups;
   return 0;
 }
 
@@ -415,8 +401,6 @@ AArch64MCCodeEmitter::getMoveWideImmOpValue(const MCInst &MI, unsigned OpIdx,
   Fixups.push_back(
       MCFixup::create(0, MO.getExpr(), AArch64::fixup_aarch64_movw));
 
-  ++MCNumFixups;
-
   return 0;
 }
 
@@ -434,7 +418,6 @@ uint32_t AArch64MCCodeEmitter::getTestBranchTargetOpValue(
 
   addFixup(Fixups, 0, MO.getExpr(), AArch64::fixup_aarch64_pcrel_branch14,
            true);
-  ++MCNumFixups;
   return 0;
 }
 
@@ -455,8 +438,6 @@ AArch64MCCodeEmitter::getBranchTargetOpValue(const MCInst &MI, unsigned OpIdx,
                       ? AArch64::fixup_aarch64_pcrel_call26
                       : AArch64::fixup_aarch64_pcrel_branch26;
   addFixup(Fixups, 0, MO.getExpr(), Kind, true);
-
-  ++MCNumFixups;
 
   // All of the information is in the fixup.
   return 0;
@@ -754,7 +735,6 @@ void AArch64MCCodeEmitter::encodeInstruction(const MCInst &MI,
 
   uint64_t Binary = getBinaryCodeForInstr(MI, Fixups, STI);
   support::endian::write<uint32_t>(CB, Binary, llvm::endianness::little);
-  ++MCNumEmitted; // Keep track of the # of mi's emitted.
 }
 
 unsigned

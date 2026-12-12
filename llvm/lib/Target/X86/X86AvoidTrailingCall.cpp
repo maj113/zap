@@ -42,8 +42,6 @@
 #define AVOIDCALL_DESC "X86 avoid trailing call pass"
 #define AVOIDCALL_NAME "x86-avoid-trailing-call"
 
-#define DEBUG_TYPE AVOIDCALL_NAME
-
 using namespace llvm;
 
 namespace {
@@ -112,16 +110,6 @@ bool UpdatedOnX86AvoidTrailingCallPass(MachineFunction &MF) {
     bool IsEmpty = LastRealInstr == MBB.rend();
     bool IsCall = !IsEmpty && isCallInstruction(*LastRealInstr);
     if (IsEmpty || IsCall) {
-      LLVM_DEBUG({
-        if (IsCall) {
-          dbgs() << "inserting int3 after trailing call instruction:\n";
-          LastRealInstr->dump();
-          dbgs() << '\n';
-        } else {
-          dbgs() << "inserting int3 in trailing empty MBB:\n";
-          MBB.dump();
-        }
-      });
 
       MachineBasicBlock::iterator MBBI = MBB.end();
       DebugLoc DL;

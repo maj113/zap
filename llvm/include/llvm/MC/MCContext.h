@@ -77,10 +77,6 @@ public:
 private:
   Environment Env;
 
-  /// The name of the Segment where Swift5 Reflection Section data will be
-  /// outputted
-  StringRef Swift5ReflectionSegmentName;
-
   /// The triple for this object.
   Triple TT;
 
@@ -290,8 +286,7 @@ public:
                               const MCRegisterInfo &MRI,
                               const MCSubtargetInfo &MSTI,
                               const SourceMgr *Mgr = nullptr,
-                              bool DoAutoReset = true,
-                              StringRef Swift5ReflSegmentName = {});
+                              bool DoAutoReset = true);
   MCContext(const MCContext &) = delete;
   MCContext &operator=(const MCContext &) = delete;
   LLVM_ABI ~MCContext();
@@ -300,9 +295,6 @@ public:
   bool isELF() const { return Env == IsELF; }
   bool isMachO() const { return Env == IsMachO; }
 
-  const StringRef &getSwift5ReflectionSegmentName() const {
-    return Swift5ReflectionSegmentName;
-  }
   const Triple &getTargetTriple() const { return TT; }
   const SourceMgr *getSourceManager() const { return SrcMgr; }
 

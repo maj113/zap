@@ -28,13 +28,11 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SmallVectorExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/MemoryLocation.h"
-#include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
@@ -80,7 +78,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/InstructionCost.h"
 #include "llvm/Support/KnownBits.h"
@@ -104,11 +101,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-lower"
-
-STATISTIC(NumTailCalls, "Number of tail calls");
-STATISTIC(NumOptimizedImms, "Number of times immediates were optimized");
 
 /// Value type used for condition codes.
 constexpr MVT CondCodeVT = MVT::i32;
@@ -2800,8 +2792,6 @@ static bool optimizeLogicalImm(SDValue Op, unsigned Size, uint64_t Imm,
     DemandedBits |= DemandedBitsHi;
   }
 
-  ++NumOptimizedImms;
-
   // Replicate the element across the register width.
   while (EltSize < Size) {
     NewImm |= NewImm << EltSize;
@@ -2840,9 +2830,6 @@ bool AArch64TargetLowering::targetShrinkDemandedConstant(
     TargetLoweringOpt &TLO) const {
   // Delay this optimization to as late as possible.
   if (!TLO.LegalOps)
-    return false;
-
-  if (!Subtarget->getCLOpts().enable_logical_imm)
     return false;
 
   EVT VT = Op.getValueType();
@@ -3259,47 +3246,15 @@ MachineBasicBlock *AArch64TargetLowering::EmitLoweredCatchRet(
 MachineBasicBlock *
 AArch64TargetLowering::EmitLoweredSetFpmr(MachineInstr &MI,
                                           MachineBasicBlock *MBB) const {
-  MachineFunction *MF = MBB->getParent();
   const TargetInstrInfo *TII = Subtarget->getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
 
-  if (!Subtarget->getCLOpts().use_conditional_fpmr_write) {
-    BuildMI(*MBB, MI, DL, TII->get(AArch64::MSR))
-        .addImm(0xda22)
-        .add(MI.getOperand(0))
-        .addDef(AArch64::FPMR, RegState::Implicit);
-    MI.eraseFromParent();
-    return MBB;
-  }
-
-  Register NewFpmrVal = MI.getOperand(0).getReg();
-  const BasicBlock *LLVM_BB = MBB->getBasicBlock();
-  MachineBasicBlock *MsrBB = MF->CreateMachineBasicBlock(LLVM_BB);
-  MachineBasicBlock *EndBB = MBB->splitAt(MI);
-  MF->insert(++MBB->getIterator(), MsrBB);
-
-  Register CurrentFpmrVal =
-      MF->getRegInfo().createVirtualRegister(&AArch64::GPR64RegClass);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::MRS), CurrentFpmrVal)
+  BuildMI(*MBB, MI, DL, TII->get(AArch64::MSR))
       .addImm(0xda22)
-      .addUse(AArch64::FPMR, RegState::Implicit);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::SUBSXrs), AArch64::XZR)
-      .addReg(CurrentFpmrVal)
-      .addReg(NewFpmrVal)
-      .addImm(0);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::Bcc))
-      .addImm(AArch64CC::EQ)
-      .addMBB(EndBB);
-  BuildMI(*MsrBB, MsrBB->begin(), DL, TII->get(AArch64::MSR))
-      .addImm(0xda22)
-      .addReg(NewFpmrVal)
+      .add(MI.getOperand(0))
       .addDef(AArch64::FPMR, RegState::Implicit);
-
-  MBB->addSuccessor(MsrBB);
-  MsrBB->addSuccessor(EndBB);
-
   MI.eraseFromParent();
-  return EndBB;
+  return MBB;
 }
 
 MachineBasicBlock *
@@ -3611,9 +3566,6 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
 
   switch (MI.getOpcode()) {
   default:
-#ifndef NDEBUG
-    MI.dump();
-#endif
     llvm_unreachable("Unexpected instruction for custom inserter!");
   case AArch64::EntryPStateSM:
     return EmitEntryPStateSM(MI, BB);
@@ -8674,8 +8626,6 @@ SDValue AArch64TargetLowering::LowerCLMUL(SDValue Op, SelectionDAG &DAG) const {
 
 SDValue AArch64TargetLowering::LowerOperation(SDValue Op,
                                               SelectionDAG &DAG) const {
-  LLVM_DEBUG(dbgs() << "Custom lowering: ");
-  LLVM_DEBUG(Op.dump());
 
   switch (Op.getOpcode()) {
   default:
@@ -9162,9 +9112,7 @@ bool AArch64TargetLowering::useSVEForFixedLengthVectorVT(
   default:
     return false;
   case MVT::bf16:
-    if (!Subtarget->getCLOpts().sve_vls_bfloat_support)
-      return false;
-    break;
+    return false;
   case MVT::i8:
   case MVT::i16:
   case MVT::i32:
@@ -10567,8 +10515,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
         CallConv != CallingConv::Tail && CallConv != CallingConv::SwiftTail)
       IsSibCall = true;
 
-    if (IsTailCall)
-      ++NumTailCalls;
   }
 
   if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
@@ -10626,31 +10572,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     assert(isAligned(StackAlign, FPDiff) && "unaligned stack on tail call");
   }
 
-  auto DescribeCallsite =
-      [&](OptimizationRemarkAnalysis &R) -> OptimizationRemarkAnalysis & {
-    R << "call from '" << ore::NV("Caller", MF.getName()) << "' to '";
-    if (auto *ES = dyn_cast<ExternalSymbolSDNode>(CLI.Callee))
-      R << ore::NV("Callee", ES->getSymbol());
-    else if (CLI.CB && CLI.CB->getCalledFunction())
-      R << ore::NV("Callee", CLI.CB->getCalledFunction()->getName());
-    else
-      R << "unknown callee";
-    R << "'";
-    return R;
-  };
-
   bool RequiresSMChange = CallAttrs.requiresSMChange();
-  if (RequiresSMChange) {
-    OptimizationRemarkEmitter ORE(&MF.getFunction());
-    ORE.emit([&]() {
-      auto R = CLI.CB ? OptimizationRemarkAnalysis("sme", "SMETransition",
-                                                   CLI.CB)
-                      : OptimizationRemarkAnalysis("sme", "SMETransition",
-                                                   &MF.getFunction());
-      DescribeCallsite(R) << " requires a streaming mode transition";
-      return R;
-    });
-  }
 
   auto PtrVT = getPointerTy(DAG.getDataLayout());
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -11401,7 +11323,6 @@ SDValue AArch64TargetLowering::getTargetNode(ExternalSymbolSDNode *N, EVT Ty,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getGOT(NodeTy *N, SelectionDAG &DAG,
                                       unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getGOT\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue GotAddr = getTargetNode(N, Ty, DAG, AArch64II::MO_GOT | Flags);
@@ -11419,7 +11340,6 @@ SDValue AArch64TargetLowering::getGOT(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddrLarge(NodeTy *N, SelectionDAG &DAG,
                                             unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddrLarge\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   const unsigned char MO_NC = AArch64II::MO_NC;
@@ -11435,7 +11355,6 @@ SDValue AArch64TargetLowering::getAddrLarge(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddr(NodeTy *N, SelectionDAG &DAG,
                                        unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddr\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue Hi = getTargetNode(N, Ty, DAG, AArch64II::MO_PAGE | Flags);
@@ -11449,7 +11368,6 @@ SDValue AArch64TargetLowering::getAddr(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddrTiny(NodeTy *N, SelectionDAG &DAG,
                                            unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddrTiny\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue Sym = getTargetNode(N, Ty, DAG, Flags);
@@ -11760,7 +11678,7 @@ TLSModel::Model AArch64::getELFTLSModel(const GlobalValue *GV,
   TLSModel::Model Model =
       HasELFSignedGOT ? TLSModel::GeneralDynamic : TM.getTLSModel(GV);
 
-  if (!TM.getCLOpts().elf_ldtls_generation && Model == TLSModel::LocalDynamic)
+  if (Model == TLSModel::LocalDynamic)
     Model = TLSModel::GeneralDynamic;
 
   if (TM.getCodeModel() == CodeModel::Large && Model != TLSModel::LocalExec)
@@ -11799,39 +11717,6 @@ AArch64TargetLowering::LowerELFGlobalTLSAddress(SDValue Op,
   } else if (Model == TLSModel::InitialExec) {
     TPOff = DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0, AArch64II::MO_TLS);
     TPOff = DAG.getNode(AArch64ISD::LOADgot, DL, PtrVT, TPOff);
-  } else if (Model == TLSModel::LocalDynamic) {
-    // Local-dynamic accesses proceed in two phases. A general-dynamic TLS
-    // descriptor call against the special symbol _TLS_MODULE_BASE_ to calculate
-    // the beginning of the module's TLS region, followed by a DTPREL offset
-    // calculation.
-
-    // These accesses will need deduplicating if there's more than one.
-    MFI->incNumLocalDynamicTLSAccesses();
-
-    // The call needs a relocation too for linker relaxation. It doesn't make
-    // sense to call it MO_PAGE or MO_PAGEOFF though so we need another copy of
-    // the address.
-    SDValue SymAddr = DAG.getTargetExternalSymbol("_TLS_MODULE_BASE_", PtrVT,
-                                                  AArch64II::MO_TLS);
-
-    // Now we can calculate the offset from TPIDR_EL0 to this module's
-    // thread-local area.
-    TPOff = LowerELFTLSDescCallSeq(SymAddr, DL, DAG);
-
-    // Now use :dtprel_whatever: operations to calculate this variable's offset
-    // in its thread-storage area.
-    SDValue HiVar = DAG.getTargetGlobalAddress(
-        GV, DL, MVT::i64, 0, AArch64II::MO_TLS | AArch64II::MO_HI12);
-    SDValue LoVar = DAG.getTargetGlobalAddress(
-        GV, DL, MVT::i64, 0,
-        AArch64II::MO_TLS | AArch64II::MO_PAGEOFF | AArch64II::MO_NC);
-
-    TPOff = SDValue(DAG.getMachineNode(AArch64::ADDXri, DL, PtrVT, TPOff, HiVar,
-                                       DAG.getTargetConstant(0, DL, MVT::i32)),
-                    0);
-    TPOff = SDValue(DAG.getMachineNode(AArch64::ADDXri, DL, PtrVT, TPOff, LoVar,
-                                       DAG.getTargetConstant(0, DL, MVT::i32)),
-                    0);
   } else if (Model == TLSModel::GeneralDynamic) {
     // The call needs a relocation too for linker relaxation. It doesn't make
     // sense to call it MO_PAGE or MO_PAGEOFF though so we need another copy of
@@ -12707,7 +12592,7 @@ static bool
 isOrXorChain(SDValue N, SelectionDAG &DAG, unsigned &NumLeaves,
              unsigned &NumXors, bool &SawXor, bool RequireLegalCmpImmediates,
              SmallVectorImpl<std::pair<SDValue, SDValue>> &WorkList) {
-  if (NumLeaves == DAG.getSubtarget<AArch64Subtarget>().getCLOpts().max_xors)
+  if (NumLeaves == 16)
     return false;
 
   // Skip the one-use zext
@@ -12787,7 +12672,7 @@ static SDValue performOrXorChainCombine(SDNode *N, SelectionDAG &DAG) {
         Limit = std::min<unsigned>(8, NumXors);
     }
     if (F.hasMinSize())
-      Limit = DAG.getSubtarget<AArch64Subtarget>().getCLOpts().max_xors;
+      Limit = 16;
     if (WorkList.size() > Limit)
       return SDValue();
 
@@ -14037,9 +13922,6 @@ AArch64TargetLowering::getFPImmAction(const APFloat &Imm, EVT VT,
     IsLegal = Insn.size() <= Limit;
   }
 
-  LLVM_DEBUG(dbgs() << (IsLegal ? "Legal " : "Illegal ") << VT
-                    << " imm value: ";
-             Imm.dump(););
   return IsLegal ? FPImmAction::Legal : FPImmAction::ConstantPool;
 }
 
@@ -14876,7 +14758,6 @@ SDValue ReconstructShuffleWithRuntimeMask(SDValue Op, SelectionDAG &DAG) {
 SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
                                                   SelectionDAG &DAG) const {
   assert(Op.getOpcode() == ISD::BUILD_VECTOR && "Unknown opcode!");
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::ReconstructShuffle\n");
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
   assert(!VT.isScalableVector() &&
@@ -14919,11 +14800,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
     else if (V.getOpcode() != ISD::EXTRACT_VECTOR_ELT ||
              !isa<ConstantSDNode>(V.getOperand(1)) ||
              !IsNeonSized(V->getOperand(0).getValueType())) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: "
-                    "a shuffle can only come from building a vector from "
-                    "various elements of other NEON-sized vectors, provided "
-                    "their indices are constant\n");
       return SDValue();
     }
 
@@ -15002,9 +14878,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   }
 
   if (Sources.size() > 2) {
-    LLVM_DEBUG(dbgs() << "Reshuffle failed: currently only do something "
-                      << "sensible when at most two source vectors are "
-                      << "involved\n");
     return SDValue();
   }
 
@@ -15050,14 +14923,10 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
     }
 
     if (SrcVTSize.getFixedValue() != 2 * VTSize) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: result vector too small to extract\n");
       return SDValue();
     }
 
     if (Src.MaxElt - Src.MinElt >= NumSrcElts) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: span too large for a VEXT to cope\n");
       return SDValue();
     }
 
@@ -15077,9 +14946,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
       unsigned Imm = Src.MinElt * getExtFactor(VEXTSrc1);
 
       if (!SrcVT.is64BitVector()) {
-        LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: don't know how to lower AArch64ISD::EXT "
-                    "for SVE vectors.");
         return SDValue();
       }
 
@@ -15110,10 +14976,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   }
 
   // Final check before we try to actually produce a shuffle.
-  LLVM_DEBUG({
-    for (auto Src : Sources)
-      assert(Src.ShuffleVec.getValueType() == ShuffleVT);
-  });
 
   // The stars all align, our next step is to produce the mask for the shuffle.
   SmallVector<int, 8> Mask(ShuffleVT.getVectorNumElements(), -1);
@@ -15146,7 +15008,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
 
   // Final check before we try to produce nonsense...
   if (!isShuffleMaskLegal(Mask, ShuffleVT)) {
-    LLVM_DEBUG(dbgs() << "Reshuffle failed: illegal shuffle mask\n");
     return SDValue();
   }
 
@@ -15163,9 +15024,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   } else {
     V = DAG.getNode(ISD::BITCAST, DL, VT, Shuffle);
   }
-
-  LLVM_DEBUG(dbgs() << "Reshuffle, creating node: "; Shuffle.dump();
-             dbgs() << "Reshuffle, creating node: "; V.dump(););
 
   return V;
 }
@@ -16325,7 +16183,6 @@ SDValue AArch64TargetLowering::LowerDUPQLane(SDValue Op,
   return DAG.getNode(ISD::BITCAST, DL, VT, TBL);
 }
 
-
 static bool resolveBuildVector(BuildVectorSDNode *BVN, APInt &CnstBits,
                                APInt &UndefBits) {
   EVT VT = BVN->getValueType(0);
@@ -17173,8 +17030,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   }
 
   if (!Value.getNode()) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: value undefined, creating undef node\n");
     return DAG.getUNDEF(VT);
   }
 
@@ -17182,8 +17037,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // SCALAR_TO_VECTOR, except for when we have a constant vector
   // as SimplifyDemandedBits will just turn that back into BUILD_VECTOR.
   if (isOnlyLowElement && !isIntOrFPConstant(Value)) {
-    LLVM_DEBUG(dbgs() << "LowerBUILD_VECTOR: only low element used, creating 1 "
-                         "SCALAR_TO_VECTOR node\n");
     return DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, VT, Value);
   }
 
@@ -17266,8 +17119,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // i32 and try again.
   if (usesOnlyOneValue) {
     if (!isConstant) {
-      LLVM_DEBUG(
-          dbgs() << "LowerBUILD_VECTOR: use DUP for non-constant splats\n");
       if (Value.getValueType() == MVT::i64 && VT.getScalarSizeInBits() <= 32)
         Value = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Value);
       return DAG.getNode(AArch64ISD::DUP, DL, VT, Value);
@@ -17278,16 +17129,11 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
       EVT EltTy = VT.getVectorElementType();
       assert ((EltTy == MVT::f16 || EltTy == MVT::bf16 || EltTy == MVT::f32 ||
                EltTy == MVT::f64) && "Unsupported floating-point vector type");
-      LLVM_DEBUG(
-          dbgs() << "LowerBUILD_VECTOR: float constant splats, creating int "
-                    "BITCASTS, and try again\n");
       MVT NewType = MVT::getIntegerVT(EltTy.getSizeInBits());
       for (unsigned i = 0; i < NumElts; ++i)
         Ops.push_back(DAG.getNode(ISD::BITCAST, DL, NewType, Op.getOperand(i)));
       EVT VecVT = EVT::getVectorVT(*DAG.getContext(), NewType, NumElts);
       SDValue Val = DAG.getBuildVector(VecVT, DL, Ops);
-      LLVM_DEBUG(dbgs() << "LowerBUILD_VECTOR: trying to lower new vector: ";
-                 Val.dump(););
       Val = LowerBUILD_VECTOR(Val, DAG);
       if (Val.getNode())
         return DAG.getNode(ISD::BITCAST, DL, VT, Val);
@@ -17374,9 +17220,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
 
   // This will generate a load from the constant pool.
   if (isConstant) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: all elements are constant, use default "
-                  "expansion\n");
     return SDValue();
   }
 
@@ -17490,9 +17333,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // shuffle is valid for the target) and materialization element by element
   // on the stack followed by a load for everything else.
   if (!isConstant && !usesOnlyOneValue) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: alternatives failed, creating sequence "
-                  "of INSERT_VECTOR_ELT\n");
 
     SDValue Vec = DAG.getPOISON(VT);
     SDValue Op0 = Op.getOperand(0);
@@ -17509,14 +17349,9 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
     // extended (i32) and it is safe to cast them to the vector type by ignoring
     // the upper bits of the lowest lane (e.g. v8i8, v4i16).
     if (!Op0.isUndef()) {
-      LLVM_DEBUG(dbgs() << "Creating node for op0, it is not undefined:\n");
       Vec = DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, VT, Op0);
       ++i;
     }
-    LLVM_DEBUG({
-      if (i < NumElts)
-        dbgs() << "Creating nodes for the other vector elements:\n";
-    });
     for (; i < NumElts; ++i) {
       SDValue V = Op.getOperand(i);
       if (V.isUndef())
@@ -17526,9 +17361,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
     return Vec;
   }
 
-  LLVM_DEBUG(
-      dbgs() << "LowerBUILD_VECTOR: use default expansion, failed to find "
-                "better alternative\n");
   return SDValue();
 }
 
@@ -19157,8 +18989,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
     Instruction *I, Loop *L, const TargetTransformInfo &TTI) const {
   // shuffle_vector instructions are serialized when targeting SVE,
   // see LowerSPLAT_VECTOR. This peephole is not beneficial.
-  if (!Subtarget->getCLOpts().enable_ext_to_tbl ||
-      Subtarget->useSVEForFixedLengthVectors())
+  if (Subtarget->useSVEForFixedLengthVectors())
     return false;
 
   // Try to optimize conversions using tbl. This requires materializing constant
@@ -20034,7 +19865,6 @@ bool AArch64TargetLowering::lowerDeinterleaveIntrinsicToLoad(
   const unsigned Factor = getDeinterleaveIntrinsicFactor(DI->getIntrinsicID());
   assert(GapMask.getBitWidth() == Factor);
   if (Factor != 2 && Factor != 3 && Factor != 4) {
-    LLVM_DEBUG(dbgs() << "Matching ld2, ld3 and ld4 patterns failed\n");
     return false;
   }
   auto *LI = dyn_cast<LoadInst>(Load);
@@ -20093,7 +19923,6 @@ bool AArch64TargetLowering::lowerDeinterleaveIntrinsicToLoad(
         ExtractedLdValues[J] = Builder.CreateInsertVector(
             VTy, ExtractedLdValues[J], Builder.CreateExtractValue(LdN, J), Idx);
       }
-      LLVM_DEBUG(dbgs() << "LdN4 res: "; LdN->dump());
     }
 
     // Merge the values from different factors.
@@ -20117,7 +19946,6 @@ bool AArch64TargetLowering::lowerInterleaveIntrinsicToStore(
     ArrayRef<Value *> InterleavedValues) const {
   unsigned Factor = InterleavedValues.size();
   if (Factor != 2 && Factor != 3 && Factor != 4) {
-    LLVM_DEBUG(dbgs() << "Matching st2, st3 and st4 patterns failed\n");
     return false;
   }
   StoreInst *SI = dyn_cast<StoreInst>(Store);
@@ -22426,9 +22254,6 @@ static SDValue performSVEAndCombine(SDNode *N,
   if (isAllActivePredicate(DAG, N->getOperand(1)))
     return N->getOperand(0);
 
-  if (!DAG.getSubtarget<AArch64Subtarget>().getCLOpts().enable_mgather_combine)
-    return SDValue();
-
   SDValue Mask = N->getOperand(1);
 
   if (!Src.hasOneUse())
@@ -23240,9 +23065,6 @@ static SDValue performConcatVectorsCombine(SDNode *N,
   // If the RHS is not a vector, this is not the pattern we're looking for.
   if (!RHSTy.isVector())
     return SDValue();
-
-  LLVM_DEBUG(
-      dbgs() << "aarch64-lower: concat_vectors bitcast simplification\n");
 
   MVT ConcatTy = MVT::getVectorVT(RHSTy.getVectorElementType(),
                                   RHSTy.getVectorNumElements() * 2);
@@ -27452,28 +27274,6 @@ static SDValue performPostLD1Combine(SDNode *N,
   return SDValue();
 }
 
-/// Simplify ``Addr`` given that the top byte of it is ignored by HW during
-/// address translation.
-static bool performTBISimplification(SDValue Addr,
-                                     TargetLowering::DAGCombinerInfo &DCI,
-                                     SelectionDAG &DAG) {
-  const auto &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
-  // If MTE is enabled, TBI only applies to the top 4 bits.
-  // Both arm64 and arm64e processes on Darwin may run with MTE enabled.
-  unsigned NumIgnoreBits =
-      Subtarget.hasMTE() || Subtarget.isTargetDarwin() ? 4 : 8;
-  APInt DemandedMask = APInt::getLowBitsSet(64, 64 - NumIgnoreBits);
-  KnownBits Known;
-  TargetLowering::TargetLoweringOpt TLO(DAG, !DCI.isBeforeLegalize(),
-                                        !DCI.isBeforeLegalizeOps());
-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (TLI.SimplifyDemandedBits(Addr, DemandedMask, Known, TLO)) {
-    DCI.CommitTargetLoweringOpt(TLO);
-    return true;
-  }
-  return false;
-}
-
 static SDValue foldTruncStoreOfExt(SelectionDAG &DAG, SDNode *N) {
   assert((N->getOpcode() == ISD::STORE || N->getOpcode() == ISD::MSTORE) &&
          "Expected STORE dag node in input!");
@@ -27550,16 +27350,12 @@ static SDValue combineV3I8LoadExt(LoadSDNode *LD, SelectionDAG &DAG) {
   return DAG.getMergeValues({Extract, TokenFactor}, DL);
 }
 
-// Perform TBI simplification if supported by the target and try to break up
-// nontemporal loads larger than 256-bits loads for odd types so LDNPQ 256-bit
-// load instructions can be selected.
+// Try to break up nontemporal loads larger than 256-bits loads for odd types so
+// LDNPQ 256-bit load instructions can be selected.
 static SDValue performLOADCombine(SDNode *N,
                                   TargetLowering::DAGCombinerInfo &DCI,
                                   SelectionDAG &DAG,
                                   const AArch64Subtarget *Subtarget) {
-  if (Subtarget->supportsAddressTopByteIgnored())
-    performTBISimplification(N->getOperand(1), DCI, DAG);
-
   LoadSDNode *LD = cast<LoadSDNode>(N);
   EVT RegVT = LD->getValueType(0);
   EVT MemVT = LD->getMemoryVT();
@@ -28188,10 +27984,6 @@ static SDValue performSTORECombine(SDNode *N,
 
   if (SDValue Split = splitStores(N, DCI, DAG, Subtarget))
     return Split;
-
-  if (Subtarget->supportsAddressTopByteIgnored() &&
-      performTBISimplification(N->getOperand(2), DCI, DAG))
-    return SDValue(N, 0);
 
   if (SDValue Store = foldTruncStoreOfExt(DAG, N))
     return Store;
@@ -31174,9 +30966,6 @@ performSignExtendInRegCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
   if (DCI.isBeforeLegalizeOps())
     return SDValue();
 
-  if (!DAG.getSubtarget<AArch64Subtarget>().getCLOpts().enable_mgather_combine)
-    return SDValue();
-
   // SVE load nodes (e.g. AArch64ISD::GLD1) are straightforward candidates
   // for DAG Combine with SIGN_EXTEND_INREG. Bail out for all other nodes.
   unsigned NewOpc;
@@ -32209,7 +31998,6 @@ SDValue AArch64TargetLowering::PerformDAGCombine(SDNode *N,
   SelectionDAG &DAG = DCI.DAG;
   switch (N->getOpcode()) {
   default:
-    LLVM_DEBUG(dbgs() << "Custom combining: skipping\n");
     break;
   case ISD::VECTOR_DEINTERLEAVE:
     return performVectorDeinterleaveCombine(N, DCI, DAG);
@@ -34129,8 +33917,6 @@ AArch64TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   if (ComparesLoadedValue(Lhs) && ComparesLoadedValue(Rhs))
     return {-1, -1, -1};
 
-  const AArch64Options &CLOpts = Subtarget->getCLOpts();
-  int BaseCost = CLOpts.br_merging_base_cost;
   // CCMP folds the second compare and the branch into a single cheap op, so
   // merging is worth tolerating extra speculated work on the RHS dependency
   // chain. The bias budgets that tolerance in TTI latency units, standing in
@@ -34138,30 +33924,26 @@ AArch64TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   // weighted by misprediction probability; ~50/50 with no profile, hence the
   // default 6 ~= MispredictPenalty/2). The likely/unlikely biases below refine
   // that.
-  if (BaseCost >= 0)
-    BaseCost += CLOpts.br_merging_ccmp_bias;
+  int BaseCost = 2 + 6;
 
-  if (BaseCost >= 0 && CLOpts.br_merging_cbz_tbnz_bias > 0) {
-    bool LhsIsFusedBranch = IsCbzTbnzCandidate(Lhs);
-    bool RhsIsFusedBranch = IsCbzTbnzCandidate(Rhs);
-    // If both conditions would each lower to a single CBZ/CBNZ or TBZ/TBNZ, the
-    // split form is two fused compare-and-branches with no separate compares --
-    // at worst code-size-neutral versus a CMP/CCMP chain, and it keeps the
-    // short-circuit. The dependency-chain cost below would price each compare
-    // as a real instruction (cost ~1) and merge them anyway, so force the
-    // split.
-    if (LhsIsFusedBranch && RhsIsFusedBranch)
-      return {-1, -1, -1};
-    // If only one side is a fused branch, merging still costs it its fused
-    // form, so withdraw the CCMP discount to bias toward splitting; the other
-    // side may still be worth a CMP/CCMP, so leave that to the dependency-chain
-    // cost.
-    if (LhsIsFusedBranch || RhsIsFusedBranch)
-      BaseCost -= CLOpts.br_merging_cbz_tbnz_bias;
-  }
+  bool LhsIsFusedBranch = IsCbzTbnzCandidate(Lhs);
+  bool RhsIsFusedBranch = IsCbzTbnzCandidate(Rhs);
+  // If both conditions would each lower to a single CBZ/CBNZ or TBZ/TBNZ, the
+  // split form is two fused compare-and-branches with no separate compares --
+  // at worst code-size-neutral versus a CMP/CCMP chain, and it keeps the
+  // short-circuit. The dependency-chain cost below would price each compare
+  // as a real instruction (cost ~1) and merge them anyway, so force the
+  // split.
+  if (LhsIsFusedBranch && RhsIsFusedBranch)
+    return {-1, -1, -1};
+  // If only one side is a fused branch, merging still costs it its fused
+  // form, so withdraw the CCMP discount to bias toward splitting; the other
+  // side may still be worth a CMP/CCMP, so leave that to the dependency-chain
+  // cost.
+  if (LhsIsFusedBranch || RhsIsFusedBranch)
+    BaseCost -= 6;
 
-  return {BaseCost, CLOpts.br_merging_likely_bias,
-          CLOpts.br_merging_unlikely_bias};
+  return {BaseCost, 0, -1};
 }
 
 TargetLowering::ShiftLegalizationStrategy
@@ -36691,7 +36473,6 @@ Value *AArch64TargetLowering::createComplexDeinterleavingIR(
                               Intrinsic::aarch64_neon_vcmla_rot180,
                               Intrinsic::aarch64_neon_vcmla_rot270};
 
-
     return B.CreateIntrinsic(IdMap[(int)Rotation], Ty,
                              {Accumulator, InputA, InputB});
   }
@@ -36861,11 +36642,6 @@ bool AArch64TargetLowering::isTypeDesirableForOp(unsigned Opc, EVT VT) const {
   }
 
   return TargetLowering::isTypeDesirableForOp(Opc, VT);
-}
-
-bool AArch64TargetLowering::shouldPreservePtrArith(const Function &F,
-                                                   EVT VT) const {
-  return Subtarget->hasCPA() && Subtarget->getCLOpts().use_featcpa_codegen;
 }
 
 SDValue AArch64TargetLowering::LowerFCANONICALIZE(SDValue Op,

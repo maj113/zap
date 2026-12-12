@@ -114,7 +114,7 @@ X86RegisterInfo::getLargestLegalSuperClass(const TargetRegisterClass *RC,
   // Keep using non-rex2 register class when APX feature (EGPR/NDD/NF) is not
   // enabled for relocation.
   const X86Subtarget &Subtarget = MF.getSubtarget<X86Subtarget>();
-  if (!Subtarget.getCLOpts().enable_apx_for_relocation && isNonRex2RegClass(RC))
+  if (isNonRex2RegClass(RC))
     return RC;
 
   const TargetRegisterClass *Super = RC;
@@ -298,15 +298,7 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
       return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
     return CSR_Win64_NoSSE_SaveList;
   case X86::InternalCC:
-    switch (X86::getInternalCCCSR()) {
-    case X86::InternalCSR::Win64:
-      return HasSSE ? CSR_Win64_SaveList : CSR_Win64_NoSSE_SaveList;
-    case X86::InternalCSR::SysV:
-      return CSR_64_SaveList;
-    case X86::InternalCSR::SysVXMM:
-      return HasSSE ? CSR_64_Intel_OCL_BI_SaveList : CSR_64_SaveList;
-    }
-    llvm_unreachable("unknown internal call contract");
+    return HasSSE ? CSR_Win64_SaveList : CSR_Win64_NoSSE_SaveList;
   case CallingConv::SwiftTail:
     if (!Is64Bit)
       return CSR_32_SaveList;
@@ -456,15 +448,7 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   case CallingConv::Win64:
     return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
   case X86::InternalCC:
-    switch (X86::getInternalCCCSR()) {
-    case X86::InternalCSR::Win64:
-      return CSR_Win64_RegMask;
-    case X86::InternalCSR::SysV:
-      return CSR_64_RegMask;
-    case X86::InternalCSR::SysVXMM:
-      return HasSSE ? CSR_64_Intel_OCL_BI_RegMask : CSR_64_RegMask;
-    }
-    llvm_unreachable("unknown internal call contract");
+    return CSR_Win64_RegMask;
   case CallingConv::SwiftTail:
     if (!Is64Bit)
       return CSR_32_RegMask;
@@ -659,8 +643,7 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
         for (const MCPhysReg &SubReg : subregs_inclusive(Reg))
           Reserved.set(SubReg);
       }
-    if (NumReservedCSRs &&
-        MF.size() > ST.getCLOpts().setjmp_csr_warning_threshold &&
+    if (NumReservedCSRs && MF.size() > 50 &&
         !MF.getRegInfo().reservedRegsFrozen()) {
       MF.getContext().reportWarning(
           SMLoc(), Twine(NumReservedCSRs) +
@@ -671,16 +654,6 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   }
 
   if (MF.getFunction().getCallingConv() == CallingConv::GRAAL) {
-    for (MCRegAliasIterator AI(X86::R14, this, true); AI.isValid(); ++AI)
-      Reserved.set(*AI);
-    for (MCRegAliasIterator AI(X86::R15, this, true); AI.isValid(); ++AI)
-      Reserved.set(*AI);
-  }
-
-  // Reserve registers for LFI sandboxing.
-  if (MF.getSubtarget<X86Subtarget>().isLFI()) {
-    for (MCRegAliasIterator AI(X86::R11, this, true); AI.isValid(); ++AI)
-      Reserved.set(*AI);
     for (MCRegAliasIterator AI(X86::R14, this, true); AI.isValid(); ++AI)
       Reserved.set(*AI);
     for (MCRegAliasIterator AI(X86::R15, this, true); AI.isValid(); ++AI)
@@ -818,9 +791,6 @@ bool X86RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
     return true;
 
   const MachineFrameInfo &MFI = MF.getFrameInfo();
-
-  if (!MF.getSubtarget<X86Subtarget>().getCLOpts().use_base_pointer)
-    return false;
 
   // When we need stack realignment, we can't address the stack from the frame
   // pointer.  When we have dynamic allocas or stack-adjusting inline asm, we
@@ -1191,8 +1161,7 @@ bool X86RegisterInfo::getRegAllocationHints(
     return BaseImplRetVal;
 
   if (ID != X86::TILERegClassID) {
-    if (ST.getCLOpts().disable_regalloc_hints_for_ndd || !ST.hasNDD() ||
-        !TRI.isGeneralPurposeRegisterClass(&RC))
+    if (!ST.hasNDD() || !TRI.isGeneralPurposeRegisterClass(&RC))
       return BaseImplRetVal;
 
     // Add any two address hints after any copy hints.
@@ -1256,16 +1225,6 @@ bool X86RegisterInfo::getRegAllocationHints(
         !MRI->isReserved(PhysReg))
       AddHint(PhysReg);
   }
-
-#define DEBUG_TYPE "tile-hint"
-  LLVM_DEBUG({
-    dbgs() << "Hints for virtual register " << format_hex(VirtReg, 8) << "\n";
-    for (auto Hint : Hints) {
-      dbgs() << "tmm" << Hint << ",";
-    }
-    dbgs() << "\n";
-  });
-#undef DEBUG_TYPE
 
   return true;
 }

@@ -39,7 +39,6 @@
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
@@ -97,7 +96,6 @@ public:
   bool run(MachineFunction &MF);
 
 private:
-  const AArch64Options *CLOpts;
   MachineRegisterInfo *MRI;
   const TargetRegisterInfo *TRI;
   RegisterClassInfo *RCI = nullptr;
@@ -247,11 +245,7 @@ public:
   bool isKillImmutable() const { return KillIsImmutable; }
 
   /// Return the preferred color of this chain.
-  Color getPreferredColor(unsigned Override) {
-    if (Override)
-      return Override == 1 ? Color::Even : Color::Odd;
-    return LastColor;
-  }
+  Color getPreferredColor() { return LastColor; }
 
   /// Return true if this chain (StartInst..KillInst) overlaps with Other.
   bool rangeOverlapsWith(const Chain &Other) const {
@@ -301,10 +295,8 @@ bool AArch64A57FPLoadBalancingImpl::run(MachineFunction &MF) {
   const AArch64Subtarget &ST = MF.getSubtarget<AArch64Subtarget>();
   if (!ST.balanceFPOps())
     return false;
-  CLOpts = &ST.getCLOpts();
 
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "***** AArch64A57FPLoadBalancing *****\n");
 
   MRI = &MF.getRegInfo();
   TRI = MF.getRegInfo().getTargetRegisterInfo();
@@ -339,8 +331,6 @@ AArch64A57FPLoadBalancingPass::run(MachineFunction &MF,
 
 bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "Running on MBB: " << MBB
-                    << " - scanning instructions...\n");
 
   // First, scan the basic block producing a set of chains.
 
@@ -352,9 +342,6 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   unsigned Idx = 0;
   for (auto &MI : MBB)
     scanInstruction(&MI, Idx++, ActiveChains, AllChains);
-
-  LLVM_DEBUG(dbgs() << "Scan complete, " << AllChains.size()
-                    << " chains created.\n");
 
   // Group the chains into disjoint sets based on their liveness range. This is
   // a poor-man's version of graph coloring. Ideally we'd create an interference
@@ -371,7 +358,6 @@ bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
     for (auto &J : AllChains)
       if (I != J && I->rangeOverlapsWith(*J))
         EC.unionSets(I.get(), J.get());
-  LLVM_DEBUG(dbgs() << "Created " << EC.getNumClasses() << " disjoint sets.\n");
 
   // Now we assume that every member of an equivalence class interferes
   // with every other member of that class, and with no members of other classes.
@@ -435,8 +421,7 @@ Chain *AArch64A57FPLoadBalancingImpl::getAndEraseNext(Color PreferredColor,
       return Ch;
     }
 
-    if ((*I)->getPreferredColor(CLOpts->a57_fp_load_balancing_override) ==
-        PreferredColor) {
+    if ((*I)->getPreferredColor() == PreferredColor) {
       Chain *Ch = *I;
       L.erase(I);
       return Ch;
@@ -453,7 +438,6 @@ bool AArch64A57FPLoadBalancingImpl::colorChainSet(std::vector<Chain *> GV,
                                                   MachineBasicBlock &MBB,
                                                   int &Parity) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "colorChainSet(): #sets=" << GV.size() << "\n");
 
   // Sort by descending size order so that we allocate the most important
   // sets first.
@@ -475,27 +459,19 @@ bool AArch64A57FPLoadBalancingImpl::colorChainSet(std::vector<Chain *> GV,
     return G1->startsBefore(G2);
   });
 
-  unsigned Override = CLOpts->a57_fp_load_balancing_override;
   Color PreferredColor = Parity < 0 ? Color::Even : Color::Odd;
   while (Chain *G = getAndEraseNext(PreferredColor, GV)) {
     // Start off by assuming we'll color to our own preferred color.
     Color C = PreferredColor;
     if (Parity == 0)
       // But if we really don't care, use the chain's preferred color.
-      C = G->getPreferredColor(Override);
-
-    LLVM_DEBUG(dbgs() << " - Parity=" << Parity
-                      << ", Color=" << ColorNames[(int)C] << "\n");
+      C = G->getPreferredColor();
 
     // If we'll need a fixup FMOV, don't bother. Testing has shown that this
     // happens infrequently and when it does it has at least a 50% chance of
     // slowing code down instead of speeding it up.
-    if (G->requiresFixup() && C != G->getPreferredColor(Override)) {
-      C = G->getPreferredColor(Override);
-      LLVM_DEBUG(dbgs() << " - " << G->str()
-                        << " - not worthwhile changing; "
-                           "color remains "
-                        << ColorNames[(int)C] << "\n");
+    if (G->requiresFixup() && C != G->getPreferredColor()) {
+      C = G->getPreferredColor();
     }
 
     Changed |= colorChain(G, C, MBB);
@@ -545,17 +521,13 @@ int AArch64A57FPLoadBalancingImpl::scavengeRegister(Chain *G, Color C,
 bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
                                                MachineBasicBlock &MBB) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << " - colorChain(" << G->str() << ", "
-                    << ColorNames[(int)C] << ")\n");
 
   // Try and obtain a free register of the right class. Without a register
   // to play with we cannot continue.
   int Reg = scavengeRegister(G, C, MBB);
   if (Reg == -1) {
-    LLVM_DEBUG(dbgs() << "Scavenging (thus coloring) failed!\n");
     return false;
   }
-  LLVM_DEBUG(dbgs() << " - Scavenged register: " << printReg(Reg, TRI) << "\n");
 
   std::map<unsigned, unsigned> Substs;
   for (MachineInstr &I : *G) {
@@ -588,8 +560,7 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
     if (&I != G->getKill()) {
       MachineOperand &MO = I.getOperand(0);
 
-      bool Change =
-          CLOpts->a57_fp_load_balancing_force_all || getColor(MO.getReg()) != C;
+      bool Change = getColor(MO.getReg()) != C;
       if (G->requiresFixup() && &I == G->getLast())
         Change = false;
 
@@ -604,11 +575,9 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
   assert(Substs.size() == 0 && "No substitutions should be left active!");
 
   if (G->getKill()) {
-    LLVM_DEBUG(dbgs() << " - Kill instruction seen.\n");
   } else {
     // We didn't have a kill instruction, but we didn't seem to need to change
     // the destination register anyway.
-    LLVM_DEBUG(dbgs() << " - Destination register not changed.\n");
   }
   return Changed;
 }
@@ -629,9 +598,6 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
     // unit.
     Register DestReg = MI->getOperand(0).getReg();
 
-    LLVM_DEBUG(dbgs() << "New chain started for register "
-                      << printReg(DestReg, TRI) << " at " << *MI);
-
     auto G = std::make_unique<Chain>(MI, Idx, getColor(DestReg));
     ActiveChains[DestReg] = G.get();
     AllChains.push_back(std::move(G));
@@ -649,8 +615,6 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
       maybeKillChain(*MI, MI->getOperand(0), Idx, ActiveChains);
 
     if (ActiveChains.find(AccumReg) != ActiveChains.end()) {
-      LLVM_DEBUG(dbgs() << "Chain found for accumulator register "
-                        << printReg(AccumReg, TRI) << " in MI " << *MI);
 
       // For simplicity we only chain together sequences of MULs/MLAs where the
       // accumulator register is killed on each instruction. This means we don't
@@ -659,7 +623,6 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
       // FIXME: We could extend to handle the non-kill cases for more coverage.
       if (MI->getOperand(3).isKill()) {
         // Add to chain.
-        LLVM_DEBUG(dbgs() << "Instruction was successfully added to chain.\n");
         ActiveChains[AccumReg]->add(MI, Idx, getColor(DestReg));
         // Handle cases where the destination is not the same as the accumulator.
         if (DestReg != AccumReg) {
@@ -669,14 +632,9 @@ void AArch64A57FPLoadBalancingImpl::scanInstruction(
         return;
       }
 
-      LLVM_DEBUG(
-          dbgs() << "Cannot add to chain because accumulator operand wasn't "
-                 << "marked <kill>!\n");
       maybeKillChain(*MI, MI->getOperand(3), Idx, ActiveChains);
     }
 
-    LLVM_DEBUG(dbgs() << "Creating new chain for dest register "
-                      << printReg(DestReg, TRI) << "\n");
     auto G = std::make_unique<Chain>(MI, Idx, getColor(DestReg));
     ActiveChains[DestReg] = G.get();
     AllChains.push_back(std::move(G));
@@ -701,8 +659,6 @@ void AArch64A57FPLoadBalancingImpl::maybeKillChain(
 
     // If this is a KILL of a current chain, record it.
     if (MO.isKill() && ActiveChains.find(MO.getReg()) != ActiveChains.end()) {
-      LLVM_DEBUG(dbgs() << "Kill seen for chain " << printReg(MO.getReg(), TRI)
-                        << "\n");
       ActiveChains[MO.getReg()]->setKill(&MI, Idx, /*Immutable=*/MO.isTied());
     }
     ActiveChains.erase(MO.getReg());
@@ -712,8 +668,6 @@ void AArch64A57FPLoadBalancingImpl::maybeKillChain(
     for (auto I = ActiveChains.begin(), E = ActiveChains.end();
          I != E;) {
       if (MO.clobbersPhysReg(I->first)) {
-        LLVM_DEBUG(dbgs() << "Kill (regmask) seen for chain "
-                          << printReg(I->first, TRI) << "\n");
         I->second->setKill(&MI, Idx, /*Immutable=*/true);
         ActiveChains.erase(I++);
       } else

@@ -16,14 +16,12 @@
 #include "AArch64PointerAuth.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
-#include "MCTargetDesc/AArch64MCLFIRewriter.h"
 #include "MCTargetDesc/AArch64MCTargetDesc.h"
 #include "Utils/AArch64BaseInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/CFIInstBuilder.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
@@ -67,15 +65,6 @@ using namespace llvm;
 #define GET_INSTRINFO_CTOR_DTOR
 #include "AArch64GenInstrInfo.inc"
 
-#define DEBUG_TYPE "AArch64InstrInfo"
-
-STATISTIC(NumCopyInstrs, "Number of COPY instructions expanded");
-STATISTIC(NumZCRegMoveInstrsGPR, "Number of zero-cycle GPR register move "
-                                 "instructions expanded from canonical COPY");
-STATISTIC(NumZCRegMoveInstrsFPR, "Number of zero-cycle FPR register move "
-                                 "instructions expanded from canonical COPY");
-STATISTIC(NumZCZeroingInstrsGPR, "Number of zero-cycle GPR zeroing "
-                                 "instructions expanded from canonical COPY");
 // NumZCZeroingInstrsFPR is counted at AArch64AsmPrinter
 
 // llvm-pe: see findRegisterToSaveLRTo.
@@ -89,99 +78,11 @@ AArch64InstrInfo::AArch64InstrInfo(const AArch64Subtarget &STI)
                           AArch64::ADJCALLSTACKUP, AArch64::CATCHRET),
       RI(STI.getTargetTriple(), STI.getHwMode()), Subtarget(STI) {}
 
-/// Return the maximum number of bytes of code the specified instruction may be
-/// after LFI rewriting. If the instruction is not rewritten, std::nullopt is
-/// returned (use default sizing).
-///
-/// NOTE: the size estimates here must be kept in sync with the rewrites in
-/// AArch64MCLFIRewriter.cpp. Sizes may be overestimates of the rewritten
-/// instruction sequences.
-static std::optional<unsigned> getLFIInstSizeInBytes(const MachineInstr &MI) {
-  switch (MI.getOpcode()) {
-  case AArch64::SVC:
-    // SVC expands to 4 instructions.
-    return 16;
-  case AArch64::BR:
-  case AArch64::BLR:
-    // Indirect branches/calls expand to 2 instructions (guard + br/blr).
-    return 8;
-  case AArch64::RET:
-    // RET through another register expands to 2 instructions (guard + ret).
-    // RET through LR may also expand to 2 instructions if a deferred LR guard
-    // is flushed before the return.
-    return 8;
-  case AArch64::RETAA:
-  case AArch64::RETAB:
-    // Authenticated returns expand to 3 instructions (authenticate + guard +
-    // ret).
-    return 12;
-  case AArch64::BRAA:
-  case AArch64::BRAAZ:
-  case AArch64::BRAB:
-  case AArch64::BRABZ:
-  case AArch64::BLRAA:
-  case AArch64::BLRAAZ:
-  case AArch64::BLRAB:
-  case AArch64::BLRABZ:
-    // Authenticated branches/calls expand to 3 instructions (authenticate +
-    // guard + branch).
-    return 12;
-  case AArch64::AUTIASP:
-  case AArch64::AUTIBSP:
-  case AArch64::AUTIAZ:
-  case AArch64::AUTIBZ:
-  case AArch64::XPACLRI:
-    // Authenticating LR expands to the instruction plus a deferred LR guard.
-    return 8;
-  case AArch64::SYSxt:
-    // VA-based DC/IC ops (op1=3, Cn=7, op2=1) expand to 2 instructions.
-    if (MI.getOperand(0).getImm() == 3 && MI.getOperand(1).getImm() == 7 &&
-        MI.getOperand(3).getImm() == 1)
-      return 8;
-    return std::nullopt;
-  default:
-    break;
-  }
-
-  // Detect instructions that explicitly define SP or LR.
-  bool ModifiesLR = false;
-  bool ModifiesSP = false;
-  for (const MachineOperand &MO : MI.defs()) {
-    if (!MO.isReg())
-      continue;
-    if (MO.getReg() == AArch64::LR)
-      ModifiesLR = true;
-    else if (MO.getReg() == AArch64::SP)
-      ModifiesSP = true;
-  }
-
-  // Memory accesses expand to a base-register guard plus the rewritten access
-  // (8 bytes), with an extra base-register update for pre/post-index forms (12
-  // bytes total). If the access also defines LR, an LR mask is appended (+4
-  // bytes). Depending on additional optimizations that the rewriter performs,
-  // this may be an overestimate.
-  if (MI.mayLoadOrStore()) {
-    unsigned Size = isLFIPrePostMemAccess(MI.getOpcode()) ? 12 : 8;
-    if (ModifiesLR)
-      Size += 4;
-    return Size;
-  }
-
-  // Non memory operations that modify LR or SP expand to 2 instructions.
-  if (ModifiesSP || ModifiesLR)
-    return 8;
-
-  // Default case: instructions that don't cause expansion.
-  // - TP accesses in LFI are a single load/store, so no expansion.
-  // - All remaining instructions are not rewritten.
-  return std::nullopt;
-}
-
 /// GetInstSize - Return the number of bytes of code the specified
 /// instruction may be.  This returns the maximum number of bytes.
 unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   const MCInstrDesc &Desc = MI.getDesc();
-  if (!Desc.isPseudo() && !Subtarget.isLFI()) {
+  if (!Desc.isPseudo()) {
     assert(Desc.getSize() == 4 && "Unexpected instruction size");
     return 4;
   }
@@ -204,12 +105,7 @@ unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   // FIXME: We currently only handle pseudoinstructions that don't get expanded
   //        before the assembly printer.
   unsigned NumBytes = 0;
-
-  // LFI rewriter expansions that supersede normal sizing.
   const auto &STI = MF->getSubtarget<AArch64Subtarget>();
-  if (STI.isLFI())
-    if (auto Size = getLFIInstSizeInBytes(MI))
-      return *Size;
 
   if (!MI.isBundle() && isTailCallReturnInst(MI)) {
     NumBytes = Desc.getSize() ? Desc.getSize() : 4;
@@ -361,38 +257,37 @@ static void parseCondBranch(MachineInstr *LastInst, MachineBasicBlock *&Target,
   }
 }
 
-static unsigned getBranchDisplacementBits(const AArch64Options &CLOpts,
-                                          unsigned Opc) {
+static unsigned getBranchDisplacementBits(unsigned Opc) {
   switch (Opc) {
   default:
     llvm_unreachable("unexpected opcode!");
   case AArch64::B:
-    return CLOpts.b_offset_bits;
+    return 26;
   case AArch64::TBNZW:
   case AArch64::TBZW:
   case AArch64::TBNZX:
   case AArch64::TBZX:
-    return CLOpts.tbz_offset_bits;
+    return 14;
   case AArch64::CBNZW:
   case AArch64::CBZW:
   case AArch64::CBNZX:
   case AArch64::CBZX:
-    return CLOpts.cbz_offset_bits;
+    return 19;
   case AArch64::Bcc:
-    return CLOpts.bcc_offset_bits;
+    return 19;
   case AArch64::CBWPri:
   case AArch64::CBXPri:
   case AArch64::CBBAssertExt:
   case AArch64::CBHAssertExt:
   case AArch64::CBWPrr:
   case AArch64::CBXPrr:
-    return CLOpts.cb_offset_bits;
+    return 9;
   }
 }
 
 bool AArch64InstrInfo::isBranchOffsetInRange(unsigned BranchOp,
                                              int64_t BrOffset) const {
-  unsigned Bits = getBranchDisplacementBits(Subtarget.getCLOpts(), BranchOp);
+  unsigned Bits = getBranchDisplacementBits(BranchOp);
   assert(Bits >= 3 && "max branch displacement must be enough to jump"
                       "over conditional branch expansion");
   return isIntN(Bits, BrOffset / 4);
@@ -1067,8 +962,6 @@ bool llvm::optimizeTerminators(MachineBasicBlock *MBB,
       // CBZ/TBZ with WZR/XZR -> unconditional B
       if (MI.getOperand(0).getReg() == AArch64::WZR ||
           MI.getOperand(0).getReg() == AArch64::XZR) {
-        DEBUG_WITH_TYPE("optimizeTerminators",
-                        dbgs() << "Removing always taken branch: " << MI);
         MachineBasicBlock *Target = TII.getBranchDestBlock(MI);
         SmallVector<MachineBasicBlock *> Succs(MBB->successors());
         for (auto *S : Succs)
@@ -1089,8 +982,6 @@ bool llvm::optimizeTerminators(MachineBasicBlock *MBB,
       // CBNZ/TBNZ with WZR/XZR -> never taken, remove branch and successor
       if (MI.getOperand(0).getReg() == AArch64::WZR ||
           MI.getOperand(0).getReg() == AArch64::XZR) {
-        DEBUG_WITH_TYPE("optimizeTerminators",
-                        dbgs() << "Removing never taken branch: " << MI);
         MachineBasicBlock *Target = TII.getBranchDestBlock(MI);
         MI.getParent()->removeSuccessor(Target);
         MI.eraseFromParent();
@@ -5884,14 +5775,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
             .addImm(0)
             .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0))
             .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-        ++NumZCRegMoveInstrsGPR;
       } else {
         BuildMI(MBB, I, DL, get(AArch64::ADDWri), DestReg)
             .addReg(SrcReg, getKillRegState(KillSrc))
             .addImm(0)
             .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-        if (Subtarget.hasZeroCycleRegMoveGPR32())
-          ++NumZCRegMoveInstrsGPR;
       }
     } else if (Subtarget.hasZeroCycleRegMoveGPR64() &&
                !Subtarget.hasZeroCycleRegMoveGPR32()) {
@@ -5910,14 +5798,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(AArch64::XZR)
           .addReg(SrcRegX, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsGPR;
     } else {
       // Otherwise, expand to ORR WZR.
       BuildMI(MBB, I, DL, get(AArch64::ORRWrr), DestReg)
           .addReg(AArch64::WZR)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveGPR32())
-        ++NumZCRegMoveInstrsGPR;
     }
     return;
   }
@@ -5932,12 +5817,10 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::MOVZXi), DestRegX)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else if (Subtarget.hasZeroCycleZeroingGPR32()) {
       BuildMI(MBB, I, DL, get(AArch64::MOVZWi), DestReg)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::ORRWrr), DestReg)
           .addReg(AArch64::WZR)
@@ -5954,15 +5837,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcReg, getKillRegState(KillSrc))
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      if (Subtarget.hasZeroCycleRegMoveGPR64())
-        ++NumZCRegMoveInstrsGPR;
     } else {
       // Otherwise, expand to ORR XZR.
       BuildMI(MBB, I, DL, get(AArch64::ORRXrr), DestReg)
           .addReg(AArch64::XZR)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveGPR64())
-        ++NumZCRegMoveInstrsGPR;
     }
     return;
   }
@@ -5973,7 +5852,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::MOVZXi), DestReg)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::ORRXrr), DestReg)
           .addReg(AArch64::XZR)
@@ -6157,8 +6035,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::ORRv16i8), DestReg)
           .addReg(SrcReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR128())
-        ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::STRQpre))
           .addReg(AArch64::SP, RegState::Define)
@@ -6192,12 +6068,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::FMOVDr), DestReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR64())
-        ++NumZCRegMoveInstrsFPR;
     }
     return;
   }
@@ -6220,7 +6093,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else if (Subtarget.hasZeroCycleRegMoveFPR64() &&
                !Subtarget.hasZeroCycleRegMoveFPR32()) {
       MCRegister DestRegD = RI.getMatchingSuperReg(DestReg, AArch64::ssub,
@@ -6234,12 +6106,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::FMOVDr), DestRegD)
           .addReg(SrcRegD, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::FMOVSr), DestReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR32())
-        ++NumZCRegMoveInstrsFPR;
     }
     return;
   }
@@ -6393,7 +6262,6 @@ void AArch64InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                    Register SrcReg, bool KillSrc,
                                    bool RenamableDest,
                                    bool RenamableSrc) const {
-  ++NumCopyInstrs;
   copyPhysRegImpl(MBB, I, DL, DestReg, SrcReg, KillSrc, RenamableDest,
                   RenamableSrc);
   return;
@@ -8515,8 +8383,7 @@ static bool getGatherLanePattern(MachineInstr &Root,
   // Exit early if we've encountered all load instructions or hit the search
   // limit.
   auto MBBItr = Root.getIterator();
-  unsigned RemainingSteps =
-      MF->getSubtarget<AArch64Subtarget>().getCLOpts().search_limit;
+  unsigned RemainingSteps = 2048;
   SmallPtrSet<const MachineInstr *, 16> RemainingLoadInstrs;
   RemainingLoadInstrs.insert(LoadInstrs.begin(), LoadInstrs.end());
   const MachineBasicBlock *MBB = Root.getParent();
@@ -10466,10 +10333,7 @@ enum MachineOutlinerMBBFlags {
 /// instead. Saving FP and LR as a frame record (stp x29, x30 ; mov x29, sp)
 /// gets the small FRAME encoding, and costs one extra instruction.
 static bool isCompactUnwindFrameRecordEnabled(const MachineFunction &MF) {
-  return MF.getSubtarget<AArch64Subtarget>()
-             .getCLOpts()
-             .outliner_compact_unwind_frame &&
-         MF.getFunction().getParent()->getTargetTriple().isOSBinFormatMachO();
+  return MF.getFunction().getParent()->getTargetTriple().isOSBinFormatMachO();
 }
 
 /// Return true if the outlined function in \p MBB should save FP and LR as a

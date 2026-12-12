@@ -77,9 +77,6 @@ protected:
   // ReserveXRegister[i] - X#i is not available as a general purpose register.
   BitVector ReserveXRegister;
 
-  // ReserveXRegisterForRA[i] - X#i is not available for register allocator.
-  BitVector ReserveXRegisterForRA;
-
   // CustomCallUsedXRegister[i] - X#i call saved.
   BitVector CustomCallSavedXRegs;
 
@@ -89,7 +86,6 @@ protected:
   bool IsStreamingCompatible;
   unsigned MinSVEVectorSizeInBits;
   unsigned MaxSVEVectorSizeInBits;
-  bool EnableSRLTSubregToRegMitigation;
   unsigned VScaleForTuning = 1;
   TailFoldingOpts DefaultSVETFOpts = TailFoldingOpts::Disabled;
 
@@ -123,8 +119,7 @@ public:
                    unsigned MinSVEVectorSizeInBitsOverride = 0,
                    unsigned MaxSVEVectorSizeInBitsOverride = 0,
                    bool IsStreaming = false, bool IsStreamingCompatible = false,
-                   bool HasMinSize = false,
-                   bool EnableSRLTSubregToRegMitigation = false);
+                   bool HasMinSize = false);
 
   const AArch64Options &getCLOpts() const { return CLOpts; }
 
@@ -186,8 +181,7 @@ public:
   /// Returns the size of memory region that if accessed by both the CPU and
   /// the SME unit could result in a hazard. 0 = disabled.
   unsigned getStreamingHazardSize() const {
-    return CLOpts.streaming_hazard_size.value_or(
-        !hasSMEFA64() && hasSME() && hasSVE() ? 1024 : 0);
+    return !hasSMEFA64() && hasSME() && hasSVE() ? 1024 : 0;
   }
 
   /// Returns true if the target has NEON and the function at runtime is known
@@ -242,13 +236,7 @@ public:
   }
 
   bool isXRegisterReserved(size_t i) const { return ReserveXRegister[i]; }
-  bool isXRegisterReservedForRA(size_t i) const { return ReserveXRegisterForRA[i]; }
-  unsigned getNumXRegisterReserved() const {
-    BitVector AllReservedX(AArch64::GPR64commonRegClass.getNumRegs());
-    AllReservedX |= ReserveXRegister;
-    AllReservedX |= ReserveXRegisterForRA;
-    return AllReservedX.count();
-  }
+  unsigned getNumXRegisterReserved() const { return ReserveXRegister.count(); }
   bool isLRReservedForRA() const { return ReserveLRForRA; }
   bool isXRegCustomCalleeSaved(size_t i) const {
     return CustomCallSavedXRegs[i];
@@ -278,7 +266,9 @@ public:
     return EpilogueVectorizationMinVF;
   }
   unsigned getMaxInterleaveFactor() const { return MaxInterleaveFactor; }
-  unsigned getVectorInsertExtractBaseCost() const;
+  unsigned getVectorInsertExtractBaseCost() const {
+    return VectorInsertExtractBaseCost;
+  }
   unsigned getCacheLineSize() const override { return CacheLineSize; }
   unsigned getScatterOverhead() const { return ScatterOverhead; }
   unsigned getGatherOverhead() const { return GatherOverhead; }
@@ -308,10 +298,6 @@ public:
 
   unsigned getFixedLoadLatency() const { return FixedLoadLatency; }
 
-  /// CPU has TBI (top byte of addresses is ignored during HW address
-  /// translation) and OS enables it.
-  bool supportsAddressTopByteIgnored() const;
-
   bool isLittleEndian() const { return IsLittle; }
 
   bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
@@ -328,7 +314,6 @@ public:
   bool isTargetAndroid() const { return TargetTriple.isAndroid(); }
   bool isTargetFuchsia() const { return TargetTriple.isOSFuchsia(); }
   bool isWindowsArm64EC() const { return TargetTriple.isWindowsArm64EC(); }
-  bool isLFI() const { return TargetTriple.isLFI(); }
 
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
@@ -339,7 +324,7 @@ public:
            TargetTriple.getEnvironment() == Triple::GNUILP32;
   }
 
-  bool useAA() const override;
+  bool useAA() const override { return true; }
 
   bool addrSinkUsingGEPs() const override {
     // Keeping GEPs inbounds is important for exploiting AArch64
@@ -390,7 +375,7 @@ public:
                              SDep &Dep,
                              const TargetSchedModel *SchedModel) const override;
 
-  bool enableEarlyIfConversion() const override;
+  bool enableEarlyIfConversion() const override { return true; }
 
   bool isCallingConvWin64(CallingConv::ID CC, bool IsVarArg) const {
     switch (CC) {
@@ -487,10 +472,6 @@ public:
   /// Returns true to use the addvl/inc/dec instructions, as opposed to separate
   /// add + cnt instructions.
   bool useScalarIncVL() const;
-
-  bool enableSRLTSubregToRegMitigation() const {
-    return EnableSRLTSubregToRegMitigation;
-  }
 
   /// Choose a method of checking LR before performing a tail call.
   AArch64PAuth::AuthCheckMethod

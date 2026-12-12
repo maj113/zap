@@ -63,8 +63,6 @@ using namespace llvm;
 #define COMP_EVEX_DESC "Compressing EVEX instrs when possible"
 #define COMP_EVEX_NAME "x86-compress-evex"
 
-#define DEBUG_TYPE COMP_EVEX_NAME
-
 namespace {
 // Including the generated EVEX compression tables.
 #define GET_X86_COMPRESS_EVEX_TABLE
@@ -665,9 +663,8 @@ static bool CompressEVEXImpl(MachineInstr &MI, MachineBasicBlock &MBB,
     // ADDrm/mr instructions with NDD + relocation had been transformed to the
     // instructions without NDD in X86SuppressAPXForRelocation pass. That is to
     // keep backward compatibility with linkers without APX support.
-    if (!ST.getCLOpts().enable_apx_for_relocation)
-      assert(!isAddMemInstrWithRelocation(MI) &&
-             "Unexpected NDD instruction with relocation!");
+    assert(!isAddMemInstrWithRelocation(MI) &&
+           "Unexpected NDD instruction with relocation!");
   } else if (Opc == X86::ADD32ri_ND || Opc == X86::ADD64ri32_ND ||
              Opc == X86::ADD32rr_ND || Opc == X86::ADD64rr_ND) {
     // Non-redundant NDD ADD can be compressed to LEA when:
@@ -739,7 +736,6 @@ static bool CompressEVEXImpl(MachineInstr &MI, MachineBasicBlock &MBB,
 }
 
 static bool runOnMF(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "Start X86CompressEVEXPass\n";);
 #ifndef NDEBUG
   // Make sure the tables are sorted.
   static std::atomic<bool> TableChecked(false);
@@ -766,7 +762,6 @@ static bool runOnMF(MachineFunction &MF) {
       MI->eraseFromParent();
     }
   }
-  LLVM_DEBUG(dbgs() << "End X86CompressEVEXPass\n";);
   return Changed;
 }
 

@@ -33,8 +33,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "mccodeemitter"
-
 namespace {
 
 enum PrefixKind { None, REX, REX2, XOP, VEX2, VEX3, EVEX };

@@ -28,12 +28,9 @@
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include <deque>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "winehstate"
 
 namespace {
 const int OverdefinedState = INT_MIN;
@@ -735,10 +732,6 @@ void WinEHStateFnPassImpl::addStateStores(Function &F,
       Worklist.push_back(BB);
       continue;
     }
-    LLVM_DEBUG(dbgs() << "X86WinEHState: " << BB->getName()
-                      << " InitialState=" << InitialState << '\n');
-    LLVM_DEBUG(dbgs() << "X86WinEHState: " << BB->getName()
-                      << " FinalState=" << FinalState << '\n');
     InitialStates.insert({BB, InitialState});
     FinalStates.insert({BB, FinalState});
   }
@@ -783,8 +776,6 @@ void WinEHStateFnPassImpl::addStateStores(Function &F,
       continue;
 
     int PrevState = getPredState(FinalStates, F, ParentBaseState, BB);
-    LLVM_DEBUG(dbgs() << "X86WinEHState: " << BB->getName()
-                      << " PrevState=" << PrevState << '\n');
 
     for (Instruction &I : *BB) {
       auto *Call = dyn_cast<CallBase>(&I);

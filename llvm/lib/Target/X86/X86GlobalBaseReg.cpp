@@ -22,8 +22,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-global-base-reg"
-
 namespace {
 class X86GlobalBaseRegLegacy : public MachineFunctionPass {
 public:

@@ -24,7 +24,6 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/Support/AArch64MemoryHints.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
@@ -3027,9 +3026,6 @@ static bool isBitfieldExtractOpFromAnd(SelectionDAG *CurDAG, SDNode *N,
   // Bail out on large immediates. This happens when no proper
   // combining/constant folding was performed.
   if (!BiggerPattern && (SrlImm <= 0 || SrlImm >= VT.getSizeInBits())) {
-    LLVM_DEBUG(
-        (dbgs() << N
-                << ": Found large shift immediate, this should not happen\n"));
     return false;
   }
 
@@ -3166,9 +3162,6 @@ static bool isBitfieldExtractOpFromShr(SDNode *N, unsigned &Opc, SDValue &Opd0,
   // Missing combines/constant folding may have left us with strange
   // constants.
   if (ShlImm >= VT.getSizeInBits()) {
-    LLVM_DEBUG(
-        (dbgs() << N
-                << ": Found large shift immediate, this should not happen\n"));
     return false;
   }
 
@@ -3641,10 +3634,6 @@ static bool isBitfieldPositioningOpFromAnd(SelectionDAG *CurDAG, SDValue Op,
     //   demands at least 'Width' bits (after dag-combiner). This together with
     //   `any_extend` Op (undefined higher bits) indicates missed combination
     //   when lowering the 'and' IR instruction to an machine IR instruction.
-    LLVM_DEBUG(
-        dbgs()
-        << "Found large Width in bit-field-positioning -- this indicates no "
-           "proper combining / constant folding was performed\n");
     return false;
   }
 
@@ -5145,7 +5134,6 @@ static SDValue getZeroRegister(SelectionDAG &DAG, SDLoc DL, EVT VT) {
 void AArch64DAGToDAGISel::Select(SDNode *Node) {
   // If we have a custom node, we already have selected!
   if (Node->isMachineOpcode()) {
-    LLVM_DEBUG(errs() << "== "; Node->dump(CurDAG); errs() << "\n");
     Node->setNodeId(-1);
     return;
   }
@@ -8308,11 +8296,6 @@ void AArch64DAGToDAGISel::PreprocessISelDAG() {
     }
 
     if (Result) {
-      LLVM_DEBUG(dbgs() << "AArch64 DAG preprocessing replacing:\nOld:    ");
-      LLVM_DEBUG(N.dump(CurDAG));
-      LLVM_DEBUG(dbgs() << "\nNew: ");
-      LLVM_DEBUG(Result.dump(CurDAG));
-      LLVM_DEBUG(dbgs() << "\n");
 
       CurDAG->ReplaceAllUsesOfValueWith(SDValue(&N, 0), Result);
       MadeChange = true;

@@ -24,7 +24,6 @@
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -42,7 +41,6 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/MCInstrDesc.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
@@ -53,9 +51,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-optimize-leas"
-
-STATISTIC(NumSubstLEAs, "Number of LEA instruction substitutions");
-STATISTIC(NumRedundantLEAs, "Number of redundant LEA instructions removed");
 
 /// Returns true if two machine operands are identical and they are not
 /// physical registers.
@@ -520,9 +515,6 @@ bool X86OptimizeLEAsImpl::removeRedundantAddrCalc(MemOpMap &LEAs) {
              "Instruction positioning is broken");
     }
 
-    ++NumSubstLEAs;
-    LLVM_DEBUG(dbgs() << "OptimizeLEAs: Candidate to replace: "; MI.dump(););
-
     // Change instruction operands.
     MI.getOperand(MemOpNo + X86::AddrBaseReg)
         .ChangeToRegister(DefMI->getOperand(0).getReg(), false);
@@ -532,8 +524,6 @@ bool X86OptimizeLEAsImpl::removeRedundantAddrCalc(MemOpMap &LEAs) {
     MI.getOperand(MemOpNo + X86::AddrDisp).ChangeToImmediate(AddrDispShift);
     MI.getOperand(MemOpNo + X86::AddrSegmentReg)
         .ChangeToRegister(X86::NoRegister, false);
-
-    LLVM_DEBUG(dbgs() << "OptimizeLEAs: Replaced by: "; MI.dump(););
 
     Changed = true;
   }
@@ -652,10 +642,6 @@ bool X86OptimizeLEAsImpl::removeRedundantLEAs(MemOpMap &LEAs) {
             Op.setOffset(Op.getOffset() + AddrDispShift);
         }
 
-        ++NumRedundantLEAs;
-        LLVM_DEBUG(dbgs() << "OptimizeLEAs: Remove redundant LEA: ";
-                   Last.dump(););
-
         // By this moment, all of the Last LEA's uses must be replaced. So we
         // can freely remove it.
         assert(MRI->use_empty(LastVReg) &&
@@ -680,9 +666,6 @@ bool X86OptimizeLEAsImpl::runOnMachineFunction(
   bool Changed = false;
 
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().disable_x86_lea_opt)
-    return false;
-
   MRI = &MF.getRegInfo();
   TII = ST.getInstrInfo();
   TRI = ST.getRegisterInfo();

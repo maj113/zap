@@ -25,7 +25,6 @@
 #include "X86InstrInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -35,8 +34,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fixup-inst-tuning"
-
-STATISTIC(NumInstChanges, "Number of instructions changes");
 
 namespace {
 class X86FixupInstTuningImpl {
@@ -143,7 +140,6 @@ bool X86FixupInstTuningImpl::processInstruction(
   auto ProcessVPERMILPDri = [&](unsigned NewOpc) -> bool {
     if (!NewOpcPreferable(NewOpc))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       unsigned MaskImm = MI.getOperand(NumOperands - 1).getImm();
       MI.removeOperand(NumOperands - 1);
@@ -151,7 +147,6 @@ bool X86FixupInstTuningImpl::processInstruction(
       MI.setDesc(TII->get(NewOpc));
       MI.addOperand(MachineOperand::CreateImm(MaskImm));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -162,7 +157,6 @@ bool X86FixupInstTuningImpl::processInstruction(
   auto ProcessVPERMILPSri = [&](unsigned NewOpc) -> bool {
     if (!NewOpcPreferable(NewOpc))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       unsigned MaskImm = MI.getOperand(NumOperands - 1).getImm();
       MI.removeOperand(NumOperands - 1);
@@ -170,7 +164,6 @@ bool X86FixupInstTuningImpl::processInstruction(
       MI.setDesc(TII->get(NewOpc));
       MI.addOperand(MachineOperand::CreateImm(MaskImm));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -183,11 +176,9 @@ bool X86FixupInstTuningImpl::processInstruction(
     if (!ST->hasNoDomainDelayShuffle() ||
         !NewOpcPreferable(NewOpc, /*ReplaceInTie*/ false))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(NewOpc));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -208,12 +199,10 @@ bool X86FixupInstTuningImpl::processInstruction(
   auto ProcessUNPCK = [&](unsigned NewOpc, unsigned MaskImm) -> bool {
     if (!NewOpcPreferable(NewOpc, /*ReplaceInTie*/ false))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(NewOpc));
       MI.addOperand(MachineOperand::CreateImm(MaskImm));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -224,11 +213,9 @@ bool X86FixupInstTuningImpl::processInstruction(
     if (!ST->hasNoDomainDelayShuffle() ||
         !NewOpcPreferable(NewOpc, /*ReplaceInTie*/ false))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(NewOpc));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -260,9 +247,7 @@ bool X86FixupInstTuningImpl::processInstruction(
            "MOVUPS/MOVAPS should be preferred over MOVUPD/MOVAPD");
     if (!ST->hasNoDomainDelayMov() && !MF.getFunction().hasMinSize())
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     MI.setDesc(TII->get(NewOpc));
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -275,7 +260,6 @@ bool X86FixupInstTuningImpl::processInstruction(
       return false;
     Register RHSRegYMM = MI.getOperand(NumOperands - 2).getReg();
     Register RHSRegXMM = TRI->getSubReg(RHSRegYMM, X86::sub_xmm);
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(InsertOpc));
       MI.removeOperand(NumOperands - 1);
@@ -287,7 +271,6 @@ bool X86FixupInstTuningImpl::processInstruction(
       // Add the immediate (1 = insert into high 128-bits).
       MI.addOperand(MachineOperand::CreateImm(1));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -302,13 +285,11 @@ bool X86FixupInstTuningImpl::processInstruction(
     if (MaskW != APIntOps::ScaleBitMask(MaskD, 8, /*MatchAllBits=*/true))
       return false;
     APInt NewMaskD = APInt::getSplat(NumElts, MaskD);
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(MovOpc));
       MI.removeOperand(NumOperands - 1);
       MI.addOperand(MachineOperand::CreateImm(NewMaskD.getZExtValue()));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -318,12 +299,10 @@ bool X86FixupInstTuningImpl::processInstruction(
       return false;
     if (!OptSize && !NewOpcPreferable(MovOpc))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(MovOpc));
       MI.removeOperand(NumOperands - 1);
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -333,13 +312,11 @@ bool X86FixupInstTuningImpl::processInstruction(
       return false;
     if (!NewOpcPreferable(AddOpc, /*ReplaceInTie*/ true))
       return false;
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       MI.setDesc(TII->get(AddOpc));
       MI.removeOperand(NumOperands - 1);
       MI.addOperand(MI.getOperand(NumOperands - 2));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -359,7 +336,6 @@ bool X86FixupInstTuningImpl::processInstruction(
     Register SrcReg = MI.getOperand(1).getReg();
     Register XmmReg = TRI->getSubReg(SrcReg, X86::sub_xmm);
 
-    LLVM_DEBUG(dbgs() << "Replacing: " << MI);
     {
       // Transform: VPERMQ $dst, $src, $0x44
       // Into:      VINSERTI128 $dst, $src, $xmm_src, $1
@@ -373,7 +349,6 @@ bool X86FixupInstTuningImpl::processInstruction(
       // Add the immediate (1 = insert into high 128-bits).
       MI.addOperand(MachineOperand::CreateImm(1));
     }
-    LLVM_DEBUG(dbgs() << "     With: " << MI);
     return true;
   };
 
@@ -727,7 +702,6 @@ bool X86FixupInstTuningImpl::processInstruction(
 }
 
 bool X86FixupInstTuningImpl::runOnMachineFunction(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "Start X86FixupInstTuning\n";);
   bool Changed = false;
   ST = &MF.getSubtarget<X86Subtarget>();
   TII = ST->getInstrInfo();
@@ -737,12 +711,10 @@ bool X86FixupInstTuningImpl::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     for (MachineBasicBlock::iterator I = MBB.begin(); I != MBB.end(); ++I) {
       if (processInstruction(MF, MBB, I)) {
-        ++NumInstChanges;
         Changed = true;
       }
     }
   }
-  LLVM_DEBUG(dbgs() << "End X86FixupInstTuning\n";);
   return Changed;
 }
 

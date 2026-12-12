@@ -19,14 +19,11 @@
 #include "X86InstrFoldTables.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fixup-vector-constants"
-
-STATISTIC(NumInstChanges, "Number of instructions changes");
 
 namespace {
 class X86FixupVectorConstantsImpl {
@@ -783,7 +780,6 @@ bool X86FixupVectorConstantsImpl::processInstruction(MachineFunction &MF,
 }
 
 bool X86FixupVectorConstantsImpl::runOnMachineFunction(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "Start X86FixupVectorConstants\n";);
   bool Changed = false;
   ST = &MF.getSubtarget<X86Subtarget>();
   TII = ST->getInstrInfo();
@@ -792,12 +788,10 @@ bool X86FixupVectorConstantsImpl::runOnMachineFunction(MachineFunction &MF) {
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
       if (processInstruction(MF, MBB, MI)) {
-        ++NumInstChanges;
         Changed = true;
       }
     }
   }
-  LLVM_DEBUG(dbgs() << "End X86FixupVectorConstants\n";);
   return Changed;
 }
 

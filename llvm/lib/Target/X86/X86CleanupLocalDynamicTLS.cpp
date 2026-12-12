@@ -23,8 +23,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-cleanup-local-dynamic-tls"
-
 namespace {
 class X86CleanupLocalDynamicTLSLegacy : public MachineFunctionPass {
 public:

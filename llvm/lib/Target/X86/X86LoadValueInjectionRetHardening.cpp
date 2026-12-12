@@ -20,23 +20,15 @@
 #include "X86.h"
 #include "X86InstrBuilder.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/IR/Function.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
 
 #define PASS_KEY "x86-lvi-ret"
-#define DEBUG_TYPE PASS_KEY
-
-STATISTIC(NumFences, "Number of LFENCEs inserted for LVI mitigation");
-STATISTIC(NumFunctionsConsidered, "Number of functions analyzed");
-STATISTIC(NumFunctionsMitigated, "Number of functions for which mitigations "
-                                 "were deployed");
 
 namespace {
 
@@ -61,9 +53,6 @@ static bool runX86LoadValueInjectionRetHardening(MachineFunction &MF) {
   if (!Subtarget->useLVIControlFlowIntegrity() || !Subtarget->is64Bit())
     return false; // FIXME: support 32-bit
 
-  LLVM_DEBUG(dbgs() << "***** " << X86LVIRetPassName << " : " << MF.getName()
-                    << " *****\n");
-  ++NumFunctionsConsidered;
   const X86RegisterInfo *TRI = Subtarget->getRegisterInfo();
   const X86InstrInfo *TII = Subtarget->getInstrInfo();
 
@@ -95,14 +84,11 @@ static bool runX86LoadValueInjectionRetHardening(MachineFunction &MF) {
             ->addRegisterDead(X86::EFLAGS, TRI);
       }
 
-      ++NumFences;
       Modified = true;
       break;
     }
   }
 
-  if (Modified)
-    ++NumFunctionsMitigated;
   return Modified;
 }
 

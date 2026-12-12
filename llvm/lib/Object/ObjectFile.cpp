@@ -73,14 +73,6 @@ bool ObjectFile::isSectionBitcode(DataRefImpl Sec) const {
 
 bool ObjectFile::isSectionStripped(DataRefImpl Sec) const { return false; }
 
-bool ObjectFile::isBerkeleyText(DataRefImpl Sec) const {
-  return isSectionText(Sec);
-}
-
-bool ObjectFile::isBerkeleyData(DataRefImpl Sec) const {
-  return isSectionData(Sec);
-}
-
 bool ObjectFile::isDebugSection(DataRefImpl Sec) const { return false; }
 
 bool ObjectFile::hasDebugInfo() const {
@@ -108,13 +100,4 @@ Triple ObjectFile::makeTriple() const {
     TheTriple.setObjectFormat(Triple::MachO);
 
   return TheTriple;
-}
-
-bool ObjectFile::isReflectionSectionStrippable(
-    llvm::binaryformat::Swift5ReflectionSectionKind ReflectionSectionKind)
-    const {
-  using llvm::binaryformat::Swift5ReflectionSectionKind;
-  return ReflectionSectionKind == Swift5ReflectionSectionKind::fieldmd ||
-         ReflectionSectionKind == Swift5ReflectionSectionKind::reflstr ||
-         ReflectionSectionKind == Swift5ReflectionSectionKind::assocty;
 }

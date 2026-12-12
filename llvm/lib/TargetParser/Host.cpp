@@ -51,8 +51,6 @@
 #endif
 #endif
 
-#define DEBUG_TYPE "host-detection"
-
 //===----------------------------------------------------------------------===//
 //
 //  Implementations of the CPU detection routines

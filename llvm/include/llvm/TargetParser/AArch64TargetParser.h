@@ -234,8 +234,6 @@ struct ExtensionSet {
         Features.emplace_back(T(StrTab[E.NegTargetFeature]));
     }
   }
-
-  LLVM_ABI void dump() const;
 };
 
 // Name alias.

@@ -17,9 +17,6 @@ llvm_tablegen(X86GenSDNodeInfo.inc -gen-sd-node-info)
 llvm_tablegen(X86GenSubtargetInfo.inc -gen-subtarget)
 llvm_tablegen(X86GenFoldTables.inc -gen-x86-fold-tables -asmwriternum=1)
 
-set(LLVM_TARGET_DEFINITIONS X86Options.td)
-llvm_tablegen(X86Options.inc -gen-opt-parser-defs)
-
 set(LLVM_TARGET_DEFINITIONS MCTargetDesc/X86MCOptions.td)
 llvm_tablegen(X86MCOptions.inc -gen-opt-parser-defs)
 
@@ -37,7 +34,6 @@ set(sources
   X86GlobalBaseReg.cpp
   X86LowerTileCopy.cpp
   X86LowerAMXType.cpp
-  X86LowerAMXIntrinsics.cpp
   X86TileConfig.cpp
   X86FastPreTileConfig.cpp
   X86FastTileConfig.cpp
@@ -69,7 +65,6 @@ set(sources
   X86InstrFoldTables.cpp
   X86InstrInfo.cpp
   X86CompressEVEX.cpp
-  X86LFIRewritePass.cpp
   X86LoadValueInjectionLoadHardening.cpp
   X86LoadValueInjectionRetHardening.cpp
   X86MCInstLower.cpp

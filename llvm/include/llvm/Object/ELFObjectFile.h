@@ -47,12 +47,6 @@ LLVM_ABI EnumStrings<uint8_t, 2> getElfSymbolTypes();
 
 class elf_symbol_iterator;
 
-struct ELFPltEntry {
-  StringRef Section;
-  std::optional<DataRefImpl> Symbol;
-  uint64_t Address;
-};
-
 class LLVM_ABI ELFObjectFileBase : public ObjectFile {
   friend class ELFRelocationRef;
   friend class ELFSectionRef;
@@ -75,8 +69,6 @@ protected:
 public:
   using elf_symbol_iterator_range = iterator_range<elf_symbol_iterator>;
 
-  virtual elf_symbol_iterator_range getDynamicSymbolIterators() const = 0;
-
   /// Returns platform-specific object flags, if any.
   virtual unsigned getPlatformFlags() const = 0;
 
@@ -95,23 +87,6 @@ public:
   virtual uint8_t getEIdentABIVersion() const = 0;
 
   virtual uint8_t getEIdentOSABI() const = 0;
-
-  std::vector<ELFPltEntry> getPltEntries(const MCSubtargetInfo &STI) const;
-
-  /// Returns a vector containing a symbol version for each dynamic symbol.
-  /// Returns an empty vector if version sections do not exist.
-  Expected<std::vector<VersionEntry>> readDynsymVersions() const;
-
-  /// Returns a vector of all BB address maps in the object file. When
-  /// `TextSectionIndex` is specified, only returns the BB address maps
-  /// corresponding to the section with that index. When `PGOAnalyses`is
-  /// specified (PGOAnalyses is not nullptr), the vector is cleared then filled
-  /// with extra PGO data. `PGOAnalyses` will always be the same length as the
-  /// return value when it is requested assuming no error occurs. Upon failure,
-  /// `PGOAnalyses` will be emptied.
-  Expected<std::vector<BBAddrMap>>
-  readBBAddrMap(std::optional<unsigned> TextSectionIndex = std::nullopt,
-                std::vector<PGOAnalysisMap> *PGOAnalyses = nullptr) const;
 
   StringRef getCrelDecodeProblem(SectionRef Sec) const;
 };
@@ -313,8 +288,6 @@ protected:
   bool isSectionData(DataRefImpl Sec) const override;
   bool isSectionBSS(DataRefImpl Sec) const override;
   bool isSectionVirtual(DataRefImpl Sec) const override;
-  bool isBerkeleyText(DataRefImpl Sec) const override;
-  bool isBerkeleyData(DataRefImpl Sec) const override;
   bool isDebugSection(DataRefImpl Sec) const override;
   relocation_iterator section_rel_begin(DataRefImpl Sec) const override;
   relocation_iterator section_rel_end(DataRefImpl Sec) const override;
@@ -436,7 +409,6 @@ public:
   StringRef getFileFormatName() const override;
   Triple::ArchType getArch() const override;
   Triple::OSType getOS() const override;
-  Expected<uint64_t> getStartAddress() const override;
 
   unsigned getPlatformFlags() const override { return EF.getHeader().e_flags; }
 
@@ -449,7 +421,6 @@ public:
                       ELFT::Is64Bits);
   }
 
-  elf_symbol_iterator_range getDynamicSymbolIterators() const override;
 
   bool isRelocatableObject() const override;
 
@@ -904,20 +875,6 @@ bool ELFObjectFile<ELFT>::isSectionVirtual(DataRefImpl Sec) const {
 }
 
 template <class ELFT>
-bool ELFObjectFile<ELFT>::isBerkeleyText(DataRefImpl Sec) const {
-  return getSection(Sec)->sh_flags & ELF::SHF_ALLOC &&
-         (getSection(Sec)->sh_flags & ELF::SHF_EXECINSTR ||
-          !(getSection(Sec)->sh_flags & ELF::SHF_WRITE));
-}
-
-template <class ELFT>
-bool ELFObjectFile<ELFT>::isBerkeleyData(DataRefImpl Sec) const {
-  const Elf_Shdr *EShdr = getSection(Sec);
-  return !isBerkeleyText(Sec) && EShdr->sh_type != ELF::SHT_NOBITS &&
-         EShdr->sh_flags & ELF::SHF_ALLOC;
-}
-
-template <class ELFT>
 bool ELFObjectFile<ELFT>::isDebugSection(DataRefImpl Sec) const {
   Expected<StringRef> SectionNameOrErr = getSectionName(Sec);
   if (!SectionNameOrErr) {
@@ -1240,17 +1197,6 @@ template <class ELFT> Triple::OSType ELFObjectFile<ELFT>::getOS() const {
   default:
     return Triple::UnknownOS;
   }
-}
-
-template <class ELFT>
-Expected<uint64_t> ELFObjectFile<ELFT>::getStartAddress() const {
-  return EF.getHeader().e_entry;
-}
-
-template <class ELFT>
-ELFObjectFileBase::elf_symbol_iterator_range
-ELFObjectFile<ELFT>::getDynamicSymbolIterators() const {
-  return make_range(dynamic_symbol_begin(), dynamic_symbol_end());
 }
 
 template <class ELFT> bool ELFObjectFile<ELFT>::isRelocatableObject() const {

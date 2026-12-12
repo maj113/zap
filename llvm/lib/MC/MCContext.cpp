@@ -53,9 +53,8 @@ static void defaultDiagHandler(const SMDiagnostic &SMD, bool, const SourceMgr &,
 
 MCContext::MCContext(const Triple &TheTriple, const MCAsmInfo &mai,
                      const MCRegisterInfo &mri, const MCSubtargetInfo &msti,
-                     const SourceMgr *mgr, bool DoAutoReset,
-                     StringRef Swift5ReflSegmentName)
-    : Swift5ReflectionSegmentName(Swift5ReflSegmentName), TT(TheTriple),
+                     const SourceMgr *mgr, bool DoAutoReset)
+    : TT(TheTriple),
       SrcMgr(mgr), InlineSrcMgr(nullptr), DiagHandler(defaultDiagHandler),
       MAI(mai), MRI(&mri), MSTI(&msti), Symbols(Allocator),
       InlineAsmUsedLabelNames(Allocator),

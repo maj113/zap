@@ -16,8 +16,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-post-coalescer"
-
 namespace {
 
 /// Expands FORM_TRANSPOSED_REG_TUPLE_{X2|X4}_PSEUDO instructions into copy

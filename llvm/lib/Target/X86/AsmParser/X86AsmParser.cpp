@@ -11,7 +11,6 @@
 #include "MCTargetDesc/X86IntelInstPrinter.h"
 #include "MCTargetDesc/X86MCAsmInfo.h"
 #include "MCTargetDesc/X86MCExpr.h"
-#include "MCTargetDesc/X86MCOptions.h"
 #include "MCTargetDesc/X86MCTargetDesc.h"
 #include "MCTargetDesc/X86TargetStreamer.h"
 #include "TargetInfo/X86TargetInfo.h"
@@ -88,7 +87,6 @@ static const char OpPrecedence[] = {
 };
 
 class X86AsmParser : public MCTargetAsmParser {
-  const X86MCOptions &CLOpts;
   ParseInstructionInfo *InstInfo;
   bool Code16GCC;
   unsigned ForcedDataPrefix = 0;
@@ -1312,11 +1310,6 @@ private:
   bool validateInstruction(MCInst &Inst, const OperandVector &Ops);
   bool processInstruction(MCInst &Inst, const OperandVector &Ops);
 
-  // Load Value Injection (LVI) Mitigations for machine code
-  void emitWarningForSpecialLVIInstruction(SMLoc Loc);
-  void applyLVICFIMitigation(MCInst &Inst, MCStreamer &Out);
-  void applyLVILoadHardeningMitigation(MCInst &Inst, MCStreamer &Out);
-
   /// Wrapper around MCStreamer::emitInstruction(). Possibly adds
   /// instrumentation around Inst.
   void emitInstruction(MCInst &Inst, OperandVector &Operands, MCStreamer &Out);
@@ -1402,7 +1395,6 @@ public:
   X86AsmParser(const MCSubtargetInfo &sti, MCAsmParser &Parser,
                const MCInstrInfo &mii)
       : MCTargetAsmParser(sti, mii),
-        CLOpts(X86_MC::getCLOpts(Parser.getContext().getTargetOptions())),
         InstInfo(nullptr), Code16GCC(false) {
 
     Parser.addAliasForDirective(".word", ".2byte");
@@ -4226,122 +4218,9 @@ bool X86AsmParser::validateInstruction(MCInst &Inst, const OperandVector &Ops) {
   return false;
 }
 
-void X86AsmParser::emitWarningForSpecialLVIInstruction(SMLoc Loc) {
-  Warning(Loc, "Instruction may be vulnerable to LVI and "
-               "requires manual mitigation");
-  Note(SMLoc(), "See https://software.intel.com/"
-                "security-software-guidance/insights/"
-                "deep-dive-load-value-injection#specialinstructions"
-                " for more information");
-}
-
-/// RET instructions and also instructions that indirect calls/jumps from memory
-/// combine a load and a branch within a single instruction. To mitigate these
-/// instructions against LVI, they must be decomposed into separate load and
-/// branch instructions, with an LFENCE in between. For more details, see:
-/// - X86LoadValueInjectionRetHardening.cpp
-/// - X86LoadValueInjectionIndirectThunks.cpp
-/// - https://software.intel.com/security-software-guidance/insights/deep-dive-load-value-injection
-///
-/// Returns `true` if a mitigation was applied or warning was emitted.
-void X86AsmParser::applyLVICFIMitigation(MCInst &Inst, MCStreamer &Out) {
-  // Information on control-flow instructions that require manual mitigation can
-  // be found here:
-  // https://software.intel.com/security-software-guidance/insights/deep-dive-load-value-injection#specialinstructions
-  switch (Inst.getOpcode()) {
-  case X86::RET16:
-  case X86::RET32:
-  case X86::RET64:
-  case X86::RETI16:
-  case X86::RETI32:
-  case X86::RETI64: {
-    MCInst ShlInst, FenceInst;
-    bool Parse32 = is32BitMode() || Code16GCC;
-    MCRegister Basereg =
-        is64BitMode() ? X86::RSP : (Parse32 ? X86::ESP : X86::SP);
-    const MCExpr *Disp = MCConstantExpr::create(0, getContext());
-    auto ShlMemOp = X86Operand::CreateMem(getPointerWidth(), /*SegReg=*/0, Disp,
-                                          /*BaseReg=*/Basereg, /*IndexReg=*/0,
-                                          /*Scale=*/1, SMLoc{}, SMLoc{}, 0);
-    ShlInst.setOpcode(X86::SHL64mi);
-    ShlMemOp->addMemOperands(ShlInst, 5);
-    ShlInst.addOperand(MCOperand::createImm(0));
-    FenceInst.setOpcode(X86::LFENCE);
-    Out.emitInstruction(ShlInst, getSTI());
-    Out.emitInstruction(FenceInst, getSTI());
-    return;
-  }
-  case X86::JMP16m:
-  case X86::JMP32m:
-  case X86::JMP64m:
-  case X86::CALL16m:
-  case X86::CALL32m:
-  case X86::CALL64m:
-    emitWarningForSpecialLVIInstruction(Inst.getLoc());
-    return;
-  }
-}
-
-/// To mitigate LVI, every instruction that performs a load can be followed by
-/// an LFENCE instruction to squash any potential mis-speculation. There are
-/// some instructions that require additional considerations, and may requre
-/// manual mitigation. For more details, see:
-/// https://software.intel.com/security-software-guidance/insights/deep-dive-load-value-injection
-///
-/// Returns `true` if a mitigation was applied or warning was emitted.
-void X86AsmParser::applyLVILoadHardeningMitigation(MCInst &Inst,
-                                                   MCStreamer &Out) {
-  auto Opcode = Inst.getOpcode();
-  auto Flags = Inst.getFlags();
-  if ((Flags & X86::IP_HAS_REPEAT) || (Flags & X86::IP_HAS_REPEAT_NE)) {
-    // Information on REP string instructions that require manual mitigation can
-    // be found here:
-    // https://software.intel.com/security-software-guidance/insights/deep-dive-load-value-injection#specialinstructions
-    switch (Opcode) {
-    case X86::CMPSB:
-    case X86::CMPSW:
-    case X86::CMPSL:
-    case X86::CMPSQ:
-    case X86::SCASB:
-    case X86::SCASW:
-    case X86::SCASL:
-    case X86::SCASQ:
-      emitWarningForSpecialLVIInstruction(Inst.getLoc());
-      return;
-    }
-  } else if (Opcode == X86::REP_PREFIX || Opcode == X86::REPNE_PREFIX) {
-    // If a REP instruction is found on its own line, it may or may not be
-    // followed by a vulnerable instruction. Emit a warning just in case.
-    emitWarningForSpecialLVIInstruction(Inst.getLoc());
-    return;
-  }
-
-  const MCInstrDesc &MCID = MII.get(Inst.getOpcode());
-
-  // Can't mitigate after terminators or calls. A control flow change may have
-  // already occurred.
-  if (MCID.isTerminator() || MCID.isCall())
-    return;
-
-  // LFENCE has the mayLoad property, don't double fence.
-  if (MCID.mayLoad() && Inst.getOpcode() != X86::LFENCE) {
-    MCInst FenceInst;
-    FenceInst.setOpcode(X86::LFENCE);
-    Out.emitInstruction(FenceInst, getSTI());
-  }
-}
-
 void X86AsmParser::emitInstruction(MCInst &Inst, OperandVector &Operands,
                                    MCStreamer &Out) {
-  if (CLOpts.experimental_lvi_inline_asm_hardening &&
-      getSTI().hasFeature(X86::FeatureLVIControlFlowIntegrity))
-    applyLVICFIMitigation(Inst, Out);
-
   Out.emitInstruction(Inst, getSTI());
-
-  if (CLOpts.experimental_lvi_inline_asm_hardening &&
-      getSTI().hasFeature(X86::FeatureLVILoadHardening))
-    applyLVILoadHardeningMitigation(Inst, Out);
 }
 
 static unsigned getPrefixes(OperandVector &Operands) {

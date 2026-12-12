@@ -43,9 +43,7 @@ class MCAsmParser;
 class MCCodeEmitter;
 class MCContext;
 class MCInstPrinter;
-class MCInstrAnalysis;
 class MCInstrInfo;
-class MCLFIRewriter;
 class MCObjectWriter;
 class MCRegisterInfo;
 class MCStreamer;
@@ -114,7 +112,6 @@ public:
                                                          bool PIC,
                                                          bool LargeCodeModel);
   using MCInstrInfoCtorFnTy = MCInstrInfo *(*)();
-  using MCInstrAnalysisCtorFnTy = MCInstrAnalysis *(*)(const MCInstrInfo *Info);
   using MCRegInfoCtorFnTy = MCRegisterInfo *(*)(const Triple &TT);
   using MCSubtargetInfoCtorFnTy = MCSubtargetInfo *(*)(const Triple &TT,
                                                        StringRef CPU,
@@ -166,10 +163,6 @@ public:
            std::unique_ptr<MCAsmBackend> TAB);
   using ObjectTargetStreamerCtorTy =
       MCTargetStreamer *(*)(MCStreamer &S, const MCSubtargetInfo &STI);
-  using MCLFIRewriterCtorTy =
-      MCLFIRewriter *(*)(MCContext & Ctx,
-                         std::unique_ptr<MCRegisterInfo> &&RegInfo,
-                         std::unique_ptr<MCInstrInfo> &&InstInfo);
 
 private:
   /// Next - The next registered target in the linked list, maintained by the
@@ -202,10 +195,6 @@ private:
   /// MCInstrInfoCtorFn - Constructor function for this target's MCInstrInfo,
   /// if registered.
   MCInstrInfoCtorFnTy MCInstrInfoCtorFn;
-
-  /// MCInstrAnalysisCtorFn - Constructor function for this target's
-  /// MCInstrAnalysis, if registered.
-  MCInstrAnalysisCtorFnTy MCInstrAnalysisCtorFn;
 
   /// MCRegInfoCtorFn - Constructor function for this target's MCRegisterInfo,
   /// if registered.
@@ -259,10 +248,6 @@ private:
   /// Construction function for this target's obj TargetStreamer, if
   /// registered (default = nullptr).
   ObjectTargetStreamerCtorTy ObjectTargetStreamerCtorFn = nullptr;
-
-  // MCLFIRewriterCtorFn - Construction function for this target's
-  // MCLFIRewriter, if registered (default = nullptr).
-  MCLFIRewriterCtorTy MCLFIRewriterCtorFn = nullptr;
 
 public:
   Target() = default;
@@ -335,14 +320,6 @@ public:
     if (!MCInstrInfoCtorFn)
       return nullptr;
     return MCInstrInfoCtorFn();
-  }
-
-  /// createMCInstrAnalysis - Create a MCInstrAnalysis implementation.
-  ///
-  MCInstrAnalysis *createMCInstrAnalysis(const MCInstrInfo *Info) const {
-    if (!MCInstrAnalysisCtorFn)
-      return nullptr;
-    return MCInstrAnalysisCtorFn(Info);
   }
 
   /// Create a MCRegisterInfo implementation.
@@ -471,14 +448,6 @@ public:
     if (NullTargetStreamerCtorFn)
       return NullTargetStreamerCtorFn(S);
     reportFatalUsageError("target did not implement null MCTargetStreamer");
-  }
-
-  MCLFIRewriter *
-  createMCLFIRewriter(MCContext &Ctx, std::unique_ptr<MCRegisterInfo> &&RegInfo,
-                      std::unique_ptr<MCInstrInfo> &&InstInfo) const {
-    if (MCLFIRewriterCtorFn)
-      return MCLFIRewriterCtorFn(Ctx, std::move(RegInfo), std::move(InstInfo));
-    return nullptr;
   }
 
   /// isValidFeatureListFormat - check that FeatureString
@@ -643,13 +612,6 @@ struct TargetRegistry {
     T.MCInstrInfoCtorFn = Fn;
   }
 
-  /// RegisterMCInstrAnalysis - Register a MCInstrAnalysis implementation for
-  /// the given target.
-  static void RegisterMCInstrAnalysis(Target &T,
-                                      Target::MCInstrAnalysisCtorFnTy Fn) {
-    T.MCInstrAnalysisCtorFn = Fn;
-  }
-
   /// RegisterMCRegInfo - Register a MCRegisterInfo implementation for the
   /// given target.
   ///
@@ -787,10 +749,6 @@ struct TargetRegistry {
     T.ObjectTargetStreamerCtorFn = Fn;
   }
 
-  static void RegisterMCLFIRewriter(Target &T, Target::MCLFIRewriterCtorTy Fn) {
-    T.MCLFIRewriterCtorFn = Fn;
-  }
-
   /// @}
 };
 
@@ -917,39 +875,6 @@ private:
 struct RegisterMCInstrInfoFn {
   RegisterMCInstrInfoFn(Target &T, Target::MCInstrInfoCtorFnTy Fn) {
     TargetRegistry::RegisterMCInstrInfo(T, Fn);
-  }
-};
-
-/// RegisterMCInstrAnalysis - Helper template for registering a target
-/// instruction analyzer implementation.  This invokes the static "Create"
-/// method on the class to actually do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCInstrAnalysis<FooMCInstrAnalysis> X(TheFooTarget);
-/// }
-template <class MCInstrAnalysisImpl> struct RegisterMCInstrAnalysis {
-  RegisterMCInstrAnalysis(Target &T) {
-    TargetRegistry::RegisterMCInstrAnalysis(T, &Allocator);
-  }
-
-private:
-  static MCInstrAnalysis *Allocator(const MCInstrInfo *Info) {
-    return new MCInstrAnalysisImpl(Info);
-  }
-};
-
-/// RegisterMCInstrAnalysisFn - Helper template for registering a target
-/// instruction analyzer implementation.  This invokes the specified function
-/// to do the construction.  Usage:
-///
-/// extern "C" void LLVMInitializeFooTarget() {
-///   extern Target TheFooTarget;
-///   RegisterMCInstrAnalysisFn X(TheFooTarget, TheFunction);
-/// }
-struct RegisterMCInstrAnalysisFn {
-  RegisterMCInstrAnalysisFn(Target &T, Target::MCInstrAnalysisCtorFnTy Fn) {
-    TargetRegistry::RegisterMCInstrAnalysis(T, Fn);
   }
 };
 
