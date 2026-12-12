@@ -517,8 +517,8 @@ private:
 
   unsigned getPointerSizeInBytes();
 
-  void discoverJumpTableBranches(const MachineFunction *MF, bool isThumb);
-  void collectDebugInfoForJumpTables(const MachineFunction *MF, bool isThumb);
+  void discoverJumpTableBranches(const MachineFunction *MF);
+  void collectDebugInfoForJumpTables(const MachineFunction *MF);
   void emitDebugInfoForJumpTables(const FunctionInfo &FI);
 
 protected:

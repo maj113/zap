@@ -251,14 +251,6 @@ public:
     return SupportDebugThreadLocalLocation;
   }
 
-  /// Returns the register used as static base in RWPI variants.
-  virtual MCRegister getStaticBase() const { return MCRegister::NoRegister; }
-
-  /// Get the target specific RWPI relocation.
-  virtual const MCExpr *getIndirectSymViaRWPI(const MCSymbol *Sym) const {
-    return nullptr;
-  }
-
   /// Get the target specific PC relative GOT entry relocation
   virtual const MCExpr *getIndirectSymViaGOTPCRel(const GlobalValue *GV,
                                                   const MCSymbol *Sym,

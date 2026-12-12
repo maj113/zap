@@ -2037,10 +2037,7 @@ void AsmPrinter::emitFunctionBody() {
 
   bool EmitFunctionSize = MAI.hasDotTypeDotSizeDirective();
 
-  // SPIR-V supports label instructions only inside a block, not after the
-  // function body.
-  if (TT.getObjectFormat() != Triple::SPIRV &&
-      (EmitFunctionSize || needFuncLabels(*MF, *this) || CurrentFnEnd)) {
+  if (EmitFunctionSize || needFuncLabels(*MF, *this) || CurrentFnEnd) {
     // Create a symbol for the end of function, if not already pre-created
     // (e.g. for .prefalign directive).
     if (!CurrentFnEnd)

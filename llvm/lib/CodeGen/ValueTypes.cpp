@@ -162,13 +162,6 @@ TypeSize EVT::getExtendedSizeInBits() const {
 void EVT::print(raw_ostream &OS) const {
   switch (V.SimpleTy) {
   default:
-    if (isRISCVVectorTuple()) {
-      unsigned Sz = getSizeInBits().getKnownMinValue();
-      unsigned NF = getRISCVVectorTupleNumFields();
-      unsigned MinNumElts = Sz / (NF * 8);
-      OS << "riscv_nxv" << MinNumElts << "i8x" << NF;
-      return;
-    }
     if (isVector()) {
       OS << (isScalableVector() ? "nxv" : "v")
          << getVectorElementCount().getKnownMinValue()
@@ -218,26 +211,8 @@ void EVT::print(raw_ostream &OS) const {
   case MVT::Untyped:
     OS << "Untyped";
     return;
-  case MVT::funcref:
-    OS << "funcref";
-    return;
-  case MVT::exnref:
-    OS << "exnref";
-    return;
-  case MVT::externref:
-    OS << "externref";
-    return;
   case MVT::aarch64svcount:
     OS << "aarch64svcount";
-    return;
-  case MVT::spirvbuiltin:
-    OS << "spirvbuiltin";
-    return;
-  case MVT::amdgpuBufferFatPointer:
-    OS << "amdgpuBufferFatPointer";
-    return;
-  case MVT::amdgpuBufferStridedPointer:
-    OS << "amdgpuBufferStridedPointer";
     return;
   case MVT::aarch64mfp8:
     OS << "aarch64mfp8";
@@ -269,10 +244,6 @@ Type *EVT::getTypeForEVT(LLVMContext &Context) const {
     return FixedVectorType::get(IntegerType::get(Context, 8), 1);
   case MVT::x86amx:  return Type::getX86_AMXTy(Context);
   case MVT::i64x8:   return IntegerType::get(Context, 512);
-  case MVT::amdgpuBufferFatPointer:  return IntegerType::get(Context, 160);
-  case MVT::amdgpuBufferStridedPointer:  return IntegerType::get(Context, 192);
-  case MVT::externref: return Type::getWasm_ExternrefTy(Context);
-  case MVT::funcref: return Type::getWasm_FuncrefTy(Context);
   case MVT::Metadata: return Type::getMetadataTy(Context);
 #define GET_VT_EVT(Ty, EVT) case MVT::Ty: return EVT;
 #include "llvm/CodeGen/GenVT.inc"
@@ -308,16 +279,6 @@ MVT MVT::getVT(Type *Ty, bool HandleUnknown){
     TargetExtType *TargetExtTy = cast<TargetExtType>(Ty);
     if (TargetExtTy->getName() == "aarch64.svcount")
       return MVT(MVT::aarch64svcount);
-    else if (TargetExtTy->getName().starts_with("spirv."))
-      return MVT(MVT::spirvbuiltin);
-    if (TargetExtTy->getName() == "riscv.vector.tuple") {
-      unsigned Sz = cast<ScalableVectorType>(TargetExtTy->getTypeParameter(0))
-                        ->getMinNumElements() *
-                    8;
-      unsigned NF = TargetExtTy->getIntParameter(0);
-
-      return MVT::getRISCVVectorTupleVT(Sz * NF, NF);
-    }
     if (HandleUnknown)
       return MVT(MVT::Other);
     llvm_unreachable("Unknown target ext type!");

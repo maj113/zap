@@ -599,21 +599,6 @@ bool llvm::canDescribeGlobalAddressInDebugInfo(const GlobalValue *GV,
   if (getDwarfVersion(MF) < 4)
     return false;
 
-  // On some targets a global does not live at its symbol's address; a base
-  // known only at run time has to be added to it. DwarfCompileUnit builds
-  // those addends for global variables, but they need a relocation, which a
-  // location list cannot carry, so a local pointing at such a global has to
-  // keep being described by whatever register holds the computed address.
-  if (TM.getRelocationModel() == Reloc::RWPI ||
-      TM.getRelocationModel() == Reloc::ROPI_RWPI) {
-    // Only writable globals are addressed relative to the static base;
-    // read-only ones keep an absolute address. An alias may name either, so
-    // give up rather than chase it.
-    const auto *GO = dyn_cast<GlobalObject>(GV);
-    if (!GO || !TM.getObjFileLowering()->getKindForGlobal(GO, TM).isReadOnly())
-      return false;
-  }
-
   return true;
 }
 

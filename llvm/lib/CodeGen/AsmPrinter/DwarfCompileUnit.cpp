@@ -311,26 +311,6 @@ void DwarfCompileUnit::addLocationAttribute(
                   DD->useGNUTLSOpcode() ? dwarf::DW_OP_GNU_push_tls_address
                                         : dwarf::DW_OP_form_tls_address);
         }
-      } else if ((Asm->TM.getRelocationModel() == Reloc::RWPI ||
-                  Asm->TM.getRelocationModel() == Reloc::ROPI_RWPI) &&
-                 !Asm->getObjFileLowering()
-                      .getKindForGlobal(Global, Asm->TM)
-                      .isReadOnly()) {
-        auto FormAndOp = GetPointerSizedFormAndOp();
-        // Constant
-        addUInt(*Loc, dwarf::DW_FORM_data1, FormAndOp.Op);
-        // Relocation offset
-        addExpr(*Loc, FormAndOp.Form,
-                Asm->getObjFileLowering().getIndirectSymViaRWPI(Sym));
-        // Base register
-        Register BaseReg = Asm->getObjFileLowering().getStaticBase();
-        unsigned DwarfBaseReg =
-            Asm->TM.getMCRegisterInfo().getDwarfRegNum(BaseReg, false);
-        addUInt(*Loc, dwarf::DW_FORM_data1, dwarf::DW_OP_breg0 + DwarfBaseReg);
-        // Offset from base register
-        addSInt(*Loc, dwarf::DW_FORM_sdata, 0);
-        // Operation
-        addUInt(*Loc, dwarf::DW_FORM_data1, dwarf::DW_OP_plus);
       } else {
         DD->addArangeLabel(SymbolCU(this, Sym));
         addOpAddress(*Loc, Sym);

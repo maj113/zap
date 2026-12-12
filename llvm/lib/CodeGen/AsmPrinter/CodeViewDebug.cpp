@@ -1599,9 +1599,7 @@ void CodeViewDebug::beginFunctionImpl(const MachineFunction *MF) {
   }
 
   // Mark branches that may potentially be using jump tables with labels.
-  bool isThumb = MMI->getModule()->getTargetTriple().getArch() ==
-                 llvm::Triple::ArchType::thumb;
-  discoverJumpTableBranches(MF, isThumb);
+  discoverJumpTableBranches(MF);
 }
 
 static bool shouldEmitUdt(const DIType *T) {
@@ -3116,9 +3114,7 @@ void CodeViewDebug::endFunctionImpl(const MachineFunction *MF) {
     }
   }
 
-  bool isThumb = MMI->getModule()->getTargetTriple().getArch() ==
-                 llvm::Triple::ArchType::thumb;
-  collectDebugInfoForJumpTables(MF, isThumb);
+  collectDebugInfoForJumpTables(MF);
 
   CurFn->Annotations = MF->getCodeViewAnnotations();
 
@@ -3484,7 +3480,7 @@ void CodeViewDebug::emitDebugInfoForGlobal(const CVGlobalVariable &CVGV) {
 }
 
 void forEachJumpTableBranch(
-    const MachineFunction *MF, bool isThumb,
+    const MachineFunction *MF,
     const std::function<void(const MachineJumpTableInfo &, const MachineInstr &,
                              int64_t)> &Callback) {
   auto JTI = MF->getJumpTableInfo();
@@ -3496,36 +3492,17 @@ void forEachJumpTableBranch(
       // Search for indirect branches...
       const auto LastMI = MBB.getFirstTerminator();
       if (LastMI != MBB.end() && LastMI->isIndirectBranch()) {
-        if (isThumb) {
-          // ... that directly use jump table operands.
-          // NOTE: ARM uses pattern matching to lower its BR_JT SDNode to
-          // machine instructions, hence inserting a JUMP_TABLE_DEBUG_INFO node
-          // interferes with this process *but* the resulting pseudo-instruction
-          // uses a Jump Table operand, so extract the jump table index directly
-          // from that.
-          for (const auto &MO : LastMI->operands()) {
-            if (MO.isJTI()) {
-              unsigned Index = MO.getIndex();
+        // ... that have jump table debug info.
+        // NOTE: The debug info is inserted as a JUMP_TABLE_DEBUG_INFO node
+        // when lowering the BR_JT SDNode to an indirect branch.
+        for (auto I = MBB.instr_rbegin(), E = MBB.instr_rend(); I != E; ++I) {
+          if (I->isJumpTableDebugInfo()) {
+            unsigned Index = I->getOperand(0).getImm();
 #ifndef NDEBUG
-              UsedJTs.set(Index);
+            UsedJTs.set(Index);
 #endif
-              Callback(*JTI, *LastMI, Index);
-              break;
-            }
-          }
-        } else {
-          // ... that have jump table debug info.
-          // NOTE: The debug info is inserted as a JUMP_TABLE_DEBUG_INFO node
-          // when lowering the BR_JT SDNode to an indirect branch.
-          for (auto I = MBB.instr_rbegin(), E = MBB.instr_rend(); I != E; ++I) {
-            if (I->isJumpTableDebugInfo()) {
-              unsigned Index = I->getOperand(0).getImm();
-#ifndef NDEBUG
-              UsedJTs.set(Index);
-#endif
-              Callback(*JTI, *LastMI, Index);
-              break;
-            }
+            Callback(*JTI, *LastMI, Index);
+            break;
           }
         }
       }
@@ -3537,18 +3514,16 @@ void forEachJumpTableBranch(
   }
 }
 
-void CodeViewDebug::discoverJumpTableBranches(const MachineFunction *MF,
-                                              bool isThumb) {
+void CodeViewDebug::discoverJumpTableBranches(const MachineFunction *MF) {
   forEachJumpTableBranch(
-      MF, isThumb,
+      MF,
       [this](const MachineJumpTableInfo &, const MachineInstr &BranchMI,
              int64_t) { requestLabelBeforeInsn(&BranchMI); });
 }
 
-void CodeViewDebug::collectDebugInfoForJumpTables(const MachineFunction *MF,
-                                                  bool isThumb) {
+void CodeViewDebug::collectDebugInfoForJumpTables(const MachineFunction *MF) {
   forEachJumpTableBranch(
-      MF, isThumb,
+      MF,
       [this, MF](const MachineJumpTableInfo &JTI, const MachineInstr &BranchMI,
                  int64_t JumpTableIndex) {
         // For label-difference jump tables, find the base expression.
