@@ -61,7 +61,6 @@ enum ActionType {
   GenClangTypeNodes,
   GenClangTypeReader,
   GenClangTypeWriter,
-  GenClangOpcodes,
   GenClangCommentHTMLTags,
   GenClangCommentHTMLTagsProperties,
   GenClangCommentHTMLNamedCharacterReferences,
@@ -185,8 +184,6 @@ cl::opt<ActionType> Action(
                    "Generate Clang AbstractTypeReader class"),
         clEnumValN(GenClangTypeWriter, "gen-clang-type-writer",
                    "Generate Clang AbstractTypeWriter class"),
-        clEnumValN(GenClangOpcodes, "gen-clang-opcodes",
-                   "Generate Clang constexpr interpreter opcodes"),
         clEnumValN(GenClangCommentHTMLTags, "gen-clang-comment-html-tags",
                    "Generate efficient matchers for HTML tag "
                    "names that are used in documentation comments"),
@@ -379,9 +376,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenClangBasicWriter:
     EmitClangBasicWriter(Records, OS);
-    break;
-  case GenClangOpcodes:
-    EmitClangOpcodes(Records, OS);
     break;
   case GenClangCommentHTMLTags:
     EmitClangCommentHTMLTags(Records, OS);

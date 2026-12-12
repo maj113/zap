@@ -1,4 +1,4 @@
-//===--- State.h - State chain for the VM and AST Walker --------*- C++ -*-===//
+//===--- ExprConstantState.h - Constant evaluator state -------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,12 +6,12 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Defines the base class of the interpreter and evaluator state.
+// Defines the state and stack frame base classes of the constant evaluator.
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef LLVM_CLANG_AST_INTERP_STATE_H
-#define LLVM_CLANG_AST_INTERP_STATE_H
+#ifndef LLVM_CLANG_LIB_AST_EXPRCONSTANTSTATE_H
+#define LLVM_CLANG_LIB_AST_EXPRCONSTANTSTATE_H
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTDiagnostic.h"
@@ -74,10 +74,25 @@ enum class EvaluationMode {
 };
 
 namespace interp {
-class Frame;
-class SourceInfo;
+/// Base class for stack frames, used by the constant evaluator.
+class Frame {
+public:
+  virtual ~Frame() = default;
 
-/// Interface for the VM to interact with the AST walker's context.
+  /// Generates a human-readable description of the call site.
+  virtual void describe(llvm::raw_ostream &OS) const = 0;
+
+  /// Returns a pointer to the caller frame.
+  virtual Frame *getCaller() const = 0;
+
+  /// Returns the location of the call site.
+  virtual SourceRange getCallRange() const = 0;
+
+  /// Returns the called function's declaration.
+  virtual const FunctionDecl *getCallee() const = 0;
+};
+
+/// The diagnostic and evaluation-mode state of the constant evaluator.
 class State {
 public:
   State(ASTContext &ASTCtx, SemaProxy *SProxy, Expr::EvalStatus &EvalStatus)
@@ -141,11 +156,6 @@ public:
          diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
          unsigned ExtraNotes = 0);
 
-  OptionalDiagnostic
-  FFDiag(SourceInfo SI,
-         diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
-         unsigned ExtraNotes = 0);
-
   /// Diagnose that the evaluation does not produce a C++11 core constant
   /// expression.
   ///
@@ -161,14 +171,9 @@ public:
           diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
           unsigned ExtraNotes = 0);
 
-  OptionalDiagnostic
-  CCEDiag(SourceInfo SI,
-          diag::kind DiagId = diag::note_invalid_subexpr_in_const_expr,
-          unsigned ExtraNotes = 0);
 
   /// Add a note to a prior diagnostic.
   OptionalDiagnostic Note(SourceLocation Loc, diag::kind DiagId);
-  OptionalDiagnostic Note(SourceInfo Loc, diag::kind DiagId);
 
   /// Directly reports a diagnostic message.
   DiagnosticBuilder report(SourceLocation Loc, diag::kind DiagId);

@@ -32,10 +32,7 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ByteCode/Context.h"
-#include "ByteCode/EvalSettings.h"
-#include "ByteCode/Frame.h"
-#include "ByteCode/State.h"
+#include "ExprConstantState.h"
 #include "ExprConstShared.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTContext.h"
@@ -21653,7 +21650,6 @@ static bool EvaluateInPlace(APValue &Result, EvalInfo &Info, const LValue &This,
 /// lvalue-to-rvalue cast if it is an lvalue.
 static bool EvaluateAsRValue(EvalInfo &Info, const Expr *E, APValue &Result) {
   assert(!E->isValueDependent());
-  assert(!Info.Ctx.getLangOpts().EnableNewConstInterp);
 
   if (E->getType().isNull())
     return false;
@@ -21791,13 +21787,6 @@ static bool doEvaluateAsRValue(const Expr *E, Expr::EvalResult &Result,
   if (FastEvaluateAsRValue(E, Result.Val, Ctx, IsConst))
     return IsConst;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  SProxy);
-    Settings.InConstantContext = InConstantContext;
-    return Ctx.getInterpContext().evaluateAsRValue(Settings, E, Result.Val);
-  }
-
   EvalInfo Info(Ctx, SProxy, Result, EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = InConstantContext;
   return ::EvaluateAsRValue(E, Result, Ctx, Info);
@@ -21843,19 +21832,6 @@ bool Expr::EvaluateAsInt(EvalResult &Result, const ASTContext &Ctx,
   if (FastEvaluateAsRValue(this, Result.Val, Ctx, IsConst))
     return IsConst;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result.Val))
-      return false;
-
-    if (!Result.Val.isInt() ||
-        hasUnacceptableSideEffect(Result, AllowSideEffects))
-      return false;
-    return true;
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = InConstantContext;
@@ -21869,21 +21845,6 @@ bool Expr::EvaluateAsFixedPoint(EvalResult &Result, const ASTContext &Ctx,
          "Expression evaluator can't be called on a dependent expression.");
   if (!getType()->isFixedPointType())
     return false;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result.Val))
-      return false;
-
-    if (!Result.Val.isFixedPoint() ||
-        hasUnacceptableSideEffect(Result, AllowSideEffects))
-      return false;
-
-    return true;
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result,
                 EvaluationMode::IgnoreSideEffects);
@@ -21914,13 +21875,6 @@ bool Expr::EvaluateAsLValue(EvalResult &Result, const ASTContext &Ctx,
                             bool InConstantContext) const {
   assert(!isValueDependent() &&
          "Expression evaluator can't be called on a dependent expression.");
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Result,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = InConstantContext;
-    return Ctx.getInterpContext().evaluate(Settings, this, Result.Val);
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Result, EvaluationMode::ConstantFold);
   Info.InConstantContext = InConstantContext;
@@ -21977,13 +21931,6 @@ static bool doEvaluateConstantExpr(Expr::EvalResult &Result,
   EvaluationMode EM = Kind == ConstantExprKind::Initializer
                           ? EvaluationMode::IgnoreSideEffects
                           : EvaluationMode::ConstantExpression;
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EM, Result, SProxy, Kind);
-    Settings.InConstantContext = true;
-    return Ctx.getInterpContext().evaluate(Settings, E, Result.Val) &&
-           !Result.HasSideEffects;
-  }
-
   EvalInfo Info(Ctx, SProxy, Result, EM);
   Info.InConstantContext = true;
 
@@ -22059,13 +22006,6 @@ static bool doEvaluateInitializer(const ASTContext &Ctx, SemaProxy *SProxy,
        (Ctx.getLangOpts().CPlusPlus || Ctx.getLangOpts().C23))
           ? EvaluationMode::ConstantExpression
           : EvaluationMode::ConstantFold;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvalMode, EStatus, SProxy);
-    Settings.InConstantContext = IsConstantInitialization;
-    return Ctx.getInterpContext().evaluateAsInitializer(Settings, VD, E,
-                                                        EStatus.Val);
-  }
 
   SourceLocation DeclLoc = VD->getLocation();
   QualType DeclTy = VD->getType();
@@ -22151,19 +22091,6 @@ static bool doEvaluateDestruction(const VarDecl *VD, SemaProxy *SProxy,
   else if (!handleDefaultInitValue(VarTy, DestroyedValue))
     return false;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(IsConstantDestruction
-                                      ? EvaluationMode::ConstantExpression
-                                      : EvaluationMode::ConstantFold,
-                                  EStatus, SProxy);
-    Settings.InConstantContext = IsConstantDestruction;
-    if (!Ctx.getInterpContext().evaluateDestruction(Settings, VD,
-                                                    std::move(DestroyedValue)))
-      return false;
-    VD->ensureEvaluatedStmt()->HasConstantDestruction = true;
-    return true;
-  }
-
   if (!EvaluateDestruction(Ctx, SProxy, VD, std::move(DestroyedValue), VarTy,
                            VD->getLocation(), EStatus, IsConstantDestruction) ||
       EStatus.HasSideEffects)
@@ -22216,18 +22143,6 @@ APSInt Expr::EvaluateKnownConstInt(const ASTContext &Ctx) const {
     return EVResult.Val.getInt();
   }
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    [[maybe_unused]] bool Result =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    assert(Result && "Could not evaluate expression");
-    assert(EVResult.Val.isInt() && "Expression did not evaluate to integer");
-
-    return EVResult.Val.getInt();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = true;
@@ -22255,19 +22170,6 @@ APSInt Expr::EvaluateKnownConstIntCheckOverflow(
     return EVResult.Val.getInt();
   }
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingForUndefinedBehavior = true;
-    [[maybe_unused]] bool Result =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    assert(Result && "Could not evaluate expression");
-    assert(EVResult.Val.isInt() && "Expression did not evaluate to integer");
-
-    return EVResult.Val.getInt();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
   Info.InConstantContext = true;
@@ -22289,14 +22191,6 @@ void Expr::EvaluateForOverflow(const ASTContext &Ctx) const {
   EvalResult EVResult;
   if (FastEvaluateAsRValue(this, EVResult.Val, Ctx, IsConst))
     return;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.CheckingForUndefinedBehavior = true;
-    (void)Ctx.getInterpContext().evaluateAsRValue(Settings, this, EVResult.Val);
-    return;
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, EVResult,
                 EvaluationMode::IgnoreSideEffects);
@@ -22351,16 +22245,6 @@ static ICEDiag Worst(ICEDiag A, ICEDiag B) { return A.Kind >= B.Kind ? A : B; }
 
 static ICEDiag CheckEvalInICE(const Expr* E, const ASTContext &Ctx) {
   Expr::EvalResult EVResult;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, EVResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, E, EVResult.Val) ||
-        EVResult.HasSideEffects || !EVResult.Val.isInt())
-      return ICEDiag(IK_NotICE, E->getBeginLoc());
-    return NoDiag();
-  }
 
   Expr::EvalStatus Status;
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
@@ -22868,16 +22752,6 @@ Expr::getIntegerConstantExpr(const ASTContext &Ctx,
   // value.
   EvalResult ExprResult;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::IgnoreSideEffects, ExprResult,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (!Ctx.getInterpContext().evaluateAsRValue(Settings, this,
-                                                 ExprResult.Val))
-      llvm_unreachable("ICE cannot be evaluated!");
-    return ExprResult.Val.getInt();
-  }
-
   Expr::EvalStatus Status;
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::IgnoreSideEffects);
@@ -22914,21 +22788,14 @@ bool Expr::isCXX11ConstantExpr(const ASTContext &Ctx, APValue &Result,
   SmallVector<PartialDiagnosticAt> MSRelaxedDiag;
   Status.ExtendedDiag = AllowRelaxedEval ? &MSRelaxedDiag : nullptr;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  /*SProxy=*/nullptr);
-    IsConstExpr =
-        Ctx.getInterpContext().evaluateAsRValue(Settings, this, Result);
-  } else {
-    // Build evaluation settings.
-    EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
-                  EvaluationMode::ConstantExpression);
-    IsConstExpr =
-        ::EvaluateAsRValue(Info, this, Result) &&
-        // NOTE: We don't produce a diagnostic for this, but the callers that
-        // call us on arbitrary full-expressions should generally not care.
-        Info.discardCleanups() && !Status.HasSideEffects;
-  }
+  // Build evaluation settings.
+  EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
+                EvaluationMode::ConstantExpression);
+  IsConstExpr =
+      ::EvaluateAsRValue(Info, this, Result) &&
+      // NOTE: We don't produce a diagnostic for this, but the callers that
+      // call us on arbitrary full-expressions should generally not care.
+      Info.discardCleanups() && !Status.HasSideEffects;
   return IsConstExpr && !Status.DiagEmitted;
 }
 
@@ -22940,19 +22807,6 @@ bool Expr::EvaluateWithSubstitution(APValue &Value, ASTContext &Ctx,
          "Expression evaluator can't be called on a dependent expression.");
 
   Expr::EvalStatus Status;
-
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpressionUnevaluated,
-                                  Status, /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    if (std::optional<bool> BoolResult =
-            Ctx.getInterpContext().evaluateWithSubstitution(Settings, Callee,
-                                                            Args, This, this)) {
-      Value = APValue(APSInt(APInt(1, static_cast<uint64_t>(*BoolResult))));
-      return true;
-    }
-    return false;
-  }
 
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpressionUnevaluated);
@@ -23025,15 +22879,6 @@ bool Expr::isPotentialConstantExpr(const FunctionDecl *FD,
   Status.Diag = &Diags;
 
   // The constexpr VM attempts to compile all methods to bytecode here.
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingPotentialConstantExpression = true;
-    Ctx.getInterpContext().isPotentialConstantExpr(Settings, FD);
-    return Diags.empty();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpression);
   Info.InConstantContext = true;
@@ -23079,15 +22924,6 @@ bool Expr::isPotentialConstantExprUnevaluated(Expr *E,
   Expr::EvalStatus Status;
   Status.Diag = &Diags;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpressionUnevaluated,
-                                  Status, /*SProxy=*/nullptr);
-    Settings.InConstantContext = true;
-    Settings.CheckingPotentialConstantExpression = true;
-    Ctx.getInterpContext().isPotentialConstantExprUnevaluated(Settings, E, FD);
-    return Diags.empty();
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status,
                 EvaluationMode::ConstantExpressionUnevaluated);
   Info.InConstantContext = true;
@@ -23108,13 +22944,6 @@ std::optional<uint64_t> Expr::tryEvaluateObjectSize(const ASTContext &Ctx,
     return std::nullopt;
 
   Expr::EvalStatus Status;
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().tryEvaluateObjectSize(Settings, this, Type,
-                                                        /*IsDynamic=*/false);
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
   return tryEvaluateBuiltinObjectSize(this, Type, Info);
 }
@@ -23168,14 +22997,6 @@ std::optional<std::string> Expr::tryEvaluateString(ASTContext &Ctx) const {
   Expr::EvalStatus Status;
   std::string StringResult;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    if (!Ctx.getInterpContext().evaluateString(Settings, this, StringResult))
-      return std::nullopt;
-    return StringResult;
-  }
-
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
   if (EvaluateBuiltinStrLen(this, Info, &StringResult))
     return StringResult;
@@ -23188,14 +23009,6 @@ static bool EvaluateCharRangeAsStringImpl(const Expr *, T &Result,
                                           const Expr *PtrExpression,
                                           ASTContext &Ctx, SemaProxy &SProxy,
                                           Expr::EvalResult &Status) {
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantExpression, Status,
-                                  &SProxy);
-    Settings.InConstantContext = true;
-    return Ctx.getInterpContext().evaluateCharRange(Settings, SizeExpression,
-                                                    PtrExpression, Result);
-  }
-
   EvalInfo Info(Ctx, &SProxy, Status, EvaluationMode::ConstantExpression);
   Info.InConstantContext = true;
 
@@ -23263,11 +23076,6 @@ bool Expr::EvaluateCharRangeAsString(APValue &Result,
 std::optional<uint64_t> Expr::tryEvaluateStrLen(const ASTContext &Ctx) const {
   Expr::EvalStatus Status;
 
-  if (Ctx.getLangOpts().EnableNewConstInterp) {
-    interp::EvalSettings Settings(EvaluationMode::ConstantFold, Status,
-                                  /*SProxy=*/nullptr);
-    return Ctx.getInterpContext().evaluateStrlen(Settings, this);
-  }
   EvalInfo Info(Ctx, /*SProxy=*/nullptr, Status, EvaluationMode::ConstantFold);
   return EvaluateBuiltinStrLen(this, Info);
 }
