@@ -103,7 +103,7 @@ public:
         EmitAddrsig(false), BBAddrMap(false), EmitCallGraphSection(false),
         EmitCallSiteInfo(false), EnableDebugEntryValues(false),
         ValueTrackingVariableLocations(false), ForceDwarfFrameSection(false),
-        XRayFunctionIndex(true), DebugStrictDwarf(false), JMCInstrument(false),
+        DebugStrictDwarf(false), JMCInstrument(false),
         EnableCFIFixup(false), MisExpect(false), XCOFFReadOnlyPointers(false),
         VerifyArgABICompliance(false) {}
 
@@ -232,9 +232,6 @@ public:
 
   /// Emit DWARF debug frame section.
   unsigned ForceDwarfFrameSection : 1;
-
-  /// Emit XRay Function Index section
-  unsigned XRayFunctionIndex : 1;
 
   /// When set to true, don't use DWARF extensions in later DWARF versions.
   /// By default, it is set to false.

@@ -394,45 +394,7 @@ public:
       const MachineFunction::CallSiteInfoMap &CallSitesInfoMap,
       const MachineInstr &MI);
 
-  //===------------------------------------------------------------------===//
-  // XRay instrumentation implementation.
-  //===------------------------------------------------------------------===//
 public:
-  // This describes the kind of sled we're storing in the XRay table.
-  enum class SledKind : uint8_t {
-    FUNCTION_ENTER = 0,
-    FUNCTION_EXIT = 1,
-    TAIL_CALL = 2,
-    LOG_ARGS_ENTER = 3,
-    CUSTOM_EVENT = 4,
-    TYPED_EVENT = 5,
-  };
-
-  // The table will contain these structs that point to the sled, the function
-  // containing the sled, and what kind of sled (and whether they should always
-  // be instrumented). We also use a version identifier that the runtime can use
-  // to decide what to do with the sled, depending on the version of the sled.
-  struct XRayFunctionEntry {
-    const MCSymbol *Sled;
-    const MCSymbol *Function;
-    SledKind Kind;
-    bool AlwaysInstrument;
-    const class Function *Fn;
-    uint8_t Version;
-
-    LLVM_ABI void emit(int, MCStreamer *) const;
-  };
-
-  // All the sleds to be emitted.
-  SmallVector<XRayFunctionEntry, 4> Sleds;
-
-  // Helper function to record a given XRay sled.
-  void recordSled(MCSymbol *Sled, const MachineInstr &MI, SledKind Kind,
-                  uint8_t Version = 0);
-
-  /// Emit a table with all XRay instrumentation points.
-  void emitXRayTable();
-
   void emitPatchableFunctionEntries();
 
   //===------------------------------------------------------------------===//

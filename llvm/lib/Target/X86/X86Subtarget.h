@@ -267,8 +267,6 @@ public:
   // NOTE: i32->i64 implicit zext isn't guaranteed by BSR/BSF pass through.
   bool hasBitScanPassThrough() const { return is64Bit(); }
 
-  bool isXRaySupported() const override { return is64Bit(); }
-
   /// Use clflush if we have SSE2 or we're on x86-64 (even if we asked for
   /// no-sse2). There isn't any reason to disable it if the target processor
   /// supports it.

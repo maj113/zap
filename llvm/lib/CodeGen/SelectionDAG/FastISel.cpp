@@ -623,46 +623,6 @@ FastISel::CallLoweringInfo &FastISel::CallLoweringInfo::setCallee(
   return setCallee(CC, ResultTy, Sym, std::move(ArgsList), FixedArgs);
 }
 
-bool FastISel::selectXRayCustomEvent(const CallInst *I) {
-  const auto &Triple = TM.getTargetTriple();
-  if (Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64)
-    return true; // don't do anything to this instruction.
-  SmallVector<MachineOperand, 8> Ops;
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(0)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(1)),
-                                          /*isDef=*/false));
-  MachineInstrBuilder MIB =
-      BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-              TII.get(TargetOpcode::PATCHABLE_EVENT_CALL));
-  for (auto &MO : Ops)
-    MIB.add(MO);
-
-  // Insert the Patchable Event Call instruction, that gets lowered properly.
-  return true;
-}
-
-bool FastISel::selectXRayTypedEvent(const CallInst *I) {
-  const auto &Triple = TM.getTargetTriple();
-  if (Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64)
-    return true; // don't do anything to this instruction.
-  SmallVector<MachineOperand, 8> Ops;
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(0)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(1)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(2)),
-                                          /*isDef=*/false));
-  MachineInstrBuilder MIB =
-      BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-              TII.get(TargetOpcode::PATCHABLE_TYPED_EVENT_CALL));
-  for (auto &MO : Ops)
-    MIB.add(MO);
-
-  // Insert the Patchable Typed Event Call instruction, that gets lowered properly.
-  return true;
-}
-
 /// Returns an AttributeList representing the attributes applied to the return
 /// value of the given call.
 static AttributeList getReturnAttrs(FastISel::CallLoweringInfo &CLI) {
@@ -1150,10 +1110,6 @@ bool FastISel::selectIntrinsicCall(const IntrinsicInst *II) {
           .addReg(Reg);
     return true;
   }
-  case Intrinsic::xray_customevent:
-    return selectXRayCustomEvent(II);
-  case Intrinsic::xray_typedevent:
-    return selectXRayTypedEvent(II);
   }
 
   return fastLowerIntrinsicCall(II);

@@ -3093,8 +3093,6 @@ void AsmPrinter::SetupMachineFunction(MachineFunction &MF) {
   bool NeedsLocalForSize = MAI.needsLocalForSize();
   if (F.hasFnAttribute("patchable-function-entry") ||
       F.hasFnAttribute("tail-pad-to-size") ||
-      F.hasFnAttribute("function-instrument") ||
-      F.hasFnAttribute("xray-instruction-threshold") ||
       needFuncLabels(MF, *this) || NeedsLocalForSize ||
       MF.getTarget().Options.EmitStackSizeSection ||
       MF.getTarget().Options.EmitCallGraphSection ||
@@ -4841,123 +4839,6 @@ void AsmPrinter::addAsmPrinterHandler(
 AsmPrinterHandler::~AsmPrinterHandler() = default;
 
 void AsmPrinterHandler::markFunctionEnd() {}
-
-// In the binary's "xray_instr_map" section, an array of these function entries
-// describes each instrumentation point.  When XRay patches your code, the index
-// into this table will be given to your handler as a patch point identifier.
-void AsmPrinter::XRayFunctionEntry::emit(int Bytes, MCStreamer *Out) const {
-  auto Kind8 = static_cast<uint8_t>(Kind);
-  Out->emitBinaryData(StringRef(reinterpret_cast<const char *>(&Kind8), 1));
-  Out->emitBinaryData(
-      StringRef(reinterpret_cast<const char *>(&AlwaysInstrument), 1));
-  Out->emitBinaryData(StringRef(reinterpret_cast<const char *>(&Version), 1));
-  auto Padding = (4 * Bytes) - ((2 * Bytes) + 3);
-  assert(Padding >= 0 && "Instrumentation map entry > 4 * Word Size");
-  Out->emitZeros(Padding);
-}
-
-void AsmPrinter::emitXRayTable() {
-  if (Sleds.empty())
-    return;
-
-  auto PrevSection = OutStreamer->getCurrentSectionOnly();
-  const Function &F = MF->getFunction();
-  MCSection *InstMap = nullptr;
-  MCSection *FnSledIndex = nullptr;
-  const Triple &TT = TM.getTargetTriple();
-  // Use PC-relative addresses on all targets.
-  if (TT.isOSBinFormatELF()) {
-    auto LinkedToSym = static_cast<const MCSymbolELF *>(CurrentFnSym);
-    auto Flags = ELF::SHF_ALLOC | ELF::SHF_LINK_ORDER;
-    StringRef GroupName;
-    if (F.hasComdat()) {
-      Flags |= ELF::SHF_GROUP;
-      GroupName = F.getComdat()->getName();
-    }
-    InstMap = OutContext.getELFSection("xray_instr_map", ELF::SHT_PROGBITS,
-                                       Flags, 0, GroupName, F.hasComdat(),
-                                       MCSection::NonUniqueID, LinkedToSym);
-
-    if (TM.Options.XRayFunctionIndex)
-      FnSledIndex = OutContext.getELFSection(
-          "xray_fn_idx", ELF::SHT_PROGBITS, Flags, 0, GroupName, F.hasComdat(),
-          MCSection::NonUniqueID, LinkedToSym);
-  } else if (MF->getSubtarget().getTargetTriple().isOSBinFormatMachO()) {
-    InstMap = OutContext.getMachOSection("__DATA", "xray_instr_map",
-                                         MachO::S_ATTR_LIVE_SUPPORT,
-                                         SectionKind::getReadOnlyWithRel());
-    if (TM.Options.XRayFunctionIndex)
-      FnSledIndex = OutContext.getMachOSection("__DATA", "xray_fn_idx",
-                                               MachO::S_ATTR_LIVE_SUPPORT,
-                                               SectionKind::getReadOnly());
-  } else {
-    llvm_unreachable("Unsupported target");
-  }
-
-  auto WordSizeBytes = MAI.getCodePointerSize();
-
-  // Now we switch to the instrumentation map section. Because this is done
-  // per-function, we are able to create an index entry that will represent the
-  // range of sleds associated with a function.
-  auto &Ctx = OutContext;
-  MCSymbol *SledsStart =
-      OutContext.createLinkerPrivateSymbol("xray_sleds_start");
-  OutStreamer->switchSection(InstMap);
-  OutStreamer->emitLabel(SledsStart);
-  for (const auto &Sled : Sleds) {
-    MCSymbol *Dot = Ctx.createTempSymbol();
-    OutStreamer->emitLabel(Dot);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(MCSymbolRefExpr::create(Sled.Sled, Ctx),
-                                MCSymbolRefExpr::create(Dot, Ctx), Ctx),
-        WordSizeBytes);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(
-            MCSymbolRefExpr::create(CurrentFnBegin, Ctx),
-            MCBinaryExpr::createAdd(MCSymbolRefExpr::create(Dot, Ctx),
-                                    MCConstantExpr::create(WordSizeBytes, Ctx),
-                                    Ctx),
-            Ctx),
-        WordSizeBytes);
-    Sled.emit(WordSizeBytes, OutStreamer.get());
-  }
-  MCSymbol *SledsEnd = OutContext.createTempSymbol("xray_sleds_end", true);
-  OutStreamer->emitLabel(SledsEnd);
-
-  // We then emit a single entry in the index per function. We use the symbols
-  // that bound the instrumentation map as the range for a specific function.
-  // Each entry contains 2 words and needs to be word-aligned.
-  if (FnSledIndex) {
-    OutStreamer->switchSection(FnSledIndex);
-    OutStreamer->emitValueToAlignment(Align(WordSizeBytes));
-    // For Mach-O, use an "l" symbol as the atom of this subsection. The label
-    // difference uses a SUBTRACTOR external relocation which references the
-    // symbol.
-    MCSymbol *Dot = Ctx.createLinkerPrivateSymbol("xray_fn_idx");
-    OutStreamer->emitLabel(Dot);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(MCSymbolRefExpr::create(SledsStart, Ctx),
-                                MCSymbolRefExpr::create(Dot, Ctx), Ctx),
-        WordSizeBytes);
-    OutStreamer->emitValueImpl(MCConstantExpr::create(Sleds.size(), Ctx),
-                               WordSizeBytes);
-    OutStreamer->switchSection(PrevSection);
-  }
-  Sleds.clear();
-}
-
-void AsmPrinter::recordSled(MCSymbol *Sled, const MachineInstr &MI,
-                            SledKind Kind, uint8_t Version) {
-  const Function &F = MI.getMF()->getFunction();
-  auto Attr = F.getFnAttribute("function-instrument");
-  bool LogArgs = F.hasFnAttribute("xray-log-args");
-  bool AlwaysInstrument =
-    Attr.isStringAttribute() && Attr.getValueAsString() == "xray-always";
-  if (Kind == SledKind::FUNCTION_ENTER && LogArgs)
-    Kind = SledKind::LOG_ARGS_ENTER;
-  Sleds.emplace_back(XRayFunctionEntry{Sled, CurrentFnSym, Kind,
-                                       AlwaysInstrument, &F, Version});
-}
 
 void AsmPrinter::emitPatchableFunctionEntries() {
   const Function &F = MF->getFunction();

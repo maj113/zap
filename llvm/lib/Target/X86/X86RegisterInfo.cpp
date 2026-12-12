@@ -1008,7 +1008,6 @@ unsigned X86RegisterInfo::findDeadCallerSavedReg(
   switch (MBBI->getOpcode()) {
   default:
     return 0;
-  case TargetOpcode::PATCHABLE_RET:
   case X86::RET:
   case X86::RET32:
   case X86::RET64:

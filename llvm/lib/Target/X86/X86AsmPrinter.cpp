@@ -103,9 +103,6 @@ bool X86AsmPrinter::runOnMachineFunction(MachineFunction &MF) {
   // Emit the rest of the function body.
   emitFunctionBody();
 
-  // Emit the XRay table for this function.
-  emitXRayTable();
-
   EmitFPOData = false;
 
   IndCSPrefix = false;
