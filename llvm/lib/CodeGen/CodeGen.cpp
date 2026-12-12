@@ -20,9 +20,6 @@ using namespace llvm;
 void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeAssignmentTrackingAnalysisPass(Registry);
   initializeAtomicExpandLegacyPass(Registry);
-  initializeBasicBlockPathCloningPass(Registry);
-  initializeBasicBlockSectionsPass(Registry);
-  initializeBasicBlockSectionsProfileReaderWrapperPassPass(Registry);
   initializeBranchFolderLegacyPass(Registry);
   initializeBranchRelaxationLegacyPass(Registry);
   initializeBreakFalseDepsLegacyPass(Registry);
@@ -47,7 +44,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeFuncletLayoutLegacyPass(Registry);
   initializeGlobalMergePass(Registry);
   initializeIndirectBrExpandLegacyPassPass(Registry);
-  initializeInsertCodePrefetchPass(Registry);
   initializeInitUndefLegacyPass(Registry);
   initializeInlineAsmPreparePass(Registry);
   initializeInterleavedLoadCombinePass(Registry);
@@ -64,7 +60,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeLowerGlobalDtorsLegacyPassPass(Registry);
   initializeLowerIntrinsicsPass(Registry);
   initializeMachineBlockFrequencyInfoWrapperPassPass(Registry);
-  initializeMachineBlockHashInfoPass(Registry);
   initializeMachineBlockPlacementLegacyPass(Registry);
   initializeMachineBlockPlacementStatsLegacyPass(Registry);
   initializeMachineBranchProbabilityInfoWrapperPassPass(Registry);

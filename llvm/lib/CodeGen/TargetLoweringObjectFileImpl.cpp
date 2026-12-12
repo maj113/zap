@@ -21,7 +21,6 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/MachO.h"
-#include "llvm/CodeGen/BasicBlockSectionUtils.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
@@ -1150,20 +1149,14 @@ MCSection *TargetLoweringObjectFileELF::getSectionForMachineBasicBlock(
     // Function is in a regular .text section.
     StringRef FunctionName = MBB.getParent()->getName();
     if (MBB.getSectionID() == MBBSectionID::ColdSectionID) {
-      Name += BBSectionsColdTextPrefix;
+      Name += ".text.split.";
       Name += FunctionName;
     } else if (MBB.getSectionID() == MBBSectionID::ExceptionSectionID) {
       Name += ".text.eh.";
       Name += FunctionName;
     } else {
       Name += FunctionSectionName;
-      if (TM.getUniqueBasicBlockSectionNames()) {
-        if (!Name.ends_with("."))
-          Name += ".";
-        Name += MBB.getSymbol()->getName();
-      } else {
-        UniqueID = NextUniqueID++;
-      }
+      UniqueID = NextUniqueID++;
     }
   } else {
     // If the original function has a custom non-dot-text section, then emit

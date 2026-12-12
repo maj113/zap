@@ -38,33 +38,6 @@ enum JumpTableType {
 };
 }
 
-enum class BasicBlockSection {
-  All,    // Use Basic Block Sections for all basic blocks.  A section
-          // for every basic block can significantly bloat object file sizes.
-  List,   // Get list of functions & BBs from a file. Selectively enables
-          // basic block sections for a subset of basic blocks which can be
-          // used to control object size bloats from creating sections.
-  Preset, // Similar to list but the blocks are identified by passes which
-          // seek to use Basic Block Sections, e.g. -function-splitting=all.
-          // This option cannot be set via the command line.
-  None    // Do not use Basic Block Sections.
-};
-
-/// Late function splitting mode. Decides which functions are eligible to have
-/// their cold blocks moved into a separate section.
-enum class FunctionSplittingMode {
-  None,           // Hard off. Never create a cold section, even for functions
-                  // which have a basic block sections profile. Such functions
-                  // are still laid out using the profile, but are emitted as a
-                  // single contiguous section.
-  BBSectionsOnly, // Split only functions that have a basic block sections
-                  // profile. Functions without one are not split, even if
-                  // they have PGO/SamplePGO data. This is the default, and
-                  // matches the behavior without -fsplit-machine-functions.
-  All             // Split functions using the basic block sections profile
-                  // where it is available, and PGO/AutoFDO elsewhere.
-};
-
 /// Indicates when and how the Swift async frame pointer bit should be set.
 enum class SwiftAsyncFramePointerMode {
   /// Determine whether to set the bit statically or dynamically based
@@ -95,12 +68,12 @@ public:
         FunctionSections(false),
         DataSections(false), IgnoreXCOFFVisibility(false),
         XCOFFTracebackTable(true), UniqueSectionNames(true),
-        UniqueBasicBlockSectionNames(false), SeparateNamedSections(false),
+        SeparateNamedSections(false),
         TrapUnreachable(false), NoTrapAfterNoreturn(false), TLSSize(0),
         EmulatedTLS(false), EnableTLSDESC(false), EnableIPRA(false),
         EmitStackSizeSection(false), EnableMachineOutliner(false),
         EnableStaticDataPartitioning(false), EnableDefaultMachineVerifier(true),
-        EmitAddrsig(false), BBAddrMap(false), EmitCallGraphSection(false),
+        EmitAddrsig(false), EmitCallGraphSection(false),
         EmitCallSiteInfo(false), EnableDebugEntryValues(false),
         ValueTrackingVariableLocations(false), ForceDwarfFrameSection(false),
         DebugStrictDwarf(false), EnableCFIFixup(false), MisExpect(false),
@@ -154,9 +127,6 @@ public:
 
   unsigned UniqueSectionNames : 1;
 
-  /// Use unique names for basic block sections.
-  unsigned UniqueBasicBlockSectionNames : 1;
-
   /// Emit named sections with the same name into different sections.
   unsigned SeparateNamedSections : 1;
 
@@ -195,21 +165,6 @@ public:
 
   /// Emit address-significance table.
   unsigned EmitAddrsig : 1;
-
-  // Emit the SHT_LLVM_BB_ADDR_MAP section containing basic block address
-  // which can be used to map virtual addresses to machine basic blocks.
-  unsigned BBAddrMap : 1;
-
-  /// Emit basic blocks into separate sections.
-  BasicBlockSection BBSections = BasicBlockSection::None;
-
-  /// Which functions are eligible for late function splitting.
-  FunctionSplittingMode FunctionSplitting =
-      FunctionSplittingMode::BBSectionsOnly;
-
-  /// Memory Buffer that contains information on sampled basic blocks and used
-  /// to selectively generate basic block sections.
-  std::shared_ptr<MemoryBuffer> BBSectionsFuncListBuf;
 
   /// Emit section containing call graph metadata.
   unsigned EmitCallGraphSection : 1;

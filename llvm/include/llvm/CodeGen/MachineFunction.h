@@ -32,7 +32,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Recycler.h"
-#include "llvm/Support/UniqueBBID.h"
 #include "llvm/Target/TargetOptions.h"
 #include <bitset>
 #include <cassert>
@@ -383,16 +382,6 @@ class LLVM_ABI MachineFunction {
   bool HasFakeUses = false;
   bool IsOutlined = false;
 
-  /// BBID to assign to the next basic block of this function.
-  unsigned NextBBID = 0;
-
-  /// Section Type for basic blocks, only relevant with basic block sections.
-  BasicBlockSection BBSectionsType = BasicBlockSection::None;
-
-  /// Prefetch targets in this function. This includes targets that are mapped
-  /// to a basic block and dangling targets.
-  DenseMap<UniqueBBID, SmallVector<unsigned>> PrefetchTargets;
-
   /// List of C++ TypeInfo used.
   std::vector<const GlobalValue *> TypeInfos;
 
@@ -718,25 +707,6 @@ public:
 
   /// getFunctionNumber - Return a unique ID for the current function.
   unsigned getFunctionNumber() const { return FunctionNumber; }
-
-  /// Returns true if this function has basic block sections enabled.
-  bool hasBBSections() const {
-    return (BBSectionsType == BasicBlockSection::All ||
-            BBSectionsType == BasicBlockSection::List ||
-            BBSectionsType == BasicBlockSection::Preset);
-  }
-
-  void setBBSectionsType(BasicBlockSection V) { BBSectionsType = V; }
-
-  void
-  setPrefetchTargets(const DenseMap<UniqueBBID, SmallVector<unsigned>> &V) {
-    PrefetchTargets = V;
-  }
-
-  const DenseMap<UniqueBBID, SmallVector<unsigned>> &
-  getPrefetchTargets() const {
-    return PrefetchTargets;
-  }
 
   /// Assign IsBeginSection IsEndSection fields for basic blocks in this
   /// function.
@@ -1071,11 +1041,8 @@ public:
   void deleteMachineInstr(MachineInstr *MI);
 
   /// CreateMachineBasicBlock - Allocate a new MachineBasicBlock. Use this
-  /// instead of `new MachineBasicBlock'. Sets `MachineBasicBlock::BBID` if
-  /// basic-block-sections is enabled for the function.
-  MachineBasicBlock *
-  CreateMachineBasicBlock(const BasicBlock *BB = nullptr,
-                          std::optional<UniqueBBID> BBID = std::nullopt);
+  /// instead of `new MachineBasicBlock'.
+  MachineBasicBlock *CreateMachineBasicBlock(const BasicBlock *BB = nullptr);
 
   /// DeleteMachineBasicBlock - Delete the given MachineBasicBlock.
   void deleteMachineBasicBlock(MachineBasicBlock *MBB);

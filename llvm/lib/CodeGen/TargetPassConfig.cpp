@@ -21,9 +21,7 @@
 #include "llvm/Analysis/ScopedNoAliasAA.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
-#include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
-#include "llvm/CodeGen/MachineBlockHashInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/Passes.h"
@@ -259,9 +257,6 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
     VerifyEach = TM.isMachineVerifierClean();
 #endif
   VerifyMode = computeMachineVerifierMode(VerifyEach);
-
-  if (Opts.function_splitting)
-    TM.Options.FunctionSplitting = *Opts.function_splitting;
 }
 
 CodeGenOptLevel TargetPassConfig::getOptLevel() const {
@@ -678,32 +673,12 @@ void TargetPassConfig::addMachinePasses() {
       addPass(createMachineOutlinerPass(EnableMachineOutliner));
   }
 
-  const bool SplitFunctionsWithPGO =
-      TM->Options.FunctionSplitting == FunctionSplittingMode::All;
-
   if (Opts.split_static_data || TM->Options.EnableStaticDataPartitioning) {
     // The static data splitter pass is a machine function pass. and
     // static data annotator pass is a module-wide pass. See the file comment
     // in StaticDataAnnotator.cpp for the motivation.
     addPass(createStaticDataSplitterLegacyPass());
     addPass(createStaticDataAnnotatorLegacyPass());
-  }
-  // We run the BasicBlockSections pass if we need BB sections, BB address map,
-  // or function splitting. With function splitting, functions which are
-  // eligible for basic-block-sections optimizations (`=all`, or `=list=` with
-  // function included in the list profile) get that optimization, and the other
-  // functions are split using their PGO/AutoFDO profile.
-  if (TM->getBBSectionsType() != llvm::BasicBlockSection::None ||
-      TM->Options.BBAddrMap || SplitFunctionsWithPGO) {
-    if (shouldEmitBBHash())
-      addPass(llvm::createMachineBlockHashInfoPass());
-    if (TM->getBBSectionsType() == llvm::BasicBlockSection::List) {
-      addPass(llvm::createBasicBlockSectionsProfileReaderWrapperPass(
-          TM->getBBSectionsFuncListBuf()));
-      addPass(llvm::createBasicBlockPathCloningPass());
-      addPass(llvm::createInsertCodePrefetchPass());
-    }
-    addPass(llvm::createBasicBlockSectionsPass(SplitFunctionsWithPGO));
   }
 
   addPostBBSections();

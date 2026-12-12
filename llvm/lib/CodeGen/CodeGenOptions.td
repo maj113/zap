@@ -11,10 +11,6 @@ include "llvm/Option/LibraryOptions.td"
 def CodeGenOptions : OptionsStruct;
 
 // CodeGenPrepare.cpp
-defm : BoolField<"bbsections-guided-section-prefix", "true",
-  "Use the basic-block-sections profile to determine the text section prefix for hot functions. "
-  "Functions with basic-block-sections profile will be placed in `.text.hot` regardless of their FDO profile info. "
-  "Other functions won't be impacted, i.e., their prefixes will be decided by FDO/sampleFDO profiles">;
 defm : BoolField<"cgp-addr-sink-combine-base-gv", "true",
   "Allow combining of BaseGV field in Address sinking">;
 defm : BoolField<"cgp-addr-sink-combine-base-offs", "true",
@@ -125,11 +121,6 @@ defm : BoolField<"disable-tail-duplicate", "false",
   "Disable tail duplication">;
 defm : BoolField<"enable-block-placement-stats", "false",
   "Collect probability-driven block placement stats">;
-defm : EnumField<"function-splitting", "std::optional<FunctionSplittingMode>", "std::nullopt",
-  "none,bbsections,all",
-  ["FunctionSplittingMode::None", "FunctionSplittingMode::BBSectionsOnly",
-   "FunctionSplittingMode::All"],
-  "Which functions are eligible for late function splitting">;
 // -fast-isel selects FastISel at any optimization level, and -fast-isel=0
 // disables it at -O0, where it is used by default.
 defm : OptionalBoolField<"fast-isel",
