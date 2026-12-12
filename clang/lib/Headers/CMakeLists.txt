@@ -50,65 +50,10 @@ set(arm_common_files
   arm_acle.h
   )
 
-set(arm_only_files
-  arm_cmse.h
-  armintr.h
-  )
-
 set(aarch64_only_files
   arm64_neon.h
   arm64intr.h
   arm_neon_sve_bridge.h
-  )
-
-set(cuda_files
-  __clang_cuda_builtin_vars.h
-  __clang_cuda_math.h
-  __clang_cuda_cmath.h
-  __clang_cuda_complex_builtins.h
-  __clang_cuda_device_functions.h
-  __clang_cuda_intrinsics.h
-  __clang_cuda_texture_intrinsics.h
-  __clang_cuda_libdevice_declares.h
-  __clang_cuda_math_forward_declares.h
-  __clang_cuda_runtime_wrapper.h
-  )
-
-set(hip_files
-  __clang_hip_libdevice_declares.h
-  __clang_hip_cmath.h
-  __clang_hip_math.h
-  __clang_hip_stdlib.h
-  __clang_hip_runtime_wrapper.h
-  )
-
-set(hlsl_h
-  hlsl.h
-  )
-set(hlsl_subdir_files
-  hlsl/hlsl_basic_types.h
-  hlsl/hlsl_alias_intrinsics.h
-  hlsl/hlsl_compat_overloads.h
-  hlsl/hlsl_intrinsic_helpers.h
-  hlsl/hlsl_intrinsics.h
-  hlsl/hlsl_detail.h
-  hlsl/hlsl_resources.h
-  hlsl/hlsl_spirv.h
-  )
-set(hlsl_files
-  ${hlsl_h}
-  ${hlsl_subdir_files}
-  )
-
-set(opencl_files
-  opencl-c.h
-  opencl-c-base.h
-  )
-
-set(spirv_files
-  __clang_spirv_builtins.h
-  __clang_spirv_libdevice_declares.h
-  __clang_spirv_math.h
   )
 
 set(x86_files
@@ -249,23 +194,6 @@ set(x86_files
   cpuid.h
   )
 
-set(gpu_files
-  amdhsa_abi.h
-  gpuintrin.h
-  nvptxintrin.h
-  amdgpuintrin.h
-  spirvintrin.h
-  __clang_gpu_builtin_vars.h
-  __clang_gpu_device_functions.h
-  __clang_gpu_intrinsics.h
-  __clang_gpu_runtime_wrapper.h
-  )
-
-set(gpu_hip_wrapper_files
-  hip_wrappers/hip/hip_runtime.h
-  hip_wrappers/hip/device_functions.h
-  )
-
 set(windows_only_files
   intrin0.h
   intrin.h
@@ -280,63 +208,11 @@ set(utility_files
 set(files
   ${core_files}
   ${arm_common_files}
-  ${arm_only_files}
   ${aarch64_only_files}
-  ${cuda_files}
-  ${hip_files}
-  ${opencl_files}
-  ${spirv_files}
   ${x86_files}
-  ${gpu_files}
   ${windows_only_files}
   ${utility_files}
   )
-
-set(cuda_wrapper_files
-  cuda_wrappers/algorithm
-  cuda_wrappers/cmath
-  cuda_wrappers/complex
-  cuda_wrappers/new
-)
-
-set(cuda_wrapper_bits_files
-  cuda_wrappers/bits/c++config.h
-  cuda_wrappers/bits/shared_ptr_base.h
-  cuda_wrappers/bits/basic_string.h
-  cuda_wrappers/bits/basic_string.tcc
-)
-
-set(cuda_wrapper_utility_files
-  cuda_wrappers/__utility/declval.h
-)
-
-set(openmp_wrapper_files
-  openmp_wrappers/math.h
-  openmp_wrappers/cmath
-  # Due to a bug in CMake, `complex` must be before `complex.h`
-  # See: https://gitlab.kitware.com/cmake/cmake/-/issues/26058
-  openmp_wrappers/complex
-  openmp_wrappers/complex.h
-  openmp_wrappers/__clang_openmp_device_functions.h
-  openmp_wrappers/complex_cmath.h
-  openmp_wrappers/new
-)
-
-set(llvm_offload_wrapper_files
-  llvm_offload_wrappers/__llvm_offload.h
-  llvm_offload_wrappers/__llvm_offload_host.h
-  llvm_offload_wrappers/__llvm_offload_device.h
-)
-
-set(llvm_libc_wrapper_files
-  llvm_libc_wrappers/assert.h
-  llvm_libc_wrappers/stdio.h
-  llvm_libc_wrappers/stdlib.h
-  llvm_libc_wrappers/string.h
-  llvm_libc_wrappers/ctype.h
-  llvm_libc_wrappers/inttypes.h
-  llvm_libc_wrappers/time.h
-)
 
 include(GetClangResourceDir)
 get_clang_resource_dir(output_dir PREFIX ${LLVM_LIBRARY_OUTPUT_INTDIR}/.. SUBDIR include)
@@ -344,7 +220,6 @@ set(out_files)
 set(generated_files)
 
 set(arm_common_generated_files)
-set(arm_only_generated_files)
 set(aarch64_only_generated_files)
 
 function(copy_header_to_output_dir src_dir file)
@@ -384,75 +259,29 @@ endfunction(clang_generate_header)
 
 
 # Copy header files from the source directory to the build directory
-foreach( f ${files} ${cuda_wrapper_files} ${cuda_wrapper_bits_files}
-           ${cuda_wrapper_utility_files} ${openmp_wrapper_files}
-           ${hlsl_files} ${llvm_libc_wrapper_files}
-           ${llvm_offload_wrapper_files} ${gpu_hip_wrapper_files})
+foreach( f ${files} )
   copy_header_to_output_dir(${CMAKE_CURRENT_SOURCE_DIR} ${f})
 endforeach( f )
 
-# Generate header files and copy them to the build directory
-if(ARM IN_LIST LLVM_TARGETS_TO_BUILD OR AArch64 IN_LIST LLVM_TARGETS_TO_BUILD)
-  # Generate arm_neon.h
-  clang_generate_header(-gen-arm-neon arm_neon.td arm_neon.h)
-  # Generate arm_fp16.h
-  clang_generate_header(-gen-arm-fp16 arm_fp16.td arm_fp16.h)
-  # Generate arm_sve.h
-  clang_generate_header(-gen-arm-sve-header arm_sve.td arm_sve.h)
-  # Generate arm_sme.h
-  clang_generate_header(-gen-arm-sme-header arm_sme.td arm_sme.h)
-  # Generate arm_bf16.h
-  clang_generate_header(-gen-arm-bf16 arm_bf16.td arm_bf16.h)
-  # Generate arm_mve.h
-  clang_generate_header(-gen-arm-mve-header arm_mve.td arm_mve.h)
-  # Generate arm_cde.h
-  clang_generate_header(-gen-arm-cde-header arm_cde.td arm_cde.h)
-  # Generate arm_vector_types.h
-  clang_generate_header(-gen-arm-vector-type arm_neon.td arm_vector_types.h)
+# Generate the Arm intrinsic headers.
+clang_generate_header(-gen-arm-neon arm_neon.td arm_neon.h)
+clang_generate_header(-gen-arm-fp16 arm_fp16.td arm_fp16.h)
+clang_generate_header(-gen-arm-sve-header arm_sve.td arm_sve.h)
+clang_generate_header(-gen-arm-sme-header arm_sme.td arm_sme.h)
+clang_generate_header(-gen-arm-bf16 arm_bf16.td arm_bf16.h)
+clang_generate_header(-gen-arm-vector-type arm_neon.td arm_vector_types.h)
 
-  # Add headers to target specific lists
-  list(APPEND arm_common_generated_files
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_neon.h"
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_fp16.h"
-    )
+list(APPEND arm_common_generated_files
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_neon.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_fp16.h"
+  )
 
-  list(APPEND arm_only_generated_files
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_mve.h"
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_cde.h"
-    )
-
-  list(APPEND aarch64_only_generated_files
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_sve.h"
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_sme.h"
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_bf16.h"
-    "${CMAKE_CURRENT_BINARY_DIR}/arm_vector_types.h"
-    )
-endif()
-
-# Generate HLSL intrinsic overloads
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hlsl")
-clang_generate_header(-gen-hlsl-alias-intrinsics HLSLIntrinsics.td
-                      hlsl/hlsl_alias_intrinsics_gen.inc)
-clang_generate_header(-gen-hlsl-inline-intrinsics HLSLIntrinsics.td
-                      hlsl/hlsl_inline_intrinsics_gen.inc)
-set(hlsl_generated_files
-  "${CMAKE_CURRENT_BINARY_DIR}/hlsl/hlsl_alias_intrinsics_gen.inc"
-  "${CMAKE_CURRENT_BINARY_DIR}/hlsl/hlsl_inline_intrinsics_gen.inc")
-
-# Check if the generated headers are included in a target specific lists
-# Currently, all generated headers are target specific.
-set(all_target_specific_generated_files
-  ${arm_common_generated_files}
-  ${arm_only_generated_files}
-  ${aarch64_only_generated_files}
-  ${hlsl_generated_files})
-foreach( f ${generated_files} )
-  if (NOT ${f} IN_LIST all_target_specific_generated_files)
-    message(WARNING "${f} is a generated header but it is not included in any "
-                    "target specific header lists! The resource-headers "
-                    "distribtion target will be incorrect!")
-  endif()
-endforeach( f )
+list(APPEND aarch64_only_generated_files
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_sve.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_sme.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_bf16.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/arm_vector_types.h"
+  )
 
 function(add_header_target target_name)
   add_library(${target_name} INTERFACE ${ARGN})
@@ -469,38 +298,15 @@ set_target_properties("clang-resource-headers" PROPERTIES
 add_dependencies("clang-resource-headers"
                  "core-resource-headers"
                  "arm-common-resource-headers"
-                 "arm-resource-headers"
                  "aarch64-resource-headers"
-                 "cuda-resource-headers"
-                 "hip-resource-headers"
-                 "hlsl-resource-headers"
-                 "spirv-resource-headers"
                  "x86-resource-headers"
-                 "opencl-resource-headers"
-                 "openmp-resource-headers"
-                 "llvm-libc-resource-headers"
                  "windows-resource-headers"
                  "utility-resource-headers")
 
-# Core/common headers
 add_header_target("core-resource-headers" ${core_files})
 add_header_target("arm-common-resource-headers" "${arm_common_files};${arm_common_generated_files}")
-
-# Architecture/platform specific targets
-add_header_target("arm-resource-headers" "${arm_only_files};${arm_only_generated_files}")
 add_header_target("aarch64-resource-headers" "${aarch64_only_files};${aarch64_only_generated_files}")
-add_header_target("cuda-resource-headers" "${cuda_files};${cuda_wrapper_files};${cuda_wrapper_bits_files};${cuda_wrapper_utility_files}")
-add_header_target("hip-resource-headers" "${hip_files}")
 add_header_target("x86-resource-headers" "${x86_files}")
-add_header_target("gpu-resource-headers" "${gpu_files};${gpu_hip_wrapper_files}")
-
-# Other header groupings
-add_header_target("hlsl-resource-headers" "${hlsl_files};${hlsl_generated_files}")
-add_header_target("spirv-resource-headers" ${spirv_files})
-add_header_target("opencl-resource-headers" ${opencl_files})
-add_header_target("llvm-libc-resource-headers" ${llvm_libc_wrapper_files})
-add_header_target("openmp-resource-headers" ${openmp_wrapper_files})
-add_header_target("llvm-offload-resource-headers" ${llvm_libc_wrapper_files})
 add_header_target("windows-resource-headers" ${windows_only_files})
 add_header_target("utility-resource-headers" ${utility_files})
 
@@ -515,41 +321,6 @@ set_property(GLOBAL APPEND PROPERTY CLANG_EXPORTS clang-resource-headers)
 install(
   FILES ${files} ${generated_files}
   DESTINATION ${header_install_dir}
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${cuda_wrapper_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${cuda_wrapper_bits_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers/bits
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${cuda_wrapper_utility_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers/__utility
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${llvm_libc_wrapper_files}
-  DESTINATION ${header_install_dir}/llvm_libc_wrappers
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${openmp_wrapper_files}
-  DESTINATION ${header_install_dir}/openmp_wrappers
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${llvm_offload_wrapper_files}
-  DESTINATION ${header_install_dir}/llvm_offload_wrappers
-  COMPONENT clang-resource-headers)
-
-install(
-  FILES ${gpu_hip_wrapper_files}
-  DESTINATION ${header_install_dir}/hip_wrappers/hip
   COMPONENT clang-resource-headers)
 
 #############################################################
@@ -567,103 +338,16 @@ install(
   COMPONENT arm-common-resource-headers)
 
 install(
-  FILES ${arm_only_files} ${arm_only_generated_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT arm-resource-headers)
-
-install(
   FILES ${aarch64_only_files} ${aarch64_only_generated_files}
   DESTINATION ${header_install_dir}
   EXCLUDE_FROM_ALL
   COMPONENT aarch64-resource-headers)
 
 install(
-  FILES ${cuda_wrapper_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers
-  EXCLUDE_FROM_ALL
-  COMPONENT cuda-resource-headers)
-
-install(
-  FILES ${cuda_wrapper_bits_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers/bits
-  EXCLUDE_FROM_ALL
-  COMPONENT cuda-resource-headers)
-
-install(
-  FILES ${cuda_wrapper_utility_files}
-  DESTINATION ${header_install_dir}/cuda_wrappers/__utility
-  EXCLUDE_FROM_ALL
-  COMPONENT cuda-resource-headers)
-
-install(
-  FILES ${cuda_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT cuda-resource-headers)
-
-install(
-  FILES ${hip_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT hip-resource-headers)
-
-install(
   FILES ${x86_files}
   DESTINATION ${header_install_dir}
   EXCLUDE_FROM_ALL
   COMPONENT x86-resource-headers)
-
-install(
-  FILES ${gpu_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT gpu-resource-headers)
-
-install(
-  FILES ${gpu_hip_wrapper_files}
-  DESTINATION ${header_install_dir}/hip_wrappers/hip
-  EXCLUDE_FROM_ALL
-  COMPONENT gpu-resource-headers)
-
-install(
-  FILES ${hlsl_h}
-  DESTINATION ${header_install_dir}
-  COMPONENT hlsl-resource-headers)
-
-install(
-  FILES ${hlsl_subdir_files}
-  DESTINATION ${header_install_dir}/hlsl
-  COMPONENT hlsl-resource-headers)
-
-install(
-  FILES ${hlsl_generated_files}
-  DESTINATION ${header_install_dir}/hlsl
-  COMPONENT hlsl-resource-headers)
-
-install(
-  FILES ${spirv_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT spirv-resource-headers)
-
-install(
-  FILES ${opencl_files}
-  DESTINATION ${header_install_dir}
-  EXCLUDE_FROM_ALL
-  COMPONENT opencl-resource-headers)
-
-install(
-  FILES ${openmp_wrapper_files}
-  DESTINATION ${header_install_dir}/openmp_wrappers
-  EXCLUDE_FROM_ALL
-  COMPONENT openmp-resource-headers)
-
-install(
-  FILES ${llvm_offload_wrapper_files}
-  DESTINATION ${header_install_dir}/llvm_offload_wrappers
-  EXCLUDE_FROM_ALL
-  COMPONENT openmp-resource-headers)
 
 install(
   FILES ${utility_files}
@@ -689,34 +373,12 @@ if (NOT LLVM_ENABLE_IDE)
   add_llvm_install_targets(install-arm-common-resource-headers
                            DEPENDS arm-common-resource-headers
                            COMPONENT arm-common-resource-headers)
-  add_llvm_install_targets(install-arm-resource-headers
-                           DEPENDS arm-resource-headers
-                           COMPONENT arm-resource-headers)
   add_llvm_install_targets(install-aarch64-resource-headers
                            DEPENDS aarch64-resource-headers
                            COMPONENT aarch64-resource-headers)
-  add_llvm_install_targets(install-cuda-resource-headers
-                           DEPENDS cuda-resource-headers
-                           COMPONENT cuda-resource-headers)
-  add_llvm_install_targets(install-hip-resource-headers
-                           DEPENDS hip-resource-headers
-                           COMPONENT hip-resource-headers)
-  add_llvm_install_targets(install-spirv-resource-headers
-                           DEPENDS spirv-resource-headers
-                           COMPONENT spirv-resource-headers)
   add_llvm_install_targets(install-x86-resource-headers
                            DEPENDS x86-resource-headers
                            COMPONENT x86-resource-headers)
-
-  add_llvm_install_targets(install-hlsl-resource-headers
-                           DEPENDS hlsl-resource-headers
-                           COMPONENT hlsl-resource-headers)
-  add_llvm_install_targets(install-opencl-resource-headers
-                           DEPENDS opencl-resource-headers
-                           COMPONENT opencl-resource-headers)
-  add_llvm_install_targets(install-openmp-resource-headers
-                           DEPENDS openmp-resource-headers
-                           COMPONENT openmp-resource-headers)
   add_llvm_install_targets(install-windows-resource-headers
                            DEPENDS windows-resource-headers
                            COMPONENT windows-resource-headers)
