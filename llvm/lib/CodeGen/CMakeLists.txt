@@ -183,7 +183,6 @@ add_llvm_component_library(LLVMCodeGen
   VirtRegMap.cpp
   WindowsSecureHotPatching.cpp
   WinEHPrepare.cpp
-  XRayInstrumentation.cpp
 
   LiveDebugValues/LiveDebugValues.cpp
   LiveDebugValues/VarLocBasedImpl.cpp

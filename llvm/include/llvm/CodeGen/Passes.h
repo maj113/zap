@@ -290,10 +290,6 @@ LLVM_ABI extern char &StackSlotColoringID;
 /// This pass lays out funclets contiguously.
 LLVM_ABI extern char &FuncletLayoutID;
 
-/// This pass inserts the XRay instrumentation sleds if they are supported by
-/// the target platform.
-LLVM_ABI extern char &XRayInstrumentationID;
-
 /// This pass inserts FEntry calls
 LLVM_ABI extern char &FEntryInserterID;
 

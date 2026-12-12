@@ -130,5 +130,4 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeVirtRegRewriterLegacyPass(Registry);
   initializeWinEHPreparePass(Registry);
   initializeWindowsSecureHotPatchingPass(Registry);
-  initializeXRayInstrumentationLegacyPass(Registry);
 }

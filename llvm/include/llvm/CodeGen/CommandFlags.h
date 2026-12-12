@@ -123,8 +123,6 @@ LLVM_ABI bool getEnableDebugEntryValues();
 
 LLVM_ABI bool getForceDwarfFrameSection();
 
-LLVM_ABI bool getXRayFunctionIndex();
-
 LLVM_ABI bool getDebugStrictDwarf();
 
 LLVM_ABI bool getJMCInstrument();

@@ -655,10 +655,7 @@ void TargetPassConfig::addMachinePasses() {
   if (getOptLevel() != CodeGenOptLevel::None)
     addBlockPlacement();
 
-  // Insert before XRay Instrumentation.
   addPass(&FEntryInserterID);
-
-  addPass(&XRayInstrumentationID);
   addPass(&PatchableFunctionID);
 
   addPreEmitPass();
