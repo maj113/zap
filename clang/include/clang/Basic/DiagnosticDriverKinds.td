@@ -800,15 +800,6 @@ def err_drv_invalid_or_unsupported_offload_target : Error<
 def err_drv_cuda_offload_only_emit_bc : Error<
   "CUDA offload target is supported only along with --emit-llvm">;
 
-def warn_drv_jmc_requires_debuginfo : Warning<
-  "%0 requires debug info. Use %1 or debug options that enable debugger's "
-  "stepping function; option ignored">,
-  InGroup<OptionIgnored>;
-
-def warn_drv_fjmc_for_elf_only : Warning<
-  "-fjmc works only for ELF; option ignored">,
-  InGroup<OptionIgnored>;
-
 def warn_target_override_arm64ec : Warning<
   "/arm64EC has been overridden by specified target: %0; option ignored">,
   InGroup<OptionIgnored>;

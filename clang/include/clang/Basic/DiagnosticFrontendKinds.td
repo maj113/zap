@@ -500,9 +500,6 @@ def err_missing_mandatory_offloading
     : Error<"no offloading entry generated while offloading is mandatory">;
 
 def err_reading_profile : Error<"error in reading profile %0: %1">;
-def err_open_hotpatch_file_failed
-    : Error<"failed to open hotpatch functions file "
-            "(-fms-hotpatch-functions-file): %0 : %1">;
 
 def err_codegen_unsupported : Error<"cannot compile this %0 yet">;
 
