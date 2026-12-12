@@ -330,22 +330,35 @@ Each slice's full list is in its report; the main items:
 
 ### ZapCore (build, Support, ADT, Frontend, tools)
 
+Pass 2 so far: the `-mllvm` options the reference app sets live in one explicit table,
+`llvm/Support/BackendOptions.h` (a process-wide struct with constant defaults, no registration,
+parsed by `parseBackendOption`; CommandLine's parse loop offers it every argument first, so clang
+`-mllvm`, lld `-mllvm`/`/mllvm:`/`-plugin-opt` work unchanged). An option a retained clang or lld
+driver flag sets goes into this table when its slice folds the rest; every other `cl::opt` and
+library option becomes a constant. Removed: the host code of AIX, z/OS (with `AutoConvert`),
+Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and the CMake modules;
+Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
+build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
+
 - Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`, `Timer`
   and `-ftime-report`, `TimeProfiler` (still used in IR `Module`/`Verifier`/`AutoUpgrade`/
   `DebugInfo`/`LegacyPassManager`, Analysis `LoopPass`, Bitcode `MetadataLoader`, Transforms
-  `WholeProgramDevirt` and Coroutines), `GraphWriter`, `Signposts`, `CommandLine`'s global option
-  registry behind `-mllvm`. They go once their callers are cut.
-- `Remarks`: fold the in-memory remark diagnostics into IR and delete the library and the YAML
-  remark serializers.
-- Host-OS code for AIX, z/OS, Solaris and the BSDs in `Support/Unix`, the CMake modules and
-  `config-ix.cmake`; `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` allocators (a the reference app-style
-  arena allocator replaces them).
+  `WholeProgramDevirt` and Coroutines), `GraphWriter`, `CommandLine`'s global option registry and
+  the TableGen'd library options. They go once their callers are cut; then the `-mllvm` entry
+  points call `parseBackendOption` directly.
+- `Remarks`: the library goes once clang drops `-fdiagnostics-hotness-threshold` (its last user).
+- `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` plumbing (snmalloc, mimalloc): keep rpmalloc until
+  a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
+  CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
+  `-fexec-charset` go.
 - `Frontend/{OpenMP,Directive,Atomic,OpenACC,HLSL,Offloading}`: delete with the Phase 2 removal of
   those languages from clang (see ZapClang).
 - Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
   targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
   `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
-  binaries, and a direct per-triple compiler-rt build.
+  binaries, and a direct per-triple compiler-rt build. The plan (the reference app's rules-driven build tool,
+  exported from CMake's graph and proven byte-identical before CMake goes) is in
+  `android/ZapCore-p2.md`.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: evaluate as the single Zap executable (Phase 4); `llvm-ar` and `llvm-profdata` as
   personalities of it.
