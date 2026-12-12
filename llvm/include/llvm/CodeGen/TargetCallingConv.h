@@ -45,7 +45,6 @@ namespace ISD {
       SplitEnd = 1U << 12,      ///< Last part of a split
       SwiftSelf = 1U << 13,     ///< Swift self parameter
       SwiftAsync = 1U << 14,    ///< Swift async context parameter
-      SwiftError = 1U << 15,    ///< Swift error parameter
       CFGuardTarget = 1U << 16, ///< Control Flow Guard target
       Hva = 1U << 17,           ///< HVA field
       HvaStart = 1U << 18,      ///< HVA structure start
@@ -115,9 +114,6 @@ namespace ISD {
 
     bool isSwiftAsync() const { return FlagVals & SwiftAsync; }
     void setSwiftAsync() { setFlag(SwiftAsync); }
-
-    bool isSwiftError() const { return FlagVals & SwiftError; }
-    void setSwiftError() { setFlag(SwiftError); }
 
     bool isCFGuardTarget() const { return FlagVals & CFGuardTarget; }
     void setCFGuardTarget() { setFlag(CFGuardTarget); }

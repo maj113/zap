@@ -73,7 +73,6 @@ class ReturnInst;
 class SDDbgValue;
 class SelectionDAG;
 class StoreInst;
-class SwiftErrorValueTracking;
 class SwitchInst;
 class TargetLibraryInfo;
 class TargetMachine;
@@ -259,9 +258,6 @@ public:
   /// Information about the function as a whole.
   FunctionLoweringInfo &FuncInfo;
 
-  /// Information about the swifterror values used throughout the function.
-  SwiftErrorValueTracking &SwiftError;
-
   /// Map a landing pad to the call site indexes.
   DenseMap<MachineBasicBlock *, SmallVector<unsigned, 4>> LPadToCallSiteMap;
 
@@ -272,10 +268,10 @@ public:
   LLVMContext *Context = nullptr;
 
   SelectionDAGBuilder(SelectionDAG &dag, FunctionLoweringInfo &funcinfo,
-                      SwiftErrorValueTracking &swifterror, CodeGenOptLevel ol)
+                      CodeGenOptLevel ol)
       : SDNodeOrder(LowestSDNodeOrder), TM(dag.getTarget()), DAG(dag),
         SL(std::make_unique<SDAGSwitchLowering>(this, funcinfo)),
-        FuncInfo(funcinfo), SwiftError(swifterror) {}
+        FuncInfo(funcinfo) {}
 
   void init(BatchAAResults *BatchAA, AssumptionCache *AC,
             const TargetLibraryInfo *li, const TargetTransformInfo &TTI);
@@ -569,8 +565,6 @@ private:
   bool visitBinaryFloatCall(const CallInst &I, unsigned Opcode);
   void visitAtomicLoad(const LoadInst &I);
   void visitAtomicStore(const StoreInst &I);
-  void visitLoadFromSwiftError(const LoadInst &I);
-  void visitStoreToSwiftError(const StoreInst &I);
   void visitFreeze(const FreezeInst &I);
 
   void visitInlineAsm(const CallBase &Call,

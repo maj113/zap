@@ -35,7 +35,6 @@ class TargetLowering;
 class TargetLibraryInfo;
 class TargetTransformInfo;
 class FunctionLoweringInfo;
-class SwiftErrorValueTracking;
 class ScheduleDAGSDNodes;
 
 /// SelectionDAGISel - This is the common base class used for SelectionDAG-based
@@ -47,7 +46,6 @@ public:
   const LibcallLoweringInfo *LibcallLowering;
 
   std::unique_ptr<FunctionLoweringInfo> FuncInfo;
-  std::unique_ptr<SwiftErrorValueTracking> SwiftError;
   MachineFunction *MF;
   MachineRegisterInfo *RegInfo;
   SelectionDAG *CurDAG;

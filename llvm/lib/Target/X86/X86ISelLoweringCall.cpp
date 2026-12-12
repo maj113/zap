@@ -1932,8 +1932,7 @@ SDValue X86TargetLowering::LowerFormalArguments(
 
   if (CallingConv::PreserveNone == CallConv)
     for (const ISD::InputArg &In : Ins) {
-      if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync() ||
-          In.Flags.isSwiftError()) {
+      if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync()) {
         errorUnsupported(DAG, dl,
                          "Swift attributes can't be used with preserve_none");
         break;
@@ -2737,8 +2736,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   if (CallingConv::PreserveNone == CallConv)
     for (const ISD::OutputArg &Out : Outs) {
-      if (Out.Flags.isSwiftSelf() || Out.Flags.isSwiftAsync() ||
-          Out.Flags.isSwiftError()) {
+      if (Out.Flags.isSwiftSelf() || Out.Flags.isSwiftAsync()) {
         errorUnsupported(DAG, dl,
                          "Swift attributes can't be used with preserve_none");
         break;

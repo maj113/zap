@@ -52,7 +52,6 @@
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
 #include "llvm/CodeGen/StackProtector.h"
-#include "llvm/CodeGen/SwiftErrorValueTracking.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -373,10 +372,8 @@ bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
 
 SelectionDAGISel::SelectionDAGISel(TargetMachine &tm, CodeGenOptLevel OL)
     : TM(tm), FuncInfo(new FunctionLoweringInfo()),
-      SwiftError(new SwiftErrorValueTracking()),
       CurDAG(new SelectionDAG(tm, OL)),
-      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, *SwiftError,
-                                                OL)),
+      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, OL)),
       OptLevel(OL) {
   initializeBranchProbabilityInfoWrapperPassPass(
       *PassRegistry::getPassRegistry());
@@ -472,7 +469,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
 }
 
 bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
-  SwiftError->setFunction(mf);
   const Function &Fn = mf.getFunction();
 
   bool InstrRef = mf.useDebugInstrRef();
@@ -1535,11 +1531,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
       FastIS->setLastLocalValue(nullptr);
   }
 
-  bool Inserted = SwiftError->createEntriesInEntryBlock(SDB->getCurDebugLoc());
-
-  if (FastIS && Inserted)
-    FastIS->setLastLocalValue(&*std::prev(FuncInfo->InsertPt));
-
   if (isAssignmentTrackingEnabled(*Fn.getParent())) {
     assert(CurDAG->getFunctionVarLocs() &&
            "expected AssignmentTrackingAnalysis pass results");
@@ -1613,9 +1604,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
         FastIS->startNewBlock();
 
       unsigned NumFastIselRemaining = std::distance(Begin, End);
-
-      // Pre-assign swifterror vregs.
-      SwiftError->preassignVRegs(FuncInfo->MBB, Begin, End);
 
       // Do FastISel on as many instructions as possible.
       for (; BI != Begin; --BI) {
@@ -1784,8 +1772,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
     reportIPToStateForBlocks(MF);
 
   SP->copyToMachineFrameInfo(MF->getFrameInfo());
-
-  SwiftError->propagateVRegs();
 
   delete FastIS;
   SDB->clearDanglingDebugInfo();

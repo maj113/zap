@@ -494,8 +494,6 @@ public:
 
   MachineFunction &getMachineFunction() const { return *MF; }
 
-  LLVM_ABI bool hasSwiftErrorArg() const;
-
   CodeGenOptLevel getOptLevel() const { return OptLevel; }
   const DataLayout &getDataLayout() const { return MF->getDataLayout(); }
   const TargetMachine &getTarget() const { return TM; }

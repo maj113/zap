@@ -729,8 +729,6 @@ bool FastISel::lowerCallTo(CallLoweringInfo &CLI) {
       Flags.setSwiftSelf();
     if (Arg.IsSwiftAsync)
       Flags.setSwiftAsync();
-    if (Arg.IsSwiftError)
-      Flags.setSwiftError();
     if (Arg.IsCFGuardTarget)
       Flags.setCFGuardTarget();
     if (Arg.IsByVal)
@@ -1902,11 +1900,6 @@ bool FastISel::tryToFoldLoad(const LoadInst *LI, const Instruction *FoldInst) {
   // Don't try to fold ordered loads.  Target has to deal with alignment
   // constraints and synchronization.
   if (!LI->isUnordered())
-    return false;
-
-  // Where the target supports swifterror, the value lives in a register, so a
-  // load from it can't become a memory operand.
-  if (TLI.supportSwiftError() && LI->getPointerOperand()->isSwiftError())
     return false;
 
   // Figure out which vreg this is going into.  If there is no assigned vreg yet
