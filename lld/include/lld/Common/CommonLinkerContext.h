@@ -34,8 +34,6 @@ public:
   CommonLinkerContext();
   virtual ~CommonLinkerContext();
 
-  static void destroy();
-
   llvm::BumpPtrAllocator bAlloc;
   llvm::StringSaver saver{bAlloc};
   llvm::UniqueStringSaver uniqueSaver{bAlloc};

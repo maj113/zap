@@ -37,7 +37,6 @@ public:
                              const uint8_t *loc) const = 0;
   virtual RelType getDynRel(RelType type) const { return 0; }
   virtual void writeGotPltHeader(uint8_t *buf) const {}
-  virtual void writeGotHeader(uint8_t *buf) const {}
   virtual void writeGotPlt(uint8_t *buf, const Symbol &s) const {}
   virtual void writeIgotPlt(uint8_t *buf, const Symbol &s) const {}
   virtual int64_t getImplicitAddend(const uint8_t *buf, RelType type) const;
@@ -104,8 +103,6 @@ public:
   // Relax CFI jump tables if implemented by target.
   virtual void relaxCFIJumpTables() const {}
 
-  virtual void applyJumpInstrMod(uint8_t *loc, JumpModType type,
-                                 JumpModType val) const {}
   virtual void applyBranchToBranchOpt() const {}
 
   virtual ~TargetInfo();
@@ -160,7 +157,6 @@ public:
   // to pad sections that are relaxed.
   std::optional<std::vector<std::vector<uint8_t>>> nopInstrs;
 
-  virtual RelExpr adjustTlsExpr(RelType type, RelExpr expr) const;
   virtual RelExpr adjustGotPcExpr(RelType type, int64_t addend,
                                   const uint8_t *loc) const;
 

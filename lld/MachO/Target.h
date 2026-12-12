@@ -186,22 +186,6 @@ struct LP64 {
   static constexpr size_t wordSize = 8;
 };
 
-struct ILP32 {
-  using mach_header = llvm::MachO::mach_header;
-  using nlist = structs::nlist;
-  using segment_command = llvm::MachO::segment_command;
-  using section = llvm::MachO::section;
-  using encryption_info_command = llvm::MachO::encryption_info_command;
-
-  static constexpr uint32_t magic = llvm::MachO::MH_MAGIC;
-  static constexpr uint32_t segmentLCType = llvm::MachO::LC_SEGMENT;
-  static constexpr uint32_t encryptionInfoLCType =
-      llvm::MachO::LC_ENCRYPTION_INFO;
-
-  static constexpr uint64_t pageZeroSize = 1ull << 12;
-  static constexpr size_t wordSize = 4;
-};
-
 extern TargetInfo *target;
 
 } // namespace lld::macho

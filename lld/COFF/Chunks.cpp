@@ -17,7 +17,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/Object/COFF.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -126,7 +125,6 @@ static_assert(sizeof(SectionChunk) <= 88, "SectionChunk grew unexpectedly");
 static void add16(uint8_t *p, int16_t v) { write16le(p, read16le(p) + v); }
 static void add32(uint8_t *p, int32_t v) { write32le(p, read32le(p) + v); }
 static void add64(uint8_t *p, int64_t v) { write64le(p, read64le(p) + v); }
-static void or16(uint8_t *p, uint16_t v) { write16le(p, read16le(p) | v); }
 static void or32(uint8_t *p, uint32_t v) { write32le(p, read32le(p) | v); }
 
 // Verify that given sections are appropriate targets for SECREL
@@ -189,103 +187,6 @@ void SectionChunk::applyRelX64(uint8_t *off, uint16_t type, OutputSection *os,
     applySecIdx(off, os, file->symtab.ctx.outputSections.size());
     break;
   case IMAGE_REL_AMD64_SECREL:   applySecRel(this, off, os, s); break;
-  default:
-    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
-          toString(file));
-  }
-}
-
-void SectionChunk::applyRelX86(uint8_t *off, uint16_t type, OutputSection *os,
-                               uint64_t s, uint64_t p,
-                               uint64_t imageBase) const {
-  switch (type) {
-  case IMAGE_REL_I386_ABSOLUTE: break;
-  case IMAGE_REL_I386_DIR32:
-    add32(off, s + imageBase);
-    break;
-  case IMAGE_REL_I386_DIR32NB:  add32(off, s); break;
-  case IMAGE_REL_I386_REL32:    add32(off, s - p - 4); break;
-  case IMAGE_REL_I386_SECTION:
-    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
-    break;
-  case IMAGE_REL_I386_SECREL:   applySecRel(this, off, os, s); break;
-  default:
-    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
-          toString(file));
-  }
-}
-
-static void applyMOV(uint8_t *off, uint16_t v) {
-  write16le(off, (read16le(off) & 0xfbf0) | ((v & 0x800) >> 1) | ((v >> 12) & 0xf));
-  write16le(off + 2, (read16le(off + 2) & 0x8f00) | ((v & 0x700) << 4) | (v & 0xff));
-}
-
-static uint16_t readMOV(uint8_t *off, bool movt) {
-  uint16_t op1 = read16le(off);
-  if ((op1 & 0xfbf0) != (movt ? 0xf2c0 : 0xf240))
-    error("unexpected instruction in " + Twine(movt ? "MOVT" : "MOVW") +
-          " instruction in MOV32T relocation");
-  uint16_t op2 = read16le(off + 2);
-  if ((op2 & 0x8000) != 0)
-    error("unexpected instruction in " + Twine(movt ? "MOVT" : "MOVW") +
-          " instruction in MOV32T relocation");
-  return (op2 & 0x00ff) | ((op2 >> 4) & 0x0700) | ((op1 << 1) & 0x0800) |
-         ((op1 & 0x000f) << 12);
-}
-
-void applyMOV32T(uint8_t *off, uint32_t v) {
-  uint16_t immW = readMOV(off, false);    // read MOVW operand
-  uint16_t immT = readMOV(off + 4, true); // read MOVT operand
-  uint32_t imm = immW | (immT << 16);
-  v += imm;                         // add the immediate offset
-  applyMOV(off, v);           // set MOVW operand
-  applyMOV(off + 4, v >> 16); // set MOVT operand
-}
-
-static void applyBranch20T(uint8_t *off, int32_t v) {
-  if (!isInt<21>(v))
-    error("relocation out of range");
-  uint32_t s = v < 0 ? 1 : 0;
-  uint32_t j1 = (v >> 19) & 1;
-  uint32_t j2 = (v >> 18) & 1;
-  or16(off, (s << 10) | ((v >> 12) & 0x3f));
-  or16(off + 2, (j1 << 13) | (j2 << 11) | ((v >> 1) & 0x7ff));
-}
-
-void applyBranch24T(uint8_t *off, int32_t v) {
-  if (!isInt<25>(v))
-    error("relocation out of range");
-  uint32_t s = v < 0 ? 1 : 0;
-  uint32_t j1 = ((~v >> 23) & 1) ^ s;
-  uint32_t j2 = ((~v >> 22) & 1) ^ s;
-  or16(off, (s << 10) | ((v >> 12) & 0x3ff));
-  // Clear out the J1 and J2 bits which may be set.
-  write16le(off + 2, (read16le(off + 2) & 0xd000) | (j1 << 13) | (j2 << 11) | ((v >> 1) & 0x7ff));
-}
-
-void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
-                               uint64_t s, uint64_t p,
-                               uint64_t imageBase) const {
-  // Pointer to thumb code must have the LSB set.
-  uint64_t sx = s;
-  if (os && (os->header.Characteristics & IMAGE_SCN_MEM_EXECUTE))
-    sx |= 1;
-  switch (type) {
-  case IMAGE_REL_ARM_ADDR32:
-    add32(off, sx + imageBase);
-    break;
-  case IMAGE_REL_ARM_ADDR32NB:  add32(off, sx); break;
-  case IMAGE_REL_ARM_MOV32T:
-    applyMOV32T(off, sx + imageBase);
-    break;
-  case IMAGE_REL_ARM_BRANCH20T: applyBranch20T(off, sx - p - 4); break;
-  case IMAGE_REL_ARM_BRANCH24T: applyBranch24T(off, sx - p - 4); break;
-  case IMAGE_REL_ARM_BLX23T:    applyBranch24T(off, sx - p - 4); break;
-  case IMAGE_REL_ARM_SECTION:
-    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
-    break;
-  case IMAGE_REL_ARM_SECREL:    applySecRel(this, off, os, s); break;
-  case IMAGE_REL_ARM_REL32:     add32(off, sx - p - 4); break;
   default:
     error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
           toString(file));
@@ -409,46 +310,6 @@ void SectionChunk::applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os,
     applySecIdx(off, os, file->symtab.ctx.outputSections.size());
     break;
   case IMAGE_REL_ARM64_REL32:          add32(off, s - p - 4); break;
-  default:
-    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
-          toString(file));
-  }
-}
-
-static void applyMipsBranch(uint8_t *off, int64_t v) {
-  if (v & 3)
-    error("misaligned jmp offset");
-  add32(off, (v >> 2) & 0x03FFFFFC);
-}
-
-void SectionChunk::applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os,
-                                uint64_t s, uint64_t p,
-                                uint64_t imageBase) const {
-  switch (type) {
-  case IMAGE_REL_MIPS_REFWORD:
-    add32(off, s + imageBase);
-    break;
-  case IMAGE_REL_MIPS_JMPADDR:
-    applyMipsBranch(off, s + imageBase);
-    break;
-  case IMAGE_REL_MIPS_REFHI:
-    add16(off, (s + imageBase) >> 16);
-    break;
-  case IMAGE_REL_MIPS_REFLO:
-    add16(off, s + imageBase);
-    break;
-  case IMAGE_REL_MIPS_PAIR:
-    // Nothing to do
-    break;
-  case IMAGE_REL_MIPS_REFWORDNB:
-    add32(off, s);
-    break;
-  case IMAGE_REL_MIPS_SECTION:
-    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
-    break;
-  case IMAGE_REL_MIPS_SECREL:
-    applySecRel(this, off, os, s);
-    break;
   default:
     error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
           toString(file));
@@ -589,17 +450,8 @@ void SectionChunk::applyRelocation(uint8_t *off,
   case Triple::x86_64:
     applyRelX64(off, rel.Type, os, s, p, imageBase);
     break;
-  case Triple::x86:
-    applyRelX86(off, rel.Type, os, s, p, imageBase);
-    break;
-  case Triple::thumb:
-    applyRelARM(off, rel.Type, os, s, p, imageBase);
-    break;
   case Triple::aarch64:
     applyRelARM64(off, rel.Type, os, s, p, imageBase);
-    break;
-  case Triple::mipsel:
-    applyRelMIPS(off, rel.Type, os, s, p, imageBase);
     break;
   default:
     llvm_unreachable("unknown machine type");
@@ -673,21 +525,9 @@ static uint8_t getBaserelType(const coff_relocation &rel,
     if (rel.Type == IMAGE_REL_AMD64_ADDR32)
       return IMAGE_REL_BASED_HIGHLOW;
     return IMAGE_REL_BASED_ABSOLUTE;
-  case Triple::x86:
-    if (rel.Type == IMAGE_REL_I386_DIR32)
-      return IMAGE_REL_BASED_HIGHLOW;
-    return IMAGE_REL_BASED_ABSOLUTE;
-  case Triple::thumb:
-    if (rel.Type == IMAGE_REL_ARM_ADDR32)
-      return IMAGE_REL_BASED_HIGHLOW;
-    if (rel.Type == IMAGE_REL_ARM_MOV32T)
-      return IMAGE_REL_BASED_ARM_MOV32T;
-    return IMAGE_REL_BASED_ABSOLUTE;
   case Triple::aarch64:
     if (rel.Type == IMAGE_REL_ARM64_ADDR64)
       return IMAGE_REL_BASED_DIR64;
-    return IMAGE_REL_BASED_ABSOLUTE;
-  case Triple::mipsel:
     return IMAGE_REL_BASED_ABSOLUTE;
   default:
     llvm_unreachable("unknown machine type");
@@ -835,51 +675,11 @@ void ImportThunkChunkX64::writeTo(uint8_t *buf) const {
   write32le(buf + 2, impSymbol->getRVA() - rva - getSize());
 }
 
-void ImportThunkChunkX86::getBaserels(std::vector<Baserel> *res) {
-  res->emplace_back(getRVA() + 2, ctx.config.machine);
-}
-
-void ImportThunkChunkX86::writeTo(uint8_t *buf) const {
-  memcpy(buf, importThunkX86, sizeof(importThunkX86));
-  // The first two bytes is a JMP instruction. Fill its operand.
-  write32le(buf + 2, impSymbol->getRVA() + ctx.config.imageBase);
-}
-
-void ImportThunkChunkARM::getBaserels(std::vector<Baserel> *res) {
-  res->emplace_back(getRVA(), IMAGE_REL_BASED_ARM_MOV32T);
-}
-
-void ImportThunkChunkARM::writeTo(uint8_t *buf) const {
-  memcpy(buf, importThunkARM, sizeof(importThunkARM));
-  // Fix mov.w and mov.t operands.
-  applyMOV32T(buf, impSymbol->getRVA() + ctx.config.imageBase);
-}
-
 void ImportThunkChunkARM64::writeTo(uint8_t *buf) const {
   int64_t off = impSymbol->getRVA() & 0xfff;
   memcpy(buf, importThunkARM64, sizeof(importThunkARM64));
   applyArm64Addr(buf, impSymbol->getRVA(), rva, 12);
   applyArm64Ldr(buf + 4, off);
-}
-
-// A Thumb2, PIC, non-interworking range extension thunk.
-const uint8_t armThunk[] = {
-    0x40, 0xf2, 0x00, 0x0c, // P:  movw ip,:lower16:S - (P + (L1-P) + 4)
-    0xc0, 0xf2, 0x00, 0x0c, //     movt ip,:upper16:S - (P + (L1-P) + 4)
-    0xe7, 0x44,             // L1: add  pc, ip
-};
-
-size_t RangeExtensionThunkARM::getSize() const {
-  assert(ctx.config.machine == ARMNT);
-  (void)&ctx;
-  return sizeof(armThunk);
-}
-
-void RangeExtensionThunkARM::writeTo(uint8_t *buf) const {
-  assert(ctx.config.machine == ARMNT);
-  uint64_t offset = target->getRVA() - rva - 12;
-  memcpy(buf, armThunk, sizeof(armThunk));
-  applyMOV32T(buf, uint32_t(offset));
 }
 
 // A position independent ARM64 adrp+add thunk, with a maximum range of
@@ -913,28 +713,17 @@ void SameAddressThunkARM64EC::setDynamicRelocs(COFFLinkerContext &ctx) const {
 
 LocalImportChunk::LocalImportChunk(COFFLinkerContext &c, Defined *s)
     : sym(s), ctx(c) {
-  setAlignment(ctx.config.wordsize);
+  setAlignment(8);
 }
 
 void LocalImportChunk::getBaserels(std::vector<Baserel> *res) {
-  res->emplace_back(getRVA(), ctx.config.machine);
+  res->emplace_back(getRVA());
 }
 
-size_t LocalImportChunk::getSize() const { return ctx.config.wordsize; }
+size_t LocalImportChunk::getSize() const { return 8; }
 
 void LocalImportChunk::writeTo(uint8_t *buf) const {
-  if (ctx.config.is64()) {
-    write64le(buf, sym->getRVA() + ctx.config.imageBase);
-  } else {
-    uint32_t bit = 0;
-    // Pointer to thumb code must have the LSB set, so adjust it. Only code is
-    // adjusted: dllimport of a locally defined variable is valid, and the
-    // pointer to such a variable must stay unmodified.
-    if (ctx.config.machine == ARMNT && sym->getChunk() &&
-        (sym->getChunk()->getOutputCharacteristics() & IMAGE_SCN_MEM_EXECUTE))
-      bit = 1;
-    write32le(buf, (sym->getRVA() + ctx.config.imageBase) | bit);
-  }
+  write64le(buf, sym->getRVA() + ctx.config.imageBase);
 }
 
 void RVATableChunk::writeTo(uint8_t *buf) const {
@@ -1037,10 +826,6 @@ BaserelChunk::BaserelChunk(uint32_t page, Baserel *begin, Baserel *end) {
 
 void BaserelChunk::writeTo(uint8_t *buf) const {
   memcpy(buf, data.data(), data.size());
-}
-
-uint8_t Baserel::getDefaultType(llvm::COFF::MachineTypes machine) {
-  return is64Bit(machine) ? IMAGE_REL_BASED_DIR64 : IMAGE_REL_BASED_HIGHLOW;
 }
 
 MergeChunk::MergeChunk(uint32_t alignment)

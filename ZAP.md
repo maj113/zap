@@ -201,8 +201,8 @@ Each slice's report lists its retained files with reasons; the summaries:
 | `llvm/lib/{CodeGen,CodeGenTypes,MC,DebugInfo}` | ZapCodegen | SelectionDAG/FastISel, the schedulers, Greedy and Fast RA, the integrated assembler and object writers, DWARF and CodeView, the fork's IPRA/outliner/prolog features. GlobalISel, MIR, MCA, disassemblers, pipelining, GSYM, LogicalView, Symbolize and PDB DIA are gone. | `android/ZapCodegen.md` |
 | `llvm/lib/{Target/X86,Target/AArch64,TargetParser,Object}` | ZapTargets | The two targets, triples and CPU tables, object reading for the linker and LTO (COFF, ELF, Mach-O). | `android/ZapTargets.md` |
 | `clang` | ZapClang | The C and C++ frontend (with PCH/modules via Serialization) and the clang driver. Tools, StaticAnalyzer, Tooling, Format, Index, Interpreter, CIR, ASTMatchers and the other libraries are gone. | `android/ZapClang.md` |
-| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW and the other ELF targets are gone. | `android/ZapLld.md` |
-| `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants); the PGO instrumentation runtime. | `android/ZapLld.md` |
+| `lld/{COFF,ELF,MachO,Common}` | ZapLld | The linker for the three formats (x64 and ARM64/ARM64EC/ARM64X PE with PDB output, x86-64 and AArch64 ELF, 64-bit Mach-O); wasm, MinGW, i386/ARMNT PE, 32-bit Mach-O and the other ELF targets are gone. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
+| `compiler-rt/lib/{builtins,profile}` | ZapLld | Builtins for x86-64 and AArch64 (and arm64ec, Apple variants) on Windows, Linux, Android and Darwin; the PGO instrumentation runtime, which includes LLVM's `InstrProfData.inc`. | `android/ZapLld.md`, `android/ZapLld-p2.md` |
 
 ## Removed (by category)
 
@@ -388,7 +388,10 @@ Each slice's full list is in its report; the main items:
 
 ### ZapLld
 
-- PDB writing (about 15% of the COFF port): keep or drop; COFF i386 and ARMNT; the unreachable
-  Mach-O ILP32 paths; default-only TargetInfo hooks; the constant library-mode flags in
-  ErrorHandler; ObjC category merging; GNU plugin-option compatibility; OS `#ifdef` remnants in the
-  retained builtins and profile runtime; `InstrProfData.inc` kept in sync with LLVM's copy.
+- Done in pass 2 (`android/ZapLld-p2.md`): COFF i386, ARMNT and MIPS; Mach-O ILP32; default-only
+  ELF TargetInfo hooks; library mode (exitEarly, disableOutput, cleanup callbacks); ObjC category
+  merging; GNU plugin and collect2 options; other-OS/architecture branches in builtins and profile;
+  one `InstrProfData.inc` (LLVM's).
+- PDB writing stays: it runs only with `/DEBUG`, costs about 207 KB of the 44.7 MB `lld.exe`
+  (`PDB.cpp`, `DebugTypes.cpp`, DebugInfoPDB, DebugInfoMSF), and a Windows C/C++ toolchain needs
+  it for debugging; the reference app's links do not pass `/DEBUG`.

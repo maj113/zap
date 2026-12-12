@@ -304,13 +304,13 @@ InputFile::InputFile(Kind kind, const InterfaceFile &interface)
 static std::optional<size_t> getRecordSize(StringRef segname, StringRef name) {
   if (name == section_names::compactUnwind) {
     if (segname == segment_names::ld)
-      return target->wordSize == 8 ? 32 : 20;
+      return 32;
   }
   if (!config->dedupStrings)
     return {};
 
   if (name == section_names::cfString && segname == segment_names::data)
-    return target->wordSize == 8 ? 32 : 16;
+    return 32;
 
   if (config->icfLevel == ICFLevel::none)
     return {};
@@ -1057,17 +1057,10 @@ ObjFile::ObjFile(MemoryBufferRef mb, uint32_t modTime, StringRef archiveName,
       builtFromBitcode(builtFromBitcode) {
   this->archiveName = std::string(archiveName);
   this->compatArch = compatArch;
-  if (lazy) {
-    if (target->wordSize == 8)
-      parseLazy<LP64>();
-    else
-      parseLazy<ILP32>();
-  } else {
-    if (target->wordSize == 8)
-      parse<LP64>();
-    else
-      parse<ILP32>();
-  }
+  if (lazy)
+    parseLazy<LP64>();
+  else
+    parse<LP64>();
 }
 
 static bool isUnwindSection(const Section &sec) {
@@ -1222,10 +1215,7 @@ template <class LP> void ObjFile::parseDeferredRelocationsImpl() {
 }
 
 void ObjFile::parseDeferredRelocations() {
-  if (target->wordSize == 8)
-    parseDeferredRelocationsImpl<LP64>();
-  else
-    parseDeferredRelocationsImpl<ILP32>();
+  parseDeferredRelocationsImpl<LP64>();
 }
 
 void macho::parseDeferredRelocations() {
@@ -2375,14 +2365,9 @@ void ArchiveFile::addLazySymbols() {
       llvm::consumeError(mbOrErr.takeError());
     } else {
       if (identify_magic(mbOrErr->getBuffer()) == file_magic::macho_object) {
-        if (target->wordSize == 8)
-          compatArch = compatWithTargetArch(
-              this, reinterpret_cast<const LP64::mach_header *>(
-                        mbOrErr->getBufferStart()));
-        else
-          compatArch = compatWithTargetArch(
-              this, reinterpret_cast<const ILP32::mach_header *>(
-                        mbOrErr->getBufferStart()));
+        compatArch = compatWithTargetArch(
+            this, reinterpret_cast<const LP64::mach_header *>(
+                      mbOrErr->getBufferStart()));
         if (!compatArch)
           return;
       }
@@ -2559,11 +2544,7 @@ void macho::extract(InputFile &file, StringRef reason) {
   if (auto *bitcode = dyn_cast<BitcodeFile>(&file)) {
     bitcode->parse();
   } else {
-    auto &f = cast<ObjFile>(file);
-    if (target->wordSize == 8)
-      f.parse<LP64>();
-    else
-      f.parse<ILP32>();
+    cast<ObjFile>(file).parse<LP64>();
   }
 }
 

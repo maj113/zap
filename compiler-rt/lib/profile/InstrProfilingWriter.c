@@ -13,18 +13,14 @@
 /* For _alloca */
 #include <malloc.h>
 #endif
-#if defined(__FreeBSD__) && defined(_KERNEL)
-#include <sys/systm.h>
-#else
 #include <string.h>
-#endif
 
 #include "InstrProfiling.h"
 #include "InstrProfilingInternal.h"
 #include "InstrProfilingPort.h"
 
 #define INSTR_PROF_VALUE_PROF_DATA
-#include "profile/InstrProfData.inc"
+#include "llvm/ProfileData/InstrProfData.inc"
 
 COMPILER_RT_VISIBILITY void (*FreeHook)(void *) = NULL;
 static ProfBufferIO TheBufferIO;
@@ -321,7 +317,7 @@ COMPILER_RT_VISIBILITY int lprofWriteDataImpl(
   {
 /* Initialize header structure.  */
 #define INSTR_PROF_RAW_HEADER(Type, Name, Init) Header.Name = Init;
-#include "profile/InstrProfData.inc"
+#include "llvm/ProfileData/InstrProfData.inc"
   }
   Header.Version = Version;
 

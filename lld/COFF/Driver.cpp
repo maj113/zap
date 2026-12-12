@@ -33,7 +33,6 @@
 #include "llvm/Option/Option.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Parallel.h"
@@ -81,11 +80,11 @@ uint64_t coff::errCount(COFFLinkerContext &ctx) { return ctx.e.errorCount; }
 namespace lld::coff {
 
 bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
-          llvm::raw_ostream &stderrOS, bool exitEarly, bool disableOutput) {
-  // This driver-specific context will be freed later by unsafeLldMain().
+          llvm::raw_ostream &stderrOS) {
+  // The context is never freed: the process exits through exitLld().
   auto *ctx = new COFFLinkerContext;
 
-  ctx->e.initialize(stdoutOS, stderrOS, exitEarly, disableOutput);
+  ctx->e.initialize(stdoutOS, stderrOS);
   ctx->e.logName = args::getFilenameWithoutExe(args[0]);
   ctx->e.errorLimitExceededMsg = "too many errors emitted, stopping now"
                                  " (use /errorlimit:0 to see all errors)";
@@ -151,6 +150,11 @@ std::vector<Chunk *> LinkerDriver::getChunks() const {
   return res;
 }
 
+// lld-link writes x64 and ARM64 (including ARM64EC and ARM64X) images only.
+static bool isSupportedMachine(MachineTypes mt) {
+  return mt == AMD64 || isAnyArm64(mt);
+}
+
 static bool compatibleMachineType(COFFLinkerContext &ctx, MachineTypes mt) {
   if (mt == IMAGE_FILE_MACHINE_UNKNOWN)
     return true;
@@ -200,6 +204,11 @@ void LinkerDriver::addFile(InputFile *file) {
     Err(ctx) << toString(file)
              << ": machine type arm64ec is ambiguous and cannot be "
                 "inferred, use /machine:arm64ec or /machine:arm64x";
+    return;
+  }
+  if (mt != IMAGE_FILE_MACHINE_UNKNOWN && !isSupportedMachine(mt)) {
+    Err(ctx) << toString(file) << ": unsupported machine type "
+             << machineToStr(mt);
     return;
   }
   if (!compatibleMachineType(ctx, mt)) {
@@ -492,10 +501,6 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
   });
 }
 
-bool LinkerDriver::isDecorated(StringRef sym) {
-  return sym.starts_with("?") || sym.contains('@');
-}
-
 // Parses .drectve section contents and returns a list of files
 // specified by /defaultlib.
 void LinkerDriver::parseDirectives(InputFile *file) {
@@ -552,7 +557,7 @@ void LinkerDriver::parseDirectives(InputFile *file) {
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
       ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-        symtab.entry = symtab.addGCRoot(symtab.mangle(arg->getValue()), true);
+        symtab.entry = symtab.addGCRoot(arg->getValue(), true);
       });
       break;
     case OPT_failifmismatch:
@@ -855,9 +860,7 @@ void LinkerDriver::addLibSearchPaths() {
 }
 
 uint64_t LinkerDriver::getDefaultImageBase() {
-  if (ctx.config.is64())
-    return ctx.config.dll ? 0x180000000 : 0x140000000;
-  return ctx.config.dll ? 0x10000000 : 0x400000;
+  return ctx.config.dll ? 0x180000000 : 0x140000000;
 }
 
 static std::string rewritePath(StringRef s) {
@@ -1118,9 +1121,6 @@ void LinkerDriver::parseOrderFile(StringRef arg) {
   // end of an output section.
   for (StringRef arg : args::getLines(mb->getMemBufferRef())) {
     std::string s(arg);
-    if (ctx.config.machine == I386 && !isDecorated(s))
-      s = "_" + s;
-
     if (!set.contains(s)) {
       if (ctx.config.warnMissingOrderSymbol)
         Warn(ctx) << "/order:" << arg << ": missing symbol: " << s
@@ -1453,10 +1453,6 @@ getVFS(COFFLinkerContext &ctx, const opt::InputArgList &args) {
   return nullptr;
 }
 
-static StringRef DllDefaultEntryPoint(MachineTypes machine) {
-  return (machine == I386) ? "__DllMainCRTStartup@12" : "_DllMainCRTStartup";
-}
-
 constexpr const char *lldsaveTempsValues[] = {
     "resolution", "preopt", "internalize", "opt", "precodegen", "prelink"};
 
@@ -1757,8 +1753,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   {
     if (auto *arg = args.getLastArg(OPT_machine)) {
       MachineTypes machine = getMachineType(arg->getValue());
-      if (machine == IMAGE_FILE_MACHINE_UNKNOWN)
-        Fatal(ctx) << "unknown /machine argument: " << arg->getValue();
+      if (!isSupportedMachine(machine))
+        Fatal(ctx) << "unsupported /machine argument: " << arg->getValue();
       setMachine(machine);
     }
   }
@@ -2137,7 +2133,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     Warn(ctx) << "/machine is not specified. x64 is assumed";
     setMachine(AMD64);
   }
-  config->wordsize = config->is64() ? 8 : 4;
 
   if (config->printSearchPaths) {
     SmallString<256> buffer;
@@ -2165,12 +2160,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Handle /RELEASE
   if (args.hasArg(OPT_release))
     config->writeCheckSum = true;
-
-  // Handle /safeseh, x86 only, on by default.
-  if (config->machine == I386) {
-    config->safeSEH = args.hasFlag(OPT_safeseh, OPT_safeseh_no, true);
-    config->noSEH = args.hasArg(OPT_noseh);
-  }
 
   // Handle /stub
   if (auto *arg = args.getLastArg(OPT_stub))
@@ -2205,19 +2194,17 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   // Handle /largeaddressaware
-  config->largeAddressAware = args.hasFlag(
-      OPT_largeaddressaware, OPT_largeaddressaware_no, config->is64());
+  config->largeAddressAware =
+      args.hasFlag(OPT_largeaddressaware, OPT_largeaddressaware_no, true);
 
   // Handle /highentropyva
   config->highEntropyVA =
-      config->is64() &&
       args.hasFlag(OPT_highentropyva, OPT_highentropyva_no, true);
 
   // Handle /nodbgdirmerge
   config->mergeDebugDirectory = !args.hasArg(OPT_nodbgdirmerge);
 
-  if (!config->dynamicBase &&
-      (config->machine == ARMNT || isAnyArm64(config->machine)))
+  if (!config->dynamicBase && isAnyArm64(config->machine))
     Err(ctx) << "/dynamicbase:no is not compatible with "
              << machineToStr(config->machine);
 
@@ -2225,12 +2212,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   {
     for (auto *arg : args.filtered(OPT_export)) {
       Export e = parseExport(arg->getValue());
-      if (config->machine == I386) {
-        if (!isDecorated(e.name))
-          e.name = saver().save("_" + e.name);
-        if (!e.extName.empty() && !isDecorated(e.extName))
-          e.extName = saver().save("_" + e.extName);
-      }
       ctx.symtab.exports.push_back(e);
     }
   }
@@ -2269,15 +2250,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     if (auto *arg = args.getLastArg(OPT_entry)) {
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
-      symtab.entry = symtab.addGCRoot(symtab.mangle(arg->getValue()), true);
+      symtab.entry = symtab.addGCRoot(arg->getValue(), true);
     } else if (!symtab.entry && !config->noEntry) {
       if (args.hasArg(OPT_dll)) {
-        StringRef s = DllDefaultEntryPoint(config->machine);
-        symtab.entry = symtab.addGCRoot(s, true);
+        symtab.entry = symtab.addGCRoot("_DllMainCRTStartup", true);
       } else if (config->driverWdm) {
         // /driver:wdm implies /entry:_NtProcessStartup
-        symtab.entry =
-            symtab.addGCRoot(symtab.mangle("_NtProcessStartup"), true);
+        symtab.entry = symtab.addGCRoot("_NtProcessStartup", true);
       } else {
         // Windows specific -- If entry point name is not given, we need to
         // infer that from user-defined entry name.
@@ -2295,11 +2274,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     for (auto *arg : args.filtered(OPT_delayload)) {
       config->delayLoads.insert(StringRef(arg->getValue()).lower());
       ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
-        if (symtab.machine == I386) {
-          symtab.delayLoadHelper = symtab.addGCRoot("___delayLoadHelper2@8");
-        } else {
-          symtab.delayLoadHelper = symtab.addGCRoot("__delayLoadHelper2", true);
-        }
+        symtab.delayLoadHelper = symtab.addGCRoot("__delayLoadHelper2", true);
       });
     }
   }
@@ -2371,24 +2346,20 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     config->imageBase = getDefaultImageBase();
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
-    symtab.addSynthetic(symtab.mangle("__ImageBase"), nullptr);
-    if (symtab.machine == I386) {
-      symtab.addAbsolute("___safe_se_handler_table", 0);
-      symtab.addAbsolute("___safe_se_handler_count", 0);
-    }
+    symtab.addSynthetic("__ImageBase", nullptr);
 
-    symtab.addAbsolute(symtab.mangle("__guard_fids_count"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_fids_table"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_flags"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_iat_count"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_iat_table"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_longjmp_count"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_longjmp_table"), 0);
+    symtab.addAbsolute("__guard_fids_count", 0);
+    symtab.addAbsolute("__guard_fids_table", 0);
+    symtab.addAbsolute("__guard_flags", 0);
+    symtab.addAbsolute("__guard_iat_count", 0);
+    symtab.addAbsolute("__guard_iat_table", 0);
+    symtab.addAbsolute("__guard_longjmp_count", 0);
+    symtab.addAbsolute("__guard_longjmp_table", 0);
     // Needed for MSVC 2017 15.5 CRT.
-    symtab.addAbsolute(symtab.mangle("__enclave_config"), 0);
+    symtab.addAbsolute("__enclave_config", 0);
     // Needed for MSVC 2019 16.8 CRT.
-    symtab.addAbsolute(symtab.mangle("__guard_eh_cont_count"), 0);
-    symtab.addAbsolute(symtab.mangle("__guard_eh_cont_table"), 0);
+    symtab.addAbsolute("__guard_eh_cont_count", 0);
+    symtab.addAbsolute("__guard_eh_cont_table", 0);
 
     if (symtab.isEC()) {
       symtab.addAbsolute("__arm64x_extra_rfe_table", 0);
@@ -2409,8 +2380,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
 
     if (config->debug || config->buildIDHash != BuildIDHash::None)
-      if (symtab.findUnderscore("__buildid"))
-        symtab.addUndefined(symtab.mangle("__buildid"));
+      if (symtab.find("__buildid"))
+        symtab.addUndefined("__buildid");
   });
 
   // This code may add new undefined symbols to the link, which may enqueue more
@@ -2451,8 +2422,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
         // Windows specific -- if __load_config_used can be resolved, resolve
         // it.
-        if (symtab.findUnderscore("_load_config_used"))
-          symtab.addGCRoot(symtab.mangle("_load_config_used"));
+        if (symtab.find("_load_config_used"))
+          symtab.addGCRoot("_load_config_used");
 
         if (args.hasArg(OPT_include_optional)) {
           // Handle /includeoptional
@@ -2492,7 +2463,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
     if (Defined *d =
-            dyn_cast_or_null<Defined>(symtab.findUnderscore("_tls_used")))
+            dyn_cast_or_null<Defined>(symtab.find("_tls_used")))
       config->gcroot.push_back(d);
   });
 
@@ -2520,11 +2491,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     // _tls_end chunk.
     auto maybeReplaceWithNative = [&](StringRef name) {
       auto nativeSym = dyn_cast_or_null<DefinedRegular>(
-          ctx.hybridSymtab->findUnderscore(name));
+          ctx.hybridSymtab->find(name));
       if (!nativeSym)
         return;
       if (auto ecSym =
-              dyn_cast_or_null<DefinedRegular>(ctx.symtab.findUnderscore(name)))
+              dyn_cast_or_null<DefinedRegular>(ctx.symtab.find(name)))
         nativeSym->getChunk()->replace(ecSym->getChunk());
     };
     maybeReplaceWithNative("_tls_start");

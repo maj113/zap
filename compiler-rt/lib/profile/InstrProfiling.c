@@ -10,17 +10,13 @@
 // with freestanding compilation. See `darwin_add_builtin_libraries`.
 
 #include <limits.h>
-#if defined(__FreeBSD__) && defined(_KERNEL)
-#include <sys/systm.h>
-#else
 #include <string.h>
-#endif
 
 #include "InstrProfiling.h"
 #include "InstrProfilingInternal.h"
 
 #define INSTR_PROF_VALUE_PROF_DATA
-#include "profile/InstrProfData.inc"
+#include "llvm/ProfileData/InstrProfData.inc"
 
 static uint32_t __llvm_profile_global_timestamp = 1;
 

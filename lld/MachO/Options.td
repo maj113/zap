@@ -159,12 +159,6 @@ def strict_auto_link : Flag<["--"], "strict-auto-link">,
 def check_category_conflicts : Flag<["--"], "check-category-conflicts">,
     HelpText<"Check for conflicts between category & class methods">,
     Group<grp_lld>;
-def objc_category_merging : Flag<["-"], "objc_category_merging">,
-    HelpText<"Merge Objective-C categories that share the same base class">,
-    Group<grp_lld>;
-def no_objc_category_merging : Flag<["-"], "no_objc_category_merging">,
-    HelpText<"Do not merge Objective-C categories">,
-    Group<grp_lld>;
 def lto_emit_llvm: Flag<["--"], "lto-emit-llvm">,
     HelpText<"Emit LLVM-IR bitcode">, Group<grp_lld>;
 def cs_profile_generate: Flag<["--"], "cs-profile-generate">,

@@ -61,23 +61,14 @@ private:
 // A chunk for the import descriptor table.
 class LookupChunk : public NonSectionChunk {
 public:
-  explicit LookupChunk(COFFLinkerContext &ctx, Chunk *c)
-      : hintName(c), ctx(ctx) {
-    setAlignment(ctx.config.wordsize);
-  }
-  size_t getSize() const override { return ctx.config.wordsize; }
+  explicit LookupChunk(Chunk *c) : hintName(c) { setAlignment(8); }
+  size_t getSize() const override { return 8; }
 
   void writeTo(uint8_t *buf) const override {
-    if (ctx.config.is64())
-      write64le(buf, hintName->getRVA());
-    else
-      write32le(buf, hintName->getRVA());
+    write64le(buf, hintName->getRVA());
   }
 
   Chunk *hintName;
-
-private:
-  COFFLinkerContext &ctx;
 };
 
 // A chunk for the import descriptor table.
@@ -85,26 +76,16 @@ private:
 // See Microsoft PE/COFF spec 7.1. Import Header for details.
 class OrdinalOnlyChunk : public NonSectionChunk {
 public:
-  explicit OrdinalOnlyChunk(COFFLinkerContext &c, uint16_t v)
-      : ordinal(v), ctx(c) {
-    setAlignment(ctx.config.wordsize);
-  }
-  size_t getSize() const override { return ctx.config.wordsize; }
+  explicit OrdinalOnlyChunk(uint16_t v) : ordinal(v) { setAlignment(8); }
+  size_t getSize() const override { return 8; }
 
   void writeTo(uint8_t *buf) const override {
     // An import-by-ordinal slot has MSB 1 to indicate that
     // this is import-by-ordinal (and not import-by-name).
-    if (ctx.config.is64()) {
-      write64le(buf, (1ULL << 63) | ordinal);
-    } else {
-      write32le(buf, (1ULL << 31) | ordinal);
-    }
+    write64le(buf, (1ULL << 63) | ordinal);
   }
 
   uint16_t ordinal;
-
-private:
-  COFFLinkerContext &ctx;
 };
 
 // A chunk for the import descriptor table.
@@ -134,10 +115,7 @@ public:
   explicit NullChunk(size_t n, uint32_t align) : size(n) {
     setAlignment(align);
   }
-  explicit NullChunk(COFFLinkerContext &ctx)
-      : NullChunk(ctx.config.wordsize, ctx.config.wordsize) {}
-  explicit NullChunk(COFFLinkerContext &ctx, size_t n)
-      : NullChunk(n, ctx.config.wordsize) {}
+  NullChunk() : NullChunk(8, 8) {}
   size_t getSize() const override { return size; }
 
   void writeTo(uint8_t *buf) const override {
@@ -166,7 +144,7 @@ public:
 
   void getBaserels(std::vector<Baserel> *res) override {
     if (file->impchkThunk)
-      res->emplace_back(rva, file->symtab.machine);
+      res->emplace_back(rva);
   }
 
 private:
@@ -275,42 +253,6 @@ static const uint8_t tailMergeUnwindInfoX64[] = {
     0x00,       // No frame register
     0x18, 0xC2, // Offset 0x18: UWOP_ALLOC_SMALL(0x68)
     0x00, 0x00  // Padding to align on 32-bits
-};
-
-static const uint8_t thunkX86[] = {
-    0xB8, 0, 0, 0, 0,  // mov   eax, offset ___imp__<FUNCNAME>
-    0xE9, 0, 0, 0, 0,  // jmp   __tailMerge_<lib>
-};
-
-static const uint8_t tailMergeX86[] = {
-    0x51,              // push  ecx
-    0x52,              // push  edx
-    0x50,              // push  eax
-    0x68, 0, 0, 0, 0,  // push  offset ___DELAY_IMPORT_DESCRIPTOR_<DLLNAME>_dll
-    0xE8, 0, 0, 0, 0,  // call  ___delayLoadHelper2@8
-    0x5A,              // pop   edx
-    0x59,              // pop   ecx
-    0xFF, 0xE0,        // jmp   eax
-};
-
-static const uint8_t thunkARM[] = {
-    0x40, 0xf2, 0x00, 0x0c, // mov.w   ip, #0 __imp_<FUNCNAME>
-    0xc0, 0xf2, 0x00, 0x0c, // mov.t   ip, #0 __imp_<FUNCNAME>
-    0x00, 0xf0, 0x00, 0xb8, // b.w     __tailMerge_<lib>
-};
-
-static const uint8_t tailMergeARM[] = {
-    0x2d, 0xe9, 0x0f, 0x48, // push.w  {r0, r1, r2, r3, r11, lr}
-    0x0d, 0xf2, 0x10, 0x0b, // addw    r11, sp, #16
-    0x2d, 0xed, 0x10, 0x0b, // vpush   {d0, d1, d2, d3, d4, d5, d6, d7}
-    0x61, 0x46,             // mov     r1, ip
-    0x40, 0xf2, 0x00, 0x00, // mov.w   r0, #0 DELAY_IMPORT_DESCRIPTOR
-    0xc0, 0xf2, 0x00, 0x00, // mov.t   r0, #0 DELAY_IMPORT_DESCRIPTOR
-    0x00, 0xf0, 0x00, 0xd0, // bl      #0 __delayLoadHelper2
-    0x84, 0x46,             // mov     ip, r0
-    0xbd, 0xec, 0x10, 0x0b, // vpop    {d0, d1, d2, d3, d4, d5, d6, d7}
-    0xbd, 0xe8, 0x0f, 0x48, // pop.w   {r0, r1, r2, r3, r11, lr}
-    0x60, 0x47,             // bx      ip
 };
 
 static const uint8_t thunkARM64[] = {
@@ -423,110 +365,6 @@ public:
   }
 };
 
-class ThunkChunkX86 : public NonSectionCodeChunk {
-public:
-  ThunkChunkX86(COFFLinkerContext &ctx, Defined *i, Chunk *tm)
-      : imp(i), tailMerge(tm), ctx(ctx) {}
-
-  size_t getSize() const override { return sizeof(thunkX86); }
-  MachineTypes getMachine() const override { return I386; }
-
-  void writeTo(uint8_t *buf) const override {
-    memcpy(buf, thunkX86, sizeof(thunkX86));
-    write32le(buf + 1, imp->getRVA() + ctx.config.imageBase);
-    write32le(buf + 6, tailMerge->getRVA() - rva - 10);
-  }
-
-  void getBaserels(std::vector<Baserel> *res) override {
-    res->emplace_back(rva + 1, ctx.config.machine);
-  }
-
-  Defined *imp = nullptr;
-  Chunk *tailMerge = nullptr;
-
-private:
-  const COFFLinkerContext &ctx;
-};
-
-class TailMergeChunkX86 : public NonSectionCodeChunk {
-public:
-  TailMergeChunkX86(COFFLinkerContext &ctx, Chunk *d, Defined *h)
-      : desc(d), helper(h), ctx(ctx) {}
-
-  size_t getSize() const override { return sizeof(tailMergeX86); }
-  MachineTypes getMachine() const override { return I386; }
-
-  void writeTo(uint8_t *buf) const override {
-    memcpy(buf, tailMergeX86, sizeof(tailMergeX86));
-    write32le(buf + 4, desc->getRVA() + ctx.config.imageBase);
-    write32le(buf + 9, helper->getRVA() - rva - 13);
-  }
-
-  void getBaserels(std::vector<Baserel> *res) override {
-    res->emplace_back(rva + 4, ctx.config.machine);
-  }
-
-  Chunk *desc = nullptr;
-  Defined *helper = nullptr;
-
-private:
-  const COFFLinkerContext &ctx;
-};
-
-class ThunkChunkARM : public NonSectionCodeChunk {
-public:
-  ThunkChunkARM(COFFLinkerContext &ctx, Defined *i, Chunk *tm)
-      : imp(i), tailMerge(tm), ctx(ctx) {
-    setAlignment(2);
-  }
-
-  size_t getSize() const override { return sizeof(thunkARM); }
-  MachineTypes getMachine() const override { return ARMNT; }
-
-  void writeTo(uint8_t *buf) const override {
-    memcpy(buf, thunkARM, sizeof(thunkARM));
-    applyMOV32T(buf + 0, imp->getRVA() + ctx.config.imageBase);
-    applyBranch24T(buf + 8, tailMerge->getRVA() - rva - 12);
-  }
-
-  void getBaserels(std::vector<Baserel> *res) override {
-    res->emplace_back(rva + 0, IMAGE_REL_BASED_ARM_MOV32T);
-  }
-
-  Defined *imp = nullptr;
-  Chunk *tailMerge = nullptr;
-
-private:
-  const COFFLinkerContext &ctx;
-};
-
-class TailMergeChunkARM : public NonSectionCodeChunk {
-public:
-  TailMergeChunkARM(COFFLinkerContext &ctx, Chunk *d, Defined *h)
-      : desc(d), helper(h), ctx(ctx) {
-    setAlignment(2);
-  }
-
-  size_t getSize() const override { return sizeof(tailMergeARM); }
-  MachineTypes getMachine() const override { return ARMNT; }
-
-  void writeTo(uint8_t *buf) const override {
-    memcpy(buf, tailMergeARM, sizeof(tailMergeARM));
-    applyMOV32T(buf + 14, desc->getRVA() + ctx.config.imageBase);
-    applyBranch24T(buf + 22, helper->getRVA() - rva - 26);
-  }
-
-  void getBaserels(std::vector<Baserel> *res) override {
-    res->emplace_back(rva + 14, IMAGE_REL_BASED_ARM_MOV32T);
-  }
-
-  Chunk *desc = nullptr;
-  Defined *helper = nullptr;
-
-private:
-  const COFFLinkerContext &ctx;
-};
-
 class ThunkChunkARM64 : public NonSectionCodeChunk {
 public:
   ThunkChunkARM64(Defined *i, Chunk *tm) : imp(i), tailMerge(tm) {
@@ -575,24 +413,16 @@ class DelayAddressChunk : public NonSectionChunk {
 public:
   explicit DelayAddressChunk(COFFLinkerContext &ctx, Chunk *c)
       : thunk(c), ctx(ctx) {
-    setAlignment(ctx.config.wordsize);
+    setAlignment(8);
   }
-  size_t getSize() const override { return ctx.config.wordsize; }
+  size_t getSize() const override { return 8; }
 
   void writeTo(uint8_t *buf) const override {
-    if (ctx.config.is64()) {
-      write64le(buf, thunk->getRVA() + ctx.config.imageBase);
-    } else {
-      uint32_t bit = 0;
-      // Pointer to thumb code must have the LSB set, so adjust it.
-      if (ctx.config.machine == ARMNT)
-        bit = 1;
-      write32le(buf, (thunk->getRVA() + ctx.config.imageBase) | bit);
-    }
+    write64le(buf, thunk->getRVA() + ctx.config.imageBase);
   }
 
   void getBaserels(std::vector<Baserel> *res) override {
-    res->emplace_back(rva, ctx.config.machine);
+    res->emplace_back(rva);
   }
 
   Chunk *thunk;
@@ -654,16 +484,12 @@ public:
       assert(e.ordinal >= baseOrdinal && "Export symbol has invalid ordinal");
       // Subtract the OrdinalBase to get the index.
       uint8_t *p = buf + (e.ordinal - baseOrdinal) * 4;
-      uint32_t bit = 0;
-      // Pointer to thumb code must have the LSB set, so adjust it.
-      if (symtab.machine == ARMNT && !e.data)
-        bit = 1;
       if (e.forwardChunk) {
-        write32le(p, e.forwardChunk->getRVA() | bit);
+        write32le(p, e.forwardChunk->getRVA());
       } else {
         assert(cast<Defined>(e.sym)->getRVA() != 0 &&
                "Exported symbol unmapped");
-        write32le(p, cast<Defined>(e.sym)->getRVA() | bit);
+        write32le(p, cast<Defined>(e.sym)->getRVA());
       }
     }
   }
@@ -794,13 +620,13 @@ void IdataContents::create(COFFLinkerContext &ctx) {
 
       if (s->getExternalName().empty()) {
         if (!omitLookupTable)
-          lookupsChunk = make<OrdinalOnlyChunk>(ctx, ord);
-        addressesChunk = make<OrdinalOnlyChunk>(ctx, ord);
+          lookupsChunk = make<OrdinalOnlyChunk>(ord);
+        addressesChunk = make<OrdinalOnlyChunk>(ord);
       } else {
         hintChunk = make<HintNameChunk>(s->getExternalName(), ord);
         if (!omitLookupTable)
-          lookupsChunk = make<LookupChunk>(ctx, hintChunk);
-        addressesChunk = make<LookupChunk>(ctx, hintChunk);
+          lookupsChunk = make<LookupChunk>(hintChunk);
+        addressesChunk = make<LookupChunk>(hintChunk);
         hints.push_back(hintChunk);
       }
 
@@ -818,8 +644,8 @@ void IdataContents::create(COFFLinkerContext &ctx) {
           s->file->isEC() && !s->file->hybridFile) {
         lookupsTerminator = lookupsChunk;
         addressesTerminator = addressesChunk;
-        lookupsChunk = make<NullChunk>(ctx);
-        addressesChunk = make<NullChunk>(ctx);
+        lookupsChunk = make<NullChunk>();
+        addressesChunk = make<NullChunk>();
 
         Arm64XRelocVal relocVal = hintChunk;
         if (!hintChunk)
@@ -848,20 +674,20 @@ void IdataContents::create(COFFLinkerContext &ctx) {
         s->file->auxImpCopySym->setLocation(chunk);
       } else if (ctx.hybridSymtab) {
         // Fill the auxiliary IAT with null chunks for native-only imports.
-        auxIat.push_back(make<NullChunk>(ctx));
-        auxIatCopy.push_back(make<NullChunk>(ctx));
+        auxIat.push_back(make<NullChunk>());
+        auxIatCopy.push_back(make<NullChunk>());
         ++nativeOnly;
       }
     }
     // Terminate with null values.
     if (!omitLookupTable)
       lookups.push_back(lookupsTerminator ? lookupsTerminator
-                                          : make<NullChunk>(ctx));
+                                          : make<NullChunk>());
     addresses.push_back(addressesTerminator ? addressesTerminator
-                                            : make<NullChunk>(ctx));
+                                            : make<NullChunk>());
     if (ctx.symtab.isEC()) {
-      auxIat.push_back(make<NullChunk>(ctx));
-      auxIatCopy.push_back(make<NullChunk>(ctx));
+      auxIat.push_back(make<NullChunk>());
+      auxIatCopy.push_back(make<NullChunk>());
     }
 
     for (int i = 0, e = syms.size(); i < e; ++i) {
@@ -980,10 +806,10 @@ void DelayLoadContents::create() {
         thunks.push_back(t);
         StringRef extName = s->getExternalName();
         if (extName.empty()) {
-          names.push_back(make<OrdinalOnlyChunk>(ctx, s->getOrdinal()));
+          names.push_back(make<OrdinalOnlyChunk>(s->getOrdinal()));
         } else {
           auto *c = make<HintNameChunk>(extName, 0);
-          names.push_back(make<LookupChunk>(ctx, c));
+          names.push_back(make<LookupChunk>(c));
           hintNames.push_back(c);
           // Add a synthetic symbol for this load thunk, using the
           // "__imp___load" prefix, in case this thunk needs to be added to the
@@ -1003,8 +829,8 @@ void DelayLoadContents::create() {
           s->file->auxImpCopySym->setLocation(chunk);
         } else if (ctx.config.machine == ARM64X) {
           // Fill the auxiliary IAT with null chunks for native imports.
-          auxIat.push_back(make<NullChunk>(ctx));
-          auxIatCopy.push_back(make<NullChunk>(ctx));
+          auxIat.push_back(make<NullChunk>());
+          auxIatCopy.push_back(make<NullChunk>());
         }
       }
 
@@ -1020,11 +846,11 @@ void DelayLoadContents::create() {
         return;
 
       // Terminate with null values.
-      addresses.push_back(make<NullChunk>(ctx, 8));
-      names.push_back(make<NullChunk>(ctx, 8));
+      addresses.push_back(make<NullChunk>(8, 8));
+      names.push_back(make<NullChunk>(8, 8));
       if (ctx.symtab.isEC()) {
-        auxIat.push_back(make<NullChunk>(ctx, 8));
-        auxIatCopy.push_back(make<NullChunk>(ctx, 8));
+        auxIat.push_back(make<NullChunk>(8, 8));
+        auxIatCopy.push_back(make<NullChunk>(8, 8));
       }
     });
 
@@ -1053,10 +879,6 @@ Chunk *DelayLoadContents::newTailMergeChunk(SymbolTable &symtab, Chunk *dir) {
   case AMD64:
   case ARM64EC:
     return make<TailMergeChunkX64>(dir, helper);
-  case I386:
-    return make<TailMergeChunkX86>(ctx, dir, helper);
-  case ARMNT:
-    return make<TailMergeChunkARM>(ctx, dir, helper);
   case ARM64:
     return make<TailMergeChunkARM64>(dir, helper);
   default:
@@ -1084,10 +906,6 @@ Chunk *DelayLoadContents::newThunkChunk(DefinedImportData *s,
   case AMD64:
   case ARM64EC:
     return make<ThunkChunkX64>(s, tailMerge);
-  case I386:
-    return make<ThunkChunkX86>(ctx, s, tailMerge);
-  case ARMNT:
-    return make<ThunkChunkARM>(ctx, s, tailMerge);
   case ARM64:
     return make<ThunkChunkARM64>(s, tailMerge);
   default:

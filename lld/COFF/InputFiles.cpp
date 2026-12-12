@@ -201,7 +201,7 @@ void ArchiveFile::parse() {
   // of failing, it is preferable to skip this "imported DllMain" check if we
   // don't know the machine type at this point.
   if (!file->isEmpty() && ctx.config.machine != IMAGE_FILE_MACHINE_UNKNOWN) {
-    mangledDllMain = archiveSymtab->mangle("DllMain");
+    mangledDllMain = "DllMain";
     impMangledDllMain = uniqueSaver().save("__imp_" + mangledDllMain);
   }
 
@@ -439,8 +439,6 @@ SectionChunk *ObjFile::readSection(uint32_t sectionNumber,
     guardLJmpChunks.push_back(c);
   else if (name == ".gehcont$y")
     guardEHContChunks.push_back(c);
-  else if (name == ".sxdata")
-    sxDataChunks.push_back(c);
   else if (isArm64EC(getMachineType()) && name == ".hybmp$x")
     hybmpChunks.push_back(c);
   else if (symtab.ctx.config.tailMerge && sec->NumberOfRelocations == 0 &&
@@ -1105,8 +1103,6 @@ ObjFile::getVariableLocation(StringRef var) {
     if (!dwarf)
       return std::nullopt;
   }
-  if (symtab.machine == I386)
-    var.consume_front("_");
   std::optional<std::pair<std::string, unsigned>> ret =
       dwarf->getVariableLoc(var);
   if (!ret)
@@ -1144,14 +1140,13 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
   switch (hdr->Machine) {
   case AMD64:
     return make<ImportThunkChunkX64>(symtab.ctx, impSym);
-  case I386:
-    return make<ImportThunkChunkX86>(symtab.ctx, impSym);
   case ARM64:
     return make<ImportThunkChunkARM64>(symtab.ctx, impSym, ARM64);
-  case ARMNT:
-    return make<ImportThunkChunkARM>(symtab.ctx, impSym);
+  default:
+    Fatal(symtab.ctx) << toString(this) << ": unsupported machine type "
+                      << machineToStr(MachineTypes(uint16_t(hdr->Machine)));
+    return nullptr;
   }
-  llvm_unreachable("unknown machine type");
 }
 
 void ImportFile::parse() {
@@ -1365,11 +1360,12 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
   switch (t.getArch()) {
   case Triple::x86_64:
     return AMD64;
+  // Reported as unsupported machine types by LinkerDriver::addFile().
   case Triple::x86:
-    return I386;
+    return IMAGE_FILE_MACHINE_I386;
   case Triple::arm:
   case Triple::thumb:
-    return ARMNT;
+    return IMAGE_FILE_MACHINE_ARMNT;
   case Triple::aarch64:
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
   default:
