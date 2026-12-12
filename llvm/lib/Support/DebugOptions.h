@@ -24,7 +24,6 @@ void initGraphWriterOptions();
 void initSignalsOptions();
 void initStatisticOptions();
 void initTimerOptions();
-void initWithColorOptions();
 void initDebugOptions();
 void initRandomSeedOptions();
 

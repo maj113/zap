@@ -2771,7 +2771,6 @@ static void initCommonOptions() {
   initSignalsOptions();
   initStatisticOptions();
   initTimerOptions();
-  initWithColorOptions();
   initDebugOptions();
   initRandomSeedOptions();
 }

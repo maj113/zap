@@ -17,12 +17,6 @@ namespace llvm {
 class Error;
 class StringRef;
 
-namespace cl {
-class OptionCategory;
-}
-
-LLVM_ABI extern cl::OptionCategory &getColorCategory();
-
 // Symbolic names for various syntax elements.
 enum class HighlightColor {
   Address,

@@ -8,35 +8,12 @@
 
 #include "llvm/Support/WithColor.h"
 
-#include "DebugOptions.h"
-
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/ManagedStatic.h"
 
 using namespace llvm;
 
-cl::OptionCategory &llvm::getColorCategory() {
-  static cl::OptionCategory ColorCategory("Color Options");
-  return ColorCategory;
-}
-namespace {
-struct CreateUseColor {
-  static void *call() {
-    return new cl::opt<cl::boolOrDefault>(
-        "color", cl::cat(getColorCategory()),
-        cl::desc("Use colors in output (default=autodetect)"),
-        cl::init(cl::boolOrDefault::BOU_UNSET));
-  }
-};
-} // namespace
-static ManagedStatic<cl::opt<cl::boolOrDefault>, CreateUseColor> UseColor;
-void llvm::initWithColorOptions() { *UseColor; }
-
 static bool DefaultAutoDetectFunction(const raw_ostream &OS) {
-  return *UseColor == cl::boolOrDefault::BOU_UNSET
-             ? OS.has_colors()
-             : *UseColor == cl::boolOrDefault::BOU_TRUE;
+  return OS.has_colors();
 }
 
 WithColor::AutoDetectFunctionType WithColor::AutoDetectFunction =
