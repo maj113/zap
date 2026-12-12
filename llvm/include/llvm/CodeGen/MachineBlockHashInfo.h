@@ -109,28 +109,6 @@ public:
   LLVM_ABI uint64_t getMBBHash(const MachineBasicBlock &MBB) const;
 };
 
-class MachineBlockHashInfoAnalysis
-    : public AnalysisInfoMixin<MachineBlockHashInfoAnalysis> {
-  friend AnalysisInfoMixin<MachineBlockHashInfoAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = MachineBlockHashInfoResult;
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-/// Printer pass for the \c MachineBlockHashInfoAnalysis results.
-class MachineBlockHashInfoPrinterPass
-    : public RequiredPassInfoMixin<MachineBlockHashInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachineBlockHashInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
-
 /// Legacy MachineFunctionPass for MachineBlockHashInfo.
 class LLVM_ABI MachineBlockHashInfo : public MachineFunctionPass {
   MachineBlockHashInfoResult Result;

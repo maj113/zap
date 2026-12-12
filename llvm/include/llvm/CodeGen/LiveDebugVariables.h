@@ -69,8 +69,6 @@ public:
 
   LLVM_ABI void releaseMemory();
 
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &Inv);
 
 private:
   std::unique_ptr<LDVImpl> PImpl;
@@ -100,32 +98,6 @@ public:
   }
 };
 
-class LiveDebugVariablesAnalysis
-    : public AnalysisInfoMixin<LiveDebugVariablesAnalysis> {
-  friend AnalysisInfoMixin<LiveDebugVariablesAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = LiveDebugVariables;
-
-  MachineFunctionProperties getSetProperties() const {
-    return MachineFunctionProperties().setTracksDebugUserValues();
-  }
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-class LiveDebugVariablesPrinterPass
-    : public RequiredPassInfoMixin<LiveDebugVariablesPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LiveDebugVariablesPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_LIVEDEBUGVARIABLES_H

@@ -129,12 +129,3 @@ bool X86AvoidTrailingCallLegacyPass::runOnMachineFunction(MachineFunction &MF) {
   return UpdatedOnX86AvoidTrailingCallPass(MF);
 }
 
-PreservedAnalyses
-X86AvoidTrailingCallPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = UpdatedOnX86AvoidTrailingCallPass(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

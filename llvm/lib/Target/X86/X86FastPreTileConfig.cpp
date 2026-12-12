@@ -22,10 +22,8 @@
 #include "X86Subtarget.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -726,11 +724,3 @@ bool X86FastPreTileConfigLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FastPreTileConfigPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  X86FastPreTileConfigImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                 : PreservedAnalyses::all();
-}

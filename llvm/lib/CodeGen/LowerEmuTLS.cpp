@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/LowerEmuTLS.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/CodeGen/Passes.h"
@@ -50,23 +49,6 @@ static void copyLinkageVisibility(Module &M, const GlobalVariable *from,
     to->setComdat(M.getOrInsertComdat(to->getName()));
     to->getComdat()->setSelectionKind(from->getComdat()->getSelectionKind());
   }
-}
-
-PreservedAnalyses LowerEmuTLSPass::run(Module &M, ModuleAnalysisManager &MAM) {
-  bool Changed = false;
-  SmallVector<const GlobalVariable *, 8> TlsVars;
-  for (const auto &G : M.globals()) {
-    if (G.isThreadLocal())
-      TlsVars.push_back(&G);
-  }
-  for (const auto *G : TlsVars)
-    Changed |= addEmuTlsVar(M, G);
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = PreservedAnalyses::all();
-  PA.abandon<GlobalsAA>();
-  return PA;
 }
 
 char LowerEmuTLS::ID = 0;

@@ -34,7 +34,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/PEI.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -354,25 +353,6 @@ bool PEILegacy::runOnMachineFunction(MachineFunction &MF) {
   MachineOptimizationRemarkEmitter *ORE =
       &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
   return PEIImpl(ORE).run(MF);
-}
-
-PreservedAnalyses
-PrologEpilogInserterPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  MachineOptimizationRemarkEmitter &ORE =
-      MFAM.getResult<MachineOptimizationRemarkEmitterAnalysis>(MF);
-  if (!PEIImpl(&ORE).run(MF))
-    return PreservedAnalyses::all();
-
-  // Segmented-stack and HiPE prologues insert new basic blocks, so the CFG is
-  // not preserved for such functions.
-  // TODO: We should propagate this info directly once we are done with NewPM
-  // transition.
-  if (MF.shouldSplitStack() ||
-      MF.getFunction().getCallingConv() == CallingConv::HiPE)
-    return getMachineFunctionPassPreservedAnalyses();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
 }
 
 /// Calculate the MaxCallFrameSize variable for the function's frame

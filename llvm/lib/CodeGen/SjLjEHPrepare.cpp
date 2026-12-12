@@ -85,14 +85,6 @@ public:
 
 } // end anonymous namespace
 
-PreservedAnalyses SjLjEHPreparePass::run(Function &F,
-                                         FunctionAnalysisManager &FAM) {
-  SjLjEHPrepareImpl Impl;
-  Impl.doInitialization(*F.getParent());
-  bool Changed = Impl.runOnFunction(F);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
-
 char SjLjEHPrepare::ID = 0;
 INITIALIZE_PASS(SjLjEHPrepare, DEBUG_TYPE, "Prepare SjLj exceptions",
                 false, false)

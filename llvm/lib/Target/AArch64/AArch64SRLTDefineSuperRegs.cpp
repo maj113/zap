@@ -250,13 +250,3 @@ FunctionPass *llvm::createAArch64SRLTDefineSuperRegsLegacyPass() {
   return new AArch64SRLTDefineSuperRegsLegacy();
 }
 
-PreservedAnalyses
-AArch64SRLTDefineSuperRegsPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64SRLTDefineSuperRegsImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

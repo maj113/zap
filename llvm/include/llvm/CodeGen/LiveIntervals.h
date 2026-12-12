@@ -26,7 +26,6 @@
 #include "llvm/CodeGen/LiveIntervalCalc.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/MC/LaneBitmask.h"
@@ -119,8 +118,6 @@ public:
   LiveIntervals(LiveIntervals &&) = default;
   LLVM_ABI ~LiveIntervals();
 
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &Inv);
 
   /// Calculate the spill weight to assign to a single instruction.
   /// If \p PSI is provided the calculation is altered for optsize functions.
@@ -551,26 +548,6 @@ private:
                            LaneBitmask LaneMask = LaneBitmask::getAll());
 
   class HMEditor;
-};
-
-class LiveIntervalsAnalysis : public AnalysisInfoMixin<LiveIntervalsAnalysis> {
-  friend AnalysisInfoMixin<LiveIntervalsAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = LiveIntervals;
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-class LiveIntervalsPrinterPass
-    : public RequiredPassInfoMixin<LiveIntervalsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit LiveIntervalsPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
 };
 
 class LLVM_ABI LiveIntervalsWrapperPass : public MachineFunctionPass {

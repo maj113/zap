@@ -63,25 +63,6 @@ using namespace llvm;
 STATISTIC(NumUnreferencedIntervals,
           "Number of intervals removed for unreferenced virtual registers");
 
-AnalysisKey LiveIntervalsAnalysis::Key;
-
-LiveIntervalsAnalysis::Result
-LiveIntervalsAnalysis::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  auto Res = Result(MF, MFAM.getResult<SlotIndexesAnalysis>(MF),
-                    MFAM.getResult<MachineDominatorTreeAnalysis>(MF));
-  LLVM_DEBUG(Res.dump());
-  return Res;
-}
-
-PreservedAnalyses
-LiveIntervalsPrinterPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  OS << "Live intervals for machine function: " << MF.getName() << ":\n";
-  MFAM.getResult<LiveIntervalsAnalysis>(MF).print(OS);
-  return PreservedAnalyses::all();
-}
-
 char LiveIntervalsWrapperPass::ID = 0;
 char &llvm::LiveIntervalsID = LiveIntervalsWrapperPass::ID;
 INITIALIZE_PASS_BEGIN(LiveIntervalsWrapperPass, "liveintervals",
@@ -126,20 +107,6 @@ LiveIntervalsWrapperPass::LiveIntervalsWrapperPass()
     : MachineFunctionPass(ID) {}
 
 LiveIntervals::~LiveIntervals() { clear(); }
-
-bool LiveIntervals::invalidate(
-    MachineFunction &MF, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &Inv) {
-  auto PAC = PA.getChecker<LiveIntervalsAnalysis>();
-
-  if (!PAC.preserved() && !PAC.preservedSet<AllAnalysesOn<MachineFunction>>())
-    return true;
-
-  // LiveIntervals holds pointers to these results, so check for their
-  // invalidation.
-  return Inv.invalidate<SlotIndexesAnalysis>(MF, PA) ||
-         Inv.invalidate<MachineDominatorTreeAnalysis>(MF, PA);
-}
 
 void LiveIntervals::clear() {
   // Free the live intervals themselves.

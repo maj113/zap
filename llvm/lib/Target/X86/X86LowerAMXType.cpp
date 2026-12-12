@@ -1308,18 +1308,6 @@ bool lowerAmxType(Function &F, const TargetMachine *TM,
 
 } // anonymous namespace
 
-PreservedAnalyses X86LowerAMXTypePass::run(Function &F,
-                                           FunctionAnalysisManager &FAM) {
-  TargetLibraryInfo &TLI = FAM.getResult<TargetLibraryAnalysis>(F);
-  bool Changed = lowerAmxType(F, TM, &TLI);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = PreservedAnalyses::none();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 namespace {
 
 class X86LowerAMXTypeLegacyPass : public FunctionPass {

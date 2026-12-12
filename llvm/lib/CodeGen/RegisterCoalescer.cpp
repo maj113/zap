@@ -32,11 +32,9 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
-#include "llvm/CodeGen/RegisterCoalescerPass.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -4336,24 +4334,6 @@ void RegisterCoalescer::joinAllIntervals() {
   while (copyCoalesceWorkList(WorkList))
     /* empty */;
   lateLiveIntervalUpdate();
-}
-
-PreservedAnalyses
-RegisterCoalescerPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  auto &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  auto &Loops = MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto *SI = MFAM.getCachedResult<SlotIndexesAnalysis>(MF);
-  auto *RegClassInfo = &MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  RegisterCoalescer Impl(&LIS, SI, &Loops, RegClassInfo);
-  if (!Impl.run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  return PA;
 }
 
 bool RegisterCoalescerLegacy::runOnMachineFunction(MachineFunction &MF) {

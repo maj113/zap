@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/ExpandPostRAPseudos.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -51,15 +50,6 @@ struct ExpandPostRALegacy : public MachineFunctionPass {
   bool runOnMachineFunction(MachineFunction &) override;
 };
 } // end anonymous namespace
-
-PreservedAnalyses
-ExpandPostRAPseudosPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  if (!ExpandPostRA().run(MF))
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}
 
 char ExpandPostRALegacy::ID = 0;
 char &llvm::ExpandPostRAPseudosID = ExpandPostRALegacy::ID;

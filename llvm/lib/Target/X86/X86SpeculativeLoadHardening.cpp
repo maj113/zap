@@ -1991,16 +1991,6 @@ void X86SpeculativeLoadHardeningImpl::hardenIndirectCallOrJumpInstr(
 
 }
 
-PreservedAnalyses
-X86SpeculativeLoadHardeningPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  X86SpeculativeLoadHardeningImpl Impl;
-  const bool Changed = Impl.run(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                       .preserveSet<CFGAnalyses>()
-                 : PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS_BEGIN(X86SpeculativeLoadHardeningLegacy, PASS_KEY,
                       "X86 speculative load hardener", false, false)
 INITIALIZE_PASS_END(X86SpeculativeLoadHardeningLegacy, PASS_KEY,

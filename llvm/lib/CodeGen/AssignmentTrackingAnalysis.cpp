@@ -2868,32 +2868,6 @@ static void analyzeFunction(Function &Fn, const DataLayout &Layout,
   }
 }
 
-FunctionVarLocs
-DebugAssignmentTrackingAnalysis::run(Function &F,
-                                     FunctionAnalysisManager &FAM) {
-  if (!isAssignmentTrackingEnabled(*F.getParent()))
-    return FunctionVarLocs();
-
-  auto &DL = F.getDataLayout();
-
-  FunctionVarLocsBuilder Builder;
-  analyzeFunction(F, DL, &Builder);
-
-  // Save these results.
-  FunctionVarLocs Results;
-  Results.init(Builder);
-  return Results;
-}
-
-AnalysisKey DebugAssignmentTrackingAnalysis::Key;
-
-PreservedAnalyses
-DebugAssignmentTrackingPrinterPass::run(Function &F,
-                                        FunctionAnalysisManager &FAM) {
-  FAM.getResult<DebugAssignmentTrackingAnalysis>(F).print(OS, F);
-  return PreservedAnalyses::all();
-}
-
 bool AssignmentTrackingAnalysis::runOnFunction(Function &F) {
   if (!isAssignmentTrackingEnabled(*F.getParent()))
     return false;

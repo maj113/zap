@@ -69,17 +69,6 @@ public:
 };
 } // namespace
 
-AnalysisKey RegAllocEvictionAdvisorAnalysis::Key;
-
-RegAllocEvictionAdvisorAnalysis::Result
-RegAllocEvictionAdvisorAnalysis::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  // Lazy initialization of the provider.
-  if (!Provider)
-    Provider.reset(new DefaultEvictionAdvisorProvider());
-  return Result{Provider.get()};
-}
-
 template <>
 Pass *llvm::callDefaultCtor<RegAllocEvictionAdvisorAnalysisLegacy>() {
   return new DefaultEvictionAdvisorAnalysisLegacy();

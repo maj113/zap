@@ -36,21 +36,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-trace-metrics"
 
-AnalysisKey MachineTraceMetricsAnalysis::Key;
-
-MachineTraceMetricsAnalysis::Result
-MachineTraceMetricsAnalysis::run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM) {
-  return Result(MF, MFAM.getResult<MachineLoopAnalysis>(MF));
-}
-
-PreservedAnalyses
-MachineTraceMetricsVerifierPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  MFAM.getResult<MachineTraceMetricsAnalysis>(MF).verifyAnalysis();
-  return PreservedAnalyses::all();
-}
-
 char MachineTraceMetricsWrapperPass::ID = 0;
 
 char &llvm::MachineTraceMetricsID = MachineTraceMetricsWrapperPass::ID;
@@ -436,17 +421,6 @@ void MachineTraceMetrics::invalidate(const MachineBasicBlock *MBB) {
   for (auto &E : Ensembles)
     if (E)
       E->invalidate(MBB);
-}
-
-bool MachineTraceMetrics::invalidate(
-    MachineFunction &, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  // Check whether the analysis, all analyses on machine functions, or the
-  // machine function's CFG have been preserved.
-  auto PAC = PA.getChecker<MachineTraceMetricsAnalysis>();
-  return !PAC.preserved() &&
-         !PAC.preservedSet<AllAnalysesOn<MachineFunction>>() &&
-         !PAC.preservedSet<CFGAnalyses>();
 }
 
 void MachineTraceMetrics::verifyAnalysis() const {

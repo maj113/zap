@@ -32,27 +32,6 @@ template class LLVM_EXPORT_TEMPLATE
 template class LLVM_EXPORT_TEMPLATE
     llvm::LoopInfoBase<MachineBasicBlock, MachineLoop>;
 
-AnalysisKey MachineLoopAnalysis::Key;
-
-MachineLoopAnalysis::Result
-MachineLoopAnalysis::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  MachineLoopInfo LI;
-  // The dominator tree is needed only for an irreducible CFG.
-  LI.calculate(MF, [&]() -> const MachineDominatorTree & {
-    return MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  });
-  return LI;
-}
-
-PreservedAnalyses
-MachineLoopPrinterPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  OS << "Machine loop info for machine function '" << MF.getName() << "':\n";
-  MFAM.getResult<MachineLoopAnalysis>(MF).print(OS);
-  return PreservedAnalyses::all();
-}
-
 char MachineLoopInfoWrapperPass::ID = 0;
 MachineLoopInfoWrapperPass::MachineLoopInfoWrapperPass()
     : MachineFunctionPass(ID) {}
@@ -67,17 +46,6 @@ char &llvm::MachineLoopInfoID = MachineLoopInfoWrapperPass::ID;
 bool MachineLoopInfoWrapperPass::runOnMachineFunction(MachineFunction &) {
   LI.calculate(getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree());
   return false;
-}
-
-bool MachineLoopInfo::invalidate(
-    MachineFunction &, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  // Check whether the analysis, all analyses on functions, or the function's
-  // CFG have been preserved.
-  auto PAC = PA.getChecker<MachineLoopAnalysis>();
-  return !PAC.preserved() &&
-         !PAC.preservedSet<AllAnalysesOn<MachineFunction>>() &&
-         !PAC.preservedSet<CFGAnalyses>();
 }
 
 void MachineLoopInfo::calculate(MachineDominatorTree &MDT) {

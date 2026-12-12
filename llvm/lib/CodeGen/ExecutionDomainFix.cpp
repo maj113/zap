@@ -7,8 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ExecutionDomainFix.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/ReachingDefAnalysis.h"
@@ -589,14 +587,3 @@ bool ExecutionDomainFixLegacy::runOnMachineFunction(MachineFunction &MF) {
   });
 }
 
-PreservedAnalyses
-ExecutionDomainFixPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  ExecutionDomainFixImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(
-      MF, [&]() { return &MFAM.getResult<ReachingDefAnalysis>(MF); });
-  if (!Changed)
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

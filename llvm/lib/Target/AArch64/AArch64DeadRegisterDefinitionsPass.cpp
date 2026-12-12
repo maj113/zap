@@ -184,17 +184,6 @@ bool AArch64DeadRegisterDefinitionsLegacy::runOnMachineFunction(
   return AArch64DeadRegisterDefinitionsImpl().run(MF);
 }
 
-PreservedAnalyses
-AArch64DeadRegisterDefinitionsPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64DeadRegisterDefinitionsImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 FunctionPass *llvm::createAArch64DeadRegisterDefinitions() {
   return new AArch64DeadRegisterDefinitionsLegacy();
 }

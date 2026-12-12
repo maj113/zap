@@ -12,7 +12,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/CodeGenPrepare.h"
 #include "CodeGenOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -249,8 +248,6 @@ public:
     FreshBBs.clear();
   }
 
-  bool run(Function &F, FunctionAnalysisManager &AM);
-
 private:
   template <typename F>
   void resetIteratorIfInvalidatedWhileCalling(BasicBlock *BB, F f) {
@@ -405,43 +402,6 @@ INITIALIZE_PASS_END(CodeGenPrepareLegacyPass, DEBUG_TYPE,
 
 FunctionPass *llvm::createCodeGenPrepareLegacyPass() {
   return new CodeGenPrepareLegacyPass();
-}
-
-PreservedAnalyses CodeGenPreparePass::run(Function &F,
-                                          FunctionAnalysisManager &AM) {
-  CodeGenPrepare CGP(TM);
-
-  bool Changed = CGP.run(F, AM);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserve<TargetLibraryAnalysis>();
-  PA.preserve<TargetIRAnalysis>();
-  return PA;
-}
-
-bool CodeGenPrepare::run(Function &F, FunctionAnalysisManager &AM) {
-  DL = &F.getDataLayout();
-  SubtargetInfo = TM->getSubtargetImpl(F);
-  TLI = SubtargetInfo->getTargetLowering();
-  TRI = SubtargetInfo->getRegisterInfo();
-  TLInfo = &AM.getResult<TargetLibraryAnalysis>(F);
-  TTI = &AM.getResult<TargetIRAnalysis>(F);
-  LI = &AM.getResult<LoopAnalysis>(F);
-  BPI = &AM.getResult<BranchProbabilityAnalysis>(F);
-  BFI = &AM.getResult<BlockFrequencyAnalysis>(F);
-  auto &MAMProxy = AM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  PSI = MAMProxy.getCachedResult<ProfileSummaryAnalysis>(*F.getParent());
-  if (!PSI)
-    reportFatalUsageError("this pass requires the profile-summary module "
-                          "analysis to be available");
-  BBSectionsProfileReader =
-      AM.getCachedResult<BasicBlockSectionsProfileReaderAnalysis>(F);
-  DomTreeUpdater DTUpdater(&AM.getResult<DominatorTreeAnalysis>(F),
-                           DomTreeUpdater::UpdateStrategy::Lazy);
-  DTU = &DTUpdater;
-  return _run(F);
 }
 
 bool CodeGenPrepare::_run(Function &F) {

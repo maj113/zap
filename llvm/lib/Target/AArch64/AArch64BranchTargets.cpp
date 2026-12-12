@@ -80,17 +80,6 @@ bool AArch64BranchTargetsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return AArch64BranchTargetsImpl().run(MF);
 }
 
-PreservedAnalyses
-AArch64BranchTargetsPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = AArch64BranchTargetsImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 bool AArch64BranchTargetsImpl::run(MachineFunction &MF) {
   if (!MF.getInfo<AArch64FunctionInfo>()->branchTargetEnforcement())
     return false;

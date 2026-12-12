@@ -554,15 +554,6 @@ char AArch64CollectLOHLegacy::ID = 0;
 INITIALIZE_PASS(AArch64CollectLOHLegacy, "aarch64-collect-loh",
                 AARCH64_COLLECT_LOH_NAME, false, false)
 
-PreservedAnalyses
-AArch64CollectLOHPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  runAArch64CollectLOH(MF);
-
-  // This pass only collects information.
-  return PreservedAnalyses::all();
-}
-
 FunctionPass *llvm::createAArch64CollectLOHPass() {
   return new AArch64CollectLOHLegacy();
 }

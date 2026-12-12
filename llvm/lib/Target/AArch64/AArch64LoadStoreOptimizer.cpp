@@ -3173,17 +3173,3 @@ FunctionPass *llvm::createAArch64LoadStoreOptLegacyPass() {
   return new AArch64LoadStoreOptLegacy();
 }
 
-PreservedAnalyses
-AArch64LoadStoreOptPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  AArch64LoadStoreOpt Impl;
-  Impl.AA = &MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                 .getManager()
-                 .getResult<AAManager>(MF.getFunction());
-  bool Changed = Impl.runOnMachineFunction(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

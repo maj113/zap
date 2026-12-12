@@ -104,9 +104,6 @@ public:
   LLVM_ABI GCFunctionInfo(const Function &F, GCStrategy &S);
   LLVM_ABI ~GCFunctionInfo();
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(Function &F, const PreservedAnalyses &PA,
-                           FunctionAnalysisManager::Invalidator &Inv);
 
   /// getFunction - Return the function to which this metadata applies.
   const Function &getFunction() const { return F; }
@@ -162,9 +159,6 @@ public:
   GCStrategyMap() = default;
   GCStrategyMap(GCStrategyMap &&) = default;
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(Module &M, const PreservedAnalyses &PA,
-                           ModuleAnalysisManager::Invalidator &Inv);
 
   using iterator = MapT::iterator;
   using const_iterator = MapT::const_iterator;
@@ -194,41 +188,6 @@ public:
   }
 
   bool contains(StringRef GCName) const { return Strategies.contains(GCName); }
-};
-
-/// An analysis pass which caches information about the entire Module.
-/// Records a cache of the 'active' gc strategy objects for the current Module.
-class CollectorMetadataAnalysis
-    : public AnalysisInfoMixin<CollectorMetadataAnalysis> {
-  friend struct AnalysisInfoMixin<CollectorMetadataAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = GCStrategyMap;
-  LLVM_ABI Result run(Module &M, ModuleAnalysisManager &MAM);
-};
-
-/// An analysis pass which caches information about the Function.
-/// Records the function level information used by GCRoots.
-/// This pass depends on `CollectorMetadataAnalysis`.
-class GCFunctionAnalysis : public AnalysisInfoMixin<GCFunctionAnalysis> {
-  friend struct AnalysisInfoMixin<GCFunctionAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = GCFunctionInfo;
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &FAM);
-};
-
-/// LowerIntrinsics - This pass rewrites calls to the llvm.gcread or
-/// llvm.gcwrite intrinsics, replacing them with simple loads and stores as
-/// directed by the GCStrategy. It also performs automatic root initialization
-/// and custom intrinsic lowering.
-///
-/// This pass requires `CollectorMetadataAnalysis`.
-class GCLoweringPass : public RequiredPassInfoMixin<GCLoweringPass> {
-public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
 };
 
 /// An analysis pass which caches information about the entire Module.

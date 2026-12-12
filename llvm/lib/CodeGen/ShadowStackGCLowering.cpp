@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/ShadowStackGCLowering.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -102,29 +101,6 @@ public:
 };
 
 } // end anonymous namespace
-
-PreservedAnalyses ShadowStackGCLoweringPass::run(Module &M,
-                                                 ModuleAnalysisManager &MAM) {
-  auto &Map = MAM.getResult<CollectorMetadataAnalysis>(M);
-  if (!Map.contains("shadow-stack"))
-    return PreservedAnalyses::all();
-
-  ShadowStackGCLoweringImpl Impl;
-  bool Changed = Impl.doInitialization(M);
-  for (auto &F : M) {
-    auto &FAM =
-        MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
-    auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
-    DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
-    Changed |= Impl.runOnFunction(F, DT ? &DTU : nullptr);
-  }
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
-}
 
 char ShadowStackGCLowering::ID = 0;
 char &llvm::ShadowStackGCLoweringID = ShadowStackGCLowering::ID;

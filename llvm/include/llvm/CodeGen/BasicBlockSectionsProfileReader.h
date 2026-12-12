@@ -199,24 +199,6 @@ private:
 LLVM_ABI ImmutablePass *
 createBasicBlockSectionsProfileReaderWrapperPass(const MemoryBuffer *Buf);
 
-/// Analysis pass providing the \c BasicBlockSectionsProfileReader.
-///
-/// Note that this pass's result cannot be invalidated, it is immutable for the
-/// life of the module.
-class BasicBlockSectionsProfileReaderAnalysis
-    : public AnalysisInfoMixin<BasicBlockSectionsProfileReaderAnalysis> {
-
-public:
-  LLVM_ABI static AnalysisKey Key;
-  typedef BasicBlockSectionsProfileReader Result;
-  BasicBlockSectionsProfileReaderAnalysis(const TargetMachine &TM) : TM(&TM) {}
-
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &AM);
-
-private:
-  const TargetMachine *TM;
-};
-
 class LLVM_ABI BasicBlockSectionsProfileReaderWrapperPass
     : public ImmutablePass {
 public:

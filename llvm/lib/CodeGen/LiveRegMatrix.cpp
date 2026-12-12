@@ -404,13 +404,3 @@ bool LiveRegMatrix::isValid() const {
 }
 #endif
 
-AnalysisKey LiveRegMatrixAnalysis::Key;
-
-LiveRegMatrix LiveRegMatrixAnalysis::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  auto &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  auto &VRM = MFAM.getResult<VirtRegMapAnalysis>(MF);
-  LiveRegMatrix LRM;
-  LRM.init(MF, LIS, VRM);
-  return LRM;
-}

@@ -616,14 +616,6 @@ bool BasicBlockSectionsProfileReaderWrapperPass::doInitialization(Module &M) {
   return false;
 }
 
-AnalysisKey BasicBlockSectionsProfileReaderAnalysis::Key;
-
-BasicBlockSectionsProfileReader
-BasicBlockSectionsProfileReaderAnalysis::run(Function &F,
-                                             FunctionAnalysisManager &AM) {
-  return BasicBlockSectionsProfileReader(TM->getBBSectionsFuncListBuf());
-}
-
 bool BasicBlockSectionsProfileReaderWrapperPass::isFunctionHot(
     StringRef FuncName) const {
   return BBSPR.isFunctionHot(FuncName);

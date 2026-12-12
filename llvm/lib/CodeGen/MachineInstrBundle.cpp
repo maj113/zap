@@ -11,7 +11,6 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/Passes.h"
@@ -72,14 +71,6 @@ private:
   std::function<bool(const MachineFunction &)> PredicateFtor;
 };
 } // end anonymous namespace
-
-PreservedAnalyses
-UnpackMachineBundlesPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  if (unpackBundles(MF, PredicateFtor))
-    return PreservedAnalyses::none();
-  return PreservedAnalyses::all();
-}
 
 char UnpackMachineBundlesLegacy::ID = 0;
 char &llvm::UnpackMachineBundlesID = UnpackMachineBundlesLegacy::ID;
@@ -398,12 +389,3 @@ PhysRegInfo llvm::AnalyzePhysRegInBundle(const MachineInstr &MI, Register Reg,
   return PRI;
 }
 
-PreservedAnalyses
-llvm::FinalizeBundleTestPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &) {
-  // For testing purposes, bundle the entire contents of each basic block
-  // except for terminators.
-  for (MachineBasicBlock &MBB : MF)
-    finalizeBundle(MBB, MBB.instr_begin(), MBB.getFirstInstrTerminator());
-  return getMachineFunctionPassPreservedAnalyses();
-}

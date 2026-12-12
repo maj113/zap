@@ -18,7 +18,6 @@
 #include "llvm/CodeGen/IndirectThunks.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
@@ -526,26 +525,3 @@ FunctionPass *llvm::createAArch64SLSHardeningLegacyPass() {
   return new AArch64SLSHardeningLegacy();
 }
 
-AArch64SLSHardeningPass::AArch64SLSHardeningPass()
-    : Inserter(std::make_unique<SLSHardeningInserter>()) {}
-
-AArch64SLSHardeningPass::AArch64SLSHardeningPass(AArch64SLSHardeningPass &&) =
-    default;
-AArch64SLSHardeningPass::~AArch64SLSHardeningPass() = default;
-
-PreservedAnalyses
-AArch64SLSHardeningPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  MachineModuleAnalysis::Result *MMI =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-          .getCachedResult<MachineModuleAnalysis>(
-              *MF.getFunction().getParent());
-  assert(MMI && "MachineModuleAnalysis must be available");
-
-  if (Inserter->run(MMI->getMMI(), MF)) {
-    PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-    PA.preserveSet<CFGAnalyses>();
-    return PA;
-  }
-  return PreservedAnalyses::all();
-}

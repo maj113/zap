@@ -18,21 +18,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "slot-indexes"
 
-AnalysisKey SlotIndexesAnalysis::Key;
-
-SlotIndexesAnalysis::Result
-SlotIndexesAnalysis::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &) {
-  return Result(MF);
-}
-
-PreservedAnalyses
-SlotIndexesPrinterPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  OS << "Slot indexes in machine function: " << MF.getName() << '\n';
-  MFAM.getResult<SlotIndexesAnalysis>(MF).print(OS);
-  return PreservedAnalyses::all();
-}
 char SlotIndexesWrapperPass::ID = 0;
 
 SlotIndexesWrapperPass::SlotIndexesWrapperPass() : MachineFunctionPass(ID) {}

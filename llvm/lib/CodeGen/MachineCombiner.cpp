@@ -10,7 +10,6 @@
 // instructions do not lengthen the critical path or the resource depth.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineCombiner.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
@@ -19,7 +18,6 @@
 #include "llvm/CodeGen/MachineCombinerPattern.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -753,24 +751,3 @@ bool MachineCombinerLegacy::runOnMachineFunction(MachineFunction &MF) {
   return MachineCombinerImpl().run(MF, MLI, Traces, PSI, MBFI, &RegClassInfo);
 }
 
-PreservedAnalyses
-MachineCombinerPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  auto &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto &Traces = MFAM.getResult<MachineTraceMetricsAnalysis>(MF);
-  auto *PSI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                  .getCachedResult<ProfileSummaryAnalysis>(
-                      *MF.getFunction().getParent());
-  auto *MBFI = (PSI && PSI->hasProfileSummary())
-                   ? &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF)
-                   : nullptr;
-  auto &RegClassInfo = MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  if (!MachineCombinerImpl().run(MF, &MLI, &Traces, PSI, MBFI, &RegClassInfo))
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<MachineTraceMetricsAnalysis>();
-  return PA;
-}

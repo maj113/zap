@@ -15,7 +15,6 @@
 #define LLVM_CODEGEN_CFIFIXUP_H
 
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/InitializePasses.h"
 
 namespace llvm {
@@ -33,11 +32,6 @@ public:
   bool runOnMachineFunction(MachineFunction &MF) override;
 };
 
-class LLVM_ABI CFIFixupPass : public RequiredPassInfoMixin<CFIFixupPass> {
-public:
-  PreservedAnalyses run(MachineFunction &MF,
-                        MachineFunctionAnalysisManager &MFAM);
-};
 } // namespace llvm
 
 #endif // LLVM_CODEGEN_CFIFIXUP_H

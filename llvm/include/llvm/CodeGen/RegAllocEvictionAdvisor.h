@@ -192,32 +192,6 @@ private:
   StringRef getPassName() const override;
 };
 
-/// A MachineFunction analysis for fetching the Eviction Advisor.
-/// This sets up the Provider lazily and caches it.
-class RegAllocEvictionAdvisorAnalysis
-    : public AnalysisInfoMixin<RegAllocEvictionAdvisorAnalysis> {
-  static AnalysisKey Key;
-  friend AnalysisInfoMixin<RegAllocEvictionAdvisorAnalysis>;
-
-public:
-  struct Result {
-    // owned by this analysis
-    RegAllocEvictionAdvisorProvider *Provider;
-
-    bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                    MachineFunctionAnalysisManager::Invalidator &Inv) {
-      // Provider is stateless and constructed only once. Do not get
-      // invalidated.
-      return false;
-    }
-  };
-
-  LLVM_ABI Result run(MachineFunction &MF, MachineFunctionAnalysisManager &MAM);
-
-private:
-  std::unique_ptr<RegAllocEvictionAdvisorProvider> Provider;
-};
-
 /// Specialization for the API used by the analysis infrastructure to create
 /// an instance of the eviction advisor.
 template <>

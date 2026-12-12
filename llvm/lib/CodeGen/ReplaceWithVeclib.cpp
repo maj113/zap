@@ -325,31 +325,6 @@ static bool runImpl(const TargetLibraryInfo &TLI, Function &F) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// New pass manager implementation.
-////////////////////////////////////////////////////////////////////////////////
-PreservedAnalyses ReplaceWithVeclib::run(Function &F,
-                                         FunctionAnalysisManager &AM) {
-  const TargetLibraryInfo &TLI = AM.getResult<TargetLibraryAnalysis>(F);
-  auto Changed = runImpl(TLI, F);
-  if (Changed) {
-    LLVM_DEBUG(dbgs() << "Intrinsic calls replaced with vector libraries: "
-                      << NumCallsReplaced << "\n");
-
-    PreservedAnalyses PA;
-    PA.preserveSet<CFGAnalyses>();
-    PA.preserve<TargetLibraryAnalysis>();
-    PA.preserve<ScalarEvolutionAnalysis>();
-    PA.preserve<LoopAccessAnalysis>();
-    PA.preserve<DemandedBitsAnalysis>();
-    PA.preserve<OptimizationRemarkEmitterAnalysis>();
-    return PA;
-  }
-
-  // The pass did not replace any calls, hence it preserves all analyses.
-  return PreservedAnalyses::all();
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // Legacy PM Implementation.
 ////////////////////////////////////////////////////////////////////////////////
 bool ReplaceWithVeclibLegacy::runOnFunction(Function &F) {

@@ -33,7 +33,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/InlineAsmPrepare.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -250,19 +249,3 @@ bool InlineAsmPrepare::runOnFunction(Function &F) {
   return runImpl(F, CBRs, DT);
 }
 
-PreservedAnalyses InlineAsmPreparePass::run(Function &F,
-                                            FunctionAnalysisManager &FAM) {
-  SmallVector<CallBrInst *, 2> CBRs = findCallBrs(F);
-  if (CBRs.empty())
-    return PreservedAnalyses::all();
-
-  auto *DT = &FAM.getResult<DominatorTreeAnalysis>(F);
-
-  if (runImpl(F, CBRs, DT)) {
-    PreservedAnalyses PA;
-    PA.preserve<DominatorTreeAnalysis>();
-    return PA;
-  }
-
-  return PreservedAnalyses::all();
-}

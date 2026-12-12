@@ -16,11 +16,9 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RegUsageInfoCollector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterUsageInfo.h"
@@ -102,17 +100,6 @@ static bool isCallableFunction(const MachineFunction &MF) {
   default:
     return true;
   }
-}
-
-PreservedAnalyses
-RegUsageInfoCollectorPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  Module &MFA = *MF.getFunction().getParent();
-  auto *PRUI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                   .getCachedResult<PhysicalRegisterUsageAnalysis>(MFA);
-  assert(PRUI && "PhysicalRegisterUsageAnalysis not available");
-  RegUsageInfoCollector(*PRUI).run(MF);
-  return PreservedAnalyses::all();
 }
 
 bool RegUsageInfoCollectorLegacy::runOnMachineFunction(MachineFunction &MF) {

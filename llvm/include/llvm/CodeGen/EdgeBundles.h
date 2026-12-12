@@ -58,9 +58,6 @@ public:
   /// view - Visualize the annotated bipartite CFG with Graphviz.
   LLVM_ABI void view() const;
 
-  // Handle invalidation for the new pass manager
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &Inv);
 };
 
 class LLVM_ABI EdgeBundlesWrapperLegacy : public MachineFunctionPass {
@@ -75,16 +72,6 @@ private:
   std::unique_ptr<EdgeBundles> Impl;
   bool runOnMachineFunction(MachineFunction &MF) override;
   void getAnalysisUsage(AnalysisUsage&) const override;
-};
-
-class EdgeBundlesAnalysis : public AnalysisInfoMixin<EdgeBundlesAnalysis> {
-  friend AnalysisInfoMixin<EdgeBundlesAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = EdgeBundles;
-  LLVM_ABI EdgeBundles run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM);
 };
 
 } // end namespace llvm

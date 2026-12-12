@@ -27,7 +27,6 @@
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineMemOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/ValueTypes.h"
 #include "llvm/CodeGenTypes/MachineValueType.h"
@@ -233,7 +232,6 @@ class SelectionDAG {
 
   const FunctionVarLocs *FnVarLocs = nullptr;
   MachineFunction *MF;
-  MachineFunctionAnalysisManager *MFAM = nullptr;
   LLVMContext *Context;
   CodeGenOptLevel OptLevel;
 
@@ -486,15 +484,6 @@ public:
                      BlockFrequencyInfo *BFIin,
                      FunctionVarLocs const *FnVarLocs);
 
-  void init(MachineFunction &NewMF, MachineFunctionAnalysisManager &AM,
-            const TargetLibraryInfo *LibraryInfo,
-            const LibcallLoweringInfo *LibcallsInfo, UniformityInfo *UA,
-            ProfileSummaryInfo *PSIin, BlockFrequencyInfo *BFIin,
-            FunctionVarLocs const *FnVarLocs) {
-    init(NewMF, LibraryInfo, LibcallsInfo, UA, PSIin, BFIin, FnVarLocs);
-    MFAM = &AM;
-  }
-
   void setFunctionLoweringInfo(FunctionLoweringInfo * FuncInfo) {
     FLI = FuncInfo;
   }
@@ -504,7 +493,6 @@ public:
   LLVM_ABI void clear();
 
   MachineFunction &getMachineFunction() const { return *MF; }
-  MachineFunctionAnalysisManager *getMFAM() { return MFAM; }
 
   LLVM_ABI bool hasSwiftErrorArg() const;
 

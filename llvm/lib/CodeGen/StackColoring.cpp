@@ -20,7 +20,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/StackColoring.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DepthFirstIterator.h"
@@ -1219,18 +1218,6 @@ void StackColoring::expungeSlotMap(DenseMap<int, int> &SlotRemap,
 bool StackColoringLegacy::runOnMachineFunction(MachineFunction &MF) {
   StackColoring SC(&getAnalysis<SlotIndexesWrapperPass>().getSI());
   return SC.run(MF, skipFunction(MF.getFunction()));
-}
-
-PreservedAnalyses StackColoringPass::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  StackColoring SC(&MFAM.getResult<SlotIndexesAnalysis>(MF));
-  bool OnlyRemoveMarkers = MF.getFunction().hasOptNone();
-  if (SC.run(MF, OnlyRemoveMarkers)) {
-    auto PA = getMachineFunctionPassPreservedAnalyses();
-    PA.preserve<MachineRegisterClassAnalysis>();
-    return PA;
-  }
-  return PreservedAnalyses::all();
 }
 
 bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {

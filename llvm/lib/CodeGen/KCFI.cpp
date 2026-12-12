@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/KCFI.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBundle.h"
@@ -73,16 +72,6 @@ char MachineKCFILegacy::ID = 0;
 INITIALIZE_PASS(MachineKCFILegacy, DEBUG_TYPE, KCFI_PASS_NAME, false, false)
 
 FunctionPass *llvm::createKCFIPass() { return new MachineKCFILegacy(); }
-
-PreservedAnalyses MachineKCFIPass::run(MachineFunction &MF,
-                                       MachineFunctionAnalysisManager &MFAM) {
-  if (!KCFI().run(MF))
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
 
 bool KCFI::emitCheck(MachineBasicBlock &MBB,
                      MachineBasicBlock::instr_iterator MBBI) const {

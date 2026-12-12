@@ -28,7 +28,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBundle.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
 #include <algorithm>
@@ -678,25 +677,6 @@ class raw_ostream;
   // Specialize IntervalMapInfo for half-open slot index intervals.
   template <>
   struct IntervalMapInfo<SlotIndex> : IntervalMapHalfOpenInfo<SlotIndex> {
-  };
-
-  class SlotIndexesAnalysis : public AnalysisInfoMixin<SlotIndexesAnalysis> {
-    friend AnalysisInfoMixin<SlotIndexesAnalysis>;
-    LLVM_ABI static AnalysisKey Key;
-
-  public:
-    using Result = SlotIndexes;
-    LLVM_ABI Result run(MachineFunction &MF, MachineFunctionAnalysisManager &);
-  };
-
-  class SlotIndexesPrinterPass
-      : public RequiredPassInfoMixin<SlotIndexesPrinterPass> {
-    raw_ostream &OS;
-
-  public:
-    explicit SlotIndexesPrinterPass(raw_ostream &OS) : OS(OS) {}
-    LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM);
   };
 
   class LLVM_ABI SlotIndexesWrapperPass : public MachineFunctionPass {

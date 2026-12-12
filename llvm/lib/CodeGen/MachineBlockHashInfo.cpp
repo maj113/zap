@@ -157,22 +157,3 @@ MachineFunctionPass *llvm::createMachineBlockHashInfoPass() {
   return new MachineBlockHashInfo();
 }
 
-AnalysisKey MachineBlockHashInfoAnalysis::Key;
-
-MachineBlockHashInfoResult
-MachineBlockHashInfoAnalysis::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &MFAM) {
-  return MachineBlockHashInfoResult{MF};
-}
-
-PreservedAnalyses
-MachineBlockHashInfoPrinterPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  auto &MBHI = MFAM.getResult<MachineBlockHashInfoAnalysis>(MF);
-  OS << "Machine Block Hash Info for function: " << MF.getName() << "\n";
-  for (const auto &MBB : MF) {
-    OS << "  BB#" << MBB.getNumber() << ": "
-       << format_hex(MBHI.getMBBHash(MBB), 18) << "\n";
-  }
-  return PreservedAnalyses::all();
-}

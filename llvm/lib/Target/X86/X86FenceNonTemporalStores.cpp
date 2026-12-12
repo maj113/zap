@@ -225,13 +225,3 @@ FunctionPass *llvm::createX86FenceNonTemporalStoresLegacyPass() {
   return new X86FenceNonTemporalStoresLegacy();
 }
 
-PreservedAnalyses
-X86FenceNonTemporalStoresPass::run(Function &F, FunctionAnalysisManager &FAM) {
-  const X86Subtarget *ST = TM ? TM->getSubtargetImpl(F) : nullptr;
-  if (!runImpl(F, ST))
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

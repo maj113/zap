@@ -1095,14 +1095,3 @@ FunctionPass *llvm::createAArch64MIPeepholeOptLegacyPass() {
   return new AArch64MIPeepholeOptLegacy();
 }
 
-PreservedAnalyses
-AArch64MIPeepholeOptPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  MachineLoopInfo &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  const bool Changed = AArch64MIPeepholeOptImpl(MLI).run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

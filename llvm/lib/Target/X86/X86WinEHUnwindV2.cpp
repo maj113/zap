@@ -415,15 +415,6 @@ bool runX86WinEHUnwindV2(MachineFunction &MF) {
   return true;
 }
 
-PreservedAnalyses
-X86WinEHUnwindV2Pass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  const bool Modified = runX86WinEHUnwindV2(MF);
-  return Modified ? getMachineFunctionPassPreservedAnalyses()
-                        .preserveSet<CFGAnalyses>()
-                  : PreservedAnalyses::all();
-}
-
 bool X86WinEHUnwindV2Legacy::runOnMachineFunction(MachineFunction &MF) {
   return runX86WinEHUnwindV2(MF);
 }

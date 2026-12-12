@@ -120,14 +120,6 @@ bool X86SpeculativeExecutionSideEffectSuppressionLegacy::runOnMachineFunction(
   return runX86SpeculativeExecutionSideEffectSuppression(MF);
 }
 
-PreservedAnalyses X86SpeculativeExecutionSideEffectSuppressionPass::run(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  return runX86SpeculativeExecutionSideEffectSuppression(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}
-
 FunctionPass *
 llvm::createX86SpeculativeExecutionSideEffectSuppressionLegacyPass() {
   return new X86SpeculativeExecutionSideEffectSuppressionLegacy();

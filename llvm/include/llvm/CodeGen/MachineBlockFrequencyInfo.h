@@ -14,7 +14,6 @@
 #define LLVM_CODEGEN_MACHINEBLOCKFREQUENCYINFO_H
 
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Compiler.h"
 #include <cstdint>
@@ -44,9 +43,6 @@ public:
   LLVM_ABI MachineBlockFrequencyInfo(MachineBlockFrequencyInfo &&);
   LLVM_ABI ~MachineBlockFrequencyInfo();
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &F, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   /// calculate - compute block frequency info for the given function.
   LLVM_ABI void calculate(const MachineFunction &F,
@@ -108,30 +104,6 @@ LLVM_ABI Printable printBlockFreq(const MachineBlockFrequencyInfo &MBFI,
 /// `printBlockFreq(MBFI, MBFI.getBlockFreq(&MBB))`.
 LLVM_ABI Printable printBlockFreq(const MachineBlockFrequencyInfo &MBFI,
                                   const MachineBasicBlock &MBB);
-
-class MachineBlockFrequencyAnalysis
-    : public AnalysisInfoMixin<MachineBlockFrequencyAnalysis> {
-  friend AnalysisInfoMixin<MachineBlockFrequencyAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachineBlockFrequencyInfo;
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-/// Printer pass for the \c MachineBlockFrequencyInfo results.
-class MachineBlockFrequencyPrinterPass
-    : public RequiredPassInfoMixin<MachineBlockFrequencyPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachineBlockFrequencyPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 
 class LLVM_ABI MachineBlockFrequencyInfoWrapperPass
     : public MachineFunctionPass {

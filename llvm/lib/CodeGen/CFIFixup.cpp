@@ -343,12 +343,6 @@ static bool runImpl(MachineFunction &MF) {
   return Change;
 }
 
-PreservedAnalyses CFIFixupPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &) {
-  runImpl(MF);
-  return PreservedAnalyses::all();
-}
-
 bool CFIFixupLegacy::runOnMachineFunction(MachineFunction &MF) {
   return runImpl(MF);
 }

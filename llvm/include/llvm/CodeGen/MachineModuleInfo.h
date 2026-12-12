@@ -208,39 +208,6 @@ public:
   const MachineModuleInfo &getMMI() const { return MMI; }
 };
 
-/// An analysis that produces \c MachineModuleInfo for a module.
-/// This does not produce its own MachineModuleInfo because we need a consistent
-/// MachineModuleInfo to keep ownership of MachineFunctions regardless of
-/// analysis invalidation/clearing. So something outside the analysis
-/// infrastructure must own the MachineModuleInfo.
-class MachineModuleAnalysis : public AnalysisInfoMixin<MachineModuleAnalysis> {
-  friend AnalysisInfoMixin<MachineModuleAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-  MachineModuleInfo &MMI;
-
-public:
-  class Result {
-    MachineModuleInfo &MMI;
-    Result(MachineModuleInfo &MMI) : MMI(MMI) {}
-    friend class MachineModuleAnalysis;
-
-  public:
-    MachineModuleInfo &getMMI() { return MMI; }
-
-    // MMI owes MCContext. It should never be invalidated.
-    bool invalidate(Module &, const PreservedAnalyses &,
-                    ModuleAnalysisManager::Invalidator &) {
-      return false;
-    }
-  };
-
-  MachineModuleAnalysis(MachineModuleInfo &MMI) : MMI(MMI) {}
-
-  /// Run the analysis pass and produce machine module information.
-  LLVM_ABI Result run(Module &M, ModuleAnalysisManager &);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_MACHINEMODULEINFO_H

@@ -25,10 +25,8 @@
 #include "X86InstrInfo.h"
 #include "X86RegisterInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/IR/Analysis.h"
 
 using namespace llvm;
@@ -723,12 +721,3 @@ bool X86FixupInstTuningLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FixupInstTuningPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  X86FixupInstTuningImpl Impl;
-  return Impl.runOnMachineFunction(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

@@ -29,7 +29,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseSet.h"
-#include "llvm/CodeGen/MachineFunctionAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/Support/BlockFrequency.h"
 
@@ -154,8 +153,6 @@ public:
     return BlockFrequencies[Number];
   }
 
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &Inv);
 
   LLVM_ABI SpillPlacement(SpillPlacement &&);
   LLVM_ABI ~SpillPlacement();
@@ -186,17 +183,6 @@ private:
   bool runOnMachineFunction(MachineFunction &MF) override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void releaseMemory() override { Impl.releaseMemory(); }
-};
-
-class SpillPlacementAnalysis
-    : public AnalysisInfoMixin<SpillPlacementAnalysis> {
-  friend AnalysisInfoMixin<SpillPlacementAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = SpillPlacement;
-  LLVM_ABI SpillPlacement run(MachineFunction &,
-                              MachineFunctionAnalysisManager &);
 };
 
 } // end namespace llvm

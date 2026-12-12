@@ -50,8 +50,6 @@ public:
 
   LLVM_ABI void print(raw_ostream &OS, const Module *M = nullptr) const;
 
-  LLVM_ABI bool invalidate(Module &M, const PreservedAnalyses &PA,
-                           ModuleAnalysisManager::Invalidator &Inv);
 
 private:
   /// A Dense map from Function * to RegMask.
@@ -82,26 +80,6 @@ public:
   void print(raw_ostream &OS, const Module *M = nullptr) const override {
     PRUI->print(OS, M);
   }
-};
-
-class PhysicalRegisterUsageAnalysis
-    : public AnalysisInfoMixin<PhysicalRegisterUsageAnalysis> {
-  friend AnalysisInfoMixin<PhysicalRegisterUsageAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = PhysicalRegisterUsageInfo;
-
-  LLVM_ABI PhysicalRegisterUsageInfo run(Module &M, ModuleAnalysisManager &);
-};
-
-class PhysicalRegisterUsageInfoPrinterPass
-    : public RequiredPassInfoMixin<PhysicalRegisterUsageInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit PhysicalRegisterUsageInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 };
 
 } // end namespace llvm

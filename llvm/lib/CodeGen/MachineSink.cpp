@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineSink.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/MapVector.h"
@@ -41,7 +40,6 @@
 #include "llvm/CodeGen/MachinePostDominators.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
-#include "llvm/CodeGen/PostRAMachineSink.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/RegisterPressure.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -736,44 +734,6 @@ void MachineSinking::FindCycleSinkCandidates(
     LLVM_DEBUG(dbgs() << "CycleSink: Instruction added as candidate.\n");
     Candidates.push_back(&MI);
   }
-}
-
-PreservedAnalyses
-MachineSinkingPass::run(MachineFunction &MF,
-                        MachineFunctionAnalysisManager &MFAM) {
-  auto *DT = &MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  auto *PDT = &MFAM.getResult<MachinePostDominatorTreeAnalysis>(MF);
-  auto *CI = &MFAM.getResult<MachineCycleAnalysis>(MF);
-  auto *PSI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                  .getCachedResult<ProfileSummaryAnalysis>(
-                      *MF.getFunction().getParent());
-  auto *MBFI = UseBlockFreqInfo
-                   ? &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF)
-                   : nullptr;
-  auto *MBPI = &MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  auto *AA = &MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager()
-                  .getResult<AAManager>(MF.getFunction());
-  auto *MLI = MFAM.getCachedResult<MachineLoopAnalysis>(MF);
-  auto *RegClassInfo = &MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  MachineSinking Impl(EnableSinkAndFold, DT, PDT, MLI, CI, PSI, MBFI, MBPI, AA,
-                      RegClassInfo);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserve<MachineCycleAnalysis>();
-  PA.preserve<MachineLoopAnalysis>();
-  if (UseBlockFreqInfo)
-    PA.preserve<MachineBlockFrequencyAnalysis>();
-  return PA;
-}
-
-void MachineSinkingPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  OS << MapClassName2PassName(name()); // ideally machine-sink
-  if (EnableSinkAndFold)
-    OS << "<enable-sink-fold>";
 }
 
 bool MachineSinkingLegacy::runOnMachineFunction(MachineFunction &MF) {
@@ -2345,15 +2305,3 @@ bool PostRAMachineSinkingLegacy::runOnMachineFunction(MachineFunction &MF) {
   return PostRAMachineSinkingImpl().run(MF);
 }
 
-PreservedAnalyses
-PostRAMachineSinkingPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  if (!PostRAMachineSinkingImpl().run(MF))
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

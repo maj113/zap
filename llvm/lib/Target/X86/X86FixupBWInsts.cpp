@@ -469,19 +469,3 @@ bool X86FixupBWInstLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FixupBWInstsPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  ProfileSummaryInfo *PSI =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-          .getCachedResult<ProfileSummaryAnalysis>(
-              *MF.getFunction().getParent());
-  MachineBlockFrequencyInfo *MBFI = nullptr;
-  if (PSI && PSI->hasProfileSummary())
-    MBFI = &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  X86FixupBWInstImpl Impl(PSI, MBFI);
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                       .preserveSet<CFGAnalyses>()
-                 : PreservedAnalyses::all();
-}

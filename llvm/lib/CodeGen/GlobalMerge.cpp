@@ -244,17 +244,6 @@ public:
 
 } // end anonymous namespace
 
-PreservedAnalyses GlobalMergePass::run(Module &M, ModuleAnalysisManager &) {
-  GlobalMergeImpl P(TM, Options);
-  bool Changed = P.run(M);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 char GlobalMerge::ID = 0;
 
 INITIALIZE_PASS(GlobalMerge, DEBUG_TYPE, "Merge global variables", false, false)

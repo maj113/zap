@@ -16,7 +16,6 @@
 #define LLVM_CODEGEN_MACHINEOPTIMIZATIONREMARKEMITTER_H
 
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Support/Compiler.h"
@@ -160,9 +159,6 @@ public:
   MachineOptimizationRemarkEmitter(MachineOptimizationRemarkEmitter &&) =
       default;
 
-  /// Handle invalidation events in the new pass manager.
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &Inv);
 
   /// Emit an optimization remark.
   LLVM_ABI void emit(DiagnosticInfoOptimizationBase &OptDiag);
@@ -218,18 +214,6 @@ private:
   /// Only allow verbose messages if we know we're filtering by hotness
   /// (BFI is only set in this case).
   bool shouldEmitVerbose() { return MBFI != nullptr; }
-};
-
-/// The analysis pass
-class MachineOptimizationRemarkEmitterAnalysis
-    : public AnalysisInfoMixin<MachineOptimizationRemarkEmitterAnalysis> {
-  friend AnalysisInfoMixin<MachineOptimizationRemarkEmitterAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachineOptimizationRemarkEmitter;
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
 };
 
 /// The analysis pass

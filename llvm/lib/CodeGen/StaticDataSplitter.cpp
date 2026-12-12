@@ -15,7 +15,6 @@
 // For the original RFC of this pass please see
 // https://discourse.llvm.org/t/rfc-profile-guided-static-data-partitioning/83744
 
-#include "llvm/CodeGen/StaticDataSplitter.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/StaticDataProfileInfo.h"
@@ -24,10 +23,8 @@
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/GlobalVariable.h"
@@ -285,24 +282,3 @@ bool StaticDataSplitterLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-StaticDataSplitterPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  MachineBlockFrequencyInfo *MBFI =
-      &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  auto &ModuleAnalysisManagerProxy =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF);
-  ProfileSummaryInfo *PSI =
-      ModuleAnalysisManagerProxy.getCachedResult<ProfileSummaryAnalysis>(
-          *MF.getFunction().getParent());
-  StaticDataProfileInfo *SDPI =
-      &ModuleAnalysisManagerProxy
-           .getCachedResult<StaticDataProfileInfoAnalysis>(
-               *MF.getFunction().getParent())
-           ->getStaticDataProfileInfo();
-  StaticDataSplitterImpl Impl(MBFI, PSI, SDPI);
-  return Impl.runOnMachineFunction(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

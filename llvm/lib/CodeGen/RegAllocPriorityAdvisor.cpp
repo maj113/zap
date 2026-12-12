@@ -52,18 +52,6 @@ private:
 
 } // namespace
 
-AnalysisKey RegAllocPriorityAdvisorAnalysis::Key;
-
-RegAllocPriorityAdvisorAnalysis::Result
-RegAllocPriorityAdvisorAnalysis::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  // Lazily initialize the provider.
-  if (!Provider)
-    Provider.reset(new DefaultPriorityAdvisorProvider());
-  // The requiring analysis will construct the advisor.
-  return Result{Provider.get()};
-}
-
 template <>
 Pass *llvm::callDefaultCtor<RegAllocPriorityAdvisorAnalysisLegacy>() {
   return new DefaultPriorityAdvisorAnalysisLegacy();

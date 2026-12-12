@@ -27,7 +27,6 @@
 // eagerly scheduled, and a module pass can use MachineBlockFrequencyInfo.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/StaticDataAnnotator.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/StaticDataProfileInfo.h"
 #include "llvm/CodeGen/Passes.h"
@@ -96,12 +95,3 @@ ModulePass *llvm::createStaticDataAnnotatorLegacyPass() {
   return new StaticDataAnnotatorLegacy();
 }
 
-PreservedAnalyses StaticDataAnnoatorPass::run(Module &M,
-                                              ModuleAnalysisManager &MAM) {
-  StaticDataProfileInfo *SDPI = &MAM.getResult<StaticDataProfileInfoAnalysis>(M)
-                                     .getStaticDataProfileInfo();
-  ProfileSummaryInfo *PSI = &MAM.getResult<ProfileSummaryAnalysis>(M);
-  return annotateModule(M, SDPI, PSI)
-             ? PreservedAnalyses::none().preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

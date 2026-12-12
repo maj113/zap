@@ -8,7 +8,6 @@
 
 #include "LiveDebugValues.h"
 
-#include "llvm/CodeGen/LiveDebugValuesPass.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -106,23 +105,6 @@ LiveDebugValues::LiveDebugValues() {
   InstrRefImpl =
       std::unique_ptr<LDVImpl>(llvm::makeInstrRefBasedLiveDebugValues());
   VarLocImpl = std::unique_ptr<LDVImpl>(llvm::makeVarLocBasedLiveDebugValues());
-}
-
-PreservedAnalyses
-LiveDebugValuesPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  if (!LiveDebugValues().run(MF, ShouldEmitDebugEntryValues))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
-void LiveDebugValuesPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  OS << MapClassName2PassName(name());
-  if (ShouldEmitDebugEntryValues)
-    OS << "<emit-debug-entry-values>";
 }
 
 bool LiveDebugValuesLegacy::runOnMachineFunction(MachineFunction &MF) {

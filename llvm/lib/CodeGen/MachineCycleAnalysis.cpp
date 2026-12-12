@@ -58,27 +58,6 @@ void MachineCycleInfoWrapperPass::releaseMemory() {
   F = nullptr;
 }
 
-AnalysisKey MachineCycleAnalysis::Key;
-
-MachineCycleInfo
-MachineCycleAnalysis::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  MachineCycleInfo MCI;
-  MCI.compute(MF);
-  return MCI;
-}
-
-bool MachineCycleInfo::invalidate(
-    MachineFunction &, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  // Check whether the analysis, all analyses on functions, or the function's
-  // CFG have been preserved.
-  auto PAC = PA.getChecker<MachineCycleAnalysis>();
-  return !(PAC.preserved() ||
-           PAC.preservedSet<AllAnalysesOn<MachineFunction>>() ||
-           PAC.preservedSet<CFGAnalyses>());
-}
-
 namespace {
 class MachineCycleInfoPrinterLegacy : public MachineFunctionPass {
 public:
@@ -112,21 +91,6 @@ bool MachineCycleInfoPrinterLegacy::runOnMachineFunction(MachineFunction &F) {
   auto &CI = getAnalysis<MachineCycleInfoWrapperPass>();
   CI.print(errs());
   return false;
-}
-
-PreservedAnalyses
-MachineCycleInfoPrinterPass::run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM) {
-  auto &MCI = MFAM.getResult<MachineCycleAnalysis>(MF);
-  MCI.print(OS);
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses
-MachineCycleInfoVerifierPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &MFAM) {
-  MFAM.getResult<MachineCycleAnalysis>(MF).verify();
-  return PreservedAnalyses::all();
 }
 
 bool llvm::isCycleInvariant(const MachineCycleInfo &CI, CycleRef Cycle,

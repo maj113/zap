@@ -79,22 +79,6 @@ public:
 };
 }
 
-PreservedAnalyses GCLoweringPass::run(Function &F,
-                                      FunctionAnalysisManager &FAM) {
-  if (!F.hasGC())
-    return PreservedAnalyses::all();
-
-  auto &Info = FAM.getResult<GCFunctionAnalysis>(F);
-
-  bool Changed = DoLowering(F, Info.getStrategy());
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
-}
-
 // -----------------------------------------------------------------------------
 
 INITIALIZE_PASS_BEGIN(LowerIntrinsics, "gc-lowering", "GC Lowering", false,

@@ -181,11 +181,3 @@ bool X86IndirectBranchTrackingLegacy::runOnMachineFunction(
   return runIndirectBranchTracking(MF);
 }
 
-PreservedAnalyses
-X86IndirectBranchTrackingPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  return runIndirectBranchTracking(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

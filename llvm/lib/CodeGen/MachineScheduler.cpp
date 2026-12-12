@@ -336,7 +336,6 @@ class MachineSchedulerImpl : public MachineSchedulerBase {
   // These are only for using MF.verify()
   // remove when verify supports passing in all analyses
   MachineFunctionPass *P = nullptr;
-  MachineFunctionAnalysisManager *MFAM = nullptr;
 
 public:
   struct RequiredAnalyses {
@@ -350,7 +349,6 @@ public:
   MachineSchedulerImpl() = default;
   // Migration only
   void setLegacyPass(MachineFunctionPass *P) { this->P = P; }
-  void setMFAM(MachineFunctionAnalysisManager *MFAM) { this->MFAM = MFAM; }
 
   bool run(MachineFunction &MF, const TargetMachine &TM,
            const RequiredAnalyses &Analyses);
@@ -364,7 +362,6 @@ class SSAMachineSchedulerImpl : public MachineSchedulerBase {
   // These are only for using MF.verify()
   // remove when verify supports passing in all analyses
   MachineFunctionPass *P = nullptr;
-  MachineFunctionAnalysisManager *MFAM = nullptr;
 
 public:
   struct RequiredAnalyses {
@@ -378,7 +375,6 @@ public:
   SSAMachineSchedulerImpl() {}
   // Migration only
   void setLegacyPass(MachineFunctionPass *P) { this->P = P; }
-  void setMFAM(MachineFunctionAnalysisManager *MFAM) { this->MFAM = MFAM; }
 
   bool run(MachineFunction &MF, const TargetMachine &TM,
            const RequiredAnalyses &Analyses);
@@ -392,7 +388,6 @@ class PostMachineSchedulerImpl : public MachineSchedulerBase {
   // These are only for using MF.verify()
   // remove when verify supports passing in all analyses
   MachineFunctionPass *P = nullptr;
-  MachineFunctionAnalysisManager *MFAM = nullptr;
 
 public:
   struct RequiredAnalyses {
@@ -403,7 +398,6 @@ public:
   PostMachineSchedulerImpl() = default;
   // Migration only
   void setLegacyPass(MachineFunctionPass *P) { this->P = P; }
-  void setMFAM(MachineFunctionAnalysisManager *MFAM) { this->MFAM = MFAM; }
 
   bool run(MachineFunction &Func, const TargetMachine &TM,
            const RequiredAnalyses &Analyses);
@@ -648,10 +642,7 @@ bool MachineSchedulerImpl::run(MachineFunction &Func, const TargetMachine &TM,
   if (VerifyScheduling) {
     LLVM_DEBUG(LIS->dump());
     const char *MSchedBanner = "Before machine scheduling.";
-    if (P)
-      MF->verify(P, MSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, MSchedBanner, &errs());
+    MF->verify(P, MSchedBanner, &errs());
   }
 
   // Instantiate the selected scheduler for this target, function, and
@@ -662,10 +653,7 @@ bool MachineSchedulerImpl::run(MachineFunction &Func, const TargetMachine &TM,
   LLVM_DEBUG(LIS->dump());
   if (VerifyScheduling) {
     const char *MSchedBanner = "After machine scheduling.";
-    if (P)
-      MF->verify(P, MSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, MSchedBanner, &errs());
+    MF->verify(P, MSchedBanner, &errs());
   }
   return true;
 }
@@ -695,10 +683,7 @@ bool SSAMachineSchedulerImpl::run(MachineFunction &Func,
   if (VerifyScheduling) {
     LLVM_DEBUG(LIS->dump());
     const char *MSchedBanner = "Before machine scheduling.";
-    if (P)
-      MF->verify(P, MSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, MSchedBanner, &errs());
+    MF->verify(P, MSchedBanner, &errs());
   }
   RegClassInfo->runOnMachineFunction(*MF);
 
@@ -710,10 +695,7 @@ bool SSAMachineSchedulerImpl::run(MachineFunction &Func,
   LLVM_DEBUG(LIS->dump());
   if (VerifyScheduling) {
     const char *MSchedBanner = "After machine scheduling.";
-    if (P)
-      MF->verify(P, MSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, MSchedBanner, &errs());
+    MF->verify(P, MSchedBanner, &errs());
   }
   return true;
 }
@@ -742,10 +724,7 @@ bool PostMachineSchedulerImpl::run(MachineFunction &Func,
 
   if (VerifyScheduling) {
     const char *PostMSchedBanner = "Before post machine scheduling.";
-    if (P)
-      MF->verify(P, PostMSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, PostMSchedBanner, &errs());
+    MF->verify(P, PostMSchedBanner, &errs());
   }
 
   // Instantiate the selected scheduler for this target, function, and
@@ -755,10 +734,7 @@ bool PostMachineSchedulerImpl::run(MachineFunction &Func,
 
   if (VerifyScheduling) {
     const char *PostMSchedBanner = "After post machine scheduling.";
-    if (P)
-      MF->verify(P, PostMSchedBanner, &errs());
-    else
-      MF->verify(*MFAM, PostMSchedBanner, &errs());
+    MF->verify(P, PostMSchedBanner, &errs());
   }
   return true;
 }
@@ -827,83 +803,6 @@ bool SSAMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.run(MF, TM, {MLI, AA, LIS, RegClassInfo, MBFI});
 }
 
-MachineSchedulerPass::MachineSchedulerPass(const TargetMachine *TM)
-    : Impl(std::make_unique<MachineSchedulerImpl>()), TM(TM) {}
-MachineSchedulerPass::~MachineSchedulerPass() = default;
-MachineSchedulerPass::MachineSchedulerPass(MachineSchedulerPass &&Other) =
-    default;
-
-SSAMachineSchedulerPass::SSAMachineSchedulerPass(const TargetMachine *TM)
-    : Impl(std::make_unique<SSAMachineSchedulerImpl>()), TM(TM) {}
-SSAMachineSchedulerPass::SSAMachineSchedulerPass(
-    SSAMachineSchedulerPass &&Other) = default;
-SSAMachineSchedulerPass::~SSAMachineSchedulerPass() = default;
-
-PostMachineSchedulerPass::PostMachineSchedulerPass(const TargetMachine *TM)
-    : Impl(std::make_unique<PostMachineSchedulerImpl>()), TM(TM) {}
-PostMachineSchedulerPass::PostMachineSchedulerPass(
-    PostMachineSchedulerPass &&Other) = default;
-PostMachineSchedulerPass::~PostMachineSchedulerPass() = default;
-
-PreservedAnalyses
-MachineSchedulerPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  if (EnableMachineSched.getNumOccurrences()) {
-    if (!EnableMachineSched)
-      return PreservedAnalyses::all();
-  } else if (!MF.getSubtarget().enableMachineScheduler()) {
-    return PreservedAnalyses::all();
-  }
-
-  LLVM_DEBUG(dbgs() << "Before MISched:\n"; MF.print(dbgs()));
-  auto &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto &FAM = MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager();
-  auto &AA = FAM.getResult<AAManager>(MF.getFunction());
-  auto &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  auto &RegClassInfo = MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  auto &MBFI = MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-
-  Impl->setMFAM(&MFAM);
-  bool Changed = Impl->run(MF, *TM, {MLI, AA, LIS, RegClassInfo, MBFI});
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses()
-      .preserveSet<CFGAnalyses>()
-      .preserve<SlotIndexesAnalysis>()
-      .preserve<LiveIntervalsAnalysis>();
-}
-
-PreservedAnalyses
-SSAMachineSchedulerPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  if (EnableSSAMachineSched.getNumOccurrences()) {
-    if (!EnableSSAMachineSched)
-      return PreservedAnalyses::all();
-  } else if (!MF.getSubtarget().enableSSAMachineScheduler()) {
-    LLVM_DEBUG(dbgs() << "Subtarget disables ssa-MI-sched.\n");
-    return PreservedAnalyses::all();
-  }
-
-  auto &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto &FAM = MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager();
-  auto &AA = FAM.getResult<AAManager>(MF.getFunction());
-  auto &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  auto &RegClassInfo = MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  auto &MBFI = MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-
-  Impl->setMFAM(&MFAM);
-  bool Changed = Impl->run(MF, *TM, {MLI, AA, LIS, RegClassInfo, MBFI});
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 bool PostMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -922,33 +821,6 @@ bool PostMachineSchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
   auto &RCI = getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
   Impl.setLegacyPass(this);
   return Impl.run(MF, TM, {MLI, AA, RCI});
-}
-
-PreservedAnalyses
-PostMachineSchedulerPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  if (EnablePostRAMachineSched.getNumOccurrences()) {
-    if (!EnablePostRAMachineSched)
-      return PreservedAnalyses::all();
-  } else if (!MF.getSubtarget().enablePostRAMachineScheduler()) {
-    LLVM_DEBUG(dbgs() << "Subtarget disables post-MI-sched.\n");
-    return PreservedAnalyses::all();
-  }
-  LLVM_DEBUG(dbgs() << "Before post-MI-sched:\n"; MF.print(dbgs()));
-  auto &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto &FAM = MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager();
-  auto &AA = FAM.getResult<AAManager>(MF.getFunction());
-  auto &RCI = MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-
-  Impl->setMFAM(&MFAM);
-  bool Changed = Impl->run(MF, *TM, {MLI, AA, RCI});
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 /// Return true of the given instruction should not be included in a scheduling

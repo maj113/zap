@@ -20,7 +20,6 @@
 // -verify-machineinstrs.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineVerifier.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -109,11 +108,6 @@ static bool hasPhysRegClassForType(const TargetRegisterInfo &TRI,
 }
 
 struct MachineVerifier {
-  MachineVerifier(MachineFunctionAnalysisManager &MFAM, const char *b,
-                  raw_ostream *OS, bool AbortOnError = true)
-      : MFAM(&MFAM), OS(OS ? *OS : nulls()), Banner(b),
-        ReportedErrs(AbortOnError) {}
-
   MachineVerifier(Pass *pass, const char *b, raw_ostream *OS,
                   bool AbortOnError = true)
       : PASS(pass), OS(OS ? *OS : nulls()), Banner(b),
@@ -128,7 +122,6 @@ struct MachineVerifier {
   /// \returns true if no problems were found.
   bool verify(const MachineFunction &MF);
 
-  MachineFunctionAnalysisManager *MFAM = nullptr;
   Pass *const PASS = nullptr;
   raw_ostream &OS;
   const char *Banner;
@@ -387,18 +380,6 @@ struct MachineVerifierLegacyPass : public MachineFunctionPass {
 
 } // end anonymous namespace
 
-PreservedAnalyses
-MachineVerifierPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  // Skip functions that have known verification problems.
-  // FIXME: Remove this mechanism when all problematic passes have been
-  // fixed.
-  if (MF.getProperties().hasFailsVerification())
-    return PreservedAnalyses::all();
-  MachineVerifier(MFAM, Banner.c_str(), &errs()).verify(MF);
-  return PreservedAnalyses::all();
-}
-
 char MachineVerifierLegacyPass::ID = 0;
 
 INITIALIZE_PASS(MachineVerifierLegacyPass, "machineverifier",
@@ -410,22 +391,12 @@ FunctionPass *llvm::createMachineVerifierPass(const std::string &Banner) {
 
 void llvm::verifyMachineFunction(const std::string &Banner,
                                  const MachineFunction &MF) {
-  // TODO: Use MFAM after porting below analyses.
-  // LiveIntervals *LiveInts;
-  // LiveStacks *LiveStks;
-  // SlotIndexes *Indexes;
   MachineVerifier(nullptr, Banner.c_str(), &errs()).verify(MF);
 }
 
 bool MachineFunction::verify(Pass *p, const char *Banner, raw_ostream *OS,
                              bool AbortOnError) const {
   return MachineVerifier(p, Banner, OS, AbortOnError).verify(*this);
-}
-
-bool MachineFunction::verify(MachineFunctionAnalysisManager &MFAM,
-                             const char *Banner, raw_ostream *OS,
-                             bool AbortOnError) const {
-  return MachineVerifier(MFAM, Banner, OS, AbortOnError).verify(*this);
 }
 
 bool MachineFunction::verify(LiveIntervals *LiveInts, SlotIndexes *Indexes,
@@ -474,12 +445,6 @@ bool MachineVerifier::verify(const MachineFunction &MF) {
     LiveStks = LSWrapper ? &LSWrapper->getLS() : nullptr;
     auto *SIWrapper = PASS->getAnalysisIfAvailable<SlotIndexesWrapperPass>();
     Indexes = SIWrapper ? &SIWrapper->getSI() : nullptr;
-  }
-  if (MFAM) {
-    MachineFunction &Func = const_cast<MachineFunction &>(MF);
-    LiveInts = MFAM->getCachedResult<LiveIntervalsAnalysis>(Func);
-    // TODO: LiveStks = MFAM->getCachedResult<LiveStacksAnalysis>(Func);
-    Indexes = MFAM->getCachedResult<SlotIndexesAnalysis>(Func);
   }
 
   verifySlotIndexes();

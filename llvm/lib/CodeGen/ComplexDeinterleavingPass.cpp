@@ -520,18 +520,6 @@ INITIALIZE_PASS_BEGIN(ComplexDeinterleavingLegacyPass, DEBUG_TYPE,
 INITIALIZE_PASS_END(ComplexDeinterleavingLegacyPass, DEBUG_TYPE,
                     "Complex Deinterleaving", false, false)
 
-PreservedAnalyses ComplexDeinterleavingPass::run(Function &F,
-                                                 FunctionAnalysisManager &AM) {
-  const TargetLowering *TL = TM->getSubtargetImpl(F)->getTargetLowering();
-  auto &TLI = AM.getResult<llvm::TargetLibraryAnalysis>(F);
-  if (!ComplexDeinterleaving(TL, &TLI).runOnFunction(F))
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserve<FunctionAnalysisManagerModuleProxy>();
-  return PA;
-}
-
 FunctionPass *llvm::createComplexDeinterleavingPass(const TargetMachine *TM) {
   return new ComplexDeinterleavingLegacyPass(TM);
 }

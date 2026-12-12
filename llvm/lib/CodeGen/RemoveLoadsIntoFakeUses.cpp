@@ -22,13 +22,11 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RemoveLoadsIntoFakeUses.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
@@ -82,19 +80,6 @@ bool RemoveLoadsIntoFakeUsesLegacy::runOnMachineFunction(MachineFunction &MF) {
     return false;
 
   return RemoveLoadsIntoFakeUses().run(MF);
-}
-
-PreservedAnalyses
-RemoveLoadsIntoFakeUsesPass::run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  if (!RemoveLoadsIntoFakeUses().run(MF))
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool RemoveLoadsIntoFakeUses::run(MachineFunction &MF) {

@@ -223,12 +223,3 @@ bool X86TileConfigLegacy::runOnMachineFunction(MachineFunction &MF) {
       [this]() { return &getAnalysis<VirtRegMapWrapperLegacy>().getVRM(); });
 }
 
-PreservedAnalyses X86TileConfigPass::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = tileConfig(
-      MF, [&MFAM, &MF]() { return &MFAM.getResult<LiveIntervalsAnalysis>(MF); },
-      [&MFAM, &MF]() { return &MFAM.getResult<VirtRegMapAnalysis>(MF); });
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                       .preserveSet<CFGAnalyses>()
-                 : PreservedAnalyses::all();
-}

@@ -20,28 +20,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "reaching-defs-analysis"
 
-AnalysisKey ReachingDefAnalysis::Key;
-
-ReachingDefAnalysis::Result
-ReachingDefAnalysis::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  ReachingDefInfo RDI;
-  RDI.run(MF);
-  return RDI;
-}
-
-PreservedAnalyses
-ReachingDefPrinterPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  auto &RDI = MFAM.getResult<ReachingDefAnalysis>(MF);
-  OS << "Reaching definitions for for machine function: " << MF.getName()
-     << '\n';
-  RDI.print(OS);
-  return PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS(ReachingDefInfoWrapperPass, DEBUG_TYPE,
                 "Reaching Definitions Analysis", false, true)
 
@@ -53,17 +31,6 @@ ReachingDefInfoWrapperPass::ReachingDefInfoWrapperPass()
 ReachingDefInfo::ReachingDefInfo() = default;
 ReachingDefInfo::ReachingDefInfo(ReachingDefInfo &&) = default;
 ReachingDefInfo::~ReachingDefInfo() = default;
-
-bool ReachingDefInfo::invalidate(
-    MachineFunction &MF, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  // Check whether the analysis, all analyses on machine functions, or the
-  // machine function's CFG have been preserved.
-  auto PAC = PA.getChecker<ReachingDefAnalysis>();
-  return !PAC.preserved() &&
-         !PAC.preservedSet<AllAnalysesOn<MachineFunction>>() &&
-         !PAC.preservedSet<CFGAnalyses>();
-}
 
 void ReachingDefInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();

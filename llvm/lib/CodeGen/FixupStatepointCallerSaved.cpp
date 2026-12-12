@@ -20,7 +20,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/FixupStatepointCallerSaved.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -627,14 +626,3 @@ bool FixupStatepointCallerSavedLegacy::runOnMachineFunction(
   return FixupStatepointCallerSavedImpl().run(MF);
 }
 
-PreservedAnalyses
-FixupStatepointCallerSavedPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-
-  if (!FixupStatepointCallerSavedImpl().run(MF))
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

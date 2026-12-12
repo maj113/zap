@@ -6,7 +6,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/BranchRelaxation.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
@@ -766,14 +765,6 @@ bool BranchRelaxation::relaxBranchInstructions() {
     adjustBlockOffsets(MF->front());
 
   return Changed;
-}
-
-PreservedAnalyses
-BranchRelaxationPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  if (BranchRelaxation().run(MF))
-    return getMachineFunctionPassPreservedAnalyses();
-  return PreservedAnalyses::all();
 }
 
 bool BranchRelaxation::run(MachineFunction &mf) {
