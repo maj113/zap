@@ -100,7 +100,7 @@ static bool isCandidate(const Function &F) {
     return false;
   for (const Argument &A : F.args())
     if (A.hasByValAttr() || A.hasInAllocaAttr() || A.hasPreallocatedAttr() ||
-        A.hasNestAttr() || A.hasSwiftSelfAttr() || A.hasSwiftErrorAttr() ||
+        A.hasNestAttr() || A.hasSwiftSelfAttr() ||
         A.hasAttribute(Attribute::SwiftAsync))
       return false;
   for (const User *U : F.users()) {

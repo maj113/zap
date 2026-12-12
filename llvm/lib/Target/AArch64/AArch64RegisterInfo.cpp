@@ -81,19 +81,9 @@ AArch64RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
 
   auto &AFI = *MF->getInfo<AArch64FunctionInfo>();
   const auto &F = MF->getFunction();
-  const auto *TLI = MF->getSubtarget<AArch64Subtarget>().getTargetLowering();
   const bool Darwin = MF->getSubtarget<AArch64Subtarget>().isTargetDarwin();
   const bool Windows =
       MF->getSubtarget<AArch64Subtarget>().isTargetWindowsOrUEFI();
-
-  if (TLI->supportSwiftError() &&
-      F.getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
-    if (Darwin)
-      return CSR_Darwin_AArch64_AAPCS_SwiftError_SaveList;
-    if (Windows)
-      return CSR_Win_AArch64_AAPCS_SwiftError_SaveList;
-    return CSR_AArch64_AAPCS_SwiftError_SaveList;
-  }
 
   switch (F.getCallingConv()) {
   case CallingConv::GHC:
@@ -268,11 +258,6 @@ AArch64RegisterInfo::getDarwinCallPreservedMask(const MachineFunction &MF,
   if (CC == CallingConv::CFGuard_Check)
     report_fatal_error(
         "Calling convention CFGuard_Check is unsupported on Darwin.");
-  if (MF.getSubtarget<AArch64Subtarget>()
-          .getTargetLowering()
-          ->supportSwiftError() &&
-      MF.getFunction().getAttributes().hasAttrSomewhere(Attribute::SwiftError))
-    return CSR_Darwin_AArch64_AAPCS_SwiftError_RegMask;
   if (CC == CallingConv::SwiftTail)
     return CSR_Darwin_AArch64_AAPCS_SwiftTail_RegMask;
   if (CC == CallingConv::PreserveMost)
@@ -315,11 +300,6 @@ AArch64RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     return CSR_AArch64_SME_ABI_Support_Routines_PreserveMost_From_X2_RegMask;
   if (CC == CallingConv::CFGuard_Check)
     return CSR_Win_AArch64_CFGuard_Check_RegMask;
-  if (MF.getSubtarget<AArch64Subtarget>().getTargetLowering()
-          ->supportSwiftError() &&
-      MF.getFunction().getAttributes().hasAttrSomewhere(Attribute::SwiftError))
-    return SCS ? CSR_AArch64_AAPCS_SwiftError_SCS_RegMask
-               : CSR_AArch64_AAPCS_SwiftError_RegMask;
   if (CC == CallingConv::SwiftTail) {
     if (SCS)
       report_fatal_error("ShadowCallStack attribute not supported with swifttail");

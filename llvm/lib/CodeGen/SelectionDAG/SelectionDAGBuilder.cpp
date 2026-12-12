@@ -46,7 +46,6 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
-#include "llvm/CodeGen/SwiftErrorValueTracking.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -2368,26 +2367,6 @@ void SelectionDAGBuilder::visitRet(const ReturnInst &I) {
         }
       }
     }
-  }
-
-  // Push in swifterror virtual register as the last element of Outs. This makes
-  // sure swifterror virtual register will be returned in the swifterror
-  // physical register.
-  const Function *F = I.getParent()->getParent();
-  if (TLI.supportSwiftError() &&
-      F->getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
-    assert(SwiftError.getFunctionArg() && "Need a swift error argument");
-    ISD::ArgFlagsTy Flags = ISD::ArgFlagsTy();
-    Flags.setSwiftError();
-    Outs.push_back(ISD::OutputArg(Flags, /*vt=*/TLI.getPointerTy(DL),
-                                  /*argvt=*/EVT(TLI.getPointerTy(DL)),
-                                  PointerType::getUnqual(*DAG.getContext()),
-                                  /*origidx=*/1, /*partOffs=*/0));
-    // Create SDNode for the swifterror virtual register.
-    OutVals.push_back(
-        DAG.getRegister(SwiftError.getOrCreateVRegUseAt(
-                            &I, FuncInfo.MBB, SwiftError.getFunctionArg()),
-                        EVT(TLI.getPointerTy(DL))));
   }
 
   bool isVarArg = DAG.getMachineFunction().getFunction().isVarArg();
@@ -4803,19 +4782,6 @@ void SelectionDAGBuilder::visitLoad(const LoadInst &I) {
 
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const Value *SV = I.getOperand(0);
-  if (TLI.supportSwiftError()) {
-    // Swifterror values can come from either a function parameter with
-    // swifterror attribute or an alloca with swifterror attribute.
-    if (const Argument *Arg = dyn_cast<Argument>(SV)) {
-      if (Arg->hasSwiftErrorAttr())
-        return visitLoadFromSwiftError(I);
-    }
-
-    if (const AllocaInst *Alloca = dyn_cast<AllocaInst>(SV)) {
-      if (Alloca->isSwiftError())
-        return visitLoadFromSwiftError(I);
-    }
-  }
 
   SDValue Ptr = getValue(SV);
 
@@ -4923,83 +4889,12 @@ void SelectionDAGBuilder::visitLoad(const LoadInst &I) {
                            DAG.getVTList(ValueVTs), Values));
 }
 
-void SelectionDAGBuilder::visitStoreToSwiftError(const StoreInst &I) {
-  assert(DAG.getTargetLoweringInfo().supportSwiftError() &&
-         "call visitStoreToSwiftError when backend supports swifterror");
-
-  SmallVector<EVT, 4> ValueVTs;
-  SmallVector<uint64_t, 4> Offsets;
-  const Value *SrcV = I.getOperand(0);
-  ComputeValueVTs(DAG.getTargetLoweringInfo(), DAG.getDataLayout(),
-                  SrcV->getType(), ValueVTs, /*MemVTs=*/nullptr, &Offsets, 0);
-  assert(ValueVTs.size() == 1 && Offsets[0] == 0 &&
-         "expect a single EVT for swifterror");
-
-  SDValue Src = getValue(SrcV);
-  // Create a virtual register, then update the virtual register.
-  Register VReg =
-      SwiftError.getOrCreateVRegDefAt(&I, FuncInfo.MBB, I.getPointerOperand());
-  // Chain, DL, Reg, N or Chain, DL, Reg, N, Glue
-  // Chain can be getRoot or getControlRoot.
-  SDValue CopyNode = DAG.getCopyToReg(getRoot(), getCurSDLoc(), VReg,
-                                      SDValue(Src.getNode(), Src.getResNo()));
-  DAG.setRoot(CopyNode);
-}
-
-void SelectionDAGBuilder::visitLoadFromSwiftError(const LoadInst &I) {
-  assert(DAG.getTargetLoweringInfo().supportSwiftError() &&
-         "call visitLoadFromSwiftError when backend supports swifterror");
-
-  assert(!I.isVolatile() &&
-         !I.hasMetadata(LLVMContext::MD_nontemporal) &&
-         !I.hasMetadata(LLVMContext::MD_invariant_load) &&
-         "Support volatile, non temporal, invariant for load_from_swift_error");
-
-  const Value *SV = I.getOperand(0);
-  Type *Ty = I.getType();
-  assert(
-      (!BatchAA ||
-       !BatchAA->pointsToConstantMemory(MemoryLocation(
-           SV, LocationSize::precise(DAG.getDataLayout().getTypeStoreSize(Ty)),
-           I.getAAMetadata()))) &&
-      "load_from_swift_error should not be constant memory");
-
-  SmallVector<EVT, 4> ValueVTs;
-  SmallVector<uint64_t, 4> Offsets;
-  ComputeValueVTs(DAG.getTargetLoweringInfo(), DAG.getDataLayout(), Ty,
-                  ValueVTs, /*MemVTs=*/nullptr, &Offsets, 0);
-  assert(ValueVTs.size() == 1 && Offsets[0] == 0 &&
-         "expect a single EVT for swifterror");
-
-  // Chain, DL, Reg, VT, Glue or Chain, DL, Reg, VT
-  SDValue L = DAG.getCopyFromReg(
-      getRoot(), getCurSDLoc(),
-      SwiftError.getOrCreateVRegUseAt(&I, FuncInfo.MBB, SV), ValueVTs[0]);
-
-  setValue(&I, L);
-}
-
 void SelectionDAGBuilder::visitStore(const StoreInst &I) {
   if (I.isAtomic())
     return visitAtomicStore(I);
 
   const Value *SrcV = I.getOperand(0);
   const Value *PtrV = I.getOperand(1);
-
-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (TLI.supportSwiftError()) {
-    // Swifterror values can come from either a function parameter with
-    // swifterror attribute or an alloca with swifterror attribute.
-    if (const Argument *Arg = dyn_cast<Argument>(PtrV)) {
-      if (Arg->hasSwiftErrorAttr())
-        return visitStoreToSwiftError(I);
-    }
-
-    if (const AllocaInst *Alloca = dyn_cast<AllocaInst>(PtrV)) {
-      if (Alloca->isSwiftError())
-        return visitStoreToSwiftError(I);
-    }
-  }
 
   SmallVector<EVT, 4> ValueVTs, MemVTs;
   SmallVector<TypeSize, 4> Offsets;
@@ -9210,12 +9105,6 @@ bool SelectionDAGBuilder::canTailCall(const CallBase &CB) const {
       Caller->getFnAttribute("disable-tail-calls").getValueAsBool())
     return false;
 
-  // We can't tail call inside a function with a swifterror argument. Lowering
-  // does not support this yet. It would have to move into the swifterror
-  // register before the call.
-  if (DAG.hasSwiftErrorArg())
-    return false;
-
   // Check if target-independent constraints permit a tail call here.
   // Target-dependent constraints are checked within TLI->LowerCallTo.
   return isInTailCallPosition(CB, DAG.getTarget());
@@ -9225,14 +9114,12 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
                                       bool isTailCall, bool isMustTailCall,
                                       const BasicBlock *EHPadBB,
                                       const TargetLowering::PtrAuthInfo *PAI) {
-  auto &DL = DAG.getDataLayout();
   FunctionType *FTy = CB.getFunctionType();
   Type *RetTy = CB.getType();
 
   TargetLowering::ArgListTy Args;
   Args.reserve(CB.arg_size());
 
-  const Value *SwiftErrorVal = nullptr;
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
   if (isTailCall)
@@ -9248,17 +9135,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     SDValue ArgNode = getValue(V);
     TargetLowering::ArgListEntry Entry(ArgNode, V->getType());
     Entry.setAttributes(&CB, I - CB.arg_begin());
-
-    // Use swifterror virtual register as input to the call.
-    if (Entry.IsSwiftError && TLI.supportSwiftError()) {
-      SwiftErrorVal = V;
-      // We find the virtual register for the actual swifterror argument.
-      // Instead of using the Value, we use the virtual register instead.
-      Entry.Node =
-          DAG.getRegister(SwiftError.getOrCreateVRegUseAt(&CB, FuncInfo.MBB, V),
-                          EVT(TLI.getPointerTy(DL)));
-    }
-
     Args.push_back(Entry);
 
     // If we have an explicit sret argument that is an Instruction, (i.e., it
@@ -9275,11 +9151,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     Entry.IsCFGuardTarget = true;
     Args.push_back(Entry);
   }
-
-  // Disable tail calls if there is an swifterror argument. Targets have not
-  // been updated to support tail calls.
-  if (TLI.supportSwiftError() && SwiftErrorVal)
-    isTailCall = false;
 
   SDValue ConvControlToken;
   if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_convergencectrl)) {
@@ -9317,18 +9188,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     Result.first = lowerRangeToAssertZExt(DAG, CB, Result.first);
     Result.first = lowerNoFPClassToAssertNoFPClass(DAG, CB, Result.first);
     setValue(&CB, Result.first);
-  }
-
-  // The last element of CLI.InVals has the SDValue for swifterror return.
-  // Here we copy it to a virtual register and update SwiftErrorMap for
-  // book-keeping.
-  if (SwiftErrorVal && TLI.supportSwiftError()) {
-    // Get the last element of InVals.
-    SDValue Src = CLI.InVals.back();
-    Register VReg =
-        SwiftError.getOrCreateVRegDefAt(&CB, FuncInfo.MBB, SwiftErrorVal);
-    SDValue CopyNode = CLI.DAG.getCopyToReg(Result.second, CLI.DL, VReg, Src);
-    DAG.setRoot(CopyNode);
   }
 }
 
@@ -11162,20 +11021,7 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
     }
   }
 
-  // We push in swifterror return as the last element of CLI.Ins.
   ArgListTy &Args = CLI.getArgs();
-  if (supportSwiftError()) {
-    for (const ArgListEntry &Arg : Args) {
-      if (Arg.IsSwiftError) {
-        ISD::ArgFlagsTy Flags;
-        Flags.setSwiftError();
-        ISD::InputArg Ret(Flags, getPointerTy(DL), EVT(getPointerTy(DL)),
-                          PointerType::getUnqual(Context),
-                          /*Used=*/true, ISD::InputArg::NoArgIndex, 0);
-        CLI.Ins.push_back(Ret);
-      }
-    }
-  }
 
   // Handle all of the outgoing arguments.
   CLI.Outs.clear();
@@ -11240,8 +11086,6 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
         Flags.setSwiftSelf();
       if (Args[i].IsSwiftAsync)
         Flags.setSwiftAsync();
-      if (Args[i].IsSwiftError)
-        Flags.setSwiftError();
       if (Args[i].IsCFGuardTarget)
         Flags.setCFGuardTarget();
       if (Args[i].IsByVal)
@@ -11760,8 +11604,6 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
         Flags.setSwiftSelf();
       if (Arg.hasAttribute(Attribute::SwiftAsync))
         Flags.setSwiftAsync();
-      if (Arg.hasAttribute(Attribute::SwiftError))
-        Flags.setSwiftError();
       if (Arg.hasAttribute(Attribute::ByVal))
         Flags.setByVal();
       if (Arg.hasAttribute(Attribute::ByRef))
@@ -11924,10 +11766,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
 
     // If this argument is unused then remember its value. It is used to generate
     // debugging information.
-    bool isSwiftErrorArg =
-        TLI->supportSwiftError() &&
-        Arg.hasAttribute(Attribute::SwiftError);
-    if (!ArgHasUses && !isSwiftErrorArg) {
+    if (!ArgHasUses) {
       SDB->setUnusedArgValue(&Arg, InVals[i]);
 
       // Also remember any frame index for use in FastISel.
@@ -11943,10 +11782,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
       unsigned NumParts = TLI->getNumRegistersForCallingConv(
           *CurDAG->getContext(), F.getCallingConv(), VT);
 
-      // Even an apparent 'unused' swifterror argument needs to be returned. So
-      // we do generate a copy for it that can be used on return from the
-      // function.
-      if (ArgHasUses || isSwiftErrorArg) {
+      if (ArgHasUses) {
         std::optional<ISD::NodeType> AssertOp;
         if (Arg.hasAttribute(Attribute::SExt))
           AssertOp = ISD::AssertSext;
@@ -12002,14 +11838,6 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
     // Analyses past this point are naive and don't expect an assertion.
     if (Res.getOpcode() == ISD::AssertZext)
       Res = Res.getOperand(0);
-
-    // Update the SwiftErrorVRegDefMap.
-    if (Res.getOpcode() == ISD::CopyFromReg && isSwiftErrorArg) {
-      Register Reg = cast<RegisterSDNode>(Res.getOperand(1))->getReg();
-      if (Reg.isVirtual())
-        SwiftError->setCurrentVReg(FuncInfo->MBB, SwiftError->getFunctionArg(),
-                                   Reg);
-    }
 
     // If this argument is live outside of the entry block, insert a copy from
     // wherever we got it to the vreg that other BB's will reference it as.

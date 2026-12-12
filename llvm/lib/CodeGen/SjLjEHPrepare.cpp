@@ -253,13 +253,6 @@ void SjLjEHPrepareImpl::lowerIncomingArguments(Function &F) {
   assert(AfterAllocaInsPt != F.front().end());
 
   for (auto &AI : F.args()) {
-    // Swift error really is a register that we model as memory -- instruction
-    // selection will perform mem-to-reg for us and spill/reload appropriately
-    // around calls that clobber it. There is no need to spill this
-    // value to the stack and doing so would not be allowed.
-    if (AI.isSwiftError())
-      continue;
-
     Type *Ty = AI.getType();
 
     // Use 'select i8 true, %arg, poison' to simulate a 'no-op' instruction.

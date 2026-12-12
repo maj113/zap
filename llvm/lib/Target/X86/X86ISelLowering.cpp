@@ -65738,10 +65738,6 @@ void X86TargetLowering::insertCopiesSplitCSR(
   }
 }
 
-bool X86TargetLowering::supportSwiftError() const {
-  return Subtarget.is64Bit();
-}
-
 /// Returns true if stack probing through a function call is requested.
 bool X86TargetLowering::hasStackProbeSymbol(const MachineFunction &MF) const {
   return !getStackProbeSymbolName(MF).empty();

@@ -335,15 +335,6 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   }
 
   if (Is64Bit) {
-    bool IsSwiftCC = Subtarget.getTargetLowering()->supportSwiftError() &&
-                     F.getAttributes().hasAttrSomewhere(Attribute::SwiftError);
-    if (IsSwiftCC) {
-      if (IsWin64)
-        return HasEGPR ? CSR_Win64_APX_SwiftError_SaveList
-                       : CSR_Win64_SwiftError_SaveList;
-      return CSR_64_SwiftError_SaveList;
-    }
-
     if (IsWin64 || IsUEFI64) {
       if (HasSSE)
         return HasEGPR ? CSR_Win64_APX_SaveList : CSR_Win64_SaveList;
@@ -484,16 +475,6 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   // Unlike getCalleeSavedRegs(), we don't have MMI so we can't check
   // callsEHReturn().
   if (Is64Bit) {
-    const Function &F = MF.getFunction();
-    bool IsSwiftCC = Subtarget.getTargetLowering()->supportSwiftError() &&
-                     F.getAttributes().hasAttrSomewhere(Attribute::SwiftError);
-    if (IsSwiftCC) {
-      if (IsWin64)
-        return HasEGPR ? CSR_Win64_APX_SwiftError_RegMask
-                       : CSR_Win64_SwiftError_RegMask;
-      return CSR_64_SwiftError_RegMask;
-    }
-
     if (IsWin64 || IsUEFI64)
       return HasEGPR ? CSR_Win64_APX_RegMask : CSR_Win64_RegMask;
     return CSR_64_RegMask;

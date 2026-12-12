@@ -160,7 +160,6 @@ static void setArgListEntryAttributes(TargetLoweringBase::ArgListEntry &Entry,
   Entry.IsReturned = paramHasAttr(Src, ArgIdx, Attribute::Returned);
   Entry.IsSwiftSelf = paramHasAttr(Src, ArgIdx, Attribute::SwiftSelf);
   Entry.IsSwiftAsync = paramHasAttr(Src, ArgIdx, Attribute::SwiftAsync);
-  Entry.IsSwiftError = paramHasAttr(Src, ArgIdx, Attribute::SwiftError);
   Entry.Alignment = getParamStackAlign(Src, ArgIdx);
   Entry.IndirectType = nullptr;
   assert(Entry.IsByVal + Entry.IsPreallocated + Entry.IsInAlloca +

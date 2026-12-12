@@ -683,8 +683,6 @@ namespace llvm {
 
     bool isIntDivCheap(EVT VT, AttributeList Attr) const override;
 
-    bool supportSwiftError() const override;
-
     bool hasStackProbeSymbol(const MachineFunction &MF) const override;
     bool hasInlineStackProbe(const MachineFunction &MF) const override;
     StringRef getStackProbeSymbolName(const MachineFunction &MF) const override;

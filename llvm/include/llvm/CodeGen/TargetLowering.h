@@ -347,7 +347,6 @@ public:
     bool IsReturned : 1;
     bool IsSwiftSelf : 1;
     bool IsSwiftAsync : 1;
-    bool IsSwiftError : 1;
     bool IsCFGuardTarget : 1;
     MaybeAlign Alignment = std::nullopt;
     Type *IndirectType = nullptr;
@@ -357,7 +356,7 @@ public:
           IsZExt(false), IsNoExt(false), IsInReg(false), IsSRet(false),
           IsNest(false), IsByVal(false), IsByRef(false), IsInAlloca(false),
           IsPreallocated(false), IsReturned(false), IsSwiftSelf(false),
-          IsSwiftAsync(false), IsSwiftError(false), IsCFGuardTarget(false) {}
+          IsSwiftAsync(false), IsCFGuardTarget(false) {}
 
     explicit ArgListEntry(Value *Val, SDValue Node = SDValue(),
                           Attribute::AttrKind ExtAttr = Attribute::None)
@@ -4837,12 +4836,6 @@ public:
   /// promote the specified node. If true, it should return the desired
   /// promotion type by reference.
   virtual bool IsDesirableToPromoteOp(SDValue /*Op*/, EVT &/*PVT*/) const {
-    return false;
-  }
-
-  /// Return true if the target supports swifterror attribute. It optimizes
-  /// loads and stores to reading and writing a specific register.
-  virtual bool supportSwiftError() const {
     return false;
   }
 

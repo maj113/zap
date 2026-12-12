@@ -71,9 +71,6 @@ defvar AArch64_Common = [
   // Pass SwiftSelf in a callee saved register.
   CCIfSwiftSelf<CCIfType<[i64], CCAssignToReg<[X20]>>>,
 
-  // A SwiftError is passed in X21.
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[X21]>>>,
-
   // Pass SwiftAsync in an otherwise callee saved register so that it will be
   // preserved for normal function calls.
   CCIfSwiftAsync<CCIfType<[i64], CCAssignToReg<[X22]>>>,
@@ -132,7 +129,6 @@ def RetCC_AArch64_AAPCS : CallingConv<[
   CCIfType<[v2f64, v4f32], CCBitConvertToType<v2i64>>,
 
   CCIfConsecutiveRegs<CCCustom<"CC_AArch64_Custom_Block">>,
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[X21]>>>,
 
   // Big endian vectors must be passed as if they were 1-element vectors so that
   // their lanes are in a consistent order.
@@ -255,9 +251,6 @@ def CC_AArch64_Arm64EC_Thunk : CallingConv<[
   // The 'nest' parameter, if any, is passed in R10 (X4).
   CCIfNest<CCAssignToReg<[X4]>>,
 
-  // A SwiftError is passed in R12 (X19).
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[X19]>>>,
-
   // Pass SwiftSelf in R13 (X20).
   CCIfSwiftSelf<CCIfType<[i64], CCAssignToReg<[X20]>>>,
 
@@ -334,8 +327,6 @@ def RetCC_AArch64_Arm64EC_Thunk : CallingConv<[
   CCIfType<[f64], CCAssignToReg<[D0, D1]>>,
   CCIfType<[f128], CCAssignToReg<[Q0, Q1]>>,
 
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[X19]>>>,
-
   // Scalar values are returned in AX first, then DX.  For i8, the ABI
   // requires the values to be in AL and AH, however this code uses AL and DL
   // instead. This is because using AH for the second register conflicts with
@@ -396,9 +387,6 @@ def CC_AArch64_DarwinPCS : CallingConv<[
 
   // Pass SwiftSelf in a callee saved register.
   CCIfSwiftSelf<CCIfType<[i64], CCAssignToReg<[X20]>>>,
-
-  // A SwiftError is passed in X21.
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[X21]>>>,
 
   // Pass SwiftAsync in an otherwise callee saved register so that it will be
   // preserved for normal function calls.
@@ -626,9 +614,6 @@ def CSR_Win_AArch64_AAPCS : CalleeSavedRegs<(add X19, X20, X21, X22, X23, X24,
                                                D8, D9, D10, D11,
                                                D12, D13, D14, D15)>;
 
-def CSR_Win_AArch64_AAPCS_SwiftError
-    : CalleeSavedRegs<(sub CSR_Win_AArch64_AAPCS, X21)>;
-
 def CSR_Win_AArch64_AAPCS_SwiftTail
     : CalleeSavedRegs<(sub CSR_Win_AArch64_AAPCS, X20, X22)>;
 
@@ -719,9 +704,6 @@ def CSR_AArch64_AAPCS_SwiftTail
 // case)
 def CSR_AArch64_AAPCS_ThisReturn : CalleeSavedRegs<(add CSR_AArch64_AAPCS, X0)>;
 
-def CSR_AArch64_AAPCS_SwiftError
-    : CalleeSavedRegs<(sub CSR_AArch64_AAPCS, X21)>;
-
 // The ELF stub used for TLS-descriptor access saves every feasible
 // register. Only X0 and LR are clobbered.
 def CSR_AArch64_TLS_ELF
@@ -772,9 +754,6 @@ def CSR_Darwin_AArch64_AAPCS_Win64
 def CSR_Darwin_AArch64_AAPCS_ThisReturn
     : CalleeSavedRegs<(add CSR_Darwin_AArch64_AAPCS, X0)>;
 
-def CSR_Darwin_AArch64_AAPCS_SwiftError
-    : CalleeSavedRegs<(sub CSR_Darwin_AArch64_AAPCS, X21)>;
-
 def CSR_Darwin_AArch64_AAPCS_SwiftTail
     : CalleeSavedRegs<(sub CSR_Darwin_AArch64_AAPCS, X20, X22)>;
 
@@ -818,8 +797,6 @@ def CSR_AArch64_NoneRegs_SCS
     : CalleeSavedRegs<(add CSR_AArch64_NoneRegs, X18)>;
 def CSR_AArch64_AllRegs_SCS
     : CalleeSavedRegs<(add CSR_AArch64_AllRegs, X18)>;
-def CSR_AArch64_AAPCS_SwiftError_SCS
-    : CalleeSavedRegs<(add CSR_AArch64_AAPCS_SwiftError, X18)>;
 def CSR_AArch64_RT_MostRegs_SCS
     : CalleeSavedRegs<(add CSR_AArch64_RT_MostRegs, X18)>;
 def CSR_AArch64_RT_AllRegs_SCS

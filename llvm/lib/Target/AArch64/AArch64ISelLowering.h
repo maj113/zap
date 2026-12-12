@@ -491,10 +491,6 @@ public:
       MachineBasicBlock *Entry,
       const SmallVectorImpl<MachineBasicBlock *> &Exits) const override;
 
-  bool supportSwiftError() const override {
-    return true;
-  }
-
   bool supportPtrAuthBundles() const override { return true; }
 
   bool shallExtractConstSplatVectorElementToStore(
