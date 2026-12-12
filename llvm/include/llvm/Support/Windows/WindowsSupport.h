@@ -48,8 +48,9 @@
 #include <system_error>
 #include <windows.h>
 
-// Must be included after windows.h
-#include <wincrypt.h>
+// NTSTATUS and UNICODE_STRING, for the ntdll calls (wincrypt.h used to bring
+// NTSTATUS in).
+#include <winternl.h>
 
 namespace llvm {
 
@@ -141,38 +142,6 @@ struct JobHandleTraits : CommonHandleTraits {
   }
 };
 
-struct CryptContextTraits : CommonHandleTraits {
-  typedef HCRYPTPROV handle_type;
-
-  static handle_type GetInvalid() {
-    return 0;
-  }
-
-  static void Close(handle_type h) {
-    ::CryptReleaseContext(h, 0);
-  }
-
-  static bool IsValid(handle_type h) {
-    return h != GetInvalid();
-  }
-};
-
-struct RegTraits : CommonHandleTraits {
-  typedef HKEY handle_type;
-
-  static handle_type GetInvalid() {
-    return NULL;
-  }
-
-  static void Close(handle_type h) {
-    ::RegCloseKey(h);
-  }
-
-  static bool IsValid(handle_type h) {
-    return h != GetInvalid();
-  }
-};
-
 struct FindHandleTraits : CommonHandleTraits {
   static void Close(handle_type h) {
     ::FindClose(h);
@@ -183,10 +152,10 @@ struct FileHandleTraits : CommonHandleTraits {};
 
 typedef ScopedHandle<CommonHandleTraits> ScopedCommonHandle;
 typedef ScopedHandle<FileHandleTraits>   ScopedFileHandle;
-typedef ScopedHandle<CryptContextTraits> ScopedCryptContext;
-typedef ScopedHandle<RegTraits>          ScopedRegHandle;
 typedef ScopedHandle<FindHandleTraits>   ScopedFindHandle;
 typedef ScopedHandle<JobHandleTraits>    ScopedJobHandle;
+// A registry key of openRegistryKey: null when it failed, closed by CloseHandle.
+typedef ScopedHandle<JobHandleTraits>    ScopedRegHandle;
 
 template <class T>
 class SmallVectorImpl;
@@ -251,6 +220,21 @@ LLVM_ABI std::error_code widenPath(const Twine &Path8,
 /// ensuring we're not retrieving a malicious injected module but a module
 /// loaded from the system path.
 LLVM_ABI HMODULE loadSystemModuleSecure(LPCWSTR lpModuleName);
+
+/// The registry through ntdll (advapi32 would load four more DLLs). Opens Path
+/// for reading, relative to Parent or, with a null Parent, as an object path
+/// such as "\Registry\Machine\SOFTWARE\...". The 32-bit view of a 64-bit
+/// process (KEY_WOW64_32KEY) is the WOW6432Node subkey. Null if it fails.
+LLVM_ABI HANDLE openRegistryKey(HANDLE Parent, StringRef Path);
+
+/// The name of the subkey Index of Key; false past the last one.
+LLVM_ABI bool enumerateRegistryKey(HANDLE Key, unsigned Index,
+                                   SmallVectorImpl<char> &Name);
+
+/// The type (REG_SZ, REG_QWORD, ...) and the raw data of the value Name of Key;
+/// false if there is none.
+LLVM_ABI bool queryRegistryValue(HANDLE Key, StringRef Name, DWORD &Type,
+                                 SmallVectorImpl<char> &Data);
 
 /// Convert a UTF-8 path to a long form UTF-8 path expanding any short 8.3 form
 /// components.

@@ -22,7 +22,8 @@
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/raw_ostream.h"
 #ifdef _WIN32
-#include "llvm/Support/Windows/WindowsSupport.h"
+#include "llvm/Support/Process.h"
+#include <cstring>
 #else
 #include "Unix/Unix.h"
 #endif
@@ -69,14 +70,16 @@ RandomNumberGenerator::result_type RandomNumberGenerator::operator()() {
 // Get random vector of specified size
 std::error_code llvm::getRandomBytes(void *Buffer, size_t Size) {
 #ifdef _WIN32
-  HCRYPTPROV hProvider;
-  if (CryptAcquireContext(&hProvider, 0, 0, PROV_RSA_FULL,
-                           CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
-    ScopedCryptContext ScopedHandle(hProvider);
-    if (CryptGenRandom(hProvider, Size, static_cast<BYTE *>(Buffer)))
-      return std::error_code();
+  // Process::GetRandomNumber: CryptGenRandom would load advapi32, cryptbase,
+  // cryptsp and rsaenh. Its one user is lld's --build-id=uuid.
+  for (char *Out = static_cast<char *>(Buffer); Size;) {
+    unsigned Bits = sys::Process::GetRandomNumber();
+    size_t N = std::min(Size, sizeof(Bits));
+    std::memcpy(Out, &Bits, N);
+    Out += N;
+    Size -= N;
   }
-  return std::error_code(GetLastError(), std::system_category());
+  return std::error_code();
 #else
   int Fd = open("/dev/urandom", O_RDONLY);
   if (Fd != -1) {

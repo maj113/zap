@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/ExponentialBackoff.h"
+#include "llvm/Support/Process.h"
 #include <thread>
 
 using namespace llvm;
@@ -17,11 +18,12 @@ bool ExponentialBackoff::waitForNextAttempt() {
     return false;
 
   duration CurMaxWait = std::min(MinWait * CurrentMultiplier, MaxWait);
-  std::uniform_int_distribution<uint64_t> Dist(MinWait.count(),
-                                               CurMaxWait.count());
-  // Use random_device directly instead of a PRNG as uniform_int_distribution
-  // often only takes a few samples anyway.
-  duration WaitDuration = std::min(duration(Dist(RandDev)), EndTime - Now);
+  // A jittered wait in [MinWait, CurMaxWait]. Not std::random_device: MSVC's
+  // calls rand_s, which loads advapi32.dll.
+  uint64_t Range = uint64_t(CurMaxWait.count() - MinWait.count()) + 1;
+  duration Jittered(MinWait.count() +
+                    duration::rep(sys::Process::GetRandomNumber() % Range));
+  duration WaitDuration = std::min(Jittered, EndTime - Now);
   if (CurMaxWait < MaxWait)
     CurrentMultiplier *= 2;
   std::this_thread::sleep_for(WaitDuration);

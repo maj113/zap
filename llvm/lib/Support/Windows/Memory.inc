@@ -56,38 +56,6 @@ static size_t getAllocationGranularity() {
     return Info.dwAllocationGranularity;
 }
 
-// Large/huge memory pages need explicit process permissions in order to be
-// used. See https://blogs.msdn.microsoft.com/oldnewthing/20110128-00/?p=11643
-// Also large pages need to be manually enabled on your OS. If all this is
-// sucessfull, we return the minimal large memory page size.
-static size_t enableProcessLargePages() {
-  HANDLE Token = 0;
-  size_t LargePageMin = GetLargePageMinimum();
-  if (LargePageMin)
-    OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-                     &Token);
-  if (!Token)
-    return 0;
-  LUID Luid;
-  if (!LookupPrivilegeValue(0, SE_LOCK_MEMORY_NAME, &Luid)) {
-    CloseHandle(Token);
-    return 0;
-  }
-  TOKEN_PRIVILEGES TP{};
-  TP.PrivilegeCount = 1;
-  TP.Privileges[0].Luid = Luid;
-  TP.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-  if (!AdjustTokenPrivileges(Token, FALSE, &TP, 0, 0, 0)) {
-    CloseHandle(Token);
-    return 0;
-  }
-  DWORD E = GetLastError();
-  CloseHandle(Token);
-  if (E == ERROR_SUCCESS)
-    return LargePageMin;
-  return 0;
-}
-
 namespace llvm {
 namespace sys {
 
@@ -103,18 +71,9 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
   if (NumBytes == 0)
     return MemoryBlock();
 
-  static size_t DefaultGranularity = getAllocationGranularity();
-  static size_t LargePageGranularity = enableProcessLargePages();
-
-  DWORD AllocType = MEM_RESERVE | MEM_COMMIT;
-  bool HugePages = false;
-  size_t Granularity = DefaultGranularity;
-
-  if ((Flags & MF_HUGE_HINT) && LargePageGranularity > 0) {
-    AllocType |= MEM_LARGE_PAGES;
-    HugePages = true;
-    Granularity = LargePageGranularity;
-  }
+  // MF_HUGE_HINT is ignored, as on Unix: no caller passes it, and large pages
+  // would need the lock-memory privilege through advapi32.
+  static size_t Granularity = getAllocationGranularity();
 
   size_t NumBlocks = (NumBytes + Granularity - 1) / Granularity;
 
@@ -131,11 +90,11 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
 
   size_t AllocSize = NumBlocks * Granularity;
   void *PA = ::VirtualAlloc(reinterpret_cast<void *>(Start), AllocSize,
-                            AllocType, Protect);
+                            MEM_RESERVE | MEM_COMMIT, Protect);
   if (PA == NULL) {
-    if (NearBlock || HugePages) {
-      // Try again without the NearBlock hint and without large memory pages
-      return allocateMappedMemory(NumBytes, NULL, Flags & ~MF_HUGE_HINT, EC);
+    if (NearBlock) {
+      // Try again without the NearBlock hint
+      return allocateMappedMemory(NumBytes, NULL, Flags, EC);
     }
     EC = mapWindowsError(::GetLastError());
     return MemoryBlock();
@@ -144,7 +103,7 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
   MemoryBlock Result;
   Result.Address = PA;
   Result.AllocatedSize = AllocSize;
-  Result.Flags = (Flags & ~MF_HUGE_HINT) | (HugePages ? MF_HUGE_HINT : 0);
+  Result.Flags = Flags & ~MF_HUGE_HINT;
 
   if (Flags & MF_EXEC)
     Memory::InvalidateInstructionCache(Result.Address, AllocSize);

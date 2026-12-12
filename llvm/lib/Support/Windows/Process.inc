@@ -16,6 +16,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/WindowsError.h"
+#include <atomic>
 #include <malloc.h>
 #include <optional>
 
@@ -24,13 +25,8 @@
 
 #include <direct.h>
 #include <io.h>
-#include <psapi.h>
-#include <shellapi.h>
-
-#if !defined(__MINGW32__)
-#pragma comment(lib, "psapi.lib")
-#pragma comment(lib, "shell32.lib")
-#endif
+#include <process.h>
+#include <winternl.h>
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only Win32 specific code
@@ -435,38 +431,23 @@ const char *Process::ResetColor() {
   return 0;
 }
 
-static unsigned GetRandomNumberSeed() {
-  // Generate a random number seed from the millisecond-resolution Windows
-  // system clock and the current process id.
-  FILETIME Time;
-  GetSystemTimeAsFileTime(&Time);
-  DWORD Pid = GetCurrentProcessId();
-  return hash_combine(Time.dwHighDateTime, Time.dwLowDateTime, Pid);
-}
-
-static unsigned GetPseudoRandomNumber() {
-  // Arrange to call srand once when this function is first used, and
-  // otherwise (if GetRandomNumber always succeeds in using
-  // CryptGenRandom) don't bother at all.
-  static int x = (static_cast<void>(::srand(GetRandomNumberSeed())), 0);
-  (void)x;
-  return ::rand();
-}
-
 unsigned Process::GetRandomNumber() {
-  // Try to use CryptGenRandom.
-  HCRYPTPROV HCPC;
-  if (::CryptAcquireContextW(&HCPC, NULL, NULL, PROV_RSA_FULL,
-                             CRYPT_VERIFYCONTEXT)) {
-    ScopedCryptContext CryptoProvider(HCPC);
-    unsigned Ret;
-    if (::CryptGenRandom(CryptoProvider, sizeof(Ret),
-                         reinterpret_cast<BYTE *>(&Ret)))
-      return Ret;
-  }
-
-  // If that fails, fall back to pseudo-random numbers.
-  return GetPseudoRandomNumber();
+  // SplitMix64 over a counter seeded once from the performance counter, the
+  // process id and a stack address. Its users (temporary file names, build
+  // ids) need values distinct per call and per process, not secret ones;
+  // CryptGenRandom would load advapi32, cryptbase, cryptsp and rsaenh.
+  static std::atomic<uint64_t> State = [] {
+    LARGE_INTEGER Counter;
+    ::QueryPerformanceCounter(&Counter);
+    return uint64_t(Counter.QuadPart) ^
+           (uint64_t(::GetCurrentProcessId()) << 32) ^
+           uint64_t(uintptr_t(&Counter));
+  }();
+  constexpr uint64_t Golden = 0x9E3779B97F4A7C15;
+  uint64_t Z = State.fetch_add(Golden, std::memory_order_relaxed) + Golden;
+  Z = (Z ^ (Z >> 30)) * 0xBF58476D1CE4E5B9;
+  Z = (Z ^ (Z >> 27)) * 0x94D049BB133111EB;
+  return unsigned(Z ^ (Z >> 31));
 }
 
 typedef NTSTATUS(WINAPI *RtlGetVersionPtr)(PRTL_OSVERSIONINFOW);
@@ -548,5 +529,79 @@ HMODULE loadSystemModuleSecure(LPCWSTR lpModuleName) {
   Buf.push_back(0);
 
   return ::GetModuleHandleW(Buf.data());
+}
+} // namespace llvm::sys::windows
+
+// The registry calls of ntdll (wdm.h declares them; the SDK's ntdll.lib has
+// them). The information classes are KeyBasicInformation (0) and
+// KeyValuePartialInformation (2).
+extern "C" {
+NTSYSAPI NTSTATUS NTAPI NtOpenKey(PHANDLE KeyHandle, ACCESS_MASK DesiredAccess,
+                                  POBJECT_ATTRIBUTES ObjectAttributes);
+NTSYSAPI NTSTATUS NTAPI NtEnumerateKey(HANDLE KeyHandle, ULONG Index,
+                                       ULONG KeyInformationClass,
+                                       PVOID KeyInformation, ULONG Length,
+                                       PULONG ResultLength);
+NTSYSAPI NTSTATUS NTAPI NtQueryValueKey(HANDLE KeyHandle,
+                                        PUNICODE_STRING ValueName,
+                                        ULONG KeyValueInformationClass,
+                                        PVOID KeyValueInformation,
+                                        ULONG Length, PULONG ResultLength);
+}
+
+namespace llvm::sys::windows {
+// A counted UTF-16 string over Text16, for the object and value names.
+static UNICODE_STRING countedString(SmallVectorImpl<wchar_t> &Text16) {
+  USHORT Bytes = USHORT(Text16.size() * sizeof(wchar_t));
+  return UNICODE_STRING{Bytes, Bytes, Text16.data()};
+}
+
+HANDLE openRegistryKey(HANDLE Parent, StringRef Path) {
+  SmallVector<wchar_t, 128> Path16;
+  if (UTF8ToUTF16(Path, Path16))
+    return nullptr;
+  UNICODE_STRING Name = countedString(Path16);
+  OBJECT_ATTRIBUTES Attributes;
+  InitializeObjectAttributes(&Attributes, &Name, OBJ_CASE_INSENSITIVE, Parent,
+                             nullptr);
+  HANDLE Key = nullptr;
+  return NtOpenKey(&Key, KEY_READ, &Attributes) >= 0 ? Key : nullptr;
+}
+
+bool enumerateRegistryKey(HANDLE Key, unsigned Index,
+                          SmallVectorImpl<char> &Name) {
+  // KEY_BASIC_INFORMATION: the last write time, the title index, the name's
+  // size in bytes, then the name (at most 255 characters).
+  ULONG Buffer[4 + 128];
+  ULONG Size = 0;
+  if (NtEnumerateKey(Key, Index, 0, Buffer, sizeof(Buffer), &Size) < 0)
+    return false;
+  Name.clear();
+  return !UTF16ToUTF8(reinterpret_cast<const wchar_t *>(Buffer + 4),
+                      Buffer[3] / sizeof(wchar_t), Name);
+}
+
+bool queryRegistryValue(HANDLE Key, StringRef Name, DWORD &Type,
+                        SmallVectorImpl<char> &Data) {
+  SmallVector<wchar_t, 32> Name16;
+  if (UTF8ToUTF16(Name, Name16))
+    return false;
+  UNICODE_STRING Value = countedString(Name16);
+  // KEY_VALUE_PARTIAL_INFORMATION: the title index, the type, the data's size,
+  // then the data.
+  SmallVector<ULONG, 64> Buffer(64);
+  ULONG Size = 0;
+  NTSTATUS Status;
+  while ((Status = NtQueryValueKey(Key, &Value, 2, Buffer.data(),
+                                   Buffer.size() * sizeof(ULONG), &Size)) ==
+             NTSTATUS(0x80000005) /* STATUS_BUFFER_OVERFLOW */ ||
+         Status == NTSTATUS(0xC0000023) /* STATUS_BUFFER_TOO_SMALL */)
+    Buffer.resize((Size + sizeof(ULONG) - 1) / sizeof(ULONG));
+  if (Status < 0)
+    return false;
+  Type = Buffer[1];
+  const char *Bytes = reinterpret_cast<const char *>(Buffer.data() + 3);
+  Data.assign(Bytes, Bytes + Buffer[2]);
+  return true;
 }
 } // namespace llvm::sys::windows
