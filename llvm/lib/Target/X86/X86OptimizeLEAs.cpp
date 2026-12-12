@@ -666,9 +666,6 @@ bool X86OptimizeLEAsImpl::runOnMachineFunction(
   bool Changed = false;
 
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().disable_x86_lea_opt)
-    return false;
-
   MRI = &MF.getRegInfo();
   TII = ST.getInstrInfo();
   TRI = ST.getRegisterInfo();

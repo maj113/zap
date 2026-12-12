@@ -611,7 +611,7 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
   bool Changed = false;
 
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().disable_avoid_SFB || !ST.is64Bit())
+  if (!ST.is64Bit())
     return false;
 
   MRI = &MF.getRegInfo();
@@ -627,7 +627,7 @@ bool X86AvoidSFBImpl::runOnMachineFunction(MachineFunction &MF) {
     DisplacementSizeMap BlockingStoresDispSizeMap;
 
     SmallVector<MachineInstr *, 2> PotentialBlockers =
-        findPotentialBlockers(LoadInst, ST.getCLOpts().sfb_inspection_limit);
+        findPotentialBlockers(LoadInst, 20);
     for (auto *PBInst : PotentialBlockers) {
       if (!isPotentialBlockingStoreInst(PBInst->getOpcode(),
                                         LoadInst->getOpcode()) ||

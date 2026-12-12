@@ -72,7 +72,7 @@ X86MCAsmInfoDarwin::X86MCAsmInfoDarwin(const Triple &T,
   CommentString = "##";
 
   SupportsDebugInformation = true;
-  UseDataRegionDirectives = X86_MC::getCLOpts(Options).mark_data_regions;
+  UseDataRegionDirectives = true;
 
   // old assembler lacks some directives
   // FIXME: this should really be a check on the assembler characteristics

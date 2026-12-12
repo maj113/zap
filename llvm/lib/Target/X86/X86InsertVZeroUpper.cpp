@@ -331,7 +331,7 @@ static bool processBasicBlock(MachineBasicBlock &MBB,
 /// function calls.
 static bool insertVZeroUpper(MachineFunction &MF) {
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (!ST.getCLOpts().use_vzeroupper || !ST.hasAVX() || !ST.insertVZEROUPPER())
+  if (!ST.hasAVX() || !ST.insertVZEROUPPER())
     return false;
 
   MachineRegisterInfo &MRI = MF.getRegInfo();

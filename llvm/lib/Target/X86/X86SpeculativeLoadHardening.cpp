@@ -111,8 +111,6 @@ private:
 
   std::optional<PredState> PS;
 
-  void hardenEdgesWithLFENCE(MachineFunction &MF);
-
   SmallVector<BlockCondInfo, 16> collectBlockCondInfo(MachineFunction &MF);
 
   SmallVector<MachineInstr *, 16>
@@ -351,9 +349,7 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
   // Only run if this pass is forced enabled or we detect the relevant function
   // attribute requesting SLH.
   Subtarget = &MF.getSubtarget<X86Subtarget>();
-  const X86Options &CLOpts = Subtarget->getCLOpts();
-  if (!CLOpts.speculative_load_hardening &&
-      !MF.getFunction().hasFnAttribute(Attribute::SpeculativeLoadHardening))
+  if (!MF.getFunction().hasFnAttribute(Attribute::SpeculativeLoadHardening))
     return false;
 
   MRI = &MF.getRegInfo();
@@ -366,12 +362,6 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
   if (MF.begin() == MF.end())
     // Nothing to do for a degenerate empty function...
     return false;
-
-  // We support an alternative hardening technique based on a debug flag.
-  if (CLOpts.slh_lfence) {
-    hardenEdgesWithLFENCE(MF);
-    return true;
-  }
 
   // Create a dummy debug loc to use for all the generated code here.
   DebugLoc Loc;
@@ -397,46 +387,9 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
   BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::MOV64ri32), PS->PoisonReg)
       .addImm(PoisonVal);
 
-  // If we have loads being hardened and we've asked for call and ret edges to
-  // get a full fence-based mitigation, inject that fence.
-  if (HasVulnerableLoad && CLOpts.slh_fence_call_and_ret) {
-    // We need to insert an LFENCE at the start of the function to suspend any
-    // incoming misspeculation from the caller. This helps two-fold: the caller
-    // may not have been protected as this code has been, and this code gets to
-    // not take any specific action to protect across calls.
-    // FIXME: We could skip this for functions which unconditionally return
-    // a constant.
-    BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::LFENCE));
-  }
-
-  // If we guarded the entry with an LFENCE and have no conditionals to protect
-  // in blocks, then we're done.
-  if (CLOpts.slh_fence_call_and_ret && Infos.empty())
-    // We may have changed the function's code at this point to insert fences.
-    return true;
-
-  // For every basic block in the function which can b
-  if (CLOpts.slh_ip && !CLOpts.slh_fence_call_and_ret) {
-    // Set up the predicate state by extracting it from the incoming stack
-    // pointer so we pick up any misspeculation in our caller.
-    PS->InitialReg = extractPredStateFromSP(Entry, EntryInsertPt, Loc);
-  } else {
-    // Otherwise, just build the predicate state itself by zeroing a register
-    // as we don't need any initial state.
-    PS->InitialReg = MRI->createVirtualRegister(PS->RC);
-    Register PredStateSubReg = MRI->createVirtualRegister(&X86::GR32RegClass);
-    auto ZeroI = BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::MOV32r0),
-                         PredStateSubReg);
-    MachineOperand *ZeroEFLAGSDefOp =
-        ZeroI->findRegisterDefOperand(X86::EFLAGS, /*TRI=*/nullptr);
-    assert(ZeroEFLAGSDefOp && ZeroEFLAGSDefOp->isImplicit() &&
-           "Must have an implicit def of EFLAGS!");
-    ZeroEFLAGSDefOp->setIsDead(true);
-    BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::SUBREG_TO_REG),
-            PS->InitialReg)
-        .addReg(PredStateSubReg)
-        .addImm(X86::sub_32bit);
-  }
+  // Set up the predicate state by extracting it from the incoming stack
+  // pointer so we pick up any misspeculation in our caller.
+  PS->InitialReg = extractPredStateFromSP(Entry, EntryInsertPt, Loc);
 
   // We're going to need to trace predicate state throughout the function's
   // CFG. Prepare for this by setting up our initial state of PHIs with unique
@@ -452,34 +405,30 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
   auto CMovs = tracePredStateThroughCFG(MF, Infos);
 
   // We may also enter basic blocks in this function via exception handling
-  // control flow. Here, if we are hardening interprocedurally, we need to
-  // re-capture the predicate state from the throwing code. In the Itanium ABI,
-  // the throw will always look like a call to __cxa_throw and will have the
-  // predicate state in the stack pointer, so extract fresh predicate state from
-  // the stack pointer and make it available in SSA.
+  // control flow. Here we need to re-capture the predicate state from the
+  // throwing code. In the Itanium ABI, the throw will always look like a call
+  // to __cxa_throw and will have the predicate state in the stack pointer, so
+  // extract fresh predicate state from the stack pointer and make it available
+  // in SSA.
   // FIXME: Handle non-itanium ABI EH models.
-  if (CLOpts.slh_ip) {
-    for (MachineBasicBlock &MBB : MF) {
-      assert(!MBB.isEHScopeEntry() && "Only Itanium ABI EH supported!");
-      assert(!MBB.isEHFuncletEntry() && "Only Itanium ABI EH supported!");
-      assert(!MBB.isCleanupFuncletEntry() && "Only Itanium ABI EH supported!");
-      if (!MBB.isEHPad())
-        continue;
-      PS->SSA.AddAvailableValue(
-          &MBB,
-          extractPredStateFromSP(MBB, MBB.SkipPHIsAndLabels(MBB.begin()), Loc));
-    }
+  for (MachineBasicBlock &MBB : MF) {
+    assert(!MBB.isEHScopeEntry() && "Only Itanium ABI EH supported!");
+    assert(!MBB.isEHFuncletEntry() && "Only Itanium ABI EH supported!");
+    assert(!MBB.isCleanupFuncletEntry() && "Only Itanium ABI EH supported!");
+    if (!MBB.isEHPad())
+      continue;
+    PS->SSA.AddAvailableValue(
+        &MBB,
+        extractPredStateFromSP(MBB, MBB.SkipPHIsAndLabels(MBB.begin()), Loc));
   }
 
-  if (CLOpts.slh_indirect) {
-    // If we are going to harden calls and jumps we need to unfold their memory
-    // operands.
-    unfoldCallAndJumpLoads(MF);
+  // If we are going to harden calls and jumps we need to unfold their memory
+  // operands.
+  unfoldCallAndJumpLoads(MF);
 
-    // Then we trace predicate state through the indirect branches.
-    auto IndirectBrCMovs = tracePredStateThroughIndirectBranches(MF);
-    CMovs.append(IndirectBrCMovs.begin(), IndirectBrCMovs.end());
-  }
+  // Then we trace predicate state through the indirect branches.
+  auto IndirectBrCMovs = tracePredStateThroughIndirectBranches(MF);
+  CMovs.append(IndirectBrCMovs.begin(), IndirectBrCMovs.end());
 
   // Now that we have the predicate state available at the start of each block
   // in the CFG, trace it through each block, hardening vulnerable instructions
@@ -497,42 +446,6 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
     }
 
   return true;
-}
-
-/// Implements the naive hardening approach of putting an LFENCE after every
-/// potentially mis-predicted control flow construct.
-///
-/// We include this as an alternative mostly for the purpose of comparison. The
-/// performance impact of this is expected to be extremely severe and not
-/// practical for any real-world users.
-void X86SpeculativeLoadHardeningImpl::hardenEdgesWithLFENCE(
-    MachineFunction &MF) {
-  // First, we scan the function looking for blocks that are reached along edges
-  // that we might want to harden.
-  SmallSetVector<MachineBasicBlock *, 8> Blocks;
-  for (MachineBasicBlock &MBB : MF) {
-    // If there are no or only one successor, nothing to do here.
-    if (MBB.succ_size() <= 1)
-      continue;
-
-    // Skip blocks unless their terminators start with a branch. Other
-    // terminators don't seem interesting for guarding against misspeculation.
-    auto TermIt = MBB.getFirstTerminator();
-    if (TermIt == MBB.end() || !TermIt->isBranch())
-      continue;
-
-    // Add all the non-EH-pad succossors to the blocks we want to harden. We
-    // skip EH pads because there isn't really a condition of interest on
-    // entering.
-    for (MachineBasicBlock *SuccMBB : MBB.successors())
-      if (!SuccMBB->isEHPad())
-        Blocks.insert(SuccMBB);
-  }
-
-  for (MachineBasicBlock *MBB : Blocks) {
-    auto InsertPt = MBB->SkipPHIsAndLabels(MBB->begin());
-    BuildMI(*MBB, InsertPt, DebugLoc(), TII->get(X86::LFENCE));
-  }
 }
 
 SmallVector<X86SpeculativeLoadHardeningImpl::BlockCondInfo, 16>
@@ -1150,7 +1063,6 @@ static bool isEFLAGSLive(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
 /// time to simplify reasoning about reachability and sequencing.
 void X86SpeculativeLoadHardeningImpl::tracePredStateThroughBlocksAndHarden(
     MachineFunction &MF) {
-  const X86Options &CLOpts = Subtarget->getCLOpts();
   SmallPtrSet<MachineInstr *, 16> HardenPostLoad;
   SmallPtrSet<MachineInstr *, 16> HardenLoadAddr;
 
@@ -1177,95 +1089,92 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughBlocksAndHarden(
     // FIXME: We should consider an aggressive mode where we continue to keep as
     // many loads value hardened even when some address register hardening would
     // be free (due to reuse).
-    //
-    // Note that we only need this pass if we are actually hardening loads.
-    if (CLOpts.slh_loads)
-      for (MachineInstr &MI : MBB) {
-        // We naively assume that all def'ed registers of an instruction have
-        // a data dependency on all of their operands.
-        // FIXME: Do a more careful analysis of x86 to build a conservative
-        // model here.
-        if (llvm::any_of(MI.uses(), [&](MachineOperand &Op) {
-              return Op.isReg() && LoadDepRegs.test(Op.getReg().id());
-            }))
-          for (MachineOperand &Def : MI.defs())
-            if (Def.isReg())
-              LoadDepRegs.set(Def.getReg().id());
-
-        // Both Intel and AMD are guiding that they will change the semantics of
-        // LFENCE to be a speculation barrier, so if we see an LFENCE, there is
-        // no more need to guard things in this block.
-        if (MI.getOpcode() == X86::LFENCE)
-          break;
-
-        // If this instruction cannot load, nothing to do.
-        if (!MI.mayLoad())
-          continue;
-
-        // Some instructions which "load" are trivially safe or unimportant.
-        if (MI.getOpcode() == X86::MFENCE)
-          continue;
-
-        // Extract the memory operand information about this instruction.
-        const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
-        if (MemRefBeginIdx < 0) {
-          continue;
-        }
-
-        MachineOperand &BaseMO =
-            MI.getOperand(MemRefBeginIdx + X86::AddrBaseReg);
-        MachineOperand &IndexMO =
-            MI.getOperand(MemRefBeginIdx + X86::AddrIndexReg);
-
-        // If we have at least one (non-frame-index, non-RIP) register operand,
-        // and neither operand is load-dependent, we need to check the load.
-        Register BaseReg, IndexReg;
-        if (!BaseMO.isFI() && BaseMO.getReg() != X86::RIP &&
-            BaseMO.getReg().isValid())
-          BaseReg = BaseMO.getReg();
-        if (IndexMO.getReg().isValid())
-          IndexReg = IndexMO.getReg();
-
-        if (!BaseReg && !IndexReg)
-          // No register operands!
-          continue;
-
-        // If any register operand is dependent, this load is dependent and we
-        // needn't check it.
-        // FIXME: Is this true in the case where we are hardening loads after
-        // they complete? Unclear, need to investigate.
-        if ((BaseReg && LoadDepRegs.test(BaseReg.id())) ||
-            (IndexReg && LoadDepRegs.test(IndexReg.id())))
-          continue;
-
-        // If post-load hardening is enabled, this load is compatible with
-        // post-load hardening, and we aren't already going to harden one of the
-        // address registers, queue it up to be hardened post-load. Notably,
-        // even once hardened this won't introduce a useful dependency that
-        // could prune out subsequent loads.
-        if (CLOpts.slh_post_load && X86InstrInfo::isDataInvariantLoad(MI) &&
-            !isEFLAGSDefLive(MI) && MI.getDesc().getNumDefs() == 1 &&
-            MI.getOperand(0).isReg() &&
-            canHardenRegister(MI.getOperand(0).getReg()) &&
-            !HardenedAddrRegs.count(BaseReg) &&
-            !HardenedAddrRegs.count(IndexReg)) {
-          HardenPostLoad.insert(&MI);
-          HardenedAddrRegs.insert(MI.getOperand(0).getReg());
-          continue;
-        }
-
-        // Record this instruction for address hardening and record its register
-        // operands as being address-hardened.
-        HardenLoadAddr.insert(&MI);
-        if (BaseReg)
-          HardenedAddrRegs.insert(BaseReg);
-        if (IndexReg)
-          HardenedAddrRegs.insert(IndexReg);
-
+    for (MachineInstr &MI : MBB) {
+      // We naively assume that all def'ed registers of an instruction have
+      // a data dependency on all of their operands.
+      // FIXME: Do a more careful analysis of x86 to build a conservative
+      // model here.
+      if (llvm::any_of(MI.uses(), [&](MachineOperand &Op) {
+            return Op.isReg() && LoadDepRegs.test(Op.getReg().id());
+          }))
         for (MachineOperand &Def : MI.defs())
           if (Def.isReg())
             LoadDepRegs.set(Def.getReg().id());
+
+      // Both Intel and AMD are guiding that they will change the semantics of
+      // LFENCE to be a speculation barrier, so if we see an LFENCE, there is
+      // no more need to guard things in this block.
+      if (MI.getOpcode() == X86::LFENCE)
+        break;
+
+      // If this instruction cannot load, nothing to do.
+      if (!MI.mayLoad())
+        continue;
+
+      // Some instructions which "load" are trivially safe or unimportant.
+      if (MI.getOpcode() == X86::MFENCE)
+        continue;
+
+      // Extract the memory operand information about this instruction.
+      const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
+      if (MemRefBeginIdx < 0) {
+        continue;
       }
+
+      MachineOperand &BaseMO =
+          MI.getOperand(MemRefBeginIdx + X86::AddrBaseReg);
+      MachineOperand &IndexMO =
+          MI.getOperand(MemRefBeginIdx + X86::AddrIndexReg);
+
+      // If we have at least one (non-frame-index, non-RIP) register operand,
+      // and neither operand is load-dependent, we need to check the load.
+      Register BaseReg, IndexReg;
+      if (!BaseMO.isFI() && BaseMO.getReg() != X86::RIP &&
+          BaseMO.getReg().isValid())
+        BaseReg = BaseMO.getReg();
+      if (IndexMO.getReg().isValid())
+        IndexReg = IndexMO.getReg();
+
+      if (!BaseReg && !IndexReg)
+        // No register operands!
+        continue;
+
+      // If any register operand is dependent, this load is dependent and we
+      // needn't check it.
+      // FIXME: Is this true in the case where we are hardening loads after
+      // they complete? Unclear, need to investigate.
+      if ((BaseReg && LoadDepRegs.test(BaseReg.id())) ||
+          (IndexReg && LoadDepRegs.test(IndexReg.id())))
+        continue;
+
+      // If post-load hardening is enabled, this load is compatible with
+      // post-load hardening, and we aren't already going to harden one of the
+      // address registers, queue it up to be hardened post-load. Notably,
+      // even once hardened this won't introduce a useful dependency that
+      // could prune out subsequent loads.
+      if (X86InstrInfo::isDataInvariantLoad(MI) &&
+          !isEFLAGSDefLive(MI) && MI.getDesc().getNumDefs() == 1 &&
+          MI.getOperand(0).isReg() &&
+          canHardenRegister(MI.getOperand(0).getReg()) &&
+          !HardenedAddrRegs.count(BaseReg) &&
+          !HardenedAddrRegs.count(IndexReg)) {
+        HardenPostLoad.insert(&MI);
+        HardenedAddrRegs.insert(MI.getOperand(0).getReg());
+        continue;
+      }
+
+      // Record this instruction for address hardening and record its register
+      // operands as being address-hardened.
+      HardenLoadAddr.insert(&MI);
+      if (BaseReg)
+        HardenedAddrRegs.insert(BaseReg);
+      if (IndexReg)
+        HardenedAddrRegs.insert(IndexReg);
+
+      for (MachineOperand &Def : MI.defs())
+        if (Def.isReg())
+          LoadDepRegs.set(Def.getReg().id());
+    }
 
     // Now re-walk the instructions in the basic block, and apply whichever
     // hardening strategy we have elected. Note that we do this in a second
@@ -1273,73 +1182,69 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughBlocksAndHarden(
     // which we will do post-load hardening and can defer it in certain
     // circumstances.
     for (MachineInstr &MI : MBB) {
-      if (CLOpts.slh_loads) {
-        // We cannot both require hardening the def of a load and its address.
-        assert(!(HardenLoadAddr.count(&MI) && HardenPostLoad.count(&MI)) &&
-               "Requested to harden both the address and def of a load!");
+      // We cannot both require hardening the def of a load and its address.
+      assert(!(HardenLoadAddr.count(&MI) && HardenPostLoad.count(&MI)) &&
+             "Requested to harden both the address and def of a load!");
 
-        // Check if this is a load whose address needs to be hardened.
-        if (HardenLoadAddr.erase(&MI)) {
-          const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
-          assert(MemRefBeginIdx >= 0 && "Cannot have an invalid index here!");
+      // Check if this is a load whose address needs to be hardened.
+      if (HardenLoadAddr.erase(&MI)) {
+        const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
+        assert(MemRefBeginIdx >= 0 && "Cannot have an invalid index here!");
 
-          MachineOperand &BaseMO =
-              MI.getOperand(MemRefBeginIdx + X86::AddrBaseReg);
-          MachineOperand &IndexMO =
-              MI.getOperand(MemRefBeginIdx + X86::AddrIndexReg);
-          hardenLoadAddr(MI, BaseMO, IndexMO, AddrRegToHardenedReg);
-          continue;
-        }
-
-        // Test if this instruction is one of our post load instructions (and
-        // remove it from the set if so).
-        if (HardenPostLoad.erase(&MI)) {
-          assert(!MI.isCall() && "Must not try to post-load harden a call!");
-
-          // If this is a data-invariant load and there is no EFLAGS
-          // interference, we want to try and sink any hardening as far as
-          // possible.
-          if (X86InstrInfo::isDataInvariantLoad(MI) && !isEFLAGSDefLive(MI)) {
-            // Sink the instruction we'll need to harden as far as we can down
-            // the graph.
-            MachineInstr *SunkMI = sinkPostLoadHardenedInst(MI, HardenPostLoad);
-
-            // If we managed to sink this instruction, update everything so we
-            // harden that instruction when we reach it in the instruction
-            // sequence.
-            if (SunkMI != &MI) {
-              // If in sinking there was no instruction needing to be hardened,
-              // we're done.
-              if (!SunkMI)
-                continue;
-
-              // Otherwise, add this to the set of defs we harden.
-              HardenPostLoad.insert(SunkMI);
-              continue;
-            }
-          }
-
-          Register HardenedReg = hardenPostLoad(MI);
-
-          // Mark the resulting hardened register as such so we don't re-harden.
-          AddrRegToHardenedReg[HardenedReg] = HardenedReg;
-
-          continue;
-        }
-
-        // Check for an indirect call or branch that may need its input hardened
-        // even if we couldn't find the specific load used, or were able to
-        // avoid hardening it for some reason. Note that here we cannot break
-        // out afterward as we may still need to handle any call aspect of this
-        // instruction.
-        if ((MI.isCall() || MI.isBranch()) && CLOpts.slh_indirect)
-          hardenIndirectCallOrJumpInstr(MI, AddrRegToHardenedReg);
+        MachineOperand &BaseMO =
+            MI.getOperand(MemRefBeginIdx + X86::AddrBaseReg);
+        MachineOperand &IndexMO =
+            MI.getOperand(MemRefBeginIdx + X86::AddrIndexReg);
+        hardenLoadAddr(MI, BaseMO, IndexMO, AddrRegToHardenedReg);
+        continue;
       }
 
-      // After we finish hardening loads we handle interprocedural hardening if
-      // enabled and relevant for this instruction.
-      if (!CLOpts.slh_ip)
+      // Test if this instruction is one of our post load instructions (and
+      // remove it from the set if so).
+      if (HardenPostLoad.erase(&MI)) {
+        assert(!MI.isCall() && "Must not try to post-load harden a call!");
+
+        // If this is a data-invariant load and there is no EFLAGS
+        // interference, we want to try and sink any hardening as far as
+        // possible.
+        if (X86InstrInfo::isDataInvariantLoad(MI) && !isEFLAGSDefLive(MI)) {
+          // Sink the instruction we'll need to harden as far as we can down
+          // the graph.
+          MachineInstr *SunkMI = sinkPostLoadHardenedInst(MI, HardenPostLoad);
+
+          // If we managed to sink this instruction, update everything so we
+          // harden that instruction when we reach it in the instruction
+          // sequence.
+          if (SunkMI != &MI) {
+            // If in sinking there was no instruction needing to be hardened,
+            // we're done.
+            if (!SunkMI)
+              continue;
+
+            // Otherwise, add this to the set of defs we harden.
+            HardenPostLoad.insert(SunkMI);
+            continue;
+          }
+        }
+
+        Register HardenedReg = hardenPostLoad(MI);
+
+        // Mark the resulting hardened register as such so we don't re-harden.
+        AddrRegToHardenedReg[HardenedReg] = HardenedReg;
+
         continue;
+      }
+
+      // Check for an indirect call or branch that may need its input hardened
+      // even if we couldn't find the specific load used, or were able to
+      // avoid hardening it for some reason. Note that here we cannot break
+      // out afterward as we may still need to handle any call aspect of this
+      // instruction.
+      if (MI.isCall() || MI.isBranch())
+        hardenIndirectCallOrJumpInstr(MI, AddrRegToHardenedReg);
+
+      // After we finish hardening loads we handle interprocedural hardening if
+      // relevant for this instruction.
       if (!MI.isCall() && !MI.isReturn())
         continue;
 
@@ -1855,11 +1760,6 @@ void X86SpeculativeLoadHardeningImpl::hardenReturnInstr(MachineInstr &MI) {
   const DebugLoc &Loc = MI.getDebugLoc();
   auto InsertPt = MI.getIterator();
 
-  if (Subtarget->getCLOpts().slh_fence_call_and_ret)
-    // No need to fence here as we'll fence at the return site itself. That
-    // handles more cases than we can handle here.
-    return;
-
   // Take our predicate state, shift it to the high 17 bits (so that we keep
   // pointers canonical) and merge it into RSP. This will allow the caller to
   // extract it when we return (speculatively).
@@ -1902,20 +1802,6 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughCall(
   MachineFunction &MF = *MBB.getParent();
   auto InsertPt = MI.getIterator();
   const DebugLoc &Loc = MI.getDebugLoc();
-
-  if (Subtarget->getCLOpts().slh_fence_call_and_ret) {
-    if (MI.isReturn())
-      // Tail call, we don't return to this function.
-      // FIXME: We should also handle noreturn calls.
-      return;
-
-    // We don't need to fence before the call because the function should fence
-    // in its entry. However, we do need to fence after the call returns.
-    // Fencing before the return doesn't correctly handle cases where the return
-    // itself is mispredicted.
-    BuildMI(MBB, std::next(InsertPt), Loc, TII->get(X86::LFENCE));
-    return;
-  }
 
   // First, we transfer the predicate state into the called function by merging
   // it into the stack pointer. This will kill the current def of the state.

@@ -234,8 +234,6 @@ static bool handleNDDOrNFInstructions(MachineFunction &MF,
 
 static bool suppressAPXForRelocation(MachineFunction &MF) {
   const X86Subtarget &ST = MF.getSubtarget<X86Subtarget>();
-  if (ST.getCLOpts().enable_apx_for_relocation)
-    return false;
   bool Changed = handleInstructionWithEGPR(MF, ST);
   Changed |= handleNDDOrNFInstructions(MF, ST);
 

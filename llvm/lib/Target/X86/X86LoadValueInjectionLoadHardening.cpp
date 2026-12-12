@@ -28,7 +28,7 @@
 /// 2. Analyze the GadgetGraph to determine which SOURCE+SINK pairs (i.e.,
 /// gadgets) are already mitigated by existing LFENCEs. If all gadgets have been
 /// mitigated, go to step 6.
-/// 3. Use a heuristic or plugin to approximate minimal LFENCE insertion.
+/// 3. Use a heuristic to approximate minimal LFENCE insertion.
 /// 4. Insert one LFENCE along each CFG edge that was cut in step 3.
 /// 5. Go to step 2.
 /// 6. If any LFENCEs were inserted, return `true` from runOnMachineFunction()
@@ -55,20 +55,10 @@
 #include "llvm/CodeGen/RDFGraph.h"
 #include "llvm/CodeGen/RDFLiveness.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/DOTGraphTraits.h"
-#include "llvm/Support/DynamicLibrary.h"
-#include "llvm/Support/GraphWriter.h"
-#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
 #define PASS_KEY "x86-lvi-load"
-
-static llvm::sys::DynamicLibrary OptimizeDL;
-typedef int (*OptimizeCutT)(unsigned int *Nodes, unsigned int NodesSize,
-                            unsigned int *Edges, int *EdgeValues,
-                            int *CutEdges /* out */, unsigned int EdgesSize);
-static OptimizeCutT OptimizeCut = nullptr;
 
 namespace {
 
@@ -132,8 +122,6 @@ private:
   getGadgetGraph(MachineFunction &MF, const MachineLoopInfo &MLI,
                  const MachineDominatorTree &MDT,
                  const MachineDominanceFrontier &MDF) const;
-  int hardenLoadsWithPlugin(MachineFunction &MF,
-                            std::unique_ptr<MachineGadgetGraph> Graph) const;
   int hardenLoadsWithHeuristic(MachineFunction &MF,
                                std::unique_ptr<MachineGadgetGraph> Graph) const;
   int elimMitigatedEdgesAndNodes(MachineGadgetGraph &G,
@@ -153,52 +141,6 @@ private:
 
 } // end anonymous namespace
 
-namespace llvm {
-
-template <>
-struct GraphTraits<MachineGadgetGraph *>
-    : GraphTraits<ImmutableGraph<MachineInstr *, int> *> {};
-
-template <>
-struct DOTGraphTraits<MachineGadgetGraph *> : DefaultDOTGraphTraits {
-  using GraphType = MachineGadgetGraph;
-  using Traits = llvm::GraphTraits<GraphType *>;
-  using NodeRef = Traits::NodeRef;
-  using EdgeRef = Traits::EdgeRef;
-  using ChildIteratorType = Traits::ChildIteratorType;
-  using ChildEdgeIteratorType = Traits::ChildEdgeIteratorType;
-
-  DOTGraphTraits(bool IsSimple = false) : DefaultDOTGraphTraits(IsSimple) {}
-
-  std::string getNodeLabel(NodeRef Node, GraphType *) {
-    if (Node->getValue() == MachineGadgetGraph::ArgNodeSentinel)
-      return "ARGS";
-
-    std::string Str;
-    raw_string_ostream OS(Str);
-    OS << *Node->getValue();
-    return OS.str();
-  }
-
-  static std::string getNodeAttributes(NodeRef Node, GraphType *) {
-    MachineInstr *MI = Node->getValue();
-    if (MI == MachineGadgetGraph::ArgNodeSentinel)
-      return "color = blue";
-    if (MI->getOpcode() == X86::LFENCE)
-      return "color = green";
-    return "";
-  }
-
-  static std::string getEdgeAttributes(NodeRef, ChildIteratorType E,
-                                       GraphType *) {
-    int EdgeVal = (*E.getCurrent()).getValue();
-    return EdgeVal >= 0 ? "label = " + std::to_string(EdgeVal)
-                        : "color = red, style = \"dashed\"";
-  }
-};
-
-} // end namespace llvm
-
 char X86LoadValueInjectionLoadHardeningLegacy::ID = 0;
 
 void X86LoadValueInjectionLoadHardeningLegacy::getAnalysisUsage(
@@ -210,18 +152,10 @@ void X86LoadValueInjectionLoadHardeningLegacy::getAnalysisUsage(
   AU.setPreservesCFG();
 }
 
-static void writeGadgetGraph(raw_ostream &OS, MachineFunction &MF,
-                             MachineGadgetGraph *G) {
-  WriteGraph(OS, G, /*ShortNames*/ false,
-             "Speculative gadgets for \"" + MF.getName() + "\" function");
-}
-
 bool X86LoadValueInjectionLoadHardeningImpl::run(
     MachineFunction &MF, const MachineLoopInfo &MLI,
     const MachineDominatorTree &MDT, const MachineDominanceFrontier &MDF) {
   STI = &MF.getSubtarget<X86Subtarget>();
-  const X86Options &CLOpts = STI->getCLOpts();
-
   // FIXME: support 32-bit
   if (!STI->is64Bit())
     report_fatal_error("LVI load hardening is only supported on 64-bit", false);
@@ -232,42 +166,7 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
   if (Graph == nullptr)
     return false; // didn't find any gadgets
 
-  if (CLOpts.lvi_load_dot_verify) {
-    writeGadgetGraph(outs(), MF, Graph.get());
-    return false;
-  }
-
-  if (CLOpts.lvi_load_dot || CLOpts.lvi_load_dot_only) {
-    std::error_code FileError;
-    std::string FileName = "lvi.";
-    FileName += MF.getName();
-    FileName += ".dot";
-    raw_fd_ostream FileOut(FileName, FileError);
-    if (FileError)
-      errs() << FileError.message();
-    writeGadgetGraph(FileOut, MF, Graph.get());
-    FileOut.close();
-    if (CLOpts.lvi_load_dot_only)
-      return false;
-  }
-
-  int FencesInserted;
-  if (!CLOpts.lvi_load_opt_plugin.empty()) {
-    if (!OptimizeDL.isValid()) {
-      std::string ErrorMsg;
-      OptimizeDL = llvm::sys::DynamicLibrary::getPermanentLibrary(
-          CLOpts.lvi_load_opt_plugin.str().c_str(), &ErrorMsg);
-      if (!ErrorMsg.empty())
-        report_fatal_error(Twine("Failed to load opt plugin: \"") + ErrorMsg +
-                           "\"");
-      OptimizeCut = (OptimizeCutT)OptimizeDL.getAddressOfSymbol("optimize_cut");
-      if (!OptimizeCut)
-        report_fatal_error("Invalid optimization plugin");
-    }
-    FencesInserted = hardenLoadsWithPlugin(MF, std::move(Graph));
-  } else { // Use the default greedy heuristic
-    FencesInserted = hardenLoadsWithHeuristic(MF, std::move(Graph));
-  }
+  int FencesInserted = hardenLoadsWithHeuristic(MF, std::move(Graph));
 
   return (FencesInserted > 0);
 }
@@ -354,8 +253,7 @@ X86LoadValueInjectionLoadHardeningImpl::getGadgetGraph(
 
             // Check whether this use can transmit (leak) its value.
             if (instrUsesRegToAccessMemory(UseMI, UseMO.getReg()) ||
-                (!STI->getCLOpts().lvi_load_no_cbranch &&
-                 instrUsesRegToBranch(UseMI, UseMO.getReg()))) {
+                instrUsesRegToBranch(UseMI, UseMO.getReg())) {
               Transmitters[Def.Id].push_back(Use.Addr->getOwner(DFG).Id);
               if (UseMI.mayLoad())
                 continue; // Found a transmitting load -- no need to continue
@@ -550,43 +448,6 @@ X86LoadValueInjectionLoadHardeningImpl::trimMitigatedEdges(
                                RemainingGadgets);
   }
   return Graph;
-}
-
-int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithPlugin(
-    MachineFunction &MF, std::unique_ptr<MachineGadgetGraph> Graph) const {
-  int FencesInserted = 0;
-
-  do {
-    Graph = trimMitigatedEdges(std::move(Graph));
-    if (Graph->NumGadgets == 0)
-      break;
-
-    EdgeSet CutEdges{*Graph};
-    auto Nodes = std::make_unique<unsigned int[]>(Graph->nodes_size() +
-                                                  1 /* terminator node */);
-    auto Edges = std::make_unique<unsigned int[]>(Graph->edges_size());
-    auto EdgeCuts = std::make_unique<int[]>(Graph->edges_size());
-    auto EdgeValues = std::make_unique<int[]>(Graph->edges_size());
-    for (const Node &N : Graph->nodes()) {
-      Nodes[Graph->getNodeIndex(N)] = Graph->getEdgeIndex(*N.edges_begin());
-    }
-    Nodes[Graph->nodes_size()] = Graph->edges_size(); // terminator node
-    for (const Edge &E : Graph->edges()) {
-      Edges[Graph->getEdgeIndex(E)] = Graph->getNodeIndex(*E.getDest());
-      EdgeValues[Graph->getEdgeIndex(E)] = E.getValue();
-    }
-    OptimizeCut(Nodes.get(), Graph->nodes_size(), Edges.get(), EdgeValues.get(),
-                EdgeCuts.get(), Graph->edges_size());
-    for (int I = 0; I < Graph->edges_size(); ++I)
-      if (EdgeCuts[I])
-        CutEdges.set(I);
-
-    FencesInserted += insertFences(MF, *Graph, CutEdges);
-
-    Graph = GraphBuilder::trim(*Graph, NodeSet{*Graph}, CutEdges);
-  } while (true);
-
-  return FencesInserted;
 }
 
 int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithHeuristic(

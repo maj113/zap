@@ -32,11 +32,11 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Option/LibraryOptions.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CodeGen.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
 #include "llvm/Target/TargetOptions.h"
@@ -51,10 +51,8 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   // Register the target.
   RegisterTargetMachine<X86TargetMachine> X(getTheX86_32Target());
   RegisterTargetMachine<X86TargetMachine> Y(getTheX86_64Target());
-  static opt::RegisterLibraryOptions<X86Options> O;
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
-  initializeX86LowerAMXIntrinsicsLegacyPassPass(PR);
   initializeX86LowerAMXTypeLegacyPassPass(PR);
   initializeX86PreTileConfigLegacyPass(PR);
   initializeWinEHStateLegacyPass(PR);
@@ -176,8 +174,6 @@ X86TargetMachine::X86TargetMachine(const Target &T, const Triple &TT,
     : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
                                getEffectiveRelocModel(TT, JIT, RM),
                                getEffectiveX86CodeModel(TT, CM, JIT), OL),
-      CLOpts(cl::LibraryOptionsContext::get<X86Options>(
-          Options.MCOptions.LibraryOptions)),
       TLOF(createTLOF(getTargetTriple())), IsJIT(JIT) {
   // On PS4/PS5, the "return address" of a 'noreturn' call must still be within
   // the calling function. Note that this also includes __stack_chk_fail,
@@ -390,9 +386,6 @@ MachineFunctionInfo *X86TargetMachine::createMachineFunctionInfo(
 void X86PassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
 
-  // We add both pass anyway and when these two passes run, we skip the pass
-  // based on the option level and option attribute.
-  addPass(createX86LowerAMXIntrinsicsLegacyPass());
   addPass(createX86LowerAMXTypeLegacyPass());
 
   TargetPassConfig::addIRPasses();
@@ -442,8 +435,7 @@ bool X86PassConfig::addInstSelector() {
 
 bool X86PassConfig::addILPOpts() {
   addPass(&EarlyIfConverterLegacyID);
-  if (getX86TargetMachine().getCLOpts().machine_combiner)
-    addPass(&MachineCombinerID);
+  addPass(&MachineCombinerID);
   addPass(createX86CmovConversionLegacyPass());
   return true;
 }
@@ -583,7 +575,7 @@ static bool onlyAllocateTileRegisters(const TargetRegisterInfo &TRI,
 
 bool X86PassConfig::addRegAssignAndRewriteOptimized() {
   // Don't support tile RA when RA is specified by command line "-regalloc".
-  if (!isCustomizedRegAlloc() && getX86TargetMachine().getCLOpts().tile_ra) {
+  if (!isCustomizedRegAlloc()) {
     // Allocate tile register first.
     addPass(createGreedyRegisterAllocator(onlyAllocateTileRegisters));
     addPass(createX86TileConfigLegacyPass());

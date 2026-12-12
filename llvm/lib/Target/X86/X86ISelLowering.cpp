@@ -3920,13 +3920,12 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
                                                  const Value *Rhs,
                                                  const Function *) const {
   using namespace llvm::PatternMatch;
-  const X86Options &CLOpts = Subtarget.getCLOpts();
-  int BaseCost = CLOpts.br_merging_base_cost;
+  int BaseCost = 2;
   // With CCMP, branches can be merged in a more efficient way.
-  if (BaseCost >= 0 && Subtarget.hasCCMP())
-    BaseCost += CLOpts.br_merging_ccmp_bias;
+  if (Subtarget.hasCCMP())
+    BaseCost += 6;
   // a == b && a == c is a fast pattern on x86.
-  if (BaseCost >= 0 && Opc == Instruction::And &&
+  if (Opc == Instruction::And &&
       match(Lhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())) &&
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     BaseCost += 1;
@@ -3935,13 +3934,12 @@ X86TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   // (unless CCMP is available). OR+EQ cannot be optimized via bitwise ops,
   // unlike OR+NE which becomes (P|Q)!=0. Similarly, don't split signed
   // comparisons (SLT, SGT) that can be optimized.
-  if (BaseCost >= 0 && !Subtarget.hasCCMP() && Opc == Instruction::Or &&
+  if (!Subtarget.hasCCMP() && Opc == Instruction::Or &&
       match(Lhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())) &&
       match(Rhs, m_SpecificICmp(ICmpInst::ICMP_EQ, m_Value(), m_Value())))
     return {-1, -1, -1};
 
-  return {BaseCost, CLOpts.br_merging_likely_bias,
-          CLOpts.br_merging_unlikely_bias};
+  return {BaseCost, 0, -1};
 }
 
 bool X86TargetLowering::preferScalarizeSplat(SDNode *N) const {
@@ -65908,11 +65906,3 @@ X86TargetLowering::getStackProbeSize(const MachineFunction &MF) const {
                                                         4096);
 }
 
-Align X86TargetLowering::getPrefLoopAlignment(
-    MachineLoop *ML, const MachineBasicBlock *BlockToAlign) const {
-  std::optional<int> InnermostAlign =
-      Subtarget.getCLOpts().experimental_pref_innermost_loop_alignment;
-  if (ML && ML->isInnermost() && InnermostAlign)
-    return Align::fromLog2(*InnermostAlign);
-  return TargetLowering::getPrefLoopAlignment();
-}
