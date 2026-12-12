@@ -2060,21 +2060,6 @@ public:
                       getOperand(4).getReg());
   }
 
-  LLVM_ABI std::tuple<LLT, LLT> getFirst2LLTs() const;
-  LLVM_ABI std::tuple<LLT, LLT, LLT> getFirst3LLTs() const;
-  LLVM_ABI std::tuple<LLT, LLT, LLT, LLT> getFirst4LLTs() const;
-  LLVM_ABI std::tuple<LLT, LLT, LLT, LLT, LLT> getFirst5LLTs() const;
-
-  LLVM_ABI std::tuple<Register, LLT, Register, LLT> getFirst2RegLLTs() const;
-  LLVM_ABI std::tuple<Register, LLT, Register, LLT, Register, LLT>
-  getFirst3RegLLTs() const;
-  LLVM_ABI
-  std::tuple<Register, LLT, Register, LLT, Register, LLT, Register, LLT>
-  getFirst4RegLLTs() const;
-  LLVM_ABI std::tuple<Register, LLT, Register, LLT, Register, LLT, Register,
-                      LLT, Register, LLT>
-  getFirst5RegLLTs() const;
-
 private:
   /// If this instruction is embedded into a MachineFunction, return the
   /// MachineRegisterInfo object for the current function, otherwise
