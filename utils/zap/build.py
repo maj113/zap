@@ -21,7 +21,9 @@ backends, no PGO): --lto thin is the pin's configuration (LLVM_ENABLE_LTO=Thin, 
 full links each binary as one module. --profile FILE builds with an instrumentation profile
 (LLVM_PROFDATA_FILE, -fprofile-instr-use); --instrument builds an IR-instrumented toolchain
 (LLVM_BUILD_INSTRUMENTED=IR) that writes raw profiles to BUILD_DIR/profiles. A PGO release is: build.py A
---instrument; build the reference app with A/toolchain (the training run); merge A/profiles/*.profraw into FILE with the
+--instrument; build the reference app with A/toolchain (the training run, with LLD_IN_TEST=1 in the environment: lld
+otherwise leaves through its fast exit, which skips the profile runtime's exit hook and leaves an empty
+.profraw; with it lld returns from main, same output); merge A/profiles/*.profraw into FILE with the
 host's llvm-profdata (the profile format is the host compiler's); build.py B --lto thin --profile FILE. The host
 needs the profile runtime (lib/clang/<v>/lib/windows/clang_rt.profile-x86_64.lib) for --instrument and an
 llvm-profdata for the merge. The pinned bootstrap has neither and this script's toolchain has only llvm-profdata,
