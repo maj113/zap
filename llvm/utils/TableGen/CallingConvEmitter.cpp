@@ -18,7 +18,6 @@
 #include "llvm/TableGen/CodeGenHelpers.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
-#include "llvm/TableGen/TGTimer.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <deque>
 #include <set>
@@ -75,7 +74,6 @@ void CallingConvEmitter::run(raw_ostream &O) {
 
   // Emit prototypes for all of the non-custom CC's so that they can forward ref
   // each other.
-  Records.getTimer().startTimer("Emit prototypes");
   {
     IfDefEmitter IfGuard(O, "GET_CALLING_CONV_IMPL");
     for (const Record *CC : CCs) {
@@ -84,7 +82,6 @@ void CallingConvEmitter::run(raw_ostream &O) {
     }
 
     // Emit each non-custom calling convention description in full.
-    Records.getTimer().startTimer("Emit full descriptions");
     for (const Record *CC : CCs) {
       if (!CC->getValueAsBit("Custom"))
         emitCallingConv(CC, O);

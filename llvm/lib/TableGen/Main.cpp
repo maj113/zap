@@ -31,7 +31,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
-#include "llvm/TableGen/TGTimer.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <memory>
 #include <string>
@@ -62,9 +61,6 @@ MacroNames("D", cl::desc("Name of the macro to be defined"),
 
 static cl::opt<bool>
 WriteIfChanged("write-if-changed", cl::desc("Only write output if it changed"));
-
-static cl::opt<bool>
-TimePhases("time-phases", cl::desc("Time phases of parser and backend"));
 
 cl::opt<bool> llvm::EmitLongStrLiterals(
     "long-string-literals",
@@ -235,19 +231,11 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
   RecordKeeper Records;
   Records.saveInputFilename(InputFilename);
 
-  TGTimer &Timer = Records.getTimer();
-  if (TimePhases)
-    Timer.startPhaseTiming();
-
   // Parse the input file.
-
-  Timer.startTimer("Parse, build records");
-
   TGParser Parser(SrcMgr, MacroNames, Records, NoWarnOnUnusedTemplateArgs);
 
   if (Parser.ParseFile())
     return 1;
-  Timer.stopTimer();
 
   // Return early if any other errors were generated during parsing
   // (e.g., assert failures).
@@ -255,7 +243,6 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
     return reportError(argv0, Twine(ErrorsPrinted) + " errors.\n");
 
   // Write output to memory.
-  Timer.startBackendTimer("Backend overall");
   TableGenOutputFiles OutFiles;
   unsigned status = 0;
   // ApplyCallback will return true if it did not apply any callback. In that
@@ -263,7 +250,6 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
   StringRef FilenamePrefix(sys::path::stem(OutputFilename));
   if (TableGen::Emitter::ApplyCallback(Records, OutFiles, FilenamePrefix))
     status = MainFn ? MainFn(OutFiles, Records) : 1;
-  Timer.stopBackendTimer();
   if (status)
     return 1;
 
@@ -276,7 +262,6 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
       return Ret;
   }
 
-  Timer.startTimer("Write output");
   if (int Ret = WriteOutput(argv0, OutputFilename, OutFiles.MainFile))
     return Ret;
   for (auto [Suffix, Content] : OutFiles.AdditionalFiles) {
@@ -289,9 +274,6 @@ int llvm::TableGenMain(const char *argv0, MultiFileTableGenMainFn MainFn) {
     if (int Ret = WriteOutput(argv0, Filename, Content))
       return Ret;
   }
-
-  Timer.stopTimer();
-  Timer.stopPhaseTiming();
 
   if (ErrorsPrinted > 0)
     return reportError(argv0, Twine(ErrorsPrinted) + " errors.\n");

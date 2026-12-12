@@ -38,7 +38,6 @@
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
 #include "llvm/TableGen/SetTheory.h"
-#include "llvm/TableGen/TGTimer.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <algorithm>
 #include <cassert>
@@ -2121,25 +2120,20 @@ void RegisterInfoEmitter::runTargetDesc(raw_ostream &OS, raw_ostream &MainOS,
 }
 
 TableGenOutputFiles RegisterInfoEmitter::run(StringRef FilenamePrefix) {
-  TGTimer &Timer = Records.getTimer();
-  Timer.startTimer("Print enums");
   std::string Main;
   raw_string_ostream MainOS(Main);
   std::string Enums;
   raw_string_ostream EnumsOS(Enums);
   runEnums(EnumsOS, MainOS, FilenamePrefix);
 
-  Timer.startTimer("Print MC registers");
   std::string MCDesc;
   raw_string_ostream MCDescOS(MCDesc);
   runMCDesc(MCDescOS, MainOS, FilenamePrefix);
 
-  Timer.startTimer("Print header fragment");
   std::string Header;
   raw_string_ostream HeaderOS(Header);
   runTargetHeader(HeaderOS, MainOS, FilenamePrefix);
 
-  Timer.startTimer("Print target registers");
   std::string TargetDesc;
   raw_string_ostream TargetDescOS(TargetDesc);
   runTargetDesc(TargetDescOS, MainOS, FilenamePrefix);

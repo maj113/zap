@@ -28,7 +28,6 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/SMLoc.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/TrailingObjects.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -55,7 +54,6 @@ class RecordVal;
 class Resolver;
 class StringInit;
 class TypedInit;
-class TGTimer;
 
 //===----------------------------------------------------------------------===//
 //  Type Classes
@@ -2137,8 +2135,6 @@ public:
 
   const Init *getNewAnonymousName();
 
-  TGTimer &getTimer() const { return *Timer; }
-
   //===--------------------------------------------------------------------===//
   // High-level helper methods, useful for tablegen backends.
 
@@ -2178,7 +2174,6 @@ private:
 
   /// The internal uniquer implementation of the RecordKeeper.
   std::unique_ptr<detail::RecordKeeperImpl> Impl;
-  std::unique_ptr<TGTimer> Timer;
 };
 
 /// Sorting predicate to sort record pointers by name.

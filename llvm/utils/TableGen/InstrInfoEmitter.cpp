@@ -32,7 +32,6 @@
 #include "llvm/TableGen/CodeGenHelpers.h"
 #include "llvm/TableGen/Error.h"
 #include "llvm/TableGen/Record.h"
-#include "llvm/TableGen/TGTimer.h"
 #include "llvm/TableGen/TableGenBackend.h"
 #include <cassert>
 #include <cstdint>
@@ -919,9 +918,6 @@ void InstrInfoEmitter::buildTargetSpecializedPseudoInstsMap() {
 
 // run - Emit the main instruction description records for the target...
 void InstrInfoEmitter::run(raw_ostream &OS) {
-  TGTimer &Timer = Records.getTimer();
-  Timer.startTimer("Analyze DAG patterns");
-
   emitSourceFileHeader("Target Instruction Enum Values and Descriptors", OS);
 
   const CodeGenTarget &Target = CDP.getTargetInfo();
@@ -934,7 +930,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
   const Record *InstrInfo = Target.getInstructionSet();
 
   // Collect all of the operand info records.
-  Timer.startTimer("Collect operand info");
   buildTargetSpecializedPseudoInstsMap();
 
   OperandInfoListTy OperandInfoList;
@@ -949,7 +944,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
   bool HasUseLogicalOperandMappings = false;
   bool HasUseNamedOperandTable = false;
 
-  Timer.startTimer("Collect uses/defs");
   std::map<std::vector<const Record *>, unsigned> EmittedLists;
   std::vector<std::vector<const Record *>> ImplicitLists;
   unsigned ImplicitListSize = 0;
@@ -1012,7 +1006,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     NamespaceEmitter LlvmNS(OS, "llvm");
 
     // Emit all of the MCInstrDesc records in reverse ENUM ordering.
-    Timer.startTimer("Emit InstrDesc records");
     OS << "static_assert((sizeof " << TargetName
        << "InstrTable::ImplicitOps + sizeof " << TargetName
        << "InstrTable::Padding) % sizeof(MCOperandInfo) == 0);\n";
@@ -1039,7 +1032,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     OS << "  }, {\n";
 
     // Emit all of the instruction's implicit uses and defs.
-    Timer.startTimer("Emit uses/defs");
     for (auto &List : ImplicitLists) {
       OS << "    /* " << EmittedLists[List] << " */";
       for (auto &Reg : List)
@@ -1055,13 +1047,11 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     OS << "  }, {\n";
 
     // Emit all of the operand info records.
-    Timer.startTimer("Emit operand info");
     EmitOperandInfo(OS, OperandInfoList);
 
     OS << "  }\n};\n\n";
 
     // Emit the array of instruction names.
-    Timer.startTimer("Emit instruction names");
     InstrNames.layout();
     InstrNames.emitStringLiteralDef(OS, Twine("extern const char ") +
                                             TargetName + "InstrNameData[]");
@@ -1108,7 +1098,6 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
     }
 
     // MCInstrInfo initialization routine.
-    Timer.startTimer("Emit initialization routine");
 
     if (NumClassesByHwMode != 0) {
       OS << "extern const int16_t " << TargetName << "RegClassByHwModeTables["
@@ -1269,25 +1258,19 @@ void InstrInfoEmitter::run(raw_ostream &OS) {
       Target.getTargetInstructions();
 
   if (HasUseNamedOperandTable) {
-    Timer.startTimer("Emit operand name mappings");
     emitOperandNameMappings(OS, Target, TargetInstructions);
   }
 
-  Timer.startTimer("Emit operand type mappings");
   emitOperandTypeMappings(OS, Target, NumberedInstructions);
 
   if (HasUseLogicalOperandMappings) {
-    Timer.startTimer("Emit logical operand size mappings");
     emitLogicalOperandSizeMappings(OS, TargetName, TargetInstructions);
   }
 
-  Timer.startTimer("Emit helper methods");
   emitMCIIHelperMethods(OS, TargetName);
 
-  Timer.startTimer("Emit verifier methods");
   emitFeatureVerifier(OS, Target);
 
-  Timer.startTimer("Emit map table");
   EmitMapTable(Records, OS);
 }
 

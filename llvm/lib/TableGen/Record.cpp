@@ -29,7 +29,6 @@
 #include "llvm/Support/SMLoc.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/Error.h"
-#include "llvm/TableGen/TGTimer.h"
 #include <cassert>
 #include <cstdint>
 #include <memory>
@@ -3142,8 +3141,7 @@ void Record::checkUnusedTemplateArgs() {
 }
 
 RecordKeeper::RecordKeeper()
-    : Impl(std::make_unique<detail::RecordKeeperImpl>(*this)),
-      Timer(std::make_unique<TGTimer>()) {}
+    : Impl(std::make_unique<detail::RecordKeeperImpl>(*this)) {}
 
 RecordKeeper::~RecordKeeper() = default;
 

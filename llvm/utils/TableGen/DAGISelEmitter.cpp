@@ -16,7 +16,6 @@
 #include "DAGISelMatcher.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/TableGen/Record.h"
-#include "llvm/TableGen/TGTimer.h"
 #include "llvm/TableGen/TableGenBackend.h"
 using namespace llvm;
 
@@ -26,11 +25,10 @@ namespace {
 /// DAGISelEmitter - The top-level class which coordinates construction
 /// and emission of the instruction selector.
 class DAGISelEmitter {
-  const RecordKeeper &Records; // Just so we can get at the timing functions.
   const CodeGenDAGPatterns CGP;
 
 public:
-  explicit DAGISelEmitter(const RecordKeeper &R) : Records(R), CGP(R) {}
+  explicit DAGISelEmitter(const RecordKeeper &R) : CGP(R) {}
   void run(raw_ostream &OS);
 };
 } // End anonymous namespace
@@ -150,8 +148,6 @@ struct PatternSortingPredicate {
 } // End anonymous namespace
 
 void DAGISelEmitter::run(raw_ostream &OS) {
-  TGTimer &Timer = Records.getTimer();
-  Timer.startTimer("Parse patterns");
   emitSourceFileHeader("DAG Instruction Selector for the " +
                            CGP.getTargetInfo().getName().str() + " target",
                        OS);
@@ -182,7 +178,6 @@ void DAGISelEmitter::run(raw_ostream &OS) {
              });
 
   // Add all the patterns to a temporary list so we can sort them.
-  Timer.startTimer("Sort patterns");
   std::vector<const PatternToMatch *> Patterns;
   for (const PatternToMatch &PTM : CGP.ptms())
     Patterns.push_back(&PTM);
@@ -192,7 +187,6 @@ void DAGISelEmitter::run(raw_ostream &OS) {
   llvm::stable_sort(Patterns, PatternSortingPredicate(CGP));
 
   // Convert each variant of each pattern into a Matcher.
-  Timer.startTimer("Convert to matchers");
   SmallVector<MatcherList, 0> PatternMatchers;
   for (const PatternToMatch *PTM : Patterns) {
     for (unsigned Variant = 0;; ++Variant) {
@@ -206,12 +200,10 @@ void DAGISelEmitter::run(raw_ostream &OS) {
   MatcherList Matchers;
   Matchers.push_front(new ScopeMatcher(std::move(PatternMatchers)));
 
-  Timer.startTimer("Optimize matchers");
   OptimizeMatcher(Matchers, CGP);
 
   // Matchers->dump();
 
-  Timer.startTimer("Emit matcher table");
   EmitMatcherTable(Matchers, CGP, OS);
 }
 
