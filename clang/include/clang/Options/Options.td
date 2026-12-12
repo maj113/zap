@@ -1527,17 +1527,9 @@ def emit_llvm : Flag<["-"], "emit-llvm">,
   Visibility<[ClangOption, CC1Option, FC1Option, FlangOption]>,
   Group<Action_Group>,
   HelpText<"Use the LLVM representation for assembler and object files">;
-def emit_interface_stubs : Flag<["-"], "emit-interface-stubs">,
-  Visibility<[ClangOption, CC1Option]>, Group<Action_Group>,
-  HelpText<"Generate Interface Stub Files.">;
-def emit_merged_ifs : Flag<["-"], "emit-merged-ifs">,
-  Visibility<[ClangOption, CC1Option]>, Group<Action_Group>,
-  HelpText<"Generate Interface Stub Files, emit merged text not binary.">;
 def end_no_unused_arguments : Flag<["--"], "end-no-unused-arguments">,
   Visibility<[ClangOption, CLOption, DXCOption]>,
   HelpText<"Start emitting warnings for unused driver arguments">;
-def interface_stub_version_EQ : JoinedOrSeparate<["-"], "interface-stub-version=">,
-  Visibility<[ClangOption, CC1Option]>;
 def exported__symbols__list : Separate<["-"], "exported_symbols_list">;
 def alias_list : Separate<["-"], "alias_list">, Flags<[LinkerInput]>;
 def e : Separate<["-"], "e">, Flags<[LinkerInput]>, Group<Link_Group>;

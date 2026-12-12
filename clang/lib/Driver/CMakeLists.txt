@@ -40,7 +40,6 @@ add_clang_library(clangDriver
   ToolChains/Gnu.cpp
   ToolChains/Linux.cpp
   ToolChains/MSVC.cpp
-  ToolChains/InterfaceStubs.cpp
   Types.cpp
   XRayArgs.cpp
 

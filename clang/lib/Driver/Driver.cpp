@@ -336,9 +336,6 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
   } else if ((PhaseArg = Args.getLastArg(options::OPT_c))) {
     FinalPhase = phases::Assemble;
 
-  } else if ((PhaseArg = Args.getLastArg(options::OPT_emit_interface_stubs))) {
-    FinalPhase = phases::IfsMerge;
-
     // Otherwise do everything.
   } else
     FinalPhase = phases::Link;
@@ -3207,7 +3204,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
 
   // Construct the actions to perform.
   ActionList LinkerInputs;
-  ActionList MergerInputs;
 
   for (auto &I : Inputs) {
     types::ID InputType = I.first;
@@ -3249,17 +3245,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
               (C.getInputArgs().hasArg(options::OPT_emit_llvm))) &&
             !offloadDeviceOnly())
           LinkerInputs.push_back(Current);
-        Current = nullptr;
-        break;
-      }
-
-      // TODO: Consider removing this because the merged may not end up being
-      // the final Phase in the pipeline. Perhaps the merged could just merge
-      // and then pass an artifact of some sort to the Link Phase.
-      // Queue merger inputs.
-      if (Phase == phases::IfsMerge) {
-        assert(Phase == PL.back() && "merging must be final compilation step.");
-        MergerInputs.push_back(Current);
         Current = nullptr;
         break;
       }
@@ -3328,67 +3313,6 @@ void Driver::BuildActions(Compilation &C, DerivedArgList &Args,
       LA = C.MakeAction<LinkJobAction>(LinkerInputs, LT);
     }
     Actions.push_back(LA);
-  }
-
-  // Add an interface stubs merge action if necessary.
-  if (!MergerInputs.empty())
-    Actions.push_back(
-        C.MakeAction<IfsMergeJobAction>(MergerInputs, types::TY_Image));
-
-  if (Args.hasArg(options::OPT_emit_interface_stubs)) {
-    auto PhaseList = types::getCompilationPhases(
-        types::TY_IFS_CPP,
-        Args.hasArg(options::OPT_c) ? phases::Compile : phases::IfsMerge);
-
-    ActionList MergerInputs;
-
-    for (auto &I : Inputs) {
-      types::ID InputType = I.first;
-      const Arg *InputArg = I.second;
-
-      // Currently clang and the llvm assembler do not support generating symbol
-      // stubs from assembly, so we skip the input on asm files. For ifs files
-      // we rely on the normal pipeline setup in the pipeline setup code above.
-      if (InputType == types::TY_IFS || InputType == types::TY_PP_Asm ||
-          InputType == types::TY_Asm)
-        continue;
-
-      Action *Current = C.MakeAction<InputAction>(*InputArg, InputType);
-
-      for (auto Phase : PhaseList) {
-        switch (Phase) {
-        default:
-          llvm_unreachable(
-              "IFS Pipeline can only consist of Compile followed by IfsMerge.");
-        case phases::Compile: {
-          // Only IfsMerge (llvm-ifs) can handle .o files by looking for ifs
-          // files where the .o file is located. The compile action can not
-          // handle this.
-          if (InputType == types::TY_Object)
-            break;
-
-          Current = C.MakeAction<CompileJobAction>(Current, types::TY_IFS_CPP);
-          break;
-        }
-        case phases::IfsMerge: {
-          assert(Phase == PhaseList.back() &&
-                 "merging must be final compilation step.");
-          MergerInputs.push_back(Current);
-          Current = nullptr;
-          break;
-        }
-        }
-      }
-
-      // If we ended with something, add to the output list.
-      if (Current)
-        Actions.push_back(Current);
-    }
-
-    // Add an interface stubs merge action if necessary.
-    if (!MergerInputs.empty())
-      Actions.push_back(
-          C.MakeAction<IfsMergeJobAction>(MergerInputs, types::TY_Image));
   }
 
   for (auto Opt : {options::OPT_print_supported_cpus,
@@ -3920,8 +3844,6 @@ Action *Driver::ConstructPhaseAction(
   switch (Phase) {
   case phases::Link:
     llvm_unreachable("link action invalid here.");
-  case phases::IfsMerge:
-    llvm_unreachable("ifsmerge action invalid here.");
   case phases::Preprocess: {
     types::ID OutputTy;
     // -M and -MM specify the dependency file name by altering the output type,
@@ -4118,23 +4040,12 @@ void Driver::BuildJobs(Compilation &C) const {
   // It is an error to provide a -o option if we are making multiple output
   // files. There are exceptions:
   //
-  // IfsMergeJob: when generating interface stubs enabled we want to be able to
-  // generate the stub file at the same time that we generate the real
-  // library/a.out. So when a .o, .so, etc are the output, with clang interface
-  // stubs there will also be a .ifs and .ifso at the same location.
-  //
-  // CompileJob of type TY_IFS_CPP: when generating interface stubs is enabled
-  // and -c is passed, we still want to be able to generate a .ifs file while
-  // we are also generating .o files. So we allow more than one output file in
-  // this case as well.
-  //
   // OffloadClass of type TY_Nothing: device-only output will place many outputs
   // into a single offloading action. We should count all inputs to the action
   // as outputs. Also ignore device-only outputs if we're compiling with
   // -fsyntax-only.
   if (FinalOutput) {
     unsigned NumOutputs = 0;
-    unsigned NumIfsOutputs = 0;
     for (const Action *A : C.getActions()) {
       // With -fmodules-driver, Standard library modules should not count toward
       // the number of outputs, since they are implicitly added to the input
@@ -4144,13 +4055,7 @@ void Driver::BuildJobs(Compilation &C) const {
            A->getInputs().front()->getType() == types::TY_PP_CXXStdModule))
         continue;
 
-      if (A->getType() != types::TY_Nothing &&
-          !(A->getKind() == Action::IfsMergeJobClass ||
-            (A->getType() == clang::driver::types::TY_IFS_CPP &&
-             A->getKind() == clang::driver::Action::CompileJobClass &&
-             0 == NumIfsOutputs++) ||
-            (A->getKind() == Action::BindArchClass && A->getInputs().size() &&
-             A->getInputs().front()->getKind() == Action::IfsMergeJobClass)))
+      if (A->getType() != types::TY_Nothing)
         ++NumOutputs;
       else if (A->getKind() == Action::OffloadClass &&
                A->getType() == types::TY_Nothing &&

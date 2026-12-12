@@ -147,17 +147,6 @@ protected:
   bool shouldEraseOutputFiles() override;
 };
 
-class GenerateInterfaceStubsAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-  TranslationUnitKind getTranslationUnitKind() override {
-    return TU_ClangModule;
-  }
-  bool hasASTFileSupport() const override { return false; }
-};
-
 class GenerateModuleFromModuleMapAction : public GenerateModuleAction {
 public:
   using GenerateModuleAction::GenerateModuleAction;

@@ -388,7 +388,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("lib", TY_Object)
       .Case("mii", TY_PP_ObjCXX)
       .Case("obj", TY_Object)
-      .Case("ifs", TY_IFS)
       .Case("pch", TY_PCH)
       .Case("pcm", TY_ModuleFile)
       .Case("c++m", TY_CXXModule)

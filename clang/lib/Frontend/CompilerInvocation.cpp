@@ -2294,7 +2294,6 @@ static const auto &getFrontendActionTable() {
        OPT_emit_reduced_module_interface},
       {frontend::GenerateHeaderUnit, OPT_emit_header_unit},
       {frontend::GeneratePCH, OPT_emit_pch},
-      {frontend::GenerateInterfaceStubs, OPT_emit_interface_stubs},
       {frontend::InitOnly, OPT_init_only},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
       {frontend::ModuleFileInfo, OPT_module_file_info},
@@ -2491,33 +2490,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
         Diags.Report(diag::err_drv_invalid_value)
             << A->getAsString(Args) << A->getValue();
         Opts.ASTDumpFormat = ADOF_Default;
-      }
-    }
-
-    if (ProgramAction == frontend::GenerateInterfaceStubs) {
-      StringRef ArgStr =
-          Args.hasArg(OPT_interface_stub_version_EQ)
-              ? Args.getLastArgValue(OPT_interface_stub_version_EQ)
-              : "ifs-v1";
-      if (ArgStr == "experimental-yaml-elf-v1" ||
-          ArgStr == "experimental-ifs-v1" || ArgStr == "experimental-ifs-v2" ||
-          ArgStr == "experimental-tapi-elf-v1") {
-        std::string ErrorMessage =
-            "Invalid interface stub format: " + ArgStr.str() +
-            " is deprecated.";
-        Diags.Report(diag::err_drv_invalid_value)
-            << "Must specify a valid interface stub format type, ie: "
-               "-interface-stub-version=ifs-v1"
-            << ErrorMessage;
-        ProgramAction = frontend::ParseSyntaxOnly;
-      } else if (!ArgStr.starts_with("ifs-")) {
-        std::string ErrorMessage =
-            "Invalid interface stub format: " + ArgStr.str() + ".";
-        Diags.Report(diag::err_drv_invalid_value)
-            << "Must specify a valid interface stub format type, ie: "
-               "-interface-stub-version=ifs-v1"
-            << ErrorMessage;
-        ProgramAction = frontend::ParseSyntaxOnly;
       }
     }
 
@@ -4110,7 +4082,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::GenerateReducedModuleInterface:
   case frontend::GenerateHeaderUnit:
   case frontend::GeneratePCH:
-  case frontend::GenerateInterfaceStubs:
   case frontend::ParseSyntaxOnly:
   case frontend::ModuleFileInfo:
   case frontend::VerifyPCH:

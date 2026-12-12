@@ -4356,15 +4356,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       } else {
         CmdArgs.push_back("-emit-llvm-bc");
       }
-    } else if (JA.getType() == types::TY_IFS ||
-               JA.getType() == types::TY_IFS_CPP) {
-      StringRef ArgStr =
-          Args.hasArg(options::OPT_interface_stub_version_EQ)
-              ? Args.getLastArgValue(options::OPT_interface_stub_version_EQ)
-              : "ifs-v1";
-      CmdArgs.push_back("-emit-interface-stubs");
-      CmdArgs.push_back(
-          Args.MakeArgString(Twine("-interface-stub-version=") + ArgStr));
     } else if (JA.getType() == types::TY_PP_Asm) {
       CmdArgs.push_back("-S");
     } else if (JA.getType() == types::TY_AST) {
@@ -7140,16 +7131,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Output.getType() == types::TY_Dependencies) {
     // Handled with other dependency code.
   } else if (Output.isFilename()) {
-    if (Output.getType() == clang::driver::types::TY_IFS_CPP ||
-        Output.getType() == clang::driver::types::TY_IFS) {
-      SmallString<128> OutputFilename(Output.getFilename());
-      llvm::sys::path::replace_extension(OutputFilename, "ifs");
-      CmdArgs.push_back("-o");
-      CmdArgs.push_back(Args.MakeArgString(OutputFilename));
-    } else {
-      CmdArgs.push_back("-o");
-      CmdArgs.push_back(Output.getFilename());
-    }
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(Output.getFilename());
   } else {
     assert(Output.isNothing() && "Invalid output.");
   }
