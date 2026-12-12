@@ -87,11 +87,6 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
     return nullptr;
 
   switch (Arch) {
-  case llvm::Triple::arm:
-  case llvm::Triple::armeb:
-  case llvm::Triple::thumb:
-  case llvm::Triple::thumbeb:
-    return CGF->EmitARMBuiltinExpr(BuiltinID, E, ReturnValue, Arch);
   case llvm::Triple::aarch64:
   case llvm::Triple::aarch64_32:
   case llvm::Triple::aarch64_be:
@@ -6972,10 +6967,9 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     return RValue::get(V);
   }
 
-  // Some target-specific builtins can have aggregate return values, e.g.
-  // __builtin_arm_mve_vld2q_u32. So if the result is an aggregate, force
-  // ReturnValue to be non-null, so that the target-specific emission code can
-  // always just emit into it.
+  // Some target-specific builtins can have aggregate return values. So if the
+  // result is an aggregate, force ReturnValue to be non-null, so that the
+  // target-specific emission code can always just emit into it.
   TypeEvaluationKind EvalKind = getEvaluationKind(E->getType());
   if (EvalKind == TEK_Aggregate && ReturnValue.isNull()) {
     Address DestPtr = CreateMemTemp(E->getType(), "agg.tmp");

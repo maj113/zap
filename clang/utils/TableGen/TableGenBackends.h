@@ -149,24 +149,6 @@ void EmitSmeStreamingAttrs(const llvm::RecordKeeper &Records,
 void EmitSmeBuiltinZAState(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
 
-void EmitMveHeader(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitMveBuiltinDef(const llvm::RecordKeeper &Records,
-                       llvm::raw_ostream &OS);
-void EmitMveBuiltinSema(const llvm::RecordKeeper &Records,
-                        llvm::raw_ostream &OS);
-void EmitMveBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitMveBuiltinAliases(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-
-void EmitCdeHeader(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitCdeBuiltinDef(const llvm::RecordKeeper &Records,
-                       llvm::raw_ostream &OS);
-void EmitCdeBuiltinSema(const llvm::RecordKeeper &Records,
-                        llvm::raw_ostream &OS);
-void EmitCdeBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
-void EmitCdeBuiltinAliases(const llvm::RecordKeeper &Records,
-                           llvm::raw_ostream &OS);
-
 void EmitClangOpenCLBuiltins(const llvm::RecordKeeper &Records,
                              llvm::raw_ostream &OS);
 void EmitClangOpenCLBuiltinHeader(const llvm::RecordKeeper &Records,

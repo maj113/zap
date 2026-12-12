@@ -2113,13 +2113,9 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
   // 1)vector types are equivalent AltiVec and GCC vector types
   // 2)lax vector conversions are permitted and the vector types are of the
   //   same size
-  // 3)the destination type does not have the ARM MVE strict-polymorphism
-  //   attribute, which inhibits lax vector conversion for overload resolution
-  //   only
   if (ToType->isVectorType() && FromType->isVectorType()) {
     if (S.Context.areCompatibleVectorTypes(FromType, ToType) ||
-        (S.isLaxVectorConversion(FromType, ToType) &&
-         !ToType->hasAttr(attr::ArmMveStrictPolymorphism))) {
+        S.isLaxVectorConversion(FromType, ToType)) {
       if (S.getASTContext().getTargetInfo().getTriple().isPPC() &&
           S.isLaxVectorConversion(FromType, ToType) &&
           S.anyAltivecTypes(FromType, ToType) &&

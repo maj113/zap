@@ -167,7 +167,6 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
   HasAMDGPUTypes = false;
   AllowAMDGPUUnsafeFPAtomics = false;
   HasUnalignedAccess = false;
-  ARMCDECoprocMask = 0;
 
   // Default to no types using fpret.
   RealTypeUsesObjCFPRetMask = 0;

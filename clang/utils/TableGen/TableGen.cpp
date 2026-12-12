@@ -77,11 +77,6 @@ enum ActionType {
   GenArmVectorType,
   GenArmNeonSema,
   GenArmImmCheckTypes,
-  GenArmMveHeader,
-  GenArmMveBuiltinDef,
-  GenArmMveBuiltinSema,
-  GenArmMveBuiltinCG,
-  GenArmMveBuiltinAliases,
   GenArmSveHeader,
   GenArmSveBuiltins,
   GenArmSveBuiltinCG,
@@ -94,11 +89,6 @@ enum ActionType {
   GenArmSmeRangeChecks,
   GenArmSmeStreamingAttrs,
   GenArmSmeBuiltinZAState,
-  GenArmCdeHeader,
-  GenArmCdeBuiltinDef,
-  GenArmCdeBuiltinSema,
-  GenArmCdeBuiltinCG,
-  GenArmCdeBuiltinAliases,
   GenClangBuiltinTraits
 };
 
@@ -258,26 +248,6 @@ cl::opt<ActionType> Action(
                    "Generate arm_sme_streaming_attrs.inc for clang"),
         clEnumValN(GenArmSmeBuiltinZAState, "gen-arm-sme-builtin-za-state",
                    "Generate arm_sme_builtins_za_state.inc for clang"),
-        clEnumValN(GenArmMveHeader, "gen-arm-mve-header",
-                   "Generate arm_mve.h for clang"),
-        clEnumValN(GenArmMveBuiltinDef, "gen-arm-mve-builtin-def",
-                   "Generate ARM MVE builtin definitions for clang"),
-        clEnumValN(GenArmMveBuiltinSema, "gen-arm-mve-builtin-sema",
-                   "Generate ARM MVE builtin sema checks for clang"),
-        clEnumValN(GenArmMveBuiltinCG, "gen-arm-mve-builtin-codegen",
-                   "Generate ARM MVE builtin code-generator for clang"),
-        clEnumValN(GenArmMveBuiltinAliases, "gen-arm-mve-builtin-aliases",
-                   "Generate list of valid ARM MVE builtin aliases for clang"),
-        clEnumValN(GenArmCdeHeader, "gen-arm-cde-header",
-                   "Generate arm_cde.h for clang"),
-        clEnumValN(GenArmCdeBuiltinDef, "gen-arm-cde-builtin-def",
-                   "Generate ARM CDE builtin definitions for clang"),
-        clEnumValN(GenArmCdeBuiltinSema, "gen-arm-cde-builtin-sema",
-                   "Generate ARM CDE builtin sema checks for clang"),
-        clEnumValN(GenArmCdeBuiltinCG, "gen-arm-cde-builtin-codegen",
-                   "Generate ARM CDE builtin code-generator for clang"),
-        clEnumValN(GenArmCdeBuiltinAliases, "gen-arm-cde-builtin-aliases",
-                   "Generate list of valid ARM CDE builtin aliases for clang"),
         clEnumValN(GenClangBuiltinTraits, "gen-clang-builtin-traits",
                    "Generate BuiltinTraits.inc for clang")));
 
@@ -452,21 +422,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
   case GenArmImmCheckTypes:
     EmitImmCheckTypes(Records, OS);
     break;
-  case GenArmMveHeader:
-    EmitMveHeader(Records, OS);
-    break;
-  case GenArmMveBuiltinDef:
-    EmitMveBuiltinDef(Records, OS);
-    break;
-  case GenArmMveBuiltinSema:
-    EmitMveBuiltinSema(Records, OS);
-    break;
-  case GenArmMveBuiltinCG:
-    EmitMveBuiltinCG(Records, OS);
-    break;
-  case GenArmMveBuiltinAliases:
-    EmitMveBuiltinAliases(Records, OS);
-    break;
   case GenArmSveHeader:
     EmitSveHeader(Records, OS);
     break;
@@ -502,21 +457,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenArmSmeBuiltinZAState:
     EmitSmeBuiltinZAState(Records, OS);
-    break;
-  case GenArmCdeHeader:
-    EmitCdeHeader(Records, OS);
-    break;
-  case GenArmCdeBuiltinDef:
-    EmitCdeBuiltinDef(Records, OS);
-    break;
-  case GenArmCdeBuiltinSema:
-    EmitCdeBuiltinSema(Records, OS);
-    break;
-  case GenArmCdeBuiltinCG:
-    EmitCdeBuiltinCG(Records, OS);
-    break;
-  case GenArmCdeBuiltinAliases:
-    EmitCdeBuiltinAliases(Records, OS);
     break;
   case GenClangBuiltinTraits:
     EmitClangBuiltinTraits(Records, OS);

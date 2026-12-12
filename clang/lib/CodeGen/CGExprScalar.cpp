@@ -2698,42 +2698,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   }
   case CK_AddressSpaceConversion: {
     llvm::Type *DestLTy = ConvertType(DestTy);
-    // WebAssembly reference types are opaque target extension types so an
-    // "address space conversion" involving them is not a real pointer cast.
-    auto IsWasmFuncref = [](llvm::Type *T) {
-      auto *TET = dyn_cast<llvm::TargetExtType>(T);
-      return TET && TET->getName() == "wasm.funcref";
-    };
-    bool SrcIsFuncref = IsWasmFuncref(ConvertType(E->getType()));
-    bool DestIsFuncref = IsWasmFuncref(DestLTy);
-    if (SrcIsFuncref && DestIsFuncref) {
-      // funcref -> funcref (e.g. between differently-typed funcrefs) is the
-      // identity on the opaque reference value.
-      return Visit(E);
-    }
-    if (SrcIsFuncref && !DestIsFuncref) {
-      // funcref -> pointer: use wasm_funcref_to_ptr. This will probably crash
-      // later in codegen since we haven't implemented a way to actually get a
-      // function pointer from a funcref.
-      llvm::Function *ToPtr =
-          CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_funcref_to_ptr);
-      return CGF.Builder.CreateCall(ToPtr, {Visit(E)});
-    }
-    if (!SrcIsFuncref && DestIsFuncref) {
-      // A null function pointer converts to a null funcref (ref.null func),
-      // rather than a table lookup at index 0.
-      Expr::EvalResult NullResult;
-      if (E->EvaluateAsRValue(NullResult, CGF.getContext()) &&
-          NullResult.Val.isNullPointer()) {
-        if (NullResult.HasSideEffects)
-          Visit(E);
-        return llvm::Constant::getNullValue(DestLTy);
-      }
-      // pointer -> funcref: do a table.get from the indirect function table.
-      llvm::Function *ToFuncref =
-          CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_ptr_to_funcref);
-      return CGF.Builder.CreateCall(ToFuncref, {Visit(E)});
-    }
     Expr::EvalResult Result;
     if (E->EvaluateAsRValue(Result, CGF.getContext()) &&
         Result.Val.isNullPointer()) {
@@ -5013,55 +4977,6 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
   return Builder.CreateAShr(Ops.LHS, RHS, "shr");
 }
 
-enum IntrinsicType { VCMPEQ, VCMPGT };
-// return corresponding comparison intrinsic for given vector type
-static llvm::Intrinsic::ID GetIntrinsic(IntrinsicType IT,
-                                        BuiltinType::Kind ElemKind) {
-  switch (ElemKind) {
-  default: llvm_unreachable("unexpected element type");
-  case BuiltinType::Char_U:
-  case BuiltinType::UChar:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequb_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtub_p;
-  case BuiltinType::Char_S:
-  case BuiltinType::SChar:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequb_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsb_p;
-  case BuiltinType::UShort:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequh_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtuh_p;
-  case BuiltinType::Short:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequh_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsh_p;
-  case BuiltinType::UInt:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequw_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtuw_p;
-  case BuiltinType::Int:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequw_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsw_p;
-  case BuiltinType::ULong:
-  case BuiltinType::ULongLong:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequd_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtud_p;
-  case BuiltinType::Long:
-  case BuiltinType::LongLong:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequd_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsd_p;
-  case BuiltinType::Float:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpeqfp_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtfp_p;
-  case BuiltinType::Double:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_vsx_xvcmpeqdp_p :
-                            llvm::Intrinsic::ppc_vsx_xvcmpgtdp_p;
-  case BuiltinType::UInt128:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequq_p
-                          : llvm::Intrinsic::ppc_altivec_vcmpgtuq_p;
-  case BuiltinType::Int128:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequq_p
-                          : llvm::Intrinsic::ppc_altivec_vcmpgtsq_p;
-  }
-}
-
 Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
                                       llvm::CmpInst::Predicate UICmpOpc,
                                       llvm::CmpInst::Predicate SICmpOpc,
@@ -5082,81 +4997,6 @@ Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
     BinOpInfo BOInfo = EmitBinOps(E);
     Value *LHS = BOInfo.LHS;
     Value *RHS = BOInfo.RHS;
-
-    // If AltiVec, the comparison results in a numeric type, so we use
-    // intrinsics comparing vectors and giving 0 or 1 as a result
-    if (LHSTy->isVectorType() && !E->getType()->isVectorType()) {
-      // constants for mapping CR6 register bits to predicate result
-      enum { CR6_EQ=0, CR6_EQ_REV, CR6_LT, CR6_LT_REV } CR6;
-
-      llvm::Intrinsic::ID ID = llvm::Intrinsic::not_intrinsic;
-
-      // in several cases vector arguments order will be reversed
-      Value *FirstVecArg = LHS,
-            *SecondVecArg = RHS;
-
-      QualType ElTy = LHSTy->castAs<VectorType>()->getElementType();
-      BuiltinType::Kind ElementKind = ElTy->castAs<BuiltinType>()->getKind();
-
-      switch(E->getOpcode()) {
-      default: llvm_unreachable("is not a comparison operation");
-      case BO_EQ:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPEQ, ElementKind);
-        break;
-      case BO_NE:
-        CR6 = CR6_EQ;
-        ID = GetIntrinsic(VCMPEQ, ElementKind);
-        break;
-      case BO_LT:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPGT, ElementKind);
-        std::swap(FirstVecArg, SecondVecArg);
-        break;
-      case BO_GT:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPGT, ElementKind);
-        break;
-      case BO_LE:
-        if (ElementKind == BuiltinType::Float) {
-          CR6 = CR6_LT;
-          ID = llvm::Intrinsic::ppc_altivec_vcmpgefp_p;
-          std::swap(FirstVecArg, SecondVecArg);
-        }
-        else {
-          CR6 = CR6_EQ;
-          ID = GetIntrinsic(VCMPGT, ElementKind);
-        }
-        break;
-      case BO_GE:
-        if (ElementKind == BuiltinType::Float) {
-          CR6 = CR6_LT;
-          ID = llvm::Intrinsic::ppc_altivec_vcmpgefp_p;
-        }
-        else {
-          CR6 = CR6_EQ;
-          ID = GetIntrinsic(VCMPGT, ElementKind);
-          std::swap(FirstVecArg, SecondVecArg);
-        }
-        break;
-      }
-
-      Value *CR6Param = Builder.getInt32(CR6);
-      llvm::Function *F = CGF.CGM.getIntrinsic(ID);
-      Result = Builder.CreateCall(F, {CR6Param, FirstVecArg, SecondVecArg});
-
-      // The result type of intrinsic may not be same as E->getType().
-      // If E->getType() is not BoolTy, EmitScalarConversion will do the
-      // conversion work. If E->getType() is BoolTy, EmitScalarConversion will
-      // do nothing, if ResultTy is not i1 at the same time, it will cause
-      // crash later.
-      llvm::IntegerType *ResultTy = cast<llvm::IntegerType>(Result->getType());
-      if (ResultTy->getBitWidth() > 1 &&
-          E->getType() == CGF.getContext().BoolTy)
-        Result = Builder.CreateTrunc(Result, Builder.getInt1Ty());
-      return EmitScalarConversion(Result, CGF.getContext().BoolTy, E->getType(),
-                                  E->getExprLoc());
-    }
 
     if (BOInfo.isFixedPointOp()) {
       Result = EmitFixedPointBinOp(BOInfo);

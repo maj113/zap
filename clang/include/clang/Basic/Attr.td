@@ -2100,10 +2100,6 @@ def ArmSveVectorBits : TypeAttr {
   let ASTNode = 0;
 }
 
-def ArmMveStrictPolymorphism : TypeAttr, TargetSpecificAttr<TargetARM> {
-  let Spellings = [Clang<"__clang_arm_mve_strict_polymorphism">];
-}
-
 def NoUniqueAddress : InheritableAttr {
   let Subjects = SubjectList<[NonBitField], ErrorDiag>;
   let Spellings = [CXX11<"", "no_unique_address", 201803>, CXX11<"msvc", "no_unique_address", 201803>];

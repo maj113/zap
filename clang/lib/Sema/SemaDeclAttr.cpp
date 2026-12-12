@@ -6370,12 +6370,9 @@ static void handleBuiltinAliasAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   StringRef AliasName = cast<FunctionDecl>(D)->getIdentifier()->getName();
 
   bool IsAArch64 = S.Context.getTargetInfo().getTriple().isAArch64();
-  bool IsARM = S.Context.getTargetInfo().getTriple().isARM();
   bool IsSPIRV = S.Context.getTargetInfo().getTriple().isSPIRV();
   if ((IsAArch64 && !S.ARM().SveAliasValid(BuiltinID, AliasName)) ||
-      (IsARM && !S.ARM().MveAliasValid(BuiltinID, AliasName) &&
-       !S.ARM().CdeAliasValid(BuiltinID, AliasName)) ||
-      (!IsAArch64 && !IsARM && !IsSPIRV)) {
+      (!IsAArch64 && !IsSPIRV)) {
     S.Diag(AL.getLoc(), diag::err_attribute_builtin_alias) << AL;
     return;
   }
