@@ -33,142 +33,6 @@
 using namespace llvm;
 using namespace llvm::PatternMatch;
 
-namespace {
-class TailFoldingOption {
-  // These bitfields will only ever be set to something non-zero in operator=,
-  // when setting the -sve-tail-folding option. This option should always be of
-  // the form (default|simple|all|disable)[+(Flag1|Flag2|etc)], where here
-  // InitialBits is one of (disabled|all|simple). EnableBits represents
-  // additional flags we're enabling, and DisableBits for those flags we're
-  // disabling. The default flag is tracked in the variable NeedsDefault, since
-  // at the time of setting the option we may not know what the default value
-  // for the CPU is.
-  TailFoldingOpts InitialBits = TailFoldingOpts::Disabled;
-  TailFoldingOpts EnableBits = TailFoldingOpts::Disabled;
-  TailFoldingOpts DisableBits = TailFoldingOpts::Disabled;
-
-  // This value needs to be initialised to true in case the user does not
-  // explicitly set the -sve-tail-folding option.
-  bool NeedsDefault = true;
-
-  void setInitialBits(TailFoldingOpts Bits) { InitialBits = Bits; }
-
-  void setNeedsDefault(bool V) { NeedsDefault = V; }
-
-  void setEnableBit(TailFoldingOpts Bit) {
-    EnableBits |= Bit;
-    DisableBits &= ~Bit;
-  }
-
-  void setDisableBit(TailFoldingOpts Bit) {
-    EnableBits &= ~Bit;
-    DisableBits |= Bit;
-  }
-
-  TailFoldingOpts getBits(TailFoldingOpts DefaultBits) const {
-    TailFoldingOpts Bits = TailFoldingOpts::Disabled;
-
-    assert((InitialBits == TailFoldingOpts::Disabled || !NeedsDefault) &&
-           "Initial bits should only include one of "
-           "(disabled|all|simple|default)");
-    Bits = NeedsDefault ? DefaultBits : InitialBits;
-    Bits |= EnableBits;
-    Bits &= ~DisableBits;
-
-    return Bits;
-  }
-
-  void reportError(std::string Opt) {
-    errs() << "invalid argument '" << Opt
-           << "' to -sve-tail-folding=; the option should be of the form\n"
-              "  (disabled|all|default|simple)[+(reductions|recurrences"
-              "|reverse|noreductions|norecurrences|noreverse)]\n";
-    report_fatal_error("Unrecognised tail-folding option");
-  }
-
-public:
-
-  void operator=(const std::string &Val) {
-    // If the user explicitly sets -sve-tail-folding= then treat as an error.
-    if (Val.empty()) {
-      reportError("");
-      return;
-    }
-
-    // Since the user is explicitly setting the option we don't automatically
-    // need the default unless they require it.
-    setNeedsDefault(false);
-
-    SmallVector<StringRef, 4> TailFoldTypes;
-    StringRef(Val).split(TailFoldTypes, '+', -1, false);
-
-    unsigned StartIdx = 1;
-    if (TailFoldTypes[0] == "disabled")
-      setInitialBits(TailFoldingOpts::Disabled);
-    else if (TailFoldTypes[0] == "all")
-      setInitialBits(TailFoldingOpts::All);
-    else if (TailFoldTypes[0] == "default")
-      setNeedsDefault(true);
-    else if (TailFoldTypes[0] == "simple")
-      setInitialBits(TailFoldingOpts::Simple);
-    else {
-      StartIdx = 0;
-      setInitialBits(TailFoldingOpts::Disabled);
-    }
-
-    for (unsigned I = StartIdx; I < TailFoldTypes.size(); I++) {
-      if (TailFoldTypes[I] == "reductions")
-        setEnableBit(TailFoldingOpts::Reductions);
-      else if (TailFoldTypes[I] == "recurrences")
-        setEnableBit(TailFoldingOpts::Recurrences);
-      else if (TailFoldTypes[I] == "reverse")
-        setEnableBit(TailFoldingOpts::Reverse);
-      else if (TailFoldTypes[I] == "noreductions")
-        setDisableBit(TailFoldingOpts::Reductions);
-      else if (TailFoldTypes[I] == "norecurrences")
-        setDisableBit(TailFoldingOpts::Recurrences);
-      else if (TailFoldTypes[I] == "noreverse")
-        setDisableBit(TailFoldingOpts::Reverse);
-      else
-        reportError(Val);
-    }
-  }
-
-  bool isDisabled(TailFoldingOpts DefaultBits) const {
-    return getBits(DefaultBits) == TailFoldingOpts::Disabled;
-  }
-
-  bool satisfies(TailFoldingOpts DefaultBits, TailFoldingOpts Required) const {
-    return (getBits(DefaultBits) & Required) == Required;
-  }
-};
-} // namespace
-
-TailFoldingOption TailFoldingOptionLoc;
-
-static cl::opt<TailFoldingOption, true, cl::parser<std::string>> SVETailFolding(
-    "sve-tail-folding",
-    cl::desc(
-        "Control the use of vectorisation using tail-folding for SVE where the"
-        " option is specified in the form (Initial)[+(Flag1|Flag2|...)]:"
-        "\ndisabled      (Initial) No loop types will vectorize using "
-        "tail-folding"
-        "\ndefault       (Initial) Uses the default tail-folding settings for "
-        "the target CPU"
-        "\nall           (Initial) All legal loop types will vectorize using "
-        "tail-folding"
-        "\nsimple        (Initial) Use tail-folding for simple loops (not "
-        "reductions or recurrences)"
-        "\nreductions    Use tail-folding for loops containing reductions"
-        "\nnoreductions  Inverse of above"
-        "\nrecurrences   Use tail-folding for loops containing fixed order "
-        "recurrences"
-        "\nnorecurrences Inverse of above"
-        "\nreverse       Use tail-folding for loops requiring reversed "
-        "predicates"
-        "\nnoreverse     Inverse of above"),
-    cl::location(TailFoldingOptionLoc));
-
 /// Returns true if the function has explicit operations that can only be
 /// lowered using incompatible instructions for the selected mode. This also
 /// returns true if the function F may use or modify ZA state.
@@ -425,9 +289,9 @@ AArch64TTIImpl::getInlineCallPenalty(const Function *F, const CallBase &Call,
 
   if (SMECallAttrs(FAttrs, CallAttrs.callee()).requiresSMChange()) {
     if (F == Call.getCaller()) // (1)
-      return ST->getCLOpts().call_penalty_sm_change * DefaultCallPenalty;
+      return 5 * DefaultCallPenalty;
     if (SMECallAttrs(FAttrs, CallAttrs.caller()).requiresSMChange()) // (2)
-      return ST->getCLOpts().inline_call_penalty_sm_change * DefaultCallPenalty;
+      return 10 * DefaultCallPenalty;
   }
 
   return DefaultCallPenalty;
@@ -660,12 +524,12 @@ static InstructionCost getHistogramCost(const AArch64Subtarget *ST,
     unsigned LegalEltSize = EltSize <= 32 ? 32 : 64;
 
     if (EC == 2 || (LegalEltSize == 32 && EC == 4))
-      return InstructionCost(ST->getCLOpts().base_histcnt_cost);
+      return InstructionCost(8);
 
     unsigned NaturalVectorWidth = AArch64::SVEBitsPerBlock / LegalEltSize;
     TotalHistCnts = EC / NaturalVectorWidth;
 
-    return InstructionCost(ST->getCLOpts().base_histcnt_cost * TotalHistCnts);
+    return InstructionCost(8 * TotalHistCnts);
   }
 
   return InstructionCost::getInvalid();
@@ -3698,7 +3562,7 @@ AArch64TTIImpl::instCombineIntrinsic(InstCombiner &IC,
   default:
     break;
   case Intrinsic::aarch64_dmb:
-    return instCombineDMB(IC, II, ST->getCLOpts().dmb_lookahead_threshold);
+    return instCombineDMB(IC, II, 10);
   case Intrinsic::aarch64_neon_fmaxnm:
   case Intrinsic::aarch64_neon_fminnm:
     return instCombineMaxMinNM(IC, II);
@@ -3843,9 +3707,7 @@ std::optional<Value *> AArch64TTIImpl::simplifyDemandedVectorEltsIntrinsic(
 }
 
 bool AArch64TTIImpl::enableScalableVectorization() const {
-  return ST->isSVEAvailable() ||
-         (ST->isSVEorStreamingSVEAvailable() &&
-          ST->getCLOpts().enable_scalable_autovec_in_streaming_mode);
+  return ST->isSVEAvailable();
 }
 
 TypeSize
@@ -3854,9 +3716,7 @@ AArch64TTIImpl::getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
   case TargetTransformInfo::RGK_Scalar:
     return TypeSize::getFixed(64);
   case TargetTransformInfo::RGK_FixedWidthVector:
-    if (ST->useSVEForFixedLengthVectors() &&
-        (ST->isSVEAvailable() ||
-         ST->getCLOpts().enable_fixedwidth_autovec_in_streaming_mode))
+    if (ST->useSVEForFixedLengthVectors() && ST->isSVEAvailable())
       return TypeSize::getFixed(
           std::max(ST->getMinSVEVectorSizeInBits(), 128u));
     else if (ST->isNeonAvailable())
@@ -3864,9 +3724,7 @@ AArch64TTIImpl::getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
     else
       return TypeSize::getFixed(0);
   case TargetTransformInfo::RGK_ScalableVector:
-    if (ST->isSVEAvailable() ||
-        (ST->isSVEorStreamingSVEAvailable() &&
-         ST->getCLOpts().enable_scalable_autovec_in_streaming_mode))
+    if (ST->isSVEAvailable())
       return TypeSize::getScalable(128);
     else
       return TypeSize::getScalable(0);
@@ -5589,8 +5447,7 @@ AArch64TTIImpl::getAddressComputationCost(Type *PtrTy, ScalarEvolution *SE,
   // likely result in more instructions compared to scalar code where the
   // computation can more often be merged into the index mode. The resulting
   // extra micro-ops can significantly decrease throughput.
-  unsigned NumVectorInstToHideOverhead =
-      ST->getCLOpts().neon_nonconst_stride_overhead;
+  unsigned NumVectorInstToHideOverhead = 10;
   int MaxMergeDistance = 64;
 
   if (PtrTy->isVectorTy() && SE &&
@@ -5893,13 +5750,9 @@ static unsigned getSVEGatherScatterOverhead(unsigned Opcode,
          "Should be called on only load or stores.");
   switch (Opcode) {
   case Instruction::Load:
-    return ST->getCLOpts().sve_gather_overhead.value_or(
-        ST->getGatherOverhead());
-    break;
+    return ST->getGatherOverhead();
   case Instruction::Store:
-    return ST->getCLOpts().sve_scatter_overhead.value_or(
-        ST->getScatterOverhead());
-    break;
+    return ST->getScatterOverhead();
   default:
     llvm_unreachable("Shouldn't have reached here");
   }
@@ -6600,7 +6453,6 @@ void AArch64TTIImpl::getUnrollingPreferences(
   // inlining. Don't unroll auto-vectorized loops either, though do allow
   // unrolling of the scalar remainder.
   bool IsVectorized = getBooleanLoopAttribute(L, "llvm.loop.isvectorized");
-  InstructionCost Cost = 0;
   for (auto *BB : L->getBlocks()) {
     for (auto &I : *BB) {
       // Both auto-vectorized loops and the scalar remainder have the
@@ -6615,21 +6467,13 @@ void AArch64TTIImpl::getUnrollingPreferences(
               continue;
         return;
       }
-
-      // The cost is only compared against Aarch64ForceUnrollThreshold below.
-      if (Cost >= ST->getCLOpts().force_unroll_threshold)
-        continue;
-      SmallVector<const Value *, 4> Operands(I.operand_values());
-      Cost += getInstructionCost(&I, Operands,
-                                 TargetTransformInfo::TCK_SizeAndLatency);
     }
   }
 
   // Apply subtarget-specific unrolling preferences.
   if (ST->isAppleMLike())
     getAppleRuntimeUnrollPreferences(L, SE, UP, *this);
-  else if (ST->getProcFamily() == AArch64Subtarget::Falkor &&
-           ST->getCLOpts().enable_falkor_hwpf_unroll_fix)
+  else if (ST->getProcFamily() == AArch64Subtarget::Falkor)
     getFalkorUnrollingPreferences(L, SE, UP);
 
   // If this is a small, multi-exit loop similar to something like std::find,
@@ -6659,11 +6503,6 @@ void AArch64TTIImpl::getUnrollingPreferences(
     UP.UnrollAndJam = true;
     UP.UnrollAndJamInnerLoopThreshold = 60;
   }
-
-  // Force unrolling small loops can be very useful because of the branch
-  // taken cost of the backedge.
-  if (Cost < ST->getCLOpts().force_unroll_threshold)
-    UP.Force = true;
 }
 
 void AArch64TTIImpl::getPeelingPreferences(Loop *L, ScalarEvolution &SE,
@@ -7727,8 +7566,7 @@ static bool containsDecreasingPointers(Loop *TheLoop,
 }
 
 bool AArch64TTIImpl::preferFixedOverScalableIfEqualCost() const {
-  return valueOr(ST->getCLOpts().sve_prefer_fixed_over_scalable_if_equal,
-                 ST->useFixedOverScalableIfEqualCost());
+  return ST->useFixedOverScalableIfEqualCost();
 }
 
 unsigned AArch64TTIImpl::getEpilogueVectorizationMinVF() const {
@@ -7737,7 +7575,7 @@ unsigned AArch64TTIImpl::getEpilogueVectorizationMinVF() const {
 
 bool AArch64TTIImpl::preferTailFoldingOverEpilogue(TailFoldingInfo *TFI) const {
   TailFoldingOpts DefaultOpts = ST->getSVETailFoldingDefaultOpts();
-  if (!ST->hasSVE() || TailFoldingOptionLoc.isDisabled(DefaultOpts))
+  if (!ST->hasSVE() || DefaultOpts == TailFoldingOpts::Disabled)
     return false;
 
   // We don't currently support vectorisation with interleaving for SVE - with
@@ -7762,7 +7600,7 @@ bool AArch64TTIImpl::preferTailFoldingOverEpilogue(TailFoldingInfo *TFI) const {
   if (Required == TailFoldingOpts::Disabled)
     Required |= TailFoldingOpts::Simple;
 
-  if (!TailFoldingOptionLoc.satisfies(DefaultOpts, Required))
+  if ((DefaultOpts & Required) != Required)
     return false;
 
   // Don't tail-fold for tight loops where we would be better off interleaving
@@ -7773,7 +7611,7 @@ bool AArch64TTIImpl::preferTailFoldingOverEpilogue(TailFoldingInfo *TFI) const {
   }
 
   // We expect 4 of these to be a IV PHI, IV add, IV compare and branch.
-  return NumInsns >= ST->getCLOpts().sve_tail_folding_insn_threshold;
+  return NumInsns >= 15;
 }
 
 InstructionCost
@@ -7802,19 +7640,16 @@ AArch64TTIImpl::getScalingFactorCost(Type *Ty, GlobalValue *BaseGV,
 
 bool AArch64TTIImpl::shouldTreatInstructionLikeSelect(
     const Instruction *I) const {
-  if (ST->getCLOpts().enable_aarch64_or_like_select) {
-    // For the binary operators (e.g. or) we need to be more careful than
-    // selects, here we only transform them if they are already at a natural
-    // break point in the code - the end of a block with an unconditional
-    // terminator.
-    if (I->getOpcode() == Instruction::Or &&
-        isa<UncondBrInst>(I->getNextNode()))
-      return true;
+  // For the binary operators (e.g. or) we need to be more careful than
+  // selects, here we only transform them if they are already at a natural
+  // break point in the code - the end of a block with an unconditional
+  // terminator.
+  if (I->getOpcode() == Instruction::Or &&
+      isa<UncondBrInst>(I->getNextNode()))
+    return true;
 
-    if (I->getOpcode() == Instruction::Add ||
-        I->getOpcode() == Instruction::Sub)
-      return true;
-  }
+  if (I->getOpcode() == Instruction::Add || I->getOpcode() == Instruction::Sub)
+    return true;
   return BaseT::shouldTreatInstructionLikeSelect(I);
 }
 
@@ -7828,15 +7663,12 @@ bool AArch64TTIImpl::isLSRCostLess(
   // along with changing the priority of the base additions.
   // TODO: Maybe a more nuanced tradeoff between instruction count
   // and number of registers? To be investigated at a later date.
-  if (ST->getCLOpts().enable_aarch64_lsr_cost_opt)
-    return std::tie(C1.NumRegs, C1.Insns, C1.NumPrePostIndex, C1.NumBaseAdds,
-                    C1.AddRecCost, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost,
-                    C1.SetupCost) <
-           std::tie(C2.NumRegs, C2.Insns, C2.NumPrePostIndex, C2.NumBaseAdds,
-                    C2.AddRecCost, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost,
-                    C2.SetupCost);
-
-  return TargetTransformInfoImplBase::isLSRCostLess(C1, C2);
+  return std::tie(C1.NumRegs, C1.Insns, C1.NumPrePostIndex, C1.NumBaseAdds,
+                  C1.AddRecCost, C1.NumIVMuls, C1.ScaleCost, C1.ImmCost,
+                  C1.SetupCost) <
+         std::tie(C2.NumRegs, C2.Insns, C2.NumPrePostIndex, C2.NumBaseAdds,
+                  C2.AddRecCost, C2.NumIVMuls, C2.ScaleCost, C2.ImmCost,
+                  C2.SetupCost);
 }
 
 static bool isSplatShuffle(Value *V) {

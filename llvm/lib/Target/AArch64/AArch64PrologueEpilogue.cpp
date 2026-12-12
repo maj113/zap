@@ -342,12 +342,6 @@ bool AArch64PrologueEpilogueCommon::shouldCombineCSRLocalStackBump(
   if (RegInfo.hasStackRealignment(MF))
     return false;
 
-  // This isn't strictly necessary, but it simplifies things a bit since the
-  // current RedZone handling code assumes the SP is adjusted by the
-  // callee-save save/restore code.
-  if (AFL.canUseRedZone(MF))
-    return false;
-
   // When there is an SVE area on the stack, always allocate the
   // callee-saves and spills/locals separately.
   if (AFI->hasSVEStackSize())
@@ -841,16 +835,11 @@ void AArch64PrologueEmitter::emitPrologue() {
 
   // Allocate space for the rest of the frame including ZPR locals. Align the
   // stack as necessary.
-  assert(!(AFL.canUseRedZone(MF) && NeedsRealignment) &&
-         "Cannot use redzone with stack realignment");
-  if (!AFL.canUseRedZone(MF)) {
-    // FIXME: in the case of dynamic re-alignment, NumBytes doesn't have the
-    // correct value here, as NumBytes also includes padding bytes, which
-    // shouldn't be counted here.
-    allocateStackSpace(AfterSVESavesI, RealignmentPadding, SVEAllocs.AfterZPRs,
-                       EmitAsyncCFI && !HasFP, CFAOffset,
-                       MFI.hasVarSizedObjects());
-  }
+  // FIXME: in the case of dynamic re-alignment, NumBytes doesn't have the
+  // correct value here, as NumBytes also includes padding bytes, which
+  // shouldn't be counted here.
+  allocateStackSpace(AfterSVESavesI, RealignmentPadding, SVEAllocs.AfterZPRs,
+                     EmitAsyncCFI && !HasFP, CFAOffset, MFI.hasVarSizedObjects());
 
   // If we need a base pointer, set it up here. It's whatever the value of the
   // stack pointer is at this point. Any variable size objects will be
@@ -1002,21 +991,15 @@ void AArch64PrologueEmitter::emitEmptyStackFramePrologue(
     }
     return;
   }
-  // REDZONE: If the stack size is less than 128 bytes, we don't need
-  // to actually allocate.
-  if (AFL.canUseRedZone(MF)) {
-    AFI->setHasRedZone(true);
-  } else {
-    emitFrameOffset(MBB, MBBI, DL, AArch64::SP, AArch64::SP,
-                    StackOffset::getFixed(-NumBytes), TII,
-                    MachineInstr::FrameSetup, false, NeedsWinCFI, &HasWinCFI);
-    if (EmitCFI) {
-      // Label used to tie together the PROLOG_LABEL and the MachineMoves.
-      MCSymbol *FrameLabel = MF.getContext().createTempSymbol();
-      // Encode the stack size of the leaf function.
-      CFIInstBuilder(MBB, MBBI, MachineInstr::FrameSetup)
-          .buildDefCFAOffset(NumBytes, FrameLabel);
-    }
+  emitFrameOffset(MBB, MBBI, DL, AArch64::SP, AArch64::SP,
+                  StackOffset::getFixed(-NumBytes), TII,
+                  MachineInstr::FrameSetup, false, NeedsWinCFI, &HasWinCFI);
+  if (EmitCFI) {
+    // Label used to tie together the PROLOG_LABEL and the MachineMoves.
+    MCSymbol *FrameLabel = MF.getContext().createTempSymbol();
+    // Encode the stack size of the leaf function.
+    CFIInstBuilder(MBB, MBBI, MachineInstr::FrameSetup)
+        .buildDefCFAOffset(NumBytes, FrameLabel);
   }
 
   if (NeedsWinCFI) {
@@ -1626,18 +1609,12 @@ void AArch64EpilogueEmitter::emitEpilogue() {
   }
 
   if (!HasFP) {
-    bool RedZone = AFL.canUseRedZone(MF);
-    // If this was a redzone leaf function, we don't need to restore the
-    // stack pointer (but we may need to pop stack args for fastcc).
-    if (RedZone && AfterCSRPopSize == 0)
-      return;
-
     // Pop the local variables off the stack. If there are no callee-saved
     // registers, it means we are actually positioned at the terminator and can
     // combine stack increment for the locals and the stack increment for
     // callee-popped arguments into (possibly) a single instruction and be done.
     bool NoCalleeSaveRestore = PrologueSaveSize == 0;
-    int64_t StackRestoreBytes = RedZone ? 0 : NumBytes;
+    int64_t StackRestoreBytes = NumBytes;
     if (NoCalleeSaveRestore)
       StackRestoreBytes += AfterCSRPopSize;
 
@@ -1645,7 +1622,7 @@ void AArch64EpilogueEmitter::emitEpilogue() {
         MBB, FirstGPRRestoreI, DL, AArch64::SP, AArch64::SP,
         StackOffset::getFixed(StackRestoreBytes), TII,
         MachineInstr::FrameDestroy, false, NeedsWinCFI, &HasWinCFI, EmitCFI,
-        StackOffset::getFixed((RedZone ? 0 : NumBytes) + PrologueSaveSize));
+        StackOffset::getFixed(NumBytes + PrologueSaveSize));
 
     // If we were able to combine the local stack pop with the argument pop,
     // then we're done.

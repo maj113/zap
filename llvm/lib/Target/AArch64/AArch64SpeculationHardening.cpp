@@ -637,10 +637,8 @@ bool AArch64SpeculationHardening::runOnMachineFunction(MachineFunction &MF) {
   bool Modified = false;
 
   // Step 1: Enable automatic insertion of SpeculationSafeValue.
-  if (MF.getSubtarget<AArch64Subtarget>().getCLOpts().slh_loads) {
-    for (auto &MBB : MF)
-      Modified |= slhLoads(MBB);
-  }
+  for (auto &MBB : MF)
+    Modified |= slhLoads(MBB);
 
   // 2. Add instrumentation code to function entry and exits.
 

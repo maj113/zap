@@ -2833,9 +2833,6 @@ bool AArch64TargetLowering::targetShrinkDemandedConstant(
   if (!TLO.LegalOps)
     return false;
 
-  if (!Subtarget->getCLOpts().enable_logical_imm)
-    return false;
-
   EVT VT = Op.getValueType();
   if (VT.isVector())
     return false;
@@ -3250,47 +3247,15 @@ MachineBasicBlock *AArch64TargetLowering::EmitLoweredCatchRet(
 MachineBasicBlock *
 AArch64TargetLowering::EmitLoweredSetFpmr(MachineInstr &MI,
                                           MachineBasicBlock *MBB) const {
-  MachineFunction *MF = MBB->getParent();
   const TargetInstrInfo *TII = Subtarget->getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
 
-  if (!Subtarget->getCLOpts().use_conditional_fpmr_write) {
-    BuildMI(*MBB, MI, DL, TII->get(AArch64::MSR))
-        .addImm(0xda22)
-        .add(MI.getOperand(0))
-        .addDef(AArch64::FPMR, RegState::Implicit);
-    MI.eraseFromParent();
-    return MBB;
-  }
-
-  Register NewFpmrVal = MI.getOperand(0).getReg();
-  const BasicBlock *LLVM_BB = MBB->getBasicBlock();
-  MachineBasicBlock *MsrBB = MF->CreateMachineBasicBlock(LLVM_BB);
-  MachineBasicBlock *EndBB = MBB->splitAt(MI);
-  MF->insert(++MBB->getIterator(), MsrBB);
-
-  Register CurrentFpmrVal =
-      MF->getRegInfo().createVirtualRegister(&AArch64::GPR64RegClass);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::MRS), CurrentFpmrVal)
+  BuildMI(*MBB, MI, DL, TII->get(AArch64::MSR))
       .addImm(0xda22)
-      .addUse(AArch64::FPMR, RegState::Implicit);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::SUBSXrs), AArch64::XZR)
-      .addReg(CurrentFpmrVal)
-      .addReg(NewFpmrVal)
-      .addImm(0);
-  BuildMI(*MBB, MI, DL, TII->get(AArch64::Bcc))
-      .addImm(AArch64CC::EQ)
-      .addMBB(EndBB);
-  BuildMI(*MsrBB, MsrBB->begin(), DL, TII->get(AArch64::MSR))
-      .addImm(0xda22)
-      .addReg(NewFpmrVal)
+      .add(MI.getOperand(0))
       .addDef(AArch64::FPMR, RegState::Implicit);
-
-  MBB->addSuccessor(MsrBB);
-  MsrBB->addSuccessor(EndBB);
-
   MI.eraseFromParent();
-  return EndBB;
+  return MBB;
 }
 
 MachineBasicBlock *
@@ -9148,9 +9113,7 @@ bool AArch64TargetLowering::useSVEForFixedLengthVectorVT(
   default:
     return false;
   case MVT::bf16:
-    if (!Subtarget->getCLOpts().sve_vls_bfloat_support)
-      return false;
-    break;
+    return false;
   case MVT::i8:
   case MVT::i16:
   case MVT::i32:
@@ -11740,7 +11703,7 @@ TLSModel::Model AArch64::getELFTLSModel(const GlobalValue *GV,
   TLSModel::Model Model =
       HasELFSignedGOT ? TLSModel::GeneralDynamic : TM.getTLSModel(GV);
 
-  if (!TM.getCLOpts().elf_ldtls_generation && Model == TLSModel::LocalDynamic)
+  if (Model == TLSModel::LocalDynamic)
     Model = TLSModel::GeneralDynamic;
 
   if (TM.getCodeModel() == CodeModel::Large && Model != TLSModel::LocalExec)
@@ -11779,39 +11742,6 @@ AArch64TargetLowering::LowerELFGlobalTLSAddress(SDValue Op,
   } else if (Model == TLSModel::InitialExec) {
     TPOff = DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0, AArch64II::MO_TLS);
     TPOff = DAG.getNode(AArch64ISD::LOADgot, DL, PtrVT, TPOff);
-  } else if (Model == TLSModel::LocalDynamic) {
-    // Local-dynamic accesses proceed in two phases. A general-dynamic TLS
-    // descriptor call against the special symbol _TLS_MODULE_BASE_ to calculate
-    // the beginning of the module's TLS region, followed by a DTPREL offset
-    // calculation.
-
-    // These accesses will need deduplicating if there's more than one.
-    MFI->incNumLocalDynamicTLSAccesses();
-
-    // The call needs a relocation too for linker relaxation. It doesn't make
-    // sense to call it MO_PAGE or MO_PAGEOFF though so we need another copy of
-    // the address.
-    SDValue SymAddr = DAG.getTargetExternalSymbol("_TLS_MODULE_BASE_", PtrVT,
-                                                  AArch64II::MO_TLS);
-
-    // Now we can calculate the offset from TPIDR_EL0 to this module's
-    // thread-local area.
-    TPOff = LowerELFTLSDescCallSeq(SymAddr, DL, DAG);
-
-    // Now use :dtprel_whatever: operations to calculate this variable's offset
-    // in its thread-storage area.
-    SDValue HiVar = DAG.getTargetGlobalAddress(
-        GV, DL, MVT::i64, 0, AArch64II::MO_TLS | AArch64II::MO_HI12);
-    SDValue LoVar = DAG.getTargetGlobalAddress(
-        GV, DL, MVT::i64, 0,
-        AArch64II::MO_TLS | AArch64II::MO_PAGEOFF | AArch64II::MO_NC);
-
-    TPOff = SDValue(DAG.getMachineNode(AArch64::ADDXri, DL, PtrVT, TPOff, HiVar,
-                                       DAG.getTargetConstant(0, DL, MVT::i32)),
-                    0);
-    TPOff = SDValue(DAG.getMachineNode(AArch64::ADDXri, DL, PtrVT, TPOff, LoVar,
-                                       DAG.getTargetConstant(0, DL, MVT::i32)),
-                    0);
   } else if (Model == TLSModel::GeneralDynamic) {
     // The call needs a relocation too for linker relaxation. It doesn't make
     // sense to call it MO_PAGE or MO_PAGEOFF though so we need another copy of
@@ -12687,7 +12617,7 @@ static bool
 isOrXorChain(SDValue N, SelectionDAG &DAG, unsigned &NumLeaves,
              unsigned &NumXors, bool &SawXor, bool RequireLegalCmpImmediates,
              SmallVectorImpl<std::pair<SDValue, SDValue>> &WorkList) {
-  if (NumLeaves == DAG.getSubtarget<AArch64Subtarget>().getCLOpts().max_xors)
+  if (NumLeaves == 16)
     return false;
 
   // Skip the one-use zext
@@ -12767,7 +12697,7 @@ static SDValue performOrXorChainCombine(SDNode *N, SelectionDAG &DAG) {
         Limit = std::min<unsigned>(8, NumXors);
     }
     if (F.hasMinSize())
-      Limit = DAG.getSubtarget<AArch64Subtarget>().getCLOpts().max_xors;
+      Limit = 16;
     if (WorkList.size() > Limit)
       return SDValue();
 
@@ -19084,8 +19014,7 @@ bool AArch64TargetLowering::optimizeExtendOrTruncateConversion(
     Instruction *I, Loop *L, const TargetTransformInfo &TTI) const {
   // shuffle_vector instructions are serialized when targeting SVE,
   // see LowerSPLAT_VECTOR. This peephole is not beneficial.
-  if (!Subtarget->getCLOpts().enable_ext_to_tbl ||
-      Subtarget->useSVEForFixedLengthVectors())
+  if (Subtarget->useSVEForFixedLengthVectors())
     return false;
 
   // Try to optimize conversions using tbl. This requires materializing constant
@@ -22349,9 +22278,6 @@ static SDValue performSVEAndCombine(SDNode *N,
     return N->getOperand(1);
   if (isAllActivePredicate(DAG, N->getOperand(1)))
     return N->getOperand(0);
-
-  if (!DAG.getSubtarget<AArch64Subtarget>().getCLOpts().enable_mgather_combine)
-    return SDValue();
 
   SDValue Mask = N->getOperand(1);
 
@@ -27373,28 +27299,6 @@ static SDValue performPostLD1Combine(SDNode *N,
   return SDValue();
 }
 
-/// Simplify ``Addr`` given that the top byte of it is ignored by HW during
-/// address translation.
-static bool performTBISimplification(SDValue Addr,
-                                     TargetLowering::DAGCombinerInfo &DCI,
-                                     SelectionDAG &DAG) {
-  const auto &Subtarget = DAG.getSubtarget<AArch64Subtarget>();
-  // If MTE is enabled, TBI only applies to the top 4 bits.
-  // Both arm64 and arm64e processes on Darwin may run with MTE enabled.
-  unsigned NumIgnoreBits =
-      Subtarget.hasMTE() || Subtarget.isTargetDarwin() ? 4 : 8;
-  APInt DemandedMask = APInt::getLowBitsSet(64, 64 - NumIgnoreBits);
-  KnownBits Known;
-  TargetLowering::TargetLoweringOpt TLO(DAG, !DCI.isBeforeLegalize(),
-                                        !DCI.isBeforeLegalizeOps());
-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (TLI.SimplifyDemandedBits(Addr, DemandedMask, Known, TLO)) {
-    DCI.CommitTargetLoweringOpt(TLO);
-    return true;
-  }
-  return false;
-}
-
 static SDValue foldTruncStoreOfExt(SelectionDAG &DAG, SDNode *N) {
   assert((N->getOpcode() == ISD::STORE || N->getOpcode() == ISD::MSTORE) &&
          "Expected STORE dag node in input!");
@@ -27471,16 +27375,12 @@ static SDValue combineV3I8LoadExt(LoadSDNode *LD, SelectionDAG &DAG) {
   return DAG.getMergeValues({Extract, TokenFactor}, DL);
 }
 
-// Perform TBI simplification if supported by the target and try to break up
-// nontemporal loads larger than 256-bits loads for odd types so LDNPQ 256-bit
-// load instructions can be selected.
+// Try to break up nontemporal loads larger than 256-bits loads for odd types so
+// LDNPQ 256-bit load instructions can be selected.
 static SDValue performLOADCombine(SDNode *N,
                                   TargetLowering::DAGCombinerInfo &DCI,
                                   SelectionDAG &DAG,
                                   const AArch64Subtarget *Subtarget) {
-  if (Subtarget->supportsAddressTopByteIgnored())
-    performTBISimplification(N->getOperand(1), DCI, DAG);
-
   LoadSDNode *LD = cast<LoadSDNode>(N);
   EVT RegVT = LD->getValueType(0);
   EVT MemVT = LD->getMemoryVT();
@@ -28109,10 +28009,6 @@ static SDValue performSTORECombine(SDNode *N,
 
   if (SDValue Split = splitStores(N, DCI, DAG, Subtarget))
     return Split;
-
-  if (Subtarget->supportsAddressTopByteIgnored() &&
-      performTBISimplification(N->getOperand(2), DCI, DAG))
-    return SDValue(N, 0);
 
   if (SDValue Store = foldTruncStoreOfExt(DAG, N))
     return Store;
@@ -31095,9 +30991,6 @@ performSignExtendInRegCombine(SDNode *N, TargetLowering::DAGCombinerInfo &DCI,
   if (DCI.isBeforeLegalizeOps())
     return SDValue();
 
-  if (!DAG.getSubtarget<AArch64Subtarget>().getCLOpts().enable_mgather_combine)
-    return SDValue();
-
   // SVE load nodes (e.g. AArch64ISD::GLD1) are straightforward candidates
   // for DAG Combine with SIGN_EXTEND_INREG. Bail out for all other nodes.
   unsigned NewOpc;
@@ -34049,8 +33942,6 @@ AArch64TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   if (ComparesLoadedValue(Lhs) && ComparesLoadedValue(Rhs))
     return {-1, -1, -1};
 
-  const AArch64Options &CLOpts = Subtarget->getCLOpts();
-  int BaseCost = CLOpts.br_merging_base_cost;
   // CCMP folds the second compare and the branch into a single cheap op, so
   // merging is worth tolerating extra speculated work on the RHS dependency
   // chain. The bias budgets that tolerance in TTI latency units, standing in
@@ -34058,30 +33949,26 @@ AArch64TargetLowering::getJumpConditionMergingParams(Instruction::BinaryOps Opc,
   // weighted by misprediction probability; ~50/50 with no profile, hence the
   // default 6 ~= MispredictPenalty/2). The likely/unlikely biases below refine
   // that.
-  if (BaseCost >= 0)
-    BaseCost += CLOpts.br_merging_ccmp_bias;
+  int BaseCost = 2 + 6;
 
-  if (BaseCost >= 0 && CLOpts.br_merging_cbz_tbnz_bias > 0) {
-    bool LhsIsFusedBranch = IsCbzTbnzCandidate(Lhs);
-    bool RhsIsFusedBranch = IsCbzTbnzCandidate(Rhs);
-    // If both conditions would each lower to a single CBZ/CBNZ or TBZ/TBNZ, the
-    // split form is two fused compare-and-branches with no separate compares --
-    // at worst code-size-neutral versus a CMP/CCMP chain, and it keeps the
-    // short-circuit. The dependency-chain cost below would price each compare
-    // as a real instruction (cost ~1) and merge them anyway, so force the
-    // split.
-    if (LhsIsFusedBranch && RhsIsFusedBranch)
-      return {-1, -1, -1};
-    // If only one side is a fused branch, merging still costs it its fused
-    // form, so withdraw the CCMP discount to bias toward splitting; the other
-    // side may still be worth a CMP/CCMP, so leave that to the dependency-chain
-    // cost.
-    if (LhsIsFusedBranch || RhsIsFusedBranch)
-      BaseCost -= CLOpts.br_merging_cbz_tbnz_bias;
-  }
+  bool LhsIsFusedBranch = IsCbzTbnzCandidate(Lhs);
+  bool RhsIsFusedBranch = IsCbzTbnzCandidate(Rhs);
+  // If both conditions would each lower to a single CBZ/CBNZ or TBZ/TBNZ, the
+  // split form is two fused compare-and-branches with no separate compares --
+  // at worst code-size-neutral versus a CMP/CCMP chain, and it keeps the
+  // short-circuit. The dependency-chain cost below would price each compare
+  // as a real instruction (cost ~1) and merge them anyway, so force the
+  // split.
+  if (LhsIsFusedBranch && RhsIsFusedBranch)
+    return {-1, -1, -1};
+  // If only one side is a fused branch, merging still costs it its fused
+  // form, so withdraw the CCMP discount to bias toward splitting; the other
+  // side may still be worth a CMP/CCMP, so leave that to the dependency-chain
+  // cost.
+  if (LhsIsFusedBranch || RhsIsFusedBranch)
+    BaseCost -= 6;
 
-  return {BaseCost, CLOpts.br_merging_likely_bias,
-          CLOpts.br_merging_unlikely_bias};
+  return {BaseCost, 0, -1};
 }
 
 TargetLowering::ShiftLegalizationStrategy
@@ -36780,11 +36667,6 @@ bool AArch64TargetLowering::isTypeDesirableForOp(unsigned Opc, EVT VT) const {
   }
 
   return TargetLowering::isTypeDesirableForOp(Opc, VT);
-}
-
-bool AArch64TargetLowering::shouldPreservePtrArith(const Function &F,
-                                                   EVT VT) const {
-  return Subtarget->hasCPA() && Subtarget->getCLOpts().use_featcpa_codegen;
 }
 
 SDValue AArch64TargetLowering::LowerFCANONICALIZE(SDValue Op,

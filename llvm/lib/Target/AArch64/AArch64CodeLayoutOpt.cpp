@@ -25,9 +25,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -39,14 +36,6 @@ enum CodeLayoutOpt {
   FcmpFcsel = 1 << 1, // Align FCMP-FCSEL pairs
   LLVM_MARK_AS_BITMASK_ENUM(FcmpFcsel)
 };
-
-static cl::list<CodeLayoutOpt> EnableCodeAlignment(
-    "aarch64-code-layout-opt-enable", cl::Hidden, cl::CommaSeparated,
-    cl::desc("Enable code alignment optimization for instruction pairs"),
-    cl::values(
-        clEnumValN(None, "none", "Disable the code alignment pass"),
-        clEnumValN(CmpCsel, "cmp-csel", "CMP/CMN-CSEL pair alignment (32-bit)"),
-        clEnumValN(FcmpFcsel, "fcmp-fcsel", "FCMP-FCSEL pair alignment")));
 
 namespace {
 
@@ -157,21 +146,14 @@ bool AArch64CodeLayoutOpt::runOnMachineFunction(MachineFunction &MF) {
 
   TII = Subtarget->getInstrInfo();
 
+  // Enable when the subtarget opts in via FeatureAlignCmpCSelPairs.
+  if (!Subtarget->hasAlignCmpCSelPairs())
+    return false;
   CodeLayoutOpt CLO = None;
-  if (EnableCodeAlignment.getNumOccurrences()) {
-    if (is_contained(EnableCodeAlignment, CodeLayoutOpt::CmpCsel))
-      CLO |= CodeLayoutOpt::CmpCsel;
-    if (is_contained(EnableCodeAlignment, CodeLayoutOpt::FcmpFcsel))
-      CLO |= CodeLayoutOpt::FcmpFcsel;
-  } else {
-    // Default: enable when the subtarget opts in via FeatureAlignCmpCSelPairs.
-    if (Subtarget->hasAlignCmpCSelPairs()) {
-      if (Subtarget->hasFuseCmpCSel())
-        CLO |= CodeLayoutOpt::CmpCsel;
-      if (Subtarget->hasFuseFCmpFCSel())
-        CLO |= CodeLayoutOpt::FcmpFcsel;
-    }
-  }
+  if (Subtarget->hasFuseCmpCSel())
+    CLO |= CodeLayoutOpt::CmpCsel;
+  if (Subtarget->hasFuseFCmpFCSel())
+    CLO |= CodeLayoutOpt::FcmpFcsel;
 
   if (CLO == None)
     return false;
@@ -243,15 +225,6 @@ bool AArch64CodeLayoutOpt::optimizeForCodeLayout(MachineFunction &MF,
   if (!Changed)
     return false;
 
-  unsigned FunctionAlignBytes = MF.getSubtarget<AArch64Subtarget>()
-                                    .getCLOpts()
-                                    .code_layout_opt_align_functions;
-  if (!isPowerOf2_32(FunctionAlignBytes))
-    reportFatalUsageError(
-        "aarch64-code-layout-opt-align-functions must be a power of 2");
-  if (MF.getAlignment() < Align(FunctionAlignBytes)) {
-    MF.setAlignment(Align(FunctionAlignBytes));
-  } else {
-  }
+  MF.setAlignment(std::max(MF.getAlignment(), Align(64)));
   return true;
 }

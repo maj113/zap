@@ -28,10 +28,7 @@ void AArch64_ELFTargetObjectFile::initialize(MCContext &Ctx,
   TargetLoweringObjectFileELF::initialize(Ctx, TM, M);
   PLTPCRelativeSpecifier = AArch64::S_PLT;
   SupportIndirectSymViaGOTPCRel = true;
-  SupportDebugThreadLocalLocation =
-      static_cast<const AArch64TargetMachine &>(TM)
-          .getCLOpts()
-          .emit_debug_tls_location;
+  SupportDebugThreadLocalLocation = false;
 
   // Make sure the implicitly created empty .text section has the
   // SHF_AARCH64_PURECODE flag set if the "+execute-only" target feature is

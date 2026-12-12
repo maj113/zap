@@ -602,10 +602,6 @@ public:
   /// True if stack clash protection is enabled for this functions.
   bool hasInlineStackProbe(const MachineFunction &MF) const override;
 
-  /// In AArch64, true if FEAT_CPA is present. Allows pointer arithmetic
-  /// semantics to be preserved for instruction selection.
-  bool shouldPreservePtrArith(const Function &F, EVT PtrVT) const override;
-
   // Match a register name (e.g. "x5", "d5", "sp") to its register number, with
   // no validity filtering. This is the single entry point for the generated
   // register-name matcher, shared with getRegisterByName.

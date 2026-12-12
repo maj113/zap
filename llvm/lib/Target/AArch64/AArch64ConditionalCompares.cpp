@@ -399,8 +399,6 @@ bool SSACCmpConv::canSpeculateInstrs(MachineBasicBlock *MBB,
     return false;
   }
 
-  const AArch64Options &CLOpts =
-      MF->getSubtarget<AArch64Subtarget>().getCLOpts();
   unsigned InstrCount = 0;
 
   // Check all instructions, except the terminators. It is assumed that
@@ -409,7 +407,7 @@ bool SSACCmpConv::canSpeculateInstrs(MachineBasicBlock *MBB,
     if (I.isDebugInstr())
       continue;
 
-    if (++InstrCount > CLOpts.ccmp_limit && !CLOpts.stress_ccmp) {
+    if (++InstrCount > 30) {
       return false;
     }
 
@@ -863,9 +861,6 @@ void AArch64ConditionalComparesImpl::invalidateTraces() {
 /// Return true if the conversion is a good idea.
 ///
 bool AArch64ConditionalComparesImpl::shouldConvert() {
-  // Stress testing mode disables all cost considerations.
-  if (STI->getCLOpts().stress_ccmp)
-    return true;
   if (!MinInstr)
     MinInstr = Traces->getEnsemble(MachineTraceStrategy::TS_MinInstrCount);
 

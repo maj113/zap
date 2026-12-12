@@ -96,7 +96,6 @@ public:
   bool run(MachineFunction &MF);
 
 private:
-  const AArch64Options *CLOpts;
   MachineRegisterInfo *MRI;
   const TargetRegisterInfo *TRI;
   RegisterClassInfo *RCI = nullptr;
@@ -246,11 +245,7 @@ public:
   bool isKillImmutable() const { return KillIsImmutable; }
 
   /// Return the preferred color of this chain.
-  Color getPreferredColor(unsigned Override) {
-    if (Override)
-      return Override == 1 ? Color::Even : Color::Odd;
-    return LastColor;
-  }
+  Color getPreferredColor() { return LastColor; }
 
   /// Return true if this chain (StartInst..KillInst) overlaps with Other.
   bool rangeOverlapsWith(const Chain &Other) const {
@@ -300,7 +295,6 @@ bool AArch64A57FPLoadBalancingImpl::run(MachineFunction &MF) {
   const AArch64Subtarget &ST = MF.getSubtarget<AArch64Subtarget>();
   if (!ST.balanceFPOps())
     return false;
-  CLOpts = &ST.getCLOpts();
 
   bool Changed = false;
 
@@ -427,8 +421,7 @@ Chain *AArch64A57FPLoadBalancingImpl::getAndEraseNext(Color PreferredColor,
       return Ch;
     }
 
-    if ((*I)->getPreferredColor(CLOpts->a57_fp_load_balancing_override) ==
-        PreferredColor) {
+    if ((*I)->getPreferredColor() == PreferredColor) {
       Chain *Ch = *I;
       L.erase(I);
       return Ch;
@@ -466,20 +459,19 @@ bool AArch64A57FPLoadBalancingImpl::colorChainSet(std::vector<Chain *> GV,
     return G1->startsBefore(G2);
   });
 
-  unsigned Override = CLOpts->a57_fp_load_balancing_override;
   Color PreferredColor = Parity < 0 ? Color::Even : Color::Odd;
   while (Chain *G = getAndEraseNext(PreferredColor, GV)) {
     // Start off by assuming we'll color to our own preferred color.
     Color C = PreferredColor;
     if (Parity == 0)
       // But if we really don't care, use the chain's preferred color.
-      C = G->getPreferredColor(Override);
+      C = G->getPreferredColor();
 
     // If we'll need a fixup FMOV, don't bother. Testing has shown that this
     // happens infrequently and when it does it has at least a 50% chance of
     // slowing code down instead of speeding it up.
-    if (G->requiresFixup() && C != G->getPreferredColor(Override)) {
-      C = G->getPreferredColor(Override);
+    if (G->requiresFixup() && C != G->getPreferredColor()) {
+      C = G->getPreferredColor();
     }
 
     Changed |= colorChain(G, C, MBB);
@@ -568,8 +560,7 @@ bool AArch64A57FPLoadBalancingImpl::colorChain(Chain *G, Color C,
     if (&I != G->getKill()) {
       MachineOperand &MO = I.getOperand(0);
 
-      bool Change =
-          CLOpts->a57_fp_load_balancing_force_all || getColor(MO.getReg()) != C;
+      bool Change = getColor(MO.getReg()) != C;
       if (G->requiresFixup() && &I == G->getLast())
         Change = false;
 

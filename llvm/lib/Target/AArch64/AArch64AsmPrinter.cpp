@@ -2084,13 +2084,8 @@ void AArch64AsmPrinter::emitPtrauthApplyIndirectAddend(Register Pointer,
 static PtrauthCheckMode getCheckMode(const MachineFunction *MF) {
   const AArch64Subtarget &STI = MF->getSubtarget<AArch64Subtarget>();
 
-  // If an override is passed via command line argument, just use that value.
-  if (std::optional<PtrauthCheckMode> Mode =
-          STI.getCLOpts().ptrauth_auth_checks)
-    return *Mode;
-
-  // Otherwise, on an FPAC CPU, you get traps whether you want them or not:
-  // there's no point in emitting checks or traps.
+  // On an FPAC CPU, you get traps whether you want them or not: there's no
+  // point in emitting checks or traps.
   if (STI.hasFPAC())
     return PtrauthCheckMode::Unchecked;
 

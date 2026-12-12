@@ -538,11 +538,6 @@ AArch64RegisterInfo::getUserReservedRegs(const MachineFunction &MF) const {
 BitVector
 AArch64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
-  for (size_t i = 0; i < AArch64::GPR32commonRegClass.getNumRegs(); ++i) {
-    if (MF.getSubtarget<AArch64Subtarget>().isXRegisterReservedForRA(i))
-      markSuperRegs(Reserved, AArch64::GPR32commonRegClass.getRegister(i));
-  }
-
   if (MF.getSubtarget<AArch64Subtarget>().isLRReservedForRA()) {
     // In order to prevent the register allocator from using LR, we need to
     // mark it as reserved. However we don't want to keep it reserved throughout
@@ -1460,10 +1455,6 @@ bool AArch64RegisterInfo::shouldCoalesce(
     const TargetRegisterClass *NewRC, LiveIntervals &LIS) const {
   MachineFunction &MF = *MI->getMF();
   MachineRegisterInfo &MRI = MF.getRegInfo();
-
-  if (MI->isSubregToReg() && MRI.subRegLivenessEnabled() &&
-      !MF.getSubtarget<AArch64Subtarget>().enableSRLTSubregToRegMitigation())
-    return false;
 
   if (MI->isCopy() &&
       ((DstRC->getID() == AArch64::GPR64RegClassID) ||
