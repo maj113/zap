@@ -40,11 +40,6 @@ template <typename T> class SmallVectorImpl;
 template <typename T> class StringMapEntry;
 class StringRef;
 class Twine;
-class LLVMRemarkStreamer;
-
-namespace remarks {
-class RemarkStreamer;
-}
 
 namespace vfs {
 class FileSystem;
@@ -252,28 +247,6 @@ public:
 
   /// Return if hotness threshold is requested from PSI.
   LLVM_ABI bool isDiagnosticsHotnessThresholdSetFromPSI() const;
-
-  /// The "main remark streamer" used by all the specialized remark streamers.
-  /// This streamer keeps generic remark metadata in memory throughout the life
-  /// of the LLVMContext. This metadata may be emitted in a section in object
-  /// files depending on the format requirements.
-  ///
-  /// All specialized remark streamers should convert remarks to
-  /// llvm::remarks::Remark and emit them through this streamer.
-  LLVM_ABI remarks::RemarkStreamer *getMainRemarkStreamer();
-  LLVM_ABI const remarks::RemarkStreamer *getMainRemarkStreamer() const;
-  LLVM_ABI void setMainRemarkStreamer(
-      std::unique_ptr<remarks::RemarkStreamer> MainRemarkStreamer);
-
-  /// The "LLVM remark streamer" used by LLVM to serialize remark diagnostics
-  /// comming from IR and MIR passes.
-  ///
-  /// If it does not exist, diagnostics are not saved in a file but only emitted
-  /// via the diagnostic handler.
-  LLVM_ABI LLVMRemarkStreamer *getLLVMRemarkStreamer();
-  LLVM_ABI const LLVMRemarkStreamer *getLLVMRemarkStreamer() const;
-  LLVM_ABI void
-  setLLVMRemarkStreamer(std::unique_ptr<LLVMRemarkStreamer> RemarkStreamer);
 
   /// The virtual filesystem used for inputs.
   /// Clients that enable the IO sandbox must set one to prevent violations.

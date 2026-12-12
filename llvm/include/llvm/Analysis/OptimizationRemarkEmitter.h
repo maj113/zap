@@ -63,8 +63,7 @@ public:
 
   /// Return true iff at least *some* remarks are enabled.
   bool enabled() const {
-    return F->getContext().getLLVMRemarkStreamer() ||
-           F->getContext().getDiagHandlerPtr()->isAnyRemarkEnabled();
+    return F->getContext().getDiagHandlerPtr()->isAnyRemarkEnabled();
   }
 
   /// Output the remark via the diagnostic handler and to the
@@ -105,8 +104,7 @@ public:
     return allowExtraAnalysis(F.getContext(), PassName);
   }
   static bool allowExtraAnalysis(LLVMContext &Ctx, StringRef PassName) {
-    return Ctx.getLLVMRemarkStreamer() ||
-           Ctx.getDiagHandlerPtr()->isAnyRemarkEnabled(PassName);
+    return Ctx.getDiagHandlerPtr()->isAnyRemarkEnabled(PassName);
   }
 
 private:

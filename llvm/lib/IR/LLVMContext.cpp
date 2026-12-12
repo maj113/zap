@@ -19,8 +19,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/DiagnosticPrinter.h"
-#include "llvm/IR/LLVMRemarkStreamer.h"
-#include "llvm/Remarks/RemarkStreamer.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -166,28 +164,6 @@ bool LLVMContext::isDiagnosticsHotnessThresholdSetFromPSI() const {
   return !pImpl->DiagnosticsHotnessThreshold.has_value();
 }
 
-remarks::RemarkStreamer *LLVMContext::getMainRemarkStreamer() {
-  return pImpl->MainRemarkStreamer.get();
-}
-const remarks::RemarkStreamer *LLVMContext::getMainRemarkStreamer() const {
-  return const_cast<LLVMContext *>(this)->getMainRemarkStreamer();
-}
-void LLVMContext::setMainRemarkStreamer(
-    std::unique_ptr<remarks::RemarkStreamer> RemarkStreamer) {
-  pImpl->MainRemarkStreamer = std::move(RemarkStreamer);
-}
-
-LLVMRemarkStreamer *LLVMContext::getLLVMRemarkStreamer() {
-  return pImpl->LLVMRS.get();
-}
-const LLVMRemarkStreamer *LLVMContext::getLLVMRemarkStreamer() const {
-  return const_cast<LLVMContext *>(this)->getLLVMRemarkStreamer();
-}
-void LLVMContext::setLLVMRemarkStreamer(
-    std::unique_ptr<LLVMRemarkStreamer> RemarkStreamer) {
-  pImpl->LLVMRS = std::move(RemarkStreamer);
-}
-
 vfs::FileSystem &LLVMContext::getVirtualFileSystem() const {
   return *getVirtualFileSystemPtr();
 }
@@ -259,10 +235,6 @@ LLVMContext::getDiagnosticMessagePrefix(DiagnosticSeverity Severity) {
 }
 
 void LLVMContext::diagnose(const DiagnosticInfo &DI) {
-  if (auto *OptDiagBase = dyn_cast<DiagnosticInfoOptimizationBase>(&DI))
-    if (LLVMRemarkStreamer *RS = getLLVMRemarkStreamer())
-      RS->emit(*OptDiagBase);
-
   // If there is a report handler, use it.
   if (pImpl->DiagHandler) {
     if (DI.getSeverity() == DS_Error)

@@ -63,11 +63,7 @@ class Function;
 class GlobalObject;
 class GlobalValue;
 class InlineAsm;
-class LLVMRemarkStreamer;
 class OptPassGate;
-namespace remarks {
-class RemarkStreamer;
-}
 template <typename T> class StringMapEntry;
 class StringRef;
 class TypedPointerType;
@@ -1625,11 +1621,6 @@ public:
   /// a MachineFunction in given module. Module must in OwnedModules.
   DenseMap<Module *, unsigned> MachineFunctionNums;
 
-  /// The main remark streamer used by all the other streamers (e.g. IR, MIR,
-  /// frontends, etc.). This should only be used by the specific streamers, and
-  /// never directly.
-  std::unique_ptr<remarks::RemarkStreamer> MainRemarkStreamer;
-
   /// The virtual file system used for inputs.
   IntrusiveRefCntPtr<vfs::FileSystem> FS;
 
@@ -1660,9 +1651,6 @@ public:
   /// llvm.expect branch weights to tolerate when emiting MisExpect diagnostics
   std::optional<uint32_t> DiagnosticsMisExpectTolerance = 0;
   bool MisExpectWarningRequested = false;
-
-  /// The specialized remark streamer used by LLVM's OptimizationRemarkEmitter.
-  std::unique_ptr<LLVMRemarkStreamer> LLVMRS;
 
   LLVMContext::YieldCallbackTy YieldCallback = nullptr;
   void *YieldOpaqueHandle = nullptr;

@@ -38,7 +38,6 @@ add_llvm_component_library(LLVMAsmPrinter
   MC
   MCParser
   ProfileData
-  Remarks
   Support
   Target
   TargetParser

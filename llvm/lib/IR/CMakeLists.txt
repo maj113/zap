@@ -49,7 +49,6 @@ add_llvm_component_library(LLVMCore
   IntrinsicInst.cpp
   LLVMContext.cpp
   LLVMContextImpl.cpp
-  LLVMRemarkStreamer.cpp
   LegacyPassManager.cpp
   MDBuilder.cpp
   MemoryModelRelaxationAnnotations.cpp
@@ -102,7 +101,6 @@ add_llvm_component_library(LLVMCore
   BinaryFormat
   Demangle
   Option
-  Remarks
   Support
   TargetParser
   )
