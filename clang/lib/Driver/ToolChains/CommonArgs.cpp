@@ -886,15 +886,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
                                          "cs-profile-path=" + Path));
   }
 
-  // This controls whether or not we perform JustMyCode instrumentation.
-  if (Args.hasFlag(options::OPT_fjmc, options::OPT_fno_jmc, false)) {
-    if (ToolChain.getEffectiveTriple().isOSBinFormatELF())
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                           "-enable-jmc-instrument"));
-    else
-      D.Diag(clang::diag::warn_drv_fjmc_for_elf_only);
-  }
-
   if (Args.hasFlag(options::OPT_femulated_tls, options::OPT_fno_emulated_tls,
                    Triple.hasDefaultEmulatedTLS())) {
     CmdArgs.push_back(
