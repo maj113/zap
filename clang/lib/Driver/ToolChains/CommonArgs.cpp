@@ -847,14 +847,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     }
   }
 
-  // Pass an option to enable split machine functions.
-  if (auto *A = Args.getLastArg(options::OPT_fsplit_machine_functions,
-                                options::OPT_fno_split_machine_functions)) {
-    if (A->getOption().matches(options::OPT_fsplit_machine_functions))
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                           "-function-splitting=all"));
-  }
-
   if (auto *A =
           Args.getLastArg(options::OPT_fpartition_static_data_sections,
                           options::OPT_fno_partition_static_data_sections)) {
@@ -2193,23 +2185,6 @@ void tools::addMachineOutlinerArgs(const Driver &D,
 
       // Disable Pass in Pipeline
       addArg(Twine("-enable-machine-outliner=never"));
-    }
-  }
-}
-
-void tools::addSplitMachineFunctionsArgs(const Driver &D,
-                                         const llvm::opt::ArgList &Args,
-                                         llvm::opt::ArgStringList &CmdArgs,
-                                         const llvm::Triple &Triple) {
-  if (Arg *A = Args.getLastArg(options::OPT_fsplit_machine_functions,
-                               options::OPT_fno_split_machine_functions)) {
-    if (!A->getOption().matches(options::OPT_fno_split_machine_functions)) {
-      // This codegen pass is only available on x86 and AArch64 ELF targets.
-      if ((Triple.isX86() || Triple.isAArch64()) && Triple.isOSBinFormatELF())
-        A->render(Args, CmdArgs);
-      else
-        D.Diag(diag::err_drv_unsupported_opt_for_target)
-            << A->getAsString(Args) << Triple.getTriple();
     }
   }
 }

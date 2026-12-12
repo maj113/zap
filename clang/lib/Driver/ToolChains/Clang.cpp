@@ -4342,13 +4342,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         options::OPT_fno_function_sections,
         options::OPT_fdata_sections,
         options::OPT_fno_data_sections,
-        options::OPT_fbasic_block_sections_EQ,
         options::OPT_funique_internal_linkage_names,
         options::OPT_fno_unique_internal_linkage_names,
         options::OPT_funique_section_names,
         options::OPT_fno_unique_section_names,
-        options::OPT_funique_basic_block_section_names,
-        options::OPT_fno_unique_basic_block_section_names,
         options::OPT_mrestrict_it,
         options::OPT_mno_restrict_it,
         options::OPT_mstackrealign,
@@ -5196,60 +5193,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   addSeparateSectionFlags(Triple, Args, CmdArgs);
 
-  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_address_map,
-                               options::OPT_fno_basic_block_address_map)) {
-    if (((Triple.isX86() || Triple.isAArch64()) && Triple.isOSBinFormatELF()) ||
-        (Triple.isX86() && Triple.isOSBinFormatCOFF())) {
-      if (A->getOption().matches(options::OPT_fbasic_block_address_map))
-        A->render(Args, CmdArgs);
-    } else {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_sections_EQ)) {
-    StringRef Val = A->getValue();
-    if (Val == "labels") {
-      D.Diag(diag::warn_drv_deprecated_arg)
-          << A->getAsString(Args) << /*hasReplacement=*/true
-          << "-fbasic-block-address-map";
-      CmdArgs.push_back("-fbasic-block-address-map");
-    } else if (Triple.isX86() && Triple.isOSBinFormatELF()) {
-      if (Val != "all" && Val != "none" && !Val.starts_with("list="))
-        D.Diag(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-      else
-        A->render(Args, CmdArgs);
-    } else if (Triple.isAArch64() && Triple.isOSBinFormatELF()) {
-      // "all" is not supported on AArch64 since branch relaxation creates new
-      // basic blocks for some cross-section branches.
-      if (Val != "labels" && Val != "none" && !Val.starts_with("list="))
-        D.Diag(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-      else
-        A->render(Args, CmdArgs);
-    } else if (Triple.isNVPTX()) {
-      // Do not pass the option to the GPU compilation. We still want it enabled
-      // for the host-side compilation, so seeing it here is not an error.
-    } else if (Val != "none") {
-      // =none is allowed everywhere. It's useful for overriding the option
-      // and is the same as not specifying the option.
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
-
   Args.addOptOutFlag(CmdArgs, options::OPT_funique_section_names,
                      options::OPT_fno_unique_section_names);
   Args.addOptInFlag(CmdArgs, options::OPT_fseparate_named_sections,
                     options::OPT_fno_separate_named_sections);
   Args.addOptInFlag(CmdArgs, options::OPT_funique_internal_linkage_names,
                     options::OPT_fno_unique_internal_linkage_names);
-  Args.addOptInFlag(CmdArgs, options::OPT_funique_basic_block_section_names,
-                    options::OPT_fno_unique_basic_block_section_names);
-
-  addSplitMachineFunctionsArgs(D, Args, CmdArgs, Triple);
 
   if (Arg *A =
           Args.getLastArg(options::OPT_fpartition_static_data_sections,
