@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Builds Zap on Windows from a worktree into a build directory, inside a build slot.
+
+Usage: build.py BUILD_DIR [--source WORKTREE] [--host BIN] [--slot NAME] [--no-slot] [--jobs N]
+                [--clean] [--configure-only]
+
+The configuration is the llvm-pe Windows release workflow's (windows-toolchain-release.yml) without ThinLTO:
+clang-cl from the workflow's bootstrap release (toolchain-2026.11.30.2), Release, static MSVC runtime, rpmalloc,
+/GS-, -O3, Haswell without AVX2 and FMA, no FP contraction, no unwind tables, X86 and AArch64, and the fork's
+code generation options (-enable-ipra, -x86-ipra-nocsr=false, -x86-function-alignment=1, -x86-internal-cc and
+lld-link's /OPT:LLDBRANCHRELAX). It builds clang, lld, llvm-ar and llvm-profdata in BUILD_DIR/build and
+installs a toolchain into BUILD_DIR/toolchain: bin/ with every driver name the reference app and the release use (clang,
+clang++, clang-cl, lld-link, ld.lld, llvm-ar, llvm-lib: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
+llvm-profdata.exe), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
+utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it.
+
+A rebuild of an existing BUILD_DIR is incremental (--clean starts over). The slot is the shared build slot of
+C:/Users/Maj/AppData/Local/Temp/android/slot.sh (three slots; a waiting slot_take_all blocks new takes);
+--no-slot skips it, for callers that already hold one. Exit status: 0 when the toolchain is installed.
+"""
+
+import argparse
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOCKS = "C:/Users/Maj/AppData/Local/Temp/android/locks"
+SLOTS = 3
+BOOTSTRAP = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Zap-toolchain", "toolchain-2026.11.30.2", "bin")
+TARGETS = ["clang", "lld", "llvm-ar", "llvm-profdata"]
+HEADER_COMPONENTS = ["core", "x86", "arm-common", "aarch64", "windows", "utility"]
+# Installed name -> built executable. Each driver picks its mode from its name.
+TOOLS = {
+    "clang.exe": "clang.exe", "clang++.exe": "clang.exe", "clang-cl.exe": "clang.exe",
+    "lld-link.exe": "lld.exe", "ld.lld.exe": "lld.exe",
+    "llvm-ar.exe": "llvm-ar.exe", "llvm-lib.exe": "llvm-ar.exe",
+    "llvm-profdata.exe": "llvm-profdata.exe",
+}
+LLVM_OPTIONS = ("-mllvm -enable-ipra -mllvm -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 "
+                "-mllvm -x86-internal-cc")
+LINK_OPTIONS = ("/mllvm:-enable-ipra /mllvm:-x86-ipra-nocsr=false /mllvm:-x86-function-alignment=1 "
+                "/mllvm:-x86-internal-cc /mllvm:-align-loops=1 /OPT:LLDBRANCHRELAX")
+TARGET_OPTIONS = "/clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off"
+
+
+class Slot:
+    """One build slot, the protocol of slot.sh: a build-N directory with an owner file."""
+
+    def __init__(self, name):
+        self.token = "%s %d %s" % (name, os.getpid(), time.strftime("%H:%M:%S"))
+        self.path = None
+
+    def __enter__(self):
+        announced = False
+        while True:
+            if not os.path.exists(os.path.join(LOCKS, "all")):
+                for i in range(1, SLOTS + 1):
+                    path = os.path.join(LOCKS, "build-%d" % i)
+                    try:
+                        os.mkdir(path)
+                    except FileExistsError:
+                        continue
+                    with open(os.path.join(path, "owner"), "w", newline="\n") as f:
+                        f.write(self.token + "\n")
+                    self.path = path
+                    print("build: slot %s" % path, flush=True)
+                    return self
+            if not announced:
+                print("build: waiting for a build slot", flush=True)
+                announced = True
+            time.sleep(30)
+
+    def __exit__(self, *exc):
+        try:
+            with open(os.path.join(self.path, "owner")) as f:
+                mine = f.read().strip() == self.token
+        except OSError:
+            mine = False
+        if mine:
+            shutil.rmtree(self.path, ignore_errors=True)
+
+
+def msvc_environment():
+    """The x64 developer environment of the newest Visual Studio with the C++ tools (vcvars64.bat)."""
+    # The installations' state files, as the reference app's tools/build.cpp reads them (no vswhere).
+    vcvars, newest = None, ()
+    for state in glob.glob(os.path.join(os.environ["ProgramData"], "Microsoft", "VisualStudio", "Packages",
+                                        "_Instances", "*", "state.json")):
+        with open(state, encoding="utf-8-sig") as f:
+            info = json.load(f)
+        path = os.path.join(info.get("installationPath", ""), "VC", "Auxiliary", "Build", "vcvars64.bat")
+        version = tuple(int(x) for x in info.get("installationVersion", "0").split(".") if x.isdigit())
+        if os.path.exists(path) and version > newest:
+            vcvars, newest = path, version
+    if not vcvars:
+        sys.exit("build: no Visual Studio with the x64 C++ tools (vcvars64.bat)")
+    out = subprocess.run('"%s" >nul && set' % vcvars, shell=True, capture_output=True, text=True, check=True).stdout
+    env = {}
+    for line in out.splitlines():
+        name, sep, value = line.partition("=")
+        if sep:
+            env[name] = value
+    return env
+
+
+def configure(source, build, env, host):
+    mt = shutil.which("mt.exe", path=env.get("PATH"))
+    if not mt:
+        sys.exit("build: no mt.exe in the developer environment")
+    options = [
+        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+        "-DCMAKE_C_COMPILER=%s/clang-cl.exe" % host, "-DCMAKE_CXX_COMPILER=%s/clang-cl.exe" % host,
+        "-DCMAKE_LINKER=%s/lld-link.exe" % host, "-DCMAKE_AR=%s/llvm-lib.exe" % host, "-DCMAKE_MT=%s" % mt,
+        "-DLLVM_PARALLEL_LINK_JOBS=2", "-DLLVM_ENABLE_RPMALLOC=ON",
+        "-DLLVM_ENABLE_PROJECTS=clang;lld", "-DLLVM_TARGETS_TO_BUILD=X86;AArch64",
+        "-DLLVM_ENABLE_ASSERTIONS=OFF", "-DLLVM_INCLUDE_TESTS=OFF", "-DLLVM_INCLUDE_BENCHMARKS=OFF",
+        "-DLLVM_INCLUDE_EXAMPLES=OFF", "-DLLVM_INCLUDE_DOCS=OFF", "-DCLANG_INCLUDE_TESTS=OFF",
+        "-DCLANG_INCLUDE_DOCS=OFF", "-DCLANG_ENABLE_CIR=OFF", "-DCLANG_ENABLE_STATIC_ANALYZER=OFF",
+        "-DCLANG_ENABLE_OBJC_REWRITER=OFF", "-DLLD_ENABLE_MACHO=OFF", "-DLLD_ENABLE_MINGW=OFF",
+        "-DLLD_ENABLE_WASM=OFF", "-DLLVM_ENABLE_DIA_SDK=OFF", "-DLLVM_ENABLE_LIBXML2=OFF",
+        "-DLLVM_ENABLE_ZLIB=OFF", "-DLLVM_ENABLE_ZSTD=OFF", "-DLLVM_PE_NO_UNWIND_TABLES=ON",
+        "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /clang:-O3 /DNDEBUG",
+        "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /clang:-O3 /DNDEBUG",
+        "-DCMAKE_EXE_LINKER_FLAGS=%s" % LINK_OPTIONS, "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
+    ]
+    env = dict(env, CFLAGS="/GS- %s %s" % (TARGET_OPTIONS, LLVM_OPTIONS),
+               CXXFLAGS="/GS- %s %s" % (TARGET_OPTIONS, LLVM_OPTIONS))
+    subprocess.run(["cmake", "-G", "Ninja", "-S", os.path.join(source, "llvm"), "-B", build] + options,
+                   env=env, check=True)
+
+
+def install(source, build, toolchain, env):
+    if os.path.exists(toolchain):
+        shutil.rmtree(toolchain)
+    bin_dir = os.path.join(toolchain, "bin")
+    os.makedirs(bin_dir)
+    first = {}
+    for name, built in TOOLS.items():
+        if built in first:
+            os.link(first[built], os.path.join(bin_dir, name))
+        else:
+            first[built] = os.path.join(bin_dir, name)
+            shutil.copy2(os.path.join(build, "bin", built), first[built])
+    for component in HEADER_COMPONENTS:
+        subprocess.run(["cmake", "--install", build, "--prefix", toolchain, "--component",
+                        "%s-resource-headers" % component], env=env, check=True, stdout=subprocess.DEVNULL)
+    shutil.copy2(os.path.join(source, "llvm", "LICENSE.TXT"), os.path.join(toolchain, "LICENSE.TXT"))
+    for project in ("llvm", "clang", "lld"):
+        os.makedirs(os.path.join(toolchain, "licenses", project))
+        shutil.copy2(os.path.join(source, project, "LICENSE.TXT"), os.path.join(toolchain, "licenses", project))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("build_dir")
+    parser.add_argument("--source", default=os.path.dirname(os.path.dirname(HERE)),
+                        help="the Zap worktree (default: the one holding this script)")
+    parser.add_argument("--host", default=BOOTSTRAP, help="the bin directory of the host clang-cl")
+    parser.add_argument("--slot", default="ZapBuild", help="the name written into the slot's owner file")
+    parser.add_argument("--no-slot", action="store_true")
+    parser.add_argument("--jobs", type=int, default=0)
+    parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--configure-only", action="store_true")
+    args = parser.parse_args()
+
+    source = os.path.abspath(args.source)
+    build = os.path.join(os.path.abspath(args.build_dir), "build")
+    toolchain = os.path.join(os.path.abspath(args.build_dir), "toolchain")
+    if not os.path.exists(os.path.join(args.host, "clang-cl.exe")):
+        sys.exit("build: no host clang-cl.exe in %s" % args.host)
+    if args.clean and os.path.exists(build):
+        shutil.rmtree(build)
+    env = msvc_environment()
+    start = time.monotonic()
+    with _NoSlot() if args.no_slot else Slot(args.slot):
+        taken = time.monotonic()
+        if not os.path.exists(os.path.join(build, "build.ninja")):
+            configure(source, build, env, args.host)
+        configured = time.monotonic()
+        if args.configure_only:
+            return 0
+        jobs = ["-j", str(args.jobs)] if args.jobs else []
+        if subprocess.run(["ninja", "-C", build] + jobs + TARGETS, env=env).returncode:
+            print("build: ninja failed", file=sys.stderr)
+            return 1
+        built = time.monotonic()
+    install(source, build, toolchain, env)
+    print("build: %s (slot wait %.0f s, configure %.0f s, ninja %.0f s, install %.0f s)" %
+          (toolchain, taken - start, configured - taken, built - configured, time.monotonic() - built))
+    return 0
+
+
+class _NoSlot:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())
