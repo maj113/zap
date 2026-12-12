@@ -369,36 +369,6 @@ bool TargetInstrInfo::isUnpredicatedTerminator(const MachineInstr &MI) const {
   return !isPredicated(MI);
 }
 
-bool TargetInstrInfo::PredicateInstruction(
-    MachineInstr &MI, ArrayRef<MachineOperand> Pred) const {
-  bool MadeChange = false;
-
-  assert(!MI.isBundle() &&
-         "TargetInstrInfo::PredicateInstruction() can't handle bundles");
-
-  const MCInstrDesc &MCID = MI.getDesc();
-  if (!MI.isPredicable())
-    return false;
-
-  for (unsigned j = 0, i = 0, e = MI.getNumOperands(); i != e; ++i) {
-    if (MCID.operands()[i].isPredicate()) {
-      MachineOperand &MO = MI.getOperand(i);
-      if (MO.isReg()) {
-        MO.setReg(Pred[j].getReg());
-        MadeChange = true;
-      } else if (MO.isImm()) {
-        MO.setImm(Pred[j].getImm());
-        MadeChange = true;
-      } else if (MO.isMBB()) {
-        MO.setMBB(Pred[j].getMBB());
-        MadeChange = true;
-      }
-      ++j;
-    }
-  }
-  return MadeChange;
-}
-
 bool TargetInstrInfo::hasLoadFromStackSlot(
     const MachineInstr &MI,
     SmallVectorImpl<const MachineMemOperand *> &Accesses) const {
@@ -1715,10 +1685,6 @@ unsigned TargetInstrInfo::defaultDefLatency(const TargetSubtargetInfo &STI,
   if (isHighLatencyDef(DefMI.getOpcode()))
     return SchedModel.HighLatency;
   return 1;
-}
-
-unsigned TargetInstrInfo::getPredicationCost(const MachineInstr &) const {
-  return 0;
 }
 
 unsigned TargetInstrInfo::getInstrLatency(const InstrItineraryData *ItinData,

@@ -881,72 +881,6 @@ public:
     return true;
   }
 
-  /// Return true if it's profitable to predicate
-  /// instructions with accumulated instruction latency of "NumCycles"
-  /// of the specified basic block, where the probability of the instructions
-  /// being executed is given by Probability, and Confidence is a measure
-  /// of our confidence that it will be properly predicted.
-  virtual bool isProfitableToIfCvt(MachineBasicBlock &MBB, unsigned NumCycles,
-                                   unsigned ExtraPredCycles,
-                                   BranchProbability Probability) const {
-    return false;
-  }
-
-  /// Second variant of isProfitableToIfCvt. This one
-  /// checks for the case where two basic blocks from true and false path
-  /// of a if-then-else (diamond) are predicated on mutually exclusive
-  /// predicates, where the probability of the true path being taken is given
-  /// by Probability, and Confidence is a measure of our confidence that it
-  /// will be properly predicted.
-  virtual bool isProfitableToIfCvt(MachineBasicBlock &TMBB, unsigned NumTCycles,
-                                   unsigned ExtraTCycles,
-                                   MachineBasicBlock &FMBB, unsigned NumFCycles,
-                                   unsigned ExtraFCycles,
-                                   BranchProbability Probability) const {
-    return false;
-  }
-
-  /// Return true if it's profitable for if-converter to duplicate instructions
-  /// of specified accumulated instruction latencies in the specified MBB to
-  /// enable if-conversion.
-  /// The probability of the instructions being executed is given by
-  /// Probability, and Confidence is a measure of our confidence that it
-  /// will be properly predicted.
-  virtual bool isProfitableToDupForIfCvt(MachineBasicBlock &MBB,
-                                         unsigned NumCycles,
-                                         BranchProbability Probability) const {
-    return false;
-  }
-
-  /// Return the increase in code size needed to predicate a contiguous run of
-  /// NumInsts instructions.
-  virtual unsigned extraSizeToPredicateInstructions(const MachineFunction &MF,
-                                                    unsigned NumInsts) const {
-    return 0;
-  }
-
-  /// Return an estimate for the code size reduction (in bytes) which will be
-  /// caused by removing the given branch instruction during if-conversion.
-  virtual unsigned predictBranchSizeForIfCvt(MachineInstr &MI) const {
-    return getInstSizeInBytes(MI);
-  }
-
-  /// Return true if it's profitable to unpredicate
-  /// one side of a 'diamond', i.e. two sides of if-else predicated on mutually
-  /// exclusive predicates.
-  /// e.g.
-  ///   subeq  r0, r1, #1
-  ///   addne  r0, r1, #1
-  /// =>
-  ///   sub    r0, r1, #1
-  ///   addne  r0, r1, #1
-  ///
-  /// This may be profitable is conditional instructions are always executed.
-  virtual bool isProfitableToUnpredicate(MachineBasicBlock &TMBB,
-                                         MachineBasicBlock &FMBB) const {
-    return false;
-  }
-
   /// Describes how the select will be materialized:
   ///   CondCycles        - number of cycles for compare and branch
   ///   TrueCycles        - number of cycles to the True register
@@ -1642,13 +1576,6 @@ public:
   /// Returns true if the instruction is already predicated.
   virtual bool isPredicated(const MachineInstr &MI) const { return false; }
 
-  /// Assumes the instruction is already predicated and returns true if the
-  /// instruction can be predicated again.
-  virtual bool canPredicatePredicatedInstr(const MachineInstr &MI) const {
-    assert(isPredicated(MI) && "Instruction is not predicated");
-    return false;
-  }
-
   // Returns a MIRPrinter comment for this machine operand.
   virtual std::string createMIROperandComment(const MachineInstr &MI,
                                               const MachineOperand &Op,
@@ -1674,38 +1601,6 @@ public:
                                          SmallVectorImpl<MachineOperand> &Cond,
                                          const MachineInstr &TailCall) const {
     llvm_unreachable("Target didn't implement replaceBranchWithTailCall!");
-  }
-
-  /// Convert the instruction into a predicated instruction.
-  /// It returns true if the operation was successful.
-  virtual bool PredicateInstruction(MachineInstr &MI,
-                                    ArrayRef<MachineOperand> Pred) const;
-
-  /// Returns true if the first specified predicate
-  /// subsumes the second, e.g. GE subsumes GT.
-  virtual bool SubsumesPredicate(ArrayRef<MachineOperand> Pred1,
-                                 ArrayRef<MachineOperand> Pred2) const {
-    return false;
-  }
-
-  /// If the specified instruction defines any predicate
-  /// or condition code register(s) used for predication, returns true as well
-  /// as the definition predicate(s) by reference.
-  /// SkipDead should be set to false at any point that dead
-  /// predicate instructions should be considered as being defined.
-  /// A dead predicate instruction is one that is guaranteed to be removed
-  /// after a call to PredicateInstruction.
-  virtual bool ClobbersPredicate(MachineInstr &MI,
-                                 std::vector<MachineOperand> &Pred,
-                                 bool SkipDead) const {
-    return false;
-  }
-
-  /// Return true if the specified instruction can be predicated.
-  /// By default, this returns true for every instruction with a
-  /// PredicateOperand.
-  virtual bool isPredicable(const MachineInstr &MI) const {
-    return MI.getDesc().isPredicable();
   }
 
   /// Return true if it's safe to move a machine
@@ -1851,8 +1746,6 @@ public:
   virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
                                    const MachineInstr &MI,
                                    unsigned *PredCost = nullptr) const;
-
-  virtual unsigned getPredicationCost(const MachineInstr &MI) const;
 
   virtual unsigned getInstrLatency(const InstrItineraryData *ItinData,
                                    SDNode *Node) const;

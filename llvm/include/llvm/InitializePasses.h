@@ -77,7 +77,6 @@ LLVM_ABI void initializeDummyCGSCCPassPass(PassRegistry &);
 LLVM_ABI void initializeDwarfEHPrepareLegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeEarlyCSELegacyPassPass(PassRegistry &);
 LLVM_ABI void initializeEarlyIfConverterLegacyPass(PassRegistry &);
-LLVM_ABI void initializeEarlyIfPredicatorPass(PassRegistry &);
 LLVM_ABI void initializeEarlyMachineLICMPass(PassRegistry &);
 LLVM_ABI void initializeEarlyTailDuplicateLegacyPass(PassRegistry &);
 LLVM_ABI void initializeEdgeBundlesWrapperLegacyPass(PassRegistry &);

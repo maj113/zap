@@ -231,10 +231,6 @@ LLVM_ABI extern char &MachineTraceMetricsID;
 /// inserting cmov instructions.
 LLVM_ABI extern char &EarlyIfConverterLegacyID;
 
-/// EarlyIfPredicator - This pass performs if-conversion on SSA form by
-/// predicating if/else block and insert select at the join point.
-LLVM_ABI extern char &EarlyIfPredicatorID;
-
 /// This pass performs instruction combining using trace metrics to estimate
 /// critical-path and resource depth.
 LLVM_ABI extern char &MachineCombinerID;
