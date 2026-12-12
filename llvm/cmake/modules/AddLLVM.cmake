@@ -1228,13 +1228,10 @@ endmacro(add_llvm_executable name)
 if(NOT LLVM_TOOLCHAIN_TOOLS)
   set (LLVM_TOOLCHAIN_TOOLS
     llvm-ar
-    llvm-ranlib
-    llvm-lib
     llvm-profdata
     # symlink version of some of above tools that are enabled by
     # LLVM_INSTALL_BINUTILS_SYMLINKS.
     ar
-    ranlib
     )
   if (LLVM_TOOL_LLVM_DRIVER_BUILD)
     list(APPEND LLVM_TOOLCHAIN_TOOLS llvm-driver)
