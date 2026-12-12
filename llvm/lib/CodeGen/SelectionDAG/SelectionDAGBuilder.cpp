@@ -4906,7 +4906,8 @@ void SelectionDAGBuilder::visitStore(const StoreInst &I) {
   const MDNode *MemCacheHint =
       getMemCacheHintMetadata(I, I.getPointerOperandIndex());
 
-  auto MMOFlags = TLI.getStoreMemOperandFlags(I, DAG.getDataLayout());
+  auto MMOFlags = DAG.getTargetLoweringInfo().getStoreMemOperandFlags(
+      I, DAG.getDataLayout());
 
   unsigned ChainI = 0;
   for (unsigned i = 0; i != NumValues; ++i, ++ChainI) {
