@@ -3076,10 +3076,6 @@ def SwiftAsyncContext : ParameterABIAttr {
   let Spellings = [Clang<"swift_async_context">];
 }
 
-def SwiftErrorResult : ParameterABIAttr {
-  let Spellings = [Clang<"swift_error_result">];
-}
-
 def SwiftIndirectResult : ParameterABIAttr {
   let Spellings = [Clang<"swift_indirect_result">];
 }

@@ -183,8 +183,7 @@ public:
 
 class X86_32SwiftABIInfo : public SwiftABIInfo {
 public:
-  explicit X86_32SwiftABIInfo(CodeGenTypes &CGT)
-      : SwiftABIInfo(CGT, /*SwiftErrorInRegister=*/false) {}
+  explicit X86_32SwiftABIInfo(CodeGenTypes &CGT) : SwiftABIInfo(CGT) {}
 
   bool shouldPassIndirectly(ArrayRef<llvm::Type *> ComponentTys,
                             bool AsReturnValue) const override {
@@ -1546,8 +1545,7 @@ class X86_64TargetCodeGenInfo : public TargetCodeGenInfo {
 public:
   X86_64TargetCodeGenInfo(CodeGen::CodeGenTypes &CGT, X86AVXABILevel AVXLevel)
       : TargetCodeGenInfo(std::make_unique<X86_64ABIInfo>(CGT, AVXLevel)) {
-    SwiftInfo =
-        std::make_unique<SwiftABIInfo>(CGT, /*SwiftErrorInRegister=*/true);
+    SwiftInfo = std::make_unique<SwiftABIInfo>(CGT);
   }
 
   /// Disable tail call on x86-64. The epilogue code before the tail jump blocks
@@ -1843,8 +1841,7 @@ public:
   WinX86_64TargetCodeGenInfo(CodeGen::CodeGenTypes &CGT,
                              X86AVXABILevel AVXLevel)
       : TargetCodeGenInfo(std::make_unique<WinX86_64ABIInfo>(CGT, AVXLevel)) {
-    SwiftInfo =
-        std::make_unique<SwiftABIInfo>(CGT, /*SwiftErrorInRegister=*/true);
+    SwiftInfo = std::make_unique<SwiftABIInfo>(CGT);
   }
 
   void setTargetAttributes(const Decl *D, llvm::GlobalValue *GV,

@@ -165,14 +165,12 @@ public:
 class SwiftABIInfo {
 protected:
   CodeGenTypes &CGT;
-  bool SwiftErrorInRegister;
 
   bool occupiesMoreThan(ArrayRef<llvm::Type *> scalarTypes,
                         unsigned maxAllRegisters) const;
 
 public:
-  SwiftABIInfo(CodeGen::CodeGenTypes &CGT, bool SwiftErrorInRegister)
-      : CGT(CGT), SwiftErrorInRegister(SwiftErrorInRegister) {}
+  explicit SwiftABIInfo(CodeGen::CodeGenTypes &CGT) : CGT(CGT) {}
 
   virtual ~SwiftABIInfo();
 
@@ -185,9 +183,6 @@ public:
   /// convention perspective.
   virtual bool isLegalVectorType(CharUnits VectorSize, llvm::Type *EltTy,
                                  unsigned NumElts) const;
-
-  /// Returns true if swifterror is lowered to a register by the target ABI.
-  bool isSwiftErrorInRegister() const { return SwiftErrorInRegister; };
 };
 } // end namespace CodeGen
 } // end namespace clang

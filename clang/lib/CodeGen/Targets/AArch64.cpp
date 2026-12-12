@@ -118,8 +118,7 @@ private:
 
 class AArch64SwiftABIInfo : public SwiftABIInfo {
 public:
-  explicit AArch64SwiftABIInfo(CodeGenTypes &CGT)
-      : SwiftABIInfo(CGT, /*SwiftErrorInRegister=*/true) {}
+  explicit AArch64SwiftABIInfo(CodeGenTypes &CGT) : SwiftABIInfo(CGT) {}
 
   bool isLegalVectorType(CharUnits VectorSize, llvm::Type *EltTy,
                          unsigned NumElts) const override;
