@@ -68,20 +68,6 @@ static bool isValidSwiftIndirectResultType(QualType Ty) {
   return Ty.getAddressSpace() == LangAS::Default;
 }
 
-/// Pointers and references to pointers in the default address space.
-static bool isValidSwiftErrorResultType(QualType Ty) {
-  if (const auto *PtrType = Ty->getAs<PointerType>()) {
-    Ty = PtrType->getPointeeType();
-  } else if (const auto *RefType = Ty->getAs<ReferenceType>()) {
-    Ty = RefType->getPointeeType();
-  } else {
-    return Ty->isDependentType();
-  }
-  if (!Ty.getQualifiers().empty())
-    return false;
-  return isValidSwiftContextType(Ty);
-}
-
 static bool isValidIdentifierEscapedChar(char c) {
   if (c == '`' || c == '\\')
     return false;
@@ -821,7 +807,7 @@ void SemaSwift::AddParameterABIAttr(Decl *D, const AttributeCommonInfo &CI,
   case ParameterABI::SwiftContext:
     if (!isValidSwiftContextType(type)) {
       Diag(CI.getLoc(), diag::err_swift_abi_parameter_wrong_type)
-          << getParameterABISpelling(abi) << /*pointer to pointer */ 0 << type;
+          << getParameterABISpelling(abi) << type;
     }
     D->addAttr(::new (Context) SwiftContextAttr(Context, CI));
     return;
@@ -829,23 +815,15 @@ void SemaSwift::AddParameterABIAttr(Decl *D, const AttributeCommonInfo &CI,
   case ParameterABI::SwiftAsyncContext:
     if (!isValidSwiftContextType(type)) {
       Diag(CI.getLoc(), diag::err_swift_abi_parameter_wrong_type)
-          << getParameterABISpelling(abi) << /*pointer to pointer */ 0 << type;
+          << getParameterABISpelling(abi) << type;
     }
     D->addAttr(::new (Context) SwiftAsyncContextAttr(Context, CI));
-    return;
-
-  case ParameterABI::SwiftErrorResult:
-    if (!isValidSwiftErrorResultType(type)) {
-      Diag(CI.getLoc(), diag::err_swift_abi_parameter_wrong_type)
-          << getParameterABISpelling(abi) << /*pointer to pointer */ 1 << type;
-    }
-    D->addAttr(::new (Context) SwiftErrorResultAttr(Context, CI));
     return;
 
   case ParameterABI::SwiftIndirectResult:
     if (!isValidSwiftIndirectResultType(type)) {
       Diag(CI.getLoc(), diag::err_swift_abi_parameter_wrong_type)
-          << getParameterABISpelling(abi) << /*pointer*/ 0 << type;
+          << getParameterABISpelling(abi) << type;
     }
     D->addAttr(::new (Context) SwiftIndirectResultAttr(Context, CI));
     return;

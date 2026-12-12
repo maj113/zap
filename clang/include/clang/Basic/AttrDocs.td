@@ -6362,10 +6362,6 @@ of the first phase, as follows:
 - The context parameter, if present, should be represented as a trailing
   parameter with the `swift_context` attribute.
 
-- The error result parameter, if present, should be represented as a
-  trailing parameter (always following a context parameter) with the
-  `swift_error_result` attribute.
-
 `swiftcall` does not support variadic arguments or unprototyped functions.
 
 The parameter ABI treatment attributes are aspects of the function type.
@@ -6378,8 +6374,7 @@ Support for this feature is target-dependent, although it should be
 supported on every target that Swift supports. Query for this attribute
 with `__has_attribute(swiftcall)`. Query if the target supports the
 calling convention with `__has_extension(swiftcc)`. This implies
-support for the `swift_context`, `swift_error_result`, and
-`swift_indirect_result` attributes.
+support for the `swift_context` and `swift_indirect_result` attributes.
 
 Since this attribute follows the Swift calling convention, it is
 considered ABI-unstable except on targets where the Swift project
@@ -6401,9 +6396,7 @@ ABI treatment.
 This treatment generally passes the context value in a special register
 which is normally callee-preserved.
 
-A `swift_context` parameter must either be the last parameter or must be
-followed by a `swift_error_result` parameter (which itself must always be
-the last parameter).
+A `swift_context` parameter must be the last parameter.
 
 A context parameter must have pointer or reference type.
   }];
@@ -6421,8 +6414,7 @@ the following:
 
 - A parameter may be marked `swift_async_context`, `swift_context`
   or `swift_indirect_result` (with the same restrictions on parameter
-  ordering as `swiftcall`) but the parameter attribute
-  `swift_error_result` is not permitted.
+  ordering as `swiftcall`).
 - A `swiftasynccall` function must have return type `void`.
 - Within a `swiftasynccall` function, a call to a `swiftasynccall`
   function that is the immediate operand of a `return` statement is
@@ -6457,40 +6449,6 @@ If the function is not `swiftasynccall`, this attribute only generates
 extended frame information.
 
 A context parameter must have pointer or reference type.
-  }];
-}
-
-def SwiftErrorResultDocs : Documentation {
-  let Category = DocCatVariable;
-  let Content = [{
-The `swift_error_result` attribute marks a parameter of a `swiftcall`
-function as having the special error-result ABI treatment.
-
-This treatment generally passes the underlying error value in and out of
-the function through a special register which is normally callee-preserved.
-This is modeled in C by pretending that the register is addressable memory:
-
-- The caller appears to pass the address of a variable of pointer type.
-  The current value of this variable is copied into the register before
-  the call; if the call returns normally, the value is copied back into the
-  variable.
-- The callee appears to receive the address of a variable. This address
-  is actually a hidden location in its own stack, initialized with the
-  value of the register upon entry. When the function returns normally,
-  the value in that hidden location is written back to the register.
-
-A `swift_error_result` parameter must be the last parameter, and it must be
-preceded by a `swift_context` parameter.
-
-A `swift_error_result` parameter must have type `T**` or `T*&` for some
-type T. Note that no qualifiers are permitted on the intermediate level.
-
-It is undefined behavior if the caller does not pass a pointer or
-reference to a valid object.
-
-The standard convention is that the error value itself (that is, the
-value stored in the apparent argument) will be null upon function entry,
-but this is not enforced by the ABI.
   }];
 }
 
