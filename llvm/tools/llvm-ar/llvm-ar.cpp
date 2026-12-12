@@ -15,7 +15,6 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/Magic.h"
-#include "llvm/IR/LLVMContext.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/ArchiveWriter.h"
 #include "llvm/Object/SymbolicFile.h"
@@ -68,9 +67,7 @@ static void printRanLibHelp(StringRef ToolName) {
          << "  -V --version          - Display the version of this program\n"
          << "  -D                    - Use zero for timestamps and uids/gids "
             "(default)\n"
-         << "  -U                    - Use actual timestamps and uids/gids\n"
-         << "  -X{32|64|32_64|any}   - Specify which archive symbol tables "
-            "should be generated if they do not already exist (AIX OS only)\n";
+         << "  -U                    - Use actual timestamps and uids/gids\n";
 }
 
 static void printArHelp(StringRef ToolName) {
@@ -81,8 +78,6 @@ static void printArHelp(StringRef ToolName) {
     =gnu                -   gnu
     =darwin             -   darwin
     =bsd                -   bsd
-    =bigarchive         -   big archive (AIX OS)
-    =zos                -   zos archive (z/OS OS)
     =coff               -   coff
   --plugin=<string>     - ignored for compatibility
   -h --help             - display this help and exit
@@ -92,7 +87,6 @@ static void printArHelp(StringRef ToolName) {
     =windows            -   windows
   --thin                - create a thin archive
   --version             - print the version and exit
-  -X{32|64|32_64|any}   - object mode (only for AIX OS)
   @<file>               - read options from <file>
 
 OPERATIONS:
@@ -201,8 +195,6 @@ enum Format {
   COFF,
   BSD,
   DARWIN,
-  BIGARCHIVE,
-  ZOSARCHIVE,
   Unknown
 };
 }
@@ -223,10 +215,6 @@ enum ArchiveOperation {
   Extract,         ///< Extract files back to file system
   CreateSymTab     ///< Create a symbol table in an existing archive
 };
-
-enum class BitModeTy { Bit32, Bit64, Bit32_64, Any, Unknown };
-
-static BitModeTy BitMode = BitModeTy::Bit32;
 
 // Modifiers to follow operation to vary behavior
 static bool AddAfter = false;             ///< 'a' modifier
@@ -652,52 +640,6 @@ static bool shouldCreateArchive(ArchiveOperation Op) {
   llvm_unreachable("Missing entry in covered switch.");
 }
 
-static bool isValidInBitMode(Binary &Bin) {
-  if (BitMode == BitModeTy::Bit32_64 || BitMode == BitModeTy::Any)
-    return true;
-
-  if (SymbolicFile *SymFile = dyn_cast<SymbolicFile>(&Bin)) {
-    bool Is64Bit = SymFile->is64Bit();
-    if ((Is64Bit && (BitMode == BitModeTy::Bit32)) ||
-        (!Is64Bit && (BitMode == BitModeTy::Bit64)))
-      return false;
-  }
-  // In AIX "ar", non-object files are always considered to have a valid bit
-  // mode.
-  return true;
-}
-
-Expected<std::unique_ptr<Binary>> getAsBinary(const NewArchiveMember &NM,
-                                              LLVMContext *Context) {
-  auto BinaryOrErr = createBinary(NM.Buf->getMemBufferRef(), Context);
-  if (BinaryOrErr)
-    return std::move(*BinaryOrErr);
-  return BinaryOrErr.takeError();
-}
-
-Expected<std::unique_ptr<Binary>> getAsBinary(const Archive::Child &C,
-                                              LLVMContext *Context) {
-  return C.getAsBinary(Context);
-}
-
-template <class A> static bool isValidInBitMode(const A &Member) {
-  if (object::Archive::getDefaultKind() != object::Archive::K_AIXBIG)
-    return true;
-  LLVMContext Context;
-  Expected<std::unique_ptr<Binary>> BinOrErr = getAsBinary(Member, &Context);
-  // In AIX "ar", if there is a non-object file member, it is never ignored due
-  // to the bit mode setting.
-  if (!BinOrErr) {
-    consumeError(BinOrErr.takeError());
-    return true;
-  }
-  return isValidInBitMode(*BinOrErr.get());
-}
-
-static void warnInvalidObjectForFileMode(Twine Name) {
-  warn("'" + Name + "' is not valid with the current object file mode");
-}
-
 static void performReadOperation(ArchiveOperation Operation,
                                  object::Archive *OldArchive) {
   if (Operation == Extract && OldArchive->isThin())
@@ -711,10 +653,6 @@ static void performReadOperation(ArchiveOperation Operation,
       Expected<StringRef> NameOrErr = C.getName();
       failIfError(NameOrErr.takeError());
       StringRef Name = NameOrErr.get();
-
-      // Check whether to ignore this object due to its bitness.
-      if (!isValidInBitMode(C))
-        continue;
 
       if (Filter) {
         auto I = find_if(Members, [Name](StringRef Path) {
@@ -826,10 +764,6 @@ static void addMember(std::vector<NewArchiveMember> &Members,
 static void addMember(std::vector<NewArchiveMember> &Members,
                       StringRef FileName, bool FlattenArchive = false) {
   NewArchiveMember NM = getArchiveMember(FileName);
-  if (!isValidInBitMode(NM)) {
-    warnInvalidObjectForFileMode(FileName);
-    return;
-  }
 
   if (FlattenArchive &&
       identify_magic(NM.Buf->getBuffer()) == file_magic::archive) {
@@ -860,9 +794,6 @@ static InsertAction computeInsertAction(ArchiveOperation Operation,
                                         StringRef Name,
                                         std::vector<StringRef>::iterator &Pos,
                                         StringMap<int> &MemberCount) {
-  if (!isValidInBitMode(Member))
-    return IA_AddOldMember;
-
   if (Operation == QuickAppend || Members.empty())
     return IA_AddOldMember;
 
@@ -937,7 +868,7 @@ computeNewArchiveMembers(ArchiveOperation Operation,
       Expected<StringRef> NameOrErr = Child.getName();
       failIfError(NameOrErr.takeError());
       std::string Name = std::string(NameOrErr.get());
-      if (comparePaths(Name, RelPos) && isValidInBitMode(Child)) {
+      if (comparePaths(Name, RelPos)) {
         assert(AddAfter || AddBefore);
         if (AddBefore)
           InsertPos = Pos;
@@ -951,14 +882,7 @@ computeNewArchiveMembers(ArchiveOperation Operation,
 
       auto HandleNewMember = [](auto Member, auto &Members, auto &Child) {
         NewArchiveMember NM = getArchiveMember(*Member);
-        if (isValidInBitMode(NM))
-          addMember(Members, NM);
-        else {
-          // If a new member is not a valid object for the bit mode, add
-          // the old member back.
-          warnInvalidObjectForFileMode(*Member);
-          addChildMember(Members, Child, /*FlattenArchive=*/Thin);
-        }
+        addMember(Members, NM);
       };
 
       switch (Action) {
@@ -1083,16 +1007,6 @@ static void performWriteOperation(ArchiveOperation Operation,
       fail("only the gnu format has a thin mode");
     Kind = object::Archive::K_DARWIN;
     break;
-  case BIGARCHIVE:
-    if (Thin)
-      fail("only the gnu format has a thin mode");
-    Kind = object::Archive::K_AIXBIG;
-    break;
-  case ZOSARCHIVE:
-    if (Thin)
-      fail("only the gnu format has a thin mode");
-    Kind = object::Archive::K_ZOS;
-    break;
   case Unknown:
     llvm_unreachable("");
   }
@@ -1110,31 +1024,8 @@ static void createSymbolTable(object::Archive *OldArchive) {
   // In summary, we only need to update the symbol table if we have none.
   // This is actually very common because of broken build systems that think
   // they have to run ranlib.
-  if (OldArchive->hasSymbolTable()) {
-    if (OldArchive->kind() != object::Archive::K_AIXBIG)
-      return;
-
-    // For archives in the Big Archive format, the bit mode option specifies
-    // which symbol table to generate. The presence of a symbol table that does
-    // not match the specified bit mode does not prevent creation of the symbol
-    // table that has been requested.
-    if (OldArchive->kind() == object::Archive::K_AIXBIG) {
-      BigArchive *BigArc = dyn_cast<BigArchive>(OldArchive);
-      if (BigArc->has32BitGlobalSymtab() &&
-          Symtab == SymtabWritingMode::BigArchive32)
-        return;
-
-      if (BigArc->has64BitGlobalSymtab() &&
-          Symtab == SymtabWritingMode::BigArchive64)
-        return;
-
-      if (BigArc->has32BitGlobalSymtab() && BigArc->has64BitGlobalSymtab() &&
-          Symtab == SymtabWritingMode::NormalSymtab)
-        return;
-
-      Symtab = SymtabWritingMode::NormalSymtab;
-    }
-  }
+  if (OldArchive->hasSymbolTable())
+    return;
   if (OldArchive->isThin())
     Thin = true;
   performWriteOperation(CreateSymTab, OldArchive, nullptr, nullptr);
@@ -1306,15 +1197,6 @@ static bool handleGenericOption(StringRef arg) {
   return false;
 }
 
-static BitModeTy getBitMode(const char *RawBitMode) {
-  return StringSwitch<BitModeTy>(RawBitMode)
-      .Case("32", BitModeTy::Bit32)
-      .Case("64", BitModeTy::Bit64)
-      .Case("32_64", BitModeTy::Bit32_64)
-      .Case("any", BitModeTy::Any)
-      .Default(BitModeTy::Unknown);
-}
-
 static const char *matchFlagWithArg(StringRef Expected,
                                     ArrayRef<const char *>::iterator &ArgIt,
                                     ArrayRef<const char *> Args) {
@@ -1363,14 +1245,6 @@ static int ar_main(int argc, char **argv) {
 
   cl::ExpandResponseFiles(Saver, getRspQuoting(ArrayRef(argv, argc)), Argv);
 
-  // Get BitMode from enviorment variable "OBJECT_MODE" for AIX OS, if
-  // specified.
-  if (object::Archive::getDefaultKind() == object::Archive::K_AIXBIG) {
-    BitMode = getBitMode(getenv("OBJECT_MODE"));
-    if (BitMode == BitModeTy::Unknown)
-      BitMode = BitModeTy::Bit32;
-  }
-
   for (ArrayRef<const char *>::iterator ArgIt = Argv.begin();
        ArgIt != Argv.end(); ++ArgIt) {
     const char *Match = nullptr;
@@ -1409,9 +1283,7 @@ static int ar_main(int argc, char **argv) {
                        .Case("gnu", GNU)
                        .Case("darwin", DARWIN)
                        .Case("bsd", BSD)
-                       .Case("bigarchive", BIGARCHIVE)
                        .Case("coff", COFF)
-                       .Case("zos", ZOSARCHIVE)
                        .Default(Unknown);
       if (FormatType == Unknown)
         fail(std::string("Invalid format ") + Match);
@@ -1427,18 +1299,6 @@ static int ar_main(int argc, char **argv) {
         matchFlagWithArg("rsp-quoting", ArgIt, Argv))
       continue;
 
-    if (strncmp(*ArgIt, "-X", 2) == 0) {
-      if (object::Archive::getDefaultKind() == object::Archive::K_AIXBIG) {
-        Match = *(*ArgIt + 2) != '\0' ? *ArgIt + 2 : *(++ArgIt);
-        BitMode = getBitMode(Match);
-        if (BitMode == BitModeTy::Unknown)
-          fail(Twine("invalid bit mode: ") + Match);
-        continue;
-      } else {
-        fail(Twine(*ArgIt) + " option not supported on non AIX OS");
-      }
-    }
-
     Options += *ArgIt + 1;
   }
 
@@ -1447,7 +1307,6 @@ static int ar_main(int argc, char **argv) {
 
 static int ranlib_main(int argc, char **argv) {
   std::vector<StringRef> Archives;
-  bool HasAIXXOption = false;
 
   for (int i = 1; i < argc; ++i) {
     StringRef arg(argv[i]);
@@ -1466,27 +1325,6 @@ static int ranlib_main(int argc, char **argv) {
         } else if (arg.front() == 'V') {
           cl::PrintVersionMessage();
           return 0;
-        } else if (arg.front() == 'X') {
-          if (object::Archive::getDefaultKind() == object::Archive::K_AIXBIG) {
-            HasAIXXOption = true;
-            arg.consume_front("X");
-            const char *Xarg = arg.data();
-            if (Xarg[0] == '\0') {
-              if (argv[i + 1][0] != '-')
-                BitMode = getBitMode(argv[++i]);
-              else
-                BitMode = BitModeTy::Unknown;
-            } else
-              BitMode = getBitMode(arg.data());
-
-            if (BitMode == BitModeTy::Unknown)
-              fail("the specified object mode is not valid. Specify -X32, "
-                   "-X64, -X32_64, or -Xany");
-          } else {
-            fail(Twine("-") + Twine(arg) +
-                 " option not supported on non AIX OS");
-          }
-          break;
         } else {
           // TODO: GNU ranlib also supports a -t flag
           fail("Invalid option: '-" + arg + "'");
@@ -1495,31 +1333,6 @@ static int ranlib_main(int argc, char **argv) {
       }
     } else {
       Archives.push_back(arg);
-    }
-  }
-
-  if (object::Archive::getDefaultKind() == object::Archive::K_AIXBIG) {
-    // If not specify -X option, get BitMode from enviorment variable
-    // "OBJECT_MODE" for AIX OS if specify.
-    if (!HasAIXXOption) {
-      if (char *EnvObjectMode = getenv("OBJECT_MODE")) {
-        BitMode = getBitMode(EnvObjectMode);
-        if (BitMode == BitModeTy::Unknown)
-          fail("the OBJECT_MODE environment variable has an invalid value. "
-               "OBJECT_MODE must be 32, 64, 32_64, or any");
-      }
-    }
-
-    switch (BitMode) {
-    case BitModeTy::Bit32:
-      Symtab = SymtabWritingMode::BigArchive32;
-      break;
-    case BitModeTy::Bit64:
-      Symtab = SymtabWritingMode::BigArchive64;
-      break;
-    default:
-      Symtab = SymtabWritingMode::NormalSymtab;
-      break;
     }
   }
 

@@ -25,7 +25,6 @@
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/SymbolicFile.h"
 #include "llvm/Support/Alignment.h"
-#include "llvm/Support/ConvertEBCDIC.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -176,25 +175,15 @@ static bool isDarwin(object::Archive::Kind Kind) {
          Kind == object::Archive::K_DARWIN64;
 }
 
-static bool isAIXBigArchive(object::Archive::Kind Kind) {
-  return Kind == object::Archive::K_AIXBIG;
-}
-
 static bool isCOFFArchive(object::Archive::Kind Kind) {
   return Kind == object::Archive::K_COFF;
-}
-
-static bool isZOSArchive(object::Archive::Kind Kind) {
-  return Kind == object::Archive::K_ZOS;
 }
 
 static bool isBSDLike(object::Archive::Kind Kind) {
   switch (Kind) {
   case object::Archive::K_GNU:
   case object::Archive::K_GNU64:
-  case object::Archive::K_AIXBIG:
   case object::Archive::K_COFF:
-  case object::Archive::K_ZOS:
     return false;
   case object::Archive::K_BSD:
   case object::Archive::K_DARWIN:
@@ -255,56 +244,6 @@ printBSDMemberHeader(raw_ostream &Out, uint64_t Pos, StringRef Name,
     Out.write(uint8_t(0));
 }
 
-static void
-printZOSMemberHeader(raw_ostream &Out, StringRef Name,
-                     const sys::TimePoint<std::chrono::seconds> &ModTime,
-                     unsigned UID, unsigned GID, unsigned Perms,
-                     uint64_t Size) {
-  std::string AHeader;
-  raw_string_ostream AOut(AHeader);
-  if (Name.size() <= 16) {
-    printWithSpacePadding(AOut, Twine(Name), 16);
-    printRestOfMemberHeader(AOut, ModTime, UID, GID, Perms, Size);
-  } else {
-    // z/OS ar stores the exact name length inline with no extra alignment
-    // padding, unlike the BSD format which pads to an 8-byte boundary.
-    printWithSpacePadding(AOut, Twine("#1/") + Twine(Name.size()), 16);
-    printRestOfMemberHeader(AOut, ModTime, UID, GID, Perms, Name.size() + Size);
-    AOut << Name;
-  }
-  SmallString<256> EHeader;
-  if (std::error_code EC = ConverterEBCDIC::convertToEBCDIC(AHeader, EHeader))
-    report_fatal_error(
-        Twine("failed to convert z/OS member header to EBCDIC: ") +
-        EC.message());
-  Out << EHeader.str();
-}
-
-static void
-printBigArchiveMemberHeader(raw_ostream &Out, StringRef Name,
-                            const sys::TimePoint<std::chrono::seconds> &ModTime,
-                            unsigned UID, unsigned GID, unsigned Perms,
-                            uint64_t Size, uint64_t PrevOffset,
-                            uint64_t NextOffset) {
-  unsigned NameLen = Name.size();
-
-  printWithSpacePadding(Out, Size, 20);           // File member size
-  printWithSpacePadding(Out, NextOffset, 20);     // Next member header offset
-  printWithSpacePadding(Out, PrevOffset, 20); // Previous member header offset
-  printWithSpacePadding(Out, sys::toTimeT(ModTime), 12); // File member date
-  // The big archive format has 12 chars for uid and gid.
-  printWithSpacePadding(Out, UID % 1000000000000, 12);   // UID
-  printWithSpacePadding(Out, GID % 1000000000000, 12);   // GID
-  printWithSpacePadding(Out, format("%o", Perms), 12);   // Permission
-  printWithSpacePadding(Out, NameLen, 4);                // Name length
-  if (NameLen) {
-    printWithSpacePadding(Out, Name, NameLen); // Name
-    if (NameLen % 2)
-      Out.write(uint8_t(0)); // Null byte padding
-  }
-  Out << "`\n"; // Terminator
-}
-
 static bool useStringTable(bool Thin, StringRef Name) {
   return Thin || Name.size() >= 16 || Name.contains('/');
 }
@@ -315,9 +254,7 @@ static bool is64BitKind(object::Archive::Kind Kind) {
   case object::Archive::K_BSD:
   case object::Archive::K_DARWIN:
   case object::Archive::K_COFF:
-  case object::Archive::K_ZOS:
     return false;
-  case object::Archive::K_AIXBIG:
   case object::Archive::K_DARWIN64:
   case object::Archive::K_GNU64:
     return true;
@@ -333,9 +270,6 @@ printMemberHeader(raw_ostream &Out, uint64_t Pos, raw_ostream &StringTable,
   if (isBSDLike(Kind))
     return printBSDMemberHeader(Out, Pos, MemberName, ModTime, M.UID, M.GID,
                                 M.Perms, Size);
-  if (isZOSArchive(Kind))
-    return printZOSMemberHeader(Out, MemberName, ModTime, M.UID, M.GID, M.Perms,
-                                Size);
   if (!useStringTable(Thin, MemberName))
     return printGNUSmallMemberHeader(Out, MemberName, ModTime, M.UID, M.GID,
                                      M.Perms, Size);
@@ -363,13 +297,9 @@ printMemberHeader(raw_ostream &Out, uint64_t Pos, raw_ostream &StringTable,
 namespace {
 struct MemberData {
   std::vector<unsigned> Symbols;
-  // z/OS archive attribute bits per symbol. Entry i of SymbolAttrs corresponds
-  // to Symbols[i]. These attributes are empty for non-z/OS archives.
-  std::vector<uint32_t> SymbolAttrs;
   std::string Header;
   StringRef Data;
   StringRef Padding;
-  uint64_t PreHeadPadSize = 0;
   std::unique_ptr<SymbolicFile> SymFile = nullptr;
   std::string HybridName = "";
   std::unique_ptr<MemoryBuffer> NativeBuf = nullptr;
@@ -384,7 +314,7 @@ static MemberData computeStringTable(StringRef Names) {
   printWithSpacePadding(Out, "//", 48);
   printWithSpacePadding(Out, Size + Pad, 10);
   Out << "`\n";
-  return {{}, {}, std::move(Header), Names, Pad ? "\n" : ""};
+  return {{}, std::move(Header), Names, Pad ? "\n" : ""};
 }
 
 static sys::TimePoint<std::chrono::seconds> now(bool Deterministic) {
@@ -425,8 +355,7 @@ static uint64_t computeSymbolTableSize(object::Archive::Kind Kind,
   uint64_t Size = OffsetSize; // Number of entries
   // Each symbol table entry consists of a member offset.
   // For BSD, each entry also includes a string table offset.
-  // For z/OS, each entry instead also includes a flag field.
-  if (isBSDLike(Kind) || isZOSArchive(Kind))
+  if (isBSDLike(Kind))
     Size += NumSyms * OffsetSize * 2; // Table
   else
     Size += NumSyms * OffsetSize; // Table
@@ -437,11 +366,7 @@ static uint64_t computeSymbolTableSize(object::Archive::Kind Kind,
   // least 4-byte aligned for 32-bit content.  Opt for the larger encoding
   // uniformly.
   // We do this for all bsd formats because it simplifies aligning members.
-  // For the big archive format, the symbol table is the last member, so there
-  // is no need to align.
-  uint32_t Pad = isAIXBigArchive(Kind)
-                     ? 0
-                     : offsetToAlignment(Size, Align(isBSDLike(Kind) ? 8 : 2));
+  uint32_t Pad = offsetToAlignment(Size, Align(isBSDLike(Kind) ? 8 : 2));
 
   Size += Pad;
   if (Padding)
@@ -479,19 +404,11 @@ static uint64_t computeECSymbolsSize(SymMap &SymMap,
 }
 
 static void writeSymbolTableHeader(raw_ostream &Out, object::Archive::Kind Kind,
-                                   bool Deterministic, uint64_t Size,
-                                   uint64_t PrevMemberOffset = 0,
-                                   uint64_t NextMemberOffset = 0) {
+                                   bool Deterministic, uint64_t Size) {
   if (isBSDLike(Kind)) {
     const char *Name = is64BitKind(Kind) ? "__.SYMDEF_64" : "__.SYMDEF";
     printBSDMemberHeader(Out, Out.tell(), Name, now(Deterministic), 0, 0, 0,
                          Size);
-  } else if (isAIXBigArchive(Kind)) {
-    printBigArchiveMemberHeader(Out, "", now(Deterministic), 0, 0, 0, Size,
-                                PrevMemberOffset, NextMemberOffset);
-  } else if (isZOSArchive(Kind)) {
-    const char *Name = "__.SYMDEF";
-    printZOSMemberHeader(Out, Name, now(Deterministic), 0, 0, 0, Size);
   } else {
     const char *Name = is64BitKind(Kind) ? "/SYM64" : "";
     printGNUSmallMemberHeader(Out, Name, now(Deterministic), 0, 0, 0, Size);
@@ -556,11 +473,9 @@ getSymbolicFile(MemoryBufferRef Buf, LLVMContext &Context,
       case object::Archive::K_GNU64:
         Warn(ObjOrErr.takeError());
         return nullptr;
-      case object::Archive::K_AIXBIG:
       case object::Archive::K_COFF:
       case object::Archive::K_DARWIN:
       case object::Archive::K_DARWIN64:
-      case object::Archive::K_ZOS:
         return ObjOrErr.takeError();
       }
     }
@@ -573,26 +488,10 @@ getSymbolicFile(MemoryBufferRef Buf, LLVMContext &Context,
   }
 }
 
-static bool is64BitSymbolicFile(const SymbolicFile *SymObj) {
-  return SymObj != nullptr ? SymObj->is64Bit() : false;
-}
-
-// In the AIX big archive format, since the data content follows the member file
-// name, if the name ends on an odd byte, an extra byte will be added for
-// padding. This ensures that the data within the member file starts at an even
-// byte. Zap reads no XCOFF, so no member needs a larger alignment.
-static const uint32_t MinBigArchiveMemDataAlign = 2;
-
-static uint32_t getMemberAlignment(SymbolicFile *) {
-  return MinBigArchiveMemDataAlign;
-}
-
 static void writeSymbolTable(raw_ostream &Out, object::Archive::Kind Kind,
                              bool Deterministic, ArrayRef<MemberData> Members,
                              StringRef StringTable, uint64_t MembersOffset,
-                             unsigned NumSyms, uint64_t PrevMemberOffset = 0,
-                             uint64_t NextMemberOffset = 0,
-                             bool Is64Bit = false) {
+                             unsigned NumSyms) {
   // We don't write a symbol table on an archive with no members -- except on
   // Darwin, where the linker will abort unless the archive has a symbol table.
   if (StringTable.empty() && !isDarwin(Kind) && !isCOFFArchive(Kind))
@@ -603,14 +502,7 @@ static void writeSymbolTable(raw_ostream &Out, object::Archive::Kind Kind,
   uint64_t Size = computeSymbolTableSize(Kind, NumSyms, OffsetSize,
                                          StringTable.size(), &Pad);
 
-  // Padding size is not included in the Size field of the z/OS symbol table
-  // header.
-  int64_t HeaderSize = Size;
-  if (isZOSArchive(Kind))
-    HeaderSize -= Pad;
-
-  writeSymbolTableHeader(Out, Kind, Deterministic, HeaderSize, PrevMemberOffset,
-                         NextMemberOffset);
+  writeSymbolTableHeader(Out, Kind, Deterministic, Size);
 
   if (isBSDLike(Kind))
     printNBits(Out, Kind, NumSyms * 2 * OffsetSize);
@@ -619,22 +511,10 @@ static void writeSymbolTable(raw_ostream &Out, object::Archive::Kind Kind,
 
   uint64_t Pos = MembersOffset;
   for (const MemberData &M : Members) {
-    if (isAIXBigArchive(Kind)) {
-      Pos += M.PreHeadPadSize;
-      if (is64BitSymbolicFile(M.SymFile.get()) != Is64Bit) {
-        Pos += M.Header.size() + M.Data.size() + M.Padding.size();
-        continue;
-      }
-    }
-
-    assert((!isZOSArchive(Kind) || M.Symbols.size() == M.SymbolAttrs.size()) &&
-           "Incorrect number of symbol attributes!");
     for (size_t I = 0, E = M.Symbols.size(); I != E; ++I) {
       if (isBSDLike(Kind))
         printNBits(Out, Kind, M.Symbols[I]);
       printNBits(Out, Kind, Pos); // member offset
-      if (isZOSArchive(Kind))
-        printNBits(Out, Kind, M.SymbolAttrs[I]); // symbol attributes
     }
     Pos += M.Header.size() + M.Data.size() + M.Padding.size();
   }
@@ -642,17 +522,7 @@ static void writeSymbolTable(raw_ostream &Out, object::Archive::Kind Kind,
   if (isBSDLike(Kind))
     // byte count of the string table
     printNBits(Out, Kind, StringTable.size());
-  if (isZOSArchive(Kind)) {
-    SmallString<256> EStringTable;
-    if (std::error_code EC =
-            ConverterEBCDIC::convertToEBCDIC(StringTable, EStringTable))
-      report_fatal_error(
-          Twine("failed to convert z/OS symbol table to EBCDIC: ") +
-          EC.message());
-    Out << EStringTable.str();
-  } else {
-    Out << StringTable;
-  }
+  Out << StringTable;
 
   while (Pad--)
     Out.write(uint8_t(0));
@@ -663,7 +533,7 @@ static void writeSymbolMap(raw_ostream &Out, object::Archive::Kind Kind,
                            SymMap &SymMap, uint64_t MembersOffset) {
   uint32_t Pad;
   uint64_t Size = computeSymbolMapSize(Members.size(), SymMap, &Pad);
-  writeSymbolTableHeader(Out, Kind, Deterministic, Size, 0);
+  writeSymbolTableHeader(Out, Kind, Deterministic, Size);
 
   uint32_t Pos = MembersOffset;
 
@@ -797,10 +667,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                   LLVMContext &Context, ArrayRef<NewArchiveMember> NewMembers,
                   std::optional<bool> IsEC, function_ref<void(Error)> Warn) {
   static char PaddingData[8] = {'\n', '\n', '\n', '\n', '\n', '\n', '\n', '\n'};
-  static char ZOSPaddingData[8] = {0x15, 0x15, 0x15, 0x15,
-                                   0x15, 0x15, 0x15, 0x15}; // EBCDIC newlines.
-  uint64_t Pos =
-      isAIXBigArchive(Kind) ? sizeof(object::BigArchive::FixLenHdr) : 0;
+  uint64_t Pos = 0;
 
   std::vector<MemberData> Ret;
   bool HasObject = false;
@@ -860,14 +727,11 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
       Entry.second = Entry.second > 1 ? 1 : 0;
   }
 
-  uint32_t LastZosObjIndex =
-      UINT_MAX; // Only set when writing symbol table in z/OS archive.
-
   for (const NewArchiveMember &M : NewMembers) {
     MemberData &D = Ret.emplace_back();
     D.Data = M.Buf->getBuffer();
 
-    if (NeedSymbols != SymtabWritingMode::NoSymtab || isAIXBigArchive(Kind)) {
+    if (NeedSymbols != SymtabWritingMode::NoSymtab) {
       Expected<std::unique_ptr<SymbolicFile>> SymFileOrErr = getSymbolicFile(
           M.Buf->getMemBufferRef(), Context, Kind, [&](Error Err) {
             Warn(createFileError(M.MemberName, std::move(Err)));
@@ -904,9 +768,6 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
                                   .str();
         }
       }
-
-      if (isZOSArchive(Kind) && D.SymFile.get())
-        LastZosObjIndex = Ret.size() - 1;
     }
   }
 
@@ -934,11 +795,6 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
     }
   }
 
-  // The big archive format needs to know the offset of the previous member
-  // header.
-  uint64_t PrevOffset = 0;
-  uint64_t NextMemHeadPadSize = 0;
-
   for (uint32_t Index = 0, MemberIndex = 0; Index < Ret.size(); ++Index) {
     MemberData &D = Ret[Index];
     const NewArchiveMember *M = &NewMembers[MemberIndex];
@@ -962,14 +818,9 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
 
     StringRef MemberName = D.HybridName.size() ? D.HybridName : M->MemberName;
 
-    // z/OS stores long member names inline using their exact byte length.
-    // Include the inline name when computing alignment.
-    uint64_t PaddingBase = D.Data.size() + MemberPadding;
-    if (isZOSArchive(Kind) && MemberName.size() > 16)
-      PaddingBase += MemberName.size();
-    unsigned TailPadding = offsetToAlignment(PaddingBase, Align(2));
-    D.Padding = StringRef(isZOSArchive(Kind) ? ZOSPaddingData : PaddingData,
-                          MemberPadding + TailPadding);
+    unsigned TailPadding =
+        offsetToAlignment(D.Data.size() + MemberPadding, Align(2));
+    D.Padding = StringRef(PaddingData, MemberPadding + TailPadding);
 
     sys::TimePoint<std::chrono::seconds> ModTime;
     if (UniqueTimestamps)
@@ -986,42 +837,8 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
           std::move(StringMsg), object::object_error::parse_failed);
     }
 
-    // In the big archive file format, we need to calculate and include the next
-    // member offset and previous member offset in the file member header.
-    if (isAIXBigArchive(Kind)) {
-      uint64_t OffsetToMemData =
-          Pos + sizeof(object::BigArMemHdrType) + alignTo(MemberName.size(), 2);
-
-      if (Index == 0)
-        NextMemHeadPadSize =
-            alignToPowerOf2(OffsetToMemData,
-                            getMemberAlignment(D.SymFile.get())) -
-            OffsetToMemData;
-
-      D.PreHeadPadSize = NextMemHeadPadSize;
-      Pos += D.PreHeadPadSize;
-      uint64_t NextOffset = Pos + sizeof(object::BigArMemHdrType) +
-                            alignTo(MemberName.size(), 2) + alignTo(Size, 2);
-
-      // If there is another member file after this, we need to calculate the
-      // padding before the header.
-      if (Index + 1 != Ret.size()) {
-        uint64_t OffsetToNextMemData =
-            NextOffset + sizeof(object::BigArMemHdrType) +
-            alignTo(NewMembers[MemberIndex].MemberName.size(), 2);
-        NextMemHeadPadSize =
-            alignToPowerOf2(OffsetToNextMemData,
-                            getMemberAlignment(Ret[Index + 1].SymFile.get())) -
-            OffsetToNextMemData;
-        NextOffset += NextMemHeadPadSize;
-      }
-      printBigArchiveMemberHeader(Out, MemberName, ModTime, M->UID, M->GID,
-                                  M->Perms, Size, PrevOffset, NextOffset);
-      PrevOffset = Pos;
-    } else {
-      printMemberHeader(Out, Pos, StringTable, MemberNames, Kind, Thin, *M,
-                        MemberName, ModTime, Size);
-    }
+    printMemberHeader(Out, Pos, StringTable, MemberNames, Kind, Thin, *M,
+                      MemberName, ModTime, Size);
 
     if (NeedSymbols != SymtabWritingMode::NoSymtab) {
       Expected<std::vector<unsigned>> SymbolsOrErr =
@@ -1029,23 +846,8 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
       if (!SymbolsOrErr)
         return createFileError(MemberName, SymbolsOrErr.takeError());
       D.Symbols = std::move(*SymbolsOrErr);
-      // z/OS archives carry one attribute word per symbol; Zap reads no GOFF,
-      // so it has no attributes to give.
-      if (isZOSArchive(Kind))
-        D.SymbolAttrs.resize(D.Symbols.size());
       if (D.SymFile)
         HasObject = true;
-      // On z/OS, when there are no symbols, add a dummy blank symbol
-      // into the symbol table. This is done since the z/OS binder:
-      //   - emits an error if there is no symbol table in the archive
-      //   - emits an error if the symbol table has 0 symbols
-      //   - should not find any references to a blank symbol
-      if (isZOSArchive(Kind) && (LastZosObjIndex == Index) &&
-          (SymNames.tell() == 0)) {
-        D.Symbols.push_back(0);
-        D.SymbolAttrs.push_back(0);
-        SymNames << ' ' << '\0';
-      }
     }
 
     Pos += D.Header.size() + D.Data.size() + D.Padding.size();
@@ -1135,7 +937,7 @@ Error writeArchiveToStream(raw_ostream &Out,
 
   uint64_t StringTableSize = 0;
   MemberData StringTableMember;
-  if (!StringTableBuf.empty() && !isAIXBigArchive(Kind)) {
+  if (!StringTableBuf.empty()) {
     StringTableMember = computeStringTable(StringTableBuf);
     StringTableSize = StringTableMember.Header.size() +
                       StringTableMember.Data.size() +
@@ -1146,31 +948,18 @@ Error writeArchiveToStream(raw_ostream &Out,
   uint64_t LastMemberEndOffset = 0;
   uint64_t LastMemberHeaderOffset = 0;
   uint64_t NumSyms = 0;
-  uint64_t NumSyms32 = 0; // Store symbol number of 32-bit member files.
 
   for (const auto &M : Data) {
     // Record the start of the member's offset
-    LastMemberEndOffset += M.PreHeadPadSize;
     LastMemberHeaderOffset = LastMemberEndOffset;
     // Account for the size of each part associated with the member.
     LastMemberEndOffset += M.Header.size() + M.Data.size() + M.Padding.size();
     NumSyms += M.Symbols.size();
-
-    // AIX big archive files may contain two global symbol tables. The
-    // first global symbol table locates 32-bit file members that define global
-    // symbols; the second global symbol table does the same for 64-bit file
-    // members. As a big archive can have both 32-bit and 64-bit file members,
-    // we need to know the number of symbols in each symbol table individually.
-    if (isAIXBigArchive(Kind) && ShouldWriteSymtab) {
-        if (!is64BitSymbolicFile(M.SymFile.get()))
-          NumSyms32 += M.Symbols.size();
-      }
   }
 
   std::optional<uint64_t> HeadersSize;
 
-  // The symbol table is put at the end of the big archive file. The symbol
-  // table is at the start of the archive file for other archive formats.
+  // The symbol table is at the start of the archive file.
   if (ShouldWriteSymtab && !is64BitKind(Kind)) {
     // We assume 32-bit offsets to see if 32-bit symbols are possible or not.
     HeadersSize = computeHeadersSize(Kind, Data.size(), StringTableSize,
@@ -1219,172 +1008,31 @@ Error writeArchiveToStream(raw_ostream &Out,
 
   if (Thin)
     Out << "!<thin>\n";
-  else if (isAIXBigArchive(Kind))
-    Out << "<bigaf>\n";
-  else if (isZOSArchive(Kind))
-    Out << ZOSArchiveMagic;
   else
     Out << "!<arch>\n";
 
-  if (!isAIXBigArchive(Kind)) {
-    if (ShouldWriteSymtab) {
-      if (!HeadersSize)
-        HeadersSize = computeHeadersSize(
-            Kind, Data.size(), StringTableSize, NumSyms, SymNamesBuf.size(),
-            isCOFFArchive(Kind) ? &SymMap : nullptr);
-      writeSymbolTable(Out, Kind, Deterministic, Data, SymNamesBuf,
-                       *HeadersSize, NumSyms);
+  if (ShouldWriteSymtab) {
+    if (!HeadersSize)
+      HeadersSize = computeHeadersSize(
+          Kind, Data.size(), StringTableSize, NumSyms, SymNamesBuf.size(),
+          isCOFFArchive(Kind) ? &SymMap : nullptr);
+    writeSymbolTable(Out, Kind, Deterministic, Data, SymNamesBuf,
+                     *HeadersSize, NumSyms);
 
-      if (isCOFFArchive(Kind))
-        writeSymbolMap(Out, Kind, Deterministic, Data, SymMap, *HeadersSize);
-    }
-
-    if (StringTableSize)
-      Out << StringTableMember.Header << StringTableMember.Data
-          << StringTableMember.Padding;
-
-    if (ShouldWriteSymtab && SymMap.ECMap.size())
-      writeECSymbols(Out, Kind, Deterministic, Data, SymMap);
-
-    for (const MemberData &M : Data)
-      Out << M.Header << M.Data << M.Padding;
-  } else {
-    HeadersSize = sizeof(object::BigArchive::FixLenHdr);
-    LastMemberEndOffset += *HeadersSize;
-    LastMemberHeaderOffset += *HeadersSize;
-
-    // For the big archive (AIX) format, compute a table of member names and
-    // offsets, used in the member table.
-    uint64_t MemberTableNameStrTblSize = 0;
-    std::vector<size_t> MemberOffsets;
-    std::vector<StringRef> MemberNames;
-    // Loop across object to find offset and names.
-    uint64_t MemberEndOffset = sizeof(object::BigArchive::FixLenHdr);
-    for (size_t I = 0, Size = NewMembers.size(); I != Size; ++I) {
-      const NewArchiveMember &Member = NewMembers[I];
-      MemberTableNameStrTblSize += Member.MemberName.size() + 1;
-      MemberEndOffset += Data[I].PreHeadPadSize;
-      MemberOffsets.push_back(MemberEndOffset);
-      MemberNames.push_back(Member.MemberName);
-      // File member name ended with "`\n". The length is included in
-      // BigArMemHdrType.
-      MemberEndOffset += sizeof(object::BigArMemHdrType) +
-                         alignTo(Data[I].Data.size(), 2) +
-                         alignTo(Member.MemberName.size(), 2);
-    }
-
-    // AIX member table size.
-    uint64_t MemberTableSize = 20 + // Number of members field
-                               20 * MemberOffsets.size() +
-                               MemberTableNameStrTblSize;
-
-    SmallString<0> SymNamesBuf32;
-    SmallString<0> SymNamesBuf64;
-    raw_svector_ostream SymNames32(SymNamesBuf32);
-    raw_svector_ostream SymNames64(SymNamesBuf64);
-
-    if (ShouldWriteSymtab && NumSyms)
-      // Generate the symbol names for the members.
-      for (const auto &M : Data) {
-        Expected<std::vector<unsigned>> SymbolsOrErr = getSymbols(
-            M.SymFile.get(), 0,
-            is64BitSymbolicFile(M.SymFile.get()) ? SymNames64 : SymNames32,
-            nullptr);
-        if (!SymbolsOrErr)
-          return SymbolsOrErr.takeError();
-      }
-
-    uint64_t MemberTableEndOffset =
-        LastMemberEndOffset +
-        alignTo(sizeof(object::BigArMemHdrType) + MemberTableSize, 2);
-
-    // In AIX OS, The 'GlobSymOffset' field in the fixed-length header contains
-    // the offset to the 32-bit global symbol table, and the 'GlobSym64Offset'
-    // contains the offset to the 64-bit global symbol table.
-    uint64_t GlobalSymbolOffset =
-        (ShouldWriteSymtab &&
-         (WriteSymtab != SymtabWritingMode::BigArchive64) && NumSyms32 > 0)
-            ? MemberTableEndOffset
-            : 0;
-
-    uint64_t GlobalSymbolOffset64 = 0;
-    uint64_t NumSyms64 = NumSyms - NumSyms32;
-    if (ShouldWriteSymtab && (WriteSymtab != SymtabWritingMode::BigArchive32) &&
-        NumSyms64 > 0) {
-      if (GlobalSymbolOffset == 0)
-        GlobalSymbolOffset64 = MemberTableEndOffset;
-      else
-        // If there is a global symbol table for 32-bit members,
-        // the 64-bit global symbol table is after the 32-bit one.
-        GlobalSymbolOffset64 =
-            GlobalSymbolOffset + sizeof(object::BigArMemHdrType) +
-            (NumSyms32 + 1) * 8 + alignTo(SymNamesBuf32.size(), 2);
-    }
-
-    // Fixed Sized Header.
-    printWithSpacePadding(Out, NewMembers.size() ? LastMemberEndOffset : 0,
-                          20); // Offset to member table
-    // If there are no file members in the archive, there will be no global
-    // symbol table.
-    printWithSpacePadding(Out, GlobalSymbolOffset, 20);
-    printWithSpacePadding(Out, GlobalSymbolOffset64, 20);
-    printWithSpacePadding(Out,
-                          NewMembers.size()
-                              ? sizeof(object::BigArchive::FixLenHdr) +
-                                    Data[0].PreHeadPadSize
-                              : 0,
-                          20); // Offset to first archive member
-    printWithSpacePadding(Out, NewMembers.size() ? LastMemberHeaderOffset : 0,
-                          20); // Offset to last archive member
-    printWithSpacePadding(
-        Out, 0,
-        20); // Offset to first member of free list - Not supported yet
-
-    for (const MemberData &M : Data) {
-      Out << std::string(M.PreHeadPadSize, '\0');
-      Out << M.Header << M.Data;
-      if (M.Data.size() % 2)
-        Out << '\0';
-    }
-
-    if (NewMembers.size()) {
-      // Member table.
-      printBigArchiveMemberHeader(Out, "", sys::toTimePoint(0), 0, 0, 0,
-                                  MemberTableSize, LastMemberHeaderOffset,
-                                  GlobalSymbolOffset ? GlobalSymbolOffset
-                                                     : GlobalSymbolOffset64);
-      printWithSpacePadding(Out, MemberOffsets.size(), 20); // Number of members
-      for (uint64_t MemberOffset : MemberOffsets)
-        printWithSpacePadding(Out, MemberOffset,
-                              20); // Offset to member file header.
-      for (StringRef MemberName : MemberNames)
-        Out << MemberName << '\0'; // Member file name, null byte padding.
-
-      if (MemberTableNameStrTblSize % 2)
-        Out << '\0'; // Name table must be tail padded to an even number of
-                     // bytes.
-
-      if (ShouldWriteSymtab) {
-        // Write global symbol table for 32-bit file members.
-        if (GlobalSymbolOffset) {
-          writeSymbolTable(Out, Kind, Deterministic, Data, SymNamesBuf32,
-                           *HeadersSize, NumSyms32, LastMemberEndOffset,
-                           GlobalSymbolOffset64);
-          // Add padding between the symbol tables, if needed.
-          if (GlobalSymbolOffset64 && (SymNamesBuf32.size() % 2))
-            Out << '\0';
-        }
-
-        // Write global symbol table for 64-bit file members.
-        if (GlobalSymbolOffset64)
-          writeSymbolTable(Out, Kind, Deterministic, Data, SymNamesBuf64,
-                           *HeadersSize, NumSyms64,
-                           GlobalSymbolOffset ? GlobalSymbolOffset
-                                              : LastMemberEndOffset,
-                           0, true);
-      }
-    }
+    if (isCOFFArchive(Kind))
+      writeSymbolMap(Out, Kind, Deterministic, Data, SymMap, *HeadersSize);
   }
+
+  if (StringTableSize)
+    Out << StringTableMember.Header << StringTableMember.Data
+        << StringTableMember.Padding;
+
+  if (ShouldWriteSymtab && SymMap.ECMap.size())
+    writeECSymbols(Out, Kind, Deterministic, Data, SymMap);
+
+  for (const MemberData &M : Data)
+    Out << M.Header << M.Data << M.Padding;
+
   Out.flush();
   return Error::success();
 }
