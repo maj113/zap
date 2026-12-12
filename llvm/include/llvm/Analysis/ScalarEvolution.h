@@ -2655,24 +2655,6 @@ public:
   LLVM_ABI ScalarEvolution run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Verifier pass for the \c ScalarEvolutionAnalysis results.
-class ScalarEvolutionVerifierPass
-    : public RequiredPassInfoMixin<ScalarEvolutionVerifierPass> {
-public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Printer pass for the \c ScalarEvolutionAnalysis results.
-class ScalarEvolutionPrinterPass
-    : public RequiredPassInfoMixin<ScalarEvolutionPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit ScalarEvolutionPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 class LLVM_ABI ScalarEvolutionWrapperPass : public FunctionPass {
   std::unique_ptr<ScalarEvolution> SE;
 

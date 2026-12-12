@@ -282,28 +282,6 @@ public:
   CallGraph run(Module &M, ModuleAnalysisManager &) { return CallGraph(M); }
 };
 
-/// Printer pass for the \c CallGraphAnalysis results.
-class CallGraphPrinterPass
-    : public RequiredPassInfoMixin<CallGraphPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit CallGraphPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-};
-
-/// Printer pass for the summarized \c CallGraphAnalysis results.
-class CallGraphSCCsPrinterPass
-    : public RequiredPassInfoMixin<CallGraphSCCsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit CallGraphSCCsPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-};
-
 /// The \c ModulePass which wraps up a \c CallGraph and the logic to
 /// build it.
 ///

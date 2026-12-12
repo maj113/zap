@@ -968,19 +968,6 @@ struct InvalidateAnalysisPass
   }
 };
 
-/// A utility pass that does nothing, but preserves no analyses.
-///
-/// Because this preserves no analyses, any analysis passes queried after this
-/// pass runs will recompute fresh results.
-struct InvalidateAllAnalysesPass
-    : OptionalPassInfoMixin<InvalidateAllAnalysesPass> {
-  /// Run this pass over some unit of IR.
-  template <typename IRUnitT, typename AnalysisManagerT, typename... ExtraArgTs>
-  PreservedAnalyses run(IRUnitT &, AnalysisManagerT &, ExtraArgTs &&...) {
-    return PreservedAnalyses::none();
-  }
-};
-
 } // end namespace llvm
 
 #endif // LLVM_IR_PASSMANAGER_H

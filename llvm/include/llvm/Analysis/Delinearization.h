@@ -162,15 +162,6 @@ LLVM_ABI bool
 getIndexExpressionsFromGEP(ScalarEvolution &SE, const GetElementPtrInst *GEP,
                            SmallVectorImpl<const SCEV *> &Subscripts,
                            SmallVectorImpl<const SCEV *> &Sizes);
-
-struct DelinearizationPrinterPass
-    : public RequiredPassInfoMixin<DelinearizationPrinterPass> {
-  LLVM_ABI explicit DelinearizationPrinterPass(raw_ostream &OS);
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-
-private:
-  raw_ostream &OS;
-};
 } // namespace llvm
 
 #endif // LLVM_ANALYSIS_DELINEARIZATION_H

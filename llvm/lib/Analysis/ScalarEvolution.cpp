@@ -14968,23 +14968,6 @@ ScalarEvolution ScalarEvolutionAnalysis::run(Function &F,
   return ScalarEvolution(F, TLI, AC, DT, LI);
 }
 
-PreservedAnalyses
-ScalarEvolutionVerifierPass::run(Function &F, FunctionAnalysisManager &AM) {
-  AM.getResult<ScalarEvolutionAnalysis>(F).verify();
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses
-ScalarEvolutionPrinterPass::run(Function &F, FunctionAnalysisManager &AM) {
-  // For compatibility with opt's -analyze feature under legacy pass manager
-  // which was not ported to NPM. This keeps tests using
-  // update_analyze_test_checks.py working.
-  OS << "Printing analysis 'Scalar Evolution Analysis' for function '"
-     << F.getName() << "':\n";
-  AM.getResult<ScalarEvolutionAnalysis>(F).print(OS);
-  return PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS_BEGIN(ScalarEvolutionWrapperPass, "scalar-evolution",
                       "Scalar Evolution Analysis", false, true)
 INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)

@@ -141,17 +141,6 @@ public:
   LLVM_ABI Result run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Printer pass for the \c BlockFrequencyInfo results.
-class BlockFrequencyPrinterPass
-    : public RequiredPassInfoMixin<BlockFrequencyPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit BlockFrequencyPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Legacy analysis pass which computes \c BlockFrequencyInfo.
 class LLVM_ABI BlockFrequencyInfoWrapperPass : public FunctionPass {
   BlockFrequencyInfo BFI;

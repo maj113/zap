@@ -335,29 +335,3 @@ bool runImpl(LoopInfo *LI, LoopAccessInfoManager &LAIs, DominatorTree *DT,
 }
 }
 
-PreservedAnalyses LoopVersioningPass::run(Function &F,
-                                          FunctionAnalysisManager &AM) {
-  auto &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
-  auto &LI = AM.getResult<LoopAnalysis>(F);
-  LoopAccessInfoManager &LAIs = AM.getResult<LoopAccessAnalysis>(F);
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-
-  // Keep MemorySSA up to date if it is available.
-  auto *MSSAAnalysis = AM.getCachedResult<MemorySSAAnalysis>(F);
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSAAnalysis)
-    MSSAU = std::make_unique<MemorySSAUpdater>(&MSSAAnalysis->getMSSA());
-
-  if (!runImpl(&LI, LAIs, &DT, &SE, MSSAU.get()))
-    return PreservedAnalyses::all();
-
-  if (MSSAAnalysis && VerifyMemorySSA)
-    MSSAAnalysis->getMSSA().verifyMemorySSA();
-
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  PA.preserve<LoopAnalysis>();
-  if (MSSAAnalysis)
-    PA.preserve<MemorySSAAnalysis>();
-  return PA;
-}

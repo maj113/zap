@@ -179,22 +179,6 @@ inline raw_ostream &operator<<(raw_ostream &OS,
   return OS << R.Bits;
 }
 
-/// Printer pass for testing.
-class StackLifetimePrinterPass
-    : public RequiredPassInfoMixin<StackLifetimePrinterPass> {
-  StackLifetime::LivenessType Type;
-  raw_ostream &OS;
-
-public:
-  StackLifetimePrinterPass(raw_ostream &OS, StackLifetime::LivenessType Type)
-      : Type(Type), OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-
-  LLVM_ABI void
-  printPipeline(raw_ostream &OS,
-                function_ref<StringRef(StringRef)> MapClassName2PassName);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_STACKLIFETIME_H

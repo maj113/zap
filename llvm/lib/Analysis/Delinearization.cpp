@@ -802,11 +802,3 @@ void printDelinearization(raw_ostream &O, Function *F, LoopInfo *LI,
 
 } // end anonymous namespace
 
-DelinearizationPrinterPass::DelinearizationPrinterPass(raw_ostream &OS)
-    : OS(OS) {}
-PreservedAnalyses DelinearizationPrinterPass::run(Function &F,
-                                                  FunctionAnalysisManager &AM) {
-  printDelinearization(OS, &F, &AM.getResult<LoopAnalysis>(F),
-                       &AM.getResult<ScalarEvolutionAnalysis>(F));
-  return PreservedAnalyses::all();
-}

@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/LoopTermFold.h"
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopPass.h"
@@ -288,18 +287,6 @@ bool LoopTermFold::runOnLoop(Loop *L, LPPassManager & /*LPM*/) {
   if (MSSAAnalysis)
     MSSA = &MSSAAnalysis->getMSSA();
   return RunTermFold(L, SE, DT, LI, TTI, TLI, MSSA);
-}
-
-PreservedAnalyses LoopTermFoldPass::run(Loop &L, LoopAnalysisManager &AM,
-                                        LoopStandardAnalysisResults &AR,
-                                        LPMUpdater &) {
-  if (!RunTermFold(&L, AR.SE, AR.DT, AR.LI, AR.TTI, AR.TLI, AR.MSSA))
-    return PreservedAnalyses::all();
-
-  auto PA = getLoopPassPreservedAnalyses();
-  if (AR.MSSA)
-    PA.preserve<MemorySSAAnalysis>();
-  return PA;
 }
 
 char LoopTermFold::ID = 0;

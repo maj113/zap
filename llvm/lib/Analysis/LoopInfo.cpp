@@ -1043,14 +1043,6 @@ LoopInfo LoopAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
   return LI;
 }
 
-PreservedAnalyses LoopPrinterPass::run(Function &F,
-                                       FunctionAnalysisManager &AM) {
-  auto &LI = AM.getResult<LoopAnalysis>(F);
-  OS << "Loop info for function '" << F.getName() << "':\n";
-  LI.print(OS);
-  return PreservedAnalyses::all();
-}
-
 void llvm::printLoop(const Loop &L, raw_ostream &OS,
                      const std::string &Banner) {
   if (forcePrintModuleIR()) {
@@ -1334,13 +1326,6 @@ void LoopInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
 
 void LoopInfoWrapperPass::print(raw_ostream &OS, const Module *) const {
   LI.print(OS);
-}
-
-PreservedAnalyses LoopVerifierPass::run(Function &F,
-                                        FunctionAnalysisManager &AM) {
-  LoopInfo &LI = AM.getResult<LoopAnalysis>(F);
-  LI.verify();
-  return PreservedAnalyses::all();
 }
 
 //===----------------------------------------------------------------------===//

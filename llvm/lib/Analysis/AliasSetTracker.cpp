@@ -548,16 +548,3 @@ LLVM_DUMP_METHOD void AliasSetTracker::dump() const { print(dbgs()); }
 //                            AliasSetPrinter Pass
 //===----------------------------------------------------------------------===//
 
-AliasSetsPrinterPass::AliasSetsPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-PreservedAnalyses AliasSetsPrinterPass::run(Function &F,
-                                            FunctionAnalysisManager &AM) {
-  auto &AA = AM.getResult<AAManager>(F);
-  BatchAAResults BatchAA(AA);
-  AliasSetTracker Tracker(BatchAA);
-  OS << "Alias sets for function '" << F.getName() << "':\n";
-  for (Instruction &I : instructions(F))
-    Tracker.add(&I);
-  Tracker.print(OS);
-  return PreservedAnalyses::all();
-}

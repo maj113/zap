@@ -342,25 +342,6 @@ DominatorTree DominatorTreeAnalysis::run(Function &F,
 
 AnalysisKey DominatorTreeAnalysis::Key;
 
-DominatorTreePrinterPass::DominatorTreePrinterPass(raw_ostream &OS) : OS(OS) {}
-
-PreservedAnalyses DominatorTreePrinterPass::run(Function &F,
-                                                FunctionAnalysisManager &AM) {
-  OS << "DominatorTree for function: " << F.getName() << "\n";
-  AM.getResult<DominatorTreeAnalysis>(F).print(OS);
-
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses DominatorTreeVerifierPass::run(Function &F,
-                                                 FunctionAnalysisManager &AM) {
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-  if (!DT.verify())
-    reportFatalInternalError(createStringError(
-        "verify<domtree> detected an invalid dominator tree"));
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 //  DominatorTreeWrapperPass Implementation
 //===----------------------------------------------------------------------===//

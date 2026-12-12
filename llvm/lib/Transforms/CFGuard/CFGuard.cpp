@@ -296,13 +296,6 @@ bool CFGuardImpl::runOnFunction(Function &F) {
   return true;
 }
 
-PreservedAnalyses CFGuardPass::run(Function &F, FunctionAnalysisManager &FAM) {
-  CFGuardImpl Impl;
-  bool Changed = Impl.doInitialization(*F.getParent());
-  Changed |= Impl.runOnFunction(F);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
-
 char CFGuard::ID = 0;
 
 FunctionPass *llvm::createCFGuardPass() { return new CFGuard(); }

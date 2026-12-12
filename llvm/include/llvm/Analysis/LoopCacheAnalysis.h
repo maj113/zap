@@ -280,17 +280,6 @@ private:
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const IndexedReference &R);
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const CacheCost &CC);
 
-/// Printer pass for the \c CacheCost results.
-class LoopCachePrinterPass
-    : public RequiredPassInfoMixin<LoopCachePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit LoopCachePrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
-
 } // namespace llvm
 
 #endif // LLVM_ANALYSIS_LOOPCACHEANALYSIS_H

@@ -733,7 +733,6 @@ struct LoopSimplify : public FunctionPass {
     AU.addPreserved<ScalarEvolutionWrapperPass>();
     AU.addPreserved<SCEVAAWrapperPass>();
     AU.addPreservedID(LCSSAID);
-    AU.addPreservedID(BreakCriticalEdgesID); // No critical edges added.
     AU.addPreserved<BranchProbabilityInfoWrapperPass>();
     AU.addPreserved<MemorySSAWrapperPass>();
   }

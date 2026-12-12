@@ -1975,8 +1975,6 @@ void LazyCallGraph::visitReferences(SmallVectorImpl<Constant *> &Worklist,
 
 AnalysisKey LazyCallGraphAnalysis::Key;
 
-LazyCallGraphPrinterPass::LazyCallGraphPrinterPass(raw_ostream &OS) : OS(OS) {}
-
 static void printNode(raw_ostream &OS, LazyCallGraph::Node &N) {
   OS << "  Edges in function: " << N.getFunction().getName() << "\n";
   for (LazyCallGraph::Edge &E : N.populate())
@@ -2002,26 +2000,6 @@ static void printRefSCC(raw_ostream &OS, LazyCallGraph::RefSCC &C) {
   OS << "\n";
 }
 
-PreservedAnalyses LazyCallGraphPrinterPass::run(Module &M,
-                                                ModuleAnalysisManager &AM) {
-  LazyCallGraph &G = AM.getResult<LazyCallGraphAnalysis>(M);
-
-  OS << "Printing the call graph for module: " << M.getModuleIdentifier()
-     << "\n\n";
-
-  for (Function &F : M)
-    printNode(OS, G.get(F));
-
-  G.buildRefSCCs();
-  for (LazyCallGraph::RefSCC &C : G.postorder_ref_sccs())
-    printRefSCC(OS, C);
-
-  return PreservedAnalyses::all();
-}
-
-LazyCallGraphDOTPrinterPass::LazyCallGraphDOTPrinterPass(raw_ostream &OS)
-    : OS(OS) {}
-
 static void printNodeDOT(raw_ostream &OS, LazyCallGraph::Node &N) {
   std::string Name =
       "\"" + DOT::EscapeString(std::string(N.getFunction().getName())) + "\"";
@@ -2037,16 +2015,3 @@ static void printNodeDOT(raw_ostream &OS, LazyCallGraph::Node &N) {
   OS << "\n";
 }
 
-PreservedAnalyses LazyCallGraphDOTPrinterPass::run(Module &M,
-                                                   ModuleAnalysisManager &AM) {
-  LazyCallGraph &G = AM.getResult<LazyCallGraphAnalysis>(M);
-
-  OS << "digraph \"" << DOT::EscapeString(M.getModuleIdentifier()) << "\" {\n";
-
-  for (Function &F : M)
-    printNodeDOT(OS, G.get(F));
-
-  OS << "}\n";
-
-  return PreservedAnalyses::all();
-}

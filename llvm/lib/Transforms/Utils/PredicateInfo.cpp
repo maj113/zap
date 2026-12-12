@@ -779,19 +779,6 @@ static void replaceCreatedSSACopys(PredicateInfo &PredInfo, Function &F) {
   }
 }
 
-PreservedAnalyses PredicateInfoPrinterPass::run(Function &F,
-                                                FunctionAnalysisManager &AM) {
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-  auto &AC = AM.getResult<AssumptionAnalysis>(F);
-  OS << "PredicateInfo for function: " << F.getName() << "\n";
-  BumpPtrAllocator Allocator;
-  auto PredInfo = std::make_unique<PredicateInfo>(F, DT, AC, Allocator);
-  PredInfo->print(OS);
-
-  replaceCreatedSSACopys(*PredInfo, F);
-  return PreservedAnalyses::all();
-}
-
 /// An assembly annotator class to print PredicateInfo information in
 /// comments.
 class PredicateInfoAnnotatedWriter : public AssemblyAnnotationWriter {
@@ -845,15 +832,5 @@ void PredicateInfo::print(raw_ostream &OS) const {
 void PredicateInfo::dump() const {
   PredicateInfoAnnotatedWriter Writer(this);
   F.print(dbgs(), &Writer);
-}
-
-PreservedAnalyses PredicateInfoVerifierPass::run(Function &F,
-                                                 FunctionAnalysisManager &AM) {
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-  auto &AC = AM.getResult<AssumptionAnalysis>(F);
-  BumpPtrAllocator Allocator;
-  std::make_unique<PredicateInfo>(F, DT, AC, Allocator)->verifyPredicateInfo();
-
-  return PreservedAnalyses::all();
 }
 }

@@ -60,17 +60,6 @@ public:
   LLVM_ABI PostDominatorTree run(Function &F, FunctionAnalysisManager &);
 };
 
-/// Printer pass for the \c PostDominatorTree.
-class PostDominatorTreePrinterPass
-    : public RequiredPassInfoMixin<PostDominatorTreePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit PostDominatorTreePrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 struct LLVM_ABI PostDominatorTreeWrapperPass : public FunctionPass {
   static char ID; // Pass identification, replacement for typeid
 

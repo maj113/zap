@@ -712,18 +712,7 @@ private:
   friend struct AnalysisInfoMixin<DependenceAnalysis>;
 }; // class DependenceAnalysis
 
-/// Printer pass to dump DA results.
-struct DependenceAnalysisPrinterPass
-    : public RequiredPassInfoMixin<DependenceAnalysisPrinterPass> {
-  DependenceAnalysisPrinterPass(raw_ostream &OS, bool NormalizeResults = false)
-      : OS(OS), NormalizeResults(NormalizeResults) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-
-private:
-  raw_ostream &OS;
-  bool NormalizeResults;
-}; // class DependenceAnalysisPrinterPass
+ // class DependenceAnalysisPrinterPass
 
 /// Legacy pass manager pass to access dependence information
 class LLVM_ABI DependenceAnalysisWrapperPass : public FunctionPass {

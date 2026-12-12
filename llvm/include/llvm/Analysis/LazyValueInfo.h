@@ -150,17 +150,6 @@ private:
   friend struct AnalysisInfoMixin<LazyValueAnalysis>;
 };
 
-/// Printer pass for the LazyValueAnalysis results.
-class LazyValueInfoPrinterPass
-    : public RequiredPassInfoMixin<LazyValueInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit LazyValueInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 /// Wrapper around LazyValueInfo.
 class LLVM_ABI LazyValueInfoWrapperPass : public FunctionPass {
   LazyValueInfoWrapperPass(const LazyValueInfoWrapperPass&) = delete;

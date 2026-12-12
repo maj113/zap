@@ -642,8 +642,3 @@ DemandedBits DemandedBitsAnalysis::run(Function &F,
   return DemandedBits(F, AC, DT);
 }
 
-PreservedAnalyses DemandedBitsPrinterPass::run(Function &F,
-                                               FunctionAnalysisManager &AM) {
-  AM.getResult<DemandedBitsAnalysis>(F).print(OS);
-  return PreservedAnalyses::all();
-}

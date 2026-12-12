@@ -513,28 +513,3 @@ bool simplifyAssumes(Function &F, AssumptionCache *AC, DominatorTree *DT) {
 
 } // namespace
 
-PreservedAnalyses AssumeSimplifyPass::run(Function &F,
-                                          FunctionAnalysisManager &AM) {
-  if (!EnableKnowledgeRetention)
-    return PreservedAnalyses::all();
-  if (!simplifyAssumes(F, &AM.getResult<AssumptionAnalysis>(F),
-                       AM.getCachedResult<DominatorTreeAnalysis>(F)))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
-PreservedAnalyses AssumeBuilderPass::run(Function &F,
-                                         FunctionAnalysisManager &AM) {
-  AssumptionCache *AC = &AM.getResult<AssumptionAnalysis>(F);
-  DominatorTree* DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
-  bool Changed = false;
-  for (Instruction &I : instructions(F))
-    Changed |= salvageKnowledge(&I, AC, DT);
-  if (!Changed)
-    PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

@@ -677,10 +677,3 @@ std::optional<PolynomialInfo> HashRecognize::getResult() const {
 HashRecognize::HashRecognize(const Loop &L, ScalarEvolution &SE)
     : L(L), SE(SE) {}
 
-PreservedAnalyses HashRecognizePrinterPass::run(Loop &L,
-                                                LoopAnalysisManager &AM,
-                                                LoopStandardAnalysisResults &AR,
-                                                LPMUpdater &) {
-  HashRecognize(L, AR.SE).print(OS);
-  return PreservedAnalyses::all();
-}

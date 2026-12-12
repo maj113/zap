@@ -344,30 +344,3 @@ void StackLifetime::print(raw_ostream &OS) {
   F.print(OS, &AAW);
 }
 
-PreservedAnalyses StackLifetimePrinterPass::run(Function &F,
-                                                FunctionAnalysisManager &AM) {
-  SmallVector<const AllocaInst *, 8> Allocas;
-  for (auto &I : instructions(F))
-    if (const AllocaInst *AI = dyn_cast<AllocaInst>(&I))
-      Allocas.push_back(AI);
-  StackLifetime SL(F, Allocas, Type);
-  SL.run();
-  SL.print(OS);
-  return PreservedAnalyses::all();
-}
-
-void StackLifetimePrinterPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<StackLifetimePrinterPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  OS << '<';
-  switch (Type) {
-  case StackLifetime::LivenessType::May:
-    OS << "may";
-    break;
-  case StackLifetime::LivenessType::Must:
-    OS << "must";
-    break;
-  }
-  OS << '>';
-}

@@ -303,11 +303,3 @@ BlockFrequencyInfo BlockFrequencyAnalysis::run(Function &F,
   return BFI;
 }
 
-PreservedAnalyses
-BlockFrequencyPrinterPass::run(Function &F, FunctionAnalysisManager &AM) {
-  OS << "Printing analysis results of BFI for function "
-     << "'" << F.getName() << "':"
-     << "\n";
-  AM.getResult<BlockFrequencyAnalysis>(F).print(OS);
-  return PreservedAnalyses::all();
-}

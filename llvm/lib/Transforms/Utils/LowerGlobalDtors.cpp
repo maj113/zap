@@ -15,7 +15,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/LowerGlobalDtors.h"
 
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
@@ -62,17 +61,6 @@ ModulePass *llvm::createLowerGlobalDtorsLegacyPass() {
 
 static bool runImpl(Module &M);
 bool LowerGlobalDtorsLegacyPass::runOnModule(Module &M) { return runImpl(M); }
-
-PreservedAnalyses LowerGlobalDtorsPass::run(Module &M,
-                                            ModuleAnalysisManager &AM) {
-  bool Changed = runImpl(M);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
 
 static bool runImpl(Module &M) {
   GlobalVariable *GV = M.getGlobalVariable("llvm.global_dtors");

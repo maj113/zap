@@ -246,20 +246,4 @@ ProfileSummaryInfo ProfileSummaryAnalysis::run(Module &M,
   return ProfileSummaryInfo(M);
 }
 
-PreservedAnalyses ProfileSummaryPrinterPass::run(Module &M,
-                                                 ModuleAnalysisManager &AM) {
-  ProfileSummaryInfo &PSI = AM.getResult<ProfileSummaryAnalysis>(M);
-
-  OS << "Functions in " << M.getName() << " with hot/cold annotations: \n";
-  for (auto &F : M) {
-    OS << F.getName();
-    if (PSI.isFunctionEntryHot(&F))
-      OS << " :hot entry ";
-    else if (PSI.isFunctionEntryCold(&F))
-      OS << " :cold entry ";
-    OS << "\n";
-  }
-  return PreservedAnalyses::all();
-}
-
 char ProfileSummaryInfoWrapperPass::ID = 0;

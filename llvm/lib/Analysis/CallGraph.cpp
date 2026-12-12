@@ -259,33 +259,6 @@ void CallGraphNode::replaceCallEdge(CallBase &Call, CallBase &NewCall,
 // Provide an explicit template instantiation for the static ID.
 AnalysisKey CallGraphAnalysis::Key;
 
-PreservedAnalyses CallGraphPrinterPass::run(Module &M,
-                                            ModuleAnalysisManager &AM) {
-  AM.getResult<CallGraphAnalysis>(M).print(OS);
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses CallGraphSCCsPrinterPass::run(Module &M,
-                                                ModuleAnalysisManager &AM) {
-  auto &CG = AM.getResult<CallGraphAnalysis>(M);
-  unsigned sccNum = 0;
-  OS << "SCCs for the program in PostOrder:";
-  for (scc_iterator<CallGraph *> SCCI = scc_begin(&CG); !SCCI.isAtEnd();
-       ++SCCI) {
-    const std::vector<CallGraphNode *> &nextSCC = *SCCI;
-    OS << "\nSCC #" << ++sccNum << ": ";
-    ListSeparator LS;
-    for (CallGraphNode *CGN : nextSCC)
-      OS << LS
-         << (CGN->getFunction() ? CGN->getFunction()->getName()
-                                : "external node");
-    if (nextSCC.size() == 1 && SCCI.hasCycle())
-      OS << " (Has self-loop).";
-  }
-  OS << "\n";
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 // Out-of-line definitions of CallGraphAnalysis class members.
 //

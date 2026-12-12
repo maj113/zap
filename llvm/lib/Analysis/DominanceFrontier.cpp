@@ -81,13 +81,3 @@ DominanceFrontier DominanceFrontierAnalysis::run(Function &F,
   return DF;
 }
 
-DominanceFrontierPrinterPass::DominanceFrontierPrinterPass(raw_ostream &OS)
-  : OS(OS) {}
-
-PreservedAnalyses
-DominanceFrontierPrinterPass::run(Function &F, FunctionAnalysisManager &AM) {
-  OS << "DominanceFrontier for function: " << F.getName() << "\n";
-  AM.getResult<DominanceFrontierAnalysis>(F).print(OS);
-
-  return PreservedAnalyses::all();
-}

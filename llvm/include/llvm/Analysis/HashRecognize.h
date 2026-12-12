@@ -104,16 +104,6 @@ public:
   LLVM_DUMP_METHOD void dump() const;
 #endif
 };
-
-class HashRecognizePrinterPass
-    : public RequiredPassInfoMixin<HashRecognizePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit HashRecognizePrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
-                                 LoopStandardAnalysisResults &AR, LPMUpdater &);
-};
 } // namespace llvm
 
 #endif
