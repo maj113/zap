@@ -12,7 +12,7 @@ include(CheckCompilerVersion)
 include(CheckProblematicConfigurations)
 include(HandleLLVMStdlib)
 
-if (ANDROID OR CYGWIN OR CMAKE_SYSTEM_NAME MATCHES "AIX|DragonFly|FreeBSD|Haiku|Linux|NetBSD|OpenBSD|SunOS")
+if (ANDROID OR CMAKE_SYSTEM_NAME MATCHES "Linux")
   set(HAVE_MACH_MACH_H 0)
   set(HAVE_MALLOC_MALLOC_H 0)
   set(HAVE_PTHREAD_H 1)
@@ -36,16 +36,6 @@ elseif (WIN32)
   set(HAVE_SYSEXITS_H 0)
   set(HAVE_UNISTD_H 0)
   set(HAVE_SYS_IOCTL_H 0)
-elseif (ZOS)
-  # Confirmed in
-  # https://github.com/llvm/llvm-project/pull/104706#issuecomment-2297109613
-  set(HAVE_MACH_MACH_H 0)
-  set(HAVE_MALLOC_MALLOC_H 0)
-  set(HAVE_PTHREAD_H 1)
-  set(HAVE_SYS_MMAN_H 1)
-  set(HAVE_SYSEXITS_H 0)
-  set(HAVE_UNISTD_H 1)
-  set(HAVE_SYS_IOCTL_H 1)
 else()
   # Other platforms that we don't promise support for.
   check_include_file(mach/mach.h HAVE_MACH_MACH_H)
@@ -57,27 +47,9 @@ else()
   check_include_file(sys/ioctl.h HAVE_SYS_IOCTL_H)
 endif()
 
-if( UNIX AND NOT (APPLE OR BEOS OR HAIKU) )
+if( UNIX AND NOT APPLE )
   # Used by check_symbol_exists:
   list(APPEND CMAKE_REQUIRED_LIBRARIES "m")
-endif()
-# x86_64 FreeBSD 9.2 requires libcxxrt to be specified explicitly.
-if( CMAKE_SYSTEM MATCHES "FreeBSD-9.2-RELEASE" AND
-    CMAKE_SIZEOF_VOID_P EQUAL 8 )
-  list(APPEND CMAKE_REQUIRED_LIBRARIES "cxxrt")
-endif()
-
-# Do checks with _XOPEN_SOURCE and large-file API on AIX, because we will build
-# with those too.
-if (UNIX AND "${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-          list(APPEND CMAKE_REQUIRED_DEFINITIONS "-D_XOPEN_SOURCE=700")
-          list(APPEND CMAKE_REQUIRED_DEFINITIONS "-D_LARGE_FILE_API")
-endif()
-
-# Do checks with _FILE_OFFSET_BITS=64 on Solaris, because we will build
-# with those too.
-if (UNIX AND "${CMAKE_SYSTEM_NAME}" MATCHES "SunOS")
-          list(APPEND CMAKE_REQUIRED_DEFINITIONS "-D_FILE_OFFSET_BITS=64")
 endif()
 
 # Newer POSIX functions aren't available without the appropriate defines.
@@ -86,7 +58,7 @@ endif()
 # Keep this at the top to make sure we don't add _GNU_SOURCE dependent checks
 # before adding it.
 check_symbol_exists(__GLIBC__ stdio.h LLVM_USING_GLIBC)
-if(LLVM_USING_GLIBC OR CYGWIN)
+if(LLVM_USING_GLIBC)
   add_compile_definitions(_GNU_SOURCE)
   list(APPEND CMAKE_REQUIRED_DEFINITIONS "-D_GNU_SOURCE")
 endif()
@@ -383,14 +355,8 @@ endif()
 
 CHECK_STRUCT_HAS_MEMBER("struct stat" st_mtimespec.tv_nsec
     "sys/types.h;sys/stat.h" HAVE_STRUCT_STAT_ST_MTIMESPEC_TV_NSEC)
-if (UNIX AND "${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-# The st_mtim.tv_nsec member of a `stat` structure is not reliable on some AIX
-# environments.
-  set(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC 0)
-else()
-  CHECK_STRUCT_HAS_MEMBER("struct stat" st_mtim.tv_nsec
-      "sys/types.h;sys/stat.h" HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
-endif()
+CHECK_STRUCT_HAS_MEMBER("struct stat" st_mtim.tv_nsec
+    "sys/types.h;sys/stat.h" HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
 
 if (NOT WIN32)
   check_symbol_exists(pthread_getname_np pthread.h HAVE_PTHREAD_GETNAME_NP)
@@ -401,14 +367,7 @@ if (NOT WIN32)
   if( HAVE_LIBDL )
     list(APPEND CMAKE_REQUIRED_LIBRARIES dl)
   endif()
-  # Add the _XOPEN_SOURCE macro on z/OS, as certain test(s) use dlopen
-  if (ZOS)
-    list(APPEND CMAKE_REQUIRED_DEFINITIONS "-D_XOPEN_SOURCE=600")
-  endif()
   check_symbol_exists(dlopen dlfcn.h HAVE_DLOPEN)
-  if (ZOS)
-    list(REMOVE_ITEM CMAKE_REQUIRED_DEFINITIONS "-D_XOPEN_SOURCE=600")
-  endif()
   if( HAVE_LIBDL )
     list(REMOVE_ITEM CMAKE_REQUIRED_LIBRARIES dl)
   endif()

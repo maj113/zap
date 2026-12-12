@@ -247,7 +247,7 @@ if(WIN32)
   set(LLVM_ON_UNIX 0)
 elseif(FUCHSIA OR UNIX OR CYGWIN)
   set(LLVM_ON_UNIX 1)
-  if(APPLE OR CYGWIN OR "${CMAKE_SYSTEM_NAME}" MATCHES "AIX|Emscripten")
+  if(APPLE OR CYGWIN)
     set(LLVM_HAVE_LINK_VERSION_SCRIPT 0)
   else()
     set(LLVM_HAVE_LINK_VERSION_SCRIPT 1)
@@ -259,19 +259,10 @@ else()
   MESSAGE(SEND_ERROR "Unable to determine platform")
 endif()
 
-if (CMAKE_SYSTEM_NAME MATCHES "OS390")
-  set(LLVM_HAVE_LINK_VERSION_SCRIPT 0)
-endif()
-
 set(EXEEXT ${CMAKE_EXECUTABLE_SUFFIX})
 set(LTDL_SHLIB_EXT ${CMAKE_SHARED_LIBRARY_SUFFIX})
 
-# We use *.dylib rather than *.so on darwin, but we stick with *.so on AIX.
-if("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-  set(LLVM_PLUGIN_EXT ${CMAKE_SHARED_MODULE_SUFFIX})
-else()
-  set(LLVM_PLUGIN_EXT ${CMAKE_SHARED_LIBRARY_SUFFIX})
-endif()
+set(LLVM_PLUGIN_EXT ${CMAKE_SHARED_LIBRARY_SUFFIX})
 
 if(APPLE)
   # Darwin-specific linker flags for loadable modules.
@@ -310,41 +301,9 @@ if("${CMAKE_SYSTEM_NAME}" MATCHES "Linux")
   endif()
 endif()
 
-if("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-  # -fPIC does not enable the large code model for GCC on AIX but does for XL.
-  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    append("-mcmodel=large" CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
-    append("-Wl,-bglink=large"
-        CMAKE_EXE_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
-  elseif(CMAKE_CXX_COMPILER_ID MATCHES "XL")
-    # XL generates a small number of relocations not of the large model, -bbigtoc is needed.
-    append("-Wl,-bbigtoc"
-           CMAKE_EXE_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
-    # The default behaviour on AIX processes dynamic initialization of non-local variables with
-    # static storage duration even for archive members that are otherwise unreferenced.
-    # Since `--whole-archive` is not used by the LLVM build to keep such initializations for Linux,
-    # we can limit the processing for archive members to only those that are otherwise referenced.
-    append("-bcdtors:mbr"
-           CMAKE_EXE_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
-  endif()
-  if(BUILD_SHARED_LIBS)
-    # See rpath handling in AddLLVM.cmake
-    # FIXME: Remove this warning if this rpath is no longer hardcoded.
-    message(WARNING "Build and install environment path info may be exposed; binaries will also be unrelocatable.")
-  endif()
-endif()
-
-if(CMAKE_SYSTEM_NAME MATCHES "OS390")
-  # COMPRESS=YES reduces the size of the binaries by compression the
-  # non-loadable parts.
-  append("-Wl,-bcompress=yes"
-         CMAKE_EXE_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
-endif()
-
 # Pass -Wl,-z,defs. This makes sure all symbols are defined. Otherwise a DSO
 # build might work on ELF but fail on MachO/COFF.
-if(NOT (CMAKE_SYSTEM_NAME MATCHES "Darwin|FreeBSD|OpenBSD|DragonFly|AIX|OS390|Emscripten" OR
-        WIN32 OR CYGWIN) AND
+if(NOT (CMAKE_SYSTEM_NAME MATCHES "Darwin" OR WIN32 OR CYGWIN) AND
    NOT LLVM_USE_SANITIZER)
   set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,defs")
 endif()
@@ -464,42 +423,21 @@ if( LLVM_ENABLE_PIC )
     add_flag_or_print_warning("-fPIC" FPIC)
     # Enable interprocedural optimizations for non-inline functions which would
     # otherwise be disabled due to GCC -fPIC's default.
-    # Note: GCC<10.3 has a bug on SystemZ.
-    # Note: Default on AIX is "no semantic interposition".
     # Note: Clang allows IPO for -fPIC so this optimization is less effective.
     # Clang 13 has a bug related to -fsanitize-coverage
     # -fno-semantic-interposition (https://reviews.llvm.org/D117183).
-    if ((NOT ("${CMAKE_SYSTEM_NAME}" MATCHES "AIX"))
-        AND ((CMAKE_COMPILER_IS_GNUCXX AND
-              NOT (LLVM_NATIVE_ARCH STREQUAL "SystemZ"
-                   AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 10.3))
-             OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang"
-                 AND CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 14)))
+    if (CMAKE_COMPILER_IS_GNUCXX
+        OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang"
+            AND CMAKE_CXX_COMPILER_VERSION GREATER_EQUAL 14))
       add_flag_if_supported("-fno-semantic-interposition" FNO_SEMANTIC_INTERPOSITION)
     endif()
   endif()
-  # GCC for MIPS can miscompile LLVM due to PR37701.
-  if(CMAKE_COMPILER_IS_GNUCXX AND LLVM_NATIVE_ARCH STREQUAL "Mips" AND
-         NOT Uppercase_CMAKE_BUILD_TYPE STREQUAL "DEBUG")
-    append("-fno-shrink-wrap" CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
-  endif()
-  # gcc with -O3 -fPIC generates TLS sequences that violate the spec on
-  # Solaris/sparcv9, causing executables created with the system linker
-  # to SEGV (GCC PR target/96607).
-  # clang with -O3 -fPIC generates code that SEGVs.
-  # Both can be worked around by compiling with -O instead.
-  if("${CMAKE_SYSTEM_NAME}" STREQUAL "SunOS" AND LLVM_NATIVE_ARCH STREQUAL "Sparc")
-    llvm_replace_compiler_option(CMAKE_CXX_FLAGS_RELEASE "-O[23]" "-O")
-    llvm_replace_compiler_option(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O[23]" "-O")
-  endif()
 endif()
 
-if((NOT ("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")) AND
-   (NOT (WIN32 OR CYGWIN) OR ((MINGW OR CYGWIN) AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")))
+if(NOT (WIN32 OR CYGWIN) OR ((MINGW OR CYGWIN) AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
   # GCC for MinGW does nothing about -fvisibility-inlines-hidden, but warns
   # about use of the attributes. As long as we don't use the attributes (to
   # override the default) we shouldn't set the command line options either.
-  # GCC on AIX warns if -fvisibility-inlines-hidden is used and Clang on AIX doesn't currently support visibility.
   check_cxx_compiler_flag("-fvisibility-inlines-hidden" SUPPORTS_FVISIBILITY_INLINES_HIDDEN_FLAG)
   append_if(SUPPORTS_FVISIBILITY_INLINES_HIDDEN_FLAG "-fvisibility-inlines-hidden" CMAKE_CXX_FLAGS)
 endif()
@@ -1383,24 +1321,6 @@ if(LLVM_CCACHE_BUILD)
 endif()
 
 if(NOT DEFINED CMAKE_DISABLE_PRECOMPILE_HEADERS)
-  if("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-    # PCH is working in principle on AIX, but due to transitive includes,
-    # sys/mode.h ends up in the LLVMSupport PCH, which happens to define macros
-    # named S_RESERVED{1,2,3,4}, which cause collisions in CodeViewSymbols.def.
-    # AIX systems are not easily accessible, which makes identifying and
-    # debugging such cases rather difficult. Therefore, disable PCH on AIX by
-    # default.
-    message(NOTICE "Precompiled headers are disabled by default on AIX. "
-      "Pass -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF to override.")
-    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
-  endif()
-  if("${CMAKE_SYSTEM_NAME}" MATCHES "OS390")
-    # There are occasional issues with PCH on z/OS, therefore disable PCH by
-    # default.
-    message(NOTICE "Precompiled headers are disabled by default on z/OS. "
-      "Pass -DCMAKE_DISABLE_PRECOMPILE_HEADERS=OFF to override.")
-    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
-  endif()
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # Pre-compiled headers with GCC (tested versions 14+15) provide very little
     # compile-time improvements, but substantially increase the build dir size.
@@ -1556,9 +1476,6 @@ if(uppercase_LLVM_ENABLE_LTO STREQUAL "THIN")
   # FIXME: We should move all this logic into the clang driver.
   if(APPLE)
     append("-Wl,-cache_path_lto,${LLVM_THINLTO_CACHE_PATH}"
-           CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
-  elseif("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-    append("-bplugin_opt:-legacy-thinlto-cache-dir=${LLVM_THINLTO_CACHE_PATH}"
            CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
   elseif((UNIX OR MINGW) AND LLVM_USE_LINKER STREQUAL "lld")
     append("-Wl,--thinlto-cache-dir=${LLVM_THINLTO_CACHE_PATH}"

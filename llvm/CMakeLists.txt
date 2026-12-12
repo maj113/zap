@@ -516,9 +516,7 @@ set(LLVM_TARGETS_TO_BUILD
    ${LLVM_EXPERIMENTAL_TARGETS_TO_BUILD})
 list(REMOVE_DUPLICATES LLVM_TARGETS_TO_BUILD)
 
-if (NOT CMAKE_SYSTEM_NAME MATCHES "OS390")
-  option(LLVM_ENABLE_PIC "Build Position-Independent Code" ON)
-endif()
+option(LLVM_ENABLE_PIC "Build Position-Independent Code" ON)
 option(LLVM_ENABLE_LIBCXX "Use libc++ if available." OFF)
 option(LLVM_STATIC_LINK_CXX_STDLIB "Statically link the standard library." OFF)
 option(LLVM_ENABLE_LLD "Use lld as C and C++ linker." OFF)
@@ -564,7 +562,7 @@ option(LLVM_USE_SPLIT_DWARF
 
 # Define an option controlling whether we should build for 32-bit on 64-bit
 # platforms, where supported.
-if( CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT (WIN32 OR "${CMAKE_SYSTEM_NAME}" MATCHES "AIX"))
+if( CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT WIN32)
   # TODO: support other platforms and toolchains.
   option(LLVM_BUILD_32_BITS "Build 32 bits executables and libraries." OFF)
 endif()
@@ -701,7 +699,7 @@ endif()
 set(LLVM_TARGET_TRIPLE_ENV CACHE STRING "The name of environment variable to override default target. Disabled by blank.")
 mark_as_advanced(LLVM_TARGET_TRIPLE_ENV)
 
-if(CMAKE_SYSTEM_NAME MATCHES "BSD|Linux|OS390|AIX")
+if(CMAKE_SYSTEM_NAME MATCHES "Linux")
   set(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR_default ON)
 else()
   set(LLVM_ENABLE_PER_TARGET_RUNTIME_DIR_default OFF)
@@ -723,15 +721,9 @@ find_package(Python3 3.0 QUIET COMPONENTS Interpreter)
 include(config-ix)
 
 # By default, we target the host, but this can be overridden at CMake
-# invocation time. Except on 64-bit AIX, where the system toolchain
-# expect 32-bit objects by default.
-if("${LLVM_HOST_TRIPLE}" MATCHES "^powerpc64-ibm-aix")
-  string(REGEX REPLACE "^powerpc64" "powerpc" LLVM_DEFAULT_TARGET_TRIPLE_DEFAULT "${LLVM_HOST_TRIPLE}")
-else()
-  # Only set default triple when native target is enabled.
-  if (LLVM_NATIVE_TARGET)
-    set(LLVM_DEFAULT_TARGET_TRIPLE_DEFAULT "${LLVM_HOST_TRIPLE}")
-  endif()
+# invocation time. Only set default triple when native target is enabled.
+if (LLVM_NATIVE_TARGET)
+  set(LLVM_DEFAULT_TARGET_TRIPLE_DEFAULT "${LLVM_HOST_TRIPLE}")
 endif()
 
 set(LLVM_DEFAULT_TARGET_TRIPLE "${LLVM_DEFAULT_TARGET_TRIPLE_DEFAULT}" CACHE STRING
@@ -845,40 +837,6 @@ if(APPLE AND DARWIN_LTO_LIBRARY)
     "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-lto_library -Wl,${DARWIN_LTO_LIBRARY}")
   set(CMAKE_MODULE_LINKER_FLAGS
     "${CMAKE_MODULE_LINKER_FLAGS} -Wl,-lto_library -Wl,${DARWIN_LTO_LIBRARY}")
-endif()
-
-# Build with _XOPEN_SOURCE on AIX, as stray macros in _ALL_SOURCE mode tend to
-# break things. In this case we need to enable the large-file API as well.
-if (UNIX AND "${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
-          add_compile_definitions(_XOPEN_SOURCE=700)
-          add_compile_definitions(_LARGE_FILE_API)
-          add_compile_options(-pthread)
-
-  # Modules should be built with -shared -Wl,-G, so we can use runtime linking
-  # with plugins.
-  string(APPEND CMAKE_MODULE_LINKER_FLAGS " -shared -Wl,-G")
-
-  # Also set the correct flags for building shared libraries.
-  string(APPEND CMAKE_SHARED_LINKER_FLAGS " -shared")
-endif()
-
-# Build with _XOPEN_SOURCE on z/OS.
-if (CMAKE_SYSTEM_NAME MATCHES "OS390")
-  add_compile_definitions(_XOPEN_SOURCE=600)
-  add_compile_definitions(_XPLATFORM_SOURCE) # Needed e.g. for O_CLOEXEC.
-  add_compile_definitions(_OPEN_SYS) # Needed for process information.
-  add_compile_definitions(_OPEN_SYS_FILE_EXT) # Needed for EBCDIC I/O.
-  add_compile_definitions(_EXT) # Needed for file data.
-  # Need to build LLVM as ASCII application.
-  # This can't be a global setting because other projects may
-  # need to be built in EBCDIC mode.
-  append("-fzos-le-char-mode=ascii" CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
-  append("-m64" CMAKE_CXX_FLAGS CMAKE_C_FLAGS)
-endif()
-
-# Build with _FILE_OFFSET_BITS=64 on Solaris to match g++ >= 9.
-if (UNIX AND "${CMAKE_SYSTEM_NAME}" MATCHES "SunOS")
-          add_compile_definitions(_FILE_OFFSET_BITS=64)
 endif()
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
