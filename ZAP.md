@@ -241,6 +241,36 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 5. **Startup.** Cold and warm process start are measured against upstream clang and lld on every
    change.
 
+## Phase 3 process model (design from `android/ZapExec.md`; not built yet)
+
+- **`zap.exe`**: a small Win32 console entry that imports only the three DLLs, with the personalities
+  cc, ld, ar and profdata. It serves shells and third-party build systems, relays the backend's output
+  and handles Ctrl+C.
+- **`zapb.exe`**: a native-subsystem backend (`/subsystem:native`, imports ntdll only, started with
+  `NtCreateUserProcess`) that runs one job and exits, or loops as a worker taking jobs through a shared
+  section and two events. Links, the first stage and the fallback after a crash use the one-job form.
+- **the reference app's build tool** keeps a pool of workers, one per job slot, in a kill-on-close job object.
+  A fatal error kills the worker; respawning one costs about 1.2 ms.
+- Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
+  for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.
+
+**Worker prerequisites** (pass 2 work queue; a worker runs many jobs in one process, so no job may
+leave state behind or read process-wide state another job set):
+1. The `cl::opt` registry (583 globals) and the TableGen'd library options: every option a constant
+   or a field of the explicit table (`BackendOptions.h`, ZapCore), which is plain data a worker resets
+   per job (`BackendOpts = {}`). Until then, workers are keyed by their `-mllvm` string.
+2. `-disable-free`: clang leaks each job's AST, IR and code generation memory on purpose; a worker
+   must free it or run each job in an arena it drops (ZapClang, ZapMiddle, ZapCodegen).
+3. The 71 `getenv` sites and the process current directory: read once per job from the job's
+   environment and working directory, not the process's (each slice for its sites; Support's
+   `Process`/`Path` for the mechanism).
+4. The 935 `errs()`/`outs()` uses: point them at the job's output instead of the process's standard
+   handles (Support's streams, ZapCore; the uses go with each slice's diagnostics cleanup).
+5. The 31 `ManagedStatic`s and other function-local statics that hold per-job state: plain data
+   reset per job, or per-job objects (ZapCore for Support, each slice for its own).
+6. lld's global thread count (`parallel::strategy`, `--threads`): per job (ZapLld, with Support's
+   `Parallel`).
+
 ## Phase 2 blockers (static inspection of zap/main after Phase 1; no builds)
 
 Counts are over the retained production sources (llvm/lib, llvm/include, clang/lib without
@@ -329,6 +359,9 @@ language removal (ZapClang).
 Each slice's full list is in its report; the main items:
 
 ### ZapCore (build, Support, ADT, Frontend, tools)
+
+The Phase 3 worker prerequisites above (1, 4, 5 and Support's part of 3 and 6) are ZapCore's first
+queue after the options table.
 
 Pass 2 so far: the `-mllvm` options the reference app sets live in one explicit table,
 `llvm/Support/BackendOptions.h` (a process-wide struct with constant defaults, no registration,
