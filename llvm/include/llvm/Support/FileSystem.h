@@ -374,14 +374,6 @@ LLVM_ABI std::error_code set_current_path(const Twine &path);
 LLVM_ABI std::error_code remove(const Twine &path,
                                 bool IgnoreNonExisting = true);
 
-/// Recursively delete a directory.
-///
-/// @param path Input path.
-/// @returns errc::success if path has been removed or didn't exist, otherwise a
-///          platform-specific error code.
-LLVM_ABI std::error_code remove_directories(const Twine &path,
-                                            bool IgnoreErrors = true);
-
 /// Rename \a from to \a to.
 ///
 /// Files are renamed as if by POSIX rename(), except that on Windows there may
