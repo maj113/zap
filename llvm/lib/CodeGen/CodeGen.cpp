@@ -37,7 +37,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeDwarfEHPrepareLegacyPassPass(Registry);
   initializeEHContGuardTargetsLegacyPass(Registry);
   initializeEarlyIfConverterLegacyPass(Registry);
-  initializeEarlyIfPredicatorPass(Registry);
   initializeEarlyMachineLICMPass(Registry);
   initializeEarlyTailDuplicateLegacyPass(Registry);
   initializeExpandIRInstsLegacyPassPass(Registry);
