@@ -325,10 +325,9 @@ template <class ELFT> void Writer<ELFT>::run() {
       ctx.e.outs() << StringRef(
           reinterpret_cast<const char *>(buffer->getBufferStart()),
           buffer->getBufferSize());
-    } else if (!ctx.e.disableOutput) {
-      if (auto e = buffer->commit())
-        Err(ctx) << "failed to write output '" << buffer->getPath()
-                 << "': " << std::move(e);
+    } else if (auto e = buffer->commit()) {
+      Err(ctx) << "failed to write output '" << buffer->getPath()
+               << "': " << std::move(e);
     }
 
   }
