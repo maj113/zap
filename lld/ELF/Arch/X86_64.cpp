@@ -41,8 +41,7 @@ public:
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
-  void applyJumpInstrMod(uint8_t *loc, JumpModType type,
-                         unsigned size) const override;
+  void applyJumpInstrMod(uint8_t *loc, JumpModType type, unsigned size) const;
   RelExpr adjustGotPcExpr(RelType type, int64_t addend,
                           const uint8_t *loc) const override;
   void relocateAlloc(InputSection &sec, uint8_t *buf) const override;

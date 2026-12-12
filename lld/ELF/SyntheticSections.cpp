@@ -564,7 +564,6 @@ void GotSection::writeTo(uint8_t *buf) {
   // .got may be needed but empty. Skip the write.
   if (size == 0)
     return;
-  ctx.target->writeGotHeader(buf);
   ctx.target->relocateAlloc(*this, buf);
   for (const AuthEntryInfo &authEntry : authEntries) {
     uint8_t *dest = buf + authEntry.offset;
