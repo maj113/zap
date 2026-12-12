@@ -16,7 +16,6 @@
 #include "llvm/Support/DataTypes.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Process.h"
-#include "llvm/Support/Valgrind.h"
 
 #ifdef HAVE_SYS_MMAN_H
 #include <sys/mman.h>
@@ -234,8 +233,6 @@ void Memory::InvalidateInstructionCache(const void *Addr, size_t Len) {
 #endif
 
 #endif // end apple
-
-  ValgrindDiscardTranslations(Addr, Len);
 }
 
 } // namespace sys

@@ -290,7 +290,6 @@ add_llvm_component_library(LLVMSupport
   RWMutex.cpp
   Signals.cpp
   Threading.cpp
-  Valgrind.cpp
   Watchdog.cpp
 
   ADDITIONAL_HEADER_DIRS
