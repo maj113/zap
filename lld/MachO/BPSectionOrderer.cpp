@@ -19,8 +19,6 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/xxhash.h"
 
-#define DEBUG_TYPE "bp-section-orderer"
-
 using namespace llvm;
 using namespace lld::macho;
 
