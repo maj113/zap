@@ -12,7 +12,9 @@ lld-link's /OPT:LLDBRANCHRELAX). It builds clang, lld, llvm-ar and llvm-profdata
 installs a toolchain into BUILD_DIR/toolchain: bin/ with every driver name the reference app and the release use (clang,
 clang++, clang-cl, lld-link, ld.lld, llvm-ar, llvm-lib: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
 llvm-profdata.exe), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
-utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it.
+utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it. Then it
+runs audit_imports.py (the import tables name only ntdll, kernel32 and kernelbase) and check_loads.py (every tool's
+process loads only those three, under cdb) over the installed bin directory; either failing fails the build.
 
 Release mode, for speed comparisons with the pin (which the workflow builds with the host's ThinLTO and -O3 LTO
 backends, no PGO): --lto thin is the pin's configuration (LLVM_ENABLE_LTO=Thin, lld-link /opt:lldlto=3), --lto
@@ -236,8 +238,16 @@ def main():
             return 1
         built = time.monotonic()
     install(source, build, toolchain, env)
-    print("build: %s (slot wait %.0f s, configure %.0f s, ninja %.0f s, install %.0f s)" %
-          (toolchain, taken - start, configured - taken, built - configured, time.monotonic() - built))
+    installed = time.monotonic()
+    # Phase 2 rule 1: the import tables name only ntdll, kernel32 and kernelbase, and the processes load nothing else.
+    bin_dir = os.path.join(toolchain, "bin")
+    for check in ("audit_imports.py", "check_loads.py"):
+        if subprocess.run([sys.executable, os.path.join(HERE, check), bin_dir]).returncode:
+            print("build: %s failed" % check, file=sys.stderr)
+            return 1
+    print("build: %s (slot wait %.0f s, configure %.0f s, ninja %.0f s, install %.0f s, checks %.0f s)" %
+          (toolchain, taken - start, configured - taken, built - configured, installed - built,
+           time.monotonic() - installed))
     return 0
 
 
