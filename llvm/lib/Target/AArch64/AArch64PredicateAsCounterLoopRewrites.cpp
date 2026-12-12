@@ -63,7 +63,6 @@
 #include "AArch64Subtarget.h"
 #include "AArch64TargetMachine.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopPass.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -76,7 +75,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <optional>
@@ -85,8 +83,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "aarch64-pn-loop-rewrites"
 namespace {
-
-STATISTIC(LoopsRewritten, "Number of loops rewritten");
 
 struct MaskRewriteCandidate {
   /// The mask phi node (used by masked operations within the loop).
@@ -102,19 +98,9 @@ struct MaskRewriteCandidate {
 };
 
 static void logLoopBailout(const Loop &L, const Twine &Reason) {
-  LLVM_DEBUG({
-    dbgs() << "PN loop rewrite: skipping loop with header ";
-    L.getHeader()->printAsOperand(dbgs(), /*PrintType=*/false);
-    dbgs() << ": " << Reason << "\n";
-  });
 }
 
 static void logMatchFailure(const PHINode &Phi, const Twine &Reason) {
-  LLVM_DEBUG({
-    dbgs() << "PN loop rewrite: failed to match mask phi ";
-    Phi.printAsOperand(dbgs(), /*PrintType=*/false);
-    dbgs() << ": " << Reason << "\n";
-  });
 }
 
 /// Returns the scalar size in bits for a type according to the data layout.
@@ -409,9 +395,6 @@ bool AArch64PredicateAsCounterLoopRewrites::runOnLoop(Loop *L,
     if (std::optional<MaskRewriteCandidate> Candidate = matchMaskPhi(*L, Phi))
       Changed |= rewriteCandidate(*Candidate, *L);
   }
-
-  if (Changed)
-    ++LoopsRewritten;
 
   return Changed;
 }

@@ -18,7 +18,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -29,11 +28,6 @@
 #include <bitset>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-domain-reassignment"
-
-STATISTIC(NumClosuresConverted, "Number of closures converted by the pass");
-STATISTIC(NumClosuresBuilt, "Number of closures built by the pass");
 
 namespace {
 enum RegDomain { NoDomain = -1, GPRDomain, MaskDomain, OtherDomain, NumDomains };
@@ -330,19 +324,6 @@ public:
 
   ArrayRef<MachineInstr *> instructions() const {
     return Instrs;
-  }
-
-  LLVM_DUMP_METHOD void dump(const MachineRegisterInfo *MRI) const {
-    dbgs() << "Registers: ";
-    ListSeparator LS;
-    for (Register Reg : Edges)
-      dbgs() << LS << printReg(Reg, MRI->getTargetRegisterInfo(), 0, MRI);
-    dbgs() << "\n" << "Instructions:";
-    for (MachineInstr *MI : Instrs) {
-      dbgs() << "\n  ";
-      MI->print(dbgs());
-    }
-    dbgs() << "\n";
   }
 
   unsigned getID() const {
@@ -759,10 +740,6 @@ bool X86DomainReassignmentImpl::runOnMachineFunction(MachineFunction &MF) {
   if (STI->getCLOpts().disable_x86_domain_reassignment)
     return false;
 
-  LLVM_DEBUG(
-      dbgs() << "***** Machine Function before Domain Reassignment *****\n");
-  LLVM_DEBUG(MF.print(dbgs()));
-
   // GPR->K is the only transformation currently supported, bail out early if no
   // AVX512.
   // TODO: We're also bailing of AVX512BW isn't supported since we use VK32 and
@@ -804,7 +781,6 @@ bool X86DomainReassignmentImpl::runOnMachineFunction(MachineFunction &MF) {
     // Calculate closure starting with Reg.
     Closure C(ClosureID++, {MaskDomain});
     buildClosure(C, Reg);
-    ++NumClosuresBuilt;
 
     // Collect all closures that can potentially be converted.
     if (!C.empty() && C.isLegal(MaskDomain))
@@ -812,17 +788,11 @@ bool X86DomainReassignmentImpl::runOnMachineFunction(MachineFunction &MF) {
   }
 
   for (Closure &C : Closures) {
-    LLVM_DEBUG(C.dump(MRI));
     if (isReassignmentProfitable(C, MaskDomain)) {
       reassign(C, MaskDomain);
-      ++NumClosuresConverted;
       Changed = true;
     }
   }
-
-  LLVM_DEBUG(
-      dbgs() << "***** Machine Function after Domain Reassignment *****\n");
-  LLVM_DEBUG(MF.print(dbgs()));
 
   return Changed;
 }

@@ -69,8 +69,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-machine-sme-abi"
-
 namespace {
 
 // Note: For agnostic ZA, we assume the function is always entered/exited in the
@@ -200,24 +198,6 @@ private:
   std::optional<int> TPIDR2BlockFI;
   Register AgnosticZABufferPtr = Register();
 };
-
-StringRef getZAStateString(ZAState State) {
-#define MAKE_CASE(V)                                                           \
-  case V:                                                                      \
-    return #V;
-  switch (State) {
-    MAKE_CASE(ZAState::ANY)
-    MAKE_CASE(ZAState::ACTIVE)
-    MAKE_CASE(ZAState::ACTIVE_ZT0_SAVED)
-    MAKE_CASE(ZAState::LOCAL_SAVED)
-    MAKE_CASE(ZAState::LOCAL_COMMITTED)
-    MAKE_CASE(ZAState::ENTRY)
-    MAKE_CASE(ZAState::OFF)
-  default:
-    llvm_unreachable("Unexpected ZAState");
-  }
-#undef MAKE_CASE
-}
 
 static bool isZAorZTRegOp(const TargetRegisterInfo &TRI,
                           const MachineOperand &MO) {
@@ -1166,8 +1146,6 @@ void MachineSMEABI::emitStateChange(EmitContext &Context,
     break;
 
   default:
-    dbgs() << "Error: Transition from " << getZAStateString(From) << " to "
-           << getZAStateString(To) << '\n';
     llvm_unreachable("Unimplemented state transition");
   }
 }

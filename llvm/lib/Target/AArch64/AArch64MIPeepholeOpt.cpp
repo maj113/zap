@@ -77,8 +77,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-mi-peephole-opt"
-
 namespace {
 
 class AArch64MIPeepholeOptImpl {
@@ -350,7 +348,6 @@ bool AArch64MIPeepholeOptImpl::visitORR(MachineInstr &MI) {
     return false;
 
   MRI->replaceRegWith(DefReg, SrcReg);
-  LLVM_DEBUG(dbgs() << "Removed: " << MI << "\n");
   MI.eraseFromParent();
 
   return true;
@@ -413,7 +410,6 @@ bool AArch64MIPeepholeOptImpl::visitINSERT(MachineInstr &MI) {
               TII->get(TargetOpcode::SUBREG_TO_REG), DstReg)
           .add(MI.getOperand(2))
           .add(MI.getOperand(3));
-  LLVM_DEBUG(dbgs() << MI << "  replace by:\n: " << *SubregMI << "\n");
   (void)SubregMI;
   MI.eraseFromParent();
 
@@ -716,7 +712,6 @@ bool AArch64MIPeepholeOptImpl::visitINSviGPR(MachineInstr &MI, unsigned Opc) {
           .addUse(SrcReg, getRegState(SrcMI->getOperand(1)))
           .addImm(0);
 
-  LLVM_DEBUG(dbgs() << MI << "  replace by:\n: " << *INSvilaneMI << "\n");
   (void)INSvilaneMI;
   MI.eraseFromParent();
   return true;
@@ -833,7 +828,6 @@ bool AArch64MIPeepholeOptImpl::visitINSvi64lane(MachineInstr &MI) {
   // Let's remove MIs for high 64-bits.
   Register OldDef = MI.getOperand(0).getReg();
   Register NewDef = MI.getOperand(1).getReg();
-  LLVM_DEBUG(dbgs() << "Removing: " << MI << "\n");
   MRI->constrainRegClass(NewDef, MRI->getRegClass(OldDef));
   MRI->replaceRegWith(OldDef, NewDef);
   MI.eraseFromParent();
@@ -850,7 +844,6 @@ bool AArch64MIPeepholeOptImpl::visitFMOVDr(MachineInstr &MI) {
   // Let's remove MIs for high 64-bits.
   Register OldDef = MI.getOperand(0).getReg();
   Register NewDef = MI.getOperand(1).getReg();
-  LLVM_DEBUG(dbgs() << "Removing: " << MI << "\n");
   MRI->constrainRegClass(NewDef, MRI->getRegClass(OldDef));
   MRI->replaceRegWith(OldDef, NewDef);
   MI.eraseFromParent();
@@ -963,11 +956,8 @@ bool AArch64MIPeepholeOptImpl::visitCopy(MachineInstr &MI) {
     return false;
 
   MRI->constrainRegClass(SrcReg, MRI->getRegClass(InputReg));
-  LLVM_DEBUG(dbgs() << "Optimizing: " << MI);
   MI.getOperand(1).setReg(SrcReg);
-  LLVM_DEBUG(dbgs() << "        to: " << MI);
   for (auto *DeadMI : DeadInstrs) {
-    LLVM_DEBUG(dbgs() << "  Removing: " << *DeadMI);
     DeadMI->eraseFromParent();
   }
   return true;

@@ -36,21 +36,13 @@
 #include "AArch64InstrInfo.h"
 #include "AArch64RegisterInfo.h"
 #include "AArch64Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-simd-scalar"
-
-STATISTIC(NumScalarInsnsUsed, "Number of scalar instructions used");
-STATISTIC(NumCopiesDeleted, "Number of cross-class copies deleted");
-STATISTIC(NumCopiesInserted, "Number of cross-class copies inserted");
 
 #define AARCH64_ADVSIMD_NAME "AdvSIMD Scalar Operation Optimization"
 
@@ -284,8 +276,6 @@ static MachineInstr *insertCopy(const TargetInstrInfo *TII, MachineInstr &MI,
   MachineInstrBuilder MIB = BuildMI(*MI.getParent(), MI, MI.getDebugLoc(),
                                     TII->get(AArch64::COPY), Dst)
                                 .addReg(Src);
-  LLVM_DEBUG(dbgs() << "    adding copy: " << *MIB);
-  ++NumCopiesInserted;
   return MIB;
 }
 
@@ -293,7 +283,6 @@ static MachineInstr *insertCopy(const TargetInstrInfo *TII, MachineInstr &MI,
 // to its equivalent AdvSIMD scalar instruction. Update inputs and outputs
 // to be the correct register class, minimizing cross-class copies.
 void AArch64AdvSIMDScalarImpl::transformInstruction(MachineInstr &MI) {
-  LLVM_DEBUG(dbgs() << "Scalar transform: " << MI);
 
   MachineBasicBlock *MBB = MI.getParent();
   unsigned OldOpc = MI.getOpcode();
@@ -319,7 +308,6 @@ void AArch64AdvSIMDScalarImpl::transformInstruction(MachineInstr &MI) {
       if (MRI->hasOneNonDBGUse(OrigSrc0)) {
         assert(MOSrc0 && "Can't delete copy w/o a valid original source!");
         Def->eraseFromParent();
-        ++NumCopiesDeleted;
       }
     }
   }
@@ -337,7 +325,6 @@ void AArch64AdvSIMDScalarImpl::transformInstruction(MachineInstr &MI) {
       if (MRI->hasOneNonDBGUse(OrigSrc1)) {
         assert(MOSrc1 && "Can't delete copy w/o a valid original source!");
         Def->eraseFromParent();
-        ++NumCopiesDeleted;
       }
     }
   }
@@ -374,7 +361,6 @@ void AArch64AdvSIMDScalarImpl::transformInstruction(MachineInstr &MI) {
   // Erase the old instruction.
   MI.eraseFromParent();
 
-  ++NumScalarInsnsUsed;
 }
 
 // processMachineBasicBlock - Main optimization loop.
@@ -400,7 +386,6 @@ bool AArch64AdvSIMDScalarLegacy::runOnMachineFunction(MachineFunction &MF) {
 
 bool AArch64AdvSIMDScalarImpl::run(MachineFunction &MF) {
   bool Changed = false;
-  LLVM_DEBUG(dbgs() << "***** AArch64AdvSIMDScalar *****\n");
 
   const AArch64Subtarget &ST = MF.getSubtarget<AArch64Subtarget>();
   CLOpts = &ST.getCLOpts();

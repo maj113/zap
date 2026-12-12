@@ -24,7 +24,6 @@
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Object/SymbolicFile.h"
 #include "llvm/Support/DataExtractor.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -3680,7 +3679,6 @@ void MachORebaseEntry::moveNext() {
       More = false;
       Done = true;
       moveToEnd();
-      DEBUG_WITH_TYPE("mach-o-rebase", dbgs() << "REBASE_OPCODE_DONE\n");
       break;
     case MachO::REBASE_OPCODE_SET_TYPE_IMM:
       RebaseType = ImmValue;
@@ -3691,10 +3689,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_SET_TYPE_IMM: "
-                 << "RebaseType=" << (int) RebaseType << "\n");
       break;
     case MachO::REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB:
       SegmentIndex = ImmValue;
@@ -3715,12 +3709,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB: "
-                 << "SegmentIndex=" << SegmentIndex << ", "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << "\n");
       break;
     case MachO::REBASE_OPCODE_ADD_ADDR_ULEB:
       SegmentOffset += readULEB128(&error);
@@ -3740,10 +3728,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE("mach-o-rebase",
-                      dbgs() << "REBASE_OPCODE_ADD_ADDR_ULEB: "
-                             << format("SegmentOffset=0x%06X",
-                                       SegmentOffset) << "\n");
       break;
     case MachO::REBASE_OPCODE_ADD_ADDR_IMM_SCALED:
       SegmentOffset += ImmValue * PointerSize;
@@ -3756,10 +3740,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE("mach-o-rebase",
-                      dbgs() << "REBASE_OPCODE_ADD_ADDR_IMM_SCALED: "
-                             << format("SegmentOffset=0x%06X",
-                                       SegmentOffset) << "\n");
       break;
     case MachO::REBASE_OPCODE_DO_REBASE_IMM_TIMES:
       AdvanceAmount = PointerSize;
@@ -3778,13 +3758,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_DO_REBASE_IMM_TIMES: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     case MachO::REBASE_OPCODE_DO_REBASE_ULEB_TIMES:
       AdvanceAmount = PointerSize;
@@ -3810,13 +3783,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_DO_REBASE_ULEB_TIMES: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     case MachO::REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB:
       Skip = readULEB128(&error);
@@ -3839,13 +3805,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     case MachO::REBASE_OPCODE_DO_REBASE_ULEB_TIMES_SKIPPING_ULEB:
       Count = readULEB128(&error);
@@ -3882,13 +3841,6 @@ void MachORebaseEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-rebase",
-          dbgs() << "REBASE_OPCODE_DO_REBASE_ULEB_TIMES_SKIPPING_ULEB: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     default:
       *E = malformedError("bad rebase info (bad opcode value 0x" +
@@ -4032,7 +3984,6 @@ void MachOBindEntry::moveNext() {
       }
       More = false;
       moveToEnd();
-      DEBUG_WITH_TYPE("mach-o-bind", dbgs() << "BIND_OPCODE_DONE\n");
       break;
     case MachO::BIND_OPCODE_SET_DYLIB_ORDINAL_IMM:
       if (TableKind == Kind::Weak) {
@@ -4054,10 +4005,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_DYLIB_ORDINAL_IMM: "
-                 << "Ordinal=" << Ordinal << "\n");
       break;
     case MachO::BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB:
       if (TableKind == Kind::Weak) {
@@ -4086,10 +4033,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB: "
-                 << "Ordinal=" << Ordinal << "\n");
       break;
     case MachO::BIND_OPCODE_SET_DYLIB_SPECIAL_IMM:
       if (TableKind == Kind::Weak) {
@@ -4113,10 +4056,6 @@ void MachOBindEntry::moveNext() {
       } else
         Ordinal = 0;
       LibraryOrdinalSet = true;
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_DYLIB_SPECIAL_IMM: "
-                 << "Ordinal=" << Ordinal << "\n");
       break;
     case MachO::BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM:
       Flags = ImmValue;
@@ -4135,10 +4074,6 @@ void MachOBindEntry::moveNext() {
       SymbolName = StringRef(reinterpret_cast<const char*>(SymStart),
                              Ptr-SymStart);
       ++Ptr;
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM: "
-                 << "SymbolName=" << SymbolName << "\n");
       if (TableKind == Kind::Weak) {
         if (ImmValue & MachO::BIND_SYMBOL_FLAGS_NON_WEAK_DEFINITION)
           return;
@@ -4153,10 +4088,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_TYPE_IMM: "
-                 << "BindType=" << (int)BindType << "\n");
       break;
     case MachO::BIND_OPCODE_SET_ADDEND_SLEB:
       Addend = readSLEB128(&error);
@@ -4167,10 +4098,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_ADDEND_SLEB: "
-                 << "Addend=" << Addend << "\n");
       break;
     case MachO::BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB:
       SegmentIndex = ImmValue;
@@ -4191,12 +4118,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB: "
-                 << "SegmentIndex=" << SegmentIndex << ", "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << "\n");
       break;
     case MachO::BIND_OPCODE_ADD_ADDR_ULEB:
       SegmentOffset += readULEB128(&error);
@@ -4216,10 +4137,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE("mach-o-bind",
-                      dbgs() << "BIND_OPCODE_ADD_ADDR_ULEB: "
-                             << format("SegmentOffset=0x%06X",
-                                       SegmentOffset) << "\n");
       break;
     case MachO::BIND_OPCODE_DO_BIND:
       AdvanceAmount = PointerSize;
@@ -4249,10 +4166,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE("mach-o-bind",
-                      dbgs() << "BIND_OPCODE_DO_BIND: "
-                             << format("SegmentOffset=0x%06X",
-                                       SegmentOffset) << "\n");
       return;
      case MachO::BIND_OPCODE_DO_BIND_ADD_ADDR_ULEB:
       if (TableKind == Kind::Lazy) {
@@ -4310,13 +4223,6 @@ void MachOBindEntry::moveNext() {
         return;
       }
       RemainingLoopCount = 0;
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_DO_BIND_ADD_ADDR_ULEB: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     case MachO::BIND_OPCODE_DO_BIND_ADD_ADDR_IMM_SCALED:
       if (TableKind == Kind::Lazy) {
@@ -4355,10 +4261,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE("mach-o-bind",
-                      dbgs()
-                      << "BIND_OPCODE_DO_BIND_ADD_ADDR_IMM_SCALED: "
-                      << format("SegmentOffset=0x%06X", SegmentOffset) << "\n");
       return;
     case MachO::BIND_OPCODE_DO_BIND_ULEB_TIMES_SKIPPING_ULEB:
       if (TableKind == Kind::Lazy) {
@@ -4419,13 +4321,6 @@ void MachOBindEntry::moveNext() {
         moveToEnd();
         return;
       }
-      DEBUG_WITH_TYPE(
-          "mach-o-bind",
-          dbgs() << "BIND_OPCODE_DO_BIND_ULEB_TIMES_SKIPPING_ULEB: "
-                 << format("SegmentOffset=0x%06X", SegmentOffset)
-                 << ", AdvanceAmount=" << AdvanceAmount
-                 << ", RemainingLoopCount=" << RemainingLoopCount
-                 << "\n");
       return;
     default:
       *E = malformedError("bad bind info (bad opcode value 0x" +

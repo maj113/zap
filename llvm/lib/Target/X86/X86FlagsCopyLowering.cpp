@@ -29,7 +29,6 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -52,7 +51,6 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <iterator>
@@ -62,12 +60,6 @@ using namespace llvm;
 
 #define PASS_KEY "x86-flags-copy-lowering"
 #define DEBUG_TYPE PASS_KEY
-
-STATISTIC(NumCopiesEliminated, "Number of copies of EFLAGS eliminated");
-STATISTIC(NumSetCCsInserted, "Number of setCC instructions inserted");
-STATISTIC(NumTestsInserted, "Number of test instructions inserted");
-STATISTIC(NumAddsInserted, "Number of adds instructions inserted");
-STATISTIC(NumNFsConvertedTo, "Number of NF instructions converted to");
 
 namespace {
 
@@ -261,8 +253,6 @@ static EFLAGSClobber getClobberType(const MachineInstr &MI) {
 }
 
 bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "********** " << PASS_KEY << " : " << MF.getName()
-                    << " **********\n");
 
   Subtarget = &MF.getSubtarget<X86Subtarget>();
   MRI = &MF.getRegInfo();
@@ -358,7 +348,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
         RemovedCopies.insert(CopyDefI);
         CopyDefI->eraseFromParent();
       }
-      ++NumCopiesEliminated;
       for (auto *Clobber : EvitableClobbers) {
         unsigned NewOpc = X86::getNFVariant(Clobber->getOpcode());
         assert(NewOpc && "evitable clobber must have a NF variant");
@@ -366,7 +355,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
         Clobber->removeOperand(
             Clobber->findRegisterDefOperand(X86::EFLAGS, /*TRI=*/nullptr)
                 ->getOperandNo());
-        ++NumNFsConvertedTo;
       }
       // Update liveins for basic blocks in the path
       for (auto BI = idf_begin(CopyIMBB), BE = idf_end(CopyDefIMBB); BI != BE;
@@ -416,9 +404,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
       // instructions. Until we have a motivating test case and fail to avoid
       // it by changing other parts of LLVM's lowering, we refuse to handle
       // this complex case here.
-      LLVM_DEBUG(
-          dbgs() << "ERROR: Encountered unexpected def of an eflags copy: ";
-          CopyDefI.dump());
       report_fatal_error(
           "Cannot lower EFLAGS copy unless it is defined in turn by a copy!");
     }
@@ -429,7 +414,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
       CopyI->eraseFromParent();
       if (MRI->use_empty(CopyDefI.getOperand(0).getReg()))
         CopyDefI.eraseFromParent();
-      ++NumCopiesEliminated;
     });
 
     MachineOperand &DOp = CopyI->getOperand(0);
@@ -441,8 +425,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
     MachineBasicBlock *TestMBB = CopyDefI.getParent();
     auto TestPos = CopyDefI.getIterator();
     DebugLoc TestLoc = CopyDefI.getDebugLoc();
-
-    LLVM_DEBUG(dbgs() << "Rewriting copy: "; CopyI->dump());
 
     // Walk up across live-in EFLAGS to find where they were actually def'ed.
     //
@@ -517,20 +499,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
       // Clear the debug location as it would just be confusing after hoisting.
       TestLoc = DebugLoc();
     }
-    LLVM_DEBUG({
-      auto DefIt = llvm::find_if(
-          llvm::reverse(llvm::make_range(TestMBB->instr_begin(), TestPos)),
-          [&](MachineInstr &MI) {
-            return MI.findRegisterDefOperand(X86::EFLAGS, /*TRI=*/nullptr);
-          });
-      if (DefIt.base() != TestMBB->instr_begin()) {
-        dbgs() << "  Using EFLAGS defined by: ";
-        DefIt->dump();
-      } else {
-        dbgs() << "  Using live-in flags for BB:\n";
-        TestMBB->dump();
-      }
-    });
 
     // While rewriting uses, we buffer jumps and rewrite them in a second pass
     // because doing so will perturb the CFG that we are walking to find the
@@ -591,8 +559,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
           break;
         else if (!FlagUse)
           continue;
-
-        LLVM_DEBUG(dbgs() << "  Rewriting use: "; MI.dump());
 
         // Check the kill flag before we rewrite as that may change it.
         if (FlagUse->isKill())
@@ -659,16 +625,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
           // other lowering transformation could induce this to happen, we do
           // a hard check even in non-debug builds here.
           if (SuccMBB == TestMBB || !MDT->dominates(TestMBB, SuccMBB)) {
-            LLVM_DEBUG({
-              dbgs()
-                  << "ERROR: Encountered use that is not dominated by our test "
-                     "basic block! Rewriting this would require inserting PHI "
-                     "nodes to track the flag state across the CFG.\n\nTest "
-                     "block:\n";
-              TestMBB->dump();
-              dbgs() << "Use block:\n";
-              SuccMBB->dump();
-            });
             report_fatal_error(
                 "Cannot lower EFLAGS copy when original copy def "
                 "does not dominate all uses.");
@@ -707,8 +663,6 @@ bool X86FlagsCopyLoweringImpl::runOnMachineFunction(MachineFunction &MF) {
       if (MI.getOpcode() == TargetOpcode::COPY &&
           (MI.getOperand(0).getReg() == X86::EFLAGS ||
            MI.getOperand(1).getReg() == X86::EFLAGS)) {
-        LLVM_DEBUG(dbgs() << "ERROR: Found a COPY involving EFLAGS: ";
-                   MI.dump());
         llvm_unreachable("Unlowered EFLAGS copy!");
       }
 #endif
@@ -753,8 +707,6 @@ Register X86FlagsCopyLoweringImpl::promoteCondToReg(
               Reg)
           .addImm(Cond);
   (void)SetI;
-  LLVM_DEBUG(dbgs() << "    save cond: "; SetI->dump());
-  ++NumSetCCsInserted;
   return Reg;
 }
 
@@ -778,8 +730,6 @@ void X86FlagsCopyLoweringImpl::insertTest(MachineBasicBlock &MBB,
   auto TestI =
       BuildMI(MBB, Pos, Loc, TII->get(X86::TEST8rr)).addReg(Reg).addReg(Reg);
   (void)TestI;
-  LLVM_DEBUG(dbgs() << "    test cond: "; TestI->dump());
-  ++NumTestsInserted;
 }
 
 void X86FlagsCopyLoweringImpl::rewriteSetCC(MachineBasicBlock &MBB,
@@ -844,8 +794,6 @@ void X86FlagsCopyLoweringImpl::rewriteArithmetic(
           .addReg(CondReg)
           .addImm(Addend);
   (void)AddI;
-  LLVM_DEBUG(dbgs() << "    add cond: "; AddI->dump());
-  ++NumAddsInserted;
   MI.findRegisterUseOperand(X86::EFLAGS, /*TRI=*/nullptr)->setIsKill(true);
 }
 
@@ -922,7 +870,6 @@ void X86FlagsCopyLoweringImpl::rewriteMI(MachineBasicBlock &MBB,
     MI.getOperand(MI.getDesc().getNumOperands() - 1).setImm(NewCC);
 
   MI.findRegisterUseOperand(X86::EFLAGS, /*TRI=*/nullptr)->setIsKill(true);
-  LLVM_DEBUG(dbgs() << "    fixed instruction: "; MI.dump());
 }
 
 bool X86FlagsCopyLoweringLegacy::runOnMachineFunction(MachineFunction &MF) {

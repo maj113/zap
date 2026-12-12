@@ -17,17 +17,12 @@
 #include "X86.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/Pass.h"
 #include "llvm/Target/TargetMachine.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-seses"
-
-STATISTIC(NumLFENCEsInserted, "Number of lfence instructions inserted");
 
 namespace {
 
@@ -77,8 +72,6 @@ runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
       !Subtarget.useSpeculativeExecutionSideEffectSuppression())
     return false;
 
-  LLVM_DEBUG(dbgs() << "********** " << X86SESESPassName << " : "
-                    << MF.getName() << " **********\n");
   bool Modified = false;
   const X86InstrInfo *TII = Subtarget.getInstrInfo();
   for (MachineBasicBlock &MBB : MF) {
@@ -100,7 +93,6 @@ runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
       if (MI.mayLoadOrStore() && !MI.isTerminator()) {
         if (!PrevInstIsLFENCE) {
           BuildMI(MBB, MI, DebugLoc(), TII->get(X86::LFENCE));
-          NumLFENCEsInserted++;
           Modified = true;
         }
         if (CLOpts.seses_one_lfence_per_bb)
@@ -141,7 +133,6 @@ runX86SpeculativeExecutionSideEffectSuppression(MachineFunction &MF) {
       if (!PrevInstIsLFENCE) {
         assert(FirstTerminator && "Unknown terminator instruction");
         BuildMI(MBB, FirstTerminator, DebugLoc(), TII->get(X86::LFENCE));
-        NumLFENCEsInserted++;
         Modified = true;
       }
       break;

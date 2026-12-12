@@ -232,9 +232,6 @@ public:
   /// Prints feature string.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-  // Dumps feature info.
-  LLVM_ABI void dump() const;
-
   /// Adds the default features for the specified target triple.
   LLVM_ABI void getDefaultSubtargetFeatures(const Triple &Triple);
 

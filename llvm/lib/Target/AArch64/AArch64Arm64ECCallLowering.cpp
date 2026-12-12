@@ -20,7 +20,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/GlobalAlias.h"
@@ -36,10 +35,6 @@ using namespace llvm;
 using namespace llvm::COFF;
 
 using OperandBundleDef = OperandBundleDefT<Value *>;
-
-#define DEBUG_TYPE "arm64eccalllowering"
-
-STATISTIC(Arm64ECCallsLowered, "Number of Arm64EC calls lowered");
 
 namespace {
 
@@ -1053,7 +1048,6 @@ bool AArch64Arm64ECCallLowering::processFunction(
       }
 
       IndirectCalls.push_back(CB);
-      ++Arm64ECCallsLowered;
     }
   }
 

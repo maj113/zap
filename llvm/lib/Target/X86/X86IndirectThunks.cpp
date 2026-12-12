@@ -43,8 +43,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-retpoline-thunks"
-
 static const char RetpolineNamePrefix[] = "__llvm_retpoline_";
 static const char R11RetpolineName[] = "__llvm_retpoline_r11";
 static const char EAXRetpolineName[] = "__llvm_retpoline_eax";

@@ -19,7 +19,6 @@
 #include "X86Subtarget.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -35,16 +34,11 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-insert-vzeroupper"
-
-STATISTIC(NumVZU, "Number of vzeroupper instructions inserted");
 
 namespace {
 class X86InsertVZeroUpperLegacy : public MachineFunctionPass {
@@ -170,7 +164,6 @@ static bool insertVZeroUpper(MachineBasicBlock::iterator I,
                              MachineBasicBlock &MBB,
                              const TargetInstrInfo *TII) {
   BuildMI(MBB, I, I->getDebugLoc(), TII->get(X86::VZEROUPPER));
-  ++NumVZU;
   return true;
 }
 
@@ -326,9 +319,6 @@ static bool processBasicBlock(MachineBasicBlock &MBB,
     }
   }
 
-  LLVM_DEBUG(dbgs() << "MBB #" << MBB.getNumber() << " exit state: "
-                    << getBlockExitStateName(CurState) << '\n');
-
   if (CurState == EXITS_DIRTY)
     for (MachineBasicBlock *Succ : MBB.successors())
       addDirtySuccessor(*Succ, BlockStates, DirtySuccessors);
@@ -403,8 +393,6 @@ static bool insertVZeroUpper(MachineFunction &MF) {
     // successors need to be added to the worklist (if they haven't been
     // already).
     if (BBState.ExitState == PASS_THROUGH) {
-      LLVM_DEBUG(dbgs() << "MBB #" << MBB.getNumber()
-                        << " was Pass-through, is now Dirty-out.\n");
       for (MachineBasicBlock *Succ : MBB.successors())
         addDirtySuccessor(*Succ, BlockStates, DirtySuccessors);
     }

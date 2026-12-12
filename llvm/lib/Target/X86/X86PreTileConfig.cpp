@@ -43,8 +43,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-pre-tile-config"
-
 static void emitErrorMsg(MachineFunction &MF) {
   LLVMContext &Context = MF.getFunction().getContext();
   Context.emitError(

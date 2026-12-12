@@ -22,7 +22,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/CFIInstBuilder.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
@@ -66,15 +65,6 @@ using namespace llvm;
 #define GET_INSTRINFO_CTOR_DTOR
 #include "AArch64GenInstrInfo.inc"
 
-#define DEBUG_TYPE "AArch64InstrInfo"
-
-STATISTIC(NumCopyInstrs, "Number of COPY instructions expanded");
-STATISTIC(NumZCRegMoveInstrsGPR, "Number of zero-cycle GPR register move "
-                                 "instructions expanded from canonical COPY");
-STATISTIC(NumZCRegMoveInstrsFPR, "Number of zero-cycle FPR register move "
-                                 "instructions expanded from canonical COPY");
-STATISTIC(NumZCZeroingInstrsGPR, "Number of zero-cycle GPR zeroing "
-                                 "instructions expanded from canonical COPY");
 // NumZCZeroingInstrsFPR is counted at AArch64AsmPrinter
 
 // llvm-pe: see findRegisterToSaveLRTo.
@@ -973,8 +963,6 @@ bool llvm::optimizeTerminators(MachineBasicBlock *MBB,
       // CBZ/TBZ with WZR/XZR -> unconditional B
       if (MI.getOperand(0).getReg() == AArch64::WZR ||
           MI.getOperand(0).getReg() == AArch64::XZR) {
-        DEBUG_WITH_TYPE("optimizeTerminators",
-                        dbgs() << "Removing always taken branch: " << MI);
         MachineBasicBlock *Target = TII.getBranchDestBlock(MI);
         SmallVector<MachineBasicBlock *> Succs(MBB->successors());
         for (auto *S : Succs)
@@ -995,8 +983,6 @@ bool llvm::optimizeTerminators(MachineBasicBlock *MBB,
       // CBNZ/TBNZ with WZR/XZR -> never taken, remove branch and successor
       if (MI.getOperand(0).getReg() == AArch64::WZR ||
           MI.getOperand(0).getReg() == AArch64::XZR) {
-        DEBUG_WITH_TYPE("optimizeTerminators",
-                        dbgs() << "Removing never taken branch: " << MI);
         MachineBasicBlock *Target = TII.getBranchDestBlock(MI);
         MI.getParent()->removeSuccessor(Target);
         MI.eraseFromParent();
@@ -5790,14 +5776,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
             .addImm(0)
             .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0))
             .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-        ++NumZCRegMoveInstrsGPR;
       } else {
         BuildMI(MBB, I, DL, get(AArch64::ADDWri), DestReg)
             .addReg(SrcReg, getKillRegState(KillSrc))
             .addImm(0)
             .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-        if (Subtarget.hasZeroCycleRegMoveGPR32())
-          ++NumZCRegMoveInstrsGPR;
       }
     } else if (Subtarget.hasZeroCycleRegMoveGPR64() &&
                !Subtarget.hasZeroCycleRegMoveGPR32()) {
@@ -5816,14 +5799,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(AArch64::XZR)
           .addReg(SrcRegX, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsGPR;
     } else {
       // Otherwise, expand to ORR WZR.
       BuildMI(MBB, I, DL, get(AArch64::ORRWrr), DestReg)
           .addReg(AArch64::WZR)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveGPR32())
-        ++NumZCRegMoveInstrsGPR;
     }
     return;
   }
@@ -5838,12 +5818,10 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::MOVZXi), DestRegX)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else if (Subtarget.hasZeroCycleZeroingGPR32()) {
       BuildMI(MBB, I, DL, get(AArch64::MOVZWi), DestReg)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::ORRWrr), DestReg)
           .addReg(AArch64::WZR)
@@ -5860,15 +5838,11 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcReg, getKillRegState(KillSrc))
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      if (Subtarget.hasZeroCycleRegMoveGPR64())
-        ++NumZCRegMoveInstrsGPR;
     } else {
       // Otherwise, expand to ORR XZR.
       BuildMI(MBB, I, DL, get(AArch64::ORRXrr), DestReg)
           .addReg(AArch64::XZR)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveGPR64())
-        ++NumZCRegMoveInstrsGPR;
     }
     return;
   }
@@ -5879,7 +5853,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::MOVZXi), DestReg)
           .addImm(0)
           .addImm(AArch64_AM::getShifterImm(AArch64_AM::LSL, 0));
-      ++NumZCZeroingInstrsGPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::ORRXrr), DestReg)
           .addReg(AArch64::XZR)
@@ -6063,8 +6036,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::ORRv16i8), DestReg)
           .addReg(SrcReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR128())
-        ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::STRQpre))
           .addReg(AArch64::SP, RegState::Define)
@@ -6098,12 +6069,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::FMOVDr), DestReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR64())
-        ++NumZCRegMoveInstrsFPR;
     }
     return;
   }
@@ -6126,7 +6094,6 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcRegQ, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else if (Subtarget.hasZeroCycleRegMoveFPR64() &&
                !Subtarget.hasZeroCycleRegMoveFPR32()) {
       MCRegister DestRegD = RI.getMatchingSuperReg(DestReg, AArch64::ssub,
@@ -6140,12 +6107,9 @@ void AArch64InstrInfo::copyPhysRegImpl(MachineBasicBlock &MBB,
       BuildMI(MBB, I, DL, get(AArch64::FMOVDr), DestRegD)
           .addReg(SrcRegD, RegState::Undef)
           .addReg(SrcReg, RegState::Implicit | getKillRegState(KillSrc));
-      ++NumZCRegMoveInstrsFPR;
     } else {
       BuildMI(MBB, I, DL, get(AArch64::FMOVSr), DestReg)
           .addReg(SrcReg, getKillRegState(KillSrc));
-      if (Subtarget.hasZeroCycleRegMoveFPR32())
-        ++NumZCRegMoveInstrsFPR;
     }
     return;
   }
@@ -6299,7 +6263,6 @@ void AArch64InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                    Register SrcReg, bool KillSrc,
                                    bool RenamableDest,
                                    bool RenamableSrc) const {
-  ++NumCopyInstrs;
   copyPhysRegImpl(MBB, I, DL, DestReg, SrcReg, KillSrc, RenamableDest,
                   RenamableSrc);
   return;

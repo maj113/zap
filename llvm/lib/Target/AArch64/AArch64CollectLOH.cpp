@@ -100,26 +100,13 @@
 #include "AArch64.h"
 #include "AArch64MachineFunctionInfo.h"
 #include "llvm/ADT/SmallSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-collect-loh"
-
-STATISTIC(NumADRPSimpleCandidate,
-          "Number of simplifiable ADRP dominate by another");
-STATISTIC(NumADDToSTR, "Number of simplifiable STR reachable by ADD");
-STATISTIC(NumLDRToSTR, "Number of simplifiable STR reachable by LDR");
-STATISTIC(NumADDToLDR, "Number of simplifiable LDR reachable by ADD");
-STATISTIC(NumLDRToLDR, "Number of simplifiable LDR reachable by LDR");
-STATISTIC(NumADRPToLDR, "Number of simplifiable LDR reachable by ADRP");
-STATISTIC(NumADRSimpleCandidate, "Number of simplifiable ADRP + ADD");
 
 #define AARCH64_COLLECT_LOH_NAME "AArch64 Collect Linker Optimization Hint (LOH)"
 
@@ -364,10 +351,7 @@ static bool handleMiddleInst(const MachineInstr &MI, LOHInfo &DefInfo,
 static void handleADRP(const MachineInstr &MI, AArch64FunctionInfo &AFI,
                        LOHInfo &Info, LOHInfo *LOHInfos) {
   if (Info.LastADRP != nullptr) {
-    LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpAdrp:\n"
-                      << '\t' << MI << '\t' << *Info.LastADRP);
     AFI.addLOHDirective(MCLOH_AdrpAdrp, {&MI, Info.LastADRP});
-    ++NumADRPSimpleCandidate;
   }
 
   // Produce LOH directive if possible.
@@ -385,18 +369,12 @@ static void handleADRP(const MachineInstr &MI, AArch64FunctionInfo &AFI,
       LOHInfo DefInfo = LOHInfos[OpIdx];
       if (DefIdx != OpIdx && (DefInfo.OneUser || DefInfo.MultiUsers))
         break;
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpAdd:\n"
-                        << '\t' << MI << '\t' << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpAdd, {&MI, Info.MI0});
-      ++NumADRSimpleCandidate;
       break;
     }
     case MCLOH_AdrpLdr:
       if (supportLoadFromLiteral(*Info.MI0)) {
-        LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpLdr:\n"
-                          << '\t' << MI << '\t' << *Info.MI0);
         AFI.addLOHDirective(MCLOH_AdrpLdr, {&MI, Info.MI0});
-        ++NumADRPToLDR;
       }
       break;
     case MCLOH_AdrpAddLdr:
@@ -418,40 +396,22 @@ static void handleADRP(const MachineInstr &MI, AArch64FunctionInfo &AFI,
       // the ldr.
       if (!areInstructionsConsecutive(Info.MI1, Info.MI0))
         break;
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpAddLdr:\n"
-                        << '\t' << MI << '\t' << *Info.MI1 << '\t'
-                        << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpAddLdr, {&MI, Info.MI1, Info.MI0});
-      ++NumADDToLDR;
       break;
     case MCLOH_AdrpAddStr:
       if (!Info.MI1)
         break;
       if (!areInstructionsConsecutive(Info.MI1, Info.MI0))
         break;
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpAddStr:\n"
-                        << '\t' << MI << '\t' << *Info.MI1 << '\t'
-                        << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpAddStr, {&MI, Info.MI1, Info.MI0});
-      ++NumADDToSTR;
       break;
     case MCLOH_AdrpLdrGotLdr:
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpLdrGotLdr:\n"
-                        << '\t' << MI << '\t' << *Info.MI1 << '\t'
-                        << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpLdrGotLdr, {&MI, Info.MI1, Info.MI0});
-      ++NumLDRToLDR;
       break;
     case MCLOH_AdrpLdrGotStr:
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpLdrGotStr:\n"
-                        << '\t' << MI << '\t' << *Info.MI1 << '\t'
-                        << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpLdrGotStr, {&MI, Info.MI1, Info.MI0});
-      ++NumLDRToSTR;
       break;
     case MCLOH_AdrpLdrGot:
-      LLVM_DEBUG(dbgs() << "Adding MCLOH_AdrpLdrGot:\n"
-                        << '\t' << MI << '\t' << *Info.MI0);
       AFI.addLOHDirective(MCLOH_AdrpLdrGot, {&MI, Info.MI0});
       break;
     case MCLOH_AdrpAdrp:
@@ -512,8 +472,6 @@ static void handleNormalInst(const MachineInstr &MI, LOHInfo *LOHInfos) {
 namespace {
 
 void runAArch64CollectLOH(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "********** AArch64 Collect LOH **********\n"
-                    << "Looking in function " << MF.getName() << '\n');
 
   LOHInfo LOHInfos[N_GPR_REGS];
   AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();

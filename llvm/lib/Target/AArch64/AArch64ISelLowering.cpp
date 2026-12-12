@@ -28,7 +28,6 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SmallVectorExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/Twine.h"
@@ -80,7 +79,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/InstructionCost.h"
 #include "llvm/Support/KnownBits.h"
@@ -104,11 +102,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-lower"
-
-STATISTIC(NumTailCalls, "Number of tail calls");
-STATISTIC(NumOptimizedImms, "Number of times immediates were optimized");
 
 /// Value type used for condition codes.
 constexpr MVT CondCodeVT = MVT::i32;
@@ -2800,8 +2793,6 @@ static bool optimizeLogicalImm(SDValue Op, unsigned Size, uint64_t Imm,
     DemandedBits |= DemandedBitsHi;
   }
 
-  ++NumOptimizedImms;
-
   // Replicate the element across the register width.
   while (EltSize < Size) {
     NewImm |= NewImm << EltSize;
@@ -3611,9 +3602,6 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
 
   switch (MI.getOpcode()) {
   default:
-#ifndef NDEBUG
-    MI.dump();
-#endif
     llvm_unreachable("Unexpected instruction for custom inserter!");
   case AArch64::EntryPStateSM:
     return EmitEntryPStateSM(MI, BB);
@@ -8674,8 +8662,6 @@ SDValue AArch64TargetLowering::LowerCLMUL(SDValue Op, SelectionDAG &DAG) const {
 
 SDValue AArch64TargetLowering::LowerOperation(SDValue Op,
                                               SelectionDAG &DAG) const {
-  LLVM_DEBUG(dbgs() << "Custom lowering: ");
-  LLVM_DEBUG(Op.dump());
 
   switch (Op.getOpcode()) {
   default:
@@ -10567,8 +10553,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
         CallConv != CallingConv::Tail && CallConv != CallingConv::SwiftTail)
       IsSibCall = true;
 
-    if (IsTailCall)
-      ++NumTailCalls;
   }
 
   if (!IsTailCall && CLI.CB && CLI.CB->isMustTailCall())
@@ -11401,7 +11385,6 @@ SDValue AArch64TargetLowering::getTargetNode(ExternalSymbolSDNode *N, EVT Ty,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getGOT(NodeTy *N, SelectionDAG &DAG,
                                       unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getGOT\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue GotAddr = getTargetNode(N, Ty, DAG, AArch64II::MO_GOT | Flags);
@@ -11419,7 +11402,6 @@ SDValue AArch64TargetLowering::getGOT(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddrLarge(NodeTy *N, SelectionDAG &DAG,
                                             unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddrLarge\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   const unsigned char MO_NC = AArch64II::MO_NC;
@@ -11435,7 +11417,6 @@ SDValue AArch64TargetLowering::getAddrLarge(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddr(NodeTy *N, SelectionDAG &DAG,
                                        unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddr\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue Hi = getTargetNode(N, Ty, DAG, AArch64II::MO_PAGE | Flags);
@@ -11449,7 +11430,6 @@ SDValue AArch64TargetLowering::getAddr(NodeTy *N, SelectionDAG &DAG,
 template <class NodeTy>
 SDValue AArch64TargetLowering::getAddrTiny(NodeTy *N, SelectionDAG &DAG,
                                            unsigned Flags) const {
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::getAddrTiny\n");
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue Sym = getTargetNode(N, Ty, DAG, Flags);
@@ -14037,9 +14017,6 @@ AArch64TargetLowering::getFPImmAction(const APFloat &Imm, EVT VT,
     IsLegal = Insn.size() <= Limit;
   }
 
-  LLVM_DEBUG(dbgs() << (IsLegal ? "Legal " : "Illegal ") << VT
-                    << " imm value: ";
-             Imm.dump(););
   return IsLegal ? FPImmAction::Legal : FPImmAction::ConstantPool;
 }
 
@@ -14876,7 +14853,6 @@ SDValue ReconstructShuffleWithRuntimeMask(SDValue Op, SelectionDAG &DAG) {
 SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
                                                   SelectionDAG &DAG) const {
   assert(Op.getOpcode() == ISD::BUILD_VECTOR && "Unknown opcode!");
-  LLVM_DEBUG(dbgs() << "AArch64TargetLowering::ReconstructShuffle\n");
   SDLoc DL(Op);
   EVT VT = Op.getValueType();
   assert(!VT.isScalableVector() &&
@@ -14919,11 +14895,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
     else if (V.getOpcode() != ISD::EXTRACT_VECTOR_ELT ||
              !isa<ConstantSDNode>(V.getOperand(1)) ||
              !IsNeonSized(V->getOperand(0).getValueType())) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: "
-                    "a shuffle can only come from building a vector from "
-                    "various elements of other NEON-sized vectors, provided "
-                    "their indices are constant\n");
       return SDValue();
     }
 
@@ -15002,9 +14973,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   }
 
   if (Sources.size() > 2) {
-    LLVM_DEBUG(dbgs() << "Reshuffle failed: currently only do something "
-                      << "sensible when at most two source vectors are "
-                      << "involved\n");
     return SDValue();
   }
 
@@ -15050,14 +15018,10 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
     }
 
     if (SrcVTSize.getFixedValue() != 2 * VTSize) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: result vector too small to extract\n");
       return SDValue();
     }
 
     if (Src.MaxElt - Src.MinElt >= NumSrcElts) {
-      LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: span too large for a VEXT to cope\n");
       return SDValue();
     }
 
@@ -15077,9 +15041,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
       unsigned Imm = Src.MinElt * getExtFactor(VEXTSrc1);
 
       if (!SrcVT.is64BitVector()) {
-        LLVM_DEBUG(
-          dbgs() << "Reshuffle failed: don't know how to lower AArch64ISD::EXT "
-                    "for SVE vectors.");
         return SDValue();
       }
 
@@ -15110,10 +15071,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   }
 
   // Final check before we try to actually produce a shuffle.
-  LLVM_DEBUG({
-    for (auto Src : Sources)
-      assert(Src.ShuffleVec.getValueType() == ShuffleVT);
-  });
 
   // The stars all align, our next step is to produce the mask for the shuffle.
   SmallVector<int, 8> Mask(ShuffleVT.getVectorNumElements(), -1);
@@ -15146,7 +15103,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
 
   // Final check before we try to produce nonsense...
   if (!isShuffleMaskLegal(Mask, ShuffleVT)) {
-    LLVM_DEBUG(dbgs() << "Reshuffle failed: illegal shuffle mask\n");
     return SDValue();
   }
 
@@ -15163,9 +15119,6 @@ SDValue AArch64TargetLowering::ReconstructShuffle(SDValue Op,
   } else {
     V = DAG.getNode(ISD::BITCAST, DL, VT, Shuffle);
   }
-
-  LLVM_DEBUG(dbgs() << "Reshuffle, creating node: "; Shuffle.dump();
-             dbgs() << "Reshuffle, creating node: "; V.dump(););
 
   return V;
 }
@@ -16325,7 +16278,6 @@ SDValue AArch64TargetLowering::LowerDUPQLane(SDValue Op,
   return DAG.getNode(ISD::BITCAST, DL, VT, TBL);
 }
 
-
 static bool resolveBuildVector(BuildVectorSDNode *BVN, APInt &CnstBits,
                                APInt &UndefBits) {
   EVT VT = BVN->getValueType(0);
@@ -17173,8 +17125,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   }
 
   if (!Value.getNode()) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: value undefined, creating undef node\n");
     return DAG.getUNDEF(VT);
   }
 
@@ -17182,8 +17132,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // SCALAR_TO_VECTOR, except for when we have a constant vector
   // as SimplifyDemandedBits will just turn that back into BUILD_VECTOR.
   if (isOnlyLowElement && !isIntOrFPConstant(Value)) {
-    LLVM_DEBUG(dbgs() << "LowerBUILD_VECTOR: only low element used, creating 1 "
-                         "SCALAR_TO_VECTOR node\n");
     return DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, VT, Value);
   }
 
@@ -17266,8 +17214,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // i32 and try again.
   if (usesOnlyOneValue) {
     if (!isConstant) {
-      LLVM_DEBUG(
-          dbgs() << "LowerBUILD_VECTOR: use DUP for non-constant splats\n");
       if (Value.getValueType() == MVT::i64 && VT.getScalarSizeInBits() <= 32)
         Value = DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Value);
       return DAG.getNode(AArch64ISD::DUP, DL, VT, Value);
@@ -17278,16 +17224,11 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
       EVT EltTy = VT.getVectorElementType();
       assert ((EltTy == MVT::f16 || EltTy == MVT::bf16 || EltTy == MVT::f32 ||
                EltTy == MVT::f64) && "Unsupported floating-point vector type");
-      LLVM_DEBUG(
-          dbgs() << "LowerBUILD_VECTOR: float constant splats, creating int "
-                    "BITCASTS, and try again\n");
       MVT NewType = MVT::getIntegerVT(EltTy.getSizeInBits());
       for (unsigned i = 0; i < NumElts; ++i)
         Ops.push_back(DAG.getNode(ISD::BITCAST, DL, NewType, Op.getOperand(i)));
       EVT VecVT = EVT::getVectorVT(*DAG.getContext(), NewType, NumElts);
       SDValue Val = DAG.getBuildVector(VecVT, DL, Ops);
-      LLVM_DEBUG(dbgs() << "LowerBUILD_VECTOR: trying to lower new vector: ";
-                 Val.dump(););
       Val = LowerBUILD_VECTOR(Val, DAG);
       if (Val.getNode())
         return DAG.getNode(ISD::BITCAST, DL, VT, Val);
@@ -17374,9 +17315,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
 
   // This will generate a load from the constant pool.
   if (isConstant) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: all elements are constant, use default "
-                  "expansion\n");
     return SDValue();
   }
 
@@ -17490,9 +17428,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
   // shuffle is valid for the target) and materialization element by element
   // on the stack followed by a load for everything else.
   if (!isConstant && !usesOnlyOneValue) {
-    LLVM_DEBUG(
-        dbgs() << "LowerBUILD_VECTOR: alternatives failed, creating sequence "
-                  "of INSERT_VECTOR_ELT\n");
 
     SDValue Vec = DAG.getPOISON(VT);
     SDValue Op0 = Op.getOperand(0);
@@ -17509,14 +17444,9 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
     // extended (i32) and it is safe to cast them to the vector type by ignoring
     // the upper bits of the lowest lane (e.g. v8i8, v4i16).
     if (!Op0.isUndef()) {
-      LLVM_DEBUG(dbgs() << "Creating node for op0, it is not undefined:\n");
       Vec = DAG.getNode(ISD::SCALAR_TO_VECTOR, DL, VT, Op0);
       ++i;
     }
-    LLVM_DEBUG({
-      if (i < NumElts)
-        dbgs() << "Creating nodes for the other vector elements:\n";
-    });
     for (; i < NumElts; ++i) {
       SDValue V = Op.getOperand(i);
       if (V.isUndef())
@@ -17526,9 +17456,6 @@ SDValue AArch64TargetLowering::LowerBUILD_VECTOR(SDValue Op,
     return Vec;
   }
 
-  LLVM_DEBUG(
-      dbgs() << "LowerBUILD_VECTOR: use default expansion, failed to find "
-                "better alternative\n");
   return SDValue();
 }
 
@@ -20034,7 +19961,6 @@ bool AArch64TargetLowering::lowerDeinterleaveIntrinsicToLoad(
   const unsigned Factor = getDeinterleaveIntrinsicFactor(DI->getIntrinsicID());
   assert(GapMask.getBitWidth() == Factor);
   if (Factor != 2 && Factor != 3 && Factor != 4) {
-    LLVM_DEBUG(dbgs() << "Matching ld2, ld3 and ld4 patterns failed\n");
     return false;
   }
   auto *LI = dyn_cast<LoadInst>(Load);
@@ -20093,7 +20019,6 @@ bool AArch64TargetLowering::lowerDeinterleaveIntrinsicToLoad(
         ExtractedLdValues[J] = Builder.CreateInsertVector(
             VTy, ExtractedLdValues[J], Builder.CreateExtractValue(LdN, J), Idx);
       }
-      LLVM_DEBUG(dbgs() << "LdN4 res: "; LdN->dump());
     }
 
     // Merge the values from different factors.
@@ -20117,7 +20042,6 @@ bool AArch64TargetLowering::lowerInterleaveIntrinsicToStore(
     ArrayRef<Value *> InterleavedValues) const {
   unsigned Factor = InterleavedValues.size();
   if (Factor != 2 && Factor != 3 && Factor != 4) {
-    LLVM_DEBUG(dbgs() << "Matching st2, st3 and st4 patterns failed\n");
     return false;
   }
   StoreInst *SI = dyn_cast<StoreInst>(Store);
@@ -23240,9 +23164,6 @@ static SDValue performConcatVectorsCombine(SDNode *N,
   // If the RHS is not a vector, this is not the pattern we're looking for.
   if (!RHSTy.isVector())
     return SDValue();
-
-  LLVM_DEBUG(
-      dbgs() << "aarch64-lower: concat_vectors bitcast simplification\n");
 
   MVT ConcatTy = MVT::getVectorVT(RHSTy.getVectorElementType(),
                                   RHSTy.getVectorNumElements() * 2);
@@ -32209,7 +32130,6 @@ SDValue AArch64TargetLowering::PerformDAGCombine(SDNode *N,
   SelectionDAG &DAG = DCI.DAG;
   switch (N->getOpcode()) {
   default:
-    LLVM_DEBUG(dbgs() << "Custom combining: skipping\n");
     break;
   case ISD::VECTOR_DEINTERLEAVE:
     return performVectorDeinterleaveCombine(N, DCI, DAG);
@@ -36690,7 +36610,6 @@ Value *AArch64TargetLowering::createComplexDeinterleavingIR(
                               Intrinsic::aarch64_neon_vcmla_rot90,
                               Intrinsic::aarch64_neon_vcmla_rot180,
                               Intrinsic::aarch64_neon_vcmla_rot270};
-
 
     return B.CreateIntrinsic(IdMap[(int)Rotation], Ty,
                              {Accumulator, InputA, InputB});

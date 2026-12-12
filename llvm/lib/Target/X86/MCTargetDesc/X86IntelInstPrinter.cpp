@@ -26,8 +26,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "asm-printer"
-
 // Include the auto-generated portion of the assembly writer.
 #define PRINT_ALIAS_INSTR
 #include "X86GenAsmWriter1.inc"

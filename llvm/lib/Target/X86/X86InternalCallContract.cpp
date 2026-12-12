@@ -38,7 +38,6 @@
 #include "X86.h"
 #include "X86CallingConv.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
@@ -54,12 +53,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-internal-call-contract"
-
-STATISTIC(NumInternal, "Functions given the internal call contract");
-STATISTIC(NumKeptForSibcall,
-          "Candidates kept on Win64 for a sibcall to Win64 code");
-STATISTIC(NumRegisterReturns,
-          "Functions that return their sret aggregate in registers");
 
 static cl::opt<bool> EnableInternalCC(
     "x86-internal-cc", cl::init(false),
@@ -195,7 +188,6 @@ static bool assignInternalCC(Module &M) {
           Drop.push_back(F);
       for (Function *F : Drop)
         Cands.remove(F);
-      NumKeptForSibcall += Drop.size();
     } while (!Drop.empty());
   }
 
@@ -203,7 +195,6 @@ static bool assignInternalCC(Module &M) {
     F->setCallingConv(X86::InternalCC);
     for (User *U : F->users())
       cast<CallInst>(U)->setCallingConv(X86::InternalCC);
-    ++NumInternal;
   }
   return !Cands.empty();
 }
@@ -449,7 +440,6 @@ static void returnInRegisters(Function &F, unsigned ArgNo,
 
   FAM.clear(F, "");
   F.eraseFromParent();
-  ++NumRegisterReturns;
 }
 
 bool X86InternalReturnsPass::isEnabled() {

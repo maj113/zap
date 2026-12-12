@@ -30,7 +30,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
 
@@ -176,14 +175,9 @@ bool AArch64PTrueCoalescingImpl::tryCoalesce(PredicateInfo &DomPI,
   if (!MRI->constrainRegClass(DomReg, MRI->getRegClass(CanReg)))
     return false;
 
-  LLVM_DEBUG(dbgs() << "Coalescing PTRUE: " << CanMI);
-  LLVM_DEBUG(dbgs() << "            with: " << DomMI);
-
   if (MutateDomPTrue) {
-    LLVM_DEBUG(dbgs() << "        updated: " << DomMI);
     DomMI->setDesc(TII->get(CanMI->getOpcode()));
     DomPI.ElementSize = CanPI.ElementSize;
-    LLVM_DEBUG(dbgs() << "             to: " << DomMI);
   }
 
   MRI->replaceRegWith(CanReg, DomReg);
@@ -221,7 +215,6 @@ bool AArch64PTrueCoalescingImpl::run(MachineFunction &MF) {
       if (auto PI = createPredicateInfo(MI))
         PIs.push_back(*PI);
 
-  LLVM_DEBUG(dbgs() << "Coalescable PTRUE candidates: " << PIs.size() << "\n");
   bool Changed = false;
 
   for (PredicateInfo &DominantPI : PIs) {

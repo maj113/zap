@@ -15,7 +15,6 @@
 #include "X86.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -24,16 +23,11 @@
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
 #define FIXUPLEA_DESC "X86 LEA Fixup"
 #define FIXUPLEA_NAME "x86-fixup-leas"
-
-#define DEBUG_TYPE FIXUPLEA_NAME
-
-STATISTIC(NumLEAs, "Number of LEA instructions created");
 
 namespace {
 class FixupLEAsImpl {
@@ -243,7 +237,6 @@ bool FixupLEAsImpl::runOnMachineFunction(MachineFunction &MF) {
   TII = ST.getInstrInfo();
   TRI = ST.getRegisterInfo();
 
-  LLVM_DEBUG(dbgs() << "Start X86FixupLEAs\n";);
   for (MachineBasicBlock &MBB : MF) {
     // First pass. Try to remove or optimize existing LEAs.
     bool OptIncDecPerBB =
@@ -268,8 +261,6 @@ bool FixupLEAsImpl::runOnMachineFunction(MachineFunction &MF) {
         processInstruction(I, MBB);
     }
   }
-
-  LLVM_DEBUG(dbgs() << "End X86FixupLEAs\n";);
 
   return true;
 }
@@ -685,10 +676,7 @@ void FixupLEAsImpl::seekLEAFixup(MachineOperand &p,
   if (MBI != MachineBasicBlock::iterator()) {
     MachineInstr *NewMI = postRAConvertToLEA(MBB, MBI);
     if (NewMI) {
-      ++NumLEAs;
-      LLVM_DEBUG(dbgs() << "FixLEA: Candidate to replace:"; MBI->dump(););
       // now to replace with an equivalent LEA...
-      LLVM_DEBUG(dbgs() << "FixLEA: Replaced by: "; NewMI->dump(););
       MBB.getParent()->substituteDebugValuesForInst(*MBI, *NewMI, 1);
       MBB.erase(MBI);
       MachineBasicBlock::iterator J =
@@ -721,8 +709,6 @@ void FixupLEAsImpl::processInstructionForSlowLEA(MachineBasicBlock::iterator &I,
     return;
   if (Scale.getImm() > 1)
     return;
-  LLVM_DEBUG(dbgs() << "FixLEA: Candidate to replace:"; I->dump(););
-  LLVM_DEBUG(dbgs() << "FixLEA: Replaced by: ";);
   MachineInstr *NewMI = nullptr;
   // Make ADD instruction for two registers writing to LEA's destination
   if (SrcR1 && SrcR2) {
@@ -730,7 +716,6 @@ void FixupLEAsImpl::processInstructionForSlowLEA(MachineBasicBlock::iterator &I,
     const MachineOperand &Src = SrcR1 == DstR ? Index : Base;
     NewMI =
         BuildMI(MBB, I, MI.getDebugLoc(), ADDrr, DstR).addReg(DstR).add(Src);
-    LLVM_DEBUG(NewMI->dump(););
   }
   // Make ADD instruction for immediate
   if (Offset.getImm() != 0) {
@@ -740,7 +725,6 @@ void FixupLEAsImpl::processInstructionForSlowLEA(MachineBasicBlock::iterator &I,
     NewMI = BuildMI(MBB, I, MI.getDebugLoc(), ADDri, DstR)
                 .add(SrcR)
                 .addImm(Offset.getImm());
-    LLVM_DEBUG(NewMI->dump(););
   }
   if (NewMI) {
     MBB.getParent()->substituteDebugValuesForInst(*I, *NewMI, 1);
@@ -788,9 +772,6 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
   if (IsInefficientBase && DestReg == BaseReg && !IsScale1)
     return;
 
-  LLVM_DEBUG(dbgs() << "FixLEA: Candidate to replace:"; MI.dump(););
-  LLVM_DEBUG(dbgs() << "FixLEA: Replaced by: ";);
-
   MachineInstr *NewMI = nullptr;
   bool BaseOrIndexIsDst = DestReg == BaseReg || DestReg == IndexReg;
   // First try and remove the base while sticking with LEA iff base == index and
@@ -808,7 +789,6 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
                 .add(Index)
                 .add(Offset)
                 .add(Segment);
-    LLVM_DEBUG(NewMI->dump(););
 
     MBB.getParent()->substituteDebugValuesForInst(*I, *NewMI, 1);
     MBB.erase(I);
@@ -848,7 +828,6 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
                 .add(IsInefficientBase ? Base : Index)
                 .addImm(0)
                 .add(Segment);
-    LLVM_DEBUG(NewMI->dump(););
   }
 
   // If either replacement succeeded above, add the offset if needed, then
@@ -862,7 +841,6 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
             getINCDECFromLEA(MI.getOpcode(), Offset.getImm() == 1);
         NewMI = BuildMI(MBB, I, MI.getDebugLoc(), TII->get(NewOpc), DestReg)
                     .addReg(DestReg);
-        LLVM_DEBUG(NewMI->dump(););
       } else if (Offset.isImm() && Offset.getImm() == 128) {
         // ADD of +128 needs a 32-bit immediate, while SUB of -128 fits the
         // sign-extended 8-bit form, three bytes shorter. EFLAGS was proved
@@ -871,13 +849,11 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
         NewMI = BuildMI(MBB, I, MI.getDebugLoc(), TII->get(NewOpc), DestReg)
                     .addReg(DestReg)
                     .addImm(-128);
-        LLVM_DEBUG(NewMI->dump(););
       } else {
         unsigned NewOpc = getADDriFromLEA(MI.getOpcode(), Offset);
         NewMI = BuildMI(MBB, I, MI.getDebugLoc(), TII->get(NewOpc), DestReg)
                     .addReg(DestReg)
                     .add(Offset);
-        LLVM_DEBUG(NewMI->dump(););
       }
     }
 
@@ -899,13 +875,11 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
   if (IsScale1 && !mayHaveOffset(Offset)) {
     bool BIK = Base.isKill() && BaseReg != IndexReg;
     TII->copyPhysReg(MBB, MI, MI.getDebugLoc(), DestReg, BaseReg, BIK);
-    LLVM_DEBUG(MI.getPrevNode()->dump(););
 
     unsigned NewOpc = getADDrrFromLEA(MI.getOpcode());
     NewMI = BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(NewOpc), DestReg)
                 .addReg(DestReg)
                 .add(Index);
-    LLVM_DEBUG(NewMI->dump(););
 
     MBB.getParent()->substituteDebugValuesForInst(*I, *NewMI, 1);
     MBB.erase(I);
@@ -922,13 +896,11 @@ void FixupLEAsImpl::processInstrForSlow3OpLEA(MachineBasicBlock::iterator &I,
               .add(Index)
               .add(Offset)
               .add(Segment);
-  LLVM_DEBUG(NewMI->dump(););
 
   unsigned NewOpc = getADDrrFromLEA(MI.getOpcode());
   NewMI = BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(NewOpc), DestReg)
               .addReg(DestReg)
               .add(Base);
-  LLVM_DEBUG(NewMI->dump(););
 
   MBB.getParent()->substituteDebugValuesForInst(*I, *NewMI, 1);
   MBB.erase(I);

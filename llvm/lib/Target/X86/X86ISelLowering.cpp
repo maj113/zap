@@ -22,7 +22,6 @@
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -67,8 +66,6 @@
 #include <list>
 #include <numeric>
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-isel"
 
 static cl::opt<unsigned> FunctionAlignmentOpt(
     "x86-function-alignment", cl::init(16), cl::Hidden,
@@ -18363,7 +18360,6 @@ static int match1BitShuffleAsKSHIFT(unsigned &Opcode, ArrayRef<int> Mask,
   return -1;
 }
 
-
 // Lower vXi1 vector shuffles.
 // There is no a dedicated instruction on AVX-512 that shuffles the masks.
 // The only way to shuffle bits is to sign-extend the mask vector to SIMD
@@ -35067,10 +35063,6 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
 
   switch (Opc) {
   default:
-#ifndef NDEBUG
-    dbgs() << "ReplaceNodeResults: ";
-    N->dump(&DAG);
-#endif
     llvm_unreachable("Do not know how to custom type legalize this operation!");
   case ISD::FADD:
   case ISD::FSUB:
@@ -36038,7 +36030,6 @@ void X86TargetLowering::ReplaceNodeResults(SDNode *N,
         Results.push_back(Chain);
       return;
     }
-
 
     if (VT == MVT::v2i32) {
       assert((!IsStrict || IsSigned || Subtarget.hasAVX512()) &&
@@ -39445,8 +39436,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     int64_t PreallocatedId = MI.getOperand(0).getImm();
     size_t StackAdjustment = MFI->getPreallocatedStackSize(PreallocatedId);
     assert(StackAdjustment != 0 && "0 stack adjustment");
-    LLVM_DEBUG(dbgs() << "PREALLOCATED_SETUP stack adjustment "
-                      << StackAdjustment << "\n");
     BuildMI(*BB, MI, MIMD, TII->get(X86::SUB32ri), X86::ESP)
         .addReg(X86::ESP)
         .addImm(StackAdjustment);
@@ -39459,8 +39448,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     int64_t ArgIdx = MI.getOperand(2).getImm();
     auto *MFI = MF->getInfo<X86MachineFunctionInfo>();
     size_t ArgOffset = MFI->getPreallocatedArgOffsets(PreallocatedId)[ArgIdx];
-    LLVM_DEBUG(dbgs() << "PREALLOCATED_ARG arg index " << ArgIdx
-                      << ", arg offset " << ArgOffset << "\n");
     // stack pointer + offset
     addRegOffset(BuildMI(*BB, MI, MIMD, TII->get(X86::LEA32r),
                          MI.getOperand(0).getReg()),

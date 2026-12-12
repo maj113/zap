@@ -23,7 +23,6 @@
 #include "MCTargetDesc/AArch64AddressingModes.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/AliasAnalysis.h"
@@ -39,7 +38,6 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <cassert>
@@ -52,20 +50,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "aarch64-ldst-opt"
-
-STATISTIC(NumPairCreated, "Number of load/store pair instructions generated");
-STATISTIC(NumPostFolded, "Number of post-index updates folded");
-STATISTIC(NumPreFolded, "Number of pre-index updates folded");
-STATISTIC(NumUnscaledPairCreated,
-          "Number of load/store from unscaled generated");
-STATISTIC(NumZeroStoresPromoted, "Number of narrow zero stores promoted");
-STATISTIC(NumLoadsFromStoresPromoted, "Number of loads from stores promoted");
-STATISTIC(NumFailedAlignmentCheck, "Number of load/store pair transformation "
-                                   "not passed the alignment check");
-STATISTIC(NumConstOffsetFolded,
-          "Number of const offset of index address folded");
-STATISTIC(NumUMOVFoldedToFPRStore,
-          "Number of UMOV + GPR stores folded to FPR stores");
 
 DEBUG_COUNTER(RegRenamingCounter, DEBUG_TYPE "-reg-renaming",
               "Controls which pairs are considered for renaming");
@@ -924,14 +908,6 @@ AArch64LoadStoreOpt::mergeNarrowZeroStores(MachineBasicBlock::iterator I,
             .setMIFlags(I->mergeFlagsWith(*MergeMI));
   (void)MIB;
 
-  LLVM_DEBUG(dbgs() << "Creating wider store. Replacing instructions:\n    ");
-  LLVM_DEBUG(I->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(MergeMI->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "  with instruction:\n    ");
-  LLVM_DEBUG(((MachineInstr *)MIB)->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "\n");
-
   // Erase the old instructions.
   I->eraseFromParent();
   MergeMI->eraseFromParent();
@@ -1090,7 +1066,6 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
               }
             }
           }
-          LLVM_DEBUG(dbgs() << "Renamed " << MI);
           return true;
         };
     forAllMIsUntilDef(MergeForward ? *I : *Paired->getPrevNode(), RegToRename,
@@ -1227,12 +1202,6 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
 
   (void)MIB;
 
-  LLVM_DEBUG(
-      dbgs() << "Creating pair load/store. Replacing instructions:\n    ");
-  LLVM_DEBUG(I->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(Paired->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "  with instruction:\n    ");
   if (SExtIdx != -1) {
     // Generate the sign extension for the proper result of the ldp.
     // I.e., with X1, that would be:
@@ -1246,8 +1215,6 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
     Register DstRegW = TRI->getSubReg(DstRegX, AArch64::sub_32);
     // Update the result of LDP to use the W instead of the X variant.
     DstMO.setReg(DstRegW);
-    LLVM_DEBUG(((MachineInstr *)MIB)->print(dbgs()));
-    LLVM_DEBUG(dbgs() << "\n");
     // Make the machine verifier happy by providing a definition for
     // the X register.
     // Insert this definition right after the generated LDP, i.e., before
@@ -1337,8 +1304,6 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
       }
     }
 
-    LLVM_DEBUG(dbgs() << "  Extend operand:\n    ");
-    LLVM_DEBUG(((MachineInstr *)MIBSXTW)->print(dbgs()));
   } else if (Opc == AArch64::LDR_ZXI || Opc == AArch64::STR_ZXI) {
     // We are combining SVE fill/spill to LDP/STP, so we need to use the Q
     // variant of the registers.
@@ -1348,7 +1313,6 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
            AArch64::ZPRRegClass.contains(MOp1.getReg()) && "Invalid register.");
     MOp0.setReg(AArch64::Q0 + (MOp0.getReg() - AArch64::Z0));
     MOp1.setReg(AArch64::Q0 + (MOp1.getReg() - AArch64::Z0));
-    LLVM_DEBUG(((MachineInstr *)MIB)->print(dbgs()));
   } else {
 
     // In the case that the merge doesn't result in a sign-extend, if we have
@@ -1389,9 +1353,7 @@ AArch64LoadStoreOpt::mergePairedInsns(MachineBasicBlock::iterator I,
                                    *MIB);
     }
 
-    LLVM_DEBUG(((MachineInstr *)MIB)->print(dbgs()));
   }
-  LLVM_DEBUG(dbgs() << "\n");
 
   if (MergeForward)
     for (const MachineOperand &MOP : phys_regs_and_masks(*I))
@@ -1453,9 +1415,6 @@ AArch64LoadStoreOpt::promoteLoadFromStore(MachineBasicBlock::iterator LoadI,
           break;
         }
       }
-      LLVM_DEBUG(dbgs() << "Remove load instruction:\n    ");
-      LLVM_DEBUG(LoadI->print(dbgs()));
-      LLVM_DEBUG(dbgs() << "\n");
       LoadI->eraseFromParent();
       return NextI;
     }
@@ -1540,16 +1499,6 @@ AArch64LoadStoreOpt::promoteLoadFromStore(MachineBasicBlock::iterator LoadI,
       break;
     }
 
-  LLVM_DEBUG(dbgs() << "Promoting load by replacing :\n    ");
-  LLVM_DEBUG(StoreI->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(LoadI->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "  with instructions:\n    ");
-  LLVM_DEBUG(StoreI->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG((BitExtMI)->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "\n");
-
   // Erase the old instructions.
   LoadI->eraseFromParent();
   return NextI;
@@ -1581,12 +1530,10 @@ static bool mayAlias(MachineInstr &MIa,
                      AliasAnalysis *AA) {
   for (MachineInstr *MIb : MemInsns) {
     if (MIa.mayAlias(AA, *MIb, /*UseTBAA*/ false)) {
-      LLVM_DEBUG(dbgs() << "Aliasing with: "; MIb->dump());
       return true;
     }
   }
 
-  LLVM_DEBUG(dbgs() << "No aliases found\n");
   return false;
 }
 
@@ -1737,10 +1684,6 @@ static bool canRenameMOP(const MachineInstr &MI, const MachineOperand &MOP,
         (TRI->getSubRegisterClass(RegClass, AArch64::dsub0) ||
          TRI->getSubRegisterClass(RegClass, AArch64::qsub0) ||
          TRI->getSubRegisterClass(RegClass, AArch64::zsub0))) {
-      LLVM_DEBUG(
-          dbgs()
-          << "  Cannot rename operands with multiple disjunct subregisters ("
-          << MOP << ")\n");
       return false;
     }
 
@@ -1783,7 +1726,6 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
                        MOP.isImplicit() && MOP.isKill() &&
                        TRI->regsOverlap(RegToRename, MOP.getReg());
               })) {
-    LLVM_DEBUG(dbgs() << "  Operand not killed at " << FirstMI);
     return false;
   }
 
@@ -1795,11 +1737,8 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
   // * collect the registers used and required register classes for RegToRename.
   std::function<bool(MachineInstr &, bool)> CheckMIs = [&](MachineInstr &MI,
                                                            bool IsDef) {
-    LLVM_DEBUG(dbgs() << "Checking " << MI);
     // Currently we do not try to rename across frame-setup instructions.
     if (MI.getFlag(MachineInstr::FrameSetup)) {
-      LLVM_DEBUG(dbgs() << "  Cannot rename framesetup instructions "
-                        << "currently\n");
       return false;
     }
 
@@ -1819,7 +1758,6 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
       //       1. Insert an extra copy, to materialize the def.
       //       2. Skip pseudo-defs until we find an non-pseudo def.
       if (MI.isPseudo()) {
-        LLVM_DEBUG(dbgs() << "  Cannot rename pseudo/bundle instruction\n");
         return false;
       }
 
@@ -1828,7 +1766,6 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
             !TRI->regsOverlap(MOP.getReg(), RegToRename))
           continue;
         if (!canRenameMOP(MI, MOP, TRI)) {
-          LLVM_DEBUG(dbgs() << "  Cannot rename " << MOP << " in " << MI);
           return false;
         }
         RequiredClasses.insert(TRI->getMinimalPhysRegClass(MOP.getReg()));
@@ -1841,7 +1778,6 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
           continue;
 
         if (!canRenameMOP(MI, MOP, TRI)) {
-          LLVM_DEBUG(dbgs() << "  Cannot rename " << MOP << " in " << MI);
           return false;
         }
         RequiredClasses.insert(TRI->getMinimalPhysRegClass(MOP.getReg()));
@@ -1857,7 +1793,6 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
     return false;
 
   if (!FoundDef) {
-    LLVM_DEBUG(dbgs() << "  Did not find definition for register in BB\n");
     return false;
   }
   return true;
@@ -1885,11 +1820,8 @@ static bool canRenameUntilSecondLoad(
   bool Success = std::all_of(
       FirstLoad.getIterator(), SecondLoad.getIterator(),
       [&](MachineInstr &MI) {
-        LLVM_DEBUG(dbgs() << "Checking " << MI);
         // Currently we do not try to rename across frame-setup instructions.
         if (MI.getFlag(MachineInstr::FrameSetup)) {
-          LLVM_DEBUG(dbgs() << "  Cannot rename framesetup instructions "
-                            << "currently\n");
           return false;
         }
 
@@ -1898,7 +1830,6 @@ static bool canRenameUntilSecondLoad(
               !TRI->regsOverlap(MOP.getReg(), RegToRename))
             continue;
           if (!canRenameMOP(MI, MOP, TRI)) {
-            LLVM_DEBUG(dbgs() << "  Cannot rename " << MOP << " in " << MI);
             return false;
           }
           RequiredClasses.insert(TRI->getMinimalPhysRegClass(MOP.getReg()));
@@ -1947,13 +1878,9 @@ static std::optional<MCPhysReg> tryToFindRegisterToRename(
         !RegInfo.isReserved(PR) && !AnySubOrSuperRegCalleePreserved(PR) &&
         CanBeUsedForAllClasses(PR)) {
       DefinedInBB.addReg(PR);
-      LLVM_DEBUG(dbgs() << "Found rename register " << printReg(PR, TRI)
-                        << "\n");
       return {PR};
     }
   }
-  LLVM_DEBUG(dbgs() << "No rename register found from "
-                    << TRI->getRegClassName(RegClass) << "\n");
   return std::nullopt;
 }
 
@@ -2029,11 +1956,9 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
   // Remember any instructions that read/write memory between FirstMI and MI.
   SmallVector<MachineInstr *, 4> MemInsns;
 
-  LLVM_DEBUG(dbgs() << "Find match for: "; FirstMI.dump());
   for (unsigned Count = 0; MBBI != E && Count < Limit;
        MBBI = next_nodbg(MBBI, E)) {
     MachineInstr &MI = *MBBI;
-    LLVM_DEBUG(dbgs() << "Analysing 2nd insn: "; MI.dump());
 
     UsedInBetween.accumulate(MI);
 
@@ -2133,8 +2058,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
             LiveRegUnits::accumulateUsedDefed(MI, ModifiedRegUnits,
                                               UsedRegUnits, TRI);
             MemInsns.push_back(&MI);
-            LLVM_DEBUG(dbgs() << "Offset doesn't fit in immediate, "
-                              << "keep looking.\n");
             continue;
           }
           // If the alignment requirements of the paired (scaled) instruction
@@ -2144,9 +2067,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
             LiveRegUnits::accumulateUsedDefed(MI, ModifiedRegUnits,
                                               UsedRegUnits, TRI);
             MemInsns.push_back(&MI);
-            LLVM_DEBUG(dbgs()
-                       << "Offset doesn't fit due to alignment requirements, "
-                       << "keep looking.\n");
             continue;
           }
         }
@@ -2172,12 +2092,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
         bool RtNotUsed = !(MI.mayLoad() && !SameLoadReg &&
                            !UsedRegUnits.available(getLdStRegOp(MI).getReg()));
 
-        LLVM_DEBUG(dbgs() << "Checking, can combine 2nd into 1st insn:\n"
-                          << "Reg '" << getLdStRegOp(MI) << "' not modified: "
-                          << (RtNotModified ? "true" : "false") << "\n"
-                          << "Reg '" << getLdStRegOp(MI) << "' not used: "
-                          << (RtNotUsed ? "true" : "false") << "\n");
-
         if (RtNotModified && RtNotUsed && !mayAlias(MI, MemInsns, AA)) {
           // For pairs loading into the same reg, try to find a renaming
           // opportunity to allow the renaming of Reg between FirstMI and MI
@@ -2191,8 +2105,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
               LiveRegUnits::accumulateUsedDefed(MI, ModifiedRegUnits,
                                                 UsedRegUnits, TRI);
               MemInsns.push_back(&MI);
-              LLVM_DEBUG(dbgs() << "Can't find reg for renaming, "
-                                << "keep looking.\n");
               continue;
             }
             Flags.setRenameReg(*RenameReg);
@@ -2211,11 +2123,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
         RtNotModified = !(
             MayLoad && !UsedRegUnits.available(getLdStRegOp(FirstMI).getReg()));
 
-        LLVM_DEBUG(dbgs() << "Checking, can combine 1st into 2nd insn:\n"
-                          << "Reg '" << getLdStRegOp(FirstMI)
-                          << "' not modified: "
-                          << (RtNotModified ? "true" : "false") << "\n");
-
         if (RtNotModified && !mayAlias(FirstMI, MemInsns, AA)) {
           if (ModifiedRegUnits.available(getLdStRegOp(FirstMI).getReg())) {
             Flags.setMergeForward(true);
@@ -2232,15 +2139,12 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
             return MBBI;
           }
         }
-        LLVM_DEBUG(dbgs() << "Unable to combine these instructions due to "
-                          << "interference in between, keep looking.\n");
       }
     }
 
     // If the instruction wasn't a matching load or store.  Stop searching if we
     // encounter a call instruction that might modify memory.
     if (MI.isCall()) {
-      LLVM_DEBUG(dbgs() << "Found a call, stop looking.\n");
       return E;
     }
 
@@ -2250,7 +2154,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
     // Otherwise, if the base register is modified, we have no match, so
     // return early.
     if (!ModifiedRegUnits.available(BaseReg)) {
-      LLVM_DEBUG(dbgs() << "Base reg is modified, stop looking.\n");
       return E;
     }
 
@@ -2359,19 +2262,8 @@ std::optional<MachineBasicBlock::iterator> AArch64LoadStoreOpt::mergeUpdateInsn(
   }
 
   if (IsPreIdx) {
-    ++NumPreFolded;
-    LLVM_DEBUG(dbgs() << "Creating pre-indexed load/store.");
   } else {
-    ++NumPostFolded;
-    LLVM_DEBUG(dbgs() << "Creating post-indexed load/store.");
   }
-  LLVM_DEBUG(dbgs() << "    Replacing instructions:\n    ");
-  LLVM_DEBUG(I->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(Update->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "  with instruction:\n    ");
-  LLVM_DEBUG(((MachineInstr *)MIB)->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "\n");
 
   // Erase the old instructions for the block.
   I->eraseFromParent();
@@ -2414,20 +2306,6 @@ AArch64LoadStoreOpt::mergeConstOffsetInsn(MachineBasicBlock::iterator I,
                .setMemRefs(I->memoperands())
                .setMIFlags(I->mergeFlagsWith(*Update));
   (void)MemMIB;
-
-  ++NumConstOffsetFolded;
-  LLVM_DEBUG(dbgs() << "Creating base address load/store.\n");
-  LLVM_DEBUG(dbgs() << "    Replacing instructions:\n    ");
-  LLVM_DEBUG(PrevI->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(Update->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(I->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "  with instruction:\n    ");
-  LLVM_DEBUG(((MachineInstr *)AddMIB)->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "    ");
-  LLVM_DEBUG(((MachineInstr *)MemMIB)->print(dbgs()));
-  LLVM_DEBUG(dbgs() << "\n");
 
   // Erase the old instructions for the block.
   I->eraseFromParent();
@@ -2789,7 +2667,6 @@ bool AArch64LoadStoreOpt::tryToPromoteLoadFromStore(
   MachineBasicBlock::iterator StoreI;
   if (findMatchingStore(MBBI, Subtarget->getCLOpts().load_store_scan_limit,
                         StoreI)) {
-    ++NumLoadsFromStoresPromoted;
     // Promote the load. Keeping the iterator straight is a
     // pain, so we let the merge routine tell us what the next instruction
     // is after it's done mucking about.
@@ -2815,7 +2692,6 @@ bool AArch64LoadStoreOpt::tryToMergeZeroStInst(
       MBBI, Flags, Subtarget->getCLOpts().load_store_scan_limit,
       /*FindNarrowMerge=*/true);
   if (MergeMI != E) {
-    ++NumZeroStoresPromoted;
 
     // Keeping the iterator straight is a pain, so we let the merge routine tell
     // us what the next instruction is after it's done mucking about.
@@ -2878,7 +2754,6 @@ bool AArch64LoadStoreOpt::tryToPairLdStInst(MachineBasicBlock::iterator &MBBI) {
       (MI.mayStore() && Subtarget->hasStpAlignedOnly())) {
     // If there is no size/align information, cancel the transformation.
     if (!MemOp || !MemOp->getMemoryType().isValid()) {
-      NumFailedAlignmentCheck++;
       return false;
     }
 
@@ -2889,14 +2764,9 @@ bool AArch64LoadStoreOpt::tryToPairLdStInst(MachineBasicBlock::iterator &MBBI) {
         Align(MemOp->getSize().getValue().getKnownMinValue()).value();
 
     if (MemAlignment < 2 * TypeAlignment) {
-      NumFailedAlignmentCheck++;
       return false;
     }
   }
-
-  ++NumPairCreated;
-  if (TII->hasUnscaledLdStOffset(MI))
-    ++NumUnscaledPairCreated;
 
   MBBI = mergePairedInsns(MBBI, Paired, Flags);
   // Collect liveness info for instructions between Prev and the new position
@@ -3148,9 +3018,6 @@ bool AArch64LoadStoreOpt::tryToReplaceUMOVStore(
   for (auto It = std::next(UMOVMI->getIterator()); It != MBBI; ++It)
     It->clearRegisterKills(VecReg, TRI);
 
-  LLVM_DEBUG(dbgs() << "Folding UMOV + store: " << *UMOVMI << "  + "
-                    << StoreMI);
-
   auto MIB = BuildMI(*MBB, MBBI, StoreMI.getDebugLoc(), TII->get(FPRStoreOpc))
                  .addReg(FPRReg, getKillRegState(VecRegKilled));
   for (unsigned I = 1, E = StoreMI.getNumExplicitOperands(); I < E; ++I)
@@ -3160,7 +3027,6 @@ bool AArch64LoadStoreOpt::tryToReplaceUMOVStore(
   MBBI = MBB->erase(MBBI);
   UMOVMI->eraseFromParent();
 
-  ++NumUMOVFoldedToFPRStore;
   return true;
 }
 

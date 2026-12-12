@@ -19,8 +19,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-selectiondag-info"
-
 AArch64SelectionDAGInfo::AArch64SelectionDAGInfo()
     : SelectionDAGGenTargetInfo(AArch64GenSDNodeInfo) {}
 

@@ -28,7 +28,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/EdgeBundles.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -52,9 +51,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-fp-stackifier"
-
-STATISTIC(NumFXCH, "Number of fxch instructions inserted");
-STATISTIC(NumFP, "Number of floating point instructions");
 
 namespace {
 const unsigned ScratchFPReg = 7;
@@ -150,16 +146,6 @@ private:
   // Shuffle live registers to match the expectations of successor blocks.
   void finishBlockStack();
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dumpStack() const {
-    dbgs() << "Stack contents:";
-    for (unsigned i = 0; i != StackTop; ++i) {
-      dbgs() << " FP" << Stack[i];
-      assert(RegMap[Stack[i]] == i && "Stack[] doesn't match RegMap[]!");
-    }
-  }
-#endif
-
   /// getSlot - Return the stack slot number a particular register number is
   /// in.
   unsigned getSlot(unsigned RegNo) const {
@@ -221,7 +207,6 @@ private:
 
     // Emit an fxch to update the runtime processors version of the state.
     BuildMI(*MBB, I, dl, TII->get(X86::XCH_F)).addReg(STReg);
-    ++NumFXCH;
   }
 
   void duplicateToTop(unsigned RegNo, unsigned AsReg,
@@ -466,9 +451,6 @@ bool FPS::processBasicBlock(MachineFunction &MF, MachineBasicBlock &BB) {
     if (I != BB.begin())
       PrevMI = &*std::prev(I);
 
-    ++NumFP; // Keep track of # of pseudo instrs
-    LLVM_DEBUG(dbgs() << "\nFPInst:\t" << MI);
-
     // Get dead variables list now because the MI pointer may be deleted as part
     // of processing!
     SmallVector<Register, 8> DeadRegs;
@@ -509,28 +491,11 @@ bool FPS::processBasicBlock(MachineFunction &MF, MachineBasicBlock &BB) {
       // is in the clobber list and marked dead might not be live on the stack.
       static_assert(X86::FP7 - X86::FP0 == 7, "sequential FP regnumbers");
       if (Reg >= X86::FP0 && Reg <= X86::FP6 && isLive(Reg - X86::FP0)) {
-        LLVM_DEBUG(dbgs() << "Register FP#" << Reg - X86::FP0 << " is dead!\n");
         freeStackSlotAfter(I, Reg - X86::FP0);
       }
     }
 
     // Print out all of the instructions expanded to if -debug
-    LLVM_DEBUG({
-      MachineBasicBlock::iterator PrevI = PrevMI;
-      if (I == PrevI) {
-        dbgs() << "Just deleted pseudo instruction\n";
-      } else {
-        MachineBasicBlock::iterator Start = I;
-        // Rewind to first instruction newly inserted.
-        while (Start != BB.begin() && std::prev(Start) != PrevI)
-          --Start;
-        dbgs() << "Inserted instructions:\n\t";
-        Start->print(dbgs());
-        while (++Start != std::next(I)) {
-        }
-      }
-      dumpStack();
-    });
     (void)PrevMI;
 
     Changed = true;
@@ -544,15 +509,12 @@ bool FPS::processBasicBlock(MachineFunction &MF, MachineBasicBlock &BB) {
 /// setupBlockStack - Use the live bundles to set up our model of the stack
 /// to match predecessors' live out stack.
 void FPS::setupBlockStack() {
-  LLVM_DEBUG(dbgs() << "\nSetting up live-ins for " << printMBBReference(*MBB)
-                    << " derived from " << MBB->getName() << ".\n");
   StackTop = 0;
   // Get the live-in bundle for MBB.
   const LiveBundle &Bundle =
       LiveBundles[Bundles->getBundle(MBB->getNumber(), false)];
 
   if (!Bundle.Mask) {
-    LLVM_DEBUG(dbgs() << "Block has no FP live-ins.\n");
     return;
   }
 
@@ -561,8 +523,6 @@ void FPS::setupBlockStack() {
 
   // Push the fixed live-in registers.
   for (unsigned i = Bundle.FixCount; i > 0; --i) {
-    LLVM_DEBUG(dbgs() << "Live-in st(" << (i - 1) << "): %fp"
-                      << unsigned(Bundle.FixStack[i - 1]) << '\n');
     pushReg(Bundle.FixStack[i - 1]);
   }
 
@@ -571,7 +531,6 @@ void FPS::setupBlockStack() {
   // to be revived at the end of a short block. It might save a few instrs.
   unsigned Mask = calcLiveInMask(MBB, /*RemoveFPs=*/true);
   adjustLiveRegs(Mask, MBB->begin());
-  LLVM_DEBUG(MBB->dump());
 }
 
 /// finishBlockStack - Revive live-outs that are implicitly defined out of
@@ -583,9 +542,6 @@ void FPS::finishBlockStack() {
   if (MBB->succ_empty())
     return;
 
-  LLVM_DEBUG(dbgs() << "Setting up live-outs for " << printMBBReference(*MBB)
-                    << " derived from " << MBB->getName() << ".\n");
-
   // Get MBB's live-out bundle.
   unsigned BundleIdx = Bundles->getBundle(MBB->getNumber(), true);
   LiveBundle &Bundle = LiveBundles[BundleIdx];
@@ -596,18 +552,14 @@ void FPS::finishBlockStack() {
   adjustLiveRegs(Bundle.Mask, Term);
 
   if (!Bundle.Mask) {
-    LLVM_DEBUG(dbgs() << "No live-outs.\n");
     return;
   }
 
   // Has the stack order been fixed yet?
-  LLVM_DEBUG(dbgs() << "LB#" << BundleIdx << ": ");
   if (Bundle.isFixed()) {
-    LLVM_DEBUG(dbgs() << "Shuffling stack to match.\n");
     shuffleStackTop(Bundle.FixStack, Bundle.FixCount, Term);
   } else {
     // Not fixed yet, we get to choose.
-    LLVM_DEBUG(dbgs() << "Fixing stack order now.\n");
     Bundle.FixCount = StackTop;
     for (unsigned i = 0; i < StackTop; ++i)
       Bundle.FixStack[i] = getStackEntry(i);
@@ -966,8 +918,6 @@ void FPS::adjustLiveRegs(unsigned Mask, MachineBasicBlock::iterator I) {
   while (Kills && Defs) {
     unsigned KReg = llvm::countr_zero(Kills);
     unsigned DReg = llvm::countr_zero(Defs);
-    LLVM_DEBUG(dbgs() << "Renaming %fp" << KReg << " as imp %fp" << DReg
-                      << "\n");
     std::swap(Stack[getSlot(KReg)], Stack[getSlot(DReg)]);
     std::swap(RegMap[KReg], RegMap[DReg]);
     Kills &= ~(1 << KReg);
@@ -981,7 +931,6 @@ void FPS::adjustLiveRegs(unsigned Mask, MachineBasicBlock::iterator I) {
       unsigned KReg = getStackEntry(0);
       if (!(Kills & (1 << KReg)))
         break;
-      LLVM_DEBUG(dbgs() << "Popping %fp" << KReg << "\n");
       popStackAfter(I2);
       Kills &= ~(1 << KReg);
     }
@@ -990,7 +939,6 @@ void FPS::adjustLiveRegs(unsigned Mask, MachineBasicBlock::iterator I) {
   // Manually kill the rest.
   while (Kills) {
     unsigned KReg = llvm::countr_zero(Kills);
-    LLVM_DEBUG(dbgs() << "Killing %fp" << KReg << "\n");
     freeStackSlotBefore(I, KReg);
     Kills &= ~(1 << KReg);
   }
@@ -998,14 +946,12 @@ void FPS::adjustLiveRegs(unsigned Mask, MachineBasicBlock::iterator I) {
   // Load zeros for all the imp-defs.
   while (Defs) {
     unsigned DReg = llvm::countr_zero(Defs);
-    LLVM_DEBUG(dbgs() << "Defining %fp" << DReg << " as 0\n");
     BuildMI(*MBB, I, DebugLoc(), TII->get(X86::LD_F0));
     pushReg(DReg);
     Defs &= ~(1 << DReg);
   }
 
   // Now we should have the correct registers live.
-  LLVM_DEBUG(dumpStack());
   assert(StackTop == (unsigned)llvm::popcount(Mask) && "Live count mismatch");
 }
 
@@ -1027,7 +973,6 @@ void FPS::shuffleStackTop(const unsigned char *FixStack, unsigned FixCount,
     if (FixCount > 0)
       moveToTop(OldReg, I);
   }
-  LLVM_DEBUG(dumpStack());
 }
 
 //===----------------------------------------------------------------------===//
@@ -1580,7 +1525,6 @@ void FPS::handleSpecialFP(MachineBasicBlock::iterator &Inst) {
   case TargetOpcode::IMPLICIT_DEF: {
     // All FP registers must be explicitly defined, so load a 0 instead.
     unsigned Reg = MI.getOperand(0).getReg() - X86::FP0;
-    LLVM_DEBUG(dbgs() << "Emitting LD_F0 for implicit FP" << Reg << '\n');
     BuildMI(*MBB, Inst, MI.getDebugLoc(), TII->get(X86::LD_F0));
     pushReg(Reg);
     break;
@@ -1747,10 +1691,6 @@ void FPS::handleSpecialFP(MachineBasicBlock::iterator &Inst) {
     unsigned NumSTDefs = llvm::countr_one(STDefs);
     unsigned NumSTPopped = llvm::countr_one(STPopped);
 
-    LLVM_DEBUG(dbgs() << "Asm uses " << NumSTUses << " fixed regs, pops "
-                      << NumSTPopped << ", and defines " << NumSTDefs
-                      << " regs.\n");
-
     // If any input operand uses constraint "f", all output register
     // constraints must be early-clobber defs.
     assert(llvm::none_of(FRegIdx,
@@ -1769,10 +1709,6 @@ void FPS::handleSpecialFP(MachineBasicBlock::iterator &Inst) {
       STUsesArray[I] = I;
 
     shuffleStackTop(STUsesArray, NumSTUses, Inst);
-    LLVM_DEBUG({
-      dbgs() << "Before asm: ";
-      dumpStack();
-    });
 
     // With the stack layout fixed, rewrite the FP registers.
     RewriteFPRegs();
@@ -1821,7 +1757,6 @@ void FPS::handleSpecialFP(MachineBasicBlock::iterator &Inst) {
   // We want to leave I pointing to the previous instruction, but what if we
   // just erased the first instruction?
   if (Inst == MBB->begin()) {
-    LLVM_DEBUG(dbgs() << "Inserting dummy KILL\n");
     Inst = BuildMI(*MBB, Inst, DebugLoc(), TII->get(TargetOpcode::KILL));
   } else
     --Inst;

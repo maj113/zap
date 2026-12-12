@@ -12,14 +12,9 @@
 #include "AArch64PointerAuth.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/CFIInstBuilder.h"
 #include "llvm/MC/MCContext.h"
-
-#define DEBUG_TYPE "frame-info"
-
-STATISTIC(NumRedZoneFunctions, "Number of functions using red zone");
 
 namespace llvm {
 
@@ -1011,7 +1006,6 @@ void AArch64PrologueEmitter::emitEmptyStackFramePrologue(
   // to actually allocate.
   if (AFL.canUseRedZone(MF)) {
     AFI->setHasRedZone(true);
-    ++NumRedZoneFunctions;
   } else {
     emitFrameOffset(MBB, MBBI, DL, AArch64::SP, AArch64::SP,
                     StackOffset::getFixed(-NumBytes), TII,
