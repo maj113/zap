@@ -24,7 +24,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetOptions.h"
 #include "clang/Basic/Version.h"
-#include "clang/Basic/XRayInstr.h"
 #include "clang/Config/config.h"
 #include "clang/Frontend/CommandLineSourceLoc.h"
 #include "clang/Frontend/DependencyOutputOptions.h"
@@ -528,9 +527,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   CodeGenOptions &CodeGenOpts = Invocation.getCodeGenOpts();
   TargetOptions &TargetOpts = Invocation.getTargetOpts();
   FrontendOptions &FrontendOpts = Invocation.getFrontendOpts();
-  CodeGenOpts.XRayInstrumentFunctions = LangOpts.XRayInstrument;
-  CodeGenOpts.XRayAlwaysEmitCustomEvents = LangOpts.XRayAlwaysEmitCustomEvents;
-  CodeGenOpts.XRayAlwaysEmitTypedEvents = LangOpts.XRayAlwaysEmitTypedEvents;
   CodeGenOpts.DisableFree = FrontendOpts.DisableFree;
   FrontendOpts.GenerateGlobalModuleIndex = FrontendOpts.UseGlobalModuleIndex;
   if (FrontendOpts.ShowStats)
@@ -1037,34 +1033,6 @@ parseSanitizerWeightedKinds(StringRef FlagName,
   return Cutoffs;
 }
 
-static void parseXRayInstrumentationBundle(StringRef FlagName, StringRef Bundle,
-                                           ArgList &Args, DiagnosticsEngine &D,
-                                           XRayInstrSet &S) {
-  llvm::SmallVector<StringRef, 2> BundleParts;
-  llvm::SplitString(Bundle, BundleParts, ",");
-  for (const auto &B : BundleParts) {
-    auto Mask = parseXRayInstrValue(B);
-    if (Mask == XRayInstrKind::None)
-      if (B != "none")
-        D.Report(diag::err_drv_invalid_value) << FlagName << Bundle;
-      else
-        S.Mask = Mask;
-    else if (Mask == XRayInstrKind::All)
-      S.Mask = Mask;
-    else
-      S.set(Mask, true);
-  }
-}
-
-static std::string serializeXRayInstrumentationBundle(const XRayInstrSet &S) {
-  llvm::SmallVector<StringRef, 2> BundleParts;
-  serializeXRayInstrValue(S, BundleParts);
-  std::string Buffer;
-  llvm::raw_string_ostream OS(Buffer);
-  llvm::interleave(BundleParts, OS, [&OS](StringRef Part) { OS << Part; }, ",");
-  return Buffer;
-}
-
 void CompilerInvocation::setDefaultPointerAuthOptions(
     PointerAuthOptions &Opts, const LangOptions &LangOpts,
     const llvm::Triple &Triple) {
@@ -1287,13 +1255,6 @@ void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
   // TODO: Check if we need to generate arguments stored in CmdArgs. (Namely
   //  '-fembed_bitcode', which does not map to any CompilerInvocation field and
   //  won't be generated.)
-
-  if (Opts.XRayInstrumentationBundle.Mask != XRayInstrKind::All) {
-    std::string InstrBundle =
-        serializeXRayInstrumentationBundle(Opts.XRayInstrumentationBundle);
-    if (!InstrBundle.empty())
-      GenerateArg(Consumer, OPT_fxray_instrumentation_bundle, InstrBundle);
-  }
 
   if (Opts.CFProtectionReturn && Opts.CFProtectionBranch)
     GenerateArg(Consumer, OPT_fcf_protection_EQ, "full");
@@ -1592,15 +1553,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
       Opts.CmdArgs.push_back('\0');
     }
   }
-
-  auto XRayInstrBundles =
-      Args.getAllArgValues(OPT_fxray_instrumentation_bundle);
-  if (XRayInstrBundles.empty())
-    Opts.XRayInstrumentationBundle.Mask = XRayInstrKind::All;
-  else
-    for (const auto &A : XRayInstrBundles)
-      parseXRayInstrumentationBundle("-fxray-instrumentation-bundle=", A, Args,
-                                     Diags, Opts.XRayInstrumentationBundle);
 
   if (const Arg *A = Args.getLastArg(OPT_fcf_protection_EQ)) {
     StringRef Name = A->getValue();

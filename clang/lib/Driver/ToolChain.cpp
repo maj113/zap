@@ -20,7 +20,6 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/Job.h"
 #include "clang/Driver/SanitizerArgs.h"
-#include "clang/Driver/XRayArgs.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
@@ -411,11 +410,6 @@ ToolChain::getSanitizerArgs(const llvm::opt::ArgList &JobArgs, BoundArch BA,
 
   SanitizerArgsChecked = true;
   return SanArgs;
-}
-
-const XRayArgs ToolChain::getXRayArgs(const llvm::opt::ArgList &JobArgs) const {
-  XRayArgs XRayArguments(*this, JobArgs);
-  return XRayArguments;
 }
 
 namespace {

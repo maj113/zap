@@ -4191,32 +4191,6 @@ bool CodeGenModule::isInNoSanitizeList(SanitizerMask Kind,
   return false;
 }
 
-bool CodeGenModule::imbueXRayAttrs(llvm::Function *Fn, SourceLocation Loc,
-                                   StringRef Category) const {
-  const auto &XRayFilter = getContext().getXRayFilter();
-  using ImbueAttr = XRayFunctionFilter::ImbueAttribute;
-  auto Attr = ImbueAttr::NONE;
-  if (Loc.isValid())
-    Attr = XRayFilter.shouldImbueLocation(Loc, Category);
-  if (Attr == ImbueAttr::NONE)
-    Attr = XRayFilter.shouldImbueFunction(Fn->getName());
-  switch (Attr) {
-  case ImbueAttr::NONE:
-    return false;
-  case ImbueAttr::ALWAYS:
-    Fn->addFnAttr("function-instrument", "xray-always");
-    break;
-  case ImbueAttr::ALWAYS_ARG1:
-    Fn->addFnAttr("function-instrument", "xray-always");
-    Fn->addFnAttr("xray-log-args", "1");
-    break;
-  case ImbueAttr::NEVER:
-    Fn->addFnAttr("function-instrument", "xray-never");
-    break;
-  }
-  return true;
-}
-
 ProfileList::ExclusionType
 CodeGenModule::isFunctionBlockedByProfileList(llvm::Function *Fn,
                                               SourceLocation Loc) const {

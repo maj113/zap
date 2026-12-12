@@ -19,7 +19,6 @@
 #include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/ToolChain.h"
 #include "clang/Driver/Util.h"
-#include "clang/Driver/XRayArgs.h"
 #include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/STLExtras.h"
@@ -1443,42 +1442,6 @@ bool tools::addSanitizerRuntimes(const ToolChain &TC, const ArgList &Args,
 
   return !StaticRuntimes.empty() || !NonWholeStaticRuntimes.empty() ||
          FuzzerNeedsSanitizerDeps;
-}
-
-bool tools::addXRayRuntime(const ToolChain&TC, const ArgList &Args, ArgStringList &CmdArgs) {
-  const XRayArgs &XRay = TC.getXRayArgs(Args);
-  if (Args.hasArg(options::OPT_shared)) {
-    if (XRay.needsXRayDSORt()) {
-      CmdArgs.push_back("--whole-archive");
-      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "xray-dso"));
-      CmdArgs.push_back("--no-whole-archive");
-      return true;
-    }
-  } else if (XRay.needsXRayRt()) {
-    CmdArgs.push_back("--whole-archive");
-    CmdArgs.push_back(TC.getCompilerRTArgString(Args, "xray"));
-    for (const auto &Mode : XRay.modeList())
-      CmdArgs.push_back(TC.getCompilerRTArgString(Args, Mode));
-    CmdArgs.push_back("--no-whole-archive");
-    return true;
-  }
-
-  return false;
-}
-
-void tools::linkXRayRuntimeDeps(const ToolChain &TC,
-                                const llvm::opt::ArgList &Args,
-                                ArgStringList &CmdArgs) {
-  addAsNeededOption(TC, Args, CmdArgs, false);
-  CmdArgs.push_back("-lpthread");
-  if (!TC.getTriple().isOSOpenBSD())
-    CmdArgs.push_back("-lrt");
-  CmdArgs.push_back("-lm");
-
-  if (!TC.getTriple().isOSFreeBSD() &&
-      !TC.getTriple().isOSNetBSD() &&
-      !TC.getTriple().isOSOpenBSD())
-    CmdArgs.push_back("-ldl");
 }
 
 bool tools::areOptimizationsEnabled(const ArgList &Args) {

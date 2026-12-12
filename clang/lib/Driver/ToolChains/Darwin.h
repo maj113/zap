@@ -13,7 +13,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Driver/Tool.h"
 #include "clang/Driver/ToolChain.h"
-#include "clang/Driver/XRayArgs.h"
 
 namespace clang {
 namespace driver {
