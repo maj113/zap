@@ -43,54 +43,30 @@ add_subdirectory(WindowsManifest)
 if (LLVM_LIB_WERROR_GLOBAL_CTORS)
   foreach(lib
       LLVMAArch64CodeGen
-      LLVMAMDGPUCodeGen
-      LLVMAMDGPUDesc
-      LLVMAMDGPUUtils
-      LLVMARMAsmParser
-      LLVMARMCodeGen
       LLVMAggressiveInstCombine
       LLVMAnalysis
       LLVMAsmPrinter
-      LLVMBPFCodeGen
       LLVMBitReader
       LLVMBitWriter
       LLVMCodeGen
       LLVMCore
       LLVMCoroutines
-      LLVMDXILBitWriter
       LLVMDebugInfoCodeView
-      LLVMDirectXCodeGen
-      LLVMDirectXDesc
       LLVMFrontendOpenMP
-      LLVMHexagonAsmParser
-      LLVMHexagonCodeGen
-      LLVMHexagonDesc
       LLVMInstCombine
       LLVMInstrumentation
       LLVMLTO
-      LLVMLoongArchCodeGen
-      LLVMLoongArchDesc
-      LLVMM68kAsmParser
-      LLVMM68kCodeGen
       LLVMMC
       LLVMMCParser
-      LLVMMipsCodeGen
-      LLVMNVPTXCodeGen
       LLVMObject
       LLVMPasses
-      LLVMPowerPCCodeGen
-      LLVMPowerPCDesc
       LLVMProfileData
-      LLVMRISCVCodeGen
       LLVMRemarks
-      LLVMSPIRVCodeGen
       LLVMScalarOpts
       LLVMSelectionDAG
-      LLVMSystemZCodeGen
       LLVMTarget
       LLVMTransformUtils
       LLVMVectorize
-      LLVMWebAssemblyCodeGen
       LLVMX86CodeGen
       LLVMipo
       )
