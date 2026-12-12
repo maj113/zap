@@ -2047,16 +2047,6 @@ SDValue SelectionDAGBuilder::getValueImpl(const Value *V) {
               DAG.getConstant(0, getCurSDLoc(), MVT::getIntegerVT(8))));
     }
 
-    if (VT == MVT::externref || VT == MVT::funcref) {
-      assert(C->isNullValue() && "Can only zero this target type!");
-      // The zero value of a WebAssembly reference type is the null reference,
-      // materialized with ref.null.
-      Intrinsic::ID IID = VT == MVT::externref ? Intrinsic::wasm_ref_null_extern
-                                               : Intrinsic::wasm_ref_null_func;
-      return DAG.getNode(ISD::INTRINSIC_WO_CHAIN, getCurSDLoc(), VT,
-                         DAG.getTargetConstant(IID, getCurSDLoc(), MVT::i32));
-    }
-
     VectorType *VecTy = cast<VectorType>(V->getType());
 
     // Now that we know the number and type of the elements, get that number of
@@ -2176,11 +2166,8 @@ void SelectionDAGBuilder::visitCleanupPad(const CleanupPadInst &CPI) {
   // Don't emit any special code for the cleanuppad instruction. It just marks
   // the start of an EH scope/funclet.
   FuncInfo.MBB->setIsEHScopeEntry();
-  auto Pers = classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
-  if (Pers != EHPersonality::Wasm_CXX && Pers != EHPersonality::Wasm_D) {
-    FuncInfo.MBB->setIsEHFuncletEntry();
-    FuncInfo.MBB->setIsCleanupFuncletEntry();
-  }
+  FuncInfo.MBB->setIsEHFuncletEntry();
+  FuncInfo.MBB->setIsCleanupFuncletEntry();
 }
 
 /// When an invoke or a cleanupret unwinds to the next EH pad, there are
@@ -2200,8 +2187,6 @@ static void findUnwindDestinations(
     classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
   bool IsMSVCCXX = Personality == EHPersonality::MSVC_CXX;
   bool IsCoreCLR = Personality == EHPersonality::CoreCLR;
-  bool IsWasmCXX = Personality == EHPersonality::Wasm_CXX;
-  bool IsWasmD = Personality == EHPersonality::Wasm_D;
   bool IsSEH = isAsynchronousEHPersonality(Personality);
 
   while (EHPadBB) {
@@ -2212,14 +2197,10 @@ static void findUnwindDestinations(
       UnwindDests.emplace_back(FuncInfo.getMBB(EHPadBB), Prob);
       break;
     } else if (isa<CleanupPadInst>(Pad)) {
-      // Stop on cleanup pads. Cleanups are always funclet entries for all known
-      // personalities except Wasm. And in Wasm this becomes a catch_all(_ref),
-      // which always catches an exception.
+      // Stop on cleanup pads. Cleanups are always funclet entries.
       UnwindDests.emplace_back(FuncInfo.getMBB(EHPadBB), Prob);
       UnwindDests.back().first->setIsEHScopeEntry();
-      // In Wasm, EH scopes are not funclets
-      if (!IsWasmCXX && !IsWasmD)
-        UnwindDests.back().first->setIsEHFuncletEntry();
+      UnwindDests.back().first->setIsEHFuncletEntry();
       break;
     } else if (const auto *CatchSwitch = dyn_cast<CatchSwitchInst>(Pad)) {
       // Add the catchpad handlers to the possible destinations.
@@ -8298,12 +8279,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     return;
   }
 
-  case Intrinsic::wasm_landingpad_index:
-    // Information this intrinsic contained has been transferred to
-    // MachineFunction in SelectionDAGISel::PrepareEHLandingPad. We can safely
-    // delete it now.
-    return;
-
   case Intrinsic::aarch64_settag:
   case Intrinsic::aarch64_settag_zero: {
     const SelectionDAGTargetInfo &TSI = DAG.getSelectionDAGInfo();
@@ -9171,8 +9146,6 @@ SDValue SelectionDAGBuilder::lowerEndEH(SDValue Chain, const InvokeInst *II,
 
   // Inform MachineModuleInfo of range.
   auto Pers = classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
-  // There is a platform (e.g. wasm) that uses funclet style IR but does not
-  // actually use outlined funclets and their LSDA info style.
   if (MF.hasEHFunclets() && isFuncletEHPersonality(Pers)) {
     assert(II && "II should've been set");
     WinEHFuncInfo *EHInfo = MF.getWinEHFuncInfo();

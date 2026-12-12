@@ -255,9 +255,6 @@ static DbgValueLoc getDebugLocValue(const MachineInstr *MI) {
       MachineLocation MLoc(Op.getReg(),
                            MI->isNonListDebugValue() && MI->isDebugOffsetImm());
       DbgValueLocEntries.push_back(DbgValueLocEntry(MLoc));
-    } else if (Op.isTargetIndex()) {
-      DbgValueLocEntries.push_back(
-          DbgValueLocEntry(TargetIndexLocation(Op.getIndex(), Op.getOffset())));
     } else if (Op.isGlobal()) {
       DbgValueLocEntries.push_back(DbgValueLocEntry(
           GlobalAddressLocation(Op.getGlobal(), Op.getOffset())));
@@ -3292,12 +3289,6 @@ void DwarfDebug::emitDebugLocValue(const AsmPrinter &AP, const DIBasicType *BT,
       const TargetRegisterInfo &TRI = *AP.MF->getSubtarget().getRegisterInfo();
       if (!DwarfExpr.addMachineRegExpression(TRI, Cursor, Location.getReg()))
         return false;
-    } else if (Entry.isTargetIndexLocation()) {
-      TargetIndexLocation Loc = Entry.getTargetIndexLocation();
-      // TODO TargetIndexLocation is a target-independent. Currently only the
-      // WebAssembly-specific encoding is supported.
-      assert(AP.TM.getTargetTriple().isWasm());
-      DwarfExpr.addWasmLocation(Loc.Index, static_cast<uint64_t>(Loc.Offset));
     } else if (Entry.isGlobalAddress()) {
       if (!DwarfExpr.addGlobalAddress(Entry.getGlobalAddress(),
                                       Entry.getGlobalOffset()))

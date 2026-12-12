@@ -98,12 +98,6 @@ static bool isMalformedCatchpad(const CatchPadInst *CPI,
 
     return false;
   }
-  case EHPersonality::Wasm_CXX:
-  case EHPersonality::Wasm_D:
-    if (CPI->arg_size() == 1 && !isa<Constant>(CPI->getArgOperand(0)))
-      return true;
-
-    return false;
   default:
     llvm_unreachable("Unsupported Personality for WinEH");
   }
@@ -1129,8 +1123,6 @@ bool WinEHPrepareImpl::removeMalformedCatchswitch(Value *FuncletToken) {
         break;
       case EHPersonality::MSVC_X86SEH:
       case EHPersonality::MSVC_TableSEH:
-      case EHPersonality::Wasm_CXX:
-      case EHPersonality::Wasm_D:
         args = {nullPtr};
         break;
       case EHPersonality::CoreCLR:

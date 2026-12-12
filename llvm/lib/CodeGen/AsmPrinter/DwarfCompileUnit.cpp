@@ -864,13 +864,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(
       if (DwarfExpr.TagOffset)
         addUInt(VariableDie, dwarf::DW_AT_LLVM_tag_offset, dwarf::DW_FORM_data1,
                 *DwarfExpr.TagOffset);
-    } else if (Entry->isTargetIndexLocation()) {
-      DIELoc *Loc = new (DIEValueAllocator) DIELoc;
-      DIEDwarfExpression DwarfExpr(*Asm, *this, *Loc);
-      const DIBasicType *BT = dyn_cast<DIBasicType>(
-          static_cast<const Metadata *>(DV.getVariable()->getType()));
-      DwarfDebug::emitDebugLocValue(*Asm, BT, *DVal, DwarfExpr);
-      addBlock(VariableDie, dwarf::DW_AT_location, DwarfExpr.finalize());
     }
     return;
   }
@@ -911,12 +904,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(
       if (RawBytes.getBitWidth() > 64)
         return false;
       DwarfExpr.addUnsignedConstant(RawBytes.getZExtValue());
-    } else if (Entry.isTargetIndexLocation()) {
-      TargetIndexLocation Loc = Entry.getTargetIndexLocation();
-      // TODO TargetIndexLocation is a target-independent. Currently
-      // only the WebAssembly-specific encoding is supported.
-      assert(Asm->TM.getTargetTriple().isWasm());
-      DwarfExpr.addWasmLocation(Loc.Index, static_cast<uint64_t>(Loc.Offset));
     } else if (Entry.isGlobalAddress()) {
       if (!DwarfExpr.addGlobalAddress(Entry.getGlobalAddress(),
                                       Entry.getGlobalOffset()))

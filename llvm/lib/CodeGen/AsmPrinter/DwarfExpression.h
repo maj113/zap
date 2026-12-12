@@ -322,10 +322,6 @@ public:
   void emitLegacySExt(unsigned FromBits);
   void emitLegacyZExt(unsigned FromBits);
 
-  /// Emit location information expressed via WebAssembly location + offset
-  /// The Index is an identifier for locals, globals or operand stack.
-  void addWasmLocation(unsigned Index, uint64_t Offset);
-
   /// Emit the address of \p GV displaced by \p Offset as an implicit location
   /// description, i.e. as the value of the described entity rather than as the
   /// address of its storage. Returns false if the address cannot be spelled in
