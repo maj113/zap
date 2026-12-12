@@ -53,10 +53,7 @@ template <class LP> static bool objectHasObjCSection(MemoryBufferRef mb) {
 }
 
 static bool objectHasObjCSection(MemoryBufferRef mb) {
-  if (target->wordSize == 8)
-    return ::objectHasObjCSection<LP64>(mb);
-  else
-    return ::objectHasObjCSection<ILP32>(mb);
+  return ::objectHasObjCSection<LP64>(mb);
 }
 
 bool macho::hasObjCSection(MemoryBufferRef mb) {
@@ -154,7 +151,6 @@ struct ObjcClass {
 
 class ObjcCategoryChecker {
 public:
-  ObjcCategoryChecker();
   void parseCategory(const ConcatInputSection *catListIsec);
 
 private:
@@ -172,11 +168,6 @@ private:
 
   DenseMap<const Symbol *, ObjcClass> classMap;
 };
-
-ObjcCategoryChecker::ObjcCategoryChecker()
-    : catLayout(target->wordSize), classLayout(target->wordSize),
-      roClassLayout(target->wordSize), listHeaderLayout(target->wordSize),
-      methodLayout(target->wordSize) {}
 
 void ObjcCategoryChecker::parseMethods(const ConcatInputSection *methodsIsec,
                                        const Symbol *methodContainerSym,

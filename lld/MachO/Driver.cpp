@@ -2378,10 +2378,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     stripSwiftForceLoadFixups();
 
     // Write to an output file.
-    if (target->wordSize == 8)
-      writeResult<LP64>();
-    else
-      writeResult<ILP32>();
+    writeResult<LP64>();
 
     depTracker->write(getLLDVersion(), inputFiles, config->outputFile);
   }
