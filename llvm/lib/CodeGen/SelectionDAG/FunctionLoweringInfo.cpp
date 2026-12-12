@@ -391,8 +391,6 @@ void FunctionLoweringInfo::clear() {
   ByValArgFrameIndexMap.clear();
   RegFixups.clear();
   RegsWithFixups.clear();
-  StatepointStackSlots.clear();
-  StatepointRelocationMaps.clear();
   PreferredExtendType.clear();
   PreprocessedDVRDeclares.clear();
 }

@@ -33,13 +33,11 @@
 #include "llvm/CodeGen/MachineSizeOpts.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/SlotIndexes.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/CodeGen/VirtRegMap.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/IR/ProfileSummary.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -986,24 +984,6 @@ LiveIntervals::addSegmentToEndOfBlock(Register Reg, MachineInstr &startInst) {
 //===----------------------------------------------------------------------===//
 //                          Register mask functions
 //===----------------------------------------------------------------------===//
-/// Check whether use of reg in MI is live-through. Live-through means that
-/// the value is alive on exit from Machine instruction. The example of such
-/// use is a deopt value in statepoint instruction.
-static bool hasLiveThroughUse(const MachineInstr *MI, Register Reg) {
-  if (MI->getOpcode() != TargetOpcode::STATEPOINT)
-    return false;
-  StatepointOpers SO(MI);
-  if (SO.getFlags() & (uint64_t)StatepointFlags::DeoptLiveIn)
-    return false;
-  for (unsigned Idx = SO.getNumDeoptArgsIdx(), E = SO.getNumGCPtrIdx(); Idx < E;
-       ++Idx) {
-    const MachineOperand &MO = MI->getOperand(Idx);
-    if (MO.isReg() && MO.getReg() == Reg)
-      return true;
-  }
-  return false;
-}
-
 bool LiveIntervals::checkRegMaskInterference(const LiveInterval &LI,
                                              BitVector &UsableRegs) {
   if (LI.empty())
@@ -1051,11 +1031,6 @@ bool LiveIntervals::checkRegMaskInterference(const LiveInterval &LI,
       if (++SlotI == SlotE)
         return Found;
     }
-    // If segment ends with live-through use we need to collect its regmask.
-    if (*SlotI == LiveI->end)
-      if (MachineInstr *MI = getInstructionFromIndex(*SlotI))
-        if (hasLiveThroughUse(MI, LI.reg()))
-          unionBitMask(SlotI++ - Slots.begin());
     // *SlotI is beyond the current LI segment.
     // Special advance implementation to not miss next LiveI->end.
     if (++LiveI == LiveE || SlotI == SlotE || *SlotI > LI.endIndex())

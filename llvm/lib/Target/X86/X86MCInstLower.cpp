@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/GlobalValue.h"
@@ -106,31 +105,8 @@ struct NoAutoPaddingScope {
 static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
                         const X86Subtarget *Subtarget);
 
-void X86AsmPrinter::StackMapShadowTracker::count(const MCInst &Inst,
-                                                 const MCSubtargetInfo &STI,
-                                                 MCCodeEmitter *CodeEmitter) {
-  if (InShadow) {
-    SmallString<256> Code;
-    SmallVector<MCFixup, 4> Fixups;
-    CodeEmitter->encodeInstruction(Inst, Code, Fixups, STI);
-    CurrentShadowSize += Code.size();
-    if (CurrentShadowSize >= RequiredShadowSize)
-      InShadow = false; // The shadow is big enough. Stop counting.
-  }
-}
-
-void X86AsmPrinter::StackMapShadowTracker::emitShadowPadding(
-    MCStreamer &OutStreamer, const MCSubtargetInfo &STI) {
-  if (InShadow && CurrentShadowSize < RequiredShadowSize) {
-    InShadow = false;
-    emitX86Nops(OutStreamer, RequiredShadowSize - CurrentShadowSize,
-                &MF->getSubtarget<X86Subtarget>());
-  }
-}
-
 void X86AsmPrinter::EmitAndCountInstruction(MCInst &Inst) {
   OutStreamer->emitInstruction(Inst, getSubtargetInfo());
-  SMShadowTracker.count(Inst, getSubtargetInfo(), CodeEmitter.get());
 }
 
 X86MCInstLower::X86MCInstLower(const MachineFunction &mf,
@@ -782,68 +758,6 @@ static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
   }
 }
 
-void X86AsmPrinter::LowerSTATEPOINT(const MachineInstr &MI,
-                                    X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "Statepoint currently only supports X86-64");
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  StatepointOpers SOpers(&MI);
-  if (unsigned PatchBytes = SOpers.getNumPatchBytes()) {
-    emitX86Nops(*OutStreamer, PatchBytes, Subtarget);
-  } else {
-    // Lower call target and choose correct opcode
-    const MachineOperand &CallTarget = SOpers.getCallTarget();
-    MCOperand CallTargetMCOp;
-    unsigned CallOpcode;
-    switch (CallTarget.getType()) {
-    case MachineOperand::MO_GlobalAddress:
-    case MachineOperand::MO_ExternalSymbol:
-      CallTargetMCOp = MCIL.LowerSymbolOperand(
-          CallTarget, MCIL.GetSymbolFromOperand(CallTarget));
-      CallOpcode = X86::CALL64pcrel32;
-      // Currently, we only support relative addressing with statepoints.
-      // Otherwise, we'll need a scratch register to hold the target
-      // address.  You'll fail asserts during load & relocation if this
-      // symbol is to far away. (TODO: support non-relative addressing)
-      break;
-    case MachineOperand::MO_Immediate:
-      CallTargetMCOp = MCOperand::createImm(CallTarget.getImm());
-      CallOpcode = X86::CALL64pcrel32;
-      // Currently, we only support relative addressing with statepoints.
-      // Otherwise, we'll need a scratch register to hold the target
-      // immediate.  You'll fail asserts during load & relocation if this
-      // address is to far away. (TODO: support non-relative addressing)
-      break;
-    case MachineOperand::MO_Register:
-      // FIXME: Add retpoline support and remove this.
-      if (Subtarget->useIndirectThunkCalls())
-        report_fatal_error("Lowering register statepoints with thunks not "
-                           "yet implemented.");
-      CallTargetMCOp = MCOperand::createReg(CallTarget.getReg());
-      CallOpcode = X86::CALL64r;
-      break;
-    default:
-      llvm_unreachable("Unsupported operand type in statepoint call target");
-      break;
-    }
-
-    // Emit call
-    MCInst CallInst;
-    CallInst.setOpcode(CallOpcode);
-    CallInst.addOperand(CallTargetMCOp);
-    OutStreamer->emitInstruction(CallInst, getSubtargetInfo());
-    maybeEmitNopAfterCallForWindowsEH(&MI);
-  }
-
-  // Record our statepoint node in the same section used by STACKMAP
-  // and PATCHPOINT
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-  SM.recordStatepoint(*MILabel, MI);
-}
-
 void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
                                      X86MCInstLower &MCIL) {
   bool Is64Bits = Subtarget->is64Bit();
@@ -961,84 +875,6 @@ void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
       (void)NopSize;
     }
   }
-}
-
-// Lower a stackmap of the form:
-// <id>, <shadowBytes>, ...
-void X86AsmPrinter::LowerSTACKMAP(const MachineInstr &MI) {
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-
-  SM.recordStackMap(*MILabel, MI);
-  unsigned NumShadowBytes = MI.getOperand(1).getImm();
-  SMShadowTracker.reset(NumShadowBytes);
-}
-
-// Lower a patchpoint of the form:
-// [<def>], <id>, <numBytes>, <target>, <numArgs>, <cc>, ...
-void X86AsmPrinter::LowerPATCHPOINT(const MachineInstr &MI,
-                                    X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "Patchpoint currently only supports X86-64");
-
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-  SM.recordPatchPoint(*MILabel, MI);
-
-  PatchPointOpers opers(&MI);
-  unsigned ScratchIdx = opers.getNextScratchIdx();
-  unsigned EncodedBytes = 0;
-  const MachineOperand &CalleeMO = opers.getCallTarget();
-
-  // Check for null target. If target is non-null (i.e. is non-zero or is
-  // symbolic) then emit a call.
-  if (!(CalleeMO.isImm() && !CalleeMO.getImm())) {
-    MCOperand CalleeMCOp;
-    switch (CalleeMO.getType()) {
-    default:
-      /// FIXME: Add a verifier check for bad callee types.
-      llvm_unreachable("Unrecognized callee operand type.");
-    case MachineOperand::MO_Immediate:
-      if (CalleeMO.getImm())
-        CalleeMCOp = MCOperand::createImm(CalleeMO.getImm());
-      break;
-    case MachineOperand::MO_ExternalSymbol:
-    case MachineOperand::MO_GlobalAddress:
-      CalleeMCOp = MCIL.LowerSymbolOperand(CalleeMO,
-                                           MCIL.GetSymbolFromOperand(CalleeMO));
-      break;
-    }
-
-    // Emit MOV to materialize the target address and the CALL to target.
-    // This is encoded with 12-13 bytes, depending on which register is used.
-    Register ScratchReg = MI.getOperand(ScratchIdx).getReg();
-    if (X86II::isX86_64ExtendedReg(ScratchReg))
-      EncodedBytes = 13;
-    else
-      EncodedBytes = 12;
-
-    EmitAndCountInstruction(
-        MCInstBuilder(X86::MOV64ri).addReg(ScratchReg).addOperand(CalleeMCOp));
-    // FIXME: Add retpoline support and remove this.
-    if (Subtarget->useIndirectThunkCalls())
-      report_fatal_error(
-          "Lowering patchpoint with thunks not yet implemented.");
-    EmitAndCountInstruction(MCInstBuilder(X86::CALL64r).addReg(ScratchReg));
-  }
-
-  // Emit padding.
-  unsigned NumBytes = opers.getNumPatchBytes();
-  assert(NumBytes >= EncodedBytes &&
-         "Patchpoint can't request size less than the length of a call.");
-
-  emitX86Nops(*OutStreamer, NumBytes - EncodedBytes, Subtarget);
 }
 
 void X86AsmPrinter::LowerPATCHABLE_EVENT_CALL(const MachineInstr &MI,
@@ -2451,20 +2287,11 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
                                 .addExpr(DotExpr));
     return;
   }
-  case TargetOpcode::STATEPOINT:
-    return LowerSTATEPOINT(*MI, MCInstLowering);
-
   case TargetOpcode::FENTRY_CALL:
     return LowerFENTRY_CALL(*MI, MCInstLowering);
 
   case TargetOpcode::PATCHABLE_OP:
     return LowerPATCHABLE_OP(*MI, MCInstLowering);
-
-  case TargetOpcode::STACKMAP:
-    return LowerSTACKMAP(*MI);
-
-  case TargetOpcode::PATCHPOINT:
-    return LowerPATCHPOINT(*MI, MCInstLowering);
 
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     return LowerPATCHABLE_FUNCTION_ENTER(*MI, MCInstLowering);
@@ -2622,17 +2449,6 @@ void X86AsmPrinter::emitInlineAsmEnd(const MCSubtargetInfo &StartInfo,
 }
 
 void X86AsmPrinter::emitCallInstruction(const llvm::MCInst &MCI) {
-  // Stackmap shadows cannot include branch targets, so we can count the bytes
-  // in a call towards the shadow, but must ensure that the no thread returns
-  // in to the stackmap shadow.  The only way to achieve this is if the call
-  // is at the end of the shadow.
-
-  // Count then size of the call towards the shadow
-  SMShadowTracker.count(MCI, getSubtargetInfo(), CodeEmitter.get());
-  // Then flush the shadow so that we fill with nops before the call, not
-  // after it.
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-  // Then emit the call
   OutStreamer->emitInstruction(MCI, getSubtargetInfo());
 }
 

@@ -252,24 +252,6 @@ LLVM_ABI extern char &MachineBlockPlacementID;
 /// information.
 LLVM_ABI extern char &MachineBlockPlacementStatsID;
 
-/// GCLowering Pass - Used by gc.root to perform its default lowering
-/// operations.
-LLVM_ABI FunctionPass *createGCLoweringPass();
-
-/// GCLowering Pass - Used by gc.root to perform its default lowering
-/// operations.
-LLVM_ABI extern char &GCLoweringID;
-
-/// ShadowStackGCLowering - Implements the custom lowering mechanism
-/// used by the shadow stack GC.
-LLVM_ABI extern char &ShadowStackGCLoweringID;
-
-/// GCMachineCodeAnalysis - Target-independent pass to mark safe points
-/// in machine code. Must be added very late during code generation, just
-/// prior to output, and importantly after all CFG transformations (such as
-/// branch folding).
-LLVM_ABI extern char &GCMachineCodeAnalysisID;
-
 /// MachineCSE - This pass performs global CSE on machine instructions.
 LLVM_ABI extern char &MachineCSELegacyID;
 
@@ -355,11 +337,6 @@ LLVM_ABI extern char &UnpackMachineBundlesID;
 
 LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy(
     std::function<bool(const MachineFunction &)> Ftor);
-
-/// StackMapLiveness - This pass analyses the register live-out set of
-/// stackmap/patchpoint intrinsics and attaches the calculated information to
-/// the intrinsic for later emission to the StackMap.
-LLVM_ABI extern char &StackMapLivenessID;
 
 /// RemoveLoadsIntoFakeUses pass.
 LLVM_ABI extern char &RemoveLoadsIntoFakeUsesID;
@@ -458,10 +435,6 @@ LLVM_ABI FunctionPass *createEHContGuardTargetsLegacy();
 
 /// Create IR Type Promotion pass. \see TypePromotion.cpp
 LLVM_ABI FunctionPass *createTypePromotionLegacyPass();
-
-/// The pass fixups statepoint machine instruction to replace usage of
-/// caller saved registers with stack slots.
-LLVM_ABI extern char &FixupStatepointCallerSavedID;
 
 /// JMC instrument pass.
 LLVM_ABI ModulePass *createJMCInstrumenterPass();

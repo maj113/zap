@@ -39282,15 +39282,6 @@ X86TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
   case X86::Int_eh_sjlj_setup_dispatch:
     return EmitSjLjDispatchBlock(MI, BB);
 
-  case TargetOpcode::STATEPOINT:
-    // As an implementation detail, STATEPOINT shares the STACKMAP format at
-    // this point in the process.  We diverge later.
-    return emitPatchPoint(MI, BB);
-
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::PATCHPOINT:
-    return emitPatchPoint(MI, BB);
-
   case TargetOpcode::PATCHABLE_EVENT_CALL:
   case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
     return emitPatchableEventCall(MI, BB);

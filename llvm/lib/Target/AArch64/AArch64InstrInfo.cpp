@@ -37,7 +37,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -126,23 +125,6 @@ unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     // with fixed constant size but not specified in .td file) is a normal
     // 4-byte insn.
     NumBytes = 4;
-    break;
-  case TargetOpcode::STACKMAP:
-    // The upper bound for a stackmap intrinsic is the full length of its shadow
-    NumBytes = StackMapOpers(&MI).getNumPatchBytes();
-    assert(NumBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-    break;
-  case TargetOpcode::PATCHPOINT:
-    // The size of the patchpoint intrinsic is the number of bytes requested
-    NumBytes = PatchPointOpers(&MI).getNumPatchBytes();
-    assert(NumBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-    break;
-  case TargetOpcode::STATEPOINT:
-    NumBytes = StatepointOpers(&MI).getNumPatchBytes();
-    assert(NumBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-    // No patch bytes means a normal call inst is emitted
-    if (NumBytes == 0)
-      NumBytes = 4;
     break;
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     // If `patchable-function-entry` is set, PATCHABLE_FUNCTION_ENTER

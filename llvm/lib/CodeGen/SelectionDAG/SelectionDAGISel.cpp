@@ -35,7 +35,6 @@
 #include "llvm/CodeGen/CodeGenCommonISel.h"
 #include "llvm/CodeGen/FastISel.h"
 #include "llvm/CodeGen/FunctionLoweringInfo.h"
-#include "llvm/CodeGen/GCMetadata.h"
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -52,7 +51,6 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/StackProtector.h"
 #include "llvm/CodeGen/SwiftErrorValueTracking.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -81,7 +79,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
@@ -326,17 +323,6 @@ namespace llvm {
 MachineBasicBlock *
 TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                             MachineBasicBlock *MBB) const {
-  switch (MI.getOpcode()) {
-  case TargetOpcode::STATEPOINT:
-    // As an implementation detail, STATEPOINT shares the STACKMAP format at
-    // this point in the process.  We diverge later.
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::PATCHPOINT:
-    return emitPatchPoint(MI, MBB);
-  default:
-    break;
-  }
-
 #ifndef NDEBUG
   dbgs() << "If a target marks an instruction with "
           "'usesCustomInserter', it must implement "
@@ -405,9 +391,7 @@ void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   bool RegisterPGOPasses = maintainPGOProfile(Selector->TM, Selector->OptLevel);
   if (OptLevel != CodeGenOptLevel::None)
       AU.addRequired<AAResultsWrapperPass>();
-  AU.addRequired<GCModuleInfo>();
   AU.addRequired<StackProtector>();
-  AU.addPreserved<GCModuleInfo>();
   AU.addRequired<TargetLibraryInfoWrapperPass>();
   AU.addRequired<TargetTransformInfoWrapperPass>();
   AU.addRequired<AssumptionCacheTracker>();
@@ -443,8 +427,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   RegInfo = &MF->getRegInfo();
   LibInfo = &MFP.getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(Fn);
 
-  GFI = Fn.hasGC() ? &MFP.getAnalysis<GCModuleInfo>().getFunctionInfo(Fn)
-                   : nullptr;
   ORE = std::make_unique<OptimizationRemarkEmitter>(&Fn);
   AC = &MFP.getAnalysis<AssumptionCacheTracker>().getAssumptionCache(Fn);
   auto *PSI = &MFP.getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
@@ -499,7 +481,7 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
 
   ISEL_DUMP(dbgs() << "\n\n\n=== " << FuncName << '\n');
 
-  SDB->init(GFI, getBatchAA(), AC, LibInfo, *TTI);
+  SDB->init(getBatchAA(), AC, LibInfo, *TTI);
 
   MF->setHasInlineAsm(false);
 
@@ -1722,12 +1704,7 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
         FastISelFailed = true;
 
         // Then handle certain instructions as single-LLVM-Instruction blocks.
-        // We cannot separate out GCrelocates to their own blocks since we need
-        // to keep track of gc-relocates for a particular gc-statepoint. This is
-        // done by SelectionDAGBuilder::LowerAsSTATEPOINT, called before
-        // visitGCRelocate.
-        if (isa<CallInst>(Inst) && !isa<GCStatepointInst>(Inst) &&
-            !isa<GCRelocateInst>(Inst) && !isa<GCResultInst>(Inst)) {
+        if (isa<CallInst>(Inst)) {
           OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
                                      Inst->getDebugLoc(), LLVMBB);
 
@@ -2499,105 +2476,6 @@ void SelectionDAGISel::Select_CONVERGENCECTRL_LOOP(SDNode *N) {
                        N->getValueType(0), N->getOperand(0));
 }
 
-void SelectionDAGISel::pushStackMapLiveVariable(SmallVectorImpl<SDValue> &Ops,
-                                                SDValue OpVal, SDLoc DL) {
-  SDNode *OpNode = OpVal.getNode();
-
-  // FrameIndex nodes should have been directly emitted to TargetFrameIndex
-  // nodes at DAG-construction time.
-  assert(OpNode->getOpcode() != ISD::FrameIndex);
-
-  if (OpNode->getOpcode() == ISD::Constant) {
-    Ops.push_back(
-        CurDAG->getTargetConstant(StackMaps::ConstantOp, DL, MVT::i64));
-    Ops.push_back(CurDAG->getTargetConstant(OpNode->getAsZExtVal(), DL,
-                                            OpVal.getValueType()));
-  } else {
-    Ops.push_back(OpVal);
-  }
-}
-
-void SelectionDAGISel::Select_STACKMAP(SDNode *N) {
-  SmallVector<SDValue, 32> Ops;
-  auto *It = N->op_begin();
-  SDLoc DL(N);
-
-  // Stash the chain and glue operands so we can move them to the end.
-  SDValue Chain = *It++;
-  SDValue InGlue = *It++;
-
-  // <id> operand.
-  SDValue ID = *It++;
-  assert(ID.getValueType() == MVT::i64);
-  Ops.push_back(ID);
-
-  // <numShadowBytes> operand.
-  SDValue Shad = *It++;
-  assert(Shad.getValueType() == MVT::i32);
-  Ops.push_back(Shad);
-
-  // Live variable operands.
-  for (; It != N->op_end(); It++)
-    pushStackMapLiveVariable(Ops, *It, DL);
-
-  Ops.push_back(Chain);
-  Ops.push_back(InGlue);
-
-  SDVTList NodeTys = CurDAG->getVTList(MVT::Other, MVT::Glue);
-  CurDAG->SelectNodeTo(N, TargetOpcode::STACKMAP, NodeTys, Ops);
-}
-
-void SelectionDAGISel::Select_PATCHPOINT(SDNode *N) {
-  SmallVector<SDValue, 32> Ops;
-  auto *It = N->op_begin();
-  SDLoc DL(N);
-
-  // Cache arguments that will be moved to the end in the target node.
-  SDValue Chain = *It++;
-  std::optional<SDValue> Glue;
-  if (It->getValueType() == MVT::Glue)
-    Glue = *It++;
-  SDValue RegMask = *It++;
-
-  // <id> operand.
-  SDValue ID = *It++;
-  assert(ID.getValueType() == MVT::i64);
-  Ops.push_back(ID);
-
-  // <numShadowBytes> operand.
-  SDValue Shad = *It++;
-  assert(Shad.getValueType() == MVT::i32);
-  Ops.push_back(Shad);
-
-  // Add the callee.
-  Ops.push_back(*It++);
-
-  // Add <numArgs>.
-  SDValue NumArgs = *It++;
-  assert(NumArgs.getValueType() == MVT::i32);
-  Ops.push_back(NumArgs);
-
-  // Calling convention.
-  Ops.push_back(*It++);
-
-  // Push the args for the call.
-  for (uint64_t I = NumArgs->getAsZExtVal(); I != 0; I--)
-    Ops.push_back(*It++);
-
-  // Now push the live variables.
-  for (; It != N->op_end(); It++)
-    pushStackMapLiveVariable(Ops, *It, DL);
-
-  // Finally, the regmask, chain and (if present) glue are moved to the end.
-  Ops.push_back(RegMask);
-  Ops.push_back(Chain);
-  if (Glue.has_value())
-    Ops.push_back(*Glue);
-
-  SDVTList NodeTys = N->getVTList();
-  CurDAG->SelectNodeTo(N, TargetOpcode::PATCHPOINT, NodeTys, Ops);
-}
-
 /// GetVBR - decode a vbr encoding whose top bit is set.
 LLVM_ATTRIBUTE_ALWAYS_INLINE static uint64_t
 GetVBR(uint64_t Val, const uint8_t *MatcherTable, size_t &Idx) {
@@ -3289,12 +3167,6 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
     return;
   case ISD::MEMBARRIER:
     Select_MEMBARRIER(NodeToMatch);
-    return;
-  case ISD::STACKMAP:
-    Select_STACKMAP(NodeToMatch);
-    return;
-  case ISD::PATCHPOINT:
-    Select_PATCHPOINT(NodeToMatch);
     return;
   case ISD::JUMP_TABLE_DEBUG_INFO:
     Select_JUMP_TABLE_DEBUG_INFO(NodeToMatch);

@@ -73,7 +73,6 @@
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/User.h"
@@ -320,7 +319,6 @@ private:
       bool HasPromoted, TypePromotionTransaction &TPT,
       SmallVectorImpl<Instruction *> &SpeculativelyMovedExts);
   bool splitBranchCondition(Function &F);
-  bool simplifyOffsetableRelocate(GCStatepointInst &I);
 
   bool tryToSinkFreeOperands(Instruction *I);
   bool replaceMathCmpWithIntrinsic(BinaryOperator *BO, Value *Arg0, Value *Arg1,
@@ -605,16 +603,6 @@ bool CodeGenPrepare::_run(Function &F) {
       MadeChange |= eliminateFallThrough(F);
 
     EverMadeChange |= MadeChange;
-  }
-
-  if (Opts.cgp_gc_opts) {
-    SmallVector<GCStatepointInst *, 2> Statepoints;
-    for (BasicBlock &BB : F)
-      for (Instruction &I : BB)
-        if (auto *SP = dyn_cast<GCStatepointInst>(&I))
-          Statepoints.push_back(SP);
-    for (auto &I : Statepoints)
-      EverMadeChange |= simplifyOffsetableRelocate(*I);
   }
 
   // Do this last to clean up use-before-def scenarios introduced by other
@@ -1051,167 +1039,6 @@ bool CodeGenPrepare::eliminateMostlyEmptyBlock(BasicBlock *BB) {
 
   LLVM_DEBUG(dbgs() << "AFTER:\n" << *DestBB << "\n\n\n");
   return true;
-}
-
-// Computes a map of base pointer relocation instructions to corresponding
-// derived pointer relocation instructions given a vector of all relocate calls
-static void computeBaseDerivedRelocateMap(
-    const SmallVectorImpl<GCRelocateInst *> &AllRelocateCalls,
-    MapVector<GCRelocateInst *, SmallVector<GCRelocateInst *, 0>>
-        &RelocateInstMap) {
-  // Collect information in two maps: one primarily for locating the base object
-  // while filling the second map; the second map is the final structure holding
-  // a mapping between Base and corresponding Derived relocate calls
-  MapVector<std::pair<unsigned, unsigned>, GCRelocateInst *> RelocateIdxMap;
-  for (auto *ThisRelocate : AllRelocateCalls) {
-    auto K = std::make_pair(ThisRelocate->getBasePtrIndex(),
-                            ThisRelocate->getDerivedPtrIndex());
-    RelocateIdxMap.insert(std::make_pair(K, ThisRelocate));
-  }
-  for (auto &Item : RelocateIdxMap) {
-    std::pair<unsigned, unsigned> Key = Item.first;
-    if (Key.first == Key.second)
-      // Base relocation: nothing to insert
-      continue;
-
-    GCRelocateInst *I = Item.second;
-    auto BaseKey = std::make_pair(Key.first, Key.first);
-
-    // We're iterating over RelocateIdxMap so we cannot modify it.
-    auto MaybeBase = RelocateIdxMap.find(BaseKey);
-    if (MaybeBase == RelocateIdxMap.end())
-      // TODO: We might want to insert a new base object relocate and gep off
-      // that, if there are enough derived object relocates.
-      continue;
-
-    RelocateInstMap[MaybeBase->second].push_back(I);
-  }
-}
-
-// Accepts a GEP and extracts the operands into a vector provided they're all
-// small integer constants
-static bool getGEPSmallConstantIntOffsetV(GetElementPtrInst *GEP,
-                                          SmallVectorImpl<Value *> &OffsetV) {
-  for (unsigned i = 1; i < GEP->getNumOperands(); i++) {
-    // Only accept small constant integer operands
-    auto *Op = dyn_cast<ConstantInt>(GEP->getOperand(i));
-    if (!Op || Op->getZExtValue() > 20)
-      return false;
-  }
-
-  for (unsigned i = 1; i < GEP->getNumOperands(); i++)
-    OffsetV.push_back(GEP->getOperand(i));
-  return true;
-}
-
-// Takes a RelocatedBase (base pointer relocation instruction) and Targets to
-// replace, computes a replacement, and affects it.
-static bool
-simplifyRelocatesOffABase(GCRelocateInst *RelocatedBase,
-                          const SmallVectorImpl<GCRelocateInst *> &Targets) {
-  bool MadeChange = false;
-  // We must ensure the relocation of derived pointer is defined after
-  // relocation of base pointer. If we find a relocation corresponding to base
-  // defined earlier than relocation of base then we move relocation of base
-  // right before found relocation. We consider only relocation in the same
-  // basic block as relocation of base. Relocations from other basic block will
-  // be skipped by optimization and we do not care about them.
-  for (auto R = RelocatedBase->getParent()->getFirstInsertionPt();
-       &*R != RelocatedBase; ++R)
-    if (auto *RI = dyn_cast<GCRelocateInst>(R))
-      if (RI->getStatepoint() == RelocatedBase->getStatepoint())
-        if (RI->getBasePtrIndex() == RelocatedBase->getBasePtrIndex()) {
-          RelocatedBase->moveBefore(RI->getIterator());
-          MadeChange = true;
-          break;
-        }
-
-  for (GCRelocateInst *ToReplace : Targets) {
-    assert(ToReplace->getBasePtrIndex() == RelocatedBase->getBasePtrIndex() &&
-           "Not relocating a derived object of the original base object");
-    if (ToReplace->getBasePtrIndex() == ToReplace->getDerivedPtrIndex()) {
-      // A duplicate relocate call. TODO: coalesce duplicates.
-      continue;
-    }
-
-    if (RelocatedBase->getParent() != ToReplace->getParent()) {
-      // Base and derived relocates are in different basic blocks.
-      // In this case transform is only valid when base dominates derived
-      // relocate. However it would be too expensive to check dominance
-      // for each such relocate, so we skip the whole transformation.
-      continue;
-    }
-
-    Value *Base = ToReplace->getBasePtr();
-    auto *Derived = dyn_cast<GetElementPtrInst>(ToReplace->getDerivedPtr());
-    if (!Derived || Derived->getPointerOperand() != Base)
-      continue;
-
-    SmallVector<Value *, 2> OffsetV;
-    if (!getGEPSmallConstantIntOffsetV(Derived, OffsetV))
-      continue;
-
-    // Create a Builder and replace the target callsite with a gep
-    assert(RelocatedBase->getNextNode() &&
-           "Should always have one since it's not a terminator");
-
-    // Insert after RelocatedBase
-    IRBuilder<> Builder(RelocatedBase->getNextNode());
-    Builder.SetCurrentDebugLocation(ToReplace->getDebugLoc());
-
-    Value *Replacement = Builder.CreateGEP(Derived->getSourceElementType(),
-                                           RelocatedBase, ArrayRef(OffsetV));
-    Replacement->takeName(ToReplace);
-    ToReplace->replaceAllUsesWith(Replacement);
-    ToReplace->eraseFromParent();
-
-    MadeChange = true;
-  }
-  return MadeChange;
-}
-
-// Turns this:
-//
-// %base = ...
-// %ptr = gep %base + 15
-// %tok = statepoint (%fun, i32 0, i32 0, i32 0, %base, %ptr)
-// %base' = relocate(%tok, i32 4, i32 4)
-// %ptr' = relocate(%tok, i32 4, i32 5)
-// %val = load %ptr'
-//
-// into this:
-//
-// %base = ...
-// %ptr = gep %base + 15
-// %tok = statepoint (%fun, i32 0, i32 0, i32 0, %base, %ptr)
-// %base' = gc.relocate(%tok, i32 4, i32 4)
-// %ptr' = gep %base' + 15
-// %val = load %ptr'
-bool CodeGenPrepare::simplifyOffsetableRelocate(GCStatepointInst &I) {
-  bool MadeChange = false;
-  SmallVector<GCRelocateInst *, 2> AllRelocateCalls;
-  for (auto *U : I.users())
-    if (GCRelocateInst *Relocate = dyn_cast<GCRelocateInst>(U))
-      // Collect all the relocate calls associated with a statepoint
-      AllRelocateCalls.push_back(Relocate);
-
-  // We need at least one base pointer relocation + one derived pointer
-  // relocation to mangle
-  if (AllRelocateCalls.size() < 2)
-    return false;
-
-  // RelocateInstMap is a mapping from the base relocate instruction to the
-  // corresponding derived relocate instructions
-  MapVector<GCRelocateInst *, SmallVector<GCRelocateInst *, 0>> RelocateInstMap;
-  computeBaseDerivedRelocateMap(AllRelocateCalls, RelocateInstMap);
-  if (RelocateInstMap.empty())
-    return false;
-
-  for (auto &Item : RelocateInstMap)
-    // Item.first is the RelocatedBase to offset against
-    // Item.second is the vector of Targets to replace
-    MadeChange = simplifyRelocatesOffABase(Item.first, Item.second);
-  return MadeChange;
 }
 
 /// Sink the specified cast instruction into its user blocks.

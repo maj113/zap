@@ -21,7 +21,6 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -193,8 +192,6 @@ void InstrEmitter::CreateVirtualRegisters(SDNode *Node,
   bool HasVRegVariadicDefs = !MF->getTarget().usesPhysRegsForValues() &&
                              II.isVariadic() && II.variadicOpsAreDefs();
   unsigned NumVRegs = HasVRegVariadicDefs ? NumResults : II.getNumDefs();
-  if (Node->getMachineOpcode() == TargetOpcode::STATEPOINT)
-    NumVRegs = NumResults;
   for (unsigned i = 0; i < NumVRegs; ++i) {
     // If the specific node value is only used by a CopyToReg and the dest reg
     // is a vreg in the same register class, use the CopyToReg'd destination
@@ -981,22 +978,6 @@ EmitMachineNode(SDNode *Node, bool IsClone, bool IsCloned,
   const MCInstrDesc &II = TII->get(Opc);
   unsigned NumResults = CountResults(Node);
   unsigned NumDefs = II.getNumDefs();
-  const MCPhysReg *ScratchRegs = nullptr;
-
-  // Handle STACKMAP and PATCHPOINT specially and then use the generic code.
-  if (Opc == TargetOpcode::STACKMAP || Opc == TargetOpcode::PATCHPOINT) {
-    // Stackmaps do not have arguments and do not preserve their calling
-    // convention. However, to simplify runtime support, they clobber the same
-    // scratch registers as AnyRegCC.
-    unsigned CC = CallingConv::AnyReg;
-    if (Opc == TargetOpcode::PATCHPOINT) {
-      CC = Node->getConstantOperandVal(PatchPointOpers::CCPos);
-      NumDefs = NumResults;
-    }
-    ScratchRegs = TLI->getScratchRegisters((CallingConv::ID) CC);
-  } else if (Opc == TargetOpcode::STATEPOINT) {
-    NumDefs = NumResults;
-  }
 
   unsigned NumImpUses = 0;
   unsigned NodeOperands =
@@ -1084,12 +1065,6 @@ EmitMachineNode(SDNode *Node, bool IsClone, bool IsCloned,
     AddOperand(MIB, Node->getOperand(i), i-NumSkip+NumDefs, &II,
                VRBaseMap, /*IsDebug=*/false, IsClone, IsCloned);
 
-  // Add scratch registers as implicit def and early clobber
-  if (ScratchRegs)
-    for (unsigned i = 0; ScratchRegs[i]; ++i)
-      MIB.addReg(ScratchRegs[i], RegState::ImplicitDefine |
-                                 RegState::EarlyClobber);
-
   // Set the memory reference descriptions of this instruction now that it is
   // part of the function.
   MIB.setMemRefs(cast<MachineSDNode>(Node)->memoperands());
@@ -1166,22 +1141,6 @@ EmitMachineNode(SDNode *Node, bool IsClone, bool IsCloned,
   // Finally mark unused registers as dead.
   if (!UsedRegs.empty() || !II.implicit_defs().empty() || II.hasOptionalDef())
     MIB->setPhysRegsDeadExcept(UsedRegs, *TRI);
-
-  // STATEPOINT is too 'dynamic' to have meaningful machine description.
-  // We have to manually tie operands.
-  if (Opc == TargetOpcode::STATEPOINT && NumDefs > 0) {
-    assert(!HasPhysRegOuts && "STATEPOINT mishandled");
-    MachineInstr *MI = MIB;
-    unsigned Def = 0;
-    int First = StatepointOpers(MI).getFirstGCPtrIdx();
-    assert(First > 0 && "Statepoint has Defs but no GC ptr list");
-    unsigned Use = (unsigned)First;
-    while (Def < NumDefs) {
-      if (MI->getOperand(Use).isReg())
-        MI->tieOperands(Def++, Use);
-      Use = StackMaps::getNextMetaArgIdx(MI, Use);
-    }
-  }
 
   unsigned Op = Node->getNumOperands();
   if (Op != 0 && Node->getOperand(Op - 1)->getOpcode() ==

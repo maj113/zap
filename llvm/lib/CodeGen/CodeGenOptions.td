@@ -43,8 +43,6 @@ defm : BoolField<"cgp-force-split-store", "false",
   "Force store splitting no matter what the target query says">;
 defm : ValueField<"cgp-freq-ratio-to-skip-merge", "uint64_t", "2",
   "Skip merging empty blocks if (frequency of empty block) / (frequency of destination block) is greater than this ratio">;
-defm : BoolField<"cgp-gc-opts", "true",
-  "Enable GC optimizations in CodeGenPrepare">;
 defm : ValueField<"cgp-huge-func", "unsigned", "10000",
   "Least BB number of huge function">;
 defm : BoolField<"cgp-icmp-eq2icmp-st", "false",

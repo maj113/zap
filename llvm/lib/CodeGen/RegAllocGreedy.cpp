@@ -13,7 +13,6 @@
 
 #include "RegAllocGreedy.h"
 #include "AllocationOrder.h"
-#include "InlineSpiller.h"
 #include "InterferenceCache.h"
 #include "RegAllocBase.h"
 #include "SplitKit.h"
@@ -2385,9 +2384,6 @@ BlockFrequency RAGreedy::calcRematCost(const LiveInterval &VirtReg,
     if (!UseMI.readsVirtualRegister(VirtReg.reg()))
       continue;
 
-    if (!canGuaranteeAssignmentAfterRemat(VirtReg.reg(), UseMI))
-      return BlockFrequency::max();
-
     SlotIndex UseIdx = LIS->getInstructionIndex(UseMI).getRegSlot(true);
     if (!VirtRegAuxInfo::allUsesAvailableAt(DefMI, UseIdx, *LIS, *MRI, *TII))
       return BlockFrequency::max();
@@ -2840,9 +2836,6 @@ void RAGreedy::RAGreedyStats::report(MachineOptimizationRemarkMissed &R) {
     R << NV("TotalFoldedReloadsCost", FoldedReloadsCost)
       << " total folded reloads cost ";
   }
-  if (ZeroCostFoldedReloads)
-    R << NV("NumZeroCostFoldedReloads", ZeroCostFoldedReloads)
-      << " zero cost folded reloads ";
   if (Copies) {
     R << NV("NumVRCopies", Copies) << " virtual registers copies ";
     R << NV("TotalCopiesCost", CopiesCost) << " total copies cost ";
@@ -2857,11 +2850,6 @@ RAGreedy::RAGreedyStats RAGreedy::computeStats(MachineBasicBlock &MBB) {
   auto isSpillSlotAccess = [&MFI](const MachineMemOperand *A) {
     return MFI.isSpillSlotObjectIndex(cast<FixedStackPseudoSourceValue>(
         A->getPseudoValue())->getFrameIndex());
-  };
-  auto isPatchpointInstr = [](const MachineInstr &MI) {
-    return MI.getOpcode() == TargetOpcode::PATCHPOINT ||
-           MI.getOpcode() == TargetOpcode::STACKMAP ||
-           MI.getOpcode() == TargetOpcode::STATEPOINT;
   };
   for (MachineInstr &MI : MBB) {
     auto DestSrc = TII->isCopyInstr(MI);
@@ -2899,29 +2887,7 @@ RAGreedy::RAGreedyStats RAGreedy::computeStats(MachineBasicBlock &MBB) {
     }
     if (TII->hasLoadFromStackSlot(MI, Accesses) &&
         llvm::any_of(Accesses, isSpillSlotAccess)) {
-      if (!isPatchpointInstr(MI)) {
-        Stats.FoldedReloads += Accesses.size();
-        continue;
-      }
-      // For statepoint there may be folded and zero cost folded stack reloads.
-      std::pair<unsigned, unsigned> NonZeroCostRange =
-          TII->getPatchpointUnfoldableRange(MI);
-      SmallSet<unsigned, 16> FoldedReloads;
-      SmallSet<unsigned, 16> ZeroCostFoldedReloads;
-      for (unsigned Idx = 0, E = MI.getNumOperands(); Idx < E; ++Idx) {
-        MachineOperand &MO = MI.getOperand(Idx);
-        if (!MO.isFI() || !MFI.isSpillSlotObjectIndex(MO.getIndex()))
-          continue;
-        if (Idx >= NonZeroCostRange.first && Idx < NonZeroCostRange.second)
-          FoldedReloads.insert(MO.getIndex());
-        else
-          ZeroCostFoldedReloads.insert(MO.getIndex());
-      }
-      // If stack slot is used in folded reload it is not zero cost then.
-      for (unsigned Slot : FoldedReloads)
-        ZeroCostFoldedReloads.erase(Slot);
-      Stats.FoldedReloads += FoldedReloads.size();
-      Stats.ZeroCostFoldedReloads += ZeroCostFoldedReloads.size();
+      Stats.FoldedReloads += Accesses.size();
       continue;
     }
     Accesses.clear();

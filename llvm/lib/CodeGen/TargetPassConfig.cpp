@@ -411,11 +411,6 @@ void TargetPassConfig::addIRPasses() {
     }
   }
 
-  // Run GC lowering passes for builtin collectors
-  // TODO: add a pass insertion point here
-  addPass(&GCLoweringID);
-  addPass(&ShadowStackGCLoweringID);
-
   // For MachO, lower @llvm.global_dtors into @llvm.global_ctors with
   // __cxa_atexit() calls to avoid emitting the deprecated __mod_term_func.
   if (TM->getTargetTriple().isOSBinFormatMachO() &&
@@ -624,8 +619,6 @@ void TargetPassConfig::addMachinePasses() {
 
   addPass(&RemoveRedundantDebugValuesID);
 
-  addPass(&FixupStatepointCallerSavedID);
-
   // Insert prolog/epilog code.  Eliminate abstract frame index references...
   if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(&PostRAMachineSinkingID);
@@ -658,9 +651,6 @@ void TargetPassConfig::addMachinePasses() {
       addPass(&PostRASchedulerID);
   }
 
-  // GC
-  addGCPasses();
-
   // Basic block placement.
   if (getOptLevel() != CodeGenOptLevel::None)
     addBlockPlacement();
@@ -683,7 +673,6 @@ void TargetPassConfig::addMachinePasses() {
   addPass(&FuncletLayoutID);
 
   addPass(&RemoveLoadsIntoFakeUsesID);
-  addPass(&StackMapLivenessID);
   addPass(&LiveDebugValuesID);
 
   const RunOutliner EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
@@ -960,12 +949,6 @@ void TargetPassConfig::addMachineLateOptimization() {
 
   // Copy propagation.
   addPass(&MachineCopyPropagationID);
-}
-
-/// Add standard GC passes.
-bool TargetPassConfig::addGCPasses() {
-  addPass(&GCMachineCodeAnalysisID);
-  return true;
 }
 
 /// Add standard basic block placement passes.

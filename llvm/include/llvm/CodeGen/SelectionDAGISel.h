@@ -36,7 +36,6 @@ class TargetLibraryInfo;
 class TargetTransformInfo;
 class FunctionLoweringInfo;
 class SwiftErrorValueTracking;
-class GCFunctionInfo;
 class ScheduleDAGSDNodes;
 
 /// SelectionDAGISel - This is the common base class used for SelectionDAG-based
@@ -55,7 +54,6 @@ public:
   std::unique_ptr<SelectionDAGBuilder> SDB;
   mutable std::optional<BatchAAResults> BatchAA;
   AssumptionCache *AC = nullptr;
-  GCFunctionInfo *GFI = nullptr;
   SSPLayoutInfo *SP = nullptr;
   const TargetTransformInfo *TTI = nullptr;
   CodeGenOptLevel OptLevel;
@@ -511,11 +509,6 @@ private:
   void Select_CONVERGENCECTRL_ANCHOR(SDNode *N);
   void Select_CONVERGENCECTRL_ENTRY(SDNode *N);
   void Select_CONVERGENCECTRL_LOOP(SDNode *N);
-
-  void pushStackMapLiveVariable(SmallVectorImpl<SDValue> &Ops, SDValue Operand,
-                                SDLoc DL);
-  void Select_STACKMAP(SDNode *N);
-  void Select_PATCHPOINT(SDNode *N);
 
   void Select_JUMP_TABLE_DEBUG_INFO(SDNode *N);
 

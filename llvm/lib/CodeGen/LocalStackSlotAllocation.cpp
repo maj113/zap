@@ -315,11 +315,9 @@ bool LocalStackSlotImpl::insertFrameReferenceRegisters(MachineFunction &Fn) {
 
   for (MachineBasicBlock &BB : Fn) {
     for (MachineInstr &MI : BB) {
-      // Debug value, stackmap and patchpoint instructions can't be out of
-      // range, so they don't need any updates.
-      if (MI.isDebugInstr() || MI.getOpcode() == TargetOpcode::STATEPOINT ||
-          MI.getOpcode() == TargetOpcode::STACKMAP ||
-          MI.getOpcode() == TargetOpcode::PATCHPOINT)
+      // Debug value instructions can't be out of range, so they don't need
+      // any updates.
+      if (MI.isDebugInstr())
         continue;
 
       // For now, allocate the base register(s) within the basic block

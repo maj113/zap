@@ -120,13 +120,6 @@ InsertPointAnalysis::computeLastInsertPoint(const LiveInterval &CurLI,
   if (!VNI)
     return LIP.first;
 
-  // The def of statepoint instruction is a gc relocation and it should be alive
-  // in landing pad. So we cannot split interval after statepoint instruction.
-  if (SlotIndex::isSameInstr(VNI->def, LIP.second))
-    if (auto *I = LIS.getInstructionFromIndex(LIP.second))
-      if (I->getOpcode() == TargetOpcode::STATEPOINT)
-        return LIP.second;
-
   // If the value leaving MBB was defined after the call in MBB, it can't
   // really be live-in to the landing pad.  This can happen if the landing pad
   // has a PHI, and this register is undef on the exceptional edge.

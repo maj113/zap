@@ -19,7 +19,6 @@
 
 #include "LegalizeTypes.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/DiagnosticInfo.h"
@@ -371,9 +370,6 @@ void DAGTypeLegalizer::PromoteIntegerResult(SDNode *N, unsigned ResNo) {
     Res = PromoteIntRes_XRINT(N);
     break;
 
-  case ISD::PATCHPOINT:
-    Res = PromoteIntRes_PATCHPOINT(N);
-    break;
   case ISD::READ_REGISTER:
     Res = PromoteIntRes_READ_REGISTER(N);
     break;
@@ -2123,12 +2119,6 @@ bool DAGTypeLegalizer::PromoteIntegerOperand(SDNode *N, unsigned OpNo) {
     break;
 
   case ISD::SET_ROUNDING: Res = PromoteIntOp_SET_ROUNDING(N); break;
-  case ISD::STACKMAP:
-    Res = PromoteIntOp_STACKMAP(N, OpNo);
-    break;
-  case ISD::PATCHPOINT:
-    Res = PromoteIntOp_PATCHPOINT(N, OpNo);
-    break;
   case ISD::WRITE_REGISTER:
     Res = PromoteIntOp_WRITE_REGISTER(N, OpNo);
     break;
@@ -2967,20 +2957,6 @@ SDValue DAGTypeLegalizer::PromoteIntOp_VP_REDUCE(SDNode *N, unsigned OpNo) {
 SDValue DAGTypeLegalizer::PromoteIntOp_SET_ROUNDING(SDNode *N) {
   SDValue Op = ZExtPromotedInteger(N->getOperand(1));
   return SDValue(DAG.UpdateNodeOperands(N, N->getOperand(0), Op), 0);
-}
-
-SDValue DAGTypeLegalizer::PromoteIntOp_STACKMAP(SDNode *N, unsigned OpNo) {
-  assert(OpNo > 1); // Because the first two arguments are guaranteed legal.
-  SmallVector<SDValue> NewOps(N->ops());
-  NewOps[OpNo] = GetPromotedInteger(NewOps[OpNo]);
-  return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
-}
-
-SDValue DAGTypeLegalizer::PromoteIntOp_PATCHPOINT(SDNode *N, unsigned OpNo) {
-  assert(OpNo >= 7);
-  SmallVector<SDValue> NewOps(N->ops());
-  NewOps[OpNo] = GetPromotedInteger(NewOps[OpNo]);
-  return SDValue(DAG.UpdateNodeOperands(N, NewOps), 0);
 }
 
 SDValue DAGTypeLegalizer::PromoteIntOp_WRITE_REGISTER(SDNode *N,
@@ -5793,12 +5769,6 @@ bool DAGTypeLegalizer::ExpandIntegerOperand(SDNode *N, unsigned OpNo) {
   case ISD::UCMP:              Res = ExpandIntOp_CMP(N); break;
 
   case ISD::ATOMIC_STORE:      Res = ExpandIntOp_ATOMIC_STORE(N); break;
-  case ISD::STACKMAP:
-    Res = ExpandIntOp_STACKMAP(N, OpNo);
-    break;
-  case ISD::PATCHPOINT:
-    Res = ExpandIntOp_PATCHPOINT(N, OpNo);
-    break;
   case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
   case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
     Res = ExpandIntOp_VP_STRIDED(N, OpNo);
@@ -6614,24 +6584,6 @@ SDValue DAGTypeLegalizer::PromoteIntRes_VP_REDUCE(SDNode *N) {
                      N->getOperand(1), N->getOperand(2), N->getOperand(3));
 }
 
-SDValue DAGTypeLegalizer::PromoteIntRes_PATCHPOINT(SDNode *N) {
-  EVT NVT = TLI.getTypeToTransformTo(*DAG.getContext(), N->getValueType(0));
-  SDLoc dl(N);
-
-  assert(N->getNumValues() == 3 && "Expected 3 values for PATCHPOINT");
-  SDVTList VTList = DAG.getVTList({NVT, MVT::Other, MVT::Glue});
-
-  SmallVector<SDValue> Ops(N->ops());
-  SDValue Res = DAG.getNode(ISD::PATCHPOINT, dl, VTList, Ops);
-
-  // Replace chain and glue uses with the new patchpoint.
-  SDValue From[] = {SDValue(N, 1), SDValue(N, 2)};
-  SDValue To[] = {Res.getValue(1), Res.getValue(2)};
-  DAG.ReplaceAllUsesOfValuesWith(From, To, 2);
-
-  return Res.getValue(0);
-}
-
 SDValue DAGTypeLegalizer::PromoteIntRes_READ_REGISTER(SDNode *N) {
   const Function &Fn = DAG.getMachineFunction().getFunction();
   Fn.getContext().diagnose(DiagnosticInfoLegalizationFailure(
@@ -6733,82 +6685,4 @@ SDValue DAGTypeLegalizer::PromoteIntOp_CONCAT_VECTORS(SDNode *N) {
   for (const SDValue &Op : N->ops())
     DAG.ExtractVectorElements(GetPromotedInteger(Op), NewOps);
   return DAG.getBuildVector(ResVT, dl, NewOps);
-}
-
-SDValue DAGTypeLegalizer::ExpandIntOp_STACKMAP(SDNode *N, unsigned OpNo) {
-  assert(OpNo > 1);
-  SDValue Op = N->getOperand(OpNo);
-
-  // FIXME: Non-constant operands are not yet handled:
-  //  - https://github.com/llvm/llvm-project/issues/26431
-  //  - https://github.com/llvm/llvm-project/issues/55957
-  ConstantSDNode *CN = dyn_cast<ConstantSDNode>(Op);
-  if (!CN)
-    return SDValue();
-
-  // Copy operands before the one being expanded.
-  SmallVector<SDValue> NewOps;
-  for (unsigned I = 0; I < OpNo; I++)
-    NewOps.push_back(N->getOperand(I));
-
-  EVT Ty = Op.getValueType();
-  SDLoc DL = SDLoc(N);
-  if (CN->getConstantIntValue()->getValue().getActiveBits() < 64) {
-    NewOps.push_back(
-        DAG.getTargetConstant(StackMaps::ConstantOp, DL, MVT::i64));
-    NewOps.push_back(DAG.getTargetConstant(CN->getZExtValue(), DL, Ty));
-  } else {
-    // FIXME: https://github.com/llvm/llvm-project/issues/55609
-    return SDValue();
-  }
-
-  // Copy remaining operands.
-  for (unsigned I = OpNo + 1; I < N->getNumOperands(); I++)
-    NewOps.push_back(N->getOperand(I));
-
-  SDValue NewNode = DAG.getNode(N->getOpcode(), DL, N->getVTList(), NewOps);
-
-  for (unsigned ResNum = 0; ResNum < N->getNumValues(); ResNum++)
-    ReplaceValueWith(SDValue(N, ResNum), NewNode.getValue(ResNum));
-
-  return SDValue(); // Signal that we have replaced the node already.
-}
-
-SDValue DAGTypeLegalizer::ExpandIntOp_PATCHPOINT(SDNode *N, unsigned OpNo) {
-  assert(OpNo >= 7);
-  SDValue Op = N->getOperand(OpNo);
-
-  // FIXME: Non-constant operands are not yet handled:
-  //  - https://github.com/llvm/llvm-project/issues/26431
-  //  - https://github.com/llvm/llvm-project/issues/55957
-  ConstantSDNode *CN = dyn_cast<ConstantSDNode>(Op);
-  if (!CN)
-    return SDValue();
-
-  // Copy operands before the one being expanded.
-  SmallVector<SDValue> NewOps;
-  for (unsigned I = 0; I < OpNo; I++)
-    NewOps.push_back(N->getOperand(I));
-
-  EVT Ty = Op.getValueType();
-  SDLoc DL = SDLoc(N);
-  if (CN->getConstantIntValue()->getValue().getActiveBits() < 64) {
-    NewOps.push_back(
-        DAG.getTargetConstant(StackMaps::ConstantOp, DL, MVT::i64));
-    NewOps.push_back(DAG.getTargetConstant(CN->getZExtValue(), DL, Ty));
-  } else {
-    // FIXME: https://github.com/llvm/llvm-project/issues/55609
-    return SDValue();
-  }
-
-  // Copy remaining operands.
-  for (unsigned I = OpNo + 1; I < N->getNumOperands(); I++)
-    NewOps.push_back(N->getOperand(I));
-
-  SDValue NewNode = DAG.getNode(N->getOpcode(), DL, N->getVTList(), NewOps);
-
-  for (unsigned ResNum = 0; ResNum < N->getNumValues(); ResNum++)
-    ReplaceValueWith(SDValue(N, ResNum), NewNode.getValue(ResNum));
-
-  return SDValue(); // Signal that we have replaced the node already.
 }
