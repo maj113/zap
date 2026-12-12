@@ -33,9 +33,6 @@ namespace object {
 
 const char ArchiveMagic[] = "!<arch>\n";
 const char ThinArchiveMagic[] = "!<thin>\n";
-const char BigArchiveMagic[] = "<bigaf>\n";
-const char ZOSArchiveMagic[] =
-    "\x5A\x4C\x81\x99\x83\x88\x6E\x15"; // "!<arch>\n" in EBCDIC
 
 class Archive;
 
@@ -119,83 +116,6 @@ public:
   Expected<uint64_t> getSize() const override;
   Expected<const char *> getNextChildLoc() const override;
   Expected<bool> isThin() const override;
-};
-
-// File Member Header
-struct BigArMemHdrType {
-  char Size[20];       // File member size in decimal
-  char NextOffset[20]; // Next member offset in decimal
-  char PrevOffset[20]; // Previous member offset in decimal
-  char LastModified[12];
-  char UID[12];
-  char GID[12];
-  char AccessMode[12];
-  char NameLen[4]; // File member name length in decimal
-  union {
-    char Name[2]; // Start of member name
-    char Terminator[2];
-  };
-};
-
-// Define file member header of AIX big archive.
-class LLVM_ABI BigArchiveMemberHeader
-    : public CommonArchiveMemberHeader<BigArMemHdrType> {
-
-public:
-  BigArchiveMemberHeader(Archive const *Parent, const char *RawHeaderPtr,
-                         uint64_t Size, Error *Err);
-  std::unique_ptr<AbstractArchiveMemberHeader> clone() const override {
-    return std::make_unique<BigArchiveMemberHeader>(*this);
-  }
-
-  Expected<StringRef> getRawName() const override;
-  Expected<uint64_t> getRawNameSize() const;
-
-  Expected<StringRef> getName(uint64_t Size) const override;
-  Expected<uint64_t> getSize() const override;
-  Expected<const char *> getNextChildLoc() const override;
-  Expected<uint64_t> getNextOffset() const;
-  Expected<bool> isThin() const override { return false; }
-};
-
-// Define file member header of z/OS archive.
-// The fixed part of the member header (in EBCDIC) is:
-// struct ar_hdr {
-//   char ar_name[16]; /* space-padded member name */
-//   char ar_date[12]; /* date (decimal) */
-//   char ar_uid[6];   /* user id (decimal) */
-//   char ar_gid[6];   /* group id (decimal) */
-//   char ar_mode[8];  /* access mode (octal) */
-//   char ar_size[10]; /* length in bytes (decimal) */
-//   char ar_fmag[2];  /* contains backtick (X'79'), followed by new line
-//   (X'15') */
-// };
-class LLVM_ABI ZOSArchiveMemberHeader : public ArchiveMemberHeader {
-public:
-  ZOSArchiveMemberHeader(Archive const *Parent, const char *RawHeaderPtr,
-                         uint64_t Size, Error *Err);
-  std::unique_ptr<AbstractArchiveMemberHeader> clone() const override {
-    return std::make_unique<ZOSArchiveMemberHeader>(*this);
-  }
-
-  // Converted EBCDIC to ASCII header string fields.
-  std::string RawMemberName;
-  std::string MemberName;
-  std::string LastModified;
-  std::string UID;
-  std::string GID;
-  std::string AccessMode;
-
-  void setMemberHeaderStrings(Error *Err, uint64_t Size);
-
-  Expected<StringRef> getRawName() const override;
-  Expected<StringRef> getName(uint64_t Size) const override;
-  StringRef getRawAccessMode() const override;
-  StringRef getRawLastModified() const override;
-  StringRef getRawUID() const override;
-  StringRef getRawGID() const override;
-  Expected<uint64_t> getSize() const override;
-  Expected<bool> isThin() const override { return false; }
 };
 
 class LLVM_ABI Archive : public Binary {
@@ -348,18 +268,6 @@ public:
     LLVM_ABI Expected<Child> getMember() const;
     LLVM_ABI Symbol getNext() const;
     LLVM_ABI bool isECSymbol() const;
-
-    /// Archive attribute bit masks for K_ZOS archive symbol table entries.
-    static constexpr uint32_t ZOSAttrWSA = 0x1;
-    static constexpr uint32_t ZOSAttrXPLink = 0x2;
-    static constexpr uint32_t ZOSAttr64Bit = 0x4;
-    static constexpr uint32_t ZOSKnownAttrMask =
-        ZOSAttrWSA | ZOSAttrXPLink | ZOSAttr64Bit;
-
-    /// For K_ZOS archives, returns the 32-bit attribute word stored alongside
-    /// the symbol table entry. The low bits are described by the ZOSAttr*
-    /// constants above. Returns 0 for non-z/OS archives.
-    LLVM_ABI uint32_t getZOSAttributes() const;
   };
 
   class symbol_iterator {
@@ -401,9 +309,7 @@ public:
     K_BSD,
     K_DARWIN,
     K_DARWIN64,
-    K_COFF,
-    K_AIXBIG,
-    K_ZOS
+    K_COFF
   };
 
   Kind kind() const { return (Kind)Format; }
@@ -431,13 +337,13 @@ public:
   // check if a symbol is in the archive
   Expected<std::optional<Child>> findSym(StringRef name) const;
 
-  virtual bool isEmpty() const;
+  bool isEmpty() const;
   bool hasSymbolTable() const;
   StringRef getSymbolTable() const { return SymbolTable; }
   StringRef getStringTable() const { return StringTable; }
   uint32_t getNumberOfSymbols() const;
   uint32_t getNumberOfECSymbols() const;
-  virtual uint64_t getFirstChildOffset() const { return getArchiveMagicLen(); }
+  uint64_t getFirstChildOffset() const { return getArchiveMagicLen(); }
 
   std::vector<std::unique_ptr<MemoryBuffer>> takeThinBuffers() {
     return std::move(ThinBuffers);
@@ -464,49 +370,6 @@ private:
   mutable std::vector<std::unique_ptr<MemoryBuffer>> ThinBuffers;
 };
 
-class BigArchive : public Archive {
-public:
-  /// Fixed-Length Header.
-  struct FixLenHdr {
-    char Magic[sizeof(BigArchiveMagic) - 1]; ///< Big archive magic string.
-    char MemOffset[20];                      ///< Offset to member table.
-    char GlobSymOffset[20];                  ///< Offset to global symbol table.
-    char
-        GlobSym64Offset[20]; ///< Offset global symbol table for 64-bit objects.
-    char FirstChildOffset[20]; ///< Offset to first archive member.
-    char LastChildOffset[20];  ///< Offset to last archive member.
-    char FreeOffset[20];       ///< Offset to first mem on free list.
-  };
-
-  const FixLenHdr *ArFixLenHdr;
-  uint64_t FirstChildOffset = 0;
-  uint64_t LastChildOffset = 0;
-  std::string MergedGlobalSymtabBuf;
-  bool Has32BitGlobalSymtab = false;
-  bool Has64BitGlobalSymtab = false;
-
-public:
-  LLVM_ABI BigArchive(MemoryBufferRef Source, Error &Err);
-  uint64_t getFirstChildOffset() const override { return FirstChildOffset; }
-  uint64_t getLastChildOffset() const { return LastChildOffset; }
-  bool isEmpty() const override { return getFirstChildOffset() == 0; }
-
-  bool has32BitGlobalSymtab() { return Has32BitGlobalSymtab; }
-  bool has64BitGlobalSymtab() { return Has64BitGlobalSymtab; }
-};
-
-class ZOSArchive : public Archive {
-public:
-  // Fixed-Length header.
-  struct FixLenHdr {
-    char Magic[sizeof(ZOSArchiveMagic) - 1]; ///< ZOS archive magic string.
-  };
-
-  LLVM_ABI ZOSArchive(MemoryBufferRef Source, Error &Err);
-
-private:
-  std::string SymbolTableBuf; // __.SYMDEF strings converted to ASCII.
-};
 } // end namespace object
 } // end namespace llvm
 
