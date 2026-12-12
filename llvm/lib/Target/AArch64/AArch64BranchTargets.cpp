@@ -24,11 +24,9 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-branch-targets"
 #define AARCH64_BRANCH_TARGETS_NAME "AArch64 Branch Targets"
 
 namespace {
@@ -97,8 +95,6 @@ bool AArch64BranchTargetsImpl::run(MachineFunction &MF) {
   if (!MF.getInfo<AArch64FunctionInfo>()->branchTargetEnforcement())
     return false;
 
-  LLVM_DEBUG(dbgs() << "********** AArch64 Branch Targets  **********\n"
-                    << "********** Function: " << MF.getName() << '\n');
   const Function &F = MF.getFunction();
 
   Subtarget = &MF.getSubtarget<AArch64Subtarget>();
@@ -204,9 +200,6 @@ bool AArch64BranchTargetsImpl::replaceWithNonBranchTarget(
 
 void AArch64BranchTargetsImpl::addBTI(MachineBasicBlock &MBB, bool CouldCall,
                                       bool CouldJump, bool HasWinCFI) {
-  LLVM_DEBUG(dbgs() << "Adding BTI " << (CouldJump ? "j" : "")
-                    << (CouldCall ? "c" : "") << " to " << MBB.getName()
-                    << "\n");
 
   unsigned HintNum = getBTIHintNum(CouldCall, CouldJump);
   auto MBBI = getFirstExecutableInstr(MBB);

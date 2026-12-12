@@ -93,7 +93,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
 
@@ -226,9 +225,7 @@ bool AArch64SRLTDefineSuperRegsImpl::run(MachineFunction &MF) {
       if (!SuperRegs.size())
         continue;
 
-      LLVM_DEBUG(dbgs() << "Adding implicit-defs to: " << MI);
       for (Register R : SuperRegs) {
-        LLVM_DEBUG(dbgs() << "  " << printReg(R, TRI) << "\n");
         bool IsRenamable = any_of(MI.defs(), [&](const MachineOperand &MO) {
           return MO.isRenamable() && TRI->regsOverlap(MO.getReg(), R);
         });

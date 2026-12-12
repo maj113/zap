@@ -12,11 +12,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-
 #include "X86.h"
 #include "X86InstrInfo.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
@@ -31,10 +29,6 @@
 #include "llvm/IR/Function.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-pad-short-functions"
-
-STATISTIC(NumBBsPadded, "Number of basic blocks padded");
 
 namespace {
   struct VisitedBBInfo {
@@ -144,7 +138,6 @@ X86PadShortFunctionsPass::run(MachineFunction &MF,
 bool X86PadShortFunctionsImpl::runOnMachineFunction(
     MachineFunction &MF, llvm::function_ref<ProfileSummaryInfo *()> GetPSI,
     llvm::function_ref<MachineBlockFrequencyInfo *()> GetMBFI) {
-  LLVM_DEBUG(dbgs() << "Start X86PadShortFunctionPass\n";);
 
   if (MF.getFunction().hasOptSize())
     return false;
@@ -187,11 +180,9 @@ bool X86PadShortFunctionsImpl::runOnMachineFunction(
              "Basic block does not end with RET");
 
       addPadding(MBB, ReturnLoc, Threshold - Cycles);
-      NumBBsPadded++;
       MadeChange = true;
     }
   }
-  LLVM_DEBUG(dbgs() << "End X86PadShortFunctionPass\n";);
   return MadeChange;
 }
 

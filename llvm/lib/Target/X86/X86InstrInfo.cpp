@@ -46,8 +46,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-instr-info"
-
 #define GET_INSTRINFO_CTOR_DTOR
 #include "X86GenInstrInfo.inc"
 
@@ -4361,8 +4359,6 @@ void X86InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     report_fatal_error("Unable to copy EFLAGS physical register!");
   }
 
-  LLVM_DEBUG(dbgs() << "Cannot copy " << RI.getName(SrcReg) << " to "
-                    << RI.getName(DestReg) << '\n');
   report_fatal_error("Cannot emit physreg copy instruction");
 }
 
@@ -7497,10 +7493,6 @@ static void updateOperandRegConstraints(MachineFunction &MF,
     auto *NewRC =
         MRI.constrainRegClass(Reg, TII.getRegClass(NewMI.getDesc(), Idx));
     if (!NewRC) {
-      LLVM_DEBUG(
-          dbgs() << "WARNING: Unable to update register constraint for operand "
-                 << Idx << " of instruction:\n";
-          NewMI.dump(); dbgs() << "\n");
     }
   }
 }

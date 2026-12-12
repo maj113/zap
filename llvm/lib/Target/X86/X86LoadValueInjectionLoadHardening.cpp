@@ -43,7 +43,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominanceFrontier.h"
@@ -57,7 +56,6 @@
 #include "llvm/CodeGen/RDFLiveness.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/DOTGraphTraits.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/DynamicLibrary.h"
 #include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
@@ -65,13 +63,6 @@
 using namespace llvm;
 
 #define PASS_KEY "x86-lvi-load"
-#define DEBUG_TYPE PASS_KEY
-
-STATISTIC(NumFences, "Number of LFENCEs inserted for LVI mitigation");
-STATISTIC(NumFunctionsConsidered, "Number of functions analyzed");
-STATISTIC(NumFunctionsMitigated, "Number of functions for which mitigations "
-                                 "were deployed");
-STATISTIC(NumGadgets, "Number of LVI gadgets detected during analysis");
 
 static llvm::sys::DynamicLibrary OptimizeDL;
 typedef int (*OptimizeCutT)(unsigned int *Nodes, unsigned int NodesSize,
@@ -228,8 +219,6 @@ static void writeGadgetGraph(raw_ostream &OS, MachineFunction &MF,
 bool X86LoadValueInjectionLoadHardeningImpl::run(
     MachineFunction &MF, const MachineLoopInfo &MLI,
     const MachineDominatorTree &MDT, const MachineDominanceFrontier &MDF) {
-  LLVM_DEBUG(dbgs() << "***** " << X86LVILHPassName << " : " << MF.getName()
-                    << " *****\n");
   STI = &MF.getSubtarget<X86Subtarget>();
   const X86Options &CLOpts = STI->getCLOpts();
 
@@ -237,12 +226,9 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
   if (!STI->is64Bit())
     report_fatal_error("LVI load hardening is only supported on 64-bit", false);
 
-  ++NumFunctionsConsidered;
   TII = STI->getInstrInfo();
   TRI = STI->getRegisterInfo();
-  LLVM_DEBUG(dbgs() << "Building gadget graph...\n");
   std::unique_ptr<MachineGadgetGraph> Graph = getGadgetGraph(MF, MLI, MDT, MDF);
-  LLVM_DEBUG(dbgs() << "Building gadget graph... Done\n");
   if (Graph == nullptr)
     return false; // didn't find any gadgets
 
@@ -252,7 +238,6 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
   }
 
   if (CLOpts.lvi_load_dot || CLOpts.lvi_load_dot_only) {
-    LLVM_DEBUG(dbgs() << "Emitting gadget graph...\n");
     std::error_code FileError;
     std::string FileName = "lvi.";
     FileName += MF.getName();
@@ -262,7 +247,6 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
       errs() << FileError.message();
     writeGadgetGraph(FileOut, MF, Graph.get());
     FileOut.close();
-    LLVM_DEBUG(dbgs() << "Emitting gadget graph... Done\n");
     if (CLOpts.lvi_load_dot_only)
       return false;
   }
@@ -285,9 +269,6 @@ bool X86LoadValueInjectionLoadHardeningImpl::run(
     FencesInserted = hardenLoadsWithHeuristic(MF, std::move(Graph));
   }
 
-  if (FencesInserted > 0)
-    ++NumFunctionsMitigated;
-  NumFences += FencesInserted;
   return (FencesInserted > 0);
 }
 
@@ -432,7 +413,6 @@ X86LoadValueInjectionLoadHardeningImpl::getGadgetGraph(
     }
   };
 
-  LLVM_DEBUG(dbgs() << "Analyzing def-use chains to find gadgets\n");
   // Analyze function arguments
   NodeAddr<BlockNode *> EntryBlock = DFG.getFunc().Addr->getEntryBlock(DFG);
   for (NodeAddr<PhiNode *> ArgPhi :
@@ -454,11 +434,8 @@ X86LoadValueInjectionLoadHardeningImpl::getGadgetGraph(
       }
     }
   }
-  LLVM_DEBUG(dbgs() << "Found " << FenceCount << " fences\n");
-  LLVM_DEBUG(dbgs() << "Found " << GadgetCount << " gadgets\n");
   if (GadgetCount == 0)
     return nullptr;
-  NumGadgets += GadgetCount;
 
   // Traverse CFG to build the rest of the graph
   SmallPtrSet<MachineBasicBlock *, 8> BlocksVisited;
@@ -500,7 +477,6 @@ X86LoadValueInjectionLoadHardeningImpl::getGadgetGraph(
   GraphIter ArgNode = MaybeAddNode(MachineGadgetGraph::ArgNodeSentinel).first;
   TraverseCFG(&MF.front(), ArgNode, 0);
   std::unique_ptr<MachineGadgetGraph> G{Builder.get(FenceCount, GadgetCount)};
-  LLVM_DEBUG(dbgs() << "Found " << G->nodes_size() << " nodes\n");
   return G;
 }
 
@@ -581,13 +557,10 @@ int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithPlugin(
   int FencesInserted = 0;
 
   do {
-    LLVM_DEBUG(dbgs() << "Eliminating mitigated paths...\n");
     Graph = trimMitigatedEdges(std::move(Graph));
-    LLVM_DEBUG(dbgs() << "Eliminating mitigated paths... Done\n");
     if (Graph->NumGadgets == 0)
       break;
 
-    LLVM_DEBUG(dbgs() << "Cutting edges...\n");
     EdgeSet CutEdges{*Graph};
     auto Nodes = std::make_unique<unsigned int[]>(Graph->nodes_size() +
                                                   1 /* terminator node */);
@@ -607,13 +580,8 @@ int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithPlugin(
     for (int I = 0; I < Graph->edges_size(); ++I)
       if (EdgeCuts[I])
         CutEdges.set(I);
-    LLVM_DEBUG(dbgs() << "Cutting edges... Done\n");
-    LLVM_DEBUG(dbgs() << "Cut " << CutEdges.count() << " edges\n");
 
-    LLVM_DEBUG(dbgs() << "Inserting LFENCEs...\n");
     FencesInserted += insertFences(MF, *Graph, CutEdges);
-    LLVM_DEBUG(dbgs() << "Inserting LFENCEs... Done\n");
-    LLVM_DEBUG(dbgs() << "Inserted " << FencesInserted << " fences\n");
 
     Graph = GraphBuilder::trim(*Graph, NodeSet{*Graph}, CutEdges);
   } while (true);
@@ -626,15 +594,12 @@ int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithHeuristic(
   // If `MF` does not have any fences, then no gadgets would have been
   // mitigated at this point.
   if (Graph->NumFences > 0) {
-    LLVM_DEBUG(dbgs() << "Eliminating mitigated paths...\n");
     Graph = trimMitigatedEdges(std::move(Graph));
-    LLVM_DEBUG(dbgs() << "Eliminating mitigated paths... Done\n");
   }
 
   if (Graph->NumGadgets == 0)
     return 0;
 
-  LLVM_DEBUG(dbgs() << "Cutting edges...\n");
   EdgeSet CutEdges{*Graph};
 
   // Begin by collecting all ingress CFG edges for each node
@@ -676,13 +641,8 @@ int X86LoadValueInjectionLoadHardeningImpl::hardenLoadsWithHeuristic(
         CutEdges.insert(*E);
     }
   }
-  LLVM_DEBUG(dbgs() << "Cutting edges... Done\n");
-  LLVM_DEBUG(dbgs() << "Cut " << CutEdges.count() << " edges\n");
 
-  LLVM_DEBUG(dbgs() << "Inserting LFENCEs...\n");
   int FencesInserted = insertFences(MF, *Graph, CutEdges);
-  LLVM_DEBUG(dbgs() << "Inserting LFENCEs... Done\n");
-  LLVM_DEBUG(dbgs() << "Inserted " << FencesInserted << " fences\n");
 
   return FencesInserted;
 }
@@ -739,9 +699,6 @@ bool X86LoadValueInjectionLoadHardeningImpl::instrUsesRegToAccessMemory(
 
   const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
   if (MemRefBeginIdx < 0) {
-    LLVM_DEBUG(dbgs() << "Warning: unable to obtain memory operand for loading "
-                         "instruction:\n";
-               MI.print(dbgs()); dbgs() << '\n';);
     return false;
   }
 

@@ -1247,16 +1247,6 @@ bool X86RegisterInfo::getRegAllocationHints(
       AddHint(PhysReg);
   }
 
-#define DEBUG_TYPE "tile-hint"
-  LLVM_DEBUG({
-    dbgs() << "Hints for virtual register " << format_hex(VirtReg, 8) << "\n";
-    for (auto Hint : Hints) {
-      dbgs() << "tmm" << Hint << ",";
-    }
-    dbgs() << "\n";
-  });
-#undef DEBUG_TYPE
-
   return true;
 }
 

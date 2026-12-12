@@ -31,8 +31,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "asm-printer"
-
 #define GET_INSTRUCTION_NAME
 #define PRINT_ALIAS_INSTR
 #include "AArch64GenAsmWriter.inc"

@@ -14,7 +14,6 @@
 
 #include "X86.h"
 #include "X86Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -25,13 +24,6 @@
 #include "llvm/IR/Module.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-wineh-unwindv2"
-
-STATISTIC(MeetsUnwindV2Criteria,
-          "Number of functions that meet Unwind v2 criteria");
-STATISTIC(FailsUnwindV2Criteria,
-          "Number of functions that fail Unwind v2 criteria");
 
 namespace {
 
@@ -68,7 +60,6 @@ std::nullopt_t rejectCurrentFunctionInternalError(const MachineFunction &MF,
                              "generated incompatible code in function '" +
                              MF.getName() + "': " + Reason);
 
-  FailsUnwindV2Criteria++;
   return std::nullopt;
 }
 
@@ -385,8 +376,6 @@ bool runX86WinEHUnwindV2(MachineFunction &MF) {
 
   if (FrameInfos.empty())
     return false;
-
-  MeetsUnwindV2Criteria++;
 
   const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
   for (auto &FI : FrameInfos) {

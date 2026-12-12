@@ -264,8 +264,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "frame-info"
-
 int64_t
 AArch64FrameLowering::getArgumentStackToRestore(MachineFunction &MF,
                                                 MachineBasicBlock &MBB) const {
@@ -1717,15 +1715,6 @@ struct RegGroupInfo {
            (Reg2 - AArch64::Z0);
   }
 
-  void dump(const TargetRegisterInfo *TRI) const {
-    dbgs() << "(";
-    interleaveComma(getRegisters(), dbgs(),
-                    [&](Register Reg) { dbgs() << printReg(Reg, TRI); });
-    dbgs() << ") -> fi#(";
-    interleaveComma(getFrameIndexes(), dbgs(),
-                    [&](int FrameIdx) { dbgs() << FrameIdx; });
-    dbgs() << ")\n";
-  }
 };
 
 } // end anonymous namespace
@@ -2213,9 +2202,6 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
       }
     }
 
-    LLVM_DEBUG(dbgs() << "CSR spill: ");
-    LLVM_DEBUG(RGI.dump(TRI));
-
     assert((!isTargetWindows(MF) ||
             !(Reg1 == AArch64::LR && Reg2 == AArch64::FP)) &&
            "Windows unwdinding requires a consecutive (FP,LR) pair");
@@ -2378,9 +2364,6 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
     case RegGroupInfo::VG:
       continue;
     }
-
-    LLVM_DEBUG(dbgs() << "CSR restore: ");
-    LLVM_DEBUG(RGI.dump(TRI));
 
     AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
     unsigned PnReg = AFI->getPredicateRegForFillSpill();
@@ -2567,8 +2550,6 @@ void AArch64FrameLowering::determineStackHazardSlot(
 
   if (HasFPRCSRs || HasFPRStackObjects) {
     int ID = MFI.CreateStackObject(StackHazardSize, Align(16), false);
-    LLVM_DEBUG(dbgs() << "Created Hazard slot at " << ID << " size "
-                      << StackHazardSize << "\n");
     AFI->setStackHazardSlotIndex(ID);
   }
 
@@ -2579,34 +2560,23 @@ void AArch64FrameLowering::determineStackHazardSlot(
     CallingConv::ID CC = MF.getFunction().getCallingConv();
     if (AFI->isSVECC() || CC == CallingConv::AArch64_SVE_VectorCall) {
       AFI->setSplitSVEObjects(true);
-      LLVM_DEBUG(dbgs() << "Using SplitSVEObjects for SVE CC function\n");
       return;
     }
 
     // We only use SplitSVEObjects in non-SVE CC functions if there's a
     // possibility of a stack hazard between PPRs and ZPRs/FPRs.
-    LLVM_DEBUG(dbgs() << "Determining if SplitSVEObjects should be used in "
-                         "non-SVE CC function...\n");
 
     // If another calling convention is explicitly set FPRs can't be promoted to
     // ZPR callee-saves.
     if (!is_contained({CallingConv::C, CallingConv::Fast}, CC)) {
-      LLVM_DEBUG(
-          dbgs()
-          << "Calling convention is not supported with SplitSVEObjects\n");
       return;
     }
 
     if (!HasPPRCSRs && !HasPPRStackObjects) {
-      LLVM_DEBUG(
-          dbgs() << "Not using SplitSVEObjects as no PPRs are on the stack\n");
       return;
     }
 
     if (!HasFPRCSRs && !HasFPRStackObjects) {
-      LLVM_DEBUG(
-          dbgs()
-          << "Not using SplitSVEObjects as no FPRs or ZPRs are on the stack\n");
       return;
     }
 
@@ -2641,7 +2611,6 @@ void AArch64FrameLowering::determineStackHazardSlot(
     SavedRegs |= FPRZRegs;
 
     AFI->setSplitSVEObjects(true);
-    LLVM_DEBUG(dbgs() << "SplitSVEObjects enabled!\n");
   }
 }
 
@@ -2827,13 +2796,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
     SavedRegs.set(AArch64::LR);
   }
 
-  LLVM_DEBUG({
-    dbgs() << "*** determineCalleeSaves\nSaved CSRs:";
-    for (unsigned Reg : SavedRegs.set_bits())
-      dbgs() << ' ' << printReg(MCRegister(Reg), RegInfo);
-    dbgs() << "\n";
-  });
-
   // If any callee-saved registers are used, the frame cannot be eliminated.
   auto [ZPRLocalStackSize, PPRLocalStackSize] =
       determineSVEStackSizes(MF, AssignObjectOffsets::No);
@@ -2870,8 +2832,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   // here.
   if (BigStack) {
     if (!ExtraCSSpill.isValid() && UnspilledCSGPR.isValid()) {
-      LLVM_DEBUG(dbgs() << "Spilling " << printReg(UnspilledCSGPR, RegInfo)
-                        << " to get a scratch register.\n");
       SavedRegs.set(UnspilledCSGPR);
       ExtraCSSpill = UnspilledCSGPR;
 
@@ -2900,8 +2860,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
       Align Alignment = TRI->getSpillAlign(RC);
       int FI = MFI.CreateSpillStackObject(Size, Alignment);
       RS->addScavengingFrameIndex(FI);
-      LLVM_DEBUG(dbgs() << "No available CS registers, allocated fi#" << FI
-                        << " as the emergency spill slot.\n");
     }
   }
 
@@ -2914,8 +2872,6 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
     CSStackSize += 8;
 
   uint64_t AlignedCSStackSize = alignTo(CSStackSize, 16);
-  LLVM_DEBUG(dbgs() << "Estimated stack frame size: "
-                    << EstimatedStackSize + AlignedCSStackSize << " bytes.\n");
 
   assert((!MFI.isCalleeSavedInfoValid() ||
           AFI->getCalleeSavedStackSize() == AlignedCSStackSize) &&
@@ -3092,8 +3048,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
       assert(HazardSlotIndex == std::numeric_limits<int>::max() &&
              "Unexpected register order for hazard slot");
       HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-      LLVM_DEBUG(dbgs() << "Created CSR Hazard at slot " << HazardSlotIndex
-                        << "\n");
       AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
       MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
     }
@@ -3117,8 +3071,6 @@ bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
   if (AFI->isStackHazardIncludedInCalleeSaveArea() &&
       HazardSlotIndex == std::numeric_limits<int>::max()) {
     HazardSlotIndex = MFI.CreateStackObject(StackHazardSize, Align(8), true);
-    LLVM_DEBUG(dbgs() << "Created CSR Hazard at slot " << HazardSlotIndex
-                      << "\n");
     AFI->setStackHazardCSRSlotIndex(HazardSlotIndex);
     MFI.setIsCalleeSavedObjectIndex(HazardSlotIndex, true);
   }
@@ -3210,7 +3162,6 @@ static SVEStackSizes determineSVEStackSizes(MachineFunction &MF,
     if (AssignOffsets == AssignObjectOffsets::Yes)
       MFI.setObjectOffset(FI, Offset);
 
-    LLVM_DEBUG(dbgs() << "alloc FI(" << FI << ") at SP[" << Offset << "]\n");
   };
 
   // Then process all callee saved slots.
@@ -3457,12 +3408,6 @@ void TagStoreEdit::emitLoop(MachineBasicBlock::iterator InsertI) {
 
   int64_t ExtraBaseRegUpdate =
       FrameRegUpdate ? (*FrameRegUpdate - FrameRegOffset.getFixed() - Size) : 0;
-  LLVM_DEBUG(dbgs() << "TagStoreEdit::emitLoop: LoopSize=" << LoopSize
-                    << ", Size=" << Size
-                    << ", ExtraBaseRegUpdate=" << ExtraBaseRegUpdate
-                    << ", FrameRegUpdate=" << FrameRegUpdate
-                    << ", FrameRegOffset.getFixed()="
-                    << FrameRegOffset.getFixed() << "\n");
   if (LoopSize < Size) {
     assert(FrameRegUpdate);
     assert(Size - LoopSize == 16);
@@ -3562,13 +3507,6 @@ void TagStoreEdit::emitCode(MachineBasicBlock::iterator &InsertI,
 
   mergeMemRefs(TagStores, CombinedMemRefs);
 
-  LLVM_DEBUG({
-    dbgs() << "Replacing adjacent STG instructions:\n";
-    for (const auto &Instr : TagStores) {
-      dbgs() << "  " << *Instr.MI;
-    }
-  });
-
   // Size threshold where a loop becomes shorter than a linear sequence of
   // tagging instructions.
   const int kSetTagLoopThreshold = 176;
@@ -3589,8 +3527,6 @@ void TagStoreEdit::emitCode(MachineBasicBlock::iterator &InsertI,
           canMergeRegUpdate(InsertI, FrameReg, FrameRegOffset.getFixed() + Size,
                             &TotalOffset)) {
         UpdateInstr = &*InsertI++;
-        LLVM_DEBUG(dbgs() << "Folding SP update into loop:\n  "
-                          << *UpdateInstr);
       }
     }
 
@@ -3745,9 +3681,6 @@ MachineBasicBlock::iterator tryMergeAdjacentSTG(MachineBasicBlock::iterator II,
   // to the unrolled sequence.
   if (countAvailableScavengerSlots(LiveRegs, MBB->getParent()->getRegInfo(),
                                    RS) < 2) {
-    LLVM_DEBUG(
-        dbgs() << "Failed to merge MTE stack tagging instructions into loop "
-               << "due to high register pressure.\n");
     return InsertI;
   }
 
@@ -3816,8 +3749,6 @@ StackOffset AArch64FrameLowering::getFrameIndexReferencePreferSP(
     bool IgnoreSPUpdates) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   if (IgnoreSPUpdates) {
-    LLVM_DEBUG(dbgs() << "Offset from the SP for " << FI << " is "
-                      << MFI.getObjectOffset(FI) << "\n");
     FrameReg = AArch64::SP;
     return StackOffset::getFixed(MFI.getObjectOffset(FI));
   }
@@ -3883,12 +3814,9 @@ public:
       // Create a new group with the current member list. This might remove them
       // from their pre-existing groups. That's OK, dealing with overlapping
       // groups is too hard and unlikely to make a difference.
-      LLVM_DEBUG(dbgs() << "group:");
       for (int Index : CurrentMembers) {
         Objects[Index].GroupIndex = NextGroupIndex;
-        LLVM_DEBUG(dbgs() << " " << Index);
       }
-      LLVM_DEBUG(dbgs() << "\n");
       NextGroupIndex++;
     }
     CurrentMembers.clear();
@@ -4032,19 +3960,6 @@ void AArch64FrameLowering::orderFrameObjects(
     ObjectsToAllocate[i++] = Obj.ObjectIndex;
   }
 
-  LLVM_DEBUG({
-    dbgs() << "Final frame order:\n";
-    for (auto &Obj : FrameObjects) {
-      if (!Obj.IsValid)
-        break;
-      dbgs() << "  " << Obj.ObjectIndex << ": group " << Obj.GroupIndex;
-      if (Obj.ObjectFirst)
-        dbgs() << ", first";
-      if (Obj.GroupFirst)
-        dbgs() << ", group-first";
-      dbgs() << "\n";
-    }
-  });
 }
 
 /// Emit a loop to decrement SP until it is equal to TargetReg, with probes at
@@ -4122,10 +4037,6 @@ void AArch64FrameLowering::inlineStackProbeFixed(
   int64_t ProbeSize = MF.getInfo<AArch64FunctionInfo>()->getStackProbeSize();
   int64_t NumBlocks = FrameSize / ProbeSize;
   int64_t ResidualSize = FrameSize % ProbeSize;
-
-  LLVM_DEBUG(dbgs() << "Stack probing: total " << FrameSize << " bytes, "
-                    << NumBlocks << " blocks of " << ProbeSize
-                    << " bytes, plus " << ResidualSize << " bytes\n");
 
   // Decrement SP by NumBlock * ProbeSize bytes, with either unrolled or
   // ordinary loop.

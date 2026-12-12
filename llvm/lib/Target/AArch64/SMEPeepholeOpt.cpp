@@ -20,8 +20,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-sme-peephole-opt"
-
 namespace {
 
 struct SMEPeepholeOpt : public MachineFunctionPass {

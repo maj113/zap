@@ -19,7 +19,6 @@
 #include "X86MachineFunctionInfo.h"
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/Analysis.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -41,13 +40,6 @@
 #include "llvm/Support/LEB128.h"
 #include "llvm/Target/TargetOptions.h"
 #include <cstdlib>
-
-#define DEBUG_TYPE "x86-fl"
-
-STATISTIC(NumFrameLoopProbe, "Number of loop stack probes used in prologue");
-STATISTIC(NumFrameExtraProbe,
-          "Number of extra stack probes generated in prologue");
-STATISTIC(NumFunctionUsingPush2Pop2, "Number of functions using push2/pop2");
 
 using namespace llvm;
 
@@ -850,7 +842,6 @@ void X86FrameLowering::emitStackProbeInlineGenericBlock(
                  StackPtr, 0)
         .addImm(0)
         .setMIFlag(MachineInstr::FrameSetup);
-    NumFrameExtraProbe++;
     CurrentOffset = StackProbeSize - AlignOffset;
   }
 
@@ -869,7 +860,6 @@ void X86FrameLowering::emitStackProbeInlineGenericBlock(
                  StackPtr, 0)
         .addImm(0)
         .setMIFlag(MachineInstr::FrameSetup);
-    NumFrameExtraProbe++;
     CurrentOffset += StackProbeSize;
   }
 
@@ -924,13 +914,11 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
                    StackPtr, 0)
           .addImm(0)
           .setMIFlag(MachineInstr::FrameSetup);
-      NumFrameExtraProbe++;
       Offset -= AlignOffset;
     }
   }
 
   // Synthesize a loop
-  NumFrameLoopProbe++;
   const BasicBlock *LLVM_BB = MBB.getBasicBlock();
 
   MachineBasicBlock *testMBB = MF.CreateMachineBasicBlock(LLVM_BB);
@@ -1438,7 +1426,6 @@ void X86FrameLowering::BuildStackAlignAND(MachineBasicBlock &MBB,
   // emitStackProbeInlineGeneric.
   if (Reg == StackPtr && EmitInlineStackProbe && MaxAlign >= StackProbeSize) {
     {
-      NumFrameLoopProbe++;
       MachineBasicBlock *entryMBB =
           MF.CreateMachineBasicBlock(MBB.getBasicBlock());
       MachineBasicBlock *headMBB =
@@ -3273,8 +3260,6 @@ bool X86FrameLowering::assignCalleeSavedSpillSlots(
   }
   assert(X86FI->getNumCandidatesForPush2Pop2() % 2 == 0 &&
          "Expect even candidates for push2/pop2");
-  if (X86FI->getNumCandidatesForPush2Pop2())
-    ++NumFunctionUsingPush2Pop2;
   X86FI->setCalleeSavedFrameSize(CalleeSavedFrameSize);
   MFI.setCVBytesOfCalleeSavedRegisters(CalleeSavedFrameSize);
 

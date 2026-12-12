@@ -29,7 +29,6 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -48,7 +47,6 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include <cassert>
@@ -58,18 +56,6 @@
 using namespace llvm;
 
 #define PASS_KEY "x86-slh"
-#define DEBUG_TYPE PASS_KEY
-
-STATISTIC(NumCondBranchesTraced, "Number of conditional branches traced");
-STATISTIC(NumBranchesUntraced, "Number of branches unable to trace");
-STATISTIC(NumAddrRegsHardened,
-          "Number of address mode used registers hardened");
-STATISTIC(NumPostLoadRegsHardened,
-          "Number of post-load register values hardened");
-STATISTIC(NumCallsOrJumpsHardened,
-          "Number of calls or jumps requiring extra hardening");
-STATISTIC(NumInstsInserted, "Number of instructions inserted");
-STATISTIC(NumLFENCEsInserted, "Number of lfence instructions inserted");
 
 namespace {
 
@@ -178,8 +164,6 @@ bool X86SpeculativeLoadHardeningLegacy::runOnMachineFunction(
     MachineFunction &MF) {
   X86SpeculativeLoadHardeningImpl Impl;
   bool Changed = Impl.run(MF);
-  LLVM_DEBUG(dbgs() << "Final speculative load hardened function:\n"; MF.dump();
-             dbgs() << "\n"; MF.verify(this));
   return Changed;
 }
 
@@ -282,8 +266,6 @@ static MachineBasicBlock &splitEdge(MachineBasicBlock &MBB,
   for (auto &LI : Succ.liveins())
     NewMBB.addLiveIn(LI);
 
-  LLVM_DEBUG(dbgs() << "  Split edge from '" << MBB.getName() << "' to '"
-                    << Succ.getName() << "'.\n");
   return NewMBB;
 }
 
@@ -365,8 +347,6 @@ static bool hasVulnerableLoad(MachineFunction &MF) {
 }
 
 bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "********** " << X86SLHPassName << " : " << MF.getName()
-                    << " **********\n");
 
   // Only run if this pass is forced enabled or we detect the relevant function
   // attribute requesting SLH.
@@ -416,7 +396,6 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
   PS->PoisonReg = MRI->createVirtualRegister(PS->RC);
   BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::MOV64ri32), PS->PoisonReg)
       .addImm(PoisonVal);
-  ++NumInstsInserted;
 
   // If we have loads being hardened and we've asked for call and ret edges to
   // get a full fence-based mitigation, inject that fence.
@@ -428,8 +407,6 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
     // FIXME: We could skip this for functions which unconditionally return
     // a constant.
     BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::LFENCE));
-    ++NumInstsInserted;
-    ++NumLFENCEsInserted;
   }
 
   // If we guarded the entry with an LFENCE and have no conditionals to protect
@@ -450,7 +427,6 @@ bool X86SpeculativeLoadHardeningImpl::run(MachineFunction &MF) {
     Register PredStateSubReg = MRI->createVirtualRegister(&X86::GR32RegClass);
     auto ZeroI = BuildMI(Entry, EntryInsertPt, Loc, TII->get(X86::MOV32r0),
                          PredStateSubReg);
-    ++NumInstsInserted;
     MachineOperand *ZeroEFLAGSDefOp =
         ZeroI->findRegisterDefOperand(X86::EFLAGS, /*TRI=*/nullptr);
     assert(ZeroEFLAGSDefOp && ZeroEFLAGSDefOp->isImplicit() &&
@@ -556,8 +532,6 @@ void X86SpeculativeLoadHardeningImpl::hardenEdgesWithLFENCE(
   for (MachineBasicBlock *MBB : Blocks) {
     auto InsertPt = MBB->SkipPHIsAndLabels(MBB->begin());
     BuildMI(*MBB, InsertPt, DebugLoc(), TII->get(X86::LFENCE));
-    ++NumInstsInserted;
-    ++NumLFENCEsInserted;
   }
 }
 
@@ -634,9 +608,6 @@ X86SpeculativeLoadHardeningImpl::collectBlockCondInfo(MachineFunction &MF) {
       Info.CondBrs.push_back(&MI);
     }
     if (Info.CondBrs.empty()) {
-      ++NumBranchesUntraced;
-      LLVM_DEBUG(dbgs() << "WARNING: unable to secure successors of block:\n";
-                 MBB.dump());
       continue;
     }
 
@@ -666,10 +637,6 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughCFG(
     MachineBasicBlock &MBB = *Info.MBB;
     const SmallVectorImpl<MachineInstr *> &CondBrs = Info.CondBrs;
     MachineInstr *UncondBr = Info.UncondBr;
-
-    LLVM_DEBUG(dbgs() << "Tracing predicate through block: " << MBB.getName()
-                      << "\n");
-    ++NumCondBranchesTraced;
 
     // Compute the non-conditional successor as either the target of any
     // unconditional branch or the layout successor.
@@ -730,10 +697,6 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughCFG(
             if (!LiveEFLAGS && Cond == Conds.back())
               CMovI->findRegisterUseOperand(X86::EFLAGS, /*TRI=*/nullptr)
                   ->setIsKill(true);
-
-            ++NumInstsInserted;
-            LLVM_DEBUG(dbgs() << "  Inserting cmov: "; CMovI->dump();
-                       dbgs() << "\n");
 
             // The first one of the cmovs will be using the top level
             // `PredStateReg` and need to get rewritten into SSA form.
@@ -827,10 +790,6 @@ void X86SpeculativeLoadHardeningImpl::unfoldCallAndJumpLoads(
 
       switch (MI.getOpcode()) {
       default: {
-        LLVM_DEBUG(
-            dbgs() << "ERROR: Found an unexpected loading branch or call "
-                      "instruction:\n";
-            MI.dump(); dbgs() << "\n");
         report_fatal_error("Unexpected loading branch or call!");
       }
 
@@ -867,9 +826,6 @@ void X86SpeculativeLoadHardeningImpl::unfoldCallAndJumpLoads(
         // FIXME: We don't have test coverage for all of these!
         auto *UnfoldedRC = getRegClassForUnfoldedLoad(*TII, MI.getOpcode());
         if (!UnfoldedRC) {
-          LLVM_DEBUG(dbgs()
-                         << "ERROR: Unable to unfold load from instruction:\n";
-                     MI.dump(); dbgs() << "\n");
           report_fatal_error("Unable to unfold load!");
         }
         Register Reg = MRI->createVirtualRegister(UnfoldedRC);
@@ -891,13 +847,6 @@ void X86SpeculativeLoadHardeningImpl::unfoldCallAndJumpLoads(
           MF.eraseAdditionalCallInfo(&MI);
 
         MI.eraseFromParent();
-        LLVM_DEBUG({
-          dbgs() << "Unfolded load successfully into:\n";
-          for (auto *NewMI : NewMIs) {
-            NewMI->dump();
-            dbgs() << "\n";
-          }
-        });
         continue;
       }
       }
@@ -993,14 +942,6 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
     if (llvm::any_of(MBB.terminators(), [&](MachineInstr &OtherTI) {
           return !OtherTI.isDebugInstr() && &OtherTI != &TI;
         })) {
-      LLVM_DEBUG({
-        dbgs() << "ERROR: Found other terminators in a block with an indirect "
-                  "branch! This is not yet supported! Terminator sequence:\n";
-        for (MachineInstr &MI : MBB.terminators()) {
-          MI.dump();
-          dbgs() << '\n';
-        }
-      });
       report_fatal_error("Unimplemented terminator sequence!");
     }
 
@@ -1057,12 +998,6 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
       if (!llvm::all_of(Pred->successors(), [&](MachineBasicBlock *Succ) {
             return Succ->isEHPad() || Succ == &MBB;
           })) {
-        LLVM_DEBUG({
-          dbgs() << "ERROR: Found conditional entry to target of indirect "
-                    "branch!\n";
-          Pred->dump();
-          MBB.dump();
-        });
         report_fatal_error("Cannot harden a conditional entry to a target of "
                            "an indirect branch!");
       }
@@ -1078,10 +1013,7 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
         auto AddrI = BuildMI(*Pred, InsertPt, DebugLoc(),
                              TII->get(X86::MOV64ri32), TargetReg)
                          .addMBB(&MBB);
-        ++NumInstsInserted;
         (void)AddrI;
-        LLVM_DEBUG(dbgs() << "  Inserting mov: "; AddrI->dump();
-                   dbgs() << "\n");
       } else {
         auto AddrI = BuildMI(*Pred, InsertPt, DebugLoc(), TII->get(X86::LEA64r),
                              TargetReg)
@@ -1090,10 +1022,7 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
                          .addReg(/*Index*/ 0)
                          .addMBB(&MBB)
                          .addReg(/*Segment*/ 0);
-        ++NumInstsInserted;
         (void)AddrI;
-        LLVM_DEBUG(dbgs() << "  Inserting lea: "; AddrI->dump();
-                   dbgs() << "\n");
       }
       // And make this available.
       TargetAddrSSA.AddAvailableValue(Pred, TargetReg);
@@ -1117,9 +1046,7 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
       auto CheckI = BuildMI(MBB, InsertPt, DebugLoc(), TII->get(X86::CMP64ri32))
                         .addReg(TargetReg)
                         .addMBB(&MBB);
-      ++NumInstsInserted;
       (void)CheckI;
-      LLVM_DEBUG(dbgs() << "  Inserting cmp: "; CheckI->dump(); dbgs() << "\n");
     } else {
       // Otherwise compute the address into a register first.
       Register AddrReg = MRI->createVirtualRegister(&X86::GR64RegClass);
@@ -1130,15 +1057,11 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
               .addReg(/*Index*/ 0)
               .addMBB(&MBB)
               .addReg(/*Segment*/ 0);
-      ++NumInstsInserted;
       (void)AddrI;
-      LLVM_DEBUG(dbgs() << "  Inserting lea: "; AddrI->dump(); dbgs() << "\n");
       auto CheckI = BuildMI(MBB, InsertPt, DebugLoc(), TII->get(X86::CMP64rr))
                         .addReg(TargetReg)
                         .addReg(AddrReg);
-      ++NumInstsInserted;
       (void)CheckI;
-      LLVM_DEBUG(dbgs() << "  Inserting cmp: "; CheckI->dump(); dbgs() << "\n");
     }
 
     // Now cmov over the predicate if the comparison wasn't equal.
@@ -1152,8 +1075,6 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
             .addImm(X86::COND_NE);
     CMovI->findRegisterUseOperand(X86::EFLAGS, /*TRI=*/nullptr)
         ->setIsKill(true);
-    ++NumInstsInserted;
-    LLVM_DEBUG(dbgs() << "  Inserting cmov: "; CMovI->dump(); dbgs() << "\n");
     CMovs.push_back(&*CMovI);
 
     // And put the new value into the available values for SSA form of our
@@ -1288,9 +1209,6 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughBlocksAndHarden(
         // Extract the memory operand information about this instruction.
         const int MemRefBeginIdx = X86::getFirstAddrOperandIdx(MI);
         if (MemRefBeginIdx < 0) {
-          LLVM_DEBUG(dbgs()
-                         << "WARNING: unable to harden loading instruction: ";
-                     MI.dump());
           continue;
         }
 
@@ -1466,7 +1384,6 @@ Register X86SpeculativeLoadHardeningImpl::saveEFLAGS(
   // We directly copy the FLAGS register and rely on later lowering to clean
   // this up into the appropriate setCC instructions.
   BuildMI(MBB, InsertPt, Loc, TII->get(X86::COPY), Reg).addReg(X86::EFLAGS);
-  ++NumInstsInserted;
   return Reg;
 }
 
@@ -1479,7 +1396,6 @@ void X86SpeculativeLoadHardeningImpl::restoreEFLAGS(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator InsertPt,
     const DebugLoc &Loc, Register Reg) {
   BuildMI(MBB, InsertPt, Loc, TII->get(X86::COPY), X86::EFLAGS).addReg(Reg);
-  ++NumInstsInserted;
 }
 
 /// Takes the current predicate state (in a register) and merges it into the
@@ -1497,12 +1413,10 @@ void X86SpeculativeLoadHardeningImpl::mergePredStateIntoSP(
                     .addReg(PredStateReg)
                     .addImm(47);
   ShiftI->addRegisterDead(X86::EFLAGS, TRI);
-  ++NumInstsInserted;
   auto OrI = BuildMI(MBB, InsertPt, Loc, TII->get(X86::OR64rr), X86::RSP)
                  .addReg(X86::RSP)
                  .addReg(TmpReg);
   OrI->addRegisterDead(X86::EFLAGS, TRI);
-  ++NumInstsInserted;
 }
 
 /// Extracts the predicate state stored in the high bits of the stack pointer.
@@ -1522,7 +1436,6 @@ Register X86SpeculativeLoadHardeningImpl::extractPredStateFromSP(
           .addReg(TmpReg)
           .addImm(TRI->getRegSizeInBits(*PS->RC) - 1);
   ShiftI->addRegisterDead(X86::EFLAGS, TRI);
-  ++NumInstsInserted;
 
   return PredStateReg;
 }
@@ -1542,17 +1455,12 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
   if (BaseMO.isFI()) {
     // A frame index is never a dynamically controllable load, so only
     // harden it if we're covering fixed address loads as well.
-    LLVM_DEBUG(
-        dbgs() << "  Skipping hardening base of explicit stack frame load: ";
-        MI.dump(); dbgs() << "\n");
   } else if (BaseMO.getReg() == X86::RSP) {
     // Some idempotent atomic operations are lowered directly to a locked
     // OR with 0 to the top of stack(or slightly offset from top) which uses an
     // explicit RSP register as the base.
     assert(IndexMO.getReg() == X86::NoRegister &&
            "Explicit RSP access with dynamic index!");
-    LLVM_DEBUG(
-        dbgs() << "  Cannot harden base of explicit RSP offset in a load!");
   } else if (BaseMO.getReg() == X86::RIP ||
              BaseMO.getReg() == X86::NoRegister) {
     // For both RIP-relative addressed loads or absolute loads, we cannot
@@ -1563,10 +1471,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
     // dynamic address being the base plus -1 because we can't mutate the
     // segment register here. This allows the signed 32-bit offset to point at
     // valid segment-relative addresses and load them successfully.
-    LLVM_DEBUG(
-        dbgs() << "  Cannot harden base of "
-               << (BaseMO.getReg() == X86::RIP ? "RIP-relative" : "no-base")
-               << " address in a load!");
   } else {
     assert(BaseMO.isReg() &&
            "Only allowed to have a frame index or register base.");
@@ -1634,8 +1538,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
           BuildMI(MBB, InsertPt, Loc, TII->get(X86::VMOV64toPQIrr), VStateReg)
               .addReg(StateReg);
       (void)MovI;
-      ++NumInstsInserted;
-      LLVM_DEBUG(dbgs() << "  Inserting mov: "; MovI->dump(); dbgs() << "\n");
 
       // Broadcast it across the vector register.
       Register VBStateReg = MRI->createVirtualRegister(OpRC);
@@ -1645,9 +1547,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
                                 VBStateReg)
                             .addReg(VStateReg);
       (void)BroadcastI;
-      ++NumInstsInserted;
-      LLVM_DEBUG(dbgs() << "  Inserting broadcast: "; BroadcastI->dump();
-                 dbgs() << "\n");
 
       // Merge our potential poison state into the value with a vector or.
       auto OrI =
@@ -1656,8 +1555,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
               .addReg(VBStateReg)
               .addReg(OpReg);
       (void)OrI;
-      ++NumInstsInserted;
-      LLVM_DEBUG(dbgs() << "  Inserting or: "; OrI->dump(); dbgs() << "\n");
     } else if (OpRC->hasSuperClassEq(&X86::VR128XRegClass) ||
                OpRC->hasSuperClassEq(&X86::VR256XRegClass) ||
                OpRC->hasSuperClassEq(&X86::VR512RegClass)) {
@@ -1676,9 +1573,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
           BuildMI(MBB, InsertPt, Loc, TII->get(BroadcastOp), VStateReg)
               .addReg(StateReg);
       (void)BroadcastI;
-      ++NumInstsInserted;
-      LLVM_DEBUG(dbgs() << "  Inserting broadcast: "; BroadcastI->dump();
-                 dbgs() << "\n");
 
       // Merge our potential poison state into the value with a vector or.
       unsigned OrOp = Is128Bit ? X86::VPORQZ128rr
@@ -1687,8 +1581,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
                      .addReg(VStateReg)
                      .addReg(OpReg);
       (void)OrI;
-      ++NumInstsInserted;
-      LLVM_DEBUG(dbgs() << "  Inserting or: "; OrI->dump(); dbgs() << "\n");
     } else {
       // FIXME: Need to support GR32 here for 32-bit code.
       assert(OpRC->hasSuperClassEq(&X86::GR64RegClass) &&
@@ -1700,8 +1592,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
                        .addReg(StateReg)
                        .addReg(OpReg);
         OrI->addRegisterDead(X86::EFLAGS, TRI);
-        ++NumInstsInserted;
-        LLVM_DEBUG(dbgs() << "  Inserting or: "; OrI->dump(); dbgs() << "\n");
       } else {
         // We need to avoid touching EFLAGS so shift out all but the least
         // significant bit using the instruction that doesn't update flags.
@@ -1710,9 +1600,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
                 .addReg(OpReg)
                 .addReg(StateReg);
         (void)ShiftI;
-        ++NumInstsInserted;
-        LLVM_DEBUG(dbgs() << "  Inserting shrx: "; ShiftI->dump();
-                   dbgs() << "\n");
       }
     }
 
@@ -1721,7 +1608,6 @@ void X86SpeculativeLoadHardeningImpl::hardenLoadAddr(
            "Should not have checked this register yet!");
     AddrRegToHardenedReg[Op->getReg()] = TmpReg;
     Op->setReg(TmpReg);
-    ++NumAddrRegsHardened;
   }
 
   // And restore the flags if needed.
@@ -1898,8 +1784,6 @@ Register X86SpeculativeLoadHardeningImpl::hardenValueInRegister(
                  .addReg(StateReg)
                  .addReg(Reg);
   OrI->addRegisterDead(X86::EFLAGS, TRI);
-  ++NumInstsInserted;
-  LLVM_DEBUG(dbgs() << "  Inserting or: "; OrI->dump(); dbgs() << "\n");
 
   if (FlagsReg)
     restoreEFLAGS(MBB, InsertPt, Loc, FlagsReg);
@@ -1940,7 +1824,6 @@ Register X86SpeculativeLoadHardeningImpl::hardenPostLoad(MachineInstr &MI) {
   // original def) with the hardened register.
   MRI->replaceRegWith(/*FromReg*/ OldDefReg, /*ToReg*/ HardenedReg);
 
-  ++NumPostLoadRegsHardened;
   return HardenedReg;
 }
 
@@ -2031,8 +1914,6 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughCall(
     // Fencing before the return doesn't correctly handle cases where the return
     // itself is mispredicted.
     BuildMI(MBB, std::next(InsertPt), Loc, TII->get(X86::LFENCE));
-    ++NumInstsInserted;
-    ++NumLFENCEsInserted;
     return;
   }
 
@@ -2152,8 +2033,6 @@ void X86SpeculativeLoadHardeningImpl::tracePredStateThroughCall(
                    .addReg(PS->PoisonReg)
                    .addImm(X86::COND_NE);
   CMovI->findRegisterUseOperand(X86::EFLAGS, /*TRI=*/nullptr)->setIsKill(true);
-  ++NumInstsInserted;
-  LLVM_DEBUG(dbgs() << "  Inserting cmov: "; CMovI->dump(); dbgs() << "\n");
 
   PS->SSA.AddAvailableValue(&MBB, UpdatedStateReg);
 }
@@ -2224,7 +2103,6 @@ void X86SpeculativeLoadHardeningImpl::hardenIndirectCallOrJumpInstr(
   // Set the target operand to the hardened register.
   TargetOp.setReg(HardenedTargetReg);
 
-  ++NumCallsOrJumpsHardened;
 }
 
 PreservedAnalyses
@@ -2232,8 +2110,6 @@ X86SpeculativeLoadHardeningPass::run(MachineFunction &MF,
                                      MachineFunctionAnalysisManager &MFAM) {
   X86SpeculativeLoadHardeningImpl Impl;
   const bool Changed = Impl.run(MF);
-  LLVM_DEBUG(dbgs() << "Final speculative load hardened function:\n"; MF.dump();
-             dbgs() << "\n"; MF.verify(MFAM));
   return Changed ? getMachineFunctionPassPreservedAnalyses()
                        .preserveSet<CFGAnalyses>()
                  : PreservedAnalyses::all();

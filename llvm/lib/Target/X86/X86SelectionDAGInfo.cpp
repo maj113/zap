@@ -23,8 +23,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "x86-selectiondag-info"
-
 X86SelectionDAGInfo::X86SelectionDAGInfo()
     : SelectionDAGGenTargetInfo(X86GenSDNodeInfo) {}
 

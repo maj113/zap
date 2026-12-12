@@ -19,7 +19,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
@@ -43,7 +42,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <iterator>
@@ -53,11 +51,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "aarch64-falkor-hwpf-fix"
 
-STATISTIC(NumStridedLoadsMarked, "Number of strided loads marked");
-STATISTIC(NumCollisionsAvoided,
-          "Number of HW prefetch tag collisions avoided");
-STATISTIC(NumCollisionsNotAvoided,
-          "Number of HW prefetch tag collisions not avoided due to lack of registers");
 DEBUG_COUNTER(FixCounter, "falkor-hwpf",
               "Controls which tag collisions are avoided");
 
@@ -162,8 +155,6 @@ bool FalkorMarkStridedAccesses::runOnLoop(Loop &L) {
 
       LoadI->setMetadata(FALKOR_STRIDED_ACCESS_MD,
                          MDNode::get(LoadI->getContext(), {}));
-      ++NumStridedLoadsMarked;
-      LLVM_DEBUG(dbgs() << "Load: " << I << " marked as strided\n");
       MadeChange = true;
     }
   }
@@ -722,11 +713,7 @@ void FalkorHWPFFix::runOnLoop(MachineLoop &L, MachineFunction &Fn) {
       if (OldCollisions.size() <= 1)
         continue;
 
-      bool Fixed = false;
-      LLVM_DEBUG(dbgs() << "Attempting to fix tag collision: " << MI);
-
       if (!DebugCounter::shouldExecute(FixCounter)) {
-        LLVM_DEBUG(dbgs() << "Skipping fix due to debug counter:\n  " << MI);
         continue;
       }
 
@@ -751,9 +738,6 @@ void FalkorHWPFFix::runOnLoop(MachineLoop &L, MachineFunction &Fn) {
         if (TagMap.count(NewTag))
           continue;
 
-        LLVM_DEBUG(dbgs() << "Changing base reg to: "
-                          << printReg(ScratchReg, TRI) << '\n');
-
         // Rewrite:
         //   Xd = LOAD Xb, off
         // to:
@@ -770,8 +754,6 @@ void FalkorHWPFFix::runOnLoop(MachineLoop &L, MachineFunction &Fn) {
         // If the load does a pre/post increment, then insert a MOV after as
         // well to update the real base register.
         if (LdI.IsPrePost) {
-          LLVM_DEBUG(dbgs() << "Doing post MOV of incremented reg: "
-                            << printReg(ScratchReg, TRI) << '\n');
           MI.getOperand(0).setReg(
               ScratchReg); // Change tied operand pre/post update dest.
           BuildMI(*MBB, std::next(MachineBasicBlock::iterator(MI)), DL,
@@ -793,13 +775,9 @@ void FalkorHWPFFix::runOnLoop(MachineLoop &L, MachineFunction &Fn) {
         // OldCollisions is updated since it may be relocated by this
         // insertion.
         TagMap[NewTag].push_back(&MI);
-        ++NumCollisionsAvoided;
-        Fixed = true;
         Modified = true;
         break;
       }
-      if (!Fixed)
-        ++NumCollisionsNotAvoided;
     }
   }
 }

@@ -24,7 +24,6 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"
 #include "llvm/Transforms/InstCombine/InstCombiner.h"
 #include "llvm/Transforms/Utils/UnrollLoop.h"
@@ -33,8 +32,6 @@
 #include <optional>
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "aarch64tti"
 
 namespace {
 class TailFoldingOption {
@@ -6344,14 +6341,10 @@ getFalkorUnrollingPreferences(Loop *L, ScalarEvolution &SE,
   };
 
   int StridedLoads = countStridedLoads(L, SE);
-  LLVM_DEBUG(dbgs() << "falkor-hwpf: detected " << StridedLoads
-                    << " strided loads\n");
   // Pick the largest power of 2 unroll count that won't result in too many
   // strided loads.
   if (StridedLoads) {
     UP.MaxCount = 1 << Log2_32(MaxStridedLoads / StridedLoads);
-    LLVM_DEBUG(dbgs() << "falkor-hwpf: setting unroll MaxCount to "
-                      << UP.MaxCount << '\n');
   }
 }
 

@@ -199,8 +199,6 @@ static void optimizeSVEDeinterleavedExtends(DeinterleaveMap Deinterleaves) {
       Value *Widen = Builder.CreateBitCast(Tbl, StepVecTy);
       if (IsUIToFP)
         Widen = Builder.CreateUIToFP(Widen, DestTy);
-      LLVM_DEBUG(dbgs() << "SVETBLOPT: Replaced " << *Extend << " with "
-                        << *Widen << "\n");
       Extend->replaceAllUsesWith(Widen);
       Extend->eraseFromParent();
     }

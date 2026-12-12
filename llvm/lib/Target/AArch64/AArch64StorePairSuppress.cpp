@@ -18,12 +18,9 @@
 #include "llvm/CodeGen/MachineTraceMetrics.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-stp-suppress"
 
 #define STPSUPPRESS_PASS_NAME "AArch64 Store Pair Suppression"
 
@@ -96,9 +93,6 @@ bool AArch64StorePairSuppress::shouldAddSTPToBlock(const MachineBasicBlock *BB) 
     unsigned ResLenWithSTP =
         BBTrace.getResourceLength({}, PairSCDesc, {SingleSCDesc, SingleSCDesc});
     if (ResLenWithSTP > ResLength) {
-      LLVM_DEBUG(dbgs() << "  Suppress STP in BB: " << BB->getNumber()
-                        << " resources " << ResLength << " -> " << ResLenWithSTP
-                        << "\n");
       return false;
     }
   }
@@ -138,10 +132,7 @@ bool AArch64StorePairSuppress::runOnMachineFunction(MachineFunction &MF) {
   Traces = &getAnalysis<MachineTraceMetricsWrapperPass>().getMTM();
   MinInstr = nullptr;
 
-  LLVM_DEBUG(dbgs() << "*** " << getPassName() << ": " << MF.getName() << '\n');
-
   if (!SchedModel.hasInstrSchedModel()) {
-    LLVM_DEBUG(dbgs() << "  Skipping pass: no machine model present.\n");
     return false;
   }
 
@@ -166,7 +157,6 @@ bool AArch64StorePairSuppress::runOnMachineFunction(MachineFunction &MF) {
           if (!SuppressSTP && shouldAddSTPToBlock(MI.getParent()))
             break;
           // Otherwise, continue unpairing the stores in this block.
-          LLVM_DEBUG(dbgs() << "Unpairing store " << MI << "\n");
           SuppressSTP = true;
           TII->suppressLdStPair(MI);
         }

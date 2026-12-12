@@ -16,7 +16,6 @@
 #include "X86Subtarget.h"
 #include "X86TargetMachine.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/SelectionDAGISel.h"
@@ -41,8 +40,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "x86-isel"
 #define PASS_NAME "X86 DAG->DAG Instruction Selection"
-
-STATISTIC(NumLoadMoved, "Number of loads moved below TokenFactor");
 
 static bool removeFH4DirectCleanupFunclets(MachineFunction &MF) {
   const Function &F = MF.getFunction();
@@ -196,50 +193,6 @@ namespace {
       BaseType = RegBase;
       Base_Reg = Reg;
     }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    void dump(SelectionDAG *DAG = nullptr) {
-      dbgs() << "X86ISelAddressMode " << this << '\n';
-      dbgs() << "Base_Reg ";
-      if (Base_Reg.getNode())
-        Base_Reg.getNode()->dump(DAG);
-      else
-        dbgs() << "nul\n";
-      if (BaseType == FrameIndexBase)
-        dbgs() << " Base.FrameIndex " << Base_FrameIndex << '\n';
-      dbgs() << " Scale " << Scale << '\n'
-             << "IndexReg ";
-      if (NegateIndex)
-        dbgs() << "negate ";
-      if (IndexReg.getNode())
-        IndexReg.getNode()->dump(DAG);
-      else
-        dbgs() << "nul\n";
-      dbgs() << " Disp " << Disp << '\n'
-             << "GV ";
-      if (GV)
-        GV->dump();
-      else
-        dbgs() << "nul";
-      dbgs() << " CP ";
-      if (CP)
-        CP->dump();
-      else
-        dbgs() << "nul";
-      dbgs() << '\n'
-             << "ES ";
-      if (ES)
-        dbgs() << ES;
-      else
-        dbgs() << "nul";
-      dbgs() << " MCSym ";
-      if (MCSym)
-        dbgs() << MCSym;
-      else
-        dbgs() << "nul";
-      dbgs() << " JT" << JT << " Align" << Alignment.value() << '\n';
-    }
-#endif
   };
 }
 
@@ -1574,7 +1527,6 @@ void X86DAGToDAGISel::PreprocessISelDAG() {
       if (N->getOpcode() == X86ISD::TC_RETURN && !checkTCRetEnoughRegs(N))
         continue;
       moveBelowOrigChain(CurDAG, Load, SDValue(N, 0), Chain);
-      ++NumLoadMoved;
       MadeChange = true;
       continue;
     }
@@ -1729,7 +1681,6 @@ void X86DAGToDAGISel::PreprocessISelDAG() {
       break;
     }
     }
-
 
     // Now that we did that, the node is dead.  Increment the iterator to the
     // next node to process, then delete N.
@@ -1982,7 +1933,6 @@ void X86DAGToDAGISel::PostprocessISelDAG() {
   if (MadeChange)
     CurDAG->RemoveDeadNodes();
 }
-
 
 /// Emit any code that needs to be executed only in the main function.
 void X86DAGToDAGISel::emitSpecialCodeForMain() {
@@ -2814,10 +2764,6 @@ SDValue X86DAGToDAGISel::matchIndexRecursively(SDValue N,
 
 bool X86DAGToDAGISel::matchAddressRecursively(SDValue N, X86ISelAddressMode &AM,
                                               unsigned Depth) {
-  LLVM_DEBUG({
-    dbgs() << "MatchAddress: ";
-    AM.dump(CurDAG);
-  });
   // Limit recursion.
   if (Depth >= SelectionDAG::MaxRecursionDepth)
     return matchAddressBase(N, AM);
@@ -3241,10 +3187,6 @@ bool X86DAGToDAGISel::matchAddressBase(SDValue N, X86ISelAddressMode &AM) {
 bool X86DAGToDAGISel::matchVectorAddressRecursively(SDValue N,
                                                     X86ISelAddressMode &AM,
                                                     unsigned Depth) {
-  LLVM_DEBUG({
-    dbgs() << "MatchVectorAddress: ";
-    AM.dump(CurDAG);
-  });
   // Limit recursion.
   if (Depth >= SelectionDAG::MaxRecursionDepth)
     return matchAddressBase(N, AM);
@@ -5376,7 +5318,6 @@ case MVT::VT: \
     return IsTestN ? X86::VPTESTNM##SUFFIX##k: X86::VPTESTM##SUFFIX##k; \
   return IsTestN ? X86::VPTESTNM##SUFFIX : X86::VPTESTM##SUFFIX;
 
-
 #define VPTESTM_BROADCAST_CASES(SUFFIX) \
 default: llvm_unreachable("Unexpected VT!"); \
 VPTESTM_CASE(v4i32, DZ128##SUFFIX) \
@@ -5655,7 +5596,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   SDLoc dl(Node);
 
   if (Node->isMachineOpcode()) {
-    LLVM_DEBUG(dbgs() << "== "; Node->dump(CurDAG); dbgs() << '\n');
     Node->setNodeId(-1);
     return;   // Already selected.
   }
@@ -6336,8 +6276,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
         InGlue = ResLo.getValue(2);
       }
       ReplaceUses(SDValue(Node, 0), ResLo);
-      LLVM_DEBUG(dbgs() << "=> "; ResLo.getNode()->dump(CurDAG);
-                 dbgs() << '\n');
     }
     // Copy the high half of the result, if it is needed.
     if (!SDValue(Node, 1).use_empty()) {
@@ -6348,8 +6286,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
         InGlue = ResHi.getValue(2);
       }
       ReplaceUses(SDValue(Node, 1), ResHi);
-      LLVM_DEBUG(dbgs() << "=> "; ResHi.getNode()->dump(CurDAG);
-                 dbgs() << '\n');
     }
 
     CurDAG->RemoveDeadNode(Node);
@@ -6508,8 +6444,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
           CurDAG->getTargetExtractSubreg(X86::sub_8bit, dl, MVT::i8, Result);
 
       ReplaceUses(SDValue(Node, 1), Result);
-      LLVM_DEBUG(dbgs() << "=> "; Result.getNode()->dump(CurDAG);
-                 dbgs() << '\n');
     }
     // Copy the division (low) result, if it is needed.
     if (!SDValue(Node, 0).use_empty()) {
@@ -6517,8 +6451,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
                                                 LoReg, NVT, InGlue);
       InGlue = Result.getValue(2);
       ReplaceUses(SDValue(Node, 0), Result);
-      LLVM_DEBUG(dbgs() << "=> "; Result.getNode()->dump(CurDAG);
-                 dbgs() << '\n');
     }
     // Copy the remainder (high) result, if it is needed.
     if (!SDValue(Node, 1).use_empty()) {
@@ -6526,8 +6458,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
                                               HiReg, NVT, InGlue);
       InGlue = Result.getValue(2);
       ReplaceUses(SDValue(Node, 1), Result);
-      LLVM_DEBUG(dbgs() << "=> "; Result.getNode()->dump(CurDAG);
-                 dbgs() << '\n');
     }
     CurDAG->RemoveDeadNode(Node);
     return;

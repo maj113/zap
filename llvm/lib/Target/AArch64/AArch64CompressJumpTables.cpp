@@ -14,7 +14,6 @@
 #include "AArch64.h"
 #include "AArch64MachineFunctionInfo.h"
 #include "AArch64Subtarget.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -24,10 +23,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "aarch64-jump-tables"
-
-STATISTIC(NumJT8, "Number of jump-tables with 1-byte entries");
-STATISTIC(NumJT16, "Number of jump-tables with 2-byte entries");
-STATISTIC(NumJT32, "Number of jump-tables with 4-byte entries");
 
 namespace {
 class AArch64CompressJumpTablesImpl {
@@ -137,7 +132,6 @@ bool AArch64CompressJumpTablesImpl::compressJumpTable(MachineInstr &MI,
   // The ADR instruction needed to calculate the address of the first reachable
   // basic block can address +/-1MB.
   if (!isInt<21>(MinOffset - Offset)) {
-    ++NumJT32;
     return false;
   }
 
@@ -146,17 +140,14 @@ bool AArch64CompressJumpTablesImpl::compressJumpTable(MachineInstr &MI,
   if (isUInt<8>(Span / 4)) {
     AFI->setJumpTableEntryInfo(JTIdx, 1, MinBlock->getSymbol());
     MI.setDesc(TII->get(AArch64::JumpTableDest8));
-    ++NumJT8;
     return true;
   }
   if (isUInt<16>(Span / 4)) {
     AFI->setJumpTableEntryInfo(JTIdx, 2, MinBlock->getSymbol());
     MI.setDesc(TII->get(AArch64::JumpTableDest16));
-    ++NumJT16;
     return true;
   }
 
-  ++NumJT32;
   return false;
 }
 

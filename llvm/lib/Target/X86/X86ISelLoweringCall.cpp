@@ -19,7 +19,6 @@
 #include "X86InstrBuilder.h"
 #include "X86MachineFunctionInfo.h"
 #include "X86TargetMachine.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
@@ -28,11 +27,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/Transforms/CFGuard.h"
 
-#define DEBUG_TYPE "x86-isel"
-
 using namespace llvm;
-
-STATISTIC(NumTailCalls, "Number of tail calls");
 
 /// Call this when the user attempts to do something unsupported, like
 /// returning a double without SSE2 enabled on x86_64. This is not fatal, unlike
@@ -2145,9 +2140,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     IsSibcall = isEligibleForSiblingCallOpt(CLI, CCInfo, ArgLocs);
     isTailCall = IsSibcall || IsMustTail || ShouldGuaranteeTCO;
   }
-
-  if (isTailCall)
-    ++NumTailCalls;
 
   if (IsMustTail && !isTailCall)
     report_fatal_error("failed to perform tail call elimination on a call "

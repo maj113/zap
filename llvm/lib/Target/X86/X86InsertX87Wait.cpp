@@ -28,11 +28,8 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/IR/DebugLoc.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "x86-insert-x87-wait"
 
 namespace {
 
@@ -122,7 +119,6 @@ static bool insertWaitInstruction(MachineFunction &MF) {
         continue;
 
       BuildMI(MBB, AfterMI, MI->getDebugLoc(), TII->get(X86::WAIT));
-      LLVM_DEBUG(dbgs() << "\nInsert wait after:\t" << *MI);
       // Jump the newly inserting wait
       ++MI;
       Changed = true;

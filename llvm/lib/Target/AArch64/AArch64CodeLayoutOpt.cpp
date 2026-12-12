@@ -23,18 +23,14 @@
 #include "AArch64Subtarget.h"
 #include "llvm/ADT/BitmaskEnum.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
-#define DEBUG_TYPE "aarch64-code-layout-opt"
-#define DBG(...) LLVM_DEBUG(dbgs() << DEBUG_TYPE ": " << __VA_ARGS__)
 #define AARCH64_CODE_LAYOUT_OPT_NAME "AArch64 Code Layout Optimization"
 
 enum CodeLayoutOpt {
@@ -51,13 +47,6 @@ static cl::list<CodeLayoutOpt> EnableCodeAlignment(
         clEnumValN(None, "none", "Disable the code alignment pass"),
         clEnumValN(CmpCsel, "cmp-csel", "CMP/CMN-CSEL pair alignment (32-bit)"),
         clEnumValN(FcmpFcsel, "fcmp-fcsel", "FCMP-FCSEL pair alignment")));
-
-STATISTIC(NumFunctionsAligned,
-          "Number of functions with aligned (to 64-bytes by default)");
-STATISTIC(NumCmpCselPairsDetected,
-          "Number of CMP/CMN-CSEL pairs detected for alignment");
-STATISTIC(NumFcmpFcselPairsDetected,
-          "Number of FCMP-FCSEL pairs detected for alignment");
 
 namespace {
 
@@ -239,8 +228,6 @@ bool AArch64CodeLayoutOpt::alignLayoutSensitivePatterns(MachineBasicBlock *MBB,
 
   for (auto &[MI, IsCmpCsel] : Pairs) {
     emitP2Align(*MI, Align(64));
-    DBG(".p2align 6, , 4 before " << *MI);
-    ++(IsCmpCsel ? NumCmpCselPairsDetected : NumFcmpFcselPairsDetected);
   }
 
   return !Pairs.empty();
@@ -248,7 +235,6 @@ bool AArch64CodeLayoutOpt::alignLayoutSensitivePatterns(MachineBasicBlock *MBB,
 
 bool AArch64CodeLayoutOpt::optimizeForCodeLayout(MachineFunction &MF,
                                                  CodeLayoutOpt CLO) {
-  DBG("optimizeForCodeLayout: " << MF.getName() << "\n");
 
   bool Changed = false;
   for (auto &MBB : MF)
@@ -265,11 +251,7 @@ bool AArch64CodeLayoutOpt::optimizeForCodeLayout(MachineFunction &MF,
         "aarch64-code-layout-opt-align-functions must be a power of 2");
   if (MF.getAlignment() < Align(FunctionAlignBytes)) {
     MF.setAlignment(Align(FunctionAlignBytes));
-    ++NumFunctionsAligned;
-    DBG("Set " << FunctionAlignBytes << "-byte alignment for function "
-               << MF.getName() << "\n");
   } else {
-    DBG("Function " << MF.getName() << " already has sufficient alignment\n");
   }
   return true;
 }
