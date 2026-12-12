@@ -253,36 +253,12 @@ static bool initTargetOptions(const CompilerInstance &CI,
 
   Options.NoZerosInBSS = CodeGenOpts.NoZeroInitializedInBSS;
 
-  Options.BBAddrMap = CodeGenOpts.BBAddrMap;
-  Options.BBSections =
-      llvm::StringSwitch<llvm::BasicBlockSection>(CodeGenOpts.BBSections)
-          .Case("all", llvm::BasicBlockSection::All)
-          .StartsWith("list=", llvm::BasicBlockSection::List)
-          .Case("none", llvm::BasicBlockSection::None)
-          .Default(llvm::BasicBlockSection::None);
-
-  if (Options.BBSections == llvm::BasicBlockSection::List) {
-    ErrorOr<std::unique_ptr<MemoryBuffer>> MBOrErr =
-        CI.getVirtualFileSystem().getBufferForFile(
-            CodeGenOpts.BBSections.substr(5));
-    if (!MBOrErr) {
-      Diags.Report(diag::err_fe_unable_to_load_basic_block_sections_file)
-          << MBOrErr.getError().message();
-      return false;
-    }
-    Options.BBSectionsFuncListBuf = std::move(*MBOrErr);
-  }
-
-  if (CodeGenOpts.SplitMachineFunctions)
-    Options.FunctionSplitting = llvm::FunctionSplittingMode::All;
   Options.EnableStaticDataPartitioning =
       CodeGenOpts.PartitionStaticDataSections;
   Options.FunctionSections = CodeGenOpts.FunctionSections;
   Options.DataSections = CodeGenOpts.DataSections;
   Options.IgnoreXCOFFVisibility = LangOpts.IgnoreXCOFFVisibility;
   Options.UniqueSectionNames = CodeGenOpts.UniqueSectionNames;
-  Options.UniqueBasicBlockSectionNames =
-      CodeGenOpts.UniqueBasicBlockSectionNames;
   Options.SeparateNamedSections = CodeGenOpts.SeparateNamedSections;
   Options.TLSSize = CodeGenOpts.TLSSize;
   Options.EnableTLSDESC = CodeGenOpts.EnableTLSDESC;
