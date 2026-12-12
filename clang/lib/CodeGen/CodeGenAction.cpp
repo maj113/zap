@@ -188,10 +188,8 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
   Ctx.setDefaultTargetFeatures(llvm::join(TargetOpts.Features, ","));
   Ctx.setVirtualFileSystem(CI.getVirtualFileSystemPtr());
 
-  if (CodeGenOpts.DiagnosticsWithHotness ||
-      CodeGenOpts.DiagnosticsHotnessThreshold.value_or(1))
+  if (CodeGenOpts.DiagnosticsWithHotness)
     Ctx.setDiagnosticsHotnessRequested(true);
-  Ctx.setDiagnosticsHotnessThreshold(CodeGenOpts.DiagnosticsHotnessThreshold);
 
   if (CodeGenOpts.MisExpect) {
     Ctx.setMisExpectWarningRequested(true);
@@ -531,10 +529,8 @@ void CodeGenAction::ExecuteAction() {
   Ctx.setDefaultTargetFeatures(llvm::join(TargetOpts.Features, ","));
   Ctx.setVirtualFileSystem(CI.getVirtualFileSystemPtr());
 
-  if (CodeGenOpts.DiagnosticsWithHotness ||
-      CodeGenOpts.DiagnosticsHotnessThreshold.value_or(1))
+  if (CodeGenOpts.DiagnosticsWithHotness)
     Ctx.setDiagnosticsHotnessRequested(true);
-  Ctx.setDiagnosticsHotnessThreshold(CodeGenOpts.DiagnosticsHotnessThreshold);
 
   emitBackendOutput(CI, CI.getCodeGenOpts(), TheModule.get(), BA,
                     CI.getFileManager().getVirtualFileSystemPtr(),

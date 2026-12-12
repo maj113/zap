@@ -2095,11 +2095,6 @@ defm diagnostics_show_hotness : BoolFOption<"diagnostics-show-hotness",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Enable profile hotness information in diagnostic line">,
   NegFlag<SetFalse>>;
-def fdiagnostics_hotness_threshold_EQ : Joined<["-"], "fdiagnostics-hotness-threshold=">,
-    Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-    MetaVarName<"<value>">,
-    HelpText<"Prevent optimization remarks from being output if they do not have at least this profile count. "
-    "Use 'auto' to apply the threshold from profile summary">;
 def fdiagnostics_misexpect_tolerance_EQ : Joined<["-"], "fdiagnostics-misexpect-tolerance=">,
     Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
     MetaVarName<"<value>">,

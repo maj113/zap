@@ -57,7 +57,6 @@
 #include "llvm/Option/OptTable.h"
 #include "llvm/Option/Option.h"
 #include "llvm/ProfileData/InstrProfReader.h"
-#include "llvm/Remarks/HotnessThresholdParser.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
@@ -1320,11 +1319,6 @@ void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
   GenerateOptimizationRemark(Consumer, OPT_Rpass_analysis_EQ, "pass-analysis",
                              Opts.OptimizationRemarkAnalysis);
 
-  GenerateArg(Consumer, OPT_fdiagnostics_hotness_threshold_EQ,
-              Opts.DiagnosticsHotnessThreshold
-                  ? Twine(*Opts.DiagnosticsHotnessThreshold)
-                  : "auto");
-
   GenerateArg(Consumer, OPT_fdiagnostics_misexpect_tolerance_EQ,
               Twine(*Opts.DiagnosticsMisExpectTolerance));
 
@@ -1712,25 +1706,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
       IK.getLanguage() != Language::LLVM_IR)
     Diags.Report(diag::warn_drv_diagnostics_hotness_requires_pgo)
         << "-fdiagnostics-show-hotness";
-
-  // Parse remarks hotness threshold. Valid value is either integer or 'auto'.
-  if (auto *arg =
-          Args.getLastArg(options::OPT_fdiagnostics_hotness_threshold_EQ)) {
-    auto ResultOrErr =
-        llvm::remarks::parseHotnessThresholdOption(arg->getValue());
-
-    if (!ResultOrErr) {
-      Diags.Report(diag::err_drv_invalid_diagnotics_hotness_threshold)
-          << "-fdiagnostics-hotness-threshold=";
-    } else {
-      Opts.DiagnosticsHotnessThreshold = *ResultOrErr;
-      if ((!Opts.DiagnosticsHotnessThreshold ||
-           *Opts.DiagnosticsHotnessThreshold > 0) &&
-          !UsingProfile)
-        Diags.Report(diag::warn_drv_diagnostics_hotness_requires_pgo)
-            << "-fdiagnostics-hotness-threshold=";
-    }
-  }
 
   if (auto *arg =
           Args.getLastArg(options::OPT_fdiagnostics_misexpect_tolerance_EQ)) {

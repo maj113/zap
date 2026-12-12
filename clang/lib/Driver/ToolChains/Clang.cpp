@@ -3411,13 +3411,6 @@ static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
                      options::OPT_fno_lifetime_safety_c);
 
   if (const Arg *A =
-          Args.getLastArg(options::OPT_fdiagnostics_hotness_threshold_EQ)) {
-    std::string Opt =
-        std::string("-fdiagnostics-hotness-threshold=") + A->getValue();
-    CmdArgs.push_back(Args.MakeArgString(Opt));
-  }
-
-  if (const Arg *A =
           Args.getLastArg(options::OPT_fdiagnostics_misexpect_tolerance_EQ)) {
     std::string Opt =
         std::string("-fdiagnostics-misexpect-tolerance=") + A->getValue();
