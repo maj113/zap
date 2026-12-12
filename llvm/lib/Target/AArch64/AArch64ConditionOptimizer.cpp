@@ -738,14 +738,3 @@ bool AArch64ConditionOptimizerImpl::run(MachineFunction &MF,
   return Changed;
 }
 
-PreservedAnalyses
-AArch64ConditionOptimizerPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  auto &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  bool Changed = AArch64ConditionOptimizerImpl().run(MF, MDT);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

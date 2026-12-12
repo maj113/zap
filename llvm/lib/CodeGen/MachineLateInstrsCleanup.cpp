@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineLateInstrsCleanup.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/Statistic.h"
@@ -96,17 +95,6 @@ bool MachineLateInstrsCleanupLegacy::runOnMachineFunction(MachineFunction &MF) {
     return false;
 
   return MachineLateInstrsCleanup().run(MF);
-}
-
-PreservedAnalyses
-MachineLateInstrsCleanupPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  if (!MachineLateInstrsCleanup().run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool MachineLateInstrsCleanup::run(MachineFunction &MF) {

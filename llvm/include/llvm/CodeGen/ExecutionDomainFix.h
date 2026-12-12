@@ -24,7 +24,6 @@
 
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/LoopTraversal.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/ReachingDefAnalysis.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -135,16 +134,6 @@ public:
   }
 
   StringRef getPassName() const override { return "Execution Domain Fix"; }
-};
-
-class ExecutionDomainFixPass
-    : public OptionalPassInfoMixin<ExecutionDomainFixPass> {
-public:
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-  MachineFunctionProperties getRequiredProperties() const {
-    return MachineFunctionProperties().setNoVRegs();
-  }
 };
 
 } // namespace llvm

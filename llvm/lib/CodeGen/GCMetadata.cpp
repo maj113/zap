@@ -21,53 +21,6 @@
 
 using namespace llvm;
 
-bool GCStrategyMap::invalidate(Module &M, const PreservedAnalyses &PA,
-                               ModuleAnalysisManager::Invalidator &) {
-  for (const auto &F : M) {
-    if (F.isDeclaration() || !F.hasGC())
-      continue;
-    if (!contains(F.getGC()))
-      return true;
-  }
-  return false;
-}
-
-AnalysisKey CollectorMetadataAnalysis::Key;
-
-CollectorMetadataAnalysis::Result
-CollectorMetadataAnalysis::run(Module &M, ModuleAnalysisManager &MAM) {
-  Result StrategyMap;
-  for (auto &F : M) {
-    if (F.isDeclaration() || !F.hasGC())
-      continue;
-    StringRef GCName = F.getGC();
-    auto [It, Inserted] = StrategyMap.try_emplace(GCName);
-    if (Inserted) {
-      It->second = getGCStrategy(GCName);
-      It->second->Name = GCName;
-    }
-  }
-  return StrategyMap;
-}
-
-AnalysisKey GCFunctionAnalysis::Key;
-
-GCFunctionAnalysis::Result
-GCFunctionAnalysis::run(Function &F, FunctionAnalysisManager &FAM) {
-  assert(!F.isDeclaration() && "Can only get GCFunctionInfo for a definition!");
-  assert(F.hasGC() && "Function doesn't have GC!");
-
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  assert(
-      MAMProxy.cachedResultExists<CollectorMetadataAnalysis>(*F.getParent()) &&
-      "This pass need module analysis `collector-metadata`!");
-  auto &Map =
-      *MAMProxy.getCachedResult<CollectorMetadataAnalysis>(*F.getParent());
-  GCStrategy &S = *Map.try_emplace(F.getGC()).first->second;
-  GCFunctionInfo Info(F, S);
-  return Info;
-}
-
 INITIALIZE_PASS(GCModuleInfo, "collector-metadata",
                 "Create Garbage Collector Module Metadata", false, true)
 
@@ -77,12 +30,6 @@ GCFunctionInfo::GCFunctionInfo(const Function &F, GCStrategy &S)
     : F(F), S(S), FrameSize(~0LL) {}
 
 GCFunctionInfo::~GCFunctionInfo() = default;
-
-bool GCFunctionInfo::invalidate(Function &F, const PreservedAnalyses &PA,
-                                FunctionAnalysisManager::Invalidator &) {
-  auto PAC = PA.getChecker<GCFunctionAnalysis>();
-  return !PAC.preserved() && !PAC.preservedSet<AllAnalysesOn<Function>>();
-}
 
 // -----------------------------------------------------------------------------
 

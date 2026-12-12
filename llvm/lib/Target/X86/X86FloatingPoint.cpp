@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/EdgeBundles.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -1811,16 +1810,3 @@ bool X86FPStackifierLegacy::runOnMachineFunction(MachineFunction &MF) {
   return FPS().run(MF, Bundles);
 }
 
-PreservedAnalyses
-X86FPStackifierPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  FPS Impl;
-  if (!Impl.shouldRun(MF))
-    return PreservedAnalyses::all();
-
-  EdgeBundles *Bundles = &MFAM.getResult<EdgeBundlesAnalysis>(MF);
-  bool Changed = Impl.run(MF, Bundles);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

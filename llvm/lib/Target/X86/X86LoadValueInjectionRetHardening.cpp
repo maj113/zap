@@ -103,14 +103,6 @@ bool X86LoadValueInjectionRetHardeningLegacy::runOnMachineFunction(
   return runX86LoadValueInjectionRetHardening(MF);
 }
 
-PreservedAnalyses X86LoadValueInjectionRetHardeningPass::run(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  return runX86LoadValueInjectionRetHardening(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS(X86LoadValueInjectionRetHardeningLegacy, PASS_KEY,
                 "X86 LVI ret hardener", false, false)
 

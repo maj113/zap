@@ -15,7 +15,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/EHContGuardTargets.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -87,11 +86,3 @@ FunctionPass *llvm::createEHContGuardTargetsLegacy() {
   return new EHContGuardTargetsLegacy();
 }
 
-PreservedAnalyses
-EHContGuardTargetsPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  if (!runEHContGuardTargets(MF))
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

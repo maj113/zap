@@ -317,18 +317,6 @@ bool AArch64A57FPLoadBalancingLegacy::runOnMachineFunction(
   return AArch64A57FPLoadBalancingImpl(RCI).run(MF);
 }
 
-PreservedAnalyses
-AArch64A57FPLoadBalancingPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  RegisterClassInfo *RCI = &MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  if (AArch64A57FPLoadBalancingImpl(RCI).run(MF)) {
-    PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-    PA.preserveSet<CFGAnalyses>();
-    return PA;
-  }
-  return PreservedAnalyses::all();
-}
-
 bool AArch64A57FPLoadBalancingImpl::runOnBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
 

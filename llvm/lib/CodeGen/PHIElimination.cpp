@@ -12,7 +12,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/PHIElimination.h"
 #include "PHIEliminationUtils.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -149,15 +148,6 @@ public:
     MBFI = MBFIWrapper ? &MBFIWrapper->getMBFI() : nullptr;
   }
 
-  PHIEliminationImpl(MachineFunction &MF, MachineFunctionAnalysisManager &AM)
-      : SI(AM.getCachedResult<SlotIndexesAnalysis>(MF)),
-        LIS(AM.getCachedResult<LiveIntervalsAnalysis>(MF)),
-        MLI(AM.getCachedResult<MachineLoopAnalysis>(MF)),
-        MDT(AM.getCachedResult<MachineDominatorTreeAnalysis>(MF)),
-        PDT(AM.getCachedResult<MachinePostDominatorTreeAnalysis>(MF)),
-        MBPI(AM.getCachedResult<MachineBranchProbabilityAnalysis>(MF)),
-        MBFI(AM.getCachedResult<MachineBlockFrequencyAnalysis>(MF)) {}
-
   bool run(MachineFunction &MF);
 };
 
@@ -180,23 +170,6 @@ public:
 };
 
 } // end anonymous namespace
-
-PreservedAnalyses
-PHIEliminationPass::run(MachineFunction &MF,
-                        MachineFunctionAnalysisManager &MFAM) {
-  PHIEliminationImpl Impl(MF, MFAM);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  PA.preserve<MachineDominatorTreeAnalysis>();
-  PA.preserve<MachinePostDominatorTreeAnalysis>();
-  PA.preserve<MachineLoopAnalysis>();
-  PA.preserve<MachineBlockFrequencyAnalysis>();
-  return PA;
-}
 
 STATISTIC(NumLowered, "Number of phis lowered");
 STATISTIC(NumCriticalEdgesSplit, "Number of critical edges split");

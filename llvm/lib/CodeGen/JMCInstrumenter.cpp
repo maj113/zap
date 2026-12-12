@@ -20,7 +20,6 @@
 //   weak symbol.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/JMCInstrumenter.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/CodeGen/Passes.h"
@@ -51,11 +50,6 @@ struct JMCInstrumenter : public ModulePass {
 };
 char JMCInstrumenter::ID = 0;
 } // namespace
-
-PreservedAnalyses JMCInstrumenterPass::run(Module &M, ModuleAnalysisManager &) {
-  bool Changed = runImpl(M);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
 
 INITIALIZE_PASS(
     JMCInstrumenter, DEBUG_TYPE,

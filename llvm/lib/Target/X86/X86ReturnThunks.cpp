@@ -97,14 +97,6 @@ bool X86ReturnThunksLegacy::runOnMachineFunction(MachineFunction &MF) {
   return runX86ReturnThunks(MF);
 }
 
-PreservedAnalyses
-X86ReturnThunksPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  return runX86ReturnThunks(MF) ? getMachineFunctionPassPreservedAnalyses()
-                                      .preserveSet<CFGAnalyses>()
-                                : PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS(X86ReturnThunksLegacy, PASS_KEY, "X86 Return Thunks", false,
                 false)
 

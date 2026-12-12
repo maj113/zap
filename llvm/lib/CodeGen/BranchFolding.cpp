@@ -24,7 +24,6 @@
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/Analysis.h"
-#include "llvm/CodeGen/BranchFoldingPass.h"
 #include "llvm/CodeGen/MBFIWrapper.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
@@ -143,32 +142,6 @@ char &llvm::BranchFolderPassID = BranchFolderLegacy::ID;
 
 INITIALIZE_PASS(BranchFolderLegacy, DEBUG_TYPE, "Control Flow Optimizer", false,
                 false)
-
-PreservedAnalyses BranchFolderPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  bool EnableTailMerge =
-      !MF.getTarget().requiresStructuredCFG() && this->EnableTailMerge;
-
-  auto &MBPI = MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  auto *PSI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                  .getCachedResult<ProfileSummaryAnalysis>(
-                      *MF.getFunction().getParent());
-  if (!PSI)
-    report_fatal_error(
-        "ProfileSummaryAnalysis is required for BranchFoldingPass", false);
-
-  auto &MBFI = MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  MBFIWrapper MBBFreqInfo(MBFI);
-  BranchFolder Folder(EnableTailMerge, /*CommonHoist=*/true, MBBFreqInfo, MBPI,
-                      PSI);
-  Folder.setBasicBlockReordering(true);
-  if (Folder.OptimizeFunction(MF, MF.getSubtarget().getInstrInfo(),
-                              MF.getSubtarget().getRegisterInfo()))
-    return getMachineFunctionPassPreservedAnalyses();
-
-  return PreservedAnalyses::all();
-}
 
 bool BranchFolderLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))

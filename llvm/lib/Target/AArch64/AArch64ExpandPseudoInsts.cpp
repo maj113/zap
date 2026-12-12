@@ -2035,13 +2035,3 @@ FunctionPass *llvm::createAArch64ExpandPseudoLegacyPass() {
   return new AArch64ExpandPseudoLegacy();
 }
 
-PreservedAnalyses
-AArch64ExpandPseudoPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64ExpandPseudoImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

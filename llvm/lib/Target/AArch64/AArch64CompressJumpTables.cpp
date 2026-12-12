@@ -180,17 +180,6 @@ bool AArch64CompressJumpTablesLegacy::runOnMachineFunction(
   return AArch64CompressJumpTablesImpl().run(MF);
 }
 
-PreservedAnalyses
-AArch64CompressJumpTablesPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64CompressJumpTablesImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 FunctionPass *llvm::createAArch64CompressJumpTablesPass() {
   return new AArch64CompressJumpTablesLegacy();
 }

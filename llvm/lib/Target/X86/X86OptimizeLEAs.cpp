@@ -707,20 +707,3 @@ bool X86OptimizeLEAsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return PassImpl.runOnMachineFunction(MF, PSI, MBFI);
 }
 
-PreservedAnalyses
-X86OptimizeLEAsPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  ProfileSummaryInfo *PSI =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-          .getCachedResult<ProfileSummaryAnalysis>(
-              *MF.getFunction().getParent());
-  MachineBlockFrequencyInfo *MBFI =
-      (PSI && PSI->hasProfileSummary())
-          ? &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF)
-          : nullptr;
-  X86OptimizeLEAsImpl PassImpl;
-  bool Changed = PassImpl.runOnMachineFunction(MF, PSI, MBFI);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

@@ -160,9 +160,3 @@ bool X86FixupSetCCLegacy::runOnMachineFunction(MachineFunction &MF) {
   return fixupSetCC(MF);
 }
 
-PreservedAnalyses X86FixupSetCCPass::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  return fixupSetCC(MF) ? getMachineFunctionPassPreservedAnalyses()
-                              .preserveSet<CFGAnalyses>()
-                        : PreservedAnalyses::all();
-}

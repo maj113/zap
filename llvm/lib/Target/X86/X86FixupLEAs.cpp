@@ -918,22 +918,3 @@ bool FixupLEAsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return PassImpl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses X86FixupLEAsPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &MFAM) {
-  ProfileSummaryInfo *PSI =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-          .getCachedResult<ProfileSummaryAnalysis>(
-              *MF.getFunction().getParent());
-  if (!PSI)
-    report_fatal_error("x86-fixup-leas requires ProfileSummaryAnalysis", false);
-  MachineBlockFrequencyInfo *MBFI =
-      &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-
-  FixupLEAsImpl PassImpl(PSI, MBFI);
-  bool Changed = PassImpl.runOnMachineFunction(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

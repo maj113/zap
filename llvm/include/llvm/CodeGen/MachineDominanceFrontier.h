@@ -14,7 +14,6 @@
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/Support/GenericDomTree.h"
 
 namespace llvm {
@@ -30,8 +29,6 @@ public:
 
  MachineDominanceFrontier() = default;
 
- LLVM_ABI bool invalidate(MachineFunction &F, const PreservedAnalyses &PA,
-                          MachineFunctionAnalysisManager::Invalidator &);
 };
 
 class LLVM_ABI MachineDominanceFrontierWrapperPass
@@ -60,18 +57,6 @@ public:
   void releaseMemory() override;
 
   MachineDominanceFrontier &getMDF();
-};
-
-class MachineDominanceFrontierAnalysis
-    : public AnalysisInfoMixin<MachineDominanceFrontierAnalysis> {
-  friend AnalysisInfoMixin<MachineDominanceFrontierAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = MachineDominanceFrontier;
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
 };
 
 } // end namespace llvm

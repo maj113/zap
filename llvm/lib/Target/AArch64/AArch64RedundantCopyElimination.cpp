@@ -496,17 +496,6 @@ bool AArch64RedundantCopyEliminationLegacy::runOnMachineFunction(
   return AArch64RedundantCopyEliminationImpl().run(MF);
 }
 
-PreservedAnalyses
-AArch64RedundantCopyEliminationPass::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64RedundantCopyEliminationImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 FunctionPass *llvm::createAArch64RedundantCopyEliminationPass() {
   return new AArch64RedundantCopyEliminationLegacy();
 }

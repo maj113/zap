@@ -15,7 +15,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/TypePromotion.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -1093,17 +1092,3 @@ FunctionPass *llvm::createTypePromotionLegacyPass() {
   return new TypePromotionLegacy();
 }
 
-PreservedAnalyses TypePromotionPass::run(Function &F,
-                                         FunctionAnalysisManager &AM) {
-  auto &TTI = AM.getResult<TargetIRAnalysis>(F);
-  auto &LI = AM.getResult<LoopAnalysis>(F);
-  TypePromotionImpl TP;
-
-  bool Changed = TP.run(F, TM, TTI, LI);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

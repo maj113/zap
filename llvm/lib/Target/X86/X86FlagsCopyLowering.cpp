@@ -33,13 +33,11 @@
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSSAUpdater.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
@@ -878,12 +876,3 @@ bool X86FlagsCopyLoweringLegacy::runOnMachineFunction(MachineFunction &MF) {
   return X86FlagsCopyLoweringImpl(MDT).runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FlagsCopyLoweringPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  MachineDominatorTree *MDT =
-      MFAM.getCachedResult<MachineDominatorTreeAnalysis>(MF);
-  bool Changed = X86FlagsCopyLoweringImpl(MDT).runOnMachineFunction(MF);
-  return Changed ? PreservedAnalyses::all()
-                 : getMachineFunctionPassPreservedAnalyses();
-}

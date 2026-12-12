@@ -20,11 +20,6 @@ class StructType;
 /// laid out like libgcc's SjLj_Function_Context.
 LLVM_ABI StructType *getSjLjFunctionContextType(const Module &M);
 
-class SjLjEHPreparePass : public RequiredPassInfoMixin<SjLjEHPreparePass> {
-public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
-
 } // namespace llvm
 
 #endif // LLVM_CODEGEN_SJLJEHPREPARE_H

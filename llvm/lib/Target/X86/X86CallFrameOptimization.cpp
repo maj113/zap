@@ -642,11 +642,3 @@ bool X86CallFrameOptimizationLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86CallFrameOptimizationPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &MFAM) {
-  X86CallFrameOptimizationImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                 : PreservedAnalyses::all();
-}

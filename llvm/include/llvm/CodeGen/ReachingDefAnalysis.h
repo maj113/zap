@@ -26,7 +26,6 @@
 #include "llvm/ADT/TinyPtrVector.h"
 #include "llvm/CodeGen/LoopTraversal.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/InitializePasses.h"
 
 namespace llvm {
@@ -162,9 +161,6 @@ public:
   LLVM_ABI ReachingDefInfo();
   LLVM_ABI ReachingDefInfo(ReachingDefInfo &&);
   LLVM_ABI ~ReachingDefInfo();
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &F, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   LLVM_ABI void run(MachineFunction &mf);
   LLVM_ABI void print(raw_ostream &OS);
@@ -321,29 +317,6 @@ private:
   /// Reg that reaches MI, relative to the begining of MI's basic block.
   /// Note that Reg may represent a stack slot.
   MachineInstr *getReachingLocalMIDef(MachineInstr *MI, Register Reg) const;
-};
-
-class ReachingDefAnalysis : public AnalysisInfoMixin<ReachingDefAnalysis> {
-  friend AnalysisInfoMixin<ReachingDefAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = ReachingDefInfo;
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-/// Printer pass for the \c ReachingDefInfo results.
-class ReachingDefPrinterPass
-    : public RequiredPassInfoMixin<ReachingDefPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit ReachingDefPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
 };
 
 class LLVM_ABI ReachingDefInfoWrapperPass : public MachineFunctionPass {

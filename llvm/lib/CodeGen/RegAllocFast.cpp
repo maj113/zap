@@ -23,7 +23,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RegAllocFast.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/IndexedMap.h"
@@ -2124,38 +2123,6 @@ bool RegAllocFastImpl::runOnMachineFunction(MachineFunction &MF,
   StackSlotForVirtReg.clear();
   LiveDbgValueMap.clear();
   return true;
-}
-
-PreservedAnalyses RegAllocFastPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  RegAllocFastImpl Impl(Opts.Filter, Opts.ClearVRegs);
-  bool Changed = Impl.runOnMachineFunction(
-      MF, MFAM.getResult<MachineRegisterClassAnalysis>(MF));
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
-void RegAllocFastPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  bool PrintFilterName = Opts.FilterName != "all";
-  bool PrintNoClearVRegs = !Opts.ClearVRegs;
-  bool PrintSemicolon = PrintFilterName && PrintNoClearVRegs;
-
-  OS << "regallocfast";
-  if (PrintFilterName || PrintNoClearVRegs) {
-    OS << '<';
-    if (PrintFilterName)
-      OS << "filter=" << Opts.FilterName;
-    if (PrintSemicolon)
-      OS << ';';
-    if (PrintNoClearVRegs)
-      OS << "no-clear-vregs";
-    OS << '>';
-  }
 }
 
 FunctionPass *llvm::createFastRegisterAllocator() { return new RegAllocFast(); }

@@ -116,26 +116,6 @@ public:
   void print(raw_ostream &O, const Module * = nullptr) const override;
 };
 
-class LiveStacksAnalysis : public AnalysisInfoMixin<LiveStacksAnalysis> {
-  static AnalysisKey Key;
-  friend AnalysisInfoMixin<LiveStacksAnalysis>;
-
-public:
-  using Result = LiveStacks;
-
-  LLVM_ABI LiveStacks run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &);
-};
-
-class LiveStacksPrinterPass
-    : public RequiredPassInfoMixin<LiveStacksPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LiveStacksPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &AM);
-};
 } // end namespace llvm
 
 #endif

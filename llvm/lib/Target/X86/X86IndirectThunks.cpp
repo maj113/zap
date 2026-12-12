@@ -31,10 +31,8 @@
 #include "X86Subtarget.h"
 #include "llvm/CodeGen/IndirectThunks.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Analysis.h"
@@ -242,25 +240,3 @@ FunctionPass *llvm::createX86IndirectThunksLegacyPass() {
 
 char X86IndirectThunksLegacy::ID = 0;
 
-X86IndirectThunksPass::X86IndirectThunksPass()
-    : RetpolineInserter(std::make_unique<RetpolineThunkInserter>()),
-      LVIInserter(std::make_unique<LVIThunkInserter>()) {}
-X86IndirectThunksPass::X86IndirectThunksPass(X86IndirectThunksPass &&) =
-    default;
-X86IndirectThunksPass::~X86IndirectThunksPass() = default;
-
-PreservedAnalyses
-X86IndirectThunksPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MachineModuleAnalysis::Result *MMI =
-      MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-          .getCachedResult<MachineModuleAnalysis>(
-              *MF.getFunction().getParent());
-  assert(MMI && "MachineModuleAnalysis must be available");
-
-  bool Changed = RetpolineInserter->run(MMI->getMMI(), MF);
-  Changed |= LVIInserter->run(MMI->getMMI(), MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

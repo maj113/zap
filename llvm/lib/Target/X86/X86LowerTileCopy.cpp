@@ -167,10 +167,3 @@ bool X86LowerTileCopyLegacy::runOnMachineFunction(MachineFunction &MF) {
   return lowerTileCopy(MF);
 }
 
-PreservedAnalyses
-X86LowerTileCopyPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  return lowerTileCopy(MF) ? getMachineFunctionPassPreservedAnalyses()
-                                 .preserveSet<CFGAnalyses>()
-                           : PreservedAnalyses::all();
-}

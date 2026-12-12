@@ -17,7 +17,6 @@
 /// blocks in a function.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/CFIInstrInserter.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -215,13 +214,6 @@ INITIALIZE_PASS(CFIInstrInserterLegacy, "cfi-instr-inserter",
                 false)
 FunctionPass *llvm::createCFIInstrInserterLegacy() {
   return new CFIInstrInserterLegacy();
-}
-
-PreservedAnalyses
-CFIInstrInserterPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  CFIInstrInserterImpl().run(MF);
-  return PreservedAnalyses::all();
 }
 
 void CFIInstrInserterImpl::calculateCFAInfo(MachineFunction &MF) {

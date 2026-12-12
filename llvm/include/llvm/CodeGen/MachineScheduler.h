@@ -1507,50 +1507,6 @@ ScheduleDAGMI *createSchedPostRA(MachineSchedContext *C) {
                            /*RemoveKillFlags=*/true, getPostRABreakAntiDeps());
 }
 
-class MachineSchedulerPass
-    : public OptionalPassInfoMixin<MachineSchedulerPass> {
-  // FIXME: Remove this member once RegisterClassInfo is queryable as an
-  // analysis.
-  std::unique_ptr<impl_detail::MachineSchedulerImpl> Impl;
-  const TargetMachine *TM;
-
-public:
-  LLVM_ABI MachineSchedulerPass(const TargetMachine *TM);
-  LLVM_ABI MachineSchedulerPass(MachineSchedulerPass &&Other);
-  LLVM_ABI ~MachineSchedulerPass();
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
-
-class SSAMachineSchedulerPass
-    : public OptionalPassInfoMixin<SSAMachineSchedulerPass> {
-  // FIXME: Remove this member once RegisterClassInfo is queryable as an
-  // analysis.
-  std::unique_ptr<impl_detail::SSAMachineSchedulerImpl> Impl;
-  const TargetMachine *TM;
-
-public:
-  LLVM_ABI SSAMachineSchedulerPass(const TargetMachine *TM);
-  LLVM_ABI SSAMachineSchedulerPass(SSAMachineSchedulerPass &&Other);
-  LLVM_ABI ~SSAMachineSchedulerPass();
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
-
-class PostMachineSchedulerPass
-    : public OptionalPassInfoMixin<PostMachineSchedulerPass> {
-  // FIXME: Remove this member once RegisterClassInfo is queryable as an
-  // analysis.
-  std::unique_ptr<impl_detail::PostMachineSchedulerImpl> Impl;
-  const TargetMachine *TM;
-
-public:
-  LLVM_ABI PostMachineSchedulerPass(const TargetMachine *TM);
-  LLVM_ABI PostMachineSchedulerPass(PostMachineSchedulerPass &&Other);
-  LLVM_ABI ~PostMachineSchedulerPass();
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_MACHINESCHEDULER_H

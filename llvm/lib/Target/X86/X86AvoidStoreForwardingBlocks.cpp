@@ -675,15 +675,3 @@ bool X86AvoidSFBLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86AvoidStoreForwardingBlocksPass::run(MachineFunction &MF,
-                                       MachineFunctionAnalysisManager &MFAM) {
-  AliasAnalysis *AA =
-      &MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-           .getManager()
-           .getResult<AAManager>(MF.getFunction());
-  X86AvoidSFBImpl Impl(AA);
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                 : PreservedAnalyses::all();
-}

@@ -39,7 +39,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -756,19 +755,6 @@ bool AArch64SIMDInstrOptLegacy::runOnMachineFunction(MachineFunction &MF) {
     return false;
 
   return AArch64SIMDInstrOptImpl(SIMDInstrTable, InterlEarlyExit).run(MF);
-}
-
-PreservedAnalyses
-AArch64SIMDInstrOptPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed =
-      AArch64SIMDInstrOptImpl(SIMDInstrTable, InterlEarlyExit).run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 /// Returns an instance of the high cost ASIMD instruction replacement

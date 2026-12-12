@@ -37,7 +37,6 @@
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -1338,40 +1337,9 @@ bool LiveDebugVariablesWrapperLegacy::runOnMachineFunction(
   return false;
 }
 
-AnalysisKey LiveDebugVariablesAnalysis::Key;
-
-LiveDebugVariables
-LiveDebugVariablesAnalysis::run(MachineFunction &MF,
-                                MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  auto *LIS = &MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  LiveDebugVariables LDV;
-  LDV.analyze(MF, LIS);
-  return LDV;
-}
-
-PreservedAnalyses
-LiveDebugVariablesPrinterPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  auto &LDV = MFAM.getResult<LiveDebugVariablesAnalysis>(MF);
-  LDV.print(OS);
-  return PreservedAnalyses::all();
-}
-
 void LiveDebugVariables::releaseMemory() {
   if (PImpl)
     PImpl->clear();
-}
-
-bool LiveDebugVariables::invalidate(
-    MachineFunction &, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  auto PAC = PA.getChecker<LiveDebugVariablesAnalysis>();
-  // Some architectures split the register allocation into multiple phases based
-  // on register classes. This requires preserving analyses between the phases
-  // by default.
-  return !PAC.preservedWhenStateless();
 }
 
 void LiveDebugVariables::analyze(MachineFunction &MF, LiveIntervals *LIS) {

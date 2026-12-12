@@ -135,10 +135,3 @@ bool X86GlobalBaseRegLegacy::runOnMachineFunction(MachineFunction &MF) {
   return initGlobalBaseReg(MF);
 }
 
-PreservedAnalyses
-X86GlobalBaseRegPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  return initGlobalBaseReg(MF) ? getMachineFunctionPassPreservedAnalyses()
-                                     .preserveSet<CFGAnalyses>()
-                               : PreservedAnalyses::all();
-}

@@ -858,12 +858,3 @@ bool X86CmovConversionLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86CmovConversionPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MachineLoopInfo *MLI = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  X86CmovConversionImpl Impl(MLI);
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                 : PreservedAnalyses::all();
-}

@@ -31,7 +31,6 @@
 
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/Support/Compiler.h"
@@ -114,9 +113,6 @@ public:
   MachineLoopInfo(const MachineLoopInfo &) = delete;
   MachineLoopInfo &operator=(const MachineLoopInfo &) = delete;
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   /// Find the block that either is the loop preheader, or could
   /// speculatively be used as the preheader. This is e.g. useful to place
@@ -137,28 +133,6 @@ public:
   LLVM_ABI void
   calculate(MachineFunction &MF,
             function_ref<const DomTreeBase<MachineBasicBlock> &()> GetDomTree);
-};
-
-/// Analysis pass that exposes the \c MachineLoopInfo for a machine function.
-class MachineLoopAnalysis : public AnalysisInfoMixin<MachineLoopAnalysis> {
-  friend AnalysisInfoMixin<MachineLoopAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachineLoopInfo;
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-/// Printer pass for the \c LoopAnalysis results.
-class MachineLoopPrinterPass
-    : public RequiredPassInfoMixin<MachineLoopPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachineLoopPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
 };
 
 class LLVM_ABI MachineLoopInfoWrapperPass : public MachineFunctionPass {

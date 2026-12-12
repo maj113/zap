@@ -52,7 +52,6 @@
 #include "llvm/ADT/SparseSet.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 
 namespace llvm {
@@ -409,9 +408,6 @@ public:
   /// Call Ensemble::getTrace() again to update any trace handles.
   LLVM_ABI void invalidate(const MachineBasicBlock *MBB);
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   LLVM_ABI void verifyAnalysis() const;
 
@@ -449,24 +445,6 @@ inline raw_ostream &operator<<(raw_ostream &OS,
   En.print(OS);
   return OS;
 }
-
-class MachineTraceMetricsAnalysis
-    : public AnalysisInfoMixin<MachineTraceMetricsAnalysis> {
-  friend AnalysisInfoMixin<MachineTraceMetricsAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = MachineTraceMetrics;
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-/// Verifier pass for \c MachineTraceMetrics.
-struct MachineTraceMetricsVerifierPass
-    : RequiredPassInfoMixin<MachineTraceMetricsVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 
 class LLVM_ABI MachineTraceMetricsWrapperPass : public MachineFunctionPass {
 public:

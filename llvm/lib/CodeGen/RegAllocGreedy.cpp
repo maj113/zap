@@ -44,10 +44,8 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
-#include "llvm/CodeGen/RegAllocGreedyPass.h"
 #include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
 #include "llvm/CodeGen/RegAllocRegistry.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
@@ -206,7 +204,6 @@ struct RAGreedy::RequiredAnalyses {
 
   RequiredAnalyses() = delete;
   RequiredAnalyses(Pass &P);
-  RequiredAnalyses(MachineFunction &MF, MachineFunctionAnalysisManager &MFAM);
 };
 
 RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
@@ -226,54 +223,6 @@ RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
   EvictProvider = Analyses.EvictProvider;
   PriorityProvider = Analyses.PriorityProvider;
   RegClassInfo = Analyses.RCI;
-}
-
-void RAGreedyPass::printPipeline(
-    raw_ostream &OS,
-    function_ref<StringRef(StringRef)> MapClassName2PassName) const {
-  StringRef FilterName = Opts.FilterName.empty() ? "all" : Opts.FilterName;
-  OS << "greedy<" << FilterName << '>';
-}
-
-RAGreedy::RequiredAnalyses::RequiredAnalyses(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  LIS = &MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  LRM = &MFAM.getResult<LiveRegMatrixAnalysis>(MF);
-  LSS = &MFAM.getResult<LiveStacksAnalysis>(MF);
-  Indexes = &MFAM.getResult<SlotIndexesAnalysis>(MF);
-  MBFI = &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  DomTree = &MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  ORE = &MFAM.getResult<MachineOptimizationRemarkEmitterAnalysis>(MF);
-  Loops = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  Bundles = &MFAM.getResult<EdgeBundlesAnalysis>(MF);
-  SpillPlacer = &MFAM.getResult<SpillPlacementAnalysis>(MF);
-  DebugVars = &MFAM.getResult<LiveDebugVariablesAnalysis>(MF);
-  EvictProvider = MFAM.getResult<RegAllocEvictionAdvisorAnalysis>(MF).Provider;
-  PriorityProvider =
-      MFAM.getResult<RegAllocPriorityAdvisorAnalysis>(MF).Provider;
-  VRM = &MFAM.getResult<VirtRegMapAnalysis>(MF);
-  RCI = &MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-}
-
-PreservedAnalyses RAGreedyPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  RAGreedy::RequiredAnalyses Analyses(MF, MFAM);
-  RAGreedy Impl(Analyses, Opts.Filter);
-
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  PA.preserve<LiveDebugVariablesAnalysis>();
-  PA.preserve<LiveStacksAnalysis>();
-  PA.preserve<VirtRegMapAnalysis>();
-  PA.preserve<LiveRegMatrixAnalysis>();
-  return PA;
 }
 
 RAGreedy::RequiredAnalyses::RequiredAnalyses(Pass &P) {

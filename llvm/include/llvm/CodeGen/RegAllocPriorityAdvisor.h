@@ -72,31 +72,6 @@ public:
              SlotIndexes &SI) = 0;
 };
 
-class RegAllocPriorityAdvisorAnalysis
-    : public AnalysisInfoMixin<RegAllocPriorityAdvisorAnalysis> {
-  static AnalysisKey Key;
-  friend AnalysisInfoMixin<RegAllocPriorityAdvisorAnalysis>;
-
-public:
-  struct Result {
-    // Owned by this analysis.
-    RegAllocPriorityAdvisorProvider *Provider;
-
-    bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                    MachineFunctionAnalysisManager::Invalidator &Inv) {
-      auto PAC = PA.getChecker<RegAllocPriorityAdvisorAnalysis>();
-      return !PAC.preservedWhenStateless() ||
-             Inv.invalidate<SlotIndexesAnalysis>(MF, PA);
-    }
-  };
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-
-private:
-  std::unique_ptr<RegAllocPriorityAdvisorProvider> Provider;
-};
-
 class LLVM_ABI RegAllocPriorityAdvisorAnalysisLegacy : public ImmutablePass {
 public:
   RegAllocPriorityAdvisorAnalysisLegacy() : ImmutablePass(ID) {}

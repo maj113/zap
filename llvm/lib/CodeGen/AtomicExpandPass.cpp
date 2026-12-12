@@ -21,7 +21,6 @@
 #include "llvm/Analysis/InstSimplifyFolder.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/VectorUtils.h"
-#include "llvm/CodeGen/AtomicExpand.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -563,28 +562,6 @@ bool AtomicExpandLegacy::runOnFunction(Function &F) {
 
 FunctionPass *llvm::createAtomicExpandLegacyPass() {
   return new AtomicExpandLegacy();
-}
-
-PreservedAnalyses AtomicExpandPass::run(Function &F,
-                                        FunctionAnalysisManager &FAM) {
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-
-  const ModuleLibcallLoweringInfo *LibcallResult =
-      MAMProxy.getCachedResult<LibcallLoweringModuleAnalysis>(*F.getParent());
-
-  if (!LibcallResult) {
-    F.getContext().emitError("'" + LibcallLoweringModuleAnalysis::name() +
-                             "' analysis required");
-    return PreservedAnalyses::all();
-  }
-
-  AtomicExpandImpl AE;
-
-  bool Changed = AE.run(F, *LibcallResult, TM);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return PreservedAnalyses::none();
 }
 
 bool AtomicExpandImpl::bracketInstWithFences(Instruction *I,

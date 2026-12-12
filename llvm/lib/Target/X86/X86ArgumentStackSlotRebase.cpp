@@ -196,10 +196,3 @@ bool X86ArgumentStackSlotLegacy::runOnMachineFunction(MachineFunction &MF) {
   return argumentStackSlotRebase(MF);
 }
 
-PreservedAnalyses
-X86ArgumentStackSlotPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  return argumentStackSlotRebase(MF) ? getMachineFunctionPassPreservedAnalyses()
-                                           .preserveSet<CFGAnalyses>()
-                                     : PreservedAnalyses::all();
-}

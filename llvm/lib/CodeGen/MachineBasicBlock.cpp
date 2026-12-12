@@ -1201,25 +1201,16 @@ public:
 };
 
 MachineBasicBlock *
-MachineBasicBlock::SplitCriticalEdge(MachineBasicBlock *Succ, Pass *P,
-                                     MachineFunctionAnalysisManager *MFAM,
+MachineBasicBlock::SplitCriticalEdge(MachineBasicBlock *Succ, Pass &P,
                                      MachineDomTreeUpdater *MDTU) {
-#define GET_RESULT(RESULT, GETTER, INFIX)                                      \
-  [MF, P, MFAM]() {                                                            \
-    if (P) {                                                                   \
-      auto *Wrapper = P->getAnalysisIfAvailable<RESULT##INFIX##WrapperPass>(); \
-      return Wrapper ? &Wrapper->GETTER() : nullptr;                           \
-    }                                                                          \
-    return MFAM->getCachedResult<RESULT##Analysis>(*MF);                       \
-  }()
-
-  assert((P || MFAM) && "Need a way to get analysis results!");
-  MachineFunction *MF = getParent();
-  LiveIntervals *LIS = GET_RESULT(LiveIntervals, getLIS, );
-  SlotIndexes *Indexes = GET_RESULT(SlotIndexes, getSI, );
-  MachineLoopInfo *MLI = GET_RESULT(MachineLoop, getLI, Info);
-  return SplitCriticalEdge(Succ, {LIS, Indexes, MLI}, MDTU);
-#undef GET_RESULT
+  auto *LISW = P.getAnalysisIfAvailable<LiveIntervalsWrapperPass>();
+  auto *SIW = P.getAnalysisIfAvailable<SlotIndexesWrapperPass>();
+  auto *MLIW = P.getAnalysisIfAvailable<MachineLoopInfoWrapperPass>();
+  return SplitCriticalEdge(Succ,
+                           {LISW ? &LISW->getLIS() : nullptr,
+                            SIW ? &SIW->getSI() : nullptr,
+                            MLIW ? &MLIW->getLI() : nullptr},
+                           MDTU);
 }
 
 MachineBasicBlock *

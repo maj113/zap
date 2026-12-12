@@ -18,7 +18,6 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/ADT/ilist.h"
 #include "llvm/ADT/iterator_range.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBundleIterator.h"
 #include "llvm/IR/DebugLoc.h"
@@ -990,28 +989,13 @@ public:
     std::vector<SparseBitVector<>> *LiveOutSets = nullptr;
   };
 
-  MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ, Pass &P,
-                    MachineDomTreeUpdater *MDTU = nullptr) {
-    return SplitCriticalEdge(Succ, &P, nullptr, MDTU);
-  }
-
-  MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ,
-                    MachineFunctionAnalysisManager &MFAM,
-                    MachineDomTreeUpdater *MDTU = nullptr) {
-    return SplitCriticalEdge(Succ, nullptr, &MFAM, MDTU);
-  }
-
-  // Helper method for new pass manager migration.
   LLVM_ABI MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ,
-                    const SplitCriticalEdgeAnalyses &Analyses,
+  SplitCriticalEdge(MachineBasicBlock *Succ, Pass &P,
                     MachineDomTreeUpdater *MDTU = nullptr);
 
   LLVM_ABI MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ, Pass *P,
-                    MachineFunctionAnalysisManager *MFAM,
+  SplitCriticalEdge(MachineBasicBlock *Succ,
+                    const SplitCriticalEdgeAnalyses &Analyses,
                     MachineDomTreeUpdater *MDTU = nullptr);
 
   /// Check if the edge between this block and the given successor \p

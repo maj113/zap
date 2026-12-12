@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/EarlyIfConversion.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PostOrderIterator.h"
@@ -1438,27 +1437,6 @@ bool EarlyIfConverter::run(MachineFunction &MF) {
       Changed = true;
 
   return Changed;
-}
-
-PreservedAnalyses
-EarlyIfConverterPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  MachineDominatorTree &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  MachineLoopInfo &LI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  MachineTraceMetrics &MTM = MFAM.getResult<MachineTraceMetricsAnalysis>(MF);
-  MachineBranchProbabilityInfo &MBPI =
-      MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-
-  EarlyIfConverter Impl(MDT, LI, MTM, MBPI);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserve<MachineDominatorTreeAnalysis>();
-  PA.preserve<MachineLoopAnalysis>();
-  PA.preserve<MachineTraceMetricsAnalysis>();
-  return PA;
 }
 
 bool EarlyIfConverterLegacy::runOnMachineFunction(MachineFunction &MF) {

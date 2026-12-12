@@ -809,14 +809,3 @@ FunctionPass *llvm::createX86DomainReassignmentLegacyPass() {
   return new X86DomainReassignmentLegacy();
 }
 
-PreservedAnalyses
-X86DomainReassignmentPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  X86DomainReassignmentImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

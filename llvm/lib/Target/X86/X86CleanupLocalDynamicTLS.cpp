@@ -149,14 +149,3 @@ bool X86CleanupLocalDynamicTLSLegacy::runOnMachineFunction(
   return cleanupLocalDynamicTLS(DT);
 }
 
-PreservedAnalyses
-X86CleanupLocalDynamicTLSPass::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MFAM) {
-  if (shouldSkipLocalDynamicTLS(MF))
-    return PreservedAnalyses::all();
-
-  MachineDominatorTree &DT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  return cleanupLocalDynamicTLS(DT) ? getMachineFunctionPassPreservedAnalyses()
-                                          .preserveSet<CFGAnalyses>()
-                                    : PreservedAnalyses::all();
-}

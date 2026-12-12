@@ -26,7 +26,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/TwoAddressInstructionPass.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -191,9 +190,6 @@ class TwoAddressInstructionImpl {
 
 public:
   TwoAddressInstructionImpl(MachineFunction &MF, MachineFunctionPass *P);
-  TwoAddressInstructionImpl(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM,
-                            LiveIntervals *LIS);
   void setOptLevel(CodeGenOptLevel Level) { OptLevel = Level; }
   bool run();
 };
@@ -225,48 +221,12 @@ public:
 
 } // end anonymous namespace
 
-PreservedAnalyses
-TwoAddressInstructionPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  // Disable optimizations if requested. We cannot skip the whole pass as some
-  // fixups are necessary for correctness.
-  LiveIntervals *LIS = MFAM.getCachedResult<LiveIntervalsAnalysis>(MF);
-
-  TwoAddressInstructionImpl Impl(MF, MFAM, LIS);
-  if (MF.getFunction().hasOptNone())
-    Impl.setOptLevel(CodeGenOptLevel::None);
-
-  MFPropsModifier _(*this, MF);
-  bool Changed = Impl.run();
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-
-  // SlotIndexes are only maintained when LiveIntervals is available. Only
-  // preserve SlotIndexes if we had LiveIntervals available and updated them.
-  if (LIS)
-    PA.preserve<SlotIndexesAnalysis>();
-
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 char TwoAddressInstructionLegacyPass::ID = 0;
 
 char &llvm::TwoAddressInstructionPassID = TwoAddressInstructionLegacyPass::ID;
 
 INITIALIZE_PASS(TwoAddressInstructionLegacyPass, DEBUG_TYPE,
                 "Two-Address instruction pass", false, false)
-
-TwoAddressInstructionImpl::TwoAddressInstructionImpl(
-    MachineFunction &Func, MachineFunctionAnalysisManager &MFAM,
-    LiveIntervals *LIS)
-    : MF(&Func), TII(Func.getSubtarget().getInstrInfo()),
-      TRI(Func.getSubtarget().getRegisterInfo()),
-      InstrItins(Func.getSubtarget().getInstrItineraryData()),
-      MRI(&Func.getRegInfo()), LIS(LIS),
-      OptLevel(Func.getTarget().getOptLevel()) {}
 
 TwoAddressInstructionImpl::TwoAddressInstructionImpl(MachineFunction &Func,
                                                      MachineFunctionPass *P)

@@ -604,24 +604,6 @@ bool X86LoadValueInjectionLoadHardeningLegacy::runOnMachineFunction(
   return Impl.run(MF, MLI, MDT, MDF);
 }
 
-PreservedAnalyses X86LoadValueInjectionLoadHardeningPass::run(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  // Bail early (without computing analyses) if LVI load hardening is disabled.
-  if (!MF.getSubtarget<X86Subtarget>().useLVILoadHardening()) {
-    return PreservedAnalyses::all();
-  }
-
-  const auto &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  const auto &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  const auto &MDF = MFAM.getResult<MachineDominanceFrontierAnalysis>(MF);
-
-  X86LoadValueInjectionLoadHardeningImpl Impl;
-  const bool Modified = Impl.run(MF, MLI, MDT, MDF);
-  return Modified ? getMachineFunctionPassPreservedAnalyses()
-                        .preserveSet<CFGAnalyses>()
-                  : PreservedAnalyses::all();
-}
-
 INITIALIZE_PASS_BEGIN(X86LoadValueInjectionLoadHardeningLegacy, PASS_KEY,
                       "X86 LVI load hardening", false, false)
 INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)

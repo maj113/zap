@@ -48,7 +48,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineCopyPropagation.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
@@ -1603,17 +1602,6 @@ bool MachineCopyPropagationLegacy::runOnMachineFunction(MachineFunction &MF) {
     return false;
 
   return MachineCopyPropagation(UseCopyInstr).run(MF);
-}
-
-PreservedAnalyses
-MachineCopyPropagationPass::run(MachineFunction &MF,
-                                MachineFunctionAnalysisManager &) {
-  MFPropsModifier _(*this, MF);
-  if (!MachineCopyPropagation(UseCopyInstr).run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool MachineCopyPropagation::run(MachineFunction &MF) {

@@ -229,24 +229,3 @@ bool MachineModuleInfoWrapperPass::doFinalization(Module &M) {
   return false;
 }
 
-AnalysisKey MachineModuleAnalysis::Key;
-
-MachineModuleAnalysis::Result
-MachineModuleAnalysis::run(Module &M, ModuleAnalysisManager &) {
-  MMI.TheModule = &M;
-  LLVMContext &Ctx = M.getContext();
-  MMI.getContext().setDiagnosticHandler(
-      [&Ctx, &M](const SMDiagnostic &SMD, bool IsInlineAsm,
-                 const SourceMgr &SrcMgr,
-                 std::vector<const MDNode *> &LocInfos) {
-        unsigned LocCookie = 0;
-        if (IsInlineAsm)
-          LocCookie = getLocCookie(SMD, SrcMgr, LocInfos);
-        Ctx.diagnose(
-            DiagnosticInfoSrcMgr(SMD, M.getName(), IsInlineAsm, LocCookie));
-      });
-  MMI.getTarget().verifyOptionsConsistency(M);
-  MMI.getTarget().getObjFileLowering()->initialize(MMI.getContext(),
-                                                   MMI.getTarget(), M);
-  return Result(MMI);
-}

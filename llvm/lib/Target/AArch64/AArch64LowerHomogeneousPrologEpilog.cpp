@@ -24,7 +24,6 @@
 #include "MCTargetDesc/AArch64InstPrinter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineFunctionAnalysis.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineModuleInfo.h"
@@ -156,19 +155,6 @@ bool AArch64LowerHomogeneousPrologEpilogLegacy::runOnMachineFunction(
 bool AArch64DefineFrameHelpersLegacy::runOnModule(Module &M) {
   return defineFrameHelpers(
       M, getAnalysis<MachineModuleInfoWrapperPass>().getMMI());
-}
-
-PreservedAnalyses
-AArch64LowerHomogeneousPrologEpilogPass::run(Module &M,
-                                             ModuleAnalysisManager &MAM) {
-  MachineModuleInfo *MMI = &MAM.getResult<MachineModuleAnalysis>(M).getMMI();
-  bool Changed = AArch64LowerHomogeneousPrologEpilogImpl(&M, MMI).run();
-  Changed |= defineFrameHelpers(M, *MMI);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<MachineModuleAnalysis>();
-  return PA;
 }
 
 bool AArch64LowerHomogeneousPrologEpilogImpl::run() {

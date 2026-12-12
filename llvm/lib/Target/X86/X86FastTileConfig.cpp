@@ -203,10 +203,3 @@ bool X86FastTileConfigLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FastTileConfigPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  X86FastTileConfigImpl Impl;
-  Impl.runOnMachineFunction(MF);
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

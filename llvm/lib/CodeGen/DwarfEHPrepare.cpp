@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/DwarfEHPrepare.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
@@ -379,43 +378,6 @@ public:
 };
 
 } // end anonymous namespace
-
-PreservedAnalyses DwarfEHPreparePass::run(Function &F,
-                                          FunctionAnalysisManager &FAM) {
-  auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
-  const TargetTransformInfo *TTI = nullptr;
-  auto OptLevel = TM->getOptLevel();
-
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-
-  const ModuleLibcallLoweringInfo *LibcallLowering =
-      MAMProxy.getCachedResult<LibcallLoweringModuleAnalysis>(*F.getParent());
-
-  if (!LibcallLowering) {
-    F.getContext().emitError("'" + LibcallLoweringModuleAnalysis::name() +
-                             "' analysis required");
-    return PreservedAnalyses::all();
-  }
-
-  if (OptLevel != CodeGenOptLevel::None) {
-    if (!DT)
-      DT = &FAM.getResult<DominatorTreeAnalysis>(F);
-    TTI = &FAM.getResult<TargetIRAnalysis>(F);
-  }
-
-  const TargetSubtargetInfo *Subtarget = TM->getSubtargetImpl(F);
-  const LibcallLoweringInfo &Libcalls =
-      getLibcallLowering(*LibcallLowering, *Subtarget);
-
-  bool Changed =
-      prepareDwarfEH(OptLevel, F, Libcalls, DT, TTI, TM->getTargetTriple());
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
-}
 
 char DwarfEHPrepareLegacyPass::ID = 0;
 

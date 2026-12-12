@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/WinEHPrepare.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
@@ -161,12 +160,6 @@ public:
 };
 
 } // end anonymous namespace
-
-PreservedAnalyses WinEHPreparePass::run(Function &F,
-                                        FunctionAnalysisManager &) {
-  bool Changed = WinEHPrepareImpl().runOnFunction(F);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
 
 char WinEHPrepare::ID = 0;
 INITIALIZE_PASS(WinEHPrepare, DEBUG_TYPE, "Prepare Windows exceptions", false,

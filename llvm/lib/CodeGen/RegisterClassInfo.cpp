@@ -290,14 +290,6 @@ INITIALIZE_PASS(MachineRegisterClassInfoWrapperPass,
                 "machine-register-class-info",
                 "Machine Register Class Info Analysis", true, true)
 
-MachineRegisterClassAnalysis::Result
-MachineRegisterClassAnalysis::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &) {
-  RegisterClassInfo RCI;
-  RCI.runOnMachineFunction(MF);
-  return RCI;
-}
-
 char MachineRegisterClassInfoWrapperPass::ID = 0;
 
 MachineRegisterClassInfoWrapperPass::MachineRegisterClassInfoWrapperPass()
@@ -314,4 +306,3 @@ bool MachineRegisterClassInfoWrapperPass::runOnMachineFunction(
 
 void MachineRegisterClassInfoWrapperPass::anchor() {}
 
-AnalysisKey MachineRegisterClassAnalysis::Key;

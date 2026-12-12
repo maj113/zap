@@ -19,10 +19,8 @@
 #include "X86Subtarget.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineDominators.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/Passes.h" // For IDs of passes that are preserved.
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/EHPersonalities.h"
@@ -902,18 +900,3 @@ bool X86ExpandPseudoLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86ExpandPseudoPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  X86ExpandPseudoImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  // TODO: We should propagate this info directly once we are done with NewPM
-  // transition.
-  if (!Impl.CFGChanged)
-    PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

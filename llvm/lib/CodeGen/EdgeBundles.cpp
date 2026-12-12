@@ -39,14 +39,6 @@ void EdgeBundlesWrapperLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-AnalysisKey EdgeBundlesAnalysis::Key;
-
-EdgeBundles EdgeBundlesAnalysis::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  EdgeBundles Impl(MF);
-  return Impl;
-}
-
 bool EdgeBundlesWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
   Impl.reset(new EdgeBundles(MF));
   return false;
@@ -109,10 +101,3 @@ void EdgeBundles::view() const {
   ViewGraph(*this, "EdgeBundles");
 }
 
-bool EdgeBundles::invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                             MachineFunctionAnalysisManager::Invalidator &Inv) {
-  // Invalidated when CFG is not preserved
-  auto PAC = PA.getChecker<EdgeBundlesAnalysis>();
-  return !PAC.preserved() && !PAC.preservedSet<CFGAnalyses>() &&
-         !PAC.preservedSet<AllAnalysesOn<MachineFunction>>();
-}

@@ -20,7 +20,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBundleIterator.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/GenericDomTree.h"
 #include <cassert>
@@ -75,9 +74,6 @@ public:
   MachineDominatorTree() = default;
   explicit MachineDominatorTree(MachineFunction &MF) { recalculate(MF); }
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   using Base::dominates;
 
@@ -95,30 +91,6 @@ public:
 
     return &*I == A;
   }
-};
-
-/// \brief Analysis pass which computes a \c MachineDominatorTree.
-class MachineDominatorTreeAnalysis
-    : public AnalysisInfoMixin<MachineDominatorTreeAnalysis> {
-  friend AnalysisInfoMixin<MachineDominatorTreeAnalysis>;
-
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachineDominatorTree;
-
-  LLVM_ABI Result run(MachineFunction &MF, MachineFunctionAnalysisManager &);
-};
-
-/// \brief Machine function pass which print \c MachineDominatorTree.
-class MachineDominatorTreePrinterPass
-    : public RequiredPassInfoMixin<MachineDominatorTreePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachineDominatorTreePrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
 };
 
 /// \brief Analysis pass which computes a \c MachineDominatorTree.

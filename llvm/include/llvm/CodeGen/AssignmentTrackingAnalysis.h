@@ -102,25 +102,6 @@ public:
   ///@}
 };
 
-class DebugAssignmentTrackingAnalysis
-    : public AnalysisInfoMixin<DebugAssignmentTrackingAnalysis> {
-  friend AnalysisInfoMixin<DebugAssignmentTrackingAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = FunctionVarLocs;
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &FAM);
-};
-
-class DebugAssignmentTrackingPrinterPass
-    : public RequiredPassInfoMixin<DebugAssignmentTrackingPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  DebugAssignmentTrackingPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
-
 class LLVM_ABI AssignmentTrackingAnalysis : public FunctionPass {
   std::unique_ptr<FunctionVarLocs> Results;
 

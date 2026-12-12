@@ -800,12 +800,3 @@ bool X86FixupVectorConstantsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86FixupVectorConstantsPass::run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM) {
-  X86FixupVectorConstantsImpl Impl;
-  return Impl.runOnMachineFunction(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

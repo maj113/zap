@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/PatchableFunction.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
@@ -46,15 +45,6 @@ struct PatchableFunctionLegacy : public MachineFunctionPass {
 };
 
 } // namespace
-
-PreservedAnalyses
-PatchableFunctionPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  if (!PatchableFunction().run(MF))
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses();
-}
 
 bool PatchableFunction::run(MachineFunction &MF) {
   MachineBasicBlock &FirstMBB = *MF.begin();

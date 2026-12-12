@@ -222,17 +222,6 @@ public:
   void releaseMemory() override;
 };
 
-class LiveRegMatrixAnalysis : public AnalysisInfoMixin<LiveRegMatrixAnalysis> {
-  friend AnalysisInfoMixin<LiveRegMatrixAnalysis>;
-  static AnalysisKey Key;
-
-public:
-  using Result = LiveRegMatrix;
-
-  LLVM_ABI LiveRegMatrix run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_LIVEREGMATRIX_H

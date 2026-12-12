@@ -14,7 +14,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/FinalizeISel.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -88,13 +87,3 @@ bool FinalizeISel::runOnMachineFunction(MachineFunction &MF) {
   return runImpl(MF).first;
 }
 
-PreservedAnalyses FinalizeISelPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &) {
-  auto [Changed, PreserveCFG] = runImpl(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  if (PreserveCFG)
-    PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

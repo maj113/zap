@@ -217,46 +217,6 @@ public:
   }
 };
 
-class VirtRegMapAnalysis : public AnalysisInfoMixin<VirtRegMapAnalysis> {
-  friend AnalysisInfoMixin<VirtRegMapAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = VirtRegMap;
-
-  LLVM_ABI VirtRegMap run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MAM);
-};
-
-class VirtRegMapPrinterPass
-    : public RequiredPassInfoMixin<VirtRegMapPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit VirtRegMapPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
-
-class VirtRegRewriterPass : public RequiredPassInfoMixin<VirtRegRewriterPass> {
-  bool ClearVirtRegs = true;
-
-public:
-  VirtRegRewriterPass(bool ClearVirtRegs = true)
-      : ClearVirtRegs(ClearVirtRegs) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-
-  LLVM_ABI void printPipeline(raw_ostream &OS,
-                              function_ref<StringRef(StringRef)>) const;
-
-  MachineFunctionProperties getSetProperties() const {
-    if (ClearVirtRegs)
-      return MachineFunctionProperties().setNoVRegs();
-    return {};
-  }
-};
-
 } // end llvm namespace
 
 #endif // LLVM_CODEGEN_VIRTREGMAP_H
