@@ -270,6 +270,9 @@ leave state behind or read process-wide state another job set):
    reset per job, or per-job objects (ZapCore for Support, each slice for its own).
 6. lld's global thread count (`parallel::strategy`, `--threads`): per job (ZapLld, with Support's
    `Parallel`).
+7. The fast exit (lld's `exitLld`, `Process::Exit` without cleanup) skips the profile runtime's exit
+   hook, so an instrumented lld writes an empty `.profraw` unless `LLD_IN_TEST=1` makes it return from
+   main. When the exit path is rewritten, an instrumented build flushes the profile before it exits.
 
 ## Phase 2 blockers (static inspection of zap/main after Phase 1; no builds)
 
