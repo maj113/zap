@@ -64,6 +64,72 @@ static std::string FindVisualStudioExecutable(const ToolChain &TC,
   return std::string(canExecute(TC.getVFS(), FilePath) ? FilePath.str() : Exe);
 }
 
+// lld-link takes the GNU-style command line that lld's linkers share
+// (lld/Common/Options.td), not link.exe's. Respell the link.exe options of the
+// job (and of /link) for it; inputs and options it does not name pass through.
+static void respellForLLDLink(const ArgList &Args, ArgStringList &CmdArgs) {
+  ArgStringList Respelled;
+  for (const char *Arg : CmdArgs) {
+    StringRef S(Arg);
+    if (!S.consume_front("-") && !S.consume_front("/")) {
+      Respelled.push_back(Arg);
+      continue;
+    }
+    auto [Key, Value] = S.split(':');
+    std::string Name = Key.lower();
+    std::string V = Value.lower();
+    if (Name == "out") {
+      Respelled.push_back("-o");
+      Respelled.push_back(Args.MakeArgString(Value));
+    } else if (Name == "machine" && (V == "arm64x" || V == "arm64ec")) {
+      Respelled.push_back("-m");
+      Respelled.push_back(V == "arm64x" ? "arm64xpe" : "arm64ecpe");
+    } else if (Name == "defaultlib") {
+      Respelled.push_back(Args.MakeArgString("--defaultlib=" + Value));
+    } else if (Name == "libpath") {
+      Respelled.push_back(Args.MakeArgString("-L" + Value));
+    } else if (Name == "nologo" || (Name == "incremental" && V == "no") ||
+               Name == "inferasanlibs") {
+      // lld-link prints no logo and links no incremental images.
+    } else if (Name == "debug" && Value.empty()) {
+      Respelled.push_back("--debug");
+    } else if (Name == "functionpadmin" && Value.empty()) {
+      Respelled.push_back("--function-pad-min");
+    } else if (Name == "brepro") {
+      Respelled.push_back("--brepro");
+    } else if (Name == "dll") {
+      Respelled.push_back("-shared");
+    } else if (Name == "implib") {
+      Respelled.push_back(Args.MakeArgString("--out-implib=" + Value));
+    } else if (Name == "wholearchive" && !Value.empty()) {
+      Respelled.push_back("--whole-archive");
+      Respelled.push_back(Args.MakeArgString(Value));
+      Respelled.push_back("--no-whole-archive");
+    } else if (Name == "include") {
+      Respelled.push_back("-u");
+      Respelled.push_back(Args.MakeArgString(Value));
+    } else if (Name == "guard" &&
+               (V == "cf" || V == "cf-" || V == "ehcont" || V == "ehcont-")) {
+      Respelled.push_back(V == "cf"       ? "--guard=cf"
+                          : V == "cf-"    ? "--guard=no"
+                          : V == "ehcont" ? "--guard=ehcont"
+                                          : "--guard=noehcont");
+    } else if (Name == "nodefaultlib") {
+      Respelled.push_back(Value.empty()
+                              ? "--nodefaultlib"
+                              : Args.MakeArgString("--nodefaultlib=" + Value));
+    } else if (Name == "vfsoverlay") {
+      Respelled.push_back(Args.MakeArgString("--vfsoverlay=" + Value));
+    } else if (Name == "dwodir") {
+      Respelled.push_back(
+          Args.MakeArgString("--plugin-opt=dwo_dir=" + Value));
+    } else {
+      Respelled.push_back(Arg);
+    }
+  }
+  CmdArgs = std::move(Respelled);
+}
+
 void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                         const InputInfo &Output,
                                         const InputInfoList &Inputs,
@@ -424,6 +490,9 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   } else {
     linkPath = TC.GetProgramPath(Linker.str().c_str());
   }
+
+  if (Linker == "lld-link")
+    respellForLLDLink(Args, CmdArgs);
 
   auto LinkCmd = std::make_unique<Command>(
       JA, *this, ResponseFileSupport::AtFileUTF16(),

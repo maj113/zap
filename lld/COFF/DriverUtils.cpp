@@ -15,6 +15,7 @@
 #include "COFFLinkerContext.h"
 #include "Driver.h"
 #include "Symbols.h"
+#include "lld/Common/Args.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
 #include "llvm/ADT/StringExtras.h"
@@ -111,15 +112,15 @@ void LinkerDriver::parseGuard(StringRef fullArg) {
     else if (arg.equals_insensitive("ehcont"))
       ctx.config.guardCF |= GuardCFLevel::CF | GuardCFLevel::EHCont;
     else
-      Fatal(ctx) << "invalid argument to /guard: " << arg;
+      Fatal(ctx) << "invalid argument to --guard: " << arg;
   }
 }
 
-// Parses a string in the form of "<subsystem>[,<integer>[.<integer>]]".
-void LinkerDriver::parseSubsystem(StringRef arg, WindowsSubsystem *sys,
-                                  uint32_t *major, uint32_t *minor,
-                                  bool *gotVersion) {
-  auto [sysStr, ver] = arg.split(',');
+// Parses a string in the form of "<subsystem>[<sep><integer>[.<integer>]]".
+void LinkerDriver::parseSubsystem(StringRef arg, char sep,
+                                  WindowsSubsystem *sys, uint32_t *major,
+                                  uint32_t *minor, bool *gotVersion) {
+  auto [sysStr, ver] = arg.split(sep);
   std::string sysStrLower = sysStr.lower();
   *sys = StringSwitch<WindowsSubsystem>(sysStrLower)
              .Case("boot_application", IMAGE_SUBSYSTEM_WINDOWS_BOOT_APPLICATION)
@@ -148,11 +149,11 @@ void LinkerDriver::parseSubsystem(StringRef arg, WindowsSubsystem *sys,
 void LinkerDriver::parseMerge(StringRef s) {
   auto [from, to] = s.split('=');
   if (from.empty() || to.empty())
-    Fatal(ctx) << "/merge: invalid argument: " << s;
+    Fatal(ctx) << "--merge: invalid argument: " << s;
   if (to == ".rsrc")
-    Fatal(ctx) << "/merge: cannot merge any section into '.rsrc'";
+    Fatal(ctx) << "--merge: cannot merge any section into '.rsrc'";
   if (from == ".reloc" || to == ".reloc")
-    Fatal(ctx) << "/merge: cannot merge '.reloc' with any section";
+    Fatal(ctx) << "--merge: cannot merge '.reloc' with any section";
   auto pair = ctx.config.merge.insert(std::make_pair(from, to));
   bool inserted = pair.second;
   if (!inserted) {
@@ -165,11 +166,11 @@ void LinkerDriver::parseMerge(StringRef s) {
 void LinkerDriver::parsePDBPageSize(StringRef s) {
   int v;
   if (s.getAsInteger(0, v)) {
-    Err(ctx) << "/pdbpagesize: invalid argument: " << s;
+    Err(ctx) << "--pdb-page-size: invalid argument: " << s;
     return;
   }
   if (v != 4096 && v != 8192 && v != 16384 && v != 32768) {
-    Err(ctx) << "/pdbpagesize: invalid argument: " << s;
+    Err(ctx) << "--pdb-page-size: invalid argument: " << s;
     return;
   }
 
@@ -202,7 +203,7 @@ static uint32_t parseSectionAttributes(COFFLinkerContext &ctx, StringRef s) {
       ret |= IMAGE_SCN_MEM_WRITE;
       break;
     default:
-      Fatal(ctx) << "/section: invalid argument: " << s;
+      Fatal(ctx) << "--section: invalid argument: " << s;
     }
   }
   return ret;
@@ -212,7 +213,7 @@ static uint32_t parseSectionAttributes(COFFLinkerContext &ctx, StringRef s) {
 void LinkerDriver::parseSection(StringRef s) {
   auto [name, attrs] = s.split(',');
   if (name.empty() || attrs.empty())
-    Fatal(ctx) << "/section: invalid argument: " << s;
+    Fatal(ctx) << "--section: invalid argument: " << s;
   ctx.config.section[name] = parseSectionAttributes(ctx, attrs);
 }
 
@@ -262,10 +263,10 @@ void LinkerDriver::parseDosStub(StringRef path) {
   // 1. stub must be greater than or equal to 64 bytes
   // 2. stub must start with a valid dos signature 'MZ'
   if (bufferSize < 64)
-    Err(ctx) << "/stub: stub must be greater than or equal to 64 bytes: "
+    Err(ctx) << "--dos-stub: stub must be greater than or equal to 64 bytes: "
              << path;
   if (bufferStart[0] != 'M' || bufferStart[1] != 'Z')
-    Err(ctx) << "/stub: invalid DOS signature: " << path;
+    Err(ctx) << "--dos-stub: invalid DOS signature: " << path;
   ctx.config.dosStub = std::move(stub);
 }
 
@@ -275,7 +276,7 @@ void LinkerDriver::parseFunctionPadMin(llvm::opt::Arg *a) {
   if (!arg.empty()) {
     // Optional padding in bytes is given.
     if (arg.getAsInteger(0, ctx.config.functionPadMin))
-      Err(ctx) << "/functionpadmin: invalid argument: " << arg;
+      Err(ctx) << "--function-pad-min: invalid argument: " << arg;
     return;
   }
   // No optional argument given.
@@ -284,7 +285,8 @@ void LinkerDriver::parseFunctionPadMin(llvm::opt::Arg *a) {
   if (ctx.config.machine == AMD64)
     ctx.config.functionPadMin = 6;
   else
-    Err(ctx) << "/functionpadmin: invalid argument for this machine: " << arg;
+    Err(ctx) << "--function-pad-min: invalid argument for this machine: "
+             << arg;
 }
 
 // Parses /dependentloadflag option argument.
@@ -292,33 +294,24 @@ void LinkerDriver::parseDependentLoadFlags(llvm::opt::Arg *a) {
   StringRef arg = a->getNumValues() ? a->getValue() : "";
   if (!arg.empty()) {
     if (arg.getAsInteger(0, ctx.config.dependentLoadFlags))
-      Err(ctx) << "/dependentloadflag: invalid argument: " << arg;
+      Err(ctx) << "--dependent-load-flag: invalid argument: " << arg;
     return;
   }
   // MSVC linker reports error "no argument specified", although MSDN describes
   // argument as optional.
-  Err(ctx) << "/dependentloadflag: no argument specified";
+  Err(ctx) << "--dependent-load-flag: no argument specified";
 }
 
-// Parses a string in the form of "EMBED[,=<integer>]|NO".
-// Results are directly written to
-// Config.
+// Parses --manifest=side|embed|no. Results are directly written to Config.
 void LinkerDriver::parseManifest(StringRef arg) {
-  if (arg.equals_insensitive("no")) {
+  if (arg == "side")
+    ctx.config.manifest = Configuration::SideBySide;
+  else if (arg == "embed")
+    ctx.config.manifest = Configuration::Embed;
+  else if (arg == "no")
     ctx.config.manifest = Configuration::No;
-    return;
-  }
-  if (!arg.starts_with_insensitive("embed"))
-    Fatal(ctx) << "invalid option " << arg;
-  ctx.config.manifest = Configuration::Embed;
-  arg = arg.substr(strlen("embed"));
-  if (arg.empty())
-    return;
-  if (!arg.starts_with_insensitive(",id="))
-    Fatal(ctx) << "invalid option " << arg;
-  arg = arg.substr(strlen(",id="));
-  if (arg.getAsInteger(0, ctx.config.manifestID))
-    Fatal(ctx) << "invalid option " << arg;
+  else
+    Fatal(ctx) << "--manifest: invalid argument: " << arg;
 }
 
 // Parses a string in the form of "level=<string>|uiAccess=<string>|NO".
@@ -354,12 +347,12 @@ void LinkerDriver::parseSwaprun(StringRef arg) {
     else if (swaprun.equals_insensitive("net"))
       ctx.config.swaprunNet = true;
     else if (swaprun.empty())
-      Err(ctx) << "/swaprun: missing argument";
+      Err(ctx) << "--swaprun: missing argument";
     else
-      Err(ctx) << "/swaprun: invalid argument: " << swaprun;
+      Err(ctx) << "--swaprun: invalid argument: " << swaprun;
     // To catch trailing commas, e.g. `/spawrun:cd,`
     if (newArg.empty() && arg.ends_with(","))
-      Err(ctx) << "/swaprun: missing argument";
+      Err(ctx) << "--swaprun: missing argument";
     arg = newArg;
   } while (!arg.empty());
 }
@@ -672,7 +665,7 @@ Export LinkerDriver::parseExport(StringRef arg) {
   return e;
 
 err:
-  Fatal(ctx) << "invalid /export: " << arg;
+  Fatal(ctx) << "invalid --export: " << arg;
   llvm_unreachable("");
 }
 
@@ -681,13 +674,13 @@ err:
 void LinkerDriver::checkFailIfMismatch(StringRef arg, InputFile *source) {
   auto [k, v] = arg.split('=');
   if (k.empty() || v.empty())
-    Fatal(ctx) << "/failifmismatch: invalid argument: " << arg;
+    Fatal(ctx) << "--failifmismatch: invalid argument: " << arg;
   std::pair<StringRef, InputFile *> existing = ctx.config.mustMatch[k];
   if (!existing.first.empty() && v != existing.first) {
     std::string sourceStr = source ? toString(source) : "cmd-line";
     std::string existingStr =
         existing.second ? toString(existing.second) : "cmd-line";
-    Fatal(ctx) << "/failifmismatch: mismatch detected for '" << k << "':\n>>> "
+    Fatal(ctx) << "--failifmismatch: mismatch detected for '" << k << "':\n>>> "
                << existingStr << " has value " << existing.first << "\n>>> "
                << sourceStr << " has value " << v;
   }
@@ -745,29 +738,24 @@ MemoryBufferRef LinkerDriver::convertResToCOFF(ArrayRef<MemoryBufferRef> mbs,
 #define OPTTABLE_CODE
 #include "Options.inc"
 
-COFFOptTable::COFFOptTable() : OptTable(optionTables(), true) {}
+COFFOptTable::COFFOptTable() : OptTable(optionTables()) {}
+
+static const Visibility coffOptions(COFFOption);
 
 // Set color diagnostics according to --color-diagnostics={auto,always,never}
 // or --no-color-diagnostics flags.
 static void handleColorDiagnostics(COFFLinkerContext &ctx,
                                    opt::InputArgList &args) {
-  auto *arg = args.getLastArg(OPT_color_diagnostics, OPT_color_diagnostics_eq,
-                              OPT_no_color_diagnostics);
+  auto *arg = args.getLastArg(OPT_color_diagnostics);
   if (!arg)
     return;
-  if (arg->getOption().getID() == OPT_color_diagnostics) {
+  StringRef s = arg->getValue();
+  if (s == "always")
     ctx.e.errs().enable_colors(true);
-  } else if (arg->getOption().getID() == OPT_no_color_diagnostics) {
+  else if (s == "never")
     ctx.e.errs().enable_colors(false);
-  } else {
-    StringRef s = arg->getValue();
-    if (s == "always")
-      ctx.e.errs().enable_colors(true);
-    else if (s == "never")
-      ctx.e.errs().enable_colors(false);
-    else if (s != "auto")
-      Err(ctx) << "unknown option: --color-diagnostics=" << s;
-  }
+  else if (s != "auto")
+    Err(ctx) << "unknown option: --color-diagnostics=" << s;
 }
 
 static cl::TokenizerCallback getQuotingStyle(COFFLinkerContext &ctx,
@@ -780,7 +768,8 @@ static cl::TokenizerCallback getQuotingStyle(COFFLinkerContext &ctx,
       return cl::TokenizeWindowsCommandLine;
     return cl::TokenizeGNUCommandLine;
   }
-  // The COFF linker always defaults to Windows quoting.
+  // Response files for Windows targets use Windows quoting on every host
+  // (clang writes its lld-link response files so).
   return cl::TokenizeWindowsCommandLine;
 }
 
@@ -794,20 +783,17 @@ opt::InputArgList ArgParser::parse(ArrayRef<const char *> argv) {
 
   // We need to get the quoting style for response files before parsing all
   // options so we parse here before and ignore all the options but
-  // --rsp-quoting and /lldignoreenv.
-  // (This means --rsp-quoting can't be added through %LINK%.)
-  opt::InputArgList args =
-      ctx.optTable.ParseArgs(argv, missingIndex, missingCount);
+  // --rsp-quoting.
+  opt::InputArgList args = ctx.optTable.ParseArgs(
+      argv.drop_front(), missingIndex, missingCount, coffOptions);
 
-  // Expand response files (arguments in the form of @<filename>) and insert
-  // flags from %LINK% and %_LINK_%, and then parse the argument again.
+  // Expand response files (arguments in the form of @<filename>), and then
+  // parse the argument again.
   SmallVector<const char *, 256> expandedArgv(argv.data(),
                                               argv.data() + argv.size());
-  if (!args.hasArg(OPT_lldignoreenv))
-    addLINK(expandedArgv);
   cl::ExpandResponseFiles(saver(), getQuotingStyle(ctx, args), expandedArgv);
   args = ctx.optTable.ParseArgs(ArrayRef(expandedArgv).drop_front(),
-                                missingIndex, missingCount);
+                                missingIndex, missingCount, coffOptions);
 
   // Print the real command line if response files are expanded.
   if (args.hasArg(OPT_verbose) && argv.size() != expandedArgv.size()) {
@@ -826,8 +812,10 @@ opt::InputArgList ArgParser::parse(ArrayRef<const char *> argv) {
     }
   }
 
-  // Handle /WX early since it converts missing argument warnings to errors.
-  ctx.e.fatalWarnings = args.hasFlag(OPT_WX, OPT_WX_no, false);
+  // Handle --fatal-warnings early since it converts missing argument warnings
+  // to errors.
+  ctx.e.fatalWarnings =
+      args.hasFlag(OPT_fatal_warnings, OPT_no_fatal_warnings, false);
 
   if (missingCount)
     Fatal(ctx) << args.getArgString(missingIndex) << ": missing argument";
@@ -836,20 +824,13 @@ opt::InputArgList ArgParser::parse(ArrayRef<const char *> argv) {
 
   for (opt::Arg *arg : args.filtered(OPT_UNKNOWN)) {
     std::string nearest;
-    if (ctx.optTable.findNearest(arg->getAsString(args), nearest) > 1)
-      Warn(ctx) << "ignoring unknown argument '" << arg->getAsString(args)
-                << "'";
+    if (ctx.optTable.findNearest(arg->getAsString(args), nearest,
+                                 coffOptions) > 1)
+      Err(ctx) << "unknown argument '" << arg->getAsString(args) << "'";
     else
-      Warn(ctx) << "ignoring unknown argument '" << arg->getAsString(args)
-                << "', did you mean '" << nearest << "'";
+      Err(ctx) << "unknown argument '" << arg->getAsString(args)
+               << "', did you mean '" << nearest << "'";
   }
-
-  if (args.hasArg(OPT_link))
-    Warn(ctx) << "ignoring /link, did you pass it multiple times?";
-
-  if (args.hasArg(OPT_lib))
-    Warn(ctx) << "ignoring /lib since it's not the first argument";
-
   return args;
 }
 
@@ -882,41 +863,20 @@ ParsedDirectives ArgParser::parseDirectives(StringRef s) {
   unsigned missingIndex;
   unsigned missingCount;
 
-  result.args = ctx.optTable.ParseArgs(rest, missingIndex, missingCount);
+  result.args =
+      ctx.directivesTable.ParseArgs(rest, missingIndex, missingCount);
 
   if (missingCount)
     Fatal(ctx) << result.args.getArgString(missingIndex)
                << ": missing argument";
-  for (auto *arg : result.args.filtered(OPT_UNKNOWN))
-    Warn(ctx) << "ignoring unknown argument: " << arg->getAsString(result.args);
   return result;
-}
-
-// link.exe has an interesting feature. If LINK or _LINK_ environment
-// variables exist, their contents are handled as command line strings.
-// So you can pass extra arguments using them.
-void ArgParser::addLINK(SmallVector<const char *, 256> &argv) {
-  // Concatenate LINK env and command line arguments, and then parse them.
-  if (std::optional<std::string> s = Process::GetEnv("LINK")) {
-    std::vector<const char *> v = tokenize(*s);
-    argv.insert(std::next(argv.begin()), v.begin(), v.end());
-  }
-  if (std::optional<std::string> s = Process::GetEnv("_LINK_")) {
-    std::vector<const char *> v = tokenize(*s);
-    argv.insert(std::next(argv.begin()), v.begin(), v.end());
-  }
-}
-
-std::vector<const char *> ArgParser::tokenize(StringRef s) {
-  SmallVector<const char *, 16> tokens;
-  cl::TokenizeWindowsCommandLine(s, saver(), tokens);
-  return std::vector<const char *>(tokens.begin(), tokens.end());
 }
 
 void LinkerDriver::printHelp(const char *argv0) {
   ctx.optTable.printHelp(ctx.e.outs(),
                          (std::string(argv0) + " [options] file...").c_str(),
-                         "LLVM Linker", false);
+                         "LLVM Linker", /*ShowHidden=*/false,
+                         /*ShowAllAliases=*/true, coffOptions);
 }
 
 } // namespace coff

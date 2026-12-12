@@ -1662,7 +1662,7 @@ void PDBLinker::commit(codeview::GUID *guid) {
     e = handleErrors(std::move(e), [&](const llvm::msf::MSFError &me) {
       Err(ctx) << me.message();
       if (me.isPageOverflow())
-        Err(ctx) << "try setting a larger /pdbpagesize";
+        Err(ctx) << "try setting a larger --pdb-page-size";
     });
     checkError(std::move(e));
     Err(ctx) << "failed to write PDB file " << Twine(ctx.config.pdbPath);

@@ -33,9 +33,18 @@ using llvm::COFF::MachineTypes;
 using llvm::COFF::WindowsSubsystem;
 using std::optional;
 
+// lld-link's command line: lld/Common/Options.td's options that are visible to
+// COFFOption.
 class COFFOptTable : public llvm::opt::OptTable {
 public:
   COFFOptTable();
+};
+
+// The linker directives of .drectve sections, in link.exe's syntax
+// (Directives.td).
+class DirectivesOptTable : public llvm::opt::OptTable {
+public:
+  DirectivesOptTable();
 };
 
 // The result of parsing the .drective section. The /export: and /include:
@@ -56,20 +65,12 @@ public:
   // Parses command line options.
   llvm::opt::InputArgList parse(llvm::ArrayRef<const char *> args);
 
-  // Tokenizes a given string and then parses as command line options.
-  llvm::opt::InputArgList parse(StringRef s) { return parse(tokenize(s)); }
-
   // Tokenizes a given string and then parses as command line options in
   // .drectve section. /EXPORT options are returned in second element
   // to be processed in fastpath.
   ParsedDirectives parseDirectives(StringRef s);
 
 private:
-  // Concatenate LINK environment variable.
-  void addLINK(SmallVector<const char *, 256> &argv);
-
-  std::vector<const char *> tokenize(StringRef s);
-
   COFFLinkerContext &ctx;
 };
 
@@ -125,9 +126,7 @@ private:
                            StringRef archiveName, uint64_t offsetInArchive,
                            bool lazy);
 
-  std::string getMapFile(const llvm::opt::InputArgList &args,
-                         llvm::opt::OptSpecifier os,
-                         llvm::opt::OptSpecifier osFile);
+
 
   std::string getImplibPath();
 
@@ -140,9 +139,7 @@ private:
   //
   std::string getImportName(bool asLib);
 
-  // Write fullly resolved path to repro file if /linkreprofullpathrsp
-  // is specified.
-  void handleReproFile(StringRef path, InputOpt inputOpt);
+
 
   void createImportLibrary(bool asLib);
 
@@ -197,8 +194,7 @@ private:
   int sdkMajor = 0;
   llvm::SmallString<128> windowsSdkLibPath;
 
-  // For linkreprofullpathrsp
-  std::unique_ptr<llvm::raw_fd_ostream> reproFile;
+
 
   // Functions below this line are defined in DriverUtils.cpp.
 
@@ -213,9 +209,11 @@ private:
   // Minor's default value is 0.
   void parseVersion(StringRef arg, uint32_t *major, uint32_t *minor);
 
-  // Parses a string in the form of "<subsystem>[,<integer>[.<integer>]]".
-  void parseSubsystem(StringRef arg, WindowsSubsystem *sys, uint32_t *major,
-                      uint32_t *minor, bool *gotVersion = nullptr);
+  // Parses a string in the form of "<subsystem>[<sep><integer>[.<integer>]]":
+  // the separator is ',' in a .drectve section and ':' on the command line.
+  void parseSubsystem(StringRef arg, char sep, WindowsSubsystem *sys,
+                      uint32_t *major, uint32_t *minor,
+                      bool *gotVersion = nullptr);
 
   void parseMerge(StringRef);
   void parsePDBPageSize(StringRef);
@@ -233,7 +231,7 @@ private:
   // Parses a string in the form of "[:<integer>]"
   void parseDependentLoadFlags(llvm::opt::Arg *a);
 
-  // Parses a string in the form of "EMBED[,=<integer>]|NO".
+  // Parses a string in the form of "side|embed|no".
   void parseManifest(StringRef arg);
 
   // Parses a string in the form of "level=<string>|uiAccess=<string>"
@@ -278,6 +276,14 @@ enum {
   OPT_INVALID = 0,
 #define OPTION(...) LLVM_MAKE_OPT_ID(__VA_ARGS__),
 #include "Options.inc"
+#undef OPTION
+};
+
+// Create enum with DIR_xxx values for each option in Directives.td
+enum {
+  DIR_INVALID = 0,
+#define OPTION(...) LLVM_MAKE_OPT_ID_WITH_ID_PREFIX(DIR_, __VA_ARGS__),
+#include "Directives.inc"
 #undef OPTION
 };
 
