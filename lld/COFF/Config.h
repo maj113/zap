@@ -41,8 +41,6 @@ static const auto AMD64 = llvm::COFF::IMAGE_FILE_MACHINE_AMD64;
 static const auto ARM64 = llvm::COFF::IMAGE_FILE_MACHINE_ARM64;
 static const auto ARM64EC = llvm::COFF::IMAGE_FILE_MACHINE_ARM64EC;
 static const auto ARM64X = llvm::COFF::IMAGE_FILE_MACHINE_ARM64X;
-static const auto ARMNT = llvm::COFF::IMAGE_FILE_MACHINE_ARMNT;
-static const auto I386 = llvm::COFF::IMAGE_FILE_MACHINE_I386;
 
 enum class ExportSource {
   Unset,
@@ -114,12 +112,10 @@ enum class BuildIDHash {
 // Global configuration.
 struct Configuration {
   enum ManifestKind { Default, SideBySide, Embed, No };
-  bool is64() const { return llvm::COFF::is64Bit(machine); }
 
   std::unique_ptr<MemoryBuffer> dosStub;
   llvm::COFF::MachineTypes machine = IMAGE_FILE_MACHINE_UNKNOWN;
   bool machineInferred = false;
-  size_t wordsize;
   bool verbose = false;
   WindowsSubsystem subsystem = llvm::COFF::IMAGE_SUBSYSTEM_UNKNOWN;
   bool noEntry = false;
@@ -171,12 +167,6 @@ struct Configuration {
 
   // /guard:cf
   int guardCF = GuardCFLevel::Off;
-
-  // Used for SafeSEH.
-  bool safeSEH = false;
-  Symbol *sehTable = nullptr;
-  Symbol *sehCount = nullptr;
-  bool noSEH = false;
 
   // Used for /opt:lldlto=N
   unsigned ltoo = 2;

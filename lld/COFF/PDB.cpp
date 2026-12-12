@@ -1200,15 +1200,9 @@ void PDBLinker::addPublicsToPDB() {
       // results in bloated PDB files. These symbols generally are not helpful
       // for debugging, so suppress them.
       StringRef name = def->getName();
-      if (name.data()[0] == '_' && name.data()[1] == '_') {
-        // Drop the '_' prefix for x86.
-        if (ctx.config.machine == I386)
-          name = name.drop_front(1);
-        if (name.starts_with("__profd_") || name.starts_with("__profc_") ||
-            name.starts_with("__covrec_")) {
-          return;
-        }
-      }
+      if (name.starts_with("__profd_") || name.starts_with("__profc_") ||
+          name.starts_with("__covrec_"))
+        return;
       publics.push_back(createPublic(ctx, def));
     }
   });
@@ -1325,18 +1319,12 @@ static codeview::CPUType toCodeViewMachine(COFF::MachineTypes machine) {
   switch (machine) {
   case COFF::IMAGE_FILE_MACHINE_AMD64:
     return codeview::CPUType::X64;
-  case COFF::IMAGE_FILE_MACHINE_ARM:
-    return codeview::CPUType::ARM7;
   case COFF::IMAGE_FILE_MACHINE_ARM64:
     return codeview::CPUType::ARM64;
   case COFF::IMAGE_FILE_MACHINE_ARM64EC:
     return codeview::CPUType::ARM64EC;
   case COFF::IMAGE_FILE_MACHINE_ARM64X:
     return codeview::CPUType::ARM64X;
-  case COFF::IMAGE_FILE_MACHINE_ARMNT:
-    return codeview::CPUType::ARMNT;
-  case COFF::IMAGE_FILE_MACHINE_I386:
-    return codeview::CPUType::Intel80386;
   default:
     llvm_unreachable("Unsupported CPU Type");
   }
@@ -1685,10 +1673,6 @@ static uint32_t getSecrelReloc(Triple::ArchType arch) {
   switch (arch) {
   case Triple::x86_64:
     return COFF::IMAGE_REL_AMD64_SECREL;
-  case Triple::x86:
-    return COFF::IMAGE_REL_I386_SECREL;
-  case Triple::thumb:
-    return COFF::IMAGE_REL_ARM_SECREL;
   case Triple::aarch64:
     return COFF::IMAGE_REL_ARM64_SECREL;
   default:

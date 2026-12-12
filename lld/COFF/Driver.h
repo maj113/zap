@@ -121,8 +121,6 @@ private:
 
   uint64_t getDefaultImageBase();
 
-  bool isDecorated(StringRef sym);
-
   InputFile *addObjectFile(COFFLinkerContext &ctx, MemoryBufferRef mb,
                            StringRef archiveName, uint64_t offsetInArchive,
                            bool lazy);

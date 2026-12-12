@@ -281,13 +281,10 @@ void LinkerDriver::parseFunctionPadMin(llvm::opt::Arg *a) {
   // No optional argument given.
   // Set default padding based on machine, similar to link.exe.
   // There is no default padding for ARM platforms.
-  if (ctx.config.machine == I386) {
-    ctx.config.functionPadMin = 5;
-  } else if (ctx.config.machine == AMD64) {
+  if (ctx.config.machine == AMD64)
     ctx.config.functionPadMin = 6;
-  } else {
+  else
     Err(ctx) << "/functionpadmin: invalid argument for this machine: " << arg;
-  }
 }
 
 // Parses /dependentloadflag option argument.
