@@ -235,7 +235,6 @@ add_llvm_component_library(LLVMSupport
   ScopedPrinter.cpp
   SHA1.cpp
   SHA256.cpp
-  Signposts.cpp
   SipHash.cpp
   SmallPtrSet.cpp
   SmallVector.cpp
