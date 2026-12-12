@@ -28,14 +28,8 @@ class MappedBlockStream;
 }
 
 namespace pdb {
-class DbiStream;
-class GlobalsStream;
 class InfoStream;
-class InjectedSourceStream;
-class PDBStringTable;
 class PDBFileBuilder;
-class PublicsStream;
-class SymbolStream;
 class TpiStream;
 
 class LLVM_ABI PDBFile : public msf::IMSFFile {
@@ -87,8 +81,6 @@ public:
   createIndexedStream(uint16_t SN) const;
   Expected<std::unique_ptr<msf::MappedBlockStream>>
   safelyCreateIndexedStream(uint32_t StreamIndex) const;
-  Expected<std::unique_ptr<msf::MappedBlockStream>>
-  safelyCreateNamedStream(StringRef Name);
 
   msf::MSFStreamLayout getStreamLayout(uint32_t StreamIdx) const;
   msf::MSFStreamLayout getFpmStreamLayout() const;
@@ -97,28 +89,13 @@ public:
   Error parseStreamData();
 
   Expected<InfoStream &> getPDBInfoStream();
-  Expected<DbiStream &> getPDBDbiStream();
-  Expected<GlobalsStream &> getPDBGlobalsStream();
   Expected<TpiStream &> getPDBTpiStream();
   Expected<TpiStream &> getPDBIpiStream();
-  Expected<PublicsStream &> getPDBPublicsStream();
-  Expected<SymbolStream &> getPDBSymbolStream();
-  Expected<PDBStringTable &> getStringTable();
-  Expected<InjectedSourceStream &> getInjectedSourceStream();
 
   BumpPtrAllocator &getAllocator() { return Allocator; }
 
-  bool hasPDBDbiStream() const;
-  bool hasPDBGlobalsStream();
   bool hasPDBInfoStream() const;
   bool hasPDBIpiStream() const;
-  bool hasPDBPublicsStream();
-  bool hasPDBSymbolStream();
-  bool hasPDBTpiStream() const;
-  bool hasPDBStringTable();
-  bool hasPDBInjectedSourceStream();
-
-  uint32_t getPointerSize();
 
 private:
   std::string FilePath;
@@ -128,17 +105,10 @@ private:
 
   msf::MSFLayout ContainerLayout;
 
-  std::unique_ptr<GlobalsStream> Globals;
   std::unique_ptr<InfoStream> Info;
-  std::unique_ptr<DbiStream> Dbi;
   std::unique_ptr<TpiStream> Tpi;
   std::unique_ptr<TpiStream> Ipi;
-  std::unique_ptr<PublicsStream> Publics;
-  std::unique_ptr<SymbolStream> Symbols;
   std::unique_ptr<msf::MappedBlockStream> DirectoryStream;
-  std::unique_ptr<msf::MappedBlockStream> StringTableStream;
-  std::unique_ptr<InjectedSourceStream> InjectedSources;
-  std::unique_ptr<PDBStringTable> Strings;
 };
 }
 }
