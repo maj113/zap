@@ -93,6 +93,8 @@ endif()
 
 include_directories(..)
 include_directories(../../include)
+# InstrProfData.inc, which LLVM's profile reader and writer share.
+include_directories(../../../llvm/include)
 
 if(UNIX)
  set(EXTRA_FLAGS
