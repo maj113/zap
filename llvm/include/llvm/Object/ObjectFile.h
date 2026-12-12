@@ -18,7 +18,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/BinaryFormat/Magic.h"
-#include "llvm/BinaryFormat/Swift.h"
 #include "llvm/Object/Binary.h"
 #include "llvm/Object/Error.h"
 #include "llvm/Object/SymbolicFile.h"
@@ -292,11 +291,6 @@ protected:
   virtual void getRelocationTypeName(DataRefImpl Rel,
                                      SmallVectorImpl<char> &Result) const = 0;
 
-  virtual llvm::binaryformat::Swift5ReflectionSectionKind
-  mapReflectionSectionNameToEnumValue(StringRef SectionName) const {
-    return llvm::binaryformat::Swift5ReflectionSectionKind::unknown;
-  };
-
   Expected<uint64_t> getSymbolValue(DataRefImpl Symb) const;
 
 public:
@@ -355,11 +349,6 @@ public:
 
   /// True if this is a relocatable object (.o/.obj).
   virtual bool isRelocatableObject() const = 0;
-
-  /// True if the reflection section can be stripped by the linker.
-  bool isReflectionSectionStrippable(
-      llvm::binaryformat::Swift5ReflectionSectionKind ReflectionSectionKind)
-      const;
 
   /// @returns Pointer to ObjectFile subclass to handle this type of object.
   /// @param ObjectPath The path to the object file. ObjectPath.isObject must

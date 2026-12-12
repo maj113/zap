@@ -14,7 +14,6 @@
 #define LLVM_MC_MCOBJECTFILEINFO_H
 
 #include "llvm/BinaryFormat/SFrame.h"
-#include "llvm/BinaryFormat/Swift.h"
 #include "llvm/MC/MCSection.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/VersionTuple.h"
@@ -139,8 +138,6 @@ protected:
   /// Section for newer gnu pubtypes.
   MCSection *DwarfGnuPubTypesSection = nullptr;
 
-  // Section for Swift AST
-  MCSection *DwarfSwiftASTSection = nullptr;
 
   MCSection *COFFDebugSymbolsSection = nullptr;
   MCSection *COFFDebugTypesSection = nullptr;
@@ -223,9 +220,6 @@ protected:
   MCSection *GIATsSection = nullptr;
   MCSection *GLJMPSection = nullptr;
 
-  // Swift5 Reflection Data Sections
-  std::array<MCSection *, binaryformat::Swift5ReflectionSectionKind::last>
-      Swift5ReflectionSections = {};
 
 public:
   void initMCObjectFileInfo(MCContext &MCCtx, bool PIC,
@@ -320,7 +314,6 @@ public:
   }
   MCSection *getDwarfCUIndexSection() const { return DwarfCUIndexSection; }
   MCSection *getDwarfTUIndexSection() const { return DwarfTUIndexSection; }
-  MCSection *getDwarfSwiftASTSection() const { return DwarfSwiftASTSection; }
 
   MCSection *getCOFFDebugSymbolsSection() const {
     return COFFDebugSymbolsSection;
@@ -402,15 +395,6 @@ public:
   MCSection *getSFrameSection() const { return SFrameSection; }
 
   bool isPositionIndependent() const { return PositionIndependent; }
-
-  // Swift5 Reflection Data Sections
-  MCSection *getSwift5ReflectionSection(
-      llvm::binaryformat::Swift5ReflectionSectionKind ReflSectionKind) {
-    return ReflSectionKind !=
-                   llvm::binaryformat::Swift5ReflectionSectionKind::unknown
-               ? Swift5ReflectionSections[ReflSectionKind]
-               : nullptr;
-  }
 
 private:
   bool PositionIndependent = false;

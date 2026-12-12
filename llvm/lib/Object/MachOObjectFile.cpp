@@ -19,7 +19,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/bit.h"
 #include "llvm/BinaryFormat/MachO.h"
-#include "llvm/BinaryFormat/Swift.h"
 #include "llvm/Object/Error.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/ObjectFile.h"
@@ -5547,18 +5546,6 @@ MachOObjectFile::findDsymObjectMembers(StringRef Path) {
                              "%s: no objects found in dSYM bundle",
                              Path.str().c_str());
   return ObjectPaths;
-}
-
-llvm::binaryformat::Swift5ReflectionSectionKind
-MachOObjectFile::mapReflectionSectionNameToEnumValue(
-    StringRef SectionName) const {
-#define HANDLE_SWIFT_SECTION(KIND, MACHO, ELF, COFF)                           \
-  .Case(MACHO, llvm::binaryformat::Swift5ReflectionSectionKind::KIND)
-  return StringSwitch<llvm::binaryformat::Swift5ReflectionSectionKind>(
-             SectionName)
-#include "llvm/BinaryFormat/Swift.def"
-      .Default(llvm::binaryformat::Swift5ReflectionSectionKind::unknown);
-#undef HANDLE_SWIFT_SECTION
 }
 
 bool MachOObjectFile::isMachOPairedReloc(uint64_t RelocType, uint64_t Arch) {
