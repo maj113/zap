@@ -12,7 +12,6 @@
 
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
 #include "llvm/ADT/SmallString.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/Argument.h"
@@ -29,45 +28,12 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "build-libcalls"
-
 //- Infer Attributes ---------------------------------------------------------//
-
-STATISTIC(NumReadNone, "Number of functions inferred as readnone");
-STATISTIC(NumReadOnly, "Number of functions inferred as readonly");
-STATISTIC(NumWriteOnly, "Number of functions inferred as writeonly");
-STATISTIC(NumArgMemOnly, "Number of functions inferred as argmemonly");
-STATISTIC(NumWriteErrnoMemOnly,
-          "Number of functions inferred as memory(errnomem: write)");
-STATISTIC(NumInaccessibleMemOrArgMemOnly,
-          "Number of functions inferred as inaccessiblemem_or_argmemonly");
-STATISTIC(NumInaccessibleMemOrErrnoMemOnly,
-          "Number of functions inferred as memory(inaccessiblemem: readwrite, "
-          "errnomem: write)");
-STATISTIC(NumInaccessibleMemOrArgMemOrErrnoMemOnly,
-          "Number of functions inferred as memory(argmem: readwrite, "
-          "inaccessiblemem: readwrite, errnomem: write)");
-STATISTIC(
-    NumWriteArgumentMemOrErrnoMemOnly,
-    "Number of functions inferred as memory(argmem: write, errnomem: write)");
-STATISTIC(NumNoUnwind, "Number of functions inferred as nounwind");
-STATISTIC(NumNoCallback, "Number of functions inferred as nocallback");
-STATISTIC(NumNoCapture, "Number of arguments inferred as nocapture");
-STATISTIC(NumWriteOnlyArg, "Number of arguments inferred as writeonly");
-STATISTIC(NumReadOnlyArg, "Number of arguments inferred as readonly");
-STATISTIC(NumNoAlias, "Number of function returns inferred as noalias");
-STATISTIC(NumNoUndef, "Number of function returns inferred as noundef returns");
-STATISTIC(NumReturnedArg, "Number of arguments inferred as returned");
-STATISTIC(NumWillReturn, "Number of functions inferred as willreturn");
-STATISTIC(NumCold, "Number of functions inferred as cold");
-STATISTIC(NumNoReturn, "Number of functions inferred as no return");
-STATISTIC(NumNoSync, "Number of functions inferred as nosync");
 
 static bool setDoesNotAccessMemory(Function &F) {
   if (F.doesNotAccessMemory())
     return false;
   F.setDoesNotAccessMemory();
-  ++NumReadNone;
   return true;
 }
 
@@ -75,7 +41,6 @@ static bool setIsCold(Function &F) {
   if (F.hasFnAttribute(Attribute::Cold))
     return false;
   F.addFnAttr(Attribute::Cold);
-  ++NumCold;
   return true;
 }
 
@@ -83,7 +48,6 @@ static bool setNoReturn(Function &F) {
   if (F.hasFnAttribute(Attribute::NoReturn))
     return false;
   F.addFnAttr(Attribute::NoReturn);
-  ++NumNoReturn;
   return true;
 }
 
@@ -99,28 +63,24 @@ static bool setMemoryEffects(Function &F, MemoryEffects ME) {
 static bool setOnlyReadsMemory(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::readOnly()))
     return false;
-  ++NumReadOnly;
   return true;
 }
 
 static bool setOnlyWritesMemory(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::writeOnly()))
     return false;
-  ++NumWriteOnly;
   return true;
 }
 
 static bool setOnlyAccessesArgMemory(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::argMemOnly()))
     return false;
-  ++NumArgMemOnly;
   return true;
 }
 
 static bool setOnlyAccessesInaccessibleMemOrArgMem(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::inaccessibleOrArgMemOnly()))
     return false;
-  ++NumInaccessibleMemOrArgMemOnly;
   return true;
 }
 
@@ -128,7 +88,6 @@ static bool setOnlyAccessesInaccessibleMemOrErrnoMem(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::inaccessibleOrErrnoMemOnly(
                                ModRefInfo::ModRef, ModRefInfo::Mod)))
     return false;
-  ++NumInaccessibleMemOrErrnoMemOnly;
   return true;
 }
 
@@ -136,14 +95,12 @@ static bool setOnlyAccessesInaccessibleMemOrArgMemOrErrnoMem(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::inaccessibleOrArgOrErrnoMemOnly(
                                ModRefInfo::ModRef, ModRefInfo::Mod)))
     return false;
-  ++NumInaccessibleMemOrArgMemOrErrnoMemOnly;
   return true;
 }
 
 static bool setOnlyWritesErrnoMemory(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::errnoMemOnly(ModRefInfo::Mod)))
     return false;
-  ++NumWriteErrnoMemOnly;
   return true;
 }
 
@@ -151,7 +108,6 @@ static bool setOnlyWritesArgMemOrErrnoMem(Function &F) {
   if (!setMemoryEffects(F, MemoryEffects::argumentOrErrnoMemOnly(
                                ModRefInfo::Mod, ModRefInfo::Mod)))
     return false;
-  ++NumWriteArgumentMemOrErrnoMemOnly;
   return true;
 }
 
@@ -159,7 +115,6 @@ static bool setDoesNotThrow(Function &F) {
   if (F.doesNotThrow())
     return false;
   F.setDoesNotThrow();
-  ++NumNoUnwind;
   return true;
 }
 
@@ -167,7 +122,6 @@ static bool setDoesNotCallback(Function &F) {
   if (F.hasFnAttribute(Attribute::NoCallback))
     return false;
   F.addFnAttr(Attribute::NoCallback);
-  ++NumNoCallback;
   return true;
 }
 
@@ -175,7 +129,6 @@ static bool setRetDoesNotAlias(Function &F) {
   if (F.hasRetAttribute(Attribute::NoAlias))
     return false;
   F.addRetAttr(Attribute::NoAlias);
-  ++NumNoAlias;
   return true;
 }
 
@@ -184,7 +137,6 @@ static bool setDoesNotCapture(Function &F, unsigned ArgNo) {
     return false;
   F.addParamAttr(ArgNo, Attribute::getWithCaptureInfo(F.getContext(),
                                                       CaptureInfo::none()));
-  ++NumNoCapture;
   return true;
 }
 
@@ -192,7 +144,6 @@ static bool setDoesNotAlias(Function &F, unsigned ArgNo) {
   if (F.hasParamAttribute(ArgNo, Attribute::NoAlias))
     return false;
   F.addParamAttr(ArgNo, Attribute::NoAlias);
-  ++NumNoAlias;
   return true;
 }
 
@@ -200,7 +151,6 @@ static bool setDoesNotSync(Function &F) {
   if (F.hasFnAttribute(Attribute::NoSync))
     return false;
   F.addFnAttr(Attribute::NoSync);
-  ++NumNoSync;
   return true;
 }
 
@@ -208,7 +158,6 @@ static bool setOnlyReadsMemory(Function &F, unsigned ArgNo) {
   if (F.hasParamAttribute(ArgNo, Attribute::ReadOnly))
     return false;
   F.addParamAttr(ArgNo, Attribute::ReadOnly);
-  ++NumReadOnlyArg;
   return true;
 }
 
@@ -216,7 +165,6 @@ static bool setOnlyWritesMemory(Function &F, unsigned ArgNo) {
   if (F.hasParamAttribute(ArgNo, Attribute::WriteOnly))
     return false;
   F.addParamAttr(ArgNo, Attribute::WriteOnly);
-  ++NumWriteOnlyArg;
   return true;
 }
 
@@ -224,7 +172,6 @@ static bool setRetNoUndef(Function &F) {
   if (!F.getReturnType()->isVoidTy() &&
       !F.hasRetAttribute(Attribute::NoUndef)) {
     F.addRetAttr(Attribute::NoUndef);
-    ++NumNoUndef;
     return true;
   }
   return false;
@@ -235,7 +182,6 @@ static bool setArgsNoUndef(Function &F) {
   for (unsigned ArgNo = 0; ArgNo < F.arg_size(); ++ArgNo) {
     if (!F.hasParamAttribute(ArgNo, Attribute::NoUndef)) {
       F.addParamAttr(ArgNo, Attribute::NoUndef);
-      ++NumNoUndef;
       Changed = true;
     }
   }
@@ -246,7 +192,6 @@ static bool setArgNoUndef(Function &F, unsigned ArgNo) {
   if (F.hasParamAttribute(ArgNo, Attribute::NoUndef))
     return false;
   F.addParamAttr(ArgNo, Attribute::NoUndef);
-  ++NumNoUndef;
   return true;
 }
 
@@ -261,7 +206,6 @@ static bool setReturnedArg(Function &F, unsigned ArgNo) {
   if (F.hasParamAttribute(ArgNo, Attribute::Returned))
     return false;
   F.addParamAttr(ArgNo, Attribute::Returned);
-  ++NumReturnedArg;
   return true;
 }
 
@@ -283,7 +227,6 @@ static bool setWillReturn(Function &F) {
   if (F.hasFnAttribute(Attribute::WillReturn))
     return false;
   F.addFnAttr(Attribute::WillReturn);
-  ++NumWillReturn;
   return true;
 }
 

@@ -20,8 +20,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "postdomtree"
-
 #ifdef EXPENSIVE_CHECKS
 static constexpr bool ExpensiveChecksEnabled = true;
 #else

@@ -25,18 +25,13 @@
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/FormattedStream.h"
-#define DEBUG_TYPE "predicateinfo"
 using namespace llvm;
 using namespace PatternMatch;
 
 static cl::opt<bool> VerifyPredicateInfo(
     "verify-predicateinfo", cl::init(false), cl::Hidden,
     cl::desc("Verify PredicateInfo in legacy printer pass."));
-DEBUG_COUNTER(RenameCounter, "predicateinfo-rename",
-              "Controls which variables are renamed with predicateinfo");
-
 // Maximum number of conditions considered for renaming for each branch/assume.
 // This limits renaming of deep and/or chains.
 static const unsigned MaxCondsPerBranch = 8;
@@ -585,7 +580,6 @@ void PredicateInfoBuilder::renameUses(SmallVectorImpl<Value *> &OpsToRename) {
   ValueDFS_Compare Compare(DT);
   // Compute liveness, and rename in O(uses) per Op.
   for (auto *Op : OpsToRename) {
-    LLVM_DEBUG(dbgs() << "Visiting " << *Op << "\n");
     unsigned Counter = 0;
     SmallVector<ValueDFS, 16> OrderedUses;
     const auto &ValueInfo = getValueInfo(Op);
@@ -652,15 +646,7 @@ void PredicateInfoBuilder::renameUses(SmallVectorImpl<Value *> &OpsToRename) {
       // We currently do not materialize copy over copy, but we should decide if
       // we want to.
       if (RenameStack.empty()) {
-        LLVM_DEBUG(dbgs() << "Rename Stack is empty\n");
-      } else {
-        LLVM_DEBUG(dbgs() << "Rename Stack Top DFS numbers are ("
-                          << RenameStack.back().V->DFSIn << ","
-                          << RenameStack.back().V->DFSOut << ")\n");
       }
-
-      LLVM_DEBUG(dbgs() << "Current DFS numbers are (" << VD.DFSIn << ","
-                        << VD.DFSOut << ")\n");
 
       // Sync to our current scope.
       popStackUntilDFSScope(RenameStack, VD);
@@ -674,10 +660,6 @@ void PredicateInfoBuilder::renameUses(SmallVectorImpl<Value *> &OpsToRename) {
       // with no renaming needed, just skip it.
       if (RenameStack.empty())
         continue;
-      if (!DebugCounter::shouldExecute(RenameCounter)) {
-        LLVM_DEBUG(dbgs() << "Skipping execution due to debug counter\n");
-        continue;
-      }
       StackEntry &Result = RenameStack.back();
 
       // If the possible copy dominates something, materialize our stack up to
@@ -686,9 +668,6 @@ void PredicateInfoBuilder::renameUses(SmallVectorImpl<Value *> &OpsToRename) {
       if (!Result.Def)
         Result.Def = materializeStack(Counter, RenameStack, Op);
 
-      LLVM_DEBUG(dbgs() << "Found replacement " << *Result.Def << " for "
-                        << *VD.U->get() << " in " << *(VD.U->getUser())
-                        << "\n");
       assert(DT.dominates(cast<Instruction>(Result.Def), *VD.U) &&
              "Predicateinfo def should have dominated this use");
       VD.U->set(Result.Def);

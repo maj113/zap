@@ -26,8 +26,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "valuesymtab"
-
 // Class destructor
 ValueSymbolTable::~ValueSymbolTable() {
 #ifndef NDEBUG // Only do this in -g mode...
@@ -83,11 +81,8 @@ void ValueSymbolTable::reinsertValue(Value *V) {
   assert(V->hasName() && "Can't insert nameless Value into symbol table");
 
   // Try inserting the name, assuming it won't conflict.
-  if (vmap.insert(V->getValueName())) {
-    // LLVM_DEBUG(dbgs() << " Inserted value: " << V->getValueName() << ": " <<
-    // *V << "\n");
+  if (vmap.insert(V->getValueName()))
     return;
-  }
 
   // Otherwise, there is a naming conflict.  Rename this value.
   SmallString<256> UniqueName(V->getName().begin(), V->getName().end());
@@ -101,7 +96,6 @@ void ValueSymbolTable::reinsertValue(Value *V) {
 }
 
 void ValueSymbolTable::removeValueName(ValueName *V) {
-  // LLVM_DEBUG(dbgs() << " Removing Value: " << V->getKeyData() << "\n");
   // Remove the value from the symbol table.
   vmap.remove(V);
 }
@@ -115,11 +109,8 @@ ValueName *ValueSymbolTable::createValueName(StringRef Name, Value *V) {
 
   // In the common case, the name is not already in the symbol table.
   auto IterBool = vmap.insert(std::make_pair(Name, V));
-  if (IterBool.second) {
-    // LLVM_DEBUG(dbgs() << " Inserted value: " << Entry.getKeyData() << ": "
-    //           << *V << "\n");
+  if (IterBool.second)
     return &*IterBool.first;
-  }
 
   // Otherwise, there is a naming conflict.  Rename this value.
   SmallString<256> UniqueName(Name.begin(), Name.end());

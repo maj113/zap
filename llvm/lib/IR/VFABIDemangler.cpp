@@ -12,13 +12,10 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/VectorTypeUtils.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <limits>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "vfabi-demangler"
 
 /// Utilities for the Vector Function ABI name parser.
 
@@ -83,8 +80,6 @@ static ParseRet tryParseVLEN(StringRef &ParseString, VFISAKind ISA,
   if (ParseString.consume_front("x")) {
     // SVE is the only scalable ISA currently supported.
     if (ISA != VFISAKind::SVE && ISA != VFISAKind::RVV) {
-      LLVM_DEBUG(dbgs() << "Vector function variant declared with scalable VF "
-                        << "but ISA supported for SVE and RVV only\n");
       return ParseRet::Error;
     }
     // We can't determine the VF of a scalable vector by looking at the vlen
@@ -545,11 +540,8 @@ void VFABI::getVectorVariantNames(
     std::optional<VFInfo> Info =
         VFABI::tryDemangleForVFABI(S, CI.getFunctionType());
     if (Info && CI.getModule()->getFunction(Info->VectorName)) {
-      LLVM_DEBUG(dbgs() << "VFABI: Adding mapping '" << S << "' for " << CI
-                        << "\n");
       VariantMappings.push_back(std::string(S));
-    } else
-      LLVM_DEBUG(dbgs() << "VFABI: Invalid mapping '" << S << "'\n");
+    }
   }
 }
 
@@ -595,7 +587,6 @@ void VFABI::setVectorVariantNames(CallInst *CI,
   Module *M = CI->getModule();
 #ifndef NDEBUG
   for (const std::string &VariantMapping : VariantMappings) {
-    LLVM_DEBUG(dbgs() << "VFABI: adding mapping '" << VariantMapping << "'\n");
     std::optional<VFInfo> VI =
         VFABI::tryDemangleForVFABI(VariantMapping, CI->getFunctionType());
     assert(VI && "Cannot add an invalid VFABI name.");

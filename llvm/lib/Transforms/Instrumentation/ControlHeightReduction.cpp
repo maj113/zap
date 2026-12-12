@@ -46,8 +46,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "chr"
 
-#define CHR_DEBUG(X) LLVM_DEBUG(X)
-
 static void parseCHRFilterFiles(const InstrumentationOptions &Opts,
                                 StringSet<> &CHRModules,
                                 StringSet<> &CHRFunctions) {
@@ -413,12 +411,6 @@ static bool shouldApply(const InstrumentationOptions &Opts,
   StringRef ModuleName = F.getParent()->getName();
   (void)(FuncName); // Unused in release build.
   (void)(ModuleName); // Unused in release build.
-  CHR_DEBUG(dbgs() << "CHR IR dump " << Label << " " << ModuleName << " "
-            << FuncName);
-  if (Stats)
-    CHR_DEBUG(dbgs() << " " << *Stats);
-  CHR_DEBUG(dbgs() << "\n");
-  CHR_DEBUG(F.dump());
 }
 
 void CHRScope::print(raw_ostream &OS) const {
@@ -542,7 +534,6 @@ checkHoistValue(Value *V, Instruction *InsertPoint, DominatorTree &DT,
         }
       }
       if (AllOpsHoisted) {
-        CHR_DEBUG(dbgs() << "checkHoistValue " << *I << "\n");
         if (HoistStops)
           HoistStops->insert_range(OpsHoistStops);
         Visited[I] = true;
@@ -627,9 +618,6 @@ checkBiasedBranch(const InstrumentationOptions &Opts, CondBrInst *BI, Region *R,
     std::swap(IfThen, IfElse);
     std::swap(ThenProb, ElseProb);
   }
-  CHR_DEBUG(dbgs() << "BI " << *BI << " ");
-  CHR_DEBUG(dbgs() << "ThenProb " << ThenProb << " ");
-  CHR_DEBUG(dbgs() << "ElseProb " << ElseProb << "\n");
   return checkBias(Opts, R, ThenProb, ElseProb, TrueBiasedRegionsGlobal,
                    FalseBiasedRegionsGlobal, BranchBiasMap);
 }
@@ -644,9 +632,6 @@ checkBiasedSelect(const InstrumentationOptions &Opts, SelectInst *SI, Region *R,
   BranchProbability TrueProb, FalseProb;
   if (!extractBranchProbabilities(SI, TrueProb, FalseProb))
     return false;
-  CHR_DEBUG(dbgs() << "SI " << *SI << " ");
-  CHR_DEBUG(dbgs() << "TrueProb " << TrueProb << " ");
-  CHR_DEBUG(dbgs() << "FalseProb " << FalseProb << "\n");
   return checkBias(Opts, SI, TrueProb, FalseProb, TrueBiasedSelectsGlobal,
                    FalseBiasedSelectsGlobal, SelectBiasMap);
 }
@@ -697,14 +682,6 @@ CHRScope * CHR::findScope(Region *R) {
   assert(Entry && "Entry must not be null");
   assert((Exit == nullptr) == (R->isTopLevelRegion()) &&
          "Only top level region has a null exit");
-  if (Entry)
-    CHR_DEBUG(dbgs() << "Entry " << Entry->getName() << "\n");
-  else
-    CHR_DEBUG(dbgs() << "Entry null\n");
-  if (Exit)
-    CHR_DEBUG(dbgs() << "Exit " << Exit->getName() << "\n");
-  else
-    CHR_DEBUG(dbgs() << "Exit null\n");
   // Exclude cases where Entry is part of a subregion (hence it doesn't belong
   // to this region).
   bool EntryInSubregion = RI.getRegionFor(Entry) != R;
@@ -756,11 +733,8 @@ CHRScope * CHR::findScope(Region *R) {
     //  ...
     // }
     if (auto *BI = dyn_cast<CondBrInst>(Entry->getTerminator())) {
-      CHR_DEBUG(dbgs() << "BI conditional\n");
       BasicBlock *S0 = BI->getSuccessor(0);
       BasicBlock *S1 = BI->getSuccessor(1);
-      CHR_DEBUG(dbgs() << "S0 " << S0->getName() << "\n");
-      CHR_DEBUG(dbgs() << "S1 " << S1->getName() << "\n");
       if (S0 != S1 && (S0 == Exit || S1 == Exit)) {
         RegInfo RI(R);
         RI.HasBranch =
@@ -768,7 +742,6 @@ CHRScope * CHR::findScope(Region *R) {
                               FalseBiasedRegionsGlobal, BranchBiasMap);
         Result = new CHRScope(RI);
         Scopes.insert(Result);
-        CHR_DEBUG(dbgs() << "Found a region with a branch\n");
         ++Stats.NumBranches;
         if (!RI.HasBranch) {
           ORE.emit([&]() {
@@ -821,13 +794,11 @@ CHRScope * CHR::findScope(Region *R) {
             });
       };
       if (!Result) {
-        CHR_DEBUG(dbgs() << "Found a select-only region\n");
         RegInfo RI(R);
         AddSelects(RI);
         Result = new CHRScope(RI);
         Scopes.insert(Result);
       } else {
-        CHR_DEBUG(dbgs() << "Found select(s) in a region with a branch\n");
         AddSelects(Result->RegInfos[0]);
       }
     }
@@ -870,7 +841,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
   SmallVector<SelectInst *, 8> &Selects = RI.Selects;
   if (RI.HasBranch || !Selects.empty()) {
     Instruction *InsertPoint = getBranchInsertPoint(RI);
-    CHR_DEBUG(dbgs() << "InsertPoint " << *InsertPoint << "\n");
     // Avoid a data dependence from a select or a branch to a(nother)
     // select. Note no instruction can't data-depend on a branch (a branch
     // instruction doesn't produce a value).
@@ -887,7 +857,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
       bool IsHoistable = checkHoistValue(SI->getCondition(), InsertPoint,
                                          DT, Unhoistables, nullptr, Visited);
       if (!IsHoistable) {
-        CHR_DEBUG(dbgs() << "Dropping select " << *SI << "\n");
         ORE.emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE,
                                           "DropUnhoistableSelect", SI)
@@ -902,7 +871,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
     }
     // Update InsertPoint after potentially removing selects.
     InsertPoint = getBranchInsertPoint(RI);
-    CHR_DEBUG(dbgs() << "InsertPoint " << *InsertPoint << "\n");
     if (RI.HasBranch && InsertPoint != Branch) {
       DenseMap<Instruction *, bool> Visited;
       bool IsHoistable = checkHoistValue(Branch->getCondition(), InsertPoint,
@@ -912,11 +880,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
         // block, preferring the branch, which makes the branch the hoist
         // point.
         assert(InsertPoint != Branch && "Branch must not be the hoist point");
-        CHR_DEBUG(dbgs() << "Dropping selects in entry block \n");
-        CHR_DEBUG(
-            for (SelectInst *SI : Selects) {
-              dbgs() << "SI " << *SI << "\n";
-            });
         for (SelectInst *SI : Selects) {
           ORE.emit([&]() {
             return OptimizationRemarkMissed(DEBUG_TYPE,
@@ -931,7 +894,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
         InsertPoint = Branch;
       }
     }
-    CHR_DEBUG(dbgs() << "InsertPoint " << *InsertPoint << "\n");
 #ifndef NDEBUG
     if (RI.HasBranch) {
       assert(!DT.dominates(Branch, InsertPoint) &&
@@ -949,13 +911,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
                              Unhoistables, nullptr, Visited) &&
              "checkHoistValue for selects");
     }
-    CHR_DEBUG(dbgs() << "Result\n");
-    if (RI.HasBranch) {
-      CHR_DEBUG(dbgs() << "BI " << *Branch << "\n");
-    }
-    for (auto *SI : Selects) {
-      CHR_DEBUG(dbgs() << "SI " << *SI << "\n");
-    }
 #endif
   }
 }
@@ -963,7 +918,6 @@ void CHR::checkScopeHoistable(CHRScope *Scope) {
 // Traverse the region tree, find all nested scopes and merge them if possible.
 CHRScope * CHR::findScopes(Region *R, Region *NextRegion, Region *ParentRegion,
                            SmallVectorImpl<CHRScope *> &Scopes) {
-  CHR_DEBUG(dbgs() << "findScopes " << R->getNameStr() << "\n");
   CHRScope *Result = findScope(R);
   // Visit subscopes.
   CHRScope *ConsecutiveSubscope = nullptr;
@@ -972,14 +926,7 @@ CHRScope * CHR::findScopes(Region *R, Region *NextRegion, Region *ParentRegion,
     const std::unique_ptr<Region> &SubR = *It;
     auto NextIt = std::next(It);
     Region *NextSubR = NextIt != R->end() ? NextIt->get() : nullptr;
-    CHR_DEBUG(dbgs() << "Looking at subregion " << SubR.get()->getNameStr()
-              << "\n");
     CHRScope *SubCHRScope = findScopes(SubR.get(), NextSubR, R, Scopes);
-    if (SubCHRScope) {
-      CHR_DEBUG(dbgs() << "Subregion Scope " << *SubCHRScope << "\n");
-    } else {
-      CHR_DEBUG(dbgs() << "Subregion Scope null\n");
-    }
     if (SubCHRScope) {
       if (!ConsecutiveSubscope)
         ConsecutiveSubscope = SubCHRScope;
@@ -1035,21 +982,10 @@ static bool shouldSplit(Instruction *InsertPoint,
                         DominatorTree &DT,
                         DenseSet<Instruction *> &Unhoistables) {
   assert(InsertPoint && "Null InsertPoint");
-  CHR_DEBUG(
-      dbgs() << "shouldSplit " << *InsertPoint << " PrevConditionValues ";
-      for (Value *V : PrevConditionValues) {
-        dbgs() << *V << ", ";
-      }
-      dbgs() << " ConditionValues ";
-      for (Value *V : ConditionValues) {
-        dbgs() << *V << ", ";
-      }
-      dbgs() << "\n");
   // If any of Bases isn't hoistable to the hoist point, split.
   for (Value *V : ConditionValues) {
     DenseMap<Instruction *, bool> Visited;
     if (!checkHoistValue(V, InsertPoint, DT, Unhoistables, nullptr, Visited)) {
-      CHR_DEBUG(dbgs() << "Split. checkHoistValue false " << *V << "\n");
       return true; // Not hoistable, split.
     }
   }
@@ -1068,26 +1004,14 @@ static bool shouldSplit(Instruction *InsertPoint,
       const std::set<Value *> &BaseValues = getBaseValues(V, DT, Visited);
       Bases.insert(BaseValues.begin(), BaseValues.end());
     }
-    CHR_DEBUG(
-        dbgs() << "PrevBases ";
-        for (Value *V : PrevBases) {
-          dbgs() << *V << ", ";
-        }
-        dbgs() << " Bases ";
-        for (Value *V : Bases) {
-          dbgs() << *V << ", ";
-        }
-        dbgs() << "\n");
     std::vector<Value *> Intersection;
     std::set_intersection(PrevBases.begin(), PrevBases.end(), Bases.begin(),
                           Bases.end(), std::back_inserter(Intersection));
     if (Intersection.empty()) {
       // Empty intersection, split.
-      CHR_DEBUG(dbgs() << "Split. Intersection empty\n");
       return true;
     }
   }
-  CHR_DEBUG(dbgs() << "No split\n");
   return false;  // Don't split.
 }
 
@@ -1137,18 +1061,9 @@ SmallVector<CHRScope *, 8> CHR::splitScope(
   for (RegInfo &RI : RegInfos) {
     Instruction *InsertPoint = getBranchInsertPoint(RI);
     DenseSet<Value *> ConditionValues = getCHRConditionValuesForRegion(RI);
-    CHR_DEBUG(
-        dbgs() << "ConditionValues ";
-        for (Value *V : ConditionValues) {
-          dbgs() << *V << ", ";
-        }
-        dbgs() << "\n");
     if (RI.R == RegInfos[0].R) {
       // First iteration. Check to see if we should split from the outer.
       if (Outer) {
-        CHR_DEBUG(dbgs() << "Outer " << *Outer << "\n");
-        CHR_DEBUG(dbgs() << "Should split from outer at "
-                  << RI.R->getNameStr() << "\n");
         if (shouldSplit(OuterInsertPoint, *OuterConditionValues,
                         ConditionValues, DT, Unhoistables)) {
           PrevConditionValues = ConditionValues;
@@ -1169,13 +1084,10 @@ SmallVector<CHRScope *, 8> CHR::splitScope(
           PrevInsertPoint = OuterInsertPoint;
         }
       } else {
-        CHR_DEBUG(dbgs() << "Outer null\n");
         PrevConditionValues = ConditionValues;
         PrevInsertPoint = InsertPoint;
       }
     } else {
-      CHR_DEBUG(dbgs() << "Should split from prev at "
-                << RI.R->getNameStr() << "\n");
       if (shouldSplit(PrevInsertPoint, PrevConditionValues, ConditionValues,
                       DT, Unhoistables)) {
         CHRScope *Tail = Scope->split(RI.R);
@@ -1231,8 +1143,6 @@ SmallVector<CHRScope *, 8> CHR::splitScope(
       // Split from the outer.
       Output.push_back(Split);
       Split->BranchInsertPoint = SplitsInsertPoints[I];
-      CHR_DEBUG(dbgs() << "BranchInsertPoint " << *SplitsInsertPoints[I]
-                << "\n");
     } else {
       // Connected to the outer.
       Result.push_back(Split);
@@ -1248,28 +1158,6 @@ void CHR::classifyBiasedScopes(SmallVectorImpl<CHRScope *> &Scopes) {
   for (CHRScope *Scope : Scopes) {
     assert(Scope->TrueBiasedRegions.empty() && Scope->FalseBiasedRegions.empty() && "Empty");
     classifyBiasedScopes(Scope, Scope);
-    CHR_DEBUG(
-        dbgs() << "classifyBiasedScopes " << *Scope << "\n";
-        dbgs() << "TrueBiasedRegions ";
-        for (Region *R : Scope->TrueBiasedRegions) {
-          dbgs() << R->getNameStr() << ", ";
-        }
-        dbgs() << "\n";
-        dbgs() << "FalseBiasedRegions ";
-        for (Region *R : Scope->FalseBiasedRegions) {
-          dbgs() << R->getNameStr() << ", ";
-        }
-        dbgs() << "\n";
-        dbgs() << "TrueBiasedSelects ";
-        for (SelectInst *SI : Scope->TrueBiasedSelects) {
-          dbgs() << *SI << ", ";
-        }
-        dbgs() << "\n";
-        dbgs() << "FalseBiasedSelects ";
-        for (SelectInst *SI : Scope->FalseBiasedSelects) {
-          dbgs() << *SI << ", ";
-        }
-        dbgs() << "\n";);
   }
 }
 
@@ -1312,11 +1200,6 @@ void CHR::filterScopes(SmallVectorImpl<CHRScope *> &Input,
   for (CHRScope *Scope : Input) {
     // Filter out the ones with only one region and no subs.
     if (!hasAtLeastTwoBiasedBranches(Opts, Scope)) {
-      CHR_DEBUG(dbgs() << "Filtered out by biased branches truthy-regions "
-                << Scope->TrueBiasedRegions.size()
-                << " falsy-regions " << Scope->FalseBiasedRegions.size()
-                << " true-selects " << Scope->TrueBiasedSelects.size()
-                << " false-selects " << Scope->FalseBiasedSelects.size() << "\n");
       ORE.emit([&]() {
         return OptimizationRemarkMissed(
                    DEBUG_TYPE, "DropScopeWithOneBranchOrSelect",
@@ -1338,19 +1221,6 @@ void CHR::setCHRRegions(SmallVectorImpl<CHRScope *> &Input,
            "Empty");
     setCHRRegions(Scope, Scope);
     Output.push_back(Scope);
-    CHR_DEBUG(
-        dbgs() << "setCHRRegions HoistStopMap " << *Scope << "\n";
-        for (auto pair : Scope->HoistStopMap) {
-          Region *R = pair.first;
-          dbgs() << "Region " << R->getNameStr() << "\n";
-          for (Instruction *I : pair.second) {
-            dbgs() << "HoistStop " << *I << "\n";
-          }
-        }
-        dbgs() << "CHRRegions" << "\n";
-        for (RegInfo &RI : Scope->CHRRegions) {
-          dbgs() << RI.R->getNameStr() << "\n";
-        });
   }
 }
 
@@ -1455,7 +1325,6 @@ static void hoistValue(Value *V, Instruction *HoistPoint, Region *R,
     }
     I->moveBefore(HoistPoint->getIterator());
     HoistedSet.insert(I);
-    CHR_DEBUG(dbgs() << "hoistValue " << *I << "\n");
   }
 }
 
@@ -1545,11 +1414,6 @@ static void insertTrivialPHIs(CHRScope *Scope,
       BlocksInScope.insert(BB);
     }
   }
-  CHR_DEBUG({
-    dbgs() << "Inserting redundant phis\n";
-    for (BasicBlock *BB : BlocksInScope)
-      dbgs() << "BlockInScope " << BB->getName() << "\n";
-  });
   for (BasicBlock *BB : BlocksInScope) {
     for (Instruction &I : *BB) {
       SmallVector<Instruction *, 8> Users;
@@ -1558,16 +1422,10 @@ static void insertTrivialPHIs(CHRScope *Scope,
           if (!BlocksInScope.contains(UI->getParent()) &&
               // Unless there's already a phi for I at the exit block.
               !(isa<PHINode>(UI) && UI->getParent() == ExitBlock)) {
-            CHR_DEBUG(dbgs() << "V " << I << "\n");
-            CHR_DEBUG(dbgs() << "Used outside scope by user " << *UI << "\n");
             Users.push_back(UI);
           } else if (UI->getParent() == EntryBlock && isa<PHINode>(UI)) {
             // There's a loop backedge from a block that's dominated by this
             // scope to the entry block.
-            CHR_DEBUG(dbgs() << "V " << I << "\n");
-            CHR_DEBUG(dbgs()
-                      << "Used at entry block (for a back edge) by a phi user "
-                      << *UI << "\n");
             Users.push_back(UI);
           }
         }
@@ -1582,7 +1440,6 @@ static void insertTrivialPHIs(CHRScope *Scope,
           PN->addIncoming(&I, Pred);
         }
         TrivialPHIs.insert(PN);
-        CHR_DEBUG(dbgs() << "Insert phi " << *PN << "\n");
         bool FoundLifetimeAnnotation = false;
         for (Instruction *UI : Users) {
           // If we found a lifetime annotation, remove it, but set a flag
@@ -1598,7 +1455,6 @@ static void insertTrivialPHIs(CHRScope *Scope,
               UI->setOperand(J, PN);
             }
           }
-          CHR_DEBUG(dbgs() << "Updated user " << *UI << "\n");
         }
         // Erase any leftover lifetime annotations for a dynamic alloca.
         if (FoundLifetimeAnnotation) {
@@ -1639,7 +1495,6 @@ assertCHRRegionsHaveBiasedBranchOrSelect(CHRScope *Scope) {
 [[maybe_unused]] static void
 assertBranchOrSelectConditionHoisted(CHRScope *Scope,
                                      BasicBlock *PreEntryBlock) {
-  CHR_DEBUG(dbgs() << "Biased regions condition values \n");
   for (RegInfo &RI : Scope->CHRRegions) {
     Region *R = RI.R;
     bool IsTrueBiased = Scope->TrueBiasedRegions.count(R);
@@ -1647,7 +1502,6 @@ assertBranchOrSelectConditionHoisted(CHRScope *Scope,
     if (RI.HasBranch && (IsTrueBiased || IsFalseBiased)) {
       auto *BI = cast<CondBrInst>(R->getEntry()->getTerminator());
       Value *V = BI->getCondition();
-      CHR_DEBUG(dbgs() << *V << "\n");
       if (auto *I = dyn_cast<Instruction>(V)) {
         (void)(I); // Unused in release build.
         assert((I->getParent() == PreEntryBlock ||
@@ -1661,7 +1515,6 @@ assertBranchOrSelectConditionHoisted(CHRScope *Scope,
       if (!(IsTrueBiased || IsFalseBiased))
         continue;
       Value *V = SI->getCondition();
-      CHR_DEBUG(dbgs() << *V << "\n");
       if (auto *I = dyn_cast<Instruction>(V)) {
         (void)(I); // Unused in release build.
         assert((I->getParent() == PreEntryBlock ||
@@ -1673,18 +1526,12 @@ assertBranchOrSelectConditionHoisted(CHRScope *Scope,
 }
 
 void CHR::transformScopes(CHRScope *Scope, DenseSet<PHINode *> &TrivialPHIs) {
-  CHR_DEBUG(dbgs() << "transformScopes " << *Scope << "\n");
-
   assert(Scope->RegInfos.size() >= 1 && "Should have at least one Region");
 
   for (RegInfo &RI : Scope->RegInfos) {
     const Region *R = RI.R;
     unsigned Duplication = getRegionDuplicationCount(R);
-    CHR_DEBUG(dbgs() << "Dup count for R=" << R << "  is " << Duplication
-                     << "\n");
     if (Duplication >= Opts.chr_dup_threshold) {
-      CHR_DEBUG(dbgs() << "Reached the dup threshold of " << Duplication
-                       << " for this region");
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "DupThresholdReached",
                                         R->getEntry()->getTerminator())
@@ -1718,8 +1565,6 @@ void CHR::transformScopes(CHRScope *Scope, DenseSet<PHINode *> &TrivialPHIs) {
   // and Region only points to the entry and the exit blocks, rather than
   // keeping everything in a list or set, the blocks membership and the
   // entry/exit blocks of the region are still valid after the split.
-  CHR_DEBUG(dbgs() << "Splitting entry block " << EntryBlock->getName()
-            << " at " << *Scope->BranchInsertPoint << "\n");
   BasicBlock *NewEntryBlock =
       SplitBlock(EntryBlock, Scope->BranchInsertPoint, &DT);
   assert(NewEntryBlock->getSinglePredecessor() == EntryBlock &&
@@ -1891,8 +1736,6 @@ void CHR::fixupBranchesAndSelects(CHRScope *Scope, BasicBlock *PreEntryBlock,
       static_cast<uint32_t>(CHRBranchBias.getCompl().scale(1000)),
   };
   setBranchWeights(*MergedBR, Weights, /*IsExpected=*/false);
-  CHR_DEBUG(dbgs() << "CHR branch bias " << Weights[0] << ":" << Weights[1]
-            << "\n");
 }
 
 // A helper for fixupBranchesAndSelects. Add to the combined branch condition
@@ -1922,8 +1765,6 @@ void CHR::fixupBranch(Region *R, CHRScope *Scope,
     // it.
     std::swap(IfThen, IfElse);
   }
-  CHR_DEBUG(dbgs() << "IfThen " << IfThen->getName()
-            << " IfElse " << IfElse->getName() << "\n");
   Value *Cond = BI->getCondition();
   BasicBlock *HotTarget = IsTrueBiased ? IfThen : IfElse;
   bool ConditionTrue = HotTarget == BI->getSuccessor(0);
@@ -1992,10 +1833,6 @@ void CHR::transformScopes(SmallVectorImpl<CHRScope *> &CHRScopes) {
   DenseSet<PHINode *> TrivialPHIs;
   for (CHRScope *Scope : CHRScopes) {
     transformScopes(Scope, TrivialPHIs);
-    CHR_DEBUG(
-        std::ostringstream oss;
-        oss << " after transformScopes " << I++;
-        dumpIR(F, oss.str().c_str(), nullptr));
     (void)I;
   }
 }
@@ -2012,19 +1849,12 @@ bool CHR::run() {
   if (!shouldApply(Opts, CHRModules, CHRFunctions, F, PSI))
     return false;
 
-  CHR_DEBUG(dumpIR(F, "before", nullptr));
-
   bool Changed = false;
   {
-    CHR_DEBUG(
-        dbgs() << "RegionInfo:\n";
-        RI.print(dbgs()));
-
     // Recursively traverse the region tree and find regions that have biased
     // branches and/or selects and create scopes.
     SmallVector<CHRScope *, 8> AllScopes;
     findScopes(AllScopes);
-    CHR_DEBUG(dumpScopes(AllScopes, "All scopes"));
 
     // Split the scopes if 1) the conditional values of the biased
     // branches/selects of the inner/lower scope can't be hoisted up to the
@@ -2033,34 +1863,25 @@ bool CHR::run() {
     // one common value.
     SmallVector<CHRScope *, 8> SplitScopes;
     splitScopes(AllScopes, SplitScopes);
-    CHR_DEBUG(dumpScopes(SplitScopes, "Split scopes"));
 
     // After splitting, set the biased regions and selects of a scope (a tree
     // root) that include those of the subscopes.
     classifyBiasedScopes(SplitScopes);
-    CHR_DEBUG(dbgs() << "Set per-scope bias " << SplitScopes.size() << "\n");
 
     // Filter out the scopes that has only one biased region or select (CHR
     // isn't useful in such a case).
     SmallVector<CHRScope *, 8> FilteredScopes;
     filterScopes(SplitScopes, FilteredScopes);
-    CHR_DEBUG(dumpScopes(FilteredScopes, "Filtered scopes"));
 
     // Set the regions to be CHR'ed and their hoist stops for each scope.
     SmallVector<CHRScope *, 8> SetScopes;
     setCHRRegions(FilteredScopes, SetScopes);
-    CHR_DEBUG(dumpScopes(SetScopes, "Set CHR regions"));
 
     // Sort CHRScopes by the depth so that outer CHRScopes comes before inner
     // ones. We need to apply CHR from outer to inner so that we apply CHR only
     // to the hot path, rather than both hot and cold paths.
     SmallVector<CHRScope *, 8> SortedScopes;
     sortScopes(SetScopes, SortedScopes);
-    CHR_DEBUG(dumpScopes(SortedScopes, "Sorted scopes"));
-
-    CHR_DEBUG(
-        dbgs() << "RegionInfo:\n";
-        RI.print(dbgs()));
 
     // Apply the CHR transformation.
     if (!SortedScopes.empty()) {
@@ -2070,7 +1891,6 @@ bool CHR::run() {
   }
 
   if (Changed) {
-    CHR_DEBUG(dumpIR(F, "after", &Stats));
     ORE.emit([&]() {
       return OptimizationRemark(DEBUG_TYPE, "Stats", &F)
           << ore::NV("Function", &F) << " "

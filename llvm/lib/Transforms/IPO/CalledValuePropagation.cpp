@@ -27,8 +27,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "called-value-propagation"
-
 namespace {
 /// To enable interprocedural analysis, we assign LLVM values to the following
 /// groups. The register group represents SSA registers, the return group

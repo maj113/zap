@@ -18,8 +18,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "debug-ssa-updater"
-
 void DbgValueDef::print(raw_ostream &OS) const {
   OS << "DbgVal{ ";
   if (IsUndef) {
@@ -110,7 +108,6 @@ DbgValueDef DebugSSAUpdater::getValueInMiddleOfBlock(DbgSSABlock *BB) {
   if (InsertedPHIs)
     InsertedPHIs->push_back(InsertedPHI);
 
-  LLVM_DEBUG(dbgs() << "  Inserted PHI: " << *InsertedPHI << "\n");
   return InsertedPHI;
 }
 
@@ -236,15 +233,10 @@ void DbgValueRangeTable::addVariable(Function *F, DebugVariableAggregate DVA) {
   DbgVariableRecord *LastRecordFound = nullptr;
   bool DeclareRecordFound = false;
 
-  LLVM_DEBUG(dbgs() << "Finding variable info for " << *Var << " at "
-                    << InlinedAt << "\n");
-
   for (auto &BB : *F) {
     auto &DbgRecordValues = BlockDbgRecordValues[&BB];
     bool FoundInstructionInScope = false;
     for (auto &I : BB) {
-      LLVM_DEBUG(dbgs() << "Instruction: '" << I << "'\n");
-
       for (DbgVariableRecord &DVR : filterDbgVars(I.getDbgRecordRange())) {
         if (DVR.getVariable() == Var &&
             DVR.getDebugLoc().getInlinedAt() == InlinedAt) {
@@ -265,12 +257,9 @@ void DbgValueRangeTable::addVariable(Function *F, DebugVariableAggregate DVA) {
         }
       }
     }
-    LLVM_DEBUG(dbgs() << "DbgRecordValues found in '" << BB.getName() << "':\n";
-               for_each(DbgRecordValues, [](auto *DV) { DV->dump(); }));
   }
 
   if (!NumRecordsFound) {
-    LLVM_DEBUG(dbgs() << "No dbg_records found for variable!\n");
     return;
   }
 
@@ -287,11 +276,9 @@ void DbgValueRangeTable::addVariable(Function *F, DebugVariableAggregate DVA) {
     //   #dbg_declare(ptr %self.dbg.spill, !892, !DIExpression(), !894)
     //   #dbg_declare(ptr %self.dbg.spill, !895, !DIExpression(), !905)
     if (NumRecordsFound != 1) {
-      LLVM_DEBUG(dbgs() << "Multiple records for a #dbg_declare!\n");
       return;
     }
     // FIXME: This should be changed for fragments!
-    LLVM_DEBUG(dbgs() << "Single location found for variable!\n");
     OrigSingleLocVariableValueTable[DVA] = DbgValueDef(LastRecordFound);
     return;
   }
@@ -306,22 +293,15 @@ void DbgValueRangeTable::addVariable(Function *F, DebugVariableAggregate DVA) {
     if (DVs.empty())
       continue;
     auto *LastValueInBlock = DVs.back();
-    LLVM_DEBUG(dbgs() << "Last value in " << BB->getName() << ": "
-                      << *LastValueInBlock << "\n");
     SSAUpdater.addAvailableValue(DbgBB, DbgValueDef(LastValueInBlock));
   }
 
   for (BasicBlock &BB : *F) {
     if (!HasAnyInstructionsInScope.contains(&BB)) {
-      LLVM_DEBUG(dbgs() << "Skipping finding debug ranges for '" << BB.getName()
-                        << "' due to no in-scope instructions.\n");
       continue;
     }
-    LLVM_DEBUG(dbgs() << "Finding live-in value for '" << BB.getName()
-                      << "'...\n");
     DbgValueDef LiveValue =
         SSAUpdater.getValueInMiddleOfBlock(SSAUpdater.getDbgSSABlock(&BB));
-    LLVM_DEBUG(dbgs() << "Found live-in: " << LiveValue << "\n");
     auto HasValidValue = [](DbgValueDef DV) {
       return !DV.IsUndef && DV.Phi == nullptr;
     };
@@ -341,8 +321,6 @@ void DbgValueRangeTable::addVariable(Function *F, DebugVariableAggregate DVA) {
     // covering the remainder of the block.
     if (HasValidValue(LiveValue))
       BlockDbgRanges.push_back({LastIt, BB.end(), LiveValue});
-    LLVM_DEBUG(dbgs() << "Create set of ranges with " << BlockDbgRanges.size()
-                      << " entries!\n");
     if (!BlockDbgRanges.empty())
       OrigVariableValueRangeTable[DVA].append(BlockDbgRanges);
   }

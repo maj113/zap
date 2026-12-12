@@ -4,8 +4,6 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
 
-#define DEBUG_TYPE "vncoerce"
-
 using namespace llvm;
 using namespace VNCoercion;
 

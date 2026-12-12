@@ -13,7 +13,6 @@
 #include "llvm/IR/BasicBlock.h"
 #include "SymbolTableListTraitsImpl.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugProgramInstruction.h"
@@ -26,9 +25,6 @@
 #include "LLVMContextImpl.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "ir"
-STATISTIC(NumInstrRenumberings, "Number of renumberings across all blocks");
 
 DbgMarker *BasicBlock::createMarker(Instruction *I) {
   if (DbgMarker *Marker = I->getDbgMarker())
@@ -618,8 +614,6 @@ void BasicBlock::renumberInstructions() {
 
   // Set the bit to indicate that the instruction order valid and cached.
   SubclassOptionalData |= InstrOrderValid;
-
-  NumInstrRenumberings++;
 }
 
 void BasicBlock::flushTerminatorDbgRecords() {

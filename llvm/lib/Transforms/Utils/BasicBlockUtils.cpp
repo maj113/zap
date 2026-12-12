@@ -40,7 +40,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
@@ -50,8 +49,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "basicblock-utils"
 
 static cl::opt<unsigned> MaxDeoptOrUnreachableSuccessorCheckDepth(
     "max-deopt-or-unreachable-succ-check-depth", cl::init(8), cl::Hidden,
@@ -284,9 +281,6 @@ bool llvm::MergeBlockIntoPredecessor(BasicBlock *BB, DomTreeUpdater *DTU,
   if (HasLoopOrEntryConvergenceToken(BB) &&
       HasLoopOrEntryConvergenceToken(PredBB))
     return false;
-
-  LLVM_DEBUG(dbgs() << "Merging: " << BB->getName() << " into "
-                    << PredBB->getName() << "\n");
 
   // Begin by getting rid of unneeded PHIs.
   SmallVector<AssertingVH<Value>, 4> IncomingValues;
@@ -611,9 +605,6 @@ bool llvm::RemoveRedundantDbgInstrs(BasicBlock *BB) {
     MadeChanges |= removeUndefDbgAssignsFromEntryBlock(BB);
   MadeChanges |= removeRedundantDbgInstrsUsingForwardScan(BB);
 
-  if (MadeChanges)
-    LLVM_DEBUG(dbgs() << "Removed redundant dbg instrs from: "
-                      << BB->getName() << "\n");
   return MadeChanges;
 }
 

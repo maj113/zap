@@ -14,7 +14,6 @@
 
 #include "llvm/Transforms/Utils/SimplifyIndVar.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -24,7 +23,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
@@ -34,20 +32,6 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "indvars"
-
-STATISTIC(NumElimIdentity, "Number of IV identities eliminated");
-STATISTIC(NumElimOperand,  "Number of IV operands folded into a use");
-STATISTIC(NumFoldedUser, "Number of IV users folded into a constant");
-STATISTIC(NumElimRem     , "Number of IV remainder operations eliminated");
-STATISTIC(
-    NumSimplifiedSDiv,
-    "Number of IV signed division operations converted to unsigned division");
-STATISTIC(
-    NumSimplifiedSRem,
-    "Number of IV signed remainder operations converted to unsigned remainder");
-STATISTIC(NumElimCmp, "Number of IV comparisons eliminated");
-STATISTIC(NumInvariantCmp, "Number of IV comparisons made loop invariant");
-STATISTIC(NumSameSign, "Number of IV comparisons with new samesign flags");
 
 namespace {
   /// This is a utility for simplifying induction variables
@@ -188,16 +172,12 @@ Value *SimplifyIndvar::foldIVUser(Instruction *UseInst, Instruction *IVOperand) 
   if (SE->getSCEV(UseInst) != FoldedExpr)
     return nullptr;
 
-  LLVM_DEBUG(dbgs() << "INDVARS: Eliminated IV operand: " << *IVOperand
-                    << " -> " << *UseInst << '\n');
-
   UseInst->setOperand(OperIdx, IVSrc);
   assert(SE->getSCEV(UseInst) == FoldedExpr && "bad SCEV with folded oper");
 
   if (MustDropExactFlag)
     UseInst->dropPoisonGeneratingFlags();
 
-  ++NumElimOperand;
   Changed = true;
   if (IVOperand->use_empty())
     DeadInsts.emplace_back(IVOperand);
@@ -241,7 +221,6 @@ bool SimplifyIndvar::makeIVComparisonInvariant(ICmpInst *ICmp,
       Rewriter.expandCodeFor(InvariantLHS, IVOperand->getType(), PHTerm);
   auto *NewRHS =
       Rewriter.expandCodeFor(InvariantRHS, IVOperand->getType(), PHTerm);
-  LLVM_DEBUG(dbgs() << "INDVARS: Simplified comparison: " << *ICmp << '\n');
   ICmp->setPredicate(InvariantPredicate);
   ICmp->setOperand(0, NewLHS);
   ICmp->setOperand(1, NewRHS);
@@ -279,14 +258,11 @@ void SimplifyIndvar::eliminateIVComparison(ICmpInst *ICmp,
     SE->forgetValue(ICmp);
     ICmp->replaceAllUsesWith(ConstantInt::getBool(ICmp->getContext(), *Ev));
     DeadInsts.emplace_back(ICmp);
-    LLVM_DEBUG(dbgs() << "INDVARS: Eliminated comparison: " << *ICmp << '\n');
-    ++NumElimCmp;
     Changed = true;
     return;
   }
 
   if (makeIVComparisonInvariant(ICmp, IVOperand)) {
-    ++NumInvariantCmp;
     Changed = true;
     return;
   }
@@ -299,11 +275,8 @@ void SimplifyIndvar::eliminateIVComparison(ICmpInst *ICmp,
     // the doors for other optimizations.  Note that we cannot rely on Pred
     // here unless we check if we have swapped it.
     assert(ICmp->getPredicate() == OriginalPred && "Predicate changed?");
-    LLVM_DEBUG(dbgs() << "INDVARS: Marking comparison samesign: " << *ICmp
-                      << '\n');
     ICmp->setPredicate(ICmpInst::getUnsignedPredicate(OriginalPred));
     ICmp->setSameSign();
-    NumSameSign++;
     Changed = true;
     return;
   }
@@ -327,8 +300,6 @@ bool SimplifyIndvar::eliminateSDiv(BinaryOperator *SDiv) {
     UDiv->setIsExact(SDiv->isExact());
     SDiv->replaceAllUsesWith(UDiv);
     UDiv->setDebugLoc(SDiv->getDebugLoc());
-    LLVM_DEBUG(dbgs() << "INDVARS: Simplified sdiv: " << *SDiv << '\n');
-    ++NumSimplifiedSDiv;
     Changed = true;
     DeadInsts.push_back(SDiv);
     return true;
@@ -344,8 +315,6 @@ void SimplifyIndvar::replaceSRemWithURem(BinaryOperator *Rem) {
                                       Rem->getName() + ".urem", Rem->getIterator());
   Rem->replaceAllUsesWith(URem);
   URem->setDebugLoc(Rem->getDebugLoc());
-  LLVM_DEBUG(dbgs() << "INDVARS: Simplified srem: " << *Rem << '\n');
-  ++NumSimplifiedSRem;
   Changed = true;
   DeadInsts.emplace_back(Rem);
 }
@@ -353,8 +322,6 @@ void SimplifyIndvar::replaceSRemWithURem(BinaryOperator *Rem) {
 // i % n  -->  i  if i is in [0,n).
 void SimplifyIndvar::replaceRemWithNumerator(BinaryOperator *Rem) {
   Rem->replaceAllUsesWith(Rem->getOperand(0));
-  LLVM_DEBUG(dbgs() << "INDVARS: Simplified rem: " << *Rem << '\n');
-  ++NumElimRem;
   Changed = true;
   DeadInsts.emplace_back(Rem);
 }
@@ -397,8 +364,6 @@ void SimplifyIndvar::replaceRemWithNumeratorOrZero(BinaryOperator *Rem) {
       SelectInst::Create(ICmp, ConstantInt::get(T, 0), N, "iv.rem", Rem->getIterator());
   Rem->replaceAllUsesWith(Sel);
   Sel->setDebugLoc(Rem->getDebugLoc());
-  LLVM_DEBUG(dbgs() << "INDVARS: Simplified rem: " << *Rem << '\n');
-  ++NumElimRem;
   Changed = true;
   DeadInsts.emplace_back(Rem);
   if (!replaceRemWithNumeratorOrZeroUpdateProfiles(*Sel))
@@ -696,8 +661,6 @@ bool SimplifyIndvar::replaceIVUserWithLoopInvariant(Instruction *I) {
   auto *IP = GetLoopInvariantInsertPosition(L, I);
 
   if (!Rewriter.isSafeToExpandAt(S, IP)) {
-    LLVM_DEBUG(dbgs() << "INDVARS: Can not replace IV user: " << *I
-                      << " with non-speculable loop invariant: " << *S << '\n');
     return false;
   }
 
@@ -707,17 +670,12 @@ bool SimplifyIndvar::replaceIVUserWithLoopInvariant(Instruction *I) {
     NeedToEmitLCSSAPhis = true;
 
   I->replaceAllUsesWith(Invariant);
-  LLVM_DEBUG(dbgs() << "INDVARS: Replace IV user: " << *I
-                    << " with loop invariant: " << *S << '\n');
 
   if (NeedToEmitLCSSAPhis) {
     SmallVector<Instruction *, 1> NeedsLCSSAPhis;
     NeedsLCSSAPhis.push_back(cast<Instruction>(Invariant));
     formLCSSAForInstructions(NeedsLCSSAPhis, *DT, *LI, SE);
-    LLVM_DEBUG(dbgs() << " INDVARS: Replacement breaks LCSSA form"
-                      << " inserting LCSSA Phis" << '\n');
   }
-  ++NumFoldedUser;
   Changed = true;
   DeadInsts.emplace_back(I);
   return true;
@@ -769,10 +727,7 @@ bool SimplifyIndvar::replaceFloatIVWithIntegerIV(Instruction *UseInst) {
 
       CI->replaceAllUsesWith(Conv);
       DeadInsts.push_back(CI);
-      LLVM_DEBUG(dbgs() << "INDVARS: Replace IV user: " << *CI
-                        << " with: " << *Conv << '\n');
 
-      ++NumFoldedUser;
       Changed = true;
     }
   }
@@ -826,11 +781,8 @@ bool SimplifyIndvar::eliminateIdentitySCEV(Instruction *UseInst,
       I->dropPoisonGeneratingAnnotations();
   }
 
-  LLVM_DEBUG(dbgs() << "INDVARS: Eliminated identity: " << *UseInst << '\n');
-
   SE->forgetValue(UseInst);
   UseInst->replaceAllUsesWith(IVOperand);
-  ++NumElimIdentity;
   Changed = true;
   DeadInsts.emplace_back(UseInst);
   return true;
@@ -1322,8 +1274,6 @@ Instruction *WidenIV::cloneBitwiseIVUser(WidenIV::NarrowIVDefUse DU) {
   Instruction *NarrowDef = DU.NarrowDef;
   Instruction *WideDef = DU.WideDef;
 
-  LLVM_DEBUG(dbgs() << "Cloning bitwise IVUser: " << *NarrowUse << "\n");
-
   // Replace NarrowDef operands with WideDef. Otherwise, we don't know anything
   // about the narrow operand yet so must insert a [sz]ext. It is probably loop
   // invariant and will be folded or hoisted. If it actually comes from a
@@ -1352,8 +1302,6 @@ Instruction *WidenIV::cloneArithmeticIVUser(WidenIV::NarrowIVDefUse DU,
   Instruction *NarrowUse = DU.NarrowUse;
   Instruction *NarrowDef = DU.NarrowDef;
   Instruction *WideDef = DU.WideDef;
-
-  LLVM_DEBUG(dbgs() << "Cloning arithmetic IVUser: " << *NarrowUse << "\n");
 
   unsigned IVOpIdx = (NarrowUse->getOperand(0) == NarrowDef) ? 0 : 1;
 
@@ -1625,8 +1573,6 @@ void WidenIV::truncateIVUse(NarrowIVDefUse DU) {
   auto *InsertPt = getInsertPointForUses(DU.NarrowUse, DU.NarrowDef, DT, LI);
   if (!InsertPt)
     return;
-  LLVM_DEBUG(dbgs() << "INDVARS: Truncate IV " << *DU.WideDef << " for user "
-                    << *DU.NarrowUse << "\n");
   ExtendKind ExtKind = getExtendKind(DU.NarrowDef);
   IRBuilder<> Builder(InsertPt);
   Value *Trunc =
@@ -1814,8 +1760,6 @@ bool WidenIV::widenWithVariantUse(WidenIV::NarrowIVDefUse DU) {
   if (!AddRecOp1 || AddRecOp1->getLoop() != L)
     return false;
 
-  LLVM_DEBUG(dbgs() << "Cloning arithmetic IVUser: " << *NarrowUse << "\n");
-
   // Generating a widening use instruction.
   Value *LHS =
       (NarrowUse->getOperand(0) == NarrowDef)
@@ -1838,8 +1782,6 @@ bool WidenIV::widenWithVariantUse(WidenIV::NarrowIVDefUse DU) {
 
   for (Instruction *User : ExtUsers) {
     assert(User->getType() == WideType && "Checked before!");
-    LLVM_DEBUG(dbgs() << "INDVARS: eliminating " << *User << " replaced by "
-                      << *WideBO << "\n");
     ++NumElimExt;
     User->replaceAllUsesWith(WideBO);
     DeadInsts.emplace_back(User);
@@ -1922,8 +1864,6 @@ Instruction *WidenIV::widenIVUse(WidenIV::NarrowIVDefUse DU,
                                            CanWidenByZExt, CanWidenBySExt);
         UsePhi->replaceAllUsesWith(Trunc);
         DeadInsts.emplace_back(UsePhi);
-        LLVM_DEBUG(dbgs() << "INDVARS: Widen lcssa phi " << *UsePhi << " to "
-                          << *WidePhi << "\n");
       }
       return nullptr;
     }
@@ -1946,16 +1886,11 @@ Instruction *WidenIV::widenIVUse(WidenIV::NarrowIVDefUse DU,
         // A wider extend was hidden behind a narrower one. This may induce
         // another round of IV widening in which the intermediate IV becomes
         // dead. It should be very rare.
-        LLVM_DEBUG(dbgs() << "INDVARS: New IV " << *WidePhi
-                          << " not wide enough to subsume " << *DU.NarrowUse
-                          << "\n");
         DU.NarrowUse->replaceUsesOfWith(DU.NarrowDef, DU.WideDef);
         NewDef = DU.NarrowUse;
       }
     }
     if (NewDef != DU.NarrowUse) {
-      LLVM_DEBUG(dbgs() << "INDVARS: eliminating " << *DU.NarrowUse
-                        << " replaced by " << *DU.WideDef << "\n");
       ++NumElimExt;
       DU.NarrowUse->replaceAllUsesWith(NewDef);
       DeadInsts.emplace_back(DU.NarrowUse);
@@ -2010,9 +1945,6 @@ Instruction *WidenIV::widenIVUse(WidenIV::NarrowIVDefUse DU,
     // absolutely guarantee it. Hence the following failsafe check. In rare cases
     // where it fails, we simply throw away the newly created wide use.
     if (WideAddRec.first != SE->getSCEV(WideUse)) {
-      LLVM_DEBUG(dbgs() << "Wide use expression mismatch: " << *WideUse << ": "
-                 << *SE->getSCEV(WideUse) << " != " << *WideAddRec.first
-                 << "\n");
       DeadInsts.emplace_back(WideUse);
       return nullptr;
     };
@@ -2176,7 +2108,6 @@ PHINode *WidenIV::createWideIV(SCEVExpander &Rewriter) {
     }
   }
 
-  LLVM_DEBUG(dbgs() << "Wide IV: " << *WidePhi << "\n");
   ++NumWidened;
 
   // Traverse the def-use chain using a worklist starting at the original IV.

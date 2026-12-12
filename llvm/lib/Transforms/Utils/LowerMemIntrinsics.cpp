@@ -14,7 +14,6 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/ProfileData/InstrProf.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -1499,9 +1498,6 @@ bool llvm::expandMemMoveAsLoop(MemMoveInst *Memmove,
       // We don't know generically if it's legal to introduce an
       // addrspacecast. We need to know either if it's legal to insert an
       // addrspacecast, or if the address spaces cannot alias.
-      LLVM_DEBUG(
-          dbgs() << "Do not know how to expand memmove between different "
-                    "address spaces\n");
       return false;
     }
   }

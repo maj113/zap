@@ -31,8 +31,6 @@
 #include <type_traits>
 #include <vector>
 
-#define DEBUG_TYPE "region"
-
 namespace llvm {
 class raw_ostream;
 
@@ -635,7 +633,6 @@ typename Tr::RegionT *RegionInfoBase<Tr>::createRegion(BlockT *entry,
 
   region->verifyRegion();
 
-  Tr::updateStatistics(region);
   return region;
 }
 
@@ -880,6 +877,5 @@ void RegionInfoBase<Tr>::calculate(FuncT &F) {
 
 } // end namespace llvm
 
-#undef DEBUG_TYPE
 
 #endif // LLVM_ANALYSIS_REGIONINFOIMPL_H

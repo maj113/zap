@@ -29,8 +29,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "stack-lifetime"
-
 const StackLifetime::LiveRange &
 StackLifetime::getLiveRange(const AllocaInst *AI) const {
   const auto IT = AllocaNumbering.find(AI);
@@ -91,10 +89,7 @@ void StackLifetime::collectMarkers() {
   // For each basic block, compute
   // * the list of markers in the instruction order
   // * the sets of allocas whose lifetime starts or ends in this BB
-  LLVM_DEBUG(dbgs() << "Instructions:\n");
   for (const BasicBlock *BB : depth_first(&F)) {
-    LLVM_DEBUG(dbgs() << "  " << Instructions.size() << ": BB " << BB->getName()
-                      << "\n");
     auto BBStart = Instructions.size();
     Instructions.push_back(nullptr);
 
@@ -108,10 +103,6 @@ void StackLifetime::collectMarkers() {
     }
 
     auto ProcessMarker = [&](const IntrinsicInst *I, const Marker &M) {
-      LLVM_DEBUG(dbgs() << "  " << Instructions.size() << ":  "
-                        << (M.IsStart ? "start " : "end   ") << M.AllocaNo
-                        << ", " << *I << "\n");
-
       BBMarkers[BB].push_back({Instructions.size(), M});
       Instructions.push_back(I);
 
@@ -292,8 +283,6 @@ StackLifetime::StackLifetime(const Function &F,
                              ArrayRef<const AllocaInst *> Allocas,
                              LivenessType Type)
     : F(F), Type(Type), Allocas(Allocas), NumAllocas(Allocas.size()) {
-  LLVM_DEBUG(dumpAllocas());
-
   for (unsigned I = 0; I < NumAllocas; ++I)
     AllocaNumbering[Allocas[I]] = I;
 
@@ -307,9 +296,7 @@ void StackLifetime::run() {
       LiveRanges[I] = getFullLiveRange();
 
   calculateLocalLiveness();
-  LLVM_DEBUG(dumpBlockLiveness());
   calculateLiveIntervals();
-  LLVM_DEBUG(dumpLiveRanges());
 }
 
 class StackLifetime::LifetimeAnnotationWriter

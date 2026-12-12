@@ -16,7 +16,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/PassInstrumentation.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
@@ -29,8 +28,6 @@
 #include <string>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "time-passes"
 
 using namespace llvm;
 

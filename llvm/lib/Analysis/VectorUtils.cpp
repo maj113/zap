@@ -29,8 +29,6 @@
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/Value.h"
 
-#define DEBUG_TYPE "vectorutils"
-
 using namespace llvm;
 using namespace llvm::PatternMatch;
 
@@ -1421,7 +1419,6 @@ void InterleavedAccessInfo::collectConstStrideAccesses(
 // bottom-up order does not imply that WAW dependences should not be checked.
 void InterleavedAccessInfo::analyzeInterleaving(
                                  bool EnablePredicatedInterleavedMemAccesses) {
-  LLVM_DEBUG(dbgs() << "LV: Analyzing interleaved accesses...\n");
   const auto &Strides = LAI->getSymbolicStrides();
 
   // Holds all accesses with a constant stride.
@@ -1468,8 +1465,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
         (!isPredicated(B->getParent()) || EnablePredicatedInterleavedMemAccesses)) {
       GroupB = getInterleaveGroup(B);
       if (!GroupB) {
-        LLVM_DEBUG(dbgs() << "LV: Creating an interleave group with:" << *B
-                          << '\n');
         GroupB = createInterleaveGroup(B, DesB.Stride, DesB.Alignment);
         if (B->mayWriteToMemory())
           StoreGroups.insert(GroupB);
@@ -1536,9 +1531,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
           // sinking of A below B. A will then be free to form another group
           // with instructions that precede it.
           if (GroupA && StoreGroups.contains(GroupA)) {
-            LLVM_DEBUG(dbgs() << "LV: Invalidated store group due to "
-                                 "dependence between "
-                              << *A << " and " << *DependentInst << '\n');
             StoreGroups.remove(GroupA);
             releaseGroup(GroupA);
           }
@@ -1547,8 +1539,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
           // DependentInst would move across store A. Mark the interleave group
           // as complete.
           if (GroupB && LoadGroups.contains(GroupB)) {
-            LLVM_DEBUG(dbgs() << "LV: Marking interleave group for " << *B
-                              << " as complete.\n");
             CompletedLoadGroups.insert(GroupB);
           }
         }
@@ -1612,9 +1602,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
 
       // Try to insert A into B's group.
       if (GroupB->insertMember(A, IndexA, DesA.Alignment)) {
-        LLVM_DEBUG(dbgs() << "LV: Inserted:" << *A << '\n'
-                          << "    into the interleave group with" << *B
-                          << '\n');
         InterleaveGroupMap[A] = GroupB;
 
         // Set the first load in program order as the insert position.
@@ -1639,9 +1626,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
                      /*ShouldCheckWrap=*/true)
             .value_or(0))
       return false;
-    LLVM_DEBUG(dbgs() << "LV: Invalidate candidate interleaved group due to "
-                      << FirstOrLast
-                      << " group member potentially pointer-wrapping.\n");
     releaseGroup(Group);
     return true;
   };
@@ -1683,14 +1667,9 @@ void InterleavedAccessInfo::analyzeInterleaving(
       // to look for a member at index factor - 1, since every group must have
       // a member at index zero.
       if (Group->isReverse()) {
-        LLVM_DEBUG(
-            dbgs() << "LV: Invalidate candidate interleaved group due to "
-                      "a reverse access with gaps.\n");
         releaseGroup(Group);
         continue;
       }
-      LLVM_DEBUG(
-          dbgs() << "LV: Interleaved group requires epilogue iteration.\n");
       RequiresScalarEpilogue = true;
     }
   }
@@ -1706,9 +1685,6 @@ void InterleavedAccessInfo::analyzeInterleaving(
     // Remove interleaved store groups with gaps if
     // masked-interleaved-accesses are not enabled by the target.
     if (!EnablePredicatedInterleavedMemAccesses) {
-      LLVM_DEBUG(
-          dbgs() << "LV: Invalidate candidate interleaved store group due "
-                    "to gaps.\n");
       releaseGroup(Group);
       continue;
     }
@@ -1740,11 +1716,6 @@ void InterleavedAccessInfo::invalidateGroupsRequiringScalarEpilogue() {
   bool ReleasedGroup = InterleaveGroups.remove_if([&](auto *Group) {
     if (!Group->requiresScalarEpilogue())
       return false;
-    LLVM_DEBUG(
-        dbgs()
-        << "LV: Invalidate candidate interleaved group due to gaps that "
-           "require a scalar epilogue (not allowed under optsize) and cannot "
-           "be masked (not enabled). \n");
     releaseGroupWithoutRemovingFromSet(Group);
     return true;
   });

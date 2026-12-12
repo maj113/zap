@@ -8,7 +8,6 @@
 
 #include "llvm/Transforms/Scalar/InstSimplifyPass.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -20,10 +19,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "instsimplify"
-
-STATISTIC(NumSimplified, "Number of redundant instructions removed");
 
 static bool runImpl(Function &F, const SimplifyQuery &SQ) {
   SmallPtrSet<const Instruction *, 8> S1, S2, *ToSimplify = &S1, *Next = &S2;
@@ -54,7 +49,6 @@ static bool runImpl(Function &F, const SimplifyQuery &SQ) {
             for (User *U : I.users())
               Next->insert(cast<Instruction>(U));
             I.replaceAllUsesWith(V);
-            ++NumSimplified;
             Changed = true;
             // A call can get simplified, but it may not be trivially dead.
             if (isInstructionTriviallyDead(&I))

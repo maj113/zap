@@ -17,10 +17,7 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/InstructionCost.h"
-
-#define DEBUG_TYPE "code-metrics"
 
 using namespace llvm;
 
@@ -60,7 +57,6 @@ static void completeEphemeralValues(SmallPtrSetImpl<const Value *> &Visited,
       continue;
 
     EphValues.insert(V);
-    LLVM_DEBUG(dbgs() << "Ephemeral Value: " << *V << "\n");
 
     // Append any more operands to consider.
     appendSpeculatableOperands(V, Visited, Worklist);
@@ -175,9 +171,6 @@ void CodeMetrics::analyzeBasicBlock(
 
     if (I.getType()->isTokenTy() && !isa<ConvergenceControlInst>(I) &&
         I.isUsedOutsideOfBlock(BB)) {
-      LLVM_DEBUG(dbgs() << I
-                        << "\n  Cannot duplicate a token value used outside "
-                           "the current block (except convergence control).\n");
       notDuplicatable = true;
     }
 
@@ -192,7 +185,6 @@ void CodeMetrics::analyzeBasicBlock(
         if (isa<ConvergenceControlInst>(CB) ||
             CB->getConvergenceControlToken()) {
           assert(Convergence != ConvergenceKind::Uncontrolled);
-          LLVM_DEBUG(dbgs() << "Found controlled convergence:\n" << I << "\n");
           if (extendsConvergenceOutsideLoop(I, L))
             Convergence = ConvergenceKind::ExtendedLoop;
           else {

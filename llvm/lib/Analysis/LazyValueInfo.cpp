@@ -38,15 +38,12 @@
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/FormattedStream.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/raw_ostream.h"
 #include <optional>
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "lazy-value-info"
 
 // This is the number of worklist items we will process to try to discover an
 // answer for a given value.
@@ -392,8 +389,6 @@ class LazyValueInfoImpl {
     if (!BlockValueSet.insert(BV).second)
       return false;  // It's already in the stack.
 
-    LLVM_DEBUG(dbgs() << "PUSH: " << *BV.second << " in "
-                      << BV.first->getName() << "\n");
     BlockValueStack.push_back(BV);
     return true;
   }
@@ -541,8 +536,6 @@ void LazyValueInfoImpl::solve() {
     // PredicateInfo is used in LVI or CVP, we should be able to make the
     // overdefined cache global, and remove this throttle.
     if (processedCount > MaxProcessedPerValue) {
-      LLVM_DEBUG(
-          dbgs() << "Giving up on stack because we are getting too deep\n");
       // Fill in the original values
       while (!StartingStack.empty()) {
         std::pair<BasicBlock *, Value *> &e = StartingStack.back();
@@ -567,9 +560,6 @@ void LazyValueInfoImpl::solve() {
       std::optional<ValueLatticeElement> BBLV =
           TheCache.getCachedValueInfo(e.second, e.first);
       assert(BBLV && "Result should be in cache!");
-      LLVM_DEBUG(
-          dbgs() << "POP " << *e.second << " in " << e.first->getName() << " = "
-                 << *BBLV << "\n");
 #endif
 
       BlockValueStack.pop_back();
@@ -682,8 +672,6 @@ LazyValueInfoImpl::solveBlockValueImpl(Value *Val, BasicBlock *BB) {
       return solveBlockValueIntrinsic(II, BB);
   }
 
-  LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                    << "' - unknown inst def found.\n");
   return getFromRangeMetadata(BBI);
 }
 
@@ -773,9 +761,6 @@ LazyValueInfoImpl::solveBlockValueNonLocal(Value *Val, BasicBlock *BB) {
     // If we hit overdefined, exit early.  The BlockVals entry is already set
     // to overdefined.
     if (Result.isOverdefined()) {
-      LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                        << "' - overdefined because of pred '"
-                        << Pred->getName() << "' (non local).\n");
       return Result;
     }
     if (PerPredRanges)
@@ -817,9 +802,6 @@ LazyValueInfoImpl::solveBlockValuePHINode(PHINode *PN, BasicBlock *BB) {
     // If we hit overdefined, exit early.  The BlockVals entry is already set
     // to overdefined.
     if (Result.isOverdefined()) {
-      LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                        << "' - overdefined because of pred (local).\n");
-
       return Result;
     }
 
@@ -1008,8 +990,6 @@ LazyValueInfoImpl::solveBlockValueCast(CastInst *CI, BasicBlock *BB) {
     break;
   default:
     // Unhandled instructions are overdefined.
-    LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                      << "' - overdefined (unknown cast).\n");
     return ValueLatticeElement::getOverdefined();
   }
 
@@ -1149,10 +1129,6 @@ LazyValueInfoImpl::solveBlockValueBinaryOpImpl(
     if (!PredResult)
       return MergedResult;
     if (PredResult->isOverdefined()) {
-      LLVM_DEBUG(
-          dbgs() << " pred BB '" << Pred->getName() << "' for BB '"
-                 << BB->getName()
-                 << "' overdefined. Discarding all predecessor intervals.\n");
       return MergedResult;
     }
     PredLatticeElements.insert({Pred, *PredResult});
@@ -1164,14 +1140,9 @@ LazyValueInfoImpl::solveBlockValueBinaryOpImpl(
   // OverallPredResult;
   TheCache.insertPredecessorResults(I, BB, PredLatticeElements);
 
-  LLVM_DEBUG(dbgs() << " Using predecessor intervals, evaluated " << *I
-                    << " to: " << OverallPredResult << ".\n");
-
   if (!MergedResult)
     return OverallPredResult;
 
-  LLVM_DEBUG(dbgs() << " Intersecting intervals for " << *I << ": "
-                    << OverallPredResult << " and  " << MergedResult << ".\n");
   return MergedResult->intersect(OverallPredResult);
 }
 
@@ -1199,8 +1170,6 @@ std::optional<ValueLatticeElement>
 LazyValueInfoImpl::solveBlockValueIntrinsic(IntrinsicInst *II, BasicBlock *BB) {
   ValueLatticeElement MetadataVal = getFromRangeMetadata(II);
   if (!ConstantRange::isIntrinsicSupported(II->getIntrinsicID())) {
-    LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                      << "' - unknown intrinsic.\n");
     return MetadataVal;
   }
 
@@ -1256,8 +1225,6 @@ LazyValueInfoImpl::solveBlockValueExtractValue(ExtractValueInst *EVI,
           EVI->getDataLayout()))
     return getBlockValue(V, BB, EVI);
 
-  LLVM_DEBUG(dbgs() << " compute BB '" << BB->getName()
-                    << "' - overdefined (unknown extractvalue).\n");
   return ValueLatticeElement::getOverdefined();
 }
 
@@ -1827,9 +1794,6 @@ LazyValueInfoImpl::getEdgeValue(Value *Val, BasicBlock *BBFrom,
 
 ValueLatticeElement LazyValueInfoImpl::getValueInBlock(Value *V, BasicBlock *BB,
                                                        Instruction *CtxI) {
-  LLVM_DEBUG(dbgs() << "LVI Getting block end value " << *V << " at '"
-                    << BB->getName() << "'\n");
-
   assert(BlockValueStack.empty() && BlockValueSet.empty());
   std::optional<ValueLatticeElement> OptResult = getBlockValue(V, BB, CtxI);
   if (!OptResult) {
@@ -1838,14 +1802,10 @@ ValueLatticeElement LazyValueInfoImpl::getValueInBlock(Value *V, BasicBlock *BB,
     assert(OptResult && "Value not available after solving");
   }
 
-  LLVM_DEBUG(dbgs() << "  Result = " << *OptResult << "\n");
   return *OptResult;
 }
 
 ValueLatticeElement LazyValueInfoImpl::getValueAt(Value *V, Instruction *CtxI) {
-  LLVM_DEBUG(dbgs() << "LVI Getting value " << *V << " at '" << CtxI->getName()
-                    << "'\n");
-
   if (auto *C = dyn_cast<Constant>(V))
     return ValueLatticeElement::get(C);
 
@@ -1854,17 +1814,12 @@ ValueLatticeElement LazyValueInfoImpl::getValueAt(Value *V, Instruction *CtxI) {
     Result = getFromRangeMetadata(I);
   intersectAssumeOrGuardBlockValueConstantRange(V, Result, CtxI);
 
-  LLVM_DEBUG(dbgs() << "  Result = " << Result << "\n");
   return Result;
 }
 
 ValueLatticeElement LazyValueInfoImpl::
 getValueOnEdge(Value *V, BasicBlock *FromBB, BasicBlock *ToBB,
                Instruction *CtxI) {
-  LLVM_DEBUG(dbgs() << "LVI Getting edge value " << *V << " from '"
-                    << FromBB->getName() << "' to '" << ToBB->getName()
-                    << "'\n");
-
   std::optional<ValueLatticeElement> Result =
       getEdgeValue(V, FromBB, ToBB, CtxI);
   while (!Result) {
@@ -1875,7 +1830,6 @@ getValueOnEdge(Value *V, BasicBlock *FromBB, BasicBlock *ToBB,
     Result = getEdgeValue(V, FromBB, ToBB, CtxI);
   }
 
-  LLVM_DEBUG(dbgs() << "  Result = " << *Result << "\n");
   return *Result;
 }
 

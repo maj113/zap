@@ -14,7 +14,6 @@
 #include "llvm/Transforms/IPO/ElimAvailExtern.h"
 #include "IPOOptions.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
@@ -27,17 +26,9 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "elim-avail-extern"
-
-STATISTIC(NumRemovals, "Number of functions removed");
-STATISTIC(NumFunctionsConverted, "Number of functions converted");
-STATISTIC(NumGlobalVariablesConverted, "Number of global variables converted");
-STATISTIC(NumVariables, "Number of global variables removed");
-
 void deleteFunction(Function &F) {
   // This will set the linkage to external
   F.deleteBody();
-  ++NumRemovals;
 }
 
 static std::string getNewName(Module &M, const GlobalValue &GV) {
@@ -84,7 +75,6 @@ static void convertToLocalCopy(Module &M, Function &F) {
                        F.getAddressSpace(), OrigName, F.getParent());
   F.replaceUsesWithIf(Decl,
                       [&](Use &U) { return !isa<CallBase>(U.getUser()); });
-  ++NumFunctionsConverted;
 }
 
 /// Similar to the function above, this is to convert an externally available
@@ -93,7 +83,6 @@ static void convertToLocalCopy(Module &M, GlobalVariable &GV) {
   assert(GV.hasAvailableExternallyLinkage());
   GV.setName(getNewName(M, GV));
   GV.setLinkage(GlobalValue::InternalLinkage);
-  ++NumGlobalVariablesConverted;
 }
 
 static bool eliminateAvailableExternally(Module &M, bool Convert) {
@@ -119,7 +108,6 @@ static bool eliminateAvailableExternally(Module &M, bool Convert) {
     }
     GV.removeDeadConstantUsers();
     GV.setLinkage(GlobalValue::ExternalLinkage);
-    ++NumVariables;
     Changed = true;
   }
 

@@ -38,8 +38,6 @@
 using namespace llvm;
 using namespace lto;
 
-#define DEBUG_TYPE "lto-backend"
-
 namespace llvm {
 extern cl::opt<bool> NoPGOWarnMismatch;
 }
@@ -375,7 +373,6 @@ Error lto::backend(const Config &C, AddStreamFn AddStream,
 
   std::unique_ptr<TargetMachine> TM = createTargetMachine(C, *TOrErr, Mod);
 
-  LLVM_DEBUG(dbgs() << "Running regular LTO\n");
   if (!opt(C, TM.get(), 0, Mod, BitcodeLibFuncs))
     return Error::success();
 

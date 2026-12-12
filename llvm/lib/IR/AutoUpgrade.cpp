@@ -62,8 +62,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "auto-upgrade"
-
 static void rename(GlobalValue *GV) { GV->setName(GV->getName() + ".old"); }
 
 // Report a fatal error along with the
@@ -7658,8 +7656,6 @@ static void setFunctionAttrIfNotSet(Function &F, StringRef FnAttrName,
                                     StringRef Value) {
   if (!F.hasFnAttribute(FnAttrName)) {
     F.addFnAttr(FnAttrName, Value);
-    LLVM_DEBUG(dbgs() << "Set attribute: " << FnAttrName << "=\"" << Value
-                      << "\", function: " << F.getName() << "\n");
   }
 }
 
@@ -7670,20 +7666,14 @@ static void ConvertFunctionAttr(Function &F, bool Set, StringRef FnAttrName) {
   if (!F.hasFnAttribute(FnAttrName)) {
     if (Set) {
       F.addFnAttr(FnAttrName);
-      LLVM_DEBUG(dbgs() << "Added attribute: " << FnAttrName
-                        << ", function: " << F.getName() << "\n");
     }
   } else {
     auto A = F.getFnAttribute(FnAttrName);
     if ("false" == A.getValueAsString()) {
       F.removeFnAttr(FnAttrName);
-      LLVM_DEBUG(dbgs() << "Removed attribute: " << FnAttrName
-                        << "=\"false\", function: " << F.getName() << "\n");
     } else if ("true" == A.getValueAsString()) {
       F.removeFnAttr(FnAttrName);
       F.addFnAttr(FnAttrName);
-      LLVM_DEBUG(dbgs() << "Converted attribute: " << FnAttrName
-                        << "=\"true\", function: " << F.getName() << "\n");
     }
   }
 }
@@ -7691,8 +7681,6 @@ static void ConvertFunctionAttr(Function &F, bool Set, StringRef FnAttrName) {
 static void ConvertModuleFlag(Module &M, Module::ModFlagBehavior Behavior,
                               StringRef Key, uint32_t Val) {
   M.setModuleFlag(Behavior, Key, Val);
-  LLVM_DEBUG(dbgs() << "Converted module flag: " << "{" << Behavior << ", "
-                    << Key << ", " << Val << "}\n");
 }
 
 void llvm::copyModuleAttrToFunctions(Module &M) {
@@ -7734,9 +7722,6 @@ void llvm::copyModuleAttrToFunctions(Module &M) {
       *ValPtr = CI->getZExtValue();
       if (*ValPtr == 2)
         return;
-
-      LLVM_DEBUG(dbgs() << "Found module flag: " << IDStr << "(" << *ValPtr
-                        << ")\n");
     }
   }
 

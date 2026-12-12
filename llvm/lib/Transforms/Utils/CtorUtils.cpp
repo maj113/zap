@@ -16,11 +16,8 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <numeric>
-
-#define DEBUG_TYPE "ctor_utils"
 
 using namespace llvm;
 
@@ -131,8 +128,6 @@ bool llvm::optimizeGlobalCtorsList(
     Function *F = Ctors[CtorIndex].second;
     if (!F)
       continue;
-
-    LLVM_DEBUG(dbgs() << "Optimizing Global Constructor: " << *F << "\n");
 
     // If we can evaluate the ctor at compile time, do.
     if (ShouldRemove(Priority, F)) {

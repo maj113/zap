@@ -36,7 +36,6 @@
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
 #include <cassert>
 
-#define DEBUG_TYPE "instcombine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 
 using namespace llvm;

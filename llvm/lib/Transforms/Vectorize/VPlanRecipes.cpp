@@ -47,8 +47,6 @@ using namespace llvm;
 using namespace llvm::VPlanPatternMatch;
 
 #define LV_NAME "loop-vectorize"
-#define DEBUG_TYPE LV_NAME
-
 /// For call VPInstruction operands, return the operand index of the called
 /// function. The function is either the last operand (for unmasked calls) or
 /// the second-to-last operand (for masked calls).
@@ -373,15 +371,6 @@ InstructionCost VPRecipeBase::cost(ElementCount VF, VPCostContext &Ctx) {
     }
   }
 
-  LLVM_DEBUG({
-    dbgs() << "Cost of " << RecipeCost << " for VF " << VF << ": ";
-    if (VPSlotTracker *SlotTracker = Ctx.getSlotTracker()) {
-      print(dbgs(), "", *SlotTracker);
-      dbgs() << "\n";
-    } else {
-      dump();
-    }
-  });
   return RecipeCost;
 }
 
@@ -3098,8 +3087,6 @@ void VPWidenRecipe::execute(VPTransformState &State) {
   }
   default:
     // This instruction is not vectorized by simple widening.
-    LLVM_DEBUG(dbgs() << "LV: Found an unhandled opcode : "
-                      << Instruction::getOpcodeName(Opcode));
     llvm_unreachable("Unhandled instruction!");
   } // end of switch.
 

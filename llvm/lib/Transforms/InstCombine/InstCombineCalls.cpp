@@ -19,7 +19,6 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumeBundleQueries.h"
@@ -62,7 +61,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/KnownFPClass.h"
@@ -85,8 +83,6 @@
 
 using namespace llvm;
 using namespace PatternMatch;
-
-STATISTIC(NumSimplified, "Number of library calls simplified");
 
 /// Return the specified type promoted as it would be to pass though a va_arg
 /// area.
@@ -4889,11 +4885,9 @@ Instruction *InstCombinerImpl::tryOptimizeCall(CallInst *CI) {
   LibCallSimplifier Simplifier(DL, &TLI, &DT, &DC, &AC, ORE, BFI, PSI,
                                InstCombineRAUW, InstCombineErase);
   if (Value *With = Simplifier.optimizeCall(CI, Builder)) {
-    ++NumSimplified;
     return CI->use_empty() ? CI : replaceInstUsesWith(*CI, With);
   }
   if (Value *With = optimizeModularFormat(CI, Builder)) {
-    ++NumSimplified;
     return CI->use_empty() ? CI : replaceInstUsesWith(*CI, With);
   }
 
@@ -5182,8 +5176,6 @@ Instruction *InstCombinerImpl::visitCallBase(CallBase &Call) {
     // Remove the convergent attr on calls when the callee is not convergent.
     if (Call.isConvergent() && !CalleeF->isConvergent() &&
         !CalleeF->isIntrinsic()) {
-      LLVM_DEBUG(dbgs() << "Removing convergent attr from instr " << Call
-                        << "\n");
       Call.setNotConvergent();
       return &Call;
     }
@@ -5289,23 +5281,6 @@ Instruction *InstCombinerImpl::visitCallBase(CallBase &Call) {
   // into direct calls.
   auto Bundle = Call.getOperandBundle(LLVMContext::OB_kcfi);
   if (Bundle && !Call.isIndirectCall()) {
-    DEBUG_WITH_TYPE(DEBUG_TYPE "-kcfi", {
-      if (CalleeF) {
-        ConstantInt *FunctionType = nullptr;
-        ConstantInt *ExpectedType = cast<ConstantInt>(Bundle->Inputs[0]);
-
-        if (MDNode *MD = CalleeF->getMetadata(LLVMContext::MD_kcfi_type))
-          FunctionType = mdconst::extract<ConstantInt>(MD->getOperand(0));
-
-        if (FunctionType &&
-            FunctionType->getZExtValue() != ExpectedType->getZExtValue())
-          dbgs() << Call.getModule()->getName()
-                 << ": warning: kcfi: " << Call.getCaller()->getName()
-                 << ": call to " << CalleeF->getName()
-                 << " using a mismatching function pointer type\n";
-      }
-    });
-
     return CallBase::removeOperandBundle(&Call, LLVMContext::OB_kcfi);
   }
 

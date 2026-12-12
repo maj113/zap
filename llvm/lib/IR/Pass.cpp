@@ -34,8 +34,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "ir"
-
 //===----------------------------------------------------------------------===//
 // Pass Implementation
 //
@@ -206,8 +204,6 @@ bool FunctionPass::skipFunction(const Function &F) const {
     return true;
 
   if (F.hasOptNone()) {
-    LLVM_DEBUG(dbgs() << "Skipping pass '" << getPassName() << "' on function "
-                      << F.getName() << "\n");
     return true;
   }
   return false;

@@ -7,25 +7,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/AssumeBundleQueries.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/DebugCounter.h"
-
-#define DEBUG_TYPE "assume-queries"
 
 using namespace llvm;
-
-STATISTIC(NumAssumeQueries, "Number of Queries into an assume assume bundles");
-STATISTIC(
-    NumUsefullAssumeQueries,
-    "Number of Queries into an assume assume bundles that were satisfied");
-
-DEBUG_COUNTER(AssumeQueryCounter, "assume-queries-counter",
-              "Controls which assumes gets created");
 
 static bool bundleHasArgument(const CallBase::BundleOpInfo &BOI, unsigned Idx) {
   return BOI.End - BOI.Begin > Idx;
@@ -71,8 +59,6 @@ RetainedKnowledge
 llvm::getKnowledgeFromBundle(AssumeInst &Assume,
                              const CallBase::BundleOpInfo &BOI) {
   RetainedKnowledge Result;
-  if (!DebugCounter::shouldExecute(AssumeQueryCounter))
-    return Result;
 
   Result.AttrKind = Attribute::getAttrKindFromName(BOI.Tag->getKey());
   if (bundleHasArgument(BOI, ABA_WasOn))
@@ -122,7 +108,6 @@ llvm::getKnowledgeForValue(const Value *V,
                            function_ref<bool(RetainedKnowledge, Instruction *,
                                              const CallBase::BundleOpInfo *)>
                                Filter) {
-  NumAssumeQueries++;
   for (AssumptionCache::ResultElem &Elem : AC.assumptionsFor(V)) {
     auto *II = cast_or_null<AssumeInst>(Elem.Assume);
     if (!II || Elem.Index == AssumptionCache::ExprResultIdx)
@@ -133,7 +118,6 @@ llvm::getKnowledgeForValue(const Value *V,
         continue;
       if (is_contained(AttrKinds, RK.AttrKind) &&
           Filter(RK, II, &II->bundle_op_info_begin()[Elem.Index])) {
-        NumUsefullAssumeQueries++;
         return RK;
       }
     }

@@ -25,8 +25,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "moduleutils"
-
 static void appendToGlobalArray(StringRef ArrayName, Module &M, Function *F,
                                 int Priority, Constant *Data) {
   IRBuilder<> IRB(M);
@@ -334,8 +332,6 @@ bool llvm::lowerGlobalIFuncUsersAsGlobalCtor(
     // FIXME: Is this even valid? clang and gcc don't complain but this
     // probably should be invalid IR. We could just pass through undef.
     if (!std::empty(ResolvedFunction->getFunctionType()->params())) {
-      LLVM_DEBUG(dbgs() << "Not lowering ifunc resolver function "
-                        << ResolvedFunction->getName() << " with parameters\n");
       UnhandledUsers = true;
       continue;
     }

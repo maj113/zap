@@ -59,8 +59,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "memoryssa"
-
 INITIALIZE_PASS_BEGIN(MemorySSAWrapperPass, "memoryssa", "Memory SSA", false,
                       true)
 INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
@@ -1384,11 +1382,6 @@ void MemorySSA::OptimizeUses::optimizeUsesInBlock(
     unsigned long UpperBound = VersionStack.size() - 1;
 
     if (UpperBound - LocInfo.LowerBound > MSSA->Opts.memssa_check_limit) {
-      LLVM_DEBUG(dbgs() << "MemorySSA skipping optimization of " << *MU << " ("
-                        << *(MU->getMemoryInst()) << ")"
-                        << " because there are "
-                        << UpperBound - LocInfo.LowerBound
-                        << " stores to disambiguate\n");
       // Because we did not walk, LastKill is no longer valid, as this may
       // have been a kill.
       LocInfo.LastKillValid = false;
@@ -2323,12 +2316,6 @@ MemoryAccess *MemorySSA::ClobberWalkerBase::getClobberingMemoryAccessBase(
   // We never set SkipSelf to true in Q in this method.
   MemoryAccess *Clobber =
       Walker.findClobber(BAA, StartingAccess, Q, UpwardWalkLimit);
-  LLVM_DEBUG({
-    dbgs() << "Clobber starting at access " << *StartingAccess << "\n";
-    if (I)
-      dbgs() << "  for instruction " << *I << "\n";
-    dbgs() << "  is " << *Clobber << "\n";
-  });
   return Clobber;
 }
 
@@ -2433,11 +2420,6 @@ MemoryAccess *MemorySSA::ClobberWalkerBase::getClobberingMemoryAccessBase(
   } else
     OptimizedAccess = StartingAccess->getOptimized();
 
-  LLVM_DEBUG(dbgs() << "Starting Memory SSA clobber for " << *I << " is ");
-  LLVM_DEBUG(dbgs() << *StartingAccess << "\n");
-  LLVM_DEBUG(dbgs() << "Optimized Memory SSA clobber for " << *I << " is ");
-  LLVM_DEBUG(dbgs() << *OptimizedAccess << "\n");
-
   MemoryAccess *Result;
   if (SkipSelf && isa<MemoryPhi>(OptimizedAccess) &&
       isa<MemoryDef>(StartingAccess) && UpwardWalkLimit) {
@@ -2446,9 +2428,6 @@ MemoryAccess *MemorySSA::ClobberWalkerBase::getClobberingMemoryAccessBase(
     Result = Walker.findClobber(BAA, OptimizedAccess, Q, UpwardWalkLimit);
   } else
     Result = OptimizedAccess;
-
-  LLVM_DEBUG(dbgs() << "Result Memory SSA clobber [SkipSelf = " << SkipSelf);
-  LLVM_DEBUG(dbgs() << "] for " << *I << " is " << *Result << "\n");
 
   return Result;
 }

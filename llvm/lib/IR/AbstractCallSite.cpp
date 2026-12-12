@@ -15,21 +15,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/AbstractCallSite.h"
-#include "llvm/ADT/Statistic.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "abstract-call-sites"
-
-STATISTIC(NumCallbackCallSites, "Number of callback call sites created");
-STATISTIC(NumDirectAbstractCallSites,
-          "Number of direct abstract call sites created");
-STATISTIC(NumInvalidAbstractCallSitesUnknownUse,
-          "Number of invalid abstract call sites created (unknown use)");
-STATISTIC(NumInvalidAbstractCallSitesUnknownCallee,
-          "Number of invalid abstract call sites created (unknown callee)");
-STATISTIC(NumInvalidAbstractCallSitesNoCallback,
-          "Number of invalid abstract call sites created (no callback)");
 
 void AbstractCallSite::getCallbackUses(
     const CallBase &CB, SmallVectorImpl<const Use *> &CallbackUses) {
@@ -69,7 +56,6 @@ AbstractCallSite::AbstractCallSite(const Use *U)
       }
 
     if (!CB) {
-      NumInvalidAbstractCallSitesUnknownUse++;
       return;
     }
   }
@@ -77,7 +63,6 @@ AbstractCallSite::AbstractCallSite(const Use *U)
   // Then handle direct or indirect calls. Thus, if U is the callee of the
   // call site CB it is not a callback and we are done.
   if (CB->isCallee(U)) {
-    NumDirectAbstractCallSites++;
     return;
   }
 
@@ -85,14 +70,12 @@ AbstractCallSite::AbstractCallSite(const Use *U)
   // invalidate the abstract call site.
   Function *Callee = CB->getCalledFunction();
   if (!Callee) {
-    NumInvalidAbstractCallSitesUnknownCallee++;
     CB = nullptr;
     return;
   }
 
   MDNode *CallbackMD = Callee->getMetadata(LLVMContext::MD_callback);
   if (!CallbackMD) {
-    NumInvalidAbstractCallSitesNoCallback++;
     CB = nullptr;
     return;
   }
@@ -111,12 +94,9 @@ AbstractCallSite::AbstractCallSite(const Use *U)
   }
 
   if (!CallbackEncMD) {
-    NumInvalidAbstractCallSitesNoCallback++;
     CB = nullptr;
     return;
   }
-
-  NumCallbackCallSites++;
 
   assert(CallbackEncMD->getNumOperands() >= 2 && "Incomplete !callback metadata");
 

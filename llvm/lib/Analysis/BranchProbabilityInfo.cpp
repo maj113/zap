@@ -47,8 +47,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "branch-prob"
-
 INITIALIZE_PASS_BEGIN(BranchProbabilityInfoWrapperPass, "branch-prob",
                       "Branch Probability Analysis", false, true)
 INITIALIZE_PASS_DEPENDENCY(CycleInfoWrapperPass)
@@ -970,8 +968,6 @@ void BPIConstruction::calculate(const Function &F, const CycleInfo &CycleI,
   // Walk the basic blocks in post-order so that we can build up state about
   // the successors of a block iteratively.
   for (const auto *BB : post_order(&F.getEntryBlock())) {
-    LLVM_DEBUG(dbgs() << "Computing probabilities for " << BB->getName()
-                      << "\n");
     // If there is no at least two successors, no sense to set probability.
     if (BB->getTerminator()->getNumSuccessors() < 2)
       continue;
@@ -1115,9 +1111,6 @@ void BranchProbabilityInfo::setEdgeProbability(
   uint64_t TotalNumerator = 0;
   for (unsigned SuccIdx = 0; SuccIdx < Probs.size(); ++SuccIdx) {
     P[SuccIdx] = Probs[SuccIdx];
-    LLVM_DEBUG(dbgs() << "set edge " << Src->getName() << " -> " << SuccIdx
-                      << " successor probability to " << Probs[SuccIdx]
-                      << "\n");
     TotalNumerator += Probs[SuccIdx].getNumerator();
   }
 
@@ -1146,8 +1139,6 @@ void BranchProbabilityInfo::copyEdgeProbabilities(BasicBlock *Src,
   }
   for (unsigned i = 0; i != DstP.size(); ++i) {
     DstP[i] = SrcP[i];
-    LLVM_DEBUG(dbgs() << "set edge " << Dst->getName() << " -> " << i
-                      << " successor probability to " << SrcP[i] << "\n");
   }
 }
 
@@ -1177,7 +1168,6 @@ BranchProbabilityInfo::printEdgeProbability(raw_ostream &OS,
 }
 
 void BranchProbabilityInfo::eraseBlock(const BasicBlock *BB) {
-  LLVM_DEBUG(dbgs() << "eraseBlock " << BB->getName() << "\n");
   assert(BB->getParent() == LastF);
   assert(BlockNumberEpoch == LastF->getBlockNumberEpoch());
   if (EdgeStarts.size() > BB->getNumber())
@@ -1189,8 +1179,6 @@ void BranchProbabilityInfo::calculate(const Function &F,
                                       const TargetLibraryInfo *TLI,
                                       DominatorTree *DT,
                                       PostDominatorTree *PDT) {
-  LLVM_DEBUG(dbgs() << "---- Branch Probability Info : " << F.getName()
-                    << " ----\n\n");
   LastF = &F; // Store the last function we ran on for printing.
   BlockNumberEpoch = F.getBlockNumberEpoch();
   Probs.clear();

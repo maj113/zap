@@ -13,7 +13,6 @@
 #include "llvm/Transforms/Scalar/CorrelatedValuePropagation.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/InstructionSimplify.h"
@@ -47,52 +46,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "correlated-value-propagation"
-
-STATISTIC(NumPhis,      "Number of phis propagated");
-STATISTIC(NumPhiCommon, "Number of phis deleted via common incoming value");
-STATISTIC(NumSelects,   "Number of selects propagated");
-STATISTIC(NumCmps,      "Number of comparisons propagated");
-STATISTIC(NumReturns,   "Number of return values propagated");
-STATISTIC(NumDeadCases, "Number of switch cases removed");
-STATISTIC(NumSDivSRemsNarrowed,
-          "Number of sdivs/srems whose width was decreased");
-STATISTIC(NumSDivs,     "Number of sdiv converted to udiv");
-STATISTIC(NumUDivURemsNarrowed,
-          "Number of udivs/urems whose width was decreased");
-STATISTIC(NumAShrsConverted, "Number of ashr converted to lshr");
-STATISTIC(NumAShrsRemoved, "Number of ashr removed");
-STATISTIC(NumSRems,     "Number of srem converted to urem");
-STATISTIC(NumSExt,      "Number of sext converted to zext");
-STATISTIC(NumSIToFP,    "Number of sitofp converted to uitofp");
-STATISTIC(NumSICmps,    "Number of signed icmp preds simplified to unsigned");
-STATISTIC(NumAnd,       "Number of ands removed");
-STATISTIC(NumNW,        "Number of no-wrap deductions");
-STATISTIC(NumNSW,       "Number of no-signed-wrap deductions");
-STATISTIC(NumNUW,       "Number of no-unsigned-wrap deductions");
-STATISTIC(NumAddNW,     "Number of no-wrap deductions for add");
-STATISTIC(NumAddNSW,    "Number of no-signed-wrap deductions for add");
-STATISTIC(NumAddNUW,    "Number of no-unsigned-wrap deductions for add");
-STATISTIC(NumSubNW,     "Number of no-wrap deductions for sub");
-STATISTIC(NumSubNSW,    "Number of no-signed-wrap deductions for sub");
-STATISTIC(NumSubNUW,    "Number of no-unsigned-wrap deductions for sub");
-STATISTIC(NumMulNW,     "Number of no-wrap deductions for mul");
-STATISTIC(NumMulNSW,    "Number of no-signed-wrap deductions for mul");
-STATISTIC(NumMulNUW,    "Number of no-unsigned-wrap deductions for mul");
-STATISTIC(NumShlNW,     "Number of no-wrap deductions for shl");
-STATISTIC(NumShlNSW,    "Number of no-signed-wrap deductions for shl");
-STATISTIC(NumShlNUW,    "Number of no-unsigned-wrap deductions for shl");
-STATISTIC(NumAbs,       "Number of llvm.abs intrinsics removed");
-STATISTIC(NumOverflows, "Number of overflow checks removed");
-STATISTIC(NumSaturating,
-    "Number of saturating arithmetics converted to normal arithmetics");
-STATISTIC(NumNonNull, "Number of function pointer arguments marked non-null");
-STATISTIC(NumCmpIntr, "Number of llvm.[us]cmp intrinsics removed");
-STATISTIC(NumMinMax, "Number of llvm.[us]{min,max} intrinsics removed");
-STATISTIC(NumSMinMax,
-          "Number of llvm.s{min,max} intrinsics simplified to unsigned");
-STATISTIC(NumUDivURemsNarrowedExpanded,
-          "Number of bound udiv's/urem's expanded");
-STATISTIC(NumNNeg, "Number of zext/uitofp non-negative deductions");
 
 namespace {
 struct NoWrapFlags;
@@ -194,7 +147,6 @@ bool CVPImpl::processSelect(SelectInst *S) {
 
     U.set(CI->isOne() ? S->getTrueValue() : S->getFalseValue());
     Changed = true;
-    ++NumSelects;
   }
 
   if (Changed && S->use_empty())
@@ -260,7 +212,6 @@ bool CVPImpl::simplifyCommonValuePhi(PHINode *P) {
   // edges of the phi. The phi is unnecessary.
   P->replaceAllUsesWith(CommonValue);
   P->eraseFromParent();
-  ++NumPhiCommon;
   return true;
 }
 
@@ -337,9 +288,6 @@ bool CVPImpl::processPHI(PHINode *P) {
   if (!Changed)
     Changed = simplifyCommonValuePhi(P);
 
-  if (Changed)
-    ++NumPhis;
-
   return Changed;
 }
 
@@ -366,7 +314,6 @@ bool CVPImpl::processICmp(ICmpInst *Cmp) {
     if (UnsignedPred == ICmpInst::Predicate::BAD_ICMP_PREDICATE)
       return false;
 
-    ++NumSICmps;
     Cmp->setPredicate(UnsignedPred);
     Changed = true;
   }
@@ -397,9 +344,6 @@ bool CVPImpl::constantFoldCmp(CmpInst *Cmp) {
     Cmp->eraseFromParent();
     Changed = true;
   }
-
-  if (Changed)
-    ++NumCmps;
 
   return Changed;
 }
@@ -470,7 +414,6 @@ bool CVPImpl::processSwitch(SwitchInst *I) {
         // logic.
         Cond = SI->getCondition();
 
-        ++NumDeadCases;
         Changed = true;
         if (--SuccessorsCount[Succ] == 0)
           DTU.applyUpdatesPermissive({{DominatorTree::Delete, BB, Succ}});
@@ -481,7 +424,6 @@ bool CVPImpl::processSwitch(SwitchInst *I) {
         // unconditional branch by replacing the switch condition with the case
         // value.
         SI->setCondition(Case);
-        NumDeadCases += SI->getNumCases();
         Changed = true;
         break;
       }
@@ -508,7 +450,6 @@ bool CVPImpl::processSwitch(SwitchInst *I) {
         DTU.applyUpdates({{DominatorTree::Delete, BB, DefaultDest}});
       DTU.applyUpdates({{DominatorTree::Insert, BB, NewUnreachableBB}});
 
-      ++NumDeadCases;
       Changed = true;
     }
   }
@@ -532,51 +473,14 @@ bool CVPImpl::willNotOverflow(BinaryOpIntrinsic *BO) {
   return NWRegion.contains(LRange);
 }
 
-static void setDeducedOverflowingFlags(Value *V, Instruction::BinaryOps Opcode,
-                                       bool NewNSW, bool NewNUW) {
-  Statistic *OpcNW, *OpcNSW, *OpcNUW;
-  switch (Opcode) {
-  case Instruction::Add:
-    OpcNW = &NumAddNW;
-    OpcNSW = &NumAddNSW;
-    OpcNUW = &NumAddNUW;
-    break;
-  case Instruction::Sub:
-    OpcNW = &NumSubNW;
-    OpcNSW = &NumSubNSW;
-    OpcNUW = &NumSubNUW;
-    break;
-  case Instruction::Mul:
-    OpcNW = &NumMulNW;
-    OpcNSW = &NumMulNSW;
-    OpcNUW = &NumMulNUW;
-    break;
-  case Instruction::Shl:
-    OpcNW = &NumShlNW;
-    OpcNSW = &NumShlNSW;
-    OpcNUW = &NumShlNUW;
-    break;
-  default:
-    llvm_unreachable("Will not be called with other binops");
-  }
-
+static void setDeducedOverflowingFlags(Value *V, bool NewNSW, bool NewNUW) {
   auto *Inst = dyn_cast<Instruction>(V);
-  if (NewNSW) {
-    ++NumNW;
-    ++*OpcNW;
-    ++NumNSW;
-    ++*OpcNSW;
-    if (Inst)
-      Inst->setHasNoSignedWrap();
-  }
-  if (NewNUW) {
-    ++NumNW;
-    ++*OpcNW;
-    ++NumNUW;
-    ++*OpcNUW;
-    if (Inst)
-      Inst->setHasNoUnsignedWrap();
-  }
+  if (!Inst)
+    return;
+  if (NewNSW)
+    Inst->setHasNoSignedWrap();
+  if (NewNUW)
+    Inst->setHasNoUnsignedWrap();
 }
 
 // See if @llvm.abs argument is alays positive/negative, and simplify.
@@ -591,7 +495,6 @@ bool CVPImpl::processAbsIntrinsic(IntrinsicInst *II) {
 
   // Is X in [0, IntMin]?  NOTE: INT_MIN is fine!
   if (Range.icmp(CmpInst::ICMP_ULE, IntMin)) {
-    ++NumAbs;
     II->replaceAllUsesWith(X);
     II->eraseFromParent();
     return true;
@@ -602,7 +505,6 @@ bool CVPImpl::processAbsIntrinsic(IntrinsicInst *II) {
     IRBuilder<> B(II);
     Value *NegX = B.CreateNeg(X, II->getName(),
                               /*HasNSW=*/IsIntMinPoison);
-    ++NumAbs;
     II->replaceAllUsesWith(NegX);
     II->eraseFromParent();
 
@@ -616,8 +518,6 @@ bool CVPImpl::processAbsIntrinsic(IntrinsicInst *II) {
   // Argument's range crosses zero.
   // Can we at least tell that the argument is never INT_MIN?
   if (!IsIntMinPoison && !Range.contains(IntMin)) {
-    ++NumNSW;
-    ++NumSubNSW;
     II->setArgOperand(1, ConstantInt::getTrue(II->getContext()));
     return true;
   }
@@ -631,19 +531,16 @@ bool CVPImpl::processCmpIntrinsic(CmpIntrinsic *CI) {
       LVI->getConstantRangeAtUse(CI->getOperandUse(1), /*UndefAllowed*/ false);
 
   if (LRange.icmp(CI->getGTPredicate(), RRange)) {
-    ++NumCmpIntr;
     CI->replaceAllUsesWith(ConstantInt::get(CI->getType(), 1));
     CI->eraseFromParent();
     return true;
   }
   if (LRange.icmp(CI->getLTPredicate(), RRange)) {
-    ++NumCmpIntr;
     CI->replaceAllUsesWith(ConstantInt::getSigned(CI->getType(), -1));
     CI->eraseFromParent();
     return true;
   }
   if (LRange.icmp(ICmpInst::ICMP_EQ, RRange)) {
-    ++NumCmpIntr;
     CI->replaceAllUsesWith(ConstantInt::get(CI->getType(), 0));
     CI->eraseFromParent();
     return true;
@@ -661,13 +558,11 @@ bool CVPImpl::processMinMaxIntrinsic(MinMaxIntrinsic *MM) {
   ConstantRange RRange = LVI->getConstantRangeAtUse(MM->getOperandUse(1),
                                                     /*UndefAllowed*/ false);
   if (LRange.icmp(Pred, RRange)) {
-    ++NumMinMax;
     MM->replaceAllUsesWith(MM->getLHS());
     MM->eraseFromParent();
     return true;
   }
   if (RRange.icmp(Pred, LRange)) {
-    ++NumMinMax;
     MM->replaceAllUsesWith(MM->getRHS());
     MM->eraseFromParent();
     return true;
@@ -676,7 +571,6 @@ bool CVPImpl::processMinMaxIntrinsic(MinMaxIntrinsic *MM) {
   if (MM->isSigned() &&
       ConstantRange::areInsensitiveToSignednessOfICmpPredicate(LRange,
                                                                RRange)) {
-    ++NumSMinMax;
     IRBuilder<> B(MM);
     MM->replaceAllUsesWith(B.CreateBinaryIntrinsic(
         MM->getIntrinsicID() == Intrinsic::smin ? Intrinsic::umin
@@ -698,7 +592,7 @@ bool CVPImpl::processOverflowIntrinsic(WithOverflowInst *WO) {
 
   Value *NewOp =
       B.CreateBinOp(Opcode, WO->getLHS(), WO->getRHS(), WO->getName());
-  setDeducedOverflowingFlags(NewOp, Opcode, NSW, NUW);
+  setDeducedOverflowingFlags(NewOp, NSW, NUW);
 
   StructType *ST = cast<StructType>(WO->getType());
   Constant *Struct = ConstantStruct::get(ST,
@@ -707,7 +601,6 @@ bool CVPImpl::processOverflowIntrinsic(WithOverflowInst *WO) {
   Value *NewI = B.CreateInsertValue(Struct, NewOp, 0);
   WO->replaceAllUsesWith(NewI);
   WO->eraseFromParent();
-  ++NumOverflows;
 
   // See if we can infer the other no-wrap too.
   if (auto *BO = dyn_cast<BinaryOperator>(NewOp))
@@ -723,11 +616,10 @@ bool CVPImpl::processSaturatingInst(SaturatingInst *SI) {
   BinaryOperator *BinOp = BinaryOperator::Create(
       Opcode, SI->getLHS(), SI->getRHS(), SI->getName(), SI->getIterator());
   BinOp->setDebugLoc(SI->getDebugLoc());
-  setDeducedOverflowingFlags(BinOp, Opcode, NSW, NUW);
+  setDeducedOverflowingFlags(BinOp, NSW, NUW);
 
   SI->replaceAllUsesWith(BinOp);
   SI->eraseFromParent();
-  ++NumSaturating;
 
   // See if we can infer the other no-wrap too.
   processBinOp(BinOp);
@@ -806,7 +698,6 @@ bool CVPImpl::processCallSite(CallBase &CB) {
   if (ArgNos.empty())
     return Changed;
 
-  NumNonNull += ArgNos.size();
   AttributeList AS = CB.getAttributes();
   LLVMContext &Ctx = CB.getContext();
   AS = AS.addParamAttribute(Ctx, ArgNos,
@@ -856,7 +747,6 @@ static bool narrowSDivOrSRem(BinaryOperator *Instr, const ConstantRange &LCR,
   if (NewWidth >= OrigWidth)
     return false;
 
-  ++NumSDivSRemsNarrowed;
   IRBuilder<> B{Instr};
   auto *TruncTy = Instr->getType()->getWithNewBitWidth(NewWidth);
   auto *LHS = B.CreateTruncOrBitCast(Instr->getOperand(0), TruncTy,
@@ -890,7 +780,6 @@ static bool expandUDivOrURem(BinaryOperator *Instr, const ConstantRange &XCR,
     salvageDebugInfo(*Instr);
     Instr->replaceAllUsesWith(IsRem ? X : Constant::getNullValue(Ty));
     Instr->eraseFromParent();
-    ++NumUDivURemsNarrowedExpanded;
     return true;
   }
 
@@ -951,7 +840,6 @@ static bool expandUDivOrURem(BinaryOperator *Instr, const ConstantRange &XCR,
   ExpandedOp->takeName(Instr);
   Instr->replaceAllUsesWith(ExpandedOp);
   Instr->eraseFromParent();
-  ++NumUDivURemsNarrowedExpanded;
   return true;
 }
 
@@ -976,7 +864,6 @@ static bool narrowUDivOrURem(BinaryOperator *Instr, const ConstantRange &XCR,
   if (NewWidth >= Instr->getType()->getScalarSizeInBits())
     return false;
 
-  ++NumUDivURemsNarrowed;
   IRBuilder<> B{Instr};
   auto *TruncTy = Instr->getType()->getWithNewBitWidth(NewWidth);
   auto *LHS = B.CreateTruncOrBitCast(Instr->getOperand(0), TruncTy,
@@ -1029,7 +916,6 @@ bool CVPImpl::processSRem(BinaryOperator *SDI, const ConstantRange &LCR,
     return false;
 
   // We know domains of both of the operands!
-  ++NumSRems;
 
   // We need operands to be non-negative, so negate each one that isn't.
   for (Operand &Op : Ops) {
@@ -1092,7 +978,6 @@ bool CVPImpl::processSDiv(BinaryOperator *SDI, const ConstantRange &LCR,
     return false;
 
   // We know domains of both of the operands!
-  ++NumSDivs;
 
   // We need operands to be non-negative, so negate each one that isn't.
   for (Operand &Op : Ops) {
@@ -1156,7 +1041,6 @@ bool CVPImpl::processAShr(BinaryOperator *SDI) {
       ConstantRange(APInt(OrigWidth, (uint64_t)-1, true), APInt(OrigWidth, 1));
   if (NegOneOrZero.contains(LRange)) {
     // ashr of -1 or 0 never changes the value, so drop the whole instruction
-    ++NumAShrsRemoved;
     salvageDebugInfo(*SDI);
     SDI->replaceAllUsesWith(SDI->getOperand(0));
     SDI->eraseFromParent();
@@ -1166,7 +1050,6 @@ bool CVPImpl::processAShr(BinaryOperator *SDI) {
   if (!LRange.isAllNonNegative())
     return false;
 
-  ++NumAShrsConverted;
   auto *BO = BinaryOperator::CreateLShr(SDI->getOperand(0), SDI->getOperand(1),
                                         "", SDI->getIterator());
   BO->takeName(SDI);
@@ -1185,7 +1068,6 @@ bool CVPImpl::processSExt(SExtInst *SDI) {
            .isAllNonNegative())
     return false;
 
-  ++NumSExt;
   auto *ZExt = CastInst::CreateZExtOrBitCast(Base, SDI->getType(), "",
                                              SDI->getIterator());
   ZExt->takeName(SDI);
@@ -1207,7 +1089,6 @@ bool CVPImpl::processPossibleNonNeg(PossiblyNonNegInst *I) {
            .isAllNonNegative())
     return false;
 
-  ++NumNNeg;
   I->setNonNeg();
 
   return true;
@@ -1219,7 +1100,6 @@ bool CVPImpl::processSIToFP(SIToFPInst *SIToFP) {
            .isAllNonNegative())
     return false;
 
-  ++NumSIToFP;
   auto *UIToFP = CastInst::Create(Instruction::UIToFP, Base, SIToFP->getType(),
                                   "", SIToFP->getIterator());
   UIToFP->takeName(SIToFP);
@@ -1323,7 +1203,7 @@ bool CVPImpl::processBinOp(BinaryOperator *BinOp) {
     New.NUW |= FromUses.NUW;
   }
 
-  setDeducedOverflowingFlags(BinOp, Opcode, New.NSW, New.NUW);
+  setDeducedOverflowingFlags(BinOp, New.NSW, New.NUW);
 
   return New.NSW || New.NUW;
 }
@@ -1348,7 +1228,6 @@ bool CVPImpl::processAnd(BinaryOperator *BinOp) {
   salvageDebugInfo(*BinOp);
   BinOp->replaceAllUsesWith(LHS);
   BinOp->eraseFromParent();
-  NumAnd++;
   return true;
 }
 
@@ -1364,7 +1243,6 @@ bool CVPImpl::processTrunc(TruncInst *TI) {
   if (!TI->hasNoUnsignedWrap()) {
     if (Range.getActiveBits() <= DestWidth) {
       TI->setHasNoUnsignedWrap(true);
-      ++NumNUW;
       Changed = true;
     }
   }
@@ -1372,7 +1250,6 @@ bool CVPImpl::processTrunc(TruncInst *TI) {
   if (!TI->hasNoSignedWrap()) {
     if (Range.getMinSignedBits() <= DestWidth) {
       TI->setHasNoSignedWrap(true);
-      ++NumNSW;
       Changed = true;
     }
   }
@@ -1394,7 +1271,6 @@ bool CVPImpl::processReturn(ReturnInst *RI) {
   if (isa<Constant>(RetVal))
     return false; // nothing to do
   if (Constant *C = getConstantAt(RetVal, RI)) {
-    ++NumReturns;
     RI->replaceUsesOfWith(RetVal, C);
     return true;
   }

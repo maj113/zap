@@ -14,7 +14,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -48,7 +47,6 @@
 #include "llvm/IR/Use.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/GenericDomTree.h"
 #include "llvm/Support/InstructionCost.h"
@@ -70,17 +68,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-STATISTIC(NumBranches, "Number of branches unswitched");
-STATISTIC(NumSwitches, "Number of switches unswitched");
-STATISTIC(NumSelects, "Number of selects turned into branches for unswitching");
-STATISTIC(NumGuards, "Number of guards turned into branches for unswitching");
-STATISTIC(NumTrivial, "Number of unswitches that are trivial");
-STATISTIC(
-    NumCostMultiplierSkipped,
-    "Number of unswitch candidates that had their cost multiplier skipped");
-STATISTIC(NumInvariantConditionsInjected,
-          "Number of invariant conditions injected and unswitched");
 
 AnalysisKey ShouldRunExtraSimpleLoopUnswitch::Key;
 namespace {
@@ -521,8 +508,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
                                   CondBrInst &BI, DominatorTree &DT,
                                   LoopInfo &LI, ScalarEvolution *SE,
                                   MemorySSAUpdater *MSSAU) {
-  LLVM_DEBUG(dbgs() << "  Trying to unswitch branch: " << BI << "\n");
-
   // The loop invariant values that we want to unswitch.
   TinyPtrVector<Value *> Invariants;
 
@@ -538,7 +523,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
     if (auto *CondInst = dyn_cast<Instruction>(Cond))
       Invariants = collectHomogenousInstGraphLoopInvariants(L, *CondInst, LI);
     if (Invariants.empty()) {
-      LLVM_DEBUG(dbgs() << "   Couldn't find invariant inputs!\n");
       return false;
     }
   }
@@ -602,7 +586,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
     LoopExitSuccIdx = 1;
     LoopExitBB = BI.getSuccessor(1);
     if (L.contains(LoopExitBB)) {
-      LLVM_DEBUG(dbgs() << "   Branch doesn't exit the loop!\n");
       assert(!ModifiedBranch && "Modified the branch but didn't unswitch");
       return false;
     }
@@ -615,7 +598,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
   // header PHI.
   if (!ModifiedBranch && !areLoopExitPHIsTrivial(L, *ParentBB, *LoopExitBB,
                                                  /*AllowHeaderPHIs=*/true)) {
-    LLVM_DEBUG(dbgs() << "   Loop exit PHI's aren't loop-invariant!\n");
     return false;
   }
 
@@ -627,23 +609,10 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
   if (!FullUnswitch) {
     if (ExitDirection ? !match(Cond, m_LogicalOr())
                       : !match(Cond, m_LogicalAnd())) {
-      LLVM_DEBUG(dbgs() << "   Branch condition is in improper form for "
-                           "non-full unswitch!\n");
       assert(!ModifiedBranch && "Modified the branch but didn't unswitch");
       return false;
     }
   }
-
-  LLVM_DEBUG({
-    dbgs() << "    unswitching trivial invariant conditions for: " << BI
-           << "\n";
-    for (Value *Invariant : Invariants) {
-      dbgs() << "      " << *Invariant << " == true";
-      if (Invariant != Invariants.back())
-        dbgs() << " ||";
-      dbgs() << "\n";
-    }
-  });
 
   // If we have scalar evolutions, we need to invalidate them including this
   // loop, the loop containing the exit block and the topmost parent loop
@@ -784,9 +753,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
 
-  LLVM_DEBUG(dbgs() << "    done: unswitching trivial branch...\n");
-  ++NumTrivial;
-  ++NumBranches;
   return true;
 }
 
@@ -819,7 +785,6 @@ static bool unswitchTrivialBranch(const ScalarOptions &Opts, Loop &L,
 static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
                                   LoopInfo &LI, ScalarEvolution *SE,
                                   MemorySSAUpdater *MSSAU) {
-  LLVM_DEBUG(dbgs() << "  Trying to unswitch switch: " << SI << "\n");
   Value *LoopCond = SI.getCondition();
 
   // If this isn't switching on an invariant condition, we can't unswitch it.
@@ -860,8 +825,6 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
     DefaultExitBB = SI.getDefaultDest();
   } else if (ExitCaseIndices.empty())
     return false;
-
-  LLVM_DEBUG(dbgs() << "    unswitching trivial switch...\n");
 
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
@@ -1103,9 +1066,6 @@ static bool unswitchTrivialSwitch(Loop &L, SwitchInst &SI, DominatorTree &DT,
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
 
-  ++NumTrivial;
-  ++NumSwitches;
-  LLVM_DEBUG(dbgs() << "    done: unswitching trivial switch...\n");
   return true;
 }
 
@@ -2426,11 +2386,6 @@ static void unswitchNontrivialInvariants(
 
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
-
-  if (BI)
-    ++NumBranches;
-  else
-    ++NumSwitches;
 }
 
 /// Recursively compute the cost of a dominator subtree based on the per-block
@@ -2493,7 +2448,6 @@ static InstructionCost computeDomSubtreeCost(
 static CondBrInst *turnSelectIntoBranch(SelectInst *SI, DominatorTree &DT,
                                         LoopInfo &LI, MemorySSAUpdater *MSSAU,
                                         AssumptionCache *AC) {
-  LLVM_DEBUG(dbgs() << "Turning " << *SI << " into a branch.\n");
   BasicBlock *HeadBB = SI->getParent();
 
   DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Eager);
@@ -2516,7 +2470,6 @@ static CondBrInst *turnSelectIntoBranch(SelectInst *SI, DominatorTree &DT,
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
 
-  ++NumSelects;
   return CondBr;
 }
 
@@ -2545,7 +2498,6 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
                                        IntrinsicInst *GI, Loop &L,
                                        DominatorTree &DT, LoopInfo &LI,
                                        MemorySSAUpdater *MSSAU) {
-  LLVM_DEBUG(dbgs() << "Turning " << *GI << " into a branch.\n");
   BasicBlock *CheckBB = GI->getParent();
 
   if (MSSAU && VerifyMemorySSA)
@@ -2585,7 +2537,6 @@ static CondBrInst *turnGuardIntoBranch(const ScalarOptions &Opts,
 
   if (VerifyLoopInfo)
     LI.verify();
-  ++NumGuards;
   return CheckBI;
 }
 
@@ -2619,7 +2570,6 @@ static int calculateUnswitchCostMultiplier(
         llvm::count_if(successors(&TI), [&L](const BasicBlock *SuccBB) {
           return L.contains(SuccBB);
         }) <= 1))) {
-    NumCostMultiplierSkipped++;
     return 1;
   }
 
@@ -2687,11 +2637,6 @@ static int calculateUnswitchCostMultiplier(
     CostMultiplier = std::min(SiblingsMultiplier * (1 << ClonesPower),
                               Opts.unswitch_threshold);
 
-  LLVM_DEBUG(dbgs() << "  Computed multiplier  " << CostMultiplier
-                    << " (siblings " << SiblingsMultiplier << " * parent size "
-                    << ParentLoopSizeMultiplier << " * clones "
-                    << (1 << ClonesPower) << ")"
-                    << " for unswitch candidate: " << TI << "\n");
   return CostMultiplier;
 }
 
@@ -2777,9 +2722,6 @@ static bool collectUnswitchCandidates(
     MemorySSA *MSSA = MSSAU->getMemorySSA();
     if (auto Info = hasPartialIVCondition(
             L, Opts.simple_loop_unswitch_memoryssa_threshold, *MSSA, AA)) {
-      LLVM_DEBUG(
-          dbgs() << "simple-loop-unswitch: Found partially invariant condition "
-                 << *Info->InstToDuplicate[0] << "\n");
       PartialIVInfo = *Info;
       PartialIVCondBranch = Header->getTerminator();
       TinyPtrVector<Value *> ValsToDuplicate;
@@ -2973,9 +2915,6 @@ injectPendingInvariantConditions(NonTrivialUnswitchCandidate Candidate, Loop &L,
   // TODO: In fact, cost of unswitching a new invariant candidate is *slightly*
   // higher because we have just inserted a new block. Need to think how to
   // adjust the cost of injected candidates when it was first computed.
-  LLVM_DEBUG(dbgs() << "Injected a new loop-invariant branch " << *InvariantBr
-                    << " and considering it for unswitching.");
-  ++NumInvariantConditionsInjected;
   return NonTrivialUnswitchCandidate(InvariantBr, { InjectedCond },
                                      Candidate.Cost);
 }
@@ -3110,8 +3049,6 @@ static bool isSafeForNoNTrivialUnswitching(const DominatorTree &DT, Loop &L,
   for (auto *ExitBB : ExitBlocks) {
     auto It = ExitBB->getFirstNonPHIIt();
     if (isa<CleanupPadInst>(It) || isa<CatchSwitchInst>(It)) {
-      LLVM_DEBUG(dbgs() << "Cannot unswitch because of cleanuppad/catchswitch "
-                           "in exit block\n");
       return false;
     }
   }
@@ -3155,7 +3092,6 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
     assert(LoopCost >= 0 && "Must not have negative loop costs!");
     BBCostMap[BB] = Cost;
   }
-  LLVM_DEBUG(dbgs() << "  Total loop cost: " << LoopCost << "\n");
 
   // Now we find the best candidate by searching for the one with the following
   // properties in order:
@@ -3254,12 +3190,6 @@ static NonTrivialUnswitchCandidate findBestNonTrivialUnswitchCandidate(
           (CostMultiplier > 0 && CostMultiplier <= Opts.unswitch_threshold) &&
           "cost multiplier needs to be in the range of 1..UnswitchThreshold");
       CandidateCost *= CostMultiplier;
-      LLVM_DEBUG(dbgs() << "  Computed cost of " << CandidateCost
-                        << " (multiplier: " << CostMultiplier << ")"
-                        << " for unswitch candidate: " << TI << "\n");
-    } else {
-      LLVM_DEBUG(dbgs() << "  Computed cost of " << CandidateCost
-                        << " for unswitch candidate: " << TI << "\n");
     }
 
     if (!Best || CandidateCost < Best->Cost) {
@@ -3318,10 +3248,6 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
   if (UnswitchCandidates.empty())
     return false;
 
-  LLVM_DEBUG(
-      dbgs() << "Considering " << UnswitchCandidates.size()
-             << " non-trivial loop invariant conditions for unswitching.\n");
-
   NonTrivialUnswitchCandidate Best = findBestNonTrivialUnswitchCandidate(
       Opts, UnswitchCandidates, L, DT, LI, AC, TTI, PartialIVInfo);
 
@@ -3329,8 +3255,6 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
   assert(Best.Cost && "Failed to compute cost");
 
   if (*Best.Cost >= Opts.unswitch_threshold) {
-    LLVM_DEBUG(dbgs() << "Cannot unswitch, lowest cost found: " << *Best.Cost
-                      << "\n");
     return false;
   }
 
@@ -3362,8 +3286,6 @@ static bool unswitchBestCondition(const ScalarOptions &Opts, Loop &L,
     InsertFreeze = shouldInsertFreeze(Opts, L, *Best.TI, DT, AC);
   }
 
-  LLVM_DEBUG(dbgs() << "  Unswitching non-trivial (cost = " << Best.Cost
-                    << ") terminator: " << *Best.TI << "\n");
   unswitchNontrivialInvariants(Opts, L, *Best.TI, Best.Invariants,
                                PartialIVInfo, DT, LI, AC, SE, MSSAU,
                                LoopUpdater, InsertFreeze, InjectedCondition);
@@ -3461,8 +3383,6 @@ PreservedAnalyses SimpleLoopUnswitchPass::run(Loop &L, LoopAnalysisManager &AM,
                                               LPMUpdater &U) {
   Function &F = *L.getHeader()->getParent();
   (void)F;
-  LLVM_DEBUG(dbgs() << "Unswitching loop in " << F.getName() << ": " << L
-                    << "\n");
 
   std::optional<MemorySSAUpdater> MSSAU;
   if (AR.MSSA) {

@@ -34,7 +34,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -42,8 +41,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "demanded-bits"
 
 static bool isAlwaysLive(Instruction *I) {
   return I->isTerminator() || I->isEHPad() || I->mayHaveSideEffects();
@@ -373,7 +370,6 @@ void DemandedBits::performAnalysis() {
     if (!isAlwaysLive(&I))
       continue;
 
-    LLVM_DEBUG(dbgs() << "DemandedBits: Root: " << I << "\n");
     // For integer-valued instructions, set up an initial empty set of alive
     // bits and add the instruction to the work list. For other instructions
     // add their operands to the work list (for integer values operands, mark
@@ -407,19 +403,15 @@ void DemandedBits::performAnalysis() {
   while (!Worklist.empty()) {
     Instruction *UserI = Worklist.pop_back_val();
 
-    LLVM_DEBUG(dbgs() << "DemandedBits: Visiting: " << *UserI);
     APInt AOut;
     bool InputIsKnownDead = false;
     if (UserI->getType()->isIntOrIntVectorTy()) {
       AOut = AliveBits[UserI];
-      LLVM_DEBUG(dbgs() << " Alive Out: 0x"
-                        << Twine::utohexstr(AOut.getLimitedValue()));
 
       // If all bits of the output are dead, then all bits of the input
       // are also dead.
       InputIsKnownDead = !AOut && !isAlwaysLive(UserI);
     }
-    LLVM_DEBUG(dbgs() << "\n");
 
     KnownBits Known, Known2;
     bool KnownBitsComputed = false;

@@ -13,7 +13,6 @@
 
 #include "llvm/Transforms/Utils/MoveAutoInit.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/MemorySSA.h"
 #include "llvm/Analysis/MemorySSAUpdater.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -25,10 +24,6 @@
 #include "llvm/Transforms/Utils/LoopUtils.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "move-auto-init"
-
-STATISTIC(NumMoved, "Number of instructions moved");
 
 static cl::opt<unsigned> MoveAutoInitThreshold(
     "move-auto-init-threshold", cl::Hidden, cl::init(128),
@@ -212,8 +207,6 @@ static bool runMoveAutoInit(Function &F, DominatorTree &DT, MemorySSA &MSSA) {
 
   if (VerifyMemorySSA)
     MSSA.verifyMemorySSA();
-
-  NumMoved += JobList.size();
 
   return true;
 }

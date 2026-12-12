@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Utils/LoopRotationUtils.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CodeMetrics.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -27,7 +26,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -35,15 +33,6 @@
 #include "llvm/Transforms/Utils/SSAUpdater.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "loop-rotate"
-
-STATISTIC(NumNotRotatedDueToHeaderSize,
-          "Number of loops not rotated due to the header size");
-STATISTIC(NumInstrsHoisted,
-          "Number of instructions hoisted into loop preheader");
-STATISTIC(NumInstrsDuplicated,
-          "Number of instructions cloned into loop preheader");
 
 // Probability that a rotated loop has zero trip count / is never entered.
 static constexpr uint32_t ZeroTripCountWeights[] = {1, 127};
@@ -384,31 +373,15 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
     CodeMetrics Metrics;
     Metrics.analyzeBasicBlock(OrigHeader, *TTI, EphValues, PrepareForLTO);
     if (Metrics.notDuplicatable) {
-      LLVM_DEBUG(
-          dbgs() << "LoopRotation: NOT rotating - contains non-duplicatable"
-                 << " instructions: ";
-          L->dump());
       return Rotated;
     }
     if (Metrics.Convergence != ConvergenceKind::None) {
-      LLVM_DEBUG(dbgs() << "LoopRotation: NOT rotating - contains convergent "
-                           "instructions: ";
-                 L->dump());
       return Rotated;
     }
     if (!Metrics.NumInsts.isValid()) {
-      LLVM_DEBUG(dbgs() << "LoopRotation: NOT rotating - contains instructions"
-                           " with invalid cost: ";
-                 L->dump());
       return Rotated;
     }
     if (Metrics.NumInsts > MaxHeaderSize) {
-      LLVM_DEBUG(dbgs() << "LoopRotation: NOT rotating - contains "
-                        << Metrics.NumInsts
-                        << " instructions, which is more than the threshold ("
-                        << MaxHeaderSize << " instructions): ";
-                 L->dump());
-      ++NumNotRotatedDueToHeaderSize;
       return Rotated;
     }
 
@@ -440,7 +413,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
     SE->forgetBlockAndLoopDispositions();
   }
 
-  LLVM_DEBUG(dbgs() << "LoopRotation: rotating "; L->dump());
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
 
@@ -566,7 +538,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
 
       Inst->moveBefore(LoopEntryBranch->getIterator());
 
-      ++NumInstrsHoisted;
       continue;
     }
 
@@ -576,8 +547,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
       mapAtomInstance(DL, ValueMap);
 
     C->insertBefore(LoopEntryBranch->getIterator());
-
-    ++NumInstrsDuplicated;
 
     if (!NextDbgInsts.empty()) {
       auto Range = C->cloneDebugInfoFrom(Inst, NextDbgInsts.begin());
@@ -648,8 +617,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
     BasicBlock::iterator NewHeaderInsertionPoint =
         NewHeader->getFirstNonPHIIt();
     for (NoAliasScopeDeclInst *NAD : NoAliasDeclInstructions) {
-      LLVM_DEBUG(dbgs() << "  Cloning llvm.experimental.noalias.scope.decl:"
-                        << *NAD << "\n");
       Instruction *NewNAD = NAD->clone();
       NewNAD->insertBefore(*NewHeader, NewHeaderInsertionPoint);
     }
@@ -663,26 +630,19 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
       for (NoAliasScopeDeclInst *NAD : NoAliasDeclInstructions)
         NoAliasDeclScopes.push_back(NAD->getScopeList());
 
-      LLVM_DEBUG(dbgs() << "  Updating OrigHeader scopes\n");
       cloneAndAdaptNoAliasScopes(NoAliasDeclScopes, {OrigHeader}, Context,
                                  "h.rot");
-      LLVM_DEBUG(OrigHeader->dump());
 
       // Keep the compile time impact low by only adapting the inserted block
       // of instructions in the OrigPreHeader. This might result in slightly
       // more aliasing between these instructions and those that were already
       // present, but it will be much faster when the original PreHeader is
       // large.
-      LLVM_DEBUG(dbgs() << "  Updating part of OrigPreheader scopes\n");
       auto *FirstDecl =
           cast<Instruction>(ValueMap[*NoAliasDeclInstructions.begin()]);
       auto *LastInst = &OrigPreheader->back();
       cloneAndAdaptNoAliasScopes(NoAliasDeclScopes, FirstDecl, LastInst,
                                  Context, "pre.rot");
-      LLVM_DEBUG(OrigPreheader->dump());
-
-      LLVM_DEBUG(dbgs() << "  Updated NewHeader:\n");
-      LLVM_DEBUG(NewHeader->dump());
     }
   }
 
@@ -826,8 +786,6 @@ bool LoopRotate::rotateLoop(Loop *L, bool SimplifiedLatch) {
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
 
-  LLVM_DEBUG(dbgs() << "LoopRotation: into "; L->dump());
-
   return true;
 }
 
@@ -923,9 +881,6 @@ bool LoopRotate::simplifyLoopLatch(Loop *L) {
 
   if (!shouldSpeculateInstrs(Latch->begin(), Jmp->getIterator(), L))
     return false;
-
-  LLVM_DEBUG(dbgs() << "Folding loop latch " << Latch->getName() << " into "
-                    << LastExit->getName() << "\n");
 
   DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Eager);
   MergeBlockIntoPredecessor(Latch, &DTU, LI, MSSAU, nullptr,

@@ -39,8 +39,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "bypass-slow-division"
-
 namespace {
 
 struct QuotRemPair {

@@ -78,8 +78,6 @@
 #include <utility>
 #include <vector>
 
-#define DEBUG_TYPE "inline-function"
-
 using namespace llvm;
 
 static cl::opt<bool>
@@ -1913,26 +1911,19 @@ static void fixupLineNumbers(Function *Fn, Function::iterator FI,
   }
 }
 
-#undef DEBUG_TYPE
-#define DEBUG_TYPE "assignment-tracking"
 /// Find Alloca and linked DbgAssignIntrinsic for locals escaped by \p CB.
 static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
                                                  const CallBase &CB) {
   at::StorageToVarsMap EscapedLocals;
   SmallPtrSet<const Value *, 4> SeenBases;
 
-  LLVM_DEBUG(
-      errs() << "# Finding caller local variables escaped by callee\n");
   for (const Value *Arg : CB.args()) {
-    LLVM_DEBUG(errs() << "INSPECT: " << *Arg << "\n");
     if (!Arg->getType()->isPointerTy()) {
-      LLVM_DEBUG(errs() << " | SKIP: Not a pointer\n");
       continue;
     }
 
     const Instruction *I = dyn_cast<Instruction>(Arg);
     if (!I) {
-      LLVM_DEBUG(errs() << " | SKIP: Not result of instruction\n");
       continue;
     }
 
@@ -1942,12 +1933,10 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
     const AllocaInst *Base = dyn_cast<AllocaInst>(
         Arg->stripAndAccumulateConstantOffsets(DL, TmpOffset, true));
     if (!Base) {
-      LLVM_DEBUG(errs() << " | SKIP: Couldn't walk back to base storage\n");
       continue;
     }
 
     assert(Base);
-    LLVM_DEBUG(errs() << " | BASE: " << *Base << "\n");
     // We only need to process each base address once - skip any duplicates.
     if (!SeenBases.insert(Base).second)
       continue;
@@ -1957,7 +1946,6 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
       // Skip variables from inlined functions - they are not local variables.
       if (DbgAssign->getDebugLoc().getInlinedAt())
         return;
-      LLVM_DEBUG(errs() << " > DEF : " << *DbgAssign << "\n");
       EscapedLocals[Base].insert(at::VarRecord(DbgAssign));
     };
     for_each(at::getDVRAssignmentMarkers(Base), CollectAssignsForStorage);
@@ -1967,9 +1955,6 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
 
 static void trackInlinedStores(Function::iterator Start, Function::iterator End,
                                const CallBase &CB) {
-  LLVM_DEBUG(errs() << "trackInlinedStores into "
-                    << Start->getParent()->getName() << " from "
-                    << CB.getCalledFunction()->getName() << "\n");
   const DataLayout &DL = CB.getDataLayout();
   at::trackAssignments(Start, End, collectEscapedLocals(DL, CB), DL);
 }
@@ -1986,9 +1971,6 @@ static void fixupAssignments(Function::iterator Start, Function::iterator End) {
       at::remapAssignID(Map, I);
   }
 }
-#undef DEBUG_TYPE
-#define DEBUG_TYPE "inline-function"
-
 /// Update the block frequencies of the caller after a callee has been inlined.
 ///
 /// Each block cloned into the caller has its block frequency scaled by the

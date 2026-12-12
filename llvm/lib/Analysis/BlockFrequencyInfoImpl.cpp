@@ -38,8 +38,6 @@
 using namespace llvm;
 using namespace llvm::bfi_detail;
 
-#define DEBUG_TYPE "block-freq"
-
 namespace llvm {
 cl::opt<bool> UseIterativeBFIInference(
     "use-iterative-bfi-inference", cl::Hidden,
@@ -330,13 +328,11 @@ void BlockFrequencyInfoImplBase::addToDist(Distribution &Dist,
 #endif
 
   if (isLoopHeader(Resolved)) {
-    LLVM_DEBUG(debugSuccessor("backedge"));
     Dist.addBackedge(Resolved, Weight);
     return;
   }
 
   if (Working[Resolved.Index].getContainingLoop() != OuterLoop) {
-    LLVM_DEBUG(debugSuccessor("  exit  "));
     Dist.addExit(Resolved, Weight);
     return;
   }
@@ -346,7 +342,6 @@ void BlockFrequencyInfoImplBase::addToDist(Distribution &Dist,
   // edge left is the one to OuterLoop's header, handled above.
   assert(Resolved >= Pred && "unhandled irreducible control flow");
 
-  LLVM_DEBUG(debugSuccessor(" local  "));
   Dist.addLocal(Resolved, Weight);
 }
 
@@ -360,7 +355,6 @@ void BlockFrequencyInfoImplBase::addLoopSuccessorsToDist(
 /// Compute the loop scale for a loop.
 void BlockFrequencyInfoImplBase::computeLoopScale(LoopData &Loop) {
   // Compute loop scale.
-  LLVM_DEBUG(dbgs() << "compute-loop-scale: " << getLoopName(Loop) << "\n");
 
   // Infinite loops need special handling. If we give the back edge an infinite
   // mass, they may saturate all the other scales in the function down to 1,
@@ -382,22 +376,14 @@ void BlockFrequencyInfoImplBase::computeLoopScale(LoopData &Loop) {
   // loop scale.
   Loop.Scale =
       ExitMass.isEmpty() ? InfiniteLoopScale : ExitMass.toScaled().inverse();
-
-  LLVM_DEBUG(dbgs() << " - exit-mass = " << ExitMass << " ("
-                    << BlockMass::getFull() << " - " << Loop.BackedgeMass
-                    << ")\n"
-                    << " - scale = " << Loop.Scale << "\n");
 }
 
 /// Package up a loop.
 void BlockFrequencyInfoImplBase::packageLoop(LoopData &Loop) {
-  LLVM_DEBUG(dbgs() << "packaging-loop: " << getLoopName(Loop) << "\n");
-
   // Clear the subloop exits to prevent quadratic memory usage.
   for (const BlockNode &M : Loop.Nodes) {
     if (auto *Loop = Working[M.Index].getPackagedLoop())
       Loop->Exits.clear();
-    LLVM_DEBUG(dbgs() << " - node: " << getBlockName(M.Index) << "\n");
   }
   Loop.IsPackaged = true;
 }
@@ -419,7 +405,6 @@ void BlockFrequencyInfoImplBase::distributeMass(const BlockNode &Source,
                                                 LoopData *OuterLoop,
                                                 Distribution &Dist) {
   BlockMass Mass = Working[Source.Index].getMass();
-  LLVM_DEBUG(dbgs() << "  => mass:  " << Mass << "\n");
 
   // Distribute mass to successors as laid out in Dist.
   DitheringDistributer D(Dist, Mass);
@@ -429,7 +414,6 @@ void BlockFrequencyInfoImplBase::distributeMass(const BlockNode &Source,
     BlockMass Taken = D.takeMass(W.Amount);
     if (W.Type == Weight::Local) {
       Working[W.TargetNode.Index].getMass() += Taken;
-      LLVM_DEBUG(debugAssign(*this, D, W.TargetNode, Taken, nullptr));
       continue;
     }
 
@@ -439,14 +423,12 @@ void BlockFrequencyInfoImplBase::distributeMass(const BlockNode &Source,
     // Check for a backedge.
     if (W.Type == Weight::Backedge) {
       OuterLoop->BackedgeMass += Taken;
-      LLVM_DEBUG(debugAssign(*this, D, W.TargetNode, Taken, "back"));
       continue;
     }
 
     // This must be an exit.
     assert(W.Type == Weight::Exit);
     OuterLoop->Exits.push_back(std::make_pair(W.TargetNode, Taken));
-    LLVM_DEBUG(debugAssign(*this, D, W.TargetNode, Taken, "exit"));
   }
 }
 
@@ -470,19 +452,9 @@ static void convertFloatingToInteger(BlockFrequencyInfoImplBase &BFI) {
   Scaled64 ScalingFactor = Scaled64(1, MaxBits - Slack) / Max;
 
   // Translate the floats to integers.
-  LLVM_DEBUG({
-    auto Min = Scaled64::getLargest();
-    for (const FrequencyData &F : BFI.Freqs)
-      Min = std::min(Min, F.Scaled);
-    dbgs() << "float-to-int: min = " << Min << ", max = " << Max
-           << ", factor = " << ScalingFactor << "\n";
-  });
   for (size_t Index = 0; Index < BFI.Freqs.size(); ++Index) {
     Scaled64 Scaled = BFI.Freqs[Index].Scaled * ScalingFactor;
     BFI.Freqs[Index].Integer = std::max(UINT64_C(1), Scaled.toInt<uint64_t>());
-    LLVM_DEBUG(dbgs() << " - " << BFI.getBlockName(Index) << ": float = "
-                      << BFI.Freqs[Index].Scaled << ", scaled = " << Scaled
-                      << ", int = " << BFI.Freqs[Index].Integer << "\n");
   }
 }
 
@@ -491,12 +463,8 @@ static void convertFloatingToInteger(BlockFrequencyInfoImplBase &BFI) {
 /// Visits all the members of a loop, adjusting their BlockData according to
 /// the loop's pseudo-node.
 static void unwrapLoop(BlockFrequencyInfoImplBase &BFI, LoopData &Loop) {
-  LLVM_DEBUG(dbgs() << "unwrap-loop-package: " << BFI.getLoopName(Loop)
-                    << ": mass = " << Loop.Mass << ", scale = " << Loop.Scale
-                    << "\n");
   Loop.Scale *= Loop.Mass.toScaled();
   Loop.IsPackaged = false;
-  LLVM_DEBUG(dbgs() << "  => combined-scale = " << Loop.Scale << "\n");
 
   // Propagate the head scale through the loop.  Since members are visited in
   // RPO, the head scale will be updated by the loop scale first, and then the
@@ -506,8 +474,6 @@ static void unwrapLoop(BlockFrequencyInfoImplBase &BFI, LoopData &Loop) {
     Scaled64 &F = Working.isAPackage() ? Working.getPackagedLoop()->Scale
                                        : BFI.Freqs[N.Index].Scaled;
     Scaled64 New = Loop.Scale * F;
-    LLVM_DEBUG(dbgs() << " - " << BFI.getBlockName(N) << ": " << F << " => "
-                      << New << "\n");
     F = New;
   }
 }
@@ -529,7 +495,6 @@ void BlockFrequencyInfoImplBase::finalizeMetrics() {
   cleanup(*this);
 
   // Print out the final stats.
-  LLVM_DEBUG(dump());
 }
 
 BlockFrequency
@@ -648,8 +613,6 @@ createIrreducibleLoop(BlockFrequencyInfoImplBase &BFI,
                       std::list<LoopData>::iterator Insert,
                       ArrayRef<const IrreducibleGraph::IrrNode *> SCC,
                       const BitVector &IsEntry, const BitVector &Extra) {
-  LLVM_DEBUG(dbgs() << " - found-scc\n");
-
   // One representative, not a header set: solving the SCC makes the entries'
   // relative frequencies fall out of the solve rather than out of an assumed
   // split.  Take the lowest RPO node so the choice is deterministic.
@@ -662,8 +625,6 @@ createIrreducibleLoop(BlockFrequencyInfoImplBase &BFI,
     bool Header = IsEntry.test(G.getIndex(I)) || Extra.test(G.getIndex(I));
     if (Header)
       BFI.IsIrrLoopHeader.set(I->Node.Index);
-    LLVM_DEBUG(dbgs() << (Header ? "  => header = " : "  => member = ")
-                      << BFI.getBlockName(I->Node) << "\n");
   }
   llvm::sort(Members);
 

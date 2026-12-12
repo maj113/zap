@@ -42,8 +42,6 @@ using namespace llvm;
 using namespace lto;
 using namespace object;
 
-#define DEBUG_TYPE "lto"
-
 namespace llvm {
 /// Enable global value internalization in LTO.
 cl::opt<bool> EnableLTOInternalization(

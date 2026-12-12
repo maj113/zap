@@ -25,7 +25,6 @@
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "AnalysisOptions.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -50,13 +49,7 @@
 #include <functional>
 #include <iterator>
 
-#define DEBUG_TYPE "aa"
-
 using namespace llvm;
-
-STATISTIC(NumNoAlias,   "Number of NoAlias results");
-STATISTIC(NumMayAlias,  "Number of MayAlias results");
-STATISTIC(NumMustAlias, "Number of MustAlias results");
 
 AAResults::AAResults(const TargetLibraryInfo &TLI) : TLI(TLI) {}
 
@@ -131,14 +124,6 @@ AliasResult AAResults::alias(const MemoryLocation &LocA,
            << *LocB.Ptr << " @ " << LocB.Size << " = " << Result << "\n";
   }
 
-  if (AAQI.Depth == 0) {
-    if (Result == AliasResult::NoAlias)
-      ++NumNoAlias;
-    else if (Result == AliasResult::MustAlias)
-      ++NumMustAlias;
-    else
-      ++NumMayAlias;
-  }
   return Result;
 }
 
@@ -822,8 +807,6 @@ bool AAResultsWrapperPass::runOnFunction(Function &F) {
   // Add any target-specific alias analyses that should be run early.
   auto *ExtWrapperPass = getAnalysisIfAvailable<ExternalAAWrapperPass>();
   if (ExtWrapperPass && ExtWrapperPass->RunEarly && ExtWrapperPass->CB) {
-    LLVM_DEBUG(dbgs() << "AAResults register Early ExternalAA: "
-                      << ExtWrapperPass->getPassName() << "\n");
     ExtWrapperPass->CB(*this, F, *AAR);
   }
 
@@ -832,34 +815,27 @@ bool AAResultsWrapperPass::runOnFunction(Function &F) {
   // FIXME: TBAA should have an explicit mode to support this and then we
   // should reconsider the ordering here.
   if (!getAnalysisOptions(F).disable_basic_aa) {
-    LLVM_DEBUG(dbgs() << "AAResults register BasicAA\n");
     AAR->addAAResult(getAnalysis<BasicAAWrapperPass>().getResult());
   }
 
   // Populate the results with the currently available AAs.
   if (auto *WrapperPass =
           getAnalysisIfAvailable<ScopedNoAliasAAWrapperPass>()) {
-    LLVM_DEBUG(dbgs() << "AAResults register ScopedNoAliasAA\n");
     AAR->addAAResult(WrapperPass->getResult());
   }
   if (auto *WrapperPass = getAnalysisIfAvailable<TypeBasedAAWrapperPass>()) {
-    LLVM_DEBUG(dbgs() << "AAResults register TypeBasedAA\n");
     AAR->addAAResult(WrapperPass->getResult());
   }
   if (auto *WrapperPass = getAnalysisIfAvailable<GlobalsAAWrapperPass>()) {
-    LLVM_DEBUG(dbgs() << "AAResults register GlobalsAA\n");
     AAR->addAAResult(WrapperPass->getResult());
   }
   if (auto *WrapperPass = getAnalysisIfAvailable<SCEVAAWrapperPass>()) {
-    LLVM_DEBUG(dbgs() << "AAResults register SCEVAA\n");
     AAR->addAAResult(WrapperPass->getResult());
   }
 
   // If available, run an external AA providing callback over the results as
   // well.
   if (ExtWrapperPass && !ExtWrapperPass->RunEarly && ExtWrapperPass->CB) {
-    LLVM_DEBUG(dbgs() << "AAResults register Late ExternalAA: "
-                      << ExtWrapperPass->getPassName() << "\n");
     ExtWrapperPass->CB(*this, F, *AAR);
   }
 

@@ -27,8 +27,6 @@
 #include <optional>
 using namespace llvm;
 
-#define DEBUG_TYPE "loop-rotate"
-
 LoopRotatePass::LoopRotatePass(bool EnableHeaderDuplication, bool PrepareForLTO,
                                bool CheckExitCount)
     : EnableHeaderDuplication(EnableHeaderDuplication),

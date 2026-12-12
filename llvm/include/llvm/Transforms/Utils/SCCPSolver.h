@@ -16,7 +16,6 @@
 
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Utils/PredicateInfo.h"
@@ -197,9 +196,7 @@ public:
   LLVM_ABI void visitCall(CallInst &I);
 
   LLVM_ABI bool simplifyInstsInBlock(BasicBlock &BB,
-                                     SmallPtrSetImpl<Value *> &InsertedValues,
-                                     Statistic &InstRemovedStat,
-                                     Statistic &InstReplacedStat);
+                                     SmallPtrSetImpl<Value *> &InsertedValues);
 
   LLVM_ABI bool removeNonFeasibleEdges(BasicBlock *BB, DomTreeUpdater &DTU,
                                        BasicBlock *&NewUnreachableBB) const;

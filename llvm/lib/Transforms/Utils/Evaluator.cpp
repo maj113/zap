@@ -33,10 +33,7 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
-
-#define DEBUG_TYPE "evaluator"
 
 using namespace llvm;
 
@@ -257,7 +254,6 @@ bool Evaluator::getFormalParams(CallBase &CB, Function *F,
                                 SmallVectorImpl<Constant *> &Formals) {
   auto *FTy = F->getFunctionType();
   if (FTy != CB.getFunctionType()) {
-    LLVM_DEBUG(dbgs() << "Signature mismatch.\n");
     return false;
   }
 
@@ -276,19 +272,14 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
   while (true) {
     Constant *InstResult = nullptr;
 
-    LLVM_DEBUG(dbgs() << "Evaluating Instruction: " << *CurInst << "\n");
-
     if (StoreInst *SI = dyn_cast<StoreInst>(CurInst)) {
       if (SI->isVolatile()) {
-        LLVM_DEBUG(dbgs() << "Store is volatile! Can not evaluate.\n");
         return false;  // no volatile accesses.
       }
       Constant *Ptr = getVal(SI->getOperand(1));
       Constant *FoldedPtr = ConstantFoldConstant(Ptr, DL, TLI);
       if (Ptr != FoldedPtr) {
-        LLVM_DEBUG(dbgs() << "Folding constant ptr expression: " << *Ptr);
         Ptr = FoldedPtr;
-        LLVM_DEBUG(dbgs() << "; To: " << *Ptr << "\n");
       }
 
       APInt Offset(DL.getIndexTypeSizeInBits(Ptr->getType()), 0);
@@ -303,8 +294,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         // We can't modify global variables with an explicit section because
         // it might not be legal to emit the resulting initializer (for
         // example, emitting a non-zero value into a BSS section).
-        LLVM_DEBUG(dbgs() << "Store is not to global with unique initializer: "
-                          << *Ptr << "\n");
         return false;
       }
 
@@ -312,8 +301,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
       // of one global variable divided by another) then we can't commit it.
       Constant *Val = getVal(SI->getOperand(0));
       if (!isSimpleEnoughValueToCommit(Val, SimpleConstants, DL)) {
-        LLVM_DEBUG(dbgs() << "Store value is too complex to evaluate store. "
-                          << *Val << "\n");
         return false;
       }
 
@@ -322,8 +309,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         return false;
     } else if (LoadInst *LI = dyn_cast<LoadInst>(CurInst)) {
       if (LI->isVolatile()) {
-        LLVM_DEBUG(
-            dbgs() << "Found a Load! Volatile load, can not evaluate.\n");
         return false;  // no volatile accesses.
       }
 
@@ -331,22 +316,13 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
       Constant *FoldedPtr = ConstantFoldConstant(Ptr, DL, TLI);
       if (Ptr != FoldedPtr) {
         Ptr = FoldedPtr;
-        LLVM_DEBUG(dbgs() << "Found a constant pointer expression, constant "
-                             "folding: "
-                          << *Ptr << "\n");
       }
       InstResult = ComputeLoadResult(Ptr, LI->getType());
       if (!InstResult) {
-        LLVM_DEBUG(
-            dbgs() << "Failed to compute load result. Can not evaluate load."
-                      "\n");
         return false; // Could not evaluate load.
       }
-
-      LLVM_DEBUG(dbgs() << "Evaluated load: " << *InstResult << "\n");
     } else if (AllocaInst *AI = dyn_cast<AllocaInst>(CurInst)) {
       if (AI->isArrayAllocation()) {
-        LLVM_DEBUG(dbgs() << "Found an array alloca. Can not evaluate.\n");
         return false;  // Cannot handle array allocs.
       }
       Type *Ty = AI->getAllocatedType();
@@ -355,27 +331,22 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
           AI->getName(), /*TLMode=*/GlobalValue::NotThreadLocal,
           AI->getType()->getPointerAddressSpace()));
       InstResult = AllocaTmps.back().get();
-      LLVM_DEBUG(dbgs() << "Found an alloca. Result: " << *InstResult << "\n");
     } else if (isa<CallInst>(CurInst) || isa<InvokeInst>(CurInst)) {
       CallBase &CB = *cast<CallBase>(&*CurInst);
 
       // Cannot handle inline asm.
       if (CB.isInlineAsm()) {
-        LLVM_DEBUG(dbgs() << "Found inline asm, can not evaluate.\n");
         return false;
       }
 
       if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(&CB)) {
         if (MemSetInst *MSI = dyn_cast<MemSetInst>(II)) {
           if (MSI->isVolatile()) {
-            LLVM_DEBUG(dbgs() << "Can not optimize a volatile memset "
-                              << "intrinsic.\n");
             return false;
           }
 
           auto *LenC = dyn_cast<ConstantInt>(getVal(MSI->getLength()));
           if (!LenC) {
-            LLVM_DEBUG(dbgs() << "Memset with unknown length.\n");
             return false;
           }
 
@@ -385,7 +356,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
               DL, Offset, /* AllowNonInbounds */ true));
           auto *GV = dyn_cast<GlobalVariable>(Ptr);
           if (!GV) {
-            LLVM_DEBUG(dbgs() << "Memset with unknown base.\n");
             return false;
           }
 
@@ -397,16 +367,12 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
               !GV->getInitializer()->isNullValue()) {
             APInt Len = LenC->getValue();
             if (Len.ugt(64 * 1024)) {
-              LLVM_DEBUG(dbgs() << "Not evaluating large memset of size "
-                                << Len << "\n");
               return false;
             }
 
             while (Len != 0) {
               Constant *DestVal = ComputeLoadResult(GV, Val->getType(), Offset);
               if (DestVal != Val) {
-                LLVM_DEBUG(dbgs() << "Memset is not a no-op at offset "
-                                  << Offset << " of " << *GV << ".\n");
                 return false;
               }
               ++Offset;
@@ -414,13 +380,11 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
             }
           }
 
-          LLVM_DEBUG(dbgs() << "Ignoring no-op memset.\n");
           ++CurInst;
           continue;
         }
 
         if (II->isLifetimeStartOrEnd()) {
-          LLVM_DEBUG(dbgs() << "Ignoring lifetime intrinsic.\n");
           ++CurInst;
           continue;
         }
@@ -429,8 +393,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
           // We don't insert an entry into Values, as it doesn't have a
           // meaningful return value.
           if (!II->use_empty()) {
-            LLVM_DEBUG(dbgs()
-                       << "Found unused invariant_start. Can't evaluate.\n");
             return false;
           }
           ConstantInt *Size = cast<ConstantInt>(II->getArgOperand(0));
@@ -441,27 +403,18 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
             if (!Size->isMinusOne() &&
                 Size->getValue().getLimitedValue() >= MinGVSize) {
               Invariants.insert(GV);
-              LLVM_DEBUG(dbgs() << "Found a global var that is an invariant: "
-                                << *GV << "\n");
-            } else {
-              LLVM_DEBUG(dbgs()
-                         << "Found a global var, but can not treat it as an "
-                            "invariant.\n");
             }
           }
           // Continue even if we do nothing.
           ++CurInst;
           continue;
         } else if (II->getIntrinsicID() == Intrinsic::assume) {
-          LLVM_DEBUG(dbgs() << "Skipping assume intrinsic.\n");
           ++CurInst;
           continue;
         } else if (II->getIntrinsicID() == Intrinsic::sideeffect) {
-          LLVM_DEBUG(dbgs() << "Skipping sideeffect intrinsic.\n");
           ++CurInst;
           continue;
         } else if (II->getIntrinsicID() == Intrinsic::pseudoprobe) {
-          LLVM_DEBUG(dbgs() << "Skipping pseudoprobe intrinsic.\n");
           ++CurInst;
           continue;
         } else {
@@ -473,13 +426,9 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
             InstResult = getVal(Stripped);
           }
           if (InstResult) {
-            LLVM_DEBUG(dbgs()
-                       << "Stripped pointer casts for alias analysis for "
-                          "intrinsic call.\n");
             StrippedPointerCastsForAliasAnalysis = true;
             InstResult = ConstantExpr::getBitCast(InstResult, II->getType());
           } else {
-            LLVM_DEBUG(dbgs() << "Unknown intrinsic. Cannot evaluate.\n");
             return false;
           }
         }
@@ -490,7 +439,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         SmallVector<Constant *, 8> Formals;
         Function *Callee = getCalleeWithFormalArgs(CB, Formals);
         if (!Callee || Callee->isInterposable()) {
-          LLVM_DEBUG(dbgs() << "Can not resolve function pointer.\n");
           return false; // Cannot resolve.
         }
 
@@ -498,16 +446,11 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
           // If this is a function we can constant fold, do it.
           if (Constant *C = ConstantFoldCall(&CB, Callee, Formals, TLI)) {
             InstResult = C;
-            LLVM_DEBUG(dbgs() << "Constant folded function call. Result: "
-                              << *InstResult << "\n");
           } else {
-            LLVM_DEBUG(dbgs() << "Can not constant fold function call.\n");
             return false;
           }
         } else {
           if (Callee->getFunctionType()->isVarArg()) {
-            LLVM_DEBUG(dbgs()
-                       << "Can not constant fold vararg function call.\n");
             return false;
           }
 
@@ -515,23 +458,13 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
           // Execute the call, if successful, use the return value.
           ValueStack.emplace_back();
           if (!EvaluateFunction(Callee, RetVal, Formals)) {
-            LLVM_DEBUG(dbgs() << "Failed to evaluate function.\n");
             return false;
           }
           ValueStack.pop_back();
           InstResult = RetVal;
-          if (InstResult) {
-            LLVM_DEBUG(dbgs() << "Successfully evaluated function. Result: "
-                              << *InstResult << "\n\n");
-          } else {
-            LLVM_DEBUG(dbgs()
-                       << "Successfully evaluated function. Result: 0\n\n");
-          }
         }
       }
     } else if (CurInst->isTerminator()) {
-      LLVM_DEBUG(dbgs() << "Found a terminator instruction.\n");
-
       if (UncondBrInst *BI = dyn_cast<UncondBrInst>(CurInst)) {
         NextBB = BI->getSuccessor(0);
       } else if (CondBrInst *BI = dyn_cast<CondBrInst>(CurInst)) {
@@ -554,12 +487,10 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         NextBB = nullptr;
       } else {
         // invoke, unwind, resume, unreachable.
-        LLVM_DEBUG(dbgs() << "Can not handle terminator.");
         return false;  // Cannot handle this terminator.
       }
 
       // We succeeded at evaluating this block!
-      LLVM_DEBUG(dbgs() << "Successfully evaluated block.\n");
       return true;
     } else {
       SmallVector<Constant *> Ops;
@@ -567,11 +498,8 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         Ops.push_back(getVal(Op));
       InstResult = ConstantFoldInstOperands(&*CurInst, Ops, DL, TLI);
       if (!InstResult) {
-        LLVM_DEBUG(dbgs() << "Cannot fold instruction: " << *CurInst << "\n");
         return false;
       }
-      LLVM_DEBUG(dbgs() << "Folded instruction " << *CurInst << " to "
-                        << *InstResult << "\n");
     }
 
     if (!CurInst->use_empty()) {
@@ -582,7 +510,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
     // If we just processed an invoke, we finished evaluating the block.
     if (InvokeInst *II = dyn_cast<InvokeInst>(CurInst)) {
       NextBB = II->getNormalDest();
-      LLVM_DEBUG(dbgs() << "Found an invoke instruction. Finished Block.\n\n");
       return true;
     }
 
@@ -621,7 +548,6 @@ bool Evaluator::EvaluateFunction(Function *F, Constant *&RetVal,
 
   while (true) {
     BasicBlock *NextBB = nullptr; // Initialized to avoid compiler warnings.
-    LLVM_DEBUG(dbgs() << "Trying to evaluate BB: " << *CurBB << "\n");
 
     bool StrippedPointerCastsForAliasAnalysis = false;
 

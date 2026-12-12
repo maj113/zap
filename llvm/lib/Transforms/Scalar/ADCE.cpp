@@ -21,7 +21,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -44,7 +43,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
@@ -52,11 +50,6 @@
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "adce"
-
-STATISTIC(NumRemoved, "Number of instructions removed");
-STATISTIC(NumBranchesRemoved, "Number of branch instructions removed");
 
 namespace {
 
@@ -209,8 +202,6 @@ void AggressiveDeadCodeElimination::initialize() {
     auto *BB = PDTChild->getBlock();
     // Real function return
     if (isa<ReturnInst>(BB->back())) {
-      LLVM_DEBUG(dbgs() << "post-dom root child is a return: " << BB->getName()
-                        << '\n';);
       continue;
     }
 
@@ -268,7 +259,6 @@ void AggressiveDeadCodeElimination::markLiveInstructions() {
     // where we need to mark the inputs as live.
     while (!Worklist.empty()) {
       Instruction *LiveInst = Worklist.pop_back_val();
-      LLVM_DEBUG(dbgs() << "work live: "; LiveInst->dump(););
 
       for (Use &OI : LiveInst->operands())
         if (Instruction *Inst = dyn_cast<Instruction>(OI))
@@ -290,7 +280,6 @@ void AggressiveDeadCodeElimination::markLive(Instruction *I) {
   if (!Inserted)
     return;
 
-  LLVM_DEBUG(dbgs() << "mark live: "; I->dump());
   Worklist.push_back(I);
 
   // Collect the live debug info scopes attached to this instruction.
@@ -314,7 +303,6 @@ void AggressiveDeadCodeElimination::markLive(BasicBlock *BB) {
   auto &BBInfo = BlockInfo[BB->getNumber()];
   if (BBInfo.Live)
     return;
-  LLVM_DEBUG(dbgs() << "mark block live: " << BB->getName() << '\n');
   BBInfo.Live = true;
   if (!BBInfo.CFLive) {
     BBInfo.CFLive = true;
@@ -375,15 +363,6 @@ void AggressiveDeadCodeElimination::markLiveBranchesFromControlDependences() {
   if (BlocksWithDeadTerminators.empty())
     return;
 
-  LLVM_DEBUG({
-    dbgs() << "new live blocks:\n";
-    for (auto *BB : NewLiveBlocks)
-      dbgs() << "\t" << BB->getName() << '\n';
-    dbgs() << "dead terminator blocks:\n";
-    for (auto *BB : BlocksWithDeadTerminators)
-      dbgs() << "\t" << BB->getName() << '\n';
-  });
-
   // The dominance frontier of a live block X in the reverse
   // control graph is the set of blocks upon which X is control
   // dependent. The following sequence computes the set of blocks
@@ -401,7 +380,6 @@ void AggressiveDeadCodeElimination::markLiveBranchesFromControlDependences() {
 
   // Dead terminators which control live blocks are now marked live.
   for (auto *BB : IDFBlocks) {
-    LLVM_DEBUG(dbgs() << "live control in: " << BB->getName() << '\n');
     markLive(BB->getTerminator());
   }
 }
@@ -452,7 +430,6 @@ ADCEChanged AggressiveDeadCodeElimination::removeDeadInstructions() {
     I->dropAllReferences();
 
   for (Instruction *&I : Worklist) {
-    ++NumRemoved;
     I->eraseFromParent();
   }
 
@@ -463,13 +440,6 @@ ADCEChanged AggressiveDeadCodeElimination::removeDeadInstructions() {
 
 // A dead region is the set of dead blocks with a common live post-dominator.
 bool AggressiveDeadCodeElimination::updateDeadRegions() {
-  LLVM_DEBUG({
-    dbgs() << "final dead terminator blocks: " << '\n';
-    for (auto *BB : BlocksWithDeadTerminators)
-      dbgs() << '\t' << BB->getName()
-             << (getBlockInfo(BB).Live ? " LIVE\n" : "\n");
-  });
-
   // Don't compute the post ordering unless we needed it.
   bool HavePostOrder = false;
   bool Changed = false;
@@ -518,14 +488,10 @@ bool AggressiveDeadCodeElimination::updateDeadRegions() {
       // It might have happened that the same successor appeared multiple times
       // and the CFG edge wasn't really removed.
       if (Succ != PreferredSucc) {
-        LLVM_DEBUG(dbgs() << "ADCE: (Post)DomTree edge enqueued for deletion"
-                          << BB->getName() << " -> " << Succ->getName()
-                          << "\n");
         DeletedEdges.push_back({DominatorTree::Delete, BB, Succ});
       }
     }
 
-    NumBranchesRemoved += 1;
     Changed = true;
   }
 
@@ -568,8 +534,6 @@ void AggressiveDeadCodeElimination::makeUnconditional(BasicBlock *BB,
     LiveInst.insert(PredTerm);
     return;
   }
-  LLVM_DEBUG(dbgs() << "making unconditional " << BB->getName() << '\n');
-  NumBranchesRemoved += 1;
   IRBuilder<> Builder(PredTerm);
   auto *NewTerm = Builder.CreateBr(Target);
   LiveInst.insert(NewTerm);

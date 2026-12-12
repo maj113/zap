@@ -16,7 +16,6 @@
 
 #include "InstrumentationOptions.h"
 #include "llvm/ADT/ArrayRef.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -38,7 +37,6 @@
 #define INSTR_PROF_VALUE_PROF_MEMOP_API
 #include "llvm/ProfileData/InstrProfData.inc"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Transforms/Instrumentation/PGOInstrumentation.h"
@@ -50,9 +48,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "pgo-memop-opt"
-
-STATISTIC(NumOfPGOMemOPOpt, "Number of memop intrinsics optimized.");
-STATISTIC(NumOfPGOMemOPAnnotate, "Number of memop intrinsics annotated.");
 
 namespace llvm {
 
@@ -138,12 +133,8 @@ public:
     visit(Func);
 
     for (auto &MO : WorkList) {
-      ++NumOfPGOMemOPAnnotate;
       if (perform(MO)) {
         Changed = true;
-        ++NumOfPGOMemOPOpt;
-        LLVM_DEBUG(dbgs() << "MemOP call: " << MO.getFuncName()
-                          << "is Transformed.\n");
       }
     }
   }
@@ -220,12 +211,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
     ActualCount = *BBEdgeCount;
   }
 
-  LLVM_DEBUG(dbgs() << "Read one memory intrinsic profile with count "
-                    << ActualCount << "\n");
-  LLVM_DEBUG(
-      for (auto &VD
-           : VDs) { dbgs() << "  (" << VD.Value << "," << VD.Count << ")\n"; });
-
   if (ActualCount < Opts.pgo_memop_count_threshold)
     return false;
   // Skip if the total value profiled count is 0, in which case we can't
@@ -234,9 +219,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
     return false;
 
   TotalCount = ActualCount;
-  if (Opts.pgo_memop_scale_count)
-    LLVM_DEBUG(dbgs() << "Scale counts: numerator = " << ActualCount
-                      << " denominator = " << SavedTotalCount << "\n");
 
   // Keeping track of the count of the default case:
   uint64_t RemainCount = TotalCount;
@@ -294,10 +276,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
 
   uint64_t SumForOpt = TotalCount - RemainCount;
 
-  LLVM_DEBUG(dbgs() << "Optimize one memory intrinsic call to " << Version
-                    << " Versions (covering " << SumForOpt << " out of "
-                    << TotalCount << ")\n");
-
   // mem_op(..., size)
   // ==>
   // switch (size) {
@@ -315,8 +293,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
   // merge_bb:
 
   BasicBlock *BB = MO.I->getParent();
-  LLVM_DEBUG(dbgs() << "\n\n== Basic Block Before ==\n");
-  LLVM_DEBUG(dbgs() << *BB << "\n");
   auto OrigBBFreq = BFI.getBlockFreq(BB);
 
   BasicBlock *DefaultBB = SplitBlock(BB, MO.I, DT);
@@ -353,8 +329,6 @@ bool MemOPSizeOpt::perform(MemOp MO) {
                       IPVK_MemOPSize, VDs.size());
   }
 
-  LLVM_DEBUG(dbgs() << "\n\n== Basic Block After==\n");
-
   std::vector<DominatorTree::UpdateType> Updates;
   if (DT)
     Updates.reserve(2 * SizeIds.size());
@@ -378,17 +352,12 @@ bool MemOPSizeOpt::perform(MemOp MO) {
       Updates.push_back({DominatorTree::Insert, CaseBB, MergeBB});
       Updates.push_back({DominatorTree::Insert, BB, CaseBB});
     }
-    LLVM_DEBUG(dbgs() << *CaseBB << "\n");
   }
   DTU.applyUpdates(Updates);
   Updates.clear();
 
   if (MaxCount)
     setProfMetadata(SI, CaseCounts, MaxCount);
-
-  LLVM_DEBUG(dbgs() << *BB << "\n");
-  LLVM_DEBUG(dbgs() << *DefaultBB << "\n");
-  LLVM_DEBUG(dbgs() << *MergeBB << "\n");
 
   ORE.emit([&]() {
     using namespace ore;

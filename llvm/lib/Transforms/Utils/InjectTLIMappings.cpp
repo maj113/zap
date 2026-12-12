@@ -13,7 +13,6 @@
 
 #include "llvm/Transforms/Utils/InjectTLIMappings.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DemandedBits.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -25,16 +24,6 @@
 #include "llvm/Transforms/Utils/ModuleUtils.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "inject-tli-mappings"
-
-STATISTIC(NumCallInjected,
-          "Number of calls in which the mappings have been injected.");
-
-STATISTIC(NumVFDeclAdded,
-          "Number of function declarations that have been added.");
-STATISTIC(NumCompUsedAdded,
-          "Number of `@llvm.compiler.used` operands that have been added.");
 
 /// A helper function that adds the vector variant declaration for vectorizing
 /// the CallInst \p CI with a vectorization factor of \p VF lanes. For each
@@ -70,18 +59,12 @@ static void addVariantDeclaration(CallInst &CI, const ElementCount &VF,
 
   if (auto CC = VD->getCallingConv())
     VecFunc->setCallingConv(*CC);
-  ++NumVFDeclAdded;
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE << ": Added to the module: `" << VFName
-                    << "` of type " << *VectorFTy << "\n");
 
   // Make function declaration (without a body) "sticky" in the IR by
   // listing it in the @llvm.compiler.used intrinsic.
   assert(!VecFunc->size() && "VFABI attribute requires `@llvm.compiler.used` "
                              "only on declarations.");
   appendToCompilerUsed(*M, {VecFunc});
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE << ": Adding `" << VFName
-                    << "` to `@llvm.compiler.used`.\n");
-  ++NumCompUsedAdded;
 }
 
 static void addMappingsFromTLI(const TargetLibraryInfo &TLI, CallInst &CI) {
@@ -114,7 +97,6 @@ static void addMappingsFromTLI(const TargetLibraryInfo &TLI, CallInst &CI) {
       std::string MangledName = VD->getVectorFunctionABIVariantString();
       if (!OriginalSetOfMappings.count(MangledName)) {
         Mappings.push_back(MangledName);
-        ++NumCallInjected;
       }
       Function *VariantF = M->getFunction(VD->getVectorFnName());
       if (!VariantF)

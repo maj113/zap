@@ -48,19 +48,6 @@ defm : BoolField<"icp-allow-hot-only", "true",
 // transformation -- invoke instructions will be ignored.
 defm : BoolField<"icp-call-only", "false",
   "Run indirect-call promotion for call instructions only">;
-// If -icp-csskip is non zero, the first -icp-csskip callsites will be skipped.
-// For debug use only.
-defm : ValueField<"icp-csskip", "unsigned", "0",
-  "Skip Callsite up to this number for this compilation">;
-// Set the cutoff value for the promotion. If the value is other than 0, we stop
-// the transformation once the total number of promotions equals the cutoff
-// value. For debug use only.
-defm : ValueField<"icp-cutoff", "unsigned", "0",
-  "Max number of promotions for this compilation">;
-// Dump the function level IR if the transformation happened in this function.
-// For debug use only.
-defm : BoolField<"icp-dumpafter", "false",
-  "Dump IR after transformation happens">;
 defm : ListField<"icp-ignored-base-types", "StringRef",
   "A list of mangled vtable type info names. Classes specified by the type info names and their derived ones will not be vtable-ICP'ed. Useful when the profiled types and actual types in the optimized binary could be different due to profiling limitations. Type info names are those string literals used in LLVM type metadata">;
 // If the option is set to true, only invoke instructions will be considered for

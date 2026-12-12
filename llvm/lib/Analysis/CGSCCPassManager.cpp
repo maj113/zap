@@ -14,7 +14,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/LazyCallGraph.h"
 #include "llvm/IR/Constant.h"
@@ -25,17 +24,12 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <optional>
 
-#define DEBUG_TYPE "cgscc"
-
 using namespace llvm;
-
-STATISTIC(LargestCGSCC, "Number of functions in the largest SCC");
 
 // Explicit template instantiations and specialization definitions for core
 // template typedefs.
@@ -84,8 +78,6 @@ PassManager<LazyCallGraph::SCC, CGSCCAnalysisManager, LazyCallGraph &,
     if (!PI.runBeforePass(*Pass, *C))
       continue;
 
-    LargestCGSCC.updateMax(C->size());
-
     PreservedAnalyses PassPA = Pass->run(*C, AM, G, UR);
 
     // Update the SCC if necessary.
@@ -105,7 +97,6 @@ PassManager<LazyCallGraph::SCC, CGSCCAnalysisManager, LazyCallGraph &,
     // current SCC may simply need to be skipped if invalid.
     if (UR.InvalidatedSCCs.count(C)) {
       PI.runAfterPassInvalidated<LazyCallGraph::SCC>(*Pass, PassPA);
-      LLVM_DEBUG(dbgs() << "Skipping invalidated root or island SCC!\n");
       break;
     }
 
@@ -197,9 +188,6 @@ ModuleToPostOrderCGSCCPassAdaptor::run(Module &M, ModuleAnalysisManager &AM) {
       assert(CWorklist.empty() &&
              "Should always start with an empty SCC worklist");
 
-      LLVM_DEBUG(dbgs() << "Running an SCC pass across the RefSCC: " << *RC
-                        << "\n");
-
       // The top of the worklist may *also* be the same SCC we just ran over
       // (and invalidated for). Keep track of that last SCC we processed due
       // to SCC update to avoid redundant processing when an SCC is both just
@@ -218,11 +206,9 @@ ModuleToPostOrderCGSCCPassAdaptor::run(Module &M, ModuleAnalysisManager &AM) {
         // other RefSCCs should be queued above, so we just need to skip both
         // scenarios here.
         if (InvalidSCCSet.count(C)) {
-          LLVM_DEBUG(dbgs() << "Skipping an invalid SCC...\n");
           continue;
         }
         if (LastUpdatedC == C) {
-          LLVM_DEBUG(dbgs() << "Skipping redundant run on SCC: " << *C << "\n");
           continue;
         }
         // We used to also check if the current SCC is part of the current
@@ -296,7 +282,6 @@ ModuleToPostOrderCGSCCPassAdaptor::run(Module &M, ModuleAnalysisManager &AM) {
           // the current SCC may simply need to be skipped if invalid.
           if (UR.InvalidatedSCCs.count(C)) {
             PI.runAfterPassInvalidated<LazyCallGraph::SCC>(*Pass, PassPA);
-            LLVM_DEBUG(dbgs() << "Skipping invalidated root or island SCC!\n");
             break;
           }
 
@@ -322,11 +307,6 @@ ModuleToPostOrderCGSCCPassAdaptor::run(Module &M, ModuleAnalysisManager &AM) {
           // apart, at most converging on a DAG of single nodes.
           // FIXME: If we ever start having RefSCC passes, we'll want to
           // iterate there too.
-          if (UR.UpdatedC)
-            LLVM_DEBUG(dbgs()
-                       << "Re-running SCC passes after a refinement of the "
-                          "current SCC: "
-                       << *UR.UpdatedC << "\n");
 
           // Note that both `C` and `RC` may at this point refer to deleted,
           // invalid SCC and RefSCCs respectively. But we will short circuit
@@ -419,7 +399,6 @@ PreservedAnalyses DevirtSCCRepeatedPass::run(LazyCallGraph::SCC &InitialC,
     // current SCC may simply need to be skipped if invalid.
     if (UR.InvalidatedSCCs.count(C)) {
       PI.runAfterPassInvalidated<LazyCallGraph::SCC>(*Pass, PassPA);
-      LLVM_DEBUG(dbgs() << "Skipping invalidated root or island SCC!\n");
       break;
     }
 
@@ -441,7 +420,6 @@ PreservedAnalyses DevirtSCCRepeatedPass::run(LazyCallGraph::SCC &InitialC,
       if (P.second) {
         if (CallBase *CB = dyn_cast<CallBase>(P.second)) {
           if (CB->getCalledFunction()) {
-            LLVM_DEBUG(dbgs() << "Found devirtualized call: " << *CB << "\n");
             return true;
           }
         }
@@ -485,16 +463,8 @@ PreservedAnalyses DevirtSCCRepeatedPass::run(LazyCallGraph::SCC &InitialC,
       if (getAnalysisOptions(C->begin()->getFunction())
               .abort_on_max_devirt_iterations_reached)
         report_fatal_error("Max devirtualization iterations reached");
-      LLVM_DEBUG(
-          dbgs() << "Found another devirtualization after hitting the max "
-                    "number of repetitions ("
-                 << MaxIterations << ") on SCC: " << *C << "\n");
       break;
     }
-
-    LLVM_DEBUG(
-        dbgs() << "Repeating an SCC pass after finding a devirtualization in: "
-               << *C << "\n");
 
     // Move over the new call counts in preparation for iterating.
     CallCounts = std::move(NewCallCounts);
@@ -520,8 +490,6 @@ PreservedAnalyses CGSCCToFunctionPassAdaptor::run(LazyCallGraph::SCC &C,
   // edges. If this happens, the current SCC can shift, so keep track of
   // a pointer we can overwrite.
   LazyCallGraph::SCC *CurrentC = &C;
-
-  LLVM_DEBUG(dbgs() << "Running function passes across an SCC: " << C << "\n");
 
   PreservedAnalyses PA = PreservedAnalyses::all();
   for (LazyCallGraph::Node *N : Nodes) {
@@ -822,8 +790,6 @@ incorporateNewSCCRange(const SCCRangeT &NewSCCRange, LazyCallGraph &G,
 
   // Add the current SCC to the worklist as its shape has changed.
   UR.CWorklist.insert(C);
-  LLVM_DEBUG(dbgs() << "Enqueuing the existing SCC in the worklist:" << *C
-                    << "\n");
 
   SCC *OldC = C;
 
@@ -860,7 +826,6 @@ incorporateNewSCCRange(const SCCRangeT &NewSCCRange, LazyCallGraph &G,
     assert(C != &NewC && "No need to re-visit the current SCC!");
     assert(OldC != &NewC && "Already handled the original SCC!");
     UR.CWorklist.insert(&NewC);
-    LLVM_DEBUG(dbgs() << "Enqueuing a newly formed SCC:" << NewC << "\n");
 
     // Ensure new SCCs' function analyses are updated.
     if (FAM)
@@ -1027,8 +992,6 @@ static LazyCallGraph::SCC &updateCGAndAnalysisManagerForPass(
     if (&TargetRC == RC)
       return false;
 
-    LLVM_DEBUG(dbgs() << "Deleting outgoing edge from '" << N << "' to '"
-                      << *TargetN << "'\n");
     RC->removeOutgoingEdge(N, *TargetN);
     return true;
   });
@@ -1048,8 +1011,6 @@ static LazyCallGraph::SCC &updateCGAndAnalysisManagerForPass(
              "Cannot potentially form RefSCC cycles here!");
 #endif
       RC->switchOutgoingEdgeToRef(N, *RefTarget);
-      LLVM_DEBUG(dbgs() << "Switch outgoing call edge to a ref edge from '" << N
-                        << "' to '" << *RefTarget << "'\n");
       continue;
     }
 
@@ -1083,12 +1044,8 @@ static LazyCallGraph::SCC &updateCGAndAnalysisManagerForPass(
              "Cannot potentially form RefSCC cycles here!");
 #endif
       RC->switchOutgoingEdgeToCall(N, *CallTarget);
-      LLVM_DEBUG(dbgs() << "Switch outgoing ref edge to a call edge from '" << N
-                        << "' to '" << *CallTarget << "'\n");
       continue;
     }
-    LLVM_DEBUG(dbgs() << "Switch an internal ref edge to a call edge from '"
-                      << N << "' to '" << *CallTarget << "'\n");
 
     // Otherwise we are switching an internal ref edge to a call edge. This
     // may merge away some SCCs, and we add those to the UpdateResult. We also
@@ -1151,14 +1108,10 @@ static LazyCallGraph::SCC &updateCGAndAnalysisManagerForPass(
       // post-order sequence, and may end up observing more precise context to
       // optimize the current SCC.
       UR.CWorklist.insert(C);
-      LLVM_DEBUG(dbgs() << "Enqueuing the existing SCC in the worklist: " << *C
-                        << "\n");
       // Enqueue in reverse order as we pop off the back of the worklist.
       for (SCC &MovedC : llvm::reverse(make_range(RC->begin() + InitialSCCIndex,
                                                   RC->begin() + NewSCCIndex))) {
         UR.CWorklist.insert(&MovedC);
-        LLVM_DEBUG(dbgs() << "Enqueuing a newly earlier in post-order SCC: "
-                          << MovedC << "\n");
       }
     }
   }

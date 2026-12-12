@@ -20,8 +20,6 @@
 #include "llvm/Support/Casting.h"
 #include <cassert>
 
-#define DEBUG_TYPE "scev-division"
-
 namespace llvm {
 class Type;
 } // namespace llvm

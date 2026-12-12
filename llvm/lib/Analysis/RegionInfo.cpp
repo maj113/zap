@@ -9,7 +9,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Analysis/RegionInfo.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DominanceFrontier.h"
 #include "llvm/Analysis/RegionInfoImpl.h"
 #include "llvm/Config/llvm-config.h"
@@ -19,8 +18,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "region"
-
 namespace llvm {
 
 template class LLVM_EXPORT_TEMPLATE RegionBase<RegionTraits<Function>>;
@@ -28,9 +25,6 @@ template class LLVM_EXPORT_TEMPLATE RegionNodeBase<RegionTraits<Function>>;
 template class LLVM_EXPORT_TEMPLATE RegionInfoBase<RegionTraits<Function>>;
 
 } // end namespace llvm
-
-STATISTIC(numRegions,       "The # of regions");
-STATISTIC(numSimpleRegions, "The # of simple regions");
 
 // Always verify if expensive checking is enabled.
 
@@ -50,18 +44,6 @@ static cl::opt<Region::PrintStyle, true> printStyleX("print-region-style",
                "print regions in detail with block_iterator"),
     clEnumValN(Region::PrintRN, "rn",
                "print regions in detail with element_iterator")));
-
-//===----------------------------------------------------------------------===//
-// RegionTraits<Function> implementation
-//
-
-void RegionTraits<Function>::updateStatistics(Region *R) {
-  ++numRegions;
-
-  // TODO: Slow. Should only be enabled if -stats is used.
-  if (R->isSimple())
-    ++numSimpleRegions;
-}
 
 //===----------------------------------------------------------------------===//
 // Region implementation
@@ -101,7 +83,6 @@ void RegionInfo::recalculate(Function &F, DominatorTree *DT_,
 
   TopLevelRegion = new Region(&F.getEntryBlock(), nullptr,
                               this, DT, nullptr);
-  RegionTraits<Function>::updateStatistics(TopLevelRegion);
   calculate(F);
 }
 

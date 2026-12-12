@@ -18,10 +18,8 @@
 #include "llvm/Analysis/MemorySSA.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
-#include "llvm/Support/Debug.h"
 #include <algorithm>
 
-#define DEBUG_TYPE "memoryssa"
 using namespace llvm;
 
 // This is the marker algorithm from "Simple and Efficient Construction of
@@ -1069,14 +1067,6 @@ void MemorySSAUpdater::applyInsertUpdates(ArrayRef<CFGUpdate> Updates,
 
     if (PrevBlockSet.empty()) {
       assert(pred_size(BB) == AddedBlockSet.size() && "Duplicate edges added.");
-      LLVM_DEBUG(
-          dbgs()
-          << "Adding a predecessor to a block with no predecessors. "
-             "This must be an edge added to a new, likely cloned, block. "
-             "Its memory accesses must be already correct, assuming completed "
-             "via the updateExitBlocksForClonedLoop API. "
-             "Assert a single such edge is added so no phi addition or "
-             "additional processing is required.\n");
       assert(AddedBlockSet.size() == 1 &&
              "Can only handle adding one predecessor to a new block.");
       // Need to remove new blocks from PredMap. Remove below to not invalidate

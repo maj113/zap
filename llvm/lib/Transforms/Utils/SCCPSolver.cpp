@@ -29,7 +29,6 @@
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -39,8 +38,6 @@
 
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "sccp"
 
 // The maximum number of range extensions allowed for operations requiring
 // widening.
@@ -84,8 +81,6 @@ bool SCCPSolver::tryToReplaceWithConstant(Value *V) {
     if (F)
       addToMustPreserveReturnsInFunctions(F);
 
-    LLVM_DEBUG(dbgs() << "  Can\'t treat the result of call " << *CB
-                      << " as a constant\n");
     return false;
   }
 
@@ -98,16 +93,11 @@ bool SCCPSolver::tryToReplaceWithConstant(Value *V) {
       const DataLayout &DL = getDataLayout();
       bool Changed = V->replaceUsesWithIf(Const, [&](Use &U) {
         bool CanReplace = canReplacePointersInUseIfEqual(U, Const, DL);
-        if (CanReplace)
-          LLVM_DEBUG(dbgs() << "  Constant pointer: " << *Const << " = " << *V
-                            << '\n');
         return CanReplace;
       });
       return Changed;
     }
   }
-
-  LLVM_DEBUG(dbgs() << "  Constant: " << *Const << " = " << *V << '\n');
 
   // Replaces all of the uses of a variable with uses of the constant.
   V->replaceAllUsesWith(Const);
@@ -393,9 +383,7 @@ static Value *simplifyInstruction(SCCPSolver &Solver,
 }
 
 bool SCCPSolver::simplifyInstsInBlock(BasicBlock &BB,
-                                      SmallPtrSetImpl<Value *> &InsertedValues,
-                                      Statistic &InstRemovedStat,
-                                      Statistic &InstReplacedStat) {
+                                      SmallPtrSetImpl<Value *> &InsertedValues) {
   bool MadeChanges = false;
   for (Instruction &Inst : make_early_inc_range(BB)) {
     if (Inst.getType()->isVoidTy())
@@ -407,18 +395,15 @@ bool SCCPSolver::simplifyInstsInBlock(BasicBlock &BB,
           propagateImplicitRefFromCall(CB);
 
         Inst.eraseFromParent();
-        ++InstRemovedStat;
       }
       MadeChanges = true;
     } else if (replaceSignedInst(*this, InsertedValues, Inst)) {
       MadeChanges = true;
-      ++InstReplacedStat;
     } else if (refineInstruction(*this, InsertedValues, Inst)) {
       MadeChanges = true;
     } else if (auto *V = simplifyInstruction(*this, InsertedValues, Inst)) {
       Inst.replaceAllUsesWith(V);
       Inst.eraseFromParent();
-      ++InstRemovedStat;
       MadeChanges = true;
     }
   }
@@ -790,8 +775,6 @@ private:
       }
 
       if (V) {
-        LLVM_DEBUG(dbgs() << "Invalidated lattice for " << *V << "\n");
-
         for (User *U : V->users())
           if (auto *UI = dyn_cast<Instruction>(U))
             ToInvalidate.push_back(UI);
@@ -1098,7 +1081,6 @@ public:
 bool SCCPInstVisitor::markBlockExecutable(BasicBlock *BB) {
   if (!BBExecutable.insert(BB).second)
     return false;
-  LLVM_DEBUG(dbgs() << "Marking Block Executable: " << BB->getName() << '\n');
   BBWorkList.push_back(BB); // Add the block to the work list!
   return true;
 }
@@ -1136,7 +1118,6 @@ void SCCPInstVisitor::pushUsersToWorkList(Value *V) {
 
 void SCCPInstVisitor::pushUsersToWorkListMsg(ValueLatticeElement &IV,
                                              Value *V) {
-  LLVM_DEBUG(dbgs() << "updated " << IV << ": " << *V << '\n');
   pushUsersToWorkList(V);
 }
 
@@ -1144,7 +1125,6 @@ bool SCCPInstVisitor::markConstant(ValueLatticeElement &IV, Value *V,
                                    Constant *C, bool MayIncludeUndef) {
   if (!IV.markConstant(C, MayIncludeUndef))
     return false;
-  LLVM_DEBUG(dbgs() << "markConstant: " << *C << ": " << *V << '\n');
   pushUsersToWorkList(V);
   return true;
 }
@@ -1153,7 +1133,6 @@ bool SCCPInstVisitor::markNotConstant(ValueLatticeElement &IV, Value *V,
                                       Constant *C) {
   if (!IV.markNotConstant(C))
     return false;
-  LLVM_DEBUG(dbgs() << "markNotConstant: " << *C << ": " << *V << '\n');
   pushUsersToWorkList(V);
   return true;
 }
@@ -1162,7 +1141,6 @@ bool SCCPInstVisitor::markConstantRange(ValueLatticeElement &IV, Value *V,
                                         const ConstantRange &CR) {
   if (!IV.markConstantRange(CR))
     return false;
-  LLVM_DEBUG(dbgs() << "markConstantRange: " << CR << ": " << *V << '\n');
   pushUsersToWorkList(V);
   return true;
 }
@@ -1171,10 +1149,6 @@ bool SCCPInstVisitor::markOverdefined(ValueLatticeElement &IV, Value *V) {
   if (!IV.markOverdefined())
     return false;
 
-  LLVM_DEBUG(dbgs() << "markOverdefined: ";
-             if (auto *F = dyn_cast<Function>(V)) dbgs()
-             << "Function '" << F->getName() << "'\n";
-             else dbgs() << *V << '\n');
   // Only instructions go on the work list
   pushUsersToWorkList(V);
   return true;
@@ -1243,9 +1217,6 @@ void SCCPInstVisitor::setLatticeValueForSpecializationArguments(Function *F,
   Function::arg_iterator OldArg = Args[0].Formal->getParent()->arg_begin();
   for (auto End = F->arg_end(); NewArg != End; ++NewArg, ++OldArg) {
 
-    LLVM_DEBUG(dbgs() << "SCCP: Marking argument "
-                      << NewArg->getNameOrAsOperand() << "\n");
-
     // Mark the argument constants in the new function
     // or copy the lattice state over from the old function.
     if (Iter != Args.end() && Iter->Formal == &*OldArg) {
@@ -1275,7 +1246,6 @@ void SCCPInstVisitor::setLatticeValueForSpecializationArguments(Function *F,
 void SCCPInstVisitor::visitInstruction(Instruction &I) {
   // All the instructions we don't do any special handling for just
   // go to overdefined.
-  LLVM_DEBUG(dbgs() << "SCCP: Don't know how to handle: " << I << '\n');
   markOverdefined(&I);
 }
 
@@ -1284,8 +1254,6 @@ bool SCCPInstVisitor::mergeInValue(ValueLatticeElement &IV, Value *V,
                                    ValueLatticeElement::MergeOptions Opts) {
   if (IV.mergeIn(MergeWithV, Opts)) {
     pushUsersToWorkList(V);
-    LLVM_DEBUG(dbgs() << "Merged " << MergeWithV << " into " << *V << " : "
-                      << IV << "\n");
     return true;
   }
   return false;
@@ -1299,8 +1267,6 @@ bool SCCPInstVisitor::markEdgeExecutable(BasicBlock *Source, BasicBlock *Dest) {
     // If the destination is already executable, we just made an *edge*
     // feasible that wasn't before.  Revisit the PHI nodes in the block
     // because they have potentially new operands.
-    LLVM_DEBUG(dbgs() << "Marking Edge Executable: " << Source->getName()
-                      << " -> " << Dest->getName() << '\n');
 
     for (PHINode &PN : Dest->phis())
       pushToWorkList(&PN);
@@ -1407,7 +1373,6 @@ void SCCPInstVisitor::getFeasibleSuccessors(Instruction &TI,
     return;
   }
 
-  LLVM_DEBUG(dbgs() << "Unknown terminator instruction: " << TI << '\n');
   llvm_unreachable("SCCP: Don't know how to handle this terminator!");
 }
 
@@ -2255,8 +2220,6 @@ void SCCPInstVisitor::solve() {
       Instruction *I = InstWorkList.pop_back_val();
       Invalidated.erase(I);
 
-      LLVM_DEBUG(dbgs() << "\nPopped off I-WL: " << *I << '\n');
-
       visit(I);
     }
 
@@ -2265,7 +2228,6 @@ void SCCPInstVisitor::solve() {
       BasicBlock *BB = BBWorkList.pop_back_val();
       BBVisited.insert(BB);
 
-      LLVM_DEBUG(dbgs() << "\nPopped off BBWL: " << *BB << '\n');
       for (Instruction &I : *BB) {
         CurI = &I;
         visit(I);
@@ -2352,9 +2314,6 @@ bool SCCPInstVisitor::resolvedUndefsIn(Function &F) {
     for (Instruction &I : BB)
       MadeChange |= resolvedUndef(I);
   }
-
-  LLVM_DEBUG(if (MadeChange) dbgs()
-             << "\nResolved undefs in " << F.getName() << '\n');
 
   return MadeChange;
 }

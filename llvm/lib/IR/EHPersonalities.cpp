@@ -13,7 +13,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
@@ -142,18 +141,12 @@ DenseMap<BasicBlock *, ColorVector> llvm::colorEHFunclets(Function &F) {
   // Note: Despite not being a funclet in the truest sense, a catchswitch is
   // considered to belong to its own funclet for the purposes of coloring.
 
-  DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                  dbgs() << "\nColoring funclets for " << F.getName() << "\n");
-
   Worklist.push_back({EntryBlock, EntryBlock});
 
   while (!Worklist.empty()) {
     BasicBlock *Visiting;
     BasicBlock *Color;
     std::tie(Visiting, Color) = Worklist.pop_back_val();
-    DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                    dbgs() << "Visiting " << Visiting->getName() << ", "
-                           << Color->getName() << "\n");
     BasicBlock::iterator VisitingHead = Visiting->getFirstNonPHIIt();
     if (VisitingHead->isEHPad()) {
       // Mark this funclet head as a member of itself.
@@ -165,11 +158,6 @@ DenseMap<BasicBlock *, ColorVector> llvm::colorEHFunclets(Function &F) {
       Colors.push_back(Color);
     else
       continue;
-
-    DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                    dbgs() << "  Assigned color \'" << Color->getName()
-                           << "\' to block \'" << Visiting->getName()
-                           << "\'.\n");
 
     BasicBlock *SuccColor = Color;
     Instruction *Terminator = Visiting->getTerminator();

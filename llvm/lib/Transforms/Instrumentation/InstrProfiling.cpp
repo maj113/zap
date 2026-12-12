@@ -67,8 +67,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "instrprof"
-
 namespace llvm {
 // Command line option to enable vtable value profiling. Defined in
 // ProfileData/InstrProf.cpp: -enable-vtable-value-profiling=
@@ -528,8 +526,6 @@ private:
         break;
     }
 
-    LLVM_DEBUG(dbgs() << Promoted << " counters promoted for loop (depth="
-                      << L.getLoopDepth() << ")\n");
     return Promoted != 0;
   }
 
@@ -835,7 +831,6 @@ static void doAtomicCheck(Function *F) {
 
     if (Addr && Addr->stripInBoundsOffsets()->getName().starts_with(
                     getInstrProfCountersVarPrefix())) {
-      LLVM_DEBUG(dbgs() << "Missed candidate: "; I.dump());
       report_fatal_error("Candidate load/store not converted to atomic");
     }
   }

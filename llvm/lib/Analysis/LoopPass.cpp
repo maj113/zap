@@ -27,8 +27,6 @@
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
-#define DEBUG_TYPE "loop-pass-manager"
-
 namespace {
 
 bool shouldPrintLoop(const Loop &L) {
@@ -393,8 +391,6 @@ bool LoopPass::skipLoop(const Loop *L) const {
   // Check for the OptimizeNone attribute.
   if (F->hasOptNone()) {
     // FIXME: Report this to dbgs() only once per function.
-    LLVM_DEBUG(dbgs() << "Skipping pass '" << getPassName() << "' in function "
-                      << F->getName() << "\n");
     // FIXME: Delete loop from pass manager's queue?
     return true;
   }

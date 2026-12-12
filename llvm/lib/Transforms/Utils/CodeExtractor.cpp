@@ -54,7 +54,6 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -66,8 +65,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "code-extractor"
 
 // Provide a command-line option to aggregate function arguments into a struct
 // for functions produced by the code extractor. This is useful when converting
@@ -216,9 +213,6 @@ buildExtractionBlockSet(ArrayRef<BasicBlock *> BBs, DominatorTree *DT,
       llvm_unreachable("Repeated basic blocks in extraction input");
   }
 
-  LLVM_DEBUG(dbgs() << "Region front block: " << Result.front()->getName()
-                    << '\n');
-
   for (auto *BB : Result) {
     if (!isBlockValidForExtraction(*BB, Result, AllowVarArgs, AllowAlloca))
       return {};
@@ -226,7 +220,6 @@ buildExtractionBlockSet(ArrayRef<BasicBlock *> BBs, DominatorTree *DT,
     // Make sure that the first block is not a landing pad.
     if (BB == Result.front()) {
       if (BB->isEHPad()) {
-        LLVM_DEBUG(dbgs() << "The first block cannot be an unwind block\n");
         return {};
       }
       continue;
@@ -236,11 +229,6 @@ buildExtractionBlockSet(ArrayRef<BasicBlock *> BBs, DominatorTree *DT,
     // the subgraph which is being extracted.
     for (auto *PBB : predecessors(BB))
       if (!Result.count(PBB)) {
-        LLVM_DEBUG(dbgs() << "No blocks in this region may have entries from "
-                             "outside the region except for the first block!\n"
-                          << "Problematic source BB: " << BB->getName() << "\n"
-                          << "Problematic destination BB: " << PBB->getName()
-                          << "\n");
         return {};
       }
   }
@@ -535,12 +523,9 @@ void CodeExtractor::findAllocas(const CodeExtractorAnalysisCache &CEAC,
     if (!LMI.LifeStart)
       return false;
     if (LMI.SinkLifeStart) {
-      LLVM_DEBUG(dbgs() << "Sinking lifetime.start: " << *LMI.LifeStart
-                        << "\n");
       SinkCands.insert(LMI.LifeStart);
     }
     if (LMI.HoistLifeEnd) {
-      LLVM_DEBUG(dbgs() << "Hoisting lifetime.end: " << *LMI.LifeEnd << "\n");
       HoistCands.insert(LMI.LifeEnd);
     }
     return true;
@@ -562,7 +547,6 @@ void CodeExtractor::findAllocas(const CodeExtractorAnalysisCache &CEAC,
     LifetimeMarkerInfo MarkerInfo = getLifetimeMarkers(CEAC, AI, ExitBlock);
     bool Moved = moveOrIgnoreLifetimeMarkers(MarkerInfo);
     if (Moved) {
-      LLVM_DEBUG(dbgs() << "Sinking alloca: " << *AI << "\n");
       SinkCands.insert(AI);
       continue;
     }
@@ -794,9 +778,6 @@ void CodeExtractor::splitReturnBlocks() {
 Function *CodeExtractor::constructFunctionDeclaration(
     const ValueSet &inputs, const ValueSet &outputs, BlockFrequency EntryFreq,
     const Twine &Name, ValueSet &StructValues, StructType *&StructTy) {
-  LLVM_DEBUG(dbgs() << "inputs: " << inputs.size() << "\n");
-  LLVM_DEBUG(dbgs() << "outputs: " << outputs.size() << "\n");
-
   Function *oldFunction = Blocks.front()->getParent();
   Module *M = Blocks.front()->getModule();
 
@@ -807,7 +788,6 @@ Function *CodeExtractor::constructFunctionDeclaration(
 
   // Add the types of the input values to the function's argument list
   for (Value *value : inputs) {
-    LLVM_DEBUG(dbgs() << "value used in func: " << *value << "\n");
     if (AggregateArgs && !ExcludeArgsFromAggregate.contains(value)) {
       AggParamTy.push_back(value->getType());
       StructValues.insert(value);
@@ -817,7 +797,6 @@ Function *CodeExtractor::constructFunctionDeclaration(
 
   // Add the types of the output values to the function's argument list.
   for (Value *output : outputs) {
-    LLVM_DEBUG(dbgs() << "instr used in func: " << *output << "\n");
     if (AggregateArgs && !ExcludeArgsFromAggregate.contains(output)) {
       AggParamTy.push_back(output->getType());
       StructValues.insert(output);
@@ -841,12 +820,6 @@ Function *CodeExtractor::constructFunctionDeclaration(
   }
 
   Type *RetTy = FuncRetVal ? FuncRetVal->getType() : getSwitchType();
-  LLVM_DEBUG({
-    dbgs() << "Function type: " << *RetTy << " f(";
-    for (Type *i : ParamTy)
-      dbgs() << *i << ", ";
-    dbgs() << ")\n";
-  });
 
   FunctionType *funcType = FunctionType::get(
       RetTy, ParamTy, AllowVarArgs && oldFunction->isVarArg());
@@ -1493,10 +1466,6 @@ CodeExtractor::extractCodeRegion(const CodeExtractorAnalysisCache &CEAC,
   fixupDebugInfoPostExtraction(*oldFunction, *newFunction, *TheCall, inputs,
                                NewValues);
 
-  LLVM_DEBUG(llvm::dbgs() << "After extractCodeRegion - newFunction:\n");
-  LLVM_DEBUG(newFunction->dump());
-  LLVM_DEBUG(llvm::dbgs() << "After extractCodeRegion - oldFunction:\n");
-  LLVM_DEBUG(oldFunction->dump());
 #ifndef NDEBUG
   if (AC && verifyAssumptionCache(*oldFunction, *newFunction, AC))
     report_fatal_error("Stale Asumption cache for old Function!");

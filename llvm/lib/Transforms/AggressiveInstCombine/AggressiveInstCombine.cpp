@@ -14,7 +14,6 @@
 
 #include "llvm/Transforms/AggressiveInstCombine/AggressiveInstCombine.h"
 #include "AggressiveInstCombineInternal.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
@@ -44,20 +43,6 @@ using namespace llvm;
 using namespace PatternMatch;
 
 #define DEBUG_TYPE "aggressive-instcombine"
-
-STATISTIC(NumAnyOrAllBitsSet, "Number of any/all-bits-set patterns folded");
-STATISTIC(NumGuardedRotates,
-          "Number of guarded rotates transformed into funnel shifts");
-STATISTIC(NumGuardedFunnelShifts,
-          "Number of guarded funnel shifts transformed into funnel shifts");
-STATISTIC(NumPopCountRecognized, "Number of popcount idioms recognized");
-STATISTIC(NumSelectCTTZFolded,
-          "Number of select-based split cttz patterns folded");
-STATISTIC(NumSelectCTLZFolded,
-          "Number of select-based split ctlz patterns folded");
-STATISTIC(NumMemSetsGuarded, "Number of memsets guarded for a zero length");
-STATISTIC(NumTableBasedLowBitsMask,
-          "Number of low-bits mask table loads folded to (1 << i) - 1");
 
 static cl::opt<unsigned> MaxInstrsToScan(
     "aggressive-instcombine-max-scan-instrs", cl::init(64), cl::Hidden,
@@ -129,7 +114,6 @@ static bool foldSelectSplitCTTZ(Instruction &I, Value *LoTrunc, Value *HiResult,
   Value *Trunc = Builder.CreateTrunc(CttzWide, HalfTy);
 
   I.replaceAllUsesWith(Trunc);
-  ++NumSelectCTTZFolded;
   return true;
 }
 
@@ -194,7 +178,6 @@ static bool foldSelectSplitCTLZ(Instruction &I, Value *HiPart, Value *LoResult,
   Value *Trunc = Builder.CreateTrunc(CtlzWide, HalfTy);
 
   I.replaceAllUsesWith(Trunc);
-  ++NumSelectCTLZFolded;
   return true;
 }
 
@@ -313,11 +296,6 @@ static bool foldGuardedFunnelShift(Instruction &I, const DominatorTree &DT) {
     return false;
 
   IRBuilder<> Builder(PhiBB->getFirstInsertionPt());
-
-  if (ShVal0 == ShVal1)
-    ++NumGuardedRotates;
-  else
-    ++NumGuardedFunnelShifts;
 
   // If this is not a rotate then the select was blocking poison from the
   // 'shift-by-zero' non-TVal, but a funnel shift won't - so freeze it.
@@ -460,7 +438,6 @@ static bool foldAnyOrAllBitsSet(Instruction &I) {
                                : Builder.CreateIsNotNull(And);
   Value *Zext = MatchTrunc ? Cmp : Builder.CreateZExt(Cmp, Ty);
   I.replaceAllUsesWith(Zext);
-  ++NumAnyOrAllBitsSet;
   return true;
 }
 
@@ -468,12 +445,10 @@ static bool foldAnyOrAllBitsSet(Instruction &I) {
 /// This creates the ctpop intrinsic with an optional zero-extension or
 /// truncation appended at the end, and replaces all uses of the instruction.
 static void replaceWithPopCount(Instruction &I, Value *Root) {
-  LLVM_DEBUG(dbgs() << "Recognized popcount intrinsic\n");
   IRBuilder<> Builder(&I);
   Value *NewVal =
       Builder.CreateIntrinsic(Intrinsic::ctpop, Root->getType(), {Root});
   I.replaceAllUsesWith(Builder.CreateZExtOrTrunc(NewVal, I.getType()));
-  ++NumPopCountRecognized;
 }
 
 // Matches the common innermost steps of the Hacker's Delight popcount idiom:
@@ -1345,7 +1320,6 @@ static bool tryToRecognizeTableBasedLowBitsMask(LoadInst *LI, Type *AccessType,
       Builder.CreateSub(Builder.CreateShl(ConstantInt::get(AccessType, 1), Idx),
                         ConstantInt::get(AccessType, 1));
   LI->replaceAllUsesWith(Mask);
-  ++NumTableBasedLowBitsMask;
   return true;
 }
 
@@ -2312,8 +2286,6 @@ static bool foldMulHigh(Instruction &I) {
     Value *Res = Builder.CreateTrunc(High, Ty, "", /*HasNUW=*/true);
     Res->takeName(&I);
     I.replaceAllUsesWith(Res);
-    LLVM_DEBUG(dbgs() << "Created long multiply from parts of " << *X << " and "
-                      << *Y << "\n");
     return true;
   };
 
@@ -2640,7 +2612,6 @@ static bool foldMemSetZeroOrOneLength(Instruction &I, const DataLayout &DL,
       MI->getValue(), MI->getDest(), MI->getDestAlign(), MI->isVolatile());
   Store->copyMetadata(*MI, LLVMContext::MD_DIAssignID);
   MI->eraseFromParent();
-  ++NumMemSetsGuarded;
   MadeCFGChange = true;
   return true;
 }

@@ -38,7 +38,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
@@ -58,7 +57,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/Local.h"
@@ -70,11 +68,6 @@
 
 using namespace llvm;
 using namespace consthoist;
-
-#define DEBUG_TYPE "consthoist"
-
-STATISTIC(NumConstantsHoisted, "Number of constants hoisted");
-STATISTIC(NumConstantsRebased, "Number of constants rebased");
 
 namespace {
 
@@ -125,9 +118,6 @@ bool ConstantHoistingLegacyPass::runOnFunction(Function &Fn) {
   if (skipFunction(Fn))
     return false;
 
-  LLVM_DEBUG(dbgs() << "********** Begin Constant Hoisting **********\n");
-  LLVM_DEBUG(dbgs() << "********** Function: " << Fn.getName() << '\n');
-
   const ScalarOptions &Opts = getScalarOptions(Fn);
   auto GetBFI = [&]() {
     return Opts.consthoist_with_block_frequency
@@ -139,8 +129,6 @@ bool ConstantHoistingLegacyPass::runOnFunction(Function &Fn) {
                    getAnalysis<DominatorTreeWrapperPass>().getDomTree(), GetBFI,
                    Fn.getEntryBlock(),
                    &getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI());
-
-  LLVM_DEBUG(dbgs() << "********** End Constant Hoisting **********\n");
 
   return MadeChange;
 }
@@ -375,13 +363,6 @@ void ConstantHoistingPass::collectConstantCandidates(
       Itr->second = ConstIntCandVec.size() - 1;
     }
     ConstIntCandVec[Itr->second].addUser(Inst, Idx, Cost.getValue());
-    LLVM_DEBUG(if (isa<ConstantInt>(Inst->getOperand(Idx))) dbgs()
-                   << "Collect constant " << *ConstInt << " from " << *Inst
-                   << " with cost " << Cost << '\n';
-               else dbgs() << "Collect constant " << *ConstInt
-                           << " indirectly from " << *Inst << " via "
-                           << *Inst->getOperand(Idx) << " with cost " << Cost
-                           << '\n';);
   }
 }
 
@@ -561,39 +542,29 @@ ConstantHoistingPass::maximizeConstantsInRange(ConstCandVecType::iterator S,
     return NumUses;
   }
 
-  LLVM_DEBUG(dbgs() << "== Maximize constants in range ==\n");
   InstructionCost MaxCost = -1;
   for (auto ConstCand = S; ConstCand != E; ++ConstCand) {
     auto Value = ConstCand->ConstInt->getValue();
     Type *Ty = ConstCand->ConstInt->getType();
     InstructionCost Cost = 0;
     NumUses += ConstCand->Uses.size();
-    LLVM_DEBUG(dbgs() << "= Constant: " << ConstCand->ConstInt->getValue()
-                      << "\n");
 
     for (auto User : ConstCand->Uses) {
       unsigned Opcode = User.Inst->getOpcode();
       unsigned OpndIdx = User.OpndIdx;
       Cost += TTI->getIntImmCostInst(Opcode, OpndIdx, Value, Ty,
                                      TargetTransformInfo::TCK_SizeAndLatency);
-      LLVM_DEBUG(dbgs() << "Cost: " << Cost << "\n");
 
       for (auto C2 = S; C2 != E; ++C2) {
         APInt Diff = C2->ConstInt->getValue() - ConstCand->ConstInt->getValue();
         const InstructionCost ImmCosts =
             TTI->getIntImmCodeSizeCost(Opcode, OpndIdx, Diff, Ty);
         Cost -= ImmCosts;
-        LLVM_DEBUG(dbgs() << "Offset " << Diff << " "
-                          << "has penalty: " << ImmCosts << "\n"
-                          << "Adjusted cost: " << Cost << "\n");
       }
     }
-    LLVM_DEBUG(dbgs() << "Cumulative cost: " << Cost << "\n");
     if (Cost > MaxCost) {
       MaxCost = Cost;
       MaxCostItr = ConstCand;
-      LLVM_DEBUG(dbgs() << "New candidate: " << MaxCostItr->ConstInt->getValue()
-                        << "\n");
     }
   }
   return NumUses;
@@ -742,20 +713,14 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
           BinaryOperator::Create(Instruction::Add, Base, Adj->Offset,
                                  "const_mat", Adj->MatInsertPt->getIterator());
 
-    LLVM_DEBUG(dbgs() << "Materialize constant (" << *Base->getOperand(0)
-                      << " + " << *Adj->Offset << ") in BB "
-                      << Mat->getParent()->getName() << '\n'
-                      << *Mat << '\n');
     Mat->setDebugLoc(Adj->User.Inst->getDebugLoc());
   }
   Value *Opnd = Adj->User.Inst->getOperand(Adj->User.OpndIdx);
 
   // Visit constant integer.
   if (isa<ConstantInt>(Opnd)) {
-    LLVM_DEBUG(dbgs() << "Update: " << *Adj->User.Inst << '\n');
     if (!updateOperand(Adj->User.Inst, Adj->User.OpndIdx, Mat) && Adj->Offset)
       Mat->eraseFromParent();
-    LLVM_DEBUG(dbgs() << "To    : " << *Adj->User.Inst << '\n');
     return;
   }
 
@@ -771,13 +736,9 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
       ClonedCastInst->insertAfter(CastInst->getIterator());
       // Use the same debug location as the original cast instruction.
       ClonedCastInst->setDebugLoc(CastInst->getDebugLoc());
-      LLVM_DEBUG(dbgs() << "Clone instruction: " << *CastInst << '\n'
-                        << "To               : " << *ClonedCastInst << '\n');
     }
 
-    LLVM_DEBUG(dbgs() << "Update: " << *Adj->User.Inst << '\n');
     updateOperand(Adj->User.Inst, Adj->User.OpndIdx, ClonedCastInst);
-    LLVM_DEBUG(dbgs() << "To    : " << *Adj->User.Inst << '\n');
     return;
   }
 
@@ -798,15 +759,11 @@ void ConstantHoistingPass::emitBaseConstants(Instruction *Base,
     // Use the same debug location as the instruction we are about to update.
     ConstExprInst->setDebugLoc(Adj->User.Inst->getDebugLoc());
 
-    LLVM_DEBUG(dbgs() << "Create instruction: " << *ConstExprInst << '\n'
-                      << "From              : " << *ConstExpr << '\n');
-    LLVM_DEBUG(dbgs() << "Update: " << *Adj->User.Inst << '\n');
     if (!updateOperand(Adj->User.Inst, Adj->User.OpndIdx, ConstExprInst)) {
       ConstExprInst->eraseFromParent();
       if (Adj->Offset)
         Mat->eraseFromParent();
     }
-    LLVM_DEBUG(dbgs() << "To    : " << *Adj->User.Inst << '\n');
     return;
   }
 }
@@ -868,10 +825,6 @@ bool ConstantHoistingPass::emitBaseConstants(GlobalVariable *BaseGV) {
 
       Base->setDebugLoc(IP->getDebugLoc());
 
-      LLVM_DEBUG(dbgs() << "Hoist constant (" << *ConstInfo.BaseInt
-                        << ") to BB " << IP->getParent()->getName() << '\n'
-                        << *Base << '\n');
-
       // Emit materialization code for rebased constants depending on this IP.
       for (UserAdjustment &R : ToBeRebased) {
         emitBaseConstants(Base, &R);
@@ -891,11 +844,8 @@ bool ConstantHoistingPass::emitBaseConstants(GlobalVariable *BaseGV) {
     assert(UsesNum == (ReBasesNum + NotRebasedNum) &&
            "Not all uses are rebased");
 
-    NumConstantsHoisted++;
-
     // Base constant is also included in ConstInfo.RebasedConstants, so
     // deduct 1 from ConstInfo.RebasedConstants.size().
-    NumConstantsRebased += ConstInfo.RebasedConstants.size() - 1;
 
     MadeChange = true;
   }

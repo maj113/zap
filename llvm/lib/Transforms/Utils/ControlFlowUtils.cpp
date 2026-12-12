@@ -121,8 +121,6 @@ static void calcPredicateUsingInteger(ArrayRef<EdgeDescriptor> Branches,
 
   for (int I = 0, E = Outgoing.size() - 1; I != E; ++I) {
     BasicBlock *Out = Outgoing[I];
-    LLVM_DEBUG(dbgs() << "Creating integer guard for " << Out->getName()
-                      << "\n");
     auto *Cmp = ICmpInst::Create(Instruction::ICmp, ICmpInst::ICMP_EQ, Phi,
                                  ConstantInt::get(Int32Ty, I),
                                  Out->getName() + ".predicate", GuardBlocks[I]);
@@ -145,8 +143,6 @@ static void calcPredicateUsingBooleans(
   // process only the first N-1 successors.
   for (int I = 0, E = Outgoing.size() - 1; I != E; ++I) {
     BasicBlock *Out = Outgoing[I];
-    LLVM_DEBUG(dbgs() << "Creating boolean guard for " << Out->getName()
-                      << "\n");
 
     auto *Phi =
         PHINode::Create(Type::getInt1Ty(Context), Branches.size(),

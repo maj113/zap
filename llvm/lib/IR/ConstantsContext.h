@@ -29,15 +29,12 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/OperandTraits.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
-
-#define DEBUG_TYPE "ir"
 
 namespace llvm {
 
@@ -674,7 +671,6 @@ public:
   }
 
   void dump() const {
-    LLVM_DEBUG(dbgs() << "Constant.cpp: ConstantUniqueMap\n");
   }
 };
 
