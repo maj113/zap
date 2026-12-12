@@ -9,11 +9,6 @@ set(LLVM_LINK_COMPONENTS
   WindowsDriver
   )
 
-if(WIN32)
-  # MSVCToolChain.cpp uses version.dll.
-  set(system_libs version)
-endif()
-
 if(CLANG_USE_XCSELECT)
   set(system_libs xcselect)
 endif()
