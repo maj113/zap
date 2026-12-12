@@ -50,15 +50,6 @@ typedef struct {
 void lprofGetFileContentBuffer(FILE *F, uint64_t FileSize, ManagedMemory *Buf);
 void lprofReleaseBuffer(ManagedMemory *FileBuffer, size_t Length);
 
-/* PS4 doesn't have setenv/getenv/fork. Define a shim. */
-#if __ORBIS__
-#include <sys/types.h>
-static inline char *getenv(const char *name) { return NULL; }
-static inline int setenv(const char *name, const char *value, int overwrite)
-{ return 0; }
-static pid_t fork() { return -1; }
-#endif /* #if __ORBIS__ */
-
 /* GCOV_PREFIX and GCOV_PREFIX_STRIP support */
 /* Return the path prefix specified by GCOV_PREFIX environment variable.
  * If GCOV_PREFIX_STRIP is also specified, the strip level (integer value)

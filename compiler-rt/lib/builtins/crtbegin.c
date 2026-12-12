@@ -73,30 +73,13 @@ __asm__(".pushsection .init_array,\"aw\",@init_array\n\t"
 __attribute__((section(".init_array"),
                used)) static void (*__init)(void) = __do_init;
 # endif
-#elif defined(__i386__) || defined(__x86_64__)
+#elif defined(__x86_64__)
 __asm__(".pushsection .init,\"ax\",@progbits\n\t"
         "call __do_init\n\t"
         ".popsection");
-#elif defined(__riscv)
-__asm__(".pushsection .init,\"ax\",%progbits\n\t"
-        "call __do_init\n\t"
-        ".popsection");
-#elif defined(__arm__) || defined(__aarch64__)
+#elif defined(__aarch64__)
 __asm__(".pushsection .init,\"ax\",%progbits\n\t"
         "bl __do_init\n\t"
-        ".popsection");
-#elif defined(__mips__)
-__asm__(".pushsection .init,\"ax\",@progbits\n\t"
-        "jal __do_init\n\t"
-        ".popsection");
-#elif defined(__powerpc__) || defined(__powerpc64__)
-__asm__(".pushsection .init,\"ax\",@progbits\n\t"
-        "bl __do_init\n\t"
-        "nop\n\t"
-        ".popsection");
-#elif defined(__sparc__)
-__asm__(".pushsection .init,\"ax\",@progbits\n\t"
-        "call __do_init\n\t"
         ".popsection");
 #else
 #error "crtbegin without .init_fini array unimplemented for this architecture"
@@ -147,30 +130,13 @@ __asm__(".pushsection .fini_array,\"aw\",@fini_array\n\t"
 __attribute__((section(".fini_array"),
                used)) static void (*__fini)(void) = __do_fini;
 # endif
-#elif defined(__i386__) || defined(__x86_64__)
+#elif defined(__x86_64__)
 __asm__(".pushsection .fini,\"ax\",@progbits\n\t"
         "call __do_fini\n\t"
         ".popsection");
-#elif defined(__arm__) || defined(__aarch64__)
+#elif defined(__aarch64__)
 __asm__(".pushsection .fini,\"ax\",%progbits\n\t"
         "bl __do_fini\n\t"
-        ".popsection");
-#elif defined(__mips__)
-__asm__(".pushsection .fini,\"ax\",@progbits\n\t"
-        "jal __do_fini\n\t"
-        ".popsection");
-#elif defined(__powerpc__) || defined(__powerpc64__)
-__asm__(".pushsection .fini,\"ax\",@progbits\n\t"
-        "bl __do_fini\n\t"
-        "nop\n\t"
-        ".popsection");
-#elif defined(__riscv)
-__asm__(".pushsection .fini,\"ax\",@progbits\n\t"
-        "call __do_fini\n\t"
-        ".popsection");
-#elif defined(__sparc__)
-__asm__(".pushsection .fini,\"ax\",@progbits\n\t"
-        "call __do_fini\n\t"
         ".popsection");
 #else
 #error "crtbegin without .init_fini array unimplemented for this architecture"

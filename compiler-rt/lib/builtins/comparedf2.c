@@ -59,17 +59,8 @@ COMPILER_RT_ABI CMP_RESULT __unorddf2(fp_t a, fp_t b) {
   return __unordXf2__(a, b);
 }
 
-#if defined(__ARM_EABI__)
-#if defined(COMPILER_RT_ARMHF_TARGET)
-AEABI_RTABI int __aeabi_dcmpun(fp_t a, fp_t b) { return __unorddf2(a, b); }
-#else
-COMPILER_RT_ALIAS(__unorddf2, __aeabi_dcmpun)
-#endif
-#endif
-
-#if (defined(_WIN32) && !defined(__MINGW32__)) || defined(__SPIRV__)
-// The alias mechanism doesn't work on Windows (except for MinGW) or SPIR-V, so
-// emit wrapper functions.
+#if defined(_WIN32)
+// The alias mechanism doesn't work on Windows, so emit wrapper functions.
 int __eqdf2(fp_t a, fp_t b) { return __ledf2(a, b); }
 int __ltdf2(fp_t a, fp_t b) { return __ledf2(a, b); }
 int __nedf2(fp_t a, fp_t b) { return __ledf2(a, b); }

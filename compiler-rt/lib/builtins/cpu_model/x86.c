@@ -14,8 +14,7 @@
 
 #include "cpu_model.h"
 
-#if !(defined(__i386__) || defined(_M_IX86) || defined(__x86_64__) ||          \
-      defined(_M_X64))
+#if !(defined(__x86_64__) || defined(_M_X64))
 #error This file is intended only for x86-based targets
 #endif
 

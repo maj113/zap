@@ -21,11 +21,3 @@ COMPILER_RT_ABI NOINLINE float __extendhfsf2(src_t a) {
 COMPILER_RT_ABI uint32_t __gnu_h2f_ieee(uint16_t a) {
   return dstToRep(__extendhfsf2(srcFromRep(a)));
 }
-
-#if defined(__ARM_EABI__)
-#if defined(COMPILER_RT_ARMHF_TARGET)
-AEABI_RTABI float __aeabi_h2f(src_t a) { return __extendhfsf2(a); }
-#else
-COMPILER_RT_ALIAS(__extendhfsf2, __aeabi_h2f)
-#endif
-#endif
