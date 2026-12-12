@@ -24,7 +24,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/AutoConvert.h"
 #include "llvm/Support/Capacity.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Endian.h"
@@ -636,20 +635,6 @@ FileID SourceManager::createFileIDImpl(ContentCache &File, StringRef Filename,
     return FileID::get(LoadedID);
   }
   unsigned FileSize = File.getSize();
-  llvm::ErrorOr<bool> NeedConversion = llvm::needConversion(Filename);
-  if (NeedConversion && *NeedConversion) {
-    // Buffer size may increase due to potential z/OS EBCDIC to UTF-8
-    // conversion.
-    if (std::optional<llvm::MemoryBufferRef> Buffer =
-            File.getBufferOrNone(Diag, getFileManager())) {
-      unsigned BufSize = Buffer->getBufferSize();
-      if (BufSize > FileSize) {
-        if (File.ContentsEntry.has_value())
-          File.ContentsEntry->updateFileEntryBufferSize(BufSize);
-        FileSize = BufSize;
-      }
-    }
-  }
   if (!(NextLocalOffset + FileSize + 1 > NextLocalOffset &&
         NextLocalOffset + FileSize + 1 <= CurrentLoadedOffset)) {
     Diag.Report(IncludePos, diag::err_sloc_space_too_large);

@@ -26,10 +26,6 @@
 #include <mach/mach.h>
 #endif
 
-#ifdef __Fuchsia__
-#include <zircon/syscalls.h>
-#endif
-
 #if defined(__APPLE__)
 extern "C" void sys_icache_invalidate(const void *Addr, size_t len);
 #else
@@ -50,7 +46,7 @@ static int getPosixProtectionFlags(unsigned Flags) {
       llvm::sys::Memory::MF_EXEC:
     return PROT_READ | PROT_WRITE | PROT_EXEC;
   case llvm::sys::Memory::MF_EXEC:
-#if defined(__FreeBSD__) || defined(__powerpc__)
+#if defined(__powerpc__)
     // On PowerPC, having an executable page that has no read permission
     // can have unintended consequences.  The function InvalidateInstruction-
     // Cache uses instructions dcbf and icbi, both of which are treated by
@@ -96,10 +92,6 @@ MemoryBlock Memory::allocateMappedMemory(size_t NumBytes,
   MMFlags |= MAP_ANON;
 #endif
   int Protect = getPosixProtectionFlags(PFlags);
-
-#if defined(__NetBSD__) && defined(PROT_MPROTECT)
-  Protect |= PROT_MPROTECT(PROT_READ | PROT_WRITE | PROT_EXEC);
-#endif
 
   // Use any near hint and the page size to set a page-aligned starting address
   uintptr_t Start = NearBlock ? reinterpret_cast<uintptr_t>(NearBlock->base()) +
@@ -215,11 +207,6 @@ void Memory::InvalidateInstructionCache(const void *Addr, size_t Len) {
 #if (defined(__powerpc__) || defined(__arm__) || defined(__arm64__))
   sys_icache_invalidate(const_cast<void *>(Addr), Len);
 #endif
-
-#elif defined(__Fuchsia__)
-
-  zx_status_t Status = zx_cache_flush(Addr, Len, ZX_CACHE_FLUSH_INSN);
-  assert(Status == ZX_OK && "cannot invalidate instruction cache");
 
 #else
 

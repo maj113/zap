@@ -29,40 +29,12 @@
 
 #include <pthread.h>
 
-#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
-#include <pthread_np.h> // For pthread_getthreadid_np() / pthread_set_name_np()
-#endif
-
 #include "llvm/Support/thread.h"
-
-#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
-#include <errno.h>
-#include <sys/cpuset.h>
-#include <sys/sysctl.h>
-#include <sys/user.h>
-#include <unistd.h>
-#endif
-
-#if defined(__NetBSD__)
-#include <lwp.h> // For _lwp_self()
-#endif
-
-#if defined(__OpenBSD__)
-#include <unistd.h> // For getthrid()
-#endif
 
 #if defined(__linux__)
 #include <sched.h>       // For sched_getaffinity
 #include <sys/syscall.h> // For syscall codes
 #include <unistd.h>      // For syscall()
-#endif
-
-#if defined(__CYGWIN__)
-#include <sys/cpuset.h>
-#endif
-
-#if defined(__HAIKU__)
-#include <OS.h> // For B_OS_NAME_LENGTH
 #endif
 
 namespace llvm {
@@ -122,8 +94,6 @@ llvm::thread::id llvm_thread_get_id_impl(pthread_t Thread) {
     ReportErrnumFatal("pthread_getunique_np failed", errnum);
   }
   return Id;
-#elif defined(__MVS__)
-  return Thread.__;
 #else
   return Thread;
 #endif
@@ -150,20 +120,8 @@ uint64_t llvm::get_threadid() {
     return InitSelf;
   }();
   return Self;
-#elif defined(__FreeBSD__) || defined(__DragonFly__)
-  return uint64_t(pthread_getthreadid_np());
-#elif defined(__NetBSD__)
-  return uint64_t(_lwp_self());
-#elif defined(__OpenBSD__)
-  return uint64_t(getthrid());
-#elif defined(__ANDROID__)
-  return uint64_t(gettid());
 #elif defined(__linux__)
   return uint64_t(syscall(__NR_gettid));
-#elif defined(_AIX)
-  return uint64_t(thread_self());
-#elif defined(__MVS__)
-  return llvm_thread_get_id_impl(pthread_self());
 #else
   return uint64_t(pthread_self());
 #endif
@@ -172,20 +130,9 @@ uint64_t llvm::get_threadid() {
 static constexpr uint32_t get_max_thread_name_length_impl() {
 #if defined(PTHREAD_MAX_NAMELEN_NP)
   return PTHREAD_MAX_NAMELEN_NP;
-#elif defined(__HAIKU__)
-  return B_OS_NAME_LENGTH;
 #elif defined(__APPLE__)
   return 64;
-#elif defined(__sun__) && defined(__svr4__)
-  return 31;
 #elif defined(__linux__) && HAVE_PTHREAD_SETNAME_NP
-  return 16;
-#elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__) ||                   \
-    defined(__DragonFly__)
-  return 16;
-#elif defined(__OpenBSD__)
-  return 24;
-#elif defined(__CYGWIN__)
   return 16;
 #else
   return 0;
@@ -213,10 +160,7 @@ void llvm::set_thread_name(const Twine &Name) {
 #if defined(HAVE_PTHREAD_SET_NAME_NP) && HAVE_PTHREAD_SET_NAME_NP
   ::pthread_set_name_np(::pthread_self(), NameStr.data());
 #elif defined(HAVE_PTHREAD_SETNAME_NP) && HAVE_PTHREAD_SETNAME_NP
-#if defined(__NetBSD__)
-  ::pthread_setname_np(::pthread_self(), "%s",
-                       const_cast<char *>(NameStr.data()));
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
   ::pthread_setname_np(NameStr.data());
 #else
   ::pthread_setname_np(::pthread_self(), NameStr.data());
@@ -227,43 +171,7 @@ void llvm::set_thread_name(const Twine &Name) {
 void llvm::get_thread_name(SmallVectorImpl<char> &Name) {
   Name.clear();
 
-#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
-  int pid = ::getpid();
-  uint64_t tid = get_threadid();
-
-  struct kinfo_proc *kp = nullptr, *nkp;
-  size_t len = 0;
-  int error;
-  int ctl[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID | KERN_PROC_INC_THREAD,
-                (int)pid};
-
-  while (1) {
-    error = sysctl(ctl, 4, kp, &len, nullptr, 0);
-    if (kp == nullptr || (error != 0 && errno == ENOMEM)) {
-      // Add extra space in case threads are added before next call.
-      len += sizeof(*kp) + len / 10;
-      nkp = (struct kinfo_proc *)::realloc(kp, len);
-      if (nkp == nullptr) {
-        free(kp);
-        return;
-      }
-      kp = nkp;
-      continue;
-    }
-    if (error != 0)
-      len = 0;
-    break;
-  }
-
-  for (size_t i = 0; i < len / sizeof(*kp); i++) {
-    if (kp[i].ki_tid == (lwpid_t)tid) {
-      Name.append(kp[i].ki_tdname, kp[i].ki_tdname + strlen(kp[i].ki_tdname));
-      break;
-    }
-  }
-  free(kp);
-  return;
-#elif (defined(__linux__) || defined(__CYGWIN__)) && HAVE_PTHREAD_GETNAME_NP
+#if defined(__linux__) && HAVE_PTHREAD_GETNAME_NP
   constexpr uint32_t len = get_max_thread_name_length_impl();
   char Buffer[len] = {'\0'}; // FIXME: working around MSan false positive.
   if (0 == ::pthread_getname_np(::pthread_self(), Buffer, len))
@@ -286,7 +194,7 @@ void llvm::get_thread_name(SmallVectorImpl<char> &Name) {
 
 llvm::SetThreadPriorityResult
 llvm::set_thread_priority(ThreadPriority Priority) {
-#if (defined(__linux__) || defined(__CYGWIN__)) && defined(SCHED_IDLE)
+#if defined(__linux__) && defined(SCHED_IDLE)
   // Some *really* old glibcs are missing SCHED_IDLE.
   // http://man7.org/linux/man-pages/man3/pthread_setschedparam.3.html
   // http://man7.org/linux/man-pages/man2/sched_setscheduler.2.html
@@ -333,13 +241,7 @@ llvm::set_thread_priority(ThreadPriority Priority) {
 #include <thread>
 
 static int computeHostNumHardwareThreads() {
-#if defined(__FreeBSD__)
-  cpuset_t mask;
-  CPU_ZERO(&mask);
-  if (cpuset_getaffinity(CPU_LEVEL_WHICH, CPU_WHICH_TID, -1, sizeof(mask),
-                         &mask) == 0)
-    return CPU_COUNT(&mask);
-#elif (defined(__linux__) || defined(__CYGWIN__))
+#if defined(__linux__)
   cpu_set_t Set;
   CPU_ZERO(&Set);
   if (sched_getaffinity(0, sizeof(Set), &Set) == 0)
@@ -361,8 +263,7 @@ llvm::BitVector llvm::get_thread_affinity_mask() {
 
 unsigned llvm::get_cpus() { return 1; }
 
-#if (defined(__linux__) || defined(__CYGWIN__)) &&                             \
-    (defined(__i386__) || defined(__x86_64__))
+#if defined(__linux__) && (defined(__i386__) || defined(__x86_64__))
 // On Linux, the number of physical cores can be computed from /proc/cpuinfo,
 // using the number of unique physical/core id pairs. The following
 // implementation reads the /proc/cpuinfo format on an x86_64 system.
@@ -410,10 +311,6 @@ static int computeHostNumPhysicalCores() {
   }
   return CPU_COUNT(&Enabled);
 }
-#elif (defined(__linux__) && defined(__s390x__)) || defined(_AIX)
-static int computeHostNumPhysicalCores() {
-  return sysconf(_SC_NPROCESSORS_ONLN);
-}
 #elif defined(__linux__)
 static int computeHostNumPhysicalCores() {
   cpu_set_t Affinity;
@@ -448,28 +345,6 @@ static int computeHostNumPhysicalCores() {
       return -1;
   }
   return count;
-}
-#elif defined(__MVS__)
-static int computeHostNumPhysicalCores() {
-  enum {
-    // Byte offset of the pointer to the Communications Vector Table (CVT) in
-    // the Prefixed Save Area (PSA). The table entry is a 31-bit pointer and
-    // will be zero-extended to uintptr_t.
-    FLCCVT = 16,
-    // Byte offset of the pointer to the Common System Data Area (CSD) in the
-    // CVT. The table entry is a 31-bit pointer and will be zero-extended to
-    // uintptr_t.
-    CVTCSD = 660,
-    // Byte offset to the number of live CPs in the LPAR, stored as a signed
-    // 32-bit value in the table.
-    CSD_NUMBER_ONLINE_STANDARD_CPS = 264,
-  };
-  char *PSA = 0;
-  char *CVT = reinterpret_cast<char *>(
-      static_cast<uintptr_t>(reinterpret_cast<unsigned int &>(PSA[FLCCVT])));
-  char *CSD = reinterpret_cast<char *>(
-      static_cast<uintptr_t>(reinterpret_cast<unsigned int &>(CVT[CVTCSD])));
-  return reinterpret_cast<int &>(CSD[CSD_NUMBER_ONLINE_STANDARD_CPS]);
 }
 #else
 // On other systems, return -1 to indicate unknown.

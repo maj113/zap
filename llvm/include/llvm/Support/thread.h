@@ -53,8 +53,6 @@ public:
   using native_handle_type = pthread_t;
 #if defined(__LLVM_LIBC__)
   using id = pthread_id_np_t;
-#elif defined(__MVS__)
-  using id = unsigned long long;
 #else
   using id = pthread_t;
 #endif

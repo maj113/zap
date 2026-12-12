@@ -32,13 +32,6 @@ void *DynamicLibrary::HandleSet::DLOpen(const char *File, std::string *Err) {
     return &DynamicLibrary::Invalid;
   }
 
-#ifdef __CYGWIN__
-  // Cygwin searches symbols only in the main
-  // with the handle of dlopen(NULL, RTLD_GLOBAL).
-  if (!File)
-    Handle = RTLD_DEFAULT;
-#endif
-
   return Handle;
 }
 
@@ -89,13 +82,6 @@ static void *DoSearch(const char *SymbolName) {
     EXPLICIT_SYMBOL(__eprintf);
 #endif
 #endif
-  }
-#endif
-
-#ifdef __CYGWIN__
-  {
-    EXPLICIT_SYMBOL(_alloca);
-    EXPLICIT_SYMBOL(__main);
   }
 #endif
 

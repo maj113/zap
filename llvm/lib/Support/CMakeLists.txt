@@ -159,7 +159,6 @@ add_llvm_component_library(LLVMSupport
   AArch64BuildAttributes.cpp
   AllocToken.cpp
   Allocator.cpp
-  AutoConvert.cpp
   Base64.cpp
   BackendOptions.cpp
   BalancedPartitioning.cpp

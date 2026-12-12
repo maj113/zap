@@ -40,19 +40,6 @@
 #if __has_include(<sys/clonefile.h>)
 #include <sys/clonefile.h>
 #endif
-#elif defined(__FreeBSD__)
-#include <osreldate.h>
-#if __FreeBSD_version >= 1300057
-#include <sys/auxv.h>
-#else
-#include <machine/elf.h>
-extern char **environ;
-#endif
-#elif defined(__DragonFly__)
-#include <sys/mount.h>
-#elif defined(__MVS__)
-#include "llvm/Support/AutoConvert.h"
-#include <sys/ps.h>
 #endif
 
 // Both stdio.h and cstdio are included via different paths and
@@ -61,51 +48,16 @@ extern char **environ;
 #undef ferror
 #undef feof
 
-#if !defined(PATH_MAX)
-// For GNU Hurd
-#if defined(__GNU__)
-#define PATH_MAX 4096
-#elif defined(__MVS__)
-#define PATH_MAX _XOPEN_PATH_MAX
-#endif
-#endif
-
 #include <sys/types.h>
-#if !defined(__APPLE__) && !defined(__OpenBSD__) && !defined(__FreeBSD__) &&   \
-    !defined(__linux__) && !defined(__FreeBSD_kernel__) && !defined(_AIX) &&   \
-    !defined(__managarm__)
-#include <sys/statvfs.h>
-#define STATVFS statvfs
-#define FSTATVFS fstatvfs
-#define STATVFS_F_FRSIZE(vfs) vfs.f_frsize
-#else
-#if defined(__OpenBSD__) || defined(__FreeBSD__)
-#include <sys/mount.h>
-#include <sys/param.h>
-#elif defined(__linux__) || defined(__managarm__)
+#if defined(__linux__)
 #include <sys/vfs.h>
-#elif defined(_AIX)
-#include <sys/statfs.h>
-
-// <sys/vmount.h> depends on `uint` to be a typedef from <sys/types.h> to
-// `uint_t`; however, <sys/types.h> does not always declare `uint`. We provide
-// the typedef prior to including <sys/vmount.h> to work around this issue.
-typedef uint_t uint;
-#include <sys/vmount.h>
 #else
 #include <sys/mount.h>
 #endif
 #define STATVFS statfs
 #define FSTATVFS fstatfs
 #define STATVFS_F_FRSIZE(vfs) static_cast<uint64_t>(vfs.f_bsize)
-#endif
-
-#if defined(__NetBSD__) || defined(__DragonFly__) || defined(__GNU__) ||       \
-    defined(__MVS__)
-#define STATVFS_F_FLAG(vfs) (vfs).f_flag
-#else
 #define STATVFS_F_FLAG(vfs) (vfs).f_flags
-#endif
 
 using namespace llvm;
 
@@ -113,13 +65,7 @@ namespace llvm {
 namespace sys {
 namespace fs {
 
-#if defined(__FreeBSD__) || defined(__NetBSD__) ||                             \
-    (defined(__OpenBSD__) && !defined(HAVE_GETEXECPATH)) ||                    \
-    defined(__FreeBSD_kernel__) || defined(__linux__) ||                       \
-    defined(__CYGWIN__) || defined(__DragonFly__) || defined(_AIX) ||          \
-    defined(__GNU__) ||                                                        \
-    (defined(__sun__) && defined(__svr4__) || defined(__HAIKU__)) ||           \
-    defined(__managarm__)
+#if defined(__linux__)
 static int test_dir(char ret[PATH_MAX], const char *dir, const char *bin) {
   struct stat sb;
   char fullpath[PATH_MAX];
@@ -176,7 +122,7 @@ static char *getprogpath(char ret[PATH_MAX], const char *bin) {
   free(s);
   return nullptr;
 }
-#endif // __FreeBSD__ || __NetBSD__ || __FreeBSD_kernel__
+#endif // __linux__
 
 /// GetMainExecutable - Return the path to the main executable, given the
 /// value of argv[0] from program startup.
@@ -194,56 +140,7 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
     if (realpath(exe_path, link_path))
       return link_path;
   }
-#elif defined(__FreeBSD__)
-  // On FreeBSD if the exec path specified in ELF auxiliary vectors is
-  // preferred, if available.  /proc/curproc/file and the KERN_PROC_PATHNAME
-  // sysctl may not return the desired path if there are multiple hardlinks
-  // to the file.
-  char exe_path[PATH_MAX];
-#if __FreeBSD_version >= 1300057
-  if (elf_aux_info(AT_EXECPATH, exe_path, sizeof(exe_path)) == 0) {
-    char link_path[PATH_MAX];
-    if (realpath(exe_path, link_path))
-      return link_path;
-  }
-#else
-  // elf_aux_info(AT_EXECPATH, ... is not available in all supported versions,
-  // fall back to finding the ELF auxiliary vectors after the process's
-  // environment.
-  char **p = ::environ;
-  while (*p++ != 0)
-    ;
-  // Iterate through auxiliary vectors for AT_EXECPATH.
-  for (Elf_Auxinfo *aux = (Elf_Auxinfo *)p; aux->a_type != AT_NULL; aux++) {
-    if (aux->a_type == AT_EXECPATH) {
-      char link_path[PATH_MAX];
-      if (realpath((char *)aux->a_un.a_ptr, link_path))
-        return link_path;
-    }
-  }
-#endif
-  // Fall back to argv[0] if auxiliary vectors are not available.
-  if (getprogpath(exe_path, argv0) != NULL)
-    return exe_path;
-#elif defined(_AIX) || defined(__DragonFly__) || defined(__FreeBSD_kernel__) || \
-    defined(__NetBSD__)
-  const char *curproc = "/proc/curproc/file";
-  char exe_path[PATH_MAX];
-  if (sys::fs::exists(curproc)) {
-    ssize_t len = ::readlink(curproc, exe_path, sizeof(exe_path));
-    if (len > 0) {
-      // Null terminate the string for realpath. readlink never null
-      // terminates its output.
-      len = std::min(len, ssize_t(sizeof(exe_path) - 1));
-      exe_path[len] = '\0';
-      return exe_path;
-    }
-  }
-  // If we don't have procfs mounted, fall back to argv[0]
-  if (getprogpath(exe_path, argv0) != NULL)
-    return exe_path;
-#elif defined(__linux__) || defined(__CYGWIN__) || defined(__gnu_hurd__) ||    \
-    defined(__managarm__)
+#elif defined(__linux__)
   char exe_path[PATH_MAX];
   const char *aPath = "/proc/self/exe";
   if (sys::fs::exists(aPath)) {
@@ -257,10 +154,8 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
     len = std::min(len, ssize_t(sizeof(exe_path) - 1));
     exe_path[len] = '\0';
 
-    // On Linux, /proc/self/exe always looks through symlinks. However, on
-    // GNU/Hurd, /proc/self/exe is a symlink to the path that was used to start
-    // the program, and not the eventual binary file. Therefore, call realpath
-    // so this behaves the same on all platforms.
+    // /proc/self/exe looks through symlinks; realpath also normalises the
+    // path.
 #if _POSIX_VERSION >= 200112 || defined(__GLIBC__)
     if (char *real_path = realpath(exe_path, nullptr)) {
       std::string ret = std::string(real_path);
@@ -276,54 +171,6 @@ std::string getMainExecutable(const char *argv0, void *MainAddr) {
   // Fall back to the classical detection.
   if (getprogpath(exe_path, argv0))
     return exe_path;
-#elif defined(__OpenBSD__)
-  char exe_path[PATH_MAX];
-#ifdef HAVE_GETEXECPATH
-  if (getexecpath(exe_path, sizeof(exe_path)) == 0)
-    return exe_path;
-#else
-  if (getprogpath(exe_path, argv0) != NULL)
-    return exe_path;
-#endif
-#elif defined(__HAIKU__)
-  char exe_path[PATH_MAX];
-  // argv[0] only
-  if (getprogpath(exe_path, argv0) != NULL)
-    return exe_path;
-#elif defined(__sun__) && defined(__svr4__)
-  char exe_path[PATH_MAX];
-  const char *aPath = "/proc/self/execname";
-  if (sys::fs::exists(aPath)) {
-    int fd = open(aPath, O_RDONLY);
-    if (fd == -1)
-      return "";
-    if (read(fd, exe_path, sizeof(exe_path)) < 0)
-      return "";
-    return exe_path;
-  }
-  // Fall back to the classical detection.
-  if (getprogpath(exe_path, argv0) != NULL)
-    return exe_path;
-#elif defined(__MVS__)
-  int token = 0;
-  W_PSPROC buf;
-  char exe_path[PS_PATHBLEN];
-  pid_t pid = getpid();
-
-  memset(&buf, 0, sizeof(buf));
-  buf.ps_pathptr = exe_path;
-  buf.ps_pathlen = sizeof(exe_path);
-
-  while (true) {
-    if ((token = w_getpsent(token, &buf, sizeof(buf))) <= 0)
-      break;
-    if (buf.ps_pid != pid)
-      continue;
-    char real_path[PATH_MAX];
-    if (realpath(exe_path, real_path))
-      return std::string(real_path);
-    break; // Found entry, but realpath failed.
-  }
 #elif defined(HAVE_DLOPEN)
   // Use dladdr to get executable path if available.
   Dl_info DLInfo;
@@ -489,7 +336,7 @@ std::error_code remove(const Twine &path, bool IgnoreNonExisting) {
 }
 
 static bool is_local_impl(struct STATVFS &Vfs) {
-#if defined(__linux__) || defined(__GNU__) || defined(__managarm__)
+#if defined(__linux__)
 #ifndef NFS_SUPER_MAGIC
 #define NFS_SUPER_MAGIC 0x6969
 #endif
@@ -499,11 +346,7 @@ static bool is_local_impl(struct STATVFS &Vfs) {
 #ifndef CIFS_MAGIC_NUMBER
 #define CIFS_MAGIC_NUMBER 0xFF534D42
 #endif
-#if defined(__GNU__) && ((__GLIBC__ < 2) || ((__GLIBC__ == 2) && (__GLIBC_MINOR__ < 39)))
-  switch ((uint32_t)Vfs.__f_type) {
-#else
   switch ((uint32_t)Vfs.f_type) {
-#endif
   case NFS_SUPER_MAGIC:
   case SMB_SUPER_MAGIC:
   case CIFS_MAGIC_NUMBER:
@@ -511,62 +354,6 @@ static bool is_local_impl(struct STATVFS &Vfs) {
   default:
     return true;
   }
-#elif defined(__CYGWIN__)
-  // Cygwin doesn't expose this information; would need to use Win32 API.
-  return false;
-#elif defined(__Fuchsia__)
-  // Fuchsia doesn't yet support remote filesystem mounts.
-  return true;
-#elif defined(__EMSCRIPTEN__)
-  // Emscripten doesn't currently support remote filesystem mounts.
-  return true;
-#elif defined(__HAIKU__)
-  // Haiku doesn't expose this information.
-  return false;
-#elif defined(__sun)
-  // statvfs::f_basetype contains a null-terminated FSType name of the mounted
-  // target
-  StringRef fstype(Vfs.f_basetype);
-  // NFS is the only non-local fstype??
-  return fstype != "nfs";
-#elif defined(_AIX)
-  // Call mntctl; try more than twice in case of timing issues with a concurrent
-  // mount.
-  int Ret;
-  size_t BufSize = 2048u;
-  std::unique_ptr<char[]> Buf;
-  int Tries = 3;
-  while (Tries--) {
-    Buf = std::make_unique<char[]>(BufSize);
-    Ret = mntctl(MCTL_QUERY, BufSize, Buf.get());
-    if (Ret != 0)
-      break;
-    BufSize = *reinterpret_cast<unsigned int *>(Buf.get());
-    Buf.reset();
-  }
-
-  if (Ret == -1)
-    // There was an error; "remote" is the conservative answer.
-    return false;
-
-  // Look for the correct vmount entry.
-  char *CurObjPtr = Buf.get();
-  while (Ret--) {
-    struct vmount *Vp = reinterpret_cast<struct vmount *>(CurObjPtr);
-    static_assert(sizeof(Vfs.f_fsid) == sizeof(Vp->vmt_fsid),
-                  "fsid length mismatch");
-    if (memcmp(&Vfs.f_fsid, &Vp->vmt_fsid, sizeof Vfs.f_fsid) == 0)
-      return (Vp->vmt_flags & MNT_REMOTE) == 0;
-
-    CurObjPtr += Vp->vmt_length;
-  }
-
-  // vmount entry not found; "remote" is the conservative answer.
-  return false;
-#elif defined(__MVS__)
-  // The file system can have an arbitrary structure on z/OS; must go with the
-  // conservative answer.
-  return false;
 #else
   return !!(STATVFS_F_FLAG(Vfs) & MNT_LOCAL);
 #endif
@@ -846,16 +633,6 @@ std::error_code setLastAccessAndModificationTime(int FD, TimePoint<> AccessTime,
   if (::futimes(FD, Times))
     return errnoAsErrorCode();
   return std::error_code();
-#elif defined(__MVS__)
-  attrib_t Attr;
-  memset(&Attr, 0, sizeof(Attr));
-  Attr.att_atimechg = 1;
-  Attr.att_atime = sys::toTimeT(AccessTime);
-  Attr.att_mtimechg = 1;
-  Attr.att_mtime = sys::toTimeT(ModificationTime);
-  if (::__fchattr(FD, &Attr, sizeof(Attr)) != 0)
-    return errnoAsErrorCode();
-  return std::error_code();
 #else
 #warning Missing futimes() and futimens()
   return make_error_code(errc::function_not_supported);
@@ -924,9 +701,7 @@ void mapped_file_region::dontNeedImpl() {
   assert(Mode == mapped_file_region::readonly);
   if (!Mapping)
     return;
-#if defined(__MVS__) || defined(_AIX)
-    // If we don't have madvise, or it isn't beneficial, treat this as a no-op.
-#elif defined(POSIX_MADV_DONTNEED)
+#if defined(POSIX_MADV_DONTNEED)
   ::posix_madvise(Mapping, Size, POSIX_MADV_DONTNEED);
 #else
   ::madvise(Mapping, Size, MADV_DONTNEED);
@@ -937,9 +712,7 @@ void mapped_file_region::willNeedImpl() {
   assert(Mode == mapped_file_region::readonly);
   if (!Mapping)
     return;
-#if defined(__MVS__) || defined(_AIX)
-  // If we don't have madvise, or it isn't beneficial, treat this as a no-op.
-#elif defined(POSIX_MADV_WILLNEED)
+#if defined(POSIX_MADV_WILLNEED)
   ::posix_madvise(Mapping, Size, POSIX_MADV_WILLNEED);
 #else
   ::madvise(Mapping, Size, MADV_WILLNEED);
@@ -950,9 +723,7 @@ void mapped_file_region::randomAccessImpl() {
   assert(Mode == mapped_file_region::readonly);
   if (!Mapping)
     return;
-#if defined(__MVS__) || defined(_AIX)
-  // If we don't have madvise, or it isn't beneficial, treat this as a no-op.
-#elif defined(POSIX_MADV_RANDOM)
+#if defined(POSIX_MADV_RANDOM)
   ::posix_madvise(Mapping, Size, POSIX_MADV_RANDOM);
 #else
   ::madvise(Mapping, Size, MADV_RANDOM);
@@ -1071,13 +842,8 @@ static int nativeOpenFlags(CreationDisposition Disp, OpenFlags Flags,
     // Nothing special, just don't add O_CREAT and we get these semantics.
   }
 
-// Using append mode with z/OS UTF-8 auto-conversion results in EINVAL when
-// calling write(). Instead we need to use lseek() to set offset to EOF after
-// open().
-#ifndef __MVS__
   if (Flags & OF_Append)
     Result |= O_APPEND;
-#endif
 
 #ifdef O_CLOEXEC
   if (!(Flags & OF_ChildInherit))
@@ -1106,94 +872,6 @@ std::error_code openFile(const Twine &Name, int &ResultFD,
     int r = fcntl(ResultFD, F_SETFD, FD_CLOEXEC);
     (void)r;
     assert(r == 0 && "fcntl(F_SETFD, FD_CLOEXEC) failed");
-  }
-#endif
-
-#ifdef __MVS__
-  /* Reason about auto-conversion and file tags. Setting the file tag only
-   * applies if file is opened in write mode:
-   *
-   * Text file:
-   *                  File exists       File created
-   * CD_CreateNew     n/a               conv: on
-   *                                    tag: set 1047
-   * CD_CreateAlways  conv: auto        conv: on
-   *                  tag: auto 1047    tag: set 1047
-   * CD_OpenAlways    conv: auto        conv: on
-   *                  tag: auto 1047    tag: set 1047
-   * CD_OpenExisting  conv: auto        n/a
-   *                  tag: unchanged
-   *
-   * Binary file:
-   *                  File exists       File created
-   * CD_CreateNew     n/a               conv: off
-   *                                    tag: set binary
-   * CD_CreateAlways  conv: off         conv: off
-   *                  tag: auto binary  tag: set binary
-   * CD_OpenAlways    conv: off         conv: off
-   *                  tag: auto binary  tag: set binary
-   * CD_OpenExisting  conv: off         n/a
-   *                  tag: unchanged
-   *
-   * Actions:
-   *   conv: off        -> auto-conversion is turned off
-   *   conv: on         -> auto-conversion is turned on
-   *   conv: auto       -> auto-conversion is turned on if the file is untagged
-   *   tag: set 1047    -> set the file tag to text encoded in 1047
-   *   tag: set binary  -> set the file tag to binary
-   *   tag: auto 1047   -> set file tag to 1047 if not set
-   *   tag: auto binary -> set file tag to binary if not set
-   *   tag: unchanged   -> do not care about the file tag
-   *
-   * It is not possible to distinguish between the cases "file exists" and
-   * "file created". In the latter case, the file tag is not set and the file
-   * size is zero. The decision table boils down to:
-   *
-   * the file tag is set if
-   *   - the file is opened for writing
-   *   - the create disposition is not equal to CD_OpenExisting
-   *   - the file tag is not set
-   *   - the file size is zero
-   *
-   * This only applies if the file is a regular file. E.g. enabling
-   * auto-conversion for reading from /dev/null results in error EINVAL when
-   * calling read().
-   *
-   * Using append mode with z/OS UTF-8 auto-conversion results in EINVAL when
-   * calling write(). Instead we need to use lseek() to set offset to EOF after
-   * open().
-   */
-  if ((Flags & OF_Append) && lseek(ResultFD, 0, SEEK_END) == -1)
-    return errnoAsErrorCode();
-  struct stat Stat;
-  if (fstat(ResultFD, &Stat) == -1)
-    return errnoAsErrorCode();
-  if (S_ISREG(Stat.st_mode)) {
-    bool DoSetTag = (Access & FA_Write) && (Disp != CD_OpenExisting) &&
-                    !Stat.st_tag.ft_txtflag && !Stat.st_tag.ft_ccsid &&
-                    Stat.st_size == 0;
-    if (Flags & OF_Text) {
-      if ((Access & FA_Write) && (Disp != CD_OpenExisting)) {
-        int ccsid = (Flags & OF_ForceUTF8) ? CCSID_UTF_8 : CCSID_IBM_1047;
-        if (Stat.st_tag.ft_txtflag && Stat.st_tag.ft_ccsid != FT_UNTAGGED)
-          ccsid = Stat.st_tag.ft_ccsid;
-        if (auto EC = llvm::enableAutoConversion(ResultFD, ccsid))
-          return EC;
-        if (DoSetTag) {
-          if (auto EC = llvm::setzOSFileTag(ResultFD, ccsid, /*IsText=*/true))
-            return EC;
-        }
-      } else if (auto EC = llvm::enableAutoConversion(ResultFD))
-        return EC;
-    } else {
-      if (auto EC = llvm::disableAutoConversion(ResultFD))
-        return EC;
-      if (DoSetTag) {
-        if (auto EC =
-                llvm::setzOSFileTag(ResultFD, FT_BINARY, /*IsText=*/false))
-          return EC;
-      }
-    }
   }
 #endif
 
@@ -1264,15 +942,6 @@ Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
   std::error_code EC = openFileForRead(Name, ResultFD, Flags, RealPath);
   if (EC)
     return errorCodeToError(EC);
-// The underlying operation on these platforms allow opening directories
-// for reading in more cases than other platforms.
-#if defined(__MVS__) || defined(_AIX)
-  struct stat Status;
-  if (fstat(ResultFD, &Status) == -1)
-    return errorCodeToError(errnoAsErrorCode());
-  if (S_ISDIR(Status.st_mode))
-    return errorCodeToError(make_error_code(errc::is_a_directory));
-#endif
   return ResultFD;
 }
 

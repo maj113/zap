@@ -20,7 +20,6 @@
 #include "Unix.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Config/config.h"
-#include "llvm/Support/AutoConvert.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
@@ -334,48 +333,10 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
 namespace llvm {
 namespace sys {
 
-#if defined(_AIX)
-static pid_t(wait4)(pid_t pid, int *status, int options, struct rusage *usage);
-#elif !defined(__Fuchsia__)
 using ::wait4;
-#endif
 
 } // namespace sys
 } // namespace llvm
-
-#ifdef _AIX
-#ifndef _ALL_SOURCE
-extern "C" pid_t(wait4)(pid_t pid, int *status, int options,
-                        struct rusage *usage);
-#endif
-pid_t(llvm::sys::wait4)(pid_t pid, int *status, int options,
-                        struct rusage *usage) {
-  assert(pid > 0 && "Only expecting to handle actual PID values!");
-  assert((options & ~WNOHANG) == 0 && "Expecting WNOHANG at most!");
-  assert(usage && "Expecting usage collection!");
-
-  // AIX wait4 does not work well with WNOHANG.
-  if (!(options & WNOHANG))
-    return ::wait4(pid, status, options, usage);
-
-  // For WNOHANG, we use waitid (which supports WNOWAIT) until the child process
-  // has terminated.
-  siginfo_t WaitIdInfo;
-  WaitIdInfo.si_pid = 0;
-  int WaitIdRetVal =
-      waitid(P_PID, pid, &WaitIdInfo, WNOWAIT | WEXITED | options);
-
-  if (WaitIdRetVal == -1 || WaitIdInfo.si_pid == 0)
-    return WaitIdRetVal;
-
-  assert(WaitIdInfo.si_pid == pid);
-
-  // The child has already terminated, so a blocking wait on it is okay in the
-  // absence of indiscriminate `wait` calls from the current process (which
-  // would cause the call here to fail with ECHILD).
-  return ::wait4(pid, status, options & ~WNOHANG, usage);
-}
-#endif
 
 ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
                             std::optional<unsigned> SecondsToWait,
@@ -408,7 +369,6 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
   // Parent process: Wait for the child process to terminate.
   int status = 0;
   ProcessInfo WaitResult;
-#ifndef __Fuchsia__
   rusage Info;
   if (ProcStat)
     ProcStat->reset();
@@ -416,7 +376,6 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
   do {
     WaitResult.Pid = sys::wait4(ChildPid, &status, WaitPidOptions, &Info);
   } while (WaitUntilTerminates && WaitResult.Pid == -1 && errno == EINTR);
-#endif
 
   if (WaitResult.Pid != PI.Pid) {
     if (WaitResult.Pid == 0) {
@@ -455,17 +414,12 @@ ProcessInfo llvm::sys::Wait(const ProcessInfo &PI,
     sigaction(SIGALRM, &Old, nullptr);
   }
 
-#ifndef __Fuchsia__
   if (ProcStat) {
     std::chrono::microseconds UserT = toDuration(Info.ru_utime);
     std::chrono::microseconds KernelT = toDuration(Info.ru_stime);
-    uint64_t PeakMemory = 0;
-#if !defined(__HAIKU__) && !defined(__MVS__)
-    PeakMemory = static_cast<uint64_t>(Info.ru_maxrss);
-#endif
+    uint64_t PeakMemory = static_cast<uint64_t>(Info.ru_maxrss);
     *ProcStat = ProcessStatistics{UserT + KernelT, UserT, PeakMemory};
   }
-#endif
 
   // Return the proper exit status. Detect error conditions
   // so we can return -1 for them and set ErrMsg informatively.
@@ -514,12 +468,8 @@ std::error_code llvm::sys::ChangeStdoutMode(fs::OpenFlags Flags) {
 }
 
 std::error_code llvm::sys::ChangeStdinToBinary() {
-#ifdef __MVS__
-  return disableAutoConversion(STDIN_FILENO);
-#else
   // Do nothing, as Unix doesn't differentiate between text and binary.
   return std::error_code();
-#endif
 }
 
 std::error_code llvm::sys::ChangeStdoutToBinary() {
@@ -531,21 +481,8 @@ std::error_code
 llvm::sys::writeFileWithEncoding(StringRef FileName, StringRef Contents,
                                  WindowsEncodingMethod Encoding /*unused*/) {
   std::error_code EC;
-#if defined(__MVS__)
-  // On Unix-like systems, this function always writes UTF-8 data, but on z/OS
-  // USS, text content is always converted to EBCDIC. Use a special class to
-  // force UTF-8 content.
-  struct Utf8Stream : public llvm::raw_fd_ostream {
-    Utf8Stream(StringRef Filename, std::error_code &EC)
-        : raw_fd_ostream(Filename, EC) {
-      setzOSFileTag(get_fd(), CCSID_UTF_8, true);
-    }
-  };
-  Utf8Stream OS(FileName, EC);
-#else
   llvm::raw_fd_ostream OS(FileName, EC,
                           llvm::sys::fs::OpenFlags::OF_TextWithCRLF);
-#endif
 
   if (EC)
     return EC;
