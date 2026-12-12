@@ -352,8 +352,8 @@ static const CallInst *findStackProtectorIntrinsic(Function &F) {
 /// functions with aggregates that contain any buffer regardless of type and
 /// size, and functions that contain stack-based variables that have had their
 /// address taken.
-bool SSPLayoutAnalysis::requiresStackProtector(Function *F,
-                                               SSPLayoutMap *Layout) {
+bool StackProtector::requiresStackProtector(Function *F,
+                                            SSPLayoutMap *Layout) {
   Module *M = F->getParent();
   bool Strong = false;
   bool NeedsProtector = false;
