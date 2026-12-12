@@ -125,8 +125,6 @@ LLVM_ABI bool getForceDwarfFrameSection();
 
 LLVM_ABI bool getDebugStrictDwarf();
 
-LLVM_ABI bool getJMCInstrument();
-
 LLVM_ABI bool getXCOFFReadOnlyPointers();
 
 enum SaveStatsMode { None, Cwd, Obj };

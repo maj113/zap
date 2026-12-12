@@ -428,16 +428,10 @@ LLVM_ABI FunctionPass *createEHContGuardTargetsLegacy();
 /// Create IR Type Promotion pass. \see TypePromotion.cpp
 LLVM_ABI FunctionPass *createTypePromotionLegacyPass();
 
-/// JMC instrument pass.
-LLVM_ABI ModulePass *createJMCInstrumenterPass();
-
 /// This pass converts conditional moves to conditional jumps when profitable.
 LLVM_ABI FunctionPass *createSelectOptimizePass();
 
 LLVM_ABI FunctionPass *createInlineAsmPreparePass();
-
-/// Creates Windows Secure Hot Patch pass. \see WindowsSecureHotPatching.cpp
-LLVM_ABI ModulePass *createWindowsSecureHotPatchingPass();
 
 /// Lowers KCFI operand bundles for indirect calls.
 LLVM_ABI FunctionPass *createKCFIPass();
