@@ -582,12 +582,6 @@ def GR64 : RegisterClass<"X86", [i64], 64,
                          R18, R19, R22, R23, R24, R25, R26, R27, RBX, R14, R15,
                          R12, R13, R20, R21, R28, R29, R30, R31, RBP, RSP, RIP)>;
 
-// GR64PLTSafe - 64-bit GPRs without R10, R11, RSP and RIP. Could be used when
-// emitting code for intrinsics, which use implict input registers.
-def GR64PLTSafe : RegisterClass<"X86", [i64], 64,
-                              (add RAX, RCX, RDX, RSI, RDI, R8, R9,
-                                   RBX, R14, R15, R12, R13, RBP)>;
-
 // It includes the GPR that are used as scratch register for Linux64 calling
 // convention.
 def GR64_ArgRef: RegisterClass<"X86", [i64], 64, (add R10, R11)> {
