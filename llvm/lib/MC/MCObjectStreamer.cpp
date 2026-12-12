@@ -789,18 +789,6 @@ void MCObjectStreamer::emitFileDirective(StringRef Filename) {
   Asm.getWriter().addFileName(Filename);
 }
 
-void MCObjectStreamer::emitFileDirective(StringRef Filename,
-                                         StringRef CompilerVersion,
-                                         StringRef TimeStamp,
-                                         StringRef Description) {
-  MCObjectWriter &W = getAssembler().getWriter();
-  W.addFileName(Filename);
-  if (CompilerVersion.size())
-    W.setCompilerVersion(CompilerVersion);
-  // TODO: add TimeStamp and Description to .file symbol table entry
-  // with the integrated assembler.
-}
-
 void MCObjectStreamer::emitAddrsig() {
   getAssembler().getWriter().emitAddrsigSection();
 }

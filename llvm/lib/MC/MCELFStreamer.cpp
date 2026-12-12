@@ -156,10 +156,7 @@ bool MCELFStreamer::emitSymbolAttribute(MCSymbol *S, MCSymbolAttr Attribute) {
   case MCSA_WeakDefAutoPrivate:
   case MCSA_Invalid:
   case MCSA_IndirectSymbol:
-  case MCSA_Exported:
   case MCSA_WeakAntiDep:
-  case MCSA_OSLinkage:
-  case MCSA_XPLinkage:
     return false;
 
   case MCSA_NoDeadStrip:
@@ -245,9 +242,6 @@ bool MCELFStreamer::emitSymbolAttribute(MCSymbol *S, MCSymbolAttr Attribute) {
 
   case MCSA_AltEntry:
     llvm_unreachable("ELF doesn't support the .alt_entry attribute");
-
-  case MCSA_LGlobal:
-    llvm_unreachable("ELF doesn't support the .lglobl attribute");
   }
 
   return true;
