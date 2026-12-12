@@ -45,12 +45,6 @@ const EHPersonality EHPersonality::MSVC_CxxFrameHandler3 = {
     "__CxxFrameHandler3", nullptr};
 const EHPersonality EHPersonality::MSVC_CxxFrameHandler4 = {
     "__CxxFrameHandler4", nullptr};
-const EHPersonality EHPersonality::GNU_Wasm_CPlusPlus = {
-    "__gxx_wasm_personality_v0", nullptr};
-const EHPersonality EHPersonality::XL_CPlusPlus = {"__xlcxx_personality_v1",
-                                                   nullptr};
-const EHPersonality EHPersonality::ZOS_CPlusPlus = {"__zos_cxx_personality_v2",
-                                                    nullptr};
 
 static const EHPersonality &
 getMSVCCXXPersonality(const TargetInfo &Target, const CodeGenOptions &CGOpts) {
@@ -80,8 +74,6 @@ static const EHPersonality &getObjCPersonality(const TargetInfo &Target,
   const llvm::Triple &T = Target.getTriple();
   if (T.isWindowsMSVCEnvironment())
     return getMSVCCXXPersonality(Target, CGOpts);
-  if (T.isWasm())
-    return EHPersonality::GNU_Wasm_CPlusPlus;
 
   switch (L.ObjCRuntime.getKind()) {
   case ObjCRuntime::FragileMacOSX:
@@ -112,18 +104,12 @@ const EHPersonality &getCXXEHPersonality(const TargetInfo &Target,
   const llvm::Triple &T = Target.getTriple();
   if (T.isWindowsMSVCEnvironment())
     return getMSVCCXXPersonality(Target, CGOpts);
-  if (T.isOSAIX())
-    return EHPersonality::XL_CPlusPlus;
   if (CGOpts.hasSjLjExceptions())
     return EHPersonality::GNU_CPlusPlus_SJLJ;
   if (CGOpts.hasDWARFExceptions())
     return EHPersonality::GNU_CPlusPlus;
   if (CGOpts.hasSEHExceptions())
     return EHPersonality::GNU_CPlusPlus_SEH;
-  if (CGOpts.hasWasmExceptions())
-    return EHPersonality::GNU_Wasm_CPlusPlus;
-  if (T.isOSzOS())
-    return EHPersonality::ZOS_CPlusPlus;
   return EHPersonality::GNU_CPlusPlus;
 }
 
@@ -135,8 +121,6 @@ static const EHPersonality &getObjCXXPersonality(const TargetInfo &Target,
   auto Triple = Target.getTriple();
   if (Triple.isWindowsMSVCEnvironment())
     return getMSVCCXXPersonality(Target, CGOpts);
-  if (Triple.isWasm())
-    return EHPersonality::GNU_Wasm_CPlusPlus;
 
   switch (L.ObjCRuntime.getKind()) {
   // In the fragile ABI, just use C++ exception handling and hope

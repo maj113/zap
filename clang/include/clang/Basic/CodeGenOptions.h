@@ -196,9 +196,7 @@ public:
     None,
     SjLj,
     WinEH,
-    DwarfCFI,
-    Wasm,
-    Emscripten
+    DwarfCFI
   };
 
   /// Translate a clang ExceptionHandlingKind into the corresponding LLVM
@@ -216,10 +214,6 @@ public:
       return llvm::ExceptionHandling::WinEH;
     case ExceptionHandlingKind::DwarfCFI:
       return llvm::ExceptionHandling::DwarfCFI;
-    case ExceptionHandlingKind::Wasm:
-      return llvm::ExceptionHandling::Wasm;
-    case ExceptionHandlingKind::Emscripten:
-      return llvm::ExceptionHandling::Emscripten;
     }
     llvm_unreachable("invalid ExceptionHandlingKind");
   }
@@ -544,14 +538,6 @@ public:
 
   bool hasDWARFExceptions() const {
     return getExceptionHandling() == ExceptionHandlingKind::DwarfCFI;
-  }
-
-  bool hasWasmExceptions() const {
-    return getExceptionHandling() == ExceptionHandlingKind::Wasm;
-  }
-
-  bool hasEmscriptenExceptions() const {
-    return getExceptionHandling() == ExceptionHandlingKind::Emscripten;
   }
 
   /// Check if Clang profile instrumenation is on.

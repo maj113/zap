@@ -151,7 +151,6 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
     Cont = CGF.getJumpDestInCurrentScope("eh.cont");
 
   bool useFunclets = getEHPersonality(CGF).usesFuncletPads();
-  bool IsWasm = getEHPersonality(CGF).isWasmPersonality();
   bool IsMSVC = getEHPersonality(CGF).isMSVCPersonality();
 
   CodeGenFunction::FinallyInfo FinallyInfo;
@@ -232,38 +231,19 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
   CGF.EmitStmt(S.getTryBody());
 
   // Leave the try.
-  llvm::BasicBlock *DispatchBlock = nullptr;
-  if (S.getNumCatchStmts()) {
-    EHCatchScope &CatchScope = cast<EHCatchScope>(*CGF.EHStack.begin());
-    if (CatchScope.hasEHBranches())
-      DispatchBlock = CatchScope.getCachedEHDispatchBlock();
+  if (S.getNumCatchStmts())
     CGF.popCatchScope();
-  }
 
   // We save the old funclet pad here before we traverse each catch handler.
   {
     SaveAndRestore RestoreCurrentFuncletPad(CGF.CurrentFuncletPad);
-    llvm::BasicBlock *WasmCatchStartBlock = nullptr;
     llvm::CatchPadInst *CPI = nullptr;
-    if (DispatchBlock && IsWasm) {
-      auto *CatchSwitch =
-          cast<llvm::CatchSwitchInst>(DispatchBlock->getFirstNonPHIIt());
-      WasmCatchStartBlock = CatchSwitch->hasUnwindDest()
-                                ? CatchSwitch->getSuccessor(1)
-                                : CatchSwitch->getSuccessor(0);
-      CPI = cast<llvm::CatchPadInst>(WasmCatchStartBlock->getFirstNonPHIIt());
-      CGF.CurrentFuncletPad = CPI;
-    }
 
     // Remember where we were.
     CGBuilderTy::InsertPoint SavedIP = CGF.Builder.saveAndClearIP();
 
-    // Emit the handlers. If there is no catch-all handler, we need to emit a
-    // fallthrough block in WASM. We therefore need to know if we have a
-    // catch-all handler in this catch scope.
-    bool HasCatchAll = false;
+    // Emit the handlers.
     for (CatchHandler &Handler : Handlers) {
-      HasCatchAll |= Handler.TypeInfo == nullptr;
       CGF.EmitBlock(Handler.Block);
 
       CodeGenFunction::LexicalScope Cleanups(CGF,
@@ -320,10 +300,6 @@ void CGObjCRuntime::EmitTryCatchStmt(CodeGenFunction &CGF,
       Cleanups.ForceCleanup();
 
       CGF.EmitBranchThroughCleanup(Cont);
-    }
-
-    if (IsWasm && !HasCatchAll && WasmCatchStartBlock) {
-      CGF.WasmEmitFallthroughRethrow(WasmCatchStartBlock);
     }
 
     // Go back to the try-statement fallthrough.

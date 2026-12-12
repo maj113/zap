@@ -37,7 +37,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Value.h"
-#include "llvm/Support/ConvertEBCDIC.h"
 #include "llvm/Support/ScopedPrinter.h"
 
 #include <optional>
@@ -3565,16 +3564,8 @@ llvm::GlobalVariable *ItaniumRTTIBuilder::GetAddrOfTypeName(
   // We know that the mangled name of the type starts at index 4 of the
   // mangled name of the typename, so we can just index into it in order to
   // get the mangled name of the type.
-  llvm::Constant *Init;
-  if (CGM.getTriple().isOSzOS()) {
-    // On z/OS, typename is stored as 2 encodings: EBCDIC followed by ASCII.
-    SmallString<256> DualEncodedName;
-    llvm::ConverterEBCDIC::convertToEBCDIC(Name.substr(4), DualEncodedName);
-    DualEncodedName += '\0';
-    DualEncodedName += Name.substr(4);
-    Init = llvm::ConstantDataArray::getString(VMContext, DualEncodedName);
-  } else
-    Init = llvm::ConstantDataArray::getString(VMContext, Name.substr(4));
+  llvm::Constant *Init =
+      llvm::ConstantDataArray::getString(VMContext, Name.substr(4));
 
   auto Align = CGM.getContext().getTypeAlignInChars(CGM.getContext().CharTy);
 
@@ -4916,14 +4907,7 @@ void WebAssemblyCXXABI::emitBeginCatch(CodeGenFunction &CGF,
 llvm::CallInst *
 WebAssemblyCXXABI::emitTerminateForUnexpectedException(CodeGenFunction &CGF,
                                                        llvm::Value *Exn) {
-  // Itanium ABI calls __clang_call_terminate(), which __cxa_begin_catch() on
-  // the violating exception to mark it handled, but it is currently hard to do
-  // with wasm EH instruction structure with catch/catch_all, we just call
-  // std::terminate and ignore the violating exception as in CGCXXABI in Wasm EH
-  // and call __clang_call_terminate only in Emscripten EH.
-  // TODO Consider code transformation that makes calling __clang_call_terminate
-  // in Wasm EH possible.
-  if (Exn && !getEHPersonality(CGF).isWasmPersonality()) {
+  if (Exn) {
     assert(CGF.CGM.getLangOpts().CPlusPlus);
     return CGF.EmitNounwindRuntimeCall(getClangCallTerminateFn(CGF.CGM), Exn);
   }

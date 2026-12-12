@@ -2182,16 +2182,11 @@ def fsjlj_exceptions : Flag<["-"], "fsjlj-exceptions">, Group<f_Group>,
   HelpText<"Use SjLj style exceptions">;
 def fseh_exceptions : Flag<["-"], "fseh-exceptions">, Group<f_Group>,
   HelpText<"Use SEH style exceptions">;
-def fwasm_exceptions : Flag<["-"], "fwasm-exceptions">, Group<f_Group>,
-  HelpText<"Use WebAssembly style exceptions">;
-def femscripten_exceptions : Flag<["-"], "femscripten-exceptions">,
-  Group<f_Group>,
-  HelpText<"Use Emscripten JavaScript-based C++ exceptions">;
 def exception_model : Separate<["-"], "exception-model">,
   Visibility<[CC1Option]>, HelpText<"The exception model">,
-  Values<"dwarf,sjlj,seh,wasm,emscripten,none">,
+  Values<"dwarf,sjlj,seh,none">,
   NormalizedValuesScope<"CodeGenOptions::ExceptionHandlingKind">,
-  NormalizedValues<["DwarfCFI", "SjLj", "WinEH", "Wasm", "Emscripten", "None"]>,
+  NormalizedValues<["DwarfCFI", "SjLj", "WinEH", "None"]>,
   MarshallingInfoEnum<CodeGenOpts<"ExceptionHandling">, "Default">;
 def exception_model_EQ : Joined<["-"], "exception-model=">,
   Visibility<[CC1Option]>, Alias<exception_model>;
