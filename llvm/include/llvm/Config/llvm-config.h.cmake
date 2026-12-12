@@ -74,9 +74,6 @@
 /* Define if zstd compression is available */
 #cmakedefine01 LLVM_ENABLE_ZSTD
 
-/* Define if xz (lzma) decompression is available */
-#cmakedefine01 LLVM_ENABLE_LZMA
-
 /* Define to 1 if you have the <sysexits.h> header file. */
 #cmakedefine HAVE_SYSEXITS_H ${HAVE_SYSEXITS_H}
 
@@ -101,9 +98,6 @@
 
 /* Define if building LLVM with LLVM_ENABLE_IO_SANDBOX */
 #cmakedefine01 LLVM_ENABLE_IO_SANDBOX
-
-/* Define if logf128 is available */
-#cmakedefine LLVM_HAS_LOGF128
 
 /* Define to 1 to enable expensive checks for debug location coverage checking,
    and to 0 otherwise. */

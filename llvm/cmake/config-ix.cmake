@@ -70,18 +70,6 @@ if(LLVM_USING_GLIBC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 
 # include checks
-check_c_source_compiles("
-        #if __has_attribute(used)
-        #define LLVM_ATTRIBUTE_USED __attribute__((__used__))
-        #else
-        #define LLVM_ATTRIBUTE_USED
-        #endif
-        LLVM_ATTRIBUTE_USED void *foo() {
-          return __builtin_thread_pointer();
-        }
-        int main(void) { return 0; }"
-        HAVE_BUILTIN_THREAD_POINTER)
-
 if(APPLE)
   check_c_source_compiles("
      static const char *__crashreporter_info__ = 0;
@@ -171,29 +159,6 @@ if(LLVM_ENABLE_ZSTD)
   endif()
 endif()
 
-if(LLVM_ENABLE_LZMA)
-  if(LLVM_ENABLE_LZMA STREQUAL FORCE_ON)
-    find_package(LibLZMA REQUIRED)
-  elseif(NOT LLVM_USE_SANITIZER MATCHES "Memory.*")
-    find_package(LibLZMA)
-  endif()
-  if(LIBLZMA_FOUND)
-    # Check that the liblzma we found is usable. FindLibLZMA locates lzma.h and
-    # link-probes the library, but never compiles the header, so it reports
-    # success for an installation whose header cannot be included.
-    cmake_push_check_state()
-    list(APPEND CMAKE_REQUIRED_LIBRARIES LibLZMA::LibLZMA)
-    check_symbol_exists(lzma_stream_buffer_decode lzma.h HAVE_LZMA)
-    cmake_pop_check_state()
-    if(LLVM_ENABLE_LZMA STREQUAL FORCE_ON AND NOT HAVE_LZMA)
-      message(FATAL_ERROR "Failed to configure lzma")
-    endif()
-  endif()
-  set(LLVM_ENABLE_LZMA "${HAVE_LZMA}")
-else()
-  set(LLVM_ENABLE_LZMA 0)
-endif()
-
 if(LLVM_ENABLE_LIBXML2)
   if(LLVM_ENABLE_LIBXML2 STREQUAL FORCE_ON)
     find_package(LibXml2 REQUIRED)
@@ -227,17 +192,6 @@ if(LLVM_ENABLE_LIBXML2)
     endif()
   endif()
   set(LLVM_ENABLE_LIBXML2 "${HAVE_LIBXML2}")
-endif()
-
-if(LLVM_HAS_LOGF128)
-  include(CheckCXXSymbolExists)
-  check_cxx_symbol_exists(logf128 math.h HAS_LOGF128)
-
-  if(LLVM_HAS_LOGF128 STREQUAL FORCE_ON AND NOT HAS_LOGF128)
-    message(FATAL_ERROR "Failed to configure logf128")
-  endif()
-
-  set(LLVM_HAS_LOGF128 "${HAS_LOGF128}")
 endif()
 
 if (LLVM_ENABLE_ICU STREQUAL FORCE_ON AND LLVM_ENABLE_ICONV STREQUAL FORCE_ON)
@@ -297,11 +251,6 @@ if(C_SUPPORTS_WERROR_UNGUARDED_AVAILABILITY_NEW)
   set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -Werror=unguarded-availability-new")
 endif()
 
-# Determine whether we can register EH tables.
-check_symbol_exists(__register_frame "${CMAKE_CURRENT_LIST_DIR}/unwind.h" HAVE_REGISTER_FRAME)
-check_symbol_exists(__deregister_frame "${CMAKE_CURRENT_LIST_DIR}/unwind.h" HAVE_DEREGISTER_FRAME)
-check_symbol_exists(__unw_add_dynamic_fde "${CMAKE_CURRENT_LIST_DIR}/unwind.h" HAVE_UNW_ADD_DYNAMIC_FDE)
-
 check_symbol_exists(_Unwind_Backtrace "unwind.h" HAVE__UNWIND_BACKTRACE)
 check_symbol_exists(getpagesize unistd.h HAVE_GETPAGESIZE)
 check_symbol_exists(sysconf unistd.h HAVE_SYSCONF)
@@ -327,7 +276,6 @@ check_symbol_exists(pread unistd.h HAVE_PREAD)
 check_symbol_exists(sbrk unistd.h HAVE_SBRK)
 check_symbol_exists(strerror_r string.h HAVE_STRERROR_R)
 check_symbol_exists(strerror_s string.h HAVE_DECL_STRERROR_S)
-check_symbol_exists(setenv stdlib.h HAVE_SETENV)
 if(WIN32)
   check_symbol_exists(_chsize_s io.h HAVE__CHSIZE_S)
 
@@ -500,7 +448,6 @@ endif ()
 
 if( MSVC )
   set(SHLIBEXT ".lib")
-  set(stricmp "_stricmp")
   set(strdup "_strdup")
 
   # Allow setting clang-cl's /winsysroot flag.
