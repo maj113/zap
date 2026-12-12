@@ -16,7 +16,6 @@
 #include "AArch64PointerAuth.h"
 #include "AArch64Subtarget.h"
 #include "MCTargetDesc/AArch64AddressingModes.h"
-#include "MCTargetDesc/AArch64MCLFIRewriter.h"
 #include "MCTargetDesc/AArch64MCTargetDesc.h"
 #include "Utils/AArch64BaseInfo.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -89,99 +88,11 @@ AArch64InstrInfo::AArch64InstrInfo(const AArch64Subtarget &STI)
                           AArch64::ADJCALLSTACKUP, AArch64::CATCHRET),
       RI(STI.getTargetTriple(), STI.getHwMode()), Subtarget(STI) {}
 
-/// Return the maximum number of bytes of code the specified instruction may be
-/// after LFI rewriting. If the instruction is not rewritten, std::nullopt is
-/// returned (use default sizing).
-///
-/// NOTE: the size estimates here must be kept in sync with the rewrites in
-/// AArch64MCLFIRewriter.cpp. Sizes may be overestimates of the rewritten
-/// instruction sequences.
-static std::optional<unsigned> getLFIInstSizeInBytes(const MachineInstr &MI) {
-  switch (MI.getOpcode()) {
-  case AArch64::SVC:
-    // SVC expands to 4 instructions.
-    return 16;
-  case AArch64::BR:
-  case AArch64::BLR:
-    // Indirect branches/calls expand to 2 instructions (guard + br/blr).
-    return 8;
-  case AArch64::RET:
-    // RET through another register expands to 2 instructions (guard + ret).
-    // RET through LR may also expand to 2 instructions if a deferred LR guard
-    // is flushed before the return.
-    return 8;
-  case AArch64::RETAA:
-  case AArch64::RETAB:
-    // Authenticated returns expand to 3 instructions (authenticate + guard +
-    // ret).
-    return 12;
-  case AArch64::BRAA:
-  case AArch64::BRAAZ:
-  case AArch64::BRAB:
-  case AArch64::BRABZ:
-  case AArch64::BLRAA:
-  case AArch64::BLRAAZ:
-  case AArch64::BLRAB:
-  case AArch64::BLRABZ:
-    // Authenticated branches/calls expand to 3 instructions (authenticate +
-    // guard + branch).
-    return 12;
-  case AArch64::AUTIASP:
-  case AArch64::AUTIBSP:
-  case AArch64::AUTIAZ:
-  case AArch64::AUTIBZ:
-  case AArch64::XPACLRI:
-    // Authenticating LR expands to the instruction plus a deferred LR guard.
-    return 8;
-  case AArch64::SYSxt:
-    // VA-based DC/IC ops (op1=3, Cn=7, op2=1) expand to 2 instructions.
-    if (MI.getOperand(0).getImm() == 3 && MI.getOperand(1).getImm() == 7 &&
-        MI.getOperand(3).getImm() == 1)
-      return 8;
-    return std::nullopt;
-  default:
-    break;
-  }
-
-  // Detect instructions that explicitly define SP or LR.
-  bool ModifiesLR = false;
-  bool ModifiesSP = false;
-  for (const MachineOperand &MO : MI.defs()) {
-    if (!MO.isReg())
-      continue;
-    if (MO.getReg() == AArch64::LR)
-      ModifiesLR = true;
-    else if (MO.getReg() == AArch64::SP)
-      ModifiesSP = true;
-  }
-
-  // Memory accesses expand to a base-register guard plus the rewritten access
-  // (8 bytes), with an extra base-register update for pre/post-index forms (12
-  // bytes total). If the access also defines LR, an LR mask is appended (+4
-  // bytes). Depending on additional optimizations that the rewriter performs,
-  // this may be an overestimate.
-  if (MI.mayLoadOrStore()) {
-    unsigned Size = isLFIPrePostMemAccess(MI.getOpcode()) ? 12 : 8;
-    if (ModifiesLR)
-      Size += 4;
-    return Size;
-  }
-
-  // Non memory operations that modify LR or SP expand to 2 instructions.
-  if (ModifiesSP || ModifiesLR)
-    return 8;
-
-  // Default case: instructions that don't cause expansion.
-  // - TP accesses in LFI are a single load/store, so no expansion.
-  // - All remaining instructions are not rewritten.
-  return std::nullopt;
-}
-
 /// GetInstSize - Return the number of bytes of code the specified
 /// instruction may be.  This returns the maximum number of bytes.
 unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   const MCInstrDesc &Desc = MI.getDesc();
-  if (!Desc.isPseudo() && !Subtarget.isLFI()) {
+  if (!Desc.isPseudo()) {
     assert(Desc.getSize() == 4 && "Unexpected instruction size");
     return 4;
   }
@@ -204,12 +115,7 @@ unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
   // FIXME: We currently only handle pseudoinstructions that don't get expanded
   //        before the assembly printer.
   unsigned NumBytes = 0;
-
-  // LFI rewriter expansions that supersede normal sizing.
   const auto &STI = MF->getSubtarget<AArch64Subtarget>();
-  if (STI.isLFI())
-    if (auto Size = getLFIInstSizeInBytes(MI))
-      return *Size;
 
   if (!MI.isBundle() && isTailCallReturnInst(MI)) {
     NumBytes = Desc.getSize() ? Desc.getSize() : 4;

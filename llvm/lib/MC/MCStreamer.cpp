@@ -20,7 +20,6 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstPrinter.h"
-#include "llvm/MC/MCLFIRewriter.h"
 #include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/MC/MCRegisterInfo.h"
@@ -96,10 +95,6 @@ MCStreamer::MCStreamer(MCContext &Ctx)
 }
 
 MCStreamer::~MCStreamer() = default;
-
-void MCStreamer::setLFIRewriter(std::unique_ptr<MCLFIRewriter> Rewriter) {
-  LFIRewriter = std::move(Rewriter);
-}
 
 void MCStreamer::reset() {
   DwarfFrameInfos.clear();
@@ -439,9 +434,6 @@ void MCStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
   assert(Symbol->isUndefined() && "Cannot define a symbol twice!");
 
   Symbol->setFragment(&getCurrentSectionOnly()->getDummyFragment());
-
-  if (LFIRewriter)
-    LFIRewriter->onLabel(Symbol, *this);
 
   MCTargetStreamer *TS = getTargetStreamer();
   if (TS)
@@ -1337,9 +1329,6 @@ void MCStreamer::finish(SMLoc EndLoc) {
     getContext().reportError(EndLoc, "Unfinished frame!");
     return;
   }
-
-  if (LFIRewriter)
-    LFIRewriter->finish(*this);
 
   MCTargetStreamer *TS = getTargetStreamer();
   if (TS)

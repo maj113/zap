@@ -11,9 +11,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "AArch64MCTargetDesc.h"
+#include "AArch64AddressingModes.h"
 #include "AArch64ELFStreamer.h"
 #include "AArch64MCAsmInfo.h"
-#include "AArch64MCLFIRewriter.h"
 #include "AArch64MCOptions.h"
 #include "AArch64WinCOFFStreamer.h"
 #include "MCTargetDesc/AArch64InstPrinter.h"
@@ -509,13 +509,6 @@ static MCInstrAnalysis *createAArch64InstrAnalysis(const MCInstrInfo *Info) {
   return new AArch64MCInstrAnalysis(Info);
 }
 
-static MCLFIRewriter *
-createAArch64MCLFIRewriter(MCContext &Ctx,
-                           std::unique_ptr<MCRegisterInfo> &&RegInfo,
-                           std::unique_ptr<MCInstrInfo> &&InstInfo) {
-  return new AArch64MCLFIRewriter(Ctx, std::move(RegInfo), std::move(InstInfo));
-}
-
 // Force static initialization.
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64TargetMC() {
@@ -545,9 +538,6 @@ LLVMInitializeAArch64TargetMC() {
     TargetRegistry::RegisterELFStreamer(*T, createAArch64ELFStreamer);
     TargetRegistry::RegisterMachOStreamer(*T, createMachOStreamer);
     TargetRegistry::RegisterCOFFStreamer(*T, createAArch64WinCOFFStreamer);
-
-    // Register the LFI rewriter.
-    TargetRegistry::RegisterMCLFIRewriter(*T, createAArch64MCLFIRewriter);
 
     // Register the obj target streamer.
     TargetRegistry::RegisterObjectTargetStreamer(
