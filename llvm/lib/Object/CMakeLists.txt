@@ -1,7 +1,6 @@
 add_llvm_component_library(LLVMObject
   Archive.cpp
   ArchiveWriter.cpp
-  BBAddrMap.cpp
   Binary.cpp
   BuildID.cpp
   COFFImportFile.cpp
@@ -21,8 +20,6 @@ add_llvm_component_library(LLVMObject
   RecordStreamer.cpp
   RelocationResolver.cpp
   SymbolicFile.cpp
-  SymbolSize.cpp
-  MachOUniversalWriter.cpp
   WindowsMachineFlag.cpp
   WindowsResource.cpp
 

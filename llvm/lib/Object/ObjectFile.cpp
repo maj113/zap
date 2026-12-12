@@ -73,14 +73,6 @@ bool ObjectFile::isSectionBitcode(DataRefImpl Sec) const {
 
 bool ObjectFile::isSectionStripped(DataRefImpl Sec) const { return false; }
 
-bool ObjectFile::isBerkeleyText(DataRefImpl Sec) const {
-  return isSectionText(Sec);
-}
-
-bool ObjectFile::isBerkeleyData(DataRefImpl Sec) const {
-  return isSectionData(Sec);
-}
-
 bool ObjectFile::isDebugSection(DataRefImpl Sec) const { return false; }
 
 bool ObjectFile::hasDebugInfo() const {

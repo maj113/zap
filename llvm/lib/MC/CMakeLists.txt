@@ -28,7 +28,6 @@ add_llvm_component_library(LLVMMC
   MCFragment.cpp
   MCInst.cpp
   MCInstPrinter.cpp
-  MCInstrAnalysis.cpp
   MCInstrDesc.cpp
   MCInstrInfo.cpp
   MCLabel.cpp

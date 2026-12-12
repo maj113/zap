@@ -1097,7 +1097,6 @@ public:
   uint8_t getBytesInAddress() const override;
   StringRef getFileFormatName() const override;
   Triple::ArchType getArch() const override;
-  Expected<uint64_t> getStartAddress() const override;
   Expected<SubtargetFeatures> getFeatures() const override {
     return SubtargetFeatures();
   }
