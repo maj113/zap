@@ -37,18 +37,15 @@ def KEYSYCL : TokenKey<0x800000>;
 def KEYCUDA : TokenKey<0x1000000>;
 def KEYZOS : TokenKey<0x2000000>;
 def KEYNOZOS : TokenKey<0x4000000>;
-def KEYHLSL : TokenKey<0x8000000>;
-def KEYFIXEDPOINT : TokenKey<0x10000000>;
-def KEYDEFERTS : TokenKey<0x20000000>;
-def KEYNOHLSL : TokenKey<0x40000000>;
+def KEYFIXEDPOINT : TokenKey<0x8000000>;
+def KEYDEFERTS : TokenKey<0x10000000>;
 
-def KEYMAX : TokenKey<KEYNOHLSL.Value>;
+def KEYMAX : TokenKey<KEYDEFERTS.Value>;
 def KEYALLCXX : TokenKey<!or(KEYCXX.Value, KEYCXX11.Value, KEYCXX20.Value)>;
 def KEYALL : TokenKey<!and(!or(KEYMAX.Value, !sub(KEYMAX.Value, 1)),
                            !xor(KEYNOMS18.Value, -1),
                            !xor(KEYNOOPENCL.Value, -1),
-                           !xor(KEYNOZOS.Value, -1),
-                           !xor(KEYNOHLSL.Value, -1))>;
+                           !xor(KEYNOZOS.Value, -1))>;
 class Trait<string P> {
   string Prefix = P;
   string Spelling = "";
@@ -608,27 +605,6 @@ def PtrAuthTypeDiscriminator : UnaryExprOrTypeTrait {
 def VecStep : UnaryExprOrTypeTrait {
   let Spelling = "vec_step";
   let KeyFlags = [KEYOPENCLC, KEYOPENCLCXX, KEYALTIVEC, KEYZVECTOR];
-}
-
-// HLSL Type traits
-def IsScalarizedLayoutCompatible : BinaryTrait {
-  let Spelling = "__builtin_hlsl_is_scalarized_layout_compatible";
-  let KeyFlags = [KEYHLSL];
-}
-
-def IsIntangibleType : UnaryTrait {
-  let Spelling = "__builtin_hlsl_is_intangible";
-  let KeyFlags = [KEYHLSL];
-}
-
-def IsTypedResourceElementCompatible : UnaryTrait {
-  let Spelling = "__builtin_hlsl_is_typed_resource_element_compatible";
-  let KeyFlags = [KEYHLSL];
-}
-
-def IsConstantBufferElementCompatible : UnaryTrait {
-  let Spelling = "__builtin_hlsl_is_constant_buffer_element_compatible";
-  let KeyFlags = [KEYHLSL];
 }
 
 // OpenMP Type Traits

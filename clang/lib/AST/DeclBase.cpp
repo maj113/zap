@@ -913,8 +913,6 @@ unsigned Decl::getIdentifierNamespaceForKind(Kind DeclKind) {
     case ObjCMethod:
     case ObjCProperty:
     case MSProperty:
-    case HLSLBuffer:
-    case HLSLRootSignature:
       return IDNS_Ordinary;
     case Label:
       return IDNS_Label;
@@ -1428,7 +1426,7 @@ bool DeclContext::isTransparentContext() const {
   if (getDeclKind() == Decl::Enum)
     return !cast<EnumDecl>(this)->isScoped();
 
-  return isa<LinkageSpecDecl, ExportDecl, HLSLBufferDecl>(this);
+  return isa<LinkageSpecDecl, ExportDecl>(this);
 }
 
 static bool isLinkageSpecContext(const DeclContext *DC,
@@ -1505,15 +1503,6 @@ DeclContext *DeclContext::getPrimaryContext() {
   case Decl::RequiresExprBody:
   case Decl::CXXExpansionStmt:
     // There is only one DeclContext for these entities.
-    return this;
-
-  case Decl::HLSLBuffer:
-    // Each buffer, even with the same name, is a distinct construct.
-    // Multiple buffers with the same name are allowed for backward
-    // compatibility.
-    // As long as buffers have unique resource bindings the names don't matter.
-    // The names get exposed via the CPU-side reflection API which
-    // supports querying bindings, so we cannot remove them.
     return this;
 
   case Decl::TranslationUnit:
@@ -1842,14 +1831,6 @@ void DeclContext::addDecl(Decl *D) {
         makeDeclVisibleInContextWithFlags(ND, false, true);
 }
 
-void DeclContext::addDeclInternal(Decl *D) {
-  addHiddenDecl(D);
-
-  if (auto *ND = dyn_cast<NamedDecl>(D))
-    ND->getDeclContext()->getPrimaryContext()->
-        makeDeclVisibleInContextWithFlags(ND, true, true);
-}
-
 /// buildLookup - Build the lookup data structure with all of the
 /// declarations in this DeclContext (and any other contexts linked
 /// to it or transparent contexts nested within it) and return it.
@@ -2021,45 +2002,6 @@ void DeclContext::loadLazyLocalLexicalLookups() {
     for (auto *Context : Contexts)
       buildLookupImpl(Context, hasExternalVisibleStorage());
     setHasLazyLocalLexicalLookups(false);
-  }
-}
-
-void DeclContext::localUncachedLookup(DeclarationName Name,
-                                      SmallVectorImpl<NamedDecl *> &Results) {
-  Results.clear();
-
-  // If there's no external storage, just perform a normal lookup and copy
-  // the results.
-  if (!hasExternalVisibleStorage() && !hasExternalLexicalStorage() && Name) {
-    lookup_result LookupResults = lookup(Name);
-    llvm::append_range(Results, LookupResults);
-    if (!Results.empty())
-      return;
-  }
-
-  // If we have a lookup table, check there first. Maybe we'll get lucky.
-  // FIXME: Should we be checking these flags on the primary context?
-  if (Name && !hasLazyLocalLexicalLookups() &&
-      !hasLazyExternalLexicalLookups()) {
-    if (StoredDeclsMap *Map = LookupPtr) {
-      StoredDeclsMap::iterator Pos = Map->find(Name);
-      if (Pos != Map->end()) {
-        Results.insert(Results.end(),
-                       Pos->second.getLookupResult().begin(),
-                       Pos->second.getLookupResult().end());
-        return;
-      }
-    }
-  }
-
-  // Slow case: grovel through the declarations in our chain looking for
-  // matches.
-  // FIXME: If we have lazy external declarations, this will not find them!
-  // FIXME: Should we CollectAllContexts and walk them all here?
-  for (Decl *D = FirstDecl; D; D = D->getNextDeclInContext()) {
-    if (auto *ND = dyn_cast<NamedDecl>(D))
-      if (ND->getDeclName() == Name)
-        Results.push_back(ND);
   }
 }
 

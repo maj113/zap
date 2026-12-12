@@ -10,7 +10,6 @@ set(LLVM_LINK_COMPONENTS
   Coroutines
   Demangle
   FrontendDriver
-  FrontendHLSL
   FrontendOpenMP
   FrontendOffloading
   IPO
@@ -77,8 +76,6 @@ add_clang_library(clangCodeGen
   CGExprConstant.cpp
   CGExprScalar.cpp
   CGGPUBuiltin.cpp
-  CGHLSLRuntime.cpp
-  CGHLSLBuiltins.cpp
   CGLoopInfo.cpp
   CGNonTrivialStruct.cpp
   CGObjC.cpp
@@ -104,7 +101,6 @@ add_clang_library(clangCodeGen
   CodeGenTypes.cpp
   ConstantInitBuilder.cpp
   ItaniumCXXABI.cpp
-  HLSLBufferLayoutBuilder.cpp
   LinkInModulesPass.cpp
   MacroPPCallbacks.cpp
   MicrosoftCXXABI.cpp

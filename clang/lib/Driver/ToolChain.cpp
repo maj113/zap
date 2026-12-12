@@ -7,10 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Driver/ToolChain.h"
-#include "ClangCLArgs.h"
 #include "ToolChains/Arch/AArch64.h"
 #include "ToolChains/Clang.h"
-#include "ToolChains/InterfaceStubs.h"
 #include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/Sanitizers.h"
 #include "clang/Config/config.h"
@@ -433,10 +431,8 @@ static const DriverSuffix *FindDriverSuffix(StringRef ProgName, size_t &Pos) {
       {"clang-cpp", "--driver-mode=cpp"},
       {"clang-g++", "--driver-mode=g++"},
       {"clang-gcc", nullptr},
-      {"clang-cl", "--driver-mode=cl"},
       {"cc", nullptr},
       {"cpp", "--driver-mode=cpp"},
-      {"cl", "--driver-mode=cl"},
       {"++", "--driver-mode=g++"},
   };
 
@@ -597,12 +593,6 @@ Tool *ToolChain::getStaticLibTool() const {
   return StaticLibTool.get();
 }
 
-Tool *ToolChain::getIfsMerge() const {
-  if (!IfsMerge)
-    IfsMerge.reset(new tools::ifstool::Merger(*this));
-  return IfsMerge.get();
-}
-
 Tool *ToolChain::getOffloadBundler() const {
   if (!OffloadBundler)
     OffloadBundler.reset(new tools::OffloadBundler(*this));
@@ -625,9 +615,6 @@ Tool *ToolChain::getTool(Action::ActionClass AC) const {
   switch (AC) {
   case Action::AssembleJobClass:
     return getAssemble();
-
-  case Action::IfsMergeJobClass:
-    return getIfsMerge();
 
   case Action::LinkJobClass:
     return getLink();
@@ -1790,25 +1777,13 @@ llvm::opt::DerivedArgList *ToolChain::TranslateOpenMPTargetArgs(
     }
     XOpenMPTargetArg->setBaseArg(A);
     A = XOpenMPTargetArg.release();
-    if (A->getOption().matches(options::OPT_D) &&
-        (getDriver().IsCLMode() || HostTriple.isWindowsMSVCEnvironment()))
-      A->getValues()[0] =
-          ClangCLArgs::translateMacroDefinition(A->getValue(), Args);
     AllocatedArgs.push_back(A);
     DAL->append(A);
     Modified = true;
   }
 
-  if (Modified) {
-    // GNU-mode Clang targeting MSVC also accepts forwarded clang-cl options.
-    if (!getDriver().IsCLMode() && HostTriple.isWindowsMSVCEnvironment()) {
-      DerivedArgList *Translated =
-          ClangCLArgs::translateArgs(*DAL, HostTriple, Args);
-      delete DAL;
-      return Translated;
-    }
+  if (Modified)
     return DAL;
-  }
 
   delete DAL;
   return nullptr;
@@ -1882,14 +1857,6 @@ void ToolChain::TranslateXarchArgs(
     DAL->AddSynthesizedArg(A);
   else
     AllocatedArgs->push_back(A);
-
-  // Forwarded macros are parsed after the shared input translation.
-  if (A->getOption().matches(options::OPT_D) &&
-      (getDriver().IsCLMode() ||
-       llvm::Triple(llvm::Triple::normalize(getDriver().getTargetTriple()))
-           .isWindowsMSVCEnvironment()))
-    A->getValues()[0] =
-        ClangCLArgs::translateMacroDefinition(A->getValue(), Args);
 }
 
 /// Match any triple recognized arch aliases.

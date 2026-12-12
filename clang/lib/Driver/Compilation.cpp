@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Driver/Compilation.h"
-#include "ClangCLArgs.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/CommonArgs.h"
@@ -90,15 +89,6 @@ Compilation::getArgsForToolChain(const ToolChain *TC, BoundArch BA,
         NewDAL = OpenMPArgs;
       else
         delete OpenMPArgs;
-    }
-
-    if (NewDAL && TheDriver.IsCLMode()) {
-      // Forwarding can introduce clang-cl options after the shared
-      // translation. Keep synthesized arguments in the compilation-owned list.
-      auto *DAL = ClangCLArgs::translateArgs(
-          *NewDAL, DefaultToolChain.getTriple(), *TranslatedArgs);
-      delete NewDAL;
-      NewDAL = DAL;
     }
 
     if (!NewDAL) {
@@ -255,7 +245,7 @@ static bool ActionDependsOn(const Action *A, const Action *Other) {
 }
 
 static bool CanRunInParallelOffloadJobGroup(const Command &Job) {
-  return !Job.InProcess && !Job.PrintInputFilenames &&
+  return !Job.InProcess &&
          !Job.getBoundArch().empty() &&
          !Job.getOffloadDeviceParallelJobGroup().empty();
 }
@@ -374,12 +364,12 @@ void Compilation::ExecuteJobs(const JobList &Jobs,
                               bool LogOnly) const {
   // According to UNIX standard, driver need to continue compiling all the
   // inputs on the command line even one of them failed.
-  // In all but CLMode, execute all the jobs unless the necessary inputs for the
-  // job is missing due to previous failures.
+  // Execute all the jobs unless the necessary inputs for the job is missing due
+  // to previous failures.
   bool CanRunJobsInParallel =
       !LogOnly && !getDriver().CCPrintOptions &&
       !getDriver().CCPrintProcessStats && !getDriver().CCGenDiagnostics &&
-      !getDriver().IsCLMode() && !getArgs().hasArg(options::OPT_v) &&
+      !getArgs().hasArg(options::OPT_v) &&
       Redirects.empty() && !PostCallback;
 
   // Jobs run as part of a parallel offload group. Group members are not
@@ -400,12 +390,8 @@ void Compilation::ExecuteJobs(const JobList &Jobs,
       continue;
 
     const Command *FailingCommand = nullptr;
-    if (int Res = ExecuteCommand(Job, FailingCommand, LogOnly)) {
+    if (int Res = ExecuteCommand(Job, FailingCommand, LogOnly))
       FailingCommands.push_back(std::make_pair(Res, FailingCommand));
-      // Bail as soon as one command fails in cl driver mode.
-      if (TheDriver.IsCLMode())
-        return;
-    }
   }
 }
 

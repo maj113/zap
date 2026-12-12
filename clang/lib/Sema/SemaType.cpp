@@ -37,7 +37,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/Template.h"
@@ -220,15 +219,10 @@ namespace {
     /// validating that noderef was used on a pointer or array.
     bool parsedNoDeref;
 
-    // Flag to indicate that we already parsed a HLSL parameter modifier
-    // attribute. This prevents double-mutating the type.
-    bool ParsedHLSLParamMod;
-
   public:
     TypeProcessingState(Sema &sema, Declarator &declarator)
         : sema(sema), declarator(declarator),
-          chunkIndex(declarator.getNumTypeObjects()), parsedNoDeref(false),
-          ParsedHLSLParamMod(false) {}
+          chunkIndex(declarator.getNumTypeObjects()), parsedNoDeref(false) {}
 
     Sema &getSema() const {
       return sema;
@@ -366,10 +360,6 @@ namespace {
     void setParsedNoDeref(bool parsed) { parsedNoDeref = parsed; }
 
     bool didParseNoDeref() const { return parsedNoDeref; }
-
-    void setParsedHLSLParamMod(bool Parsed) { ParsedHLSLParamMod = Parsed; }
-
-    bool didParseHLSLParamMod() const { return ParsedHLSLParamMod; }
 
     ~TypeProcessingState() {
       if (savedAttrs.empty())
@@ -1384,17 +1374,7 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
     break;
 #include "clang/Basic/OpenCLImageTypes.def"
 
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case DeclSpec::TST_##Name:                                                   \
-    Result = Context.SingletonId;                                              \
-    break;
-#include "clang/Basic/HLSLIntangibleTypes.def"
 
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case DeclSpec::TST_##Name:                                                   \
-    Result = Context.SingletonId;                                              \
-    break;
-#include "clang/Basic/HLSLPackedTypes.def"
 
   case DeclSpec::TST_error:
     Result = Context.IntTy;
@@ -1603,9 +1583,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
       Result = state.getOverflowBehaviorType(Kind, Result);
     }
   }
-
-  if (S.getLangOpts().HLSL)
-    Result = S.HLSL().ProcessResourceTypeAttributes(Result);
 
   assert(!Result.isNull() && "This function should not return a null type");
   return Result;
@@ -1858,11 +1835,6 @@ QualType Sema::BuildPointerType(QualType T,
     return QualType();
   }
 
-  if (getLangOpts().HLSL && Loc.isValid()) {
-    Diag(Loc, diag::err_hlsl_pointers_unsupported) << 0;
-    return QualType();
-  }
-
   if (checkQualifiedFunction(*this, T, Loc, QFK_Pointer))
     return QualType();
 
@@ -1928,11 +1900,6 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   //   is ill-formed.
   if (T->isVoidType()) {
     Diag(Loc, diag::err_reference_to_void);
-    return QualType();
-  }
-
-  if (getLangOpts().HLSL && Loc.isValid()) {
-    Diag(Loc, diag::err_hlsl_pointers_unsupported) << 1;
     return QualType();
   }
 
@@ -2643,8 +2610,7 @@ QualType Sema::BuildMatrixType(QualType ElementTy, Expr *NumRows, Expr *NumCols,
 }
 
 bool Sema::CheckFunctionReturnType(QualType T, SourceLocation Loc) {
-  if ((T->isArrayType() && !getLangOpts().allowArrayReturnTypes()) ||
-      T->isFunctionType()) {
+  if (T->isArrayType() || T->isFunctionType()) {
     Diag(Loc, diag::err_func_returning_array_function)
       << T->isFunctionType() << T;
     return true;
@@ -2682,8 +2648,6 @@ bool Sema::CheckFunctionReturnType(QualType T, SourceLocation Loc) {
   if (T.isVolatileQualified() && getLangOpts().CPlusPlus20)
     Diag(Loc, diag::warn_deprecated_volatile_return) << T;
 
-  if (T.getAddressSpace() != LangAS::Default && getLangOpts().HLSL)
-    return true;
   return false;
 }
 
@@ -2709,8 +2673,6 @@ static void checkExtParameterInfos(Sema &S, ArrayRef<QualType> paramTypes,
     switch (EPI.ExtParameterInfos[paramIndex].getABI()) {
     // Nothing interesting to check for orindary-ABI parameters.
     case ParameterABI::Ordinary:
-    case ParameterABI::HLSLOut:
-    case ParameterABI::HLSLInOut:
       continue;
 
     // swift_indirect_result parameters must be a prefix of the function
@@ -2832,11 +2794,6 @@ QualType Sema::BuildMemberPointerType(QualType T, const CXXScopeSpec &SS,
       !getOpenCLOptions().isAvailableOption("__cl_clang_function_pointers",
                                             getLangOpts())) {
     Diag(Loc, diag::err_opencl_function_pointer) << /*pointer*/ 0;
-    return QualType();
-  }
-
-  if (getLangOpts().HLSL && Loc.isValid()) {
-    Diag(Loc, diag::err_hlsl_pointers_unsupported) << 0;
     return QualType();
   }
 
@@ -5069,8 +5026,7 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
       // C99 6.7.5.3p1: The return type may not be a function or array type.
       // For conversion functions, we'll diagnose this particular error later.
       if (!D.isInvalidType() &&
-          ((T->isArrayType() && !S.getLangOpts().allowArrayReturnTypes()) ||
-           T->isFunctionType()) &&
+          (T->isArrayType() || T->isFunctionType()) &&
           (D.getName().getKind() !=
            UnqualifiedIdKind::IK_ConversionFunctionId)) {
         unsigned diagID = diag::err_func_returning_array_function;
@@ -5802,8 +5758,6 @@ static TypeSourceInfo *GetFullTypeForDeclarator(TypeProcessingState &state,
   if (!AreDeclaratorChunksValid)
     return Context.getTrivialTypeSourceInfo(T);
 
-  if (state.didParseHLSLParamMod() && !T->isConstantArrayType())
-    T = S.HLSL().getInoutParameterType(T);
   return GetTypeSourceInfoForDeclarator(state, T, TInfo);
 }
 
@@ -5939,14 +5893,6 @@ static void fillAttributedTypeLoc(AttributedTypeLoc TL,
   TL.setAttr(State.takeAttrForAttributedType(TL.getTypePtr()));
 }
 
-static void fillHLSLAttributedResourceTypeLoc(HLSLAttributedResourceTypeLoc TL,
-                                              TypeProcessingState &State) {
-  HLSLAttributedResourceLocInfo LocInfo =
-      State.getSema().HLSL().TakeLocForHLSLAttribute(TL.getTypePtr());
-  TL.setSourceRange(LocInfo.Range);
-  TL.setContainedTypeSourceInfo(LocInfo.ContainedTyInfo);
-}
-
 static void fillMatrixTypeLoc(MatrixTypeLoc MTL,
                               const ParsedAttributesView &Attrs) {
   for (const ParsedAttr &AL : Attrs) {
@@ -6008,11 +5954,6 @@ namespace {
     void VisitOverflowBehaviorTypeLoc(OverflowBehaviorTypeLoc TL) {
       Visit(TL.getWrappedLoc());
     }
-    void VisitHLSLAttributedResourceTypeLoc(HLSLAttributedResourceTypeLoc TL) {
-      Visit(TL.getWrappedLoc());
-      fillHLSLAttributedResourceTypeLoc(TL, State);
-    }
-    void VisitHLSLInlineSpirvTypeLoc(HLSLInlineSpirvTypeLoc TL) {}
     void VisitMacroQualifiedTypeLoc(MacroQualifiedTypeLoc TL) {
       Visit(TL.getInnerLoc());
       TL.setExpansionLoc(
@@ -6727,8 +6668,6 @@ static void HandleAddressSpaceTypeAttribute(QualType &Type,
     // device compilation.
     ASIdx =
         S.getLangOpts().isSYCL() ? Attr.asSYCLLangAS() : Attr.asOpenCLLangAS();
-    if (S.getLangOpts().HLSL)
-      ASIdx = Attr.asHLSLLangAS();
 
     if (ASIdx == LangAS::Default)
       llvm_unreachable("Invalid address space");
@@ -8795,23 +8734,6 @@ static void HandleArmSveVectorBitsTypeAttr(QualType &CurType, ParsedAttr &Attr,
   CurType = S.Context.getVectorType(EltType, VecSize, VecKind);
 }
 
-static void HandleArmMveStrictPolymorphismAttr(TypeProcessingState &State,
-                                               QualType &CurType,
-                                               ParsedAttr &Attr) {
-  const VectorType *VT = dyn_cast<VectorType>(CurType);
-  if (!VT || VT->getVectorKind() != VectorKind::Neon) {
-    State.getSema().Diag(Attr.getLoc(),
-                         diag::err_attribute_arm_mve_polymorphism);
-    Attr.setInvalid();
-    return;
-  }
-
-  CurType =
-      State.getAttributedType(createSimpleAttr<ArmMveStrictPolymorphismAttr>(
-                                  State.getSema().Context, Attr),
-                              CurType, CurType);
-}
-
 /// Handle OpenCL Access Qualifier Attribute.
 static void HandleOpenCLAccessAttr(QualType &CurType, const ParsedAttr &Attr,
                                    Sema &S) {
@@ -8931,20 +8853,6 @@ static void HandleLifetimeCaptureByAttr(TypeProcessingState &State,
     auto *Attr = State.getSema().ParseLifetimeCaptureByAttr(PA, "this");
     if (Attr)
       CurType = State.getAttributedType(Attr, CurType, CurType);
-  }
-}
-
-static void HandleHLSLParamModifierAttr(TypeProcessingState &State,
-                                        QualType &CurType,
-                                        const ParsedAttr &Attr, Sema &S) {
-  // Don't apply this attribute to template dependent types. It is applied on
-  // substitution during template instantiation. Also skip parsing this if we've
-  // already modified the type based on an earlier attribute.
-  if (CurType->isDependentType() || State.didParseHLSLParamMod())
-    return;
-  if (Attr.getSemanticSpelling() == HLSLParamModifierAttr::Keyword_inout ||
-      Attr.getSemanticSpelling() == HLSLParamModifierAttr::Keyword_out) {
-    State.setParsedHLSLParamMod(true);
   }
 }
 
@@ -9086,34 +8994,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       HandleAddressSpaceTypeAttribute(type, attr, state);
       attr.setUsedAsTypeAttr();
       break;
-    case ParsedAttr::AT_HLSLGroupSharedAddressSpace:
-      HandleAddressSpaceTypeAttribute(type, attr, state);
-      if (state.getDeclarator().getContext() == DeclaratorContext::Prototype) {
-        if (state.getSema().getLangOpts().getHLSLVersion() <
-            LangOptions::HLSL_202x)
-          state.getSema().Diag(attr.getLoc(), diag::warn_hlsl_groupshared_202x);
-
-        // Note: we don't check for the usage of HLSLParamModifiers in/out/inout
-        // here because the check in the AT_HLSLParamModifier case is sufficient
-        // regardless of the order of groupshared or in/out/inout specified in
-        // the parameter. And checking there produces a better error message.
-      }
-      attr.setUsedAsTypeAttr();
-      break;
-    case ParsedAttr::AT_HLSLRowMajor:
-    case ParsedAttr::AT_HLSLColumnMajor:
-      if (Attr *A =
-              state.getSema().HLSL().buildMatrixLayoutTypeAttr(type, attr)) {
-        MatrixType::LayoutKind Layout =
-            attr.getKind() == ParsedAttr::AT_HLSLRowMajor
-                ? MatrixType::LayoutKind::RowMajor
-                : MatrixType::LayoutKind::ColumnMajor;
-        QualType Equivalent =
-            state.getSema().Context.getMatrixTypeWithLayout(type, Layout);
-        type = state.getAttributedType(A, type, Equivalent);
-      }
-      attr.setUsedAsTypeAttr();
-      break;
     OBJC_POINTER_TYPE_ATTRS_CASELIST:
       if (!handleObjCPointerTypeAttr(state, attr, type))
         distributeObjCPointerTypeAttr(state, attr, type);
@@ -9140,11 +9020,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
       HandleArmSveVectorBitsTypeAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
       break;
-    case ParsedAttr::AT_ArmMveStrictPolymorphism: {
-      HandleArmMveStrictPolymorphismAttr(state, type, attr);
-      attr.setUsedAsTypeAttr();
-      break;
-    }
     case ParsedAttr::AT_OpenCLAccess:
       HandleOpenCLAccessAttr(type, attr, state.getSema());
       attr.setUsedAsTypeAttr();
@@ -9193,18 +9068,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
     case ParsedAttr::AT_WebAssemblyFuncref: {
       if (!HandleWebAssemblyFuncrefAttr(state, type, attr))
         attr.setUsedAsTypeAttr();
-      break;
-    }
-
-    case ParsedAttr::AT_HLSLParamModifier: {
-      HandleHLSLParamModifierAttr(state, type, attr, state.getSema());
-      if (attrs.hasAttribute(ParsedAttr::AT_HLSLGroupSharedAddressSpace)) {
-        state.getSema().Diag(attr.getLoc(), diag::err_hlsl_attr_incompatible)
-            << attr << "'groupshared'";
-        attr.setInvalid();
-        return;
-      }
-      attr.setUsedAsTypeAttr();
       break;
     }
 
@@ -9319,21 +9182,6 @@ static void processTypeAttrs(TypeProcessingState &state, QualType &type,
     case ParsedAttr::AT_AnnotateType: {
       HandleAnnotateTypeAttr(state, type, attr);
       attr.setUsedAsTypeAttr();
-      break;
-    }
-    case ParsedAttr::AT_HLSLResourceClass:
-    case ParsedAttr::AT_HLSLResourceDimension:
-    case ParsedAttr::AT_HLSLIsROV:
-    case ParsedAttr::AT_HLSLRawBuffer:
-    case ParsedAttr::AT_HLSLIsArray:
-    case ParsedAttr::AT_HLSLIsMultiSampled:
-    case ParsedAttr::AT_HLSLContainedType: {
-      // Only collect HLSL resource type attributes that are in
-      // decl-specifier-seq; do not collect attributes on declarations or those
-      // that get to slide after declaration name.
-      if (TAL == TAL_DeclSpec &&
-          state.getSema().HLSL().handleResourceTypeAttr(type, attr))
-        attr.setUsedAsTypeAttr();
       break;
     }
     }

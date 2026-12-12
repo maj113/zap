@@ -181,12 +181,10 @@ void AttachDependencyGraphGen(Preprocessor &PP, StringRef OutputFile,
 /// \param OutputPath - If non-empty, a path to write the header include
 /// information to, instead of writing to stderr.
 /// \param ShowDepth - Whether to indent to show the nesting of the includes.
-/// \param MSStyle - Whether to print in cl.exe /showIncludes style.
 void AttachHeaderIncludeGen(Preprocessor &PP,
                             const DependencyOutputOptions &DepOpts,
                             bool ShowAllHeaders = false,
-                            StringRef OutputPath = {},
-                            bool ShowDepth = true, bool MSStyle = false);
+                            StringRef OutputPath = {}, bool ShowDepth = true);
 
 /// The ChainedIncludesSource class converts headers to chained PCHs in
 /// memory, mainly for testing.

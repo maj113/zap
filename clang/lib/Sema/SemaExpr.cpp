@@ -56,7 +56,6 @@
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaFixItUtils.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -667,9 +666,8 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
 
   // We don't want to throw lvalue-to-rvalue casts on top of
   // expressions of certain types in C++.
-  // In HLSL LvaluetoRvalue conversion is allowed on records.
   if (getLangOpts().CPlusPlus) {
-    if (T == Context.OverloadTy || (T->isRecordType() && !getLangOpts().HLSL) ||
+    if (T == Context.OverloadTy || T->isRecordType() ||
         (T->isDependentType() && !T->isAnyPointerType() &&
          !T->isMemberPointerType()))
       return E;
@@ -720,10 +718,6 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
   //   type of the lvalue.
   if (T.hasQualifiers())
     T = T.getUnqualifiedType();
-
-  if (getLangOpts().HLSL)
-    if (const auto *MT = T->getAs<ConstantMatrixType>(); MT && MT->getLayout())
-      T = Context.getCanonicalType(T);
 
   // Under the MS ABI, lock down the inheritance model now.
   if (T->isMemberPointerType() &&
@@ -1009,14 +1003,8 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
   if (Ty->isObjCObjectType())
     return VarArgKind::Invalid;
 
-  if (getLangOpts().HLSL && Ty->getAs<HLSLAttributedResourceType>())
-    return VarArgKind::Valid;
-
   if (getLangOpts().MSVCCompat)
     return VarArgKind::MSVCUndefined;
-
-  if (getLangOpts().HLSL && Ty->getAs<HLSLAttributedResourceType>())
-    return VarArgKind::Valid;
 
   // FIXME: In C++11, these cases are conditionally-supported, meaning we're
   // permitted to reject them. We should consider doing so.
@@ -4069,8 +4057,7 @@ ExprResult Sema::ActOnNumericConstant(const Token &Tok, Scope *UDLScope) {
   } else if (Literal.isFloatingLiteral()) {
     QualType Ty;
     if (Literal.isHalf){
-      if (getLangOpts().HLSL ||
-          getOpenCLOptions().isAvailableOption("cl_khr_fp16", getLangOpts()))
+      if (getOpenCLOptions().isAvailableOption("cl_khr_fp16", getLangOpts()))
         Ty = Context.HalfTy;
       else {
         Diag(Tok.getLocation(), diag::err_half_const_requires_fp16);
@@ -4079,13 +4066,11 @@ ExprResult Sema::ActOnNumericConstant(const Token &Tok, Scope *UDLScope) {
     } else if (Literal.isFloat)
       Ty = Context.FloatTy;
     else if (Literal.isLong)
-      Ty = !getLangOpts().HLSL ? Context.LongDoubleTy : Context.DoubleTy;
+      Ty = Context.LongDoubleTy;
     else if (Literal.isFloat16)
       Ty = Context.Float16Ty;
     else if (Literal.isFloat128)
       Ty = Context.Float128Ty;
-    else if (getLangOpts().HLSL)
-      Ty = Context.FloatTy;
     else
       Ty = Context.DoubleTy;
 
@@ -4163,15 +4148,6 @@ ExprResult Sema::ActOnNumericConstant(const Token &Tok, Scope *UDLScope) {
       // Octal, Hexadecimal, and integers with a U suffix are allowed to
       // be an unsigned int.
       bool AllowUnsigned = Literal.isUnsigned || Literal.getRadix() != 10;
-
-      // HLSL doesn't really have `long` or `long long`. We support the `ll`
-      // suffix for portability of code with C++, but both `l` and `ll` are
-      // 64-bit integer types, and we want the type of `1l` and `1ll` to be the
-      // same.
-      if (getLangOpts().HLSL && !Literal.isLong && Literal.isLongLong) {
-        Literal.isLong = true;
-        Literal.isLongLong = false;
-      }
 
       // Check from smallest to largest, picking the smallest type we can.
       unsigned Width = 0;
@@ -4690,7 +4666,6 @@ static void captureVariablyModifiedType(ASTContext &Context, QualType T,
     case Type::ObjCTypeParam:
     case Type::Pipe:
     case Type::BitInt:
-    case Type::HLSLInlineSpirv:
       llvm_unreachable("type class is never variably-modified!");
     case Type::Adjusted:
       T = cast<AdjustedType>(Ty)->getOriginalType();
@@ -4743,7 +4718,6 @@ static void captureVariablyModifiedType(ASTContext &Context, QualType T,
     case Type::Attributed:
     case Type::BTFTagAttributed:
     case Type::OverflowBehavior:
-    case Type::HLSLAttributedResource:
     case Type::SubstTemplateTypeParm:
     case Type::MacroQualified:
     case Type::CountAttributed:
@@ -5295,62 +5269,6 @@ ExprResult Sema::tryConvertExprToType(Expr *E, QualType Ty) {
       InitializationKind::CreateCopy(E->getBeginLoc(), SourceLocation());
   InitializationSequence InitSeq(*this, Entity, Kind, E);
   return InitSeq.Perform(*this, Entity, Kind, E);
-}
-
-ExprResult Sema::CreateBuiltinMatrixSingleSubscriptExpr(Expr *Base,
-                                                        Expr *RowIdx,
-                                                        SourceLocation RBLoc) {
-  ExprResult BaseR = CheckPlaceholderExpr(Base);
-  if (BaseR.isInvalid())
-    return BaseR;
-  Base = BaseR.get();
-
-  ExprResult RowR = CheckPlaceholderExpr(RowIdx);
-  if (RowR.isInvalid())
-    return RowR;
-  RowIdx = RowR.get();
-
-  // Build an unanalyzed expression if any of the operands is type-dependent.
-  if (Base->isTypeDependent() || RowIdx->isTypeDependent())
-    return new (Context)
-        MatrixSingleSubscriptExpr(Base, RowIdx, Context.DependentTy, RBLoc);
-
-  // Check that IndexExpr is an integer expression. If it is a constant
-  // expression, check that it is less than Dim (= the number of elements in the
-  // corresponding dimension).
-  auto IsIndexValid = [&](Expr *IndexExpr, unsigned Dim,
-                          bool IsColumnIdx) -> Expr * {
-    if (!IndexExpr->getType()->isIntegerType() &&
-        !IndexExpr->isTypeDependent()) {
-      Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_not_integer)
-          << IsColumnIdx;
-      return nullptr;
-    }
-
-    if (std::optional<llvm::APSInt> Idx =
-            IndexExpr->getIntegerConstantExpr(Context)) {
-      if ((*Idx < 0 || *Idx >= Dim)) {
-        Diag(IndexExpr->getBeginLoc(), diag::err_matrix_index_outside_range)
-            << IsColumnIdx << Dim;
-        return nullptr;
-      }
-    }
-
-    ExprResult ConvExpr = IndexExpr;
-    assert(!ConvExpr.isInvalid() &&
-           "should be able to convert any integer type to size type");
-    return ConvExpr.get();
-  };
-
-  auto *MTy = Base->getType()->getAs<ConstantMatrixType>();
-  RowIdx = IsIndexValid(RowIdx, MTy->getNumRows(), false);
-  if (!RowIdx)
-    return ExprError();
-
-  QualType RowVecQT =
-      Context.getExtVectorType(MTy->getElementType(), MTy->getNumColumns());
-
-  return new (Context) MatrixSingleSubscriptExpr(Base, RowIdx, RowVecQT, RBLoc);
 }
 
 ExprResult Sema::CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
@@ -6298,14 +6216,9 @@ Sema::ConvertArgumentsForCall(CallExpr *Call, Expr *Fn,
                               SourceLocation RParenLoc,
                               bool IsExecConfig) {
   // Bail out early if calling a builtin with custom typechecking.
-  // For HLSL builtin aliases, argument conversion is still needed because
-  // overload resolution may have selected a conversion sequence (e.g.,
-  // vector-to-scalar truncation) that must be applied before the custom
-  // type checker runs.
   if (FDecl)
     if (unsigned ID = FDecl->getBuiltinID())
-      if (Context.BuiltinInfo.hasCustomTypechecking(ID) &&
-          !(Context.getLangOpts().HLSL && FDecl->hasAttr<BuiltinAliasAttr>()))
+      if (Context.BuiltinInfo.hasCustomTypechecking(ID))
         return false;
 
   // C99 6.5.2.2p7 - the arguments are implicitly converted, as if by
@@ -6473,13 +6386,6 @@ bool Sema::GatherArgumentsForCall(SourceLocation CallLoc, FunctionDecl *FDecl,
           ProtoArgType->isBlockPointerType())
         if (auto *BE = dyn_cast<BlockExpr>(Arg->IgnoreParenNoopCasts(Context)))
           BE->getBlockDecl()->setDoesNotEscape();
-      if ((Proto->getExtParameterInfo(i).getABI() == ParameterABI::HLSLOut ||
-           Proto->getExtParameterInfo(i).getABI() == ParameterABI::HLSLInOut)) {
-        ExprResult ArgExpr = HLSL().ActOnOutParamExpr(Param, Arg);
-        if (ArgExpr.isInvalid())
-          return true;
-        Arg = ArgExpr.getAs<Expr>();
-      }
 
       InitializedEntity Entity =
           Param ? InitializedEntity::InitializeParameter(Context, Param,
@@ -6654,10 +6560,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
 #include "clang/Basic/WebAssemblyReferenceTypes.def"
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/SPIRVTypes.def"
 #define PLACEHOLDER_TYPE(ID, SINGLETON_ID)
@@ -7427,18 +7329,6 @@ ExprResult Sema::BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl,
 
   // Bail out early if calling a builtin with custom type checking.
   if (BuiltinID && Context.BuiltinInfo.hasCustomTypechecking(BuiltinID)) {
-    // For HLSL builtin aliases, the call was resolved via overload resolution
-    // which may have selected a conversion sequence (e.g., vector-to-scalar
-    // truncation). Convert arguments to match the declared prototype before
-    // the custom type checker runs, otherwise the builtin will operate on
-    // the unconverted argument types.
-    if (getLangOpts().HLSL && FDecl && FDecl->hasAttr<BuiltinAliasAttr>()) {
-      if (const auto *P = FDecl->getType()->getAs<FunctionProtoType>()) {
-        if (ConvertArgumentsForCall(TheCall, Fn, FDecl, P, Args, RParenLoc,
-                                    IsExecConfig))
-          return ExprError();
-      }
-    }
     ExprResult E = CheckBuiltinFunctionCall(FDecl, BuiltinID, TheCall);
     if (!E.isInvalid() && Context.BuiltinInfo.isImmediate(BuiltinID))
       E = CheckForImmediateInvocation(E, FDecl);
@@ -10465,20 +10355,6 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
       return AssignConvertType::Incompatible;
   }
 
-  // For HLSL records, insert derived-to-base conversion if needed.
-  if (getLangOpts().HLSL && LHSType->isRecordType()) {
-    QualType RHSType = RHS.get()->getType();
-    if (!Context.hasSameUnqualifiedType(RHSType, LHSType)) {
-      CXXBasePaths Paths;
-      if (IsDerivedFrom(RHS.get()->getBeginLoc(), RHSType, LHSType, Paths)) {
-        CXXCastPath CastPath;
-        BuildBasePathArray(Paths, CastPath);
-        RHS = ImpCastExprToType(RHS.get(), LHSType, CK_DerivedToBase, VK_LValue,
-                                &CastPath);
-      }
-    }
-  }
-
   // This check seems unnatural, however it is necessary to ensure the proper
   // conversion of functions/arrays. If the conversion were done for all
   // DeclExpr's (created by ActOnIdExpression), it would mess up the unary
@@ -10979,10 +10855,6 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
   const VectorType *LHSVecType = LHSType->getAs<VectorType>();
   const VectorType *RHSVecType = RHSType->getAs<VectorType>();
   assert(LHSVecType || RHSVecType);
-
-  if (getLangOpts().HLSL)
-    return HLSL().handleVectorBinOpConversion(LHS, RHS, LHSType, RHSType,
-                                              IsCompAssign);
 
   // Any operation with MFloat8 type is only possible with C intrinsics
   if ((LHSVecType && LHSVecType->getElementType()->isMFloat8Type()) ||
@@ -11514,9 +11386,6 @@ QualType Sema::CheckRemainderOperands(
   ExprResult &LHS, ExprResult &RHS, SourceLocation Loc, bool IsCompAssign) {
   checkArithmeticNull(*this, LHS, RHS, Loc, /*IsCompare=*/false);
 
-  // Note: This check is here to simplify the double exclusions of
-  // scalar and vector HLSL checks. No getLangOpts().HLSL
-  // is needed since all languages exlcude doubles.
   if (LHS.get()->getType()->isDoubleType() ||
       RHS.get()->getType()->isDoubleType() ||
       (LHS.get()->getType()->isVectorType() && LHS.get()
@@ -11533,11 +11402,8 @@ QualType Sema::CheckRemainderOperands(
 
   if (LHS.get()->getType()->isVectorType() ||
       RHS.get()->getType()->isVectorType()) {
-    if ((LHS.get()->getType()->hasIntegerRepresentation() &&
-         RHS.get()->getType()->hasIntegerRepresentation()) ||
-        (getLangOpts().HLSL &&
-         (LHS.get()->getType()->hasFloatingRepresentation() ||
-          RHS.get()->getType()->hasFloatingRepresentation())))
+    if (LHS.get()->getType()->hasIntegerRepresentation() &&
+        RHS.get()->getType()->hasIntegerRepresentation())
       return CheckVectorOperands(LHS, RHS, Loc, IsCompAssign,
                                  /*AllowBothBool*/ getLangOpts().AltiVec,
                                  /*AllowBoolConversions*/ false,
@@ -11561,9 +11427,7 @@ QualType Sema::CheckRemainderOperands(
   if (LHS.isInvalid() || RHS.isInvalid())
     return QualType();
 
-  if (compType.isNull() ||
-      (!compType->isIntegerType() &&
-       !(getLangOpts().HLSL && compType->isFloatingType()))) {
+  if (compType.isNull() || !compType->isIntegerType()) {
     QualType ResultTy = InvalidOperands(Loc, LHS, RHS);
     diagnoseScopedEnums(*this, Loc, LHS, RHS,
                         IsCompAssign ? BO_RemAssign : BO_Rem);
@@ -12979,8 +12843,6 @@ static ImplicitConversionKind castKindToImplicitConversionKind(CastKind CK) {
   case CK_IntegralComplexToReal:
   case CK_IntegralRealToComplex:
     return ICK_Complex_Real;
-  case CK_HLSLArrayRValue:
-    return ICK_HLSL_Array_RValue;
   }
 }
 
@@ -13205,10 +13067,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     CheckPtrComparisonWithNullChar(LHS, RHS);
     CheckPtrComparisonWithNullChar(RHS, LHS);
   }
-
-  if (getLangOpts().HLSL && (LHS.get()->getType()->isConstantMatrixType() ||
-                             RHS.get()->getType()->isConstantMatrixType()))
-    return CheckMatrixCompareOperands(LHS, RHS, Loc, Opc);
 
   // Handle vector comparisons separately.
   if (LHS.get()->getType()->isVectorType() ||
@@ -13798,35 +13656,6 @@ QualType Sema::CheckVectorCompareOperands(ExprResult &LHS, ExprResult &RHS,
   return GetSignedVectorType(vType);
 }
 
-QualType Sema::CheckMatrixCompareOperands(ExprResult &LHS, ExprResult &RHS,
-                                          SourceLocation Loc,
-                                          BinaryOperatorKind Opc) {
-  assert(getLangOpts().HLSL && "matrix comparisons are only supported in HLSL");
-  assert(Opc != BO_Cmp && "three-way comparisons are not supported in HLSL");
-
-  QualType MatrixTy =
-      CheckMatrixElementwiseOperands(LHS, RHS, Loc, /*IsCompAssign=*/false);
-  if (MatrixTy.isNull())
-    return QualType();
-
-  if (!LHS.get()->getType()->isMatrixType()) {
-    LHS = prepareMatrixSplat(MatrixTy, LHS.get());
-    if (LHS.isInvalid())
-      return QualType();
-    LHS = ImpCastExprToType(LHS.get(), MatrixTy, CK_HLSLAggregateSplatCast);
-  }
-  if (!RHS.get()->getType()->isMatrixType()) {
-    RHS = prepareMatrixSplat(MatrixTy, RHS.get());
-    if (RHS.isInvalid())
-      return QualType();
-    RHS = ImpCastExprToType(RHS.get(), MatrixTy, CK_HLSLAggregateSplatCast);
-  }
-
-  const auto *MT = MatrixTy->castAs<ConstantMatrixType>();
-  return Context.getConstantMatrixType(Context.BoolTy, MT->getNumRows(),
-                                       MT->getNumColumns());
-}
-
 QualType Sema::CheckSizelessVectorCompareOperands(ExprResult &LHS,
                                                   ExprResult &RHS,
                                                   SourceLocation Loc,
@@ -14011,15 +13840,6 @@ QualType Sema::CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   if (!getLangOpts().CPlusPlus &&
       !(isa<ExtVectorType>(vType->getAs<VectorType>())))
     return InvalidLogicalVectorOperands(Loc, LHS, RHS);
-  // Beginning with HLSL 2021, HLSL disallows logical operators on vector
-  // operands and instead requires the use of the `and`, `or`, `any`, `all`, and
-  // `select` functions.
-  if (getLangOpts().HLSL &&
-      getLangOpts().getHLSLVersion() >= LangOptionsBase::HLSL_2021) {
-    (void)InvalidOperands(Loc, LHS, RHS);
-    HLSL().emitLogicalOperatorFixIt(LHS.get(), RHS.get(), Opc);
-    return QualType();
-  }
 
   return GetSignedVectorType(LHS.get()->getType());
 }
@@ -14027,19 +13847,7 @@ QualType Sema::CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
 QualType Sema::CheckMatrixLogicalOperands(ExprResult &LHS, ExprResult &RHS,
                                           SourceLocation Loc,
                                           BinaryOperatorKind Opc) {
-
-  if (!getLangOpts().HLSL) {
-    SemaRef.Diag(Loc, diag::err_matrix_logical_operations_supported_for_hlsl);
-    return QualType();
-  }
-
-  if (getLangOpts().getHLSLVersion() >= LangOptionsBase::HLSL_2021) {
-    (void)InvalidOperands(Loc, LHS, RHS);
-    HLSL().emitLogicalOperatorFixIt(LHS.get(), RHS.get(), Opc);
-    return QualType();
-  }
-  SemaRef.Diag(LHS.get()->getBeginLoc(), diag::err_hlsl_langstd_unimplemented)
-      << getLangOpts().getHLSLVersion();
+  SemaRef.Diag(Loc, diag::err_matrix_logical_operations_supported_for_hlsl);
   return QualType();
 }
 
@@ -14725,9 +14533,6 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
              diag::err_typecheck_incomplete_type_not_modifiable_lvalue, E);
   case Expr::MLV_DuplicateVectorComponents:
     DiagID = diag::err_typecheck_duplicate_vector_components_not_mlvalue;
-    break;
-  case Expr::MLV_DuplicateMatrixComponents:
-    DiagID = diag::err_typecheck_duplicate_matrix_components_not_mlvalue;
     break;
   case Expr::MLV_NoSetterProperty:
     llvm_unreachable("readonly properties should be processed differently");
@@ -15803,7 +15608,7 @@ static bool needsConversionOfHalfVec(bool OpRequiresConversion, ASTContext &Ctx,
     return false;
 
   // The conversion truncates the result to a half/short vector, so it shouldn't
-  // apply when the result is not that type (e.g. HLSL comparisons).
+  // apply when the result is not that type.
   if (ResultTy->isVectorType() && !isVector(ResultTy, Ctx.HalfTy) &&
       !isVector(ResultTy, Ctx.ShortTy))
     return false;
@@ -16452,32 +16257,12 @@ ExprResult Sema::BuildBinOp(Scope *S, SourceLocation OpLoc,
     RHSExpr = resolvedRHS.get();
   }
 
-  if (getLangOpts().HLSL) {
-    if (LHSExpr->getType()->isHLSLResourceRecord() ||
-        LHSExpr->getType()->isHLSLResourceRecordArray()) {
-      if (!HLSL().CheckResourceBinOp(Opc, LHSExpr, RHSExpr, OpLoc))
-        return ExprError();
-    } else if (RHSExpr->getType()->isHLSLResourceRecord()) {
-      std::optional<ExprResult> ConvRHS =
-          HLSL().tryPerformConstantBufferConversion(RHSExpr);
-      if (ConvRHS && Context.hasSameUnqualifiedType(
-                         LHSExpr->getType(), ConvRHS->get()->getType())) {
-        assert(!ConvRHS->isInvalid());
-        RHSExpr = ConvRHS->get();
-      }
-    }
-  }
-
   if (getLangOpts().CPlusPlus) {
-    bool CanOverloadBinOp =
-        !getLangOpts().HLSL ||
-        HLSL().canHaveOverloadedBinOp(LHSExpr->getType(), Opc) ||
-        HLSL().canHaveOverloadedBinOp(RHSExpr->getType(), Opc);
     bool TypeDependent =
         LHSExpr->isTypeDependent() || RHSExpr->isTypeDependent();
     bool Overloadable = LHSExpr->getType()->isOverloadableType() ||
                         RHSExpr->getType()->isOverloadableType();
-    if (CanOverloadBinOp && (TypeDependent || Overloadable))
+    if (TypeDependent || Overloadable)
       return BuildOverloadedBinOp(*this, S, OpLoc, Opc, LHSExpr, RHSExpr);
   }
 
@@ -16558,13 +16343,6 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
                        << InputExpr->getType()
                        << Input.get()->getSourceRange());
     }
-  }
-
-  if (getLangOpts().HLSL && OpLoc.isValid()) {
-    if (Opc == UO_AddrOf)
-      return ExprError(Diag(OpLoc, diag::err_hlsl_operator_unsupported) << 0);
-    if (Opc == UO_Deref)
-      return ExprError(Diag(OpLoc, diag::err_hlsl_operator_unsupported) << 1);
   }
 
   if (InputExpr->isTypeDependent() &&
@@ -16695,20 +16473,6 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
             return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
                              << resultType << Input.get()->getSourceRange());
         }
-      } else if (Context.getLangOpts().HLSL && resultType->isVectorType() &&
-                 !resultType->hasBooleanRepresentation()) {
-        // HLSL unary logical 'not' behaves like C++, which states that the
-        // operand is converted to bool and the result is bool, however HLSL
-        // extends this property to vectors.
-        const VectorType *VTy = resultType->castAs<VectorType>();
-        resultType =
-            Context.getExtVectorType(Context.BoolTy, VTy->getNumElements());
-
-        Input = ImpCastExprToType(
-                    Input.get(), resultType,
-                    ScalarTypeToBooleanCastKind(VTy->getElementType()))
-                    .get();
-        break;
       } else if (resultType->isExtVectorType()) {
         if (Context.getLangOpts().OpenCL &&
             Context.getLangOpts().getOpenCLCompatibleVersion() < 120) {
@@ -21949,8 +21713,7 @@ ExprResult RebuildUnknownAnyExpr::VisitCallExpr(CallExpr *E) {
   const FunctionType *FnType = CalleeType->castAs<FunctionType>();
 
   // Verify that this is a legal result type of a function.
-  if ((DestType->isArrayType() && !S.getLangOpts().allowArrayReturnTypes()) ||
-      DestType->isFunctionType()) {
+  if (DestType->isArrayType() || DestType->isFunctionType()) {
     unsigned diagID = diag::err_func_returning_array_function;
     if (Kind == FK_BlockPointer)
       diagID = diag::err_block_returning_array_function;
@@ -22422,11 +22185,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
   case BuiltinType::IncompleteMatrixIdx: {
     auto *MS = cast<MatrixSubscriptExpr>(E->IgnoreParens());
     // At this point, we know there was no second [] to complete the operator.
-    // In HLSL, treat "m[row]" as selecting a row lane of column sized vector.
-    if (getLangOpts().HLSL) {
-      return CreateBuiltinMatrixSingleSubscriptExpr(
-          MS->getBase(), MS->getRowIdx(), E->getExprLoc());
-    }
     Diag(MS->getRowIdx()->getBeginLoc(), diag::err_matrix_incomplete_index);
     return ExprError();
   }
@@ -22466,10 +22224,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
 #include "clang/Basic/WebAssemblyReferenceTypes.def"
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/SPIRVTypes.def"
 #define BUILTIN_TYPE(Id, SingletonId) case BuiltinType::Id:

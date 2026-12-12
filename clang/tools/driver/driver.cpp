@@ -45,7 +45,6 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Program.h"
 #include "llvm/Support/Signals.h"
-#include "llvm/Support/StringSaver.h"
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/Timer.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -111,15 +110,6 @@ static void insertTargetAndModeArgs(const ParsedClangName &NameParts,
     ArgVector.insert(ArgVector.begin() + InsertionPoint,
                      std::begin(arr), std::end(arr));
   }
-}
-
-static void getCLEnvVarOptions(std::string &EnvValue, llvm::StringSaver &Saver,
-                               SmallVectorImpl<const char *> &Opts) {
-  llvm::cl::TokenizeWindowsCommandLine(EnvValue, Saver, Opts);
-  // The first instance of '#' should be replaced with '=' in each option.
-  for (const char *Opt : Opts)
-    if (char *NumberSignPtr = const_cast<char *>(::strchr(Opt, '#')))
-      *NumberSignPtr = '=';
 }
 
 template <class T>
@@ -196,12 +186,7 @@ static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
 
 static void FixupDiagPrefixExeName(TextDiagnosticPrinter *DiagClient,
                                    const std::string &Path) {
-  // If the clang binary happens to be named cl.exe for compatibility reasons,
-  // use clang-cl.exe as the prefix to avoid confusion between clang and MSVC.
-  StringRef ExeBasename(llvm::sys::path::stem(Path));
-  if (ExeBasename.equals_insensitive("cl"))
-    ExeBasename = "clang-cl";
-  DiagClient->setPrefix(std::string(ExeBasename));
+  DiagClient->setPrefix(std::string(llvm::sys::path::stem(Path)));
 }
 
 static int ExecuteCC1Tool(SmallVectorImpl<const char *> &ArgV,
@@ -244,17 +229,13 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
   llvm::InitializeAllTargets();
 
   llvm::BumpPtrAllocator A;
-  llvm::StringSaver Saver(A);
 
   const char *ProgName =
       ToolContext.NeedsPrependArg ? ToolContext.PrependArg : ToolContext.Path;
 
-  bool ClangCLMode =
-      IsClangCL(getDriverMode(ProgName, llvm::ArrayRef(Args).slice(1)));
-
   auto VFS = llvm::vfs::getRealFileSystem();
 
-  if (llvm::Error Err = expandResponseFiles(Args, ClangCLMode, A, VFS.get())) {
+  if (llvm::Error Err = expandResponseFiles(Args, A, VFS.get())) {
     llvm::errs() << toString(std::move(Err)) << '\n';
     return 1;
   }
@@ -280,29 +261,6 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
       CanonicalPrefixes = true;
     else if (StringRef(Args[i]) == "-no-canonical-prefixes")
       CanonicalPrefixes = false;
-  }
-
-  // Handle CL and _CL_ which permits additional command line options to be
-  // prepended or appended.
-  if (ClangCLMode) {
-    // Arguments in "CL" are prepended.
-    std::optional<std::string> OptCL = llvm::sys::Process::GetEnv("CL");
-    if (OptCL) {
-      SmallVector<const char *, 8> PrependedOpts;
-      getCLEnvVarOptions(*OptCL, Saver, PrependedOpts);
-
-      // Insert right after the program name to prepend to the argument list.
-      Args.insert(Args.begin() + 1, PrependedOpts.begin(), PrependedOpts.end());
-    }
-    // Arguments in "_CL_" are appended.
-    std::optional<std::string> Opt_CL_ = llvm::sys::Process::GetEnv("_CL_");
-    if (Opt_CL_) {
-      SmallVector<const char *, 8> AppendedOpts;
-      getCLEnvVarOptions(*Opt_CL_, Saver, AppendedOpts);
-
-      // Insert at the end of the argument list to append.
-      Args.append(AppendedOpts.begin(), AppendedOpts.end());
-    }
   }
 
   llvm::StringSet<> SavedStrings;

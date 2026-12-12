@@ -90,9 +90,6 @@ enum ActionKind {
   /// Generate pre-compiled header.
   GeneratePCH,
 
-  /// Generate Interface Stub Files.
-  GenerateInterfaceStubs,
-
   /// Only execute frontend initialization.
   InitOnly,
 

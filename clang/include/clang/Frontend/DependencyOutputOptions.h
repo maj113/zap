@@ -16,9 +16,6 @@
 
 namespace clang {
 
-/// ShowIncludesDestination - Destination for /showIncludes output.
-enum class ShowIncludesDestination { None, Stdout, Stderr };
-
 /// ExtraDepKind - The kind of extra dependency file.
 enum ExtraDepKind {
   EDK_SanitizeIgnorelist,
@@ -61,9 +58,6 @@ public:
 
   /// Determine whether header information should be filtered.
   HeaderIncludeFilteringKind HeaderIncludeFiltering = HIFIL_None;
-
-  /// Destination of cl.exe style /showIncludes info.
-  ShowIncludesDestination ShowIncludesDest = ShowIncludesDestination::None;
 
   /// The format for the dependency file.
   DependencyOutputFormat OutputFormat = DependencyOutputFormat::Make;

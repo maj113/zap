@@ -180,22 +180,6 @@ static bool ShouldDiagnoseAvailabilityInContext(
     }
   }
 
-  // In HLSL, skip emitting diagnostic if the diagnostic mode is not set to
-  // strict (-fhlsl-strict-availability), or if the target is library and the
-  // availability is restricted to a specific environment/shader stage.
-  // For libraries the availability will be checked later in
-  // DiagnoseHLSLAvailability class once where the specific environment/shader
-  // stage of the caller is known.
-  // We only do this for APIs that are not explicitly deprecated. Any API that
-  // is explicitly deprecated we always issue a diagnostic on.
-  if (S.getLangOpts().HLSL && K != AR_Deprecated) {
-    if (!S.getLangOpts().HLSLStrictAvailability ||
-        (DeclEnv != nullptr &&
-         S.getASTContext().getTargetInfo().getTriple().getEnvironment() ==
-             llvm::Triple::EnvironmentType::Library))
-      return false;
-  }
-
   if (K == AR_Deprecated) {
     if (const auto *VD = dyn_cast<VarDecl>(OffendingDecl))
       if (VD->isLocalVarDeclOrParm() && VD->isDeprecated())
@@ -279,13 +263,6 @@ static unsigned getAvailabilityDiagnosticKind(
   case llvm::Triple::MacOSX:
     ForceAvailabilityFromVersion = VersionTuple(/*Major=*/10, /*Minor=*/13);
     break;
-  // For HLSL, use diagnostic from HLSLAvailability group which
-  // are reported as errors by default and in strict diagnostic mode
-  // (-fhlsl-strict-availability) and as warnings in relaxed diagnostic
-  // mode (-Wno-error=hlsl-availability)
-  case llvm::Triple::ShaderModel:
-    return HasMatchingEnv ? diag::warn_hlsl_availability
-                          : diag::warn_hlsl_availability_unavailable;
   default:
     // New Apple targets should always warn about availability.
     ForceAvailabilityFromVersion =
@@ -491,10 +468,6 @@ static void DoEmitAvailabilityWarning(Sema &S, AvailabilityResult K,
         << OffendingDecl << PlatformName << Introduced.getAsString()
         << S.Context.getTargetInfo().getPlatformMinVersion().getAsString()
         << UseEnvironment << AttrEnvironment << TargetEnvironment;
-
-    // Do not offer to silence the warning or fixits for HLSL
-    if (S.getLangOpts().HLSL)
-      return;
 
     if (const auto *Enclosing = findEnclosingDeclToAnnotate(Ctx)) {
       if (const auto *TD = dyn_cast<TagDecl>(Enclosing))
@@ -919,10 +892,6 @@ void DiagnoseUnguardedAvailability::DiagnoseDeclAvailability(
         << OffendingDecl << PlatformName << Introduced.getAsString()
         << SemaRef.Context.getTargetInfo().getPlatformMinVersion().getAsString()
         << UseEnvironment << AttrEnvironment << TargetEnvironment;
-
-    // Do not offer to silence the warning or fixits for HLSL
-    if (SemaRef.getLangOpts().HLSL)
-      return;
 
     auto FixitDiag =
         SemaRef.Diag(Range.getBegin(), diag::note_unguarded_available_silence)

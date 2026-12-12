@@ -288,7 +288,6 @@ PUNCTUATOR(greatergreatergreater, ">>>")
 //   KEYOPENCLC   - This is a keyword in OpenCL C
 //   KEYOPENCLCXX - This is a keyword in C++ for OpenCL
 //   KEYNOOPENCL  - This is a keyword that is not supported in OpenCL
-//   KEYNOHLSL    - This is a keyword that is not supported in HLSL
 //   KEYALTIVEC - This is a keyword in AltiVec
 //   KEYZVECTOR - This is a keyword for the System z vector extensions,
 //                which are heavily based on AltiVec
@@ -334,7 +333,7 @@ KEYWORD(typedef                     , KEYALL)
 KEYWORD(union                       , KEYALL)
 KEYWORD(unsigned                    , KEYALL)
 KEYWORD(void                        , KEYALL)
-KEYWORD(volatile                    , KEYALL|KEYNOHLSL)
+KEYWORD(volatile                    , KEYALL)
 KEYWORD(while                       , KEYALL)
 KEYWORD(_Alignas                    , KEYALL)
 KEYWORD(_Alignof                    , KEYALL)
@@ -539,28 +538,6 @@ KEYWORD(addrspace_cast              , KEYOPENCLCXX)
 
 // CUDA/HIP function attributes
 KEYWORD(__noinline__                , KEYCUDA)
-
-// HLSL keywords.
-KEYWORD(cbuffer                     , KEYHLSL)
-KEYWORD(tbuffer                     , KEYHLSL)
-KEYWORD(groupshared                 , KEYHLSL)
-KEYWORD(nointerpolation             , KEYHLSL)
-KEYWORD(linear                      , KEYHLSL)
-KEYWORD(centroid                    , KEYHLSL)
-KEYWORD(noperspective               , KEYHLSL)
-KEYWORD(sample                      , KEYHLSL)
-KEYWORD(center                      , KEYHLSL)
-KEYWORD(in                          , KEYHLSL)
-KEYWORD(inout                       , KEYHLSL)
-KEYWORD(out                         , KEYHLSL)
-KEYWORD(row_major                   , KEYHLSL)
-KEYWORD(column_major                , KEYHLSL)
-// HLSL Intangible Types
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) KEYWORD(Name, KEYHLSL)
-#include "clang/Basic/HLSLIntangibleTypes.def"
-// HLSL Packed Types
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) KEYWORD(Name, KEYHLSL)
-#include "clang/Basic/HLSLPackedTypes.def"
 
 // Borland Extensions.
 KEYWORD(__pascal                    , KEYALL)

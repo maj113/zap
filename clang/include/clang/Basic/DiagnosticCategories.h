@@ -21,7 +21,7 @@ namespace clang {
     };
 
     enum class Group {
-#define DIAG_ENTRY(GroupName, FlagNameOffset, Members, SubGroups, Docs)    \
+#define DIAG_ENTRY(GroupName, FlagNameOffset, Members, SubGroups)          \
       GroupName,
 #include "clang/Basic/DiagnosticGroups.inc"
 #undef CATEGORY

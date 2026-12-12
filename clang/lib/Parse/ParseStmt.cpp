@@ -72,9 +72,6 @@ StmtResult Parser::ParseStatementOrDeclaration(StmtVector &Stmts,
   if (getLangOpts().OpenCL)
     MaybeParseGNUAttributes(GNUOrMSAttrs);
 
-  if (getLangOpts().HLSL)
-    MaybeParseMicrosoftAttributes(GNUOrMSAttrs);
-
   StmtResult Res = ParseStatementOrDeclarationAfterAttributes(
       Stmts, StmtCtx, TrailingElseLoc, CXX11Attrs, GNUOrMSAttrs,
       PrecedingLabel);

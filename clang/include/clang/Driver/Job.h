@@ -171,9 +171,6 @@ class Command {
   void writeResponseFile(raw_ostream &OS) const;
 
 public:
-  /// Whether to print the input filenames when executing.
-  bool PrintInputFilenames = false;
-
   /// Whether the command will be executed in this process or not.
   bool InProcess = false;
 
@@ -251,10 +248,6 @@ public:
   std::optional<llvm::sys::ProcessStatistics> getProcessStatistics() const {
     return ProcStat;
   }
-
-protected:
-  /// Optionally print the filenames to be compiled
-  void PrintFileNames() const;
 };
 
 /// Use the CC1 tool callback when available, to avoid creating a new process

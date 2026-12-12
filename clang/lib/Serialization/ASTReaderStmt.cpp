@@ -998,14 +998,6 @@ void ASTStmtReader::VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
   E->setRBracketLoc(readSourceLocation());
 }
 
-void ASTStmtReader::VisitMatrixSingleSubscriptExpr(
-    MatrixSingleSubscriptExpr *E) {
-  VisitExpr(E);
-  E->setBase(Record.readSubExpr());
-  E->setRowIdx(Record.readSubExpr());
-  E->setRBracketLoc(readSourceLocation());
-}
-
 void ASTStmtReader::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
   VisitExpr(E);
   E->setBase(Record.readSubExpr());
@@ -1255,13 +1247,6 @@ void ASTStmtReader::VisitCompoundLiteralExpr(CompoundLiteralExpr *E) {
 }
 
 void ASTStmtReader::VisitExtVectorElementExpr(ExtVectorElementExpr *E) {
-  VisitExpr(E);
-  E->setBase(Record.readSubExpr());
-  E->setAccessor(Record.readIdentifier());
-  E->setAccessorLoc(readSourceLocation());
-}
-
-void ASTStmtReader::VisitMatrixElementExpr(MatrixElementExpr *E) {
   VisitExpr(E);
   E->setBase(Record.readSubExpr());
   E->setAccessor(Record.readIdentifier());
@@ -3086,18 +3071,6 @@ void ASTStmtReader::VisitOpenACCAtomicConstruct(OpenACCAtomicConstruct *S) {
 }
 
 //===----------------------------------------------------------------------===//
-// HLSL Constructs/Directives.
-//===----------------------------------------------------------------------===//
-
-void ASTStmtReader::VisitHLSLOutArgExpr(HLSLOutArgExpr *S) {
-  VisitExpr(S);
-  S->SubExprs[HLSLOutArgExpr::BaseLValue] = Record.readSubExpr();
-  S->SubExprs[HLSLOutArgExpr::CastedTemporary] = Record.readSubExpr();
-  S->SubExprs[HLSLOutArgExpr::WritebackCast] = Record.readSubExpr();
-  S->IsInOut = Record.readBool();
-}
-
-//===----------------------------------------------------------------------===//
 // ASTReader Implementation
 //===----------------------------------------------------------------------===//
 
@@ -3488,10 +3461,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
 
     case EXPR_EXT_VECTOR_ELEMENT:
       S = new (Context) ExtVectorElementExpr(Empty);
-      break;
-
-    case EXPR_MATRIX_ELEMENT:
-      S = new (Context) MatrixElementExpr(Empty);
       break;
 
     case EXPR_INIT_LIST:
@@ -4699,9 +4668,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
                                numRequirement);
       break;
     }
-    case EXPR_HLSL_OUT_ARG:
-      S = HLSLOutArgExpr::CreateEmpty(Context);
-      break;
     case EXPR_REFLECT: {
       S = CXXReflectExpr::CreateEmpty(Context);
       break;

@@ -32,7 +32,6 @@
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Parse/ParseAST.h"
-#include "clang/Sema/HLSLExternalSemaSource.h"
 #include "clang/Sema/MultiplexExternalSemaSource.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/ASTReader.h"
@@ -1279,18 +1278,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
     if (Loaded && Loaded->StandardCXXModule)
       CI.getDiagnostics().Report(
           diag::warn_eagerly_load_for_standard_cplusplus_modules);
-  }
-
-  // Setup HLSL External Sema Source
-  if (CI.getLangOpts().HLSL && CI.hasASTContext()) {
-    auto HLSLSema = llvm::makeIntrusiveRefCnt<HLSLExternalSemaSource>();
-    if (auto SemaSource = dyn_cast_if_present<ExternalSemaSource>(
-            CI.getASTContext().getExternalSourcePtr())) {
-      auto MultiSema = llvm::makeIntrusiveRefCnt<MultiplexExternalSemaSource>(
-          std::move(SemaSource), std::move(HLSLSema));
-      CI.getASTContext().setExternalSource(std::move(MultiSema));
-    } else
-      CI.getASTContext().setExternalSource(std::move(HLSLSema));
   }
 
   FailureCleanup.release();

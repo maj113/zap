@@ -2556,8 +2556,6 @@ bool CXXNameMangler::mangleUnresolvedTypeOrSimpleId(QualType Ty,
   case Type::Attributed:
   case Type::BTFTagAttributed:
   case Type::OverflowBehavior:
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
   case Type::Auto:
   case Type::DeducedTemplateSpecialization:
   case Type::PackExpansion:
@@ -3623,16 +3621,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
     mangleVendorType(Name);                                                    \
     break;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(#Name);                                                   \
-    break;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(#Name);                                                   \
-    break;
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   case BuiltinType::Id:                                                        \
     mangleVendorType(Name);                                                    \
@@ -3792,12 +3780,6 @@ CXXNameMangler::mangleExtParameterInfo(FunctionProtoType::ExtParameterInfo PI) {
 
   switch (PI.getABI()) {
   case ParameterABI::Ordinary:
-    break;
-
-  // HLSL parameter mangling.
-  case ParameterABI::HLSLOut:
-  case ParameterABI::HLSLInOut:
-    mangleVendorQualifier(getParameterABISpelling(PI.getABI()));
     break;
 
   // All of these start with "swift", so they come before "ns_consumed".
@@ -4746,82 +4728,6 @@ void CXXNameMangler::mangleType(const ArrayParameterType *T) {
   mangleType(cast<ConstantArrayType>(T));
 }
 
-void CXXNameMangler::mangleType(const HLSLAttributedResourceType *T) {
-  llvm::SmallString<64> Str("_Res");
-  const HLSLAttributedResourceType::Attributes &Attrs = T->getAttrs();
-  // map resource class to HLSL virtual register letter
-  switch (Attrs.ResourceClass) {
-  case llvm::dxil::ResourceClass::UAV:
-    Str += "_u";
-    break;
-  case llvm::dxil::ResourceClass::SRV:
-    Str += "_t";
-    break;
-  case llvm::dxil::ResourceClass::CBuffer:
-    Str += "_b";
-    break;
-  case llvm::dxil::ResourceClass::Sampler:
-    Str += "_s";
-    break;
-  }
-  if (Attrs.IsROV)
-    Str += "_ROV";
-  if (Attrs.RawBuffer)
-    Str += "_Raw";
-  if (Attrs.IsCounter)
-    Str += "_Counter";
-  if (Attrs.IsArray)
-    Str += "_Array";
-  if (Attrs.isMultiSampled())
-    Str += "_MS";
-  if (T->hasContainedType())
-    Str += "_CT";
-  mangleVendorQualifier(Str);
-
-  if (T->hasContainedType()) {
-    mangleType(T->getContainedType());
-  }
-  mangleType(T->getWrappedType());
-}
-
-void CXXNameMangler::mangleType(const HLSLInlineSpirvType *T) {
-  SmallString<20> TypeNameStr;
-  llvm::raw_svector_ostream TypeNameOS(TypeNameStr);
-
-  TypeNameOS << "spirv_type";
-
-  TypeNameOS << "_" << T->getOpcode();
-  TypeNameOS << "_" << T->getSize();
-  TypeNameOS << "_" << T->getAlignment();
-
-  mangleVendorType(TypeNameStr);
-
-  for (auto &Operand : T->getOperands()) {
-    using SpirvOperandKind = SpirvOperand::SpirvOperandKind;
-
-    switch (Operand.getKind()) {
-    case SpirvOperandKind::ConstantId:
-      mangleVendorQualifier("_Const");
-      mangleIntegerLiteral(Operand.getResultType(),
-                           llvm::APSInt(Operand.getValue()));
-      break;
-    case SpirvOperandKind::Literal:
-      mangleVendorQualifier("_Lit");
-      mangleIntegerLiteral(Context.getASTContext().IntTy,
-                           llvm::APSInt(Operand.getValue()));
-      break;
-    case SpirvOperandKind::TypeId:
-      mangleVendorQualifier("_Type");
-      mangleType(Operand.getResultType());
-      break;
-    default:
-      llvm_unreachable("Invalid SpirvOperand kind");
-      break;
-    }
-    TypeNameOS << Operand.getKind();
-  }
-}
-
 void CXXNameMangler::mangleIntegerLiteral(QualType T,
                                           const llvm::APSInt &Value) {
   //  <expr-primary> ::= L <type> <value number> E # integer literal
@@ -5116,7 +5022,6 @@ recurse:
   case Expr::ChooseExprClass:
   case Expr::CompoundLiteralExprClass:
   case Expr::ExtVectorElementExprClass:
-  case Expr::MatrixElementExprClass:
   case Expr::GenericSelectionExprClass:
   case Expr::ObjCEncodeExprClass:
   case Expr::ObjCIsaExprClass:
@@ -5661,15 +5566,6 @@ recurse:
     break;
   }
 
-  case Expr::MatrixSingleSubscriptExprClass: {
-    NotPrimaryExpr();
-    const MatrixSingleSubscriptExpr *ME = cast<MatrixSingleSubscriptExpr>(E);
-    Out << "ix";
-    mangleExpression(ME->getBase());
-    mangleExpression(ME->getRowIdx());
-    break;
-  }
-
   case Expr::MatrixSubscriptExprClass: {
     NotPrimaryExpr();
     const MatrixSubscriptExpr *ME = cast<MatrixSubscriptExpr>(E);
@@ -6094,9 +5990,6 @@ recurse:
     Out << "E";
     break;
   }
-  case Expr::HLSLOutArgExprClass:
-    llvm_unreachable(
-        "cannot mangle hlsl temporary value; mangling wrong thing?");
   case Expr::OpenACCAsteriskSizeExprClass: {
     // We shouldn't ever be able to get here, but diagnose anyway.
     DiagnosticsEngine &Diags = Context.getDiags();

@@ -159,8 +159,6 @@ const llvm::abi::Type *QualTypeMapper::convertTypeImpl(QualType QT) {
   case Type::DeducedTemplateSpecialization:
   case Type::FunctionProto:
   case Type::FunctionNoProto:
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
     llvm::reportFatalInternalError("Type not supported in ABI lowering");
   }
   llvm_unreachable("unhandled type class in convertTypeImpl");
@@ -311,14 +309,6 @@ QualTypeMapper::convertBuiltinType(const BuiltinType *BT) {
 #include "clang/Basic/AMDGPUTypes.def"
     llvm::reportFatalInternalError(
         "AMDGPU types not yet supported in ABI lowering library");
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-    llvm::reportFatalInternalError(
-        "HLSL intangible types not yet Supported in ABI lowering library");
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
-    llvm::reportFatalInternalError(
-        "HLSL packed types not yet Supported in ABI lowering library");
 #define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/SPIRVTypes.def"
     llvm::reportFatalInternalError(

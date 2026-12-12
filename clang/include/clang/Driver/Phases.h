@@ -21,11 +21,10 @@ namespace phases {
     Backend,
     Assemble,
     Link,
-    IfsMerge,
   };
 
   enum {
-    MaxNumberOfPhases = IfsMerge + 1
+    MaxNumberOfPhases = Link + 1
   };
 
   const char *getPhaseName(ID Id);

@@ -147,17 +147,6 @@ protected:
   bool shouldEraseOutputFiles() override;
 };
 
-class GenerateInterfaceStubsAction : public ASTFrontendAction {
-protected:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-  TranslationUnitKind getTranslationUnitKind() override {
-    return TU_ClangModule;
-  }
-  bool hasASTFileSupport() const override { return false; }
-};
-
 class GenerateModuleFromModuleMapAction : public GenerateModuleAction {
 public:
   using GenerateModuleAction::GenerateModuleAction;
@@ -297,18 +286,6 @@ protected:
   void ExecuteAction() override;
 
   bool hasPCHSupport() const override { return true; }
-};
-
-//===----------------------------------------------------------------------===//
-// HLSL Specific Actions
-//===----------------------------------------------------------------------===//
-
-class HLSLFrontendAction : public WrapperFrontendAction {
-protected:
-  void ExecuteAction() override;
-
-public:
-  HLSLFrontendAction(std::unique_ptr<FrontendAction> WrappedAction);
 };
 
 }  // end namespace clang

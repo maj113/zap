@@ -270,16 +270,15 @@ class Parser : public CodeCompletionHandler {
   // 4. C++ Declarations (ParseDeclCXX.cpp)
   // 5. Expressions (ParseExpr.cpp)
   // 6. C++ Expressions (ParseExprCXX.cpp)
-  // 7. HLSL Constructs (ParseHLSL.cpp)
-  // 8. Initializers (ParseInit.cpp)
-  // 9. Objective-C Constructs (ParseObjc.cpp)
-  // 10. OpenACC Constructs (ParseOpenACC.cpp)
-  // 11. OpenMP Constructs (ParseOpenMP.cpp)
-  // 12. Pragmas (ParsePragma.cpp)
-  // 13. Statements (ParseStmt.cpp)
-  // 14. `inline asm` Statement (ParseStmtAsm.cpp)
-  // 15. C++ Templates (ParseTemplate.cpp)
-  // 16. Tentative Parsing (ParseTentative.cpp)
+  // 7. Initializers (ParseInit.cpp)
+  // 8. Objective-C Constructs (ParseObjc.cpp)
+  // 9. OpenACC Constructs (ParseOpenACC.cpp)
+  // 10. OpenMP Constructs (ParseOpenMP.cpp)
+  // 11. Pragmas (ParsePragma.cpp)
+  // 12. Statements (ParseStmt.cpp)
+  // 13. `inline asm` Statement (ParseStmtAsm.cpp)
+  // 14. C++ Templates (ParseTemplate.cpp)
+  // 15. Tentative Parsing (ParseTentative.cpp)
 
   /// \name Parsing
   /// Implementations are in Parser.cpp
@@ -2359,8 +2358,7 @@ private:
 
   bool MaybeParseMicrosoftAttributes(ParsedAttributes &Attrs) {
     bool AttrsParsed = false;
-    if ((getLangOpts().MicrosoftExt || getLangOpts().HLSL) &&
-        Tok.is(tok::l_square)) {
+    if (getLangOpts().MicrosoftExt && Tok.is(tok::l_square)) {
       ParsedAttributes AttrsWithRange(AttrFactory);
       ParseMicrosoftAttributes(AttrsWithRange);
       AttrsParsed = !AttrsWithRange.empty();
@@ -2398,7 +2396,6 @@ private:
   void ParseOpenCLQualifiers(ParsedAttributes &Attrs);
   void ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs);
   void ParseCUDAFunctionAttributes(ParsedAttributes &attrs);
-  void ParseHLSLQualifiers(ParsedAttributes &Attrs);
 
   /// Parse a version number.
   ///
@@ -3282,16 +3279,6 @@ private:
   ///         'export' '{' declaration-seq[opt] '}'
   /// \endverbatim
   ///
-  /// HLSL: Parse export function declaration.
-  ///
-  /// \verbatim
-  ///      export-function-declaration:
-  ///         'export' function-declaration
-  ///
-  ///      export-declaration-group:
-  ///         'export' '{' function-declaration-seq[opt] '}'
-  /// \endverbatim
-  ///
   Decl *ParseExportDeclaration();
 
   /// ParseUsingDirectiveOrDeclaration - Parse C++ using using-declaration or
@@ -3681,8 +3668,6 @@ private:
   /// or Microsoft 'sealed' or 'abstract' contextual
   /// keyword.
   bool isClassCompatibleKeyword(Token Tok) const;
-
-  void ParseHLSLRootSignatureAttributeArgs(ParsedAttributes &Attrs);
 
   ///@}
 
@@ -5269,52 +5254,6 @@ private:
   /// \returns on success, an expression holding the constructed CXXReflectExpr;
   ///          on failure, an ExprError.
   ExprResult ParseCXXReflectExpression();
-
-  //
-  //
-  // -------------------------------------------------------------------------
-  //
-  //
-
-  /// \name HLSL Constructs
-  /// Implementations are in ParseHLSL.cpp
-  ///@{
-
-private:
-  bool MaybeParseHLSLAnnotations(Declarator &D,
-                                 SourceLocation *EndLoc = nullptr,
-                                 bool CouldBeBitField = false) {
-    assert(getLangOpts().HLSL && "MaybeParseHLSLAnnotations is for HLSL only");
-    if (Tok.is(tok::colon)) {
-      ParsedAttributes Attrs(AttrFactory);
-      ParseHLSLAnnotations(Attrs, EndLoc, CouldBeBitField);
-      D.takeAttributesAppending(Attrs);
-      return true;
-    }
-    return false;
-  }
-
-  void MaybeParseHLSLAnnotations(ParsedAttributes &Attrs,
-                                 SourceLocation *EndLoc = nullptr) {
-    assert(getLangOpts().HLSL && "MaybeParseHLSLAnnotations is for HLSL only");
-    if (Tok.is(tok::colon))
-      ParseHLSLAnnotations(Attrs, EndLoc);
-  }
-
-  struct ParsedSemantic {
-    StringRef Name = "";
-    unsigned Index = 0;
-    bool Explicit = false;
-  };
-
-  ParsedSemantic ParseHLSLSemantic();
-
-  void ParseHLSLAnnotations(ParsedAttributes &Attrs,
-                            SourceLocation *EndLoc = nullptr,
-                            bool CouldBeBitField = false);
-  Decl *ParseHLSLBuffer(SourceLocation &DeclEnd, ParsedAttributes &Attrs);
-
-  ///@}
 
   //
   //

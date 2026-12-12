@@ -78,20 +78,7 @@ types::ID types::getPrecompiledType(ID Id) {
   return TY_INVALID;
 }
 
-const char *types::getTypeTempSuffix(ID Id, bool CLStyle) {
-  if (CLStyle) {
-    switch (Id) {
-    case TY_Object:
-    case TY_LTO_BC:
-      return "obj";
-    case TY_Image:
-      return "exe";
-    case TY_PP_Asm:
-      return "asm";
-    default:
-      break;
-    }
-  }
+const char *types::getTypeTempSuffix(ID Id) {
   return getInfo(Id).TempSuffix;
 }
 
@@ -320,8 +307,6 @@ bool types::isHIP(ID Id) {
   }
 }
 
-bool types::isHLSL(ID Id) { return Id == TY_HLSL; }
-
 bool types::isSrcFile(ID Id) {
   return Id != TY_Object && getPreprocessedType(Id) != TY_INVALID;
 }
@@ -388,13 +373,11 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("lib", TY_Object)
       .Case("mii", TY_PP_ObjCXX)
       .Case("obj", TY_Object)
-      .Case("ifs", TY_IFS)
       .Case("pch", TY_PCH)
       .Case("pcm", TY_ModuleFile)
       .Case("c++m", TY_CXXModule)
       .Case("cppm", TY_CXXModule)
       .Case("cxxm", TY_CXXModule)
-      .Case("hlsl", TY_HLSL)
       .Default(TY_INVALID);
 }
 
@@ -442,27 +425,5 @@ ID types::lookupCXXTypeForCType(ID Id) {
     return types::TY_CXXHeader;
   case types::TY_PP_CHeader:
     return types::TY_PP_CXXHeader;
-  }
-}
-
-ID types::lookupHeaderTypeForSourceType(ID Id) {
-  switch (Id) {
-  default:
-    return Id;
-
-  // FIXME: Handle preprocessed input types.
-  case types::TY_C:
-    return types::TY_CHeader;
-  case types::TY_CXX:
-  case types::TY_CXXModule:
-  case types::TY_CXXStdModule:
-    return types::TY_CXXHeader;
-  case types::TY_ObjC:
-    return types::TY_ObjCHeader;
-  case types::TY_ObjCXX:
-    return types::TY_ObjCXXHeader;
-  case types::TY_CL:
-  case types::TY_CLCXX:
-    return types::TY_CLHeader;
   }
 }

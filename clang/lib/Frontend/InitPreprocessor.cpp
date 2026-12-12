@@ -12,7 +12,6 @@
 
 #include "clang/Basic/DiagnosticFrontend.h"
 #include "clang/Basic/DiagnosticLex.h"
-#include "clang/Basic/HLSLRuntime.h"
 #include "clang/Basic/MacroBuilder.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/SyncScope.h"
@@ -397,53 +396,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
                                                const LangOptions &LangOpts,
                                                const FrontendOptions &FEOpts,
                                                MacroBuilder &Builder) {
-  if (LangOpts.HLSL) {
-    Builder.defineMacro("__hlsl_clang");
-    // HLSL Version
-    Builder.defineMacro("__HLSL_VERSION",
-                        Twine((unsigned)LangOpts.getHLSLVersion()));
-    Builder.defineMacro("__HLSL_202x",
-                        Twine((unsigned)LangOptions::HLSLLangStd::HLSL_202x));
-    Builder.defineMacro("__HLSL_202y",
-                        Twine((unsigned)LangOptions::HLSLLangStd::HLSL_202y));
-
-    if (LangOpts.NativeHalfType && LangOpts.NativeInt16Type)
-      Builder.defineMacro("__HLSL_ENABLE_16_BIT", "1");
-
-    // Shader target information
-    // "enums" for shader stages
-    Builder.defineMacro("__SHADER_STAGE_VERTEX",
-                        Twine((uint32_t)ShaderStage::Vertex));
-    Builder.defineMacro("__SHADER_STAGE_PIXEL",
-                        Twine((uint32_t)ShaderStage::Pixel));
-    Builder.defineMacro("__SHADER_STAGE_GEOMETRY",
-                        Twine((uint32_t)ShaderStage::Geometry));
-    Builder.defineMacro("__SHADER_STAGE_HULL",
-                        Twine((uint32_t)ShaderStage::Hull));
-    Builder.defineMacro("__SHADER_STAGE_DOMAIN",
-                        Twine((uint32_t)ShaderStage::Domain));
-    Builder.defineMacro("__SHADER_STAGE_COMPUTE",
-                        Twine((uint32_t)ShaderStage::Compute));
-    Builder.defineMacro("__SHADER_STAGE_AMPLIFICATION",
-                        Twine((uint32_t)ShaderStage::Amplification));
-    Builder.defineMacro("__SHADER_STAGE_MESH",
-                        Twine((uint32_t)ShaderStage::Mesh));
-    Builder.defineMacro("__SHADER_STAGE_LIBRARY",
-                        Twine((uint32_t)ShaderStage::Library));
-    // The current shader stage itself
-    uint32_t StageInteger = static_cast<uint32_t>(
-        hlsl::getStageFromEnvironment(TI.getTriple().getEnvironment()));
-
-    Builder.defineMacro("__SHADER_TARGET_STAGE", Twine(StageInteger));
-    // Add target versions
-    if (TI.getTriple().getOS() == llvm::Triple::ShaderModel) {
-      VersionTuple Version = TI.getTriple().getOSVersion();
-      Builder.defineMacro("__SHADER_TARGET_MAJOR", Twine(Version.getMajor()));
-      unsigned Minor = Version.getMinor().value_or(0);
-      Builder.defineMacro("__SHADER_TARGET_MINOR", Twine(Minor));
-    }
-    return;
-  }
   // C++ [cpp.predefined]p1:
   //   The following macro names shall be defined by the implementation:
 
@@ -1033,8 +985,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   else if (CGOpts.hasDWARFExceptions() &&
            (TI.getTriple().isThumb() || TI.getTriple().isARM()))
     Builder.defineMacro("__ARM_DWARF_EH__");
-  else if (CGOpts.hasWasmExceptions() && TI.getTriple().isWasm())
-    Builder.defineMacro("__WASM_EXCEPTIONS__");
 
   if (LangOpts.Deprecated)
     Builder.defineMacro("__DEPRECATED");

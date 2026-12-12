@@ -26,7 +26,6 @@
 #include "clang/Basic/Sanitizers.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Support/Compiler.h"
-#include "llvm/Frontend/HLSL/HLSLResource.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/VersionTuple.h"
@@ -222,38 +221,6 @@ public:
   }
 };
 
-class HLSLAnnotationAttr : public InheritableAttr {
-protected:
-  HLSLAnnotationAttr(ASTContext &Context, const AttributeCommonInfo &CommonInfo,
-                     attr::Kind AK, bool IsLateParsed,
-                     bool InheritEvenIfAlreadyPresent)
-      : InheritableAttr(Context, CommonInfo, AK, IsLateParsed,
-                        InheritEvenIfAlreadyPresent) {}
-
-public:
-  // Implement isa/cast/dyncast/etc.
-  static bool classof(const Attr *A) {
-    return A->getKind() >= attr::FirstHLSLAnnotationAttr &&
-           A->getKind() <= attr::LastHLSLAnnotationAttr;
-  }
-};
-
-class HLSLSemanticBaseAttr : public HLSLAnnotationAttr {
-protected:
-  HLSLSemanticBaseAttr(ASTContext &Context,
-                       const AttributeCommonInfo &CommonInfo, attr::Kind AK,
-                       bool IsLateParsed, bool InheritEvenIfAlreadyPresent)
-      : HLSLAnnotationAttr(Context, CommonInfo, AK, IsLateParsed,
-                           InheritEvenIfAlreadyPresent) {}
-
-public:
-  // Implement isa/cast/dyncast/etc.
-  static bool classof(const Attr *A) {
-    return A->getKind() >= attr::FirstHLSLSemanticBaseAttr &&
-           A->getKind() <= attr::LastHLSLSemanticBaseAttr;
-  }
-};
-
 /// A parameter attribute which changes the argument-passing ABI rule
 /// for the parameter.
 class ParameterABIAttr : public InheritableParamAttr {
@@ -420,14 +387,6 @@ inline ParameterABI ParameterABIAttr::getABI() const {
     return ParameterABI::SwiftAsyncContext;
   case attr::SwiftIndirectResult:
     return ParameterABI::SwiftIndirectResult;
-  case attr::HLSLParamModifier: {
-    const auto *A = cast<HLSLParamModifierAttr>(this);
-    if (A->isOut())
-      return ParameterABI::HLSLOut;
-    if (A->isInOut())
-      return ParameterABI::HLSLInOut;
-    return ParameterABI::Ordinary;
-  }
   default:
     llvm_unreachable("bad parameter ABI attribute kind");
   }

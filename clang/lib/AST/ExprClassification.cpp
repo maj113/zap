@@ -63,7 +63,6 @@ Cl Expr::ClassifyImpl(ASTContext &Ctx, SourceLocation *Loc) const {
   case Cl::CL_Void:
   case Cl::CL_AddressableVoid:
   case Cl::CL_DuplicateVectorComponents:
-  case Cl::CL_DuplicateMatrixComponents:
   case Cl::CL_MemberFunction:
   case Cl::CL_SubObjCPropertySetting:
   case Cl::CL_ClassTemporary:
@@ -143,7 +142,6 @@ static Cl::Kinds ClassifyInternal(ASTContext &Ctx, const Expr *E) {
   case Expr::ArraySectionExprClass:
   case Expr::OMPArrayShapingExprClass:
   case Expr::OMPIteratorExprClass:
-  case Expr::HLSLOutArgExprClass:
     return Cl::CL_LValue;
 
     // C++ [expr.prim.general]p1: A string literal is an lvalue.
@@ -227,9 +225,8 @@ static Cl::Kinds ClassifyInternal(ASTContext &Ctx, const Expr *E) {
     // it and check it.
     return Cl::CL_PRValue;
 
-  // Make HLSL this reference-like
   case Expr::CXXThisExprClass:
-    return Lang.HLSL ? Cl::CL_LValue : Cl::CL_PRValue;
+    return Cl::CL_PRValue;
 
   case Expr::ConstantExprClass:
     return ClassifyInternal(Ctx, cast<ConstantExpr>(E)->getSubExpr());
@@ -262,9 +259,6 @@ static Cl::Kinds ClassifyInternal(ASTContext &Ctx, const Expr *E) {
         return ClassifyInternal(Ctx, Base);
     }
     return Cl::CL_LValue;
-
-  case Expr::MatrixSingleSubscriptExprClass:
-    return ClassifyInternal(Ctx, cast<MatrixSingleSubscriptExpr>(E)->getBase());
 
   // Subscripting matrix types behaves like member accesses.
   case Expr::MatrixSubscriptExprClass:
@@ -381,16 +375,6 @@ static Cl::Kinds ClassifyInternal(ASTContext &Ctx, const Expr *E) {
     if (cast<ExtVectorElementExpr>(E)->isArrow())
       return Cl::CL_LValue;
     return ClassifyInternal(Ctx, cast<ExtVectorElementExpr>(E)->getBase());
-
-  // Matrix element access is an lvalue unless there are duplicates
-  // in the shuffle expression.
-  case Expr::MatrixElementExprClass:
-    if (cast<MatrixElementExpr>(E)->containsDuplicateElements())
-      return Cl::CL_DuplicateMatrixComponents;
-    // NOTE: MatrixElementExpr is currently only used by HLSL which does not
-    // have pointers so there is no isArrow() necessary or way to test
-    // Cl::CL_LValue
-    return ClassifyInternal(Ctx, cast<MatrixElementExpr>(E)->getBase());
 
     // Simply look at the actual default argument.
   case Expr::CXXDefaultArgExprClass:
@@ -735,8 +719,7 @@ static Cl::ModifiableType IsModifiable(ASTContext &Ctx, const Expr *E,
     return Cl::CM_ConstAddrSpace;
 
   // Arrays are not modifiable, only their elements are.
-  if (CT->isArrayType() &&
-      !(Ctx.getLangOpts().HLSL && CT->isConstantArrayType()))
+  if (CT->isArrayType())
     return Cl::CM_ArrayType;
   // Incomplete types are not modifiable.
   if (CT->isIncompleteType())
@@ -759,8 +742,6 @@ Expr::LValueClassification Expr::ClassifyLValue(ASTContext &Ctx) const {
   case Cl::CL_Void: return LV_InvalidExpression;
   case Cl::CL_AddressableVoid: return LV_IncompleteVoidType;
   case Cl::CL_DuplicateVectorComponents: return LV_DuplicateVectorComponents;
-  case Cl::CL_DuplicateMatrixComponents:
-    return LV_DuplicateMatrixComponents;
   case Cl::CL_MemberFunction: return LV_MemberFunction;
   case Cl::CL_SubObjCPropertySetting: return LV_SubObjCPropertySetting;
   case Cl::CL_ClassTemporary: return LV_ClassTemporary;
@@ -782,8 +763,6 @@ Expr::isModifiableLvalue(ASTContext &Ctx, SourceLocation *Loc) const {
   case Cl::CL_Void: return MLV_InvalidExpression;
   case Cl::CL_AddressableVoid: return MLV_IncompleteVoidType;
   case Cl::CL_DuplicateVectorComponents: return MLV_DuplicateVectorComponents;
-  case Cl::CL_DuplicateMatrixComponents:
-    return MLV_DuplicateMatrixComponents;
   case Cl::CL_MemberFunction: return MLV_MemberFunction;
   case Cl::CL_SubObjCPropertySetting: return MLV_SubObjCPropertySetting;
   case Cl::CL_ClassTemporary: return MLV_ClassTemporary;

@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/AST/ASTContext.h"
-#include "ByteCode/Context.h"
 #include "CXXABI.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTConcept.h"
@@ -900,13 +899,6 @@ CXXABI *ASTContext::createCXXABI(const TargetInfo &T) {
   llvm_unreachable("Invalid CXXABI type!");
 }
 
-interp::Context &ASTContext::getInterpContext() const {
-  if (!InterpContext) {
-    InterpContext.reset(new interp::Context(const_cast<ASTContext &>(*this)));
-  }
-  return *InterpContext;
-}
-
 static bool isAddrSpaceMapManglingEnabled(const TargetInfo &TI,
                                           const LangOptions &LangOpts) {
   switch (LangOpts.getAddressSpaceMapMangling()) {
@@ -931,7 +923,6 @@ ASTContext::ASTContext(LangOptions &LOpts, SourceManager &SM,
       DependentTypeOfExprTypes(this_()), DependentDecltypeTypes(this_()),
       DependentPackIndexingTypes(this_()), TemplateSpecializationTypes(this_()),
       AttributedTypes(this_()), DependentBitIntTypes(this_()),
-      HLSLAttributedResourceTypes(this_()),
       SubstTemplateTemplateParmPacks(this_()), DeducedTemplates(this_()),
       PackIndexingTemplates(this_()), ArrayParameterTypes(this_()),
       CanonTemplateTemplateParms(this_()), SourceMgr(SM), LangOpts(LOpts),
@@ -1427,16 +1418,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target,
 #define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
     InitBuiltinType(Id##Ty, BuiltinType::Id);
 #include "clang/Basic/OpenCLExtensionTypes.def"
-  }
-
-  if (LangOpts.HLSL) {
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/HLSLIntangibleTypes.def"
-
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/HLSLPackedTypes.def"
   }
 
   if (Target.hasAArch64ACLETypes() ||
@@ -1984,11 +1965,6 @@ TypeInfoChars ASTContext::getTypeInfoInChars(QualType T) const {
 }
 
 bool ASTContext::isPromotableIntegerType(QualType T) const {
-  // HLSL doesn't promote all small integer types to int, it
-  // just uses the rank-based promotion rules for all types.
-  if (getLangOpts().HLSL)
-    return false;
-
   if (const auto *BT = T->getAs<BuiltinType>())
     switch (BT->getKind()) {
     case BuiltinType::Bool:
@@ -2425,16 +2401,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     Align = ALIGN;                                                             \
     break;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-      Width = Target->getPointerWidth(LangAS::Default);
-      Align = Target->getPointerAlign(LangAS::Default);
-      break;
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
-      Width = 32;
-      Align = 32;
-      break;
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   case BuiltinType::Id:                                                        \
     Width = Target->getPointerWidth(LangAS::Default);                          \
@@ -2594,23 +2560,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
   case Type::OverflowBehavior:
     return getTypeInfo(
         cast<OverflowBehaviorType>(T)->getUnderlyingType().getTypePtr());
-
-  case Type::HLSLAttributedResource:
-    return getTypeInfo(
-        cast<HLSLAttributedResourceType>(T)->getWrappedType().getTypePtr());
-
-  case Type::HLSLInlineSpirv: {
-    const auto *ST = cast<HLSLInlineSpirvType>(T);
-    // Size is specified in bytes, convert to bits
-    Width = ST->getSize() * 8;
-    Align = ST->getAlignment();
-    if (Width == 0 && Align == 0) {
-      // We are defaulting to laying out opaque SPIR-V types as 32-bit ints.
-      Width = 32;
-      Align = 32;
-    }
-    break;
-  }
 
   case Type::Atomic: {
     // Start with the base type information.
@@ -3591,14 +3540,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
   case BuiltinType::Id:                                                        \
     return;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case BuiltinType::Id:                                                        \
-    return;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case BuiltinType::Id:                                                        \
-    return;
-#include "clang/Basic/HLSLPackedTypes.def"
     case BuiltinType::Dependent:
       llvm_unreachable("should never get here");
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
@@ -3642,10 +3583,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
     OS << II->getLength() << II->getName();
     return;
   }
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
-    llvm_unreachable("should never get here");
-    break;
   case Type::OverflowBehavior:
     llvm_unreachable("should never get here");
     break;
@@ -4372,8 +4309,6 @@ QualType ASTContext::getVariableArrayDecayedType(QualType type) const {
   case Type::BitInt:
   case Type::DependentBitInt:
   case Type::ArrayParameter:
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
   case Type::OverflowBehavior:
     llvm_unreachable("type should never be variably-modified");
 
@@ -5894,51 +5829,6 @@ QualType ASTContext::getOverflowBehaviorType(
   return QualType(Ty, 0);
 }
 
-QualType ASTContext::getHLSLAttributedResourceType(
-    QualType Wrapped, QualType Contained,
-    const HLSLAttributedResourceType::Attributes &Attrs) {
-
-  llvm::FoldingSetNodeID ID;
-  HLSLAttributedResourceType::Profile(ID, *this, Wrapped, Contained, Attrs);
-
-  llvm::FoldingSetInsertToken Token;
-  HLSLAttributedResourceType *Ty =
-      HLSLAttributedResourceTypes.lookup(ID, Token);
-  if (Ty)
-    return QualType(Ty, 0);
-
-  Ty = new (*this, alignof(HLSLAttributedResourceType))
-      HLSLAttributedResourceType(Wrapped, Contained, Attrs);
-
-  Types.push_back(Ty);
-  HLSLAttributedResourceTypes.insert(Ty, Token);
-
-  return QualType(Ty, 0);
-}
-
-QualType ASTContext::getHLSLInlineSpirvType(uint32_t Opcode, uint32_t Size,
-                                            uint32_t Alignment,
-                                            ArrayRef<SpirvOperand> Operands) {
-  llvm::FoldingSetNodeID ID;
-  HLSLInlineSpirvType::Profile(ID, Opcode, Size, Alignment, Operands);
-
-  llvm::FoldingSetInsertToken Token;
-  HLSLInlineSpirvType *Ty = HLSLInlineSpirvTypes.lookup(ID, Token);
-  if (Ty)
-    return QualType(Ty, 0);
-
-  void *Mem = Allocate(
-      HLSLInlineSpirvType::totalSizeToAlloc<SpirvOperand>(Operands.size()),
-      alignof(HLSLInlineSpirvType));
-
-  Ty = new (Mem) HLSLInlineSpirvType(Opcode, Size, Alignment, Operands);
-
-  Types.push_back(Ty);
-  HLSLInlineSpirvTypes.insert(Ty, Token);
-
-  return QualType(Ty, 0);
-}
-
 /// Retrieve a substitution-result type.
 QualType ASTContext::getSubstTemplateTypeParmType(QualType Replacement,
                                                   Decl *AssociatedDecl,
@@ -7118,9 +7008,7 @@ CanQualType ASTContext::getCanonicalParamType(QualType T) const {
   T = getVariableArrayDecayedType(T);
   const Type *Ty = T.getTypePtr();
   QualType Result;
-  if (getLangOpts().HLSL && isa<ConstantArrayType>(Ty)) {
-    Result = getArrayParameterType(QualType(Ty, 0));
-  } else if (isa<ArrayType>(Ty)) {
+  if (isa<ArrayType>(Ty)) {
     Result = getArrayDecayedType(QualType(Ty,0));
   } else if (isa<FunctionType>(Ty)) {
     Result = getPointerType(QualType(Ty, 0));
@@ -8146,10 +8034,6 @@ const ArrayType *ASTContext::getAsArrayType(QualType T) const {
 }
 
 QualType ASTContext::getAdjustedParameterType(QualType T) const {
-  if (getLangOpts().HLSL && T.getAddressSpace() == LangAS::hlsl_groupshared)
-    return getLValueReferenceType(T);
-  if (getLangOpts().HLSL && T->isConstantArrayType())
-    return getArrayParameterType(T);
   if (T->isArrayType() || T->isFunctionType())
     return getDecayedType(T);
   return T;
@@ -9343,10 +9227,6 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
 #define PPC_VECTOR_TYPE(Name, Id, Size) \
     case BuiltinType::Id:
 #include "clang/Basic/PPCTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
 #define BUILTIN_TYPE(KIND, ID)
 #define PLACEHOLDER_TYPE(KIND, ID) \
     case BuiltinType::KIND:
@@ -9787,8 +9667,6 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
   case Type::DeducedTemplateSpecialization:
     return;
 
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
   case Type::OverflowBehavior:
     llvm_unreachable("unexpected type");
 
@@ -10475,10 +10353,6 @@ TypedefDecl *ASTContext::getBuiltinZOSVaListDecl() const {
 }
 
 bool ASTContext::canBuiltinBeRedeclared(const FunctionDecl *FD) const {
-  // Allow redecl custom type checking builtin for HLSL.
-  if (LangOpts.HLSL && FD->getBuiltinID() != Builtin::NotBuiltin &&
-      BuiltinInfo.hasCustomTypechecking(FD->getBuiltinID()))
-    return true;
   // Allow redecl custom type checking builtin for SPIR-V.
   if (getTargetInfo().getTriple().isSPIROrSPIRV() &&
       BuiltinInfo.isTSBuiltin(FD->getBuiltinID()) &&
@@ -12266,34 +12140,6 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
       return {};
     return LHS;
   }
-  case Type::HLSLAttributedResource: {
-    const HLSLAttributedResourceType *LHSTy =
-        LHS->castAs<HLSLAttributedResourceType>();
-    const HLSLAttributedResourceType *RHSTy =
-        RHS->castAs<HLSLAttributedResourceType>();
-    assert(LHSTy->getWrappedType() == RHSTy->getWrappedType() &&
-           LHSTy->getWrappedType()->isHLSLResourceType() &&
-           "HLSLAttributedResourceType should always wrap __hlsl_resource_t");
-
-    if (LHSTy->getAttrs() == RHSTy->getAttrs() &&
-        LHSTy->getContainedType() == RHSTy->getContainedType())
-      return LHS;
-    return {};
-  }
-  case Type::HLSLInlineSpirv:
-    const HLSLInlineSpirvType *LHSTy = LHS->castAs<HLSLInlineSpirvType>();
-    const HLSLInlineSpirvType *RHSTy = RHS->castAs<HLSLInlineSpirvType>();
-
-    if (LHSTy->getOpcode() == RHSTy->getOpcode() &&
-        LHSTy->getSize() == RHSTy->getSize() &&
-        LHSTy->getAlignment() == RHSTy->getAlignment()) {
-      for (size_t I = 0; I < LHSTy->getOperands().size(); I++)
-        if (LHSTy->getOperands()[I] != RHSTy->getOperands()[I])
-          return {};
-
-      return LHS;
-    }
-    return {};
   }
 
   llvm_unreachable("Invalid Type::Class!");
@@ -12892,10 +12738,6 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
     }
     case 't': {
       Type = Context.AMDGPUTextureTy;
-      break;
-    }
-    case 'r': {
-      Type = Context.HLSLResourceTy;
       break;
     }
     default:
@@ -14455,8 +14297,6 @@ static QualType getCommonNonSugarTypeNode(const ASTContext &Ctx, const Type *X,
     SUGAR_FREE_TYPE(SubstTemplateTypeParmPack)
     SUGAR_FREE_TYPE(SubstBuiltinTemplatePack)
     SUGAR_FREE_TYPE(UnresolvedUsing)
-    SUGAR_FREE_TYPE(HLSLAttributedResource)
-    SUGAR_FREE_TYPE(HLSLInlineSpirv)
 #undef SUGAR_FREE_TYPE
 #define NON_UNIQUE_TYPE(Class) UNEXPECTED_TYPE(Class, "non-unique")
     NON_UNIQUE_TYPE(TypeOfExpr)
@@ -14798,8 +14638,6 @@ static QualType getCommonSugarTypeNode(const ASTContext &Ctx, const Type *X,
     CANONICAL_TYPE(FunctionNoProto)
     CANONICAL_TYPE(FunctionProto)
     CANONICAL_TYPE(IncompleteArray)
-    CANONICAL_TYPE(HLSLAttributedResource)
-    CANONICAL_TYPE(HLSLInlineSpirv)
     CANONICAL_TYPE(LValueReference)
     CANONICAL_TYPE(ObjCInterface)
     CANONICAL_TYPE(ObjCObject)

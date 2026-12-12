@@ -321,9 +321,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
       DependentBitIntTypes;
   mutable llvm::FoldingSet<BTFTagAttributedType> BTFTagAttributedTypes;
   mutable llvm::UniquingSet<OverflowBehaviorType> OverflowBehaviorTypes;
-  mutable llvm::ContextualFoldingSet<HLSLAttributedResourceType, ASTContext &>
-      HLSLAttributedResourceTypes;
-  llvm::FoldingSet<HLSLInlineSpirvType> HLSLInlineSpirvTypes;
 
   mutable llvm::FoldingSet<CountAttributedType> CountAttributedTypes;
 
@@ -837,7 +834,6 @@ private:
   const TargetInfo *Target = nullptr;
   const TargetInfo *AuxTarget = nullptr;
   clang::PrintingPolicy PrintingPolicy;
-  mutable std::unique_ptr<interp::Context> InterpContext;
   std::unique_ptr<ParentMapContext> ParentMapCtx;
 
   /// Keeps track of the deallocated DeclListNodes for future reuse.
@@ -851,9 +847,6 @@ public:
   mutable DeclarationNameTable DeclarationNames;
   IntrusiveRefCntPtr<ExternalASTSource> ExternalSource;
   ASTMutationListener *Listener = nullptr;
-
-  /// Returns the clang bytecode interpreter context.
-  interp::Context &getInterpContext() const;
 
   struct CUDAConstantEvalContext {
     /// Do not allow wrong-sided variables in constant expressions.
@@ -1408,10 +1401,6 @@ public:
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   CanQualType SingletonId;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
 #include "clang/Basic/SPIRVTypes.def"
 
@@ -2071,14 +2060,6 @@ public:
   QualType
   getOverflowBehaviorType(OverflowBehaviorType::OverflowBehaviorKind Kind,
                           QualType Wrapped) const;
-
-  QualType getHLSLAttributedResourceType(
-      QualType Wrapped, QualType Contained,
-      const HLSLAttributedResourceType::Attributes &Attrs);
-
-  QualType getHLSLInlineSpirvType(uint32_t Opcode, uint32_t Size,
-                                  uint32_t Alignment,
-                                  ArrayRef<SpirvOperand> Operands);
 
   QualType getSubstTemplateTypeParmType(QualType Replacement,
                                         Decl *AssociatedDecl, unsigned Index,

@@ -144,16 +144,13 @@ bool AttributeCommonInfo::isClangScope() const {
 
 static SmallString<64> normalizeName(StringRef AttrName, StringRef ScopeName,
                                      AttributeCommonInfo::Syntax SyntaxUsed) {
-  std::string StrAttrName = SyntaxUsed == AttributeCommonInfo::AS_HLSLAnnotation
-                                ? AttrName.lower()
-                                : AttrName.str();
   SmallString<64> FullName = ScopeName;
   if (!ScopeName.empty()) {
     assert(SyntaxUsed == AttributeCommonInfo::AS_CXX11 ||
            SyntaxUsed == AttributeCommonInfo::AS_C23);
     FullName += "::";
   }
-  FullName += StrAttrName;
+  FullName += AttrName;
   return FullName;
 }
 
@@ -170,12 +167,7 @@ AttributeCommonInfo::Kind
 AttributeCommonInfo::getParsedKind(const IdentifierInfo *Name,
                                    const IdentifierInfo *ScopeName,
                                    Syntax SyntaxUsed) {
-  AttributeCommonInfo::Kind Kind =
-      ::getAttrKind(normalizeName(Name, ScopeName, SyntaxUsed), SyntaxUsed);
-  if (SyntaxUsed == AS_HLSLAnnotation &&
-      Kind == AttributeCommonInfo::Kind::UnknownAttribute)
-    return AttributeCommonInfo::Kind::AT_HLSLUnparsedSemantic;
-  return Kind;
+  return ::getAttrKind(normalizeName(Name, ScopeName, SyntaxUsed), SyntaxUsed);
 }
 
 AttributeCommonInfo::AttrArgsInfo
@@ -213,8 +205,6 @@ getScopeFromNormalizedScopeName(StringRef ScopeName) {
       .Case("clang", AttributeCommonInfo::Scope::CLANG)
       .Case("gnu", AttributeCommonInfo::Scope::GNU)
       .Case("gsl", AttributeCommonInfo::Scope::GSL)
-      .Case("hlsl", AttributeCommonInfo::Scope::HLSL)
-      .Case("vk", AttributeCommonInfo::Scope::VK)
       .Case("msvc", AttributeCommonInfo::Scope::MSVC)
       .Case("omp", AttributeCommonInfo::Scope::OMP)
       .Case("riscv", AttributeCommonInfo::Scope::RISCV);

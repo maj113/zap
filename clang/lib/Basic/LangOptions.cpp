@@ -132,14 +132,6 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   Opts.AllowLiteralDigitSeparator = Std.allowLiteralDigitSeparator();
   Opts.NamedLoops = Std.isC2y();
 
-  Opts.HLSL = Lang == Language::HLSL;
-  if (Opts.HLSL) {
-    if (Opts.IncludeDefaultHeader)
-      Includes.push_back("hlsl.h");
-    // Set maximum matrix dimension to 4 for HLSL
-    Opts.MaxMatrixDimension = 4;
-  }
-
   // Set OpenCL Version.
   Opts.OpenCL = Std.isOpenCL();
   switch (LangStd) {
@@ -166,27 +158,6 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
     break;
   case LangStandard::lang_openclcpp2021:
     Opts.OpenCLCPlusPlusVersion = 202100;
-    break;
-  case LangStandard::lang_hlsl2015:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_2015;
-    break;
-  case LangStandard::lang_hlsl2016:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_2016;
-    break;
-  case LangStandard::lang_hlsl2017:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_2017;
-    break;
-  case LangStandard::lang_hlsl2018:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_2018;
-    break;
-  case LangStandard::lang_hlsl2021:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_2021;
-    break;
-  case LangStandard::lang_hlsl202x:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_202x;
-    break;
-  case LangStandard::lang_hlsl202y:
-    Opts.HLSLVersion = (unsigned)LangOptions::HLSL_202y;
     break;
   default:
     break;
@@ -228,10 +199,8 @@ void LangOptions::setLangDefaults(LangOptions &Opts, Language Lang,
   // OpenCL, C++ and C23 have bool, true, false keywords.
   Opts.Bool = Opts.OpenCL || Opts.CPlusPlus || Opts.C23;
 
-  // OpenCL and HLSL have half keyword
-  Opts.Half = Opts.OpenCL || Opts.HLSL;
-
-  Opts.PreserveVec3Type = Opts.HLSL;
+  // OpenCL has half keyword
+  Opts.Half = Opts.OpenCL;
 }
 
 FPOptions FPOptions::defaultWithoutTrailingStorage(const LangOptions &LO) {

@@ -13,7 +13,6 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGHLSLRuntime.h"
 #include "CGObjCRuntime.h"
 #include "CGOpenMPRuntime.h"
 #include "CGRecordLayout.h"
@@ -646,13 +645,11 @@ public:
   }
 
   Value *VisitArraySubscriptExpr(ArraySubscriptExpr *E);
-  Value *VisitMatrixSingleSubscriptExpr(MatrixSingleSubscriptExpr *E);
   Value *VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E);
   Value *VisitShuffleVectorExpr(ShuffleVectorExpr *E);
   Value *VisitConvertVectorExpr(ConvertVectorExpr *E);
   Value *VisitMemberExpr(MemberExpr *E);
   Value *VisitExtVectorElementExpr(Expr *E) { return EmitLoadOfLValue(E); }
-  Value *VisitMatrixElementExpr(Expr *E) { return EmitLoadOfLValue(E); }
   Value *VisitCompoundLiteralExpr(CompoundLiteralExpr *E) {
     // Strictly speaking, we shouldn't be calling EmitLoadOfLValue, which
     // transitively calls EmitCompoundLiteralLValue, here in C++ since compound
@@ -2208,45 +2205,9 @@ Value *ScalarExprEmitter::VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
   return Ret;
 }
 
-Value *ScalarExprEmitter::VisitMatrixSingleSubscriptExpr(
-    MatrixSingleSubscriptExpr *E) {
-  TestAndClearIgnoreResultAssign();
-
-  auto *MatrixTy = E->getBase()->getType()->castAs<ConstantMatrixType>();
-  unsigned NumRows = MatrixTy->getNumRows();
-  unsigned NumColumns = MatrixTy->getNumColumns();
-
-  // Row index
-  Value *RowIdx = CGF.EmitMatrixIndexExpr(E->getRowIdx());
-  llvm::MatrixBuilder MB(Builder);
-
-  // The row index must be in [0, NumRows)
-  if (CGF.CGM.getCodeGenOpts().OptimizationLevel > 0)
-    MB.CreateIndexAssumption(RowIdx, NumRows);
-
-  Value *FlatMatrix = Visit(E->getBase());
-  llvm::Type *ElemTy = CGF.ConvertType(MatrixTy->getElementType());
-  auto *ResultTy = llvm::FixedVectorType::get(ElemTy, NumColumns);
-  Value *RowVec = llvm::PoisonValue::get(ResultTy);
-
-  for (unsigned Col = 0; Col != NumColumns; ++Col) {
-    Value *ColVal = llvm::ConstantInt::get(RowIdx->getType(), Col);
-    Value *EltIdx = MB.CreateIndex(RowIdx, ColVal, NumRows, NumColumns,
-                                   /*IsRowMajor=*/false, "matrix_row_idx");
-    Value *Elt =
-        Builder.CreateExtractElement(FlatMatrix, EltIdx, "matrix_elem");
-    Value *Lane = llvm::ConstantInt::get(Builder.getInt32Ty(), Col);
-    RowVec = Builder.CreateInsertElement(RowVec, Elt, Lane, "matrix_row_ins");
-  }
-
-  return RowVec;
-}
-
 Value *ScalarExprEmitter::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
   TestAndClearIgnoreResultAssign();
 
-  // HLSL matrix loads are normalized to column-major register values, but
-  // non-HLSL matrix values retain the selected memory layout.
   Value *RowIdx = CGF.EmitMatrixIndexExpr(E->getRowIdx());
   Value *ColumnIdx = CGF.EmitMatrixIndexExpr(E->getColumnIdx());
 
@@ -2256,7 +2217,6 @@ Value *ScalarExprEmitter::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
   unsigned NumCols = MatrixTy->getNumColumns();
   unsigned NumRows = MatrixTy->getNumRows();
   bool IsMatrixRowMajor =
-      !CGF.getLangOpts().HLSL &&
       isMatrixRowMajor(CGF.getLangOpts(), E->getBase()->getType());
   Value *Idx =
       MB.CreateIndex(RowIdx, ColumnIdx, NumRows, NumCols, IsMatrixRowMajor);
@@ -2291,18 +2251,6 @@ Value *ScalarExprEmitter::VisitInitListExpr(InitListExpr *E) {
   assert((Ignore == false ||
           (NumInitElements == 0 && E->getType()->isVoidType())) &&
          "init list ignored");
-
-  // HLSL initialization lists in the AST are an expansion which can contain
-  // side-effecting expressions wrapped in opaque value expressions. To properly
-  // emit these we need to emit the opaque values before we emit the argument
-  // expressions themselves. This is a little hacky, but it prevents us needing
-  // to do a bigger AST-level change for a language feature that we need
-  // deprecate in the near future. See related HLSL language proposals in the
-  // proposals (https://github.com/microsoft/hlsl-specs/blob/main/proposals):
-  // * 0005-strict-initializer-lists.md
-  // * 0032-constructors.md
-  if (CGF.getLangOpts().HLSL)
-    CGF.CGM.getHLSLRuntime().emitInitListOpaqueValues(CGF, E);
 
   if (E->hadArrayRangeDesignator())
     CGF.ErrorUnsupported(E, "GNU array range designator extension");
@@ -2550,75 +2498,6 @@ bool CodeGenFunction::ShouldNullCheckClassCastValue(const CastExpr *CE) {
   return true;
 }
 
-template <typename GetElementTy>
-static Value *
-EmitHLSLElementwiseCastToVector(CodeGenFunction &CGF, QualType DestTy,
-                                unsigned NumSrcElements,
-                                GetElementTy GetElement, SourceLocation Loc) {
-  const auto *VecTy = DestTy->castAs<VectorType>();
-  assert(NumSrcElements >= VecTy->getNumElements() &&
-         "Flattened type on RHS must have the same number or more elements "
-         "than vector on LHS.");
-  Value *V = llvm::PoisonValue::get(CGF.ConvertType(DestTy));
-  for (unsigned I = 0, E = VecTy->getNumElements(); I < E; ++I) {
-    auto [Element, ElementTy] = GetElement(I);
-    Value *Cast = CGF.EmitScalarConversion(Element, ElementTy,
-                                           VecTy->getElementType(), Loc);
-    V = CGF.Builder.CreateInsertElement(V, Cast, I);
-  }
-  return V;
-}
-
-// RHS is an aggregate type
-static Value *EmitHLSLElementwiseCast(CodeGenFunction &CGF, LValue SrcVal,
-                                      QualType DestTy, SourceLocation Loc) {
-  SmallVector<LValue, 16> LoadList;
-  CGF.FlattenAccessAndTypeLValue(SrcVal, LoadList);
-  // Dest is either a vector, constant matrix, or a builtin
-  if (DestTy->isVectorType())
-    return EmitHLSLElementwiseCastToVector(
-        CGF, DestTy, LoadList.size(),
-        [&](unsigned I) {
-          RValue RVal = CGF.EmitLoadOfLValue(LoadList[I], Loc);
-          assert(RVal.isScalar() &&
-                 "All flattened source values should be scalars.");
-          return std::pair(RVal.getScalarVal(), LoadList[I].getType());
-        },
-        Loc);
-
-  if (auto *MatTy = DestTy->getAs<ConstantMatrixType>()) {
-    assert(LoadList.size() >= MatTy->getNumElementsFlattened() &&
-           "Flattened type on RHS must have the same number or more elements "
-           "than vector on LHS.");
-
-    llvm::Value *V = llvm::PoisonValue::get(CGF.ConvertType(DestTy));
-    // V is an allocated temporary for constructing the matrix.
-    for (unsigned Row = 0, RE = MatTy->getNumRows(); Row < RE; Row++) {
-      for (unsigned Col = 0, CE = MatTy->getNumColumns(); Col < CE; Col++) {
-        // When interpreted as a matrix, \p LoadList is *always* row-major order
-        // regardless of the default matrix memory layout.
-        unsigned LoadIdx = MatTy->getRowMajorFlattenedIndex(Row, Col);
-        RValue RVal = CGF.EmitLoadOfLValue(LoadList[LoadIdx], Loc);
-        assert(RVal.isScalar() &&
-               "All flattened source values should be scalars.");
-        llvm::Value *Cast = CGF.EmitScalarConversion(
-            RVal.getScalarVal(), LoadList[LoadIdx].getType(),
-            MatTy->getElementType(), Loc);
-        unsigned MatrixIdx = MatTy->getColumnMajorFlattenedIndex(Row, Col);
-        V = CGF.Builder.CreateInsertElement(V, Cast, MatrixIdx);
-      }
-    }
-    return V;
-  }
-  // if its a builtin just do an extract element or load.
-  assert(DestTy->isBuiltinType() &&
-         "Destination type must be a vector, matrix, or builtin type.");
-  RValue RVal = CGF.EmitLoadOfLValue(LoadList[0], Loc);
-  assert(RVal.isScalar() && "All flattened source values should be scalars.");
-  return CGF.EmitScalarConversion(RVal.getScalarVal(), LoadList[0].getType(),
-                                  DestTy, Loc);
-}
-
 // VisitCastExpr - Emit code for an explicit or implicit cast.  Implicit casts
 // have to handle a more broad range of conversions than explicit casts, as they
 // handle things like function to ptr-to-function decay etc.
@@ -2819,42 +2698,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   }
   case CK_AddressSpaceConversion: {
     llvm::Type *DestLTy = ConvertType(DestTy);
-    // WebAssembly reference types are opaque target extension types so an
-    // "address space conversion" involving them is not a real pointer cast.
-    auto IsWasmFuncref = [](llvm::Type *T) {
-      auto *TET = dyn_cast<llvm::TargetExtType>(T);
-      return TET && TET->getName() == "wasm.funcref";
-    };
-    bool SrcIsFuncref = IsWasmFuncref(ConvertType(E->getType()));
-    bool DestIsFuncref = IsWasmFuncref(DestLTy);
-    if (SrcIsFuncref && DestIsFuncref) {
-      // funcref -> funcref (e.g. between differently-typed funcrefs) is the
-      // identity on the opaque reference value.
-      return Visit(E);
-    }
-    if (SrcIsFuncref && !DestIsFuncref) {
-      // funcref -> pointer: use wasm_funcref_to_ptr. This will probably crash
-      // later in codegen since we haven't implemented a way to actually get a
-      // function pointer from a funcref.
-      llvm::Function *ToPtr =
-          CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_funcref_to_ptr);
-      return CGF.Builder.CreateCall(ToPtr, {Visit(E)});
-    }
-    if (!SrcIsFuncref && DestIsFuncref) {
-      // A null function pointer converts to a null funcref (ref.null func),
-      // rather than a table lookup at index 0.
-      Expr::EvalResult NullResult;
-      if (E->EvaluateAsRValue(NullResult, CGF.getContext()) &&
-          NullResult.Val.isNullPointer()) {
-        if (NullResult.HasSideEffects)
-          Visit(E);
-        return llvm::Constant::getNullValue(DestLTy);
-      }
-      // pointer -> funcref: do a table.get from the indirect function table.
-      llvm::Function *ToFuncref =
-          CGF.CGM.getIntrinsic(llvm::Intrinsic::wasm_ptr_to_funcref);
-      return CGF.Builder.CreateCall(ToFuncref, {Visit(E)});
-    }
     Expr::EvalResult Result;
     if (E->EvaluateAsRValue(Result, CGF.getContext()) &&
         Result.Val.isNullPointer()) {
@@ -2971,7 +2814,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   case CK_FloatingComplexToIntegralComplex:
   case CK_ConstructorConversion:
   case CK_ToUnion:
-  case CK_HLSLArrayRValue:
     llvm_unreachable("scalar cast to non-scalar value");
 
   case CK_LValueToRValue:
@@ -3016,11 +2858,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return EmitScalarConversion(Visit(E), E->getType(), DestTy,
                                 CE->getExprLoc());
   }
-    // CK_HLSLAggregateSplatCast only handles splatting to vectors from a vec1
-    // Casts were inserted in Sema to Cast the Src Expr to a Scalar and
-    // To perform any necessary Scalar Cast, so this Cast can be handled
-    // by the regular Vector Splat cast code.
-  case CK_HLSLAggregateSplatCast:
   case CK_VectorSplat: {
     llvm::Type *DstTy = ConvertType(DestTy);
     Value *Elt = Visit(E);
@@ -3157,80 +2994,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
 
   case CK_IntToOCLSampler:
     return CGF.CGM.createOpenCLIntToSamplerConversion(E, CGF);
-
-  case CK_HLSLVectorTruncation: {
-    assert((DestTy->isVectorType() || DestTy->isBuiltinType()) &&
-           "Destination type must be a vector or builtin type.");
-    Value *Vec = Visit(E);
-    if (auto *VecTy = DestTy->getAs<VectorType>()) {
-      SmallVector<int> Mask;
-      unsigned NumElts = VecTy->getNumElements();
-      for (unsigned I = 0; I != NumElts; ++I)
-        Mask.push_back(I);
-
-      return Builder.CreateShuffleVector(Vec, Mask, "trunc");
-    }
-    llvm::Value *Zero = llvm::Constant::getNullValue(CGF.SizeTy);
-    return Builder.CreateExtractElement(Vec, Zero, "cast.vtrunc");
-  }
-  case CK_HLSLMatrixTruncation: {
-    assert((DestTy->isMatrixType() || DestTy->isBuiltinType()) &&
-           "Destination type must be a matrix or builtin type.");
-    Value *Mat = Visit(E);
-    if (auto *MatTy = DestTy->getAs<ConstantMatrixType>()) {
-      SmallVector<int> Mask(MatTy->getNumElementsFlattened());
-      unsigned NumCols = MatTy->getNumColumns();
-      unsigned NumRows = MatTy->getNumRows();
-      auto *SrcMatTy = E->getType()->getAs<ConstantMatrixType>();
-      assert(SrcMatTy && "Source type must be a matrix type.");
-      assert(NumRows <= SrcMatTy->getNumRows());
-      assert(NumCols <= SrcMatTy->getNumColumns());
-
-      for (unsigned R = 0; R < NumRows; R++)
-        for (unsigned C = 0; C < NumCols; C++)
-          Mask[MatTy->getColumnMajorFlattenedIndex(R, C)] =
-              SrcMatTy->getColumnMajorFlattenedIndex(R, C);
-
-      return Builder.CreateShuffleVector(Mat, Mask, "trunc");
-    }
-    llvm::Value *Zero = llvm::Constant::getNullValue(CGF.SizeTy);
-    return Builder.CreateExtractElement(Mat, Zero, "cast.mtrunc");
-  }
-  case CK_HLSLElementwiseCast: {
-    RValue RV = CGF.EmitAnyExpr(E);
-    SourceLocation Loc = CE->getExprLoc();
-
-    if (const auto *SrcMatTy = E->getType()->getAs<ConstantMatrixType>()) {
-      assert(DestTy->isVectorType() &&
-             "Matrix elementwise cast destination must be a vector");
-      assert(RV.isScalar() && "Matrix rvalue must have scalar representation");
-      Value *SrcVal = RV.getScalarVal();
-      return EmitHLSLElementwiseCastToVector(
-          CGF, DestTy, SrcMatTy->getNumElementsFlattened(),
-          [&](unsigned I) {
-            unsigned Row = I / SrcMatTy->getNumColumns();
-            unsigned Col = I % SrcMatTy->getNumColumns();
-            unsigned Idx = SrcMatTy->getColumnMajorFlattenedIndex(Row, Col);
-            Value *Element =
-                Builder.CreateExtractElement(SrcVal, Idx, "matrixext");
-            return std::pair(Element, SrcMatTy->getElementType());
-          },
-          Loc);
-    }
-
-    Address SrcAddr = Address::invalid();
-
-    if (RV.isAggregate()) {
-      SrcAddr = RV.getAggregateAddress();
-    } else {
-      SrcAddr = CGF.CreateMemTemp(E->getType(), "hlsl.ewcast.src");
-      LValue TmpLV = CGF.MakeAddrLValue(SrcAddr, E->getType());
-      CGF.EmitStoreThroughLValue(RV, TmpLV);
-    }
-
-    LValue SrcVal = CGF.MakeAddrLValue(SrcAddr, E->getType());
-    return EmitHLSLElementwiseCast(CGF, SrcVal, DestTy, Loc);
-  }
 
   } // end of switch
 
@@ -4386,9 +4149,6 @@ Value *ScalarExprEmitter::EmitRem(const BinOpInfo &Ops) {
   if (Ops.Ty->hasUnsignedIntegerRepresentation())
     return Builder.CreateURem(Ops.LHS, Ops.RHS, "rem");
 
-  if (CGF.getLangOpts().HLSL && Ops.Ty->hasFloatingRepresentation())
-    return Builder.CreateFRem(Ops.LHS, Ops.RHS, "rem");
-
   return Builder.CreateSRem(Ops.LHS, Ops.RHS, "rem");
 }
 
@@ -5120,7 +4880,7 @@ Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
   bool SanitizeBase = SanitizeSignedBase || SanitizeUnsignedBase;
   bool SanitizeExponent = CGF.SanOpts.has(SanitizerKind::ShiftExponent);
   // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (CGF.getLangOpts().OpenCL || CGF.getLangOpts().HLSL)
+  if (CGF.getLangOpts().OpenCL)
     RHS = ConstrainShiftValue(Ops.LHS, RHS, "shl.mask");
   else if ((SanitizeBase || SanitizeExponent) &&
            isa<llvm::IntegerType>(Ops.LHS->getType())) {
@@ -5200,7 +4960,7 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
 
   // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (CGF.getLangOpts().OpenCL || CGF.getLangOpts().HLSL)
+  if (CGF.getLangOpts().OpenCL)
     RHS = ConstrainShiftValue(Ops.LHS, RHS, "shr.mask");
   else if (CGF.SanOpts.has(SanitizerKind::ShiftExponent) &&
            isa<llvm::IntegerType>(Ops.LHS->getType())) {
@@ -5215,55 +4975,6 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
   if (Ops.Ty->hasUnsignedIntegerRepresentation())
     return Builder.CreateLShr(Ops.LHS, RHS, "shr");
   return Builder.CreateAShr(Ops.LHS, RHS, "shr");
-}
-
-enum IntrinsicType { VCMPEQ, VCMPGT };
-// return corresponding comparison intrinsic for given vector type
-static llvm::Intrinsic::ID GetIntrinsic(IntrinsicType IT,
-                                        BuiltinType::Kind ElemKind) {
-  switch (ElemKind) {
-  default: llvm_unreachable("unexpected element type");
-  case BuiltinType::Char_U:
-  case BuiltinType::UChar:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequb_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtub_p;
-  case BuiltinType::Char_S:
-  case BuiltinType::SChar:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequb_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsb_p;
-  case BuiltinType::UShort:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequh_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtuh_p;
-  case BuiltinType::Short:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequh_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsh_p;
-  case BuiltinType::UInt:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequw_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtuw_p;
-  case BuiltinType::Int:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequw_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsw_p;
-  case BuiltinType::ULong:
-  case BuiltinType::ULongLong:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequd_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtud_p;
-  case BuiltinType::Long:
-  case BuiltinType::LongLong:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequd_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtsd_p;
-  case BuiltinType::Float:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpeqfp_p :
-                            llvm::Intrinsic::ppc_altivec_vcmpgtfp_p;
-  case BuiltinType::Double:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_vsx_xvcmpeqdp_p :
-                            llvm::Intrinsic::ppc_vsx_xvcmpgtdp_p;
-  case BuiltinType::UInt128:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequq_p
-                          : llvm::Intrinsic::ppc_altivec_vcmpgtuq_p;
-  case BuiltinType::Int128:
-    return (IT == VCMPEQ) ? llvm::Intrinsic::ppc_altivec_vcmpequq_p
-                          : llvm::Intrinsic::ppc_altivec_vcmpgtsq_p;
-  }
 }
 
 Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
@@ -5286,81 +4997,6 @@ Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
     BinOpInfo BOInfo = EmitBinOps(E);
     Value *LHS = BOInfo.LHS;
     Value *RHS = BOInfo.RHS;
-
-    // If AltiVec, the comparison results in a numeric type, so we use
-    // intrinsics comparing vectors and giving 0 or 1 as a result
-    if (LHSTy->isVectorType() && !E->getType()->isVectorType()) {
-      // constants for mapping CR6 register bits to predicate result
-      enum { CR6_EQ=0, CR6_EQ_REV, CR6_LT, CR6_LT_REV } CR6;
-
-      llvm::Intrinsic::ID ID = llvm::Intrinsic::not_intrinsic;
-
-      // in several cases vector arguments order will be reversed
-      Value *FirstVecArg = LHS,
-            *SecondVecArg = RHS;
-
-      QualType ElTy = LHSTy->castAs<VectorType>()->getElementType();
-      BuiltinType::Kind ElementKind = ElTy->castAs<BuiltinType>()->getKind();
-
-      switch(E->getOpcode()) {
-      default: llvm_unreachable("is not a comparison operation");
-      case BO_EQ:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPEQ, ElementKind);
-        break;
-      case BO_NE:
-        CR6 = CR6_EQ;
-        ID = GetIntrinsic(VCMPEQ, ElementKind);
-        break;
-      case BO_LT:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPGT, ElementKind);
-        std::swap(FirstVecArg, SecondVecArg);
-        break;
-      case BO_GT:
-        CR6 = CR6_LT;
-        ID = GetIntrinsic(VCMPGT, ElementKind);
-        break;
-      case BO_LE:
-        if (ElementKind == BuiltinType::Float) {
-          CR6 = CR6_LT;
-          ID = llvm::Intrinsic::ppc_altivec_vcmpgefp_p;
-          std::swap(FirstVecArg, SecondVecArg);
-        }
-        else {
-          CR6 = CR6_EQ;
-          ID = GetIntrinsic(VCMPGT, ElementKind);
-        }
-        break;
-      case BO_GE:
-        if (ElementKind == BuiltinType::Float) {
-          CR6 = CR6_LT;
-          ID = llvm::Intrinsic::ppc_altivec_vcmpgefp_p;
-        }
-        else {
-          CR6 = CR6_EQ;
-          ID = GetIntrinsic(VCMPGT, ElementKind);
-          std::swap(FirstVecArg, SecondVecArg);
-        }
-        break;
-      }
-
-      Value *CR6Param = Builder.getInt32(CR6);
-      llvm::Function *F = CGF.CGM.getIntrinsic(ID);
-      Result = Builder.CreateCall(F, {CR6Param, FirstVecArg, SecondVecArg});
-
-      // The result type of intrinsic may not be same as E->getType().
-      // If E->getType() is not BoolTy, EmitScalarConversion will do the
-      // conversion work. If E->getType() is BoolTy, EmitScalarConversion will
-      // do nothing, if ResultTy is not i1 at the same time, it will cause
-      // crash later.
-      llvm::IntegerType *ResultTy = cast<llvm::IntegerType>(Result->getType());
-      if (ResultTy->getBitWidth() > 1 &&
-          E->getType() == CGF.getContext().BoolTy)
-        Result = Builder.CreateTrunc(Result, Builder.getInt1Ty());
-      return EmitScalarConversion(Result, CGF.getContext().BoolTy, E->getType(),
-                                  E->getExprLoc());
-    }
 
     if (BOInfo.isFixedPointOp()) {
       Result = EmitFixedPointBinOp(BOInfo);

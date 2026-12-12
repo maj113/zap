@@ -1876,9 +1876,6 @@ writePrettyPrintFunction(const Record &R,
         Spelling += Namespace;
         Spelling += " ";
       }
-    } else if (Variety == "HLSLAnnotation") {
-      Prefix = ":";
-      Suffix = "";
     } else {
       llvm_unreachable("Unknown attribute syntax variety!");
     }
@@ -2956,17 +2953,6 @@ static void emitAttributes(const RecordKeeper &Records, raw_ostream &OS,
   for (const auto *Attr : Records.getAllDerivedDefinitions("Attr")) {
     const Record &R = *Attr;
 
-    // FIXME: Currently, documentation is generated as-needed due to the fact
-    // that there is no way to allow a generated project "reach into" the docs
-    // directory (for instance, it may be an out-of-tree build). However, we want
-    // to ensure that every attribute has a Documentation field, and produce an
-    // error if it has been neglected. Otherwise, the on-demand generation which
-    // happens server-side will fail. This code is ensuring that functionality,
-    // even though this Emitter doesn't technically need the documentation.
-    // When attribute documentation can be generated as part of the build
-    // itself, this code can be removed.
-    (void)R.getValueAsListOfDefs("Documentation");
-
     if (!R.getValueAsBit("ASTNode"))
       continue;
 
@@ -3596,9 +3582,7 @@ static const AttrClassDescriptor AttrClassDescriptors[] = {
     {"DECL_OR_TYPE_ATTR", "DeclOrTypeAttr"},
     {"INHERITABLE_PARAM_ATTR", "InheritableParamAttr"},
     {"INHERITABLE_PARAM_OR_STMT_ATTR", "InheritableParamOrStmtAttr"},
-    {"PARAMETER_ABI_ATTR", "ParameterABIAttr"},
-    {"HLSL_ANNOTATION_ATTR", "HLSLAnnotationAttr"},
-    {"HLSL_SEMANTIC_ATTR", "HLSLSemanticBaseAttr"}};
+    {"PARAMETER_ABI_ATTR", "ParameterABIAttr"}};
 
 static void emitDefaultDefine(raw_ostream &OS, StringRef name,
                               const char *superName) {
@@ -4149,7 +4133,7 @@ void EmitClangAttrHasAttrImpl(const RecordKeeper &Records, raw_ostream &OS) {
   // Separate all of the attributes out into four group: generic, C++11, GNU,
   // and declspecs. Then generate a big switch statement for each of them.
   using PairTy = std::pair<const Record *, FlattenedSpelling>;
-  std::vector<PairTy> Declspec, Microsoft, GNU, Pragma, HLSLAnnotation;
+  std::vector<PairTy> Declspec, Microsoft, GNU, Pragma;
   std::map<StringRef, std::vector<PairTy>> CXX, C23;
 
   // Walk over the list of all attributes, and split them out based on the
@@ -4169,8 +4153,6 @@ void EmitClangAttrHasAttrImpl(const RecordKeeper &Records, raw_ostream &OS) {
         C23[SI.nameSpace()].emplace_back(R, SI);
       else if (Variety == "Pragma")
         Pragma.emplace_back(R, SI);
-      else if (Variety == "HLSLAnnotation")
-        HLSLAnnotation.emplace_back(R, SI);
     }
   }
 
@@ -4188,9 +4170,6 @@ void EmitClangAttrHasAttrImpl(const RecordKeeper &Records, raw_ostream &OS) {
   OS << "case AttributeCommonInfo::Syntax::AS_Pragma:\n";
   OS << "  return llvm::StringSwitch<int>(Name)\n";
   GenerateHasAttrSpellingStringSwitch(Pragma, OS, "Pragma");
-  OS << "case AttributeCommonInfo::Syntax::AS_HLSLAnnotation:\n";
-  OS << "  return llvm::StringSwitch<int>(Name)\n";
-  GenerateHasAttrSpellingStringSwitch(HLSLAnnotation, OS, "HLSLAnnotation");
   auto fn = [&OS](StringRef Spelling,
                   const std::map<StringRef, std::vector<PairTy>> &Map) {
     OS << "case AttributeCommonInfo::Syntax::AS_" << Spelling << ": {\n";
@@ -5271,7 +5250,7 @@ void EmitClangAttrParsedAttrKinds(const RecordKeeper &Records,
   emitSourceFileHeader("Attribute name matcher", OS, Records);
 
   std::vector<StringMatcher::StringPair> GNU, Declspec, Microsoft, CXX11,
-      Keywords, Pragma, C23, HLSLAnnotation;
+      Keywords, Pragma, C23;
   std::set<StringRef> Seen;
   for (const auto *A : Records.getAllDerivedDefinitions("Attr")) {
     const Record &Attr = *A;
@@ -5324,11 +5303,6 @@ void EmitClangAttrParsedAttrKinds(const RecordKeeper &Records,
           Matches = &Keywords;
         } else if (Variety == "Pragma") {
           Matches = &Pragma;
-        } else if (Variety == "HLSLAnnotation") {
-          Matches = &HLSLAnnotation;
-          if (RawSpelling.compare(RawSpelling.lower()) != 0)
-            PrintError(S.getSpellingRecord().getLoc(),
-                       "HLSLAnnotation Attribute must be lower case.");
         }
 
         assert(Matches && "Unsupported spelling variety found");
@@ -5365,8 +5339,6 @@ void EmitClangAttrParsedAttrKinds(const RecordKeeper &Records,
   StringMatcher("Name", Keywords, OS).Emit();
   OS << "  } else if (AttributeCommonInfo::AS_Pragma == Syntax) {\n";
   StringMatcher("Name", Pragma, OS).Emit();
-  OS << "  } else if (AttributeCommonInfo::AS_HLSLAnnotation == Syntax) {\n";
-  StringMatcher("Name", HLSLAnnotation, OS).Emit();
   OS << "  }\n";
   OS << "  return AttributeCommonInfo::UnknownAttribute;\n"
      << "}\n";

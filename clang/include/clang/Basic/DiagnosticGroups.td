@@ -453,17 +453,7 @@ def CXX11WarnInconsistentOverrideMethod :
 def CXX11WarnSuggestOverrideDestructor : DiagGroup<"suggest-destructor-override">;
 def CXX11WarnSuggestOverride : DiagGroup<"suggest-override">;
 
-def WarnUnnecessaryVirtualSpecifier : DiagGroup<"unnecessary-virtual-specifier"> {
-  code Documentation = [{
-Warns when a `final` class contains a virtual method (including virtual
-destructors) that does not override anything. Since `final` classes cannot
-be subclassed, their methods cannot be overridden, so there is no point to
-introducing new `virtual` methods.
-
-The warning also detects virtual methods in classes whose destructor is
-`final`, for the same reason.
-  }];
-}
+def WarnUnnecessaryVirtualSpecifier : DiagGroup<"unnecessary-virtual-specifier">;
 
 // Original name of this warning in Clang
 def : DiagGroup<"c++0x-narrowing", [CXX11Narrowing]>;
@@ -535,11 +525,7 @@ def CXX26Compat : DiagGroup<"c++2c-compat", [DeleteIncomplete]>;
 def ExitTimeDestructors : DiagGroup<"exit-time-destructors">;
 def FlexibleArrayExtensions : DiagGroup<"flexible-array-extensions">;
 def FourByteMultiChar : DiagGroup<"four-char-constants">;
-def GlobalConstructors : DiagGroup<"global-constructors"> {
- code Documentation = [{
-Emit a warning for each variable declaration that generates code run at startup.
- }];
-}
+def GlobalConstructors : DiagGroup<"global-constructors">;
 def BitwiseConditionalParentheses: DiagGroup<"bitwise-conditional-parentheses">;
 def BitwiseOpParentheses: DiagGroup<"bitwise-op-parentheses">;
 def LogicalOpParentheses: DiagGroup<"logical-op-parentheses">;
@@ -565,95 +551,33 @@ def Dangling : DiagGroup<"dangling", [DanglingAssignment,
                                       ReturnStackAddress]>;
 
 // Use-After-Scope
-def LifetimeSafetyUseAfterScope : DiagGroup<"lifetime-safety-use-after-scope"> {
-  code Documentation = [{
-Warning to detect dangling references introduced by use-after-scope.
-  }];
-}
-def LifetimeSafetyUseAfterScopeMoved : DiagGroup<"lifetime-safety-use-after-scope-moved"> {
-  code Documentation = [{
-Warning to detect dangling references introduced by use-after-scope.
-This may contain false-positives, e.g. when the borrowed storage is potentially moved and is not destroyed at scope exit.
-  }];
-}
+def LifetimeSafetyUseAfterScope : DiagGroup<"lifetime-safety-use-after-scope">;
+def LifetimeSafetyUseAfterScopeMoved : DiagGroup<"lifetime-safety-use-after-scope-moved">;
 
 // Return-Stack-Address (aka Use-After-Return)
-def LifetimeSafetyReturnStackAddr : DiagGroup<"lifetime-safety-return-stack-addr"> {
-  code Documentation = [{
-Warning to detect use-after-return introduced by returning stack address.
-  }];
-}
-def LifetimeSafetyReturnStackAddrMoved : DiagGroup<"lifetime-safety-return-stack-addr-moved"> {
-  code Documentation = [{
-Warning to detect use-after-return introduced by returning stack address.
-This may contain false-positives, e.g. when the borrowed storage is potentially moved and is not destroyed at function exit.
-  }];
-}
+def LifetimeSafetyReturnStackAddr : DiagGroup<"lifetime-safety-return-stack-addr">;
+def LifetimeSafetyReturnStackAddrMoved : DiagGroup<"lifetime-safety-return-stack-addr-moved">;
 
-def LifetimeSafetyUseAfterFree : DiagGroup<"lifetime-safety-use-after-free"> {
-    code Documentation = [{
-Warning to detect use-after-free, introduced by freeing an object and later using it.
-    }];
-}
+def LifetimeSafetyUseAfterFree : DiagGroup<"lifetime-safety-use-after-free">;
 
 // Dangling-Field (aka Escape-To-Field)
-def LifetimeSafetyDanglingField : DiagGroup<"lifetime-safety-dangling-field"> {
-  code Documentation = [{
-Warning to detect dangling field references.
-  }];
-}
-def LifetimeSafetyDanglingFieldMoved : DiagGroup<"lifetime-safety-dangling-field-moved"> {
-  code Documentation = [{
-Warning to detect dangling field references.
-This may contain false-positives, e.g. when the borrowed storage is potentially moved and is not destroyed at function exit.
-  }];
-}
-def LifetimeSafetyDanglingFieldLambdaCapture : DiagGroup<"lifetime-safety-dangling-field-lambda-capture"> {
-  code Documentation = [{
-Warning to detect dangling field references.
-This may contain false-positives, e.g. when the field is captured by a lambda that resets the field before function exit.
-  }];
-}
+def LifetimeSafetyDanglingField : DiagGroup<"lifetime-safety-dangling-field">;
+def LifetimeSafetyDanglingFieldMoved : DiagGroup<"lifetime-safety-dangling-field-moved">;
+def LifetimeSafetyDanglingFieldLambdaCapture : DiagGroup<"lifetime-safety-dangling-field-lambda-capture">;
 
-def LifetimeSafetyDanglingGlobal : DiagGroup<"lifetime-safety-dangling-global"> {
-  code Documentation = [{
-Warning to detect dangling global references.
-  }];
-}
+def LifetimeSafetyDanglingGlobal : DiagGroup<"lifetime-safety-dangling-global">;
 
-def LifetimeSafetyDanglingGlobalInMain : DiagGroup<"lifetime-safety-dangling-global-in-main"> {
-  code Documentation = [{
-Warning to detect dangling global references in main function.
-  }];
-}
+def LifetimeSafetyDanglingGlobalInMain : DiagGroup<"lifetime-safety-dangling-global-in-main">;
 
-def LifetimeSafetyDanglingGlobalMoved : DiagGroup<"lifetime-safety-dangling-global-moved"> {
-  code Documentation = [{
-Warning to detect dangling global references.
-This may contain false-positives, e.g. when the borrowed storage is potentially moved and is not destroyed at function exit.
-  }];
-}
+def LifetimeSafetyDanglingGlobalMoved : DiagGroup<"lifetime-safety-dangling-global-moved">;
 
 def LifetimeSafetyInvalidation
-    : DiagGroup<"lifetime-safety-experimental-invalidation"> {
-  code Documentation = [{
-Experimental. Warning to detect invalidation of references.
-  }];
-}
+    : DiagGroup<"lifetime-safety-experimental-invalidation">;
 
-def LifetimeSafetyLifetimeboundViolation : DiagGroup<"lifetime-safety-lifetimebound-violation"> {
-  code Documentation = [{
-Detects parameters marked as [[clang::lifetimebound]] for which the analysis could not verify that the return value can be lifetime bound to the parameter.
-This warning may produce false-positives diagnostics when it cannot fully model the code.
-  }];
-}
+def LifetimeSafetyLifetimeboundViolation : DiagGroup<"lifetime-safety-lifetimebound-violation">;
 
 def LifetimeSafetyInapplicableLifetimebound
-    : DiagGroup<"lifetime-safety-inapplicable-lifetimebound"> {
-  code Documentation = [{
-Detects uses of [[clang::lifetimebound]] that have no effect because the type of the annotated parameter cannot carry a lifetime.
-  }];
-}
+    : DiagGroup<"lifetime-safety-inapplicable-lifetimebound">;
 
 def LifetimeSafetyCrossTUMisplacedLifetimebound
     : DiagGroup<"lifetime-safety-cross-tu-misplaced-lifetimebound">;
@@ -662,11 +586,7 @@ def LifetimeSafetyIntraTUMisplacedLifetimebound
 def LifetimeSafetyMisplacedLifetimebound
     : DiagGroup<"lifetime-safety-misplaced-lifetimebound",
                 [LifetimeSafetyCrossTUMisplacedLifetimebound,
-                 LifetimeSafetyIntraTUMisplacedLifetimebound]> {
-    code Documentation = [{
-Detects function definitions whose parameters or implicit this argument are marked as [[clang::lifetimebound]] when the first declaration is not.
-}];
-}
+                 LifetimeSafetyIntraTUMisplacedLifetimebound]>;
 
 def LifetimeSafetyPermissive : DiagGroup<"lifetime-safety-permissive",
                                          [LifetimeSafetyUseAfterScope,
@@ -685,11 +605,7 @@ def LifetimeSafetyStrict : DiagGroup<"lifetime-safety-strict",
                                     LifetimeSafetyDanglingGlobalInMain]>;
 
 def LifetimeSafety : DiagGroup<"lifetime-safety",
-                               [LifetimeSafetyPermissive, LifetimeSafetyStrict]> {
-  code Documentation = [{
-Warnings to detect use-after-free and related temporal safety bugs based on lifetime safety analysis.
-  }];
-}
+                               [LifetimeSafetyPermissive, LifetimeSafetyStrict]>;
 
 def LifetimeSafetyCrossTUConstructorSuggestions
     : DiagGroup<"lifetime-safety-cross-tu-constructor-suggestions">;
@@ -705,84 +621,41 @@ def LifetimeSafetyIntraTUSuggestions
 def LifetimeSafetySuggestions
     : DiagGroup<"lifetime-safety-suggestions",
                 [LifetimeSafetyCrossTUSuggestions,
-                 LifetimeSafetyIntraTUSuggestions]> {
-  code Documentation = [{
-Lifetime annotation suggestions for function parameters that should be marked [[clang::lifetimebound]] based on lifetime analysis.
-  }];
-}
+                 LifetimeSafetyIntraTUSuggestions]>;
 
 def LifetimeSafetyNoescape
-    : DiagGroup<"lifetime-safety-noescape"> {
-  code Documentation = [{
-Detects misuse of [[clang::noescape]] annotation where the parameter escapes (for example, through return).
-  }];
-}
+    : DiagGroup<"lifetime-safety-noescape">;
 
 def LifetimeSafetyAnnotationPlacement
     : DiagGroup<"lifetime-safety-annotation-placement",
                 [LifetimeSafetyInapplicableLifetimebound,
-                 LifetimeSafetyMisplacedLifetimebound]> {
-  code Documentation = [{
-Validates that lifetime annotations are placed on appropriate types and in appropriate locations.
-  }];
-}
+                 LifetimeSafetyMisplacedLifetimebound]>;
 
 def LifetimeSafetyAnnotationVerification
     : DiagGroup<"lifetime-safety-annotation-verification",
                 [LifetimeSafetyNoescape,
-                 LifetimeSafetyLifetimeboundViolation]> {
-  code Documentation = [{
-Verifies that function implementations adhere to their lifetime annotation contracts through dataflow analysis.
-  }];
-}
+                 LifetimeSafetyLifetimeboundViolation]>;
 
 def LifetimeSafetyValidations : DiagGroup<"lifetime-safety-validations",
                                          [LifetimeSafetyAnnotationPlacement,
-                                          LifetimeSafetyAnnotationVerification]> {
-  code Documentation = [{
-Validates correct usage and adherence to lifetime safety annotations like [[clang::noescape]] and [[clang::lifetimebound]].
-  }];
-}
+                                          LifetimeSafetyAnnotationVerification]>;
 
 def LifetimeSafetyFieldOriginEscape
-    : DiagGroup<"lifetime-safety-experimental-field-origin-escape"> {
-  code Documentation = [{
-Experimental. Detects member functions returning a value derived from a
-pointer, reference, or view field rather than from ``*this``. May report owned
-pointer fields (e.g., ``Vector::data()``), which can be silenced by marking the
-method ``[[clang::lifetimebound]]``.
-  }];
-}
+    : DiagGroup<"lifetime-safety-experimental-field-origin-escape">;
 
 def LifetimeSafetyDestructorUse
-    : DiagGroup<"lifetime-safety-experimental-destructor-use"> {
-  code Documentation = [{
-Experimental. Treats a non-trivial destructor running at scope exit as a use of
-the borrows the object holds, since the analysis cannot see whether the
-destructor reads them. Detects objects destroyed after the storage they borrow
-from. May report destructors that never read the borrow (e.g. ``std::function``).
-  }];
-}
+    : DiagGroup<"lifetime-safety-experimental-destructor-use">;
 
 def LifetimeSafetyExperimental
     : DiagGroup<"lifetime-safety-experimental",
                 [LifetimeSafetyInvalidation,
                  LifetimeSafetyFieldOriginEscape,
-                 LifetimeSafetyDestructorUse]> {
-  code Documentation = [{
-Experimental lifetime safety warnings. These may have known false positives and
-their behavior may change. Not enabled by -Wlifetime-safety-all.
-  }];
-}
+                 LifetimeSafetyDestructorUse]>;
 
 def LifetimeSafetyAll : DiagGroup<"lifetime-safety-all",
                                   [LifetimeSafety,
                                   LifetimeSafetySuggestions,
-                                  LifetimeSafetyValidations]> {
-  code Documentation = [{
-Turns on all the warnings in the lifetime-safety umbrella.
-  }];
-}
+                                  LifetimeSafetyValidations]>;
 
 def DistributedObjectModifiers : DiagGroup<"distributed-object-modifiers">;
 def DllexportExplicitInstantiationDecl : DiagGroup<"dllexport-explicit-instantiation-decl">;
@@ -866,11 +739,7 @@ def MethodSignatures : DiagGroup<"method-signatures">;
 def MismatchedParameterTypes : DiagGroup<"mismatched-parameter-types">;
 def MismatchedReturnTypes : DiagGroup<"mismatched-return-types">;
 def MismatchedTags : DiagGroup<"mismatched-tags">;
-def MissingDesignatedFieldInitializers : DiagGroup<"missing-designated-field-initializers">{
-  code Documentation = [{
-Warn about designated initializers with some fields missing (only in C++).
-  }];
-}
+def MissingDesignatedFieldInitializers : DiagGroup<"missing-designated-field-initializers">;
 // Default -Wmissing-field-initializers matches gcc behavior,
 // but missing-designated-field-initializers can be turned off to match old clang behavior.
 def MissingFieldInitializers : DiagGroup<"missing-field-initializers",
@@ -953,52 +822,7 @@ def Packed : DiagGroup<"packed", [PackedNonPod]>;
 def PaddedBitField : DiagGroup<"padded-bitfield">;
 def Padded : DiagGroup<"padded", [PaddedBitField]>;
 def UnalignedAccess : DiagGroup<"unaligned-access">;
-def MSBitfieldCompatibility : DiagGroup<"ms-bitfield-padding"> {
-  code Documentation = [{
-    Under the Microsoft ABI, adjacent bit-fields are not packed if the
-    underlying type has a different storage size. This warning indicates that a
-    pair of adjacent bit-fields may not pack in the same way due to this behavioural
-    difference.
-
-    This can occur when mixing different types explicitly:
-
-    ```c++
-    struct S {
-      uint16_t field1 : 1;
-      uint32_t field2 : 1;
-    };
-    ```
-
-    or more subtly through enums
-
-    ```c++
-    enum Enum1 { /* ... */ };
-    enum class Enum2 : unsigned char { /* ... */ };
-    struct S {
-      Enum1 field1 : 1;
-      Enum2 field2 : 1;
-    };
-    ```
-
-    In each of these cases under the Microsoft ABI the second bit-field
-    will not be packed with the preceding bit-field, and instead will be aligned
-    as if the fields were each separately defined integer fields of their respective
-    storage size. For binary compatibility this is obviously and observably
-    incompatible, however where bit-fields are being used solely for memory use
-    reduction this incomplete packing may silently increase the size of objects vs
-    what is expected.
-
-    This issue can be addressed by ensuring the storage type of each bit-field is
-    the same, either by explicitly using the same integer type, or in the case of
-    enum types declaring the enum types with the same storage size. For enum types
-    where you cannot specify the underlying type, the options are to either switch
-    to int sized storage for all specifiers or to resort to declaring the
-    bit-fields with explicit integer storage types and cast in and out of the field.
-    If such a solution is required the
-    {ref}`preferred_type <langext-preferred_type_documentation>` attribute can be
-    used to convey the actual field type to debuggers and other tooling.
-  }];
-}
+def MSBitfieldCompatibility : DiagGroup<"ms-bitfield-padding">;
 
 def PessimizingMove : DiagGroup<"pessimizing-move">;
 def ReturnStdMove : DiagGroup<"return-std-move">;
@@ -1064,46 +888,7 @@ def SuspiciousMemaccess : DiagGroup<"suspicious-memaccess",
 def StaticInInline : DiagGroup<"static-in-inline">;
 def StaticLocalInInline : DiagGroup<"static-local-in-inline">;
 def CounterExt : DiagGroup<"counter-extension">;
-def UniqueObjectDuplication : DiagGroup<"unique-object-duplication"> {
-  code Documentation = [{
-Warns when objects which are supposed to be globally unique might get duplicated
-when built into a shared library.
-
-This can occur to objects which are hidden from the dynamic linker, due to
-having hidden visibility (on posix) or lacking a dllimport/dllexport attribute
-(on windows). If such an object is built into a shared library, each instance
-of the library will get its own copy. This can cause very subtle bugs if there was
-only supposed to be one copy of the object in question: singletons aren't single,
-changes to one object won't affect the others, the object's initializer will run
-once per copy, etc.
-
-Specifically, this warning fires when it detects an object which:
-
-1. Is defined as `inline` in a header file (so it might get compiled into multiple libaries), and
-1. Has external linkage (otherwise it's supposed to be duplicated), and
-1. Has hidden visibility (posix) or lacks a dllimport/dllexport attribute (windows).
-
-As well as one of the following:
-
-1. The object is mutable, or
-1. The object's initializer definitely has side effects.
-
-The warning can be resolved by removing one of the conditions above. In rough
-order of preference, this may be done by:
-
-1. Marking the object `const` (if possible)
-1. Moving the object's definition to a source file
-1. Making the object visible using `__attribute((visibility("default")))`,
-   `__declspec(dllimport)`, or `__declspec(dllexport)`.
-
-When annotating an object with `__declspec(dllimport)` or `__declspec(dllexport)`,
-take care to ensure that the object is only exported from one dll, and is imported
-everywhere else.
-
-Note that for (2), all levels of a pointer variable must be constant;
-`const int*` will trigger the warning because the pointer itself is mutable.
-}];
-}
+def UniqueObjectDuplication : DiagGroup<"unique-object-duplication">;
 
 def GNUStaticFloatInit : DiagGroup<"gnu-static-float-init">;
 def StaticFloatInit : DiagGroup<"static-float-init", [GNUStaticFloatInit]>;
@@ -1338,8 +1123,7 @@ def WritableStrings : DiagGroup<"writable-strings", [DeprecatedWritableStr]>;
 //
 // FIXME: Should this affect C++11 (where this is an error,
 //        not just deprecated) or not?
-def GCCWriteStrings : DiagGroup<"write-strings" , [WritableStrings],
-                                GCCWriteStringsDocs>;
+def GCCWriteStrings : DiagGroup<"write-strings", [WritableStrings]>;
 
 def CharSubscript : DiagGroup<"char-subscripts">;
 def LargeByValueCopy : DiagGroup<"large-by-value-copy">;
@@ -1563,7 +1347,7 @@ def All : DiagGroup<"all", [Most, Parentheses, Switch, SwitchBool,
                             MisleadingIndentation, PackedNonPod,
                             VLACxxExtension]>;
 
-// Warnings that should be in clang-cl /w4.
+// Warnings that are in MSVC's /W4 (-WCL4).
 def : DiagGroup<"CL4", [All, Extra]>;
 
 // Warnings enabled by -pedantic.  This is magically filled in by TableGen.
@@ -1820,20 +1604,7 @@ def RemarkClangIR : DiagGroup<"remark-clangir">;
 // Backend warnings.
 def BackendInlineAsm : DiagGroup<"inline-asm">;
 def BackendSourceMgr : DiagGroup<"source-mgr">;
-def BackendFrameLargerThan : DiagGroup<"frame-larger-than">{
- code Documentation = [{
-More fine grained information about the stack layout is available by adding the
-`-Rpass-analysis=stack-frame-layout` command-line flag to the compiler
-invocation.
-
-Results can be filtered by function name by passing
-`-mllvm -filter-print-funcs=foo`, where `foo` is the target function's name.
-
-   ```console
-   clang -c a.cpp -Rpass-analysis=stack-frame-layout -mllvm -filter-print-funcs=foo
-   ```
-}];
-}
+def BackendFrameLargerThan : DiagGroup<"frame-larger-than">;
 // Compatibility flag name from old versions of Clang.
 def : DiagGroup<"frame-larger-than=", [BackendFrameLargerThan]>;
 def BackendPlugin : DiagGroup<"backend-plugin">;
@@ -1918,40 +1689,7 @@ def FortifySource : DiagGroup<"fortify-source", [FormatOverflow, FormatTruncatio
 def OverflowBehaviorAttributeIgnored
     : DiagGroup<"overflow-behavior-attribute-ignored">;
 
-def MaxTokens : DiagGroup<"max-tokens"> {
-  code Documentation = [{
-The warning is issued if the number of pre-processor tokens exceeds
-the token limit, which can be set in three ways:
-
-1. As a limit at a specific point in a file, using the `clang max_tokens_here`
-   pragma:
-
-   ```c++
-   #pragma clang max_tokens_here 1234
-   ```
-
-2. As a per-translation unit limit, using the `-fmax-tokens=` command-line
-   flag:
-
-   ```console
-   clang -c a.cpp -fmax-tokens=1234
-   ```
-
-3. As a per-translation unit limit using the `clang max_tokens_total` pragma,
-   which works like and overrides the `-fmax-tokens=` flag:
-
-   ```c++
-   #pragma clang max_tokens_total 1234
-   ```
-
-These limits can be helpful in limiting code growth through included files.
-
-Setting a token limit of zero means no limit.
-
-Note that the warning is disabled by default, so -Wmax-tokens must be used
-in addition with the pragmas or -fmax-tokens flag to get any warnings.
-}];
-}
+def MaxTokens : DiagGroup<"max-tokens">;
 
 def WebAssemblyExceptionSpec : DiagGroup<"wasm-exception-spec">;
 
@@ -1968,42 +1706,6 @@ def PedanticMacros : DiagGroup<"pedantic-macros",
                      FinalMacro]>;
 
 def BranchProtection : DiagGroup<"branch-protection">;
-
-// HLSL diagnostic groups
-def HLSL202y : DiagGroup<"hlsl-202y-extensions">;
-
-// Warnings for HLSL Clang extensions
-def HLSLExtension : DiagGroup<"hlsl-extensions", [HLSL202y]>;
-
-// Warning for mix packoffset and non-packoffset.
-def HLSLMixPackOffset : DiagGroup<"mix-packoffset">;
-
-// Warning for implicit resource bindings.
-def HLSLImplicitBinding : DiagGroup<"hlsl-implicit-binding">;
-
-// Warning for explicit resource bindings.
-def HLSLExplicitBinding : DiagGroup<"hlsl-explicit-binding">;
-
-// Warnings for DXIL validation
-def DXILValidation : DiagGroup<"dxil-validation">;
-
-// Warnings for SPIRV validation
-def SPIRVValidation : DiagGroup<"spirv-validation">;
-
-// Warning for HLSL API availability
-def HLSLAvailability : DiagGroup<"hlsl-availability">;
-
-// Warnings specifically for DXC incompatabilities.
-def HLSLDXCCompat : DiagGroup<"hlsl-dxc-compatability">;
-
-// Warnings for semantics and their signatures.
-def HLSLSemanticSignatures : DiagGroup<"hlsl-semantic-signatures">;
-
-// Warnings for legacy binding behavior
-def LegacyConstantRegisterBinding : DiagGroup<"legacy-constant-register-binding">;
-
-// Warning for HLSL Attributes on Statement.
-def HLSLAttributeStatement : DiagGroup<"attribute-statement">;
 
 // Warnings and notes related to const_var_decl_type attribute checks
 def ReadOnlyPlacementChecks : DiagGroup<"read-only-types">;

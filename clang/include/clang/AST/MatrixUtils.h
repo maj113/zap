@@ -18,14 +18,9 @@
 #include "clang/Basic/LangOptions.h"
 
 namespace clang {
-/// Returns true if matrices of \p T should be laid out in row-major order.
-///
-/// An explicit layout stored on the matrix type takes precedence over the
-/// `-fmatrix-memory-layout=` default carried in \p LangOpts.
+/// Returns true if matrices of \p T should be laid out in row-major order,
+/// per the `-fmatrix-memory-layout=` default carried in \p LangOpts.
 inline bool isMatrixRowMajor(const LangOptions &LangOpts, QualType T) {
-  if (const auto *MT = T.isNull() ? nullptr : T->getAs<ConstantMatrixType>();
-      LangOpts.HLSL && MT && MT->getLayout())
-    return MT->getLayout() == MatrixType::LayoutKind::RowMajor;
   return LangOpts.getDefaultMatrixMemoryLayout() ==
          LangOptions::MatrixMemoryLayout::MatrixRowMajor;
 }

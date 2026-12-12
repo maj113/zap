@@ -327,7 +327,6 @@ protected:
   friend class ASTDeclMerger;
   friend class ASTDeclReader;
   friend class ASTDeclWriter;
-  friend class ASTNodeImporter;
   friend class ASTReader;
   friend class LinkageComputer;
   friend class RecordDecl;
@@ -2578,16 +2577,6 @@ public:
   /// semantic context via makeDeclVisibleInContext.
   void addDecl(Decl *D);
 
-  /// Add the declaration D into this context, but suppress
-  /// searches for external declarations with the same name.
-  ///
-  /// Although analogous in function to addDecl, this removes an
-  /// important check.  This is only useful if the Decl is being
-  /// added in response to an external search; in all other cases,
-  /// addDecl() is the right function to use.
-  /// See the ASTImporter for use cases.
-  void addDeclInternal(Decl *D);
-
   /// Add the declaration D to this context without modifying
   /// any lookup tables.
   ///
@@ -2620,18 +2609,6 @@ public:
   /// within this context; don't attempt to retrieve anything from an
   /// external source.
   lookup_result noload_lookup(DeclarationName Name);
-
-  /// A simplistic name lookup mechanism that performs name lookup
-  /// into this declaration context without consulting the external source.
-  ///
-  /// This function should almost never be used, because it subverts the
-  /// usual relationship between a DeclContext and the external source.
-  /// See the ASTImporter for the (few, but important) use cases.
-  ///
-  /// FIXME: This is very inefficient; replace uses of it with uses of
-  /// noload_lookup.
-  void localUncachedLookup(DeclarationName Name,
-                           SmallVectorImpl<NamedDecl *> &Results);
 
   /// Makes a declaration visible within this context.
   ///

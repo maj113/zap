@@ -1615,8 +1615,7 @@ CXXDependentScopeMemberExpr *CXXDependentScopeMemberExpr::CreateEmpty(
 
 CXXThisExpr *CXXThisExpr::Create(const ASTContext &Ctx, SourceLocation L,
                                  QualType Ty, bool IsImplicit) {
-  return new (Ctx) CXXThisExpr(L, Ty, IsImplicit,
-                               Ctx.getLangOpts().HLSL ? VK_LValue : VK_PRValue);
+  return new (Ctx) CXXThisExpr(L, Ty, IsImplicit, VK_PRValue);
 }
 
 CXXThisExpr *CXXThisExpr::CreateEmpty(const ASTContext &Ctx) {

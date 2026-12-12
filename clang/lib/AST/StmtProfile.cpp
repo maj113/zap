@@ -1586,11 +1586,6 @@ void StmtProfiler::VisitArraySubscriptExpr(const ArraySubscriptExpr *S) {
   VisitExpr(S);
 }
 
-void StmtProfiler::VisitMatrixSingleSubscriptExpr(
-    const MatrixSingleSubscriptExpr *S) {
-  VisitExpr(S);
-}
-
 void StmtProfiler::VisitMatrixSubscriptExpr(const MatrixSubscriptExpr *S) {
   VisitExpr(S);
 }
@@ -1746,11 +1741,6 @@ void StmtProfiler::VisitImplicitValueInitExpr(const ImplicitValueInitExpr *S) {
 }
 
 void StmtProfiler::VisitExtVectorElementExpr(const ExtVectorElementExpr *S) {
-  VisitExpr(S);
-  VisitName(&S->getAccessor());
-}
-
-void StmtProfiler::VisitMatrixElementExpr(const MatrixElementExpr *S) {
   VisitExpr(S);
   VisitName(&S->getAccessor());
 }
@@ -3057,10 +3047,6 @@ void StmtProfiler::VisitOpenACCAtomicConstruct(
   VisitStmt(S);
   OpenACCClauseProfiler P{*this};
   P.VisitOpenACCClauseList(S->clauses());
-}
-
-void StmtProfiler::VisitHLSLOutArgExpr(const HLSLOutArgExpr *S) {
-  VisitStmt(S);
 }
 
 void Stmt::Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Context,

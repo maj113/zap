@@ -14,7 +14,6 @@
 #include "CGCXXABI.h"
 #include "CGCall.h"
 #include "CGDebugInfo.h"
-#include "CGHLSLRuntime.h"
 #include "CGOpenCLRuntime.h"
 #include "CGRecordLayout.h"
 #include "TargetInfo.h"
@@ -111,18 +110,6 @@ llvm::Type *CodeGenTypes::ConvertTypeForMem(QualType T) {
     const Type *Ty = Context.getCanonicalType(T).getTypePtr();
     const ConstantMatrixType *MT = cast<ConstantMatrixType>(Ty);
     llvm::Type *IRElemTy = ConvertType(MT->getElementType());
-    if (Context.getLangOpts().HLSL) {
-      if (T->isConstantMatrixBoolType())
-        IRElemTy = ConvertTypeForMem(Context.BoolTy);
-
-      unsigned NumRows = MT->getNumRows();
-      unsigned NumCols = MT->getNumColumns();
-      bool IsRowMajor = isMatrixRowMajor(Context.getLangOpts(), T);
-      unsigned VecLen = IsRowMajor ? NumCols : NumRows;
-      unsigned ArrayLen = IsRowMajor ? NumRows : NumCols;
-      llvm::Type *VecTy = llvm::FixedVectorType::get(IRElemTy, VecLen);
-      return llvm::ArrayType::get(VecTy, ArrayLen);
-    }
     return llvm::ArrayType::get(IRElemTy, MT->getNumElementsFlattened());
   }
 
@@ -131,11 +118,6 @@ llvm::Type *CodeGenTypes::ConvertTypeForMem(QualType T) {
   // Check for the boolean vector case.
   if (T->isExtVectorBoolType()) {
     auto *FixedVT = cast<llvm::FixedVectorType>(R);
-
-    if (Context.getLangOpts().HLSL) {
-      llvm::Type *IRElemTy = ConvertTypeForMem(Context.BoolTy);
-      return llvm::FixedVectorType::get(IRElemTy, FixedVT->getNumElements());
-    }
 
     // Pad to at least one byte.
     uint64_t BytePadded = std::max<uint64_t>(FixedVT->getNumElements(), 8);
@@ -598,14 +580,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   case BuiltinType::Id:                                                        \
     return ConvertType(getContext().getLogicalOperationType());
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-      ResultType = CGM.getHLSLRuntime().convertHLSLSpecificType(Ty);
-      break;
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
-      ResultType = llvm::IntegerType::get(getLLVMContext(), 32);
-      break;
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   case BuiltinType::Id:                                                        \
     return llvm::TargetExtType::get(getLLVMContext(), "spirv.Event");
@@ -794,10 +768,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     ResultType = llvm::Type::getIntNTy(getLLVMContext(), EIT->getNumBits());
     break;
   }
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
-    ResultType = CGM.getHLSLRuntime().convertHLSLSpecificType(Ty);
-    break;
   case Type::OverflowBehavior:
     ResultType =
         ConvertType(dyn_cast<OverflowBehaviorType>(Ty)->getUnderlyingType());
@@ -909,10 +879,6 @@ bool CodeGenTypes::isZeroInitializable(QualType T) {
   // We have to ask the ABI about member pointers.
   if (const MemberPointerType *MPT = T->getAs<MemberPointerType>())
     return getCXXABI().isZeroInitializable(MPT);
-
-  // HLSL Inline SPIR-V types are non-zero-initializable.
-  if (T->getAs<HLSLInlineSpirvType>())
-    return false;
 
   // Everything else is okay.
   return true;

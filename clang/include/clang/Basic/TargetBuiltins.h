@@ -36,28 +36,6 @@ namespace clang {
   };
   }
 
-  /// ARM builtins
-  namespace ARM {
-  enum {
-    LastTIBuiltin = clang::Builtin::FirstTSBuiltin - 1,
-    LastNEONBuiltin = NEON::FirstTSBuiltin - 1,
-#define GET_MVE_BUILTIN_ENUMERATORS
-#include "clang/Basic/arm_mve_builtins.inc"
-#undef GET_MVE_BUILTIN_ENUMERATORS
-    FirstCDEBuiltin,
-    LastMVEBuiltin = FirstCDEBuiltin - 1,
-#define GET_CDE_BUILTIN_ENUMERATORS
-#include "clang/Basic/arm_cde_builtins.inc"
-#undef GET_CDE_BUILTIN_ENUMERATORS
-    FirstARMBuiltin,
-    LastCDEBuiltin = FirstARMBuiltin - 1,
-#define GET_BUILTIN_ENUMERATORS
-#include "clang/Basic/BuiltinsARM.inc"
-#undef GET_BUILTIN_ENUMERATORS
-    LastTSBuiltin
-  };
-  }
-
   namespace SVE {
   enum {
     LastNEONBuiltin = NEON::FirstTSBuiltin - 1,
@@ -294,7 +272,7 @@ namespace clang {
   };
 
   static constexpr uint64_t LargestBuiltinID = std::max<uint64_t>(
-      {ARM::LastTSBuiltin, AArch64::LastTSBuiltin, X86::LastTSBuiltin});
+      {AArch64::LastTSBuiltin, X86::LastTSBuiltin});
 
 } // end namespace clang.
 
