@@ -16,8 +16,6 @@ namespace llvm {
 
 class DWARFContext;
 class DWARFDebugAbbrev;
-class raw_ostream;
-struct DIDumpOptions;
 struct DWARFSection;
 
 class LLVM_ABI DWARFCompileUnit : public DWARFUnit {
@@ -33,8 +31,6 @@ public:
 
   /// VTable anchor.
   ~DWARFCompileUnit() override;
-  /// Dump this compile unit to \p OS.
-  void dump(raw_ostream &OS, DIDumpOptions DumpOpts) override;
   /// Enable LLVM-style RTTI.
   static bool classof(const DWARFUnit *U) { return !U->isTypeUnit(); }
 };

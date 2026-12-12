@@ -78,8 +78,6 @@ public:
   LLVM_ABI void extract(DWARFDataExtractor Data, bool GnuStyle,
                         function_ref<void(Error)> RecoverableErrorHandler);
 
-  LLVM_ABI void dump(raw_ostream &OS) const;
-
   ArrayRef<Set> getData() { return Sets; }
 };
 

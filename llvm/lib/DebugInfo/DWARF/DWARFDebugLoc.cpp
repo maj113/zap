@@ -9,15 +9,11 @@
 #include "llvm/DebugInfo/DWARF/DWARFDebugLoc.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
-#include "llvm/DebugInfo/DIContext.h"
 #include "llvm/DebugInfo/DWARF/DWARFAddressRange.h"
-#include "llvm/DebugInfo/DWARF/DWARFExpressionUnit.h"
 #include "llvm/DebugInfo/DWARF/DWARFFormValue.h"
 #include "llvm/DebugInfo/DWARF/DWARFLocationExpression.h"
 #include "llvm/DebugInfo/DWARF/DWARFUnit.h"
 #include "llvm/DebugInfo/DWARF/LowLevel/DWARFExpression.h"
-#include "llvm/Support/Format.h"
-#include "llvm/Support/FormatAdapters.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -111,64 +107,6 @@ DWARFLocationInterpreter::Interpret(const DWARFLocationEntry &E) {
   }
 }
 
-static void dumpExpression(raw_ostream &OS, DIDumpOptions DumpOpts,
-                           ArrayRef<uint8_t> Data, bool IsLittleEndian,
-                           unsigned AddressSize, DWARFUnit *U) {
-  DWARFDataExtractor Extractor(Data, IsLittleEndian, AddressSize);
-  std::optional<dwarf::DwarfFormat> Format;
-  if (U)
-    Format = U->getFormat();
-  DWARFExpression E(Extractor, AddressSize, Format);
-  printDwarfExpression(&E, OS, DumpOpts, U);
-}
-
-bool DWARFLocationTable::dumpLocationList(
-    uint64_t *Offset, raw_ostream &OS, std::optional<SectionedAddress> BaseAddr,
-    const DWARFObject &Obj, DWARFUnit *U, DIDumpOptions DumpOpts,
-    unsigned Indent) const {
-  DWARFLocationInterpreter Interp(
-      BaseAddr, [U](uint32_t Index) -> std::optional<SectionedAddress> {
-        if (U)
-          return U->getAddrOffsetSectionItem(Index);
-        return std::nullopt;
-      });
-  OS << formatv("{0:x+8}: ", *Offset);
-  Error E = visitLocationList(Offset, [&](const DWARFLocationEntry &E) {
-    Expected<std::optional<DWARFLocationExpression>> Loc = Interp.Interpret(E);
-    if (!Loc || DumpOpts.DisplayRawContents)
-      dumpRawEntry(E, OS, Indent, DumpOpts, Obj);
-    if (Loc && *Loc) {
-      OS << "\n";
-      OS.indent(Indent);
-      if (DumpOpts.DisplayRawContents)
-        OS << "          => ";
-
-      DIDumpOptions RangeDumpOpts(DumpOpts);
-      RangeDumpOpts.DisplayRawContents = false;
-      if (Loc.get()->Range)
-        Loc.get()->Range->dump(OS, Data.getAddressSize(), RangeDumpOpts, &Obj);
-      else
-        OS << "<default>";
-    }
-    if (!Loc)
-      consumeError(Loc.takeError());
-
-    if (E.Kind != dwarf::DW_LLE_base_address &&
-        E.Kind != dwarf::DW_LLE_base_addressx &&
-        E.Kind != dwarf::DW_LLE_end_of_list) {
-      OS << ": ";
-      dumpExpression(OS, DumpOpts, E.Loc, Data.isLittleEndian(),
-                     Data.getAddressSize(), U);
-    }
-    return true;
-  });
-  if (E) {
-    DumpOpts.RecoverableErrorHandler(std::move(E));
-    return false;
-  }
-  return true;
-}
-
 Error DWARFLocationTable::visitAbsoluteLocationList(
     uint64_t Offset, std::optional<SectionedAddress> BaseAddr,
     std::function<std::optional<SectionedAddress>(uint32_t)> LookupAddr,
@@ -182,29 +120,6 @@ Error DWARFLocationTable::visitAbsoluteLocationList(
       return Callback(**Loc);
     return true;
   });
-}
-
-void DWARFDebugLoc::dump(raw_ostream &OS, const DWARFObject &Obj,
-                         DIDumpOptions DumpOpts,
-                         std::optional<uint64_t> DumpOffset) const {
-  auto BaseAddr = std::nullopt;
-  unsigned Indent = 12;
-  if (DumpOffset) {
-    dumpLocationList(&*DumpOffset, OS, BaseAddr, Obj, nullptr, DumpOpts,
-                     Indent);
-  } else {
-    uint64_t Offset = 0;
-    StringRef Separator;
-    bool CanContinue = true;
-    while (CanContinue && Data.isValidOffset(Offset)) {
-      OS << Separator;
-      Separator = "\n";
-
-      CanContinue = dumpLocationList(&Offset, OS, BaseAddr, Obj, nullptr,
-                                     DumpOpts, Indent);
-      OS << '\n';
-    }
-  }
 }
 
 Error DWARFDebugLoc::visitLocationList(
@@ -245,32 +160,6 @@ Error DWARFDebugLoc::visitLocationList(
   }
   *Offset = C.tell();
   return Error::success();
-}
-
-void DWARFDebugLoc::dumpRawEntry(const DWARFLocationEntry &Entry,
-                                 raw_ostream &OS, unsigned Indent,
-                                 DIDumpOptions DumpOpts,
-                                 const DWARFObject &Obj) const {
-  uint64_t Value0, Value1;
-  switch (Entry.Kind) {
-  case dwarf::DW_LLE_base_address:
-    Value0 = Data.getAddressSize() == 4 ? -1U : -1ULL;
-    Value1 = Entry.Value0;
-    break;
-  case dwarf::DW_LLE_offset_pair:
-    Value0 = Entry.Value0;
-    Value1 = Entry.Value1;
-    break;
-  case dwarf::DW_LLE_end_of_list:
-    return;
-  default:
-    llvm_unreachable("Not possible in DWARF4!");
-  }
-  OS << '\n';
-  OS.indent(Indent);
-  OS << '(' << format_hex(Value0, 2 + Data.getAddressSize() * 2) << ", "
-     << format_hex(Value1, 2 + Data.getAddressSize() * 2) << ')';
-  DWARFFormValue::dumpAddressSection(Obj, OS, DumpOpts, Entry.SectionIndex);
 }
 
 Error DWARFDebugLoclists::visitLocationList(
@@ -338,73 +227,6 @@ Error DWARFDebugLoclists::visitLocationList(
   }
   *Offset = C.tell();
   return Error::success();
-}
-
-void DWARFDebugLoclists::dumpRawEntry(const DWARFLocationEntry &Entry,
-                                      raw_ostream &OS, unsigned Indent,
-                                      DIDumpOptions DumpOpts,
-                                      const DWARFObject &Obj) const {
-  size_t MaxEncodingStringLength = 0;
-#define HANDLE_DW_LLE(ID, NAME)                                                \
-  MaxEncodingStringLength = std::max(MaxEncodingStringLength,                  \
-                                     dwarf::LocListEncodingString(ID).size());
-#include "llvm/BinaryFormat/Dwarf.def"
-
-  OS << "\n";
-  OS.indent(Indent);
-  StringRef EncodingString = dwarf::LocListEncodingString(Entry.Kind);
-  // Unsupported encodings should have been reported during parsing.
-  assert(!EncodingString.empty() && "Unknown loclist entry encoding");
-  OS << formatv("{0}(", fmt_align(EncodingString, AlignStyle::Left,
-                                  MaxEncodingStringLength));
-  unsigned FieldSize = 2 + 2 * Data.getAddressSize();
-  switch (Entry.Kind) {
-  case dwarf::DW_LLE_end_of_list:
-  case dwarf::DW_LLE_default_location:
-    break;
-  case dwarf::DW_LLE_startx_endx:
-  case dwarf::DW_LLE_startx_length:
-  case dwarf::DW_LLE_offset_pair:
-  case dwarf::DW_LLE_start_end:
-  case dwarf::DW_LLE_start_length:
-    OS << format_hex(Entry.Value0, FieldSize) << ", "
-       << format_hex(Entry.Value1, FieldSize);
-    break;
-  case dwarf::DW_LLE_base_addressx:
-  case dwarf::DW_LLE_base_address:
-    OS << format_hex(Entry.Value0, FieldSize);
-    break;
-  }
-  OS << ')';
-  switch (Entry.Kind) {
-  case dwarf::DW_LLE_base_address:
-  case dwarf::DW_LLE_start_end:
-  case dwarf::DW_LLE_start_length:
-    DWARFFormValue::dumpAddressSection(Obj, OS, DumpOpts, Entry.SectionIndex);
-    break;
-  default:
-    break;
-  }
-}
-
-void DWARFDebugLoclists::dumpRange(uint64_t StartOffset, uint64_t Size,
-                                   raw_ostream &OS, const DWARFObject &Obj,
-                                   DIDumpOptions DumpOpts) {
-  if (!Data.isValidOffsetForDataOfSize(StartOffset, Size))  {
-    OS << "Invalid dump range\n";
-    return;
-  }
-  uint64_t Offset = StartOffset;
-  StringRef Separator;
-  bool CanContinue = true;
-  while (CanContinue && Offset < StartOffset + Size) {
-    OS << Separator;
-    Separator = "\n";
-
-    CanContinue = dumpLocationList(&Offset, OS, /*BaseAddr=*/std::nullopt, Obj,
-                                   nullptr, DumpOpts, /*Indent=*/12);
-    OS << '\n';
-  }
 }
 
 void llvm::ResolverError::log(raw_ostream &OS) const {

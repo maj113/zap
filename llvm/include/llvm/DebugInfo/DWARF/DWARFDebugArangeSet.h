@@ -47,7 +47,6 @@ public:
     uint64_t Length;
 
     uint64_t getEndAddress() const { return Address + Length; }
-    LLVM_ABI void dump(raw_ostream &OS, uint32_t AddressSize) const;
   };
 
 private:
@@ -64,7 +63,6 @@ public:
   LLVM_ABI void clear();
   LLVM_ABI Error extract(DWARFDataExtractor data, uint64_t *offset_ptr,
                          function_ref<void(Error)> WarningHandler = nullptr);
-  LLVM_ABI void dump(raw_ostream &OS) const;
 
   uint64_t getCompileUnitDIEOffset() const { return HeaderData.CuOffset; }
 

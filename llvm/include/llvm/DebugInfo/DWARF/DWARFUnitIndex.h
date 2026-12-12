@@ -107,7 +107,6 @@ class DWARFUnitIndex {
     uint32_t NumBuckets = 0;
 
     LLVM_ABI bool parse(DataExtractor IndexData, uint64_t *OffsetPtr);
-    LLVM_ABI void dump(raw_ostream &OS) const;
   };
 
 public:
@@ -157,14 +156,8 @@ private:
   DWARFSectionKind InfoColumnKind;
   int InfoColumn = -1;
   std::unique_ptr<DWARFSectionKind[]> ColumnKinds;
-  // This is a parallel array of section identifiers as they read from the input
-  // file. The mapping from raw values to DWARFSectionKind is not revertable in
-  // case of unknown identifiers, so we keep them here.
-  std::unique_ptr<uint32_t[]> RawSectionIds;
   std::unique_ptr<Entry[]> Rows;
   mutable std::vector<Entry *> OffsetLookup;
-
-  static StringRef getColumnHeader(DWARFSectionKind DS);
 
   bool parseImpl(DataExtractor IndexData);
 
@@ -175,7 +168,6 @@ public:
   explicit operator bool() const { return Header.NumBuckets; }
 
   LLVM_ABI bool parse(DataExtractor IndexData);
-  LLVM_ABI void dump(raw_ostream &OS) const;
 
   uint32_t getVersion() const { return Header.Version; }
 

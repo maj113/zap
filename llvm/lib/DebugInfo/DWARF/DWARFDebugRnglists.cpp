@@ -12,9 +12,6 @@
 #include "llvm/DebugInfo/DWARF/DWARFUnit.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/FormatAdapters.h"
-#include "llvm/Support/FormatVariadic.h"
-#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
@@ -171,95 +168,4 @@ DWARFAddressRangesVector DWARFDebugRnglist::getAbsoluteRanges(
     Res.push_back(E);
   }
   return Res;
-}
-
-void RangeListEntry::dump(
-    raw_ostream &OS, uint8_t AddrSize, uint8_t MaxEncodingStringLength,
-    uint64_t &CurrentBase, DIDumpOptions DumpOpts,
-    llvm::function_ref<std::optional<object::SectionedAddress>(uint32_t)>
-        LookupPooledAddress) const {
-  auto PrintRawEntry = [](raw_ostream &OS, const RangeListEntry &Entry,
-                          uint8_t AddrSize, DIDumpOptions DumpOpts) {
-    if (DumpOpts.Verbose) {
-      DumpOpts.DisplayRawContents = true;
-      DWARFAddressRange(Entry.Value0, Entry.Value1)
-          .dump(OS, AddrSize, DumpOpts);
-      OS << " => ";
-    }
-  };
-
-  if (DumpOpts.Verbose) {
-    // Print the section offset in verbose mode.
-    OS << formatv("{0:x8}:", Offset);
-    auto EncodingString = dwarf::RangeListEncodingString(EntryKind);
-    // Unsupported encodings should have been reported during parsing.
-    assert(!EncodingString.empty() && "Unknown range entry encoding");
-    OS << formatv(" [{0}]",
-                  fmt_pad(EncodingString.data(), 0,
-                          MaxEncodingStringLength - EncodingString.size()));
-    if (EntryKind != dwarf::DW_RLE_end_of_list)
-      OS << ": ";
-  }
-
-  uint64_t Tombstone = dwarf::computeTombstoneAddress(AddrSize);
-
-  switch (EntryKind) {
-  case dwarf::DW_RLE_end_of_list:
-    OS << (DumpOpts.Verbose ? "" : "<End of list>");
-    break;
-  case dwarf::DW_RLE_base_addressx: {
-    if (auto SA = LookupPooledAddress(Value0))
-      CurrentBase = SA->Address;
-    else
-      CurrentBase = Value0;
-    if (!DumpOpts.Verbose)
-      return;
-    DWARFFormValue::dumpAddress(OS << ' ', AddrSize, Value0);
-    break;
-  }
-  case dwarf::DW_RLE_base_address:
-    // In non-verbose mode we do not print anything for this entry.
-    CurrentBase = Value0;
-    if (!DumpOpts.Verbose)
-      return;
-    DWARFFormValue::dumpAddress(OS << ' ', AddrSize, Value0);
-    break;
-  case dwarf::DW_RLE_start_length:
-    PrintRawEntry(OS, *this, AddrSize, DumpOpts);
-    DWARFAddressRange(Value0, Value0 + Value1).dump(OS, AddrSize, DumpOpts);
-    break;
-  case dwarf::DW_RLE_offset_pair:
-    PrintRawEntry(OS, *this, AddrSize, DumpOpts);
-    if (CurrentBase != Tombstone)
-      DWARFAddressRange(Value0 + CurrentBase, Value1 + CurrentBase)
-          .dump(OS, AddrSize, DumpOpts);
-    else
-      OS << "dead code";
-    break;
-  case dwarf::DW_RLE_start_end:
-    DWARFAddressRange(Value0, Value1).dump(OS, AddrSize, DumpOpts);
-    break;
-  case dwarf::DW_RLE_startx_length: {
-    PrintRawEntry(OS, *this, AddrSize, DumpOpts);
-    uint64_t Start = 0;
-    if (auto SA = LookupPooledAddress(Value0))
-      Start = SA->Address;
-    DWARFAddressRange(Start, Start + Value1).dump(OS, AddrSize, DumpOpts);
-    break;
-  }
-  case dwarf::DW_RLE_startx_endx: {
-    PrintRawEntry(OS, *this, AddrSize, DumpOpts);
-    uint64_t Start = 0;
-    if (auto SA = LookupPooledAddress(Value0))
-      Start = SA->Address;
-    uint64_t End = 0;
-    if (auto SA = LookupPooledAddress(Value1))
-      End = SA->Address;
-    DWARFAddressRange(Start, End).dump(OS, AddrSize, DumpOpts);
-    break;
-  }
-  default:
-    llvm_unreachable("Unsupported range list encoding");
-  }
-  OS << "\n";
 }

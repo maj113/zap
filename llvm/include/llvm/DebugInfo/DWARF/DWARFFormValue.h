@@ -83,17 +83,6 @@ public:
 
   LLVM_ABI bool isFormClass(FormClass FC) const;
   const DWARFUnit *getUnit() const { return U; }
-  LLVM_ABI void dump(raw_ostream &OS,
-                     DIDumpOptions DumpOpts = DIDumpOptions()) const;
-  LLVM_ABI void dumpSectionedAddress(raw_ostream &OS, DIDumpOptions DumpOpts,
-                                     object::SectionedAddress SA) const;
-  LLVM_ABI void dumpAddress(raw_ostream &OS, uint64_t Address) const;
-  LLVM_ABI static void dumpAddress(raw_ostream &OS, uint8_t AddressSize,
-                                   uint64_t Address);
-  LLVM_ABI static void dumpAddressSection(const DWARFObject &Obj,
-                                          raw_ostream &OS,
-                                          DIDumpOptions DumpOpts,
-                                          uint64_t SectionIndex);
 
   /// Extracts a value in \p Data at offset \p *OffsetPtr. The information
   /// in \p FormParams is needed to interpret some forms. The optional
@@ -166,9 +155,6 @@ public:
   LLVM_ABI static bool skipValue(dwarf::Form Form, DataExtractor DebugInfoData,
                                  uint64_t *OffsetPtr,
                                  const dwarf::FormParams FormParams);
-
-private:
-  void dumpString(raw_ostream &OS) const;
 };
 
 namespace dwarf {

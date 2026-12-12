@@ -19,10 +19,8 @@
 namespace llvm {
 
 class Error;
-class raw_ostream;
 class DWARFUnit;
 class DWARFDataExtractor;
-struct DIDumpOptions;
 namespace object {
 struct SectionedAddress;
 }
@@ -37,11 +35,6 @@ struct RangeListEntry : public DWARFListEntryBase {
   uint64_t Value1;
 
   LLVM_ABI Error extract(DWARFDataExtractor Data, uint64_t *OffsetPtr);
-  LLVM_ABI void
-  dump(raw_ostream &OS, uint8_t AddrSize, uint8_t MaxEncodingStringLength,
-       uint64_t &CurrentBase, DIDumpOptions DumpOpts,
-       llvm::function_ref<std::optional<object::SectionedAddress>(uint32_t)>
-           LookupPooledAddress) const;
   bool isSentinel() const { return EntryKind == dwarf::DW_RLE_end_of_list; }
 };
 

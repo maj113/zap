@@ -145,19 +145,6 @@ DWARFAbbreviationDeclaration::extract(DataExtractor Data, uint64_t *OffsetPtr) {
       "entry");
 }
 
-void DWARFAbbreviationDeclaration::dump(raw_ostream &OS) const {
-  OS << '[' << getCode() << "] ";
-  OS << formatv("{0}", getTag());
-  OS << "\tDW_CHILDREN_" << (hasChildren() ? "yes" : "no") << '\n';
-  for (const AttributeSpec &Spec : AttributeSpecs) {
-    OS << formatv("\t{0}\t{1}", Spec.Attr, Spec.Form);
-    if (Spec.isImplicitConst())
-      OS << '\t' << Spec.getImplicitConstValue();
-    OS << '\n';
-  }
-  OS << '\n';
-}
-
 std::optional<uint32_t>
 DWARFAbbreviationDeclaration::findAttributeIndex(dwarf::Attribute Attr) const {
   for (uint32_t i = 0, e = AttributeSpecs.size(); i != e; ++i) {

@@ -41,7 +41,6 @@ class DWARFDebugRangeList;
 class DWARFLocationTable;
 class DWARFObject;
 class raw_ostream;
-struct DIDumpOptions;
 struct DWARFSection;
 namespace dwarf_linker {
 namespace parallel {
@@ -578,8 +577,6 @@ public:
     extractDIEsIfNeeded(false);
     return DieArray;
   }
-
-  virtual void dump(raw_ostream &OS, DIDumpOptions DumpOpts) = 0;
 
   Error tryExtractDIEsIfNeeded(bool CUDieOnly);
 

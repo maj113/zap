@@ -44,7 +44,6 @@ public:
   LLVM_ABI DWARFAbbreviationDeclarationSet();
 
   uint64_t getOffset() const { return Offset; }
-  LLVM_ABI void dump(raw_ostream &OS) const;
   LLVM_ABI Error extract(DataExtractor Data, uint64_t *OffsetPtr);
 
   LLVM_ABI const DWARFAbbreviationDeclaration *
@@ -80,7 +79,6 @@ public:
   LLVM_ABI Expected<const DWARFAbbreviationDeclarationSet *>
   getAbbreviationDeclarationSet(uint64_t CUAbbrOffset) const;
 
-  LLVM_ABI void dump(raw_ostream &OS) const;
   LLVM_ABI Error parse() const;
 
   DWARFAbbreviationDeclarationSetMap::const_iterator begin() const {

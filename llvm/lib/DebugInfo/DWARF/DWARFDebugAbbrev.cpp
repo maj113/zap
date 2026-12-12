@@ -64,11 +64,6 @@ Error DWARFAbbreviationDeclarationSet::extract(DataExtractor Data,
   return Error::success();
 }
 
-void DWARFAbbreviationDeclarationSet::dump(raw_ostream &OS) const {
-  for (const auto &Decl : Decls)
-    Decl.dump(OS);
-}
-
 const DWARFAbbreviationDeclaration *
 DWARFAbbreviationDeclarationSet::getAbbreviationDeclaration(
     uint32_t AbbrCode) const {
@@ -134,22 +129,6 @@ Error DWARFDebugAbbrev::parse() const {
   }
   Data = std::nullopt;
   return Error::success();
-}
-
-void DWARFDebugAbbrev::dump(raw_ostream &OS) const {
-  if (Error Err = parse())
-    // FIXME: We should propagate this error or otherwise display it.
-    llvm::consumeError(std::move(Err));
-
-  if (AbbrDeclSets.empty()) {
-    OS << "< EMPTY >\n";
-    return;
-  }
-
-  for (const auto &I : AbbrDeclSets) {
-    OS << formatv("Abbrev table for offset: {0:x+8}\n", I.first);
-    I.second.dump(OS);
-  }
 }
 
 Expected<const DWARFAbbreviationDeclarationSet *>
