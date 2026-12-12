@@ -2057,11 +2057,8 @@ void TargetLoweringBase::insertSSPDeclarations(
                                       false, GlobalVariable::ExternalLinkage,
                                       nullptr, StackGuardVarName);
 
-        // FreeBSD has "__stack_chk_guard" defined externally on libc.so
         if (M.getDirectAccessExternalData() &&
             !M.getTargetTriple().isOSCygMing() &&
-            !(M.getTargetTriple().isPPC64() &&
-              M.getTargetTriple().isOSFreeBSD()) &&
             (!M.getTargetTriple().isOSDarwin() ||
              TM.getRelocationModel() == Reloc::Static))
           GV->setDSOLocal(true);

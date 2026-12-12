@@ -74,7 +74,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/IntrinsicsBPF.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
@@ -2033,17 +2032,6 @@ SDValue SelectionDAGBuilder::getValueImpl(const Value *V) {
       assert(C->isNullValue() && "Can only zero this target type!");
       return DAG.getNode(ISD::BITCAST, getCurSDLoc(), VT,
                          DAG.getConstant(0, getCurSDLoc(), MVT::nxv16i1));
-    }
-
-    if (VT.isRISCVVectorTuple()) {
-      assert(C->isNullValue() && "Can only zero this target type!");
-      return DAG.getNode(
-          ISD::BITCAST, getCurSDLoc(), VT,
-          DAG.getNode(
-              ISD::SPLAT_VECTOR, getCurSDLoc(),
-              EVT::getVectorVT(*DAG.getContext(), MVT::i8,
-                               VT.getSizeInBits().getKnownMinValue() / 8, true),
-              DAG.getConstant(0, getCurSDLoc(), MVT::getIntegerVT(8))));
     }
 
     VectorType *VecTy = cast<VectorType>(V->getType());
@@ -8184,100 +8172,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
         ZeroMemory);
     DAG.setRoot(Val);
     setValue(&I, Val);
-    return;
-  }
-  case Intrinsic::amdgcn_cs_chain: {
-    // At this point we don't care if it's amdgpu_cs_chain or
-    // amdgpu_cs_chain_preserve.
-    CallingConv::ID CC = CallingConv::AMDGPU_CS_Chain;
-
-    Type *RetTy = I.getType();
-    assert(RetTy->isVoidTy() && "Should not return");
-
-    SDValue Callee = getValue(I.getOperand(0));
-
-    // We only have 2 actual args: one for the SGPRs and one for the VGPRs.
-    // We'll also tack the value of the EXEC mask at the end.
-    TargetLowering::ArgListTy Args;
-    Args.reserve(3);
-
-    for (unsigned Idx : {2, 3, 1}) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getOperand(Idx)),
-                                       I.getOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-      Args.push_back(Arg);
-    }
-
-    assert(Args[0].IsInReg && "SGPR args should be marked inreg");
-    assert(!Args[1].IsInReg && "VGPR args should not be marked inreg");
-    Args[2].IsInReg = true; // EXEC should be inreg
-
-    // Forward the flags and any additional arguments.
-    for (unsigned Idx = 4; Idx < I.arg_size(); ++Idx) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getOperand(Idx)),
-                                       I.getOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-      Args.push_back(Arg);
-    }
-
-    TargetLowering::CallLoweringInfo CLI(DAG);
-    CLI.setDebugLoc(getCurSDLoc())
-        .setChain(getRoot())
-        .setCallee(CC, RetTy, Callee, std::move(Args))
-        .setNoReturn(true)
-        .setTailCall(true)
-        .setConvergent(I.isConvergent());
-    CLI.CB = &I;
-    std::pair<SDValue, SDValue> Result =
-        lowerInvokable(CLI, /*EHPadBB*/ nullptr);
-    (void)Result;
-    assert(!Result.first.getNode() && !Result.second.getNode() &&
-           "Should've lowered as tail call");
-
-    HasTailCall = true;
-    return;
-  }
-  case Intrinsic::amdgcn_call_whole_wave: {
-    TargetLowering::ArgListTy Args;
-    bool isTailCall = I.isTailCall();
-
-    // The first argument is the callee. Skip it when assembling the call args.
-    for (unsigned Idx = 1; Idx < I.arg_size(); ++Idx) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getArgOperand(Idx)),
-                                       I.getArgOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-
-      // If we have an explicit sret argument that is an Instruction, (i.e., it
-      // might point to function-local memory), we can't meaningfully tail-call.
-      if (Arg.IsSRet && isa<Instruction>(I.getArgOperand(Idx)))
-        isTailCall = false;
-
-      Args.push_back(Arg);
-    }
-
-    SDValue ConvControlToken;
-    if (auto Bundle = I.getOperandBundle(LLVMContext::OB_convergencectrl)) {
-      auto *Token = Bundle->Inputs[0].get();
-      ConvControlToken = getValue(Token);
-    }
-
-    TargetLowering::CallLoweringInfo CLI(DAG);
-    CLI.setDebugLoc(getCurSDLoc())
-        .setChain(getRoot())
-        .setCallee(CallingConv::AMDGPU_Gfx_WholeWave, I.getType(),
-                   getValue(I.getArgOperand(0)), std::move(Args))
-        .setTailCall(isTailCall && canTailCall(I))
-        .setIsPreallocated(
-            I.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0)
-        .setConvergent(I.isConvergent())
-        .setConvergenceControlToken(ConvControlToken);
-    CLI.CB = &I;
-
-    std::pair<SDValue, SDValue> Result =
-        lowerInvokable(CLI, /*EHPadBB=*/nullptr);
-
-    if (Result.first.getNode())
-      setValue(&I, Result.first);
     return;
   }
   case Intrinsic::ptrmask: {

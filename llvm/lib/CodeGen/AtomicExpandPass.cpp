@@ -239,8 +239,6 @@ static void copyMetadataForAtomic(Instruction &Dest,
                                   const Instruction &Source) {
   SmallVector<std::pair<unsigned, MDNode *>, 8> MD;
   Source.getAllMetadata(MD);
-  LLVMContext &Ctx = Dest.getContext();
-  MDBuilder MDB(Ctx);
 
   for (auto [ID, N] : MD) {
     switch (ID) {
@@ -257,12 +255,6 @@ static void copyMetadataForAtomic(Instruction &Dest,
       Dest.setMetadata(ID, N);
       break;
     default:
-      if (ID == Ctx.getMDKindID("amdgpu.no.remote.memory"))
-        Dest.setMetadata(ID, N);
-      else if (ID == Ctx.getMDKindID("amdgpu.no.fine.grained.memory"))
-        Dest.setMetadata(ID, N);
-      else if (ID == Ctx.getMDKindID("amdgpu.cfs"))
-        Dest.setMetadata(ID, N);
       break;
     }
   }

@@ -346,16 +346,6 @@ public:
     return Options.EnableStaticDataPartitioning;
   }
 
-  /// Return true if visibility attribute should not be emitted in XCOFF,
-  /// corresponding to -mignore-xcoff-visibility.
-  bool getIgnoreXCOFFVisibility() const {
-    return Options.IgnoreXCOFFVisibility;
-  }
-
-  /// Return true if XCOFF traceback table should be emitted,
-  /// corresponding to -xcoff-traceback-table.
-  bool getXCOFFTracebackTable() const { return Options.XCOFFTracebackTable; }
-
   /// Returns true if a cast between SrcAS and DestAS is a noop.
   virtual bool isNoopAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
                                    unsigned DestAS) const {

@@ -89,8 +89,6 @@ CGOPT(std::string, TrapFuncName)
 CGOPT(bool, UseCtors)
 CGOPT_EXP(bool, DataSections)
 CGOPT_EXP(bool, FunctionSections)
-CGOPT(bool, IgnoreXCOFFVisibility)
-CGOPT(bool, XCOFFTracebackTable)
 CGOPT(unsigned, TLSSize)
 CGOPT_EXP(bool, EmulatedTLS)
 CGOPT_EXP(bool, EnableTLSDESC)
@@ -106,7 +104,6 @@ CGOPT(bool, EnableStaticDataPartitioning)
 CGOPT(bool, EnableDebugEntryValues)
 CGOPT(bool, ForceDwarfFrameSection)
 CGOPT(bool, DebugStrictDwarf)
-CGOPT(bool, XCOFFReadOnlyPointers)
 CGOPT(codegen::SaveStatsMode, SaveStats)
 
 #define CGBINDOPT(NAME)                                                        \
@@ -137,15 +134,7 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
           clEnumValN(Reloc::PIC_, "pic",
                      "Fully relocatable, position independent code"),
           clEnumValN(Reloc::DynamicNoPIC, "dynamic-no-pic",
-                     "Relocatable external references, non-relocatable code"),
-          clEnumValN(
-              Reloc::ROPI, "ropi",
-              "Code and read-only data relocatable, accessed PC-relative"),
-          clEnumValN(
-              Reloc::RWPI, "rwpi",
-              "Read-write data relocatable, accessed relative to static base"),
-          clEnumValN(Reloc::ROPI_RWPI, "ropi-rwpi",
-                     "Combination of ropi and rwpi")));
+                     "Relocatable external references, non-relocatable code")));
   CGBINDOPT(RelocModel);
 
   static cl::opt<CodeModel::Model> CodeModel(
@@ -174,13 +163,8 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
                      "DWARF-like CFI based exception handling"),
           clEnumValN(ExceptionHandling::SjLj, "sjlj",
                      "SjLj exception handling"),
-          clEnumValN(ExceptionHandling::ARM, "arm", "ARM EHABI exceptions"),
           clEnumValN(ExceptionHandling::WinEH, "wineh",
-                     "Windows exception model"),
-          clEnumValN(ExceptionHandling::Wasm, "wasm",
-                     "WebAssembly exception handling"),
-          clEnumValN(ExceptionHandling::Emscripten, "emscripten",
-                     "Emscripten JavaScript-based exception handling")));
+                     "Windows exception model")));
   CGBINDOPT(ExceptionModel);
 
   static cl::opt<CodeGenFileType> FileType(
@@ -311,18 +295,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       cl::init(false));
   CGBINDOPT(FunctionSections);
 
-  static cl::opt<bool> IgnoreXCOFFVisibility(
-      "ignore-xcoff-visibility",
-      cl::desc("Not emit the visibility attribute for asm in AIX OS or give "
-               "all symbols 'unspecified' visibility in XCOFF object file"),
-      cl::init(false));
-  CGBINDOPT(IgnoreXCOFFVisibility);
-
-  static cl::opt<bool> XCOFFTracebackTable(
-      "xcoff-traceback-table", cl::desc("Emit the XCOFF traceback table"),
-      cl::init(true));
-  CGBINDOPT(XCOFFTracebackTable);
-
   static cl::opt<unsigned> TLSSize(
       "tls-size", cl::desc("Bit size of immediate TLS offsets"), cl::init(0));
   CGBINDOPT(TLSSize);
@@ -423,13 +395,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       "strict-dwarf", cl::desc("use strict dwarf"), cl::init(false));
   CGBINDOPT(DebugStrictDwarf);
 
-  static cl::opt<bool> XCOFFReadOnlyPointers(
-      "mxcoff-roptr",
-      cl::desc("When set to true, const objects with relocatable address "
-               "values are put into the RO data section."),
-      cl::init(false));
-  CGBINDOPT(XCOFFReadOnlyPointers);
-
   mc::RegisterMCToolOptions();
 }
 
@@ -471,8 +436,6 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.DataSections =
       getExplicitDataSections().value_or(TheTriple.hasDefaultDataSections());
   Options.FunctionSections = getFunctionSections();
-  Options.IgnoreXCOFFVisibility = getIgnoreXCOFFVisibility();
-  Options.XCOFFTracebackTable = getXCOFFTracebackTable();
   Options.UniqueSectionNames = getUniqueSectionNames();
   Options.SeparateNamedSections = getSeparateNamedSections();
   Options.TLSSize = getTLSSize();
@@ -490,7 +453,6 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.ForceDwarfFrameSection = getForceDwarfFrameSection();
   Options.DebugStrictDwarf = getDebugStrictDwarf();
   Options.LoopAlignment = BackendOpts.AlignLoops;
-  Options.XCOFFReadOnlyPointers = getXCOFFReadOnlyPointers();
 
   Options.MCOptions = mc::getMCTargetOptions(LibraryOptions);
 

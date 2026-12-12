@@ -120,15 +120,12 @@ private:
   bool prepareExplicitEH(Function &F);
   void colorFunclets(Function &F);
 
-  bool demotePHIsOnFunclets(Function &F, bool DemoteCatchSwitchPHIOnly);
+  bool demotePHIsOnFunclets(Function &F);
   bool cloneCommonBlocks(Function &F);
   bool removeMalformedCatchswitch(Value *FuncletToken);
   bool removeImplausibleInstructions(Function &F);
   bool cleanupPreparedFunclets(Function &F);
   void verifyPreparedFunclets(Function &F);
-
-  // True for Wasm C++ personalities.
-  bool DemoteCatchSwitchPHIOnly = false;
 
   // All fields are reset by runOnFunction.
   EHPersonality Personality = EHPersonality::Unknown;
@@ -171,11 +168,6 @@ bool WinEHPrepareImpl::runOnFunction(Function &Fn) {
   // Do nothing if this is not a scope-based personality.
   if (!isScopedEHPersonality(Personality))
     return false;
-
-  // Funclet personalities outline catch/cleanup bodies, so every funclet PHI
-  // must be demoted. A scoped-but-non-funclet personality (Wasm) keeps its pads
-  // inline and only needs the catchswitch dispatch PHIs demoted.
-  DemoteCatchSwitchPHIOnly = !isFuncletEHPersonality(Personality);
 
   DL = &Fn.getDataLayout();
   return prepareExplicitEH(Fn);
@@ -1039,8 +1031,7 @@ void WinEHPrepareImpl::colorFunclets(Function &F) {
   }
 }
 
-bool WinEHPrepareImpl::demotePHIsOnFunclets(Function &F,
-                                            bool DemoteCatchSwitchPHIOnly) {
+bool WinEHPrepareImpl::demotePHIsOnFunclets(Function &F) {
   bool Changed = false;
 
   // Strip PHI nodes off of EH pads.
@@ -1054,23 +1045,6 @@ bool WinEHPrepareImpl::demotePHIsOnFunclets(Function &F,
       // Stop at the first non-PHI.
       if (!PN)
         break;
-
-      // If DemoteCatchSwitchPHIOnly is true, we only demote a PHI when
-      // 1. The PHI is within a catchswitch BB
-      // 2. The PHI has a catchswitch BB has one of its incoming blocks
-      if (DemoteCatchSwitchPHIOnly) {
-        bool IsCatchSwitchBB = isa<CatchSwitchInst>(BB.getFirstNonPHIIt());
-        bool HasIncomingCatchSwitchBB = false;
-        for (unsigned I = 0, E = PN->getNumIncomingValues(); I < E; ++I) {
-          if (isa<CatchSwitchInst>(
-                  PN->getIncomingBlock(I)->getFirstNonPHIIt())) {
-            HasIncomingCatchSwitchBB = true;
-            break;
-          }
-        }
-        if (!IsCatchSwitchBB && !HasIncomingCatchSwitchBB)
-          break;
-      }
 
       Changed = true;
 
@@ -1475,7 +1449,7 @@ bool WinEHPrepareImpl::prepareExplicitEH(Function &F) {
   Changed |= cloneCommonBlocks(F);
 
   if (!DisableDemotion)
-    Changed |= demotePHIsOnFunclets(F, DemoteCatchSwitchPHIOnly);
+    Changed |= demotePHIsOnFunclets(F);
 
   if (!DisableCleanups) {
     assert(!verifyFunction(F, &dbgs()));

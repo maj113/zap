@@ -85,10 +85,6 @@ LLVM_ABI std::optional<bool> getExplicitDataSections();
 LLVM_ABI bool getFunctionSections();
 LLVM_ABI std::optional<bool> getExplicitFunctionSections();
 
-LLVM_ABI bool getIgnoreXCOFFVisibility();
-
-LLVM_ABI bool getXCOFFTracebackTable();
-
 LLVM_ABI unsigned getTLSSize();
 
 LLVM_ABI bool getEmulatedTLS();
@@ -120,8 +116,6 @@ LLVM_ABI bool getEnableDebugEntryValues();
 LLVM_ABI bool getForceDwarfFrameSection();
 
 LLVM_ABI bool getDebugStrictDwarf();
-
-LLVM_ABI bool getXCOFFReadOnlyPointers();
 
 enum SaveStatsMode { None, Cwd, Obj };
 
