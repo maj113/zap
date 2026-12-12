@@ -707,6 +707,15 @@ void LinkerDriver::setMachine(MachineTypes machine) {
 }
 
 void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
+  // With LIB set and no option naming a toolchain, an SDK or the DIA SDK,
+  // nothing below takes effect: skip the search, which walks PATH and reads
+  // the Visual Studio instances and the registry.
+  if (Process::GetEnv("LIB") &&
+      !Args.hasArg(OPT_lldignoreenv, OPT_vctoolsdir, OPT_vctoolsversion,
+                   OPT_winsysroot, OPT_winsdkdir, OPT_winsdkversion,
+                   OPT_diasdkdir))
+    return;
+
   IntrusiveRefCntPtr<vfs::FileSystem> VFS = vfs::getRealFileSystem();
 
   // Check the command line first, that's the user explicitly telling us what to
