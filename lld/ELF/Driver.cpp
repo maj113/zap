@@ -1711,7 +1711,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 // of these values.
 static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ELFKind k = ctx.arg.ekind;
-  uint16_t m = ctx.arg.emachine;
 
   ctx.arg.copyRelocs = (ctx.arg.relocatable || ctx.arg.emitRelocs);
   ctx.arg.is64 = (k == ELF64LEKind || k == ELF64BEKind);
