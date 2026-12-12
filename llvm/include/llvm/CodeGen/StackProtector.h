@@ -32,8 +32,6 @@ class TargetLoweringBase;
 class TargetMachine;
 
 class SSPLayoutInfo {
-  friend class StackProtectorPass;
-  friend class SSPLayoutAnalysis;
   friend class StackProtector;
   static constexpr unsigned DefaultSSPBufferSize = 8;
 
@@ -49,8 +47,6 @@ class SSPLayoutInfo {
   /// The minimum size of buffers that will receive stack smashing
   /// protection when -fstack-protection is used.
   unsigned SSPBufferSize = DefaultSSPBufferSize;
-
-  bool RequireStackProtector = false;
 
   // A prologue is generated.
   bool HasPrologue = false;
@@ -102,9 +98,7 @@ public:
   /// Check whether or not \p F needs a stack protector based upon the stack
   /// protector level.
   static bool requiresStackProtector(Function *F,
-                                     SSPLayoutMap *Layout = nullptr) {
-    return SSPLayoutAnalysis::requiresStackProtector(F, Layout);
-  }
+                                     SSPLayoutMap *Layout = nullptr);
 };
 
 } // end namespace llvm
