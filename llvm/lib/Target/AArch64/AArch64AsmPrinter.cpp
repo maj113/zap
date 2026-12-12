@@ -129,8 +129,6 @@ public:
 
   void LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI);
 
-  void LowerKCFI_CHECK(const MachineInstr &MI);
-
   // Returns whether Reg may be used to store sensitive temporary values when
   // expanding PtrAuth pseudos. Some OSes may take extra care to protect a
   // small subset of GPRs on context switches - use these registers then.
@@ -529,92 +527,6 @@ void AArch64AsmPrinter::emitAttributes(unsigned Flags,
                           AArch64BuildAttributes::AEABI_FEATURE_AND_BITS),
                       AArch64BuildAttributes::TAG_FEATURE_GCS, GCSValue, "");
   }
-}
-
-void AArch64AsmPrinter::LowerKCFI_CHECK(const MachineInstr &MI) {
-  Register AddrReg = MI.getOperand(0).getReg();
-  assert(std::next(MI.getIterator())->isCall() &&
-         "KCFI_CHECK not followed by a call instruction");
-  assert(std::next(MI.getIterator())->getOperand(0).getReg() == AddrReg &&
-         "KCFI_CHECK call target doesn't match call operand");
-
-  // Default to using the intra-procedure-call temporary registers for
-  // comparing the hashes.
-  unsigned ScratchRegs[] = {AArch64::W16, AArch64::W17};
-  if (AddrReg == AArch64::XZR) {
-    // Checking XZR makes no sense. Instead of emitting a load, zero
-    // ScratchRegs[0] and use it for the ESR AddrIndex below.
-    AddrReg = getXRegFromWReg(ScratchRegs[0]);
-    emitMovXReg(AddrReg, AArch64::XZR);
-  } else {
-    // If one of the scratch registers is used for the call target (e.g.
-    // with AArch64::TCRETURNriBTI), we can clobber another caller-saved
-    // temporary register instead (in this case, AArch64::W9) as the check
-    // is immediately followed by the call instruction.
-    for (auto &Reg : ScratchRegs) {
-      if (Reg == getWRegFromXReg(AddrReg)) {
-        Reg = AArch64::W9;
-        break;
-      }
-    }
-    assert(ScratchRegs[0] != AddrReg && ScratchRegs[1] != AddrReg &&
-           "Invalid scratch registers for KCFI_CHECK");
-
-    // Adjust the offset for patchable-function-prefix. This assumes that
-    // patchable-function-prefix is the same for all functions.
-    int64_t PrefixNops =
-        MI.getMF()->getFunction().getFnAttributeAsParsedInteger(
-            "patchable-function-prefix");
-
-    // Load the target function type hash.
-    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDURWi)
-                                     .addReg(ScratchRegs[0])
-                                     .addReg(AddrReg)
-                                     .addImm(-(PrefixNops * 4 + 4)));
-  }
-
-  // Load the expected type hash.
-  const int64_t Type = MI.getOperand(1).getImm();
-  emitMOVK(ScratchRegs[1], Type & 0xFFFF, 0);
-  emitMOVK(ScratchRegs[1], (Type >> 16) & 0xFFFF, 16);
-
-  // Compare the hashes and trap if there's a mismatch.
-  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::SUBSWrs)
-                                   .addReg(AArch64::WZR)
-                                   .addReg(ScratchRegs[0])
-                                   .addReg(ScratchRegs[1])
-                                   .addImm(0));
-
-  MCSymbol *Pass = OutContext.createTempSymbol();
-  EmitToStreamer(*OutStreamer,
-                 MCInstBuilder(AArch64::Bcc)
-                     .addImm(AArch64CC::EQ)
-                     .addExpr(MCSymbolRefExpr::create(Pass, OutContext)));
-
-  // The base ESR is 0x8000 and the register information is encoded in bits
-  // 0-9 as follows:
-  // - 0-4: n, where the register Xn contains the target address
-  // - 5-9: m, where the register Wm contains the expected type hash
-  // Where n, m are in [0, 30].
-  unsigned TypeIndex = ScratchRegs[1] - AArch64::W0;
-  unsigned AddrIndex;
-  switch (AddrReg) {
-  default:
-    AddrIndex = AddrReg - AArch64::X0;
-    break;
-  case AArch64::FP:
-    AddrIndex = 29;
-    break;
-  case AArch64::LR:
-    AddrIndex = 30;
-    break;
-  }
-
-  assert(AddrIndex < 31 && TypeIndex < 31);
-
-  unsigned ESR = 0x8000 | ((TypeIndex & 31) << 5) | (AddrIndex & 31);
-  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::BRK).addImm(ESR));
-  OutStreamer->emitLabel(Pass);
 }
 
 static void emitAuthenticatedPointer(MCStreamer &OutStreamer,
@@ -3377,10 +3289,6 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     LowerPATCHABLE_FUNCTION_ENTER(*MI);
-    return;
-
-  case AArch64::KCFI_CHECK:
-    LowerKCFI_CHECK(*MI);
     return;
 
   case AArch64::SEH_EndC:

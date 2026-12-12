@@ -309,7 +309,6 @@ bool X86ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
 
     MachineInstr &NewMI = *std::prev(MBBI);
     NewMI.copyImplicitOps(*MBBI->getParent()->getParent(), *MBBI);
-    NewMI.setCFIType(*MBB.getParent(), MI.getCFIType());
 
     // Update the call info.
     if (MBBI->isCandidateForAdditionalCallInfo())

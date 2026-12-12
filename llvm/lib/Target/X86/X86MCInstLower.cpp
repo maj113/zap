@@ -788,52 +788,6 @@ void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
           .addExpr(Op));
 }
 
-void X86AsmPrinter::LowerKCFI_CHECK(const MachineInstr &MI) {
-  assert(std::next(MI.getIterator())->isCall() &&
-         "KCFI_CHECK not followed by a call instruction");
-
-  // Adjust the offset for patchable-function-prefix. X86InstrInfo::getNop()
-  // returns a 1-byte X86::NOOP, which means the offset is the same in
-  // bytes.  This assumes that patchable-function-prefix is the same for all
-  // functions.
-  const MachineFunction &MF = *MI.getMF();
-  int64_t PrefixNops = MF.getFunction().getFnAttributeAsParsedInteger(
-      "patchable-function-prefix");
-
-  // KCFI allows indirect calls to any location that's preceded by a valid
-  // type identifier. To avoid encoding the full constant into an instruction,
-  // and thus emitting potential call target gadgets at each indirect call
-  // site, load a negated constant to a register and compare that to the
-  // expected value at the call target.
-  const Register AddrReg = MI.getOperand(0).getReg();
-  const uint32_t Type = MI.getOperand(1).getImm();
-  // The check is immediately before the call. If the call target is in R10,
-  // we can clobber R11 for the check instead.
-  unsigned TempReg = AddrReg == X86::R10 ? X86::R11D : X86::R10D;
-  EmitAndCountInstruction(
-      MCInstBuilder(X86::MOV32ri).addReg(TempReg).addImm(-MaskKCFIType(Type)));
-  EmitAndCountInstruction(MCInstBuilder(X86::ADD32rm)
-                              .addReg(X86::NoRegister)
-                              .addReg(TempReg)
-                              .addReg(AddrReg)
-                              .addImm(1)
-                              .addReg(X86::NoRegister)
-                              .addImm(-(PrefixNops + 4))
-                              .addReg(X86::NoRegister));
-
-  MCSymbol *Pass = OutContext.createTempSymbol();
-  EmitAndCountInstruction(
-      MCInstBuilder(X86::JCC_1)
-          .addExpr(MCSymbolRefExpr::create(Pass, OutContext))
-          .addImm(X86::COND_E));
-
-  MCSymbol *Trap = OutContext.createTempSymbol();
-  OutStreamer->emitLabel(Trap);
-  EmitAndCountInstruction(MCInstBuilder(X86::TRAP));
-  emitKCFITrapEntry(MF, Trap);
-  OutStreamer->emitLabel(Pass);
-}
-
 void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
                                       X86MCInstLower &MCIL) {
   // PATCHABLE_OP minsize
@@ -1976,9 +1930,6 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
   case X86::MORESTACK_RET:
     EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
     return;
-
-  case X86::KCFI_CHECK:
-    return LowerKCFI_CHECK(*MI);
 
   case X86::MORESTACK_RET_RESTORE_R10:
     // Return, then restore R10.

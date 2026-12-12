@@ -3691,15 +3691,6 @@ bool X86InstrInfo::canMakeTailCallConditional(
     return false;
   }
 
-  if (TailCall.getCFIType()) {
-    // An indirect tail call that was lowered to a direct jump to an indirect
-    // thunk (e.g., __x86_indirect_thunk_r11 for retpolines) still carries a
-    // KCFI type, and must be preceded by a KCFI check of the call target. The
-    // check is emitted later, and cannot be made conditional, so folding the
-    // tail call into a conditional branch would silently drop it.
-    return false;
-  }
-
   if (Subtarget.isTargetWin64() && MF->hasWinCFI()) {
     // Conditional tail calls confuse the Win64 unwinder.
     return false;
@@ -7729,11 +7720,6 @@ MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
   if (MOs.size() == X86::AddrNumOperands &&
       MOs[X86::AddrDisp].getTargetFlags() == X86II::MO_GOTTPOFF &&
       Opc != X86::ADD64rr)
-    return nullptr;
-
-  // Don't fold loads into indirect calls that need a KCFI check as we'll
-  // have to unfold these in X86TargetLowering::EmitKCFICheck anyway.
-  if (MI.isCall() && MI.getCFIType())
     return nullptr;
 
   // Attempt to fold any custom cases we have.

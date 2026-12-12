@@ -180,31 +180,28 @@ private:
   /// `PointerSumType` where it is used.
   class ExtraInfo final
       : TrailingObjects<ExtraInfo, MachineMemOperand *, MCSymbol *, MDNode *,
-                        uint32_t, Value *> {
+                        Value *> {
   public:
     static ExtraInfo *create(BumpPtrAllocator &Allocator,
                              ArrayRef<MachineMemOperand *> MMOs,
                              MCSymbol *PreInstrSymbol = nullptr,
                              MCSymbol *PostInstrSymbol = nullptr,
                              MDNode *HeapAllocMarker = nullptr,
-                             MDNode *PCSections = nullptr, uint32_t CFIType = 0,
+                             MDNode *PCSections = nullptr,
                              MDNode *MMRAs = nullptr, Value *DS = nullptr) {
       bool HasPreInstrSymbol = PreInstrSymbol != nullptr;
       bool HasPostInstrSymbol = PostInstrSymbol != nullptr;
       bool HasHeapAllocMarker = HeapAllocMarker != nullptr;
       bool HasMMRAs = MMRAs != nullptr;
-      bool HasCFIType = CFIType != 0;
       bool HasPCSections = PCSections != nullptr;
       bool HasDS = DS != nullptr;
       auto *Result = new (Allocator.Allocate(
-          totalSizeToAlloc<MachineMemOperand *, MCSymbol *, MDNode *, uint32_t,
-                           Value *>(
+          totalSizeToAlloc<MachineMemOperand *, MCSymbol *, MDNode *, Value *>(
               MMOs.size(), HasPreInstrSymbol + HasPostInstrSymbol,
-              HasHeapAllocMarker + HasPCSections + HasMMRAs, HasCFIType, HasDS),
+              HasHeapAllocMarker + HasPCSections + HasMMRAs, HasDS),
           alignof(ExtraInfo)))
           ExtraInfo(MMOs.size(), HasPreInstrSymbol, HasPostInstrSymbol,
-                    HasHeapAllocMarker, HasPCSections, HasCFIType, HasMMRAs,
-                    HasDS);
+                    HasHeapAllocMarker, HasPCSections, HasMMRAs, HasDS);
 
       // Copy the actual data into the trailing objects.
       llvm::copy(MMOs, Result->getTrailingObjects<MachineMemOperand *>());
@@ -220,8 +217,6 @@ private:
         Result->getTrailingObjects<MDNode *>()[MDNodeIdx++] = HeapAllocMarker;
       if (HasPCSections)
         Result->getTrailingObjects<MDNode *>()[MDNodeIdx++] = PCSections;
-      if (HasCFIType)
-        Result->getTrailingObjects<uint32_t>()[0] = CFIType;
       if (HasMMRAs)
         Result->getTrailingObjects<MDNode *>()[MDNodeIdx++] = MMRAs;
       if (HasDS)
@@ -254,10 +249,6 @@ private:
                  : nullptr;
     }
 
-    uint32_t getCFIType() const {
-      return HasCFIType ? getTrailingObjects<uint32_t>()[0] : 0;
-    }
-
     MDNode *getMMRAMetadata() const {
       return HasMMRAs ? getTrailingObjects<MDNode *>()[HasHeapAllocMarker +
                                                        HasPCSections]
@@ -281,7 +272,6 @@ private:
     const bool HasPostInstrSymbol;
     const bool HasHeapAllocMarker;
     const bool HasPCSections;
-    const bool HasCFIType;
     const bool HasMMRAs;
     const bool HasDS;
 
@@ -295,20 +285,17 @@ private:
     size_t numTrailingObjects(OverloadToken<MDNode *>) const {
       return HasHeapAllocMarker + HasPCSections;
     }
-    size_t numTrailingObjects(OverloadToken<uint32_t>) const {
-      return HasCFIType;
-    }
     size_t numTrailingObjects(OverloadToken<Value *>) const { return HasDS; }
 
     // Just a boring constructor to allow us to initialize the sizes. Always use
     // the `create` routine above.
     ExtraInfo(int NumMMOs, bool HasPreInstrSymbol, bool HasPostInstrSymbol,
-              bool HasHeapAllocMarker, bool HasPCSections, bool HasCFIType,
-              bool HasMMRAs, bool HasDS)
+              bool HasHeapAllocMarker, bool HasPCSections, bool HasMMRAs,
+              bool HasDS)
         : NumMMOs(NumMMOs), HasPreInstrSymbol(HasPreInstrSymbol),
           HasPostInstrSymbol(HasPostInstrSymbol),
           HasHeapAllocMarker(HasHeapAllocMarker), HasPCSections(HasPCSections),
-          HasCFIType(HasCFIType), HasMMRAs(HasMMRAs), HasDS(HasDS) {}
+          HasMMRAs(HasMMRAs), HasDS(HasDS) {}
   };
 
   /// Enumeration of the kinds of inline extra info available. It is important
@@ -896,16 +883,6 @@ public:
     if (ExtraInfo *EI = Info.get<EIIK_OutOfLine>())
       return EI->getDeactivationSymbol();
     return nullptr;
-  }
-
-  /// Helper to extract a CFI type hash if one has been added.
-  uint32_t getCFIType() const {
-    if (!Info)
-      return 0;
-    if (ExtraInfo *EI = Info.get<EIIK_OutOfLine>())
-      return EI->getCFIType();
-
-    return 0;
   }
 
   /// API for querying MachineInstr properties. They are the same as MCInstrDesc
@@ -2009,9 +1986,6 @@ public:
 
   LLVM_ABI void setMMRAMetadata(MachineFunction &MF, MDNode *MMRAs);
 
-  /// Set the CFI type for the instruction.
-  LLVM_ABI void setCFIType(MachineFunction &MF, uint32_t Type);
-
   LLVM_ABI void setDeactivationSymbol(MachineFunction &MF, Value *DS);
 
   /// Return the MIFlags which represent both MachineInstrs. This
@@ -2133,7 +2107,7 @@ private:
   void setExtraInfo(MachineFunction &MF, ArrayRef<MachineMemOperand *> MMOs,
                     MCSymbol *PreInstrSymbol, MCSymbol *PostInstrSymbol,
                     MDNode *HeapAllocMarker, MDNode *PCSections,
-                    uint32_t CFIType, MDNode *MMRAs, Value *DS);
+                    MDNode *MMRAs, Value *DS);
 };
 
 /// Special DenseMapInfo traits to compare MachineInstr* by *value* of the

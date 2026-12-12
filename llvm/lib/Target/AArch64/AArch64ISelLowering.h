@@ -497,12 +497,6 @@ public:
 
   bool supportPtrAuthBundles() const override { return true; }
 
-  bool supportKCFIBundles() const override { return true; }
-
-  MachineInstr *EmitKCFICheck(MachineBasicBlock &MBB,
-                              MachineBasicBlock::instr_iterator &MBBI,
-                              const TargetInstrInfo *TII) const override;
-
   bool shallExtractConstSplatVectorElementToStore(
       Type *VectorTy, unsigned ElemSizeInBits, unsigned &Index) const override;
 
