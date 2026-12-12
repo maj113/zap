@@ -30,11 +30,8 @@ std::string maybeDemangleSymbol(const COFFLinkerContext &ctx,
     StringRef prefixless = symName;
     if (prefixless.consume_front("__imp_"))
       prefix = "__declspec(dllimport) ";
-    StringRef demangleInput = prefixless;
-    if (ctx.config.machine == I386)
-      demangleInput.consume_front("_");
-    std::string demangled = demangle(demangleInput);
-    if (demangled != demangleInput)
+    std::string demangled = demangle(prefixless);
+    if (demangled != prefixless)
       return prefix + demangled;
     return (prefix + prefixless).str();
   }

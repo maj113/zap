@@ -240,8 +240,7 @@ private:
   void assignOutputSectionIndices();
   void createSymbolAndStringTable();
   void openFile(StringRef outputPath);
-  template <typename PEHeaderTy> void writeHeader();
-  void createSEHTable();
+  void writeHeader();
   void createECChunks();
   void markSymbolsWithRelocations(ObjFile *file, SymbolRVASet &usedSymbols);
   void createGuardCFTables();
@@ -297,7 +296,6 @@ private:
   Chunk *iatStart = nullptr;
   uint64_t iatSize = 0;
   DelayLoadContents delayIdata;
-  bool setNoSEHCharacteristic = false;
   uint32_t tlsAlignment = 0;
 
   DebugDirectoryChunk *debugDirectory = nullptr;
@@ -420,18 +418,7 @@ void OutputSection::splitECChunks() {
 // of type relType at address P.
 bool Writer::isInRange(uint16_t relType, uint64_t s, uint64_t p, int margin,
                        MachineTypes machine) {
-  if (machine == ARMNT) {
-    int64_t diff = AbsoluteDifference(s, p + 4) + margin;
-    switch (relType) {
-    case IMAGE_REL_ARM_BRANCH20T:
-      return isInt<21>(diff);
-    case IMAGE_REL_ARM_BRANCH24T:
-    case IMAGE_REL_ARM_BLX23T:
-      return isInt<25>(diff);
-    default:
-      return true;
-    }
-  } else if (isAnyArm64(machine)) {
+  if (isAnyArm64(machine)) {
     int64_t diff = AbsoluteDifference(s, p) + margin;
     switch (relType) {
     case IMAGE_REL_ARM64_BRANCH26:
@@ -458,9 +445,6 @@ Writer::getThunk(DenseMap<uint64_t, Defined *> &lastThunks, Defined *target,
     return {lastThunk, false};
   Chunk *c;
   switch (getMachineArchType(machine)) {
-  case Triple::thumb:
-    c = make<RangeExtensionThunkARM>(ctx, target);
-    break;
   case Triple::aarch64:
     c = make<RangeExtensionThunkARM64>(machine, target);
     break;
@@ -625,7 +609,7 @@ void Writer::createECCodeMap() {
 
   closeRange();
 
-  Symbol *tableCountSym = ctx.symtab.findUnderscore("__hybrid_code_map_count");
+  Symbol *tableCountSym = ctx.symtab.find("__hybrid_code_map_count");
   cast<DefinedAbsolute>(tableCountSym)->setVA(codeMap.size());
 }
 
@@ -666,7 +650,7 @@ void Writer::finalizeAddresses() {
       assignAddresses();
     return;
   }
-  if (ctx.config.machine != ARMNT && !isAnyArm64(ctx.config.machine))
+  if (!isAnyArm64(ctx.config.machine))
     return;
 
   size_t origNumChunks = 0;
@@ -742,8 +726,9 @@ void Writer::writePEChecksum() {
   uint32_t *buf = (uint32_t *)buffer->getBufferStart();
   uint32_t size = (uint32_t)(buffer->getBufferSize());
 
-  pe32_header *peHeader = (pe32_header *)((uint8_t *)buf + coffHeaderOffset +
-                                          sizeof(coff_file_header));
+  pe32plus_header *peHeader =
+      (pe32plus_header *)((uint8_t *)buf + coffHeaderOffset +
+                          sizeof(coff_file_header));
 
   uint64_t sum = 0;
   uint32_t count = size;
@@ -802,11 +787,7 @@ void Writer::run() {
                  << "exceeds maximum allowable size (" << UINT32_MAX << ")";
 
     openFile(ctx.config.outputFile);
-    if (ctx.config.is64()) {
-      writeHeader<pe32plus_header>();
-    } else {
-      writeHeader<pe32_header>();
-    }
+    writeHeader();
     writeSections();
     prepareLoadConfig();
     sortExceptionTables();
@@ -1217,7 +1198,7 @@ void Writer::createMiscChunks() {
     buildId = make<CVDebugRecordChunk>(ctx);
     debugRecords.emplace_back(COFF::IMAGE_DEBUG_TYPE_CODEVIEW, buildId);
     ctx.forEachSymtab([&](SymbolTable &symtab) {
-      if (Symbol *buildidSym = symtab.findUnderscore("__buildid"))
+      if (Symbol *buildidSym = symtab.find("__buildid"))
         replaceSymbol<DefinedSynthetic>(buildidSym, buildidSym->getName(),
                                         buildId, 4);
     });
@@ -1250,10 +1231,6 @@ void Writer::createMiscChunks() {
     r.second->setAlignment(4);
     debugInfoSec->addChunk(r.second);
   }
-
-  // Create SEH table. x86-only.
-  if (config->safeSEH)
-    createSEHTable();
 
   // Create /guard:cf tables if requested.
   createGuardCFTables();
@@ -1458,7 +1435,7 @@ void Writer::computeNumDataDirectories() {
     numDataDirectories = BASE_RELOCATION_TABLE + 1;
   if (debugDirectory)
     numDataDirectories = DEBUG_DIRECTORY + 1;
-  if (symtab.findUnderscore("_tls_used"))
+  if (symtab.find("_tls_used"))
     numDataDirectories = TLS_TABLE + 1;
   if (symtab.loadConfigSym)
     numDataDirectories = LOAD_CONFIG_TABLE + 1;
@@ -1504,7 +1481,7 @@ std::optional<coff_symbol16> Writer::createSymbol(Defined *def) {
     // Don't write symbols that won't be written to the output to the symbol
     // table.
     // We also try to write DefinedSynthetic as a normal symbol. Some of these
-    // symbols do point to an actual chunk, like __safe_se_handler_table. Others
+    // symbols do point to an actual chunk, like __guard_fids_table. Others
     // like __ImageBase are outside of sections and thus cannot be represented.
     Chunk *c = def->getChunk();
     if (!c)
@@ -1944,10 +1921,9 @@ void Writer::assignAddresses() {
   createECCodeMap();
 
   sizeOfHeaders = dosStubSize + sizeof(PEMagic) + sizeof(coff_file_header) +
+                  sizeof(pe32plus_header) +
                   sizeof(data_directory) * numDataDirectories +
                   sizeof(coff_section) * ctx.outputSections.size();
-  sizeOfHeaders +=
-      config->is64() ? sizeof(pe32plus_header) : sizeof(pe32_header);
   sizeOfHeaders = alignTo(sizeOfHeaders, config->fileAlign);
   fileSize = sizeOfHeaders;
 
@@ -2022,7 +1998,7 @@ void Writer::assignAddresses() {
       mc->assignSubsectionRVAs();
 }
 
-template <typename PEHeaderTy> void Writer::writeHeader() {
+void Writer::writeHeader() {
   // Write DOS header. For backwards compatibility, the first part of a PE/COFF
   // executable consists of an MS-DOS MZ executable. If the executable is run
   // under DOS, that program gets run (usually to just print an error message).
@@ -2077,8 +2053,6 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
   coff->Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE;
   if (config->largeAddressAware)
     coff->Characteristics |= IMAGE_FILE_LARGE_ADDRESS_AWARE;
-  if (!config->is64())
-    coff->Characteristics |= IMAGE_FILE_32BIT_MACHINE;
   if (config->dll)
     coff->Characteristics |= IMAGE_FILE_DLL;
   if (config->driverUponly)
@@ -2090,13 +2064,13 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
   if (config->swaprunNet)
     coff->Characteristics |= IMAGE_FILE_NET_RUN_FROM_SWAP;
   coff->SizeOfOptionalHeader =
-      sizeof(PEHeaderTy) + sizeof(data_directory) * numDataDirectories;
+      sizeof(pe32plus_header) + sizeof(data_directory) * numDataDirectories;
 
   // Write PE header
   assert(peHeaderOffset == static_cast<size_t>(buf - buffer->getBufferStart()));
-  auto *pe = reinterpret_cast<PEHeaderTy *>(buf);
+  auto *pe = reinterpret_cast<pe32plus_header *>(buf);
   buf += sizeof(*pe);
-  pe->Magic = config->is64() ? PE32Header::PE32_PLUS : PE32Header::PE32;
+  pe->Magic = PE32Header::PE32_PLUS;
 
   // If {Major,Minor}LinkerVersion is left at 0.0, then for some
   // reason signing the resulting PE file with Authenticode produces a
@@ -2121,9 +2095,6 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
   if (!config->noEntry) {
     Defined *entry = cast<Defined>(symtab.entry);
     pe->AddressOfEntryPoint = entry->getRVA();
-    // Pointer to thumb code must have the LSB set, so adjust it.
-    if (config->machine == ARMNT)
-      pe->AddressOfEntryPoint |= 1;
   }
   pe->SizeOfStackReserve = config->stackReserve;
   pe->SizeOfStackCommit = config->stackCommit;
@@ -2147,8 +2118,6 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
     pe->DLLCharacteristics |= IMAGE_DLL_CHARACTERISTICS_GUARD_CF;
   if (config->integrityCheck)
     pe->DLLCharacteristics |= IMAGE_DLL_CHARACTERISTICS_FORCE_INTEGRITY;
-  if (setNoSEHCharacteristic || config->noSEH)
-    pe->DLLCharacteristics |= IMAGE_DLL_CHARACTERISTICS_NO_SEH;
   if (config->terminalServerAware)
     pe->DLLCharacteristics |= IMAGE_DLL_CHARACTERISTICS_TERMINAL_SERVER_AWARE;
   pe->NumberOfRvaAndSize = numDataDirectories;
@@ -2159,9 +2128,7 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
   pe->SizeOfInitializedData = getSizeOfInitializedData();
 
   // Write data directory
-  assert(!ctx.config.is64() ||
-         dataDirOffset64 ==
-             static_cast<size_t>(buf - buffer->getBufferStart()));
+  assert(dataDirOffset64 == static_cast<size_t>(buf - buffer->getBufferStart()));
   auto *dir = reinterpret_cast<data_directory *>(buf);
   buf += sizeof(*dir) * numDataDirectories;
   if (symtab.edataStart) {
@@ -2200,12 +2167,10 @@ template <typename PEHeaderTy> void Writer::writeHeader() {
     dir[BASE_RELOCATION_TABLE].RelativeVirtualAddress = relocSec->getRVA();
     dir[BASE_RELOCATION_TABLE].Size = relocSize;
   }
-  if (Symbol *sym = symtab.findUnderscore("_tls_used")) {
+  if (Symbol *sym = symtab.find("_tls_used")) {
     if (Defined *b = dyn_cast<Defined>(sym)) {
       dir[TLS_TABLE].RelativeVirtualAddress = b->getRVA();
-      dir[TLS_TABLE].Size = config->is64()
-                                ? sizeof(object::coff_tls_directory64)
-                                : sizeof(object::coff_tls_directory32);
+      dir[TLS_TABLE].Size = sizeof(object::coff_tls_directory64);
     }
   }
   if (debugDirectory) {
@@ -2251,24 +2216,6 @@ void Writer::openFile(StringRef path) {
   buffer = CHECK(
       FileOutputBuffer::create(path, fileSize, FileOutputBuffer::F_executable),
       "failed to open " + path);
-}
-
-void Writer::createSEHTable() {
-  SymbolRVASet handlers;
-  for (ObjFile *file : ctx.objFileInstances) {
-    if (!file->hasSafeSEH())
-      Err(ctx) << "/safeseh: " << file->getName()
-               << " is not compatible with SEH";
-    markSymbolsForRVATable(file, file->getSXDataChunks(), handlers);
-  }
-
-  // Set the "no SEH" characteristic if there really were no handlers, or if
-  // there is no load config object to point to the table of handlers.
-  setNoSEHCharacteristic =
-      handlers.empty() || !ctx.symtab.findUnderscore("_load_config_used");
-
-  maybeAddRVATable(std::move(handlers), "__safe_se_handler_table",
-                   "__safe_se_handler_count");
 }
 
 // Add a symbol to an RVA set. Two symbols may have the same RVA, but an RVA set
@@ -2351,12 +2298,6 @@ void Writer::markSymbolsWithRelocations(ObjFile *file,
       continue;
 
     for (const coff_relocation &reloc : sc->getRelocs()) {
-      if (ctx.config.machine == I386 &&
-          reloc.Type == COFF::IMAGE_REL_I386_REL32)
-        // Ignore relative relocations on x86. On x86_64 they can't be ignored
-        // since they're also used to compute absolute addresses.
-        continue;
-
       Symbol *ref = sc->file->getSymbol(reloc.SymbolTableIndex);
       maybeAddAddressTakenFunction(usedSymbols, ref);
     }
@@ -2364,8 +2305,7 @@ void Writer::markSymbolsWithRelocations(ObjFile *file,
 }
 
 // Create the guard function id table. This is a table of RVAs of all
-// address-taken functions. It is sorted and uniqued, just like the safe SEH
-// table.
+// address-taken functions. It is sorted and uniqued.
 void Writer::createGuardCFTables() {
   Configuration *config = &ctx.config;
 
@@ -2375,7 +2315,7 @@ void Writer::createGuardCFTables() {
     for (ObjFile *file : ctx.objFileInstances) {
       if (file->hasGuardCF()) {
         ctx.forEachSymtab([&](SymbolTable &symtab) {
-          Symbol *flagSym = symtab.findUnderscore("__guard_flags");
+          Symbol *flagSym = symtab.find("__guard_flags");
           cast<DefinedAbsolute>(flagSym)->setVA(
               uint32_t(GuardFlags::CF_INSTRUMENTED));
         });
@@ -2461,7 +2401,7 @@ void Writer::createGuardCFTables() {
   if (config->guardCF & GuardCFLevel::EHCont)
     guardFlags |= uint32_t(GuardFlags::EH_CONTINUATION_TABLE_PRESENT);
   ctx.forEachSymtab([guardFlags](SymbolTable &symtab) {
-    Symbol *flagSym = symtab.findUnderscore("__guard_flags");
+    Symbol *flagSym = symtab.find("__guard_flags");
     cast<DefinedAbsolute>(flagSym)->setVA(guardFlags);
   });
 }
@@ -2535,8 +2475,8 @@ void Writer::maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
   rdataSec->addChunk(tableChunk);
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
-    Symbol *t = symtab.findUnderscore(tableSym);
-    Symbol *c = symtab.findUnderscore(countSym);
+    Symbol *t = symtab.find(tableSym);
+    Symbol *c = symtab.find(countSym);
     replaceSymbol<DefinedSynthetic>(t, t->getName(), tableChunk);
     cast<DefinedAbsolute>(c)->setVA(tableChunk->getSize() / (hasFlag ? 5 : 4));
   });
@@ -2577,20 +2517,20 @@ void Writer::createECChunks() {
 
   auto codeMapChunk = make<ECCodeMapChunk>(codeMap);
   rdataSec->addChunk(codeMapChunk);
-  Symbol *codeMapSym = ctx.symtab.findUnderscore("__hybrid_code_map");
+  Symbol *codeMapSym = ctx.symtab.find("__hybrid_code_map");
   replaceSymbol<DefinedSynthetic>(codeMapSym, codeMapSym->getName(),
                                   codeMapChunk);
 
   CHPECodeRangesChunk *ranges = make<CHPECodeRangesChunk>(exportThunks);
   rdataSec->addChunk(ranges);
   Symbol *rangesSym =
-      ctx.symtab.findUnderscore("__x64_code_ranges_to_entry_points");
+      ctx.symtab.find("__x64_code_ranges_to_entry_points");
   replaceSymbol<DefinedSynthetic>(rangesSym, rangesSym->getName(), ranges);
 
   CHPERedirectionChunk *entryPoints = make<CHPERedirectionChunk>(exportThunks);
   a64xrmSec->addChunk(entryPoints);
   Symbol *entryPointsSym =
-      ctx.symtab.findUnderscore("__arm64x_redirection_metadata");
+      ctx.symtab.find("__arm64x_redirection_metadata");
   replaceSymbol<DefinedSynthetic>(entryPointsSym, entryPointsSym->getName(),
                                   entryPoints);
 
@@ -2626,45 +2566,45 @@ void Writer::setECSymbols() {
   });
 
   ChunkRange &chpePdata = ctx.config.machine == ARM64X ? hybridPdata : pdata;
-  Symbol *rfeTableSym = ctx.symtab.findUnderscore("__arm64x_extra_rfe_table");
+  Symbol *rfeTableSym = ctx.symtab.find("__arm64x_extra_rfe_table");
   replaceSymbol<DefinedSynthetic>(rfeTableSym, "__arm64x_extra_rfe_table",
                                   chpePdata.first);
 
   if (chpePdata.first) {
     Symbol *rfeSizeSym =
-        ctx.symtab.findUnderscore("__arm64x_extra_rfe_table_size");
+        ctx.symtab.find("__arm64x_extra_rfe_table_size");
     cast<DefinedAbsolute>(rfeSizeSym)
         ->setVA(chpePdata.last->getRVA() + chpePdata.last->getSize() -
                 chpePdata.first->getRVA());
   }
 
   Symbol *rangesCountSym =
-      ctx.symtab.findUnderscore("__x64_code_ranges_to_entry_points_count");
+      ctx.symtab.find("__x64_code_ranges_to_entry_points_count");
   cast<DefinedAbsolute>(rangesCountSym)->setVA(exportThunks.size());
 
   Symbol *entryPointCountSym =
-      ctx.symtab.findUnderscore("__arm64x_redirection_metadata_count");
+      ctx.symtab.find("__arm64x_redirection_metadata_count");
   cast<DefinedAbsolute>(entryPointCountSym)->setVA(exportThunks.size());
 
-  Symbol *iatSym = ctx.symtab.findUnderscore("__hybrid_auxiliary_iat");
+  Symbol *iatSym = ctx.symtab.find("__hybrid_auxiliary_iat");
   replaceSymbol<DefinedSynthetic>(iatSym, "__hybrid_auxiliary_iat",
                                   idata.auxIat.empty() ? nullptr
                                                        : idata.auxIat.front());
 
-  Symbol *iatCopySym = ctx.symtab.findUnderscore("__hybrid_auxiliary_iat_copy");
+  Symbol *iatCopySym = ctx.symtab.find("__hybrid_auxiliary_iat_copy");
   replaceSymbol<DefinedSynthetic>(
       iatCopySym, "__hybrid_auxiliary_iat_copy",
       idata.auxIatCopy.empty() ? nullptr : idata.auxIatCopy.front());
 
   Symbol *delayIatSym =
-      ctx.symtab.findUnderscore("__hybrid_auxiliary_delayload_iat");
+      ctx.symtab.find("__hybrid_auxiliary_delayload_iat");
   replaceSymbol<DefinedSynthetic>(
       delayIatSym, "__hybrid_auxiliary_delayload_iat",
       delayIdata.getAuxIat().empty() ? nullptr
                                      : delayIdata.getAuxIat().front());
 
   Symbol *delayIatCopySym =
-      ctx.symtab.findUnderscore("__hybrid_auxiliary_delayload_iat_copy");
+      ctx.symtab.find("__hybrid_auxiliary_delayload_iat_copy");
   replaceSymbol<DefinedSynthetic>(
       delayIatCopySym, "__hybrid_auxiliary_delayload_iat_copy",
       delayIdata.getAuxIatCopy().empty() ? nullptr
@@ -2679,7 +2619,7 @@ void Writer::setECSymbols() {
       if (auto thunkChunk =
               dyn_cast<ECExportThunkChunk>(altEntrySym->getChunk()))
         altEntrySym = thunkChunk->target;
-      ctx.symtab.findUnderscore("__arm64x_native_entrypoint")
+      ctx.symtab.find("__arm64x_native_entrypoint")
           ->replaceKeepingName(altEntrySym, sizeof(SymbolUnion));
     }
 
@@ -2716,7 +2656,7 @@ void Writer::writeSections() {
     // chunks overwrite it anyway, but uninitialized data chunks
     // merged into a code section don't.
     if ((sec->header.Characteristics & IMAGE_SCN_CNT_CODE) &&
-        (ctx.config.machine == AMD64 || ctx.config.machine == I386)) {
+        ctx.config.machine == AMD64) {
       uint32_t prevEnd = 0;
       uint32_t rawSize = sec->getRawSize();
       for (Chunk *c : sec->chunks) {
@@ -2837,7 +2777,6 @@ void Writer::sortExceptionTables() {
   case ARM64X:
     sortExceptionTable<EntryX64>(hybridPdata);
     [[fallthrough]];
-  case ARMNT:
   case ARM64:
     sortExceptionTable<EntryArm>(pdata);
     break;
@@ -2949,7 +2888,7 @@ void Writer::createDynamicRelocs() {
   if (ctx.symtab.entry != ctx.hybridSymtab->entry ||
       pdata.first != hybridPdata.first) {
     chpeSym = cast_or_null<DefinedRegular>(
-        ctx.symtab.findUnderscore("__chpe_metadata"));
+        ctx.symtab.find("__chpe_metadata"));
     if (!chpeSym)
       Warn(ctx) << "'__chpe_metadata' is missing for ARM64X target";
   }
@@ -3019,9 +2958,9 @@ void Writer::createDynamicRelocs() {
                          ctx.symtab.loadConfigSize);
 
   auto nativeTlsUsed =
-      dyn_cast_or_null<Defined>(ctx.hybridSymtab->findUnderscore("_tls_used"));
+      dyn_cast_or_null<Defined>(ctx.hybridSymtab->find("_tls_used"));
   auto ecTlsUsed =
-      dyn_cast_or_null<Defined>(ctx.symtab.findUnderscore("_tls_used"));
+      dyn_cast_or_null<Defined>(ctx.symtab.find("_tls_used"));
   if (nativeTlsUsed || ecTlsUsed) {
     ctx.dynamicRelocs->add(IMAGE_DVRT_ARM64X_FIXUP_TYPE_VALUE, sizeof(uint32_t),
                            dataDirOffset64 +
@@ -3055,7 +2994,7 @@ PartialSection *Writer::findPartialSection(StringRef name, uint32_t outChars) {
 
 void Writer::fixTlsAlignment(SymbolTable &symtab) {
   Defined *tlsSym =
-      dyn_cast_or_null<Defined>(symtab.findUnderscore("_tls_used"));
+      dyn_cast_or_null<Defined>(symtab.find("_tls_used"));
   if (!tlsSym)
     return;
 
@@ -3065,22 +3004,14 @@ void Writer::fixTlsAlignment(SymbolTable &symtab) {
 
   uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
   uint64_t tlsOffset = tlsSym->getRVA() - sec->getRVA();
-  uint64_t directorySize = ctx.config.is64()
-                               ? sizeof(object::coff_tls_directory64)
-                               : sizeof(object::coff_tls_directory32);
+  uint64_t directorySize = sizeof(object::coff_tls_directory64);
 
   if (tlsOffset + directorySize > sec->getRawSize())
     Fatal(ctx) << "_tls_used sym is malformed";
 
-  if (ctx.config.is64()) {
-    object::coff_tls_directory64 *tlsDir =
-        reinterpret_cast<object::coff_tls_directory64 *>(&secBuf[tlsOffset]);
-    tlsDir->setAlignment(tlsAlignment);
-  } else {
-    object::coff_tls_directory32 *tlsDir =
-        reinterpret_cast<object::coff_tls_directory32 *>(&secBuf[tlsOffset]);
-    tlsDir->setAlignment(tlsAlignment);
-  }
+  object::coff_tls_directory64 *tlsDir =
+      reinterpret_cast<object::coff_tls_directory64 *>(&secBuf[tlsOffset]);
+  tlsDir->setAlignment(tlsAlignment);
 }
 
 void Writer::prepareLoadConfig() {
@@ -3092,12 +3023,8 @@ void Writer::prepareLoadConfig() {
     uint8_t *secBuf = buffer->getBufferStart() + sec->getFileOff();
     uint8_t *symBuf = secBuf + (symtab.loadConfigSym->getRVA() - sec->getRVA());
 
-    if (ctx.config.is64())
-      prepareLoadConfig(symtab,
-                        reinterpret_cast<coff_load_configuration64 *>(symBuf));
-    else
-      prepareLoadConfig(symtab,
-                        reinterpret_cast<coff_load_configuration32 *>(symBuf));
+    prepareLoadConfig(symtab,
+                      reinterpret_cast<coff_load_configuration64 *>(symBuf));
   });
 }
 
@@ -3115,12 +3042,12 @@ void Writer::prepareLoadConfig(SymbolTable &symtab, T *loadConfig) {
   if (loadConfigSize >= offsetof(T, field) + sizeof(T::field))
 
 #define CHECK_VA(field, sym)                                                   \
-  if (auto *s = dyn_cast<DefinedSynthetic>(symtab.findUnderscore(sym)))        \
+  if (auto *s = dyn_cast<DefinedSynthetic>(symtab.find(sym)))        \
     if (loadConfig->field != ctx.config.imageBase + s->getRVA())               \
       Warn(ctx) << #field " not set correctly in '_load_config_used'";
 
 #define CHECK_ABSOLUTE(field, sym)                                             \
-  if (auto *s = dyn_cast<DefinedAbsolute>(symtab.findUnderscore(sym)))         \
+  if (auto *s = dyn_cast<DefinedAbsolute>(symtab.find(sym)))         \
     if (loadConfig->field != s->getVA())                                       \
       Warn(ctx) << #field " not set correctly in '_load_config_used'";
 

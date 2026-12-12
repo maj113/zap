@@ -270,14 +270,8 @@ public:
   void applyRelocation(uint8_t *off, const coff_relocation &rel) const;
   void applyRelX64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                    uint64_t p, uint64_t imageBase) const;
-  void applyRelX86(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
-                   uint64_t p, uint64_t imageBase) const;
-  void applyRelARM(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
-                   uint64_t p, uint64_t imageBase) const;
   void applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                      uint64_t p, uint64_t imageBase) const;
-  void applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
-                    uint64_t p, uint64_t imageBase) const;
 
   // Called if the garbage collector decides to not include this chunk
   // in a final output. It's supposed to print out a log message to stdout.
@@ -537,12 +531,6 @@ static const uint8_t importThunkX86[] = {
     0xff, 0x25, 0x00, 0x00, 0x00, 0x00, // JMP *0x0
 };
 
-static const uint8_t importThunkARM[] = {
-    0x40, 0xf2, 0x00, 0x0c, // mov.w ip, #0
-    0xc0, 0xf2, 0x00, 0x0c, // mov.t ip, #0
-    0xdc, 0xf8, 0x00, 0xf0, // ldr.w pc, [ip]
-};
-
 static const uint8_t importThunkARM64[] = {
     0x10, 0x00, 0x00, 0x90, // adrp x16, #0
     0x10, 0x02, 0x40, 0xf9, // ldr  x16, [x16]
@@ -582,28 +570,6 @@ public:
   MachineTypes getMachine() const override { return AMD64; }
 };
 
-class ImportThunkChunkX86 : public ImportThunkChunk {
-public:
-  explicit ImportThunkChunkX86(COFFLinkerContext &ctx, Defined *s)
-      : ImportThunkChunk(ctx, s) {}
-  size_t getSize() const override { return sizeof(importThunkX86); }
-  void getBaserels(std::vector<Baserel> *res) override;
-  void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return I386; }
-};
-
-class ImportThunkChunkARM : public ImportThunkChunk {
-public:
-  explicit ImportThunkChunkARM(COFFLinkerContext &ctx, Defined *s)
-      : ImportThunkChunk(ctx, s) {
-    setAlignment(2);
-  }
-  size_t getSize() const override { return sizeof(importThunkARM); }
-  void getBaserels(std::vector<Baserel> *res) override;
-  void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return ARMNT; }
-};
-
 class ImportThunkChunkARM64 : public ImportThunkChunk {
 public:
   explicit ImportThunkChunkARM64(COFFLinkerContext &ctx, Defined *s,
@@ -637,22 +603,6 @@ public:
 
 private:
   ImportFile *file;
-};
-
-class RangeExtensionThunkARM : public NonSectionCodeChunk {
-public:
-  explicit RangeExtensionThunkARM(COFFLinkerContext &ctx, Defined *t)
-      : target(t), ctx(ctx) {
-    setAlignment(2);
-  }
-  size_t getSize() const override;
-  void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return ARMNT; }
-
-  Defined *target;
-
-private:
-  COFFLinkerContext &ctx;
 };
 
 // A ragnge extension thunk used for both ARM64EC and ARM64 machine types.
@@ -727,7 +677,7 @@ struct ChunkAndOffset {
 
 using SymbolRVASet = llvm::DenseSet<ChunkAndOffset>;
 
-// Table which contains symbol RVAs. Used for /safeseh and /guard:cf.
+// Table which contains symbol RVAs. Used for /guard:cf.
 class RVATableChunk : public NonSectionChunk {
 public:
   explicit RVATableChunk(SymbolRVASet s) : syms(std::move(s)) {}
@@ -765,9 +715,8 @@ private:
 class Baserel {
 public:
   Baserel(uint32_t v, uint8_t ty) : rva(v), type(ty) {}
-  explicit Baserel(uint32_t v, llvm::COFF::MachineTypes machine)
-      : Baserel(v, getDefaultType(machine)) {}
-  static uint8_t getDefaultType(llvm::COFF::MachineTypes machine);
+  explicit Baserel(uint32_t v)
+      : Baserel(v, llvm::COFF::IMAGE_REL_BASED_DIR64) {}
 
   uint32_t rva;
   uint8_t type;
@@ -915,9 +864,6 @@ inline void Chunk::setEntryThunk(Defined *entryThunk) {
   if (auto c = dyn_cast<SectionChunkEC>(this))
     c->entryThunk = entryThunk;
 }
-
-void applyMOV32T(uint8_t *off, uint32_t v);
-void applyBranch24T(uint8_t *off, int32_t v);
 
 void applyArm64Addr(uint8_t *off, uint64_t s, uint64_t p, int shift);
 void applyArm64Imm(uint8_t *off, uint64_t imm, uint32_t rangeLimit);

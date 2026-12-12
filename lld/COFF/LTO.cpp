@@ -48,13 +48,7 @@ lto::Config BitcodeCompiler::createConfig() {
   c.Options.FunctionSections = true;
   c.Options.DataSections = true;
 
-  // Use static reloc model on 32-bit x86 because it usually results in more
-  // compact code, and because there are also known code generation bugs when
-  // using the PIC model (see PR34306).
-  if (ctx.config.machine == COFF::IMAGE_FILE_MACHINE_I386)
-    c.RelocModel = Reloc::Static;
-  else
-    c.RelocModel = Reloc::PIC_;
+  c.RelocModel = Reloc::PIC_;
 #ifndef NDEBUG
   c.DisableVerify = false;
 #else

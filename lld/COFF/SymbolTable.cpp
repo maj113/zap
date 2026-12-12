@@ -389,7 +389,7 @@ std::pair<Symbol *, bool> SymbolTable::insert(StringRef name, InputFile *file) {
 
 void SymbolTable::initializeLoadConfig() {
   auto sym =
-      dyn_cast_or_null<DefinedRegular>(findUnderscore("_load_config_used"));
+      dyn_cast_or_null<DefinedRegular>(find("_load_config_used"));
   if (!sym) {
     if (isEC()) {
       Warn(ctx) << "EC version of '_load_config_used' is missing";
@@ -429,7 +429,7 @@ void SymbolTable::initializeLoadConfig() {
     return;
   }
 
-  uint32_t expectedAlign = ctx.config.is64() ? 8 : 4;
+  uint32_t expectedAlign = 8;
   if (sc->getAlignment() < expectedAlign)
     Warn(ctx) << "'_load_config_used' is misaligned (expected alignment to be "
               << expectedAlign << " bytes, got " << sc->getAlignment()
@@ -800,7 +800,7 @@ Defined *SymbolTable::addImportThunk(StringRef name, DefinedImportData *id,
 }
 
 void SymbolTable::addLibcall(StringRef name) {
-  Symbol *sym = findUnderscore(name);
+  Symbol *sym = find(name);
   if (!sym)
     return;
 
@@ -816,12 +816,6 @@ void SymbolTable::addLibcall(StringRef name) {
 
 Symbol *SymbolTable::find(StringRef name) const {
   return symMap.lookup(CachedHashStringRef(name));
-}
-
-Symbol *SymbolTable::findUnderscore(StringRef name) const {
-  if (machine == I386)
-    return find(("_" + name).str());
-  return find(name);
 }
 
 // Return all symbols that start with Prefix, possibly ignoring the first
@@ -865,36 +859,13 @@ Symbol *SymbolTable::findMangle(StringRef name) {
     return nullptr;
   };
 
-  // For non-x86, just look for C++ functions.
-  if (machine != I386)
-    return findByPrefix("?" + name + "@@Y");
-
-  if (!name.starts_with("_"))
-    return nullptr;
-  // Search for x86 stdcall function.
-  if (Symbol *s = findByPrefix(name + "@"))
-    return s;
-  // Search for x86 fastcall function.
-  if (Symbol *s = findByPrefix("@" + name.substr(1) + "@"))
-    return s;
-  // Search for x86 vectorcall function.
-  if (Symbol *s = findByPrefix(name.substr(1) + "@@"))
-    return s;
-  // Search for x86 C++ non-member function.
-  return findByPrefix("?" + name.substr(1) + "@@Y");
+  // Look for C++ functions.
+  return findByPrefix("?" + name + "@@Y");
 }
 
-bool SymbolTable::findUnderscoreMangle(StringRef sym) {
-  Symbol *s = findMangle(mangle(sym));
+bool SymbolTable::hasDefinedMangle(StringRef sym) {
+  Symbol *s = findMangle(sym);
   return s && !isa<Undefined>(s);
-}
-
-// Symbol names are mangled by prepending "_" on x86.
-StringRef SymbolTable::mangle(StringRef sym) {
-  assert(machine != IMAGE_FILE_MACHINE_UNKNOWN);
-  if (machine == I386)
-    return saver().save("_" + sym);
-  return sym;
 }
 
 StringRef SymbolTable::mangleMaybe(Symbol *s) {
@@ -925,19 +896,19 @@ StringRef SymbolTable::findDefaultEntry() {
          "must handle /subsystem before calling this");
 
   if (ctx.config.subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI) {
-    if (findUnderscoreMangle("wWinMain")) {
-      if (!findUnderscoreMangle("WinMain"))
-        return mangle("wWinMainCRTStartup");
+    if (hasDefinedMangle("wWinMain")) {
+      if (!hasDefinedMangle("WinMain"))
+        return "wWinMainCRTStartup";
       Warn(ctx) << "found both wWinMain and WinMain; using latter";
     }
-    return mangle("WinMainCRTStartup");
+    return "WinMainCRTStartup";
   }
-  if (findUnderscoreMangle("wmain")) {
-    if (!findUnderscoreMangle("main"))
-      return mangle("wmainCRTStartup");
+  if (hasDefinedMangle("wmain")) {
+    if (!hasDefinedMangle("main"))
+      return "wmainCRTStartup";
     Warn(ctx) << "found both wmain and main; using latter";
   }
-  return mangle("mainCRTStartup");
+  return "mainCRTStartup";
 }
 
 WindowsSubsystem SymbolTable::inferSubsystem() {
@@ -946,10 +917,10 @@ WindowsSubsystem SymbolTable::inferSubsystem() {
   // Note that link.exe infers the subsystem from the presence of these
   // functions even if /entry: or /nodefaultlib are passed which causes them
   // to not be called.
-  bool haveMain = findUnderscoreMangle("main");
-  bool haveWMain = findUnderscoreMangle("wmain");
-  bool haveWinMain = findUnderscoreMangle("WinMain");
-  bool haveWWinMain = findUnderscoreMangle("wWinMain");
+  bool haveMain = hasDefinedMangle("main");
+  bool haveWMain = hasDefinedMangle("wmain");
+  bool haveWinMain = hasDefinedMangle("WinMain");
+  bool haveWWinMain = hasDefinedMangle("wWinMain");
   if (haveMain || haveWMain) {
     if (haveWinMain || haveWWinMain) {
       Warn(ctx) << "found " << (haveMain ? "main" : "wmain") << " and "
@@ -1028,14 +999,6 @@ void SymbolTable::fixupExports() {
 
     StringRef sym =
         !e.forwardTo.empty() || e.extName.empty() ? e.name : e.extName;
-    if (machine == I386 && sym.starts_with("_")) {
-      // A fully decorated stdcall function is exported as-is with the leading
-      // underscore (with type IMPORT_NAME).
-      if (!sym.contains('@')) {
-        e.exportName = sym.substr(1);
-        continue;
-      }
-    }
     if (isEC() && !e.data && !e.constant) {
       if (std::optional<std::string> demangledName =
               getArm64ECDemangledFunctionName(sym)) {
