@@ -136,8 +136,7 @@ AArch64MCAsmInfoDarwin::AArch64MCAsmInfoDarwin(bool IsILP32,
     : MCAsmInfoDarwin(Options) {
   // We prefer NEON instructions to be printed in the short, Apple-specific
   // form when targeting Darwin.
-  AssemblerDialect =
-      AArch64_MC::getCLOpts(Options).neon_syntax.value_or(AArch64::Apple);
+  AssemblerDialect = AArch64::Apple;
 
   InternalSymbolPrefix = "L";
   SeparatorString = "%%";
@@ -204,8 +203,7 @@ AArch64MCAsmInfoELF::AArch64MCAsmInfoELF(const Triple &T,
 
   // We prefer NEON instructions to be printed in the generic form when
   // targeting ELF.
-  AssemblerDialect =
-      AArch64_MC::getCLOpts(Options).neon_syntax.value_or(AArch64::Generic);
+  AssemblerDialect = AArch64::Generic;
 
   CodePointerSize = T.getEnvironment() == Triple::GNUILP32 ? 4 : 8;
 

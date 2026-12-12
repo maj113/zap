@@ -196,10 +196,7 @@ MCOperand AArch64MCInstLower::lowerSymbolOperandELF(const MachineOperand &MO,
       } else {
         const GlobalValue *GV = MO.getGlobal();
         Model = Printer.TM.getTLSModel(GV);
-        if (!MF->getSubtarget<AArch64Subtarget>()
-                 .getCLOpts()
-                 .elf_ldtls_generation &&
-            Model == TLSModel::LocalDynamic)
+        if (Model == TLSModel::LocalDynamic)
           Model = TLSModel::GeneralDynamic;
       }
     } else {

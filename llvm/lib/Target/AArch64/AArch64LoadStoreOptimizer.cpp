@@ -1786,10 +1786,7 @@ canRenameUpToDef(MachineInstr &FirstMI, LiveRegUnits &UsedInBetween,
     return true;
   };
 
-  const AArch64Options &CLOpts =
-      FirstMI.getMF()->getSubtarget<AArch64Subtarget>().getCLOpts();
-  if (!forAllMIsUntilDef(FirstMI, RegToRename, TRI,
-                         CLOpts.load_store_scan_limit, CheckMIs))
+  if (!forAllMIsUntilDef(FirstMI, RegToRename, TRI, 20, CheckMIs))
     return false;
 
   if (!FoundDef) {
@@ -1939,9 +1936,6 @@ AArch64LoadStoreOpt::findMatchingInsn(MachineBasicBlock::iterator I,
   bool IsPromotableZeroStore = isPromotableZeroStoreInst(FirstMI);
 
   std::optional<bool> MaybeCanRename;
-  if (!Subtarget->getCLOpts().load_store_renaming)
-    MaybeCanRename = {false};
-
   SmallPtrSet<const TargetRegisterClass *, 5> RequiredClasses;
   LiveRegUnits UsedInBetween;
   UsedInBetween.init(*TRI);
@@ -2665,8 +2659,7 @@ bool AArch64LoadStoreOpt::tryToPromoteLoadFromStore(
 
   // Look backward up to the scan limit.
   MachineBasicBlock::iterator StoreI;
-  if (findMatchingStore(MBBI, Subtarget->getCLOpts().load_store_scan_limit,
-                        StoreI)) {
+  if (findMatchingStore(MBBI, 20, StoreI)) {
     // Promote the load. Keeping the iterator straight is a
     // pain, so we let the merge routine tell us what the next instruction
     // is after it's done mucking about.
@@ -2688,9 +2681,8 @@ bool AArch64LoadStoreOpt::tryToMergeZeroStInst(
 
   // Look ahead up to the scan limit for a mergeable instruction.
   LdStPairFlags Flags;
-  MachineBasicBlock::iterator MergeMI = findMatchingInsn(
-      MBBI, Flags, Subtarget->getCLOpts().load_store_scan_limit,
-      /*FindNarrowMerge=*/true);
+  MachineBasicBlock::iterator MergeMI =
+      findMatchingInsn(MBBI, Flags, 20, /*FindNarrowMerge=*/true);
   if (MergeMI != E) {
 
     // Keeping the iterator straight is a pain, so we let the merge routine tell
@@ -2732,9 +2724,8 @@ bool AArch64LoadStoreOpt::tryToPairLdStInst(MachineBasicBlock::iterator &MBBI) {
 
   // Look ahead up to the scan limit for a pairable instruction.
   LdStPairFlags Flags;
-  MachineBasicBlock::iterator Paired = findMatchingInsn(
-      MBBI, Flags, Subtarget->getCLOpts().load_store_scan_limit,
-      /*FindNarrowMerge=*/false);
+  MachineBasicBlock::iterator Paired =
+      findMatchingInsn(MBBI, Flags, 20, /*FindNarrowMerge=*/false);
 
   if (Paired == E)
     return false;
@@ -2798,8 +2789,7 @@ bool AArch64LoadStoreOpt::tryToMergeLdStUpdate
   // add x20, x20, #32
   //   merged into:
   // ldr x0, [x20], #32
-  Update = findMatchingUpdateInsnForward(
-      MBBI, 0, Subtarget->getCLOpts().update_scan_limit);
+  Update = findMatchingUpdateInsnForward(MBBI, 0, 100);
   if (Update != E) {
     // Merge the update into the ld/st.
     if (auto NextI = mergeUpdateInsn(MBBI, Update, /*IsForward=*/false,
@@ -2820,8 +2810,7 @@ bool AArch64LoadStoreOpt::tryToMergeLdStUpdate
   //   merged into:
   // ldr x1, [x0, #8]!
   bool MergeEither;
-  Update = findMatchingUpdateInsnBackward(
-      MBBI, Subtarget->getCLOpts().update_scan_limit, MergeEither);
+  Update = findMatchingUpdateInsnBackward(MBBI, 100, MergeEither);
   if (Update != E) {
     // Merge the update into the ld/st.
     if (auto NextI = mergeUpdateInsn(MBBI, Update, /*IsForward=*/true,
@@ -2842,8 +2831,7 @@ bool AArch64LoadStoreOpt::tryToMergeLdStUpdate
   // add x0, x0, #64
   //   merged into:
   // ldr x1, [x0, #64]!
-  Update = findMatchingUpdateInsnForward(
-      MBBI, UnscaledOffset, Subtarget->getCLOpts().update_scan_limit);
+  Update = findMatchingUpdateInsnForward(MBBI, UnscaledOffset, 100);
   if (Update != E) {
     // Merge the update into the ld/st.
     if (auto NextI = mergeUpdateInsn(MBBI, Update, /*IsForward=*/false,
@@ -2875,8 +2863,7 @@ bool AArch64LoadStoreOpt::tryToMergeIndexLdSt(MachineBasicBlock::iterator &MBBI,
   // add x8, x0, a * (1<<12)
   // ldr x1, [x8, imm12]
   unsigned Offset;
-  Update = findMatchingConstOffsetBackward(
-      MBBI, Subtarget->getCLOpts().load_store_const_scan_limit, Offset);
+  Update = findMatchingConstOffsetBackward(MBBI, 10, Offset);
   if (Update != E && (Offset & (Scale - 1)) == 0) {
     // Merge the imm12 into the ld/st.
     MBBI = mergeConstOffsetInsn(MBBI, Update, Offset, Scale);
@@ -2980,7 +2967,7 @@ bool AArch64LoadStoreOpt::tryToReplaceUMOVStore(
     MachineInstr &MI = *--It;
     if (MI.isDebugInstr())
       continue;
-    if (++Count > Subtarget->getCLOpts().umov_fold_scan_limit)
+    if (++Count > 16)
       return false;
     if (MI.readsRegister(StoreValReg, TRI))
       return false;

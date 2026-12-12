@@ -502,10 +502,7 @@ static bool shouldUseFrameHelper(MachineBasicBlock &MBB,
   }
   }
 
-  return InstCount >= MBB.getParent()
-                          ->getSubtarget<AArch64Subtarget>()
-                          .getCLOpts()
-                          .frame_helper_size_threshold;
+  return InstCount >= 2;
 }
 
 /// Lower a HOM_Epilog pseudo instruction into a helper call while

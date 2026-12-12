@@ -336,11 +336,6 @@ static bool shouldConvertImpl(const Constant *Cst) {
   if (Cst->getType()->isScalableTy())
     return false;
 
-  const AArch64Options &CLOpts =
-      Cst->getContext().getLibraryOptions().get<AArch64Options>();
-  if (CLOpts.stress_promote_const)
-    return true;
-
   // FIXME: see function \todo
   if (Cst->getType()->isVectorTy())
     return false;

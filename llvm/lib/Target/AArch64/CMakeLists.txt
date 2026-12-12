@@ -27,12 +27,10 @@ add_public_tablegen_target(AArch64CommonTableGen)
 add_llvm_target(AArch64CodeGen
   AArch64A57FPLoadBalancing.cpp
   AArch64CodeLayoutOpt.cpp
-  AArch64AdvSIMDScalarPass.cpp
   AArch64Arm64ECCallLowering.cpp
   AArch64AsmPrinter.cpp
   AArch64BranchTargets.cpp
   AArch64CallingConvention.cpp
-  AArch64CleanupLocalDynamicTLSPass.cpp
   AArch64CollectLOH.cpp
   AArch64CondBrTuning.cpp
   AArch64ConditionalCompares.cpp
@@ -62,7 +60,6 @@ add_llvm_target(AArch64CodeGen
   AArch64PostCoalescerPass.cpp
   AArch64PromoteConstant.cpp
   AArch64PTrueCoalescing.cpp
-  AArch64PredicateAsCounterLoopRewrites.cpp
   AArch64RegisterInfo.cpp
   AArch64SMEAttributes.cpp
   AArch64SLSHardening.cpp

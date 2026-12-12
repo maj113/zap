@@ -32,19 +32,6 @@ using namespace llvm;
 #define OPTIONS_STRUCT_DEFS
 #include "AArch64Options.inc"
 
-// Reserve a list of X# registers, so they are unavailable for register
-// allocator, but can still be used as ABI requests, such as passing arguments
-// to function call.
-static cl::list<std::string>
-ReservedRegsForRA("reserve-regs-for-regalloc", cl::desc("Reserve physical "
-                  "registers, so they can't be used by register allocator. "
-                  "Should only be used for testing register allocator."),
-                  cl::CommaSeparated, cl::Hidden);
-
-unsigned AArch64Subtarget::getVectorInsertExtractBaseCost() const {
-  return CLOpts.insert_extract_base_cost.value_or(VectorInsertExtractBaseCost);
-}
-
 AArch64Subtarget &AArch64Subtarget::initializeSubtargetDependencies(
     StringRef FS, StringRef CPUString, StringRef TuneCPUString,
     bool HasMinSize) {
@@ -281,10 +268,8 @@ void AArch64Subtarget::initializeProperties(bool HasMinSize) {
     break;
   }
 
-  if (CLOpts.min_jump_table_entries || !HasMinSize)
-    MinimumJumpTableEntries = CLOpts.min_jump_table_entries.value_or(10);
-  if (CLOpts.sve_vscale_for_tuning)
-    VScaleForTuning = *CLOpts.sve_vscale_for_tuning;
+  if (!HasMinSize)
+    MinimumJumpTableEntries = 10;
 }
 
 AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
@@ -293,18 +278,15 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
                                    unsigned MinSVEVectorSizeInBitsOverride,
                                    unsigned MaxSVEVectorSizeInBitsOverride,
                                    bool IsStreaming, bool IsStreamingCompatible,
-                                   bool HasMinSize,
-                                   bool EnableSRLTSubregToRegMitigation)
+                                   bool HasMinSize)
     : AArch64GenSubtargetInfo(TT, CPU, TuneCPU, FS),
       CLOpts(static_cast<const AArch64TargetMachine &>(TM).getCLOpts()),
       ReserveXRegister(AArch64::GPR64commonRegClass.getNumRegs()),
-      ReserveXRegisterForRA(AArch64::GPR64commonRegClass.getNumRegs()),
       CustomCallSavedXRegs(AArch64::GPR64commonRegClass.getNumRegs()),
       IsLittle(LittleEndian), IsStreaming(IsStreaming),
       IsStreamingCompatible(IsStreamingCompatible),
       MinSVEVectorSizeInBits(MinSVEVectorSizeInBitsOverride),
       MaxSVEVectorSizeInBits(MaxSVEVectorSizeInBitsOverride),
-      EnableSRLTSubregToRegMitigation(EnableSRLTSubregToRegMitigation),
       // To benefit from SME2's strided-register multi-vector load/store
       // instructions we'll need to enable subreg liveness. Our longer
       // term aim is to make this the default, regardless of streaming
@@ -312,26 +294,13 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
       //  https://github.com/llvm/llvm-project/pull/174188
       // and:
       //  https://github.com/llvm/llvm-project/pull/168353
-      EnableSubregLiveness(IsStreaming ||
-                           CLOpts.enable_subreg_liveness_tracking),
+      EnableSubregLiveness(IsStreaming),
       TargetTriple(TT),
       InstrInfo(initializeSubtargetDependencies(FS, CPU, TuneCPU, HasMinSize)),
       TLInfo(TM, *this) {
   if (AArch64::isX18ReservedByDefault(TT))
     ReserveXRegister.set(18);
 
-  auto TRI = getRegisterInfo();
-  StringSet<> ReservedRegNames(llvm::from_range, ReservedRegsForRA);
-  for (unsigned i = 0; i < 29; ++i) {
-    if (ReservedRegNames.count(TRI->getName(AArch64::X0 + i)))
-      ReserveXRegisterForRA.set(i);
-  }
-  // X30 is named LR, so we can't use TRI->getName to check X30.
-  if (ReservedRegNames.count("X30") || ReservedRegNames.count("LR"))
-    ReserveXRegisterForRA.set(30);
-  // X29 is named FP, so we can't use TRI->getName to check X29.
-  if (ReservedRegNames.count("X29") || ReservedRegNames.count("FP"))
-    ReserveXRegisterForRA.set(29);
 }
 
 /// Find the target operand flags that describe how a global value should be
@@ -387,7 +356,7 @@ unsigned AArch64Subtarget::classifyGlobalFunctionReference(
 
   // NonLazyBind goes via GOT unless we know it's available locally.
   auto *F = dyn_cast<Function>(GV);
-  if ((!isTargetMachO() || CLOpts.macho_enable_nonlazybind) && F &&
+  if (!isTargetMachO() && F &&
       F->hasFnAttribute(Attribute::NonLazyBind) && !TM.shouldAssumeDSOLocal(GV))
     return AArch64II::MO_GOT;
 
@@ -464,29 +433,9 @@ void AArch64Subtarget::adjustSchedDependency(
       SchedModel->computeOperandLatency(DefMI, DefOpIdx, UseMI, UseOpIdx));
 }
 
-bool AArch64Subtarget::enableEarlyIfConversion() const {
-  return CLOpts.early_ifcvt;
-}
-
-bool AArch64Subtarget::supportsAddressTopByteIgnored() const {
-  if (!CLOpts.use_tbi)
-    return false;
-
-  if (TargetTriple.isDriverKit())
-    return true;
-  if (TargetTriple.isiOS()) {
-    return TargetTriple.getiOSVersion() >= VersionTuple(8);
-  }
-
-  return false;
-}
-
-bool AArch64Subtarget::useAA() const { return CLOpts.use_aa; }
-
 bool AArch64Subtarget::useScalarIncVL() const {
-  // If SVE2 or SME is present (we are not SVE-1 only) and
-  // -sve-use-scalar-inc-vl is not otherwise set, enable it by default.
-  return valueOr(CLOpts.sve_use_scalar_inc_vl, hasSVE2() || hasSME());
+  // If SVE2 or SME is present (we are not SVE-1 only), enable it.
+  return hasSVE2() || hasSME();
 }
 
 // If return address signing is enabled, tail calls are emitted as follows:
@@ -511,8 +460,7 @@ AArch64PAuth::AuthCheckMethod AArch64Subtarget::getAuthenticatedLRCheckMethod(
     return AArch64PAuth::AuthCheckMethod::HighBitsNoTBI;
   // At now, use None by default because checks may introduce an unexpected
   // performance regression or incompatibility with execute-only mappings.
-  return CLOpts.authenticated_lr_check_method.value_or(
-      AArch64PAuth::AuthCheckMethod::None);
+  return AArch64PAuth::AuthCheckMethod::None;
 }
 
 std::optional<uint16_t>
