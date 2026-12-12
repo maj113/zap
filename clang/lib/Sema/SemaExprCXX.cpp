@@ -40,7 +40,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaLambda.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/Template.h"
@@ -1264,8 +1263,7 @@ Sema::CXXThisScopeRAII::CXXThisScopeRAII(Sema &S,
   QualType T = S.Context.getCanonicalTagType(Record);
   T = S.getASTContext().getQualifiedType(T, CXXThisTypeQuals);
 
-  S.CXXThisTypeOverride =
-      S.Context.getLangOpts().HLSL ? T : S.Context.getPointerType(T);
+  S.CXXThisTypeOverride = S.Context.getPointerType(T);
 
   this->Enabled = true;
 }
@@ -1679,15 +1677,7 @@ Sema::BuildCXXTypeConstructExpr(TypeSourceInfo *TInfo,
     // CXXTemporaryObjectExpr. It's also weird that the functional cast
     // is sometimes handled by initialization and sometimes not.
     QualType ResultType = Result.get()->getType();
-    // In HLSL, vector/matrix constructors have their arguments wrapped into an
-    // InitListExpr during initialization sequencing. Mark the resulting
-    // CXXFunctionalCastExpr as list-initialization so that during template
-    // re-instantiation, TreeTransform correctly passes the InitListExpr back
-    // through BuildCXXTypeConstructExpr with ListInitialization=true as opposed
-    // to false.
-    bool IsListInit = ListInitialization ||
-                      (getLangOpts().HLSL && isa<InitListExpr>(Result.get()));
-    SourceRange Locs = IsListInit
+    SourceRange Locs = ListInitialization
                            ? SourceRange()
                            : SourceRange(LParenOrBraceLoc, RParenOrBraceLoc);
     Result = CXXFunctionalCastExpr::Create(
@@ -4977,18 +4967,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
                .get();
     break;
 
-  case ICK_HLSL_Array_RValue:
-    if (ToType->isArrayParameterType()) {
-      FromType = Context.getArrayParameterType(FromType);
-    } else if (FromType->isArrayParameterType()) {
-      const ArrayParameterType *APT = cast<ArrayParameterType>(FromType);
-      FromType = APT->getConstantArrayType(Context);
-    }
-    From = ImpCastExprToType(From, FromType, CK_HLSLArrayRValue, VK_PRValue,
-                             /*BasePath=*/nullptr, CCK)
-               .get();
-    break;
-
   case ICK_Function_To_Pointer:
     FromType = Context.getPointerType(FromType);
     From = ImpCastExprToType(From, FromType, CK_FunctionToPointerDecay,
@@ -5252,11 +5230,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
       ElTy = FromType->castAs<VectorType>()->getElementType();
     else if (FromType->isConstantMatrixType())
       ElTy = FromType->castAs<ConstantMatrixType>()->getElementType();
-    if (getLangOpts().HLSL) {
-      if (FromType->isVectorType() || ToType->isVectorType() ||
-          FromType->isConstantMatrixType() || ToType->isConstantMatrixType())
-        StepTy = adjustVectorOrConstantMatrixType(Context, FromType, ToType);
-    }
 
     From = ImpCastExprToType(From, StepTy, ScalarTypeToBooleanCastKind(ElTy),
                              VK_PRValue,
@@ -5391,12 +5364,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
                              From->getValueKind()).get();
     break;
 
-  case ICK_HLSL_Packed_Type_Conversion: {
-    From = ImpCastExprToType(From, ToType, CK_IntegralCast,
-                             From->getValueKind(), nullptr, CCK)
-               .get();
-    break;
-  }
   case ICK_Lvalue_To_Rvalue:
   case ICK_Array_To_Pointer:
   case ICK_Function_To_Pointer:
@@ -5405,72 +5372,7 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
   case ICK_Num_Conversion_Kinds:
   case ICK_C_Only_Conversion:
   case ICK_Incompatible_Pointer_Conversion:
-  case ICK_HLSL_Array_RValue:
-  case ICK_HLSL_Vector_Truncation:
-  case ICK_HLSL_Matrix_Truncation:
-  case ICK_HLSL_Vector_Splat:
-  case ICK_HLSL_Matrix_Splat:
     llvm_unreachable("Improper second standard conversion");
-  }
-
-  if (SCS.Dimension != ICK_Identity) {
-    // If SCS.Element is not ICK_Identity the To and From types must be HLSL
-    // vectors or matrices.
-    assert(
-        (ToType->isVectorType() || ToType->isConstantMatrixType() ||
-         ToType->isBuiltinType()) &&
-        "Dimension conversion output must be vector, matrix, or scalar type.");
-    switch (SCS.Dimension) {
-    case ICK_HLSL_Vector_Splat: {
-      // Vector splat from any arithmetic type to a vector.
-      Expr *Elem = prepareVectorSplat(ToType, From).get();
-      From = ImpCastExprToType(Elem, ToType, CK_VectorSplat, VK_PRValue,
-                               /*BasePath=*/nullptr, CCK)
-                 .get();
-      break;
-    }
-    case ICK_HLSL_Matrix_Splat: {
-      // Matrix splat from any arithmetic type to a matrix.
-      Expr *Elem = prepareMatrixSplat(ToType, From).get();
-      From =
-          ImpCastExprToType(Elem, ToType, CK_HLSLAggregateSplatCast, VK_PRValue,
-                            /*BasePath=*/nullptr, CCK)
-              .get();
-      break;
-    }
-    case ICK_HLSL_Vector_Truncation: {
-      // Note: HLSL built-in vectors are ExtVectors. Since this truncates a
-      // vector to a smaller vector or to a scalar, this can only operate on
-      // arguments where the source type is an ExtVector and the destination
-      // type is destination type is either an ExtVectorType or a builtin scalar
-      // type.
-      auto *FromVec = From->getType()->castAs<VectorType>();
-      QualType TruncTy = FromVec->getElementType();
-      if (auto *ToVec = ToType->getAs<VectorType>())
-        TruncTy = Context.getExtVectorType(TruncTy, ToVec->getNumElements());
-      From = ImpCastExprToType(From, TruncTy, CK_HLSLVectorTruncation,
-                               From->getValueKind())
-                 .get();
-
-      break;
-    }
-    case ICK_HLSL_Matrix_Truncation: {
-      auto *FromMat = From->getType()->castAs<ConstantMatrixType>();
-      QualType TruncTy = FromMat->getElementType();
-      // Preserve any sugar (e.g. `row_major`/`column_major` HLSL TypeAttrs) on
-      // `ToType` so that downstream CodeGen can query the destination layout
-      // from the cast node itself rather than falling back to the TU default.
-      if (ToType->getAs<ConstantMatrixType>())
-        TruncTy = ToType;
-      From = ImpCastExprToType(From, TruncTy, CK_HLSLMatrixTruncation,
-                               From->getValueKind())
-                 .get();
-      break;
-    }
-    case ICK_Identity:
-    default:
-      llvm_unreachable("Improper element standard conversion");
-    }
   }
 
   switch (SCS.Third) {

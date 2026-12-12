@@ -71,18 +71,6 @@ def SharedVar : SubsetSubject<Var,
                               [{S->hasGlobalStorage() && !S->getTLSKind()}],
                               "global variables">;
 
-def HLSLInputBuiltin
-    : SubsetSubject<Var, [{S->hasGlobalStorage() &&
-                           S->getStorageClass() == StorageClass::SC_Static &&
-                           S->getType().isConstQualified()}],
-                    "static const globals">;
-
-def HLSLOutputBuiltin
-    : SubsetSubject<Var, [{S->hasGlobalStorage() &&
-                           S->getStorageClass() == StorageClass::SC_Static &&
-                           !S->getType().isConstQualified()}],
-                    "non-const static globals">;
-
 def GlobalVar : SubsetSubject<Var,
                              [{S->hasGlobalStorage()}], "global variables">;
 
@@ -104,14 +92,6 @@ def FunctionTmpl
     : SubsetSubject<Function, [{S->getTemplatedKind() ==
                                  FunctionDecl::TK_FunctionTemplate}],
                     "function templates">;
-
-def HLSLEntry
-    : SubsetSubject<Function,
-                    [{S->isExternallyVisible() && !isa<CXXMethodDecl>(S)}],
-                    "global functions">;
-def HLSLBufferObj : SubsetSubject<HLSLBuffer,
-                    [{isa<HLSLBufferDecl>(S)}],
-                    "cbuffer/tbuffer">;
 
 def ClassTmpl : SubsetSubject<CXXRecord, [{S->getDescribedClassTemplate()}],
                               "class templates">;
@@ -337,9 +317,6 @@ class ClangGCC<string name, bit allowInC = 1, int version = 1>
   bit AllowInC = allowInC;
 }
 
-// HLSL Annotation spellings
-class HLSLAnnotation<string name> : Spelling<name, "HLSLAnnotation">;
-
 class Accessor<string name, list<Spelling> spellings> {
   string Name = name;
   list<Spelling> Spellings = spellings;
@@ -380,8 +357,6 @@ def BlocksSupported : LangOpt<"Blocks">;
 def ObjCAutoRefCount : LangOpt<"ObjCAutoRefCount">;
 def ObjCNonFragileRuntime
     : LangOpt<"", "LangOpts.ObjCRuntime.allowsClassStubs()">;
-
-def HLSL : LangOpt<"HLSL">;
 
 // Language option for CMSE extensions
 def Cmse : LangOpt<"Cmse">;
@@ -734,9 +709,6 @@ class DeclOrTypeAttr : InheritableAttr;
 
 /// A attribute is either a declaration attribute or a statement attribute.
 class DeclOrStmtAttr : InheritableAttr;
-
-/// An attribute class for HLSL Annotations.
-class HLSLAnnotationAttr : InheritableAttr;
 
 /// A target-specific attribute.  This class is meant to be used as a mixin
 /// with InheritableAttr or Attr depending on the attribute's needs.
@@ -4254,26 +4226,6 @@ def LoopHint : Attr {
   let HasCustomParsing = 1;
 }
 
-/// The HLSL loop attributes
-def HLSLLoopHint: StmtAttr {
-  /// [unroll(directive)]
-  /// [loop]
-  let Spellings = [Microsoft<"unroll">, Microsoft<"loop">];
-  let Args = [UnsignedArgument<"directive", /*opt*/1>];
-  let Subjects = SubjectList<[ForStmt, WhileStmt, DoStmt],
-                              ErrorDiag, "'for', 'while', and 'do' statements">;
-  let LangOpts = [HLSL];
-}
-
-def HLSLControlFlowHint: StmtAttr {
-  /// [branch]
-  /// [flatten]
-  let Spellings = [Microsoft<"branch">, Microsoft<"flatten">];
-  let Subjects = SubjectList<[IfStmt, SwitchStmt],
-                              ErrorDiag, "'if' and 'switch' statements">;
-  let LangOpts = [HLSL];
-}
-
 def CapturedRecord : InheritableAttr {
   // This attribute has no spellings as it is only ever created implicitly.
   let Spellings = [];
@@ -4575,303 +4527,6 @@ def Error : InheritableAttr {
                    Accessor<"isWarning", [GCC<"warning">]>];
   let Args = [StringArgument<"UserDiagnostic">];
   let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
-/// HLSL Root Signature Attribute
-def RootSignature : Attr {
-  /// [RootSignature(Signature)]
-  let Spellings = [Microsoft<"RootSignature">];
-  let Args = [IdentifierArgument<"SignatureIdent">,
-              DeclArgument<HLSLRootSignature, "SignatureDecl", 0, /*fake=*/1>];
-  let Subjects = SubjectList<[Function],
-                             ErrorDiag, "'function'">;
-  let LangOpts = [HLSL];
-}
-
-def HLSLNumThreads: InheritableAttr {
-  let Spellings = [Microsoft<"numthreads">];
-  let Args = [IntArgument<"X">, IntArgument<"Y">, IntArgument<"Z">];
-  let Subjects = SubjectList<[HLSLEntry]>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLVkBinding : InheritableAttr {
-  let Spellings = [CXX11<"vk", "binding">];
-  let Subjects = SubjectList<[HLSLBufferObj, ExternalGlobalVar], ErrorDiag>;
-  let Args = [IntArgument<"Binding">, IntArgument<"Set", 1>];
-  let LangOpts = [HLSL];
-}
-
-def HLSLResourceBinding: InheritableAttr {
-  let Spellings = [HLSLAnnotation<"register">];
-  let Subjects = SubjectList<[HLSLBufferObj, ExternalGlobalVar], ErrorDiag>;
-  let LangOpts = [HLSL];
-  let Args = [StringArgument<"Slot">, StringArgument<"Space", 1>];
-  let AdditionalMembers = [{
-  public:
-      enum class RegisterType : unsigned { SRV, UAV, CBuffer, Sampler, C, I };
-
-  private:
-      RegisterType RegType;
-      std::optional<unsigned> SlotNumber;
-      unsigned SpaceNumber;
-      std::optional<unsigned> ImplicitBindingOrderID;
-      std::optional<unsigned> ImplicitCounterBindingOrderID;
-
-  public:
-      void setBinding(RegisterType RT, std::optional<unsigned> SlotNum, unsigned SpaceNum) {
-        RegType = RT;
-        SlotNumber = SlotNum;
-        SpaceNumber = SpaceNum;
-      }
-      bool hasRegisterSlot() const {
-        return SlotNumber.has_value();
-      }
-      RegisterType getRegisterType() const {
-        assert(hasRegisterSlot() && "binding does not have register slot");
-        return RegType;
-      }
-      unsigned getSlotNumber() const {
-        assert(hasRegisterSlot() && "binding does not have register slot");
-        return SlotNumber.value();
-      }
-      unsigned getSpaceNumber() const {
-        return SpaceNumber;
-      }
-      void setImplicitBindingOrderID(uint32_t Value) {
-        assert(!hasImplicitBindingOrderID() && "attribute already has implicit binding order id");
-        ImplicitBindingOrderID = Value;
-      }
-      bool hasImplicitBindingOrderID() const {
-        return ImplicitBindingOrderID.has_value();
-      }
-      uint32_t getImplicitBindingOrderID() const {
-        assert(hasImplicitBindingOrderID() && "attribute does not have implicit binding order id");
-        return ImplicitBindingOrderID.value();
-      }
-      void setImplicitCounterBindingOrderID(uint32_t Value) {
-        assert(!hasImplicitCounterBindingOrderID() && "attribute already has implicit counter binding order id");
-        ImplicitCounterBindingOrderID = Value;
-      }
-      bool hasImplicitCounterBindingOrderID() const {
-        return ImplicitCounterBindingOrderID.has_value();
-      }
-      uint32_t getImplicitCounterBindingOrderID() const {
-        assert(hasImplicitCounterBindingOrderID() && "attribute does not have implicit counter binding order id");
-        return ImplicitCounterBindingOrderID.value();
-      }
-  }];
-}
-
-def HLSLAssociatedResourceDecl : InheritableAttr {
-  let Spellings = [];
-  let Args = [DeclArgument<Var, "ResDecl">];
-  let Subjects = SubjectList<[ExternalGlobalVar], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLUnparsedSemantic : HLSLAnnotationAttr {
-  let Spellings = [];
-  let Args = [DefaultIntArgument<"Index", 0>,
-              DefaultBoolArgument<"ExplicitIndex", 0>];
-  let Subjects = SubjectList<[ParmVar, Field, Function]>;
-  let LangOpts = [HLSL];
-}
-
-class HLSLSemanticBaseAttr : HLSLAnnotationAttr {
-  int SemanticIndex = 0;
-
-  let Spellings = [];
-  let Subjects = SubjectList<[ParmVar, Field, Function]>;
-  let LangOpts = [HLSL];
-
-  let Args = [StringArgument<"SemanticName">, IntArgument<"SemanticIndex">];
-}
-
-def HLSLParsedSemantic : HLSLSemanticBaseAttr {
-  let Spellings = [];
-  let Subjects = SubjectList<[ParmVar, Field, Function]>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLAppliedSemantic : HLSLSemanticBaseAttr {
-  let Spellings = [];
-  let Subjects = SubjectList<[ParmVar, Field, Function]>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLPackOffset: HLSLAnnotationAttr {
-  let Spellings = [HLSLAnnotation<"packoffset">];
-  let LangOpts = [HLSL];
-  let Args = [IntArgument<"Subcomponent">, IntArgument<"Component">];
-  let AdditionalMembers = [{
-  unsigned getOffsetInBytes() {
-    return subcomponent * 16 + component * 4;
-  }
-  }];
-}
-
-def HLSLShader : InheritableAttr {
-  let Spellings = [Microsoft<"shader">];
-  let Subjects = SubjectList<[HLSLEntry]>;
-  let LangOpts = [HLSL];
-  let Args = [
-    EnumArgument<"Type", "llvm::Triple::EnvironmentType", /*is_string=*/true,
-                 ["pixel", "vertex", "geometry", "hull", "domain", "compute",
-                  "raygeneration", "intersection", "anyhit", "closesthit",
-                  "miss", "callable", "mesh", "amplification"],
-                 ["Pixel", "Vertex", "Geometry", "Hull", "Domain", "Compute",
-                  "RayGeneration", "Intersection", "AnyHit", "ClosestHit",
-                  "Miss", "Callable", "Mesh", "Amplification"],
-                  /*opt=*/0, /*fake=*/0, /*isExternalType=*/1, /*isCovered=*/0>
-  ];
-  let AdditionalMembers =
-[{
-  static bool isValidShaderType(llvm::Triple::EnvironmentType ShaderType) {
-    return ShaderType >= llvm::Triple::Pixel && ShaderType <= llvm::Triple::Amplification;
-  }
-}];
-}
-
-def HLSLResourceClass : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "resource_class">];
-  let LangOpts = [HLSL];
-  let Args = [EnumArgument<
-      "ResourceClass", "llvm::hlsl::ResourceClass",
-      /*is_string=*/true, ["SRV", "UAV", "CBuffer", "Sampler"],
-      ["SRV", "UAV", "CBuffer", "Sampler"],
-      /*opt=*/0, /*fake=*/0, /*isExternalType=*/1>];
-}
-
-def HLSLResourceDimension : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "dimension">];
-  let LangOpts = [HLSL];
-  let Args = [EnumArgument<
-      "Dimension", "llvm::hlsl::ResourceDimension",
-      /*is_string=*/true, ["Unknown", "1D", "2D", "3D", "Cube"],
-      ["Unknown", "Dim1D", "Dim2D", "Dim3D", "Cube"],
-      /*opt=*/0, /*fake=*/0, /*isExternalType=*/1>];
-}
-
-def HLSLContainedType : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "contained_type">];
-  let LangOpts = [HLSL];
-  let Args = [TypeArgument<"Type", /*opt=*/0>];
-}
-
-def HLSLRawBuffer : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "raw_buffer">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLIsArray : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "is_array">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLIsMultiSampled : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "is_ms">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLIsROV : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "is_rov">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLIsCounter : TypeAttr {
-  let Spellings = [CXX11<"hlsl", "is_counter">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLGroupSharedAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"groupshared">];
-  let Subjects = SubjectList<[Var]>;
-}
-
-def HLSLInterpolationModifiersArgument : UnsignedArgument<"Modifiers"> {
-  let Fake = 1;
-}
-
-def HLSLInterpolationModifier : InheritableAttr {
-  let Spellings = [CustomKeyword<"nointerpolation">, CustomKeyword<"linear">,
-                   CustomKeyword<"centroid">, CustomKeyword<"noperspective">,
-                   CustomKeyword<"sample">, CustomKeyword<"center">];
-  let Args = [HLSLInterpolationModifiersArgument];
-  let Subjects = SubjectList<[ParmVar, Field, Function], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLParamModifier : ParameterABIAttr {
-  let Spellings = [CustomKeyword<"in">, CustomKeyword<"inout">, CustomKeyword<"out">];
-  let Accessors = [Accessor<"isIn", [CustomKeyword<"in">]>,
-                   Accessor<"isInOut", [CustomKeyword<"inout">]>,
-                   Accessor<"isOut", [CustomKeyword<"out">]>,
-                   Accessor<"isAnyOut", [CustomKeyword<"out">, CustomKeyword<"inout">]>,
-                   Accessor<"isAnyIn", [CustomKeyword<"in">, CustomKeyword<"inout">]>];
-  let Args = [DefaultBoolArgument<"MergedSpelling", /*default*/0, /*fake*/1>];
-}
-
-def HLSLWaveSize: InheritableAttr {
-  let Spellings = [Microsoft<"WaveSize">];
-  let Args = [IntArgument<"Min">, DefaultIntArgument<"Max", 0>, DefaultIntArgument<"Preferred", 0>];
-  let Subjects = SubjectList<[HLSLEntry]>;
-  let LangOpts = [HLSL];
-  let AdditionalMembers = [{
-    private:
-      int SpelledArgsCount = 0;
-
-    public:
-      void setSpelledArgsCount(int C) { SpelledArgsCount = C; }
-      int getSpelledArgsCount() const { return SpelledArgsCount; }
-  }];
-}
-
-def HLSLVkExtBuiltinInput : InheritableAttr {
-  let Spellings = [CXX11<"vk", "ext_builtin_input">];
-  let Args = [UnsignedArgument<"BuiltIn">];
-  let Subjects = SubjectList<[HLSLInputBuiltin], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLVkExtBuiltinOutput : InheritableAttr {
-  let Spellings = [CXX11<"vk", "ext_builtin_output">];
-  let Args = [UnsignedArgument<"BuiltIn">];
-  let Subjects = SubjectList<[HLSLOutputBuiltin], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLVkPushConstant : InheritableAttr {
-  let Spellings = [CXX11<"vk", "push_constant">];
-  let Args = [];
-  let Subjects = SubjectList<[GlobalVar], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLVkConstantId : InheritableAttr {
-  let Spellings = [CXX11<"vk", "constant_id">];
-  let Args = [IntArgument<"Id">];
-  let Subjects = SubjectList<[ExternalGlobalVar]>;
-  let LangOpts = [HLSL];
-}
-
-def HLSLVkLocation : HLSLAnnotationAttr {
-  let Spellings = [CXX11<"vk", "location">];
-  let Args = [IntArgument<"Location">];
-  let Subjects = SubjectList<[ParmVar, Field, Function], ErrorDiag>;
-  let LangOpts = [HLSL];
-}
-
-// `row_major` / `column_major` are HLSL keywords that select the in-memory
-// layout of a matrix-typed declaration.
-def HLSLRowMajor : TypeAttr {
-  let Spellings = [CustomKeyword<"row_major">];
-  let LangOpts = [HLSL];
-}
-
-def HLSLColumnMajor : TypeAttr {
-  let Spellings = [CustomKeyword<"column_major">];
-  let LangOpts = [HLSL];
 }
 
 def RandomizeLayout : InheritableAttr {

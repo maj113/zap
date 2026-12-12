@@ -17,7 +17,6 @@ add_tablegen(clang-tblgen CLANG
   ClangOpcodesEmitter.cpp
   ClangOpenCLBuiltinEmitter.cpp
   ClangTypeNodesEmitter.cpp
-  HLSLEmitter.cpp
   MveEmitter.cpp
   NeonEmitter.cpp
   SveEmitter.cpp

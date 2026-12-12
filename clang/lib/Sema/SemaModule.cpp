@@ -872,25 +872,23 @@ Decl *Sema::ActOnStartExportDecl(Scope *S, SourceLocation ExportLoc,
   //   An export-declaration shall appear only [...] in the purview of a module
   //   interface unit. An export-declaration shall not appear directly or
   //   indirectly within [...] a private-module-fragment.
-  if (!getLangOpts().HLSL) {
-    if (!isCurrentModulePurview()) {
-      Diag(ExportLoc, diag::err_export_not_in_module_interface) << 0;
-      D->setInvalidDecl();
-      return D;
-    } else if (currentModuleIsImplementation()) {
-      Diag(ExportLoc, diag::err_export_not_in_module_interface) << 1;
-      Diag(ModuleScopes.back().BeginLoc,
-          diag::note_not_module_interface_add_export)
-          << FixItHint::CreateInsertion(ModuleScopes.back().BeginLoc, "export ");
-      D->setInvalidDecl();
-      return D;
-    } else if (ModuleScopes.back().Module->Kind ==
-              Module::PrivateModuleFragment) {
-      Diag(ExportLoc, diag::err_export_in_private_module_fragment);
-      Diag(ModuleScopes.back().BeginLoc, diag::note_private_module_fragment);
-      D->setInvalidDecl();
-      return D;
-    }
+  if (!isCurrentModulePurview()) {
+    Diag(ExportLoc, diag::err_export_not_in_module_interface) << 0;
+    D->setInvalidDecl();
+    return D;
+  } else if (currentModuleIsImplementation()) {
+    Diag(ExportLoc, diag::err_export_not_in_module_interface) << 1;
+    Diag(ModuleScopes.back().BeginLoc,
+         diag::note_not_module_interface_add_export)
+        << FixItHint::CreateInsertion(ModuleScopes.back().BeginLoc, "export ");
+    D->setInvalidDecl();
+    return D;
+  } else if (ModuleScopes.back().Module->Kind ==
+             Module::PrivateModuleFragment) {
+    Diag(ExportLoc, diag::err_export_in_private_module_fragment);
+    Diag(ModuleScopes.back().BeginLoc, diag::note_private_module_fragment);
+    D->setInvalidDecl();
+    return D;
   }
 
   for (const DeclContext *DC = CurContext; DC; DC = DC->getLexicalParent()) {
@@ -910,7 +908,7 @@ Decl *Sema::ActOnStartExportDecl(Scope *S, SourceLocation ExportLoc,
       //
       // Defer exporting the namespace until after we leave it, in order to
       // avoid marking all subsequent declarations in the namespace as exported.
-      if (!getLangOpts().HLSL && !DeferredExportedNamespaces.insert(ND).second)
+      if (!DeferredExportedNamespaces.insert(ND).second)
         break;
     }
   }
@@ -925,8 +923,7 @@ Decl *Sema::ActOnStartExportDecl(Scope *S, SourceLocation ExportLoc,
     return D;
   }
 
-  if (!getLangOpts().HLSL)
-    D->setModuleOwnershipKind(Decl::ModuleOwnershipKind::VisibleWhenImported);
+  D->setModuleOwnershipKind(Decl::ModuleOwnershipKind::VisibleWhenImported);
 
   return D;
 }
@@ -944,29 +941,6 @@ static bool checkExportedDeclContext(Sema &S, DeclContext *DC,
 
 /// Check that it's valid to export \p D.
 static bool checkExportedDecl(Sema &S, Decl *D, SourceLocation BlockStart) {
-
-  // HLSL: export declaration is valid only on functions
-  if (S.getLangOpts().HLSL) {
-    // Export-within-export was already diagnosed in ActOnStartExportDecl
-    if (!isa<FunctionDecl, ExportDecl, ExplicitInstantiationDecl>(D)) {
-      S.Diag(D->getBeginLoc(), diag::err_hlsl_export_not_on_function);
-      D->setInvalidDecl();
-      return false;
-    }
-
-    if (isa<FunctionDecl>(D)) {
-      FunctionDecl *FD = cast<FunctionDecl>(D);
-      for (const ParmVarDecl *PVD : FD->parameters()) {
-        if (PVD->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
-          S.Diag(D->getBeginLoc(), diag::err_hlsl_attr_incompatible)
-              << "'export'" << "'groupshared' parameter";
-          D->setInvalidDecl();
-          return false;
-        }
-      }
-    }
-  }
-
   //  C++20 [module.interface]p3:
   //   [...] it shall not declare a name with internal linkage.
   bool HasName = false;

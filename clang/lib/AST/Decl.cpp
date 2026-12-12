@@ -1767,7 +1767,7 @@ void NamedDecl::printNestedNameSpecifier(raw_ostream &OS,
       }
     }
 
-    // Suppress transparent contexts like export or HLSLBufferDecl context
+    // Suppress transparent contexts like export
     if (Ctx->isTransparentContext())
       continue;
 
@@ -3440,7 +3440,6 @@ bool FunctionDecl::isImmediateFunction() const {
 
 bool FunctionDecl::isMain() const {
   return isNamed(this, "main") && !getLangOpts().Freestanding &&
-         !getLangOpts().HLSL &&
          (getDeclContext()->getRedeclContext()->isTranslationUnit() ||
           isExternC());
 }
@@ -6008,122 +6007,6 @@ EmptyDecl *EmptyDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation L) {
 
 EmptyDecl *EmptyDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
   return new (C, ID) EmptyDecl(nullptr, SourceLocation());
-}
-
-HLSLBufferDecl::HLSLBufferDecl(DeclContext *DC, bool CBuffer,
-                               SourceLocation KwLoc, IdentifierInfo *ID,
-                               SourceLocation IDLoc, SourceLocation LBrace)
-    : NamedDecl(Decl::Kind::HLSLBuffer, DC, IDLoc, DeclarationName(ID)),
-      DeclContext(Decl::Kind::HLSLBuffer), LBraceLoc(LBrace), KwLoc(KwLoc),
-      IsCBuffer(CBuffer), HasValidPackoffset(false), LayoutStruct(nullptr) {}
-
-HLSLBufferDecl *HLSLBufferDecl::Create(ASTContext &C,
-                                       DeclContext *LexicalParent, bool CBuffer,
-                                       SourceLocation KwLoc, IdentifierInfo *ID,
-                                       SourceLocation IDLoc,
-                                       SourceLocation LBrace) {
-  // For hlsl like this
-  // cbuffer A {
-  //     cbuffer B {
-  //     }
-  // }
-  // compiler should treat it as
-  // cbuffer A {
-  // }
-  // cbuffer B {
-  // }
-  // FIXME: support nested buffers if required for back-compat.
-  DeclContext *DC = LexicalParent;
-  HLSLBufferDecl *Result =
-      new (C, DC) HLSLBufferDecl(DC, CBuffer, KwLoc, ID, IDLoc, LBrace);
-  return Result;
-}
-
-HLSLBufferDecl *
-HLSLBufferDecl::CreateDefaultCBuffer(ASTContext &C, DeclContext *LexicalParent,
-                                     ArrayRef<Decl *> DefaultCBufferDecls) {
-  DeclContext *DC = LexicalParent;
-  IdentifierInfo *II = &C.Idents.get("$Globals", tok::TokenKind::identifier);
-  HLSLBufferDecl *Result = new (C, DC) HLSLBufferDecl(
-      DC, true, SourceLocation(), II, SourceLocation(), SourceLocation());
-  Result->setImplicit(true);
-  Result->setDefaultBufferDecls(DefaultCBufferDecls);
-  return Result;
-}
-
-HLSLBufferDecl *HLSLBufferDecl::CreateDeserialized(ASTContext &C,
-                                                   GlobalDeclID ID) {
-  return new (C, ID) HLSLBufferDecl(nullptr, false, SourceLocation(), nullptr,
-                                    SourceLocation(), SourceLocation());
-}
-
-void HLSLBufferDecl::addLayoutStruct(CXXRecordDecl *LS) {
-  assert(LayoutStruct == nullptr && "layout struct has already been set");
-  LayoutStruct = LS;
-  addDecl(LS);
-}
-
-void HLSLBufferDecl::setDefaultBufferDecls(ArrayRef<Decl *> Decls) {
-  assert(!Decls.empty());
-  assert(DefaultBufferDecls.empty() && "default decls are already set");
-  assert(isImplicit() &&
-         "default decls can only be added to the implicit/default constant "
-         "buffer $Globals");
-
-  // allocate array for default decls with ASTContext allocator
-  Decl **DeclsArray = new (getASTContext()) Decl *[Decls.size()];
-  llvm::copy(Decls, DeclsArray);
-  DefaultBufferDecls = ArrayRef<Decl *>(DeclsArray, Decls.size());
-}
-
-HLSLBufferDecl::buffer_decl_iterator
-HLSLBufferDecl::buffer_decls_begin() const {
-  return buffer_decl_iterator(llvm::iterator_range(DefaultBufferDecls.begin(),
-                                                   DefaultBufferDecls.end()),
-                              decl_range(decls_begin(), decls_end()));
-}
-
-HLSLBufferDecl::buffer_decl_iterator HLSLBufferDecl::buffer_decls_end() const {
-  return buffer_decl_iterator(
-      llvm::iterator_range(DefaultBufferDecls.end(), DefaultBufferDecls.end()),
-      decl_range(decls_end(), decls_end()));
-}
-
-bool HLSLBufferDecl::buffer_decls_empty() {
-  return DefaultBufferDecls.empty() && decls_empty();
-}
-
-//===----------------------------------------------------------------------===//
-// HLSLRootSignatureDecl Implementation
-//===----------------------------------------------------------------------===//
-
-HLSLRootSignatureDecl::HLSLRootSignatureDecl(
-    DeclContext *DC, SourceLocation Loc, IdentifierInfo *ID,
-    llvm::dxbc::RootSignatureVersion Version, unsigned NumElems)
-    : NamedDecl(Decl::Kind::HLSLRootSignature, DC, Loc, DeclarationName(ID)),
-      Version(Version), NumElems(NumElems) {}
-
-HLSLRootSignatureDecl *HLSLRootSignatureDecl::Create(
-    ASTContext &C, DeclContext *DC, SourceLocation Loc, IdentifierInfo *ID,
-    llvm::dxbc::RootSignatureVersion Version,
-    ArrayRef<llvm::hlsl::rootsig::RootElement> RootElements) {
-  HLSLRootSignatureDecl *RSDecl =
-      new (C, DC,
-           additionalSizeToAlloc<llvm::hlsl::rootsig::RootElement>(
-               RootElements.size()))
-          HLSLRootSignatureDecl(DC, Loc, ID, Version, RootElements.size());
-  auto *StoredElems = RSDecl->getElems();
-  llvm::uninitialized_copy(RootElements, StoredElems);
-  return RSDecl;
-}
-
-HLSLRootSignatureDecl *
-HLSLRootSignatureDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
-  HLSLRootSignatureDecl *Result = new (C, ID)
-      HLSLRootSignatureDecl(nullptr, SourceLocation(), nullptr,
-                            /*Version*/ llvm::dxbc::RootSignatureVersion::V1_1,
-                            /*NumElems=*/0);
-  return Result;
 }
 
 //===----------------------------------------------------------------------===//

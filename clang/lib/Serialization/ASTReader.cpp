@@ -7815,15 +7815,6 @@ void TypeLocReader::VisitOverflowBehaviorTypeLoc(OverflowBehaviorTypeLoc TL) {
   TL.setAttrLoc(readSourceLocation());
 }
 
-void TypeLocReader::VisitHLSLAttributedResourceTypeLoc(
-    HLSLAttributedResourceTypeLoc TL) {
-  // Nothing to do.
-}
-
-void TypeLocReader::VisitHLSLInlineSpirvTypeLoc(HLSLInlineSpirvTypeLoc TL) {
-  // Nothing to do.
-}
-
 void TypeLocReader::VisitTemplateTypeParmTypeLoc(TemplateTypeParmTypeLoc TL) {
   TL.setNameLoc(readSourceLocation());
 }
@@ -8250,16 +8241,6 @@ QualType ASTReader::GetType(TypeID ID) {
     T = Context.SingletonId;                                                   \
     break;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case PREDEF_TYPE_##Id##_ID:                                                  \
-    T = Context.SingletonId;                                                   \
-    break;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case PREDEF_TYPE_##Id##_ID:                                                  \
-    T = Context.SingletonId;                                                   \
-    break;
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   case PREDEF_TYPE_##Id##_ID:                                                  \
     T = Context.SingletonId;                                                   \
@@ -10320,15 +10301,6 @@ DeclarationNameInfo ASTRecordReader::readDeclarationNameInfo() {
 
 TypeCoupledDeclRefInfo ASTRecordReader::readTypeCoupledDeclRefInfo() {
   return TypeCoupledDeclRefInfo(readDeclAs<ValueDecl>(), readBool());
-}
-
-SpirvOperand ASTRecordReader::readHLSLSpirvOperand() {
-  auto Kind = readInt();
-  auto ResultType = readQualType();
-  auto Value = readAPInt();
-  SpirvOperand Op(SpirvOperand::SpirvOperandKind(Kind), ResultType, Value);
-  assert(Op.isValid());
-  return Op;
 }
 
 void ASTRecordReader::readQualifierInfo(QualifierInfo &Info) {

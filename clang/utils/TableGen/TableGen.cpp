@@ -99,8 +99,6 @@ enum ActionType {
   GenArmCdeBuiltinSema,
   GenArmCdeBuiltinCG,
   GenArmCdeBuiltinAliases,
-  GenHLSLAliasIntrinsics,
-  GenHLSLInlineIntrinsics,
   GenClangBuiltinTraits
 };
 
@@ -280,12 +278,6 @@ cl::opt<ActionType> Action(
                    "Generate ARM CDE builtin code-generator for clang"),
         clEnumValN(GenArmCdeBuiltinAliases, "gen-arm-cde-builtin-aliases",
                    "Generate list of valid ARM CDE builtin aliases for clang"),
-        clEnumValN(GenHLSLAliasIntrinsics, "gen-hlsl-alias-intrinsics",
-                   "Generate HLSL alias intrinsic overloads for "
-                   "hlsl_alias_intrinsics.h"),
-        clEnumValN(GenHLSLInlineIntrinsics, "gen-hlsl-inline-intrinsics",
-                   "Generate HLSL inline intrinsic overloads for "
-                   "hlsl_intrinsics.h"),
         clEnumValN(GenClangBuiltinTraits, "gen-clang-builtin-traits",
                    "Generate BuiltinTraits.inc for clang")));
 
@@ -525,12 +517,6 @@ bool ClangTableGenMain(raw_ostream &OS, const RecordKeeper &Records) {
     break;
   case GenArmCdeBuiltinAliases:
     EmitCdeBuiltinAliases(Records, OS);
-    break;
-  case GenHLSLAliasIntrinsics:
-    EmitHLSLAliasIntrinsics(Records, OS);
-    break;
-  case GenHLSLInlineIntrinsics:
-    EmitHLSLInlineIntrinsics(Records, OS);
     break;
   case GenClangBuiltinTraits:
     EmitClangBuiltinTraits(Records, OS);

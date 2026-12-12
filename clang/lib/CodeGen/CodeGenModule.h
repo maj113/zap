@@ -97,7 +97,6 @@ class CGObjCRuntime;
 class CGOpenCLRuntime;
 class CGOpenMPRuntime;
 class CGCUDARuntime;
-class CGHLSLRuntime;
 class CGFunctionInfo;
 class QualTypeMapper;
 class TargetCodeGenInfo;
@@ -391,7 +390,6 @@ private:
   std::unique_ptr<CGOpenCLRuntime> OpenCLRuntime;
   std::unique_ptr<CGOpenMPRuntime> OpenMPRuntime;
   std::unique_ptr<CGCUDARuntime> CUDARuntime;
-  std::unique_ptr<CGHLSLRuntime> HLSLRuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
   std::unique_ptr<ObjCEntrypoints> ObjCData;
   llvm::MDNode *NoObjCARCExceptionsMetadata = nullptr;
@@ -647,7 +645,6 @@ private:
   void createOpenCLRuntime();
   void createOpenMPRuntime();
   void createCUDARuntime();
-  void createHLSLRuntime();
 
   bool shouldEmitFunction(GlobalDecl GD);
   bool shouldOpportunisticallyEmitVTables();
@@ -802,12 +799,6 @@ public:
   CGCUDARuntime &getCUDARuntime() {
     assert(CUDARuntime != nullptr);
     return *CUDARuntime;
-  }
-
-  /// Return a reference to the configured HLSL runtime.
-  CGHLSLRuntime &getHLSLRuntime() {
-    assert(HLSLRuntime != nullptr);
-    return *HLSLRuntime;
   }
 
   ObjCEntrypoints &getObjCEntrypoints() const {

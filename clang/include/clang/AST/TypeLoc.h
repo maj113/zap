@@ -1101,57 +1101,6 @@ public:
   QualType getInnerType() const { return getTypePtr()->getUnderlyingType(); }
 };
 
-struct HLSLAttributedResourceLocInfo {
-  SourceRange Range;
-  TypeSourceInfo *ContainedTyInfo;
-};
-
-/// Type source information for HLSL attributed resource type.
-class HLSLAttributedResourceTypeLoc
-    : public ConcreteTypeLoc<UnqualTypeLoc, HLSLAttributedResourceTypeLoc,
-                             HLSLAttributedResourceType,
-                             HLSLAttributedResourceLocInfo> {
-public:
-  TypeLoc getWrappedLoc() const { return getInnerTypeLoc(); }
-
-  TypeSourceInfo *getContainedTypeSourceInfo() const {
-    return getLocalData()->ContainedTyInfo;
-  }
-  void setContainedTypeSourceInfo(TypeSourceInfo *TSI) const {
-    getLocalData()->ContainedTyInfo = TSI;
-  }
-
-  void setSourceRange(const SourceRange &R) { getLocalData()->Range = R; }
-  SourceRange getLocalSourceRange() const { return getLocalData()->Range; }
-  void initializeLocal(ASTContext &Context, SourceLocation loc) {
-    setSourceRange(SourceRange(loc));
-    setContainedTypeSourceInfo(nullptr);
-  }
-  QualType getInnerType() const { return getTypePtr()->getWrappedType(); }
-  unsigned getLocalDataSize() const {
-    return sizeof(HLSLAttributedResourceLocInfo);
-  }
-};
-
-struct HLSLInlineSpirvTypeLocInfo {
-  SourceLocation Loc;
-}; // Nothing.
-
-class HLSLInlineSpirvTypeLoc
-    : public ConcreteTypeLoc<UnqualTypeLoc, HLSLInlineSpirvTypeLoc,
-                             HLSLInlineSpirvType, HLSLInlineSpirvTypeLocInfo> {
-public:
-  SourceLocation getSpirvTypeLoc() const { return getLocalData()->Loc; }
-  void setSpirvTypeLoc(SourceLocation loc) const { getLocalData()->Loc = loc; }
-
-  SourceRange getLocalSourceRange() const {
-    return SourceRange(getSpirvTypeLoc(), getSpirvTypeLoc());
-  }
-  void initializeLocal(ASTContext &Context, SourceLocation loc) {
-    setSpirvTypeLoc(loc);
-  }
-};
-
 struct ObjCObjectTypeLocInfo {
   SourceLocation TypeArgsLAngleLoc;
   SourceLocation TypeArgsRAngleLoc;
@@ -2771,8 +2720,6 @@ inline T TypeLoc::getAsAdjusted() const {
     else if (auto ATL = Cur.getAs<AttributedTypeLoc>())
       Cur = ATL.getModifiedLoc();
     else if (auto ATL = Cur.getAs<BTFTagAttributedTypeLoc>())
-      Cur = ATL.getWrappedLoc();
-    else if (auto ATL = Cur.getAs<HLSLAttributedResourceTypeLoc>())
       Cur = ATL.getWrappedLoc();
     else if (auto ATL = Cur.getAs<AdjustedTypeLoc>())
       Cur = ATL.getOriginalLoc();

@@ -50,13 +50,6 @@ static constexpr LangASMap FakeAddrSpaceMap = {
     {LangAS::ptr32_sptr, 10},
     {LangAS::ptr32_uptr, 11},
     {LangAS::ptr64, 12},
-    {LangAS::hlsl_groupshared, 13},
-    {LangAS::hlsl_constant, 14},
-    {LangAS::hlsl_private, 15},
-    {LangAS::hlsl_device, 16},
-    {LangAS::hlsl_input, 17},
-    {LangAS::hlsl_output, 18},
-    {LangAS::hlsl_push_constant, 19},
     {LangAS::wasm_funcref, 20},
     {LangAS::amdgpu_barrier, 21},
 };
@@ -454,17 +447,6 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
   if (Opts.AlignDouble) {
     DoubleAlign = LongLongAlign = 64;
     LongDoubleAlign = 64;
-  }
-
-  // HLSL explicitly defines the sizes and formats of some data types, and we
-  // need to conform to those regardless of what architecture you are targeting.
-  if (Opts.HLSL) {
-    BoolWidth = BoolAlign = 32;
-    LongWidth = LongAlign = 64;
-    if (!Opts.NativeHalfType) {
-      HalfFormat = &llvm::APFloat::IEEEsingle();
-      HalfWidth = HalfAlign = 32;
-    }
   }
 
   if (Opts.OpenCL) {

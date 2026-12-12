@@ -322,9 +322,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
       DependentBitIntTypes;
   mutable llvm::FoldingSet<BTFTagAttributedType> BTFTagAttributedTypes;
   mutable llvm::UniquingSet<OverflowBehaviorType> OverflowBehaviorTypes;
-  mutable llvm::ContextualFoldingSet<HLSLAttributedResourceType, ASTContext &>
-      HLSLAttributedResourceTypes;
-  llvm::FoldingSet<HLSLInlineSpirvType> HLSLInlineSpirvTypes;
 
   mutable llvm::FoldingSet<CountAttributedType> CountAttributedTypes;
 
@@ -1417,10 +1414,6 @@ public:
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   CanQualType SingletonId;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
 #include "clang/Basic/SPIRVTypes.def"
 
@@ -2080,14 +2073,6 @@ public:
   QualType
   getOverflowBehaviorType(OverflowBehaviorType::OverflowBehaviorKind Kind,
                           QualType Wrapped) const;
-
-  QualType getHLSLAttributedResourceType(
-      QualType Wrapped, QualType Contained,
-      const HLSLAttributedResourceType::Attributes &Attrs);
-
-  QualType getHLSLInlineSpirvType(uint32_t Opcode, uint32_t Size,
-                                  uint32_t Alignment,
-                                  ArrayRef<SpirvOperand> Operands);
 
   QualType getSubstTemplateTypeParmType(QualType Replacement,
                                         Decl *AssociatedDecl, unsigned Index,

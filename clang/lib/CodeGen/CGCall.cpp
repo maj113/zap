@@ -3204,26 +3204,18 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       if (AI.getInReg())
         Attrs.addAttribute(llvm::Attribute::InReg);
 
-      // HLSL out and inout parameters must not be marked with ByVal or
-      // DeadOnReturn attributes because stores to these parameters by the
-      // callee are visible to the caller.
-      if (auto ParamABI = FI.getExtParameterInfo(ArgNo).getABI();
-          ParamABI != ParameterABI::HLSLOut &&
-          ParamABI != ParameterABI::HLSLInOut) {
-
-        // Depending on the ABI, this may be either a byval or a dead_on_return
-        // argument.
-        if (AI.getIndirectByVal()) {
-          Attrs.addByValAttr(getTypes().ConvertTypeForMem(ParamType));
-        } else {
-          // Add dead_on_return when the object's lifetime ends in the callee.
-          // This includes trivially-destructible objects, as well as objects
-          // whose destruction / clean-up is carried out within the callee
-          // (e.g., Obj-C ARC-managed structs, MSVC callee-destroyed objects).
-          if (!ParamType.isDestructedType() || !ParamType->isRecordType() ||
-              ParamType->castAsRecordDecl()->isParamDestroyedInCallee())
-            Attrs.addDeadOnReturnAttr(llvm::DeadOnReturnInfo());
-        }
+      // Depending on the ABI, this may be either a byval or a dead_on_return
+      // argument.
+      if (AI.getIndirectByVal()) {
+        Attrs.addByValAttr(getTypes().ConvertTypeForMem(ParamType));
+      } else {
+        // Add dead_on_return when the object's lifetime ends in the callee.
+        // This includes trivially-destructible objects, as well as objects
+        // whose destruction / clean-up is carried out within the callee
+        // (e.g., Obj-C ARC-managed structs, MSVC callee-destroyed objects).
+        if (!ParamType.isDestructedType() || !ParamType->isRecordType() ||
+            ParamType->castAsRecordDecl()->isParamDestroyedInCallee())
+          Attrs.addDeadOnReturnAttr(llvm::DeadOnReturnInfo());
       }
 
       auto *Decl = ParamType->getAsRecordDecl();
@@ -3319,10 +3311,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     }
 
     switch (FI.getExtParameterInfo(ArgNo).getABI()) {
-    case ParameterABI::HLSLOut:
-    case ParameterABI::HLSLInOut:
-      Attrs.addAttribute(llvm::Attribute::NoAlias);
-      break;
     case ParameterABI::Ordinary:
       break;
 
@@ -5271,14 +5259,6 @@ void CodeGenFunction::EmitCallArg(CallArgList &args, const Expr *E,
     return emitWritebackArg(*this, args, CRE);
   }
 
-  // Add writeback for HLSLOutParamExpr.
-  // Needs to be before the assert below because HLSLOutArgExpr is an LValue
-  // and is not a reference.
-  if (const HLSLOutArgExpr *OE = dyn_cast<HLSLOutArgExpr>(E)) {
-    EmitHLSLOutArgExpr(OE, args, type);
-    return;
-  }
-
   assert(type->isReferenceType() == E->isGLValue() &&
          "reference binding to unmaterialized r-value!");
 
@@ -5330,8 +5310,6 @@ void CodeGenFunction::EmitCallArg(CallArgList &args, const Expr *E,
   if (HasAggregateEvalKind) {
     auto *ICE = dyn_cast<ImplicitCastExpr>(E);
     if (ICE && ICE->getCastKind() == CK_LValueToRValue &&
-        ICE->getSubExpr()->getType().getAddressSpace() !=
-            LangAS::hlsl_constant &&
         !type->isArrayParameterType() && !type.isNonTrivialToPrimitiveCopy()) {
       LValue L = EmitLValue(cast<CastExpr>(E)->getSubExpr());
       assert(L.isSimple());

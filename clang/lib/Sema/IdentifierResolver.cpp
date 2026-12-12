@@ -104,11 +104,6 @@ IdentifierResolver::~IdentifierResolver() {
 bool IdentifierResolver::isDeclInScope(Decl *D, DeclContext *Ctx, Scope *S,
                                        bool AllowInlineNamespace) const {
   Ctx = Ctx->getRedeclContext();
-  // The names for HLSL cbuffer/tbuffers only used by the CPU-side
-  // reflection API which supports querying bindings. It will not have name
-  // conflict with other Decls.
-  if (LangOpt.HLSL && isa<HLSLBufferDecl>(D))
-    return false;
   if (Ctx->getEnclosingNonExpansionStatementContext()
           ->getRedeclContext()
           ->isFunctionOrMethod() ||

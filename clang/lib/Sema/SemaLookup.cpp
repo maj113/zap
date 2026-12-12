@@ -525,9 +525,7 @@ void LookupResult::resolveKind() {
     D = cast<NamedDecl>(D->getCanonicalDecl());
 
     // Ignore an invalid declaration unless it's the only one left.
-    // Also ignore HLSLBufferDecl which not have name conflict with other Decls.
-    if ((D->isInvalidDecl() || isa<HLSLBufferDecl>(D)) &&
-        N - RemovedDecls.count() > 1) {
+    if (D->isInvalidDecl() && N - RemovedDecls.count() > 1) {
       RemovedDecls.set(I);
       continue;
     }
@@ -930,15 +928,6 @@ bool Sema::LookupBuiltin(LookupResult &R) {
         if (getLangOpts().CPlusPlus) {
 #define BuiltinTemplate(BIName)
 #define CPlusPlusBuiltinTemplate(BIName)                                       \
-  if (II == getASTContext().get##BIName##Name()) {                             \
-    R.addDecl(getASTContext().get##BIName##Decl());                            \
-    return true;                                                               \
-  }
-#include "clang/Basic/BuiltinTemplates.inc"
-        }
-        if (getLangOpts().HLSL) {
-#define BuiltinTemplate(BIName)
-#define HLSLBuiltinTemplate(BIName)                                            \
   if (II == getASTContext().get##BIName##Name()) {                             \
     R.addDecl(getASTContext().get##BIName##Decl());                            \
     return true;                                                               \
@@ -3310,13 +3299,6 @@ addAssociatedClassesAndNamespaces(AssociatedLookup &Result, QualType Ty) {
     case Type::ArrayParameter:
       break;
 
-    case Type::HLSLAttributedResource:
-      T = cast<HLSLAttributedResourceType>(T)->getWrappedType().getTypePtr();
-      break;
-
-    // Inline SPIR-V types are treated as fundamental types.
-    case Type::HLSLInlineSpirv:
-      break;
     case Type::OverflowBehavior:
       T = cast<OverflowBehaviorType>(T)->getUnderlyingType().getTypePtr();
     }

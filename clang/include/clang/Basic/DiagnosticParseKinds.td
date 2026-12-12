@@ -977,10 +977,8 @@ def err_expected_lambda_body : Error<"expected body of lambda expression">;
 def warn_cxx98_compat_lambda : Warning<
   "lambda expressions are incompatible with C++98">,
   InGroup<CXX98Compat>, DefaultIgnore;
-def ext_lambda : ExtWarn<"lambdas are a %select{C++11|clang HLSL}0 extension">,
+def ext_lambda : ExtWarn<"lambdas are a C++11 extension">,
   InGroup<CXX11>;
-def ext_hlsl_lambda : ExtWarn<ext_lambda.Summary>,
-  InGroup<HLSLExtension>;
 def err_lambda_decl_specifier_repeated : Error<
   "%select{'mutable'|'static'|'constexpr'|'consteval'}0 cannot "
   "appear multiple times in a lambda declarator">;
@@ -1736,33 +1734,5 @@ def warn_max_tokens_total : Warning<
   InGroup<MaxTokens>, DefaultIgnore;
 
 def note_max_tokens_total_override : Note<"total token limit set here">;
-
-// HLSL Parser Diagnostics
-
-def err_expected_semantic_identifier : Error<
-  "expected HLSL Semantic identifier">;
-def err_invalid_declaration_in_hlsl_buffer
-    : Error<"invalid declaration inside %select{tbuffer|cbuffer}0">;
-def err_hlsl_separate_attr_arg_and_number : Error<"wrong argument format for hlsl attribute, use %0 instead">;
-def ext_hlsl_access_specifiers : ExtWarn<
-  "access specifiers are a clang HLSL extension">,
-  InGroup<HLSLExtension>;
-def err_hlsl_unsupported_component : Error<"invalid component '%0' used; expected 'x', 'y', 'z', or 'w'">;
-def err_hlsl_packoffset_invalid_reg : Error<"invalid resource class specifier '%0' for packoffset, expected 'c'">;
-def err_hlsl_virtual_function
-    : Error<"virtual functions are unsupported in HLSL">;
-def err_hlsl_virtual_inheritance
-    : Error<"virtual inheritance is unsupported in HLSL">;
-
-// HLSL Root Signature Parser Diagnostics
-def err_hlsl_invalid_token : Error<"invalid %select{parameter|value}0 of %1">;
-def err_hlsl_rootsig_repeat_param : Error<"specified the same parameter '%0' multiple times">;
-def err_hlsl_rootsig_missing_param : Error<"did not specify mandatory parameter '%0'">;
-def err_hlsl_number_literal_overflow : Error<
-  "%select{integer|float}0 literal is too large to be represented as a "
-  "%select{32-bit %select{signed|}1 integer|float}0 type">;
-def err_hlsl_number_literal_underflow : Error<
-  "float literal has a magnitude that is too small to be represented as a float type">;
-def err_hlsl_rootsig_non_zero_flag : Error<"flag value is neither a literal 0 nor a named value">;
 
 } // end of Parser diagnostics

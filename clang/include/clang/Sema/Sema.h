@@ -161,7 +161,6 @@ struct ResolvedAllocation;
 class SemaARM;
 class SemaCodeCompletion;
 class SemaCUDA;
-class SemaHLSL;
 class SemaObjC;
 class SemaOpenACC;
 class SemaOpenCL;
@@ -1470,11 +1469,6 @@ public:
     return *CUDAPtr;
   }
 
-  SemaHLSL &HLSL() {
-    assert(HLSLPtr);
-    return *HLSLPtr;
-  }
-
   SemaObjC &ObjC() {
     assert(ObjCPtr);
     return *ObjCPtr;
@@ -1550,7 +1544,6 @@ private:
   std::unique_ptr<SemaARM> ARMPtr;
   std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
   std::unique_ptr<SemaCUDA> CUDAPtr;
-  std::unique_ptr<SemaHLSL> HLSLPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
   std::unique_ptr<SemaOpenACC> OpenACCPtr;
   std::unique_ptr<SemaOpenCL> OpenCLPtr;
@@ -7490,9 +7483,6 @@ public:
   ExprResult CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
                                              Expr *Idx, SourceLocation RLoc);
 
-  ExprResult CreateBuiltinMatrixSingleSubscriptExpr(Expr *Base, Expr *RowIdx,
-                                                    SourceLocation RBLoc);
-
   ExprResult CreateBuiltinMatrixSubscriptExpr(Expr *Base, Expr *RowIdx,
                                               Expr *ColumnIdx,
                                               SourceLocation RBLoc);
@@ -7957,9 +7947,6 @@ public:
   QualType CheckSizelessVectorCompareOperands(ExprResult &LHS, ExprResult &RHS,
                                               SourceLocation Loc,
                                               BinaryOperatorKind Opc);
-  QualType CheckMatrixCompareOperands(ExprResult &LHS, ExprResult &RHS,
-                                      SourceLocation Loc,
-                                      BinaryOperatorKind Opc);
   QualType CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
                                       SourceLocation Loc,
                                       BinaryOperatorKind Opc);

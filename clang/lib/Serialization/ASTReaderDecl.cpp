@@ -321,7 +321,6 @@ public:
   void VisitNamedDecl(NamedDecl *ND);
   void VisitLabelDecl(LabelDecl *LD);
   void VisitNamespaceDecl(NamespaceDecl *D);
-  void VisitHLSLBufferDecl(HLSLBufferDecl *D);
   void VisitUsingDirectiveDecl(UsingDirectiveDecl *D);
   void VisitNamespaceAliasDecl(NamespaceAliasDecl *D);
   void VisitTypeDecl(TypeDecl *TD);
@@ -1895,16 +1894,6 @@ void ASTDeclReader::VisitNamespaceDecl(NamespaceDecl *D) {
     if (!Record.isModule())
       D->setAnonymousNamespace(Anon);
   }
-}
-
-void ASTDeclReader::VisitHLSLBufferDecl(HLSLBufferDecl *D) {
-  VisitNamedDecl(D);
-  LookupBlockOffsets Offsets;
-  VisitDeclContext(D, Offsets);
-  D->IsCBuffer = Record.readBool();
-  D->KwLoc = readSourceLocation();
-  D->LBraceLoc = readSourceLocation();
-  D->RBraceLoc = readSourceLocation();
 }
 
 void ASTDeclReader::VisitNamespaceAliasDecl(NamespaceAliasDecl *D) {
@@ -4361,9 +4350,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
     break;
   case DECL_OBJC_TYPE_PARAM:
     D = ObjCTypeParamDecl::CreateDeserialized(Context, ID);
-    break;
-  case DECL_HLSL_BUFFER:
-    D = HLSLBufferDecl::CreateDeserialized(Context, ID);
     break;
   case DECL_IMPLICIT_CONCEPT_SPECIALIZATION:
     D = ImplicitConceptSpecializationDecl::CreateDeserialized(Context, ID,

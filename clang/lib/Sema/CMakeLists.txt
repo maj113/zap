@@ -1,7 +1,6 @@
 set(LLVM_LINK_COMPONENTS
   Core
   Demangle
-  FrontendHLSL
   FrontendOpenMP
   MC
   Support
@@ -20,8 +19,6 @@ add_clang_library(clangSema
   DeclSpec.cpp
   DelayedDiagnostic.cpp
   HeuristicResolver.cpp
-  HLSLBuiltinTypeDeclBuilder.cpp
-  HLSLExternalSemaSource.cpp
   IdentifierResolver.cpp
   JumpDiagnostics.cpp
   MultiplexExternalSemaSource.cpp
@@ -56,7 +53,6 @@ add_clang_library(clangSema
   SemaExprObjC.cpp
   SemaFixItUtils.cpp
   SemaFunctionEffects.cpp
-  SemaHLSL.cpp
   SemaInit.cpp
   SemaLambda.cpp
   SemaLookup.cpp

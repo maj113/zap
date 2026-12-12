@@ -253,7 +253,7 @@ void ABIInfo::appendAttributeMangling(StringRef AttrStr,
 llvm::FixedVectorType *
 ABIInfo::getOptimalVectorMemoryType(llvm::FixedVectorType *T,
                                     const LangOptions &Opt) const {
-  if (T->getNumElements() == 3 && !Opt.PreserveVec3Type)
+  if (T->getNumElements() == 3)
     return llvm::FixedVectorType::get(T->getElementType(), 4);
   return T;
 }

@@ -30,7 +30,6 @@
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/Builtins.h"
-#include "clang/Basic/HLSLRuntime.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
@@ -48,7 +47,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenACC.h"
@@ -550,16 +548,6 @@ ParsedType Sema::getTypeName(const IdentifierInfo &II, SourceLocation NameLoc,
         TLB.pushTypeSpec(T).setNameLoc(NameLoc);
     }
     return CreateParsedType(T, TLB.getTypeSourceInfo(Context, T));
-  }
-
-  if (getLangOpts().HLSL) {
-    if (auto *TD = dyn_cast_or_null<TemplateDecl>(
-            getAsTemplateNameDecl(IIDecl, /*AllowFunctionTemplates=*/false,
-                                  /*AllowDependent=*/false))) {
-      QualType ShorthandTy = HLSL().ActOnTemplateShorthand(TD, NameLoc);
-      if (!ShorthandTy.isNull())
-        return ParsedType::make(ShorthandTy);
-    }
   }
 
   if (ObjCInterfaceDecl *IDecl = dyn_cast<ObjCInterfaceDecl>(IIDecl)) {
@@ -3032,17 +3020,6 @@ static bool mergeDeclAttribute(Sema &S, NamedDecl *D,
     NewAttr = S.mergeEnforceTCBLeafAttr(D, *TCBLA);
   else if (const auto *BTFA = dyn_cast<BTFDeclTagAttr>(Attr))
     NewAttr = S.mergeBTFDeclTagAttr(D, *BTFA);
-  else if (const auto *NT = dyn_cast<HLSLNumThreadsAttr>(Attr))
-    NewAttr = S.HLSL().mergeNumThreadsAttr(D, *NT, NT->getX(), NT->getY(),
-                                           NT->getZ());
-  else if (const auto *WS = dyn_cast<HLSLWaveSizeAttr>(Attr))
-    NewAttr = S.HLSL().mergeWaveSizeAttr(D, *WS, WS->getMin(), WS->getMax(),
-                                         WS->getPreferred(),
-                                         WS->getSpelledArgsCount());
-  else if (const auto *CI = dyn_cast<HLSLVkConstantIdAttr>(Attr))
-    NewAttr = S.HLSL().mergeVkConstantIdAttr(D, *CI, CI->getId());
-  else if (const auto *SA = dyn_cast<HLSLShaderAttr>(Attr))
-    NewAttr = S.HLSL().mergeShaderAttr(D, *SA, SA->getType());
   else if (isa<SuppressAttr>(Attr))
     // Do nothing. Each redeclaration should be suppressed separately.
     NewAttr = nullptr;
@@ -4302,22 +4279,6 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
         Diag(OldLocation, PrevDiag);
         return true;
       }
-    }
-
-    // HLSL check parameters for matching ABI specifications.
-    if (getLangOpts().HLSL) {
-      if (HLSL().CheckCompatibleParameterABI(New, Old))
-        return true;
-
-      // If no errors are generated when checking parameter ABIs we can check if
-      // the two declarations have the same type ignoring the ABIs and if so,
-      // the declarations can be merged. This case for merging is only valid in
-      // HLSL because there are no valid cases of merging mismatched parameter
-      // ABIs except the HLSL implicit in and explicit in.
-      if (Context.hasSameFunctionTypeIgnoringParamABI(OldQTypeForComparison,
-                                                      NewQType))
-        return MergeCompatibleFunctionDecls(New, Old, S, MergeTypeWithOld);
-      // Fall through for conflicting redeclarations and redefinitions.
     }
 
     // If the function types are compatible, merge the declarations. Ignore the
@@ -7545,8 +7506,6 @@ static bool shouldConsiderLinkage(const VarDecl *VD) {
     return true;
   if (DC->isRecord())
     return false;
-  if (DC->getDeclKind() == Decl::HLSLBuffer)
-    return false;
 
   if (isa<RequiresExprBodyDecl, CXXExpansionStmtDecl>(DC))
     return false;
@@ -8355,9 +8314,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
 
   // Handle attributes prior to checking for duplicates in MergeVarDecl
   ProcessDeclAttributes(S, NewVD, D);
-
-  if (getLangOpts().HLSL)
-    HLSL().ActOnVariableDeclarator(NewVD);
 
   if (getLangOpts().OpenACC)
     OpenACC().ActOnVariableDeclarator(NewVD);
@@ -9287,7 +9243,7 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
   }
 
   if (!NewVD->hasLocalStorage() && T->isSizelessType() &&
-      !T.isWebAssemblyReferenceType() && !T->isHLSLSpecificType()) {
+      !T.isWebAssemblyReferenceType()) {
     Diag(NewVD->getLocation(), diag::err_sizeless_nonlocal) << T;
     NewVD->setInvalidDecl();
     return;
@@ -10879,10 +10835,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     return NewFD;
   }
 
-  if (getLangOpts().OpenCL || getLangOpts().HLSL) {
-    // Neither OpenCL nor HLSL allow an address space qualifyer on a return
-    // type.
-    //
+  if (getLangOpts().OpenCL) {
     // OpenCL v1.1 s6.5: Using an address space qualifier in a function return
     // type declaration will generate a compilation error.
     LangAS AddressSpace = NewFD->getReturnType().getAddressSpace();
@@ -11193,34 +11146,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       // generate them.
       Diag(NewFD->getLocation(), diag::ext_out_of_line_declaration)
         << D.getCXXScopeSpec().getRange();
-    }
-  }
-
-  if (getLangOpts().HLSL && D.isFunctionDefinition()) {
-    // Any top level function could potentially be specified as an entry.
-    if (!NewFD->isInvalidDecl() && S->getDepth() == 0 && Name.isIdentifier())
-      HLSL().ActOnTopLevelFunction(NewFD);
-
-    if (NewFD->hasAttr<HLSLShaderAttr>())
-      HLSL().CheckEntryPoint(NewFD);
-
-    // Resources cannot be passed to functions that are not inlined.
-    if (const NoInlineAttr *NoInline = NewFD->getAttr<NoInlineAttr>()) {
-      for (const ParmVarDecl *PVD : NewFD->parameters()) {
-        QualType ParamTy = PVD->getType().getNonReferenceType();
-        QualType EltTy = Context.getBaseElementType(ParamTy);
-        // `isCompleteType` forces completion of the element type without
-        // reporting an error (diagnosed elsewhere) so the resource parameter
-        // check is valid.
-        if (!EltTy->isDependentType() &&
-            isCompleteType(PVD->getLocation(), EltTy) &&
-            ParamTy->isHLSLIntangibleType()) {
-          Diag(PVD->getLocation(),
-               diag::err_hlsl_resource_param_in_noinline_function)
-              << ParamTy;
-          Diag(NoInline->getLocation(), diag::note_attribute);
-        }
-      }
     }
   }
 
@@ -12851,11 +12776,6 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
     return;
   }
 
-  // Functions named main in hlsl are default entries, but don't have specific
-  // signatures they are required to conform to.
-  if (getLangOpts().HLSL)
-    return;
-
   QualType T = FD->getType();
   assert(T->isFunctionType() && "function decl is not of function type");
   const FunctionType* FT = T->castAs<FunctionType>();
@@ -13658,9 +13578,6 @@ bool Sema::DeduceVariableDeclarationType(VarDecl *VDecl, bool DirectInit,
   if (getLangOpts().OpenCL)
     deduceOpenCLAddressSpace(VDecl);
 
-  if (getLangOpts().HLSL)
-    HLSL().deduceAddressSpace(VDecl);
-
   // If this is a redeclaration, check that the type we just deduced matches
   // the previously declared type.
   if (VarDecl *Old = VDecl->getPreviousDecl()) {
@@ -14163,12 +14080,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
 
   this->CheckAttributesOnDeducedType(RealDecl);
 
-  // we don't initialize groupshared variables so warn and return
-  if (VDecl->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
-    Diag(VDecl->getLocation(), diag::warn_hlsl_groupshared_init);
-    return;
-  }
-
   // dllimport cannot be used on variable definitions.
   if (VDecl->hasAttr<DLLImportAttr>() && !VDecl->isStaticDataMember()) {
     Diag(VDecl->getLocation(), diag::err_attribute_dllimport_data_definition);
@@ -14281,10 +14192,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     VDecl->setInvalidDecl();
     return;
   }
-
-  if (getLangOpts().HLSL)
-    if (!HLSL().handleInitialization(VDecl, Init))
-      return;
 
   // Get the decls type and save a reference for later, since
   // CheckInitializerTypes may change it.
@@ -14732,13 +14639,6 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
       }
     }
 
-    // HLSL variable with the `vk::constant_id` attribute must be initialized.
-    if (!Var->isInvalidDecl() && Var->hasAttr<HLSLVkConstantIdAttr>()) {
-      Diag(Var->getLocation(), diag::err_specialization_const);
-      Var->setInvalidDecl();
-      return;
-    }
-
     if (!Var->isInvalidDecl() && RealDecl->hasAttr<LoaderUninitializedAttr>()) {
       if (Var->getStorageClass() == SC_Extern) {
         Diag(Var->getLocation(), diag::err_loader_uninitialized_extern_decl)
@@ -14848,11 +14748,8 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
     }
 
     // Provide a specific diagnostic for uninitialized variable definitions
-    // with incomplete array type, unless it is a global unbounded HLSL resource
-    // array.
-    if (Type->isIncompleteArrayType() &&
-        !(getLangOpts().HLSL && Var->hasGlobalStorage() &&
-          Type->isHLSLResourceRecordArray())) {
+    // with incomplete array type.
+    if (Type->isIncompleteArrayType()) {
       if (Var->isConstexpr())
         Diag(Var->getLocation(), diag::err_constexpr_var_requires_const_init)
             << Var;
@@ -14937,16 +14834,6 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
     // even implicitly, so don't synthesize an implicit initializer.
     if (getLangOpts().OpenCL &&
         Var->getType().getAddressSpace() == LangAS::opencl_local)
-      return;
-
-    // Handle HLSL uninitialized decls
-    if (getLangOpts().HLSL && HLSL().ActOnUninitializedVarDecl(Var))
-      return;
-
-    // HLSL input & push-constant variables are expected to be externally
-    // initialized, even when marked `static`.
-    if (getLangOpts().HLSL &&
-        hlsl::isInitializedByPipeline(Var->getType().getAddressSpace()))
       return;
 
     // C++03 [dcl.init]p9:
@@ -15979,20 +15866,6 @@ Decl *Sema::ActOnParamDeclarator(Scope *S, Declarator &D,
     }
   }
 
-  // Incomplete resource arrays are not allowed as function parameters in HLSL
-  if (getLangOpts().HLSL && parmDeclType->isIncompleteArrayType()) {
-    QualType EltTy = Context.getBaseElementType(parmDeclType);
-    // `isCompleteType` forces completion of the element type so the resource
-    // check is valid.
-    if (!EltTy->isDependentType() &&
-        isCompleteType(D.getIdentifierLoc(), EltTy) &&
-        parmDeclType->isHLSLResourceRecordArray()) {
-      Diag(D.getIdentifierLoc(),
-           diag::err_hlsl_incomplete_resource_array_in_function_param);
-      D.setInvalidType(true);
-    }
-  }
-
   // Temporarily put parameter variables in the translation unit, not
   // the enclosing context.  This prevents them from accidentally
   // looking like class members in C++.
@@ -16180,11 +16053,7 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
       // WebAssembly allows reference types as parameters. Funcref in particular
       // lives in a different address space.
       !(T->isFunctionPointerType() &&
-        T.getAddressSpace() == LangAS::wasm_funcref) &&
-      // HLSL allows function arguments to be qualified with an address space
-      // if the groupshared annotation is used.
-      !(getLangOpts().HLSL &&
-        T.getAddressSpace() == LangAS::hlsl_groupshared)) {
+        T.getAddressSpace() == LangAS::wasm_funcref)) {
     Diag(NameLoc, diag::err_arg_with_address_space);
     New->setInvalidDecl();
   }
@@ -18380,8 +18249,6 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
       // parsing of the struct).
       if (TUK == TagUseKind::Definition &&
           (!SkipBody || !SkipBody->ShouldSkip)) {
-        if (LangOpts.HLSL)
-          RD->addAttr(PackedAttr::CreateImplicit(Context));
         AddAlignmentAttributesForRecord(RD);
         AddMsStructLayoutForRecord(RD);
       }
@@ -19124,8 +18991,6 @@ CreateNewDecl:
     // the #pragma tokens are effectively skipped over during the
     // parsing of the struct).
     if (TUK == TagUseKind::Definition && (!SkipBody || !SkipBody->ShouldSkip)) {
-      if (LangOpts.HLSL)
-        RD->addAttr(PackedAttr::CreateImplicit(Context));
       AddAlignmentAttributesForRecord(RD);
       AddMsStructLayoutForRecord(RD);
     }
@@ -19643,11 +19508,8 @@ FieldDecl *Sema::CheckFieldDecl(DeclarationName Name, QualType T,
 
   QualType EltTy = Context.getBaseElementType(T);
   if (!EltTy->isDependentType() && !EltTy->containsErrors()) {
-    bool isIncomplete =
-        LangOpts.HLSL // HLSL allows sizeless builtin types
-            ? RequireCompleteType(Loc, EltTy, diag::err_incomplete_type)
-            : RequireCompleteSizedType(Loc, EltTy,
-                                       diag::err_field_incomplete_or_sizeless);
+    bool isIncomplete = RequireCompleteSizedType(
+        Loc, EltTy, diag::err_field_incomplete_or_sizeless);
     if (isIncomplete) {
       // Fields of incomplete type force their record to be invalid.
       Record->setInvalidDecl();
@@ -20291,12 +20153,9 @@ void Sema::ActOnFields(Scope *S, SourceLocation RecLoc, Decl *EnclosingDecl,
         // elsewhere, after synthesized ivars are known.
       }
     } else if (!FDTy->isDependentType() &&
-               (LangOpts.HLSL // HLSL allows sizeless builtin types
-                    ? RequireCompleteType(FD->getLocation(), FD->getType(),
-                                          diag::err_incomplete_type)
-                    : RequireCompleteSizedType(
-                          FD->getLocation(), FD->getType(),
-                          diag::err_field_incomplete_or_sizeless))) {
+               RequireCompleteSizedType(
+                   FD->getLocation(), FD->getType(),
+                   diag::err_field_incomplete_or_sizeless)) {
       // Incomplete type
       FD->setInvalidDecl();
       EnclosingDecl->setInvalidDecl();

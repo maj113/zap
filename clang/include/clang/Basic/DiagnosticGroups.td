@@ -1707,42 +1707,6 @@ def PedanticMacros : DiagGroup<"pedantic-macros",
 
 def BranchProtection : DiagGroup<"branch-protection">;
 
-// HLSL diagnostic groups
-def HLSL202y : DiagGroup<"hlsl-202y-extensions">;
-
-// Warnings for HLSL Clang extensions
-def HLSLExtension : DiagGroup<"hlsl-extensions", [HLSL202y]>;
-
-// Warning for mix packoffset and non-packoffset.
-def HLSLMixPackOffset : DiagGroup<"mix-packoffset">;
-
-// Warning for implicit resource bindings.
-def HLSLImplicitBinding : DiagGroup<"hlsl-implicit-binding">;
-
-// Warning for explicit resource bindings.
-def HLSLExplicitBinding : DiagGroup<"hlsl-explicit-binding">;
-
-// Warnings for DXIL validation
-def DXILValidation : DiagGroup<"dxil-validation">;
-
-// Warnings for SPIRV validation
-def SPIRVValidation : DiagGroup<"spirv-validation">;
-
-// Warning for HLSL API availability
-def HLSLAvailability : DiagGroup<"hlsl-availability">;
-
-// Warnings specifically for DXC incompatabilities.
-def HLSLDXCCompat : DiagGroup<"hlsl-dxc-compatability">;
-
-// Warnings for semantics and their signatures.
-def HLSLSemanticSignatures : DiagGroup<"hlsl-semantic-signatures">;
-
-// Warnings for legacy binding behavior
-def LegacyConstantRegisterBinding : DiagGroup<"legacy-constant-register-binding">;
-
-// Warning for HLSL Attributes on Statement.
-def HLSLAttributeStatement : DiagGroup<"attribute-statement">;
-
 // Warnings and notes related to const_var_decl_type attribute checks
 def ReadOnlyPlacementChecks : DiagGroup<"read-only-types">;
 

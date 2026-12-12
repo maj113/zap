@@ -167,11 +167,6 @@ void EmitCdeBuiltinCG(const llvm::RecordKeeper &Records, llvm::raw_ostream &OS);
 void EmitCdeBuiltinAliases(const llvm::RecordKeeper &Records,
                            llvm::raw_ostream &OS);
 
-void EmitHLSLAliasIntrinsics(const llvm::RecordKeeper &Records,
-                             llvm::raw_ostream &OS);
-void EmitHLSLInlineIntrinsics(const llvm::RecordKeeper &Records,
-                              llvm::raw_ostream &OS);
-
 void EmitClangOpenCLBuiltins(const llvm::RecordKeeper &Records,
                              llvm::raw_ostream &OS);
 void EmitClangOpenCLBuiltinHeader(const llvm::RecordKeeper &Records,

@@ -2856,62 +2856,6 @@ static void RenderOpenCLOptions(const ArgList &Args, ArgStringList &CmdArgs,
   }
 }
 
-static void RenderHLSLOptions(const Driver &D, const ArgList &Args,
-                              ArgStringList &CmdArgs, types::ID InputType) {
-  const unsigned ForwardedArguments[] = {
-      options::OPT_hlsl_all_resources_bound,
-      options::OPT_dxil_validator_version,
-      options::OPT_res_may_alias,
-      options::OPT_D,
-      options::OPT_I,
-      options::OPT_O,
-      options::OPT_emit_llvm,
-      options::OPT_emit_obj,
-      options::OPT_disable_llvm_passes,
-      options::OPT_fnative_half_type,
-      options::OPT_fnative_int16_type,
-      options::OPT_fmatrix_memory_layout_EQ,
-      options::OPT_hlsl_entrypoint,
-      options::OPT_fdx_rootsignature_define,
-      options::OPT_fdx_rootsignature_version,
-      options::OPT_fdx_semantic_signature_packing_mode_EQ,
-      options::OPT_fhlsl_spv_use_unknown_image_format,
-      options::OPT_fhlsl_spv_use_legacy_buffer_matrix_order,
-      options::OPT_fhlsl_spv_enable_maximal_reconvergence,
-      options::OPT_fhlsl_spv_preserve_interface};
-  if (!types::isHLSL(InputType))
-    return;
-  for (const auto &Arg : ForwardedArguments)
-    if (const auto *A = Args.getLastArg(Arg))
-      A->renderAsInput(Args, CmdArgs);
-  // Add the default headers if dxc_no_stdinc is not set.
-  if (!Args.hasArg(options::OPT_dxc_no_stdinc) &&
-      !Args.hasArg(options::OPT_nostdinc))
-    CmdArgs.push_back("-finclude-default-header");
-
-  if (Args.hasArg(options::OPT_dxc_Zss)) {
-    if (Args.hasArg(options::OPT_dxc_Zsb))
-      D.Diag(diag::err_drv_dxc_invalid_shader_hash);
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("-dx-Zss");
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_dxc_Zsb))
-    A->claim(); // /Zsb is the default behavior, no need to forward it to llc.
-  if (Args.hasArg(options::OPT_dxc_source_in_debug_module)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-source-in-debug-module");
-  }
-  if (Args.hasArg(options::OPT_dxc_Qstrip_debug)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-strip-debug");
-  }
-  if (Args.hasArg(options::OPT_dxc_Qpdb_in_private)) {
-    CmdArgs.push_back("-mllvm");
-    CmdArgs.push_back("--dx-pdb-in-private");
-  }
-  CmdArgs.push_back("-load-bool-from-mem=nonzero");
-}
-
 static void RenderOpenACCOptions(const Driver &D, const ArgList &Args,
                                  ArgStringList &CmdArgs, types::ID InputType) {
   if (!Args.hasArg(options::OPT_fopenacc))
@@ -6103,9 +6047,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Forward -cl options to -cc1
   RenderOpenCLOptions(Args, CmdArgs, InputType);
-
-  // Forward hlsl options to -cc1
-  RenderHLSLOptions(D, Args, CmdArgs, InputType);
 
   // Forward OpenACC options to -cc1
   RenderOpenACCOptions(D, Args, CmdArgs, InputType);

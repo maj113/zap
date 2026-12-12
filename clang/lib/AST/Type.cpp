@@ -176,16 +176,6 @@ bool Qualifiers::isTargetAddressSpaceSupersetOf(LangAS A, LangAS B,
        B == LangAS::cuda_shared || B == LangAS::amdgpu_barrier))
     return true;
 
-  // In HLSL, the this pointer for member functions points to the default
-  // address space. This causes a problem if the structure is in a different
-  // address space. We want to allow casting from these address spaces to
-  // default to work around this problem.
-  if (A == LangAS::Default &&
-      (B == LangAS::hlsl_private || B == LangAS::hlsl_device ||
-       B == LangAS::hlsl_input || B == LangAS::hlsl_output ||
-       B == LangAS::hlsl_push_constant))
-    return true;
-
   // Conversions from target specific address spaces may be legal depending on
   // the target information.
   return Ctx.getTargetInfo().isAddressSpaceSupersetOf(A, B);
@@ -540,8 +530,6 @@ VectorType::VectorType(TypeClass tc, QualType vecType, unsigned nElements,
 }
 
 bool Type::isPackedVectorBoolType(const ASTContext &ctx) const {
-  if (ctx.getLangOpts().HLSL)
-    return false;
   return isExtVectorBoolType();
 }
 
@@ -2757,9 +2745,6 @@ bool Type::isSizelessBuiltinType() const {
       // WebAssembly reference types
 #define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/WebAssemblyReferenceTypes.def"
-      // HLSL intangible types
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
       // AMDGPU feature predicate type
     case BuiltinType::AMDGPUFeaturePredicate:
       return true;
@@ -2912,10 +2897,6 @@ QualType Type::getRVVEltType(const ASTContext &Ctx) const {
 }
 
 bool QualType::isPODType(const ASTContext &Context) const {
-  if (Context.getLangOpts().HLSL &&
-      getTypePtr()->isHLSLStandardLayoutRecordOrArrayOf())
-    return true;
-
   // C++11 has a more relaxed definition of POD.
   if (Context.getLangOpts().CPlusPlus11)
     return isCXX11PODType(Context);
@@ -3267,10 +3248,6 @@ bool Type::isLiteralType(const ASTContext &Ctx) const {
   // literal types.
   if (BaseTy->isScalarType() || BaseTy->isVectorType() ||
       BaseTy->isAnyComplexType())
-    return true;
-  // Matrices with constant numbers of rows and columns are also literal types
-  // in HLSL.
-  if (Ctx.getLangOpts().HLSL && BaseTy->isConstantMatrixType())
     return true;
   //    -- a reference type; or
   if (BaseTy->isReferenceType())
@@ -3798,14 +3775,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   case Id:                                                                     \
     return Name;
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  case Id:                                                                     \
-    return #Name;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  case Id:                                                                     \
-    return #Name;
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   case Id:                                                                     \
     return Name;
@@ -5185,10 +5154,6 @@ static CachedProperties computeCachedProperties(const Type *T) {
     return Cache::get(cast<AtomicType>(T)->getValueType());
   case Type::Pipe:
     return Cache::get(cast<PipeType>(T)->getElementType());
-  case Type::HLSLAttributedResource:
-    return Cache::get(cast<HLSLAttributedResourceType>(T)->getWrappedType());
-  case Type::HLSLInlineSpirv:
-    return CachedProperties(Linkage::External, false);
   case Type::OverflowBehavior:
     return Cache::get(cast<OverflowBehaviorType>(T)->getUnderlyingType());
   }
@@ -5289,11 +5254,6 @@ LinkageInfo LinkageComputer::computeTypeLinkageInfo(const Type *T) {
   case Type::OverflowBehavior:
     return computeTypeLinkageInfo(
         cast<OverflowBehaviorType>(T)->getUnderlyingType());
-  case Type::HLSLAttributedResource:
-    return computeTypeLinkageInfo(
-        cast<HLSLAttributedResourceType>(T)->getWrappedType());
-  case Type::HLSLInlineSpirv:
-    return LinkageInfo::external();
   }
 
   llvm_unreachable("unhandled type class");
@@ -5425,10 +5385,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
 #include "clang/Basic/WebAssemblyReferenceTypes.def"
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
 #include "clang/Basic/AMDGPUTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/HLSLPackedTypes.def"
 #define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/SPIRVTypes.def"
     case BuiltinType::BuiltinFn:
@@ -5485,8 +5441,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
   case Type::BitInt:
   case Type::DependentBitInt:
   case Type::ArrayParameter:
-  case Type::HLSLAttributedResource:
-  case Type::HLSLInlineSpirv:
   case Type::OverflowBehavior:
     return false;
   }
@@ -5707,52 +5661,6 @@ bool Type::hasSizedVLAType() const {
     return arr->getElementType()->hasSizedVLAType();
   }
 
-  return false;
-}
-
-bool Type::isHLSLResourceRecord() const {
-  return HLSLAttributedResourceType::findHandleTypeOnResource(this) != nullptr;
-}
-
-bool Type::isHLSLResourceRecordArray() const {
-  const Type *Ty = getUnqualifiedDesugaredType();
-  if (!Ty->isArrayType())
-    return false;
-  while (isa<ArrayType>(Ty))
-    Ty = Ty->getArrayElementTypeNoTypeQual();
-  return Ty->isHLSLResourceRecord();
-}
-
-bool Type::isHLSLIntangibleType() const {
-  const Type *Ty = getUnqualifiedDesugaredType();
-
-  // check if it's a builtin type first
-  if (Ty->isBuiltinType())
-    return Ty->isHLSLBuiltinIntangibleType();
-
-  // unwrap arrays
-  while (isa<ArrayType>(Ty))
-    Ty = Ty->getArrayElementTypeNoTypeQual();
-
-  const RecordType *RT =
-      dyn_cast<RecordType>(Ty->getUnqualifiedDesugaredType());
-  if (!RT)
-    return false;
-
-  CXXRecordDecl *RD = RT->getAsCXXRecordDecl();
-  assert(RD != nullptr &&
-         "all HLSL structs and classes should be CXXRecordDecl");
-  assert(RD->isCompleteDefinition() && "expecting complete type");
-  return RD->isHLSLIntangible();
-}
-
-bool Type::isHLSLStandardLayoutRecordOrArrayOf() const {
-  const Type *BaseTy = getBaseElementTypeUnsafe();
-  if (const auto *RD =
-          dyn_cast_or_null<CXXRecordDecl>(BaseTy->getAsRecordDecl())) {
-    if (!RD->isHLSLBuiltinRecord() && RD->isStandardLayout())
-      return true;
-  }
   return false;
 }
 
@@ -6147,56 +6055,6 @@ std::string FunctionEffectWithCondition::description() const {
   if (Cond.getCondition() != nullptr)
     Result += "(expr)";
   return Result;
-}
-
-TypeDependence
-HLSLAttributedResourceType::computeDependence(QualType Contained,
-                                              const Attributes &Attrs) {
-  TypeDependence Deps = TypeDependence::None;
-  if (!Contained.isNull())
-    Deps |= Contained->getDependence();
-  if (Attrs.SampleCountExpr)
-    Deps |= toTypeDependence(Attrs.SampleCountExpr->getDependence());
-  return Deps;
-}
-
-HLSLAttributedResourceType::HLSLAttributedResourceType(QualType Wrapped,
-                                                       QualType Contained,
-                                                       const Attributes &Attrs)
-    : Type(HLSLAttributedResource, QualType(),
-           computeDependence(Contained, Attrs)),
-      WrappedType(Wrapped), ContainedType(Contained), Attrs(Attrs) {}
-
-void HLSLAttributedResourceType::Profile(llvm::FoldingSetNodeID &ID,
-                                         const ASTContext &Ctx,
-                                         QualType Wrapped, QualType Contained,
-                                         const Attributes &Attrs) {
-  ID.AddPointer(Wrapped.getAsOpaquePtr());
-  ID.AddPointer(Contained.getAsOpaquePtr());
-  ID.AddInteger(static_cast<uint32_t>(Attrs.ResourceClass));
-  ID.AddInteger(static_cast<uint32_t>(Attrs.ResourceDimension));
-  ID.AddBoolean(Attrs.IsROV);
-  ID.AddBoolean(Attrs.RawBuffer);
-  ID.AddBoolean(Attrs.IsCounter);
-  ID.AddBoolean(Attrs.IsArray);
-  ID.AddBoolean(Attrs.SampleCountExpr != nullptr);
-  if (Attrs.SampleCountExpr)
-    Attrs.SampleCountExpr->Profile(ID, Ctx, /*Canonical=*/true);
-}
-
-const HLSLAttributedResourceType *
-HLSLAttributedResourceType::findHandleTypeOnResource(const Type *RT) {
-  // If the type RT is an HLSL resource class, the first field must
-  // be the resource handle of type HLSLAttributedResourceType
-  const clang::Type *Ty = RT->getUnqualifiedDesugaredType();
-  if (const RecordDecl *RD = Ty->getAsCXXRecordDecl()) {
-    if (!RD->fields().empty()) {
-      const auto &FirstFD = RD->fields().begin();
-      return dyn_cast<HLSLAttributedResourceType>(
-          FirstFD->getType().getTypePtr());
-    }
-  }
-  return nullptr;
 }
 
 StringRef PredefinedSugarType::getName(Kind KD) {

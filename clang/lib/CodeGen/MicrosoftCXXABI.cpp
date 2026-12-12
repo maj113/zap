@@ -2434,10 +2434,6 @@ void MicrosoftCXXABI::registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
   if (D.getTLSKind())
     return emitGlobalDtorWithTLRegDtor(CGF, D, Dtor, Addr);
 
-  // HLSL doesn't support atexit.
-  if (CGM.getLangOpts().HLSL)
-    return CGM.AddCXXDtorEntry(Dtor, Addr);
-
   // Handle atexit overwrite by #pragma init_seg
   if (auto *ISA = D.getAttr<InitSegAttr>()) {
     if (const FunctionDecl *FD = ISA->getFunc()) {

@@ -2702,8 +2702,7 @@ public:
   bool isExtVectorType() const;                 // Extended vector type.
   bool isExtVectorBoolType() const;             // Extended vector type with bool element.
   bool isConstantMatrixBoolType() const; // Matrix type with bool element.
-  // Extended vector type with bool element that is packed. HLSL doesn't pack
-  // its bool vectors.
+  // Extended vector type with bool element that is packed.
   bool isPackedVectorBoolType(const ASTContext &ctx) const;
   bool isSubscriptableVectorType() const;
   bool isMatrixType() const;                    // Matrix type.
@@ -2794,22 +2793,6 @@ public:
   bool isPipeType() const;                      // OpenCL pipe type
   bool isBitIntType() const;                    // Bit-precise integer type
   bool isOpenCLSpecificType() const;            // Any OpenCL specific type
-
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) bool is##Id##Type() const;
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) bool is##Id##Type() const;
-#include "clang/Basic/HLSLPackedTypes.def"
-  bool isHLSLSpecificType() const; // Any HLSL specific type
-  bool isHLSLBuiltinIntangibleType() const; // Any HLSL builtin intangible type
-  bool isHLSLBuiltinPackedType() const;
-  bool isHLSLAttributedResourceType() const;
-  bool isHLSLInlineSpirvType() const;
-  bool isHLSLResourceRecord() const;
-  bool isHLSLResourceRecordArray() const;
-  // Any HLSL intangible type (builtin, array, class)
-  bool isHLSLIntangibleType() const;
-  // User-defined HLSL records or arrays of such records in standard layout
-  bool isHLSLStandardLayoutRecordOrArrayOf() const;
 
 #define SPIRV_TYPE(Name, Id, SingletonId) bool is##Id##Type() const;
 #include "clang/Basic/SPIRVTypes.def"
@@ -3266,12 +3249,6 @@ public:
 // AMDGPU types
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) Id,
 #include "clang/Basic/AMDGPUTypes.def"
-// HLSL intangible Types
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) Id,
-#include "clang/Basic/HLSLIntangibleTypes.def"
-// HLSL packed types
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) Id,
-#include "clang/Basic/HLSLPackedTypes.def"
 // SPIRV types
 #define SPIRV_TYPE(Name, Id, SingletonId) Id,
 #include "clang/Basic/SPIRVTypes.def"
@@ -4587,7 +4564,7 @@ public:
 
   /// Valid elements types are the following:
   /// * an integer type (as in C23 6.2.5p22), but excluding enumerated types
-  ///   and _Bool (except that in HLSL, bool is allowed)
+  ///   and _Bool
   /// * the standard floating types float or double
   /// * a half-precision floating point type, if one is supported on the target
   static bool isValidElementType(QualType T, const LangOptions &LangOpts) {
@@ -4599,13 +4576,7 @@ public:
     if (T->isEnumeralType())
       return false;
 
-    // In HLSL, bool is allowed as a matrix element type.
-    // Note: isRealType includes bool so don't need to check
-    if (LangOpts.HLSL)
-      return T->isRealType();
-
-    // In non-HLSL modes, follow the existing rule:
-    // real type, but not _Bool.
+    // Real type, but not _Bool.
     return T->isRealType() && !T->isBooleanType();
   }
 
@@ -6994,236 +6965,6 @@ public:
   }
 };
 
-class HLSLAttributedResourceType : public Type, public llvm::FoldingSetNode {
-public:
-  struct Attributes {
-    // Data gathered from HLSL resource attributes
-    llvm::dxil::ResourceClass ResourceClass;
-    llvm::dxil::ResourceDimension ResourceDimension;
-
-    LLVM_PREFERRED_TYPE(bool)
-    uint8_t IsROV : 1;
-
-    LLVM_PREFERRED_TYPE(bool)
-    uint8_t RawBuffer : 1;
-
-    LLVM_PREFERRED_TYPE(bool)
-    uint8_t IsCounter : 1;
-
-    LLVM_PREFERRED_TYPE(bool)
-    uint8_t IsArray : 1;
-
-    /// The N in Texture2DMS<T, N>; null for every resource that is not
-    /// multisampled. A multisampled resource always carries a sample count,
-    /// defaulting to 0, which means the count comes from the bound resource
-    /// at runtime rather than denoting zero samples.
-    Expr *SampleCountExpr;
-
-    Attributes(llvm::dxil::ResourceClass ResourceClass,
-               llvm::dxil::ResourceDimension ResourceDimension,
-               bool IsROV = false, bool RawBuffer = false,
-               bool IsCounter = false, bool IsArray = false,
-               Expr *SampleCountExpr = nullptr)
-        : ResourceClass(ResourceClass), ResourceDimension(ResourceDimension),
-          IsROV(IsROV), RawBuffer(RawBuffer), IsCounter(IsCounter),
-          IsArray(IsArray), SampleCountExpr(SampleCountExpr) {}
-
-    Attributes(llvm::dxil::ResourceClass ResourceClass)
-        : Attributes(ResourceClass, llvm::dxil::ResourceDimension::Unknown) {}
-
-    Attributes()
-        : Attributes(llvm::dxil::ResourceClass::UAV,
-                     llvm::dxil::ResourceDimension::Unknown) {}
-
-    bool isMultiSampled() const { return SampleCountExpr != nullptr; }
-
-    friend bool operator==(const Attributes &LHS, const Attributes &RHS) {
-      return std::tie(LHS.ResourceClass, LHS.ResourceDimension, LHS.IsROV,
-                      LHS.RawBuffer, LHS.IsCounter, LHS.IsArray,
-                      LHS.SampleCountExpr) ==
-             std::tie(RHS.ResourceClass, RHS.ResourceDimension, RHS.IsROV,
-                      RHS.RawBuffer, RHS.IsCounter, RHS.IsArray,
-                      RHS.SampleCountExpr);
-    }
-    friend bool operator!=(const Attributes &LHS, const Attributes &RHS) {
-      return !(LHS == RHS);
-    }
-  };
-
-private:
-  friend class ASTContext; // ASTContext creates these
-
-  QualType WrappedType;
-  QualType ContainedType;
-  const Attributes Attrs;
-
-  HLSLAttributedResourceType(QualType Wrapped, QualType Contained,
-                             const Attributes &Attrs);
-
-  /// WrappedType is always __hlsl_resource_t, so it never contributes.
-  static TypeDependence computeDependence(QualType Contained,
-                                          const Attributes &Attrs);
-
-public:
-  QualType getWrappedType() const { return WrappedType; }
-  QualType getContainedType() const { return ContainedType; }
-  bool hasContainedType() const { return !ContainedType.isNull(); }
-  Expr *getSampleCountExpr() const { return Attrs.SampleCountExpr; }
-  bool isMultiSampled() const { return Attrs.isMultiSampled(); }
-  const Attributes &getAttrs() const { return Attrs; }
-  bool isRaw() const { return Attrs.RawBuffer; }
-  bool isStructured() const { return !ContainedType->isChar8Type(); }
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  void Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Ctx) {
-    Profile(ID, Ctx, WrappedType, ContainedType, Attrs);
-  }
-
-  static void Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Ctx,
-                      QualType Wrapped, QualType Contained,
-                      const Attributes &Attrs);
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == HLSLAttributedResource;
-  }
-
-  // Returns handle type from HLSL resource, if the type is a resource
-  static const HLSLAttributedResourceType *
-  findHandleTypeOnResource(const Type *RT);
-};
-
-/// Instances of this class represent operands to a SPIR-V type instruction.
-class SpirvOperand {
-public:
-  enum SpirvOperandKind : unsigned char {
-    Invalid,    ///< Uninitialized.
-    ConstantId, ///< Integral value to represent as a SPIR-V OpConstant
-                ///< instruction ID.
-    Literal,    ///< Integral value to represent as an immediate literal.
-    TypeId,     ///< Type to represent as a SPIR-V type ID.
-
-    Max,
-  };
-
-private:
-  SpirvOperandKind Kind = Invalid;
-
-  QualType ResultType;
-  llvm::APInt Value; // Signedness of constants is represented by ResultType.
-
-public:
-  SpirvOperand() : Kind(Invalid), ResultType(), Value() {}
-
-  SpirvOperand(SpirvOperandKind Kind, QualType ResultType, llvm::APInt Value)
-      : Kind(Kind), ResultType(ResultType), Value(std::move(Value)) {}
-
-  SpirvOperand(const SpirvOperand &Other) = default;
-  ~SpirvOperand() = default;
-  SpirvOperand &operator=(const SpirvOperand &Other) = default;
-
-  bool operator==(const SpirvOperand &Other) const {
-    return Kind == Other.Kind && ResultType == Other.ResultType &&
-           Value == Other.Value;
-  }
-
-  bool operator!=(const SpirvOperand &Other) const { return !(*this == Other); }
-
-  SpirvOperandKind getKind() const { return Kind; }
-
-  bool isValid() const { return Kind != Invalid && Kind < Max; }
-  bool isConstant() const { return Kind == ConstantId; }
-  bool isLiteral() const { return Kind == Literal; }
-  bool isType() const { return Kind == TypeId; }
-
-  llvm::APInt getValue() const {
-    assert((isConstant() || isLiteral()) &&
-           "This is not an operand with a value!");
-    return Value;
-  }
-
-  QualType getResultType() const {
-    assert((isConstant() || isType()) &&
-           "This is not an operand with a result type!");
-    return ResultType;
-  }
-
-  static SpirvOperand createConstant(QualType ResultType, llvm::APInt Val) {
-    return SpirvOperand(ConstantId, ResultType, std::move(Val));
-  }
-
-  static SpirvOperand createLiteral(llvm::APInt Val) {
-    return SpirvOperand(Literal, QualType(), std::move(Val));
-  }
-
-  static SpirvOperand createType(QualType T) {
-    return SpirvOperand(TypeId, T, llvm::APSInt());
-  }
-
-  void Profile(llvm::FoldingSetNodeID &ID) const {
-    ID.AddInteger(Kind);
-    ID.AddPointer(ResultType.getAsOpaquePtr());
-    Value.Profile(ID);
-  }
-};
-
-/// Represents an arbitrary, user-specified SPIR-V type instruction.
-class HLSLInlineSpirvType final
-    : public Type,
-      public llvm::FoldingSetNode,
-      private llvm::TrailingObjects<HLSLInlineSpirvType, SpirvOperand> {
-  friend class ASTContext; // ASTContext creates these
-  friend TrailingObjects;
-
-private:
-  uint32_t Opcode;
-  uint32_t Size;
-  uint32_t Alignment;
-  size_t NumOperands;
-
-  HLSLInlineSpirvType(uint32_t Opcode, uint32_t Size, uint32_t Alignment,
-                      ArrayRef<SpirvOperand> Operands)
-      : Type(HLSLInlineSpirv, QualType(), TypeDependence::None), Opcode(Opcode),
-        Size(Size), Alignment(Alignment), NumOperands(Operands.size()) {
-    for (size_t I = 0; I < NumOperands; I++) {
-      // Since Operands are stored as a trailing object, they have not been
-      // initialized yet. Call the constructor manually.
-      auto *Operand = new (&getTrailingObjects()[I]) SpirvOperand();
-      *Operand = Operands[I];
-    }
-  }
-
-public:
-  uint32_t getOpcode() const { return Opcode; }
-  uint32_t getSize() const { return Size; }
-  uint32_t getAlignment() const { return Alignment; }
-  ArrayRef<SpirvOperand> getOperands() const {
-    return getTrailingObjects(NumOperands);
-  }
-
-  bool isSugared() const { return false; }
-  QualType desugar() const { return QualType(this, 0); }
-
-  void Profile(llvm::FoldingSetNodeID &ID) {
-    Profile(ID, Opcode, Size, Alignment, getOperands());
-  }
-
-  static void Profile(llvm::FoldingSetNodeID &ID, uint32_t Opcode,
-                      uint32_t Size, uint32_t Alignment,
-                      ArrayRef<SpirvOperand> Operands) {
-    ID.AddInteger(Opcode);
-    ID.AddInteger(Size);
-    ID.AddInteger(Alignment);
-    for (auto &Operand : Operands)
-      Operand.Profile(ID);
-  }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == HLSLInlineSpirv;
-  }
-};
-
 class TemplateTypeParmType : public Type, public llvm::FoldingSetNode {
   friend class ASTContext; // ASTContext creates these
 
@@ -9117,50 +8858,13 @@ inline bool Type::isOpenCLSpecificType() const {
          isQueueT() || isReserveIDT() || isPipeType() || isOCLExtOpaqueType();
 }
 
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId)                            \
-  inline bool Type::is##Id##Type() const {                                     \
-    return isSpecificBuiltinType(BuiltinType::Id);                             \
-  }
-#include "clang/Basic/HLSLIntangibleTypes.def"
 
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId)                                \
-  inline bool Type::is##Id##Type() const {                                     \
-    return isSpecificBuiltinType(BuiltinType::Id);                             \
-  }
-#include "clang/Basic/HLSLPackedTypes.def"
 
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   inline bool Type::is##Id##Type() const {                                     \
     return isSpecificBuiltinType(BuiltinType::Id);                             \
   }
 #include "clang/Basic/SPIRVTypes.def"
-
-inline bool Type::isHLSLBuiltinIntangibleType() const {
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) is##Id##Type() ||
-  return
-#include "clang/Basic/HLSLIntangibleTypes.def"
-      false;
-}
-
-inline bool Type::isHLSLBuiltinPackedType() const {
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) is##Id##Type() ||
-  return
-#include "clang/Basic/HLSLPackedTypes.def"
-      false;
-}
-
-inline bool Type::isHLSLSpecificType() const {
-  return isHLSLBuiltinIntangibleType() || isHLSLAttributedResourceType() ||
-         isHLSLInlineSpirvType() || isHLSLBuiltinPackedType();
-}
-
-inline bool Type::isHLSLAttributedResourceType() const {
-  return isa<HLSLAttributedResourceType>(this);
-}
-
-inline bool Type::isHLSLInlineSpirvType() const {
-  return isa<HLSLInlineSpirvType>(this);
-}
 
 inline bool Type::isTemplateTypeParmType() const {
   return isa<TemplateTypeParmType>(CanonicalType);
@@ -9463,8 +9167,6 @@ template <typename T> const T *Type::getAsAdjusted() const {
     if (const auto *A = dyn_cast<AttributedType>(Ty))
       Ty = A->getModifiedType().getTypePtr();
     else if (const auto *A = dyn_cast<BTFTagAttributedType>(Ty))
-      Ty = A->getWrappedType().getTypePtr();
-    else if (const auto *A = dyn_cast<HLSLAttributedResourceType>(Ty))
       Ty = A->getWrappedType().getTypePtr();
     else if (const auto *P = dyn_cast<ParenType>(Ty))
       Ty = P->desugar().getTypePtr();

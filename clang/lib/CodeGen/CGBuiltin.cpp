@@ -6998,22 +6998,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     llvm_unreachable("Bad evaluation kind in EmitBuiltinExpr");
   }
 
-  // EmitHLSLBuiltinExpr will check getLangOpts().HLSL
-  if (Value *V = EmitHLSLBuiltinExpr(BuiltinID, E, ReturnValue)) {
-    switch (EvalKind) {
-    case TEK_Scalar:
-      if (V->getType()->isVoidTy())
-        return RValue::get(nullptr);
-      return RValue::get(V);
-    case TEK_Aggregate:
-      return RValue::getAggregate(ReturnValue.getAddress(),
-                                  ReturnValue.isVolatile());
-    case TEK_Complex:
-      llvm_unreachable("No current hlsl builtin returns complex");
-    }
-    llvm_unreachable("Bad evaluation kind in EmitBuiltinExpr");
-  }
-
   if (getLangOpts().HIPStdPar && getLangOpts().CUDAIsDevice)
     return EmitHipStdParUnsupportedBuiltin(this, FD);
 

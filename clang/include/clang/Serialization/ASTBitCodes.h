@@ -1155,12 +1155,6 @@ enum PredefinedTypeIDs {
 // \brief AMDGPU types with auto numeration
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) PREDEF_TYPE_##Id##_ID,
 #include "clang/Basic/AMDGPUTypes.def"
-// \brief HLSL intangible types with auto numeration
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/HLSLIntangibleTypes.def"
-// \brief HLSL packed types with auto numeration
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/HLSLPackedTypes.def"
 // \brief SPIR-V types with auto numeration
 #define SPIRV_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
 #include "clang/Basic/SPIRVTypes.def"
@@ -1541,9 +1535,6 @@ enum DeclCode {
   /// A UnnamedGlobalConstantDecl record.
   DECL_UNNAMED_GLOBAL_CONSTANT,
 
-  /// A HLSLBufferDecl record.
-  DECL_HLSL_BUFFER,
-
   /// An ImplicitConceptSpecializationDecl record.
   DECL_IMPLICIT_CONCEPT_SPECIALIZATION,
 
@@ -1720,9 +1711,6 @@ enum StmtCode {
 
   /// An ExtVectorElementExpr record.
   EXPR_EXT_VECTOR_ELEMENT,
-
-  /// A MatrixElementExpr record.
-  EXPR_MATRIX_ELEMENT,
 
   /// An InitListExpr record.
   EXPR_INIT_LIST,
@@ -2102,9 +2090,6 @@ enum StmtCode {
   STMT_OPENACC_UPDATE_CONSTRUCT,
   STMT_OPENACC_ATOMIC_CONSTRUCT,
   STMT_OPENACC_CACHE_CONSTRUCT,
-
-  // HLSL Constructs
-  EXPR_HLSL_OUT_ARG,
 
   STMT_DEFER,
 };

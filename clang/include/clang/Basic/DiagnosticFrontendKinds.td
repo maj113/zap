@@ -43,10 +43,6 @@ def note_fe_backend_resource_limit: Note<"%0 (%1) exceeds limit (%2) in '%3'">, 
 def remark_fe_backend_plugin: Remark<"%0">, BackendInfo, InGroup<RemarkBackendPlugin>;
 def note_fe_backend_plugin: Note<"%0">, BackendInfo;
 
-def err_target_spirv_requires_vulkan : Error<
-    "SPIR-V target requires a Vulkan environment">;
-def err_target_spirv_invalid_shader_stage : Error<
-    "SPIR-V target requires a valid shader stage or no environment">;
 
 def warn_fe_override_module : Warning<
     "overriding the module target triple with %0">,
@@ -481,23 +477,6 @@ def warn_unreachable_version
     : Warning<"function version '%0' is unreachable; ignoring version">,
       InGroup<FunctionMultiVersioning>;
 
-def warn_hlsl_langstd_minimal :
-  Warning<"support for HLSL language version %0 is incomplete, "
-          "recommend using %1 instead">,
-  InGroup<HLSLDXCCompat>;
-def err_hlsl_signature_packing : Error<
-  "failed to pack %select{input|output}0 signature: %1">;
-def warn_hlsl_signature_packing_ignored : Warning<
-  "semantic signature packing mode '%0' is ignored as "
-  "%select{vertex shader inputs|pixel shader outputs}1 always use "
-  "%select{stacked|indexed}1 packing">,
-  InGroup<HLSLSemanticSignatures>;
-def warn_hlsl_failed_to_embed_source
-    : Warning<"failed to embed source for '%0' into dx.source.contents">,
-      InGroup<HLSLDXCCompat>;
-def warn_hlsl_bool_from_mem
-    : Warning<"-load-bool-from-mem=%0 ignored for HLSL (always nonzero)">,
-      InGroup<OptionIgnored>, DefaultWarn;
 
 def err_data_layout_mismatch : Error<"backend data layout '%0' does not match "
                                      "expected target description '%1'">;

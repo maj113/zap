@@ -1388,11 +1388,6 @@ public:
     case CK_IntegralToFixedPoint:
     case CK_ZeroToOCLOpaqueType:
     case CK_MatrixCast:
-    case CK_HLSLVectorTruncation:
-    case CK_HLSLMatrixTruncation:
-    case CK_HLSLArrayRValue:
-    case CK_HLSLElementwiseCast:
-    case CK_HLSLAggregateSplatCast:
       return nullptr;
     }
     llvm_unreachable("Invalid CastKind");
@@ -2051,7 +2046,6 @@ llvm::Constant *ConstantEmitter::emitForMemory(CodeGenModule &CGM,
   }
 
   // Zero-extend bool.
-  // In HLSL bool vectors are stored in memory as a vector of i32
   if ((C->getType()->isIntegerTy(1) && !destType->isBitIntType()) ||
       (destType->isExtVectorBoolType() &&
        !destType->isPackedVectorBoolType(CGM.getContext()))) {

@@ -2550,8 +2550,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
     case Type::PackExpansion:
     case Type::Pipe:
     case Type::ArrayParameter:
-    case Type::HLSLAttributedResource:
-    case Type::HLSLInlineSpirv:
     case Type::OverflowBehavior:
       // No template argument deduction for these types
       return TemplateDeductionResult::Success;
@@ -7269,16 +7267,6 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
                                OnlyDeduced, Depth, Used);
     break;
 
-  case Type::HLSLAttributedResource:
-    MarkUsedTemplateParameters(
-        Ctx, cast<HLSLAttributedResourceType>(T)->getWrappedType(), OnlyDeduced,
-        Depth, Used);
-    if (cast<HLSLAttributedResourceType>(T)->hasContainedType())
-      MarkUsedTemplateParameters(
-          Ctx, cast<HLSLAttributedResourceType>(T)->getContainedType(),
-          OnlyDeduced, Depth, Used);
-    break;
-
   // None of these types have any template parameters in them.
   case Type::Builtin:
   case Type::VariableArray:
@@ -7291,7 +7279,6 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
   case Type::UnresolvedUsing:
   case Type::Pipe:
   case Type::BitInt:
-  case Type::HLSLInlineSpirv:
   case Type::OverflowBehavior:
 #define TYPE(Class, Base)
 #define ABSTRACT_TYPE(Class, Base)

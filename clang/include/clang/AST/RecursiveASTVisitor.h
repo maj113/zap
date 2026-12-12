@@ -1180,17 +1180,6 @@ DEF_TRAVERSE_TYPE(BTFTagAttributedType,
 DEF_TRAVERSE_TYPE(OverflowBehaviorType,
                   { TRY_TO(TraverseType(T->getUnderlyingType())); })
 
-DEF_TRAVERSE_TYPE(HLSLAttributedResourceType,
-                  { TRY_TO(TraverseType(T->getWrappedType())); })
-
-DEF_TRAVERSE_TYPE(HLSLInlineSpirvType, {
-  for (auto &Operand : T->getOperands()) {
-    if (Operand.isConstant() || Operand.isType()) {
-      TRY_TO(TraverseType(Operand.getResultType()));
-    }
-  }
-})
-
 DEF_TRAVERSE_TYPE(ParenType, { TRY_TO(TraverseType(T->getInnerType())); })
 
 DEF_TRAVERSE_TYPE(MacroQualifiedType,
@@ -1529,12 +1518,6 @@ DEF_TRAVERSE_TYPELOC(BTFTagAttributedType,
 DEF_TRAVERSE_TYPELOC(OverflowBehaviorType,
                      { TRY_TO(TraverseTypeLoc(TL.getWrappedLoc())); })
 
-DEF_TRAVERSE_TYPELOC(HLSLAttributedResourceType,
-                     { TRY_TO(TraverseTypeLoc(TL.getWrappedLoc())); })
-
-DEF_TRAVERSE_TYPELOC(HLSLInlineSpirvType,
-                     { TRY_TO(TraverseType(TL.getType())); })
-
 template <typename Derived>
 bool RecursiveASTVisitor<Derived>::TraverseTagTypeLoc(TagTypeLoc TL,
                                                       bool TraverseQualifier) {
@@ -1699,10 +1682,6 @@ DEF_TRAVERSE_DECL(CapturedDecl, {
 })
 
 DEF_TRAVERSE_DECL(EmptyDecl, {})
-
-DEF_TRAVERSE_DECL(HLSLBufferDecl, {})
-
-DEF_TRAVERSE_DECL(HLSLRootSignatureDecl, {})
 
 DEF_TRAVERSE_DECL(LifetimeExtendedTemporaryDecl, {
   TRY_TO(TraverseStmt(D->getTemporaryExpr()));
@@ -2943,7 +2922,6 @@ DEF_TRAVERSE_STMT(CXXMemberCallExpr, {})
 // over the children.
 DEF_TRAVERSE_STMT(AddrLabelExpr, {})
 DEF_TRAVERSE_STMT(ArraySubscriptExpr, {})
-DEF_TRAVERSE_STMT(MatrixSingleSubscriptExpr, {})
 DEF_TRAVERSE_STMT(MatrixSubscriptExpr, {})
 DEF_TRAVERSE_STMT(ArraySectionExpr, {})
 DEF_TRAVERSE_STMT(OMPArrayShapingExpr, {})
@@ -2991,7 +2969,6 @@ DEF_TRAVERSE_STMT(UserDefinedLiteral, {})
 DEF_TRAVERSE_STMT(DesignatedInitExpr, {})
 DEF_TRAVERSE_STMT(DesignatedInitUpdateExpr, {})
 DEF_TRAVERSE_STMT(ExtVectorElementExpr, {})
-DEF_TRAVERSE_STMT(MatrixElementExpr, {})
 DEF_TRAVERSE_STMT(GNUNullExpr, {})
 DEF_TRAVERSE_STMT(ImplicitValueInitExpr, {})
 DEF_TRAVERSE_STMT(NoInitExpr, {})
@@ -4366,9 +4343,6 @@ DEF_TRAVERSE_STMT(OpenACCCacheConstruct, {
   for (auto *E : S->getVarList())
     TRY_TO(TraverseStmt(E));
 })
-
-// Traverse HLSL: Out argument expression
-DEF_TRAVERSE_STMT(HLSLOutArgExpr, {})
 
 // FIXME: look at the following tricky-seeming exprs to see if we
 // need to recurse on anything.  These are ones that have methods

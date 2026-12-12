@@ -244,8 +244,6 @@ bool TypePrinter::canPrefixQualifiers(const Type *T,
     case Type::DependentBitInt:
     case Type::OverflowBehavior:
     case Type::BTFTagAttributed:
-    case Type::HLSLAttributedResource:
-    case Type::HLSLInlineSpirv:
     case Type::PredefinedSugar:
       CanPrefixQualifiers = true;
       break;
@@ -640,24 +638,11 @@ void TypePrinter::printDependentAddressSpaceAfter(
 
 void TypePrinter::printDependentSizedExtVectorBefore(
     const DependentSizedExtVectorType *T, raw_ostream &OS) {
-  if (Policy.UseHLSLTypes) {
-    OS << "vector<";
-    print(T->getElementType(), OS, StringRef());
-    OS << ", ";
-    if (T->getSizeExpr())
-      T->getSizeExpr()->printPretty(OS, nullptr, Policy);
-    OS << ">";
-    spaceBeforePlaceHolder(OS);
-  } else {
-    printBefore(T->getElementType(), OS);
-  }
+  printBefore(T->getElementType(), OS);
 }
 
 void TypePrinter::printDependentSizedExtVectorAfter(
     const DependentSizedExtVectorType *T, raw_ostream &OS) {
-  if (Policy.UseHLSLTypes)
-    return;
-
   OS << " __attribute__((ext_vector_type(";
   if (T->getSizeExpr())
     T->getSizeExpr()->printPretty(OS, nullptr, Policy);
@@ -829,98 +814,44 @@ void TypePrinter::printDependentVectorAfter(
 
 void TypePrinter::printExtVectorBefore(const ExtVectorType *T,
                                        raw_ostream &OS) {
-  if (Policy.UseHLSLTypes) {
-    OS << "vector<";
-    print(T->getElementType(), OS, StringRef());
-    OS << ", " << T->getNumElements() << ">";
-    spaceBeforePlaceHolder(OS);
-  } else {
-    printBefore(T->getElementType(), OS);
-  }
+  printBefore(T->getElementType(), OS);
 }
 
 void TypePrinter::printExtVectorAfter(const ExtVectorType *T, raw_ostream &OS) {
-  if (Policy.UseHLSLTypes)
-    return;
-
   printAfter(T->getElementType(), OS);
   OS << " __attribute__((ext_vector_type(";
   OS << T->getNumElements();
   OS << ")))";
 }
 
-static void printDims(const ConstantMatrixType *T, raw_ostream &OS) {
-  OS << T->getNumRows() << ", " << T->getNumColumns();
-}
-
-static void printHLSLMatrixBefore(TypePrinter &TP, const ConstantMatrixType *T,
-                                  raw_ostream &OS) {
-  OS << "matrix<";
-  TP.print(T->getElementType(), OS, StringRef());
-  OS << ", ";
-  printDims(T, OS);
-  OS << ">";
-  TP.spaceBeforePlaceHolder(OS);
-}
-
-static void printHLSLMatrixAfter(const ConstantMatrixType *T, raw_ostream &OS) {
-}
-
-static void printClangMatrixBefore(TypePrinter &TP, const ConstantMatrixType *T,
-                                   raw_ostream &OS) {
-  TP.printBefore(T->getElementType(), OS);
-  OS << " __attribute__((matrix_type(";
-  printDims(T, OS);
-  OS << ")))";
-}
-
 void TypePrinter::printConstantMatrixBefore(const ConstantMatrixType *T,
                                             raw_ostream &OS) {
-  if (Policy.UseHLSLTypes) {
-    printHLSLMatrixBefore(*this, T, OS);
-    return;
-  }
-  printClangMatrixBefore(*this, T, OS);
+  printBefore(T->getElementType(), OS);
+  OS << " __attribute__((matrix_type(";
+  OS << T->getNumRows() << ", " << T->getNumColumns();
+  OS << ")))";
 }
 
 void TypePrinter::printConstantMatrixAfter(const ConstantMatrixType *T,
                                            raw_ostream &OS) {
-  if (Policy.UseHLSLTypes) {
-    printHLSLMatrixAfter(T, OS);
-    return;
-  }
   printAfter(T->getElementType(), OS);
 }
 
 void TypePrinter::printDependentSizedMatrixBefore(
     const DependentSizedMatrixType *T, raw_ostream &OS) {
-  if (Policy.UseHLSLTypes) {
-    OS << "matrix<";
-    print(T->getElementType(), OS, StringRef());
-    OS << ", ";
-    if (T->getRowExpr())
-      T->getRowExpr()->printPretty(OS, nullptr, Policy);
-    OS << ", ";
-    if (T->getColumnExpr())
-      T->getColumnExpr()->printPretty(OS, nullptr, Policy);
-    OS << ">";
-    spaceBeforePlaceHolder(OS);
-  } else {
-    printBefore(T->getElementType(), OS);
-    OS << " __attribute__((matrix_type(";
-    if (T->getRowExpr())
-      T->getRowExpr()->printPretty(OS, nullptr, Policy);
-    OS << ", ";
-    if (T->getColumnExpr())
-      T->getColumnExpr()->printPretty(OS, nullptr, Policy);
-    OS << ")))";
-  }
+  printBefore(T->getElementType(), OS);
+  OS << " __attribute__((matrix_type(";
+  if (T->getRowExpr())
+    T->getRowExpr()->printPretty(OS, nullptr, Policy);
+  OS << ", ";
+  if (T->getColumnExpr())
+    T->getColumnExpr()->printPretty(OS, nullptr, Policy);
+  OS << ")))";
 }
 
 void TypePrinter::printDependentSizedMatrixAfter(
     const DependentSizedMatrixType *T, raw_ostream &OS) {
-  if (!Policy.UseHLSLTypes)
-    printAfter(T->getElementType(), OS);
+  printAfter(T->getElementType(), OS);
 }
 
 void
@@ -981,10 +912,6 @@ StringRef clang::getParameterABISpelling(ParameterABI ABI) {
     return "swift_error_result";
   case ParameterABI::SwiftIndirectResult:
     return "swift_indirect_result";
-  case ParameterABI::HLSLOut:
-    return "out";
-  case ParameterABI::HLSLInOut:
-    return "inout";
   }
   llvm_unreachable("bad parameter ABI kind");
 }
@@ -1007,17 +934,7 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
       if (EPI.isNoEscape())
         OS << "__attribute__((noescape)) ";
       auto ABI = EPI.getABI();
-      if (ABI == ParameterABI::HLSLInOut || ABI == ParameterABI::HLSLOut) {
-        OS << getParameterABISpelling(ABI) << " ";
-        if (Policy.UseHLSLTypes) {
-          // This is a bit of a hack because we _do_ use reference types in the
-          // AST for representing inout and out parameters so that code
-          // generation is sane, but when re-printing these for HLSL we need to
-          // skip the reference.
-          print(T->getParamType(i).getNonReferenceType(), OS, StringRef());
-          continue;
-        }
-      } else if (ABI != ParameterABI::Ordinary)
+      if (ABI != ParameterABI::Ordinary)
         OS << "__attribute__((" << getParameterABISpelling(ABI) << ")) ";
 
       print(T->getParamType(i), OS, StringRef());
@@ -2007,16 +1924,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::BTFTypeTag:
     llvm_unreachable("BTFTypeTag attribute handled separately");
 
-  case attr::HLSLResourceClass:
-  case attr::HLSLIsROV:
-  case attr::HLSLRawBuffer:
-  case attr::HLSLContainedType:
-  case attr::HLSLIsCounter:
-  case attr::HLSLResourceDimension:
-  case attr::HLSLIsArray:
-  case attr::HLSLIsMultiSampled:
-    llvm_unreachable("HLSL resource type attributes handled separately");
-
   case attr::OpenCLPrivateAddressSpace:
   case attr::OpenCLGlobalAddressSpace:
   case attr::OpenCLGlobalDeviceAddressSpace:
@@ -2024,7 +1931,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::OpenCLLocalAddressSpace:
   case attr::OpenCLConstantAddressSpace:
   case attr::OpenCLGenericAddressSpace:
-  case attr::HLSLGroupSharedAddressSpace:
   case attr::SYCLPrivateAddressSpace:
   case attr::SYCLGlobalAddressSpace:
   case attr::SYCLLocalAddressSpace:
@@ -2076,13 +1982,6 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
 
   case attr::NSReturnsRetained:
     OS << "ns_returns_retained";
-    break;
-
-  case attr::HLSLRowMajor:
-    OS << "row_major";
-    break;
-  case attr::HLSLColumnMajor:
-    OS << "column_major";
     break;
 
   // FIXME: When Sema learns to form this AttributedType, avoid printing the
@@ -2178,91 +2077,6 @@ void TypePrinter::printOverflowBehaviorBefore(const OverflowBehaviorType *T,
 void TypePrinter::printOverflowBehaviorAfter(const OverflowBehaviorType *T,
                                              raw_ostream &OS) {
   printAfter(T->getUnderlyingType(), OS);
-}
-
-void TypePrinter::printHLSLAttributedResourceBefore(
-    const HLSLAttributedResourceType *T, raw_ostream &OS) {
-  printBefore(T->getWrappedType(), OS);
-}
-
-void TypePrinter::printHLSLAttributedResourceAfter(
-    const HLSLAttributedResourceType *T, raw_ostream &OS) {
-  printAfter(T->getWrappedType(), OS);
-  const HLSLAttributedResourceType::Attributes &Attrs = T->getAttrs();
-  OS << " [[hlsl::resource_class(\""
-     << HLSLResourceClassAttr::ConvertResourceClassToStr(Attrs.ResourceClass)
-     << "\")]]";
-  if (Attrs.IsROV)
-    OS << " [[hlsl::is_rov]]";
-  if (Attrs.RawBuffer)
-    OS << " [[hlsl::raw_buffer]]";
-  if (Attrs.IsCounter)
-    OS << " [[hlsl::is_counter]]";
-  if (Attrs.IsArray)
-    OS << " [[hlsl::is_array]]";
-  if (Attrs.isMultiSampled())
-    OS << " [[hlsl::is_ms]]";
-
-  QualType ContainedTy = T->getContainedType();
-  if (!ContainedTy.isNull()) {
-    OS << " [[hlsl::contained_type(";
-    printBefore(ContainedTy, OS);
-    printAfter(ContainedTy, OS);
-    OS << ")]]";
-  }
-
-  if (Attrs.ResourceDimension != llvm::dxil::ResourceDimension::Unknown)
-    OS << " [[hlsl::dimension(\""
-       << HLSLResourceDimensionAttr::ConvertResourceDimensionToStr(
-              Attrs.ResourceDimension)
-       << "\")]]";
-}
-
-void TypePrinter::printHLSLInlineSpirvBefore(const HLSLInlineSpirvType *T,
-                                             raw_ostream &OS) {
-  OS << "__hlsl_spirv_type<" << T->getOpcode();
-
-  OS << ", " << T->getSize();
-  OS << ", " << T->getAlignment();
-
-  for (auto &Operand : T->getOperands()) {
-    using SpirvOperandKind = SpirvOperand::SpirvOperandKind;
-
-    OS << ", ";
-    switch (Operand.getKind()) {
-    case SpirvOperandKind::ConstantId: {
-      QualType ConstantType = Operand.getResultType();
-      OS << "vk::integral_constant<";
-      printBefore(ConstantType, OS);
-      printAfter(ConstantType, OS);
-      OS << ", ";
-      OS << Operand.getValue();
-      OS << ">";
-      break;
-    }
-    case SpirvOperandKind::Literal:
-      OS << "vk::Literal<vk::integral_constant<uint, ";
-      OS << Operand.getValue();
-      OS << ">>";
-      break;
-    case SpirvOperandKind::TypeId: {
-      QualType Type = Operand.getResultType();
-      printBefore(Type, OS);
-      printAfter(Type, OS);
-      break;
-    }
-    default:
-      llvm_unreachable("Invalid SpirvOperand kind!");
-      break;
-    }
-  }
-
-  OS << ">";
-}
-
-void TypePrinter::printHLSLInlineSpirvAfter(const HLSLInlineSpirvType *T,
-                                            raw_ostream &OS) {
-  // nothing to do
 }
 
 void TypePrinter::printObjCInterfaceBefore(const ObjCInterfaceType *T,
@@ -2746,20 +2560,6 @@ std::string Qualifiers::getAddrSpaceAsString(LangAS AS) {
     return "__uptr __ptr32";
   case LangAS::ptr64:
     return "__ptr64";
-  case LangAS::hlsl_groupshared:
-    return "groupshared";
-  case LangAS::hlsl_constant:
-    return "hlsl_constant";
-  case LangAS::hlsl_private:
-    return "hlsl_private";
-  case LangAS::hlsl_device:
-    return "hlsl_device";
-  case LangAS::hlsl_input:
-    return "hlsl_input";
-  case LangAS::hlsl_output:
-    return "hlsl_output";
-  case LangAS::hlsl_push_constant:
-    return "hlsl_push_constant";
   case LangAS::wasm_funcref:
     return "__funcref";
   case LangAS::amdgpu_barrier:

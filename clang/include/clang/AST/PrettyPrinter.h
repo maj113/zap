@@ -94,7 +94,7 @@ struct PrintingPolicy {
         UsePreferredNames(true), AlwaysIncludeTypeForTemplateArgument(false),
         CleanUglifiedParameters(false), ResolveDecltype(false),
         EntireContentsOfLargeArray(true), PrettyEnums(true),
-        UseEnumerators(true), UseHLSLTypes(LO.HLSL),
+        UseEnumerators(true),
         SuppressDeclAttributes(false), SuppressLambdaBody(false) {}
 
   /// Adjust this printing policy for cases where it's known that we're
@@ -374,11 +374,6 @@ struct PrintingPolicy {
   /// enumerator name or via cast of an integer.
   LLVM_PREFERRED_TYPE(bool)
   unsigned UseEnumerators : 1;
-
-  /// Whether or not we're printing known HLSL code and should print HLSL
-  /// sugared types when possible.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned UseHLSLTypes : 1;
 
   /// Whether to suppress attributes in decl printing.
   LLVM_PREFERRED_TYPE(bool)

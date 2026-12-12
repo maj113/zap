@@ -385,10 +385,8 @@ def err_invalid_width_spec : Error<
 def err_invalid_complex_spec : Error<"'_Complex %0' is invalid">;
 
 def ext_auto_type_specifier : ExtWarn<
-  "'auto' type specifier is a %select{C++11|HLSL 202y}0 extension">,
+  "'auto' type specifier is a C++11 extension">,
   InGroup<CXX11>;
-def ext_hlsl_auto_type_specifier : ExtWarn<
-  ext_auto_type_specifier.Summary>, InGroup<HLSL202y>;
 def warn_auto_storage_class : Warning<
   "'auto' storage class specifier is redundant and incompatible with C++11">,
   InGroup<CXX11Compat>, DefaultIgnore;
@@ -4324,7 +4322,7 @@ def warn_availability_fuchsia_unavailable_minor : Warning<
   "Fuchsia API Level prohibits specifying a minor or sub-minor version">,
   InGroup<Availability>;
 def err_availability_unexpected_parameter: Error<
-  "unexpected parameter '%0' in availability attribute, not permitted in %select{HLSL|C/C++}1">;
+  "unexpected parameter '%0' in availability attribute, not permitted in C/C++">;
 
 def warn_unguarded_availability :
   Warning<"%0 is only available %select{|in %4 environment }3on %1 %2 or newer">,
@@ -6801,8 +6799,6 @@ def err_block_extern_cant_init : Error<
   "declaration of block scope identifier with linkage cannot have an initializer">;
 def warn_extern_init : Warning<"'extern' variable has an initializer">,
   InGroup<DiagGroup<"extern-initializer">>;
-def warn_hlsl_groupshared_init : Warning<"initializer of groupshared variable will be ignored">,
-  InGroup<DiagGroup<"groupshared-initializer">>, DefaultError;
 def err_variable_object_no_init : Error<
   "variable-sized object may not be initialized">;
 def err_excess_initializers : Error<
@@ -7899,8 +7895,6 @@ def err_typecheck_expect_int : Error<
   "used type %0 where integer is required">;
 def err_typecheck_expect_function_pointer
     : Error<"used type %0 where function pointer is required">;
-def err_typecheck_expect_hlsl_resource : Error<
-  "used type %0 where __hlsl_resource_t is required">;
 def err_typecheck_arithmetic_incomplete_or_sizeless_type : Error<
   "arithmetic on a pointer to %select{an incomplete|sizeless}0 type %1">;
 def err_typecheck_pointer_arith_function_type : Error<
@@ -9550,8 +9544,6 @@ def err_typecheck_lvalue_imag_not_modifiable_lvalue : Error<
 
 def err_typecheck_duplicate_vector_components_not_mlvalue : Error<
   "vector is not assignable (contains duplicate components)">;
-def err_typecheck_duplicate_matrix_components_not_mlvalue
-    : Error<"matrix is not assignable (contains duplicate components)">;
 def err_block_decl_ref_not_modifiable_lvalue : Error<
   "variable is not assignable (missing __block type specifier)">;
 def err_lambda_decl_ref_not_modifiable_lvalue : Error<
@@ -10001,12 +9993,6 @@ def err_typecheck_cond_incompatible_operands : Error<
 def err_typecheck_expect_scalar_or_vector : Error<
   "invalid operand of type %0 where %1 or "
   "a vector of such type is required">;
-def err_typecheck_expect_scalar_or_vector_or_matrix : Error<
-  "invalid operand of type %0 where %1 or "
-  "a vector or matrix of such type is required">;
-def err_typecheck_expect_any_scalar_or_vector_or_matrix : Error<
-  "invalid operand of type %0%select{| where a scalar or vector is required|"
-  " where a scalar, vector, or matrix is required}1">;
 def err_typecheck_expect_flt_or_vector : Error<
   "invalid operand of type %0 where floating, complex or "
   "a vector of such types is required">;
@@ -13603,8 +13589,6 @@ def err_builtin_matrix_stride_too_small: Error<
   "stride must be greater or equal to the number of rows">;
 def err_builtin_matrix_invalid_dimension: Error<
   "%0 dimension is outside the allowed range [1, %1]">;
-def err_builtin_matrix_invalid_member
-    : Error<"invalid matrix member '%0' expected %1">;
 
 def warn_mismatched_import : Warning<
   "%select{import module|import name|export name}0 (%1) does not match the %select{import module|import name|export name}0 (%2) of the "
@@ -13821,248 +13805,6 @@ def err_std_source_location_impl_malformed : Error<
 
 def err_std_initializer_list_malformed : Error<
   "%0 layout not recognized. Must be a non-polymorphic class type with no bases and two fields: a 'const E *' and either another 'const E *' or a 'std::size_t'">;
-
-def err_hlsl_builtin_resource_coordinate_dimension_mismatch : Error<
-  "builtin %0 resource coordinate dimension mismatch: expected %1, found %2">;
-
-// HLSL Diagnostics
-def err_hlsl_cstor_dstor : Error<"HLSL does not support constructors or destructors">;
-def err_hlsl_langstd_unimplemented : Error<"support for HLSL language version %0 is incomplete">;
-def err_hlsl_attr_unsupported_in_stage : Error<"attribute %0 is unsupported in '%1' shaders, requires %select{|one of the following: }2%3">;
-def err_hlsl_attr_invalid_type : Error<
-   "attribute %0 only applies to a field or parameter of type '%1'">;
-def err_hlsl_attr_invalid_ast_node : Error<
-   "attribute %0 only applies to %1">;
-def err_hlsl_attr_incompatible
-    : Error<"%0 attribute is not compatible with %1 attribute">;
-def err_hlsl_matrix_layout_non_matrix
-    : Error<"%0 attribute can only be applied to a matrix type">;
-def err_hlsl_matrix_layout_conflict
-    : Error<"%0 and %1 attributes are not compatible">;
-
-def err_hlsl_ambiguous_entry_point : Error<
-   "ambiguous entry point definition '%0'">;
-def err_hlsl_missing_entry_point : Error<"missing entry point definition '%0'">;
-def err_hlsl_entry_shader_attr_mismatch : Error<
-   "%0 attribute on entry function does not match the target profile">;
-def err_hlsl_numthreads_argument_oor : Error<"argument '%select{X|Y|Z}0' to numthreads attribute cannot exceed %1">;
-def err_hlsl_numthreads_invalid : Error<"total number of threads cannot exceed %0">;
-def err_hlsl_missing_numthreads : Error<"missing numthreads attribute for %0 shader entry">;
-def err_hlsl_attribute_param_mismatch : Error<"%0 attribute parameters do not match the previous declaration">;
-def err_hlsl_duplicate_parameter_modifier : Error<"duplicate parameter modifier %0">;
-def err_hlsl_interpolation_conflict : Error<
-  "'nointerpolation' cannot be combined with other interpolation modifiers">;
-def err_hlsl_interpolation_semantic : Error<
-  "'nointerpolation' cannot be used on %0">;
-def err_hlsl_interpolation_type : Error<
-  "interpolation modifiers other than 'nointerpolation' cannot be used with type %0">;
-def warn_hlsl_duplicate_interpolation : Warning<
-  "duplicate interpolation modifier %0">,
-  InGroup<DuplicateDeclSpecifier>;
-def warn_hlsl_interpolation_override : Warning<
-  "interpolation modifier '%select{centroid|sample}0' overrides "
-  "'%select{center|centroid}1'">,
-  InGroup<IgnoredAttributes>;
-def err_hlsl_missing_semantic_annotation : Error<
-  "semantic annotations must be present for all parameters of an entry "
-  "function or patch constant function">;
-def note_hlsl_semantic_used_here : Note<"%0 used here">;
-def err_hlsl_unknown_semantic : Error<"unknown HLSL semantic %0">;
-def err_hlsl_semantic_indexing_not_supported
-    : Error<"semantic %0 does not allow indexing">;
-def err_hlsl_semantic_index_out_of_range
-    : Error<"semantic %0 index %1 exceeds the maximum supported index %2">;
-def err_hlsl_semantic_zero_sized_array
-    : Error<"semantic %0 cannot be applied to a zero-sized array">;
-def err_hlsl_semantic_64bit_type
-    : Error<"semantic %0 cannot use 64-bit component types in DXIL shader inputs "
-            "or outputs (was %1)">;
-def err_hlsl_semantic_invalid_type
-    : Error<"semantic %0 must be a "
-            "%select{scalar|scalar or vector of up to %2 components|vector of %2 components}1 of "
-            "%select{16 or 32 bit integer|32 bit integer|"
-            "16 or 32 bit floating-point|16 or 32 bit unsigned integer|"
-            "32 bit unsigned integer}3 type (was %4)">;
-def err_hlsl_init_priority_unsupported : Error<
-  "initializer priorities are not supported in HLSL">;
-def err_hlsl_semantic_index_overlap : Error<"semantic index overlap %0">;
-def err_hlsl_semantic_unsupported_iotype_for_stage
-    : Error<"semantic %0 is not supported in %1 shader %2">;
-def err_hlsl_semantic_in_wrong_shader_model
-    : Error<"semantic %0 requires shader model %1 or greater">;
-def err_hlsl_semantic_partial_explicit_indexing
-    : Error<"partial explicit stage input location assignment via "
-            "vk::location(X) unsupported">;
-
-def warn_hlsl_user_defined_type_missing_member: Warning<"binding type '%select{t|u|b|s|c}0' only applies to types containing %select{SRV resources|UAV resources|constant buffer resources|sampler state|numeric types}0">, InGroup<LegacyConstantRegisterBinding>;
-def err_hlsl_binding_type_mismatch: Error<"binding type '%select{t|u|b|s|c}0' only applies to %select{SRV resources|UAV resources|constant buffer resources|sampler state|numeric variables in the global scope}0">;
-def err_hlsl_binding_type_invalid: Error<"binding type '%0' is invalid">;
-def err_hlsl_duplicate_register_annotation: Error<"binding type '%select{t|u|b|s|c|i}0' cannot be applied more than once">;
-def warn_hlsl_register_type_c_packoffset: Warning<"binding type 'c' ignored in buffer declaration. Did you mean 'packoffset'?">, InGroup<LegacyConstantRegisterBinding>, DefaultError;
-def warn_hlsl_deprecated_register_type_b: Warning<"binding type 'b' only applies to constant buffers. The 'bool constant' binding type is no longer supported">, InGroup<LegacyConstantRegisterBinding>, DefaultError;
-def warn_hlsl_deprecated_register_type_i: Warning<"binding type 'i' ignored. The 'integer constant' binding type is no longer supported">, InGroup<LegacyConstantRegisterBinding>, DefaultError;
-def err_hlsl_unsupported_register_number : Error<"register number should be an integer">;
-def err_hlsl_register_number_too_large : Error<"register number should not exceed 4294967295">;
-def err_hlsl_expected_space : Error<"invalid space specifier '%0' used; expected 'space' followed by an integer, like space1">;
-def err_hlsl_space_on_global_constant : Error<"register space cannot be specified on global constants">;
-def warn_hlsl_implicit_binding : Warning<"resource has implicit register binding">, InGroup<HLSLImplicitBinding>, DefaultIgnore;
-def warn_hlsl_packoffset_mix : Warning<"cannot mix packoffset elements with nonpackoffset elements in a cbuffer">,
-    InGroup<HLSLMixPackOffset>;
-def err_hlsl_packoffset_overlap : Error<"packoffset overlap between %0, %1">;
-def err_hlsl_packoffset_cross_reg_boundary : Error<"packoffset cannot cross register boundary">;
-def err_hlsl_invalid_register_or_packoffset
-    : Error<"register or packoffset bind is not valid">;
-def err_hlsl_packoffset_alignment_mismatch
-    : Error<"packoffset at 'y' does not match alignment %0 required by %1">;
-def err_hlsl_pointers_unsupported : Error<
-  "%select{pointers|references}0 are unsupported in HLSL">;
-def err_hlsl_missing_resource_class : Error<"HLSL resource needs to have [[hlsl::resource_class()]] attribute">;
-def err_hlsl_attribute_needs_intangible_type: Error<"attribute %0 can be used only on HLSL intangible type %1">;
-def err_hlsl_incorrect_num_initializers: Error<
-  "too %select{few|many}0 initializers in list for type %1 "
-  "(expected %2 but found %3)">;
-def err_hlsl_rootsignature_entry: Error<
-   "rootsignature specified as target environment but entry, %0, was not defined">;
-
-def err_hlsl_operator_unsupported : Error<
-  "the '%select{&|*|->}0' operator is unsupported in HLSL">;
-
-def warn_hlsl_groupshared_202x : Warning<
-  "support for groupshared parameter annotation not added until HLSL 202x">,
-  InGroup<HLSLAvailability>;
-def warn_hlsl_groupshared_inout : Warning<
-  "passing groupshared variable to a parameter annotated with inout. "
-  "See 'groupshared' parameter annotation added in 202x">,
-  InGroup<HLSLAvailability>;
-def err_hlsl_param_qualifier_mismatch :
-  Error<"conflicting parameter qualifier %0 on parameter %1">;
-def err_hlsl_vector_compound_assignment_truncation : Error<
-  "left hand operand of type %0 to compound assignment cannot be truncated "
-  "when used with right hand operand of type %1">;
-def err_hlsl_long_vector_swizzle : Error<
-  "invalid swizzle %0 on vector of over 4 elements">;
-def err_hlsl_builtin_scalar_vector_mismatch
-    : Error<
-          "%select{all|second and third}0 arguments to %1 must be of scalar or "
-          "vector type with matching scalar element type%diff{: $ vs $|}2,3">;
-
-def err_hlsl_matrix_element_not_in_bounds
-    : Error<"matrix %select{row|column}0 element accessor is out of bounds of "
-            "%select{zero|one}1 based indexing">;
-
-def err_hlsl_matrix_index_out_of_bounds
-    : Error<"matrix %select{row|column}0 index %1 is out of bounds of "
-            "%select{rows|columns}0 size %2">;
-
-def err_hlsl_matrix_swizzle_invalid_length
-    : Error<"matrix swizzle length must be between 1 and 4 but is %0">;
-
-def warn_hlsl_impcast_vector_truncation : Warning<
-  "implicit conversion truncates vector: %0 to %1">, InGroup<VectorConversion>;
-
-def warn_hlsl_impcast_matrix_truncation : Warning<
-  "implicit conversion truncates matrix: %0 to %1">, InGroup<MatrixConversion>;
-
-def warn_hlsl_availability : Warning<
-  "%0 is only available %select{|in %4 environment }3on %1 %2 or newer">,
-  InGroup<HLSLAvailability>, DefaultError;
-def warn_hlsl_availability_unavailable :
-  Warning<err_unavailable.Summary>,
-  InGroup<HLSLAvailability>, DefaultError;
-def error_hlsl_inout_scalar_extension : Error<"illegal scalar extension cast on argument %0 to %select{|in}1out paramemter">;
-def error_hlsl_inout_lvalue : Error<"cannot bind non-lvalue argument %0 to %select{|in}1out parameter">;
-
-def err_hlsl_atomic_arg_addr_space : Error<
-  "%ordinal0 argument to atomic builtin must reference groupshared or device "
-  "memory (was %1)">;
-
-def err_hlsl_builtin_requires_sm : Error<
-  "%0 requires shader model %1 or newer">;
-
-def err_hlsl_export_not_on_function : Error<
-  "export declaration can only be used on functions">;
-
-def err_hlsl_attribute_in_wrong_shader_model: Error<
-  "attribute %0 requires shader model %1 or greater">;
-
-def warn_attr_min_eq_max:  Warning<
-  "%0 attribute minimum and maximum arguments are equal">,
-  InGroup<HLSLAttributeStatement>, DefaultError;
-
-def err_hlsl_attribute_number_arguments_insufficient_shader_model: Error<
-  "attribute %0 with %1 arguments requires shader model %2 or greater">;
-def warn_hlsl_wavesize_unsupported_spirv : Warning<
-  "attribute 'WaveSize' is not supported for the SPIR-V target; "
-  "consider using VK_EXT_subgroup_size_control">,
-  InGroup<HLSLAttributeStatement>;
-def err_hlsl_expect_arg_const_int_one_or_neg_one: Error<
-  "argument %0 must be constant integer 1 or -1">;
-def err_invalid_hlsl_resource_type: Error<
-  "invalid __hlsl_resource_t type attributes">;
-
-def err_hlsl_spirv_only: Error<"%0 is only available for the SPIR-V target">;
-def err_hlsl_dxil_only: Error<"%0 is only available for the DirectX target">;
-def err_hlsl_invalid_barrier_memory_flags: Error<
-  "invalid MemoryTypeFlags for Barrier operation; expected 0, ALL_MEMORY, or "
-  "some combination of UAV_MEMORY, GROUP_SHARED_MEMORY, NODE_INPUT_MEMORY, "
-  "NODE_OUTPUT_MEMORY flags">;
-def err_hlsl_invalid_barrier_semantic_flags: Error<
-  "invalid SemanticFlags for Barrier operation; expected 0 or some "
-  "combination of GROUP_SYNC, GROUP_SCOPE, DEVICE_SCOPE flags">;
-def err_hlsl_barrier_flag_requires_group: Error<
-  "%select{GROUP_SHARED_MEMORY|GROUP_SYNC|GROUP_SCOPE}0 specified for Barrier "
-  "operation when context has no visible group">;
-def err_hlsl_barrier_resource_requires_group: Error<
-  "resource Barrier operation requires a shader stage with a visible group">;
-def err_hlsl_barrier_node_memory_requires_node: Error<
-  "NODE_INPUT_MEMORY or NODE_OUTPUT_MEMORY may only be specified for Barrier "
-  "operation in a node shader">;
-def err_hlsl_barrier_scope_requires_memory: Error<
-  "%select{GROUP_SCOPE requires a nonzero MemoryTypeFlags argument|"
-  "DEVICE_SCOPE requires UAV_MEMORY or NODE_INPUT_MEMORY in MemoryTypeFlags}0">;
-def err_hlsl_vk_literal_must_contain_constant: Error<"the argument to vk::Literal must be a vk::integral_constant">;
-
-def err_hlsl_invalid_rootsig_value : Error<"value must be in the range [%0, %1]">;
-def err_hlsl_invalid_rootsig_flag : Error< "invalid flags for version 1.%0">;
-def err_hlsl_invalid_mixed_resources: Error< "sampler and non-sampler resource mixed in descriptor table">;
-def err_hlsl_appending_onto_unbound: Error<"offset appends to unbounded descriptor range">;
-def err_hlsl_offset_overflow: Error<"descriptor range offset overflows [%0, %1]">;
-
-def subst_hlsl_format_ranges: TextSubstitution<
-  "%select{t|u|b|s}0[%1;%select{%3]|unbounded)}2">;
-
-def err_hlsl_resource_range_overlap: Error<
-  "resource ranges %sub{subst_hlsl_format_ranges}0,1,2,3 and %sub{subst_hlsl_format_ranges}4,5,6,7 "
-  "overlap within space = %8 and visibility = "
-  "%select{All|Vertex|Hull|Domain|Geometry|Pixel|Amplification|Mesh}9">;
-def note_hlsl_resource_range_here: Note<"overlapping resource range here">;
-
-def err_hlsl_incomplete_resource_array_in_function_param: Error<
-  "incomplete resource array in a function parameter">;
-def err_hlsl_resource_param_in_noinline_function: Error<
-  "resource type %0 cannot be used as a parameter of a noinline function">;
-def err_hlsl_assign_to_global_resource: Error<
-  "assignment to global resource variable %0 is not allowed">;
-def warn_hlsl_assigning_local_resource_is_not_unique
-    : Warning<"assignment of %0 to local resource %1 is not to the same "
-              "unique global resource">,
-      InGroup<HLSLExplicitBinding>;
-
-def err_hlsl_push_constant_unique
-    : Error<"cannot have more than one push constant block">;
-def err_hlsl_sample_double_element_type
-    : Error<"'%0' is not supported for resources containing %1">;
-def err_hlsl_sample_integer_element_type
-    : Error<"'%0' on resources containing %1 requires shader model 6.7 or "
-            "newer; the target shader model is %2">;
-def err_hlsl_samplecmp_requires_float
-    : Error<"'SampleCmp' and 'SampleCmpLevelZero' require resource to contain "
-            "a floating point type">;
-def err_hlsl_gathercmp_invalid_component
-    : Error<"gatherCmp%select{Red|Green|Blue|Alpha}0 operations on the Vulkan target are not supported; only GatherCmp and GatherCmpRed are allowed">;
-
-def err_hlsl_resource_member_array_access_not_constant
-    : Error<"index for struct array inside cbuffer that contains resources must be a constant integer expression">;
 
 def err_matrix_logical_operations_supported_for_hlsl : Error<
   "matix logical operations are only supported for HLSL">;

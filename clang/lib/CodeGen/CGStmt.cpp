@@ -790,7 +790,6 @@ void CodeGenFunction::EmitAttributedStmt(const AttributedStmt &S) {
   bool noinline = InNoInlineAttributedStmt;
   bool alwaysinline = InAlwaysInlineAttributedStmt;
   bool noconvergent = InNoConvergentAttributedStmt;
-  HLSLControlFlowHintAttr::Spelling flattenOrBranch = HLSLControlFlowAttr;
   const CallExpr *musttail = MustTailCall;
   const AtomicAttr *AA = nullptr;
 
@@ -828,9 +827,6 @@ void CodeGenFunction::EmitAttributedStmt(const AttributedStmt &S) {
     case attr::Atomic:
       AA = cast<AtomicAttr>(A);
       break;
-    case attr::HLSLControlFlowHint: {
-      flattenOrBranch = cast<HLSLControlFlowHintAttr>(A)->getSemanticSpelling();
-    } break;
     }
   }
 
@@ -842,7 +838,6 @@ void CodeGenFunction::EmitAttributedStmt(const AttributedStmt &S) {
   SaveAndRestore save_alwaysinline(InAlwaysInlineAttributedStmt, alwaysinline);
   SaveAndRestore save_noconvergent(InNoConvergentAttributedStmt, noconvergent);
   SaveAndRestore save_musttail(MustTailCall, musttail);
-  SaveAndRestore save_flattenOrBranch(HLSLControlFlowAttr, flattenOrBranch);
   CGAtomicOptionsRAII AORAII(CGM, AA);
   EmitStmt(S.getSubStmt(), S.getAttrs());
 }
@@ -2399,19 +2394,6 @@ void CodeGenFunction::EmitSwitchStmt(const SwitchStmt &S) {
 
   SwitchInsn = Builder.CreateSwitch(CondV, DefaultBlock);
   addInstToNewSourceAtom(SwitchInsn, CondV);
-
-  if (HLSLControlFlowAttr != HLSLControlFlowHintAttr::SpellingNotCalculated) {
-    llvm::MDBuilder MDHelper(CGM.getLLVMContext());
-    llvm::ConstantInt *BranchHintConstant =
-        HLSLControlFlowAttr ==
-                HLSLControlFlowHintAttr::Spelling::Microsoft_branch
-            ? llvm::ConstantInt::get(CGM.Int32Ty, 1)
-            : llvm::ConstantInt::get(CGM.Int32Ty, 2);
-    llvm::Metadata *Vals[] = {MDHelper.createString("hlsl.controlflow.hint"),
-                              MDHelper.createConstant(BranchHintConstant)};
-    SwitchInsn->setMetadata("hlsl.controlflow.hint",
-                            llvm::MDNode::get(CGM.getLLVMContext(), Vals));
-  }
 
   if (PGO->haveRegionCounts()) {
     // Walk the SwitchCase list to find how many there are.

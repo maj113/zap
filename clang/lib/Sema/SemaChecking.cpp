@@ -63,7 +63,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaSYCL.h"
@@ -4286,9 +4285,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
       return ExprError();
     break;
   }
-
-  if (getLangOpts().HLSL && HLSL().CheckBuiltinFunctionCall(BuiltinID, TheCall))
-    return ExprError();
 
   // Since the target specific builtins for each arch overlap, only check those
   // of the arch we are compiling for.
@@ -13120,7 +13116,7 @@ static void AnalyzeAssignment(Sema &S, BinaryOperator *E) {
 static void DiagnoseImpCast(Sema &S, const Expr *E, QualType SourceType,
                             QualType T, SourceLocation CContext, unsigned diag,
                             bool PruneControlFlow = false) {
-  // For languages like HLSL and OpenCL, implicit conversion diagnostics listing
+  // For languages like OpenCL, implicit conversion diagnostics listing
   // address space annotations isn't really useful. The warnings aren't because
   // you're converting a `private int` to `unsigned int`, it is because you're
   // conerting `int` to `unsigned int`.
@@ -13650,19 +13646,10 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
         return;
       return DiagnoseImpCast(*this, E, T, CC, diag::warn_impcast_vector_scalar);
     }
-    if (getLangOpts().HLSL &&
-        Target->castAs<VectorType>()->getNumElements() <
-            Source->castAs<VectorType>()->getNumElements()) {
-      // Diagnose vector truncation but don't return. We may also want to
-      // diagnose an element conversion.
-      DiagnoseImpCast(*this, E, T, CC,
-                      diag::warn_hlsl_impcast_vector_truncation);
-    }
 
     // If the vector cast is cast between two vectors of the same size, it is
-    // a bitcast, not a conversion, except under HLSL where it is a conversion.
-    if (!getLangOpts().HLSL &&
-        Context.getTypeSize(Source) == Context.getTypeSize(Target))
+    // a bitcast, not a conversion.
+    if (Context.getTypeSize(Source) == Context.getTypeSize(Target))
       return;
 
     Source = cast<VectorType>(Source)->getElementType().getTypePtr();
@@ -13675,15 +13662,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (isa<ConstantMatrixType>(Source)) {
     if (Target->isScalarType())
       return DiagnoseImpCast(*this, E, T, CC, diag::warn_impcast_matrix_scalar);
-
-    if (getLangOpts().HLSL && isa<ConstantMatrixType>(Target) &&
-        Target->castAs<ConstantMatrixType>()->getNumElementsFlattened() <
-            Source->castAs<ConstantMatrixType>()->getNumElementsFlattened()) {
-      // Diagnose Matrix truncation but don't return. We may also want to
-      // diagnose an element conversion.
-      DiagnoseImpCast(*this, E, T, CC,
-                      diag::warn_hlsl_impcast_matrix_truncation);
-    }
 
     Source = cast<ConstantMatrixType>(Source)->getElementType().getTypePtr();
     Target = cast<ConstantMatrixType>(Target)->getElementType().getTypePtr();
@@ -14196,12 +14174,8 @@ static void AnalyzeImplicitConversions(
   // Propagate whether we are in a C++ list initialization expression.
   // If so, we do not issue warnings for implicit int-float conversion
   // precision loss, because C++11 narrowing already handles it.
-  //
-  // HLSL's initialization lists are special, so they shouldn't observe the C++
-  // behavior here.
-  bool IsListInit =
-      Item.IsListInit || (isa<InitListExpr>(OrigE) &&
-                          S.getLangOpts().CPlusPlus && !S.getLangOpts().HLSL);
+  bool IsListInit = Item.IsListInit ||
+                    (isa<InitListExpr>(OrigE) && S.getLangOpts().CPlusPlus);
 
   if (E->isTypeDependent() || E->isValueDependent())
     return;
@@ -14310,18 +14284,6 @@ static void AnalyzeImplicitConversions(
     if (!CE->getType()->isVoidType() && E->getType()->isAtomicType())
       S.Diag(E->getBeginLoc(), diag::warn_atomic_implicit_seq_cst);
     WorkList.push_back({E, CC, IsListInit});
-    return;
-  }
-
-  if (auto *OutArgE = dyn_cast<HLSLOutArgExpr>(E)) {
-    WorkList.push_back({OutArgE->getArgLValue(), CC, IsListInit});
-    // The base expression is only used to initialize the parameter for
-    // arguments to `inout` parameters, so we only traverse down the base
-    // expression for `inout` cases.
-    if (OutArgE->isInOut())
-      WorkList.push_back(
-          {OutArgE->getCastedTemporary()->getSourceExpr(), CC, IsListInit});
-    WorkList.push_back({OutArgE->getWritebackCast(), CC, IsListInit});
     return;
   }
 

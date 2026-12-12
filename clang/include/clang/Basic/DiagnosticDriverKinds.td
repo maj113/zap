@@ -820,38 +820,7 @@ def err_drv_target_variant_invalid : Error<
 
 def err_drv_invalid_directx_shader_module : Error<
   "invalid profile : %0">;
-def err_drv_dxc_invalid_matrix_layout : Error<
-  "cannot specify /Zpr and /Zpc together">;
-def err_drv_dxc_missing_target_profile : Error<
-  "target profile option (-T) is missing">;
-def err_drv_dxc_Fre_requires_Fo_metal
-    : Error<"-Fre option requires -Fo option when targeting Metal">;
-def err_drv_dxc_invalid_shader_hash
-    : Error<"cannot specify both /Zss and /Zsb">;
-def err_drv_hlsl_unsupported_target : Error<
-  "HLSL code generation is unsupported for target '%0'">;
-def err_drv_hlsl_bad_shader_required_in_target : Error<
-  "%select{shader model|Vulkan environment|shader stage}0 is required as %select{OS|environment}1 in target '%2' for HLSL code generation">;
-def err_drv_hlsl_16bit_types_unsupported: Error<
-  "'%0' option requires target HLSL Version >= 2018%select{| and shader model >= 6.2}1, but HLSL Version is '%2'%select{| and shader model is '%3'}1">;
-def err_drv_hlsl_bad_shader_unsupported : Error<
-  "%select{shader model|Vulkan environment|shader stage}0 '%1' in target '%2' is invalid for HLSL code generation">;
-def warn_drv_dxc_missing_dxv : Warning<
-  "dxv not found; resulting DXIL will not be validated or signed for use in "
-  "release environment">, InGroup<DXILValidation>;
-def warn_drv_dxc_missing_spirv_val : Warning<
-  "spirv-val not found; resulting SPIR-V will not be validated">,
-  InGroup<SPIRVValidation>;
 
-def err_drv_invalid_range_dxil_validator_version : Error<
-  "invalid validator version : %0; validator version must be less than or "
-  "equal to current internal version">;
-def err_drv_invalid_format_dxil_validator_version : Error<
-  "invalid validator version : %0; format of validator version is "
-  "\"<major>.<minor>\" (ex:\"1.4\")">;
-def err_drv_invalid_empty_dxil_validator_version : Error<
-  "invalid validator version : %0; if validator major version is 0, minor "
-  "version must also be 0">;
 
 def warn_drv_sarif_format_unstable : Warning<
   "diagnostic formatting in SARIF mode is currently unstable">,

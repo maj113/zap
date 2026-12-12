@@ -1286,21 +1286,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
     // OpenCL pipe
   case tok::kw_pipe:
 
-    // HLSL interpolation and address space qualifiers
-  case tok::kw_nointerpolation:
-  case tok::kw_linear:
-  case tok::kw_centroid:
-  case tok::kw_noperspective:
-  case tok::kw_sample:
-  case tok::kw_center:
-  case tok::kw_groupshared:
-  case tok::kw_in:
-  case tok::kw_inout:
-  case tok::kw_out:
-    // HLSL matrix layout qualifiers
-  case tok::kw_row_major:
-  case tok::kw_column_major:
-
     // GNU
   case tok::kw_restrict:
   case tok::kw__Complex:
@@ -1559,10 +1544,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
   case tok::annot_pack_indexing_type:
 #define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLPackedTypes.def"
     if (NextToken().is(tok::l_paren))
       return TPResult::Ambiguous;
 
@@ -1703,10 +1684,6 @@ bool Parser::isCXXDeclarationSpecifierAType() {
   case tok::kw__Sat:
 #define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
 #include "clang/Basic/OpenCLImageTypes.def"
-#define HLSL_INTANGIBLE_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLIntangibleTypes.def"
-#define HLSL_PACKED_TYPE(Name, Id, SingletonId) case tok::kw_##Name:
-#include "clang/Basic/HLSLPackedTypes.def"
     return true;
 
   case tok::kw_auto:
@@ -1832,8 +1809,8 @@ Parser::TPResult Parser::TryParseParameterDeclarationClause(
         CXX11AttributeKind::NotAttributeSpecifier)
       return TPResult::True;
 
-    if ((getLangOpts().MicrosoftExt || getLangOpts().HLSL) &&
-        Tok.is(tok::l_square) && hasLambdaLikeContinuation())
+    if (getLangOpts().MicrosoftExt && Tok.is(tok::l_square) &&
+        hasLambdaLikeContinuation())
       return TPResult::False;
 
     ParsedAttributes attrs(AttrFactory);

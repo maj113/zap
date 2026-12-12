@@ -938,15 +938,6 @@ void ASTStmtWriter::VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
   Code = serialization::EXPR_ARRAY_SUBSCRIPT;
 }
 
-void ASTStmtWriter::VisitMatrixSingleSubscriptExpr(
-    MatrixSingleSubscriptExpr *E) {
-  VisitExpr(E);
-  Record.AddStmt(E->getBase());
-  Record.AddStmt(E->getRowIdx());
-  Record.AddSourceLocation(E->getRBracketLoc());
-  Code = serialization::EXPR_ARRAY_SUBSCRIPT;
-}
-
 void ASTStmtWriter::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
   VisitExpr(E);
   Record.AddStmt(E->getBase());
@@ -1267,14 +1258,6 @@ void ASTStmtWriter::VisitExtVectorElementExpr(ExtVectorElementExpr *E) {
   Record.AddIdentifierRef(&E->getAccessor());
   Record.AddSourceLocation(E->getAccessorLoc());
   Code = serialization::EXPR_EXT_VECTOR_ELEMENT;
-}
-
-void ASTStmtWriter::VisitMatrixElementExpr(MatrixElementExpr *E) {
-  VisitExpr(E);
-  Record.AddStmt(E->getBase());
-  Record.AddIdentifierRef(&E->getAccessor());
-  Record.AddSourceLocation(E->getAccessorLoc());
-  Code = serialization::EXPR_MATRIX_ELEMENT;
 }
 
 void ASTStmtWriter::VisitInitListExpr(InitListExpr *E) {
@@ -3246,19 +3229,6 @@ void ASTStmtWriter::VisitOpenACCCacheConstruct(OpenACCCacheConstruct *S) {
   for (Expr *E : S->getVarList())
     Record.AddStmt(E);
   Code = serialization::STMT_OPENACC_CACHE_CONSTRUCT;
-}
-
-//===----------------------------------------------------------------------===//
-// HLSL Constructs/Directives.
-//===----------------------------------------------------------------------===//
-
-void ASTStmtWriter::VisitHLSLOutArgExpr(HLSLOutArgExpr *S) {
-  VisitExpr(S);
-  Record.AddStmt(S->getOpaqueArgLValue());
-  Record.AddStmt(S->getCastedTemporary());
-  Record.AddStmt(S->getWritebackCast());
-  Record.writeBool(S->isInOut());
-  Code = serialization::EXPR_HLSL_OUT_ARG;
 }
 
 //===----------------------------------------------------------------------===//

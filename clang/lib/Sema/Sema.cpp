@@ -44,7 +44,6 @@
 #include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenACC.h"
 #include "clang/Sema/SemaOpenCL.h"
@@ -261,7 +260,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       CodeCompletionPtr(
           std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
       CUDAPtr(std::make_unique<SemaCUDA>(*this)),
-      HLSLPtr(std::make_unique<SemaHLSL>(*this)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
       OpenACCPtr(std::make_unique<SemaOpenACC>(*this)),
       OpenCLPtr(std::make_unique<SemaOpenCL>(*this)),
@@ -748,8 +746,6 @@ ExprResult Sema::ImpCastExprToType(Expr *E, QualType Ty,
     case CK_FunctionToPointerDecay:
     case CK_ToVoid:
     case CK_NonAtomicToAtomic:
-    case CK_HLSLArrayRValue:
-    case CK_HLSLAggregateSplatCast:
       break;
     }
   }
@@ -765,15 +761,6 @@ ExprResult Sema::ImpCastExprToType(Expr *E, QualType Ty,
 
   QualType ExprTy = Context.getCanonicalType(E->getType());
   QualType TypeTy = Context.getCanonicalType(Ty);
-
-  // This cast is used in place of a regular LValue to RValue cast for
-  // HLSL Array Parameter Types. It needs to be emitted even if
-  // ExprTy == TypeTy, except if E is an HLSLOutArgExpr
-  // Emitting a cast in that case will prevent HLSLOutArgExpr from
-  // being handled properly in EmitCallArg
-  if (Kind == CK_HLSLArrayRValue && !isa<HLSLOutArgExpr>(E))
-    return ImplicitCastExpr::Create(Context, Ty, Kind, E, BasePath, VK,
-                                    CurFPFeatureOverrides());
 
   if (ExprTy == TypeTy)
     return E;
@@ -1538,8 +1525,6 @@ void Sema::ActOnEndOfTranslationUnit() {
       Diag(Exported.NameLoc, diag::warn_failed_to_resolve_pragma) << "export";
   }
 
-  if (LangOpts.HLSL)
-    HLSL().ActOnEndOfTranslationUnit(getASTContext().getTranslationUnitDecl());
   if (LangOpts.OpenACC)
     OpenACC().ActOnEndOfTranslationUnit(
         getASTContext().getTranslationUnitDecl());

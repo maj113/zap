@@ -603,22 +603,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-fgnu89-inline" << GetInputKindName(IK);
 
-  if (Args.hasArg(OPT_hlsl_entrypoint) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-hlsl-entry" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_rootsignature_version) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-rootsignature-version" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_rootsignature_define) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-rootsignature-define" << GetInputKindName(IK);
-
-  if (Args.hasArg(OPT_fdx_semantic_signature_packing_mode_EQ) && !LangOpts.HLSL)
-    Diags.Report(diag::err_drv_argument_not_allowed_with)
-        << "-fdx-semantic-signature-packing-mode" << GetInputKindName(IK);
-
   if (Args.hasArg(OPT_fgpu_allow_device_init) && !LangOpts.HIP)
     Diags.Report(diag::warn_ignored_hip_only_option)
         << Args.getLastArg(OPT_fgpu_allow_device_init)->getAsString(Args);
@@ -626,28 +610,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
   if (Args.hasArg(OPT_gpu_max_threads_per_block_EQ) && !LangOpts.HIP)
     Diags.Report(diag::warn_ignored_hip_only_option)
         << Args.getLastArg(OPT_gpu_max_threads_per_block_EQ)->getAsString(Args);
-
-  // HLSL invocations should always have -Wconversion, -Wvector-conversion, and
-  // -Wmatrix-conversion by default.
-  if (LangOpts.HLSL) {
-    auto &Warnings = Invocation.getDiagnosticOpts().Warnings;
-    if (!llvm::is_contained(Warnings, "conversion"))
-      Warnings.insert(Warnings.begin(), "conversion");
-    if (!llvm::is_contained(Warnings, "vector-conversion"))
-      Warnings.insert(Warnings.begin(), "vector-conversion");
-    if (!llvm::is_contained(Warnings, "matrix-conversion"))
-      Warnings.insert(Warnings.begin(), "matrix-conversion");
-
-    // HLSL booleans in memory are i32; any non-zero value is true.
-    // Use icmp-ne rather than truncation to avoid InstCombine rewriting
-    // trunc i32 to i1 into an illegal wide <N x i1> bitcast (issue #140824).
-    if (Args.hasArg(OPT_load_bool_from_mem) &&
-        CodeGenOpts.getLoadBoolFromMem() !=
-            CodeGenOptions::BoolFromMem::NonZero)
-      Diags.Report(diag::warn_hlsl_bool_from_mem)
-          << Args.getLastArg(OPT_load_bool_from_mem)->getValue();
-    CodeGenOpts.setLoadBoolFromMem(CodeGenOptions::BoolFromMem::NonZero);
-  }
 
   // When these options are used, the compiler is allowed to apply
   // optimizations that may affect the final result. For example
@@ -1847,16 +1809,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
 
   Opts.StaticClosure = Args.hasArg(options::OPT_static_libclosure);
 
-  if (!Opts.HLSLRecordCommandLine.empty()) {
-    auto ParsedArgs =
-        clang::parseEscapedCommandLine(Opts.HLSLRecordCommandLine.c_str());
-    if (!ParsedArgs)
-      Diags.Report(diag::err_drv_invalid_escaped_command_line)
-          << llvm::toString(ParsedArgs.takeError());
-    else
-      Opts.HLSLParsedCommandLine = std::move(*ParsedArgs);
-  }
-
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
@@ -2446,9 +2398,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::LLVM_IR:
       Lang = "ir";
       break;
-    case Language::HLSL:
-      Lang = "hlsl";
-      break;
     }
 
     GenerateArg(Consumer, OPT_x,
@@ -2588,7 +2537,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
                 .Case("c++", Language::CXX)
                 .Case("objective-c", Language::ObjC)
                 .Case("objective-c++", Language::ObjCXX)
-                .Case("hlsl", Language::HLSL)
                 .Default(Language::Unknown);
 
     // "objc[++]-cpp-output" is an acceptable synonym for
@@ -3037,9 +2985,6 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
     // FIXME: The -std= value is not ignored; it affects the tokenization
     // and preprocessing rules if we're preprocessing this asm input.
     return true;
-
-  case Language::HLSL:
-    return S.getLanguage() == Language::HLSL;
   }
 
   llvm_unreachable("unexpected input language");
@@ -3069,9 +3014,6 @@ static StringRef GetInputKindName(InputKind IK) {
     return "Asm";
   case Language::LLVM_IR:
     return "LLVM IR";
-
-  case Language::HLSL:
-    return "HLSL";
 
   case Language::Unknown:
     break;
@@ -3622,7 +3564,7 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     && Opts.OpenCLVersion == 200);
 
   bool HasConvergentOperations = Opts.isTargetDevice() || Opts.OpenCL ||
-                                 Opts.HLSL || T.isAMDGPU() || T.isNVPTX();
+                                 T.isAMDGPU() || T.isNVPTX();
   Opts.ConvergentFunctions =
       Args.hasFlag(OPT_fconvergent_functions, OPT_fno_convergent_functions,
                    HasConvergentOperations);
@@ -3991,77 +3933,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
     }
   }
 
-  // Validate options for HLSL
-  if (Opts.HLSL) {
-    // TODO: Revisit restricting SPIR-V to logical once we've figured out how to
-    // handle PhysicalStorageBuffer64 memory model
-    if (T.isDXIL() || T.isSPIRVLogical()) {
-      enum { ShaderModel, VulkanEnv, ShaderStage };
-      enum { OS, Environment };
-
-      int ExpectedOS = T.isSPIRVLogical() ? VulkanEnv : ShaderModel;
-
-      if (T.getOSName().empty()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_required_in_target)
-            << ExpectedOS << OS << T.str();
-      } else if (T.getEnvironmentName().empty()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_required_in_target)
-            << ShaderStage << Environment << T.str();
-      } else if (!T.isShaderStageEnvironment()) {
-        Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-            << ShaderStage << T.getEnvironmentName() << T.str();
-      }
-
-      if (T.isDXIL()) {
-        if (!T.isShaderModelOS() || T.getOSVersion() == VersionTuple(0)) {
-          Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-              << ShaderModel << T.getOSName() << T.str();
-        }
-        // Validate that if fnative-half-type is given, that
-        // the language standard is at least hlsl2018, and that
-        // the target shader model is at least 6.2.
-        if (Args.getLastArg(OPT_fnative_half_type) ||
-            Args.getLastArg(OPT_fnative_int16_type)) {
-          const LangStandard &Std =
-              LangStandard::getLangStandardForKind(Opts.LangStd);
-          if (!(Opts.LangStd >= LangStandard::lang_hlsl2018 &&
-                T.getOSVersion() >= VersionTuple(6, 2)))
-            Diags.Report(diag::err_drv_hlsl_16bit_types_unsupported)
-                << "-enable-16bit-types" << true << Std.getName()
-                << T.getOSVersion().getAsString();
-        }
-      } else if (T.isSPIRVLogical()) {
-        if (!T.isVulkanOS() || T.getVulkanVersion() == VersionTuple(0)) {
-          Diags.Report(diag::err_drv_hlsl_bad_shader_unsupported)
-              << VulkanEnv << T.getOSName() << T.str();
-        }
-        if (Args.getLastArg(OPT_fnative_half_type) ||
-            Args.getLastArg(OPT_fnative_int16_type)) {
-          const char *Str = Args.getLastArg(OPT_fnative_half_type)
-                                ? "-fnative-half-type"
-                                : "-fnative-int16-type";
-          const LangStandard &Std =
-              LangStandard::getLangStandardForKind(Opts.LangStd);
-          if (!(Opts.LangStd >= LangStandard::lang_hlsl2018))
-            Diags.Report(diag::err_drv_hlsl_16bit_types_unsupported)
-                << Str << false << Std.getName();
-        }
-      } else {
-        llvm_unreachable("expected DXIL or SPIR-V target");
-      }
-    } else
-      Diags.Report(diag::err_drv_hlsl_unsupported_target) << T.str();
-
-    if (Opts.LangStd < LangStandard::lang_hlsl202x) {
-      const LangStandard &Requested =
-          LangStandard::getLangStandardForKind(Opts.LangStd);
-      const LangStandard &Recommended =
-          LangStandard::getLangStandardForKind(LangStandard::lang_hlsl202x);
-      Diags.Report(diag::warn_hlsl_langstd_minimal)
-          << Requested.getName() << Recommended.getName();
-    }
-  }
-
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
@@ -4145,10 +4016,6 @@ static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
     if (LangOpts.OpenCL && LangOpts.IncludeDefaultHeader &&
         ((LangOpts.DeclareOpenCLBuiltins && I == "opencl-c-base.h") ||
          I == "opencl-c.h"))
-      continue;
-    // Don't generate HLSL includes. They are implied by other flags that are
-    // generated elsewhere.
-    if (LangOpts.HLSL && I == "hlsl.h")
       continue;
 
     GenerateArg(Consumer, OPT_include, I);

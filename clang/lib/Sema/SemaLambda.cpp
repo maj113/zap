@@ -1007,18 +1007,6 @@ static TypeSourceInfo *getLambdaType(Sema &S, LambdaIntroducer &Intro,
         !HasExplicitObjectParameter)
       FTI.getOrCreateMethodQualifiers().SetTypeQual(DeclSpec::TQ_const, Loc);
 
-    if (ExplicitResultType && S.getLangOpts().HLSL) {
-      QualType RetTy = FTI.getTrailingReturnType().get();
-      if (!RetTy.isNull()) {
-        // HLSL does not support specifying an address space on a lambda return
-        // type.
-        LangAS AddressSpace = RetTy.getAddressSpace();
-        if (AddressSpace != LangAS::Default)
-          S.Diag(FTI.getTrailingReturnTypeLoc(),
-                 diag::err_return_value_with_address_space);
-      }
-    }
-
     MethodTyInfo = S.GetTypeForDeclarator(ParamInfo);
     assert(MethodTyInfo && "no type from lambda-declarator");
 

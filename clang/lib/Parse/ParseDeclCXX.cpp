@@ -20,7 +20,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Lex/LiteralSupport.h"
-#include "clang/Parse/ParseHLSLRootSignature.h"
 #include "clang/Parse/Parser.h"
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/DeclSpec.h"
@@ -28,7 +27,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/SemaCodeCompletion.h"
-#include "clang/Sema/SemaHLSL.h"
 #include <optional>
 
 using namespace clang;
@@ -2359,11 +2357,8 @@ BaseResult Parser::ParseBaseSpecifier(Decl *ClassDecl) {
 
   // Parse an (optional) access specifier.
   AccessSpecifier Access = getAccessSpecifierIfPresent();
-  if (Access != AS_none) {
+  if (Access != AS_none)
     ConsumeToken();
-    if (getLangOpts().HLSL)
-      Diag(Tok.getLocation(), diag::ext_hlsl_access_specifiers);
-  }
 
   CheckMisplacedCXX11Attribute(Attributes, StartLoc);
 
@@ -2379,9 +2374,6 @@ BaseResult Parser::ParseBaseSpecifier(Decl *ClassDecl) {
 
     IsVirtual = true;
   }
-
-  if (getLangOpts().HLSL && IsVirtual)
-    Diag(Tok.getLocation(), diag::err_hlsl_virtual_inheritance);
 
   CheckMisplacedCXX11Attribute(Attributes, StartLoc);
 
@@ -2591,10 +2583,6 @@ bool Parser::ParseCXXMemberDeclaratorBeforeInitializer(
   bool IsFunctionDeclarator = DeclaratorInfo.isFunctionDeclarator();
   if (!IsFunctionDeclarator && !getLangOpts().MSVCCompat)
     MaybeParseGNUAttributes(DeclaratorInfo, &LateParsedAttrs);
-
-  if (getLangOpts().HLSL)
-    MaybeParseHLSLAnnotations(DeclaratorInfo, nullptr,
-                              /*CouldBeBitField*/ true);
 
   if (!IsFunctionDeclarator && TryConsumeToken(tok::colon)) {
     assert(DeclaratorInfo.isPastIdentifier() &&
@@ -3506,8 +3494,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclarationWithPragmas(
     [[fallthrough]];
   case tok::kw_public:
   case tok::kw_protected: {
-    if (getLangOpts().HLSL)
-      Diag(Tok.getLocation(), diag::ext_hlsl_access_specifiers);
     AccessSpecifier NewAS = getAccessSpecifierIfPresent();
     assert(NewAS != AS_none);
     // Current token is a C++ access specifier.
@@ -3737,9 +3723,8 @@ void Parser::ParseCXXMemberSpecification(SourceLocation RecordLoc,
   // C++ 11p3: Members of a class defined with the keyword class are private
   // by default. Members of a class defined with the keywords struct or union
   // are public by default.
-  // HLSL: In HLSL members of a class are public by default.
   AccessSpecifier CurAS;
-  if (TagType == DeclSpec::TST_class && !getLangOpts().HLSL)
+  if (TagType == DeclSpec::TST_class)
     CurAS = AS_private;
   else
     CurAS = AS_public;
@@ -4511,7 +4496,7 @@ bool Parser::ParseCXX11AttributeArgs(
       LO.CPlusPlus ? ParsedAttr::Form::CXX11() : ParsedAttr::Form::C23();
 
   // Try parsing microsoft attributes
-  if (getLangOpts().MicrosoftExt || getLangOpts().HLSL) {
+  if (getLangOpts().MicrosoftExt) {
     if (hasAttribute(AttributeCommonInfo::Syntax::AS_Microsoft, ScopeName,
                      AttrName, getTargetInfo(), getLangOpts()))
       Form = ParsedAttr::Form::Microsoft();
@@ -4903,66 +4888,6 @@ void Parser::ParseMicrosoftUuidAttributeArgs(ParsedAttributes &Attrs) {
   }
 }
 
-void Parser::ParseHLSLRootSignatureAttributeArgs(ParsedAttributes &Attrs) {
-  assert(Tok.is(tok::identifier) &&
-         "Expected an identifier to denote which MS attribute to consider");
-  IdentifierInfo *RootSignatureIdent = Tok.getIdentifierInfo();
-  assert(RootSignatureIdent->getName() == "RootSignature" &&
-         "Expected RootSignature identifier for root signature attribute");
-
-  SourceLocation RootSignatureLoc = Tok.getLocation();
-  ConsumeToken();
-
-  // Ignore the left paren location for now.
-  BalancedDelimiterTracker T(*this, tok::l_paren);
-  if (T.consumeOpen()) {
-    Diag(Tok, diag::err_expected) << tok::l_paren;
-    return;
-  }
-
-  auto ProcessStringLiteral = [this]() -> std::optional<StringLiteral *> {
-    if (!isTokenStringLiteral())
-      return std::nullopt;
-
-    ExprResult StringResult = ParseUnevaluatedStringLiteralExpression();
-    if (StringResult.isInvalid())
-      return std::nullopt;
-
-    if (auto Lit = dyn_cast<StringLiteral>(StringResult.get()))
-      return Lit;
-
-    return std::nullopt;
-  };
-
-  auto Signature = ProcessStringLiteral();
-  if (!Signature.has_value()) {
-    Diag(Tok, diag::err_expected_string_literal)
-        << /*in attributes...*/ 4 << "RootSignature";
-    return;
-  }
-
-  // Construct our identifier
-  IdentifierInfo *DeclIdent = hlsl::ParseHLSLRootSignature(
-      Actions, getLangOpts().HLSLRootSigVer, *Signature);
-  if (!DeclIdent) {
-    SkipUntil(tok::r_paren, StopAtSemi | StopBeforeMatch);
-    T.consumeClose();
-    return;
-  }
-
-  // Create the arg for the ParsedAttr
-  IdentifierLoc *ILoc = ::new (Actions.getASTContext())
-      IdentifierLoc(RootSignatureLoc, DeclIdent);
-
-  ArgsVector Args = {ILoc};
-
-  if (!T.consumeClose())
-    Attrs.addNew(RootSignatureIdent,
-                 SourceRange(RootSignatureLoc, T.getCloseLocation()),
-                 AttributeScopeInfo(), Args.data(), Args.size(),
-                 ParsedAttr::Form::Microsoft());
-}
-
 void Parser::ParseMicrosoftAttributes(ParsedAttributes &Attrs) {
   assert(Tok.is(tok::l_square) && "Not a Microsoft attribute list");
 
@@ -4989,17 +4914,14 @@ void Parser::ParseMicrosoftAttributes(ParsedAttributes &Attrs) {
         break;
       if (Tok.getIdentifierInfo()->getName() == "uuid")
         ParseMicrosoftUuidAttributeArgs(Attrs);
-      else if (Tok.getIdentifierInfo()->getName() == "RootSignature")
-        ParseHLSLRootSignatureAttributeArgs(Attrs);
       else {
         IdentifierInfo *II = Tok.getIdentifierInfo();
         SourceLocation NameLoc = Tok.getLocation();
         ConsumeToken();
         ParsedAttr::Kind AttrKind =
             ParsedAttr::getParsedKind(II, nullptr, ParsedAttr::AS_Microsoft);
-        // For HLSL we want to handle all attributes, but for MSVC compat, we
-        // silently ignore unknown Microsoft attributes.
-        if (getLangOpts().HLSL || AttrKind != ParsedAttr::UnknownAttribute) {
+        // For MSVC compat, we silently ignore unknown Microsoft attributes.
+        if (AttrKind != ParsedAttr::UnknownAttribute) {
           bool AttrParsed = false;
           if (Tok.is(tok::l_paren)) {
             CachedTokens OpenMPTokens;

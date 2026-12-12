@@ -45,7 +45,6 @@
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaCUDA.h"
-#include "clang/Sema/SemaHLSL.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenCL.h"
@@ -2338,10 +2337,6 @@ static ExprResult sharedGetConstructorDestructorAttrExpr(Sema &S,
 }
 
 static void handleConstructorAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (S.getLangOpts().HLSL && AL.getNumArgs()) {
-    S.Diag(AL.getLoc(), diag::err_hlsl_init_priority_unsupported);
-    return;
-  }
   ExprResult E = sharedGetConstructorDestructorAttrExpr(S, AL);
   if (E.isInvalid())
     return;
@@ -2794,31 +2789,16 @@ static void handleAvailabilityAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     }
   }
 
-  if (S.getLangOpts().HLSL && IsStrict)
-    S.Diag(AL.getStrictLoc(), diag::err_availability_unexpected_parameter)
-        << "strict" << /* HLSL */ 0;
-
   int PriorityModifier = AL.isPragmaClangAttribute()
                              ? Sema::AP_PragmaClangAttribute
                              : Sema::AP_Explicit;
 
   const IdentifierLoc *EnvironmentLoc = AL.getEnvironment();
   IdentifierInfo *IIEnvironment = nullptr;
-  if (EnvironmentLoc) {
-    if (S.getLangOpts().HLSL) {
-      IIEnvironment = EnvironmentLoc->getIdentifierInfo();
-      if (AvailabilityAttr::getEnvironmentType(
-              EnvironmentLoc->getIdentifierInfo()->getName()) ==
-          llvm::Triple::EnvironmentType::UnknownEnvironment)
-        S.Diag(EnvironmentLoc->getLoc(),
-               diag::warn_availability_unknown_environment)
-            << EnvironmentLoc->getIdentifierInfo();
-    } else {
-      S.Diag(EnvironmentLoc->getLoc(),
-             diag::err_availability_unexpected_parameter)
-          << "environment" << /* C/C++ */ 1;
-    }
-  }
+  if (EnvironmentLoc)
+    S.Diag(EnvironmentLoc->getLoc(),
+           diag::err_availability_unexpected_parameter)
+        << "environment";
 
   // Handle anyAppleOS: preserve the original anyappleos attr on the decl and
   // store the inferred platform-specific attr as a field on it.
@@ -4015,11 +3995,6 @@ static FormatAttrKind getFormatAttrKind(StringRef Format) {
 static void handleInitPriorityAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (!S.getLangOpts().CPlusPlus) {
     S.Diag(AL.getLoc(), diag::warn_attribute_ignored) << AL;
-    return;
-  }
-
-  if (S.getLangOpts().HLSL) {
-    S.Diag(AL.getLoc(), diag::err_hlsl_init_priority_unsupported);
     return;
   }
 
@@ -6397,11 +6372,10 @@ static void handleBuiltinAliasAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   bool IsAArch64 = S.Context.getTargetInfo().getTriple().isAArch64();
   bool IsARM = S.Context.getTargetInfo().getTriple().isARM();
   bool IsSPIRV = S.Context.getTargetInfo().getTriple().isSPIRV();
-  bool IsHLSL = S.Context.getLangOpts().HLSL;
   if ((IsAArch64 && !S.ARM().SveAliasValid(BuiltinID, AliasName)) ||
       (IsARM && !S.ARM().MveAliasValid(BuiltinID, AliasName) &&
        !S.ARM().CdeAliasValid(BuiltinID, AliasName)) ||
-      (!IsAArch64 && !IsARM && !IsHLSL && !IsSPIRV)) {
+      (!IsAArch64 && !IsARM && !IsSPIRV)) {
     S.Diag(AL.getLoc(), diag::err_attribute_builtin_alias) << AL;
     return;
   }
@@ -7574,19 +7548,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     return;
   }
 
-  if (S.getLangOpts().HLSL && isa<FunctionDecl>(D) &&
-      AL.getKind() == ParsedAttr::AT_NoInline) {
-    if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
-      for (const ParmVarDecl *PVD : FD->parameters()) {
-        if (PVD->hasAttr<HLSLGroupSharedAddressSpaceAttr>()) {
-          S.Diag(AL.getLoc(), diag::err_hlsl_attr_incompatible)
-              << "'noinline'" << "'groupshared' parameter";
-          return;
-        }
-      }
-    }
-  }
-
   // Check if argument population must delayed to after template instantiation.
   bool MustDelayArgs = MustDelayAttributeArguments(AL);
 
@@ -8178,56 +8139,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_HybridPatchable:
     handleSimpleAttribute<HybridPatchableAttr>(S, D, AL);
-    break;
-
-  // HLSL attributes:
-  case ParsedAttr::AT_RootSignature:
-    S.HLSL().handleRootSignatureAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLNumThreads:
-    S.HLSL().handleNumThreadsAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLWaveSize:
-    S.HLSL().handleWaveSizeAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkExtBuiltinInput:
-    S.HLSL().handleVkExtBuiltinInputAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkExtBuiltinOutput:
-    S.HLSL().handleVkExtBuiltinOutputAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkPushConstant:
-    S.HLSL().handleVkPushConstantAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkConstantId:
-    S.HLSL().handleVkConstantIdAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkBinding:
-    S.HLSL().handleVkBindingAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLGroupSharedAddressSpace:
-    handleSimpleAttribute<HLSLGroupSharedAddressSpaceAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_HLSLPackOffset:
-    S.HLSL().handlePackOffsetAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLShader:
-    S.HLSL().handleShaderAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLResourceBinding:
-    S.HLSL().handleResourceBindingAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLInterpolationModifier:
-    S.HLSL().handleInterpolationModifierAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLParamModifier:
-    S.HLSL().handleParamModifierAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLUnparsedSemantic:
-    S.HLSL().handleSemanticAttr(D, AL);
-    break;
-  case ParsedAttr::AT_HLSLVkLocation:
-    S.HLSL().handleVkLocationAttr(D, AL);
     break;
 
   case ParsedAttr::AT_AbiTag:

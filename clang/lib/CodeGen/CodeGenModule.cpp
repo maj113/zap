@@ -17,7 +17,6 @@
 #include "CGCXXABI.h"
 #include "CGCall.h"
 #include "CGDebugInfo.h"
-#include "CGHLSLRuntime.h"
 #include "CGObjCRuntime.h"
 #include "CGOpenCLRuntime.h"
 #include "CGOpenMPRuntime.h"
@@ -176,10 +175,9 @@ bool CodeGenModule::shouldUseLLVMABILowering(unsigned CallingConv) const {
   if (T.isBPF())
     return true;
 
-  // AMDGCN-flavored SPIR-V follows the AMDGPU ABI instead. HLSL's integer
-  // promotion rules and resource types are not modeled yet.
+  // AMDGCN-flavored SPIR-V follows the AMDGPU ABI instead.
   if (T.isSPIRV())
-    return T.getVendor() != llvm::Triple::AMD && !getLangOpts().HLSL;
+    return T.getVendor() != llvm::Triple::AMD;
 
   if (T.getArch() == llvm::Triple::aarch64 ||
       T.getArch() == llvm::Triple::aarch64_32 ||
@@ -449,8 +447,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
     createOpenMPRuntime();
   if (LangOpts.CUDA)
     createCUDARuntime();
-  if (LangOpts.HLSL)
-    createHLSLRuntime();
 
   // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
   if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
@@ -584,10 +580,6 @@ void CodeGenModule::createOpenMPRuntime() {
 
 void CodeGenModule::createCUDARuntime() {
   CUDARuntime.reset(CreateNVCUDARuntime(*this));
-}
-
-void CodeGenModule::createHLSLRuntime() {
-  HLSLRuntime.reset(new CGHLSLRuntime(*this));
 }
 
 void CodeGenModule::addReplacement(StringRef Name, llvm::Constant *C) {
@@ -1657,10 +1649,6 @@ void CodeGenModule::Release() {
     }
   }
 
-  // HLSL related end of code gen work items.
-  if (LangOpts.HLSL)
-    getHLSLRuntime().finishCodeGen();
-
   if (uint32_t PLevel = Context.getLangOpts().PICLevel) {
     assert(PLevel < 3 && "Invalid PIC Level");
     getModule().setPICLevel(static_cast<llvm::PICLevel::Level>(PLevel));
@@ -2068,11 +2056,6 @@ void CodeGenModule::setGlobalVisibility(llvm::GlobalValue *GV,
       GV->setVisibility(llvm::GlobalValue::ProtectedVisibility);
       return;
     }
-  }
-
-  if (Context.getLangOpts().HLSL && !D->isInExportDeclContext()) {
-    GV->setVisibility(llvm::GlobalValue::HiddenVisibility);
-    return;
   }
 
   if (GV->hasDLLExportStorageClass() || GV->hasDLLImportStorageClass()) {
@@ -2947,14 +2930,11 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
   }
 
   if (!D) {
-    // Non-entry HLSL functions must always be inlined.
-    if (getLangOpts().HLSL && !F->hasFnAttribute(llvm::Attribute::NoInline))
-      B.addAttribute(llvm::Attribute::AlwaysInline);
     // If we don't have a declaration to control inlining, the function isn't
     // explicitly marked as alwaysinline for semantic reasons, and inlining is
     // disabled, mark the function as noinline.
-    else if (!F->hasFnAttribute(llvm::Attribute::AlwaysInline) &&
-             CodeGenOpts.getInlining() == CodeGenOptions::OnlyAlwaysInlining)
+    if (!F->hasFnAttribute(llvm::Attribute::AlwaysInline) &&
+        CodeGenOpts.getInlining() == CodeGenOptions::OnlyAlwaysInlining)
       B.addAttribute(llvm::Attribute::NoInline);
 
     F->addFnAttrs(B);
@@ -2981,12 +2961,8 @@ void CodeGenModule::SetLLVMFunctionAttributesForDefinition(const Decl *D,
   ShouldAddOptNone &= !D->hasAttr<MinSizeAttr>();
   ShouldAddOptNone &= !D->hasAttr<AlwaysInlineAttr>();
 
-  // Non-entry HLSL functions must always be inlined.
-  if (getLangOpts().HLSL && !F->hasFnAttribute(llvm::Attribute::NoInline) &&
-      !D->hasAttr<NoInlineAttr>()) {
-    B.addAttribute(llvm::Attribute::AlwaysInline);
-  } else if ((ShouldAddOptNone || D->hasAttr<OptimizeNoneAttr>()) &&
-             !F->hasFnAttribute(llvm::Attribute::AlwaysInline)) {
+  if ((ShouldAddOptNone || D->hasAttr<OptimizeNoneAttr>()) &&
+      !F->hasFnAttribute(llvm::Attribute::AlwaysInline)) {
     // Add optnone, but do so only if the function isn't always_inline.
     B.addAttribute(llvm::Attribute::OptimizeNone);
 
@@ -4625,16 +4601,6 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
         }
       }
 
-      // HLSL extern globals can be read/written to by the pipeline. Those
-      // are declared, but never defined.
-      if (LangOpts.HLSL) {
-        if (VD->getStorageClass() == SC_Extern) {
-          auto GV = cast<llvm::GlobalVariable>(GetAddrOfGlobalVar(VD));
-          getHLSLRuntime().handleGlobalVarDefinition(VD, GV);
-          return;
-        }
-      }
-
       // If this declaration may have caused an inline variable definition to
       // change linkage, make sure that it's emitted.
       if (Context.getInlineVariableDefinitionKind(VD) ==
@@ -6231,11 +6197,6 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
 
   // TODO(Reflection): add support for consteval-only types.
 
-  // HLSL default buffer constants will be emitted during HLSLBufferDecl codegen
-  if (getLangOpts().HLSL &&
-      D->getType().getAddressSpace() == LangAS::hlsl_constant)
-    return;
-
   // If this is OpenMP device, check if it is legal to emit this global
   // normally.
   if (LangOpts.OpenMPIsTargetDevice && OpenMPRuntime &&
@@ -6289,12 +6250,6 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
   if (getLangOpts().CUDA &&
       (IsCUDASharedVar || IsCUDAShadowVar || IsCUDADeviceShadowVar)) {
     Init = llvm::UndefValue::get(getTypes().ConvertTypeForMem(ASTTy));
-  } else if (getLangOpts().HLSL &&
-             (D->getType()->isHLSLResourceRecord() ||
-              D->getType()->isHLSLResourceRecordArray())) {
-    Init = llvm::PoisonValue::get(getTypes().ConvertType(ASTTy));
-    NeedsGlobalCtor = D->getType()->isHLSLResourceRecord() ||
-                      D->getStorageClass() == SC_Static;
   } else if (D->hasAttr<LoaderUninitializedAttr>()) {
     Init = llvm::UndefValue::get(getTypes().ConvertTypeForMem(ASTTy));
   } else if (!InitExpr) {
@@ -6419,18 +6374,7 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
     getCUDARuntime().handleVarRegistration(D, *GV);
   }
 
-  if (LangOpts.HLSL &&
-      hlsl::isInitializedByPipeline(GetGlobalVarAddressSpace(D))) {
-    // HLSL Input variables are considered to be set by the driver/pipeline, but
-    // only visible to a single thread/wave. Push constants are also externally
-    // initialized, but constant, hence cross-wave visibility is not relevant.
-    GV->setExternallyInitialized(true);
-  } else {
-    GV->setInitializer(Init);
-  }
-
-  if (LangOpts.HLSL)
-    getHLSLRuntime().handleGlobalVarDefinition(D, GV);
+  GV->setInitializer(Init);
 
   if (emitter)
     emitter->finalize(GV);
@@ -6473,13 +6417,6 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
       Context.getTargetInfo().getTriple().isOSDarwin() &&
       !D->hasAttr<ConstInitAttr>())
     Linkage = llvm::GlobalValue::InternalLinkage;
-
-  // HLSL variables in the input or push-constant address space maps are like
-  // memory-mapped variables. Even if they are 'static', they are externally
-  // initialized and read/write by the hardware/driver/pipeline.
-  if (LangOpts.HLSL &&
-      hlsl::isInitializedByPipeline(GetGlobalVarAddressSpace(D)))
-    Linkage = llvm::GlobalValue::ExternalLinkage;
 
   GV->setLinkage(Linkage);
   if (D->hasAttr<DLLImportAttr>())
@@ -8009,14 +7946,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
       if (cast<EnumDecl>(D)->getDefinition())
         DI->EmitAndRetainType(
             getContext().getCanonicalTagType(cast<EnumDecl>(D)));
-    break;
-
-  case Decl::HLSLRootSignature:
-    // Root signature metadata is only meaningful for the removed DirectX
-    // target.
-    break;
-  case Decl::HLSLBuffer:
-    getHLSLRuntime().addBuffer(cast<HLSLBufferDecl>(D));
     break;
 
   case Decl::OpenACCDeclare:
