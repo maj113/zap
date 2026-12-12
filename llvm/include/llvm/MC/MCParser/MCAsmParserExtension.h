@@ -17,7 +17,6 @@
 
 namespace llvm {
 
-class MCLFIRewriter;
 class Twine;
 
 /// Generic interface for extending the MCAsmParser,
@@ -125,7 +124,6 @@ LLVM_ABI MCAsmParserExtension *createDarwinAsmParser();
 LLVM_ABI MCAsmParserExtension *createELFAsmParser();
 LLVM_ABI MCAsmParserExtension *createCOFFAsmParser();
 LLVM_ABI MCAsmParserExtension *createCOFFMasmParser();
-LLVM_ABI MCAsmParserExtension *createLFIAsmParser(MCLFIRewriter *Exp);
 
 } // end namespace llvm
 

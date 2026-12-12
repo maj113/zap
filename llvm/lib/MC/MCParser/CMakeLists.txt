@@ -5,7 +5,6 @@ add_llvm_component_library(LLVMMCParser
   COFFMasmParser.cpp
   DarwinAsmParser.cpp
   ELFAsmParser.cpp
-  LFIAsmParser.cpp
   MCAsmParser.cpp
   MCAsmParserExtension.cpp
   MCTargetAsmParser.cpp

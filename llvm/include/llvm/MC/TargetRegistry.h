@@ -45,7 +45,6 @@ class MCContext;
 class MCInstPrinter;
 class MCInstrAnalysis;
 class MCInstrInfo;
-class MCLFIRewriter;
 class MCObjectWriter;
 class MCRegisterInfo;
 class MCStreamer;
@@ -166,10 +165,6 @@ public:
            std::unique_ptr<MCAsmBackend> TAB);
   using ObjectTargetStreamerCtorTy =
       MCTargetStreamer *(*)(MCStreamer &S, const MCSubtargetInfo &STI);
-  using MCLFIRewriterCtorTy =
-      MCLFIRewriter *(*)(MCContext & Ctx,
-                         std::unique_ptr<MCRegisterInfo> &&RegInfo,
-                         std::unique_ptr<MCInstrInfo> &&InstInfo);
 
 private:
   /// Next - The next registered target in the linked list, maintained by the
@@ -259,10 +254,6 @@ private:
   /// Construction function for this target's obj TargetStreamer, if
   /// registered (default = nullptr).
   ObjectTargetStreamerCtorTy ObjectTargetStreamerCtorFn = nullptr;
-
-  // MCLFIRewriterCtorFn - Construction function for this target's
-  // MCLFIRewriter, if registered (default = nullptr).
-  MCLFIRewriterCtorTy MCLFIRewriterCtorFn = nullptr;
 
 public:
   Target() = default;
@@ -471,14 +462,6 @@ public:
     if (NullTargetStreamerCtorFn)
       return NullTargetStreamerCtorFn(S);
     reportFatalUsageError("target did not implement null MCTargetStreamer");
-  }
-
-  MCLFIRewriter *
-  createMCLFIRewriter(MCContext &Ctx, std::unique_ptr<MCRegisterInfo> &&RegInfo,
-                      std::unique_ptr<MCInstrInfo> &&InstInfo) const {
-    if (MCLFIRewriterCtorFn)
-      return MCLFIRewriterCtorFn(Ctx, std::move(RegInfo), std::move(InstInfo));
-    return nullptr;
   }
 
   /// isValidFeatureListFormat - check that FeatureString
@@ -785,10 +768,6 @@ struct TargetRegistry {
   RegisterObjectTargetStreamer(Target &T,
                                Target::ObjectTargetStreamerCtorTy Fn) {
     T.ObjectTargetStreamerCtorFn = Fn;
-  }
-
-  static void RegisterMCLFIRewriter(Target &T, Target::MCLFIRewriterCtorTy Fn) {
-    T.MCLFIRewriterCtorFn = Fn;
   }
 
   /// @}
