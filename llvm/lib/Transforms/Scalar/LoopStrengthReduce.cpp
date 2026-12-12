@@ -312,16 +312,6 @@ struct KeyOrderSizeTAndImmediate {
 };
 } // end anonymous namespace
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void RegSortData::print(raw_ostream &OS) const {
-  OS << "[NumUses=" << UsedByIndices.count() << ']';
-}
-
-LLVM_DUMP_METHOD void RegSortData::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
-
 namespace {
 
 /// Map register candidates to information about how they are used.
@@ -698,41 +688,6 @@ bool Formula::hasRegsUsedByUsesOtherThan(size_t LUIdx,
       return true;
   return false;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void Formula::print(raw_ostream &OS) const {
-  ListSeparator Plus(" + ");
-  if (BaseGV) {
-    OS << Plus;
-    BaseGV->printAsOperand(OS, /*PrintType=*/false);
-  }
-  if (BaseOffset.isNonZero())
-    OS << Plus << BaseOffset;
-
-  for (const SCEV *BaseReg : BaseRegs)
-    OS << Plus << "reg(" << *BaseReg << ')';
-
-  if (HasBaseReg && BaseRegs.empty())
-    OS << Plus << "**error: HasBaseReg**";
-  else if (!HasBaseReg && !BaseRegs.empty())
-    OS << Plus << "**error: !HasBaseReg**";
-
-  if (Scale != 0) {
-    OS << Plus << Scale << "*reg(";
-    if (ScaledReg)
-      OS << *ScaledReg;
-    else
-      OS << "<unknown>";
-    OS << ')';
-  }
-  if (UnfoldedOffset.isNonZero())
-    OS << Plus << "imm(" << UnfoldedOffset << ')';
-}
-
-LLVM_DUMP_METHOD void Formula::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
 
 /// Return true if the given addrec can be sign-extended without changing its
 /// value.
@@ -1619,34 +1574,6 @@ bool Cost::isLess(const Cost &Other) const {
   return TTI->isLSRCostLess(C, Other.C);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void Cost::print(raw_ostream &OS) const {
-  if (valueOr(Opts->lsr_insns_cost, true))
-    OS << C.Insns << " instruction" << (C.Insns == 1 ? " " : "s ");
-  OS << C.NumRegs << " reg" << (C.NumRegs == 1 ? "" : "s");
-  if (C.AddRecCost != 0)
-    OS << ", with addrec cost " << C.AddRecCost;
-  if (C.NumIVMuls != 0)
-    OS << ", plus " << C.NumIVMuls << " IV mul"
-       << (C.NumIVMuls == 1 ? "" : "s");
-  if (C.NumBaseAdds != 0)
-    OS << ", plus " << C.NumBaseAdds << " base add"
-       << (C.NumBaseAdds == 1 ? "" : "s");
-  if (C.ScaleCost != 0)
-    OS << ", plus " << C.ScaleCost << " scale cost";
-  if (C.ImmCost != 0)
-    OS << ", plus " << C.ImmCost << " imm cost";
-  if (C.SetupCost != 0)
-    OS << ", plus " << C.SetupCost << " setup cost";
-  if (C.NumPrePostIndex != 0)
-    OS << ", plus " << C.NumPrePostIndex << " pre/post-index";
-}
-
-LLVM_DUMP_METHOD void Cost::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
-
 /// Test whether this fixup always uses its value outside of the given loop.
 bool LSRFixup::isUseFullyOutsideLoop(const Loop *L) const {
   // PHI nodes use their value in their incoming blocks.
@@ -1660,35 +1587,6 @@ bool LSRFixup::isUseFullyOutsideLoop(const Loop *L) const {
 
   return !L->contains(UserInst);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void LSRFixup::print(raw_ostream &OS) const {
-  OS << "UserInst=";
-  // Store is common and interesting enough to be worth special-casing.
-  if (StoreInst *Store = dyn_cast<StoreInst>(UserInst)) {
-    OS << "store ";
-    Store->getOperand(0)->printAsOperand(OS, /*PrintType=*/false);
-  } else if (UserInst->getType()->isVoidTy())
-    OS << UserInst->getOpcodeName();
-  else
-    UserInst->printAsOperand(OS, /*PrintType=*/false);
-
-  OS << ", OperandValToReplace=";
-  OperandValToReplace->printAsOperand(OS, /*PrintType=*/false);
-
-  for (const Loop *PIL : PostIncLoops) {
-    OS << ", PostIncLoop=";
-    PIL->getHeader()->printAsOperand(OS, /*PrintType=*/false);
-  }
-
-  if (Offset.isNonZero())
-    OS << ", Offset=" << Offset;
-}
-
-LLVM_DUMP_METHOD void LSRFixup::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
 
 /// Test whether this use as a formula which has the same registers as the given
 /// formula.
@@ -1766,45 +1664,6 @@ void LSRUse::RecomputeRegs(size_t LUIdx, RegUseTracker &RegUses) {
     if (!Regs.count(S))
       RegUses.dropRegister(S, LUIdx);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void LSRUse::print(raw_ostream &OS) const {
-  OS << "LSR Use: Kind=";
-  switch (Kind) {
-  case Basic:    OS << "Basic"; break;
-  case Special:  OS << "Special"; break;
-  case ICmpZero: OS << "ICmpZero"; break;
-  case Address:
-    OS << "Address of ";
-    if (AccessTy.MemTy->isPointerTy())
-      OS << "pointer"; // the full pointer type could be really verbose
-    else {
-      OS << *AccessTy.MemTy;
-    }
-
-    OS << " in addrspace(" << AccessTy.AddrSpace << ')';
-  }
-
-  OS << ", Offsets={";
-  bool NeedComma = false;
-  for (const LSRFixup &Fixup : Fixups) {
-    if (NeedComma) OS << ',';
-    OS << Fixup.Offset;
-    NeedComma = true;
-  }
-  OS << '}';
-
-  if (AllFixupsOutsideLoop)
-    OS << ", all-fixups-outside-loop";
-
-  if (AllFixupsUnconditional)
-    OS << ", all-fixups-unconditional";
-}
-
-LLVM_DUMP_METHOD void LSRUse::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
 
 static bool isAMCompletelyFolded(const TargetTransformInfo &TTI,
                                  LSRUse::KindType Kind, MemAccessTy AccessTy,
@@ -4560,17 +4419,6 @@ struct WorkItem {
 
 } // end anonymous namespace
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void WorkItem::print(raw_ostream &OS) const {
-  OS << "in formulae referencing " << *OrigReg << " in use " << LUIdx
-     << " , add offset " << Imm;
-}
-
-LLVM_DUMP_METHOD void WorkItem::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
-
 /// Look for registers which are a constant distance apart and try to form reuse
 /// opportunities between them.
 void LSRInstance::GenerateCrossUseConstantOffsets() {
@@ -6274,56 +6122,6 @@ LSRInstance::LSRInstance(const ScalarOptions &Opts, Loop *L, IVUsers &IU,
   // Now that we've decided what we want, make it so.
   ImplementSolution(Solution);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void LSRInstance::print_factors_and_types(raw_ostream &OS) const {
-  if (Factors.empty() && Types.empty()) return;
-
-  OS << "LSR has identified the following interesting factors and types: ";
-  ListSeparator LS;
-
-  for (int64_t Factor : Factors)
-    OS << LS << '*' << Factor;
-
-  for (Type *Ty : Types)
-    OS << LS << '(' << *Ty << ')';
-  OS << '\n';
-}
-
-void LSRInstance::print_fixups(raw_ostream &OS) const {
-  OS << "LSR is examining the following fixup sites:\n";
-  for (const LSRUse &LU : Uses)
-    for (const LSRFixup &LF : LU.Fixups) {
-      dbgs() << "  ";
-      LF.print(OS);
-      OS << '\n';
-    }
-}
-
-void LSRInstance::print_uses(raw_ostream &OS) const {
-  OS << "LSR is examining the following uses:\n";
-  for (const LSRUse &LU : Uses) {
-    dbgs() << "  ";
-    LU.print(OS);
-    OS << '\n';
-    for (const Formula &F : LU.Formulae) {
-      OS << "    ";
-      F.print(OS);
-      OS << '\n';
-    }
-  }
-}
-
-void LSRInstance::print(raw_ostream &OS) const {
-  print_factors_and_types(OS);
-  print_fixups(OS);
-  print_uses(OS);
-}
-
-LLVM_DUMP_METHOD void LSRInstance::dump() const {
-  print(errs()); errs() << '\n';
-}
-#endif
 
 namespace {
 

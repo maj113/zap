@@ -28,12 +28,12 @@
 
 namespace llvm {
 
-LLVM_ABI extern cl::opt<int> ProfileSummaryCutoffHot;
-LLVM_ABI extern cl::opt<int> ProfileSummaryCutoffCold;
-LLVM_ABI extern cl::opt<unsigned> ProfileSummaryHugeWorkingSetSizeThreshold;
-LLVM_ABI extern cl::opt<unsigned> ProfileSummaryLargeWorkingSetSizeThreshold;
-LLVM_ABI extern cl::opt<uint64_t> ProfileSummaryHotCount;
-LLVM_ABI extern cl::opt<uint64_t> ProfileSummaryColdCount;
+inline constexpr int ProfileSummaryCutoffHot = 990000;
+inline constexpr int ProfileSummaryCutoffCold = 999999;
+inline constexpr unsigned ProfileSummaryHugeWorkingSetSizeThreshold = 15000;
+inline constexpr unsigned ProfileSummaryLargeWorkingSetSizeThreshold = 12500;
+inline constexpr uint64_t ProfileSummaryHotCount = 0;
+inline constexpr uint64_t ProfileSummaryColdCount = 0;
 
 class ProfileSummaryBuilder {
 private:

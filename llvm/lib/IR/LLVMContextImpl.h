@@ -63,7 +63,6 @@ class Function;
 class GlobalObject;
 class GlobalValue;
 class InlineAsm;
-class OptPassGate;
 template <typename T> class StringMapEntry;
 class StringRef;
 class TypedPointerType;
@@ -1863,19 +1862,6 @@ public:
 
   LLVMContextImpl(LLVMContext &C);
   ~LLVMContextImpl();
-
-  mutable OptPassGate *OPG = nullptr;
-
-  /// Access the object which can disable optional passes and individual
-  /// optimizations at compile time.
-  OptPassGate &getOptPassGate() const;
-
-  /// Set the object which can disable optional passes and individual
-  /// optimizations at compile time.
-  ///
-  /// The lifetime of the object must be guaranteed to extend as long as the
-  /// LLVMContext is used by compilation.
-  void setOptPassGate(OptPassGate &);
 
   /// Mapping of blocks to collections of "trailing" DbgVariableRecords. As part
   /// of the "RemoveDIs" project, debug-info variable location records are going

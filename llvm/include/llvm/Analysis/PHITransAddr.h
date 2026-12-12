@@ -139,7 +139,6 @@ public:
                          const DominatorTree &DT,
                          SmallVectorImpl<Instruction *> &NewInsts);
 
-  LLVM_ABI void dump() const;
 
   /// verify - Check internal consistency of this data structure.  If the
   /// structure is valid, it returns true.  If invalid, it prints errors and

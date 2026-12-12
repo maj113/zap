@@ -63,48 +63,5 @@ PreservedAnalyses PromotePass::run(Function &F, FunctionAnalysisManager &AM) {
   return PA;
 }
 
-namespace {
 
-struct PromoteLegacyPass : public FunctionPass {
-  // Pass identification, replacement for typeid
-  static char ID;
 
-  PromoteLegacyPass() : FunctionPass(ID) {
-    initializePromoteLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  // runOnFunction - To run this pass, first we calculate the alloca
-  // instructions that are safe for promotion, then we promote each one.
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    AssumptionCache &AC =
-        getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    return promoteMemoryToRegister(F, DT, AC);
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.setPreservesCFG();
-  }
-};
-
-} // end anonymous namespace
-
-char PromoteLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(PromoteLegacyPass, "mem2reg", "Promote Memory to "
-                                                    "Register",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(PromoteLegacyPass, "mem2reg", "Promote Memory to Register",
-                    false, false)
-
-// createPromoteMemoryToRegister - Provide an entry point to create this pass.
-FunctionPass *llvm::createPromoteMemoryToRegisterPass() {
-  return new PromoteLegacyPass();
-}

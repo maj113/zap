@@ -48,7 +48,6 @@ public:
   void setSelectionKind(SelectionKind Val) { SK = Val; }
   LLVM_ABI StringRef getName() const;
   LLVM_ABI void print(raw_ostream &OS, bool IsForDebug = false) const;
-  LLVM_ABI void dump() const;
   const SmallPtrSetImpl<GlobalObject *> &getUsers() const { return Users; }
 
 private:

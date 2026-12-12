@@ -48,7 +48,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/CallPromotionUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -62,25 +61,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "inline"
 
-static cl::opt<int> IntraSCCCostMultiplier(
-    "intra-scc-cost-multiplier", cl::init(2), cl::Hidden,
-    cl::desc(
-        "Cost multiplier to multiply onto inlined call sites where the "
-        "new call was previously an intra-SCC call (not relevant when the "
-        "original call was already intra-SCC). This can accumulate over "
-        "multiple inlinings (e.g. if a call site already had a cost "
-        "multiplier and one of its inlined calls was also subject to "
-        "this, the inlined call would have the original multiplier "
-        "multiplied by intra-scc-cost-multiplier). This is to prevent tons of "
-        "inlining through a child SCC which can cause terrible compile times"));
+static constexpr int IntraSCCCostMultiplier = 2;
 
-static cl::opt<unsigned> InlinerForwardingScanLimit(
-    "inliner-forwarding-scan-limit", cl::init(16), cl::Hidden,
-    cl::desc("Maximum number of instructions to scan backward for "
-             "store-to-load forwarding in subsequent inlining decisions. "
-             "DefMaxInstsToScan=6 is not enough and misses inlining "
-             "opportunities (e.g. when class stores into mutiple members in "
-             "ctor and afterwards calls a function reading those members)"));
+static constexpr unsigned InlinerForwardingScanLimit = 16;
 
 InlineAdvisor &
 InlinerPass::getAdvisor(const ModuleAnalysisManagerCGSCCProxy::Result &MAM,

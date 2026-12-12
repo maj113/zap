@@ -30,7 +30,6 @@ namespace llvm {
   class LazyValueInfoImpl;
   /// This pass computes, caches, and vends lazy value constraint information.
   class LazyValueInfo {
-    friend class LazyValueInfoWrapperPass;
     Function *F = nullptr;
     AssumptionCache *AC = nullptr;
     LazyValueInfoImpl *PImpl = nullptr;
@@ -131,7 +130,6 @@ namespace llvm {
     /// we can solve/print for, in the LVIPrinter.
     LLVM_ABI void printLVI(Function &F, DominatorTree &DTree, raw_ostream &OS);
 
-    // For old PM pass. Delete once LazyValueInfoWrapperPass is gone.
     LLVM_ABI void releaseMemory();
 
     /// Handle invalidation events in the new pass manager.
@@ -148,26 +146,6 @@ public:
 private:
   static AnalysisKey Key;
   friend struct AnalysisInfoMixin<LazyValueAnalysis>;
-};
-
-/// Wrapper around LazyValueInfo.
-class LLVM_ABI LazyValueInfoWrapperPass : public FunctionPass {
-  LazyValueInfoWrapperPass(const LazyValueInfoWrapperPass&) = delete;
-  void operator=(const LazyValueInfoWrapperPass&) = delete;
-public:
-  static char ID;
-  LazyValueInfoWrapperPass();
-  ~LazyValueInfoWrapperPass() override {
-    assert(!Info.PImpl && "releaseMemory not called");
-  }
-
-  LazyValueInfo &getLVI();
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override;
-  void releaseMemory() override;
-  bool runOnFunction(Function &F) override;
-private:
-  LazyValueInfo Info;
 };
 
 }  // end namespace llvm

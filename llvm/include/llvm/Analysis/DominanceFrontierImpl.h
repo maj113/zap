@@ -66,13 +66,6 @@ void DominanceFrontierBase<BlockT, IsPostDom>::print(raw_ostream &OS) const {
   }
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <class BlockT, bool IsPostDom>
-void DominanceFrontierBase<BlockT, IsPostDom>::dump() const {
-  print(dbgs());
-}
-#endif
-
 template <class BlockT, bool IsPostDom>
 void DominanceFrontierBase<BlockT, IsPostDom>::analyze(const DomTreeT &DT) {
   // NOTE: RootNode might be virtual for `IsPostDom == true`.

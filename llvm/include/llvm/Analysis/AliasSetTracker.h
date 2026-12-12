@@ -121,7 +121,6 @@ public:
   LLVM_ABI PointerVector getPointers() const;
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
 private:
   // Can only be created by AliasSetTracker.
@@ -211,7 +210,6 @@ public:
   iterator end()   { return AliasSets.end(); }
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
 private:
   friend class AliasSet;

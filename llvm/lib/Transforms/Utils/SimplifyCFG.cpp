@@ -95,118 +95,51 @@ using namespace PatternMatch;
 
 namespace llvm {
 
-cl::opt<bool> RequireAndPreserveDomTree(
-    "simplifycfg-require-and-preserve-domtree", cl::Hidden,
-
-    cl::desc(
-        "Temporary development switch used to gradually uplift SimplifyCFG "
-        "into preserving DomTree,"));
 
 // Chosen as 2 so as to be cheap, but still to have enough power to fold
 // a select, so the "clamp" idiom (of a min followed by a max) will be caught.
 // To catch this, we need to fold a compare and a select, hence '2' being the
 // minimum reasonable default.
-static cl::opt<unsigned> PHINodeFoldingThreshold(
-    "phi-node-folding-threshold", cl::Hidden, cl::init(2),
-    cl::desc(
-        "Control the amount of phi node folding to perform (default = 2)"));
+static constexpr unsigned PHINodeFoldingThreshold = 2;
 
-static cl::opt<unsigned> TwoEntryPHINodeFoldingThreshold(
-    "two-entry-phi-node-folding-threshold", cl::Hidden, cl::init(4),
-    cl::desc("Control the maximal total instruction cost that we are willing "
-             "to speculatively execute to fold a 2-entry PHI node into a "
-             "select (default = 4)"));
+static constexpr unsigned TwoEntryPHINodeFoldingThreshold = 4;
 
-static cl::opt<bool>
-    HoistCommon("simplifycfg-hoist-common", cl::Hidden, cl::init(true),
-                cl::desc("Hoist common instructions up to the parent block"));
+static constexpr bool HoistCommon = true;
 
-static cl::opt<bool> HoistLoadsWithCondFaulting(
-    "simplifycfg-hoist-loads-with-cond-faulting", cl::Hidden, cl::init(true),
-    cl::desc("Hoist loads if the target supports conditional faulting"));
+static constexpr bool HoistLoadsWithCondFaulting = true;
 
-static cl::opt<bool> HoistStoresWithCondFaulting(
-    "simplifycfg-hoist-stores-with-cond-faulting", cl::Hidden, cl::init(true),
-    cl::desc("Hoist stores if the target supports conditional faulting"));
+static constexpr bool HoistStoresWithCondFaulting = true;
 
-static cl::opt<unsigned> HoistLoadsStoresWithCondFaultingThreshold(
-    "hoist-loads-stores-with-cond-faulting-threshold", cl::Hidden, cl::init(6),
-    cl::desc("Control the maximal conditional load/store that we are willing "
-             "to speculatively execute to eliminate conditional branch "
-             "(default = 6)"));
+static constexpr unsigned HoistLoadsStoresWithCondFaultingThreshold = 6;
 
-static cl::opt<unsigned>
-    HoistCommonSkipLimit("simplifycfg-hoist-common-skip-limit", cl::Hidden,
-                         cl::init(20),
-                         cl::desc("Allow reordering across at most this many "
-                                  "instructions when hoisting"));
+static constexpr unsigned HoistCommonSkipLimit = 20;
 
-static cl::opt<bool>
-    SinkCommon("simplifycfg-sink-common", cl::Hidden, cl::init(true),
-               cl::desc("Sink common instructions down to the end block"));
+static constexpr bool SinkCommon = true;
 
-static cl::opt<bool> HoistCondStores(
-    "simplifycfg-hoist-cond-stores", cl::Hidden, cl::init(true),
-    cl::desc("Hoist conditional stores if an unconditional store precedes"));
+static constexpr bool HoistCondStores = true;
 
-static cl::opt<bool> MergeCondStores(
-    "simplifycfg-merge-cond-stores", cl::Hidden, cl::init(true),
-    cl::desc("Hoist conditional stores even if an unconditional store does not "
-             "precede - hoist multiple conditional stores into a single "
-             "predicated store"));
+static constexpr bool MergeCondStores = true;
 
-static cl::opt<bool> MergeCondStoresAggressively(
-    "simplifycfg-merge-cond-stores-aggressively", cl::Hidden, cl::init(false),
-    cl::desc("When merging conditional stores, do so even if the resultant "
-             "basic blocks are unlikely to be if-converted as a result"));
+static constexpr bool MergeCondStoresAggressively = false;
 
-static cl::opt<bool> SpeculateOneExpensiveInst(
-    "speculate-one-expensive-inst", cl::Hidden, cl::init(true),
-    cl::desc("Allow exactly one expensive instruction to be speculatively "
-             "executed"));
+static constexpr bool SpeculateOneExpensiveInst = true;
 
-static cl::opt<unsigned> MaxSpeculationDepth(
-    "max-speculation-depth", cl::Hidden, cl::init(10),
-    cl::desc("Limit maximum recursion depth when calculating costs of "
-             "speculatively executed instructions"));
+static constexpr unsigned MaxSpeculationDepth = 10;
 
-static cl::opt<int>
-    MaxSmallBlockSize("simplifycfg-max-small-block-size", cl::Hidden,
-                      cl::init(10),
-                      cl::desc("Max size of a block which is still considered "
-                               "small enough to thread through"));
+static constexpr int MaxSmallBlockSize = 10;
 
 // Two is chosen to allow one negation and a logical combine.
-static cl::opt<unsigned>
-    BranchFoldThreshold("simplifycfg-branch-fold-threshold", cl::Hidden,
-                        cl::init(2),
-                        cl::desc("Maximum cost of combining conditions when "
-                                 "folding branches"));
+static constexpr unsigned BranchFoldThreshold = 2;
 
-static cl::opt<unsigned> BranchFoldToCommonDestVectorMultiplier(
-    "simplifycfg-branch-fold-common-dest-vector-multiplier", cl::Hidden,
-    cl::init(2),
-    cl::desc("Multiplier to apply to threshold when determining whether or not "
-             "to fold branch to common destination when vector operations are "
-             "present"));
+static constexpr unsigned BranchFoldToCommonDestVectorMultiplier = 2;
 
-static cl::opt<bool> EnableMergeCompatibleInvokes(
-    "simplifycfg-merge-compatible-invokes", cl::Hidden, cl::init(true),
-    cl::desc("Allow SimplifyCFG to merge invokes together when appropriate"));
+static constexpr bool EnableMergeCompatibleInvokes = true;
 
-static cl::opt<unsigned> MaxSwitchCasesPerResult(
-    "max-switch-cases-per-result", cl::Hidden, cl::init(16),
-    cl::desc("Limit cases to analyze when converting a switch to select"));
+static constexpr unsigned MaxSwitchCasesPerResult = 16;
 
-static cl::opt<unsigned> MaxLoopHeaderThreadingSearchBlocks(
-    "simplifycfg-max-loop-header-threading-search", cl::Hidden, cl::init(1024),
-    cl::desc("Limit number of blocks searched to prove that threading through "
-             "a loop header keeps the loop canonical"));
+static constexpr unsigned MaxLoopHeaderThreadingSearchBlocks = 1024;
 
-static cl::opt<unsigned> MaxJumpThreadingLiveBlocks(
-    "max-jump-threading-live-blocks", cl::Hidden, cl::init(24),
-    cl::desc("Limit number of blocks a define in a threaded block is allowed "
-             "to be live in"));
+static constexpr unsigned MaxJumpThreadingLiveBlocks = 24;
 
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 
@@ -1138,11 +1071,6 @@ static void cloneInstructionsIntoPredecessorBlockAndUpdateSSAUses(
     if (BonusInst.isTerminator())
       continue;
 
-    // Skip cloning pseudo probes into the predecessor, as it would overcount
-    // otherwise.
-    if (isa<PseudoProbeInst>(BonusInst))
-      continue;
-
     Instruction *NewBonusInst = BonusInst.clone();
     NewBonusInst->insertInto(PredBlock, PTI->getIterator());
 
@@ -1500,9 +1428,6 @@ enum SkipFlags {
 };
 
 static unsigned skippedInstrFlags(Instruction *I) {
-  // Pseudo probes don't constrain reordering of other instructions.
-  if (isa<PseudoProbeInst>(I))
-    return 0;
   unsigned Flags = 0;
   if (I->mayReadFromMemory())
     Flags |= SkipReadMem;
@@ -3053,9 +2978,6 @@ static Value *isSafeToSpeculateStore(Instruction *I, BasicBlock *BrBB,
       break;
     --MaxNumInstToLookAt;
 
-    if (isa<PseudoProbeInst>(CurI))
-      continue;
-
     // Could be calling an instruction that affects memory like free().
     if (CurI.mayWriteToMemory() && !isa<StoreInst>(CurI))
       return nullptr;
@@ -3245,8 +3167,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
   // - All of their uses are in ThenBB.
   SmallDenseMap<Instruction *, unsigned, 4> SinkCandidateUseCounts;
 
-  SmallVector<Instruction *, 4> SpeculatedPseudoProbes;
-
   unsigned SpeculatedInstructions = 0;
   bool HoistLoadsStores = Options.HoistLoadsStoresWithCondFaulting;
   SmallVector<Instruction *, 2> SpeculatedConditionalLoadsStores;
@@ -3255,18 +3175,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
   Instruction *PreviousStoreAccess = nullptr;
   EphemeralValueTracker EphTracker;
   for (Instruction &I : reverse(drop_end(*ThenBB))) {
-    // Skip pseudo probes. The consequence is we lose track of the branch
-    // probability for ThenBB, which is fine since the optimization here takes
-    // place regardless of the branch probability.
-    if (isa<PseudoProbeInst>(I)) {
-      // The probe should be deleted so that it will not be over-counted when
-      // the samples collected on the non-conditional path are counted towards
-      // the conditional path. We leave it for the counts inference algorithm to
-      // figure out a proper count for an unknown probe.
-      SpeculatedPseudoProbes.push_back(&I);
-      continue;
-    }
-
     // Ignore ephemeral values, they will be dropped by the transform.
     if (EphTracker.track(&I))
       continue;
@@ -3449,10 +3357,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
     PN.setIncomingValue(OrigI, V);
     PN.setIncomingValue(ThenI, V);
   }
-
-  // Remove speculated pseudo probes.
-  for (Instruction *I : SpeculatedPseudoProbes)
-    I->eraseFromParent();
 
   return true;
 }
@@ -3967,7 +3871,7 @@ static bool foldTwoEntryPHINode(PHINode *PN, const TargetTransformInfo &TTI,
   // instructions.
   for (BasicBlock *IfBlock : IfBlocks)
     for (BasicBlock::iterator I = IfBlock->begin(); !I->isTerminator(); ++I)
-      if (!AggressiveInsts.count(&*I) && !isa<PseudoProbeInst>(I)) {
+      if (!AggressiveInsts.count(&*I)) {
         // This is not an aggressive instruction that we can promote.
         // Because of this, we won't be able to get rid of the control flow, so
         // the xform is not worth it.
@@ -4308,9 +4212,6 @@ bool llvm::foldBranchToCommonDest(CondBrInst *BI, DomTreeUpdater *DTU,
       continue;
     // Ignore the terminator.
     if (isa<UncondBrInst, CondBrInst>(I))
-      continue;
-    // Pseudo probes aren't speculatable but can be dropped on fold.
-    if (isa<PseudoProbeInst>(I))
       continue;
     // I must be safe to execute unconditionally.
     if (!isSafeToSpeculativelyExecute(&I, CtxI, AC))
@@ -8794,7 +8695,7 @@ bool SimplifyCFGOpt::simplifyUncondBranch(UncondBrInst *BI,
       Options.NeedCanonicalLoop &&
       (!LoopHeaders.empty() && BB->hasNPredecessorsOrMore(2) &&
        (is_contained(LoopHeaders, BB) || is_contained(LoopHeaders, Succ)));
-  BasicBlock::iterator I = BB->getFirstNonPHIOrPseudoProbe();
+  BasicBlock::iterator I = BB->getFirstNonPHIAfterDbg();
   if (I->isTerminator() && BB != &BB->getParent()->getEntryBlock() &&
       !NeedCanonicalLoop && TryToSimplifyUncondBranchFromEmptyBlock(BB, DTU))
     return true;
@@ -8952,8 +8853,7 @@ bool SimplifyCFGOpt::simplifyCondBranch(CondBrInst *BI, IRBuilder<> &Builder) {
     // This block must be empty, except for the setcond inst, if it exists.
     // Ignore pseudo intrinsics.
     for (auto &I : *BB) {
-      if (isa<PseudoProbeInst>(I) ||
-          &I == cast<Instruction>(BI->getCondition()))
+      if (&I == cast<Instruction>(BI->getCondition()))
         continue;
       if (&I == BI)
         if (foldValueComparisonIntoPredecessors(BI, Builder))

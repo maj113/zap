@@ -53,7 +53,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/MemoryModelRelaxationAnnotations.h"
@@ -67,7 +66,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
@@ -87,28 +85,9 @@ using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "local"
 
-static cl::opt<bool> PHICSEDebugHash(
-    "phicse-debug-hash",
-#ifdef EXPENSIVE_CHECKS
-    cl::init(true),
-#else
-    cl::init(false),
-#endif
-    cl::Hidden,
-    cl::desc("Perform extra assertion checking to verify that PHINodes's hash "
-             "function is well-behaved w.r.t. its isEqual predicate"));
+static constexpr unsigned PHICSENumPHISmallSize = 32;
 
-static cl::opt<unsigned> PHICSENumPHISmallSize(
-    "phicse-num-phi-smallsize", cl::init(32), cl::Hidden,
-    cl::desc(
-        "When the basic block contains not more than this number of PHI nodes, "
-        "perform a (faster!) exhaustive search instead of set-driven one."));
-
-static cl::opt<unsigned> MaxPhiEntriesIncreaseAfterRemovingEmptyBlock(
-    "max-phi-entries-increase-after-removing-empty-block", cl::init(1000),
-    cl::Hidden,
-    cl::desc("Stop removing an empty block if removing it will introduce more "
-             "than this number of phi entries in its successor"));
+static constexpr unsigned MaxPhiEntriesIncreaseAfterRemovingEmptyBlock = 1000;
 
 // Max recursion depth for collectBitParts used when detecting bswap and
 // bitreverse idioms.
@@ -436,8 +415,6 @@ bool llvm::wouldInstructionBeTriviallyDead(const Instruction *I,
     }
     // TODO: These intrinsics are not safe to remove, because this may remove
     // a well-defined trap.
-    case Intrinsic::wasm_trunc_signed:
-    case Intrinsic::wasm_trunc_unsigned:
     case Intrinsic::ptrauth_auth:
     case Intrinsic::ptrauth_resign:
     case Intrinsic::ptrauth_resign_load_relative:
@@ -1412,14 +1389,6 @@ EliminateDuplicatePHINodesSetBasedImpl(BasicBlock *BB,
     }
 
     static unsigned getHashValue(PHINode *PN) {
-#ifndef NDEBUG
-      // If -phicse-debug-hash was specified, return a constant -- this
-      // will force all hashing to collide, so we'll exhaustively search
-      // the table for a match, and the assertion in isEqual will fire if
-      // there's a bug causing equal keys to hash differently.
-      if (PHICSEDebugHash)
-        return 0;
-#endif
       return getHashValueImpl(PN);
     }
 
@@ -1465,11 +1434,7 @@ EliminateDuplicatePHINodesSetBasedImpl(BasicBlock *BB,
 
 bool llvm::EliminateDuplicatePHINodes(BasicBlock *BB,
                                       SmallPtrSetImpl<PHINode *> &ToRemove) {
-  if (
-#ifndef NDEBUG
-      !PHICSEDebugHash &&
-#endif
-      hasNItemsOrLess(BB->phis(), PHICSENumPHISmallSize))
+  if (hasNItemsOrLess(BB->phis(), PHICSENumPHISmallSize))
     return EliminateDuplicatePHINodesNaiveImpl(BB, ToRemove);
   return EliminateDuplicatePHINodesSetBasedImpl(BB, ToRemove);
 }
@@ -3382,11 +3347,6 @@ void llvm::hoistAllInstructionsInto(BasicBlock *DomBlock, Instruction *InsertPt,
       dropDebugUsers(*I);
     // RemoveDIs: drop debug-info too as the following code does.
     I->dropDbgRecords();
-    if (isa<PseudoProbeInst>(I)) {
-      // Remove pseudo probe Intrinsics.
-      II = I->eraseFromParent();
-      continue;
-    }
     I->setDebugLoc(InsertPt->getDebugLoc());
     ++II;
   }

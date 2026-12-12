@@ -85,8 +85,6 @@ public:
 
   ///@}
 
-  /// Debug method to help view the internal state of this class.
-  LLVM_ABI LLVM_DUMP_METHOD void dump() const;
 
 private:
   class CallBackOnDeletion final : public CallbackVH {

@@ -34,25 +34,16 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
-#include "llvm/IR/IntrinsicsARM.h"
-#include "llvm/IR/IntrinsicsNVPTX.h"
-#include "llvm/IR/IntrinsicsRISCV.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/NVVMIntrinsicUtils.h"
 #include "llvm/IR/Value.h"
 #include "llvm/IR/Verifier.h"
-#include "llvm/Support/AMDGPUAddrSpace.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/NVPTXAddrSpace.h"
-#include "llvm/Support/NVVMAttributes.h"
 #include "llvm/Support/Regex.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/TargetParser/Triple.h"
@@ -787,11 +778,9 @@ static bool upgradeX86IntrinsicFunction(Function *F, StringRef Name,
   return false;
 }
 
-// Upgrade ARM (IsArm) or Aarch64 (!IsArm) intrinsic fns. Return true iff so.
-// IsArm: 'arm.*', !IsArm: 'aarch64.*'.
-static bool upgradeArmOrAarch64IntrinsicFunction(bool IsArm, Function *F,
-                                                 StringRef Name,
-                                                 Function *&NewFn) {
+// Upgrade 'aarch64.*' intrinsic fns. Return true iff so.
+static bool upgradeAArch64IntrinsicFunction(Function *F, StringRef Name,
+                                            Function *&NewFn) {
   if (Name.starts_with("rbit")) {
     // '(arm|aarch64).rbit'.
     NewFn = Intrinsic::getOrInsertDeclaration(
@@ -816,8 +805,7 @@ static bool upgradeArmOrAarch64IntrinsicFunction(bool IsArm, Function *F,
       Intrinsic::ID ID =
           StringSwitch<Intrinsic::ID>(Name)
               .Cases({"v2f32.v8i8", "v4f32.v16i8"},
-                     IsArm ? (Intrinsic::ID)Intrinsic::arm_neon_bfdot
-                           : (Intrinsic::ID)Intrinsic::aarch64_neon_bfdot)
+                     Intrinsic::aarch64_neon_bfdot)
               .Default(Intrinsic::not_intrinsic);
       if (ID != Intrinsic::not_intrinsic) {
         size_t OperandWidth = F->getReturnType()->getPrimitiveSizeInBits();
@@ -842,14 +830,11 @@ static bool upgradeArmOrAarch64IntrinsicFunction(bool IsArm, Function *F,
         Intrinsic::ID ID =
             StringSwitch<Intrinsic::ID>(Name)
                 .Case("mla",
-                      IsArm ? (Intrinsic::ID)Intrinsic::arm_neon_bfmmla
-                            : (Intrinsic::ID)Intrinsic::aarch64_neon_bfmmla)
+                      Intrinsic::aarch64_neon_bfmmla)
                 .Case("lalb",
-                      IsArm ? (Intrinsic::ID)Intrinsic::arm_neon_bfmlalb
-                            : (Intrinsic::ID)Intrinsic::aarch64_neon_bfmlalb)
+                      Intrinsic::aarch64_neon_bfmlalb)
                 .Case("lalt",
-                      IsArm ? (Intrinsic::ID)Intrinsic::arm_neon_bfmlalt
-                            : (Intrinsic::ID)Intrinsic::aarch64_neon_bfmlalt)
+                      Intrinsic::aarch64_neon_bfmlalt)
                 .Default(Intrinsic::not_intrinsic);
         if (ID != Intrinsic::not_intrinsic) {
           NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
@@ -863,726 +848,211 @@ static bool upgradeArmOrAarch64IntrinsicFunction(bool IsArm, Function *F,
   }
   // Continue on to Arm or Aarch64.
 
-  if (IsArm) {
-    // 'arm.*'.
-    if (Neon) {
-      // 'arm.neon.*'.
-      Intrinsic::ID ID = StringSwitch<Intrinsic::ID>(Name)
-                             .StartsWith("vclz.", Intrinsic::ctlz)
-                             .StartsWith("vcnt.", Intrinsic::ctpop)
-                             .StartsWith("vqadds.", Intrinsic::sadd_sat)
-                             .StartsWith("vqaddu.", Intrinsic::uadd_sat)
-                             .StartsWith("vqsubs.", Intrinsic::ssub_sat)
-                             .StartsWith("vqsubu.", Intrinsic::usub_sat)
-                             .StartsWith("vrinta.", Intrinsic::round)
-                             .StartsWith("vrintn.", Intrinsic::roundeven)
-                             .StartsWith("vrintm.", Intrinsic::floor)
-                             .StartsWith("vrintp.", Intrinsic::ceil)
-                             .StartsWith("vrintx.", Intrinsic::rint)
-                             .StartsWith("vrintz.", Intrinsic::trunc)
-                             .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID,
-                                                  F->arg_begin()->getType());
-        return true;
-      }
-
-      if (Name.consume_front("vst")) {
-        // 'arm.neon.vst*'.
-        static const Regex vstRegex("^([1234]|[234]lane)\\.v[a-z0-9]*$");
-        SmallVector<StringRef, 2> Groups;
-        if (vstRegex.match(Name, &Groups)) {
-          static const Intrinsic::ID StoreInts[] = {
-              Intrinsic::arm_neon_vst1, Intrinsic::arm_neon_vst2,
-              Intrinsic::arm_neon_vst3, Intrinsic::arm_neon_vst4};
-
-          static const Intrinsic::ID StoreLaneInts[] = {
-              Intrinsic::arm_neon_vst2lane, Intrinsic::arm_neon_vst3lane,
-              Intrinsic::arm_neon_vst4lane};
-
-          auto fArgs = F->getFunctionType()->params();
-          Type *Tys[] = {fArgs[0], fArgs[1]};
-          if (Groups[1].size() == 1)
-            NewFn = Intrinsic::getOrInsertDeclaration(
-                F->getParent(), StoreInts[fArgs.size() - 3], Tys);
-          else
-            NewFn = Intrinsic::getOrInsertDeclaration(
-                F->getParent(), StoreLaneInts[fArgs.size() - 5], Tys);
-          return true;
-        }
-        return false; // No other 'arm.neon.vst*'.
-      }
-
-      return false; // No other 'arm.neon.*'.
+  // 'aarch64.*'.
+  if (Neon) {
+    // 'aarch64.neon.*'.
+    Intrinsic::ID ID = StringSwitch<Intrinsic::ID>(Name)
+                           .StartsWith("frintn", Intrinsic::roundeven)
+                           .StartsWith("rbit", Intrinsic::bitreverse)
+                           .Default(Intrinsic::not_intrinsic);
+    if (ID != Intrinsic::not_intrinsic) {
+      NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID,
+                                                F->arg_begin()->getType());
+      return true;
     }
 
-    if (Name.consume_front("mve.")) {
-      // 'arm.mve.*'.
-      if (Name == "vctp64") {
-        if (cast<FixedVectorType>(F->getReturnType())->getNumElements() == 4) {
-          // A vctp64 returning a v4i1 is converted to return a v2i1. Rename
-          // the function and deal with it below in UpgradeIntrinsicCall.
-          rename(F);
-          return true;
-        }
-        return false; // Not 'arm.mve.vctp64'.
-      }
+    Intrinsic::ID MinMaxID =
+        StringSwitch<Intrinsic::ID>(Name.split('.').first)
+            .Case("smax", Intrinsic::smax)
+            .Case("smin", Intrinsic::smin)
+            .Case("umax", Intrinsic::umax)
+            .Case("umin", Intrinsic::umin)
+            .Default(Intrinsic::not_intrinsic);
+    if (MinMaxID != Intrinsic::not_intrinsic) {
+      if (F->arg_size() != 2 || !F->getReturnType()->isIntOrIntVectorTy())
+        return false; // Invalid IR.
+      NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), MinMaxID,
+                                                F->getReturnType());
+      return true;
+    }
 
-      if (Name.starts_with("vrintn.v")) {
+    if (Name.starts_with("addp")) {
+      // 'aarch64.neon.addp*'.
+      if (F->arg_size() != 2)
+        return false; // Invalid IR.
+      VectorType *Ty = dyn_cast<VectorType>(F->getReturnType());
+      if (Ty && Ty->getElementType()->isFloatingPointTy()) {
         NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::roundeven, F->arg_begin()->getType());
+            F->getParent(), Intrinsic::aarch64_neon_faddp, Ty);
         return true;
       }
-
-      // These too are changed to accept a v2i1 instead of the old v4i1.
-      if (Name.consume_back(".v4i1")) {
-        // 'arm.mve.*.v4i1'.
-        if (Name.consume_back(".predicated.v2i64.v4i32"))
-          // 'arm.mve.*.predicated.v2i64.v4i32.v4i1'
-          return Name == "mull.int" || Name == "vqdmull";
-
-        if (Name.consume_back(".v2i64")) {
-          // 'arm.mve.*.v2i64.v4i1'
-          bool IsGather = Name.consume_front("vldr.gather.");
-          if (IsGather || Name.consume_front("vstr.scatter.")) {
-            if (Name.consume_front("base.")) {
-              // Optional 'wb.' prefix.
-              Name.consume_front("wb.");
-              // 'arm.mve.(vldr.gather|vstr.scatter).base.(wb.)?
-              // predicated.v2i64.v2i64.v4i1'.
-              return Name == "predicated.v2i64";
-            }
-
-            if (Name.consume_front("offset.predicated."))
-              return Name == (IsGather ? "v2i64.p0i64" : "p0i64.v2i64") ||
-                     Name == (IsGather ? "v2i64.p0" : "p0.v2i64");
-
-            // No other 'arm.mve.(vldr.gather|vstr.scatter).*.v2i64.v4i1'.
-            return false;
-          }
-
-          return false; // No other 'arm.mve.*.v2i64.v4i1'.
-        }
-        return false; // No other 'arm.mve.*.v4i1'.
-      }
-      return false; // No other 'arm.mve.*'.
     }
 
-    if (Name.consume_front("cde.vcx")) {
-      // 'arm.cde.vcx*'.
-      if (Name.consume_back(".predicated.v2i64.v4i1"))
-        // 'arm.cde.vcx*.predicated.v2i64.v4i1'.
-        return Name == "1q" || Name == "1qa" || Name == "2q" || Name == "2qa" ||
-               Name == "3q" || Name == "3qa";
-
-      return false; // No other 'arm.cde.vcx*'.
+    // Changed in 20.0: bfcvt/bfcvtn/bcvtn2 have been replaced with fptrunc.
+    if (Name.starts_with("bfcvt")) {
+      NewFn = nullptr;
+      return true;
     }
-  } else {
-    // 'aarch64.*'.
-    if (Neon) {
-      // 'aarch64.neon.*'.
-      Intrinsic::ID ID = StringSwitch<Intrinsic::ID>(Name)
-                             .StartsWith("frintn", Intrinsic::roundeven)
-                             .StartsWith("rbit", Intrinsic::bitreverse)
-                             .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID,
-                                                  F->arg_begin()->getType());
-        return true;
-      }
 
-      Intrinsic::ID MinMaxID =
-          StringSwitch<Intrinsic::ID>(Name.split('.').first)
-              .Case("smax", Intrinsic::smax)
-              .Case("smin", Intrinsic::smin)
-              .Case("umax", Intrinsic::umax)
-              .Case("umin", Intrinsic::umin)
-              .Default(Intrinsic::not_intrinsic);
-      if (MinMaxID != Intrinsic::not_intrinsic) {
-        if (F->arg_size() != 2 || !F->getReturnType()->isIntOrIntVectorTy())
-          return false; // Invalid IR.
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), MinMaxID,
-                                                  F->getReturnType());
-        return true;
-      }
-
-      if (Name.starts_with("addp")) {
-        // 'aarch64.neon.addp*'.
-        if (F->arg_size() != 2)
-          return false; // Invalid IR.
-        VectorType *Ty = dyn_cast<VectorType>(F->getReturnType());
-        if (Ty && Ty->getElementType()->isFloatingPointTy()) {
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), Intrinsic::aarch64_neon_faddp, Ty);
-          return true;
-        }
-      }
-
-      // Changed in 20.0: bfcvt/bfcvtn/bcvtn2 have been replaced with fptrunc.
-      if (Name.starts_with("bfcvt")) {
-        NewFn = nullptr;
-        return true;
-      }
-
-      // vcvtfp2hf and vcvthf2fp -> fpext and fptrunc
-      if (Name == "vcvtfp2hf" || Name == "vcvthf2fp") {
-        NewFn = nullptr;
-        return true;
-      }
-
-      return false; // No other 'aarch64.neon.*'.
+    // vcvtfp2hf and vcvthf2fp -> fpext and fptrunc
+    if (Name == "vcvtfp2hf" || Name == "vcvthf2fp") {
+      NewFn = nullptr;
+      return true;
     }
-    if (Name.consume_front("sve.")) {
-      // 'aarch64.sve.*'.
-      if (Name.consume_front("bf")) {
-        if (Name == "mmla") {
-          Type *Tys[] = {F->getReturnType(),
-                         std::next(F->arg_begin())->getType()};
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), Intrinsic::aarch64_sve_fmmla, Tys);
-          return true;
-        }
-        if (Name.consume_back(".lane")) {
-          // 'aarch64.sve.bf*.lane'.
-          Intrinsic::ID ID =
-              StringSwitch<Intrinsic::ID>(Name)
-                  .Case("dot", Intrinsic::aarch64_sve_bfdot_lane_v2)
-                  .Case("mlalb", Intrinsic::aarch64_sve_bfmlalb_lane_v2)
-                  .Case("mlalt", Intrinsic::aarch64_sve_bfmlalt_lane_v2)
-                  .Default(Intrinsic::not_intrinsic);
-          if (ID != Intrinsic::not_intrinsic) {
-            NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-            return true;
-          }
-          return false; // No other 'aarch64.sve.bf*.lane'.
-        }
-        return false; // No other 'aarch64.sve.bf*'.
-      }
 
-      // 'aarch64.sve.fcvt.bf16f32' || 'aarch64.sve.fcvtnt.bf16f32'
-      if (Name == "fcvt.bf16f32" || Name == "fcvtnt.bf16f32") {
-        NewFn = nullptr;
-        return true;
-      }
-
-      if (Name.consume_front("convert.from.svbool")) {
-        // 'aarch64.sve.convert.from.svbool'
-        auto *TTy = dyn_cast<TargetExtType>(F->getReturnType());
-        if (!TTy || TTy->getName() != "aarch64.svcount")
-          return false;
-
-        Intrinsic::ID ID = Intrinsic::aarch64_sve_convert_to_svcount;
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-        return true;
-      }
-
-      if (Name.consume_front("convert.to.svbool")) {
-        // 'aarch64.sve.convert.to.svbool'
-        auto *TTy = dyn_cast<TargetExtType>(F->arg_begin()->getType());
-        if (!TTy || TTy->getName() != "aarch64.svcount")
-          return false;
-
-        Intrinsic::ID ID = Intrinsic::aarch64_sve_convert_from_svcount;
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-        return true;
-      }
-
-      if (Name.consume_front("addqv")) {
-        // 'aarch64.sve.addqv'.
-        if (!F->getReturnType()->isFPOrFPVectorTy())
-          return false;
-
-        auto Args = F->getFunctionType()->params();
-        Type *Tys[] = {F->getReturnType(), Args[1]};
+    return false; // No other 'aarch64.neon.*'.
+  }
+  if (Name.consume_front("sve.")) {
+    // 'aarch64.sve.*'.
+    if (Name.consume_front("bf")) {
+      if (Name == "mmla") {
+        Type *Tys[] = {F->getReturnType(),
+                       std::next(F->arg_begin())->getType()};
         NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::aarch64_sve_faddqv, Tys);
+            F->getParent(), Intrinsic::aarch64_sve_fmmla, Tys);
         return true;
       }
-
-      if (Name.consume_front("ld")) {
-        // 'aarch64.sve.ld*'.
-        static const Regex LdRegex("^[234](.nxv[a-z0-9]+|$)");
-        if (LdRegex.match(Name)) {
-          Type *ScalarTy =
-              cast<VectorType>(F->getReturnType())->getElementType();
-          ElementCount EC =
-              cast<VectorType>(F->arg_begin()->getType())->getElementCount();
-          assert(F->arg_size() == 2 &&
-                 "Expected 2 arguments for ld* intrinsic.");
-          Type *PtrTy = F->getArg(1)->getType();
-          Type *Ty = VectorType::get(ScalarTy, EC);
-          static const Intrinsic::ID LoadIDs[] = {
-              Intrinsic::aarch64_sve_ld2_sret,
-              Intrinsic::aarch64_sve_ld3_sret,
-              Intrinsic::aarch64_sve_ld4_sret,
-          };
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), LoadIDs[Name[0] - '2'], {Ty, PtrTy});
-          return true;
-        }
-        return false; // No other 'aarch64.sve.ld*'.
-      }
-
-      if (Name.consume_front("tuple.")) {
-        // 'aarch64.sve.tuple.*'.
-        if (Name.starts_with("get")) {
-          // 'aarch64.sve.tuple.get*'.
-          Type *Tys[] = {F->getReturnType(), F->arg_begin()->getType()};
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), Intrinsic::vector_extract, Tys);
-          return true;
-        }
-
-        if (Name.starts_with("set")) {
-          // 'aarch64.sve.tuple.set*'.
-          auto Args = F->getFunctionType()->params();
-          Type *Tys[] = {Args[0], Args[2], Args[1]};
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), Intrinsic::vector_insert, Tys);
-          return true;
-        }
-
-        static const Regex CreateTupleRegex("^create[234](.nxv[a-z0-9]+|$)");
-        if (CreateTupleRegex.match(Name)) {
-          // 'aarch64.sve.tuple.create*'.
-          auto Args = F->getFunctionType()->params();
-          Type *Tys[] = {F->getReturnType(), Args[1]};
-          NewFn = Intrinsic::getOrInsertDeclaration(
-              F->getParent(), Intrinsic::vector_insert, Tys);
-          return true;
-        }
-        return false; // No other 'aarch64.sve.tuple.*'.
-      }
-
-      if (Name.starts_with("rev.nxv")) {
-        // 'aarch64.sve.rev.<Ty>'
-        NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::vector_reverse, F->getReturnType());
-        return true;
-      }
-
-      return false; // No other 'aarch64.sve.*'.
-    }
-    if (Name.consume_front("sme.")) {
-      // 'aarch64.sme.*'.
-      if (Name.consume_front("ftmopa.")) {
-        // The FP8 FTMOPA intrinsics were split out from the non-FP8 FTMOPA
-        // intrinsics to model their FPMR dependency.
+      if (Name.consume_back(".lane")) {
+        // 'aarch64.sve.bf*.lane'.
         Intrinsic::ID ID =
             StringSwitch<Intrinsic::ID>(Name)
-                .Case("za16.nxv16i8", Intrinsic::aarch64_sme_fp8_ftmopa_za16)
-                .Case("za32.nxv16i8", Intrinsic::aarch64_sme_fp8_ftmopa_za32)
+                .Case("dot", Intrinsic::aarch64_sve_bfdot_lane_v2)
+                .Case("mlalb", Intrinsic::aarch64_sve_bfmlalb_lane_v2)
+                .Case("mlalt", Intrinsic::aarch64_sve_bfmlalt_lane_v2)
                 .Default(Intrinsic::not_intrinsic);
         if (ID != Intrinsic::not_intrinsic) {
           NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
           return true;
         }
-        return false; // No other 'aarch64.sme.ftmopa.*'.
+        return false; // No other 'aarch64.sve.bf*.lane'.
+      }
+      return false; // No other 'aarch64.sve.bf*'.
+    }
+
+    // 'aarch64.sve.fcvt.bf16f32' || 'aarch64.sve.fcvtnt.bf16f32'
+    if (Name == "fcvt.bf16f32" || Name == "fcvtnt.bf16f32") {
+      NewFn = nullptr;
+      return true;
+    }
+
+    if (Name.consume_front("convert.from.svbool")) {
+      // 'aarch64.sve.convert.from.svbool'
+      auto *TTy = dyn_cast<TargetExtType>(F->getReturnType());
+      if (!TTy || TTy->getName() != "aarch64.svcount")
+        return false;
+
+      Intrinsic::ID ID = Intrinsic::aarch64_sve_convert_to_svcount;
+      NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
+      return true;
+    }
+
+    if (Name.consume_front("convert.to.svbool")) {
+      // 'aarch64.sve.convert.to.svbool'
+      auto *TTy = dyn_cast<TargetExtType>(F->arg_begin()->getType());
+      if (!TTy || TTy->getName() != "aarch64.svcount")
+        return false;
+
+      Intrinsic::ID ID = Intrinsic::aarch64_sve_convert_from_svcount;
+      NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
+      return true;
+    }
+
+    if (Name.consume_front("addqv")) {
+      // 'aarch64.sve.addqv'.
+      if (!F->getReturnType()->isFPOrFPVectorTy())
+        return false;
+
+      auto Args = F->getFunctionType()->params();
+      Type *Tys[] = {F->getReturnType(), Args[1]};
+      NewFn = Intrinsic::getOrInsertDeclaration(
+          F->getParent(), Intrinsic::aarch64_sve_faddqv, Tys);
+      return true;
+    }
+
+    if (Name.consume_front("ld")) {
+      // 'aarch64.sve.ld*'.
+      static const Regex LdRegex("^[234](.nxv[a-z0-9]+|$)");
+      if (LdRegex.match(Name)) {
+        Type *ScalarTy =
+            cast<VectorType>(F->getReturnType())->getElementType();
+        ElementCount EC =
+            cast<VectorType>(F->arg_begin()->getType())->getElementCount();
+        assert(F->arg_size() == 2 &&
+               "Expected 2 arguments for ld* intrinsic.");
+        Type *PtrTy = F->getArg(1)->getType();
+        Type *Ty = VectorType::get(ScalarTy, EC);
+        static const Intrinsic::ID LoadIDs[] = {
+            Intrinsic::aarch64_sve_ld2_sret,
+            Intrinsic::aarch64_sve_ld3_sret,
+            Intrinsic::aarch64_sve_ld4_sret,
+        };
+        NewFn = Intrinsic::getOrInsertDeclaration(
+            F->getParent(), LoadIDs[Name[0] - '2'], {Ty, PtrTy});
+        return true;
+      }
+      return false; // No other 'aarch64.sve.ld*'.
+    }
+
+    if (Name.consume_front("tuple.")) {
+      // 'aarch64.sve.tuple.*'.
+      if (Name.starts_with("get")) {
+        // 'aarch64.sve.tuple.get*'.
+        Type *Tys[] = {F->getReturnType(), F->arg_begin()->getType()};
+        NewFn = Intrinsic::getOrInsertDeclaration(
+            F->getParent(), Intrinsic::vector_extract, Tys);
+        return true;
       }
 
-      return false; // No other 'aarch64.sme.*'.
+      if (Name.starts_with("set")) {
+        // 'aarch64.sve.tuple.set*'.
+        auto Args = F->getFunctionType()->params();
+        Type *Tys[] = {Args[0], Args[2], Args[1]};
+        NewFn = Intrinsic::getOrInsertDeclaration(
+            F->getParent(), Intrinsic::vector_insert, Tys);
+        return true;
+      }
+
+      static const Regex CreateTupleRegex("^create[234](.nxv[a-z0-9]+|$)");
+      if (CreateTupleRegex.match(Name)) {
+        // 'aarch64.sve.tuple.create*'.
+        auto Args = F->getFunctionType()->params();
+        Type *Tys[] = {F->getReturnType(), Args[1]};
+        NewFn = Intrinsic::getOrInsertDeclaration(
+            F->getParent(), Intrinsic::vector_insert, Tys);
+        return true;
+      }
+      return false; // No other 'aarch64.sve.tuple.*'.
     }
+
+    if (Name.starts_with("rev.nxv")) {
+      // 'aarch64.sve.rev.<Ty>'
+      NewFn = Intrinsic::getOrInsertDeclaration(
+          F->getParent(), Intrinsic::vector_reverse, F->getReturnType());
+      return true;
+    }
+
+    return false; // No other 'aarch64.sve.*'.
   }
-  return false; // No other 'arm.*', 'aarch64.*'.
-}
+  if (Name.consume_front("sme.")) {
+    // 'aarch64.sme.*'.
+    if (Name.consume_front("ftmopa.")) {
+      // The FP8 FTMOPA intrinsics were split out from the non-FP8 FTMOPA
+      // intrinsics to model their FPMR dependency.
+      Intrinsic::ID ID =
+          StringSwitch<Intrinsic::ID>(Name)
+              .Case("za16.nxv16i8", Intrinsic::aarch64_sme_fp8_ftmopa_za16)
+              .Case("za32.nxv16i8", Intrinsic::aarch64_sme_fp8_ftmopa_za32)
+              .Default(Intrinsic::not_intrinsic);
+      if (ID != Intrinsic::not_intrinsic) {
+        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
+        return true;
+      }
+      return false; // No other 'aarch64.sme.ftmopa.*'.
+    }
 
-// The TMA G2S (global-to-shared) tensor copy modes that have legacy
-// declarations requiring an auto-upgrade. The same set applies to the
-// cluster (g2s) and CTA (g2s_cta) variants.
-#define NVVM_TMA_G2S_MODES(M)                                                  \
-  M(tile_1d, "tile.1d")                                                        \
-  M(tile_2d, "tile.2d")                                                        \
-  M(tile_3d, "tile.3d")                                                        \
-  M(tile_4d, "tile.4d")                                                        \
-  M(tile_5d, "tile.5d")                                                        \
-  M(tile_gather4_2d, "tile.gather4.2d")                                        \
-  M(im2col_3d, "im2col.3d")                                                    \
-  M(im2col_4d, "im2col.4d")                                                    \
-  M(im2col_5d, "im2col.5d")                                                    \
-  M(im2col_w_3d, "im2col.w.3d")                                                \
-  M(im2col_w_4d, "im2col.w.4d")                                                \
-  M(im2col_w_5d, "im2col.w.5d")                                                \
-  M(im2col_w_128_3d, "im2col.w.128.3d")                                        \
-  M(im2col_w_128_4d, "im2col.w.128.4d")                                        \
-  M(im2col_w_128_5d, "im2col.w.128.5d")
-
-// Two legacy tails are:
-//
-//   arg1, arg2, .. i64 %ch, i1 %flag_mc, i1 %flag_ch
-//   arg1, arg2, .. i64 %ch, i1 %flag_mc, i1 %flag_ch, i32 %cta_group
-//
-// The current tail appends a trailing i32 %flag_valid_pattern, so both
-// legacy tails are recognized by an i1 at parameter N-2.
-static Intrinsic::ID
-shouldUpgradeNVPTXTMAG2SIntrinsics(Function *F, StringRef Name,
-                                   SmallVectorImpl<Type *> &OvlTys) {
-  if (!Name.consume_front("cp.async.bulk.tensor.g2s."))
-    return Intrinsic::not_intrinsic;
-
-#define G2S_ID(ID_SUFFIX, NAME)                                                \
-  .Case(NAME, Intrinsic::nvvm_cp_async_bulk_tensor_g2s_##ID_SUFFIX)
-  // clang-format off
-  Intrinsic::ID ID = StringSwitch<Intrinsic::ID>(Name)
-                        NVVM_TMA_G2S_MODES(G2S_ID)
-                        .Default(Intrinsic::not_intrinsic);
-#undef G2S_ID
-  // clang-format on
-  if (ID == Intrinsic::not_intrinsic)
-    return ID;
-
-  size_t NumParams = F->getFunctionType()->getNumParams();
-
-  // Parameter N-2 is i1 for both legacy tails; the current tail ends
-  // with i32 %cta_group, i32 %flag_valid_pattern, for which N-2 is i32.
-  if (!F->getFunctionType()->getParamType(NumParams - 2)->isIntegerTy(1))
-    return Intrinsic::not_intrinsic;
-
-  // The multicast mask is the parameter immediately before the i64
-  // cache-hint: N-4 for the 2-flag tail, N-5 for the 3-flag tail.
-  ArrayRef<Type *> Params = F->getFunctionType()->params();
-  size_t MaskIdx =
-      Params[NumParams - 1]->isIntegerTy(1) ? NumParams - 4 : NumParams - 5;
-  assert(Params[MaskIdx + 1]->isIntegerTy(64) &&
-         "expected the i64 cache-hint after the multicast mask");
-  Type *MaskTy = Params[MaskIdx];
-  assert(MaskTy->isIntegerTy(16) && "unexpected multicast mask type");
-  OvlTys.push_back(MaskTy);
-
-  return ID;
-}
-
-// The legacy tail is:
-//
-//   arg1, arg2, .. i64 %ch, i1 %flag_ch
-//
-// The current tail appends a trailing i32 %flag_valid_pattern, so the
-// legacy tail is recognized by an i1 at parameter N-1.
-static Intrinsic::ID shouldUpgradeNVPTXTMAG2SCTAIntrinsics(Function *F,
-                                                           StringRef Name) {
-  if (!Name.consume_front("cp.async.bulk.tensor.g2s.cta."))
-    return Intrinsic::not_intrinsic;
-
-#define G2S_CTA_ID(ID_SUFFIX, NAME)                                            \
-  .Case(NAME, Intrinsic::nvvm_cp_async_bulk_tensor_g2s_cta_##ID_SUFFIX)
-  // clang-format off
-  Intrinsic::ID ID = StringSwitch<Intrinsic::ID>(Name)
-                        NVVM_TMA_G2S_MODES(G2S_CTA_ID)
-                        .Default(Intrinsic::not_intrinsic);
-#undef G2S_CTA_ID
-  // clang-format on
-  if (ID == Intrinsic::not_intrinsic)
-    return ID;
-
-  // Parameter N-1 is i1 for the legacy tail; the current tail ends
-  // with i32 %flag_valid_pattern, for which N-1 is i32.
-  if (!F->getFunctionType()
-           ->getParamType(F->getFunctionType()->getNumParams() - 1)
-           ->isIntegerTy(1))
-    return Intrinsic::not_intrinsic;
-
-  return ID;
-}
-// The legacy tail of llvm.nvvm.cp.async.bulk.global.to.shared.cluster is:
-//
-//   ..., i16 %mc, i64 %ch, i1 %flag_mc, i1 %flag_ch
-//
-// The current intrinsic is overloaded on the multicast-mask type and takes a
-// trailing i32 %flag_valid_pattern; the legacy tail is recognized by an i1 at
-// parameter N-1.
-static Intrinsic::ID
-shouldUpgradeNVPTXBulkG2SClusterIntrinsic(Function *F, StringRef Name,
-                                          SmallVectorImpl<Type *> &OvlTys) {
-  if (!Name.consume_front("cp.async.bulk.global.to.shared.cluster"))
-    return Intrinsic::not_intrinsic;
-
-  // Parameter N-1 is i1 for the legacy tail; the current tail ends with
-  // i32 %flag_valid_pattern, for which N-1 is i32.
-  size_t NumParams = F->getFunctionType()->getNumParams();
-  if (!F->getFunctionType()->getParamType(NumParams - 1)->isIntegerTy(1))
-    return Intrinsic::not_intrinsic;
-
-  // The multicast mask is parameter 4; legacy IR only uses i16.
-  Type *MaskTy = F->getFunctionType()->getParamType(NumParams - 4);
-  if (!MaskTy->isIntegerTy(16))
-    return Intrinsic::not_intrinsic;
-  OvlTys.push_back(MaskTy);
-
-  return Intrinsic::nvvm_cp_async_bulk_global_to_shared_cluster;
-}
-
-// The legacy tail of llvm.nvvm.cp.async.bulk.global.to.shared.cta is:
-//
-//   ..., i64 %ch, i1 %flag_ch
-//
-// The current intrinsic adds %ignore_bytes_left/%ignore_bytes_right before
-// %ch and trailing %flag_oob/%flag_valid_pattern; the legacy tail is
-// recognized by an i1 at parameter N-1, whereas the current tail ends
-// with an i32.
-static Intrinsic::ID shouldUpgradeNVPTXBulkG2SCTAIntrinsic(Function *F,
-                                                           StringRef Name) {
-  if (!Name.consume_front("cp.async.bulk.global.to.shared.cta"))
-    return Intrinsic::not_intrinsic;
-
-  // Parameter N-1 is i1 for the legacy tail; the current tail ends with
-  // i32 %flag_valid_pattern, for which N-1 is i32.
-  if (!F->getFunctionType()->getParamType(5)->isIntegerTy(1))
-    return Intrinsic::not_intrinsic;
-
-  return Intrinsic::nvvm_cp_async_bulk_global_to_shared_cta;
-}
-
-// The legacy TMA reduction intrinsics encode the reduction operator in their
-// name, while the current ones take it as an immediate argument. Map the
-// operator part of a legacy name to the corresponding immediate value.
-static std::optional<unsigned> getNVPTXTMAReductionOp(StringRef Name) {
-  return StringSwitch<std::optional<unsigned>>(Name)
-      .Case("add", static_cast<unsigned>(nvvm::TMAReductionOp::ADD))
-      .Case("min", static_cast<unsigned>(nvvm::TMAReductionOp::MIN))
-      .Case("max", static_cast<unsigned>(nvvm::TMAReductionOp::MAX))
-      .Case("inc", static_cast<unsigned>(nvvm::TMAReductionOp::INC))
-      .Case("dec", static_cast<unsigned>(nvvm::TMAReductionOp::DEC))
-      .Case("and", static_cast<unsigned>(nvvm::TMAReductionOp::AND))
-      .Case("or", static_cast<unsigned>(nvvm::TMAReductionOp::OR))
-      .Case("xor", static_cast<unsigned>(nvvm::TMAReductionOp::XOR))
-      .Default(std::nullopt);
-}
-
-static Intrinsic::ID shouldUpgradeNVPTXTMAReductionIntrinsics(StringRef Name) {
-  if (!Name.consume_front("cp.async.bulk.tensor.reduce."))
-    return Intrinsic::not_intrinsic;
-
-  auto [RedOpName, ShapeName] = Name.split('.');
-  if (!getNVPTXTMAReductionOp(RedOpName))
-    return Intrinsic::not_intrinsic;
-
-  return StringSwitch<Intrinsic::ID>(ShapeName)
-      .Case("tile.1d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_1d)
-      .Case("tile.2d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_2d)
-      .Case("tile.3d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_3d)
-      .Case("tile.4d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_4d)
-      .Case("tile.5d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_5d)
-      .Case("im2col.3d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_3d)
-      .Case("im2col.4d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_4d)
-      .Case("im2col.5d", Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_5d)
-      .Default(Intrinsic::not_intrinsic);
-}
-
-static Intrinsic::ID shouldUpgradeNVPTXSharedClusterIntrinsic(Function *F,
-                                                              StringRef Name) {
-  if (Name.consume_front("mapa.shared.cluster"))
-    if (F->getReturnType()->getPointerAddressSpace() ==
-        NVPTXAS::ADDRESS_SPACE_SHARED)
-      return Intrinsic::nvvm_mapa_shared_cluster;
-
-  if (Name.consume_front("cp.async.bulk.")) {
-    Intrinsic::ID ID =
-        StringSwitch<Intrinsic::ID>(Name)
-            .Case("shared.cta.to.cluster",
-                  Intrinsic::nvvm_cp_async_bulk_shared_cta_to_cluster)
-            .Default(Intrinsic::not_intrinsic);
-
-    if (ID != Intrinsic::not_intrinsic)
-      if (F->getArg(0)->getType()->getPointerAddressSpace() ==
-          NVPTXAS::ADDRESS_SPACE_SHARED)
-        return ID;
+    return false; // No other 'aarch64.sme.*'.
   }
-
-  return Intrinsic::not_intrinsic;
-}
-
-static Intrinsic::ID
-shouldUpgradeNVPTXTcgen05CommitSharedIntrinsic(Function *F, StringRef Name) {
-  if (!Name.consume_front("tcgen05.commit."))
-    return Intrinsic::not_intrinsic;
-
-  if (Name.consume_front("shared."))
-    return StringSwitch<Intrinsic::ID>(Name)
-        .Case("cg1", Intrinsic::nvvm_tcgen05_commit_cg1)
-        .Case("cg2", Intrinsic::nvvm_tcgen05_commit_cg2)
-        .Default(Intrinsic::not_intrinsic);
-
-  if (Name.consume_front("mc.shared.")) {
-    // Only upgrade older i16 mc variants.
-    if (!F->getArg(1)->getType()->isIntegerTy(16))
-      return Intrinsic::not_intrinsic;
-
-    return StringSwitch<Intrinsic::ID>(Name)
-        .Case("cg1", Intrinsic::nvvm_tcgen05_commit_mc_cg1)
-        .Case("cg2", Intrinsic::nvvm_tcgen05_commit_mc_cg2)
-        .Default(Intrinsic::not_intrinsic);
-  }
-
-  return Intrinsic::not_intrinsic;
-}
-
-static Intrinsic::ID
-shouldUpgradeNVPTXTcgen05AllocSharedIntrinsic(Function *F, StringRef Name) {
-  if (F->arg_size() != 2)
-    return Intrinsic::not_intrinsic;
-
-  return StringSwitch<Intrinsic::ID>(Name)
-      .Case("tcgen05.alloc.shared.cg1", Intrinsic::nvvm_tcgen05_alloc_cg1)
-      .Case("tcgen05.alloc.shared.cg2", Intrinsic::nvvm_tcgen05_alloc_cg2)
-      .Default(Intrinsic::not_intrinsic);
-}
-
-static Intrinsic::ID shouldUpgradeNVPTXBF16Intrinsic(StringRef Name) {
-  if (Name.consume_front("fmax."))
-    return StringSwitch<Intrinsic::ID>(Name)
-        .Case("bf16", Intrinsic::nvvm_fmax_bf16)
-        .Case("bf16x2", Intrinsic::nvvm_fmax_bf16x2)
-        .Case("ftz.bf16", Intrinsic::nvvm_fmax_ftz_bf16)
-        .Case("ftz.bf16x2", Intrinsic::nvvm_fmax_ftz_bf16x2)
-        .Case("ftz.nan.bf16", Intrinsic::nvvm_fmax_ftz_nan_bf16)
-        .Case("ftz.nan.bf16x2", Intrinsic::nvvm_fmax_ftz_nan_bf16x2)
-        .Case("ftz.nan.xorsign.abs.bf16",
-              Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_bf16)
-        .Case("ftz.nan.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_bf16x2)
-        .Case("ftz.xorsign.abs.bf16", Intrinsic::nvvm_fmax_ftz_xorsign_abs_bf16)
-        .Case("ftz.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmax_ftz_xorsign_abs_bf16x2)
-        .Case("nan.bf16", Intrinsic::nvvm_fmax_nan_bf16)
-        .Case("nan.bf16x2", Intrinsic::nvvm_fmax_nan_bf16x2)
-        .Case("nan.xorsign.abs.bf16", Intrinsic::nvvm_fmax_nan_xorsign_abs_bf16)
-        .Case("nan.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmax_nan_xorsign_abs_bf16x2)
-        .Case("xorsign.abs.bf16", Intrinsic::nvvm_fmax_xorsign_abs_bf16)
-        .Case("xorsign.abs.bf16x2", Intrinsic::nvvm_fmax_xorsign_abs_bf16x2)
-        .Default(Intrinsic::not_intrinsic);
-
-  if (Name.consume_front("fmin."))
-    return StringSwitch<Intrinsic::ID>(Name)
-        .Case("bf16", Intrinsic::nvvm_fmin_bf16)
-        .Case("bf16x2", Intrinsic::nvvm_fmin_bf16x2)
-        .Case("ftz.bf16", Intrinsic::nvvm_fmin_ftz_bf16)
-        .Case("ftz.bf16x2", Intrinsic::nvvm_fmin_ftz_bf16x2)
-        .Case("ftz.nan.bf16", Intrinsic::nvvm_fmin_ftz_nan_bf16)
-        .Case("ftz.nan.bf16x2", Intrinsic::nvvm_fmin_ftz_nan_bf16x2)
-        .Case("ftz.nan.xorsign.abs.bf16",
-              Intrinsic::nvvm_fmin_ftz_nan_xorsign_abs_bf16)
-        .Case("ftz.nan.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmin_ftz_nan_xorsign_abs_bf16x2)
-        .Case("ftz.xorsign.abs.bf16", Intrinsic::nvvm_fmin_ftz_xorsign_abs_bf16)
-        .Case("ftz.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmin_ftz_xorsign_abs_bf16x2)
-        .Case("nan.bf16", Intrinsic::nvvm_fmin_nan_bf16)
-        .Case("nan.bf16x2", Intrinsic::nvvm_fmin_nan_bf16x2)
-        .Case("nan.xorsign.abs.bf16", Intrinsic::nvvm_fmin_nan_xorsign_abs_bf16)
-        .Case("nan.xorsign.abs.bf16x2",
-              Intrinsic::nvvm_fmin_nan_xorsign_abs_bf16x2)
-        .Case("xorsign.abs.bf16", Intrinsic::nvvm_fmin_xorsign_abs_bf16)
-        .Case("xorsign.abs.bf16x2", Intrinsic::nvvm_fmin_xorsign_abs_bf16x2)
-        .Default(Intrinsic::not_intrinsic);
-
-  if (Name.consume_front("neg."))
-    return StringSwitch<Intrinsic::ID>(Name)
-        .Case("bf16", Intrinsic::nvvm_neg_bf16)
-        .Case("bf16x2", Intrinsic::nvvm_neg_bf16x2)
-        .Default(Intrinsic::not_intrinsic);
-
-  return Intrinsic::not_intrinsic;
-}
-
-static bool isLegacyNVPTXBF16IntSignature(Function *F, Intrinsic::ID IID) {
-  FunctionType *NewFnTy = Intrinsic::getType(F->getContext(), IID);
-  FunctionType *OldFnTy = F->getFunctionType();
-  auto IsOldBF16StorageTy = [](Type *OldTy, Type *NewTy) {
-    return OldTy->getScalarType()->isIntegerTy() &&
-           OldTy->getPrimitiveSizeInBits() == NewTy->getPrimitiveSizeInBits();
-  };
-
-  if (!IsOldBF16StorageTy(OldFnTy->getReturnType(), NewFnTy->getReturnType()))
-    return false;
-
-  if (OldFnTy->getNumParams() != NewFnTy->getNumParams())
-    return false;
-
-  for (unsigned I = 0, E = OldFnTy->getNumParams(); I != E; ++I)
-    if (!IsOldBF16StorageTy(OldFnTy->getParamType(I), NewFnTy->getParamType(I)))
-      return false;
-
-  return true;
-}
-
-// Overloaded fadd/fmul/fma intrinsic IDs, indexed by
-// [`.ftz`][none|`.sat`|`.relu`].
-static constexpr Intrinsic::ID NVVMFAddIIDs[2][3] = {
-    {Intrinsic::nvvm_fadd, Intrinsic::nvvm_fadd_sat, Intrinsic::not_intrinsic},
-    {Intrinsic::nvvm_fadd_ftz, Intrinsic::nvvm_fadd_ftz_sat,
-     Intrinsic::not_intrinsic}};
-static constexpr Intrinsic::ID NVVMFMulIIDs[2][3] = {
-    {Intrinsic::nvvm_fmul, Intrinsic::nvvm_fmul_sat, Intrinsic::not_intrinsic},
-    {Intrinsic::nvvm_fmul_ftz, Intrinsic::nvvm_fmul_ftz_sat,
-     Intrinsic::not_intrinsic}};
-static constexpr Intrinsic::ID NVVMFMAIIDs[2][3] = {
-    {Intrinsic::nvvm_fma, Intrinsic::nvvm_fma_sat, Intrinsic::nvvm_fma_relu},
-    {Intrinsic::nvvm_fma_ftz, Intrinsic::nvvm_fma_ftz_sat,
-     Intrinsic::nvvm_fma_ftz_relu}};
-
-// Returns true if the legacy nvvm.{add,mul,fma}.<rnd>{.ftz}{.sat|.relu}.<Type>
-// intrinsic with these modifiers existed.
-static bool isValidLegacyNVVMFPArithIntrinsic(const Intrinsic::ID (&IIDs)[2][3],
-                                              StringRef Type, bool IsRN,
-                                              bool IsFTZ, bool IsSat,
-                                              bool IsRelu) {
-  const bool IsFMA = &IIDs == &NVVMFMAIIDs;
-  const bool IsFMul = &IIDs == &NVVMFMulIIDs;
-  return StringSwitch<bool>(Type)
-      .Case("f", !IsRelu && !(IsSat && IsFMul))
-      .Case("d", !IsFTZ && !IsSat && !IsRelu)
-      .Case("f16", IsRN && (IsFMA || IsSat))
-      .Case("v2f16", IsRN && !IsFMA && IsSat)
-      .Case("f16x2", IsRN && IsFMA)
-      .Cases({"bf16", "bf16x2"}, IsRN && IsFMA && !IsFTZ && !IsSat)
-      .Default(false);
-}
-
-static std::optional<std::pair<Intrinsic::ID, RoundingMode>>
-getNVVMFPArithUpgrade(StringRef Name, const Intrinsic::ID (&IIDs)[2][3]) {
-  auto [Modifiers, Type] = Name.rsplit('.');
-
-  std::optional<llvm::RoundingMode> RoundingMode =
-      StringSwitch<std::optional<llvm::RoundingMode>>(Modifiers.take_front(2))
-          .Case("rn", llvm::RoundingMode::NearestTiesToEven)
-          .Case("rz", llvm::RoundingMode::TowardZero)
-          .Case("rm", llvm::RoundingMode::TowardNegative)
-          .Case("rp", llvm::RoundingMode::TowardPositive)
-          .Default(std::nullopt);
-  if (!RoundingMode)
-    return std::nullopt;
-
-  StringRef Rest = Modifiers.drop_front(2);
-  const bool IsFTZ = Rest.consume_front(".ftz");
-  const bool IsSat = Rest.consume_front(".sat");
-  const bool IsRelu = !IsSat && Rest.consume_front(".relu");
-  if (!Rest.empty())
-    return std::nullopt;
-
-  const Intrinsic::ID IID = IIDs[IsFTZ][IsSat ? 1 : IsRelu ? 2 : 0];
-  if (IID == Intrinsic::not_intrinsic)
-    return std::nullopt;
-
-  // Reject combinations that never existed as legacy intrinsics.
-  const bool IsRN = *RoundingMode == llvm::RoundingMode::NearestTiesToEven;
-  if (!isValidLegacyNVVMFPArithIntrinsic(IIDs, Type, IsRN, IsFTZ, IsSat,
-                                         IsRelu))
-    return std::nullopt;
-
-  return std::make_pair(IID, *RoundingMode);
-}
-
-static Intrinsic::ID shouldUpgradeNVPTXMBarrierInitIntrinsic(StringRef Name) {
-  if (Name != "mbarrier.init" && Name != "mbarrier.init.shared")
-    return Intrinsic::not_intrinsic;
-
-  return Intrinsic::nvvm_mbarrier_init;
-}
-
-static bool consumeNVVMPtrAddrSpace(StringRef &Name) {
-  return Name.consume_front("local") || Name.consume_front("shared") ||
-         Name.consume_front("global") || Name.consume_front("constant") ||
-         Name.consume_front("param");
+  return false; // No other 'aarch64.*'.
 }
 
 static unsigned getFunctionalOpcodeForVP(StringRef Name) {
@@ -1739,102 +1209,11 @@ static bool upgradeIntrinsicFunction1(Function *F, Function *&NewFn,
   switch (Name[0]) {
   default: break;
   case 'a': {
-    bool IsArm = Name.consume_front("arm.");
-    if (IsArm || Name.consume_front("aarch64.")) {
-      if (upgradeArmOrAarch64IntrinsicFunction(IsArm, F, Name, NewFn))
+    if (Name.consume_front("aarch64.")) {
+      if (upgradeAArch64IntrinsicFunction(F, Name, NewFn))
         return true;
       break;
     }
-
-    if (Name.consume_front("amdgcn.")) {
-      if (Name == "alignbit") {
-        // Target specific intrinsic became redundant
-        NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::fshr, {F->getReturnType()});
-        return true;
-      }
-
-      if (Name.consume_front("atomic.")) {
-        if (Name.starts_with("inc") || Name.starts_with("dec") ||
-            Name.starts_with("cond.sub") || Name.starts_with("csub")) {
-          // These were replaced with atomicrmw uinc_wrap, udec_wrap, usub_cond
-          // and usub_sat so there's no new declaration.
-          NewFn = nullptr;
-          return true;
-        }
-        break; // No other 'amdgcn.atomic.*'
-      }
-
-      if (Name.starts_with("addrspacecast.nonnull")) {
-        // Replaced with an addrspacecast instruction carrying the nonnull flag,
-        // so there's no new declaration.
-        NewFn = nullptr;
-        return true;
-      }
-
-      switch (F->getIntrinsicID()) {
-      default:
-        break;
-      // Legacy asyncmark intrinsics without the stage operand.
-      case Intrinsic::amdgcn_asyncmark:
-      case Intrinsic::amdgcn_wait_asyncmark: {
-        Intrinsic::ID ID = F->getIntrinsicID();
-        if (F->arg_size() == (ID == Intrinsic::amdgcn_asyncmark ? 0u : 1u)) {
-          rename(F);
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-          return true;
-        }
-        break;
-      }
-      // Legacy wmma iu intrinsics without the optional clamp operand.
-      case Intrinsic::amdgcn_wmma_i32_16x16x64_iu8:
-        if (F->arg_size() == 7) {
-          NewFn = nullptr;
-          return true;
-        }
-        break;
-      case Intrinsic::amdgcn_swmmac_i32_16x16x128_iu8:
-      case Intrinsic::amdgcn_wmma_f32_16x16x4_f32:
-      case Intrinsic::amdgcn_wmma_f32_16x16x32_bf16:
-      case Intrinsic::amdgcn_wmma_f32_16x16x32_f16:
-      case Intrinsic::amdgcn_wmma_f16_16x16x32_f16:
-      case Intrinsic::amdgcn_wmma_bf16_16x16x32_bf16:
-      case Intrinsic::amdgcn_wmma_bf16f32_16x16x32_bf16:
-        if (F->arg_size() == 8) {
-          NewFn = nullptr;
-          return true;
-        }
-        break;
-      }
-
-      if (Name.consume_front("ds.") || Name.consume_front("global.atomic.") ||
-          Name.consume_front("flat.atomic.")) {
-        if (Name.starts_with("fadd") ||
-            // FIXME: We should also remove fmin.num and fmax.num intrinsics.
-            (Name.starts_with("fmin") && !Name.starts_with("fmin.num")) ||
-            (Name.starts_with("fmax") && !Name.starts_with("fmax.num"))) {
-          // Replaced with atomicrmw fadd/fmin/fmax, so there's no new
-          // declaration.
-          NewFn = nullptr;
-          return true;
-        }
-      }
-
-      if (Name.starts_with("fcmp.") || Name.starts_with("icmp.")) {
-        NewFn = nullptr;
-        return true;
-      }
-
-      if (Name.starts_with("ldexp.")) {
-        // Target specific intrinsic became redundant
-        NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::ldexp,
-            {F->getReturnType(), F->getArg(1)->getType()});
-        return true;
-      }
-      break; // No other 'amdgcn.*'
-    }
-
     break;
   }
   case 'c': {
@@ -2081,222 +1460,6 @@ static bool upgradeIntrinsicFunction1(Function *F, Function *&NewFn,
     }
     break;
   }
-  case 'n': {
-    if (Name.consume_front("nvvm.")) {
-      // Check for nvvm intrinsics corresponding exactly to an LLVM intrinsic.
-      if (F->arg_size() == 1) {
-        Intrinsic::ID IID =
-            StringSwitch<Intrinsic::ID>(Name)
-                .Cases({"brev32", "brev64"}, Intrinsic::bitreverse)
-                .Case("clz.i", Intrinsic::ctlz)
-                .Case("popc.i", Intrinsic::ctpop)
-                .Default(Intrinsic::not_intrinsic);
-        if (IID != Intrinsic::not_intrinsic) {
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID,
-                                                    {F->getReturnType()});
-          return true;
-        }
-      } else if (F->arg_size() == 2) {
-        Intrinsic::ID IID =
-            StringSwitch<Intrinsic::ID>(Name)
-                .Cases({"max.s", "max.i", "max.ll"}, Intrinsic::smax)
-                .Cases({"min.s", "min.i", "min.ll"}, Intrinsic::smin)
-                .Cases({"max.us", "max.ui", "max.ull"}, Intrinsic::umax)
-                .Cases({"min.us", "min.ui", "min.ull"}, Intrinsic::umin)
-                .Cases({"mulhi.s", "mulhi.i", "mulhi.ll"}, Intrinsic::smulh)
-                .Cases({"mulhi.us", "mulhi.ui", "mulhi.ull"}, Intrinsic::umulh)
-                .Default(Intrinsic::not_intrinsic);
-        if (IID != Intrinsic::not_intrinsic) {
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID,
-                                                    {F->getReturnType()});
-          return true;
-        }
-      }
-
-      // Check for nvvm intrinsics that need a return type adjustment.
-      {
-        Intrinsic::ID IID = shouldUpgradeNVPTXBF16Intrinsic(Name);
-        if (IID != Intrinsic::not_intrinsic &&
-            isLegacyNVPTXBF16IntSignature(F, IID)) {
-          NewFn = nullptr;
-          return true;
-        }
-      }
-
-      // Upgrade Distributed Shared Memory Intrinsics
-      Intrinsic::ID IID = shouldUpgradeNVPTXSharedClusterIntrinsic(F, Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID);
-        return true;
-      }
-
-      // Upgrade TMA reduction intrinsics
-      // llvm.nvvm.cp.async.bulk.tensor.reduce.<red_op>* =>
-      // llvm.nvvm.cp.async.bulk.tensor.reduce.<shape>*
-      IID = shouldUpgradeNVPTXTMAReductionIntrinsics(Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID);
-        return true;
-      }
-
-      // Upgrade tcgen05.commit shared variants to anyptr intrinsics.
-      IID = shouldUpgradeNVPTXTcgen05CommitSharedIntrinsic(F, Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), IID, F->getReturnType(),
-            F->getFunctionType()->params());
-        return true;
-      }
-
-      // Upgrade tcgen05.alloc.shared.* to anyptr alloc intrinsic.
-      IID = shouldUpgradeNVPTXTcgen05AllocSharedIntrinsic(F, Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID,
-                                                  {F->getArg(0)->getType()});
-        return true;
-      }
-
-      // Upgrade TMA copy G2S CTA intrinsics.
-      IID = shouldUpgradeNVPTXTMAG2SCTAIntrinsics(F, Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID);
-        return true;
-      }
-
-      // Upgrade TMA copy G2S (cluster) intrinsics.
-      SmallVector<Type *, 1> OvlTys;
-      IID = shouldUpgradeNVPTXTMAG2SIntrinsics(F, Name, OvlTys);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID, OvlTys);
-        return true;
-      }
-
-      // Upgrade the legacy cp.async.bulk.global.to.shared.cluster signature
-      // (multicast-mask overloading + trailing flag_valid_pattern).
-      SmallVector<Type *, 1> BulkG2SOvlTys;
-      IID = shouldUpgradeNVPTXBulkG2SClusterIntrinsic(F, Name, BulkG2SOvlTys);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID,
-                                                  BulkG2SOvlTys);
-        return true;
-      }
-
-      // Upgrade the legacy cp.async.bulk.global.to.shared.cta signature
-      // (no ignore_bytes_left/right + trailing flag_valid_pattern).
-      IID = shouldUpgradeNVPTXBulkG2SCTAIntrinsic(F, Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID);
-        return true;
-      }
-
-      // Upgrade mbarrier.init intrinsics missing the layout operand.
-      IID = shouldUpgradeNVPTXMBarrierInitIntrinsic(Name);
-      if (IID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID,
-                                                  F->getArg(0)->getType());
-        return true;
-      }
-
-      // The following nvvm intrinsics correspond exactly to an LLVM idiom, but
-      // not to an intrinsic alone.  We expand them in UpgradeIntrinsicCall.
-      //
-      // TODO: We could add lohi.i2d.
-      bool Expand = false;
-      if (Name.consume_front("abs."))
-        // nvvm.abs.{i,ii}
-        Expand =
-            Name == "i" || Name == "ll" || Name == "bf16" || Name == "bf16x2";
-      else if (Name.consume_front("fabs."))
-        // nvvm.fabs.{f,ftz.f,d}
-        Expand = Name == "f" || Name == "ftz.f" || Name == "d";
-      else if (Name.consume_front("add."))
-        // nvvm.add.<rnd>{.ftz}{.sat}.{f,d,f16,v2f16}
-        Expand = getNVVMFPArithUpgrade(Name, NVVMFAddIIDs).has_value();
-      else if (Name.consume_front("mul."))
-        // nvvm.mul.<rnd>{.ftz}{.sat}.{f,d,f16,v2f16}
-        Expand = getNVVMFPArithUpgrade(Name, NVVMFMulIIDs).has_value();
-      else if (Name.consume_front("ex2.approx."))
-        // nvvm.ex2.approx.{f,ftz.f,d,f16x2}
-        Expand =
-            Name == "f" || Name == "ftz.f" || Name == "d" || Name == "f16x2";
-      else if (Name.consume_front("fma."))
-        // nvvm.fma.<rnd>{.ftz}{.sat|.relu}.{f,d,f16,f16x2,bf16,bf16x2}
-        Expand = getNVVMFPArithUpgrade(Name, NVVMFMAIIDs).has_value();
-      else if (Name.consume_front("atomic.load."))
-        // nvvm.atomic.load.add.{f32,f64}.p
-        // nvvm.atomic.load.{inc,dec}.32.p
-        Expand = StringSwitch<bool>(Name)
-                     .StartsWith("add.f32.p", true)
-                     .StartsWith("add.f64.p", true)
-                     .StartsWith("inc.32.p", true)
-                     .StartsWith("dec.32.p", true)
-                     .Default(false);
-      else if (Name.consume_front("atomic."))
-        // nvvm.atomic.{add,exch,max,min,inc,dec,and,or,xor}.gen.{i,f}.{cta,sys}
-        // nvvm.atomic.cas.gen.i.{cta,sys}
-        Expand = StringSwitch<bool>(Name)
-                     .StartsWith("add.gen.", true)
-                     .StartsWith("exch.gen.", true)
-                     .StartsWith("max.gen.", true)
-                     .StartsWith("min.gen.", true)
-                     .StartsWith("inc.gen.", true)
-                     .StartsWith("dec.gen.", true)
-                     .StartsWith("and.gen.", true)
-                     .StartsWith("or.gen.", true)
-                     .StartsWith("xor.gen.", true)
-                     .StartsWith("cas.gen.", true)
-                     .Default(false);
-      else if (Name.consume_front("bitcast."))
-        // nvvm.bitcast.{f2i,i2f,ll2d,d2ll}
-        Expand =
-            Name == "f2i" || Name == "i2f" || Name == "ll2d" || Name == "d2ll";
-      else if (Name.consume_front("rotate."))
-        // nvvm.rotate.{b32,b64,right.b64}
-        Expand = Name == "b32" || Name == "b64" || Name == "right.b64";
-      else if (Name.consume_front("ptr.gen.to."))
-        // nvvm.ptr.gen.to.{local,shared,global,constant,param}
-        Expand = consumeNVVMPtrAddrSpace(Name);
-      else if (Name.consume_front("ptr."))
-        // nvvm.ptr.{local,shared,global,constant,param}.to.gen
-        Expand = consumeNVVMPtrAddrSpace(Name) && Name.starts_with(".to.gen");
-      else if (Name.consume_front("ldg.global."))
-        // nvvm.ldg.global.{i,p,f}
-        Expand = (Name.starts_with("i.") || Name.starts_with("f.") ||
-                  Name.starts_with("p."));
-      else
-        Expand = StringSwitch<bool>(Name)
-                     .Case("barrier0", true)
-                     .Case("barrier.n", true)
-                     .Case("barrier.sync.cnt", true)
-                     .Case("barrier.sync", true)
-                     .Case("barrier", true)
-                     .Case("bar.sync", true)
-                     .Case("barrier0.popc", true)
-                     .Case("barrier0.and", true)
-                     .Case("barrier0.or", true)
-                     .Case("clz.ll", true)
-                     .Case("popc.ll", true)
-                     .Case("h2f", true)
-                     .Case("swap.lo.hi.b64", true)
-                     .Case("tanh.approx.f32", true)
-                     .Default(false);
-
-      if (Expand) {
-        NewFn = nullptr;
-        return true;
-      }
-      break; // No other 'nvvm.*'.
-    }
-    break;
-  }
   case 'o':
     if (Name.starts_with("objectsize.")) {
       Type *Tys[2] = { F->getReturnType(), F->arg_begin()->getType() };
@@ -2318,66 +1481,6 @@ static bool upgradeIntrinsicFunction1(Function *F, Function *&NewFn,
       return true;
     }
     break;
-
-  case 'r': {
-    if (Name.consume_front("riscv.")) {
-      Intrinsic::ID ID;
-      ID = StringSwitch<Intrinsic::ID>(Name)
-               .Case("aes32dsi", Intrinsic::riscv_aes32dsi)
-               .Case("aes32dsmi", Intrinsic::riscv_aes32dsmi)
-               .Case("aes32esi", Intrinsic::riscv_aes32esi)
-               .Case("aes32esmi", Intrinsic::riscv_aes32esmi)
-               .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        if (!F->getFunctionType()->getParamType(2)->isIntegerTy(32)) {
-          rename(F);
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-          return true;
-        }
-        break; // No other applicable upgrades.
-      }
-
-      ID = StringSwitch<Intrinsic::ID>(Name)
-               .StartsWith("sm4ks", Intrinsic::riscv_sm4ks)
-               .StartsWith("sm4ed", Intrinsic::riscv_sm4ed)
-               .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        if (!F->getFunctionType()->getParamType(2)->isIntegerTy(32) ||
-            F->getFunctionType()->getReturnType()->isIntegerTy(64)) {
-          rename(F);
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-          return true;
-        }
-        break; // No other applicable upgrades.
-      }
-
-      ID = StringSwitch<Intrinsic::ID>(Name)
-               .StartsWith("sha256sig0", Intrinsic::riscv_sha256sig0)
-               .StartsWith("sha256sig1", Intrinsic::riscv_sha256sig1)
-               .StartsWith("sha256sum0", Intrinsic::riscv_sha256sum0)
-               .StartsWith("sha256sum1", Intrinsic::riscv_sha256sum1)
-               .StartsWith("sm3p0", Intrinsic::riscv_sm3p0)
-               .StartsWith("sm3p1", Intrinsic::riscv_sm3p1)
-               .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        if (F->getFunctionType()->getReturnType()->isIntegerTy(64)) {
-          rename(F);
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-          return true;
-        }
-        break; // No other applicable upgrades.
-      }
-
-      // Replace llvm.riscv.clmul with llvm.clmul.
-      if (Name == "clmul.i32" || Name == "clmul.i64") {
-        NewFn = Intrinsic::getOrInsertDeclaration(
-            F->getParent(), Intrinsic::clmul, {F->getReturnType()});
-        return true;
-      }
-
-      break; // No other 'riscv.*' intrinsics
-    }
-  } break;
 
   case 's':
     if (Name == "stackprotectorcheck") {
@@ -2420,38 +1523,6 @@ static bool upgradeIntrinsicFunction1(Function *F, Function *&NewFn,
       return true;
     break;
   }
-
-  case 'w':
-    if (Name.consume_front("wasm.")) {
-      Intrinsic::ID ID =
-          StringSwitch<Intrinsic::ID>(Name)
-              .StartsWith("fma.", Intrinsic::wasm_relaxed_madd)
-              .StartsWith("fms.", Intrinsic::wasm_relaxed_nmadd)
-              .StartsWith("laneselect.", Intrinsic::wasm_relaxed_laneselect)
-              .Default(Intrinsic::not_intrinsic);
-      if (ID != Intrinsic::not_intrinsic) {
-        rename(F);
-        NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID,
-                                                  F->getReturnType());
-        return true;
-      }
-
-      if (Name.consume_front("dot.i8x16.i7x16.")) {
-        ID = StringSwitch<Intrinsic::ID>(Name)
-                 .Case("signed", Intrinsic::wasm_relaxed_dot_i8x16_i7x16_signed)
-                 .Case("add.signed",
-                       Intrinsic::wasm_relaxed_dot_i8x16_i7x16_add_signed)
-                 .Default(Intrinsic::not_intrinsic);
-        if (ID != Intrinsic::not_intrinsic) {
-          rename(F);
-          NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), ID);
-          return true;
-        }
-        break; // No other 'wasm.dot.i8x16.i7x16.*'.
-      }
-      break; // No other 'wasm.*'.
-    }
-    break;
 
   case 'x':
     if (upgradeX86IntrinsicFunction(F, Name, NewFn))
@@ -3284,247 +2355,6 @@ void llvm::UpgradeInlineAsmString(std::string *AsmStr) {
       (Pos = AsmStr->find("# marker")) != std::string::npos) {
     AsmStr->replace(Pos, 1, ";");
   }
-}
-
-static Value *upgradeNVVMFPArithCall(IRBuilder<> &Builder, CallBase *CI,
-                                     StringRef Name,
-                                     const Intrinsic::ID (&IIDs)[2][3]) {
-  auto Result = getNVVMFPArithUpgrade(Name, IIDs);
-  assert(Result && "unsupported nvvm.{add,mul,fma}.* intrinsic");
-  auto [IID, RoundingMode] = *Result;
-
-  // The legacy bf16 variants used integer storage types for the bf16
-  // operands; bitcast them to the floating-point types of the new
-  // overloaded intrinsic.
-  Type *Ty = CI->getType();
-  const bool IsLegacyBF16Storage = Ty->getScalarType()->isIntegerTy();
-  if (IsLegacyBF16Storage)
-    Ty = Name.ends_with("bf16x2")
-             ? FixedVectorType::get(Builder.getBFloatTy(), 2)
-             : static_cast<Type *>(Builder.getBFloatTy());
-
-  SmallVector<Value *, 4> Args;
-  for (Value *Arg : CI->args())
-    Args.push_back(IsLegacyBF16Storage ? Builder.CreateBitCast(Arg, Ty) : Arg);
-  Args.push_back(Builder.getInt32(static_cast<int>(RoundingMode)));
-
-  Value *Rep = Builder.CreateIntrinsic(Ty, IID, Args);
-  return IsLegacyBF16Storage ? Builder.CreateBitCast(Rep, CI->getType()) : Rep;
-}
-
-static Value *upgradeNVVMIntrinsicCall(StringRef Name, CallBase *CI,
-                                       Function *F, IRBuilder<> &Builder) {
-  Value *Rep = nullptr;
-
-  if (Name == "abs.i" || Name == "abs.ll") {
-    Value *Arg = CI->getArgOperand(0);
-    Rep = Builder.CreateIntrinsic(Intrinsic::abs, {Arg->getType()},
-                                  {Arg, Builder.getTrue()},
-                                  /*FMFSource=*/nullptr, "abs");
-  } else if (Name == "abs.bf16" || Name == "abs.bf16x2") {
-    Type *Ty = (Name == "abs.bf16")
-                   ? Builder.getBFloatTy()
-                   : FixedVectorType::get(Builder.getBFloatTy(), 2);
-    Value *Arg = Builder.CreateBitCast(CI->getArgOperand(0), Ty);
-    Value *Abs = Builder.CreateUnaryIntrinsic(Intrinsic::nvvm_fabs, Arg);
-    Rep = Builder.CreateBitCast(Abs, CI->getType());
-  } else if (Name == "fabs.f" || Name == "fabs.ftz.f" || Name == "fabs.d") {
-    Intrinsic::ID IID = (Name == "fabs.ftz.f") ? Intrinsic::nvvm_fabs_ftz
-                                               : Intrinsic::nvvm_fabs;
-    Rep = Builder.CreateUnaryIntrinsic(IID, CI->getArgOperand(0));
-  } else if (Name.consume_front("add.")) {
-    // nvvm.add.<rnd>{.ftz}{.sat}.{f,d,f16,v2f16}
-    Rep = upgradeNVVMFPArithCall(Builder, CI, Name, NVVMFAddIIDs);
-  } else if (Name.consume_front("mul.")) {
-    // nvvm.mul.<rnd>{.ftz}{.sat}.{f,d,f16,v2f16}
-    Rep = upgradeNVVMFPArithCall(Builder, CI, Name, NVVMFMulIIDs);
-  } else if (Name.consume_front("ex2.approx.")) {
-    // nvvm.ex2.approx.{f,ftz.f,d,f16x2}
-    Intrinsic::ID IID = Name.starts_with("ftz") ? Intrinsic::nvvm_ex2_approx_ftz
-                                                : Intrinsic::nvvm_ex2_approx;
-    Rep = Builder.CreateUnaryIntrinsic(IID, CI->getArgOperand(0));
-  } else if (Name.consume_front("fma.")) {
-    // nvvm.fma.<rnd>{.ftz}{.sat|.relu}.{f,d,f16,f16x2,bf16,bf16x2}
-    Rep = upgradeNVVMFPArithCall(Builder, CI, Name, NVVMFMAIIDs);
-  } else if (Name.starts_with("atomic.load.add.f32.p") ||
-             Name.starts_with("atomic.load.add.f64.p")) {
-    Value *Ptr = CI->getArgOperand(0);
-    Value *Val = CI->getArgOperand(1);
-    Rep = Builder.CreateAtomicRMW(
-        AtomicRMWInst::FAdd, Ptr, Val, MaybeAlign(), AtomicOrdering::Monotonic,
-        CI->getContext().getOrInsertSyncScopeID("device"));
-    cast<Instruction>(Rep)->setMetadata(
-        LLVMContext::MD_atomic_ignore_denormal_mode,
-        MDNode::get(CI->getContext(), {}));
-    // The default scope for atomic.load.* intrinsics is device
-    // (= gpu scope in ptx), but the default LLVM atomic scope is
-    // "system"
-  } else if (Name.starts_with("atomic.load.inc.32.p") ||
-             Name.starts_with("atomic.load.dec.32.p")) {
-    Value *Ptr = CI->getArgOperand(0);
-    Value *Val = CI->getArgOperand(1);
-    auto Op = Name.starts_with("atomic.load.inc") ? AtomicRMWInst::UIncWrap
-                                                  : AtomicRMWInst::UDecWrap;
-    Rep = Builder.CreateAtomicRMW(
-        Op, Ptr, Val, MaybeAlign(), AtomicOrdering::Monotonic,
-        CI->getContext().getOrInsertSyncScopeID("device"));
-    // See comment above.
-  } else if (Name.starts_with("atomic.") && Name.contains(".gen.")) {
-    // nvvm.atomic.{op}.gen.{i,f}.{cta,sys} -> atomicrmw / cmpxchg.
-    StringRef Op = Name.substr(StringRef("atomic.").size());
-    Value *Ptr = CI->getArgOperand(0);
-    Value *Val = CI->getArgOperand(1);
-    SyncScope::ID SSID = CI->getContext().getOrInsertSyncScopeID(
-        Op.contains(".cta.") ? "block" : "");
-    if (Op.starts_with("cas.")) {
-      Value *New = CI->getArgOperand(2);
-      Value *Pair = Builder.CreateAtomicCmpXchg(
-          Ptr, Val, New, MaybeAlign(), AtomicOrdering::Monotonic,
-          AtomicOrdering::Monotonic, SSID);
-      Rep = Builder.CreateExtractValue(Pair, 0);
-    } else {
-      // Note we don't upgrade anything to AtomicRMWInst::UMin/UMax.  This is
-      // because we were actually missing those intrinsics!
-      AtomicRMWInst::BinOp BinOp =
-          StringSwitch<AtomicRMWInst::BinOp>(Op)
-              .StartsWith("add.gen.f", AtomicRMWInst::FAdd)
-              .StartsWith("add.gen.i", AtomicRMWInst::Add)
-              .StartsWith("exch.", AtomicRMWInst::Xchg)
-              .StartsWith("max.", AtomicRMWInst::Max)
-              .StartsWith("min.", AtomicRMWInst::Min)
-              .StartsWith("inc.", AtomicRMWInst::UIncWrap)
-              .StartsWith("dec.", AtomicRMWInst::UDecWrap)
-              .StartsWith("and.", AtomicRMWInst::And)
-              .StartsWith("or.", AtomicRMWInst::Or)
-              .StartsWith("xor.", AtomicRMWInst::Xor)
-              .Default(AtomicRMWInst::BAD_BINOP);
-      assert(BinOp != AtomicRMWInst::BAD_BINOP &&
-             "unexpected nvvm scoped atomic intrinsic");
-      Rep = Builder.CreateAtomicRMW(BinOp, Ptr, Val, MaybeAlign(),
-                                    AtomicOrdering::Monotonic, SSID);
-      if (BinOp == AtomicRMWInst::FAdd) {
-        cast<Instruction>(Rep)->setMetadata(
-            LLVMContext::MD_atomic_ignore_denormal_mode,
-            MDNode::get(CI->getContext(), {}));
-      }
-    }
-  } else if (Name == "clz.ll") {
-    // llvm.nvvm.clz.ll returns an i32, but llvm.ctlz.i64 returns an i64.
-    Value *Arg = CI->getArgOperand(0);
-    Value *Ctlz = Builder.CreateIntrinsic(Intrinsic::ctlz, {Arg->getType()},
-                                          {Arg, Builder.getFalse()},
-                                          /*FMFSource=*/nullptr, "ctlz");
-    Rep = Builder.CreateTrunc(Ctlz, Builder.getInt32Ty(), "ctlz.trunc");
-  } else if (Name == "popc.ll") {
-    // llvm.nvvm.popc.ll returns an i32, but llvm.ctpop.i64 returns an
-    // i64.
-    Value *Arg = CI->getArgOperand(0);
-    Value *Popc = Builder.CreateIntrinsic(Intrinsic::ctpop, {Arg->getType()},
-                                          Arg, /*FMFSource=*/nullptr, "ctpop");
-    Rep = Builder.CreateTrunc(Popc, Builder.getInt32Ty(), "ctpop.trunc");
-  } else if (Name == "h2f") {
-    Value *Cast =
-        Builder.CreateBitCast(CI->getArgOperand(0), Builder.getHalfTy());
-    Rep = Builder.CreateFPExt(Cast, Builder.getFloatTy());
-  } else if (Name.consume_front("bitcast.") &&
-             (Name == "f2i" || Name == "i2f" || Name == "ll2d" ||
-              Name == "d2ll")) {
-    Rep = Builder.CreateBitCast(CI->getArgOperand(0), CI->getType());
-  } else if (Name == "rotate.b32") {
-    Value *Arg = CI->getOperand(0);
-    Value *ShiftAmt = CI->getOperand(1);
-    Rep = Builder.CreateIntrinsic(Builder.getInt32Ty(), Intrinsic::fshl,
-                                  {Arg, Arg, ShiftAmt});
-  } else if (Name == "rotate.b64") {
-    Type *Int64Ty = Builder.getInt64Ty();
-    Value *Arg = CI->getOperand(0);
-    Value *ZExtShiftAmt = Builder.CreateZExt(CI->getOperand(1), Int64Ty);
-    Rep = Builder.CreateIntrinsic(Int64Ty, Intrinsic::fshl,
-                                  {Arg, Arg, ZExtShiftAmt});
-  } else if (Name == "rotate.right.b64") {
-    Type *Int64Ty = Builder.getInt64Ty();
-    Value *Arg = CI->getOperand(0);
-    Value *ZExtShiftAmt = Builder.CreateZExt(CI->getOperand(1), Int64Ty);
-    Rep = Builder.CreateIntrinsic(Int64Ty, Intrinsic::fshr,
-                                  {Arg, Arg, ZExtShiftAmt});
-  } else if (Name == "swap.lo.hi.b64") {
-    Type *Int64Ty = Builder.getInt64Ty();
-    Value *Arg = CI->getOperand(0);
-    Rep = Builder.CreateIntrinsic(Int64Ty, Intrinsic::fshl,
-                                  {Arg, Arg, Builder.getInt64(32)});
-  } else if ((Name.consume_front("ptr.gen.to.") &&
-              consumeNVVMPtrAddrSpace(Name)) ||
-             (Name.consume_front("ptr.") && consumeNVVMPtrAddrSpace(Name) &&
-              Name.starts_with(".to.gen"))) {
-    Rep = Builder.CreateAddrSpaceCast(CI->getArgOperand(0), CI->getType());
-  } else if (Name.consume_front("ldg.global")) {
-    Value *Ptr = CI->getArgOperand(0);
-    Align PtrAlign = cast<ConstantInt>(CI->getArgOperand(1))->getAlignValue();
-    // Use addrspace(1) for NVPTX ADDRESS_SPACE_GLOBAL
-    Value *ASC = Builder.CreateAddrSpaceCast(Ptr, Builder.getPtrTy(1));
-    Instruction *LD = Builder.CreateAlignedLoad(CI->getType(), ASC, PtrAlign);
-    MDNode *MD = MDNode::get(Builder.getContext(), {});
-    LD->setMetadata(LLVMContext::MD_invariant_load, MD);
-    return LD;
-  } else if (Name == "tanh.approx.f32") {
-    // nvvm.tanh.approx.f32 -> afn llvm.tanh.f32
-    FastMathFlags FMF;
-    FMF.setApproxFunc();
-    Rep = Builder.CreateUnaryIntrinsic(Intrinsic::tanh, CI->getArgOperand(0),
-                                       FMF);
-  } else if (Name == "barrier0" || Name == "barrier.n" || Name == "bar.sync") {
-    Value *Arg =
-        Name.ends_with('0') ? Builder.getInt32(0) : CI->getArgOperand(0);
-    Rep = Builder.CreateIntrinsic(Intrinsic::nvvm_barrier_cta_sync_aligned_all,
-                                  {}, {Arg});
-  } else if (Name == "barrier") {
-    Rep = Builder.CreateIntrinsic(
-        Intrinsic::nvvm_barrier_cta_sync_aligned_count, {},
-        {CI->getArgOperand(0), CI->getArgOperand(1)});
-  } else if (Name == "barrier.sync") {
-    Rep = Builder.CreateIntrinsic(Intrinsic::nvvm_barrier_cta_sync_all, {},
-                                  {CI->getArgOperand(0)});
-  } else if (Name == "barrier.sync.cnt") {
-    Rep = Builder.CreateIntrinsic(Intrinsic::nvvm_barrier_cta_sync_count, {},
-                                  {CI->getArgOperand(0), CI->getArgOperand(1)});
-  } else if (Name == "barrier0.popc" || Name == "barrier0.and" ||
-             Name == "barrier0.or") {
-    Value *C = CI->getArgOperand(0);
-    C = Builder.CreateICmpNE(C, Builder.getInt32(0));
-
-    Intrinsic::ID IID =
-        StringSwitch<Intrinsic::ID>(Name)
-            .Case("barrier0.popc",
-                  Intrinsic::nvvm_barrier_cta_red_popc_aligned_all)
-            .Case("barrier0.and",
-                  Intrinsic::nvvm_barrier_cta_red_and_aligned_all)
-            .Case("barrier0.or",
-                  Intrinsic::nvvm_barrier_cta_red_or_aligned_all);
-    Value *Bar = Builder.CreateIntrinsic(IID, {}, {Builder.getInt32(0), C});
-    Rep = Builder.CreateZExt(Bar, CI->getType());
-  } else {
-    Intrinsic::ID IID = shouldUpgradeNVPTXBF16Intrinsic(Name);
-    if (IID != Intrinsic::not_intrinsic &&
-        isLegacyNVPTXBF16IntSignature(F, IID)) {
-      rename(F);
-      Function *NewFn = Intrinsic::getOrInsertDeclaration(F->getParent(), IID);
-      SmallVector<Value *, 2> Args;
-      for (size_t I = 0; I < NewFn->arg_size(); ++I) {
-        Value *Arg = CI->getArgOperand(I);
-        Type *OldType = Arg->getType();
-        Type *NewType = NewFn->getArg(I)->getType();
-        Args.push_back(
-            (OldType->isIntegerTy() && NewType->getScalarType()->isBFloatTy())
-                ? Builder.CreateBitCast(Arg, NewType)
-                : Arg);
-      }
-      Rep = Builder.CreateCall(NewFn, Args);
-      if (F->getReturnType()->isIntegerTy())
-        Rep = Builder.CreateBitCast(Rep, F->getReturnType());
-    }
-  }
-
-  return Rep;
 }
 
 static Value *upgradeX86IntrinsicCall(StringRef Name, CallBase *CI, Function *F,
@@ -5295,296 +4125,6 @@ static Value *upgradeAArch64IntrinsicCall(StringRef Name, CallBase *CI,
   llvm_unreachable("Unhandled Intrinsic!");
 }
 
-static Value *upgradeARMIntrinsicCall(StringRef Name, CallBase *CI, Function *F,
-                                      IRBuilder<> &Builder) {
-  if (Name == "mve.vctp64.old") {
-    // Replace the old v4i1 vctp64 with a v2i1 vctp and predicate-casts to the
-    // correct type.
-    Value *VCTP = Builder.CreateIntrinsic(Intrinsic::arm_mve_vctp64, {},
-                                          CI->getArgOperand(0),
-                                          /*FMFSource=*/nullptr, CI->getName());
-    Value *C1 = Builder.CreateIntrinsic(
-        Intrinsic::arm_mve_pred_v2i,
-        {VectorType::get(Builder.getInt1Ty(), 2, false)}, VCTP);
-    return Builder.CreateIntrinsic(
-        Intrinsic::arm_mve_pred_i2v,
-        {VectorType::get(Builder.getInt1Ty(), 4, false)}, C1);
-  } else if (Name == "mve.mull.int.predicated.v2i64.v4i32.v4i1" ||
-             Name == "mve.vqdmull.predicated.v2i64.v4i32.v4i1" ||
-             Name == "mve.vldr.gather.base.predicated.v2i64.v2i64.v4i1" ||
-             Name == "mve.vldr.gather.base.wb.predicated.v2i64.v2i64.v4i1" ||
-             Name ==
-                 "mve.vldr.gather.offset.predicated.v2i64.p0i64.v2i64.v4i1" ||
-             Name == "mve.vldr.gather.offset.predicated.v2i64.p0.v2i64.v4i1" ||
-             Name == "mve.vstr.scatter.base.predicated.v2i64.v2i64.v4i1" ||
-             Name == "mve.vstr.scatter.base.wb.predicated.v2i64.v2i64.v4i1" ||
-             Name ==
-                 "mve.vstr.scatter.offset.predicated.p0i64.v2i64.v2i64.v4i1" ||
-             Name == "mve.vstr.scatter.offset.predicated.p0.v2i64.v2i64.v4i1" ||
-             Name == "cde.vcx1q.predicated.v2i64.v4i1" ||
-             Name == "cde.vcx1qa.predicated.v2i64.v4i1" ||
-             Name == "cde.vcx2q.predicated.v2i64.v4i1" ||
-             Name == "cde.vcx2qa.predicated.v2i64.v4i1" ||
-             Name == "cde.vcx3q.predicated.v2i64.v4i1" ||
-             Name == "cde.vcx3qa.predicated.v2i64.v4i1") {
-    std::vector<Type *> Tys;
-    unsigned ID = CI->getIntrinsicID();
-    Type *V2I1Ty = FixedVectorType::get(Builder.getInt1Ty(), 2);
-    switch (ID) {
-    case Intrinsic::arm_mve_mull_int_predicated:
-    case Intrinsic::arm_mve_vqdmull_predicated:
-    case Intrinsic::arm_mve_vldr_gather_base_predicated:
-      Tys = {CI->getType(), CI->getOperand(0)->getType(), V2I1Ty};
-      break;
-    case Intrinsic::arm_mve_vldr_gather_base_wb_predicated:
-    case Intrinsic::arm_mve_vstr_scatter_base_predicated:
-    case Intrinsic::arm_mve_vstr_scatter_base_wb_predicated:
-      Tys = {CI->getOperand(0)->getType(), CI->getOperand(0)->getType(),
-             V2I1Ty};
-      break;
-    case Intrinsic::arm_mve_vldr_gather_offset_predicated:
-      Tys = {CI->getType(), CI->getOperand(0)->getType(),
-             CI->getOperand(1)->getType(), V2I1Ty};
-      break;
-    case Intrinsic::arm_mve_vstr_scatter_offset_predicated:
-      Tys = {CI->getOperand(0)->getType(), CI->getOperand(1)->getType(),
-             CI->getOperand(2)->getType(), V2I1Ty};
-      break;
-    case Intrinsic::arm_cde_vcx1q_predicated:
-    case Intrinsic::arm_cde_vcx1qa_predicated:
-    case Intrinsic::arm_cde_vcx2q_predicated:
-    case Intrinsic::arm_cde_vcx2qa_predicated:
-    case Intrinsic::arm_cde_vcx3q_predicated:
-    case Intrinsic::arm_cde_vcx3qa_predicated:
-      Tys = {CI->getOperand(1)->getType(), V2I1Ty};
-      break;
-    default:
-      llvm_unreachable("Unhandled Intrinsic!");
-    }
-
-    std::vector<Value *> Ops;
-    for (Value *Op : CI->args()) {
-      Type *Ty = Op->getType();
-      if (Ty->getScalarSizeInBits() == 1) {
-        Value *C1 = Builder.CreateIntrinsic(
-            Intrinsic::arm_mve_pred_v2i,
-            {VectorType::get(Builder.getInt1Ty(), 4, false)}, Op);
-        Op = Builder.CreateIntrinsic(Intrinsic::arm_mve_pred_i2v, {V2I1Ty}, C1);
-      }
-      Ops.push_back(Op);
-    }
-
-    return Builder.CreateIntrinsic(ID, Tys, Ops, /*FMFSource=*/nullptr,
-                                   CI->getName());
-  }
-  llvm_unreachable("Unknown function for ARM CallBase upgrade.");
-}
-
-// These are expected to have the arguments:
-// atomic.intrin (ptr, rmw_value, ordering, scope, isVolatile)
-//
-// Except for int_amdgcn_ds_fadd_v2bf16 which only has (ptr, rmw_value).
-//
-static Value *upgradeAMDGCNIntrinsicCall(StringRef Name, CallBase *CI,
-                                         Function *F, IRBuilder<> &Builder) {
-  // Legacy WMMA iu intrinsics missed the optional clamp operand. Append clamp=0
-  // for compatibility.
-  auto UpgradeLegacyWMMAIUIntrinsicCall =
-      [](Function *F, CallBase *CI, IRBuilder<> &Builder,
-         ArrayRef<Type *> OverloadTys) -> Value * {
-    // Prepare arguments, append clamp=0 for compatibility
-    SmallVector<Value *, 10> Args(CI->args().begin(), CI->args().end());
-    Args.push_back(Builder.getFalse());
-
-    // Insert the declaration for the right overload types
-    Function *NewDecl = Intrinsic::getOrInsertDeclaration(
-        F->getParent(), F->getIntrinsicID(), OverloadTys);
-
-    // Copy operand bundles if any
-    SmallVector<OperandBundleDef, 1> Bundles;
-    CI->getOperandBundlesAsDefs(Bundles);
-
-    // Create the new call and copy calling properties
-    auto *NewCall = cast<CallInst>(Builder.CreateCall(NewDecl, Args, Bundles));
-    NewCall->setTailCallKind(cast<CallInst>(CI)->getTailCallKind());
-    NewCall->setCallingConv(CI->getCallingConv());
-    NewCall->setAttributes(CI->getAttributes());
-    NewCall->copyMetadata(*CI);
-    return NewCall;
-  };
-
-  if (F->getIntrinsicID() == Intrinsic::amdgcn_wmma_i32_16x16x64_iu8) {
-    assert(CI->arg_size() == 7 && "Legacy int_amdgcn_wmma_i32_16x16x64_iu8 "
-                                  "intrinsic should have 7 arguments");
-    Type *T1 = CI->getArgOperand(4)->getType();
-    Type *T2 = CI->getArgOperand(1)->getType();
-    return UpgradeLegacyWMMAIUIntrinsicCall(F, CI, Builder, {T1, T2});
-  }
-  if (F->getIntrinsicID() == Intrinsic::amdgcn_swmmac_i32_16x16x128_iu8) {
-    assert(CI->arg_size() == 8 && "Legacy int_amdgcn_swmmac_i32_16x16x128_iu8 "
-                                  "intrinsic should have 8 arguments");
-    Type *T1 = CI->getArgOperand(4)->getType();
-    Type *T2 = CI->getArgOperand(1)->getType();
-    Type *T3 = CI->getArgOperand(3)->getType();
-    Type *T4 = CI->getArgOperand(5)->getType();
-    return UpgradeLegacyWMMAIUIntrinsicCall(F, CI, Builder, {T1, T2, T3, T4});
-  }
-
-  switch (F->getIntrinsicID()) {
-  default:
-    break;
-  case Intrinsic::amdgcn_wmma_f32_16x16x4_f32:
-  case Intrinsic::amdgcn_wmma_f32_16x16x32_bf16:
-  case Intrinsic::amdgcn_wmma_f32_16x16x32_f16:
-  case Intrinsic::amdgcn_wmma_f16_16x16x32_f16:
-  case Intrinsic::amdgcn_wmma_bf16_16x16x32_bf16:
-  case Intrinsic::amdgcn_wmma_bf16f32_16x16x32_bf16: {
-    // Drop src0 and src1 modifiers.
-    const Value *Op0 = CI->getArgOperand(0);
-    const Value *Op2 = CI->getArgOperand(2);
-    assert(Op0->getType()->isIntegerTy() && Op2->getType()->isIntegerTy());
-    const ConstantInt *ModA = dyn_cast<ConstantInt>(Op0);
-    const ConstantInt *ModB = dyn_cast<ConstantInt>(Op2);
-    if (!ModA->isZero() || !ModB->isZero())
-      reportFatalUsageError(Name + " matrix A and B modifiers shall be zero");
-
-    SmallVector<Value *, 8> Args{CI->getArgOperand(1), CI->getArgOperand(3)};
-    for (int I = 4, E = CI->arg_size(); I < E; ++I)
-      Args.push_back(CI->getArgOperand(I));
-
-    SmallVector<Type *, 3> Overloads{F->getReturnType(), Args[0]->getType()};
-    if (F->getIntrinsicID() == Intrinsic::amdgcn_wmma_bf16f32_16x16x32_bf16)
-      Overloads.push_back(Args[3]->getType());
-    Function *NewDecl = Intrinsic::getOrInsertDeclaration(
-        F->getParent(), F->getIntrinsicID(), Overloads);
-
-    SmallVector<OperandBundleDef, 1> Bundles;
-    CI->getOperandBundlesAsDefs(Bundles);
-
-    auto *NewCall = cast<CallInst>(Builder.CreateCall(NewDecl, Args, Bundles));
-    NewCall->setTailCallKind(cast<CallInst>(CI)->getTailCallKind());
-    NewCall->setCallingConv(CI->getCallingConv());
-    NewCall->setAttributes(CI->getAttributes());
-    NewCall->copyMetadata(*CI);
-    NewCall->takeName(CI);
-    return NewCall;
-  }
-  }
-
-  if (Name.starts_with("fcmp.") || Name.starts_with("icmp.")) {
-    Value *LHS = CI->getArgOperand(0);
-    Value *RHS = CI->getArgOperand(1);
-    CmpInst::Predicate Pred = static_cast<CmpInst::Predicate>(
-        cast<ConstantInt>(CI->getArgOperand(2))->getZExtValue());
-    Value *Cmp = Builder.CreateCmp(Pred, LHS, RHS);
-    CallInst *NewCall = Builder.CreateIntrinsicWithoutFolding(
-        CI->getType(), Intrinsic::amdgcn_ballot, Cmp);
-    NewCall->setTailCallKind(cast<CallInst>(CI)->getTailCallKind());
-    NewCall->setCallingConv(CI->getCallingConv());
-    NewCall->copyMetadata(*CI);
-    NewCall->takeName(CI);
-    return NewCall;
-  }
-
-  if (Name.starts_with("addrspacecast.nonnull")) {
-    if (CI->getNumOperands() < 2) // Malformed bitcode.
-      return nullptr;
-    Value *ASC = Builder.CreateAddrSpaceCast(
-        CI->getArgOperand(0), CI->getType(), "", /*IsNonNull=*/true);
-    ASC->takeName(CI);
-    return ASC;
-  }
-
-  AtomicRMWInst::BinOp RMWOp =
-      StringSwitch<AtomicRMWInst::BinOp>(Name)
-          .StartsWith("ds.fadd", AtomicRMWInst::FAdd)
-          .StartsWith("ds.fmin", AtomicRMWInst::FMin)
-          .StartsWith("ds.fmax", AtomicRMWInst::FMax)
-          .StartsWith("atomic.inc.", AtomicRMWInst::UIncWrap)
-          .StartsWith("atomic.dec.", AtomicRMWInst::UDecWrap)
-          .StartsWith("global.atomic.fadd", AtomicRMWInst::FAdd)
-          .StartsWith("flat.atomic.fadd", AtomicRMWInst::FAdd)
-          .StartsWith("global.atomic.fmin", AtomicRMWInst::FMin)
-          .StartsWith("flat.atomic.fmin", AtomicRMWInst::FMin)
-          .StartsWith("global.atomic.fmax", AtomicRMWInst::FMax)
-          .StartsWith("flat.atomic.fmax", AtomicRMWInst::FMax)
-          .StartsWith("atomic.cond.sub", AtomicRMWInst::USubCond)
-          .StartsWith("atomic.csub", AtomicRMWInst::USubSat);
-
-  unsigned NumOperands = CI->getNumOperands();
-  if (NumOperands < 3) // Malformed bitcode.
-    return nullptr;
-
-  Value *Ptr = CI->getArgOperand(0);
-  PointerType *PtrTy = dyn_cast<PointerType>(Ptr->getType());
-  if (!PtrTy) // Malformed.
-    return nullptr;
-
-  Value *Val = CI->getArgOperand(1);
-  if (Val->getType() != CI->getType()) // Malformed.
-    return nullptr;
-
-  ConstantInt *OrderArg = nullptr;
-  bool IsVolatile = false;
-
-  // These should have 5 arguments (plus the callee). A separate version of the
-  // ds_fadd intrinsic was defined for bf16 which was missing arguments.
-  if (NumOperands > 3)
-    OrderArg = dyn_cast<ConstantInt>(CI->getArgOperand(2));
-
-  // Ignore scope argument at 3
-
-  if (NumOperands > 5) {
-    ConstantInt *VolatileArg = dyn_cast<ConstantInt>(CI->getArgOperand(4));
-    IsVolatile = !VolatileArg || !VolatileArg->isZero();
-  }
-
-  AtomicOrdering Order = AtomicOrdering::SequentiallyConsistent;
-  if (OrderArg && isValidAtomicOrdering(OrderArg->getZExtValue()))
-    Order = static_cast<AtomicOrdering>(OrderArg->getZExtValue());
-  if (Order == AtomicOrdering::NotAtomic || Order == AtomicOrdering::Unordered)
-    Order = AtomicOrdering::SequentiallyConsistent;
-
-  LLVMContext &Ctx = F->getContext();
-
-  // Handle the v2bf16 intrinsic which used <2 x i16> instead of <2 x bfloat>
-  Type *RetTy = CI->getType();
-  if (VectorType *VT = dyn_cast<VectorType>(RetTy)) {
-    if (VT->getElementType()->isIntegerTy(16)) {
-      VectorType *AsBF16 =
-          VectorType::get(Type::getBFloatTy(Ctx), VT->getElementCount());
-      Val = Builder.CreateBitCast(Val, AsBF16);
-    }
-  }
-
-  // The scope argument never really worked correctly. Use agent as the most
-  // conservative option which should still always produce the instruction.
-  SyncScope::ID SSID = Ctx.getOrInsertSyncScopeID("agent");
-  AtomicRMWInst *RMW =
-      Builder.CreateAtomicRMW(RMWOp, Ptr, Val, std::nullopt, Order, SSID);
-
-  unsigned AddrSpace = PtrTy->getAddressSpace();
-  if (AddrSpace != AMDGPUAS::LOCAL_ADDRESS) {
-    MDNode *EmptyMD = MDNode::get(F->getContext(), {});
-    RMW->setMetadata("amdgpu.no.fine.grained.memory", EmptyMD);
-    if (RMWOp == AtomicRMWInst::FAdd && RetTy->isFloatTy())
-      RMW->setMetadata(LLVMContext::MD_atomic_ignore_denormal_mode, EmptyMD);
-  }
-
-  if (AddrSpace == AMDGPUAS::FLAT_ADDRESS) {
-    MDBuilder MDB(F->getContext());
-    MDNode *RangeNotPrivate =
-        MDB.createRange(APInt(32, AMDGPUAS::PRIVATE_ADDRESS),
-                        APInt(32, AMDGPUAS::PRIVATE_ADDRESS + 1));
-    RMW->setMetadata(LLVMContext::MD_noalias_addrspace, RangeNotPrivate);
-  }
-
-  if (IsVolatile)
-    RMW->setVolatile(true);
-
-  return Builder.CreateBitCast(RMW, RetTy);
-}
-
 /// Helper to unwrap intrinsic call MetadataAsValue operands. Return as a
 /// plain MDNode, as it's the verifier's job to check these are the correct
 /// types later.
@@ -5840,10 +4380,7 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
       llvm_unreachable("intrinsic doesn't start with 'llvm.'");
 
     bool IsX86 = Name.consume_front("x86.");
-    bool IsNVVM = Name.consume_front("nvvm.");
     bool IsAArch64 = Name.consume_front("aarch64.");
-    bool IsARM = Name.consume_front("arm.");
-    bool IsAMDGCN = Name.consume_front("amdgcn.");
     bool IsDbg = Name.consume_front("dbg.");
     bool IsOldSplice =
         (Name.consume_front("experimental.vector.splice") ||
@@ -5853,16 +4390,10 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
 
     if (!IsX86 && Name == "stackprotectorcheck") {
       Rep = nullptr;
-    } else if (IsNVVM) {
-      Rep = upgradeNVVMIntrinsicCall(Name, CI, F, Builder);
     } else if (IsX86) {
       Rep = upgradeX86IntrinsicCall(Name, CI, F, Builder);
     } else if (IsAArch64) {
       Rep = upgradeAArch64IntrinsicCall(Name, CI, F, Builder);
-    } else if (IsARM) {
-      Rep = upgradeARMIntrinsicCall(Name, CI, F, Builder);
-    } else if (IsAMDGCN) {
-      Rep = upgradeAMDGCNIntrinsicCall(Name, CI, F, Builder);
     } else if (IsDbg) {
       upgradeDbgIntrinsicToDbgRecord(Name, CI);
     } else if (IsOldSplice) {
@@ -5931,17 +4462,6 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
       return;
     DefaultCase();
     return;
-  }
-  case Intrinsic::arm_neon_vst1:
-  case Intrinsic::arm_neon_vst2:
-  case Intrinsic::arm_neon_vst3:
-  case Intrinsic::arm_neon_vst4:
-  case Intrinsic::arm_neon_vst2lane:
-  case Intrinsic::arm_neon_vst3lane:
-  case Intrinsic::arm_neon_vst4lane: {
-    SmallVector<Value *, 4> Args(CI->args());
-    NewCall = Builder.CreateCall(NewFn, Args);
-    break;
   }
   case Intrinsic::aarch64_sve_bfmlalb_lane_v2:
   case Intrinsic::aarch64_sve_bfmlalt_lane_v2:
@@ -6053,10 +4573,6 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
     break;
   }
 
-  case Intrinsic::arm_neon_bfdot:
-  case Intrinsic::arm_neon_bfmmla:
-  case Intrinsic::arm_neon_bfmlalb:
-  case Intrinsic::arm_neon_bfmlalt:
   case Intrinsic::aarch64_neon_bfdot:
   case Intrinsic::aarch64_neon_bfmmla:
   case Intrinsic::aarch64_neon_bfmlalb:
@@ -6166,191 +4682,6 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
     CI->replaceAllUsesWith(NewCall);
     CI->eraseFromParent();
     return;
-
-  case Intrinsic::riscv_aes32dsi:
-  case Intrinsic::riscv_aes32dsmi:
-  case Intrinsic::riscv_aes32esi:
-  case Intrinsic::riscv_aes32esmi:
-  case Intrinsic::riscv_sm4ks:
-  case Intrinsic::riscv_sm4ed: {
-    // The last argument to these intrinsics used to be i8 and changed to i32.
-    // The type overload for sm4ks and sm4ed was removed.
-    Value *Arg2 = CI->getArgOperand(2);
-    if (Arg2->getType()->isIntegerTy(32) && !CI->getType()->isIntegerTy(64))
-      return;
-
-    Value *Arg0 = CI->getArgOperand(0);
-    Value *Arg1 = CI->getArgOperand(1);
-    if (CI->getType()->isIntegerTy(64)) {
-      Arg0 = Builder.CreateTrunc(Arg0, Builder.getInt32Ty());
-      Arg1 = Builder.CreateTrunc(Arg1, Builder.getInt32Ty());
-    }
-
-    Arg2 = ConstantInt::get(Type::getInt32Ty(C),
-                            cast<ConstantInt>(Arg2)->getZExtValue());
-
-    NewCall = Builder.CreateCall(NewFn, {Arg0, Arg1, Arg2});
-    Value *Res = NewCall;
-    if (Res->getType() != CI->getType())
-      Res = Builder.CreateIntCast(NewCall, CI->getType(), /*isSigned*/ true);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(Res);
-    CI->eraseFromParent();
-    return;
-  }
-  case Intrinsic::nvvm_mapa_shared_cluster: {
-    // Create a new call with the correct address space.
-    NewCall =
-        Builder.CreateCall(NewFn, {CI->getArgOperand(0), CI->getArgOperand(1)});
-    Value *Res = NewCall;
-    Res = Builder.CreateAddrSpaceCast(
-        Res, Builder.getPtrTy(NVPTXAS::ADDRESS_SPACE_SHARED));
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(Res);
-    CI->eraseFromParent();
-    return;
-  }
-  case Intrinsic::nvvm_cp_async_bulk_global_to_shared_cluster: {
-    SmallVector<Value *, 4> Args(CI->args());
-    unsigned AS = Args[0]->getType()->getPointerAddressSpace();
-    if (AS == NVPTXAS::ADDRESS_SPACE_SHARED)
-      Args[0] = Builder.CreateAddrSpaceCast(
-          Args[0], Builder.getPtrTy(NVPTXAS::ADDRESS_SPACE_SHARED_CLUSTER));
-
-    // Append the missing trailing flag_valid_pattern (0 = disabled).
-    Args.push_back(Builder.getInt32(0));
-
-    NewCall = Builder.CreateCall(NewFn, Args);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(NewCall);
-    CI->eraseFromParent();
-    return;
-  }
-  case Intrinsic::nvvm_cp_async_bulk_global_to_shared_cta: {
-    // (dst, mbar, src, size, ch, flag_ch)
-    //   -> (dst, mbar, src, size, i32 0, i32 0, ch, flag_ch, i1 false,
-    //       i32 0 /* flag_valid_pattern=disabled */)
-    SmallVector<Value *, 10> Args;
-    for (unsigned I = 0; I < 4; ++I)
-      Args.push_back(CI->getArgOperand(I));
-    Args.push_back(Builder.getInt32(0));    // ignore_bytes_left
-    Args.push_back(Builder.getInt32(0));    // ignore_bytes_right
-    Args.push_back(CI->getArgOperand(4));   // cache_hint
-    Args.push_back(CI->getArgOperand(5));   // flag_ch
-    Args.push_back(Builder.getInt1(false)); // flag_oob
-    Args.push_back(Builder.getInt32(0));    // flag_valid_pattern
-
-    NewCall = Builder.CreateCall(NewFn, Args);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(NewCall);
-    CI->eraseFromParent();
-    return;
-  }
-  case Intrinsic::nvvm_cp_async_bulk_shared_cta_to_cluster: {
-    // Create a new call with the correct address space.
-    SmallVector<Value *, 4> Args(CI->args());
-    Args[0] = Builder.CreateAddrSpaceCast(
-        Args[0], Builder.getPtrTy(NVPTXAS::ADDRESS_SPACE_SHARED_CLUSTER));
-
-    NewCall = Builder.CreateCall(NewFn, Args);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(NewCall);
-    CI->eraseFromParent();
-    return;
-  }
-  // clang-format off
-#define G2S_CLUSTER_CASE(ID_SUFFIX, NAME)                                      \
-  case Intrinsic::nvvm_cp_async_bulk_tensor_g2s_##ID_SUFFIX:
-  NVVM_TMA_G2S_MODES(G2S_CLUSTER_CASE)
-#undef G2S_CLUSTER_CASE
-  {
-    SmallVector<Value *, 16> Args(CI->args());
-    unsigned AS = CI->getArgOperand(0)->getType()->getPointerAddressSpace();
-    if (AS == NVPTXAS::ADDRESS_SPACE_SHARED)
-      Args[0] = Builder.CreateAddrSpaceCast(
-          Args[0], Builder.getPtrTy(NVPTXAS::ADDRESS_SPACE_SHARED_CLUSTER));
-
-    // Append the missing trailing arguments with default values (cta_group,
-    // flag_valid_pattern).
-    while (Args.size() < NewFn->getFunctionType()->getNumParams())
-      Args.push_back(Builder.getInt32(0));
-
-    NewCall = Builder.CreateCall(NewFn, Args);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(NewCall);
-    CI->eraseFromParent();
-    return;
-  }
-
-#define G2S_CTA_CASE(ID_SUFFIX, NAME)                                          \
-  case Intrinsic::nvvm_cp_async_bulk_tensor_g2s_cta_##ID_SUFFIX:
-  NVVM_TMA_G2S_MODES(G2S_CTA_CASE)
-#undef G2S_CTA_CASE
-  {
-    SmallVector<Value *, 16> Args(CI->args());
-    // Append the missing trailing flag_valid_pattern argument with default
-    // value 0.
-    assert(Args.size() + 1 == NewFn->getFunctionType()->getNumParams() &&
-            "expected only the trailing flag_valid_pattern to be missing");
-    Args.push_back(Builder.getInt32(0));
-
-    NewCall = Builder.CreateCall(NewFn, Args);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(NewCall);
-    CI->eraseFromParent();
-    return;
-  }
-#undef NVVM_TMA_G2S_MODES
-    // clang-format on
-
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_1d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_2d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_3d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_4d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_tile_5d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_3d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_4d:
-  case Intrinsic::nvvm_cp_async_bulk_tensor_reduce_im2col_5d: {
-    StringRef Name = F->getName();
-    Name.consume_front("llvm.nvvm.cp.async.bulk.tensor.reduce.");
-    auto RedOp = getNVPTXTMAReductionOp(Name.split('.').first);
-
-    SmallVector<Value *, 16> Args(CI->args());
-    Args.insert(Args.end() - 1, Builder.getInt32(*RedOp));
-    NewCall = Builder.CreateCall(NewFn, Args);
-    break;
-  }
-  case Intrinsic::nvvm_mbarrier_init: {
-    SmallVector<Value *, 3> Args(CI->args());
-    // The .shared variant folded into the overloaded form without gaining an
-    // operand, so only the pre-layout two-argument form needs one appended.
-    if (Args.size() == 2)
-      Args.push_back(Builder.getInt32(0)); // layout = default(0)
-    NewCall = Builder.CreateCall(NewFn, Args);
-    break;
-  }
-  case Intrinsic::riscv_sha256sig0:
-  case Intrinsic::riscv_sha256sig1:
-  case Intrinsic::riscv_sha256sum0:
-  case Intrinsic::riscv_sha256sum1:
-  case Intrinsic::riscv_sm3p0:
-  case Intrinsic::riscv_sm3p1: {
-    // The last argument to these intrinsics used to be i8 and changed to i32.
-    // The type overload for sm4ks and sm4ed was removed.
-    if (!CI->getType()->isIntegerTy(64))
-      return;
-
-    Value *Arg =
-        Builder.CreateTrunc(CI->getArgOperand(0), Builder.getInt32Ty());
-
-    NewCall = Builder.CreateCall(NewFn, Arg);
-    Value *Res =
-        Builder.CreateIntCast(NewCall, CI->getType(), /*isSigned*/ true);
-    NewCall->takeName(CI);
-    CI->replaceAllUsesWith(Res);
-    CI->eraseFromParent();
-    return;
-  }
 
   case Intrinsic::x86_xop_vfrcz_ss:
   case Intrinsic::x86_xop_vfrcz_sd:
@@ -6481,24 +4812,6 @@ void llvm::UpgradeIntrinsicCall(CallBase *CI, Function *NewFn) {
         Args[2], FixedVectorType::get(Builder.getBFloatTy(), NumElts));
 
     NewCall = Builder.CreateCall(NewFn, Args);
-    break;
-  }
-
-  case Intrinsic::amdgcn_asyncmark:
-  case Intrinsic::amdgcn_wait_asyncmark: {
-    // Legacy asyncmark intrinsics missed the stage mask operand. Append a zero
-    // mask, which names every stage and so preserves the behavior they had.
-    SmallVector<Value *, 2> Args(CI->args());
-    Args.push_back(Builder.getInt32(0));
-
-    SmallVector<OperandBundleDef, 1> Bundles;
-    CI->getOperandBundlesAsDefs(Bundles);
-
-    NewCall = Builder.CreateCall(NewFn, Args, Bundles);
-    NewCall->setTailCallKind(cast<CallInst>(CI)->getTailCallKind());
-    NewCall->setCallingConv(CI->getCallingConv());
-    NewCall->setAttributes(CI->getAttributes());
-    NewCall->copyMetadata(*CI);
     break;
   }
 
@@ -6864,143 +5177,6 @@ bool llvm::UpgradeDebugInfo(Module &M) {
     M.getContext().diagnose(DiagVersion);
   }
   return Modified;
-}
-
-static void upgradeNVVMFnVectorAttr(const StringRef Attr, const char DimC,
-                                    GlobalValue *GV, const Metadata *V) {
-  Function *F = cast<Function>(GV);
-
-  constexpr StringLiteral DefaultValue = "1";
-  StringRef Vect3[3] = {DefaultValue, DefaultValue, DefaultValue};
-  unsigned Length = 0;
-
-  if (F->hasFnAttribute(Attr)) {
-    // We expect the existing attribute to have the form "x[,y[,z]]". Here we
-    // parse these elements placing them into Vect3
-    StringRef S = F->getFnAttribute(Attr).getValueAsString();
-    for (; Length < 3 && !S.empty(); Length++) {
-      auto [Part, Rest] = S.split(',');
-      Vect3[Length] = Part.trim();
-      S = Rest;
-    }
-  }
-
-  const unsigned Dim = DimC - 'x';
-  assert(Dim < 3 && "Unexpected dim char");
-
-  const uint64_t VInt = mdconst::extract<ConstantInt>(V)->getZExtValue();
-
-  // local variable required for StringRef in Vect3 to point to.
-  const std::string VStr = llvm::utostr(VInt);
-  Vect3[Dim] = VStr;
-  Length = std::max(Length, Dim + 1);
-
-  const std::string NewAttr = llvm::join(ArrayRef(Vect3, Length), ",");
-  F->addFnAttr(Attr, NewAttr);
-}
-
-static inline bool isXYZ(StringRef S) {
-  return S == "x" || S == "y" || S == "z";
-}
-
-bool static upgradeSingleNVVMAnnotation(GlobalValue *GV, StringRef K,
-                                        const Metadata *V) {
-  if (K == "kernel") {
-    if (!mdconst::extract<ConstantInt>(V)->isZero())
-      cast<Function>(GV)->setCallingConv(CallingConv::PTX_Kernel);
-    return true;
-  }
-  if (K == "align") {
-    // V is a bitfeild specifying two 16-bit values. The alignment value is
-    // specfied in low 16-bits, The index is specified in the high bits. For the
-    // index, 0 indicates the return value while higher values correspond to
-    // each parameter (idx = param + 1).
-    const uint64_t AlignIdxValuePair =
-        mdconst::extract<ConstantInt>(V)->getZExtValue();
-    const unsigned Idx = (AlignIdxValuePair >> 16);
-    const Align StackAlign = Align(AlignIdxValuePair & 0xFFFF);
-    cast<Function>(GV)->addAttributeAtIndex(
-        Idx, Attribute::getWithStackAlignment(GV->getContext(), StackAlign));
-    return true;
-  }
-  if (K == "maxclusterrank" || K == "cluster_max_blocks") {
-    const auto CV = mdconst::extract<ConstantInt>(V)->getZExtValue();
-    cast<Function>(GV)->addFnAttr(NVVMAttr::MaxClusterRank, llvm::utostr(CV));
-    return true;
-  }
-  if (K == "minctasm") {
-    const auto CV = mdconst::extract<ConstantInt>(V)->getZExtValue();
-    cast<Function>(GV)->addFnAttr(NVVMAttr::MinCTASm, llvm::utostr(CV));
-    return true;
-  }
-  if (K == "maxnreg") {
-    const auto CV = mdconst::extract<ConstantInt>(V)->getZExtValue();
-    cast<Function>(GV)->addFnAttr(NVVMAttr::MaxNReg, llvm::utostr(CV));
-    return true;
-  }
-  if (K.consume_front("maxntid") && isXYZ(K)) {
-    upgradeNVVMFnVectorAttr(NVVMAttr::MaxNTID, K[0], GV, V);
-    return true;
-  }
-  if (K.consume_front("reqntid") && isXYZ(K)) {
-    upgradeNVVMFnVectorAttr(NVVMAttr::ReqNTID, K[0], GV, V);
-    return true;
-  }
-  if (K.consume_front("cluster_dim_") && isXYZ(K)) {
-    upgradeNVVMFnVectorAttr(NVVMAttr::ClusterDim, K[0], GV, V);
-    return true;
-  }
-  if (K == "grid_constant") {
-    const auto Attr = Attribute::get(GV->getContext(), NVVMAttr::GridConstant);
-    for (const auto &Op : cast<MDNode>(V)->operands()) {
-      // For some reason, the index is 1-based in the metadata. Good thing we're
-      // able to auto-upgrade it!
-      const auto Index = mdconst::extract<ConstantInt>(Op)->getZExtValue() - 1;
-      cast<Function>(GV)->addParamAttr(Index, Attr);
-    }
-    return true;
-  }
-
-  return false;
-}
-
-void llvm::UpgradeNVVMAnnotations(Module &M) {
-  NamedMDNode *NamedMD = M.getNamedMetadata("nvvm.annotations");
-  if (!NamedMD)
-    return;
-
-  SmallVector<MDNode *, 8> NewNodes;
-  SmallPtrSet<const MDNode *, 8> SeenNodes;
-  for (MDNode *MD : NamedMD->operands()) {
-    if (!SeenNodes.insert(MD).second)
-      continue;
-
-    auto *GV = mdconst::dyn_extract_or_null<GlobalValue>(MD->getOperand(0));
-    if (!GV)
-      continue;
-
-    assert((MD->getNumOperands() % 2) == 1 && "Invalid number of operands");
-
-    SmallVector<Metadata *, 8> NewOperands{MD->getOperand(0)};
-    // Each nvvm.annotations metadata entry will be of the following form:
-    //   !{ ptr @gv, !"key1", value1, !"key2", value2, ... }
-    // start index = 1, to skip the global variable key
-    // increment = 2, to skip the value for each property-value pairs
-    for (unsigned j = 1, je = MD->getNumOperands(); j < je; j += 2) {
-      MDString *K = cast<MDString>(MD->getOperand(j));
-      const MDOperand &V = MD->getOperand(j + 1);
-      bool Upgraded = upgradeSingleNVVMAnnotation(GV, K->getString(), V);
-      if (!Upgraded)
-        NewOperands.append({K, V});
-    }
-
-    if (NewOperands.size() > 1)
-      NewNodes.push_back(MDNode::get(M.getContext(), NewOperands));
-  }
-
-  NamedMD->clearOperands();
-  for (MDNode *N : NewNodes)
-    NamedMD->addOperand(N);
 }
 
 /// This checks for objc retain release marker which should be upgraded. It
@@ -7532,22 +5708,6 @@ struct StrictFPUpgradeVisitor : public InstVisitor<StrictFPUpgradeVisitor> {
     Call.addFnAttr(Attribute::NoBuiltin);
   }
 };
-
-/// Replace "amdgpu-unsafe-fp-atomics" metadata with atomicrmw metadata
-struct AMDGPUUnsafeFPAtomicsUpgradeVisitor
-    : public InstVisitor<AMDGPUUnsafeFPAtomicsUpgradeVisitor> {
-  AMDGPUUnsafeFPAtomicsUpgradeVisitor() = default;
-
-  void visitAtomicRMWInst(AtomicRMWInst &RMW) {
-    if (!RMW.isFloatingPointOperation())
-      return;
-
-    MDNode *Empty = MDNode::get(RMW.getContext(), {});
-    RMW.setMetadata("amdgpu.no.fine.grained.host.memory", Empty);
-    RMW.setMetadata("amdgpu.no.remote.memory.access", Empty);
-    RMW.setMetadata(LLVMContext::MD_atomic_ignore_denormal_mode, Empty);
-  }
-};
 } // namespace
 
 void llvm::UpgradeFunctionAttributes(Function &F) {
@@ -7592,25 +5752,6 @@ void llvm::UpgradeFunctionAttributes(Function &F) {
     if (A.getValueAsString() == "true") {
       AttrsToAdd.addAttribute("uniform-work-group-size");
       AddingAttrs = true;
-    }
-  }
-
-  if (!F.empty()) {
-    // For some reason this is called twice, and the first time is before any
-    // instructions are loaded into the body.
-
-    if (Attribute A = F.getFnAttribute("amdgpu-unsafe-fp-atomics");
-        A.isValid()) {
-
-      if (A.getValueAsBool()) {
-        AMDGPUUnsafeFPAtomicsUpgradeVisitor Visitor;
-        Visitor.visit(F);
-      }
-
-      // We will leave behind dead attribute uses on external declarations, but
-      // clang never added these to declarations anyway.
-      AttrsToRemove.addAttribute("amdgpu-unsafe-fp-atomics");
-      RemovingAttrs = true;
     }
   }
 

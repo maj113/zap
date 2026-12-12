@@ -49,21 +49,6 @@ using namespace PatternMatch;
 // answer for a given value.
 static const unsigned MaxProcessedPerValue = 500;
 
-char LazyValueInfoWrapperPass::ID = 0;
-LazyValueInfoWrapperPass::LazyValueInfoWrapperPass() : FunctionPass(ID) {}
-INITIALIZE_PASS_BEGIN(LazyValueInfoWrapperPass, "lazy-value-info",
-                "Lazy Value Information Analysis", false, true)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(LazyValueInfoWrapperPass, "lazy-value-info",
-                "Lazy Value Information Analysis", false, true)
-
-namespace llvm {
-FunctionPass *createLazyValueInfoPass() {
-  return new LazyValueInfoWrapperPass();
-}
-} // namespace llvm
-
 AnalysisKey LazyValueAnalysis::Key;
 
 /// Returns true if this lattice value represents at most one possible value.
@@ -1911,25 +1896,6 @@ void LazyValueInfoImpl::threadEdge(BasicBlock *PredBB, BasicBlock *OldSucc,
 //                            LazyValueInfo Impl
 //===----------------------------------------------------------------------===//
 
-bool LazyValueInfoWrapperPass::runOnFunction(Function &F) {
-  Info.F = &F;
-  Info.AC = &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-
-  if (auto *Impl = Info.getImpl())
-    Impl->clear();
-
-  // Fully lazy.
-  return false;
-}
-
-void LazyValueInfoWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequired<AssumptionCacheTracker>();
-  AU.addRequired<TargetLibraryInfoWrapperPass>();
-}
-
-LazyValueInfo &LazyValueInfoWrapperPass::getLVI() { return Info; }
-
 /// This lazily constructs the LazyValueInfoImpl.
 LazyValueInfoImpl &LazyValueInfo::getOrCreateImpl() {
   if (!PImpl) {
@@ -1963,8 +1929,6 @@ bool LazyValueInfo::invalidate(Function &F, const PreservedAnalyses &PA,
 
   return false;
 }
-
-void LazyValueInfoWrapperPass::releaseMemory() { Info.releaseMemory(); }
 
 LazyValueInfo LazyValueAnalysis::run(Function &F,
                                      FunctionAnalysisManager &FAM) {

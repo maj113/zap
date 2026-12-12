@@ -18,16 +18,11 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
 
 namespace llvm {
-cl::opt<bool> EnableKnowledgeRetention(
-    "enable-knowledge-retention", cl::init(false), cl::Hidden,
-    cl::desc(
-        "enable preservation of attributes throughout code transformation"));
 } // namespace llvm
 
 namespace {
@@ -492,24 +487,6 @@ struct AssumeSimplify {
     }
   }
 };
-
-bool simplifyAssumes(Function &F, AssumptionCache *AC, DominatorTree *DT) {
-  AssumeSimplify AS(F, *AC, DT, F.getContext());
-
-  /// Remove knowledge that is already known by a dominating other assume or an
-  /// attribute.
-  AS.dropRedundantKnowledge();
-
-  /// Remove assume that are empty.
-  AS.RunCleanup(false);
-
-  /// Merge assume in the same basicblock when possible.
-  AS.mergeAssumes();
-
-  /// Remove assume that were merged.
-  AS.RunCleanup(true);
-  return AS.MadeChange;
-}
 
 } // namespace
 

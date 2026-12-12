@@ -383,11 +383,6 @@ class LowerTypeTestsModule {
   Triple::OSType OS;
   Triple::ObjectFormatType ObjectFormat;
 
-  // Determines which kind of Thumb jump table we generate. If arch is
-  // either 'arm' or 'thumb' we need to find this out, because
-  // selectJumpTableArmEncoding may decide to use Thumb in either case.
-  bool CanUseArmJumpTable = false, CanUseThumbBWJumpTable = false;
-
   // Cache variable used by hasBranchTargetEnforcement().
   int HasBranchTargetEnforcement = -1;
 
@@ -397,9 +392,6 @@ class LowerTypeTestsModule {
   IntegerType *Int32Ty = Type::getInt32Ty(M.getContext());
   IntegerType *Int64Ty = Type::getInt64Ty(M.getContext());
   IntegerType *IntPtrTy = M.getDataLayout().getIntPtrType(M.getContext(), 0);
-
-  // Indirect function call index assignment counter for WebAssembly
-  uint64_t IndirectIndex = 1;
 
   // Mapping from type identifiers to the call sites that test them.
   DenseMap<Metadata *, std::vector<CallInst *>> TypeIdUsers;
@@ -461,8 +453,6 @@ class LowerTypeTestsModule {
 
   void buildBitSetsFromGlobalVariables(ArrayRef<Metadata *> TypeIds,
                                        ArrayRef<GlobalTypeMember *> Globals);
-  Triple::ArchType
-  selectJumpTableArmEncoding(ArrayRef<GlobalTypeMember *> Functions);
   bool hasBranchTargetEnforcement();
   unsigned getJumpTableEntrySize(Triple::ArchType JumpTableArch);
   InlineAsm *createJumpTableEntryAsm(Triple::ArchType JumpTableArch);
@@ -471,8 +461,6 @@ class LowerTypeTestsModule {
                                  ArrayRef<GlobalTypeMember *> Functions);
   void buildBitSetsFromFunctionsNative(ArrayRef<Metadata *> TypeIds,
                                        ArrayRef<GlobalTypeMember *> Functions);
-  void buildBitSetsFromFunctionsWASM(ArrayRef<Metadata *> TypeIds,
-                                     ArrayRef<GlobalTypeMember *> Functions);
   void
   buildBitSetsFromDisjointSet(ArrayRef<Metadata *> TypeIds,
                               ArrayRef<GlobalTypeMember *> Globals,
@@ -934,12 +922,8 @@ void LowerTypeTestsModule::verifyTypeMDNode(GlobalObject *GO, MDNode *Type) {
 
 static const unsigned kX86JumpTableEntrySize = 8;
 static const unsigned kX86IBTJumpTableEntrySize = 16;
-static const unsigned kARMJumpTableEntrySize = 4;
-static const unsigned kARMBTIJumpTableEntrySize = 8;
-static const unsigned kARMv6MJumpTableEntrySize = 16;
-static const unsigned kRISCVJumpTableEntrySize = 8;
-static const unsigned kLOONGARCH64JumpTableEntrySize = 8;
-static const unsigned kHexagonJumpTableEntrySize = 4;
+static const unsigned kAArch64JumpTableEntrySize = 4;
+static const unsigned kAArch64BTIJumpTableEntrySize = 8;
 
 bool LowerTypeTestsModule::hasBranchTargetEnforcement() {
   if (HasBranchTargetEnforcement == -1) {
@@ -964,27 +948,10 @@ LowerTypeTestsModule::getJumpTableEntrySize(Triple::ArchType JumpTableArch) {
       if (MD->getZExtValue())
         return kX86IBTJumpTableEntrySize;
     return kX86JumpTableEntrySize;
-  case Triple::arm:
-    return kARMJumpTableEntrySize;
-  case Triple::thumb:
-    if (CanUseThumbBWJumpTable) {
-      if (hasBranchTargetEnforcement())
-        return kARMBTIJumpTableEntrySize;
-      return kARMJumpTableEntrySize;
-    } else {
-      return kARMv6MJumpTableEntrySize;
-    }
   case Triple::aarch64:
     if (hasBranchTargetEnforcement())
-      return kARMBTIJumpTableEntrySize;
-    return kARMJumpTableEntrySize;
-  case Triple::riscv32:
-  case Triple::riscv64:
-    return kRISCVJumpTableEntrySize;
-  case Triple::loongarch64:
-    return kLOONGARCH64JumpTableEntrySize;
-  case Triple::hexagon:
-    return kHexagonJumpTableEntrySize;
+      return kAArch64BTIJumpTableEntrySize;
+    return kAArch64JumpTableEntrySize;
   default:
     report_fatal_error("Unsupported architecture for jump tables");
   }
@@ -1010,49 +977,10 @@ LowerTypeTestsModule::createJumpTableEntryAsm(Triple::ArchType JumpTableArch) {
       AsmOS << ".balign 16, 0xcc\n";
     else
       AsmOS << "int3\nint3\nint3\n";
-  } else if (JumpTableArch == Triple::arm) {
-    AsmOS << "b $0\n";
   } else if (JumpTableArch == Triple::aarch64) {
     if (hasBranchTargetEnforcement())
       AsmOS << "bti c\n";
     AsmOS << "b $0\n";
-  } else if (JumpTableArch == Triple::thumb) {
-    if (!CanUseThumbBWJumpTable) {
-      // In Armv6-M, this sequence will generate a branch without corrupting
-      // any registers. We use two stack words; in the second, we construct the
-      // address we'll pop into pc, and the first is used to save and restore
-      // r0 which we use as a temporary register.
-      //
-      // To support position-independent use cases, the offset of the target
-      // function is stored as a relative offset (which will expand into an
-      // R_ARM_REL32 relocation in ELF, and presumably the equivalent in other
-      // object file types), and added to pc after we load it. (The alternative
-      // B.W is automatically pc-relative.)
-      //
-      // There are five 16-bit Thumb instructions here, so the .balign 4 adds a
-      // sixth halfword of padding, and then the offset consumes a further 4
-      // bytes, for a total of 16, which is very convenient since entries in
-      // this jump table need to have power-of-two size.
-      AsmOS << "push {r0,r1}\n"
-            << "ldr r0, 1f\n"
-            << "0: add r0, r0, pc\n"
-            << "str r0, [sp, #4]\n"
-            << "pop {r0,pc}\n"
-            << ".balign 4\n"
-            << "1: .word $0 - (0b + 4)\n";
-    } else {
-      if (hasBranchTargetEnforcement())
-        AsmOS << "bti\n";
-      AsmOS << "b.w $0\n";
-    }
-  } else if (JumpTableArch == Triple::riscv32 ||
-             JumpTableArch == Triple::riscv64) {
-    AsmOS << "tail $0@plt\n";
-  } else if (JumpTableArch == Triple::loongarch64) {
-    AsmOS << "pcalau12i $$t0, %pc_hi20($0)\n"
-          << "jirl $$r0, $$t0, %pc_lo12($0)\n";
-  } else if (JumpTableArch == Triple::hexagon) {
-    AsmOS << "jump $0\n";
   } else {
     report_fatal_error("Unsupported architecture for jump tables");
   }
@@ -1067,13 +995,8 @@ LowerTypeTestsModule::createJumpTableEntryAsm(Triple::ArchType JumpTableArch) {
 /// and lower the llvm.type.test calls, architecture dependently.
 void LowerTypeTestsModule::buildBitSetsFromFunctions(
     ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Functions) {
-  if (Arch == Triple::x86 || Arch == Triple::x86_64 || Arch == Triple::arm ||
-      Arch == Triple::thumb || Arch == Triple::aarch64 ||
-      Arch == Triple::riscv32 || Arch == Triple::riscv64 ||
-      Arch == Triple::loongarch64 || Arch == Triple::hexagon)
+  if (Arch == Triple::x86 || Arch == Triple::x86_64 || Arch == Triple::aarch64)
     buildBitSetsFromFunctionsNative(TypeIds, Functions);
-  else if (Arch == Triple::wasm32 || Arch == Triple::wasm64)
-    buildBitSetsFromFunctionsWASM(TypeIds, Functions);
   else
     report_fatal_error("Unsupported architecture for jump tables");
 }
@@ -1160,54 +1083,6 @@ void LowerTypeTestsModule::replaceWeakDeclarationWithJumpTablePtr(
       U.set(Select);
   }
   PlaceholderFn->eraseFromParent();
-}
-
-static bool isThumbFunction(Function *F, Triple::ArchType ModuleArch) {
-  Attribute TFAttr = F->getFnAttribute("target-features");
-  if (TFAttr.isValid()) {
-    SmallVector<StringRef, 6> Features;
-    TFAttr.getValueAsString().split(Features, ',');
-    for (StringRef Feature : Features) {
-      if (Feature == "-thumb-mode")
-        return false;
-      else if (Feature == "+thumb-mode")
-        return true;
-    }
-  }
-
-  return ModuleArch == Triple::thumb;
-}
-
-// Each jump table must be either ARM or Thumb as a whole for the bit-test math
-// to work. Pick one that matches the majority of members to minimize interop
-// veneers inserted by the linker.
-Triple::ArchType LowerTypeTestsModule::selectJumpTableArmEncoding(
-    ArrayRef<GlobalTypeMember *> Functions) {
-  if (Arch != Triple::arm && Arch != Triple::thumb)
-    return Arch;
-
-  if (!CanUseThumbBWJumpTable && CanUseArmJumpTable) {
-    // In architectures that provide Arm and Thumb-1 but not Thumb-2,
-    // we should always prefer the Arm jump table format, because the
-    // Thumb-1 one is larger and slower.
-    return Triple::arm;
-  }
-
-  // Otherwise, go with majority vote.
-  unsigned ArmCount = 0, ThumbCount = 0;
-  for (const auto GTM : Functions) {
-    if (!GTM->isJumpTableCanonical()) {
-      // PLT stubs are always ARM.
-      // FIXME: This is the wrong heuristic for non-canonical jump tables.
-      ++ArmCount;
-      continue;
-    }
-
-    Function *F = cast<Function>(GTM->getGlobal());
-    ++(isThumbFunction(F, Arch) ? ThumbCount : ArmCount);
-  }
-
-  return ArmCount > ThumbCount ? Triple::arm : Triple::thumb;
 }
 
 // Create location for each function entry which should look like this:
@@ -1308,35 +1183,14 @@ void LowerTypeTestsModule::createJumpTable(
   // Align the whole table by entry size.
   F->setPreferredAlignment(Align(JumpTableEntrySize));
   F->addFnAttr(Attribute::Naked);
-  if (JumpTableArch == Triple::arm)
-    F->addFnAttr("target-features", "-thumb-mode");
-  if (JumpTableArch == Triple::thumb) {
-    if (hasBranchTargetEnforcement()) {
-      // If we're generating a Thumb jump table with BTI, add a target-features
-      // setting to ensure BTI can be assembled.
-      F->addFnAttr("target-features", "+thumb-mode,+pacbti");
-    } else {
-      F->addFnAttr("target-features", "+thumb-mode");
-      if (CanUseThumbBWJumpTable) {
-        // Thumb jump table assembly needs Thumb2. The following attribute is
-        // added by Clang for -march=armv7.
-        F->addFnAttr("target-cpu", "cortex-a8");
-      }
-    }
-  }
   // When -mbranch-protection= is used, the inline asm adds a BTI. Suppress BTI
   // for the function to avoid double BTI. This is a no-op without
   // -mbranch-protection=.
-  if (JumpTableArch == Triple::aarch64 || JumpTableArch == Triple::thumb) {
+  if (JumpTableArch == Triple::aarch64) {
     if (F->hasFnAttribute("branch-target-enforcement"))
       F->removeFnAttr("branch-target-enforcement");
     if (F->hasFnAttribute("sign-return-address"))
       F->removeFnAttr("sign-return-address");
-  }
-  if (JumpTableArch == Triple::riscv32 || JumpTableArch == Triple::riscv64) {
-    // Make sure the jump table assembly is not modified by the assembler or
-    // the linker.
-    F->addFnAttr("target-features", "-c,-relax");
   }
   // When -fcf-protection= is used, the inline asm adds an ENDBR. Suppress ENDBR
   // for the function to avoid double ENDBR. This is a no-op without
@@ -1434,9 +1288,7 @@ void LowerTypeTestsModule::buildBitSetsFromFunctionsNative(
   // FIXME: find a better way to represent the jumptable in the IR.
   assert(!Functions.empty());
 
-  // Decide on the jump table encoding, so that we know how big the
-  // entries will be.
-  Triple::ArchType JumpTableArch = selectJumpTableArmEncoding(Functions);
+  Triple::ArchType JumpTableArch = Arch;
 
   // Build a simple layout based on the regular layout of jump tables.
   DenseMap<GlobalTypeMember *, uint64_t> GlobalLayout;
@@ -1510,36 +1362,6 @@ void LowerTypeTestsModule::buildBitSetsFromFunctionsNative(
 /// table in the backend, it will assign the given indexes.
 /// Note: Dynamic linking is not supported, as the WebAssembly ABI has not yet
 /// been finalized.
-void LowerTypeTestsModule::buildBitSetsFromFunctionsWASM(
-    ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Functions) {
-  assert(!Functions.empty());
-
-  // Build consecutive monotonic integer ranges for each call target set
-  DenseMap<GlobalTypeMember *, uint64_t> GlobalLayout;
-
-  for (GlobalTypeMember *GTM : Functions) {
-    Function *F = cast<Function>(GTM->getGlobal());
-
-    // Skip functions that are not address taken, to avoid bloating the table
-    if (!F->hasAddressTaken())
-      continue;
-
-    // Store metadata with the index for each function
-    MDNode *MD = MDNode::get(F->getContext(),
-                             ArrayRef<Metadata *>(ConstantAsMetadata::get(
-                                 ConstantInt::get(Int64Ty, IndirectIndex))));
-    F->setMetadata("wasm.index", MD);
-
-    // Assign the counter value
-    GlobalLayout[GTM] = IndirectIndex++;
-  }
-
-  // The indirect function table index space starts at zero, so pass a NULL
-  // pointer as the subtracted "jump table" offset.
-  lowerTypeTestCalls(TypeIds, ConstantPointerNull::get(PtrTy),
-                     GlobalLayout);
-}
-
 void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
     ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Globals,
     ArrayRef<ICallBranchFunnel *> ICallBranchFunnels) {
@@ -1605,27 +1427,10 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
 }
 
 /// Lower all type tests in this module.
-LowerTypeTestsModule::LowerTypeTestsModule(Module &M,
-                                           ModuleAnalysisManager &AM)
+LowerTypeTestsModule::LowerTypeTestsModule(Module &M, ModuleAnalysisManager &)
     : Opts(getIPOOptions(M)), M(M) {
   Triple TargetTriple(M.getTargetTriple());
   Arch = TargetTriple.getArch();
-  auto &FAM = AM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
-
-  if (Arch == Triple::arm)
-    CanUseArmJumpTable = true;
-  if (Arch == Triple::arm || Arch == Triple::thumb) {
-    for (Function &F : M) {
-      // Skip declarations since we should not query the TTI for them.
-      if (F.isDeclaration())
-        continue;
-      auto &TTI = FAM.getResult<TargetIRAnalysis>(F);
-      if (TTI.hasArmWideBranch(false))
-        CanUseArmJumpTable = true;
-      if (TTI.hasArmWideBranch(true))
-        CanUseThumbBWJumpTable = true;
-    }
-  }
   OS = TargetTriple.getOS();
   ObjectFormat = TargetTriple.getObjectFormat();
 

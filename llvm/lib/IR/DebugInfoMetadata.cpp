@@ -23,7 +23,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
-#include "llvm/Support/CommandLine.h"
 
 #include <numeric>
 #include <optional>
@@ -33,9 +32,6 @@ using namespace llvm;
 
 namespace llvm {
 // Use FS-AFDO discriminator.
-cl::opt<bool> EnableFSDiscriminator(
-    "enable-fs-discriminator", cl::Hidden,
-    cl::desc("Enable adding flow sensitive discriminators"));
 } // namespace llvm
 
 uint32_t DIType::getAlignInBits() const {

@@ -66,7 +66,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -213,8 +212,6 @@ public:
   }
 };
 
-class GVNLegacyPass;
-
 /// The core GVN pass object.
 ///
 /// FIXME: We should have a good summary of the GVN algorithm implemented by
@@ -246,7 +243,6 @@ public:
 
 private:
   friend class GVNPass;
-  friend class ::GVNLegacyPass;
 
   MemoryDependenceResults *MD = nullptr;
   DominatorTree *DT = nullptr;
@@ -1825,8 +1821,6 @@ LoadInst *GVNPassImpl::findLoadToHoistIntoPred(BasicBlock *Pred,
 
   unsigned int NumInsts = Opts->gvn_max_num_insns;
   for (Instruction &Inst : *SuccBB) {
-    if (isa<PseudoProbeInst>(Inst))
-      continue;
     if (--NumInsts == 0)
       return nullptr;
 
@@ -4284,68 +4278,5 @@ void GVNPassImpl::assignValNumForDeadCode() {
   }
 }
 
-class GVNLegacyPass : public FunctionPass {
-public:
-  static char ID; // Pass identification, replacement for typeid.
 
-  // Always uses MemDep, ignoring -enable-gvn-memdep and -enable-gvn-memoryssa.
-  explicit GVNLegacyPass(bool ScalarPRE = true)
-      : FunctionPass(ID),
-        Impl(GVNOptions().setMemDep(true).setMemorySSA(false).setScalarPRE(
-            ScalarPRE)) {
-    initializeGVNLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
 
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    Impl.Opts = &getScalarOptions(F);
-    auto *MSSAWP = getAnalysisIfAvailable<MemorySSAWrapperPass>();
-    return Impl.run(
-        F, getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F),
-        getAnalysis<DominatorTreeWrapperPass>().getDomTree(),
-        getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F),
-        getAnalysis<AAResultsWrapperPass>().getAAResults(),
-        &getAnalysis<MemoryDependenceWrapperPass>().getMemDep(),
-        getAnalysis<LoopInfoWrapperPass>().getLoopInfo(),
-        &getAnalysis<OptimizationRemarkEmitterWrapperPass>().getORE(),
-        MSSAWP ? &MSSAWP->getMSSA() : nullptr);
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-    AU.addRequired<LoopInfoWrapperPass>();
-    AU.addRequired<MemoryDependenceWrapperPass>();
-    AU.addRequired<AAResultsWrapperPass>();
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<TargetLibraryInfoWrapperPass>();
-    AU.addPreserved<LoopInfoWrapperPass>();
-    AU.addRequired<OptimizationRemarkEmitterWrapperPass>();
-    AU.addPreserved<MemorySSAWrapperPass>();
-  }
-
-private:
-  GVNPassImpl Impl;
-};
-
-char GVNLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(GVNLegacyPass, "gvn", "Global Value Numbering", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(MemoryDependenceWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(GVNLegacyPass, "gvn", "Global Value Numbering", false, false)
-
-// The public interface to this file...
-FunctionPass *llvm::createGVNPass() { return new GVNLegacyPass(); }
-FunctionPass *llvm::createGVNPass(bool ScalarPRE) {
-  return new GVNLegacyPass(ScalarPRE);
-}

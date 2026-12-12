@@ -582,14 +582,6 @@ public:
   /// optimize away.
   LLVM_ABI unsigned getFlatAddressSpace() const;
 
-  /// Return the most specific common address space containing AS1 and AS2.
-  /// AS1 and AS2 must be distinct, and pointers from both spaces must be
-  /// convertible to the target's flat address space with addrspacecast.
-  /// Pointers from either input space must be convertible to the result with
-  /// addrspacecast. Return getFlatAddressSpace() if no more specific common
-  /// address space is available.
-  LLVM_ABI unsigned getAddressSpaceJoin(unsigned AS1, unsigned AS2) const;
-
   /// Return any intrinsic address operand indexes which may be rewritten if
   /// they use a flat address space pointer.
   ///
@@ -598,39 +590,6 @@ public:
                                            Intrinsic::ID IID) const;
 
   LLVM_ABI bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const;
-
-  // Given an address space cast of the given pointer value, calculate the known
-  // bits of the source pointer in the source addrspace and the destination
-  // pointer in the destination addrspace.
-  LLVM_ABI std::pair<KnownBits, KnownBits>
-  computeKnownBitsAddrSpaceCast(unsigned ToAS, const Value &PtrOp) const;
-
-  // Given an address space cast, calculate the known bits of the resulting ptr
-  // in the destination addrspace using the known bits of the source pointer in
-  // the source addrspace.
-  LLVM_ABI KnownBits computeKnownBitsAddrSpaceCast(
-      unsigned FromAS, unsigned ToAS, const KnownBits &FromPtrBits) const;
-
-  /// Returns a mask indicating which bits of a pointer remain unchanged when
-  /// casting between address spaces. The returned APInt has the same bit width
-  /// as the source address space pointer size.
-  ///
-  /// Some targets allow certain bits of a pointer to change (e.g., the low
-  /// bits within a page) while still preserving the address space. This mask
-  /// identifies those bits that are guaranteed to be preserved. If the mask is
-  /// all zeros, no bits are preserved and address space inference cannot be
-  /// performed safely.
-  ///
-  /// For example, given:
-  ///   %gp = addrspacecast ptr addrspace(2) %sp to ptr
-  ///   %a = ptrtoint ptr %gp to i64
-  ///   %b = xor i64 7, %a
-  ///   %gp2 = inttoptr i64 %b to ptr
-  ///   store i16 0, ptr %gp2, align 2
-  /// if the target preserves the upper bits, `%gp2` can be safely replaced
-  /// with `inttoptr i64 %b to ptr addrspace(2)`.
-  LLVM_ABI APInt getAddrSpaceCastPreservedPtrMask(unsigned SrcAS,
-                                                  unsigned DstAS) const;
 
   /// Return true if globals in this address space can have initializers other
   /// than `undef`.
@@ -1053,13 +1012,6 @@ public:
   /// would typically be allowed using throughput or size cost models.
   LLVM_ABI bool hasDivRemOp(Type *DataType, bool IsSigned) const;
 
-  /// Return true if the given instruction (assumed to be a memory access
-  /// instruction) has a volatile variant. If that's the case then we can avoid
-  /// addrspacecast to generic AS for volatile loads/stores. Default
-  /// implementation returns false, which prevents address space inference for
-  /// volatile loads/stores.
-  LLVM_ABI bool hasVolatileVariant(Instruction *I, unsigned AddrSpace) const;
-
   /// Return true if target doesn't mind addresses in vectors.
   LLVM_ABI bool prefersVectorizedAddressing() const;
 
@@ -1194,9 +1146,6 @@ public:
   /// return true here so that insertion/extraction costs are not added to
   /// the scalarization cost of a load/store.
   LLVM_ABI bool supportsEfficientVectorElementLoadStore() const;
-
-  /// If the target supports tail calls.
-  LLVM_ABI bool supportsTailCalls() const;
 
   /// If target supports tail call on \p CB
   LLVM_ABI bool supportsTailCallFor(const CallBase *CB) const;
@@ -1436,9 +1385,6 @@ public:
   /// are used by the provided type.
   LLVM_ABI unsigned getRegisterClassForType(bool Vector,
                                             Type *Ty = nullptr) const;
-
-  /// \return the target-provided register class name
-  LLVM_ABI const char *getRegisterClassName(unsigned ClassID) const;
 
   /// \return the cost of spilling a register in the target-provided register
   /// class to the stack.
@@ -1966,12 +1912,6 @@ public:
                                          const CallBase &Call,
                                          unsigned DefaultCallPenalty) const;
 
-  /// \returns true if `Caller`'s `Attr` should be added to the new function
-  /// created by outlining part of `Caller`.
-  LLVM_ABI bool
-  shouldCopyAttributeWhenOutliningFrom(const Function *Caller,
-                                       const Attribute &Attr) const;
-
   /// \returns True if the caller and callee agree on how \p Types will be
   /// passed to or returned from the callee.
   /// to the callee.
@@ -1999,40 +1939,12 @@ public:
   /// load/store in the given address space.
   LLVM_ABI unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const;
 
-  /// \returns True if the load instruction is legal to vectorize.
-  LLVM_ABI bool isLegalToVectorizeLoad(LoadInst *LI) const;
-
-  /// \returns True if the store instruction is legal to vectorize.
-  LLVM_ABI bool isLegalToVectorizeStore(StoreInst *SI) const;
-
-  /// \returns True if it is legal to vectorize the given load chain.
-  LLVM_ABI bool isLegalToVectorizeLoadChain(unsigned ChainSizeInBytes,
-                                            Align Alignment,
-                                            unsigned AddrSpace) const;
-
-  /// \returns True if it is legal to vectorize the given store chain.
-  LLVM_ABI bool isLegalToVectorizeStoreChain(unsigned ChainSizeInBytes,
-                                             Align Alignment,
-                                             unsigned AddrSpace) const;
-
   /// \returns True if it is legal to vectorize the given reduction kind.
   LLVM_ABI bool isLegalToVectorizeReduction(const RecurrenceDescriptor &RdxDesc,
                                             ElementCount VF) const;
 
   /// \returns True if the given type is supported for scalable vectors
   LLVM_ABI bool isElementTypeLegalForScalableVector(Type *Ty) const;
-
-  /// \returns The new vector factor value if the target doesn't support \p
-  /// SizeInBytes loads or has a better vector factor.
-  LLVM_ABI unsigned getLoadVectorFactor(unsigned VF, unsigned LoadSize,
-                                        unsigned ChainSizeInBytes,
-                                        VectorType *VecTy) const;
-
-  /// \returns The new vector factor value if the target doesn't support \p
-  /// SizeInBytes stores or has a better vector factor.
-  LLVM_ABI unsigned getStoreVectorFactor(unsigned VF, unsigned StoreSize,
-                                         unsigned ChainSizeInBytes,
-                                         VectorType *VecTy) const;
 
   /// \returns True if the target prefers fixed width vectorization if the
   /// loop vectorizer's cost-model assigns an equal cost to the fixed and
@@ -2159,17 +2071,6 @@ public:
   getVPLegalizationStrategy(const VPIntrinsic &PI) const;
   /// @}
 
-  /// \returns Whether a 32-bit branch instruction is available in Arm or Thumb
-  /// state.
-  ///
-  /// Used by the LowerTypeTests pass, which constructs an IR inline assembler
-  /// node containing a jump table in a format suitable for the target, so it
-  /// needs to know what format of jump table it can legally use.
-  ///
-  /// For non-Arm targets, this function isn't used. It defaults to returning
-  /// false, but it shouldn't matter what it returns anyway.
-  LLVM_ABI bool hasArmWideBranch(bool Thumb) const;
-
   /// Returns a bitmask constructed from the target-features or fmv-features
   /// metadata of a function corresponding to its Arch Extensions.
   LLVM_ABI APInt getFeatureMask(const Function &F) const;
@@ -2185,11 +2086,6 @@ public:
   LLVM_ABI unsigned getMaxNumArgs() const;
 
   /// @}
-
-  /// Collect kernel launch bounds for \p F into \p LB.
-  LLVM_ABI void collectKernelLaunchBounds(
-      const Function &F,
-      SmallVectorImpl<std::pair<StringRef, int64_t>> &LB) const;
 
   /// Returns true if GEP should not be used to index into vectors for this
   /// target.

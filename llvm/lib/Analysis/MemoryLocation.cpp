@@ -11,7 +11,6 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/IR/IntrinsicsARM.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/Type.h"
 #include <optional>
@@ -274,20 +273,6 @@ MemoryLocation MemoryLocation::getForArgument(const CallBase *Call,
               cast<ConstantInt>(II->getArgOperand(1))->getZExtValue()),
           AATags);
 
-    case Intrinsic::arm_neon_vld1:
-      assert(ArgIdx == 0 && "Invalid argument index");
-      // LLVM's vld1 and vst1 intrinsics currently only support a single
-      // vector register.
-      return MemoryLocation(
-          Arg, LocationSize::precise(DL.getTypeStoreSize(II->getType())),
-          AATags);
-
-    case Intrinsic::arm_neon_vst1:
-      assert(ArgIdx == 0 && "Invalid argument index");
-      return MemoryLocation(Arg,
-                            LocationSize::precise(DL.getTypeStoreSize(
-                                II->getArgOperand(1)->getType())),
-                            AATags);
     case Intrinsic::matrix_column_major_load:
     case Intrinsic::matrix_column_major_store: {
       bool IsLoad = II->getIntrinsicID() == Intrinsic::matrix_column_major_load;

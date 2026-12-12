@@ -35,7 +35,6 @@
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/ProfileData/ProfileCommon.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Instrumentation/PGOInstrumentation.h"
@@ -55,7 +54,6 @@ using namespace llvm;
 STATISTIC(NumOfPGOICallsites, "Number of indirect call candidate sites.");
 
 namespace llvm {
-extern cl::opt<bool> EnableVTableProfileUse;
 } // namespace llvm
 
 namespace {

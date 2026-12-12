@@ -166,9 +166,6 @@ void MMRAMetadata::print(raw_ostream &OS) const {
   }
 }
 
-LLVM_DUMP_METHOD
-void MMRAMetadata::dump() const { print(dbgs()); }
-
 //===- Helpers ------------------------------------------------------------===//
 
 static bool isReadWriteMemCall(const Instruction &I) {

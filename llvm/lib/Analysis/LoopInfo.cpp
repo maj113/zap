@@ -34,7 +34,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
@@ -737,14 +736,6 @@ std::string Loop::getLocStr() const {
   return Result;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void Loop::dump() const { print(dbgs()); }
-
-LLVM_DUMP_METHOD void Loop::dumpVerbose() const {
-  print(dbgs(), /*Verbose=*/true);
-}
-#endif
-
 //===----------------------------------------------------------------------===//
 // UnloopUpdater implementation
 //
@@ -1045,29 +1036,6 @@ LoopInfo LoopAnalysis::run(Function &F, FunctionAnalysisManager &AM) {
 
 void llvm::printLoop(const Loop &L, raw_ostream &OS,
                      const std::string &Banner) {
-  if (forcePrintModuleIR()) {
-    // handling -print-module-scope
-    OS << Banner << " (loop: ";
-    L.getHeader()->printAsOperand(OS, false);
-    OS << ")\n";
-
-    // printing whole module
-    OS << *L.getHeader()->getModule();
-    return;
-  }
-
-  if (forcePrintFuncIR()) {
-    // handling -print-loop-func-scope.
-    // -print-module-scope overrides this.
-    OS << Banner << " (loop: ";
-    L.getHeader()->printAsOperand(OS, false);
-    OS << ")\n";
-
-    // printing whole function.
-    OS << *L.getHeader()->getParent();
-    return;
-  }
-
   OS << Banner;
 
   auto *PreHeader = L.getLoopPreheader();

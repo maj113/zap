@@ -160,20 +160,6 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
   TLI.setUnavailable(LibFunc_fputs_unlocked);
   TLI.setUnavailable(LibFunc_fgets_unlocked);
 
-  // There is really no runtime library on AMDGPU.
-  if (T.isAMDGPU()) {
-    TLI.disableAllFunctions();
-    return;
-  }
-
-  // DXIL does not support libcalls, and disabling them here prevents a number
-  // of passes from introducing libcalls into DXIL which would otherwise
-  // complicate lowering/legalization
-  if (T.isDXIL()) {
-    TLI.disableAllFunctions();
-    return;
-  }
-
   // memset_pattern{4,8,16} is only available on iOS 3.0 and Mac OS X 10.5 and
   // later. All versions of watchOS support it.
   if (T.isMacOSX()) {
@@ -226,20 +212,14 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setAvailableWithName(LibFunc_fputs, "fputs$UNIX2003");
   }
 
-  // iprintf and friends are only available on XCore, TCE, and Emscripten.
-  if (T.getArch() != Triple::xcore && T.getArch() != Triple::tce &&
-      T.getOS() != Triple::Emscripten) {
-    TLI.setUnavailable(LibFunc_iprintf);
-    TLI.setUnavailable(LibFunc_siprintf);
-    TLI.setUnavailable(LibFunc_fiprintf);
-  }
-
-  // __small_printf and friends are only available on Emscripten.
-  if (T.getOS() != Triple::Emscripten) {
-    TLI.setUnavailable(LibFunc_small_printf);
-    TLI.setUnavailable(LibFunc_small_sprintf);
-    TLI.setUnavailable(LibFunc_small_fprintf);
-  }
+  // iprintf and __small_printf and friends are only available on XCore, TCE
+  // and Emscripten.
+  TLI.setUnavailable(LibFunc_iprintf);
+  TLI.setUnavailable(LibFunc_siprintf);
+  TLI.setUnavailable(LibFunc_fiprintf);
+  TLI.setUnavailable(LibFunc_small_printf);
+  TLI.setUnavailable(LibFunc_small_sprintf);
+  TLI.setUnavailable(LibFunc_small_fprintf);
 
   if (T.isOSWindows() && !T.isOSCygMing()) {
     // XXX: The earliest documentation available at the moment is for VS2015/VC19:
@@ -254,9 +234,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     }
 
     // Latest targets support C89 math functions, in part.
-    bool isARM = (T.getArch() == Triple::aarch64 ||
-                  T.getArch() == Triple::arm);
-    bool hasPartialFloat = (isARM ||
+    bool hasPartialFloat = (T.getArch() == Triple::aarch64 ||
                             T.getArch() == Triple::x86_64);
 
     // Win32 does not support float C89 math functions, in general.
@@ -285,7 +263,7 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
       TLI.setUnavailable(LibFunc_tanf);
       TLI.setUnavailable(LibFunc_tanhf);
     }
-    if (!isARM)
+    if (T.getArch() != Triple::aarch64)
       TLI.setUnavailable(LibFunc_fabsf);
     TLI.setUnavailable(LibFunc_frexpf);
     TLI.setUnavailable(LibFunc_ldexpf);
@@ -863,45 +841,12 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
     TLI.setUnavailable(LibFunc_roundevenl);
   }
 
-  // As currently implemented in clang, NVPTX code has no standard library to
-  // speak of.  Headers provide a standard-ish library implementation, but many
-  // of the signatures are wrong -- for example, many libm functions are not
-  // extern "C".
-  //
-  // libdevice, an IR library provided by nvidia, is linked in by the front-end,
-  // but only used functions are provided to llvm.  Moreover, most of the
-  // functions in libdevice don't map precisely to standard library functions.
-  //
-  // FIXME: Having no standard library prevents e.g. many fastmath
-  // optimizations, so this situation should be fixed.
-  if (T.isNVPTX()) {
-    TLI.disableAllFunctions();
-    TLI.setAvailable(LibFunc_nvvm_reflect);
-    TLI.setAvailable(llvm::LibFunc_malloc);
-    TLI.setAvailable(llvm::LibFunc_free);
-
-    // TODO: We could enable the following two according to [0] but we haven't
-    //       done an evaluation wrt. the performance implications.
-    // [0]
-    // https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#dynamic-global-memory-allocation-and-operations
-    //
-    //    TLI.setAvailable(llvm::LibFunc_memcpy);
-    //    TLI.setAvailable(llvm::LibFunc_memset);
-
-  } else {
-    TLI.setUnavailable(LibFunc_nvvm_reflect);
-  }
-
-  // These vec_malloc/free routines are only available on AIX.
-  if (!T.isOSAIX()) {
-    TLI.setUnavailable(LibFunc_vec_calloc);
-    TLI.setUnavailable(LibFunc_vec_malloc);
-    TLI.setUnavailable(LibFunc_vec_realloc);
-    TLI.setUnavailable(LibFunc_vec_free);
-  }
-
-  if (T.isOSAIX())
-    TLI.setUnavailable(LibFunc_memrchr);
+  // nvvm_reflect is NVPTX-only; vec_malloc and friends are AIX-only.
+  TLI.setUnavailable(LibFunc_nvvm_reflect);
+  TLI.setUnavailable(LibFunc_vec_calloc);
+  TLI.setUnavailable(LibFunc_vec_malloc);
+  TLI.setUnavailable(LibFunc_vec_realloc);
+  TLI.setUnavailable(LibFunc_vec_free);
 
   TLI.addVectorizableFunctionsFromVecLib(VecLib, T);
 }
@@ -1345,14 +1290,6 @@ static constexpr VecDesc VecFuncs_SLEEFGNUABI_VFScalable[] = {
 #undef TLI_DEFINE_SLEEFGNUABI_SCALABLE_VECFUNCS
 };
 
-static constexpr VecDesc VecFuncs_SLEEFGNUABI_VFScalableRISCV[] = {
-#define TLI_DEFINE_SLEEFGNUABI_SCALABLE_VECFUNCS_RISCV
-#define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX)                   \
-  {SCAL, VEC, VF, MASK, VABI_PREFIX, /* CC = */ std::nullopt},
-#include "llvm/Analysis/VecFuncs.def"
-#undef TLI_DEFINE_SLEEFGNUABI_SCALABLE_VECFUNCS_RISCV
-};
-
 static constexpr VecDesc VecFuncs_ArmPL[] = {
 #define TLI_DEFINE_ARMPL_VECFUNCS
 #define TLI_DEFINE_VECFUNC(SCAL, VEC, VF, MASK, VABI_PREFIX, CC)               \
@@ -1412,9 +1349,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VF2);
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VF4);
       addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VFScalable);
-      break;
-    case llvm::Triple::riscv64:
-      addVectorizableFunctions(VecFuncs_SLEEFGNUABI_VFScalableRISCV);
       break;
     }
     break;

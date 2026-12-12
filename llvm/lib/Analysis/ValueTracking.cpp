@@ -57,7 +57,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/IntrinsicsX86.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
@@ -68,7 +67,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
@@ -86,8 +84,7 @@ using namespace llvm::PatternMatch;
 
 // Controls the number of uses of the value searched for possible
 // dominating comparisons.
-static cl::opt<unsigned> DomConditionsMaxUses("dom-conditions-max-uses",
-                                              cl::Hidden, cl::init(20));
+static constexpr unsigned DomConditionsMaxUses = 20;
 
 /// Maximum number of instructions to check between assume and context
 /// instruction.
@@ -2345,17 +2342,6 @@ static void computeKnownBitsFromOperator(const Operator *I,
       case Intrinsic::x86_avx2_phsub_sw: {
         Known = computeKnownBitsForHorizontalOperation(
             I, DemandedElts, Q, Depth, KnownBits::ssub_sat);
-        break;
-      }
-      case Intrinsic::amdgcn_mbcnt_hi:
-      case Intrinsic::amdgcn_mbcnt_lo: {
-        // Wave64 mbcnt_lo returns at most 32 + src1. Otherwise these return at
-        // most 31 + src1.
-        KnownBits MbcntKnown(BitWidth);
-        MbcntKnown.Zero.setBitsFrom(
-            II->getIntrinsicID() == Intrinsic::amdgcn_mbcnt_lo ? 6 : 5);
-        computeKnownBits(I->getOperand(1), Known2, Q, Depth + 1);
-        Known = Known.unionWith(KnownBits::add(MbcntKnown, Known2));
         break;
       }
       case Intrinsic::vscale: {
@@ -5250,8 +5236,7 @@ static bool isAbsoluteValueULEOne(const Value *V) {
                       m_Intrinsic<Intrinsic::floor>(m_Deferred(SubFloorX)))))
     return true;
 
-  return match(V, m_Intrinsic<Intrinsic::amdgcn_trig_preop>(m_Value())) ||
-         match(V, m_Intrinsic<Intrinsic::amdgcn_fract>(m_Value()));
+  return false;
 }
 
 void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
@@ -5729,18 +5714,12 @@ void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
     }
     case Intrinsic::exp:
     case Intrinsic::exp2:
-    case Intrinsic::exp10:
-    case Intrinsic::amdgcn_exp2: {
+    case Intrinsic::exp10: {
       KnownFPClass KnownSrc;
       computeKnownFPClass(II->getArgOperand(0), DemandedElts, InterestedClasses,
                           KnownSrc, Q, Depth + 1);
 
       Known = KnownFPClass::exp(KnownSrc);
-
-      Type *EltTy = II->getType()->getScalarType();
-      if (IID == Intrinsic::amdgcn_exp2 && EltTy->isFloatTy())
-        Known.knownNot(fcSubnormal);
-
       break;
     }
     case Intrinsic::fptrunc_round: {
@@ -5753,8 +5732,7 @@ void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
     case Intrinsic::log2:
     case Intrinsic::experimental_constrained_log:
     case Intrinsic::experimental_constrained_log10:
-    case Intrinsic::experimental_constrained_log2:
-    case Intrinsic::amdgcn_log: {
+    case Intrinsic::experimental_constrained_log2: {
       FPClassTest InterestedSrcs = fcNone;
 
       // log(negative) produces NaN.
@@ -5903,95 +5881,6 @@ void computeKnownFPClass(const Value *V, const APInt &DemandedElts,
       // TODO: Copy inf handling from instructions
       break;
 
-    case Intrinsic::amdgcn_fract: {
-      Known.knownNot(fcInf);
-
-      if (InterestedClasses & fcNan) {
-        KnownFPClass KnownSrc;
-        computeKnownFPClass(II->getArgOperand(0), DemandedElts,
-                            InterestedClasses, KnownSrc, Q, Depth + 1);
-
-        if (KnownSrc.isKnownNeverInfOrNaN())
-          Known.knownNot(fcNan);
-        else if (KnownSrc.isKnownNever(fcSNan))
-          Known.knownNot(fcSNan);
-      }
-
-      break;
-    }
-    case Intrinsic::amdgcn_rcp: {
-      KnownFPClass KnownSrc;
-      computeKnownFPClass(II->getArgOperand(0), DemandedElts, InterestedClasses,
-                          KnownSrc, Q, Depth + 1);
-
-      Known.propagateNonNaN(KnownSrc);
-
-      Type *EltTy = II->getType()->getScalarType();
-
-      // f32 denormal always flushed.
-      if (EltTy->isFloatTy()) {
-        Known.knownNot(fcSubnormal);
-        KnownSrc.knownNot(fcSubnormal);
-      }
-
-      if (KnownSrc.isKnownNever(fcNegative))
-        Known.knownNot(fcNegative);
-      if (KnownSrc.isKnownNever(fcPositive))
-        Known.knownNot(fcPositive);
-
-      if (const Function *F = II->getFunction()) {
-        DenormalMode Mode = F->getDenormalMode(EltTy->getFltSemantics());
-        if (KnownSrc.isKnownNeverLogicalPosZero(Mode))
-          Known.knownNot(fcPosInf);
-        if (KnownSrc.isKnownNeverLogicalNegZero(Mode))
-          Known.knownNot(fcNegInf);
-      }
-
-      break;
-    }
-    case Intrinsic::amdgcn_rsq: {
-      KnownFPClass KnownSrc;
-      // The only negative value that can be returned is -inf for -0 inputs.
-      Known.knownNot(fcNegZero | fcNegSubnormal | fcNegNormal);
-
-      computeKnownFPClass(II->getArgOperand(0), DemandedElts, InterestedClasses,
-                          KnownSrc, Q, Depth + 1);
-
-      // Negative -> nan
-      if (KnownSrc.isKnownNeverNaN() && KnownSrc.cannotBeOrderedLessThanZero())
-        Known.knownNot(fcNan);
-      else if (KnownSrc.isKnownNever(fcSNan))
-        Known.knownNot(fcSNan);
-
-      // +inf -> +0
-      if (KnownSrc.isKnownNeverPosInfinity())
-        Known.knownNot(fcPosZero);
-
-      Type *EltTy = II->getType()->getScalarType();
-
-      // f32 denormal always flushed.
-      if (EltTy->isFloatTy())
-        Known.knownNot(fcPosSubnormal);
-
-      if (const Function *F = II->getFunction()) {
-        DenormalMode Mode = F->getDenormalMode(EltTy->getFltSemantics());
-
-        // -0 -> -inf
-        if (KnownSrc.isKnownNeverLogicalNegZero(Mode))
-          Known.knownNot(fcNegInf);
-
-        // +0 -> +inf
-        if (KnownSrc.isKnownNeverLogicalPosZero(Mode))
-          Known.knownNot(fcPosInf);
-      }
-
-      break;
-    }
-    case Intrinsic::amdgcn_trig_preop: {
-      // Always returns a value [0, 1)
-      Known.knownNot(fcNan | fcInf | fcNegative);
-      break;
-    }
     case Intrinsic::convert_from_arbitrary_fp: {
       auto *MD = cast<MetadataAsValue>(II->getArgOperand(1))->getMetadata();
       StringRef FormatStr = cast<MDString>(MD)->getString();
@@ -7366,16 +7255,6 @@ bool llvm::isIntrinsicReturningPointerAliasingArgumentWithoutCapturing(
   case Intrinsic::launder_invariant_group:
   case Intrinsic::aarch64_irg:
   case Intrinsic::aarch64_tagp:
-  // The amdgcn_make_buffer_rsrc function does not alter the address of the
-  // input pointer (and thus preserves the byte offset, which is the property
-  // the MustPreserveOffset flag selects). However, it will not necessarily
-  // map ptr addrspace(N) null to ptr addrspace(8) null, aka the "null
-  // descriptor", which has "all loads return 0, all stores are dropped"
-  // semantics. Given the context of this intrinsic list, no one should be
-  // relying on such a strict bit-exact null mapping (and, at time of
-  // writing, they are not), but we document this fact out of an abundance
-  // of caution.
-  case Intrinsic::amdgcn_make_buffer_rsrc:
     return !MustPreserveProvenance;
   case Intrinsic::ptrmask:
     return !MustPreserveOffset;

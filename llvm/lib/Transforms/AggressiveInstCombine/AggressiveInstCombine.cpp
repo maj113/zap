@@ -44,19 +44,11 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "aggressive-instcombine"
 
-static cl::opt<unsigned> MaxInstrsToScan(
-    "aggressive-instcombine-max-scan-instrs", cl::init(64), cl::Hidden,
-    cl::desc("Max number of instructions to scan for aggressive instcombine."));
+static constexpr unsigned MaxInstrsToScan = 64;
 
-static cl::opt<unsigned> StrNCmpInlineThreshold(
-    "strncmp-inline-threshold", cl::init(3), cl::Hidden,
-    cl::desc("The maximum length of a constant string for a builtin string cmp "
-             "call eligible for inlining. The default value is 3."));
+static constexpr unsigned StrNCmpInlineThreshold = 3;
 
-static cl::opt<unsigned>
-    MemChrInlineThreshold("memchr-inline-threshold", cl::init(3), cl::Hidden,
-                          cl::desc("The maximum length of a constant string to "
-                                   "inline a memchr call."));
+static constexpr unsigned MemChrInlineThreshold = 3;
 
 namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;

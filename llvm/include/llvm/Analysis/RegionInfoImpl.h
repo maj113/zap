@@ -491,13 +491,6 @@ void RegionBase<Tr>::print(raw_ostream &OS, bool print_tree, unsigned level,
     OS.indent(level * 2) << "} \n";
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <class Tr>
-void RegionBase<Tr>::dump() const {
-  print(dbgs(), true, getDepth(), RegionInfoBase<Tr>::printStyle);
-}
-#endif
-
 //===----------------------------------------------------------------------===//
 // RegionInfoBase implementation
 //
@@ -741,11 +734,6 @@ void RegionInfoBase<Tr>::print(raw_ostream &OS) const {
   TopLevelRegion->print(OS, true, 0, printStyle);
   OS << "End region tree\n";
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <class Tr>
-void RegionInfoBase<Tr>::dump() const { print(dbgs()); }
-#endif
 
 template <class Tr> void RegionInfoBase<Tr>::releaseMemory() {
   BBtoRegion.clear();

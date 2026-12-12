@@ -394,7 +394,6 @@ public:
   void addIntLoopAttribute(StringRef Name, unsigned Value,
                            ArrayRef<StringRef> RemovePrefixes = {}) const;
 
-  void dump() const;
   void dumpVerbose() const;
 
   /// Return the debug location of the start of this loop.

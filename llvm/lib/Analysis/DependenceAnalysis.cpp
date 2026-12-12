@@ -81,41 +81,7 @@ DependenceAnalysis::run(Function &F, FunctionAnalysisManager &FAM) {
 
 AnalysisKey DependenceAnalysis::Key;
 
-INITIALIZE_PASS_BEGIN(DependenceAnalysisWrapperPass, "da",
-                      "Dependence Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(DependenceAnalysisWrapperPass, "da", "Dependence Analysis",
-                    true, true)
 
-char DependenceAnalysisWrapperPass::ID = 0;
-
-DependenceAnalysisWrapperPass::DependenceAnalysisWrapperPass()
-    : FunctionPass(ID) {}
-
-FunctionPass *llvm::createDependenceAnalysisWrapperPass() {
-  return new DependenceAnalysisWrapperPass();
-}
-
-bool DependenceAnalysisWrapperPass::runOnFunction(Function &F) {
-  auto &AA = getAnalysis<AAResultsWrapperPass>().getAAResults();
-  auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-  auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-  info.reset(new DependenceInfo(&F, &AA, &SE, &LI));
-  return false;
-}
-
-DependenceInfo &DependenceAnalysisWrapperPass::getDI() const { return *info; }
-
-void DependenceAnalysisWrapperPass::releaseMemory() { info.reset(); }
-
-void DependenceAnalysisWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequiredTransitive<AAResultsWrapperPass>();
-  AU.addRequiredTransitive<ScalarEvolutionWrapperPass>();
-  AU.addRequiredTransitive<LoopInfoWrapperPass>();
-}
 
 namespace {
 
@@ -209,58 +175,6 @@ private:
 };
 
 } // anonymous namespace
-
-// Used to test the dependence analyzer.
-// Looks through the function, noting instructions that may access memory.
-// Calls depends() on every possible pair and prints out the result.
-// Ignores all other instructions.
-static void dumpExampleDependence(raw_ostream &OS, DependenceInfo *DA,
-                                  ScalarEvolution &SE, LoopInfo &LI,
-                                  bool NormalizeResults) {
-  auto *F = DA->getFunction();
-
-  for (inst_iterator SrcI = inst_begin(F), SrcE = inst_end(F); SrcI != SrcE;
-       ++SrcI) {
-    if (SrcI->mayReadOrWriteMemory()) {
-      for (inst_iterator DstI = SrcI, DstE = inst_end(F); DstI != DstE;
-           ++DstI) {
-        if (DstI->mayReadOrWriteMemory()) {
-          OS << "Src:" << *SrcI << " --> Dst:" << *DstI << "\n";
-          OS << "  da analyze - ";
-          if (auto D = DA->depends(&*SrcI, &*DstI,
-                                   /*UnderRuntimeAssumptions=*/true)) {
-
-#ifndef NDEBUG
-            // Verify that the distance being zero is equivalent to the
-            // direction being EQ.
-            for (unsigned Level = 1; Level <= D->getLevels(); Level++) {
-              const SCEV *Distance = D->getDistance(Level);
-              bool IsDistanceZero = Distance && Distance->isZero();
-              bool IsDirectionEQ =
-                  D->getDirection(Level) == Dependence::DVEntry::EQ;
-              assert(IsDistanceZero == IsDirectionEQ &&
-                     "Inconsistent distance and direction.");
-            }
-#endif
-
-            // Normalize negative direction vectors if required by clients.
-            if (NormalizeResults && D->normalize(&SE))
-              OS << "normalized - ";
-            D->dump(OS);
-          } else
-            OS << "none!\n";
-        }
-      }
-    }
-  }
-}
-
-void DependenceAnalysisWrapperPass::print(raw_ostream &OS,
-                                          const Module *) const {
-  dumpExampleDependence(
-      OS, info.get(), getAnalysis<ScalarEvolutionWrapperPass>().getSE(),
-      getAnalysis<LoopInfoWrapperPass>().getLoopInfo(), false);
-}
 
 //===----------------------------------------------------------------------===//
 // Dependence methods

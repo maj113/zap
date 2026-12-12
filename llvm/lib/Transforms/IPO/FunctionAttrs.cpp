@@ -51,7 +51,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownFPClass.h"
@@ -178,13 +177,6 @@ checkFunctionMemoryAccess(Function &F, bool ThisBody, AAResults &AAR,
 
       // If the call doesn't access memory, we're done.
       if (CallME.doesNotAccessMemory())
-        continue;
-
-      // A pseudo probe call shouldn't change any function attribute since it
-      // doesn't translate to a real instruction. It comes with a memory access
-      // tag to prevent itself being removed by optimizations and not block
-      // other instructions being optimized.
-      if (isa<PseudoProbeInst>(I))
         continue;
 
       AddNonArgMemoryEffects(CallME);

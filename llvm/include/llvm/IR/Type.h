@@ -124,7 +124,6 @@ public:
   LLVM_ABI void print(raw_ostream &O, bool IsForDebug = false,
                       bool NoDetails = false) const;
 
-  LLVM_ABI void dump() const;
 
   /// Return the LLVMContext in which this type was uniqued.
   LLVMContext &getContext() const { return Context; }

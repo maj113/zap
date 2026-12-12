@@ -40,18 +40,10 @@ ValueSymbolTable::~ValueSymbolTable() {
 ValueName *ValueSymbolTable::makeUniqueName(Value *V,
                                             SmallString<256> &UniqueName) {
   unsigned BaseSize = UniqueName.size();
-  bool AppenDot = false;
-  if (auto *GV = dyn_cast<GlobalValue>(V)) {
-    // A dot is appended to mark it as clone during ABI demangling so that
-    // for example "_Z1fv" and "_Z1fv.1" both demangle to "f()", the second
-    // one being a clone.
-    // On NVPTX we cannot use a dot because PTX only allows [A-Za-z0-9_$] for
-    // identifiers. This breaks ABI demangling but at least ptxas accepts and
-    // compiles the program.
-    const Module *M = GV->getParent();
-    if (!(M && M->getTargetTriple().isNVPTX()))
-      AppenDot = true;
-  }
+  // A dot is appended to global values to mark them as clones during ABI
+  // demangling so that for example "_Z1fv" and "_Z1fv.1" both demangle to
+  // "f()", the second one being a clone.
+  bool AppenDot = isa<GlobalValue>(V);
 
   while (true) {
     // Trim any suffix off and append the next number.
@@ -117,15 +109,3 @@ ValueName *ValueSymbolTable::createValueName(StringRef Name, Value *V) {
   return makeUniqueName(V, UniqueName);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-// dump - print out the symbol table
-//
-LLVM_DUMP_METHOD void ValueSymbolTable::dump() const {
-  // dbgs() << "ValueSymbolTable:\n";
-  for (const auto &I : *this) {
-    // dbgs() << "  '" << I->getKeyData() << "' = ";
-    I.getValue()->dump();
-    // dbgs() << "\n";
-  }
-}
-#endif

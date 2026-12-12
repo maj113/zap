@@ -19,7 +19,6 @@
 #include "llvm/IR/LegacyPassManagers.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/PassInfo.h"
 #include "llvm/Support/Chrono.h"
 #include "llvm/Support/CommandLine.h"
@@ -41,28 +40,6 @@ using namespace llvm;
 // debugging on, a command line option (--debug-pass) is enabled that causes the
 // pass name to be printed before it executes.
 //
-
-namespace {
-// Different debug levels that can be enabled...
-enum PassDebugLevel {
-  Disabled, Arguments, Structure, Executions, Details
-};
-} // namespace
-
-static cl::opt<enum PassDebugLevel> PassDebugging(
-    "debug-pass", cl::Hidden,
-    cl::desc("Print legacy PassManager debugging information"),
-    cl::values(clEnumVal(Disabled, "disable debug output"),
-               clEnumVal(Arguments, "print pass arguments to pass to 'opt'"),
-               clEnumVal(Structure, "print pass structure before run()"),
-               clEnumVal(Executions, "print pass name before it is executed"),
-               clEnumVal(Details, "print pass details when it is executed")));
-
-/// isPassDebuggingExecutionsOrMore - Return true if -debug-pass=Executions
-/// or higher is specified.
-bool PMDataManager::isPassDebuggingExecutionsOrMore() const {
-  return PassDebugging >= Executions;
-}
 
 unsigned PMDataManager::initSizeRemarkInfo(
     Module &M, StringMap<std::pair<unsigned, unsigned>> &FunctionToInstrCount) {
@@ -235,8 +212,6 @@ void PassManagerPrettyStackEntry::print(raw_ostream &OS) const {
 
 namespace llvm {
 namespace legacy {
-bool debugPassSpecified() { return PassDebugging != Disabled; }
-
 //===----------------------------------------------------------------------===//
 // FunctionPassManagerImpl
 //
@@ -256,12 +231,6 @@ public:
   /// \copydoc FunctionPassManager::add()
   void add(Pass *P) {
     schedulePass(P);
-  }
-
-  /// createPrinterPass - Get a function printer pass.
-  Pass *createPrinterPass(raw_ostream &O,
-                          const std::string &Banner) const override {
-    return createPrintFunctionPass(O, Banner);
   }
 
   // Prepare for running an on the fly pass, freeing memory if needed
@@ -298,10 +267,6 @@ public:
     return FP;
   }
 
-  void dumpPassStructure(unsigned Offset) override {
-    for (unsigned I = 0; I < getNumContainedManagers(); ++I)
-      getContainedManager(I)->dumpPassStructure(Offset);
-  }
 };
 
 void FunctionPassManagerImpl::anchor() {}
@@ -313,9 +278,6 @@ char FunctionPassManagerImpl::ID = 0;
 //
 bool FunctionPassManagerImpl::doInitialization(Module &M) {
   bool Changed = false;
-
-  dumpArguments();
-  dumpPasses();
 
   for (ImmutablePass *ImPass : getImmutablePasses())
     Changed |= ImPass->doInitialization(M);
@@ -390,12 +352,6 @@ public:
     }
   }
 
-  /// createPrinterPass - Get a module printer pass.
-  Pass *createPrinterPass(raw_ostream &O,
-                          const std::string &Banner) const override {
-    return createPrintModulePass(O, Banner);
-  }
-
   /// run - Execute all of the passes scheduled for execution.  Keep track of
   /// whether any of the passes modifies the module, and if so, return true.
   bool runOnModule(Module &M);
@@ -423,20 +379,6 @@ public:
 
   PMDataManager *getAsPMDataManager() override { return this; }
   Pass *getAsPass() override { return this; }
-
-  // Print passes managed by this manager
-  void dumpPassStructure(unsigned Offset) override {
-    dbgs().indent(Offset*2) << "ModulePass Manager\n";
-    for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-      ModulePass *MP = getContainedPass(Index);
-      MP->dumpPassStructure(Offset + 1);
-      MapVector<Pass *, legacy::FunctionPassManagerImpl *>::const_iterator I =
-          OnTheFlyManagers.find(MP);
-      if (I != OnTheFlyManagers.end())
-        I->second->dumpPassStructure(Offset + 2);
-      dumpLastUses(MP, Offset+1);
-    }
-  }
 
   ModulePass *getContainedPass(unsigned N) {
     assert(N < PassVector.size() && "Pass number out of range!");
@@ -478,12 +420,6 @@ public:
     schedulePass(P);
   }
 
-  /// createPrinterPass - Get a module printer pass.
-  Pass *createPrinterPass(raw_ostream &O,
-                          const std::string &Banner) const override {
-    return createPrintModulePass(O, Banner);
-  }
-
   /// run - Execute all of the passes scheduled for execution.  Keep track of
   /// whether any of the passes modifies the module, and if so, return true.
   bool run(Module &M);
@@ -521,9 +457,6 @@ char PassManagerImpl::ID = 0;
 /// whether any of the passes modifies the module, and if so, return true.
 bool PassManagerImpl::run(Module &M) {
   bool Changed = false;
-
-  dumpArguments();
-  dumpPasses();
 
   for (ImmutablePass *ImPass : getImmutablePasses())
     Changed |= ImPass->doInitialization(M);
@@ -737,24 +670,8 @@ void PMTopLevelManager::schedulePass(Pass *P) {
     return;
   }
 
-  if (PI && !PI->isAnalysis() && shouldPrintBeforePass(PI->getPassArgument())) {
-    Pass *PP =
-        P->createPrinterPass(dbgs(), ("*** IR Dump Before " + P->getPassName() +
-                                      " (" + PI->getPassArgument() + ") ***")
-                                         .str());
-    PP->assignPassManager(activeStack, getTopLevelPassManagerType());
-  }
-
   // Add the requested pass to the best available pass manager.
   P->assignPassManager(activeStack, getTopLevelPassManagerType());
-
-  if (PI && !PI->isAnalysis() && shouldPrintAfterPass(PI->getPassArgument())) {
-    Pass *PP =
-        P->createPrinterPass(dbgs(), ("*** IR Dump After " + P->getPassName() +
-                                      " (" + PI->getPassArgument() + ") ***")
-                                         .str());
-    PP->assignPassManager(activeStack, getTopLevelPassManagerType());
-  }
 }
 
 /// Find the pass that implements Analysis AID. Search immutable
@@ -799,40 +716,6 @@ void PMTopLevelManager::addImmutablePass(ImmutablePass *P) {
   // doing lookups.
   AnalysisID AID = P->getPassID();
   ImmutablePassMap[AID] = P;
-}
-
-// Print passes managed by this top level manager.
-void PMTopLevelManager::dumpPasses() const {
-
-  if (PassDebugging < Structure)
-    return;
-
-  // Print out the immutable passes
-  for (ImmutablePass *Pass : ImmutablePasses)
-    Pass->dumpPassStructure(0);
-
-  // Every class that derives from PMDataManager also derives from Pass
-  // (sometimes indirectly), but there's no inheritance relationship
-  // between PMDataManager and Pass, so we have to getAsPass to get
-  // from a PMDataManager* to a Pass*.
-  for (PMDataManager *Manager : PassManagers)
-    Manager->getAsPass()->dumpPassStructure(1);
-}
-
-void PMTopLevelManager::dumpArguments() const {
-
-  if (PassDebugging < Arguments)
-    return;
-
-  dbgs() << "Pass Arguments: ";
-  for (ImmutablePass *P : ImmutablePasses)
-    if (const PassInfo *PI = findAnalysisPassInfo(P->getPassID())) {
-      assert(PI && "Expected all immutable passes to be initialized");
-      dbgs() << " -" << PI->getPassArgument();
-    }
-  for (PMDataManager *PM : PassManagers)
-    PM->dumpPassArguments();
-  dbgs() << "\n";
 }
 
 void PMTopLevelManager::initializeAllAnalysisInfo() {
@@ -926,19 +809,13 @@ void PMDataManager::removeNotPreservedAnalysis(Pass *P) {
           is_contained(PreservedSet, Entry.first))
         return false;
       // Remove this analysis
-      if (PassDebugging >= Details) {
-        Pass *S = Entry.second;
-        dbgs() << " -- '" << P->getPassName() << "' is not preserving '";
-        dbgs() << S->getPassName() << "'\n";
-      }
       return true;
     });
   }
 }
 
 /// Remove analysis passes that are not used any longer
-void PMDataManager::removeDeadPasses(Pass *P, StringRef Msg,
-                                     enum PassDebuggingString DBG_STR) {
+void PMDataManager::removeDeadPasses(Pass *P) {
 
   SmallVector<Pass *, 12> DeadPasses;
 
@@ -948,20 +825,11 @@ void PMDataManager::removeDeadPasses(Pass *P, StringRef Msg,
 
   TPM->collectLastUses(DeadPasses, P);
 
-  if (PassDebugging >= Details && !DeadPasses.empty()) {
-    dbgs() << " -*- '" <<  P->getPassName();
-    dbgs() << "' is the last user of following pass instances.";
-    dbgs() << " Free these instances\n";
-  }
-
   for (Pass *P : DeadPasses)
-    freePass(P, Msg, DBG_STR);
+    freePass(P);
 }
 
-void PMDataManager::freePass(Pass *P, StringRef Msg,
-                             enum PassDebuggingString DBG_STR) {
-  dumpPassInfo(P, FREEING_MSG, DBG_STR, Msg);
-
+void PMDataManager::freePass(Pass *P) {
   {
     // If the pass crashes releasing memory, remember this.
     PassManagerPrettyStackEntry X(P);
@@ -1104,129 +972,11 @@ Pass *PMDataManager::findAnalysisPass(AnalysisID AID, bool SearchParent) {
   return nullptr;
 }
 
-// Print list of passes that are last used by P.
-void PMDataManager::dumpLastUses(Pass *P, unsigned Offset) const{
-  if (PassDebugging < Details)
-    return;
-
-  SmallVector<Pass *, 12> LUses;
-
-  // If this is a on the fly manager then it does not have TPM.
-  if (!TPM)
-    return;
-
-  TPM->collectLastUses(LUses, P);
-
-  for (Pass *P : LUses) {
-    dbgs() << "--" << std::string(Offset*2, ' ');
-    P->dumpPassStructure(0);
-  }
-}
-
-void PMDataManager::dumpPassArguments() const {
-  for (Pass *P : PassVector) {
-    if (PMDataManager *PMD = P->getAsPMDataManager())
-      PMD->dumpPassArguments();
-    else if (const PassInfo *PI = TPM->findAnalysisPassInfo(P->getPassID()))
-      dbgs() << " -" << PI->getPassArgument();
-  }
-}
-
-void PMDataManager::dumpPassInfo(Pass *P, enum PassDebuggingString S1,
-                                 enum PassDebuggingString S2,
-                                 StringRef Msg) {
-  if (PassDebugging < Executions)
-    return;
-  dbgs() << "[" << std::chrono::system_clock::now() << "] " << (void *)this
-         << std::string(getDepth() * 2 + 1, ' ');
-  switch (S1) {
-  case EXECUTION_MSG:
-    dbgs() << "Executing Pass '" << P->getPassName();
-    break;
-  case MODIFICATION_MSG:
-    dbgs() << "Made Modification '" << P->getPassName();
-    break;
-  case FREEING_MSG:
-    dbgs() << " Freeing Pass '" << P->getPassName();
-    break;
-  default:
-    break;
-  }
-  switch (S2) {
-  case ON_FUNCTION_MSG:
-    dbgs() << "' on Function '" << Msg << "'...\n";
-    break;
-  case ON_MODULE_MSG:
-    dbgs() << "' on Module '"  << Msg << "'...\n";
-    break;
-  case ON_LOOP_MSG:
-    dbgs() << "' on Loop '" << Msg << "'...\n";
-    break;
-  case ON_CG_MSG:
-    dbgs() << "' on Call Graph Nodes '" << Msg << "'...\n";
-    break;
-  default:
-    break;
-  }
-}
-
-void PMDataManager::dumpRequiredSet(const Pass *P) const {
-  if (PassDebugging < Details)
-    return;
-
-  AnalysisUsage analysisUsage;
-  P->getAnalysisUsage(analysisUsage);
-  dumpAnalysisUsage("Required", P, analysisUsage.getRequiredSet());
-}
-
-void PMDataManager::dumpPreservedSet(const Pass *P) const {
-  if (PassDebugging < Details)
-    return;
-
-  AnalysisUsage analysisUsage;
-  P->getAnalysisUsage(analysisUsage);
-  dumpAnalysisUsage("Preserved", P, analysisUsage.getPreservedSet());
-}
-
-void PMDataManager::dumpUsedSet(const Pass *P) const {
-  if (PassDebugging < Details)
-    return;
-
-  AnalysisUsage analysisUsage;
-  P->getAnalysisUsage(analysisUsage);
-  dumpAnalysisUsage("Used", P, analysisUsage.getUsedSet());
-}
-
-void PMDataManager::dumpAnalysisUsage(StringRef Msg, const Pass *P,
-                                   const AnalysisUsage::VectorType &Set) const {
-  assert(PassDebugging >= Details);
-  if (Set.empty())
-    return;
-  dbgs() << (const void*)P << std::string(getDepth()*2+3, ' ') << Msg << " Analyses:";
-  for (unsigned i = 0; i != Set.size(); ++i) {
-    if (i) dbgs() << ',';
-    const PassInfo *PInf = TPM->findAnalysisPassInfo(Set[i]);
-    if (!PInf) {
-      // Some preserved passes, such as AliasAnalysis, may not be initialized by
-      // all drivers.
-      dbgs() << " Uninitialized Pass";
-      continue;
-    }
-    dbgs() << ' ' << PInf->getPassName();
-  }
-  dbgs() << '\n';
-}
-
 /// Add RequiredPass into list of lower level passes required by pass P.
 /// RequiredPass is run on the fly by Pass Manager when P requests it
 /// through getAnalysis interface.
 /// This should be handled by specific pass manager.
 void PMDataManager::addLowerLevelRequiredPass(Pass *P, Pass *RequiredPass) {
-  if (TPM) {
-    TPM->dumpArguments();
-    TPM->dumpPasses();
-  }
-
   // Module Level pass may required Function Level analysis info
   // (e.g. dominator info). Pass manager uses on the fly function pass manager
   // to provide this on demand. In that case, in Pass manager terminology,
@@ -1331,15 +1081,6 @@ void FPPassManager::cleanup() {
 // FPPassManager implementation
 
 char FPPassManager::ID = 0;
-/// Print passes managed by this manager
-void FPPassManager::dumpPassStructure(unsigned Offset) {
-  dbgs().indent(Offset*2) << "FunctionPass Manager\n";
-  for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-    FunctionPass *FP = getContainedPass(Index);
-    FP->dumpPassStructure(Offset + 1);
-    dumpLastUses(FP, Offset+1);
-  }
-}
 
 /// Execute all of the passes scheduled for execution by invoking
 /// runOnFunction method.  Keep track of whether any of the passes modifies
@@ -1365,7 +1106,6 @@ bool FPPassManager::runOnFunction(Function &F) {
   // Store name outside of loop to avoid redundant calls.
   const StringRef Name = F.getName();
   llvm::TimeTraceScope FunctionScope("OptFunction", Name);
-  SmallString<0> BeforeStr, AfterStr;
   for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
     FunctionPass *FP = getContainedPass(Index);
     bool LocalChanged = false;
@@ -1375,35 +1115,7 @@ bool FPPassManager::runOnFunction(Function &F) {
     llvm::TimeTraceScope PassScope(
         "RunPass", [FP]() { return std::string(FP->getPassName()); });
 
-    dumpPassInfo(FP, EXECUTION_MSG, ON_FUNCTION_MSG, Name);
-    dumpRequiredSet(FP);
-
     initializeAnalysisImpl(FP);
-
-    // For --print-changed, capture the IR before the pass. Skip analyses (like
-    // the new pass manager) and passes with no registry info (pass managers and
-    // unregistered infrastructure passes).
-    StringRef PassID;
-    bool ReportChanged = PrintChanged != ChangePrinter::None;
-    bool IsInteresting = false, ShouldCaptureChanged = false;
-    bool ShouldPrintChanged = false;
-    if (ReportChanged) {
-      const PassInfo *PI = Pass::lookupPassInfo(FP->getPassID());
-      if (PI && !PI->isAnalysis()) {
-        PassID = PI->getPassArgument();
-        IsInteresting = isPassInPrintList(PassID);
-        ShouldCaptureChanged = IsInteresting;
-      } else {
-        ReportChanged = false;
-      }
-    }
-    if (ShouldCaptureChanged) {
-      BeforeStr.clear();
-      AfterStr.clear();
-      raw_svector_ostream OS(BeforeStr);
-      // printIRUnit returns false if there is nothing to report.
-      ShouldPrintChanged = FP->printIRUnit(OS, F);
-    }
 
     {
       PassManagerPrettyStackEntry X(FP, F);
@@ -1437,25 +1149,14 @@ bool FPPassManager::runOnFunction(Function &F) {
       }
     }
 
-    if (ShouldCaptureChanged) {
-      raw_svector_ostream OS(AfterStr);
-      ShouldPrintChanged |= FP->printIRUnit(OS, F);
-    }
-    if (ReportChanged)
-      reportChangedIR(BeforeStr, AfterStr, FP->getPassName(), PassID, Name,
-                      IsInteresting, ShouldPrintChanged);
 
     Changed |= LocalChanged;
-    if (LocalChanged)
-      dumpPassInfo(FP, MODIFICATION_MSG, ON_FUNCTION_MSG, Name);
-    dumpPreservedSet(FP);
-    dumpUsedSet(FP);
 
     verifyPreservedAnalysis(FP);
     if (LocalChanged)
       removeNotPreservedAnalysis(FP);
     recordAvailableAnalysis(FP);
-    removeDeadPasses(FP, Name, ON_FUNCTION_MSG);
+    removeDeadPasses(FP);
   }
 
   return Changed;
@@ -1517,52 +1218,11 @@ MPPassManager::runOnModule(Module &M) {
   if (EmitICRemark)
     InstrCount = initSizeRemarkInfo(M, FunctionToInstrCount);
 
-  SmallString<0> BeforeStr, AfterStr;
-  auto PrintIR = [&M](raw_ostream &OS) {
-    if (isSourceLocFilterEmpty()) {
-      M.print(OS, /*AAW=*/nullptr);
-      return true;
-    }
-
-    bool Printed = false;
-    for (const Function &F : M) {
-      if (!shouldPrintFunction(F))
-        continue;
-      F.print(OS);
-      Printed = true;
-    }
-    return Printed;
-  };
-
   for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
     ModulePass *MP = getContainedPass(Index);
     bool LocalChanged = false;
 
-    dumpPassInfo(MP, EXECUTION_MSG, ON_MODULE_MSG, M.getModuleIdentifier());
-    dumpRequiredSet(MP);
-
     initializeAnalysisImpl(MP);
-
-    // As in FPPassManager, but for module passes. A function-name filter by
-    // itself does not filter module passes.
-    StringRef PassID;
-    bool ReportChanged = PrintChanged != ChangePrinter::None;
-    bool IsInteresting = false, ShouldPrintChanged = false;
-    if (ReportChanged) {
-      const PassInfo *PI = Pass::lookupPassInfo(MP->getPassID());
-      if (PI && !PI->isAnalysis()) {
-        PassID = PI->getPassArgument();
-        IsInteresting = isPassInPrintList(PassID);
-      } else {
-        ReportChanged = false;
-      }
-    }
-    if (IsInteresting) {
-      BeforeStr.clear();
-      AfterStr.clear();
-      raw_svector_ostream OS(BeforeStr);
-      ShouldPrintChanged = PrintIR(OS);
-    }
 
     {
       PassManagerPrettyStackEntry X(MP, M);
@@ -1592,27 +1252,14 @@ MPPassManager::runOnModule(Module &M) {
       }
     }
 
-    if (IsInteresting) {
-      raw_svector_ostream OS(AfterStr);
-      ShouldPrintChanged |= PrintIR(OS);
-    }
-    if (ReportChanged)
-      reportChangedIR(BeforeStr, AfterStr, MP->getPassName(), PassID,
-                      M.getModuleIdentifier(), IsInteresting,
-                      ShouldPrintChanged);
 
     Changed |= LocalChanged;
-    if (LocalChanged)
-      dumpPassInfo(MP, MODIFICATION_MSG, ON_MODULE_MSG,
-                   M.getModuleIdentifier());
-    dumpPreservedSet(MP);
-    dumpUsedSet(MP);
 
     verifyPreservedAnalysis(MP);
     if (LocalChanged)
       removeNotPreservedAnalysis(MP);
     recordAvailableAnalysis(MP);
-    removeDeadPasses(MP, M.getModuleIdentifier(), ON_MODULE_MSG);
+    removeDeadPasses(MP);
   }
 
   // Finalize module passes
@@ -1748,15 +1395,6 @@ void PMStack::push(PMDataManager *PM) {
   }
 
   S.push_back(PM);
-}
-
-// Dump content of the pass manager stack.
-LLVM_DUMP_METHOD void PMStack::dump() const {
-  for (PMDataManager *Manager : S)
-    dbgs() << Manager->getAsPass()->getPassName() << ' ';
-
-  if (!S.empty())
-    dbgs() << '\n';
 }
 
 /// Find appropriate Module Pass Manager in the PM Stack and

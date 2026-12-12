@@ -93,17 +93,6 @@ class StringRef;
 class Value;
 class PMDataManager;
 
-// enums for debugging strings
-enum PassDebuggingString {
-  EXECUTION_MSG, // "Executing Pass '" + PassName
-  MODIFICATION_MSG, // "Made Modification '" + PassName
-  FREEING_MSG, // " Freeing Pass '" + PassName
-  ON_FUNCTION_MSG, // "' on Function '" + FunctionName + "'...\n"
-  ON_MODULE_MSG, // "' on Module '" + ModuleName + "'...\n"
-  ON_LOOP_MSG, // "' on Loop '" + Msg + "'...\n'"
-  ON_CG_MSG // "' on Call Graph Nodes '" + Msg + "'...\n'"
-};
-
 /// PassManagerPrettyStackEntry - This is used to print informative information
 /// about what pass is running when/if a stack trace is generated.
 class LLVM_ABI PassManagerPrettyStackEntry : public PrettyStackTraceEntry {
@@ -144,7 +133,6 @@ public:
   LLVM_ABI void push(PMDataManager *PM);
   bool empty() const { return S.empty(); }
 
-  LLVM_ABI void dump() const;
 
 private:
   std::vector<PMDataManager *> S;
@@ -210,10 +198,6 @@ public:
   inline void addIndirectPassManager(PMDataManager *Manager) {
     IndirectPassManagers.push_back(Manager);
   }
-
-  // Print passes managed by this top level manager.
-  void dumpPasses() const;
-  void dumpArguments() const;
 
   // Active Pass Managers
   PMStack activeStack;
@@ -310,12 +294,10 @@ public:
   void removeNotPreservedAnalysis(Pass *P);
 
   /// Remove dead passes used by P.
-  void removeDeadPasses(Pass *P, StringRef Msg,
-                        enum PassDebuggingString);
+  void removeDeadPasses(Pass *P);
 
   /// Remove P.
-  void freePass(Pass *P, StringRef Msg,
-                enum PassDebuggingString);
+  void freePass(Pass *P);
 
   /// Add pass P into the PassVector. Update
   /// AvailableAnalysis appropriately if ProcessAnalysis is true.
@@ -362,15 +344,6 @@ public:
 
   unsigned getDepth() const { return Depth; }
   void setDepth(unsigned newDepth) { Depth = newDepth; }
-
-  // Print routines used by debug-pass
-  void dumpLastUses(Pass *P, unsigned Offset) const;
-  void dumpPassArguments() const;
-  void dumpPassInfo(Pass *P, enum PassDebuggingString S1,
-                    enum PassDebuggingString S2, StringRef Msg);
-  void dumpRequiredSet(const Pass *P) const;
-  void dumpPreservedSet(const Pass *P) const;
-  void dumpUsedSet(const Pass *P) const;
 
   unsigned getNumContainedPasses() const {
     return (unsigned)PassVector.size();
@@ -425,14 +398,7 @@ protected:
   // then PMT_Last active pass managers.
   DenseMap<AnalysisID, Pass *> *InheritedAnalysis[PMT_Last];
 
-  /// isPassDebuggingExecutionsOrMore - Return true if -debug-pass=Executions
-  /// or higher is specified.
-  bool isPassDebuggingExecutionsOrMore() const;
-
 private:
-  void dumpAnalysisUsage(StringRef Msg, const Pass *P,
-                         const AnalysisUsage::VectorType &Set) const;
-
   // Set of available Analysis. This information is used while scheduling
   // pass. If a pass requires an analysis which is not available then
   // the required analysis pass is scheduled to run before the pass itself is
@@ -491,9 +457,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &Info) const override {
     Info.setPreservesAll();
   }
-
-  // Print passes managed by this manager
-  void dumpPassStructure(unsigned Offset) override;
 
   StringRef getPassName() const override { return "Function Pass Manager"; }
 

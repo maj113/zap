@@ -53,38 +53,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "deadargelim"
 
-namespace {
 
-/// The dead argument elimination pass.
-class DAE : public ModulePass {
-protected:
-  // DAH uses this to specify a different ID.
-  explicit DAE(char &ID) : ModulePass(ID) {}
-
-public:
-  static char ID; // Pass identification, replacement for typeid
-
-  DAE() : ModulePass(ID) {}
-
-  bool runOnModule(Module &M) override {
-    if (skipModule(M))
-      return false;
-    DeadArgumentEliminationPass DAEP;
-    ModuleAnalysisManager DummyMAM;
-    PreservedAnalyses PA = DAEP.run(M, DummyMAM);
-    return !PA.areAllPreserved();
-  }
-};
-
-} // end anonymous namespace
-
-char DAE::ID = 0;
-
-INITIALIZE_PASS(DAE, "deadargelim", "Dead Argument Elimination", false, false)
-
-/// This pass removes arguments from functions which are not used by the body of
-/// the function.
-ModulePass *llvm::createDeadArgEliminationPass() { return new DAE(); }
 
 /// If this is an function that takes a ... list, and if llvm.vastart is never
 /// called, the varargs list is dead for the function.

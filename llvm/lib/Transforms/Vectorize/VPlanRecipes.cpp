@@ -447,22 +447,6 @@ FastMathFlags VPIRFlags::getFastMathFlagsOrNone() const {
   return Res;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPSingleDefRecipe::dump() const { VPRecipeBase::dump(); }
-
-void VPRecipeBase::print(raw_ostream &O, const Twine &Indent,
-                         VPSlotTracker &SlotTracker) const {
-  printRecipe(O, Indent, SlotTracker);
-  if (auto DL = getDebugLoc()) {
-    O << ", !dbg ";
-    DL.print(O);
-  }
-
-  if (auto *Metadata = dyn_cast<VPIRMetadata>(this))
-    Metadata->print(O, SlotTracker);
-}
-#endif
-
 VPExpandSCEVRecipe::VPExpandSCEVRecipe(const SCEV *Expr, bool ExpandInIR)
     : VPSingleDefRecipe(VPRecipeBase::VPExpandSCEVSC, {}, Expr->getType()),
       Expr(Expr), ExpandInIR(ExpandInIR) {}
@@ -1856,181 +1840,6 @@ bool VPInstruction::usesFirstPartOnly(const VPValue *Op) const {
   llvm_unreachable("switch should return");
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPInstruction::dump() const {
-  VPSlotTracker SlotTracker(getParent()->getPlan());
-  printRecipe(dbgs(), "", SlotTracker);
-}
-
-void VPInstruction::printRecipe(raw_ostream &O, const Twine &Indent,
-                                VPSlotTracker &SlotTracker) const {
-  O << Indent << "EMIT" << (isSingleScalar() ? "-SCALAR" : "") << " ";
-
-  if (hasResult()) {
-    printAsOperand(O, SlotTracker);
-    O << " = ";
-  }
-
-  switch (getOpcode()) {
-  case VPInstruction::Not:
-    O << "not";
-    break;
-  case VPInstruction::ActiveLaneMask:
-    O << "active lane mask";
-    break;
-  case VPInstruction::WideActiveLaneMask:
-    O << "wide active lane mask";
-    break;
-  case VPInstruction::WideVectorLoad:
-    O << "wide vector load";
-    break;
-  case VPInstruction::WideVectorStore:
-    O << "wide vector store";
-    break;
-  case VPInstruction::ConcatVectors:
-    O << "concat-vectors";
-    break;
-  case VPInstruction::IncomingAliasMask:
-    O << "incoming-alias-mask";
-    break;
-  case VPInstruction::ExplicitVectorLength:
-    O << "EXPLICIT-VECTOR-LENGTH";
-    break;
-  case VPInstruction::FirstOrderRecurrenceSplice:
-    O << "first-order splice";
-    break;
-  case VPInstruction::BranchOnCond:
-    O << "branch-on-cond";
-    break;
-  case VPInstruction::BranchOnTwoConds:
-    O << "branch-on-two-conds";
-    break;
-  case VPInstruction::CanonicalIVIncrementForPart:
-    O << "VF * Part +";
-    break;
-  case VPInstruction::BranchOnCount:
-    O << "branch-on-count";
-    break;
-  case VPInstruction::Broadcast:
-    O << "broadcast";
-    break;
-  case VPInstruction::BuildVector:
-    O << "buildvector";
-    break;
-  case VPInstruction::ExitingIVValue:
-    O << "exiting-iv-value";
-    break;
-  case VPInstruction::MaskedCond:
-    O << "masked-cond";
-    break;
-  case VPInstruction::ExtractLane:
-    O << "extract-lane";
-    break;
-  case VPInstruction::ExtractLastLane:
-    O << "extract-last-lane";
-    break;
-  case VPInstruction::ExtractLastPart:
-    O << "extract-last-part";
-    break;
-  case VPInstruction::ExtractPenultimateElement:
-    O << "extract-penultimate-element";
-    break;
-  case VPInstruction::ExtractVectorForPart:
-    O << "extract-vector-for-part";
-    break;
-  case VPInstruction::ComputeReductionResult:
-    O << "compute-reduction-result";
-    break;
-  case VPInstruction::LogicalAnd:
-    O << "logical-and";
-    break;
-  case VPInstruction::LogicalOr:
-    O << "logical-or";
-    break;
-  case VPInstruction::PtrAdd:
-    O << "ptradd";
-    break;
-  case VPInstruction::WidePtrAdd:
-    O << "wide-ptradd";
-    break;
-  case VPInstruction::AnyOf:
-    O << "any-of";
-    break;
-  case VPInstruction::FirstActiveLane:
-    O << "first-active-lane";
-    break;
-  case VPInstruction::LastActiveLane:
-    O << "last-active-lane";
-    break;
-  case VPInstruction::ReductionStartVector:
-    O << "reduction-start-vector";
-    break;
-  case VPInstruction::ResumeForEpilogue:
-    O << "resume-for-epilogue";
-    break;
-  case VPInstruction::Reverse:
-    O << "reverse";
-    break;
-  case VPInstruction::Unpack:
-    O << "unpack";
-    break;
-  case VPInstruction::ExtractLastActive:
-    O << "extract-last-active";
-    break;
-  case VPInstruction::NumActiveLanes:
-    O << "num-active-lanes";
-    break;
-  case VPInstruction::WideIVStep:
-    O << "wide-iv-step";
-    break;
-  case VPInstruction::StepVector:
-    O << "step-vector " << *getScalarType();
-    break;
-  case VPInstruction::Intrinsic:
-  case Instruction::Call: {
-    O << "call";
-    printFlags(O);
-    printRetAttrs(O);
-    O << *getScalarType() << " ";
-    unsigned NumArgs;
-    if (getOpcode() == VPInstruction::Intrinsic) {
-      O << "@" << Intrinsic::getBaseName(vputils::getIntrinsicID(this));
-      NumArgs = getNumOperands() - 1;
-    } else {
-      getCalledFunction(operands())->printAsOperand(O, /*PrintType=*/false);
-      NumArgs = getCalledFnOperandIndex(operands());
-    }
-    O << "(";
-    interleaveComma(enumerate(drop_end(operands(), getNumOperands() - NumArgs)),
-                    O, [&O, &SlotTracker, this](const auto &IndexedOp) {
-                      auto [Idx, Op] = IndexedOp;
-                      printParamAttrs(O, Idx);
-                      Op->printAsOperand(O, SlotTracker);
-                    });
-    O << ")";
-    printFnAttrs(O);
-    if (VPValue *Mask = getMask()) {
-      O << ", ";
-      Mask->printAsOperand(O, SlotTracker);
-    }
-    return;
-  }
-  case Instruction::Load:
-    O << "load";
-    break;
-  default:
-    O << Instruction::getOpcodeName(getOpcode());
-  }
-
-  if (!operands_empty()) {
-    printFlags(O);
-    printOperands(O, SlotTracker);
-  }
-  if (Instruction::isCast(getOpcode()))
-    O << " to " << *getScalarType();
-}
-#endif
-
 /// Shared execute logic for VPPhi and VPWidenPHIRecipe. Creates a PHI node,
 /// adds incoming values, and stores the result in State. For header phis, only
 /// the preheader incoming value is added; the backedge is fixed up later by
@@ -2055,17 +1864,6 @@ void VPPhi::execute(VPTransformState &State) {
   executePhiRecipe(this, *this, State, /*IsScalar=*/true, getName());
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPPhi::printRecipe(raw_ostream &O, const Twine &Indent,
-                        VPSlotTracker &SlotTracker) const {
-  O << Indent << "EMIT" << (isSingleScalar() ? "-SCALAR" : "") << " ";
-  printAsOperand(O, SlotTracker);
-  O << " = phi";
-  printFlags(O);
-  printPhiOperands(O, SlotTracker);
-}
-#endif
-
 VPIRInstruction *VPIRInstruction ::create(Instruction &I) {
   if (auto *Phi = dyn_cast<PHINode>(&I))
     return new VPIRPhi(*Phi);
@@ -2086,13 +1884,6 @@ InstructionCost VPIRInstruction::computeCost(ElementCount VF,
   // hence it does not contribute to the cost-modeling for the VPlan.
   return 0;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPIRInstruction::printRecipe(raw_ostream &O, const Twine &Indent,
-                                  VPSlotTracker &SlotTracker) const {
-  O << Indent << "IR " << I;
-}
-#endif
 
 void VPIRPhi::execute(VPTransformState &State) {
   PHINode *Phi = &getIRPhi();
@@ -2140,37 +1931,6 @@ void VPPhiAccessors::setIncomingValueForBlock(const VPBasicBlock *VPBB,
   VPRecipeBase *R = const_cast<VPRecipeBase *>(getAsRecipe());
   R->setOperand(R->getParent()->getIndexForPredecessor(VPBB), V);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPPhiAccessors::printPhiOperands(raw_ostream &O,
-                                      VPSlotTracker &SlotTracker) const {
-  interleaveComma(incoming_values_and_blocks(), O, [&O, &SlotTracker](auto Op) {
-    O << "[ ";
-    std::get<0>(Op)->printAsOperand(O, SlotTracker);
-    O << ", ";
-    std::get<1>(Op)->printAsOperand(O);
-    O << " ]";
-  });
-}
-#endif
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPIRPhi::printRecipe(raw_ostream &O, const Twine &Indent,
-                          VPSlotTracker &SlotTracker) const {
-  VPIRInstruction::printRecipe(O, Indent, SlotTracker);
-
-  if (getNumOperands() != 0) {
-    O << " (extra operand" << (getNumOperands() > 1 ? "s" : "") << ": ";
-    interleaveComma(incoming_values_and_blocks(), O,
-                    [&O, &SlotTracker](auto Op) {
-                      std::get<0>(Op)->printAsOperand(O, SlotTracker);
-                      O << " from ";
-                      std::get<1>(Op)->printAsOperand(O);
-                    });
-    O << ")";
-  }
-}
-#endif
 
 void VPIRMetadata::applyMetadata(Instruction &I) const {
   if (Metadata.empty())
@@ -2224,50 +1984,6 @@ void VPIRMetadata::intersect(const VPIRMetadata &Other) {
   erase_if(Metadata,
            [&](const auto &MD) { return !is_contained(Other.Metadata, MD); });
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPIRMetadata::print(raw_ostream &O, VPSlotTracker &SlotTracker) const {
-  const Module *M = SlotTracker.getModule();
-  if (Metadata.empty() || !M)
-    return;
-
-  ArrayRef<StringRef> MDNames = SlotTracker.getMDNames();
-  O << " (";
-  interleaveComma(Metadata, O, [&](const auto &KindNodePair) {
-    auto [Kind, Node] = KindNodePair;
-    assert(Kind < MDNames.size() && !MDNames[Kind].empty() &&
-           "Unexpected unnamed metadata kind");
-    O << "!" << MDNames[Kind] << " ";
-    // Print the values of branch weights, which are more informative than the
-    // ID of the metadata node holding them.
-    SmallVector<uint32_t> Weights;
-    bool IsEstimatedProfile = MDNames[Kind] == EstimatedProfileMDName;
-    if ((Kind == LLVMContext::MD_prof || IsEstimatedProfile) &&
-        extractBranchWeights(Node, Weights)) {
-      if (IsEstimatedProfile)
-        O << "estimated ";
-      O << "{";
-      interleaveComma(Weights, O);
-      O << "}";
-    } else if (MDNames[Kind] == ExecutionFrequencyMDName) {
-      // Print the frequency together with the probability it corresponds to.
-      auto [Freq, IsEstimated] = getExecutionFrequencyFromMD(Node);
-      const fltSemantics &Sem = APFloat::IEEEdouble();
-      uint64_t Full =
-          BlockFrequencyInfoImplBase::BlockMass::getFull().getMass();
-      APFloat Percent = APFloat(Sem, Freq.getFrequency()) * APFloat(Sem, 100) /
-                        APFloat(Sem, Full);
-      SmallString<16> PercentStr;
-      Percent.toString(PercentStr, /*FormatPrecision=*/4);
-      O << Freq.getFrequency() << " (" << PercentStr << "%"
-        << (IsEstimated ? ", estimated" : "") << ")";
-    } else {
-      SlotTracker.printMetadataAsOperand(O, Node);
-    }
-  });
-  O << ")";
-}
-#endif
 
 VPIRAttributes::VPIRAttributes(const VPInstruction &Call,
                                FunctionType *WideTy) {
@@ -2323,26 +2039,6 @@ void VPIRAttributes::intersectAttrs(const VPIRAttributes &Other,
       CallAttrs.intersectWith(Ctx, Other.CallAttrs).value_or(AttributeList());
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPIRAttributes::printRetAttrs(raw_ostream &O) const {
-  AttributeSet RetAttrs = CallAttrs.getRetAttrs();
-  if (RetAttrs.hasAttributes())
-    O << RetAttrs.getAsString() << " ";
-}
-
-void VPIRAttributes::printParamAttrs(raw_ostream &O, unsigned ArgIdx) const {
-  AttributeSet PA = CallAttrs.getParamAttrs(ArgIdx);
-  if (PA.hasAttributes())
-    O << PA.getAsString() << " ";
-}
-
-void VPIRAttributes::printFnAttrs(raw_ostream &O) const {
-  AttributeSet FnAttrs = CallAttrs.getFnAttrs();
-  if (FnAttrs.hasAttributes())
-    O << " " << FnAttrs.getAsString();
-}
-#endif
-
 void VPWidenCallRecipe::execute(VPTransformState &State) {
   assert(State.VF.isVector() && "not widening");
   assert(Variant != nullptr && "Can't create vector function.");
@@ -2397,38 +2093,6 @@ bool VPWidenCallRecipe::usesFirstLaneOnly(const VPValue *Op) const {
            ArgTy->isPointerTy() || ArgTy->isByteTy();
   });
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenCallRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-CALL ";
-
-  Function *CalledFn = getCalledScalarFunction();
-  if (CalledFn->getReturnType()->isVoidTy())
-    O << "void ";
-  else {
-    printAsOperand(O, SlotTracker);
-    O << " = ";
-  }
-
-  O << "call";
-  printFlags(O);
-  printRetAttrs(O);
-  O << "@" << CalledFn->getName() << "(";
-  interleaveComma(enumerate(args()), O,
-                  [&O, &SlotTracker, this](const auto &IndexedOp) {
-                    auto [Idx, Op] = IndexedOp;
-                    printParamAttrs(O, Idx);
-                    Op->printAsOperand(O, SlotTracker);
-                  });
-  O << ")";
-
-  O << " (using library function";
-  if (Variant->hasName())
-    O << ": " << Variant->getName();
-  O << ")";
-}
-#endif
 
 CallInst *VPWidenIntrinsicRecipe::createVectorCall(VPTransformState &State) {
   assert(State.VF.isVector() && "not widening");
@@ -2550,25 +2214,6 @@ bool VPWidenIntrinsicRecipe::usesFirstLaneOnly(const VPValue *Op) const {
                                                          Idx, nullptr);
   });
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenIntrinsicRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                         VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-INTRINSIC ";
-  if (getScalarType()->isVoidTy()) {
-    O << "void ";
-  } else {
-    printAsOperand(O, SlotTracker);
-    O << " = ";
-  }
-
-  O << "call";
-  printFlags(O);
-  O << getIntrinsicName() << "(";
-  printOperands(O, SlotTracker);
-  O << ")";
-}
-#endif
 
 void VPWidenMemIntrinsicRecipe::execute(VPTransformState &State) {
   CallInst *MemI = createVectorCall(State);
@@ -2692,38 +2337,6 @@ InstructionCost VPHistogramRecipe::computeCost(ElementCount VF,
   return Ctx.TTI.getIntrinsicInstrCost(ICA, Ctx.CostKind) + MulCost;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPHistogramRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-HISTOGRAM buckets: ";
-  getOperand(0)->printAsOperand(O, SlotTracker);
-
-  switch (UpdateKind) {
-  case HistogramUpdateKind::Add:
-    O << ", inc: ";
-    break;
-  case HistogramUpdateKind::Sub:
-    O << ", dec: ";
-    break;
-  case HistogramUpdateKind::UAddSat:
-    O << ", saturated inc: ";
-    break;
-  case HistogramUpdateKind::UMax:
-    O << ", max: ";
-    break;
-  case HistogramUpdateKind::UMin:
-    O << ", min: ";
-    break;
-  }
-  getOperand(1)->printAsOperand(O, SlotTracker);
-
-  if (VPValue *Mask = getMask()) {
-    O << ", mask: ";
-    Mask->printAsOperand(O, SlotTracker);
-  }
-}
-#endif
-
 VPIRFlags::FastMathFlagsTy::FastMathFlagsTy(const FastMathFlags &FMF) {
   AllowReassoc = FMF.allowReassoc();
   NoNaNs = FMF.noNaNs();
@@ -2838,160 +2451,6 @@ bool VPIRFlags::hasRequiredFlagsForOpcode(unsigned Opcode,
 
   OperationType Required = getDefaultFlags(Opcode, ResultTy).OpType;
   return Required == OperationType::Other || Required == OpType;
-}
-#endif
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static void printRecurrenceKind(raw_ostream &OS, const RecurKind &Kind) {
-  switch (Kind) {
-  case RecurKind::None:
-    OS << "none";
-    break;
-  case RecurKind::Add:
-    OS << "add";
-    break;
-  case RecurKind::Sub:
-    OS << "sub";
-    break;
-  case RecurKind::AddChainWithSubs:
-    OS << "add-chain-with-subs";
-    break;
-  case RecurKind::Mul:
-    OS << "mul";
-    break;
-  case RecurKind::Or:
-    OS << "or";
-    break;
-  case RecurKind::And:
-    OS << "and";
-    break;
-  case RecurKind::Xor:
-    OS << "xor";
-    break;
-  case RecurKind::SMin:
-    OS << "smin";
-    break;
-  case RecurKind::SMax:
-    OS << "smax";
-    break;
-  case RecurKind::UMin:
-    OS << "umin";
-    break;
-  case RecurKind::UMax:
-    OS << "umax";
-    break;
-  case RecurKind::FAdd:
-    OS << "fadd";
-    break;
-  case RecurKind::FAddChainWithSubs:
-    OS << "fadd-chain-with-subs";
-    break;
-  case RecurKind::FSub:
-    OS << "fsub";
-    break;
-  case RecurKind::FMul:
-    OS << "fmul";
-    break;
-  case RecurKind::FMin:
-    OS << "fmin";
-    break;
-  case RecurKind::FMax:
-    OS << "fmax";
-    break;
-  case RecurKind::FMinNum:
-    OS << "fminnum";
-    break;
-  case RecurKind::FMaxNum:
-    OS << "fmaxnum";
-    break;
-  case RecurKind::FMinimum:
-    OS << "fminimum";
-    break;
-  case RecurKind::FMaximum:
-    OS << "fmaximum";
-    break;
-  case RecurKind::FMinimumNum:
-    OS << "fminimumnum";
-    break;
-  case RecurKind::FMaximumNum:
-    OS << "fmaximumnum";
-    break;
-  case RecurKind::FMulAdd:
-    OS << "fmuladd";
-    break;
-  case RecurKind::AnyOf:
-    OS << "any-of";
-    break;
-  case RecurKind::FindIV:
-    OS << "find-iv";
-    break;
-  case RecurKind::FindLast:
-    OS << "find-last";
-    break;
-  }
-}
-
-void VPIRFlags::printFlags(raw_ostream &O) const {
-  switch (OpType) {
-  case OperationType::Cmp:
-    O << " " << CmpInst::getPredicateName(getPredicate());
-    break;
-  case OperationType::FCmp:
-    O << " " << CmpInst::getPredicateName(getPredicate());
-    getFastMathFlagsOrNone().print(O);
-    break;
-  case OperationType::DisjointOp:
-    if (DisjointFlags.IsDisjoint)
-      O << " disjoint";
-    break;
-  case OperationType::PossiblyExactOp:
-    if (ExactFlags.IsExact)
-      O << " exact";
-    break;
-  case OperationType::OverflowingBinOp:
-    if (WrapFlags.HasNUW)
-      O << " nuw";
-    if (WrapFlags.HasNSW)
-      O << " nsw";
-    break;
-  case OperationType::Trunc:
-    if (TruncFlags.HasNUW)
-      O << " nuw";
-    if (TruncFlags.HasNSW)
-      O << " nsw";
-    break;
-  case OperationType::FPMathOp:
-    getFastMathFlagsOrNone().print(O);
-    break;
-  case OperationType::GEPOp: {
-    GEPNoWrapFlags Flags = getGEPNoWrapFlags();
-    if (Flags.isInBounds())
-      O << " inbounds";
-    else if (Flags.hasNoUnsignedSignedWrap())
-      O << " nusw";
-    if (Flags.hasNoUnsignedWrap())
-      O << " nuw";
-    break;
-  }
-  case OperationType::NonNegOp:
-    if (NonNegFlags.NonNeg)
-      O << " nneg";
-    break;
-  case OperationType::ReductionOp: {
-    O << " (";
-    printRecurrenceKind(O, getRecurKind());
-    if (isReductionInLoop())
-      O << ", in-loop";
-    if (isReductionOrdered())
-      O << ", ordered";
-    O << ")";
-    getFastMathFlagsOrNone().print(O);
-    break;
-  }
-  case OperationType::Other:
-    break;
-  }
-  O << " ";
 }
 #endif
 
@@ -3136,17 +2595,6 @@ InstructionCost VPWidenRecipe::computeCost(ElementCount VF,
   }
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN ";
-  printAsOperand(O, SlotTracker);
-  O << " = " << Instruction::getOpcodeName(Opcode);
-  printFlags(O);
-  printOperands(O, SlotTracker);
-}
-#endif
-
 void VPWidenCastRecipe::execute(VPTransformState &State) {
   auto &Builder = State.Builder;
   /// Vectorize casts.
@@ -3167,36 +2615,10 @@ InstructionCost VPWidenCastRecipe::computeCost(ElementCount VF,
   return getCostForRecipeWithOpcode(getOpcode(), VF, Ctx);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenCastRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-CAST ";
-  printAsOperand(O, SlotTracker);
-  O << " = " << Instruction::getOpcodeName(Opcode);
-  printFlags(O);
-  printOperands(O, SlotTracker);
-  O << " to " << *getScalarType();
-}
-#endif
-
 InstructionCost VPHeaderPHIRecipe::computeCost(ElementCount VF,
                                                VPCostContext &Ctx) const {
   return Ctx.TTI.getCFInstrCost(Instruction::PHI, Ctx.CostKind);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenIntOrFpInductionRecipe::printRecipe(
-    raw_ostream &O, const Twine &Indent, VPSlotTracker &SlotTracker) const {
-  O << Indent;
-  printAsOperand(O, SlotTracker);
-  O << " = WIDEN-INDUCTION";
-  printFlags(O);
-  printOperands(O, SlotTracker);
-
-  if (isTruncated())
-    O << " (truncated to " << *getScalarType() << ")";
-}
-#endif
 
 bool VPWidenIntOrFpInductionRecipe::isCanonical() const {
   // The step may be defined by a recipe in the preheader (e.g. if it requires
@@ -3344,21 +2766,6 @@ InstructionCost VPDerivedIVRecipe::computeCost(ElementCount VF,
   return 0;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPDerivedIVRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent;
-  printAsOperand(O, SlotTracker);
-  O << " = DERIVED-IV";
-  printFlags(O);
-  getStartValue()->printAsOperand(O, SlotTracker);
-  O << " + ";
-  getOperand(1)->printAsOperand(O, SlotTracker);
-  O << " * ";
-  getStepValue()->printAsOperand(O, SlotTracker);
-}
-#endif
-
 bool VPScalarIVStepsRecipe::doesGeneratePerAllLanes() const {
   return !vputils::onlyFirstLaneUsed(this);
 }
@@ -3459,16 +2866,6 @@ void VPScalarIVStepsRecipe::execute(VPTransformState &State) {
   State.set(this, Add, VPLane(0));
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPScalarIVStepsRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                        VPSlotTracker &SlotTracker) const {
-  O << Indent;
-  printAsOperand(O, SlotTracker);
-  O << " = SCALAR-STEPS ";
-  printOperands(O, SlotTracker);
-}
-#endif
-
 bool VPWidenGEPRecipe::usesFirstLaneOnly(const VPValue *Op) const {
   assert(is_contained(operands(), Op) && "Op must be an operand of the recipe");
   return vputils::isSingleScalar(Op);
@@ -3484,17 +2881,6 @@ void VPWidenGEPRecipe::execute(VPTransformState &State) {
                               drop_begin(Ops), "wide.gep", getGEPNoWrapFlags());
   State.set(this, GEP, vputils::isSingleScalar(this));
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenGEPRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                   VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-GEP ";
-  printAsOperand(O, SlotTracker);
-  O << " = getelementptr";
-  printFlags(O);
-  printOperands(O, SlotTracker);
-}
-#endif
 
 void VPVectorEndPointerRecipe::materializeOffset(unsigned Part) {
   assert(!getOffset() && "Unexpected offset operand");
@@ -3534,19 +2920,6 @@ void VPVectorEndPointerRecipe::execute(VPTransformState &State) {
   State.set(this, ResultPtr, /*IsScalar*/ true);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPVectorEndPointerRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                           VPSlotTracker &SlotTracker) const {
-  O << Indent;
-  printAsOperand(O, SlotTracker);
-  O << " = vector-end-pointer";
-  printFlags(O);
-  getSourceElementType()->print(O);
-  O << ", ";
-  printOperands(O, SlotTracker);
-}
-#endif
-
 void VPVectorPointerRecipe::execute(VPTransformState &State) {
   assert(getVFxPart() &&
          "Expected prior simplification of recipe without VFxPart");
@@ -3564,19 +2937,6 @@ void VPVectorPointerRecipe::execute(VPTransformState &State) {
                                        getGEPNoWrapFlags());
   State.set(this, ResultPtr, /*IsScalar*/ true);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPVectorPointerRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                        VPSlotTracker &SlotTracker) const {
-  O << Indent;
-  printAsOperand(O, SlotTracker);
-  O << " = vector-pointer";
-  printFlags(O);
-  getSourceElementType()->print(O);
-  O << ", ";
-  printOperands(O, SlotTracker);
-}
-#endif
 
 InstructionCost VPBlendRecipe::computeCost(ElementCount VF,
                                            VPCostContext &Ctx) const {
@@ -3599,31 +2959,6 @@ InstructionCost VPBlendRecipe::computeCost(ElementCount VF,
   }
   return Cost;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPBlendRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                VPSlotTracker &SlotTracker) const {
-  O << Indent << "BLEND ";
-  printAsOperand(O, SlotTracker);
-  O << " =";
-  printFlags(O);
-  if (getNumIncomingValues() == 1) {
-    // Not a User of any mask: not really blending, this is a
-    // single-predecessor phi.
-    getIncomingValue(0)->printAsOperand(O, SlotTracker);
-  } else {
-    for (unsigned I = 0, E = getNumIncomingValues(); I < E; ++I) {
-      if (I != 0)
-        O << " ";
-      getIncomingValue(I)->printAsOperand(O, SlotTracker);
-      if (I == 0 && isNormalized())
-        continue;
-      O << "/";
-      getMask(I)->printAsOperand(O, SlotTracker);
-    }
-  }
-}
-#endif
 
 void VPReductionRecipe::execute(VPTransformState &State) {
   RecurKind Kind = getRecurrenceKind();
@@ -3959,159 +3294,6 @@ bool VPExpressionRecipe::isVectorToScalar() const {
   return RR && !RR->isPartialReduction();
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-
-void VPExpressionRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                     VPSlotTracker &SlotTracker) const {
-  O << Indent << "EXPRESSION ";
-  printAsOperand(O, SlotTracker);
-  O << " = ";
-  auto *Red = cast<VPReductionRecipe>(ExpressionRecipes.back());
-  unsigned Opcode = RecurrenceDescriptor::getOpcode(Red->getRecurrenceKind());
-  VPValue *Mask = getLastOperand();
-  VPValue *EVL =
-      isa<VPReductionEVLRecipe>(Red)
-          ? getOperand(getNumOperands() - (Red->isConditional() ? 2 : 1))
-          : nullptr;
-  VPValue *RdxStart = getOperand(
-      getNumOperands() - (Red->isConditional() ? 2 : 1) - (EVL ? 1 : 0));
-  auto PrintEVLAndMask = [&]() {
-    if (EVL) {
-      O << ", ";
-      EVL->printAsOperand(O, SlotTracker);
-    }
-    if (Red->isConditional()) {
-      O << ", ";
-      Mask->printAsOperand(O, SlotTracker);
-    }
-  };
-
-  switch (ExpressionType) {
-  case ExpressionTypes::NegatedExtendedReduction:
-  case ExpressionTypes::ExtendedReduction: {
-    bool Negated = ExpressionType == ExpressionTypes::NegatedExtendedReduction;
-    getLastOperand()->printAsOperand(O, SlotTracker);
-    O << " + " << (Red->isPartialReduction() ? "partial." : "") << "reduce.";
-    O << Instruction::getOpcodeName(Opcode) << " (";
-    if (Negated)
-      O << (Opcode == Instruction::Add ? "sub (0, " : "fneg(");
-    getOperand(0)->printAsOperand(O, SlotTracker);
-    if (Negated)
-      O << ")";
-    Red->printFlags(O);
-
-    auto *Ext0 = cast<VPWidenCastRecipe>(ExpressionRecipes[0]);
-    O << Instruction::getOpcodeName(Ext0->getOpcode()) << " to "
-      << *Ext0->getScalarType();
-    PrintEVLAndMask();
-    O << ")";
-    break;
-  }
-  case ExpressionTypes::ExtNegatedMulAccReduction: {
-    RdxStart->printAsOperand(O, SlotTracker);
-    O << " + " << (Red->isPartialReduction() ? "partial." : "") << "reduce.";
-    O << Instruction::getOpcodeName(
-             RecurrenceDescriptor::getOpcode(Red->getRecurrenceKind()))
-      << " (sub (0, mul";
-    auto *Mul = cast<VPWidenRecipe>(ExpressionRecipes[2]);
-    Mul->printFlags(O);
-    O << "(";
-    getOperand(0)->printAsOperand(O, SlotTracker);
-    auto *Ext0 = cast<VPWidenCastRecipe>(ExpressionRecipes[0]);
-    O << " " << Instruction::getOpcodeName(Ext0->getOpcode()) << " to "
-      << *Ext0->getScalarType() << "), (";
-    getOperand(1)->printAsOperand(O, SlotTracker);
-    auto *Ext1 = cast<VPWidenCastRecipe>(ExpressionRecipes[1]);
-    O << " " << Instruction::getOpcodeName(Ext1->getOpcode()) << " to "
-      << *Ext1->getScalarType() << ")";
-    PrintEVLAndMask();
-    O << "))";
-    break;
-  }
-  case ExpressionTypes::MulAccReduction:
-  case ExpressionTypes::ExtMulAccReduction: {
-    RdxStart->printAsOperand(O, SlotTracker);
-    O << " + " << (Red->isPartialReduction() ? "partial." : "") << "reduce.";
-    O << Instruction::getOpcodeName(
-             RecurrenceDescriptor::getOpcode(Red->getRecurrenceKind()))
-      << " (";
-    O << "mul";
-    bool IsExtended = ExpressionType == ExpressionTypes::ExtMulAccReduction;
-    auto *Mul = cast<VPWidenRecipe>(IsExtended ? ExpressionRecipes[2]
-                                               : ExpressionRecipes[0]);
-    Mul->printFlags(O);
-    if (IsExtended)
-      O << "(";
-    getOperand(0)->printAsOperand(O, SlotTracker);
-    if (IsExtended) {
-      auto *Ext0 = cast<VPWidenCastRecipe>(ExpressionRecipes[0]);
-      O << " " << Instruction::getOpcodeName(Ext0->getOpcode()) << " to "
-        << *Ext0->getScalarType() << "), (";
-    } else {
-      O << ", ";
-    }
-    getOperand(1)->printAsOperand(O, SlotTracker);
-    if (IsExtended) {
-      auto *Ext1 = cast<VPWidenCastRecipe>(ExpressionRecipes[1]);
-      O << " " << Instruction::getOpcodeName(Ext1->getOpcode()) << " to "
-        << *Ext1->getScalarType() << ")";
-    }
-    PrintEVLAndMask();
-    O << ")";
-    break;
-  }
-  }
-}
-
-void VPReductionRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  if (isPartialReduction())
-    O << Indent << "PARTIAL-REDUCE ";
-  else
-    O << Indent << "REDUCE ";
-  printAsOperand(O, SlotTracker);
-  O << " = ";
-  getChainOp()->printAsOperand(O, SlotTracker);
-  O << " +";
-  printFlags(O);
-  O << " reduce.";
-  printRecurrenceKind(O, getRecurrenceKind());
-  O << " (";
-  getVecOp()->printAsOperand(O, SlotTracker);
-  if (isConditional()) {
-    O << ", ";
-    getCondOp()->printAsOperand(O, SlotTracker);
-  }
-  O << ")";
-}
-
-void VPReductionEVLRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                       VPSlotTracker &SlotTracker) const {
-  if (isPartialReduction())
-    O << Indent << "PARTIAL-REDUCE ";
-  else
-    O << Indent << "REDUCE ";
-  printAsOperand(O, SlotTracker);
-  O << " = ";
-  getChainOp()->printAsOperand(O, SlotTracker);
-  O << " +";
-  printFlags(O);
-  O << " vp.reduce."
-    << Instruction::getOpcodeName(
-           RecurrenceDescriptor::getOpcode(getRecurrenceKind()))
-    << " (";
-  getVecOp()->printAsOperand(O, SlotTracker);
-  O << ", ";
-  getEVL()->printAsOperand(O, SlotTracker);
-  if (isConditional()) {
-    O << ", ";
-    getCondOp()->printAsOperand(O, SlotTracker);
-  }
-  O << ")";
-}
-
-#endif
-
 void VPReplicateRecipe::execute(VPTransformState &State) {
   assert(IsSingleScalar &&
          "VPReplicateRecipes must be unrolled before ::execute");
@@ -4380,40 +3562,6 @@ InstructionCost VPReplicateRecipe::computeCallCost(
          Ctx.getScalarizationOverhead(ResultTy, ArgOps, VF);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPReplicateRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent << (IsSingleScalar ? "CLONE " : "REPLICATE ");
-
-  if (!getScalarType()->isVoidTy()) {
-    printAsOperand(O, SlotTracker);
-    O << " = ";
-  }
-  if (auto *CB = dyn_cast<CallBase>(getUnderlyingInstr())) {
-    O << "call";
-    printFlags(O);
-    O << "@" << CB->getCalledFunction()->getName() << "(";
-    interleaveComma(drop_end(operands()), O, [&O, &SlotTracker](VPValue *Op) {
-      Op->printAsOperand(O, SlotTracker);
-    });
-    O << ")";
-  } else {
-    O << Instruction::getOpcodeName(getUnderlyingInstr()->getOpcode());
-    printFlags(O);
-    printOperands(O, SlotTracker);
-  }
-
-  // Find if the recipe is used by a widened recipe via an intervening
-  // VPPredInstPHIRecipe. In this case, also pack the scalar values in a vector.
-  if (any_of(users(), [](const VPUser *U) {
-        if (auto *PredR = dyn_cast<VPPredInstPHIRecipe>(U))
-          return !vputils::onlyScalarValuesUsed(PredR);
-        return false;
-      }))
-    O << " (S->V)";
-}
-#endif
-
 void VPBranchOnMaskRecipe::execute(VPTransformState &State) {
   llvm_unreachable("recipe must be removed when dissolving replicate region");
 }
@@ -4434,16 +3582,6 @@ InstructionCost VPBranchOnMaskRecipe::computeCost(ElementCount VF,
 void VPPredInstPHIRecipe::execute(VPTransformState &State) {
   llvm_unreachable("recipe must be removed when dissolving replicate region");
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPPredInstPHIRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                      VPSlotTracker &SlotTracker) const {
-  O << Indent << "PHI-PREDICATED-INSTRUCTION ";
-  printAsOperand(O, SlotTracker);
-  O << " = ";
-  printOperands(O, SlotTracker);
-}
-#endif
 
 VPRecipeBase *VPWidenLoadRecipe::getAsRecipe() { return this; }
 const VPRecipeBase *VPWidenLoadRecipe::getAsRecipe() const { return this; }
@@ -4534,17 +3672,6 @@ void VPWidenLoadRecipe::execute(VPTransformState &State) {
   State.set(this, NewLI);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenLoadRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                    VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN ";
-  printAsOperand(O, SlotTracker);
-  O << " = load ";
-  printOperands(O, SlotTracker);
-  O << ", align " << getAlign().value();
-}
-#endif
-
 void VPWidenLoadEVLRecipe::execute(VPTransformState &State) {
   Type *ScalarDataTy = getScalarType();
   auto *DataTy = VectorType::get(ScalarDataTy, State.VF);
@@ -4592,17 +3719,6 @@ InstructionCost VPWidenLoadEVLRecipe::computeCost(ElementCount VF,
       Ctx.CostKind);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenLoadEVLRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                       VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN ";
-  printAsOperand(O, SlotTracker);
-  O << " = vp.load ";
-  printOperands(O, SlotTracker);
-  O << ", align " << getAlign().value();
-}
-#endif
-
 void VPWidenStoreRecipe::execute(VPTransformState &State) {
   VPValue *StoredVPValue = getStoredValue();
   bool CreateScatter = !isConsecutive();
@@ -4624,15 +3740,6 @@ void VPWidenStoreRecipe::execute(VPTransformState &State) {
     NewSI = Builder.CreateAlignedStore(StoredVal, Addr, Alignment);
   applyMetadata(*NewSI);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenStoreRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                     VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN store ";
-  printOperands(O, SlotTracker);
-  O << ", align " << getAlign().value();
-}
-#endif
 
 void VPWidenStoreEVLRecipe::execute(VPTransformState &State) {
   VPValue *StoredValue = getStoredValue();
@@ -4681,15 +3788,6 @@ InstructionCost VPWidenStoreEVLRecipe::computeCost(ElementCount VF,
       MemIntrinsicCostAttributes(Intrinsic::vp_store, Ty, Alignment, AS),
       Ctx.CostKind);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenStoreEVLRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                        VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN vp.store ";
-  printOperands(O, SlotTracker);
-  O << ", align " << getAlign().value();
-}
-#endif
 
 static Value *createBitOrPointerCast(IRBuilderBase &Builder, Value *V,
                                      VectorType *DstVTy, const DataLayout &DL) {
@@ -4946,36 +4044,6 @@ void VPInterleaveRecipe::execute(VPTransformState &State) {
   Group->addMetadata(NewStoreInstr);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPInterleaveRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                     VPSlotTracker &SlotTracker) const {
-  const InterleaveGroup<Instruction> *IG = getInterleaveGroup();
-  O << Indent << "INTERLEAVE-GROUP with factor " << IG->getFactor() << ", ";
-  getAddr()->printAsOperand(O, SlotTracker);
-  VPValue *Mask = getMask();
-  if (Mask) {
-    O << ", ";
-    Mask->printAsOperand(O, SlotTracker);
-  }
-
-  unsigned OpIdx = 0;
-  for (unsigned i = 0; i < IG->getFactor(); ++i) {
-    if (!IG->getMember(i))
-      continue;
-    if (getNumStoreOperands() > 0) {
-      O << "\n" << Indent << "  store ";
-      getOperand(1 + OpIdx)->printAsOperand(O, SlotTracker);
-      O << " to index " << i;
-    } else {
-      O << "\n" << Indent << "  ";
-      getVPValue(OpIdx)->printAsOperand(O, SlotTracker);
-      O << " = load from index " << i;
-    }
-    ++OpIdx;
-  }
-}
-#endif
-
 void VPInterleaveEVLRecipe::execute(VPTransformState &State) {
   assert(State.VF.isScalable() &&
          "Only support scalable VF for EVL tail-folding.");
@@ -5087,37 +4155,6 @@ void VPInterleaveEVLRecipe::execute(VPTransformState &State) {
   Group->addMetadata(NewStore);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPInterleaveEVLRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                        VPSlotTracker &SlotTracker) const {
-  const InterleaveGroup<Instruction> *IG = getInterleaveGroup();
-  O << Indent << "INTERLEAVE-GROUP with factor " << IG->getFactor() << ", ";
-  getAddr()->printAsOperand(O, SlotTracker);
-  O << ", ";
-  getEVL()->printAsOperand(O, SlotTracker);
-  if (VPValue *Mask = getMask()) {
-    O << ", ";
-    Mask->printAsOperand(O, SlotTracker);
-  }
-
-  unsigned OpIdx = 0;
-  for (unsigned i = 0; i < IG->getFactor(); ++i) {
-    if (!IG->getMember(i))
-      continue;
-    if (getNumStoreOperands() > 0) {
-      O << "\n" << Indent << "  vp.store ";
-      getOperand(2 + OpIdx)->printAsOperand(O, SlotTracker);
-      O << " to index " << i;
-    } else {
-      O << "\n" << Indent << "  ";
-      getVPValue(OpIdx)->printAsOperand(O, SlotTracker);
-      O << " = vp.load from index " << i;
-    }
-    ++OpIdx;
-  }
-}
-#endif
-
 InstructionCost VPInterleaveBase::computeCost(ElementCount VF,
                                               VPCostContext &Ctx) const {
   Instruction *InsertPos = getInsertPos();
@@ -5174,48 +4211,6 @@ bool VPWidenPointerInductionRecipe::onlyScalarsGenerated(bool IsScalable) {
          (!IsScalable || vputils::onlyFirstLaneUsed(this));
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenPointerInductionRecipe::printRecipe(
-    raw_ostream &O, const Twine &Indent, VPSlotTracker &SlotTracker) const {
-  assert((getNumOperands() == 3 || getNumOperands() == 5) &&
-         "unexpected number of operands");
-  O << Indent << "EMIT ";
-  printAsOperand(O, SlotTracker);
-  O << " = WIDEN-POINTER-INDUCTION ";
-  getStartValue()->printAsOperand(O, SlotTracker);
-  O << ", ";
-  getStepValue()->printAsOperand(O, SlotTracker);
-  O << ", ";
-  getOperand(2)->printAsOperand(O, SlotTracker);
-  if (getNumOperands() == 5) {
-    O << ", ";
-    getOperand(3)->printAsOperand(O, SlotTracker);
-    O << ", ";
-    getOperand(4)->printAsOperand(O, SlotTracker);
-  }
-}
-
-void VPExpandSCEVRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                     VPSlotTracker &SlotTracker) const {
-  O << Indent << "EMIT ";
-  printAsOperand(O, SlotTracker);
-  O << " = EXPAND SCEV " << *Expr;
-  if (ExpandInIR)
-    O << " (in IR)";
-}
-#endif
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenCanonicalIVRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                           VPSlotTracker &SlotTracker) const {
-  O << Indent << "EMIT ";
-  printAsOperand(O, SlotTracker);
-  O << " = WIDEN-CANONICAL-INDUCTION";
-  printFlags(O);
-  printOperands(O, SlotTracker);
-}
-#endif
-
 void VPFirstOrderRecurrencePHIRecipe::execute(VPTransformState &State) {
   auto &Builder = State.Builder;
   // Create a vector from the initial value.
@@ -5254,16 +4249,6 @@ VPFirstOrderRecurrencePHIRecipe::computeCost(ElementCount VF,
   return 0;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPFirstOrderRecurrencePHIRecipe::printRecipe(
-    raw_ostream &O, const Twine &Indent, VPSlotTracker &SlotTracker) const {
-  O << Indent << "FIRST-ORDER-RECURRENCE-PHI ";
-  printAsOperand(O, SlotTracker);
-  O << " = phi ";
-  printOperands(O, SlotTracker);
-}
-#endif
-
 void VPReductionPHIRecipe::execute(VPTransformState &State) {
   // Reductions do not have to start at zero. They can start with
   // any loop invariant values.
@@ -5289,22 +4274,6 @@ void VPReductionPHIRecipe::execute(VPTransformState &State) {
   Phi->addIncoming(StartV, VectorPH);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPReductionPHIRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                       VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-REDUCTION-PHI ";
-
-  printAsOperand(O, SlotTracker);
-  O << " = phi (";
-  printRecurrenceKind(O, Kind);
-  O << ")";
-  printFlags(O);
-  printOperands(O, SlotTracker);
-  if (getVFScaleFactor() > 1)
-    O << " (VF scaled by 1/" << getVFScaleFactor() << ")";
-}
-#endif
-
 bool VPBlendRecipe::usesFirstLaneOnly(const VPValue *Op) const {
   assert(is_contained(operands(), Op) && "Op must be an operand of the recipe");
   assert(vputils::propagatesFirstLaneUse(this, Op) &&
@@ -5318,17 +4287,6 @@ VPConditionalInductionPHIRecipe::computeCost(ElementCount VF,
   return Ctx.TTI.getCFInstrCost(Instruction::PHI, Ctx.CostKind);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPConditionalInductionPHIRecipe::printRecipe(
-    raw_ostream &O, const Twine &Indent, VPSlotTracker &SlotTracker) const {
-  O << Indent << "CONDITIONAL-INDUCTION-PHI ";
-
-  printAsOperand(O, SlotTracker);
-  O << " = phi ";
-  printOperands(O, SlotTracker);
-}
-#endif
-
 void VPWidenPHIRecipe::execute(VPTransformState &State) {
   executePhiRecipe(this, *this, State, /*IsScalar=*/false, Name);
 }
@@ -5337,17 +4295,6 @@ InstructionCost VPWidenPHIRecipe::computeCost(ElementCount VF,
                                               VPCostContext &Ctx) const {
   return Ctx.TTI.getCFInstrCost(Instruction::PHI, Ctx.CostKind);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPWidenPHIRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                   VPSlotTracker &SlotTracker) const {
-  O << Indent << "WIDEN-PHI ";
-
-  printAsOperand(O, SlotTracker);
-  O << " = phi ";
-  printPhiOperands(O, SlotTracker);
-}
-#endif
 
 void VPActiveLaneMaskPHIRecipe::execute(VPTransformState &State) {
   BasicBlock *VectorPH =
@@ -5359,24 +4306,3 @@ void VPActiveLaneMaskPHIRecipe::execute(VPTransformState &State) {
   State.set(this, Phi);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPActiveLaneMaskPHIRecipe::printRecipe(raw_ostream &O, const Twine &Indent,
-                                            VPSlotTracker &SlotTracker) const {
-  O << Indent << "ACTIVE-LANE-MASK-PHI ";
-
-  printAsOperand(O, SlotTracker);
-  O << " = phi ";
-  printOperands(O, SlotTracker);
-}
-#endif
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPCurrentIterationPHIRecipe::printRecipe(
-    raw_ostream &O, const Twine &Indent, VPSlotTracker &SlotTracker) const {
-  O << Indent << "CURRENT-ITERATION-PHI ";
-
-  printAsOperand(O, SlotTracker);
-  O << " = phi ";
-  printOperands(O, SlotTracker);
-}
-#endif

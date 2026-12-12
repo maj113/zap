@@ -149,8 +149,6 @@ bool SCEVAAResult::invalidate(Function &Fn, const PreservedAnalyses &PA,
   return Inv.invalidate<ScalarEvolutionAnalysis>(Fn, PA);
 }
 
-AnalysisKey SCEVAA::Key;
-
 char SCEVAAWrapperPass::ID = 0;
 INITIALIZE_PASS_BEGIN(SCEVAAWrapperPass, "scev-aa",
                       "ScalarEvolution-based Alias Analysis", false, true)

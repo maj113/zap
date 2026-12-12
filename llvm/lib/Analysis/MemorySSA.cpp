@@ -246,7 +246,6 @@ instructionClobbersQuery(const MemoryDef *MD, const MemoryLocation &UseLoc,
     case Intrinsic::invariant_end:
     case Intrinsic::assume:
     case Intrinsic::experimental_noalias_scope_decl:
-    case Intrinsic::pseudoprobe:
       return false;
     default:
       break;
@@ -1724,7 +1723,6 @@ MemoryUseOrDef *MemorySSA::createNewAccess(Instruction *I,
     case Intrinsic::allow_ubsan_check:
     case Intrinsic::assume:
     case Intrinsic::experimental_noalias_scope_decl:
-    case Intrinsic::pseudoprobe:
       return nullptr;
     }
   }
@@ -1851,10 +1849,6 @@ void MemorySSA::print(raw_ostream &OS) const {
     F = L->getHeader()->getParent();
   F->print(OS, &Writer);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void MemorySSA::dump() const { print(dbgs()); }
-#endif
 
 void MemorySSA::verifyMemorySSA(VerificationLevel VL) const {
 #if !defined(NDEBUG) && defined(EXPENSIVE_CHECKS)
@@ -2221,14 +2215,6 @@ void MemoryUse::print(raw_ostream &OS) const {
   else
     OS << LiveOnEntryStr;
   OS << ')';
-}
-
-void MemoryAccess::dump() const {
-// Cannot completely remove virtual function even in release mode.
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  print(dbgs());
-  dbgs() << "\n";
-#endif
 }
 
 AnalysisKey MemorySSAAnalysis::Key;

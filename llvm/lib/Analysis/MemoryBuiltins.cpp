@@ -51,11 +51,7 @@ namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 }
 
-static cl::opt<unsigned> ObjectSizeOffsetVisitorMaxVisitInstructions(
-    "object-size-offset-visitor-max-visit-instructions",
-    cl::desc("Maximum number of instructions for ObjectSizeOffsetVisitor to "
-             "look at"),
-    cl::init(100));
+static constexpr unsigned ObjectSizeOffsetVisitorMaxVisitInstructions = 100;
 
 // clang-format off
 enum AllocType : uint8_t {
@@ -1053,9 +1049,6 @@ OffsetSpan ObjectSizeOffsetVisitor::findLoadOffsetRange(
 
   do {
     Instruction &I = *From;
-
-    if (isa<PseudoProbeInst>(I))
-      continue;
 
     if (++ScannedInstCount > MaxInstsToScan)
       return Unknown();

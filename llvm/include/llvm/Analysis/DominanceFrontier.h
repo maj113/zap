@@ -84,9 +84,6 @@ public:
   void print(raw_ostream &OS) const;
 
   /// dump - Dump the dominance frontier to dbgs().
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dump() const;
-#endif
 
   void analyze(const DomTreeT &DT);
 };
@@ -127,7 +124,6 @@ public:
 
   void print(raw_ostream &OS, const Module * = nullptr) const override;
 
-  void dump() const;
 };
 
 /// Analysis pass which computes a \c DominanceFrontier.

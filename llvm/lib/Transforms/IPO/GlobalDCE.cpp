@@ -29,32 +29,6 @@
 
 using namespace llvm;
 
-namespace {
-class GlobalDCELegacyPass : public ModulePass {
-public:
-  static char ID; // Pass identification, replacement for typeid
-  GlobalDCELegacyPass() : ModulePass(ID) {}
-  bool runOnModule(Module &M) override {
-    if (skipModule(M))
-      return false;
-    // Note: GlobalDCEPass does not use any analyses, so we're safe to call the
-    // new-pm style pass with a default-initialized analysis manager here
-    ModuleAnalysisManager MAM;
-    auto PA = Impl.run(M, MAM);
-    return !PA.areAllPreserved();
-  }
-
-private:
-  GlobalDCEPass Impl;
-};
-} // namespace
-
-char GlobalDCELegacyPass::ID = 0;
-INITIALIZE_PASS(GlobalDCELegacyPass, "globaldce", "Dead Global Elimination",
-                false, false)
-
-// Public interface to the GlobalDCEPass.
-ModulePass *llvm::createGlobalDCEPass() { return new GlobalDCELegacyPass(); }
 
 /// Returns true if F is effectively empty.
 static bool isEmptyFunction(Function *F) {
@@ -63,8 +37,6 @@ static bool isEmptyFunction(Function *F) {
     return false;
   BasicBlock &Entry = F->getEntryBlock();
   for (auto &I : Entry) {
-    if (isa<PseudoProbeInst>(I))
-      continue;
     if (auto *RI = dyn_cast<ReturnInst>(&I))
       return !RI->getReturnValue();
     break;

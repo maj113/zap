@@ -414,9 +414,6 @@ bool Evaluator::EvaluateBlock(BasicBlock::iterator CurInst, BasicBlock *&NextBB,
         } else if (II->getIntrinsicID() == Intrinsic::sideeffect) {
           ++CurInst;
           continue;
-        } else if (II->getIntrinsicID() == Intrinsic::pseudoprobe) {
-          ++CurInst;
-          continue;
         } else {
           Value *Stripped = CurInst->stripPointerCastsForAliasAnalysis();
           // Only attempt to getVal() if we've actually managed to strip

@@ -1002,10 +1002,6 @@ public:
                   EpilogueVectorizationKind::None,
               MutableArrayRef<VPBasicBlock *> TrackedBlocks = {});
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void printPlans(raw_ostream &O);
-#endif
-
   /// Look through the existing plans and return true if we have one with
   /// vectorization factor \p VF.
   bool hasPlanWithVF(ElementCount VF) const {

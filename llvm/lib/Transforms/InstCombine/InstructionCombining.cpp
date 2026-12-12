@@ -4075,8 +4075,7 @@ static Instruction *tryToMoveFreeBeforeNullTest(CallInst &FI,
   // i.e., they won't hurt the performance of the generated code.
   if (FreeInstrBB->size() != 2) {
     for (const Instruction &Inst : *FreeInstrBB) {
-      if (&Inst == &FI || &Inst == FreeInstrBBTerminator ||
-          isa<PseudoProbeInst>(Inst))
+      if (&Inst == &FI || &Inst == FreeInstrBBTerminator)
         continue;
       auto *Cast = dyn_cast<CastInst>(&Inst);
       if (!Cast || !Cast->isNoopCast(DL))
@@ -4244,11 +4243,8 @@ Instruction *InstCombinerImpl::visitUncondBrInst(UncondBrInst &BI) {
   // an unconditional branch, try to move the store to the successor block.
 
   auto GetLastSinkableStore = [](BasicBlock::iterator BBI) {
-    BasicBlock::iterator FirstInstr = BBI->getParent()->begin();
-    do {
-      if (BBI != FirstInstr)
-        --BBI;
-    } while (BBI != FirstInstr && isa<PseudoProbeInst>(BBI));
+    if (BBI != BBI->getParent()->begin())
+      --BBI;
 
     return dyn_cast<StoreInst>(BBI);
   };
@@ -4907,8 +4903,6 @@ static bool isCatchAll(EHPersonality Personality, Constant *TypeInfo) {
   case EHPersonality::MSVC_CXX:
   case EHPersonality::CoreCLR:
   case EHPersonality::Wasm_CXX:
-  case EHPersonality::XL_CXX:
-  case EHPersonality::ZOS_CXX:
   case EHPersonality::Wasm_D:
     return isa<ConstantPointerNull>(TypeInfo);
   }
@@ -6140,13 +6134,8 @@ bool InstCombinerImpl::prepareWorklist(Function &F) {
         }
       }
 
-      // Skip processing pseudo intrinsics in InstCombine. Processing
-      // these call instructions consumes non-trivial amount of time and
-      // provides no value for the optimization.
-      if (!isa<PseudoProbeInst>(Inst)) {
-        InstrsForInstructionWorklist.push_back(&Inst);
-        SeenAliasScopes.analyse(&Inst);
-      }
+      InstrsForInstructionWorklist.push_back(&Inst);
+      SeenAliasScopes.analyse(&Inst);
     }
 
     // If this is a branch or switch on a constant, mark only the single
@@ -6324,71 +6313,5 @@ PreservedAnalyses InstCombinePass::run(Function &F,
   return PA;
 }
 
-void InstructionCombiningPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesCFG();
-  AU.addRequired<AAResultsWrapperPass>();
-  AU.addRequired<AssumptionCacheTracker>();
-  AU.addRequired<TargetLibraryInfoWrapperPass>();
-  AU.addRequired<TargetTransformInfoWrapperPass>();
-  AU.addRequired<DominatorTreeWrapperPass>();
-  AU.addRequired<OptimizationRemarkEmitterWrapperPass>();
-  AU.addPreserved<AAResultsWrapperPass>();
-  AU.addPreserved<GlobalsAAWrapperPass>();
-  AU.addRequired<ProfileSummaryInfoWrapperPass>();
-  LazyBlockFrequencyInfoPass::getLazyBFIAnalysisUsage(AU);
-}
 
-bool InstructionCombiningPass::runOnFunction(Function &F) {
-  if (skipFunction(F))
-    return false;
 
-  // Required analyses.
-  auto AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
-  auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-  auto &TLI = getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-  auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
-  auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-  auto &ORE = getAnalysis<OptimizationRemarkEmitterWrapperPass>().getORE();
-
-  // Optional analyses.
-  ProfileSummaryInfo *PSI =
-      &getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
-  BlockFrequencyInfo *BFI =
-      (PSI && PSI->hasProfileSummary()) ?
-      &getAnalysis<LazyBlockFrequencyInfoPass>().getBFI() :
-      nullptr;
-  BranchProbabilityInfo *BPI = nullptr;
-  if (auto *WrapperPass =
-          getAnalysisIfAvailable<BranchProbabilityInfoWrapperPass>())
-    BPI = &WrapperPass->getBPI();
-
-  return combineInstructionsOverFunction(F, Worklist, AA, AC, TLI, TTI, DT, ORE,
-                                         BFI, BPI, PSI, InstCombineOptions());
-}
-
-char InstructionCombiningPass::ID = 0;
-
-InstructionCombiningPass::InstructionCombiningPass() : FunctionPass(ID) {}
-
-INITIALIZE_PASS_BEGIN(InstructionCombiningPass, "instcombine",
-                      "Combine redundant instructions", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(LazyBlockFrequencyInfoPass)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_END(InstructionCombiningPass, "instcombine",
-                    "Combine redundant instructions", false, false)
-
-// Initialization Routines.
-void llvm::initializeInstCombine(PassRegistry &Registry) {
-  initializeInstructionCombiningPassPass(Registry);
-}
-
-FunctionPass *llvm::createInstructionCombiningPass() {
-  return new InstructionCombiningPass();
-}

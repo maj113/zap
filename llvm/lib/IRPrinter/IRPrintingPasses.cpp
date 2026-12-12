@@ -14,7 +14,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
@@ -36,22 +35,9 @@ PreservedAnalyses PrintModulePass::run(Module &M, ModuleAnalysisManager &) {
   if (ShouldRenumberMetadata)
     M.renumberMetadataForAssembly();
 
-  if (shouldPrintAllFunctions()) {
-    if (!Banner.empty())
-      OS << Banner << "\n";
-    M.print(OS, nullptr, ShouldPreserveUseListOrder);
-  } else {
-    bool BannerPrinted = false;
-    for (const auto &F : M.functions()) {
-      if (shouldPrintFunction(F)) {
-        if (!BannerPrinted && !Banner.empty()) {
-          OS << Banner << "\n";
-          BannerPrinted = true;
-        }
-        F.print(OS);
-      }
-    }
-  }
+  if (!Banner.empty())
+    OS << Banner << "\n";
+  M.print(OS, nullptr, ShouldPreserveUseListOrder);
 
   return PreservedAnalyses::all();
 }
@@ -62,13 +48,7 @@ PrintFunctionPass::PrintFunctionPass(raw_ostream &OS, const std::string &Banner)
 
 PreservedAnalyses PrintFunctionPass::run(Function &F,
                                          FunctionAnalysisManager &) {
-  if (shouldPrintFunction(F)) {
-    if (forcePrintModuleIR()) {
-      OS << Banner << " (function: " << F.getName() << ")\n";
-      F.getParent()->print(OS, nullptr);
-    } else
-      OS << Banner << '\n' << static_cast<Value &>(F);
-  }
+  OS << Banner << '\n' << static_cast<Value &>(F);
 
   return PreservedAnalyses::all();
 }

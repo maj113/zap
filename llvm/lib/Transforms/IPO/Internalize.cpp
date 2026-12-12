@@ -22,74 +22,10 @@
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Analysis/CallGraph.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/GlobPattern.h"
-#include "llvm/Support/LineIterator.h"
-#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO.h"
 using namespace llvm;
-
-// APIFile - A file which contains a list of symbol glob patterns that should
-// not be marked external.
-static cl::opt<std::string>
-    APIFile("internalize-public-api-file", cl::value_desc("filename"),
-            cl::desc("A file containing list of symbol names to preserve"));
-
-// APIList - A list of symbol glob patterns that should not be marked internal.
-static cl::list<std::string>
-    APIList("internalize-public-api-list", cl::value_desc("list"),
-            cl::desc("A list of symbol names to preserve"), cl::CommaSeparated);
-
-namespace {
-// Helper to load an API list to preserve from file and expose it as a functor
-// for internalization.
-class PreserveAPIList {
-public:
-  PreserveAPIList() {
-    if (!APIFile.empty())
-      LoadFile(APIFile);
-    for (StringRef Pattern : APIList)
-      addGlob(Pattern);
-  }
-
-  bool operator()(const GlobalValue &GV) {
-    return llvm::any_of(
-        ExternalNames, [&](GlobPattern &GP) { return GP.match(GV.getName()); });
-  }
-
-private:
-  // Contains the set of symbols loaded from file
-  SmallVector<GlobPattern> ExternalNames;
-
-  void addGlob(StringRef Pattern) {
-    auto GlobOrErr = GlobPattern::create(Pattern);
-    if (!GlobOrErr) {
-      errs() << "WARNING: when loading pattern: '"
-             << toString(GlobOrErr.takeError()) << "' ignoring";
-      return;
-    }
-    ExternalNames.emplace_back(std::move(*GlobOrErr));
-  }
-
-  void LoadFile(StringRef Filename) {
-    // Load the APIFile...
-    ErrorOr<std::unique_ptr<MemoryBuffer>> BufOrErr =
-        MemoryBuffer::getFile(Filename);
-    if (!BufOrErr) {
-      errs() << "WARNING: Internalize couldn't load file '" << Filename
-             << "'! Continuing as if it's empty.\n";
-      return; // Just continue as if the file were empty
-    }
-    Buf = std::move(*BufOrErr);
-    for (line_iterator I(*Buf, true), E; I != E; ++I)
-      addGlob(*I);
-  }
-
-  std::shared_ptr<MemoryBuffer> Buf;
-};
-} // end anonymous namespace
 
 bool InternalizePass::shouldPreserveGV(const GlobalValue &GV) {
   // Function must be defined here
@@ -134,12 +70,11 @@ bool InternalizePass::maybeInternalize(
       // Otherwise, the comdat can be used to establish dependencies among the
       // group of sections. Thus we have to keep the comdat but switch it to
       // nodeduplicate.
-      // Note: nodeduplicate is not necessary for COFF. wasm doesn't support
-      // nodeduplicate.
+      // Note: nodeduplicate is not necessary for COFF.
       ComdatInfo &Info = ComdatMap.find(C)->second;
       if (Info.Size == 1)
         GO->setComdat(nullptr);
-      else if (!IsWasm)
+      else
         C->setSelectionKind(Comdat::NoDeduplicate);
     }
 
@@ -218,17 +153,9 @@ bool InternalizePass::internalizeModule(Module &M) {
   // FIXME: We should probably add this (and the __stack_chk_guard) via some
   // type of call-back in CodeGen.
   AlwaysPreserved.insert("__stack_chk_fail");
-  if (M.getTargetTriple().isOSAIX())
-    AlwaysPreserved.insert("__ssp_canary_word");
-  else
-    AlwaysPreserved.insert("__stack_chk_guard");
-
-  // Preserve the RPC interface for GPU host callbacks when internalizing.
-  if (M.getTargetTriple().isNVPTX())
-    AlwaysPreserved.insert("__llvm_rpc_client");
+  AlwaysPreserved.insert("__stack_chk_guard");
 
   // Mark all functions not in the api as internal.
-  IsWasm = M.getTargetTriple().isOSBinFormatWasm();
   for (Function &I : M) {
     if (!maybeInternalize(I, ComdatMap))
       continue;
@@ -252,8 +179,6 @@ bool InternalizePass::internalizeModule(Module &M) {
 
   return Changed;
 }
-
-InternalizePass::InternalizePass() : MustPreserveGV(PreserveAPIList()) {}
 
 PreservedAnalyses InternalizePass::run(Module &M, ModuleAnalysisManager &AM) {
   if (!internalizeModule(M))

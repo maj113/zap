@@ -230,8 +230,6 @@ public:
   /// Delete a pointer to a generic Value.
   LLVM_ABI void deleteValue();
 
-  /// Support for debugging, callable in GDB: V->dump()
-  LLVM_ABI void dump() const;
 
   /// Implement operator<< on Value.
   /// @{

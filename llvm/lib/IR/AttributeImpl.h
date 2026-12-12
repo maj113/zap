@@ -379,7 +379,6 @@ public:
     return getTrailingObjects(NumAttrSets);
   }
 
-  void dump() const;
 };
 
 static_assert(std::is_trivially_destructible<AttributeListImpl>::value,

@@ -114,9 +114,6 @@ enum RemapFlags {
   /// to save some compile-time.
   RF_DoNotRemapAtoms = 16,
 
-  /// Indicate that we are importing functions, specifically in the context of
-  /// ThinLTO. There is some ad-hoc behavior required in this mode.
-  RF_Importing = 32,
 };
 
 inline RemapFlags operator|(RemapFlags LHS, RemapFlags RHS) {

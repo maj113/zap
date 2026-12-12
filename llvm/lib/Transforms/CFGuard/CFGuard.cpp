@@ -35,7 +35,7 @@ namespace {
 /// address-taken function.
 class CFGuardImpl {
 public:
-  using Mechanism = CFGuardPass::Mechanism;
+  enum class Mechanism { Check, Dispatch };
 
   /// Inserts a Control Flow Guard (CFG) check on an indirect call using the CFG
   /// check mechanism. When the image is loaded, the loader puts the appropriate

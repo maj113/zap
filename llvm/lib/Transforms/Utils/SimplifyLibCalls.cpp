@@ -49,18 +49,10 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "simplify-lib-calls"
 
-static cl::opt<bool>
-    EnableUnsafeFPShrink("enable-double-float-shrink", cl::Hidden,
-                         cl::init(false),
-                         cl::desc("Enable unsafe double to float "
-                                  "shrinking for math lib calls"));
-
 // Enable conversion of operator new calls with a MemProf hot or cold hint
 // to an operator new call that takes a hot/cold hint. Off by default since
 // not all allocators currently support this extension.
-static cl::opt<bool>
-    OptimizeHotColdNew("optimize-hot-cold-new", cl::Hidden, cl::init(false),
-                       cl::desc("Enable hot/cold operator new library calls"));
+static constexpr bool OptimizeHotColdNew = false;
 enum class OptimizeExistingHotColdNewKind {
   None,
   Cold,
@@ -84,13 +76,8 @@ static cl::opt<OptimizeExistingHotColdNewKind> OptimizeExistingHotColdNew(
             OptimizeExistingHotColdNewKind::Always, "",
             "Always optimize existing hot/cold operator new library calls")),
     cl::init(OptimizeExistingHotColdNewKind::None), cl::ValueOptional);
-static cl::opt<bool> OptimizeNoBuiltinHotColdNew(
-    "optimize-nobuiltin-hot-cold-new-new", cl::Hidden, cl::init(false),
-    cl::desc("Enable transformation of nobuiltin operator new library calls"));
-static cl::opt<bool> MinExistingHotColdNewHint(
-    "min-existing-hot-cold-new-hint", cl::Hidden, cl::init(false),
-    cl::desc("Take the minimum of compiler hint and existing hint when "
-             "optimizing existing hot/cold operator new library calls"));
+static constexpr bool OptimizeNoBuiltinHotColdNew = false;
+static constexpr bool MinExistingHotColdNewHint = false;
 
 namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
@@ -4414,12 +4401,9 @@ Value *LibCallSimplifier::optimizeCall(CallInst *CI, IRBuilderBase &Builder) {
   IRBuilderBase::OperandBundlesGuard Guard(Builder);
   Builder.setDefaultOperandBundles(OpBundles);
 
-  // Command-line parameter overrides instruction attribute.
   // This can't be moved to optimizeFloatingPointLibCall() because it may be
   // used by the intrinsic optimizations.
-  if (EnableUnsafeFPShrink.getNumOccurrences() > 0)
-    UnsafeFPShrink = EnableUnsafeFPShrink;
-  else if (isa<FPMathOperator>(CI) && CI->isFast())
+  if (isa<FPMathOperator>(CI) && CI->isFast())
     UnsafeFPShrink = true;
 
   // First, check for intrinsics.

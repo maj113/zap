@@ -164,7 +164,6 @@ public:
   BasicBlock *getBlock() const { return Block; }
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
   /// The user iterators for a memory access
   using iterator = user_iterator;
@@ -714,7 +713,6 @@ public:
 
   DominatorTree &getDomTree() const { return *DT; }
 
-  LLVM_ABI void dump() const;
   LLVM_ABI void print(raw_ostream &) const;
 
   /// Return true if \p MA represents the live on entry value

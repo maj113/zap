@@ -886,19 +886,6 @@ public:
     TreeEntry *UserTE = nullptr;
     /// The operand index of the use.
     unsigned EdgeIdx = UINT_MAX;
-#ifndef NDEBUG
-    friend inline raw_ostream &operator<<(raw_ostream &OS,
-                                          const BoUpSLP::EdgeInfo &EI) {
-      EI.dump(OS);
-      return OS;
-    }
-    /// Debug print.
-    void dump(raw_ostream &OS) const {
-      OS << "{User:" << (UserTE ? std::to_string(UserTE->Idx) : "null")
-         << " EdgeIdx:" << EdgeIdx << "}";
-    }
-    LLVM_DUMP_METHOD void dump() const { dump(dbgs()); }
-#endif
     bool operator == (const EdgeInfo &Other) const {
       return UserTE == Other.UserTE && EdgeIdx == Other.EdgeIdx;
     }
@@ -2019,58 +2006,6 @@ public:
       }
     }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    LLVM_DUMP_METHOD static StringRef getModeStr(ReorderingMode RMode) {
-      switch (RMode) {
-      case ReorderingMode::Load:
-        return "Load";
-      case ReorderingMode::Opcode:
-        return "Opcode";
-      case ReorderingMode::Constant:
-        return "Constant";
-      case ReorderingMode::Splat:
-        return "Splat";
-      case ReorderingMode::Failed:
-        return "Failed";
-      }
-      llvm_unreachable("Unimplemented Reordering Type");
-    }
-
-    LLVM_DUMP_METHOD static raw_ostream &printMode(ReorderingMode RMode,
-                                                   raw_ostream &OS) {
-      return OS << getModeStr(RMode);
-    }
-
-    /// Debug print.
-    LLVM_DUMP_METHOD static void dumpMode(ReorderingMode RMode) {
-      printMode(RMode, dbgs());
-    }
-
-    friend raw_ostream &operator<<(raw_ostream &OS, ReorderingMode RMode) {
-      return printMode(RMode, OS);
-    }
-
-    LLVM_DUMP_METHOD raw_ostream &print(raw_ostream &OS) const {
-      const unsigned Indent = 2;
-      unsigned Cnt = 0;
-      for (const OperandDataVec &OpDataVec : OpsVec) {
-        OS << "Operand " << Cnt++ << "\n";
-        for (const OperandData &OpData : OpDataVec) {
-          OS.indent(Indent) << "{";
-          if (Value *V = OpData.V)
-            OS << *V;
-          else
-            OS << "null";
-          OS << ", APO:" << OpData.APO << "}\n";
-        }
-        OS << "\n";
-      }
-      return OS;
-    }
-
-    /// Debug print.
-    LLVM_DUMP_METHOD void dump() const { print(dbgs()); }
-#endif
   };
 
   /// Evaluate each pair in \p Candidates and return index into \p Candidates
@@ -3160,21 +3095,6 @@ private:
 #endif
   };
 
-#ifndef NDEBUG
-  void dumpTreeCosts(const TreeEntry *E, InstructionCost ReuseShuffleCost,
-                     InstructionCost VecCost, InstructionCost ScalarCost,
-                     StringRef Banner) const {
-    dbgs() << "SLP: " << Banner << ":\n";
-    E->dump();
-    dbgs() << "SLP: Costs:\n";
-    dbgs() << "SLP:     ReuseShuffleCost = " << ReuseShuffleCost << "\n";
-    dbgs() << "SLP:     VectorCost = " << VecCost << "\n";
-    dbgs() << "SLP:     ScalarCost = " << ScalarCost << "\n";
-    dbgs() << "SLP:     ReuseShuffleCost + VecCost - ScalarCost = "
-           << ReuseShuffleCost + VecCost - ScalarCost << "\n";
-  }
-#endif
-
   /// Create a new gather TreeEntry
   TreeEntry *newGatherTreeEntry(ArrayRef<Value *> VL,
                                 const InstructionsState &S,
@@ -3335,20 +3255,6 @@ private:
   /// -- Vectorization State --
   /// Holds all of the tree entries.
   TreeEntry::VecTreeTy VectorizableTree;
-
-#ifndef NDEBUG
-  /// Debug printer.
-  LLVM_DUMP_METHOD void dumpVectorizableTree() const {
-    for (unsigned Id = 0, IdE = VectorizableTree.size(); Id != IdE; ++Id) {
-      VectorizableTree[Id]->dump();
-      if (TransformedToGatherNodes.contains(VectorizableTree[Id].get()))
-        dbgs() << "[[TRANSFORMED TO GATHER]]";
-      else if (DeletedNodes.contains(VectorizableTree[Id].get()))
-        dbgs() << "[[DELETED NODE]]";
-      dbgs() << "\n";
-    }
-  }
-#endif
 
   /// Get list of vector entries, associated with the value \p V.
   ArrayRef<TreeEntry *> getTreeEntries(const Value *V) const {
@@ -3840,29 +3746,7 @@ private:
 
     static bool classof(const ScheduleEntity *) { return true; }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    void dump(raw_ostream &OS) const {
-      if (const auto *SD = dyn_cast<ScheduleData>(this))
-        return SD->dump(OS);
-      if (const auto *CD = dyn_cast<ScheduleCopyableData>(this))
-        return CD->dump(OS);
-      return cast<ScheduleBundle>(this)->dump(OS);
-    }
-
-    LLVM_DUMP_METHOD void dump() const {
-      dump(dbgs());
-      dbgs() << '\n';
-    }
-#endif // if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
   };
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  friend inline raw_ostream &operator<<(raw_ostream &OS,
-                                        const BoUpSLP::ScheduleEntity &SE) {
-    SE.dump(OS);
-    return OS;
-  }
-#endif
 
   /// Contains all scheduling relevant data for an instruction.
   /// A ScheduleData either represents a single instruction or a member of an
@@ -4037,14 +3921,6 @@ private:
     bool MayWriteToMemory = false;
   };
 
-#ifndef NDEBUG
-  friend inline raw_ostream &operator<<(raw_ostream &OS,
-                                        const BoUpSLP::ScheduleData &SD) {
-    SD.dump(OS);
-    return OS;
-  }
-#endif
-
   class ScheduleBundle final : public ScheduleEntity {
     /// The schedule data for the instructions in the bundle.
     SmallVector<ScheduleEntity *> Bundle;
@@ -4165,14 +4041,6 @@ private:
 #endif // NDEBUG
   };
 
-#ifndef NDEBUG
-  friend inline raw_ostream &operator<<(raw_ostream &OS,
-                                        const BoUpSLP::ScheduleBundle &Bundle) {
-    Bundle.dump(OS);
-    return OS;
-  }
-#endif
-
   /// Contains all scheduling relevant data for the copyable instruction.
   /// It models the virtual instructions, supposed to replace the original
   /// instructions. E.g., if instruction %0 = load is a part of the bundle [%0,
@@ -4253,15 +4121,6 @@ private:
     ScheduleBundle &getBundle() { return Bundle; }
     const ScheduleBundle &getBundle() const { return Bundle; }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-    void dump(raw_ostream &OS) const { OS << "[Copyable]" << *getInst(); }
-
-    LLVM_DUMP_METHOD void dump() const {
-      dump(dbgs());
-      dbgs() << '\n';
-    }
-#endif // !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-
   private:
     /// true, if it has valid dependency information. These nodes always have
     /// only single dependency.
@@ -4273,14 +4132,6 @@ private:
     /// Note that this is negative as long as Dependencies is not calculated.
     int UnscheduledDeps = ScheduleData::InvalidDeps;
   };
-
-#ifndef NDEBUG
-  friend inline raw_ostream &
-  operator<<(raw_ostream &OS, const BoUpSLP::ScheduleCopyableData &SD) {
-    SD.dump(OS);
-    return OS;
-  }
-#endif
 
   friend struct GraphTraits<BoUpSLP *>;
   friend struct DOTGraphTraits<BoUpSLP *>;
@@ -20947,7 +20798,6 @@ BoUpSLP::isGatherShuffledSingleRegisterEntry(
     return std::nullopt;
   auto *NodeUI = DT->getNode(TEInsertBlock);
   assert(NodeUI && "Should only process reachable instructions");
-  SmallPtrSet<Value *, 4> GatheredScalars(llvm::from_range, VL);
   auto CheckOrdering = [&](const Instruction *InsertPt) {
     // Argument InsertPt is an instruction where vector code for some other
     // tree entry (one that shares one or more scalars with TE) is going to be
@@ -27830,9 +27680,7 @@ void BoUpSLP::BlockScheduling::initScheduleData(Instruction *FromI,
         // Simple InvariantLoad does not depend on other memory accesses.
         !CanIgnoreLoad(I) &&
         (!isa<IntrinsicInst>(I) ||
-         (cast<IntrinsicInst>(I)->getIntrinsicID() != Intrinsic::sideeffect &&
-          cast<IntrinsicInst>(I)->getIntrinsicID() !=
-              Intrinsic::pseudoprobe))) {
+         cast<IntrinsicInst>(I)->getIntrinsicID() != Intrinsic::sideeffect)) {
       // Update the linked list of memory accessing instructions.
       if (CurrentLoadStore) {
         CurrentLoadStore->setNextLoadStore(SD);
@@ -36501,8 +36349,7 @@ bool SLPVectorizerPass::vectorizeChainsInBlock(
     // The values, feeding only the assumes, and the instructions, producing no
     // code, are dropped before the codegen, the tree is rejected for them
     // anyway.
-    if (isAssumeLikeIntrinsic(&*It) || isa<PseudoProbeInst>(It) ||
-        R.isEphemeralValue(&*It))
+    if (isAssumeLikeIntrinsic(&*It) || R.isEphemeralValue(&*It))
       continue;
 
     if (isa<InsertElementInst, InsertValueInst>(It))
@@ -36614,7 +36461,7 @@ bool SLPVectorizerPass::vectorizeSplitStorePoorThroughputSeeds(BasicBlock *BB,
   };
   auto IsCandidate = [&](Instruction &I, PoorThroughputOpCache &Cache) {
     return !R.isDeleted(&I) && !isAssumeLikeIntrinsic(&I) &&
-           !isa<PseudoProbeInst>(I) && !R.isEphemeralValue(&I) &&
+           !R.isEphemeralValue(&I) &&
            !isNonVectorizableInst(*Opts, &I, TLI) &&
            isPoorThroughputOp(Opts->slp_revec, &I, *TTI, *TLI, Cache,
                               R.getCostKind(), R.getMaxVecRegSize());
