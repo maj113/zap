@@ -42,7 +42,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <iterator>
 #include <utility>
@@ -50,9 +49,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "aarch64-falkor-hwpf-fix"
-
-DEBUG_COUNTER(FixCounter, "falkor-hwpf",
-              "Controls which tag collisions are avoided");
 
 namespace {
 
@@ -712,10 +708,6 @@ void FalkorHWPFFix::runOnLoop(MachineLoop &L, MachineFunction &Fn) {
       auto &OldCollisions = TagMap[*OptOldTag];
       if (OldCollisions.size() <= 1)
         continue;
-
-      if (!DebugCounter::shouldExecute(FixCounter)) {
-        continue;
-      }
 
       // Add the non-base registers of MI as live so we don't use them as
       // scratch registers.

@@ -38,7 +38,6 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <cassert>
 #include <cstdint>
@@ -48,11 +47,6 @@
 #include <optional>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "aarch64-ldst-opt"
-
-DEBUG_COUNTER(RegRenamingCounter, DEBUG_TYPE "-reg-renaming",
-              "Controls which pairs are considered for renaming");
 
 #define AARCH64_LOAD_STORE_OPT_NAME "AArch64 load / store optimization pass"
 
@@ -1890,9 +1884,6 @@ static std::optional<MCPhysReg> findRenameRegForSameLdStRegPair(
     SmallPtrSetImpl<const TargetRegisterClass *> &RequiredClasses,
     const TargetRegisterInfo *TRI) {
   std::optional<MCPhysReg> RenameReg;
-  if (!DebugCounter::shouldExecute(RegRenamingCounter))
-    return RenameReg;
-
   auto *RegClass = TRI->getMinimalPhysRegClass(getLdStRegOp(FirstMI).getReg());
   MachineFunction &MF = *FirstMI.getParent()->getParent();
   if (!RegClass || !MF.getRegInfo().tracksLiveness())
