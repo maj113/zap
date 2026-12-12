@@ -36,20 +36,14 @@ add_tablegen(llvm-tblgen LLVM
   CallingConvEmitter.cpp
   CodeEmitterGen.cpp
   CodeGenMapTable.cpp
-  CompressInstEmitter.cpp
-  CTagsEmitter.cpp
   DAGISelEmitter.cpp
   DAGISelMatcher.cpp
   DAGISelMatcherEmitter.cpp
   DAGISelMatcherGen.cpp
   DAGISelMatcherOpt.cpp
-  DFAEmitter.cpp
   FastISelEmitter.cpp
-  InstrDocsEmitter.cpp
   InstrInfoEmitter.cpp
   llvm-tblgen.cpp
-  MacroFusionPredicatorEmitter.cpp
-  OptionRSTEmitter.cpp
   PseudoLoweringEmitter.cpp
   RegisterInfoEmitter.cpp
   SDNodeInfoEmitter.cpp
