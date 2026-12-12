@@ -3334,7 +3334,7 @@ static unsigned computeBytesPoppedByCalleeForSRet(const X86Subtarget *Subtarget,
 
   if (CB)
     if (CB->arg_empty() || !CB->paramHasAttr(0, Attribute::StructRet) ||
-        CB->paramHasAttr(0, Attribute::InReg) || Subtarget->isTargetMCU())
+        CB->paramHasAttr(0, Attribute::InReg))
       return 0;
 
   return 4;

@@ -52,10 +52,9 @@ protected:
 X86ELFObjectWriter::X86ELFObjectWriter(bool IsELF64, uint8_t OSABI,
                                        uint16_t EMachine)
     : MCELFObjectTargetWriter(IsELF64, OSABI, EMachine,
-                              // Only i386 and IAMCU use Rel instead of RelA.
+                              // Only i386 uses Rel instead of RelA.
                               /*HasRelocationAddend*/
-                              (EMachine != ELF::EM_386) &&
-                                  (EMachine != ELF::EM_IAMCU)) {}
+                              EMachine != ELF::EM_386) {}
 
 static X86_64RelType getType64(MCFixupKind Kind, X86::Specifier &Specifier,
                                bool &IsPCRel) {
@@ -360,8 +359,7 @@ unsigned X86ELFObjectWriter::getRelocType(const MCFixup &Fixup,
   if (getEMachine() == ELF::EM_X86_64)
     return getRelocType64(Fixup.getLoc(), Specifier, Type, IsPCRel, Kind);
 
-  assert((getEMachine() == ELF::EM_386 || getEMachine() == ELF::EM_IAMCU) &&
-         "Unsupported ELF machine type.");
+  assert(getEMachine() == ELF::EM_386 && "Unsupported ELF machine type.");
 
   X86_32RelType RelType = RT32_NONE;
   switch (Type) {

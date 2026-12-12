@@ -1169,25 +1169,6 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
                               "flavor number " + Twine(nflavor) + " in " +
                               CmdName + " command");
       }
-    } else if (cputype == MachO::CPU_TYPE_ARM) {
-      if (flavor == MachO::ARM_THREAD_STATE) {
-        if (count != MachO::ARM_THREAD_STATE_COUNT)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " count not ARM_THREAD_STATE_COUNT for "
-                                "flavor number " + Twine(nflavor) + " which is "
-                                "a ARM_THREAD_STATE flavor in " + CmdName +
-                                " command");
-        if (state + sizeof(MachO::arm_thread_state32_t) > end)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " ARM_THREAD_STATE extends past end of "
-                                "command in " + CmdName + " command");
-        state += sizeof(MachO::arm_thread_state32_t);
-      } else {
-        return malformedError("load command " + Twine(LoadCommandIndex) +
-                              " unknown flavor (" + Twine(flavor) + ") for "
-                              "flavor number " + Twine(nflavor) + " in " +
-                              CmdName + " command");
-      }
     } else if (cputype == MachO::CPU_TYPE_ARM64 ||
                cputype == MachO::CPU_TYPE_ARM64_32) {
       if (flavor == MachO::ARM_THREAD_STATE64) {
@@ -1202,25 +1183,6 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
                                 " ARM_THREAD_STATE64 extends past end of "
                                 "command in " + CmdName + " command");
         state += sizeof(MachO::arm_thread_state64_t);
-      } else {
-        return malformedError("load command " + Twine(LoadCommandIndex) +
-                              " unknown flavor (" + Twine(flavor) + ") for "
-                              "flavor number " + Twine(nflavor) + " in " +
-                              CmdName + " command");
-      }
-    } else if (cputype == MachO::CPU_TYPE_POWERPC) {
-      if (flavor == MachO::PPC_THREAD_STATE) {
-        if (count != MachO::PPC_THREAD_STATE_COUNT)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " count not PPC_THREAD_STATE_COUNT for "
-                                "flavor number " + Twine(nflavor) + " which is "
-                                "a PPC_THREAD_STATE flavor in " + CmdName +
-                                " command");
-        if (state + sizeof(MachO::ppc_thread_state32_t) > end)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " PPC_THREAD_STATE extends past end of "
-                                "command in " + CmdName + " command");
-        state += sizeof(MachO::ppc_thread_state32_t);
       } else {
         return malformedError("load command " + Twine(LoadCommandIndex) +
                               " unknown flavor (" + Twine(flavor) + ") for "
@@ -2380,25 +2342,6 @@ void MachOObjectFile::getRelocationTypeName(
         res = Table[RType];
       break;
     }
-    case Triple::arm: {
-      static const char *const Table[] =  {
-        "ARM_RELOC_VANILLA",
-        "ARM_RELOC_PAIR",
-        "ARM_RELOC_SECTDIFF",
-        "ARM_RELOC_LOCAL_SECTDIFF",
-        "ARM_RELOC_PB_LA_PTR",
-        "ARM_RELOC_BR24",
-        "ARM_THUMB_RELOC_BR22",
-        "ARM_THUMB_32BIT_BRANCH",
-        "ARM_RELOC_HALF",
-        "ARM_RELOC_HALF_SECTDIFF" };
-
-      if (RType > 9)
-        res = "Unknown";
-      else
-        res = Table[RType];
-      break;
-    }
     case Triple::aarch64:
     case Triple::aarch64_32: {
       static const char *const Table[] = {
@@ -2415,55 +2358,6 @@ void MachOObjectFile::getRelocationTypeName(
       else
         res = Table[RType];
       break;
-    }
-    case Triple::ppc: {
-      static const char *const Table[] =  {
-        "PPC_RELOC_VANILLA",
-        "PPC_RELOC_PAIR",
-        "PPC_RELOC_BR14",
-        "PPC_RELOC_BR24",
-        "PPC_RELOC_HI16",
-        "PPC_RELOC_LO16",
-        "PPC_RELOC_HA16",
-        "PPC_RELOC_LO14",
-        "PPC_RELOC_SECTDIFF",
-        "PPC_RELOC_PB_LA_PTR",
-        "PPC_RELOC_HI16_SECTDIFF",
-        "PPC_RELOC_LO16_SECTDIFF",
-        "PPC_RELOC_HA16_SECTDIFF",
-        "PPC_RELOC_JBSR",
-        "PPC_RELOC_LO14_SECTDIFF",
-        "PPC_RELOC_LOCAL_SECTDIFF" };
-
-      if (RType > 15)
-        res = "Unknown";
-      else
-        res = Table[RType];
-      break;
-    }
-    case Triple::riscv32: {
-      static const char *const Table[] = {
-          "RISCV_RELOC_UNSIGNED", "RISCV_RELOC_SUBTRACTOR",
-          "RISCV_RELOC_BRANCH21", "RISCV_RELOC_HI20",
-          "RISCV_RELOC_LO12",     "RISCV_RELOC_GOT_HI20",
-          "RISCV_RELOC_GOT_LO12", "RISCV_RELOC_POINTER_TO_GOT",
-          "RISCV_RELOC_ADDEND",
-      };
-
-      if (RType >= std::size(Table))
-        res = "Unknown";
-      else
-        res = Table[RType];
-      Result.append(res.begin(), res.end());
-      if ((RType == MachO::RISCV_RELOC_HI20 ||
-           RType == MachO::RISCV_RELOC_GOT_HI20 ||
-           RType == MachO::RISCV_RELOC_LO12 ||
-           RType == MachO::RISCV_RELOC_GOT_LO12) &&
-          getAnyRelocationPCRel(getRelocation(Rel))) {
-        StringRef PCRel("(pcrel)");
-        Result.append(PCRel.begin(), PCRel.end());
-      }
-      return;
     }
     case Triple::UnknownArch:
       res = "Unknown";
@@ -2749,14 +2643,8 @@ StringRef MachOObjectFile::getFileFormatName() const {
     switch (CPUType) {
     case MachO::CPU_TYPE_I386:
       return "Mach-O 32-bit i386";
-    case MachO::CPU_TYPE_ARM:
-      return "Mach-O arm";
     case MachO::CPU_TYPE_ARM64_32:
       return "Mach-O arm64 (ILP32)";
-    case MachO::CPU_TYPE_POWERPC:
-      return "Mach-O 32-bit ppc";
-    case MachO::CPU_TYPE_RISCV:
-      return "Mach-O 32-bit RISC-V";
     default:
       return "Mach-O 32-bit unknown";
     }
@@ -2767,8 +2655,6 @@ StringRef MachOObjectFile::getFileFormatName() const {
     return "Mach-O 64-bit x86-64";
   case MachO::CPU_TYPE_ARM64:
     return "Mach-O arm64";
-  case MachO::CPU_TYPE_POWERPC64:
-    return "Mach-O 64-bit ppc64";
   default:
     return "Mach-O 64-bit unknown";
   }
@@ -2780,18 +2666,10 @@ Triple::ArchType MachOObjectFile::getArch(uint32_t CPUType, uint32_t CPUSubType)
     return Triple::x86;
   case MachO::CPU_TYPE_X86_64:
     return Triple::x86_64;
-  case MachO::CPU_TYPE_ARM:
-    return Triple::arm;
   case MachO::CPU_TYPE_ARM64:
     return Triple::aarch64;
   case MachO::CPU_TYPE_ARM64_32:
     return Triple::aarch64_32;
-  case MachO::CPU_TYPE_POWERPC:
-    return Triple::ppc;
-  case MachO::CPU_TYPE_POWERPC64:
-    return Triple::ppc64;
-  case MachO::CPU_TYPE_RISCV:
-    return Triple::riscv32;
   default:
     return Triple::UnknownArch;
   }
@@ -2825,79 +2703,6 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
       if (ArchFlag)
         *ArchFlag = "x86_64h";
       return Triple("x86_64h-apple-darwin");
-    default:
-      return Triple();
-    }
-  case MachO::CPU_TYPE_ARM:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_ARM_V4T:
-      if (ArchFlag)
-        *ArchFlag = "armv4t";
-      return Triple("armv4t-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V5TEJ:
-      if (ArchFlag)
-        *ArchFlag = "armv5e";
-      return Triple("armv5e-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_XSCALE:
-      if (ArchFlag)
-        *ArchFlag = "xscale";
-      return Triple("xscale-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V6:
-      if (ArchFlag)
-        *ArchFlag = "armv6";
-      return Triple("armv6-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V6M:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m0";
-      if (ArchFlag)
-        *ArchFlag = "armv6m";
-      return Triple("armv6m-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V7:
-      if (ArchFlag)
-        *ArchFlag = "armv7";
-      return Triple("armv7-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V7EM:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m4";
-      if (ArchFlag)
-        *ArchFlag = "armv7em";
-      return Triple("thumbv7em-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V7K:
-      if (McpuDefault)
-        *McpuDefault = "cortex-a7";
-      if (ArchFlag)
-        *ArchFlag = "armv7k";
-      return Triple("armv7k-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V7M:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m3";
-      if (ArchFlag)
-        *ArchFlag = "armv7m";
-      return Triple("thumbv7m-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V7S:
-      if (McpuDefault)
-        *McpuDefault = "cortex-a7";
-      if (ArchFlag)
-        *ArchFlag = "armv7s";
-      return Triple("armv7s-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V8M_BASE:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m23";
-      if (ArchFlag)
-        *ArchFlag = "armv8m.base";
-      return Triple("thumbv8m-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V8M_MAIN:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m33";
-      if (ArchFlag)
-        *ArchFlag = "armv8m.main";
-      return Triple("thumbv8m-apple-darwin");
-    case MachO::CPU_SUBTYPE_ARM_V8_1M_MAIN:
-      if (McpuDefault)
-        *McpuDefault = "cortex-m52";
-      if (ArchFlag)
-        *ArchFlag = "armv8.1m.main";
-      return Triple("thumbv8m-apple-darwin");
     default:
       return Triple();
     }
@@ -2935,33 +2740,6 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
     default:
       return Triple();
     }
-  case MachO::CPU_TYPE_POWERPC:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_POWERPC_ALL:
-      if (ArchFlag)
-        *ArchFlag = "ppc";
-      return Triple("ppc-apple-darwin");
-    default:
-      return Triple();
-    }
-  case MachO::CPU_TYPE_POWERPC64:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_POWERPC_ALL:
-      if (ArchFlag)
-        *ArchFlag = "ppc64";
-      return Triple("ppc64-apple-darwin");
-    default:
-      return Triple();
-    }
-  case MachO::CPU_TYPE_RISCV:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_RISCV_ALL:
-      if (ArchFlag)
-        *ArchFlag = "riscv32";
-      return Triple("riscv32-apple-macho");
-    default:
-      return Triple();
-    }
   default:
     return Triple();
   }
@@ -2977,12 +2755,8 @@ bool MachOObjectFile::isValidArch(StringRef ArchFlag) {
 }
 
 ArrayRef<StringRef> MachOObjectFile::getValidArchs() {
-  static const std::array<StringRef, 22> ValidArchs = {{
-      "i386",          "x86_64", "x86_64h", "armv4t",      "arm",
-      "armv5e",        "armv6",  "armv6m",  "armv7",       "armv7em",
-      "armv7k",        "armv7m", "armv7s",  "armv8m.base", "armv8m.main",
-      "armv8.1m.main", "arm64",  "arm64e",  "arm64e.x1",   "arm64_32",
-      "ppc",           "ppc64",
+  static const std::array<StringRef, 7> ValidArchs = {{
+      "i386", "x86_64", "x86_64h", "arm64", "arm64e", "arm64e.x1", "arm64_32",
   }};
 
   return ValidArchs;
@@ -5450,12 +5224,6 @@ bool MachOObjectFile::isMachOPairedReloc(uint64_t RelocType, uint64_t Arch) {
            RelocType == MachO::GENERIC_RELOC_LOCAL_SECTDIFF;
   case Triple::x86_64:
     return RelocType == MachO::X86_64_RELOC_SUBTRACTOR;
-  case Triple::arm:
-  case Triple::thumb:
-    return RelocType == MachO::ARM_RELOC_SECTDIFF ||
-           RelocType == MachO::ARM_RELOC_LOCAL_SECTDIFF ||
-           RelocType == MachO::ARM_RELOC_HALF ||
-           RelocType == MachO::ARM_RELOC_HALF_SECTDIFF;
   case Triple::aarch64:
     return RelocType == MachO::ARM64_RELOC_SUBTRACTOR;
   default:

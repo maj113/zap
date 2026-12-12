@@ -38,14 +38,10 @@ template <typename T> Triple::ArchType getMachineArchType(T machine) {
     return llvm::Triple::ArchType::x86;
   case COFF::IMAGE_FILE_MACHINE_AMD64:
     return llvm::Triple::ArchType::x86_64;
-  case COFF::IMAGE_FILE_MACHINE_ARMNT:
-    return llvm::Triple::ArchType::thumb;
   case COFF::IMAGE_FILE_MACHINE_ARM64:
   case COFF::IMAGE_FILE_MACHINE_ARM64EC:
   case COFF::IMAGE_FILE_MACHINE_ARM64X:
     return llvm::Triple::ArchType::aarch64;
-  case COFF::IMAGE_FILE_MACHINE_R4000:
-    return llvm::Triple::ArchType::mipsel;
   default:
     return llvm::Triple::ArchType::UnknownArch;
   }

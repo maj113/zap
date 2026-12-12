@@ -723,17 +723,7 @@ void X86FrameLowering::emitStackProbe(
     MachineFunction &MF, MachineBasicBlock &MBB,
     MachineBasicBlock::iterator MBBI, const DebugLoc &DL, bool InProlog,
     std::optional<MachineFunction::DebugInstrOperandPair> InstrNum) const {
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
-  if (STI.isTargetWindowsCoreCLR()) {
-    if (InProlog) {
-      BuildMI(MBB, MBBI, DL, TII.get(X86::STACKALLOC_W_PROBING))
-          .addImm(0 /* no explicit stack size */);
-    } else {
-      emitStackProbeInline(MF, MBB, MBBI, DL, false);
-    }
-  } else {
-    emitStackProbeCall(MF, MBB, MBBI, DL, InProlog, InstrNum);
-  }
+  emitStackProbeCall(MF, MBB, MBBI, DL, InProlog, InstrNum);
 }
 
 bool X86FrameLowering::stackProbeFunctionModifiesSP() const {
@@ -757,11 +747,7 @@ void X86FrameLowering::emitStackProbeInline(MachineFunction &MF,
                                             MachineBasicBlock::iterator MBBI,
                                             const DebugLoc &DL,
                                             bool InProlog) const {
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
-  if (STI.isTargetWindowsCoreCLR() && STI.is64Bit())
-    emitStackProbeInlineWindowsCoreCLR64(MF, MBB, MBBI, DL, InProlog);
-  else
-    emitStackProbeInlineGeneric(MF, MBB, MBBI, DL, InProlog);
+  emitStackProbeInlineGeneric(MF, MBB, MBBI, DL, InProlog);
 }
 
 void X86FrameLowering::emitStackProbeInlineGeneric(
@@ -772,8 +758,6 @@ void X86FrameLowering::emitStackProbeInlineGeneric(
 
   const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
   const X86TargetLowering &TLI = *STI.getTargetLowering();
-  assert(!(STI.is64Bit() && STI.isTargetWindowsCoreCLR()) &&
-         "different expansion expected for CoreCLR 64 bit");
 
   const uint64_t StackProbeSize = TLI.getStackProbeSize(MF);
   uint64_t ProbeChunk = StackProbeSize * 8;
@@ -1039,250 +1023,6 @@ void X86FrameLowering::emitStackProbeInlineGenericLoop(
 
   // Update Live In information
   fullyRecomputeLiveIns({tailMBB, testMBB});
-}
-
-void X86FrameLowering::emitStackProbeInlineWindowsCoreCLR64(
-    MachineFunction &MF, MachineBasicBlock &MBB,
-    MachineBasicBlock::iterator MBBI, const DebugLoc &DL, bool InProlog) const {
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
-  assert(STI.is64Bit() && "different expansion needed for 32 bit");
-  assert(STI.isTargetWindowsCoreCLR() && "custom expansion expects CoreCLR");
-  const TargetInstrInfo &TII = *STI.getInstrInfo();
-  const BasicBlock *LLVM_BB = MBB.getBasicBlock();
-
-  assert(MBB.computeRegisterLiveness(TRI, X86::EFLAGS, MBBI) !=
-             MachineBasicBlock::LQR_Live &&
-         "Inline stack probe loop will clobber live EFLAGS.");
-
-  // RAX contains the number of bytes of desired stack adjustment.
-  // The handling here assumes this value has already been updated so as to
-  // maintain stack alignment.
-  //
-  // We need to exit with RSP modified by this amount and execute suitable
-  // page touches to notify the OS that we're growing the stack responsibly.
-  // All stack probing must be done without modifying RSP.
-  //
-  // MBB:
-  //    SizeReg = RAX;
-  //    ZeroReg = 0
-  //    CopyReg = RSP
-  //    Flags, TestReg = CopyReg - SizeReg
-  //    FinalReg = !Flags.Ovf ? TestReg : ZeroReg
-  //    LimitReg = gs magic thread env access
-  //    if FinalReg >= LimitReg goto ContinueMBB
-  // RoundBB:
-  //    RoundReg = page address of FinalReg
-  // LoopMBB:
-  //    LoopReg = PHI(LimitReg,ProbeReg)
-  //    ProbeReg = LoopReg - PageSize
-  //    [ProbeReg] = 0
-  //    if (ProbeReg > RoundReg) goto LoopMBB
-  // ContinueMBB:
-  //    RSP = RSP - RAX
-  //    [rest of original MBB]
-
-  // Set up the new basic blocks
-  MachineBasicBlock *RoundMBB = MF.CreateMachineBasicBlock(LLVM_BB);
-  MachineBasicBlock *LoopMBB = MF.CreateMachineBasicBlock(LLVM_BB);
-  MachineBasicBlock *ContinueMBB = MF.CreateMachineBasicBlock(LLVM_BB);
-
-  MachineFunction::iterator MBBIter = std::next(MBB.getIterator());
-  MF.insert(MBBIter, RoundMBB);
-  MF.insert(MBBIter, LoopMBB);
-  MF.insert(MBBIter, ContinueMBB);
-
-  // Split MBB and move the tail portion down to ContinueMBB.
-  MachineBasicBlock::iterator BeforeMBBI = std::prev(MBBI);
-  ContinueMBB->splice(ContinueMBB->begin(), &MBB, MBBI, MBB.end());
-  ContinueMBB->transferSuccessorsAndUpdatePHIs(&MBB);
-
-  // Some useful constants
-  const int64_t ThreadEnvironmentStackLimit = 0x10;
-  const int64_t PageSize = 0x1000;
-  const int64_t PageMask = ~(PageSize - 1);
-
-  // Registers we need. For the normal case we use virtual
-  // registers. For the prolog expansion we use RAX, RCX and RDX.
-  MachineRegisterInfo &MRI = MF.getRegInfo();
-  const TargetRegisterClass *RegClass = &X86::GR64RegClass;
-  const Register
-      SizeReg = InProlog ? X86::RAX : MRI.createVirtualRegister(RegClass),
-      ZeroReg = InProlog ? X86::RCX : MRI.createVirtualRegister(RegClass),
-      CopyReg = InProlog ? X86::RDX : MRI.createVirtualRegister(RegClass),
-      TestReg = InProlog ? X86::RDX : MRI.createVirtualRegister(RegClass),
-      FinalReg = InProlog ? X86::RDX : MRI.createVirtualRegister(RegClass),
-      RoundedReg = InProlog ? X86::RDX : MRI.createVirtualRegister(RegClass),
-      LimitReg = InProlog ? X86::RCX : MRI.createVirtualRegister(RegClass),
-      JoinReg = InProlog ? X86::RCX : MRI.createVirtualRegister(RegClass),
-      ProbeReg = InProlog ? X86::RCX : MRI.createVirtualRegister(RegClass);
-
-  // SP-relative offsets where we can save RCX and RDX.
-  int64_t RCXShadowSlot = 0;
-  int64_t RDXShadowSlot = 0;
-
-  // If inlining in the prolog, save RCX and RDX.
-  if (InProlog) {
-    // Compute the offsets. We need to account for things already
-    // pushed onto the stack at this point: return address, frame
-    // pointer (if used), and callee saves.
-    X86MachineFunctionInfo *X86FI = MF.getInfo<X86MachineFunctionInfo>();
-    const int64_t CalleeSaveSize = X86FI->getCalleeSavedFrameSize();
-    const bool HasFP = hasFP(MF);
-
-    // Check if we need to spill RCX and/or RDX.
-    // Here we assume that no earlier prologue instruction changes RCX and/or
-    // RDX, so checking the block live-ins is enough.
-    const bool IsRCXLiveIn = MBB.isLiveIn(X86::RCX);
-    const bool IsRDXLiveIn = MBB.isLiveIn(X86::RDX);
-    int64_t InitSlot = 8 + CalleeSaveSize + (HasFP ? 8 : 0);
-    // Assign the initial slot to both registers, then change RDX's slot if both
-    // need to be spilled.
-    if (IsRCXLiveIn)
-      RCXShadowSlot = InitSlot;
-    if (IsRDXLiveIn)
-      RDXShadowSlot = InitSlot;
-    if (IsRDXLiveIn && IsRCXLiveIn)
-      RDXShadowSlot += 8;
-    // Emit the saves if needed.
-    if (IsRCXLiveIn)
-      addRegOffset(BuildMI(&MBB, DL, TII.get(X86::MOV64mr)), X86::RSP,
-                   RCXShadowSlot)
-          .addReg(X86::RCX);
-    if (IsRDXLiveIn)
-      addRegOffset(BuildMI(&MBB, DL, TII.get(X86::MOV64mr)), X86::RSP,
-                   RDXShadowSlot)
-          .addReg(X86::RDX);
-  } else {
-    // Not in the prolog. Copy RAX to a virtual reg.
-    BuildMI(&MBB, DL, TII.get(X86::MOV64rr), SizeReg).addReg(X86::RAX);
-  }
-
-  // Add code to MBB to check for overflow and set the new target stack pointer
-  // to zero if so.
-  BuildMI(&MBB, DL, TII.get(X86::XOR64rr), ZeroReg)
-      .addReg(ZeroReg, RegState::Undef)
-      .addReg(ZeroReg, RegState::Undef)
-      .setOperandDead(3); // implicit-def $eflags
-  BuildMI(&MBB, DL, TII.get(X86::MOV64rr), CopyReg).addReg(X86::RSP);
-  BuildMI(&MBB, DL, TII.get(X86::SUB64rr), TestReg)
-      .addReg(CopyReg)
-      .addReg(SizeReg);
-  BuildMI(&MBB, DL, TII.get(X86::CMOV64rr), FinalReg)
-      .addReg(TestReg)
-      .addReg(ZeroReg)
-      .addImm(X86::COND_B);
-
-  // FinalReg now holds final stack pointer value, or zero if
-  // allocation would overflow. Compare against the current stack
-  // limit from the thread environment block. Note this limit is the
-  // lowest touched page on the stack, not the point at which the OS
-  // will cause an overflow exception, so this is just an optimization
-  // to avoid unnecessarily touching pages that are below the current
-  // SP but already committed to the stack by the OS.
-  BuildMI(&MBB, DL, TII.get(X86::MOV64rm), LimitReg)
-      .addReg(0)
-      .addImm(1)
-      .addReg(0)
-      .addImm(ThreadEnvironmentStackLimit)
-      .addReg(X86::GS);
-  BuildMI(&MBB, DL, TII.get(X86::CMP64rr)).addReg(FinalReg).addReg(LimitReg);
-  // Jump if the desired stack pointer is at or above the stack limit.
-  BuildMI(&MBB, DL, TII.get(X86::JCC_1))
-      .addMBB(ContinueMBB)
-      .addImm(X86::COND_AE);
-
-  // Add code to roundMBB to round the final stack pointer to a page boundary.
-  if (InProlog)
-    RoundMBB->addLiveIn(FinalReg);
-  BuildMI(RoundMBB, DL, TII.get(X86::AND64ri32), RoundedReg)
-      .addReg(FinalReg)
-      .addImm(PageMask)
-      .setOperandDead(3); // implicit-def $eflags
-  BuildMI(RoundMBB, DL, TII.get(X86::JMP_1)).addMBB(LoopMBB);
-
-  // LimitReg now holds the current stack limit, RoundedReg page-rounded
-  // final RSP value. Add code to loopMBB to decrement LimitReg page-by-page
-  // and probe until we reach RoundedReg.
-  if (!InProlog) {
-    BuildMI(LoopMBB, DL, TII.get(X86::PHI), JoinReg)
-        .addReg(LimitReg)
-        .addMBB(RoundMBB)
-        .addReg(ProbeReg)
-        .addMBB(LoopMBB);
-  }
-
-  if (InProlog)
-    LoopMBB->addLiveIn(JoinReg);
-  addRegOffset(BuildMI(LoopMBB, DL, TII.get(X86::LEA64r), ProbeReg), JoinReg,
-               -PageSize);
-
-  // Probe by storing a byte onto the stack.
-  BuildMI(LoopMBB, DL, TII.get(X86::MOV8mi))
-      .addReg(ProbeReg)
-      .addImm(1)
-      .addReg(0)
-      .addImm(0)
-      .addReg(0)
-      .addImm(0);
-
-  if (InProlog)
-    LoopMBB->addLiveIn(RoundedReg);
-  BuildMI(LoopMBB, DL, TII.get(X86::CMP64rr))
-      .addReg(RoundedReg)
-      .addReg(ProbeReg);
-  BuildMI(LoopMBB, DL, TII.get(X86::JCC_1))
-      .addMBB(LoopMBB)
-      .addImm(X86::COND_NE);
-
-  MachineBasicBlock::iterator ContinueMBBI = ContinueMBB->getFirstNonPHI();
-
-  // If in prolog, restore RDX and RCX.
-  if (InProlog) {
-    if (RCXShadowSlot) // It means we spilled RCX in the prologue.
-      addRegOffset(BuildMI(*ContinueMBB, ContinueMBBI, DL,
-                           TII.get(X86::MOV64rm), X86::RCX),
-                   X86::RSP, RCXShadowSlot);
-    if (RDXShadowSlot) // It means we spilled RDX in the prologue.
-      addRegOffset(BuildMI(*ContinueMBB, ContinueMBBI, DL,
-                           TII.get(X86::MOV64rm), X86::RDX),
-                   X86::RSP, RDXShadowSlot);
-  }
-
-  // Now that the probing is done, add code to continueMBB to update
-  // the stack pointer for real.
-  BuildMI(*ContinueMBB, ContinueMBBI, DL, TII.get(X86::SUB64rr), X86::RSP)
-      .addReg(X86::RSP)
-      .addReg(SizeReg)
-      .setOperandDead(3); // implicit-def $eflags
-
-  // Add the control flow edges we need.
-  MBB.addSuccessor(ContinueMBB);
-  MBB.addSuccessor(RoundMBB);
-  RoundMBB->addSuccessor(LoopMBB);
-  LoopMBB->addSuccessor(ContinueMBB);
-  LoopMBB->addSuccessor(LoopMBB);
-
-  if (InProlog) {
-    LivePhysRegs LiveRegs;
-    computeAndAddLiveIns(LiveRegs, *ContinueMBB);
-  }
-
-  // Mark all the instructions added to the prolog as frame setup.
-  if (InProlog) {
-    for (++BeforeMBBI; BeforeMBBI != MBB.end(); ++BeforeMBBI) {
-      BeforeMBBI->setFlag(MachineInstr::FrameSetup);
-    }
-    for (MachineInstr &MI : *RoundMBB) {
-      MI.setFlag(MachineInstr::FrameSetup);
-    }
-    for (MachineInstr &MI : *LoopMBB) {
-      MI.setFlag(MachineInstr::FrameSetup);
-    }
-    for (MachineInstr &MI :
-         llvm::make_range(ContinueMBB->begin(), ContinueMBBI)) {
-      MI.setFlag(MachineInstr::FrameSetup);
-    }
-  }
 }
 
 void X86FrameLowering::emitStackProbeCall(
@@ -2662,9 +2402,8 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   bool HasFP = hasFP(MF);
   uint64_t NumBytes = 0;
 
-  bool NeedsDwarfCFI = (!MF.getTarget().getTargetTriple().isOSDarwin() &&
-                        !MF.getTarget().getTargetTriple().isOSWindows() &&
-                        !MF.getTarget().getTargetTriple().isUEFI()) &&
+  bool NeedsDwarfCFI = !MF.getTarget().getTargetTriple().isOSDarwin() &&
+                       !MF.getTarget().getTargetTriple().isOSWindows() &&
                        MF.needsFrameMoves();
 
   Register ArgBaseReg;
@@ -3628,8 +3367,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
   if (MF.getFunction().isVarArg())
     report_fatal_error("Segmented stacks do not support vararg functions.");
   if (!STI.isTargetLinux() && !STI.isTargetDarwin() && !STI.isTargetWin32() &&
-      !STI.isTargetWin64() && !STI.isTargetFreeBSD() &&
-      !STI.isTargetDragonFly())
+      !STI.isTargetWin64())
     report_fatal_error("Segmented stacks not supported on this platform.");
 
   // Eventually StackSize will be calculated by a link-time pass; which will
@@ -3678,12 +3416,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
     } else if (STI.isTargetWin64()) {
       TlsReg = X86::GS;
       TlsOffset = 0x28; // pvArbitrary, reserved for application use
-    } else if (STI.isTargetFreeBSD()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x18;
-    } else if (STI.isTargetDragonFly()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x20; // use tls_tcb.tcb_segstack
     } else {
       report_fatal_error("Segmented stacks not supported on this platform.");
     }
@@ -3716,11 +3448,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
     } else if (STI.isTargetWin32()) {
       TlsReg = X86::FS;
       TlsOffset = 0x14; // pvArbitrary, reserved for application use
-    } else if (STI.isTargetDragonFly()) {
-      TlsReg = X86::FS;
-      TlsOffset = 0x10; // use tls_tcb.tcb_segstack
-    } else if (STI.isTargetFreeBSD()) {
-      report_fatal_error("Segmented stacks not supported on FreeBSD i386.");
     } else {
       report_fatal_error("Segmented stacks not supported on this platform.");
     }
@@ -3735,8 +3462,7 @@ void X86FrameLowering::adjustForSegmentedStacks(
           .addImm(-StackSize)
           .addReg(0);
 
-    if (STI.isTargetLinux() || STI.isTargetWin32() || STI.isTargetWin64() ||
-        STI.isTargetDragonFly()) {
+    if (STI.isTargetLinux() || STI.isTargetWin32() || STI.isTargetWin64()) {
       BuildMI(checkMBB, DL, TII.get(X86::CMP32rm))
           .addReg(ScratchReg)
           .addReg(0)

@@ -1160,10 +1160,10 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   setMinFunctionAlignment(Align(4));
   // Set preferred alignments.
 
-  // Don't align loops on Windows and UEFI. The SEH unwind info generation
+  // Don't align loops on Windows. The SEH unwind info generation
   // needs to know the exact length of functions before the alignments have
   // been expanded.
-  if (!Subtarget->isTargetWindowsOrUEFI())
+  if (!Subtarget->isTargetWindows())
     setPrefLoopAlignment(STI.getPrefLoopAlignment());
   setMaxBytesForAlignment(STI.getMaxBytesForLoopAlignment());
   setPrefFunctionAlignment(STI.getPrefFunctionAlignment());
@@ -9208,7 +9208,7 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
   case CallingConv::SwiftTail:
   case CallingConv::Tail:
   case CallingConv::GRAAL:
-    if (Subtarget->isTargetWindowsOrUEFI()) {
+    if (Subtarget->isTargetWindows()) {
       if (IsVarArg) {
         if (Subtarget->isWindowsArm64EC())
           return CC_AArch64_Arm64EC_VarArg;
@@ -9705,7 +9705,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   if (Subtarget->hasCustomCallingConv())
     Subtarget->getRegisterInfo()->UpdateCustomCalleeSavedRegs(MF);
 
-  if (Subtarget->isTargetWindowsOrUEFI() || hasInlineStackProbe(MF)) {
+  if (Subtarget->isTargetWindows() || hasInlineStackProbe(MF)) {
     SDValue Size;
     if (Attrs.hasZAState()) {
       SDValue SVL = DAG.getNode(AArch64ISD::RDSVL, DL, MVT::i64,
@@ -10065,7 +10065,7 @@ bool AArch64TargetLowering::isEligibleForTailCallOptimization(
   // When using the Windows calling convention on a non-windows OS, we want
   // to back up and restore X18 in such functions; we can't do a tail call
   // from those functions.
-  if (CallerCC == CallingConv::Win64 && !Subtarget->isTargetWindowsOrUEFI() &&
+  if (CallerCC == CallingConv::Win64 && !Subtarget->isTargetWindows() &&
       CalleeCC != CallingConv::Win64)
     return false;
 
@@ -10111,7 +10111,7 @@ bool AArch64TargetLowering::isEligibleForTailCallOptimization(
     const GlobalValue *GV = G->getGlobal();
     const Triple &TT = GV->getParent()->getTargetTriple();
     if (GV->hasExternalWeakLinkage() &&
-        (!TT.isOSWindowsOrUEFI() || TT.isOSBinFormatELF() ||
+        (!TT.isOSWindows() || TT.isOSBinFormatELF() ||
          TT.isOSBinFormatMachO()))
       return false;
   }
@@ -18367,7 +18367,7 @@ AArch64TargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op,
                                                SelectionDAG &DAG) const {
   MachineFunction &MF = DAG.getMachineFunction();
 
-  if (Subtarget->isTargetWindowsOrUEFI())
+  if (Subtarget->isTargetWindows())
     return LowerWindowsDYNAMIC_STACKALLOC(Op, DAG);
   else if (hasInlineStackProbe(MF))
     return LowerInlineDYNAMIC_STACKALLOC(Op, DAG);
@@ -33266,7 +33266,7 @@ void AArch64TargetLowering::ReplaceNodeResults(
 }
 
 bool AArch64TargetLowering::useLoadStackGuardNode(const Module &M) const {
-  if (Subtarget->isTargetAndroid() || Subtarget->isTargetFuchsia())
+  if (Subtarget->isTargetAndroid())
     return TargetLowering::useLoadStackGuardNode(M);
   return true;
 }
@@ -33775,11 +33775,6 @@ Value *AArch64TargetLowering::getIRStackGuard(
   if (Subtarget->isTargetAndroid())
     return UseTlsOffset(IRB, 0x28);
 
-  // Fuchsia is similar.
-  // <zircon/tls.h> defines ZX_TLS_STACK_GUARD_OFFSET with this value.
-  if (Subtarget->isTargetFuchsia())
-    return UseTlsOffset(IRB, -0x10);
-
   return TargetLowering::getIRStackGuard(IRB, Libcalls);
 }
 
@@ -33950,7 +33945,7 @@ TargetLowering::ShiftLegalizationStrategy
 AArch64TargetLowering::preferredShiftLegalizationStrategy(
     SelectionDAG &DAG, SDNode *N, unsigned int ExpansionFactor) const {
   if (DAG.getMachineFunction().getFunction().hasMinSize() &&
-      !Subtarget->isTargetWindowsOrUEFI() && !Subtarget->isTargetDarwin())
+      !Subtarget->isTargetWindows() && !Subtarget->isTargetDarwin())
     return ShiftLegalizationStrategy::LowerToLibcall;
   return TargetLowering::preferredShiftLegalizationStrategy(DAG, N,
                                                             ExpansionFactor);
@@ -34114,7 +34109,7 @@ AArch64TargetLowering::getVaListSizeInBits(const DataLayout &DL) const {
   // Darwin and Windows use a single pointer. AAPCS has three pointers and two
   // ints.
   unsigned PtrBits = DL.getPointerSizeInBits();
-  if (Subtarget->isTargetDarwin() || Subtarget->isTargetWindowsOrUEFI())
+  if (Subtarget->isTargetDarwin() || Subtarget->isTargetWindows())
     return PtrBits;
 
   return 3 * PtrBits + 2 * 32;
@@ -36628,7 +36623,7 @@ unsigned AArch64TargetLowering::getVectorTypeBreakdownForCallingConv(
 
 bool AArch64TargetLowering::hasInlineStackProbe(
     const MachineFunction &MF) const {
-  return !Subtarget->isTargetWindowsOrUEFI() &&
+  return !Subtarget->isTargetWindows() &&
          MF.getInfo<AArch64FunctionInfo>()->hasStackProbing();
 }
 

@@ -358,11 +358,11 @@ static bool isLikelyToHaveSVEStack(const AArch64FrameLowering &AFL,
 }
 
 static bool isTargetWindows(const MachineFunction &MF) {
-  // Note: UEFI follows the Windows ARM64 ABI and uses Windows CFI. The value
-  // returned here must align with the predicate used for returning the list of
-  // callee saved regs in AArch64RegisterInfo::getCalleeSavedRegs(), so that we
-  // use invalidateWindowsRegisterPairing() where appropriate.
-  return MF.getSubtarget<AArch64Subtarget>().isTargetWindowsOrUEFI();
+  // Note: The value returned here must align with the predicate used for
+  // returning the list of callee saved regs in
+  // AArch64RegisterInfo::getCalleeSavedRegs(), so that we use
+  // invalidateWindowsRegisterPairing() where appropriate.
+  return MF.getSubtarget<AArch64Subtarget>().isTargetWindows();
 }
 
 bool AArch64FrameLowering::hasSVECalleeSavesAboveFrameRecord(
@@ -599,7 +599,7 @@ bool AArch64FrameLowering::isFPReserved(const MachineFunction &MF) const {
 
   // These OSes require the frame chain is valid, even if the current frame does
   // not use a frame pointer.
-  if (TT.isOSDarwin() || TT.isOSWindowsOrUEFI())
+  if (TT.isOSDarwin() || TT.isOSWindows())
     return true;
 
   // If the function has a frame pointer, it is reserved.
@@ -866,7 +866,7 @@ bool AArch64FrameLowering::windowsRequiresStackProbe(
   const AArch64FunctionInfo &MFI = *MF.getInfo<AArch64FunctionInfo>();
   // TODO: When implementing stack protectors, take that into account
   // for the probe threshold.
-  return Subtarget.isTargetWindowsOrUEFI() && MFI.hasStackProbing() &&
+  return Subtarget.isTargetWindows() && MFI.hasStackProbing() &&
          StackSizeInBytes >= uint64_t(MFI.getStackProbeSize());
 }
 
@@ -2687,7 +2687,7 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   }
 
   if (MF.getFunction().getCallingConv() == CallingConv::Win64 &&
-      !Subtarget.isTargetWindowsOrUEFI()) {
+      !Subtarget.isTargetWindows()) {
     // For Windows calling convention on a non-windows OS, where X18 is treated
     // as reserved, back up X18 when entering non-windows code (marked with the
     // Windows calling convention) and restore when returning regardless of
