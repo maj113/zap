@@ -643,25 +643,9 @@ def: J<"plugin-opt=obj-path=">,
   HelpText<"Alias for --lto-obj-path=">;
 def: F<"plugin-opt=save-temps">, Alias<save_temps>, HelpText<"Alias for --save-temps">;
 
-// Ignore LTO plugin-related options.
-// clang -flto passes -plugin and -plugin-opt to the linker. This is required
-// for ld.gold and ld.bfd to get LTO working. But it's not for lld which doesn't
-// rely on a plugin. Instead of detecting which linker is used on clang side we
-// just ignore the option on lld side as it's easier. In fact, the linker could
-// be called 'ld' and understanding which linker is used would require parsing of
-// --version output.
-defm plugin: Eq<"plugin", "Ignored for compatibility with GNU linkers">;
-
+// clang -flto passes its LTO options to ld.lld as -plugin-opt=.
 def plugin_opt_eq_minus: J<"plugin-opt=-">,
   HelpText<"Specify an LLVM option for compatibility with LLVMgold.so">;
-
-// Ignore GCC collect2 LTO plugin related options. Note that we don't support
-// GCC LTO, but GCC collect2 passes these options even in non-LTO mode.
-def: J<"plugin-opt=-fresolution=">;
-def: J<"plugin-opt=-pass-through=">;
-// This may be either an unhandled LLVMgold.so feature or GCC passed
-// -plugin-opt=path/to/{liblto_plugin.so,lto-wrapper}
-def plugin_opt_eq : J<"plugin-opt=">;
 
 // Options listed below are silently ignored for now for compatibility.
 def: Flag<["-"], "d">;

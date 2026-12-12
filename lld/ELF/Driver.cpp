@@ -1569,17 +1569,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
     parseClangOption(ctx, std::string("-") + arg->getValue(),
                      arg->getSpelling());
 
-  // GCC collect2 passes -plugin-opt=path/to/lto-wrapper with an absolute or
-  // relative path. Just ignore. If not ended with "lto-wrapper" (or
-  // "lto-wrapper.exe" for GCC cross-compiled for Windows), consider it an
-  // unsupported LLVMgold.so option and error.
-  for (opt::Arg *arg : args.filtered(OPT_plugin_opt_eq)) {
-    StringRef v(arg->getValue());
-    if (!v.ends_with("lto-wrapper") && !v.ends_with("lto-wrapper.exe"))
-      ErrAlways(ctx) << arg->getSpelling() << ": unknown plugin option '"
-                     << arg->getValue() << "'";
-  }
-
   // Parse -mllvm options.
   for (const auto *arg : args.filtered(OPT_mllvm))
     parseClangOption(ctx, arg->getValue(), arg->getSpelling());
