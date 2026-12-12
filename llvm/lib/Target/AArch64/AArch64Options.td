@@ -65,8 +65,6 @@ defm : BoolField<"aarch64-stack-hazard-in-non-streaming", "false",
 // Stack hazard size for analysis remarks. StackHazardSize takes precedence.
 defm : ValueField<"aarch64-stack-hazard-remark-size", "unsigned", "0",
   "">;
-defm : BoolField<"homogeneous-prolog-epilog", "false",
-  "Emit homogeneous prologue and epilogue for the size optimization (default = off)">;
 defm : BoolField<"stack-tagging-merge-settag", "true",
   "merge settag instruction in function epilog">;
 

@@ -14,6 +14,7 @@
 #ifndef LLVM_TARGET_CGPASSBUILDEROPTION_H
 #define LLVM_TARGET_CGPASSBUILDEROPTION_H
 
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Target/TargetOptions.h"
@@ -22,14 +23,6 @@
 namespace llvm {
 
 class TargetMachine;
-
-enum class RunOutliner {
-  TargetDefault,
-  AlwaysOutline,
-  OptimisticPGO,
-  ConservativePGO,
-  NeverOutline
-};
 
 // Not one-on-one but mostly corresponding to commandline options in
 // TargetPassConfig.cpp.

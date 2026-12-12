@@ -35,6 +35,7 @@
 #include "llvm/Option/LibraryOptions.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
@@ -607,7 +608,7 @@ void AArch64PassConfig::addPostRegAlloc() {
 
 void AArch64PassConfig::addPreSched2() {
   // Lower homogeneous frame instructions
-  if (CLOpts.homogeneous_prolog_epilog)
+  if (BackendOpts.HomogeneousPrologEpilog)
     addPass(createAArch64LowerHomogeneousPrologEpilogPass());
   // Expand some pseudo instructions to allow proper scheduling.
   addPass(createAArch64ExpandPseudoLegacyPass());
@@ -686,7 +687,7 @@ void AArch64PassConfig::addPreEmitPass2() {
 
   // llvm-pe: define the homogeneous prolog/epilog helpers after the register
   // usage collector and the machine outliner (see the lowering pass).
-  if (CLOpts.homogeneous_prolog_epilog)
+  if (BackendOpts.HomogeneousPrologEpilog)
     addPass(createAArch64DefineFrameHelpersPass());
 }
 

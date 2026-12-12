@@ -50,6 +50,7 @@
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/MCInstrDesc.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -77,12 +78,6 @@ STATISTIC(NumZCRegMoveInstrsFPR, "Number of zero-cycle FPR register move "
 STATISTIC(NumZCZeroingInstrsGPR, "Number of zero-cycle GPR zeroing "
                                  "instructions expanded from canonical COPY");
 // NumZCZeroingInstrsFPR is counted at AArch64AsmPrinter
-
-// llvm-pe: see findRegisterToSaveLRTo.
-static cl::opt<bool> OutlinerIPRARegSave(
-    "aarch64-outliner-ipra-regsave", cl::init(true), cl::Hidden,
-    cl::desc("With IPRA, let the machine outliner save LR only in a register "
-             "that the function already writes (llvm-pe)"));
 
 AArch64InstrInfo::AArch64InstrInfo(const AArch64Subtarget &STI)
     : AArch64GenInstrInfo(STI, RI, AArch64::ADJCALLSTACKDOWN,
@@ -10524,7 +10519,8 @@ AArch64InstrInfo::findRegisterToSaveLRTo(outliner::Candidate &C) const {
   // a register the function already writes: the mask has it as clobbered (or
   // the function saves and restores it). In an outlined function, every
   // register it writes comes from the code of the functions that call it.
-  const bool IPRA = MF->getTarget().Options.EnableIPRA && OutlinerIPRARegSave;
+  const bool IPRA = MF->getTarget().Options.EnableIPRA &&
+                    BackendOpts.AArch64OutlinerIPRARegSave;
   const MachineRegisterInfo &MRI = MF->getRegInfo();
   // Check if there is an available register across the sequence that we can
   // use.

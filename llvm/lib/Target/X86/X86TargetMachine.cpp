@@ -35,6 +35,7 @@
 #include "llvm/Option/LibraryOptions.h"
 #include "llvm/Pass.h"
 #include "llvm/Passes/PassBuilder.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetLoweringObjectFile.h"
@@ -45,15 +46,6 @@
 #include <optional>
 
 using namespace llvm;
-
-// llvm-pe: a switch in a minsize function becomes a jump table only with at
-// least this many cases (0: the generic -min-jump-table-entries). Below it a
-// compare tree is smaller than the table, its relocations and the indirect
-// jump.
-static cl::opt<unsigned> MinSizeJumpTableEntries(
-    "x86-minsize-jump-table-entries", cl::init(0), cl::Hidden,
-    cl::desc("Set minimum number of entries to use a jump table in minsize "
-             "functions (llvm-pe)"));
 
 extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   // Register the target.
@@ -257,7 +249,12 @@ X86TargetMachine::getSubtargetImpl(const Function &F) const {
   }
 
   // llvm-pe: minsize functions get their own subtarget only for their jump
-  // table threshold.
+  // table threshold. A switch in a minsize function becomes a jump table only
+  // with at least this many cases (0: the generic -min-jump-table-entries);
+  // below it a compare tree is smaller than the table, its relocations and the
+  // indirect jump.
+  const unsigned MinSizeJumpTableEntries =
+      BackendOpts.X86MinSizeJumpTableEntries;
   const bool MinSizeJT = MinSizeJumpTableEntries && F.hasMinSize();
   if (MinSizeJT)
     Key += 'j';

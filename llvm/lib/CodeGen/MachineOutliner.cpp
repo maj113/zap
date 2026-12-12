@@ -75,6 +75,7 @@
 #include "llvm/IR/Mangler.h"
 #include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/SuffixTree.h"
@@ -124,14 +125,6 @@ static cl::opt<bool> EnableLinkOnceODROutlining(
     "enable-linkonceodr-outlining", cl::Hidden,
     cl::desc("Enable the machine outliner on linkonceodr functions"),
     cl::init(false));
-
-/// Number of times to re-run the outliner. This is not the total number of runs
-/// as the outliner will run at least one time. The default value is set to 0,
-/// meaning the outliner will run one time and rerun zero times after that.
-static cl::opt<unsigned> OutlinerReruns(
-    "machine-outliner-reruns", cl::init(0), cl::Hidden,
-    cl::desc(
-        "Number of times to rerun the outliner after the initial outline"));
 
 static cl::opt<unsigned> OutlinerBenefitThreshold(
     "outliner-benefit-threshold", cl::init(1), cl::Hidden,
@@ -489,7 +482,7 @@ struct MachineOutliner : public ModulePass {
                                           InstructionMapper &Mapper,
                                           unsigned Name);
 
-  /// Calls 'doOutline()' 1 + OutlinerReruns times.
+  /// Calls 'doOutline()' 1 + -machine-outliner-reruns times.
   bool runOnModule(Module &M) override;
 
   /// Construct a suffix tree on the instructions in \p M and outline repeated
@@ -1358,6 +1351,7 @@ bool MachineOutliner::runOnModule(Module &M) {
   if (!doOutline(M, OutlinedFunctionNum))
     return false;
 
+  const unsigned OutlinerReruns = BackendOpts.MachineOutlinerReruns;
   for (unsigned I = 0; I < OutlinerReruns; ++I) {
     OutlinedFunctionNum = 0;
     OutlineRepeatedNum++;

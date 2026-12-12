@@ -249,6 +249,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCDwarf.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FormatVariadic.h"
@@ -377,13 +378,8 @@ bool AArch64FrameLowering::hasSVECalleeSavesAboveFrameRecord(
 // llvm-pe: under IPRA, a local norecurse function may save no callee-saved
 // registers but LR, FP and X19 (getIPRACSRegs); its callers then keep their
 // values elsewhere. False keeps IPRA to the register masks.
-static cl::opt<bool> IPRANoCSR(
-    "aarch64-ipra-nocsr", cl::init(true), cl::Hidden,
-    cl::desc("Under IPRA, let local functions skip callee-saved registers "
-             "(llvm-pe; false keeps IPRA to register masks)"));
-
 bool AArch64FrameLowering::isProfitableForNoCSROpt(const Function &F) const {
-  return IPRANoCSR;
+  return BackendOpts.AArch64IPRANoCSR;
 }
 
 /// Returns true if a homogeneous prolog or epilog code can be emitted
@@ -395,7 +391,7 @@ bool AArch64FrameLowering::homogeneousPrologEpilog(
     return false;
   const AArch64Options &CLOpts =
       MF.getSubtarget<AArch64Subtarget>().getCLOpts();
-  if (!CLOpts.homogeneous_prolog_epilog)
+  if (!BackendOpts.HomogeneousPrologEpilog)
     return false;
   if (CLOpts.redzone)
     return false;

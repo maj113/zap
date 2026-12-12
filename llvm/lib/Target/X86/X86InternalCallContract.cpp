@@ -48,6 +48,7 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/TargetParser/Triple.h"
 
@@ -60,11 +61,6 @@ STATISTIC(NumKeptForSibcall,
           "Candidates kept on Win64 for a sibcall to Win64 code");
 STATISTIC(NumRegisterReturns,
           "Functions that return their sret aggregate in registers");
-
-static cl::opt<bool> EnableInternalCC(
-    "x86-internal-cc", cl::init(false),
-    cl::desc("Give functions only called directly from their module the "
-             "internal call contract on x86-64 Windows (llvm-pe)"));
 
 static cl::opt<bool> InternalCCWithUnwindTables(
     "x86-internal-cc-with-unwind-tables", cl::init(false), cl::Hidden,
@@ -79,15 +75,8 @@ static cl::opt<bool> InternalCCReturns(
     cl::desc("Return the sret aggregates of up to 16 bytes of functions only "
              "called directly from their module in registers (llvm-pe)"));
 
-static cl::opt<bool> VexOnlyCallees(
-    "x86-vex-only-callees", cl::Hidden,
-    cl::desc("No vzeroupper before a direct call to a function that only "
-             "runs VEX-encoded code, on any x86-64 target (llvm-pe; default: "
-             "on with -x86-internal-cc)"));
-
 bool X86::vexOnlyCalleesEnabled() {
-  return VexOnlyCallees.getNumOccurrences() ? VexOnlyCallees
-                                            : EnableInternalCC;
+  return valueOr(BackendOpts.X86VexOnlyCallees, BackendOpts.X86InternalCC);
 }
 
 namespace {
@@ -209,7 +198,7 @@ static bool assignInternalCC(Module &M) {
 }
 
 bool X86InternalCallContract::runOnModule(Module &M) {
-  if (!EnableInternalCC || skipModule(M))
+  if (!BackendOpts.X86InternalCC || skipModule(M))
     return false;
   const Triple &TT = M.getTargetTriple();
   if (!TT.isOSWindows() || !TT.isX86_64())
@@ -453,7 +442,7 @@ static void returnInRegisters(Function &F, unsigned ArgNo,
 }
 
 bool X86InternalReturnsPass::isEnabled() {
-  return EnableInternalCC && InternalCCReturns;
+  return BackendOpts.X86InternalCC && InternalCCReturns;
 }
 
 PreservedAnalyses X86InternalReturnsPass::run(Module &M,

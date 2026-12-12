@@ -56,6 +56,7 @@
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCSymbol.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
@@ -69,11 +70,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "x86-isel"
-
-static cl::opt<unsigned> FunctionAlignmentOpt(
-    "x86-function-alignment", cl::init(16), cl::Hidden,
-    cl::desc("Preferred alignment in bytes of functions not optimised for "
-             "size (llvm-pe)"));
 
 X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
                                      const X86Subtarget &STI)
@@ -2921,7 +2917,7 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   // but a conditional move could be stalled by an expensive earlier operation.
   PredictableSelectIsExpensive = Subtarget.getSchedModel().isOutOfOrder();
   EnableExtLdPromotion = true;
-  setPrefFunctionAlignment(Align(FunctionAlignmentOpt));
+  setPrefFunctionAlignment(Align(BackendOpts.X86FunctionAlignment));
 
   verifyIntrinsicTables();
 

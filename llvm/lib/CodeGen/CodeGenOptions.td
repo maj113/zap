@@ -127,8 +127,6 @@ defm : BoolField<"disable-tail-duplicate", "false",
   "Disable tail duplication">;
 defm : BoolField<"enable-block-placement-stats", "false",
   "Collect probability-driven block placement stats">;
-defm : OptionalBoolField<"enable-ipra",
-  "Enable interprocedural register allocation to reduce load/store at procedure calls">;
 defm : EnumField<"function-splitting", "std::optional<FunctionSplittingMode>", "std::nullopt",
   "none,bbsections,all",
   ["FunctionSplittingMode::None", "FunctionSplittingMode::BBSectionsOnly",

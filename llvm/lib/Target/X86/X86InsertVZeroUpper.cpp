@@ -20,6 +20,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -34,6 +35,7 @@
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -187,14 +189,13 @@ static void addDirtySuccessor(MachineBasicBlock &MBB,
 /// llvm-pe: routines outside the module that the user states only run
 /// VEX-encoded code and leave the upper YMM state as they found it, such as a
 /// runtime's memcpy written in assembly. The compiler cannot see their code.
-static cl::list<std::string> VexOnlySymbols(
-    "x86-vex-only-symbols", cl::CommaSeparated, cl::Hidden,
-    cl::desc("External routines that only run VEX-encoded code and leave the "
-             "upper YMM state unchanged: calls of them need no vzeroupper "
-             "with -x86-vex-only-callees (llvm-pe)"));
-
 static bool isVexOnlySymbol(StringRef Name) {
-  return llvm::is_contained(VexOnlySymbols, Name);
+  if (BackendOpts.X86VexOnlySymbols.empty())
+    return false;
+  for (StringRef S : llvm::split(BackendOpts.X86VexOnlySymbols, ','))
+    if (S == Name)
+      return true;
+  return false;
 }
 
 /// llvm-pe: whether \p MI calls a function that, with everything it calls,

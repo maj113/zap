@@ -29,6 +29,7 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Config/config.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/Debug.h"
@@ -1689,6 +1690,15 @@ bool CommandLineParser::ParseCommandLineOptions(
         Handler = LookupOption(SubCommand::getTopLevel(), ArgName, Value);
 
       if (!Handler) {
+        unsigned N;
+        if (Error E = parseBackendOption(ArrayRef(argv + i, argc - i), N)) {
+          *Errs << ProgramName << ": " << toString(std::move(E)) << '\n';
+          ErrorParsing = true;
+        }
+        if (N) {
+          i += N - 1;
+          continue;
+        }
         if (LibraryOptions *L = lookupLibraryOption(ArgName.split('=').first)) {
           ArrayRef<const char *> Rest(argv + i, argc - i);
           unsigned N;

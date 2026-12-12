@@ -35,6 +35,7 @@
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
@@ -57,23 +58,6 @@ static const CodeGenOptions &getOpts(const TargetMachine &TM) {
   return cl::LibraryOptionsContext::get<CodeGenOptions>(
       TM.Options.MCOptions.LibraryOptions);
 }
-
-// Enable or disable the MachineOutliner.
-static cl::opt<RunOutliner> EnableMachineOutliner(
-    "enable-machine-outliner", cl::desc("Enable the machine outliner"),
-    cl::Hidden, cl::ValueOptional, cl::init(RunOutliner::TargetDefault),
-    cl::values(
-        clEnumValN(RunOutliner::AlwaysOutline, "always",
-                   "Run on all functions guaranteed to be beneficial"),
-        clEnumValN(RunOutliner::OptimisticPGO, "optimistic-pgo",
-                   "Outline cold code only. If a code block does not have "
-                   "profile data, optimistically assume it is cold."),
-        clEnumValN(RunOutliner::ConservativePGO, "conservative-pgo",
-                   "Outline cold code only. If a code block does not have "
-                   "profile, data, conservatively assume it is hot."),
-        clEnumValN(RunOutliner::NeverOutline, "never", "Disable all outlining"),
-        // Sentinel value for unspecified option.
-        clEnumValN(RunOutliner::AlwaysOutline, "", "")));
 
 /// Allow standard passes to be disabled by command line options. This supports
 /// simple binary flags that either suppress the pass or do nothing.
@@ -214,8 +198,8 @@ static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
 CGPassBuilderOption llvm::getCGPassBuilderOption(const TargetMachine &TM) {
   const CodeGenOptions &Opts = getOpts(TM);
   CGPassBuilderOption Opt;
-  if (Opts.enable_ipra != BoolOrDefault::Default)
-    Opt.EnableIPRA = Opts.enable_ipra == BoolOrDefault::True;
+  if (BackendOpts.EnableIPRA != BoolOrDefault::Default)
+    Opt.EnableIPRA = BackendOpts.EnableIPRA == BoolOrDefault::True;
   Opt.EnableFastISelOption = toBoolOrDefault(Opts.fast_isel);
   Opt.EnableRegAllocFastTied = toBoolOrDefault(Opts.regalloc_fast_tied);
   Opt.VerifyMachineCode =
@@ -225,7 +209,7 @@ CGPassBuilderOption llvm::getCGPassBuilderOption(const TargetMachine &TM) {
   Opt.DisableExpandReductions = Opts.disable_expand_reductions;
   Opt.PrintAfterISel = Opts.print_after_isel;
   Opt.EnableBlockPlacementStats = Opts.enable_block_placement_stats;
-  Opt.EnableMachineOutliner = EnableMachineOutliner;
+  Opt.EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
   Opt.MISchedPostRA = Opts.misched_postra;
   Opt.DisableLSR = Opts.disable_lsr;
   Opt.DisableConstantHoisting = Opts.disable_constant_hoisting;
@@ -255,8 +239,8 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
   initializeBasicAAWrapperPassPass(PR);
   initializeAAResultsWrapperPassPass(PR);
 
-  if (Opts.enable_ipra != BoolOrDefault::Default) {
-    TM.Options.EnableIPRA = Opts.enable_ipra == BoolOrDefault::True;
+  if (BackendOpts.EnableIPRA != BoolOrDefault::Default) {
+    TM.Options.EnableIPRA = BackendOpts.EnableIPRA == BoolOrDefault::True;
   } else {
     // If not explicitly specified, use target default.
     TM.Options.EnableIPRA |= TM.useIPRA();
@@ -702,6 +686,7 @@ void TargetPassConfig::addMachinePasses() {
   addPass(&StackMapLivenessID);
   addPass(&LiveDebugValuesID);
 
+  const RunOutliner EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
   if (TM->Options.EnableMachineOutliner &&
       getOptLevel() != CodeGenOptLevel::None &&
       EnableMachineOutliner != RunOutliner::NeverOutline) {
