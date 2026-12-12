@@ -17,12 +17,9 @@
 
 namespace llvm {
 
-class ScopedPrinter;
 class StringRef;
 
 namespace codeview {
-
-class TypeCollection;
 
 enum class SimpleTypeKind : uint32_t {
   None = 0x0000,          // uncharacterized type (no type)
@@ -285,8 +282,6 @@ struct TypeIndexOffset {
   support::ulittle32_t Offset;
 };
 
-LLVM_ABI void printTypeIndex(ScopedPrinter &Printer, StringRef FieldName,
-                             TypeIndex TI, TypeCollection &Types);
 }
 
 template <> struct DenseMapInfo<codeview::TypeIndex> {
