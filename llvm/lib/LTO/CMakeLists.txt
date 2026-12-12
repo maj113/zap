@@ -21,6 +21,7 @@ add_llvm_component_library(LLVMLTO
   MC
   Object
   Passes
+  ProfileData
   Support
   Target
   TargetParser

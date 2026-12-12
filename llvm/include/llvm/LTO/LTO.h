@@ -21,10 +21,12 @@
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/LTO/Config.h"
 #include "llvm/Object/IRSymtab.h"
+#include "llvm/Object/ModuleSymbolTable.h"
 #include "llvm/Support/Caching.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/StringSaver.h"
+#include <cstdint>
 #include <map>
 #include <memory>
 
@@ -235,8 +237,37 @@ private:
       std::unique_ptr<Module> M;
       std::vector<GlobalValue *> Keep;
     };
+    // The added modules, linked in order by run() once liveness is known.
+    std::vector<AddedModule> Pending;
     bool EmptyCombinedModule = true;
   } RegularLTO;
+
+  // Link-time dead stripping: every definition of every added module with the
+  // globals it references, keyed by GUID. run() marks what the preserved
+  // symbols reach; the rest is not linked into the combined module.
+  struct LiveGraph {
+    struct Node {
+      uint32_t FirstDef = UINT32_MAX;
+      bool Live = false;
+    };
+    struct Def {
+      uint32_t Next;
+      uint32_t RefsBegin, RefsEnd;
+      GlobalValue::LinkageTypes Linkage;
+      bool Alias;
+    };
+    DenseMap<GlobalValue::GUID, uint32_t> Ids;
+    std::vector<GlobalValue::GUID> Guids;
+    std::vector<Node> Nodes;
+    std::vector<Def> Defs;
+    std::vector<uint32_t> Refs;
+    bool Stripped = false;
+
+    uint32_t node(GlobalValue::GUID GUID);
+    Error addDefinitions(Module &M, const ModuleSymbolTable &SymTab);
+    bool isLive(GlobalValue::GUID GUID) const;
+  } Liveness;
+  void computeLiveness();
 
   // The global resolution for a particular (mangled) symbol name. This is in
   // particular necessary to track whether each symbol can be internalized.
@@ -300,7 +331,7 @@ private:
   addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
                 BitcodeModule BM, ArrayRef<InputFile::Symbol> Syms,
                 ArrayRef<SymbolResolution> Res);
-  Error linkRegularLTO(RegularLTOState::AddedModule Mod);
+  Error linkRegularLTO(RegularLTOState::AddedModule &Mod);
 
   Error runRegularLTO(AddStreamFn AddStream);
 

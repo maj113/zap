@@ -12,18 +12,25 @@
 
 #include "llvm/LTO/LTO.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/Analysis/IndirectCallPromotionAnalysis.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/AutoUpgrade.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/GlobalAlias.h"
+#include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/RuntimeLibcalls.h"
 #include "llvm/LTO/LTOBackend.h"
 #include "llvm/Linker/IRMover.h"
 #include "llvm/Object/IRObjectFile.h"
 #include "llvm/Object/ModuleSymbolTable.h"
+#include "llvm/ProfileData/InstrProf.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
@@ -240,9 +247,247 @@ LTO::addModule(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
       addRegularLTO(Input, InputRes, Input.Mods[ModI], ModSyms, Res);
   if (!ModOrErr)
     return ModOrErr.takeError();
-  if (Error Err = linkRegularLTO(std::move(ModOrErr->first)))
-    return Err;
+  RegularLTO.Pending.push_back(std::move(ModOrErr->first));
   return ModOrErr->second;
+}
+
+uint32_t LTO::LiveGraph::node(GlobalValue::GUID GUID) {
+  auto [It, Inserted] = Ids.try_emplace(GUID, Nodes.size());
+  if (Inserted) {
+    Guids.push_back(GUID);
+    Nodes.emplace_back();
+  }
+  return It->second;
+}
+
+bool LTO::LiveGraph::isLive(GlobalValue::GUID GUID) const {
+  if (!Stripped)
+    return true;
+  auto It = Ids.find(GUID);
+  if (It == Ids.end())
+    return true;
+  const Node &N = Nodes[It->second];
+  return N.FirstDef == UINT32_MAX || N.Live;
+}
+
+// Records the definitions of M with what each references: for a function, the
+// globals among the operands of the function (personality, prefix and prologue
+// data) and its instructions, through constants, with direct callees (but
+// intrinsics), !callees and !implicit.ref targets and the targets of indirect
+// call and vtable value profiles; for a variable, the globals in its
+// initializer; for an alias, its aliasee. llvm.used, llvm.compiler.used, the
+// constructor, destructor and annotation lists, the resolvers of ifuncs and
+// the locals defined by module asm are live roots. These are the edges and
+// roots of the fork's module summaries, which dead stripping walked.
+Error LTO::LiveGraph::addDefinitions(Module &M,
+                                     const ModuleSymbolTable &SymTab) {
+  auto Define = [&](const GlobalValue &GV) {
+    Node &N = Nodes[node(GV.getGUIDOrFallback())];
+    Defs.push_back({N.FirstDef, static_cast<uint32_t>(Refs.size()), 0,
+                    GV.getLinkage(), isa<GlobalAlias>(GV)});
+    N.FirstDef = Defs.size() - 1;
+  };
+  auto Ref = [&](GlobalValue::GUID GUID) { Refs.push_back(node(GUID)); };
+
+  SmallPtrSet<const User *, 8> Visited;
+  SmallVector<const User *, 32> Worklist;
+  auto RefOperands = [&](const User *Cur) {
+    if (Visited.insert(Cur).second)
+      Worklist.push_back(Cur);
+    while (!Worklist.empty()) {
+      const User *U = Worklist.pop_back_val();
+      const auto *CB = dyn_cast<CallBase>(U);
+      for (const Use &OI : U->operands()) {
+        const auto *Operand = dyn_cast<User>(OI);
+        if (!Operand || isa<BlockAddress>(Operand))
+          continue;
+        if (const auto *GV = dyn_cast<GlobalValue>(Operand)) {
+          // Callees are call edges, added by the caller below.
+          if (CB && CB->isCallee(&OI))
+            continue;
+          if (const auto *GI = dyn_cast<GlobalIFunc>(GV);
+              GI && GI->hasLocalLinkage())
+            continue;
+          Ref(GV->getGUIDOrFallback());
+          continue;
+        }
+        if (Visited.insert(Operand).second)
+          Worklist.push_back(Operand);
+      }
+    }
+    if (const auto *I = dyn_cast<Instruction>(Cur)) {
+      uint64_t TotalCount = 0;
+      for (const InstrProfValueData &V : getValueProfDataFromInst(
+               *I, IPVK_VTableTarget,
+               getMaxNumVTableAnnotations(I->getContext()), TotalCount))
+        Ref(V.Value);
+    }
+  };
+
+  ICallPromotionAnalysis ICallAnalysis;
+  for (Function &F : M) {
+    if (F.isDeclaration())
+      continue;
+    if (Error Err = F.materialize())
+      return Err;
+    Define(F);
+    Visited.clear();
+    RefOperands(&F);
+    if (F.hasMetadata(LLVMContext::MD_implicit_ref)) {
+      SmallVector<MDNode *, 4> MDs;
+      F.getMetadata(LLVMContext::MD_implicit_ref, MDs);
+      for (MDNode *MD : MDs)
+        for (const MDOperand &Op : MD->operands())
+          if (auto *VAM = dyn_cast_or_null<ValueAsMetadata>(Op.get()))
+            if (auto *GV = dyn_cast<GlobalValue>(VAM->getValue()))
+              Ref(GV->getGUIDOrFallback());
+    }
+    for (const BasicBlock &BB : F) {
+      for (const Instruction &I : BB) {
+        RefOperands(&I);
+        const auto *CB = dyn_cast<CallBase>(&I);
+        if (!CB)
+          continue;
+        const auto *CI = dyn_cast<CallInst>(&I);
+        const Value *CalledValue = CB->getCalledOperand();
+        const Function *CalledFunction = CB->getCalledFunction();
+        if (!CalledFunction) {
+          CalledValue = CalledValue->stripPointerCasts();
+          CalledFunction = dyn_cast<Function>(CalledValue);
+        }
+        if (const auto *GA = dyn_cast<GlobalAlias>(CalledValue))
+          CalledFunction = dyn_cast<Function>(GA->getAliaseeObject());
+        if (CalledFunction) {
+          if (!CI || !CalledFunction->isIntrinsic())
+            Ref(cast<GlobalValue>(CalledValue)->getGUIDOrFallback());
+          continue;
+        }
+        if ((CI && CI->isInlineAsm()) || isa<Constant>(CalledValue))
+          continue;
+        if (MDNode *MD = I.getMetadata(LLVMContext::MD_callees))
+          for (const MDOperand &Op : MD->operands())
+            if (auto *Callee = mdconst::extract_or_null<Function>(Op))
+              Ref(Callee->getGUIDOrFallback());
+        uint64_t TotalCount;
+        uint32_t NumCandidates;
+        for (const InstrProfValueData &V :
+             ICallAnalysis.getPromotionCandidatesForInstruction(
+                 &I, TotalCount, NumCandidates))
+          Ref(V.Value);
+      }
+    }
+    Defs.back().RefsEnd = Refs.size();
+  }
+
+  for (GlobalVariable &V : M.globals()) {
+    if (V.isDeclaration())
+      continue;
+    Define(V);
+    Visited.clear();
+    RefOperands(&V);
+    Defs.back().RefsEnd = Refs.size();
+    if (V.getName() == "llvm.used" || V.getName() == "llvm.compiler.used" ||
+        V.getName() == "llvm.global_ctors" ||
+        V.getName() == "llvm.global_dtors" ||
+        V.getName() == "llvm.global.annotations")
+      Nodes[node(V.getGUIDOrFallback())].Live = true;
+  }
+
+  for (GlobalAlias &A : M.aliases()) {
+    const GlobalObject *Aliasee = A.getAliaseeObject();
+    if (!Aliasee || isa<GlobalIFunc>(Aliasee))
+      continue;
+    Define(A);
+    Ref(Aliasee->getGUIDOrFallback());
+    Defs.back().RefsEnd = Refs.size();
+  }
+
+  for (const GlobalIFunc &I : M.ifuncs())
+    I.applyAlongResolverPath([&](const GlobalValue &GV) {
+      Nodes[node(GV.getGUIDOrFallback())].Live = true;
+    });
+
+  // A local defined by module asm and declared in IR is live, without edges.
+  for (ModuleSymbolTable::Symbol Sym : SymTab.symbols()) {
+    auto *AS = dyn_cast_if_present<ModuleSymbolTable::AsmSymbol *>(Sym);
+    if (!AS || (AS->second & (object::BasicSymbolRef::SF_Weak |
+                              object::BasicSymbolRef::SF_Global)))
+      continue;
+    if (GlobalValue *GV = M.getNamedValue(AS->first)) {
+      Node &N = Nodes[node(GV->getGUIDOrFallback())];
+      Defs.push_back({N.FirstDef, static_cast<uint32_t>(Refs.size()),
+                      static_cast<uint32_t>(Refs.size()),
+                      GlobalValue::InternalLinkage, false});
+      N.FirstDef = Defs.size() - 1;
+      N.Live = true;
+    }
+  }
+  return Error::success();
+}
+
+// Marks what the preserved symbols (prevailing and visible outside the LTO
+// unit) reach. A symbol whose prevailing copy is outside the LTO unit stays
+// dead when reached by a reference, unless a copy here is available_externally,
+// linkonce_odr or weak_odr; an aliasee is always live.
+void LTO::computeLiveness() {
+  DenseMap<GlobalValue::GUID, bool> Prevailing;
+  bool AnyPreserved = false;
+  for (auto &Res : GlobalResolutions) {
+    if (Res.second.IRName.empty())
+      continue;
+    GlobalValue::GUID GUID = Res.second.getGUID();
+    Prevailing[GUID] = Res.second.Prevailing;
+    if (!Res.second.VisibleOutsideLTOUnit || !Res.second.Prevailing)
+      continue;
+    AnyPreserved = true;
+    if (auto It = Liveness.Ids.find(GUID); It != Liveness.Ids.end())
+      Liveness.Nodes[It->second].Live = true;
+  }
+  // Nothing preserved: keep everything.
+  if (!AnyPreserved)
+    return;
+
+  std::vector<LiveGraph::Node> &Nodes = Liveness.Nodes;
+  SmallVector<uint32_t, 128> Worklist;
+  for (uint32_t Id = 0; Id != Nodes.size(); ++Id)
+    if (Nodes[Id].Live && Nodes[Id].FirstDef != UINT32_MAX)
+      Worklist.push_back(Id);
+
+  auto Visit = [&](uint32_t Id, bool IsAliasee) {
+    LiveGraph::Node &N = Nodes[Id];
+    if (N.FirstDef == UINT32_MAX || N.Live)
+      return;
+    auto It = Prevailing.find(Liveness.Guids[Id]);
+    if (It != Prevailing.end() && !It->second && !IsAliasee) {
+      bool KeepAliveLinkage = false, Interposable = false;
+      for (uint32_t D = N.FirstDef; D != UINT32_MAX; D = Liveness.Defs[D].Next) {
+        GlobalValue::LinkageTypes L = Liveness.Defs[D].Linkage;
+        if (L == GlobalValue::AvailableExternallyLinkage ||
+            L == GlobalValue::WeakODRLinkage ||
+            L == GlobalValue::LinkOnceODRLinkage)
+          KeepAliveLinkage = true;
+        else if (GlobalValue::isInterposableLinkage(L))
+          Interposable = true;
+      }
+      if (!KeepAliveLinkage)
+        return;
+      if (Interposable)
+        report_fatal_error("Interposable and available_externally/linkonce_odr/"
+                           "weak_odr symbol");
+    }
+    N.Live = true;
+    Worklist.push_back(Id);
+  };
+  while (!Worklist.empty()) {
+    uint32_t Id = Worklist.pop_back_val();
+    for (uint32_t D = Nodes[Id].FirstDef; D != UINT32_MAX;
+         D = Liveness.Defs[D].Next) {
+      const LiveGraph::Def &Def = Liveness.Defs[D];
+      for (uint32_t R = Def.RefsBegin; R != Def.RefsEnd; ++R)
+        Visit(Liveness.Refs[R], Def.Alias);
+    }
+  }
+  Liveness.Stripped = true;
 }
 
 // Checks whether the given global value is in a non-prevailing comdat
@@ -321,6 +566,8 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
 
   ModuleSymbolTable SymTab;
   SymTab.addModule(&M);
+  if (Error Err = Liveness.addDefinitions(M, SymTab))
+    return std::move(Err);
 
   for (GlobalVariable &GV : M.globals())
     if (GV.hasAppendingLinkage())
@@ -448,9 +695,11 @@ LTO::addRegularLTO(InputFile &Input, ArrayRef<SymbolResolution> InputRes,
   return std::make_pair(std::move(Mod), Res);
 }
 
-Error LTO::linkRegularLTO(RegularLTOState::AddedModule Mod) {
+Error LTO::linkRegularLTO(RegularLTOState::AddedModule &Mod) {
   std::vector<GlobalValue *> Keep;
   for (GlobalValue *GV : Mod.Keep) {
+    if (!Liveness.isLive(GV->getGUIDOrFallback()))
+      continue;
     if (!GV->hasAvailableExternallyLinkage()) {
       Keep.push_back(GV);
       continue;
@@ -485,6 +734,11 @@ Error LTO::run(AddStreamFn AddStream) {
       DynamicExportSymbols.insert(Res.second.getGUID());
   }
 
+  computeLiveness();
+  for (RegularLTOState::AddedModule &Mod : RegularLTO.Pending)
+    if (Error Err = linkRegularLTO(Mod))
+      return Err;
+  RegularLTO.Pending.clear();
   return runRegularLTO(AddStream);
 }
 
