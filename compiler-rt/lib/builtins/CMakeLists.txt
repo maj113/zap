@@ -167,7 +167,6 @@ set(GENERIC_SOURCES
   subvdi3.c
   subvsi3.c
   subvti3.c
-  trampoline_setup.c
   truncdfhf2.c
   truncdfsf2.c
   truncsfhf2.c

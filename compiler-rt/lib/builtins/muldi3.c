@@ -45,7 +45,3 @@ COMPILER_RT_ABI di_int __muldi3(di_int a, di_int b) {
   r.s.high += x.s.high * y.s.low + x.s.low * y.s.high;
   return r.all;
 }
-
-#if defined(__ARM_EABI__)
-COMPILER_RT_ALIAS(__muldi3, __aeabi_lmul)
-#endif

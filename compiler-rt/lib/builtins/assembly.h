@@ -41,15 +41,14 @@
 #define HIDDEN(name) .hidden name
 #define LOCAL_LABEL(name) .L_##name
 #define FILE_LEVEL_DIRECTIVE
-#if defined(__arm__) || defined(__aarch64__)
+#if defined(__aarch64__)
 #define SYMBOL_IS_FUNC(name) .type name,%function
 #else
 #define SYMBOL_IS_FUNC(name) .type name,@function
 #endif
 #define CONST_SECTION .section .rodata
 
-#if defined(__GNU__) || defined(__FreeBSD__) || defined(__Fuchsia__) ||        \
-    defined(__linux__)
+#if defined(__linux__)
 #define NO_EXEC_STACK_DIRECTIVE .section .note.GNU-stack,"",%progbits
 #else
 #define NO_EXEC_STACK_DIRECTIVE
@@ -87,7 +86,7 @@
   .text
 #endif
 
-#if defined(__arm__) || defined(__aarch64__) || defined(__arm64ec__)
+#if defined(__aarch64__) || defined(__arm64ec__)
 #define FUNC_ALIGN                                                             \
   .balign 16 SEPARATOR
 #else
@@ -156,104 +155,8 @@
 #define CFI_END
 #endif
 
-#if defined(__arm__)
-
-// Determine actual [ARM][THUMB[1][2]] ISA using compiler predefined macros:
-// - for '-mthumb -march=armv6' compiler defines '__thumb__'
-// - for '-mthumb -march=armv7' compiler defines '__thumb__' and '__thumb2__'
-#if defined(__thumb2__) || defined(__thumb__)
-#define DEFINE_CODE_STATE .thumb SEPARATOR
-#define DECLARE_FUNC_ENCODING    .thumb_func SEPARATOR
-#if defined(__thumb2__)
-#define USE_THUMB_2
-#define IT(cond)  it cond
-#define ITT(cond) itt cond
-#define ITE(cond) ite cond
-#else
-#define USE_THUMB_1
-#define IT(cond)
-#define ITT(cond)
-#define ITE(cond)
-#endif // defined(__thumb__2)
-#else // !defined(__thumb2__) && !defined(__thumb__)
-#define DEFINE_CODE_STATE .arm SEPARATOR
-#define DECLARE_FUNC_ENCODING
-#define IT(cond)
-#define ITT(cond)
-#define ITE(cond)
-#endif
-
-#if defined(USE_THUMB_1) && defined(USE_THUMB_2)
-#error "USE_THUMB_1 and USE_THUMB_2 can't be defined together."
-#endif
-
-#if defined(__ARM_ARCH_4T__) || __ARM_ARCH >= 5
-#define ARM_HAS_BX
-#endif
-#if !defined(__ARM_FEATURE_CLZ) && !defined(USE_THUMB_1) &&  \
-    (__ARM_ARCH >= 6 || (__ARM_ARCH == 5 && !defined(__ARM_ARCH_5__)))
-#define __ARM_FEATURE_CLZ
-#endif
-
-#ifdef ARM_HAS_BX
-#define JMP(r) bx r
-#define JMPc(r, c) bx##c r
-#else
-#define JMP(r) mov pc, r
-#define JMPc(r, c) mov##c pc, r
-#endif
-
-// clang-format off
-#ifdef __ASSEMBLER__
-// ARMv4T ARM returns need BX to interwork with Thumb callers.
-#if __ARM_ARCH >= 5
-.macro POP_PC
-  pop {pc}
-.endm
-
-.macro POP_PC_WITH_REGS regs:vararg
-  pop {\regs, pc}
-.endm
-#else
-.macro POP_PC
-  pop {ip}
-  JMP(ip)
-.endm
-
-.macro POP_PC_WITH_REGS regs:vararg
-  pop {\regs, ip}
-  JMP(ip)
-.endm
-#endif
-#endif
-// clang-format on
-
-#if defined(USE_THUMB_2)
-#define WIDE(op) op.w
-#else
-#define WIDE(op) op
-#endif
-
-#if defined(__ARM_FEATURE_PAC_DEFAULT) && defined(__ARM_FEATURE_BTI_DEFAULT)
-#define PACBTI_LANDING pacbti r12, lr, sp
-#elif defined(__ARM_FEATURE_PAC_DEFAULT)
-#define PACBTI_LANDING pac r12, lr, sp
-#elif defined(__ARM_FEATURE_BTI_DEFAULT)
-#define PACBTI_LANDING bti
-#else
-#define PACBTI_LANDING
-#endif
-
-#if defined(__ARM_FEATURE_PAUTH)
-#define PAC_RETURN bxaut r12, lr, sp
-#else
-#define PAC_RETURN aut r12, lr, sp SEPARATOR bx lr
-#endif
-
-#else // !defined(__arm)
 #define DECLARE_FUNC_ENCODING
 #define DEFINE_CODE_STATE
-#endif
 
 #define GLUE2_(a, b) a##b
 #define GLUE(a, b) GLUE2_(a, b)
@@ -342,13 +245,6 @@
   DECLARE_SYMBOL_VISIBILITY(name) SEPARATOR                                    \
   .set FUNC_SYMBOL(SYMBOL_NAME(name)), FUNC_SYMBOL(SYMBOL_NAME(target)) SEPARATOR
 
-#if defined(__ARM_EABI__)
-#define DEFINE_AEABI_FUNCTION_ALIAS(aeabi_name, name)                          \
-  DEFINE_COMPILERRT_FUNCTION_ALIAS(aeabi_name, name)
-#else
-#define DEFINE_AEABI_FUNCTION_ALIAS(aeabi_name, name)
-#endif
-
 #ifdef __ELF__
 #define END_COMPILERRT_FUNCTION(name)                                          \
   .size SYMBOL_NAME(name), . - SYMBOL_NAME(name)
@@ -361,20 +257,7 @@
   CFI_END
 #endif
 
-#ifdef __arm__
-#include "int_endianness.h"
-
-#if _YUGA_BIG_ENDIAN
-#define VMOV_TO_DOUBLE(dst, src0, src1) vmov dst, src1, src0 SEPARATOR
-#define VMOV_FROM_DOUBLE(dst0, dst1, src) vmov dst1, dst0, src SEPARATOR
-#else
-#define VMOV_TO_DOUBLE(dst, src0, src1) vmov dst, src0, src1 SEPARATOR
-#define VMOV_FROM_DOUBLE(dst0, dst1, src) vmov dst0, dst1, src SEPARATOR
-#endif
-#endif
-
-#if defined(__ASSEMBLER__) && (defined(__i386__) || defined(__amd64__)) &&     \
-    !defined(__arm64ec__)
+#if defined(__ASSEMBLER__) && defined(__amd64__) && !defined(__arm64ec__)
 .att_syntax
 #endif
 

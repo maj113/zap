@@ -57,15 +57,3 @@ COMPILER_RT_ABI double __floatundidf(du_int a) {
 
 COMPILER_RT_ABI double __floatundidf(du_int a) { return __floatXiYf__(a); }
 #endif
-
-#if defined(__ARM_EABI__)
-#if defined(COMPILER_RT_ARMHF_TARGET)
-AEABI_RTABI double __aeabi_ul2d(du_int a) { return __floatundidf(a); }
-#else
-COMPILER_RT_ALIAS(__floatundidf, __aeabi_ul2d)
-#endif
-#endif
-
-#if defined(__MINGW32__) && defined(__arm__)
-COMPILER_RT_ALIAS(__floatundidf, __u64tod)
-#endif

@@ -20,17 +20,7 @@
 
 // ABI macro definitions
 
-#if __ARM_EABI__
-#ifdef COMPILER_RT_ARMHF_TARGET
 #define COMPILER_RT_ABI
-#else
-#define COMPILER_RT_ABI __attribute__((__pcs__("aapcs")))
-#endif
-#else
-#define COMPILER_RT_ABI
-#endif
-
-#define AEABI_RTABI __attribute__((__pcs__("aapcs")))
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #define ALWAYS_INLINE __forceinline
@@ -48,8 +38,7 @@
 #define XSTR(a) STR(a)
 #define SYMBOL_NAME(name) XSTR(__USER_LABEL_PREFIX__) #name
 
-#if defined(__ELF__) || defined(__MINGW32__) || defined(__wasm__) ||           \
-    defined(_AIX) || defined(__CYGWIN__)
+#if defined(__ELF__)
 #define COMPILER_RT_ALIAS(name, aliasname) \
   COMPILER_RT_ABI __typeof(name) aliasname __attribute__((__alias__(#name)));
 #elif defined(__APPLE__)
@@ -64,36 +53,17 @@
   COMPILER_RT_ALIAS_VISIBILITY(aliasname) \
   __asm__(SYMBOL_NAME(aliasname) " = " SYMBOL_NAME(name)); \
   COMPILER_RT_ABI __typeof(name) aliasname;
-#elif defined(_WIN32) || defined(__UEFI__) || defined(__SPIRV__)
+#elif defined(_WIN32)
 #define COMPILER_RT_ALIAS(name, aliasname)
 #else
 #error Unsupported target
 #endif
 
-#if (defined(__FreeBSD__) || defined(__NetBSD__)) &&                           \
-    (defined(_KERNEL) || defined(_STANDALONE))
-//
-// Kernel and boot environment can't use normal headers,
-// so use the equivalent system headers.
-// NB: FreeBSD (and OpenBSD) deprecate machine/limits.h in
-// favour of sys/limits.h, so prefer the former, but fall
-// back on the latter if not available since NetBSD only has
-// the latter.
-//
-#if defined(__has_include) && __has_include(<sys/limits.h>)
-#include <sys/limits.h>
-#else
-#include <machine/limits.h>
-#endif
-#include <sys/stdint.h>
-#include <sys/types.h>
-#else
 // Include the standard compiler builtin headers we use functionality from.
 #include <float.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
-#endif
 
 // Include the commonly used internal type definitions.
 #include "int_types.h"

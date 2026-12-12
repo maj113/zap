@@ -34,15 +34,3 @@ typedef du_int fixuint_t;
 COMPILER_RT_ABI di_int __fixdfdi(fp_t a) { return __fixint(a); }
 
 #endif
-
-#if defined(__ARM_EABI__)
-#if defined(COMPILER_RT_ARMHF_TARGET)
-AEABI_RTABI di_int __aeabi_d2lz(fp_t a) { return __fixdfdi(a); }
-#else
-COMPILER_RT_ALIAS(__fixdfdi, __aeabi_d2lz)
-#endif
-#endif
-
-#if defined(__MINGW32__) && defined(__arm__)
-COMPILER_RT_ALIAS(__fixdfdi, __dtoi64)
-#endif
