@@ -39,9 +39,6 @@ using namespace llvm;
 using namespace llvm::bfi_detail;
 
 namespace llvm {
-cl::opt<bool> UseIterativeBFIInference(
-    "use-iterative-bfi-inference", cl::Hidden,
-    cl::desc("Apply an iterative post-processing to infer correct BFI counts"));
 } // namespace llvm
 
 bool llvm::shouldCheckBFIUnknownBlockQueries(const LLVMContext &C) {
@@ -59,10 +56,6 @@ ScaledNumber<uint64_t> BlockMass::toScaled() const {
     return ScaledNumber<uint64_t>(1, 0);
   return ScaledNumber<uint64_t>(getMass() + 1, -64);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void BlockMass::dump() const { print(dbgs()); }
-#endif
 
 static char getHexDigit(int N) {
   assert(N < 16);

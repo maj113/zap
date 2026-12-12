@@ -1537,7 +1537,7 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   for (auto *BB : OuterLoop->blocks())
     for (Instruction &I : *BB) {
       // Loads and stores are checked separately, so we can skip them here.
-      if (isa<LoadInst, StoreInst, PseudoProbeInst>(&I))
+      if (isa<LoadInst, StoreInst>(&I))
         continue;
 
       // We cannot ignore potential memory reads, e.g., loads inside the called

@@ -210,30 +210,6 @@ void TimePassesHandler::print() {
   AnalysisTG.print(*OS, true);
 }
 
-LLVM_DUMP_METHOD void TimePassesHandler::dump() const {
-  dbgs() << "Dumping timers for " << getTypeName<TimePassesHandler>()
-         << ":\n\tRunning:\n";
-  for (auto &I : TimingData) {
-    StringRef PassID = I.getKey();
-    const TimerVector& MyTimers = I.getValue();
-    for (unsigned idx = 0; idx < MyTimers.size(); idx++) {
-      const Timer* MyTimer = MyTimers[idx].get();
-      if (MyTimer && MyTimer->isRunning())
-        dbgs() << "\tTimer " << MyTimer << " for pass " << PassID << "(" << idx << ")\n";
-    }
-  }
-  dbgs() << "\tTriggered:\n";
-  for (auto &I : TimingData) {
-    StringRef PassID = I.getKey();
-    const TimerVector& MyTimers = I.getValue();
-    for (unsigned idx = 0; idx < MyTimers.size(); idx++) {
-      const Timer* MyTimer = MyTimers[idx].get();
-      if (MyTimer && MyTimer->hasTriggered() && !MyTimer->isRunning())
-        dbgs() << "\tTimer " << MyTimer << " for pass " << PassID << "(" << idx << ")\n";
-    }
-  }
-}
-
 static bool shouldIgnorePass(StringRef PassID) {
   return isSpecialPass(PassID,
                        {"PassManager", "PassAdaptor", "AnalysisManagerProxy",

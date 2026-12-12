@@ -98,9 +98,6 @@ public:
                 function_ref<StringRef(StringRef)> MapClassName2PassName);
 };
 
-/// Create a legacy GVN pass.
-LLVM_ABI FunctionPass *createGVNPass(bool ScalarPRE);
-LLVM_ABI FunctionPass *createGVNPass();
 
 } // end namespace llvm
 

@@ -213,7 +213,6 @@ public:
 
   LLVM_ABI void verifyPredicateInfo() const;
 
-  LLVM_ABI void dump() const;
   LLVM_ABI void print(raw_ostream &) const;
 
   const PredicateBase *getPredicateInfoFor(const Value *V) const {

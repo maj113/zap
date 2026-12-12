@@ -183,8 +183,6 @@ public:
   /// Returns the rows currently in the system.
   ArrayRef<RowTy> getConstraints() const { return Constraints; }
 
-  /// Print the constraints in the system.
-  LLVM_ABI void dump() const;
 };
 } // namespace llvm
 

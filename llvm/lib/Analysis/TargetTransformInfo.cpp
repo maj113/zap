@@ -37,11 +37,6 @@ static cl::opt<unsigned> MinPageSize(
     "min-page-size", cl::init(0), cl::Hidden,
     cl::desc("Use this to override the target's minimum page size."));
 
-static cl::opt<unsigned> PredictableBranchThreshold(
-    "predictable-branch-threshold", cl::init(99), cl::Hidden,
-    cl::desc(
-        "Use this to override the target's predictable branch threshold (%)."));
-
 namespace {
 /// No-op implementation of the TTI interface using the utility base
 /// classes.
@@ -269,9 +264,7 @@ TargetTransformInfo::getInstructionCost(const User *U,
 }
 
 BranchProbability TargetTransformInfo::getPredictableBranchThreshold() const {
-  return PredictableBranchThreshold.getNumOccurrences() > 0
-             ? BranchProbability(PredictableBranchThreshold, 100)
-             : TTIImpl->getPredictableBranchThreshold();
+  return TTIImpl->getPredictableBranchThreshold();
 }
 
 InstructionCost TargetTransformInfo::getBranchMispredictPenalty() const {
@@ -307,12 +300,6 @@ unsigned TargetTransformInfo::getFlatAddressSpace() const {
   return TTIImpl->getFlatAddressSpace();
 }
 
-unsigned TargetTransformInfo::getAddressSpaceJoin(unsigned AS1,
-                                                  unsigned AS2) const {
-  assert(AS1 != AS2 && "Expected distinct address spaces");
-  return TTIImpl->getAddressSpaceJoin(AS1, AS2);
-}
-
 bool TargetTransformInfo::collectFlatAddressOperands(
     SmallVectorImpl<int> &OpIndexes, Intrinsic::ID IID) const {
   return TTIImpl->collectFlatAddressOperands(OpIndexes, IID);
@@ -321,22 +308,6 @@ bool TargetTransformInfo::collectFlatAddressOperands(
 bool TargetTransformInfo::isNoopAddrSpaceCast(unsigned FromAS,
                                               unsigned ToAS) const {
   return TTIImpl->isNoopAddrSpaceCast(FromAS, ToAS);
-}
-
-std::pair<KnownBits, KnownBits>
-TargetTransformInfo::computeKnownBitsAddrSpaceCast(unsigned ToAS,
-                                                   const Value &PtrOp) const {
-  return TTIImpl->computeKnownBitsAddrSpaceCast(ToAS, PtrOp);
-}
-
-KnownBits TargetTransformInfo::computeKnownBitsAddrSpaceCast(
-    unsigned FromAS, unsigned ToAS, const KnownBits &FromPtrBits) const {
-  return TTIImpl->computeKnownBitsAddrSpaceCast(FromAS, ToAS, FromPtrBits);
-}
-
-APInt TargetTransformInfo::getAddrSpaceCastPreservedPtrMask(
-    unsigned SrcAS, unsigned DstAS) const {
-  return TTIImpl->getAddrSpaceCastPreservedPtrMask(SrcAS, DstAS);
 }
 
 bool TargetTransformInfo::canHaveNonUndefGlobalInitializerInAddressSpace(
@@ -577,11 +548,6 @@ bool TargetTransformInfo::hasDivRemOp(Type *DataType, bool IsSigned) const {
   return TTIImpl->hasDivRemOp(DataType, IsSigned);
 }
 
-bool TargetTransformInfo::hasVolatileVariant(Instruction *I,
-                                             unsigned AddrSpace) const {
-  return TTIImpl->hasVolatileVariant(I, AddrSpace);
-}
-
 bool TargetTransformInfo::prefersVectorizedAddressing() const {
   return TTIImpl->prefersVectorizedAddressing();
 }
@@ -733,10 +699,6 @@ bool TargetTransformInfo::supportsEfficientVectorElementLoadStore() const {
   return TTIImpl->supportsEfficientVectorElementLoadStore();
 }
 
-bool TargetTransformInfo::supportsTailCalls() const {
-  return TTIImpl->supportsTailCalls();
-}
-
 bool TargetTransformInfo::supportsTailCallFor(const CallBase *CB) const {
   return TTIImpl->supportsTailCallFor(CB);
 }
@@ -859,10 +821,6 @@ bool TargetTransformInfo::hasConditionalLoadStoreForType(Type *Ty,
 unsigned TargetTransformInfo::getRegisterClassForType(bool Vector,
                                                       Type *Ty) const {
   return TTIImpl->getRegisterClassForType(Vector, Ty);
-}
-
-const char *TargetTransformInfo::getRegisterClassName(unsigned ClassID) const {
-  return TTIImpl->getRegisterClassName(ClassID);
 }
 
 InstructionCost TargetTransformInfo::getRegisterClassSpillCost(
@@ -1489,10 +1447,6 @@ TargetTransformInfo::getInlineCallPenalty(const Function *F,
   return TTIImpl->getInlineCallPenalty(F, Call, DefaultCallPenalty);
 }
 
-bool TargetTransformInfo::shouldCopyAttributeWhenOutliningFrom(
-    const Function *Caller, const Attribute &Attr) const {
-  return TTIImpl->shouldCopyAttributeWhenOutliningFrom(Caller, Attr);
-}
 bool TargetTransformInfo::areTypesABICompatible(const Function *Caller,
                                                 const Function *Callee,
                                                 ArrayRef<Type *> Types) const {
@@ -1513,26 +1467,6 @@ unsigned TargetTransformInfo::getLoadStoreVecRegBitWidth(unsigned AS) const {
   return TTIImpl->getLoadStoreVecRegBitWidth(AS);
 }
 
-bool TargetTransformInfo::isLegalToVectorizeLoad(LoadInst *LI) const {
-  return TTIImpl->isLegalToVectorizeLoad(LI);
-}
-
-bool TargetTransformInfo::isLegalToVectorizeStore(StoreInst *SI) const {
-  return TTIImpl->isLegalToVectorizeStore(SI);
-}
-
-bool TargetTransformInfo::isLegalToVectorizeLoadChain(
-    unsigned ChainSizeInBytes, Align Alignment, unsigned AddrSpace) const {
-  return TTIImpl->isLegalToVectorizeLoadChain(ChainSizeInBytes, Alignment,
-                                              AddrSpace);
-}
-
-bool TargetTransformInfo::isLegalToVectorizeStoreChain(
-    unsigned ChainSizeInBytes, Align Alignment, unsigned AddrSpace) const {
-  return TTIImpl->isLegalToVectorizeStoreChain(ChainSizeInBytes, Alignment,
-                                               AddrSpace);
-}
-
 bool TargetTransformInfo::isLegalToVectorizeReduction(
     const RecurrenceDescriptor &RdxDesc, ElementCount VF) const {
   return TTIImpl->isLegalToVectorizeReduction(RdxDesc, VF);
@@ -1540,20 +1474,6 @@ bool TargetTransformInfo::isLegalToVectorizeReduction(
 
 bool TargetTransformInfo::isElementTypeLegalForScalableVector(Type *Ty) const {
   return TTIImpl->isElementTypeLegalForScalableVector(Ty);
-}
-
-unsigned TargetTransformInfo::getLoadVectorFactor(unsigned VF,
-                                                  unsigned LoadSize,
-                                                  unsigned ChainSizeInBytes,
-                                                  VectorType *VecTy) const {
-  return TTIImpl->getLoadVectorFactor(VF, LoadSize, ChainSizeInBytes, VecTy);
-}
-
-unsigned TargetTransformInfo::getStoreVectorFactor(unsigned VF,
-                                                   unsigned StoreSize,
-                                                   unsigned ChainSizeInBytes,
-                                                   VectorType *VecTy) const {
-  return TTIImpl->getStoreVectorFactor(VF, StoreSize, ChainSizeInBytes, VecTy);
 }
 
 bool TargetTransformInfo::preferFixedOverScalableIfEqualCost() const {
@@ -1591,9 +1511,6 @@ TargetTransformInfo::getVPLegalizationStrategy(const VPIntrinsic &VPI) const {
   return TTIImpl->getVPLegalizationStrategy(VPI);
 }
 
-bool TargetTransformInfo::hasArmWideBranch(bool Thumb) const {
-  return TTIImpl->hasArmWideBranch(Thumb);
-}
 
 APInt TargetTransformInfo::getFeatureMask(const Function &F) const {
   return TTIImpl->getFeatureMask(F);
@@ -1649,12 +1566,6 @@ bool TargetTransformInfo::isProfitableToSinkOperands(
 
 bool TargetTransformInfo::isVectorShiftByScalarCheap(Type *Ty) const {
   return TTIImpl->isVectorShiftByScalarCheap(Ty);
-}
-
-void TargetTransformInfo::collectKernelLaunchBounds(
-    const Function &F,
-    SmallVectorImpl<std::pair<StringRef, int64_t>> &LB) const {
-  return TTIImpl->collectKernelLaunchBounds(F, LB);
 }
 
 bool TargetTransformInfo::allowVectorElementIndexingUsingGEP() const {

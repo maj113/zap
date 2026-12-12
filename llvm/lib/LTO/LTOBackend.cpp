@@ -39,7 +39,7 @@ using namespace llvm;
 using namespace lto;
 
 namespace llvm {
-extern cl::opt<bool> NoPGOWarnMismatch;
+extern bool NoPGOWarnMismatch;
 }
 
 [[noreturn]] static void reportOpenError(StringRef Path, Twine Msg) {

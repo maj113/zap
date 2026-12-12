@@ -31,7 +31,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Format.h"
@@ -56,7 +55,7 @@ namespace llvm {
 /// Return -check-bfi-unknown-block-queries.
 LLVM_ABI bool shouldCheckBFIUnknownBlockQueries(const LLVMContext &C);
 
-extern LLVM_ABI llvm::cl::opt<bool> UseIterativeBFIInference;
+inline constexpr bool UseIterativeBFIInference = false;
 /// Return -iterative-bfi-max-iterations-per-block.
 LLVM_ABI unsigned getIterativeBFIMaxIterationsPerBlock(const LLVMContext &C);
 /// Return -iterative-bfi-precision.
@@ -145,7 +144,6 @@ public:
   /// gives slightly above 0.0.
   LLVM_ABI ScaledNumber<uint64_t> toScaled() const;
 
-  LLVM_ABI void dump() const;
   LLVM_ABI raw_ostream &print(raw_ostream &OS) const;
 };
 

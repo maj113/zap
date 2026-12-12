@@ -19,8 +19,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassNameParser.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/OptBisect.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/PassInfo.h"
 #include "llvm/PassRegistry.h"
 #include "llvm/Support/Compiler.h"
@@ -46,37 +44,12 @@ Pass::~Pass() {
 // Force out-of-line virtual method.
 ModulePass::~ModulePass() = default;
 
-Pass *ModulePass::createPrinterPass(raw_ostream &OS,
-                                    const std::string &Banner) const {
-  return createPrintModulePass(OS, Banner);
-}
-
 PassManagerType ModulePass::getPotentialPassManagerType() const {
   return PMT_ModulePassManager;
 }
 
-static std::string getDescription(const Module &M) {
-  return "module (" + M.getName().str() + ")";
-}
-
-bool ModulePass::skipModule(const Module &M) const {
-  const OptPassGate &Gate = M.getContext().getOptPassGate();
-
-  StringRef PassName = getPassArgument();
-  if (PassName.empty())
-    PassName = this->getPassName();
-
-  return Gate.isEnabled() &&
-         !Gate.shouldRunPass(PassName, getDescription(M), "");
-}
-
 bool Pass::mustPreserveAnalysisID(char &AID) const {
   return Resolver->getAnalysisIfAvailable(&AID) != nullptr;
-}
-
-// dumpPassStructure - Implement the -debug-pass=Structure option
-void Pass::dumpPassStructure(unsigned Offset) {
-  dbgs().indent(Offset*2) << getPassName() << "\n";
 }
 
 /// getPassName - Return a nice clean name for a pass.  This usually
@@ -141,13 +114,6 @@ void Pass::print(raw_ostream &OS, const Module *) const {
   OS << "Pass::print not implemented for pass: '" << getPassName() << "'!\n";
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-// dump - call print(cerr);
-LLVM_DUMP_METHOD void Pass::dump() const {
-  print(dbgs(), nullptr);
-}
-#endif
-
 #ifdef EXPENSIVE_CHECKS
 uint64_t Pass::structuralHash(Module &M) const {
   return StructuralHash(M, true);
@@ -172,41 +138,12 @@ void ImmutablePass::initializePass() {
 // FunctionPass Implementation
 //
 
-Pass *FunctionPass::createPrinterPass(raw_ostream &OS,
-                                      const std::string &Banner) const {
-  return createPrintFunctionPass(OS, Banner);
-}
-
-bool FunctionPass::printIRUnit(raw_ostream &OS, Function &F) {
-  if (!shouldPrintFunction(F))
-    return false;
-  F.print(OS);
-  return true;
-}
-
 PassManagerType FunctionPass::getPotentialPassManagerType() const {
   return PMT_FunctionPassManager;
 }
 
-static std::string getDescription(const Function &F) {
-  return "function (" + F.getName().str() + ")";
-}
-
 bool FunctionPass::skipFunction(const Function &F) const {
-  OptPassGate &Gate = F.getContext().getOptPassGate();
-
-  StringRef PassName = getPassArgument();
-  if (PassName.empty())
-    PassName = this->getPassName();
-
-  if (Gate.isEnabled() &&
-      !Gate.shouldRunPass(PassName, getDescription(F), F.getName()))
-    return true;
-
-  if (F.hasOptNone()) {
-    return true;
-  }
-  return false;
+  return F.hasOptNone();
 }
 
 const PassInfo *Pass::lookupPassInfo(const void *TI) {

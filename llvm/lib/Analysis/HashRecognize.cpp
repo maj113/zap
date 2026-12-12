@@ -134,10 +134,6 @@ struct RecurrenceInfo {
     }
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_DUMP_METHOD void dump() const { print(dbgs()); }
-#endif
-
   bool matchSimpleRecurrence(const PHINode *P);
   bool matchConditionalRecurrence(
       const PHINode *P,
@@ -616,10 +612,6 @@ void CRCTable::print(raw_ostream &OS) const {
   }
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void CRCTable::dump() const { print(dbgs()); }
-#endif
-
 void HashRecognize::print(raw_ostream &OS) const {
   if (!L.isInnermost())
     return;
@@ -662,10 +654,6 @@ void HashRecognize::print(raw_ostream &OS) const {
   FullGenPoly.print(OS, false);
   OS << "\n";
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void HashRecognize::dump() const { print(dbgs()); }
-#endif
 
 std::optional<PolynomialInfo> HashRecognize::getResult() const {
   auto Res = HashRecognize(L, SE).recognizeCRC();

@@ -135,25 +135,6 @@ private:
 };
 } // namespace
 
-#ifndef NDEBUG
-static void dumpSpills(StringRef Title, const coro::SpillInfo &Spills) {
-  dbgs() << "------------- " << Title << " --------------\n";
-  for (const auto &E : Spills) {
-    E.first->dump();
-    dbgs() << "   user: ";
-    for (auto *I : E.second)
-      I->dump();
-  }
-}
-
-static void dumpAllocas(const SmallVectorImpl<coro::AllocaInfo> &Allocas) {
-  dbgs() << "------------- Allocas --------------\n";
-  for (const auto &A : Allocas) {
-    A.Alloca->dump();
-  }
-}
-#endif
-
 namespace {
 using FieldIDType = size_t;
 // We cannot rely solely on natural alignment of a type when building a
@@ -1622,7 +1603,7 @@ static Value *emitSetAndGetSwiftErrorValueAround(Instruction *Call,
   } else {
     auto Invoke = cast<InvokeInst>(Call);
     Builder.SetInsertPoint(
-        Invoke->getNormalDest()->getFirstNonPHIOrPseudoProbe());
+        Invoke->getNormalDest()->getFirstNonPHIAfterDbg());
   }
 
   // Get the current swifterror value and store it to the alloca.
@@ -1663,7 +1644,7 @@ static void eliminateSwiftErrorAlloca(Function &F, AllocaInst *Alloca,
 static void eliminateSwiftErrorArgument(Function &F, Argument &Arg,
                                         coro::Shape &Shape,
                              SmallVectorImpl<AllocaInst*> &AllocasToPromote) {
-  IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIOrPseudoProbe());
+  IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIAfterDbg());
 
   auto ArgTy = cast<PointerType>(Arg.getType());
   auto ValueTy = PointerType::getUnqual(F.getContext());

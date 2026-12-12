@@ -298,16 +298,16 @@ public:
   }
 
   /// Returns an iterator to the first instruction in this block that is not a
-  /// PHINode or a pseudo operation.
-  LLVM_ABI InstListType::const_iterator getFirstNonPHIOrPseudoProbe() const;
-  InstListType::iterator getFirstNonPHIOrPseudoProbe() {
+  /// PHINode, positioned after the debug records attached to it.
+  LLVM_ABI InstListType::const_iterator getFirstNonPHIAfterDbg() const;
+  InstListType::iterator getFirstNonPHIAfterDbg() {
     return static_cast<const BasicBlock *>(this)
-        ->getFirstNonPHIOrPseudoProbe()
+        ->getFirstNonPHIAfterDbg()
         .getNonConst();
   }
 
   /// Returns an iterator to the first instruction in this block that is not a
-  /// PHINode, a lifetime intrinsic, or a pseudo operation.
+  /// PHINode or a lifetime intrinsic.
   LLVM_ABI InstListType::const_iterator getFirstNonPHIOrLifetime() const;
   InstListType::iterator getFirstNonPHIOrLifetime() {
     return static_cast<const BasicBlock *>(this)
@@ -337,7 +337,7 @@ public:
   }
 
   /// Returns an iterator to the first instruction in this block that is
-  /// not a PHINode, a static alloca, or any pseudo operation.
+  /// not a PHINode or a static alloca.
   LLVM_ABI const_iterator getFirstNonPHIOrAlloca() const;
   iterator getFirstNonPHIOrAlloca() {
     return static_cast<const BasicBlock *>(this)

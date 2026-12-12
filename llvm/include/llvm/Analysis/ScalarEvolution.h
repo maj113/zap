@@ -186,8 +186,6 @@ struct SCEVUseT : private PointerIntPair<SCEVPtrT, 2> {
   /// stream.  This should really only be used for debugging purposes.
   void print(raw_ostream &OS) const;
 
-  /// This method is used for debugging.
-  void dump() const;
 
 private:
   using Base::setFromOpaqueValue;
@@ -350,8 +348,6 @@ public:
   /// stream.  This should really only be used for debugging purposes.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-  /// This method is used for debugging.
-  LLVM_ABI void dump() const;
 
   /// Compute and set the canonical SCEV, by constructing a SCEV with the same
   /// operands, but all SCEVUse flags dropped.
@@ -2823,14 +2819,6 @@ void SCEVUseT<SCEVPtrT>::print(raw_ostream &OS) const {
   if (any(Flags & SCEV::FlagNSW))
     OS << "<u nsw>";
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <typename SCEVPtrT>
-LLVM_DUMP_METHOD void SCEVUseT<SCEVPtrT>::dump() const {
-  print(dbgs());
-  dbgs() << '\n';
-}
-#endif
 
 } // end namespace llvm
 

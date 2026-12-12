@@ -306,10 +306,7 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
         Escaped = ESCAPED;
 
       CallInst *CI = dyn_cast<CallInst>(&I);
-      // A PseudoProbeInst has the IntrInaccessibleMemOnly tag hence it is
-      // considered accessing memory and will be marked as a tail call if we
-      // don't bail out here.
-      if (!CI || CI->isTailCall() || isa<PseudoProbeInst>(&I))
+      if (!CI || CI->isTailCall())
         continue;
 
       // Bail out for intrinsic stackrestore call because it can modify
@@ -1086,7 +1083,7 @@ bool TailRecursionEliminator::processBlock(BasicBlock &BB) {
 
   if (UncondBrInst *BI = dyn_cast<UncondBrInst>(TI)) {
     BasicBlock *Succ = BI->getSuccessor();
-    ReturnInst *Ret = dyn_cast<ReturnInst>(Succ->getFirstNonPHIOrPseudoProbe());
+    ReturnInst *Ret = dyn_cast<ReturnInst>(Succ->getFirstNonPHIAfterDbg());
 
     if (!Ret)
       return false;
@@ -1152,56 +1149,6 @@ bool TailRecursionEliminator::eliminate(
   return MadeChange;
 }
 
-namespace {
-struct TailCallElim : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  TailCallElim() : FunctionPass(ID) {
-    initializeTailCallElimPass(*PassRegistry::getPassRegistry());
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-    AU.addRequired<AAResultsWrapperPass>();
-    AU.addRequired<OptimizationRemarkEmitterWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<PostDominatorTreeWrapperPass>();
-  }
-
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>();
-    auto *DT = DTWP ? &DTWP->getDomTree() : nullptr;
-    auto *PDTWP = getAnalysisIfAvailable<PostDominatorTreeWrapperPass>();
-    auto *PDT = PDTWP ? &PDTWP->getPostDomTree() : nullptr;
-    // There is no noticable performance difference here between Lazy and Eager
-    // UpdateStrategy based on some test results. It is feasible to switch the
-    // UpdateStrategy to Lazy if we find it profitable later.
-    DomTreeUpdater DTU(DT, PDT, DomTreeUpdater::UpdateStrategy::Eager);
-
-    return TailRecursionEliminator::eliminate(
-        F, &getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F),
-        &getAnalysis<AAResultsWrapperPass>().getAAResults(),
-        &getAnalysis<OptimizationRemarkEmitterWrapperPass>().getORE(), DTU,
-        /*BFI=*/nullptr, /*PSI=*/nullptr, /*UpdateFunctionEntryCount=*/false);
-  }
-};
-} // namespace
-
-char TailCallElim::ID = 0;
-INITIALIZE_PASS_BEGIN(TailCallElim, "tailcallelim", "Tail Call Elimination",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(TailCallElim, "tailcallelim", "Tail Call Elimination",
-                    false, false)
-
-// Public interface to the TailCallElimination pass
-FunctionPass *llvm::createTailCallEliminationPass() {
-  return new TailCallElim();
-}
 
 PreservedAnalyses TailCallElimPass::run(Function &F,
                                         FunctionAnalysisManager &AM) {

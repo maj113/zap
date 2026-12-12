@@ -1948,8 +1948,6 @@ static bool IsEmptyAtExitFunction(const Function &Fn) {
     return false;
 
   for (const auto &I : Fn.getEntryBlock()) {
-    if (isa<PseudoProbeInst>(I))
-      continue;
     if (isa<ReturnInst>(I))
       return true;
     break;

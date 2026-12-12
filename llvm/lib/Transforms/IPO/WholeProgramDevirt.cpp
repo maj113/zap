@@ -67,9 +67,7 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO.h"
@@ -95,21 +93,11 @@ namespace llvm {
 /// This is needed to support legacy tests that don't contain
 /// !vcall_visibility metadata (the mere presense of type tests
 /// previously implied hidden visibility).
-static cl::opt<bool>
-    WholeProgramVisibility("whole-program-visibility", cl::Hidden,
-                           cl::desc("Enable whole program visibility"));
+static constexpr bool WholeProgramVisibility = false;
 
 /// Provide a way to force disable whole program for debugging or workarounds,
 /// when enabled via the linker.
-static cl::opt<bool> DisableWholeProgramVisibility(
-    "disable-whole-program-visibility", cl::Hidden,
-    cl::desc("Disable whole program visibility (overrides enabling options)"));
-
-/// Provide way to prevent certain function from being devirtualized
-static cl::list<std::string>
-    SkipFunctionNames("wholeprogramdevirt-skip",
-                      cl::desc("Prevent function(s) from being devirtualized"),
-                      cl::Hidden, cl::CommaSeparated);
+static constexpr bool DisableWholeProgramVisibility = false;
 
 } // end namespace llvm
 
@@ -130,27 +118,7 @@ static cl::list<std::string>
 ///
 /// TODO: Make a pure virtual class's deleting destructor precisely identifiable
 /// in Clang's codegen for more devirtualization in LLVM.
-static cl::opt<bool> WholeProgramDevirtKeepUnreachableFunction(
-    "wholeprogramdevirt-keep-unreachable-function",
-    cl::desc("Regard unreachable functions as possible devirtualize targets."),
-    cl::Hidden, cl::init(true));
-
-namespace {
-struct PatternList {
-  std::vector<GlobPattern> Patterns;
-  template <class T> void init(const T &StringList) {
-    for (const auto &S : StringList)
-      if (Expected<GlobPattern> Pat = GlobPattern::create(S))
-        Patterns.push_back(std::move(*Pat));
-  }
-  bool match(StringRef S) {
-    for (const GlobPattern &P : Patterns)
-      if (P.match(S))
-        return true;
-    return false;
-  }
-};
-} // namespace
+static constexpr bool WholeProgramDevirtKeepUnreachableFunction = true;
 
 // Find the minimum offset that we may store a value of size Size bits at. If
 // IsAfter is set, look for an offset before the object, otherwise look for an
@@ -422,7 +390,6 @@ struct DevirtModule {
   // eliminate the type check by RAUWing the associated llvm.type.test call with
   // true.
   std::map<CallInst *, unsigned> NumUnsafeUsesForTypeTest;
-  PatternList FunctionsToSkip;
 
   DevirtModule(Module &M, ModuleAnalysisManager &MAM)
       : Opts(getIPOOptions(M)), M(M), MAM(MAM),
@@ -434,9 +401,7 @@ struct DevirtModule {
         RemarksEnabled(areRemarksEnabled()),
         OREGetter([&](Function &F) -> OptimizationRemarkEmitter & {
           return FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-        }) {
-    FunctionsToSkip.init(SkipFunctionNames);
-  }
+        }) {}
 
   bool areRemarksEnabled();
 
@@ -678,9 +643,6 @@ bool DevirtModule::tryFindVirtualCallTargets(
     if (!Fn)
       return false;
 
-    if (FunctionsToSkip.match(Fn->getName()))
-      return false;
-
     // We can disregard __cxa_pure_virtual as a possible call target, as
     // calls to pure virtuals are UB.
     if (Fn->getName() == "__cxa_pure_virtual")
@@ -707,10 +669,6 @@ bool DevirtModule::tryFindVirtualCallTargets(
 
 void DevirtModule::applySingleImplDevirt(VTableSlotInfo &SlotInfo,
                                          Constant *TheFn) {
-  // Don't devirtualize function if we're told to skip it
-  // in -wholeprogramdevirt-skip.
-  if (FunctionsToSkip.match(TheFn->stripPointerCasts()->getName()))
-    return;
   auto Apply = [&](CallSiteInfo &CSInfo) {
     for (auto &&VCallSite : CSInfo.CallSites) {
       if (!OptimizedCalls.insert(&VCallSite.CB).second)

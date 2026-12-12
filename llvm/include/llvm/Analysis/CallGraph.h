@@ -92,7 +92,6 @@ public:
   LLVM_ABI ~CallGraph();
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
   using iterator = FunctionMapTy::iterator;
   using const_iterator = FunctionMapTy::const_iterator;
@@ -209,8 +208,6 @@ public:
     return CalledFunctions[i].second;
   }
 
-  /// Print out this call graph node.
-  LLVM_ABI void dump() const;
   LLVM_ABI void print(raw_ostream &OS) const;
 
   //===---------------------------------------------------------------------
@@ -362,7 +359,6 @@ public:
   void releaseMemory() override;
 
   void print(raw_ostream &o, const Module *) const override;
-  void dump() const;
 };
 
 //===----------------------------------------------------------------------===//

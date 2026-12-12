@@ -212,63 +212,8 @@ bool AlwaysInlineImpl(
   return Changed;
 }
 
-struct AlwaysInlinerLegacyPass : public ModulePass {
-  bool InsertLifetime;
-
-  AlwaysInlinerLegacyPass()
-      : AlwaysInlinerLegacyPass(/*InsertLifetime*/ true) {}
-
-  AlwaysInlinerLegacyPass(bool InsertLifetime)
-      : ModulePass(ID), InsertLifetime(InsertLifetime) {}
-
-  /// Main run interface method.
-  bool runOnModule(Module &M) override {
-
-    auto &PSI = getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
-    auto GetAAR = [&](Function &F) -> AAResults & {
-      return getAnalysis<AAResultsWrapperPass>(F).getAAResults();
-    };
-    auto GetAssumptionCache = [&](Function &F) -> AssumptionCache & {
-      return getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    };
-    auto GetTTI = [&](Function &F) -> TargetTransformInfo & {
-      return getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
-    };
-    auto GetTLI = [&](Function &F) -> const TargetLibraryInfo & {
-      return getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-    };
-
-    return AlwaysInlineImpl(M, InsertLifetime, PSI, /*FAM=*/nullptr,
-                            GetAssumptionCache, GetAAR, GetTTI, GetTLI);
-  }
-
-  static char ID; // Pass identification, replacement for typeid
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<AAResultsWrapperPass>();
-    AU.addRequired<ProfileSummaryInfoWrapperPass>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-  }
-};
-
 } // namespace
 
-char AlwaysInlinerLegacyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(AlwaysInlinerLegacyPass, "always-inline",
-                      "Inliner for always_inline functions", false, false)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(ProfileSummaryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_END(AlwaysInlinerLegacyPass, "always-inline",
-                    "Inliner for always_inline functions", false, false)
-
-Pass *llvm::createAlwaysInlinerLegacyPass(bool InsertLifetime) {
-  return new AlwaysInlinerLegacyPass(InsertLifetime);
-}
 
 PreservedAnalyses AlwaysInlinerPass::run(Module &M,
                                          ModuleAnalysisManager &MAM) {

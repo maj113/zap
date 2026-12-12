@@ -104,34 +104,6 @@ struct RematGraph {
     }
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  static void dumpBasicBlockLabel(const BasicBlock *BB,
-                                  ModuleSlotTracker &MST) {
-    if (BB->hasName()) {
-      dbgs() << BB->getName();
-      return;
-    }
-
-    dbgs() << MST.getLocalSlot(BB);
-  }
-
-  void dump() const {
-    BasicBlock *BB = EntryNode->Node->getParent();
-    Function *F = BB->getParent();
-
-    ModuleSlotTracker MST(F->getParent());
-    MST.incorporateFunction(*F);
-
-    dbgs() << "Entry (";
-    dumpBasicBlockLabel(BB, MST);
-    dbgs() << ") : " << *EntryNode->Node << "\n";
-    for (auto &E : Remats) {
-      dbgs() << *(E.first) << "\n";
-      for (RematNode *U : E.second->Operands)
-        dbgs() << "  " << *U->Node << "\n";
-    }
-  }
-#endif
 };
 
 } // namespace
@@ -290,18 +262,6 @@ bool llvm::coro::defaultMaterializable(Instruction &V) {
 bool llvm::coro::isTriviallyMaterializable(Instruction &V) {
   return defaultMaterializable(V);
 }
-
-#ifndef NDEBUG
-static void dumpRemats(
-    StringRef Title,
-    const SmallMapVector<Instruction *, std::unique_ptr<RematGraph>, 8> &RM) {
-  dbgs() << "------------- " << Title << "--------------\n";
-  for (const auto &E : RM) {
-    E.second->dump();
-    dbgs() << "--\n";
-  }
-}
-#endif
 
 void coro::doRematerializations(
     Function &F, SuspendCrossingInfo &Checker,

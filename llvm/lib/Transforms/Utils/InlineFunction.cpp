@@ -62,7 +62,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -80,30 +79,16 @@
 
 using namespace llvm;
 
-static cl::opt<bool>
-EnableNoAliasConversion("enable-noalias-to-md-conversion", cl::init(true),
-  cl::Hidden,
-  cl::desc("Convert noalias attributes to metadata during inlining."));
+static constexpr bool EnableNoAliasConversion = true;
 
-static cl::opt<bool>
-    UseNoAliasIntrinsic("use-noalias-intrinsic-during-inlining", cl::Hidden,
-                        cl::init(true),
-                        cl::desc("Use the llvm.experimental.noalias.scope.decl "
-                                 "intrinsic during inlining."));
+static constexpr bool UseNoAliasIntrinsic = true;
 
 // Disabled by default, because the added alignment assumptions may increase
 // compile-time and block optimizations. This option is not suitable for use
 // with frontends that emit comprehensive parameter alignment annotations.
-static cl::opt<bool>
-PreserveAlignmentAssumptions("preserve-alignment-assumptions-during-inlining",
-  cl::init(false), cl::Hidden,
-  cl::desc("Convert align attributes to assumptions during inlining."));
+static constexpr bool PreserveAlignmentAssumptions = false;
 
-static cl::opt<unsigned> InlinerAttributeWindow(
-    "max-inst-checked-for-throw-during-inlining", cl::Hidden,
-    cl::desc("the maximum number of instructions analyzed for may throw during "
-             "attribute inference in inlined body"),
-    cl::init(4));
+static constexpr unsigned InlinerAttributeWindow = 4;
 
 namespace {
 
@@ -1867,12 +1852,6 @@ static void fixupLineNumbers(Function *Fn, Function::iterator FI,
     if (auto *AI = dyn_cast<AllocaInst>(&I))
       if (allocaWouldBeStaticInEntry(AI))
         return;
-
-    // Do not force a debug loc for pseudo probes, since they do not need to
-    // be debuggable, and also they are expected to have a zero/null dwarf
-    // discriminator at this point which could be violated otherwise.
-    if (isa<PseudoProbeInst>(I))
-      return;
 
     I.setDebugLoc(isa<CallBase>(I) ? TheCallDLForInlinedCall : TheCallDL);
   };

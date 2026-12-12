@@ -57,17 +57,14 @@ add_llvm_component_library(LLVMCore
   Module.cpp
   NVVMIntrinsicUtils.cpp
   Operator.cpp
-  OptBisect.cpp
   PatternMatch.cpp
   Pass.cpp
   PassInstrumentation.cpp
   PassManager.cpp
   PassRegistry.cpp
   PassTimingInfo.cpp
-  PrintPasses.cpp
   ProfDataUtils.cpp
   ProfileSummary.cpp
-  PseudoProbe.cpp
   ReplaceConstant.cpp
   Statepoint.cpp
   StructuralHash.cpp

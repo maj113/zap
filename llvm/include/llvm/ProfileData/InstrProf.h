@@ -26,7 +26,6 @@
 #include "llvm/IR/ProfileSummary.h"
 #include "llvm/ProfileData/InstrProfData.inc"
 #include "llvm/Support/BalancedPartitioning.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/Error.h"
@@ -223,10 +222,6 @@ inline StringRef getInstrProfBitmapBiasVarName() {
 
 /// Return the marker used to separate PGO names during serialization.
 inline StringRef getInstrProfNameSeparator() { return "\01"; }
-
-/// Determines whether module targets a GPU eligable for PGO
-/// instrumentation
-LLVM_ABI bool isGPUProfTarget(const Module &M);
 
 /// Please use getIRPGOObjectName for LLVM IR instrumentation. This function is
 /// for front-end (Clang, etc) instrumentation.
@@ -1421,7 +1416,11 @@ LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
 
 // Whether to compress function names in profile records, and filenames in
 // code coverage mappings. Used by the Instrumentation library and unit tests.
-LLVM_ABI extern cl::opt<bool> DoInstrProfNameCompression;
+inline constexpr bool DoInstrProfNameCompression = true;
+
+// Vtable value profiling and its use in indirect-call promotion are off.
+inline constexpr bool EnableVTableValueProfiling = false;
+inline constexpr bool EnableVTableProfileUse = false;
 
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H

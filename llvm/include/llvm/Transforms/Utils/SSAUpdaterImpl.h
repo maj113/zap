@@ -18,12 +18,11 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/raw_ostream.h"
 
 namespace llvm {
 
-extern LLVM_ABI cl::opt<unsigned> SSAUpdaterPhiSearchLimit;
+inline constexpr unsigned SSAUpdaterPhiSearchLimit = 80;
 
 template<typename T> class SSAUpdaterTraits;
 

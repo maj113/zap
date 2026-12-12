@@ -110,10 +110,7 @@ SmallVector<uint32_t> llvm::fitWeights(ArrayRef<uint64_t> Weights) {
 // be defined here so that it can also control all zero branch weight elision
 // and avoid layering issues.
 namespace llvm {
-cl::opt<bool> EnableProfcheckInPipeline(
-    "enable-profcheck-in-pipeline", cl::init(false),
-    cl::desc("Adds profile verification to the pipeline, erroring if profile "
-             "information is dropped."));
+static constexpr bool EnableProfcheckInPipeline = false;
 } // namespace llvm
 const char *MDProfLabels::BranchWeights = "branch_weights";
 const char *MDProfLabels::ExpectedBranchWeights = "expected";

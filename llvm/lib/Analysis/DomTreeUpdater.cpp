@@ -102,23 +102,4 @@ void DomTreeUpdater::validateDeleteBB(BasicBlock *DelBB) {
   new UnreachableInst(DelBB->getContext(), DelBB);
 }
 
-LLVM_DUMP_METHOD
-void DomTreeUpdater::dump() const {
-  Base::dump();
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  raw_ostream &OS = dbgs();
-  OS << "Pending Callbacks:\n";
-  int Index = 0;
-  for (const auto &BB : Callbacks) {
-    OS << "  " << Index << " : ";
-    ++Index;
-    if (BB->hasName())
-      OS << BB->getName() << "(";
-    else
-      OS << "(no_name)(";
-    OS << BB << ")\n";
-  }
-#endif
-}
-
 } // namespace llvm

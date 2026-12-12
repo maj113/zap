@@ -52,7 +52,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/IR/ValueMap.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/GenericDomTree.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -79,39 +78,7 @@ using namespace llvm;
 
 // TODO: Should these be here or in LoopUnroll?
 
-static cl::opt<bool>
-UnrollRuntimeEpilog("unroll-runtime-epilog", cl::init(false), cl::Hidden,
-                    cl::desc("Allow runtime unrolled loops to be unrolled "
-                             "with epilog instead of prolog."));
-
-static cl::opt<bool> UnrollUniformWeights(
-    "unroll-uniform-weights", cl::init(false), cl::Hidden,
-    cl::desc("If new branch weights must be found, work harder to keep them "
-             "uniform."));
-
-static cl::opt<bool>
-UnrollVerifyDomtree("unroll-verify-domtree", cl::Hidden,
-                    cl::desc("Verify domtree after unrolling"),
-#ifdef EXPENSIVE_CHECKS
-    cl::init(true)
-#else
-    cl::init(false)
-#endif
-                    );
-
-static cl::opt<bool>
-UnrollVerifyLoopInfo("unroll-verify-loopinfo", cl::Hidden,
-                    cl::desc("Verify loopinfo after unrolling"),
-#ifdef EXPENSIVE_CHECKS
-    cl::init(true)
-#else
-    cl::init(false)
-#endif
-                    );
-
-static cl::opt<bool> UnrollAddParallelReductions(
-    "unroll-add-parallel-reductions", cl::init(false), cl::Hidden,
-    cl::desc("Allow unrolling to add parallel reduction phis."));
+static constexpr bool UnrollUniformWeights = false;
 
 /// Check if unrolling created a situation where we need to insert phi nodes to
 /// preserve LCSSA form.
@@ -1018,9 +985,7 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
     return LoopUnrollResult::Unmodified;
   }
 
-  bool EpilogProfitability =
-      UnrollRuntimeEpilog.getNumOccurrences() ? UnrollRuntimeEpilog
-                                              : isEpilogProfitable(L);
+  bool EpilogProfitability = isEpilogProfitable(L);
 
   if (ULO.Runtime &&
       !UnrollRuntimeLoopRemainder(
@@ -1096,9 +1061,7 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
   // to not exit.
   DenseMap<PHINode *, RecurrenceDescriptor> Reductions;
   bool CanAddAdditionalAccumulators =
-      (UnrollAddParallelReductions.getNumOccurrences() > 0
-           ? UnrollAddParallelReductions
-           : ULO.AddAdditionalAccumulators) &&
+      ULO.AddAdditionalAccumulators &&
       !CompletelyUnroll && L->getNumBlocks() == 1 &&
       (ULO.Runtime ||
        (ExitInfos.contains(Header) && ((ExitInfos[Header].TripCount != 0 &&
@@ -1152,18 +1115,14 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
   SmallSetVector<Loop *, 4> LoopsToSimplify;
   LoopsToSimplify.insert_range(*L);
 
-  // When a FSDiscriminator is enabled, we don't need to add the multiply
-  // factors to the discriminators.
-  if (Header->getParent()->shouldEmitDebugInfoForProfiling() &&
-      !EnableFSDiscriminator)
+  if (Header->getParent()->shouldEmitDebugInfoForProfiling())
     for (BasicBlock *BB : L->getBlocks())
       for (Instruction &I : *BB)
-        if (!isa<PseudoProbeInst>(I))
-          if (const DILocation *DIL = I.getDebugLoc()) {
-            auto NewDIL = DIL->cloneByMultiplyingDuplicationFactor(ULO.Count);
-            if (NewDIL)
-              I.setDebugLoc(*NewDIL);
-          }
+        if (const DILocation *DIL = I.getDebugLoc()) {
+          auto NewDIL = DIL->cloneByMultiplyingDuplicationFactor(ULO.Count);
+          if (NewDIL)
+            I.setDebugLoc(*NewDIL);
+        }
 
   // Identify what noalias metadata is inside the loop: if it is inside the
   // loop, the associated metadata must be cloned for each iteration.
@@ -1376,9 +1335,6 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
         DT->changeImmediateDominator(ChildBB, NewIDom);
     }
   }
-
-  assert(!UnrollVerifyDomtree ||
-         DT->verify(DominatorTree::VerificationLevel::Fast));
 
   SmallVector<DominatorTree::UpdateType> DTUpdates;
   auto SetDest = [&](BasicBlock *Src, bool WillExit, bool ExitOnTrue) {
@@ -1593,9 +1549,6 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
     // Apply updates to the DomTree.
     DT = &DTU.getDomTree();
   }
-  assert(!UnrollVerifyDomtree ||
-         DT->verify(DominatorTree::VerificationLevel::Fast));
-
   Loop *OuterL = L->getParentLoop();
   std::vector<BasicBlock *> Blocks;
   // Update LoopInfo if the loop is completely removed.
@@ -1656,10 +1609,6 @@ llvm::UnrollLoop(Loop *L, UnrollLoopOptions ULO, LoopInfo *LI,
       setLoopEstimatedTripCount(L, NewTripCount);
     }
   }
-
-  // LoopInfo should not be valid, confirm that.
-  if (UnrollVerifyLoopInfo)
-    LI->verify();
 
   // After complete unrolling most of the blocks should be contained in OuterL.
   // However, some of them might happen to be out of OuterL (e.g. if they

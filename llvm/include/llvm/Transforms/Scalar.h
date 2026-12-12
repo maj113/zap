@@ -25,18 +25,8 @@ class FunctionPass;
 class Pass;
 
 //===----------------------------------------------------------------------===//
-//
-// DeadStoreElimination - This pass deletes stores that are post-dominated by
-// must-aliased stores and are not loaded used between the stores.
-//
-LLVM_ABI FunctionPass *createDeadStoreEliminationPass();
 
 //===----------------------------------------------------------------------===//
-//
-// SROA - Replace aggregates or pieces of aggregates with scalar SSA values.
-//
-LLVM_ABI FunctionPass *createSROAPass(bool PreserveCFG = true,
-                                      bool AggregateToVector = false);
 
 //===----------------------------------------------------------------------===//
 //
@@ -60,24 +50,8 @@ LLVM_ABI Pass *createLoopStrengthReducePass();
 LLVM_ABI Pass *createLoopTermFoldPass();
 
 //===----------------------------------------------------------------------===//
-//
-// LoopUnroll - This pass is a simple loop unrolling pass.
-//
-LLVM_ABI Pass *createLoopUnrollPass(int OptLevel = 2,
-                                    bool OnlyWhenForced = false,
-                                    bool ForgetAllSCEV = false,
-                                    int Threshold = -1, int AllowPartial = -1,
-                                    int Runtime = -1, int UpperBound = -1,
-                                    int AllowPeeling = -1);
 
 //===----------------------------------------------------------------------===//
-//
-// Reassociate - This pass reassociates commutative expressions in an order that
-// is designed to promote better constant propagation, GCSE, LICM, PRE...
-//
-// For example:  4 + (x + 5)  ->  x + (4 + 5)
-//
-LLVM_ABI FunctionPass *createReassociatePass();
 
 //===----------------------------------------------------------------------===//
 //
@@ -89,18 +63,13 @@ LLVM_ABI FunctionPass *createCFGSimplificationPass(
     std::function<bool(const Function &)> Ftor = nullptr);
 
 //===----------------------------------------------------------------------===//
-//
-// TailCallElimination - This pass eliminates call instructions to the current
-// function which occur immediately before return instructions.
-//
-LLVM_ABI FunctionPass *createTailCallEliminationPass();
 
 //===----------------------------------------------------------------------===//
 //
 // EarlyCSE - This pass performs a simple and fast CSE pass over the dominator
 // tree.
 //
-LLVM_ABI FunctionPass *createEarlyCSEPass(bool UseMemorySSA = false);
+LLVM_ABI FunctionPass *createEarlyCSEPass();
 
 //===----------------------------------------------------------------------===//
 //
@@ -129,11 +98,6 @@ createSeparateConstOffsetFromGEPPass(bool LowerGEP = false);
 LLVM_ABI FunctionPass *createLoopDataPrefetchPass();
 
 //===----------------------------------------------------------------------===//
-//
-// This pass does instruction simplification on each
-// instruction in a function.
-//
-LLVM_ABI FunctionPass *createInstSimplifyLegacyPass();
 
 //===----------------------------------------------------------------------===//
 //

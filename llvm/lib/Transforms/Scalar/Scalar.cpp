@@ -20,22 +20,14 @@ using namespace llvm;
 /// ScalarOpts library.
 void llvm::initializeScalarOpts(PassRegistry &Registry) {
   initializeConstantHoistingLegacyPassPass(Registry);
-  initializeGVNLegacyPassPass(Registry);
   initializeEarlyCSELegacyPassPass(Registry);
-  initializeEarlyCSEMemSSALegacyPassPass(Registry);
-  initializeInstSimplifyLegacyPassPass(Registry);
   initializeLegacyLICMPassPass(Registry);
   initializeLoopDataPrefetchLegacyPassPass(Registry);
   initializeLoopStrengthReducePass(Registry);
   initializeLoopTermFoldPass(Registry);
-  initializeLoopUnrollPass(Registry);
   initializePartiallyInlineLibCallsLegacyPassPass(Registry);
-  initializeDSELegacyPassPass(Registry);
-  initializeReassociateLegacyPassPass(Registry);
   initializeScalarizeMaskedMemIntrinLegacyPassPass(Registry);
-  initializeSROALegacyPassPass(Registry);
   initializeCFGSimplifyPassPass(Registry);
-  initializeTailCallElimPass(Registry);
   initializeSeparateConstOffsetFromGEPLegacyPassPass(Registry);
   initializePostInlineEntryExitInstrumenterPass(Registry);
 }

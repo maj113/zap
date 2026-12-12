@@ -860,7 +860,7 @@ static Value *NegateValue(Value *V, Instruction *BI,
     } else {
       InsertPt = TheNeg->getFunction()
                      ->getEntryBlock()
-                     .getFirstNonPHIOrPseudoProbe()
+                     .getFirstNonPHIAfterDbg()
                      ->getIterator();
     }
 
@@ -2761,48 +2761,5 @@ PreservedAnalyses ReassociatePass::runImpl(Function &F, UniformityInfo &UI) {
   return PreservedAnalyses::all();
 }
 
-namespace {
 
-class ReassociateLegacyPass : public FunctionPass {
-  ReassociatePass Impl;
 
-public:
-  static char ID; // Pass identification, replacement for typeid
-
-  ReassociateLegacyPass() : FunctionPass(ID) {
-    initializeReassociateLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    UniformityInfo &UI =
-        getAnalysis<UniformityInfoWrapperPass>().getUniformityInfo();
-
-    PreservedAnalyses PA = Impl.runImpl(F, UI);
-    return !PA.areAllPreserved();
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesCFG();
-    AU.addRequired<UniformityInfoWrapperPass>();
-    AU.addPreserved<AAResultsWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-  }
-};
-
-} // end anonymous namespace
-
-char ReassociateLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(ReassociateLegacyPass, "reassociate",
-                      "Reassociate expressions", false, false)
-INITIALIZE_PASS_DEPENDENCY(UniformityInfoWrapperPass)
-INITIALIZE_PASS_END(ReassociateLegacyPass, "reassociate",
-                    "Reassociate expressions", false, false)
-
-// Public interface to the Reassociate pass
-FunctionPass *llvm::createReassociatePass() {
-  return new ReassociateLegacyPass();
-}

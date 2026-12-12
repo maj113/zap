@@ -69,13 +69,7 @@ private:
   MachineFunctionProperties SetProperties;
   MachineFunctionProperties ClearedProperties;
 
-  /// createPrinterPass - Get a machine function printer pass.
-  Pass *createPrinterPass(raw_ostream &O,
-                          const std::string &Banner) const override;
-
   bool runOnFunction(Function &F) override;
-
-  bool printIRUnit(raw_ostream &OS, Function &F) override;
 };
 
 } // End llvm namespace

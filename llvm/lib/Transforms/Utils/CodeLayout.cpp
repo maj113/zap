@@ -63,73 +63,25 @@ cl::opt<bool> ApplyExtTspWithoutProfile(
 
 // Algorithm-specific params for Ext-TSP. The values are tuned for the best
 // performance of large-scale front-end bound binaries.
-static cl::opt<double> ForwardWeightCond(
-    "ext-tsp-forward-weight-cond", cl::ReallyHidden, cl::init(0.1),
-    cl::desc("The weight of conditional forward jumps for ExtTSP value"));
-
-static cl::opt<double> ForwardWeightUncond(
-    "ext-tsp-forward-weight-uncond", cl::ReallyHidden, cl::init(0.1),
-    cl::desc("The weight of unconditional forward jumps for ExtTSP value"));
-
-static cl::opt<double> BackwardWeightCond(
-    "ext-tsp-backward-weight-cond", cl::ReallyHidden, cl::init(0.1),
-    cl::desc("The weight of conditional backward jumps for ExtTSP value"));
-
-static cl::opt<double> BackwardWeightUncond(
-    "ext-tsp-backward-weight-uncond", cl::ReallyHidden, cl::init(0.1),
-    cl::desc("The weight of unconditional backward jumps for ExtTSP value"));
-
-static cl::opt<double> FallthroughWeightCond(
-    "ext-tsp-fallthrough-weight-cond", cl::ReallyHidden, cl::init(1.0),
-    cl::desc("The weight of conditional fallthrough jumps for ExtTSP value"));
-
-static cl::opt<double> FallthroughWeightUncond(
-    "ext-tsp-fallthrough-weight-uncond", cl::ReallyHidden, cl::init(1.05),
-    cl::desc("The weight of unconditional fallthrough jumps for ExtTSP value"));
-
-static cl::opt<unsigned> ForwardDistance(
-    "ext-tsp-forward-distance", cl::ReallyHidden, cl::init(1024),
-    cl::desc("The maximum distance (in bytes) of a forward jump for ExtTSP"));
-
-static cl::opt<unsigned> BackwardDistance(
-    "ext-tsp-backward-distance", cl::ReallyHidden, cl::init(640),
-    cl::desc("The maximum distance (in bytes) of a backward jump for ExtTSP"));
+static constexpr double ForwardWeightCond = 0.1;
+static constexpr double ForwardWeightUncond = 0.1;
+static constexpr double BackwardWeightCond = 0.1;
+static constexpr double BackwardWeightUncond = 0.1;
+static constexpr double FallthroughWeightCond = 1.0;
+static constexpr double FallthroughWeightUncond = 1.05;
+static constexpr unsigned ForwardDistance = 1024;
+static constexpr unsigned BackwardDistance = 640;
 
 // The maximum size of a chain created by the algorithm. The size is bounded
 // so that the algorithm can efficiently process extremely large instances.
-static cl::opt<unsigned>
-    MaxChainSize("ext-tsp-max-chain-size", cl::ReallyHidden, cl::init(512),
-                 cl::desc("The maximum size of a chain to create"));
+static constexpr unsigned MaxChainSize = 512;
 
 // The maximum size of a chain for splitting. Larger values of the threshold
 // may yield better quality at the cost of worsen run-time.
-static cl::opt<unsigned> ChainSplitThreshold(
-    "ext-tsp-chain-split-threshold", cl::ReallyHidden, cl::init(128),
-    cl::desc("The maximum size of a chain to apply splitting"));
+static constexpr unsigned ChainSplitThreshold = 128;
 
 // The maximum ratio between densities of two chains for merging.
-static cl::opt<double> MaxMergeDensityRatio(
-    "ext-tsp-max-merge-density-ratio", cl::ReallyHidden, cl::init(100),
-    cl::desc("The maximum ratio between densities of two chains for merging"));
-
-// Algorithm-specific options for CDSort.
-static cl::opt<unsigned> CacheEntries("cdsort-cache-entries", cl::ReallyHidden,
-                                      cl::desc("The size of the cache"));
-
-static cl::opt<unsigned> CacheSize("cdsort-cache-size", cl::ReallyHidden,
-                                   cl::desc("The size of a line in the cache"));
-
-static cl::opt<unsigned>
-    CDMaxChainSize("cdsort-max-chain-size", cl::ReallyHidden,
-                   cl::desc("The maximum size of a chain to create"));
-
-static cl::opt<double> DistancePower(
-    "cdsort-distance-power", cl::ReallyHidden,
-    cl::desc("The power exponent for the distance-based locality"));
-
-static cl::opt<double> FrequencyScale(
-    "cdsort-frequency-scale", cl::ReallyHidden,
-    cl::desc("The scale factor for the frequency-based locality"));
+static constexpr double MaxMergeDensityRatio = 100;
 
 namespace {
 
@@ -1465,17 +1417,6 @@ std::vector<uint64_t> codelayout::computeCacheDirectedLayout(
     ArrayRef<uint64_t> FuncSizes, ArrayRef<uint64_t> FuncCounts,
     ArrayRef<EdgeCount> CallCounts, ArrayRef<uint64_t> CallOffsets) {
   CDSortConfig Config;
-  // Populate the config from the command-line options.
-  if (CacheEntries.getNumOccurrences() > 0)
-    Config.CacheEntries = CacheEntries;
-  if (CacheSize.getNumOccurrences() > 0)
-    Config.CacheSize = CacheSize;
-  if (CDMaxChainSize.getNumOccurrences() > 0)
-    Config.MaxChainSize = CDMaxChainSize;
-  if (DistancePower.getNumOccurrences() > 0)
-    Config.DistancePower = DistancePower;
-  if (FrequencyScale.getNumOccurrences() > 0)
-    Config.FrequencyScale = FrequencyScale;
   return computeCacheDirectedLayout(Config, FuncSizes, FuncCounts, CallCounts,
                                     CallOffsets);
 }

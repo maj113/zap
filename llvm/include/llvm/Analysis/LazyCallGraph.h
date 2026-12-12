@@ -399,8 +399,6 @@ public:
       return OS << N.F->getName();
     }
 
-    /// Dump the name of this node's function to stderr.
-    void dump() const;
   };
 
   /// An SCC of the call graph.
@@ -455,8 +453,6 @@ public:
       return OS;
     }
 
-    /// Dump a short description of this SCC to stderr.
-    void dump() const;
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
     /// Verify invariants about the SCC.
@@ -583,8 +579,6 @@ public:
       return OS;
     }
 
-    /// Dump a short description of this RefSCC to stderr.
-    void dump() const;
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
     /// Verify invariants about the RefSCC and all its SCCs.

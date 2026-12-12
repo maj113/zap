@@ -24,7 +24,6 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
@@ -34,10 +33,7 @@ using namespace llvm;
 /// TODO: we should probably introduce a caching CaptureTracking analysis and
 /// use it where possible. The caching version can use much higher limit or
 /// don't have this cap at all.
-static cl::opt<unsigned>
-    DefaultMaxUsesToExplore("capture-tracking-max-uses-to-explore", cl::Hidden,
-                            cl::desc("Maximal number of uses to explore."),
-                            cl::init(150));
+static constexpr unsigned DefaultMaxUsesToExplore = 150;
 
 unsigned llvm::getDefaultMaxUsesToExploreForCaptureTracking() {
   return DefaultMaxUsesToExplore;

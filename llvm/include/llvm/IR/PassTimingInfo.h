@@ -106,8 +106,6 @@ public:
   LLVM_ABI void setOutStream(raw_ostream &OutStream);
 
 private:
-  /// Dumps information for running/triggered timers, useful for debugging
-  LLVM_DUMP_METHOD void dump() const;
 
   /// Returns the new timer for each new run of the pass.
   Timer &getPassTimer(StringRef PassID, bool IsPass);

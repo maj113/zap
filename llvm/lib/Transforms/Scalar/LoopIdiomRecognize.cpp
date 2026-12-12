@@ -1584,16 +1584,6 @@ bool LoopIdiomRecognize::avoidLIRForMultiBlockLoop(bool IsMemset,
 }
 
 bool LoopIdiomRecognize::optimizeCRCLoop(const PolynomialInfo &Info) {
-  // FIXME: Hexagon has a special HexagonLoopIdiom that optimizes CRC using
-  // carry-less multiplication instructions, which is more efficient than our
-  // Sarwate table-lookup optimization. Hence, until we're able to emit
-  // target-specific instructions for Hexagon, subsuming HexagonLoopIdiom,
-  // disable the optimization for Hexagon.
-  Module &M = *CurLoop->getHeader()->getModule();
-  Triple TT(M.getTargetTriple());
-  if (TT.getArch() == Triple::hexagon)
-    return false;
-
   LLVMContext &Ctx = Info.LHS->getContext();
   Type *CRCTy = Info.LHS->getType();
   unsigned CRCBW = CRCTy->getIntegerBitWidth();

@@ -39,8 +39,6 @@ enum class EHPersonality {
   CoreCLR,
   Rust,
   Wasm_CXX,
-  XL_CXX,
-  ZOS_CXX,
   Wasm_D
 };
 

@@ -36,23 +36,9 @@ static void insertCall(Function &CurFn, StringRef Func,
       Func == "_mcount" ||
       Func == "__cyg_profile_func_enter_bare") {
     Triple TargetTriple(M.getTargetTriple());
-    if (TargetTriple.isOSAIX() && Func == "__mcount") {
-      Type *SizeTy = M.getDataLayout().getIntPtrType(C);
-      Type *SizePtrTy = PointerType::getUnqual(C);
-      GlobalVariable *GV = new GlobalVariable(M, SizeTy, /*isConstant=*/false,
-                                              GlobalValue::InternalLinkage,
-                                              ConstantInt::get(SizeTy, 0));
-      CallInst *Call = CallInst::Create(
-          M.getOrInsertFunction(Func,
-                                FunctionType::get(Type::getVoidTy(C), {SizePtrTy},
-                                                  /*isVarArg=*/false)),
-          {GV}, "", InsertionPt);
-      Call->setDebugLoc(DL);
-    } else if (TargetTriple.isRISCV() || TargetTriple.isAArch64() ||
-               TargetTriple.isLoongArch()) {
-      // On RISC-V, AArch64, and LoongArch, the `_mcount` function takes
-      // `__builtin_return_address(0)` as an argument since
-      // `__builtin_return_address(1)` is not available on these platforms.
+    if (TargetTriple.isAArch64()) {
+      // On AArch64 the `_mcount` function takes `__builtin_return_address(0)`
+      // as an argument since `__builtin_return_address(1)` is not available.
       auto ProgASPtr =
           PointerType::get(C, M.getDataLayout().getProgramAddressSpace());
       Instruction *RetAddr = CallInst::Create(
@@ -66,11 +52,6 @@ static void insertCall(Function &CurFn, StringRef Func,
                                   false));
       CallInst *Call = CallInst::Create(Fn, RetAddr, "", InsertionPt);
       Call->setDebugLoc(DL);
-    } else if (TargetTriple.isSystemZ()) {
-      // skip insertion for `mcount` on SystemZ. This will be handled later in
-      // `emitPrologue`. Add custom attribute to denote this.
-      CurFn.addFnAttr(
-          llvm::Attribute::get(C, "systemz-instrument-function-entry", Func));
     } else {
       FunctionCallee Fn = M.getOrInsertFunction(Func, Type::getVoidTy(C));
       CallInst *Call = CallInst::Create(Fn, "", InsertionPt);

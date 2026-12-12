@@ -200,32 +200,6 @@ SmallVector<std::string> ConstraintSystem::getVarNamesList() const {
   return Names;
 }
 
-void ConstraintSystem::dump() const {
-#ifndef NDEBUG
-  if (Constraints.empty())
-    return;
-  SmallVector<std::string> Names = getVarNamesList();
-  for (const auto &Row : Constraints) {
-    SmallVector<std::string, 16> Parts;
-    for (const Entry &E : Row) {
-      if (E.Id > NumVariables)
-        break;
-      if (E.Id == 0)
-        continue;
-      // The Value2Index map (and hence Names) may be absent, e.g. for the
-      // temporary system solved in isConditionImplied. Fall back to a generic
-      // variable name in that case.
-      std::string Name = E.Id <= Names.size() ? Names[E.Id - 1]
-                                              : ("%v" + std::to_string(E.Id));
-      std::string Coefficient;
-      if (E.Coefficient != 1)
-        Coefficient = std::to_string(E.Coefficient) + " * ";
-      Parts.push_back(Coefficient + Name);
-    }
-  }
-#endif
-}
-
 bool ConstraintSystem::mayHaveSolution() {
   bool HasSolution = mayHaveSolutionImpl();
   return HasSolution;

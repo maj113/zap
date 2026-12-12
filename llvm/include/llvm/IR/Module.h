@@ -1001,8 +1001,6 @@ public:
   /// assembly output.
   void renumberMetadataForAssembly();
 
-  /// Dump the module to stderr (for debugging).
-  void dump() const;
 
   /// This function causes all the subinstructions to "let go" of all references
   /// that they are maintaining.  This allows one to 'delete' a whole class at

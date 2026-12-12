@@ -18,7 +18,6 @@ class DuplicateLibcallImplWithPrefix<RuntimeLibcallImpl Impl, string prefix>
 def IsOSDarwin : LibcallPredicate<[{TT.isOSDarwin()}]>;
 def IsOSOpenBSD : LibcallPredicate<[{TT.isOSOpenBSD()}]>;
 def IsOSWindows : LibcallPredicate<[{TT.isOSWindows()}]>;
-def IsOSLinux : LibcallPredicate<[{TT.isOSLinux()}]>;
 def IsOSMSVCRT : LibcallPredicate<[{TT.isOSMSVCRT()}]>;
 def IsPS : LibcallPredicate<[{TT.isPS()}]>;
 def IsMacOSX : LibcallPredicate<[{TT.isMacOSX()}]>;
@@ -32,7 +31,6 @@ def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
 def IsOSFuchsia : LibcallPredicate<[{TT.isOSFuchsia()}]>;
 
-def IsOSBinFormatMachO : LibcallPredicate<[{TT.isOSBinFormatMachO()}]>;
 
 def IsAArch64 : LibcallPredicate<[{TT.isAArch64()}]>;
 def IsIsiOS : LibcallPredicate<[{TT.isiOS()}]>;
@@ -52,8 +50,6 @@ class OSVersionAtLeast<int major, int minor>
 
 
 // A numbered EABI (4/5) rather than GNU, i.e. not GNU/Musl AEABI.
-def IsEABIVersion
-  : LibcallPredicate<[{!TT.isTargetGNUAEABI() && !TT.isTargetMuslAEABI()}]>;
 
 // The format of the C `long double` type, which selects the type of
 // the `l`-suffixed libm/compiler-rt entries. At most one holds for a
@@ -63,27 +59,14 @@ def IsLongDoubleX87 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::X
 def IsLongDoubleF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::IEEEquad}]>;
 def IsLongDoublePPCF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleFormat::PPCDoubleDouble}]>;
 
-def IsAMDGPU : LibcallPredicate<[{TT.isAMDGPU()}]>;
 def IsARM : LibcallPredicate<[{TT.isARM()}]>;
 def IsThumb : LibcallPredicate<[{TT.isThumb()}]>;
-def IsAVR : LibcallPredicate<[{TT.getArch() == Triple::avr}]>;
-def IsDXIL : LibcallPredicate<[{TT.isDXIL()}]>;
 def IsHexagon : LibcallPredicate<[{TT.getArch() == Triple::hexagon}]>;
-def IsLanai : LibcallPredicate<[{TT.getArch() == Triple::lanai}]>;
-def IsMSP430 : LibcallPredicate<[{TT.getArch() == Triple::msp430}]>;
-def IsNVPTX : LibcallPredicate<[{TT.isNVPTX()}]>;
 
 def IsPPC : LibcallPredicate<[{TT.isPPC()}]>;
-def IsPPC32 : LibcallPredicate<[{TT.isPPC32()}]>;
-def IsPPC64 : LibcallPredicate<[{TT.isPPC64()}]>;
-def IsOSAIX : LibcallPredicate<[{TT.isOSAIX()}]>;
 
 def IsRISCV : LibcallPredicate<[{TT.isRISCV()}]>;
-def IsRISCV64 : LibcallPredicate<[{TT.isRISCV64()}]>;
 def IsSPARC : LibcallPredicate<[{TT.isSPARC()}]>;
-def IsSPARC32 : LibcallPredicate<[{TT.isSPARC32()}]>;
-def IsSPARC64 : LibcallPredicate<[{TT.isSPARC64()}]>;
-def IsSPIRV : LibcallPredicate<[{TT.isSPIRV()}]>;
 
 def IsX86_32 : LibcallPredicate<[{TT.getArch() == Triple::x86}]>;
 def IsX86_64 : LibcallPredicate<[{TT.getArch() == Triple::x86_64}]>;
@@ -92,16 +75,12 @@ def IsXCore : LibcallPredicate<[{TT.getArch() == Triple::xcore}]>;
 
 def IsOSzOS : LibcallPredicate<[{TT.isOSzOS()}]>;
 def IsSystemZ : LibcallPredicate<[{TT.isSystemZ()}]>;
-def IsWasm : LibcallPredicate<[{TT.isWasm()}]>;
-def IsOSEmscripten : LibcallPredicate<[{TT.isOSEmscripten()}]>;
 def IsArch64Bit : LibcallPredicate<[{TT.isArch64Bit()}]>;
 
 def IsOSCygMing : LibcallPredicate<[{TT.isOSCygMing()}]>;
 def IsOSWindowsOrUEFI : LibcallPredicate<[{TT.isOSWindowsOrUEFI()}]>;
 
 def IsMIPS : LibcallPredicate<[{TT.isMIPS()}]>;
-def IsMIPS32 : LibcallPredicate<[{TT.isMIPS32()}]>;
-def IsMipsR6 : LibcallPredicate<[{TT.getSubArch() == Triple::MipsSubArch_r6}]>;
 def IsLoongArch : LibcallPredicate<[{TT.isLoongArch()}]>;
 def IsVE : LibcallPredicate<[{TT.isVE()}]>;
 def IsBPF : LibcallPredicate<[{TT.isBPF()}]>;
@@ -113,7 +92,6 @@ def IsArchXtensa : LibcallPredicate<[{TT.getArch() == Triple::xtensa}]>;
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;
 def isOSOpenBSD : RuntimeLibcallAvailability<(all_of IsOSOpenBSD)>;
-def isNotOSOpenBSD : RuntimeLibcallAvailability<(not IsOSOpenBSD)>;
 
 // The i128 helpers apply on 64-bit targets.
 def isArch64Bit : RuntimeLibcallAvailability<(all_of IsArch64Bit)>;
@@ -124,7 +102,6 @@ def isX86 : RuntimeLibcallAvailability<(all_of IsX86)>;
 
 def isAArch64 : RuntimeLibcallAvailability<(all_of IsAArch64)>;
 
-def isLongDoubleX87 : RuntimeLibcallAvailability<(all_of IsLongDoubleX87)>;
 def isLongDoubleF128 : RuntimeLibcallAvailability<(all_of IsLongDoubleF128)>;
 def isLongDoublePPCF128 : RuntimeLibcallAvailability<(all_of IsLongDoublePPCF128)>;
 def isLongDoubleWide : RuntimeLibcallAvailability<
@@ -141,8 +118,6 @@ def isLongDoubleWideAndHasSinCos : RuntimeLibcallAvailability<
           (any_of IsGNUEnv, IsOSFuchsia, IsAndroid))>;
 
 def isOSWindows : RuntimeLibcallAvailability<(all_of IsOSWindows)>;
-def isNotOSWindows : RuntimeLibcallAvailability<(not IsOSWindows)>;
-def isNotOSLinux : RuntimeLibcallAvailability<(not IsOSLinux)>;
 def isNotOSMSVCRT : RuntimeLibcallAvailability<(not IsOSMSVCRT)>;
 def isPS : RuntimeLibcallAvailability<(all_of IsPS)>;
 def isMacOSX : RuntimeLibcallAvailability<(all_of IsMacOSX)>;
@@ -152,11 +127,7 @@ def isNotOSWindowsOrIsCygwinMinGW
 def isWindowsMSVCEnvironment
   : RuntimeLibcallAvailability<(all_of IsWindowsMSVCEnv)>;
 
-def isNotOSLinuxAndNotOSOpenBSD
-  : RuntimeLibcallAvailability<(all_of (not IsOSLinux), (not IsOSOpenBSD))>;
 
-def isNotOSAIXAndNotOSOpenBSD
-  : RuntimeLibcallAvailability<(all_of (not IsOSAIX), (not IsOSOpenBSD))>;
 
 def isNotPS : RuntimeLibcallAvailability<(not IsPS)>;
 
@@ -690,9 +661,6 @@ def UNWIND_RESUME : RuntimeLibcall<Void, [Ptr]>;
 def UNWIND_RAISE_EXCEPTION : RuntimeLibcall<Int, [Ptr]>;
 def UNWIND_REGISTER : RuntimeLibcall<Void, [Ptr]>;
 def UNWIND_UNREGISTER : RuntimeLibcall<Void, [Ptr]>;
-def UNWIND_GET_WASM_LPAD_CONTEXT : RuntimeLibcall<Ptr, []> {
-  let FnAttrs = [NoUnwind];
-}
 def CXA_END_CLEANUP : RuntimeLibcall<Void, []>;
 
 // Note: there are two sets of atomics libcalls; see
@@ -826,7 +794,6 @@ def SECURITY_CHECK_COOKIE : RuntimeLibcall<Void, [Ptr]>;
 def DEOPTIMIZE : RuntimeLibcall<Void, [Ellip]>;
 
 // Return address
-def RETURN_ADDRESS : RuntimeLibcall<Ptr, [Int]>;
 
 // GPU profiling
 def PROFILE_INSTRUMENT_GPU : RuntimeLibcall<Void, [Ptr, Ptr, UInt64]>;
@@ -834,16 +801,9 @@ def PROFILE_SAMPLING_GPU : RuntimeLibcall<Int, [UInt32]>;
 
 // Clear cache
 def CLEAR_CACHE : RuntimeLibcall<Void, [Ptr, Ptr]>;
-def RISCV_FLUSH_ICACHE : RuntimeLibcall<Int, [Ptr, Ptr, ULong]>;
 
 // Mips16 calls
-def ComplexF32 : StructFuncArgType<[Flt, Flt]>;
-def ComplexF64 : StructFuncArgType<[Dbl, Dbl]>;
 
-def MIPS16_RET_DC : RuntimeLibcall<Void, [ComplexF64]>;
-def MIPS16_RET_DF : RuntimeLibcall<Void, [Dbl]>;
-def MIPS16_RET_SC : RuntimeLibcall<Void, [ComplexF32]>;
-def MIPS16_RET_SF : RuntimeLibcall<Void, [Flt]>;
 
 // Produce libcall impls for all float types. If provided, `rtbasename` should
 // contain a `<typesuffix>` that will be replaced with the `f`/`l`/`fX` suffix.
@@ -879,27 +839,10 @@ def SMEABI_SME_SAVE : RuntimeLibcall<Void, [Ptr]>;
 def SMEABI_SME_RESTORE : RuntimeLibcall<Void, [Ptr]>;
 
 // ARM EABI calls
-def AEABI_MEMCPY4 : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>; // Align 4
-def AEABI_MEMCPY8 : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>; // Align 8
-def AEABI_MEMMOVE4 : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>;
-def AEABI_MEMMOVE8 : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>;
-def AEABI_MEMSET4 : RuntimeLibcall<Void, [Ptr, SizeT, Int]>;
-def AEABI_MEMSET8 : RuntimeLibcall<Void, [Ptr, SizeT, Int]>;
-def AEABI_MEMCLR : RuntimeLibcall<Void, [Ptr, SizeT]>;
-def AEABI_MEMCLR4 : RuntimeLibcall<Void, [Ptr, SizeT]>;
-def AEABI_MEMCLR8 : RuntimeLibcall<Void, [Ptr, SizeT]>;
-def AEABI_UREAD4 : RuntimeLibcall<Int, [Ptr]>;
-def AEABI_UREAD8 : RuntimeLibcall<LLong, [Ptr]>;
-def AEABI_UWRITE4 : RuntimeLibcall<Int, [Int, Ptr]>;
-def AEABI_UWRITE8 : RuntimeLibcall<LLong, [LLong, Ptr]>;
 
 // Hexagon calls
-def HEXAGON_MEMCPY_LIKELY_ALIGNED_MIN32BYTES_MULT8BYTES
-    : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>;
-def HEXAGON_VOLATILE_MEMCPY : RuntimeLibcall<Void, [Ptr, Ptr, UInt]>;
 
 // XCore calls
-def MEMCPY_ALIGN_4 : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]>;
 
 // Objective-C calls
 def OBJC_AUTORELEASE : RuntimeLibcall<Ptr, [Ptr]>;
@@ -2031,12 +1974,10 @@ defset list<RuntimeLibcallImpl> SjLjExceptionHandlingLibcalls = {
 }
 
 // Only used on wasm
-def _Unwind_GetWasmLPadContext : RuntimeLibcallImpl<UNWIND_GET_WASM_LPAD_CONTEXT>;
 
 // Used on OpenBSD
 def __stack_smash_handler : RuntimeLibcallImpl<STACK_SMASH_HANDLER>;
 
-def __riscv_flush_icache : RuntimeLibcallImpl<RISCV_FLUSH_ICACHE>;
 
 def _chkstk : RuntimeLibcallImpl<STACK_PROBE>;
 def _alloca : RuntimeLibcallImpl<STACK_PROBE>;
@@ -2538,660 +2479,6 @@ def WindowsARM64ECSystemLibrary
                             "libc", "unwind"]>;
 
 //===----------------------------------------------------------------------===//
-// AMDGPU Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isAMDGPU : RuntimeLibcallAvailability<(all_of IsAMDGPU)>;
-
-def __llvm_profile_instrument_gpu : RuntimeLibcallImpl<PROFILE_INSTRUMENT_GPU>;
-def __llvm_profile_sampling_gpu : RuntimeLibcallImpl<PROFILE_SAMPLING_GPU>;
-
-// The GPU profiling runtime, which is separate from the compiler-rt builtins.
-def AMDGPUProfileRt : LibcallLibrary<"compiler-rt-profile",
-  (add __llvm_profile_instrument_gpu, __llvm_profile_sampling_gpu), isAMDGPU>;
-
-def AMDGPUSystemLibrary
-    : SystemRuntimeLibrary<isAMDGPU, ["compiler-rt-profile"]>;
-
-//===----------------------------------------------------------------------===//
-// AVR Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// Several of the runtime library functions use a special calling conv
-def __divmodqi4 : DivRemPairImpl<SDIVREM_I8>;
-def __divmodhi4 : DivRemPairImpl<SDIVREM_I16>;
-def __udivmodqi4 : DivRemPairImpl<UDIVREM_I8>;
-def __udivmodhi4 : DivRemPairImpl<UDIVREM_I16>;
-
-def avr___divmodsi4 : DivRemPairImpl<SDIVREM_I32, "__divmodsi4">;
-def avr___udivmodsi4 : DivRemPairImpl<UDIVREM_I32, "__udivmodsi4">;
-
-// Standard sinf/cosf name replaced with "sin" and "cos". Define a
-// separate Impl so we can set a different type signature.
-def avr_sin : RuntimeLibcallImpl<SIN_F32, "sin">;
-def avr_cos : RuntimeLibcallImpl<COS_F32, "cos">;
-
-def isAVR : RuntimeLibcallAvailability<(all_of IsAVR)>;
-
-def AVRCompilerRt : LibcallLibrary<"compiler-rt", (add
-  LibcallsWithCC<(add __divmodqi4, __divmodhi4, __udivmodqi4,
-                     __udivmodhi4),
-                 AVR_BUILTIN>,
-  avr___divmodsi4, avr___udivmodsi4,
-  avr_sin, avr_cos), isAVR>;
-
-// AVR uses the divmod functions instead of these.
-defvar AVRCompilerRtOptOut = [
-    __divqi3, __divhi3, __divsi3, __udivqi3, __udivhi3, __udivsi3,
-    __modqi3, __modhi3, __modsi3, __umodqi3, __umodhi3, __umodsi3
-];
-
-// AVR replaces sin and cos with its own, and has no sincos.
-defvar AVRLibmOptOut = [sin, cos, sinf, cosf, sincos, sincosf];
-
-def AVRSystemLibrary
-    : SystemRuntimeLibrary<isAVR,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-def : LibraryExclusion<"compiler-rt", isAVR, AVRCompilerRtOptOut>;
-def : LibraryExclusion<"libm", isAVR, AVRLibmOptOut>;
-
-//===----------------------------------------------------------------------===//
-// DXIL Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isDXIL : RuntimeLibcallAvailability<(all_of IsDXIL)>;
-
-// No calls
-def DXILSystemLibrary : SystemRuntimeLibrary<isDXIL, []>;
-
-//===----------------------------------------------------------------------===//
-// Hexagon Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-defset list<RuntimeLibcallImpl> HexagonLibcalls = {
-def __hexagon_divsi3 : RuntimeLibcallImpl<SDIV_I32>;
-def __hexagon_divdi3 : RuntimeLibcallImpl<SDIV_I64>;
-def __hexagon_udivsi3 : RuntimeLibcallImpl<UDIV_I32>;
-def __hexagon_udivdi3 : RuntimeLibcallImpl<UDIV_I64>;
-def __hexagon_modsi3 : RuntimeLibcallImpl<SREM_I32>;
-def __hexagon_moddi3 : RuntimeLibcallImpl<SREM_I64>;
-def __hexagon_umodsi3 : RuntimeLibcallImpl<UREM_I32>;
-def __hexagon_umoddi3 : RuntimeLibcallImpl<UREM_I64>;
-
-def __hexagon_adddf3 : RuntimeLibcallImpl<ADD_F64>;
-def __hexagon_fast_adddf3 : RuntimeLibcallImpl<FAST_ADD_F64>;
-
-def __hexagon_subdf3 : RuntimeLibcallImpl<SUB_F64>;
-def __hexagon_fast_subdf3 : RuntimeLibcallImpl<FAST_SUB_F64>;
-
-def __hexagon_muldf3 : RuntimeLibcallImpl<MUL_F64>;
-def __hexagon_fast_muldf3 : RuntimeLibcallImpl<FAST_MUL_F64>;
-
-def __hexagon_divdf3 : RuntimeLibcallImpl<DIV_F64>;
-def __hexagon_fast_divdf3 : RuntimeLibcallImpl<FAST_DIV_F64>;
-
-def __hexagon_divsf3 : RuntimeLibcallImpl<DIV_F32>;
-def __hexagon_fast_divsf3 : RuntimeLibcallImpl<FAST_DIV_F32>;
-
-def __hexagon_sqrtf : RuntimeLibcallImpl<SQRT_F32>;
-def __hexagon_fast2_sqrtf : RuntimeLibcallImpl<FAST_SQRT_F32>;
-
-// This is the only fast library function for sqrtd.
-def __hexagon_fast2_sqrtdf2 : RuntimeLibcallImpl<FAST_SQRT_F64>;
-
-def __hexagon_memcpy_likely_aligned_min32bytes_mult8bytes
-    : RuntimeLibcallImpl<HEXAGON_MEMCPY_LIKELY_ALIGNED_MIN32BYTES_MULT8BYTES>;
-
-def hexagon_memcpy_forward_vp4cp4n2 : RuntimeLibcallImpl<HEXAGON_VOLATILE_MEMCPY>;
-}
-
-def isHexagon : RuntimeLibcallAvailability<(all_of IsHexagon)>;
-
-// The generic arithmetic/division helpers (__adddf3, __divsi3, ...) exist in
-// Hexagon's compiler-rt alongside the preferred __hexagon_* variants, so both
-// are available. Selection of the __hexagon_* variants is handled in
-// HexagonSubtarget::initLibcallLoweringInfo.
-def HexagonCompilerRt
-    : LibcallLibrary<"compiler-rt", (add HexagonLibcalls), isHexagon>;
-
-def HexagonSystemLibrary
-    : SystemRuntimeLibrary<isHexagon,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-//===----------------------------------------------------------------------===//
-// Lanai Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isLanai : RuntimeLibcallAvailability<(all_of IsLanai)>;
-
-// Use fast calling convention for library functions.
-def LanaiSystemLibrary
-    : SystemRuntimeLibrary<isLanai,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]> {
-  let DefaultLibcallCallingConv = FASTCC;
-}
-
-//===----------------------------------------------------------------------===//
-// Mips16 Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// Hard float libcalls
-defset list<RuntimeLibcallImpl> Mips16HardFloatLibcalls = {
-  def __mips16_adddf3 : RuntimeLibcallImpl<ADD_F64>;
-  def __mips16_addsf3 : RuntimeLibcallImpl<ADD_F32>;
-  def __mips16_divdf3 : RuntimeLibcallImpl<DIV_F64>;
-  def __mips16_divsf3 : RuntimeLibcallImpl<DIV_F32>;
-  def __mips16_eqdf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F64>;
-  def __mips16_eqsf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F32>;
-  def __mips16_extendsfdf2 : RuntimeLibcallImpl<FPEXT_F32_F64>;
-  def __mips16_fix_truncdfsi : RuntimeLibcallImpl<FPTOSINT_F64_I32>;
-  def __mips16_fix_truncsfsi : RuntimeLibcallImpl<FPTOSINT_F32_I32>;
-  def __mips16_floatsidf : RuntimeLibcallImpl<SINTTOFP_I32_F64>;
-  def __mips16_floatsisf : RuntimeLibcallImpl<SINTTOFP_I32_F32>;
-  def __mips16_floatunsidf : RuntimeLibcallImpl<UINTTOFP_I32_F64>;
-  def __mips16_floatunsisf : RuntimeLibcallImpl<UINTTOFP_I32_F32>;
-  def __mips16_gedf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F64>;
-  def __mips16_gesf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F32>;
-  def __mips16_gtdf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F64>;
-  def __mips16_gtsf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F32>;
-  def __mips16_ledf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F64>;
-  def __mips16_lesf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F32>;
-  def __mips16_ltdf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F64>;
-  def __mips16_ltsf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F32>;
-  def __mips16_muldf3 : RuntimeLibcallImpl<MUL_F64>;
-  def __mips16_mulsf3 : RuntimeLibcallImpl<MUL_F32>;
-  def __mips16_nedf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F64>;
-  def __mips16_nesf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F32>;
-  def __mips16_ret_dc : RuntimeLibcallImpl<MIPS16_RET_DC>;
-  def __mips16_ret_df : RuntimeLibcallImpl<MIPS16_RET_DF>;
-  def __mips16_ret_sc : RuntimeLibcallImpl<MIPS16_RET_SC>;
-  def __mips16_ret_sf : RuntimeLibcallImpl<MIPS16_RET_SF>;
-  def __mips16_subdf3 : RuntimeLibcallImpl<SUB_F64>;
-  def __mips16_subsf3 : RuntimeLibcallImpl<SUB_F32>;
-  def __mips16_truncdfsf2 : RuntimeLibcallImpl<FPROUND_F64_F32>;
-  def __mips16_unorddf2 : RuntimeLibcallImpl<UO_F64>;
-  def __mips16_unordsf2 : RuntimeLibcallImpl<UO_F32>;
-}
-
-// libgcc's mips16.S provides these for O32, and not for R6.
-def isMips16HardFloat
-    : RuntimeLibcallAvailability<(all_of IsMIPS32, (not IsMipsR6))>;
-
-def Mips16CompilerRt : LibcallLibrary<"compiler-rt",
-  (add Mips16HardFloatLibcalls), isMips16HardFloat>;
-
-//===----------------------------------------------------------------------===//
-// MSP430 Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// EABI Libcalls - EABI Section 6.2
-
-// Floating point conversions - EABI Table 6
-def __mspabi_cvtdf : RuntimeLibcallImpl<FPROUND_F64_F32>;
-def __mspabi_cvtfd : RuntimeLibcallImpl<FPEXT_F32_F64>;
-
-// The following is NOT implemented in libgcc
-//def __mspabi_fixdi : RuntimeLibcallImpl<FPTOSINT_F64_I16>;
-def __mspabi_fixdli : RuntimeLibcallImpl<FPTOSINT_F64_I32>;
-def __mspabi_fixdlli : RuntimeLibcallImpl<FPTOSINT_F64_I64>;
-
-// The following is NOT implemented in libgcc
-//def __mspabi_fixdu : RuntimeLibcallImpl<FPTOUINT_F64_I16>;
-def __mspabi_fixdul : RuntimeLibcallImpl<FPTOUINT_F64_I32>;
-def __mspabi_fixdull : RuntimeLibcallImpl<FPTOUINT_F64_I64>;
-
-// The following is NOT implemented in libgcc
-//def __mspabi_fixfi : RuntimeLibcallImpl<FPTOSINT_F32_I16>;
-def __mspabi_fixfli : RuntimeLibcallImpl<FPTOSINT_F32_I32>;
-def __mspabi_fixflli : RuntimeLibcallImpl<FPTOSINT_F32_I64>;
-
-// The following is NOT implemented in libgcc
-//def __mspabi_fixfu : RuntimeLibcallImpl<FPTOUINT_F32_I16>;
-def __mspabi_fixful : RuntimeLibcallImpl<FPTOUINT_F32_I32>;
-def __mspabi_fixfull : RuntimeLibcallImpl<FPTOUINT_F32_I64>;
-
-// TODO The following IS implemented in libgcc
-//def __mspabi_fltid : RuntimeLibcallImpl<SINTTOFP_I16_F64>;
-def __mspabi_fltlid : RuntimeLibcallImpl<SINTTOFP_I32_F64>;
-
-// TODO The following IS implemented in libgcc but is not in the EABI
-def __mspabi_fltllid : RuntimeLibcallImpl<SINTTOFP_I64_F64>;
-
-// TODO The following IS implemented in libgcc
-//def __mspabi_fltud : RuntimeLibcallImpl<UINTTOFP_I16_F64>;
-def __mspabi_fltuld : RuntimeLibcallImpl<UINTTOFP_I32_F64>;
-
-// The following IS implemented in libgcc but is not in the EABI
-def __mspabi_fltulld : RuntimeLibcallImpl<UINTTOFP_I64_F64>;
-
-// TODO The following IS implemented in libgcc
-//def __mspabi_fltif : RuntimeLibcallImpl<SINTTOFP_I16_F32>;
-def __mspabi_fltlif : RuntimeLibcallImpl<SINTTOFP_I32_F32>;
-
-// TODO The following IS implemented in libgcc but is not in the EABI
-def __mspabi_fltllif : RuntimeLibcallImpl<SINTTOFP_I64_F32>;
-
-// TODO The following IS implemented in libgcc
-//def __mspabi_fltuf : RuntimeLibcallImpl<UINTTOFP_I16_F32>;
-def __mspabi_fltulf : RuntimeLibcallImpl<UINTTOFP_I32_F32>;
-
-// The following IS implemented in libgcc but is not in the EABI
-def __mspabi_fltullf : RuntimeLibcallImpl<UINTTOFP_I64_F32>;
-
-// Floating point comparisons - EABI Table 7
-// A single three-way compare symbol serves every predicate.
-def __mspabi_cmpd : RuntimeLibcallImpl<FCMP3_F64>;
-def __mspabi_cmpf : RuntimeLibcallImpl<FCMP3_F32>;
-
-// Floating point arithmetic - EABI Table 8
-def __mspabi_addd : RuntimeLibcallImpl<ADD_F64>;
-def __mspabi_addf : RuntimeLibcallImpl<ADD_F32>;
-def __mspabi_divd : RuntimeLibcallImpl<DIV_F64>;
-def __mspabi_divf : RuntimeLibcallImpl<DIV_F32>;
-def __mspabi_mpyd : RuntimeLibcallImpl<MUL_F64>;
-def __mspabi_mpyf : RuntimeLibcallImpl<MUL_F32>;
-def __mspabi_subd : RuntimeLibcallImpl<SUB_F64>;
-def __mspabi_subf : RuntimeLibcallImpl<SUB_F32>;
-
-// The following are NOT implemented in libgcc
-// def __mspabi_negd : RuntimeLibcallImpl<NEG_F64>;
-// def __mspabi_negf : RuntimeLibcallImpl<NEG_F32>;
-
-// Universal Integer Operations - EABI Table 9
-def __mspabi_divi : RuntimeLibcallImpl<SDIV_I16>;
-def __mspabi_divli : RuntimeLibcallImpl<SDIV_I32>;
-def __mspabi_divlli : RuntimeLibcallImpl<SDIV_I64>;
-def __mspabi_divu : RuntimeLibcallImpl<UDIV_I16>;
-def __mspabi_divul : RuntimeLibcallImpl<UDIV_I32>;
-def __mspabi_divull : RuntimeLibcallImpl<UDIV_I64>;
-def __mspabi_remi : RuntimeLibcallImpl<SREM_I16>;
-def __mspabi_remli : RuntimeLibcallImpl<SREM_I32>;
-def __mspabi_remlli : RuntimeLibcallImpl<SREM_I64>;
-def __mspabi_remu : RuntimeLibcallImpl<UREM_I16>;
-def __mspabi_remul : RuntimeLibcallImpl<UREM_I32>;
-def __mspabi_remull : RuntimeLibcallImpl<UREM_I64>;
-
-// Bitwise Operations - EABI Table 10
-// TODO: __mspabi_[srli/srai/slli] ARE implemented in libgcc
-def __mspabi_srll : RuntimeLibcallImpl<SRL_I32>;
-def __mspabi_sral : RuntimeLibcallImpl<SRA_I32>;
-def __mspabi_slll : RuntimeLibcallImpl<SHL_I32>;
-// __mspabi_[srlll/srall/sllll/rlli/rlll] are NOT implemented in libgcc
-
-// hasHWMult16()
-// Integer Multiply - EABI Table 9
-//def __mspabi_mpyi_hw : RuntimeLibcallImpl<MUL_I16>;
-def __mspabi_mpyl_hw : RuntimeLibcallImpl<MUL_I32>;
-def __mspabi_mpyll_hw : RuntimeLibcallImpl<MUL_I64>;
-// TODO The __mspabi_mpysl*_hw functions ARE implemented in libgcc
-// TODO The __mspabi_mpyul*_hw functions ARE implemented in libgcc
-
-// hasHWMult32()
-// Integer Multiply - EABI Table 9
-def __mspabi_mpyi_hw : RuntimeLibcallImpl<MUL_I16>;
-def __mspabi_mpyl_hw32 : RuntimeLibcallImpl<MUL_I32>;
-def __mspabi_mpyll_hw32 : RuntimeLibcallImpl<MUL_I64>;
-// TODO The __mspabi_mpysl*_hw32 functions ARE implemented in libgcc
-// TODO The __mspabi_mpyul*_hw32 functions ARE implemented in libgcc
-
-// hasHWMultF5()
-// Integer Multiply - EABI Table 9
-def __mspabi_mpyi_f5hw : RuntimeLibcallImpl<MUL_I16>;
-def __mspabi_mpyl_f5hw : RuntimeLibcallImpl<MUL_I32>;
-def __mspabi_mpyll_f5hw : RuntimeLibcallImpl<MUL_I64>;
-// TODO The __mspabi_mpysl*_f5hw functions ARE implemented in libgcc
-// TODO The __mspabi_mpyul*_f5hw functions ARE implemented in libgcc
-
-// NoHWMult
-// Integer Multiply - EABI Table 9
-def __mspabi_mpyi : RuntimeLibcallImpl<MUL_I16>;
-def __mspabi_mpyl : RuntimeLibcallImpl<MUL_I32>;
-def __mspabi_mpyll : RuntimeLibcallImpl<MUL_I64>;
-// The __mspabi_mpysl* functions are NOT implemented in libgcc
-// The __mspabi_mpyul* functions are NOT implemented in libgcc
-
-// setLibcallCallingConv(MUL_I64, CallingConv::MSP430_BUILTIN);
-
-def isMSP430 : RuntimeLibcallAvailability<(all_of IsMSP430)>;
-
-// msp430 libgcc provides the 32-bit logical right shift only under
-// the __mspabi_srll name. Everything else in the default list
-// coexists in msp430 libgcc alongside its __mspabi_* variant.
-defvar MSP430DefaultOptOut = [
-  __lshrsi3
-];
-
-// EABI Libcalls - EABI Section 6.2
-def MSP430CompilerRt : LibcallLibrary<"compiler-rt", (add
-      // Floating point conversions - EABI Table 6
-      __mspabi_cvtdf,
-      __mspabi_cvtfd,
-      // The following is NOT implemented in libgcc
-      //__mspabi_fixdi,
-      __mspabi_fixdli,
-      __mspabi_fixdlli,
-      // The following is NOT implemented in libgcc
-      // __mspabi_fixdu
-      __mspabi_fixdul,
-      __mspabi_fixdull,
-      // The following is NOT implemented in libgcc
-      //__mspabi_fixfi,
-      __mspabi_fixfli,
-      __mspabi_fixflli,
-      // The following is NOT implemented in libgcc
-      //__mspabi_fixfu,
-      __mspabi_fixful,
-      __mspabi_fixfull,
-      // TODO The following IS implemented in libgcc
-      //__mspabi_fltid
-      __mspabi_fltlid,
-      // TODO The following IS implemented in libgcc but is not in the EABI
-      __mspabi_fltllid,
-      // TODO The following IS implemented in libgcc
-      //__mspabi_fltud,
-      __mspabi_fltuld,
-      // The following IS implemented in libgcc but is not in the EABI
-      __mspabi_fltulld,
-      // TODO The following IS implemented in libgcc
-      //__mspabi_fltif,
-      __mspabi_fltlif,
-      // TODO The following IS implemented in libgcc but is not in the EABI
-      __mspabi_fltllif,
-      // TODO The following IS implemented in libgcc
-      //__mspabi_fltuf,
-      __mspabi_fltulf,
-      // The following IS implemented in libgcc but is not in the EABI
-      __mspabi_fltullf,
-
-      // Floating point comparisons - EABI Table 7
-      LibcallsWithCC<(add __mspabi_cmpd), MSP430_BUILTIN>,
-      __mspabi_cmpf,
-
-      // Floating point arithmetic - EABI Table 8
-      LibcallsWithCC<(add __mspabi_addd,
-      __mspabi_subd,
-      __mspabi_mpyd,
-      __mspabi_divd), MSP430_BUILTIN>,
-
-      __mspabi_addf,
-      __mspabi_subf,
-      __mspabi_mpyf,
-      __mspabi_divf,
-
-      // The following are NOT implemented in libgcc
-      // __mspabi_negd,
-      // __mspabi_negf,
-
-      // Universal Integer Operations - EABI Table 9
-      __mspabi_divi,
-      __mspabi_divli,
-      LibcallsWithCC<(add __mspabi_divlli), MSP430_BUILTIN>,
-      __mspabi_divu,
-      __mspabi_divul,
-      LibcallsWithCC<(add __mspabi_divull), MSP430_BUILTIN>,
-      __mspabi_remi,
-      __mspabi_remli,
-      LibcallsWithCC<(add __mspabi_remlli), MSP430_BUILTIN>,
-      __mspabi_remu,
-      __mspabi_remul,
-      LibcallsWithCC<(add __mspabi_remull), MSP430_BUILTIN>,
-
-      // May not be used depending on subtarget
-      LibcallsWithCC<(add __mspabi_mpyll), MSP430_BUILTIN>,
-
-      // Bitwise Operations - EABI Table 10
-      // TODO: __mspabi_[srli/srai/slli] ARE implemented in libgcc
-      __mspabi_srll,
-      __mspabi_sral,
-      __mspabi_slll
-      // __mspabi_[srlll/srall/sllll/rlli/rlll] are NOT implemented in libgcc
-  ), isMSP430>;
-
-def MSP430SystemLibrary
-    : SystemRuntimeLibrary<isMSP430,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-def : LibraryExclusion<"compiler-rt", isMSP430, MSP430DefaultOptOut>;
-def : LibraryExclusion<"libm", isMSP430, [sincos, sincosf]>;
-
-//===----------------------------------------------------------------------===//
-// NVPTX Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isNVPTX : RuntimeLibcallAvailability<(all_of IsNVPTX)>;
-
-// No calls.
-def NVPTXSystemLibrary : SystemRuntimeLibrary<isNVPTX, []>;
-
-//===----------------------------------------------------------------------===//
-// PPC Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// For IEEE quad-precision libcall names, PPC uses "kf" instead of "tf".
-defset list<RuntimeLibcallImpl> PPCRuntimeLibcalls = {
-  def __addkf3 : RuntimeLibcallImpl<ADD_F128>;
-  def __subkf3 : RuntimeLibcallImpl<SUB_F128>;
-  def __mulkf3 : RuntimeLibcallImpl<MUL_F128>;
-  def __divkf3 : RuntimeLibcallImpl<DIV_F128>;
-  def __powikf2 : RuntimeLibcallImpl<POWI_F128>;
-  def __extendsfkf2 : RuntimeLibcallImpl<FPEXT_F32_F128>;
-  def __extenddfkf2 : RuntimeLibcallImpl<FPEXT_F64_F128>;
-  def __trunckfhf2 : RuntimeLibcallImpl<FPROUND_F128_F16>;
-  def __trunckfsf2 : RuntimeLibcallImpl<FPROUND_F128_F32>;
-  def __trunckfdf2 : RuntimeLibcallImpl<FPROUND_F128_F64>;
-  def __fixkfsi : RuntimeLibcallImpl<FPTOSINT_F128_I32>;
-  def __fixkfdi : RuntimeLibcallImpl<FPTOSINT_F128_I64>;
-  def __fixkfti : RuntimeLibcallImpl<FPTOSINT_F128_I128>;
-  def __fixunskfsi : RuntimeLibcallImpl<FPTOUINT_F128_I32>;
-  def __fixunskfdi : RuntimeLibcallImpl<FPTOUINT_F128_I64>;
-  def __fixunskfti : RuntimeLibcallImpl<FPTOUINT_F128_I128>;
-  def __floatsikf : RuntimeLibcallImpl<SINTTOFP_I32_F128>;
-  def __floatdikf : RuntimeLibcallImpl<SINTTOFP_I64_F128>;
-  def __floattikf : RuntimeLibcallImpl<SINTTOFP_I128_F128>;
-  def __floatunsikf : RuntimeLibcallImpl<UINTTOFP_I32_F128>;
-  def __floatundikf : RuntimeLibcallImpl<UINTTOFP_I64_F128>;
-  def __floatuntikf : RuntimeLibcallImpl<UINTTOFP_I128_F128>;
-  def __eqkf2 : RuntimeLibcallImpl<FCMP3_PRED_OEQ_F128>;
-  def __nekf2 : RuntimeLibcallImpl<FCMP3_PRED_UNE_F128>;
-  def __gekf2 : RuntimeLibcallImpl<FCMP3_PRED_OGE_F128>;
-  def __ltkf2 : RuntimeLibcallImpl<FCMP3_PRED_OLT_F128>;
-  def __lekf2 : RuntimeLibcallImpl<FCMP3_PRED_OLE_F128>;
-  def __gtkf2 : RuntimeLibcallImpl<FCMP3_PRED_OGT_F128>;
-  def __unordkf2 : RuntimeLibcallImpl<UO_F128>;
-}
-
-defset list<RuntimeLibcallImpl> PPC64AIXCallList = {
-  def ___memccpy64 : RuntimeLibcallImpl<MEMCCPY>;
-  def ___memcmp64 : RuntimeLibcallImpl<MEMCMP>;
-  def ___memmove64 : RuntimeLibcallImpl<MEMMOVE>;
-  def ___memset64 : RuntimeLibcallImpl<MEMSET>;
-  def ___bzero64 : RuntimeLibcallImpl<BZERO>;
-  def ___strcmp64 : RuntimeLibcallImpl<STRCMP>;
-  def ___strcpy64 : RuntimeLibcallImpl<STRCPY>;
-  def ___strlen64 : RuntimeLibcallImpl<STRLEN>;
-  def ___strstr64 : RuntimeLibcallImpl<STRSTR>;
-}
-
-defset list<RuntimeLibcallImpl> PPC32AIXCallList = {
-  def ___memccpy : RuntimeLibcallImpl<MEMCCPY>;
-  def ___memcmp : RuntimeLibcallImpl<MEMCMP>;
-  def ___memmove : RuntimeLibcallImpl<MEMMOVE>;
-  def ___memset : RuntimeLibcallImpl<MEMSET>;
-  def ___bzero : RuntimeLibcallImpl<BZERO>;
-  def ___strcmp : RuntimeLibcallImpl<STRCMP>;
-  def ___strcpy : RuntimeLibcallImpl<STRCPY>;
-  def ___strlen : RuntimeLibcallImpl<STRLEN>;
-  def ___strstr : RuntimeLibcallImpl<STRSTR>;
-}
-
-def isPPC : RuntimeLibcallAvailability<(all_of IsPPC)>;
-def isPPC32 : RuntimeLibcallAvailability<(all_of IsPPC32)>;
-def isPPC64 : RuntimeLibcallAvailability<(all_of IsPPC64)>;
-def isAIX : RuntimeLibcallAvailability<(all_of IsOSAIX)>;
-def isNotAIX : RuntimeLibcallAvailability<(not IsOSAIX)>;
-def isPPC32_AIX : RuntimeLibcallAvailability<(all_of IsPPC32, IsOSAIX)>;
-def isPPC64_AIX : RuntimeLibcallAvailability<(all_of IsPPC64, IsOSAIX)>;
-
-def AIX32Calls : LibcallImpls<(add PPC32AIXCallList), isPPC32_AIX>;
-def AIX64Calls : LibcallImpls<(add PPC64AIXCallList), isPPC64_AIX>;
-
-def PPCF128CompilerRt
-    : LibcallLibrary<"compiler-rt",
-                     (add PPCRuntimeLibcalls, CompilerRtLibgccImpls_ppcf128), isPPC>;
-
-// PPC's libc extras. AIX has no memcpy, so it is excluded from the
-// generic libc and re-added here for other OSes.
-def PPCLibc : LibcallLibrary<"libc",
-  (add AIX32Calls, AIX64Calls,
-       LibcallImpls<(add vec_calloc, vec_malloc, vec_realloc, vec_free), isAIX>,
-       LibcallImpls<(add memcpy), isNotAIX>), isPPC>;
-
-// PPC's f128 and ppcf128 math.
-def PPCLibm : LibcallLibrary<"libm",
-  (add LibmF128Libcalls, LibmCoreImpls_ldbl), isPPC>;
-
-// PPC's stack protector, which uses __ssp_canary_word on AIX.
-def PPCStackProtectorLibc : LibcallLibrary<"libc",
-  (add AvailableIf<__stack_chk_fail, isNotOSOpenBSD>,
-       AvailableIf<__stack_chk_guard, isNotOSAIXAndNotOSOpenBSD>,
-       AvailableIf<__ssp_canary_word, isAIX>,
-       has__stack_smash_handler, has___guard_local), isPPC>;
-
-// PPC implements f128 with the `kf` functions in PPCF128CompilerRt, so drop the
-// generic f128 `tf` functions. Some share names with ppcf128 variants PPC
-// keeps, so only the f128 records are listed.
-defvar PPCReplacedCompilerRtF128 = [
-    __addtf3, __subtf3, __multf3, __divtf3,
-    __extenddftf2, __extendsftf2, __extendhftf2,
-    __trunctfbf2, __trunctfsf2, __trunctfdf2,
-    __fixtfsi, __floatsitf, __floatunsitf,
-    __eqtf2, __netf2, __getf2, __lttf2, __letf2, __gttf2, __unordtf2,
-    __fixtfdi_f128, __fixtfti_f128,
-    __fixunstfdi_f128, __fixunstfsi_f128, __fixunstfti_f128,
-    __floatditf_f128, __floattitf_f128, __floatunditf_f128, __floatuntitf_f128,
-    __powitf2_f128, __trunctfhf2_f128];
-
-def PPCSystemLibrary
-    : SystemRuntimeLibrary<isPPC,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libc", "libm", "unwind"]>;
-
-def : LibraryExclusion<"compiler-rt", isPPC, PPCReplacedCompilerRtF128>;
-def : LibraryExclusion<"libc", isPPC, [memcpy]>;
-
-//===----------------------------------------------------------------------===//
-// RISCV Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isRISCV : RuntimeLibcallAvailability<(all_of IsRISCV)>;
-def isRISCV64 : RuntimeLibcallAvailability<(all_of IsRISCV64)>;
-
-def RISCVLibc : LibcallLibrary<"libc", (add __riscv_flush_icache), isRISCV>;
-
-def RISCVSystemLibrary
-    : SystemRuntimeLibrary<isRISCV,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-//===----------------------------------------------------------------------===//
-// SPARC Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// Subtarget->useSoftMulDiv()
-def sparc_umul : RuntimeLibcallImpl<MUL_I32, ".umul">;
-def sparc_div : RuntimeLibcallImpl<SDIV_I32, ".div">;
-def sparc_udiv : RuntimeLibcallImpl<UDIV_I32, ".udiv">;
-def sparc_rem : RuntimeLibcallImpl<SREM_I32, ".rem">;
-def sparc_urem : RuntimeLibcallImpl<UREM_I32, ".urem">;
-
-// SPARC64 && !Subtarget->useSoftFloat()
-def _Qp_add : RuntimeLibcallImpl<ADD_F128>;
-def _Qp_sub : RuntimeLibcallImpl<SUB_F128>;
-def _Qp_mul : RuntimeLibcallImpl<MUL_F128>;
-def _Qp_div : RuntimeLibcallImpl<DIV_F128>;
-def _Qp_sqrt : RuntimeLibcallImpl<SQRT_F128>;
-def _Qp_qtoi : RuntimeLibcallImpl<FPTOSINT_F128_I32>;
-def _Qp_qtoui : RuntimeLibcallImpl<FPTOUINT_F128_I32>;
-def _Qp_itoq : RuntimeLibcallImpl<SINTTOFP_I32_F128>;
-def _Qp_uitoq : RuntimeLibcallImpl<UINTTOFP_I32_F128>;
-def _Qp_qtox : RuntimeLibcallImpl<FPTOSINT_F128_I64>;
-def _Qp_qtoux : RuntimeLibcallImpl<FPTOUINT_F128_I64>;
-def _Qp_xtoq : RuntimeLibcallImpl<SINTTOFP_I64_F128>;
-def _Qp_uxtoq : RuntimeLibcallImpl<UINTTOFP_I64_F128>;
-def _Qp_stoq : RuntimeLibcallImpl<FPEXT_F32_F128>;
-def _Qp_dtoq : RuntimeLibcallImpl<FPEXT_F64_F128>;
-def _Qp_qtos : RuntimeLibcallImpl<FPROUND_F128_F32>;
-def _Qp_qtod : RuntimeLibcallImpl<FPROUND_F128_F64>;
-
-// SPARC32 && !Subtarget->useSoftFloat()
-def _Q_add : RuntimeLibcallImpl<ADD_F128>;
-def _Q_sub : RuntimeLibcallImpl<SUB_F128>;
-def _Q_mul : RuntimeLibcallImpl<MUL_F128>;
-def _Q_div : RuntimeLibcallImpl<DIV_F128>;
-def _Q_sqrt : RuntimeLibcallImpl<SQRT_F128>;
-def _Q_qtoi : RuntimeLibcallImpl<FPTOSINT_F128_I32>;
-def _Q_qtou : RuntimeLibcallImpl<FPTOUINT_F128_I32>;
-def _Q_itoq : RuntimeLibcallImpl<SINTTOFP_I32_F128>;
-def _Q_utoq : RuntimeLibcallImpl<UINTTOFP_I32_F128>;
-def _Q_stoq : RuntimeLibcallImpl<FPEXT_F32_F128>;
-def _Q_dtoq : RuntimeLibcallImpl<FPEXT_F64_F128>;
-def _Q_qtos : RuntimeLibcallImpl<FPROUND_F128_F32>;
-def _Q_qtod : RuntimeLibcallImpl<FPROUND_F128_F64>;
-
-// SPARC32 && (Subtarget->hasHardQuad() || !Subtarget->useSoftFloat())
-def _Q_qtoll : RuntimeLibcallImpl<FPTOSINT_F128_I64>;
-def _Q_qtoull : RuntimeLibcallImpl<FPTOUINT_F128_I64>;
-def _Q_lltoq : RuntimeLibcallImpl<SINTTOFP_I64_F128>;
-def _Q_ulltoq : RuntimeLibcallImpl<UINTTOFP_I64_F128>;
-
-def isSPARC : RuntimeLibcallAvailability<(all_of IsSPARC)>;
-def isSPARC32 : RuntimeLibcallAvailability<(all_of IsSPARC32)>;
-def isSPARC64 : RuntimeLibcallAvailability<(all_of IsSPARC64)>;
-
-defvar SPARC64_MulDivCalls = [
-  __mulsi3, __divsi3, __modsi3, __udivsi3, __umodsi3
-];
-
-def SparcCompilerRt : LibcallLibrary<"compiler-rt",
-  (add sparc_umul, sparc_div, sparc_udiv, sparc_rem, sparc_urem,
-       LibcallImpls<(add _Q_qtoll, _Q_qtoull, _Q_lltoq, _Q_ulltoq), isSPARC32>,
-       LibcallImpls<(add SPARC64_MulDivCalls), isSPARC64>), isSPARC>;
-
-// SPARC's stack protector, which has no __stack_chk_guard on Linux.
-def SPARCStackProtectorLibc : LibcallLibrary<"libc",
-  (add has__stack_chk_fail,
-       AvailableIf<__stack_chk_guard, isNotOSLinuxAndNotOSOpenBSD>,
-       has__stack_smash_handler, has___guard_local), isSPARC>;
-
-def SPARCSystemLibrary
-    : SystemRuntimeLibrary<isSPARC,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-def : LibraryExclusion<"compiler-rt", isSPARC, SPARC64_MulDivCalls>;
-
-//===----------------------------------------------------------------------===//
-// SPIRV Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def isSPIRV : RuntimeLibcallAvailability<(all_of IsSPIRV)>;
-
-// No calls FIXME: Add memcpy/memset is a hack to skip
-// PreISelIntrinsicLowering in favor of SPIRVPrepareFunctions;
-// probably should remove that and just use the default one.
-// Isolated so SPIRV gets only memset and memcpy from libc.
-def SPIRVLibc : LibcallLibrary<"libc", (add memset, memcpy), isSPIRV> {
-  let Isolated = true;
-}
-
-def SPIRVSystemLibrary : SystemRuntimeLibrary<isSPIRV, ["libc"]>;
-
-//===----------------------------------------------------------------------===//
 // Windows Runtime Libcalls
 //===----------------------------------------------------------------------===//
 
@@ -3278,200 +2565,6 @@ def : LibraryExclusion<"compiler-rt", isX86,
 // x86 has no fp128 sincosl, only the x87 one.
 def : LibraryExclusion<"libm", isX86, [sincosl]>;
 def : LibraryExclusion<"libc", isX86, !listconcat(MemChkLibcalls, [bzero])>;
-
-//===----------------------------------------------------------------------===//
-// XCore Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-def __memcpy_4 : RuntimeLibcallImpl<MEMCPY_ALIGN_4>;
-
-def isXCore : RuntimeLibcallAvailability<(all_of IsXCore)>;
-
-def XCoreLibc : LibcallLibrary<"libc",
-  (add __memcpy_4, iprintf, siprintf, fiprintf), isXCore>;
-
-// The _Float128 libm functions, provided by glibc.
-def XCoreLibm : LibcallLibrary<"libm",
-  (add LibcallImpls<(add LibmF128Libcalls, LibmF128FiniteLibcalls),
-                    isGNUEnvironment>), isXCore>;
-
-def XCoreSystemLibrary
-    : SystemRuntimeLibrary<isXCore,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-def : LibraryExclusion<"libm", isXCore, [sincos, sincosf]>;
-
-//===----------------------------------------------------------------------===//
-// ZOS Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-defset list<RuntimeLibcallImpl> ZOSRuntimeLibcalls = {
-  def zos___TRNC_B : RuntimeLibcallImpl<TRUNC_F64, "@@TRNC@B">;
-  def zos___FTRC_B : RuntimeLibcallImpl<TRUNC_F32, "@@FTRC@B">;
-  def zos___LTRC_B : RuntimeLibcallImpl<TRUNC_F128, "@@LTRC@B">;
-  def zos___WSQT_B : RuntimeLibcallImpl<SQRT_F64, "@@WSQT@B">;
-  def zos___FSQT_B : RuntimeLibcallImpl<SQRT_F32, "@@FSQT@B">;
-  def zos___LSQT_B : RuntimeLibcallImpl<SQRT_F128, "@@LSQT@B">;
-  def zos___SSIN_B : RuntimeLibcallImpl<SIN_F64, "@@SSIN@B">;
-  def zos___FSIN_B : RuntimeLibcallImpl<SIN_F32, "@@FSIN@B">;
-  def zos___LSIN_B : RuntimeLibcallImpl<SIN_F128, "@@LSIN@B">;
-  def zos___ROUN_B : RuntimeLibcallImpl<ROUND_F64, "@@ROUN@B">;
-  def zos___ROUNFB : RuntimeLibcallImpl<ROUND_F32, "@@ROUNFB">;
-  def zos___ROUNLB : RuntimeLibcallImpl<ROUND_F128, "@@ROUNLB">;
-  def zos___SRNT_B : RuntimeLibcallImpl<RINT_F64, "@@SRNT@B">;
-  def zos___RINTFB : RuntimeLibcallImpl<RINT_F32, "@@RINTFB">;
-  def zos___RINTLB : RuntimeLibcallImpl<RINT_F128, "@@RINTLB">;
-  def zos___WFMD_B : RuntimeLibcallImpl<REM_F64, "@@WFMD@B">;
-  def zos___FFMD_B : RuntimeLibcallImpl<REM_F32, "@@FFMD@B">;
-  def zos___LFMD_B : RuntimeLibcallImpl<REM_F128, "@@LFMD@B">;
-  def zos___WPOW_B : RuntimeLibcallImpl<POW_F64, "@@WPOW@B">;
-  def zos___FPOW_B : RuntimeLibcallImpl<POW_F32, "@@FPOW@B">;
-  def zos___LPOW_B : RuntimeLibcallImpl<POW_F128, "@@LPOW@B">;
-  def zos___NBYI_B : RuntimeLibcallImpl<NEARBYINT_F64, "@@NBYI@B">;
-  def zos___NBYIFB : RuntimeLibcallImpl<NEARBYINT_F32, "@@NBYIFB">;
-  def zos___NBYILB : RuntimeLibcallImpl<NEARBYINT_F128, "@@NBYILB">;
-  def zos___ROND_B : RuntimeLibcallImpl<LROUND_F64, "@@ROND@B">;
-  def zos___FRND_B : RuntimeLibcallImpl<LROUND_F32, "@@FRND@B">;
-  def zos___LRND_B : RuntimeLibcallImpl<LROUND_F128, "@@LRND@B">;
-  def zos___LRNT_B : RuntimeLibcallImpl<LRINT_F64, "@@LRNT@B">;
-  def zos___LRNTFB : RuntimeLibcallImpl<LRINT_F32, "@@LRNTFB">;
-  def zos___LRNTLB : RuntimeLibcallImpl<LRINT_F128, "@@LRNTLB">;
-  def zos___WLOG_B : RuntimeLibcallImpl<LOG_F64, "@@WLOG@B">;
-  def zos___FLOG_B : RuntimeLibcallImpl<LOG_F32, "@@FLOG@B">;
-  def zos___LLOG_B : RuntimeLibcallImpl<LOG_F128, "@@LLOG@B">;
-  def zos___LOG2_B : RuntimeLibcallImpl<LOG2_F64, "@@LOG2@B">;
-  def zos___FLG2_B : RuntimeLibcallImpl<LOG2_F32, "@@FLG2@B">;
-  def zos___LLG2_B : RuntimeLibcallImpl<LOG2_F128, "@@LLG2@B">;
-  def zos___WLG1_B : RuntimeLibcallImpl<LOG10_F64, "@@WLG1@B">;
-  def zos___FLG1_B : RuntimeLibcallImpl<LOG10_F32, "@@FLG1@B">;
-  def zos___LLG1_B : RuntimeLibcallImpl<LOG10_F128, "@@LLG1@B">;
-  def zos___LLRD_B : RuntimeLibcallImpl<LLROUND_F64, "@@LLRD@B">;
-  def zos___LLRDFB : RuntimeLibcallImpl<LLROUND_F32, "@@LLRDFB">;
-  def zos___LLRDLB : RuntimeLibcallImpl<LLROUND_F128, "@@LLRDLB">;
-  def zos___LLRT_B : RuntimeLibcallImpl<LLRINT_F64, "@@LLRT@B">;
-  def zos___LLRTFB : RuntimeLibcallImpl<LLRINT_F32, "@@LLRTFB">;
-  def zos___LLRTLB : RuntimeLibcallImpl<LLRINT_F128, "@@LLRTLB">;
-  def zos___SLXP_B : RuntimeLibcallImpl<LDEXP_F64, "@@SLXP@B">;
-  def zos___FLXP_B : RuntimeLibcallImpl<LDEXP_F32, "@@FLXP@B">;
-  def zos___LLXP_B : RuntimeLibcallImpl<LDEXP_F128, "@@LLXP@B">;
-  def zos___SFXP_B : RuntimeLibcallImpl<FREXP_F64, "@@SFXP@B">;
-  def zos___FFXP_B : RuntimeLibcallImpl<FREXP_F32, "@@FFXP@B">;
-  def zos___LFXP_B : RuntimeLibcallImpl<FREXP_F128, "@@LFXP@B">;
-  def zos___FMIN_B : RuntimeLibcallImpl<FMIN_F64, "@@FMIN@B">;
-  def zos___FMINFB : RuntimeLibcallImpl<FMIN_F32, "@@FMINFB">;
-  def zos___FMINLB : RuntimeLibcallImpl<FMIN_F128, "@@FMINLB">;
-  def zos___FMA_B : RuntimeLibcallImpl<FMA_F64, "@@FMA@B">;
-  def zos___FMAFB : RuntimeLibcallImpl<FMA_F32, "@@FMAFB">;
-  def zos___FMALB : RuntimeLibcallImpl<FMA_F128, "@@FMALB">;
-  def zos___FMAX_B : RuntimeLibcallImpl<FMAX_F64, "@@FMAX@B">;
-  def zos___FMAXFB : RuntimeLibcallImpl<FMAX_F32, "@@FMAXFB">;
-  def zos___FMAXLB : RuntimeLibcallImpl<FMAX_F128, "@@FMAXLB">;
-  def zos___SFLR_B : RuntimeLibcallImpl<FLOOR_F64, "@@SFLR@B">;
-  def zos___FFLR_B : RuntimeLibcallImpl<FLOOR_F32, "@@FFLR@B">;
-  def zos___LFLR_B : RuntimeLibcallImpl<FLOOR_F128, "@@LFLR@B">;
-  def zos___WEXP_B : RuntimeLibcallImpl<EXP_F64, "@@WEXP@B">;
-  def zos___FEXP_B : RuntimeLibcallImpl<EXP_F32, "@@FEXP@B">;
-  def zos___LEXP_B : RuntimeLibcallImpl<EXP_F128, "@@LEXP@B">;
-  def zos___EXP2_B : RuntimeLibcallImpl<EXP2_F64, "@@EXP2@B">;
-  def zos___FXP2_B : RuntimeLibcallImpl<EXP2_F32, "@@FXP2@B">;
-  def zos___LXP2_B : RuntimeLibcallImpl<EXP2_F128, "@@LXP2@B">;
-  def zos___SCOS_B : RuntimeLibcallImpl<COS_F64, "@@SCOS@B">;
-  def zos___FCOS_B : RuntimeLibcallImpl<COS_F32, "@@FCOS@B">;
-  def zos___LCOS_B : RuntimeLibcallImpl<COS_F128, "@@LCOS@B">;
-  def zos___DCPY_B : RuntimeLibcallImpl<COPYSIGN_F64, "@@DCPY@B">;
-  def zos___FCPY_B : RuntimeLibcallImpl<COPYSIGN_F32, "@@FCPY@B">;
-  def zos___LCPY_B : RuntimeLibcallImpl<COPYSIGN_F128, "@@LCPY@B">;
-  def zos___SCEL_B : RuntimeLibcallImpl<CEIL_F64, "@@SCEL@B">;
-  def zos___FCEL_B : RuntimeLibcallImpl<CEIL_F32, "@@FCEL@B">;
-  def zos___LCEL_B : RuntimeLibcallImpl<CEIL_F128, "@@LCEL@B">;
-  def zos___SCRT_B : RuntimeLibcallImpl<CBRT_F64, "@@SCRT@B">;
-  def zos___FCBT_B : RuntimeLibcallImpl<CBRT_F32, "@@FCBT@B">;
-  def zos___LCBT_B : RuntimeLibcallImpl<CBRT_F128, "@@LCBT@B">;
-  def zos___STAN_B : RuntimeLibcallImpl<TAN_F64, "@@STAN@B">;
-  def zos___FTAN_B : RuntimeLibcallImpl<TAN_F32, "@@FTAN@B">;
-  def zos___LTAN_B : RuntimeLibcallImpl<TAN_F128, "@@LTAN@B">;
-  def zos___WASN_B : RuntimeLibcallImpl<ASIN_F64, "@@WASN@B">;
-  def zos___FASN_B : RuntimeLibcallImpl<ASIN_F32, "@@FASN@B">;
-  def zos___LASN_B : RuntimeLibcallImpl<ASIN_F128, "@@LASN@B">;
-  def zos___WACS_B : RuntimeLibcallImpl<ACOS_F64, "@@WACS@B">;
-  def zos___FACS_B : RuntimeLibcallImpl<ACOS_F32, "@@FACS@B">;
-  def zos___LACS_B : RuntimeLibcallImpl<ACOS_F128, "@@LACS@B">;
-  def zos___SATN_B : RuntimeLibcallImpl<ATAN_F64, "@@SATN@B">;
-  def zos___FATN_B : RuntimeLibcallImpl<ATAN_F32, "@@FATN@B">;
-  def zos___LATN_B : RuntimeLibcallImpl<ATAN_F128, "@@LATN@B">;
-  def zos___WAT2_B : RuntimeLibcallImpl<ATAN2_F64, "@@WAT2@B">;
-  def zos___FAT2_B : RuntimeLibcallImpl<ATAN2_F32, "@@FAT2@B">;
-  def zos___LAT2_B : RuntimeLibcallImpl<ATAN2_F128, "@@LAT2@B">;
-  def zos___WSNH_B : RuntimeLibcallImpl<SINH_F64, "@@WSNH@B">;
-  def zos___FSNH_B : RuntimeLibcallImpl<SINH_F32, "@@FSNH@B">;
-  def zos___LSNH_B : RuntimeLibcallImpl<SINH_F128, "@@LSNH@B">;
-  def zos___WCSH_B : RuntimeLibcallImpl<COSH_F64, "@@WCSH@B">;
-  def zos___FCSH_B : RuntimeLibcallImpl<COSH_F32, "@@FCSH@B">;
-  def zos___LCSH_B : RuntimeLibcallImpl<COSH_F128, "@@LCSH@B">;
-  def zos___STNH_B : RuntimeLibcallImpl<TANH_F64, "@@STNH@B">;
-  def zos___FTNH_B : RuntimeLibcallImpl<TANH_F32, "@@FTNH@B">;
-  def zos___LTNH_B : RuntimeLibcallImpl<TANH_F128, "@@LTNH@B">;
-}
-
-def isSystemZZOS : RuntimeLibcallAvailability<(all_of IsSystemZ, IsOSzOS)>;
-
-def ZOSLibc : LibcallLibrary<"libc", (add ZOSRuntimeLibcalls), isSystemZZOS>;
-
-def SystemZZOSSystemLibrary
-    : SystemRuntimeLibrary<isSystemZZOS,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-//===----------------------------------------------------------------------===//
-// WebAssembly Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// Define the emscripten name for return address helper.
-// TODO: when implementing other Wasm backends, make this generic or only do
-// this on emscripten depending on what they end up doing.
-def emscripten_return_address : RuntimeLibcallImpl<RETURN_ADDRESS>;
-
-def isWasm : RuntimeLibcallAvailability<(all_of IsWasm)>;
-def isOSEmscripten : RuntimeLibcallAvailability<(all_of IsOSEmscripten)>;
-
-def WasmLibc : LibcallLibrary<"libc",
-  (add LibcallImpls<(add __small_printf, __small_sprintf, __small_fprintf),
-                    isOSEmscripten>),
-  isWasm>;
-
-// Wasm's compiler-rt extras. Unlike other targets, Wasm provides the i128
-// helpers on wasm32 too.
-def WasmCompilerRt : LibcallLibrary<"compiler-rt",
-  (add Int128RTLibcalls,
-       CompilerRTOnlyInt64Libcalls, CompilerRTOnlyInt128Libcalls,
-       emscripten_return_address),
-  isWasm>;
-
-def WasmExceptionRuntime : LibcallLibrary<"unwind",
-  (add _Unwind_GetWasmLPadContext), isWasm>;
-
-def WasmSystemLibrary
-    : SystemRuntimeLibrary<isWasm,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
-
-def : LibraryExclusion<"libm", isWasm, [sincos, sincosf, sincosl]>;
-
-//===----------------------------------------------------------------------===//
-// Legacy Default Runtime Libcalls
-//===----------------------------------------------------------------------===//
-
-// TODO: Should make every target explicit.
-def isDefaultLibcallArch : RuntimeLibcallAvailability<
-  (any_of IsMIPS, IsLoongArch, IsVE, IsBPF, IsArchCSKY, IsArchArc, IsArchM68k,
-          IsArchXtensa, (all_of IsSystemZ, (not IsOSzOS)))>;
-
-
-def LegacyDefaultSystemLibrary
-    : SystemRuntimeLibrary<isDefaultLibcallArch,
-                           ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc", "unwind"]>;
 
 //===----------------------------------------------------------------------===//
 // Vector math libraries
@@ -4096,93 +3189,6 @@ defset list<RuntimeLibcallImpl> SLEEFGNUABI_SCALABLE_VECFUNCS = {
   def _ZGVsNxvl8l8_sincospi : RuntimeLibcallImpl<SINCOSPI_NXV2F64>;
 }
 
-defset list<RuntimeLibcallImpl> SLEEFGNUABI_SCALABLE_VECFUNCS_RISCV = {
-  def Sleef_acosdx_u10rvvm2 : RuntimeLibcallImpl<ACOS_NXV2F64>;
-  def Sleef_acosfx_u10rvvm2 : RuntimeLibcallImpl<ACOS_NXV4F32>;
-  def Sleef_acoshdx_u10rvvm2 : RuntimeLibcallImpl<ACOSH_NXV2F64>;
-  def Sleef_acoshfx_u10rvvm2 : RuntimeLibcallImpl<ACOSH_NXV4F32>;
-  def Sleef_asindx_u10rvvm2 : RuntimeLibcallImpl<ASIN_NXV2F64>;
-  def Sleef_asinfx_u10rvvm2 : RuntimeLibcallImpl<ASIN_NXV4F32>;
-  def Sleef_asinhdx_u10rvvm2 : RuntimeLibcallImpl<ASINH_NXV2F64>;
-  def Sleef_asinhfx_u10rvvm2 : RuntimeLibcallImpl<ASINH_NXV4F32>;
-  def Sleef_atan2dx_u10rvvm2 : RuntimeLibcallImpl<ATAN2_NXV2F64>;
-  def Sleef_atan2fx_u10rvvm2 : RuntimeLibcallImpl<ATAN2_NXV4F32>;
-  def Sleef_atandx_u10rvvm2 : RuntimeLibcallImpl<ATAN_NXV2F64>;
-  def Sleef_atanfx_u10rvvm2 : RuntimeLibcallImpl<ATAN_NXV4F32>;
-  def Sleef_atanhdx_u10rvvm2 : RuntimeLibcallImpl<ATANH_NXV2F64>;
-  def Sleef_atanhfx_u10rvvm2 : RuntimeLibcallImpl<ATANH_NXV4F32>;
-  def Sleef_cbrtdx_u10rvvm2 : RuntimeLibcallImpl<CBRT_NXV2F64>;
-  def Sleef_cbrtfx_u10rvvm2 : RuntimeLibcallImpl<CBRT_NXV4F32>;
-  def Sleef_copysigndx_rvvm2 : RuntimeLibcallImpl<COPYSIGN_NXV2F64>;
-  def Sleef_copysignfx_rvvm2 : RuntimeLibcallImpl<COPYSIGN_NXV4F32>;
-  def Sleef_cosdx_u10rvvm2 : RuntimeLibcallImpl<COS_NXV2F64>;
-  def Sleef_cosfx_u10rvvm2 : RuntimeLibcallImpl<COS_NXV4F32>;
-  def Sleef_coshdx_u10rvvm2 : RuntimeLibcallImpl<COSH_NXV2F64>;
-  def Sleef_coshfx_u10rvvm2 : RuntimeLibcallImpl<COSH_NXV4F32>;
-  def Sleef_cospidx_u05rvvm2 : RuntimeLibcallImpl<COSPI_NXV2F64>;
-  def Sleef_cospifx_u05rvvm2 : RuntimeLibcallImpl<COSPI_NXV4F32>;
-  def Sleef_erfcdx_u15rvvm2 : RuntimeLibcallImpl<ERFC_NXV2F64>;
-  def Sleef_erfcfx_u15rvvm2 : RuntimeLibcallImpl<ERFC_NXV4F32>;
-  def Sleef_erfdx_u10rvvm2 : RuntimeLibcallImpl<ERF_NXV2F64>;
-  def Sleef_erffx_u10rvvm2 : RuntimeLibcallImpl<ERF_NXV4F32>;
-  def Sleef_exp10dx_u10rvvm2 : RuntimeLibcallImpl<EXP10_NXV2F64>;
-  def Sleef_exp10fx_u10rvvm2 : RuntimeLibcallImpl<EXP10_NXV4F32>;
-  def Sleef_exp2dx_u10rvvm2 : RuntimeLibcallImpl<EXP2_NXV2F64>;
-  def Sleef_exp2fx_u10rvvm2 : RuntimeLibcallImpl<EXP2_NXV4F32>;
-  def Sleef_expdx_u10rvvm2 : RuntimeLibcallImpl<EXP_NXV2F64>;
-  def Sleef_expfx_u10rvvm2 : RuntimeLibcallImpl<EXP_NXV4F32>;
-  def Sleef_expm1dx_u10rvvm2 : RuntimeLibcallImpl<EXPM1_NXV2F64>;
-  def Sleef_expm1fx_u10rvvm2 : RuntimeLibcallImpl<EXPM1_NXV4F32>;
-  def Sleef_fdimdx_rvvm2 : RuntimeLibcallImpl<FDIM_NXV2F64>;
-  def Sleef_fdimfx_rvvm2 : RuntimeLibcallImpl<FDIM_NXV4F32>;
-  def Sleef_fmadx_rvvm2 : RuntimeLibcallImpl<FMA_NXV2F64>;
-  def Sleef_fmafx_rvvm2 : RuntimeLibcallImpl<FMA_NXV4F32>;
-  def Sleef_fmaxdx_rvvm2 : RuntimeLibcallImpl<FMAX_NXV2F64>;
-  def Sleef_fmaxfx_rvvm2 : RuntimeLibcallImpl<FMAX_NXV4F32>;
-  def Sleef_fmindx_u10rvvm2 : RuntimeLibcallImpl<FMIN_NXV2F64>;
-  def Sleef_fminfx_u10rvvm2 : RuntimeLibcallImpl<FMIN_NXV4F32>;
-  def Sleef_fmoddx_rvvm2 : RuntimeLibcallImpl<REM_NXV2F64>;
-  def Sleef_fmodfx_rvvm2 : RuntimeLibcallImpl<REM_NXV4F32>;
-  def Sleef_hypotdx_u05rvvm2 : RuntimeLibcallImpl<HYPOT_NXV2F64>;
-  def Sleef_hypotfx_u05rvvm2 : RuntimeLibcallImpl<HYPOT_NXV4F32>;
-  def Sleef_ilogbdx_rvvm2 : RuntimeLibcallImpl<ILOGB_NXV2F64>;
-  def Sleef_ldexpdx_rvvm2 : RuntimeLibcallImpl<LDEXP_NXV2F64>;
-  def Sleef_lgammadx_u10rvvm2 : RuntimeLibcallImpl<LGAMMA_NXV2F64>;
-  def Sleef_lgammafx_u10rvvm2 : RuntimeLibcallImpl<LGAMMA_NXV4F32>;
-  def Sleef_log10dx_u10rvvm2 : RuntimeLibcallImpl<LOG10_NXV2F64>;
-  def Sleef_log10fx_u10rvvm2 : RuntimeLibcallImpl<LOG10_NXV4F32>;
-  def Sleef_log1pdx_u10rvvm2 : RuntimeLibcallImpl<LOG1P_NXV2F64>;
-  def Sleef_log1pfx_u10rvvm2 : RuntimeLibcallImpl<LOG1P_NXV4F32>;
-  def Sleef_log2dx_u10rvvm2 : RuntimeLibcallImpl<LOG2_NXV2F64>;
-  def Sleef_log2fx_u10rvvm2 : RuntimeLibcallImpl<LOG2_NXV4F32>;
-  def Sleef_logdx_u10rvvm2 : RuntimeLibcallImpl<LOG_NXV2F64>;
-  def Sleef_logfx_u10rvvm2 : RuntimeLibcallImpl<LOG_NXV4F32>;
-  def Sleef_modfdx_rvvm2 : RuntimeLibcallImpl<MODF_NXV2F64>;
-  def Sleef_modffx_rvvm2 : RuntimeLibcallImpl<MODF_NXV4F32>;
-  def Sleef_nextafterdx_rvvm2 : RuntimeLibcallImpl<NEXTAFTER_NXV2F64>;
-  def Sleef_nextafterfx_rvvm2 : RuntimeLibcallImpl<NEXTAFTER_NXV4F32>;
-  def Sleef_powdx_u10rvvm2 : RuntimeLibcallImpl<POW_NXV2F64>;
-  def Sleef_powfx_u10rvvm2 : RuntimeLibcallImpl<POW_NXV4F32>;
-  def Sleef_sincosdx_u10rvvm2 : RuntimeLibcallImpl<SINCOS_NXV2F64>;
-  def Sleef_sincosfx_u10rvvm2 : RuntimeLibcallImpl<SINCOS_NXV4F32>;
-  def Sleef_sincospidx_u10rvvm2 : RuntimeLibcallImpl<SINCOSPI_NXV2F64>;
-  def Sleef_sincospifx_u10rvvm2 : RuntimeLibcallImpl<SINCOSPI_NXV4F32>;
-  def Sleef_sindx_u10rvvm2 : RuntimeLibcallImpl<SIN_NXV2F64>;
-  def Sleef_sinfx_u10rvvm2 : RuntimeLibcallImpl<SIN_NXV4F32>;
-  def Sleef_sinhdx_u10rvvm2 : RuntimeLibcallImpl<SINH_NXV2F64>;
-  def Sleef_sinhfx_u10rvvm2 : RuntimeLibcallImpl<SINH_NXV4F32>;
-  def Sleef_sinpidx_u05rvvm2 : RuntimeLibcallImpl<SINPI_NXV2F64>;
-  def Sleef_sinpifx_u05rvvm2 : RuntimeLibcallImpl<SINPI_NXV4F32>;
-  def Sleef_sqrtdx_u05rvvm2 : RuntimeLibcallImpl<SQRT_NXV2F64>;
-  def Sleef_sqrtfx_u05rvvm2 : RuntimeLibcallImpl<SQRT_NXV4F32>;
-  def Sleef_tandx_u10rvvm2 : RuntimeLibcallImpl<TAN_NXV2F64>;
-  def Sleef_tanfx_u10rvvm2 : RuntimeLibcallImpl<TAN_NXV4F32>;
-  def Sleef_tanhdx_u10rvvm2 : RuntimeLibcallImpl<TANH_NXV2F64>;
-  def Sleef_tanhfx_u10rvvm2 : RuntimeLibcallImpl<TANH_NXV4F32>;
-  def Sleef_tgammadx_u10rvvm2 : RuntimeLibcallImpl<TGAMMA_NXV2F64>;
-  def Sleef_tgammafx_u10rvvm2 : RuntimeLibcallImpl<TGAMMA_NXV4F32>;
-}
-
 //===----------------------------------------------------------------------===//
 // Arm Performance Libraries (ARMPL) functions
 //===----------------------------------------------------------------------===//
@@ -4526,9 +3532,6 @@ defset list<RuntimeLibcallImpl> AMDLIBM_VECFUNCS = {
 def SLEEFGNUABIAArch64Library : LibcallLibrary<"sleefgnuabi",
   (add SLEEFGNUABI_VF2_VECFUNCS, SLEEFGNUABI_VF4_VECFUNCS,
        SLEEFGNUABI_SCALABLE_VECFUNCS), isAArch64>;
-
-def SLEEFGNUABIRISCVLibrary : LibcallLibrary<"sleefgnuabi",
-  (add SLEEFGNUABI_SCALABLE_VECFUNCS_RISCV), isRISCV64>;
 
 def ArmPLLibrary : LibcallLibrary<"armpl",
   (add LibcallsWithCC<(add !filter(entry, ARMPL_VECFUNCS,

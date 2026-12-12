@@ -115,7 +115,6 @@ public:
     default: break;
     case Intrinsic::assume:
     case Intrinsic::sideeffect:
-    case Intrinsic::pseudoprobe:
     case Intrinsic::dbg_assign:
     case Intrinsic::dbg_declare:
     case Intrinsic::dbg_value:
@@ -1507,29 +1506,6 @@ public:
   /// \return The address of the corresponding condition bitmap containing
   /// the index of the TestVector to update within the TestVector Bitmap.
   Value *getMCDCCondBitmapAddr() const { return cast<Value>(getArgOperand(3)); }
-};
-
-class PseudoProbeInst : public IntrinsicInst {
-public:
-  static bool classof(const IntrinsicInst *I) {
-    return I->getIntrinsicID() == Intrinsic::pseudoprobe;
-  }
-
-  static bool classof(const Value *V) {
-    return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
-  }
-
-  ConstantInt *getFuncGuid() const {
-    return cast<ConstantInt>(getArgOperand(0));
-  }
-
-  ConstantInt *getIndex() const { return cast<ConstantInt>(getArgOperand(1)); }
-
-  ConstantInt *getAttributes() const {
-    return cast<ConstantInt>(getArgOperand(2));
-  }
-
-  ConstantInt *getFactor() const { return cast<ConstantInt>(getArgOperand(3)); }
 };
 
 class NoAliasScopeDeclInst : public IntrinsicInst {

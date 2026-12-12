@@ -1209,16 +1209,6 @@ void ConstraintInfo::transferToOtherSystem(
   }
 }
 
-#ifndef NDEBUG
-
-static void dumpConstraint(ArrayRef<Entry> C,
-                           const DenseMap<Value *, unsigned> &Value2Index) {
-  ConstraintSystem CS(Value2Index);
-  CS.addRow(C, Value2Index.size());
-  CS.dump();
-}
-#endif
-
 /// Splits the induction phi \p PN into the start value, coming from the loop
 /// predecessor \p LoopPred, and the backedge value, coming from inside the
 /// loop. Returns {nullptr, nullptr} if \p PN has other incoming values.

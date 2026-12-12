@@ -10,7 +10,6 @@ add_llvm_component_library(LLVMipo
   ConstantMerge.cpp
   DeadArgumentElimination.cpp
   ElimAvailExtern.cpp
-  ExpandVariadics.cpp
   FunctionAttrs.cpp
   FunctionSpecialization.cpp
   GlobalDCE.cpp

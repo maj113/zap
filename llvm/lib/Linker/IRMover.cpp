@@ -23,7 +23,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PseudoProbe.h"
 #include "llvm/IR/TypeFinder.h"
 #include "llvm/Object/ModuleSymbolTable.h"
 #include "llvm/Support/Error.h"
@@ -315,13 +314,6 @@ class IRLinker {
       Worklist.push_back(GV);
   }
 
-  /// Whether we are importing globals for ThinLTO, as opposed to linking the
-  /// source module. If this flag is set, it means that we can rely on some
-  /// other object file to define any non-GlobalValue entities defined by the
-  /// source module. This currently causes us to not link retained types in
-  /// debug info metadata and module inline asm.
-  bool IsPerformingImport;
-
   /// Set to true when all global value body linking is complete (including
   /// lazy linking). Used to prevent metadata linking from creating new
   /// references.
@@ -420,7 +412,6 @@ class IRLinker {
   /// When importing for ThinLTO, prevent importing of types listed on
   /// the DICompileUnit that we don't need a copy of in the importing
   /// module.
-  void prepareCompileUnitsForImport();
   void linkNamedMDNodes();
 
   ///  Update attributes while linking.
@@ -430,23 +421,18 @@ public:
   IRLinker(Module &DstM, MDMapT &SharedMDs,
            IRMover::IdentifiedStructTypeSet &Set, std::unique_ptr<Module> SrcM,
            ArrayRef<GlobalValue *> ValuesToLink,
-           IRMover::LazyCallback AddLazyFor, bool IsPerformingImport,
+           IRMover::LazyCallback AddLazyFor,
            IRMover::NamedMDNodesT &NamedMDNodes)
       : DstM(DstM), SrcM(std::move(SrcM)), NamedMDNodes(NamedMDNodes),
         AddLazyFor(std::move(AddLazyFor)), TypeMap(Set),
         GValMaterializer(*this), LValMaterializer(*this), SharedMDs(SharedMDs),
-        IsPerformingImport(IsPerformingImport),
-        Mapper(ValueMap,
-               RF_ReuseAndMutateDistinctMDs | RF_IgnoreMissingLocals |
-                   (IsPerformingImport ? RF_Importing : RF_None),
+        Mapper(ValueMap, RF_ReuseAndMutateDistinctMDs | RF_IgnoreMissingLocals,
                &TypeMap, &GValMaterializer),
         IndirectSymbolMCID(Mapper.registerAlternateMappingContext(
             IndirectSymbolValueMap, &LValMaterializer)) {
     ValueMap.getMDMap() = std::move(SharedMDs);
     for (GlobalValue *GV : ValuesToLink)
       maybeAdd(GV);
-    if (IsPerformingImport)
-      prepareCompileUnitsForImport();
   }
   ~IRLinker() { SharedMDs = std::move(*ValueMap.getMDMap()); }
 
@@ -1082,59 +1068,12 @@ void IRLinker::flushRAUWWorklist() {
   RAUWWorklist.clear();
 }
 
-void IRLinker::prepareCompileUnitsForImport() {
-  NamedMDNode *SrcCompileUnits = SrcM->getNamedMetadata("llvm.dbg.cu");
-  if (!SrcCompileUnits)
-    return;
-  // When importing for ThinLTO, prevent importing of types listed on
-  // the DICompileUnit that we don't need a copy of in the importing
-  // module. They will be emitted by the originating module.
-  for (MDNode *N : SrcCompileUnits->operands()) {
-    auto *CU = cast<DICompileUnit>(N);
-    assert(CU && "Expected valid compile unit");
-    // Enums, macros, and retained types don't need to be listed on the
-    // imported DICompileUnit. This means they will only be imported
-    // if reached from the mapped IR.
-    CU->replaceEnumTypes(nullptr);
-    CU->replaceMacros(nullptr);
-    CU->replaceRetainedTypes(nullptr);
-
-    // The original definition (or at least its debug info - if the variable is
-    // internalized and optimized away) will remain in the source module, so
-    // there's no need to import them.
-    // If LLVM ever does more advanced optimizations on global variables
-    // (removing/localizing write operations, for instance) that can track
-    // through debug info, this decision may need to be revisited - but do so
-    // with care when it comes to debug info size. Emitting small CUs containing
-    // only a few imported entities into every destination module may be very
-    // size inefficient.
-    CU->replaceGlobalVariables(nullptr);
-
-    CU->replaceImportedEntities(nullptr);
-  }
-}
-
 /// Insert all of the named MDNodes in Src into the Dest module.
 void IRLinker::linkNamedMDNodes() {
   const NamedMDNode *SrcModFlags = SrcM->getModuleFlagsMetadata();
   for (const NamedMDNode &NMD : SrcM->named_metadata()) {
     // Don't link module flags here. Do them separately.
     if (&NMD == SrcModFlags)
-      continue;
-    // Don't import pseudo probe descriptors here for thinLTO. They will be
-    // emitted by the originating module.
-    if (IsPerformingImport && NMD.getName() == PseudoProbeDescMetadataName) {
-      if (!DstM.getNamedMetadata(NMD.getName()))
-        emitWarning("Pseudo-probe ignored: source module '" +
-                    SrcM->getModuleIdentifier() +
-                    "' is compiled with -fpseudo-probe-for-profiling while "
-                    "destination module '" +
-                    DstM.getModuleIdentifier() + "' is not\n");
-      continue;
-    }
-    // The stats are computed per module and will all be merged in the binary.
-    // Importing the metadata will cause duplication of the stats.
-    if (IsPerformingImport && NMD.getName() == "llvm.stats")
       continue;
 
     NamedMDNode *DestNMD = DstM.getOrInsertNamedMetadata(NMD.getName());
@@ -1163,7 +1102,6 @@ Error IRLinker::linkModuleFlagsMetadata() {
 
   // Check for module flag for updates before do anything.
   UpgradeModuleFlags(*SrcM);
-  UpgradeNVVMAnnotations(*SrcM);
 
   // If the destination module doesn't have module flags yet, then just copy
   // over the source module's flags.
@@ -1412,18 +1350,6 @@ Error IRLinker::linkModuleFlagsMetadata() {
   return Error::success();
 }
 
-/// Return InlineAsm adjusted with target-specific directives if required.
-/// For ARM and Thumb, we have to add directives to select the appropriate ISA
-/// to support mixing module-level inline assembly from ARM and Thumb modules.
-static std::string adjustInlineAsm(const std::string &InlineAsm,
-                                   const Triple &Triple) {
-  if (Triple.getArch() == Triple::thumb || Triple.getArch() == Triple::thumbeb)
-    return ".text\n.balign 2\n.thumb\n" + InlineAsm;
-  if (Triple.getArch() == Triple::arm || Triple.getArch() == Triple::armeb)
-    return ".text\n.balign 4\n.arm\n" + InlineAsm;
-  return InlineAsm;
-}
-
 void IRLinker::updateAttributes(GlobalValue &GV) {
   /// Remove nocallback attribute while linking, because nocallback attribute
   /// indicates that the function is only allowed to jump back into caller's
@@ -1550,26 +1476,10 @@ Error IRLinker::run() {
       Mapper.remapGlobalObjectMetadata(*NGO);
   }
 
-  if (!IsPerformingImport && !SrcM->getModuleInlineAsm().empty()) {
+  if (!SrcM->getModuleInlineAsm().empty()) {
     // Append the module inline asm string.
-    for (const Module::GlobalAsmFragment &Frag : SrcM->getModuleInlineAsm()) {
-      Module::GlobalAsmFragment NewFrag(Frag);
-      NewFrag.Asm = adjustInlineAsm(NewFrag.Asm, SrcTriple);
-      DstM.appendModuleInlineAsm(std::move(NewFrag));
-    }
-  } else if (IsPerformingImport) {
-    // Import any symver directives for symbols in DstM.
-    ModuleSymbolTable::CollectAsmSymvers(*SrcM,
-                                         [&](StringRef Name, StringRef Alias) {
-      if (DstM.getNamedValue(Name)) {
-        SmallString<256> S(".symver ");
-        S += Name;
-        S += ", ";
-        S += Alias;
-        DstM.appendModuleInlineAsm(
-            {std::string(S), SrcM->getModuleInlineAsm().back().Props});
-      }
-    });
+    for (const Module::GlobalAsmFragment &Frag : SrcM->getModuleInlineAsm())
+      DstM.appendModuleInlineAsm(Module::GlobalAsmFragment(Frag));
   }
 
   // Reorder the globals just added to the destination module to match their
@@ -1682,9 +1592,9 @@ IRMover::IRMover(Module &M) : Composite(M) {
 
 Error IRMover::move(std::unique_ptr<Module> Src,
                     ArrayRef<GlobalValue *> ValuesToLink,
-                    LazyCallback AddLazyFor, bool IsPerformingImport) {
+                    LazyCallback AddLazyFor) {
   IRLinker TheIRLinker(Composite, SharedMDs, IdentifiedStructTypes,
                        std::move(Src), ValuesToLink, std::move(AddLazyFor),
-                       IsPerformingImport, NamedMDNodes);
+                       NamedMDNodes);
   return TheIRLinker.run();
 }

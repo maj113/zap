@@ -1289,11 +1289,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       continue;
     }
 
-    // Skip pseudoprobe intrinsics, for the same reason as assume intrinsics.
-    if (match(&Inst, m_Intrinsic<Intrinsic::pseudoprobe>())) {
-      continue;
-    }
-
     // We can skip all invariant.start intrinsics since they only read memory,
     // and we can forward values across it. For invariant starts without
     // invariant ends, we can use the fact that the invariantness never ends to
@@ -1686,16 +1681,12 @@ namespace {
 /// canonicalize things as it goes. It is intended to be fast and catch obvious
 /// cases so that instcombine and other passes are more effective. It is
 /// expected that a later pass of GVN will catch the interesting/hard cases.
-template<bool UseMemorySSA>
-class EarlyCSELegacyCommonPass : public FunctionPass {
+class EarlyCSELegacyPass : public FunctionPass {
 public:
   static char ID;
 
-  EarlyCSELegacyCommonPass() : FunctionPass(ID) {
-    if (UseMemorySSA)
-      initializeEarlyCSEMemSSALegacyPassPass(*PassRegistry::getPassRegistry());
-    else
-      initializeEarlyCSELegacyPassPass(*PassRegistry::getPassRegistry());
+  EarlyCSELegacyPass() : FunctionPass(ID) {
+    initializeEarlyCSELegacyPassPass(*PassRegistry::getPassRegistry());
   }
 
   bool runOnFunction(Function &F) override {
@@ -1706,11 +1697,8 @@ public:
     auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
     auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
     auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    auto *MSSA =
-        UseMemorySSA ? &getAnalysis<MemorySSAWrapperPass>().getMSSA() : nullptr;
-
     EarlyCSE CSE(getScalarOptions(F), F.getDataLayout(), TLI, TTI, DT, AC,
-                 MSSA);
+                 nullptr);
 
     return CSE.run();
   }
@@ -1720,11 +1708,6 @@ public:
     AU.addRequired<DominatorTreeWrapperPass>();
     AU.addRequired<TargetLibraryInfoWrapperPass>();
     AU.addRequired<TargetTransformInfoWrapperPass>();
-    if (UseMemorySSA) {
-      AU.addRequired<AAResultsWrapperPass>();
-      AU.addRequired<MemorySSAWrapperPass>();
-      AU.addPreserved<MemorySSAWrapperPass>();
-    }
     AU.addPreserved<GlobalsAAWrapperPass>();
     AU.addPreserved<AAResultsWrapperPass>();
     AU.setPreservesCFG();
@@ -1733,9 +1716,6 @@ public:
 
 } // end anonymous namespace
 
-using EarlyCSELegacyPass = EarlyCSELegacyCommonPass</*UseMemorySSA=*/false>;
-
-template<>
 char EarlyCSELegacyPass::ID = 0;
 
 INITIALIZE_PASS_BEGIN(EarlyCSELegacyPass, "early-cse", "Early CSE", false,
@@ -1746,26 +1726,4 @@ INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
 INITIALIZE_PASS_END(EarlyCSELegacyPass, "early-cse", "Early CSE", false, false)
 
-using EarlyCSEMemSSALegacyPass =
-    EarlyCSELegacyCommonPass</*UseMemorySSA=*/true>;
-
-template<>
-char EarlyCSEMemSSALegacyPass::ID = 0;
-
-FunctionPass *llvm::createEarlyCSEPass(bool UseMemorySSA) {
-  if (UseMemorySSA)
-    return new EarlyCSEMemSSALegacyPass();
-  else
-    return new EarlyCSELegacyPass();
-}
-
-INITIALIZE_PASS_BEGIN(EarlyCSEMemSSALegacyPass, "early-cse-memssa",
-                      "Early CSE w/ MemorySSA", false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-INITIALIZE_PASS_END(EarlyCSEMemSSALegacyPass, "early-cse-memssa",
-                    "Early CSE w/ MemorySSA", false, false)
+FunctionPass *llvm::createEarlyCSEPass() { return new EarlyCSELegacyPass(); }

@@ -23,15 +23,11 @@
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/FormattedStream.h"
 using namespace llvm;
 using namespace PatternMatch;
 
-static cl::opt<bool> VerifyPredicateInfo(
-    "verify-predicateinfo", cl::init(false), cl::Hidden,
-    cl::desc("Verify PredicateInfo in legacy printer pass."));
 // Maximum number of conditions considered for renaming for each branch/assume.
 // This limits renaming of deep and/or chains.
 static const unsigned MaxCondsPerBranch = 8;
@@ -765,20 +761,6 @@ std::optional<PredicateConstraint> PredicateBase::getConstraint() const {
 
 void PredicateInfo::verifyPredicateInfo() const {}
 
-// Replace bitcasts created by PredicateInfo with their operand.
-static void replaceCreatedSSACopys(PredicateInfo &PredInfo, Function &F) {
-  for (Instruction &Inst : llvm::make_early_inc_range(instructions(F))) {
-    const auto *PI = PredInfo.getPredicateInfoFor(&Inst);
-    if (!PI)
-      continue;
-
-    assert(isa<BitCastInst>(Inst) &&
-           Inst.getType() == Inst.getOperand(0)->getType());
-    Inst.replaceAllUsesWith(Inst.getOperand(0));
-    Inst.eraseFromParent();
-  }
-}
-
 /// An assembly annotator class to print PredicateInfo information in
 /// comments.
 class PredicateInfoAnnotatedWriter : public AssemblyAnnotationWriter {
@@ -827,10 +809,5 @@ public:
 void PredicateInfo::print(raw_ostream &OS) const {
   PredicateInfoAnnotatedWriter Writer(this);
   F.print(OS, &Writer);
-}
-
-void PredicateInfo::dump() const {
-  PredicateInfoAnnotatedWriter Writer(this);
-  F.print(dbgs(), &Writer);
 }
 }

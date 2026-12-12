@@ -15,7 +15,6 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
@@ -28,23 +27,9 @@ namespace {
 
 static void printModule(raw_ostream &OS, StringRef Banner,
                         bool ShouldPreserveUseListOrder, Module &M) {
-  if (shouldPrintAllFunctions()) {
-    if (!Banner.empty())
-      OS << Banner << "\n";
-    M.print(OS, nullptr, ShouldPreserveUseListOrder);
-    return;
-  }
-
-  bool BannerPrinted = false;
-  for (const auto &F : M.functions()) {
-    if (!shouldPrintFunction(F))
-      continue;
-    if (!BannerPrinted && !Banner.empty()) {
-      OS << Banner << "\n";
-      BannerPrinted = true;
-    }
-    F.print(OS);
-  }
+  if (!Banner.empty())
+    OS << Banner << "\n";
+  M.print(OS, nullptr, ShouldPreserveUseListOrder);
 }
 
 class PrintModulePassWrapper : public ModulePass {
@@ -91,14 +76,7 @@ public:
 
   // This pass just prints a banner followed by the function as it's processed.
   bool runOnFunction(Function &F) override {
-    if (shouldPrintFunction(F)) {
-      if (forcePrintModuleIR()) {
-        OS << Banner << " (function: " << F.getName() << ")\n";
-        F.getParent()->print(OS, nullptr);
-      } else
-        OS << Banner << '\n' << static_cast<Value &>(F);
-    }
-
+    OS << Banner << '\n' << static_cast<Value &>(F);
     return false;
   }
 

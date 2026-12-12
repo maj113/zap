@@ -20,9 +20,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> ClIgnoreRedundantInstrumentation(
-    "ignore-redundant-instrumentation",
-    cl::desc("Ignore redundant instrumentation"), cl::Hidden, cl::init(false));
+static constexpr bool ClIgnoreRedundantInstrumentation = false;
 
 /// Check if module has flag attached, if not add the flag.
 bool llvm::checkIfAlreadyInstrumented(Module &M, StringRef Flag) {

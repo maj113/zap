@@ -135,18 +135,9 @@ using VPCandidateInfo = ValueProfileCollector::CandidateInfo;
 #define DEBUG_TYPE "pgo-instrumentation"
 
 namespace llvm {
-
-// Command line option to enable/disable the warning about a hash mismatch in
-// the profile data.
-cl::opt<bool>
-    NoPGOWarnMismatch("no-pgo-warn-mismatch", cl::init(false), cl::Hidden,
-                      cl::desc("Use this option to turn off/on "
-                               "warnings about profile cfg mismatch."));
-
-// Command line option to enable vtable value profiling. Defined in
-// ProfileData/InstrProf.cpp: -enable-vtable-value-profiling=
-extern cl::opt<bool> EnableVTableValueProfiling;
-extern cl::opt<bool> EnableVTableProfileUse;
+// Turns off the warning about a hash mismatch in the profile data; LTO sets it
+// from its configuration.
+bool NoPGOWarnMismatch = false;
 } // namespace llvm
 
 bool llvm::isPGOInstrumentColdFunctionOnly(
@@ -172,15 +163,7 @@ class FunctionInstrumenter final {
   // Ctx profiling implicitly captures indirect call cases, but not other
   // values. Supporting other values is relatively straight-forward - just
   // another counter range within the context.
-  bool isValueProfilingDisabled() const {
-    // Value profiling is disabled for GPU targets because the device-side
-    // profiling runtime does not yet implement
-    // __llvm_profile_instrument_target. The existing compiler-rt implementation
-    // uses a linked-list with locks and eviction policy that is not efficient
-    // for massively parallel GPU execution. A GPU-optimized implementation is
-    // left as future work.
-    return Opts.disable_vp || isGPUProfTarget(M);
-  }
+  bool isValueProfilingDisabled() const { return Opts.disable_vp; }
 
   bool shouldInstrumentEntryBB() const {
     return valueOr(Opts.pgo_instrument_entry, false);
@@ -267,9 +250,7 @@ createIRLevelProfileFlagVar(const InstrumentationOptions &Opts, Module &M,
       M, IntTy64, true, GlobalValue::WeakAnyLinkage,
       Constant::getIntegerValue(IntTy64, APInt(64, ProfileVersion)), VarName);
   Triple TT(M.getTargetTriple());
-  IRLevelVersionVariable->setVisibility(TT.isGPU()
-                                            ? GlobalValue::ProtectedVisibility
-                                            : GlobalValue::HiddenVisibility);
+  IRLevelVersionVariable->setVisibility(GlobalValue::HiddenVisibility);
   if (TT.supportsCOMDAT()) {
     IRLevelVersionVariable->setLinkage(GlobalValue::ExternalLinkage);
     IRLevelVersionVariable->setComdat(M.getOrInsertComdat(VarName));

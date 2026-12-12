@@ -31,7 +31,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/ProfileData/InstrProfReader.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Compression.h"
 #include "llvm/Support/Endian.h"
@@ -58,10 +57,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> StaticFuncFullModulePrefix(
-    "static-func-full-module-prefix", cl::init(true), cl::Hidden,
-    cl::desc("Use full module build paths in the profile counter names for "
-             "static functions."));
+static constexpr bool StaticFuncFullModulePrefix = true;
 
 // This option is tailored to users that have different top-level directory in
 // profile-gen and profile-use compilation. Users need to specific the number
@@ -71,10 +67,7 @@ static cl::opt<bool> StaticFuncFullModulePrefix(
 // Note current ThinLTO module importing for the indirect-calls assumes
 // the source directory name not being stripped. A non-zero option value here
 // can potentially prevent some inter-module indirect-call-promotions.
-static cl::opt<unsigned> StaticFuncStripDirNamePrefix(
-    "static-func-strip-dirname-prefix", cl::init(0), cl::Hidden,
-    cl::desc("Strip specified level of directory name from source path in "
-             "the profile counter name for static functions."));
+static constexpr unsigned StaticFuncStripDirNamePrefix = 0;
 
 static std::string getInstrProfErrString(instrprof_error Err,
                                          const std::string &ErrMsg = "") {
@@ -223,21 +216,8 @@ const char *InstrProfSectNamePrefix[] = {
 
 namespace llvm {
 
-cl::opt<bool> DoInstrProfNameCompression(
-    "enable-name-compression",
-    cl::desc("Enable name/filename string compression"), cl::init(true));
 
-cl::opt<bool> EnableVTableValueProfiling(
-    "enable-vtable-value-profiling", cl::init(false),
-    cl::desc("If true, the virtual table address will be instrumented to know "
-             "the types of a C++ pointer. The information is used in indirect "
-             "call promotion to do selective vtable-based comparison."));
 
-cl::opt<bool> EnableVTableProfileUse(
-    "enable-vtable-profile-use", cl::init(false),
-    cl::desc("If ThinLTO and WPD is enabled and this option is true, vtable "
-             "profiles will be used by ICP pass for more efficient indirect "
-             "call sequence. If false, type profiles won't be used."));
 
 std::string getInstrProfSectionName(InstrProfSectKind IPSK,
                                     Triple::ObjectFormatType OF,
@@ -436,11 +416,6 @@ std::string getPGOFuncNameVarName(StringRef FuncName,
     FoundPos = VarName.find_first_of(InvalidChars, FoundPos + 1);
   }
   return VarName;
-}
-
-bool isGPUProfTarget(const Module &M) {
-  const Triple &T = M.getTargetTriple();
-  return T.isGPU();
 }
 
 void setPGOFuncVisibility(Module &M, GlobalVariable *FuncNameVar) {

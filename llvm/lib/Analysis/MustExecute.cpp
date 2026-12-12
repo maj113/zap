@@ -292,7 +292,7 @@ bool SimpleLoopSafetyInfo::isGuaranteedToExecute(
     // exit.  At the moment, we use a (cheap) hack for the common case where
     // the instruction of interest is the first one in the block.
     return !HeaderMayThrow ||
-           &*Inst.getParent()->getFirstNonPHIOrPseudoProbe() == &Inst;
+           &*Inst.getParent()->getFirstNonPHIAfterDbg() == &Inst;
 
   // If there is a path from header to exit or latch that doesn't lead to our
   // instruction's block, return false.

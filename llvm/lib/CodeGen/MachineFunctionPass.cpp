@@ -33,16 +33,10 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
 using namespace ore;
-
-Pass *MachineFunctionPass::createPrinterPass(raw_ostream &O,
-                                             const std::string &Banner) const {
-  return createMachineFunctionPrinterPass(O, Banner);
-}
 
 bool MachineFunctionPass::runOnFunction(Function &F) {
   // Do not codegen any 'available_externally' functions at all, they have
@@ -109,25 +103,6 @@ bool MachineFunctionPass::runOnFunction(Function &F) {
   MFProps.set(SetProperties);
 
   return RV;
-}
-
-bool MachineFunctionPass::printIRUnit(raw_ostream &OS, Function &F) {
-  // available_externally functions are not codegen'd (see runOnFunction).
-  if (F.hasAvailableExternallyLinkage())
-    return false;
-  MachineModuleInfo &MMI = getAnalysis<MachineModuleInfoWrapperPass>().getMMI();
-  MachineFunction &MF = MMI.getOrCreateMachineFunction(F);
-  bool SourceLocFilterEmpty = isSourceLocFilterEmpty();
-  if (!isFunctionInPrintList(MF.getName()))
-    return false;
-  if (!SourceLocFilterEmpty && none_of(MF, [](const MachineBasicBlock &MBB) {
-        return any_of(MBB, [](const MachineInstr &MI) {
-          return isSourceLocInPrintList(MI.getDebugLoc());
-        });
-      }))
-    return false;
-  MF.print(OS);
-  return true;
 }
 
 void MachineFunctionPass::getAnalysisUsage(AnalysisUsage &AU) const {

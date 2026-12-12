@@ -514,7 +514,7 @@ Instruction *InstCombinerImpl::visitAllocaInst(AllocaInst &AI) {
 
     // Get the first instruction in the entry block.
     BasicBlock &EntryBlock = AI.getParent()->getParent()->getEntryBlock();
-    BasicBlock::iterator FirstInst = EntryBlock.getFirstNonPHIOrPseudoProbe();
+    BasicBlock::iterator FirstInst = EntryBlock.getFirstNonPHIAfterDbg();
     if (&*FirstInst != &AI) {
       // If the entry block doesn't start with a zero-size alloca then move
       // this one to the start of the entry block.  There is no problem with
@@ -1555,11 +1555,6 @@ Instruction *InstCombinerImpl::visitStoreInst(StoreInst &SI) {
   for (unsigned ScanInsts = 6; BBI != SI.getParent()->begin() && ScanInsts;
        --ScanInsts) {
     --BBI;
-    // Don't count pseudo probes, lest they affect codegen.
-    if (isa<PseudoProbeInst>(BBI)) {
-      ScanInsts++;
-      continue;
-    }
 
     if (StoreInst *PrevSI = dyn_cast<StoreInst>(BBI)) {
       // Prev store isn't volatile, and stores to the same location?
@@ -1725,12 +1720,6 @@ bool InstCombinerImpl::mergeStoreIntoSuccessor(StoreInst &SI) {
   StoreInst *OtherStore = nullptr;
   if (isa<UncondBrInst>(BBI)) {
     --BBI;
-    // Skip over pseudo probes.
-    while (isa<PseudoProbeInst>(BBI)) {
-      if (BBI==OtherBB->begin())
-        return false;
-      --BBI;
-    }
     // If this isn't a store, isn't a store to the same location, or is not the
     // right kind of store, bail out.
     OtherStore = dyn_cast<StoreInst>(BBI);

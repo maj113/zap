@@ -129,12 +129,6 @@ void LazyCallGraph::Node::replaceFunction(Function &NewF) {
   F = &NewF;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::Node::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
-
 static bool isKnownLibFunction(Function &F, TargetLibraryInfo &TLI) {
   // Either this is a normal library function or a "vectorizable"
   // function.  Not using the VFDatabase here because this query
@@ -219,12 +213,6 @@ LazyCallGraph &LazyCallGraph::operator=(LazyCallGraph &&G) {
   updateGraphPtrs();
   return *this;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::SCC::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
 void LazyCallGraph::SCC::verify() {
@@ -311,12 +299,6 @@ bool LazyCallGraph::SCC::isAncestorOf(const SCC &TargetC) const {
 }
 
 LazyCallGraph::RefSCC::RefSCC(LazyCallGraph &G) : G(&G) {}
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::RefSCC::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
 void LazyCallGraph::RefSCC::verify() {
@@ -1974,44 +1956,4 @@ void LazyCallGraph::visitReferences(SmallVectorImpl<Constant *> &Worklist,
 }
 
 AnalysisKey LazyCallGraphAnalysis::Key;
-
-static void printNode(raw_ostream &OS, LazyCallGraph::Node &N) {
-  OS << "  Edges in function: " << N.getFunction().getName() << "\n";
-  for (LazyCallGraph::Edge &E : N.populate())
-    OS << "    " << (E.isCall() ? "call" : "ref ") << " -> "
-       << E.getFunction().getName() << "\n";
-
-  OS << "\n";
-}
-
-static void printSCC(raw_ostream &OS, LazyCallGraph::SCC &C) {
-  OS << "    SCC with " << C.size() << " functions:\n";
-
-  for (LazyCallGraph::Node &N : C)
-    OS << "      " << N.getFunction().getName() << "\n";
-}
-
-static void printRefSCC(raw_ostream &OS, LazyCallGraph::RefSCC &C) {
-  OS << "  RefSCC with " << C.size() << " call SCCs:\n";
-
-  for (LazyCallGraph::SCC &InnerC : C)
-    printSCC(OS, InnerC);
-
-  OS << "\n";
-}
-
-static void printNodeDOT(raw_ostream &OS, LazyCallGraph::Node &N) {
-  std::string Name =
-      "\"" + DOT::EscapeString(std::string(N.getFunction().getName())) + "\"";
-
-  for (LazyCallGraph::Edge &E : N.populate()) {
-    OS << "  " << Name << " -> \""
-       << DOT::EscapeString(std::string(E.getFunction().getName())) << "\"";
-    if (!E.isCall()) // It is a ref edge.
-      OS << " [style=dashed,label=\"ref\"]";
-    OS << ";\n";
-  }
-
-  OS << "\n";
-}
 

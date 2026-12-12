@@ -252,33 +252,6 @@ void StackLifetime::calculateLiveIntervals() {
   }
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void StackLifetime::dumpAllocas() const {
-  dbgs() << "Allocas:\n";
-  for (unsigned AllocaNo = 0; AllocaNo < NumAllocas; ++AllocaNo)
-    dbgs() << "  " << AllocaNo << ": " << *Allocas[AllocaNo] << "\n";
-}
-
-LLVM_DUMP_METHOD void StackLifetime::dumpBlockLiveness() const {
-  dbgs() << "Block liveness:\n";
-  for (auto IT : BlockLiveness) {
-    const BasicBlock *BB = IT.getFirst();
-    const BlockLifetimeInfo &BlockInfo = BlockLiveness.find(BB)->getSecond();
-    auto BlockRange = BlockInstRange.find(BB)->getSecond();
-    dbgs() << "  BB (" << BB->getName() << ") [" << BlockRange.first << ", " << BlockRange.second
-           << "): begin " << BlockInfo.Begin << ", end " << BlockInfo.End
-           << ", livein " << BlockInfo.LiveIn << ", liveout "
-           << BlockInfo.LiveOut << "\n";
-  }
-}
-
-LLVM_DUMP_METHOD void StackLifetime::dumpLiveRanges() const {
-  dbgs() << "Alloca liveness:\n";
-  for (unsigned AllocaNo = 0; AllocaNo < NumAllocas; ++AllocaNo)
-    dbgs() << "  " << AllocaNo << ": " << LiveRanges[AllocaNo] << "\n";
-}
-#endif
-
 StackLifetime::StackLifetime(const Function &F,
                              ArrayRef<const AllocaInst *> Allocas,
                              LivenessType Type)

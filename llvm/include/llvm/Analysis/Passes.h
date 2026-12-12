@@ -22,17 +22,8 @@ namespace llvm {
   class ModulePass;
 
   //===--------------------------------------------------------------------===//
-  //
-  /// createLazyValueInfoPass - This creates an instance of the LazyValueInfo
-  /// pass.
-  LLVM_ABI FunctionPass *createLazyValueInfoPass();
 
   //===--------------------------------------------------------------------===//
-  //
-  // createDependenceAnalysisWrapperPass - This creates an instance of the
-  // DependenceAnalysisWrapper pass.
-  //
-  LLVM_ABI FunctionPass *createDependenceAnalysisWrapperPass();
 }
 
 #endif

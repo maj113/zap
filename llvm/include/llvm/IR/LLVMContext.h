@@ -32,7 +32,6 @@ class Function;
 class Instruction;
 class LLVMContextImpl;
 class Module;
-class OptPassGate;
 namespace cl {
 class LibraryOptionsContext;
 } // namespace cl
@@ -304,17 +303,6 @@ public:
   /// implicitly prefixed with "error: " and should not end with a ".".
   LLVM_ABI void emitError(const Instruction *I, const Twine &ErrorStr);
   LLVM_ABI void emitError(const Twine &ErrorStr);
-
-  /// Access the object which can disable optional passes and individual
-  /// optimizations at compile time.
-  LLVM_ABI OptPassGate &getOptPassGate() const;
-
-  /// Set the object which can disable optional passes and individual
-  /// optimizations at compile time.
-  ///
-  /// The lifetime of the object must be guaranteed to extend as long as the
-  /// LLVMContext is used by compilation.
-  LLVM_ABI void setOptPassGate(OptPassGate &);
 
   /// The library options this context reads in place of their process-wide
   /// values.

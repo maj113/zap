@@ -652,26 +652,10 @@ public:
   /// need to replace with undef.
   ArrayRef<Use *> getDeadOperands() const { return DeadOperands; }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void print(raw_ostream &OS, const_iterator I, StringRef Indent = "  ") const;
-  void printSlice(raw_ostream &OS, const_iterator I,
-                  StringRef Indent = "  ") const;
-  void printUse(raw_ostream &OS, const_iterator I,
-                StringRef Indent = "  ") const;
-  void print(raw_ostream &OS) const;
-  void dump(const_iterator I) const;
-  void dump() const;
-#endif
-
 private:
   class SliceBuilder;
 
   friend class AllocaSlices::SliceBuilder;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Handle to alloca instruction to simplify method interfaces.
-  AllocaInst &AI;
-#endif
 
   /// The instruction responsible for this alloca not having a known set
   /// of slices.
@@ -1391,9 +1375,6 @@ private:
 
 AllocaSlices::AllocaSlices(const DataLayout &DL, AllocaInst &AI)
     :
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-      AI(AI),
-#endif
       PointerEscapingInstr(nullptr), PointerEscapingInstrReadOnly(nullptr) {
   SliceBuilder PB(DL, AI, *this);
   SliceBuilder::PtrInfo PtrI = PB.visitPtr(AI);
@@ -1413,50 +1394,6 @@ AllocaSlices::AllocaSlices(const DataLayout &DL, AllocaInst &AI)
   // and the sizes to be in descending order.
   llvm::stable_sort(Slices);
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-
-void AllocaSlices::print(raw_ostream &OS, const_iterator I,
-                         StringRef Indent) const {
-  printSlice(OS, I, Indent);
-  OS << "\n";
-  printUse(OS, I, Indent);
-}
-
-void AllocaSlices::printSlice(raw_ostream &OS, const_iterator I,
-                              StringRef Indent) const {
-  OS << Indent << "[" << I->beginOffset() << "," << I->endOffset() << ")"
-     << " slice #" << (I - begin())
-     << (I->isSplittable() ? " (splittable)" : "");
-}
-
-void AllocaSlices::printUse(raw_ostream &OS, const_iterator I,
-                            StringRef Indent) const {
-  OS << Indent << "  used by: " << *I->getUse()->getUser() << "\n";
-}
-
-void AllocaSlices::print(raw_ostream &OS) const {
-  if (PointerEscapingInstr) {
-    OS << "Can't analyze slices for alloca: " << AI << "\n"
-       << "  A pointer to this alloca escaped by:\n"
-       << "  " << *PointerEscapingInstr << "\n";
-    return;
-  }
-
-  if (PointerEscapingInstrReadOnly)
-    OS << "Escapes into ReadOnly: " << *PointerEscapingInstrReadOnly << "\n";
-
-  OS << "Slices of alloca: " << AI << "\n";
-  for (const_iterator I = begin(), E = end(); I != E; ++I)
-    print(OS, I);
-}
-
-LLVM_DUMP_METHOD void AllocaSlices::dump(const_iterator I) const {
-  print(dbgs(), I);
-}
-LLVM_DUMP_METHOD void AllocaSlices::dump() const { print(dbgs()); }
-
-#endif // !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 
 /// Find a common load/store type used through a pointer PHI or select.
 ///
@@ -1648,7 +1585,7 @@ static StoreInst *getPHIStoreToRewrite(PHINode &PN, bool PreserveCFG,
 
   BasicBlock *BB = PN.getParent();
   // TODO: Allow a harmless prefix between the PHIs and the store.
-  if (&*BB->getFirstNonPHIOrPseudoProbe() != SI)
+  if (&*BB->getFirstNonPHIAfterDbg() != SI)
     return nullptr;
 
   Value *StoredValue = SI->getValueOperand();
@@ -6390,55 +6327,4 @@ void SROAPass::printPipeline(
 
 SROAPass::SROAPass(SROAOptions Options) : Options(Options) {}
 
-namespace {
 
-/// A legacy pass for the legacy pass manager that wraps the \c SROA pass.
-class SROALegacyPass : public FunctionPass {
-  SROAOptions Options;
-
-public:
-  static char ID;
-
-  SROALegacyPass(SROAOptions Options = SROAOptions::PreserveCFG)
-      : FunctionPass(ID), Options(Options) {
-    initializeSROALegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    AssumptionCache &AC =
-        getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
-    auto [Changed, _] = SROA(&F.getContext(), &DTU, &AC, Options).runSROA(F);
-    return Changed;
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<DominatorTreeWrapperPass>();
-  }
-
-  StringRef getPassName() const override { return "SROA"; }
-};
-
-} // end anonymous namespace
-
-char SROALegacyPass::ID = 0;
-
-FunctionPass *llvm::createSROAPass(bool PreserveCFG, bool AggregateToVector) {
-  return new SROALegacyPass(SROAOptions(PreserveCFG ? SROAOptions::PreserveCFG
-                                                    : SROAOptions::ModifyCFG,
-                                        AggregateToVector));
-}
-
-INITIALIZE_PASS_BEGIN(SROALegacyPass, "sroa",
-                      "Scalar Replacement Of Aggregates", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(SROALegacyPass, "sroa", "Scalar Replacement Of Aggregates",
-                    false, false)

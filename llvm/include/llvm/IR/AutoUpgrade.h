@@ -67,10 +67,6 @@ namespace llvm {
   /// the GUID for each function entry if it's missing.
   LLVM_ABI bool UpgradeCFIFunctionsMetadata(Module &M);
 
-  /// Convert legacy nvvm.annotations metadata to appropriate function
-  /// attributes.
-  LLVM_ABI void UpgradeNVVMAnnotations(Module &M);
-
   /// Convert calls to ARC runtime functions to intrinsic calls and upgrade the
   /// old retain release marker to new module flag format.
   LLVM_ABI void UpgradeARCRuntime(Module &M);

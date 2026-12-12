@@ -2421,9 +2421,6 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     // inlining due to sample profiling. Eventually, the number of unsimplified
     // instructions shouldn't factor into the cost computation, but until then,
     // hack around it here.
-    if (isa<PseudoProbeInst>(I))
-      continue;
-
     // Skip ephemeral values.
     if (EphValues.count(&I))
       continue;
@@ -2746,11 +2743,6 @@ void InlineCostCallAnalyzer::print(raw_ostream &OS) {
   DEBUG_PRINT_STAT(Threshold);
 #undef DEBUG_PRINT_STAT
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-/// Dump stats about this call's analysis.
-LLVM_DUMP_METHOD void InlineCostCallAnalyzer::dump() { print(dbgs()); }
-#endif
 
 /// Test that there are no attribute conflicts between Caller and Callee
 ///        that prevent inlining.

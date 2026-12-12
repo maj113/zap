@@ -360,27 +360,6 @@ public:
     OS << getName();
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print plain-text dump of this VPBlockBase to \p O, prefixing all lines
-  /// with \p Indent. \p SlotTracker is used to print unnamed VPValue's using
-  /// consequtive numbers.
-  ///
-  /// Note that the numbering is applied to the whole VPlan, so printing
-  /// individual blocks is consistent with the whole VPlan printing.
-  virtual void print(raw_ostream &O, const Twine &Indent,
-                     VPSlotTracker &SlotTracker) const = 0;
-
-  /// Print plain-text dump of this VPlan to \p O.
-  void print(raw_ostream &O) const;
-
-  /// Print the successors of this block to \p O, prefixing all lines with \p
-  /// Indent.
-  void printSuccessors(raw_ostream &O, const Twine &Indent) const;
-
-  /// Dump this VPBlockBase to dbgs().
-  LLVM_DUMP_METHOD void dump() const { print(dbgs()); }
-#endif
-
   /// Clone the current block and it's recipes without updating the operands of
   /// the cloned recipes, including all blocks in the single-entry single-exit
   /// region for VPRegionBlocks.
@@ -549,15 +528,6 @@ public:
   /// Set the recipe's debug location to \p NewDL.
   void setDebugLoc(DebugLoc NewDL) { DL = NewDL; }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Dump the recipe to stderr (for debugging).
-  void dump() const;
-
-  /// Print the recipe, delegating to printRecipe().
-  void print(raw_ostream &O, const Twine &Indent,
-             VPSlotTracker &SlotTracker) const;
-#endif
-
 private:
   /// Subclass identifier (for isa/dyn_cast).
   const VPRecipeTy SubclassID;
@@ -569,12 +539,6 @@ protected:
   virtual InstructionCost computeCost(ElementCount VF,
                                       VPCostContext &Ctx) const;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Each concrete VPRecipe prints itself, without printing common information,
-  /// like debug info or metadata.
-  virtual void printRecipe(raw_ostream &O, const Twine &Indent,
-                           VPSlotTracker &SlotTracker) const = 0;
-#endif
 };
 
 // Helper macro to define common classof implementations for recipes.
@@ -672,10 +636,6 @@ public:
     return cast<Instruction>(getUnderlyingValue());
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print this VPSingleDefRecipe to dbgs() (for debugging).
-  LLVM_DUMP_METHOD void dump() const;
-#endif
 };
 
 /// Class to record and manage LLVM IR flags.
@@ -1076,9 +1036,6 @@ public:
                                                    Type *ResultTy) const;
 #endif
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void printFlags(raw_ostream &O) const;
-#endif
 };
 LLVM_PACKED_END
 
@@ -1255,10 +1212,6 @@ public:
     setMetadata(Node->getContext().getMDKindID(EstimatedProfileMDName), Node);
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print metadata with node IDs.
-  void print(raw_ostream &O, VPSlotTracker &SlotTracker) const;
-#endif
 };
 
 class VPInstruction;
@@ -1299,16 +1252,6 @@ public:
     return CallAttrs.hasFnAttr(Kind) || CalleeFnAttrs.hasAttribute(Kind);
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print return-value attributes carried with this object.
-  void printRetAttrs(raw_ostream &O) const;
-
-  /// Print per-arg attributes for argument \p ArgIdx.
-  void printParamAttrs(raw_ostream &O, unsigned ArgIdx) const;
-
-  /// Print function attributes carried with this object.
-  void printFnAttrs(raw_ostream &O) const;
-#endif
 };
 
 /// This is a concrete Recipe that models a single VPlan-level instruction.
@@ -1524,11 +1467,6 @@ public:
   InstructionCost computeCost(ElementCount VF,
                               VPCostContext &Ctx) const override;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the VPInstruction to dbgs() (for debugging).
-  LLVM_DUMP_METHOD void dump() const;
-#endif
-
   bool hasResult() const { return !getScalarType()->isVoidTy(); }
 
   /// Returns true if the VPInstruction has a mask operand.
@@ -1598,11 +1536,6 @@ public:
   void setName(StringRef NewName) { Name = NewName.str(); }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the VPInstruction to \p O.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// Helper type to provide functions to access incoming values and blocks for
@@ -1674,10 +1607,6 @@ public:
     R->addOperand(IncomingV);
   }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printPhiOperands(raw_ostream &O, VPSlotTracker &SlotTracker) const;
-#endif
 };
 
 struct LLVM_ABI_FOR_TEST VPPhi : public VPInstruction, public VPPhiAccessors {
@@ -1710,11 +1639,6 @@ struct LLVM_ABI_FOR_TEST VPPhi : public VPInstruction, public VPPhiAccessors {
   void execute(VPTransformState &State) override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 
   const VPRecipeBase *getAsRecipe() const override { return this; }
 };
@@ -1774,11 +1698,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// An overlay for VPIRInstructions wrapping PHI nodes enabling convenient use
@@ -1804,11 +1723,6 @@ struct LLVM_ABI_FOR_TEST VPIRPhi : public VPIRInstruction,
   void execute(VPTransformState &State) override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 
   const VPRecipeBase *getAsRecipe() const override { return this; }
 };
@@ -1866,11 +1780,6 @@ public:
   unsigned getOpcode() const { return Opcode; }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 
   /// Returns true if the recipe only uses the first lane of operand \p Op.
   bool usesFirstLaneOnly(const VPValue *Op) const override {
@@ -1924,11 +1833,6 @@ public:
   Instruction::CastOps getOpcode() const { return Opcode; }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widening vector intrinsics.
@@ -2053,11 +1957,6 @@ public:
   bool usesFirstLaneOnly(const VPValue *Op) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widening vector memory intrinsics.
@@ -2172,11 +2071,6 @@ public:
   bool usesFirstLaneOnly(const VPValue *Op) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe representing a sequence of load -> update -> store as part of
@@ -2235,11 +2129,6 @@ private:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for handling GEP instructions.
@@ -2291,11 +2180,6 @@ public:
   bool usesFirstLaneOnly(const VPValue *Op) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe to compute a pointer to the last element of each part of a widened
@@ -2374,11 +2258,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe to compute the pointers for widened memory accesses of \p
@@ -2446,11 +2325,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A pure virtual base class for all recipes modeling header phis, including
@@ -2531,11 +2405,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override = 0;
-#endif
 };
 
 /// Base class for widened induction (VPWidenIntOrFpInductionRecipe and
@@ -2705,11 +2574,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 class VPWidenPointerInductionRecipe : public VPWidenInductionRecipe {
@@ -2750,11 +2614,6 @@ public:
                               VPCostContext &Ctx) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widened phis. Incoming values are operands of the recipe and
@@ -2802,11 +2661,6 @@ public:
                               VPCostContext &Ctx) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 
   const VPRecipeBase *getAsRecipe() const override { return this; }
 };
@@ -2843,11 +2697,6 @@ struct VPFirstOrderRecurrencePHIRecipe : public VPHeaderPHIRecipe {
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// Possible variants of a reduction.
@@ -2973,11 +2822,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for handling scalar conditional induction PHIs. The start value is
@@ -3020,12 +2864,6 @@ public:
 
   InstructionCost computeCost(ElementCount VF,
                               VPCostContext &Ctx) const override;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 
   /// Returns true if the recipe only uses the first lane of operand \p Op.
   bool usesFirstLaneOnly(const VPValue *Op) const override {
@@ -3113,11 +2951,6 @@ public:
   bool usesFirstLaneOnly(const VPValue *Op) const override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A common base class for interleaved memory operations.
@@ -3253,11 +3086,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for interleaved memory operations with vector-predication
@@ -3303,11 +3131,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe to represent inloop, ordered or partial reduction operations. It
@@ -3424,11 +3247,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe to represent inloop reduction operations with vector-predication
@@ -3469,11 +3287,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// VPReplicateRecipe replicates a given instruction producing multiple scalar
@@ -3579,11 +3392,6 @@ public:
   unsigned getOpcode() const { return getUnderlyingInstr()->getOpcode(); }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for generating conditional branches on the bits of a mask.
@@ -3608,15 +3416,6 @@ public:
   /// Return the cost of this VPBranchOnMaskRecipe.
   InstructionCost computeCost(ElementCount VF,
                               VPCostContext &Ctx) const override;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override {
-    O << Indent << "BRANCH-ON-MASK ";
-    printOperands(O, SlotTracker);
-  }
-#endif
 
   /// Returns true if the recipe uses scalars of operand \p Op.
   bool usesScalars(const VPValue *Op) const override {
@@ -3784,11 +3583,6 @@ public:
   bool isVectorToScalar() const;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// VPPredInstPHIRecipe is a recipe for generating the phi nodes needed when
@@ -3823,11 +3617,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A common mixin class for widening memory operations. An optional mask can be
@@ -3939,11 +3728,6 @@ protected:
   VPRecipeBase *getAsRecipe() override;
   const VPRecipeBase *getAsRecipe() const override;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widening load operations with vector-predication intrinsics,
@@ -3994,11 +3778,6 @@ protected:
   VPRecipeBase *getAsRecipe() override;
   const VPRecipeBase *getAsRecipe() const override;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widening store operations, using the stored value, the address
@@ -4046,11 +3825,6 @@ protected:
   VPRecipeBase *getAsRecipe() override;
   const VPRecipeBase *getAsRecipe() const override;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for widening store operations with vector-predication intrinsics,
@@ -4105,11 +3879,6 @@ protected:
   VPRecipeBase *getAsRecipe() override;
   const VPRecipeBase *getAsRecipe() const override;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// Recipe to expand a SCEV expression.
@@ -4147,11 +3916,6 @@ public:
   bool expandInIR() const { return ExpandInIR; }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for generating the active lane mask for the vector loop that is
@@ -4177,11 +3941,6 @@ public:
   void execute(VPTransformState &State) override;
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for generating the phi node tracking the current scalar iteration
@@ -4222,11 +3981,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A Recipe for widening the canonical induction variable of the vector loop.
@@ -4279,11 +4033,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for converting \p Current into \p Start + \p Current * \p Step.
@@ -4336,11 +4085,6 @@ public:
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// A recipe for handling phi nodes of integer and floating-point inductions,
@@ -4414,11 +4158,6 @@ public:
   Instruction::BinaryOps getInductionOpcode() const { return InductionOpcode; }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the recipe.
-  void printRecipe(raw_ostream &O, const Twine &Indent,
-                   VPSlotTracker &SlotTracker) const override;
-#endif
 };
 
 /// CastInfo helper for casting from VPRecipeBase to a mixin class that is not
@@ -4624,17 +4363,6 @@ public:
 
   VPRegionBlock *getEnclosingLoopRegion();
   const VPRegionBlock *getEnclosingLoopRegion() const;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print this VPBsicBlock to \p O, prefixing all lines with \p Indent. \p
-  /// SlotTracker is used to print unnamed VPValue's using consequtive numbers.
-  ///
-  /// Note that the numbering is applied to the whole VPlan, so printing
-  /// individual blocks is consistent with the whole VPlan printing.
-  void print(raw_ostream &O, const Twine &Indent,
-             VPSlotTracker &SlotTracker) const override;
-  using VPBlockBase::print; // Get the print(raw_stream &O) version.
-#endif
 
   /// If the block has multiple successors, return the branch recipe terminating
   /// the block. If there are no or only a single successor, return nullptr;
@@ -4842,18 +4570,6 @@ public:
 
   // Return the cost of this region.
   InstructionCost cost(ElementCount VF, VPCostContext &Ctx) override;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print this VPRegionBlock to \p O (recursively), prefixing all lines with
-  /// \p Indent. \p SlotTracker is used to print unnamed VPValue's using
-  /// consequtive numbers.
-  ///
-  /// Note that the numbering is applied to the whole VPlan, so printing
-  /// individual regions is consistent with the whole VPlan printing.
-  void print(raw_ostream &O, const Twine &Indent,
-             VPSlotTracker &SlotTracker) const override;
-  using VPBlockBase::print; // Get the print(raw_stream &O) version.
-#endif
 
   /// Clone all blocks in the single-entry single-exit region of the block and
   /// their recipes without updating the operands of the cloned recipes.
@@ -5272,20 +4988,6 @@ public:
   /// Return the list of live-in VPValues available in the VPlan.
   auto getLiveIns() const { return LiveIns.values(); }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the live-ins of this VPlan to \p O.
-  void printLiveIns(raw_ostream &O) const;
-
-  /// Print this VPlan to \p O.
-  LLVM_ABI_FOR_TEST void print(raw_ostream &O) const;
-
-  /// Print this VPlan in DOT format to \p O.
-  LLVM_ABI_FOR_TEST void printDOT(raw_ostream &O) const;
-
-  /// Dump the plan to stderr (for debugging).
-  LLVM_DUMP_METHOD void dump() const;
-#endif
-
   /// Clone the current VPlan, update all VPValues of the new VPlan and cloned
   /// recipes to refer to the clones, and return it.
   LLVM_ABI_FOR_TEST VPlan *duplicate();
@@ -5375,13 +5077,6 @@ public:
   /// The type of the canonical induction variable of the vector loop.
   Type *getIndexType() const { return VF.getType(); }
 };
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-inline raw_ostream &operator<<(raw_ostream &OS, const VPlan &Plan) {
-  Plan.print(OS);
-  return OS;
-}
-#endif
 
 } // end namespace llvm
 

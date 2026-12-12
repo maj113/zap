@@ -403,11 +403,6 @@ public:
     if (VF.isScalar())
       return true;
 
-    // Pseudo probes must be duplicated per vector lane so that the
-    // profiled loop trip count is not undercounted.
-    if (isa<PseudoProbeInst>(I))
-      return false;
-
     auto UniformsPerVF = Uniforms.find(VF);
     assert(UniformsPerVF != Uniforms.end() &&
            "VF not yet analyzed for uniformity");
@@ -5085,10 +5080,6 @@ VPCostContext::VPCostContext(const TargetLibraryInfo &TLI, const VPlan &Plan,
     : Opts(Config.getOpts()), TTI(Config.getTTI()), TLI(TLI),
       LLVMCtx(Plan.getContext()), CM(CM), Config(Config),
       CostKind(Config.CostKind), PSE(Config.getPSE()), L(Config.getLoop()) {
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  if (ReusePrintingSlotTracker)
-    PlanForSlotTracker = &Plan;
-#endif
 }
 
 InstructionCost VPCostContext::getLegacyCost(Instruction *UI,

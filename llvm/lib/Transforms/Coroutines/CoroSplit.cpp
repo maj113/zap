@@ -643,7 +643,7 @@ static void replaceSwiftErrorOps(Function &F, coro::Shape &Shape,
     }
 
     // Create a swifterror alloca.
-    IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIOrPseudoProbe());
+    IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIAfterDbg());
     auto Alloca = Builder.CreateAlloca(ValueTy);
     Alloca->setSwiftError(true);
 
@@ -808,7 +808,7 @@ static DebugLoc getFirstNonZeroLocAfterSuspend(Instruction *ActiveSuspend) {
     auto *Branch = dyn_cast_or_null<UncondBrInst>(Successor);
     if (!Branch)
       break;
-    Successor = Branch->getSuccessor()->getFirstNonPHIOrPseudoProbe();
+    Successor = Branch->getSuccessor()->getFirstNonPHIAfterDbg();
   }
 
   BasicBlock *PBB = Successor->getParent();
