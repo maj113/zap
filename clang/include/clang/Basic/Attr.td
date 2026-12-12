@@ -852,29 +852,6 @@ def Artificial : InheritableAttr {
   let SimpleHandler = 1;
 }
 
-def XRayInstrument : InheritableAttr {
-  let Spellings = [Clang<"xray_always_instrument">,
-                   Clang<"xray_never_instrument">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
-  let Accessors = [Accessor<"alwaysXRayInstrument",
-                     [Clang<"xray_always_instrument">]>,
-                   Accessor<"neverXRayInstrument",
-                     [Clang<"xray_never_instrument">]>];
-  let SimpleHandler = 1;
-}
-
-def XRayLogArgs : InheritableAttr {
-  let Spellings = [Clang<"xray_log_args">];
-  let Subjects = SubjectList<[Function, ObjCMethod]>;
-  // This argument is a count not an index, so it has the same encoding (base
-  // 1 including C++ implicit this parameter) at the source and LLVM levels of
-  // representation, so ParamIdxArgument is inappropriate.  It is never used
-  // at the AST level of representation, so it never needs to be adjusted not
-  // to include any C++ implicit this parameter.  Thus, we just store it and
-  // use it as an unsigned that never needs adjustment.
-  let Args = [UnsignedArgument<"ArgumentCount">];
-}
-
 def PatchableFunctionEntry
     : InheritableAttr,
       TargetSpecificAttr<

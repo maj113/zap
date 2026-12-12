@@ -100,8 +100,6 @@ add_clang_library(clangBasic
   TokenKinds.cpp
   Version.cpp
   Warnings.cpp
-  XRayInstr.cpp
-  XRayLists.cpp
   ${version_inc}
 
   DEPENDS

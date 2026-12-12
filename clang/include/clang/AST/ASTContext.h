@@ -141,7 +141,6 @@ class UnresolvedSetIterator;
 class UsingShadowDecl;
 class VarTemplateDecl;
 class VTableContextBase;
-class XRayFunctionFilter;
 
 /// A simple array of base specifiers.
 typedef SmallVector<CXXBaseSpecifier *, 4> CXXCastPath;
@@ -808,10 +807,6 @@ private:
   /// entities should not be instrumented.
   std::unique_ptr<NoSanitizeList> NoSanitizeL;
 
-  /// Function filtering mechanism to determine whether a given function
-  /// should be imbued with the XRay "always" or "never" attributes.
-  std::unique_ptr<XRayFunctionFilter> XRayFilter;
-
   /// ProfileList object that is used by the profile instrumentation
   /// to decide which entities should be instrumented.
   std::unique_ptr<ProfileList> ProfList;
@@ -1019,10 +1014,6 @@ public:
                                 const QualType &Ty) const;
 
   bool isUnaryOverflowPatternExcluded(const UnaryOperator *UO);
-
-  const XRayFunctionFilter &getXRayFilter() const {
-    return *XRayFilter;
-  }
 
   const ProfileList &getProfileList() const { return *ProfList; }
 

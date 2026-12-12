@@ -43,8 +43,6 @@ void LangOptions::resetNonModularOptions() {
 
   // These options do not affect AST generation.
   NoSanitizeFiles.clear();
-  XRayAlwaysInstrumentFiles.clear();
-  XRayNeverInstrumentFiles.clear();
 
   CurrentModule.clear();
   IsHeaderFile = false;

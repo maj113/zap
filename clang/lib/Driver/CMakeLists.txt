@@ -41,7 +41,6 @@ add_clang_library(clangDriver
   ToolChains/Linux.cpp
   ToolChains/MSVC.cpp
   Types.cpp
-  XRayArgs.cpp
 
   DEPENDS
   ClangDriverOptions

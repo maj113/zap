@@ -5386,17 +5386,6 @@ def GetDeviceSideMangledName : LangBuiltin<"CUDA_LANG"> {
   let Prototype = "char const*(...)";
 }
 
-// Builtins for XRay.
-def XRayCustomEvent : Builtin {
-  let Spellings = ["__xray_customevent"];
-  let Prototype = "void(char const*, size_t)";
-}
-
-def XRayTypedEvent : Builtin {
-  let Spellings = ["__xray_typedevent"];
-  let Prototype = "void(size_t, char const*, size_t)";
-}
-
 // Win64-compatible va_list functions.
 def MSVaStart : Builtin {
   let Spellings = ["__builtin_ms_va_start"];

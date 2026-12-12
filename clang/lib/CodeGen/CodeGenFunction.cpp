@@ -47,7 +47,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/MDBuilder.h"
-#include "llvm/Support/CRC.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/SipHash.h"
 #include "llvm/Support/xxhash.h"
@@ -568,28 +567,6 @@ bool CodeGenFunction::ShouldSkipSanitizerInstrumentation() {
   return CurFuncDecl->hasAttr<DisableSanitizerInstrumentationAttr>();
 }
 
-/// ShouldXRayInstrument - Return true if the current function should be
-/// instrumented with XRay nop sleds.
-bool CodeGenFunction::ShouldXRayInstrumentFunction() const {
-  return CGM.getCodeGenOpts().XRayInstrumentFunctions;
-}
-
-/// AlwaysEmitXRayCustomEvents - Return true if we should emit IR for calls to
-/// the __xray_customevent(...) builtin calls, when doing XRay instrumentation.
-bool CodeGenFunction::AlwaysEmitXRayCustomEvents() const {
-  return CGM.getCodeGenOpts().XRayInstrumentFunctions &&
-         (CGM.getCodeGenOpts().XRayAlwaysEmitCustomEvents ||
-          CGM.getCodeGenOpts().XRayInstrumentationBundle.Mask ==
-              XRayInstrKind::Custom);
-}
-
-bool CodeGenFunction::AlwaysEmitXRayTypedEvents() const {
-  return CGM.getCodeGenOpts().XRayInstrumentFunctions &&
-         (CGM.getCodeGenOpts().XRayAlwaysEmitTypedEvents ||
-          CGM.getCodeGenOpts().XRayInstrumentationBundle.Mask ==
-              XRayInstrKind::Typed);
-}
-
 llvm::ConstantInt *
 CodeGenFunction::getUBSanFunctionTypeHash(QualType Ty) const {
   // Remove any (C++17) exception specifications, to allow calling e.g. a
@@ -868,54 +845,6 @@ void CodeGenFunction::StartFunction(GlobalDecl GD, QualType RetTy,
     if (FD && FD->getBody() &&
         FD->getBody()->getStmtClass() == Stmt::CoroutineBodyStmtClass)
       SanOpts.Mask &= ~SanitizerKind::Null;
-
-  // Apply xray attributes to the function (as a string, for now)
-  bool AlwaysXRayAttr = false;
-  if (const auto *XRayAttr = D ? D->getAttr<XRayInstrumentAttr>() : nullptr) {
-    if (CGM.getCodeGenOpts().XRayInstrumentationBundle.has(
-            XRayInstrKind::FunctionEntry) ||
-        CGM.getCodeGenOpts().XRayInstrumentationBundle.has(
-            XRayInstrKind::FunctionExit)) {
-      if (XRayAttr->alwaysXRayInstrument() && ShouldXRayInstrumentFunction()) {
-        Fn->addFnAttr("function-instrument", "xray-always");
-        AlwaysXRayAttr = true;
-      }
-      if (XRayAttr->neverXRayInstrument())
-        Fn->addFnAttr("function-instrument", "xray-never");
-      if (const auto *LogArgs = D->getAttr<XRayLogArgsAttr>())
-        if (ShouldXRayInstrumentFunction())
-          Fn->addFnAttr("xray-log-args",
-                        llvm::utostr(LogArgs->getArgumentCount()));
-    }
-  } else {
-    if (ShouldXRayInstrumentFunction() && !CGM.imbueXRayAttrs(Fn, Loc))
-      Fn->addFnAttr(
-          "xray-instruction-threshold",
-          llvm::itostr(CGM.getCodeGenOpts().XRayInstructionThreshold));
-  }
-
-  if (ShouldXRayInstrumentFunction()) {
-    if (CGM.getCodeGenOpts().XRayIgnoreLoops)
-      Fn->addFnAttr("xray-ignore-loops");
-
-    if (!CGM.getCodeGenOpts().XRayInstrumentationBundle.has(
-            XRayInstrKind::FunctionExit))
-      Fn->addFnAttr("xray-skip-exit");
-
-    if (!CGM.getCodeGenOpts().XRayInstrumentationBundle.has(
-            XRayInstrKind::FunctionEntry))
-      Fn->addFnAttr("xray-skip-entry");
-
-    auto FuncGroups = CGM.getCodeGenOpts().XRayTotalFunctionGroups;
-    if (FuncGroups > 1) {
-      auto FuncName = llvm::ArrayRef<uint8_t>(CurFn->getName().bytes_begin(),
-                                              CurFn->getName().bytes_end());
-      auto Group = crc32(FuncName) % FuncGroups;
-      if (Group != CGM.getCodeGenOpts().XRaySelectedFunctionGroup &&
-          !AlwaysXRayAttr)
-        Fn->addFnAttr("function-instrument", "xray-never");
-    }
-  }
 
   if (CGM.getCodeGenOpts().getProfileInstr() !=
       llvm::driver::ProfileInstrKind::ProfileNone) {
