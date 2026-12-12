@@ -63,7 +63,6 @@
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 
@@ -267,7 +266,6 @@ struct MachineSMEABI : public MachineFunctionPass {
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.setPreservesCFG();
     AU.addRequired<EdgeBundlesWrapperLegacy>();
-    AU.addRequired<MachineOptimizationRemarkEmitterPass>();
     AU.addRequired<LibcallLoweringInfoWrapper>();
     AU.addPreservedID(MachineLoopInfoID);
     AU.addPreservedID(MachineDominatorsID);
@@ -355,19 +353,6 @@ struct MachineSMEABI : public MachineFunctionPass {
     return emitAllocateLazySaveBuffer(Context, MBB, MBBI);
   }
 
-  /// Collects the reachable calls from \p MBBI marked with \p Marker. This is
-  /// intended to be used to emit lazy save remarks. Note: This stops at the
-  /// first marked call along any path.
-  void collectReachableMarkedCalls(const MachineBasicBlock &MBB,
-                                   MachineBasicBlock::const_iterator MBBI,
-                                   SmallVectorImpl<const MachineInstr *> &Calls,
-                                   unsigned Marker) const;
-
-  void emitCallSaveRemarks(const MachineBasicBlock &MBB,
-                           MachineBasicBlock::const_iterator MBBI, DebugLoc DL,
-                           unsigned Marker, StringRef RemarkName,
-                           StringRef SaveName) const;
-
   void emitError(const Twine &Message) {
     LLVMContext &Context = MF->getFunction().getContext();
     Context.emitError(MF->getName() + ": " + Message);
@@ -390,7 +375,6 @@ private:
   const AArch64InstrInfo *TII = nullptr;
   const LibcallLoweringInfo *LLI = nullptr;
 
-  MachineOptimizationRemarkEmitter *ORE = nullptr;
   MachineRegisterInfo *MRI = nullptr;
   MachineLoopInfo *MLI = nullptr;
 };
@@ -629,99 +613,11 @@ static DebugLoc getDebugLoc(MachineBasicBlock &MBB,
   return MBBI != MBB.end() ? MBBI->getDebugLoc() : MBB.back().getDebugLoc();
 }
 
-/// Finds the first call (as determined by MachineInstr::isCall()) starting from
-/// \p MBBI in \p MBB marked with \p Marker (which is a marker opcode such as
-/// RequiresZASavePseudo). If a marked call is found, it is pushed to \p Calls
-/// and the function returns true.
-static bool findMarkedCall(const MachineBasicBlock &MBB,
-                           MachineBasicBlock::const_iterator MBBI,
-                           SmallVectorImpl<const MachineInstr *> &Calls,
-                           unsigned Marker, unsigned CallDestroyOpcode) {
-  auto IsMarker = [&](auto &MI) { return MI.getOpcode() == Marker; };
-  auto MarkerInst = std::find_if(MBBI, MBB.end(), IsMarker);
-  if (MarkerInst == MBB.end())
-    return false;
-  MachineBasicBlock::const_iterator I = MarkerInst;
-  while (++I != MBB.end()) {
-    if (I->isCall() || I->getOpcode() == CallDestroyOpcode)
-      break;
-  }
-  if (I != MBB.end() && I->isCall())
-    Calls.push_back(&*I);
-  // Note: This function always returns true if a "Marker" was found.
-  return true;
-}
-
-void MachineSMEABI::collectReachableMarkedCalls(
-    const MachineBasicBlock &StartMBB,
-    MachineBasicBlock::const_iterator StartInst,
-    SmallVectorImpl<const MachineInstr *> &Calls, unsigned Marker) const {
-  assert(Marker == AArch64::InOutZAUsePseudo ||
-         Marker == AArch64::RequiresZASavePseudo ||
-         Marker == AArch64::RequiresZT0SavePseudo);
-  unsigned CallDestroyOpcode = TII->getCallFrameDestroyOpcode();
-  if (findMarkedCall(StartMBB, StartInst, Calls, Marker, CallDestroyOpcode))
-    return;
-
-  SmallPtrSet<const MachineBasicBlock *, 4> Visited;
-  SmallVector<const MachineBasicBlock *> Worklist(StartMBB.succ_rbegin(),
-                                                  StartMBB.succ_rend());
-  while (!Worklist.empty()) {
-    const MachineBasicBlock *MBB = Worklist.pop_back_val();
-    auto [_, Inserted] = Visited.insert(MBB);
-    if (!Inserted)
-      continue;
-
-    if (!findMarkedCall(*MBB, MBB->begin(), Calls, Marker, CallDestroyOpcode))
-      Worklist.append(MBB->succ_rbegin(), MBB->succ_rend());
-  }
-}
-
-static StringRef getCalleeName(const MachineInstr &CallInst) {
-  assert(CallInst.isCall() && "expected a call");
-  for (const MachineOperand &MO : CallInst.operands()) {
-    if (MO.isSymbol())
-      return MO.getSymbolName();
-    if (MO.isGlobal())
-      return MO.getGlobal()->getName();
-  }
-  return {};
-}
-
-void MachineSMEABI::emitCallSaveRemarks(const MachineBasicBlock &MBB,
-                                        MachineBasicBlock::const_iterator MBBI,
-                                        DebugLoc DL, unsigned Marker,
-                                        StringRef RemarkName,
-                                        StringRef SaveName) const {
-  auto SaveRemark = [&](DebugLoc DL, const MachineBasicBlock &MBB) {
-    return MachineOptimizationRemarkAnalysis("sme", RemarkName, DL, &MBB);
-  };
-  StringRef StateName = Marker == AArch64::RequiresZT0SavePseudo ? "ZT0" : "ZA";
-  ORE->emit([&] {
-    return SaveRemark(DL, MBB) << SaveName << " of " << StateName
-                               << " emitted in '" << MF->getName() << "'";
-  });
-  if (!ORE->allowExtraAnalysis("sme"))
-    return;
-  SmallVector<const MachineInstr *> CallsRequiringSaves;
-  collectReachableMarkedCalls(MBB, MBBI, CallsRequiringSaves, Marker);
-  for (const MachineInstr *CallInst : CallsRequiringSaves) {
-    auto R = SaveRemark(CallInst->getDebugLoc(), *CallInst->getParent());
-    R << "call";
-    if (StringRef CalleeName = getCalleeName(*CallInst); !CalleeName.empty())
-      R << " to '" << CalleeName << "'";
-    R << " requires " << StateName << " save";
-    ORE->emit(R);
-  }
-}
 
 void MachineSMEABI::emitSetupLazySave(EmitContext &Context,
                                       MachineBasicBlock &MBB,
                                       MachineBasicBlock::iterator MBBI) {
   DebugLoc DL = getDebugLoc(MBB, MBBI);
-
-  emitCallSaveRemarks(MBB, MBBI, DL, AArch64::RequiresZASavePseudo,
-                      "SMELazySaveZA", "lazy save");
 
   // Get pointer to TPIDR2 block.
   Register TPIDR2 = MRI->createVirtualRegister(&AArch64::GPR64spRegClass);
@@ -951,10 +847,6 @@ void MachineSMEABI::emitFullZASaveRestore(EmitContext &Context,
                                           LiveRegs PhysLiveRegs, bool IsSave) {
   DebugLoc DL = getDebugLoc(MBB, MBBI);
 
-  if (IsSave)
-    emitCallSaveRemarks(MBB, MBBI, DL, AArch64::RequiresZASavePseudo,
-                        "SMEFullZASave", "full save");
-
   PhysRegSave RegSave = createPhysRegSave(PhysLiveRegs, MBB, MBBI, DL);
 
   // Copy the buffer pointer into X0.
@@ -978,13 +870,6 @@ void MachineSMEABI::emitZT0SaveRestore(EmitContext &Context,
                                        MachineBasicBlock::iterator MBBI,
                                        bool IsSave) {
   DebugLoc DL = getDebugLoc(MBB, MBBI);
-
-  // Note: This will report calls that _only_ need ZT0 saved. Call that save
-  // both ZA and ZT0 will be under the SMELazySaveZA remark. This prevents
-  // reporting the same calls twice.
-  if (IsSave)
-    emitCallSaveRemarks(MBB, MBBI, DL, AArch64::RequiresZT0SavePseudo,
-                        "SMEZT0Save", "spill");
 
   Register ZT0Save = MRI->createVirtualRegister(&AArch64::GPR64spRegClass);
 
@@ -1182,7 +1067,6 @@ bool MachineSMEABI::runOnMachineFunction(MachineFunction &MF) {
   assert(MF.getRegInfo().isSSA() && "Expected to be run on SSA form!");
 
   this->MF = &MF;
-  ORE = &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
   LLI = &getAnalysis<LibcallLoweringInfoWrapper>().getLibcallLowering(
       *MF.getFunction().getParent(), *Subtarget);
   TII = Subtarget->getInstrInfo();

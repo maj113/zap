@@ -52,17 +52,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "x86-internal-call-contract"
 
-static cl::opt<bool> EnableInternalCC(
-    "x86-internal-cc", cl::init(false),
-    cl::desc("Give functions only called directly from their module the "
-             "internal call contract on x86-64 Windows (llvm-pe)"));
-
-static cl::opt<bool> VexOnlyCallees(
-    "x86-vex-only-callees", cl::Hidden,
-    cl::desc("No vzeroupper before a direct call to a function that only "
-             "runs VEX-encoded code, on any x86-64 target (llvm-pe; default: "
-             "on with -x86-internal-cc)"));
-
 bool X86::vexOnlyCalleesEnabled() {
   return valueOr(BackendOpts.X86VexOnlyCallees, BackendOpts.X86InternalCC);
 }
@@ -421,7 +410,7 @@ static void returnInRegisters(Function &F, unsigned ArgNo,
 }
 
 bool X86InternalReturnsPass::isEnabled() {
-  return EnableInternalCC;
+  return BackendOpts.X86InternalCC;
 }
 
 PreservedAnalyses X86InternalReturnsPass::run(Module &M,

@@ -10,10 +10,6 @@ include "llvm/Option/LibraryOptions.td"
 
 def AArch64Options : OptionsStruct<prefix = "aarch64-">;
 
-// AArch64FrameLowering.cpp
-defm : BoolField<"homogeneous-prolog-epilog", "false",
-  "Emit homogeneous prologue and epilogue for the size optimization (default = off)">;
-
 // AArch64TargetMachine.cpp
 // FIXME: Unify control over GlobalMerge.
 defm : OptionalBoolField<"aarch64-enable-global-merge",

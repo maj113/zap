@@ -33,7 +33,6 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/MemoryLocation.h"
-#include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
@@ -10573,31 +10572,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     assert(isAligned(StackAlign, FPDiff) && "unaligned stack on tail call");
   }
 
-  auto DescribeCallsite =
-      [&](OptimizationRemarkAnalysis &R) -> OptimizationRemarkAnalysis & {
-    R << "call from '" << ore::NV("Caller", MF.getName()) << "' to '";
-    if (auto *ES = dyn_cast<ExternalSymbolSDNode>(CLI.Callee))
-      R << ore::NV("Callee", ES->getSymbol());
-    else if (CLI.CB && CLI.CB->getCalledFunction())
-      R << ore::NV("Callee", CLI.CB->getCalledFunction()->getName());
-    else
-      R << "unknown callee";
-    R << "'";
-    return R;
-  };
-
   bool RequiresSMChange = CallAttrs.requiresSMChange();
-  if (RequiresSMChange) {
-    OptimizationRemarkEmitter ORE(&MF.getFunction());
-    ORE.emit([&]() {
-      auto R = CLI.CB ? OptimizationRemarkAnalysis("sme", "SMETransition",
-                                                   CLI.CB)
-                      : OptimizationRemarkAnalysis("sme", "SMETransition",
-                                                   &MF.getFunction());
-      DescribeCallsite(R) << " requires a streaming mode transition";
-      return R;
-    });
-  }
 
   auto PtrVT = getPointerTy(DAG.getDataLayout());
   MachineFrameInfo &MFI = MF.getFrameInfo();

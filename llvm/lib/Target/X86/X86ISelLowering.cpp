@@ -68,11 +68,6 @@
 #include <numeric>
 using namespace llvm;
 
-static cl::opt<unsigned> FunctionAlignmentOpt(
-    "x86-function-alignment", cl::init(16), cl::Hidden,
-    cl::desc("Preferred alignment in bytes of functions not optimised for "
-             "size (llvm-pe)"));
-
 X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
                                      const X86Subtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
