@@ -22,8 +22,6 @@ add_clang_library(clangAST
   ASTContext.cpp
   ASTDiagnostic.cpp
   ASTDumper.cpp
-  ASTImporter.cpp
-  ASTImporterLookupTable.cpp
   ASTStructuralEquivalence.cpp
   ASTTypeTraits.cpp
   AttrImpl.cpp
@@ -56,7 +54,6 @@ add_clang_library(clangAST
   ExprConstant.cpp
   ExprCXX.cpp
   ExprObjC.cpp
-  ExternalASTMerger.cpp
   ExternalASTSource.cpp
   FormatString.cpp
   GlobalDecl.cpp

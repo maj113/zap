@@ -260,7 +260,6 @@ class CXXRecordDecl : public RecordDecl {
   friend class ASTDeclUnmerger;
   friend class ASTDeclReader;
   friend class ASTDeclWriter;
-  friend class ASTNodeImporter;
   friend class ASTReader;
   friend class ASTRecordWriter;
   friend class ASTWriter;

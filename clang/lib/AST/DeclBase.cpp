@@ -1842,14 +1842,6 @@ void DeclContext::addDecl(Decl *D) {
         makeDeclVisibleInContextWithFlags(ND, false, true);
 }
 
-void DeclContext::addDeclInternal(Decl *D) {
-  addHiddenDecl(D);
-
-  if (auto *ND = dyn_cast<NamedDecl>(D))
-    ND->getDeclContext()->getPrimaryContext()->
-        makeDeclVisibleInContextWithFlags(ND, true, true);
-}
-
 /// buildLookup - Build the lookup data structure with all of the
 /// declarations in this DeclContext (and any other contexts linked
 /// to it or transparent contexts nested within it) and return it.
@@ -2021,45 +2013,6 @@ void DeclContext::loadLazyLocalLexicalLookups() {
     for (auto *Context : Contexts)
       buildLookupImpl(Context, hasExternalVisibleStorage());
     setHasLazyLocalLexicalLookups(false);
-  }
-}
-
-void DeclContext::localUncachedLookup(DeclarationName Name,
-                                      SmallVectorImpl<NamedDecl *> &Results) {
-  Results.clear();
-
-  // If there's no external storage, just perform a normal lookup and copy
-  // the results.
-  if (!hasExternalVisibleStorage() && !hasExternalLexicalStorage() && Name) {
-    lookup_result LookupResults = lookup(Name);
-    llvm::append_range(Results, LookupResults);
-    if (!Results.empty())
-      return;
-  }
-
-  // If we have a lookup table, check there first. Maybe we'll get lucky.
-  // FIXME: Should we be checking these flags on the primary context?
-  if (Name && !hasLazyLocalLexicalLookups() &&
-      !hasLazyExternalLexicalLookups()) {
-    if (StoredDeclsMap *Map = LookupPtr) {
-      StoredDeclsMap::iterator Pos = Map->find(Name);
-      if (Pos != Map->end()) {
-        Results.insert(Results.end(),
-                       Pos->second.getLookupResult().begin(),
-                       Pos->second.getLookupResult().end());
-        return;
-      }
-    }
-  }
-
-  // Slow case: grovel through the declarations in our chain looking for
-  // matches.
-  // FIXME: If we have lazy external declarations, this will not find them!
-  // FIXME: Should we CollectAllContexts and walk them all here?
-  for (Decl *D = FirstDecl; D; D = D->getNextDeclInContext()) {
-    if (auto *ND = dyn_cast<NamedDecl>(D))
-      if (ND->getDeclName() == Name)
-        Results.push_back(ND);
   }
 }
 

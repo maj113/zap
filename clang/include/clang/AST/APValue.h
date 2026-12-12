@@ -289,8 +289,6 @@ public:
   struct ConstexprUnknown {};
 
   template <typename Impl> friend class clang::serialization::BasicReaderBase;
-  friend class ASTImporter;
-  friend class ASTNodeImporter;
 
 private:
   ValueKind Kind;

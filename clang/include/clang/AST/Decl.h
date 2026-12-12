@@ -981,7 +981,6 @@ protected:
 
 private:
   friend class ASTDeclReader;
-  friend class ASTNodeImporter;
   friend class StmtIteratorBase;
 
   class VarDeclBitfields {

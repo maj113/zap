@@ -139,7 +139,6 @@ protected:
   void setDependence(ExprDependence Deps) {
     ExprBits.Dependent = static_cast<unsigned>(Deps);
   }
-  friend class ASTImporter;   // Sets dependence directly.
   friend class ASTStmtReader; // Sets dependence directly.
 
 public:
@@ -2478,7 +2477,6 @@ public:
   }
 
   friend TrailingObjects;
-  friend class ASTNodeImporter;
   friend class ASTReader;
   friend class ASTStmtReader;
   friend class ASTStmtWriter;
