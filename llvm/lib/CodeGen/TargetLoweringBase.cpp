@@ -1811,15 +1811,6 @@ bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
                             MMO.getFlags(), Fast);
 }
 
-bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
-                                            const DataLayout &DL, LLT Ty,
-                                            const MachineMemOperand &MMO,
-                                            unsigned *Fast) const {
-  EVT VT = getApproximateEVTForLLT(Ty, Context);
-  return allowsMemoryAccess(Context, DL, VT, MMO.getAddrSpace(), MMO.getAlign(),
-                            MMO.getFlags(), Fast);
-}
-
 unsigned TargetLoweringBase::getMaxStoresPerMemset(bool OptSize) const {
   if (MaxStoresPerMemsetOverride > 0)
     return MaxStoresPerMemsetOverride;

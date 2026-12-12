@@ -124,11 +124,6 @@ public:
       EVT VT, unsigned AddrSpace = 0, Align Alignment = Align(1),
       MachineMemOperand::Flags Flags = MachineMemOperand::MONone,
       unsigned *Fast = nullptr) const override;
-  /// LLT variant.
-  bool allowsMisalignedMemoryAccesses(LLT Ty, unsigned AddrSpace,
-                                      Align Alignment,
-                                      MachineMemOperand::Flags Flags,
-                                      unsigned *Fast = nullptr) const override;
 
   /// Provide custom lowering hooks for some operations.
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
@@ -255,9 +250,6 @@ public:
 
   EVT getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,
                           const AttributeList &FuncAttributes) const override;
-
-  LLT getOptimalMemOpLLT(const MemOp &Op,
-                         const AttributeList &FuncAttributes) const override;
 
   bool findOptimalMemOpLowering(LLVMContext &Context, std::vector<EVT> &MemOps,
                                 unsigned Limit, const MemOp &Op, unsigned DstAS,

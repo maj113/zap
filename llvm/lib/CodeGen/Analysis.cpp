@@ -152,33 +152,6 @@ void llvm::ComputeValueVTs(const TargetLowering &TLI, const DataLayout &DL,
   }
 }
 
-void llvm::computeValueLLTs(const DataLayout &DL, Type &Ty,
-                            SmallVectorImpl<LLT> &ValueLLTs,
-                            SmallVectorImpl<TypeSize> *Offsets,
-                            TypeSize StartingOffset) {
-  SmallVector<Type *> ValTys;
-  ComputeValueTypes(DL, &Ty, ValTys, Offsets, StartingOffset);
-  ValueLLTs.reserve(ValTys.size());
-  for (Type *ValTy : ValTys)
-    ValueLLTs.push_back(getLLTForType(*ValTy, DL));
-}
-
-void llvm::computeValueLLTs(const DataLayout &DL, Type &Ty,
-                            SmallVectorImpl<LLT> &ValueLLTs,
-                            SmallVectorImpl<uint64_t> *FixedOffsets,
-                            uint64_t FixedStartingOffset) {
-  TypeSize StartingOffset = TypeSize::getFixed(FixedStartingOffset);
-  if (FixedOffsets) {
-    SmallVector<TypeSize, 4> Offsets;
-    computeValueLLTs(DL, Ty, ValueLLTs, &Offsets, StartingOffset);
-    FixedOffsets->reserve(Offsets.size());
-    for (TypeSize Offset : Offsets)
-      FixedOffsets->push_back(Offset.getFixedValue());
-  } else {
-    computeValueLLTs(DL, Ty, ValueLLTs, nullptr, StartingOffset);
-  }
-}
-
 /// ExtractTypeInfo - Returns the type info, possibly bitcast, encoded in V.
 GlobalValue *llvm::ExtractTypeInfo(Value *V) {
   V = V->stripPointerCasts();

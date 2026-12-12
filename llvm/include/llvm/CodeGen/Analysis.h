@@ -22,7 +22,6 @@ namespace llvm {
 template <typename T> class SmallVectorImpl;
 class Constant;
 class GlobalValue;
-class LLT;
 class MachineBasicBlock;
 class MachineFunction;
 class TargetLoweringBase;
@@ -79,22 +78,6 @@ LLVM_ABI void ComputeValueVTs(const TargetLowering &TLI, const DataLayout &DL,
                               SmallVectorImpl<EVT> *MemVTs,
                               SmallVectorImpl<uint64_t> *FixedOffsets,
                               uint64_t StartingOffset);
-
-/// computeValueLLTs - Given an LLVM IR type, compute a sequence of
-/// LLTs that represent all the individual underlying
-/// non-aggregate types that comprise it.
-///
-/// If Offsets is non-null, it points to a vector to be filled in
-/// with the in-memory offsets of each of the individual values.
-///
-LLVM_ABI void computeValueLLTs(const DataLayout &DL, Type &Ty,
-                               SmallVectorImpl<LLT> &ValueLLTs,
-                               SmallVectorImpl<TypeSize> *Offsets = nullptr,
-                               TypeSize StartingOffset = TypeSize::getZero());
-LLVM_ABI void computeValueLLTs(const DataLayout &DL, Type &Ty,
-                               SmallVectorImpl<LLT> &ValueLLTs,
-                               SmallVectorImpl<uint64_t> *FixedOffsets,
-                               uint64_t FixedStartingOffset = 0);
 
 /// ExtractTypeInfo - Returns the type info, possibly bitcast, encoded in V.
 LLVM_ABI GlobalValue *ExtractTypeInfo(Value *V);

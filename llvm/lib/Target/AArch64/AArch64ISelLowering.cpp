@@ -3143,32 +3143,6 @@ bool AArch64TargetLowering::allowsMisalignedMemoryAccesses(
   return true;
 }
 
-// Same as above but handling LLTs instead.
-bool AArch64TargetLowering::allowsMisalignedMemoryAccesses(
-    LLT Ty, unsigned AddrSpace, Align Alignment, MachineMemOperand::Flags Flags,
-    unsigned *Fast) const {
-  if (Subtarget->requiresStrictAlign())
-    return false;
-
-  if (Fast) {
-    // Some CPUs are fine with unaligned stores except for 128-bit ones.
-    *Fast = !Subtarget->isMisaligned128StoreSlow() ||
-            Ty.getSizeInBytes() != 16 ||
-            // See comments in performSTORECombine() for more details about
-            // these conditions.
-
-            // Code that uses clang vector extensions can mark that it
-            // wants unaligned accesses to be treated as fast by
-            // underspecifying alignment to be 1 or 2.
-            Alignment <= 2 ||
-
-            // Disregard v2i64. Memcpy lowering produces those and splitting
-            // them regresses performance on micro-benchmarks and olden/bh.
-            Ty == LLT::fixed_vector(2, 64);
-  }
-  return true;
-}
-
 FastISel *AArch64TargetLowering::createFastISel(
     FunctionLoweringInfo &funcInfo, const TargetLibraryInfo *libInfo,
     const LibcallLoweringInfo *libcallLowering) const {
@@ -20072,40 +20046,6 @@ bool AArch64TargetLowering::findOptimalMemOpLowering(
   // Otherwise, use the default implementation
   return TargetLowering::findOptimalMemOpLowering(
       Context, MemOps, Limit, Op, DstAS, SrcAS, FuncAttributes, LargestVT);
-}
-
-LLT AArch64TargetLowering::getOptimalMemOpLLT(
-    const MemOp &Op, const AttributeList &FuncAttributes) const {
-  bool CanImplicitFloat = !FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat);
-  bool CanUseNEON = Subtarget->hasNEON() && CanImplicitFloat;
-  bool CanUseFP = Subtarget->hasFPARMv8() && CanImplicitFloat;
-  // For zero memset, only use AdvSIMD for 32-byte and above. It would have
-  // taken one instruction to materialize the v2i64 zero and one store (with
-  // restrictive addressing mode). Just do i64 stores.
-  // For non-zero memset, use NEON even for smaller sizes as dup is efficient.
-  bool IsSmallZeroMemset = Op.isMemset() && Op.size() < 32 && Op.isZeroMemset();
-  auto AlignmentIsAcceptable = [&](EVT VT, Align AlignCheck) {
-    if (Op.isAligned(AlignCheck))
-      return true;
-    unsigned Fast;
-    return allowsMisalignedMemoryAccesses(VT, 0, Align(1),
-                                          MachineMemOperand::MONone, &Fast) &&
-           Fast;
-  };
-
-  // For non-zero memset, use NEON for all sizes where it's beneficial.
-  // NEON dup + scalar store works for any alignment and is efficient.
-  if (CanUseNEON && Op.isMemset() && !IsSmallZeroMemset &&
-      AlignmentIsAcceptable(MVT::v16i8, Align(1)))
-    return LLT::fixed_vector(2, LLT::integer(64));
-  if (CanUseFP && !IsSmallZeroMemset &&
-      AlignmentIsAcceptable(MVT::f128, Align(16)))
-    return LLT::floatIEEE(128);
-  if (Op.size() >= 8 && AlignmentIsAcceptable(MVT::i64, Align(8)))
-    return LLT::integer(64);
-  if (Op.size() >= 4 && AlignmentIsAcceptable(MVT::i32, Align(4)))
-    return LLT::integer(32);
-  return LLT();
 }
 
 // 12-bit optionally shifted immediates are legal for adds.
