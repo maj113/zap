@@ -35,8 +35,6 @@
 #include "llvm/Support/xxhash.h"
 #include <climits>
 
-#define DEBUG_TYPE "lld"
-
 using namespace llvm;
 using namespace llvm::ELF;
 using namespace llvm::object;
@@ -1538,22 +1536,13 @@ static void fixSymbolsAfterShrinking(Ctx &ctx) {
       const size_t NewSize = OldSize - inputSec->bytesDropped;
 
       if (def->value > NewSize && def->value <= OldSize) {
-        LLVM_DEBUG(llvm::dbgs()
-                   << "Moving symbol " << Sym->getName() << " from "
-                   << def->value << " to "
-                   << def->value - inputSec->bytesDropped << " bytes\n");
         def->value -= inputSec->bytesDropped;
         return;
       }
 
       if (def->value + def->size > NewSize && def->value <= OldSize &&
-          def->value + def->size <= OldSize) {
-        LLVM_DEBUG(llvm::dbgs()
-                   << "Shrinking symbol " << Sym->getName() << " from "
-                   << def->size << " to " << def->size - inputSec->bytesDropped
-                   << " bytes\n");
+          def->value + def->size <= OldSize)
         def->size -= inputSec->bytesDropped;
-      }
     });
   }
 }
@@ -1586,11 +1575,8 @@ template <class ELFT> void Writer<ELFT>::optimizeBasicBlockJumps() {
       InputSection &sec = *sections[i];
       numDeleted += ctx.target->deleteFallThruJmpInsn(sec, next);
     }
-    if (numDeleted > 0) {
+    if (numDeleted > 0)
       ctx.script->assignAddresses();
-      LLVM_DEBUG(llvm::dbgs()
-                 << "Removing " << numDeleted << " fall through jumps\n");
-    }
   }
 
   fixSymbolsAfterShrinking(ctx);
