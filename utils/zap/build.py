@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds Zap on Windows from a worktree into a build directory, inside a build slot.
 
-Usage: build.py BUILD_DIR [--source WORKTREE] [--host BIN] [--slot NAME] [--no-slot] [--jobs N]
+Usage: build.py BUILD_DIR [--source WORKTREE] [--host BIN] [--slot NAME] [--no-slot] [--jobs N (default 5)]
                 [--clean] [--configure-only]
 
 The configuration is the llvm-pe Windows release workflow's (windows-toolchain-release.yml) without ThinLTO:
@@ -15,8 +15,9 @@ llvm-profdata.exe), clang's resource headers (the release's components core, x86
 utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it.
 
 A rebuild of an existing BUILD_DIR is incremental (--clean starts over). The slot is the shared build slot of
-C:/Users/Maj/AppData/Local/Temp/android/slot.sh (three slots; a waiting slot_take_all blocks new takes);
---no-slot skips it, for callers that already hold one. Exit status: 0 when the toolchain is installed.
+C:/Users/Maj/AppData/Local/Temp/android/slot.sh (three slots; a waiting slot_take_all blocks new takes), worth
+five parallel jobs; --no-slot skips it, for callers that already hold one (slot_take_all: --jobs 16). Exit
+status: 0 when the toolchain is installed.
 """
 
 import argparse
@@ -31,6 +32,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCKS = "C:/Users/Maj/AppData/Local/Temp/android/locks"
 SLOTS = 3
+SLOT_JOBS = 5  # parallel jobs one slot is worth (slot.sh); a slot_take_all holder passes --jobs 16
 BOOTSTRAP = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Zap-toolchain", "toolchain-2026.11.30.2", "bin")
 TARGETS = ["clang", "lld", "llvm-ar", "llvm-profdata"]
 HEADER_COMPONENTS = ["core", "x86", "arm-common", "aarch64", "windows", "utility"]
@@ -163,7 +165,7 @@ def main():
     parser.add_argument("--host", default=BOOTSTRAP, help="the bin directory of the host clang-cl")
     parser.add_argument("--slot", default="ZapBuild", help="the name written into the slot's owner file")
     parser.add_argument("--no-slot", action="store_true")
-    parser.add_argument("--jobs", type=int, default=0)
+    parser.add_argument("--jobs", type=int, default=SLOT_JOBS)
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--configure-only", action="store_true")
     args = parser.parse_args()
@@ -184,8 +186,7 @@ def main():
         configured = time.monotonic()
         if args.configure_only:
             return 0
-        jobs = ["-j", str(args.jobs)] if args.jobs else []
-        if subprocess.run(["ninja", "-C", build] + jobs + TARGETS, env=env).returncode:
+        if subprocess.run(["ninja", "-C", build, "-j", str(args.jobs)] + TARGETS, env=env).returncode:
             print("build: ninja failed", file=sys.stderr)
             return 1
         built = time.monotonic()
