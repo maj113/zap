@@ -27,7 +27,6 @@ add_subdirectory(LTO)
 add_subdirectory(MC)
 add_subdirectory(Object)
 add_subdirectory(Option)
-add_subdirectory(Remarks)
 add_subdirectory(DebugInfo)
 add_subdirectory(Target)
 add_subdirectory(ProfileData)
@@ -60,7 +59,6 @@ if (LLVM_LIB_WERROR_GLOBAL_CTORS)
       LLVMObject
       LLVMPasses
       LLVMProfileData
-      LLVMRemarks
       LLVMScalarOpts
       LLVMSelectionDAG
       LLVMTarget
