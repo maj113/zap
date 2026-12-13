@@ -351,9 +351,6 @@ protected:
   /// expressions as logical rather than arithmetic.
   bool UseLogicalShr = true;
 
-  // If true, use Motorola-style integers in Assembly (ex. $0ac).
-  bool UseMotorolaIntegers = false;
-
   // This describes a @ style relocation specifier (expr@specifier) supported by
   // AsmParser::parsePrimaryExpr.
   llvm::DenseMap<AtSpecifierKind, StringRef> AtSpecifierToName;
@@ -643,8 +640,6 @@ public:
   void setPreserveAsmComments(bool Value) { PreserveAsmComments = Value; }
 
   bool shouldUseLogicalShr() const { return UseLogicalShr; }
-
-  bool shouldUseMotorolaIntegers() const { return UseMotorolaIntegers; }
 
   StringRef getSpecifierName(uint32_t S) const;
   std::optional<uint32_t> getSpecifierForName(StringRef Name) const;

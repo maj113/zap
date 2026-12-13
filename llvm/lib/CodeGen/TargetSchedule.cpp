@@ -329,7 +329,3 @@ TargetSchedModel::computeReciprocalThroughput(const MCInst &MI) const {
     return SchedModel.getReciprocalThroughput(*STI, *TII, MI);
   return computeReciprocalThroughput(MI.getOpcode());
 }
-
-bool TargetSchedModel::enableIntervals() const {
-  return SchedModel.EnableIntervals;
-}

@@ -109,12 +109,10 @@ MCSchedModel::getReciprocalThroughput(const MCSubtargetInfo &STI,
   const MCWriteProcResEntry *I = STI.getWriteProcResBegin(&SCDesc);
   const MCWriteProcResEntry *E = STI.getWriteProcResEnd(&SCDesc);
   for (; I != E; ++I) {
-    if (!I->ReleaseAtCycle || I->ReleaseAtCycle == I->AcquireAtCycle)
+    if (!I->ReleaseAtCycle)
       continue;
-    assert(I->ReleaseAtCycle > I->AcquireAtCycle && "invalid resource segment");
     unsigned NumUnits = SM.getProcResource(I->ProcResourceIdx)->NumUnits;
-    double Throughput =
-        double(NumUnits) / double(I->ReleaseAtCycle - I->AcquireAtCycle);
+    double Throughput = double(NumUnits) / double(I->ReleaseAtCycle);
     MinThroughput =
         MinThroughput ? std::min(*MinThroughput, Throughput) : Throughput;
   }
