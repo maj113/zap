@@ -19,21 +19,12 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/PrettyStackTrace.h"
 
 using namespace clang;
 using namespace api_notes;
-
-#define DEBUG_TYPE "API Notes"
-STATISTIC(NumHeaderAPINotes, "non-framework API notes files loaded");
-STATISTIC(NumPublicFrameworkAPINotes, "framework public API notes loaded");
-STATISTIC(NumPrivateFrameworkAPINotes, "framework private API notes loaded");
-STATISTIC(NumFrameworksSearched, "frameworks searched");
-STATISTIC(NumDirectoriesSearched, "header directories searched");
-STATISTIC(NumDirectoryCacheHits, "directory cache hits");
 
 namespace {
 /// Prints two successive strings, which much be kept alive as long as the
@@ -191,10 +182,6 @@ OptionalDirectoryEntryRef APINotesManager::loadFrameworkAPINotes(
     return std::nullopt;
 
   // Success: return the header directory.
-  if (Public)
-    ++NumPublicFrameworkAPINotes;
-  else
-    ++NumPrivateFrameworkAPINotes;
   return *HeaderDir;
 }
 
@@ -382,8 +369,6 @@ APINotesManager::findAPINotes(SourceLocation Loc) {
 
     // If we already know the answer, chase it.
     if (Known != Readers.end()) {
-      ++NumDirectoryCacheHits;
-
       // We've been redirected to another directory for answers. Follow it.
       if (Known->second && isa<DirectoryEntryRef>(Known->second)) {
         DirsVisited.insert(*Dir);
@@ -403,7 +388,6 @@ APINotesManager::findAPINotes(SourceLocation Loc) {
       // If this is a framework directory, check whether there are API notes
       // in the APINotes subdirectory.
       auto FrameworkName = llvm::sys::path::stem(Path);
-      ++NumFrameworksSearched;
 
       // Look for API notes for both the public and private headers.
       OptionalDirectoryEntryRef PublicDir =
@@ -440,10 +424,8 @@ APINotesManager::findAPINotes(SourceLocation Loc) {
           APINotesPath, (llvm::Twine("APINotes.") + SOURCE_APINOTES_EXTENSION));
 
       // If there is an API notes file here, try to load it.
-      ++NumDirectoriesSearched;
       if (auto APINotesFile = FileMgr.getOptionalFileRef(APINotesPath)) {
         if (!loadAPINotes(*Dir, *APINotesFile)) {
-          ++NumHeaderAPINotes;
           if (auto Reader = dyn_cast<APINotesReader *>(Readers[*Dir]))
             Results.push_back(Reader);
           break;
