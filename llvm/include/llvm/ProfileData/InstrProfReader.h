@@ -153,9 +153,6 @@ public:
   /// compiler.
   virtual InstrProfSymtab &getSymtab() = 0;
 
-  /// Compute the sum of counts and return in Sum.
-  LLVM_ABI void accumulateCounts(CountSumOrPercent &Sum, bool IsCS);
-
 protected:
   std::unique_ptr<InstrProfSymtab> Symtab;
   /// A list of temporal profile traces.

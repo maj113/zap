@@ -736,59 +736,6 @@ GlobalVariable *InstrProfSymtab::getGlobalVariable(uint64_t MD5Hash) const {
   return MD5VTableMap.lookup(MD5Hash);
 }
 
-// To store the sums of profile count values, or the percentage of
-// the sums of the total count values.
-struct CountSumOrPercent {
-  uint64_t NumEntries = 0;
-  double CountSum = 0.0f;
-  std::array<double, IPVK_Last - IPVK_First + 1> ValueCounts = {};
-  CountSumOrPercent() = default;
-  void reset() {
-    NumEntries = 0;
-    CountSum = 0.0f;
-    ValueCounts.fill(0.0f);
-  }
-};
-
-// Function level or program level overlap information.
-struct OverlapStats {
-  enum OverlapStatsLevel { ProgramLevel, FunctionLevel };
-  // Sum of the total count values for the base profile.
-  CountSumOrPercent Base;
-  // Sum of the total count values for the test profile.
-  CountSumOrPercent Test;
-  // Overlap lap score. Should be in range of [0.0f to 1.0f].
-  CountSumOrPercent Overlap;
-  CountSumOrPercent Mismatch;
-  CountSumOrPercent Unique;
-  OverlapStatsLevel Level;
-  const std::string *BaseFilename = nullptr;
-  const std::string *TestFilename = nullptr;
-  StringRef FuncName;
-  uint64_t FuncHash = 0;
-  bool Valid = false;
-
-  OverlapStats(OverlapStatsLevel L = ProgramLevel) : Level(L) {}
-
-  LLVM_ABI void dump(raw_fd_ostream &OS) const;
-
-  void setFuncInfo(StringRef Name, uint64_t Hash) {
-    FuncName = Name;
-    FuncHash = Hash;
-  }
-
-  LLVM_ABI Error accumulateCounts(const std::string &BaseFilename,
-                                  const std::string &TestFilename, bool IsCS);
-  LLVM_ABI void addOneMismatch(const CountSumOrPercent &MismatchFunc);
-
-  static inline double score(uint64_t Val1, uint64_t Val2, double Sum1,
-                             double Sum2) {
-    if (Sum1 < 1.0f || Sum2 < 1.0f)
-      return 0.0f;
-    return std::min(Val1 / Sum1, Val2 / Sum2);
-  }
-};
-
 struct InstrProfValueSiteRecord {
   /// Value profiling data pairs at a given value site.
   std::vector<InstrProfValueData> ValueData;
@@ -814,10 +761,6 @@ struct InstrProfValueSiteRecord {
   /// Scale up value profile data counts by N (Numerator) / D (Denominator).
   LLVM_ABI void scale(uint64_t N, uint64_t D,
                       function_ref<void(instrprof_error)> Warn);
-
-  /// Compute the overlap b/w this record and Input record.
-  LLVM_ABI void overlap(InstrProfValueSiteRecord &Input, uint32_t ValueKind,
-                        OverlapStats &Overlap, OverlapStats &FuncLevelOverlap);
 };
 
 /// Profiling information for a single function.
@@ -928,18 +871,6 @@ struct InstrProfRecord {
 
   /// Clear value data entries
   void clearValueData() { ValueData = nullptr; }
-
-  /// Compute the sums of all counts and store in Sum.
-  LLVM_ABI void accumulateCounts(CountSumOrPercent &Sum) const;
-
-  /// Compute the overlap b/w this IntrprofRecord and Other.
-  LLVM_ABI void overlap(InstrProfRecord &Other, OverlapStats &Overlap,
-                        OverlapStats &FuncLevelOverlap, uint64_t ValueCutoff);
-
-  /// Compute the overlap of value profile counts.
-  LLVM_ABI void overlapValueProfData(uint32_t ValueKind, InstrProfRecord &Src,
-                                     OverlapStats &Overlap,
-                                     OverlapStats &FuncLevelOverlap);
 
   enum CountPseudoKind {
     NotPseudo = 0,
