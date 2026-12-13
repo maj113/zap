@@ -149,9 +149,6 @@ public:
   void GenerateRelativeVTableAlias(llvm::GlobalVariable *VTable,
                                    llvm::StringRef AliasNameRef);
 
-  /// Specify a global should not be instrumented with hwasan.
-  void RemoveHwasanMetadata(llvm::GlobalValue *GV) const;
-
   /// Return the type used as components for a vtable.
   llvm::Type *getVTableComponentType() const;
 };

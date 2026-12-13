@@ -625,7 +625,7 @@ static void EmitAtomicOp(CodeGenFunction &CGF, AtomicExpr *E, Address Dest,
     Load->setAtomic(Order, Scope);
     Load->setVolatile(E->isVolatile());
     CGF.getTargetHooks().setTargetAtomicMetadata(CGF, *Load, E);
-    CGF.maybeAttachRangeForLoad(Load, E->getValueType(), E->getExprLoc());
+    CGF.maybeAttachRangeForLoad(Load, E->getValueType());
     auto *I = CGF.Builder.CreateStore(Load, Dest);
     CGF.addInstToCurrentSourceAtom(I, Load);
     return;

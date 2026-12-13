@@ -85,7 +85,6 @@ class CGCallee {
     const CXXPseudoDestructorExpr *Expr;
   };
   struct VirtualInfoStorage {
-    const CallExpr *CE;
     GlobalDecl MD;
     Address Addr;
     llvm::FunctionType *FTy;
@@ -147,10 +146,9 @@ public:
     return CGCallee(abstractInfo, functionPtr.getCallee());
   }
 
-  static CGCallee forVirtual(const CallExpr *CE, GlobalDecl MD, Address Addr,
+  static CGCallee forVirtual(GlobalDecl MD, Address Addr,
                              llvm::FunctionType *FTy) {
     CGCallee result(SpecialKind::Virtual);
-    result.VirtualInfo.CE = CE;
     result.VirtualInfo.MD = MD;
     result.VirtualInfo.Addr = Addr;
     result.VirtualInfo.FTy = FTy;
@@ -206,10 +204,6 @@ public:
 
   bool isVirtual() const {
     return KindOrFunctionPointer == SpecialKind::Virtual;
-  }
-  const CallExpr *getVirtualCallExpr() const {
-    assert(isVirtual());
-    return VirtualInfo.CE;
   }
   GlobalDecl getVirtualMethodDecl() const {
     assert(isVirtual());

@@ -540,21 +540,6 @@ public:
     }
   };
 
-  /// Sanitizers enabled for this function.
-  SanitizerSet SanOpts;
-
-  /// True if CodeGen currently emits code implementing sanitizer checks.
-  bool IsSanitizerScope = false;
-
-  /// RAII object to set/unset CodeGenFunction::IsSanitizerScope.
-  class SanitizerScope {
-    CodeGenFunction *CGF;
-
-  public:
-    SanitizerScope(CodeGenFunction *CGF);
-    ~SanitizerScope();
-  };
-
   /// In C++, whether we are code generating a thunk.  This controls whether we
   /// should emit cleanups.
   bool CurFuncIsThunk = false;
@@ -592,22 +577,6 @@ public:
   // The CallExpr within the current statement that the musttail attribute
   // applies to.  nullptr if there is no 'musttail' on the current statement.
   const CallExpr *MustTailCall = nullptr;
-
-  /// Records the l-value that ScalarExprEmitter loads from when it emits a
-  /// specific expression. EmitArraySubscriptExpr sets this while emitting the
-  /// base of a 'counted_by' pointer subscript, so that the bounds check can
-  /// locate the count from the pointer field's address without re-emitting
-  /// (and so re-evaluating) the base. Capturing the l-value, instead of
-  /// emitting the load separately, keeps everything else the scalar load path
-  /// does (debug locations, 'align_value' assumptions, pseudo variables for
-  /// -fdebug-info-for-profiling, etc.).
-  struct LoadedLValueCapture {
-    /// The expression whose l-value is recorded.
-    const Expr *E;
-    /// The recorded l-value, set if \c E was loaded by ScalarExprEmitter.
-    std::optional<LValue> LV;
-  };
-  LoadedLValueCapture *CurLoadedLValueCapture = nullptr;
 
   /// Returns true if a function must make progress, which means the
   /// mustprogress attribute can be added.
@@ -1670,23 +1639,6 @@ private:
   /// information about the layout of the variable.
   llvm::DenseMap<const ValueDecl *, BlockByrefInfo> BlockByrefInfos;
 
-  /// Used by -fsanitize=nullability-return to determine whether the return
-  /// value can be checked.
-  llvm::Value *RetValNullabilityPrecondition = nullptr;
-
-  /// Check if -fsanitize=nullability-return instrumentation is required for
-  /// this function.
-  bool requiresReturnValueNullabilityCheck() const {
-    return RetValNullabilityPrecondition;
-  }
-
-  /// Used to store precise source locations for return statements by the
-  /// runtime return value checks.
-  Address ReturnLocation = Address::invalid();
-
-  /// Check if the return value of this function requires sanitization.
-  bool requiresReturnValueCheck() const;
-
   bool isInAllocaArgument(CGCXXABI &ABI, QualType Ty);
   bool hasInAllocaArg(const CXXMethodDecl *MD);
 
@@ -1907,10 +1859,6 @@ public:
   void GenerateCode(GlobalDecl GD, llvm::Function *Fn,
                     const CGFunctionInfo &FnInfo);
 
-  /// Annotate the function with an attribute that disables TSan checking at
-  /// runtime.
-  void markAsIgnoreThreadCheckingAtRuntime(llvm::Function *Fn);
-
   /// Emit code for the start of a function.
   /// \param Loc       The location to be associated with the function.
   /// \param StartLoc  The location of the function body.
@@ -1942,7 +1890,6 @@ public:
   void EmitLambdaVLACapture(const VariableArrayType *VAT, LValue LV) {
     EmitStoreThroughLValue(RValue::get(VLASizeMap[VAT->getSizeExpr()]), LV);
   }
-  void EmitAsanPrologueOrEpilogue(bool Prologue);
 
   /// Emit the unified return block, trying to avoid its emission when
   /// possible.
@@ -2010,7 +1957,6 @@ public:
   enum class VTableAuthMode {
     Authenticate,
     MustTrap,
-    UnsafeUbsanStrip // Should only be used for Vptr UBSan check
   };
   /// GetVTablePtr - Return the Value of the vtable pointer member pointed
   /// to by This.
@@ -2019,41 +1965,14 @@ public:
                const CXXRecordDecl *VTableClass,
                VTableAuthMode AuthMode = VTableAuthMode::Authenticate);
 
-  enum CFITypeCheckKind {
-    CFITCK_VCall,
-    CFITCK_NVCall,
-    CFITCK_DerivedCast,
-    CFITCK_UnrelatedCast,
-    CFITCK_ICall,
-    CFITCK_NVMFCall,
-    CFITCK_VMFCall,
-  };
-
-  /// Derived is the presumed address of an object of type T after a
-  /// cast. If T is a polymorphic class type, emit a check that the virtual
-  /// table for Derived belongs to a class derived from T.
-  void EmitVTablePtrCheckForCast(QualType T, Address Derived, bool MayBeNull,
-                                 CFITypeCheckKind TCK, SourceLocation Loc);
-
-  /// EmitVTablePtrCheckForCall - Virtual method MD is being called via VTable.
-  /// If vptr CFI is enabled, emit a check that VTable is valid.
-  void EmitVTablePtrCheckForCall(const CXXRecordDecl *RD, llvm::Value *VTable,
-                                 CFITypeCheckKind TCK, SourceLocation Loc);
-
-  /// EmitVTablePtrCheck - Emit a check that VTable is a valid virtual table for
-  /// RD using llvm.type.test.
-  void EmitVTablePtrCheck(const CXXRecordDecl *RD, llvm::Value *VTable,
-                          CFITypeCheckKind TCK, SourceLocation Loc);
-
   /// If whole-program virtual table optimization is enabled, emit an assumption
-  /// that VTable is a member of RD's type identifier. Or, if vptr CFI is
-  /// enabled, emit a check that VTable is a member of RD's type identifier.
+  /// that VTable is a member of RD's type identifier.
   void EmitTypeMetadataCodeForVCall(const CXXRecordDecl *RD,
-                                    llvm::Value *VTable, SourceLocation Loc);
+                                    llvm::Value *VTable);
 
   /// Returns whether we should perform a type checked load when loading a
-  /// virtual function for virtual calls to members of RD. This is generally
-  /// true when both vcall CFI and whole-program-vtables are enabled.
+  /// virtual function for virtual calls to members of RD (virtual function
+  /// elimination).
   bool ShouldEmitVTableTypeCheckedLoad(const CXXRecordDecl *RD);
 
   /// Emit a type checked load from the given vtable.
@@ -2072,14 +1991,6 @@ public:
   /// instrumented with __cyg_profile_func_* calls
   bool ShouldInstrumentFunction();
 
-  /// ShouldSkipSanitizerInstrumentation - Return true if the current function
-  /// should not be instrumented with sanitizers.
-  bool ShouldSkipSanitizerInstrumentation();
-
-  /// Return a type hash constant for a function instrumented by
-  /// -fsanitize=function.
-  llvm::ConstantInt *getUBSanFunctionTypeHash(QualType T) const;
-
   /// EmitFunctionProlog - Emit the target specific LLVM code to load the
   /// arguments for the given function. This is also responsible for naming the
   /// LLVM function arguments.
@@ -2093,9 +2004,6 @@ public:
   void EmitFunctionEpilog(const CGFunctionInfo &FI, bool EmitRetDbgLoc,
                           SourceLocation EndLoc,
                           uint64_t RetKeyInstructionsSourceAtom);
-
-  /// Emit a test that checks if the return value \p RV is nonnull.
-  void EmitReturnValueCheck(llvm::Value *RV);
 
   /// EmitStartEHSpec - Emit the start of the exception spec.
   void EmitStartEHSpec(const Decl *D);
@@ -2444,20 +2352,10 @@ public:
   /// expression and compare the result against zero, returning an Int1Ty value.
   llvm::Value *EvaluateExprAsBool(const Expr *E);
 
-  /// Retrieve the implicit cast expression of the rhs in a binary operator
-  /// expression by passing pointers to Value and QualType
-  /// This is used for implicit bitfield conversion checks, which
-  /// must compare with the value before potential truncation.
-  llvm::Value *EmitWithOriginalRHSBitfieldAssignment(const BinaryOperator *E,
-                                                     llvm::Value **Previous,
-                                                     QualType *SrcType);
-
-  /// Emit a check that an [implicit] conversion of a bitfield. It is not UB,
-  /// so we use the value after conversion.
-  void EmitBitfieldConversionCheck(llvm::Value *Src, QualType SrcType,
-                                   llvm::Value *Dst, QualType DstType,
-                                   const CGBitFieldInfo &Info,
-                                   SourceLocation Loc);
+  /// Emit the rhs of an assignment to a bit-field: an implicit integral or
+  /// lvalue-to-rvalue cast is emitted as its operand followed by the
+  /// conversion.
+  llvm::Value *EmitWithOriginalRHSBitfieldAssignment(const BinaryOperator *E);
 
   /// EmitIgnoredExpr - Emit an expression in a context which ignores the
   /// result.
@@ -2669,7 +2567,7 @@ public:
   Address GetAddressOfBaseClass(Address Value, const CXXRecordDecl *Derived,
                                 CastExpr::path_const_iterator PathBegin,
                                 CastExpr::path_const_iterator PathEnd,
-                                bool NullCheckValue, SourceLocation Loc);
+                                bool NullCheckValue);
 
   Address GetAddressOfDerivedClass(Address Value, const CXXRecordDecl *Derived,
                                    CastExpr::path_const_iterator PathBegin,
@@ -2720,7 +2618,7 @@ public:
                               bool ForVirtualBase, bool Delegating,
                               Address This, CallArgList &Args,
                               AggValueSlot::Overlap_t Overlap,
-                              SourceLocation Loc, bool NewPointerIsChecked,
+                              SourceLocation Loc,
                               llvm::CallBase **CallOrInvoke = nullptr);
 
   /// Emit assumption load for all bases. Requires to be called only on
@@ -2736,13 +2634,11 @@ public:
   void EmitCXXAggrConstructorCall(const CXXConstructorDecl *D,
                                   const ArrayType *ArrayTy, Address ArrayPtr,
                                   const CXXConstructExpr *E,
-                                  bool NewPointerIsChecked,
                                   bool ZeroInitialization = false);
 
   void EmitCXXAggrConstructorCall(const CXXConstructorDecl *D,
                                   llvm::Value *NumElements, Address ArrayPtr,
                                   const CXXConstructExpr *E,
-                                  bool NewPointerIsChecked,
                                   bool ZeroInitialization = false);
 
   static Destroyer destroyCXXObject;
@@ -2782,109 +2678,11 @@ public:
   llvm::Value *EmitDynamicCast(Address V, const CXXDynamicCastExpr *DCE);
   Address EmitCXXUuidofExpr(const CXXUuidofExpr *E);
 
-  /// Situations in which we might emit a check for the suitability of a
-  /// pointer or glvalue. Needs to be kept in sync with ubsan_handlers.cpp in
-  /// compiler-rt.
-  enum TypeCheckKind {
-    /// Checking the operand of a load. Must be suitably sized and aligned.
-    TCK_Load,
-    /// Checking the destination of a store. Must be suitably sized and aligned.
-    TCK_Store,
-    /// Checking the bound value in a reference binding. Must be suitably sized
-    /// and aligned, but is not required to refer to an object (until the
-    /// reference is used), per core issue 453.
-    TCK_ReferenceBinding,
-    /// Checking the object expression in a non-static data member access. Must
-    /// be an object within its lifetime.
-    TCK_MemberAccess,
-    /// Checking the 'this' pointer for a call to a non-static member function.
-    /// Must be an object within its lifetime.
-    TCK_MemberCall,
-    /// Checking the 'this' pointer for a constructor call.
-    TCK_ConstructorCall,
-    /// Checking the operand of a static_cast to a derived pointer type. Must be
-    /// null or an object within its lifetime.
-    TCK_DowncastPointer,
-    /// Checking the operand of a static_cast to a derived reference type. Must
-    /// be an object within its lifetime.
-    TCK_DowncastReference,
-    /// Checking the operand of a cast to a base object. Must be suitably sized
-    /// and aligned.
-    TCK_Upcast,
-    /// Checking the operand of a cast to a virtual base object. Must be an
-    /// object within its lifetime.
-    TCK_UpcastToVirtualBase,
-    /// Checking the value assigned to a _Nonnull pointer. Must not be null.
-    TCK_NonnullAssign,
-    /// Checking the operand of a dynamic_cast or a typeid expression.  Must be
-    /// null or an object within its lifetime.
-    TCK_DynamicOperation
-  };
-
-  /// Determine whether the pointer type check \p TCK permits null pointers.
-  static bool isNullPointerAllowed(TypeCheckKind TCK);
-
-  /// Determine whether the pointer type check \p TCK requires a vptr check.
-  static bool isVptrCheckRequired(TypeCheckKind TCK, QualType Ty);
-
-  /// Whether any type-checking sanitizers are enabled. If \c false,
-  /// calls to EmitTypeCheck can be skipped.
-  bool sanitizePerformTypeCheck() const;
-
-  void EmitTypeCheck(TypeCheckKind TCK, SourceLocation Loc, LValue LV,
-                     QualType Type, SanitizerSet SkippedChecks = SanitizerSet(),
-                     llvm::Value *ArraySize = nullptr) {
-    if (!sanitizePerformTypeCheck())
-      return;
-    EmitTypeCheck(TCK, Loc, LV.emitRawPointer(*this), Type, LV.getAlignment(),
-                  SkippedChecks, ArraySize);
-  }
-
-  void EmitTypeCheck(TypeCheckKind TCK, SourceLocation Loc, Address Addr,
-                     QualType Type, CharUnits Alignment = CharUnits::Zero(),
-                     SanitizerSet SkippedChecks = SanitizerSet(),
-                     llvm::Value *ArraySize = nullptr) {
-    if (!sanitizePerformTypeCheck())
-      return;
-    EmitTypeCheck(TCK, Loc, Addr.emitRawPointer(*this), Type, Alignment,
-                  SkippedChecks, ArraySize);
-  }
-
-  /// Emit a check that \p V is the address of storage of the
-  /// appropriate size and alignment for an object of type \p Type
-  /// (or if ArraySize is provided, for an array of that bound).
-  void EmitTypeCheck(TypeCheckKind TCK, SourceLocation Loc, llvm::Value *V,
-                     QualType Type, CharUnits Alignment = CharUnits::Zero(),
-                     SanitizerSet SkippedChecks = SanitizerSet(),
-                     llvm::Value *ArraySize = nullptr);
-
-  /// Emit a check that \p Base points into an array object, which
-  /// we can access at index \p Index. \p Accessed should be \c false if we
-  /// this expression is used as an lvalue, for instance in "&Arr[Idx]".
-  void EmitBoundsCheck(const Expr *ArrayExpr, const Expr *ArrayExprBase,
-                       llvm::Value *Index, QualType IndexType, bool Accessed);
-  void EmitBoundsCheckImpl(const Expr *ArrayExpr, QualType ArrayBaseType,
-                           llvm::Value *IndexVal, QualType IndexType,
-                           llvm::Value *BoundsVal, QualType BoundsType,
-                           bool Accessed);
-
-  /// Returns debug info, with additional annotation if
-  /// CGM.getCodeGenOpts().SanitizeAnnotateDebugInfo[Ordinal] is enabled for
-  /// any of the ordinals.
-  llvm::DILocation *
-  SanitizerAnnotateDebugInfo(ArrayRef<SanitizerKind::SanitizerOrdinal> Ordinals,
-                             SanitizerHandler Handler);
-
   /// Build metadata used by the AllocToken instrumentation.
   llvm::MDNode *buildAllocToken(QualType AllocType);
-  /// Emit and set additional metadata used by the AllocToken instrumentation.
-  void EmitAllocToken(llvm::CallBase *CB, QualType AllocType);
   /// Build additional metadata used by the AllocToken instrumentation,
   /// inferring the type from an allocation call expression.
   llvm::MDNode *buildAllocToken(const CallExpr *E);
-  /// Emit and set additional metadata used by the AllocToken instrumentation,
-  /// inferring the type from an allocation call expression.
-  void EmitAllocToken(llvm::CallBase *CB, const CallExpr *E);
 
   llvm::Value *GetCountedByFieldExprGEP(const Expr *Base, const FieldDecl *FD,
                                         const FieldDecl *CountDecl);
@@ -2892,13 +2690,6 @@ public:
   /// Build an expression accessing the "counted_by" field.
   llvm::Value *EmitLoadOfCountedByField(const Expr *Base, const FieldDecl *FD,
                                         const FieldDecl *CountDecl);
-
-  // Emit bounds checking for flexible array and pointer members with the
-  // counted_by attribute.
-  void EmitCountedByBoundsChecking(const Expr *ArrayExpr, QualType ArrayType,
-                                   Address ArrayInst, QualType IndexType,
-                                   llvm::Value *IndexVal, bool Accessed,
-                                   bool FlexibleArray);
 
   llvm::Value *EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
                                        bool isInc, bool isPre);
@@ -3078,22 +2869,7 @@ public:
   PeepholeProtection protectFromPeepholes(RValue rvalue);
   void unprotectFromPeepholes(PeepholeProtection protection);
 
-  void emitAlignmentAssumptionCheck(llvm::Value *Ptr, QualType Ty,
-                                    SourceLocation Loc,
-                                    SourceLocation AssumptionLoc,
-                                    llvm::Value *Alignment,
-                                    llvm::Value *OffsetValue,
-                                    llvm::Value *TheCheck,
-                                    llvm::Instruction *Assumption);
-
-  void emitAlignmentAssumption(llvm::Value *PtrValue, QualType Ty,
-                               SourceLocation Loc, SourceLocation AssumptionLoc,
-                               llvm::Value *Alignment,
-                               llvm::Value *OffsetValue = nullptr);
-
-  void emitAlignmentAssumption(llvm::Value *PtrValue, const Expr *E,
-                               SourceLocation AssumptionLoc,
-                               llvm::Value *Alignment,
+  void emitAlignmentAssumption(llvm::Value *PtrValue, llvm::Value *Alignment,
                                llvm::Value *OffsetValue = nullptr);
 
   //===--------------------------------------------------------------------===//
@@ -3225,9 +3001,6 @@ public:
   //                         LValue Expression Emission
   //===--------------------------------------------------------------------===//
 
-  /// Create a check that a scalar RValue is non-null.
-  llvm::Value *EmitNonNullRValueCheck(RValue RV, QualType T);
-
   /// GetUndefRValue - Get an appropriate 'undef' rvalue for the given type.
   RValue GetUndefRValue(QualType Ty);
 
@@ -3263,11 +3036,6 @@ private:
   LValue EmitLValueHelper(const Expr *E, KnownNonNull_t IsKnownNonNull);
 
 public:
-  /// Same as EmitLValue but additionally we generate checking code to
-  /// guard against undefined behavior.  This is only suitable when we know
-  /// that the address will be used to access the object.
-  LValue EmitCheckedLValue(const Expr *E, TypeCheckKind TCK);
-
   RValue convertTempToRValue(Address addr, QualType type, SourceLocation Loc);
 
   void EmitAtomicInit(Expr *E, LValue lvalue);
@@ -3319,13 +3087,6 @@ public:
   /// EmitFromMemory - Change a scalar value from its memory
   /// representation to its value representation.
   llvm::Value *EmitFromMemory(llvm::Value *Value, QualType Ty);
-
-  /// Check if the scalar \p Value is within the valid range for the given
-  /// type \p Ty.
-  ///
-  /// Returns true if a check is needed (even if the range is unknown).
-  bool EmitScalarRangeCheck(llvm::Value *Value, QualType Ty,
-                            SourceLocation Loc);
 
   /// EmitLoadOfScalar - Load a scalar value from an address, taking
   /// care to appropriately convert from the memory representation to
@@ -3420,8 +3181,7 @@ public:
   LValue EmitStringLiteralLValue(const StringLiteral *E);
   LValue EmitPredefinedLValue(const PredefinedExpr *E);
   LValue EmitUnaryOpLValue(const UnaryOperator *E);
-  LValue EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
-                                bool Accessed = false);
+  LValue EmitArraySubscriptExpr(const ArraySubscriptExpr *E);
   llvm::Value *EmitMatrixIndexExpr(const Expr *E);
   LValue EmitMatrixSubscriptExpr(const MatrixSubscriptExpr *E);
   LValue EmitExtVectorElementExpr(const ExtVectorElementExpr *E);
@@ -4085,10 +3845,6 @@ public:
                             Stmt::Likelihood LH = Stmt::LH_None,
                             const VarDecl *ConditionalDecl = nullptr);
 
-  /// Given an assignment `*LHS = RHS`, emit a test that checks if \p RHS is
-  /// nonnull, if \p LHS is marked _Nonnull.
-  void EmitNullabilityCheck(LValue LHS, llvm::Value *RHS, SourceLocation Loc);
-
   /// An enumeration which makes it easier to specify whether or not an
   /// operation is a subtraction.
   enum { NotSubtraction = false, IsSubtraction = true };
@@ -4099,75 +3855,24 @@ public:
                                      Expr *indexOperand, llvm::Value *index,
                                      bool isSubtraction);
 
-  /// Same as IRBuilder::CreateInBoundsGEP, but additionally emits a check to
-  /// detect undefined behavior when the pointer overflow sanitizer is enabled.
+  /// IRBuilder::CreateInBoundsGEP, also marking the GEP nuw when no index is
+  /// signed and it is not a subtraction.
   /// \p SignedIndices indicates whether any of the GEP indices are signed.
   /// \p IsSubtraction indicates whether the expression used to form the GEP
   /// is a subtraction.
-  llvm::Value *EmitCheckedInBoundsGEP(llvm::Type *ElemTy, llvm::Value *Ptr,
-                                      ArrayRef<llvm::Value *> IdxList,
-                                      bool SignedIndices, bool IsSubtraction,
-                                      SourceLocation Loc,
-                                      const Twine &Name = "");
+  llvm::Value *EmitInBoundsGEP(llvm::Type *ElemTy, llvm::Value *Ptr,
+                               ArrayRef<llvm::Value *> IdxList,
+                               bool SignedIndices, bool IsSubtraction,
+                               const Twine &Name = "");
 
-  Address EmitCheckedInBoundsGEP(Address Addr, ArrayRef<llvm::Value *> IdxList,
-                                 llvm::Type *elementType, bool SignedIndices,
-                                 bool IsSubtraction, SourceLocation Loc,
-                                 CharUnits Align, const Twine &Name = "");
-
-  /// Specifies which type of sanitizer check to apply when handling a
-  /// particular builtin.
-  enum BuiltinCheckKind {
-    BCK_CTZPassedZero,
-    BCK_CLZPassedZero,
-    BCK_AssumePassedFalse,
-  };
-
-  /// Emits an argument for a call to a builtin. If the builtin sanitizer is
-  /// enabled, a runtime check specified by \p Kind is also emitted.
-  llvm::Value *EmitCheckedArgForBuiltin(const Expr *E, BuiltinCheckKind Kind);
-
-  /// Emits an argument for a call to a `__builtin_assume`. If the builtin
-  /// sanitizer is enabled, a runtime check is also emitted.
-  llvm::Value *EmitCheckedArgForAssume(const Expr *E);
-
-  /// Emit a description of a type in a format suitable for passing to
-  /// a runtime sanitizer handler.
-  llvm::Constant *EmitCheckTypeDescriptor(QualType T);
-
-  /// Convert a value into a format suitable for passing to a runtime
-  /// sanitizer handler.
-  llvm::Value *EmitCheckValue(llvm::Value *V);
-
-  /// Emit a description of a source location in a format suitable for
-  /// passing to a runtime sanitizer handler.
-  llvm::Constant *EmitCheckSourceLocation(SourceLocation Loc);
-
-  /// Create a basic block that will either trap or call a handler function in
-  /// the UBSan runtime with the provided arguments, and create a conditional
-  /// branch to it.
-  void
-  EmitCheck(ArrayRef<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-                Checked,
-            SanitizerHandler Check, ArrayRef<llvm::Constant *> StaticArgs,
-            ArrayRef<llvm::Value *> DynamicArgs,
-            const TrapReason *TR = nullptr);
-
-  /// Emit a slow path cross-DSO CFI check which calls __cfi_slowpath
-  /// if Cond if false.
-  void EmitCfiSlowPathCheck(SanitizerKind::SanitizerOrdinal Ordinal,
-                            llvm::Value *Cond, llvm::ConstantInt *TypeId,
-                            llvm::Value *Ptr,
-                            ArrayRef<llvm::Constant *> StaticArgs);
-
-  /// Emit a reached-unreachable diagnostic if \p Loc is valid and runtime
-  /// checking is enabled. Otherwise, just emit an unreachable instruction.
-  void EmitUnreachable(SourceLocation Loc);
+  Address EmitInBoundsGEP(Address Addr, ArrayRef<llvm::Value *> IdxList,
+                          llvm::Type *elementType, bool SignedIndices,
+                          bool IsSubtraction, CharUnits Align,
+                          const Twine &Name = "");
 
   /// Create a basic block that will call the trap intrinsic, and emit a
-  /// conditional branch to it, for the -ftrapv checks.
-  void EmitTrapCheck(llvm::Value *Checked, SanitizerHandler CheckHandlerID,
-                     bool NoMerge = false, const TrapReason *TR = nullptr);
+  /// conditional branch to it, for the -ftrapv and __ob_trap checks.
+  void EmitTrapCheck(llvm::Value *Checked, SanitizerHandler CheckHandlerID);
 
   /// Emit a call to trap or debugtrap. If 'EnsureInsertPoint' is false, the
   /// IR builder need not have a valid insert point after this returns.
@@ -4176,21 +3881,6 @@ public:
 
   /// Emit a call to '\@llvm.trap()' and clear the current insert point.
   void EmitTrapCallAndMakeUnreachable();
-
-  /// Emit a stub for the cross-DSO CFI check function.
-  void EmitCfiCheckStub();
-
-  /// Emit a cross-DSO CFI failure handling function.
-  void EmitCfiCheckFail();
-
-  /// Create a check for a function parameter that may potentially be
-  /// declared as non-null.
-  void EmitNonNullArgCheck(RValue RV, QualType ArgType, SourceLocation ArgLoc,
-                           AbstractCallee AC, unsigned ParmNum);
-
-  void EmitNonNullArgCheck(Address Addr, QualType ArgType,
-                           SourceLocation ArgLoc, AbstractCallee AC,
-                           unsigned ParmNum);
 
   /// EmitWriteback - Emit callbacks for function.
 
@@ -4211,8 +3901,7 @@ public:
                                      unsigned NumElementsDst,
                                      const llvm::Twine &Name = "");
 
-  void maybeAttachRangeForLoad(llvm::LoadInst *Load, QualType Ty,
-                               SourceLocation Loc);
+  void maybeAttachRangeForLoad(llvm::LoadInst *Load, QualType Ty);
 
 private:
   // Marks |Call| convergent if |IsConvergent| and its callee does not already
@@ -4326,11 +4015,6 @@ public:
   EmitPointerWithAlignment(const Expr *Addr, LValueBaseInfo *BaseInfo = nullptr,
                            TBAAAccessInfo *TBAAInfo = nullptr,
                            KnownNonNull_t IsKnownNonNull = NotKnownNonNull);
-
-  /// If \p E references a parameter with pass_object_size info or a constant
-  /// array size modifier, emit the object size divided by the size of \p EltTy.
-  /// Otherwise return null.
-  llvm::Value *LoadPassedObjectSize(const Expr *E, QualType EltTy);
 
   struct FMVResolverOption {
     llvm::Function *Function;

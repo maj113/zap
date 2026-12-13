@@ -16,15 +16,12 @@
 #include "CGVTables.h"
 #include "CodeGenTypeCache.h"
 #include "CodeGenTypes.h"
-#include "SanitizerMetadata.h"
-#include "TrapReasonBuilder.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
 #include "clang/AST/GlobalDecl.h"
 #include "clang/AST/Mangle.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/NoSanitizeList.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/StackExhaustionHandler.h"
 #include "clang/Basic/TargetInfo.h"
@@ -415,9 +412,6 @@ private:
   llvm::DenseMap<QualType, llvm::Constant *> AtomicSetterHelperFnMap;
   llvm::DenseMap<QualType, llvm::Constant *> AtomicGetterHelperFnMap;
 
-  /// Map used to get unique type descriptor constants for sanitizers.
-  llvm::DenseMap<QualType, llvm::Constant *> TypeDescriptorMap;
-
   /// Map used to track internal linkage functions declared within
   /// extern "C" regions.
   typedef llvm::MapVector<IdentifierInfo *,
@@ -542,15 +536,12 @@ private:
   /// void @llvm.fake.use(...)
   llvm::Function *FakeUseFn = nullptr;
 
-  std::unique_ptr<SanitizerMetadata> SanitizerMD;
-
   /// Mapping from canonical types to their metadata identifiers. We need to
   /// maintain this mapping because identifiers may be formed from distinct
   /// MDNodes.
   typedef llvm::DenseMap<QualType, llvm::Metadata *> MetadataTypeMap;
   MetadataTypeMap MetadataIdMap;
   MetadataTypeMap VirtualMetadataIdMap;
-  MetadataTypeMap GeneralizedMetadataIdMap;
   MetadataTypeMap CallGraphMetadataIdMap;
 
   // Helps squashing blocks of TopLevelStmtDecl into a single llvm::Function
@@ -642,13 +633,6 @@ public:
   void setAtomicGetterHelperFnMap(QualType Ty,
                             llvm::Constant *Fn) {
     AtomicGetterHelperFnMap[Ty] = Fn;
-  }
-
-  llvm::Constant *getTypeDescriptorFromMap(QualType Ty) {
-    return TypeDescriptorMap[Ty];
-  }
-  void setTypeDescriptorInMap(QualType Ty, llvm::Constant *C) {
-    TypeDescriptorMap[Ty] = C;
   }
 
   CGDebugInfo *getModuleDebugInfo() { return DebugInfo.get(); }
@@ -827,7 +811,7 @@ public:
 
   llvm::Function *CreateGlobalInitOrCleanUpFunction(
       llvm::FunctionType *ty, const Twine &name, const CGFunctionInfo &FI,
-      SourceLocation Loc = SourceLocation(), bool TLS = false,
+      bool TLS = false,
       llvm::GlobalVariable::LinkageTypes Linkage =
           llvm::GlobalVariable::InternalLinkage);
 
@@ -1317,13 +1301,6 @@ public:
   /// annotations are emitted during finalization of the LLVM code.
   void AddGlobalAnnotations(const ValueDecl *D, llvm::GlobalValue *GV);
 
-  bool isInNoSanitizeList(SanitizerMask Kind, llvm::Function *Fn,
-                          SourceLocation Loc) const;
-
-  bool isInNoSanitizeList(SanitizerMask Kind, llvm::GlobalVariable *GV,
-                          SourceLocation Loc, QualType Ty,
-                          StringRef Category = StringRef()) const;
-
   /// \returns true if \p Fn at \p Loc should be excluded from profile
   /// instrumentation by the SCL passed by \p -fprofile-list.
   ProfileList::ExclusionType
@@ -1334,10 +1311,6 @@ public:
   ProfileList::ExclusionType
   isFunctionBlockedFromProfileInstr(llvm::Function *Fn,
                                     SourceLocation Loc) const;
-
-  SanitizerMetadata *getSanitizerMetadata() {
-    return SanitizerMD.get();
-  }
 
   void addDeferredVTable(const CXXRecordDecl *RD) {
     DeferredVTables.push_back(RD);
@@ -1414,12 +1387,6 @@ public:
 
   llvm::Type *getVTableComponentType() const;
 
-  /// Generate a cross-DSO type identifier for MD.
-  llvm::ConstantInt *CreateCrossDsoCfiTypeId(llvm::Metadata *MD);
-
-  /// Create a metadata identifier for the given function type.
-  llvm::Metadata *CreateMetadataIdentifierForFnType(QualType T);
-
   /// Create a metadata identifier for the given type. This may either be an
   /// MDString (for external identifiers) or a distinct unnamed MDNode (for
   /// internal identifiers).
@@ -1445,15 +1412,6 @@ public:
   /// calls via a member function pointer.
   llvm::Metadata *CreateMetadataIdentifierForVirtualMemPtrType(QualType T);
 
-  /// Create a metadata identifier for the generalization of the given type.
-  /// This may either be an MDString (for external identifiers) or a distinct
-  /// unnamed MDNode (for internal identifiers).
-  llvm::Metadata *CreateMetadataIdentifierGeneralized(QualType T);
-
-  /// Create and attach type metadata to the given function.
-  void createFunctionTypeMetadataForIcall(const FunctionDecl *FD,
-                                          llvm::Function *F);
-
   /// Create and attach callgraph metadata if the function is a potential
   /// indirect call target to support call graph section.
   void createIndirectFunctionTypeMD(const FunctionDecl *FD, llvm::Function *F);
@@ -1465,9 +1423,6 @@ public:
   /// be trivially discarded if it is unused.
   bool MayDropFunctionReturn(const ASTContext &Context,
                              QualType ReturnType) const;
-
-  /// Returns whether this module needs the "all-vtables" type identifier.
-  bool NeedAllVtablesTypeId() const;
 
   /// Create and attach type metadata for the given vtable.
   void AddVTableTypeMetadata(llvm::GlobalVariable *VTable, CharUnits Offset,
@@ -1573,11 +1528,6 @@ public:
                           ? 32
                           : getTarget().getPointerAlign(AS);
     return PAlign;
-  }
-
-  /// Helper function to construct a TrapReasonBuilder
-  TrapReasonBuilder BuildTrapReason(unsigned DiagID, TrapReason &TR) {
-    return TrapReasonBuilder(&getDiags(), DiagID, TR);
   }
 
   llvm::Constant *performAddrSpaceCast(llvm::Constant *Src,

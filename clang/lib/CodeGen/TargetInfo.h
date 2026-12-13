@@ -237,14 +237,6 @@ public:
   /// argument slot for an 'sret' type.
   virtual bool doesReturnSlotInterfereWithArgs() const { return true; }
 
-  /// Return a constant used by UBSan as a signature to identify functions
-  /// possessing type information, or 0 if the platform is unsupported.
-  /// This magic number is invalid instruction encoding in many targets.
-  virtual llvm::Constant *
-  getUBSanFunctionSignature(CodeGen::CodeGenModule &CGM) const {
-    return llvm::ConstantInt::get(CGM.Int32Ty, 0xc105cafe);
-  }
-
   /// Determine whether a call to an unprototyped functions under
   /// the given calling convention should use the variadic
   /// convention or the non-variadic convention.

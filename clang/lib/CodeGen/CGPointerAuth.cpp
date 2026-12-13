@@ -247,7 +247,7 @@ CodeGenFunction::EmitOrigPointerRValue(const Expr *E) {
       }
 
       // Otherwise, load and use the pointer
-      LValue LV = EmitCheckedLValue(E, CodeGenFunction::TCK_Load);
+      LValue LV = EmitLValue(E);
       return emitLoadOfOrigPointerRValue(*this, LV, E->getExprLoc());
     }
   }
@@ -544,11 +544,6 @@ llvm::Constant *CodeGenModule::getMemberFunctionPointer(llvm::Constant *Pointer,
     return getConstantSignedPointer(
         Pointer, PointerAuth.getKey(), nullptr,
         cast_or_null<llvm::ConstantInt>(PointerAuth.getDiscriminator()));
-
-  if (const auto *MFT = dyn_cast<MemberPointerType>(FT.getTypePtr())) {
-    if (MFT->hasPointeeToCFIUncheckedCalleeFunctionType())
-      Pointer = llvm::NoCFIValue::get(cast<llvm::GlobalValue>(Pointer));
-  }
 
   return Pointer;
 }
