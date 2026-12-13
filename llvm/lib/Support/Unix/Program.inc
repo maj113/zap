@@ -23,7 +23,9 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/StringSaver.h"
 #include "llvm/Support/raw_ostream.h"
 #include <fcntl.h>
@@ -67,9 +69,10 @@ ErrorOr<std::string> sys::findProgramByName(StringRef Name,
     return std::string(Name);
 
   SmallVector<StringRef, 16> EnvironmentPaths;
+  std::optional<std::string> PathEnv;
   if (Paths.empty())
-    if (const char *PathEnv = std::getenv("PATH")) {
-      SplitString(PathEnv, EnvironmentPaths, ":");
+    if ((PathEnv = Process::GetEnv("PATH"))) {
+      SplitString(*PathEnv, EnvironmentPaths, ":");
       Paths = EnvironmentPaths;
     }
 
@@ -87,8 +90,14 @@ ErrorOr<std::string> sys::findProgramByName(StringRef Name,
 }
 
 static bool RedirectIO(std::optional<StringRef> Path, int FD, std::string *ErrMsg) {
-  if (!Path) // Noop
+  if (!Path) {
+    // Inside a job, the job's output and error streams; otherwise a no-op.
+    JobContext *Job = currentJob();
+    int JobFD = !Job ? -1 : FD == 1 ? Job->OutFD : FD == 2 ? Job->ErrFD : -1;
+    if (JobFD != -1 && dup2(JobFD, FD) == -1)
+      return MakeErrMsg(ErrMsg, "Cannot dup2");
     return false;
+  }
   std::string File;
   if (Path->empty())
     // Redirect empty paths to /dev/null
@@ -180,12 +189,18 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
     EnvVector = toNullTerminatedCStringArray(*Env, Saver);
     Envp = EnvVector.data();
   }
+  // Inside a job, the child gets the job's environment, directory and streams
+  // (in the fork path, which can change the directory).
+  JobContext *Job = currentJob();
+  if (Job && Job->Env && !Envp)
+    Envp = const_cast<const char **>(Job->Env);
+  const char *JobCwd = Job && !Job->Cwd.empty() ? Job->Cwd.c_str() : nullptr;
 
   // If this OS has posix_spawn and there is no memory limit being implied, use
   // posix_spawn.  It is more efficient than fork/exec.
 #ifdef HAVE_POSIX_SPAWN
   // Cannot use posix_spawn if you would like to detach the process
-  if (MemoryLimit == 0 && !DetachProcess) {
+  if (MemoryLimit == 0 && !DetachProcess && !Job) {
     posix_spawn_file_actions_t FileActionsStore;
     posix_spawn_file_actions_t *FileActions = nullptr;
 
@@ -265,6 +280,13 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
 
   // Child process: Execute the program.
   case 0: {
+    if (Job) {
+      if (JobCwd && chdir(JobCwd) == -1)
+        _exit(127);
+      if (Redirects.empty() && (RedirectIO(std::nullopt, 1, ErrMsg) ||
+                                RedirectIO(std::nullopt, 2, ErrMsg)))
+        _exit(127);
+    }
     // Redirect file descriptors...
     if (!Redirects.empty()) {
       // Redirect stdin

@@ -109,6 +109,8 @@ void Process::PreventCoreFiles() {
 /// Returns the environment variable \arg Name's value as a string encoded in
 /// UTF-8. \arg Name is assumed to be in UTF-8 encoding.
 std::optional<std::string> Process::GetEnv(StringRef Name) {
+  if (JobContext *Job = currentJob(); Job && Job->Env)
+    return getJobEnv(Job->Env, Name);
   // Convert the argument to UTF-16 to pass it to _wgetenv().
   SmallVector<wchar_t, 128> NameUTF16;
   if (windows::UTF8ToUTF16(Name, NameUTF16))

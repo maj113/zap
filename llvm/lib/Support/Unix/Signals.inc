@@ -777,7 +777,7 @@ void llvm::sys::PrintStackTraceOnErrorSignal(StringRef Argv0,
 
 #if defined(__APPLE__) && ENABLE_CRASH_OVERRIDES
   // Environment variable to disable any kind of crash dialog.
-  if (DisableCrashReporting || getenv("LLVM_DISABLE_CRASH_REPORT")) {
+  if (DisableCrashReporting || Process::GetEnv("LLVM_DISABLE_CRASH_REPORT")) {
     mach_port_t self = mach_task_self();
 
     exception_mask_t mask = EXC_MASK_CRASH;

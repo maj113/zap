@@ -85,13 +85,6 @@ public:
 
   ~ThreadPoolExecutor() { stop(); }
 
-  struct Creator {
-    static void *call() { return new ThreadPoolExecutor(strategy); }
-  };
-  struct Deleter {
-    static void call(void *Ptr) { ((ThreadPoolExecutor *)Ptr)->stop(); }
-  };
-
   struct WorkItem {
     std::function<void()> F;
     std::reference_wrapper<parallel::detail::Latch> L;
@@ -197,24 +190,75 @@ private:
 };
 } // namespace
 
+namespace {
+/// The default executor follows parallel::strategy. A worker process runs many
+/// jobs (Support/Job.h), and a job may ask for another thread count than the
+/// job before it: the executor is then rebuilt, before the job's first parallel
+/// work (a job sets its strategy before it starts any).
+class DefaultExecutor {
+public:
+  ThreadPoolExecutor *get() {
+    ThreadPoolExecutor *E = Exec.load(std::memory_order_acquire);
+    if (E && sameStrategy())
+      return E;
+    std::lock_guard<std::mutex> Lock(Mutex);
+    E = Exec.load(std::memory_order_relaxed);
+    if (E && sameStrategy())
+      return E;
+    assert(threadIndex == UINT_MAX &&
+           "the thread strategy changed inside parallel work");
+    delete E; // Stops and joins its threads.
+    Built = strategy;
+    E = new ThreadPoolExecutor(strategy);
+    Exec.store(E, std::memory_order_release);
+    return E;
+  }
+
+  void stop() {
+    if (ThreadPoolExecutor *E = Exec.load())
+      E->stop();
+  }
+
+  ~DefaultExecutor() { delete Exec.load(); }
+
+  struct Creator {
+    static void *call() { return new DefaultExecutor; }
+  };
+  struct Deleter {
+    static void call(void *Ptr) { ((DefaultExecutor *)Ptr)->stop(); }
+  };
+
+private:
+  bool sameStrategy() const {
+    return Built.ThreadsRequested == strategy.ThreadsRequested &&
+           Built.UseHyperThreads == strategy.UseHyperThreads &&
+           Built.Limit == strategy.Limit;
+  }
+
+  std::mutex Mutex;
+  std::atomic<ThreadPoolExecutor *> Exec{nullptr};
+  ThreadPoolStrategy Built; // The strategy Exec was built with.
+};
+} // namespace
+
 static ThreadPoolExecutor *getDefaultExecutor() {
 #ifdef _WIN32
   // The ManagedStatic enables the ThreadPoolExecutor to be stopped via
   // llvm_shutdown() on Windows. This is important to avoid various race
   // conditions at process exit that can cause crashes or deadlocks.
 
-  static ManagedStatic<ThreadPoolExecutor, ThreadPoolExecutor::Creator,
-                       ThreadPoolExecutor::Deleter>
+  static ManagedStatic<DefaultExecutor, DefaultExecutor::Creator,
+                       DefaultExecutor::Deleter>
       ManagedExec;
-  static std::unique_ptr<ThreadPoolExecutor> Exec(&(*ManagedExec));
-  return Exec.get();
+  static std::unique_ptr<DefaultExecutor> Exec(&(*ManagedExec));
+  return Exec->get();
 #else
   // ManagedStatic is not desired on other platforms. When `Exec` is destroyed
   // by llvm_shutdown(), worker threads will clean up and invoke TLS
   // destructors. This can lead to race conditions if other threads attempt to
   // access TLS objects that have already been destroyed.
-  static ThreadPoolExecutor Exec(strategy);
-  return &Exec;
+  static DefaultExecutor Exec;
+  return Exec.get();
 #endif
 }
 

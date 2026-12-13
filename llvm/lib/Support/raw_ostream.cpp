@@ -21,6 +21,7 @@
 #include "llvm/Support/FormatBytes.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/IOSandbox.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/NativeFormatting.h"
 #include "llvm/Support/Process.h"
@@ -554,6 +555,20 @@ static int getFD(StringRef Filename, std::error_code &EC,
   // the owner of stdout and may set the "binary" flag globally based on Flags.
   if (Filename == "-") {
     EC = std::error_code();
+    // Inside a job (Support/Job.h), the job's standard output, through a
+    // descriptor of the stream's own (in the mode Flags ask for).
+    if (sys::JobContext *Job = sys::currentJob(); Job && Job->OutFD != -1) {
+#ifdef _WIN32
+      int FD = ::_dup(Job->OutFD);
+      if (FD >= 0)
+        ::_setmode(FD, (Flags & sys::fs::OF_Text) ? _O_TEXT : _O_BINARY);
+#else
+      int FD = ::dup(Job->OutFD);
+#endif
+      if (FD < 0)
+        EC = std::error_code(errno, std::generic_category());
+      return FD;
+    }
     // Change stdout's text/binary mode based on the Flags.
     sys::ChangeStdoutMode(Flags);
     return STDOUT_FILENO;
@@ -883,7 +898,10 @@ void raw_fd_ostream::anchor() {}
 //  outs(), errs(), nulls()
 //===----------------------------------------------------------------------===//
 
+// Inside a job (Support/Job.h), the job's streams.
 raw_fd_ostream &llvm::outs() {
+  if (sys::JobContext *Job = sys::currentJob(); Job && Job->Out)
+    return *Job->Out;
   // Set buffer settings to model stdout behavior.
   std::error_code EC;
   static raw_fd_ostream S("-", EC, sys::fs::OF_None);
@@ -892,6 +910,8 @@ raw_fd_ostream &llvm::outs() {
 }
 
 raw_fd_ostream &llvm::errs() {
+  if (sys::JobContext *Job = sys::currentJob(); Job && Job->Err)
+    return *Job->Err;
   // Set standard error to be unbuffered.
   static raw_fd_ostream S(STDERR_FILENO, false, true);
   return S;
