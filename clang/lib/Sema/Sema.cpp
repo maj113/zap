@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "SemaAPINotesInternal.h"
 #include "UsedDeclVisitor.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ASTDiagnostic.h"
@@ -247,7 +246,7 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
     : SemaBase(*this), CollectStats(false), TUKind(TUKind),
       CurFPFeatures(pp.getLangOpts()), LangOpts(pp.getLangOpts()), PP(pp),
       Context(ctxt), Consumer(consumer), Diags(PP.getDiagnostics()),
-      SourceMgr(PP.getSourceManager()), APINotes(SourceMgr, LangOpts),
+      SourceMgr(PP.getSourceManager()),
       AnalysisWarnings(*this), ThreadSafetyDeclCache(nullptr),
       LateTemplateParser(nullptr), OpaqueParser(nullptr), CurContext(nullptr),
       ExternalSource(nullptr), StackHandler(Diags), CurScope(nullptr),
@@ -343,9 +342,7 @@ void Sema::Initialize() {
     return;
 
   // Initialize predefined 128-bit integer types, if needed.
-  if (Context.getTargetInfo().hasInt128Type() ||
-      (Context.getAuxTargetInfo() &&
-       Context.getAuxTargetInfo()->hasInt128Type())) {
+  if (Context.getTargetInfo().hasInt128Type()) {
     // If either of the 128-bit integer types are unavailable to name lookup,
     // define them now.
     DeclarationName Int128 = &Context.Idents.get("__int128_t");
@@ -397,9 +394,7 @@ void Sema::Initialize() {
     addImplicitTypedef("size_t", Context.getSizeType());
   }
 
-  if (Context.getTargetInfo().hasAArch64ACLETypes() ||
-      (Context.getAuxTargetInfo() &&
-       Context.getAuxTargetInfo()->hasAArch64ACLETypes())) {
+  if (Context.getTargetInfo().hasAArch64ACLETypes()) {
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   addImplicitTypedef(#Name, Context.SingletonId);
 #define NEON_VECTOR_TYPE(Name, BaseType, ElBits, NumEls, VectorKind)           \
@@ -414,9 +409,7 @@ void Sema::Initialize() {
 #include "clang/Basic/RISCVVTypes.def"
   }
 
-  if (Context.getTargetInfo().hasAMDGPUTypes() ||
-      (Context.getAuxTargetInfo() &&
-       (Context.getAuxTargetInfo()->hasAMDGPUTypes()))) {
+  if (Context.getTargetInfo().hasAMDGPUTypes()) {
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   addImplicitTypedef(Name, Context.SingletonId);
 #include "clang/Basic/AMDGPUTypes.def"
@@ -1130,7 +1123,6 @@ void Sema::ActOnEndOfTranslationUnit() {
   DiagnoseUnterminatedPragmaAlignPack();
   DiagnoseUnterminatedPragmaAttribute();
   DiagnosePrecisionLossInComplexDivision();
-  DiagnoseUnusedAPINotesSelectors();
 
   // All delayed member exception specs should be checked or we end up accepting
   // incompatible declarations.

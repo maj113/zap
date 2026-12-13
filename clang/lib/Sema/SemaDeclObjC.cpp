@@ -1070,7 +1070,6 @@ ObjCInterfaceDecl *SemaObjC::ActOnStartClassInterface(
 
   SemaRef.ProcessDeclAttributeList(SemaRef.TUScope, IDecl, AttrList);
   SemaRef.AddPragmaAttributes(SemaRef.TUScope, IDecl);
-  SemaRef.ProcessAPINotes(IDecl);
 
   // Merge attributes from previous declarations.
   if (PrevIDecl)
@@ -1273,7 +1272,6 @@ ObjCProtocolDecl *SemaObjC::ActOnStartProtocolInterface(
 
   SemaRef.ProcessDeclAttributeList(SemaRef.TUScope, PDecl, AttrList);
   SemaRef.AddPragmaAttributes(SemaRef.TUScope, PDecl);
-  SemaRef.ProcessAPINotes(PDecl);
 
   // Merge attributes from previous declarations.
   if (PrevDecl)
@@ -4832,7 +4830,6 @@ Decl *SemaObjC::ActOnMethodDeclaration(
   for (unsigned I = 0; I < Sel.getNumArgs(); ++I) {
     ParmVarDecl *Param = ArgInfo[I];
     Param->setDeclContext(ObjCMethod);
-    SemaRef.ProcessAPINotes(Param);
     Params.push_back(Param);
   }
 
@@ -4855,7 +4852,6 @@ Decl *SemaObjC::ActOnMethodDeclaration(
 
   SemaRef.ProcessDeclAttributeList(SemaRef.TUScope, ObjCMethod, AttrList);
   SemaRef.AddPragmaAttributes(SemaRef.TUScope, ObjCMethod);
-  SemaRef.ProcessAPINotes(ObjCMethod);
 
   // Add the method now.
   const ObjCMethodDecl *PrevMethod = nullptr;

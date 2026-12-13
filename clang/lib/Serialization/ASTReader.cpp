@@ -85,7 +85,6 @@
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "clang/Serialization/ModuleManager.h"
 #include "clang/Serialization/PCHContainerOperations.h"
 #include "clang/Serialization/SerializationDiagnostic.h"
@@ -257,12 +256,6 @@ bool ChainedASTReaderListener::visitInputFile(StringRef Filename,
     Continue |= Second->visitInputFile(Filename, isSystem, isOverridden,
                                        isExplicitModule);
   return Continue;
-}
-
-void ChainedASTReaderListener::readModuleFileExtension(
-       const ModuleFileExtensionMetadata &Metadata) {
-  First->readModuleFileExtension(Metadata);
-  Second->readModuleFileExtension(Metadata);
 }
 
 //===----------------------------------------------------------------------===//
@@ -5111,14 +5104,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
       return Failure;
     }
 
-    // Read the extension blocks.
-    while (!SkipCursorToBlock(F.Stream, EXTENSION_BLOCK_ID)) {
-      if (llvm::Error Err = ReadExtensionBlock(F)) {
-        Error(std::move(Err));
-        return Failure;
-      }
-    }
-
     // Once read, set the ModuleFile bit base offset and update the size in
     // bits of all files we've seen.
     F.GlobalBitOffset = TotalModulesSizeInBits;
@@ -5604,83 +5589,6 @@ ASTReader::ASTReadResult ASTReader::readUnhashedControlBlockImpl(
   }
 }
 
-/// Parse a record and blob containing module file extension metadata.
-static bool parseModuleFileExtensionMetadata(
-              const SmallVectorImpl<uint64_t> &Record,
-              StringRef Blob,
-              ModuleFileExtensionMetadata &Metadata) {
-  if (Record.size() < 4) return true;
-
-  Metadata.MajorVersion = Record[0];
-  Metadata.MinorVersion = Record[1];
-
-  unsigned BlockNameLen = Record[2];
-  unsigned UserInfoLen = Record[3];
-
-  if (BlockNameLen + UserInfoLen > Blob.size()) return true;
-
-  Metadata.BlockName = std::string(Blob.data(), Blob.data() + BlockNameLen);
-  Metadata.UserInfo = std::string(Blob.data() + BlockNameLen,
-                                  Blob.data() + BlockNameLen + UserInfoLen);
-  return false;
-}
-
-llvm::Error ASTReader::ReadExtensionBlock(ModuleFile &F) {
-  BitstreamCursor &Stream = F.Stream;
-
-  RecordData Record;
-  while (true) {
-    Expected<llvm::BitstreamEntry> MaybeEntry = Stream.advance();
-    if (!MaybeEntry)
-      return MaybeEntry.takeError();
-    llvm::BitstreamEntry Entry = MaybeEntry.get();
-
-    switch (Entry.Kind) {
-    case llvm::BitstreamEntry::SubBlock:
-      if (llvm::Error Err = Stream.SkipBlock())
-        return Err;
-      continue;
-    case llvm::BitstreamEntry::EndBlock:
-      return llvm::Error::success();
-    case llvm::BitstreamEntry::Error:
-      return llvm::createStringError(std::errc::illegal_byte_sequence,
-                                     "malformed block record in AST file");
-    case llvm::BitstreamEntry::Record:
-      break;
-    }
-
-    Record.clear();
-    StringRef Blob;
-    Expected<unsigned> MaybeRecCode =
-        Stream.readRecord(Entry.ID, Record, &Blob);
-    if (!MaybeRecCode)
-      return MaybeRecCode.takeError();
-    switch (MaybeRecCode.get()) {
-    case EXTENSION_METADATA: {
-      ModuleFileExtensionMetadata Metadata;
-      if (parseModuleFileExtensionMetadata(Record, Blob, Metadata))
-        return llvm::createStringError(
-            std::errc::illegal_byte_sequence,
-            "malformed EXTENSION_METADATA in AST file");
-
-      // Find a module file extension with this block name.
-      auto Known = ModuleFileExtensions.find(Metadata.BlockName);
-      if (Known == ModuleFileExtensions.end()) break;
-
-      // Form a reader.
-      if (auto Reader = Known->second->createExtensionReader(Metadata, *this,
-                                                             F, Stream)) {
-        F.ExtensionReaders.push_back(std::move(Reader));
-      }
-
-      break;
-    }
-    }
-  }
-
-  llvm_unreachable("ReadExtensionBlock should return from while loop");
-}
-
 void ASTReader::InitializeContext() {
   assert(ContextObj && "no context to initialize");
   ASTContext &Context = *ContextObj;
@@ -6003,9 +5911,8 @@ namespace {
 
 bool ASTReader::readASTFileControlBlock(
     StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
-    const PCHContainerReader &PCHContainerRdr, bool FindModuleFileExtensions,
-    ASTReaderListener &Listener, bool ValidateDiagnosticOptions,
-    unsigned ClientLoadCapabilities) {
+    const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
+    bool ValidateDiagnosticOptions, unsigned ClientLoadCapabilities) {
   // Open the AST file.
   off_t Size;
   time_t ModTime;
@@ -6267,62 +6174,6 @@ bool ASTReader::readASTFileControlBlock(
     }
   }
 
-  // Look for module file extension blocks, if requested.
-  if (FindModuleFileExtensions) {
-    BitstreamCursor SavedStream = Stream;
-    while (!SkipCursorToBlock(Stream, EXTENSION_BLOCK_ID)) {
-      bool DoneWithExtensionBlock = false;
-      while (!DoneWithExtensionBlock) {
-        Expected<llvm::BitstreamEntry> MaybeEntry = Stream.advance();
-        if (!MaybeEntry) {
-          // FIXME this drops the error.
-          return true;
-        }
-        llvm::BitstreamEntry Entry = MaybeEntry.get();
-
-        switch (Entry.Kind) {
-        case llvm::BitstreamEntry::SubBlock:
-          if (llvm::Error Err = Stream.SkipBlock()) {
-            // FIXME this drops the error on the floor.
-            consumeError(std::move(Err));
-            return true;
-          }
-          continue;
-
-        case llvm::BitstreamEntry::EndBlock:
-          DoneWithExtensionBlock = true;
-          continue;
-
-        case llvm::BitstreamEntry::Error:
-          return true;
-
-        case llvm::BitstreamEntry::Record:
-          break;
-        }
-
-       Record.clear();
-       StringRef Blob;
-       Expected<unsigned> MaybeRecCode =
-           Stream.readRecord(Entry.ID, Record, &Blob);
-       if (!MaybeRecCode) {
-         // FIXME this drops the error.
-         return true;
-       }
-       switch (MaybeRecCode.get()) {
-       case EXTENSION_METADATA: {
-         ModuleFileExtensionMetadata Metadata;
-         if (parseModuleFileExtensionMetadata(Record, Blob, Metadata))
-           return true;
-
-         Listener.readModuleFileExtension(Metadata);
-         break;
-       }
-       }
-      }
-    }
-    Stream = std::move(SavedStream);
-  }
-
   // Scan for the UNHASHED_CONTROL_BLOCK_ID block.
   if (readUnhashedControlBlockImpl(
           nullptr, Bytes, Filename, ClientLoadCapabilities,
@@ -6343,7 +6194,7 @@ bool ASTReader::isAcceptableASTFile(
                                SpecificModuleCachePath, FileMgr,
                                RequireStrictOptionMatches);
   return !readASTFileControlBlock(Filename, FileMgr, ModCache, PCHContainerRdr,
-                                  /*FindModuleFileExtensions=*/false, validator,
+                                  validator,
                                   /*ValidateDiagnosticOptions=*/true);
 }
 
@@ -11357,9 +11208,7 @@ void ASTReader::pushExternalDeclIntoScope(NamedDecl *D, DeclarationName Name) {
 ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
                      ASTContext *Context,
                      const PCHContainerReader &PCHContainerRdr,
-                     const CodeGenOptions &CodeGenOpts,
-                     ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
-                     StringRef isysroot,
+                     const CodeGenOptions &CodeGenOpts, StringRef isysroot,
                      DisableValidationForModuleKind DisableValidationKind,
                      bool AllowASTWithCompilerErrors,
                      bool AllowConfigurationMismatch, bool ValidateSystemInputs,
@@ -11385,18 +11234,6 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
   SourceMgr.setExternalSLocEntrySource(this);
 
   PathBuf.reserve(256);
-
-  for (const auto &Ext : Extensions) {
-    auto BlockName = Ext->getExtensionMetadata().BlockName;
-    auto Known = ModuleFileExtensions.find(BlockName);
-    if (Known != ModuleFileExtensions.end()) {
-      Diags.Report(diag::warn_duplicate_module_file_extension)
-        << BlockName;
-      continue;
-    }
-
-    ModuleFileExtensions.insert({BlockName, Ext});
-  }
 }
 
 ASTReader::~ASTReader() {

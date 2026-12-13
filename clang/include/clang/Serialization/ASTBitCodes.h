@@ -427,10 +427,7 @@ enum UnhashedControlBlockRecordTypes {
 /// Record code for extension blocks.
 enum ExtensionBlockRecordTypes {
   /// Metadata describing this particular extension.
-  EXTENSION_METADATA = 1,
-
-  /// The first record ID allocated to the extensions themselves.
-  FIRST_EXTENSION_RECORD_ID = 4
+  EXTENSION_METADATA = 1
 };
 
 /// Record types that occur within the input-files block

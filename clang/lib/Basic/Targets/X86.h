@@ -781,8 +781,7 @@ public:
   unsigned getMinGlobalAlign(uint64_t TypeSize,
                              bool HasNonWeakDef) const override;
 
-  void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
-              const TargetInfo *Aux) override;
+  void adjust(DiagnosticsEngine &Diags, LangOptions &Opts) override;
 
 private:
   // Whether to apply the MSVC size-based global-alignment scheme. Disabled by

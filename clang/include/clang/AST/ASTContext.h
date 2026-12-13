@@ -814,7 +814,6 @@ private:
   mutable bool AnyFunctionEffects = false;
 
   const TargetInfo *Target = nullptr;
-  const TargetInfo *AuxTarget = nullptr;
   clang::PrintingPolicy PrintingPolicy;
   mutable std::unique_ptr<interp::Context> InterpContext;
   std::unique_ptr<ParentMapContext> ParentMapCtx;
@@ -929,7 +928,6 @@ public:
   }
 
   const TargetInfo &getTargetInfo() const { return *Target; }
-  const TargetInfo *getAuxTargetInfo() const { return AuxTarget; }
 
   const QualType GetHigherPrecisionFPType(QualType ElementType) const {
     const auto *CurrentBT = cast<BuiltinType>(ElementType);
@@ -3660,8 +3658,7 @@ public:
   /// It is normally invoked after ASTContext construction.
   ///
   /// \param Target The target
-  void InitBuiltinTypes(const TargetInfo &Target,
-                        const TargetInfo *AuxTarget = nullptr);
+  void InitBuiltinTypes(const TargetInfo &Target);
 
 private:
   void InitBuiltinType(CanQualType &R, BuiltinType::Kind K);

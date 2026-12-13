@@ -35,7 +35,6 @@
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Options/Options.h"
 #include "clang/Serialization/ASTBitCodes.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/CachedHashString.h"
@@ -121,7 +120,6 @@ CompilerInvocationBase::CompilerInvocationBase()
       DiagnosticOpts(std::make_shared<DiagnosticOptions>()),
       HSOpts(std::make_shared<HeaderSearchOptions>()),
       PPOpts(std::make_shared<PreprocessorOptions>()),
-      APINotesOpts(std::make_shared<APINotesOptions>()),
       CodeGenOpts(std::make_shared<CodeGenOptions>()),
       FSOpts(std::make_shared<FileSystemOptions>()),
       FrontendOpts(std::make_shared<FrontendOptions>()),
@@ -136,7 +134,6 @@ CompilerInvocationBase::deep_copy_assign(const CompilerInvocationBase &X) {
     DiagnosticOpts = make_shared_copy(X.getDiagnosticOpts());
     HSOpts = make_shared_copy(X.getHeaderSearchOpts());
     PPOpts = make_shared_copy(X.getPreprocessorOpts());
-    APINotesOpts = make_shared_copy(X.getAPINotesOpts());
     CodeGenOpts = make_shared_copy(X.getCodeGenOpts());
     FSOpts = make_shared_copy(X.getFileSystemOpts());
     FrontendOpts = make_shared_copy(X.getFrontendOpts());
@@ -154,7 +151,6 @@ CompilerInvocationBase::shallow_copy_assign(const CompilerInvocationBase &X) {
     DiagnosticOpts = X.DiagnosticOpts;
     HSOpts = X.HSOpts;
     PPOpts = X.PPOpts;
-    APINotesOpts = X.APINotesOpts;
     CodeGenOpts = X.CodeGenOpts;
     FSOpts = X.FSOpts;
     FrontendOpts = X.FrontendOpts;
@@ -200,10 +196,6 @@ HeaderSearchOptions &CowCompilerInvocation::getMutHeaderSearchOpts() {
 
 PreprocessorOptions &CowCompilerInvocation::getMutPreprocessorOpts() {
   return ensureOwned(PPOpts);
-}
-
-APINotesOptions &CowCompilerInvocation::getMutAPINotesOpts() {
-  return ensureOwned(APINotesOpts);
 }
 
 CodeGenOptions &CowCompilerInvocation::getMutCodeGenOpts() {
@@ -2065,8 +2057,6 @@ static const auto &getFrontendActionTable() {
       {frontend::PrintPreamble, OPT_print_preamble},
       {frontend::PrintPreprocessedInput, OPT_E},
       {frontend::RunPreprocessorOnly, OPT_Eonly},
-      {frontend::PrintDependencyDirectivesSourceMinimizerOutput,
-       OPT_print_dependency_directives_minimized_source},
   };
 
   return Table;
@@ -2145,13 +2135,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
 
   for (const auto &ModuleFile : Opts.ModuleFiles)
     GenerateArg(Consumer, OPT_fmodule_file, ModuleFile);
-
-  if (Opts.AuxTargetCPU)
-    GenerateArg(Consumer, OPT_aux_target_cpu, *Opts.AuxTargetCPU);
-
-  if (Opts.AuxTargetFeatures)
-    for (const auto &Feature : *Opts.AuxTargetFeatures)
-      GenerateArg(Consumer, OPT_aux_target_feature, Feature);
 
   {
     StringRef Preprocessed = Opts.DashX.isPreprocessed() ? "-cpp-output" : "";
@@ -2291,10 +2274,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
   if (Opts.ProgramAction != frontend::GenerateModule && Opts.IsSystemModule)
     Diags.Report(diag::err_drv_argument_only_allowed_with) << "-fsystem-module"
                                                            << "-emit-module";
-  if (Args.hasArg(OPT_aux_target_cpu))
-    Opts.AuxTargetCPU = std::string(Args.getLastArgValue(OPT_aux_target_cpu));
-  if (Args.hasArg(OPT_aux_target_feature))
-    Opts.AuxTargetFeatures = Args.getAllArgValues(OPT_aux_target_feature);
 
   InputKind DashX(Language::Unknown);
   if (const Arg *A = Args.getLastArg(OPT_x)) {
@@ -2647,27 +2626,6 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
     Opts.AddVFSOverlayFile(A->getValue());
 
   return Diags.getNumErrors() == NumErrorsBefore;
-}
-
-static void GenerateAPINotesArgs(const APINotesOptions &Opts,
-                                 ArgumentConsumer Consumer) {
-  if (!Opts.SwiftVersion.empty())
-    GenerateArg(Consumer, OPT_fapinotes_swift_version,
-                Opts.SwiftVersion.getAsString());
-
-  for (const auto &Path : Opts.ModuleSearchPaths)
-    GenerateArg(Consumer, OPT_iapinotes_modules, Path);
-}
-
-static void ParseAPINotesArgs(APINotesOptions &Opts, ArgList &Args,
-                              DiagnosticsEngine &diags) {
-  if (const Arg *A = Args.getLastArg(OPT_fapinotes_swift_version)) {
-    if (Opts.SwiftVersion.tryParse(A->getValue()))
-      diags.Report(diag::err_drv_invalid_value)
-          << A->getAsString(Args) << A->getValue();
-  }
-  for (const Arg *A : Args.filtered(OPT_iapinotes_modules))
-    Opts.ModuleSearchPaths.push_back(A->getValue());
 }
 
 static void GeneratePointerAuthArgs(const LangOptions &Opts,
@@ -3487,7 +3445,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::PrintPreamble:
   case frontend::PrintPreprocessedInput:
   case frontend::RunPreprocessorOnly:
-  case frontend::PrintDependencyDirectivesSourceMinimizerOutput:
     return true;
   }
   llvm_unreachable("invalid frontend action");
@@ -3803,7 +3760,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
     Res.getHeaderSearchOpts().ModulesSkipDiagnosticOptions = true;
     Res.getHeaderSearchOpts().ModulesSkipHeaderSearchPaths = true;
   }
-  ParseAPINotesArgs(Res.getAPINotesOpts(), Args, Diags);
 
   ParsePointerAuthArgs(LangOpts, Args, Diags);
 
@@ -3982,22 +3938,6 @@ std::string CompilerInvocation::computeContextHash() const {
   // Extend the signature with the user build path.
   HBuilder.add(hsOpts.ModuleUserBuildPath);
 
-  // Extend the signature with the module file extensions.
-  for (const auto &ext : getFrontendOpts().ModuleFileExtensions)
-    ext->hashExtension(HBuilder);
-
-  // Extend the signature with the Swift version for API notes.
-  const APINotesOptions &APINotesOpts = getAPINotesOpts();
-  if (!APINotesOpts.SwiftVersion.empty()) {
-    HBuilder.add(APINotesOpts.SwiftVersion.getMajor());
-    if (auto Minor = APINotesOpts.SwiftVersion.getMinor())
-      HBuilder.add(*Minor);
-    if (auto Subminor = APINotesOpts.SwiftVersion.getSubminor())
-      HBuilder.add(*Subminor);
-    if (auto Build = APINotesOpts.SwiftVersion.getBuild())
-      HBuilder.add(*Build);
-  }
-
   // Extend the signature with affecting codegen options.
   {
     using CK = CodeGenOptions::CompatibilityKind;
@@ -4135,7 +4075,6 @@ void CompilerInvocationBase::generateCC1CommandLine(
   GenerateFrontendArgs(getFrontendOpts(), Consumer, getLangOpts().IsHeaderFile);
   GenerateTargetArgs(getTargetOpts(), Consumer);
   GenerateHeaderSearchArgs(getHeaderSearchOpts(), Consumer);
-  GenerateAPINotesArgs(getAPINotesOpts(), Consumer);
   GeneratePointerAuthArgs(getLangOpts(), Consumer);
   GenerateLangArgs(getLangOpts(), Consumer, T, getFrontendOpts().DashX);
   GenerateCodeGenArgs(getCodeGenOpts(), Consumer, T,

@@ -16,7 +16,6 @@
 #include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Frontend/PCHContainerOperations.h"
 #include "clang/Frontend/Utils.h"
-#include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/ModuleLoader.h"
@@ -92,12 +91,6 @@ class CompilerInstance : public ModuleLoader {
   /// The target being compiled for.
   IntrusiveRefCntPtr<TargetInfo> Target;
 
-  /// Options for the auxiliary target.
-  std::unique_ptr<TargetOptions> AuxTargetOpts;
-
-  /// Auxiliary Target info.
-  IntrusiveRefCntPtr<TargetInfo> AuxTarget;
-
   /// The file manager.
   IntrusiveRefCntPtr<FileManager> FileMgr;
 
@@ -114,9 +107,6 @@ class CompilerInstance : public ModuleLoader {
   /// An inferred framework is built from printed module map text rather than by
   /// repeating the inference, so its \c Frameworks listing is only seen there.
   std::vector<std::string> InheritedDirectoryDependencies;
-
-  /// Functor for getting the dependency preprocessor directives of a file.
-  std::unique_ptr<DependencyDirectivesGetter> GetDependencyDirectives;
 
   /// The preprocessor.
   std::shared_ptr<Preprocessor> PP;
@@ -326,10 +316,6 @@ public:
     return Invocation->getHeaderSearchOpts();
   }
 
-  APINotesOptions &getAPINotesOpts() { return Invocation->getAPINotesOpts(); }
-  const APINotesOptions &getAPINotesOpts() const {
-    return Invocation->getAPINotesOpts();
-  }
 
   LangOptions &getLangOpts() { return Invocation->getLangOpts(); }
   const LangOptions &getLangOpts() const { return Invocation->getLangOpts(); }
@@ -415,16 +401,7 @@ public:
   /// Replace the current Target.
   void setTarget(TargetInfo *Value);
 
-  /// @}
-  /// @name AuxTarget Info
-  /// @{
-
-  TargetInfo *getAuxTarget() const { return AuxTarget.get(); }
-
-  /// Replace the current AuxTarget.
-  void setAuxTarget(TargetInfo *Value);
-
-  // Create Target and AuxTarget based on current options
+  // Create Target based on current options
   bool createTarget();
 
   /// @}
@@ -725,11 +702,6 @@ public:
   /// and replace any existing one with it.
   void createPreprocessor(TranslationUnitKind TUKind);
 
-  void setDependencyDirectivesGetter(
-      std::unique_ptr<DependencyDirectivesGetter> Getter) {
-    GetDependencyDirectives = std::move(Getter);
-  }
-
   /// Create the AST context.
   void createASTContext();
 
@@ -749,7 +721,6 @@ public:
       bool AllowPCHWithCompilerErrors, Preprocessor &PP, ModuleCache &ModCache,
       ASTContext &Context, const PCHContainerReader &PCHContainerRdr,
       const CodeGenOptions &CodeGenOpts,
-      ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
       ArrayRef<std::shared_ptr<DependencyCollector>> DependencyCollectors,
       void *DeserializationListener, bool OwnDeserializationListener,
       bool Preamble, bool UseGlobalModuleIndex);

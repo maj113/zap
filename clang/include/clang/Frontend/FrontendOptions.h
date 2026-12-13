@@ -13,7 +13,6 @@
 #include "clang/Basic/LangStandard.h"
 #include "clang/Frontend/CommandLineSourceLoc.h"
 #include "clang/Sema/CodeCompleteOptions.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MemoryBuffer.h"
@@ -106,10 +105,7 @@ enum ActionKind {
   PrintPreprocessedInput,
 
   /// Just lex, no output.
-  RunPreprocessorOnly,
-
-  /// Print the output of the dependency directives source minimizer.
-  PrintDependencyDirectivesSourceMinimizerOutput
+  RunPreprocessorOnly
 };
 
 } // namespace frontend
@@ -370,9 +366,6 @@ public:
   /// The frontend action to perform.
   frontend::ActionKind ProgramAction = frontend::ParseSyntaxOnly;
 
-  /// The list of module file extensions.
-  std::vector<std::shared_ptr<ModuleFileExtension>> ModuleFileExtensions;
-
   /// The list of module map files to load before processing the input.
   std::vector<std::string> ModuleMapFiles;
 
@@ -389,15 +382,6 @@ public:
   /// A list of arguments to forward to LLVM's option processing; this
   /// should only be used for debugging and experimental features.
   std::vector<std::string> LLVMArgs;
-
-  /// Auxiliary triple for CUDA/HIP compilation.
-  std::string AuxTriple;
-
-  /// Auxiliary target CPU for CUDA/HIP compilation.
-  std::optional<std::string> AuxTargetCPU;
-
-  /// Auxiliary target features for CUDA/HIP compilation.
-  std::optional<std::vector<std::string>> AuxTargetFeatures;
 
   /// Output Path for module output file.
   std::string ModuleOutputPath;

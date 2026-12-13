@@ -23,7 +23,6 @@ add_clang_library(clangSema
   SemaARM.cpp
   SemaAccess.cpp
   SemaAttr.cpp
-  SemaAPINotes.cpp
   SemaAvailability.cpp
   SemaBase.cpp
   SemaBoundsSafety.cpp
@@ -77,7 +76,6 @@ add_clang_library(clangSema
   target_parser_gen
 
   LINK_LIBS
-  clangAPINotes
   clangAST
   clangAnalysis
   clangAnalysisLifetimeSafety

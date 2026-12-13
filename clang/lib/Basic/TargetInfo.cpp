@@ -427,8 +427,7 @@ bool TargetInfo::isTypeSigned(IntType T) {
 /// Apply changes to the target information with respect to certain
 /// language options which change the target configuration and adjust
 /// the language based on the target options where applicable.
-void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
-                        const TargetInfo *Aux) {
+void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts) {
   if (Opts.NoBitFieldTypeAlign)
     UseBitFieldTypeAlignment = false;
 
@@ -977,12 +976,6 @@ void TargetInfo::CheckFixedPointBits() const {
   assert(getShortAccumIBits() >= getUnsignedShortAccumIBits());
   assert(getAccumIBits() >= getUnsignedAccumIBits());
   assert(getLongAccumIBits() >= getUnsignedLongAccumIBits());
-}
-
-void TargetInfo::copyAuxTarget(const TargetInfo *Aux) {
-  auto *Target = static_cast<TransferrableTargetInfo*>(this);
-  auto *Src = static_cast<const TransferrableTargetInfo*>(Aux);
-  *Target = *Src;
 }
 
 std::string

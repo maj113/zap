@@ -1087,54 +1087,6 @@ bool clang::scanSourceForDependencyDirectives(
   return Scanner(Input, Tokens, Diags, InputSourceLoc).scan(Directives);
 }
 
-void clang::printDependencyDirectivesAsSource(
-    StringRef Source,
-    ArrayRef<dependency_directives_scan::Directive> Directives,
-    llvm::raw_ostream &OS) {
-  // Add a space separator where it is convenient for testing purposes.
-  auto needsSpaceSeparator = [](const dependency_directives_scan::Token &Prev,
-                                const dependency_directives_scan::Token &Tok,
-                                DirectiveKind Kind, unsigned TokIdx) -> bool {
-    if (Prev.Kind == Tok.Kind)
-      return !Tok.isOneOf(tok::l_paren, tok::r_paren, tok::l_square,
-                          tok::r_square);
-    if (Prev.Kind == tok::raw_identifier &&
-        Tok.isOneOf(tok::hash, tok::numeric_constant, tok::string_literal,
-                    tok::char_constant, tok::header_name))
-      return true;
-    if (Prev.Kind == tok::r_paren &&
-        Tok.isOneOf(tok::raw_identifier, tok::hash, tok::string_literal,
-                    tok::char_constant, tok::unknown))
-      return true;
-    if (Prev.Kind == tok::comma &&
-        Tok.isOneOf(tok::l_paren, tok::string_literal, tok::less))
-      return true;
-    // For object-like macros that begin with an lparen, preserve a space
-    // between the name and the body to avoid it being converted to a
-    // function-like macro.
-    constexpr unsigned FirstBodyIdx = 3; // `#`, `define`, <NAME>, <BODY...>
-    return Kind == pp_define && TokIdx == FirstBodyIdx &&
-           Prev.is(tok::raw_identifier) && Tok.is(tok::l_paren) &&
-           Tok.Offset > Prev.getEnd();
-  };
-
-  for (const dependency_directives_scan::Directive &Directive : Directives) {
-    if (Directive.Kind == tokens_present_before_eof)
-      // The specific token we use is arbitrary, so we use ; for simplicity. The
-      // comment is only for readability.
-      OS << ";/*TokBeforeEOF*/";
-    const dependency_directives_scan::Token *PrevTok = nullptr;
-    unsigned TokIdx = 0;
-    for (const dependency_directives_scan::Token &Tok : Directive.Tokens) {
-      if (PrevTok && needsSpaceSeparator(*PrevTok, Tok, Directive.Kind, TokIdx))
-        OS << ' ';
-      PrevTok = &Tok;
-      ++TokIdx;
-      OS << Source.slice(Tok.Offset, Tok.getEnd());
-    }
-  }
-}
-
 static void skipUntilMaybeCXX20ModuleDirective(const char *&First,
                                                const char *const End) {
   assert(First <= End);

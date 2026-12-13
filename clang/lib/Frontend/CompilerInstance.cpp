@@ -109,7 +109,6 @@ void CompilerInstance::setVerboseOutputStream(std::unique_ptr<raw_ostream> Value
 }
 
 void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
-void CompilerInstance::setAuxTarget(TargetInfo *Value) { AuxTarget = Value; }
 
 bool CompilerInstance::createTarget() {
   // Create the target instance.
@@ -134,10 +133,7 @@ bool CompilerInstance::createTarget() {
   // Inform the target of the language options.
   // FIXME: We shouldn't need to do this, the target should be immutable once
   // created. This complexity should be lifted elsewhere.
-  getTarget().adjust(getDiagnostics(), getLangOpts(), getAuxTarget());
-
-  if (auto *Aux = getAuxTarget())
-    getTarget().setAuxTarget(Aux);
+  getTarget().adjust(getDiagnostics(), getLangOpts());
 
   return true;
 }
@@ -242,8 +238,7 @@ static void collectIncludePCH(CompilerInstance &CI,
     // but only to check whether this is a file containing an AST.
     if (!ASTReader::readASTFileControlBlock(
             Dir->path(), FileMgr, CI.getModuleCache(),
-            CI.getPCHContainerReader(),
-            /*FindModuleFileExtensions=*/false, Validator,
+            CI.getPCHContainerReader(), Validator,
             /*ValidateDiagnosticOptions=*/false))
       MDC->addFile(Dir->path());
   }
@@ -450,8 +445,8 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                                       getSourceManager(), *HeaderInfo, *this,
                                       /*IdentifierInfoLookup=*/nullptr,
                                       /*OwnsHeaderSearch=*/true, TUKind);
-  getTarget().adjust(getDiagnostics(), getLangOpts(), getAuxTarget());
-  PP->Initialize(getTarget(), getAuxTarget());
+  getTarget().adjust(getDiagnostics(), getLangOpts());
+  PP->Initialize(getTarget());
 
   if (PPOpts.DetailedRecord)
     PP->createPreprocessingRecord();
@@ -518,9 +513,6 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                            /*ShowDepth=*/false);
   }
 
-  if (GetDependencyDirectives)
-    PP->setDependencyDirectivesGetter(*GetDependencyDirectives);
-
   if (auto EC = TextEncoding::setConvertersFromOptions(PP->getTextEncoding(),
                                                        getLangOpts()))
     PP->getDiagnostics().Report(clang::diag::err_fe_text_encoding_config)
@@ -534,7 +526,7 @@ void CompilerInstance::createASTContext() {
   auto Context = llvm::makeIntrusiveRefCnt<ASTContext>(
       getLangOpts(), PP.getSourceManager(), PP.getIdentifierTable(),
       PP.getSelectorTable(), PP.getBuiltinInfo(), PP.TUKind);
-  Context->InitBuiltinTypes(getTarget(), getAuxTarget());
+  Context->InitBuiltinTypes(getTarget());
   setASTContext(std::move(Context));
 }
 
@@ -597,7 +589,7 @@ void CompilerInstance::createPCHExternalASTSource(
       Path, getHeaderSearchOpts().Sysroot, DisableValidation,
       AllowPCHWithCompilerErrors, getPreprocessor(), getModuleCache(),
       getASTContext(), getPCHContainerReader(), getCodeGenOpts(),
-      getFrontendOpts().ModuleFileExtensions, DependencyCollectors,
+      DependencyCollectors,
       DeserializationListener, OwnDeserializationListener, Preamble,
       getFrontendOpts().UseGlobalModuleIndex);
 }
@@ -608,7 +600,6 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
     bool AllowPCHWithCompilerErrors, Preprocessor &PP, ModuleCache &ModCache,
     ASTContext &Context, const PCHContainerReader &PCHContainerRdr,
     const CodeGenOptions &CodeGenOpts,
-    ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
     ArrayRef<std::shared_ptr<DependencyCollector>> DependencyCollectors,
     void *DeserializationListener, bool OwnDeserializationListener,
     bool Preamble, bool UseGlobalModuleIndex) {
@@ -616,7 +607,7 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
       PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
   auto Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
-      PP, ModCache, &Context, PCHContainerRdr, CodeGenOpts, Extensions,
+      PP, ModCache, &Context, PCHContainerRdr, CodeGenOpts,
       Sysroot.empty() ? "" : Sysroot.data(), DisableValidation,
       AllowPCHWithCompilerErrors, /*AllowConfigurationMismatch*/ false,
       HSOpts.ModulesValidateSystemHeaders,
@@ -721,21 +712,10 @@ void CompilerInstance::createSema(TranslationUnitKind TUKind,
   TheSema.reset(new Sema(getPreprocessor(), getASTContext(), getASTConsumer(),
                          TUKind, CompletionConsumer));
 
-  // Set up API notes.
-  TheSema->APINotes.setSwiftVersion(getAPINotesOpts().SwiftVersion);
-
   // Attach the external sema source if there is any.
   if (ExternalSemaSrc) {
     TheSema->addExternalSource(ExternalSemaSrc);
     ExternalSemaSrc->InitializeSema(*TheSema);
-  }
-
-  // If we're building a module and are supposed to load API notes,
-  // notify the API notes manager.
-  if (auto *currentModule = getPreprocessor().getCurrentModule()) {
-    (void)TheSema->APINotes.loadCurrentModuleAPINotes(
-        currentModule, getLangOpts().APINotesModules,
-        getAPINotesOpts().ModuleSearchPaths);
   }
 }
 
@@ -1140,10 +1120,6 @@ std::unique_ptr<CompilerInstance> CompilerInstance::cloneForModuleCompileImpl(
 
   // Pass along the GenModuleActionWrapper callback.
   Instance.setGenModuleActionWrapper(getGenModuleActionWrapper());
-
-  if (GetDependencyDirectives)
-    Instance.GetDependencyDirectives =
-        GetDependencyDirectives->cloneFor(Instance.getFileManager());
 
   if (ThreadSafeConfig) {
     Instance.setModuleDepCollector(ThreadSafeConfig->getModuleDepCollector());
@@ -1661,7 +1637,6 @@ void CompilerInstance::createASTReader() {
   TheASTReader = llvm::makeIntrusiveRefCnt<ASTReader>(
       getPreprocessor(), getModuleCache(), &getASTContext(),
       getPCHContainerReader(), getCodeGenOpts(),
-      getFrontendOpts().ModuleFileExtensions,
       Sysroot.empty() ? "" : Sysroot.c_str(),
       PPOpts.DisablePCHOrModuleValidation,
       /*AllowASTWithCompilerErrors=*/FEOpts.AllowPCMWithCompilerErrors,

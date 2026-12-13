@@ -1334,8 +1334,7 @@ public:
   /// Apply changes to the target information with respect to certain
   /// language options which change the target configuration and adjust
   /// the language based on the target options where applicable.
-  virtual void adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
-                      const TargetInfo *Aux);
+  virtual void adjust(DiagnosticsEngine &Diags, LangOptions &Opts);
 
   /// Initialize the map with the default set of target features for the
   /// CPU this should include all legal feature strings on the target.
@@ -1827,8 +1826,6 @@ public:
     return true;
   }
 
-  virtual void setAuxTarget(const TargetInfo *Aux) {}
-
   bool hasMicrosoftRecordLayout() const { return HasMicrosoftRecordLayout; }
 
   /// Whether target allows debuginfo types for decl only variables/functions.
@@ -1858,8 +1855,6 @@ public:
   }
 
 protected:
-  /// Copy type and layout related info.
-  void copyAuxTarget(const TargetInfo *Aux);
   virtual uint64_t getPointerWidthV(LangAS AddrSpace) const {
     return PointerWidth;
   }

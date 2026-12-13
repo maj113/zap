@@ -63,9 +63,7 @@ createASTReader(CompilerInstance &CI, StringRef pchFile,
   Preprocessor &PP = CI.getPreprocessor();
   auto Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
       PP, CI.getModuleCache(), &CI.getASTContext(), CI.getPCHContainerReader(),
-      CI.getCodeGenOpts(),
-      /*Extensions=*/ArrayRef<std::shared_ptr<ModuleFileExtension>>(),
-      /*isysroot=*/"", DisableValidationForModuleKind::PCH);
+      CI.getCodeGenOpts(), /*isysroot=*/"", DisableValidationForModuleKind::PCH);
   for (unsigned ti = 0; ti < bufNames.size(); ++ti) {
     off_t MemBufSize = MemBufs[ti]->getBufferSize();
     CI.getModuleCache().getInMemoryModuleCache().addBuiltPCM(
@@ -142,11 +140,9 @@ clang::createChainedIncludesSource(CompilerInstance &CI,
     Clang->createASTContext();
 
     auto Buffer = std::make_shared<PCHBuffer>();
-    ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions;
     auto consumer = std::make_unique<PCHGenerator>(
         Clang->getPreprocessor(), Clang->getModuleCache(), "-", /*isysroot=*/"",
-        Buffer, Clang->getCodeGenOpts(), Extensions,
-        /*AllowASTWithErrors=*/true);
+        Buffer, Clang->getCodeGenOpts(), /*AllowASTWithErrors=*/true);
     Clang->getASTContext().setASTMutationListener(
                                             consumer->GetASTMutationListener());
     Clang->setASTConsumer(std::move(consumer));

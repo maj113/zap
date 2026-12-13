@@ -72,7 +72,6 @@
 #include "clang/Serialization/InMemoryModuleCache.h"
 #include "clang/Serialization/ModuleCache.h"
 #include "clang/Serialization/ModuleFile.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "clang/Serialization/SerializationDiagnostic.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
 #include "llvm/ADT/APFloat.h"
@@ -5252,41 +5251,6 @@ void ASTWriter::WriteDeclsWithEffectsToVerify(Sema &SemaRef) {
   Stream.EmitRecord(DECLS_WITH_EFFECTS_TO_VERIFY, Record);
 }
 
-void ASTWriter::WriteModuleFileExtension(Sema &SemaRef,
-                                         ModuleFileExtensionWriter &Writer) {
-  // Enter the extension block.
-  Stream.EnterSubblock(EXTENSION_BLOCK_ID, 4);
-
-  // Emit the metadata record abbreviation.
-  auto Abv = std::make_shared<llvm::BitCodeAbbrev>();
-  Abv->Add(llvm::BitCodeAbbrevOp(EXTENSION_METADATA));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::VBR, 6));
-  Abv->Add(llvm::BitCodeAbbrevOp(llvm::BitCodeAbbrevOp::Blob));
-  unsigned Abbrev = Stream.EmitAbbrev(std::move(Abv));
-
-  // Emit the metadata record.
-  RecordData Record;
-  auto Metadata = Writer.getExtension()->getExtensionMetadata();
-  Record.push_back(EXTENSION_METADATA);
-  Record.push_back(Metadata.MajorVersion);
-  Record.push_back(Metadata.MinorVersion);
-  Record.push_back(Metadata.BlockName.size());
-  Record.push_back(Metadata.UserInfo.size());
-  SmallString<64> Buffer;
-  Buffer += Metadata.BlockName;
-  Buffer += Metadata.UserInfo;
-  Stream.EmitRecordWithBlob(Abbrev, Record, Buffer);
-
-  // Emit the contents of the extension block.
-  Writer.writeExtensionContents(SemaRef, Stream);
-
-  // Exit the extension block.
-  Stream.ExitBlock();
-}
-
 //===----------------------------------------------------------------------===//
 // General Serialization Routines
 //===----------------------------------------------------------------------===//
@@ -5455,18 +5419,12 @@ void ASTWriter::SetSelectorOffset(Selector Sel, uint32_t Offset) {
 ASTWriter::ASTWriter(llvm::BitstreamWriter &Stream,
                      SmallVectorImpl<char> &Buffer, ModuleCache &ModCache,
                      const CodeGenOptions &CodeGenOpts,
-                     ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
                      bool IncludeTimestamps, bool BuildingImplicitModule,
                      bool GeneratingReducedBMI)
     : Stream(Stream), Buffer(Buffer), ModCache(ModCache),
       CodeGenOpts(CodeGenOpts), IncludeTimestamps(IncludeTimestamps),
       BuildingImplicitModule(BuildingImplicitModule),
-      GeneratingReducedBMI(GeneratingReducedBMI) {
-  for (const auto &Ext : Extensions) {
-    if (auto Writer = Ext->createExtensionWriter(*this))
-      ModuleFileExtensionWriters.push_back(std::move(Writer));
-  }
-}
+      GeneratingReducedBMI(GeneratingReducedBMI) {}
 
 ASTWriter::~ASTWriter() = default;
 
@@ -6279,11 +6237,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   Stream.ExitBlock();
   Stream.FlushToWord();
   ASTBlockRange.second = Stream.GetCurrentBitNo() >> 3;
-
-  // Write the module file extension blocks.
-  if (SemaPtr)
-    for (const auto &ExtWriter : ModuleFileExtensionWriters)
-      WriteModuleFileExtension(*SemaPtr, *ExtWriter);
 
   return backpatchSignature();
 }

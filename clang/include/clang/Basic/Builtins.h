@@ -224,25 +224,18 @@ struct InfosShard {
 
 /// Holds information about both target-independent and
 /// target-specific builtins, allowing easy queries by clients.
-///
-/// Builtins from an optional auxiliary target are stored in
-/// AuxTSRecords. Their IDs are shifted up by TSRecords.size() and need to
-/// be translated back with getAuxBuiltinID() before use.
 class Context {
   llvm::SmallVector<InfosShard> BuiltinShards;
 
   llvm::SmallVector<InfosShard> TargetShards;
-  llvm::SmallVector<InfosShard> AuxTargetShards;
 
   unsigned NumTargetBuiltins = 0;
-  unsigned NumAuxTargetBuiltins = 0;
 
 public:
   Context();
 
   /// Perform target-specific initialization
-  /// \param AuxTarget Target info to incorporate builtins from. May be nullptr.
-  void InitializeTarget(const TargetInfo &Target, const TargetInfo *AuxTarget);
+  void InitializeTarget(const TargetInfo &Target);
 
   /// Mark the identifiers for all the builtins with their
   /// appropriate builtin ID # and mark any non-portable builtin identifiers as
@@ -432,16 +425,6 @@ public:
   const char *getRequiredFeatures(unsigned ID) const;
 
   unsigned getRequiredVectorWidth(unsigned ID) const;
-
-  /// Return true if the builtin ID belongs exclusively to the AuxTarget,
-  /// and false if it belongs to both primary and aux target, or neither.
-  bool isAuxBuiltinID(unsigned ID) const {
-    return ID >= (Builtin::FirstTSBuiltin + NumTargetBuiltins);
-  }
-
-  /// Return real builtin ID (i.e. ID it would have during compilation
-  /// for AuxTarget).
-  unsigned getAuxBuiltinID(unsigned ID) const { return ID - NumTargetBuiltins; }
 
   /// Returns true if this is a libc/libm function without the '__builtin_'
   /// prefix.

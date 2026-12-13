@@ -191,18 +191,13 @@ Preprocessor::~Preprocessor() {
     delete &HeaderInfo;
 }
 
-void Preprocessor::Initialize(const TargetInfo &Target,
-                              const TargetInfo *AuxTarget) {
+void Preprocessor::Initialize(const TargetInfo &Target) {
   assert((!this->Target || this->Target == &Target) &&
          "Invalid override of target information");
   this->Target = &Target;
 
-  assert((!this->AuxTarget || this->AuxTarget == AuxTarget) &&
-         "Invalid override of aux target information.");
-  this->AuxTarget = AuxTarget;
-
   // Initialize information about built-ins.
-  BuiltinInfo->InitializeTarget(Target, AuxTarget);
+  BuiltinInfo->InitializeTarget(Target);
   HeaderInfo.setTarget(Target);
 
   // Populate the identifier table with info about keywords for the current language.
@@ -417,9 +412,7 @@ void Preprocessor::recomputeCurLexerKind() {
   if (InCachingLexMode())
     CurLexerCallback = CLK_CachingLexer;
   else if (CurLexer)
-    CurLexerCallback = CurLexer->isDependencyDirectivesLexer()
-                           ? CLK_DependencyDirectivesLexer
-                           : CLK_Lexer;
+    CurLexerCallback = CLK_Lexer;
   else if (CurTokenLexer)
     CurLexerCallback = CLK_TokenLexer;
   else

@@ -62,8 +62,6 @@ class MacroDefinitionRecord;
 class MacroInfo;
 class Module;
 class ModuleCache;
-class ModuleFileExtension;
-class ModuleFileExtensionWriter;
 class NamedDecl;
 class ObjCInterfaceDecl;
 class PreprocessingRecord;
@@ -525,10 +523,6 @@ private:
   /// be a positive integer.
   llvm::DenseMap<const Module *, unsigned> SubmoduleIDs;
 
-  /// A list of the module file extension writers.
-  std::vector<std::unique_ptr<ModuleFileExtensionWriter>>
-      ModuleFileExtensionWriters;
-
   /// Mapping from a source location entry to whether it is affecting or not.
   llvm::BitVector IsSLocAffecting;
   /// Mapping from a source location entry to whether it must be included as
@@ -647,8 +641,6 @@ private:
   void WritePackPragmaOptions(Sema &SemaRef);
   void WriteFloatControlPragmaOptions(Sema &SemaRef);
   void WriteDeclsWithEffectsToVerify(Sema &SemaRef);
-  void WriteModuleFileExtension(Sema &SemaRef,
-                                ModuleFileExtensionWriter &Writer);
 
   unsigned DeclParmVarAbbrev = 0;
   unsigned DeclContextLexicalAbbrev = 0;
@@ -699,7 +691,6 @@ public:
   /// the given bitstream.
   ASTWriter(llvm::BitstreamWriter &Stream, SmallVectorImpl<char> &Buffer,
             ModuleCache &ModCache, const CodeGenOptions &CodeGenOpts,
-            ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
             bool IncludeTimestamps = true, bool BuildingImplicitModule = false,
             bool GeneratingReducedBMI = false);
   ~ASTWriter() override;
@@ -1041,7 +1032,6 @@ public:
   PCHGenerator(Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
                StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
                const CodeGenOptions &CodeGenOpts,
-               ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
                bool AllowASTWithErrors = false, bool IncludeTimestamps = true,
                bool BuildingImplicitModule = false,
                bool GeneratingReducedBMI = false);
