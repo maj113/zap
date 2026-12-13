@@ -6692,9 +6692,6 @@ def header_include_filtering_EQ : Joined<["-"], "header-include-filtering=">,
 
 let Visibility = [CC1Option] in {
 
-def diagnostic_log_file : Separate<["-"], "diagnostic-log-file">,
-  HelpText<"Filename (or -) to log diagnostics to">,
-  MarshallingInfoString<DiagnosticOpts<"DiagnosticLogFile">>;
 def diagnostic_serialized_file : Separate<["-"], "serialize-diagnostic-file">,
   MetaVarName<"<filename>">,
   HelpText<"File for serializing diagnostics in a binary format">;

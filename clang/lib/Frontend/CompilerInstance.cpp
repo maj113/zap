@@ -25,7 +25,6 @@
 #include "clang/Frontend/ChainedDiagnosticConsumer.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Frontend/FrontendActions.h"
-#include "clang/Frontend/LogDiagnosticPrinter.h"
 #include "clang/Frontend/SerializedDiagnosticPrinter.h"
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "clang/Frontend/Utils.h"
@@ -271,41 +270,6 @@ void CompilerInstance::createVirtualFileSystem(
 }
 
 // Diagnostics
-static void SetUpDiagnosticLog(DiagnosticOptions &DiagOpts,
-                               const CodeGenOptions *CodeGenOpts,
-                               DiagnosticsEngine &Diags) {
-  std::error_code EC;
-  std::unique_ptr<raw_ostream> StreamOwner;
-  raw_ostream *OS = &llvm::errs();
-  if (DiagOpts.DiagnosticLogFile != "-") {
-    // Create the output stream.
-    auto FileOS = std::make_unique<llvm::raw_fd_ostream>(
-        DiagOpts.DiagnosticLogFile, EC,
-        llvm::sys::fs::OF_Append | llvm::sys::fs::OF_TextWithCRLF);
-    if (EC) {
-      Diags.Report(diag::warn_fe_cc_log_diagnostics_failure)
-          << DiagOpts.DiagnosticLogFile << EC.message();
-    } else {
-      FileOS->SetUnbuffered();
-      OS = FileOS.get();
-      StreamOwner = std::move(FileOS);
-    }
-  }
-
-  // Chain in the diagnostic client which will log the diagnostics.
-  auto Logger = std::make_unique<LogDiagnosticPrinter>(*OS, DiagOpts,
-                                                        std::move(StreamOwner));
-  if (CodeGenOpts)
-    Logger->setDwarfDebugFlags(CodeGenOpts->DwarfDebugFlags);
-  if (Diags.ownsClient()) {
-    Diags.setClient(
-        new ChainedDiagnosticConsumer(Diags.takeClient(), std::move(Logger)));
-  } else {
-    Diags.setClient(
-        new ChainedDiagnosticConsumer(Diags.getClient(), std::move(Logger)));
-  }
-}
-
 static void SetupSerializedDiagnostics(DiagnosticOptions &DiagOpts,
                                        DiagnosticsEngine &Diags,
                                        StringRef OutputFile) {
@@ -323,14 +287,7 @@ static void SetupSerializedDiagnostics(DiagnosticOptions &DiagOpts,
 
 void CompilerInstance::createDiagnostics(DiagnosticConsumer *Client,
                                          bool ShouldOwnClient) {
-  Diagnostics = createDiagnostics(getVirtualFileSystem(), getDiagnosticOpts(),
-                                  Client, ShouldOwnClient, &getCodeGenOpts());
-}
-
-IntrusiveRefCntPtr<DiagnosticsEngine> CompilerInstance::createDiagnostics(
-    llvm::vfs::FileSystem &VFS, DiagnosticOptions &Opts,
-    DiagnosticConsumer *Client, bool ShouldOwnClient,
-    const CodeGenOptions *CodeGenOpts) {
+  DiagnosticOptions &Opts = getDiagnosticOpts();
   auto Diags = llvm::makeIntrusiveRefCnt<DiagnosticsEngine>(
       DiagnosticIDs::create(), Opts);
 
@@ -340,17 +297,13 @@ IntrusiveRefCntPtr<DiagnosticsEngine> CompilerInstance::createDiagnostics(
   } else
     Diags->setClient(new TextDiagnosticPrinter(llvm::errs(), Opts));
 
-  // Chain in -diagnostic-log-file dumper, if requested.
-  if (!Opts.DiagnosticLogFile.empty())
-    SetUpDiagnosticLog(Opts, CodeGenOpts, *Diags);
-
   if (!Opts.DiagnosticSerializationFile.empty())
     SetupSerializedDiagnostics(Opts, *Diags, Opts.DiagnosticSerializationFile);
 
   // Configure our handling of diagnostics.
-  ProcessWarningOptions(*Diags, Opts, VFS);
+  ProcessWarningOptions(*Diags, Opts, getVirtualFileSystem());
 
-  return Diags;
+  Diagnostics = std::move(Diags);
 }
 
 // File Manager

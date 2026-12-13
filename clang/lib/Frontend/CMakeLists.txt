@@ -19,7 +19,6 @@ add_clang_library(clangFrontend
   FrontendOptions.cpp
   HeaderIncludeGen.cpp
   InitPreprocessor.cpp
-  LogDiagnosticPrinter.cpp
   ModuleDependencyCollector.cpp
   MultiplexConsumer.cpp
   PrintPreprocessedOutput.cpp

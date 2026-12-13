@@ -170,9 +170,6 @@ static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
     }
   }
 
-  TheDriver.CCLogDiagnostics =
-      checkEnvVar<bool>("CC_LOG_DIAGNOSTICS", "CC_LOG_DIAGNOSTICS_FILE",
-                        TheDriver.CCLogDiagnosticsFilename);
   TheDriver.CCPrintProcessStats =
       checkEnvVar<bool>("CC_PRINT_PROC_STAT", "CC_PRINT_PROC_STAT_FILE",
                         TheDriver.CCPrintStatReportFilename);
