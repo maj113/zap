@@ -39,9 +39,9 @@ clang_tablegen(DiagnosticIndexName.inc -gen-clang-diags-index-name
   SOURCE Diagnostic.td
   TARGET ClangDiagnosticIndexName)
 
-clang_tablegen(DiagnosticStableIDs.inc -gen-clang-diags-stable-ids
+clang_tablegen(DiagnosticDescriptions.inc -gen-clang-diags-descriptions
   SOURCE Diagnostic.td
-  TARGET ClangDiagnosticStableIDs)
+  TARGET ClangDiagnosticDescriptions)
 
 clang_tablegen(DiagnosticAllCompatIDs.inc
   -gen-clang-diags-compat-ids

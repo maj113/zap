@@ -30,31 +30,7 @@ using namespace clang;
 
 namespace {
 
-struct StaticDiagInfoRec;
-
-#define GET_DIAG_STABLE_ID_ARRAYS
-#include "clang/Basic/DiagnosticStableIDs.inc"
-#undef GET_DIAG_STABLE_ID_ARRAYS
-
-extern const StaticDiagInfoRec StaticDiagInfo[];
-
-const uint32_t StaticDiagInfoStableIDOffsets[] = {
-#define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
-             LEGACY_STABLE_IDS)                                                \
-  STABLE_ID,
-#include "clang/Basic/AllDiagnosticKinds.inc"
-#undef DIAG
-};
-
-const uint32_t StaticDiagInfoLegacyStableIDStartOffsets[] = {
-#define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
-             LEGACY_STABLE_IDS)                                                \
-  LEGACY_STABLE_IDS,
-#include "clang/Basic/AllDiagnosticKinds.inc"
-#undef DIAG
-};
+#include "clang/Basic/DiagnosticDescriptions.inc"
 
 enum DiagnosticClass {
   CLASS_NOTE = DiagnosticIDs::CLASS_NOTE,
@@ -111,24 +87,6 @@ struct StaticDiagInfoRec {
                      DescriptionLen);
   }
 
-  StringRef getStableID() const {
-    size_t MyIndex = this - &StaticDiagInfo[0];
-    uint32_t StringOffset = StaticDiagInfoStableIDOffsets[MyIndex];
-    return DiagStableIDs[StringOffset];
-  }
-
-  llvm::SmallVector<StringRef, 4> getLegacyStableIDs() const {
-    llvm::SmallVector<StringRef, 4> Result;
-    size_t MyIndex = this - &StaticDiagInfo[0];
-    uint32_t StartOffset = StaticDiagInfoLegacyStableIDStartOffsets[MyIndex];
-    for (uint32_t Offset = StartOffset; DiagLegacyStableIDs[Offset] != 0;
-         ++Offset) {
-      Result.push_back(DiagStableIDs[DiagLegacyStableIDs[Offset]]);
-    }
-
-    return Result;
-  }
-
   diag::Flavor getFlavor() const {
     return Class == CLASS_REMARK ? diag::Flavor::Remark
                                  : diag::Flavor::WarningOrError;
@@ -174,8 +132,7 @@ VALIDATE_DIAG_SIZE(TRAP)
 const StaticDiagInfoRec StaticDiagInfo[] = {
 // clang-format off
 #define DIAG(ENUM, CLASS, DEFAULT_SEVERITY, DESC, GROUP, SFINAE, NOWERROR,     \
-             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY, STABLE_ID,             \
-             LEGACY_STABLE_IDS)                                                \
+             SHOWINSYSHEADER, SHOWINSYSMACRO, CATEGORY)                        \
   {                                                                            \
       diag::ENUM,                                                              \
       DEFAULT_SEVERITY,                                                        \
@@ -449,30 +406,6 @@ StringRef DiagnosticIDs::getDescription(unsigned DiagID) const {
     return Info->getDescription();
   assert(CustomDiagInfo && "Invalid CustomDiagInfo");
   return CustomDiagInfo->getDescription(DiagID).GetDescription();
-}
-
-/// getStableID - Given a diagnostic ID, return the stable ID of the diagnostic.
-std::string DiagnosticIDs::getStableID(unsigned DiagID) const {
-  if (const StaticDiagInfoRec *Info = GetDiagInfo(DiagID))
-    return Info->getStableID().str();
-  assert(CustomDiagInfo && "Invalid CustomDiagInfo");
-  // TODO: Stable IDs for custom diagnostics?
-  // If we have to go through every custom diagnostic and add a stable ID, we
-  // should instead just go replace them all with declared diagnostics.
-  return std::to_string(DiagID);
-}
-
-/// getLegacyStableIDs - Given a diagnostic ID, return the previous stable IDs
-/// of the diagnostic.
-SmallVector<StringRef, 4>
-DiagnosticIDs::getLegacyStableIDs(unsigned DiagID) const {
-  if (const StaticDiagInfoRec *Info = GetDiagInfo(DiagID))
-    return Info->getLegacyStableIDs();
-  assert(CustomDiagInfo && "Invalid CustomDiagInfo");
-  // TODO: Stable IDs for custom diagnostics?
-  // If we have to go through every custom diagnostic and add a stable ID, we
-  // should instead just go replace them all with declared diagnostics.
-  return {};
 }
 
 static DiagnosticIDs::Level toLevel(diag::Severity SV) {

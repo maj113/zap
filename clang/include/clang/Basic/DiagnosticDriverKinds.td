@@ -421,10 +421,6 @@ def err_drv_using_omit_rtti_component_without_no_rtti : Error<
 def err_drv_target_variant_invalid : Error<
   "unsupported '%0' value '%1'; use 'ios-macabi' instead">;
 
-def warn_drv_sarif_format_unstable : Warning<
-  "diagnostic formatting in SARIF mode is currently unstable">,
-  InGroup<DiagGroup<"sarif-format-unstable">>;
-
 def warn_drv_missing_multilib : Warning<
   "no multilib found matching flags: %0">,
   InGroup<DiagGroup<"missing-multilib">>;
