@@ -1364,19 +1364,14 @@ void TargetLoweringBase::computeRegisterProperties(
     }
   }
 
-  // ppcf128 type is really two f64's.
+  // ppcf128 (PowerPC's double-double) has no target here; C and C++ on x86-64
+  // and AArch64 never produce it.  Soften it like f128 rather than keep the
+  // expansion into two f64's.
   if (!isTypeLegal(MVT::ppcf128)) {
-    if (isTypeLegal(MVT::f64)) {
-      NumRegistersForVT[MVT::ppcf128] = 2*NumRegistersForVT[MVT::f64];
-      RegisterTypeForVT[MVT::ppcf128] = MVT::f64;
-      TransformToType[MVT::ppcf128] = MVT::f64;
-      ValueTypeActions.setTypeAction(MVT::ppcf128, TypeExpandFloat);
-    } else {
-      NumRegistersForVT[MVT::ppcf128] = NumRegistersForVT[MVT::i128];
-      RegisterTypeForVT[MVT::ppcf128] = RegisterTypeForVT[MVT::i128];
-      TransformToType[MVT::ppcf128] = MVT::i128;
-      ValueTypeActions.setTypeAction(MVT::ppcf128, TypeSoftenFloat);
-    }
+    NumRegistersForVT[MVT::ppcf128] = NumRegistersForVT[MVT::i128];
+    RegisterTypeForVT[MVT::ppcf128] = RegisterTypeForVT[MVT::i128];
+    TransformToType[MVT::ppcf128] = MVT::i128;
+    ValueTypeActions.setTypeAction(MVT::ppcf128, TypeSoftenFloat);
   }
 
   // Decide how to handle f128. If the target does not have native f128 support,

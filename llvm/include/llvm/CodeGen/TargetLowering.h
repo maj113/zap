@@ -233,7 +233,6 @@ public:
     TypePromoteInteger,  // Replace this integer with a larger one.
     TypeExpandInteger,   // Split this integer into two of half the size.
     TypeSoftenFloat,     // Convert this float to a same size integer type.
-    TypeExpandFloat,     // Split this float into two of half the size.
     TypeScalarizeVector, // Replace this one-element vector with its element.
     TypeSplitVector,     // Split this vector into two of half the size.
     TypeWidenVector,     // This vector should be widened into a larger vector.
@@ -1059,19 +1058,10 @@ public:
 
   /// Return the register class that should be used for the specified value
   /// type.
-  virtual const TargetRegisterClass *getRegClassFor(MVT VT, bool isDivergent = false) const {
-    (void)isDivergent;
+  const TargetRegisterClass *getRegClassFor(MVT VT) const {
     const TargetRegisterClass *RC = RegClassForVT[VT.SimpleTy];
     assert(RC && "This value type is not natively supported!");
     return RC;
-  }
-
-  /// Allows target to decide about the register class of the
-  /// specific value that is live outside the defining block.
-  /// Returns true if the value needs uniform register class.
-  virtual bool requiresUniformRegister(MachineFunction &MF,
-                                       const Value *) const {
-    return false;
   }
 
   /// Return the 'representative' register class for the specified value
@@ -2599,8 +2589,7 @@ public:
     // Only do the transform if the value won't be split into multiple
     // registers.
     LegalizeTypeAction Action = getTypeAction(Context, VT);
-    return Action != TypeExpandInteger && Action != TypeExpandFloat &&
-      Action != TypeSplitVector;
+    return Action != TypeExpandInteger && Action != TypeSplitVector;
   }
 
   virtual bool isProfitableToCombineMinNumMaxNum(EVT VT) const { return true; }
@@ -4117,12 +4106,6 @@ public:
   // enabled globally.
   virtual bool useTopologicalSorting() const { return false; }
 
-  virtual bool isSDNodeSourceOfDivergence(const SDNode *N,
-                                          FunctionLoweringInfo *FLI,
-                                          UniformityInfo *UA) const {
-    return false;
-  }
-
   // Lets target to control the following reassociation of operands: (op (op x,
   // c1), y) -> (op (op x, y), c1) where N0 is (op x, c1) and N1 is y. By
   // default consider profitable any case where N0 has single use.  This
@@ -4143,10 +4126,6 @@ public:
   virtual bool isReassocProfitable(MachineRegisterInfo &MRI, Register N0,
                                    Register N1) const {
     return MRI.hasOneNonDBGUse(N0);
-  }
-
-  virtual bool isSDNodeAlwaysUniform(const SDNode * N) const {
-    return false;
   }
 
   /// Returns true by value, base pointer and offset pointer and addressing mode

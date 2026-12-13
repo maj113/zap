@@ -18,7 +18,6 @@ add_llvm_component_library(LLVMSelectionDAG
   SelectionDAGAddressAnalysis.cpp
   SelectionDAGDumper.cpp
   SelectionDAGISel.cpp
-  SelectionDAGPrinter.cpp
   SelectionDAGTargetInfo.cpp
   TargetLowering.cpp
 

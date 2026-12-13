@@ -18,7 +18,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/SelectionDAG.h"
@@ -36,8 +35,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "pre-RA-sched"
-
-STATISTIC(LoadsClustered, "Number of loads clustered together");
 
 // This allows the latency-based scheduler to notice high latency instructions
 // without a target itinerary. The choice of number here has more to do with
@@ -297,8 +294,6 @@ void ScheduleDAGSDNodes::ClusterNeighboringLoads(SDNode *Node) {
     if (AddGlue(Load, InGlue, OutGlue, DAG)) {
       if (OutGlue)
         InGlue = SDValue(Load, Load->getNumValues() - 1);
-
-      ++LoadsClustered;
     }
     else if (!OutGlue && InGlue.getNode())
       RemoveUnusedGlue(InGlue.getNode(), DAG);

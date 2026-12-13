@@ -91,11 +91,6 @@ class TargetMachine;
 class TargetSubtargetInfo;
 class Value;
 
-template <typename T> class GenericSSAContext;
-using SSAContext = GenericSSAContext<Function>;
-template <typename T> class GenericUniformityInfo;
-using UniformityInfo = GenericUniformityInfo<SSAContext>;
-
 /// The key SelectionDAG uniques SDNodes by.  \p Tail carries the opcode
 /// specific data, which most opcodes do not have, still serialized; a lookup
 /// site appends it through the FoldingSetNodeID-shaped forwarders below.
@@ -235,7 +230,6 @@ class SelectionDAG {
   LLVMContext *Context;
   CodeGenOptLevel OptLevel;
 
-  UniformityInfo *UA = nullptr;
   FunctionLoweringInfo * FLI = nullptr;
 
   ProfileSummaryInfo *PSI = nullptr;
@@ -407,12 +401,6 @@ private:
   /// This stack is maintained by DAGUpdateListener RAII.
   DAGUpdateListener *UpdateListeners = nullptr;
 
-  /// Implementation of setSubgraphColor.
-  /// Return whether we had to truncate the search.
-  bool setSubgraphColorHelper(SDNode *N, const char *Color,
-                              DenseSet<SDNode *> &visited,
-                              int level, bool &printed);
-
   template <typename SDNodeT, typename... ArgTypes>
   SDNodeT *newSDNode(ArgTypes &&... Args) {
     return new (NodeAllocator.template Allocate<SDNodeT>())
@@ -462,7 +450,6 @@ private:
     Node->NumOperands = 0;
     Node->OperandList = nullptr;
   }
-  void CreateTopologicalOrder(std::vector<SDNode*>& Order);
 
 public:
   // Maximum depth for recursive analysis such as computeKnownBits, etc.
@@ -480,7 +467,7 @@ public:
   LLVM_ABI void init(MachineFunction &NewMF,
                      const TargetLibraryInfo *LibraryInfo,
                      const LibcallLoweringInfo *LibcallsInfo,
-                     UniformityInfo *UA, ProfileSummaryInfo *PSIin,
+                     ProfileSummaryInfo *PSIin,
                      BlockFrequencyInfo *BFIin,
                      FunctionVarLocs const *FnVarLocs);
 
@@ -507,7 +494,6 @@ public:
   const LibcallLoweringInfo &getLibcalls() const { return *Libcalls; }
 
   const SelectionDAGTargetInfo &getSelectionDAGInfo() const { return *TSI; }
-  const UniformityInfo *getUniformityInfo() const { return UA; }
   /// Returns the result of the AssignmentTrackingAnalysis pass if it's
   /// available, otherwise return nullptr.
   const FunctionVarLocs *getFunctionVarLocs() const { return FnVarLocs; }
@@ -517,42 +503,6 @@ public:
 
   FlagInserter *getFlagInserter() { return Inserter; }
   void setFlagInserter(FlagInserter *FI) { Inserter = FI; }
-
-  /// Just dump dot graph to a user-provided path and title.
-  /// This doesn't open the dot viewer program and
-  /// helps visualization when outside debugging session.
-  /// FileName expects absolute path. If provided
-  /// without any path separators then the file
-  /// will be created in the current directory.
-  /// Error will be emitted if the path is insane.
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_DUMP_METHOD void dumpDotGraph(const Twine &FileName, const Twine &Title);
-#endif
-
-  /// Pop up a GraphViz/gv window with the DAG rendered using 'dot'.
-  LLVM_ABI void viewGraph(const std::string &Title);
-  LLVM_ABI void viewGraph();
-
-#if LLVM_ENABLE_ABI_BREAKING_CHECKS
-  std::map<const SDNode *, std::string> NodeGraphAttrs;
-#endif
-
-  /// Clear all previously defined node graph attributes.
-  /// Intended to be used from a debugging tool (eg. gdb).
-  LLVM_ABI void clearGraphAttrs();
-
-  /// Set graph attributes for a node. (eg. "color=red".)
-  LLVM_ABI void setGraphAttrs(const SDNode *N, const char *Attrs);
-
-  /// Get graph attributes for a node. (eg. "color=red".)
-  /// Used from getNodeAttributes.
-  LLVM_ABI std::string getGraphAttrs(const SDNode *N) const;
-
-  /// Convenience for setting node color attribute.
-  LLVM_ABI void setGraphColor(const SDNode *N, const char *Color);
-
-  /// Convenience for setting subgraph color attribute.
-  LLVM_ABI void setSubgraphColor(SDNode *N, const char *Color);
 
   using allnodes_const_iterator = ilist<SDNode>::const_iterator;
 
@@ -595,10 +545,6 @@ public:
       checkForCycles(this);
     return Root;
   }
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-  void VerifyDAGDivergence();
-#endif
 
   /// This iterates over the nodes in the SelectionDAG, folding
   /// certain types of nodes together, or eliminating superfluous nodes.  The
@@ -1762,12 +1708,6 @@ public:
   LLVM_ABI void setNodeMemRefs(MachineSDNode *N,
                                ArrayRef<MachineMemOperand *> NewMemRefs);
 
-  // Calculate divergence of node \p N based on its operands.
-  LLVM_ABI bool calculateDivergence(SDNode *N);
-
-  // Propagates the change in divergence to users
-  LLVM_ABI void updateDivergence(SDNode *N);
-
   /// These are used for target selectors to *mutate* the
   /// specified node to have the specified return type, Target opcode, and
   /// operands.  Note that target opcodes are stored as
@@ -2628,14 +2568,28 @@ public:
   /// its type.
   LLVM_ABI std::optional<bool> isBoolConstant(SDValue N) const;
 
+private:
+  /// The extra info of \p Node, or null.  Most functions have none at all, so
+  /// an empty map answers without hashing.
+  NodeExtraInfo *findExtraInfo(const SDNode *Node) {
+    if (SDEI.empty())
+      return nullptr;
+    auto I = SDEI.find(Node);
+    return I != SDEI.end() ? &I->second : nullptr;
+  }
+  const NodeExtraInfo *findExtraInfo(const SDNode *Node) const {
+    return const_cast<SelectionDAG *>(this)->findExtraInfo(Node);
+  }
+
+public:
   /// Set CallSiteInfo to be associated with Node.
   void addCallSiteInfo(const SDNode *Node, CallSiteInfo &&CallInfo) {
     SDEI[Node].CSInfo = std::move(CallInfo);
   }
   /// Return CallSiteInfo associated with Node, or a default if none exists.
   CallSiteInfo getCallSiteInfo(const SDNode *Node) {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? std::move(I->second).CSInfo : CallSiteInfo();
+    NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? std::move(I->CSInfo) : CallSiteInfo();
   }
   /// Set HeapAllocSite to be associated with Node.
   void addHeapAllocSite(const SDNode *Node, MDNode *MD) {
@@ -2643,8 +2597,8 @@ public:
   }
   /// Return HeapAllocSite associated with Node, or nullptr if none exists.
   MDNode *getHeapAllocSite(const SDNode *Node) const {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? I->second.HeapAllocSite : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->HeapAllocSite : nullptr;
   }
   /// Set PCSections to be associated with Node.
   void addPCSections(const SDNode *Node, MDNode *MD) {
@@ -2656,14 +2610,14 @@ public:
   }
   /// Return PCSections associated with Node, or nullptr if none exists.
   MDNode *getPCSections(const SDNode *Node) const {
-    auto It = SDEI.find(Node);
-    return It != SDEI.end() ? It->second.PCSections : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->PCSections : nullptr;
   }
   /// Return the MMRA MDNode associated with Node, or nullptr if none
   /// exists.
   MDNode *getMMRAMetadata(const SDNode *Node) const {
-    auto It = SDEI.find(Node);
-    return It != SDEI.end() ? It->second.MMRA : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->MMRA : nullptr;
   }
   /// Set CalledGlobal to be associated with Node.
   void addCalledGlobal(const SDNode *Node, const GlobalValue *GV,
@@ -2672,10 +2626,8 @@ public:
   }
   /// Return CalledGlobal associated with Node, or a nullopt if none exists.
   std::optional<CalledGlobalInfo> getCalledGlobal(const SDNode *Node) {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end()
-               ? std::make_optional(std::move(I->second).CalledGlobal)
-               : std::nullopt;
+    NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? std::make_optional(std::move(I->CalledGlobal)) : std::nullopt;
   }
   /// Set NoMergeSiteInfo to be associated with Node if NoMerge is true.
   void addNoMergeSiteInfo(const SDNode *Node, bool NoMerge) {
@@ -2684,8 +2636,8 @@ public:
   }
   /// Return NoMerge info associated with Node.
   bool getNoMergeSiteInfo(const SDNode *Node) const {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? I->second.NoMerge : false;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I && I->NoMerge;
   }
 
   /// Copy extra info associated with one node to another.
@@ -2802,18 +2754,6 @@ private:
   DenseMap<MCSymbol *, SDNode *> MCSymbols;
 
   FlagInserter *Inserter = nullptr;
-};
-
-template <> struct GraphTraits<SelectionDAG*> : public GraphTraits<SDNode*> {
-  using nodes_iterator = pointer_iterator<SelectionDAG::allnodes_iterator>;
-
-  static nodes_iterator nodes_begin(SelectionDAG *G) {
-    return nodes_iterator(G->allnodes_begin());
-  }
-
-  static nodes_iterator nodes_end(SelectionDAG *G) {
-    return nodes_iterator(G->allnodes_end());
-  }
 };
 
 } // end namespace llvm

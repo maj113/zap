@@ -105,7 +105,7 @@ void InstrEmitter::EmitCopyFromReg(SDValue Op, bool IsClone, Register SrcReg,
   // FIXME: The Untyped check is a workaround for SystemZ i128 inline assembly
   // using i128, when it should probably be using v2i64.
   const TargetRegisterClass *UseRC =
-      VT == MVT::Untyped ? nullptr : TLI->getRegClassFor(VT, Op->isDivergent());
+      VT == MVT::Untyped ? nullptr : TLI->getRegClassFor(VT);
 
   for (SDNode *User : Op->users()) {
     bool Match = true;
@@ -204,9 +204,8 @@ void InstrEmitter::CreateVirtualRegisters(SDNode *Node,
     // type correctly. For example, a 64-bit float (X86::FR64) can't live in
     // the 32-bit float super-class (X86::FR32).
     if (i < NumResults && TLI->isTypeLegal(Node->getSimpleValueType(i))) {
-      const TargetRegisterClass *VTRC = TLI->getRegClassFor(
-          Node->getSimpleValueType(i),
-          (Node->isDivergent() || (RC && TRI->isDivergentRegClass(RC))));
+      const TargetRegisterClass *VTRC =
+          TLI->getRegClassFor(Node->getSimpleValueType(i));
       if (RC)
         VTRC = TRI->getCommonSubClass(RC, VTRC);
       if (VTRC)
@@ -266,8 +265,7 @@ Register InstrEmitter::getVR(SDValue Op, VRBaseMapType &VRBaseMap) {
     // Add an IMPLICIT_DEF instruction before every use.
     // IMPLICIT_DEF can produce any type of result so its MCInstrDesc
     // does not include operand register class info.
-    const TargetRegisterClass *RC = TLI->getRegClassFor(
-        Op.getSimpleValueType(), Op.getNode()->isDivergent());
+    const TargetRegisterClass *RC = TLI->getRegClassFor(Op.getSimpleValueType());
     Register VReg = MRI->createVirtualRegister(RC);
     BuildMI(*MBB, InsertPos, Op.getDebugLoc(),
             TII->get(TargetOpcode::IMPLICIT_DEF), VReg);
@@ -356,11 +354,7 @@ void InstrEmitter::AddOperand(MachineInstrBuilder &MIB, SDValue Op,
     const TargetRegisterClass *IIRC =
         II ? TRI->getAllocatableClass(TII->getRegClass(*II, IIOpNum)) : nullptr;
     const TargetRegisterClass *OpRC =
-        TLI->isTypeLegal(OpVT)
-            ? TLI->getRegClassFor(OpVT,
-                                  Op.getNode()->isDivergent() ||
-                                      (IIRC && TRI->isDivergentRegClass(IIRC)))
-            : nullptr;
+        TLI->isTypeLegal(OpVT) ? TLI->getRegClassFor(OpVT) : nullptr;
 
     if (OpRC && IIRC && OpRC != IIRC && VReg.isVirtual()) {
       Register NewVReg = MRI->createVirtualRegister(IIRC);
@@ -414,7 +408,7 @@ void InstrEmitter::AddOperand(MachineInstrBuilder &MIB, SDValue Op,
 }
 
 Register InstrEmitter::ConstrainForSubReg(Register VReg, unsigned SubIdx,
-                                          MVT VT, bool isDivergent, const DebugLoc &DL) {
+                                          MVT VT, const DebugLoc &DL) {
   const TargetRegisterClass *VRC = MRI->getRegClass(VReg);
   const TargetRegisterClass *RC = TRI->getSubClassWithSubReg(VRC, SubIdx);
 
@@ -429,7 +423,7 @@ Register InstrEmitter::ConstrainForSubReg(Register VReg, unsigned SubIdx,
 
   // VReg couldn't be reasonably constrained.  Emit a COPY to a new virtual
   // register instead.
-  RC = TRI->getSubClassWithSubReg(TLI->getRegClassFor(VT, isDivergent), SubIdx);
+  RC = TRI->getSubClassWithSubReg(TLI->getRegClassFor(VT), SubIdx);
   assert(RC && "No legal register class for VT supports that SubIdx");
   Register NewReg = MRI->createVirtualRegister(RC);
   BuildMI(*MBB, InsertPos, DL, TII->get(TargetOpcode::COPY), NewReg)
@@ -463,7 +457,7 @@ void InstrEmitter::EmitSubregNode(SDNode *Node, VRBaseMapType &VRBaseMap,
     // classes.
     unsigned SubIdx = Node->getConstantOperandVal(1);
     const TargetRegisterClass *TRC =
-      TLI->getRegClassFor(Node->getSimpleValueType(0), Node->isDivergent());
+      TLI->getRegClassFor(Node->getSimpleValueType(0));
 
     Register Reg;
     MachineInstr *DefMI;
@@ -498,7 +492,7 @@ void InstrEmitter::EmitSubregNode(SDNode *Node, VRBaseMapType &VRBaseMap,
       if (Reg.isVirtual())
         Reg = ConstrainForSubReg(Reg, SubIdx,
                                  Node->getOperand(0).getSimpleValueType(),
-                                 Node->isDivergent(), Node->getDebugLoc());
+                                 Node->getDebugLoc());
       // Create the destreg if it is missing.
       if (!VRBase)
         VRBase = MRI->createVirtualRegister(TRC);
@@ -541,7 +535,7 @@ void InstrEmitter::EmitSubregNode(SDNode *Node, VRBaseMapType &VRBaseMap,
     // There is no constraint on the %src register class.
     //
     const TargetRegisterClass *SRC =
-        TLI->getRegClassFor(Node->getSimpleValueType(0), Node->isDivergent());
+        TLI->getRegClassFor(Node->getSimpleValueType(0));
     SRC = TRI->getSubClassWithSubReg(SRC, SubIdx);
     assert(SRC && "No register class supports VT and SubIdx for INSERT_SUBREG");
 
