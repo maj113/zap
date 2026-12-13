@@ -560,10 +560,6 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 };
 
-/// Function to print a loop's contents as LLVM's text IR assembly.
-LLVM_ABI void printLoop(const Loop &L, raw_ostream &OS,
-                        const std::string &Banner = "");
-
 /// Find and return the loop attribute node for the attribute @p Name in
 /// @p LoopID. Return nullptr if there is no such attribute.
 LLVM_ABI MDNode *findOptionMDForLoopID(MDNode *LoopID, StringRef Name);

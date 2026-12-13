@@ -21,7 +21,6 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Printable.h"
 #include <cassert>
 
 namespace llvm {
@@ -556,10 +555,6 @@ LLVM_ABI bool SplitIndirectBrCriticalEdges(Function &F,
 // Utility function for inverting branch condition and for swapping its
 // successors
 LLVM_ABI void InvertBranch(CondBrInst *PBI, IRBuilderBase &Builder);
-
-/// Print BasicBlock \p BB as an operand or print "<nullptr>" if \p BB is a
-/// nullptr.
-LLVM_ABI Printable printBasicBlock(const BasicBlock *BB);
 
 } // end namespace llvm
 
