@@ -19,6 +19,7 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/TextAPI/Symbol.h"
+#include <memory>
 #include <string>
 
 namespace llvm {
