@@ -25,8 +25,6 @@
 
 using namespace llvm;
 
-#if !LLVM_ENABLE_ZLIB
-
 static const uint32_t CRCTable[256] = {
     0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f,
     0xe963a535, 0x9e6495a3, 0x0edb8832, 0x79dcb8a4, 0xe0d5e91e, 0x97d2d988,
@@ -80,23 +78,6 @@ uint32_t llvm::crc32(uint32_t CRC, ArrayRef<uint8_t> Data) {
   }
   return CRC ^ 0xFFFFFFFFU;
 }
-
-#else
-
-#include <zlib.h>
-uint32_t llvm::crc32(uint32_t CRC, ArrayRef<uint8_t> Data) {
-  // Zlib's crc32() only takes a 32-bit length, so we have to iterate for larger
-  // sizes. One could use crc32_z() instead, but that's a recent (2017) addition
-  // and may not be available on all systems.
-  do {
-    ArrayRef<uint8_t> Slice = Data.take_front(UINT32_MAX);
-    CRC = ::crc32(CRC, (const Bytef *)Slice.data(), (uInt)Slice.size());
-    Data = Data.drop_front(Slice.size());
-  } while (Data.size() > 0);
-  return CRC;
-}
-
-#endif
 
 uint32_t llvm::crc32(ArrayRef<uint8_t> Data) { return crc32(0, Data); }
 

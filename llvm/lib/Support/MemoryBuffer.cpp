@@ -172,17 +172,6 @@ MemoryBuffer::getFileOrSTDIN(const Twine &Filename, bool IsText,
                  /*IsVolatile=*/false, Alignment);
 }
 
-ErrorOr<std::unique_ptr<MemoryBuffer>>
-MemoryBuffer::getFileSlice(const Twine &FilePath, uint64_t MapSize,
-                           uint64_t Offset, bool IsVolatile,
-                           MaybeAlign Alignment) {
-  sys::sandbox::violationIfEnabled();
-
-  return getFileAux<MemoryBuffer>(FilePath, MapSize, Offset, /*IsText=*/false,
-                                  /*RequiresNullTerminator=*/false, IsVolatile,
-                                  Alignment);
-}
-
 //===----------------------------------------------------------------------===//
 // MemoryBuffer::getFile implementation.
 //===----------------------------------------------------------------------===//
@@ -198,9 +187,6 @@ constexpr sys::fs::mapped_file_region::mapmode Mapmode<MemoryBuffer> =
 template <>
 constexpr sys::fs::mapped_file_region::mapmode Mapmode<WritableMemoryBuffer> =
     sys::fs::mapped_file_region::priv;
-template <>
-constexpr sys::fs::mapped_file_region::mapmode
-    Mapmode<WriteThroughMemoryBuffer> = sys::fs::mapped_file_region::readwrite;
 
 /// Memory maps a file descriptor using sys::fs::mapped_file_region.
 ///
@@ -303,17 +289,6 @@ WritableMemoryBuffer::getFile(const Twine &Filename, bool IsVolatile,
       /*RequiresNullTerminator=*/false, IsVolatile, Alignment);
 }
 
-ErrorOr<std::unique_ptr<WritableMemoryBuffer>>
-WritableMemoryBuffer::getFileSlice(const Twine &Filename, uint64_t MapSize,
-                                   uint64_t Offset, bool IsVolatile,
-                                   MaybeAlign Alignment) {
-  sys::sandbox::violationIfEnabled();
-
-  return getFileAux<WritableMemoryBuffer>(
-      Filename, MapSize, Offset, /*IsText=*/false,
-      /*RequiresNullTerminator=*/false, IsVolatile, Alignment);
-}
-
 std::unique_ptr<WritableMemoryBuffer>
 WritableMemoryBuffer::getNewUninitMemBuffer(size_t Size,
                                             const Twine &BufferName,
@@ -411,63 +386,6 @@ static bool shouldUseMmap(sys::fs::file_t FD,
   return true;
 }
 
-static ErrorOr<std::unique_ptr<WriteThroughMemoryBuffer>>
-getReadWriteFile(const Twine &Filename, uint64_t FileSize, uint64_t MapSize,
-                 uint64_t Offset) {
-  Expected<sys::fs::file_t> FDOrErr = sys::fs::openNativeFileForReadWrite(
-      Filename, sys::fs::CD_OpenExisting, sys::fs::OF_None);
-  if (!FDOrErr)
-    return errorToErrorCode(FDOrErr.takeError());
-  sys::fs::file_t FD = *FDOrErr;
-
-  // Default is to map the full file.
-  if (MapSize == uint64_t(-1)) {
-    // If we don't know the file size, use fstat to find out.  fstat on an open
-    // file descriptor is cheaper than stat on a random path.
-    if (FileSize == uint64_t(-1)) {
-      sys::fs::file_status Status;
-      std::error_code EC = sys::fs::status(FD, Status);
-      if (EC)
-        return EC;
-
-      // If this not a file or a block device (e.g. it's a named pipe
-      // or character device), we can't mmap it, so error out.
-      sys::fs::file_type Type = Status.type();
-      if (Type != sys::fs::file_type::regular_file &&
-          Type != sys::fs::file_type::block_file)
-        return make_error_code(errc::invalid_argument);
-
-      FileSize = Status.getSize();
-    }
-    MapSize = FileSize;
-  }
-
-  std::error_code EC;
-  std::unique_ptr<WriteThroughMemoryBuffer> Result(
-      new (NamedBufferAlloc(Filename))
-          MemoryBufferMMapFile<WriteThroughMemoryBuffer>(false, FD, MapSize,
-                                                         Offset, EC));
-  if (EC)
-    return EC;
-  return std::move(Result);
-}
-
-ErrorOr<std::unique_ptr<WriteThroughMemoryBuffer>>
-WriteThroughMemoryBuffer::getFile(const Twine &Filename, int64_t FileSize) {
-  sys::sandbox::violationIfEnabled();
-
-  return getReadWriteFile(Filename, FileSize, FileSize, 0);
-}
-
-/// Map a subrange of the specified file as a WritableMemoryBuffer.
-ErrorOr<std::unique_ptr<WriteThroughMemoryBuffer>>
-WriteThroughMemoryBuffer::getFileSlice(const Twine &Filename, uint64_t MapSize,
-                                       uint64_t Offset) {
-  sys::sandbox::violationIfEnabled();
-
-  return getReadWriteFile(Filename, -1, MapSize, Offset);
-}
-
 template <typename MB>
 static ErrorOr<std::unique_ptr<MB>>
 getOpenFileImpl(sys::fs::file_t FD, const Twine &Filename, uint64_t FileSize,
@@ -549,17 +467,6 @@ MemoryBuffer::getOpenFile(sys::fs::file_t FD, const Twine &Filename,
   return getOpenFileImpl<MemoryBuffer>(FD, Filename, FileSize, FileSize, 0,
                                        RequiresNullTerminator, IsVolatile,
                                        Alignment);
-}
-
-ErrorOr<std::unique_ptr<MemoryBuffer>> MemoryBuffer::getOpenFileSlice(
-    sys::fs::file_t FD, const Twine &Filename, uint64_t MapSize, int64_t Offset,
-    bool IsVolatile, MaybeAlign Alignment) {
-  assert(MapSize != uint64_t(-1));
-
-  sys::sandbox::violationIfEnabled();
-
-  return getOpenFileImpl<MemoryBuffer>(FD, Filename, -1, MapSize, Offset, false,
-                                       IsVolatile, Alignment);
 }
 
 ErrorOr<std::unique_ptr<MemoryBuffer>> MemoryBuffer::getSTDIN() {

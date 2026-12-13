@@ -147,8 +147,6 @@ public:
   // Typed accessors return std::nullopt/nullptr if
   //   - the property doesn't exist
   //   - or it has the wrong type
-  LLVM_ABI std::optional<std::nullptr_t> getNull(StringRef K) const;
-  LLVM_ABI std::optional<bool> getBoolean(StringRef K) const;
   LLVM_ABI std::optional<double> getNumber(StringRef K) const;
   LLVM_ABI std::optional<int64_t> getInteger(StringRef K) const;
   LLVM_ABI std::optional<llvm::StringRef> getString(StringRef K) const;
@@ -717,14 +715,6 @@ public:
 
   /// Returns the last error reported, or else a generic error.
   LLVM_ABI Error getError() const;
-  /// Print the root value with the error shown inline as a comment.
-  /// Unrelated parts of the value are elided for brevity, e.g.
-  ///   {
-  ///      "id": 42,
-  ///      "name": /* expected string */ null,
-  ///      "properties": { ... }
-  ///   }
-  LLVM_ABI void printErrorContext(const Value &, llvm::raw_ostream &) const;
 };
 
 // Standard deserializers are provided for primitive types.

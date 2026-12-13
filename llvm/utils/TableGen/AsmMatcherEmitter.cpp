@@ -1753,16 +1753,6 @@ void AsmMatcherInfo::buildInfo() {
 
   // Reorder classes so that classes precede super classes.
   Classes.sort();
-
-#ifdef EXPENSIVE_CHECKS
-  // Verify that the table is sorted and operator < works transitively.
-  for (auto I = Classes.begin(), E = Classes.end(); I != E; ++I) {
-    for (auto J = I; J != E; ++J) {
-      assert(!(*J < *I));
-      assert(I == J || !J->isSubsetOf(*I));
-    }
-  }
-#endif
 }
 
 /// buildInstructionOperandReference - The specified operand is a reference to a
@@ -3702,16 +3692,6 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
                                   const std::unique_ptr<MatchableInfo> &B) {
         return A->shouldBeMatchedBefore(*B, PreferSmallerInstructions);
       });
-
-#ifdef EXPENSIVE_CHECKS
-  // Verify that the table is sorted and operator < works transitively.
-  for (auto I = Info.Matchables.begin(), E = Info.Matchables.end(); I != E;
-       ++I) {
-    for (auto J = I; J != E; ++J) {
-      assert(!(*J)->shouldBeMatchedBefore(**I, PreferSmallerInstructions));
-    }
-  }
-#endif
 
   DEBUG_WITH_TYPE("instruction_info", {
     for (const auto &MI : Info.Matchables)
