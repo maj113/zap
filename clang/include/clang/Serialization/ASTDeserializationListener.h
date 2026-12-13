@@ -27,8 +27,6 @@ class MacroInfo;
 class Module;
 class SourceLocation;
 
-// IMPORTANT: when you add a new interface to this class, please update the
-// DelegatingDeserializationListener below.
 class ASTDeserializationListener {
 public:
   virtual ~ASTDeserializationListener();
@@ -64,69 +62,6 @@ public:
   /// A module import was read from the AST file.
   virtual void ModuleImportRead(serialization::SubmoduleID ID,
                                 SourceLocation ImportLoc) {}
-};
-
-class DelegatingDeserializationListener : public ASTDeserializationListener {
-  ASTDeserializationListener *Previous;
-  bool DeletePrevious;
-
-public:
-  explicit DelegatingDeserializationListener(
-      ASTDeserializationListener *Previous, bool DeletePrevious)
-      : Previous(Previous), DeletePrevious(DeletePrevious) {}
-  ~DelegatingDeserializationListener() override {
-    if (DeletePrevious)
-      delete Previous;
-  }
-
-  DelegatingDeserializationListener(const DelegatingDeserializationListener &) =
-      delete;
-  DelegatingDeserializationListener &
-  operator=(const DelegatingDeserializationListener &) = delete;
-
-  void ReaderInitialized(ASTReader *Reader) override {
-    if (Previous)
-      Previous->ReaderInitialized(Reader);
-  }
-  void IdentifierRead(serialization::IdentifierID ID,
-                      IdentifierInfo *II) override {
-    if (Previous)
-      Previous->IdentifierRead(ID, II);
-  }
-  void MacroRead(serialization::MacroID ID, MacroInfo *MI) override {
-    if (Previous)
-      Previous->MacroRead(ID, MI);
-  }
-  void TypeRead(serialization::TypeIdx Idx, QualType T) override {
-    if (Previous)
-      Previous->TypeRead(Idx, T);
-  }
-  void DeclRead(GlobalDeclID ID, const Decl *D) override {
-    if (Previous)
-      Previous->DeclRead(ID, D);
-  }
-  void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override {
-    if (Previous)
-      Previous->PredefinedDeclBuilt(ID, D);
-  }
-  void SelectorRead(serialization::SelectorID ID, Selector Sel) override {
-    if (Previous)
-      Previous->SelectorRead(ID, Sel);
-  }
-  void MacroDefinitionRead(serialization::PreprocessedEntityID PPID,
-                           MacroDefinitionRecord *MD) override {
-    if (Previous)
-      Previous->MacroDefinitionRead(PPID, MD);
-  }
-  void ModuleRead(serialization::SubmoduleID ID, Module *Mod) override {
-    if (Previous)
-      Previous->ModuleRead(ID, Mod);
-  }
-  void ModuleImportRead(serialization::SubmoduleID ID,
-                        SourceLocation ImportLoc) override {
-    if (Previous)
-      Previous->ModuleImportRead(ID, ImportLoc);
-  }
 };
 
 } // namespace clang

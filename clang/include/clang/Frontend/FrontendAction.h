@@ -37,10 +37,6 @@ class FrontendAction {
   CompilerInstance *Instance;
   friend class WrapperFrontendAction;
 
-private:
-  std::unique_ptr<ASTConsumer> CreateWrappedASTConsumer(CompilerInstance &CI,
-                                                        StringRef InFile);
-
 protected:
   /// @name Implementation Action Interface
   /// @{

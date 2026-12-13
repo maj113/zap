@@ -22,7 +22,6 @@
 #include "clang/Basic/Stack.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Frontend/CompilerInstance.h"
-#include "clang/Frontend/MultiplexConsumer.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/LiteralSupport.h"
@@ -45,317 +44,6 @@
 #include <memory>
 #include <system_error>
 using namespace clang;
-
-namespace {
-
-/// DeserializedDeclsLineRangePrinter dumps ranges of deserialized declarations
-/// to aid debugging and bug minimization. It implements ASTConsumer and
-/// ASTDeserializationListener, so that an object of
-/// DeserializedDeclsLineRangePrinter registers as its own listener. The
-/// ASTDeserializationListener interface provides the DeclRead callback that we
-/// use to collect the deserialized Decls. Note that printing or otherwise
-/// processing them as this point is dangerous, since that could trigger
-/// additional deserialization and crash compilation. Therefore, we process the
-/// collected Decls in HandleTranslationUnit method of ASTConsumer. This is a
-/// safe point, since we know that by this point all the Decls needed by the
-/// compiler frontend have been deserialized. In case our processing causes
-/// further deserialization, DeclRead from the listener might be called again.
-/// However, at that point we don't accept any more Decls for processing.
-class DeserializedDeclsSourceRangePrinter : public ASTConsumer,
-                                            ASTDeserializationListener {
-public:
-  explicit DeserializedDeclsSourceRangePrinter(
-      SourceManager &SM, std::unique_ptr<llvm::raw_fd_ostream> OS)
-      : ASTDeserializationListener(), SM(SM), OS(std::move(OS)) {}
-
-  ASTDeserializationListener *GetASTDeserializationListener() override {
-    return this;
-  }
-
-  void DeclRead(GlobalDeclID ID, const Decl *D) override {
-    if (!IsCollectingDecls)
-      return;
-    if (!D || isa<TranslationUnitDecl>(D) || isa<LinkageSpecDecl>(D) ||
-        isa<NamespaceDecl>(D) || isa<ExportDecl>(D)) {
-      // These decls cover a lot of nested declarations that might not be used,
-      // reducing the granularity and making the output less useful.
-      return;
-    }
-    if (isa<ParmVarDecl>(D)) {
-      // Parameters are covered by their functions.
-      return;
-    }
-    auto *DC = D->getLexicalDeclContext();
-    if (!DC || !shouldIncludeDeclsIn(DC))
-      return;
-
-    PendingDecls.push_back(D);
-    for (; (isa<ExportDecl>(DC) || isa<NamespaceDecl>(DC)) &&
-           ProcessedDeclContexts.insert(DC).second;
-         DC = DC->getLexicalParent()) {
-      // Add any interesting decl contexts that we have not seen before.
-      // Note that we filter them out from DeclRead as that would include all
-      // redeclarations of namespaces, potentially those that do not have any
-      // imported declarations.
-      PendingDecls.push_back(cast<Decl>(DC));
-    }
-  }
-
-  struct Position {
-    unsigned Line;
-    unsigned Column;
-
-    bool operator<(const Position &other) const {
-      return std::tie(Line, Column) < std::tie(other.Line, other.Column);
-    }
-
-    static Position GetBeginSpelling(const SourceManager &SM,
-                                     const CharSourceRange &R) {
-      SourceLocation Begin = R.getBegin();
-      return {SM.getSpellingLineNumber(Begin),
-              SM.getSpellingColumnNumber(Begin)};
-    }
-
-    static Position GetEndSpelling(const SourceManager &SM,
-                                   const CharSourceRange &Range,
-                                   const LangOptions &LangOpts) {
-      // For token ranges, compute end location for end character of the range.
-      CharSourceRange R = Lexer::getAsCharRange(Range, SM, LangOpts);
-      SourceLocation End = R.getEnd();
-      // Relex the token past the end location of the last token in the source
-      // range. If it's a semicolon, advance the location by one token.
-      Token PossiblySemi;
-      Lexer::getRawToken(End, PossiblySemi, SM, LangOpts, true);
-      if (PossiblySemi.is(tok::semi))
-        End = End.getLocWithOffset(1);
-      // Column number of the returned end position is exclusive.
-      return {SM.getSpellingLineNumber(End), SM.getSpellingColumnNumber(End)};
-    }
-  };
-
-  struct RequiredRanges {
-    StringRef Filename;
-    std::vector<std::pair<Position, Position>> FromTo;
-  };
-  void HandleTranslationUnit(ASTContext &Context) override {
-    assert(IsCollectingDecls && "HandleTranslationUnit called twice?");
-    IsCollectingDecls = false;
-
-    // Merge ranges in each of the files.
-    struct FileData {
-      std::vector<std::pair<Position, Position>> FromTo;
-      OptionalFileEntryRef Ref;
-    };
-    llvm::DenseMap<const FileEntry *, FileData> FileToRanges;
-
-    for (const Decl *D : PendingDecls) {
-      for (CharSourceRange R : getRangesToMark(D)) {
-        if (!R.isValid())
-          continue;
-
-        auto *F = SM.getFileEntryForID(SM.getFileID(R.getBegin()));
-        if (F != SM.getFileEntryForID(SM.getFileID(R.getEnd()))) {
-          // Such cases are rare and difficult to handle.
-          continue;
-        }
-
-        auto &Data = FileToRanges[F];
-        if (!Data.Ref)
-          Data.Ref = SM.getFileEntryRefForID(SM.getFileID(R.getBegin()));
-        Data.FromTo.push_back(
-            {Position::GetBeginSpelling(SM, R),
-             Position::GetEndSpelling(SM, R, D->getLangOpts())});
-      }
-    }
-
-    // To simplify output, merge consecutive and intersecting ranges.
-    std::vector<RequiredRanges> Result;
-    for (auto &[F, Data] : FileToRanges) {
-      auto &FromTo = Data.FromTo;
-      assert(!FromTo.empty());
-
-      if (!Data.Ref)
-        continue;
-
-      llvm::sort(FromTo);
-
-      std::vector<std::pair<Position, Position>> MergedRanges;
-      MergedRanges.push_back(FromTo.front());
-      for (auto It = FromTo.begin() + 1; It < FromTo.end(); ++It) {
-        if (MergedRanges.back().second < It->first) {
-          MergedRanges.push_back(*It);
-          continue;
-        }
-        if (MergedRanges.back().second < It->second)
-          MergedRanges.back().second = It->second;
-      }
-      Result.push_back({Data.Ref->getName(), std::move(MergedRanges)});
-    }
-    printJson(Result);
-  }
-
-private:
-  std::vector<const Decl *> PendingDecls;
-  llvm::SmallPtrSet<const DeclContext *, 0> ProcessedDeclContexts;
-  bool IsCollectingDecls = true;
-  const SourceManager &SM;
-  std::unique_ptr<llvm::raw_ostream> OS;
-
-  static bool shouldIncludeDeclsIn(const DeclContext *DC) {
-    assert(DC && "DC is null");
-    // We choose to work at namespace level to reduce complexity and the number
-    // of cases we care about.
-    // We still need to carefully handle composite declarations like
-    // `ExportDecl`.
-    for (; DC; DC = DC->getLexicalParent()) {
-      if (DC->isFileContext())
-        return true;
-      if (isa<ExportDecl>(DC))
-        continue; // Depends on the parent.
-      return false;
-    }
-    llvm_unreachable("DeclContext chain must end with a translation unit");
-  }
-
-  llvm::SmallVector<CharSourceRange, 2> getRangesToMark(const Decl *D) {
-    if (auto *ED = dyn_cast<ExportDecl>(D)) {
-      if (!ED->hasBraces())
-        return {SM.getExpansionRange(ED->getExportLoc())};
-
-      return {SM.getExpansionRange(SourceRange(
-                  ED->getExportLoc(),
-                  lexForLBrace(ED->getExportLoc(), D->getLangOpts()))),
-              SM.getExpansionRange(ED->getRBraceLoc())};
-    }
-
-    auto *NS = dyn_cast<NamespaceDecl>(D);
-    if (!NS)
-      return {SM.getExpansionRange(D->getSourceRange())};
-
-    SourceLocation LBraceLoc;
-    if (NS->isAnonymousNamespace()) {
-      LBraceLoc = NS->getLocation();
-    } else {
-      // Start with the location of the identifier.
-      SourceLocation TokenBeforeLBrace = NS->getLocation();
-      if (NS->hasAttrs()) {
-        for (auto *A : NS->getAttrs()) {
-          // But attributes may go after it.
-          if (SM.isBeforeInTranslationUnit(TokenBeforeLBrace,
-                                           A->getRange().getEnd())) {
-            // Give up, the attributes are often coming from macros and we
-            // cannot skip them reliably.
-            return {};
-          }
-        }
-      }
-      LBraceLoc = lexForLBrace(TokenBeforeLBrace, D->getLangOpts());
-    }
-    return {SM.getExpansionRange(SourceRange(NS->getBeginLoc(), LBraceLoc)),
-            SM.getExpansionRange(NS->getRBraceLoc())};
-  }
-
-  void printJson(llvm::ArrayRef<RequiredRanges> Result) {
-    *OS << "{\n";
-    *OS << R"(  "required_ranges": [)" << "\n";
-    for (size_t I = 0; I < Result.size(); ++I) {
-      auto &F = Result[I].Filename;
-      auto &MergedRanges = Result[I].FromTo;
-      *OS << R"(    {)" << "\n";
-      *OS << R"(      "file": ")" << F << "\"," << "\n";
-      *OS << R"(      "range": [)" << "\n";
-      for (size_t J = 0; J < MergedRanges.size(); ++J) {
-        auto &From = MergedRanges[J].first;
-        auto &To = MergedRanges[J].second;
-        *OS << R"(        {)" << "\n";
-        *OS << R"(          "from": {)" << "\n";
-        *OS << R"(            "line": )" << From.Line << ",\n";
-        *OS << R"(            "column": )" << From.Column << "\n"
-            << R"(          },)" << "\n";
-        *OS << R"(          "to": {)" << "\n";
-        *OS << R"(            "line": )" << To.Line << ",\n";
-        *OS << R"(            "column": )" << To.Column << "\n"
-            << R"(          })" << "\n";
-        *OS << R"(        })";
-        if (J < MergedRanges.size() - 1) {
-          *OS << ",";
-        }
-        *OS << "\n";
-      }
-      *OS << "      ]" << "\n" << "    }";
-      if (I < Result.size() - 1)
-        *OS << ",";
-      *OS << "\n";
-    }
-    *OS << "  ]\n";
-    *OS << "}\n";
-
-    OS->flush();
-  }
-
-  SourceLocation lexForLBrace(SourceLocation TokenBeforeLBrace,
-                              const LangOptions &LangOpts) {
-    // Now skip one token, the next should be the lbrace.
-    Token Tok;
-    if (Lexer::getRawToken(TokenBeforeLBrace, Tok, SM, LangOpts, true) ||
-        Lexer::getRawToken(Tok.getEndLoc(), Tok, SM, LangOpts, true) ||
-        Tok.getKind() != tok::l_brace) {
-      // On error or if we did not find the token we expected, avoid marking
-      // everything inside the namespace as used.
-      return SourceLocation();
-    }
-    return Tok.getLocation();
-  }
-};
-
-/// Dumps deserialized declarations.
-class DeserializedDeclsDumper : public DelegatingDeserializationListener {
-public:
-  explicit DeserializedDeclsDumper(ASTDeserializationListener *Previous,
-                                   bool DeletePrevious)
-      : DelegatingDeserializationListener(Previous, DeletePrevious) {}
-
-  void DeclRead(GlobalDeclID ID, const Decl *D) override {
-    llvm::outs() << "PCH DECL: " << D->getDeclKindName();
-    if (const NamedDecl *ND = dyn_cast<NamedDecl>(D)) {
-      llvm::outs() << " - ";
-      ND->printQualifiedName(llvm::outs());
-    }
-    llvm::outs() << "\n";
-
-    DelegatingDeserializationListener::DeclRead(ID, D);
-  }
-};
-
-/// Checks deserialized declarations and emits error if a name
-/// matches one given in command-line using -error-on-deserialized-decl.
-class DeserializedDeclsChecker : public DelegatingDeserializationListener {
-  ASTContext &Ctx;
-  std::set<std::string> NamesToCheck;
-
-public:
-  DeserializedDeclsChecker(ASTContext &Ctx,
-                           const std::set<std::string> &NamesToCheck,
-                           ASTDeserializationListener *Previous,
-                           bool DeletePrevious)
-      : DelegatingDeserializationListener(Previous, DeletePrevious), Ctx(Ctx),
-        NamesToCheck(NamesToCheck) {}
-
-  void DeclRead(GlobalDeclID ID, const Decl *D) override {
-    if (const NamedDecl *ND = dyn_cast<NamedDecl>(D))
-      if (NamesToCheck.find(ND->getNameAsString()) != NamesToCheck.end()) {
-        unsigned DiagID
-          = Ctx.getDiagnostics().getCustomDiagID(DiagnosticsEngine::Error,
-                                                 "%0 was deserialized");
-        Ctx.getDiagnostics().Report(Ctx.getFullLoc(D->getLocation()), DiagID)
-            << ND;
-      }
-
-    DelegatingDeserializationListener::DeclRead(ID, D);
-  }
-};
-
-} // end anonymous namespace
 
 FrontendAction::FrontendAction() : Instance(nullptr) {}
 
@@ -388,40 +76,6 @@ Module *FrontendAction::getCurrentModule() const {
   CompilerInstance &CI = getCompilerInstance();
   return CI.getPreprocessor().getHeaderSearchInfo().lookupModule(
       CI.getLangOpts().CurrentModule, SourceLocation(), /*AllowSearch=*/false);
-}
-
-std::unique_ptr<ASTConsumer>
-FrontendAction::CreateWrappedASTConsumer(CompilerInstance &CI,
-                                         StringRef InFile) {
-  std::unique_ptr<ASTConsumer> Consumer = CreateASTConsumer(CI, InFile);
-  if (!Consumer)
-    return nullptr;
-
-  std::vector<std::unique_ptr<ASTConsumer>> Consumers;
-  llvm::StringRef DumpDeserializedDeclarationRangesPath =
-      CI.getFrontendOpts().DumpMinimizationHintsPath;
-  if (!DumpDeserializedDeclarationRangesPath.empty()) {
-    std::error_code ErrorCode;
-    auto FileStream = std::make_unique<llvm::raw_fd_ostream>(
-        DumpDeserializedDeclarationRangesPath, ErrorCode,
-        llvm::sys::fs::OF_TextWithCRLF);
-    if (!ErrorCode) {
-      Consumers.push_back(std::make_unique<DeserializedDeclsSourceRangePrinter>(
-          CI.getSourceManager(), std::move(FileStream)));
-    } else {
-      llvm::errs() << "Failed to create output file for "
-                      "-dump-minimization-hints flag, file path: "
-                   << DumpDeserializedDeclarationRangesPath
-                   << ", error: " << ErrorCode.message() << "\n";
-    }
-  }
-
-  Consumers.push_back(std::move(Consumer));
-
-  assert(Consumers.size() >= 1 && "should have added the main consumer");
-  if (Consumers.size() == 1)
-    return std::move(Consumers.front());
-  return std::make_unique<MultiplexConsumer>(std::move(Consumers));
 }
 
 /// For preprocessed files, if the first line is the linemarker and specifies
@@ -1041,7 +695,7 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
       ReadOriginalFileName(CI, PresumedInputFile);
 
     std::unique_ptr<ASTConsumer> Consumer =
-        CreateWrappedASTConsumer(CI, PresumedInputFile);
+        CreateASTConsumer(CI, PresumedInputFile);
     if (!Consumer)
       return false;
 
@@ -1049,40 +703,18 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
     if (!isModelParsingAction())
       CI.getASTContext().setASTMutationListener(Consumer->GetASTMutationListener());
 
-    if (!CI.getPreprocessorOpts().ChainedIncludes.empty()) {
-      // Convert headers to PCH and chain them.
-      IntrusiveRefCntPtr<ExternalSemaSource> source;
-      IntrusiveRefCntPtr<ASTReader> FinalReader;
-      source = createChainedIncludesSource(CI, FinalReader);
-      if (!source)
-        return false;
-      CI.setASTReader(FinalReader);
-      CI.getASTContext().setExternalSource(source);
-    } else if (CI.getLangOpts().Modules ||
-               !CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
+    if (CI.getLangOpts().Modules ||
+        !CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
       // Use PCM or PCH.
       assert(hasPCHSupport() && "This action does not have PCH support!");
       ASTDeserializationListener *DeserialListener =
           Consumer->GetASTDeserializationListener();
-      bool DeleteDeserialListener = false;
-      if (CI.getPreprocessorOpts().DumpDeserializedPCHDecls) {
-        DeserialListener = new DeserializedDeclsDumper(DeserialListener,
-                                                       DeleteDeserialListener);
-        DeleteDeserialListener = true;
-      }
-      if (!CI.getPreprocessorOpts().DeserializedPCHDeclsToErrorOn.empty()) {
-        DeserialListener = new DeserializedDeclsChecker(
-            CI.getASTContext(),
-            CI.getPreprocessorOpts().DeserializedPCHDeclsToErrorOn,
-            DeserialListener, DeleteDeserialListener);
-        DeleteDeserialListener = true;
-      }
       if (!CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
         CI.createPCHExternalASTSource(
             CI.getPreprocessorOpts().ImplicitPCHInclude,
             CI.getPreprocessorOpts().DisablePCHOrModuleValidation,
             CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
-            DeserialListener, DeleteDeserialListener);
+            DeserialListener);
         if (!CI.getASTContext().getExternalSource())
           return false;
       }
@@ -1092,8 +724,7 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
       if (CI.getLangOpts().Modules || !CI.hasASTContext() ||
           !CI.getASTContext().getExternalSource()) {
         CI.createASTReader();
-        CI.getASTReader()->setDeserializationListener(DeserialListener,
-                                                      DeleteDeserialListener);
+        CI.getASTReader()->setDeserializationListener(DeserialListener);
       }
     }
 

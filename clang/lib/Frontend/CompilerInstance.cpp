@@ -568,45 +568,29 @@ struct ReadModuleNames : ASTReaderListener {
 
 void CompilerInstance::createPCHExternalASTSource(
     StringRef Path, DisableValidationForModuleKind DisableValidation,
-    bool AllowPCHWithCompilerErrors, void *DeserializationListener,
-    bool OwnDeserializationListener) {
+    bool AllowPCHWithCompilerErrors,
+    ASTDeserializationListener *DeserializationListener) {
+  Preprocessor &PP = getPreprocessor();
+  ASTContext &Context = getASTContext();
+  StringRef Sysroot = getHeaderSearchOpts().Sysroot;
   bool Preamble = getPreprocessorOpts().PrecompiledPreambleBytes.first != 0;
-  TheASTReader = createPCHExternalASTSource(
-      Path, getHeaderSearchOpts().Sysroot, DisableValidation,
-      AllowPCHWithCompilerErrors, getPreprocessor(), getModuleCache(),
-      getASTContext(), getPCHContainerReader(), getCodeGenOpts(),
-      DependencyCollectors,
-      DeserializationListener, OwnDeserializationListener, Preamble,
-      getFrontendOpts().UseGlobalModuleIndex);
-}
-
-IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
-    StringRef Path, StringRef Sysroot,
-    DisableValidationForModuleKind DisableValidation,
-    bool AllowPCHWithCompilerErrors, Preprocessor &PP, ModuleCache &ModCache,
-    ASTContext &Context, const PCHContainerReader &PCHContainerRdr,
-    const CodeGenOptions &CodeGenOpts,
-    ArrayRef<std::shared_ptr<DependencyCollector>> DependencyCollectors,
-    void *DeserializationListener, bool OwnDeserializationListener,
-    bool Preamble, bool UseGlobalModuleIndex) {
   const HeaderSearchOptions &HSOpts =
       PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
   auto Reader = llvm::makeIntrusiveRefCnt<ASTReader>(
-      PP, ModCache, &Context, PCHContainerRdr, CodeGenOpts,
+      PP, getModuleCache(), &Context, getPCHContainerReader(), getCodeGenOpts(),
       Sysroot.empty() ? "" : Sysroot.data(), DisableValidation,
       AllowPCHWithCompilerErrors, /*AllowConfigurationMismatch*/ false,
       HSOpts.ModulesValidateSystemHeaders,
       HSOpts.ModulesForceValidateUserHeaders,
-      HSOpts.ValidateASTInputFilesContent, UseGlobalModuleIndex);
+      HSOpts.ValidateASTInputFilesContent,
+      +getFrontendOpts().UseGlobalModuleIndex);
 
   // We need the external source to be set up before we read the AST, because
   // eagerly-deserialized declarations may use it.
   Context.setExternalSource(Reader);
 
-  Reader->setDeserializationListener(
-      static_cast<ASTDeserializationListener *>(DeserializationListener),
-      /*TakeOwnership=*/OwnDeserializationListener);
+  Reader->setDeserializationListener(DeserializationListener);
 
   for (auto &Listener : DependencyCollectors)
     Listener->attachToASTReader(*Reader);
@@ -625,7 +609,8 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
     // predefines buffer will be empty.
     PP.setPredefines(Reader->getSuggestedPredefines());
     ListenerRef.registerAll();
-    return Reader;
+    TheASTReader = std::move(Reader);
+    return;
 
   case ASTReader::Failure:
     // Unrecoverable failure: don't even try to process the input file.
@@ -642,7 +627,7 @@ IntrusiveRefCntPtr<ASTReader> CompilerInstance::createPCHExternalASTSource(
 
   ListenerRef.markAllUnavailable();
   Context.setExternalSource(nullptr);
-  return nullptr;
+  TheASTReader = nullptr;
 }
 
 void CompilerInstance::createSema(TranslationUnitKind TUKind) {

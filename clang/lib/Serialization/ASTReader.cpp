@@ -1047,12 +1047,6 @@ readULEBKeyDataLength(const unsigned char *&P) {
   return std::make_pair(KeyLen, DataLen);
 }
 
-void ASTReader::setDeserializationListener(ASTDeserializationListener *Listener,
-                                           bool TakeOwnership) {
-  DeserializationListener = Listener;
-  OwnsDeserializationListener = TakeOwnership;
-}
-
 unsigned ASTSelectorLookupTrait::ComputeHash(Selector Sel) {
   return serialization::ComputeHash(Sel);
 }
@@ -11193,10 +11187,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
   PathBuf.reserve(256);
 }
 
-ASTReader::~ASTReader() {
-  if (OwnsDeserializationListener)
-    delete DeserializationListener;
-}
+ASTReader::~ASTReader() = default;
 
 IdentifierResolver &ASTReader::getIdResolver() {
   return SemaObj ? SemaObj->IdResolver : DummyIdResolver;

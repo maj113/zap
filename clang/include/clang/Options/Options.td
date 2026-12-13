@@ -6895,11 +6895,6 @@ def emit_codegen_only : Flag<["-"], "emit-codegen-only">,
 def compiler_options_dump : Flag<["-"], "compiler-options-dump">,
   HelpText<"Dump the compiler configuration options">;
 }
-def dump_minimization_hints : Joined<["-"],
-  "dump-minimization-hints=">,
-  HelpText<"Dump ranges of deserialized declarations to use as bug minimization hints">,
-  MarshallingInfoString<FrontendOpts<"DumpMinimizationHintsPath">>;
-
 defm emit_llvm_uselists : BoolOption<"", "emit-llvm-uselists",
   CodeGenOpts<"EmitLLVMUseLists">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption], "Preserve">,
@@ -7032,13 +7027,6 @@ def fallow_pch_with_different_modules_cache_path :
 def fno_modules_share_filemanager : Flag<["-"], "fno-modules-share-filemanager">,
   HelpText<"Disable sharing the FileManager when building a module implicitly">,
   MarshallingInfoNegativeFlag<FrontendOpts<"ModulesShareFileManager">>;
-def dump_deserialized_pch_decls : Flag<["-"], "dump-deserialized-decls">,
-  HelpText<"Dump declarations that are deserialized from PCH, for testing">,
-  MarshallingInfoFlag<PreprocessorOpts<"DumpDeserializedPCHDecls">>;
-def error_on_deserialized_pch_decl : Separate<["-"], "error-on-deserialized-decl">,
-  HelpText<"Emit error if a specific declaration is deserialized from PCH, for testing">;
-def error_on_deserialized_pch_decl_EQ : Joined<["-"], "error-on-deserialized-decl=">,
-  Alias<error_on_deserialized_pch_decl>;
 def static_define : Flag<["-"], "static-define">,
   HelpText<"Should __STATIC__ be defined">,
   MarshallingInfoFlag<LangOpts<"Static">>;
@@ -7181,8 +7169,6 @@ def internal_externc_isystem : Separate<["-"], "internal-externc-isystem">,
 
 let Visibility = [CC1Option] in {
 
-def chain_include : Separate<["-"], "chain-include">, MetaVarName<"<file>">,
-  HelpText<"Include and chain a header file after turning it into PCH">;
 def preamble_bytes_EQ : Joined<["-"], "preamble-bytes=">,
   HelpText<"Assume that the precompiled header is a precompiled preamble "
            "covering the first N bytes of the main file">;
