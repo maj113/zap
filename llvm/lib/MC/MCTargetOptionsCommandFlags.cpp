@@ -14,7 +14,6 @@
 #include "llvm/MC/MCTargetOptionsCommandFlags.h"
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/Support/BackendOptions.h"
-#include "llvm/Support/LibraryOptionsContext.h"
 
 using namespace llvm;
 

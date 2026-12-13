@@ -19,7 +19,6 @@
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCObjectStreamer.h"
-#include "llvm/MC/MCValue.h"
 #include "llvm/Support/EndianStream.h"
 
 using namespace llvm;
