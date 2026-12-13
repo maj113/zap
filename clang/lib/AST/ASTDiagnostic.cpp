@@ -371,13 +371,15 @@ void clang::FormatASTNodeDiagnosticArgument(
       assert(Modifier.empty() && Argument.empty() &&
              "Invalid modifier for Qualifiers argument");
 
-      auto S = Qualifiers::getAddrSpaceAsString(static_cast<LangAS>(Val));
-      if (S.empty()) {
+      auto AS = static_cast<LangAS>(Val);
+      if (AS == LangAS::Default) {
         OS << "generic";
         OS << " address space";
       } else {
         OS << "address space";
-        OS << " '" << S << "'";
+        OS << " '";
+        Qualifiers::printAddrSpace(OS, AS);
+        OS << "'";
       }
       NeedQuotes = false;
       break;
@@ -387,7 +389,9 @@ void clang::FormatASTNodeDiagnosticArgument(
              "Invalid modifier for Qualifiers argument");
 
       Qualifiers Q(Qualifiers::fromOpaqueValue(Val));
-      auto S = Q.getAsString();
+      SmallString<32> S;
+      llvm::raw_svector_ostream SOS(S);
+      Q.print(SOS);
       if (S.empty()) {
         OS << "unqualified";
         NeedQuotes = false;

@@ -919,8 +919,10 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
 
   printFunctionAfter(Info, OS);
 
-  if (!T->getMethodQuals().empty())
-    OS << " " << T->getMethodQuals().getAsString();
+  if (!T->getMethodQuals().empty()) {
+    OS << " ";
+    T->getMethodQuals().print(OS);
+  }
 
   switch (T->getRefQualifier()) {
   case RQ_None:
@@ -2277,16 +2279,8 @@ void clang::printTemplateArgumentList(raw_ostream &OS,
   printTo(OS, Args, InnerPolicy, TPL, /*isPack*/ false, /*parmIndex*/ 0);
 }
 
-std::string PointerAuthQualifier::getAsString() const {
-  LangOptions LO;
-  return getAsString(PrintingPolicy(LO));
-}
-
-std::string PointerAuthQualifier::getAsString(const PrintingPolicy &P) const {
-  SmallString<64> Buf;
-  llvm::raw_svector_ostream StrOS(Buf);
-  print(StrOS, P);
-  return StrOS.str().str();
+void PointerAuthQualifier::print(raw_ostream &OS) const {
+  print(OS, PrintingPolicy(LangOptions()));
 }
 
 bool PointerAuthQualifier::isEmptyWhenPrinted(const PrintingPolicy &P) const {
@@ -2304,19 +2298,8 @@ void PointerAuthQualifier::print(raw_ostream &OS,
      << getExtraDiscriminator() << ")";
 }
 
-std::string Qualifiers::getAsString() const {
-  LangOptions LO;
-  return getAsString(PrintingPolicy(LO));
-}
-
-// Appends qualifiers to the given string, separated by spaces.  Will
-// prefix a space if the string is non-empty.  Will not append a final
-// space.
-std::string Qualifiers::getAsString(const PrintingPolicy &Policy) const {
-  SmallString<64> Buf;
-  llvm::raw_svector_ostream StrOS(Buf);
-  print(StrOS, Policy);
-  return std::string(StrOS.str());
+void Qualifiers::print(raw_ostream &OS) const {
+  print(OS, PrintingPolicy(LangOptions()));
 }
 
 bool Qualifiers::isEmptyWhenPrinted(const PrintingPolicy &Policy) const {
@@ -2340,53 +2323,74 @@ bool Qualifiers::isEmptyWhenPrinted(const PrintingPolicy &Policy) const {
   return true;
 }
 
-std::string Qualifiers::getAddrSpaceAsString(LangAS AS) {
+void Qualifiers::printAddrSpace(raw_ostream &OS, LangAS AS) {
+  StringRef Name;
   switch (AS) {
   case LangAS::Default:
-    return "";
+    return;
   case LangAS::opencl_global:
-    return "__global";
+    Name = "__global";
+    break;
   case LangAS::opencl_local:
-    return "__local";
+    Name = "__local";
+    break;
   case LangAS::opencl_private:
-    return "__private";
+    Name = "__private";
+    break;
   case LangAS::opencl_constant:
-    return "__constant";
+    Name = "__constant";
+    break;
   case LangAS::opencl_generic:
-    return "__generic";
+    Name = "__generic";
+    break;
   // TODO: Remove *_global_device and *_global_host after corresponding
   // attributes are deprecated for the required time.
   case LangAS::opencl_global_device:
   case LangAS::sycl_global_device:
-    return "__global_device";
+    Name = "__global_device";
+    break;
   case LangAS::opencl_global_host:
   case LangAS::sycl_global_host:
-    return "__global_host";
+    Name = "__global_host";
+    break;
   case LangAS::sycl_global:
-    return "[[clang::sycl_global]]";
+    Name = "[[clang::sycl_global]]";
+    break;
   case LangAS::sycl_local:
-    return "[[clang::sycl_local]]";
+    Name = "[[clang::sycl_local]]";
+    break;
   case LangAS::sycl_private:
-    return "[[clang::sycl_private]]";
+    Name = "[[clang::sycl_private]]";
+    break;
   case LangAS::sycl_generic:
-    return "[[clang::sycl_generic]]";
+    Name = "[[clang::sycl_generic]]";
+    break;
   case LangAS::sycl_constant:
-    return "[[clang::sycl_constant]]";
+    Name = "[[clang::sycl_constant]]";
+    break;
   case LangAS::cuda_device:
-    return "__device__";
+    Name = "__device__";
+    break;
   case LangAS::cuda_constant:
-    return "__constant__";
+    Name = "__constant__";
+    break;
   case LangAS::cuda_shared:
-    return "__shared__";
+    Name = "__shared__";
+    break;
   case LangAS::ptr32_sptr:
-    return "__sptr __ptr32";
+    Name = "__sptr __ptr32";
+    break;
   case LangAS::ptr32_uptr:
-    return "__uptr __ptr32";
+    Name = "__uptr __ptr32";
+    break;
   case LangAS::ptr64:
-    return "__ptr64";
+    Name = "__ptr64";
+    break;
   default:
-    return std::to_string(toTargetAddressSpace(AS));
+    OS << toTargetAddressSpace(AS);
+    return;
   }
+  OS << Name;
 }
 
 // Appends qualifiers to the given string, separated by spaces.  Will
@@ -2407,16 +2411,18 @@ void Qualifiers::print(raw_ostream &OS, const PrintingPolicy& Policy,
     OS << "__unaligned";
     addSpace = true;
   }
-  auto ASStr = getAddrSpaceAsString(getAddressSpace());
-  if (!ASStr.empty()) {
+  if (LangAS AS = getAddressSpace(); AS != LangAS::Default) {
     if (addSpace)
       OS << ' ';
     addSpace = true;
     // Wrap target address space into an attribute syntax
-    if (isTargetAddressSpace(getAddressSpace()))
-      OS << "__attribute__((address_space(" << ASStr << ")))";
-    else
-      OS << ASStr;
+    if (isTargetAddressSpace(AS)) {
+      OS << "__attribute__((address_space(";
+      printAddrSpace(OS, AS);
+      OS << ")))";
+    } else {
+      printAddrSpace(OS, AS);
+    }
   }
 
   if (Qualifiers::GC gc = getObjCGCAttr()) {

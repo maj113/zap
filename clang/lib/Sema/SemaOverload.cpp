@@ -11125,11 +11125,14 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
     }
 
     if (!FromQs.getPointerAuth().isEquivalent(ToQs.getPointerAuth())) {
+      SmallString<32> FromAuth, ToAuth;
+      llvm::raw_svector_ostream FromAuthOS(FromAuth), ToAuthOS(ToAuth);
+      FromQs.getPointerAuth().print(FromAuthOS);
+      ToQs.getPointerAuth().print(ToAuthOS);
       S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_ptrauth)
           << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
-          << FromTy << !!FromQs.getPointerAuth()
-          << FromQs.getPointerAuth().getAsString() << !!ToQs.getPointerAuth()
-          << ToQs.getPointerAuth().getAsString() << I + 1
+          << FromTy << !!FromQs.getPointerAuth() << FromAuth.str()
+          << !!ToQs.getPointerAuth() << ToAuth.str() << I + 1
           << (FromExpr ? FromExpr->getSourceRange() : SourceRange());
       MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
       return;
@@ -15169,11 +15172,13 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
     difference.removeObjCGCAttr();
     difference.removeAddressSpace();
     if (difference) {
-      std::string qualsString = difference.getAsString();
+      SmallString<32> qualsString;
+      llvm::raw_svector_ostream QualsOS(qualsString);
+      difference.print(QualsOS);
       Diag(LParenLoc, diag::err_pointer_to_member_call_drops_quals)
         << fnType.getUnqualifiedType()
-        << qualsString
-        << (qualsString.find(' ') == std::string::npos ? 1 : 2);
+        << qualsString.str()
+        << (qualsString.str().contains(' ') ? 2 : 1);
     }
 
     CXXMemberCallExpr *call = CXXMemberCallExpr::Create(

@@ -312,11 +312,10 @@ public:
     return Result;
   }
 
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
-
   bool isEmptyWhenPrinted(const PrintingPolicy &Policy) const;
   void print(raw_ostream &OS, const PrintingPolicy &Policy) const;
+  /// Prints with the default printing policy.
+  void print(raw_ostream &OS) const;
 
   void Profile(llvm::FoldingSetNodeID &ID) const { ID.AddInteger(Data); }
 };
@@ -791,10 +790,11 @@ public:
     return L;
   }
 
-  std::string getAsString() const;
-  std::string getAsString(const PrintingPolicy &Policy) const;
+  /// Prints the spelling of address space AS (nothing for the default one).
+  static void printAddrSpace(raw_ostream &OS, LangAS AS);
 
-  static std::string getAddrSpaceAsString(LangAS AS);
+  /// Prints with the default printing policy.
+  void print(raw_ostream &OS) const;
 
   bool isEmptyWhenPrinted(const PrintingPolicy &Policy) const;
   void print(raw_ostream &OS, const PrintingPolicy &Policy,
