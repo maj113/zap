@@ -6,15 +6,16 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contains the boilerplate required to define our various built in
-// gc lowering strategies.
+// This file defines the built-in gc lowering strategies and looks them up by
+// name.
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/IR/BuiltinGCs.h"
-#include "llvm/IR/GCStrategy.h"
+#include "llvm/ADT/Twine.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/GCStrategy.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/ErrorHandling.h"
 
 using namespace llvm;
 
@@ -116,17 +117,17 @@ public:
 
 } // end anonymous namespace
 
-// Register all the above so that they can be found at runtime.  Note that
-// these static initializers are important since the registration list is
-// constructed from their storage.
-static GCRegistry::Add<ErlangGC> A("erlang",
-                                   "erlang-compatible garbage collector");
-static GCRegistry::Add<OcamlGC> B("ocaml", "ocaml 3.10-compatible GC");
-static GCRegistry::Add<ShadowStackGC>
-    C("shadow-stack", "Very portable GC for uncooperative code generators");
-static GCRegistry::Add<StatepointGC> D("statepoint-example",
-                                       "an example strategy for statepoint");
-static GCRegistry::Add<CoreCLRGC> E("coreclr", "CoreCLR-compatible GC");
-
-// Provide hook to ensure the containing library is fully loaded.
-void llvm::linkAllBuiltinGCs() {}
+/// The built-in strategies by name; nothing else defines one.
+std::unique_ptr<GCStrategy> llvm::getGCStrategy(const StringRef Name) {
+  if (Name == "erlang")
+    return std::make_unique<ErlangGC>();
+  if (Name == "ocaml")
+    return std::make_unique<OcamlGC>();
+  if (Name == "shadow-stack")
+    return std::make_unique<ShadowStackGC>();
+  if (Name == "statepoint-example")
+    return std::make_unique<StatepointGC>();
+  if (Name == "coreclr")
+    return std::make_unique<CoreCLRGC>();
+  report_fatal_error(Twine("unsupported GC: ") + Name);
+}
