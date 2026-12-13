@@ -2072,5 +2072,3 @@ void LazyValueInfo::clear() {
   if (auto *Impl = getImpl())
     Impl->clear();
 }
-
-
