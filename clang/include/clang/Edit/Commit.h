@@ -50,7 +50,6 @@ public:
 private:
   const SourceManager &SourceMgr;
   const LangOptions &LangOpts;
-  EditedSource *Editor = nullptr;
 
   bool IsCommitable = true;
   SmallVector<Edit, 8> CachedEdits;
@@ -58,7 +57,6 @@ private:
   llvm::BumpPtrAllocator StrAlloc;
 
 public:
-  explicit Commit(EditedSource &Editor);
   Commit(const SourceManager &SM, const LangOptions &LangOpts)
       : SourceMgr(SM), LangOpts(LangOpts) {}
 
@@ -67,45 +65,17 @@ public:
   bool insert(SourceLocation loc, StringRef text, bool afterToken = false,
               bool beforePreviousInsertions = false);
 
-  bool insertAfterToken(SourceLocation loc, StringRef text,
-                        bool beforePreviousInsertions = false) {
-    return insert(loc, text, /*afterToken=*/true, beforePreviousInsertions);
-  }
-
-  bool insertBefore(SourceLocation loc, StringRef text) {
-    return insert(loc, text, /*afterToken=*/false,
-                  /*beforePreviousInsertions=*/true);
-  }
-
   bool insertFromRange(SourceLocation loc, CharSourceRange range,
                        bool afterToken = false,
                        bool beforePreviousInsertions = false);
-  bool insertWrap(StringRef before, CharSourceRange range, StringRef after);
 
   bool remove(CharSourceRange range);
 
   bool replace(CharSourceRange range, StringRef text);
   bool replaceWithInner(CharSourceRange range, CharSourceRange innerRange);
-  bool replaceText(SourceLocation loc, StringRef text,
-                   StringRef replacementText);
-
-  bool insertFromRange(SourceLocation loc, SourceRange TokenRange,
-                       bool afterToken = false,
-                       bool beforePreviousInsertions = false) {
-    return insertFromRange(loc, CharSourceRange::getTokenRange(TokenRange),
-                           afterToken, beforePreviousInsertions);
-  }
-
-  bool insertWrap(StringRef before, SourceRange TokenRange, StringRef after) {
-    return insertWrap(before, CharSourceRange::getTokenRange(TokenRange), after);
-  }
 
   bool remove(SourceRange TokenRange) {
     return remove(CharSourceRange::getTokenRange(TokenRange));
-  }
-
-  bool replace(SourceRange TokenRange, StringRef text) {
-    return replace(CharSourceRange::getTokenRange(TokenRange), text);
   }
 
   bool replaceWithInner(SourceRange TokenRange, SourceRange TokenInnerRange) {
@@ -131,8 +101,6 @@ private:
                            SourceLocation &AfterLoc);
   bool canInsertInOffset(SourceLocation OrigLoc, FileOffset Offs);
   bool canRemoveRange(CharSourceRange range, FileOffset &Offs, unsigned &Len);
-  bool canReplaceText(SourceLocation loc, StringRef text,
-                      FileOffset &Offs, unsigned &Len);
 
   bool isAtStartOfMacroExpansion(SourceLocation loc,
                                  SourceLocation *MacroBegin = nullptr) const;

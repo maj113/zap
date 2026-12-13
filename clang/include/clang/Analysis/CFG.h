@@ -126,12 +126,6 @@ public:
     return (Kind) x;
   }
 
-  void dumpToStream(llvm::raw_ostream &OS,
-                    bool TerminateWithNewLine = true) const;
-
-  void dump() const {
-    dumpToStream(llvm::errs());
-  }
 };
 
 class CFGStmt : public CFGElement {
@@ -734,15 +728,6 @@ class CFGBlock {
     CFGElement operator*() const { return (*Parent)[Index]; }
     CFGElementPtr operator->() const { return &*(Parent->begin() + Index); }
 
-    void dumpToStream(llvm::raw_ostream &OS) const {
-      OS << getIndexInBlock() + 1 << ": ";
-      (*this)->dumpToStream(OS);
-    }
-
-    void dump() const {
-      dumpToStream(llvm::errs());
-    }
-
     void Profile(llvm::FoldingSetNodeID &ID) const {
       ID.AddPointer(Parent);
       ID.AddInteger(Index);
@@ -957,8 +942,6 @@ public:
   using reverse_iterator = ElementList::reverse_iterator;
   using const_reverse_iterator = ElementList::const_reverse_iterator;
 
-  size_t getIndexInCFG() const;
-
   CFGElement                 front()       const { return Elements.front();   }
   CFGElement                 back()        const { return Elements.back();    }
 
@@ -1138,22 +1121,10 @@ public:
     NoReturn = AnalyzerOnly ? NoReturnKind::AnalyzerOnly : NoReturnKind::Real;
   }
 
-  /// Returns true if the block would eventually end with a sink (a noreturn
-  /// node).
-  bool isInevitablySinking() const;
-
   CFGTerminator getTerminator() const { return Terminator; }
 
   Stmt *getTerminatorStmt() { return Terminator.getStmt(); }
   const Stmt *getTerminatorStmt() const { return Terminator.getStmt(); }
-
-  /// \returns the last (\c rbegin()) condition, e.g. observe the following code
-  /// snippet:
-  ///   if (A && B && C)
-  /// A block would be created for \c A, \c B, and \c C. For the latter,
-  /// \c getTerminatorStmt() would retrieve the entire condition, rather than
-  /// C itself, while this method would only return C.
-  const Expr *getLastCondition() const;
 
   const Stmt *getTerminatorCondition(bool StripParens = true) const;
 
@@ -1177,16 +1148,6 @@ public:
   unsigned getBlockID() const { return BlockID; }
 
   CFG *getParent() const { return Parent; }
-
-  void dump() const;
-
-  void dump(const CFG *cfg, const LangOptions &LO, bool ShowColors = false) const;
-  void print(raw_ostream &OS, const CFG* cfg, const LangOptions &LO,
-             bool ShowColors) const;
-
-  void printTerminator(raw_ostream &OS, const LangOptions &LO) const;
-  void printTerminatorJson(raw_ostream &Out, const LangOptions &LO,
-                           bool AddQuotes) const;
 
   void printAsOperand(raw_ostream &OS, bool /*PrintType*/) {
     OS << "BB#" << getBlockID();
@@ -1490,19 +1451,6 @@ public:
   /// renaming of the getNumBlockIDs(). This is necessary because the dominator
   /// implementation needs such an interface.
   unsigned size() const { return NumBlockIDs; }
-
-  /// Returns true if the CFG has no branches. Usually it boils down to the CFG
-  /// having exactly three blocks (entry, the actual code, exit), but sometimes
-  /// more blocks appear due to having control flow that can be fully
-  /// resolved in compile time.
-  bool isLinear() const;
-
-  //===--------------------------------------------------------------------===//
-  // CFG Debugging: Pretty-Printing and Visualization.
-  //===--------------------------------------------------------------------===//
-
-  void print(raw_ostream &OS, const LangOptions &LO, bool ShowColors) const;
-  void dump(const LangOptions &LO, bool ShowColors) const;
 
   //===--------------------------------------------------------------------===//
   // Internal: constructors and data.

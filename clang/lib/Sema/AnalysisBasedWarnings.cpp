@@ -24,7 +24,6 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/OperationKinds.h"
-#include "clang/AST/ParentMap.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
@@ -2260,7 +2259,7 @@ void sema::AnalysisBasedWarnings::issueWarningsForRegisteredVarDecl(
   if (!llvm::is_contained(VarDeclPossiblyUnreachableDiags, VD))
     return;
 
-  AnalysisDeclContext AC(/*Mgr=*/nullptr, VD);
+  AnalysisDeclContext AC(VD);
 
   AC.getCFGBuildOptions().PruneTriviallyFalseEdges = true;
   AC.getCFGBuildOptions().AddEHEdges = false;
@@ -2313,7 +2312,7 @@ LifetimeSafetyTUAnalysis(Sema &S, TranslationUnitDecl *TU,
     const FunctionDecl *FD = CanonicalFD->getDefinition();
     if (!FD)
       continue;
-    AnalysisDeclContext AC(nullptr, FD);
+    AnalysisDeclContext AC(FD);
     setLifetimeSafetyCFGBuildOptions(AC);
     if (AC.getCFG())
       runLifetimeSafetyAnalysis(AC, &SemaHelper,
@@ -2366,7 +2365,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarningsForImplicitFunction(
       return;
   }
 
-  AnalysisDeclContext AC(/*AnalysisDeclContextManager=*/nullptr, D);
+  AnalysisDeclContext AC(D);
   setLifetimeSafetyCFGBuildOptions(AC);
 
   lifetimes::LifetimeSafetySemaHelperImpl SemaHelper(S);
@@ -2401,7 +2400,7 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   assert(Body);
 
   // Construct the analysis context with the specified CFG build options.
-  AnalysisDeclContext AC(/* AnalysisDeclContextManager */ nullptr, D);
+  AnalysisDeclContext AC(D);
 
   // Don't generate EH edges for CallExprs as we'd like to avoid the n^2
   // explosion for destructors that can result and the compile time hit.

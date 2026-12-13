@@ -72,9 +72,6 @@ public:
   /// it permits declarations, not just definitions.
   static bool includeCalleeInGraph(const Decl *D);
 
-  /// Lookup the node for the given declaration.
-  CallGraphNode *getNode(const Decl *) const;
-
   /// Lookup the node for the given declaration. If none found, insert
   /// one into the graph.
   CallGraphNode *getOrInsertNode(Decl *);
@@ -101,9 +98,6 @@ public:
   /// failing to add a call edge due to the analysis imprecision.
   using nodes_iterator = llvm::SetVector<CallGraphNode *>::iterator;
   using const_nodes_iterator = llvm::SetVector<CallGraphNode *>::const_iterator;
-
-  void print(raw_ostream &os) const;
-  void dump() const;
 
   void addNodesForBlocks(DeclContext *D);
 
@@ -205,9 +199,6 @@ public:
     FunctionDecl *FD = getDecl()->getAsFunction();
     return FD ? FD->getDefinition() : nullptr;
   }
-
-  void print(raw_ostream &os) const;
-  void dump() const;
 };
 
 // NOTE: we are comparing based on the callee only. So different call records
@@ -246,16 +237,6 @@ template <> struct GraphTraits<clang::CallGraphNode*> {
   static ChildIteratorType child_end(NodeType *N) { return N->end(); }
 };
 
-template <> struct GraphTraits<const clang::CallGraphNode*> {
-  using NodeType = const clang::CallGraphNode;
-  using NodeRef = const clang::CallGraphNode *;
-  using ChildIteratorType = NodeType::const_iterator;
-
-  static NodeType *getEntryNode(const clang::CallGraphNode *CGN) { return CGN; }
-  static ChildIteratorType child_begin(NodeType *N) { return N->begin();}
-  static ChildIteratorType child_end(NodeType *N) { return N->end(); }
-};
-
 template <> struct GraphTraits<clang::CallGraph*>
   : public GraphTraits<clang::CallGraphNode*> {
   static NodeType *getEntryNode(clang::CallGraph *CGN) {
@@ -280,32 +261,6 @@ template <> struct GraphTraits<clang::CallGraph*>
   }
 
   static unsigned size(clang::CallGraph *CG) { return CG->size(); }
-};
-
-template <> struct GraphTraits<const clang::CallGraph*> :
-  public GraphTraits<const clang::CallGraphNode*> {
-  static NodeType *getEntryNode(const clang::CallGraph *CGN) {
-    return CGN->getRoot();
-  }
-
-  static clang::CallGraphNode *
-  CGGetValue(clang::CallGraph::const_iterator::value_type &P) {
-    return P.second.get();
-  }
-
-  // nodes_iterator/begin/end - Allow iteration over all nodes in the graph
-  using nodes_iterator =
-      mapped_iterator<clang::CallGraph::const_iterator, decltype(&CGGetValue)>;
-
-  static nodes_iterator nodes_begin(const clang::CallGraph *CG) {
-    return nodes_iterator(CG->begin(), &CGGetValue);
-  }
-
-  static nodes_iterator nodes_end(const clang::CallGraph *CG) {
-    return nodes_iterator(CG->end(), &CGGetValue);
-  }
-
-  static unsigned size(const clang::CallGraph *CG) { return CG->size(); }
 };
 
 } // namespace llvm

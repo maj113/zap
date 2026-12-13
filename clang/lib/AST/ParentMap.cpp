@@ -126,36 +126,7 @@ ParentMap::~ParentMap() {
   delete (MapTy*) Impl;
 }
 
-void ParentMap::addStmt(Stmt* S) {
-  if (S) {
-    BuildParentMap(*(MapTy*) Impl, S);
-  }
-}
-
-void ParentMap::setParent(const Stmt *S, const Stmt *Parent) {
-  assert(S);
-  assert(Parent);
-  MapTy *M = reinterpret_cast<MapTy *>(Impl);
-  M->insert(std::make_pair(const_cast<Stmt *>(S), const_cast<Stmt *>(Parent)));
-}
-
 Stmt* ParentMap::getParent(Stmt* S) const {
   MapTy* M = (MapTy*) Impl;
   return M->lookup(S);
-}
-
-Stmt *ParentMap::getParentIgnoreParens(Stmt *S) const {
-  do {
-    S = getParent(S);
-  } while (isa_and_nonnull<ParenExpr>(S));
-  return S;
-}
-
-Stmt *ParentMap::getParentIgnoreParenCasts(Stmt *S) const {
-  do {
-    S = getParent(S);
-  }
-  while (S && (isa<ParenExpr>(S) || isa<CastExpr>(S)));
-
-  return S;
 }

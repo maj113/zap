@@ -95,7 +95,7 @@ public:
         LiveOrigins(LiveOrigins), FactMgr(FM), SemaHelper(SemaHelper),
         AST(ADC.getASTContext()), Cfg(ADC.getCFG()), FD(ADC.getDecl()),
         LSOpts(LSOpts) {
-    for (const CFGBlock *B : *ADC.getAnalysis<PostOrderCFGView>())
+    for (const CFGBlock *B : *ADC.getPostOrderCFGView())
       for (const Fact *F : FactMgr.getFacts(B))
         if (const auto *EF = F->getAs<ExpireFact>())
           checkExpiry(EF);

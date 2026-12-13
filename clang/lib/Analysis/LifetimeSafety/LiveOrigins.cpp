@@ -84,7 +84,7 @@ class AnalysisImpl
 public:
   AnalysisImpl(const CFG &C, AnalysisDeclContext &AC, FactManager &F,
                LivenessMap::Factory &SF)
-      : DataflowAnalysis(C, AC, F), FactMgr(F), Factory(SF),
+      : DataflowAnalysis(C, AC, F), Factory(SF),
         PersistentOrigins(F.getPersistentOrigins()) {}
   using DataflowAnalysis<AnalysisImpl, Lattice, Direction::Backward>::transfer;
 
@@ -201,18 +201,6 @@ public:
     return LiveOriginSet{L.Persistent, L.BlockLocal};
   }
 
-  // Dump liveness values on all test points in the program.
-  void dump(llvm::raw_ostream &OS,
-            const llvm::StringMap<ProgramPoint> &TestPoints) const {
-    llvm::dbgs() << "==========================================\n";
-    llvm::dbgs() << getAnalysisName() << " results:\n";
-    llvm::dbgs() << "==========================================\n";
-    for (const auto &Entry : TestPoints) {
-      OS << "TestPoint: " << Entry.getKey() << "\n";
-      getState(Entry.getValue()).dump(OS, FactMgr.getOriginMgr());
-    }
-  }
-
 private:
   /// Routes an origin to the half of the lattice it belongs to.
   bool isPersistent(OriginID OID) const {
@@ -236,7 +224,6 @@ private:
                              : L.BlockLocal.lookup(OID);
   }
 
-  FactManager &FactMgr;
   LivenessMap::Factory &Factory;
   /// Origins referenced from more than one basic block; see
   /// `FactManager::getPersistentOrigins`.
@@ -260,11 +247,5 @@ LiveOriginsAnalysis::~LiveOriginsAnalysis() = default;
 
 LiveOriginSet LiveOriginsAnalysis::getLiveOriginsAt(ProgramPoint P) const {
   return PImpl->getLiveOriginsAt(P);
-}
-
-void LiveOriginsAnalysis::dump(
-    llvm::raw_ostream &OS,
-    const llvm::StringMap<ProgramPoint> &TestPoints) const {
-  PImpl->dump(OS, TestPoints);
 }
 } // namespace clang::lifetimes::internal

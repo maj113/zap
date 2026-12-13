@@ -445,11 +445,6 @@ void EditedSource::applyRewrites(EditsReceiver &receiver,
                shouldAdjustRemovals);
 }
 
-void EditedSource::clearRewrites() {
-  FileEdits.clear();
-  StrAlloc.Reset();
-}
-
 StringRef EditedSource::getSourceText(FileOffset BeginOffs, FileOffset EndOffs,
                                       bool &Invalid) {
   assert(BeginOffs.getFID() == EndOffs.getFID());

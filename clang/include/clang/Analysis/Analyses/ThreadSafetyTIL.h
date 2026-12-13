@@ -1453,11 +1453,10 @@ public:
   };
 
   explicit BasicBlock(MemRegionRef A)
-      : SExpr(COP_BasicBlock), Arena(A), BlockID(0), Visited(false) {}
+      : SExpr(COP_BasicBlock), Arena(A), BlockID(0) {}
   BasicBlock(BasicBlock &B, MemRegionRef A, InstrArray &&As, InstrArray &&Is,
              Terminator *T)
-      : SExpr(COP_BasicBlock), Arena(A), BlockID(0), Visited(false),
-        Args(std::move(As)), Instrs(std::move(Is)), TermInstr(T) {}
+      : SExpr(COP_BasicBlock), Arena(A), BlockID(0), Args(std::move(As)), Instrs(std::move(Is)), TermInstr(T) {}
 
   static bool classof(const SExpr *E) { return E->opcode() == COP_BasicBlock; }
 
@@ -1514,18 +1513,11 @@ public:
     Instrs.push_back(V);
   }
 
-  // Add a new predecessor, and return the phi-node index for it.
-  // Will add an argument to all phi-nodes, initialized to nullptr.
-  unsigned addPredecessor(BasicBlock *Pred);
-
   // Reserve space for Nargs arguments.
   void reserveArguments(unsigned Nargs)   { Args.reserve(Nargs, Arena); }
 
   // Reserve space for Nins instructions.
   void reserveInstructions(unsigned Nins) { Instrs.reserve(Nins, Arena); }
-
-  // Reserve space for NumPreds predecessors, including space in phi nodes.
-  void reservePredecessors(unsigned NumPreds);
 
   /// Return the index of BB, or Predecessors.size if BB is not a predecessor.
   unsigned findPredecessorIndex(const BasicBlock *BB) const {
@@ -1566,14 +1558,6 @@ public:
 private:
   friend class SCFG;
 
-  // assign unique ids to all instructions
-  unsigned renumberInstrs(unsigned id);
-
-  unsigned topologicalSort(SimpleArray<BasicBlock *> &Blocks, unsigned ID);
-  unsigned topologicalFinalSort(SimpleArray<BasicBlock *> &Blocks, unsigned ID);
-  void computeDominator();
-  void computePostDominator();
-
   // The arena used to allocate this block.
   MemRegionRef Arena;
 
@@ -1582,10 +1566,6 @@ private:
 
   // Unique ID for this BB in the containing CFG. IDs are in topological order.
   unsigned BlockID : 31;
-
-  // Bit to determine if a block has been visited during a traversal.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned Visited : 1;
 
   // Predecessor blocks in the CFG.
   BlockArray Predecessors;
@@ -1674,8 +1654,6 @@ public:
   void setEntry(BasicBlock *BB) { Entry = BB; }
   void setExit(BasicBlock *BB)  { Exit = BB;  }
 
-  void computeNormalForm();
-
   template <class V>
   typename V::R_SExpr traverse(V &Vs, typename V::R_Ctx Ctx) {
     Vs.enterCFG(*this);
@@ -1695,8 +1673,6 @@ public:
   }
 
 private:
-  // assign unique ids to all instructions
-  void renumberInstrs();
 
   MemRegionRef Arena;
   BlockArray Blocks;
@@ -1823,10 +1799,6 @@ private:
   Variable *VarDecl;
   SExpr* Body;
 };
-
-const SExpr *getCanonicalVal(const SExpr *E);
-SExpr* simplifyToCanonicalVal(SExpr *E);
-void simplifyIncompleteArg(til::Phi *Ph);
 
 } // namespace til
 } // namespace threadSafety

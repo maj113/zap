@@ -13,7 +13,6 @@
 #ifndef LLVM_CLANG_ANALYSIS_ANALYSES_POSTORDERCFGVIEW_H
 #define LLVM_CLANG_ANALYSIS_ANALYSES_POSTORDERCFGVIEW_H
 
-#include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/BitVector.h"
@@ -24,9 +23,7 @@
 
 namespace clang {
 
-class PostOrderCFGView : public ManagedAnalysis {
-  virtual void anchor();
-
+class PostOrderCFGView {
 public:
   /// Implements a set of CFGBlocks using a BitVector.
   class CFGBlockSet {
@@ -86,12 +83,6 @@ public:
   BlockOrderCompare getComparator() const {
     return BlockOrderCompare(*this);
   }
-
-  // Used by AnalyisContext to construct this object.
-  static const void *getTag();
-
-  static std::unique_ptr<PostOrderCFGView>
-  create(AnalysisDeclContext &analysisContext);
 };
 
 } // namespace clang

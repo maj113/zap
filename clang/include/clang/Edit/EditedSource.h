@@ -73,15 +73,11 @@ public:
   EditedSource(const SourceManager &SM, const LangOptions &LangOpts)
       : SourceMgr(SM), LangOpts(LangOpts), IdentTable(LangOpts) {}
 
-  const SourceManager &getSourceManager() const { return SourceMgr; }
-  const LangOptions &getLangOpts() const { return LangOpts; }
-
   bool canInsertInOffset(SourceLocation OrigLoc, FileOffset Offs);
 
   bool commit(const Commit &commit);
 
   void applyRewrites(EditsReceiver &receiver, bool adjustRemovals = true);
-  void clearRewrites();
 
   StringRef copyString(StringRef str) { return str.copy(StrAlloc); }
   StringRef copyString(const Twine &twine);
