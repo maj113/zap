@@ -1209,7 +1209,8 @@ void SelectionDAG::DeallocateNode(SDNode *N) {
   DbgInfo->erase(N);
 
   // Invalidate extra info.
-  SDEI.erase(N);
+  if (!SDEI.empty())
+    SDEI.erase(N);
 }
 
 #ifndef NDEBUG
@@ -1482,8 +1483,17 @@ const BasicBlock *SelectionDAG::getBasicBlock() const {
 void SelectionDAG::allnodes_clear() {
   assert(&*AllNodes.begin() == &EntryNode);
   AllNodes.remove(AllNodes.begin());
-  while (!AllNodes.empty())
-    DeallocateNode(&AllNodes.front());
+  // Everything goes at once, so skip what DeallocateNode does to keep the rest
+  // of the DAG consistent: clear() drops the operand arrays, the debug values
+  // and the extra info wholesale right after.  The nodes still go back to the
+  // recycler one by one, in the same order, so later nodes reuse the same
+  // memory as before.
+  while (!AllNodes.empty()) {
+    SDNode *N = &AllNodes.front();
+    NodeAllocator.Deallocate(AllNodes.remove(N));
+    __asan_unpoison_memory_region(&N->NodeType, sizeof(N->NodeType));
+    N->NodeType = ISD::DELETED_NODE;
+  }
 #ifndef NDEBUG
   NextPersistentId = 0;
 #endif
@@ -15284,6 +15294,8 @@ SDValue SelectionDAG::makeStateFunctionCall(unsigned LibFunc, SDValue Ptr,
 
 void SelectionDAG::copyExtraInfo(SDNode *From, SDNode *To) {
   assert(From && To && "Invalid SDNode; empty source SDValue?");
+  if (SDEI.empty())
+    return;
   auto I = SDEI.find(From);
   if (I == SDEI.end())
     return;
