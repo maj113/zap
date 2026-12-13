@@ -518,8 +518,6 @@ public:
     assert((isDirect() || isTargetSpecific()) && "Invalid kind!");
     CanBeFlattened = Flatten;
   }
-
-  void dump() const;
 };
 
 /// A class for recording the number of arguments that a function

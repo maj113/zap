@@ -947,16 +947,6 @@ public:
   void DeactivateCleanupBlock(EHScopeStack::stable_iterator Cleanup,
                               llvm::Instruction *DominatingIP);
 
-  /// ActivateCleanupBlock - Activates an initially-inactive cleanup.
-  /// Cannot be used to resurrect a deactivated cleanup.
-  ///
-  /// \param DominatingIP - An instruction which is known to
-  ///   dominate the current IP (if set) and which lies along
-  ///   all paths of execution between the current IP and the
-  ///   the point at which the cleanup comes into scope.
-  void ActivateCleanupBlock(EHScopeStack::stable_iterator Cleanup,
-                            llvm::Instruction *DominatingIP);
-
   /// Enters a new scope for capturing cleanups, all of which
   /// will be executed once the scope is exited.
   class RunCleanupsScope {
@@ -2175,10 +2165,6 @@ public:
   MakeNaturalAlignAddrLValue(llvm::Value *V, QualType T,
                              KnownNonNull_t IsKnownNonNull = NotKnownNonNull);
 
-  /// Same as MakeNaturalAlignPointeeAddrLValue except that the pointer is known
-  /// to be unsigned.
-  LValue MakeNaturalAlignPointeeRawAddrLValue(llvm::Value *V, QualType T);
-
   LValue MakeNaturalAlignRawAddrLValue(llvm::Value *V, QualType T);
 
   Address EmitLoadOfReference(LValue RefLVal,
@@ -2192,14 +2178,6 @@ public:
                                     CGM.getTBAAAccessInfo(RefTy));
     return EmitLoadOfReferenceLValue(RefLVal);
   }
-
-  /// Load a pointer with type \p PtrTy stored at address \p Ptr.
-  /// Note that \p PtrTy is the type of the loaded pointer, not the addresses
-  /// it is loaded from.
-  Address EmitLoadOfPointer(Address Ptr, const PointerType *PtrTy,
-                            LValueBaseInfo *BaseInfo = nullptr,
-                            TBAAAccessInfo *TBAAInfo = nullptr);
-  LValue EmitLoadOfPointerLValue(Address Ptr, const PointerType *PtrTy);
 
 private:
   struct AllocaTracker {
@@ -2464,10 +2442,6 @@ public:
   /// Given an opaque value expression, return its RValue mapping if it exists,
   /// otherwise create one.
   RValue getOrCreateOpaqueRValueMapping(const OpaqueValueExpr *e);
-
-  /// isOpaqueValueEmitted - Return true if the opaque value expression has
-  /// already been emitted.
-  bool isOpaqueValueEmitted(const OpaqueValueExpr *E);
 
   /// Get the index of the current ArrayInitLoopExpr, if any.
   llvm::Value *getArrayInitIndex() { return ArrayInitIndex; }
@@ -2991,7 +2965,6 @@ public:
   LValue InitCapturedStruct(const CapturedStmt &S);
   llvm::Function *EmitCapturedStmt(const CapturedStmt &S, CapturedRegionKind K);
   llvm::Function *GenerateCapturedStmtFunction(const CapturedStmt &S);
-  Address GenerateCapturedStmtArgument(const CapturedStmt &S);
 private:
   /// Helpers for blocks.
   llvm::Value *EmitBlockLiteral(const CGBlockInfo &Info);
@@ -3003,11 +2976,6 @@ public:
 
   /// GetUndefRValue - Get an appropriate 'undef' rvalue for the given type.
   RValue GetUndefRValue(QualType Ty);
-
-  /// EmitUnsupportedRValue - Emit a dummy r-value using the type of E
-  /// and issue an ErrorUnsupported style diagnostic (using the
-  /// provided Name).
-  RValue EmitUnsupportedRValue(const Expr *E, const char *Name);
 
   /// EmitUnsupportedLValue - Emit a dummy l-value using the type of E and issue
   /// an ErrorUnsupported style diagnostic (using the provided Name).
@@ -3075,10 +3043,6 @@ public:
   llvm::FenceInst *
   emitAtomicFence(llvm::AtomicOrdering Order,
                   llvm::SyncScope::ID SSID = llvm::SyncScope::System);
-
-  void EmitAtomicUpdate(LValue LVal, llvm::AtomicOrdering AO,
-                        const llvm::function_ref<RValue(RValue)> &UpdateOp,
-                        bool IsVolatile);
 
   /// EmitToMemory - Change a scalar value from its value
   /// representation to its in-memory representation.
@@ -3291,8 +3255,6 @@ public:
   RValue EmitCallExpr(const CallExpr *E,
                       ReturnValueSlot ReturnValue = ReturnValueSlot(),
                       llvm::CallBase **CallOrInvoke = nullptr);
-  RValue EmitSimpleCallExpr(const CallExpr *E, ReturnValueSlot ReturnValue,
-                            llvm::CallBase **CallOrInvoke = nullptr);
   CGCallee EmitCallee(const Expr *E);
 
   void checkTargetFeatures(const CallExpr *E, const FunctionDecl *TargetDecl);
@@ -3304,22 +3266,7 @@ public:
                                   ArrayRef<llvm::Value *> args,
                                   const Twine &name = "",
                                   bool IsConvergent = false);
-  llvm::CallInst *EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                    const Twine &Name = "");
-  llvm::CallInst *EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                    ArrayRef<llvm::Value *> Args,
-                                    const Twine &Name = "");
-  llvm::CallInst *EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                    ArrayRef<llvm::Type *> Types,
-                                    ArrayRef<llvm::Value *> Args,
-                                    const Twine &Name = "");
-  llvm::CallInst *EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                    ArrayRef<llvm::Value *> Args,
-                                    llvm::Type *RetTy, const Twine &Name = "");
   llvm::CallInst *EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
-                                          const Twine &name = "");
-  llvm::CallInst *EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
-                                          ArrayRef<Address> args,
                                           const Twine &name = "");
   llvm::CallInst *EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
                                           ArrayRef<llvm::Value *> args,

@@ -112,7 +112,6 @@ struct CGBitFieldInfo {
   }
 
   void print(raw_ostream &OS) const;
-  void dump() const;
 
   /// Given a bit-field decl, build an appropriate helper object for
   /// accessing that field (which is expected to have the given offset and
@@ -243,7 +242,6 @@ public:
   }
 
   void print(raw_ostream &OS) const;
-  void dump() const;
 };
 
 }  // end namespace CodeGen

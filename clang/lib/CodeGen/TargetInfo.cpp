@@ -26,54 +26,6 @@
 using namespace clang;
 using namespace CodeGen;
 
-LLVM_DUMP_METHOD void ABIArgInfo::dump() const {
-  raw_ostream &OS = llvm::errs();
-  OS << "(ABIArgInfo Kind=";
-  switch (TheKind) {
-  case Direct:
-    OS << "Direct Type=";
-    if (llvm::Type *Ty = getCoerceToType())
-      Ty->print(OS);
-    else
-      OS << "null";
-    break;
-  case Extend:
-    OS << "Extend";
-    break;
-  case Ignore:
-    OS << "Ignore";
-    break;
-  case InAlloca:
-    OS << "InAlloca Offset=" << getInAllocaFieldIndex();
-    break;
-  case Indirect:
-    OS << "Indirect Align=" << getIndirectAlign().getQuantity()
-       << " ByVal=" << getIndirectByVal()
-       << " Realign=" << getIndirectRealign();
-    break;
-  case IndirectAliased:
-    OS << "Indirect Align=" << getIndirectAlign().getQuantity()
-       << " AadrSpace=" << getIndirectAddrSpace()
-       << " Realign=" << getIndirectRealign();
-    break;
-  case Expand:
-    OS << "Expand";
-    break;
-  case CoerceAndExpand:
-    OS << "CoerceAndExpand Type=";
-    getCoerceAndExpandType()->print(OS);
-    break;
-  case TargetSpecific:
-    OS << "TargetSpecific Type=";
-    if (llvm::Type *Ty = getCoerceToType())
-      Ty->print(OS);
-    else
-      OS << "null";
-    break;
-  }
-  OS << ")\n";
-}
-
 TargetCodeGenInfo::TargetCodeGenInfo(std::unique_ptr<ABIInfo> Info)
     : Info(std::move(Info)) {}
 
@@ -144,21 +96,6 @@ TargetCodeGenInfo::getLLVMSyncScopeID(const LangOptions &LangOpts,
                                       llvm::LLVMContext &Ctx) const {
   return Ctx.getOrInsertSyncScopeID(
       getLLVMSyncScopeStr(LangOpts, Scope, Ordering));
-}
-
-void CodeGen::addAtomicIgnoreDenormalModeMetadata(CodeGenFunction &CGF,
-                                                  llvm::Instruction &AtomicInst,
-                                                  bool AllowHalf) {
-  auto *RMW = dyn_cast<llvm::AtomicRMWInst>(&AtomicInst);
-  if (!RMW || RMW->getOperation() != llvm::AtomicRMWInst::FAdd)
-    return;
-
-  llvm::Type *Ty = RMW->getType();
-  if (!Ty->isFloatTy() && !(AllowHalf && Ty->isHalfTy()))
-    return;
-
-  RMW->setMetadata(llvm::LLVMContext::MD_atomic_ignore_denormal_mode,
-                   llvm::MDNode::get(CGF.getLLVMContext(), {}));
 }
 
 void TargetCodeGenInfo::addStackProbeTargetAttributes(

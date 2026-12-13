@@ -25,7 +25,6 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include <memory>
 
@@ -90,10 +89,6 @@ namespace {
              Diags.hasErrorOccurred());
     }
 
-    CodeGenModule &CGM() {
-      return *Builder;
-    }
-
     llvm::Module *GetModule() {
       return M.get();
     }
@@ -119,37 +114,6 @@ namespace {
           return Def;
       }
       return D;
-    }
-
-    llvm::StringRef GetMangledName(GlobalDecl GD) {
-      return Builder->getMangledName(GD);
-    }
-
-    llvm::Constant *GetAddrOfGlobal(GlobalDecl global, bool isForDefinition) {
-      return Builder->GetAddrOfGlobal(global, ForDefinition_t(isForDefinition));
-    }
-
-    llvm::Constant *GetAddrOfVTable(BaseSubobject subobject,
-                                    const CXXRecordDecl *decl) {
-      return Builder->getCXXABI().getVTableAddressPoint(subobject, decl);
-    }
-
-    llvm::Module *StartModule(llvm::StringRef ModuleName,
-                              llvm::LLVMContext &C) {
-      assert(!M && "Replacing existing Module?");
-      M.reset(new llvm::Module(ExpandModuleName(ModuleName, CodeGenOpts), C));
-
-      IRGenFinished = false;
-
-      std::unique_ptr<CodeGenModule> OldBuilder = std::move(Builder);
-
-      assert(Ctx && "must call Initialize() before calling StartModule()");
-      Initialize(*Ctx);
-
-      if (OldBuilder)
-        OldBuilder->moveLazyEmissionStates(Builder.get());
-
-      return M.get();
     }
 
     void Initialize(ASTContext &Context) override {
@@ -331,10 +295,6 @@ namespace {
 
 void CodeGenerator::anchor() { }
 
-CodeGenModule &CodeGenerator::CGM() {
-  return static_cast<CodeGeneratorImpl*>(this)->CGM();
-}
-
 llvm::Module *CodeGenerator::GetModule() {
   return static_cast<CodeGeneratorImpl*>(this)->GetModule();
 }
@@ -349,26 +309,6 @@ CGDebugInfo *CodeGenerator::getCGDebugInfo() {
 
 const Decl *CodeGenerator::GetDeclForMangledName(llvm::StringRef name) {
   return static_cast<CodeGeneratorImpl*>(this)->GetDeclForMangledName(name);
-}
-
-llvm::StringRef CodeGenerator::GetMangledName(GlobalDecl GD) {
-  return static_cast<CodeGeneratorImpl *>(this)->GetMangledName(GD);
-}
-
-llvm::Constant *CodeGenerator::GetAddrOfGlobal(GlobalDecl global,
-                                               bool isForDefinition) {
-  return static_cast<CodeGeneratorImpl*>(this)
-           ->GetAddrOfGlobal(global, isForDefinition);
-}
-
-llvm::Constant *CodeGenerator::GetAddrOfVTable(BaseSubobject base,
-                                               const CXXRecordDecl *decl) {
-  return static_cast<CodeGeneratorImpl *>(this)->GetAddrOfVTable(base, decl);
-}
-
-llvm::Module *CodeGenerator::StartModule(llvm::StringRef ModuleName,
-                                         llvm::LLVMContext &C) {
-  return static_cast<CodeGeneratorImpl*>(this)->StartModule(ModuleName, C);
 }
 
 std::unique_ptr<CodeGenerator>
@@ -390,31 +330,3 @@ clang::CreateLLVMCodeGen(const CompilerInstance &CI, StringRef ModuleName,
                            CI.getHeaderSearchOpts(), CI.getPreprocessorOpts(),
                            CI.getCodeGenOpts(), C);
 }
-
-namespace clang {
-namespace CodeGen {
-std::optional<std::pair<StringRef, StringRef>>
-DemangleTrapReasonInDebugInfo(StringRef FuncName) {
-  static const auto TrapRegex =
-      llvm::Regex(llvm::formatv("^{0}\\$(.*)\\$(.*)$", ClangTrapPrefix).str());
-  llvm::SmallVector<llvm::StringRef, 3> Matches;
-  std::string *ErrorPtr = nullptr;
-#ifndef NDEBUG
-  std::string Error;
-  ErrorPtr = &Error;
-#endif
-  if (!TrapRegex.match(FuncName, &Matches, ErrorPtr)) {
-    assert(ErrorPtr && ErrorPtr->empty() && "Invalid regex pattern");
-    return {};
-  }
-
-  if (Matches.size() != 3) {
-    assert(0 && "Expected 3 matches from Regex::match");
-    return {};
-  }
-
-  // Returns { Trap Category, Trap Message }
-  return std::make_pair(Matches[1], Matches[2]);
-}
-} // namespace CodeGen
-} // namespace clang

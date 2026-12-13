@@ -1202,10 +1202,6 @@ void CGRecordLayout::print(raw_ostream &OS) const {
   OS << "]>\n";
 }
 
-LLVM_DUMP_METHOD void CGRecordLayout::dump() const {
-  print(llvm::errs());
-}
-
 void CGBitFieldInfo::print(raw_ostream &OS) const {
   OS << "<CGBitFieldInfo"
      << " Offset:" << Offset << " Size:" << Size << " IsSigned:" << IsSigned
@@ -1214,8 +1210,4 @@ void CGBitFieldInfo::print(raw_ostream &OS) const {
      << " VolatileOffset:" << VolatileOffset
      << " VolatileStorageSize:" << VolatileStorageSize
      << " VolatileStorageOffset:" << VolatileStorageOffset.getQuantity() << ">";
-}
-
-LLVM_DUMP_METHOD void CGBitFieldInfo::dump() const {
-  print(llvm::errs());
 }

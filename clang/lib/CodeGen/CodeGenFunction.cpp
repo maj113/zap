@@ -199,12 +199,6 @@ LValue CodeGenFunction::MakeNaturalAlignRawAddrLValue(llvm::Value *V,
                                       /*MightBeSigned*/ false, *this);
 }
 
-LValue CodeGenFunction::MakeNaturalAlignPointeeRawAddrLValue(llvm::Value *V,
-                                                             QualType T) {
-  return ::makeNaturalAlignAddrLValue(V, T, /*ForPointeeType*/ true,
-                                      /*MightBeSigned*/ false, *this);
-}
-
 llvm::Type *CodeGenFunction::ConvertTypeForMem(QualType T) {
   return CGM.getTypes().ConvertTypeForMem(T);
 }

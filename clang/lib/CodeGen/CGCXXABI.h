@@ -16,7 +16,6 @@
 
 #include "CodeGenFunction.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/CodeGen/CodeGenABITypes.h"
 
 namespace llvm {
 class Constant;

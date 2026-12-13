@@ -78,7 +78,6 @@ add_clang_library(clangCodeGen
   CGStmt.cpp
   CGVTT.cpp
   CGVTables.cpp
-  CodeGenABITypes.cpp
   CodeGenAction.cpp
   CodeGenFunction.cpp
   CodeGenModule.cpp

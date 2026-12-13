@@ -18,51 +18,6 @@
 using namespace clang;
 using namespace CodeGen;
 
-llvm::Type *ConstantInitFuture::getType() const {
-  assert(Data && "dereferencing null future");
-  if (const auto *C = dyn_cast<llvm::Constant *>(Data)) {
-    return C->getType();
-  } else {
-    return cast<ConstantInitBuilderBase *>(Data)->Buffer[0]->getType();
-  }
-}
-
-void ConstantInitFuture::abandon() {
-  assert(Data && "abandoning null future");
-  if (auto *builder = dyn_cast<ConstantInitBuilderBase *>(Data)) {
-    builder->abandon(0);
-  }
-  Data = nullptr;
-}
-
-void ConstantInitFuture::installInGlobal(llvm::GlobalVariable *GV) {
-  assert(Data && "installing null future");
-  if (auto *C = dyn_cast<llvm::Constant *>(Data)) {
-    GV->setInitializer(C);
-  } else {
-    auto &builder = *cast<ConstantInitBuilderBase *>(Data);
-    assert(builder.Buffer.size() == 1);
-    builder.setGlobalInitializer(GV, builder.Buffer[0]);
-    builder.Buffer.clear();
-    Data = nullptr;
-  }
-}
-
-ConstantInitFuture
-ConstantInitBuilderBase::createFuture(llvm::Constant *initializer) {
-  assert(Buffer.empty() && "buffer not current empty");
-  Buffer.push_back(initializer);
-  return ConstantInitFuture(this);
-}
-
-// Only used in this file.
-inline ConstantInitFuture::ConstantInitFuture(ConstantInitBuilderBase *builder)
-    : Data(builder) {
-  assert(!builder->Frozen);
-  assert(builder->Buffer.size() == 1);
-  assert(builder->Buffer[0] != nullptr);
-}
-
 llvm::GlobalVariable *ConstantInitBuilderBase::createGlobal(
     llvm::Constant *initializer, const llvm::Twine &name, CharUnits alignment,
     bool constant, llvm::GlobalValue::LinkageTypes linkage,
@@ -116,17 +71,6 @@ void ConstantInitBuilderBase::abandon(size_t newEnd) {
     }
     SelfReferences.clear();
   }
-}
-
-void ConstantAggregateBuilderBase::addSize(CharUnits size) {
-  add(Builder.CGM.getSize(size));
-}
-
-llvm::Constant *
-ConstantAggregateBuilderBase::getRelativeOffset(llvm::IntegerType *offsetType,
-                                                llvm::Constant *target) {
-  return getRelativeOffsetToPosition(offsetType, target,
-                                     Builder.Buffer.size() - Begin);
 }
 
 llvm::Constant *ConstantAggregateBuilderBase::getRelativeOffsetToPosition(
@@ -193,68 +137,6 @@ void ConstantAggregateBuilderBase::getGEPIndicesTo(
   // It's rather unlikely to matter in practice.
   indices.push_back(llvm::ConstantInt::get(Builder.CGM.Int32Ty,
                                            position - Begin));
-}
-
-ConstantAggregateBuilderBase::PlaceholderPosition
-ConstantAggregateBuilderBase::addPlaceholderWithSize(llvm::Type *type) {
-  // Bring the offset up to the last field.
-  CharUnits offset = getNextOffsetFromGlobal();
-
-  // Create the placeholder.
-  auto position = addPlaceholder();
-
-  // Advance the offset past that field.
-  auto &layout = Builder.CGM.getDataLayout();
-  if (!Packed)
-    offset = offset.alignTo(CharUnits::fromQuantity(layout.getABITypeAlign(type)));
-  offset += CharUnits::fromQuantity(layout.getTypeStoreSize(type));
-
-  CachedOffsetEnd = Builder.Buffer.size();
-  CachedOffsetFromGlobal = offset;
-
-  return position;
-}
-
-CharUnits ConstantAggregateBuilderBase::getOffsetFromGlobalTo(size_t end) const{
-  size_t cacheEnd = CachedOffsetEnd;
-  assert(cacheEnd <= end);
-
-  // Fast path: if the cache is valid, just use it.
-  if (cacheEnd == end) {
-    return CachedOffsetFromGlobal;
-  }
-
-  // If the cached range ends before the index at which the current
-  // aggregate starts, recurse for the parent.
-  CharUnits offset;
-  if (cacheEnd < Begin) {
-    assert(cacheEnd == 0);
-    assert(Parent && "Begin != 0 for root builder");
-    cacheEnd = Begin;
-    offset = Parent->getOffsetFromGlobalTo(Begin);
-  } else {
-    offset = CachedOffsetFromGlobal;
-  }
-
-  // Perform simple layout on the elements in cacheEnd..<end.
-  if (cacheEnd != end) {
-    auto &layout = Builder.CGM.getDataLayout();
-    do {
-      llvm::Constant *element = Builder.Buffer[cacheEnd];
-      assert(element != nullptr &&
-             "cannot compute offset when a placeholder is present");
-      llvm::Type *elementType = element->getType();
-      if (!Packed)
-        offset = offset.alignTo(
-            CharUnits::fromQuantity(layout.getABITypeAlign(elementType)));
-      offset += CharUnits::fromQuantity(layout.getTypeStoreSize(elementType));
-    } while (++cacheEnd != end);
-  }
-
-  // Cache and return.
-  CachedOffsetEnd = cacheEnd;
-  CachedOffsetFromGlobal = offset;
-  return offset;
 }
 
 llvm::Constant *ConstantAggregateBuilderBase::finishArray(llvm::Type *eltTy) {

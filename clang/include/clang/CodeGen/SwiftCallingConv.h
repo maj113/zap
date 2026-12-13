@@ -88,15 +88,6 @@ public:
   ///   passed indirectly as an argument
   bool shouldPassIndirectly(bool asReturnValue) const;
 
-  using EnumerationCallback =
-    llvm::function_ref<void(CharUnits offset, CharUnits end, llvm::Type *type)>;
-
-  /// Enumerate the expanded components of this type.
-  ///
-  /// The component types will always be legal vector, floating-point,
-  /// integer, or pointer types.
-  void enumerateComponents(EnumerationCallback callback) const;
-
   /// Return the types for a coerce-and-expand operation.
   ///
   /// The first type matches the memory layout of the data that's been
@@ -117,12 +108,6 @@ private:
                                  const StorageEntry &second,
                                  CharUnits chunkSize);
 };
-
-/// Should an aggregate which expands to the given type sequence
-/// be passed/returned indirectly under swiftcall?
-bool shouldPassIndirectly(CodeGenModule &CGM,
-                          ArrayRef<llvm::Type*> types,
-                          bool asReturnValue);
 
 /// Return the maximum voluntary integer size for the current target.
 CharUnits getMaximumVoluntaryIntegerSize(CodeGenModule &CGM);

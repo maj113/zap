@@ -192,14 +192,6 @@ llvm::Type *CodeGenTypes::convertTypeForLoadStore(QualType T,
   return LLVMTy;
 }
 
-/// isRecordLayoutComplete - Return true if the specified type is already
-/// completely laid out.
-bool CodeGenTypes::isRecordLayoutComplete(const Type *Ty) const {
-  llvm::DenseMap<const Type*, llvm::StructType *>::const_iterator I =
-  RecordDeclTypes.find(Ty);
-  return I != RecordDeclTypes.end() && !I->second->isOpaque();
-}
-
 /// isFuncParamTypeConvertible - Return true if the specified type in a
 /// function parameter or result position can be converted to an IR type at this
 /// point. This boils down to being whether it is complete.
