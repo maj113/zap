@@ -51,13 +51,22 @@ def group(source_rel):
 
 
 def read_ninja_log(build):
-    steps = {}
+    """Output -> (start ms, end ms) of each build step. Ninja logs a line per output of a step, all with the same times
+    and command hash; only the first is kept, so a step that writes several files counts once. That matters for
+    TableGen: CMake lists every custom command output twice (relative and ${cmake_ninja_workdir}), and the instr-info,
+    subtarget, register-info and asm-matcher generators write several files each."""
+    entries = {}
     with open(os.path.join(build, ".ninja_log")) as f:
         for line in f:
             if line.startswith("#"):
                 continue
-            start, end, _, output, _ = line.rstrip("\n").split("\t")
-            steps[norm(output)] = (int(start), int(end))
+            start, end, _, output, cmdhash = line.rstrip("\n").split("\t")
+            entries[norm(output)] = (int(start), int(end), cmdhash)
+    steps, seen = {}, set()
+    for output, step in entries.items():
+        if step not in seen:
+            seen.add(step)
+            steps[output] = step[:2]
     return steps
 
 
