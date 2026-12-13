@@ -1152,18 +1152,6 @@ void llvm::Win64EH::UnwindEmitter::EmitUnwindInfo(MCStreamer &Streamer,
   ::EmitUnwindInfo(Streamer, info);
 }
 
-static const MCExpr *GetSubDivExpr(MCStreamer &Streamer, const MCSymbol *LHS,
-                                   const MCSymbol *RHS, int Div) {
-  MCContext &Context = Streamer.getContext();
-  const MCExpr *Expr =
-      MCBinaryExpr::createSub(MCSymbolRefExpr::create(LHS, Context),
-                              MCSymbolRefExpr::create(RHS, Context), Context);
-  if (Div != 1)
-    Expr = MCBinaryExpr::createDiv(Expr, MCConstantExpr::create(Div, Context),
-                                   Context);
-  return Expr;
-}
-
 static std::optional<int64_t> GetOptionalAbsDifference(MCStreamer &Streamer,
                                                        const MCSymbol *LHS,
                                                        const MCSymbol *RHS) {
