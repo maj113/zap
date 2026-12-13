@@ -851,17 +851,6 @@ void Sema::popCodeSynthesisContext() {
     --NonInstantiationEntries;
   }
 
-  // Name lookup no longer looks in this template's defining module.
-  assert(CodeSynthesisContexts.size() >=
-             CodeSynthesisContextLookupModules.size() &&
-         "forgot to remove a lookup module for a template instantiation");
-  if (CodeSynthesisContexts.size() ==
-      CodeSynthesisContextLookupModules.size()) {
-    if (Module *M = CodeSynthesisContextLookupModules.back())
-      LookupModulesCache.erase(M);
-    CodeSynthesisContextLookupModules.pop_back();
-  }
-
   // If we've left the code synthesis context for the current context stack,
   // stop remembering that we've emitted that stack.
   if (CodeSynthesisContexts.size() ==
@@ -3621,10 +3610,6 @@ bool Sema::InstantiateClassImpl(
   // Start the definition of this instantiation.
   Instantiation->startDefinition();
 
-  // The instantiation is visible here, even if it was first declared in an
-  // unimported module.
-  Instantiation->setVisibleDespiteOwningModule();
-
   // FIXME: This loses the as-written tag kind for an explicit instantiation.
   Instantiation->setTagKind(Pattern->getTagKind());
 
@@ -3821,10 +3806,6 @@ bool Sema::InstantiateEnum(SourceLocation PointOfInstantiation,
     return true;
   PrettyDeclStackTraceEntry CrashInfo(Context, Instantiation, SourceLocation(),
                                       "instantiating enum definition");
-
-  // The instantiation is visible here, even if it was first declared in an
-  // unimported module.
-  Instantiation->setVisibleDespiteOwningModule();
 
   // Enter the scope of this instantiation. We don't use
   // PushDeclContext because we don't have a scope.

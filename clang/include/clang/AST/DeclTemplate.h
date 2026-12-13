@@ -3518,6 +3518,15 @@ inline UnsignedOrNone getExpandedPackSize(const NamedDecl *Param) {
   return std::nullopt;
 }
 
+/// Whether the template parameter \p Param has a default argument.
+inline bool templateParameterHasDefaultArgument(const NamedDecl *Param) {
+  if (const auto *TTP = dyn_cast<TemplateTypeParmDecl>(Param))
+    return TTP->hasDefaultArgument();
+  if (const auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(Param))
+    return NTTP->hasDefaultArgument();
+  return cast<TemplateTemplateParmDecl>(Param)->hasDefaultArgument();
+}
+
 /// Internal helper used by Subst* nodes to retrieve a parameter from the
 /// AssociatedDecl, and the template argument substituted into it, if any.
 std::tuple<NamedDecl *, TemplateArgument>

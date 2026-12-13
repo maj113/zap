@@ -114,17 +114,8 @@ DeclContext *Sema::computeDeclContext(const CXXScopeSpec &SS,
           ClassTemplate->findPartialSpecialization(QualType(SpecType, 0));
     }
 
-    if (PartialSpec) {
-      // A declaration of the partial specialization must be visible.
-      // We can always recover here, because this only happens when we're
-      // entering the context, and that can't happen in a SFINAE context.
-      assert(!isSFINAEContext() && "partial specialization scope "
-                                   "specifier in SFINAE context?");
-      if (PartialSpec->hasDefinition() && !hasReachableDefinition(PartialSpec))
-        diagnoseMissingImport(SS.getLastQualifierNameLoc(), PartialSpec,
-                              MissingImportKind::PartialSpecialization, true);
+    if (PartialSpec)
       return PartialSpec;
-    }
 
     // If the type of the nested name specifier is the same as the
     // injected class name of the named class template, we're entering
@@ -215,20 +206,8 @@ bool Sema::RequireCompleteDeclContext(CXXScopeSpec &SS,
 bool Sema::RequireCompleteEnumDecl(EnumDecl *EnumD, SourceLocation L,
                                    CXXScopeSpec *SS) {
   if (EnumDecl *Def = EnumD->getDefinition();
-      Def && Def->isCompleteDefinition()) {
-    // If we know about the definition but it is not visible, complain.
-    NamedDecl *SuggestedDef = nullptr;
-    if (!hasReachableDefinition(Def, &SuggestedDef,
-                                /*OnlyNeedComplete*/ false)) {
-      // If the user is going to see an error here, recover by making the
-      // definition visible.
-      bool TreatAsComplete = !isSFINAEContext();
-      diagnoseMissingImport(L, SuggestedDef, MissingImportKind::Definition,
-                            /*Recover*/ TreatAsComplete);
-      return !TreatAsComplete;
-    }
+      Def && Def->isCompleteDefinition())
     return false;
-  }
 
   // Try to instantiate the definition, if this is a specialization of an
   // enumeration temploid.

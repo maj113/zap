@@ -3475,10 +3475,6 @@ void Sema::DeclareGlobalAllocationFunction(DeclarationName Name,
                          return Context.hasSameUnqualifiedType(D->getType(),
                                                                RT);
                        })) {
-          // Make the function visible to name lookup, even if we found it in
-          // an unimported module. It either is an implicitly-declared global
-          // allocation function, or is suppressing that function.
-          Func->setVisibleDespiteOwningModule();
           return;
         }
       }
@@ -3512,8 +3508,6 @@ void Sema::DeclareGlobalAllocationFunction(DeclarationName Name,
         /*TInfo=*/nullptr, SC_None, getCurFPFeatures().isFPConstrained(), false,
         true);
     Alloc->setImplicit();
-    // Global allocation functions should always be visible.
-    Alloc->setVisibleDespiteOwningModule();
 
     if (HasBadAllocExceptionSpec && getLangOpts().NewInfallible &&
         !getLangOpts().CheckNew)

@@ -97,8 +97,6 @@ public:
     ValidatedCorrections.push_back(TypoCorrection());
   }
 
-  bool includeHiddenDecls() const override { return true; }
-
   // Methods for adding potential corrections to the consumer.
   void FoundDecl(NamedDecl *ND, NamedDecl *Hiding, DeclContext *Ctx,
                  bool InBaseClass) override;

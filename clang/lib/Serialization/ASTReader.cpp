@@ -7914,14 +7914,6 @@ void ASTReader::UpdateSema() {
     }
   }
 
-  // For non-modular AST files, restore visiblity of modules.
-  for (auto &Import : PendingImportedModulesSema) {
-    if (Import.ImportLoc.isInvalid())
-      continue;
-    if (Module *Imported = getSubmodule(Import.ID)) {
-      SemaObj->makeModuleVisible(Imported, Import.ImportLoc);
-    }
-  }
   PendingImportedModulesSema.clear();
 }
 

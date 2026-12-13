@@ -178,14 +178,7 @@ unsigned TemplateParameterList::getMinRequiredArguments() const {
       break;
     }
 
-    if (const auto *TTP = dyn_cast<TemplateTypeParmDecl>(P)) {
-      if (TTP->hasDefaultArgument())
-        break;
-    } else if (const auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(P)) {
-      if (NTTP->hasDefaultArgument())
-        break;
-    } else if (const auto *TTP = dyn_cast<TemplateTemplateParmDecl>(P);
-               TTP && TTP->hasDefaultArgument())
+    if (templateParameterHasDefaultArgument(P))
       break;
 
     ++NumRequiredArgs;
