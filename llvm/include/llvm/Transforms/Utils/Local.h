@@ -513,14 +513,6 @@ recognizeBSwapOrBitReverseIdiom(Instruction *I, bool MatchBSwaps,
 //  Sanitizer utilities
 //
 
-/// Given a CallInst, check if it calls a string function known to CodeGen,
-/// and mark it with NoBuiltin if so.  To be used by sanitizers that intend
-/// to intercept string functions and want to avoid converting them to target
-/// specific instructions.
-LLVM_ABI void
-maybeMarkSanitizerLibraryCallNoBuiltin(CallInst *CI,
-                                       const TargetLibraryInfo *TLI);
-
 //===----------------------------------------------------------------------===//
 //  Transform predicates
 //

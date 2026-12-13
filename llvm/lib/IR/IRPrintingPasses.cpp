@@ -115,10 +115,3 @@ FunctionPass *llvm::createPrintFunctionPass(llvm::raw_ostream &OS,
                                             const std::string &Banner) {
   return new PrintFunctionPassWrapper(OS, Banner);
 }
-
-bool llvm::isIRPrintingPass(Pass *P) {
-  const char *PID = (const char *)P->getPassID();
-
-  return (PID == &PrintModulePassWrapper::ID) ||
-         (PID == &PrintFunctionPassWrapper::ID);
-}

@@ -29,10 +29,6 @@
 
 using namespace llvm;
 
-StringRef llvm::getPrintBFIFuncName(const LLVMContext &C) {
-  return getAnalysisOptions(C).print_bfi_func_name;
-}
-
 BlockFrequencyInfo::BlockFrequencyInfo() = default;
 
 BlockFrequencyInfo::BlockFrequencyInfo(const Function &F,

@@ -3723,20 +3723,6 @@ bool llvm::recognizeBSwapOrBitReverseIdiom(
   return true;
 }
 
-// CodeGen has special handling for some string functions that may replace
-// them with target-specific intrinsics.  Since that'd skip our interceptors
-// in ASan/MSan/TSan/DFSan, and thus make us miss some memory accesses,
-// we mark affected calls as NoBuiltin, which will disable optimization
-// in CodeGen.
-void llvm::maybeMarkSanitizerLibraryCallNoBuiltin(
-    CallInst *CI, const TargetLibraryInfo *TLI) {
-  Function *F = CI->getCalledFunction();
-  if (F && !F->hasLocalLinkage() && F->hasName() &&
-      TLI->hasOptimizedCodeGen(TLI->getLibFunc(F->getName())) &&
-      !F->doesNotAccessMemory())
-    CI->addFnAttr(Attribute::NoBuiltin);
-}
-
 bool llvm::canReplaceOperandWithVariable(const Instruction *I, unsigned OpIdx) {
   const auto *Op = I->getOperand(OpIdx);
   // We can't have a PHI with a metadata or token type.

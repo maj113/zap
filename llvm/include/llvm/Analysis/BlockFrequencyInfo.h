@@ -32,9 +32,6 @@ class Module;
 class raw_ostream;
 template <class BlockT> class BlockFrequencyInfoImpl;
 
-/// Return -print-bfi-func-name.
-LLVM_ABI StringRef getPrintBFIFuncName(const LLVMContext &C);
-
 /// BlockFrequencyInfo pass uses BlockFrequencyInfoImpl implementation to
 /// estimate IR basic block frequencies.
 class BlockFrequencyInfo {

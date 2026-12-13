@@ -367,14 +367,3 @@ stable_hash llvm::StructuralHash(const Module &M, bool DetailedHash) {
   H.update(M);
   return H.getHash();
 }
-
-FunctionHashInfo
-llvm::StructuralHashWithDifferences(const Function &F,
-                                    IgnoreOperandFunc IgnoreOp,
-                                    bool SourceQualifyLocalGlobals) {
-  StructuralHashImpl H(/*DetailedHash=*/true, IgnoreOp,
-                       SourceQualifyLocalGlobals);
-  H.update(F);
-  return FunctionHashInfo(H.getHash(), H.getIndexInstrMap(),
-                          H.getIndexPairOpndHashMap());
-}

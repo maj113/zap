@@ -1193,23 +1193,6 @@ void ModuleSlotTracker::renumberMetadataForAssembly(
   MetadataIDRenumberer().run(*M, AdditionalMetadata, AdditionalMetadataNodes);
 }
 
-void ModuleSlotTracker::collectAdditionalMetadata(
-    ArrayRef<const MDNode *> AdditionalMetadata,
-    MachineMDNodeListType &AdditionalMetadataNodes) const {
-  assert(M && "metadata collection requires a module");
-  bool IsAdditionalMetadata = false;
-  auto Collect = [&](const MDNode *N) {
-    if (IsAdditionalMetadata)
-      AdditionalMetadataNodes.emplace_back(
-          N->getContext().pImpl->getMetadataPrintID(N), N);
-  };
-  MetadataNodeVisitor Visitor(Collect);
-  Visitor.visitModuleMetadata(*M);
-  IsAdditionalMetadata = true;
-  Visitor.visitMetadata(AdditionalMetadata);
-  llvm::sort(AdditionalMetadataNodes);
-}
-
 /// Clean up after incorporating a function. This is the only way to get out of
 /// the function incorporation state that affects get*Slot/Create*Slot. Function
 /// incorporation state is indicated by TheFunction != 0.

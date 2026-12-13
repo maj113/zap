@@ -68,12 +68,6 @@ protected:
       ArrayRef<const MDNode *> AdditionalMetadata,
       MachineMDNodeListType *AdditionalMetadataNodes = nullptr) const;
 
-  /// Collect metadata reachable from \p AdditionalMetadata but not from the
-  /// module.
-  void collectAdditionalMetadata(
-      ArrayRef<const MDNode *> AdditionalMetadata,
-      MachineMDNodeListType &AdditionalMetadataNodes) const;
-
 public:
   /// Wrap a preinitialized SlotTracker.
   ModuleSlotTracker(SlotTracker &Machine, const Module *M,

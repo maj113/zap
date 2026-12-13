@@ -130,11 +130,6 @@ public:
                                           ArrayRef<int> Arguments,
                                           bool VarArgsArePassed);
 
-  /// Return metadata feeding to the CodeGen about how to generate a function
-  /// prologue for the "function" santizier.
-  LLVM_ABI MDNode *createRTTIPointerPrologue(Constant *PrologueSig,
-                                             Constant *RTTI);
-
   //===------------------------------------------------------------------===//
   // PC sections metadata.
   //===------------------------------------------------------------------===//
