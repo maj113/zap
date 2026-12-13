@@ -54,12 +54,24 @@ private:
   std::vector<Expression> Expressions;
   std::vector<uint32_t> ExprIdx;
 
-  // Value number to PHINode mapping. Used for phi-translate in scalarpre.
-  DenseMap<uint32_t, PHINode *> NumberingPhi;
+  // Value number to PHINode mapping, indexed by value number (null if none).
+  // Used for phi-translate in scalarpre.
+  std::vector<PHINode *> NumberingPhi;
 
-  // Value number to BasicBlock mapping. Used for phi-translate across
-  // MemoryPhis.
-  DenseMap<uint32_t, BasicBlock *> NumberingBB;
+  // Value number to BasicBlock mapping, indexed by value number (null if
+  // none). Used for phi-translate across MemoryPhis.
+  std::vector<BasicBlock *> NumberingBB;
+
+  template <typename T>
+  static void setNumbering(std::vector<T *> &Map, uint32_t Num, T *V) {
+    if (Num >= Map.size())
+      Map.resize(Num + 1);
+    Map[Num] = V;
+  }
+  template <typename T>
+  static T *getNumbering(const std::vector<T *> &Map, uint32_t Num) {
+    return Num < Map.size() ? Map[Num] : nullptr;
+  }
 
   // Cache for phi-translate in scalarpre.
   using PhiTranslateMap =
