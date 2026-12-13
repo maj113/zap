@@ -2520,11 +2520,6 @@ public:
   /// void*).
   void DiscardMisalignedMemberAddress(const Type *T, Expr *E);
 
-  /// Returns true if `From` is a function or pointer to a function with the
-  /// `cfi_unchecked_callee` attribute but `To` is a function or pointer to
-  /// function without this attribute.
-  bool DiscardingCFIUncheckedCallee(QualType From, QualType To) const;
-
   /// This function calls Action when it determines that E designates a
   /// misaligned member due to the packed attribute. This is used to emit
   /// local diagnostics like in reference binding.

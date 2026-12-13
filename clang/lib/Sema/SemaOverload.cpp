@@ -1906,18 +1906,6 @@ bool Sema::IsFunctionConversion(QualType FromType, QualType ToType) const {
   const auto *FromFPT = dyn_cast<FunctionProtoType>(FromFn);
   const auto *ToFPT = dyn_cast<FunctionProtoType>(ToFn);
 
-  if (FromFPT && ToFPT) {
-    if (FromFPT->hasCFIUncheckedCallee() != ToFPT->hasCFIUncheckedCallee()) {
-      QualType NewTy = Context.getFunctionType(
-          FromFPT->getReturnType(), FromFPT->getParamTypes(),
-          FromFPT->getExtProtoInfo().withCFIUncheckedCallee(
-              ToFPT->hasCFIUncheckedCallee()));
-      FromFPT = cast<FunctionProtoType>(NewTy.getTypePtr());
-      FromFn = FromFPT;
-      Changed = true;
-    }
-  }
-
   // Drop 'noexcept' if not present in target type.
   if (FromFPT && ToFPT) {
     if (FromFPT->isNothrow() && !ToFPT->isNothrow()) {

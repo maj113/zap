@@ -694,7 +694,7 @@ protected:
   void Layout(const ObjCInterfaceDecl *D);
 
   void LayoutFields(const RecordDecl *D);
-  void LayoutField(const FieldDecl *D, bool InsertExtraPadding);
+  void LayoutField(const FieldDecl *D);
   void LayoutWideBitField(uint64_t FieldSize, uint64_t StorageUnitSize,
                           bool FieldPacked, const FieldDecl *D);
   void LayoutBitField(const FieldDecl *D);
@@ -1384,7 +1384,7 @@ void ItaniumRecordLayoutBuilder::Layout(const ObjCInterfaceDecl *D) {
   // Layout each ivar sequentially.
   for (const ObjCIvarDecl *IVD = D->all_declared_ivar_begin(); IVD;
        IVD = IVD->getNextIvar())
-    LayoutField(IVD, false);
+    LayoutField(IVD);
 
   // Finally, round the size of the total struct up to the alignment of the
   // struct itself.
@@ -1394,12 +1394,8 @@ void ItaniumRecordLayoutBuilder::Layout(const ObjCInterfaceDecl *D) {
 void ItaniumRecordLayoutBuilder::LayoutFields(const RecordDecl *D) {
   // Layout each field, for now, just sequentially, respecting alignment.  In
   // the future, this will need to be tweakable by targets.
-  bool InsertExtraPadding = D->mayInsertExtraPadding(/*EmitRemark=*/true);
-  bool HasFlexibleArrayMember = D->hasFlexibleArrayMember();
-  for (auto I = D->field_begin(), End = D->field_end(); I != End; ++I) {
-    LayoutField(*I, InsertExtraPadding &&
-                        (std::next(I) != End || !HasFlexibleArrayMember));
-  }
+  for (const FieldDecl *FD : D->fields())
+    LayoutField(FD);
 }
 
 // Rounds the specified size to have it a multiple of the char size.
@@ -1760,8 +1756,7 @@ void ItaniumRecordLayoutBuilder::LayoutBitField(const FieldDecl *D) {
                   Context.toCharUnitsFromBits(UnpackedFieldAlign));
 }
 
-void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
-                                             bool InsertExtraPadding) {
+void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D) {
   auto *FieldClass = D->getType()->getAsCXXRecordDecl();
   bool IsOverlappingEmptyField =
       D->isPotentiallyOverlapping() && FieldClass->isEmpty();
@@ -1911,14 +1906,6 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
     CheckFieldPadding(Context.toBits(FieldOffset), UnpaddedFieldOffset,
                       Context.toBits(UnpackedFieldOffset),
                       Context.toBits(UnpackedFieldAlign), FieldPacked, D);
-
-  if (InsertExtraPadding) {
-    CharUnits ASanAlignment = CharUnits::fromQuantity(8);
-    CharUnits ExtraSizeForAsan = ASanAlignment;
-    if (!FieldSize.isMultipleOf(ASanAlignment))
-      ExtraSizeForAsan += ASanAlignment - (FieldSize % ASanAlignment);
-    EffectiveFieldSize = FieldSize = FieldSize + ExtraSizeForAsan;
-  }
 
   // Reserve space for this field.
   if (!IsOverlappingEmptyField) {

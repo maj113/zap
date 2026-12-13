@@ -2022,10 +2022,6 @@ protected:
     LLVM_PREFERRED_TYPE(bool)
     unsigned HasTrailingReturn : 1;
 
-    /// Whether this function has is a cfi unchecked callee.
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned CFIUncheckedCallee : 1;
-
     /// Extra information which affects how the function is called, like
     /// regparm and the calling convention.
     LLVM_PREFERRED_TYPE(CallingConv)
@@ -2639,8 +2635,6 @@ public:
   bool isSignableIntegerType(const ASTContext &Ctx) const;
   bool isAnyPointerType() const;   // Any C pointer or ObjC object pointer
   bool isCountAttributedType() const;
-  bool isCFIUncheckedCalleeFunctionType() const;
-  bool hasPointeeToCFIUncheckedCalleeFunctionType() const;
   bool isBlockPointerType() const;
   bool isVoidPointerType() const;
   bool isReferenceType() const;
@@ -4720,9 +4714,6 @@ public:
     unsigned NumExceptionType : 10;
 
     LLVM_PREFERRED_TYPE(bool)
-    unsigned HasExtraAttributeInfo : 1;
-
-    LLVM_PREFERRED_TYPE(bool)
     unsigned HasArmTypeAttributes : 1;
 
     LLVM_PREFERRED_TYPE(bool)
@@ -4730,20 +4721,8 @@ public:
     unsigned NumFunctionEffects : 4;
 
     FunctionTypeExtraBitfields()
-        : NumExceptionType(0), HasExtraAttributeInfo(false),
-          HasArmTypeAttributes(false), EffectsHaveConditions(false),
-          NumFunctionEffects(0) {}
-  };
-
-  /// A holder for extra information from attributes which aren't part of an
-  /// \p AttributedType.
-  struct alignas(void *) FunctionTypeExtraAttributeInfo {
-    /// A CFI "salt" that differentiates functions with the same prototype.
-    StringRef CFISalt;
-
-    operator bool() const { return !CFISalt.empty(); }
-
-    void Profile(llvm::FoldingSetNodeID &ID) const { ID.AddString(CFISalt); }
+        : NumExceptionType(0), HasArmTypeAttributes(false),
+          EffectsHaveConditions(false), NumFunctionEffects(0) {}
   };
 
   /// The AArch64 SME ACLE (Arm C/C++ Language Extensions) define a number
@@ -4822,10 +4801,6 @@ public:
   /// attribute. The C++11 [[noreturn]] attribute does not affect the function
   /// type.
   bool getNoReturnAttr() const { return getExtInfo().getNoReturn(); }
-
-  /// Determine whether this is a function prototype that includes the
-  /// cfi_unchecked_callee attribute.
-  bool getCFIUncheckedCalleeAttr() const;
 
   bool getCmseNSCallAttr() const { return getExtInfo().getCmseNSCall(); }
   CallingConv getCallConv() const { return getExtInfo().getCC(); }
@@ -5274,7 +5249,6 @@ class FunctionProtoType final
       private llvm::TrailingObjects<
           FunctionProtoType, QualType, SourceLocation,
           FunctionType::FunctionTypeExtraBitfields,
-          FunctionType::FunctionTypeExtraAttributeInfo,
           FunctionType::FunctionTypeArmAttributes, FunctionType::ExceptionType,
           Expr *, FunctionDecl *, FunctionType::ExtParameterInfo, Qualifiers,
           FunctionEffect, EffectConditionExpr> {
@@ -5370,24 +5344,21 @@ public:
     const ExtParameterInfo *ExtParameterInfos = nullptr;
     SourceLocation EllipsisLoc;
     FunctionEffectsRef FunctionEffects;
-    FunctionTypeExtraAttributeInfo ExtraAttributeInfo;
 
     LLVM_PREFERRED_TYPE(bool)
     unsigned Variadic : 1;
     LLVM_PREFERRED_TYPE(bool)
     unsigned HasTrailingReturn : 1;
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned CFIUncheckedCallee : 1;
     LLVM_PREFERRED_TYPE(AArch64SMETypeAttributes)
     unsigned AArch64SMEAttributes : 9;
 
     ExtProtoInfo()
-        : Variadic(false), HasTrailingReturn(false), CFIUncheckedCallee(false),
+        : Variadic(false), HasTrailingReturn(false),
           AArch64SMEAttributes(SME_NormalFunction) {}
 
     ExtProtoInfo(CallingConv CC)
         : ExtInfo(CC), Variadic(false), HasTrailingReturn(false),
-          CFIUncheckedCallee(false), AArch64SMEAttributes(SME_NormalFunction) {}
+          AArch64SMEAttributes(SME_NormalFunction) {}
 
     ExtProtoInfo withExceptionSpec(const ExceptionSpecInfo &ESI) {
       ExtProtoInfo Result(*this);
@@ -5395,25 +5366,14 @@ public:
       return Result;
     }
 
-    ExtProtoInfo withCFIUncheckedCallee(bool CFIUncheckedCallee) {
-      ExtProtoInfo Result(*this);
-      Result.CFIUncheckedCallee = CFIUncheckedCallee;
-      return Result;
-    }
-
     bool requiresFunctionProtoTypeExtraBitfields() const {
       return ExceptionSpec.Type == EST_Dynamic ||
              requiresFunctionProtoTypeArmAttributes() ||
-             requiresFunctionProtoTypeExtraAttributeInfo() ||
              !FunctionEffects.empty();
     }
 
     bool requiresFunctionProtoTypeArmAttributes() const {
       return AArch64SMEAttributes != SME_NormalFunction;
-    }
-
-    bool requiresFunctionProtoTypeExtraAttributeInfo() const {
-      return static_cast<bool>(ExtraAttributeInfo);
     }
 
     void setArmSMEAttribute(AArch64SMETypeAttributes Kind, bool Enable = true) {
@@ -5439,11 +5399,6 @@ private:
 
   unsigned numTrailingObjects(OverloadToken<FunctionTypeExtraBitfields>) const {
     return hasExtraBitfields();
-  }
-
-  unsigned
-  numTrailingObjects(OverloadToken<FunctionTypeExtraAttributeInfo>) const {
-    return hasExtraAttributeInfo();
   }
 
   unsigned numTrailingObjects(OverloadToken<ExceptionType>) const {
@@ -5538,12 +5493,6 @@ private:
 
   }
 
-  bool hasExtraAttributeInfo() const {
-    return FunctionTypeBits.HasExtraBitfields &&
-           getTrailingObjects<FunctionTypeExtraBitfields>()
-               ->HasExtraAttributeInfo;
-  }
-
   bool hasArmTypeAttributes() const {
     return FunctionTypeBits.HasExtraBitfields &&
            getTrailingObjects<FunctionTypeExtraBitfields>()
@@ -5572,12 +5521,10 @@ public:
     EPI.Variadic = isVariadic();
     EPI.EllipsisLoc = getEllipsisLoc();
     EPI.HasTrailingReturn = hasTrailingReturn();
-    EPI.CFIUncheckedCallee = hasCFIUncheckedCallee();
     EPI.ExceptionSpec = getExceptionSpecInfo();
     EPI.TypeQuals = getMethodQuals();
     EPI.RefQualifier = getRefQualifier();
     EPI.ExtParameterInfos = getExtParameterInfosOrNull();
-    EPI.ExtraAttributeInfo = getExtraAttributeInfo();
     EPI.AArch64SMEAttributes = getAArch64SMEAttributes();
     EPI.FunctionEffects = getFunctionEffects();
     return EPI;
@@ -5699,10 +5646,6 @@ public:
   /// Whether this function prototype has a trailing return type.
   bool hasTrailingReturn() const { return FunctionTypeBits.HasTrailingReturn; }
 
-  bool hasCFIUncheckedCallee() const {
-    return FunctionTypeBits.CFIUncheckedCallee;
-  }
-
   Qualifiers getMethodQuals() const {
     if (hasExtQualifiers())
       return *getTrailingObjects<Qualifiers>();
@@ -5763,13 +5706,6 @@ public:
     if (!hasExtParameterInfos())
       return nullptr;
     return getTrailingObjects<ExtParameterInfo>();
-  }
-
-  /// Return the extra attribute information.
-  FunctionTypeExtraAttributeInfo getExtraAttributeInfo() const {
-    if (hasExtraAttributeInfo())
-      return *getTrailingObjects<FunctionTypeExtraAttributeInfo>();
-    return FunctionTypeExtraAttributeInfo();
   }
 
   /// Return a bitmask describing the SME attributes on the function type, see
@@ -8327,27 +8263,6 @@ inline bool Type::isObjectPointerType() const {
     return !T->getPointeeType()->isFunctionType();
   else
     return false;
-}
-
-inline bool Type::isCFIUncheckedCalleeFunctionType() const {
-  if (const auto *Fn = getAs<FunctionProtoType>())
-    return Fn->hasCFIUncheckedCallee();
-  return false;
-}
-
-inline bool Type::hasPointeeToCFIUncheckedCalleeFunctionType() const {
-  QualType Pointee;
-  if (const auto *PT = getAs<PointerType>())
-    Pointee = PT->getPointeeType();
-  else if (const auto *RT = getAs<ReferenceType>())
-    Pointee = RT->getPointeeType();
-  else if (const auto *MPT = getAs<MemberPointerType>())
-    Pointee = MPT->getPointeeType();
-  else if (const auto *DT = getAs<DecayedType>())
-    Pointee = DT->getPointeeType();
-  else
-    return false;
-  return Pointee->isCFIUncheckedCalleeFunctionType();
 }
 
 inline bool Type::isFunctionPointerType() const {

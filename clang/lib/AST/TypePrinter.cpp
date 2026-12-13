@@ -948,9 +948,6 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
     OS << "))";
   }
 
-  if (T->hasCFIUncheckedCallee())
-    OS << " __attribute__((cfi_unchecked_callee))";
-
   if (T->hasTrailingReturn()) {
     OS << " -> ";
     print(T->getReturnType(), OS, StringRef());
@@ -1883,17 +1880,11 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::NoDeref:
     OS << "noderef";
     break;
-  case attr::CFIUncheckedCallee:
-    OS << "cfi_unchecked_callee";
-    break;
   case attr::AcquireHandle:
     OS << "acquire_handle";
     break;
   case attr::ExtVectorType:
     OS << "ext_vector_type";
-    break;
-  case attr::CFISalt:
-    OS << "cfi_salt(\"" << cast<CFISaltAttr>(T->getAttr())->getSalt() << "\")";
     break;
   case attr::NoFieldProtection:
     OS << "no_field_protection";
