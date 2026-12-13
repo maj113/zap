@@ -263,6 +263,7 @@ protected:
   static T createShuffle(Value *V1, Value *V2, ArrayRef<int> Mask,
                          ShuffleBuilderTy &Builder, Args... Arguments) {
     assert(V1 && "Expected at least one vector value.");
+    SmallVector<int> NewMask(Mask);
     if (V2)
       Builder.resizeToMatch(V1, V2);
     int VF = Mask.size();
