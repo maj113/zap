@@ -13,7 +13,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/FunctionAttrs.h"
-#include "IPOOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/PostOrderIterator.h"
@@ -772,10 +771,7 @@ static void addArgumentReturnedAttrs(const SCCNodeSet &SCCNodes,
 /// try to propagate attributes from the callsite's arguments to the parent's
 /// arguments. This may be important because inlining can cause information loss
 /// when attribute knowledge disappears with the inlined call.
-static bool addArgumentAttrsFromCallsites(const IPOOptions &Opts, Function &F) {
-  if (!Opts.enable_poison_arg_attr_prop)
-    return false;
-
+static bool addArgumentAttrsFromCallsites(Function &F) {
   bool Changed = false;
 
   // For an argument attribute to transfer from a callsite to the parent, the
@@ -981,7 +977,7 @@ static bool inferInitializes(Argument &A, Function &F) {
 }
 
 /// Deduce nocapture attributes for the SCC.
-static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
+static void addArgumentAttrs(const SCCNodeSet &SCCNodes,
                              SmallPtrSet<Function *, 8> &Changed,
                              bool SkipInitializes) {
   ArgumentGraph AG;
@@ -1001,7 +997,7 @@ static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
     if (!F->hasExactDefinition())
       continue;
 
-    if (addArgumentAttrsFromCallsites(Opts, *F))
+    if (addArgumentAttrsFromCallsites(*F))
       Changed.insert(F);
 
     // Functions that are readonly (or readnone) and nounwind and don't return
@@ -1689,49 +1685,46 @@ static void inferConvergent(const SCCNodeSet &SCCNodes,
 /// instruction for compliance to the attribute assumptions.
 ///
 /// Returns true if any changes to function attributes were made.
-static void inferAttrsFromFunctionBodies(const IPOOptions &Opts,
-                                         const SCCNodeSet &SCCNodes,
+static void inferAttrsFromFunctionBodies(const SCCNodeSet &SCCNodes,
                                          SmallPtrSet<Function *, 8> &Changed) {
   AttributeInferer AI;
 
-  if (Opts.nounwind_inference)
-    // Request to infer nounwind attribute for all the functions in the SCC if
-    // every callsite within the SCC is not throwing (except for calls to
-    // functions within the SCC). Note that nounwind attribute suffers from
-    // derefinement - results may change depending on how functions are
-    // optimized. Thus it can be inferred only from exact definitions.
-    AI.registerAttrInference(AttributeInferer::InferenceDescriptor{
-        Attribute::NoUnwind,
-        // Skip non-throwing functions.
-        [](const Function &F) { return F.doesNotThrow(); },
-        // Instructions that break non-throwing assumption.
-        [&SCCNodes](Instruction &I) {
-          return InstrBreaksNonThrowing(I, SCCNodes);
-        },
-        [](Function &F) {
-          F.setDoesNotThrow();
-        },
-        /* RequiresExactDefinition= */ true});
+  // Request to infer nounwind attribute for all the functions in the SCC if
+  // every callsite within the SCC is not throwing (except for calls to
+  // functions within the SCC). Note that nounwind attribute suffers from
+  // derefinement - results may change depending on how functions are
+  // optimized. Thus it can be inferred only from exact definitions.
+  AI.registerAttrInference(AttributeInferer::InferenceDescriptor{
+      Attribute::NoUnwind,
+      // Skip non-throwing functions.
+      [](const Function &F) { return F.doesNotThrow(); },
+      // Instructions that break non-throwing assumption.
+      [&SCCNodes](Instruction &I) {
+        return InstrBreaksNonThrowing(I, SCCNodes);
+      },
+      [](Function &F) {
+        F.setDoesNotThrow();
+      },
+      /* RequiresExactDefinition= */ true});
 
-  if (Opts.nofree_inference)
-    // Request to infer nofree attribute for all the functions in the SCC if
-    // every callsite within the SCC does not directly or indirectly free
-    // memory (except for calls to functions within the SCC). Note that nofree
-    // attribute suffers from derefinement - results may change depending on
-    // how functions are optimized. Thus it can be inferred only from exact
-    // definitions.
-    AI.registerAttrInference(AttributeInferer::InferenceDescriptor{
-        Attribute::NoFree,
-        // Skip functions known not to free memory.
-        [](const Function &F) { return F.doesNotFreeMemory(); },
-        // Instructions that break non-deallocating assumption.
-        [&SCCNodes](Instruction &I) {
-          return InstrBreaksNoFree(I, SCCNodes);
-        },
-        [](Function &F) {
-          F.setDoesNotFreeMemory();
-        },
-        /* RequiresExactDefinition= */ true});
+  // Request to infer nofree attribute for all the functions in the SCC if
+  // every callsite within the SCC does not directly or indirectly free
+  // memory (except for calls to functions within the SCC). Note that nofree
+  // attribute suffers from derefinement - results may change depending on
+  // how functions are optimized. Thus it can be inferred only from exact
+  // definitions.
+  AI.registerAttrInference(AttributeInferer::InferenceDescriptor{
+      Attribute::NoFree,
+      // Skip functions known not to free memory.
+      [](const Function &F) { return F.doesNotFreeMemory(); },
+      // Instructions that break non-deallocating assumption.
+      [&SCCNodes](Instruction &I) {
+        return InstrBreaksNoFree(I, SCCNodes);
+      },
+      [](Function &F) {
+        F.setDoesNotFreeMemory();
+      },
+      /* RequiresExactDefinition= */ true});
 
   AI.registerAttrInference(AttributeInferer::InferenceDescriptor{
       Attribute::NoSync,
@@ -1943,19 +1936,18 @@ deriveAttrsInPostOrder(ArrayRef<Function *> Functions, AARGetterT &&AARGetter,
   if (Nodes.SCCNodes.empty())
     return {};
 
-  const IPOOptions &Opts = getIPOOptions(*Nodes.SCCNodes.front());
   SmallPtrSet<Function *, 8> Changed;
   if (ArgAttrsOnly) {
     // ArgAttrsOnly means to only infer attributes that may aid optimizations
     // on the *current* function. "initializes" attribute is to aid
     // optimizations (like DSE) on the callers, so skip "initializes" here.
-    addArgumentAttrs(Opts, Nodes.SCCNodes, Changed, /*SkipInitializes=*/true);
+    addArgumentAttrs(Nodes.SCCNodes, Changed, /*SkipInitializes=*/true);
     return Changed;
   }
 
   addArgumentReturnedAttrs(Nodes.SCCNodes, Changed);
   addMemoryAttrs(Nodes.SCCNodes, AARGetter, Changed);
-  addArgumentAttrs(Opts, Nodes.SCCNodes, Changed, /*SkipInitializes=*/false);
+  addArgumentAttrs(Nodes.SCCNodes, Changed, /*SkipInitializes=*/false);
   inferConvergent(Nodes.SCCNodes, Changed);
   addNoReturnAttrs(Nodes.SCCNodes, Changed);
   addColdAttrs(Nodes.SCCNodes, Changed);
@@ -1963,7 +1955,7 @@ deriveAttrsInPostOrder(ArrayRef<Function *> Functions, AARGetterT &&AARGetter,
   addNoUndefAttrs(Nodes.SCCNodes, Changed);
   addNoAliasAttrs(Nodes.SCCNodes, Changed);
   addNonNullAttrs(Nodes.SCCNodes, Changed);
-  inferAttrsFromFunctionBodies(Opts, Nodes.SCCNodes, Changed);
+  inferAttrsFromFunctionBodies(Nodes.SCCNodes, Changed);
   addNoRecurseAttrs(Nodes.SCCNodes, Changed);
 
   // Finally, infer the maximal set of attributes from the ones we've inferred

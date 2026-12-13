@@ -1581,13 +1581,11 @@ OptimizeFunctions(Module &M,
 
     if (hasChangeableCC(&F, ChangeableCCCache)) {
       TargetTransformInfo &TTI = GetTTI(F);
-      // Change the calling convention to coldcc if either stress testing is
-      // enabled or the target would like to use coldcc on functions which are
-      // cold at all call sites and the callers contain no other non coldcc
-      // calls.
-      if (Opts.enable_coldcc_stress_test ||
-          (TTI.useColdCCForColdCall(F) &&
-           isValidCandidateForColdCC(Opts, F, GetBFI, HasOnlyColdCalls))) {
+      // Change the calling convention to coldcc if the target would like to
+      // use coldcc on functions which are cold at all call sites and the
+      // callers contain no other non coldcc calls.
+      if (TTI.useColdCCForColdCall(F) &&
+          isValidCandidateForColdCC(Opts, F, GetBFI, HasOnlyColdCalls)) {
         ChangeableCCCache.erase(&F);
         F.setCallingConv(CallingConv::Cold);
         changeCallSitesToColdCC(&F);
@@ -2171,7 +2169,7 @@ static bool OptimizeNonTrivialIFuncs(
           // The caller is a version of a known IFunc.
           if (auto It = VersionOf.find(Caller); It != VersionOf.end())
             CallerIF = It->second;
-          else if (!CallerIsFMV && Opts.optimize_non_fmv_callers) {
+          else if (!CallerIsFMV) {
             // The caller is non-FMV.
             auto [It, Inserted] = FeatureMask.try_emplace(Caller);
             if (Inserted)
@@ -2272,8 +2270,7 @@ static bool OptimizeNonTrivialIFuncs(
     auto &Callees = VersionedFuncs[CalleeIF];
 
     // Optimize non-FMV calls.
-    if (Opts.optimize_non_fmv_callers)
-      staticallyResolveCalls(NonFMVCallers, Callees, /*CallerIsFMV=*/false);
+    staticallyResolveCalls(NonFMVCallers, Callees, /*CallerIsFMV=*/false);
 
     // Optimize FMV calls.
     for (GlobalIFunc *CallerIF : CallerIFuncs) {

@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/Function.h"
-#include "IROptions.h"
 #include "SymbolTableListTraitsImpl.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitVector.h"
@@ -492,8 +491,7 @@ Function::Function(FunctionType *Ty, LinkageTypes Linkage, unsigned AddrSpace,
 
   // We only need a symbol table for a function if the context keeps value names
   if (!getContext().shouldDiscardValueNames())
-    SymTab = std::make_unique<ValueSymbolTable>(
-        getIROptions(getContext()).non_global_value_max_name_size);
+    SymTab = std::make_unique<ValueSymbolTable>(/*MaxNameSize=*/1024);
 
   // If the function has arguments, mark them as lazily built.
   if (Ty->getNumParams())

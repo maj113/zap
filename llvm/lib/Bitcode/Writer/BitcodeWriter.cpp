@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Bitcode/BitcodeWriter.h"
-#include "BitWriterOptions.h"
 #include "ValueEnumerator.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -148,11 +147,13 @@ void BitcodeWriterBase::writeModuleVersion() {
   Stream.EmitRecord(bitc::MODULE_CODE_VERSION, ArrayRef<uint64_t>{2});
 }
 
+/// The number of non-metadata strings above which the metadata block gets an
+/// index for lazy loading.
+static constexpr unsigned MDIndexThreshold = 25;
+
 /// Base class to manage the module bitcode writing.
 class ModuleBitcodeWriterBase : public BitcodeWriterBase {
 protected:
-  const BitWriterOptions &Opts;
-
   /// The Module to write to bitcode.
   const Module &M;
 
@@ -170,9 +171,7 @@ public:
                           BitstreamWriter &Stream,
                           bool ShouldPreserveUseListOrder)
       : BitcodeWriterBase(Stream, StrtabBuilder),
-        Opts(getBitWriterOptions(M.getContext())), M(M),
-        VE(M,
-           valueOr(Opts.preserve_bc_uselistorder, ShouldPreserveUseListOrder)) {}
+        M(M), VE(M, ShouldPreserveUseListOrder) {}
 
 protected:
   void writeGUIDList();
@@ -2383,7 +2382,7 @@ void ModuleBitcodeWriter::writeModuleMetadata() {
 
   // We only emit an index for the metadata record if we have more than a given
   // (naive) threshold of metadatas, otherwise it is not worth it.
-  if (VE.getNonMDStrings().size() > Opts.bitcode_mdindex_threshold) {
+  if (VE.getNonMDStrings().size() > MDIndexThreshold) {
     // Write a placeholder value in for the offset of the metadata index,
     // which is written after the records, so that it can include
     // the offset of each entry. The placeholder offset will be
@@ -2404,7 +2403,7 @@ void ModuleBitcodeWriter::writeModuleMetadata() {
   // Write all the records
   writeMetadataRecords(VE.getNonMDStrings(), Record, &MDAbbrevs, &IndexPos);
 
-  if (VE.getNonMDStrings().size() > Opts.bitcode_mdindex_threshold) {
+  if (VE.getNonMDStrings().size() > MDIndexThreshold) {
     // Now that we have emitted all the records we will emit the index. But
     // first
     // backpatch the forward reference so that the reader can skip the records
@@ -4316,8 +4315,7 @@ void llvm::WriteBitcodeToFile(const Module &M, raw_ostream &Out,
     emitDarwinBCHeaderAndTrailer(Buffer, TT);
     Out.write(Buffer.data(), Buffer.size());
   } else {
-    BitcodeWriter Writer(
-        Out, getBitWriterOptions(M.getContext()).bitcode_flush_threshold);
+    BitcodeWriter Writer(Out);
     Write(Writer);
   }
 }

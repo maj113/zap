@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "IROptions.h"
 #include "LLVMContextImpl.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -618,20 +617,12 @@ void TypePrinting::incorporateTypes() {
   NamedTypes.erase(NextToUse, NamedTypes.end());
 }
 
-static void printAddressSpace(const Module *M, unsigned AS, raw_ostream &OS,
+static void printAddressSpace(unsigned AS, raw_ostream &OS,
                               StringRef Prefix = " ", StringRef Suffix = "",
                               bool ForcePrint = false) {
   if (AS == 0 && !ForcePrint)
     return;
-  OS << Prefix << "addrspace(";
-  StringRef ASName = M && getIROptions(M->getContext()).print_addrspace_name
-                         ? M->getDataLayout().getAddressSpaceName(AS)
-                         : "";
-  if (!ASName.empty())
-    OS << "\"" << ASName << "\"";
-  else
-    OS << AS;
-  OS << ")" << Suffix;
+  OS << Prefix << "addrspace(" << AS << ")" << Suffix;
 }
 
 /// Write the specified type to the specified raw_ostream, making use of type
@@ -693,7 +684,7 @@ void TypePrinting::print(Type *Ty, raw_ostream &OS) {
   case Type::PointerTyID: {
     PointerType *PTy = cast<PointerType>(Ty);
     OS << "ptr";
-    printAddressSpace(M, PTy->getAddressSpace(), OS);
+    printAddressSpace(PTy->getAddressSpace(), OS);
     return;
   }
   case Type::ArrayTyID: {
@@ -2793,7 +2784,6 @@ static void writeAsOperandInternal(raw_ostream &Out, const Metadata *MD,
 namespace {
 
 class AssemblyWriter {
-  const IROptions &Opts;
   formatted_raw_ostream &Out;
   const Module *TheModule = nullptr;
   std::unique_ptr<SlotTracker> SlotTrackerStorage;
@@ -2809,8 +2799,7 @@ class AssemblyWriter {
 
 public:
   /// Construct an AssemblyWriter with an external SlotTracker
-  AssemblyWriter(const IROptions &Opts, formatted_raw_ostream &o,
-                 SlotTracker &Mac, const Module *M,
+  AssemblyWriter(formatted_raw_ostream &o, SlotTracker &Mac, const Module *M,
                  AssemblyAnnotationWriter *AAW, bool IsForDebug,
                  bool ShouldPreserveUseListOrder = false);
 
@@ -2878,21 +2867,12 @@ private:
 
 } // end anonymous namespace
 
-// The options of what has no LLVMContext: a detached debug record.
-constexpr IROptions DefaultOptions;
-
-static const IROptions &getOptions(const Module *M) {
-  return M ? getIROptions(M->getContext()) : DefaultOptions;
-}
-
-AssemblyWriter::AssemblyWriter(const IROptions &Opts, formatted_raw_ostream &o,
-                               SlotTracker &Mac, const Module *M,
-                               AssemblyAnnotationWriter *AAW, bool IsForDebug,
-                               bool ShouldPreserveUseListOrder)
-    : Opts(Opts), Out(o), TheModule(M), Machine(Mac), TypePrinter(M),
+AssemblyWriter::AssemblyWriter(formatted_raw_ostream &o, SlotTracker &Mac,
+                               const Module *M, AssemblyAnnotationWriter *AAW,
+                               bool IsForDebug, bool ShouldPreserveUseListOrder)
+    : Out(o), TheModule(M), Machine(Mac), TypePrinter(M),
       AnnotationWriter(AAW), IsForDebug(IsForDebug),
-      ShouldPreserveUseListOrder(
-          valueOr(Opts.preserve_ll_uselistorder, ShouldPreserveUseListOrder)) {}
+      ShouldPreserveUseListOrder(ShouldPreserveUseListOrder) {}
 
 void AssemblyWriter::writeOperand(const Value *Operand, bool PrintType) {
   if (!Operand) {
@@ -3286,7 +3266,7 @@ void AssemblyWriter::printGlobal(const GlobalVariable *GV) {
   if (!UA.empty())
     Out << UA << ' ';
 
-  printAddressSpace(GV->getParent(), GV->getType()->getAddressSpace(), Out,
+  printAddressSpace(GV->getType()->getAddressSpace(), Out,
                     /*Prefix=*/"", /*Suffix=*/" ");
   if (GV->isExternallyInitialized()) Out << "externally_initialized ";
   Out << (GV->isConstant() ? "constant " : "global ");
@@ -3564,7 +3544,7 @@ void AssemblyWriter::printFunction(const Function *F) {
   const Module *Mod = F->getParent();
   bool ForcePrintAddressSpace =
       !Mod || Mod->getDataLayout().getProgramAddressSpace() != 0;
-  printAddressSpace(Mod, F->getAddressSpace(), Out, /*Prefix=*/" ",
+  printAddressSpace(F->getAddressSpace(), Out, /*Prefix=*/" ",
                     /*Suffix=*/"", ForcePrintAddressSpace);
   if (Attrs.hasFnAttrs())
     Out << " #" << Machine.getAttributeGroupSlot(Attrs.getFnAttrs());
@@ -3596,13 +3576,6 @@ void AssemblyWriter::printFunction(const Function *F) {
   if (F->hasPersonalityFn()) {
     Out << " personality ";
     writeOperand(F->getPersonalityFn(), /*PrintType=*/true);
-  }
-
-  if (Opts.print_prof_data) {
-    if (auto *MDProf = F->getMetadata(LLVMContext::MD_prof)) {
-      Out << " ";
-      MDProf->print(Out, TheModule, /*IsForDebug=*/true);
-    }
   }
 
   if (F->isDeclaration()) {
@@ -3725,26 +3698,6 @@ void AssemblyWriter::printInfoComment(const Value &V, bool isMaterializable) {
 
   if (AnnotationWriter && !isMaterializable)
     AnnotationWriter->printInfoComment(V, Out);
-
-  if (Opts.print_inst_debug_locs) {
-    if (auto *I = dyn_cast<Instruction>(&V)) {
-      if (I->getDebugLoc()) {
-        Out << " ; ";
-        I->getDebugLoc().print(Out);
-      }
-    }
-  }
-  if (Opts.print_prof_data) {
-    if (auto *I = dyn_cast<Instruction>(&V)) {
-      if (auto *MD = I->getMetadata(LLVMContext::MD_prof)) {
-        Out << " ; ";
-        MD->print(Out, TheModule, /*IsForDebug=*/true);
-      }
-    }
-  }
-
-  if (Opts.print_inst_addrs)
-    Out << " ; " << &V;
 }
 
 static void maybePrintCallAddrSpace(const Value *Operand, const Instruction *I,
@@ -3762,7 +3715,7 @@ static void maybePrintCallAddrSpace(const Value *Operand, const Instruction *I,
   const Module *Mod = getModuleFromVal(I);
   bool ForcePrintAddrSpace =
       !Mod || Mod->getDataLayout().getProgramAddressSpace() != 0;
-  printAddressSpace(Mod, CallAddrSpace, Out, /*Prefix=*/" ", /*Suffix=*/"",
+  printAddressSpace(CallAddrSpace, Out, /*Prefix=*/" ", /*Suffix=*/"",
                     ForcePrintAddrSpace);
 }
 
@@ -4136,7 +4089,7 @@ void AssemblyWriter::printInstruction(const Instruction &I) {
       Out << ", align " << A->value();
     }
 
-    printAddressSpace(AI->getModule(), AI->getAddressSpace(), Out,
+    printAddressSpace(AI->getAddressSpace(), Out,
                       /*Prefix=*/", ");
   } else if (isa<CastInst>(I)) {
     if (Operand) {
@@ -4434,7 +4387,7 @@ void Function::print(raw_ostream &ROS, AssemblyAnnotationWriter *AAW,
                      bool ShouldPreserveUseListOrder, bool IsForDebug) const {
   SlotTracker SlotTable(this);
   formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(getIROptions(getContext()), OS, SlotTable, this->getParent(),
+  AssemblyWriter W(OS, SlotTable, this->getParent(),
                    AAW, IsForDebug, ShouldPreserveUseListOrder);
   W.printFunction(this);
 }
@@ -4444,7 +4397,7 @@ void BasicBlock::print(raw_ostream &ROS, AssemblyAnnotationWriter *AAW,
                      bool IsForDebug) const {
   SlotTracker SlotTable(this->getParent());
   formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(getIROptions(getContext()), OS, SlotTable, this->getModule(),
+  AssemblyWriter W(OS, SlotTable, this->getModule(),
                    AAW, IsForDebug, ShouldPreserveUseListOrder);
   W.printBasicBlock(this);
 }
@@ -4453,7 +4406,7 @@ void Module::print(raw_ostream &ROS, AssemblyAnnotationWriter *AAW,
                    bool ShouldPreserveUseListOrder, bool IsForDebug) const {
   SlotTracker SlotTable(this, /*ShouldTrackMetadataDefinitions=*/true);
   formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(getIROptions(getContext()), OS, SlotTable, this, AAW,
+  AssemblyWriter W(OS, SlotTable, this, AAW,
                    IsForDebug, ShouldPreserveUseListOrder);
   W.printModule(this);
 }
@@ -4461,7 +4414,7 @@ void Module::print(raw_ostream &ROS, AssemblyAnnotationWriter *AAW,
 void NamedMDNode::print(raw_ostream &ROS, bool IsForDebug) const {
   SlotTracker SlotTable(getParent());
   formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(getOptions(getParent()), OS, SlotTable, getParent(), nullptr,
+  AssemblyWriter W(OS, SlotTable, getParent(), nullptr,
                    IsForDebug);
   W.printNamedMDNode(this);
 }
@@ -4478,7 +4431,7 @@ void NamedMDNode::print(raw_ostream &ROS, ModuleSlotTracker &MST,
   }
 
   formatted_raw_ostream OS(ROS);
-  AssemblyWriter W(getOptions(getParent()), OS, *SlotTable, getParent(),
+  AssemblyWriter W(OS, *SlotTable, getParent(),
                    nullptr, IsForDebug);
   W.printNamedMDNode(this);
 }
@@ -4545,7 +4498,7 @@ void DbgMarker::print(raw_ostream &ROS, ModuleSlotTracker &MST,
   if (F)
     MST.incorporateFunction(*F);
   const Module *M = getModuleFromDPI(this);
-  AssemblyWriter W(getOptions(M), OS, SlotTable, M, nullptr, IsForDebug);
+  AssemblyWriter W(OS, SlotTable, M, nullptr, IsForDebug);
   W.printDbgMarker(*this);
 }
 
@@ -4567,7 +4520,7 @@ void DbgVariableRecord::print(raw_ostream &ROS, ModuleSlotTracker &MST,
   if (F)
     MST.incorporateFunction(*F);
   const Module *M = getModuleFromDPI(this);
-  AssemblyWriter W(getOptions(M), OS, SlotTable, M, nullptr, IsForDebug);
+  AssemblyWriter W(OS, SlotTable, M, nullptr, IsForDebug);
   W.printDbgVariableRecord(*this);
 }
 
@@ -4583,7 +4536,7 @@ void DbgLabelRecord::print(raw_ostream &ROS, ModuleSlotTracker &MST,
     MST.incorporateFunction(*F);
 
   const Module *M = getModuleFromDPI(this);
-  AssemblyWriter W(getOptions(M), OS, SlotTable, M, nullptr, IsForDebug);
+  AssemblyWriter W(OS, SlotTable, M, nullptr, IsForDebug);
   W.printDbgLabelRecord(*this);
 }
 
@@ -4614,16 +4567,16 @@ void Value::print(raw_ostream &ROS, ModuleSlotTracker &MST,
 
   if (const auto *I = dyn_cast<Instruction>(this)) {
     IncorporateFunction(I->getParent() ? I->getParent()->getParent() : nullptr);
-    AssemblyWriter W(getIROptions(getContext()), OS, SlotTable,
+    AssemblyWriter W(OS, SlotTable,
                      getModuleFromVal(I), nullptr, IsForDebug);
     W.printInstruction(*I);
   } else if (const auto *BB = dyn_cast<BasicBlock>(this)) {
     IncorporateFunction(BB->getParent());
-    AssemblyWriter W(getIROptions(getContext()), OS, SlotTable,
+    AssemblyWriter W(OS, SlotTable,
                      getModuleFromVal(BB), nullptr, IsForDebug);
     W.printBasicBlock(BB);
   } else if (const auto *GV = dyn_cast<GlobalValue>(this)) {
-    AssemblyWriter W(getIROptions(getContext()), OS, SlotTable, GV->getParent(),
+    AssemblyWriter W(OS, SlotTable, GV->getParent(),
                      nullptr, IsForDebug);
     if (const auto *V = dyn_cast<GlobalVariable>(GV))
       W.printGlobal(V);
