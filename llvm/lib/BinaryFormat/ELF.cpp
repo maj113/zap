@@ -8,6 +8,7 @@
 
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/ADT/Enum.h"
+#include <string>
 
 using namespace llvm;
 using namespace ELF;
