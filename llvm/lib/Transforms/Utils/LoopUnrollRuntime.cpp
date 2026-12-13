@@ -40,8 +40,6 @@
 
 using namespace llvm;
 
-static constexpr bool UnrollRuntimeOtherExitPredictable = false;
-
 // Probability that the loop trip count is so small that after the prolog
 // we do not enter the unrolled loop at all.
 // It is unlikely that the loop trip count is smaller than the unroll factor;
@@ -555,11 +553,6 @@ static bool canProfitablyRuntimeUnrollMultiExitLoop(
 
   if (OtherExits.size() != 1)
     return false;
-
-  // When UnrollRuntimeOtherExitPredictable is specified, we assume the other
-  // exit branch is predictable even if it has no deoptimize call.
-  if (UnrollRuntimeOtherExitPredictable)
-    return true;
 
   // The second heuristic is that L has one exit other than the latchexit and
   // that exit is highly unlikely.

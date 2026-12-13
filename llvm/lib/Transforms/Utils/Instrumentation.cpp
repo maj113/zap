@@ -20,8 +20,6 @@
 
 using namespace llvm;
 
-static constexpr bool ClIgnoreRedundantInstrumentation = false;
-
 void llvm::setGlobalVariableLargeSection(const Triple &TargetTriple,
                                          GlobalVariable &GV) {
   // Limit to x86-64 ELF.

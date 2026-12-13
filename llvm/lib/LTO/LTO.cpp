@@ -41,11 +41,6 @@ using namespace llvm;
 using namespace lto;
 using namespace object;
 
-namespace llvm {
-/// Enable global value internalization in LTO.
-static constexpr bool EnableLTOInternalization = true;
-} // namespace llvm
-
 // Requires a destructor for std::vector<InputModule>.
 InputFile::~InputFile() = default;
 
@@ -798,7 +793,7 @@ Error LTO::runRegularLTO(AddStreamFn AddStream) {
 
     GV->setUnnamedAddr(R.second.UnnamedAddr ? GlobalValue::UnnamedAddr::Global
                                             : GlobalValue::UnnamedAddr::None);
-    if (EnableLTOInternalization && !R.second.External)
+    if (!R.second.External)
       GV->setLinkage(GlobalValue::InternalLinkage);
   }
 

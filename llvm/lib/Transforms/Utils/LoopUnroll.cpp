@@ -78,8 +78,6 @@ using namespace llvm;
 
 // TODO: Should these be here or in LoopUnroll?
 
-static constexpr bool UnrollUniformWeights = false;
-
 /// Check if unrolling created a situation where we need to insert phi nodes to
 /// preserve LCSSA form.
 /// \param Blocks is a vector of basic blocks representing unrolled loop.
@@ -443,9 +441,8 @@ void llvm::simplifyLoopAfterUnroll(Loop *L, bool SimplifyIVs, LoopInfo *LI,
 //
 // There are often many sets of latch probabilities that can produce the
 // original total loop body frequency.  If there are many remaining conditional
-// latches and !UnrollUniformWeights, this function just quickly hacks a few of
-// their probabilities to restore the original total loop body frequency.
-// Otherwise, it tries harder to determine less arbitrary probabilities.
+// latches, this function just quickly hacks a few of their probabilities to
+// restore the original total loop body frequency.
 static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
                                  OptimizationRemarkEmitter *ORE,
                                  BranchProbability OriginalLoopProb,
@@ -530,7 +527,7 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
       SetProb(I, Prob);
   };
 
-  // If UnrollUniformWeights or n <= 2, we choose the simplest probability model
+  // If n <= 2, we choose the simplest probability model
   // we can think of: every remaining conditional branch instruction has the
   // same probability, Prob, of continuing to the next iteration.  This model
   // has several helpful properties:
@@ -562,17 +559,6 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
   //     exiting.
   // - For n <= 2, we can use simple formulas to solve the above polynomial
   //   equations exactly for p without performing a search.
-  // - For n > 2, evaluating each point in the search space, using ComputeFreq
-  //   below, requires about as few instructions as we could hope for.  That is,
-  //   the probability is constant across the conditional branches, so the only
-  //   computation is across conditional branches and any backedge, as required
-  //   for any model for Prob.
-  // - Prob == 1 produces the maximum possible total frequency for the original
-  //   loop body, as described above.  Prob == 0 produces the minimum, 0.
-  //   Increasing or decreasing Prob monotonically increases or decreases the
-  //   frequency, respectively.  Thus, for every possible frequency, there
-  //   exists some Prob that can produce it, and we can easily use bisection to
-  //   search the problem space.
 
   // When iterating for a solution, we stop early if we find probabilities
   // that produce a Freq whose relative difference from FreqDesired is small
@@ -581,7 +567,7 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
   const double FreqPrec = 1e-6;
 
   // Compute the new frequency produced by using Prob throughout CondLatches.
-  auto ComputeFreq = [&](double Prob) {
+  [[maybe_unused]] auto ComputeFreq = [&](double Prob) {
     double ProbReaching = 1;        // p^0
     double FreqOne = IterCounts[0]; // c_0*p^0
     for (unsigned I = 0, E = CondLatches.size(); I < E; ++I) {
@@ -775,7 +761,7 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
     SetAllProbs(ComputeProbForLinear());
   } else if (CondLatches.size() == 2) {
     SetAllProbs(ComputeProbForQuadratic());
-  } else if (!UnrollUniformWeights) {
+  } else {
     // The polynomial is too complex for a simple formula, and the quick and
     // dirty fix has been selected.  Adjust probabilities starting from the
     // first latch, which has the most influence on the total frequency, so
@@ -790,41 +776,7 @@ static void fixProbContradiction(Loop *L, UnrollLoopOptions ULO,
       if (fabs(Freq - FreqDesired) / FreqDesired < FreqPrec)
         break;
     }
-  } else {
-    // The polynomial is too complex for a simple formula, and uniform branch
-    // weights have been selected, so bisect.
-    double ProbMin = -1, ProbMax = -1; // Inits expected to be unused.
-    double ProbPrev = -1;              // Inits expected to be unused.
-    auto TryProb = [&](double Prob) {
-      ProbPrev = Prob;
-      double FreqDelta = ComputeFreq(Prob) - FreqDesired;
-      if (fabs(FreqDelta) / FreqDesired < FreqPrec)
-        return 0;
-      if (FreqDelta < 0) {
-        ProbMin = Prob;
-        return -1;
-      }
-      ProbMax = Prob;
-      return 1;
-    };
-    // If Prob == 0 is too small and Prob == 1 is too large, bisect between
-    // them.  Accuracy (relative difference) is controlled by FreqPrec above.
-    // However, to place a hard upper limit on the search time, we stop
-    // bisecting when Prob stops changing (ProbDelta) by much (ProbPrec).  In
-    // this case, we compute an absolute difference not a relative difference,
-    // which could produce more search time for smaller probabilities.
-    if (TryProb(0.) < 0 && TryProb(1.) > 0) {
-      assert(ProbMin == 0 && ProbMax == 1 &&
-             "expected probability bounds to be initialized");
-      const double ProbPrec = 1e-12;
-      double Prob, ProbDelta;
-      do {
-        Prob = (ProbMin + ProbMax) / 2;
-        ProbDelta = Prob - ProbPrev;
-      } while (TryProb(Prob) != 0 && fabs(ProbDelta) > ProbPrec);
-    }
-    SetAllProbs(ProbPrev);
-  }
+}
 
   // FIXME: We have not considered non-latch loop exits:
   // - Their original probabilities are not considered in our calculation of

@@ -60,8 +60,6 @@
 
 using namespace llvm;
 
-static constexpr bool DisableFPCallFolding = false;
-
 namespace {
 
 //===----------------------------------------------------------------------===//
@@ -1966,29 +1964,11 @@ static bool canConstantFoldIntrinsic(Intrinsic::ID ID, bool IsStrictFP) {
   }
 }
 
-/// Given a function's return type and its operands, determine if any of them of
-/// of floating-point type.
-static bool anyTypeContainsFP(Type *RetTy, ArrayRef<Value *> Ops) {
-  return RetTy->isFloatingPointTy() || any_of(Ops, [](Value *V) {
-           return V->getType()->isFloatingPointTy();
-         });
-}
-
 bool llvm::canConstantFoldCallTo(const CallBase *Call, const Function *F,
                                  const TargetLibraryInfo *TLI) {
   if (Call->isNoBuiltin())
     return false;
   if (Call->getFunctionType() != F->getFunctionType())
-    return false;
-
-  // Allow FP calls (both libcalls and intrinsics) to avoid being folded.
-  // This can be useful for GPU targets or in cross-compilation scenarios
-  // when the exact target FP behaviour is required, and the host compiler's
-  // behaviour may be slightly different from the device's run-time behaviour.
-  if (DisableFPCallFolding &&
-      anyTypeContainsFP(
-          F->getReturnType(),
-          ArrayRef<Value *>((Value *const *)(F->arg_begin()), F->arg_size())))
     return false;
 
   if (F->getIntrinsicID() != Intrinsic::not_intrinsic)
@@ -4045,10 +4025,7 @@ Constant *llvm::ConstantFoldIntrinsic(Intrinsic::ID ID,
                                       const DataLayout &DL,
                                       const Function *CtxF) {
   // In the absence of CtxF, assume strictfp conservatively.
-  if (!canConstantFoldIntrinsic(ID, CtxF ? CtxF->isStrictFP() : true) ||
-      (DisableFPCallFolding &&
-       anyTypeContainsFP(
-           Ty, ArrayRef<Value *>((Value *const *)Ops.data(), Ops.size()))))
+  if (!canConstantFoldIntrinsic(ID, CtxF ? CtxF->isStrictFP() : true))
     return nullptr;
   if (auto *FVTy = dyn_cast<FixedVectorType>(Ty))
     return ConstantFoldFixedVectorCall("", ID, FVTy, Ops, DL);

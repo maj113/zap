@@ -87,39 +87,6 @@ using namespace wholeprogramdevirt;
 
 #define DEBUG_TYPE "wholeprogramdevirt"
 
-namespace llvm {
-
-/// Provide a way to force enable whole program visibility in tests.
-/// This is needed to support legacy tests that don't contain
-/// !vcall_visibility metadata (the mere presense of type tests
-/// previously implied hidden visibility).
-static constexpr bool WholeProgramVisibility = false;
-
-/// Provide a way to force disable whole program for debugging or workarounds,
-/// when enabled via the linker.
-static constexpr bool DisableWholeProgramVisibility = false;
-
-} // end namespace llvm
-
-/// With Clang, a pure virtual class's deleting destructor is emitted as a
-/// `llvm.trap` intrinsic followed by an unreachable IR instruction. In the
-/// context of whole program devirtualization, the deleting destructor of a pure
-/// virtual class won't be invoked by the source code so safe to skip as a
-/// devirtualize target.
-///
-/// However, not all unreachable functions are safe to skip. In some cases, the
-/// program intends to run such functions and terminate, for instance, a unit
-/// test may run a death test. A non-test program might (or allowed to) invoke
-/// such functions to report failures (whether/when it's a good practice or not
-/// is a different topic).
-///
-/// This option is enabled to keep an unreachable function as a possible
-/// devirtualize target to conservatively keep the program behavior.
-///
-/// TODO: Make a pure virtual class's deleting destructor precisely identifiable
-/// in Clang's codegen for more devirtualization in LLVM.
-static constexpr bool WholeProgramDevirtKeepUnreachableFunction = true;
-
 // Find the minimum offset that we may store a value of size Size bits at. If
 // IsAfter is set, look for an offset before the object, otherwise look for an
 // offset after the object.
@@ -461,13 +428,6 @@ struct DevirtModule {
   void removeRedundantTypeTests();
 
   bool run();
-
-  // Returns true if the function definition must be unreachable.
-  //
-  // Note if this helper function returns true, `F` is guaranteed
-  // to be unreachable; if it returns false, `F` might still
-  // be unreachable but not covered by this helper function.
-  static bool mustBeUnreachableFunction(Function *const F);
 };
 } // end anonymous namespace
 
@@ -481,8 +441,7 @@ PreservedAnalyses WholeProgramDevirtPass::run(Module &M,
 // Enable whole program visibility if enabled by client (e.g. linker) or
 // internal option, and not force disabled.
 bool llvm::hasWholeProgramVisibility(bool WholeProgramVisibilityEnabledInLTO) {
-  return (WholeProgramVisibilityEnabledInLTO || WholeProgramVisibility) &&
-         !DisableWholeProgramVisibility;
+  return WholeProgramVisibilityEnabledInLTO;
 }
 
 static bool
@@ -645,11 +604,6 @@ bool DevirtModule::tryFindVirtualCallTargets(
     // We can disregard __cxa_pure_virtual as a possible call target, as
     // calls to pure virtuals are UB.
     if (Fn->getName() == "__cxa_pure_virtual")
-      continue;
-
-    // We can disregard unreachable functions as possible call targets, as
-    // unreachable functions shouldn't be called.
-    if (mustBeUnreachableFunction(Fn))
       continue;
 
     // Save the symbol used in the vtable to use as the devirtualization
@@ -1469,15 +1423,6 @@ void DevirtModule::removeRedundantTypeTests() {
       U.first->eraseFromParent();
     }
   }
-}
-
-bool DevirtModule::mustBeUnreachableFunction(Function *const F) {
-  if (WholeProgramDevirtKeepUnreachableFunction)
-    return false;
-  // Learn unreachability by analyzing function IR: a function must be
-  // unreachable if its entry block ends with an 'unreachable'.
-  return !F->isDeclaration() &&
-         isa<UnreachableInst>(F->getEntryBlock().getTerminator());
 }
 
 bool DevirtModule::run() {

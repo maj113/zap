@@ -37,8 +37,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "loop-versioning"
 
-static constexpr bool AnnotateNoAlias = true;
-
 LoopVersioning::LoopVersioning(const LoopAccessInfo &LAI,
                                ArrayRef<RuntimePointerCheck> Checks, Loop *L,
                                LoopInfo *LI, DominatorTree *DT,
@@ -238,9 +236,6 @@ void LoopVersioning::prepareNoAliasMetadata() {
 }
 
 void LoopVersioning::annotateLoopWithNoAlias() {
-  if (!AnnotateNoAlias)
-    return;
-
   // First prepare the maps.
   prepareNoAliasMetadata();
 
@@ -252,9 +247,6 @@ void LoopVersioning::annotateLoopWithNoAlias() {
 
 std::pair<MDNode *, MDNode *>
 LoopVersioning::getNoAliasMetadataFor(const Instruction *OrigInst) const {
-  if (!AnnotateNoAlias)
-    return {nullptr, nullptr};
-
   LLVMContext &Context = VersionedLoop->getHeader()->getContext();
   const Value *Ptr = isa<LoadInst>(OrigInst)
                          ? cast<LoadInst>(OrigInst)->getPointerOperand()

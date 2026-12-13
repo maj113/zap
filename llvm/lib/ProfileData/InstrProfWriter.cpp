@@ -521,11 +521,6 @@ Error InstrProfWriter::write(raw_string_ostream &OS) {
   return writeImpl(POS);
 }
 
-static const char *ValueProfKindStr[] = {
-#define VALUE_PROF_KIND(Enumerator, Value, Descr) #Enumerator,
-#include "llvm/ProfileData/InstrProfData.inc"
-};
-
 Error InstrProfWriter::validateRecord(const InstrProfRecord &Func) {
   for (uint32_t VK = 0; VK <= IPVK_Last; VK++) {
     if (VK == IPVK_IndirectCallTarget || VK == IPVK_VTableTarget)
