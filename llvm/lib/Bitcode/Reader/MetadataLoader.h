@@ -66,21 +66,12 @@ public:
   // Parse a function metadata block
   Error parseFunctionMetadata() { return parseMetadata(false); }
 
-  /// Set the mode to strip TBAA metadata on load.
-  void setStripTBAA(bool StripTBAA = true);
-
-  /// Return true if the Loader is stripping TBAA metadata.
-  bool isStrippingTBAA();
-
   // Return true there are remaining unresolved forward references.
   bool hasFwdRefs() const;
 
   /// Return the given metadata, creating a replaceable forward reference if
   /// necessary.
   Metadata *getMetadataFwdRefOrLoad(unsigned Idx);
-
-  /// Return the DISubprogram metadata for a Function if any, null otherwise.
-  DISubprogram *lookupSubprogramForFunction(Function *F);
 
   /// Parse a `METADATA_ATTACHMENT` block for a function.
   Error parseMetadataAttachment(Function &F,
@@ -91,13 +82,6 @@ public:
 
   unsigned size() const;
   void shrinkTo(unsigned N);
-
-  /// Perform bitcode upgrades on llvm.dbg.* calls.
-  void upgradeDebugIntrinsics(Function &F);
-
-  /// Mark any domains in \p ScopeList that don't have a disjointness
-  /// flag as non-disjoint. Returns the original list if there are no changes.
-  MDNode *upgradeAliasScopeList(MDNode *ScopeList);
 };
 }
 

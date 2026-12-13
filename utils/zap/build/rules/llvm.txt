@@ -69,7 +69,7 @@ library LLVMBinaryFormat llvm/lib/BinaryFormat/ COFF Dwarf ELF MachO Magic SFram
     INCLUDES llvm/lib/BinaryFormat FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMIRReader llvm/lib/IRReader/ IRReader
     INCLUDES llvm/lib/IRReader FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
-library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes AutoUpgrade BasicBlock BuiltinGCs
+library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock BuiltinGCs
     BundleAttributes Comdat ConcurrentIRPhase ConstantFold ConstantFPRange ConstantRange ConstantRangeList Constants
     ConvergenceVerifier CycleInfo DIBuilder DataLayout DebugInfo DebugInfoMetadata DIExpressionOptimizer
     DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
