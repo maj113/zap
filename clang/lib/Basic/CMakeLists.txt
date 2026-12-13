@@ -56,7 +56,6 @@ endif()
 add_clang_library(clangBasic
   ASTSourceDescriptor.cpp
   Attributes.cpp
-  AtomicLineLogger.cpp
   Builtins.cpp
   BuiltinTraits.cpp
   CLWarnings.cpp
