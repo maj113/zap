@@ -243,9 +243,6 @@ public:
                       const MacroDefinition &MD,
                       const MacroDirective *Undef) override;
 
-  void BeginModule(const Module *M);
-  void EndModule(const Module *M);
-
   unsigned GetNumToksToSkip() const { return NumToksToSkip; }
   void ResetSkipToks() { NumToksToSkip = 0; }
 
@@ -503,50 +500,6 @@ void PrintPPOutputPPCallbacks::InclusionDirective(
         << " */";
     setEmittedDirectiveOnThisLine();
   }
-
-  // When preprocessing, turn implicit imports into module import pragmas.
-  if (ModuleImported) {
-    switch (IncludeTok.getIdentifierInfo()->getPPKeywordID()) {
-    case tok::pp_include:
-    case tok::pp_import:
-    case tok::pp_include_next:
-      MoveToLine(HashLoc, /*RequireStartOfLine=*/true);
-      *OS << "#pragma clang module import "
-          << SuggestedModule->getFullModuleName(true)
-          << " /* clang -E: implicit import for "
-          << "#" << PP.getSpelling(IncludeTok) << " "
-          << (IsAngled ? '<' : '"') << FileName << (IsAngled ? '>' : '"')
-          << " */";
-      setEmittedDirectiveOnThisLine();
-      break;
-
-    case tok::pp___include_macros:
-      // #__include_macros has no effect on a user of a preprocessed source
-      // file; the only effect is on preprocessing.
-      //
-      // FIXME: That's not *quite* true: it causes the module in question to
-      // be loaded, which can affect downstream diagnostics.
-      break;
-
-    default:
-      llvm_unreachable("unknown include directive kind");
-      break;
-    }
-  }
-}
-
-/// Handle entering the scope of a module during a module compilation.
-void PrintPPOutputPPCallbacks::BeginModule(const Module *M) {
-  startNewLineIfNeeded();
-  *OS << "#pragma clang module begin " << M->getFullModuleName(true);
-  setEmittedDirectiveOnThisLine();
-}
-
-/// Handle leaving the scope of a module during a module compilation.
-void PrintPPOutputPPCallbacks::EndModule(const Module *M) {
-  startNewLineIfNeeded();
-  *OS << "#pragma clang module end /*" << M->getFullModuleName(true) << "*/";
-  setEmittedDirectiveOnThisLine();
 }
 
 /// Ident - Handle #ident directives when read by the preprocessor.
@@ -776,8 +729,7 @@ void PrintPPOutputPPCallbacks::HandleWhitespaceBeforeTok(const Token &Tok,
   // These tokens are not expanded to anything and don't need whitespace before
   // them.
   if (Tok.is(tok::eof) ||
-      (Tok.isAnnotation() && !Tok.is(tok::annot_module_begin) &&
-       !Tok.is(tok::annot_module_end) && !Tok.is(tok::annot_embed)))
+      (Tok.isAnnotation() && !Tok.is(tok::annot_embed)))
     return;
 
   // EmittedDirectiveOnThisLine takes priority over RequireSameLine.
@@ -939,30 +891,6 @@ static void PrintPreprocessedTokens(Preprocessor &PP, Token &Tok,
       PP.Lex(Tok);
       // FIXME: The token on the next line after #include should have
       // Tok.isAtStartOfLine() set.
-      IsStartOfLine = true;
-      continue;
-    } else if (Tok.is(tok::annot_module_include)) {
-      // PrintPPOutputPPCallbacks::InclusionDirective handles producing
-      // appropriate output here. Ignore this token entirely.
-      PP.Lex(Tok);
-      IsStartOfLine = true;
-      continue;
-    } else if (Tok.is(tok::annot_module_begin)) {
-      // FIXME: We retrieve this token after the FileChanged callback, and
-      // retrieve the module_end token before the FileChanged callback, so
-      // we render this within the file and render the module end outside the
-      // file, but this is backwards from the token locations: the module_begin
-      // token is at the include location (outside the file) and the module_end
-      // token is at the EOF location (within the file).
-      Callbacks->BeginModule(
-          reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-      PP.Lex(Tok);
-      IsStartOfLine = true;
-      continue;
-    } else if (Tok.is(tok::annot_module_end)) {
-      Callbacks->EndModule(
-          reinterpret_cast<Module *>(Tok.getAnnotationValue()));
-      PP.Lex(Tok);
       IsStartOfLine = true;
       continue;
     } else if (Tok.is(tok::annot_embed)) {

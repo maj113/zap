@@ -339,16 +339,9 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   if (const auto *RT = dyn_cast<RecordType>(Ty))
     return ConvertRecordDeclType(RT->getDecl()->getDefinitionOrSelf());
 
-  llvm::Type *CachedType = nullptr;
   auto TCI = TypeCache.find(Ty);
   if (TCI != TypeCache.end())
-    CachedType = TCI->second;
-    // With expensive checks, check that the type we compute matches the
-    // cached type.
-#ifndef EXPENSIVE_CHECKS
-  if (CachedType)
-    return CachedType;
-#endif
+    return TCI->second;
 
   // If we don't have it in the cache, convert it now.
   llvm::Type *ResultType = nullptr;
@@ -679,8 +672,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   }
 
   assert(ResultType && "Didn't convert a type?");
-  assert((!CachedType || CachedType == ResultType) &&
-         "Cached type doesn't match computed type");
 
   TypeCache[Ty] = ResultType;
   return ResultType;

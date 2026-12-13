@@ -1861,45 +1861,6 @@ void Preprocessor::EnterAnnotationToken(SourceRange Range,
   EnterTokenStream(std::move(Tok), 1, true, /*IsReinject*/ false);
 }
 
-/// Produce a diagnostic informing the user that a #include or similar
-/// was implicitly treated as a module import.
-static void diagnoseAutoModuleImport(Preprocessor &PP, SourceLocation HashLoc,
-                                     Token &IncludeTok,
-                                     ArrayRef<IdentifierLoc> Path,
-                                     SourceLocation PathEnd) {
-  SmallString<128> PathString;
-  for (size_t I = 0, N = Path.size(); I != N; ++I) {
-    if (I)
-      PathString += '.';
-    PathString += Path[I].getIdentifierInfo()->getName();
-  }
-
-  int IncludeKind = 0;
-  switch (IncludeTok.getIdentifierInfo()->getPPKeywordID()) {
-  case tok::pp_include:
-    IncludeKind = 0;
-    break;
-
-  case tok::pp_import:
-    IncludeKind = 1;
-    break;
-
-  case tok::pp_include_next:
-    IncludeKind = 2;
-    break;
-
-  case tok::pp___include_macros:
-    IncludeKind = 3;
-    break;
-
-  default:
-    llvm_unreachable("unknown include directive kind");
-  }
-
-  PP.Diag(HashLoc, diag::remark_pp_include_directive_modular_translation)
-      << IncludeKind << PathString;
-}
-
 // Given a vector of path components and a string containing the real
 // path to the file, build a properly-cased replacement in the vector,
 // and return true if the replacement should be suggested.
@@ -1985,13 +1946,6 @@ Preprocessor::getIncludeNextStart(const Token &IncludeNextTok) const {
   } else if (isInPrimaryFile()) {
     Lookup = nullptr;
     Diag(IncludeNextTok, diag::pp_include_next_in_primary);
-  } else if (CurLexerSubmodule) {
-    // Start looking up in the directory *after* the one in which the current
-    // file would be found, if any.
-    assert(CurPPLexer && "#include_next directive in macro?");
-    if (auto FE = CurPPLexer->getFileEntry())
-      LookupFromFile = *FE;
-    Lookup = nullptr;
   } else if (!Lookup) {
     // The current file was not found by walking the include path. Either it
     // is the primary file (handled above), or it was found by absolute path,
@@ -2030,30 +1984,12 @@ void Preprocessor::HandleIncludeDirective(SourceLocation HashLoc,
   // that we allow macros that expand to nothing after the filename, because
   // this falls into the category of "#include pp-tokens new-line" specified
   // in C99 6.10.2p4.
-  SourceLocation EndLoc =
-      CheckEndOfDirective(IncludeTok.getIdentifierInfo()->getNameStart(), true);
+  CheckEndOfDirective(IncludeTok.getIdentifierInfo()->getNameStart(), true);
 
-  auto Action = HandleHeaderIncludeOrImport(HashLoc, IncludeTok, FilenameTok,
-                                            EndLoc, LookupFrom, LookupFromFile);
-  switch (Action.Kind) {
-  case ImportAction::None:
-  case ImportAction::SkippedModuleImport:
-    break;
-  case ImportAction::ModuleBegin:
-    EnterAnnotationToken(SourceRange(HashLoc, EndLoc),
-                         tok::annot_module_begin, Action.ModuleForHeader);
-    break;
-  case ImportAction::ModuleImport:
-    EnterAnnotationToken(SourceRange(HashLoc, EndLoc),
-                         tok::annot_module_include, Action.ModuleForHeader);
-    break;
-  case ImportAction::Failure:
-    assert(TheModuleLoader.HadFatalFailure &&
-           "This should be an early exit only to a fatal error");
-    TheModuleLoader.HadFatalFailure = true;
+  if (HandleHeaderIncludeOrImport(HashLoc, IncludeTok, FilenameTok, LookupFrom,
+                                  LookupFromFile)) {
     IncludeTok.setKind(tok::eof);
     CurLexer->cutOffLexing();
-    return;
   }
 }
 
@@ -2171,22 +2107,18 @@ OptionalFileEntryRef Preprocessor::LookupHeaderIncludeOrImport(
   return std::nullopt;
 }
 
-/// Handle either a #include-like directive or an import declaration that names
-/// a header file.
+/// Handle a #include-like directive. Returns true on a fatal failure.
 ///
-/// \param HashLoc The location of the '#' token for an include, or
-///        SourceLocation() for an import declaration.
+/// \param HashLoc The location of the '#' token.
 /// \param IncludeTok The include / include_next / import token.
 /// \param FilenameTok The header-name token.
-/// \param EndLoc The location at which any imported macros become visible.
 /// \param LookupFrom For #include_next, the starting directory for the
 ///        directory lookup.
 /// \param LookupFromFile For #include_next, the starting file for the directory
 ///        lookup.
-Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
+bool Preprocessor::HandleHeaderIncludeOrImport(
     SourceLocation HashLoc, Token &IncludeTok, Token &FilenameTok,
-    SourceLocation EndLoc, ConstSearchDirIterator LookupFrom,
-    const FileEntry *LookupFromFile) {
+    ConstSearchDirIterator LookupFrom, const FileEntry *LookupFromFile) {
   SmallString<128> FilenameBuffer;
   StringRef Filename = getSpelling(FilenameTok, FilenameBuffer);
   SourceLocation CharEnd = FilenameTok.getEndLoc();
@@ -2200,7 +2132,7 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
   // If GetIncludeFilenameSpelling set the start ptr to null, there was an
   // error.
   if (Filename.empty())
-    return {ImportAction::None};
+    return false;
   if (Filename.ends_with(' ') || Filename.ends_with('.')) {
     unsigned Selection = Filename.ends_with('.') ? 1 : 0;
     Diag(FilenameTok, diag::pp_nonportable_path_trailing)
@@ -2264,107 +2196,16 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
       IsFrameworkFound, IsMapped, LookupFrom, LookupFromFile,
       LookupFilename, RelativePath, SearchPath, SuggestedModule, isAngled);
 
-  // Should we enter the source file? Set to Skip if either the source file is
-  // known to have no effect beyond its effect on module visibility -- that is,
-  // if it's got an include guard that is already defined, set to Import if it
-  // is a modular header we've already built and should import.
-
-  // For C++20 Modules
-  // [cpp.include]/7 If the header identified by the header-name denotes an
-  // importable header, it is implementation-defined whether the #include
-  // preprocessing directive is instead replaced by an import directive.
-  // For this implementation, the translation is permitted when we are parsing
-  // the Global Module Fragment, and not otherwise (the cases where it would be
-  // valid to replace an include with an import are highly constrained once in
-  // named module purview; this choice avoids considerable complexity in
-  // determining valid cases).
-
-  enum { Enter, Import, Skip, IncludeLimitReached } Action = Enter;
+  // Should we enter the source file? Set to Skip if the source file is known
+  // to have no effect, e.g. if it's got an include guard that is already
+  // defined.
+  enum { Enter, Skip, IncludeLimitReached } Action = Enter;
 
   // If we've reached the max allowed include depth, it is usually due to an
   // include cycle. Don't enter already processed files again as it can lead to
   // reaching the max allowed include depth again.
-  if (Action == Enter && HasReachedMaxIncludeDepth && File &&
-      alreadyIncluded(*File))
+  if (HasReachedMaxIncludeDepth && File && alreadyIncluded(*File))
     Action = IncludeLimitReached;
-
-  // FIXME: We do not have a good way to disambiguate C++ clang modules from
-  // C++ standard modules (other than use/non-use of Header Units).
-
-  Module *ModuleToImport = SuggestedModule.getModule();
-
-  bool MaybeTranslateInclude = Action == Enter && File && ModuleToImport &&
-                               !ModuleToImport->isForBuilding(getLangOpts());
-
-  // Maybe a usable clang header module.
-  bool UsableClangHeaderModule =
-      getLangOpts().Modules && ModuleToImport && !ModuleToImport->isHeaderUnit();
-
-  // Determine whether we should try to import the module for this #include, if
-  // there is one. Don't do so if precompiled module support is disabled or we
-  // are processing this module textually (because we're building the module).
-  if (MaybeTranslateInclude && UsableClangHeaderModule) {
-    // If this include corresponds to a module but that module is
-    // unavailable, diagnose the situation and bail out.
-    // FIXME: Remove this; loadModule does the same check (but produces
-    // slightly worse diagnostics).
-    if (checkModuleIsAvailable(getLangOpts(), getTargetInfo(), *ModuleToImport,
-                               getDiagnostics())) {
-      Diag(FilenameTok.getLocation(),
-           diag::note_implicit_top_level_module_import_here)
-          << ModuleToImport->getTopLevelModuleName();
-      return {ImportAction::None};
-    }
-
-    // Compute the module access path corresponding to this module.
-    // FIXME: Should we have a second loadModule() overload to avoid this
-    // extra lookup step?
-    SmallVector<IdentifierLoc, 2> Path;
-    for (Module *Mod = ModuleToImport; Mod; Mod = Mod->Parent)
-      Path.emplace_back(FilenameTok.getLocation(),
-                        getIdentifierInfo(Mod->Name));
-    std::reverse(Path.begin(), Path.end());
-
-    // Warn that we're replacing the include/import with a module import.
-    diagnoseAutoModuleImport(*this, StartLoc, IncludeTok, Path, CharEnd);
-
-    // Load the module to import its macros. We'll make the declarations
-    // visible when the parser gets here.
-    // FIXME: Pass ModuleToImport in here rather than converting it to a path
-    // and making the module loader convert it back again.
-    ModuleLoadResult Imported = TheModuleLoader.loadModule(
-        IncludeTok.getLocation(), Path, Module::Hidden,
-        /*IsInclusionDirective=*/true);
-    assert((Imported == nullptr || Imported == ModuleToImport) &&
-           "the imported module is different than the suggested one");
-
-    if (Imported) {
-      Action = Import;
-    } else if (Imported.isMissingExpected()) {
-      markClangModuleAsAffecting(
-          static_cast<Module *>(Imported)->getTopLevelModule());
-      // We failed to find a submodule that we assumed would exist (because it
-      // was in the directory of an umbrella header, for instance), but no
-      // actual module containing it exists (because the umbrella header is
-      // incomplete).  Treat this as a textual inclusion.
-      ModuleToImport = nullptr;
-      UsableClangHeaderModule = false;
-    } else if (Imported.isConfigMismatch()) {
-      // On a configuration mismatch, enter the header textually. We still
-      // know that it's part of the corresponding module.
-    } else {
-      // We hit an error processing the import. Bail out.
-      if (hadModuleLoaderFatalFailure()) {
-        // With a fatal failure in the module loader, we abort parsing.
-        Token &Result = IncludeTok;
-        assert(CurLexer && "#include but no current lexer set!");
-        Result.startToken();
-        CurLexer->FormTokenWithChars(Result, CurLexer->BufferEnd, tok::eof);
-        CurLexer->cutOffLexing();
-      }
-      return {ImportAction::None};
-    }
-  }
 
   // The #included file will be considered to be a system header if either it is
   // in a system include directory, or if the #includer is a system include
@@ -2388,18 +2229,10 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
   // this file will have no effect.
   if (Action == Enter && File &&
       !HeaderInfo.ShouldEnterIncludeFile(*this, *File, EnterOnce,
-                                         getLangOpts().Modules, ModuleToImport,
-                                         IsFirstIncludeOfFile)) {
-    // Even if we've already preprocessed this header once and know that we
-    // don't need to see its contents again, we still need to import it if it's
-    // modular because we might not have imported it from this submodule before.
-    //
-    // FIXME: We don't do this when compiling a PCH because the AST
-    // serialization layer can't cope with it. This means we get local
-    // submodule visibility semantics wrong in that case.
-    Action = (UsableClangHeaderModule && !getLangOpts().CompilingPCH) ? Import
-                                                                      : Skip;
-  }
+                                         getLangOpts().Modules,
+                                         SuggestedModule.getModule(),
+                                         IsFirstIncludeOfFile))
+    Action = Skip;
 
   if (Callbacks) {
     // Notify the callback object that we've seen an inclusion directive.
@@ -2407,13 +2240,13 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     Callbacks->InclusionDirective(
         HashLoc, IncludeTok, LookupFilename, isAngled, FilenameRange, File,
         SearchPath, RelativePath, SuggestedModule.getModule(),
-        Action == Import, FileCharacter);
+        /*ModuleImported=*/false, FileCharacter);
     if (Action == Skip && File)
       Callbacks->FileSkipped(*File, FilenameTok, FileCharacter);
   }
 
   if (!File)
-    return {ImportAction::None};
+    return false;
 
   // Issue a diagnostic if the name of the file on disk has a different case
   // than the one we're about to open.
@@ -2525,40 +2358,16 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     }
   }
 
-  switch (Action) {
-  case Skip:
-    // If we don't need to enter the file, stop now.
-    if (ModuleToImport)
-      return {ImportAction::SkippedModuleImport, ModuleToImport};
-    return {ImportAction::None};
-
-  case IncludeLimitReached:
-    // If we reached our include limit and don't want to enter any more files,
-    // don't go any further.
-    return {ImportAction::None};
-
-  case Import: {
-    // If this is a module import, make it visible if needed.
-    assert(ModuleToImport && "no module to import");
-
-    makeModuleVisible(ModuleToImport, EndLoc);
-
-    if (IncludeTok.getIdentifierInfo()->getPPKeywordID() ==
-        tok::pp___include_macros)
-      return {ImportAction::None};
-
-    return {ImportAction::ModuleImport, ModuleToImport};
-  }
-
-  case Enter:
-    break;
-  }
+  // If we don't need to enter the file, or reached our include limit, stop
+  // now.
+  if (Action != Enter)
+    return false;
 
   // Check that we don't have infinite #include recursion.
   if (IncludeMacroStack.size() == MaxAllowedIncludeStackDepth-1) {
     Diag(FilenameTok, diag::err_pp_include_too_deep);
     HasReachedMaxIncludeDepth = true;
-    return {ImportAction::None};
+    return false;
   }
 
   // Look up the file, create a File ID for it.
@@ -2570,53 +2379,12 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
   FileID FID = SourceMgr.createFileID(*File, IncludePos, FileCharacter);
   if (!FID.isValid()) {
     TheModuleLoader.HadFatalFailure = true;
-    return ImportAction::Failure;
+    return true;
   }
 
   // If all is good, enter the new file!
-  if (EnterSourceFile(FID, CurDir, FilenameTok.getLocation(),
-                      IsFirstIncludeOfFile))
-    return {ImportAction::None};
-
-  // Determine if we're switching to building a new submodule, and which one.
-  if (ModuleToImport && !ModuleToImport->isHeaderUnit()) {
-    if (ModuleToImport->getTopLevelModule()->ShadowingModule) {
-      // We are building a submodule that belongs to a shadowed module. This
-      // means we find header files in the shadowed module.
-      Diag(ModuleToImport->DefinitionLoc,
-           diag::err_module_build_shadowed_submodule)
-          << ModuleToImport->getFullModuleName();
-      Diag(ModuleToImport->getTopLevelModule()->ShadowingModule->DefinitionLoc,
-           diag::note_previous_definition);
-      return {ImportAction::None};
-    }
-    // When building a pch, -fmodule-name tells the compiler to textually
-    // include headers in the specified module. We are not building the
-    // specified module.
-    //
-    // FIXME: This is the wrong way to handle this. We should produce a PCH
-    // that behaves the same as the header would behave in a compilation using
-    // that PCH, which means we should enter the submodule. We need to teach
-    // the AST serialization layer to deal with the resulting AST.
-    if (getLangOpts().CompilingPCH &&
-        ModuleToImport->isForBuilding(getLangOpts()))
-      return {ImportAction::None};
-
-    assert(!CurLexerSubmodule && "should not have marked this as a module yet");
-    CurLexerSubmodule = ModuleToImport;
-
-    // Let the macro handling code know that any future macros are within
-    // the new submodule.
-    EnterSubmodule(ModuleToImport, EndLoc, /*ForPragma*/ false);
-
-    // Let the parser know that any future declarations are within the new
-    // submodule.
-    // FIXME: There's no point doing this if we're handling a #__include_macros
-    // directive.
-    return {ImportAction::ModuleBegin, ModuleToImport};
-  }
-
-  return {ImportAction::None};
+  EnterSourceFile(FID, CurDir, FilenameTok.getLocation(), IsFirstIncludeOfFile);
+  return false;
 }
 
 /// HandleIncludeNextDirective - Implements \#include_next.

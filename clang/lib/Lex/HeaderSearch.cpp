@@ -1571,12 +1571,7 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
   // waste time opening and reading a file.
   if (const IdentifierInfo *ControllingMacro =
           FileInfo.getControllingMacro(ExternalLookup)) {
-    // If the header corresponds to a module, check whether the macro is already
-    // defined in that module rather than checking all visible modules. This is
-    // mainly to cover corner cases where the same controlling macro is used in
-    // different files in multiple modules.
-    if (M ? PP.isMacroDefinedInLocalModule(ControllingMacro, M)
-          : PP.isMacroDefined(ControllingMacro)) {
+    if (PP.isMacroDefined(ControllingMacro)) {
       ++NumMultiIncludeFileOptzn;
       return false;
     }
