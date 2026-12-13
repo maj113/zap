@@ -4200,7 +4200,7 @@ maybeRecoverWithZeroInitialization(Sema &S, InitializationSequence &Sequence,
 
   QualType VariableTy = VD->getType().getCanonicalType();
   SourceLocation Loc = S.getLocForEndOfToken(VD->getEndLoc());
-  std::string Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
+  StringRef Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
   if (!Init.empty()) {
     Sequence.AddZeroInitializationStep(Entity.getType());
     Sequence.SetZeroInitializationFixit(Init, Loc);

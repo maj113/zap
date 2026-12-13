@@ -936,7 +936,7 @@ static bool SuggestInitializationFixit(Sema &S, const VarDecl *VD) {
   SourceLocation Loc = S.getLocForEndOfToken(VD->getEndLoc());
 
   // Suggest possible initialization (if any).
-  std::string Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
+  StringRef Init = S.getFixItZeroInitializerForType(VariableTy, Loc);
   if (Init.empty())
     return false;
 
