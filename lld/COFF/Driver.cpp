@@ -687,13 +687,12 @@ void LinkerDriver::setMachine(MachineTypes machine) {
 }
 
 void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
-  // With LIB set and no option naming a toolchain, an SDK or the DIA SDK,
-  // nothing below takes effect: skip the search, which walks PATH and reads
-  // the Visual Studio instances and the registry.
+  // With LIB set and no option naming a toolchain or an SDK, nothing below
+  // takes effect: skip the search, which walks PATH and reads the Visual
+  // Studio instances and the registry.
   if (Process::GetEnv("LIB") &&
       !Args.hasArg(OPT_lldignoreenv, OPT_vctoolsdir, OPT_vctoolsversion,
-                   OPT_winsysroot, OPT_winsdkdir, OPT_winsdkversion,
-                   OPT_diasdkdir))
+                   OPT_winsysroot, OPT_winsdkdir, OPT_winsdkversion))
     return;
 
   IntrusiveRefCntPtr<vfs::FileSystem> VFS = vfs::getRealFileSystem();
@@ -722,11 +721,6 @@ void LinkerDriver::detectWinSysRoot(const opt::InputArgList &Args) {
   // environment variable is set however, assume the user knows what they're
   // doing. If the user passes /vctoolsdir or /winsdkdir, trust that over env
   // vars.
-  if (const auto *A = Args.getLastArg(OPT_diasdkdir, OPT_winsysroot)) {
-    diaPath = A->getValue();
-    if (A->getOption().getID() == OPT_winsysroot)
-      path::append(diaPath, "DIA SDK");
-  }
   useWinSysRootLibPath = !Process::GetEnv("LIB") ||
                          Args.hasArg(OPT_lldignoreenv, OPT_vctoolsdir,
                                      OPT_vctoolsversion, OPT_winsysroot);
@@ -787,11 +781,6 @@ void LinkerDriver::addClangLibSearchPaths(const std::string &argv0) {
 }
 
 void LinkerDriver::addWinSysRootLibSearchPaths() {
-  if (!diaPath.empty()) {
-    // The DIA SDK always uses the legacy vc arch, even in new MSVC versions.
-    path::append(diaPath, "lib", archToLegacyVCArch(getArch()));
-    searchPaths.push_back(saver().save(diaPath.str()));
-  }
   if (useWinSysRootLibPath) {
     searchPaths.push_back(saver().save(getSubDirectoryPath(
         SubDirectoryType::Lib, vsLayout, vcToolChainPath, getArch())));

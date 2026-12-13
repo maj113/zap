@@ -165,18 +165,6 @@ void visualstudio::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // the environment variable is set however, assume the user knows what
   // they're doing. If the user passes the tools or SDK paths, trust that
   // over env vars.
-  if (const Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sys_root)) {
-    // The DIA SDK is not found automatically, so this too requires explicit
-    // flags and doesn't automatically look in "DIA SDK" relative to the path
-    // we found for VCToolChainPath.
-    llvm::SmallString<128> DIAPath(A->getValue());
-    llvm::sys::path::append(DIAPath, "DIA SDK");
-
-    // The DIA SDK always uses the legacy vc arch, even in new MSVC versions.
-    llvm::sys::path::append(DIAPath, "lib",
-                            llvm::archToLegacyVCArch(TC.getArch()));
-    CmdArgs.push_back(Args.MakeArgString(Twine("-libpath:") + DIAPath));
-  }
   if (!llvm::sys::Process::GetEnv("LIB") ||
       Args.hasArg(options::OPT_Xmicrosoft_visualc_tools_root,
                   options::OPT_Xmicrosoft_visualc_tools_version,
@@ -831,18 +819,6 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     }
     return false;
   };
-
-  // Add DIA SDK include if requested.
-  if (const Arg *A =
-          DriverArgs.getLastArg(options::OPT_Xmicrosoft_windows_sys_root)) {
-    // The DIA SDK is not found automatically, so this too requires explicit
-    // flags and doesn't automatically look in "DIA SDK" relative to the path
-    // we found for VCToolChainPath.
-    llvm::SmallString<128> DIASDKPath(A->getValue());
-    llvm::sys::path::append(DIASDKPath, "DIA SDK");
-    AddSystemIncludeWithSubfolder(DriverArgs, CC1Args, std::string(DIASDKPath),
-                                  "include");
-  }
 
   if (DriverArgs.hasArg(options::OPT_nostdlibinc))
     return;
