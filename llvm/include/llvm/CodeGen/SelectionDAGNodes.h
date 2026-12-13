@@ -696,6 +696,10 @@ private:
     bool SchedulerWorklistVisited;
   };
 
+  /// Whether the node is in DAGCombiner's pruning list.  Fits the padding
+  /// after the union, so SDNode does not grow.
+  bool InCombinerPruningList = false;
+
 public:
   //===--------------------------------------------------------------------===//
   //  Accessors
@@ -797,6 +801,9 @@ public:
 
   /// Set worklist index for DAGCombiner
   void setCombinerWorklistIndex(int Index) { CombinerWorklistIndex = Index; }
+
+  bool isInCombinerPruningList() const { return InCombinerPruningList; }
+  void setInCombinerPruningList(bool In) { InCombinerPruningList = In; }
 
   /// Get visited state for ScheduleDAGSDNodes::BuildSchedUnits.
   bool getSchedulerWorklistVisited() const { return SchedulerWorklistVisited; }

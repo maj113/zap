@@ -190,7 +190,13 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
     /// This records all nodes attempted to be added to the worklist since we
     /// considered a new worklist entry. As we keep do not add duplicate nodes
     /// in the worklist, this is different from the tail of the worklist.
-    SmallSetVector<SDNode *, 32> PruningList;
+    ///
+    /// A node is a member while SDNode::isInCombinerPruningList() holds.
+    /// Removal only clears that bit and leaves a stale slot behind, which the
+    /// pop skips: a node that is added again gets a new slot above its stale
+    /// ones, so a stale slot is never reached while the bit is set.  The
+    /// members pop in the order a SetVector would give.
+    SmallVector<SDNode *, 32> PruningList;
 
     /// Map from candidate StoreNode to the pair of RootNode and count.
     /// The count is used to track how many times we have seen the StoreNode
@@ -228,6 +234,9 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
       // Check any nodes added to the worklist to see if they are prunable.
       while (!PruningList.empty()) {
         auto *N = PruningList.pop_back_val();
+        if (!N->isInCombinerPruningList())
+          continue;
+        N->setInCombinerPruningList(false);
         if (N->use_empty())
           recursivelyDeleteUnusedNodes(N);
       }
@@ -267,7 +276,10 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
 
     void ConsiderForPruning(SDNode *N) {
       // Mark this for potential pruning.
-      PruningList.insert(N);
+      if (N->isInCombinerPruningList())
+        return;
+      N->setInCombinerPruningList(true);
+      PruningList.push_back(N);
     }
 
     /// Add to the worklist making sure its instance is at the back (next to be
@@ -296,7 +308,7 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
 
     /// Remove all instances of N from the worklist.
     void removeFromWorklist(SDNode *N) {
-      PruningList.remove(N);
+      N->setInCombinerPruningList(false);
       StoreRootCountMap.erase(N);
 
       int WorklistIndex = N->getCombinerWorklistIndex();

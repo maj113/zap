@@ -2568,14 +2568,28 @@ public:
   /// its type.
   LLVM_ABI std::optional<bool> isBoolConstant(SDValue N) const;
 
+private:
+  /// The extra info of \p Node, or null.  Most functions have none at all, so
+  /// an empty map answers without hashing.
+  NodeExtraInfo *findExtraInfo(const SDNode *Node) {
+    if (SDEI.empty())
+      return nullptr;
+    auto I = SDEI.find(Node);
+    return I != SDEI.end() ? &I->second : nullptr;
+  }
+  const NodeExtraInfo *findExtraInfo(const SDNode *Node) const {
+    return const_cast<SelectionDAG *>(this)->findExtraInfo(Node);
+  }
+
+public:
   /// Set CallSiteInfo to be associated with Node.
   void addCallSiteInfo(const SDNode *Node, CallSiteInfo &&CallInfo) {
     SDEI[Node].CSInfo = std::move(CallInfo);
   }
   /// Return CallSiteInfo associated with Node, or a default if none exists.
   CallSiteInfo getCallSiteInfo(const SDNode *Node) {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? std::move(I->second).CSInfo : CallSiteInfo();
+    NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? std::move(I->CSInfo) : CallSiteInfo();
   }
   /// Set HeapAllocSite to be associated with Node.
   void addHeapAllocSite(const SDNode *Node, MDNode *MD) {
@@ -2583,8 +2597,8 @@ public:
   }
   /// Return HeapAllocSite associated with Node, or nullptr if none exists.
   MDNode *getHeapAllocSite(const SDNode *Node) const {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? I->second.HeapAllocSite : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->HeapAllocSite : nullptr;
   }
   /// Set PCSections to be associated with Node.
   void addPCSections(const SDNode *Node, MDNode *MD) {
@@ -2596,14 +2610,14 @@ public:
   }
   /// Return PCSections associated with Node, or nullptr if none exists.
   MDNode *getPCSections(const SDNode *Node) const {
-    auto It = SDEI.find(Node);
-    return It != SDEI.end() ? It->second.PCSections : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->PCSections : nullptr;
   }
   /// Return the MMRA MDNode associated with Node, or nullptr if none
   /// exists.
   MDNode *getMMRAMetadata(const SDNode *Node) const {
-    auto It = SDEI.find(Node);
-    return It != SDEI.end() ? It->second.MMRA : nullptr;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? I->MMRA : nullptr;
   }
   /// Set CalledGlobal to be associated with Node.
   void addCalledGlobal(const SDNode *Node, const GlobalValue *GV,
@@ -2612,10 +2626,8 @@ public:
   }
   /// Return CalledGlobal associated with Node, or a nullopt if none exists.
   std::optional<CalledGlobalInfo> getCalledGlobal(const SDNode *Node) {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end()
-               ? std::make_optional(std::move(I->second).CalledGlobal)
-               : std::nullopt;
+    NodeExtraInfo *I = findExtraInfo(Node);
+    return I ? std::make_optional(std::move(I->CalledGlobal)) : std::nullopt;
   }
   /// Set NoMergeSiteInfo to be associated with Node if NoMerge is true.
   void addNoMergeSiteInfo(const SDNode *Node, bool NoMerge) {
@@ -2624,8 +2636,8 @@ public:
   }
   /// Return NoMerge info associated with Node.
   bool getNoMergeSiteInfo(const SDNode *Node) const {
-    auto I = SDEI.find(Node);
-    return I != SDEI.end() ? I->second.NoMerge : false;
+    const NodeExtraInfo *I = findExtraInfo(Node);
+    return I && I->NoMerge;
   }
 
   /// Copy extra info associated with one node to another.
