@@ -1015,6 +1015,36 @@ LLVM_ABI file_t convertFDToNativeFile(int FD);
 inline file_t convertFDToNativeFile(int FD) { return file_t(FD); }
 #endif
 
+/// The descriptor of \p Handle, which it then owns. On Windows descriptors are
+/// Zap's own, in the C runtime's place: a descriptor is its handle's value, 0,
+/// 1 and 2 are the standard handles (in text mode), and one opened with
+/// OF_CRLF in \p Flags is in text mode, writing '\n' as "\r\n". On Unix the
+/// handle is the descriptor.
+LLVM_ABI int convertNativeFileToFD(file_t Handle, OpenFlags Flags);
+
+/// Puts \p FD in text mode or takes it out (Windows; a no-op on Unix).
+LLVM_ABI void setFDTextMode(int FD, bool Text);
+
+/// Writes up to \p Size bytes of \p Data to \p FD, as POSIX write: returns how
+/// many of them it took, or -1 with the error in \p EC.
+LLVM_ABI ssize_t writeFD(int FD, const char *Data, size_t Size,
+                         std::error_code &EC);
+
+/// Reads up to \p Size bytes of \p FD's file as they are, as POSIX read:
+/// returns how many it read (0 at its end), or -1 with the error in \p EC.
+LLVM_ABI ssize_t readFD(int FD, char *Data, size_t Size, std::error_code &EC);
+
+/// Moves \p FD's file position as POSIX lseek (\p Whence SEEK_SET, SEEK_CUR or
+/// SEEK_END): returns the new position, or -1 with the error in \p EC.
+LLVM_ABI int64_t seekFD(int FD, int64_t Offset, int Whence,
+                        std::error_code &EC);
+
+/// A new descriptor of \p FD's file, in the text mode \p Flags ask for.
+LLVM_ABI int duplicateFD(int FD, OpenFlags Flags, std::error_code &EC);
+
+/// Closes \p FD.
+LLVM_ABI std::error_code closeFD(int FD);
+
 /// Return an open handle to standard in. On Unix, this is typically FD 0.
 /// Returns Invalid file_t when the stream is closed.
 LLVM_ABI file_t getStdinHandle();

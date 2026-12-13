@@ -970,6 +970,44 @@ Expected<file_t> openNativeFileForRead(const Twine &Name, OpenFlags Flags,
   return ResultFD;
 }
 
+int convertNativeFileToFD(file_t Handle, OpenFlags) { return Handle.get(); }
+
+void setFDTextMode(int, bool) {}
+
+ssize_t writeFD(int FD, const char *Data, size_t Size, std::error_code &EC) {
+  ssize_t Written = ::write(FD, Data, Size);
+  if (Written < 0)
+    EC = errnoAsErrorCode();
+  return Written;
+}
+
+ssize_t readFD(int FD, char *Data, size_t Size, std::error_code &EC) {
+  ssize_t Read = ::read(FD, Data, Size);
+  if (Read < 0)
+    EC = errnoAsErrorCode();
+  return Read;
+}
+
+int64_t seekFD(int FD, int64_t Offset, int Whence, std::error_code &EC) {
+  off_t Position = ::lseek(FD, Offset, Whence);
+  if (Position == off_t(-1))
+    EC = errnoAsErrorCode();
+  return Position;
+}
+
+int duplicateFD(int FD, OpenFlags, std::error_code &EC) {
+  int Copy = ::dup(FD);
+  if (Copy < 0)
+    EC = errnoAsErrorCode();
+  return Copy;
+}
+
+std::error_code closeFD(int FD) {
+  if (::close(FD) < 0)
+    return errnoAsErrorCode();
+  return std::error_code();
+}
+
 file_t getStdinHandle() { return 0; }
 file_t getStdoutHandle() { return 1; }
 file_t getStderrHandle() { return 2; }

@@ -374,7 +374,6 @@ __declspec(dllimport) long __stdcall RtlUTF8ToUnicodeN(wchar_t *, unsigned long,
                                                        unsigned long);
 __declspec(dllimport) unsigned long __stdcall RtlGetFullPathName_U(
     const wchar_t *, unsigned long, wchar_t *, wchar_t **);
-intptr_t __cdecl _open_osfhandle(intptr_t, int);
 }
 
 static uint64_t threadCycles() {
@@ -408,7 +407,6 @@ static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A) {
 static int runZapWorker(StringRef Channel) {
   void *const Self = reinterpret_cast<void *>(intptr_t(-1));
   constexpr unsigned long SameAccess = 2;  // DUPLICATE_SAME_ACCESS
-  constexpr int TextMode = 0x4000; // _O_TEXT: the CRT's mode of fd 1 and 2
   uint64_t Values[3] = {};
   StringRef Rest = Channel;
   for (uint64_t &Value : Values) {
@@ -461,14 +459,16 @@ static int runZapWorker(StringRef Channel) {
       return 2;
     // stdout and stderr: the job's output handle, and a second handle to it
     // (the same file and file pointer, as a process's stdout and stderr),
-    // opened as the CRT opens fd 1 and 2.
+    // in text mode as a process's descriptors 1 and 2.
     void *OutHandle = reinterpret_cast<void *>(uintptr_t(Slot->Output));
     void *ErrHandle = nullptr;
     NtDuplicateObject(Self, OutHandle, Self, &ErrHandle, 0, 0, SameAccess);
-    int OutFD = int(_open_osfhandle(intptr_t(OutHandle), TextMode));
-    int ErrFD = int(_open_osfhandle(intptr_t(ErrHandle), TextMode));
-    if (OutFD < 0 || ErrFD < 0)
+    if (!OutHandle || !ErrHandle)
       return 2;
+    int OutFD = llvm::sys::fs::convertNativeFileToFD(
+        OutHandle, llvm::sys::fs::OF_TextWithCRLF);
+    int ErrFD = llvm::sys::fs::convertNativeFileToFD(
+        ErrHandle, llvm::sys::fs::OF_TextWithCRLF);
     runZapJob(*Slot, Text, ArrayRef(Environment, NumVars), OutFD, ErrFD,
               PerJob, threadCycles);
     PerJob.Reset();

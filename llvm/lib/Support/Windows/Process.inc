@@ -266,9 +266,7 @@ std::error_code Process::FixupStandardFileDescriptors() {
 }
 
 std::error_code Process::SafelyCloseFileDescriptor(int FD) {
-  if (::close(FD) < 0)
-    return errnoAsErrorCode();
-  return std::error_code();
+  return sys::fs::closeFD(FD);
 }
 
 bool Process::StandardInIsUserInput() { return FileDescriptorIsDisplayed(0); }
@@ -279,7 +277,7 @@ bool Process::StandardErrIsDisplayed() { return FileDescriptorIsDisplayed(2); }
 
 bool Process::FileDescriptorIsDisplayed(int fd) {
   DWORD Mode; // Unused
-  return (GetConsoleMode((HANDLE)_get_osfhandle(fd), &Mode) != 0);
+  return GetConsoleMode(sys::fs::convertFDToNativeFile(fd).get(), &Mode) != 0;
 }
 
 unsigned Process::StandardOutColumns() {
