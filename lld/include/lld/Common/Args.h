@@ -21,6 +21,14 @@ class InputArgList;
 } // namespace llvm
 
 namespace lld {
+
+// The masks of the visibilities in lld/Common/Options.td, the option table
+// that ld.lld (llvm::opt::DefaultVis), lld-link and ld64.lld share.
+enum OptionVisibility : unsigned {
+  COFFOption = 1u << 1,
+  MachOOption = 1u << 2,
+};
+
 namespace args {
 
 int getCGOptLevel(int optLevelLTO);

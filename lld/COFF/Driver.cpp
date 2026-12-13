@@ -43,7 +43,6 @@
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
-#include "llvm/ToolDrivers/llvm-lib/LibDriver.h"
 #include <algorithm>
 #include <future>
 #include <memory>
@@ -87,7 +86,7 @@ bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
   ctx->e.initialize(stdoutOS, stderrOS);
   ctx->e.logName = args::getFilenameWithoutExe(args[0]);
   ctx->e.errorLimitExceededMsg = "too many errors emitted, stopping now"
-                                 " (use /errorlimit:0 to see all errors)";
+                                 " (use --error-limit=0 to see all errors)";
 
   ctx->driver.linkerMain(args);
 
@@ -203,7 +202,7 @@ void LinkerDriver::addFile(InputFile *file) {
         (ctx.config.machine == ARM64 || ctx.config.machine == AMD64)))) {
     Err(ctx) << toString(file)
              << ": machine type arm64ec is ambiguous and cannot be "
-                "inferred, use /machine:arm64ec or /machine:arm64x";
+                "inferred, use -m arm64ecpe or -m arm64xpe";
     return;
   }
   if (mt != IMAGE_FILE_MACHINE_UNKNOWN && !isSupportedMachine(mt)) {
@@ -341,24 +340,7 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
   }
 }
 
-void LinkerDriver::handleReproFile(StringRef path, InputOpt inputOpt) {
-  if (!reproFile)
-    return;
 
-  *reproFile << '"';
-  if (inputOpt == InputOpt::DefaultLib)
-    *reproFile << "/defaultlib:";
-  else if (inputOpt == InputOpt::WholeArchive)
-    *reproFile << "/wholearchive:";
-
-  SmallString<128> absPath = path;
-  std::error_code ec = sys::fs::make_absolute(absPath);
-  if (ec)
-    Err(ctx) << "cannot find absolute path for reproFile for " << absPath
-             << ": " << ec.message();
-  sys::path::remove_dots(absPath, true);
-  *reproFile << absPath << "\"\n";
-}
 
 void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
   auto future = std::make_shared<std::future<MBErrPair>>(
@@ -403,23 +385,11 @@ void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
         }
       }
     }
-    if (ec) {
-      std::string msg = "could not open '" + pathStr + "': " + ec.message();
-      // Check if the filename is a typo for an option flag. OptTable thinks
-      // that all args that are not known options and that start with / are
-      // filenames, but e.g. `/nodefaultlibs` is more likely a typo for
-      // the option `/nodefaultlib` than a reference to a file in the root
-      // directory.
-      std::string nearest;
-      if (ctx.optTable.findNearest(pathStr, nearest) > 1)
-        Err(ctx) << msg;
-      else
-        Err(ctx) << msg << "; did you mean '" << nearest << "'";
-    } else {
-      handleReproFile(pathStr, inputOpt);
+    if (ec)
+      Err(ctx) << "could not open '" << pathStr << "': " << ec.message();
+    else
       ctx.driver.addBuffer(std::move(mb), inputOpt == InputOpt::WholeArchive,
                            lazy);
-    }
   });
 }
 
@@ -535,13 +505,13 @@ void LinkerDriver::parseDirectives(InputFile *file) {
   // https://docs.microsoft.com/en-us/cpp/preprocessor/comment-c-cpp?view=msvc-160
   for (auto *arg : directives.args) {
     switch (arg->getOption().getID()) {
-    case OPT_aligncomm:
+    case DIR_aligncomm:
       file->symtab.parseAligncomm(arg->getValue());
       break;
-    case OPT_alternatename:
+    case DIR_alternatename:
       file->symtab.parseAlternateName(arg->getValue());
       break;
-    case OPT_arm64xsameaddress:
+    case DIR_arm64xsameaddress:
       if (file->symtab.isEC())
         parseSameAddress(arg->getValue());
       else
@@ -549,45 +519,45 @@ void LinkerDriver::parseDirectives(InputFile *file) {
                   << " is not allowed in non-ARM64EC files (" << toString(file)
                   << ")";
       break;
-    case OPT_defaultlib:
+    case DIR_defaultlib:
       if (std::optional<StringRef> path = findLibIfNew(arg->getValue()))
         enqueuePath(*path, false, InputOpt::DefaultLib);
       break;
-    case OPT_entry:
+    case DIR_entry:
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
       ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
         symtab.entry = symtab.addGCRoot(arg->getValue(), true);
       });
       break;
-    case OPT_failifmismatch:
+    case DIR_failifmismatch:
       checkFailIfMismatch(arg->getValue(), file);
       break;
-    case OPT_incl:
+    case DIR_incl:
       file->symtab.addGCRoot(arg->getValue());
       break;
-    case OPT_manifestdependency:
+    case DIR_manifestdependency:
       ctx.config.manifestDependencies.insert(arg->getValue());
       break;
-    case OPT_merge:
+    case DIR_merge:
       parseMerge(arg->getValue());
       break;
-    case OPT_nodefaultlib:
+    case DIR_nodefaultlib:
       ctx.config.noDefaultLibs.insert(findLib(arg->getValue()).lower());
       break;
-    case OPT_release:
+    case DIR_release:
       ctx.config.writeCheckSum = true;
       break;
-    case OPT_section:
+    case DIR_section:
       parseSection(arg->getValue());
       break;
-    case OPT_stack:
+    case DIR_stack:
       parseNumbers(arg->getValue(), &ctx.config.stackReserve,
                    &ctx.config.stackCommit);
       break;
-    case OPT_subsystem: {
+    case DIR_subsystem: {
       bool gotVersion = false;
-      parseSubsystem(arg->getValue(), &ctx.config.subsystem,
+      parseSubsystem(arg->getValue(), ',', &ctx.config.subsystem,
                      &ctx.config.majorSubsystemVersion,
                      &ctx.config.minorSubsystemVersion, &gotVersion);
       if (gotVersion) {
@@ -598,11 +568,16 @@ void LinkerDriver::parseDirectives(InputFile *file) {
     }
     // Only add flags here that link.exe accepts in
     // `#pragma comment(linker, "/flag")`-generated sections.
-    case OPT_editandcontinue:
-    case OPT_guardsym:
-    case OPT_throwingnew:
-    case OPT_inferasanlibs:
-    case OPT_inferasanlibs_no:
+    case DIR_editandcontinue:
+    case DIR_guardsym:
+    case DIR_throwingnew:
+    case DIR_inferasanlibs:
+    case DIR_inferasanlibs_no:
+      break;
+    case DIR_UNKNOWN:
+      Warn(ctx) << "ignoring unknown directive '"
+                << arg->getAsString(directives.args) << "' in "
+                << toString(file);
       break;
     default:
       Err(ctx) << arg->getSpelling() << " is not allowed in .drectve ("
@@ -869,6 +844,12 @@ static std::string rewritePath(StringRef s) {
   return std::string(s);
 }
 
+// Returns "--name=" for an option given as "--name=value" or "--name value".
+static std::string eqSpelling(const opt::Arg &arg) {
+  StringRef name = arg.getOption().getPrefixedName();
+  return name.ends_with("=") ? name.str() : (name + "=").str();
+}
+
 // Reconstructs command line arguments so that so that you can re-run
 // the same command with the same inputs. This is for --reproduce.
 static std::string createResponseFile(const opt::InputArgList &args,
@@ -878,33 +859,24 @@ static std::string createResponseFile(const opt::InputArgList &args,
 
   for (auto *arg : args) {
     switch (arg->getOption().getID()) {
-    case OPT_linkrepro:
     case OPT_reproduce:
-    case OPT_libpath:
+    case OPT_library_path:
     case OPT_winsysroot:
       break;
     case OPT_INPUT:
       os << quote(rewritePath(arg->getValue())) << "\n";
       break;
-    case OPT_wholearchive_file:
-      os << arg->getSpelling() << quote(rewritePath(arg->getValue())) << "\n";
-      break;
     case OPT_call_graph_ordering_file:
     case OPT_deffile:
     case OPT_manifestinput:
     case OPT_natvis:
-      os << arg->getSpelling() << quote(rewritePath(arg->getValue())) << '\n';
+    case OPT_symbol_ordering_file:
+      os << eqSpelling(*arg) << quote(rewritePath(arg->getValue())) << '\n';
       break;
-    case OPT_order: {
-      StringRef orderFile = arg->getValue();
-      orderFile.consume_front("@");
-      os << arg->getSpelling() << '@' << quote(rewritePath(orderFile)) << '\n';
-      break;
-    }
     case OPT_pdbstream: {
       const std::pair<StringRef, StringRef> nameFile =
           StringRef(arg->getValue()).split("=");
-      os << arg->getSpelling() << nameFile.first << '='
+      os << eqSpelling(*arg) << nameFile.first << '='
          << quote(rewritePath(nameFile.second)) << '\n';
       break;
     }
@@ -912,8 +884,10 @@ static std::string createResponseFile(const opt::InputArgList &args,
     case OPT_manifestfile:
     case OPT_pdb:
     case OPT_pdbstripped:
-    case OPT_out:
-      os << arg->getSpelling() << sys::path::filename(arg->getValue()) << "\n";
+      os << eqSpelling(*arg) << sys::path::filename(arg->getValue()) << "\n";
+      break;
+    case OPT_o:
+      os << "-o " << sys::path::filename(arg->getValue()) << "\n";
       break;
     default:
       os << toString(*arg) << "\n";
@@ -922,7 +896,7 @@ static std::string createResponseFile(const opt::InputArgList &args,
 
   for (StringRef path : searchPaths) {
     std::string relPath = relativeToRoot(path);
-    os << "/libpath:" << quote(relPath) << "\n";
+    os << "-L" << quote(relPath) << "\n";
   }
 
   return std::string(data);
@@ -944,7 +918,7 @@ static unsigned parseDebugTypes(COFFLinkerContext &ctx,
                        .Case("fixup", static_cast<unsigned>(DebugType::Fixup))
                        .Default(0);
       if (v == 0) {
-        Warn(ctx) << "/debugtype: unknown option '" << type << "'";
+        Warn(ctx) << "--debug-type: unknown option '" << type << "'";
         continue;
       }
       debugTypes |= v;
@@ -962,19 +936,7 @@ static unsigned parseDebugTypes(COFFLinkerContext &ctx,
   return debugTypes;
 }
 
-std::string LinkerDriver::getMapFile(const opt::InputArgList &args,
-                                     opt::OptSpecifier os,
-                                     opt::OptSpecifier osFile) {
-  auto *arg = args.getLastArg(os, osFile);
-  if (!arg)
-    return "";
-  if (arg->getOption().getID() == osFile.getID())
-    return arg->getValue();
 
-  assert(arg->getOption().getID() == os.getID());
-  StringRef outFile = ctx.config.outputFile;
-  return (outFile.substr(0, outFile.rfind('.')) + ".map").str();
-}
 
 std::string LinkerDriver::getImplibPath() {
   if (!ctx.config.implib.empty())
@@ -1092,14 +1054,7 @@ bool LinkerDriver::run() {
 // Parse an /order file. If an option is given, the linker places
 // COMDAT sections in the same order as their names appear in the
 // given file.
-void LinkerDriver::parseOrderFile(StringRef arg) {
-  // For some reason, the MSVC linker requires a filename to be
-  // preceded by "@".
-  if (!arg.starts_with("@")) {
-    Err(ctx) << "malformed /order option: '@' missing";
-    return;
-  }
-
+void LinkerDriver::parseOrderFile(StringRef path) {
   // Get a list of all comdat sections for error checking.
   DenseSet<StringRef> set;
   for (Chunk *c : ctx.driver.getChunks())
@@ -1108,7 +1063,6 @@ void LinkerDriver::parseOrderFile(StringRef arg) {
         set.insert(sec->sym->getName());
 
   // Open a file.
-  StringRef path = arg.substr(1);
   std::unique_ptr<MemoryBuffer> mb =
       CHECK(MemoryBuffer::getFile(path, /*IsText=*/false,
                                   /*RequiresNullTerminator=*/false,
@@ -1123,8 +1077,8 @@ void LinkerDriver::parseOrderFile(StringRef arg) {
     std::string s(arg);
     if (!set.contains(s)) {
       if (ctx.config.warnMissingOrderSymbol)
-        Warn(ctx) << "/order:" << arg << ": missing symbol: " << s
-                  << " [LNK4037]";
+        Warn(ctx) << "--symbol-ordering-file: " << arg
+                  << ": missing symbol: " << s << " [LNK4037]";
     } else
       ctx.config.order[s] = INT_MIN + ctx.config.order.size();
   }
@@ -1297,7 +1251,7 @@ void LinkerDriver::parsePDBAltPath() {
     else if (var.equals_insensitive("%_ext%"))
       buf.append(binaryExtension);
     else {
-      Warn(ctx) << "only %_PDB% and %_EXT% supported in /pdbaltpath:, keeping "
+      Warn(ctx) << "only %_PDB% and %_EXT% supported in --pdb-altpath, keeping "
                 << var << " as literal";
       buf.append(var);
     }
@@ -1417,12 +1371,6 @@ std::optional<std::string> getReproduceFile(const opt::InputArgList &args) {
   if (auto *arg = args.getLastArg(OPT_reproduce))
     return std::string(arg->getValue());
 
-  if (auto *arg = args.getLastArg(OPT_linkrepro)) {
-    SmallString<64> path = StringRef(arg->getValue());
-    sys::path::append(path, "repro.tar");
-    return std::string(path);
-  }
-
   // This is intentionally not guarded by OPT_lldignoreenv since writing
   // a repro tar file doesn't affect the main output.
   if (auto *path = getenv("LLD_REPRODUCE"))
@@ -1453,7 +1401,7 @@ getVFS(COFFLinkerContext &ctx, const opt::InputArgList &args) {
   return nullptr;
 }
 
-constexpr const char *lldsaveTempsValues[] = {
+constexpr const char *saveTempsValues[] = {
     "resolution", "preopt", "internalize", "opt", "precodegen", "prelink"};
 
 void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
@@ -1465,16 +1413,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   InitializeAllTargetMCs();
   InitializeAllAsmParsers();
   InitializeAllAsmPrinters();
-
-  // If the first command line argument is "/lib", link.exe acts like lib.exe.
-  // We call our own implementation of lib.exe that understands bitcode files.
-  if (argsArr.size() > 1 &&
-      (StringRef(argsArr[1]).equals_insensitive("/lib") ||
-       StringRef(argsArr[1]).equals_insensitive("-lib"))) {
-    if (llvm::libDriverMain(argsArr.slice(1)) != 0)
-      Fatal(ctx) << "lib failed";
-    return;
-  }
 
   // Parse command line options.
   ArgParser parser(ctx);
@@ -1490,8 +1428,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     cl::parseCommandLineOptions(config->libraryOptions, v);
   }
 
-  // Handle /errorlimit early, because error() depends on it.
-  if (auto *arg = args.getLastArg(OPT_errorlimit)) {
+  // Handle --error-limit early, because error() depends on it.
+  if (auto *arg = args.getLastArg(OPT_error_limit)) {
     int n = 20;
     StringRef s = arg->getValue();
     if (s.getAsInteger(10, n))
@@ -1501,13 +1439,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   config->vfs = getVFS(ctx, args);
 
-  // Handle /help
+  // Handle --help
   if (args.hasArg(OPT_help)) {
     printHelp(argsArr[0]);
     return;
   }
 
-  // /threads: takes a positive integer and sets the parallelism of the link.
+  // --threads= takes a positive integer and sets the parallelism of the link.
   if (auto *arg = args.getLastArg(OPT_threads)) {
     StringRef v(arg->getValue());
     unsigned threads = 0;
@@ -1521,15 +1459,13 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   config->showSummary = args.hasArg(OPT_summary);
   config->printSearchPaths = args.hasArg(OPT_print_search_paths);
 
-  // Handle --version, which is an lld extension. This option is a bit odd
-  // because it doesn't start with "/", but we deliberately chose "--" to
-  // avoid conflict with /version and for compatibility with clang-cl.
-  if (args.hasArg(OPT_dash_dash_version)) {
+  // Handle --version
+  if (args.hasArg(OPT_version)) {
     Msg(ctx) << getLLDVersion();
     return;
   }
 
-  // Handle /linkrepro and /reproduce.
+  // Handle --reproduce
   {
     if (std::optional<std::string> path = getReproduceFile(args)) {
       Expected<std::unique_ptr<TarWriter>> errOrWriter =
@@ -1538,22 +1474,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       if (errOrWriter) {
         tar = std::move(*errOrWriter);
       } else {
-        Err(ctx) << "/linkrepro: failed to open " << *path << ": "
+        Err(ctx) << "--reproduce: failed to open " << *path << ": "
                  << toString(errOrWriter.takeError());
       }
     }
   }
-  // Handle /linkreprofullpathrsp
-  if (auto *arg = args.getLastArg(OPT_linkreprofullpathrsp)) {
-    std::error_code ec;
-    reproFile = std::make_unique<raw_fd_ostream>(arg->getValue(), ec);
-    if (ec) {
-      Err(ctx) << "cannot open " << arg->getValue() << ": " << ec.message();
-      reproFile.reset();
-    }
-  }
-
-  if (!args.hasArg(OPT_INPUT, OPT_wholearchive_file)) {
+  if (!args.hasArg(OPT_INPUT, OPT_library)) {
     if (args.hasArg(OPT_deffile))
       config->noEntry = true;
     else
@@ -1563,7 +1489,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // Construct search path list.
   {
     searchPaths.emplace_back("");
-    for (auto *arg : args.filtered(OPT_libpath))
+    for (auto *arg : args.filtered(OPT_library_path))
       searchPaths.push_back(arg->getValue());
     // Prefer the Clang provided builtins over the ones bundled with MSVC.
     addClangLibSearchPaths(argsArr[0]);
@@ -1573,7 +1499,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       addLibSearchPaths();
   }
 
-  // Handle /ignore
+  // Handle --ignore-warning
   for (auto *arg : args.filtered(OPT_ignore)) {
     SmallVector<StringRef, 8> vec;
     StringRef(arg->getValue()).split(vec, ',');
@@ -1592,30 +1518,35 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
   }
 
-  // Handle /out
-  if (auto *arg = args.getLastArg(OPT_out))
+  // Handle -o
+  if (auto *arg = args.getLastArg(OPT_o))
     config->outputFile = arg->getValue();
 
-  // Handle /verbose
+  // Handle --verbose
   if (args.hasArg(OPT_verbose))
     config->verbose = true;
   ctx.e.verbose = config->verbose;
 
-  // Handle /force or /force:unresolved
-  if (args.hasArg(OPT_force, OPT_force_unresolved))
-    config->forceUnresolved = true;
+  // Handle --unresolved-symbols=ignore-all
+  if (auto *arg = args.getLastArg(OPT_unresolved_symbols)) {
+    StringRef s = arg->getValue();
+    if (s == "ignore-all")
+      config->forceUnresolved = true;
+    else if (s == "report-all")
+      config->forceUnresolved = false;
+    else
+      Err(ctx) << "--unresolved-symbols: unknown value: " << s;
+  }
 
-  // Handle /force or /force:multiple
-  if (args.hasArg(OPT_force, OPT_force_multiple))
-    config->forceMultiple = true;
+  // Handle --allow-multiple-definition
+  config->forceMultiple = args.hasFlag(OPT_allow_multiple_definition,
+                                       OPT_no_allow_multiple_definition, false);
 
-  // Handle /force or /force:multipleres
-  if (args.hasArg(OPT_force, OPT_force_multipleres))
+  // Handle --allow-multiple-resources
+  if (args.hasArg(OPT_force_multipleres))
     config->forceMultipleRes = true;
 
-  bool doGC = true;
-
-  // Handle /debug
+  // Handle --debug
   bool shouldCreatePDB = false;
   for (auto *arg : args.filtered(OPT_debug, OPT_debug_opt)) {
     std::string str;
@@ -1627,62 +1558,61 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     StringRef(str).split(vec, ',');
     for (StringRef s : vec) {
       if (s == "fastlink") {
-        Warn(ctx) << "/debug:fastlink unsupported; using /debug:full";
+        Warn(ctx) << "--debug=fastlink unsupported; using --debug=full";
         s = "full";
       }
       if (s == "none") {
         config->debug = false;
-        config->incremental = false;
         config->includeDwarfChunks = false;
         config->debugGHashes = false;
         config->writeSymtab = false;
         shouldCreatePDB = false;
-        doGC = true;
       } else if (s == "full" || s == "ghash" || s == "noghash") {
         config->debug = true;
-        config->incremental = true;
         config->includeDwarfChunks = true;
         if (s == "full" || s == "ghash")
           config->debugGHashes = true;
         shouldCreatePDB = true;
-        doGC = false;
       } else if (s == "dwarf") {
         config->debug = true;
-        config->incremental = true;
         config->includeDwarfChunks = true;
         config->writeSymtab = true;
         config->warnLongSectionNames = false;
-        doGC = false;
       } else if (s == "nodwarf") {
         config->includeDwarfChunks = false;
       } else if (s == "symtab") {
         config->writeSymtab = true;
-        doGC = false;
       } else if (s == "nosymtab") {
         config->writeSymtab = false;
       } else {
-        Err(ctx) << "/debug: unknown option: " << s;
+        Err(ctx) << "--debug: unknown option: " << s;
       }
     }
   }
 
-  // Handle /demangle
-  config->demangle = args.hasFlag(OPT_demangle, OPT_demangle_no, true);
+  // Handle --demangle
+  config->demangle = args.hasFlag(OPT_demangle, OPT_no_demangle, true);
 
-  // Handle /debugtype
+  // Handle --debug-type
   config->debugTypes = parseDebugTypes(ctx, args);
 
-  // Handle /driver[:uponly|:wdm].
-  config->driverUponly = args.hasArg(OPT_driver_uponly) ||
-                         args.hasArg(OPT_driver_uponly_wdm) ||
-                         args.hasArg(OPT_driver_wdm_uponly);
-  config->driverWdm = args.hasArg(OPT_driver_wdm) ||
-                      args.hasArg(OPT_driver_uponly_wdm) ||
-                      args.hasArg(OPT_driver_wdm_uponly);
+  // Handle --driver and --driver=[wdm][,uponly].
+  for (auto *arg : args.filtered(OPT_driver_eq)) {
+    SmallVector<StringRef, 2> vec;
+    StringRef(arg->getValue()).split(vec, ',');
+    for (StringRef s : vec) {
+      if (s == "wdm")
+        config->driverWdm = true;
+      else if (s == "uponly")
+        config->driverUponly = true;
+      else
+        Err(ctx) << "--driver: unknown value: " << s;
+    }
+  }
   config->driver =
       config->driverUponly || config->driverWdm || args.hasArg(OPT_driver);
 
-  // Handle /pdb
+  // Handle --pdb
   if (shouldCreatePDB) {
     if (auto *arg = args.getLastArg(OPT_pdb))
       config->pdbPath = arg->getValue();
@@ -1705,108 +1635,116 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       config->pdbSourcePath = arg->getValue();
   }
 
-  // Handle /pdbstripped
+  // Handle --pdb-stripped
   if (args.hasArg(OPT_pdbstripped))
-    Warn(ctx) << "ignoring /pdbstripped flag, it is not yet supported";
+    Warn(ctx) << "ignoring --pdb-stripped, it is not yet supported";
 
-  // Handle /noentry
+  // Handle --no-entry
   if (args.hasArg(OPT_noentry)) {
-    if (args.hasArg(OPT_dll))
+    if (args.hasArg(OPT_shared))
       config->noEntry = true;
     else
-      Err(ctx) << "/noentry must be specified with /dll";
+      Err(ctx) << "--no-entry must be specified with -shared";
   }
 
-  // Handle /dll
-  if (args.hasArg(OPT_dll)) {
+  // Handle -shared
+  if (args.hasArg(OPT_shared)) {
     config->dll = true;
     config->manifestID = 2;
   }
 
-  // Handle /dynamicbase and /fixed. We can't use hasFlag for /dynamicbase
+  // Handle --manifest-id
+  if (auto *arg = args.getLastArg(OPT_manifest_id)) {
+    StringRef s = arg->getValue();
+    if (s.getAsInteger(0, config->manifestID))
+      Fatal(ctx) << "--manifest-id: invalid argument: " << s;
+  }
+
+  // Handle --dynamicbase and --fixed. We can't use hasFlag for --dynamicbase
   // because we need to explicitly check whether that option or its inverse was
-  // present in the argument list in order to handle /fixed.
-  auto *dynamicBaseArg = args.getLastArg(OPT_dynamicbase, OPT_dynamicbase_no);
+  // present in the argument list in order to handle --fixed.
+  auto *dynamicBaseArg = args.getLastArg(OPT_dynamicbase, OPT_no_dynamicbase);
   if (dynamicBaseArg &&
-      dynamicBaseArg->getOption().getID() == OPT_dynamicbase_no)
+      dynamicBaseArg->getOption().getID() == OPT_no_dynamicbase)
     config->dynamicBase = false;
 
-  // MSDN claims "/FIXED:NO is the default setting for a DLL, and /FIXED is the
-  // default setting for any other project type.", but link.exe defaults to
-  // /FIXED:NO for exe outputs as well. Match behavior, not docs.
-  bool fixed = args.hasFlag(OPT_fixed, OPT_fixed_no, false);
+  bool fixed = args.hasFlag(OPT_fixed, OPT_no_fixed, false);
   if (fixed) {
     if (dynamicBaseArg &&
         dynamicBaseArg->getOption().getID() == OPT_dynamicbase) {
-      Err(ctx) << "/fixed must not be specified with /dynamicbase";
+      Err(ctx) << "--fixed must not be specified with --dynamicbase";
     } else {
       config->relocatable = false;
       config->dynamicBase = false;
     }
   }
 
-  // Handle /appcontainer
+  // Handle --appcontainer
   config->appContainer =
-      args.hasFlag(OPT_appcontainer, OPT_appcontainer_no, false);
+      args.hasFlag(OPT_appcontainer, OPT_no_appcontainer, false);
 
-  // Handle /machine
-  {
-    if (auto *arg = args.getLastArg(OPT_machine)) {
-      MachineTypes machine = getMachineType(arg->getValue());
-      if (!isSupportedMachine(machine))
-        Fatal(ctx) << "unsupported /machine argument: " << arg->getValue();
-      setMachine(machine);
-    }
+  // Handle -m
+  if (auto *arg = args.getLastArg(OPT_m)) {
+    MachineTypes machine = StringSwitch<MachineTypes>(arg->getValue())
+                               .Case("i386pep", AMD64)
+                               .Case("arm64pe", ARM64)
+                               .Case("arm64ecpe", ARM64EC)
+                               .Case("arm64xpe", ARM64X)
+                               .Default(IMAGE_FILE_MACHINE_UNKNOWN);
+    if (machine == IMAGE_FILE_MACHINE_UNKNOWN)
+      Fatal(ctx) << "unknown emulation: " << arg->getValue()
+                 << " (expected i386pep, arm64pe, arm64ecpe or arm64xpe)";
+    setMachine(machine);
   }
 
-  // Handle /nodefaultlib:<filename>
+  // Handle --nodefaultlib=<filename>
   {
     for (auto *arg : args.filtered(OPT_nodefaultlib))
       config->noDefaultLibs.insert(findLib(arg->getValue()).lower());
   }
 
-  // Handle /nodefaultlib
+  // Handle --nodefaultlib
   if (args.hasArg(OPT_nodefaultlib_all))
     config->noDefaultLibAll = true;
 
-  // Handle /base
-  if (auto *arg = args.getLastArg(OPT_base))
+  // Handle --image-base
+  if (auto *arg = args.getLastArg(OPT_image_base))
     parseNumbers(arg->getValue(), &config->imageBase);
 
-  // Handle /filealign
+  // Handle --file-alignment
   if (auto *arg = args.getLastArg(OPT_filealign)) {
     parseNumbers(arg->getValue(), &config->fileAlign);
     if (!isPowerOf2_64(config->fileAlign))
-      Err(ctx) << "/filealign: not a power of two: " << config->fileAlign;
+      Err(ctx) << "--file-alignment: not a power of two: " << config->fileAlign;
   }
 
-  // Handle /stack
+  // Handle --stack
   if (auto *arg = args.getLastArg(OPT_stack))
     parseNumbers(arg->getValue(), &config->stackReserve, &config->stackCommit);
 
-  // Handle /guard:cf
+  // Handle --guard
   if (auto *arg = args.getLastArg(OPT_guard))
     parseGuard(arg->getValue());
 
-  // Handle /heap
+  // Handle --heap
   if (auto *arg = args.getLastArg(OPT_heap))
     parseNumbers(arg->getValue(), &config->heapReserve, &config->heapCommit);
 
-  // Handle /version
-  if (auto *arg = args.getLastArg(OPT_version))
+  // Handle --image-version
+  if (auto *arg = args.getLastArg(OPT_image_version))
     parseVersion(arg->getValue(), &config->majorImageVersion,
                  &config->minorImageVersion);
 
-  // Handle /subsystem
+  // Handle --subsystem
   if (auto *arg = args.getLastArg(OPT_subsystem))
-    parseSubsystem(arg->getValue(), &config->subsystem,
+    parseSubsystem(arg->getValue(), ':', &config->subsystem,
                    &config->majorSubsystemVersion,
                    &config->minorSubsystemVersion);
 
   config->majorOSVersion = config->majorSubsystemVersion;
   config->minorOSVersion = config->minorSubsystemVersion;
 
-  // Handle /timestamp
+  // Handle --timestamp and --brepro
   if (llvm::opt::Arg *arg = args.getLastArg(OPT_timestamp, OPT_repro)) {
     if (arg->getOption().getID() == OPT_repro) {
       config->timestamp = 0;
@@ -1831,109 +1769,83 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
   }
 
-  // Handle /alternatename
+  // Handle --alternatename
   for (auto *arg : args.filtered(OPT_alternatename))
     ctx.symtab.parseAlternateName(arg->getValue());
 
-  // Handle /include
-  for (auto *arg : args.filtered(OPT_incl))
+  // Handle -u
+  for (auto *arg : args.filtered(OPT_undefined))
     ctx.symtab.addGCRoot(arg->getValue());
 
-  // Handle /implib
+  // Handle --out-implib. Without it, no import library is written.
   if (auto *arg = args.getLastArg(OPT_implib))
     config->implib = arg->getValue();
+  else
+    config->noimplib = true;
 
-  config->noimplib = args.hasArg(OPT_noimplib);
+  // Handle --gc-sections and --icf=. --profile keeps functions unfolded.
+  config->doGC = args.hasFlag(OPT_gc_sections, OPT_no_gc_sections, false);
+  config->doICF = ICFLevel::None;
+  if (auto *arg = args.getLastArg(OPT_icf_all, OPT_icf_safe, OPT_icf_none)) {
+    if (arg->getOption().getID() == OPT_icf_all)
+      config->doICF = ICFLevel::All;
+    else if (arg->getOption().getID() == OPT_icf_safe)
+      config->doICF = ICFLevel::Safe;
+  }
+  if (args.hasArg(OPT_profile))
+    config->doICF = ICFLevel::None;
+  config->tailMerge = config->doICF != ICFLevel::None;
 
-  if (args.hasArg(OPT_profile))
-    doGC = true;
-  // Handle /opt.
-  std::optional<ICFLevel> icfLevel;
-  if (args.hasArg(OPT_profile))
-    icfLevel = ICFLevel::None;
-  unsigned tailMerge = 1;
-  for (auto *arg : args.filtered(OPT_opt)) {
-    std::string str = StringRef(arg->getValue()).lower();
-    SmallVector<StringRef, 1> vec;
-    StringRef(str).split(vec, ',');
-    for (StringRef s : vec) {
-      if (s == "ref") {
-        doGC = true;
-      } else if (s == "noref") {
-        doGC = false;
-      } else if (s == "icf" || s.starts_with("icf=")) {
-        icfLevel = ICFLevel::All;
-      } else if (s == "safeicf") {
-        icfLevel = ICFLevel::Safe;
-      } else if (s == "noicf") {
-        icfLevel = ICFLevel::None;
-      } else if (s == "lldtailmerge") {
-        tailMerge = 2;
-      } else if (s == "nolldtailmerge") {
-        tailMerge = 0;
-      } else if (s == "lldbranchrelax") {
-        config->branchRelax = true;
-      } else if (s == "nolldbranchrelax") {
-        config->branchRelax = false;
-      } else if (s.consume_front("lldlto=")) {
-        if (s.getAsInteger(10, config->ltoo) || config->ltoo > 3)
-          Err(ctx) << "/opt:lldlto: invalid optimization level: " << s;
-      } else if (s.consume_front("lldltocgo=")) {
-        config->ltoCgo.emplace();
-        if (s.getAsInteger(10, *config->ltoCgo) || *config->ltoCgo > 3)
-          Err(ctx) << "/opt:lldltocgo: invalid codegen optimization level: "
-                   << s;
-      } else if (s.consume_front("lldltopartitions=")) {
-        if (s.getAsInteger(10, config->ltoPartitions) ||
-            config->ltoPartitions == 0)
-          Err(ctx) << "/opt:lldltopartitions: invalid partition count: " << s;
-      } else if (s != "lbr" && s != "nolbr")
-        Err(ctx) << "/opt: unknown option: " << s;
-    }
+  // Handle --branch-relax
+  config->branchRelax =
+      args.hasFlag(OPT_branch_relax, OPT_no_branch_relax, false);
+
+  // Handle --lto-O, --lto-CGO and --lto-partitions=
+  if (auto *arg = args.getLastArg(OPT_lto_O)) {
+    StringRef s = arg->getValue();
+    if (s.getAsInteger(10, config->ltoo) || config->ltoo > 3)
+      Err(ctx) << "--lto-O: invalid optimization level: " << s;
+  }
+  if (auto *arg = args.getLastArg(OPT_lto_CGO)) {
+    StringRef s = arg->getValue();
+    config->ltoCgo.emplace();
+    if (s.getAsInteger(10, *config->ltoCgo) || *config->ltoCgo > 3)
+      Err(ctx) << "--lto-CGO: invalid codegen optimization level: " << s;
+  }
+  if (auto *arg = args.getLastArg(OPT_lto_partitions)) {
+    StringRef s = arg->getValue();
+    if (s.getAsInteger(10, config->ltoPartitions) || config->ltoPartitions == 0)
+      Err(ctx) << "--lto-partitions: invalid partition count: " << s;
   }
 
-  if (!icfLevel)
-    icfLevel = doGC ? ICFLevel::All : ICFLevel::None;
-  config->doGC = doGC;
-  config->doICF = *icfLevel;
-  config->tailMerge =
-      (tailMerge == 1 && config->doICF != ICFLevel::None) || tailMerge == 2;
-
-  // Handle /lldsavetemps
-  if (args.hasArg(OPT_lldsavetemps)) {
-    config->saveTempsArgs.insert_range(lldsaveTempsValues);
+  // Handle --save-temps
+  if (args.hasArg(OPT_save_temps)) {
+    config->saveTempsArgs.insert_range(saveTempsValues);
   } else {
-    for (auto *arg : args.filtered(OPT_lldsavetemps_colon)) {
+    for (auto *arg : args.filtered(OPT_save_temps_eq)) {
       StringRef s = arg->getValue();
-      if (llvm::is_contained(lldsaveTempsValues, s))
+      if (llvm::is_contained(saveTempsValues, s))
         config->saveTempsArgs.insert(s);
       else
-        Err(ctx) << "unknown /lldsavetemps value: " << s;
+        Err(ctx) << "unknown --save-temps value: " << s;
     }
   }
 
-  // Handle /lldemit
-  if (auto *arg = args.getLastArg(OPT_lldemit)) {
-    StringRef s = arg->getValue();
-    if (s == "obj")
-      config->emit = EmitKind::Obj;
-    else if (s == "llvm")
-      config->emit = EmitKind::LLVM;
-    else if (s == "asm")
-      config->emit = EmitKind::ASM;
-    else
-      Err(ctx) << "/lldemit: unknown option: " << s;
-  }
+  // Handle --lto-emit-asm and --lto-emit-llvm
+  if (auto *arg = args.getLastArg(OPT_lto_emit_asm, OPT_lto_emit_llvm))
+    config->emit = arg->getOption().getID() == OPT_lto_emit_asm
+                       ? EmitKind::ASM
+                       : EmitKind::LLVM;
 
-  // Handle /failifmismatch
+  // Handle --failifmismatch
   for (auto *arg : args.filtered(OPT_failifmismatch))
     checkFailIfMismatch(arg->getValue(), nullptr);
 
-  // Handle /merge
+  // Handle --merge
   for (auto *arg : args.filtered(OPT_merge))
     parseMerge(arg->getValue());
 
-  // Handle /discard-section
+  // Handle --discard-section
   for (auto *arg : args.filtered(OPT_discard_section))
     config->discardSection.insert(arg->getValue());
 
@@ -1949,150 +1861,107 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (isArm64EC(config->machine))
     parseMerge(".wowthk=.text");
 
-  // Handle /section
+  // Handle --section
   for (auto *arg : args.filtered(OPT_section))
     parseSection(arg->getValue());
-  // Handle /sectionlayout
+  // Handle --section-layout
   if (auto *arg = args.getLastArg(OPT_sectionlayout))
     parseSectionLayout(arg->getValue());
 
-  // Handle /align
+  // Handle --section-alignment
   if (auto *arg = args.getLastArg(OPT_align)) {
     parseNumbers(arg->getValue(), &config->align);
     if (!isPowerOf2_64(config->align))
-      Err(ctx) << "/align: not a power of two: " << StringRef(arg->getValue());
-    if (!args.hasArg(OPT_driver))
-      Warn(ctx) << "/align specified without /driver; image may not run";
+      Err(ctx) << "--section-alignment: not a power of two: "
+               << StringRef(arg->getValue());
+    if (!config->driver)
+      Warn(ctx) << "--section-alignment specified without --driver; image may "
+                   "not run";
   }
 
-  // Handle /aligncomm
+  // Handle --aligncomm
   for (auto *arg : args.filtered(OPT_aligncomm))
     ctx.symtab.parseAligncomm(arg->getValue());
 
-  // Handle /manifestdependency.
+  // Handle --manifest-dependency
   for (auto *arg : args.filtered(OPT_manifestdependency))
     config->manifestDependencies.insert(arg->getValue());
 
-  // Handle /manifest and /manifest:
-  if (auto *arg = args.getLastArg(OPT_manifest, OPT_manifest_colon)) {
-    if (arg->getOption().getID() == OPT_manifest)
-      config->manifest = Configuration::SideBySide;
-    else
-      parseManifest(arg->getValue());
-  }
+  // Handle --manifest
+  if (auto *arg = args.getLastArg(OPT_manifest))
+    parseManifest(arg->getValue());
 
-  // Handle /manifestuac
+  // Handle --manifest-uac
   if (auto *arg = args.getLastArg(OPT_manifestuac))
     parseManifestUAC(arg->getValue());
 
-  // Handle /manifestfile
+  // Handle --manifest-file
   if (auto *arg = args.getLastArg(OPT_manifestfile))
     config->manifestFile = arg->getValue();
 
-  // Handle /manifestinput
+  // Handle --manifest-input
   for (auto *arg : args.filtered(OPT_manifestinput))
     config->manifestInput.push_back(arg->getValue());
 
   if (!config->manifestInput.empty() &&
       config->manifest != Configuration::Embed) {
-    Fatal(ctx) << "/manifestinput: requires /manifest:embed";
+    Fatal(ctx) << "--manifest-input requires --manifest=embed";
   }
 
-  // Handle /fat-lto-objects
+  // Handle --fat-lto-objects
   config->fatLTOObjects =
-      args.hasFlag(OPT_fat_lto_objects, OPT_fat_lto_objects_no, false);
+      args.hasFlag(OPT_fat_lto_objects, OPT_no_fat_lto_objects, false);
 
-  // Handle /dwodir
-  config->dwoDir = args.getLastArgValue(OPT_dwodir);
+  // Handle --plugin-opt=dwo_dir=
+  config->dwoDir = args.getLastArgValue(OPT_plugin_opt_dwo_dir_eq);
 
-  config->ltoObjPath = args.getLastArgValue(OPT_lto_obj_path);
+  config->ltoObjPath = args.getLastArgValue(OPT_lto_obj_path_eq);
   config->ltoCSProfileGenerate = args.hasArg(OPT_lto_cs_profile_generate);
   config->ltoCSProfileFile = args.getLastArgValue(OPT_lto_cs_profile_file);
   // Handle miscellaneous boolean flags.
   config->ltoPGOWarnMismatch = args.hasFlag(OPT_lto_pgo_warn_mismatch,
-                                            OPT_lto_pgo_warn_mismatch_no, true);
-  config->allowBind = args.hasFlag(OPT_allowbind, OPT_allowbind_no, true);
+                                            OPT_no_lto_pgo_warn_mismatch, true);
+  config->allowBind = args.hasFlag(OPT_allowbind, OPT_no_allowbind, true);
   config->allowIsolation =
-      args.hasFlag(OPT_allowisolation, OPT_allowisolation_no, true);
+      args.hasFlag(OPT_allowisolation, OPT_no_allowisolation, true);
   config->incremental =
-      args.hasFlag(OPT_incremental, OPT_incremental_no,
-                   !config->doGC && config->doICF == ICFLevel::None &&
-                       !args.hasArg(OPT_order) && !args.hasArg(OPT_profile));
+      args.hasFlag(OPT_incremental, OPT_no_incremental, false);
   config->integrityCheck =
-      args.hasFlag(OPT_integritycheck, OPT_integritycheck_no, false);
-  config->cetCompat = args.hasFlag(OPT_cetcompat, OPT_cetcompat_no, false);
+      args.hasFlag(OPT_integritycheck, OPT_no_integritycheck, false);
+  config->cetCompat = args.hasFlag(OPT_cetcompat, OPT_no_cetcompat, false);
   config->cetCompatStrict =
-      args.hasFlag(OPT_cetcompatstrict, OPT_cetcompatstrict_no, false);
+      args.hasFlag(OPT_cetcompatstrict, OPT_no_cetcompatstrict, false);
   config->cetCompatIpValidationRelaxed = args.hasFlag(
-      OPT_cetipvalidationrelaxed, OPT_cetipvalidationrelaxed_no, false);
+      OPT_cetipvalidationrelaxed, OPT_no_cetipvalidationrelaxed, false);
   config->cetCompatDynamicApisInProcOnly = args.hasFlag(
-      OPT_cetdynamicapisinproc, OPT_cetdynamicapisinproc_no, false);
+      OPT_cetdynamicapisinproc, OPT_no_cetdynamicapisinproc, false);
   config->hotpatchCompat =
-      args.hasFlag(OPT_hotpatchcompatible, OPT_hotpatchcompatible_no, false);
-  config->nxCompat = args.hasFlag(OPT_nxcompat, OPT_nxcompat_no, true);
+      args.hasFlag(OPT_hotpatchcompatible, OPT_no_hotpatchcompatible, false);
+  config->nxCompat = args.hasFlag(OPT_nxcompat, OPT_no_nxcompat, true);
   for (auto *arg : args.filtered(OPT_swaprun))
     parseSwaprun(arg->getValue());
   config->terminalServerAware =
-      !config->dll && args.hasFlag(OPT_tsaware, OPT_tsaware_no, true);
-  config->callGraphProfileSort = args.hasFlag(
-      OPT_call_graph_profile_sort, OPT_call_graph_profile_sort_no, true);
-
-  if (args.hasFlag(OPT_inferasanlibs, OPT_inferasanlibs_no, false))
-    Warn(ctx) << "ignoring '/inferasanlibs', this flag is not supported";
-
-  if (config->incremental && args.hasArg(OPT_profile)) {
-    Warn(ctx) << "ignoring '/incremental' due to '/profile' specification";
-    config->incremental = false;
+      !config->dll && args.hasFlag(OPT_tsaware, OPT_no_tsaware, true);
+  if (auto *arg = args.getLastArg(OPT_call_graph_profile_sort)) {
+    StringRef s = arg->getValue();
+    if (s == "none")
+      config->callGraphProfileSort = false;
+    else if (s != "hfsort")
+      Err(ctx) << "--call-graph-profile-sort: unsupported value: " << s;
   }
 
-  if (config->incremental && args.hasArg(OPT_order)) {
-    Warn(ctx) << "ignoring '/incremental' due to '/order' specification";
-    config->incremental = false;
-  }
-
-  if (config->incremental && config->doGC) {
-    Warn(ctx) << "ignoring '/incremental' because REF is enabled; use "
-                 "'/opt:noref' to "
-                 "disable";
-    config->incremental = false;
-  }
-
-  if (config->incremental && config->doICF != ICFLevel::None) {
-    Warn(ctx) << "ignoring '/incremental' because ICF is enabled; use "
-                 "'/opt:noicf' to "
-                 "disable";
-    config->incremental = false;
-  }
-
-  if (args.hasFlag(OPT_prefetch_inputs, OPT_prefetch_inputs_no, false))
+  if (args.hasFlag(OPT_prefetch_inputs, OPT_no_prefetch_inputs, false))
     config->prefetchInputs = true;
 
   if (errCount(ctx))
     return;
 
-  SmallSet<sys::fs::UniqueID, 0> wholeArchives;
-  for (auto *arg : args.filtered(OPT_wholearchive_file))
-    if (std::optional<StringRef> path = findFile(arg->getValue()))
-      if (std::optional<sys::fs::UniqueID> id = getUniqueID(*path))
-        wholeArchives.insert(*id);
-
-  // A predicate returning true if a given path is an argument for
-  // /wholearchive:, or /wholearchive is enabled globally.
-  // This function is a bit tricky because "foo.obj /wholearchive:././foo.obj"
-  // needs to be handled as "/wholearchive:foo.obj foo.obj".
-  auto isWholeArchive = [&](StringRef path) -> bool {
-    if (args.hasArg(OPT_wholearchive_flag))
-      return true;
-    if (std::optional<sys::fs::UniqueID> id = getUniqueID(path))
-      return wholeArchives.contains(*id);
-    return false;
-  };
-
-  // Create a list of input files. These can be given as OPT_INPUT options
-  // and OPT_wholearchive_file options, and we also need to track OPT_start_lib
-  // and OPT_end_lib.
+  // Create a list of input files: the OPT_INPUT files and the -l libraries,
+  // in order, with --whole-archive and --start-lib/--end-lib applying to the
+  // inputs that follow them.
   {
     bool inLib = false;
+    bool inWholeArchive = false;
     for (auto *arg : args) {
       switch (arg->getOption().getID()) {
       case OPT_end_lib:
@@ -2105,15 +1974,23 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
           Err(ctx) << "nested " << arg->getSpelling();
         inLib = true;
         break;
-      case OPT_wholearchive_file:
-        if (std::optional<StringRef> path = findFileIfNew(arg->getValue()))
-          enqueuePath(*path, inLib, InputOpt::WholeArchive);
+      case OPT_whole_archive:
+        inWholeArchive = true;
+        break;
+      case OPT_no_whole_archive:
+        inWholeArchive = false;
         break;
       case OPT_INPUT:
         if (std::optional<StringRef> path = findFileIfNew(arg->getValue()))
           enqueuePath(*path, inLib,
-                      isWholeArchive(*path) ? InputOpt::WholeArchive
-                                            : InputOpt::None);
+                      inWholeArchive ? InputOpt::WholeArchive
+                                     : InputOpt::None);
+        break;
+      case OPT_library:
+        if (std::optional<StringRef> path = findLibIfNew(arg->getValue()))
+          enqueuePath(*path, inLib,
+                      inWholeArchive ? InputOpt::WholeArchive
+                                     : InputOpt::None);
         break;
       default:
         // Ignore other options.
@@ -2148,7 +2025,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     Msg(ctx) << buffer;
   }
 
-  // Process files specified as /defaultlib. These must be processed after
+  // Process files specified as --defaultlib. These must be processed after
   // addWinSysRootLibSearchPaths(), which is why they are in a separate loop.
   for (auto *arg : args.filtered(OPT_defaultlib))
     if (std::optional<StringRef> path = findLibIfNew(arg->getValue()))
@@ -2157,15 +2034,15 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (errorCount())
     return;
 
-  // Handle /RELEASE
+  // Handle --release
   if (args.hasArg(OPT_release))
     config->writeCheckSum = true;
 
-  // Handle /stub
+  // Handle --dos-stub
   if (auto *arg = args.getLastArg(OPT_stub))
     parseDosStub(arg->getValue());
 
-  // Handle /functionpadmin
+  // Handle --function-pad-min
   for (auto *arg : args.filtered(OPT_functionpadmin, OPT_functionpadmin_opt))
     parseFunctionPadMin(arg);
 
@@ -2173,9 +2050,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   // required if hotpatchable
   if (config->hotpatchCompat && config->functionPadMin < 6)
     Err(ctx)
-        << "/hotpatchcompatible: requires at least 6 bytes of /functionpadmin";
+        << "--hotpatch-compatible requires at least 6 bytes of "
+           "--function-pad-min";
 
-  // Handle /dependentloadflag
+  // Handle --dependent-load-flag
   for (auto *arg :
        args.filtered(OPT_dependentloadflag, OPT_dependentloadflag_opt))
     parseDependentLoadFlags(arg);
@@ -2193,22 +2071,22 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
         createResponseFile(args, ArrayRef<StringRef>(searchPaths).slice(1)));
   }
 
-  // Handle /largeaddressaware
+  // Handle --large-address-aware
   config->largeAddressAware =
-      args.hasFlag(OPT_largeaddressaware, OPT_largeaddressaware_no, true);
+      args.hasFlag(OPT_largeaddressaware, OPT_no_largeaddressaware, true);
 
-  // Handle /highentropyva
+  // Handle --high-entropy-va
   config->highEntropyVA =
-      args.hasFlag(OPT_highentropyva, OPT_highentropyva_no, true);
+      args.hasFlag(OPT_highentropyva, OPT_no_highentropyva, true);
 
-  // Handle /nodbgdirmerge
+  // Handle --no-debug-dir-merge
   config->mergeDebugDirectory = !args.hasArg(OPT_nodbgdirmerge);
 
   if (!config->dynamicBase && isAnyArm64(config->machine))
-    Err(ctx) << "/dynamicbase:no is not compatible with "
+    Err(ctx) << "--no-dynamicbase is not compatible with "
              << machineToStr(config->machine);
 
-  // Handle /export
+  // Handle --export
   {
     for (auto *arg : args.filtered(OPT_export)) {
       Export e = parseExport(arg->getValue());
@@ -2216,28 +2094,28 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
   }
 
-  // Handle /def
+  // Handle --def
   if (auto *arg = args.getLastArg(OPT_deffile)) {
     // parseModuleDefs mutates Config object.
     ctx.symtab.parseModuleDefs(arg->getValue());
     if (ctx.config.machine == ARM64X) {
-      // MSVC ignores the /defArm64Native argument on non-ARM64X targets.
-      // It is also ignored if the /def option is not specified.
+      // Like MSVC, ignore --def-arm64-native on non-ARM64X targets and
+      // without --def.
       if (auto *arg = args.getLastArg(OPT_defarm64native))
         ctx.hybridSymtab->parseModuleDefs(arg->getValue());
     }
   }
 
   // Handle generation of import library from a def file.
-  if (!args.hasArg(OPT_INPUT, OPT_wholearchive_file)) {
+  if (!args.hasArg(OPT_INPUT, OPT_library)) {
     ctx.forEachSymtab([](SymbolTable &symtab) { symtab.fixupExports(); });
     if (!config->noimplib)
       createImportLibrary(/*asLib=*/true);
     return;
   }
 
-  // Windows specific -- if no /subsystem is given, we need to infer
-  // that from entry point name.  Must happen before /entry handling,
+  // Windows specific -- if no --subsystem is given, we need to infer
+  // that from entry point name.  Must happen before -e handling,
   // and after the early return when just writing an import library.
   if (config->subsystem == IMAGE_SUBSYSTEM_UNKNOWN) {
     config->subsystem = ctx.symtab.inferSubsystem();
@@ -2245,17 +2123,17 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       Fatal(ctx) << "subsystem must be defined";
   }
 
-  // Handle /entry and /dll
+  // Handle -e and -shared
   ctx.forEachActiveSymtab([&](SymbolTable &symtab) {
     if (auto *arg = args.getLastArg(OPT_entry)) {
       if (!arg->getValue()[0])
         Fatal(ctx) << "missing entry point symbol name";
       symtab.entry = symtab.addGCRoot(arg->getValue(), true);
     } else if (!symtab.entry && !config->noEntry) {
-      if (args.hasArg(OPT_dll)) {
+      if (args.hasArg(OPT_shared)) {
         symtab.entry = symtab.addGCRoot("_DllMainCRTStartup", true);
       } else if (config->driverWdm) {
-        // /driver:wdm implies /entry:_NtProcessStartup
+        // --driver=wdm implies -e _NtProcessStartup
         symtab.entry = symtab.addGCRoot("_NtProcessStartup", true);
       } else {
         // Windows specific -- If entry point name is not given, we need to
@@ -2269,7 +2147,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
   });
 
-  // Handle /delayload
+  // Handle --delayload
   {
     for (auto *arg : args.filtered(OPT_delayload)) {
       config->delayLoads.insert(StringRef(arg->getValue()).lower());
@@ -2279,10 +2157,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     }
   }
 
-  // Set default image name if neither /out or /def set it.
+  // Set default image name if neither -o or --def set it.
   if (config->outputFile.empty()) {
     config->outputFile = getOutputPath(
-        (*args.filtered(OPT_INPUT, OPT_wholearchive_file).begin())->getValue(),
+        (*args.filtered(OPT_INPUT, OPT_library).begin())->getValue(),
         config->dll, config->driver);
   }
 
@@ -2293,29 +2171,30 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     return;
   }
 
-  config->lldmapFile = getMapFile(args, OPT_lldmap, OPT_lldmap_file);
-  config->mapFile = getMapFile(args, OPT_map, OPT_map_file);
+  config->lldmapFile = args.getLastArgValue(OPT_lldmap_file);
+  config->mapFile = args.getLastArgValue(OPT_Map);
 
   if (config->mapFile != "" && args.hasArg(OPT_map_info)) {
     for (auto *arg : args.filtered(OPT_map_info)) {
-      std::string s = StringRef(arg->getValue()).lower();
+      StringRef s = arg->getValue();
       if (s == "exports")
         config->mapInfo = true;
       else
-        Err(ctx) << "unknown option: /mapinfo:" << s;
+        Err(ctx) << "unknown option: --map-info=" << s;
     }
   }
 
   if (config->lldmapFile != "" && config->lldmapFile == config->mapFile) {
-    Warn(ctx) << "/lldmap and /map have the same output file '"
-              << config->mapFile << "'.\n>>> ignoring /lldmap";
+    Warn(ctx) << "--lld-map and -Map have the same output file '"
+              << config->mapFile << "'.\n>>> ignoring --lld-map";
     config->lldmapFile.clear();
   }
 
   // If should create PDB, use the hash of PDB content for build id. Otherwise,
   // generate using the hash of executable content.
-  if (args.hasFlag(OPT_build_id, OPT_build_id_no, false))
-    config->buildIDHash = BuildIDHash::Binary;
+  if (auto *arg = args.getLastArg(OPT_build_id))
+    if (StringRef(arg->getValue()) != "none")
+      config->buildIDHash = BuildIDHash::Binary;
 
   if (shouldCreatePDB) {
     // Put the PDB next to the image if no /pdb flag was passed.
@@ -2426,7 +2305,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
           symtab.addGCRoot("_load_config_used");
 
         if (args.hasArg(OPT_include_optional)) {
-          // Handle /includeoptional
+          // Handle --include-optional
           for (auto *arg : args.filtered(OPT_include_optional))
             if (isa_and_nonnull<LazyArchive>(symtab.find(arg->getValue())))
               symtab.addGCRoot(arg->getValue());
@@ -2435,8 +2314,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     } while (run());
   }
 
-  // Handle /includeglob
-  for (StringRef pat : args::getStrings(args, OPT_incl_glob))
+  // Handle --undefined-glob
+  for (StringRef pat : args::getStrings(args, OPT_undefined_glob))
     ctx.forEachActiveSymtab(
         [&](SymbolTable &symtab) { symtab.addUndefinedGlob(pat); });
 
@@ -2561,17 +2440,19 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
             !config->manifestDependencies.empty()))
     createSideBySideManifest();
 
-  // Handle /order. We want to do this at this moment because we
-  // need a complete list of comdat sections to warn on nonexistent
+  // Handle --symbol-ordering-file. We want to do this at this moment because
+  // we need a complete list of comdat sections to warn on nonexistent
   // functions.
-  if (auto *arg = args.getLastArg(OPT_order)) {
+  if (auto *arg = args.getLastArg(OPT_symbol_ordering_file)) {
     if (args.hasArg(OPT_call_graph_ordering_file))
-      Err(ctx) << "/order and /call-graph-order-file may not be used together";
+      Err(ctx) << "--symbol-ordering-file and --call-graph-ordering-file may "
+                  "not be used together";
     parseOrderFile(arg->getValue());
     config->callGraphProfileSort = false;
   }
 
-  // Handle /call-graph-ordering-file and /call-graph-profile-sort (default on).
+  // Handle --call-graph-ordering-file and --call-graph-profile-sort (default
+  // on).
   if (config->callGraphProfileSort) {
     if (auto *arg = args.getLastArg(OPT_call_graph_ordering_file))
       parseCallGraphFile(arg->getValue());
@@ -2579,7 +2460,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       readCallGraphsFromObjectFiles(ctx);
   }
 
-  // Handle /print-symbol-order.
+  // Handle --print-symbol-order.
   if (auto *arg = args.getLastArg(OPT_print_symbol_order))
     config->printSymbolOrder = arg->getValue();
 
@@ -2597,9 +2478,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Wait for LTO cleanup to complete.
   ctx.forEachSymtab([](SymbolTable &symtab) { symtab.waitForLTOCleanup(); });
-
-  // Clean up /linkreprofullpathrsp file
-  reproFile.reset();
 }
 
 } // namespace lld::coff

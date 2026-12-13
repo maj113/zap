@@ -1984,7 +1984,7 @@ void DylibFile::parseLoadCommands(MemoryBufferRef mb) {
       DylibFile *dylib = findDylib(dylibPath, umbrella, nullptr);
       if (!dylib)
         error(Twine("unable to locate library '") + dylibPath +
-              "' loaded from '" + toString(this) + "' for -flat_namespace");
+              "' loaded from '" + toString(this) + "' for --flat-namespace");
     }
   }
 }
@@ -2321,7 +2321,7 @@ void DylibFile::handleLDHideSymbol(StringRef name, StringRef originalName) {
 
 void DylibFile::checkAppExtensionSafety(bool dylibIsAppExtensionSafe) const {
   if (config->applicationExtension && !dylibIsAppExtensionSafe)
-    warn("using '-application_extension' with unsafe dylib: " + toString(this));
+    warn("using '--application-extension' with unsafe dylib: " + toString(this));
 }
 
 ArchiveFile::ArchiveFile(std::unique_ptr<object::Archive> &&f, bool forceHidden)

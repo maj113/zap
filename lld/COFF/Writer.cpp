@@ -1610,7 +1610,7 @@ StringRef Writer::getMergeDestination(StringRef fromSection,
   StringSet<> names;
   while (true) {
     if (!names.insert(toSection).second)
-      Fatal(ctx) << "/merge: cycle found for section '" << fromSection << "'";
+      Fatal(ctx) << "--merge: cycle found for section '" << fromSection << "'";
     auto i = ctx.config.merge.find(toSection);
     if (i == ctx.config.merge.end())
       break;
@@ -1771,7 +1771,7 @@ void Writer::prepareX64BranchRelaxation() {
     return;
   if (ctx.config.debug || ctx.config.functionPadMin ||
       ctx.config.hotpatchCompat || !ctx.config.order.empty()) {
-    Err(ctx) << "/opt:lldbranchrelax is incompatible with debug, hotpatch, or "
+    Err(ctx) << "--branch-relax is incompatible with debug, hotpatch, or "
                 "explicit function ordering";
     return;
   }

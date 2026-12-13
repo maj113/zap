@@ -1,5 +1,7 @@
-set(LLVM_TARGET_DEFINITIONS Options.td)
+set(LLVM_TARGET_DEFINITIONS ../Common/Options.td)
 llvm_tablegen(Options.inc -gen-opt-parser-defs)
+set(LLVM_TARGET_DEFINITIONS Directives.td)
+llvm_tablegen(Directives.inc -gen-opt-parser-defs)
 add_public_tablegen_target(COFFOptionsTableGen)
 
 add_lld_library(lldCOFF
@@ -7,6 +9,7 @@ add_lld_library(lldCOFF
   Chunks.cpp
   COFFLinkerContext.cpp
   DebugTypes.cpp
+  Directives.cpp
   DLL.cpp
   Driver.cpp
   DriverUtils.cpp
@@ -31,7 +34,6 @@ add_lld_library(lldCOFF
   DebugInfoMSF
   DebugInfoPDB
   Demangle
-  LibDriver
   LTO
   MC
   Object
