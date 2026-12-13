@@ -97,22 +97,7 @@ private:
   /// this worklist, all operands of a node must have already been processed.
   SmallVector<SDNode*, 128> Worklist;
 
-  TableId getTableId(SDValue V) {
-    assert(V.getNode() && "Getting TableId on SDValue()");
-
-    auto I = ValueToIdMap.find(V);
-    if (I != ValueToIdMap.end()) {
-      // replace if there's been a shift.
-      RemapId(I->second);
-      assert(I->second && "All Ids should be nonzero");
-      return I->second;
-    }
-    // Add if it's not there.
-    TableId Id = Entries.size();
-    ValueToIdMap.insert(std::make_pair(V, Id));
-    Entries.emplace_back().Value = V;
-    return Id;
-  }
+  TableId getTableId(SDValue V);
 
   const SDValue &getSDValue(TableId &Id) {
     RemapId(Id);
