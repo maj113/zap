@@ -1370,9 +1370,8 @@ CodeGenFunction::EmitAutoVarAlloca(const VarDecl &D) {
         AI->setMetadata("stack-protector", llvm::MDNode::get(Ctx, {Operand}));
       }
 
-      std::optional<llvm::Attribute::AttrKind> Attr =
-          CGM.StackProtectorAttribute(&D);
-      if (Attr && (*Attr == llvm::Attribute::StackProtectReq)) {
+      if (CGM.StackProtectorAttribute(&D) ==
+          llvm::Attribute::StackProtectReq) {
         CGM.getDiags().Report(D.getLocation(),
                               diag::warn_stack_protection_ignore_attribute);
       }
