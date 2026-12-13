@@ -36,6 +36,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 
 namespace llvm {
 

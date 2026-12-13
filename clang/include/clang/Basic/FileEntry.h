@@ -25,7 +25,9 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem/UniqueID.h"
 
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace llvm {
