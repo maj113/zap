@@ -273,8 +273,7 @@ void TargetPassConfig::setParallelMachineCodeGen(
 /// pass as functions are compiled.
 void TargetPassConfig::beginIRRegion() {
   if (Role == PCGRole::Main &&
-      (!addsMachineOutliner() || Opts.print_after_isel ||
-       Opts.print_isel_input || DebugFlag)) {
+      (!addsMachineOutliner() || Opts.print_after_isel || DebugFlag)) {
     Role = PCGRole::Serial;
     PCG.reset();
   }
