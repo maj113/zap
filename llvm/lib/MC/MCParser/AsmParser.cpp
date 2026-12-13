@@ -64,7 +64,6 @@
 #include <deque>
 #include <memory>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -2760,12 +2759,10 @@ bool AsmParser::handleMacroEntry(MCAsmMacro *M, SMLoc NameLoc) {
   // eliminate this, although we should protect against infinite loops.
   unsigned MaxNestingDepth = MAI.getAsmMacroMaxNestingDepth();
   if (ActiveMacros.size() == MaxNestingDepth) {
-    std::ostringstream MaxNestingDepthError;
-    MaxNestingDepthError << "macros cannot be nested more than "
-                         << MaxNestingDepth << " levels deep."
-                         << " Use -asm-macro-max-nesting-depth to increase "
-                            "this limit.";
-    return TokError(MaxNestingDepthError.str());
+    return TokError("macros cannot be nested more than " +
+                    Twine(MaxNestingDepth) +
+                    " levels deep. Use -asm-macro-max-nesting-depth to "
+                    "increase this limit.");
   }
 
   MCAsmMacroArguments A;
