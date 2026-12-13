@@ -93,35 +93,16 @@ endif()
 # Link flags of the integrated CRT allocator.
 set (delayload_flags)
 
-# Override the C runtime allocator on Windows and embed it into LLVM tools & libraries
-if(LLVM_INTEGRATED_CRT_ALLOC)
+# rpmalloc replaces the C runtime allocator on Windows (LLVM_ENABLE_RPMALLOC);
+# -INCLUDE:malloc pulls its overrides into every image.
+if(LLVM_ENABLE_RPMALLOC)
   if (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL$")
-    message(FATAL_ERROR "LLVM_INTEGRATED_CRT_ALLOC only works with CMAKE_MSVC_RUNTIME_LIBRARY set to MultiThreaded or MultiThreadedDebug.")
+    message(FATAL_ERROR "LLVM_ENABLE_RPMALLOC only works with CMAKE_MSVC_RUNTIME_LIBRARY set to MultiThreaded or MultiThreadedDebug.")
   endif()
-
-  string(REGEX REPLACE "(/|\\\\)$" "" LLVM_INTEGRATED_CRT_ALLOC "${LLVM_INTEGRATED_CRT_ALLOC}")
-
-  if(NOT EXISTS "${LLVM_INTEGRATED_CRT_ALLOC}")
-    message(FATAL_ERROR "Cannot find the path to `git clone` for the CRT allocator! (${LLVM_INTEGRATED_CRT_ALLOC}). Currently, rpmalloc, snmalloc and mimalloc are supported.")
-  endif()
-
-  if((LLVM_INTEGRATED_CRT_ALLOC MATCHES "rpmalloc$") OR LLVM_ENABLE_RPMALLOC)
-    add_compile_definitions(ENABLE_OVERRIDE ENABLE_PRELOAD)
-    add_compile_definitions(LLVM_INTEGRATED_CRT_ALLOC="rpmalloc")
-    set(ALLOCATOR_FILES "${LLVM_INTEGRATED_CRT_ALLOC}/rpmalloc/rpmalloc.c")
-    list(APPEND delayload_flags "${WL}-INCLUDE:malloc")
-  elseif(LLVM_INTEGRATED_CRT_ALLOC MATCHES "snmalloc$")
-    add_compile_definitions(LLVM_INTEGRATED_CRT_ALLOC="snmalloc")
-    set(ALLOCATOR_FILES "${LLVM_INTEGRATED_CRT_ALLOC}/src/snmalloc/override/new.cc")
-    set(system_libs ${system_libs} "mincore.lib" "${WL}-INCLUDE:malloc")
-  elseif(LLVM_INTEGRATED_CRT_ALLOC MATCHES "mimalloc$")
-    add_compile_definitions(LLVM_INTEGRATED_CRT_ALLOC="mimalloc")
-    set(MIMALLOC_LIB "${LLVM_INTEGRATED_CRT_ALLOC}/out/msvc-x64/Release/mimalloc-static.lib")
-    if(NOT EXISTS "${MIMALLOC_LIB}")
-	  message(FATAL_ERROR "Cannot find the mimalloc static library. To build it, first apply the patch from https://github.com/microsoft/mimalloc/issues/268 then build the Release x64 target through ${LLVM_INTEGRATED_CRT_ALLOC}\\ide\\vs2019\\mimalloc.sln")
-    endif()
-    set(system_libs ${system_libs} "${MIMALLOC_LIB}" "${WL}-INCLUDE:malloc")
-  endif()
+  add_compile_definitions(ENABLE_OVERRIDE ENABLE_PRELOAD)
+  add_compile_definitions(LLVM_INTEGRATED_CRT_ALLOC="rpmalloc")
+  set(ALLOCATOR_FILES "${CMAKE_CURRENT_SOURCE_DIR}/rpmalloc/rpmalloc.c")
+  list(APPEND delayload_flags "${WL}-INCLUDE:malloc")
 endif()
 
 # FIXME: We are currently guarding AIX headers with _XOPEN_SOURCE=700.
@@ -339,18 +320,6 @@ if(LLVM_ENABLE_ZSTD)
 endif()
 
 set_property(TARGET LLVMSupport PROPERTY LLVM_SYSTEM_LIBS "${llvm_system_libs}")
-
-
-if(LLVM_INTEGRATED_CRT_ALLOC)
-  if(LLVM_INTEGRATED_CRT_ALLOC MATCHES "snmalloc$")
-    set_property(TARGET LLVMSupport PROPERTY CXX_STANDARD 17)
-    add_compile_definitions(_SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING)
-    if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang" AND
-        "${CMAKE_SYSTEM_PROCESSOR}" MATCHES "x86_64")
-      set_property(TARGET LLVMSupport PROPERTY COMPILE_FLAGS "-mcx16")
-    endif()
-  endif()
-endif()
 
 target_include_directories(LLVMSupport
   PRIVATE
