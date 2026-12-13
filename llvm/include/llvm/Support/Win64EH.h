@@ -262,65 +262,6 @@ enum EpilogInfoFlagsV3 : uint8_t {
   EPILOG_INFO_LARGE = 0x02,
 };
 
-/// Decoded V3 Winding Operation Descriptor.
-struct DecodedWOD {
-  WODOpcode Opcode;
-  uint8_t Register;  // For applicable ops (5-bit for int, 4-bit for XMM)
-  uint8_t Register2; // For WOD_PUSH2
-  // TODO: Define a named enum for WOD_PUSH_CANONICAL_FRAME Type values once
-  // the Windows x64 Unwind V3 spec is finalized. The set of valid values is
-  // defined by the OS (see the Windows SDK headers) but is not yet stable.
-  uint8_t Type;          // For WOD_PUSH_CANONICAL_FRAME
-  uint8_t ByteSize;      // How many bytes this WOD consumed (max 5)
-  uint32_t Size;         // For alloc ops: final computed size
-  uint32_t Displacement; // For save ops: final computed displacement
-};
-
-/// Decoded V3 epilog descriptor.
-struct DecodedEpilogV3 {
-  uint8_t Flags;
-  uint8_t NumberOfOps;
-  uint16_t IpOffsetOfLastInstruction;
-  uint16_t FirstOp;
-  int32_t EpilogOffset; // Resolved absolute offset (accumulated from deltas).
-  SmallVector<uint16_t, 8> IpOffsets;
-
-  /// Whether the EPILOG_INFO_LARGE flag is set.
-  bool isLarge() const { return Flags & EPILOG_INFO_LARGE; }
-};
-
-/// Decoded V3 UNWIND_INFO.
-struct DecodedUnwindInfoV3 {
-  uint8_t Version;
-  uint8_t Flags;
-  uint8_t PayloadWords;
-  uint8_t NumberOfOps;
-  uint8_t NumberOfEpilogs;
-  uint16_t SizeOfProlog;
-  /// Total bytes consumed by header + payload (used to locate handler/chain).
-  uint16_t PayloadSize;
-  SmallVector<uint16_t, 8> PrologIpOffsets;
-  SmallVector<DecodedEpilogV3, 4> Epilogs;
-  ArrayRef<uint8_t> WODPool;
-
-  /// Whether the UNW_FlagLarge flag is set.
-  bool isLarge() const { return Flags & UNW_FlagLarge; }
-};
-
-/// Return the register name for a 5-bit AMD64 integer register number.
-/// Covers 0-15 (RAX-R15) and 16-31 (R16-R31 for APX).
-LLVM_ABI StringRef getRegisterNameV3(unsigned Reg);
-
-/// Decode one WOD from the pool at the given byte offset.
-/// Returns an error on malformed data.
-LLVM_ABI Expected<DecodedWOD> decodeWOD(ArrayRef<uint8_t> Pool,
-                                        unsigned Offset);
-
-/// Parse a V3 UNWIND_INFO from raw bytes.
-/// Returns an error on malformed data.
-LLVM_ABI Expected<DecodedUnwindInfoV3>
-decodeUnwindInfoV3(ArrayRef<uint8_t> Data);
-
 } // End of namespace Win64EH
 } // End of namespace llvm
 

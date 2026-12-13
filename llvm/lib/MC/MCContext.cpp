@@ -19,7 +19,6 @@
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
-#include "llvm/MC/MCLabel.h"
 #include "llvm/MC/MCSectionCOFF.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSectionMachO.h"
@@ -284,9 +283,6 @@ MCSymbol *MCContext::cloneSymbol(MCSymbol &Sym) {
     NewSym = new (Name, *this)
         MCSymbolMachO(static_cast<const MCSymbolMachO &>(Sym));
     break;
-  default:
-    reportFatalUsageError(".set redefinition is not supported");
-    break;
   }
   // Set the name and redirect the `Symbols` entry to `NewSym`.
   NewSym->getNameEntryPtr() = Name;
@@ -370,17 +366,11 @@ MCSymbol *MCContext::createLocalSymbol(StringRef Name) {
 }
 
 unsigned MCContext::NextInstance(unsigned LocalLabelVal) {
-  MCLabel *&Label = Instances[LocalLabelVal];
-  if (!Label)
-    Label = new (*this) MCLabel(0);
-  return Label->incInstance();
+  return ++Instances[LocalLabelVal];
 }
 
 unsigned MCContext::GetInstance(unsigned LocalLabelVal) {
-  MCLabel *&Label = Instances[LocalLabelVal];
-  if (!Label)
-    Label = new (*this) MCLabel(0);
-  return Label->getInstance();
+  return Instances.lookup(LocalLabelVal);
 }
 
 MCSymbol *MCContext::getOrCreateDirectionalLocalSymbol(unsigned LocalLabelVal,

@@ -45,7 +45,6 @@ namespace llvm {
 class CodeViewContext;
 class MCAsmInfo;
 class MCInst;
-class MCLabel;
 class MCObjectFileInfo;
 class MCRegisterInfo;
 class MCSection;
@@ -132,8 +131,8 @@ private:
   /// Keeps track of labels that are used in inline assembly.
   StringMap<MCSymbol *, BumpPtrAllocator &> InlineAsmUsedLabelNames;
 
-  /// Instances of directional local labels.
-  DenseMap<unsigned, MCLabel *> Instances;
+  /// The current instance number of each directional local label.
+  DenseMap<unsigned, unsigned> Instances;
   /// NextInstance() creates the next instance of the directional local label
   /// for the LocalLabelVal and adds it to the map if needed.
   unsigned NextInstance(unsigned LocalLabelVal);

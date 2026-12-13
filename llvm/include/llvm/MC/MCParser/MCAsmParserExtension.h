@@ -123,7 +123,6 @@ public:
 LLVM_ABI MCAsmParserExtension *createDarwinAsmParser();
 LLVM_ABI MCAsmParserExtension *createELFAsmParser();
 LLVM_ABI MCAsmParserExtension *createCOFFAsmParser();
-LLVM_ABI MCAsmParserExtension *createCOFFMasmParser();
 
 } // end namespace llvm
 
