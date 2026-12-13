@@ -37,9 +37,11 @@ template <typename T> class StableArray {
   }
 
 public:
-  /// An array of up to \p MaxElements elements (the reserved address space).
-  constexpr explicit StableArray(uint32_t MaxElements = uint32_t(1) << 31)
-      : Storage(sizeof(T) * size_t(MaxElements)) {}
+  /// An array of up to \p MaxElements elements (the reserved address space),
+  /// committing at least \p CommitStep bytes at a time (see Arena).
+  constexpr explicit StableArray(uint32_t MaxElements = uint32_t(1) << 31,
+                                 size_t CommitStep = size_t(64) << 10)
+      : Storage(sizeof(T) * size_t(MaxElements), CommitStep) {}
   StableArray(const StableArray &) = delete;
   StableArray &operator=(const StableArray &) = delete;
   ~StableArray() { destroyAll(); }
