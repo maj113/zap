@@ -27,8 +27,13 @@
 ///   module under a lock, and moved into their serial creation order at the
 ///   end. A lookup by name that finds none, or one the phase created by a
 ///   later function, answers none; a lookup of a name that a function before
-///   it created is a fatal error at the end of the phase. Any other change to
-///   the module's global lists is a fatal error.
+///   it created is a fatal error at the end of the phase.
+/// - Global variables that passes create (switch tables, strings) are added
+///   the same way; at the end they move to the end of the module's list in
+///   their serial creation order and get the names the serial run gives them.
+///   A function's passes may take off only the variables it created. Any
+///   other change to the module's global lists, and renaming a global, is a
+///   fatal error.
 /// - The phase is active on a thread between setFunction(I, F) and
 ///   setFunction(~0u, nullptr); other threads (other jobs) do not see it.
 //===----------------------------------------------------------------------===//
