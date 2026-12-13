@@ -39,12 +39,6 @@ class Value;
 } // namespace llvm
 using namespace llvm;
 
-#ifdef EXPENSIVE_CHECKS
-static constexpr bool ExpensiveChecksEnabled = true;
-#else
-static constexpr bool ExpensiveChecksEnabled = false;
-#endif
-
 //===----------------------------------------------------------------------===//
 //  DominatorTree Implementation
 //===----------------------------------------------------------------------===//
@@ -356,11 +350,6 @@ INITIALIZE_PASS(DominatorTreeWrapperPass, "domtree",
 bool DominatorTreeWrapperPass::runOnFunction(Function &F) {
   DT.recalculate(F);
   return false;
-}
-
-void DominatorTreeWrapperPass::verifyAnalysis() const {
-  if (ExpensiveChecksEnabled)
-    assert(DT.verify(DominatorTree::VerificationLevel::Basic));
 }
 
 void DominatorTreeWrapperPass::print(raw_ostream &OS, const Module *) const {

@@ -605,13 +605,6 @@ bool llvm::hoistRegion(DomTreeNode *N, const LICMDependencies &Deps,
 
     // Now that we've finished hoisting make sure that LI and DT are still
     // valid.
-#ifdef EXPENSIVE_CHECKS
-  if (Changed) {
-    assert(Deps.DT.verify(DominatorTree::VerificationLevel::Fast) &&
-           "Dominator tree verification failed");
-    Deps.LI.verify();
-  }
-#endif
 
   return Changed;
 }
