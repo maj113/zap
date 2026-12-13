@@ -540,14 +540,6 @@ public:
     return ConvergentFunctions;
   }
 
-  /// Return true if using -fbounds-safety in full or attribute-only mode.
-  /// Attribute-only mode exists only downstream, where this predicate gates
-  /// behavior that diverges from upstream. It is kept here to minimize that
-  /// divergence.
-  // TODO: Remove this once upstream and downstream no longer diverge and
-  // attribute-only mode is deprecated downstream.
-  bool hasBoundsSafetyAttributes() const { return BoundsSafety; }
-
   /// Returns true if functions without prototypes or functions with an
   /// identifier list (aka K&R C functions) are not allowed.
   bool requiresStrictPrototypes() const {
