@@ -392,84 +392,6 @@ LLVM_ABI IntrusiveRefCntPtr<FileSystem> getRealFileSystem();
 LLVM_ABI ErrorOr<std::unique_ptr<File>>
 openRealFileForRead(StringRef RealName, const Status &Known, bool IsText);
 
-/// Create an \p vfs::FileSystem for the 'real' file system, as seen by
-/// the operating system.
-/// It has its own working directory, independent of (but initially equal to)
-/// that of the process.
-/// This may only be called outside the IO sandbox.
-LLVM_ABI std::unique_ptr<FileSystem> createPhysicalFileSystem();
-
-/// A file system that allows overlaying one \p AbstractFileSystem on top
-/// of another.
-///
-/// Consists of a stack of >=1 \p FileSystem objects, which are treated as being
-/// one merged file system. When there is a directory that exists in more than
-/// one file system, the \p OverlayFileSystem contains a directory containing
-/// the union of their contents.  The attributes (permissions, etc.) of the
-/// top-most (most recently added) directory are used.  When there is a file
-/// that exists in more than one file system, the file in the top-most file
-/// system overrides the other(s).
-class LLVM_ABI OverlayFileSystem
-    : public RTTIExtends<OverlayFileSystem, FileSystem> {
-  using FileSystemList = SmallVector<IntrusiveRefCntPtr<FileSystem>, 1>;
-
-  /// The stack of file systems, implemented as a list in order of
-  /// their addition.
-  FileSystemList FSList;
-
-public:
-  static const char ID;
-  OverlayFileSystem(IntrusiveRefCntPtr<FileSystem> Base);
-
-  /// Pushes a file system on top of the stack.
-  void pushOverlay(IntrusiveRefCntPtr<FileSystem> FS);
-
-  llvm::ErrorOr<Status> status(const Twine &Path) override;
-  bool exists(const Twine &Path) override;
-  llvm::ErrorOr<std::unique_ptr<File>>
-  openFileForRead(const Twine &Path) override;
-  directory_iterator dir_begin(const Twine &Dir, std::error_code &EC) override;
-  llvm::ErrorOr<std::string> getCurrentWorkingDirectory() const override;
-  std::error_code setCurrentWorkingDirectory(const Twine &Path) override;
-  std::error_code isLocal(const Twine &Path, bool &Result) override;
-  std::error_code getRealPath(const Twine &Path,
-                              SmallVectorImpl<char> &Output) override;
-  void
-  getDirectoryContentRealSources(const Twine &Dir,
-                                 SmallVectorImpl<std::string> &Out) override;
-
-  using iterator = FileSystemList::reverse_iterator;
-  using const_iterator = FileSystemList::const_reverse_iterator;
-  using reverse_iterator = FileSystemList::iterator;
-  using const_reverse_iterator = FileSystemList::const_iterator;
-  using range = iterator_range<iterator>;
-  using const_range = iterator_range<const_iterator>;
-
-  /// Get an iterator pointing to the most recently added file system.
-  iterator overlays_begin() { return FSList.rbegin(); }
-  const_iterator overlays_begin() const { return FSList.rbegin(); }
-
-  /// Get an iterator pointing one-past the least recently added file system.
-  iterator overlays_end() { return FSList.rend(); }
-  const_iterator overlays_end() const { return FSList.rend(); }
-
-  /// Get an iterator pointing to the least recently added file system.
-  reverse_iterator overlays_rbegin() { return FSList.begin(); }
-  const_reverse_iterator overlays_rbegin() const { return FSList.begin(); }
-
-  /// Get an iterator pointing one-past the most recently added file system.
-  reverse_iterator overlays_rend() { return FSList.end(); }
-  const_reverse_iterator overlays_rend() const { return FSList.end(); }
-
-  range overlays_range() { return llvm::reverse(FSList); }
-  const_range overlays_range() const { return llvm::reverse(FSList); }
-
-protected:
-  void printImpl(raw_ostream &OS, PrintType Type,
-                 unsigned IndentLevel) const override;
-  void visitChildFileSystems(VisitCallbackTy Callback) override;
-};
-
 /// By default, this delegates all calls to the underlying file system. This
 /// is useful when derived file systems want to override some calls and still
 /// proxy other calls.
@@ -692,16 +614,6 @@ getVFSFromYAML(std::unique_ptr<llvm::MemoryBuffer> Buffer,
                llvm::SourceMgr::DiagHandlerTy DiagHandler,
                StringRef YAMLFilePath, void *DiagContext = nullptr,
                IntrusiveRefCntPtr<FileSystem> ExternalFS = getRealFileSystem());
-
-struct YAMLVFSEntry {
-  template <typename T1, typename T2>
-  YAMLVFSEntry(T1 &&VPath, T2 &&RPath, bool IsDirectory = false)
-      : VPath(std::forward<T1>(VPath)), RPath(std::forward<T2>(RPath)),
-        IsDirectory(IsDirectory) {}
-  std::string VPath;
-  std::string RPath;
-  bool IsDirectory = false;
-};
 
 class RedirectingFSDirIterImpl;
 class RedirectingFileSystemParser;
@@ -1142,44 +1054,6 @@ protected:
   void printImpl(raw_ostream &OS, PrintType Type,
                  unsigned IndentLevel) const override;
   void visitChildFileSystems(VisitCallbackTy Callback) override;
-};
-
-/// Collect all pairs of <virtual path, real path> entries from the
-/// \p VFS. This is used by the module dependency collector to forward
-/// the entries into the reproducer output VFS YAML file.
-LLVM_ABI void
-collectVFSEntries(RedirectingFileSystem &VFS,
-                  SmallVectorImpl<YAMLVFSEntry> &CollectedEntries);
-
-class YAMLVFSWriter {
-  std::vector<YAMLVFSEntry> Mappings;
-  std::optional<bool> IsCaseSensitive;
-  std::optional<bool> IsOverlayRelative;
-  std::optional<bool> UseExternalNames;
-  std::string OverlayDir;
-
-  void addEntry(StringRef VirtualPath, StringRef RealPath, bool IsDirectory);
-
-public:
-  YAMLVFSWriter() = default;
-
-  LLVM_ABI void addFileMapping(StringRef VirtualPath, StringRef RealPath);
-  LLVM_ABI void addDirectoryMapping(StringRef VirtualPath, StringRef RealPath);
-
-  void setCaseSensitivity(bool CaseSensitive) {
-    IsCaseSensitive = CaseSensitive;
-  }
-
-  void setUseExternalNames(bool UseExtNames) { UseExternalNames = UseExtNames; }
-
-  void setOverlayDir(StringRef OverlayDirectory) {
-    IsOverlayRelative = true;
-    OverlayDir.assign(OverlayDirectory.str());
-  }
-
-  const std::vector<YAMLVFSEntry> &getMappings() const { return Mappings; }
-
-  LLVM_ABI void write(llvm::raw_ostream &OS);
 };
 
 /// File system that tracks the number of calls to the underlying file system.

@@ -22,7 +22,6 @@ namespace llvm {
 namespace MachO {
 
 using PlatformSet = SmallSet<PlatformType, 3>;
-using PlatformVersionSet = SmallSet<std::pair<PlatformType, VersionTuple>, 3>;
 
 LLVM_ABI PlatformType mapToPlatformType(PlatformType Platform, bool WantSim);
 LLVM_ABI PlatformType mapToPlatformType(const Triple &Target);

@@ -60,13 +60,6 @@ public:
                       bool HandlerData) const override;
 };
 
-class LLVM_ABI ARMUnwindEmitter : public WinEH::UnwindEmitter {
-public:
-  void Emit(MCStreamer &Streamer) const override;
-  void EmitUnwindInfo(MCStreamer &Streamer, WinEH::FrameInfo *FI,
-                      bool HandlerData) const override;
-};
-
 class LLVM_ABI ARM64UnwindEmitter : public WinEH::UnwindEmitter {
 public:
   void Emit(MCStreamer &Streamer) const override;

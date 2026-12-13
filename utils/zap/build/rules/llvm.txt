@@ -274,7 +274,7 @@ library LLVMAsmPrinter llvm/lib/CodeGen/AsmPrinter/ AccelTable AddressPool AsmPr
     INCLUDES llvm/lib/CodeGen/AsmPrinter FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors
     DEPENDS llvm_tables
 library LLVMTextAPI llvm/lib/TextAPI/ Architecture ArchitectureSet InterfaceFile TextStubV5 PackedVersion Platform
-    Symbol SymbolSet Target TextAPIError TextStub TextStubCommon
+    Symbol SymbolSet Target TextStub TextStubCommon
     INCLUDES llvm/lib/TextAPI FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMLTO llvm/lib/LTO/ LTO LTOBackend
     INCLUDES llvm/lib/LTO FLAGS linux:-Werror=global-constructors linux:-Wno-global-constructors DEPENDS llvm_tables

@@ -2325,18 +2325,6 @@ inline float RoundSignedAPIntToFloat(const APInt &APIVal) {
   return float(APIVal.signedRoundToDouble());
 }
 
-/// Converts the given double value into a APInt.
-///
-/// This function convert a double value to an APInt value.
-LLVM_ABI APInt RoundDoubleToAPInt(double Double, unsigned width);
-
-/// Converts a float value into a APInt.
-///
-/// Converts a float value into an APInt value.
-inline APInt RoundFloatToAPInt(float Float, unsigned width) {
-  return RoundDoubleToAPInt(double(Float), width);
-}
-
 /// Return A unsign-divided by B, rounded by the given rounding mode.
 LLVM_ABI APInt RoundingUDiv(const APInt &A, const APInt &B, APInt::Rounding RM);
 

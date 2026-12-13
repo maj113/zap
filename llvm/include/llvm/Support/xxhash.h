@@ -44,30 +44,6 @@ namespace llvm {
 /// llvm/ADT/ArrayRef.h and llvm/ADT/StringRef.h.
 LLVM_ABI uint64_t xxh3_64bits(const uint8_t *data, size_t len);
 
-/*-**********************************************************************
- *  XXH3 128-bit variant
- ************************************************************************/
-
-/*!
- * @brief The return value from 128-bit hashes.
- *
- * Stored in little endian order, although the fields themselves are in native
- * endianness.
- */
-struct XXH128_hash_t {
-  uint64_t low64;  /*!< `value & 0xFFFFFFFFFFFFFFFF` */
-  uint64_t high64; /*!< `value >> 64` */
-
-  /// Convenience equality check operator.
-  bool operator==(const XXH128_hash_t rhs) const {
-    return low64 == rhs.low64 && high64 == rhs.high64;
-  }
-};
-
-/// XXH3's 128-bit variant. Inline ArrayRef overload lives in
-/// llvm/ADT/ArrayRef.h.
-LLVM_ABI XXH128_hash_t xxh3_128bits(const uint8_t *data, size_t len);
-
 } // namespace llvm
 
 #endif
