@@ -20,6 +20,7 @@
 #include "llvm/TextAPI/PackedVersion.h"
 #include "llvm/TextAPI/Record.h"
 #include "llvm/TextAPI/RecordVisitor.h"
+#include <memory>
 
 namespace llvm {
 namespace MachO {

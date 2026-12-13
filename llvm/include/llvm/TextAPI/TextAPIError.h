@@ -16,6 +16,7 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
+#include <string>
 
 namespace llvm::MachO {
 enum class TextAPIErrorCode {
