@@ -14,6 +14,7 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/MathExtras.h"
+#include <iterator>
 
 using namespace llvm;
 using namespace llvm::Win64EH;

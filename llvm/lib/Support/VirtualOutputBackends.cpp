@@ -25,6 +25,7 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/VirtualOutputConfig.h"
 #include "llvm/Support/VirtualOutputError.h"
+#include <functional>
 
 using namespace llvm;
 using namespace llvm::vfs;

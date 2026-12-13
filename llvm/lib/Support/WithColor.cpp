@@ -9,6 +9,7 @@
 #include "llvm/Support/WithColor.h"
 
 #include "llvm/Support/Error.h"
+#include <string>
 
 using namespace llvm;
 

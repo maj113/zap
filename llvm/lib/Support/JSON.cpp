@@ -16,6 +16,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cctype>
 #include <cerrno>
+#include <memory>
 #include <optional>
 
 namespace llvm {

@@ -14,6 +14,7 @@
 #include "llvm/Support/VirtualOutputBackend.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/Support/VirtualOutputError.h"
+#include <optional>
 
 using namespace llvm;
 using namespace llvm::vfs;

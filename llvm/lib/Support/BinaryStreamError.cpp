@@ -8,6 +8,7 @@
 
 #include "llvm/Support/BinaryStreamError.h"
 #include "llvm/Support/raw_ostream.h"
+#include <system_error>
 
 using namespace llvm;
 
