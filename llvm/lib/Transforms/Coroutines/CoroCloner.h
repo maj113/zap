@@ -15,7 +15,6 @@
 
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
-#include "llvm/Support/TimeProfiler.h"
 #include "llvm/Transforms/Coroutines/ABI.h"
 #include "llvm/Transforms/Coroutines/CoroInstr.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
@@ -86,8 +85,6 @@ public:
                                TargetTransformInfo &TTI) {
     assert(Shape.ABI == ABI::Retcon || Shape.ABI == ABI::RetconOnce ||
            Shape.ABI == ABI::Async);
-    TimeTraceScope FunctionScope("BaseCloner");
-
     BaseCloner Cloner(OrigF, Suffix, Shape, NewF, ActiveSuspend, TTI);
     Cloner.create();
     return Cloner.getFunction();
@@ -140,8 +137,6 @@ public:
                                coro::Shape &Shape, CloneKind FKind,
                                TargetTransformInfo &TTI) {
     assert(Shape.ABI == ABI::Switch);
-    TimeTraceScope FunctionScope("SwitchCloner");
-
     SwitchCloner Cloner(OrigF, Suffix, Shape, FKind, TTI);
     Cloner.create();
     return Cloner.getFunction();
