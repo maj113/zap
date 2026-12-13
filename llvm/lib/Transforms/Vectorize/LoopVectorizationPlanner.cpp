@@ -29,21 +29,6 @@ using namespace LoopVectorizationUtils;
 
 #define DEBUG_TYPE "loop-vectorize"
 
-/// Write a \p DebugMsg about vectorization to the debug output stream. If \p I
-/// is passed, the message relates to that particular instruction.
-#ifndef NDEBUG
-static void debugVectorizationMessage(const StringRef Prefix,
-                                      const StringRef DebugMsg,
-                                      Instruction *I) {
-  dbgs() << "LV: " << Prefix << DebugMsg;
-  if (I != nullptr)
-    dbgs() << " " << *I;
-  else
-    dbgs() << '.';
-  dbgs() << '\n';
-}
-#endif
-
 /// Create an analysis remark that explains why vectorization failed
 /// \p RemarkName is the identifier for the remark.  If \p I is passed it is an
 /// instruction that prevents vectorization.  Otherwise \p TheLoop is used for
@@ -704,44 +689,6 @@ bool LoopVectorizationPlanner::isMoreProfitable(const VectorizationFactor &A,
   const unsigned MaxTripCount = PSE.getSmallConstantMaxTripCount();
   return LoopVectorizationPlanner::isMoreProfitable(A, B, MaxTripCount, HasTail,
                                                     IsEpilogue);
-}
-
-// TODO: we could return a pair of values that specify the max VF and
-// min VF, to be used in `buildVPlans(MinVF, MaxVF)` instead of
-// `buildVPlans(VF, VF)`. We cannot do it because VPLAN at the moment
-// doesn't have a cost model that can choose which plan to execute if
-// more than one is generated.
-FixedScalableVFPair
-VFSelectionContext::computeVPlanOuterloopVF(ElementCount UserVF) {
-  if (UserVF.isScalable() && !supportsScalableVectors()) {
-    reportVectorizationFailure(
-        "Scalable vectorization requested but not supported by the target",
-        "the scalable user-specified vectorization width for outer-loop "
-        "vectorization cannot be used because the target does not support "
-        "scalable vectors.",
-        "ScalableVFUnfeasible", ORE, TheLoop);
-    return FixedScalableVFPair::getNone();
-  }
-
-  ElementCount VF = UserVF;
-  if (VF.isZero()) {
-    auto [_, WidestType] = getSmallestAndWidestTypes();
-
-    auto RegKind = TTI.enableScalableVectorization()
-                       ? TargetTransformInfo::RGK_ScalableVector
-                       : TargetTransformInfo::RGK_FixedWidthVector;
-
-    TypeSize RegSize = TTI.getRegisterBitWidth(RegKind);
-    // The widest type may be wider than the register width and WidestType may
-    // not be a power of two; round the element count down to a power of two.
-    unsigned N = std::max<uint64_t>(
-        1, llvm::bit_floor(RegSize.getKnownMinValue() / WidestType));
-    VF = ElementCount::get(N, RegSize.isScalable());
-  }
-  assert(VF.isPowerOf2() && "VF needs to be a power of two");
-  if (VF.isScalar())
-    return FixedScalableVFPair::getNone();
-  return FixedScalableVFPair(VF);
 }
 
 /// \returns true if the VPlan contains header phi recipes that are not

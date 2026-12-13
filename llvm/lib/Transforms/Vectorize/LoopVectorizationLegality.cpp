@@ -547,129 +547,6 @@ static bool canVectorizeOperandBundles(Instruction &I,
   return false;
 }
 
-bool LoopVectorizationLegality::canVectorizeOuterLoop() {
-  assert(!TheLoop->isInnermost() && "We are not vectorizing an outer loop.");
-  // Store the result and return it at the end instead of exiting early, in case
-  // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
-  bool Result = true;
-  bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
-
-  for (BasicBlock *BB : TheLoop->blocks()) {
-    // Instructions in the loop nest are widened, so the types they produce and
-    // store must be widenable. Struct-returning calls are not supported yet.
-    // Uses of swifterror values must remain scalar. Calls with operand bundles
-    // cannot be widened.
-    for (Instruction &I : *BB) {
-      if (canWidenTypes(I, /*AllowStructCalls=*/false, ORE, TheLoop) &&
-          canVectorizeSwiftErrorUses(I, ORE, TheLoop) &&
-          canVectorizeOperandBundles(I, ORE, TheLoop))
-        continue;
-      if (!DoExtraAnalysis)
-        return false;
-      Result = false;
-    }
-
-    // Don't try to vectorize outer loops with atomic or volatile accesses.
-    for (Instruction &I : *BB) {
-      if (!I.isAtomic() && !I.isVolatile())
-        continue;
-      reportVectorizationFailure(
-          "Unsupported volatile or atomic memory operation",
-          "instruction cannot be vectorized", "CantVectorizeInstruction", ORE,
-          TheLoop, &I);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-
-    // Check whether the BB terminator is a branch. Any other terminator is
-    // not supported yet.
-    Instruction *Term = BB->getTerminator();
-    if (!isa<UncondBrInst, CondBrInst>(Term)) {
-      reportVectorizationFailure(
-          "Unsupported basic block terminator",
-          "loop control flow is not understood by vectorizer",
-          "CFGNotUnderstood", ORE, TheLoop);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-
-    // Check whether the branch is a supported one. Only unconditional
-    // branches, conditional branches with an outer loop uniform condition or
-    // backedges are supported.
-    // FIXME: We skip these checks when VPlan predication is enabled as we
-    // want to allow divergent branches. This whole check will be removed
-    // once VPlan predication is on by default.
-    auto *Br = dyn_cast<CondBrInst>(Term);
-    if (Br && !TheLoop->isLoopLatch(BB)) {
-      bool IsUniformCondBr = TheLoop->isLoopInvariant(Br->getCondition());
-
-      Value *Lhs = nullptr;
-      Value *Rhs = nullptr;
-      auto *SE = PSE.getSE();
-      if (match(Br->getCondition(), m_c_ICmp(m_Value(Lhs), m_Value(Rhs))) &&
-          !IsUniformCondBr && SE->isSCEVable(Lhs->getType())) {
-        const SCEV *LhsExpr = PSE.getSCEV(Lhs);
-        const SCEV *RhsExpr = PSE.getSCEV(Rhs);
-        IsUniformCondBr |= (SE->isLoopUniform(LhsExpr, TheLoop) &&
-                            SE->isLoopUniform(RhsExpr, TheLoop));
-      }
-
-      // If the condition is not uniform, report a failure. We currently require
-      // uniform conditions to avoid the complexity of vectorizing divergent
-      // control flow in the outer loop.
-      if (!IsUniformCondBr) {
-        reportVectorizationFailure(
-            "Outer loop contains divergent conditional branch",
-            "loop control flow is not understood by vectorizer",
-            "CFGNotUnderstood", ORE, TheLoop);
-        if (DoExtraAnalysis)
-          Result = false;
-        else
-          return false;
-      }
-    }
-  }
-
-  // Each nested loop must exit via its latch only, as a region with the latch
-  // as its only exiting block is created for it. Note that the branch check
-  // rejects divergent exits, but exits with an outer-loop uniform condition
-  // are allowed through.
-  SmallVector<Loop *, 4> LoopNest = TheLoop->getLoopsInPreorder();
-  for (Loop *Lp : drop_begin(LoopNest)) {
-    if (Lp->getExitingBlock() != Lp->getLoopLatch()) {
-      reportVectorizationFailure(
-          "Nested loop does not exit via its latch",
-          "loop control flow is not understood by vectorizer",
-          "CFGNotUnderstood", ORE, TheLoop);
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
-  }
-
-  // Check whether we are able to set up outer loop induction.
-  if (!setupOuterLoopInductions()) {
-    reportVectorizationFailure("Unsupported outer loop Phi(s)",
-                               "UnsupportedPhi", ORE, TheLoop);
-    if (DoExtraAnalysis)
-      Result = false;
-    else
-      return false;
-  }
-
-  // Like for inner loops, the widest induction type is used for the canonical
-  // IV and trip count.
-  if (!canDetermineWidestInductionType())
-    return false;
-
-  return Result;
-}
-
 bool LoopVectorizationLegality::canDetermineWidestInductionType() {
   if (Inductions.empty()) {
     reportVectorizationFailure(
@@ -750,27 +627,6 @@ bool LoopVectorizationLegality::addConditionalInduction(
 static bool isDisallowedStridedPointerInduction(const InductionDescriptor &ID) {
   return ID.getKind() == InductionDescriptor::IK_PtrInduction &&
          !ID.getConstStepValue();
-}
-
-bool LoopVectorizationLegality::setupOuterLoopInductions() {
-  BasicBlock *Header = TheLoop->getHeader();
-
-  // Returns true if a given Phi is a supported induction.
-  auto IsSupportedPhi = [&](PHINode &Phi) -> bool {
-    InductionDescriptor ID;
-    if (InductionDescriptor::isInductionPHI(&Phi, TheLoop, PSE, ID) &&
-        (ID.getKind() == InductionDescriptor::IK_IntInduction ||
-         ID.getKind() == InductionDescriptor::IK_PtrInduction) &&
-        !isDisallowedStridedPointerInduction(ID)) {
-      addInductionPhi(&Phi, ID);
-      return true;
-    }
-    // Bail out for any Phi in the outer loop header that is not a supported
-    // induction.
-    return false;
-  };
-
-  return llvm::all_of(Header->phis(), IsSupportedPhi);
 }
 
 /// Checks if a function is scalarizable according to the TLI, in
@@ -1209,7 +1065,7 @@ bool LoopVectorizationLegality::blockNeedsPredication(
   // return early.
   if (!Latch) {
     assert(ORE->allowExtraAnalysis(DEBUG_TYPE) &&
-           !canVectorizeLoopCFG(TheLoop, /*UseVPlanNativePath=*/false) &&
+           !canVectorizeLoopCFG(TheLoop) &&
            "Loop shape should have been rejected by earlier checks");
     return false;
   }
@@ -1388,11 +1244,8 @@ bool LoopVectorizationLegality::canVectorizeWithIfConvert() {
   return true;
 }
 
-// Helper function to canVectorizeLoopNestCFG.
-bool LoopVectorizationLegality::canVectorizeLoopCFG(
-    Loop *Lp, bool UseVPlanNativePath) const {
-  assert((UseVPlanNativePath || Lp->isInnermost()) &&
-         "VPlan-native path is not enabled.");
+bool LoopVectorizationLegality::canVectorizeLoopCFG(Loop *Lp) const {
+  assert(Lp->isInnermost() && "VPlan-native path is not enabled.");
 
   // TODO: ORE should be improved to show more accurate information when an
   // outer loop can't be vectorized because a nested loop is not understood or
@@ -1443,32 +1296,6 @@ bool LoopVectorizationLegality::canVectorizeLoopCFG(
     else
       return false;
   }
-
-  return Result;
-}
-
-bool LoopVectorizationLegality::canVectorizeLoopNestCFG(
-    Loop *Lp, bool UseVPlanNativePath) {
-  // Store the result and return it at the end instead of exiting early, in case
-  // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
-  bool Result = true;
-  bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
-  if (!canVectorizeLoopCFG(Lp, UseVPlanNativePath)) {
-    if (DoExtraAnalysis)
-      Result = false;
-    else
-      return false;
-  }
-
-  // Recursively check whether the loop control flow of nested loops is
-  // understood.
-  for (Loop *SubLp : *Lp)
-    if (!canVectorizeLoopNestCFG(SubLp, UseVPlanNativePath)) {
-      if (DoExtraAnalysis)
-        Result = false;
-      else
-        return false;
-    }
 
   return Result;
 }
@@ -1789,7 +1616,7 @@ bool LoopVectorizationLegality::canUncountableExitConditionLoadBeMoved(
   return true;
 }
 
-bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
+bool LoopVectorizationLegality::canVectorize() {
   // Store the result and return it at the end instead of exiting early, in case
   // allowExtraAnalysis is used to report multiple reasons for not vectorizing.
   bool Result = true;
@@ -1797,7 +1624,7 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   bool DoExtraAnalysis = ORE->allowExtraAnalysis(DEBUG_TYPE);
   // Check whether the loop-related control flow in the loop nest is expected by
   // vectorizer.
-  if (!canVectorizeLoopNestCFG(TheLoop, UseVPlanNativePath)) {
+  if (!canVectorizeLoopCFG(TheLoop)) {
     if (DoExtraAnalysis) {
       Result = false;
     } else {
@@ -1806,22 +1633,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   }
 
   // We need to have a loop header.
-
-  // Specific checks for outer loops. We skip the remaining legal checks at this
-  // point because they don't support outer loops.
-  if (!TheLoop->isInnermost()) {
-    assert(UseVPlanNativePath && "VPlan-native path is not enabled.");
-
-    if (!canVectorizeOuterLoop()) {
-      reportVectorizationFailure("Unsupported outer loop",
-                                 "UnsupportedOuterLoop", ORE, TheLoop);
-      // TODO: Implement DoExtraAnalysis when subsequent legal checks support
-      // outer loops.
-      return false;
-    }
-
-    return Result;
-  }
 
   assert(TheLoop->isInnermost() && "Inner loop expected.");
   // Check if we can if-convert non-single-bb loops.

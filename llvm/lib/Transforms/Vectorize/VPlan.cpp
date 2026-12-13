@@ -959,14 +959,6 @@ const VPRegionBlock *VPlan::getVectorLoopRegion() const {
   return const_cast<VPlan *>(this)->getVectorLoopRegion();
 }
 
-bool VPlan::isOuterLoop() const {
-  const VPRegionBlock *LoopRegion = getVectorLoopRegion();
-  assert(LoopRegion && "expected a vector loop region");
-  return any_of(VPBlockUtils::blocksOnly<const VPRegionBlock>(
-                    vp_depth_first_shallow(LoopRegion->getEntry())),
-                [](const VPRegionBlock *R) { return !R->isReplicator(); });
-}
-
 static void remapOperands(VPBlockBase *Entry, VPBlockBase *NewEntry,
                           DenseMap<VPValue *, VPValue *> &Old2NewVPValues) {
   // Update the operands of all cloned recipes starting at NewEntry. This

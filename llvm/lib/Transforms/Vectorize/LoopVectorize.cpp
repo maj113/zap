@@ -2267,12 +2267,6 @@ void LoopVectorizationCostModel::collectLoopUniforms(ElementCount VF) {
 
 FixedScalableVFPair
 LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
-  // For outer loops, use simple type-based heuristic VF. No cost model or
-  // memory dependence analysis is available.
-  if (!TheLoop->isInnermost()) {
-    return Config.computeVPlanOuterloopVF(UserVF);
-  }
-
   if (Legal->getRuntimePointerChecking()->Need && TTI.hasBranchDivergence()) {
     // TODO: It may be useful to do since it's still likely to be dynamically
     // uniform if the target can skip.
@@ -4764,11 +4758,8 @@ LoopVectorizationPlanner::computeBestVF() {
 
   ElementCount UserVF = Config.getHints().getWidth();
   if (VPlans.size() == 1) {
-    // For outer loops, the plan has a single vector VF determined by the
-    // heuristic.
-    assert((FirstPlan.hasScalarVFOnly() || hasPlanWithVF(UserVF) ||
-            FirstPlan.isOuterLoop()) &&
-           "must have a single scalar VF, UserVF or an outer loop");
+    assert((FirstPlan.hasScalarVFOnly() || hasPlanWithVF(UserVF)) &&
+           "must have a single scalar VF or UserVF");
     return {VectorizationFactor(FirstPlan.getSingleVF(), 0, 0), &FirstPlan};
   }
 
@@ -5451,13 +5442,9 @@ static bool verifyExecutionFrequenciesMatchBFI(VPlan &Plan, Loop *OrigLoop,
 
 VPlanPtr
 LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
-  bool IsInnerLoop = OrigLoop->isInnermost();
-
-  // Set up loop versioning for inner loops with memory runtime checks.
-  // Outer loops don't have LoopAccessInfo since canVectorizeMemory() is not
-  // called for them.
+  // Set up loop versioning for memory runtime checks.
   std::optional<LoopVersioning> LVer;
-  if (IsInnerLoop) {
+  {
     const LoopAccessInfo *LAI = Legal->getLAI();
     LVer.emplace(*LAI, LAI->getRuntimePointerChecking()->getChecks(), OrigLoop,
                  LI, DT, PSE.getSE());
@@ -5481,11 +5468,9 @@ LoopVectorizationPlanner::tryToBuildVPlan1(LoopVectorizationCostModel &PlanCM) {
                    LAI->getSymbolicStrides(), VPDT);
   RUN_VPLAN_PASS(VPlanTransforms::combineRecipes, *VPlan0);
   RUN_VPLAN_PASS(VPlanTransforms::removeDeadRecipes, *VPlan0);
-  if (IsInnerLoop) {
-    RUN_VPLAN_PASS(VPlanTransforms::recordExecutionFrequencies, *VPlan0);
-    assert(verifyExecutionFrequenciesMatchBFI(*VPlan0, OrigLoop, LI, PlanCM) &&
-           "execution frequencies do not match the loop's block frequencies");
-  }
+  RUN_VPLAN_PASS(VPlanTransforms::recordExecutionFrequencies, *VPlan0);
+  assert(verifyExecutionFrequenciesMatchBFI(*VPlan0, OrigLoop, LI, PlanCM) &&
+         "execution frequencies do not match the loop's block frequencies");
 
   // Create recipes for header phis. For outer loops, reductions, recurrences
   // and in-loop reductions are empty since legality doesn't detect them.
@@ -5592,20 +5577,6 @@ void LoopVectorizationPlanner::buildVPlans(VPlan &VPlan1, ElementCount MinVF,
 VPlanPtr
 LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
                                           LoopVectorizationCostModel &PlanCM) {
-
-  // For outer loops, the plan only needs basic recipe conversion and induction
-  // live-out optimization; the full inner-loop recipe building below does not
-  // apply (no widening decisions, interleave groups, reductions, etc.).
-  if (Plan->isOuterLoop()) {
-    for (ElementCount VF : Range)
-      Plan->addVF(VF);
-    if (!RUN_VPLAN_PASS(VPlanTransforms::tryToConvertVPInstructionsToVPRecipes,
-                        *Plan, *TLI, PSE, OrigLoop))
-      return nullptr;
-    RUN_VPLAN_PASS(VPlanTransforms::optimizeInductionLiveOutUsers, *Plan, PSE,
-                   OrigLoop);
-    return Plan;
-  }
 
   using namespace llvm::VPlanPatternMatch;
   SmallPtrSet<const InterleaveGroup<Instruction> *, 1> InterleaveGroups;
@@ -6671,15 +6642,8 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   LoopVectorizationLegality LVL(Opts, L, PSE, DT, TTI, TLI, F, *LAIs, LI, ORE,
                                 &Requirements, &Hints, DB, AC,
                                 /*AllowRuntimeSCEVChecks=*/!OptForSize, AA);
-  if (!LVL.canVectorize(/*UseVPlanNativePath=*/false)) {
+  if (!LVL.canVectorize()) {
     Hints.emitRemarkWithHints();
-    return false;
-  }
-
-  bool IsInnerLoop = L->isInnermost();
-
-  // Outer loops require a computable trip count.
-  if (!IsInnerLoop && isa<SCEVCouldNotCompute>(PSE.getBackedgeTakenCount())) {
     return false;
   }
 
@@ -6693,8 +6657,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   }
 
   InterleavedAccessInfo IAI(PSE, L, DT, LI, LVL.getLAI(), OptForSize);
-  bool UseInterleaved =
-      IsInnerLoop && TTI->enableInterleavedAccessVectorization();
+  bool UseInterleaved = TTI->enableInterleavedAccessVectorization();
 
   // Analyze interleaved memory accesses.
   if (UseInterleaved) {
@@ -6803,11 +6766,7 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // Get user vectorization factor and interleave count.
   ElementCount UserVF = Hints.getWidth();
   unsigned UserIC = Hints.getInterleave();
-  // Outer loops don't have LoopAccessInfo, so skip the safety check and reset
-  // UserIC (interleaving is not supported for outer loops).
-  if (!IsInnerLoop)
-    UserIC = 0;
-  else if (UserIC > 1 && !LVL.isSafeForAnyVectorWidth())
+  if (UserIC > 1 && !LVL.isSafeForAnyVectorWidth())
     UserIC = 1;
 
   // Plan how to best vectorize.
@@ -6815,14 +6774,13 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   auto [VF, BestPlanPtr] = LVP.computeBestVF();
   unsigned IC = 1;
 
-  if (IsInnerLoop && ORE->allowExtraAnalysis(LV_NAME))
+  if (ORE->allowExtraAnalysis(LV_NAME))
     LVP.emitInvalidCostRemarks(ORE);
 
   GeneratedRTChecks Checks(Opts, PSE, DT, LI, TTI, Config.CostKind);
   if (LVP.hasPlanWithVF(VF.Width)) {
-    // Select the interleave count. Outer loops are not interleaved.
-    if (IsInnerLoop)
-      IC = LVP.selectInterleaveCount(*BestPlanPtr, VF.Width, VF.Cost);
+    // Select the interleave count.
+    IC = LVP.selectInterleaveCount(*BestPlanPtr, VF.Width, VF.Cost);
 
     unsigned SelectedIC = UserIC > 0 ? UserIC : IC;
     //  Optimistically generate runtime checks if they are needed. Drop them if
@@ -6849,8 +6807,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
     // Check if it is profitable to vectorize with runtime checks.
     bool ForceVectorization =
         Hints.getForce() == LoopVectorizeHints::FK_Enabled;
-    assert((IsInnerLoop || ForceVectorization) &&
-           "Outer loops must be forced to vectorize");
     VPCostContext CostCtx(*TLI, *BestPlanPtr, LVP.getCostModel(), Config,
                           /*ReusePrintingSlotTracker=*/true);
     if (!ForceVectorization &&
