@@ -188,7 +188,6 @@ public:
   /// if converter after moving it to TargetSchedModel).
   LLVM_ABI unsigned computeInstrLatency(const MachineInstr *MI,
                                         bool UseDefaultDefLatency = true) const;
-  LLVM_ABI unsigned computeInstrLatency(const MCInst &Inst) const;
   LLVM_ABI unsigned computeInstrLatency(unsigned Opcode) const;
 
   /// Output dependency latency of a pair of defs of the same register.
@@ -197,11 +196,6 @@ public:
   LLVM_ABI unsigned computeOutputLatency(const MachineInstr *DefMI,
                                          unsigned DefOperIdx,
                                          const MachineInstr *DepMI) const;
-
-  /// Compute the reciprocal throughput of the given instruction.
-  LLVM_ABI double computeReciprocalThroughput(const MachineInstr *MI) const;
-  LLVM_ABI double computeReciprocalThroughput(const MCInst &MI) const;
-  LLVM_ABI double computeReciprocalThroughput(unsigned Opcode) const;
 };
 
 } // end namespace llvm

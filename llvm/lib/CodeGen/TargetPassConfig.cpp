@@ -133,27 +133,6 @@ INITIALIZE_PASS(TargetPassConfig, "targetpassconfig",
                 "Target Pass Configuration", false, false)
 char TargetPassConfig::ID = 0;
 
-namespace {
-
-struct InsertedPass {
-  AnalysisID TargetPassID;
-  IdentifyingPassPtr InsertedPassID;
-
-  InsertedPass(AnalysisID TargetPassID, IdentifyingPassPtr InsertedPassID)
-      : TargetPassID(TargetPassID), InsertedPassID(InsertedPassID) {}
-
-  Pass *getInsertedPass() const {
-    assert(InsertedPassID.isValid() && "Illegal Pass ID!");
-    if (InsertedPassID.isInstance())
-      return InsertedPassID.getInstance();
-    Pass *NP = Pass::createPass(InsertedPassID.getID());
-    assert(NP && "Pass ID not registered");
-    return NP;
-  }
-};
-
-} // end anonymous namespace
-
 namespace llvm {
 
 class PassConfigImpl {
@@ -166,10 +145,6 @@ public:
   // default by substituting a pass ID of zero, and the user may still enable
   // that standard pass with an explicit command line option.
   DenseMap<AnalysisID,IdentifyingPassPtr> TargetPasses;
-
-  /// Store the pairs of <AnalysisID, AnalysisID> of which the second pass
-  /// is inserted after each instance of the first one.
-  SmallVector<InsertedPass, 4> InsertedPasses;
 };
 
 } // end namespace llvm
@@ -232,17 +207,6 @@ CodeGenOptLevel TargetPassConfig::getOptLevel() const {
   return TM->getOptLevel();
 }
 
-/// Insert InsertedPassID pass after TargetPassID.
-void TargetPassConfig::insertPass(AnalysisID TargetPassID,
-                                  IdentifyingPassPtr InsertedPassID) {
-  assert(((!InsertedPassID.isInstance() &&
-           TargetPassID != InsertedPassID.getID()) ||
-          (InsertedPassID.isInstance() &&
-           TargetPassID != InsertedPassID.getInstance()->getPassID())) &&
-         "Insert a pass after itself!");
-  Impl->InsertedPasses.emplace_back(TargetPassID, InsertedPassID);
-}
-
 /// createPassConfig - Create a pass configuration object to be used by
 /// addPassToEmitX methods for generating a pipeline of CodeGen passes.
 ///
@@ -298,12 +262,6 @@ void TargetPassConfig::addPass(Pass *P) {
     return;
   }
 
-  // Cache the Pass ID here in case the pass manager finds this pass is
-  // redundant with ones already scheduled / available, and deletes it.
-  // Fundamentally, once we add the pass to the manager, we no longer own it
-  // and shouldn't reference it.
-  AnalysisID PassID = P->getPassID();
-
   if (AddingMachinePasses && VerifyMode == MachineVerifierMode::Each) {
     // Construct banner message before PM->add() as that may delete the pass.
     std::string Banner = std::string("After ") + std::string(P->getPassName());
@@ -312,11 +270,6 @@ void TargetPassConfig::addPass(Pass *P) {
   } else {
     PM->add(P);
   }
-
-  // Add the passes after the pass P if there is any.
-  for (const auto &IP : Impl->InsertedPasses)
-    if (IP.TargetPassID == PassID)
-      addPass(IP.getInsertedPass());
 }
 
 /// Add a CodeGen pass at this point in the pipeline after checking for target
