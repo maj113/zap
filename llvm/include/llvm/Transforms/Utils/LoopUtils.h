@@ -535,21 +535,11 @@ LLVM_ABI Value *getShuffleReduction(IRBuilderBase &Builder, Value *Src,
 /// Fast-math-flags are propagated using the IRBuilder's setting.
 LLVM_ABI Value *createSimpleReduction(IRBuilderBase &B, Value *Src,
                                       RecurKind RdxKind);
-/// Overloaded function to generate vector-predication intrinsics for
-/// reduction.
-LLVM_ABI Value *createSimpleReduction(IRBuilderBase &B, Value *Src,
-                                      RecurKind RdxKind, Value *Mask,
-                                      Value *EVL);
 
 /// Create an ordered reduction intrinsic using the given recurrence
 /// kind \p RdxKind.
 LLVM_ABI Value *createOrderedReduction(IRBuilderBase &B, RecurKind RdxKind,
                                        Value *Src, Value *Start);
-/// Overloaded function to generate vector-predication intrinsics for ordered
-/// reduction.
-LLVM_ABI Value *createOrderedReduction(IRBuilderBase &B, RecurKind RdxKind,
-                                       Value *Src, Value *Start, Value *Mask,
-                                       Value *EVL);
 
 /// Get the intersection (logical and) of all of the potential IR flags
 /// of each scalar operation (VL) that will be converted into a vector (I).

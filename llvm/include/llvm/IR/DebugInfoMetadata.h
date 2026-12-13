@@ -2927,16 +2927,6 @@ public:
   LLVM_ABI static DILocation *getMergedLocation(DILocation *LocA,
                                                 DILocation *LocB);
 
-  /// Try to combine the vector of locations passed as input in a single one.
-  /// This function applies getMergedLocation() repeatedly left-to-right.
-  /// NB: When merging the locations of instructions, prefer to use
-  /// DebugLoc::getMergedLocations(), as an instruction's DebugLoc may contain
-  /// additional metadata that will not be preserved when merging the unwrapped
-  /// DILocations.
-  ///
-  /// \p Locs: The locations to be merged.
-  LLVM_ABI static DILocation *getMergedLocations(ArrayRef<DILocation *> Locs);
-
   /// Return the masked discriminator value for an input discrimnator value D
   /// (i.e. zero out the (B+1)-th and above bits for D (B is 0-base).
   // Example: an input of (0x1FF, 7) returns 0xFF.

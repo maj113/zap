@@ -2466,5 +2466,3 @@ void SCCPSolver::markFunctionUnreachable(Function *F) {
 }
 
 void SCCPSolver::visit(Instruction *I) { Visitor->visit(I); }
-
-void SCCPSolver::visitCall(CallInst &I) { Visitor->visitCall(I); }

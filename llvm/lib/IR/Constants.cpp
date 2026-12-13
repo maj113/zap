@@ -2704,19 +2704,6 @@ bool ConstantExpr::isSupportedCastOp(unsigned Opcode) {
   }
 }
 
-Constant *ConstantExpr::getSizeOf(Type* Ty) {
-  // sizeof is implemented as: (i64) gep (Ty*)null, 1
-  // Note that a non-inbounds gep is used, as null isn't within any object.
-  Constant *GEPIdx = ConstantInt::get(Type::getInt32Ty(Ty->getContext()), 1);
-  LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_PUSH
-  Constant *GEP = getGetElementPtr(
-      Ty, Constant::getNullValue(PointerType::getUnqual(Ty->getContext())),
-      GEPIdx);
-  LLVM_SUPPRESS_DEPRECATED_DECLARATIONS_POP
-  return getPtrToInt(GEP,
-                     Type::getInt64Ty(Ty->getContext()));
-}
-
 Constant *ConstantExpr::getGetElementPtr(Type *Ty, Constant *C,
                                          ArrayRef<Value *> Idxs,
                                          GEPNoWrapFlags NW,

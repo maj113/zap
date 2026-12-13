@@ -192,16 +192,6 @@ void SSAUpdater::RewriteUse(Use &U) {
   U.set(V);
 }
 
-void SSAUpdater::UpdateDebugValues(Instruction *I) {
-  SmallVector<DbgVariableRecord *, 4> DbgVariableRecords;
-  llvm::findDbgValues(I, DbgVariableRecords);
-  for (auto &DVR : DbgVariableRecords) {
-    if (DVR->getParent() == I->getParent())
-      continue;
-    UpdateDebugValue(I, DVR);
-  }
-}
-
 void SSAUpdater::UpdateDebugValues(
     Instruction *I, SmallVectorImpl<DbgVariableRecord *> &DbgVariableRecords) {
   for (auto &DVR : DbgVariableRecords) {

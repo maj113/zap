@@ -629,13 +629,6 @@ public:
                 bool DstIsSigned ///< Whether to treate the dest. as signed
   );
 
-  /// There are several places where we need to know if a cast instruction
-  /// only deals with integer source and destination types. To simplify that
-  /// logic, this method is provided.
-  /// @returns true iff the cast has only integral typed operand and dest type.
-  /// Determine if this is an integer-only cast.
-  LLVM_ABI bool isIntegerCast() const;
-
   /// A no-op cast is one that can be effected without changing any bits.
   /// It implies that the source and destination types are the same size. The
   /// DataLayout argument is to determine the pointer size when examining casts
@@ -1960,12 +1953,10 @@ public:
 
   /// Determine if the call does not access or only writes memory.
   LLVM_ABI bool onlyWritesMemory() const;
-  LLVM_ABI void setOnlyWritesMemory();
 
   /// Determine if the call can access memmory only using pointers based
   /// on its arguments.
   LLVM_ABI bool onlyAccessesArgMemory() const;
-  LLVM_ABI void setOnlyAccessesArgMemory();
 
   /// Determine if the function may only access memory that is
   /// inaccessible from the IR.
@@ -1974,7 +1965,6 @@ public:
   /// Determine if the function may only access memory that is
   /// either inaccessible from the IR or pointed to by its arguments.
   LLVM_ABI bool onlyAccessesInaccessibleMemOrArgMem() const;
-  LLVM_ABI void setOnlyAccessesInaccessibleMemOrArgMem();
 
   /// Determine if the call cannot return.
   bool doesNotReturn() const { return hasFnAttr(Attribute::NoReturn); }

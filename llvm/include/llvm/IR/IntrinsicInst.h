@@ -570,7 +570,6 @@ public:
   LLVM_ABI unsigned getNonMetadataArgCount() const;
   LLVM_ABI std::optional<RoundingMode> getRoundingMode() const;
   LLVM_ABI std::optional<fp::ExceptionBehavior> getExceptionBehavior() const;
-  LLVM_ABI bool isDefaultFPEnvironment() const;
 
   // Methods for support type inquiry through isa, cast, and dyn_cast:
   LLVM_ABI static bool classof(const IntrinsicInst *I);
@@ -1354,7 +1353,6 @@ public:
   LLVM_ABI ConstantInt *getNumCounters() const;
   // The index of the counter that this instruction acts on.
   LLVM_ABI ConstantInt *getIndex() const;
-  LLVM_ABI void setIndex(uint32_t Idx);
 };
 
 /// This represents the llvm.instrprof.cover intrinsic.
@@ -1404,8 +1402,6 @@ public:
   static bool classof(const Value *V) {
     return isa<IntrinsicInst>(V) && classof(cast<IntrinsicInst>(V));
   }
-  LLVM_ABI Value *getCallee() const;
-  LLVM_ABI void setCallee(Value *Callee);
 };
 
 /// This represents the llvm.instrprof.timestamp intrinsic.

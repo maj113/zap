@@ -116,12 +116,6 @@ public:
   /// be below it.
   LLVM_ABI void RewriteUse(Use &U);
 
-  /// Rewrite debug value intrinsics to conform to a new SSA form.
-  ///
-  /// This will scout out all the debug value intrinsics associated with
-  /// the instruction. Anything outside of its block will have its
-  /// value set to the new SSA value if available, and undef if not.
-  LLVM_ABI void UpdateDebugValues(Instruction *I);
   LLVM_ABI void
   UpdateDebugValues(Instruction *I,
                     SmallVectorImpl<DbgVariableRecord *> &DbgValues);

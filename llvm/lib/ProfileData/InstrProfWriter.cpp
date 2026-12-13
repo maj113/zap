@@ -161,11 +161,6 @@ InstrProfWriter::InstrProfWriter(bool Sparse,
 
 InstrProfWriter::~InstrProfWriter() { delete InfoObj; }
 
-// Internal interface for testing purpose only.
-void InstrProfWriter::setValueProfDataEndianness(llvm::endianness Endianness) {
-  InfoObj->ValueProfDataEndianness = Endianness;
-}
-
 void InstrProfWriter::addRecord(NamedInstrProfRecord &&I, uint64_t Weight,
                                 function_ref<void(Error)> Warn) {
   auto Name = I.Name;

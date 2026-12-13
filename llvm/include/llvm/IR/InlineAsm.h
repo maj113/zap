@@ -54,10 +54,6 @@ private:
             const std::string &Constraints, bool hasSideEffects,
             bool isAlignStack, AsmDialect asmDialect, bool canThrow);
 
-  /// When the ConstantUniqueMap merges two types and makes two InlineAsms
-  /// identical, it destroys one of them with this method.
-  void destroyConstant();
-
 public:
   InlineAsm(const InlineAsm &) = delete;
   InlineAsm &operator=(const InlineAsm &) = delete;

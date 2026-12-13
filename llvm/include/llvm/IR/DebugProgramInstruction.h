@@ -162,9 +162,6 @@ public:
   LLVM_ABI bool isIdenticalToWhenDefined(const DbgRecord &R) const;
   ///@}
 
-  /// Same as isIdenticalToWhenDefined but checks DebugLoc too.
-  LLVM_ABI bool isEquivalentTo(const DbgRecord &R) const;
-
   Kind getRecordKind() const { return RecordKind; }
 
   void setMarker(DbgMarker *M) { Marker = M; }
@@ -200,8 +197,6 @@ public:
   // to support both iterator and instruction position based insertion.
   LLVM_ABI void insertBefore(DbgRecord *InsertBefore);
   LLVM_ABI void insertAfter(DbgRecord *InsertAfter);
-  LLVM_ABI void moveBefore(DbgRecord *MoveBefore);
-  LLVM_ABI void moveAfter(DbgRecord *MoveAfter);
 
   LLVM_ABI void insertBefore(self_iterator InsertBefore);
   LLVM_ABI void insertAfter(self_iterator InsertAfter);

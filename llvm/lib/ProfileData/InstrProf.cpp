@@ -245,7 +245,6 @@ ProfOStream::ProfOStream(raw_string_ostream &STR)
 
 uint64_t ProfOStream::tell() const { return OS.tell(); }
 void ProfOStream::write(uint64_t V) { LE.write<uint64_t>(V); }
-void ProfOStream::write32(uint32_t V) { LE.write<uint32_t>(V); }
 void ProfOStream::writeByte(uint8_t V) { LE.write<uint8_t>(V); }
 
 void ProfOStream::patch(ArrayRef<PatchItem> P) {
