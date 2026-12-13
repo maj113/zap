@@ -3426,9 +3426,6 @@ void LSRInstance::GenerateIVChain(const IVChain &Chain,
 }
 
 void LSRInstance::CollectFixupsAndInitialFormulae() {
-  CondBrInst *ExitBranch = nullptr;
-  bool SaveCmp = TTI.canSaveCmp(L, &ExitBranch, &SE, &LI, &DT, &AC, &TLI);
-
   // For calculating baseline cost
   SmallPtrSet<const SCEV *, 16> Regs;
   DenseSet<const SCEV *> VisitedRegs;
@@ -3463,10 +3460,6 @@ void LSRInstance::CollectFixupsAndInitialFormulae() {
     // equality icmps is not a problem because all interesting loops use
     // equality icmps, thanks to IndVarSimplify.
     if (ICmpInst *CI = dyn_cast<ICmpInst>(UserInst)) {
-      // If CI can be saved in some target, like replaced inside hardware loop
-      // in PowerPC, no need to generate initial formulae for it.
-      if (SaveCmp && CI == dyn_cast<ICmpInst>(ExitBranch->getCondition()))
-        continue;
       if (CI->isEquality()) {
         // Swap the operands if needed to put the OperandValToReplace on the
         // left, for consistency.

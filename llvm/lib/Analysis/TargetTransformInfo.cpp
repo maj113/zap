@@ -122,17 +122,6 @@ unsigned TargetTransformInfo::getInliningThresholdMultiplier() const {
   return TTIImpl->getInliningThresholdMultiplier();
 }
 
-unsigned
-TargetTransformInfo::getInliningCostBenefitAnalysisSavingsMultiplier() const {
-  return TTIImpl->getInliningCostBenefitAnalysisSavingsMultiplier();
-}
-
-unsigned
-TargetTransformInfo::getInliningCostBenefitAnalysisProfitableMultiplier()
-    const {
-  return TTIImpl->getInliningCostBenefitAnalysisProfitableMultiplier();
-}
-
 int TargetTransformInfo::getInliningLastCallToStaticBonus() const {
   return TTIImpl->getInliningLastCallToStaticBonus();
 }
@@ -212,11 +201,6 @@ bool TargetTransformInfo::collectFlatAddressOperands(
 bool TargetTransformInfo::isNoopAddrSpaceCast(unsigned FromAS,
                                               unsigned ToAS) const {
   return TTIImpl->isNoopAddrSpaceCast(FromAS, ToAS);
-}
-
-bool TargetTransformInfo::canHaveNonUndefGlobalInitializerInAddressSpace(
-    unsigned AS) const {
-  return TTIImpl->canHaveNonUndefGlobalInitializerInAddressSpace(AS);
 }
 
 unsigned TargetTransformInfo::getAssumedAddrSpace(const Value *V) const {
@@ -338,13 +322,6 @@ bool TargetTransformInfo::canMacroFuseCmp() const {
   return TTIImpl->canMacroFuseCmp();
 }
 
-bool TargetTransformInfo::canSaveCmp(Loop *L, CondBrInst **BI,
-                                     ScalarEvolution *SE, LoopInfo *LI,
-                                     DominatorTree *DT, AssumptionCache *AC,
-                                     TargetLibraryInfo *LibInfo) const {
-  return TTIImpl->canSaveCmp(L, BI, SE, LI, DT, AC, LibInfo);
-}
-
 TTI::AddressingModeKind
 TargetTransformInfo::getPreferredAddressingMode(const Loop *L,
                                                 ScalarEvolution *SE) const {
@@ -439,11 +416,6 @@ bool TargetTransformInfo::isLegalInterleavedAccessType(
                                                AddrSpace);
 }
 
-bool TargetTransformInfo::isLegalMaskedVectorHistogram(Type *AddrType,
-                                                       Type *DataType) const {
-  return TTIImpl->isLegalMaskedVectorHistogram(AddrType, DataType);
-}
-
 bool TargetTransformInfo::enableOrderedReductions() const {
   return TTIImpl->enableOrderedReductions();
 }
@@ -491,21 +463,8 @@ bool TargetTransformInfo::shouldBuildLookupTables() const {
   return TTIImpl->shouldBuildLookupTables();
 }
 
-bool TargetTransformInfo::shouldBuildLookupTablesForConstant(
-    Constant *C) const {
-  return TTIImpl->shouldBuildLookupTablesForConstant(C);
-}
-
-unsigned TargetTransformInfo::getMinimumLookupTableEntryBitWidth() const {
-  return TTIImpl->getMinimumLookupTableEntryBitWidth();
-}
-
 bool TargetTransformInfo::shouldBuildRelLookupTables() const {
   return TTIImpl->shouldBuildRelLookupTables();
-}
-
-bool TargetTransformInfo::useColdCCForColdCall(Function &F) const {
-  return TTIImpl->useColdCCForColdCall(F);
 }
 
 bool TargetTransformInfo::useFastCCForInternalCall(Function &F) const {
@@ -634,10 +593,6 @@ bool TargetTransformInfo::enableMaskedInterleavedAccessVectorization() const {
   return TTIImpl->enableMaskedInterleavedAccessVectorization();
 }
 
-bool TargetTransformInfo::isFPVectorizationPotentiallyUnsafe() const {
-  return TTIImpl->isFPVectorizationPotentiallyUnsafe();
-}
-
 bool
 TargetTransformInfo::allowsMisalignedMemoryAccesses(LLVMContext &Context,
                                                     unsigned BitWidth,
@@ -668,15 +623,6 @@ bool TargetTransformInfo::isFCmpOrdCheaperThanFCmpZero(Type *Ty) const {
 
 InstructionCost TargetTransformInfo::getFPOpCost(Type *Ty) const {
   InstructionCost Cost = TTIImpl->getFPOpCost(Ty);
-  assert(Cost >= 0 && "TTI should not produce negative costs!");
-  return Cost;
-}
-
-InstructionCost TargetTransformInfo::getIntImmCodeSizeCost(unsigned Opcode,
-                                                           unsigned Idx,
-                                                           const APInt &Imm,
-                                                           Type *Ty) const {
-  InstructionCost Cost = TTIImpl->getIntImmCodeSizeCost(Opcode, Idx, Imm, Ty);
   assert(Cost >= 0 && "TTI should not produce negative costs!");
   return Cost;
 }
@@ -727,16 +673,6 @@ unsigned TargetTransformInfo::getRegisterClassForType(bool Vector,
   return TTIImpl->getRegisterClassForType(Vector, Ty);
 }
 
-InstructionCost TargetTransformInfo::getRegisterClassSpillCost(
-    unsigned ClassID, TTI::TargetCostKind CostKind) const {
-  return TTIImpl->getRegisterClassSpillCost(ClassID, CostKind);
-}
-
-InstructionCost TargetTransformInfo::getRegisterClassReloadCost(
-    unsigned ClassID, TTI::TargetCostKind CostKind) const {
-  return TTIImpl->getRegisterClassReloadCost(ClassID, CostKind);
-}
-
 TypeSize TargetTransformInfo::getRegisterBitWidth(
     TargetTransformInfo::RegisterKind K) const {
   return TTIImpl->getRegisterBitWidth(K);
@@ -753,16 +689,6 @@ std::optional<unsigned> TargetTransformInfo::getVScaleForTuning() const {
 bool TargetTransformInfo::shouldMaximizeVectorBandwidth(
     TargetTransformInfo::RegisterKind K) const {
   return TTIImpl->shouldMaximizeVectorBandwidth(K);
-}
-
-ElementCount TargetTransformInfo::getMinimumVF(unsigned ElemWidth,
-                                               bool IsScalable) const {
-  return TTIImpl->getMinimumVF(ElemWidth, IsScalable);
-}
-
-unsigned TargetTransformInfo::getMaximumVF(unsigned ElemWidth,
-                                           unsigned Opcode) const {
-  return TTIImpl->getMaximumVF(ElemWidth, Opcode);
 }
 
 unsigned TargetTransformInfo::getStoreMinimumVF(unsigned VF, Type *ScalarMemTy,
@@ -1382,17 +1308,8 @@ bool TargetTransformInfo::preferFixedOverScalableIfEqualCost() const {
   return TTIImpl->preferFixedOverScalableIfEqualCost();
 }
 
-bool TargetTransformInfo::preferInLoopReduction(RecurKind Kind,
-                                                Type *Ty) const {
-  return TTIImpl->preferInLoopReduction(Kind, Ty);
-}
-
 bool TargetTransformInfo::preferAlternateOpcodeVectorization() const {
   return TTIImpl->preferAlternateOpcodeVectorization();
-}
-
-bool TargetTransformInfo::preferSLPInstCountCheck() const {
-  return TTIImpl->preferSLPInstCountCheck();
 }
 
 bool TargetTransformInfo::preferPredicatedReductionSelect() const {
@@ -1402,10 +1319,6 @@ bool TargetTransformInfo::preferPredicatedReductionSelect() const {
 bool TargetTransformInfo::preferEpilogueVectorization(
     ElementCount Iters) const {
   return TTIImpl->preferEpilogueVectorization(Iters);
-}
-
-bool TargetTransformInfo::shouldConsiderVectorizationRegPressure() const {
-  return TTIImpl->shouldConsiderVectorizationRegPressure();
 }
 
 TargetTransformInfo::VPLegalization
@@ -1424,10 +1337,6 @@ APInt TargetTransformInfo::getPriorityMask(const Function &F) const {
 
 bool TargetTransformInfo::isMultiversionedFunction(const Function &F) const {
   return TTIImpl->isMultiversionedFunction(F);
-}
-
-unsigned TargetTransformInfo::getMaxNumArgs() const {
-  return TTIImpl->getMaxNumArgs();
 }
 
 bool TargetTransformInfo::shouldExpandReduction(const IntrinsicInst *II) const {
@@ -1464,10 +1373,6 @@ bool TargetTransformInfo::isProfitableToSinkOperands(
 
 bool TargetTransformInfo::isVectorShiftByScalarCheap(Type *Ty) const {
   return TTIImpl->isVectorShiftByScalarCheap(Ty);
-}
-
-bool TargetTransformInfo::allowVectorElementIndexingUsingGEP() const {
-  return TTIImpl->allowVectorElementIndexingUsingGEP();
 }
 
 TargetTransformInfoImplBase::~TargetTransformInfoImplBase() = default;

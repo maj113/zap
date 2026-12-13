@@ -90,12 +90,6 @@ public:
   }
 
   virtual unsigned getInliningThresholdMultiplier() const { return 1; }
-  virtual unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const {
-    return 8;
-  }
-  virtual unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const {
-    return 8;
-  }
   virtual int getInliningLastCallToStaticBonus() const {
     // This is the value of InlineConstants::LastCallToStaticBonus before it was
     // removed along with the introduction of this function.
@@ -147,11 +141,6 @@ public:
   }
 
   virtual bool isNoopAddrSpaceCast(unsigned, unsigned) const { return false; }
-
-  virtual bool
-  canHaveNonUndefGlobalInitializerInAddressSpace(unsigned AS) const {
-    return AS == 0;
-  };
 
   virtual unsigned getAssumedAddrSpace(const Value *V) const { return -1; }
 
@@ -296,12 +285,6 @@ public:
 
   virtual bool canMacroFuseCmp() const { return false; }
 
-  virtual bool canSaveCmp(Loop *L, CondBrInst **BI, ScalarEvolution *SE,
-                          LoopInfo *LI, DominatorTree *DT, AssumptionCache *AC,
-                          TargetLibraryInfo *LibInfo) const {
-    return false;
-  }
-
   virtual TTI::AddressingModeKind
   getPreferredAddressingMode(const Loop *L, ScalarEvolution *SE) const {
     return TTI::AMK_None;
@@ -394,11 +377,6 @@ public:
     return false;
   }
 
-  virtual bool isLegalMaskedVectorHistogram(Type *AddrType,
-                                            Type *DataType) const {
-    return false;
-  }
-
   virtual bool enableOrderedReductions() const { return false; }
 
   virtual bool hasDivRemOp(Type *DataType, bool IsSigned) const {
@@ -433,15 +411,7 @@ public:
 
   virtual bool shouldBuildLookupTables() const { return true; }
 
-  virtual bool shouldBuildLookupTablesForConstant(Constant *C) const {
-    return true;
-  }
-
-  virtual unsigned getMinimumLookupTableEntryBitWidth() const { return 8; }
-
   virtual bool shouldBuildRelLookupTables() const { return false; }
-
-  virtual bool useColdCCForColdCall(Function &F) const { return false; }
 
   virtual bool useFastCCForInternalCall(Function &F) const { return true; }
 
@@ -513,8 +483,6 @@ public:
     return false;
   }
 
-  virtual bool isFPVectorizationPotentiallyUnsafe() const { return false; }
-
   virtual bool allowsMisalignedMemoryAccesses(LLVMContext &Context,
                                               unsigned BitWidth,
                                               unsigned AddressSpace,
@@ -538,12 +506,6 @@ public:
 
   virtual InstructionCost getFPOpCost(Type *Ty) const {
     return TargetTransformInfo::TCC_Basic;
-  }
-
-  virtual InstructionCost getIntImmCodeSizeCost(unsigned Opcode, unsigned Idx,
-                                                const APInt &Imm,
-                                                Type *Ty) const {
-    return 0;
   }
 
   virtual InstructionCost getIntImmCost(const APInt &Imm, Type *Ty,
@@ -579,18 +541,6 @@ public:
     return Vector ? 1 : 0;
   }
 
-  virtual InstructionCost
-  getRegisterClassSpillCost(unsigned ClassID,
-                            TTI::TargetCostKind CostKind) const {
-    return TTI::TCC_Basic;
-  }
-
-  virtual InstructionCost
-  getRegisterClassReloadCost(unsigned ClassID,
-                             TTI::TargetCostKind CostKind) const {
-    return TTI::TCC_Basic;
-  }
-
   virtual TypeSize
   getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
     return TypeSize::get(32, K == TargetTransformInfo::RGK_ScalableVector);
@@ -607,13 +557,6 @@ public:
     return false;
   }
 
-  virtual ElementCount getMinimumVF(unsigned ElemWidth, bool IsScalable) const {
-    return ElementCount::get(0, IsScalable);
-  }
-
-  virtual unsigned getMaximumVF(unsigned ElemWidth, unsigned Opcode) const {
-    return 0;
-  }
   virtual unsigned getStoreMinimumVF(unsigned VF, Type *, Type *, Align,
                                      unsigned) const {
     return VF;
@@ -1077,12 +1020,7 @@ public:
 
   virtual bool preferFixedOverScalableIfEqualCost() const { return false; }
 
-  virtual bool preferInLoopReduction(RecurKind Kind, Type *Ty) const {
-    return false;
-  }
   virtual bool preferAlternateOpcodeVectorization() const { return true; }
-
-  virtual bool preferSLPInstCountCheck() const { return true; }
 
   virtual bool preferPredicatedReductionSelect() const { return false; }
 
@@ -1091,8 +1029,6 @@ public:
     // don't consider interleaving beneficial (eg. MVE).
     return getMaxInterleaveFactor(Iters, false) > 1;
   }
-
-  virtual bool shouldConsiderVectorizationRegPressure() const { return false; }
 
   virtual bool shouldExpandReduction(const IntrinsicInst *II) const {
     return true;
@@ -1142,10 +1078,6 @@ public:
   virtual bool isMultiversionedFunction(const Function &F) const {
     return false;
   }
-
-  virtual unsigned getMaxNumArgs() const { return UINT_MAX; }
-
-  virtual bool allowVectorElementIndexingUsingGEP() const { return true; }
 
 protected:
   // Obtain the minimum required size to hold the value (without the sign)

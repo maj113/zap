@@ -554,13 +554,6 @@ public:
     return createVectorPointer(Ptr, SourceElementTy, StrideOne, Flags, DL);
   }
 
-  VPWidenMemIntrinsicRecipe *createWidenMemIntrinsic(
-      Intrinsic::ID VectorIntrinsicID, ArrayRef<VPValue *> CallArguments,
-      Type *Ty, Align Alignment, const VPIRMetadata &MD, DebugLoc DL) {
-    return tryInsertInstruction(new VPWidenMemIntrinsicRecipe(
-        VectorIntrinsicID, CallArguments, Ty, Alignment, MD, DL));
-  }
-
   /// Create a recipe widening \p Load, loading from \p Addr with \p Mask (may
   /// be null).
   VPWidenLoadRecipe *createWidenLoad(LoadInst &Load, VPValue *Addr,

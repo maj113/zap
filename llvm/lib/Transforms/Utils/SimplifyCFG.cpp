@@ -6338,7 +6338,7 @@ static bool forwardSwitchConditionToPHI(SwitchInst *SI) {
 
 /// Return true if the backend will be able to handle
 /// initializing an array of constants like C.
-static bool validLookupTableConstant(Constant *C, const TargetTransformInfo &TTI) {
+static bool validLookupTableConstant(Constant *C) {
   if (C->isThreadDependent())
     return false;
   if (C->isDLLImportDependent())
@@ -6356,12 +6356,9 @@ static bool validLookupTableConstant(Constant *C, const TargetTransformInfo &TTI
     // Pointer casts and in-bounds GEPs will not prohibit the backend from
     // materializing the array of constants.
     Constant *StrippedC = cast<Constant>(CE->stripInBoundsConstantOffsets());
-    if (StrippedC == C || !validLookupTableConstant(StrippedC, TTI))
+    if (StrippedC == C || !validLookupTableConstant(StrippedC))
       return false;
   }
-
-  if (!TTI.shouldBuildLookupTablesForConstant(C))
-    return false;
 
   return true;
 }
@@ -6785,8 +6782,7 @@ public:
   SwitchReplacement(
       Module &M, uint64_t TableSize, ConstantInt *Offset,
       const SmallVectorImpl<std::pair<ConstantInt *, Constant *>> &Values,
-      Constant *DefaultValue, const DataLayout &DL,
-      const TargetTransformInfo &TTI, const StringRef &FuncName);
+      Constant *DefaultValue, const DataLayout &DL, const StringRef &FuncName);
 
   /// Build instructions with Builder to retrieve values using Index
   /// and replace the switch.
@@ -6862,8 +6858,7 @@ private:
 SwitchReplacement::SwitchReplacement(
     Module &M, uint64_t TableSize, ConstantInt *Offset,
     const SmallVectorImpl<std::pair<ConstantInt *, Constant *>> &Values,
-    Constant *DefaultValue, const DataLayout &DL,
-    const TargetTransformInfo &TTI, const StringRef &FuncName)
+    Constant *DefaultValue, const DataLayout &DL, const StringRef &FuncName)
     : DefaultValue(DefaultValue) {
   assert(Values.size() && "Can't build lookup table without values!");
   assert(TableSize >= Values.size() && "Can't fit values in table!");
@@ -6985,8 +6980,7 @@ SwitchReplacement::SwitchReplacement(
   }
 
   // The remaining representation needs a global initializer.
-  if (!all_of(TableContents,
-              [&](Constant *C) { return validLookupTableConstant(C, TTI); })) {
+  if (!all_of(TableContents, validLookupTableConstant)) {
     Kind = InvalidKind;
     return;
   }
@@ -6998,8 +6992,7 @@ SwitchReplacement::SwitchReplacement(
         Range = Range.unionWith(cast<ConstantInt>(Value)->getValue());
     // TODO: handle sign extension as well?
     unsigned NeededBitWidth =
-        std::max(TTI.getMinimumLookupTableEntryBitWidth(),
-                 unsigned(PowerOf2Ceil(Range.getActiveBits())));
+        std::max(8U, unsigned(PowerOf2Ceil(Range.getActiveBits())));
     if (NeededBitWidth < IT->getBitWidth()) {
       IntegerType *DstTy = IntegerType::get(IT->getContext(), NeededBitWidth);
       for (Constant *&Value : TableContents)
@@ -7492,7 +7485,7 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
         AllHolesArePoison ? PoisonValue::get(ResultType) : DefaultResults[PHI];
     StringRef FuncName = Fn->getName();
     SwitchReplacement Replacement(*Fn->getParent(), TableSize, TableIndexOffset,
-                                  ResultList, DefaultVal, DL, TTI, FuncName);
+                                  ResultList, DefaultVal, DL, FuncName);
     if (!Replacement.isValid())
       return false;
     PhiToReplacementMap.insert({PHI, Replacement});

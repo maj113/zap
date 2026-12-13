@@ -105,11 +105,6 @@ bool VFSelectionContext::useMaxBandwidth(bool IsScalable) const {
 }
 
 bool VFSelectionContext::shouldConsiderRegPressureForVF(ElementCount VF) const {
-  // TODO: We should eventually consider register pressure for all targets. The
-  // TTI hook is temporary whilst target-specific issues are being fixed.
-  if (TTI.shouldConsiderVectorizationRegPressure())
-    return true;
-
   if (!useMaxBandwidth(VF.isScalable()))
     return false;
   // Only calculate register pressure for VFs enabled by MaxBandwidth.
@@ -200,13 +195,6 @@ ElementCount VFSelectionContext::getMaximizedVFForTarget(
         llvm::bit_floor(WidestRegister.getKnownMinValue() / SmallestType),
         ComputeScalableMaxVF);
     MaxVF = MinVF(MaxVectorElementCountMaxBW, MaxSafeVF);
-
-    if (ElementCount MinVF =
-            TTI.getMinimumVF(SmallestType, ComputeScalableMaxVF)) {
-      if (ElementCount::isKnownLT(MaxVF, MinVF)) {
-        MaxVF = MinVF;
-      }
-    }
 
     MaxVF = clampVFByMaxTripCount(MaxVF, MaxTripCount, UserIC,
                                   FoldTailByMasking, RequiresScalarEpilogue);
@@ -466,9 +454,7 @@ void VFSelectionContext::collectElementTypesForWidening(
           continue;
         const RecurrenceDescriptor &RdxDesc =
             Legal->getRecurrenceDescriptor(PN);
-        if (useOrderedReductions(RdxDesc) ||
-            TTI.preferInLoopReduction(RdxDesc.getRecurrenceKind(),
-                                      RdxDesc.getRecurrenceType()))
+        if (useOrderedReductions(RdxDesc))
           continue;
         T = RdxDesc.getRecurrenceType();
       }
@@ -573,8 +559,7 @@ void VFSelectionContext::collectInLoopReductions() {
 
     // If the target would prefer this reduction to happen "in-loop", then we
     // want to record it as such.
-    if (!useOrderedReductions(RdxDesc) &&
-        !TTI.preferInLoopReduction(Kind, Phi->getType()))
+    if (!useOrderedReductions(RdxDesc))
       continue;
 
     // Check that we can correctly put the reductions into the loop, by

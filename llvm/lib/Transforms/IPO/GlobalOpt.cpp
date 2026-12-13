@@ -20,7 +20,6 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/iterator_range.h"
-#include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -1132,11 +1131,8 @@ processInternalGlobal(GlobalVariable *GV, const GlobalStatus &GS,
   }
   Value *StoredOnceValue = GS.getStoredOnceValue();
   if (GS.StoredType == GlobalStatus::StoredOnce && StoredOnceValue) {
-    Function &StoreFn =
-        const_cast<Function &>(*GS.StoredOnceStore->getFunction());
     bool CanHaveNonUndefGlobalInitializer =
-        GetTTI(StoreFn).canHaveNonUndefGlobalInitializerInAddressSpace(
-            GV->getType()->getAddressSpace());
+        GV->getType()->getAddressSpace() == 0;
     // If the initial value for the global was an undef value, and if only
     // one other value was stored into it, we can just change the
     // initializer to be the stored value, then delete all stores to the
@@ -1317,87 +1313,6 @@ static bool hasChangeableCC(Function *F,
   return Res.first->second;
 }
 
-/// Return true if the block containing the call site has a BlockFrequency of
-/// less than -coldcc-rel-freq percent of the entry block.
-static bool isColdCallSite(const IPOOptions &Opts, CallBase &CB,
-                           BlockFrequencyInfo &CallerBFI) {
-  const BranchProbability ColdProb(Opts.coldcc_rel_freq, 100);
-  auto *CallSiteBB = CB.getParent();
-  auto CallSiteFreq = CallerBFI.getBlockFreq(CallSiteBB);
-  auto CallerEntryFreq =
-      CallerBFI.getBlockFreq(&(CB.getCaller()->getEntryBlock()));
-  return CallSiteFreq < CallerEntryFreq * ColdProb;
-}
-
-// This function checks if the input function F is cold at all call sites. It
-// also looks each call site's containing function, returning false if the
-// caller function contains other non cold calls. HasOnlyColdCalls returns
-// whether a function only has call sites in cold blocks.
-static bool
-isValidCandidateForColdCC(const IPOOptions &Opts, Function &F,
-                          function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
-                          function_ref<bool(Function &)> HasOnlyColdCalls) {
-
-  if (F.user_empty())
-    return false;
-
-  for (User *U : F.users()) {
-    CallBase *CB = dyn_cast<CallBase>(U);
-    if (!CB || CB->getCalledOperand() != &F)
-      continue;
-    Function *CallerFunc = CB->getParent()->getParent();
-    BlockFrequencyInfo &CallerBFI = GetBFI(*CallerFunc);
-    if (!isColdCallSite(Opts, *CB, CallerBFI))
-      return false;
-    if (!HasOnlyColdCalls(*CallerFunc))
-      return false;
-  }
-  return true;
-}
-
-static void changeCallSitesToColdCC(Function *F) {
-  for (User *U : F->users())
-    if (auto *Call = dyn_cast<CallBase>(U))
-      if (Call->getCalledOperand() == F)
-        Call->setCallingConv(CallingConv::Cold);
-}
-
-// This function iterates over all the call instructions in the input Function
-// and checks that all call sites are in cold blocks and are allowed to use the
-// coldcc calling convention.
-static bool
-hasOnlyColdCalls(const IPOOptions &Opts, Function &F,
-                 function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
-                 ChangeableCCCacheTy &ChangeableCCCache) {
-  for (BasicBlock &BB : F) {
-    for (Instruction &I : BB) {
-      if (CallInst *CI = dyn_cast<CallInst>(&I)) {
-        // Skip over isline asm instructions since they aren't function calls.
-        if (CI->isInlineAsm())
-          continue;
-        Function *CalledFn = CI->getCalledFunction();
-        if (!CalledFn)
-          return false;
-        // Skip over intrinsics since they won't remain as function calls.
-        // Important to do this check before the linkage check below so we
-        // won't bail out on debug intrinsics, possibly making the generated
-        // code dependent on the presence of debug info.
-        if (CalledFn->getIntrinsicID() != Intrinsic::not_intrinsic)
-          continue;
-        if (!CalledFn->hasLocalLinkage())
-          return false;
-        // Check if it's valid to use coldcc calling convention.
-        if (!hasChangeableCC(CalledFn, ChangeableCCCache))
-          return false;
-        BlockFrequencyInfo &CallerBFI = GetBFI(F);
-        if (!isColdCallSite(Opts, *CI, CallerBFI))
-          return false;
-      }
-    }
-  }
-  return true;
-}
-
 static bool hasMustTailCallers(Function *F) {
   for (User *U : F->users()) {
     CallBase *CB = cast<CallBase>(U);
@@ -1495,26 +1410,13 @@ static bool
 OptimizeFunctions(Module &M,
                   function_ref<TargetLibraryInfo &(Function &)> GetTLI,
                   function_ref<TargetTransformInfo &(Function &)> GetTTI,
-                  function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
                   function_ref<DominatorTree &(Function &)> LookupDomTree,
                   SmallPtrSetImpl<const Comdat *> &NotDiscardableComdats,
                   function_ref<void(Function &F)> ChangedCFGCallback,
                   function_ref<void(Function &F)> DeleteFnCallback) {
-  const IPOOptions &Opts = getIPOOptions(M);
-
   bool Changed = false;
 
   ChangeableCCCacheTy ChangeableCCCache;
-  // Whether each function only has cold calls. This is only needed for
-  // functions the target wants to use coldcc for, so compute it lazily.
-  DenseMap<Function *, bool> AllCallsColdCache;
-  auto HasOnlyColdCalls = [&](Function &Caller) {
-    auto Res = AllCallsColdCache.try_emplace(&Caller, false);
-    if (Res.second)
-      Res.first->second =
-          hasOnlyColdCalls(Opts, Caller, GetBFI, ChangeableCCCache);
-    return Res.first->second;
-  };
 
   // Optimize functions.
   for (Function &F : llvm::make_early_inc_range(M)) {
@@ -1577,20 +1479,6 @@ OptimizeFunctions(Module &M,
         Changed = true;
       }
       continue;
-    }
-
-    if (hasChangeableCC(&F, ChangeableCCCache)) {
-      TargetTransformInfo &TTI = GetTTI(F);
-      // Change the calling convention to coldcc if the target would like to
-      // use coldcc on functions which are cold at all call sites and the
-      // callers contain no other non coldcc calls.
-      if (TTI.useColdCCForColdCall(F) &&
-          isValidCandidateForColdCC(Opts, F, GetBFI, HasOnlyColdCalls)) {
-        ChangeableCCCache.erase(&F);
-        F.setCallingConv(CallingConv::Cold);
-        changeCallSitesToColdCC(&F);
-        Changed = true;
-      }
     }
 
     if (hasChangeableCC(&F, ChangeableCCCache)) {
@@ -2285,7 +2173,6 @@ static bool
 optimizeGlobalsInModule(Module &M, const DataLayout &DL,
                         function_ref<TargetLibraryInfo &(Function &)> GetTLI,
                         function_ref<TargetTransformInfo &(Function &)> GetTTI,
-                        function_ref<BlockFrequencyInfo &(Function &)> GetBFI,
                         function_ref<DominatorTree &(Function &)> LookupDomTree,
                         function_ref<void(Function &F)> ChangedCFGCallback,
                         function_ref<void(Function &F)> DeleteFnCallback) {
@@ -2312,7 +2199,7 @@ optimizeGlobalsInModule(Module &M, const DataLayout &DL,
           NotDiscardableComdats.insert(C);
 
     // Delete functions that are trivially dead, ccc -> fastcc
-    LocalChange |= OptimizeFunctions(M, GetTLI, GetTTI, GetBFI, LookupDomTree,
+    LocalChange |= OptimizeFunctions(M, GetTLI, GetTTI, LookupDomTree,
                                      NotDiscardableComdats, ChangedCFGCallback,
                                      DeleteFnCallback);
 
@@ -2376,15 +2263,12 @@ PreservedAnalyses GlobalOptPass::run(Module &M, ModuleAnalysisManager &AM) {
       return FAM.getResult<TargetIRAnalysis>(F);
     };
 
-    auto GetBFI = [&FAM](Function &F) -> BlockFrequencyInfo & {
-      return FAM.getResult<BlockFrequencyAnalysis>(F);
-    };
     auto ChangedCFGCallback = [&FAM](Function &F) {
       FAM.invalidate(F, PreservedAnalyses::none());
     };
     auto DeleteFnCallback = [&FAM](Function &F) { FAM.clear(F, F.getName()); };
 
-    if (!optimizeGlobalsInModule(M, DL, GetTLI, GetTTI, GetBFI, LookupDomTree,
+    if (!optimizeGlobalsInModule(M, DL, GetTLI, GetTTI, LookupDomTree,
                                  ChangedCFGCallback, DeleteFnCallback))
       return PreservedAnalyses::all();
 

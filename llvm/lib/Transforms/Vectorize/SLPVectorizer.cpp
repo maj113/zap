@@ -703,11 +703,6 @@ public:
     return std::max(2U, getMinVecRegSize() / Sz);
   }
 
-  unsigned getMaximumVF(unsigned ElemWidth, unsigned Opcode) const {
-    unsigned MaxVF = TTI->getMaximumVF(ElemWidth, Opcode);
-    return MaxVF ? MaxVF : UINT_MAX;
-  }
-
   /// Check if homogeneous aggregate is isomorphic to some VectorType.
   /// Accepts homogeneous multidimensional aggregate of scalars/vectors like
   /// {[4 x i16], [4 x i16]}, { <2 x float>, <2 x float> },
@@ -9024,11 +9019,6 @@ BoUpSLP::TreeEntry::EntryState BoUpSLP::getScalarsVectorizationState(
   case Instruction::Or:
   case Instruction::Xor:
   case Instruction::Freeze:
-    if (S.getMainOp()->getType()->isFloatingPointTy() &&
-        TTI->isFPVectorizationPotentiallyUnsafe() &&
-        any_of(make_isa_range<BinaryOperator>(VL),
-               [](BinaryOperator *BO) { return !BO->isFast(); }))
-      return TreeEntry::NeedToGather;
     return TreeEntry::Vectorize;
   case Instruction::GetElementPtr: {
     auto IsMatchingLane = [&S](Value *V) { return !S.isCopyableElement(V); };
@@ -9127,11 +9117,6 @@ BoUpSLP::TreeEntry::EntryState BoUpSLP::getScalarsVectorizationState(
     return TreeEntry::NeedToGather;
   }
   case Instruction::Call: {
-    if (S.getMainOp()->getType()->isFloatingPointTy() &&
-        TTI->isFPVectorizationPotentiallyUnsafe() &&
-        any_of(make_isa_range<FPMathOperator>(VL),
-               [](FPMathOperator *FPOp) { return !FPOp->isFast(); }))
-      return TreeEntry::NeedToGather;
     // Check if the calls are all to the same vectorizable intrinsic or
     // library function.
     CallInst *CI = cast<CallInst>(VL0);
@@ -15900,13 +15885,11 @@ BoUpSLP::getVectorSpillReloadCost(const TreeEntry *E, Type *ScalarTy,
     if (NumAvailRegs == 0 || UsedRegs <= NumAvailRegs)
       continue;
     const unsigned SpillCount = UsedRegs - NumAvailRegs;
-    InstructionCost SingleRegSpillReload =
-        TTI->getRegisterClassReloadCost(RegClass, CostKind);
+    InstructionCost SingleRegSpillReload = TTI::TCC_Basic;
     // No need to spill cost only for the root entry (Idx == 0), for reduction
     // and non-returning instructions, like void calls.
     if (E->Idx > 0 || !UserIgnoreList || !E->Scalars[0]->getType()->isVoidTy())
-      SingleRegSpillReload +=
-          TTI->getRegisterClassSpillCost(RegClass, CostKind);
+      SingleRegSpillReload += TTI::TCC_Basic;
     SpillsReloads += SingleRegSpillReload * SpillCount;
   }
   return SpillsReloads;
@@ -19195,8 +19178,7 @@ BoUpSLP::calculateTreeCostAndTrimNonProfitable(ArrayRef<Value *> VectorizedVals,
   // the veto conditions.
   const bool ApplyInstCountVeto =
       (!SplatGatheredScalarsRoots.empty() || !GatheredLoadsNodes.empty()) &&
-      CostKind != TTI::TCK_CodeSize &&
-      TTI->preferSLPInstCountCheck() && getRootNode().getVectorFactor() == 2;
+      CostKind != TTI::TCK_CodeSize && getRootNode().getVectorFactor() == 2;
   const Loop *InstCountLoop = nullptr;
   if (ApplyInstCountVeto && Opts.slp_cost_loop_trip_count != 0 &&
       getRootNode().hasState())
@@ -19447,8 +19429,7 @@ InstructionCost BoUpSLP::getTreeCost(InstructionCost TreeCost,
   // shuffles, inserts, and extracts.
   // FIXME: remove this as soon as correct fractional model is landed for all
   // targets.
-  if (CostKind != TTI::TCK_CodeSize &&
-      TTI->preferSLPInstCountCheck() && getRootNode().getVectorFactor() == 2) {
+  if (CostKind != TTI::TCK_CodeSize && getRootNode().getVectorFactor() == 2) {
     // Loop containing the tree root; null for flat code or disabled
     // loop-aware modeling. Shared by both calls below.
     const Loop *TreeLoop = nullptr;
@@ -29320,7 +29301,7 @@ bool StoreChainContext::initializeContext(
   unsigned EltSize = R.getVectorElementSize(Operands[0]);
   unsigned MaxElts = llvm::bit_floor(MaxVecRegSize / EltSize);
 
-  MaxVF = std::min(R.getMaximumVF(EltSize, Instruction::Store), MaxElts);
+  MaxVF = MaxElts;
   auto *Store = cast<StoreInst>(Operands[0]);
   StoreTy = Store->getValueOperand()->getType();
   Type *ValueTy = StoreTy;
@@ -30042,7 +30023,6 @@ bool SLPVectorizerPass::tryToVectorizeList(ArrayRef<Value *> VL, BoUpSLP &R,
                              : getFloorFullVectorNumberOfElements(
                                    *TTI, ScalarTy, VL.size()),
                          MinVF);
-  MaxVF = std::min(R.getMaximumVF(Sz, S.getOpcode()), MaxVF);
   // Standalone seeds only need one register worth of lanes.
   if (StandaloneSeeds && Sz != 0)
     MaxVF = std::min(MaxVF, std::max(MinVF, R.getMaxVecRegSize() / Sz));
@@ -31342,9 +31322,7 @@ public:
       unsigned Regs = TTI.getRegUsageForType(VectorTy);
       unsigned RC = TTI.getRegisterClassForType(/*Vector=*/true, VectorTy);
       unsigned NumRegs = TTI.getNumberOfRegisters(RC);
-      InstructionCost SpillReload =
-          TTI.getRegisterClassSpillCost(RC, CostKind) +
-          TTI.getRegisterClassReloadCost(RC, CostKind);
+      InstructionCost SpillReload = 2 * TTI::TCC_Basic;
       InstructionCost Spilled = 0;
       if (NumRegs != 0 && NumLiveVectors * Regs > NumRegs)
         Spilled = SpillReload * (NumLiveVectors * Regs - NumRegs);
@@ -31359,11 +31337,9 @@ public:
             std::max(TTI.getCostOfKeepingLiveOverCall(VectorTy),
                      SpillReload * Regs) -
             std::min(Spilled, SpillReload * Regs);
-        unsigned SRC = TTI.getRegisterClassForType(/*Vector=*/false, ScalarTy);
         InstructionCost ScalarLive =
             std::max(TTI.getCostOfKeepingLiveOverCall(ScalarTy),
-                     TTI.getRegisterClassSpillCost(SRC, CostKind) +
-                         TTI.getRegisterClassReloadCost(SRC, CostKind));
+                     InstructionCost(2 * TTI::TCC_Basic));
         Cost += (VecLive - ScalarLive) * NumCalls;
       }
       return Cost;
