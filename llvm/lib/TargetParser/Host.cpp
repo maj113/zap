@@ -21,6 +21,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/TargetParser/X86TargetParser.h"
@@ -62,9 +63,10 @@ using namespace llvm;
 
 [[maybe_unused]] static std::unique_ptr<llvm::MemoryBuffer>
 getProcCpuinfoContent() {
-  const char *CPUInfoFile = "/proc/cpuinfo";
-  if (const char *CpuinfoIntercept = std::getenv("LLVM_CPUINFO"))
-    CPUInfoFile = CpuinfoIntercept;
+  std::string CPUInfoFile = "/proc/cpuinfo";
+  if (std::optional<std::string> CpuinfoIntercept =
+          sys::Process::GetEnv("LLVM_CPUINFO"))
+    CPUInfoFile = *CpuinfoIntercept;
   llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> Text =
       llvm::MemoryBuffer::getFileAsStream(CPUInfoFile);
 

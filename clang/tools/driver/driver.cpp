@@ -114,13 +114,13 @@ static void insertTargetAndModeArgs(const ParsedClangName &NameParts,
 template <class T>
 static T checkEnvVar(const char *EnvOptSet, const char *EnvOptFile,
                      std::string &OptFile) {
-  const char *Str = ::getenv(EnvOptSet);
+  std::optional<std::string> Str = llvm::sys::Process::GetEnv(EnvOptSet);
   if (!Str)
     return T{};
 
-  T OptVal = Str;
-  if (const char *Var = ::getenv(EnvOptFile))
-    OptFile = Var;
+  T OptVal = Str->c_str();
+  if (std::optional<std::string> Var = llvm::sys::Process::GetEnv(EnvOptFile))
+    OptFile = std::move(*Var);
   return OptVal;
 }
 
@@ -145,16 +145,17 @@ static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
         return false;
       }
 
-      const char *FilteringStr = ::getenv("CC_PRINT_HEADERS_FILTERING");
+      std::optional<std::string> FilteringStr =
+          llvm::sys::Process::GetEnv("CC_PRINT_HEADERS_FILTERING");
       if (!FilteringStr) {
         TheDriver.Diag(clang::diag::err_drv_print_header_env_var_invalid_format)
             << EnvVar;
         return false;
       }
       HeaderIncludeFilteringKind Filtering;
-      if (!stringToHeaderIncludeFiltering(FilteringStr, Filtering)) {
+      if (!stringToHeaderIncludeFiltering(FilteringStr->c_str(), Filtering)) {
         TheDriver.Diag(clang::diag::err_drv_print_header_env_var)
-            << 1 << FilteringStr;
+            << 1 << *FilteringStr;
         return false;
       }
 
@@ -163,7 +164,7 @@ static bool SetBackdoorDriverOutputsFromEnvVars(Driver &TheDriver) {
           (TheDriver.CCPrintHeadersFormat == HIFMT_JSON &&
            Filtering == HIFIL_None)) {
         TheDriver.Diag(clang::diag::err_drv_print_header_env_var_combination)
-            << EnvVar << FilteringStr;
+            << EnvVar << *FilteringStr;
         return false;
       }
       TheDriver.CCPrintHeadersFiltering = Filtering;
@@ -261,9 +262,10 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
   llvm::StringSet<> SavedStrings;
   // Handle CCC_OVERRIDE_OPTIONS, used for editing a command line behind the
   // scenes.
-  if (const char *OverrideStr = ::getenv("CCC_OVERRIDE_OPTIONS")) {
+  if (std::optional<std::string> OverrideStr =
+          llvm::sys::Process::GetEnv("CCC_OVERRIDE_OPTIONS")) {
     // FIXME: Driver shouldn't take extra initial argument.
-    driver::applyOverrideOptions(Args, OverrideStr, SavedStrings,
+    driver::applyOverrideOptions(Args, OverrideStr->c_str(), SavedStrings,
                                  "CCC_OVERRIDE_OPTIONS", &llvm::errs());
   }
 
@@ -349,7 +351,9 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
     }
     ReproLevel = *Level;
   }
-  if (!!::getenv("FORCE_CLANG_DIAGNOSTICS_CRASH"))
+  bool ForceCrash =
+      llvm::sys::Process::GetEnv("FORCE_CLANG_DIAGNOSTICS_CRASH").has_value();
+  if (ForceCrash)
     ReproLevel = Driver::ReproLevel::Always;
 
   int Res = 1;
@@ -394,7 +398,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
 
   // Print the bug report message that would be printed if we did actually
   // crash, but only if we're crashing due to FORCE_CLANG_DIAGNOSTICS_CRASH.
-  if (::getenv("FORCE_CLANG_DIAGNOSTICS_CRASH"))
+  if (ForceCrash)
     llvm::dbgs() << llvm::getBugReportMsg();
   if (FailingCommand != nullptr &&
     TheDriver.maybeGenerateCompilationDiagnostics(CommandStatus, ReproLevel,

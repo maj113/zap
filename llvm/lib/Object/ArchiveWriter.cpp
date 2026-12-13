@@ -31,6 +31,7 @@
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/SmallVectorMemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -975,9 +976,9 @@ Error writeArchiveToStream(raw_ostream &Out,
     // cutoff happens before 32-bits and instead happens at some much smaller
     // value.
     uint64_t Sym64Threshold = 1ULL << 32;
-    const char *Sym64Env = std::getenv("SYM64_THRESHOLD");
-    if (Sym64Env)
-      StringRef(Sym64Env).getAsInteger(10, Sym64Threshold);
+    if (std::optional<std::string> Sym64Env =
+            sys::Process::GetEnv("SYM64_THRESHOLD"))
+      StringRef(*Sym64Env).getAsInteger(10, Sym64Threshold);
 
     // If LastMemberHeaderOffset isn't going to fit in a 32-bit varible we need
     // to switch to 64-bit. Note that the file can be larger than 4GB as long as

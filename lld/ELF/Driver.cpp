@@ -58,6 +58,7 @@
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/Parallel.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/TargetSelect.h"
@@ -344,10 +345,11 @@ static void checkOptions(Ctx &ctx) {
     ErrAlways(ctx) << "-z force-ibt may not be used with -z retpolineplt";
 }
 
-static const char *getReproduceOption(opt::InputArgList &args) {
+static std::optional<std::string>
+getReproduceOption(opt::InputArgList &args) {
   if (auto *arg = args.getLastArg(OPT_reproduce))
-    return arg->getValue();
-  return getenv("LLD_REPRODUCE");
+    return std::string(arg->getValue());
+  return sys::Process::GetEnv("LLD_REPRODUCE");
 }
 
 static bool hasZOption(opt::InputArgList &args, StringRef key) {
@@ -527,11 +529,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (args.hasArg(OPT_v) || args.hasArg(OPT_version))
     Msg(ctx) << getLLDVersion() << " (compatible with GNU linkers)";
 
-  if (const char *path = getReproduceOption(args); !ctx.inDynDbgLink && path) {
+  if (std::optional<std::string> path = getReproduceOption(args);
+      !ctx.inDynDbgLink && path) {
     // Note that --reproduce is a debug option so you can ignore it
     // if you are trying to understand the whole picture of the code.
     Expected<std::unique_ptr<TarWriter>> errOrWriter =
-        TarWriter::create(path, path::stem(path));
+        TarWriter::create(*path, path::stem(*path));
     if (errOrWriter) {
       ctx.tar = std::move(*errOrWriter);
       ctx.tar->append("response.txt", createResponseFile(args));
