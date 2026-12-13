@@ -186,26 +186,6 @@ void tools::addPathIfExists(const Driver &D, const Twine &Path,
     Paths.push_back(Path.str());
 }
 
-void tools::handleTargetFeaturesGroup(const Driver &D,
-                                      const llvm::Triple &Triple,
-                                      const ArgList &Args,
-                                      std::vector<StringRef> &Features,
-                                      OptSpecifier Group) {
-  std::set<StringRef> Warned;
-  for (const Arg *A : Args.filtered(Group)) {
-    StringRef Name = A->getOption().getName();
-    A->claim();
-
-    // Skip over "-m".
-    assert(Name.starts_with("m") && "Invalid feature name.");
-    Name = Name.substr(1);
-
-    bool IsNegative = Name.consume_front("no-");
-
-    Features.push_back(Args.MakeArgString((IsNegative ? "-" : "+") + Name));
-  }
-}
-
 SmallVector<StringRef>
 tools::unifyTargetFeatures(ArrayRef<StringRef> Features) {
   // Only add a feature if it hasn't been seen before starting from the end.
@@ -363,18 +343,6 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
     return "elf_x86_64";
   default:
     return nullptr;
-  }
-}
-
-void tools::AddTargetFeature(const ArgList &Args,
-                             std::vector<StringRef> &Features,
-                             OptSpecifier OnOpt, OptSpecifier OffOpt,
-                             StringRef FeatureName) {
-  if (Arg *A = Args.getLastArg(OnOpt, OffOpt)) {
-    if (A->getOption().matches(OnOpt))
-      Features.push_back(Args.MakeArgString("+" + FeatureName));
-    else
-      Features.push_back(Args.MakeArgString("-" + FeatureName));
   }
 }
 
@@ -1184,17 +1152,6 @@ void tools::addDebugInfoForProfilingArgs(const Driver &D, const ToolChain &TC,
     CmdArgs.push_back("-fdebug-info-for-profiling");
 }
 
-void tools::AddAssemblerKPIC(const ToolChain &ToolChain, const ArgList &Args,
-                             ArgStringList &CmdArgs) {
-  llvm::Reloc::Model RelocationModel;
-  unsigned PICLevel;
-  bool IsPIE;
-  std::tie(RelocationModel, PICLevel, IsPIE) = ParsePICArgs(ToolChain, Args);
-
-  if (RelocationModel != llvm::Reloc::Static)
-    CmdArgs.push_back("-KPIC");
-}
-
 enum class LibGccType { UnspecifiedLibGcc, StaticLibGcc, SharedLibGcc };
 
 static LibGccType getLibGccType(const ToolChain &TC, const Driver &D,
@@ -1657,14 +1614,6 @@ void tools::handleVectorizeSLPArgs(const ArgList &Args,
     CmdArgs.push_back("-vectorize-slp");
 }
 
-void tools::handleInterchangeLoopsArgs(const ArgList &Args,
-                                       ArgStringList &CmdArgs) {
-  // Forward the user's explicit choice; the frontend applies the -O3
-  // default when neither flag is present.
-  Args.AddLastArg(CmdArgs, options::OPT_floop_interchange,
-                  options::OPT_fno_loop_interchange);
-}
-
 std::string tools::complexRangeKindToStr(LangOptions::ComplexRangeKind Range) {
   switch (Range) {
   case LangOptions::ComplexRangeKind::CX_Full:
@@ -1742,27 +1691,3 @@ void tools::setComplexRange(const Driver &D, StringRef NewOpt,
   Range = NewRange;
 }
 
-void tools::constructLLVMLinkCommand(Compilation &C, const Tool &T,
-                                     const JobAction &JA,
-                                     const InputInfoList &JobInputs,
-                                     const ArgStringList &LinkerInputs,
-                                     const InputInfo &Output,
-                                     const llvm::opt::ArgList &Args,
-                                     const char *OutputFilename) {
-  // Construct llvm-link command.
-  // The output from llvm-link is a bitcode file.
-
-  assert(!LinkerInputs.empty() && !JobInputs.empty() &&
-         "Must have at least one input.");
-
-  ArgStringList LlvmLinkArgs(
-      {"-o", OutputFilename ? OutputFilename : Output.getFilename()});
-
-  LlvmLinkArgs.append(LinkerInputs);
-
-  const ToolChain &TC = T.getToolChain();
-  const char *LlvmLink = Args.MakeArgString(TC.GetProgramPath("llvm-link"));
-  C.addCommand(std::make_unique<Command>(JA, T, ResponseFileSupport::None(),
-                                         LlvmLink, LlvmLinkArgs, JobInputs,
-                                         Output));
-}

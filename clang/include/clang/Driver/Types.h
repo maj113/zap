@@ -81,11 +81,6 @@ namespace types {
   bool isLLVMIR(ID Id);
 
 
-  /// isSrcFile - Is this a source file, i.e. something that still has to be
-  /// preprocessed. The logic behind this is the same that decides if the first
-  /// compilation phase is a preprocessing one.
-  bool isSrcFile(ID Id);
-
   /// lookupTypeForExtension - Lookup the type to use for the file
   /// extension \p Ext.
   ID lookupTypeForExtension(llvm::StringRef Ext);

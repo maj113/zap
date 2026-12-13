@@ -22,10 +22,6 @@ struct DetectedMultilibs {
 
   /// The multilibs appropriate for the given flags.
   llvm::SmallVector<Multilib> SelectedMultilibs;
-
-  /// On Biarch systems, this corresponds to the default multilib when
-  /// targeting the non-default multilib. Otherwise, it is empty.
-  std::optional<Multilib> BiarchSibling;
 };
 
 namespace tools {
@@ -222,10 +218,6 @@ public:
 
     GCCInstallCandidate SelectedInstallation;
 
-    /// On Biarch systems, this corresponds to the default multilib when
-    /// targeting the non-default multilib. Otherwise, it is empty.
-    std::optional<Multilib> BiarchSibling;
-
     // We retain the list of install paths that were considered and rejected in
     // order to print out detailed information in verbose mode.
     std::set<std::string> CandidateGCCInstallPaths;
@@ -284,10 +276,6 @@ public:
 
     /// Get the whole MultilibSet
     const MultilibSet &getMultilibs() const { return Multilibs; }
-
-    /// Get the biarch sibling multilib (if it exists).
-    /// \return true iff such a sibling exists
-    bool getBiarchSibling(Multilib &M) const;
 
     /// Get the detected GCC version string.
     const GCCVersion &getVersion() const {

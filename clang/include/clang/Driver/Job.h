@@ -144,9 +144,6 @@ class Command {
   /// See Command::setEnvironment
   std::vector<const char *> Environment;
 
-  /// Optional redirection for stdin, stdout, stderr.
-  std::vector<std::optional<std::string>> RedirectFiles;
-
   /// Information on executable run provided by OS.
   mutable std::optional<llvm::sys::ProcessStatistics> ProcStat;
 
@@ -213,9 +210,6 @@ public:
   /// \remark If the environment remains unset, then the environment
   ///         from the parent process will be used.
   virtual void setEnvironment(llvm::ArrayRef<const char *> NewEnvironment);
-
-  void
-  setRedirectFiles(const std::vector<std::optional<std::string>> &Redirects);
 
   void replaceArguments(llvm::opt::ArgStringList List) {
     Arguments = std::move(List);

@@ -40,10 +40,6 @@ Multilib::Multilib(StringRef GCCSuffix, StringRef OSSuffix,
          (StringRef(IncludeSuffix).front() == '/' && IncludeSuffix.size() > 1));
 }
 
-LLVM_DUMP_METHOD void Multilib::dump() const {
-  print(llvm::errs());
-}
-
 void Multilib::print(raw_ostream &OS) const {
   if (GCCSuffix.empty())
     OS << ".";
@@ -504,20 +500,6 @@ MultilibSet::parseYaml(llvm::MemoryBufferRef Input,
 
   return MultilibSet(std::move(Multilibs), std::move(MS.FlagMatchers),
                      std::move(MS.CustomFlagDeclarations));
-}
-
-LLVM_DUMP_METHOD void MultilibSet::dump() const {
-  print(llvm::errs());
-}
-
-void MultilibSet::print(raw_ostream &OS) const {
-  for (const auto &M : *this)
-    OS << M << "\n";
-}
-
-raw_ostream &clang::driver::operator<<(raw_ostream &OS, const MultilibSet &MS) {
-  MS.print(OS);
-  return OS;
 }
 
 namespace clang::driver::custom_flag {

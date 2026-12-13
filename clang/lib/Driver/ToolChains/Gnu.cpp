@@ -711,16 +711,7 @@ static bool findBiarchMultilibs(const Driver &D,
   addMultilibFlag(TargetTriple.isArch32Bit(), "-m32", Flags);
   addMultilibFlag(TargetTriple.isArch64Bit() && IsX32, "-mx32", Flags);
 
-  if (!Result.Multilibs.select(D, Flags, Result.SelectedMultilibs))
-    return false;
-
-  if (Result.SelectedMultilibs.back() == Alt64 ||
-      Result.SelectedMultilibs.back() == Alt32 ||
-      Result.SelectedMultilibs.back() == Altx32 ||
-      Result.SelectedMultilibs.back() == Alt32sparc)
-    Result.BiarchSibling = Default;
-
-  return true;
+  return Result.Multilibs.select(D, Flags, Result.SelectedMultilibs);
 }
 
 /// Generic_GCC - A tool chain using the 'gcc' command to perform
@@ -1025,14 +1016,6 @@ void Generic_GCC::GCCInstallationDetector::print(raw_ostream &OS) const {
        << "\n";
 }
 
-bool Generic_GCC::GCCInstallationDetector::getBiarchSibling(Multilib &M) const {
-  if (BiarchSibling) {
-    M = *BiarchSibling;
-    return true;
-  }
-  return false;
-}
-
 void Generic_GCC::GCCInstallationDetector::AddDefaultGCCPrefixes(
     const llvm::Triple &TargetTriple, SmallVectorImpl<std::string> &Prefixes,
     StringRef SysRoot) {
@@ -1190,7 +1173,6 @@ bool Generic_GCC::GCCInstallationDetector::ScanGCCForMultilibs(
   SelectedInstallation.SelectedMultilib =
       Detected.SelectedMultilibs.empty() ? Multilib()
                                          : Detected.SelectedMultilibs.back();
-  BiarchSibling = Detected.BiarchSibling;
 
   return true;
 }

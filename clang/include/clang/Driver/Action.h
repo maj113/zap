@@ -173,9 +173,6 @@ public:
 class PrecompileJobAction : public JobAction {
   void anchor() override;
 
-protected:
-  PrecompileJobAction(ActionClass Kind, Action *Input, types::ID OutputType);
-
 public:
   PrecompileJobAction(Action *Input, types::ID OutputType);
 
