@@ -18,7 +18,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaObjC.h"
 using namespace clang;
 
 bool Parser::MayBeDesignationStart() {
@@ -99,19 +98,6 @@ bool Parser::MayBeDesignationStart() {
   return Tok.is(tok::equal);
 }
 
-static void CheckArrayDesignatorSyntax(Parser &P, SourceLocation Loc,
-                                       Designation &Desig) {
-  // If we have exactly one array designator, this used the GNU
-  // 'designation: array-designator' extension, otherwise there should be no
-  // designators at all!
-  if (Desig.getNumDesignators() == 1 &&
-      (Desig.getDesignator(0).isArrayDesignator() ||
-       Desig.getDesignator(0).isArrayRangeDesignator()))
-    P.Diag(Loc, diag::ext_gnu_missing_equal_designator);
-  else if (Desig.getNumDesignators() > 0)
-    P.Diag(Loc, diag::err_expected_equal_designator);
-}
-
 ExprResult Parser::ParseInitializerWithPotentialDesignator() {
   // If this is the old-style GNU extension:
   //   designation ::= identifier ':'
@@ -162,146 +148,25 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator() {
       continue;
     }
 
-    // We must have either an array designator now or an objc message send.
+    // We must have an array designator now.
     assert(Tok.is(tok::l_square) && "Unexpected token!");
 
     // Handle the two forms of array designator:
     //   array-designator: '[' constant-expression ']'
     //   array-designator: '[' constant-expression '...' constant-expression ']'
-    //
-    // Also, we have to handle the case where the expression after the
-    // designator an an objc message send: '[' objc-message-expr ']'.
-    // Interesting cases are:
-    //   [foo bar]         -> objc message send
-    //   [foo]             -> array designator
-    //   [foo ... bar]     -> array designator
-    //   [4][foo bar]      -> obsolete GNU designation with objc message send.
-    //
-    // We do not need to check for an expression starting with [[ here. If it
-    // contains an Objective-C message send, then it is not an ill-formed
-    // attribute. If it is a lambda-expression within an array-designator, then
-    // it will be rejected because a constant-expression cannot begin with a
-    // lambda-expression.
-    InMessageExpressionRAIIObject InMessage(*this, true);
-
     BalancedDelimiterTracker T(*this, tok::l_square);
     T.consumeOpen();
     SourceLocation StartLoc = T.getOpenLocation();
 
-    ExprResult Idx;
-
-    // If Objective-C is enabled and this is a typename (class message
-    // send) or send to 'super', parse this as a message send
-    // expression.  We handle C++ and C separately, since C++ requires
-    // much more complicated parsing.
-    if  (getLangOpts().ObjC && getLangOpts().CPlusPlus) {
-      // Send to 'super'.
-      if (Tok.is(tok::identifier) && Tok.getIdentifierInfo() == Ident_super &&
-          NextToken().isNot(tok::period) &&
-          getCurScope()->isInObjcMethodScope()) {
-        CheckArrayDesignatorSyntax(*this, StartLoc, Desig);
-        return ParseAssignmentExprWithObjCMessageExprStart(
-            StartLoc, ConsumeToken(), nullptr, nullptr);
-      }
-
-      // Parse the receiver, which is either a type or an expression.
-      bool IsExpr;
-      void *TypeOrExpr;
-      if (ParseObjCXXMessageReceiver(IsExpr, TypeOrExpr)) {
-        SkipUntil(tok::r_square, StopAtSemi);
-        return ExprError();
-      }
-
-      // If the receiver was a type, we have a class message; parse
-      // the rest of it.
-      if (!IsExpr) {
-        CheckArrayDesignatorSyntax(*this, StartLoc, Desig);
-        return ParseAssignmentExprWithObjCMessageExprStart(StartLoc,
-                                                           SourceLocation(),
-                                   ParsedType::getFromOpaquePtr(TypeOrExpr),
-                                                           nullptr);
-      }
-
-      // If the receiver was an expression, we still don't know
-      // whether we have a message send or an array designator; just
-      // adopt the expression for further analysis below.
-      // FIXME: potentially-potentially evaluated expression above?
-      Idx = ExprResult(static_cast<Expr*>(TypeOrExpr));
-    } else if (getLangOpts().ObjC && Tok.is(tok::identifier)) {
-      IdentifierInfo *II = Tok.getIdentifierInfo();
-      SourceLocation IILoc = Tok.getLocation();
-      ParsedType ReceiverType;
-      // Three cases. This is a message send to a type: [type foo]
-      // This is a message send to super:  [super foo]
-      // This is a message sent to an expr:  [super.bar foo]
-      switch (Actions.ObjC().getObjCMessageKind(
-          getCurScope(), II, IILoc, II == Ident_super,
-          NextToken().is(tok::period), ReceiverType)) {
-      case SemaObjC::ObjCSuperMessage:
-        CheckArrayDesignatorSyntax(*this, StartLoc, Desig);
-        return ParseAssignmentExprWithObjCMessageExprStart(
-            StartLoc, ConsumeToken(), nullptr, nullptr);
-
-      case SemaObjC::ObjCClassMessage:
-        CheckArrayDesignatorSyntax(*this, StartLoc, Desig);
-        ConsumeToken(); // the identifier
-        if (!ReceiverType) {
-          SkipUntil(tok::r_square, StopAtSemi);
-          return ExprError();
-        }
-
-        // Parse type arguments and protocol qualifiers.
-        if (Tok.is(tok::less)) {
-          SourceLocation NewEndLoc;
-          TypeResult NewReceiverType
-            = parseObjCTypeArgsAndProtocolQualifiers(IILoc, ReceiverType,
-                                                     /*consumeLastToken=*/true,
-                                                     NewEndLoc);
-          if (!NewReceiverType.isUsable()) {
-            SkipUntil(tok::r_square, StopAtSemi);
-            return ExprError();
-          }
-
-          ReceiverType = NewReceiverType.get();
-        }
-
-        return ParseAssignmentExprWithObjCMessageExprStart(StartLoc,
-                                                           SourceLocation(),
-                                                           ReceiverType,
-                                                           nullptr);
-
-      case SemaObjC::ObjCInstanceMessage:
-        // Fall through; we'll just parse the expression and
-        // (possibly) treat this like an Objective-C message send
-        // later.
-        break;
-      }
-    }
-
-    // Parse the index expression, if we haven't already gotten one
-    // above (which can only happen in Objective-C++).
     // Note that we parse this as an assignment expression, not a constant
-    // expression (allowing *=, =, etc) to handle the objc case.  Sema needs
-    // to validate that the expression is a constant.
+    // expression (allowing *=, =, etc).  Sema needs to validate that the
+    // expression is a constant.
     // FIXME: We also need to tell Sema that we're in a
     // potentially-potentially evaluated context.
-    if (!Idx.get()) {
-      Idx = ParseAssignmentExpression();
-      if (Idx.isInvalid()) {
-        SkipUntil(tok::r_square, StopAtSemi);
-        return Idx;
-      }
-    }
-
-    // Given an expression, we could either have a designator (if the next
-    // tokens are '...' or ']' or an objc message send.  If this is an objc
-    // message send, handle it now.  An objc-message send is the start of
-    // an assignment-expression production.
-    if (getLangOpts().ObjC && Tok.isNot(tok::ellipsis) &&
-        Tok.isNot(tok::r_square)) {
-      CheckArrayDesignatorSyntax(*this, Tok.getLocation(), Desig);
-      return ParseAssignmentExprWithObjCMessageExprStart(
-          StartLoc, SourceLocation(), nullptr, Idx.get());
+    ExprResult Idx = ParseAssignmentExpression();
+    if (Idx.isInvalid()) {
+      SkipUntil(tok::r_square, StopAtSemi);
+      return Idx;
     }
 
     // If this is a normal array designator, remember it.
@@ -394,8 +259,6 @@ ExprResult Parser::createEmbedExpr() {
 }
 
 ExprResult Parser::ParseBraceInitializer() {
-  InMessageExpressionRAIIObject InMessage(*this, false);
-
   BalancedDelimiterTracker T(*this, tok::l_brace);
   T.consumeOpen();
   SourceLocation LBraceLoc = T.getOpenLocation();

@@ -22,7 +22,6 @@
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -63,8 +62,7 @@ StmtResult Parser::ParseStatementOrDeclaration(StmtVector &Stmts,
   // at the start of the statement. Thus, we're not using MaybeParseAttributes
   // here because we don't want to allow arbitrary orderings.
   ParsedAttributes CXX11Attrs(AttrFactory);
-  bool HasStdAttr =
-      MaybeParseCXX11Attributes(CXX11Attrs, /*MightBeObjCMessageSend*/ true);
+  bool HasStdAttr = MaybeParseCXX11Attributes(CXX11Attrs);
   ParsedAttributes GNUOrMSAttrs(AttrFactory);
 
   StmtResult Res = ParseStatementOrDeclarationAfterAttributes(
@@ -136,14 +134,7 @@ StmtResult Parser::ParseStatementOrDeclarationAfterAttributes(
   // or they directly 'return;' if not.
 Retry:
   tok::TokenKind Kind  = Tok.getKind();
-  SourceLocation AtLoc;
   switch (Kind) {
-  case tok::at: // May be a @try or @throw statement
-    {
-      AtLoc = ConsumeToken();  // consume @
-      return ParseObjCAtStatement(AtLoc, StmtCtx);
-    }
-
   case tok::identifier:
   ParseIdentifier: {
     Token Next = NextToken();
@@ -182,7 +173,7 @@ Retry:
   }
 
   default: {
-    if (getLangOpts().CPlusPlus && MaybeParseCXX11Attributes(CXX11Attrs, true))
+    if (getLangOpts().CPlusPlus && MaybeParseCXX11Attributes(CXX11Attrs))
       goto Retry;
 
     bool HaveAttrs = !CXX11Attrs.empty() || !GNUAttrs.empty();
@@ -1083,7 +1074,6 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
   // compound statement.
   Sema::FPFeaturesStateRAII SaveFPFeatures(Actions);
 
-  InMessageExpressionRAIIObject InMessage(*this, false);
   BalancedDelimiterTracker T(*this, tok::l_brace);
   if (T.consumeOpen())
     return StmtError();
@@ -1154,7 +1144,7 @@ StmtResult Parser::ParseCompoundStatementBody(bool isStmtExpr) {
         ConsumeToken();
 
       ParsedAttributes attrs(AttrFactory);
-      MaybeParseCXX11Attributes(attrs, /*MightBeObjCMessageSend*/ true);
+      MaybeParseCXX11Attributes(attrs);
 
       // If this is the start of a declaration, parse it as such.
       if (isDeclarationStatement()) {
@@ -1923,8 +1913,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
     return StmtError();
   }
 
-  bool C99orCXXorObjC = getLangOpts().C99 || getLangOpts().CPlusPlus ||
-    getLangOpts().ObjC;
+  bool C99orCXX = getLangOpts().C99 || getLangOpts().CPlusPlus;
 
   // C99 6.8.5p5 - In C99, the for statement is a block.  This is not
   // the case for C90.  Start the loop scope.
@@ -1946,7 +1935,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   // diagnosing a comma operator in e.g. the third part of a for loop when
   // '-Wcomma' is enabled.
   unsigned ScopeFlags = Scope::ControlScope |
-                        (C99orCXXorObjC ? Scope::DeclScope : Scope::NoScope);
+                        (C99orCXX ? Scope::DeclScope : Scope::NoScope);
   if (ESD)
     ScopeFlags |= Scope::TemplateParamScope | Scope::ExpansionStmtScope;
   ParseScope ForScope(this, ScopeFlags);
@@ -1955,10 +1944,8 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
 
   ExprResult Value;
 
-  bool ForEach = false;
   StmtResult FirstPart;
   Sema::ConditionResult SecondPart;
-  ExprResult Collection;
   ForRangeInfo ForRangeInfo;
   FullExprArg ThirdPart(Actions);
   ForRangeInfo.ExpansionStmt = ESD;
@@ -2018,7 +2005,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
         Actions, ForRangeInfo, Actions.CurContext->getParent()};
 
     // Parse declaration, which eats the ';'.
-    if (!C99orCXXorObjC) {   // Use of C99-style for loops in C90 mode?
+    if (!C99orCXX) {   // Use of C99-style for loops in C90 mode?
       Diag(Tok, diag::ext_c99_variable_decl_in_for_loop);
       Diag(Tok, diag::warn_gcc_variable_decl_in_for_loop);
     }
@@ -2036,7 +2023,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
       FirstPart = Actions.ActOnDeclStmt(DG, DeclStart, Tok.getLocation());
     } else {
       // In C++0x, "for (T NS:a" might not be a typo for ::
-      bool MightBeForRangeStmt = getLangOpts().CPlusPlus || getLangOpts().ObjC;
+      bool MightBeForRangeStmt = getLangOpts().CPlusPlus;
       ColonProtectionRAIIObject ColonProtection(*this, MightBeForRangeStmt);
       ParsedAttributes DeclSpecAttrs(AttrFactory);
       DG = ParseSimpleDeclaration(
@@ -2049,12 +2036,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
         FirstPart = StmtResult();
       } else if (Tok.is(tok::semi)) { // for (int x = 4;
         ConsumeToken();
-      } else if ((ForEach = isTokIdentifier_in())) {
-        Actions.ActOnForEachDeclStmt(DG);
-        // ObjC: for (id x in expr)
-        ConsumeToken(); // consume 'in'
-
-        Collection = ParseExpression();
       } else {
         Diag(Tok, diag::err_expected_semi_for);
       }
@@ -2066,30 +2047,19 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
     ProhibitAttributes(attrs);
     Value = ParseExpression();
 
-    ForEach = isTokIdentifier_in();
-
     // Turn the expression into a stmt.
     if (!Value.isInvalid()) {
-      if (ForEach)
-        FirstPart = Actions.ActOnForEachLValueExpr(Value.get());
-      else {
-        // We already know this is not an init-statement within a for loop, so
-        // if we are parsing a C++11 range-based for loop, we should treat this
-        // expression statement as being a discarded value expression because
-        // we will err below. This way we do not warn on an unused expression
-        // that was an error in the first place, like with: for (expr : expr);
-        bool IsRangeBasedFor =
-            getLangOpts().CPlusPlus11 && !ForEach && Tok.is(tok::colon);
-        FirstPart = Actions.ActOnExprStmt(Value, !IsRangeBasedFor);
-      }
+      // We already know this is not an init-statement within a for loop, so
+      // if we are parsing a C++11 range-based for loop, we should treat this
+      // expression statement as being a discarded value expression because
+      // we will err below. This way we do not warn on an unused expression
+      // that was an error in the first place, like with: for (expr : expr);
+      bool IsRangeBasedFor = getLangOpts().CPlusPlus11 && Tok.is(tok::colon);
+      FirstPart = Actions.ActOnExprStmt(Value, !IsRangeBasedFor);
     }
 
     if (Tok.is(tok::semi)) {
       ConsumeToken();
-    } else if (ForEach) {
-      ConsumeToken(); // consume 'in'
-
-      Collection = ParseExpression();
     } else if (getLangOpts().CPlusPlus11 && Tok.is(tok::colon) && FirstPart.get()) {
       // User tried to write the reasonable, but ill-formed, for-range-statement
       //   for (expr : expr) { ... }
@@ -2110,8 +2080,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   }
 
   // Parse the second part of the for specifier.
-  if (!ForEach && !ForRangeInfo.ParsedForRangeDecl() &&
-      !SecondPart.isInvalid()) {
+  if (!ForRangeInfo.ParsedForRangeDecl() && !SecondPart.isInvalid()) {
     // Parse the second part of the for specifier.
     if (Tok.is(tok::semi)) {  // for (...;;
       // no second part.
@@ -2168,7 +2137,7 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   }
 
   // Parse the third part of the for statement.
-  if (!ForEach && !ForRangeInfo.ParsedForRangeDecl()) {
+  if (!ForRangeInfo.ParsedForRangeDecl()) {
     if (Tok.isNot(tok::semi)) {
       if (!SecondPart.isInvalid())
         Diag(Tok, diag::err_expected_semi_for);
@@ -2203,7 +2172,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   // statememt before parsing the body, in order to be able to deduce the type
   // of an auto-typed loop variable.
   StmtResult ForRangeStmt;
-  StmtResult ForEachStmt;
 
   if (ESD) {
     ForRangeStmt = Actions.ActOnCXXExpansionStmtPattern(
@@ -2217,11 +2185,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
         ForRangeInfo.LoopVar.get(), ForRangeInfo.ColonLoc,
         ForRangeInfo.RangeExpr.get(), T.getCloseLocation(), Sema::BFRK_Build,
         ForRangeInfo.LifetimeExtendTemps);
-  } else if (ForEach) {
-    // Similarly, we need to do the semantic analysis for a for-range
-    // statement immediately in order to close over temporaries correctly.
-    ForEachStmt = Actions.ObjC().ActOnObjCForCollectionStmt(
-        ForLoc, FirstPart.get(), Collection.get(), T.getCloseLocation());
   }
 
   // Set this only right before parsing the body to disallow break/continue in
@@ -2242,14 +2205,14 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
   // See comments in ParseIfStatement for why we create a scope for
   // for-init-statement/condition and a new scope for substatement in C++.
   //
-  ParseScope InnerScope(this, Scope::DeclScope, C99orCXXorObjC,
+  ParseScope InnerScope(this, Scope::DeclScope, C99orCXX,
                         Tok.is(tok::l_brace));
 
   // The body of the for loop has the same local mangling number as the
   // for-init-statement.
   // It will only be incremented if the body contains other things that would
   // normally increment the mangling number (like a compound statement).
-  if (C99orCXXorObjC)
+  if (C99orCXX)
     getCurScope()->decrementMSManglingNumber();
 
   MisleadingIndentationChecker MIChecker(*this, MSK_for, ForLoc);
@@ -2268,10 +2231,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc,
 
   if (Body.isInvalid())
     return StmtError();
-
-  if (ForEach)
-    return Actions.ObjC().FinishObjCForCollectionStmt(ForEachStmt.get(),
-                                                      Body.get());
 
   if (ESD) {
     if (!ForRangeInfo.ParsedForRangeDecl()) {

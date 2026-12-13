@@ -303,8 +303,6 @@ def err_expected_member_name_or_semi : Error<
   "expected member name or ';' after declaration specifiers">;
 def err_function_declared_typedef : Error<
   "function definition declared 'typedef'">;
-def err_at_defs_cxx : Error<"@defs is not supported in Objective-C++">;
-def err_at_in_class : Error<"unexpected '@' in member specification">;
 def err_unexpected_semi : Error<"unexpected ';' before %0">;
 def err_postfix_after_unary_requires_parens : Error<
   "expression cannot be followed by a postfix %0 operator; add parentheses">;
@@ -332,7 +330,6 @@ def err_late_attribute_param_in_template : Error<
 def err_ms_attributes_not_enabled : Error<
   "'__declspec' attributes are not enabled; use '-fdeclspec' or "
   "'-fms-extensions' to enable support for __declspec attributes">;
-def err_expected_method_body : Error<"expected method body">;
 def err_declspec_after_virtspec : Error<
   "'%0' qualifier may not appear after the virtual specifier '%1'">;
 def err_invalid_token_after_toplevel_declarator : Error<
@@ -355,8 +352,6 @@ def warn_attr_in_secondary_block : ExtWarn<
   InGroup<DiagGroup<"c-attribute-extension">>;
 def err_extraneous_token_before_semi : Error<"extraneous '%0' before ';'">;
 
-def err_expected_semi_after_method_proto : Error<
-  "expected ';' after method prototype">;
 def err_expected_semi_after_namespace_name : Error<
   "expected ';' after namespace name">;
 def err_unexpected_namespace_attributes_alias : Error<
@@ -388,15 +383,6 @@ def err_expected_semi_after_static_assert : Error<
 def err_expected_semi_for : Error<"expected ';' in 'for' statement specifier">;
 def err_single_decl_assign_in_for_range : Error<
   "range-based 'for' statement uses ':', not '='">;
-def warn_missing_selector_name : Warning<
-  "%0 used as the name of the previous parameter rather than as part "
-  "of the selector">,
-  InGroup<DiagGroup<"missing-selector-name">>;
-def note_missing_selector_name : Note<
-  "introduce a parameter name to make %0 part of the selector">;
-def note_force_empty_selector_name : Note<
-  "or insert whitespace before ':' to use %0 as parameter name "
-  "and have an empty entry in the selector">;
 def err_address_of_label_outside_fn : Error<
   "use of address-of-label extension outside of a function body">;
 def err_asm_operand_wide_string_literal : Error<
@@ -406,18 +392,6 @@ def err_defer_ts_labeled_stmt : Error<
 
 def err_asm_expected_string : Error<
   "expected string literal %select{or parenthesized constant expression |}0in 'asm'">;
-def err_expected_selector_for_method : Error<
-  "expected selector for Objective-C method">;
-def err_expected_property_name : Error<"expected property name">;
-
-def err_unexpected_at : Error<"unexpected '@' in program">;
-def err_atimport : Error<
-"use of '@import' when modules are disabled">;
-
-def warn_atimport_in_framework_header : Warning<
-  "use of '@import' in framework header is discouraged, "
-  "including this header requires -fmodules">,
-  InGroup<FrameworkHdrAtImport>;
 
 def err_invalid_reference_qualifier_application : Error<
   "'%0' qualifier may not be applied to a reference">;
@@ -531,71 +505,8 @@ def ext_decomp_decl_empty : ExtWarn<
 def err_function_parameter_limit_exceeded : Error<
   "too many function parameters; subsequent parameters will be ignored">;
 
-/// Objective-C parser diagnostics
-def err_expected_minus_or_plus : Error<
-  "method type specifier must start with '-' or '+'">;
-def err_objc_missing_end : Error<"missing '@end'">;
-def note_objc_container_start : Note<
-  "%select{class|protocol|category|class extension|implementation"
-  "|category implementation}0 started here">;
-def warn_objc_protocol_qualifier_missing_id : Warning<
-  "protocol has no object type specified; defaults to qualified 'id'">;
-def err_objc_unknown_at : Error<"expected an Objective-C directive after '@'">;
-def err_illegal_super_cast : Error<
-  "cannot cast 'super' (it isn't an expression)">;
-def err_nsnumber_nonliteral_unary : Error<
-  "@%0 must be followed by a number to form an NSNumber object">;
-def warn_cstyle_param : Warning<
-  "use of C-style parameters in Objective-C method declarations"
-  " is deprecated">, InGroup<DeprecatedDeclarations>;
-
 let CategoryName = "ARC Parse Issue" in {
-def err_arc_bridge_retain : Error<
-  "unknown cast annotation __bridge_retain; did you mean __bridge_retained?">;
-// To be default mapped to an error later.
-def warn_arc_bridge_cast_nonarc : Warning<
-  "'%0' casts have no effect when not using ARC">,
-  InGroup<DiagGroup<"arc-bridge-casts-disallowed-in-nonarc">>;
 }
-
-def err_objc_illegal_visibility_spec : Error<
-  "illegal visibility specification">;
-def err_objc_illegal_interface_qual : Error<"illegal interface qualifier">;
-def err_objc_expected_equal_for_getter : Error<
-  "expected '=' for Objective-C getter">;
-def err_objc_expected_equal_for_setter : Error<
-  "expected '=' for Objective-C setter">;
-def err_objc_expected_selector_for_getter_setter : Error<
-  "expected selector for Objective-C %select{setter|getter}0">;
-def err_objc_property_requires_field_name : Error<
-  "property requires fields to be named">;
-def err_objc_property_bitfield : Error<"property name cannot be a bit-field">;
-def err_objc_expected_property_attr : Error<"unknown property attribute %0">;
-def err_objc_unexpected_attr : Error<
-  "prefix attribute must be followed by an interface, protocol, or implementation">;
-def err_objc_postfix_attribute : Error <
-  "postfix attributes are not allowed on Objective-C directives">;
-def err_objc_postfix_attribute_hint : Error <
-  "postfix attributes are not allowed on Objective-C directives, place"
-  " them in front of '%select{@interface|@protocol}0'">;
-def err_objc_directive_only_in_protocol : Error<
-  "directive may only be specified in protocols only">;
-def err_missing_catch_finally : Error<
-  "@try statement without a @catch and @finally clause">;
-def err_objc_concat_string : Error<"unexpected token after Objective-C string">;
-def err_expected_objc_container : Error<
-  "'@end' must appear in an Objective-C context">;
-def err_unexpected_protocol_qualifier : Error<
-  "@implementation declaration cannot be protocol qualified">;
-def err_objc_unexpected_atend : Error<
-  "'@end' appears where closing brace '}' is expected">;
-def err_synthesized_property_name : Error<
-  "expected a property name in @synthesize">;
-def warn_semicolon_before_method_body : Warning<
-  "semicolon before method body is ignored">,
-  InGroup<SemiBeforeMethodBody>, DefaultIgnore;
-def note_extra_comma_message_arg : Note<
-  "comma separating Objective-C messaging arguments">;
 
 def err_expected_field_designator : Error<
   "expected a field designator, such as '.field = 4'">;
@@ -607,9 +518,6 @@ def err_no_matching_param : Error<"parameter named %0 is missing">;
 /// Objective-C++ parser diagnostics
 def err_expected_token_instead_of_objcxx_keyword : Error<
   "expected %0; %1 is a keyword in Objective-C++">;
-def err_expected_member_name_or_semi_objcxx_keyword : Error<
-  "expected member name or ';' after declaration specifiers; "
-  "%0 is a keyword in Objective-C++">;
 
 /// C++ parser diagnostics
 def err_invalid_operator_on_type : Error<
@@ -1363,15 +1271,6 @@ def err_export_empty : Error<"export declaration cannot be empty">;
 }
 
 let CategoryName = "Generics Issue" in {
-
-def err_objc_expected_type_parameter : Error<
-  "expected type parameter name">;
-
-def err_objc_parameterized_implementation : Error<
-  "@implementation cannot have type parameters">;
-
-def err_objc_type_args_after_protocols : Error<
-  "protocol qualifiers must precede type arguments">;
 
 def note_meant_to_use_typename : Note<
   "did you mean to use 'typename'?">;

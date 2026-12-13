@@ -33,8 +33,6 @@ Parser::DeclGroupPtrTy
 Parser::ParseDeclarationStartingWithTemplate(DeclaratorContext Context,
                                              SourceLocation &DeclEnd,
                                              ParsedAttributes &AccessAttrs) {
-  ObjCDeclContextSwitch ObjCDC(*this);
-
   if (Tok.is(tok::kw_template) && NextToken().isNot(tok::less)) {
     return ParseExplicitInstantiation(Context, SourceLocation(), ConsumeToken(),
                                       DeclEnd, AccessAttrs,
@@ -902,8 +900,7 @@ void Parser::DiagnoseMisplacedEllipsisInDeclarator(SourceLocation EllipsisLoc,
 
 bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
                                             SourceLocation &RAngleLoc,
-                                            bool ConsumeLastToken,
-                                            bool ObjCGenericList) {
+                                            bool ConsumeLastToken) {
   // What will be left once we've consumed the '>'.
   tok::TokenKind RemainingToken;
   const char *ReplacementStr = "> >";
@@ -968,32 +965,29 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
                     tok::equalequal)) &&
       areTokensAdjacent(Tok, Next);
 
-  // Diagnose this situation as appropriate.
-  if (!ObjCGenericList) {
-    // The source range of the replaced token(s).
-    CharSourceRange ReplacementRange = CharSourceRange::getCharRange(
-        TokLoc, Lexer::AdvanceToTokenCharacter(TokLoc, 2, PP.getSourceManager(),
-                                               getLangOpts()));
+  // Diagnose this situation. The source range of the replaced token(s):
+  CharSourceRange ReplacementRange = CharSourceRange::getCharRange(
+      TokLoc, Lexer::AdvanceToTokenCharacter(TokLoc, 2, PP.getSourceManager(),
+                                             getLangOpts()));
 
-    // A hint to put a space between the '>>'s. In order to make the hint as
-    // clear as possible, we include the characters either side of the space in
-    // the replacement, rather than just inserting a space at SecondCharLoc.
-    FixItHint Hint1 = FixItHint::CreateReplacement(ReplacementRange,
-                                                   ReplacementStr);
+  // A hint to put a space between the '>>'s. In order to make the hint as
+  // clear as possible, we include the characters either side of the space in
+  // the replacement, rather than just inserting a space at SecondCharLoc.
+  FixItHint Hint1 = FixItHint::CreateReplacement(ReplacementRange,
+                                                 ReplacementStr);
 
-    // A hint to put another space after the token, if it would otherwise be
-    // lexed differently.
-    FixItHint Hint2;
-    if (PreventMergeWithNextToken)
-      Hint2 = FixItHint::CreateInsertion(Next.getLocation(), " ");
+  // A hint to put another space after the token, if it would otherwise be
+  // lexed differently.
+  FixItHint Hint2;
+  if (PreventMergeWithNextToken)
+    Hint2 = FixItHint::CreateInsertion(Next.getLocation(), " ");
 
-    unsigned DiagId = diag::err_two_right_angle_brackets_need_space;
-    if (getLangOpts().CPlusPlus11 && Tok.is(tok::greatergreater))
-      DiagId = diag::warn_cxx98_compat_two_right_angle_brackets;
-    else if (Tok.is(tok::greaterequal))
-      DiagId = diag::err_right_angle_bracket_equal_needs_space;
-    Diag(TokLoc, DiagId) << Hint1 << Hint2;
-  }
+  unsigned DiagId = diag::err_two_right_angle_brackets_need_space;
+  if (getLangOpts().CPlusPlus11 && Tok.is(tok::greatergreater))
+    DiagId = diag::warn_cxx98_compat_two_right_angle_brackets;
+  else if (Tok.is(tok::greaterequal))
+    DiagId = diag::err_right_angle_bracket_equal_needs_space;
+  Diag(TokLoc, DiagId) << Hint1 << Hint2;
 
   // Find the "length" of the resulting '>' token. This is not always 1, as it
   // can contain escaped newlines.
@@ -1080,8 +1074,8 @@ bool Parser::ParseTemplateIdAfterTemplateName(bool ConsumeLastToken,
     }
   }
 
-  return ParseGreaterThanInTemplateList(LAngleLoc, RAngleLoc, ConsumeLastToken,
-                                        /*ObjCGenericList=*/false) ||
+  return ParseGreaterThanInTemplateList(LAngleLoc, RAngleLoc,
+                                        ConsumeLastToken) ||
          Invalid;
 }
 
@@ -1528,7 +1522,7 @@ bool Parser::diagnoseUnknownTemplateId(ExprResult LHS, SourceLocation Less) {
     TPA.Commit();
 
     SourceLocation Greater;
-    ParseGreaterThanInTemplateList(Less, Greater, true, false);
+    ParseGreaterThanInTemplateList(Less, Greater, true);
     Actions.diagnoseExprIntendedAsTemplateName(getCurScope(), LHS,
                                                Less, Greater);
     return true;
@@ -1556,7 +1550,7 @@ void Parser::checkPotentialAngleBracket(ExprResult &PotentialTemplateName) {
       (getLangOpts().CPlusPlus11 && NextToken().is(tok::greatergreater))) {
     SourceLocation Less = ConsumeToken();
     SourceLocation Greater;
-    ParseGreaterThanInTemplateList(Less, Greater, true, false);
+    ParseGreaterThanInTemplateList(Less, Greater, true);
     Actions.diagnoseExprIntendedAsTemplateName(
         getCurScope(), PotentialTemplateName, Less, Greater);
     // FIXME: Perform error recovery.
