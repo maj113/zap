@@ -39,34 +39,6 @@ class Module;
 LLVM_ABI void setGlobalVariableLargeSection(const Triple &TargetTriple,
                                             GlobalVariable &GV);
 
-// Insert GCOV profiling instrumentation
-struct GCOVOptions {
-  // Specify whether to emit .gcno files.
-  bool EmitNotes;
-
-  // Specify whether to force absolute paths in coverage notes files.
-  bool UseAbsolutePathsInNotes;
-
-  // Specify whether to modify the program to emit .gcda files when run.
-  bool EmitData;
-
-  // A four-byte version string. The meaning of a version string is described in
-  // gcc's gcov-io.h
-  char Version[4];
-
-  // Add the 'noredzone' attribute to added runtime library calls.
-  bool NoRedZone;
-
-  // Use atomic profile counter increments.
-  bool Atomic = false;
-
-  // Regexes separated by a semi-colon to filter the files to instrument.
-  std::string Filter;
-
-  // Regexes separated by a semi-colon to filter the files to not instrument.
-  std::string Exclude;
-};
-
 // The pgo-specific indirect call promotion function declared below is used by
 // the pgo-driven indirect call promotion and sample profile passes. It's a
 // wrapper around llvm::promoteCall, et al. that additionally computes !prof

@@ -866,14 +866,6 @@ private:
   bool IsOptimized = false;
 };
 
-// Internal MemorySSA utils, for use by MemorySSA classes and walkers
-class MemorySSAUtil {
-protected:
-  friend class GVNHoist;
-  friend class MemorySSAWalker;
-
-};
-
 /// An analysis that produces \c MemorySSA for a function.
 ///
 class MemorySSAAnalysis : public AnalysisInfoMixin<MemorySSAAnalysis> {

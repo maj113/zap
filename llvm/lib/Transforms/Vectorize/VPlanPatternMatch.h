@@ -875,21 +875,6 @@ inline auto m_LogicalAnd(const Op0_t &Op0, const Op1_t &Op1) {
       m_Select(Op0, Op1, m_False()));
 }
 
-template <typename Op0_t, typename Op1_t> struct RemoveMask_match {
-  Op0_t In;
-  Op1_t &Out;
-
-  RemoveMask_match(const Op0_t &In, Op1_t &Out) : In(In), Out(Out) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (m_Specific(In).match(V)) {
-      Out = nullptr;
-      return true;
-    }
-    return m_LogicalAnd(m_Specific(In), m_VPValue(Out)).match(V);
-  }
-};
-
 template <typename Op0_t, typename Op1_t>
 inline auto m_c_LogicalAnd(const Op0_t &Op0, const Op1_t &Op1) {
   return m_CombineOr(
@@ -1110,16 +1095,6 @@ template <Intrinsic::ID IntrID, typename... T>
 inline auto m_WidenIntrinsic(const T &...Ops) {
   return m_Isa<VPWidenIntrinsicRecipe>(m_Intrinsic<IntrID>(Ops...));
 }
-
-/// Match VPValues that represent live-ins: VPIRValues and (plain)
-/// VPSymbolicValues. VPRegionValues (which inherit from VPSymbolicValue) are
-/// not live-ins and are excluded.
-struct LiveIn_match {
-  template <typename ITy> bool match(ITy *V) const {
-    return isa<VPIRValue>(V) ||
-           (isa<VPSymbolicValue>(V) && !isa<VPRegionValue>(V));
-  }
-};
 
 inline auto m_VScale() { return m_Intrinsic<Intrinsic::vscale>(); }
 

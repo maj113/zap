@@ -790,13 +790,6 @@ struct OverlapStats {
   }
 };
 
-// This is used to filter the functions whose overlap information
-// to be output.
-struct OverlapFuncFilters {
-  uint64_t ValueCutoff;
-  const std::string NameFilter;
-};
-
 struct InstrProfValueSiteRecord {
   /// Value profiling data pairs at a given value site.
   std::vector<InstrProfValueData> ValueData;

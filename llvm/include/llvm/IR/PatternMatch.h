@@ -718,26 +718,12 @@ struct is_nan {
 /// For vectors, this includes constants with undefined elements.
 inline cstfp_pred_ty<is_nan> m_NaN() { return cstfp_pred_ty<is_nan>(); }
 
-struct is_nonnan {
-  bool isValue(const APFloat &C) const { return !C.isNaN(); }
-};
-
 struct is_inf {
   bool isValue(const APFloat &C) const { return C.isInfinity(); }
 };
 /// Match a positive or negative infinity FP constant.
 /// For vectors, this includes constants with undefined elements.
 inline cstfp_pred_ty<is_inf> m_Inf() { return cstfp_pred_ty<is_inf>(); }
-
-template <bool IsNegative> struct is_signed_inf {
-  bool isValue(const APFloat &C) const {
-    return C.isInfinity() && IsNegative == C.isNegative();
-  }
-};
-
-struct is_noninf {
-  bool isValue(const APFloat &C) const { return !C.isInfinity(); }
-};
 
 struct is_finite {
   bool isValue(const APFloat &C) const { return C.isFinite(); }
@@ -1574,28 +1560,6 @@ m_NUWAddLike(const LHS &L, const RHS &R) {
   return m_CombineOr(m_NUWAdd(L, R), m_DisjointOr(L, R));
 }
 
-template <typename LHS, typename RHS>
-struct XorLike_match {
-  static constexpr bool OnlyInstructions = true;
-  LHS L;
-  RHS R;
-
-  XorLike_match(const LHS &L, const RHS &R) : L(L), R(R) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (auto *Op = dyn_cast<BinaryOperator>(V)) {
-      if (Op->getOpcode() == Instruction::Sub && Op->hasNoUnsignedWrap() &&
-          PatternMatch::match(Op->getOperand(0), m_LowBitMask()))
-		  ; // Pass
-      else if (Op->getOpcode() != Instruction::Xor)
-        return false;
-      return (L.match(Op->getOperand(0)) && R.match(Op->getOperand(1))) ||
-             (L.match(Op->getOperand(1)) && R.match(Op->getOperand(0)));
-    }
-    return false;
-  }
-};
-
 //===----------------------------------------------------------------------===//
 // Class that matches a group of binary opcodes.
 //
@@ -2099,17 +2063,6 @@ template <typename OpTy>
 inline OneOps_match<OpTy, Instruction::Load> m_Load(const OpTy &Op) {
   return OneOps_match<OpTy, Instruction::Load>(Op);
 }
-
-/// Matches a simple (non-volatile, non-atomic) LoadInst.
-template <typename OpTy> struct LoadSimple_match {
-  OneOps_match<OpTy, Instruction::Load> Base;
-
-  LoadSimple_match(const OpTy &Op) : Base(Op) {}
-
-  template <typename ITy> bool match(ITy *V) const {
-    return Base.match(V) && cast<LoadInst>(V)->isSimple();
-  }
-};
 
 /// Matches StoreInst.
 template <typename ValueOpTy, typename PointerOpTy>
@@ -3221,23 +3174,6 @@ template <typename Val_t>
 inline ExtractValue_match<-1, Val_t> m_ExtractValue(const Val_t &V) {
   return ExtractValue_match<-1, Val_t>(V);
 }
-
-/// Matcher for a single index InsertValue instruction.
-template <int Ind, typename T0, typename T1> struct InsertValue_match {
-  static constexpr bool OnlyInstructions = true;
-  T0 Op0;
-  T1 Op1;
-
-  InsertValue_match(const T0 &Op0, const T1 &Op1) : Op0(Op0), Op1(Op1) {}
-
-  template <typename OpTy> bool match(OpTy *V) const {
-    if (auto *I = dyn_cast<InsertValueInst>(V)) {
-      return Op0.match(I->getOperand(0)) && Op1.match(I->getOperand(1)) &&
-             I->getNumIndices() == 1 && Ind == I->getIndices()[0];
-    }
-    return false;
-  }
-};
 
 /// Matches a call to `llvm.vscale()`.
 inline auto m_VScale() { return m_Intrinsic<Intrinsic::vscale>(); }
