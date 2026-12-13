@@ -165,7 +165,6 @@ add_llvm_component_library(LLVMSupport
   FormattedStream.cpp
   FormatVariadic.cpp
   GlobPattern.cpp
-  GraphWriter.cpp
   InitLLVM.cpp
   InstructionCost.cpp
   IntEqClasses.cpp
