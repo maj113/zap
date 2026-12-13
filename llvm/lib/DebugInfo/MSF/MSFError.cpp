@@ -9,6 +9,7 @@
 #include "llvm/DebugInfo/MSF/MSFError.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <string>
+#include <system_error>
 
 using namespace llvm;
 using namespace llvm::msf;

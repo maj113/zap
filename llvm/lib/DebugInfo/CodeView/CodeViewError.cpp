@@ -9,6 +9,7 @@
 #include "llvm/DebugInfo/CodeView/CodeViewError.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <string>
+#include <system_error>
 
 using namespace llvm;
 using namespace llvm::codeview;

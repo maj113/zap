@@ -14,6 +14,7 @@
 #include "llvm/Support/Error.h"
 #include <cassert>
 #include <cstdint>
+#include <vector>
 
 using namespace llvm;
 using namespace llvm::codeview;

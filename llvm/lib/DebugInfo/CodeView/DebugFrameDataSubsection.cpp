@@ -10,6 +10,7 @@
 #include "llvm/DebugInfo/CodeView/CodeViewError.h"
 #include "llvm/Support/BinaryStreamReader.h"
 #include "llvm/Support/BinaryStreamWriter.h"
+#include <vector>
 
 using namespace llvm;
 using namespace llvm::codeview;
