@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: -a
 
 COMPILER_RT_ABI ti_int __negti2(ti_int a) {
@@ -22,4 +20,3 @@ COMPILER_RT_ABI ti_int __negti2(ti_int a) {
   return -(tu_int)a;
 }
 
-#endif // CRT_HAS_128BIT

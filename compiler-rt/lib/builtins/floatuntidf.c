@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 #define SRC_U128
 #define DST_DOUBLE
 #include "int_to_fp_impl.inc"
@@ -28,4 +26,3 @@
 
 COMPILER_RT_ABI double __floatuntidf(tu_int a) { return __floatXiYf__(a); }
 
-#endif // CRT_HAS_128BIT

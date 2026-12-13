@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: a * b
 
 // Effects: sets *overflow to 1  if a * b overflows
@@ -26,4 +24,3 @@ COMPILER_RT_ABI ti_int __muloti4(ti_int a, ti_int b, int *overflow) {
   return __muloXi4(a, b, overflow);
 }
 
-#endif // CRT_HAS_128BIT

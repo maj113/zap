@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: a * b
 
 static ti_int __mulddi3(du_int a, du_int b) {
@@ -48,4 +46,3 @@ COMPILER_RT_ABI ti_int __multi3(ti_int a, ti_int b) {
   return r.all;
 }
 
-#endif // CRT_HAS_128BIT

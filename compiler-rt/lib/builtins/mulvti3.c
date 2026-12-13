@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: a * b
 
 // Effects: aborts if a * b overflows
@@ -24,4 +22,3 @@
 
 COMPILER_RT_ABI ti_int __mulvti3(ti_int a, ti_int b) { return __mulvXi3(a, b); }
 
-#endif // CRT_HAS_128BIT
