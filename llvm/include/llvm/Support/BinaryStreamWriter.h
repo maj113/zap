@@ -73,20 +73,6 @@ public:
     return writeInteger(llvm::to_underlying(Num));
   }
 
-  /// Write the unsigned integer Value to the underlying stream using ULEB128
-  /// encoding.
-  ///
-  /// \returns a success error code if the data was successfully written,
-  /// otherwise returns an appropriate error code.
-  LLVM_ABI Error writeULEB128(uint64_t Value);
-
-  /// Write the unsigned integer Value to the underlying stream using ULEB128
-  /// encoding.
-  ///
-  /// \returns a success error code if the data was successfully written,
-  /// otherwise returns an appropriate error code.
-  LLVM_ABI Error writeSLEB128(int64_t Value);
-
   /// Write the string \p Str to the underlying stream followed by a null
   /// terminator.  On success, updates the offset so that subsequent writes
   /// occur at the next unwritten position.  \p Str need not be null terminated

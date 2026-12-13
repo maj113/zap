@@ -208,10 +208,6 @@ public:
   edit_distance(StringRef Other, bool AllowReplacements = true,
                 unsigned MaxEditDistance = 0) const;
 
-  [[nodiscard]] LLVM_ABI unsigned
-  edit_distance_insensitive(StringRef Other, bool AllowReplacements = true,
-                            unsigned MaxEditDistance = 0) const;
-
   /// Get the contents as an std::string (which needs <string>).
   template <typename String = std::string>
   [[nodiscard]] String str() const {

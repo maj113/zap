@@ -1021,12 +1021,6 @@ public:
   LLVM_ABI APInt ushl_ov(const APInt &Amt, bool &Overflow) const;
   LLVM_ABI APInt ushl_ov(unsigned Amt, bool &Overflow) const;
 
-  /// Signed integer floor division operation.
-  ///
-  /// Rounds towards negative infinity, i.e. 5 / -2 = -3. Iff minimum value
-  /// divided by -1 set Overflow to true.
-  LLVM_ABI APInt sfloordiv_ov(const APInt &RHS, bool &Overflow) const;
-
   // Operations that saturate
   LLVM_ABI APInt sadd_sat(const APInt &RHS) const;
   LLVM_ABI APInt uadd_sat(const APInt &RHS) const;
@@ -1476,12 +1470,6 @@ public:
     }
   }
 
-  /// Toggles a given bit to its opposite value.
-  ///
-  /// Toggle a given bit to its opposite value whose position is given
-  /// as "bitPosition".
-  LLVM_ABI void flipBit(unsigned bitPosition);
-
   /// Negate this APInt in place.
   void negate() {
     flipAllBits();
@@ -1593,12 +1581,6 @@ public:
   Optional trySExtValue() const {
     return (getSignificantBits() <= 64) ? Optional(getSExtValue()) : Optional();
   }
-
-  /// Get bits required for string value.
-  ///
-  /// This method determines how many bits are required to hold the APInt
-  /// equivalent of the string given by \p str.
-  LLVM_ABI static unsigned getBitsNeeded(StringRef str, uint8_t radix);
 
   /// Get the bits that are sufficient to represent the string value. This may
   /// over estimate the amount of bits required, but it does not require
@@ -1902,19 +1884,6 @@ public:
   /// operands. No overflow occurs. DST must be disjoint from both operands.
   LLVM_ABI static void tcFullMultiply(WordType *, const WordType *,
                                       const WordType *, unsigned, unsigned);
-
-  /// If RHS is zero LHS and REMAINDER are left unchanged, return one.
-  /// Otherwise set LHS to LHS / RHS with the fractional part discarded, set
-  /// REMAINDER to the remainder, return zero.  i.e.
-  ///
-  ///  OLD_LHS = RHS * LHS + REMAINDER
-  ///
-  /// SCRATCH is a bignum of the same size as the operands and result for use by
-  /// the routine; its contents need not be initialized and are destroyed.  LHS,
-  /// REMAINDER and SCRATCH must be distinct.
-  LLVM_ABI static int tcDivide(WordType *lhs, const WordType *rhs,
-                               WordType *remainder, WordType *scratch,
-                               unsigned parts);
 
   /// Shift a bignum left Count bits. Shifted in bits are zero. There are no
   /// restrictions on Count.

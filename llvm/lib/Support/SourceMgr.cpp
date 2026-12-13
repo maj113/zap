@@ -163,42 +163,6 @@ SourceMgr::SrcBuffer::getLineAndColumn(const char *Ptr) const {
   return getLineAndColumnSpecialized<uint64_t>(Ptr);
 }
 
-template <typename T>
-const char *SourceMgr::SrcBuffer::getPointerForLineNumberSpecialized(
-    unsigned LineNo) const {
-  std::vector<T> &Offsets =
-      GetOrCreateOffsetCache<T>(OffsetCache, Buffer.get());
-
-  // We start counting line and column numbers from 1.
-  if (LineNo != 0)
-    --LineNo;
-
-  const char *BufStart = Buffer->getBufferStart();
-
-  // The offset cache contains the location of the \n for the specified line,
-  // we want the start of the line.  As such, we look for the previous entry.
-  if (LineNo == 0)
-    return BufStart;
-  if (LineNo > Offsets.size())
-    return nullptr;
-  return BufStart + Offsets[LineNo - 1] + 1;
-}
-
-/// Return a pointer to the first character of the specified line number or
-/// null if the line number is invalid.
-const char *
-SourceMgr::SrcBuffer::getPointerForLineNumber(unsigned LineNo) const {
-  size_t Sz = Buffer->getBufferSize();
-  if (Sz <= std::numeric_limits<uint8_t>::max())
-    return getPointerForLineNumberSpecialized<uint8_t>(LineNo);
-  else if (Sz <= std::numeric_limits<uint16_t>::max())
-    return getPointerForLineNumberSpecialized<uint16_t>(LineNo);
-  else if (Sz <= std::numeric_limits<uint32_t>::max())
-    return getPointerForLineNumberSpecialized<uint32_t>(LineNo);
-  else
-    return getPointerForLineNumberSpecialized<uint64_t>(LineNo);
-}
-
 SourceMgr::SrcBuffer::SrcBuffer(SourceMgr::SrcBuffer &&Other)
     : Buffer(std::move(Other.Buffer)), OffsetCache(Other.OffsetCache),
       IncludeLoc(Other.IncludeLoc) {
@@ -254,35 +218,6 @@ std::string SourceMgr::getFormattedLocationNoOffset(SMLoc Loc,
     return FileSpec.substr(I).str() + ":" +
            std::to_string(FindLineNumber(Loc, BufferID));
   }
-}
-
-/// Given a line and column number in a mapped buffer, turn it into an SMLoc.
-/// This will return a null SMLoc if the line/column location is invalid.
-SMLoc SourceMgr::FindLocForLineAndColumn(unsigned BufferID, unsigned LineNo,
-                                         unsigned ColNo) {
-  auto &SB = getBufferInfo(BufferID);
-  const char *Ptr = SB.getPointerForLineNumber(LineNo);
-  if (!Ptr)
-    return SMLoc();
-
-  // We start counting line and column numbers from 1.
-  if (ColNo != 0)
-    --ColNo;
-
-  // If we have a column number, validate it.
-  if (ColNo) {
-    // Make sure the location is within the current line.
-    if (Ptr + ColNo > SB.Buffer->getBufferEnd())
-      return SMLoc();
-
-    // Make sure there is no newline in the way.
-    if (StringRef(Ptr, ColNo).find_first_of("\n\r") != StringRef::npos)
-      return SMLoc();
-
-    Ptr += ColNo;
-  }
-
-  return SMLoc::getFromPointer(Ptr);
 }
 
 void SourceMgr::PrintIncludeStack(SMLoc IncludeLoc, raw_ostream &OS) const {

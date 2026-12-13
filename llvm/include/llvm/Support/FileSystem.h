@@ -949,29 +949,6 @@ LLVM_ABI std::error_code createTemporaryFile(const Twine &Prefix,
 LLVM_ABI std::error_code
 createUniqueDirectory(const Twine &Prefix, SmallVectorImpl<char> &ResultPath);
 
-/// Get a unique name, not currently exisiting in the filesystem. Subject
-/// to race conditions, prefer to use createUniqueFile instead.
-///
-/// Similar to createUniqueFile, but instead of creating a file only
-/// checks if it exists. This function is subject to race conditions, if you
-/// want to use the returned name to actually create a file, use
-/// createUniqueFile instead.
-LLVM_ABI std::error_code
-getPotentiallyUniqueFileName(const Twine &Model,
-                             SmallVectorImpl<char> &ResultPath);
-
-/// Get a unique temporary file name, not currently exisiting in the
-/// filesystem. Subject to race conditions, prefer to use createTemporaryFile
-/// instead.
-///
-/// Similar to createTemporaryFile, but instead of creating a file only
-/// checks if it exists. This function is subject to race conditions, if you
-/// want to use the returned name to actually create a file, use
-/// createTemporaryFile instead.
-LLVM_ABI std::error_code
-getPotentiallyUniqueTempFileName(const Twine &Prefix, StringRef Suffix,
-                                 SmallVectorImpl<char> &ResultPath);
-
 inline OpenFlags operator|(OpenFlags A, OpenFlags B) {
   return OpenFlags(unsigned(A) | unsigned(B));
 }

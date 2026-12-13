@@ -105,12 +105,6 @@ static const char colorcodes[2][2][16][11] = {
 };
 // clang-format on
 
-// A CMake option controls wheter we emit core dumps by default. An application
-// may disable core dumps by calling Process::PreventCoreFiles().
-static bool coreFilesPrevented = !LLVM_ENABLE_CRASH_DUMPS;
-
-bool Process::AreCoreFilesPrevented() { return coreFilesPrevented; }
-
 // exit() with its atexit handlers and static destructors (the platform part).
 [[noreturn]] static void exitWithCleanup(int RetCode);
 

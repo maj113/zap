@@ -93,9 +93,6 @@ public:
   /// Prevent core file generation.
   LLVM_ABI static void PreventCoreFiles();
 
-  /// true if PreventCoreFiles has been called, false otherwise.
-  LLVM_ABI static bool AreCoreFilesPrevented();
-
   // This function returns the environment variable \arg name's value as a UTF-8
   // string. \arg Name is assumed to be in UTF-8 encoding too.
   LLVM_ABI static std::optional<std::string> GetEnv(StringRef name);
