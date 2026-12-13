@@ -75,6 +75,16 @@ toTimePoint(std::time_t T, uint32_t nsec) {
     + nanoseconds(nsec);
 }
 
+/// The current time in seconds since 1970, as time(nullptr).
+LLVM_ABI std::time_t currentTime();
+
+/// \p T as the calendar time gmtime (localtime) gives it, in \p Result;
+/// false where they return null. On Windows they are the Universal C
+/// runtime's: its range (1970 to 3000) and its time zone (TZ, else the
+/// system's, with its daylight saving rules).
+LLVM_ABI bool utcCalendarTime(std::time_t T, std::tm &Result);
+LLVM_ABI bool localCalendarTime(std::time_t T, std::tm &Result);
+
 } // namespace sys
 
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, sys::TimePoint<> TP);
