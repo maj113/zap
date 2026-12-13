@@ -6,7 +6,6 @@ add_clang_library(clangAnalysis
   AnalysisDeclContext.cpp
   CFG.cpp
   CFGReachabilityAnalysis.cpp
-  CFGStmtMap.cpp
   CallGraph.cpp
   ConstructionContext.cpp
   Consumed.cpp
@@ -14,7 +13,6 @@ add_clang_library(clangAnalysis
   ReachableCode.cpp
   ThreadSafety.cpp
   ThreadSafetyCommon.cpp
-  ThreadSafetyLogical.cpp
   ThreadSafetyTIL.cpp
   UninitializedValues.cpp
 

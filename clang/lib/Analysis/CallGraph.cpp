@@ -198,12 +198,6 @@ void CallGraph::addNodesForVarInit(VarDecl *VD) {
     CGBuilder{this, Root}.Visit(Init);
 }
 
-CallGraphNode *CallGraph::getNode(const Decl *F) const {
-  FunctionMapTy::const_iterator I = FunctionMap.find(F);
-  if (I == FunctionMap.end()) return nullptr;
-  return I->second.get();
-}
-
 CallGraphNode *CallGraph::getOrInsertNode(Decl *F) {
   if (F && !isa<ObjCMethodDecl>(F))
     F = F->getCanonicalDecl();
@@ -219,41 +213,3 @@ CallGraphNode *CallGraph::getOrInsertNode(Decl *F) {
   return Node.get();
 }
 
-void CallGraph::print(raw_ostream &OS) const {
-  OS << " --- Call graph Dump --- \n";
-
-  // We are going to print the graph in reverse post order, partially, to make
-  // sure the output is deterministic.
-  llvm::ReversePostOrderTraversal<const CallGraph *> RPOT(this);
-  for (const CallGraphNode *N : RPOT) {
-    OS << "  Function: ";
-    if (N == Root)
-      OS << "< root >";
-    else
-      N->print(OS);
-
-    OS << " calls: ";
-    for (CallGraphNode::const_iterator CI = N->begin(),
-                                       CE = N->end(); CI != CE; ++CI) {
-      assert(CI->Callee != Root && "No one can call the root node.");
-      CI->Callee->print(OS);
-      OS << " ";
-    }
-    OS << '\n';
-  }
-  OS.flush();
-}
-
-LLVM_DUMP_METHOD void CallGraph::dump() const {
-  print(llvm::errs());
-}
-
-void CallGraphNode::print(raw_ostream &os) const {
-  if (const NamedDecl *ND = dyn_cast_or_null<NamedDecl>(FD))
-      return ND->printQualifiedName(os);
-  os << "< >";
-}
-
-LLVM_DUMP_METHOD void CallGraphNode::dump() const {
-  print(llvm::errs());
-}

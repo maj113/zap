@@ -11,12 +11,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Analysis/Analyses/PostOrderCFGView.h"
-#include "clang/Analysis/AnalysisDeclContext.h"
 #include "clang/Analysis/CFG.h"
 
 using namespace clang;
-
-void PostOrderCFGView::anchor() {}
 
 PostOrderCFGView::PostOrderCFGView(const CFG *cfg) {
   Blocks.reserve(cfg->getNumBlockIDs());
@@ -56,16 +53,6 @@ PostOrderCFGView::PostOrderCFGView(const CFG *cfg) {
     Blocks.push_back(Block);
   }
 }
-
-std::unique_ptr<PostOrderCFGView>
-PostOrderCFGView::create(AnalysisDeclContext &ctx) {
-  const CFG *cfg = ctx.getCFG();
-  if (!cfg)
-    return nullptr;
-  return std::make_unique<PostOrderCFGView>(cfg);
-}
-
-const void *PostOrderCFGView::getTag() { static int x; return &x; }
 
 bool PostOrderCFGView::BlockOrderCompare::operator()(const CFGBlock *b1,
                                                      const CFGBlock *b2) const {

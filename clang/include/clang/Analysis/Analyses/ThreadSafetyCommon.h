@@ -99,54 +99,7 @@ inline std::string toString(const til::SExpr *E) {
 
 }  // namespace sx
 
-// This class defines the interface of a clang CFG Visitor.
-// CFGWalker will invoke the following methods.
-// Note that methods are not virtual; the visitor is templatized.
-class CFGVisitor {
-  // Enter the CFG for Decl D, and perform any initial setup operations.
-  void enterCFG(CFG *Cfg, const NamedDecl *D, const CFGBlock *First) {}
-
-  // Enter a CFGBlock.
-  void enterCFGBlock(const CFGBlock *B) {}
-
-  // Returns true if this visitor implements handlePredecessor
-  bool visitPredecessors() { return true; }
-
-  // Process a predecessor edge.
-  void handlePredecessor(const CFGBlock *Pred) {}
-
-  // Process a successor back edge to a previously visited block.
-  void handlePredecessorBackEdge(const CFGBlock *Pred) {}
-
-  // Called just before processing statements.
-  void enterCFGBlockBody(const CFGBlock *B) {}
-
-  // Process an ordinary statement.
-  void handleStatement(const Stmt *S) {}
-
-  // Process a destructor call
-  void handleDestructorCall(const VarDecl *VD, const CXXDestructorDecl *DD) {}
-
-  // Called after all statements have been handled.
-  void exitCFGBlockBody(const CFGBlock *B) {}
-
-  // Return true
-  bool visitSuccessors() { return true; }
-
-  // Process a successor edge.
-  void handleSuccessor(const CFGBlock *Succ) {}
-
-  // Process a successor back edge to a previously visited block.
-  void handleSuccessorBackEdge(const CFGBlock *Succ) {}
-
-  // Leave a CFGBlock.
-  void exitCFGBlock(const CFGBlock *B) {}
-
-  // Leave the CFG, and perform any final cleanup operations.
-  void exitCFG(const CFGBlock *Last) {}
-};
-
-// Walks the clang CFG, and invokes methods on a given CFGVisitor.
+// Holds the CFG and its post-order view for the thread safety analysis.
 class CFGWalker {
 public:
   CFGWalker() = default;
@@ -163,93 +116,11 @@ public:
     if (!isa_and_nonnull<NamedDecl>(AC.getDecl()))
       return false;
 
-    SortedGraph = AC.getAnalysis<PostOrderCFGView>();
+    SortedGraph = AC.getPostOrderCFGView();
     if (!SortedGraph)
       return false;
 
     return true;
-  }
-
-  // Traverse the CFG, calling methods on V as appropriate.
-  template <class Visitor>
-  void walk(Visitor &V) {
-    PostOrderCFGView::CFGBlockSet VisitedBlocks(CFGraph);
-
-    V.enterCFG(CFGraph, getDecl(), &CFGraph->getEntry());
-
-    for (const auto *CurrBlock : *SortedGraph) {
-      VisitedBlocks.insert(CurrBlock);
-
-      V.enterCFGBlock(CurrBlock);
-
-      // Process predecessors, handling back edges last
-      if (V.visitPredecessors()) {
-        SmallVector<CFGBlock*, 4> BackEdges;
-        // Process successors
-        for (CFGBlock::const_pred_iterator SI = CurrBlock->pred_begin(),
-                                           SE = CurrBlock->pred_end();
-             SI != SE; ++SI) {
-          if (*SI == nullptr)
-            continue;
-
-          if (!VisitedBlocks.alreadySet(*SI)) {
-            BackEdges.push_back(*SI);
-            continue;
-          }
-          V.handlePredecessor(*SI);
-        }
-
-        for (auto *Blk : BackEdges)
-          V.handlePredecessorBackEdge(Blk);
-      }
-
-      V.enterCFGBlockBody(CurrBlock);
-
-      // Process statements
-      for (const auto &BI : *CurrBlock) {
-        switch (BI.getKind()) {
-        case CFGElement::Statement:
-          V.handleStatement(BI.castAs<CFGStmt>().getStmt());
-          break;
-
-        case CFGElement::AutomaticObjectDtor: {
-          CFGAutomaticObjDtor AD = BI.castAs<CFGAutomaticObjDtor>();
-          V.handleDestructorCall(AD.getVarDecl(),
-                                 AD.getDestructorDecl(ACtx->getASTContext()));
-          break;
-        }
-        default:
-          break;
-        }
-      }
-
-      V.exitCFGBlockBody(CurrBlock);
-
-      // Process successors, handling back edges first.
-      if (V.visitSuccessors()) {
-        SmallVector<CFGBlock*, 8> ForwardEdges;
-
-        // Process successors
-        for (CFGBlock::const_succ_iterator SI = CurrBlock->succ_begin(),
-                                           SE = CurrBlock->succ_end();
-             SI != SE; ++SI) {
-          if (*SI == nullptr)
-            continue;
-
-          if (!VisitedBlocks.alreadySet(*SI)) {
-            ForwardEdges.push_back(*SI);
-            continue;
-          }
-          V.handleSuccessorBackEdge(*SI);
-        }
-
-        for (auto *Blk : ForwardEdges)
-          V.handleSuccessor(Blk);
-      }
-
-      V.exitCFGBlock(CurrBlock);
-    }
-    V.exitCFG(&CFGraph->getExit());
   }
 
   const CFG *getGraph() const { return CFGraph; }
@@ -403,25 +274,12 @@ public:
   // Also performs substitution of variables; Ctx provides the context.
   // Dispatches on the type of S.
   til::SExpr *translate(const Stmt *S, CallingContext *Ctx);
-  til::SCFG  *buildCFG(CFGWalker &Walker);
-
-  til::SExpr *lookupStmt(const Stmt *S);
-
-  til::BasicBlock *lookupBlock(const CFGBlock *B) {
-    return BlockMap[B->getBlockID()];
-  }
-
-  const til::SCFG *getCFG() const { return Scfg; }
-  til::SCFG *getCFG() { return Scfg; }
 
   void setLookupLocalVarExpr(std::function<const Expr *(const NamedDecl *)> F) {
     LookupLocalVarExpr = std::move(F);
   }
 
 private:
-  // We implement the CFGVisitor API
-  friend class CFGWalker;
-
   til::SExpr *translateDeclRefExpr(const DeclRefExpr *DRE,
                                    CallingContext *Ctx) ;
   til::SExpr *translateCXXThisExpr(const CXXThisExpr *TE, CallingContext *Ctx);
@@ -456,9 +314,6 @@ private:
   til::SExpr *translateDeclStmt(const DeclStmt *S, CallingContext *Ctx);
   til::SExpr *translateStmtExpr(const StmtExpr *SE, CallingContext *Ctx);
 
-  // Map from statements in the clang CFG to SExprs in the til::SCFG.
-  using StatementMap = llvm::DenseMap<const Stmt *, til::SExpr *>;
-
   // Map from clang local variables to indices in a LVarDefinitionMap.
   using LVarIndexMap = llvm::DenseMap<const ValueDecl *, unsigned>;
 
@@ -466,50 +321,9 @@ private:
   using NameVarPair = std::pair<const ValueDecl *, til::SExpr *>;
   using LVarDefinitionMap = CopyOnWriteVector<NameVarPair>;
 
-  struct BlockInfo {
-    LVarDefinitionMap ExitMap;
-    bool HasBackEdges = false;
-
-    // Successors yet to be processed
-    unsigned UnprocessedSuccessors = 0;
-
-    // Predecessors already processed
-    unsigned ProcessedPredecessors = 0;
-
-    BlockInfo() = default;
-    BlockInfo(BlockInfo &&) = default;
-    BlockInfo &operator=(BlockInfo &&) = default;
-  };
-
-  void enterCFG(CFG *Cfg, const NamedDecl *D, const CFGBlock *First);
-  void enterCFGBlock(const CFGBlock *B);
-  bool visitPredecessors() { return true; }
-  void handlePredecessor(const CFGBlock *Pred);
-  void handlePredecessorBackEdge(const CFGBlock *Pred);
-  void enterCFGBlockBody(const CFGBlock *B);
-  void handleStatement(const Stmt *S);
-  void handleDestructorCall(const VarDecl *VD, const CXXDestructorDecl *DD);
-  void exitCFGBlockBody(const CFGBlock *B);
-  bool visitSuccessors() { return true; }
-  void handleSuccessor(const CFGBlock *Succ);
-  void handleSuccessorBackEdge(const CFGBlock *Succ);
-  void exitCFGBlock(const CFGBlock *B);
-  void exitCFG(const CFGBlock *Last);
-
-  void insertStmt(const Stmt *S, til::SExpr *E) {
-    SMap.insert(std::make_pair(S, E));
-  }
-
-  til::SExpr *addStatement(til::SExpr *E, const Stmt *S,
-                           const ValueDecl *VD = nullptr);
   til::SExpr *lookupVarDecl(const ValueDecl *VD);
   til::SExpr *addVarDecl(const ValueDecl *VD, til::SExpr *E);
   til::SExpr *updateVarDecl(const ValueDecl *VD, til::SExpr *E);
-
-  void makePhiNodeVar(unsigned i, unsigned NPreds, til::SExpr *E);
-  void mergeEntryMap(LVarDefinitionMap Map);
-  void mergeEntryMapBackEdge();
-  void mergePhiNodesBackEdge(const CFGBlock *Blk);
 
 private:
   // Set to true when parsing capability expressions, which get translated
@@ -521,26 +335,10 @@ private:
   // Variable to use for 'this'.  May be null.
   til::Variable *SelfVar = nullptr;
 
-  til::SCFG *Scfg = nullptr;
-
-  // Map from Stmt to TIL Variables
-  StatementMap SMap;
-
   // Indices of clang local vars.
   LVarIndexMap LVarIdxMap;
 
-  // Map from clang to til BBs.
-  std::vector<til::BasicBlock *> BlockMap;
-
-  // Extra information per BB. Indexed by clang BlockID.
-  std::vector<BlockInfo> BBInfo;
-
   LVarDefinitionMap CurrentLVarMap;
-  std::vector<til::Phi *> CurrentArguments;
-  std::vector<til::SExpr *> CurrentInstructions;
-  std::vector<til::Phi *> IncompleteArgs;
-  til::BasicBlock *CurrentBB = nullptr;
-  BlockInfo *CurrentBlockInfo = nullptr;
 
   // The closure that captures state required for the lookup; this may be
   // mutable, so we have to save/restore before/after recursive lookups.
@@ -551,11 +349,6 @@ private:
   // Context-dependent lookup of currently valid definitions of local variables.
   LookupLocalVarExprClosure LookupLocalVarExpr;
 };
-
-#ifndef NDEBUG
-// Dump an SCFG to llvm::errs().
-void printSCFG(CFGWalker &Walker);
-#endif // NDEBUG
 
 } // namespace threadSafety
 } // namespace clang

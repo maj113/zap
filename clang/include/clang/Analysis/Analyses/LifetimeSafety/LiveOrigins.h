@@ -98,10 +98,6 @@ public:
   /// along with the the details of the liveness.
   LiveOriginSet getLiveOriginsAt(ProgramPoint P) const;
 
-  // Dump liveness values on all test points in the program.
-  void dump(llvm::raw_ostream &OS,
-            const llvm::StringMap<ProgramPoint> &TestPoints) const;
-
 private:
   class Impl;
   std::unique_ptr<Impl> PImpl;

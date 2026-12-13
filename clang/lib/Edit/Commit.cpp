@@ -38,10 +38,6 @@ CharSourceRange Commit::Edit::getInsertFromRange(SourceManager &SM) const {
   return CharSourceRange::getCharRange(Loc, Loc.getLocWithOffset(Length));
 }
 
-Commit::Commit(EditedSource &Editor)
-    : SourceMgr(Editor.getSourceManager()), LangOpts(Editor.getLangOpts()),
-      Editor(&Editor) {}
-
 bool Commit::insert(SourceLocation loc, StringRef text,
                     bool afterToken, bool beforePreviousInsertions) {
   if (text.empty())
@@ -91,19 +87,6 @@ bool Commit::remove(CharSourceRange range) {
   return true;
 }
 
-bool Commit::insertWrap(StringRef before, CharSourceRange range,
-                        StringRef after) {
-  bool commitableBefore = insert(range.getBegin(), before, /*afterToken=*/false,
-                                 /*beforePreviousInsertions=*/true);
-  bool commitableAfter;
-  if (range.isTokenRange())
-    commitableAfter = insertAfterToken(range.getEnd(), after);
-  else
-    commitableAfter = insert(range.getEnd(), after);
-
-  return commitableBefore && commitableAfter;
-}
-
 bool Commit::replace(CharSourceRange range, StringRef text) {
   if (text.empty())
     return remove(range);
@@ -150,23 +133,6 @@ bool Commit::replaceWithInner(CharSourceRange range,
             OuterBegin, InnerBegin.getOffset() - OuterBegin.getOffset());
   addRemove(replacementRange.getEnd(),
             InnerEnd, OuterEnd.getOffset() - InnerEnd.getOffset());
-  return true;
-}
-
-bool Commit::replaceText(SourceLocation loc, StringRef text,
-                         StringRef replacementText) {
-  if (text.empty() || replacementText.empty())
-    return true;
-
-  FileOffset Offs;
-  unsigned Len;
-  if (!canReplaceText(loc, replacementText, Offs, Len)) {
-    IsCommitable = false;
-    return false;
-  }
-
-  addRemove(loc, Offs, Len);
-  addInsert(loc, Offs, text, false);
   return true;
 }
 
@@ -278,10 +244,7 @@ bool Commit::canInsertInOffset(SourceLocation OrigLoc, FileOffset Offs) {
           Offs > act.Offset && Offs < act.Offset.getWithOffset(act.Length))
         return false; // position has been removed.
     }
-
-  if (!Editor)
-    return true;
-  return Editor->canInsertInOffset(OrigLoc, Offs);
+  return true;
 }
 
 bool Commit::canRemoveRange(CharSourceRange range,
@@ -306,23 +269,6 @@ bool Commit::canRemoveRange(CharSourceRange range,
   Offs = FileOffset(beginInfo.first, beginInfo.second);
   Len = endInfo.second - beginInfo.second;
   return true;
-}
-
-bool Commit::canReplaceText(SourceLocation loc, StringRef text,
-                            FileOffset &Offs, unsigned &Len) {
-  assert(!text.empty());
-
-  if (!canInsert(loc, Offs))
-    return false;
-
-  // Try to load the file buffer.
-  bool invalidTemp = false;
-  StringRef file = SourceMgr.getBufferData(Offs.getFID(), &invalidTemp);
-  if (invalidTemp)
-    return false;
-
-  Len = text.size();
-  return file.substr(Offs.getOffset()).starts_with(text);
 }
 
 bool Commit::isAtStartOfMacroExpansion(SourceLocation loc,

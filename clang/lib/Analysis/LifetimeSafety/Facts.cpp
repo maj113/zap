@@ -197,21 +197,6 @@ void KillOriginFact::dump(llvm::raw_ostream &OS, const LoanManager &,
   OS << ")\n";
 }
 
-llvm::StringMap<ProgramPoint> FactManager::getTestPoints() const {
-  llvm::StringMap<ProgramPoint> AnnotationToPointMap;
-  for (const auto &BlockFacts : BlockToFacts) {
-    for (const Fact *F : BlockFacts) {
-      if (const auto *TPF = F->getAs<TestPointFact>()) {
-        StringRef PointName = TPF->getAnnotation();
-        assert(!AnnotationToPointMap.contains(PointName) &&
-               "more than one test points with the same name");
-        AnnotationToPointMap[PointName] = F;
-      }
-    }
-  }
-  return AnnotationToPointMap;
-}
-
 void FactManager::dump(const CFG &Cfg, AnalysisDeclContext &AC,
                        const LoanPropagationAnalysis *LPA) const {
   llvm::dbgs() << "==========================================\n";
@@ -221,7 +206,7 @@ void FactManager::dump(const CFG &Cfg, AnalysisDeclContext &AC,
     if (const auto *ND = dyn_cast<NamedDecl>(D))
       llvm::dbgs() << "Function: " << ND->getQualifiedNameAsString() << "\n";
   // Print blocks in the order as they appear in code for a stable ordering.
-  for (const CFGBlock *B : *AC.getAnalysis<PostOrderCFGView>()) {
+  for (const CFGBlock *B : *AC.getPostOrderCFGView()) {
     llvm::dbgs() << "  Block B" << B->getBlockID() << ":\n";
     for (const Fact *F : getFacts(B)) {
       llvm::dbgs() << "    ";
@@ -229,11 +214,6 @@ void FactManager::dump(const CFG &Cfg, AnalysisDeclContext &AC,
     }
     llvm::dbgs() << "  End of Block\n";
   }
-}
-
-llvm::ArrayRef<const Fact *>
-FactManager::getBlockContaining(ProgramPoint P) const {
-  return BlockToFacts[getBlockID(P)];
 }
 
 size_t FactManager::getBlockID(ProgramPoint P) const {

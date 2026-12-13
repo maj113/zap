@@ -60,13 +60,6 @@ std::string threadSafety::getSourceLiteralString(const Expr *CE) {
   }
 }
 
-// Return true if E is a variable that points to an incomplete Phi node.
-static bool isIncompletePhi(const til::SExpr *E) {
-  if (const auto *Ph = dyn_cast<til::Phi>(E))
-    return Ph->status() == til::Phi::PH_Incomplete;
-  return false;
-}
-
 static constexpr std::pair<StringRef, bool> ClassifyCapabilityFallback{
     /*Kind=*/StringRef("mutex"),
     /*Reentrant=*/false};
@@ -100,13 +93,6 @@ CapabilityExpr::CapabilityExpr(const til::SExpr *E, QualType QT, bool Neg) {
 }
 
 using CallingContext = SExprBuilder::CallingContext;
-
-til::SExpr *SExprBuilder::lookupStmt(const Stmt *S) { return SMap.lookup(S); }
-
-til::SCFG *SExprBuilder::buildCFG(CFGWalker &Walker) {
-  Walker.walk(*this);
-  return Scfg;
-}
 
 /// If CE calls through a function pointer field D, return the member access
 /// through which the field was reached; its base is the implicit object
@@ -305,11 +291,6 @@ til::SExpr *SExprBuilder::translateVariable(const VarDecl *VD,
 til::SExpr *SExprBuilder::translate(const Stmt *S, CallingContext *Ctx) {
   if (!S)
     return nullptr;
-
-  // Check if S has already been translated and cached.
-  // This handles the lookup of SSA names for DeclRefExprs here.
-  if (til::SExpr *E = lookupStmt(S))
-    return E;
 
   switch (S->getStmtClass()) {
   case Stmt::DeclRefExprClass:
@@ -803,7 +784,6 @@ til::SExpr *SExprBuilder::translateBinAssign(til::TIL_BinaryOpcode Op,
   if (!Assign) {
     til::SExpr *Arg = CV ? CV : new (Arena) til::Load(E0);
     E1 = new (Arena) til::BinaryOp(Op, Arg, E1);
-    E1 = addStatement(E1, nullptr, VD);
   }
   if (VD && CV)
     return updateVarDecl(VD, E1);
@@ -939,22 +919,6 @@ til::SExpr *SExprBuilder::translateStmtExpr(const StmtExpr *SE,
                           : translate(CS->body_back(), Ctx);
 }
 
-// If (E) is non-trivial, then add it to the current basic block, and
-// update the statement map so that S refers to E.  Returns a new variable
-// that refers to E.
-// If E is trivial returns E.
-til::SExpr *SExprBuilder::addStatement(til::SExpr* E, const Stmt *S,
-                                       const ValueDecl *VD) {
-  if (!E || !CurrentBB || E->block() || til::ThreadSafetyTIL::isTrivial(E))
-    return E;
-  if (VD)
-    E = new (Arena) til::Variable(E, VD);
-  CurrentInstructions.push_back(E);
-  if (S)
-    insertStmt(S, E);
-  return E;
-}
-
 // Returns the current value of VD, if known, and nullptr otherwise.
 til::SExpr *SExprBuilder::lookupVarDecl(const ValueDecl *VD) {
   auto It = LVarIdxMap.find(VD);
@@ -997,288 +961,3 @@ til::SExpr *SExprBuilder::updateVarDecl(const ValueDecl *VD, til::SExpr *E) {
   CurrentLVarMap.elem(It->second).second = E;
   return E;
 }
-
-// Make a Phi node in the current block for the i^th variable in CurrentVarMap.
-// If E != null, sets Phi[CurrentBlockInfo->ArgIndex] = E.
-// If E == null, this is a backedge and will be set later.
-void SExprBuilder::makePhiNodeVar(unsigned i, unsigned NPreds, til::SExpr *E) {
-  unsigned ArgIndex = CurrentBlockInfo->ProcessedPredecessors;
-  assert(ArgIndex > 0 && ArgIndex < NPreds);
-
-  til::SExpr *CurrE = CurrentLVarMap[i].second;
-  if (CurrE->block() == CurrentBB) {
-    // We already have a Phi node in the current block,
-    // so just add the new variable to the Phi node.
-    auto *Ph = dyn_cast<til::Phi>(CurrE);
-    assert(Ph && "Expecting Phi node.");
-    if (E)
-      Ph->values()[ArgIndex] = E;
-    return;
-  }
-
-  // Make a new phi node: phi(..., E)
-  // All phi args up to the current index are set to the current value.
-  til::Phi *Ph = new (Arena) til::Phi(Arena, NPreds);
-  Ph->values().setValues(NPreds, nullptr);
-  for (unsigned PIdx = 0; PIdx < ArgIndex; ++PIdx)
-    Ph->values()[PIdx] = CurrE;
-  if (E)
-    Ph->values()[ArgIndex] = E;
-  Ph->setClangDecl(CurrentLVarMap[i].first);
-  // If E is from a back-edge, or either E or CurrE are incomplete, then
-  // mark this node as incomplete; we may need to remove it later.
-  if (!E || isIncompletePhi(E) || isIncompletePhi(CurrE))
-    Ph->setStatus(til::Phi::PH_Incomplete);
-
-  // Add Phi node to current block, and update CurrentLVarMap[i]
-  CurrentArguments.push_back(Ph);
-  if (Ph->status() == til::Phi::PH_Incomplete)
-    IncompleteArgs.push_back(Ph);
-
-  CurrentLVarMap.makeWritable();
-  CurrentLVarMap.elem(i).second = Ph;
-}
-
-// Merge values from Map into the current variable map.
-// This will construct Phi nodes in the current basic block as necessary.
-void SExprBuilder::mergeEntryMap(LVarDefinitionMap Map) {
-  assert(CurrentBlockInfo && "Not processing a block!");
-
-  if (!CurrentLVarMap.valid()) {
-    // Steal Map, using copy-on-write.
-    CurrentLVarMap = std::move(Map);
-    return;
-  }
-  if (CurrentLVarMap.sameAs(Map))
-    return;  // Easy merge: maps from different predecessors are unchanged.
-
-  unsigned NPreds = CurrentBB->numPredecessors();
-  unsigned ESz = CurrentLVarMap.size();
-  unsigned MSz = Map.size();
-  unsigned Sz  = std::min(ESz, MSz);
-
-  for (unsigned i = 0; i < Sz; ++i) {
-    if (CurrentLVarMap[i].first != Map[i].first) {
-      // We've reached the end of variables in common.
-      CurrentLVarMap.makeWritable();
-      CurrentLVarMap.downsize(i);
-      break;
-    }
-    if (CurrentLVarMap[i].second != Map[i].second)
-      makePhiNodeVar(i, NPreds, Map[i].second);
-  }
-  if (ESz > MSz) {
-    CurrentLVarMap.makeWritable();
-    CurrentLVarMap.downsize(Map.size());
-  }
-}
-
-// Merge a back edge into the current variable map.
-// This will create phi nodes for all variables in the variable map.
-void SExprBuilder::mergeEntryMapBackEdge() {
-  // We don't have definitions for variables on the backedge, because we
-  // haven't gotten that far in the CFG.  Thus, when encountering a back edge,
-  // we conservatively create Phi nodes for all variables.  Unnecessary Phi
-  // nodes will be marked as incomplete, and stripped out at the end.
-  //
-  // An Phi node is unnecessary if it only refers to itself and one other
-  // variable, e.g. x = Phi(y, y, x)  can be reduced to x = y.
-
-  assert(CurrentBlockInfo && "Not processing a block!");
-
-  if (CurrentBlockInfo->HasBackEdges)
-    return;
-  CurrentBlockInfo->HasBackEdges = true;
-
-  CurrentLVarMap.makeWritable();
-  unsigned Sz = CurrentLVarMap.size();
-  unsigned NPreds = CurrentBB->numPredecessors();
-
-  for (unsigned i = 0; i < Sz; ++i)
-    makePhiNodeVar(i, NPreds, nullptr);
-}
-
-// Update the phi nodes that were initially created for a back edge
-// once the variable definitions have been computed.
-// I.e., merge the current variable map into the phi nodes for Blk.
-void SExprBuilder::mergePhiNodesBackEdge(const CFGBlock *Blk) {
-  til::BasicBlock *BB = lookupBlock(Blk);
-  unsigned ArgIndex = BBInfo[Blk->getBlockID()].ProcessedPredecessors;
-  assert(ArgIndex > 0 && ArgIndex < BB->numPredecessors());
-
-  for (til::SExpr *PE : BB->arguments()) {
-    auto *Ph = dyn_cast_or_null<til::Phi>(PE);
-    assert(Ph && "Expecting Phi Node.");
-    assert(Ph->values()[ArgIndex] == nullptr && "Wrong index for back edge.");
-
-    til::SExpr *E = lookupVarDecl(Ph->clangDecl());
-    assert(E && "Couldn't find local variable for Phi node.");
-    Ph->values()[ArgIndex] = E;
-  }
-}
-
-void SExprBuilder::enterCFG(CFG *Cfg, const NamedDecl *D,
-                            const CFGBlock *First) {
-  // Perform initial setup operations.
-  unsigned NBlocks = Cfg->getNumBlockIDs();
-  Scfg = new (Arena) til::SCFG(Arena, NBlocks);
-
-  // allocate all basic blocks immediately, to handle forward references.
-  BBInfo.resize(NBlocks);
-  BlockMap.resize(NBlocks, nullptr);
-  // create map from clang blockID to til::BasicBlocks
-  for (auto *B : *Cfg) {
-    auto *BB = new (Arena) til::BasicBlock(Arena);
-    BB->reserveInstructions(B->size());
-    BlockMap[B->getBlockID()] = BB;
-  }
-
-  CurrentBB = lookupBlock(&Cfg->getEntry());
-  auto Parms = isa<ObjCMethodDecl>(D) ? cast<ObjCMethodDecl>(D)->parameters()
-                                      : cast<FunctionDecl>(D)->parameters();
-  for (auto *Pm : Parms) {
-    QualType T = Pm->getType();
-    if (!T.isTrivialType(Pm->getASTContext()))
-      continue;
-
-    // Add parameters to local variable map.
-    // FIXME: right now we emulate params with loads; that should be fixed.
-    til::SExpr *Lp = new (Arena) til::LiteralPtr(Pm);
-    til::SExpr *Ld = new (Arena) til::Load(Lp);
-    til::SExpr *V  = addStatement(Ld, nullptr, Pm);
-    addVarDecl(Pm, V);
-  }
-}
-
-void SExprBuilder::enterCFGBlock(const CFGBlock *B) {
-  // Initialize TIL basic block and add it to the CFG.
-  CurrentBB = lookupBlock(B);
-  CurrentBB->reservePredecessors(B->pred_size());
-  Scfg->add(CurrentBB);
-
-  CurrentBlockInfo = &BBInfo[B->getBlockID()];
-
-  // CurrentLVarMap is moved to ExitMap on block exit.
-  // FIXME: the entry block will hold function parameters.
-  // assert(!CurrentLVarMap.valid() && "CurrentLVarMap already initialized.");
-}
-
-void SExprBuilder::handlePredecessor(const CFGBlock *Pred) {
-  // Compute CurrentLVarMap on entry from ExitMaps of predecessors
-
-  CurrentBB->addPredecessor(BlockMap[Pred->getBlockID()]);
-  BlockInfo *PredInfo = &BBInfo[Pred->getBlockID()];
-  assert(PredInfo->UnprocessedSuccessors > 0);
-
-  if (--PredInfo->UnprocessedSuccessors == 0)
-    mergeEntryMap(std::move(PredInfo->ExitMap));
-  else
-    mergeEntryMap(PredInfo->ExitMap.clone());
-
-  ++CurrentBlockInfo->ProcessedPredecessors;
-}
-
-void SExprBuilder::handlePredecessorBackEdge(const CFGBlock *Pred) {
-  mergeEntryMapBackEdge();
-}
-
-void SExprBuilder::enterCFGBlockBody(const CFGBlock *B) {
-  // The merge*() methods have created arguments.
-  // Push those arguments onto the basic block.
-  CurrentBB->arguments().reserve(
-    static_cast<unsigned>(CurrentArguments.size()), Arena);
-  for (auto *A : CurrentArguments)
-    CurrentBB->addArgument(A);
-}
-
-void SExprBuilder::handleStatement(const Stmt *S) {
-  til::SExpr *E = translate(S, nullptr);
-  addStatement(E, S);
-}
-
-void SExprBuilder::handleDestructorCall(const VarDecl *VD,
-                                        const CXXDestructorDecl *DD) {
-  til::SExpr *Sf = new (Arena) til::LiteralPtr(VD);
-  til::SExpr *Dr = new (Arena) til::LiteralPtr(DD);
-  til::SExpr *Ap = new (Arena) til::Apply(Dr, Sf);
-  til::SExpr *E = new (Arena) til::Call(Ap);
-  addStatement(E, nullptr);
-}
-
-void SExprBuilder::exitCFGBlockBody(const CFGBlock *B) {
-  CurrentBB->instructions().reserve(
-    static_cast<unsigned>(CurrentInstructions.size()), Arena);
-  for (auto *V : CurrentInstructions)
-    CurrentBB->addInstruction(V);
-
-  // Create an appropriate terminator
-  unsigned N = B->succ_size();
-  auto It = B->succ_begin();
-  if (N == 1) {
-    til::BasicBlock *BB = *It ? lookupBlock(*It) : nullptr;
-    // TODO: set index
-    unsigned Idx = BB ? BB->findPredecessorIndex(CurrentBB) : 0;
-    auto *Tm = new (Arena) til::Goto(BB, Idx);
-    CurrentBB->setTerminator(Tm);
-  }
-  else if (N == 2) {
-    til::SExpr *C = translate(B->getTerminatorCondition(true), nullptr);
-    til::BasicBlock *BB1 = *It ? lookupBlock(*It) : nullptr;
-    ++It;
-    til::BasicBlock *BB2 = *It ? lookupBlock(*It) : nullptr;
-    // FIXME: make sure these aren't critical edges.
-    auto *Tm = new (Arena) til::Branch(C, BB1, BB2);
-    CurrentBB->setTerminator(Tm);
-  }
-}
-
-void SExprBuilder::handleSuccessor(const CFGBlock *Succ) {
-  ++CurrentBlockInfo->UnprocessedSuccessors;
-}
-
-void SExprBuilder::handleSuccessorBackEdge(const CFGBlock *Succ) {
-  mergePhiNodesBackEdge(Succ);
-  ++BBInfo[Succ->getBlockID()].ProcessedPredecessors;
-}
-
-void SExprBuilder::exitCFGBlock(const CFGBlock *B) {
-  CurrentArguments.clear();
-  CurrentInstructions.clear();
-  CurrentBlockInfo->ExitMap = std::move(CurrentLVarMap);
-  CurrentBB = nullptr;
-  CurrentBlockInfo = nullptr;
-}
-
-void SExprBuilder::exitCFG(const CFGBlock *Last) {
-  for (auto *Ph : IncompleteArgs) {
-    if (Ph->status() == til::Phi::PH_Incomplete)
-      simplifyIncompleteArg(Ph);
-  }
-
-  CurrentArguments.clear();
-  CurrentInstructions.clear();
-  IncompleteArgs.clear();
-}
-
-#ifndef NDEBUG
-namespace {
-
-class TILPrinter :
-    public til::PrettyPrinter<TILPrinter, llvm::raw_ostream> {};
-
-} // namespace
-
-namespace clang {
-namespace threadSafety {
-
-void printSCFG(CFGWalker &Walker) {
-  llvm::BumpPtrAllocator Bpa;
-  til::MemRegionRef Arena(&Bpa);
-  SExprBuilder SxBuilder(Arena);
-  til::SCFG *Scfg = SxBuilder.buildCFG(Walker);
-  TILPrinter::print(Scfg, llvm::errs());
-}
-
-} // namespace threadSafety
-} // namespace clang
-#endif // NDEBUG
