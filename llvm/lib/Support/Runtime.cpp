@@ -9,9 +9,9 @@
 // Zap's own definitions of the C runtime functions it uses, so its images link
 // no C runtime (ZAP.md): the global operator new and delete, the memory and
 // string functions the compiler and the code call, and on Windows __chkstk,
-// _fltused and _purecall. The C runtime's definitions sit in their own
-// archive members, which the linker no longer pulls in once these resolve the
-// names first.
+// _fltused and _purecall. The C runtime's definitions sit in their own archive
+// members, which the linker no longer pulls in once these resolve the names
+// first. STLRuntime.cpp does the same for the Microsoft STL's library.
 //
 // operator new and delete are the fallback for code not yet in arenas, on the
 // allocator of Zap's malloc and free (rpmalloc on Windows). On Windows the
@@ -220,6 +220,12 @@ NO_BUILTIN("strncpy") char *strncpy(char *To, const char *From, size_t Max) {
   for (; N < Max; ++N)
     To[N] = '\0';
   return To;
+}
+
+NO_BUILTIN("strdup") char *strdup(const char *String) {
+  size_t Bytes = strlen(String) + 1;
+  char *Copy = static_cast<char *>(malloc(Bytes));
+  return Copy ? static_cast<char *>(memcpy(Copy, String, Bytes)) : nullptr;
 }
 
 #ifdef _WIN32
