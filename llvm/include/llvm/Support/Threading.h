@@ -222,6 +222,11 @@ using once_flag = std::once_flag;
     return S;
   }
 
+#ifdef _WIN32
+  /// Runs \p Function(\p Argument) on the system's thread pool.
+  LLVM_ABI void run_in_background(void (*Function)(void *), void *Argument);
+#endif
+
   /// Return the current thread id, as used in various OS system calls.
   /// Note that not all platforms guarantee that the value returned will be
   /// unique across the entire system, so portable code should not assume
