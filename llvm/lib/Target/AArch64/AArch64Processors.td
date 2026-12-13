@@ -1320,192 +1320,192 @@ def ProcessorFeatures {
 // optimizations. We use a fixed load latency of 4 as the a510 scheduling model
 // has a latency of 2 for most loads which is disproportionately low for many
 // cpus.
-def : ProcessorModel<"generic", CortexA510Model, ProcessorFeatures.Generic,
+def : ProcessorModel<"generic", CortexA510Sched, ProcessorFeatures.Generic,
                      [FeatureFuseAES, FeatureFuseAdrpAdd, FeaturePostRAScheduler,
                       FeatureEnableSelectOptimize, FeatureFixedLoadLatency4]>;
-def : ProcessorModel<"cortex-a34", CortexA53Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a34", CortexA53Sched, ProcessorFeatures.A53,
                      [TuneA35]>;
-def : ProcessorModel<"cortex-a35", CortexA53Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a35", CortexA53Sched, ProcessorFeatures.A53,
                      [TuneA35]>;
-def : ProcessorModel<"cortex-a320", CortexA320Model, ProcessorFeatures.A320,
+def : ProcessorModel<"cortex-a320", CortexA320Sched, ProcessorFeatures.A320,
                      [TuneA320]>;
-def : ProcessorModel<"cortex-a53", CortexA53Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a53", CortexA53Sched, ProcessorFeatures.A53,
                      [TuneA53]>;
-def : ProcessorModel<"cortex-a55", CortexA55Model, ProcessorFeatures.A55,
+def : ProcessorModel<"cortex-a55", CortexA55Sched, ProcessorFeatures.A55,
                      [TuneA55]>;
-def : ProcessorModel<"cortex-a510", CortexA510Model, ProcessorFeatures.A510,
+def : ProcessorModel<"cortex-a510", CortexA510Sched, ProcessorFeatures.A510,
                      [TuneA510]>;
-def : ProcessorModel<"cortex-a520", CortexA510Model, ProcessorFeatures.A520,
+def : ProcessorModel<"cortex-a520", CortexA510Sched, ProcessorFeatures.A520,
                      [TuneA520]>;
-def : ProcessorModel<"cortex-a520ae", CortexA510Model, ProcessorFeatures.A520AE,
+def : ProcessorModel<"cortex-a520ae", CortexA510Sched, ProcessorFeatures.A520AE,
                      [TuneA520AE]>;
-def : ProcessorModel<"c1-nano", C1NanoModel,
+def : ProcessorModel<"c1-nano", C1NanoSched,
                      ProcessorFeatures.C1Nano, [TuneC1Nano]>;
-def : ProcessorModel<"cortex-a57", CortexA57Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a57", CortexA57Sched, ProcessorFeatures.A53,
                      [TuneA57]>;
-def : ProcessorModel<"cortex-a65", CortexA53Model, ProcessorFeatures.A65,
+def : ProcessorModel<"cortex-a65", CortexA53Sched, ProcessorFeatures.A65,
                      [TuneA65]>;
-def : ProcessorModel<"cortex-a65ae", CortexA53Model, ProcessorFeatures.A65,
+def : ProcessorModel<"cortex-a65ae", CortexA53Sched, ProcessorFeatures.A65,
                      [TuneA65]>;
-def : ProcessorModel<"cortex-a72", CortexA57Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a72", CortexA57Sched, ProcessorFeatures.A53,
                      [TuneA72]>;
-def : ProcessorModel<"cortex-a73", CortexA57Model, ProcessorFeatures.A53,
+def : ProcessorModel<"cortex-a73", CortexA57Sched, ProcessorFeatures.A53,
                      [TuneA73]>;
-def : ProcessorModel<"cortex-a75", CortexA57Model, ProcessorFeatures.A55,
+def : ProcessorModel<"cortex-a75", CortexA57Sched, ProcessorFeatures.A55,
                      [TuneA75]>;
-def : ProcessorModel<"cortex-a76", NeoverseN1Model, ProcessorFeatures.A76,
+def : ProcessorModel<"cortex-a76", NeoverseN1Sched, ProcessorFeatures.A76,
                      [TuneA76]>;
-def : ProcessorModel<"cortex-a76ae", NeoverseN1Model, ProcessorFeatures.A76,
+def : ProcessorModel<"cortex-a76ae", NeoverseN1Sched, ProcessorFeatures.A76,
                      [TuneA76]>;
-def : ProcessorModel<"cortex-a77", NeoverseN2Model, ProcessorFeatures.A77,
+def : ProcessorModel<"cortex-a77", NeoverseN2Sched, ProcessorFeatures.A77,
                      [TuneA77]>;
-def : ProcessorModel<"cortex-a78", NeoverseN2Model, ProcessorFeatures.A78,
+def : ProcessorModel<"cortex-a78", NeoverseN2Sched, ProcessorFeatures.A78,
                      [TuneA78]>;
-def : ProcessorModel<"cortex-a78ae", NeoverseN2Model, ProcessorFeatures.A78AE,
+def : ProcessorModel<"cortex-a78ae", NeoverseN2Sched, ProcessorFeatures.A78AE,
                      [TuneA78AE]>;
-def : ProcessorModel<"cortex-a78c", NeoverseN2Model, ProcessorFeatures.A78C,
+def : ProcessorModel<"cortex-a78c", NeoverseN2Sched, ProcessorFeatures.A78C,
                      [TuneA78C]>;
-def : ProcessorModel<"cortex-a710", NeoverseN2Model, ProcessorFeatures.A710,
+def : ProcessorModel<"cortex-a710", NeoverseN2Sched, ProcessorFeatures.A710,
                      [TuneA710]>;
-def : ProcessorModel<"cortex-a715", NeoverseN2Model, ProcessorFeatures.A715,
+def : ProcessorModel<"cortex-a715", NeoverseN2Sched, ProcessorFeatures.A715,
                      [TuneA715]>;
-def : ProcessorModel<"cortex-a720", NeoverseN2Model, ProcessorFeatures.A720,
+def : ProcessorModel<"cortex-a720", NeoverseN2Sched, ProcessorFeatures.A720,
                      [TuneA720]>;
-def : ProcessorModel<"cortex-a720ae", NeoverseN2Model, ProcessorFeatures.A720AE,
+def : ProcessorModel<"cortex-a720ae", NeoverseN2Sched, ProcessorFeatures.A720AE,
                      [TuneA720AE]>;
-def : ProcessorModel<"cortex-a725", NeoverseN3Model, ProcessorFeatures.A725,
+def : ProcessorModel<"cortex-a725", NeoverseN3Sched, ProcessorFeatures.A725,
                      [TuneA725]>;
-def : ProcessorModel<"c1-pro", NeoverseN3Model,
+def : ProcessorModel<"c1-pro", NeoverseN3Sched,
                      ProcessorFeatures.C1Pro, [TuneC1Pro]>;
 def : ProcessorAlias<"c2-pro", "c1-pro">;
-def : ProcessorModel<"cortex-r82", CortexA55Model, ProcessorFeatures.R82,
+def : ProcessorModel<"cortex-r82", CortexA55Sched, ProcessorFeatures.R82,
                      [TuneR82]>;
-def : ProcessorModel<"cortex-r82ae", CortexA55Model, ProcessorFeatures.R82AE,
+def : ProcessorModel<"cortex-r82ae", CortexA55Sched, ProcessorFeatures.R82AE,
                      [TuneR82AE]>;
-def : ProcessorModel<"cortex-x1", NeoverseV1Model, ProcessorFeatures.X1,
+def : ProcessorModel<"cortex-x1", NeoverseV1Sched, ProcessorFeatures.X1,
                      [TuneX1]>;
-def : ProcessorModel<"cortex-x1c", NeoverseV1Model, ProcessorFeatures.X1C,
+def : ProcessorModel<"cortex-x1c", NeoverseV1Sched, ProcessorFeatures.X1C,
                      [TuneX1]>;
-def : ProcessorModel<"cortex-x2", NeoverseV2Model, ProcessorFeatures.X2,
+def : ProcessorModel<"cortex-x2", NeoverseV2Sched, ProcessorFeatures.X2,
                      [TuneX2]>;
-def : ProcessorModel<"cortex-x3", NeoverseV2Model, ProcessorFeatures.X3,
+def : ProcessorModel<"cortex-x3", NeoverseV2Sched, ProcessorFeatures.X3,
                      [TuneX3]>;
-def : ProcessorModel<"cortex-x4", NeoverseV3Model, ProcessorFeatures.X4,
+def : ProcessorModel<"cortex-x4", NeoverseV3Sched, ProcessorFeatures.X4,
                      [TuneX4]>;
-def : ProcessorModel<"cortex-x925", NeoverseV3Model, ProcessorFeatures.X925,
+def : ProcessorModel<"cortex-x925", NeoverseV3Sched, ProcessorFeatures.X925,
                      [TuneX925]>;
-def : ProcessorModel<"c1-premium", C1PremiumModel,
+def : ProcessorModel<"c1-premium", C1PremiumSched,
                      ProcessorFeatures.C1Premium, [TuneC1Premium]>;
-def : ProcessorModel<"c1-ultra", C1UltraModel,
+def : ProcessorModel<"c1-ultra", C1UltraSched,
                      ProcessorFeatures.C1Ultra, [TuneC1Ultra]>;
-def : ProcessorModel<"c2-ultra", C1UltraModel,
+def : ProcessorModel<"c2-ultra", C1UltraSched,
                      ProcessorFeatures.C2Ultra, [TuneC2Ultra]>;
-def : ProcessorModel<"gb10", NeoverseV3Model, ProcessorFeatures.GB10,
+def : ProcessorModel<"gb10", NeoverseV3Sched, ProcessorFeatures.GB10,
                      [TuneX925]>;
-def : ProcessorModel<"grace", NeoverseV2Model, ProcessorFeatures.Grace,
+def : ProcessorModel<"grace", NeoverseV2Sched, ProcessorFeatures.Grace,
                      [TuneNeoverseV2]>;
-def : ProcessorModel<"neoverse-e1", CortexA53Model,
+def : ProcessorModel<"neoverse-e1", CortexA53Sched,
                      ProcessorFeatures.NeoverseE1, [TuneNeoverseE1]>;
-def : ProcessorModel<"neoverse-n1", NeoverseN1Model,
+def : ProcessorModel<"neoverse-n1", NeoverseN1Sched,
                      ProcessorFeatures.NeoverseN1, [TuneNeoverseN1]>;
-def : ProcessorModel<"neoverse-n2", NeoverseN2Model,
+def : ProcessorModel<"neoverse-n2", NeoverseN2Sched,
                      ProcessorFeatures.NeoverseN2, [TuneNeoverseN2]>;
 def : ProcessorAlias<"cobalt-100", "neoverse-n2">;
-def : ProcessorModel<"neoverse-n3", NeoverseN3Model,
+def : ProcessorModel<"neoverse-n3", NeoverseN3Sched,
                      ProcessorFeatures.NeoverseN3, [TuneNeoverseN3]>;
-def : ProcessorModel<"neoverse-512tvb", NeoverseV1Model,
+def : ProcessorModel<"neoverse-512tvb", NeoverseV1Sched,
                      ProcessorFeatures.Neoverse512TVB, [TuneNeoverse512TVB]>;
-def : ProcessorModel<"neoverse-v1", NeoverseV1Model,
+def : ProcessorModel<"neoverse-v1", NeoverseV1Sched,
                      ProcessorFeatures.NeoverseV1, [TuneNeoverseV1]>;
-def : ProcessorModel<"neoverse-v2", NeoverseV2Model,
+def : ProcessorModel<"neoverse-v2", NeoverseV2Sched,
                      ProcessorFeatures.NeoverseV2, [TuneNeoverseV2]>;
-def : ProcessorModel<"neoverse-v3", NeoverseV3Model,
+def : ProcessorModel<"neoverse-v3", NeoverseV3Sched,
                      ProcessorFeatures.NeoverseV3, [TuneNeoverseV3]>;
-def : ProcessorModel<"neoverse-v3ae", NeoverseV3AEModel,
+def : ProcessorModel<"neoverse-v3ae", NeoverseV3AESched,
                      ProcessorFeatures.NeoverseV3AE, [TuneNeoverseV3AE]>;
 def : ProcessorAlias<"armagicpu", "neoverse-v3ae">;
-def : ProcessorModel<"exynos-m3", ExynosM3Model, ProcessorFeatures.ExynosM3,
+def : ProcessorModel<"exynos-m3", ExynosM3Sched, ProcessorFeatures.ExynosM3,
                      [TuneExynosM3]>;
-def : ProcessorModel<"exynos-m4", ExynosM4Model, ProcessorFeatures.ExynosM4,
+def : ProcessorModel<"exynos-m4", ExynosM4Sched, ProcessorFeatures.ExynosM4,
                      [TuneExynosM4]>;
-def : ProcessorModel<"exynos-m5", ExynosM5Model, ProcessorFeatures.ExynosM4,
+def : ProcessorModel<"exynos-m5", ExynosM5Sched, ProcessorFeatures.ExynosM4,
                      [TuneExynosM4]>;
-def : ProcessorModel<"falkor", FalkorModel, ProcessorFeatures.Falkor,
+def : ProcessorModel<"falkor", FalkorSched, ProcessorFeatures.Falkor,
                      [TuneFalkor]>;
-def : ProcessorModel<"saphira", FalkorModel, ProcessorFeatures.Saphira,
+def : ProcessorModel<"saphira", FalkorSched, ProcessorFeatures.Saphira,
                      [TuneSaphira]>;
-def : ProcessorModel<"kryo", KryoModel, ProcessorFeatures.A53, [TuneKryo]>;
+def : ProcessorModel<"kryo", KryoSched, ProcessorFeatures.A53, [TuneKryo]>;
 
 // Cavium ThunderX/ThunderX T8X  Processors
-def : ProcessorModel<"thunderx", ThunderXT8XModel,  ProcessorFeatures.ThunderX,
+def : ProcessorModel<"thunderx", ThunderXT8XSched,  ProcessorFeatures.ThunderX,
                      [TuneThunderX]>;
-def : ProcessorModel<"thunderxt88", ThunderXT8XModel,
+def : ProcessorModel<"thunderxt88", ThunderXT8XSched,
                      ProcessorFeatures.ThunderX, [TuneThunderXT88]>;
-def : ProcessorModel<"thunderxt81", ThunderXT8XModel,
+def : ProcessorModel<"thunderxt81", ThunderXT8XSched,
                      ProcessorFeatures.ThunderX, [TuneThunderXT81]>;
-def : ProcessorModel<"thunderxt83", ThunderXT8XModel,
+def : ProcessorModel<"thunderxt83", ThunderXT8XSched,
                      ProcessorFeatures.ThunderX, [TuneThunderXT83]>;
 // Cavium ThunderX2T9X  Processors. Formerly Broadcom Vulcan.
-def : ProcessorModel<"thunderx2t99", ThunderX2T99Model,
+def : ProcessorModel<"thunderx2t99", ThunderX2T99Sched,
                      ProcessorFeatures.ThunderX2T99, [TuneThunderX2T99]>;
 // Marvell ThunderX3T110 Processors.
-def : ProcessorModel<"thunderx3t110", ThunderX3T110Model,
+def : ProcessorModel<"thunderx3t110", ThunderX3T110Sched,
                      ProcessorFeatures.ThunderX3T110, [TuneThunderX3T110]>;
 
 // HiSilicon Processors.
-def : ProcessorModel<"tsv110", TSV110Model, ProcessorFeatures.TSV110,
+def : ProcessorModel<"tsv110", TSV110Sched, ProcessorFeatures.TSV110,
                      [TuneTSV110]>;
-def : ProcessorModel<"hip12", HIP12Model, ProcessorFeatures.HIP12,
+def : ProcessorModel<"hip12", HIP12Sched, ProcessorFeatures.HIP12,
                      [TuneHIP12]>;
 
 // Apple CPUs
 
-def : ProcessorModel<"apple-a7", CycloneModel, ProcessorFeatures.AppleA7,
+def : ProcessorModel<"apple-a7", CycloneSched, ProcessorFeatures.AppleA7,
                      [TuneAppleA7]>;
 // Support cyclone as an alias for apple-a7 so we can still LTO old bitcode.
 def : ProcessorAlias<"cyclone", "apple-a7">;
 def : ProcessorAlias<"apple-a8", "apple-a7">;
 def : ProcessorAlias<"apple-a9", "apple-a7">;
 
-def : ProcessorModel<"apple-a10", CycloneModel, ProcessorFeatures.AppleA10,
+def : ProcessorModel<"apple-a10", CycloneSched, ProcessorFeatures.AppleA10,
                      [TuneAppleA10]>;
 
-def : ProcessorModel<"apple-a11", CycloneModel, ProcessorFeatures.AppleA11,
+def : ProcessorModel<"apple-a11", CycloneSched, ProcessorFeatures.AppleA11,
                      [TuneAppleA11]>;
 
-def : ProcessorModel<"apple-a12", CycloneModel, ProcessorFeatures.AppleA12,
+def : ProcessorModel<"apple-a12", CycloneSched, ProcessorFeatures.AppleA12,
                      [TuneAppleA12]>;
 def : ProcessorAlias<"apple-s4", "apple-a12">;
 def : ProcessorAlias<"apple-s5", "apple-a12">;
 
-def : ProcessorModel<"apple-a13", CycloneModel, ProcessorFeatures.AppleA13,
+def : ProcessorModel<"apple-a13", CycloneSched, ProcessorFeatures.AppleA13,
                      [TuneAppleA13]>;
 def : ProcessorAlias<"apple-s6", "apple-a13">;
 def : ProcessorAlias<"apple-s7", "apple-a13">;
 def : ProcessorAlias<"apple-s8", "apple-a13">;
 
-def : ProcessorModel<"apple-a14", CycloneModel, ProcessorFeatures.AppleA14,
+def : ProcessorModel<"apple-a14", CycloneSched, ProcessorFeatures.AppleA14,
                      [TuneAppleA14]>;
 def : ProcessorAlias<"apple-m1", "apple-a14">;
 
-def : ProcessorModel<"apple-a15", CycloneModel, ProcessorFeatures.AppleA15,
+def : ProcessorModel<"apple-a15", CycloneSched, ProcessorFeatures.AppleA15,
                      [TuneAppleA15]>;
 def : ProcessorAlias<"apple-m2", "apple-a15">;
 
-def : ProcessorModel<"apple-a16", CycloneModel, ProcessorFeatures.AppleA16,
+def : ProcessorModel<"apple-a16", CycloneSched, ProcessorFeatures.AppleA16,
                      [TuneAppleA16]>;
 def : ProcessorAlias<"apple-m3", "apple-a16">;
 def : ProcessorAlias<"apple-s9", "apple-a16">;
 def : ProcessorAlias<"apple-s10", "apple-a16">;
 
-def : ProcessorModel<"apple-a17", CycloneModel, ProcessorFeatures.AppleA17,
+def : ProcessorModel<"apple-a17", CycloneSched, ProcessorFeatures.AppleA17,
                      [TuneAppleA17]>;
 
-def : ProcessorModel<"apple-m4", CycloneModel, ProcessorFeatures.AppleM4,
+def : ProcessorModel<"apple-m4", CycloneSched, ProcessorFeatures.AppleM4,
                      [TuneAppleM4]>;
 def : ProcessorAlias<"apple-a18", "apple-m4">;
 
-def : ProcessorModel<"apple-m5", CycloneModel, ProcessorFeatures.AppleM5,
+def : ProcessorModel<"apple-m5", CycloneSched, ProcessorFeatures.AppleM5,
                      [TuneAppleM5]>;
 def : ProcessorAlias<"apple-a19", "apple-m5">;
 
@@ -1514,11 +1514,11 @@ def : ProcessorAlias<"apple-latest", "apple-m5">;
 
 
 // Fujitsu A64FX
-def : ProcessorModel<"a64fx", A64FXModel, ProcessorFeatures.A64FX,
+def : ProcessorModel<"a64fx", A64FXSched, ProcessorFeatures.A64FX,
                      [TuneA64FX]>;
 
 // Fujitsu FUJITSU-MONAKA
-def : ProcessorModel<"fujitsu-monaka", A64FXModel, ProcessorFeatures.MONAKA,
+def : ProcessorModel<"fujitsu-monaka", A64FXSched, ProcessorFeatures.MONAKA,
                      [TuneMONAKA]>;
 
 // Nvidia Carmel
@@ -1526,26 +1526,26 @@ def : ProcessorModel<"carmel", NoSchedModel, ProcessorFeatures.Carmel,
                      [TuneCarmel]>;
 
 // NVIDIA Olympus
-def : ProcessorModel<"olympus", OlympusModel, ProcessorFeatures.Olympus,
+def : ProcessorModel<"olympus", OlympusSched, ProcessorFeatures.Olympus,
                      [TuneOlympus]>;
 
 // NVIDIA Rigel
-def : ProcessorModel<"rigel", OlympusModel, ProcessorFeatures.Olympus,
+def : ProcessorModel<"rigel", OlympusSched, ProcessorFeatures.Olympus,
                      [TuneOlympus]>;
 
 // Ampere Computing
-def : ProcessorModel<"ampere1", Ampere1Model, ProcessorFeatures.Ampere1,
+def : ProcessorModel<"ampere1", Ampere1Sched, ProcessorFeatures.Ampere1,
                      [TuneAmpere1]>;
 
-def : ProcessorModel<"ampere1a", Ampere1Model, ProcessorFeatures.Ampere1A,
+def : ProcessorModel<"ampere1a", Ampere1Sched, ProcessorFeatures.Ampere1A,
                      [TuneAmpere1A]>;
 
-def : ProcessorModel<"ampere1b", Ampere1BModel, ProcessorFeatures.Ampere1B,
+def : ProcessorModel<"ampere1b", Ampere1BSched, ProcessorFeatures.Ampere1B,
                      [TuneAmpere1B]>;
 
-def : ProcessorModel<"ampere1c", NeoverseN3Model, ProcessorFeatures.Ampere1C,
+def : ProcessorModel<"ampere1c", NeoverseN3Sched, ProcessorFeatures.Ampere1C,
                      [TuneAmpere1C]>;
 
 // Qualcomm Oryon
-def : ProcessorModel<"oryon-1", OryonModel, ProcessorFeatures.Oryon,
+def : ProcessorModel<"oryon-1", OryonSched, ProcessorFeatures.Oryon,
                        [TuneOryon]>;

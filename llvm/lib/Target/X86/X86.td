@@ -925,26 +925,7 @@ def X86InstrInfo : InstrInfo;
 // X86 Scheduler Models
 //===----------------------------------------------------------------------===//
 
-include "X86ScheduleAtom.td"
-include "X86SchedSandyBridge.td"
-include "X86SchedHaswell.td"
-include "X86SchedBroadwell.td"
-include "X86ScheduleSLM.td"
-include "X86ScheduleZnver1.td"
-include "X86ScheduleZnver2.td"
-include "X86ScheduleZnver3.td"
-include "X86ScheduleZnver4.td"
-include "X86ScheduleBdVer2.td"
-include "X86ScheduleBtVer2.td"
-include "X86SchedSkylakeClient.td"
-include "X86SchedSkylakeServer.td"
-include "X86SchedIceLake.td"
-include "X86SchedAlderlakeP.td"
-include "X86SchedLunarlakeP.td"
-include "X86SchedSapphireRapids.td"
-include "X86ScheduleC864GM4.td"
-include "X86ScheduleC864GM7.td"
-include "X86ScheduleC864GM8.td"
+include "X86SchedModels.td"
 
 
 //===----------------------------------------------------------------------===//
@@ -1893,7 +1874,7 @@ class ProcModel<string Name, SchedMachineModel Model,
 // NOTE: As a default tuning, "generic" aims to produce code optimized for the
 // most common X86 processors. The tunings might be changed over time. It is
 // recommended to use "tune-cpu"="x86-64" in function attribute for consistency.
-def : ProcModel<"generic", SandyBridgeModel,
+def : ProcModel<"generic", SandyBridgeSched,
                 [FeatureX87, FeatureCX8, FeatureX86_64],
                 [TuningSlow3OpsLEA,
                  TuningSlowDivide64,
@@ -1957,7 +1938,7 @@ def : Proc<"lakemont", [FeatureCX8],
                        [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
 
 // Intel Core Duo.
-def : ProcModel<"yonah", SandyBridgeModel,
+def : ProcModel<"yonah", SandyBridgeSched,
                 [FeatureX87, FeatureCX8, FeatureMMX, FeatureSSE3,
                  FeatureFXSR, FeatureNOPL, FeatureCMOV],
                 [TuningSlowUAMem16, TuningInsertVZEROUPPER]>;
@@ -1985,7 +1966,7 @@ def : ProcModel<"nocona", GenericPostRAModel, [
 ]>;
 
 // Intel Core 2 Solo/Duo.
-def : ProcModel<"core2", SandyBridgeModel, [
+def : ProcModel<"core2", SandyBridgeSched, [
   FeatureX87,
   FeatureCX8,
   FeatureCMOV,
@@ -2003,7 +1984,7 @@ def : ProcModel<"core2", SandyBridgeModel, [
   TuningInsertVZEROUPPER
 ]>;
 def : ProcessorAlias<"core_2_duo_ssse3", "core2">;
-def : ProcModel<"penryn", SandyBridgeModel, [
+def : ProcModel<"penryn", SandyBridgeSched, [
   FeatureX87,
   FeatureCX8,
   FeatureCMOV,
@@ -2023,127 +2004,127 @@ def : ProcModel<"penryn", SandyBridgeModel, [
 def : ProcessorAlias<"core_2_duo_sse4_1", "penryn">;
 
 // Atom CPUs.
-def : ProcModel<"bonnell", AtomModel, ProcessorFeatures.AtomFeatures,
+def : ProcModel<"bonnell", AtomSched, ProcessorFeatures.AtomFeatures,
                 ProcessorFeatures.AtomTuning>;
 def : ProcessorAlias<"atom", "bonnell">;
 
-def : ProcModel<"silvermont", SLMModel, ProcessorFeatures.SLMFeatures,
+def : ProcModel<"silvermont", SLMSched, ProcessorFeatures.SLMFeatures,
                 ProcessorFeatures.SLMTuning>;
 def : ProcessorAlias<"slm", "silvermont">;
 def : ProcessorAlias<"atom_sse4_2", "silvermont">;
 
-def : ProcModel<"atom_sse4_2_movbe", SLMModel, ProcessorFeatures.GLMFeatures,
+def : ProcModel<"atom_sse4_2_movbe", SLMSched, ProcessorFeatures.GLMFeatures,
                 ProcessorFeatures.SLMTuning>;
-def : ProcModel<"goldmont", SLMModel, ProcessorFeatures.GLMFeatures,
+def : ProcModel<"goldmont", SLMSched, ProcessorFeatures.GLMFeatures,
                 ProcessorFeatures.GLMTuning>;
-def : ProcModel<"goldmont_plus", SLMModel, ProcessorFeatures.GLPFeatures,
+def : ProcModel<"goldmont_plus", SLMSched, ProcessorFeatures.GLPFeatures,
                 ProcessorFeatures.GLPTuning>;
 def : ProcessorAlias<"goldmont-plus", "goldmont_plus">;
-def : ProcModel<"tremont", SLMModel, ProcessorFeatures.TRMFeatures,
+def : ProcModel<"tremont", SLMSched, ProcessorFeatures.TRMFeatures,
                 ProcessorFeatures.TRMTuning>;
 
 // "Arrandale" along with corei3 and corei5
-def : ProcModel<"nehalem", SandyBridgeModel, ProcessorFeatures.NHMFeatures,
+def : ProcModel<"nehalem", SandyBridgeSched, ProcessorFeatures.NHMFeatures,
                 ProcessorFeatures.NHMTuning>;
 def : ProcessorAlias<"corei7", "nehalem">;
 def : ProcessorAlias<"core_i7_sse4_2", "nehalem">;
 
 // Westmere is the corei3/i5/i7 path from nehalem to sandybridge
-def : ProcModel<"westmere", SandyBridgeModel, ProcessorFeatures.WSMFeatures,
+def : ProcModel<"westmere", SandyBridgeSched, ProcessorFeatures.WSMFeatures,
                 ProcessorFeatures.WSMTuning>;
 def : ProcessorAlias<"core_aes_pclmulqdq", "westmere">;
 
-def : ProcModel<"sandybridge", SandyBridgeModel, ProcessorFeatures.SNBFeatures,
+def : ProcModel<"sandybridge", SandyBridgeSched, ProcessorFeatures.SNBFeatures,
                 ProcessorFeatures.SNBTuning>;
 def : ProcessorAlias<"corei7-avx", "sandybridge">;
 def : ProcessorAlias<"core_2nd_gen_avx", "sandybridge">;
 
-def : ProcModel<"ivybridge", SandyBridgeModel, ProcessorFeatures.IVBFeatures,
+def : ProcModel<"ivybridge", SandyBridgeSched, ProcessorFeatures.IVBFeatures,
                 ProcessorFeatures.IVBTuning>;
 def : ProcessorAlias<"core-avx-i", "ivybridge">;
 def : ProcessorAlias<"core_3rd_gen_avx", "ivybridge">;
 
-def : ProcModel<"haswell", HaswellModel, ProcessorFeatures.HSWFeatures,
+def : ProcModel<"haswell", HaswellSched, ProcessorFeatures.HSWFeatures,
                 ProcessorFeatures.HSWTuning>;
 def : ProcessorAlias<"core-avx2", "haswell">;
 def : ProcessorAlias<"core_4th_gen_avx", "haswell">;
 def : ProcessorAlias<"core_4th_gen_avx_tsx", "haswell">;
 
-def : ProcModel<"broadwell", BroadwellModel, ProcessorFeatures.BDWFeatures,
+def : ProcModel<"broadwell", BroadwellSched, ProcessorFeatures.BDWFeatures,
                 ProcessorFeatures.BDWTuning>;
 def : ProcessorAlias<"core_5th_gen_avx", "broadwell">;
 def : ProcessorAlias<"core_5th_gen_avx_tsx", "broadwell">;
 
-def : ProcModel<"skylake", SkylakeClientModel, ProcessorFeatures.SKLFeatures,
+def : ProcModel<"skylake", SkylakeClientSched, ProcessorFeatures.SKLFeatures,
                 ProcessorFeatures.SKLTuning>;
 
 // FIXME: define KNL scheduler model
-def : ProcModel<"knl", HaswellModel, ProcessorFeatures.KNLFeatures,
+def : ProcModel<"knl", HaswellSched, ProcessorFeatures.KNLFeatures,
                 ProcessorFeatures.KNLTuning>;
 def : ProcessorAlias<"mic_avx512", "knl">;
-def : ProcModel<"knm", HaswellModel, ProcessorFeatures.KNMFeatures,
+def : ProcModel<"knm", HaswellSched, ProcessorFeatures.KNMFeatures,
                 ProcessorFeatures.KNLTuning>;
 
-def : ProcModel<"skylake-avx512", SkylakeServerModel, ProcessorFeatures.SKXFeatures,
+def : ProcModel<"skylake-avx512", SkylakeServerSched, ProcessorFeatures.SKXFeatures,
                 ProcessorFeatures.SKXTuning>;
 def : ProcessorAlias<"skx", "skylake-avx512">;
 def : ProcessorAlias<"skylake_avx512", "skylake-avx512">;
 
-def : ProcModel<"cascadelake", SkylakeServerModel,
+def : ProcModel<"cascadelake", SkylakeServerSched,
                 ProcessorFeatures.CLXFeatures, ProcessorFeatures.CLXTuning>;
-def : ProcModel<"cooperlake", SkylakeServerModel,
+def : ProcModel<"cooperlake", SkylakeServerSched,
                 ProcessorFeatures.CPXFeatures, ProcessorFeatures.CPXTuning>;
-def : ProcModel<"cannonlake", SkylakeServerModel,
+def : ProcModel<"cannonlake", SkylakeServerSched,
                 ProcessorFeatures.CNLFeatures, ProcessorFeatures.CNLTuning>;
-def : ProcModel<"icelake-client", IceLakeModel,
+def : ProcModel<"icelake-client", IceLakeSched,
                 ProcessorFeatures.ICLFeatures, ProcessorFeatures.ICLTuning>;
 def : ProcessorAlias<"icelake_client", "icelake-client">;
-def : ProcModel<"rocketlake", IceLakeModel,
+def : ProcModel<"rocketlake", IceLakeSched,
                 ProcessorFeatures.ICLFeatures, ProcessorFeatures.ICLTuning>;
-def : ProcModel<"icelake-server", IceLakeModel,
+def : ProcModel<"icelake-server", IceLakeSched,
                 ProcessorFeatures.ICXFeatures, ProcessorFeatures.ICXTuning>;
 def : ProcessorAlias<"icelake_server", "icelake-server">;
-def : ProcModel<"tigerlake", IceLakeModel,
+def : ProcModel<"tigerlake", IceLakeSched,
                 ProcessorFeatures.TGLFeatures, ProcessorFeatures.TGLTuning>;
-def : ProcModel<"sapphirerapids", SapphireRapidsModel,
+def : ProcModel<"sapphirerapids", SapphireRapidsSched,
                 ProcessorFeatures.SPRFeatures, ProcessorFeatures.SPRTuning>;
-def : ProcModel<"alderlake", AlderlakePModel,
+def : ProcModel<"alderlake", AlderlakePSched,
                 ProcessorFeatures.ADLFeatures, ProcessorFeatures.ADLTuning>;
 // FIXME: Use Gracemont Schedule Model when it is ready.
-def : ProcModel<"gracemont", AlderlakePModel,
+def : ProcModel<"gracemont", AlderlakePSched,
                 ProcessorFeatures.ADLFeatures, ProcessorFeatures.GRTTuning>;
 foreach P = ["sierraforest", "grandridge"] in {
-  def : ProcModel<P, AlderlakePModel, ProcessorFeatures.SRFFeatures,
+  def : ProcModel<P, AlderlakePSched, ProcessorFeatures.SRFFeatures,
                   ProcessorFeatures.GRTTuning>;
 }
-def : ProcModel<"raptorlake", AlderlakePModel,
+def : ProcModel<"raptorlake", AlderlakePSched,
                 ProcessorFeatures.ADLFeatures, ProcessorFeatures.ADLTuning>;
-def : ProcModel<"meteorlake", AlderlakePModel,
+def : ProcModel<"meteorlake", AlderlakePSched,
                 ProcessorFeatures.ADLFeatures, ProcessorFeatures.ADLTuning>;
-def : ProcModel<"arrowlake", AlderlakePModel,
+def : ProcModel<"arrowlake", AlderlakePSched,
                 ProcessorFeatures.ARLFeatures, ProcessorFeatures.ADLTuning>;
-def : ProcModel<"arrowlake-s", AlderlakePModel,
+def : ProcModel<"arrowlake-s", AlderlakePSched,
                 ProcessorFeatures.ARLSFeatures, ProcessorFeatures.ADLTuning>;
 def : ProcessorAlias<"arrowlake_s", "arrowlake-s">;
-def : ProcModel<"lunarlake", LunarlakePModel, ProcessorFeatures.ARLSFeatures,
+def : ProcModel<"lunarlake", LunarlakePSched, ProcessorFeatures.ARLSFeatures,
                 ProcessorFeatures.ADLTuning>;
 foreach P = ["pantherlake", "wildcatlake"] in {
-  def : ProcModel<P, AlderlakePModel, ProcessorFeatures.PTLFeatures,
+  def : ProcModel<P, AlderlakePSched, ProcessorFeatures.PTLFeatures,
                   ProcessorFeatures.ADLTuning>;
 }
-def : ProcModel<"novalake", AlderlakePModel, ProcessorFeatures.NVLFeatures,
+def : ProcModel<"novalake", AlderlakePSched, ProcessorFeatures.NVLFeatures,
                 ProcessorFeatures.NVLTuning>;
 
-def : ProcModel<"clearwaterforest", AlderlakePModel,
+def : ProcModel<"clearwaterforest", AlderlakePSched,
                 ProcessorFeatures.CWFFeatures, ProcessorFeatures.ADLTuning>;
-def : ProcModel<"emeraldrapids", SapphireRapidsModel,
+def : ProcModel<"emeraldrapids", SapphireRapidsSched,
                 ProcessorFeatures.SPRFeatures, ProcessorFeatures.SPRTuning>;
-def : ProcModel<"graniterapids", SapphireRapidsModel,
+def : ProcModel<"graniterapids", SapphireRapidsSched,
                 ProcessorFeatures.GNRFeatures, ProcessorFeatures.GNRTuning>;
-def : ProcModel<"graniterapids-d", SapphireRapidsModel,
+def : ProcModel<"graniterapids-d", SapphireRapidsSched,
                 ProcessorFeatures.GNRDFeatures, ProcessorFeatures.GNRTuning>;
 def : ProcessorAlias<"graniterapids_d", "graniterapids-d">;
-def : ProcModel<"diamondrapids", SapphireRapidsModel,
+def : ProcModel<"diamondrapids", SapphireRapidsSched,
                 ProcessorFeatures.DMRFeatures, ProcessorFeatures.DMRTuning>;
 
 // AMD CPUs.
@@ -2192,45 +2173,45 @@ def : ProcessorAlias<"barcelona", "amdfam10">;
 def : Proc<"btver1", ProcessorFeatures.BtVer1Features,
            ProcessorFeatures.BtVer1Tuning>;
 // Jaguar
-def : ProcModel<"btver2", BtVer2Model, ProcessorFeatures.BtVer2Features,
+def : ProcModel<"btver2", BtVer2Sched, ProcessorFeatures.BtVer2Features,
                 ProcessorFeatures.BtVer2Tuning>;
 
 // Bulldozer
-def : ProcModel<"bdver1", BdVer2Model, ProcessorFeatures.BdVer1Features,
+def : ProcModel<"bdver1", BdVer2Sched, ProcessorFeatures.BdVer1Features,
                 ProcessorFeatures.BdVer1Tuning>;
 // Piledriver
-def : ProcModel<"bdver2", BdVer2Model, ProcessorFeatures.BdVer2Features,
+def : ProcModel<"bdver2", BdVer2Sched, ProcessorFeatures.BdVer2Features,
                 ProcessorFeatures.BdVer2Tuning>;
 // Steamroller
 // NOTE: BdVer2Model is only an approx model for Steamroller.
-def : ProcModel<"bdver3", BdVer2Model, ProcessorFeatures.BdVer3Features,
+def : ProcModel<"bdver3", BdVer2Sched, ProcessorFeatures.BdVer3Features,
                 ProcessorFeatures.BdVer3Tuning>;
 // Excavator
 // NOTE: Znver1Model is only an approx model for Excavator (with AVX2).
-def : ProcModel<"bdver4", Znver1Model, ProcessorFeatures.BdVer4Features,
+def : ProcModel<"bdver4", Znver1Sched, ProcessorFeatures.BdVer4Features,
                 ProcessorFeatures.BdVer4Tuning>;
 
-def : ProcModel<"znver1", Znver1Model, ProcessorFeatures.ZNFeatures,
+def : ProcModel<"znver1", Znver1Sched, ProcessorFeatures.ZNFeatures,
                 ProcessorFeatures.ZNTuning>;
-def : ProcModel<"znver2", Znver2Model, ProcessorFeatures.ZN2Features,
+def : ProcModel<"znver2", Znver2Sched, ProcessorFeatures.ZN2Features,
                 ProcessorFeatures.ZN2Tuning>;
-def : ProcModel<"znver3", Znver3Model, ProcessorFeatures.ZN3Features,
+def : ProcModel<"znver3", Znver3Sched, ProcessorFeatures.ZN3Features,
                 ProcessorFeatures.ZN3Tuning>;
-def : ProcModel<"znver4", Znver4Model, ProcessorFeatures.ZN4Features,
+def : ProcModel<"znver4", Znver4Sched, ProcessorFeatures.ZN4Features,
                 ProcessorFeatures.ZN4Tuning>;
-def : ProcModel<"znver5", Znver4Model, ProcessorFeatures.ZN5Features,
+def : ProcModel<"znver5", Znver4Sched, ProcessorFeatures.ZN5Features,
                 ProcessorFeatures.ZN5Tuning>;
-def : ProcModel<"znver6", Znver4Model, ProcessorFeatures.ZN6Features,
+def : ProcModel<"znver6", Znver4Sched, ProcessorFeatures.ZN6Features,
                 ProcessorFeatures.ZN6Tuning>;
 
 // Hygon CPUs.
 
-def : ProcModel<"c86-4g-m4", C864GM4Model, ProcessorFeatures.C864GM4Features,
+def : ProcModel<"c86-4g-m4", C864GM4Sched, ProcessorFeatures.C864GM4Features,
                 ProcessorFeatures.C864GM4Tuning>;
 def : ProcessorAlias<"c86-4g-m6", "c86-4g-m4">;
-def : ProcModel<"c86-4g-m7", C864GM7Model, ProcessorFeatures.C864GM7Features,
+def : ProcModel<"c86-4g-m7", C864GM7Sched, ProcessorFeatures.C864GM7Features,
                 ProcessorFeatures.C864GM7Tuning>;
-def : ProcModel<"c86-4g-m8", C864GM8Model, ProcessorFeatures.C864GM8Features,
+def : ProcModel<"c86-4g-m8", C864GM8Sched, ProcessorFeatures.C864GM8Features,
                 ProcessorFeatures.C864GM8Tuning>;
 
 def : Proc<"geode",           [FeatureX87, FeatureCX8, FeatureMMX, FeaturePRFCHW],
@@ -2256,16 +2237,16 @@ def : Proc<"c3-2",            [FeatureX87, FeatureCX8, FeatureMMX,
 // covers a huge swath of x86 processors. If there are specific scheduling
 // knobs which need to be tuned differently for AMD chips, we might consider
 // forming a common base for them.
-def : ProcModel<"x86-64", SandyBridgeModel, ProcessorFeatures.X86_64V1Features,
+def : ProcModel<"x86-64", SandyBridgeSched, ProcessorFeatures.X86_64V1Features,
                 ProcessorFeatures.X86_64V1Tuning>;
 // Close to Sandybridge.
-def : ProcModel<"x86-64-v2", SandyBridgeModel, ProcessorFeatures.X86_64V2Features,
+def : ProcModel<"x86-64-v2", SandyBridgeSched, ProcessorFeatures.X86_64V2Features,
                 ProcessorFeatures.X86_64V2Tuning>;
 // Close to Haswell.
-def : ProcModel<"x86-64-v3", HaswellModel, ProcessorFeatures.X86_64V3Features,
+def : ProcModel<"x86-64-v3", HaswellSched, ProcessorFeatures.X86_64V3Features,
                 ProcessorFeatures.X86_64V3Tuning>;
 // Close to the AVX-512 level implemented by Xeon Scalable Processors.
-def : ProcModel<"x86-64-v4", SkylakeServerModel, ProcessorFeatures.X86_64V4Features,
+def : ProcModel<"x86-64-v4", SkylakeServerSched, ProcessorFeatures.X86_64V4Features,
                 ProcessorFeatures.X86_64V4Tuning>;
 
 //===----------------------------------------------------------------------===//
