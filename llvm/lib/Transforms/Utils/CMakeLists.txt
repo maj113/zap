@@ -1,6 +1,5 @@
 add_llvm_component_library(LLVMTransformUtils
   AssignGUID.cpp
-  AssumeBundleBuilder.cpp
   BasicBlockUtils.cpp
   BreakCriticalEdges.cpp
   BuildLibCalls.cpp

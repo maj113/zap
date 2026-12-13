@@ -48,7 +48,6 @@
 #include "llvm/Support/RecyclingAllocator.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
-#include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
 #include <deque>
@@ -1250,7 +1249,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
   for (Instruction &Inst : make_early_inc_range(*BB)) {
     // Dead instructions should just be removed.
     if (isInstructionTriviallyDead(&Inst, &TLI)) {
-      salvageKnowledge(&Inst, &AC);
       salvageDebugInfo(Inst);
       removeMSSA(Inst);
       Inst.eraseFromParent();
@@ -1315,7 +1313,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
             // Is the condition known to be true?
             if (isa<ConstantInt>(KnownCond) &&
                 cast<ConstantInt>(KnownCond)->isOne()) {
-              salvageKnowledge(&Inst, &AC);
               removeMSSA(Inst);
               Inst.eraseFromParent();
               Changed = true;
@@ -1346,7 +1343,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         Changed = true;
       }
       if (isInstructionTriviallyDead(&Inst, &TLI)) {
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1374,7 +1370,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (Value *V = AvailableValues.lookup(&Inst)) {
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1421,7 +1416,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
             combineMetadataForCSE(I, &Inst, false);
         if (!Inst.use_empty())
           Inst.replaceAllUsesWith(Op);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1463,7 +1457,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         combineIRFlags(Inst, InVal.first);
         if (!Inst.use_empty())
           Inst.replaceAllUsesWith(InVal.first);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1490,7 +1483,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (Value *V = AvailableGEPs.lookup(GEPVal)) {
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1523,7 +1515,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (InVal.DefInst &&
           InVal.DefInst ==
               getMatchingValue(InVal, MemInst, CurrentGeneration)) {
-        salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
@@ -1544,7 +1535,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         // location with no intervening loads.  Delete the earlier store.
         if (LastStore) {
           if (overridingStores(ParseMemoryInst(LastStore, TTI), MemInst)) {
-            salvageKnowledge(&Inst, &AC);
             removeMSSA(*LastStore);
             LastStore->eraseFromParent();
             Changed = true;
