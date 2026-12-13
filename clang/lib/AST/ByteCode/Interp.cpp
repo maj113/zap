@@ -1669,7 +1669,7 @@ static bool diagnoseTypeIdField(InterpState &S, CodePtr OpPC,
   QualType(Ptr.asTypeidPointer().TypePtr, 0)
       .print(SS, S.getASTContext().getPrintingPolicy());
   SS << ").";
-  SS << Field->Decl->getNameAsString();
+  SS << Field->Decl->getDeclName();
 
   S.FFDiag(S.Current->getSource(OpPC),
            diag::note_constexpr_access_unreadable_object)
@@ -1897,8 +1897,10 @@ static bool diagnoseOutOfLifetimeDestroy(InterpState &S, CodePtr OpPC,
   // Try to use the declaration for better diagnostics
   if (const Decl *D = Ptr.getDeclDesc()->asDecl()) {
     auto *ND = cast<NamedDecl>(D);
+    SmallString<32> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
     S.FFDiag(ND->getLocation(), diag::note_constexpr_destroy_out_of_lifetime)
-        << ND->getNameAsString();
+        << Name.str();
   } else {
     S.FFDiag(Ptr.getDeclDesc()->getLocation(),
              diag::note_constexpr_destroy_out_of_lifetime)

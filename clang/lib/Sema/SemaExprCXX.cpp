@@ -412,9 +412,11 @@ ParsedType Sema::getDestructorName(const IdentifierInfo &II,
       Destroyed = SearchType->getAsCXXRecordDecl();
     else if (S)
       Destroyed = dyn_cast_or_null<CXXRecordDecl>(S->getEntity());
-    if (Destroyed)
-      return FixItHint::CreateReplacement(SourceRange(NameLoc),
-                                          Destroyed->getNameAsString());
+    if (Destroyed) {
+      SmallString<32> Name;
+      llvm::raw_svector_ostream(Name) << Destroyed->getDeclName();
+      return FixItHint::CreateReplacement(SourceRange(NameLoc), Name);
+    }
     return FixItHint();
   };
 

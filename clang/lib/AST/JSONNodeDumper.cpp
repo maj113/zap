@@ -837,7 +837,9 @@ void JSONNodeDumper::VisitMemberPointerType(const MemberPointerType *MPT) {
 
 void JSONNodeDumper::VisitNamedDecl(const NamedDecl *ND) {
   if (ND && ND->getDeclName()) {
-    JOS.attribute("name", ND->getNameAsString());
+    SmallString<64> Name;
+    llvm::raw_svector_ostream(Name) << ND->getDeclName();
+    JOS.attribute("name", Name.str());
     // FIXME: There are likely other contexts in which it makes no sense to ask
     // for a mangled name.
     if (isa<RequiresExprBodyDecl>(ND->getDeclContext()))
@@ -895,13 +897,12 @@ void JSONNodeDumper::VisitNamespaceAliasDecl(const NamespaceAliasDecl *NAD) {
 }
 
 void JSONNodeDumper::VisitUsingDecl(const UsingDecl *UD) {
-  std::string Name;
-  if (NestedNameSpecifier Qualifier = UD->getQualifier()) {
-    llvm::raw_string_ostream SOS(Name);
+  SmallString<64> Name;
+  llvm::raw_svector_ostream SOS(Name);
+  if (NestedNameSpecifier Qualifier = UD->getQualifier())
     Qualifier.print(SOS, UD->getASTContext().getPrintingPolicy());
-  }
-  Name += UD->getNameAsString();
-  JOS.attribute("name", Name);
+  SOS << UD->getDeclName();
+  JOS.attribute("name", Name.str());
 }
 
 void JSONNodeDumper::VisitUsingEnumDecl(const UsingEnumDecl *UED) {
@@ -1424,7 +1425,10 @@ void JSONNodeDumper::VisitMemberExpr(const MemberExpr *ME) {
   // Note, we always write this Boolean field because the information it conveys
   // is critical to understanding the AST node.
   ValueDecl *VD = ME->getMemberDecl();
-  JOS.attribute("name", VD && VD->getDeclName() ? VD->getNameAsString() : "");
+  SmallString<64> Name;
+  if (VD && VD->getDeclName())
+    llvm::raw_svector_ostream(Name) << VD->getDeclName();
+  JOS.attribute("name", Name.str());
   JOS.attribute("isArrow", ME->isArrow());
   JOS.attribute("referencedMemberDecl", createPointerRepresentation(VD));
   switch (ME->isNonOdrUse()) {

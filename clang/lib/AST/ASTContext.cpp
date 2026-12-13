@@ -8334,7 +8334,7 @@ ASTContext::getObjCEncodingForPropertyDecl(const ObjCPropertyDecl *PD,
   if (SynthesizePID) {
     const ObjCIvarDecl *OID = SynthesizePID->getPropertyIvarDecl();
     S += ",V";
-    S += OID->getNameAsString();
+    llvm::raw_string_ostream(S) << OID->getDeclName();
   }
 
   // FIXME: OBJCGC: weak & strong
@@ -8721,7 +8721,7 @@ void ASTContext::getObjCEncodingForTypeImpl(QualType T, std::string &S,
         for (const auto *Field : RDecl->fields()) {
           if (FD) {
             S += '"';
-            S += Field->getNameAsString();
+            llvm::raw_string_ostream(S) << Field->getDeclName();
             S += '"';
           }
 
@@ -8971,9 +8971,9 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       (CurLayObj == FieldOrBaseOffsets.end() || CurLayObj->first != 0)) {
     if (FD) {
       S += "\"_vptr$";
-      std::string recname = CXXRec->getNameAsString();
-      if (recname.empty()) recname = "?";
-      S += recname;
+      SmallString<32> RecName;
+      llvm::raw_svector_ostream(RecName) << CXXRec->getDeclName();
+      S += RecName.empty() ? StringRef("?") : RecName.str();
       S += '"';
     }
     S += "^^?";
@@ -9024,7 +9024,7 @@ void ASTContext::getObjCEncodingForStructureImpl(RecordDecl *RDecl,
       const auto *field = cast<FieldDecl>(dcl);
       if (FD) {
         S += '"';
-        S += field->getNameAsString();
+        llvm::raw_string_ostream(S) << field->getDeclName();
         S += '"';
       }
 

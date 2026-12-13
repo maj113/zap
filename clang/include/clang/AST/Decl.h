@@ -303,19 +303,6 @@ public:
     return getIdentifier() ? getIdentifier()->getName() : "";
   }
 
-  /// Get a human-readable name for the declaration, even if it is one of the
-  /// special kinds of names (C++ constructor, Objective-C selector, etc).
-  ///
-  /// Creating this name requires expensive string manipulation, so it should
-  /// be called only when performance doesn't matter. For simple declarations,
-  /// getNameAsCString() should suffice.
-  //
-  // FIXME: This function should be renamed to indicate that it is not just an
-  // alternate form of getName(), and clients should move as appropriate.
-  //
-  // FIXME: Deprecated, move clients to getName().
-  std::string getNameAsString() const { return Name.getAsString(); }
-
   /// Pretty-print the unqualified name of this declaration. Can be overloaded
   /// by derived classes to provide a more user-friendly name when appropriate.
   virtual void printName(raw_ostream &OS, const PrintingPolicy &Policy) const;

@@ -369,12 +369,12 @@ void OriginManager::dump(OriginID OID, llvm::raw_ostream &OS) const {
   OS << OID << " (";
   Origin O = getOrigin(OID);
   if (const ValueDecl *VD = O.getDecl()) {
-    OS << "Decl: " << VD->getNameAsString();
+    OS << "Decl: " << VD->getDeclName();
   } else if (const Expr *E = O.getExpr()) {
     OS << "Expr: " << E->getStmtClassName();
     if (auto *DRE = dyn_cast<DeclRefExpr>(E)) {
       if (const ValueDecl *VD = DRE->getDecl())
-        OS << ", Decl: " << VD->getNameAsString();
+        OS << ", Decl: " << VD->getDeclName();
     }
   } else {
     OS << "Unknown";

@@ -2639,7 +2639,9 @@ llvm::DIType *CGDebugInfo::getOrCreateVTablePtrType(llvm::DIFile *Unit) {
 
 StringRef CGDebugInfo::getVTableName(const CXXRecordDecl *RD) {
   // Copy the gdb compatible name on the side and use its reference.
-  return internString("_vptr$", RD->getNameAsString());
+  SmallString<64> Name;
+  llvm::raw_svector_ostream(Name) << RD->getDeclName();
+  return internString("_vptr$", Name);
 }
 
 // Emit symbol for the debugger that points to the vtable address for
