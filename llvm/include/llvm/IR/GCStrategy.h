@@ -47,10 +47,10 @@
 #ifndef LLVM_IR_GCSTRATEGY_H
 #define LLVM_IR_GCSTRATEGY_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Registry.h"
+#include <memory>
 #include <optional>
-#include <string>
 
 namespace llvm {
 
@@ -62,12 +62,6 @@ class Type;
 /// the Function.  The objects themselves are owned by the Context and must
 /// be immutable.
 class GCStrategy {
-private:
-  friend class GCModuleInfo;
-  friend class CollectorMetadataAnalysis;
-
-  std::string Name;
-
 protected:
   bool UseStatepoints = false; /// Uses gc.statepoints as opposed to gc.roots,
                                /// if set, NeededSafePoints and UsesMetadata
@@ -84,10 +78,6 @@ protected:
 public:
   LLVM_ABI GCStrategy();
   virtual ~GCStrategy() = default;
-
-  /// Return the name of the GC strategy.  This is the value of the collector
-  /// name string specified on functions which use this strategy.
-  const std::string &getName() const { return Name; }
 
   /// Returns true if this strategy is expecting the use of gc.statepoints,
   /// and false otherwise.
@@ -131,21 +121,8 @@ public:
   ///@}
 };
 
-/// Subclasses of GCStrategy are made available for use during compilation by
-/// adding them to the global GCRegistry.  This can done either within the
-/// LLVM source tree or via a loadable plugin.  An example registeration
-/// would be:
-/// static GCRegistry::Add<CustomGC> X("custom-name",
-///        "my custom supper fancy gc strategy");
-///
-/// Note that to use a custom GCMetadataPrinter, you must also
-/// register your GCMetadataPrinter subclass with the
-/// GCMetadataPrinterRegistery as well.
-using GCRegistry = Registry<GCStrategy>;
-
-extern template class LLVM_TEMPLATE_ABI Registry<GCStrategy>;
-
-/// Lookup the GCStrategy object associated with the given gc name.
+/// Create the built-in GCStrategy of the given gc name; an unknown name is a
+/// fatal error.
 LLVM_ABI std::unique_ptr<GCStrategy> getGCStrategy(const StringRef Name);
 
 } // end namespace llvm
