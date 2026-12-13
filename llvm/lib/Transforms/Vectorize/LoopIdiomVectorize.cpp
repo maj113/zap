@@ -67,7 +67,6 @@
 #include "llvm/Transforms/Vectorize/LoopIdiomVectorize.h"
 #include "VectorizeOptions.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
-#include "llvm/Analysis/LoopPass.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/Dominators.h"

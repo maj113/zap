@@ -8,7 +8,6 @@
 
 #include "AArch64MCAsmInfo.h"
 #include "llvm/MC/MCContext.h"
-#include "llvm/MC/MCStreamer.h"
 
 using namespace llvm;
 

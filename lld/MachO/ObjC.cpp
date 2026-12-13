@@ -7,12 +7,10 @@
 //===----------------------------------------------------------------------===//
 
 #include "ObjC.h"
-#include "ConcatOutputSection.h"
 #include "InputFiles.h"
 #include "InputSection.h"
 #include "Layout.h"
 #include "OutputSegment.h"
-#include "SyntheticSections.h"
 #include "Target.h"
 
 #include "lld/Common/ErrorHandler.h"

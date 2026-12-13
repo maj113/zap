@@ -107,26 +107,29 @@ include clang.txt
 include lld.txt
 include multicall.txt
 # The precompiled headers, each shared by the libraries that include what it holds
-precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen llvm-min-tblgen LLVMTargetParser
-    LLVMOption LLVMBinaryFormat LLVMDebugInfoDWARFLowLevel LLVMMC LLVMMCParser LLVMBitstreamReader llvm-profdata
-    LLVMTableGenCommon LLVMCodeGenTypes llvm-tblgen LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
-    LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMTextAPI
-    LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
-    clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects EXCLUDE
-    windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
+    LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
+    LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
+    clangLex clangBasic clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects
+    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
+    LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
+precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen
+    clang-tblgen
+precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMBitWriter
+    LLVMLinker lldMachO lldELF lldCOFF LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects
 # ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
-precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMAnalysis
-    LLVMTransformUtils LLVMTarget LLVMInstCombine LLVMAggressiveInstCombine LLVMScalarOpts LLVMBitWriter
-    LLVMVectorize LLVMLinker LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses LLVMCFGuard lldMachO lldELF lldCOFF
-    LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects EXCLUDE llvm/lib/Analysis/ConstantFolding
+precompile LLVMAnalysis llvm/Analysis/pch.h TARGETS LLVMTransformUtils LLVMTarget LLVMInstCombine
+    LLVMAggressiveInstCombine LLVMScalarOpts LLVMVectorize LLVMInstrumentation LLVMipo LLVMCoroutines LLVMPasses
+    LLVMCFGuard EXCLUDE llvm/lib/Analysis/ConstantFolding
 options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/ConstantFolding
 # --option debuginfo's unwind tables (config.h's LLVM_PE_NO_UNWIND_TABLES is 1 unless defined, so the source leaves
 # the PCH, built without the definition)
 options windows:debuginfo:/DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
-precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangAnalysisLifetimeSafety
-    clangAnalysis clangFrontend
+precompile clangAST clang/AST/pch.h TARGETS clangAnalysisLifetimeSafety clangAnalysis
+precompile clangSema clang/Sema/pch.h TARGETS clangParse clangSerialization clangFrontend
 precompile clangCodeGen pch.h
 options -mavx512vl FILES llvm/lib/Support/BLAKE3/blake3_avx512_x86-64_unix.S
 include toolchain.txt

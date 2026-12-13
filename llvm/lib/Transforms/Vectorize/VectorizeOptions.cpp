@@ -9,7 +9,6 @@
 #include "VectorizeOptions.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
-#include "llvm/Transforms/Vectorize/LoopIdiomVectorize.h"
 
 using namespace llvm;
 

@@ -18,7 +18,6 @@
 #include "clang/AST/DeclObjC.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Support/Compiler.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/PointerIntPair.h"
 #include "llvm/Support/Casting.h"

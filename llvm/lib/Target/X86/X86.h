@@ -14,13 +14,9 @@
 #ifndef LLVM_LIB_TARGET_X86_X86_H
 #define LLVM_LIB_TARGET_X86_X86_H
 
-#include "llvm/CodeGen/SelectionDAGISel.h"
 #include "llvm/IR/Analysis.h"
-#include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/PassInfo.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Target/TargetMachine.h"
 
 struct RetpolineThunkInserter;
 struct LVIThunkInserter;
@@ -29,6 +25,8 @@ namespace llvm {
 
 class FunctionPass;
 class MachineFunction;
+class Module;
+class ModulePass;
 class PassRegistry;
 class X86Subtarget;
 class X86TargetMachine;

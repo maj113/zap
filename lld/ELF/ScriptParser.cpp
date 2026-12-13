@@ -20,7 +20,6 @@
 #include "ScriptLexer.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
-#include "Target.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"

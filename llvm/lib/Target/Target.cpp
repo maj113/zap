@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/InitializePasses.h"
 
 using namespace llvm;

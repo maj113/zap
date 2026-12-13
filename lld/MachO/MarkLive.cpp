@@ -12,7 +12,6 @@
 #include "SymbolTable.h"
 #include "Symbols.h"
 #include "SyntheticSections.h"
-#include "UnwindInfoSection.h"
 
 #include "lld/Common/ErrorHandler.h"
 
