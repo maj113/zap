@@ -7452,16 +7452,6 @@ static bool isSameQualifier(const NestedNameSpecifier X,
   llvm_unreachable("unhandled qualifier kind");
 }
 
-static bool hasSameCudaAttrs(const FunctionDecl *A, const FunctionDecl *B) {
-  if (!A->getASTContext().getLangOpts().CUDA)
-    return true; // Target attributes are overloadable in CUDA compilation only.
-  if (A->hasAttr<CUDADeviceAttr>() != B->hasAttr<CUDADeviceAttr>())
-    return false;
-  if (A->hasAttr<CUDADeviceAttr>() && B->hasAttr<CUDADeviceAttr>())
-    return A->hasAttr<CUDAHostAttr>() == B->hasAttr<CUDAHostAttr>();
-  return true; // unattributed and __host__ functions are the same.
-}
-
 /// Determine whether the attributes we can overload on are identical for A and
 /// B. Will ignore any overloadable attrs represented in the type of A and B.
 static bool hasSameOverloadableAttrs(const FunctionDecl *A,
@@ -7492,7 +7482,7 @@ static bool hasSameOverloadableAttrs(const FunctionDecl *A,
     if (Cand1ID != Cand2ID)
       return false;
   }
-  return hasSameCudaAttrs(A, B);
+  return true;
 }
 
 bool ASTContext::isSameEntity(const NamedDecl *X, const NamedDecl *Y) const {
@@ -12800,20 +12790,6 @@ static GVALinkage adjustGVALinkageForAttributes(const ASTContext &Context,
   } else if (D->hasAttr<DLLExportAttr>()) {
     if (L == GVA_DiscardableODR)
       return GVA_StrongODR;
-  } else if (Context.getLangOpts().CUDA && Context.getLangOpts().CUDAIsDevice) {
-    // Device-side functions with __global__ attribute must always be
-    // visible externally so they can be launched from host.
-    if (D->hasAttr<CUDAGlobalAttr>() &&
-        (L == GVA_DiscardableODR || L == GVA_Internal))
-      return GVA_StrongODR;
-    // Single source offloading languages like CUDA/HIP need to be able to
-    // access static device variables from host code of the same compilation
-    // unit. This is done by externalizing the static variable with a shared
-    // name between the host and device compilation which is the same for the
-    // same compilation unit whereas different among different compilation
-    // units.
-    if (Context.shouldExternalize(D))
-      return GVA_StrongExternal;
   }
   return L;
 }
@@ -13060,44 +13036,6 @@ bool ASTContext::DeclMustBeEmitted(const Decl *D) {
   return false;
 }
 
-template <typename AttrT> static bool hasImplicitAttr(const ValueDecl *D) {
-  if (auto *A = D->getAttr<AttrT>())
-    return A->isImplicit();
-  return D->isImplicit();
-}
-
-bool ASTContext::shouldEmitCUDADecl(const ValueDecl *D) const {
-  assert(LangOpts.CUDA && "Should not be called by non-CUDA languages");
-  assert((isa<FunctionDecl>(D) || isa<VarDecl>(D)) &&
-         "Expected Variable or Function");
-
-  if (const auto *VD = dyn_cast<VarDecl>(D)) {
-    // We need to emit host-side 'shadows' for all global device-side variables
-    // because the CUDA runtime needs their size and host-side address in order
-    // to provide access to their device-side incarnations.
-    return !LangOpts.CUDAIsDevice || VD->hasAttr<CUDADeviceAttr>() ||
-           VD->hasAttr<CUDAConstantAttr>() || VD->hasAttr<CUDASharedAttr>() ||
-           VD->getType()->isCUDADeviceBuiltinSurfaceType() ||
-           VD->getType()->isCUDADeviceBuiltinTextureType();
-  }
-
-  const auto *FD = cast<FunctionDecl>(D);
-  // Device-only functions are the only things we skip on the host.
-  if (!LangOpts.CUDAIsDevice)
-    return FD->hasAttr<CUDAHostAttr>() || !FD->hasAttr<CUDADeviceAttr>();
-
-  // Non-constexpr non-lambda implicit host device functions are not emitted
-  // unless they are used on device side.
-  return (FD->hasAttr<CUDADeviceAttr>() &&
-          !(LangOpts.OffloadImplicitHostDeviceTemplates &&
-            hasImplicitAttr<CUDAHostAttr>(FD) &&
-            hasImplicitAttr<CUDADeviceAttr>(FD) && !FD->isConstexpr() &&
-            !isLambdaCallOperator(FD) &&
-            !CUDAImplicitHostDeviceFunUsedByDevice.count(FD))) ||
-         FD->hasAttr<CUDAGlobalAttr>() ||
-         (LangOpts.HIPStdPar && !FD->hasAttr<CUDAHostAttr>());
-}
-
 void ASTContext::forEachMultiversionedFunctionVersion(
     const FunctionDecl *FD,
     llvm::function_ref<void(FunctionDecl *)> Pred) const {
@@ -13192,47 +13130,6 @@ MangleContext *ASTContext::createMangleContext(const TargetInfo *T) {
   llvm_unreachable("Unsupported ABI");
 }
 
-MangleContext *ASTContext::createDeviceMangleContext(const TargetInfo &T) {
-  assert(T.getCXXABI().getKind() != TargetCXXABI::Microsoft &&
-         "Device mangle context does not support Microsoft mangling.");
-  switch (T.getCXXABI().getKind()) {
-  case TargetCXXABI::AppleARM64:
-  case TargetCXXABI::Fuchsia:
-  case TargetCXXABI::GenericAArch64:
-  case TargetCXXABI::GenericItanium:
-  case TargetCXXABI::GenericARM:
-  case TargetCXXABI::GenericMIPS:
-  case TargetCXXABI::iOS:
-  case TargetCXXABI::WebAssembly:
-  case TargetCXXABI::WatchOS:
-  case TargetCXXABI::XL:
-    return ItaniumMangleContext::create(
-        *this, getDiagnostics(),
-        [](ASTContext &, const NamedDecl *ND) -> UnsignedOrNone {
-          if (const auto *RD = dyn_cast<CXXRecordDecl>(ND))
-            return RD->getDeviceLambdaManglingNumber();
-          return std::nullopt;
-        },
-        /*IsAux=*/true);
-  case TargetCXXABI::Microsoft:
-    return MicrosoftMangleContext::create(*this, getDiagnostics(),
-                                          /*IsAux=*/true);
-  }
-  llvm_unreachable("Unsupported ABI");
-}
-
-MangleContext *ASTContext::cudaNVInitDeviceMC() {
-  // If the host and device have different C++ ABIs, mark it as the device
-  // mangle context so that the mangling needs to retrieve the additional
-  // device lambda mangling number instead of the regular host one.
-  if (getAuxTargetInfo() && getTargetInfo().getCXXABI().isMicrosoft() &&
-      getAuxTargetInfo()->getCXXABI().isItaniumFamily()) {
-    return createDeviceMangleContext(*getAuxTargetInfo());
-  }
-
-  return createMangleContext(getAuxTargetInfo());
-}
-
 CXXABI::~CXXABI() = default;
 
 size_t ASTContext::getSideTableAllocatedMemory() const {
@@ -13307,18 +13204,9 @@ void ASTContext::setManglingNumber(const NamedDecl *ND, unsigned Number) {
     Listener->AddedManglingNumber(ND, Number);
 }
 
-unsigned ASTContext::getManglingNumber(const NamedDecl *ND,
-                                       bool ForAuxTarget) const {
+unsigned ASTContext::getManglingNumber(const NamedDecl *ND) const {
   auto I = MangleNumbers.find(ND);
   unsigned Res = I != MangleNumbers.end() ? I->second : 1;
-  // CUDA/HIP host compilation encodes host and device mangling numbers
-  // as lower and upper half of 32 bit integer.
-  if (LangOpts.CUDA && !LangOpts.CUDAIsDevice) {
-    Res = ForAuxTarget ? Res >> 16 : Res & 0xFFFF;
-  } else {
-    assert(!ForAuxTarget && "Only CUDA/HIP host compilation supports mangling "
-                            "number for aux target");
-  }
   return Res > 1 ? Res : 1;
 }
 
@@ -14789,9 +14677,6 @@ QualType ASTContext::getCorrespondingSaturatedType(QualType Ty) const {
 }
 
 LangAS ASTContext::getLangASForBuiltinAddressSpace(unsigned AS) const {
-  if (LangOpts.CUDA)
-    return getTargetInfo().getCUDABuiltinAddressSpace(AS);
-
   return getLangASFromTargetAS(AS);
 }
 
@@ -15056,39 +14941,6 @@ operator<<(const StreamingDiagnostic &DB,
   if (Section.Decl)
     return DB << Section.Decl;
   return DB << "a prior #pragma section";
-}
-
-bool ASTContext::mayExternalize(const Decl *D) const {
-  bool IsInternalVar =
-      isa<VarDecl>(D) &&
-      basicGVALinkageForVariable(*this, cast<VarDecl>(D)) == GVA_Internal;
-  bool IsExplicitDeviceVar = (D->hasAttr<CUDADeviceAttr>() &&
-                              !D->getAttr<CUDADeviceAttr>()->isImplicit()) ||
-                             (D->hasAttr<CUDAConstantAttr>() &&
-                              !D->getAttr<CUDAConstantAttr>()->isImplicit());
-  // CUDA/HIP: managed variables need to be externalized since it is
-  // a declaration in IR, therefore cannot have internal linkage. Kernels in
-  // anonymous name space needs to be externalized to avoid duplicate symbols.
-  return (IsInternalVar &&
-          (D->hasAttr<HIPManagedAttr>() || IsExplicitDeviceVar)) ||
-         (D->hasAttr<CUDAGlobalAttr>() &&
-          basicGVALinkageForFunction(*this, cast<FunctionDecl>(D)) ==
-              GVA_Internal);
-}
-
-bool ASTContext::shouldExternalize(const Decl *D) const {
-  return mayExternalize(D) &&
-         (D->hasAttr<HIPManagedAttr>() || D->hasAttr<CUDAGlobalAttr>() ||
-          CUDADeviceVarODRUsedByHost.count(cast<VarDecl>(D)));
-}
-
-StringRef ASTContext::getCUIDHash() const {
-  if (!CUIDHash.empty())
-    return CUIDHash;
-  if (LangOpts.CUID.empty())
-    return StringRef();
-  CUIDHash = llvm::utohexstr(llvm::MD5Hash(LangOpts.CUID), /*LowerCase=*/true);
-  return CUIDHash;
 }
 
 const CXXRecordDecl *

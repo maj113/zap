@@ -338,16 +338,6 @@ CodeGenTypes::arrangeCXXMethodType(const CXXRecordDecl *RD,
       paramInfos, required, MD);
 }
 
-/// Set calling convention for CUDA/HIP kernel.
-static void setCUDAKernelCallingConvention(CanQualType &FTy, CodeGenModule &CGM,
-                                           const FunctionDecl *FD) {
-  if (FD->hasAttr<CUDAGlobalAttr>()) {
-    const FunctionType *FT = FTy->getAs<FunctionType>();
-    CGM.getTargetCodeGenInfo().setCUDAKernelCallingConvention(FT);
-    FTy = FT->getCanonicalTypeUnqualified();
-  }
-}
-
 /// Arrange the argument and result information for a declaration or
 /// definition of the given C++ non-static member function.  The
 /// member function must be an ordinary function, i.e. not a
@@ -358,7 +348,6 @@ CodeGenTypes::arrangeCXXMethodDeclaration(const CXXMethodDecl *MD) {
   assert(!isa<CXXDestructorDecl>(MD) && "wrong method for destructors!");
 
   CanQualType FT = CodeGenUtils::getFormalType(MD).getAs<Type>();
-  setCUDAKernelCallingConvention(FT, CGM, MD);
   auto prototype = FT.getAs<FunctionProtoType>();
 
   if (MD->isImplicitObjectMemberFunction()) {
@@ -520,7 +509,6 @@ CodeGenTypes::arrangeFunctionDeclaration(const GlobalDecl GD) {
   CanQualType FTy = FD->getType()->getCanonicalTypeUnqualified();
 
   assert(isa<FunctionType>(FTy));
-  setCUDAKernelCallingConvention(FTy, CGM, FD);
 
   // When declaring a function without a prototype, always use a
   // non-variadic type.
@@ -2390,18 +2378,12 @@ static void getTrivialDefaultFunctionAttributes(
   }
 
   if (LangOpts.assumeFunctionsAreConvergent()) {
-    // Conservatively, mark all functions and calls in CUDA as
+    // Conservatively, mark all functions and calls as
     // convergent (meaning, they may call an intrinsically convergent op, such
     // as __syncthreads() / barrier(), and so can't have certain optimizations
     // applied around them).  LLVM will remove this attribute where it safely
     // can.
     FuncAttrs.addAttribute(llvm::Attribute::Convergent);
-  }
-
-  // TODO: NoUnwind attribute should be added for other GPU modes HIP,
-  // OpenMP offload. AFAIK, neither of them support exceptions in device code.
-  if (LangOpts.CUDA && LangOpts.CUDAIsDevice) {
-    FuncAttrs.addAttribute(llvm::Attribute::NoUnwind);
   }
 
   if (CodeGenOpts.SaveRegParams && !AttrOnCallSite)
@@ -2817,11 +2799,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       FuncAttrs.addAllocSizeAttr(AllocSize->getElemSizeParam().getLLVMIndex(),
                                  NumElemsParam);
     }
-
-    // '-foffload-uniform-block' tells the compiler that the global work-size
-    // is a multiple of the work-group size (i.e. work groups are uniform).
-    if (getLangOpts().OffloadUniformBlock)
-      FuncAttrs.addAttribute("uniform-work-group-size");
 
     if (TargetDecl->hasAttr<ArmLocallyStreamingAttr>())
       FuncAttrs.addAttribute("aarch64_pstate_sm_body");
@@ -6010,10 +5987,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     CI = Builder.CreateInvoke(IRFuncTy, CalleePtr, Cont, InvokeDest, IRCallArgs,
                               BundleList);
     EmitBlock(Cont);
-  }
-  if (CI->getCalledFunction() && CI->getCalledFunction()->hasName() &&
-      CI->getCalledFunction()->getName().starts_with("_Z4sqrt")) {
-    SetSqrtFPAccuracy(CI);
   }
   if (callOrInvoke) {
     *callOrInvoke = CI;

@@ -297,13 +297,6 @@ public:
     ExtendTo64
   };
 
-  enum class GPUDefaultStreamKind {
-    /// Legacy default stream
-    Legacy,
-    /// Per-thread default stream
-    PerThread,
-  };
-
   /// Exclude certain code patterns from being instrumented by arithmetic
   /// overflow sanitizers
   enum OverflowPatternExclusionKind {
@@ -505,12 +498,6 @@ public:
   /// host code generation.
   std::string OMPHostIRFile;
 
-  /// The user provided compilation unit ID, if non-empty. This is used to
-  /// externalize static variables which is needed to support accessing static
-  /// device variables in host code for single source offloading languages
-  /// like CUDA/HIP.
-  std::string CUID;
-
   /// C++ ABI to compile with, if specified by the frontend through -fc++-abi=.
   /// This overrides the default ABI used by the target.
   std::optional<TargetCXXABI::Kind> CXXABI;
@@ -518,9 +505,6 @@ public:
   /// Indicates whether the front-end is explicitly told that the
   /// input is a header file (i.e. -x c-header).
   bool IsHeaderFile = false;
-
-  /// The default stream kind used for HIP kernel launching.
-  GPUDefaultStreamKind GPUDefaultStream;
 
   /// Which overflow patterns should be excluded from sanitizer instrumentation
   unsigned OverflowPatternExclusionMask = 0;
@@ -652,13 +636,6 @@ public:
   // attribute-only mode is deprecated downstream.
   bool hasBoundsSafetyAttributes() const { return BoundsSafety; }
 
-  /// Return true if atomicrmw operations targeting allocations in private
-  /// memory are undefined.
-  bool threadPrivateMemoryAtomicsAreUndefined() const {
-    // Should be false for OpenMP.
-    return CUDA;
-  }
-
   /// Returns true if functions without prototypes or functions with an
   /// identifier list (aka K&R C functions) are not allowed.
   bool requiresStrictPrototypes() const {
@@ -753,7 +730,7 @@ public:
 
   /// True when compiling for an offloading target device.
   bool isTargetDevice() const {
-    return OpenMPIsTargetDevice || CUDAIsDevice;
+    return OpenMPIsTargetDevice;
   }
 
   /// Return the OpenMP version.

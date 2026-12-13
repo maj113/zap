@@ -1681,12 +1681,6 @@ public:
   /// The value has been coerced to type 'int'.
   virtual bool validatePointerAuthKey(const llvm::APSInt &value) const;
 
-  /// Map from the address space field in builtin description strings to the
-  /// language address space.
-  virtual LangAS getCUDABuiltinAddressSpace(unsigned AS) const {
-    return getLangASFromTargetAS(AS);
-  }
-
   /// Return an AST address space which can be used opportunistically
   /// for constant global memory. It must be possible to convert pointers into
   /// this address space to LangAS::Default. If no such address space exists,
@@ -1860,9 +1854,6 @@ public:
                ? getTargetOpts().DarwinTargetVariantSDKVersion
                : std::optional<VersionTuple>();
   }
-
-  /// Whether to support HIP image/texture API's.
-  virtual bool hasHIPImageSupport() const { return true; }
 
   /// The first value in the pair is the minimum offset between two objects to
   /// avoid false sharing (destructive interference). The second value in the

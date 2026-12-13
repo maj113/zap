@@ -2779,11 +2779,6 @@ public:
   /// than implicitly __strong.
   bool isObjCARCImplicitlyUnretainedType() const;
 
-  /// Check if the type is the CUDA device builtin surface type.
-  bool isCUDADeviceBuiltinSurfaceType() const;
-  /// Check if the type is the CUDA device builtin texture type.
-  bool isCUDADeviceBuiltinTextureType() const;
-
   /// Check if the type is the AMDGPU named barrier type, or an array thereof.
   bool isAMDGPUNamedBarrierType() const;
   /// Check if the type is the AMDGPU named barrier type/a RecordType of a named

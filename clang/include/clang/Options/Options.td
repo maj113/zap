@@ -173,14 +173,6 @@ def offload_Group : OptionGroup<"<offload group>">, Group<f_Group>,
 
 
 
-def cuda_Group : OptionGroup<"<CUDA group>">, Group<f_Group>,
-                   DocName<"CUDA options">,
-                   Visibility<[ClangOption]>;
-
-def hip_Group : OptionGroup<"<HIP group>">, Group<f_Group>,
-                   DocName<"HIP options">,
-                   Visibility<[ClangOption]>;
-
 def m_Group : OptionGroup<"<m group>">, Group<CompileOnly_Group>,
               DocName<"Target-dependent compilation options">,
               Visibility<[ClangOption]>;
@@ -605,8 +597,6 @@ defvar cpp29 = LangOpts<"CPlusPlus29">;
 defvar c99 = LangOpts<"C99">;
 defvar c23 = LangOpts<"C23">;
 defvar lang_std = LangOpts<"LangStd">;
-defvar cuda = LangOpts<"CUDA">;
-defvar hip = LangOpts<"HIP">;
 defvar gnu_mode = LangOpts<"GNUMode">;
 defvar asm_preprocessor = LangOpts<"AsmPreprocessor">;
 
@@ -982,12 +972,6 @@ def b : JoinedOrSeparate<["-"], "b">, Flags<[LinkerInput]>,
   Visibility<[ClangOption, FlangOption]>,
   Group<Link_Group>;
 
-defm offload_uniform_block : BoolFOption<"offload-uniform-block",
-  LangOpts<"OffloadUniformBlock">, Default<cuda.KeyPath>,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Assume">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Don't assume">,
-  BothFlags<[], [ClangOption], " that kernels are launched with uniform block sizes (default true for CUDA/HIP and false otherwise)">>;
-
 def fcomplex_arithmetic_EQ : Joined<["-"], "fcomplex-arithmetic=">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   Values<"full,improved,promoted,basic">, NormalizedValuesScope<"LangOptions">,
@@ -1058,81 +1042,17 @@ def offload_new_driver : Flag<["--"], "offload-new-driver">,
 def no_offload_new_driver : Flag<["--"], "no-offload-new-driver">,
   Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
   HelpText<"Deprecated; the legacy offloading driver has been removed.">;
-def cuda_emit_nvcc_abi : Flag<["--"], "cuda-emit-nvcc-abi">,
-  Visibility<[ClangOption, CC1Option]>, Group<f_Group>,
-  MarshallingInfoFlag<LangOpts<"CUDANVCCABI">>,
-  HelpText<"Emit the NVCC-compatible host registration ABI for CUDA.">;
-
-
-
-defm gpu_rdc : BoolFOption<"gpu-rdc",
-  LangOpts<"GPURelocatableDeviceCode">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Generate relocatable device code, also known as separate compilation mode">,
-  NegFlag<SetFalse>>;
-
-defm offload_implicit_host_device_templates :
-  BoolFOption<"offload-implicit-host-device-templates",
-  LangOpts<"OffloadImplicitHostDeviceTemplates">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Template functions or specializations without host, device and "
-          "global attributes have implicit host device attributes (CUDA/HIP only)">,
-  NegFlag<SetFalse>>;
-
-def fgpu_default_stream_EQ : Joined<["-"], "fgpu-default-stream=">,
-  HelpText<"Specify default stream. The default value is 'legacy'. (CUDA/HIP only)">,
-  Visibility<[ClangOption, CC1Option]>,
-  Values<"legacy,per-thread">,
-  NormalizedValuesScope<"LangOptions::GPUDefaultStreamKind">,
-  NormalizedValues<["Legacy", "PerThread"]>,
-  MarshallingInfoEnum<LangOpts<"GPUDefaultStream">, "Legacy">;
-
-
-defm gpu_defer_diag : BoolFOption<"gpu-defer-diag",
-  LangOpts<"GPUDeferDiag">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Defer">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't defer">,
-  BothFlags<[], [ClangOption], " host/device related diagnostic messages for CUDA/HIP">>;
-
-defm gpu_exclude_wrong_side_overloads : BoolFOption<"gpu-exclude-wrong-side-overloads",
-  LangOpts<"GPUExcludeWrongSideOverloads">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Always exclude wrong side overloads">,
-  NegFlag<SetFalse, [], [ClangOption], "Exclude wrong side overloads only if there are same side overloads">,
-  BothFlags<[HelpHidden], [], " in overloading resolution for CUDA/HIP">>;
-
-def cuid_EQ : Joined<["-"], "cuid=">, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"An ID for compilation unit, which should be the same for the same "
-           "compilation unit but different for different compilation units. "
-           "It is used to externalize device-side static variables for single "
-           "source offloading languages CUDA and HIP so that they can be "
-           "accessed by the host code of the same compilation unit.">,
-  MarshallingInfoString<LangOpts<"CUID">>;
 
 
 
 
 
 
-defm offload_via_llvm : BoolFOption<"offload-via-llvm",
-  LangOpts<"OffloadViaLLVM">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't use">,
-  BothFlags<[], [ClangOption], " LLVM/Offload as portable offloading runtime.">>;
+
+
+
 }
 
-// CUDA options
-let Group = cuda_Group in {
-
-
-def : Flag<["-"], "fcuda-rdc">, Alias<fgpu_rdc>;
-def : Flag<["-"], "fno-cuda-rdc">, Alias<fno_gpu_rdc>;
-defm cuda_short_ptr : BoolOptionWithoutMarshalling<
-  "f", "cuda-short-ptr",
-  PosFlag<SetTrue, [], [],
-          "Use 32-bit pointers for accessing const/local/shared address spaces">,
-  NegFlag<SetFalse>>;
-}
 
 def emit_static_lib : Flag<["--"], "emit-static-lib">,
   HelpText<"Enable linker job to emit a static library.">;
@@ -1171,53 +1091,6 @@ def mprintf_kind_EQ : Joined<["-"], "mprintf-kind=">, Group<m_Group>,
   NormalizedValues<["Hostcall", "Buffered"]>,
   MarshallingInfoEnum<TargetOpts<"AMDGPUPrintfKindVal">, "Hostcall">;
 
-// HIP options
-let Group = hip_Group in {
-def hipstdpar : Flag<["--"], "hipstdpar">,
-  Visibility<[ClangOption, CC1Option]>,
-  Group<CompileOnly_Group>,
-  HelpText<"Enable HIP acceleration for standard parallel algorithms">,
-  MarshallingInfoFlag<LangOpts<"HIPStdPar">>;
-def hipstdpar_interpose_alloc : Flag<["--"], "hipstdpar-interpose-alloc">,
-  Visibility<[ClangOption, CC1Option]>,
-  Group<CompileOnly_Group>,
-  HelpText<"Replace all memory allocation / deallocation calls with "
-           "hipManagedMalloc / hipFree equivalents">,
-  MarshallingInfoFlag<LangOpts<"HIPStdParInterposeAlloc">>;
-// TODO: use MarshallingInfo here
-def rocm_device_lib_path_EQ : Joined<["--"], "rocm-device-lib-path=">, Visibility<[FlangOption]>,
-  Group<hip_Group>, HelpText<"ROCm device library path. Alternative to rocm-path.">;
-def : Joined<["--"], "hip-device-lib-path=">, Alias<rocm_device_lib_path_EQ>;
-defm hip_new_launch_api : BoolFOption<"hip-new-launch-api",
-  LangOpts<"HIPUseNewLaunchAPI">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't use">,
-  BothFlags<[], [ClangOption], " new kernel launching API for HIP">>;
-defm hip_fp32_correctly_rounded_divide_sqrt : BoolFOption<"hip-fp32-correctly-rounded-divide-sqrt",
-  CodeGenOpts<"HIPCorrectlyRoundedDivSqrt">, DefaultTrue,
-  PosFlag<SetTrue, [], [ClangOption], "Specify">,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Don't specify">,
-  BothFlags<[], [ClangOption], " that single precision floating-point divide and sqrt used in "
-  "the program source are correctly rounded (HIP device compilation only)">>,
-  ShouldParseIf<hip.KeyPath>;
-defm hip_kernel_arg_name : BoolFOption<"hip-kernel-arg-name",
-  CodeGenOpts<"HIPSaveKernelArgName">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Specify">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't specify">,
-  BothFlags<[], [ClangOption], " that kernel argument names are preserved (HIP only)">>,
-  ShouldParseIf<hip.KeyPath>;
-defm gpu_allow_device_init : BoolFOption<"gpu-allow-device-init",
-  LangOpts<"GPUAllowDeviceInit">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Allow">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't allow">,
-  BothFlags<[], [ClangOption], " device side init function in HIP (experimental)">>,
-  ShouldParseIf<hip.KeyPath>;
-def gpu_max_threads_per_block_EQ : Joined<["--"], "gpu-max-threads-per-block=">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Default max threads per block for kernel launch bounds for HIP">,
-  MarshallingInfoInt<LangOpts<"GPUMaxThreadsPerBlock">, "1024">,
-  ShouldParseIf<hip.KeyPath>;
-}
 
 def dD : Flag<["-"], "dD">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Print macro definitions in -E mode in addition to normal output">;
@@ -2888,14 +2761,9 @@ def fms_kernel : Flag<["-"], "fms-kernel">, Group<f_Group>,
 // __declspec is enabled by default for the PS4 by the driver, and also
 // enabled for Microsoft Extensions or Borland Extensions, here.
 //
-// FIXME: __declspec is also currently enabled for CUDA, but isn't really a
-// CUDA extension. However, it is required for supporting
-// __clang_cuda_builtin_vars.h, which uses __declspec(property). Once that has
-// been rewritten in terms of something more generic, remove the Opts.CUDA
-// term here.
 defm declspec : BoolOption<"f", "declspec",
   LangOpts<"DeclSpecKeyword">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Allow", [fms_extensions.KeyPath, fborland_extensions.KeyPath, cuda.KeyPath]>,
+  PosFlag<SetTrue, [], [ClangOption], "Allow", [fms_extensions.KeyPath, fborland_extensions.KeyPath]>,
   NegFlag<SetFalse, [], [ClangOption], "Disallow">,
   BothFlags<[], [ClangOption, CC1Option],
           " __declspec as a keyword">>, Group<f_clang_Group>;
@@ -5673,9 +5541,6 @@ defm offload_inc: BoolOptionWithoutMarshalling<"", "offload-inc",
    BothFlags<[]>, ["--"]>, Group<IncludePath_Group>;
 def : Flag<["-"], "nogpuinc">, Alias<no_offload_inc>;
 
-def nohipwrapperinc : Flag<["-"], "nohipwrapperinc">, Group<IncludePath_Group>,
-  HelpText<"Do not include the default HIP wrapper headers and include paths">;
-def : Flag<["-"], "nocudainc">, Alias<no_offload_inc>;
 def no_offloadlib
     : Flag<["--"], "no-offloadlib">,
       MarshallingInfoFlag<LangOpts<"NoGPULib">>,
@@ -5687,7 +5552,6 @@ def offloadlib : Flag<["--"], "offloadlib">,
 def : Flag<["-"], "nogpulib">,
       Alias<no_offloadlib>,
       Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
-def : Flag<["-"], "nocudalib">, Alias<no_offloadlib>;
 def gpulibc : Flag<["-"], "gpulibc">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
   HelpText<"Link the LLVM C Library for GPUs">;
 def nogpulibc : Flag<["-"], "nogpulibc">, Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>;
@@ -7698,8 +7562,7 @@ def fnative_half_type: Flag<["-"], "fnative-half-type">,
   MarshallingInfoFlag<LangOpts<"NativeHalfType">>;
 def fnative_half_arguments_and_returns : Flag<["-"], "fnative-half-arguments-and-returns">,
   HelpText<"Use the native __fp16 type for arguments and returns (and skip ABI-specific lowering)">,
-  MarshallingInfoFlag<LangOpts<"NativeHalfArgsAndReturns">>,
-  ImpliedByAnyOf<[hip.KeyPath]>;
+  MarshallingInfoFlag<LangOpts<"NativeHalfArgsAndReturns">>;
 def fdefault_calling_conv_EQ : Joined<["-"], "fdefault-calling-conv=">,
   HelpText<"Set default calling convention">,
   Values<"cdecl,fastcall,stdcall,vectorcall,regcall,rtdcall">,
@@ -7825,21 +7688,6 @@ def init_datetime_macros_EQ : Joined<["-"], "init-datetime-macros=">,
 } // let Visibility = [CC1Option]
 
 //===----------------------------------------------------------------------===//
-// CUDA Options
-//===----------------------------------------------------------------------===//
-
-let Visibility = [CC1Option] in {
-
-def fcuda_is_device : Flag<["-"], "fcuda-is-device">,
-  HelpText<"Generate code for CUDA device">,
-  MarshallingInfoFlag<LangOpts<"CUDAIsDevice">>;
-def fno_cuda_host_device_constexpr : Flag<["-"], "fno-cuda-host-device-constexpr">,
-  HelpText<"Don't treat unattributed constexpr functions as __host__ __device__.">,
-  MarshallingInfoNegativeFlag<LangOpts<"CUDAHostDeviceConstexpr">>;
-
-} // let Visibility = [CC1Option]
-
-//===----------------------------------------------------------------------===//
 // OpenMP Options
 //===----------------------------------------------------------------------===//
 
@@ -7860,14 +7708,6 @@ def fopenmp_metadirective_runtime_selection
       HelpText<"Enable runtime selection of metadirective variants with "
                "non-constant user conditions.">,
       MarshallingInfoFlag<LangOpts<"OpenMPMetadirectiveRuntimeSelection">>;
-
-defm gpu_approx_transcendentals : BoolFOption<"gpu-approx-transcendentals",
-  LangOpts<"GPUDeviceApproxTranscendentals">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option], "Use">,
-  NegFlag<SetFalse, [], [ClangOption], "Don't use">,
-  BothFlags<[], [ClangOption], " approximate transcendental functions">>;
-def : Flag<["-"], "fcuda-approx-transcendentals">, Alias<fgpu_approx_transcendentals>;
-def : Flag<["-"], "fno-cuda-approx-transcendentals">, Alias<fno_gpu_approx_transcendentals>;
 
 //===----------------------------------------------------------------------===//
 // Frontend Options - cc1 + fc1

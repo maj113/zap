@@ -838,11 +838,6 @@ class Sema;
     /// viable because the final conversion was not an exact match.
     ovl_fail_final_conversion_not_exact,
 
-    /// (CUDA) This candidate was not viable because the callee
-    /// was not accessible from the caller's target (i.e. host->device,
-    /// global->host, device->host).
-    ovl_fail_bad_target,
-
     /// This candidate function was not viable because an enable_if
     /// attribute disabled it.
     ovl_fail_enable_if,
@@ -1301,9 +1296,6 @@ class Sema;
     CandidateSetKind getKind() const { return Kind; }
     OperatorRewriteInfo getRewriteInfo() const { return RewriteInfo; }
 
-    /// Whether diagnostics should be deferred.
-    bool shouldDeferDiags(Sema &S, ArrayRef<Expr *> Args, SourceLocation OpLoc);
-
     // Whether the resolution of template candidates should be deferred
     bool shouldDeferTemplateArgumentDeduction(const Sema &S) const;
 
@@ -1449,8 +1441,6 @@ class Sema;
 
   private:
     OverloadingResult ResultForBestCandidate(const iterator &Best);
-    void CudaExcludeWrongSideCandidates(
-        Sema &S, SmallVectorImpl<OverloadCandidate *> &Candidates);
     OverloadingResult
     BestViableFunctionImpl(Sema &S, SourceLocation Loc,
                            OverloadCandidateSet::iterator &Best);

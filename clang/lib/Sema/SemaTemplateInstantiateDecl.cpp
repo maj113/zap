@@ -25,7 +25,6 @@
 #include "clang/Sema/Initialization.h"
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/ScopeInfo.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/SemaSwift.h"
@@ -314,39 +313,6 @@ static void instantiateDependentDiagnoseIfAttr(
         DIA->getArgDependent(), New));
 }
 
-// Constructs and adds to New a new instance of CUDALaunchBoundsAttr using
-// template A as the base and arguments from TemplateArgs.
-static void instantiateDependentCUDALaunchBoundsAttr(
-    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
-    const CUDALaunchBoundsAttr &Attr, Decl *New) {
-  // The alignment expression is a constant expression.
-  EnterExpressionEvaluationContext Unevaluated(
-      S, Sema::ExpressionEvaluationContext::ConstantEvaluated);
-
-  ExprResult Result = S.SubstExpr(Attr.getMaxThreads(), TemplateArgs);
-  if (Result.isInvalid())
-    return;
-  Expr *MaxThreads = Result.getAs<Expr>();
-
-  Expr *MinBlocks = nullptr;
-  if (Attr.getMinBlocks()) {
-    Result = S.SubstExpr(Attr.getMinBlocks(), TemplateArgs);
-    if (Result.isInvalid())
-      return;
-    MinBlocks = Result.getAs<Expr>();
-  }
-
-  Expr *MaxBlocks = nullptr;
-  if (Attr.getMaxBlocks()) {
-    Result = S.SubstExpr(Attr.getMaxBlocks(), TemplateArgs);
-    if (Result.isInvalid())
-      return;
-    MaxBlocks = Result.getAs<Expr>();
-  }
-
-  S.AddLaunchBoundsAttr(New, Attr, MaxThreads, MinBlocks, MaxBlocks);
-}
-
 static void
 instantiateDependentModeAttr(Sema &S,
                              const MultiLevelTemplateArgumentList &TemplateArgs,
@@ -627,23 +593,6 @@ ExplicitSpecifier Sema::instantiateExplicitSpecifier(
   return Result;
 }
 
-static void instantiateDependentCUDAClusterDimsAttr(
-    Sema &S, const MultiLevelTemplateArgumentList &TemplateArgs,
-    const CUDAClusterDimsAttr &Attr, Decl *New) {
-  EnterExpressionEvaluationContext Unevaluated(
-      S, Sema::ExpressionEvaluationContext::ConstantEvaluated);
-
-  auto SubstElt = [&S, &TemplateArgs](Expr *E) {
-    return E ? S.SubstExpr(E, TemplateArgs).get() : nullptr;
-  };
-
-  Expr *XExpr = SubstElt(Attr.getX());
-  Expr *YExpr = SubstElt(Attr.getY());
-  Expr *ZExpr = SubstElt(Attr.getZ());
-
-  S.addClusterDimsAttr(New, Attr, XExpr, YExpr, ZExpr);
-}
-
 /// Determine whether the attribute A might be relevant to the declaration D.
 /// If not, we can skip instantiating it. The attribute may or may not have
 /// been instantiated yet.
@@ -817,13 +766,6 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
       continue;
     }
 
-    if (const auto *CUDALaunchBounds =
-            dyn_cast<CUDALaunchBoundsAttr>(TmplAttr)) {
-      instantiateDependentCUDALaunchBoundsAttr(*this, TemplateArgs,
-                                               *CUDALaunchBounds, New);
-      continue;
-    }
-
     if (const auto *Mode = dyn_cast<ModeAttr>(TmplAttr)) {
       instantiateDependentModeAttr(*this, TemplateArgs, *Mode, New);
       continue;
@@ -836,12 +778,6 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
 
     if (const auto *OMPAttr = dyn_cast<OMPDeclareVariantAttr>(TmplAttr)) {
       instantiateOMPDeclareVariantAttr(*this, TemplateArgs, *OMPAttr, New);
-      continue;
-    }
-
-    if (const auto *CUDAClusterDims = dyn_cast<CUDAClusterDimsAttr>(TmplAttr)) {
-      instantiateDependentCUDAClusterDimsAttr(*this, TemplateArgs,
-                                              *CUDAClusterDims, New);
       continue;
     }
 
@@ -874,12 +810,6 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
 
     if (auto *A = dyn_cast<OwnerAttr>(TmplAttr)) {
       if (!New->hasAttr<OwnerAttr>())
-        New->addAttr(A->clone(Context));
-      continue;
-    }
-
-    if (auto *A = dyn_cast<CUDAGridConstantAttr>(TmplAttr)) {
-      if (!New->hasAttr<CUDAGridConstantAttr>())
         New->addAttr(A->clone(Context));
       continue;
     }
@@ -6072,9 +6002,6 @@ void Sema::InstantiateVariableInitializer(
 
     ActOnUninitializedDecl(Var);
   }
-
-  if (getLangOpts().CUDA)
-    CUDA().checkAllowedInitializer(Var);
 }
 
 void Sema::InstantiateVariableDefinition(SourceLocation PointOfInstantiation,

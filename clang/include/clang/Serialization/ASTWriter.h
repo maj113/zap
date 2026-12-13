@@ -639,7 +639,6 @@ private:
   void WriteDeclContextVisibleUpdate(ASTContext &Context,
                                      const DeclContext *DC);
   void WriteFPPragmaOptions(const FPOptionsOverride &Opts);
-  void WriteCUDAPragmas(Sema &SemaRef);
   void WriteObjCCategories();
   void WriteLateParsedTemplates(Sema &SemaRef);
   void WriteOptimizePragmaOptions(Sema &SemaRef);

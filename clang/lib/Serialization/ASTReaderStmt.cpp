@@ -2444,15 +2444,6 @@ void ASTStmtReader::VisitSEHTryStmt(SEHTryStmt *S) {
 }
 
 //===----------------------------------------------------------------------===//
-// CUDA Expressions and Statements
-//===----------------------------------------------------------------------===//
-
-void ASTStmtReader::VisitCUDAKernelCallExpr(CUDAKernelCallExpr *E) {
-  VisitCallExpr(E);
-  E->setPreArg(CUDAKernelCallExpr::CONFIG, Record.readSubExpr());
-}
-
-//===----------------------------------------------------------------------===//
 // OpenMP Directives.
 //===----------------------------------------------------------------------===//
 
@@ -4356,16 +4347,6 @@ Stmt *ASTReader::ReadStmtFromStream(ModuleFile &F) {
     case EXPR_OPAQUE_VALUE:
       S = new (Context) OpaqueValueExpr(Empty);
       break;
-
-    case EXPR_CUDA_KERNEL_CALL: {
-      auto NumArgs = Record[ASTStmtReader::NumExprFields];
-      BitsUnpacker CallExprBits(Record[ASTStmtReader::NumExprFields + 1]);
-      CallExprBits.advance(1);
-      auto HasFPFeatures = CallExprBits.getNextBit();
-      S = CUDAKernelCallExpr::CreateEmpty(Context, NumArgs, HasFPFeatures,
-                                          Empty);
-      break;
-    }
 
     case EXPR_PSEUDO_OBJECT: {
       unsigned numSemanticExprs = Record[ASTStmtReader::NumExprFields];

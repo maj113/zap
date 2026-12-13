@@ -4015,26 +4015,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
       return ExprError();
     break;
 
-  case Builtin::BI__builtin_get_device_side_mangled_name: {
-    auto Check = [](CallExpr *TheCall) {
-      if (TheCall->getNumArgs() != 1)
-        return false;
-      auto *DRE = dyn_cast<DeclRefExpr>(TheCall->getArg(0)->IgnoreImpCasts());
-      if (!DRE)
-        return false;
-      auto *D = DRE->getDecl();
-      if (!isa<FunctionDecl>(D) && !isa<VarDecl>(D))
-        return false;
-      return D->hasAttr<CUDAGlobalAttr>() || D->hasAttr<CUDADeviceAttr>() ||
-             D->hasAttr<CUDAConstantAttr>() || D->hasAttr<HIPManagedAttr>();
-    };
-    if (!Check(TheCall)) {
-      Diag(TheCall->getBeginLoc(),
-           diag::err_hip_invalid_args_builtin_mangled_name);
-      return ExprError();
-    }
-    break;
-  }
   case Builtin::BI__builtin_bswapg:
     if (BuiltinBswapg(*this, TheCall))
       return ExprError();
@@ -4851,7 +4831,6 @@ static bool isValidOrderingForOp(int64_t Ordering, AtomicExpr::AtomicOp Op) {
     llvm_unreachable("There is no ordering argument for an init");
 
   case AtomicExpr::AO__c11_atomic_load:
-  case AtomicExpr::AO__hip_atomic_load:
   case AtomicExpr::AO__atomic_load_n:
   case AtomicExpr::AO__atomic_load:
   case AtomicExpr::AO__scoped_atomic_load_n:
@@ -4860,7 +4839,6 @@ static bool isValidOrderingForOp(int64_t Ordering, AtomicExpr::AtomicOp Op) {
            OrderingCABI != llvm::AtomicOrderingCABI::acq_rel;
 
   case AtomicExpr::AO__c11_atomic_store:
-  case AtomicExpr::AO__hip_atomic_store:
   case AtomicExpr::AO__atomic_store:
   case AtomicExpr::AO__atomic_store_n:
   case AtomicExpr::AO__scoped_atomic_store:
@@ -4883,91 +4861,6 @@ ExprResult Sema::AtomicOpsOverloaded(ExprResult TheCallResult,
   return BuildAtomicExpr({TheCall->getBeginLoc(), TheCall->getEndLoc()},
                          DRE->getSourceRange(), TheCall->getRParenLoc(), Args,
                          Op);
-}
-
-/// Deprecate __hip_atomic_* builtins in favour of __scoped_atomic_*
-/// equivalents. Provide a fixit when the scope is a compile-time constant and
-/// there is a direct mapping from the HIP builtin to a Clang builtin. The
-/// compare_exchange builtins differ in how they accept the desired value, so
-/// only a warning (without a fixit) is emitted for those.
-static void DiagnoseDeprecatedHIPAtomic(Sema &S, SourceRange ExprRange,
-                                        MultiExprArg Args,
-                                        AtomicExpr::AtomicOp Op) {
-  StringRef OldName;
-  StringRef NewName;
-  bool CanFixIt;
-
-  switch (Op) {
-#define HIP_ATOMIC_FIXABLE(hip, scoped)                                        \
-  case AtomicExpr::AO__hip_atomic_##hip:                                       \
-    OldName = "__hip_atomic_" #hip;                                            \
-    NewName = "__scoped_atomic_" #scoped;                                      \
-    CanFixIt = true;                                                           \
-    break;
-    HIP_ATOMIC_FIXABLE(load, load_n)
-    HIP_ATOMIC_FIXABLE(store, store_n)
-    HIP_ATOMIC_FIXABLE(exchange, exchange_n)
-    HIP_ATOMIC_FIXABLE(fetch_add, fetch_add)
-    HIP_ATOMIC_FIXABLE(fetch_sub, fetch_sub)
-    HIP_ATOMIC_FIXABLE(fetch_and, fetch_and)
-    HIP_ATOMIC_FIXABLE(fetch_or, fetch_or)
-    HIP_ATOMIC_FIXABLE(fetch_xor, fetch_xor)
-    HIP_ATOMIC_FIXABLE(fetch_min, fetch_min)
-    HIP_ATOMIC_FIXABLE(fetch_max, fetch_max)
-#undef HIP_ATOMIC_FIXABLE
-  case AtomicExpr::AO__hip_atomic_compare_exchange_weak:
-    OldName = "__hip_atomic_compare_exchange_weak";
-    NewName = "__scoped_atomic_compare_exchange";
-    CanFixIt = false;
-    break;
-  case AtomicExpr::AO__hip_atomic_compare_exchange_strong:
-    OldName = "__hip_atomic_compare_exchange_strong";
-    NewName = "__scoped_atomic_compare_exchange";
-    CanFixIt = false;
-    break;
-  default:
-    llvm_unreachable("unhandled HIP atomic op");
-  }
-
-  auto DB = S.Diag(ExprRange.getBegin(), diag::warn_hip_deprecated_builtin)
-            << OldName << NewName;
-  if (!CanFixIt)
-    return;
-
-  DB << FixItHint::CreateReplacement(ExprRange, NewName);
-
-  Expr *Scope = Args[Args.size() - 1];
-  std::optional<llvm::APSInt> ScopeVal =
-      Scope->getIntegerConstantExpr(S.Context);
-  if (!ScopeVal)
-    return;
-
-  StringRef ScopeName;
-  switch (ScopeVal->getZExtValue()) {
-  case AtomicScopeHIPModel::SingleThread:
-    ScopeName = "__MEMORY_SCOPE_SINGLE";
-    break;
-  case AtomicScopeHIPModel::Wavefront:
-    ScopeName = "__MEMORY_SCOPE_WVFRNT";
-    break;
-  case AtomicScopeHIPModel::Workgroup:
-    ScopeName = "__MEMORY_SCOPE_WRKGRP";
-    break;
-  case AtomicScopeHIPModel::Agent:
-    ScopeName = "__MEMORY_SCOPE_DEVICE";
-    break;
-  case AtomicScopeHIPModel::System:
-    ScopeName = "__MEMORY_SCOPE_SYSTEM";
-    break;
-  case AtomicScopeHIPModel::Cluster:
-    ScopeName = "__MEMORY_SCOPE_CLUSTR";
-    break;
-  default:
-    return;
-  }
-
-  DB << FixItHint::CreateReplacement(
-      CharSourceRange::getTokenRange(Scope->getSourceRange()), ScopeName);
 }
 
 ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
@@ -5027,8 +4920,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
                     AtomicExpr::AO__atomic_xor_fetch + 1 ==
                         AtomicExpr::AO__c11_atomic_compare_exchange_strong,
                 "need to update code for modified C11 atomics");
-  bool IsHIP = Op >= AtomicExpr::AO__hip_atomic_compare_exchange_strong &&
-               Op <= AtomicExpr::AO__hip_atomic_store;
   bool IsScoped = Op >= AtomicExpr::AO__scoped_atomic_add_fetch &&
                   Op <= AtomicExpr::AO__scoped_atomic_xor_fetch;
   bool IsC11 = Op >= AtomicExpr::AO__c11_atomic_compare_exchange_strong &&
@@ -5058,7 +4949,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     break;
 
   case AtomicExpr::AO__c11_atomic_load:
-  case AtomicExpr::AO__hip_atomic_load:
   case AtomicExpr::AO__atomic_load_n:
   case AtomicExpr::AO__scoped_atomic_load_n:
     ArithAllows = AOEVT_Pointer | AOEVT_FP;
@@ -5072,7 +4962,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     break;
 
   case AtomicExpr::AO__c11_atomic_store:
-  case AtomicExpr::AO__hip_atomic_store:
   case AtomicExpr::AO__atomic_store:
   case AtomicExpr::AO__atomic_store_n:
   case AtomicExpr::AO__scoped_atomic_store:
@@ -5090,8 +4979,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__scoped_atomic_sub_fetch:
   case AtomicExpr::AO__c11_atomic_fetch_add:
   case AtomicExpr::AO__c11_atomic_fetch_sub:
-  case AtomicExpr::AO__hip_atomic_fetch_add:
-  case AtomicExpr::AO__hip_atomic_fetch_sub:
     ArithAllows = AOEVT_Pointer | AOEVT_FP;
     Form = Arithmetic;
     break;
@@ -5116,17 +5003,12 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__scoped_atomic_min_fetch:
   case AtomicExpr::AO__c11_atomic_fetch_max:
   case AtomicExpr::AO__c11_atomic_fetch_min:
-  case AtomicExpr::AO__hip_atomic_fetch_max:
-  case AtomicExpr::AO__hip_atomic_fetch_min:
     ArithAllows = AOEVT_Int | AOEVT_FP;
     Form = Arithmetic;
     break;
   case AtomicExpr::AO__c11_atomic_fetch_and:
   case AtomicExpr::AO__c11_atomic_fetch_or:
   case AtomicExpr::AO__c11_atomic_fetch_xor:
-  case AtomicExpr::AO__hip_atomic_fetch_and:
-  case AtomicExpr::AO__hip_atomic_fetch_or:
-  case AtomicExpr::AO__hip_atomic_fetch_xor:
   case AtomicExpr::AO__c11_atomic_fetch_nand:
   case AtomicExpr::AO__atomic_fetch_and:
   case AtomicExpr::AO__atomic_fetch_or:
@@ -5152,7 +5034,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     break;
 
   case AtomicExpr::AO__c11_atomic_exchange:
-  case AtomicExpr::AO__hip_atomic_exchange:
   case AtomicExpr::AO__atomic_exchange_n:
   case AtomicExpr::AO__scoped_atomic_exchange_n:
     ArithAllows = AOEVT_Pointer | AOEVT_FP;
@@ -5167,8 +5048,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   case AtomicExpr::AO__c11_atomic_compare_exchange_strong:
   case AtomicExpr::AO__c11_atomic_compare_exchange_weak:
-  case AtomicExpr::AO__hip_atomic_compare_exchange_strong:
-  case AtomicExpr::AO__hip_atomic_compare_exchange_weak:
     Form = C11CmpXchg;
     break;
 
@@ -5190,7 +5069,7 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   }
 
   unsigned AdjustedNumArgs = NumArgs[Form];
-  if (IsHIP || IsScoped)
+  if (IsScoped)
     ++AdjustedNumArgs;
   // Check we have the right number of arguments.
   if (Args.size() < AdjustedNumArgs) {
@@ -5366,7 +5245,7 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   // arguments are actually passed as pointers.
   QualType ByValType = ValType; // 'CP'
   bool IsPassedByAddress = false;
-  if (!IsC11 && !IsHIP && !IsN) {
+  if (!IsC11 && !IsN) {
     ByValType = Ptr->getType();
     IsPassedByAddress = true;
   }
@@ -5563,22 +5442,14 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     SubExprs.push_back(Scope);
   }
 
-  if (IsHIP)
-    DiagnoseDeprecatedHIPAtomic(*this, ExprRange, Args, Op);
-
   AtomicExpr *AE = new (Context)
       AtomicExpr(ExprRange.getBegin(), SubExprs, ResultType, Op, RParenLoc);
 
   if ((Op == AtomicExpr::AO__c11_atomic_load ||
-       Op == AtomicExpr::AO__c11_atomic_store ||
-       Op == AtomicExpr::AO__hip_atomic_load ||
-       Op == AtomicExpr::AO__hip_atomic_store) &&
+       Op == AtomicExpr::AO__c11_atomic_store) &&
       Context.AtomicUsesUnsupportedLibcall(AE))
     Diag(AE->getBeginLoc(), diag::err_atomic_load_store_uses_lib)
-        << ((Op == AtomicExpr::AO__c11_atomic_load ||
-                   Op == AtomicExpr::AO__hip_atomic_load)
-                ? 0
-                : 1);
+        << (Op == AtomicExpr::AO__c11_atomic_load ? 0 : 1);
 
   if (ValType->isBitIntType()) {
     Diag(Ptr->getExprLoc(), diag::err_atomic_builtin_bit_int_prohibit);

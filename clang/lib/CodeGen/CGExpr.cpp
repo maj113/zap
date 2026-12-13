@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "ABIInfoImpl.h"
-#include "CGCUDARuntime.h"
 #include "CGCXXABI.h"
 #include "CGCall.h"
 #include "CGCleanup.h"
@@ -1982,28 +1981,6 @@ CodeGenFunction::tryEmitAsConstant(const DeclRefExpr *RefExpr) {
   if (result.HasSideEffects)
     return ConstantEmission();
 
-  // In CUDA/HIP device compilation, a lambda may capture a reference variable
-  // referencing a global host variable by copy. In this case the lambda should
-  // make a copy of the value of the global host variable. The DRE of the
-  // captured reference variable cannot be emitted as load from the host
-  // global variable as compile time constant, since the host variable is not
-  // accessible on device. The DRE of the captured reference variable has to be
-  // loaded from captures.
-  if (CGM.getLangOpts().CUDAIsDevice && result.Val.isLValue() &&
-      RefExpr->refersToEnclosingVariableOrCapture()) {
-    auto *MD = dyn_cast_or_null<CXXMethodDecl>(CurCodeDecl);
-    if (isLambdaMethod(MD) && MD->getOverloadedOperator() == OO_Call) {
-      const APValue::LValueBase &base = result.Val.getLValueBase();
-      if (const ValueDecl *D = base.dyn_cast<const ValueDecl *>()) {
-        if (const VarDecl *VD = dyn_cast<const VarDecl>(D)) {
-          if (!VD->hasAttr<CUDADeviceAttr>()) {
-            return ConstantEmission();
-          }
-        }
-      }
-    }
-  }
-
   // Emit as a constant.
   llvm::Constant *C = ConstantEmitter(*this).emitAbstract(
       RefExpr->getLocation(), result.Val, resultType);
@@ -3291,7 +3268,7 @@ static bool canEmitSpuriousReferenceToVariable(CodeGenFunction &CGF,
   // exists on a different device / target.
   // FIXME: This is unnecessarily broad. Check whether this would actually be a
   // cross-target reference.
-  if (CGF.getLangOpts().OpenMP || CGF.getLangOpts().CUDA) {
+  if (CGF.getLangOpts().OpenMP) {
     return false;
   }
 
@@ -6132,9 +6109,6 @@ RValue CodeGenFunction::EmitCallExpr(const CallExpr *E,
   if (const auto *CE = dyn_cast<CXXMemberCallExpr>(E))
     return EmitCXXMemberCallExpr(CE, ReturnValue, CallOrInvoke);
 
-  if (const auto *CE = dyn_cast<CUDAKernelCallExpr>(E))
-    return EmitCUDAKernelCallExpr(CE, ReturnValue, CallOrInvoke);
-
   // A CXXOperatorCallExpr is created even for explicit object methods, but
   // these should be treated like static function call.
   if (const auto *CE = dyn_cast<CXXOperatorCallExpr>(E))
@@ -6213,10 +6187,6 @@ static CGCallee EmitDirectCallee(CodeGenFunction &CGF, GlobalDecl GD) {
   }
 
   llvm::Constant *CalleePtr = CGF.CGM.getRawFunctionPointer(GD);
-  if (CGF.CGM.getLangOpts().CUDA && !CGF.CGM.getLangOpts().CUDAIsDevice &&
-      FD->hasAttr<CUDAGlobalAttr>())
-    CalleePtr = CGF.CGM.getCUDARuntime().getKernelStub(
-        cast<llvm::GlobalValue>(CalleePtr->stripPointerCasts()));
 
   return CGCallee::forDirect(CalleePtr, GD);
 }
@@ -6671,18 +6641,6 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
   if (ResolvedFnInfo)
     *ResolvedFnInfo = &FnInfo;
 
-  // HIP function pointer contains kernel handle when it is used in triple
-  // chevron. The kernel stub needs to be loaded from kernel handle and used
-  // as callee.
-  if (CGM.getLangOpts().HIP && !CGM.getLangOpts().CUDAIsDevice &&
-      isa<CUDAKernelCallExpr>(E) &&
-      (!TargetDecl || !isa<FunctionDecl>(TargetDecl))) {
-    llvm::Value *Handle = Callee.getFunctionPointer();
-    auto *Stub = Builder.CreateLoad(
-        Address(Handle, Handle->getType(), CGM.getPointerAlign()));
-    Callee.setFunctionPointer(Stub);
-  }
-
   llvm::CallBase *LocalCallOrInvoke = nullptr;
   RValue Call = EmitCall(FnInfo, Callee, ReturnValue, Args, &LocalCallOrInvoke,
                          E == MustTailCall, E->getExprLoc());
@@ -6741,57 +6699,6 @@ RValue CodeGenFunction::convertTempToRValue(Address addr,
     return RValue::get(EmitLoadOfScalar(lvalue, loc));
   }
   llvm_unreachable("bad evaluation kind");
-}
-
-void CodeGenFunction::SetFPAccuracy(llvm::Value *Val, float Accuracy) {
-  assert(Val->getType()->isFPOrFPVectorTy());
-  if (Accuracy == 0.0 || !isa<llvm::Instruction>(Val))
-    return;
-
-  llvm::MDBuilder MDHelper(getLLVMContext());
-  llvm::MDNode *Node = MDHelper.createFPMath(Accuracy);
-
-  cast<llvm::Instruction>(Val)->setMetadata(llvm::LLVMContext::MD_fpmath, Node);
-}
-
-void CodeGenFunction::SetSqrtFPAccuracy(llvm::Value *Val) {
-  llvm::Type *EltTy = Val->getType()->getScalarType();
-  if (!EltTy->isFloatTy() && !EltTy->isHalfTy())
-    return;
-
-  if (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
-      !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt) {
-    // OpenCL v1.1 s7.4: minimum accuracy of single precision sqrt is 3 ulp.
-    // OpenCL v3.0 s7.4: minimum accuracy of half precision sqrt is 1.5 ulp.
-    //
-    // OpenCL v1.2 s5.6.4.2: The -cl-fp32-correctly-rounded-divide-sqrt
-    // build option allows an application to specify that single precision
-    // floating-point divide (x/y and 1/x) and sqrt used in the program
-    // source are correctly rounded.
-    //
-    // TODO: CUDA has a prec-sqrt flag
-    SetFPAccuracy(Val, EltTy->isFloatTy() ? 3.0f : 1.5f);
-  }
-}
-
-void CodeGenFunction::SetDivFPAccuracy(llvm::Value *Val) {
-  llvm::Type *EltTy = Val->getType()->getScalarType();
-  if (!EltTy->isFloatTy() && !EltTy->isHalfTy())
-    return;
-
-  if (getLangOpts().HIP && getLangOpts().CUDAIsDevice &&
-      !CGM.getCodeGenOpts().HIPCorrectlyRoundedDivSqrt) {
-    // OpenCL v1.1 s7.4: minimum accuracy of single precision / is 2.5 ulp.
-    // OpenCL v3.0 s7.4: minimum accuracy of half precision / is 1 ulp.
-    //
-    // OpenCL v1.2 s5.6.4.2: The -cl-fp32-correctly-rounded-divide-sqrt
-    // build option allows an application to specify that single precision
-    // floating-point divide (x/y and 1/x) and sqrt used in the program
-    // source are correctly rounded.
-    //
-    // TODO: CUDA has a prec-div flag
-    SetFPAccuracy(Val, EltTy->isFloatTy() ? 2.5f : 1.f);
-  }
 }
 
 namespace {

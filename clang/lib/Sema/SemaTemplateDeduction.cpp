@@ -3700,13 +3700,6 @@ TemplateDeductionResult Sema::SubstituteExplicitTemplateArguments(
                   Function->getTypeSpecStartLoc(), Function->getDeclName());
     if (ResultType.isNull())
       return TemplateDeductionResult::SubstitutionFailure;
-    // CUDA: Kernel function must have 'void' return type.
-    if (getLangOpts().CUDA)
-      if (Function->hasAttr<CUDAGlobalAttr>() && !ResultType->isVoidType()) {
-        Diag(Function->getLocation(), diag::err_kern_type_not_void_return)
-            << Function->getType() << Function->getSourceRange();
-        return TemplateDeductionResult::SubstitutionFailure;
-      }
   }
 
   // Instantiate the types of each of the function parameters given the
@@ -6816,7 +6809,6 @@ bool Sema::isTemplateTemplateParameterAtLeastAsSpecializedAs(
   case TemplateDeductionResult::InvalidExplicitArguments:
   case TemplateDeductionResult::NonDependentConversionFailure:
   case TemplateDeductionResult::ConstraintsNotSatisfied:
-  case TemplateDeductionResult::CUDATargetMismatch:
     llvm_unreachable("Unexpected Result");
   }
 
@@ -6857,7 +6849,6 @@ bool Sema::isTemplateTemplateParameterAtLeastAsSpecializedAs(
   case TemplateDeductionResult::NonDependentConversionFailure:
   case TemplateDeductionResult::ConstraintsNotSatisfied:
   case TemplateDeductionResult::MiscellaneousDeductionFailure:
-  case TemplateDeductionResult::CUDATargetMismatch:
     llvm_unreachable("Unexpected Result");
   }
   llvm_unreachable("Unexpected TDK");

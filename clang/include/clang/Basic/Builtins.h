@@ -39,7 +39,6 @@ enum LanguageID : uint16_t {
   OBJC_LANG = 0x8,           // builtin for objective-c and objective-c++
   MS_LANG = 0x10,            // builtin requires MS mode.
   OMP_LANG = 0x20,           // builtin requires OpenMP.
-  CUDA_LANG = 0x40,          // builtin requires CUDA.
   COR_LANG = 0x80,           // builtin requires use of 'fcoroutine-ts' option.
   C23_LANG = 0x2000,         // builtin requires C23 or later.
   C2Y_LANG = 0x4000,         // builtin requires C2y or later.

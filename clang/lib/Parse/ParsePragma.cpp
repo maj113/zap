@@ -20,8 +20,8 @@
 #include "clang/Parse/Parser.h"
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
+#include "clang/Sema/Lookup.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -333,16 +333,6 @@ struct PragmaMSFenvAccessHandler : public PragmaHandler {
   }
 };
 
-struct PragmaForceCUDAHostDeviceHandler : public PragmaHandler {
-  PragmaForceCUDAHostDeviceHandler(Sema &Actions)
-      : PragmaHandler("force_cuda_host_device"), Actions(Actions) {}
-  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
-                    Token &FirstToken) override;
-
-private:
-  Sema &Actions;
-};
-
 /// PragmaAttributeHandler - "\#pragma clang attribute ...".
 struct PragmaAttributeHandler : public PragmaHandler {
   PragmaAttributeHandler(AttributeFactory &AttrFactory)
@@ -472,12 +462,6 @@ void Parser::initializePragmaHandlers() {
     PP.AddPragmaHandler(MSFenvAccess.get());
   }
 
-  if (getLangOpts().CUDA) {
-    CUDAForceHostDeviceHandler =
-        std::make_unique<PragmaForceCUDAHostDeviceHandler>(Actions);
-    PP.AddPragmaHandler("clang", CUDAForceHostDeviceHandler.get());
-  }
-
   OptimizeHandler = std::make_unique<PragmaOptimizeHandler>(Actions);
   PP.AddPragmaHandler("clang", OptimizeHandler.get());
 
@@ -586,11 +570,6 @@ void Parser::resetPragmaHandlers() {
     MSOptimize.reset();
     PP.RemovePragmaHandler(MSFenvAccess.get());
     MSFenvAccess.reset();
-  }
-
-  if (getLangOpts().CUDA) {
-    PP.RemovePragmaHandler("clang", CUDAForceHostDeviceHandler.get());
-    CUDAForceHostDeviceHandler.reset();
   }
 
   PP.RemovePragmaHandler("STDC", FPContractHandler.get());
@@ -3625,12 +3604,6 @@ void PragmaUnrollHintHandler::HandlePragma(Preprocessor &PP,
     if (ParseLoopHintValue(PP, Tok, PragmaName, Option, ValueInParens, *Info))
       return;
 
-    // In CUDA, the argument to '#pragma unroll' should not be contained in
-    // parentheses.
-    if (PP.getLangOpts().CUDA && ValueInParens)
-      PP.Diag(Info->Toks[0].getLocation(),
-              diag::warn_pragma_unroll_cuda_value_in_parens);
-
     if (Tok.isNot(tok::eod)) {
       PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol)
           << "unroll";
@@ -3791,30 +3764,6 @@ bool Parser::HandlePragmaMSIntrinsic(StringRef PragmaName,
                        PragmaName))
     return false;
   return true;
-}
-
-void PragmaForceCUDAHostDeviceHandler::HandlePragma(
-    Preprocessor &PP, PragmaIntroducer Introducer, Token &Tok) {
-  Token FirstTok = Tok;
-
-  PP.Lex(Tok);
-  IdentifierInfo *Info = Tok.getIdentifierInfo();
-  if (!Info || (!Info->isStr("begin") && !Info->isStr("end"))) {
-    PP.Diag(FirstTok.getLocation(),
-            diag::warn_pragma_force_cuda_host_device_bad_arg);
-    return;
-  }
-
-  if (Info->isStr("begin"))
-    Actions.CUDA().PushForceHostDevice();
-  else if (!Actions.CUDA().PopForceHostDevice())
-    PP.Diag(FirstTok.getLocation(),
-            diag::err_pragma_cannot_end_force_cuda_host_device);
-
-  PP.Lex(Tok);
-  if (!Tok.is(tok::eod))
-    PP.Diag(FirstTok.getLocation(),
-            diag::warn_pragma_force_cuda_host_device_bad_arg);
 }
 
 /// Handle the #pragma clang attribute directive.

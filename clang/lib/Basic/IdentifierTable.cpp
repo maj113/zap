@@ -141,8 +141,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     return KS_Unknown;
   case KEYMSCOMPAT:
     return LangOpts.MSVCCompat ? KS_Enabled : KS_Unknown;
-  case KEYCUDA:
-    return LangOpts.CUDA ? KS_Enabled : KS_Unknown;
   case KEYZOS:
     return LangOpts.ZOSExt ? KS_Enabled : KS_Unknown;
   case KEYNOCXX:

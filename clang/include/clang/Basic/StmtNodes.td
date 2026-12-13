@@ -208,9 +208,6 @@ def ObjCAvailabilityCheckExpr : StmtNode<Expr>;
 // Obj-C ARC Expressions.
 def ObjCBridgedCastExpr : StmtNode<ExplicitCastExpr>;
 
-// CUDA Expressions.
-def CUDAKernelCallExpr : StmtNode<CallExpr>;
-
 // Clang Extensions.
 def ShuffleVectorExpr : StmtNode<Expr>;
 def ConvertVectorExpr : StmtNode<Expr>;

@@ -29,10 +29,6 @@ StringRef clang::languageToString(Language L) {
     return "Objective-C";
   case Language::ObjCXX:
     return "Objective-C++";
-  case Language::CUDA:
-    return "CUDA";
-  case Language::HIP:
-    return "HIP";
   }
 
   llvm_unreachable("unhandled language kind");
@@ -85,8 +81,6 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
     return LangStandard::lang_gnu11;
   case Language::CXX:
   case Language::ObjCXX:
-  case Language::CUDA:
-  case Language::HIP:
     return LangStandard::lang_gnucxx17;
   }
   llvm_unreachable("unhandled Language kind!");

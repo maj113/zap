@@ -469,46 +469,6 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
   // Not "standard" per se, but available even with the -undef flag.
   if (LangOpts.AsmPreprocessor)
     Builder.defineMacro("__ASSEMBLER__");
-  if (LangOpts.CUDA && LangOpts.GPURelocatableDeviceCode)
-    Builder.defineMacro("__CLANG_RDC__");
-  if (LangOpts.CUDA) {
-    if (!LangOpts.HIP)
-      Builder.defineMacro("__CUDA__");
-    if (LangOpts.GPUDefaultStream ==
-        LangOptions::GPUDefaultStreamKind::PerThread)
-      Builder.defineMacro("CUDA_API_PER_THREAD_DEFAULT_STREAM");
-  }
-  if (LangOpts.HIP) {
-    Builder.defineMacro("__HIP__");
-    Builder.defineMacro("__HIPCC__");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_SINGLETHREAD", "1");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_WAVEFRONT", "2");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_WORKGROUP", "3");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_AGENT", "4");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_SYSTEM", "5");
-    Builder.defineMacro("__HIP_MEMORY_SCOPE_CLUSTER", "6");
-    if (LangOpts.HIPStdPar) {
-      Builder.defineMacro("__HIPSTDPAR__");
-      if (LangOpts.HIPStdParInterposeAlloc) {
-        Builder.defineMacro("__HIPSTDPAR_INTERPOSE_ALLOC__");
-        Builder.defineMacro("__HIPSTDPAR_INTERPOSE_ALLOC_V1__");
-      }
-    }
-    if (LangOpts.CUDAIsDevice) {
-      Builder.defineMacro("__HIP_DEVICE_COMPILE__");
-      if (!TI.hasHIPImageSupport()) {
-        Builder.defineMacro("__HIP_NO_IMAGE_SUPPORT__", "1");
-        // Deprecated.
-        Builder.defineMacro("__HIP_NO_IMAGE_SUPPORT", "1");
-      }
-    }
-    if (LangOpts.GPUDefaultStream ==
-        LangOptions::GPUDefaultStreamKind::PerThread) {
-      Builder.defineMacro("__HIP_API_PER_THREAD_DEFAULT_STREAM__");
-      // Deprecated.
-      Builder.defineMacro("HIP_API_PER_THREAD_DEFAULT_STREAM");
-    }
-  }
 }
 
 /// Initialize the predefined C++ language feature test macros defined in
@@ -1330,18 +1290,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
     }
   }
 
-  // CUDA device path compilaton
-  if (LangOpts.CUDAIsDevice && !LangOpts.HIP) {
-    // The CUDA_ARCH value is set for the GPU target specified in the NVPTX
-    // backend's target defines.
-    Builder.defineMacro("__CUDA_ARCH__");
-  }
-
-  // We need to communicate this to our CUDA/HIP header wrapper, which in turn
-  // informs the proper CUDA/HIP headers of this choice.
-  if (LangOpts.GPUDeviceApproxTranscendentals)
-    Builder.defineMacro("__CLANG_GPU_APPROX_TRANSCENDENTALS__");
-
   if (TI.hasInt128Type() && LangOpts.CPlusPlus && LangOpts.GNUMode) {
     // For each extended integer type, g++ defines a macro mapping the
     // index of the type (0 in this case) in some list of extended types
@@ -1425,7 +1373,7 @@ void clang::InitializePreprocessor(Preprocessor &PP,
   if (InitOpts.UsePredefines) {
     // FIXME: This will create multiple definitions for most of the predefined
     // macros. This is not the right way to handle this.
-    if ((LangOpts.CUDA || LangOpts.isTargetDevice()) && PP.getAuxTargetInfo())
+    if (LangOpts.isTargetDevice() && PP.getAuxTargetInfo())
       InitializePredefinedMacros(*PP.getAuxTargetInfo(), LangOpts,
                                  PP.getPreprocessorOpts(), CodeGenOpts,
                                  Builder);

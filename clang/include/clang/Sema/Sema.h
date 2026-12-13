@@ -38,7 +38,6 @@
 #include "clang/Basic/BuiltinTraits.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/CapturedStmt.h"
-#include "clang/Basic/Cuda.h"
 #include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
 #include "clang/Basic/LLVM.h"
@@ -159,7 +158,6 @@ struct APINotesSelectorDiagnosticState;
 struct ResolvedAllocation;
 class SemaARM;
 class SemaCodeCompletion;
-class SemaCUDA;
 class SemaObjC;
 class SemaOpenMP;
 class SemaPseudoObject;
@@ -401,8 +399,6 @@ enum class TemplateDeductionResult {
   ConstraintsNotSatisfied,
   /// Deduction failed; that's all we know.
   MiscellaneousDeductionFailure,
-  /// CUDA Target attributes do not match.
-  CUDATargetMismatch,
   /// Some error which was already diagnosed.
   AlreadyDiagnosed
 };
@@ -1364,10 +1360,6 @@ public:
   /// This is used as part of a hack to omit that class from ADL results.
   DeclarationName VAListTagName;
 
-  /// Is the last error level diagnostic immediate. This is used to determined
-  /// whether the next info diagnostic should be immediate.
-  bool IsLastErrorImmediate = true;
-
   /// Track if we're currently analyzing overflow behavior types in assignment
   /// context.
   bool InOverflowBehaviorAssignmentContext = false;
@@ -1438,9 +1430,23 @@ public:
 
   /// Diagnostics that are emitted only if we discover that the given function
   /// must be codegen'ed.  Because handling these correctly adds overhead to
-  /// compilation, this is currently only used for offload languages like CUDA
-  /// and OpenMP.
+  /// compilation, this is currently only used for OpenMP.
   SemaDiagnosticBuilder::DeferredDiagnosticsType DeviceDeferredDiags;
+
+  struct FunctionDeclAndLoc {
+    CanonicalDeclPtr<const FunctionDecl> FD;
+    SourceLocation Loc;
+  };
+
+  /// An inverse call graph, mapping known-emitted functions to their
+  /// known-emitted callers (plus the location of the call).
+  ///
+  /// Functions that we can tell a priori must be emitted aren't added to this
+  /// map. A function may have multiple callers that force it into device
+  /// context, so we store all of them to produce complete diagnostics.
+  llvm::DenseMap</* Callee = */ CanonicalDeclPtr<const FunctionDecl>,
+                 /* Callers = */ llvm::SmallVector<FunctionDeclAndLoc, 1>>
+      DeviceKnownEmittedFns;
 
   /// CurContext - This is the current declaration context of parsing.
   DeclContext *CurContext;
@@ -1453,11 +1459,6 @@ public:
   SemaCodeCompletion &CodeCompletion() {
     assert(CodeCompletionPtr);
     return *CodeCompletionPtr;
-  }
-
-  SemaCUDA &CUDA() {
-    assert(CUDAPtr);
-    return *CUDAPtr;
   }
 
   SemaObjC &ObjC() {
@@ -1519,7 +1520,6 @@ private:
 
   std::unique_ptr<SemaARM> ARMPtr;
   std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
-  std::unique_ptr<SemaCUDA> CUDAPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
   std::unique_ptr<SemaOpenMP> OpenMPPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
@@ -4788,19 +4788,15 @@ public:
                             SourceLocation WeakNameLoc,
                             SourceLocation AliasNameLoc);
 
-  /// Status of the function emission on the CUDA/HIP/OpenMP host/device attrs.
+  /// Status of the function emission on the OpenMP host/device attrs.
   enum class FunctionEmissionStatus {
     Emitted,
-    CUDADiscarded,     // Discarded due to CUDA/HIP hostness
     OMPDiscarded,      // Discarded due to OpenMP hostness
     TemplateDiscarded, // Discarded due to uninstantiated templates
     Unknown,
   };
   FunctionEmissionStatus getEmissionStatus(const FunctionDecl *Decl,
                                            bool Final = false);
-
-  // Whether the callee should be ignored in CUDA/HIP/OpenMP host/device check.
-  bool shouldIgnoreInHostDeviceCheck(FunctionDecl *Callee);
 
   /// Function or variable declarations to be checked for whether the deferred
   /// diagnostics should be emitted.
@@ -5084,37 +5080,13 @@ public:
   InternalLinkageAttr *mergeInternalLinkageAttr(Decl *D,
                                                 const InternalLinkageAttr &AL);
 
-  /// Check validaty of calling convention attribute \p attr. If \p FD
-  /// is not null pointer, use \p FD to determine the CUDA/HIP host/device
-  /// target. Otherwise, it is specified by \p CFT.
-  bool CheckCallingConvAttr(
-      const ParsedAttr &attr, CallingConv &CC, const FunctionDecl *FD = nullptr,
-      CUDAFunctionTarget CFT = CUDAFunctionTarget::InvalidTarget);
+  /// Check validaty of calling convention attribute \p attr.
+  bool CheckCallingConvAttr(const ParsedAttr &attr, CallingConv &CC,
+                            const FunctionDecl *FD = nullptr);
 
   /// Checks a regparm attribute, returning true if it is ill-formed and
   /// otherwise setting numParams to the appropriate value.
   bool CheckRegparmAttr(const ParsedAttr &attr, unsigned &value);
-
-  /// Create a CUDALaunchBoundsAttr attribute. By default, the function only
-  /// supports nvptx target architectures and skips MaxBlocks if it is previous
-  /// to sm_90. Use \p IgnoreArch to skip the architecture check.
-  CUDALaunchBoundsAttr *CreateLaunchBoundsAttr(const AttributeCommonInfo &CI,
-                                               Expr *MaxThreads,
-                                               Expr *MinBlocks, Expr *MaxBlocks,
-                                               bool IgnoreArch = false);
-
-  /// AddLaunchBoundsAttr - Adds a launch_bounds attribute to a particular
-  /// declaration.
-  void AddLaunchBoundsAttr(Decl *D, const AttributeCommonInfo &CI,
-                           Expr *MaxThreads, Expr *MinBlocks, Expr *MaxBlocks);
-
-  /// Add a cluster_dims attribute to a particular declaration.
-  CUDAClusterDimsAttr *createClusterDimsAttr(const AttributeCommonInfo &CI,
-                                             Expr *X, Expr *Y, Expr *Z);
-  void addClusterDimsAttr(Decl *D, const AttributeCommonInfo &CI, Expr *X,
-                          Expr *Y, Expr *Z);
-  /// Add a no_cluster attribute to a particular declaration.
-  void addNoClusterAttr(Decl *D, const AttributeCommonInfo &CI);
 
   enum class RetainOwnershipKind { NS, CF, OS };
 
@@ -7465,8 +7437,7 @@ public:
   /// true if the call is ill-formed.
   bool ConvertArgumentsForCall(CallExpr *Call, Expr *Fn, FunctionDecl *FDecl,
                                const FunctionProtoType *Proto,
-                               ArrayRef<Expr *> Args, SourceLocation RParenLoc,
-                               bool ExecConfig = false);
+                               ArrayRef<Expr *> Args, SourceLocation RParenLoc);
 
   /// CheckStaticArrayArgument - If the given argument corresponds to a static
   /// array parameter, check that it is non-null, and that if it is formed by
@@ -7484,16 +7455,13 @@ public:
   /// This provides the location of the left/right parens and a list of comma
   /// locations.
   ExprResult ActOnCallExpr(Scope *S, Expr *Fn, SourceLocation LParenLoc,
-                           MultiExprArg ArgExprs, SourceLocation RParenLoc,
-                           Expr *ExecConfig = nullptr);
+                           MultiExprArg ArgExprs, SourceLocation RParenLoc);
 
   /// BuildCallExpr - Handle a call to Fn with the specified array of arguments.
   /// This provides the location of the left/right parens and a list of comma
   /// locations.
   ExprResult BuildCallExpr(Scope *S, Expr *Fn, SourceLocation LParenLoc,
                            MultiExprArg ArgExprs, SourceLocation RParenLoc,
-                           Expr *ExecConfig = nullptr,
-                           bool IsExecConfig = false,
                            bool AllowRecovery = false);
 
   /// BuildBuiltinCallExpr - Create a call to a builtin function specified by Id
@@ -7512,7 +7480,6 @@ public:
   ExprResult
   BuildResolvedCallExpr(Expr *Fn, NamedDecl *NDecl, SourceLocation LParenLoc,
                         ArrayRef<Expr *> Arg, SourceLocation RParenLoc,
-                        Expr *Config = nullptr, bool IsExecConfig = false,
                         ADLCallKind UsesADL = ADLCallKind::NotADL);
 
   ExprResult ActOnCastExpr(Scope *S, SourceLocation LParenLoc, Declarator &D,
@@ -10073,24 +10040,6 @@ private:
   ///@{
 
 public:
-  /// Whether deferrable diagnostics should be deferred.
-  bool DeferDiags = false;
-
-  /// RAII class to control scope of DeferDiags.
-  class DeferDiagsRAII {
-    Sema &S;
-    bool SavedDeferDiags = false;
-
-  public:
-    DeferDiagsRAII(Sema &S, bool DeferDiags)
-        : S(S), SavedDeferDiags(S.DeferDiags) {
-      S.DeferDiags = SavedDeferDiags || DeferDiags;
-    }
-    ~DeferDiagsRAII() { S.DeferDiags = SavedDeferDiags; }
-    DeferDiagsRAII(const DeferDiagsRAII &) = delete;
-    DeferDiagsRAII &operator=(const DeferDiagsRAII &) = delete;
-  };
-
   /// Flag indicating if Sema is building a recovery call expression.
   ///
   /// This flag is used to avoid building recovery call expressions
@@ -10135,12 +10084,12 @@ public:
                              const LookupResult &OldDecls, NamedDecl *&OldDecl,
                              bool UseMemberUsingDeclRules);
   bool IsOverload(FunctionDecl *New, FunctionDecl *Old,
-                  bool UseMemberUsingDeclRules, bool ConsiderCudaAttrs = true);
+                  bool UseMemberUsingDeclRules);
 
   // Checks whether MD constitutes an override the base class method BaseMD.
   // When checking for overrides, the object object members are ignored.
   bool IsOverride(FunctionDecl *MD, FunctionDecl *BaseMD,
-                  bool UseMemberUsingDeclRules, bool ConsiderCudaAttrs = true);
+                  bool UseMemberUsingDeclRules);
 
   enum class AllowedExplicit {
     /// Allow no explicit functions to be used.
@@ -10852,7 +10801,7 @@ public:
   /// Otherwise, emits diagnostics and returns ExprError.
   ExprResult BuildOverloadedCallExpr(
       Scope *S, Expr *Fn, UnresolvedLookupExpr *ULE, SourceLocation LParenLoc,
-      MultiExprArg Args, SourceLocation RParenLoc, Expr *ExecConfig,
+      MultiExprArg Args, SourceLocation RParenLoc,
       bool AllowTypoCorrection = true, bool CalleesAddressIsTaken = false);
 
   /// Constructs and populates an OverloadedCandidateSet from
@@ -10947,8 +10896,7 @@ public:
   /// member function.
   ExprResult BuildCallToMemberFunction(
       Scope *S, Expr *MemExpr, SourceLocation LParenLoc, MultiExprArg Args,
-      SourceLocation RParenLoc, Expr *ExecConfig = nullptr,
-      bool IsExecConfig = false, bool AllowRecovery = false);
+      SourceLocation RParenLoc, bool AllowRecovery = false);
 
   /// BuildCallToObjectOfClassType - Build a call to an object of class
   /// type (C++ [over.call.object]), which can end up invoking an

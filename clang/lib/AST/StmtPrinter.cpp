@@ -2098,15 +2098,6 @@ void StmtPrinter::VisitCXXMemberCallExpr(CXXMemberCallExpr *Node) {
   VisitCallExpr(cast<CallExpr>(Node));
 }
 
-void StmtPrinter::VisitCUDAKernelCallExpr(CUDAKernelCallExpr *Node) {
-  PrintExpr(Node->getCallee());
-  OS << "<<<";
-  PrintCallArgs(Node->getConfig());
-  OS << ">>>(";
-  PrintCallArgs(Node);
-  OS << ")";
-}
-
 void StmtPrinter::VisitCXXRewrittenBinaryOperator(
     CXXRewrittenBinaryOperator *Node) {
   CXXRewrittenBinaryOperator::DecomposedForm Decomposed =

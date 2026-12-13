@@ -118,9 +118,8 @@ bool CompilerInstance::createTarget() {
     return false;
 
   // Check whether AuxTarget exists, if not, then create TargetInfo for the
-  // other side of CUDA/OpenMP compilation.
-  if (!getAuxTarget() &&
-      (getLangOpts().CUDA || getLangOpts().isTargetDevice()) &&
+  // other side of OpenMP compilation.
+  if (!getAuxTarget() && getLangOpts().isTargetDevice() &&
       !getFrontendOpts().AuxTriple.empty()) {
     auto &TO = AuxTargetOpts = std::make_unique<TargetOptions>();
     TO->Triple = llvm::Triple::normalize(getFrontendOpts().AuxTriple);
@@ -1007,17 +1006,7 @@ void CompilerInstance::printDiagnosticStats() {
   if (NumErrors)
     OS << NumErrors << " error" << (NumErrors == 1 ? "" : "s");
   if (NumWarnings || NumErrors) {
-    OS << " generated";
-    if (getLangOpts().CUDA) {
-      if (!getLangOpts().CUDAIsDevice) {
-        OS << " when compiling for host";
-      } else {
-        OS << " when compiling for "
-           << (!getTargetOpts().CPU.empty() ? getTargetOpts().CPU
-                                            : getTarget().getTriple().str());
-      }
-    }
-    OS << ".\n";
+    OS << " generated.\n";
   }
 }
 
@@ -1039,8 +1028,6 @@ void CompilerInstance::parseLLVMArgs() {
 /// Determine the appropriate source input kind based on language
 /// options.
 static Language getLanguageFromOptions(const LangOptions &LangOpts) {
-  if (LangOpts.CUDA)
-    return Language::CUDA;
   if (LangOpts.ObjC)
     return LangOpts.CPlusPlus ? Language::ObjCXX : Language::ObjC;
   return LangOpts.CPlusPlus ? Language::CXX : Language::C;

@@ -32,7 +32,6 @@
 #include "clang/Sema/Lookup.h"
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaProxy.h"
@@ -747,7 +746,6 @@ clang::MakeDeductionFailureInfo(ASTContext &Context,
   case TemplateDeductionResult::TooManyArguments:
   case TemplateDeductionResult::TooFewArguments:
   case TemplateDeductionResult::MiscellaneousDeductionFailure:
-  case TemplateDeductionResult::CUDATargetMismatch:
     Result.Data = nullptr;
     break;
 
@@ -833,7 +831,6 @@ void DeductionFailureInfo::Destroy() {
   case TemplateDeductionResult::Incomplete:
   case TemplateDeductionResult::TooManyArguments:
   case TemplateDeductionResult::TooFewArguments:
-  case TemplateDeductionResult::CUDATargetMismatch:
   case TemplateDeductionResult::NonDependentConversionFailure:
     break;
 
@@ -891,7 +888,6 @@ TemplateParameter DeductionFailureInfo::getTemplateParameter() {
   case TemplateDeductionResult::DeducedMismatch:
   case TemplateDeductionResult::DeducedMismatchNested:
   case TemplateDeductionResult::NonDeducedMismatch:
-  case TemplateDeductionResult::CUDATargetMismatch:
   case TemplateDeductionResult::NonDependentConversionFailure:
   case TemplateDeductionResult::ConstraintsNotSatisfied:
     return TemplateParameter();
@@ -927,7 +923,6 @@ TemplateArgumentList *DeductionFailureInfo::getTemplateArgumentList() {
   case TemplateDeductionResult::Inconsistent:
   case TemplateDeductionResult::Underqualified:
   case TemplateDeductionResult::NonDeducedMismatch:
-  case TemplateDeductionResult::CUDATargetMismatch:
   case TemplateDeductionResult::NonDependentConversionFailure:
     return nullptr;
 
@@ -960,7 +955,6 @@ const TemplateArgument *DeductionFailureInfo::getFirstArg() {
   case TemplateDeductionResult::TooFewArguments:
   case TemplateDeductionResult::InvalidExplicitArguments:
   case TemplateDeductionResult::SubstitutionFailure:
-  case TemplateDeductionResult::CUDATargetMismatch:
   case TemplateDeductionResult::NonDependentConversionFailure:
   case TemplateDeductionResult::ConstraintsNotSatisfied:
     return nullptr;
@@ -993,7 +987,6 @@ const TemplateArgument *DeductionFailureInfo::getSecondArg() {
   case TemplateDeductionResult::TooFewArguments:
   case TemplateDeductionResult::InvalidExplicitArguments:
   case TemplateDeductionResult::SubstitutionFailure:
-  case TemplateDeductionResult::CUDATargetMismatch:
   case TemplateDeductionResult::NonDependentConversionFailure:
   case TemplateDeductionResult::ConstraintsNotSatisfied:
     return nullptr;
@@ -1335,7 +1328,6 @@ template <typename AttrT> static bool hasExplicitAttr(const FunctionDecl *D) {
 static bool IsOverloadOrOverrideImpl(Sema &SemaRef, FunctionDecl *New,
                                      FunctionDecl *Old,
                                      bool UseMemberUsingDeclRules,
-                                     bool ConsiderCudaAttrs,
                                      bool UseOverrideRules = false) {
   // C++ [basic.start.main]p2: This function shall not be overloaded.
   if (New->isMain())
@@ -1616,51 +1608,19 @@ static bool IsOverloadOrOverrideImpl(Sema &SemaRef, FunctionDecl *New,
       HaveInconsistentQualifiers)
     return true;
 
-  // At this point, it is known that the two functions have the same signature.
-  if (SemaRef.getLangOpts().CUDA && ConsiderCudaAttrs) {
-    // Don't allow overloading of destructors.  (In theory we could, but it
-    // would be a giant change to clang.)
-    if (!isa<CXXDestructorDecl>(New)) {
-      CUDAFunctionTarget NewTarget = SemaRef.CUDA().IdentifyTarget(New),
-                         OldTarget = SemaRef.CUDA().IdentifyTarget(Old);
-      if (NewTarget != CUDAFunctionTarget::InvalidTarget) {
-        assert((OldTarget != CUDAFunctionTarget::InvalidTarget) &&
-               "Unexpected invalid target.");
-
-        // Allow overloading of functions with same signature and different CUDA
-        // target attributes.
-        if (NewTarget != OldTarget) {
-          // Special case: non-constexpr function is allowed to override
-          // constexpr virtual function
-          if (OldMethod && NewMethod && OldMethod->isVirtual() &&
-              OldMethod->isConstexpr() && !NewMethod->isConstexpr() &&
-              !hasExplicitAttr<CUDAHostAttr>(Old) &&
-              !hasExplicitAttr<CUDADeviceAttr>(Old) &&
-              !hasExplicitAttr<CUDAHostAttr>(New) &&
-              !hasExplicitAttr<CUDADeviceAttr>(New)) {
-            return false;
-          }
-          return true;
-        }
-      }
-    }
-  }
-
   // The signatures match; this is not an overload.
   return false;
 }
 
 bool Sema::IsOverload(FunctionDecl *New, FunctionDecl *Old,
-                      bool UseMemberUsingDeclRules, bool ConsiderCudaAttrs) {
-  return IsOverloadOrOverrideImpl(*this, New, Old, UseMemberUsingDeclRules,
-                                  ConsiderCudaAttrs);
+                      bool UseMemberUsingDeclRules) {
+  return IsOverloadOrOverrideImpl(*this, New, Old, UseMemberUsingDeclRules);
 }
 
 bool Sema::IsOverride(FunctionDecl *MD, FunctionDecl *BaseMD,
-                      bool UseMemberUsingDeclRules, bool ConsiderCudaAttrs) {
+                      bool UseMemberUsingDeclRules) {
   return IsOverloadOrOverrideImpl(*this, MD, BaseMD,
                                   /*UseMemberUsingDeclRules=*/false,
-                                  /*ConsiderCudaAttrs=*/true,
                                   /*UseOverrideRules=*/true);
 }
 
@@ -7204,21 +7164,6 @@ void Sema::AddOverloadCandidate(
     return;
   }
 
-  // (CUDA B.1): Check for invalid calls between targets.
-  if (getLangOpts().CUDA) {
-    const FunctionDecl *Caller = getCurFunctionDecl(/*AllowLambda=*/true);
-    // Skip the check for callers that are implicit members, because in this
-    // case we may not yet know what the member's target is; the target is
-    // inferred for the member automatically, based on the bases and fields of
-    // the class.
-    if (!(Caller && Caller->isImplicit()) &&
-        !CUDA().IsAllowedCall(Caller, Function)) {
-      Candidate.Viable = false;
-      Candidate.FailureKind = ovl_fail_bad_target;
-      return;
-    }
-  }
-
   if (Function->getTrailingRequiresClause()) {
     ConstraintSatisfaction Satisfaction;
     if (CheckFunctionConstraints(Function, Satisfaction, /*Loc*/ {},
@@ -7766,15 +7711,6 @@ void Sema::AddMethodCandidate(
       }
     }
   }
-
-  // (CUDA B.1): Check for invalid calls between targets.
-  if (getLangOpts().CUDA)
-    if (!CUDA().IsAllowedCall(getCurFunctionDecl(/*AllowLambda=*/true),
-                              Method)) {
-      Candidate.Viable = false;
-      Candidate.FailureKind = ovl_fail_bad_target;
-      return;
-    }
 
   if (Method->getTrailingRequiresClause()) {
     ConstraintSatisfaction Satisfaction;
@@ -10731,75 +10667,6 @@ bool clang::isBetterOverloadCandidate(
   else if (!Cand1.Viable)
     return false;
 
-  // [CUDA] A function with 'never' preference is marked not viable, therefore
-  // is never shown up here. The worst preference shown up here is 'wrong side',
-  // e.g. an H function called by a HD function in device compilation. This is
-  // valid AST as long as the HD function is not emitted, e.g. it is an inline
-  // function which is called only by an H function. A deferred diagnostic will
-  // be triggered if it is emitted. However a wrong-sided function is still
-  // a viable candidate here.
-  //
-  // If Cand1 can be emitted and Cand2 cannot be emitted in the current
-  // context, Cand1 is better than Cand2. If Cand1 can not be emitted and Cand2
-  // can be emitted, Cand1 is not better than Cand2. This rule should have
-  // precedence over other rules.
-  //
-  // If both Cand1 and Cand2 can be emitted, or neither can be emitted, then
-  // other rules should be used to determine which is better. This is because
-  // host/device based overloading resolution is mostly for determining
-  // viability of a function. If two functions are both viable, other factors
-  // should take precedence in preference, e.g. the standard-defined preferences
-  // like argument conversion ranks or enable_if partial-ordering. The
-  // preference for pass-object-size parameters is probably most similar to a
-  // type-based-overloading decision and so should take priority.
-  //
-  // If other rules cannot determine which is better, CUDA preference will be
-  // used again to determine which is better.
-  //
-  // TODO: Currently IdentifyPreference does not return correct values
-  // for functions called in global variable initializers due to missing
-  // correct context about device/host. Therefore we can only enforce this
-  // rule when there is a caller. We should enforce this rule for functions
-  // in global variable initializers once proper context is added.
-  //
-  // TODO: We can only enable the hostness based overloading resolution when
-  // -fgpu-exclude-wrong-side-overloads is on since this requires deferring
-  // overloading resolution diagnostics.
-  if (S.getLangOpts().CUDA && Cand1.Function && Cand2.Function &&
-      S.getLangOpts().GPUExcludeWrongSideOverloads) {
-    if (FunctionDecl *Caller = S.getCurFunctionDecl(/*AllowLambda=*/true)) {
-      bool IsCallerImplicitHD = SemaCUDA::isImplicitHostDeviceFunction(Caller);
-      bool IsCand1ImplicitHD =
-          SemaCUDA::isImplicitHostDeviceFunction(Cand1.Function);
-      bool IsCand2ImplicitHD =
-          SemaCUDA::isImplicitHostDeviceFunction(Cand2.Function);
-      auto P1 = S.CUDA().IdentifyPreference(Caller, Cand1.Function);
-      auto P2 = S.CUDA().IdentifyPreference(Caller, Cand2.Function);
-      assert(P1 != SemaCUDA::CFP_Never && P2 != SemaCUDA::CFP_Never);
-      // The implicit HD function may be a function in a system header which
-      // is forced by pragma. In device compilation, if we prefer HD candidates
-      // over wrong-sided candidates, overloading resolution may change, which
-      // may result in non-deferrable diagnostics. As a workaround, we let
-      // implicit HD candidates take equal preference as wrong-sided candidates.
-      // This will preserve the overloading resolution.
-      // TODO: We still need special handling of implicit HD functions since
-      // they may incur other diagnostics to be deferred. We should make all
-      // host/device related diagnostics deferrable and remove special handling
-      // of implicit HD functions.
-      auto EmitThreshold =
-          (S.getLangOpts().CUDAIsDevice && IsCallerImplicitHD &&
-           (IsCand1ImplicitHD || IsCand2ImplicitHD))
-              ? SemaCUDA::CFP_Never
-              : SemaCUDA::CFP_WrongSide;
-      auto Cand1Emittable = P1 > EmitThreshold;
-      auto Cand2Emittable = P2 > EmitThreshold;
-      if (Cand1Emittable && !Cand2Emittable)
-        return true;
-      if (!Cand1Emittable && Cand2Emittable)
-        return false;
-    }
-  }
-
   // C++ [over.match.best]p1: (Changed in C++23)
   //
   //   -- if F is a static member function, ICS1(F) is defined such
@@ -11057,14 +10924,6 @@ bool clang::isBetterOverloadCandidate(
   if (MV == Comparison::Worse)
     return false;
 
-  // If other rules cannot determine which is better, CUDA preference is used
-  // to determine which is better.
-  if (S.getLangOpts().CUDA && Cand1.Function && Cand2.Function) {
-    FunctionDecl *Caller = S.getCurFunctionDecl(/*AllowLambda=*/true);
-    return S.CUDA().IdentifyPreference(Caller, Cand1.Function) >
-           S.CUDA().IdentifyPreference(Caller, Cand2.Function);
-  }
-
   // General member function overloading is handled above, so this only handles
   // constructors with address spaces.
   // This only handles address spaces since C++ has no other
@@ -11299,43 +11158,6 @@ OverloadCandidateSet::ResultForBestCandidate(const iterator &Best) {
   return OR_Success;
 }
 
-void OverloadCandidateSet::CudaExcludeWrongSideCandidates(
-    Sema &S, SmallVectorImpl<OverloadCandidate *> &Candidates) {
-  // [CUDA] HD->H or HD->D calls are technically not allowed by CUDA but
-  // are accepted by both clang and NVCC. However, during a particular
-  // compilation mode only one call variant is viable. We need to
-  // exclude non-viable overload candidates from consideration based
-  // only on their host/device attributes. Specifically, if one
-  // candidate call is WrongSide and the other is SameSide, we ignore
-  // the WrongSide candidate.
-  // We only need to remove wrong-sided candidates here if
-  // -fgpu-exclude-wrong-side-overloads is off. When
-  // -fgpu-exclude-wrong-side-overloads is on, all candidates are compared
-  // uniformly in isBetterOverloadCandidate.
-  if (!S.getLangOpts().CUDA || S.getLangOpts().GPUExcludeWrongSideOverloads)
-    return;
-  const FunctionDecl *Caller = S.getCurFunctionDecl(/*AllowLambda=*/true);
-
-  bool ContainsSameSideCandidate =
-      llvm::any_of(Candidates, [&](const OverloadCandidate *Cand) {
-        // Check viable function only.
-        return Cand->Viable && Cand->Function &&
-               S.CUDA().IdentifyPreference(Caller, Cand->Function) ==
-                   SemaCUDA::CFP_SameSide;
-      });
-
-  if (!ContainsSameSideCandidate)
-    return;
-
-  auto IsWrongSideCandidate = [&](const OverloadCandidate *Cand) {
-    // Check viable function only to avoid unnecessary data copying/moving.
-    return Cand->Viable && Cand->Function &&
-           S.CUDA().IdentifyPreference(Caller, Cand->Function) ==
-               SemaCUDA::CFP_WrongSide;
-  };
-  llvm::erase_if(Candidates, IsWrongSideCandidate);
-}
-
 /// Computes the best viable function (C++ 13.3.3)
 /// within an overload candidate set.
 ///
@@ -11378,9 +11200,6 @@ OverloadingResult OverloadCandidateSet::BestViableFunctionImpl(
   std::transform(this->Candidates.begin(), this->Candidates.end(),
                  std::back_inserter(Candidates),
                  [](OverloadCandidate &Cand) { return &Cand; });
-
-  if (S.getLangOpts().CUDA)
-    CudaExcludeWrongSideCandidates(S, Candidates);
 
   Best = end();
   for (auto *Cand : Candidates) {
@@ -12432,10 +12251,6 @@ static void DiagnoseBadDeduction(Sema &S, NamedDecl *Found, Decl *Templated,
     S.Diag(Templated->getLocation(), diag::note_ovl_candidate_bad_deduction);
     MaybeEmitInheritedConstructorNote(S, Found);
     return;
-  case TemplateDeductionResult::CUDATargetMismatch:
-    S.Diag(Templated->getLocation(),
-           diag::note_cuda_ovl_candidate_target_mismatch);
-    return;
   }
 }
 
@@ -12453,66 +12268,6 @@ static void DiagnoseBadDeduction(Sema &S, OverloadCandidate *Cand,
   }
   DiagnoseBadDeduction(S, Cand->FoundDecl, Fn, // pattern
                        Cand->DeductionFailure, NumArgs, TakingCandidateAddress);
-}
-
-/// CUDA: diagnose an invalid call across targets.
-static void DiagnoseBadTarget(Sema &S, OverloadCandidate *Cand) {
-  FunctionDecl *Caller = S.getCurFunctionDecl(/*AllowLambda=*/true);
-  assert(Cand->Function && "Candidate must be a Function.");
-  FunctionDecl *Callee = Cand->Function;
-
-  CUDAFunctionTarget CallerTarget = S.CUDA().IdentifyTarget(Caller),
-                     CalleeTarget = S.CUDA().IdentifyTarget(Callee);
-
-  std::string FnDesc;
-  std::pair<OverloadCandidateKind, OverloadCandidateSelect> FnKindPair =
-      ClassifyOverloadCandidate(S, Cand->FoundDecl, Callee,
-                                Cand->getRewriteKind(), FnDesc);
-
-  S.Diag(Callee->getLocation(), diag::note_ovl_candidate_bad_target)
-      << (unsigned)FnKindPair.first << (unsigned)ocs_non_template
-      << FnDesc /* Ignored */
-      << CalleeTarget << CallerTarget;
-
-  // This could be an implicit constructor for which we could not infer the
-  // target due to a collsion. Diagnose that case.
-  CXXMethodDecl *Meth = dyn_cast<CXXMethodDecl>(Callee);
-  if (Meth != nullptr && Meth->isImplicit()) {
-    CXXRecordDecl *ParentClass = Meth->getParent();
-    CXXSpecialMemberKind CSM;
-
-    switch (FnKindPair.first) {
-    default:
-      return;
-    case oc_implicit_default_constructor:
-      CSM = CXXSpecialMemberKind::DefaultConstructor;
-      break;
-    case oc_implicit_copy_constructor:
-      CSM = CXXSpecialMemberKind::CopyConstructor;
-      break;
-    case oc_implicit_move_constructor:
-      CSM = CXXSpecialMemberKind::MoveConstructor;
-      break;
-    case oc_implicit_copy_assignment:
-      CSM = CXXSpecialMemberKind::CopyAssignment;
-      break;
-    case oc_implicit_move_assignment:
-      CSM = CXXSpecialMemberKind::MoveAssignment;
-      break;
-    };
-
-    bool ConstRHS = false;
-    if (Meth->getNumParams()) {
-      if (const ReferenceType *RT =
-              Meth->getParamDecl(0)->getType()->getAs<ReferenceType>()) {
-        ConstRHS = RT->getPointeeType().isConstQualified();
-      }
-    }
-
-    S.CUDA().inferTargetForImplicitSpecialMember(ParentClass, CSM, Meth,
-                                                 /* ConstRHS */ ConstRHS,
-                                                 /* Diagnose */ true);
-  }
 }
 
 static void DiagnoseFailedEnableIfAttr(Sema &S, OverloadCandidate *Cand) {
@@ -12706,9 +12461,6 @@ static void NoteFunctionCandidate(Sema &S, OverloadCandidate *Cand,
     return S.NoteOverloadCandidate(Cand->FoundDecl, Fn, Cand->getRewriteKind());
   }
 
-  case ovl_fail_bad_target:
-    return DiagnoseBadTarget(S, Cand);
-
   case ovl_fail_enable_if:
     return DiagnoseFailedEnableIfAttr(S, Cand);
 
@@ -12860,7 +12612,6 @@ static unsigned RankDeductionFailure(const DeductionFailureInfo &DFI) {
   case TemplateDeductionResult::DeducedMismatchNested:
   case TemplateDeductionResult::NonDeducedMismatch:
   case TemplateDeductionResult::MiscellaneousDeductionFailure:
-  case TemplateDeductionResult::CUDATargetMismatch:
     return 3;
 
   case TemplateDeductionResult::InstantiationDepth:
@@ -13202,25 +12953,6 @@ SmallVector<OverloadCandidate *, 32> OverloadCandidateSet::CompleteCandidates(
   return Cands;
 }
 
-bool OverloadCandidateSet::shouldDeferDiags(Sema &S, ArrayRef<Expr *> Args,
-                                            SourceLocation OpLoc) {
-  bool DeferHint = false;
-  if (S.getLangOpts().CUDA && S.getLangOpts().GPUDeferDiag) {
-    // Defer diagnostic for CUDA/HIP if there are wrong-sided candidates or
-    // host device candidates.
-    auto WrongSidedCands =
-        CompleteCandidates(S, OCD_AllCandidates, Args, OpLoc, [](auto &Cand) {
-          return (Cand.Viable == false &&
-                  Cand.FailureKind == ovl_fail_bad_target) ||
-                 (Cand.Function &&
-                  Cand.Function->template hasAttr<CUDAHostAttr>() &&
-                  Cand.Function->template hasAttr<CUDADeviceAttr>());
-        });
-    DeferHint = !WrongSidedCands.empty();
-  }
-  return DeferHint;
-}
-
 /// When overload resolution fails, prints diagnostic messages containing the
 /// candidates in the candidate set.
 void OverloadCandidateSet::NoteCandidates(
@@ -13230,10 +12962,7 @@ void OverloadCandidateSet::NoteCandidates(
 
   auto Cands = CompleteCandidates(S, OCD, Args, OpLoc, Filter);
 
-  {
-    Sema::DeferDiagsRAII RAII{S, shouldDeferDiags(S, Args, OpLoc)};
-    S.Diag(PD.first, PD.second);
-  }
+  S.Diag(PD.first, PD.second);
 
   // In WebAssembly we don't want to emit further diagnostics if a table is
   // passed as an argument to a function.
@@ -13296,24 +13025,12 @@ void OverloadCandidateSet::NoteCandidates(Sema &S, ArrayRef<Expr *> Args,
   // inform the future value of S.Diags.getNumOverloadCandidatesToShow().
   S.Diags.overloadCandidatesShown(CandsShown);
 
-  if (I != E) {
-    Sema::DeferDiagsRAII RAII{S, shouldDeferDiags(S, Args, OpLoc)};
+  if (I != E)
     S.Diag(OpLoc, diag::note_ovl_too_many_candidates) << int(E - I);
-  }
 }
 
 bool OverloadCandidateSet::shouldDeferTemplateArgumentDeduction(
     const Sema &S) const {
-  if (S.getLangOpts().CUDA) {
-    auto *Caller = S.getCurFunctionDecl(true);
-    // Overloading based on __host__ and __device__ attributes takes
-    // higher priority, HD functions may favor template candidates even when a
-    // non-template candidate would be a perfect match.
-    if (Caller && Caller->hasAttr<CUDAHostAttr>() &&
-        Caller->hasAttr<CUDADeviceAttr>())
-      return false;
-  }
-
   return
       // For user defined conversion we need to check against different
       // combination of CV qualifiers and look at any explicit specifier, so
@@ -13537,9 +13254,6 @@ public:
       OvlExpr->copyTemplateArgumentsInto(OvlExplicitTemplateArgs);
 
     if (FindAllFunctionsThatMatchTargetTypeExactly()) {
-      if (Matches.size() > 1 && S.getLangOpts().CUDA)
-        EliminateSuboptimalCudaMatches();
-
       // C++ [over.over]p4:
       //   If more than one function is selected, [...]
       if (Matches.size() > 1 && !eliminiateSuboptimalOverloadCandidates()) {
@@ -13671,12 +13385,6 @@ private:
       return false;
 
     if (FunctionDecl *FunDecl = dyn_cast<FunctionDecl>(Fn)) {
-      if (S.getLangOpts().CUDA) {
-        FunctionDecl *Caller = S.getCurFunctionDecl(/*AllowLambda=*/true);
-        if (!(Caller && Caller->isImplicit()) &&
-            !S.CUDA().IsAllowedCall(Caller, FunDecl))
-          return false;
-      }
       if (FunDecl->isMultiVersion()) {
         const auto *TA = FunDecl->getAttr<TargetAttr>();
         if (TA && !TA->isDefaultVersion())
@@ -13820,11 +13528,6 @@ private:
     std::swap(Matches, Results);
   }
 
-  void EliminateSuboptimalCudaMatches() {
-    S.CUDA().EraseUnwantedMatches(S.getCurFunctionDecl(/*AllowLambda=*/true),
-                                  Matches);
-  }
-
 public:
   void ComplainNoMatchesFound() const {
     assert(Matches.empty());
@@ -13951,13 +13654,6 @@ Sema::resolveAddressOfSingleOverloadCandidate(Expr *E, DeclAccessPair &Pair) {
   DeclAccessPair DAP;
   SmallVector<FunctionDecl *, 2> AmbiguousDecls;
 
-  // Return positive for better, negative for worse, 0 for equal preference.
-  auto CheckCUDAPreference = [&](FunctionDecl *FD1, FunctionDecl *FD2) {
-    FunctionDecl *Caller = getCurFunctionDecl(/*AllowLambda=*/true);
-    return static_cast<int>(CUDA().IdentifyPreference(Caller, FD1)) -
-           static_cast<int>(CUDA().IdentifyPreference(Caller, FD2));
-  };
-
   // Don't use the AddressOfResolver because we're specifically looking for
   // cases where we have one overload candidate that lacks
   // enable_if/pass_object_size/...
@@ -13979,22 +13675,6 @@ Sema::resolveAddressOfSingleOverloadCandidate(Expr *E, DeclAccessPair &Pair) {
     // We have more than one result - see if it is more
     // partial-ordering-constrained than the previous one.
     if (Result) {
-      // Check CUDA preference first. If the candidates have differennt CUDA
-      // preference, choose the one with higher CUDA preference. Otherwise,
-      // choose the one with more constraints.
-      if (getLangOpts().CUDA) {
-        int PreferenceByCUDA = CheckCUDAPreference(FD, Result);
-        // FD has different preference than Result.
-        if (PreferenceByCUDA != 0) {
-          // FD is more preferable than Result.
-          if (PreferenceByCUDA > 0)
-            FoundBetter();
-          continue;
-        }
-      }
-      // FD has the same CUDA preference than Result. Continue to check
-      // constraints.
-
       // C++ [over.over]p5:
       //    [...] If more than one function in the set remains, all function
       //    template specializations in the set are eliminated if the set also
@@ -14034,11 +13714,6 @@ Sema::resolveAddressOfSingleOverloadCandidate(Expr *E, DeclAccessPair &Pair) {
     // We skipped over some ambiguous declarations which might be ambiguous with
     // the selected result.
     for (FunctionDecl *Skipped : AmbiguousDecls) {
-      // If skipped candidate has different CUDA preference than the result,
-      // there is no ambiguity. Otherwise check whether they have different
-      // constraints.
-      if (getLangOpts().CUDA && CheckCUDAPreference(Skipped, Result) != 0)
-        continue;
       if (!getMoreConstrainedFunction(Skipped, Result))
         return nullptr;
     }
@@ -14710,7 +14385,6 @@ static ExprResult FinishOverloadedCallExpr(Sema &SemaRef, Scope *S, Expr *Fn,
                                            SourceLocation LParenLoc,
                                            MultiExprArg Args,
                                            SourceLocation RParenLoc,
-                                           Expr *ExecConfig,
                                            OverloadCandidateSet *CandidateSet,
                                            OverloadCandidateSet::iterator *Best,
                                            OverloadingResult OverloadResult,
@@ -14726,8 +14400,7 @@ static ExprResult FinishOverloadedCallExpr(Sema &SemaRef, Scope *S, Expr *Fn,
     if (Res.isInvalid())
       return ExprError();
     return SemaRef.BuildResolvedCallExpr(
-        Res.get(), FDecl, LParenLoc, Args, RParenLoc, ExecConfig,
-        /*IsExecConfig=*/false,
+        Res.get(), FDecl, LParenLoc, Args, RParenLoc,
         static_cast<CallExpr::ADLCallKind>((*Best)->IsADLCandidate));
   }
 
@@ -14800,8 +14473,7 @@ static ExprResult FinishOverloadedCallExpr(Sema &SemaRef, Scope *S, Expr *Fn,
     if (Res.isInvalid())
       return ExprError();
     return SemaRef.BuildResolvedCallExpr(
-        Res.get(), FDecl, LParenLoc, Args, RParenLoc, ExecConfig,
-        /*IsExecConfig=*/false,
+        Res.get(), FDecl, LParenLoc, Args, RParenLoc,
         static_cast<CallExpr::ADLCallKind>((*Best)->IsADLCandidate));
   }
   }
@@ -14829,7 +14501,6 @@ ExprResult Sema::BuildOverloadedCallExpr(Scope *S, Expr *Fn,
                                          SourceLocation LParenLoc,
                                          MultiExprArg Args,
                                          SourceLocation RParenLoc,
-                                         Expr *ExecConfig,
                                          bool AllowTypoCorrection,
                                          bool CalleesAddressIsTaken) {
 
@@ -14869,8 +14540,6 @@ ExprResult Sema::BuildOverloadedCallExpr(Scope *S, Expr *Fn,
   // the UnresolvedLookupExpr was type-dependent.
   if (OverloadResult == OR_Success) {
     const FunctionDecl *FDecl = Best->Function;
-    if (LangOpts.CUDA)
-      CUDA().recordPotentialODRUsedVariable(Args, CandidateSet);
     if (FDecl && FDecl->isTemplateInstantiation() &&
         FDecl->getReturnType()->isUndeducedType()) {
 
@@ -14898,8 +14567,8 @@ ExprResult Sema::BuildOverloadedCallExpr(Scope *S, Expr *Fn,
   }
 
   return FinishOverloadedCallExpr(*this, S, Fn, ULE, LParenLoc, Args, RParenLoc,
-                                  ExecConfig, &CandidateSet, &Best,
-                                  OverloadResult, AllowTypoCorrection);
+                                  &CandidateSet, &Best, OverloadResult,
+                                  AllowTypoCorrection);
 }
 
 ExprResult Sema::CreateUnresolvedLookupExpr(CXXRecordDecl *NamingClass,
@@ -15671,8 +15340,6 @@ ExprResult Sema::CreateOverloadedBinOp(SourceLocation OpLoc,
       StringRef OpcStr = BinaryOperator::getOpcodeStr(Opc);
       auto Cands = CandidateSet.CompleteCandidates(*this, OCD_AllCandidates,
                                                    Args, OpLoc);
-      DeferDiagsRAII DDR(*this,
-                         CandidateSet.shouldDeferDiags(*this, Args, OpLoc));
       if (Args[0]->getType()->isRecordType() &&
           Opc >= BO_Assign && Opc <= BO_OrAssign) {
         Diag(OpLoc,  diag::err_ovl_no_viable_oper)
@@ -16081,7 +15748,6 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
                                            SourceLocation LParenLoc,
                                            MultiExprArg Args,
                                            SourceLocation RParenLoc,
-                                           Expr *ExecConfig, bool IsExecConfig,
                                            bool AllowRecovery) {
   assert(MemExprE->getType() == Context.BoundMemberTy ||
          MemExprE->getType() == Context.OverloadTy);
@@ -16296,8 +15962,7 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
     // If overload resolution picked a static member
     // build a non-member call based on that function.
     if (Method->isStatic()) {
-      return BuildResolvedCallExpr(MemExprE, Method, LParenLoc, Args, RParenLoc,
-                                   ExecConfig, IsExecConfig);
+      return BuildResolvedCallExpr(MemExprE, Method, LParenLoc, Args, RParenLoc);
     }
 
     MemExpr = cast<MemberExpr>(MemExprE->IgnoreParens());
@@ -16904,7 +16569,7 @@ Sema::BuildForRangeBeginEndCall(SourceLocation Loc,
       *CallExpr = ExprError();
       return FRS_DiagnosticIssued;
     }
-    *CallExpr = BuildCallExpr(S, MemberRef.get(), Loc, {}, Loc, nullptr);
+    *CallExpr = BuildCallExpr(S, MemberRef.get(), Loc, {}, Loc);
     if (CallExpr->isInvalid()) {
       *CallExpr = ExprError();
       return FRS_DiagnosticIssued;
@@ -16931,9 +16596,8 @@ Sema::BuildForRangeBeginEndCall(SourceLocation Loc,
       *CallExpr = ExprError();
       return FRS_NoViableFunction;
     }
-    *CallExpr = FinishOverloadedCallExpr(*this, S, Fn, Fn, Loc, Range,
-                                         Loc, nullptr, CandidateSet, &Best,
-                                         OverloadResult,
+    *CallExpr = FinishOverloadedCallExpr(*this, S, Fn, Fn, Loc, Range, Loc,
+                                         CandidateSet, &Best, OverloadResult,
                                          /*AllowTypoCorrection=*/false);
     if (CallExpr->isInvalid() || OverloadResult != OR_Success) {
       *CallExpr = ExprError();

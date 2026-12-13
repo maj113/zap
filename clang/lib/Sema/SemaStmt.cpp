@@ -33,7 +33,6 @@
 #include "clang/Sema/Ownership.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -3923,14 +3922,6 @@ bool Sema::DeduceFunctionTypeFromReturnExpr(FunctionDecl *FD,
   // referenced.
   LocalTypedefNameReferencer(*this).TraverseType(RetExpr->getType());
 
-  // CUDA: Kernel function must have 'void' return type.
-  if (getLangOpts().CUDA && FD->hasAttr<CUDAGlobalAttr>() &&
-      !Deduced->isVoidType()) {
-    Diag(FD->getLocation(), diag::err_kern_type_not_void_return)
-        << FD->getType() << FD->getSourceRange();
-    return true;
-  }
-
   if (!FD->isInvalidDecl() && AT->getDeducedType() != Deduced)
     // Update all declarations of the function to have the deduced return type.
     Context.adjustDeducedFunctionResultType(FD, Deduced);
@@ -4497,15 +4488,6 @@ void Sema::DiagnoseExceptionUse(SourceLocation Loc, bool IsTry) {
 
   if (getCurScope() && getCurScope()->isOpenMPSimdDirectiveScope()) {
     Diag(Loc, diag::err_omp_simd_region_cannot_use_exceptions) << IsTry;
-    return;
-  }
-
-  // Exceptions aren't allowed in CUDA device code. Skip this check if
-  // exceptions are disabled since we will issue a more general diagnostic
-  // for that below.
-  if (getLangOpts().CUDA && getLangOpts().CXXExceptions) {
-    CUDA().DiagIfDeviceCode(Loc, diag::err_cuda_device_exceptions)
-        << IsTry << CUDA().CurrentTarget();
     return;
   }
 

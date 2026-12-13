@@ -1975,50 +1975,6 @@ CXXReflectExpr *CXXReflectExpr::CreateEmpty(ASTContext &C) {
   return new (C) CXXReflectExpr(EmptyShell());
 }
 
-CUDAKernelCallExpr::CUDAKernelCallExpr(Expr *Fn, CallExpr *Config,
-                                       ArrayRef<Expr *> Args, QualType Ty,
-                                       ExprValueKind VK, SourceLocation RP,
-                                       FPOptionsOverride FPFeatures,
-                                       unsigned MinNumArgs)
-    : CallExpr(CUDAKernelCallExprClass, Fn, /*PreArgs=*/Config, Args, Ty, VK,
-               RP, FPFeatures, MinNumArgs, NotADL) {}
-
-CUDAKernelCallExpr::CUDAKernelCallExpr(unsigned NumArgs, bool HasFPFeatures,
-                                       EmptyShell Empty)
-    : CallExpr(CUDAKernelCallExprClass, /*NumPreArgs=*/END_PREARG, NumArgs,
-               HasFPFeatures, Empty) {}
-
-CUDAKernelCallExpr *
-CUDAKernelCallExpr::Create(const ASTContext &Ctx, Expr *Fn, CallExpr *Config,
-                           ArrayRef<Expr *> Args, QualType Ty, ExprValueKind VK,
-                           SourceLocation RP, FPOptionsOverride FPFeatures,
-                           unsigned MinNumArgs) {
-  // Allocate storage for the trailing objects of CallExpr.
-  unsigned NumArgs = std::max<unsigned>(Args.size(), MinNumArgs);
-  unsigned SizeOfTrailingObjects = CallExpr::sizeOfTrailingObjects(
-      /*NumPreArgs=*/END_PREARG, NumArgs, FPFeatures.requiresTrailingStorage());
-  void *Mem =
-      Ctx.Allocate(sizeToAllocateForCallExprSubclass<CUDAKernelCallExpr>(
-                       SizeOfTrailingObjects),
-                   alignof(CUDAKernelCallExpr));
-  return new (Mem)
-      CUDAKernelCallExpr(Fn, Config, Args, Ty, VK, RP, FPFeatures, MinNumArgs);
-}
-
-CUDAKernelCallExpr *CUDAKernelCallExpr::CreateEmpty(const ASTContext &Ctx,
-                                                    unsigned NumArgs,
-                                                    bool HasFPFeatures,
-                                                    EmptyShell Empty) {
-  // Allocate storage for the trailing objects of CallExpr.
-  unsigned SizeOfTrailingObjects = CallExpr::sizeOfTrailingObjects(
-      /*NumPreArgs=*/END_PREARG, NumArgs, HasFPFeatures);
-  void *Mem =
-      Ctx.Allocate(sizeToAllocateForCallExprSubclass<CUDAKernelCallExpr>(
-                       SizeOfTrailingObjects),
-                   alignof(CUDAKernelCallExpr));
-  return new (Mem) CUDAKernelCallExpr(NumArgs, HasFPFeatures, Empty);
-}
-
 CXXParenListInitExpr *
 CXXParenListInitExpr::Create(ASTContext &C, ArrayRef<Expr *> Args, QualType T,
                              unsigned NumUserSpecifiedExprs,

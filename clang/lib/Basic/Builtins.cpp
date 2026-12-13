@@ -178,9 +178,6 @@ static bool builtinIsSupported(const llvm::StringTable &Strings,
   /* OpenMP Unsupported */
   if (!LangOpts.OpenMP && BuiltinInfo.Langs == OMP_LANG)
     return false;
-  /* CUDA Unsupported */
-  if (!LangOpts.CUDA && BuiltinInfo.Langs == CUDA_LANG)
-    return false;
   /* CPlusPlus Unsupported */
   if (!LangOpts.CPlusPlus && BuiltinInfo.Langs == CXX_LANG)
     return false;

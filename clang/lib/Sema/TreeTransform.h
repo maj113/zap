@@ -2955,11 +2955,9 @@ public:
   /// By default, performs semantic analysis to build the new expression.
   /// Subclasses may override this routine to provide different behavior.
   ExprResult RebuildCallExpr(Expr *Callee, SourceLocation LParenLoc,
-                                   MultiExprArg Args,
-                                   SourceLocation RParenLoc,
-                                   Expr *ExecConfig = nullptr) {
-    return getSema().ActOnCallExpr(
-        /*Scope=*/nullptr, Callee, LParenLoc, Args, RParenLoc, ExecConfig);
+                             MultiExprArg Args, SourceLocation RParenLoc) {
+    return getSema().ActOnCallExpr(/*Scope=*/nullptr, Callee, LParenLoc, Args,
+                                   RParenLoc);
   }
 
   ExprResult RebuildCxxSubscriptExpr(Expr *Callee, SourceLocation LParenLoc,
@@ -13442,39 +13440,6 @@ ExprResult TreeTransform<Derived>::TransformSourceLocExpr(SourceLocExpr *E) {
 template <typename Derived>
 ExprResult TreeTransform<Derived>::TransformEmbedExpr(EmbedExpr *E) {
   return E;
-}
-
-template<typename Derived>
-ExprResult
-TreeTransform<Derived>::TransformCUDAKernelCallExpr(CUDAKernelCallExpr *E) {
-  // Transform the callee.
-  ExprResult Callee = getDerived().TransformExpr(E->getCallee());
-  if (Callee.isInvalid())
-    return ExprError();
-
-  // Transform exec config.
-  ExprResult EC = getDerived().TransformCallExpr(E->getConfig());
-  if (EC.isInvalid())
-    return ExprError();
-
-  // Transform arguments.
-  bool ArgChanged = false;
-  SmallVector<Expr*, 8> Args;
-  if (getDerived().TransformExprs(E->getArgs(), E->getNumArgs(), true, Args,
-                                  &ArgChanged))
-    return ExprError();
-
-  if (!getDerived().AlwaysRebuild() &&
-      Callee.get() == E->getCallee() &&
-      !ArgChanged)
-    return SemaRef.MaybeBindToTemporary(E);
-
-  // FIXME: Wrong source location information for the '('.
-  SourceLocation FakeLParenLoc
-    = ((Expr *)Callee.get())->getSourceRange().getBegin();
-  return getDerived().RebuildCallExpr(Callee.get(), FakeLParenLoc,
-                                      Args,
-                                      E->getRParenLoc(), EC.get());
 }
 
 template<typename Derived>

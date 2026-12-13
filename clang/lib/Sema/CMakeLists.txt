@@ -35,7 +35,6 @@ add_clang_library(clangSema
   SemaConcept.cpp
   SemaConsumer.cpp
   SemaCoroutine.cpp
-  SemaCUDA.cpp
   SemaDecl.cpp
   SemaDeclAttr.cpp
   SemaDeclCXX.cpp

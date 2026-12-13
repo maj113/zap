@@ -2693,79 +2693,6 @@ def AtomicFetchUDec : AtomicBuiltin {
   let Prototype = "void(...)";
 }
 
-// HIP atomic builtins.
-def HipAtomicLoad : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_load"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicStore : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_store"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicCompareExchangeWeak : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_compare_exchange_weak"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicCompareExchangeStrong : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_compare_exchange_strong"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicExchange : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_exchange"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchAdd : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_add"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchSub : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_sub"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchAnd : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_and"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchOr : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_or"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchXor : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_xor"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchMin : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_min"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
-def HipAtomicFetchMax : AtomicBuiltin {
-  let Spellings = ["__hip_atomic_fetch_max"];
-  let Attributes = [CustomTypeChecking];
-  let Prototype = "void(...)";
-}
-
 // Non-overloaded atomic builtins.
 def SyncSynchronize : Builtin {
   let Spellings = ["__sync_synchronize"];
@@ -5133,13 +5060,6 @@ def OSLogFormat : Builtin {
   let Spellings = ["__builtin_os_log_format"];
   let Attributes = [PrintfFormat<1>, NoThrow, CustomTypeChecking];
   let Prototype = "void*(void*, char const*, ...)";
-}
-
-// CUDA/HIP
-def GetDeviceSideMangledName : LangBuiltin<"CUDA_LANG"> {
-  let Spellings = ["__builtin_get_device_side_mangled_name"];
-  let Attributes = [NoThrow, Const, IgnoreSignature];
-  let Prototype = "char const*(...)";
 }
 
 // Win64-compatible va_list functions.

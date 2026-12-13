@@ -39,23 +39,17 @@ class Decl;
 /// Collapses a clang sync scope onto the target-neutral llvm::AtomicScope.
 inline llvm::AtomicScope getAtomicScope(SyncScope S) {
   switch (S) {
-  case SyncScope::HIPSingleThread:
   case SyncScope::SingleScope:
     return llvm::AtomicScope::Single;
-  case SyncScope::HIPWavefront:
   case SyncScope::WavefrontScope:
     return llvm::AtomicScope::Wavefront;
-  case SyncScope::HIPWorkgroup:
   case SyncScope::WorkgroupScope:
     return llvm::AtomicScope::Workgroup;
-  case SyncScope::HIPCluster:
   case SyncScope::ClusterScope:
     return llvm::AtomicScope::Cluster;
-  case SyncScope::HIPAgent:
   case SyncScope::DeviceScope:
     return llvm::AtomicScope::Device;
   case SyncScope::SystemScope:
-  case SyncScope::HIPSystem:
     return llvm::AtomicScope::System;
   }
   llvm_unreachable("Invalid sync scope");
@@ -336,8 +330,7 @@ public:
   virtual llvm::Constant *getNullPointer(const CodeGen::CodeGenModule &CGM,
       llvm::PointerType *T, QualType QT) const;
 
-  /// Get target favored AST address space of a global variable for languages
-  /// other than CUDA.
+  /// Get target favored AST address space of a global variable.
   /// If \p D is nullptr, returns the default target favored address space
   /// for global variable.
   virtual LangAS getGlobalVarAddressSpace(CodeGenModule &CGM,
@@ -376,38 +369,11 @@ public:
   /// same, but whose layout may differ when used as argument passed by value
   virtual bool shouldEmitDWARFBitFieldSeparators() const { return false; }
 
-  virtual void setCUDAKernelCallingConvention(const FunctionType *&FT) const {}
-  /// Return the device-side type for the CUDA device builtin surface type.
-  virtual llvm::Type *getCUDADeviceBuiltinSurfaceDeviceType() const {
-    // By default, no change from the original one.
-    return nullptr;
-  }
-  /// Return the device-side type for the CUDA device builtin texture type.
-  virtual llvm::Type *getCUDADeviceBuiltinTextureDeviceType() const {
-    // By default, no change from the original one.
-    return nullptr;
-  }
-
   /// Return the WebAssembly externref reference type.
   virtual llvm::Type *getWasmExternrefReferenceType() const { return nullptr; }
 
   /// Return the WebAssembly funcref reference type.
   virtual llvm::Type *getWasmFuncrefReferenceType() const { return nullptr; }
-
-  /// Emit the device-side copy of the builtin surface type.
-  virtual bool emitCUDADeviceBuiltinSurfaceDeviceCopy(CodeGenFunction &CGF,
-                                                      LValue Dst,
-                                                      LValue Src) const {
-    // DO NOTHING by default.
-    return false;
-  }
-  /// Emit the device-side copy of the builtin texture type.
-  virtual bool emitCUDADeviceBuiltinTextureDeviceCopy(CodeGenFunction &CGF,
-                                                      LValue Dst,
-                                                      LValue Src) const {
-    // DO NOTHING by default.
-    return false;
-  }
 
   // Set the Branch Protection Attributes of the Function accordingly to the
   // BPI. Remove attributes that contradict with current BPI.

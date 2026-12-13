@@ -339,8 +339,6 @@ class LangOpt<string name, code customCode = [{}]> {
 }
 def MicrosoftExt : LangOpt<"MicrosoftExt">;
 def Borland : LangOpt<"Borland">;
-def CUDA : LangOpt<"CUDA">;
-def HIP : LangOpt<"HIP">;
 def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
 def ObjC : LangOpt<"ObjC">;
@@ -1254,113 +1252,6 @@ def CPUDispatch : InheritableAttr {
   let Subjects = SubjectList<[Function]>;
 }
 
-// CUDA attributes are spelled __attribute__((attr)) or __declspec(__attr__),
-// and they do not receive a [[]] spelling.
-def CUDAConstant : InheritableAttr {
-  let Spellings = [GNU<"constant">, Declspec<"__constant__">];
-  let Subjects = SubjectList<[Var]>;
-  let LangOpts = [CUDA];
-}
-
-def CUDACudartBuiltin : IgnoredAttr {
-  let Spellings = [GNU<"cudart_builtin">, Declspec<"__cudart_builtin__">];
-  let LangOpts = [CUDA];
-}
-
-def CUDADevice : InheritableAttr {
-  let Spellings = [GNU<"device">, Declspec<"__device__">];
-  let Subjects = SubjectList<[Function, Var]>;
-  let LangOpts = [CUDA];
-}
-
-def CUDADeviceBuiltin : IgnoredAttr {
-  let Spellings = [GNU<"device_builtin">, Declspec<"__device_builtin__">];
-  let LangOpts = [CUDA];
-}
-
-def CUDADeviceBuiltinSurfaceType : InheritableAttr {
-  let Spellings = [GNU<"device_builtin_surface_type">,
-                   Declspec<"__device_builtin_surface_type__">];
-  let LangOpts = [CUDA];
-  let Subjects = SubjectList<[CXXRecord]>;
-  let MeaningfulToClassTemplateDefinition = 1;
-  let SimpleHandler = 1;
-}
-
-def CUDADeviceBuiltinTextureType : InheritableAttr {
-  let Spellings = [GNU<"device_builtin_texture_type">,
-                   Declspec<"__device_builtin_texture_type__">];
-  let LangOpts = [CUDA];
-  let Subjects = SubjectList<[CXXRecord]>;
-  let MeaningfulToClassTemplateDefinition = 1;
-  let SimpleHandler = 1;
-}
-def : MutualExclusions<[CUDADeviceBuiltinSurfaceType,
-                        CUDADeviceBuiltinTextureType]>;
-
-def CUDAGlobal : InheritableAttr {
-  let Spellings = [GNU<"global">, Declspec<"__global__">];
-  let Subjects = SubjectList<[Function]>;
-  let LangOpts = [CUDA];
-}
-def : MutualExclusions<[CUDADevice, CUDAGlobal]>;
-
-def CUDAHost : InheritableAttr {
-  let Spellings = [GNU<"host">, Declspec<"__host__">];
-  let Subjects = SubjectList<[Function]>;
-  let LangOpts = [CUDA];
-  let SimpleHandler = 1;
-}
-def : MutualExclusions<[CUDAGlobal, CUDAHost]>;
-
-def CUDAGridConstant : InheritableAttr {
-  let Spellings = [GNU<"grid_constant">, Declspec<"__grid_constant__">];
-  let Subjects = SubjectList<[ParmVar]>;
-  let LangOpts = [CUDA];
-}
-
-def HIPManaged : InheritableAttr {
-  let Spellings = [GNU<"managed">, Declspec<"__managed__">];
-  let Subjects = SubjectList<[Var]>;
-  let LangOpts = [HIP];
-}
-
-def CUDAClusterDims : InheritableAttr {
-  let Spellings = [GNU<"cluster_dims">];
-  let Args = [ExprArgument<"X">, ExprArgument<"Y", /*opt=*/1>, ExprArgument<"Z", /*opt=*/1>];
-  let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
-  let LangOpts = [CUDA];
-}
-
-def CUDANoCluster : InheritableAttr {
-  let Spellings = [GNU<"no_cluster">];
-  let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
-  let LangOpts = [CUDA];
-}
-
-def : MutualExclusions<[CUDAClusterDims, CUDANoCluster]>;
-
-def CUDAInvalidTarget : InheritableAttr {
-  let Spellings = [];
-  let Subjects = SubjectList<[Function]>;
-  let LangOpts = [CUDA];
-}
-
-def CUDALaunchBounds : InheritableAttr {
-  let Spellings = [GNU<"launch_bounds">, Declspec<"__launch_bounds__">];
-  let Args = [ExprArgument<"MaxThreads">, ExprArgument<"MinBlocks", 1>,
-              ExprArgument<"MaxBlocks", 1>];
-  let LangOpts = [CUDA];
-  let Subjects = SubjectList<[ObjCMethod, FunctionLike]>;
-}
-
-def CUDAShared : InheritableAttr {
-  let Spellings = [GNU<"shared">, Declspec<"__shared__">];
-  let Subjects = SubjectList<[Var]>;
-  let LangOpts = [CUDA];
-}
-def : MutualExclusions<[CUDAConstant, CUDAShared, HIPManaged]>;
-
 def DeviceKernel : InheritableAttr {
   let Spellings = [Clang<"device_kernel">,
                    Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">];
@@ -1835,7 +1726,7 @@ def NoConvergent : InheritableAttr {
 def : MutualExclusions<[Convergent, NoConvergent]>;
 
 def NoInline : DeclOrStmtAttr {
-  let Spellings = [CustomKeyword<"__noinline__">, GCC<"noinline">,
+  let Spellings = [GCC<"noinline">,
                    CXX11<"clang", "noinline">, C23<"clang", "noinline">,
                    CXX11<"msvc", "noinline">, C23<"msvc", "noinline">,
                    Declspec<"noinline">];
@@ -2072,14 +1963,6 @@ def NoUwtable : InheritableAttr {
   let Spellings = [Clang<"nouwtable">];
   let Subjects = SubjectList<[FunctionLike]>;
   let SimpleHandler = 1;
-}
-
-def NvWeak : IgnoredAttr {
-  // No Declspec spelling of this attribute; the CUDA headers use
-  // __attribute__((nv_weak)) unconditionally. Does not receive an [[]]
-  // spelling because it is a CUDA attribute.
-  let Spellings = [GNU<"nv_weak">];
-  let LangOpts = [CUDA];
 }
 
 def ObjCBridge : InheritableAttr {
