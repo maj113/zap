@@ -12,7 +12,6 @@
 
 #include "llvm/Demangle/MicrosoftDemangleNodes.h"
 #include "llvm/Demangle/Utility.h"
-#include <cctype>
 #include <string>
 
 using namespace llvm;
@@ -29,7 +28,8 @@ static void outputSpaceIfNecessary(OutputBuffer &OB) {
     return;
 
   char C = OB.back();
-  if (std::isalnum(C) || C == '>')
+  if ((C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') ||
+      (C >= '0' && C <= '9') || C == '>')
     OB << " ";
 }
 
