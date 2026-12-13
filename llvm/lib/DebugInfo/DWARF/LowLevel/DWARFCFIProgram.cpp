@@ -18,10 +18,6 @@
 using namespace llvm;
 using namespace dwarf;
 
-StringRef CFIProgram::callFrameString(unsigned Opcode) const {
-  return dwarf::CallFrameString(Opcode, Arch);
-}
-
 const char *CFIProgram::operandTypeString(CFIProgram::OperandType OT) {
 #define ENUM_TO_CSTR(e)                                                        \
   case e:                                                                      \

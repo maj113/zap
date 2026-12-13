@@ -8,7 +8,6 @@
 
 #include "llvm/DebugInfo/CodeView/TypeStreamMerger.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/DebugInfo/CodeView/GlobalTypeTableBuilder.h"
 #include "llvm/DebugInfo/CodeView/MergingTypeTableBuilder.h"
 #include "llvm/DebugInfo/CodeView/TypeDeserializer.h"
 #include "llvm/DebugInfo/CodeView/TypeIndex.h"
@@ -88,20 +87,6 @@ public:
   Error mergeTypeRecords(MergingTypeTableBuilder &Dest,
                          const CVTypeArray &Types);
 
-  // Global hashing entry points
-  Error mergeTypesAndIds(GlobalTypeTableBuilder &DestIds,
-                         GlobalTypeTableBuilder &DestTypes,
-                         const CVTypeArray &IdsAndTypes,
-                         ArrayRef<GloballyHashedType> Hashes,
-                         std::optional<PCHMergerInfo> &PCHInfo);
-  Error mergeIdRecords(GlobalTypeTableBuilder &Dest,
-                       ArrayRef<TypeIndex> TypeSourceToDest,
-                       const CVTypeArray &Ids,
-                       ArrayRef<GloballyHashedType> Hashes);
-  Error mergeTypeRecords(GlobalTypeTableBuilder &Dest, const CVTypeArray &Types,
-                         ArrayRef<GloballyHashedType> Hashes,
-                         std::optional<PCHMergerInfo> &PCHInfo);
-
 private:
   Error doit(const CVTypeArray &Types);
 
@@ -128,13 +113,9 @@ private:
     return remapIndex(Idx, IndexMap);
   }
 
-  bool hasTypeStream() const {
-    return (UseGlobalHashes) ? (!!DestGlobalTypeStream) : (!!DestTypeStream);
-  }
+  bool hasTypeStream() const { return DestTypeStream != nullptr; }
 
-  bool hasIdStream() const {
-    return (UseGlobalHashes) ? (!!DestGlobalIdStream) : (!!DestIdStream);
-  }
+  bool hasIdStream() const { return DestIdStream != nullptr; }
 
   ArrayRef<uint8_t> remapIndices(const CVType &OriginalType,
                                  MutableArrayRef<uint8_t> Storage);
@@ -172,8 +153,6 @@ private:
 
   std::optional<Error> LastError;
 
-  bool UseGlobalHashes = false;
-
   bool IsSecondPass = false;
 
   unsigned NumBadIndices = 0;
@@ -182,11 +161,6 @@ private:
 
   MergingTypeTableBuilder *DestIdStream = nullptr;
   MergingTypeTableBuilder *DestTypeStream = nullptr;
-
-  GlobalTypeTableBuilder *DestGlobalIdStream = nullptr;
-  GlobalTypeTableBuilder *DestGlobalTypeStream = nullptr;
-
-  ArrayRef<GloballyHashedType> GlobalHashes;
 
   // If we're only mapping id records, this array contains the mapping for
   // type records.
@@ -243,8 +217,6 @@ bool TypeStreamMerger::remapIndexFallback(TypeIndex &Idx,
 Error TypeStreamMerger::mergeTypeRecords(MergingTypeTableBuilder &Dest,
                                          const CVTypeArray &Types) {
   DestTypeStream = &Dest;
-  UseGlobalHashes = false;
-
   return doit(Types);
 }
 
@@ -253,8 +225,6 @@ Error TypeStreamMerger::mergeIdRecords(MergingTypeTableBuilder &Dest,
                                        const CVTypeArray &Ids) {
   DestIdStream = &Dest;
   TypeLookup = TypeSourceToDest;
-  UseGlobalHashes = false;
-
   return doit(Ids);
 }
 
@@ -263,45 +233,6 @@ Error TypeStreamMerger::mergeTypesAndIds(
     const CVTypeArray &IdsAndTypes, std::optional<PCHMergerInfo> &PCHInfo) {
   DestIdStream = &DestIds;
   DestTypeStream = &DestTypes;
-  UseGlobalHashes = false;
-  auto Err = doit(IdsAndTypes);
-  PCHInfo = this->PCHInfo;
-  return Err;
-}
-
-// Global hashing entry points
-Error TypeStreamMerger::mergeTypeRecords(
-    GlobalTypeTableBuilder &Dest, const CVTypeArray &Types,
-    ArrayRef<GloballyHashedType> Hashes,
-    std::optional<PCHMergerInfo> &PCHInfo) {
-  DestGlobalTypeStream = &Dest;
-  UseGlobalHashes = true;
-  GlobalHashes = Hashes;
-  auto Err = doit(Types);
-  PCHInfo = this->PCHInfo;
-  return Err;
-}
-
-Error TypeStreamMerger::mergeIdRecords(GlobalTypeTableBuilder &Dest,
-                                       ArrayRef<TypeIndex> TypeSourceToDest,
-                                       const CVTypeArray &Ids,
-                                       ArrayRef<GloballyHashedType> Hashes) {
-  DestGlobalIdStream = &Dest;
-  TypeLookup = TypeSourceToDest;
-  UseGlobalHashes = true;
-  GlobalHashes = Hashes;
-
-  return doit(Ids);
-}
-
-Error TypeStreamMerger::mergeTypesAndIds(
-    GlobalTypeTableBuilder &DestIds, GlobalTypeTableBuilder &DestTypes,
-    const CVTypeArray &IdsAndTypes, ArrayRef<GloballyHashedType> Hashes,
-    std::optional<PCHMergerInfo> &PCHInfo) {
-  DestGlobalIdStream = &DestIds;
-  DestGlobalTypeStream = &DestTypes;
-  UseGlobalHashes = true;
-  GlobalHashes = Hashes;
   auto Err = doit(IdsAndTypes);
   PCHInfo = this->PCHInfo;
   return Err;
@@ -362,20 +293,13 @@ Error TypeStreamMerger::remapType(const CVType &Type) {
     };
     unsigned AlignedSize = alignTo(Type.RecordData.size(), 4);
 
-    if (LLVM_LIKELY(UseGlobalHashes)) {
-      GlobalTypeTableBuilder &Dest =
-          isIdRecord(Type.kind()) ? *DestGlobalIdStream : *DestGlobalTypeStream;
-      GloballyHashedType H = GlobalHashes[CurIndex.toArrayIndex()];
-      DestIdx = Dest.insertRecordAs(H, AlignedSize, DoSerialize);
-    } else {
-      MergingTypeTableBuilder &Dest =
-          isIdRecord(Type.kind()) ? *DestIdStream : *DestTypeStream;
+    MergingTypeTableBuilder &Dest =
+        isIdRecord(Type.kind()) ? *DestIdStream : *DestTypeStream;
 
-      RemapStorage.resize(AlignedSize);
-      ArrayRef<uint8_t> Result = DoSerialize(RemapStorage);
-      if (!Result.empty())
-        DestIdx = Dest.insertRecordBytes(Result);
-    }
+    RemapStorage.resize(AlignedSize);
+    ArrayRef<uint8_t> Result = DoSerialize(RemapStorage);
+    if (!Result.empty())
+      DestIdx = Dest.insertRecordBytes(Result);
   }
   addMapping(DestIdx);
 
@@ -449,33 +373,6 @@ Error llvm::codeview::mergeTypeAndIdRecords(
     std::optional<PCHMergerInfo> &PCHInfo) {
   TypeStreamMerger M(SourceToDest);
   return M.mergeTypesAndIds(DestIds, DestTypes, IdsAndTypes, PCHInfo);
-}
-
-Error llvm::codeview::mergeTypeAndIdRecords(
-    GlobalTypeTableBuilder &DestIds, GlobalTypeTableBuilder &DestTypes,
-    SmallVectorImpl<TypeIndex> &SourceToDest, const CVTypeArray &IdsAndTypes,
-    ArrayRef<GloballyHashedType> Hashes,
-    std::optional<PCHMergerInfo> &PCHInfo) {
-  TypeStreamMerger M(SourceToDest);
-  return M.mergeTypesAndIds(DestIds, DestTypes, IdsAndTypes, Hashes, PCHInfo);
-}
-
-Error llvm::codeview::mergeTypeRecords(GlobalTypeTableBuilder &Dest,
-                                       SmallVectorImpl<TypeIndex> &SourceToDest,
-                                       const CVTypeArray &Types,
-                                       ArrayRef<GloballyHashedType> Hashes,
-                                       std::optional<PCHMergerInfo> &PCHInfo) {
-  TypeStreamMerger M(SourceToDest);
-  return M.mergeTypeRecords(Dest, Types, Hashes, PCHInfo);
-}
-
-Error llvm::codeview::mergeIdRecords(GlobalTypeTableBuilder &Dest,
-                                     ArrayRef<TypeIndex> Types,
-                                     SmallVectorImpl<TypeIndex> &SourceToDest,
-                                     const CVTypeArray &Ids,
-                                     ArrayRef<GloballyHashedType> Hashes) {
-  TypeStreamMerger M(SourceToDest);
-  return M.mergeIdRecords(Dest, Types, Ids, Hashes);
 }
 
 Expected<bool> TypeStreamMerger::shouldRemapType(const CVType &Type) {

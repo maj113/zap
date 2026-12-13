@@ -72,13 +72,7 @@ public:
   virtual const DWARFSection &getRangesDWOSection() const { return Dummy; }
   virtual const DWARFSection &getRnglistsDWOSection() const { return Dummy; }
   virtual const DWARFSection &getAddrSection() const { return Dummy; }
-  virtual const DWARFSection &getAppleNamesSection() const { return Dummy; }
-  virtual const DWARFSection &getAppleTypesSection() const { return Dummy; }
-  virtual const DWARFSection &getAppleNamespacesSection() const {
-    return Dummy;
-  }
   virtual const DWARFSection &getNamesSection() const { return Dummy; }
-  virtual const DWARFSection &getAppleObjCSection() const { return Dummy; }
   virtual StringRef getCUIndexSection() const { return ""; }
   virtual StringRef getGdbIndexSection() const { return ""; }
   virtual StringRef getTUIndexSection() const { return ""; }

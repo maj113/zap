@@ -19,8 +19,6 @@ template <typename T> class SmallVectorImpl;
 namespace codeview {
 
 class TypeIndex;
-struct GloballyHashedType;
-class GlobalTypeTableBuilder;
 class MergingTypeTableBuilder;
 
 /// Used to forward information about PCH.OBJ (precompiled) files, when
@@ -93,25 +91,6 @@ LLVM_ABI Error mergeTypeAndIdRecords(MergingTypeTableBuilder &DestIds,
                                      SmallVectorImpl<TypeIndex> &SourceToDest,
                                      const CVTypeArray &IdsAndTypes,
                                      std::optional<PCHMergerInfo> &PCHInfo);
-
-LLVM_ABI Error mergeTypeAndIdRecords(GlobalTypeTableBuilder &DestIds,
-                                     GlobalTypeTableBuilder &DestTypes,
-                                     SmallVectorImpl<TypeIndex> &SourceToDest,
-                                     const CVTypeArray &IdsAndTypes,
-                                     ArrayRef<GloballyHashedType> Hashes,
-                                     std::optional<PCHMergerInfo> &PCHInfo);
-
-LLVM_ABI Error mergeTypeRecords(GlobalTypeTableBuilder &Dest,
-                                SmallVectorImpl<TypeIndex> &SourceToDest,
-                                const CVTypeArray &Types,
-                                ArrayRef<GloballyHashedType> Hashes,
-                                std::optional<PCHMergerInfo> &PCHInfo);
-
-LLVM_ABI Error mergeIdRecords(GlobalTypeTableBuilder &Dest,
-                              ArrayRef<TypeIndex> Types,
-                              SmallVectorImpl<TypeIndex> &SourceToDest,
-                              const CVTypeArray &Ids,
-                              ArrayRef<GloballyHashedType> Hashes);
 
 } // end namespace codeview
 } // end namespace llvm

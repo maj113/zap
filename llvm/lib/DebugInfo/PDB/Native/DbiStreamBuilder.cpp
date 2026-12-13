@@ -45,12 +45,6 @@ void DbiStreamBuilder::setBuildNumber(uint8_t Major, uint8_t Minor) {
   BuildNumber |= DbiBuildNo::NewVersionFormatMask;
 }
 
-void DbiStreamBuilder::setPdbDllVersion(uint16_t V) { PdbDllVersion = V; }
-
-void DbiStreamBuilder::setPdbDllRbld(uint16_t R) { PdbDllRbld = R; }
-
-void DbiStreamBuilder::setFlags(uint16_t F) { Flags = F; }
-
 void DbiStreamBuilder::setMachineType(PDB_Machine M) { MachineType = M; }
 
 void DbiStreamBuilder::setMachineType(COFF::MachineTypes M) {
@@ -120,14 +114,6 @@ Error DbiStreamBuilder::addModuleSourceFile(DbiModuleDescriptorBuilder &Module,
   SourceFileNames.insert(std::make_pair(File, Index));
   Module.addSourceFile(File);
   return Error::success();
-}
-
-Expected<uint32_t> DbiStreamBuilder::getSourceFileNameIndex(StringRef File) {
-  auto NameIter = SourceFileNames.find(File);
-  if (NameIter == SourceFileNames.end())
-    return make_error<RawError>(raw_error_code::no_entry,
-                                "The specified source file was not found");
-  return NameIter->getValue();
 }
 
 uint32_t DbiStreamBuilder::calculateModiSubstreamSize() const {

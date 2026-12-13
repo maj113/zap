@@ -34,31 +34,11 @@ PDBFile::PDBFile(StringRef Path, std::unique_ptr<BinaryStream> PdbFileBuffer,
 
 PDBFile::~PDBFile() = default;
 
-StringRef PDBFile::getFilePath() const { return FilePath; }
-
-StringRef PDBFile::getFileDirectory() const {
-  return sys::path::parent_path(FilePath);
-}
-
 uint32_t PDBFile::getBlockSize() const { return ContainerLayout.SB->BlockSize; }
-
-uint32_t PDBFile::getFreeBlockMapBlock() const {
-  return ContainerLayout.SB->FreeBlockMapBlock;
-}
 
 uint32_t PDBFile::getBlockCount() const {
   return ContainerLayout.SB->NumBlocks;
 }
-
-uint32_t PDBFile::getNumDirectoryBytes() const {
-  return ContainerLayout.SB->NumDirectoryBytes;
-}
-
-uint32_t PDBFile::getBlockMapIndex() const {
-  return ContainerLayout.SB->BlockMapAddr;
-}
-
-uint32_t PDBFile::getUnknown1() const { return ContainerLayout.SB->Unknown1; }
 
 uint32_t PDBFile::getNumDirectoryBlocks() const {
   return msf::bytesToBlocks(ContainerLayout.SB->NumDirectoryBytes,
@@ -72,10 +52,6 @@ uint64_t PDBFile::getBlockMapOffset() const {
 
 uint32_t PDBFile::getNumStreams() const {
   return ContainerLayout.StreamSizes.size();
-}
-
-uint32_t PDBFile::getMaxStreamSize() const {
-  return *llvm::max_element(ContainerLayout.StreamSizes);
 }
 
 uint32_t PDBFile::getStreamByteSize(uint32_t StreamIndex) const {
@@ -218,28 +194,12 @@ Error PDBFile::parseStreamData() {
   return Error::success();
 }
 
-ArrayRef<support::ulittle32_t> PDBFile::getDirectoryBlockArray() const {
-  return ContainerLayout.DirectoryBlocks;
-}
-
 std::unique_ptr<MappedBlockStream>
 PDBFile::createIndexedStream(uint16_t SN) const {
   if (SN == kInvalidStreamIndex)
     return nullptr;
   return MappedBlockStream::createIndexedStream(ContainerLayout, *Buffer, SN,
                                                 Allocator);
-}
-
-MSFStreamLayout PDBFile::getStreamLayout(uint32_t StreamIdx) const {
-  MSFStreamLayout Result;
-  auto Blocks = getStreamBlockList(StreamIdx);
-  Result.Blocks.assign(Blocks.begin(), Blocks.end());
-  Result.Length = getStreamByteSize(StreamIdx);
-  return Result;
-}
-
-msf::MSFStreamLayout PDBFile::getFpmStreamLayout() const {
-  return msf::getFpmStreamLayout(ContainerLayout);
 }
 
 Expected<InfoStream &> PDBFile::getPDBInfoStream() {

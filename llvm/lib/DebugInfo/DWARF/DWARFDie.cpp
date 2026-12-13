@@ -116,30 +116,8 @@ DWARFDie::getAttributeValueAsReferencedDie(const DWARFFormValue &V) const {
   return Result;
 }
 
-DWARFDie DWARFDie::resolveTypeUnitReference() const {
-  if (auto Attr = find(DW_AT_signature)) {
-    if (std::optional<uint64_t> Sig = Attr->getAsReferenceUVal()) {
-      if (DWARFTypeUnit *TU =
-              U->getContext().getTypeUnitForHash(*Sig, U->isDWOUnit()))
-        return TU->getDIEForOffset(TU->getTypeOffset() + TU->getOffset());
-    }
-  }
-  return *this;
-}
-
-DWARFDie DWARFDie::resolveReferencedType(dwarf::Attribute Attr) const {
-  return getAttributeValueAsReferencedDie(Attr).resolveTypeUnitReference();
-}
-DWARFDie DWARFDie::resolveReferencedType(const DWARFFormValue &V) const {
-  return getAttributeValueAsReferencedDie(V).resolveTypeUnitReference();
-}
-
 std::optional<uint64_t> DWARFDie::getRangesBaseAttribute() const {
   return toSectionOffset(find({DW_AT_rnglists_base, DW_AT_GNU_ranges_base}));
-}
-
-std::optional<uint64_t> DWARFDie::getLocBaseAttribute() const {
-  return toSectionOffset(find(DW_AT_loclists_base));
 }
 
 std::optional<uint64_t> DWARFDie::getHighPC(uint64_t LowPC) const {
@@ -189,40 +167,6 @@ Expected<DWARFAddressRangesVector> DWARFDie::getAddressRanges() const {
     return U->findRnglistFromOffset(*Value->getAsSectionOffset());
   }
   return DWARFAddressRangesVector();
-}
-
-bool DWARFDie::addressRangeContainsAddress(const uint64_t Address) const {
-  auto RangesOrError = getAddressRanges();
-  if (!RangesOrError) {
-    llvm::consumeError(RangesOrError.takeError());
-    return false;
-  }
-
-  for (const auto &R : RangesOrError.get())
-    if (R.LowPC <= Address && Address < R.HighPC)
-      return true;
-  return false;
-}
-
-// FIXME: should we return a structure akin to DISourceLanguageName here
-// encapsulates an unversioned (dwarf::SourceLanguage) and versioned
-// (dwarf::SourceLanguageName) language, and put the burden on the
-// user to determine which to use?
-std::optional<uint64_t> DWARFDie::getLanguage() const {
-  if (!isValid())
-    return std::nullopt;
-
-  DWARFDie Unit = U->getUnitDIE();
-
-  if (std::optional<DWARFFormValue> LV = Unit.find(dwarf::DW_AT_language))
-    return LV->getAsUnsignedConstant();
-
-  uint16_t Name =
-      dwarf::toUnsigned(Unit.find(dwarf::DW_AT_language_name), /*Default=*/0);
-  uint32_t Version = dwarf::toUnsigned(Unit.find(dwarf::DW_AT_language_version),
-                                       /*Default=*/0);
-
-  return llvm::dwarf::toDW_LANG(static_cast<SourceLanguageName>(Name), Version);
 }
 
 Expected<DWARFLocationExpressionsVector>
@@ -394,12 +338,6 @@ DWARFDie DWARFDie::getSibling() const {
   return DWARFDie();
 }
 
-DWARFDie DWARFDie::getPreviousSibling() const {
-  if (isValid())
-    return U->getPreviousSibling(Die);
-  return DWARFDie();
-}
-
 DWARFDie DWARFDie::getFirstChild() const {
   if (isValid())
     return U->getFirstChild(Die);
@@ -410,75 +348,6 @@ DWARFDie DWARFDie::getLastChild() const {
   if (isValid())
     return U->getLastChild(Die);
   return DWARFDie();
-}
-
-iterator_range<DWARFDie::attribute_iterator> DWARFDie::attributes() const {
-  return make_range(attribute_iterator(*this, false),
-                    attribute_iterator(*this, true));
-}
-
-DWARFDie::attribute_iterator::attribute_iterator(DWARFDie D, bool End)
-    : Die(D), Index(0) {
-  auto AbbrDecl = Die.getAbbreviationDeclarationPtr();
-  assert(AbbrDecl && "Must have abbreviation declaration");
-  if (End) {
-    // This is the end iterator so we set the index to the attribute count.
-    Index = AbbrDecl->getNumAttributes();
-  } else {
-    // This is the begin iterator so we extract the value for this->Index.
-    AttrValue.Offset = D.getOffset() + AbbrDecl->getCodeByteSize();
-    updateForIndex(*AbbrDecl, 0);
-  }
-}
-
-void DWARFDie::attribute_iterator::updateForIndex(
-    const DWARFAbbreviationDeclaration &AbbrDecl, uint32_t I) {
-  Index = I;
-  // AbbrDecl must be valid before calling this function.
-  auto NumAttrs = AbbrDecl.getNumAttributes();
-  if (Index < NumAttrs) {
-    AttrValue.Attr = AbbrDecl.getAttrByIndex(Index);
-    // Add the previous byte size of any previous attribute value.
-    AttrValue.Offset += AttrValue.ByteSize;
-    uint64_t ParseOffset = AttrValue.Offset;
-    if (AbbrDecl.getAttrIsImplicitConstByIndex(Index))
-      AttrValue.Value = DWARFFormValue::createFromSValue(
-          AbbrDecl.getFormByIndex(Index),
-          AbbrDecl.getAttrImplicitConstValueByIndex(Index));
-    else {
-      auto U = Die.getDwarfUnit();
-      assert(U && "Die must have valid DWARF unit");
-      AttrValue.Value = DWARFFormValue::createFromUnit(
-          AbbrDecl.getFormByIndex(Index), U, &ParseOffset);
-    }
-    AttrValue.ByteSize = ParseOffset - AttrValue.Offset;
-  } else {
-    assert(Index == NumAttrs && "Indexes should be [0, NumAttrs) only");
-    AttrValue = {};
-  }
-}
-
-DWARFDie::attribute_iterator &DWARFDie::attribute_iterator::operator++() {
-  if (auto AbbrDecl = Die.getAbbreviationDeclarationPtr())
-    updateForIndex(*AbbrDecl, Index + 1);
-  return *this;
-}
-
-bool DWARFAttribute::mayHaveLocationList(dwarf::Attribute Attr) {
-  switch(Attr) {
-  case DW_AT_location:
-  case DW_AT_string_length:
-  case DW_AT_return_addr:
-  case DW_AT_data_member_location:
-  case DW_AT_frame_base:
-  case DW_AT_static_link:
-  case DW_AT_segment:
-  case DW_AT_use_location:
-  case DW_AT_vtable_elem_location:
-    return true;
-  default:
-    return false;
-  }
 }
 
 bool DWARFAttribute::mayHaveLocationExpr(dwarf::Attribute Attr) {

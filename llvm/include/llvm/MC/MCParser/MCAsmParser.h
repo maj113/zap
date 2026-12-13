@@ -338,9 +338,6 @@ public:
   /// \return - False on success.
   virtual bool checkForValidSection() = 0;
 
-  /// Parse a .gnu_attribute.
-  bool parseGNUAttribute(SMLoc L, int64_t &Tag, int64_t &IntegerValue);
-
   bool parseAtSpecifier(const MCExpr *&Res, SMLoc &EndLoc);
   const MCExpr *applySpecifier(const MCExpr *E, uint32_t Variant);
 };

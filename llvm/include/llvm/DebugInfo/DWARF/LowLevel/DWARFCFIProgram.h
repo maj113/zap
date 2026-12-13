@@ -233,9 +233,6 @@ public:
 
   void addInstruction(const Instruction &I) { Instructions.push_back(I); }
 
-  /// Get a DWARF CFI call frame string for the given DW_CFA opcode.
-  LLVM_ABI StringRef callFrameString(unsigned Opcode) const;
-
   /// Types of operands to CFI instructions
   /// In DWARF, this type is implicitly tied to a CFI instruction opcode and
   /// thus this type doesn't need to be explicitly written to the file (this is

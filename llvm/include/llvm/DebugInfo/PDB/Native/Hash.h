@@ -18,7 +18,6 @@ namespace llvm {
 namespace pdb {
 
 LLVM_ABI uint32_t hashStringV1(StringRef Str);
-LLVM_ABI uint32_t hashStringV2(StringRef Str);
 LLVM_ABI uint32_t hashBufferV8(ArrayRef<uint8_t> Data);
 
 } // end namespace pdb

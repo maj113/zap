@@ -39,11 +39,6 @@ struct RecordPrefix {
   ulittle16_t RecordKind; // Record kind enum (SymRecordKind or TypeRecordKind)
 };
 
-/// Reinterpret a byte array as an array of characters. Does not interpret as
-/// a C string, as StringRef has several helpers (split) that make that easy.
-LLVM_ABI StringRef getBytesAsCharacters(ArrayRef<uint8_t> LeafData);
-LLVM_ABI StringRef getBytesAsCString(ArrayRef<uint8_t> LeafData);
-
 inline Error consume(BinaryStreamReader &Reader) { return Error::success(); }
 
 /// Decodes a numeric "leaf" value. These are integer literals encountered in

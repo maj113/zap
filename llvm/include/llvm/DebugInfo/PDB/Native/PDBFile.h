@@ -40,21 +40,12 @@ public:
           BumpPtrAllocator &Allocator);
   ~PDBFile() override;
 
-  StringRef getFileDirectory() const;
-  StringRef getFilePath() const;
-
-  uint32_t getFreeBlockMapBlock() const;
-  uint32_t getUnknown1() const;
-
   uint32_t getBlockSize() const override;
   uint32_t getBlockCount() const override;
-  uint32_t getNumDirectoryBytes() const;
-  uint32_t getBlockMapIndex() const;
   uint32_t getNumDirectoryBlocks() const;
   uint64_t getBlockMapOffset() const;
 
   uint32_t getNumStreams() const override;
-  uint32_t getMaxStreamSize() const;
   uint32_t getStreamByteSize(uint32_t StreamIndex) const override;
   ArrayRef<support::ulittle32_t>
   getStreamBlockList(uint32_t StreamIndex) const override;
@@ -75,15 +66,10 @@ public:
   const msf::MSFLayout &getMsfLayout() const { return ContainerLayout; }
   BinaryStreamRef getMsfBuffer() const { return *Buffer; }
 
-  ArrayRef<support::ulittle32_t> getDirectoryBlockArray() const;
-
   std::unique_ptr<msf::MappedBlockStream>
   createIndexedStream(uint16_t SN) const;
   Expected<std::unique_ptr<msf::MappedBlockStream>>
   safelyCreateIndexedStream(uint32_t StreamIndex) const;
-
-  msf::MSFStreamLayout getStreamLayout(uint32_t StreamIdx) const;
-  msf::MSFStreamLayout getFpmStreamLayout() const;
 
   Error parseFileHeaders();
   Error parseStreamData();

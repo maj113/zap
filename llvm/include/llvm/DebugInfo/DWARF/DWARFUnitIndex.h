@@ -52,9 +52,8 @@ class DataExtractor;
 /// the names.
 ///
 /// The enum is for internal use only. The user should not expect the values
-/// to correspond to any input/output constants. Special conversion functions,
-/// serializeSectionKind() and deserializeSectionKind(), should be used for
-/// the translation.
+/// to correspond to any input/output constants. deserializeSectionKind()
+/// translates on-disk values.
 enum DWARFSectionKind {
   /// Denotes a value read from an index section that does not correspond
   /// to any of the supported standards.
@@ -84,14 +83,6 @@ inline const char *toString(DWARFSectionKind Kind) {
   }
   llvm_unreachable("unknown DWARFSectionKind");
 }
-
-/// Convert the internal value for a section kind to an on-disk value.
-///
-/// The conversion depends on the version of the index section.
-/// IndexVersion is expected to be either 2 for pre-standard GNU proposal
-/// or 5 for DWARFv5 package file.
-LLVM_ABI uint32_t serializeSectionKind(DWARFSectionKind Kind,
-                                       unsigned IndexVersion);
 
 /// Convert a value read from an index section to the internal representation.
 ///

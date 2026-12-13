@@ -78,19 +78,6 @@ bool DWARFDebugLine::Prologue::hasFileAtIndex(uint64_t FileIndex) const {
   return FileIndex != 0 && FileIndex <= FileNames.size();
 }
 
-std::optional<uint64_t>
-DWARFDebugLine::Prologue::getLastValidFileIndex() const {
-  if (FileNames.empty())
-    return std::nullopt;
-  uint16_t DwarfVersion = getVersion();
-  assert(DwarfVersion != 0 &&
-         "line table prologue has no dwarf version information");
-  // In DWARF v5 the file names are 0-indexed.
-  if (DwarfVersion >= 5)
-    return FileNames.size() - 1;
-  return FileNames.size();
-}
-
 const llvm::DWARFDebugLine::FileNameEntry &
 DWARFDebugLine::Prologue::getFileNameEntry(uint64_t Index) const {
   uint16_t DwarfVersion = getVersion();
@@ -515,10 +502,6 @@ Expected<const DWARFDebugLine::LineTable *> DWARFDebugLine::getOrParseLineTable(
     return LT;
   }
   return LT;
-}
-
-void DWARFDebugLine::clearLineTable(uint64_t Offset) {
-  LineTableMap.erase(Offset);
 }
 
 static StringRef getOpcodeName(uint8_t Opcode, uint8_t OpcodeBase) {
@@ -1306,20 +1289,3 @@ bool DWARFDebugLine::LineTable::getFileLineInfoForAddress(
   return true;
 }
 
-bool DWARFDebugLine::LineTable::getDirectoryForEntry(
-    const FileNameEntry &Entry, std::string &Directory) const {
-  if (Prologue.getVersion() >= 5) {
-    if (Entry.DirIdx < Prologue.IncludeDirectories.size()) {
-      Directory =
-          dwarf::toString(Prologue.IncludeDirectories[Entry.DirIdx], "");
-      return true;
-    }
-    return false;
-  }
-  if (0 < Entry.DirIdx && Entry.DirIdx <= Prologue.IncludeDirectories.size()) {
-    Directory =
-        dwarf::toString(Prologue.IncludeDirectories[Entry.DirIdx - 1], "");
-    return true;
-  }
-  return false;
-}

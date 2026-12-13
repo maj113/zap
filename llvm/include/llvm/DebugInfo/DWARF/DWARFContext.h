@@ -32,12 +32,9 @@
 namespace llvm {
 
 class MemoryBuffer;
-class AppleAcceleratorTable;
 class DWARFCompileUnit;
 class DWARFDebugAbbrev;
 class DWARFDebugAranges;
-class DWARFDebugLoc;
-class DWARFDebugNames;
 class DWARFTypeUnit;
 class DWARFUnitIndex;
 
@@ -65,17 +62,10 @@ public:
     virtual const DWARFUnitIndex &getCUIndex() = 0;
     virtual const DWARFUnitIndex &getTUIndex() = 0;
     virtual const DWARFDebugAbbrev *getDebugAbbrev() = 0;
-    virtual const DWARFDebugLoc *getDebugLoc() = 0;
     virtual const DWARFDebugAranges *getDebugAranges() = 0;
     virtual Expected<const DWARFDebugLine::LineTable *>
         getLineTableForUnit(DWARFUnit *U,
                             function_ref<void(Error)> RecoverableErrHandler) = 0;
-    virtual void clearLineTableForUnit(DWARFUnit *U) = 0;
-    virtual const DWARFDebugNames &getDebugNames() = 0;
-    virtual const AppleAcceleratorTable &getAppleNames() = 0;
-    virtual const AppleAcceleratorTable &getAppleTypes() = 0;
-    virtual const AppleAcceleratorTable &getAppleNamespaces() = 0;
-    virtual const AppleAcceleratorTable &getAppleObjC() = 0;
     virtual std::shared_ptr<DWARFContext>
         getDWOContext(StringRef AbsolutePath) = 0;
     virtual const DenseMap<uint64_t, DWARFTypeUnit *> &
@@ -96,12 +86,9 @@ private:
       WithColor::defaultErrorHandler;
   std::function<void(Error)> WarningHandler = WithColor::defaultWarningHandler;
 
-  /// Read compile units from the debug_info.dwo section (if necessary)
-  /// and type units from the debug_types.dwo section (if necessary)
-  /// and store them in DWOUnits.
-  /// If \p Lazy is true, set up to parse but don't actually parse them.
+  /// Arguments for DWARFContextState::getDWOUnits: with LazyParse the units
+  /// are set up to parse but not parsed.
   enum { EagerParse = false, LazyParse = true };
-  DWARFUnitVector &getDWOUnits(bool Lazy = false);
 
   std::unique_ptr<const DWARFObject> DObj;
 
@@ -175,9 +162,6 @@ public:
     return State->getDWOUnits();
   }
 
-  /// Return true of this DWARF context is a DWP file.
-  bool isDWP() const;
-
   /// Get units from .debug_types.dwo in the DWO context.
   unit_iterator_range dwo_types_section_units() {
     DWARFUnitVector &DWOUnits = State->getDWOUnits();
@@ -239,9 +223,6 @@ public:
   /// Return the compile unit that includes an offset (relative to .debug_info).
   DWARFCompileUnit *getCompileUnitForOffset(uint64_t Offset);
 
-  /// Get a DIE given an exact offset.
-  DWARFDie getDIEForOffset(uint64_t Offset);
-
   unsigned getMaxVersion() {
     // Ensure info units have been parsed to discover MaxVersion
     info_section_units();
@@ -265,29 +246,11 @@ public:
   /// Get a pointer to the parsed DebugAbbrev object.
   const DWARFDebugAbbrev *getDebugAbbrev();
 
-  /// Get a pointer to the parsed DebugLoc object.
-  const DWARFDebugLoc *getDebugLoc();
-
   /// Get a pointer to the parsed dwo abbreviations object.
   const DWARFDebugAbbrev *getDebugAbbrevDWO();
 
   /// Get a pointer to the parsed DebugAranges object.
   const DWARFDebugAranges *getDebugAranges();
-
-  /// Get a reference to the parsed accelerator table object.
-  const DWARFDebugNames &getDebugNames();
-
-  /// Get a reference to the parsed accelerator table object.
-  const AppleAcceleratorTable &getAppleNames();
-
-  /// Get a reference to the parsed accelerator table object.
-  const AppleAcceleratorTable &getAppleTypes();
-
-  /// Get a reference to the parsed accelerator table object.
-  const AppleAcceleratorTable &getAppleNamespaces();
-
-  /// Get a reference to the parsed accelerator table object.
-  const AppleAcceleratorTable &getAppleObjC();
 
   /// Get a pointer to a parsed line table corresponding to a compile unit.
   /// Report any parsing issues as warnings on stderr.
@@ -299,10 +262,6 @@ public:
   getLineTableForUnit(DWARFUnit *U,
                       function_ref<void(Error)> RecoverableErrorHandler);
 
-  // Clear the line table object corresponding to a compile unit for memory
-  // management purpose. When it's referred to again, it'll be re-populated.
-  void clearLineTableForUnit(DWARFUnit *U);
-
   DataExtractor getStringExtractor() const {
     return DataExtractor(DObj->getStrSection(), false);
   }
@@ -312,26 +271,6 @@ public:
   DataExtractor getLineStringExtractor() const {
     return DataExtractor(DObj->getLineStrSection(), false);
   }
-
-  /// Wraps the returned DIEs for a given address.
-  struct DIEsForAddress {
-    DWARFCompileUnit *CompileUnit = nullptr;
-    DWARFDie FunctionDIE;
-    DWARFDie BlockDIE;
-    explicit operator bool() const { return CompileUnit != nullptr; }
-  };
-
-  /// Get the compilation unit, the function DIE and lexical block DIE for the
-  /// given address where applicable.
-  /// TODO: change input parameter from "uint64_t Address"
-  ///       into "SectionedAddress Address"
-  /// \param[in] CheckDWO If this is false then only search for address matches
-  ///            in the current context's DIEs. If this is true, then each
-  ///            DWARFUnit that has a DWO file will have the debug info in the
-  ///            DWO file searched as well. This allows for lookups to succeed
-  ///            by searching the split DWARF debug info when using the main
-  ///            executable's debug info.
-  DIEsForAddress getDIEsForAddress(uint64_t Address, bool CheckDWO = false);
 
   std::optional<DILineInfo> getLineInfoForAddress(
       object::SectionedAddress Address,

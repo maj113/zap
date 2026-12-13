@@ -112,8 +112,6 @@ public:
 
     LLVM_ABI bool hasFileAtIndex(uint64_t FileIndex) const;
 
-    LLVM_ABI std::optional<uint64_t> getLastValidFileIndex() const;
-
     LLVM_ABI bool
     getFileNameByIndex(uint64_t FileIndex, StringRef CompDir,
                        DILineInfoSpecifier::FileLineInfoKind Kind,
@@ -260,10 +258,6 @@ public:
       return Prologue.hasFileAtIndex(FileIndex);
     }
 
-    std::optional<uint64_t> getLastValidFileIndex() const {
-      return Prologue.getLastValidFileIndex();
-    }
-
     /// Extracts filename by its index in filename table in prologue.
     /// In Dwarf 4, the files are 1-indexed and the current compilation file
     /// name is not represented in the list. In DWARF v5, the files are
@@ -280,11 +274,6 @@ public:
     LLVM_ABI bool getFileLineInfoForAddress(
         object::SectionedAddress Address, bool Approximate, const char *CompDir,
         DILineInfoSpecifier::FileLineInfoKind Kind, DILineInfo &Result) const;
-
-    /// Extracts directory name by its Entry in include directories table
-    /// in prologue. Returns true on success.
-    LLVM_ABI bool getDirectoryForEntry(const FileNameEntry &Entry,
-                                       std::string &Directory) const;
 
     LLVM_ABI void clear();
 
@@ -333,7 +322,6 @@ public:
   getOrParseLineTable(DWARFDataExtractor &DebugLineData, uint64_t Offset,
                       const DWARFContext &Ctx, const DWARFUnit *U,
                       function_ref<void(Error)> RecoverableErrorHandler);
-  LLVM_ABI void clearLineTable(uint64_t Offset);
 
 private:
   struct ParsingState {

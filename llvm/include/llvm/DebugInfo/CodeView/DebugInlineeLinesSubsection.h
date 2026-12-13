@@ -85,39 +85,6 @@ private:
   LinesArray Lines;
 };
 
-class LLVM_ABI DebugInlineeLinesSubsection final : public DebugSubsection {
-public:
-  struct Entry {
-    std::vector<support::ulittle32_t> ExtraFiles;
-    InlineeSourceLineHeader Header;
-  };
-
-  DebugInlineeLinesSubsection(DebugChecksumsSubsection &Checksums,
-                              bool HasExtraFiles = false);
-
-  static bool classof(const DebugSubsection *S) {
-    return S->kind() == DebugSubsectionKind::InlineeLines;
-  }
-
-  Error commit(BinaryStreamWriter &Writer) const override;
-  uint32_t calculateSerializedSize() const override;
-
-  void addInlineSite(TypeIndex FuncId, StringRef FileName, uint32_t SourceLine);
-  void addExtraFile(StringRef FileName);
-
-  bool hasExtraFiles() const { return HasExtraFiles; }
-  void setHasExtraFiles(bool Has) { HasExtraFiles = Has; }
-
-  std::vector<Entry>::const_iterator begin() const { return Entries.begin(); }
-  std::vector<Entry>::const_iterator end() const { return Entries.end(); }
-
-private:
-  DebugChecksumsSubsection &Checksums;
-  bool HasExtraFiles = false;
-  uint32_t ExtraFileCount = 0;
-  std::vector<Entry> Entries;
-};
-
 } // end namespace codeview
 
 } // end namespace llvm

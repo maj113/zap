@@ -97,52 +97,9 @@ public:
 
   const LineFragmentHeader *header() const { return Header; }
 
-  LLVM_ABI bool hasColumnInfo() const;
-
 private:
   const LineFragmentHeader *Header = nullptr;
   LineInfoArray LinesAndColumns;
-};
-
-class LLVM_ABI DebugLinesSubsection final : public DebugSubsection {
-  struct Block {
-    Block(uint32_t ChecksumBufferOffset)
-        : ChecksumBufferOffset(ChecksumBufferOffset) {}
-
-    uint32_t ChecksumBufferOffset;
-    std::vector<LineNumberEntry> Lines;
-    std::vector<ColumnNumberEntry> Columns;
-  };
-
-public:
-  DebugLinesSubsection(DebugChecksumsSubsection &Checksums,
-                       DebugStringTableSubsection &Strings);
-
-  static bool classof(const DebugSubsection *S) {
-    return S->kind() == DebugSubsectionKind::Lines;
-  }
-
-  void createBlock(StringRef FileName);
-  void addLineInfo(uint32_t Offset, const LineInfo &Line);
-  void addLineAndColumnInfo(uint32_t Offset, const LineInfo &Line,
-                            uint32_t ColStart, uint32_t ColEnd);
-
-  uint32_t calculateSerializedSize() const override;
-  Error commit(BinaryStreamWriter &Writer) const override;
-
-  void setRelocationAddress(uint16_t Segment, uint32_t Offset);
-  void setCodeSize(uint32_t Size);
-  void setFlags(LineFlags Flags);
-
-  bool hasColumnInfo() const;
-
-private:
-  DebugChecksumsSubsection &Checksums;
-  uint32_t RelocOffset = 0;
-  uint16_t RelocSegment = 0;
-  uint32_t CodeSize = 0;
-  LineFlags Flags = LF_None;
-  std::vector<Block> Blocks;
 };
 
 } // end namespace codeview

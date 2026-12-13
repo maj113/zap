@@ -50,9 +50,6 @@ public:
   LLVM_ABI void setAge(uint32_t A);
   LLVM_ABI void setBuildNumber(uint16_t B);
   LLVM_ABI void setBuildNumber(uint8_t Major, uint8_t Minor);
-  LLVM_ABI void setPdbDllVersion(uint16_t V);
-  LLVM_ABI void setPdbDllRbld(uint16_t R);
-  LLVM_ABI void setFlags(uint16_t F);
   LLVM_ABI void setMachineType(PDB_Machine M);
   LLVM_ABI void setMachineType(COFF::MachineTypes M);
 
@@ -73,7 +70,6 @@ public:
   addModuleInfo(StringRef ModuleName);
   LLVM_ABI Error addModuleSourceFile(DbiModuleDescriptorBuilder &Module,
                                      StringRef File);
-  LLVM_ABI Expected<uint32_t> getSourceFileNameIndex(StringRef FileName);
 
   LLVM_ABI Error finalizeMsfLayout();
 
