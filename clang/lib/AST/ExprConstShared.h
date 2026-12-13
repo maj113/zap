@@ -6,14 +6,15 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Constant-evaluation helpers shared outside ExprConstant.cpp.
+// Shared functionality between the new constant expression
+// interpreter (AST/ByteCode/) and the current one (ExprConstant.cpp).
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CLANG_LIB_AST_EXPRCONSTSHARED_H
 #define LLVM_CLANG_LIB_AST_EXPRCONSTSHARED_H
 
-#include "ExprConstantState.h"
+#include "ByteCode/State.h"
 #include "clang/Basic/BuiltinTraits.h"
 #include <cstdint>
 #include <optional>
