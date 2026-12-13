@@ -28,7 +28,6 @@
 #include "clang/Frontend/DependencyOutputOptions.h"
 #include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/PreprocessorOutputOptions.h"
-#include "clang/Frontend/TextDiagnosticBuffer.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearchOptions.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -222,12 +221,6 @@ CowCompilerInvocation::getMutPreprocessorOutputOpts() {
 // Normalizers
 //===----------------------------------------------------------------------===//
 
-using ArgumentConsumer = CompilerInvocation::ArgumentConsumer;
-
-static llvm::StringRef lookupStrInTable(unsigned Offset) {
-  return getDriverOptTable().getStrTable()[Offset];
-}
-
 #define SIMPLE_ENUM_VALUE_TABLE
 #include "clang/Options/Options.inc"
 #undef SIMPLE_ENUM_VALUE_TABLE
@@ -248,21 +241,6 @@ static std::optional<bool> normalizeSimpleNegativeFlag(OptSpecifier Opt,
   if (Args.hasArg(Opt))
     return false;
   return std::nullopt;
-}
-
-/// The tblgen-erated code passes in a fifth parameter of an arbitrary type, but
-/// denormalizeSimpleFlags never looks at it. Avoid bloating compile-time with
-/// unnecessary template instantiations and just ignore it with a variadic
-/// argument.
-static void denormalizeSimpleFlag(ArgumentConsumer Consumer,
-                                  unsigned SpellingOffset, Option::OptionClass,
-                                  unsigned, /*T*/...) {
-  Consumer(lookupStrInTable(SpellingOffset));
-}
-static void denormalizeSimpleFlag(ArgumentConsumer Consumer,
-                                  const Twine &Spelling, Option::OptionClass,
-                                  unsigned, /*T*/...) {
-  Consumer(Spelling);
 }
 
 template <typename T> static constexpr bool is_uint64_t_convertible() {
@@ -298,63 +276,10 @@ static auto makeBooleanOptionNormalizer(bool Value, bool OtherValue,
   };
 }
 
-static auto makeBooleanOptionDenormalizer(bool Value) {
-  return [Value](ArgumentConsumer Consumer, unsigned SpellingOffset,
-                 Option::OptionClass, unsigned, bool KeyPath) {
-    if (KeyPath == Value)
-      Consumer(lookupStrInTable(SpellingOffset));
-  };
-}
-
-static void denormalizeStringImpl(ArgumentConsumer Consumer,
-                                  const Twine &Spelling,
-                                  Option::OptionClass OptClass, unsigned,
-                                  const Twine &Value) {
-  switch (OptClass) {
-  case Option::SeparateClass:
-  case Option::JoinedOrSeparateClass:
-  case Option::JoinedAndSeparateClass:
-    Consumer(Spelling);
-    Consumer(Value);
-    break;
-  case Option::JoinedClass:
-  case Option::CommaJoinedClass:
-    Consumer(Spelling + Value);
-    break;
-  default:
-    llvm_unreachable("Cannot denormalize an option with option class "
-                     "incompatible with string denormalization.");
-  }
-}
-
-template <typename T>
-static void
-denormalizeString(ArgumentConsumer Consumer, unsigned SpellingOffset,
-                  Option::OptionClass OptClass, unsigned TableIndex, T Value) {
-  denormalizeStringImpl(Consumer, lookupStrInTable(SpellingOffset), OptClass,
-                        TableIndex, Twine(Value));
-}
-
-template <typename T>
-static void denormalizeString(ArgumentConsumer Consumer, const Twine &Spelling,
-                              Option::OptionClass OptClass, unsigned TableIndex,
-                              T Value) {
-  denormalizeStringImpl(Consumer, Spelling, OptClass, TableIndex, Twine(Value));
-}
-
 static std::optional<SimpleEnumValue>
 findValueTableByName(const SimpleEnumValueTable &Table, StringRef Name) {
   for (int I = 0, E = Table.Size; I != E; ++I)
     if (Name == Table.Table[I].Name)
-      return Table.Table[I];
-
-  return std::nullopt;
-}
-
-static std::optional<SimpleEnumValue>
-findValueTableByValue(const SimpleEnumValueTable &Table, unsigned Value) {
-  for (int I = 0, E = Table.Size; I != E; ++I)
-    if (Value == Table.Table[I].Value)
       return Table.Table[I];
 
   return std::nullopt;
@@ -378,30 +303,6 @@ static std::optional<unsigned> normalizeSimpleEnum(OptSpecifier Opt,
   Diags.Report(diag::err_drv_invalid_value)
       << Arg->getAsString(Args) << ArgValue;
   return std::nullopt;
-}
-
-static void denormalizeSimpleEnumImpl(ArgumentConsumer Consumer,
-                                      unsigned SpellingOffset,
-                                      Option::OptionClass OptClass,
-                                      unsigned TableIndex, unsigned Value) {
-  assert(TableIndex < SimpleEnumValueTablesSize);
-  const SimpleEnumValueTable &Table = SimpleEnumValueTables[TableIndex];
-  if (auto MaybeEnumVal = findValueTableByValue(Table, Value)) {
-    denormalizeString(Consumer, lookupStrInTable(SpellingOffset), OptClass,
-                      TableIndex, MaybeEnumVal->Name);
-  } else {
-    llvm_unreachable("The simple enum value was not correctly defined in "
-                     "the tablegen option description");
-  }
-}
-
-template <typename T>
-static void denormalizeSimpleEnum(ArgumentConsumer Consumer,
-                                  unsigned SpellingOffset,
-                                  Option::OptionClass OptClass,
-                                  unsigned TableIndex, T Value) {
-  return denormalizeSimpleEnumImpl(Consumer, SpellingOffset, OptClass,
-                                   TableIndex, static_cast<unsigned>(Value));
 }
 
 static std::optional<std::string> normalizeString(OptSpecifier Opt,
@@ -436,38 +337,6 @@ normalizeStringVector(OptSpecifier Opt, int, const ArgList &Args,
   return Args.getAllArgValues(Opt);
 }
 
-static void denormalizeStringVector(ArgumentConsumer Consumer,
-                                    unsigned SpellingOffset,
-                                    Option::OptionClass OptClass,
-                                    unsigned TableIndex,
-                                    const std::vector<std::string> &Values) {
-  switch (OptClass) {
-  case Option::CommaJoinedClass: {
-    std::string CommaJoinedValue;
-    if (!Values.empty()) {
-      CommaJoinedValue.append(Values.front());
-      for (const std::string &Value : llvm::drop_begin(Values, 1)) {
-        CommaJoinedValue.append(",");
-        CommaJoinedValue.append(Value);
-      }
-    }
-    denormalizeString(Consumer, SpellingOffset,
-                      Option::OptionClass::JoinedClass, TableIndex,
-                      CommaJoinedValue);
-    break;
-  }
-  case Option::JoinedClass:
-  case Option::SeparateClass:
-  case Option::JoinedOrSeparateClass:
-    for (const std::string &Value : Values)
-      denormalizeString(Consumer, SpellingOffset, OptClass, TableIndex, Value);
-    break;
-  default:
-    llvm_unreachable("Cannot denormalize an option with option class "
-                     "incompatible with string vector denormalization.");
-  }
-}
-
 static std::optional<std::string> normalizeTriple(OptSpecifier Opt,
                                                   int TableIndex,
                                                   const ArgList &Args,
@@ -491,19 +360,6 @@ static std::optional<std::string> normalizeTriple(OptSpecifier Opt,
     if (SHOULD_PARSE)                                                          \
       if (auto MaybeValue = NORMALIZER(OPT_##ID, TABLE_INDEX, ARGS, DIAGS))    \
         KEYPATH = static_cast<decltype(KEYPATH)>(*MaybeValue);                 \
-  }
-
-#define GENERATE_OPTION_WITH_MARSHALLING(                                      \
-    CONSUMER, PREFIX_TYPE, SPELLING_OFFSET, ID, KIND, GROUP, ALIAS, ALIASARGS, \
-    FLAGS, VISIBILITY, PARAM, HELPTEXT, HELPTEXTSFORVARIANTS, METAVAR, VALUES, \
-    SUBCOMMANDIDS_OFFSET, SHOULD_PARSE, ALWAYS_EMIT, KEYPATH, DEFAULT_VALUE,   \
-    IMPLIED_CHECK, IMPLIED_VALUE, NORMALIZER, DENORMALIZER, TABLE_INDEX)       \
-  if ((VISIBILITY) & options::CC1Option) {                                     \
-    if (ALWAYS_EMIT || (KEYPATH != static_cast<decltype(KEYPATH)>(             \
-                                       ((IMPLIED_CHECK) ? (IMPLIED_VALUE)      \
-                                                        : (DEFAULT_VALUE)))))  \
-      DENORMALIZER(CONSUMER, SPELLING_OFFSET, Option::KIND##Class,             \
-                   TABLE_INDEX, KEYPATH);                                      \
   }
 
 static StringRef GetInputKindName(InputKind IK);
@@ -610,198 +466,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
 // Deserialization (from args)
 //===----------------------------------------------------------------------===//
 
-static void GenerateArg(ArgumentConsumer Consumer,
-                        llvm::opt::OptSpecifier OptSpecifier) {
-  Option Opt = getDriverOptTable().getOption(OptSpecifier);
-  denormalizeSimpleFlag(Consumer, Opt.getPrefixedName(),
-                        Option::OptionClass::FlagClass, 0);
-}
-
-static void GenerateArg(ArgumentConsumer Consumer,
-                        llvm::opt::OptSpecifier OptSpecifier,
-                        const Twine &Value) {
-  Option Opt = getDriverOptTable().getOption(OptSpecifier);
-  denormalizeString(Consumer, Opt.getPrefixedName(), Opt.getKind(), 0, Value);
-}
-
-// Parse command line arguments into CompilerInvocation.
-using ParseFn =
-    llvm::function_ref<bool(CompilerInvocation &, ArrayRef<const char *>,
-                            DiagnosticsEngine &, const char *)>;
-
-// Generate command line arguments from CompilerInvocation.
-using GenerateFn = llvm::function_ref<void(
-    CompilerInvocation &, SmallVectorImpl<const char *> &,
-    CompilerInvocation::StringAllocator)>;
-
-/// May perform round-trip of command line arguments. By default, the round-trip
-/// is enabled in assert builds. This can be overwritten at run-time via the
-/// "-round-trip-args" and "-no-round-trip-args" command line flags, or via the
-/// ForceRoundTrip parameter.
-///
-/// During round-trip, the command line arguments are parsed into a dummy
-/// CompilerInvocation, which is used to generate the command line arguments
-/// again. The real CompilerInvocation is then created by parsing the generated
-/// arguments, not the original ones. This (in combination with tests covering
-/// argument behavior) ensures the generated command line is complete (doesn't
-/// drop/mangle any arguments).
-///
-/// Finally, we check the command line that was used to create the real
-/// CompilerInvocation instance. By default, we compare it to the command line
-/// the real CompilerInvocation generates. This checks whether the generator is
-/// deterministic. If \p CheckAgainstOriginalInvocation is enabled, we instead
-/// compare it to the original command line to verify the original command-line
-/// was canonical and can round-trip exactly.
-static bool RoundTrip(ParseFn Parse, GenerateFn Generate,
-                      CompilerInvocation &RealInvocation,
-                      CompilerInvocation &DummyInvocation,
-                      ArrayRef<const char *> CommandLineArgs,
-                      DiagnosticsEngine &Diags, const char *Argv0,
-                      bool CheckAgainstOriginalInvocation = false,
-                      bool ForceRoundTrip = false) {
-#ifndef NDEBUG
-  bool DoRoundTripDefault = true;
-#else
-  bool DoRoundTripDefault = false;
-#endif
-
-  bool DoRoundTrip = DoRoundTripDefault;
-  if (ForceRoundTrip) {
-    DoRoundTrip = true;
-  } else {
-    for (const auto *Arg : CommandLineArgs) {
-      if (Arg == StringRef("-round-trip-args"))
-        DoRoundTrip = true;
-      if (Arg == StringRef("-no-round-trip-args"))
-        DoRoundTrip = false;
-    }
-  }
-
-  // If round-trip was not requested, simply run the parser with the real
-  // invocation diagnostics.
-  if (!DoRoundTrip)
-    return Parse(RealInvocation, CommandLineArgs, Diags, Argv0);
-
-  // Serializes quoted (and potentially escaped) arguments.
-  auto SerializeArgs = [](ArrayRef<const char *> Args) {
-    std::string Buffer;
-    llvm::raw_string_ostream OS(Buffer);
-    for (const char *Arg : Args) {
-      llvm::sys::printArg(OS, Arg, /*Quote=*/true);
-      OS << ' ';
-    }
-    return Buffer;
-  };
-
-  // Setup a dummy DiagnosticsEngine.
-  DiagnosticOptions DummyDiagOpts;
-  DiagnosticsEngine DummyDiags(DiagnosticIDs::create(), DummyDiagOpts);
-  DummyDiags.setClient(new TextDiagnosticBuffer());
-
-  // Run the first parse on the original arguments with the dummy invocation and
-  // diagnostics.
-  if (!Parse(DummyInvocation, CommandLineArgs, DummyDiags, Argv0) ||
-      DummyDiags.getNumWarnings() != 0) {
-    // If the first parse did not succeed, it must be user mistake (invalid
-    // command line arguments). We won't be able to generate arguments that
-    // would reproduce the same result. Let's fail again with the real
-    // invocation and diagnostics, so all side-effects of parsing are visible.
-    unsigned NumWarningsBefore = Diags.getNumWarnings();
-    auto Success = Parse(RealInvocation, CommandLineArgs, Diags, Argv0);
-    if (!Success || Diags.getNumWarnings() != NumWarningsBefore)
-      return Success;
-
-    // Parse with original options and diagnostics succeeded even though it
-    // shouldn't have. Something is off.
-    Diags.Report(diag::err_cc1_round_trip_fail_then_ok);
-    Diags.Report(diag::note_cc1_round_trip_original)
-        << SerializeArgs(CommandLineArgs);
-    return false;
-  }
-
-  // Setup string allocator.
-  llvm::BumpPtrAllocator Alloc;
-  llvm::StringSaver StringPool(Alloc);
-  auto SA = [&StringPool](const Twine &Arg) {
-    return StringPool.save(Arg).data();
-  };
-
-  // Generate arguments from the dummy invocation. If Generate is the
-  // inverse of Parse, the newly generated arguments must have the same
-  // semantics as the original.
-  SmallVector<const char *> GeneratedArgs;
-  Generate(DummyInvocation, GeneratedArgs, SA);
-
-  // Run the second parse, now on the generated arguments, and with the real
-  // invocation and diagnostics. The result is what we will end up using for the
-  // rest of compilation, so if Generate is not inverse of Parse, something down
-  // the line will break.
-  bool Success2 = Parse(RealInvocation, GeneratedArgs, Diags, Argv0);
-
-  // The first parse on original arguments succeeded, but second parse of
-  // generated arguments failed. Something must be wrong with the generator.
-  if (!Success2) {
-    Diags.Report(diag::err_cc1_round_trip_ok_then_fail);
-    Diags.Report(diag::note_cc1_round_trip_generated)
-        << 1 << SerializeArgs(GeneratedArgs);
-    return false;
-  }
-
-  SmallVector<const char *> ComparisonArgs;
-  if (CheckAgainstOriginalInvocation)
-    // Compare against original arguments.
-    ComparisonArgs.assign(CommandLineArgs.begin(), CommandLineArgs.end());
-  else
-    // Generate arguments again, this time from the options we will end up using
-    // for the rest of the compilation.
-    Generate(RealInvocation, ComparisonArgs, SA);
-
-  // Compares two lists of arguments.
-  auto Equal = [](const ArrayRef<const char *> A,
-                  const ArrayRef<const char *> B) {
-    return llvm::equal(A, B, [](const char *AElem, const char *BElem) {
-      return StringRef(AElem) == StringRef(BElem);
-    });
-  };
-
-  // If we generated different arguments from what we assume are two
-  // semantically equivalent CompilerInvocations, the Generate function may
-  // be non-deterministic.
-  if (!Equal(GeneratedArgs, ComparisonArgs)) {
-    Diags.Report(diag::err_cc1_round_trip_mismatch);
-    Diags.Report(diag::note_cc1_round_trip_generated)
-        << 1 << SerializeArgs(GeneratedArgs);
-    Diags.Report(diag::note_cc1_round_trip_generated)
-        << 2 << SerializeArgs(ComparisonArgs);
-    return false;
-  }
-
-  Diags.Report(diag::remark_cc1_round_trip_generated)
-      << 1 << SerializeArgs(GeneratedArgs);
-  Diags.Report(diag::remark_cc1_round_trip_generated)
-      << 2 << SerializeArgs(ComparisonArgs);
-
-  return Success2;
-}
-
-bool CompilerInvocation::checkCC1RoundTrip(ArrayRef<const char *> Args,
-                                           DiagnosticsEngine &Diags,
-                                           const char *Argv0) {
-  CompilerInvocation DummyInvocation1, DummyInvocation2;
-  return RoundTrip(
-      [](CompilerInvocation &Invocation, ArrayRef<const char *> CommandLineArgs,
-         DiagnosticsEngine &Diags, const char *Argv0) {
-        return CreateFromArgsImpl(Invocation, CommandLineArgs, Diags, Argv0);
-      },
-      [](CompilerInvocation &Invocation, SmallVectorImpl<const char *> &Args,
-         StringAllocator SA) {
-        Args.push_back("-cc1");
-        Invocation.generateCC1CommandLine(Args, SA);
-      },
-      DummyInvocation1, DummyInvocation2, Args, Diags, Argv0,
-      /*CheckAgainstOriginalInvocation=*/true, /*ForceRoundTrip=*/true);
-}
-
 static void addDiagnosticArgs(ArgList &Args, OptSpecifier Group,
                               OptSpecifier GroupWithValue,
                               std::vector<std::string> &Diagnostics) {
@@ -828,20 +492,6 @@ static void getAllNoBuiltinFuncValues(ArgList &Args,
   std::vector<std::string> Values = Args.getAllArgValues(OPT_fno_builtin_);
   auto BuiltinEnd = llvm::partition(Values, Builtin::Context::isBuiltinFunc);
   Funcs.insert(Funcs.end(), Values.begin(), BuiltinEnd);
-}
-
-/// Generate a remark argument. This is an inverse of `ParseOptimizationRemark`.
-static void
-GenerateOptimizationRemark(ArgumentConsumer Consumer, OptSpecifier OptEQ,
-                           StringRef Name,
-                           const CodeGenOptions::OptRemark &Remark) {
-  if (Remark.hasValidPattern()) {
-    GenerateArg(Consumer, OptEQ, Remark.Pattern);
-  } else if (Remark.Kind == CodeGenOptions::RK_Enabled) {
-    GenerateArg(Consumer, OPT_R_Joined, Name);
-  } else if (Remark.Kind == CodeGenOptions::RK_Disabled) {
-    GenerateArg(Consumer, OPT_R_Joined, StringRef("no-") + Name);
-  }
 }
 
 /// Parse a remark command line argument. It may be missing, disabled/enabled by
@@ -909,12 +559,6 @@ static void parseSanitizerKinds(StringRef FlagName,
     else
       S.set(K, true);
   }
-}
-
-static SmallVector<StringRef, 4> serializeSanitizerKinds(SanitizerSet S) {
-  SmallVector<StringRef, 4> Values;
-  serializeSanitizerSet(S, Values);
-  return Values;
 }
 
 static SanitizerMaskCutoffs
@@ -1015,235 +659,6 @@ static void parsePointerAuthOptions(PointerAuthOptions &Opts,
     return;
 
   CompilerInvocation::setDefaultPointerAuthOptions(Opts, LangOpts, Triple);
-}
-
-void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
-                                                 ArgumentConsumer Consumer,
-                                                 const llvm::Triple &T,
-                                                 const std::string &OutputFile,
-                                                 const LangOptions *LangOpts) {
-  const CodeGenOptions &CodeGenOpts = Opts;
-
-  if (Opts.OptimizationLevel == 0)
-    GenerateArg(Consumer, OPT_O0);
-  else
-    GenerateArg(Consumer, OPT_O, Twine(Opts.OptimizationLevel));
-
-#define CODEGEN_OPTION_WITH_MARSHALLING(...)                                   \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef CODEGEN_OPTION_WITH_MARSHALLING
-
-  if (Opts.OptimizationLevel > 0) {
-    if (Opts.Inlining == CodeGenOptions::NormalInlining)
-      GenerateArg(Consumer, OPT_finline_functions);
-    else if (Opts.Inlining == CodeGenOptions::OnlyHintInlining)
-      GenerateArg(Consumer, OPT_finline_hint_functions);
-    else if (Opts.Inlining == CodeGenOptions::OnlyAlwaysInlining)
-      GenerateArg(Consumer, OPT_fno_inline);
-  }
-
-  if (Opts.DirectAccessExternalData && LangOpts->PICLevel != 0)
-    GenerateArg(Consumer, OPT_fdirect_access_external_data);
-  else if (!Opts.DirectAccessExternalData && LangOpts->PICLevel == 0)
-    GenerateArg(Consumer, OPT_fno_direct_access_external_data);
-
-  std::optional<StringRef> DebugInfoVal;
-  switch (Opts.DebugInfo) {
-  case llvm::codegenoptions::DebugLineTablesOnly:
-    DebugInfoVal = "line-tables-only";
-    break;
-  case llvm::codegenoptions::DebugDirectivesOnly:
-    DebugInfoVal = "line-directives-only";
-    break;
-  case llvm::codegenoptions::DebugInfoConstructor:
-    DebugInfoVal = "constructor";
-    break;
-  case llvm::codegenoptions::LimitedDebugInfo:
-    DebugInfoVal = "limited";
-    break;
-  case llvm::codegenoptions::FullDebugInfo:
-    DebugInfoVal = "standalone";
-    break;
-  case llvm::codegenoptions::UnusedTypeInfo:
-    DebugInfoVal = "unused-types";
-    break;
-  case llvm::codegenoptions::NoDebugInfo: // default value
-    DebugInfoVal = std::nullopt;
-    break;
-  case llvm::codegenoptions::LocTrackingOnly: // implied value
-    DebugInfoVal = std::nullopt;
-    break;
-  }
-  if (DebugInfoVal)
-    GenerateArg(Consumer, OPT_debug_info_kind_EQ, *DebugInfoVal);
-
-  for (const auto &Prefix : Opts.DebugPrefixMap)
-    GenerateArg(Consumer, OPT_fdebug_prefix_map_EQ,
-                Prefix.first + "=" + Prefix.second);
-
-  if (Opts.NewStructPathTBAA)
-    GenerateArg(Consumer, OPT_new_struct_path_tbaa);
-
-  if (Opts.OptimizeSize == 1)
-    GenerateArg(Consumer, OPT_O, "s");
-  else if (Opts.OptimizeSize == 2)
-    GenerateArg(Consumer, OPT_O, "z");
-
-  // SimplifyLibCalls is set only in the absence of -fno-builtin and
-  // -ffreestanding. We'll consider that when generating them.
-
-  // NoBuiltinFuncs are generated by LangOptions.
-
-  if (Opts.UnrollLoops && Opts.OptimizationLevel <= 1)
-    GenerateArg(Consumer, OPT_funroll_loops);
-  else if (!Opts.UnrollLoops && Opts.OptimizationLevel > 1)
-    GenerateArg(Consumer, OPT_fno_unroll_loops);
-
-  if (Opts.InterchangeLoops)
-    GenerateArg(Consumer, OPT_floop_interchange);
-  else
-    GenerateArg(Consumer, OPT_fno_loop_interchange);
-
-  if (Opts.FuseLoops)
-    GenerateArg(Consumer, OPT_fexperimental_loop_fusion);
-
-  if (!Opts.BinutilsVersion.empty())
-    GenerateArg(Consumer, OPT_fbinutils_version_EQ, Opts.BinutilsVersion);
-
-  if (Opts.DebugNameTable ==
-      static_cast<unsigned>(llvm::DICompileUnit::DebugNameTableKind::GNU))
-    GenerateArg(Consumer, OPT_ggnu_pubnames);
-  else if (Opts.DebugNameTable ==
-           static_cast<unsigned>(
-               llvm::DICompileUnit::DebugNameTableKind::Default))
-    GenerateArg(Consumer, OPT_gpubnames);
-
-  if (Opts.DebugTemplateAlias)
-    GenerateArg(Consumer, OPT_gtemplate_alias);
-
-  auto TNK = Opts.getDebugSimpleTemplateNames();
-  if (TNK != llvm::codegenoptions::DebugTemplateNamesKind::Full) {
-    if (TNK == llvm::codegenoptions::DebugTemplateNamesKind::Simple)
-      GenerateArg(Consumer, OPT_gsimple_template_names_EQ, "simple");
-    else if (TNK == llvm::codegenoptions::DebugTemplateNamesKind::Mangled)
-      GenerateArg(Consumer, OPT_gsimple_template_names_EQ, "mangled");
-  }
-  // ProfileInstrumentUsePath is marshalled automatically, no need to generate
-  // it or PGOUseInstrumentor.
-
-  if (Opts.PrepareForLTO)
-    GenerateArg(Consumer, OPT_flto_EQ, "full");
-
-  if (Opts.SaveTempsFilePrefix == OutputFile)
-    GenerateArg(Consumer, OPT_save_temps_EQ, "obj");
-
-  // TODO: Check if we need to generate arguments stored in CmdArgs. (Namely
-  //  '-fembed_bitcode', which does not map to any CompilerInvocation field and
-  //  won't be generated.)
-
-  if (Opts.CFProtectionReturn && Opts.CFProtectionBranch)
-    GenerateArg(Consumer, OPT_fcf_protection_EQ, "full");
-  else if (Opts.CFProtectionReturn)
-    GenerateArg(Consumer, OPT_fcf_protection_EQ, "return");
-  else if (Opts.CFProtectionBranch)
-    GenerateArg(Consumer, OPT_fcf_protection_EQ, "branch");
-
-  if (Opts.CFProtectionBranch) {
-    switch (Opts.getCFBranchLabelScheme()) {
-    case CFBranchLabelSchemeKind::Default:
-      break;
-#define CF_BRANCH_LABEL_SCHEME(Kind, FlagVal)                                  \
-  case CFBranchLabelSchemeKind::Kind:                                          \
-    GenerateArg(Consumer, OPT_mcf_branch_label_scheme_EQ, #FlagVal);           \
-    break;
-#include "clang/Basic/CFProtectionOptions.def"
-    }
-  }
-
-  if (Opts.FunctionReturnThunks)
-    GenerateArg(Consumer, OPT_mfunction_return_EQ, "thunk-extern");
-
-  for (const auto &F : Opts.LinkBitcodeFiles) {
-    bool Builtint = F.LinkFlags == llvm::Linker::Flags::LinkOnlyNeeded &&
-                    F.PropagateAttrs && F.Internalize;
-    GenerateArg(Consumer,
-                Builtint ? OPT_mlink_builtin_bitcode : OPT_mlink_bitcode_file,
-                F.Filename);
-  }
-
-  if (Opts.EmulatedTLS)
-    GenerateArg(Consumer, OPT_femulated_tls);
-
-  if (Opts.FPDenormalMode != llvm::DenormalMode::getIEEE())
-    GenerateArg(Consumer, OPT_fdenormal_fp_math_EQ, Opts.FPDenormalMode.str());
-
-  if ((Opts.FPDenormalMode != Opts.FP32DenormalMode) ||
-      (Opts.FP32DenormalMode != llvm::DenormalMode::getIEEE()))
-    GenerateArg(Consumer, OPT_fdenormal_fp_math_f32_EQ,
-                Opts.FP32DenormalMode.str());
-
-  if (Opts.StructReturnConvention == CodeGenOptions::SRCK_OnStack) {
-    GenerateArg(Consumer, OPT_fpcc_struct_return);
-  } else if (Opts.StructReturnConvention == CodeGenOptions::SRCK_InRegs) {
-    GenerateArg(Consumer, OPT_freg_struct_return);
-  }
-
-  if (Opts.XCOFFReadOnlyPointers)
-    GenerateArg(Consumer, OPT_mxcoff_roptr);
-
-  GenerateOptimizationRemark(Consumer, OPT_Rpass_EQ, "pass",
-                             Opts.OptimizationRemark);
-
-  GenerateOptimizationRemark(Consumer, OPT_Rpass_missed_EQ, "pass-missed",
-                             Opts.OptimizationRemarkMissed);
-
-  GenerateOptimizationRemark(Consumer, OPT_Rpass_analysis_EQ, "pass-analysis",
-                             Opts.OptimizationRemarkAnalysis);
-
-  GenerateArg(Consumer, OPT_fdiagnostics_misexpect_tolerance_EQ,
-              Twine(*Opts.DiagnosticsMisExpectTolerance));
-
-  for (StringRef Sanitizer : serializeSanitizerKinds(Opts.SanitizeRecover))
-    GenerateArg(Consumer, OPT_fsanitize_recover_EQ, Sanitizer);
-
-  for (StringRef Sanitizer : serializeSanitizerKinds(Opts.SanitizeTrap))
-    GenerateArg(Consumer, OPT_fsanitize_trap_EQ, Sanitizer);
-
-  for (StringRef Sanitizer :
-       serializeSanitizerKinds(Opts.SanitizeMergeHandlers))
-    GenerateArg(Consumer, OPT_fsanitize_merge_handlers_EQ, Sanitizer);
-
-  SmallVector<std::string, 4> Values;
-  serializeSanitizerMaskCutoffs(Opts.SanitizeSkipHotCutoffs, Values);
-  for (std::string Sanitizer : Values)
-    GenerateArg(Consumer, OPT_fsanitize_skip_hot_cutoff_EQ, Sanitizer);
-
-  if (Opts.AllowRuntimeCheckSkipHotCutoff) {
-    GenerateArg(Consumer, OPT_fallow_runtime_check_skip_hot_cutoff_EQ,
-                std::to_string(*Opts.AllowRuntimeCheckSkipHotCutoff));
-  }
-
-  for (StringRef Sanitizer :
-       serializeSanitizerKinds(Opts.SanitizeAnnotateDebugInfo))
-    GenerateArg(Consumer, OPT_fsanitize_annotate_debug_info_EQ, Sanitizer);
-
-  if (!Opts.EmitVersionIdentMetadata)
-    GenerateArg(Consumer, OPT_Qn);
-
-  switch (Opts.FiniteLoops) {
-  case CodeGenOptions::FiniteLoopsKind::Language:
-    break;
-  case CodeGenOptions::FiniteLoopsKind::Always:
-    GenerateArg(Consumer, OPT_ffinite_loops);
-    break;
-  case CodeGenOptions::FiniteLoopsKind::Never:
-    GenerateArg(Consumer, OPT_fno_finite_loops);
-    break;
-  }
-
-  if (Opts.StaticClosure)
-    GenerateArg(Consumer, OPT_static_libclosure);
 }
 
 bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
@@ -1614,34 +1029,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-static void GenerateDependencyOutputArgs(const DependencyOutputOptions &Opts,
-                                         ArgumentConsumer Consumer) {
-  const DependencyOutputOptions &DependencyOutputOpts = Opts;
-#define DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING(...)                         \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef DEPENDENCY_OUTPUT_OPTION_WITH_MARSHALLING
-
-  for (const auto &Dep : Opts.ExtraDeps) {
-    switch (Dep.second) {
-    case EDK_SanitizeIgnorelist:
-      // Sanitizer ignorelist arguments are generated from LanguageOptions.
-      continue;
-    case EDK_ModuleFile:
-      // Module file arguments are generated from FrontendOptions and
-      // HeaderSearchOptions.
-      continue;
-    case EDK_ProfileList:
-      // Profile list arguments are generated from LanguageOptions via the
-      // marshalling infrastructure.
-      continue;
-    case EDK_DepFileEntry:
-      GenerateArg(Consumer, OPT_fdepfile_entry, Dep.first);
-      break;
-    }
-  }
-}
-
 static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
                                       ArgList &Args, DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
@@ -1737,16 +1124,6 @@ static ShowColorsKind parseShowColorsMode(const ArgList &Args,
   return Mode;
 }
 
-static void GenerateFileSystemArgs(const FileSystemOptions &Opts,
-                                   ArgumentConsumer Consumer) {
-  const FileSystemOptions &FileSystemOpts = Opts;
-
-#define FILE_SYSTEM_OPTION_WITH_MARSHALLING(...)                               \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef FILE_SYSTEM_OPTION_WITH_MARSHALLING
-}
-
 static bool ParseFileSystemArgs(FileSystemOptions &Opts, const ArgList &Args,
                                 DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
@@ -1759,58 +1136,6 @@ static bool ParseFileSystemArgs(FileSystemOptions &Opts, const ArgList &Args,
 #undef FILE_SYSTEM_OPTION_WITH_MARSHALLING
 
   return Diags.getNumErrors() == NumErrorsBefore;
-}
-
-void CompilerInvocationBase::GenerateDiagnosticArgs(
-    const DiagnosticOptions &Opts, ArgumentConsumer Consumer,
-    bool DefaultDiagColor) {
-  const DiagnosticOptions *DiagnosticOpts = &Opts;
-#define DIAG_OPTION_WITH_MARSHALLING(...)                                      \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef DIAG_OPTION_WITH_MARSHALLING
-
-  if (!Opts.DiagnosticSerializationFile.empty())
-    GenerateArg(Consumer, OPT_diagnostic_serialized_file,
-                Opts.DiagnosticSerializationFile);
-
-  switch (Opts.getShowColors()) {
-  case ShowColorsKind::On:
-    GenerateArg(Consumer, OPT_fcolor_diagnostics);
-    break;
-  case ShowColorsKind::Off:
-    GenerateArg(Consumer, OPT_fno_color_diagnostics);
-    break;
-  case ShowColorsKind::Auto:
-    break;
-  }
-
-  for (const auto &Warning : Opts.Warnings) {
-    // This option is automatically generated from UndefPrefixes.
-    if (Warning == "undef-prefix")
-      continue;
-    // This option is automatically generated from CheckConstexprFunctionBodies.
-    if (Warning == "invalid-constexpr" || Warning == "no-invalid-constexpr")
-      continue;
-    Consumer(StringRef("-W") + Warning);
-  }
-
-  for (const auto &Remark : Opts.Remarks) {
-    // These arguments are generated from OptimizationRemark fields of
-    // CodeGenOptions.
-    StringRef IgnoredRemarks[] = {"pass",          "no-pass",
-                                  "pass-analysis", "no-pass-analysis",
-                                  "pass-missed",   "no-pass-missed"};
-    if (llvm::is_contained(IgnoredRemarks, Remark))
-      continue;
-
-    Consumer(StringRef("-R") + Remark);
-  }
-
-  if (!Opts.DiagnosticSuppressionMappingsFile.empty()) {
-    GenerateArg(Consumer, OPT_warning_suppression_mappings_EQ,
-                Opts.DiagnosticSuppressionMappingsFile);
-  }
 }
 
 std::unique_ptr<DiagnosticOptions>
@@ -1980,116 +1305,6 @@ getFrontendAction(OptSpecifier &Opt) {
       return ActionOpt.first;
 
   return std::nullopt;
-}
-
-/// Maps frontend action to command line option.
-static std::optional<OptSpecifier>
-getProgramActionOpt(frontend::ActionKind ProgramAction) {
-  for (const auto &ActionOpt : getFrontendActionTable())
-    if (ActionOpt.first == ProgramAction)
-      return OptSpecifier(ActionOpt.second);
-
-  return std::nullopt;
-}
-
-static void GenerateFrontendArgs(const FrontendOptions &Opts,
-                                 ArgumentConsumer Consumer, bool IsHeader) {
-  const FrontendOptions &FrontendOpts = Opts;
-#define FRONTEND_OPTION_WITH_MARSHALLING(...)                                  \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef FRONTEND_OPTION_WITH_MARSHALLING
-
-  std::optional<OptSpecifier> ProgramActionOpt =
-      getProgramActionOpt(Opts.ProgramAction);
-  assert(ProgramActionOpt && "Frontend action without option.");
-
-  // Generating a simple flag covers most frontend actions.
-  std::function<void()> GenerateProgramAction = [&]() {
-    GenerateArg(Consumer, *ProgramActionOpt);
-  };
-  // FIXME: Simplify the complex 'AST dump' command line.
-  if (Opts.ProgramAction == frontend::ASTDump) {
-    GenerateProgramAction = [&]() {
-      // ASTDumpLookups, ASTDumpDeclTypes and ASTDumpFilter are generated via
-      // marshalling infrastructure.
-
-      if (Opts.ASTDumpFormat != ADOF_Default) {
-        StringRef Format;
-        switch (Opts.ASTDumpFormat) {
-        case ADOF_Default:
-          llvm_unreachable("Default AST dump format.");
-        case ADOF_JSON:
-          Format = "json";
-          break;
-        }
-
-        if (Opts.ASTDumpAll)
-          GenerateArg(Consumer, OPT_ast_dump_all_EQ, Format);
-        if (Opts.ASTDumpDecls)
-          GenerateArg(Consumer, OPT_ast_dump_EQ, Format);
-      } else {
-        if (Opts.ASTDumpAll)
-          GenerateArg(Consumer, OPT_ast_dump_all);
-        if (Opts.ASTDumpDecls)
-          GenerateArg(Consumer, OPT_ast_dump);
-      }
-    };
-  }
-
-  // ASTDumpDecls and ASTDumpAll already handled with ProgramAction.
-
-  for (const auto &ModuleFile : Opts.ModuleFiles)
-    GenerateArg(Consumer, OPT_fmodule_file, ModuleFile);
-
-  {
-    StringRef Preprocessed = Opts.DashX.isPreprocessed() ? "-cpp-output" : "";
-    StringRef ModuleMap =
-        Opts.DashX.getFormat() == InputKind::ModuleMap ? "-module-map" : "";
-    StringRef HeaderUnit = "";
-    switch (Opts.DashX.getHeaderUnitKind()) {
-    case InputKind::HeaderUnit_None:
-      break;
-    case InputKind::HeaderUnit_User:
-      HeaderUnit = "-user";
-      break;
-    case InputKind::HeaderUnit_System:
-      HeaderUnit = "-system";
-      break;
-    case InputKind::HeaderUnit_Abs:
-      HeaderUnit = "-header-unit";
-      break;
-    }
-    StringRef Header = IsHeader ? "-header" : "";
-
-    StringRef Lang;
-    switch (Opts.DashX.getLanguage()) {
-    case Language::C:
-      Lang = "c";
-      break;
-    case Language::CXX:
-      Lang = "c++";
-      break;
-    case Language::Asm:
-      Lang = "assembler-with-cpp";
-      break;
-    case Language::Unknown:
-      assert(Opts.DashX.getFormat() == InputKind::Precompiled &&
-             "Generating -x argument for unknown language (not precompiled).");
-      Lang = "ast";
-      break;
-    case Language::LLVM_IR:
-      Lang = "ir";
-      break;
-    }
-
-    GenerateArg(Consumer, OPT_x,
-                Lang + HeaderUnit + Header + ModuleMap + Preprocessed);
-  }
-
-  // OPT_INPUT has a unique class, generate it directly.
-  for (const auto &Input : Opts.Inputs)
-    Consumer(Input.getFile());
 }
 
 static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
@@ -2268,117 +1483,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-static void GenerateHeaderSearchArgs(const HeaderSearchOptions &Opts,
-                                     ArgumentConsumer Consumer) {
-  const HeaderSearchOptions *HeaderSearchOpts = &Opts;
-#define HEADER_SEARCH_OPTION_WITH_MARSHALLING(...)                             \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef HEADER_SEARCH_OPTION_WITH_MARSHALLING
-
-  if (Opts.UseLibcxx)
-    GenerateArg(Consumer, OPT_stdlib_EQ, "libc++");
-
-  for (const auto &File : Opts.PrebuiltModuleFiles)
-    GenerateArg(Consumer, OPT_fmodule_file, File.first + "=" + File.second);
-
-  for (const auto &Path : Opts.PrebuiltModulePaths)
-    GenerateArg(Consumer, OPT_fprebuilt_module_path, Path);
-
-  for (const auto &Macro : Opts.ModulesIgnoreMacros)
-    GenerateArg(Consumer, OPT_fmodules_ignore_macro, Macro.val());
-
-  for (const auto &Path : Opts.ModulesIgnoreSearchPaths)
-    GenerateArg(Consumer, OPT_fmodules_ignore_search_path, Path.val());
-
-  auto Matches = [](const HeaderSearchOptions::Entry &Entry,
-                    llvm::ArrayRef<frontend::IncludeDirGroup> Groups,
-                    std::optional<bool> IsFramework,
-                    std::optional<bool> IgnoreSysRoot) {
-    return llvm::is_contained(Groups, Entry.Group) &&
-           (!IsFramework || (Entry.IsFramework == *IsFramework)) &&
-           (!IgnoreSysRoot || (Entry.IgnoreSysRoot == *IgnoreSysRoot));
-  };
-
-  auto It = Opts.UserEntries.begin();
-  auto End = Opts.UserEntries.end();
-
-  // Add -I... and -F... options in order.
-  for (; It < End && Matches(*It, {frontend::Angled}, std::nullopt, true);
-       ++It) {
-    OptSpecifier Opt = [It, Matches]() {
-      if (Matches(*It, frontend::Angled, true, true))
-        return OPT_F;
-      if (Matches(*It, frontend::Angled, false, true))
-        return OPT_I;
-      llvm_unreachable("Unexpected HeaderSearchOptions::Entry.");
-    }();
-
-    GenerateArg(Consumer, Opt, It->Path);
-  }
-
-  // Note: some paths that came from "[-iprefix=xx] -iwithprefixbefore=yy" may
-  // have already been generated as "-I[xx]yy". If that's the case, their
-  // position on command line was such that this has no semantic impact on
-  // include paths.
-  for (; It < End &&
-         Matches(*It, {frontend::After, frontend::Angled}, false, true);
-       ++It) {
-    OptSpecifier Opt =
-        It->Group == frontend::After ? OPT_iwithprefix : OPT_iwithprefixbefore;
-    GenerateArg(Consumer, Opt, It->Path);
-  }
-
-  // Note: Some paths that came from "-idirafter=xxyy" may have already been
-  // generated as "-iwithprefix=xxyy". If that's the case, their position on
-  // command line was such that this has no semantic impact on include paths.
-  for (; It < End && Matches(*It, {frontend::After}, false, true); ++It)
-    GenerateArg(Consumer, OPT_idirafter, It->Path);
-  for (; It < End && Matches(*It, {frontend::Quoted}, false, true); ++It)
-    GenerateArg(Consumer, OPT_iquote, It->Path);
-  for (; It < End && Matches(*It, {frontend::System}, false, std::nullopt);
-       ++It)
-    GenerateArg(Consumer, It->IgnoreSysRoot ? OPT_isystem : OPT_iwithsysroot,
-                It->Path);
-  for (; It < End && Matches(*It, {frontend::System}, true, true); ++It)
-    GenerateArg(Consumer, OPT_iframework, It->Path);
-  for (; It < End && Matches(*It, {frontend::System}, true, false); ++It)
-    GenerateArg(Consumer, OPT_iframeworkwithsysroot, It->Path);
-
-  // Add the paths for the various language specific isystem flags.
-  for (; It < End && Matches(*It, {frontend::CSystem}, false, true); ++It)
-    GenerateArg(Consumer, OPT_c_isystem, It->Path);
-  for (; It < End && Matches(*It, {frontend::CXXSystem}, false, true); ++It)
-    GenerateArg(Consumer, OPT_cxx_isystem, It->Path);
-
-  // Add the internal paths from a driver that detects standard include paths.
-  // Note: Some paths that came from "-internal-isystem" arguments may have
-  // already been generated as "-isystem". If that's the case, their position on
-  // command line was such that this has no semantic impact on include paths.
-  for (; It < End &&
-         Matches(*It, {frontend::System, frontend::ExternCSystem}, false, true);
-       ++It) {
-    OptSpecifier Opt = It->Group == frontend::System
-                           ? OPT_internal_isystem
-                           : OPT_internal_externc_isystem;
-    GenerateArg(Consumer, Opt, It->Path);
-  }
-  for (; It < End && Matches(*It, {frontend::System}, true, true); ++It)
-    GenerateArg(Consumer, OPT_internal_iframework, It->Path);
-
-  assert(It == End && "Unhandled HeaderSearchOption::Entry.");
-
-  // Add the path prefixes which are implicitly treated as being system headers.
-  for (const auto &P : Opts.SystemHeaderPrefixes) {
-    OptSpecifier Opt = P.IsSystemHeader ? OPT_system_header_prefix
-                                        : OPT_no_system_header_prefix;
-    GenerateArg(Consumer, Opt, P.Prefix);
-  }
-
-  for (const std::string &F : Opts.VFSOverlayFiles)
-    GenerateArg(Consumer, OPT_ivfsoverlay, F);
-}
-
 static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
                                   DiagnosticsEngine &Diags) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
@@ -2499,40 +1603,6 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-static void GeneratePointerAuthArgs(const LangOptions &Opts,
-                                    ArgumentConsumer Consumer) {
-  if (Opts.PointerAuthIntrinsics)
-    GenerateArg(Consumer, OPT_fptrauth_intrinsics);
-  if (Opts.PointerAuthCalls)
-    GenerateArg(Consumer, OPT_fptrauth_calls);
-  if (Opts.PointerAuthReturns)
-    GenerateArg(Consumer, OPT_fptrauth_returns);
-  if (Opts.PointerAuthIndirectGotos)
-    GenerateArg(Consumer, OPT_fptrauth_indirect_gotos);
-  if (Opts.PointerAuthAuthTraps)
-    GenerateArg(Consumer, OPT_fptrauth_auth_traps);
-  if (Opts.PointerAuthVTPtrAddressDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_vtable_pointer_address_discrimination);
-  if (Opts.PointerAuthVTPtrTypeDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_vtable_pointer_type_discrimination);
-  if (Opts.PointerAuthVTTVTPtrDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_vtt_vtable_pointer_discrimination);
-  if (Opts.PointerAuthTypeInfoVTPtrDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_type_info_vtable_pointer_discrimination);
-  if (Opts.PointerAuthFunctionTypeDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_function_pointer_type_discrimination);
-  if (Opts.PointerAuthInitFini)
-    GenerateArg(Consumer, OPT_fptrauth_init_fini);
-  if (Opts.PointerAuthInitFiniAddressDiscrimination)
-    GenerateArg(Consumer, OPT_fptrauth_init_fini_address_discrimination);
-  if (Opts.PointerAuthELFGOT)
-    GenerateArg(Consumer, OPT_fptrauth_elf_got);
-  if (Opts.AArch64JumpTableHardening)
-    GenerateArg(Consumer, OPT_faarch64_jump_table_hardening);
-  if (Opts.PointerAuthBlockDescriptorPointers)
-    GenerateArg(Consumer, OPT_fptrauth_block_descriptor_pointers);
-}
-
 static void ParsePointerAuthArgs(LangOptions &Opts, ArgList &Args,
                                  DiagnosticsEngine &Diags) {
   Opts.PointerAuthIntrinsics = Args.hasArg(OPT_fptrauth_intrinsics);
@@ -2600,191 +1670,6 @@ static StringRef GetInputKindName(InputKind IK) {
     break;
   }
   llvm_unreachable("unknown input language");
-}
-
-void CompilerInvocationBase::GenerateLangArgs(const LangOptions &Opts,
-                                              ArgumentConsumer Consumer,
-                                              const llvm::Triple &T,
-                                              InputKind IK) {
-  if (IK.getFormat() == InputKind::Precompiled ||
-      IK.getLanguage() == Language::LLVM_IR) {
-    if (Opts.PICLevel != 0)
-      GenerateArg(Consumer, OPT_pic_level, Twine(Opts.PICLevel));
-    if (Opts.PIE)
-      GenerateArg(Consumer, OPT_pic_is_pie);
-    for (StringRef Sanitizer : serializeSanitizerKinds(Opts.Sanitize))
-      GenerateArg(Consumer, OPT_fsanitize_EQ, Sanitizer);
-    for (StringRef Sanitizer :
-         serializeSanitizerKinds(Opts.UBSanFeatureIgnoredSanitize))
-      GenerateArg(Consumer, OPT_fsanitize_ignore_for_ubsan_feature_EQ,
-                  Sanitizer);
-
-    return;
-  }
-
-  auto LangStandard = LangStandard::getLangStandardForKind(Opts.LangStd);
-  GenerateArg(Consumer, OPT_std_EQ, LangStandard.getName());
-
-  const LangOptions *LangOpts = &Opts;
-
-#define LANG_OPTION_WITH_MARSHALLING(...)                                      \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef LANG_OPTION_WITH_MARSHALLING
-
-  // The '-fcf-protection=' option is generated by CodeGenOpts generator.
-
-  if (Opts.GNUCVersion != 0) {
-    unsigned Major = Opts.GNUCVersion / 100 / 100;
-    unsigned Minor = (Opts.GNUCVersion / 100) % 100;
-    unsigned Patch = Opts.GNUCVersion % 100;
-    GenerateArg(Consumer, OPT_fgnuc_version_EQ,
-                Twine(Major) + "." + Twine(Minor) + "." + Twine(Patch));
-  }
-
-  if (Opts.IgnoreXCOFFVisibility)
-    GenerateArg(Consumer, OPT_mignore_xcoff_visibility);
-
-  if (Opts.SignedOverflowBehavior == LangOptions::SOB_Trapping) {
-    GenerateArg(Consumer, OPT_ftrapv);
-    GenerateArg(Consumer, OPT_ftrapv_handler, Opts.OverflowHandler);
-  } else if (Opts.SignedOverflowBehavior == LangOptions::SOB_Defined) {
-    if (!Opts.MSVCCompat)
-      GenerateArg(Consumer, OPT_fwrapv);
-  } else if (Opts.MSVCCompat) {
-    GenerateArg(Consumer, OPT_fno_wrapv);
-  }
-  if (Opts.PointerOverflowDefined)
-    GenerateArg(Consumer, OPT_fwrapv_pointer);
-
-  if (Opts.MSCompatibilityVersion != 0) {
-    unsigned Major = Opts.MSCompatibilityVersion / 10000000;
-    unsigned Minor = (Opts.MSCompatibilityVersion / 100000) % 100;
-    unsigned Subminor = Opts.MSCompatibilityVersion % 100000;
-    GenerateArg(Consumer, OPT_fms_compatibility_version,
-                Twine(Major) + "." + Twine(Minor) + "." + Twine(Subminor));
-  }
-
-  if (!Opts.GNUMode && !Opts.MSVCCompat && !Opts.CPlusPlus17 && !Opts.C23) {
-    if (!Opts.Trigraphs)
-      GenerateArg(Consumer, OPT_fno_trigraphs);
-  } else {
-    if (Opts.Trigraphs)
-      GenerateArg(Consumer, OPT_ftrigraphs);
-  }
-
-  if (Opts.ZOSExt)
-    GenerateArg(Consumer, OPT_fzos_extensions);
-
-  if (Opts.Blocks)
-    GenerateArg(Consumer, OPT_fblocks);
-
-  if (Opts.ConvergentFunctions)
-    GenerateArg(Consumer, OPT_fconvergent_functions);
-  else
-    GenerateArg(Consumer, OPT_fno_convergent_functions);
-
-  if (Opts.NoBuiltin && !Opts.Freestanding)
-    GenerateArg(Consumer, OPT_fno_builtin);
-
-  if (!Opts.NoBuiltin)
-    for (const auto &Func : Opts.NoBuiltinFuncs)
-      GenerateArg(Consumer, OPT_fno_builtin_, Func);
-
-  if (Opts.LongDoubleSize == 128)
-    GenerateArg(Consumer, OPT_mlong_double_128);
-  else if (Opts.LongDoubleSize == 64)
-    GenerateArg(Consumer, OPT_mlong_double_64);
-  else if (Opts.LongDoubleSize == 80)
-    GenerateArg(Consumer, OPT_mlong_double_80);
-
-  // Not generating '-mrtd', it's just an alias for '-fdefault-calling-conv='.
-
-  // The arguments used to set Optimize, OptimizeSize and NoInlineDefine are
-  // generated from CodeGenOptions.
-
-  if (Opts.DefaultFPContractMode == LangOptions::FPM_Fast)
-    GenerateArg(Consumer, OPT_ffp_contract, "fast");
-  else if (Opts.DefaultFPContractMode == LangOptions::FPM_On)
-    GenerateArg(Consumer, OPT_ffp_contract, "on");
-  else if (Opts.DefaultFPContractMode == LangOptions::FPM_Off)
-    GenerateArg(Consumer, OPT_ffp_contract, "off");
-  else if (Opts.DefaultFPContractMode == LangOptions::FPM_FastHonorPragmas)
-    GenerateArg(Consumer, OPT_ffp_contract, "fast-honor-pragmas");
-
-  for (StringRef Sanitizer : serializeSanitizerKinds(Opts.Sanitize))
-    GenerateArg(Consumer, OPT_fsanitize_EQ, Sanitizer);
-  for (StringRef Sanitizer :
-       serializeSanitizerKinds(Opts.UBSanFeatureIgnoredSanitize))
-    GenerateArg(Consumer, OPT_fsanitize_ignore_for_ubsan_feature_EQ, Sanitizer);
-
-  // Conflating '-fsanitize-system-ignorelist' and '-fsanitize-ignorelist'.
-  for (const std::string &F : Opts.NoSanitizeFiles)
-    GenerateArg(Consumer, OPT_fsanitize_ignorelist_EQ, F);
-
-  switch (Opts.getClangABICompat()) {
-#define ABI_VER_MAJOR_MINOR(Major, Minor)                                      \
-  case LangOptions::ClangABI::Ver##Major##_##Minor:                            \
-    GenerateArg(Consumer, OPT_fclang_abi_compat_EQ, #Major "." #Minor);        \
-    break;
-#define ABI_VER_MAJOR(Major)                                                   \
-  case LangOptions::ClangABI::Ver##Major:                                      \
-    GenerateArg(Consumer, OPT_fclang_abi_compat_EQ, #Major ".0");              \
-    break;
-#define ABI_VER_LATEST(Latest)                                                 \
-  case LangOptions::ClangABI::Latest:                                          \
-    break;
-#include "clang/Basic/ABIVersions.def"
-  }
-
-  if (Opts.getSignReturnAddressScope() ==
-      LangOptions::SignReturnAddressScopeKind::All)
-    GenerateArg(Consumer, OPT_msign_return_address_EQ, "all");
-  else if (Opts.getSignReturnAddressScope() ==
-           LangOptions::SignReturnAddressScopeKind::NonLeaf)
-    GenerateArg(Consumer, OPT_msign_return_address_EQ, "non-leaf");
-
-  if (Opts.getSignReturnAddressKey() ==
-      LangOptions::SignReturnAddressKeyKind::BKey)
-    GenerateArg(Consumer, OPT_msign_return_address_key_EQ, "b_key");
-
-  if (Opts.CXXABI)
-    GenerateArg(Consumer, OPT_fcxx_abi_EQ,
-                TargetCXXABI::getSpelling(*Opts.CXXABI));
-
-  if (Opts.RelativeCXXABIVTables)
-    GenerateArg(Consumer, OPT_fexperimental_relative_cxx_abi_vtables);
-  else
-    GenerateArg(Consumer, OPT_fno_experimental_relative_cxx_abi_vtables);
-
-  if (Opts.UseTargetPathSeparator)
-    GenerateArg(Consumer, OPT_ffile_reproducible);
-  else
-    GenerateArg(Consumer, OPT_fno_file_reproducible);
-
-  for (const auto &MP : Opts.MacroPrefixMap)
-    GenerateArg(Consumer, OPT_fmacro_prefix_map_EQ, MP.first + "=" + MP.second);
-
-  if (!Opts.RandstructSeed.empty())
-    GenerateArg(Consumer, OPT_frandomize_layout_seed_EQ, Opts.RandstructSeed);
-
-  if (Opts.AllocTokenMax)
-    GenerateArg(Consumer, OPT_falloc_token_max_EQ,
-                std::to_string(*Opts.AllocTokenMax));
-
-  if (Opts.AllocTokenMode) {
-    StringRef S = llvm::getAllocTokenModeAsString(*Opts.AllocTokenMode);
-    GenerateArg(Consumer, OPT_falloc_token_mode_EQ, S);
-  }
-  // Generate args for matrix types.
-  if (Opts.MatrixTypes) {
-    if (Opts.getDefaultMatrixMemoryLayout() ==
-        LangOptions::MatrixMemoryLayout::MatrixColMajor)
-      GenerateArg(Consumer, OPT_fmatrix_memory_layout_EQ, "column-major");
-    if (Opts.getDefaultMatrixMemoryLayout() ==
-        LangOptions::MatrixMemoryLayout::MatrixRowMajor)
-      GenerateArg(Consumer, OPT_fmatrix_memory_layout_EQ, "row-major");
-  }
 }
 
 bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
@@ -3225,65 +2110,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   llvm_unreachable("invalid frontend action");
 }
 
-static void GeneratePreprocessorArgs(const PreprocessorOptions &Opts,
-                                     ArgumentConsumer Consumer,
-                                     const LangOptions &LangOpts,
-                                     const FrontendOptions &FrontendOpts,
-                                     const CodeGenOptions &CodeGenOpts) {
-  const PreprocessorOptions *PreprocessorOpts = &Opts;
-
-#define PREPROCESSOR_OPTION_WITH_MARSHALLING(...)                              \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef PREPROCESSOR_OPTION_WITH_MARSHALLING
-
-  for (const auto &D : Opts.DeserializedPCHDeclsToErrorOn)
-    GenerateArg(Consumer, OPT_error_on_deserialized_pch_decl, D);
-
-  if (Opts.PrecompiledPreambleBytes != std::make_pair(0u, false))
-    GenerateArg(Consumer, OPT_preamble_bytes_EQ,
-                Twine(Opts.PrecompiledPreambleBytes.first) + "," +
-                    (Opts.PrecompiledPreambleBytes.second ? "1" : "0"));
-
-  for (const auto &M : Opts.Macros) {
-    // Don't generate __CET__ macro definitions. They are implied by the
-    // -fcf-protection option that is generated elsewhere.
-    if (M.first == "__CET__=1" && !M.second &&
-        !CodeGenOpts.CFProtectionReturn && CodeGenOpts.CFProtectionBranch)
-      continue;
-    if (M.first == "__CET__=2" && !M.second && CodeGenOpts.CFProtectionReturn &&
-        !CodeGenOpts.CFProtectionBranch)
-      continue;
-    if (M.first == "__CET__=3" && !M.second && CodeGenOpts.CFProtectionReturn &&
-        CodeGenOpts.CFProtectionBranch)
-      continue;
-
-    GenerateArg(Consumer, M.second ? OPT_U : OPT_D, M.first);
-  }
-
-  for (const auto &I : Opts.Includes) {
-    GenerateArg(Consumer, OPT_include, I);
-  }
-
-  for (const auto &CI : Opts.ChainedIncludes)
-    GenerateArg(Consumer, OPT_chain_include, CI);
-
-  for (const auto &RF : Opts.RemappedFiles)
-    GenerateArg(Consumer, OPT_remap_file, RF.first + ";" + RF.second);
-
-  if (Opts.SourceDateEpoch)
-    GenerateArg(Consumer, OPT_source_date_epoch, Twine(*Opts.SourceDateEpoch));
-
-  if (Opts.DefineTargetOSMacros)
-    GenerateArg(Consumer, OPT_fdefine_target_os_macros);
-
-  for (const auto &EmbedEntry : Opts.EmbedEntries)
-    GenerateArg(Consumer, OPT_embed_dir_EQ, EmbedEntry);
-
-  // Don't handle LexEditorPlaceholders. It is implied by the action that is
-  // generated elsewhere.
-}
-
 static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
                                   DiagnosticsEngine &Diags,
                                   frontend::ActionKind Action,
@@ -3376,26 +2202,6 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-static void
-GeneratePreprocessorOutputArgs(const PreprocessorOutputOptions &Opts,
-                               ArgumentConsumer Consumer,
-                               frontend::ActionKind Action) {
-  const PreprocessorOutputOptions &PreprocessorOutputOpts = Opts;
-
-#define PREPROCESSOR_OUTPUT_OPTION_WITH_MARSHALLING(...)                       \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef PREPROCESSOR_OUTPUT_OPTION_WITH_MARSHALLING
-
-  bool Generate_dM = isStrictlyPreprocessorAction(Action) && !Opts.ShowCPP;
-  if (Generate_dM)
-    GenerateArg(Consumer, OPT_dM);
-  if (!Generate_dM && Opts.ShowMacros)
-    GenerateArg(Consumer, OPT_dD);
-  if (Opts.DirectivesOnly)
-    GenerateArg(Consumer, OPT_fdirectives_only);
-}
-
 static bool ParsePreprocessorOutputArgs(PreprocessorOutputOptions &Opts,
                                         ArgList &Args, DiagnosticsEngine &Diags,
                                         frontend::ActionKind Action) {
@@ -3413,34 +2219,6 @@ static bool ParsePreprocessorOutputArgs(PreprocessorOutputOptions &Opts,
   Opts.DirectivesOnly = Args.hasArg(OPT_fdirectives_only);
 
   return Diags.getNumErrors() == NumErrorsBefore;
-}
-
-static void GenerateTargetArgs(const TargetOptions &Opts,
-                               ArgumentConsumer Consumer) {
-  const TargetOptions *TargetOpts = &Opts;
-#define TARGET_OPTION_WITH_MARSHALLING(...)                                    \
-  GENERATE_OPTION_WITH_MARSHALLING(Consumer, __VA_ARGS__)
-#include "clang/Options/Options.inc"
-#undef TARGET_OPTION_WITH_MARSHALLING
-
-  if (!Opts.SDKVersion.empty())
-    GenerateArg(Consumer, OPT_target_sdk_version_EQ,
-                Opts.SDKVersion.getAsString());
-  if (!Opts.DarwinTargetVariantSDKVersion.empty())
-    GenerateArg(Consumer, OPT_darwin_target_variant_sdk_version_EQ,
-                Opts.DarwinTargetVariantSDKVersion.getAsString());
-
-  // Generate AMDGPU xnack and sramecc flags.
-  if (Opts.AMDGPUXnackState == TargetOptions::AMDGPUFeatureState::Enabled)
-    GenerateArg(Consumer, OPT_mxnack);
-  else if (Opts.AMDGPUXnackState == TargetOptions::AMDGPUFeatureState::Disabled)
-    GenerateArg(Consumer, OPT_mno_xnack);
-
-  if (Opts.AMDGPUSramEccState == TargetOptions::AMDGPUFeatureState::Enabled)
-    GenerateArg(Consumer, OPT_msramecc);
-  else if (Opts.AMDGPUSramEccState ==
-           TargetOptions::AMDGPUFeatureState::Disabled)
-    GenerateArg(Consumer, OPT_mno_sramecc);
 }
 
 static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
@@ -3490,9 +2268,10 @@ static bool ParseTargetArgs(TargetOptions &Opts, ArgList &Args,
   return Diags.getNumErrors() == NumErrorsBefore;
 }
 
-bool CompilerInvocation::CreateFromArgsImpl(
-    CompilerInvocation &Res, ArrayRef<const char *> CommandLineArgs,
-    DiagnosticsEngine &Diags, const char *Argv0) {
+bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
+                                        ArrayRef<const char *> CommandLineArgs,
+                                        DiagnosticsEngine &Diags,
+                                        const char *Argv0) {
   unsigned NumErrorsBefore = Diags.getNumErrors();
 
   // Parse the arguments.
@@ -3591,25 +2370,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
   FixupInvocation(Res, Diags, Args, DashX);
 
   return Diags.getNumErrors() == NumErrorsBefore;
-}
-
-bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Invocation,
-                                        ArrayRef<const char *> CommandLineArgs,
-                                        DiagnosticsEngine &Diags,
-                                        const char *Argv0) {
-  CompilerInvocation DummyInvocation;
-
-  return RoundTrip(
-      [](CompilerInvocation &Invocation, ArrayRef<const char *> CommandLineArgs,
-         DiagnosticsEngine &Diags, const char *Argv0) {
-        return CreateFromArgsImpl(Invocation, CommandLineArgs, Diags, Argv0);
-      },
-      [](CompilerInvocation &Invocation, SmallVectorImpl<const char *> &Args,
-         StringAllocator SA) {
-        Args.push_back("-cc1");
-        Invocation.generateCC1CommandLine(Args, SA);
-      },
-      Invocation, DummyInvocation, CommandLineArgs, Diags, Argv0);
 }
 
 std::string CompilerInvocation::computeContextHash() const {
@@ -3837,34 +2597,6 @@ void CowCompilerInvocation::visitPaths(
   // The const_cast here is OK, because our callback never tries to modify.
   return const_cast<CowCompilerInvocation *>(this)->visitMutPaths(
       [&Cb](StringRef Path, std::string &) { return Cb(Path); });
-}
-
-void CompilerInvocationBase::generateCC1CommandLine(
-    ArgumentConsumer Consumer) const {
-  llvm::Triple T(getTargetOpts().Triple);
-
-  GenerateFileSystemArgs(getFileSystemOpts(), Consumer);
-  GenerateDiagnosticArgs(getDiagnosticOpts(), Consumer,
-                         /*DefaultDiagColor=*/false);
-  GenerateFrontendArgs(getFrontendOpts(), Consumer, getLangOpts().IsHeaderFile);
-  GenerateTargetArgs(getTargetOpts(), Consumer);
-  GenerateHeaderSearchArgs(getHeaderSearchOpts(), Consumer);
-  GeneratePointerAuthArgs(getLangOpts(), Consumer);
-  GenerateLangArgs(getLangOpts(), Consumer, T, getFrontendOpts().DashX);
-  GenerateCodeGenArgs(getCodeGenOpts(), Consumer, T,
-                      getFrontendOpts().OutputFile, &getLangOpts());
-  GeneratePreprocessorArgs(getPreprocessorOpts(), Consumer, getLangOpts(),
-                           getFrontendOpts(), getCodeGenOpts());
-  GeneratePreprocessorOutputArgs(getPreprocessorOutputOpts(), Consumer,
-                                 getFrontendOpts().ProgramAction);
-  GenerateDependencyOutputArgs(getDependencyOutputOpts(), Consumer);
-}
-
-std::vector<std::string> CompilerInvocationBase::getCC1CommandLine() const {
-  std::vector<std::string> Args{"-cc1"};
-  generateCC1CommandLine(
-      [&Args](const Twine &Arg) { Args.push_back(Arg.str()); });
-  return Args;
 }
 
 void CompilerInvocation::resetNonModularOptions() {

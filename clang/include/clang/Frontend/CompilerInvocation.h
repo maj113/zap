@@ -137,59 +137,6 @@ public:
     return *PreprocessorOutputOpts;
   }
   /// @}
-
-  /// Command line generation.
-  /// @{
-  using StringAllocator = llvm::function_ref<const char *(const Twine &)>;
-  /// Generate cc1-compatible command line arguments from this instance.
-  ///
-  /// \param [out] Args - The generated arguments. Note that the caller is
-  /// responsible for inserting the path to the clang executable and "-cc1" if
-  /// desired.
-  /// \param SA - A function that given a Twine can allocate storage for a given
-  /// command line argument and return a pointer to the newly allocated string.
-  /// The returned pointer is what gets appended to Args.
-  void generateCC1CommandLine(llvm::SmallVectorImpl<const char *> &Args,
-                              StringAllocator SA) const {
-    generateCC1CommandLine([&](const Twine &Arg) {
-      // No need to allocate static string literals.
-      Args.push_back(Arg.isSingleStringLiteral()
-                         ? Arg.getSingleStringRef().data()
-                         : SA(Arg));
-    });
-  }
-
-  using ArgumentConsumer = llvm::function_ref<void(const Twine &)>;
-  /// Generate cc1-compatible command line arguments from this instance.
-  ///
-  /// \param Consumer - Callback that gets invoked for every single generated
-  /// command line argument.
-  void generateCC1CommandLine(ArgumentConsumer Consumer) const;
-
-  /// Generate cc1-compatible command line arguments from this instance,
-  /// wrapping the result as a std::vector<std::string>.
-  ///
-  /// This is a (less-efficient) wrapper over generateCC1CommandLine().
-  std::vector<std::string> getCC1CommandLine() const;
-
-private:
-  /// Generate command line options from DiagnosticOptions.
-  static void GenerateDiagnosticArgs(const DiagnosticOptions &Opts,
-                                     ArgumentConsumer Consumer,
-                                     bool DefaultDiagColor);
-
-  /// Generate command line options from LangOptions.
-  static void GenerateLangArgs(const LangOptions &Opts,
-                               ArgumentConsumer Consumer, const llvm::Triple &T,
-                               InputKind IK);
-
-  // Generate command line options from CodeGenOptions.
-  static void GenerateCodeGenArgs(const CodeGenOptions &Opts,
-                                  ArgumentConsumer Consumer,
-                                  const llvm::Triple &T,
-                                  const std::string &OutputFile,
-                                  const LangOptions *LangOpts);
-  /// @}
 };
 
 class CowCompilerInvocation;
@@ -298,17 +245,6 @@ public:
   /// same implicitly-built Clang module.
   std::string computeContextHash() const;
 
-  /// Check that \p Args can be parsed and re-serialized without change,
-  /// emiting diagnostics for any differences.
-  ///
-  /// This check is only suitable for command-lines that are expected to already
-  /// be canonical.
-  ///
-  /// \return false if there are any errors.
-  static bool checkCC1RoundTrip(ArrayRef<const char *> Args,
-                                DiagnosticsEngine &Diags,
-                                const char *Argv0 = nullptr);
-
   /// Reset all of the options that are not considered when building a
   /// module.
   void resetNonModularOptions();
@@ -318,10 +254,6 @@ public:
   void clearImplicitModuleBuildOptions();
 
 private:
-  static bool CreateFromArgsImpl(CompilerInvocation &Res,
-                                 ArrayRef<const char *> CommandLineArgs,
-                                 DiagnosticsEngine &Diags, const char *Argv0);
-
   /// Parse command line options that map to LangOptions.
   static bool ParseLangArgs(LangOptions &Opts, llvm::opt::ArgList &Args,
                             InputKind IK, const llvm::Triple &T,
