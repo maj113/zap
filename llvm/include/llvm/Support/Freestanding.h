@@ -93,6 +93,10 @@ template <class Elem> struct char_traits;
 template <class T> class allocator;
 template <class Elem, class Traits, class Alloc> class basic_string;
 using string = basic_string<char, char_traits<char>, allocator<char>>;
+using wstring = basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>>;
+template <class Elem, class Traits> class basic_string_view;
+using string_view = basic_string_view<char, char_traits<char>>;
+using wstring_view = basic_string_view<wchar_t, char_traits<wchar_t>>;
 class error_code;
 class error_category;
 enum class errc;
@@ -103,6 +107,7 @@ template <class T> class optional;
 template <class Signature> class function;
 template <class T> struct default_delete;
 template <class T, class Deleter> class unique_ptr;
+template <class T, class Alloc> class vector;
 } // namespace std
 
 // Not noexcept, so the compiler adds no null check before the construction.
