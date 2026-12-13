@@ -137,6 +137,10 @@ void llvm::write_integer(raw_ostream &S, long long N, size_t MinDigits,
   write_signed(S, N, MinDigits, Style, NonNegativePlus);
 }
 
+void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style) {
+  write_hex(S, N, Style, std::nullopt);
+}
+
 void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style,
                      std::optional<size_t> Width) {
   const size_t kMaxWidth = 128u;
@@ -165,6 +169,10 @@ void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style,
   }
 
   S.write(NumberBuffer, NumChars);
+}
+
+void llvm::write_double(raw_ostream &S, double N, FloatStyle Style) {
+  write_double(S, N, Style, std::nullopt);
 }
 
 void llvm::write_double(raw_ostream &S, double N, FloatStyle Style,

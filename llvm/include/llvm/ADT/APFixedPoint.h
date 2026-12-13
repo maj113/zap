@@ -21,7 +21,7 @@
 #include "llvm/ADT/SmallString.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/raw_ostream.h"
-#include <string>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 
@@ -79,7 +79,8 @@ public:
   /// are separate from the fractional bits and do not include the sign or
   /// padding bit.
   unsigned getIntegralBits() const {
-    return std::max(getMsbWeight() + 1 - hasSignOrPaddingBit(), 0);
+    int Bits = getMsbWeight() + 1 - hasSignOrPaddingBit();
+    return Bits > 0 ? Bits : 0;
   }
 
   /// Return the FixedPointSemantics that allows for calculating the full
@@ -240,10 +241,11 @@ public:
   LLVM_ABI APFloat convertToFloat(const fltSemantics &FloatSema) const;
 
   LLVM_ABI void toString(SmallVectorImpl<char> &Str) const;
-  std::string toString() const {
+  /// The value as a std::string (which needs <string>).
+  template <typename String = std::string> String toString() const {
     SmallString<40> S;
     toString(S);
-    return std::string(S);
+    return String(S.data(), S.size());
   }
 
   LLVM_ABI void print(raw_ostream &) const;
@@ -303,7 +305,9 @@ private:
 };
 
 inline raw_ostream &operator<<(raw_ostream &OS, const APFixedPoint &FX) {
-  OS << FX.toString();
+  SmallString<40> S;
+  FX.toString(S);
+  OS << S;
   return OS;
 }
 
