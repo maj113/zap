@@ -80,40 +80,6 @@ ITANIUM_CXXABI(WatchOS, "watchos")
 ///    https://github.com/ARM-software/abi-aa/blob/main/cppabi64/cppabi64.rst
 ITANIUM_CXXABI(GenericAArch64, "aarch64")
 
-/// The generic Mips ABI is a modified version of the Itanium ABI.
-///
-/// At the moment, only change from the generic ABI in this case is:
-///   - representation of member function pointers adjusted as in ARM.
-ITANIUM_CXXABI(GenericMIPS, "mips")
-
-/// The WebAssembly ABI is a modified version of the Itanium ABI.
-///
-/// The changes from the Itanium ABI are:
-///   - representation of member function pointers is adjusted, as in ARM;
-///   - member functions are not specially aligned;
-///   - constructors and destructors return 'this', as in ARM;
-///   - guard variables are 32-bit on wasm32, as in ARM;
-///   - unused bits of guard variables are reserved, as in ARM;
-///   - inline functions are never key functions, as in ARM;
-///   - C++11 POD rules are used for tail padding, as in iOS64.
-///
-/// TODO: At present the WebAssembly ABI is not considered stable, so none
-/// of these details is necessarily final yet.
-ITANIUM_CXXABI(WebAssembly, "webassembly")
-
-/// The Fuchsia ABI is a modified version of the Itanium ABI.
-///
-/// The relevant changes from the Itanium ABI are:
-///   - constructors and destructors return 'this', as in ARM.
-ITANIUM_CXXABI(Fuchsia, "fuchsia")
-
-/// The XL ABI is the ABI used by IBM xlclang compiler and is a modified
-/// version of the Itanium ABI.
-///
-/// The relevant changes from the Itanium ABI are:
-///   - static initialization is adjusted to use sinit and sterm functions;
-ITANIUM_CXXABI(XL, "xl")
-
 /// The Microsoft ABI is the ABI used by Microsoft Visual Studio (and
 /// compatible compilers).
 ///

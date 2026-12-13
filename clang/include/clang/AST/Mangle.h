@@ -218,8 +218,6 @@ public:
 
   virtual void mangleLambdaSig(const CXXRecordDecl *Lambda, raw_ostream &) = 0;
 
-  virtual void mangleDynamicStermFinalizer(const VarDecl *D, raw_ostream &) = 0;
-
   virtual void mangleModuleInitializer(const Module *Module, raw_ostream &) = 0;
 
   static bool classof(const MangleContext *C) {

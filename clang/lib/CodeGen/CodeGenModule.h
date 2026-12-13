@@ -472,27 +472,11 @@ private:
   SmallVector<GlobalInitData, 8> PrioritizedCXXGlobalInits;
 
   /// Global destructor functions and arguments that need to run on termination.
-  /// When UseSinitAndSterm is set, it instead contains sterm finalizer
-  /// functions, which also run on unloading a shared library.
   typedef std::tuple<llvm::FunctionType *, llvm::WeakTrackingVH,
                      llvm::Constant *>
       CXXGlobalDtorsOrStermFinalizer_t;
   SmallVector<CXXGlobalDtorsOrStermFinalizer_t, 8>
       CXXGlobalDtorsOrStermFinalizers;
-
-  typedef std::pair<OrderGlobalInitsOrStermFinalizers, llvm::Function *>
-      StermFinalizerData;
-
-  struct StermFinalizerPriorityCmp {
-    bool operator()(const StermFinalizerData &LHS,
-                    const StermFinalizerData &RHS) const {
-      return LHS.first.priority < RHS.first.priority;
-    }
-  };
-
-  /// Global variables with sterm finalizers whose order of initialization is
-  /// set by init_priority attribute.
-  SmallVector<StermFinalizerData, 8> PrioritizedCXXStermFinalizers;
 
   /// The complete set of modules that has been imported.
   llvm::SetVector<clang::Module *> ImportedModules;
@@ -1126,26 +1110,6 @@ public:
                                                  DtorFn.getCallee(), Object);
   }
 
-  /// Add an sterm finalizer to the C++ global cleanup function.
-  void AddCXXStermFinalizerEntry(llvm::FunctionCallee DtorFn) {
-    CXXGlobalDtorsOrStermFinalizers.emplace_back(DtorFn.getFunctionType(),
-                                                 DtorFn.getCallee(), nullptr);
-  }
-
-  /// Add an sterm finalizer to its own llvm.global_dtors entry.
-  void AddCXXStermFinalizerToGlobalDtor(llvm::Function *StermFinalizer,
-                                        int Priority) {
-    AddGlobalDtor(StermFinalizer, Priority);
-  }
-
-  void AddCXXPrioritizedStermFinalizerEntry(llvm::Function *StermFinalizer,
-                                            int Priority) {
-    OrderGlobalInitsOrStermFinalizers Key(Priority,
-                                          PrioritizedCXXStermFinalizers.size());
-    PrioritizedCXXStermFinalizers.push_back(
-        std::make_pair(Key, StermFinalizer));
-  }
-
   /// Create or return a runtime function declaration with the specified type
   /// and name. If \p AssumeConvergent is true, the call will have the
   /// convergent attribute added.
@@ -1751,11 +1715,6 @@ private:
   /// Register functions annotated with __attribute__((destructor)) using
   /// __cxa_atexit, if it is available, or atexit otherwise.
   void registerGlobalDtorsWithAtExit();
-
-  // When using sinit and sterm functions, unregister
-  // __attribute__((destructor)) annotated functions which were previously
-  // registered by the atexit subroutine using unatexit.
-  void unregisterGlobalDtorsWithUnAtExit();
 
   /// Emit deferred multiversion function resolvers and associated variants.
   void emitMultiVersionFunctions();
