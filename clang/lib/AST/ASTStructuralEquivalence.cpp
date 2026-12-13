@@ -2340,9 +2340,13 @@ static bool IsTemplateDeclCommonStructurallyEquivalent(
     StructuralEquivalenceContext &Ctx, TemplateDecl *D1, TemplateDecl *D2) {
   if (!IsStructurallyEquivalent(D1->getIdentifier(), D2->getIdentifier()))
     return false;
-  if (!D1->getIdentifier()) // Special name
-    if (D1->getNameAsString() != D2->getNameAsString())
+  if (!D1->getIdentifier()) { // Special name
+    SmallString<32> Name1, Name2;
+    llvm::raw_svector_ostream(Name1) << D1->getDeclName();
+    llvm::raw_svector_ostream(Name2) << D2->getDeclName();
+    if (Name1.str() != Name2.str())
       return false;
+  }
   return IsStructurallyEquivalent(Ctx, D1->getTemplateParameters(),
                                   D2->getTemplateParameters());
 }

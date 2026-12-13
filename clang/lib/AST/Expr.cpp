@@ -687,8 +687,11 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
         IK != PredefinedIdentKind::LFuncSig;
     if ((ForceElaboratedPrinting &&
          (IsFuncOrFunctionInNonMSVCCompatEnv || IsLFunctionInMSVCCommpatEnv)) ||
-        (!ForceElaboratedPrinting && IsFuncOrFunctionOrLFunctionOrFuncDName))
-      return FD->getNameAsString();
+        (!ForceElaboratedPrinting && IsFuncOrFunctionOrLFunctionOrFuncDName)) {
+      std::string Name;
+      llvm::raw_string_ostream(Name) << FD->getDeclName();
+      return Name;
+    }
 
     SmallString<256> Name;
     llvm::raw_svector_ostream Out(Name);

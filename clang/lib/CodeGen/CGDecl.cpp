@@ -228,7 +228,8 @@ static std::string getStaticDeclName(CodeGenModule &CGM, const VarDecl &D) {
   else
     llvm_unreachable("Unknown context for static var decl");
 
-  ContextName += "." + D.getNameAsString();
+  ContextName += '.';
+  llvm::raw_string_ostream(ContextName) << D.getDeclName();
   return ContextName;
 }
 
@@ -845,19 +846,18 @@ static llvm::Constant *constWithPadding(CodeGenModule &CGM, IsPattern isPattern,
 Address CodeGenModule::createUnnamedGlobalFrom(const VarDecl &D,
                                                llvm::Constant *Constant,
                                                CharUnits Align) {
-  auto FunctionName = [&](const DeclContext *DC) -> std::string {
+  auto PrintFunctionName = [&](const DeclContext *DC, raw_ostream &OS) {
     if (const auto *FD = dyn_cast<FunctionDecl>(DC)) {
-      if (const auto *CC = dyn_cast<CXXConstructorDecl>(FD))
-        return CC->getNameAsString();
-      if (const auto *CD = dyn_cast<CXXDestructorDecl>(FD))
-        return CD->getNameAsString();
-      return std::string(getMangledName(FD));
+      if (isa<CXXConstructorDecl, CXXDestructorDecl>(FD))
+        OS << FD->getDeclName();
+      else
+        OS << getMangledName(FD);
     } else if (const auto *OM = dyn_cast<ObjCMethodDecl>(DC)) {
-      return OM->getNameAsString();
+      OS << OM->getDeclName();
     } else if (isa<BlockDecl>(DC)) {
-      return "<block>";
+      OS << "<block>";
     } else if (isa<CapturedDecl>(DC)) {
-      return "<captured>";
+      OS << "<captured>";
     } else {
       llvm_unreachable("expected a function or method");
     }
@@ -872,13 +872,17 @@ Address CodeGenModule::createUnnamedGlobalFrom(const VarDecl &D,
     llvm::GlobalVariable *InsertBefore = nullptr;
     unsigned AS =
         getContext().getTargetAddressSpace(GetGlobalConstantAddressSpace());
-    std::string Name;
-    if (D.hasGlobalStorage())
-      Name = getMangledName(&D).str() + ".const";
-    else if (const DeclContext *DC = D.getParentFunctionOrMethod())
-      Name = ("__const." + FunctionName(DC) + "." + D.getName()).str();
-    else
+    SmallString<128> Name;
+    llvm::raw_svector_ostream NameOS(Name);
+    if (D.hasGlobalStorage()) {
+      NameOS << getMangledName(&D) << ".const";
+    } else if (const DeclContext *DC = D.getParentFunctionOrMethod()) {
+      NameOS << "__const.";
+      PrintFunctionName(DC, NameOS);
+      NameOS << '.' << D.getName();
+    } else {
       llvm_unreachable("local variable has no parent function or method");
+    }
     llvm::GlobalVariable *GV = new llvm::GlobalVariable(
         getModule(), Ty, isConstant, llvm::GlobalValue::PrivateLinkage,
         Constant, Name, InsertBefore, llvm::GlobalValue::NotThreadLocal, AS);

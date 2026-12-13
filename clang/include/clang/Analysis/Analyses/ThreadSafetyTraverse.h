@@ -564,7 +564,7 @@ protected:
 
   void printLiteralPtr(const LiteralPtr *E, StreamType &SS) {
     if (const NamedDecl *D = E->clangDecl())
-      SS << D->getNameAsString();
+      SS << D->getDeclName();
     else
       SS << "<temporary>";
   }

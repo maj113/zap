@@ -344,7 +344,7 @@ void DeclPrinter::PrintConstructorInitializers(CXXConstructorDecl *CDecl,
       FieldDecl *FD = BMInitializer->getAnyMember();
       Out << *FD;
     } else if (BMInitializer->isDelegatingInitializer()) {
-      Out << CDecl->getNameAsString();
+      Out << CDecl->getDeclName();
     } else {
       Out << QualType(BMInitializer->getBaseClass(), 0).getAsString(Policy);
     }
@@ -723,7 +723,7 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
       for (unsigned i = 0, e = D->getNumParams(); i != e; ++i) {
         if (i)
           Proto += ", ";
-        Proto += D->getParamDecl(i)->getNameAsString();
+        llvm::raw_string_ostream(Proto) << D->getParamDecl(i)->getDeclName();
       }
     }
 
@@ -1501,7 +1501,7 @@ void DeclPrinter::VisitObjCMethodDecl(ObjCMethodDecl *OMD) {
 }
 
 void DeclPrinter::VisitObjCImplementationDecl(ObjCImplementationDecl *OID) {
-  std::string I = OID->getNameAsString();
+  StringRef I = OID->getName();
   ObjCInterfaceDecl *SID = OID->getSuperClass();
 
   bool eolnOut = false;
@@ -1531,7 +1531,7 @@ void DeclPrinter::VisitObjCImplementationDecl(ObjCImplementationDecl *OID) {
 }
 
 void DeclPrinter::VisitObjCInterfaceDecl(ObjCInterfaceDecl *OID) {
-  std::string I = OID->getNameAsString();
+  StringRef I = OID->getName();
   ObjCInterfaceDecl *SID = OID->getSuperClass();
 
   if (!OID->isThisDeclarationADefinition()) {
