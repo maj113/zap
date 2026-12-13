@@ -650,15 +650,6 @@ enum class AssignConvertType {
   /// pointers types that are not compatible.
   IncompatibleBlockPointer,
 
-  /// IncompatibleObjCQualifiedId - The assignment is between a qualified
-  /// id type and something else (that is incompatible with it). For example,
-  /// "id <XXX>" = "Foo *", where "Foo *" doesn't implement the XXX protocol.
-  IncompatibleObjCQualifiedId,
-
-  /// IncompatibleObjCWeakRef - Assigning a weak-unavailable object to an
-  /// object with __weak qualifier.
-  IncompatibleObjCWeakRef,
-
   /// IncompatibleOBTKinds - Assigning between incompatible OverflowBehaviorType
   /// kinds, e.g., from __ob_trap to __ob_wrap or vice versa.
   IncompatibleOBTKinds,
