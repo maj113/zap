@@ -508,7 +508,6 @@ MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
     : ToolChain(D, Triple, Args) {
   getProgramPaths().push_back(getDriver().Dir);
 
-  std::optional<llvm::StringRef> VCToolsDir, VCToolsVersion;
   if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_visualc_tools_root))
     VCToolsDir = A->getValue();
   if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_visualc_tools_version))
@@ -520,19 +519,24 @@ MSVCToolChain::MSVCToolChain(const Driver &D, const llvm::Triple &Triple,
   if (Arg *A = Args.getLastArg(options::OPT_Xmicrosoft_windows_sys_root))
     WinSysRoot = A->getValue();
 
+  loadMultilibsFromYAML(Args, D);
+}
+
+const std::string &MSVCToolChain::vcToolChainPath() const {
+  if (VCToolChainPath)
+    return *VCToolChainPath;
   // Check the command line first, that's the user explicitly telling us what to
   // use. Check the environment next, in case we're being invoked from a VS
   // command prompt. Failing that, just try to find the newest Visual Studio
   // version we can and use its default VC toolchain.
+  std::string &Path = VCToolChainPath.emplace();
   llvm::findVCToolChainViaCommandLine(getVFS(), VCToolsDir, VCToolsVersion,
-                                      WinSysRoot, VCToolChainPath, VSLayout) ||
-      llvm::findVCToolChainViaEnvironment(getVFS(), VCToolChainPath,
+                                      WinSysRoot, Path, VSLayout) ||
+      llvm::findVCToolChainViaEnvironment(getVFS(), Path, VSLayout) ||
+      llvm::findVCToolChainViaSetupConfig(getVFS(), VCToolsVersion, Path,
                                           VSLayout) ||
-      llvm::findVCToolChainViaSetupConfig(getVFS(), VCToolsVersion,
-                                          VCToolChainPath, VSLayout) ||
-      llvm::findVCToolChainViaRegistry(VCToolChainPath, VSLayout);
-
-  loadMultilibsFromYAML(Args, D);
+      llvm::findVCToolChainViaRegistry(Path, VSLayout);
+  return Path;
 }
 
 Tool *MSVCToolChain::getTool(Action::ActionClass AC) const {
@@ -589,15 +593,16 @@ bool MSVCToolChain::isPICDefaultForced() const {
 std::string
 MSVCToolChain::getSubDirectoryPath(llvm::SubDirectoryType Type,
                                    llvm::StringRef SubdirParent) const {
-  return llvm::getSubDirectoryPath(Type, VSLayout, VCToolChainPath, getArch(),
+  const std::string &Path = vcToolChainPath();
+  return llvm::getSubDirectoryPath(Type, VSLayout, Path, getArch(),
                                    SubdirParent);
 }
 
 std::string
 MSVCToolChain::getSubDirectoryPath(llvm::SubDirectoryType Type,
                                    llvm::Triple::ArchType TargetArch) const {
-  return llvm::getSubDirectoryPath(Type, VSLayout, VCToolChainPath, TargetArch,
-                                   "");
+  const std::string &Path = vcToolChainPath();
+  return llvm::getSubDirectoryPath(Type, VSLayout, Path, TargetArch, "");
 }
 
 // Find the most recent version of Universal CRT or Windows 10 SDK.
@@ -631,7 +636,8 @@ bool MSVCToolChain::getWindowsSDKLibraryPath(const ArgList &Args,
 }
 
 bool MSVCToolChain::useUniversalCRT() const {
-  return llvm::useUniversalCRT(VSLayout, VCToolChainPath, getArch(), getVFS());
+  const std::string &Path = vcToolChainPath();
+  return llvm::useUniversalCRT(VSLayout, Path, getArch(), getVFS());
 }
 
 bool MSVCToolChain::getUniversalCRTLibraryPath(const ArgList &Args,
@@ -798,7 +804,8 @@ void MSVCToolChain::AddMSVCStdlibIncludeArgs(const ArgList &DriverArgs,
                                    /*HonorNostdincxx=*/true);
 
   if (!DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc) &&
-      !DriverArgs.hasArg(options::OPT_nostdincxx) && !VCToolChainPath.empty())
+      !DriverArgs.hasArg(options::OPT_nostdincxx) &&
+      !vcToolChainPath().empty())
     addSystemInclude(DriverArgs, CC1Args,
                      getSubDirectoryPath(llvm::SubDirectoryType::Include));
 }
@@ -858,7 +865,7 @@ void MSVCToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 
   // When built with access to the proper Windows APIs, try to actually find
   // the correct include paths first.
-  if (!VCToolChainPath.empty()) {
+  if (!vcToolChainPath().empty()) {
     addSystemInclude(DriverArgs, CC1Args,
                      getSubDirectoryPath(llvm::SubDirectoryType::Include));
     addSystemInclude(
@@ -955,9 +962,12 @@ VersionTuple MSVCToolChain::computeMSVCVersion(const Driver *D,
   VersionTuple MSVT = ToolChain::computeMSVCVersion(D, Args);
   if (MSVT.empty())
     MSVT = getTriple().getEnvironmentVersion();
-  if (MSVT.empty() && IsWindowsMSVC)
-    MSVT =
-        getMSVCVersionFromExe(getSubDirectoryPath(llvm::SubDirectoryType::Bin));
+  if (MSVT.empty() && IsWindowsMSVC) {
+    if (!ExeVersion)
+      ExeVersion = getMSVCVersionFromExe(
+          getSubDirectoryPath(llvm::SubDirectoryType::Bin));
+    MSVT = *ExeVersion;
+  }
   if (MSVT.empty() &&
       Args.hasFlag(options::OPT_fms_extensions, options::OPT_fno_ms_extensions,
                    IsWindowsMSVC)) {
