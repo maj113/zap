@@ -93,11 +93,10 @@ class Value;
 struct SDNodeKey {
   unsigned Opcode;
   const EVT *VTs;
+  /// The operands, unless the key is built from a node: then \p Node's own.
   ArrayRef<SDValue> Ops;
+  const SDNode *Node = nullptr;
   FoldingSetNodeID Tail;
-  /// Backs \p Ops when the key is built from a node; empty otherwise.  No
-  /// inline capacity: only that one path pays for the storage.
-  SmallVector<SDValue, 0> OpStorage;
 
   SDNodeKey(unsigned Opcode, SDVTList VTList, ArrayRef<SDValue> Ops)
       : Opcode(Opcode), VTs(VTList.VTs), Ops(Ops) {}
@@ -105,6 +104,17 @@ struct SDNodeKey {
 
   SDNodeKey(const SDNodeKey &) = delete;
   SDNodeKey &operator=(const SDNodeKey &) = delete;
+
+  /// Calls \p F on each operand, in order, whichever form the key holds.
+  template <typename FnT> void forEachOp(FnT F) const {
+    if (Node) {
+      for (const SDUse &U : Node->ops())
+        F(U.get());
+    } else {
+      for (const SDValue &Op : Ops)
+        F(Op);
+    }
+  }
 
   // Forward to FoldingSetNodeID's own overload set, so a lookup site resolves
   // the same way it did when profiling into one.
@@ -121,8 +131,9 @@ struct SDNodeKeyInfo {
   static unsigned getHashValue(const KeyTy &Key) {
     unsigned H = detail::combineHashValue(
         Key.Opcode, DenseMapInfo<const EVT *>::getHashValue(Key.VTs));
-    for (const SDValue &Op : Key.Ops)
+    Key.forEachOp([&H](const SDValue &Op) {
       H = detail::combineHashValue(H, DenseMapInfo<SDValue>::getHashValue(Op));
+    });
     for (unsigned Word : Key.Tail.getRef())
       H = detail::combineHashValue(H, Word);
     return H;
