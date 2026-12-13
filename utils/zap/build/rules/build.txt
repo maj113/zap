@@ -112,7 +112,7 @@ precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen
     LLVMTableGenCommon LLVMCodeGenTypes llvm-tblgen LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMTextAPI
     LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
-    clangParse clangOptions clangFrontendTool clangDriver llvm-profdata-objects lld-objects EXCLUDE
+    clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects EXCLUDE
     windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
 # ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
 precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMAnalysis
@@ -125,7 +125,7 @@ options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/Constan
 options windows:debuginfo:/DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
-precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangEdit clangAnalysisLifetimeSafety
+precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangAnalysisLifetimeSafety
     clangAnalysis clangFrontend
 precompile clangCodeGen pch.h
 options -mavx512vl FILES llvm/lib/Support/BLAKE3/blake3_avx512_x86-64_unix.S

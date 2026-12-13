@@ -63,12 +63,6 @@
 /* LLVM version string */
 #define LLVM_VERSION_STRING "24.0.0git"
 
-/* Define if zlib compression is available */
-#define LLVM_ENABLE_ZLIB 0
-
-/* Define if zstd compression is available */
-#define LLVM_ENABLE_ZSTD 0
-
 /* Define to 1 if you have the <sysexits.h> header file. */
 #define HAVE_SYSEXITS_H 1
 
