@@ -647,8 +647,7 @@ std::string ToolChain::buildCompilerRTBasename(const llvm::opt::ArgList &Args,
                                                FileType Type,
                                                bool AddArch) const {
   const llvm::Triple &TT = getTriple();
-  bool IsITANMSVCWindows =
-      TT.isWindowsMSVCEnvironment() || TT.isWindowsItaniumEnvironment();
+  bool IsITANMSVCWindows = TT.isWindowsMSVCEnvironment();
 
   const char *Prefix =
       IsITANMSVCWindows || Type == ToolChain::FT_Object ? "" : "lib";
@@ -662,7 +661,7 @@ std::string ToolChain::buildCompilerRTBasename(const llvm::opt::ArgList &Args,
     break;
   case ToolChain::FT_Shared:
     if (TT.isOSWindows())
-      Suffix = TT.isOSCygMing() ? ".dll.a" : ".lib";
+      Suffix = ".lib";
     else
       Suffix = ".so";
     break;

@@ -1238,7 +1238,7 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
                                     options::OPT_fpic, options::OPT_fno_pic,
                                     options::OPT_fPIE, options::OPT_fno_PIE,
                                     options::OPT_fpie, options::OPT_fno_pie);
-  if (Triple.isOSWindows() && !Triple.isOSCygMing() && LastPICArg &&
+  if (Triple.isOSWindows() && LastPICArg &&
       LastPICArg == Args.getLastArg(options::OPT_fPIC, options::OPT_fpic,
                                     options::OPT_fPIE, options::OPT_fpie)) {
     ToolChain.getDriver().Diag(diag::err_drv_unsupported_opt_for_target)
@@ -1550,8 +1550,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
   LibGccType LGT = getLibGccType(TC, D, Args);
   bool AsNeeded = LGT == LibGccType::UnspecifiedLibGcc &&
                   (UNW == ToolChain::UNW_CompilerRT || !D.CCCIsCXX()) &&
-                  !TC.getTriple().isAndroid() &&
-                  !TC.getTriple().isOSCygMing();
+                  !TC.getTriple().isAndroid();
   if (AsNeeded)
     addAsNeededOption(TC, Args, CmdArgs, true);
 
@@ -1569,10 +1568,7 @@ static void AddUnwindLibrary(const ToolChain &TC, const Driver &D,
     if (LGT == LibGccType::StaticLibGcc) {
       CmdArgs.push_back("-l:libunwind.a");
     } else if (LGT == LibGccType::SharedLibGcc) {
-      if (TC.getTriple().isOSCygMing())
-        CmdArgs.push_back("-l:libunwind.dll.a");
-      else
-        CmdArgs.push_back("-l:libunwind.so");
+      CmdArgs.push_back("-l:libunwind.so");
     } else {
       // Let the linker choose between libunwind.so and libunwind.a
       // depending on what's available, and depending on the -static flag

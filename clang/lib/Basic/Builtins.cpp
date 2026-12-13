@@ -197,7 +197,7 @@ static bool isBuiltinConstForTriple(unsigned BuiltinID, llvm::Triple Trip) {
   case Builtin::BIfma:
   case Builtin::BIfmaf:
   case Builtin::BIfmal: {
-    if (Trip.isGNUEnvironment() || Trip.isOSMSVCRT())
+    if (Trip.isGNUEnvironment() || Trip.isWindowsMSVCEnvironment())
       return true;
     break;
   }
