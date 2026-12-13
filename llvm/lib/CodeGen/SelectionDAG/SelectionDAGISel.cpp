@@ -1797,8 +1797,8 @@ bool SelectionDAGISel::CheckOrMask(SDValue LHS, ConstantSDNode *RHS,
 
 /// SelectInlineAsmMemoryOperands - Calls to this are automatically generated
 /// by tblgen.  Others should not call it.
-void SelectionDAGISel::SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
-                                                     const SDLoc &DL) {
+void SelectionDAGISel::SelectInlineAsmMemoryOperands(
+    SmallVectorImpl<SDValue> &Ops, const SDLoc &DL) {
   // Change the vector of SDValue into a list of SDNodeHandle for x86 might call
   // replaceAllUses when matching address.
 
@@ -1837,7 +1837,7 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
       }
 
       // Otherwise, this is a memory operand.  Ask the target to select it.
-      std::vector<SDValue> SelOps;
+      SmallVector<SDValue, 8> SelOps;
       const InlineAsm::ConstraintCode ConstraintID =
           Flags.getMemoryConstraintID();
       if (SelectInlineAsmMemoryOperand(Ops[i + 1], ConstraintID, SelOps))
@@ -1986,7 +1986,7 @@ bool SelectionDAGISel::IsLegalToFold(SDValue N, SDNode *U, SDNode *Root,
 void SelectionDAGISel::Select_INLINEASM(SDNode *N) {
   SDLoc DL(N);
 
-  std::vector<SDValue> Ops(N->op_begin(), N->op_end());
+  SmallVector<SDValue, 16> Ops(N->op_begin(), N->op_end());
   SelectInlineAsmMemoryOperands(Ops, DL);
 
   const EVT VTs[] = {MVT::Other, MVT::Glue};

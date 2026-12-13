@@ -83,7 +83,7 @@ struct CaseCluster {
   }
 };
 
-using CaseClusterVector = std::vector<CaseCluster>;
+using CaseClusterVector = SmallVector<CaseCluster, 0>;
 using CaseClusterIt = CaseClusterVector::iterator;
 
 /// Sort Clusters and merge adjacent cases.
@@ -101,7 +101,7 @@ struct CaseBits {
       : Mask(mask), BB(bb), Bits(bits), ExtraProb(Prob) {}
 };
 
-using CaseBitsVector = std::vector<CaseBits>;
+using CaseBitsVector = SmallVector<CaseBits, 0>;
 
 /// This structure is used to communicate between SelectionDAGBuilder and
 /// SDISel for the code generation of additional basic blocks needed by
@@ -268,15 +268,15 @@ public:
 
   /// Vector of CaseBlock structures used to communicate SwitchInst code
   /// generation information.
-  std::vector<CaseBlock> SwitchCases;
+  SmallVector<CaseBlock, 0> SwitchCases;
 
   /// Vector of JumpTable structures used to communicate SwitchInst code
   /// generation information.
-  std::vector<JumpTableBlock> JTCases;
+  SmallVector<JumpTableBlock, 0> JTCases;
 
   /// Vector of BitTestBlock structures used to communicate SwitchInst code
   /// generation information.
-  std::vector<BitTestBlock> BitTestCases;
+  SmallVector<BitTestBlock, 0> BitTestCases;
 
   LLVM_ABI void findJumpTables(CaseClusterVector &Clusters,
                                const SwitchInst *SI, std::optional<SDLoc> SL,

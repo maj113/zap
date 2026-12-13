@@ -301,7 +301,7 @@ namespace {
     /// Implement addressing mode selection for inline asm expressions.
     bool SelectInlineAsmMemoryOperand(const SDValue &Op,
                                       InlineAsm::ConstraintCode ConstraintID,
-                                      std::vector<SDValue> &OutOps) override;
+                                      SmallVectorImpl<SDValue> &OutOps) override;
 
     void emitSpecialCodeForMain();
 
@@ -6985,7 +6985,7 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
 
 bool X86DAGToDAGISel::SelectInlineAsmMemoryOperand(
     const SDValue &Op, InlineAsm::ConstraintCode ConstraintID,
-    std::vector<SDValue> &OutOps) {
+    SmallVectorImpl<SDValue> &OutOps) {
   SDValue Op0, Op1, Op2, Op3, Op4;
   switch (ConstraintID) {
   default:

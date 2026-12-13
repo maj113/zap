@@ -14391,7 +14391,7 @@ EVT AArch64TargetLowering::getAsmOperandValueType(const DataLayout &DL,
 /// LowerAsmOperandForConstraint - Lower the specified operand into the Ops
 /// vector.  If it is invalid, don't add anything to Ops.
 void AArch64TargetLowering::LowerAsmOperandForConstraint(
-    SDValue Op, StringRef Constraint, std::vector<SDValue> &Ops,
+    SDValue Op, StringRef Constraint, SmallVectorImpl<SDValue> &Ops,
     SelectionDAG &DAG) const {
   SDValue Result;
 

@@ -1021,7 +1021,7 @@ void RegsForValue::getCopyToRegs(SDValue Val, SelectionDAG &DAG,
 void RegsForValue::AddInlineAsmOperands(InlineAsm::Kind Code, bool HasMatching,
                                         unsigned MatchingIdx, const SDLoc &dl,
                                         SelectionDAG &DAG,
-                                        std::vector<SDValue> &Ops) const {
+                                        SmallVectorImpl<SDValue> &Ops) const {
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
   InlineAsm::Flag Flag(Code, Regs.size());
@@ -2766,7 +2766,7 @@ void SelectionDAGBuilder::FindMergedConditions(const Value *Cond,
 /// If we should emit this as a bunch of and/or'd together conditions, return
 /// false.
 bool
-SelectionDAGBuilder::ShouldEmitAsBranches(const std::vector<CaseBlock> &Cases) {
+SelectionDAGBuilder::ShouldEmitAsBranches(ArrayRef<CaseBlock> Cases) {
   if (Cases.size() != 2) return true;
 
   // If this is two comparisons of the same values or'd or and'd together, they
@@ -9565,7 +9565,7 @@ getRegistersForValue(SelectionDAG &DAG, const SDLoc &DL,
 
 static unsigned
 findMatchingInlineAsmOperand(unsigned OperandNo,
-                             const std::vector<SDValue> &AsmNodeOperands) {
+                             ArrayRef<SDValue> AsmNodeOperands) {
   // Scan until we find the definition we already emitted of this operand.
   unsigned CurOp = InlineAsm::Op_FirstOperand;
   for (; OperandNo; --OperandNo) {
@@ -9641,7 +9641,7 @@ namespace {
 
 struct ConstraintDecisionInfo {
   SmallVector<SDISelAsmOperandInfo, 16> ConstraintOperands;
-  std::vector<SDValue> AsmNodeOperands;
+  SmallVector<SDValue, 16> AsmNodeOperands;
   SDValue Glue, Chain;
   bool HasSideEffect = false;
   MCSymbol *BeginLabel = nullptr;
@@ -9915,7 +9915,7 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
 
       if (OpInfo.ConstraintType == TargetLowering::C_Immediate ||
           OpInfo.ConstraintType == TargetLowering::C_Other) {
-        std::vector<SDValue> Ops;
+        SmallVector<SDValue, 4> Ops;
         TLI.LowerAsmOperandForConstraint(InOperandVal, OpInfo.ConstraintCode,
                                           Ops, DAG);
         if (Ops.empty()) {
