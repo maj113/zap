@@ -3635,8 +3635,8 @@ private:
   /// this name within a particular scope.
   typedef llvm::DenseMap<DeclarationName, ShadowMapEntry> ShadowMap;
 
-  /// A list of shadow maps, which is used to model name hiding.
-  std::list<ShadowMap> ShadowMaps;
+  /// A stack of shadow maps, which is used to model name hiding.
+  SmallVector<ShadowMap, 4> ShadowMaps;
 
   /// The declaration contexts we have already visited.
   llvm::SmallPtrSet<DeclContext *, 8> VisitedContexts;
@@ -3687,9 +3687,8 @@ public:
 
 NamedDecl *VisibleDeclsRecord::checkHidden(NamedDecl *ND) {
   unsigned IDNS = ND->getIdentifierNamespace();
-  std::list<ShadowMap>::reverse_iterator SM = ShadowMaps.rbegin();
-  for (std::list<ShadowMap>::reverse_iterator SMEnd = ShadowMaps.rend();
-       SM != SMEnd; ++SM) {
+  auto SM = ShadowMaps.rbegin();
+  for (auto SMEnd = ShadowMaps.rend(); SM != SMEnd; ++SM) {
     ShadowMap::iterator Pos = SM->find(ND->getDeclName());
     if (Pos == SM->end())
       continue;
