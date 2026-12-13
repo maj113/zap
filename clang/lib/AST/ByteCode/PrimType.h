@@ -17,6 +17,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace clang {
 namespace interp {
