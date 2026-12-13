@@ -187,6 +187,8 @@ void Process::PreventCoreFiles() {
 }
 
 std::optional<std::string> Process::GetEnv(StringRef Name) {
+  if (JobContext *Job = currentJob(); Job && Job->Env)
+    return getJobEnv(Job->Env, Name);
   std::string NameStr = Name.str();
   const char *Val = ::getenv(NameStr.c_str());
   if (!Val)
@@ -306,8 +308,8 @@ bool Process::FileDescriptorIsDisplayed(int fd) {
 static unsigned getColumns(int FileID) {
   // If COLUMNS is defined in the environment, wrap to that many columns.
   // This matches GCC.
-  if (const char *ColumnsStr = std::getenv("COLUMNS")) {
-    int Columns = std::atoi(ColumnsStr);
+  if (std::optional<std::string> ColumnsStr = Process::GetEnv("COLUMNS")) {
+    int Columns = std::atoi(ColumnsStr->c_str());
     if (Columns > 0)
       return Columns;
   }
@@ -342,8 +344,8 @@ unsigned Process::StandardErrColumns() {
 static bool terminalHasColors() {
   // Check if the current terminal is one of terminals that are known to support
   // ANSI color escape codes.
-  if (const char *TermStr = std::getenv("TERM")) {
-    return StringSwitch<bool>(TermStr)
+  if (std::optional<std::string> TermStr = Process::GetEnv("TERM")) {
+    return StringSwitch<bool>(*TermStr)
         .Case("alacritty", true)
         .Case("ansi", true)
         .Case("cygwin", true)

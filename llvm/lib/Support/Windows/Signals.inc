@@ -176,7 +176,7 @@ void sys::DisableSystemDialogsOnCrash() {
 /// process, print a stack trace and then exit.
 void sys::PrintStackTraceOnErrorSignal(StringRef Argv0,
                                        bool DisableCrashReporting) {
-  if (DisableCrashReporting || getenv("LLVM_DISABLE_CRASH_REPORT"))
+  if (DisableCrashReporting || Process::GetEnv("LLVM_DISABLE_CRASH_REPORT"))
     Process::PreventCoreFiles();
 
   DisableSystemDialogsOnCrash();

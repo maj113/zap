@@ -15,7 +15,9 @@
 #include "llvm/Support/ConvertUTF.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/Windows/WindowsSupport.h"
 #include "llvm/Support/WindowsError.h"
 #include "llvm/Support/raw_ostream.h"
@@ -55,6 +57,15 @@ ErrorOr<std::string> sys::findProgramByName(StringRef Name,
       PathStorage.append(TmpPath.begin(), TmpPath.end());
     }
     Path = PathStorage.c_str();
+  } else if (JobContext *Job = currentJob(); Job && Job->Env) {
+    // Inside a job, the job's PATH.
+    if (std::optional<std::string> JobPath = sys::Process::GetEnv("PATH")) {
+      SmallVector<wchar_t, MAX_PATH> TmpPath;
+      if (std::error_code EC = windows::UTF8ToUTF16(*JobPath, TmpPath))
+        return EC;
+      PathStorage.assign(TmpPath.begin(), TmpPath.end());
+      Path = PathStorage.c_str();
+    }
   }
 
   SmallVector<wchar_t, MAX_PATH> U16Name;
@@ -64,8 +75,9 @@ ErrorOr<std::string> sys::findProgramByName(StringRef Name,
   SmallVector<StringRef, 12> PathExts;
   PathExts.push_back("");
   PathExts.push_back(".exe"); // FIXME: This must be in %PATHEXT%.
-  if (const char *PathExtEnv = std::getenv("PATHEXT"))
-    SplitString(PathExtEnv, PathExts, ";");
+  std::optional<std::string> PathExtEnv = sys::Process::GetEnv("PATHEXT");
+  if (PathExtEnv)
+    SplitString(*PathExtEnv, PathExts, ";");
 
   SmallVector<char, MAX_PATH> U8Result;
   for (StringRef Ext : PathExts) {
@@ -130,6 +142,13 @@ static HANDLE RedirectIO(std::optional<StringRef> Path, int fd,
                          std::string *ErrMsg) {
   HANDLE h;
   if (!Path) {
+    // Inside a job, the job's output and error streams.
+    if (JobContext *Job = currentJob()) {
+      if (fd == 1 && Job->OutFD != -1)
+        fd = Job->OutFD;
+      else if (fd == 2 && Job->ErrFD != -1)
+        fd = Job->ErrFD;
+    }
     if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)_get_osfhandle(fd),
                          GetCurrentProcess(), &h, 0, TRUE,
                          DUPLICATE_SAME_ACCESS))
@@ -200,6 +219,23 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
     return false;
   }
   std::wstring Command = *Result;
+
+  // Inside a job, the child gets the job's environment, directory and streams.
+  JobContext *Job = currentJob();
+  std::vector<StringRef> JobEnv;
+  if (Job && Job->Env && !Env) {
+    for (const char *const *E = Job->Env; *E; ++E)
+      JobEnv.push_back(*E);
+    Env = JobEnv;
+  }
+  std::optional<StringRef> JobRedirects[3];
+  if (Job && Redirects.empty())
+    Redirects = JobRedirects;
+  SmallVector<wchar_t, MAX_PATH> CwdUtf16;
+  if (Job && !Job->Cwd.empty() && windows::UTF8ToUTF16(Job->Cwd, CwdUtf16)) {
+    MakeErrMsg(ErrMsg, "Unable to convert the job's directory to UTF-16");
+    return false;
+  }
 
   // The pointer to the environment block for the new process.
   std::vector<wchar_t> EnvBlock;
@@ -294,7 +330,7 @@ static bool Execute(ProcessInfo &PI, StringRef Program,
   std::copy(Command.begin(), Command.end(), CommandUtf16.begin());
   BOOL rc = CreateProcessW(ProgramUtf16.data(), CommandUtf16.data(), 0, 0, TRUE,
                            CreateFlags, EnvBlock.empty() ? 0 : EnvBlock.data(),
-                           0, &si, &pi);
+                           CwdUtf16.empty() ? 0 : CwdUtf16.data(), &si, &pi);
   DWORD err = GetLastError();
 
   // Regardless of whether the process got created or not, we are done with

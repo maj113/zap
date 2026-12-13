@@ -20,6 +20,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/IOSandbox.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signals.h"
 #include <cctype>
@@ -981,6 +982,24 @@ std::error_code make_absolute(SmallVectorImpl<char> &path) {
     return ec;
 
   path::make_absolute(current_dir, path);
+  return {};
+}
+
+// set_current_path inside a job (Support/Job.h): the job's working directory
+// changes, never the process's.
+static std::error_code setJobCurrentPath(JobContext &Job, const Twine &Path) {
+  SmallString<128> Dir;
+  Path.toVector(Dir);
+  if (std::error_code EC = make_absolute(Dir))
+    return EC;
+  path::remove_dots(Dir, /*remove_dot_dot=*/true);
+  path::make_preferred(Dir);
+  bool IsDirectory;
+  if (std::error_code EC = is_directory(Dir, IsDirectory))
+    return EC;
+  if (!IsDirectory)
+    return make_error_code(errc::not_a_directory);
+  Job.Cwd = Dir;
   return {};
 }
 
