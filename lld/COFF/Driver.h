@@ -188,7 +188,6 @@ private:
 
   llvm::ToolsetLayout vsLayout = llvm::ToolsetLayout::OlderVS;
   std::string vcToolChainPath;
-  llvm::SmallString<128> diaPath;
   bool useWinSysRootLibPath = false;
   llvm::SmallString<128> universalCRTLibPath;
   int sdkMajor = 0;
