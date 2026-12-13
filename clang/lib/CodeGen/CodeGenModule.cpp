@@ -469,8 +469,7 @@ CodeGenModule::CodeGenModule(ASTContext &C,
     getModule().addModuleFlag(llvm::Module::Error, "NumRegisterParameters",
                               CodeGenOpts.NumRegisterParameters);
 
-  if (!Context.getAuxTargetInfo())
-    checkDataLayoutConsistency(Context.getTargetInfo(), LLVMContext, LangOpts);
+  checkDataLayoutConsistency(Context.getTargetInfo(), LLVMContext, LangOpts);
 }
 
 CodeGenModule::~CodeGenModule() {}

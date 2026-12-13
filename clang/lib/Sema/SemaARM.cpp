@@ -1185,15 +1185,11 @@ bool SemaARM::CheckAArch64BuiltinFunctionCall(const TargetInfo &TI,
 }
 
 bool SemaARM::SveAliasValid(unsigned BuiltinID, StringRef AliasName) {
-  if (getASTContext().BuiltinInfo.isAuxBuiltinID(BuiltinID))
-    BuiltinID = getASTContext().BuiltinInfo.getAuxBuiltinID(BuiltinID);
   return BuiltinID >= AArch64::FirstSVEBuiltin &&
          BuiltinID <= AArch64::LastSVEBuiltin;
 }
 
 bool SemaARM::SmeAliasValid(unsigned BuiltinID, StringRef AliasName) {
-  if (getASTContext().BuiltinInfo.isAuxBuiltinID(BuiltinID))
-    BuiltinID = getASTContext().BuiltinInfo.getAuxBuiltinID(BuiltinID);
   return BuiltinID >= AArch64::FirstSMEBuiltin &&
          BuiltinID <= AArch64::LastSMEBuiltin;
 }

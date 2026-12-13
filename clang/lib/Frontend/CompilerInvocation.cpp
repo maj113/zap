@@ -2146,13 +2146,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
   for (const auto &ModuleFile : Opts.ModuleFiles)
     GenerateArg(Consumer, OPT_fmodule_file, ModuleFile);
 
-  if (Opts.AuxTargetCPU)
-    GenerateArg(Consumer, OPT_aux_target_cpu, *Opts.AuxTargetCPU);
-
-  if (Opts.AuxTargetFeatures)
-    for (const auto &Feature : *Opts.AuxTargetFeatures)
-      GenerateArg(Consumer, OPT_aux_target_feature, Feature);
-
   {
     StringRef Preprocessed = Opts.DashX.isPreprocessed() ? "-cpp-output" : "";
     StringRef ModuleMap =
@@ -2291,10 +2284,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
   if (Opts.ProgramAction != frontend::GenerateModule && Opts.IsSystemModule)
     Diags.Report(diag::err_drv_argument_only_allowed_with) << "-fsystem-module"
                                                            << "-emit-module";
-  if (Args.hasArg(OPT_aux_target_cpu))
-    Opts.AuxTargetCPU = std::string(Args.getLastArgValue(OPT_aux_target_cpu));
-  if (Args.hasArg(OPT_aux_target_feature))
-    Opts.AuxTargetFeatures = Args.getAllArgValues(OPT_aux_target_feature);
 
   InputKind DashX(Language::Unknown);
   if (const Arg *A = Args.getLastArg(OPT_x)) {

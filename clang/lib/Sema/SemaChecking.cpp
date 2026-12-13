@@ -2421,22 +2421,14 @@ checkMathBuiltinElementType(Sema &S, SourceLocation Loc, QualType ArgTy,
 /// This checks that the target supports the builtin and that the string
 /// argument is constant and valid.
 static bool BuiltinCpu(Sema &S, const TargetInfo &TI, CallExpr *TheCall,
-                       const TargetInfo *AuxTI, unsigned BuiltinID) {
+                       unsigned BuiltinID) {
   assert((BuiltinID == Builtin::BI__builtin_cpu_supports ||
           BuiltinID == Builtin::BI__builtin_cpu_is) &&
          "Expecting __builtin_cpu_...");
 
   bool IsCPUSupports = BuiltinID == Builtin::BI__builtin_cpu_supports;
-  const TargetInfo *TheTI = &TI;
-  auto SupportsBI = [=](const TargetInfo *TInfo) {
-    return TInfo && ((IsCPUSupports && TInfo->supportsCpuSupports()) ||
-                     (!IsCPUSupports && TInfo->supportsCpuIs()));
-  };
-  if (!SupportsBI(&TI) && SupportsBI(AuxTI))
-    TheTI = AuxTI;
-
-  if ((!IsCPUSupports && !TheTI->supportsCpuIs()) ||
-      (IsCPUSupports && !TheTI->supportsCpuSupports()))
+  if ((!IsCPUSupports && !TI.supportsCpuIs()) ||
+      (IsCPUSupports && !TI.supportsCpuSupports()))
     return S.Diag(TheCall->getBeginLoc(),
                   diag::err_builtin_target_unsupported)
            << SourceRange(TheCall->getBeginLoc(), TheCall->getEndLoc());
@@ -2449,12 +2441,12 @@ static bool BuiltinCpu(Sema &S, const TargetInfo &TI, CallExpr *TheCall,
 
   // Check the contents of the string.
   StringRef Feature = cast<StringLiteral>(Arg)->getString();
-  if (IsCPUSupports && !TheTI->validateCpuSupports(Feature)) {
+  if (IsCPUSupports && !TI.validateCpuSupports(Feature)) {
     S.Diag(TheCall->getBeginLoc(), diag::warn_invalid_cpu_supports)
         << Arg->getSourceRange();
     return false;
   }
-  if (!IsCPUSupports && !TheTI->validateCpuIs(Feature))
+  if (!IsCPUSupports && !TI.validateCpuIs(Feature))
     return S.Diag(TheCall->getBeginLoc(), diag::err_invalid_cpu_is)
            << Arg->getSourceRange();
   return false;
@@ -3121,8 +3113,7 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
     break;
   case Builtin::BI__builtin_cpu_supports:
   case Builtin::BI__builtin_cpu_is:
-    if (BuiltinCpu(*this, Context.getTargetInfo(), TheCall,
-                   Context.getAuxTargetInfo(), BuiltinID))
+    if (BuiltinCpu(*this, Context.getTargetInfo(), TheCall, BuiltinID))
       return ExprError();
     break;
   case Builtin::BI__builtin_cpu_init:
@@ -4153,21 +4144,9 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
 
   // Since the target specific builtins for each arch overlap, only check those
   // of the arch we are compiling for.
-  if (Context.BuiltinInfo.isTSBuiltin(BuiltinID)) {
-    if (Context.BuiltinInfo.isAuxBuiltinID(BuiltinID)) {
-      assert(Context.getAuxTargetInfo() &&
-             "Aux Target Builtin, but not an aux target?");
-
-      if (CheckTSBuiltinFunctionCall(
-              *Context.getAuxTargetInfo(),
-              Context.BuiltinInfo.getAuxBuiltinID(BuiltinID), TheCall))
-        return ExprError();
-    } else {
-      if (CheckTSBuiltinFunctionCall(Context.getTargetInfo(), BuiltinID,
-                                     TheCall))
-        return ExprError();
-    }
-  }
+  if (Context.BuiltinInfo.isTSBuiltin(BuiltinID) &&
+      CheckTSBuiltinFunctionCall(Context.getTargetInfo(), BuiltinID, TheCall))
+    return ExprError();
 
   return TheCallResult;
 }

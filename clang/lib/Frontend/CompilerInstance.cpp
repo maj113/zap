@@ -109,7 +109,6 @@ void CompilerInstance::setVerboseOutputStream(std::unique_ptr<raw_ostream> Value
 }
 
 void CompilerInstance::setTarget(TargetInfo *Value) { Target = Value; }
-void CompilerInstance::setAuxTarget(TargetInfo *Value) { AuxTarget = Value; }
 
 bool CompilerInstance::createTarget() {
   // Create the target instance.
@@ -134,10 +133,7 @@ bool CompilerInstance::createTarget() {
   // Inform the target of the language options.
   // FIXME: We shouldn't need to do this, the target should be immutable once
   // created. This complexity should be lifted elsewhere.
-  getTarget().adjust(getDiagnostics(), getLangOpts(), getAuxTarget());
-
-  if (auto *Aux = getAuxTarget())
-    getTarget().setAuxTarget(Aux);
+  getTarget().adjust(getDiagnostics(), getLangOpts());
 
   return true;
 }
@@ -450,8 +446,8 @@ void CompilerInstance::createPreprocessor(TranslationUnitKind TUKind) {
                                       getSourceManager(), *HeaderInfo, *this,
                                       /*IdentifierInfoLookup=*/nullptr,
                                       /*OwnsHeaderSearch=*/true, TUKind);
-  getTarget().adjust(getDiagnostics(), getLangOpts(), getAuxTarget());
-  PP->Initialize(getTarget(), getAuxTarget());
+  getTarget().adjust(getDiagnostics(), getLangOpts());
+  PP->Initialize(getTarget());
 
   if (PPOpts.DetailedRecord)
     PP->createPreprocessingRecord();
@@ -534,7 +530,7 @@ void CompilerInstance::createASTContext() {
   auto Context = llvm::makeIntrusiveRefCnt<ASTContext>(
       getLangOpts(), PP.getSourceManager(), PP.getIdentifierTable(),
       PP.getSelectorTable(), PP.getBuiltinInfo(), PP.TUKind);
-  Context->InitBuiltinTypes(getTarget(), getAuxTarget());
+  Context->InitBuiltinTypes(getTarget());
   setASTContext(std::move(Context));
 }
 
