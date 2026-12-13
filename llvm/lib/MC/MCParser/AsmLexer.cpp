@@ -112,7 +112,6 @@ AsmLexer::AsmLexer(const MCAsmInfo &MAI) : MAI(MAI) {
   // Currently, @specifier parsing depends on '@' being included in the token.
   AllowAtInIdentifier = !StringRef(MAI.getCommentString()).starts_with("@") &&
                         MAI.useAtForSpecifier();
-  LexMotorolaIntegers = MAI.shouldUseMotorolaIntegers();
 
   CurTok.emplace_back(AsmToken::Space, StringRef());
 }
@@ -364,13 +363,6 @@ static unsigned doHexLookAhead(const char *&CurPtr, unsigned DefaultRadix,
   return DefaultRadix;
 }
 
-static const char *findLastDigit(const char *CurPtr, unsigned DefaultRadix) {
-  while (hexDigitValue(*CurPtr) < DefaultRadix) {
-    ++CurPtr;
-  }
-  return CurPtr;
-}
-
 static AsmToken intToken(StringRef Ref, APInt &Value) {
   if (Value.isIntN(64))
     return AsmToken(AsmToken::Integer, Ref, Value);
@@ -400,9 +392,9 @@ static std::string radixName(unsigned Radix) {
 ///   Hex integer: 0x[0-9a-fA-F]+ or [0x]?[0-9][0-9a-fA-F]*[hH]
 ///   Decimal integer: [1-9][0-9]*
 AsmToken AsmLexer::LexDigit() {
-  // MASM-flavor binary integer: [01]+[yY] (if DefaultRadix < 16, [bByY])
+  // MASM-flavor binary integer: [01]+[bByY]
   // MASM-flavor octal integer: [0-7]+[oOqQ]
-  // MASM-flavor decimal integer: [0-9]+[tT] (if DefaultRadix < 16, [dDtT])
+  // MASM-flavor decimal integer: [0-9]+[dDtT]
   // MASM-flavor hexadecimal integer: [0-9][0-9a-fA-F]*[hH]
   if (LexMasmIntegers && isdigit(CurPtr[-1])) {
     const char *FirstNonBinary =
@@ -442,11 +434,6 @@ AsmToken AsmLexer::LexDigit() {
       return LexFloatLiteral();
     }
 
-    if (LexMasmHexFloats && (*CurPtr == 'r' || *CurPtr == 'R')) {
-      ++CurPtr;
-      return AsmToken(AsmToken::Real, StringRef(TokStart, CurPtr - TokStart));
-    }
-
     unsigned Radix = 0;
     if (*CurPtr == 'h' || *CurPtr == 'H') {
       // hexadecimal number
@@ -466,11 +453,9 @@ AsmToken AsmLexer::LexDigit() {
       ++CurPtr;
       Radix = 2;
     } else if (FirstNonDecimal && FirstNonDecimal + 1 == CurPtr &&
-               DefaultRadix < 14 &&
                (*FirstNonDecimal == 'd' || *FirstNonDecimal == 'D')) {
       Radix = 10;
     } else if (FirstNonBinary && FirstNonBinary + 1 == CurPtr &&
-               DefaultRadix < 12 &&
                (*FirstNonBinary == 'b' || *FirstNonBinary == 'B')) {
       Radix = 2;
     }
@@ -490,47 +475,6 @@ AsmToken AsmLexer::LexDigit() {
 
     // default-radix integers, or floating point numbers, fall through
     CurPtr = OldCurPtr;
-  }
-
-  // MASM default-radix integers: [0-9a-fA-F]+
-  // (All other integer literals have a radix specifier.)
-  if (LexMasmIntegers && UseMasmDefaultRadix) {
-    CurPtr = findLastDigit(CurPtr, 16);
-    StringRef Result(TokStart, CurPtr - TokStart);
-
-    APInt Value(128, 0, true);
-    if (Result.getAsInteger(DefaultRadix, Value)) {
-      return ReturnError(TokStart,
-                         "invalid " + radixName(DefaultRadix) + " number");
-    }
-
-    return intToken(Result, Value);
-  }
-
-  // Motorola hex integers: $[0-9a-fA-F]+
-  if (LexMotorolaIntegers && CurPtr[-1] == '$') {
-    const char *NumStart = CurPtr;
-    while (isHexDigit(CurPtr[0]))
-      ++CurPtr;
-
-    APInt Result(128, 0);
-    if (StringRef(NumStart, CurPtr - NumStart).getAsInteger(16, Result))
-      return ReturnError(TokStart, "invalid hexadecimal number");
-
-    return intToken(StringRef(TokStart, CurPtr - TokStart), Result);
-  }
-
-  // Motorola binary integers: %[01]+
-  if (LexMotorolaIntegers && CurPtr[-1] == '%') {
-    const char *NumStart = CurPtr;
-    while (*CurPtr == '0' || *CurPtr == '1')
-      ++CurPtr;
-
-    APInt Result(128, 0);
-    if (StringRef(NumStart, CurPtr - NumStart).getAsInteger(2, Result))
-      return ReturnError(TokStart, "invalid binary number");
-
-    return intToken(StringRef(TokStart, CurPtr - TokStart), Result);
   }
 
   // Decimal integer: [1-9][0-9]*
@@ -639,24 +583,6 @@ AsmToken AsmLexer::LexDigit() {
 AsmToken AsmLexer::LexSingleQuote() {
   int CurChar = getNextChar();
 
-  if (LexMasmStrings) {
-    while (CurChar != EOF) {
-      if (CurChar != '\'') {
-        CurChar = getNextChar();
-      } else if (peekNextChar() == '\'') {
-        // In MASM single-quote strings, doubled single-quotes mean an escaped
-        // single quote, so should be lexed in.
-        (void)getNextChar();
-        CurChar = getNextChar();
-      } else {
-        break;
-      }
-    }
-    if (CurChar == EOF)
-      return ReturnError(TokStart, "unterminated string constant");
-    return AsmToken(AsmToken::String, StringRef(TokStart, CurPtr - TokStart));
-  }
-
   if (CurChar == '\\')
     CurChar = getNextChar();
 
@@ -693,24 +619,6 @@ AsmToken AsmLexer::LexSingleQuote() {
 /// LexQuote: String: "..."
 AsmToken AsmLexer::LexQuote() {
   int CurChar = getNextChar();
-  if (LexMasmStrings) {
-    while (CurChar != EOF) {
-      if (CurChar != '"') {
-        CurChar = getNextChar();
-      } else if (peekNextChar() == '"') {
-        // In MASM double-quoted strings, doubled double-quotes mean an escaped
-        // double quote, so should be lexed in.
-        (void)getNextChar();
-        CurChar = getNextChar();
-      } else {
-        break;
-      }
-    }
-    if (CurChar == EOF)
-      return ReturnError(TokStart, "unterminated string constant");
-    return AsmToken(AsmToken::String, StringRef(TokStart, CurPtr - TokStart));
-  }
-
   while (CurChar != '"') {
     if (CurChar == '\\') {
       // Allow \", etc.
@@ -898,8 +806,6 @@ AsmToken AsmLexer::LexToken() {
   case '*': return AsmToken(AsmToken::Star, StringRef(TokStart, 1));
   case ',': return AsmToken(AsmToken::Comma, StringRef(TokStart, 1));
   case '$': {
-    if (LexMotorolaIntegers && isHexDigit(*CurPtr))
-      return LexDigit();
     if (MAI.doesAllowDollarAtStartOfIdentifier())
       return LexIdentifier();
     return AsmToken(AsmToken::Dollar, StringRef(TokStart, 1));
@@ -947,9 +853,6 @@ AsmToken AsmLexer::LexToken() {
     }
     return AsmToken(AsmToken::Exclaim, StringRef(TokStart, 1));
   case '%':
-    if (LexMotorolaIntegers && (*CurPtr == '0' || *CurPtr == '1')) {
-      return LexDigit();
-    }
     return AsmToken(AsmToken::Percent, StringRef(TokStart, 1));
   case '/':
     IsAtStartOfStatement = OldIsAtStartOfStatement;
