@@ -597,9 +597,25 @@ public:
   llvm::Error materializeMetadata();
 
   /// Detach global variable \p GV from the list but don't delete it.
-  void removeGlobalVariable(GlobalVariable *GV) { GlobalList.remove(GV); }
+  void removeGlobalVariable(GlobalVariable *GV) {
+    if (LLVM_UNLIKELY(ActiveIRPhase)) {
+      ConcurrentIRAccess::GlobalListChange Change(
+          *this, *GV, ConcurrentIRAccess::GlobalListChange::Remove);
+      GlobalList.remove(GV);
+      return;
+    }
+    GlobalList.remove(GV);
+  }
   /// Remove global variable \p GV from the list and delete it.
-  void eraseGlobalVariable(GlobalVariable *GV) { GlobalList.erase(GV); }
+  void eraseGlobalVariable(GlobalVariable *GV) {
+    if (LLVM_UNLIKELY(ActiveIRPhase)) {
+      ConcurrentIRAccess::GlobalListChange Change(
+          *this, *GV, ConcurrentIRAccess::GlobalListChange::Erase);
+      GlobalList.erase(GV);
+      return;
+    }
+    GlobalList.erase(GV);
+  }
   /// Insert global variable \p GV at the end of the global variable list and
   /// take ownership.
   void insertGlobalVariable(GlobalVariable *GV) {
@@ -608,6 +624,15 @@ public:
   /// Insert global variable \p GV into the global variable list before \p
   /// Where and take ownership.
   void insertGlobalVariable(GlobalListType::iterator Where, GlobalVariable *GV) {
+    if (LLVM_UNLIKELY(ActiveIRPhase)) {
+      ConcurrentIRAccess::GlobalListChange Change(
+          *this, *GV,
+          Where == GlobalList.end()
+              ? ConcurrentIRAccess::GlobalListChange::Insert
+              : ConcurrentIRAccess::GlobalListChange::InsertBefore);
+      GlobalList.insert(Where, GV);
+      return;
+    }
     GlobalList.insert(Where, GV);
   }
   // Use global_size() to get the total number of global variables.

@@ -362,6 +362,8 @@ void Value::setNameImpl(const Twine &NewName) {
   ValueSymbolTable *ST;
   if (getSymTab(this, ST))
     return;  // Cannot set a name on this value (e.g. constant).
+  if (LLVM_UNLIKELY(ActiveIRPhase) && ST && isa<GlobalValue>(this))
+    ConcurrentIRAccess::globalRenamed(*this);
 
   ValueName *NewValueName = nullptr;
   if (!ST) { // No symbol table to update?  Just do the change.
@@ -409,6 +411,10 @@ void Value::setName(const Twine &NewName) {
 
 void Value::takeName(Value *V) {
   assert(V != this && "Illegal call to this->takeName(this)!");
+  if (LLVM_UNLIKELY(ActiveIRPhase)) {
+    ConcurrentIRAccess::globalRenamed(*this);
+    ConcurrentIRAccess::globalRenamed(*V);
+  }
   ValueSymbolTable *ST = nullptr;
   // If this value has a name, drop it.
   if (hasName()) {

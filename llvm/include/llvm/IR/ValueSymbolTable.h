@@ -47,6 +47,7 @@ class ValueSymbolTable {
   friend class SymbolTableListTraits<Instruction, ilist_iterator_bits<true>,
                                      ilist_parent<BasicBlock>>;
   friend class Value;
+  friend class ConcurrentIRPhase;
 
 /// @name Types
 /// @{
