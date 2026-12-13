@@ -125,14 +125,6 @@ public:
     return LocationSize(BeforeOrAfterPointer);
   }
 
-  // Sentinel values, generally used for maps.
-  constexpr static LocationSize mapTombstone() {
-    return LocationSize(MapTombstone);
-  }
-  constexpr static LocationSize mapEmpty() {
-    return LocationSize(MapEmpty);
-  }
-
   // Returns a LocationSize that can correctly represent either `*this` or
   // `Other`.
   LocationSize unionWith(LocationSize Other) const {

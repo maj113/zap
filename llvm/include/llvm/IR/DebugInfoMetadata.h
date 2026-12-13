@@ -794,9 +794,6 @@ public:
   bool isPrivate() const {
     return (getFlags() & FlagAccessibility) == FlagPrivate;
   }
-  bool isProtected() const {
-    return (getFlags() & FlagAccessibility) == FlagProtected;
-  }
   bool isPublic() const {
     return (getFlags() & FlagAccessibility) == FlagPublic;
   }
@@ -2286,12 +2283,6 @@ public:
   LLVM_ABI static DISPFlags splitFlags(DISPFlags Flags,
                                        SmallVectorImpl<DISPFlags> &SplitFlags);
 
-  // Helper for converting old bitfields to new flags word.
-  LLVM_ABI static DISPFlags toSPFlags(bool IsLocalToUnit, bool IsDefinition,
-                                      bool IsOptimized,
-                                      unsigned Virtuality = SPFlagNonvirtual,
-                                      bool IsMainSubprogram = false);
-
 private:
   DIFlags Flags;
   DISPFlags SPFlags;
@@ -2405,9 +2396,6 @@ public:
   bool isPrivate() const {
     return (getFlags() & FlagAccessibility) == FlagPrivate;
   }
-  bool isProtected() const {
-    return (getFlags() & FlagAccessibility) == FlagProtected;
-  }
   bool isPublic() const {
     return (getFlags() & FlagAccessibility) == FlagPublic;
   }
@@ -2471,7 +2459,6 @@ public:
   DICompileUnit *getUnit() const {
     return cast_or_null<DICompileUnit>(getRawUnit());
   }
-  void replaceUnit(DICompileUnit *CU) { replaceOperandWith(5, CU); }
   DITemplateParameterArray getTemplateParams() const {
     return cast_or_null<MDTuple>(getRawTemplateParams());
   }
@@ -2895,13 +2882,6 @@ public:
   /// Returns a new DILocation with updated \p Discriminator.
   inline const DILocation *cloneWithDiscriminator(unsigned Discriminator) const;
 
-  /// Returns a new DILocation with updated base discriminator \p BD. Only the
-  /// base discriminator is set in the new DILocation, the other encoded values
-  /// are elided.
-  /// If the discriminator cannot be encoded, the function returns std::nullopt.
-  inline std::optional<const DILocation *>
-  cloneWithBaseDiscriminator(unsigned BD) const;
-
   /// Returns the duplication factor stored in the discriminator, or 1 if no
   /// duplication factor (or 0) is encoded.
   inline unsigned getDuplicationFactor() const;
@@ -3193,23 +3173,6 @@ unsigned DILocation::getDuplicationFactor() const {
 
 unsigned DILocation::getCopyIdentifier() const {
   return getCopyIdentifierFromDiscriminator(getDiscriminator());
-}
-
-std::optional<const DILocation *>
-DILocation::cloneWithBaseDiscriminator(unsigned D) const {
-  // Do not interfere with pseudo probes. Pseudo probe at a callsite uses
-  // the dwarf discriminator to store pseudo probe related information,
-  // such as the probe id.
-  if (isPseudoProbeDiscriminator(getDiscriminator()))
-    return this;
-
-  unsigned BD, DF, CI;
-  decodeDiscriminator(getDiscriminator(), BD, DF, CI);
-  if (D == BD)
-    return this;
-  if (std::optional<unsigned> Encoded = encodeDiscriminator(D, DF, CI))
-    return cloneWithDiscriminator(*Encoded);
-  return std::nullopt;
 }
 
 std::optional<const DILocation *>

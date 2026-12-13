@@ -56,12 +56,6 @@ public:
     return OperandValToReplace;
   }
 
-  /// setOperandValToReplace - Assign a new Value as the operand value
-  /// to replace.
-  void setOperandValToReplace(Value *Op) {
-    OperandValToReplace = Op;
-  }
-
   /// getPostIncLoops - Return the set of loops for which the expression has
   /// been adjusted to use post-inc mode.
   const PostIncLoopSet &getPostIncLoops() const {

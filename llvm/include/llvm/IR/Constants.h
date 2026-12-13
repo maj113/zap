@@ -1263,12 +1263,6 @@ public:
   /// expressions referencing these special arrays.
   enum { AddrDiscriminator_CtorsDtors = 1 };
 
-  /// Whether the address uses a special address discriminator.
-  /// These discriminators can't be used in real pointer-auth values; they
-  /// can only be used in "prototype" values that indicate how some real
-  /// schema is supposed to be produced.
-  LLVM_ABI bool hasSpecialAddressDiscriminator(uint64_t Value) const;
-
   /// Check whether an authentication operation with key \p Key and (possibly
   /// blended) discriminator \p Discriminator is known to be compatible with
   /// this ptrauth signed pointer.

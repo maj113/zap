@@ -83,7 +83,6 @@ public:
   }
 
   StringRef getFileName() const { return File; }
-  int64_t getLineNum() const { return Line; }
   StringRef getMessage() const { return Message; }
 
   LLVM_ABI static char ID;

@@ -179,11 +179,6 @@ LLVM_ABI bool simplifyCFG(BasicBlock *BB, const TargetTransformInfo &TTI,
                           const SimplifyCFGOptions &Options = {},
                           ArrayRef<WeakVH> LoopHeaders = {});
 
-/// This function is used to flatten a CFG. For example, it uses parallel-and
-/// and parallel-or mode to collapse if-conditions and merge if-regions with
-/// identical statements.
-LLVM_ABI bool FlattenCFG(BasicBlock *BB, AAResults *AA = nullptr);
-
 /// If this basic block is ONLY a setcc and a branch, and if a predecessor
 /// branches to us and one of our successors, fold the setcc into the
 /// predecessor and use logical operations to pick the right destination.

@@ -1315,21 +1315,6 @@ DISubprogram::DISubprogram(LLVMContext &C, StorageType Storage, unsigned Line,
   static_assert(dwarf::DW_VIRTUALITY_max < 4, "Virtuality out of range");
   SubclassData1 = UsesKeyInstructions;
 }
-DISubprogram::DISPFlags
-DISubprogram::toSPFlags(bool IsLocalToUnit, bool IsDefinition, bool IsOptimized,
-                        unsigned Virtuality, bool IsMainSubprogram) {
-  // We're assuming virtuality is the low-order field.
-  static_assert(int(SPFlagVirtual) == int(dwarf::DW_VIRTUALITY_virtual) &&
-                    int(SPFlagPureVirtual) ==
-                        int(dwarf::DW_VIRTUALITY_pure_virtual),
-                "Virtuality constant mismatch");
-  return static_cast<DISPFlags>(
-      (Virtuality & SPFlagVirtuality) |
-      (IsLocalToUnit ? SPFlagLocalToUnit : SPFlagZero) |
-      (IsDefinition ? SPFlagDefinition : SPFlagZero) |
-      (IsOptimized ? SPFlagOptimized : SPFlagZero) |
-      (IsMainSubprogram ? SPFlagMainSubprogram : SPFlagZero));
-}
 
 DISubprogram *DILocalScope::getSubprogram() const {
   if (auto *Block = dyn_cast<DILexicalBlockBase>(this))

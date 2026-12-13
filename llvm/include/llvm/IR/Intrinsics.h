@@ -265,9 +265,6 @@ struct IITDescriptor {
   }
 };
 
-/// Returns true if \p id has a struct return type.
-LLVM_ABI bool hasStructReturnType(ID id);
-
 /// Fill the IIT table descriptor for the intrinsic \p id into an array
 /// of IITDescriptors. Returns a tuple of 3 values:
 ///  - ArrayRef for the descriptor table (for convenience).

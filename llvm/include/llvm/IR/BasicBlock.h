@@ -101,8 +101,6 @@ public:
   /// \ref setTrailingDbgRecords.
   LLVM_ABI void deleteTrailingDbgRecords();
 
-  LLVM_ABI void dumpDbgValues() const;
-
   /// Return the DbgMarker for the position given by \p It, so that DbgRecords
   /// can be inserted there. This will either be nullptr if not present, a
   /// DbgMarker, or TrailingDbgRecords if It is end().

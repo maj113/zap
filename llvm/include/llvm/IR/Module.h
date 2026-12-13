@@ -672,11 +672,6 @@ private:
   /// @name Direct access to the globals list, functions list, and symbol table
   /// @{
 
-  /// Get the Module's list of global variables (constant).
-  const GlobalListType   &getGlobalList() const       { return GlobalList; }
-  /// Get the Module's list of global variables.
-  GlobalListType         &getGlobalList()             { return GlobalList; }
-
   static GlobalListType Module::*getSublistAccess(GlobalVariable*) {
     return &Module::GlobalList;
   }
@@ -697,7 +692,6 @@ public:
   void eraseAlias(GlobalAlias *Alias) { AliasList.erase(Alias); }
   /// Insert \p Alias at the end of the alias list and take ownership.
   void insertAlias(GlobalAlias *Alias) { AliasList.insert(AliasList.end(), Alias); }
-  // Use alias_size() to get the size of AliasList.
   // Use aliases() to get a range of all Alias objects in AliasList.
 
   /// Detach \p IFunc from the list but don't delete it.
@@ -706,7 +700,6 @@ public:
   void eraseIFunc(GlobalIFunc *IFunc) { IFuncList.erase(IFunc); }
   /// Insert \p IFunc at the end of the alias list and take ownership.
   void insertIFunc(GlobalIFunc *IFunc) { IFuncList.push_back(IFunc); }
-  // Use ifunc_size() to get the number of functions in IFuncList.
   // Use ifuncs() to get the range of all IFuncs.
 
   /// Remove \p MDNode from the list and delete it.
@@ -715,34 +708,18 @@ public:
   void insertNamedMDNode(NamedMDNode *MDNode) {
     NamedMDList.push_back(MDNode);
   }
-  // Use named_metadata_size() to get the size of the named meatadata list.
   // Use named_metadata() to get the range of all named metadata.
 
 private: // Please use functions like insertAlias(), removeAlias() etc.
-  /// Get the Module's list of aliases (constant).
-  const AliasListType    &getAliasList() const        { return AliasList; }
-  /// Get the Module's list of aliases.
-  AliasListType          &getAliasList()              { return AliasList; }
-
   static AliasListType Module::*getSublistAccess(GlobalAlias*) {
     return &Module::AliasList;
   }
   friend class llvm::SymbolTableListTraits<llvm::GlobalAlias>;
 
-  /// Get the Module's list of ifuncs (constant).
-  const IFuncListType    &getIFuncList() const        { return IFuncList; }
-  /// Get the Module's list of ifuncs.
-  IFuncListType          &getIFuncList()              { return IFuncList; }
-
   static IFuncListType Module::*getSublistAccess(GlobalIFunc*) {
     return &Module::IFuncList;
   }
   friend class llvm::SymbolTableListTraits<llvm::GlobalIFunc>;
-
-  /// Get the Module's list of named metadata (constant).
-  const NamedMDListType  &getNamedMDList() const      { return NamedMDList; }
-  /// Get the Module's list of named metadata.
-  NamedMDListType        &getNamedMDList()            { return NamedMDList; }
 
   static NamedMDListType Module::*getSublistAccess(NamedMDNode*) {
     return &Module::NamedMDList;
@@ -799,17 +776,6 @@ public:
     return make_range(begin(), end());
   }
 
-  /// Get an iterator range over all function definitions (excluding
-  /// declarations).
-  auto getFunctionDefs() {
-    return make_filter_range(functions(),
-                             [](Function &F) { return !F.isDeclaration(); });
-  }
-  auto getFunctionDefs() const {
-    return make_filter_range(
-        functions(), [](const Function &F) { return !F.isDeclaration(); });
-  }
-
 /// @}
 /// @name Alias Iteration
 /// @{
@@ -818,7 +784,6 @@ public:
   const_alias_iterator alias_begin() const      { return AliasList.begin(); }
   alias_iterator       alias_end  ()            { return AliasList.end();   }
   const_alias_iterator alias_end  () const      { return AliasList.end();   }
-  size_t               alias_size () const      { return AliasList.size();  }
   bool                 alias_empty() const      { return AliasList.empty(); }
 
   iterator_range<alias_iterator> aliases() {
@@ -836,7 +801,6 @@ public:
   const_ifunc_iterator ifunc_begin() const      { return IFuncList.begin(); }
   ifunc_iterator       ifunc_end  ()            { return IFuncList.end();   }
   const_ifunc_iterator ifunc_end  () const      { return IFuncList.end();   }
-  size_t               ifunc_size () const      { return IFuncList.size();  }
   bool                 ifunc_empty() const      { return IFuncList.empty(); }
 
   iterator_range<ifunc_iterator> ifuncs() {
@@ -883,7 +847,6 @@ public:
     return NamedMDList.end();
   }
 
-  size_t named_metadata_size() const { return NamedMDList.size();  }
   bool named_metadata_empty() const { return NamedMDList.empty(); }
 
   iterator_range<named_metadata_iterator> named_metadata() {
