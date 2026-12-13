@@ -203,7 +203,8 @@ raw_ostream &raw_ostream::operator<<(const void *P) {
 }
 
 raw_ostream &raw_ostream::operator<<(double N) {
-  llvm::write_double(*this, N, FloatStyle::Exponent);
+  llvm::write_double(*this, N, FloatStyle::Exponent,
+                     getDefaultPrecision(FloatStyle::Exponent));
   return *this;
 }
 

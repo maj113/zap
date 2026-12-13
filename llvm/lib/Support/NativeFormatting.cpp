@@ -137,15 +137,11 @@ void llvm::write_integer(raw_ostream &S, long long N, size_t MinDigits,
   write_signed(S, N, MinDigits, Style, NonNegativePlus);
 }
 
-void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style) {
-  write_hex(S, N, Style, std::nullopt);
-}
-
 void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style,
-                     std::optional<size_t> Width) {
+                     size_t Width) {
   const size_t kMaxWidth = 128u;
 
-  size_t W = std::min(kMaxWidth, Width.value_or(0u));
+  size_t W = std::min(kMaxWidth, Width);
 
   unsigned Nibbles = (llvm::bit_width(N) + 3) / 4;
   bool Prefix = (Style == HexPrintStyle::PrefixLower ||
@@ -171,13 +167,8 @@ void llvm::write_hex(raw_ostream &S, uint64_t N, HexPrintStyle Style,
   S.write(NumberBuffer, NumChars);
 }
 
-void llvm::write_double(raw_ostream &S, double N, FloatStyle Style) {
-  write_double(S, N, Style, std::nullopt);
-}
-
 void llvm::write_double(raw_ostream &S, double N, FloatStyle Style,
-                        std::optional<size_t> Precision) {
-  size_t Prec = Precision.value_or(getDefaultPrecision(Style));
+                        size_t Prec) {
 
   if (std::isnan(N)) {
     S << "nan";
