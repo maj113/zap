@@ -19,6 +19,7 @@
 #include "llvm/Support/HashBuilder.h"
 #include <cassert>
 #include <cstdint>
+#include <vector>
 
 namespace llvm {
 class hash_code;
