@@ -13,6 +13,7 @@
 #include "SymbolTable.h"
 #include "lld/Common/LLVM.h"
 #include "lld/Common/Reproduce.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Object/Archive.h"
@@ -24,7 +25,6 @@
 #include "llvm/WindowsDriver/MSVCPaths.h"
 #include <memory>
 #include <optional>
-#include <set>
 #include <vector>
 
 namespace lld::coff {
@@ -166,7 +166,7 @@ private:
 
   // We don't want to add the same file more than once.
   // Files are uniquified by their filesystem and file number.
-  std::set<llvm::sys::fs::UniqueID> visitedFiles;
+  llvm::DenseSet<llvm::sys::fs::UniqueID> visitedFiles;
 
   llvm::StringSet<> visitedLibs;
 
@@ -181,7 +181,7 @@ private:
   void enqueueTask(std::function<void()> task);
   bool run();
 
-  std::list<std::function<void()>> taskQueue;
+  std::vector<std::function<void()>> taskQueue;
   std::vector<MemoryBufferRef> resources;
 
   COFFLinkerContext &ctx;

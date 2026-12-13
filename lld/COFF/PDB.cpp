@@ -1457,7 +1457,7 @@ void PDBLinker::addImportFilesToPDB() {
     return;
 
   ExitOnError exitOnErr;
-  std::map<std::string, llvm::pdb::DbiModuleDescriptorBuilder *> dllToModuleDbi;
+  StringMap<llvm::pdb::DbiModuleDescriptorBuilder *> dllToModuleDbi;
 
   for (ImportFile *file : ctx.importFileInstances) {
     if (!file->live)

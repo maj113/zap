@@ -67,7 +67,7 @@ public:
   /// set.
   void forEachStringPiece(
       ArrayRef<CStringInputSection *> inputs,
-      std::function<void(CStringInputSection &, StringPiece &, size_t)> f,
+      llvm::function_ref<void(CStringInputSection &, StringPiece &, size_t)> f,
       bool forceInputOrder = false, bool computeHash = false) const;
 
   // Returns layout priorities for some or all input sections. Sections are laid
