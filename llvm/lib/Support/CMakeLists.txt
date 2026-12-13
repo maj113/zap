@@ -205,7 +205,6 @@ add_llvm_component_library(LLVMSupport
   SmallVector.cpp
   SourceMgr.cpp
   SpecialCaseList.cpp
-  Statistic.cpp
   StringExtras.cpp
   StringMap.cpp
   StringSaver.cpp

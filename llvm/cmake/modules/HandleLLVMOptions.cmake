@@ -1538,8 +1538,6 @@ function(get_compile_definitions)
 endfunction()
 get_compile_definitions()
 
-option(LLVM_FORCE_ENABLE_STATS "Enable statistics collection for builds that wouldn't normally enable it" OFF)
-
 set(LLVM_SOURCE_PREFIX "" CACHE STRING "Use prefix for sources")
 
 option(LLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO "Use relative paths in debug info" OFF)
