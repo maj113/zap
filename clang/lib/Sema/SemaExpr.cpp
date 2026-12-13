@@ -20,13 +20,11 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/DynamicRecursiveASTVisitor.h"
 #include "clang/AST/EvaluatedExprVisitor.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/MangleNumberingContext.h"
 #include "clang/AST/OperationKinds.h"
 #include "clang/AST/StmtVisitor.h"
@@ -53,7 +51,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaFixItUtils.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/SemaPseudoObject.h"
 #include "clang/Sema/Template.h"
@@ -366,10 +363,7 @@ void Sema::DiagnoseSentinelCalls(const NamedDecl *D, SourceLocation Loc,
   // the diagnostic.
   enum { CK_Function, CK_Method, CK_Block } CalleeKind;
 
-  if (const auto *MD = dyn_cast<ObjCMethodDecl>(D)) {
-    NumFormalParams = MD->param_size();
-    CalleeKind = CK_Method;
-  } else if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
+  if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
     NumFormalParams = FD->param_size();
     CalleeKind = CK_Function;
     if (FD->hasCXXExplicitFunctionObjectParameter())
@@ -425,15 +419,11 @@ void Sema::DiagnoseSentinelCalls(const NamedDecl *D, SourceLocation Loc,
   if (Context.isSentinelNullExpr(SentinelExpr))
     return;
 
-  // Pick a reasonable string to insert.  Optimistically use 'nil', 'nullptr',
-  // or 'NULL' if those are actually defined in the context.  Only use
-  // 'nil' for ObjC methods, where it's much more likely that the
-  // variadic arguments form a list of object pointers.
+  // Pick a reasonable string to insert.  Optimistically use 'nullptr' or
+  // 'NULL' if those are actually defined in the context.
   SourceLocation MissingNilLoc = getLocForEndOfToken(SentinelExpr->getEndLoc());
   std::string NullValue;
-  if (CalleeKind == CK_Method && PP.isMacroDefined("nil"))
-    NullValue = "nil";
-  else if (getLangOpts().CPlusPlus11)
+  if (getLangOpts().CPlusPlus11)
     NullValue = "nullptr";
   else if (PP.isMacroDefined("NULL"))
     NullValue = "NULL";
@@ -526,63 +516,6 @@ static void CheckForNullPointerDereference(Sema &S, Expr *E) {
   }
 }
 
-static void DiagnoseDirectIsaAccess(Sema &S, const ObjCIvarRefExpr *OIRE,
-                                    SourceLocation AssignLoc,
-                                    const Expr* RHS) {
-  const ObjCIvarDecl *IV = OIRE->getDecl();
-  if (!IV)
-    return;
-
-  DeclarationName MemberName = IV->getDeclName();
-  IdentifierInfo *Member = MemberName.getAsIdentifierInfo();
-  if (!Member || !Member->isStr("isa"))
-    return;
-
-  const Expr *Base = OIRE->getBase();
-  QualType BaseType = Base->getType();
-  if (OIRE->isArrow())
-    BaseType = BaseType->getPointeeType();
-  if (const ObjCObjectType *OTy = BaseType->getAs<ObjCObjectType>())
-    if (ObjCInterfaceDecl *IDecl = OTy->getInterface()) {
-      ObjCInterfaceDecl *ClassDeclared = nullptr;
-      ObjCIvarDecl *IV = IDecl->lookupInstanceVariable(Member, ClassDeclared);
-      if (!ClassDeclared->getSuperClass()
-          && (*ClassDeclared->ivar_begin()) == IV) {
-        if (RHS) {
-          NamedDecl *ObjectSetClass =
-            S.LookupSingleName(S.TUScope,
-                               &S.Context.Idents.get("object_setClass"),
-                               SourceLocation(), S.LookupOrdinaryName);
-          if (ObjectSetClass) {
-            SourceLocation RHSLocEnd = S.getLocForEndOfToken(RHS->getEndLoc());
-            S.Diag(OIRE->getExprLoc(), diag::warn_objc_isa_assign)
-                << FixItHint::CreateInsertion(OIRE->getBeginLoc(),
-                                              "object_setClass(")
-                << FixItHint::CreateReplacement(
-                       SourceRange(OIRE->getOpLoc(), AssignLoc), ",")
-                << FixItHint::CreateInsertion(RHSLocEnd, ")");
-          }
-          else
-            S.Diag(OIRE->getLocation(), diag::warn_objc_isa_assign);
-        } else {
-          NamedDecl *ObjectGetClass =
-            S.LookupSingleName(S.TUScope,
-                               &S.Context.Idents.get("object_getClass"),
-                               SourceLocation(), S.LookupOrdinaryName);
-          if (ObjectGetClass)
-            S.Diag(OIRE->getExprLoc(), diag::warn_objc_isa_use)
-                << FixItHint::CreateInsertion(OIRE->getBeginLoc(),
-                                              "object_getClass(")
-                << FixItHint::CreateReplacement(
-                       SourceRange(OIRE->getOpLoc(), OIRE->getEndLoc()), ")");
-          else
-            S.Diag(OIRE->getLocation(), diag::warn_objc_isa_use);
-        }
-        S.Diag(IV->getLocation(), diag::note_ivar_decl);
-      }
-    }
-}
-
 ExprResult Sema::DefaultLvalueConversion(Expr *E) {
   // Handle any placeholder expressions which made it here.
   if (E->hasPlaceholderType()) {
@@ -622,22 +555,6 @@ ExprResult Sema::DefaultLvalueConversion(Expr *E) {
     return E;
 
   CheckForNullPointerDereference(*this, E);
-  if (const ObjCIsaExpr *OISA = dyn_cast<ObjCIsaExpr>(E->IgnoreParenCasts())) {
-    NamedDecl *ObjectGetClass = LookupSingleName(TUScope,
-                                     &Context.Idents.get("object_getClass"),
-                                     SourceLocation(), LookupOrdinaryName);
-    if (ObjectGetClass)
-      Diag(E->getExprLoc(), diag::warn_objc_isa_use)
-          << FixItHint::CreateInsertion(OISA->getBeginLoc(), "object_getClass(")
-          << FixItHint::CreateReplacement(
-                 SourceRange(OISA->getOpLoc(), OISA->getIsaMemberLoc()), ")");
-    else
-      Diag(E->getExprLoc(), diag::warn_objc_isa_use);
-  }
-  else if (const ObjCIvarRefExpr *OIRE =
-            dyn_cast<ObjCIvarRefExpr>(E->IgnoreParenCasts()))
-    DiagnoseDirectIsaAccess(*this, OIRE, SourceLocation(), /* Expr*/nullptr);
-
   // C++ [conv.lval]p1:
   //   [...] If T is a non-class type, the type of the prvalue is the
   //   cv-unqualified version of T. Otherwise, the type of the
@@ -893,8 +810,6 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
     if (Ty->isVoidType())
       return VarArgKind::Invalid;
 
-    if (Ty->isObjCObjectType())
-      return VarArgKind::Invalid;
     return VarArgKind::Valid;
   }
 
@@ -916,9 +831,6 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
           !Record->hasNonTrivialDestructor())
         return VarArgKind::ValidInCXX11;
 
-  if (Ty->isObjCObjectType())
-    return VarArgKind::Invalid;
-
   if (getLangOpts().MSVCCompat)
     return VarArgKind::MSVCUndefined;
 
@@ -928,7 +840,6 @@ VarArgKind Sema::isValidVarArgType(const QualType &Ty) {
 }
 
 void Sema::checkVariadicArgument(const Expr *E, VariadicCallType CT) {
-  // Don't allow one to pass an Objective-C interface to a vararg.
   const QualType &Ty = E->getType();
   VarArgKind VAK = isValidVarArgType(Ty);
 
@@ -961,10 +872,6 @@ void Sema::checkVariadicArgument(const Expr *E, VariadicCallType CT) {
       Diag(E->getBeginLoc(),
            diag::err_cannot_pass_non_trivial_c_struct_to_vararg)
           << Ty << CT;
-    else if (Ty->isObjCObjectType())
-      DiagRuntimeBehavior(E->getBeginLoc(), nullptr,
-                          PDiag(diag::err_cannot_pass_objc_interface_to_vararg)
-                              << Ty << CT);
     else
       Diag(E->getBeginLoc(), diag::err_cannot_pass_to_vararg)
           << isa<InitListExpr>(E) << Ty << CT;
@@ -2027,8 +1934,7 @@ static Decl *getPredefinedExprDecl(Sema &S, DeclContext *DC) {
   };
 
   tryAdjustLambdaContext(DC);
-  while (DC &&
-         !isa<BlockDecl, CapturedDecl, FunctionDecl, ObjCMethodDecl>(DC)) {
+  while (DC && !isa<BlockDecl, CapturedDecl, FunctionDecl>(DC)) {
     DC = DC->getParent();
     tryAdjustLambdaContext(DC);
   }
@@ -2642,8 +2548,7 @@ bool Sema::DiagnoseEmptyLookup(Scope *S, CXXScopeSpec &SS, LookupResult &R,
       // correction, but don't make it a fix-it since we're not going
       // to recover well anyway.
       AcceptableWithoutRecovery = isa<TypeDecl>(UnderlyingND) ||
-                                  getAsTypeTemplateDecl(UnderlyingND) ||
-                                  isa<ObjCInterfaceDecl>(UnderlyingND);
+                                  getAsTypeTemplateDecl(UnderlyingND);
     } else {
       // FIXME: We found a keyword. Suggest it, but don't provide a fix-it
       // because we aren't able to recover.
@@ -2798,10 +2703,7 @@ ExprResult Sema::ActOnIdExpression(Scope *S, CXXScopeSpec &SS,
   }
 
   // Perform the required lookup.
-  LookupResult R(*this, NameInfo,
-                 (Id.getKind() == UnqualifiedIdKind::IK_ImplicitSelfParam)
-                     ? LookupObjCImplicitSelfParam
-                     : LookupOrdinaryName);
+  LookupResult R(*this, NameInfo, LookupOrdinaryName);
   if (TemplateKWLoc.isValid() || TemplateArgs) {
     // Lookup the template name again to correctly establish the context in
     // which it was found. This is really unfortunate as we already did the
@@ -3213,11 +3115,6 @@ static bool CheckDeclInExpr(Sema &S, SourceLocation Loc, NamedDecl *D,
 
   if (isa<TypedefNameDecl>(D)) {
     S.Diag(Loc, diag::err_unexpected_typedef) << D->getDeclName();
-    return true;
-  }
-
-  if (isa<ObjCInterfaceDecl>(D)) {
-    S.Diag(Loc, diag::err_unexpected_interface) << D->getDeclName();
     return true;
   }
 
@@ -4201,22 +4098,6 @@ static bool CheckExtensionTraitOperandType(Sema &S, QualType T,
   return true;
 }
 
-static bool CheckObjCTraitOperandConstraints(Sema &S, QualType T,
-                                             SourceLocation Loc,
-                                             SourceRange ArgRange,
-                                             UnaryExprOrTypeTrait TraitKind) {
-  // Reject sizeof(interface) and sizeof(interface<proto>) if the
-  // runtime doesn't allow it.
-  if (T->isObjCObjectType()) {
-    S.Diag(Loc, diag::err_sizeof_nonfragile_interface)
-      << T << (TraitKind == UETT_SizeOf)
-      << ArgRange;
-    return true;
-  }
-
-  return false;
-}
-
 /// Check whether E is a pointer from a decayed array type (the decayed
 /// pointer type is equal to T) and emit a warning if it is.
 static void warnOnSizeofOnArrayDecay(Sema &S, SourceLocation Loc, QualType T,
@@ -4297,10 +4178,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
         << getTraitSpelling(ExprKind) << E->getSourceRange();
     return true;
   }
-
-  if (CheckObjCTraitOperandConstraints(*this, ExprTy, E->getExprLoc(),
-                                       E->getSourceRange(), ExprKind))
-    return true;
 
   if (ExprKind == UETT_CountOf) {
     // The type has to be an array type. We already checked for incomplete
@@ -4580,10 +4457,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(QualType ExprType,
     }
   }
 
-  if (CheckObjCTraitOperandConstraints(*this, ExprType, OpLoc, ExprRange,
-                                       ExprKind))
-    return true;
-
   if (ExprType->isVariablyModifiedType() && FunctionScopes.size() > 1) {
     if (auto *TT = ExprType->getAs<TypedefType>()) {
       for (auto I = FunctionScopes.rbegin(),
@@ -4768,19 +4641,6 @@ Sema::ActOnPostfixUnaryOp(Scope *S, SourceLocation OpLoc,
   return BuildUnaryOp(S, OpLoc, Opc, Input);
 }
 
-/// Diagnose if arithmetic on the given ObjC pointer is illegal.
-///
-/// \return true on error
-static bool checkArithmeticOnObjCPointer(Sema &S,
-                                         SourceLocation opLoc,
-                                         Expr *op) {
-  assert(op->getType()->isObjCObjectPointerType());
-  S.Diag(opLoc, diag::err_arithmetic_nonfragile_interface)
-    << op->getType()->castAs<ObjCObjectPointerType>()->getPointeeType()
-    << op->getSourceRange();
-  return true;
-}
-
 static bool isMSPropertySubscriptExpr(Sema &S, Expr *Base) {
   auto *BaseNoParens = Base->IgnoreParens();
   if (auto *MSProp = dyn_cast<MSPropertyRefExpr>(BaseNoParens))
@@ -4957,21 +4817,17 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
   // operators, so there's nothing interesting for overload resolution
   // to do if there aren't any record types involved.
   //
-  // ObjC pointers have their own subscripting logic that is not tied
-  // to overload resolution and so should not take this path.
-  //
   // Issue a better diagnostic if we tried to pass multiple arguments to
   // a builtin subscript operator rather than diagnosing this as a generic
   // overload resolution failure.
   if (ArgExprs.size() != 1 && !base->getType()->isDependentType() &&
-      !base->getType()->isRecordType() &&
-      !base->getType()->isObjCObjectPointerType()) {
+      !base->getType()->isRecordType()) {
     Diag(base->getExprLoc(), diag::err_ovl_builtin_subscript_expects_single_arg)
         << base->getType() << base->getSourceRange();
     return ExprError();
   }
 
-  if (getLangOpts().CPlusPlus && !base->getType()->isObjCObjectPointerType() &&
+  if (getLangOpts().CPlusPlus &&
       ((base->getType()->isRecordType() ||
         (ArgExprs.size() != 1 || isa<PackExpansionExpr>(ArgExprs[0]) ||
          ArgExprs[0]->getType()->isRecordType())))) {
@@ -5153,11 +5009,6 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
     ResultType =
         getDependentArraySubscriptType(LHSExp, RHSExp, getASTContext());
   } else if (const PointerType *PTy = LHSTy->getAs<PointerType>()) {
-    BaseExpr = LHSExp;
-    IndexExpr = RHSExp;
-    ResultType = PTy->getPointeeType();
-  } else if (const ObjCObjectPointerType *PTy =
-               LHSTy->getAs<ObjCObjectPointerType>()) {
     BaseExpr = LHSExp;
     IndexExpr = RHSExp;
     ResultType = PTy->getPointeeType();
@@ -8941,42 +8792,6 @@ static AssignConvertType checkBlockPointerTypesForAssignment(Sema &S,
   return ConvTy;
 }
 
-/// checkObjCPointerTypesForAssignment - Compares two objective-c pointer types
-/// for assignment compatibility.
-static AssignConvertType checkObjCPointerTypesForAssignment(Sema &S,
-                                                            QualType LHSType,
-                                                            QualType RHSType) {
-  assert(LHSType.isCanonical() && "LHS was not canonicalized!");
-  assert(RHSType.isCanonical() && "RHS was not canonicalized!");
-
-  if (LHSType->isObjCBuiltinType()) {
-    // Class is not compatible with ObjC object pointers.
-    if (LHSType->isObjCClassType() && !RHSType->isObjCBuiltinType() &&
-        !RHSType->isObjCQualifiedClassType())
-      return AssignConvertType::IncompatiblePointer;
-    return AssignConvertType::Compatible;
-  }
-  if (RHSType->isObjCBuiltinType()) {
-    if (RHSType->isObjCClassType() && !LHSType->isObjCBuiltinType() &&
-        !LHSType->isObjCQualifiedClassType())
-      return AssignConvertType::IncompatiblePointer;
-    return AssignConvertType::Compatible;
-  }
-  QualType lhptee = LHSType->castAs<ObjCObjectPointerType>()->getPointeeType();
-  QualType rhptee = RHSType->castAs<ObjCObjectPointerType>()->getPointeeType();
-
-  if (!lhptee.isAtLeastAsQualifiedAs(rhptee, S.getASTContext()) &&
-      // make an exception for id<P>
-      !LHSType->isObjCQualifiedIdType())
-    return AssignConvertType::CompatiblePointerDiscardsQualifiers;
-
-  if (S.Context.typesAreCompatible(LHSType, RHSType))
-    return AssignConvertType::Compatible;
-  if (LHSType->isObjCQualifiedIdType() || RHSType->isObjCQualifiedIdType())
-    return AssignConvertType::IncompatibleObjCQualifiedId;
-  return AssignConvertType::IncompatiblePointer;
-}
-
 AssignConvertType Sema::CheckAssignmentConstraints(SourceLocation Loc,
                                                    QualType LHSType,
                                                    QualType RHSType) {
@@ -9206,27 +9021,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       return AssignConvertType::IntToPointer;
     }
 
-    // C pointers are not compatible with ObjC object pointers,
-    // with two exceptions:
-    if (isa<ObjCObjectPointerType>(RHSType)) {
-      //  - conversions to void*
-      if (LHSPointer->getPointeeType()->isVoidType()) {
-        Kind = CK_BitCast;
-        return AssignConvertType::Compatible;
-      }
-
-      //  - conversions from 'Class' to the redefinition type
-      if (RHSType->isObjCClassType() &&
-          Context.hasSameType(LHSType,
-                              Context.getObjCClassRedefinitionType())) {
-        Kind = CK_BitCast;
-        return AssignConvertType::Compatible;
-      }
-
-      Kind = CK_BitCast;
-      return AssignConvertType::IncompatiblePointer;
-    }
-
     // U^ -> void*
     if (RHSType->getAs<BlockPointerType>()) {
       if (LHSPointer->getPointeeType()->isVoidType()) {
@@ -9273,52 +9067,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
     return AssignConvertType::Incompatible;
   }
 
-  // Conversions to Objective-C pointers.
-  if (isa<ObjCObjectPointerType>(LHSType)) {
-    // A* -> B*
-    if (RHSType->isObjCObjectPointerType()) {
-      Kind = CK_BitCast;
-      AssignConvertType result =
-          checkObjCPointerTypesForAssignment(*this, LHSType, RHSType);
-      return result;
-    }
-
-    // int or null -> A*
-    if (RHSType->isIntegerType()) {
-      Kind = CK_IntegralToPointer; // FIXME: null
-      return AssignConvertType::IntToPointer;
-    }
-
-    // In general, C pointers are not compatible with ObjC object pointers,
-    // with two exceptions:
-    if (isa<PointerType>(RHSType)) {
-      Kind = CK_CPointerToObjCPointerCast;
-
-      //  - conversions from 'void*'
-      if (RHSType->isVoidPointerType()) {
-        return AssignConvertType::Compatible;
-      }
-
-      //  - conversions to 'Class' from its redefinition type
-      if (LHSType->isObjCClassType() &&
-          Context.hasSameType(RHSType,
-                              Context.getObjCClassRedefinitionType())) {
-        return AssignConvertType::Compatible;
-      }
-
-      return AssignConvertType::IncompatiblePointer;
-    }
-
-    // Only under strict condition T^ is compatible with an Objective-C pointer.
-    if (RHSType->isBlockPointerType() &&
-        LHSType->isBlockCompatibleObjCPointerType(Context)) {
-      Kind = CK_BlockPointerToObjCPointerCast;
-      return AssignConvertType::Compatible;
-    }
-
-    return AssignConvertType::Incompatible;
-  }
-
   // Conversion to nullptr_t (C23 only)
   if (getLangOpts().C23 && LHSType->isNullPtrType() &&
       RHS.get()->isNullPointerConstant(Context,
@@ -9330,23 +9078,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
 
   // Conversions from pointers that are not covered by the above.
   if (isa<PointerType>(RHSType)) {
-    // T* -> _Bool
-    if (LHSType == Context.BoolTy) {
-      Kind = CK_PointerToBoolean;
-      return AssignConvertType::Compatible;
-    }
-
-    // T* -> int
-    if (LHSType->isIntegerType()) {
-      Kind = CK_PointerToIntegral;
-      return AssignConvertType::PointerToInt;
-    }
-
-    return AssignConvertType::Incompatible;
-  }
-
-  // Conversions from Objective-C pointers that are not covered by the above.
-  if (isa<ObjCObjectPointerType>(RHSType)) {
     // T* -> _Bool
     if (LHSType == Context.BoolTy) {
       Kind = CK_PointerToBoolean;
@@ -9549,7 +9280,6 @@ AssignConvertType Sema::CheckSingleAssignmentConstraints(QualType LHSType,
   // C99 6.5.16.1p1: the left operand is a pointer and the right is
   // a null pointer constant <C23>or its type is nullptr_t;</C23>.
   if ((LHSTypeAfterConversion->isPointerType() ||
-       LHSTypeAfterConversion->isObjCObjectPointerType() ||
        LHSTypeAfterConversion->isBlockPointerType()) &&
       ((getLangOpts().C23 && RHS.get()->getType()->isNullPtrType()) ||
        RHS.get()->isNullPointerConstant(Context,
@@ -10825,18 +10555,9 @@ QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
   // note that we bias towards the LHS being the pointer.
   Expr *PExp = LHS.get(), *IExp = RHS.get();
 
-  bool isObjCPointer;
-  if (PExp->getType()->isPointerType()) {
-    isObjCPointer = false;
-  } else if (PExp->getType()->isObjCObjectPointerType()) {
-    isObjCPointer = true;
-  } else {
+  if (!PExp->getType()->isPointerType()) {
     std::swap(PExp, IExp);
-    if (PExp->getType()->isPointerType()) {
-      isObjCPointer = false;
-    } else if (PExp->getType()->isObjCObjectPointerType()) {
-      isObjCPointer = true;
-    } else {
+    if (!PExp->getType()->isPointerType()) {
       QualType ResultTy = InvalidOperands(Loc, LHS, RHS);
       diagnoseScopedEnums(*this, Loc, LHS, RHS, Opc);
       return ResultTy;
@@ -10864,9 +10585,6 @@ QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
   }
 
   if (!checkArithmeticOpPointerOperand(*this, Loc, PExp))
-    return QualType();
-
-  if (isObjCPointer && checkArithmeticOnObjCPointer(*this, Loc, PExp))
     return QualType();
 
   // Arithmetic on label addresses is normally allowed, except when we add
@@ -10964,11 +10682,6 @@ QualType Sema::CheckSubtractionOperands(ExprResult &LHS, ExprResult &RHS,
   // Either ptr - int   or   ptr - ptr.
   if (LHS.get()->getType()->isAnyPointerType()) {
     QualType lpointee = LHS.get()->getType()->getPointeeType();
-
-    // Diagnose bad cases where we step over interface counts.
-    if (LHS.get()->getType()->isObjCObjectPointerType() &&
-        checkArithmeticOnObjCPointer(*this, Loc, LHS.get()))
-      return QualType();
 
     // Arithmetic on label addresses is normally allowed, except when we add
     // a ptrauth signature to the addresses.
@@ -11693,24 +11406,20 @@ static void diagnoseTautologicalComparison(Sema &S, SourceLocation Loc,
   // Warn about comparisons against a string constant (unless the other
   // operand is null); the user probably wants string comparison function.
   Expr *LiteralString = nullptr;
-  Expr *LiteralStringStripped = nullptr;
-  if ((isa<StringLiteral>(LHSStripped) || isa<ObjCEncodeExpr>(LHSStripped)) &&
+  if (isa<StringLiteral>(LHSStripped) &&
       !RHSStripped->isNullPointerConstant(S.Context,
                                           Expr::NPC_ValueDependentIsNull)) {
     LiteralString = LHS;
-    LiteralStringStripped = LHSStripped;
-  } else if ((isa<StringLiteral>(RHSStripped) ||
-              isa<ObjCEncodeExpr>(RHSStripped)) &&
+  } else if (isa<StringLiteral>(RHSStripped) &&
              !LHSStripped->isNullPointerConstant(S.Context,
                                           Expr::NPC_ValueDependentIsNull)) {
     LiteralString = RHS;
-    LiteralStringStripped = RHSStripped;
   }
 
   if (LiteralString) {
     S.DiagRuntimeBehavior(Loc, nullptr,
                           S.PDiag(diag::warn_stringcompare)
-                              << isa<ObjCEncodeExpr>(LiteralStringStripped)
+                              << /*string literal*/ 0
                               << LiteralString->getSourceRange());
   }
 }
@@ -12186,15 +11895,13 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     }
   }
 
-  // Comparison of Objective-C pointers and block pointers against nullptr_t.
-  // These aren't covered by the composite pointer type rules.
-  if (!IsOrdered && RHSType->isNullPtrType() &&
-      (LHSType->isObjCObjectPointerType() || LHSType->isBlockPointerType())) {
+  // Comparison of block pointers against nullptr_t. These aren't covered by
+  // the composite pointer type rules.
+  if (!IsOrdered && RHSType->isNullPtrType() && LHSType->isBlockPointerType()) {
     RHS = ImpCastExprToType(RHS.get(), LHSType, CK_NullToPointer);
     return computeResultTy();
   }
-  if (!IsOrdered && LHSType->isNullPtrType() &&
-      (RHSType->isObjCObjectPointerType() || RHSType->isBlockPointerType())) {
+  if (!IsOrdered && LHSType->isNullPtrType() && RHSType->isBlockPointerType()) {
     LHS = ImpCastExprToType(LHS.get(), RHSType, CK_NullToPointer);
     return computeResultTy();
   }
@@ -12277,58 +11984,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     return computeResultTy();
   }
 
-  if (LHSType->isObjCObjectPointerType() ||
-      RHSType->isObjCObjectPointerType()) {
-    const PointerType *LPT = LHSType->getAs<PointerType>();
-    const PointerType *RPT = RHSType->getAs<PointerType>();
-    if (LPT || RPT) {
-      bool LPtrToVoid = LPT ? LPT->getPointeeType()->isVoidType() : false;
-      bool RPtrToVoid = RPT ? RPT->getPointeeType()->isVoidType() : false;
-
-      if (!LPtrToVoid && !RPtrToVoid &&
-          !Context.typesAreCompatible(LHSType, RHSType)) {
-        diagnoseDistinctPointerComparison(*this, Loc, LHS, RHS,
-                                          /*isError*/false);
-      }
-      // FIXME: If LPtrToVoid, we should presumably convert the LHS rather than
-      // the RHS, but we have test coverage for this behavior.
-      // FIXME: Consider using convertPointersToCompositeType in C++.
-      if (LHSIsNull && !RHSIsNull) {
-        LHS = ImpCastExprToType(LHS.get(), RHSType,
-                                RPT ? CK_BitCast :CK_CPointerToObjCPointerCast);
-      }
-      else {
-        RHS = ImpCastExprToType(RHS.get(), LHSType,
-                                LPT ? CK_BitCast :CK_CPointerToObjCPointerCast);
-      }
-      return computeResultTy();
-    }
-    if (LHSType->isObjCObjectPointerType() &&
-        RHSType->isObjCObjectPointerType()) {
-      if (!Context.areComparableObjCPointerTypes(LHSType, RHSType))
-        diagnoseDistinctPointerComparison(*this, Loc, LHS, RHS,
-                                          /*isError*/false);
-
-      if (LHSIsNull && !RHSIsNull)
-        LHS = ImpCastExprToType(LHS.get(), RHSType, CK_BitCast);
-      else
-        RHS = ImpCastExprToType(RHS.get(), LHSType, CK_BitCast);
-      return computeResultTy();
-    }
-
-    if (!IsOrdered && LHSType->isBlockPointerType() &&
-        RHSType->isBlockCompatibleObjCPointerType(Context)) {
-      LHS = ImpCastExprToType(LHS.get(), RHSType,
-                              CK_BlockPointerToObjCPointerCast);
-      return computeResultTy();
-    } else if (!IsOrdered &&
-               LHSType->isBlockCompatibleObjCPointerType(Context) &&
-               RHSType->isBlockPointerType()) {
-      RHS = ImpCastExprToType(RHS.get(), LHSType,
-                              CK_BlockPointerToObjCPointerCast);
-      return computeResultTy();
-    }
-  }
   if ((LHSType->isAnyPointerType() && RHSType->isIntegerType()) ||
       (LHSType->isIntegerType() && RHSType->isAnyPointerType())) {
     unsigned DiagID = 0;
@@ -12934,16 +12589,6 @@ inline QualType Sema::CheckLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   return Context.BoolTy;
 }
 
-static bool IsReadonlyMessage(Expr *E, Sema &S) {
-  const MemberExpr *ME = dyn_cast<MemberExpr>(E);
-  if (!ME) return false;
-  if (!isa<FieldDecl>(ME->getMemberDecl())) return false;
-  ObjCMessageExpr *Base = dyn_cast<ObjCMessageExpr>(
-      ME->getBase()->IgnoreImplicit()->IgnoreParenImpCasts());
-  if (!Base) return false;
-  return Base->getMethodDecl() != nullptr;
-}
-
 /// Is the given expression (which must be 'const') a reference to a
 /// variable which was originally non-const, but which has become
 /// 'const' due to being captured within a block?
@@ -13219,8 +12864,6 @@ static bool CheckForModifiableLvalue(Expr *E, SourceLocation Loc, Sema &S) {
   SourceLocation OrigLoc = Loc;
   Expr::isModifiableLvalueResult IsLV = E->isModifiableLvalue(S.Context,
                                                               &Loc);
-  if (IsLV == Expr::MLV_ClassTemporary && IsReadonlyMessage(E, S))
-    IsLV = Expr::MLV_InvalidMessageExpression;
   if (IsLV == Expr::MLV_Valid)
     return false;
 
@@ -13341,16 +12984,6 @@ static void CheckIdentityFieldAssignment(Expr *LHSExpr, Expr *RHSExpr,
 
     Sema.Diag(Loc, diag::warn_identity_field_assign) << 0;
   }
-
-  // Objective-C instance variables
-  ObjCIvarRefExpr *OL = dyn_cast<ObjCIvarRefExpr>(LHSExpr);
-  ObjCIvarRefExpr *OR = dyn_cast<ObjCIvarRefExpr>(RHSExpr);
-  if (OL && OR && OL->getDecl() == OR->getDecl()) {
-    DeclRefExpr *RL = dyn_cast<DeclRefExpr>(OL->getBase()->IgnoreImpCasts());
-    DeclRefExpr *RR = dyn_cast<DeclRefExpr>(OR->getBase()->IgnoreImpCasts());
-    if (RL && RR && RL->getDecl() == RR->getDecl())
-      Sema.Diag(Loc, diag::warn_identity_field_assign) << 1;
-  }
 }
 
 // C99 6.5.16.1
@@ -13397,16 +13030,6 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
     ConvTy = CheckSingleAssignmentConstraints(LHSTy, RHS);
     if (RHS.isInvalid())
       return QualType();
-    // Special case of NSObject attributes on c-style pointer types.
-    if (ConvTy == AssignConvertType::IncompatiblePointer &&
-        ((Context.isObjCNSObjectType(LHSType) &&
-          RHSType->isObjCObjectPointerType()) ||
-         (Context.isObjCNSObjectType(RHSType) &&
-          LHSType->isObjCObjectPointerType())))
-      ConvTy = AssignConvertType::Compatible;
-
-    if (IsAssignConvertCompatible(ConvTy) && LHSType->isObjCObjectType())
-      Diag(Loc, diag::err_objc_object_assignment) << LHSType;
 
     // If the RHS is a unary plus or minus, check to see if they = and + are
     // right next to each other.  If so, the user may have typo'd "x =+ 4"
@@ -13599,12 +13222,6 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
       return QualType();
   } else if (ResType->isOverflowBehaviorType()) {
     // OK!
-  } else if (ResType->isObjCObjectPointerType()) {
-    // On modern runtimes, ObjC pointer arithmetic is forbidden.
-    // Otherwise, we just need a complete type.
-    if (checkArithmeticIncompletePointerType(S, OpLoc, Op) ||
-        checkArithmeticOnObjCPointer(S, OpLoc, Op))
-      return QualType();
   } else if (ResType->isAnyComplexType()) {
     // C99 does not support ++/-- on complex types, we allow as an extension.
     S.DiagCompat(OpLoc, diag_compat::increment_complex)
@@ -13824,8 +13441,6 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
     // Materialize the temporary as an lvalue so that we can take its address.
     OrigOp = op =
         CreateMaterializeTemporaryExpr(op->getType(), OrigOp.get(), true);
-  } else if (isa<ObjCSelectorExpr>(op)) {
-    return Context.getPointerType(op->getType());
   } else if (lval == Expr::LV_MemberFunction) {
     // If it's an instance method, make a member pointer.
     // The expression must have exactly the form &A::foo.
@@ -13970,9 +13585,6 @@ QualType Sema::CheckAddressOfOperand(ExprResult &OrigOp, SourceLocation OpLoc) {
   }
 
   // If the operand has type "type", the result has type "pointer to type".
-  if (op->getType()->isObjCObjectType())
-    return Context.getObjCObjectPointerType(op->getType());
-
   CheckAddressOfPackedMember(op);
 
   return Context.getPointerType(op->getType());
@@ -14016,9 +13628,6 @@ static QualType CheckIndirectionOperand(Sema &S, Expr *Op, ExprValueKind &VK,
   {
     Result = PT->getPointeeType();
   }
-  else if (const ObjCObjectPointerType *OPT =
-             OpTy->getAs<ObjCObjectPointerType>())
-    Result = OPT->getPointeeType();
   else {
     ExprResult PR = S.CheckPlaceholderExpr(Op);
     if (PR.isInvalid()) return QualType();
@@ -14464,26 +14073,6 @@ ExprResult Sema::CreateBuiltinBinOp(SourceLocation OpLoc,
   // Check for array bounds violations for both sides of the BinaryOperator
   CheckArrayAccess(LHS.get());
   CheckArrayAccess(RHS.get());
-
-  if (const ObjCIsaExpr *OISA = dyn_cast<ObjCIsaExpr>(LHS.get()->IgnoreParenCasts())) {
-    NamedDecl *ObjectSetClass = LookupSingleName(TUScope,
-                                                 &Context.Idents.get("object_setClass"),
-                                                 SourceLocation(), LookupOrdinaryName);
-    if (ObjectSetClass && isa<ObjCIsaExpr>(LHS.get())) {
-      SourceLocation RHSLocEnd = getLocForEndOfToken(RHS.get()->getEndLoc());
-      Diag(LHS.get()->getExprLoc(), diag::warn_objc_isa_assign)
-          << FixItHint::CreateInsertion(LHS.get()->getBeginLoc(),
-                                        "object_setClass(")
-          << FixItHint::CreateReplacement(SourceRange(OISA->getOpLoc(), OpLoc),
-                                          ",")
-          << FixItHint::CreateInsertion(RHSLocEnd, ")");
-    }
-    else
-      Diag(LHS.get()->getExprLoc(), diag::warn_objc_isa_assign);
-  }
-  else if (const ObjCIvarRefExpr *OIRE =
-           dyn_cast<ObjCIvarRefExpr>(LHS.get()->IgnoreParenCasts()))
-    DiagnoseDirectIsaAccess(*this, OIRE, OpLoc, RHS.get());
 
   // Opc is not a compound assignment if CompResultTy is null.
   if (CompResultTy.isNull()) {
@@ -16190,14 +15779,11 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     *Complained = false;
 
   // Decode the result (notice that AST's are still created for extensions).
-  bool CheckInferredResultType = false;
   bool isInvalid = false;
   unsigned DiagKind = 0;
   ConversionFixItGenerator ConvHints;
   bool MayHaveConvFixit = false;
   bool MayHaveFunctionDiff = false;
-  const ObjCInterfaceDecl *IFace = nullptr;
-  const ObjCProtocolDecl *PDecl = nullptr;
 
   switch (ConvTy) {
   case AssignConvertType::Compatible:
@@ -16253,14 +15839,7 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     } else {
       DiagKind = diag::ext_typecheck_convert_incompatible_pointer;
     }
-    CheckInferredResultType = DstType->isObjCObjectPointerType() &&
-      SrcType->isObjCObjectPointerType();
-    if (CheckInferredResultType) {
-      SrcType = SrcType.getUnqualifiedType();
-      DstType = DstType.getUnqualifiedType();
-    } else {
-      ConvHints.tryToFixConversion(SrcExpr, SrcType, DstType, *this);
-    }
+    ConvHints.tryToFixConversion(SrcExpr, SrcType, DstType, *this);
     MayHaveConvFixit = true;
     break;
   case AssignConvertType::IncompatiblePointerSign:
@@ -16349,37 +15928,6 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     DiagKind = diag::err_typecheck_convert_incompatible_block_pointer;
     isInvalid = true;
     break;
-  case AssignConvertType::IncompatibleObjCQualifiedId: {
-    if (SrcType->isObjCQualifiedIdType()) {
-      const ObjCObjectPointerType *srcOPT =
-                SrcType->castAs<ObjCObjectPointerType>();
-      for (auto *srcProto : srcOPT->quals()) {
-        PDecl = srcProto;
-        break;
-      }
-      if (const ObjCInterfaceType *IFaceT =
-            DstType->castAs<ObjCObjectPointerType>()->getInterfaceType())
-        IFace = IFaceT->getDecl();
-    }
-    else if (DstType->isObjCQualifiedIdType()) {
-      const ObjCObjectPointerType *dstOPT =
-        DstType->castAs<ObjCObjectPointerType>();
-      for (auto *dstProto : dstOPT->quals()) {
-        PDecl = dstProto;
-        break;
-      }
-      if (const ObjCInterfaceType *IFaceT =
-            SrcType->castAs<ObjCObjectPointerType>()->getInterfaceType())
-        IFace = IFaceT->getDecl();
-    }
-    if (getLangOpts().CPlusPlus) {
-      DiagKind = diag::err_incompatible_qualified_id;
-      isInvalid = true;
-    } else {
-      DiagKind = diag::warn_incompatible_qualified_id;
-    }
-    break;
-  }
   case AssignConvertType::IncompatibleVectors:
     if (getLangOpts().CPlusPlus) {
       DiagKind = diag::err_incompatible_vectors;
@@ -16387,10 +15935,6 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     } else {
       DiagKind = diag::warn_incompatible_vectors;
     }
-    break;
-  case AssignConvertType::IncompatibleObjCWeakRef:
-    DiagKind = diag::err_arc_weak_unavailable_assign;
-    isInvalid = true;
     break;
   case AssignConvertType::CompatibleOBTDiscards:
     return false;
@@ -16484,11 +16028,6 @@ bool Sema::DiagnoseAssignmentResult(AssignConvertType ConvTy,
     HandleFunctionTypeMismatch(FDiag, SecondType, FirstType);
 
   Diag(Loc, FDiag);
-  if ((DiagKind == diag::warn_incompatible_qualified_id ||
-       DiagKind == diag::err_incompatible_qualified_id) &&
-      PDecl && IFace && !IFace->hasDefinition())
-    Diag(IFace->getLocation(), diag::note_incomplete_class_and_qualified_id)
-        << IFace << PDecl;
 
   if (SecondType == Context.OverloadTy)
     NoteAllOverloadCandidates(OverloadExpr::find(SrcExpr).Expression,
@@ -18036,21 +17575,6 @@ static bool captureInBlock(BlockScopeInfo *BSI, ValueDecl *Var,
       Invalid = true;
     } else {
       return false;
-    }
-  }
-
-  // Warn about implicitly autoreleasing indirect parameters captured by blocks.
-  if (const auto *PT = CaptureType->getAs<PointerType>()) {
-    QualType PointeeTy = PT->getPointeeType();
-
-    if (!Invalid && PointeeTy->getAs<ObjCObjectPointerType>() &&
-        PointeeTy.getObjCLifetime() == Qualifiers::OCL_Autoreleasing &&
-        !S.Context.hasDirectOwnershipQualifier(PointeeTy)) {
-      if (BuildAndDiagnose) {
-        SourceLocation VarLoc = Var->getLocation();
-        S.Diag(Loc, diag::warn_block_capture_autoreleasing);
-        S.Diag(VarLoc, diag::note_declare_parameter_strong);
-      }
     }
   }
 
@@ -19861,7 +19385,6 @@ namespace {
     }
 
     ExprResult VisitCallExpr(CallExpr *E);
-    ExprResult VisitObjCMessageExpr(ObjCMessageExpr *E);
 
     /// Rebuild an expression which simply semantically wraps another
     /// expression which it shares the type and value kind of.
@@ -20024,27 +19547,6 @@ ExprResult RebuildUnknownAnyExpr::VisitCallExpr(CallExpr *E) {
   E->setCallee(CalleeResult.get());
 
   // Bind a temporary if necessary.
-  return S.MaybeBindToTemporary(E);
-}
-
-ExprResult RebuildUnknownAnyExpr::VisitObjCMessageExpr(ObjCMessageExpr *E) {
-  // Verify that this is a legal result type of a call.
-  if (DestType->isArrayType() || DestType->isFunctionType()) {
-    S.Diag(E->getExprLoc(), diag::err_func_returning_array_function)
-      << DestType->isFunctionType() << DestType;
-    return ExprError();
-  }
-
-  // Rewrite the method result type if available.
-  if (ObjCMethodDecl *Method = E->getMethodDecl()) {
-    assert(Method->getReturnType() == S.Context.UnknownAnyTy);
-    Method->setReturnType(DestType);
-  }
-
-  // Change the type of the message.
-  E->setType(DestType.getNonReferenceType());
-  E->setValueKind(Expr::getValueKindForType(DestType));
-
   return S.MaybeBindToTemporary(E);
 }
 
@@ -20242,16 +19744,6 @@ static ExprResult diagnoseUnknownAnyExpr(Sema &S, Expr *E) {
   } else if (MemberExpr *mem = dyn_cast<MemberExpr>(E)) {
     loc = mem->getMemberLoc();
     d = mem->getMemberDecl();
-  } else if (ObjCMessageExpr *msg = dyn_cast<ObjCMessageExpr>(E)) {
-    diagID = diag::err_uncasted_call_of_unknown_any;
-    loc = msg->getSelectorStartLoc();
-    d = msg->getMethodDecl();
-    if (!d) {
-      S.Diag(loc, diag::err_uncasted_send_to_unknown_any_method)
-        << static_cast<unsigned>(msg->isClassMessage()) << msg->getSelector()
-        << orig->getSourceRange();
-      return ExprError();
-    }
   } else {
     S.Diag(E->getExprLoc(), diag::err_unsupported_unknown_any_expr)
       << E->getSourceRange();
