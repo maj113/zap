@@ -386,8 +386,6 @@ bool AArch64FrameLowering::homogeneousPrologEpilog(
     MachineFunction &MF, MachineBasicBlock *Exit) const {
   if (!MF.getFunction().hasMinSize())
     return false;
-  const AArch64Options &CLOpts =
-      MF.getSubtarget<AArch64Subtarget>().getCLOpts();
   if (!BackendOpts.HomogeneousPrologEpilog)
     return false;
 
