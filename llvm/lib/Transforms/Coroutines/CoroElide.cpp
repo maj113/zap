@@ -9,7 +9,6 @@
 #include "llvm/Transforms/Coroutines/CoroElide.h"
 #include "CoroInternal.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
@@ -22,8 +21,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "coro-elide"
-
-STATISTIC(NumOfCoroElided, "The # of coroutine get elided.");
 
 #ifndef NDEBUG
 static cl::opt<std::string> CoroElideInfoOutputFilename(
@@ -409,7 +406,6 @@ bool CoroIdElider::attemptElide() {
 
   if (EligibleForElide && FrameSizeAndAlign) {
     elideHeapAllocations(FrameSizeAndAlign->first, FrameSizeAndAlign->second);
-    NumOfCoroElided++;
 
 #ifndef NDEBUG
       if (!CoroElideInfoOutputFilename.empty())

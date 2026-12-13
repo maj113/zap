@@ -17,7 +17,6 @@
 
 #include "llvm/Transforms/Scalar/AlignmentFromAssumptions.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -28,18 +27,9 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 
-#define DEBUG_TYPE "alignment-from-assumptions"
 using namespace llvm;
-
-STATISTIC(NumLoadAlignChanged,
-  "Number of loads changed by alignment assumptions");
-STATISTIC(NumStoreAlignChanged,
-  "Number of stores changed by alignment assumptions");
-STATISTIC(NumMemIntAlignChanged,
-  "Number of memory intrinsics changed by alignment assumptions");
 
 // Given an expression for the (constant) alignment, AlignSCEV, and an
 // expression for the displacement between a pointer and the aligned address,
@@ -52,9 +42,6 @@ static MaybeAlign getNewAlignmentDiff(const SCEV *DiffSCEV,
                                       ScalarEvolution *SE) {
   // DiffUnits = Diff % int64_t(Alignment)
   const SCEV *DiffUnitsSCEV = SE->getURemExpr(DiffSCEV, AlignSCEV);
-
-  LLVM_DEBUG(dbgs() << "\talignment relative to " << *AlignSCEV << " is "
-                    << *DiffUnitsSCEV << " (diff: " << *DiffSCEV << ")\n");
 
   if (const SCEVConstant *ConstDUSCEV =
       dyn_cast<SCEVConstant>(DiffUnitsSCEV)) {
@@ -96,12 +83,7 @@ static Align getNewAlignment(const SCEV *AASCEV, const SCEV *AlignSCEV,
   // address. This address is displaced by the provided offset.
   DiffSCEV = SE->getAddExpr(DiffSCEV, OffSCEV);
 
-  LLVM_DEBUG(dbgs() << "AFI: alignment of " << *Ptr << " relative to "
-                    << *AlignSCEV << " and offset " << *OffSCEV
-                    << " using diff " << *DiffSCEV << "\n");
-
   if (MaybeAlign NewAlignment = getNewAlignmentDiff(DiffSCEV, AlignSCEV, SE)) {
-    LLVM_DEBUG(dbgs() << "\tnew alignment: " << DebugStr(NewAlignment) << "\n");
     return *NewAlignment;
   }
 
@@ -116,9 +98,6 @@ static Align getNewAlignment(const SCEV *AASCEV, const SCEV *AlignSCEV,
     const SCEV *DiffStartSCEV = DiffARSCEV->getStart();
     const SCEV *DiffIncSCEV = DiffARSCEV->getStepRecurrence(*SE);
 
-    LLVM_DEBUG(dbgs() << "\ttrying start/inc alignment using start "
-                      << *DiffStartSCEV << " and inc " << *DiffIncSCEV << "\n");
-
     // Now compute the new alignment using the displacement to the value in the
     // first iteration, and also the alignment using the per-iteration delta.
     // If these are the same, then use that answer. Otherwise, use the smaller
@@ -127,29 +106,18 @@ static Align getNewAlignment(const SCEV *AASCEV, const SCEV *AlignSCEV,
     MaybeAlign NewIncAlignment =
         getNewAlignmentDiff(DiffIncSCEV, AlignSCEV, SE);
 
-    LLVM_DEBUG(dbgs() << "\tnew start alignment: " << DebugStr(NewAlignment)
-                      << "\n");
-    LLVM_DEBUG(dbgs() << "\tnew inc alignment: " << DebugStr(NewIncAlignment)
-                      << "\n");
-
     if (!NewAlignment || !NewIncAlignment)
       return Align(1);
 
     const Align NewAlign = *NewAlignment;
     const Align NewIncAlign = *NewIncAlignment;
     if (NewAlign > NewIncAlign) {
-      LLVM_DEBUG(dbgs() << "\tnew start/inc alignment: "
-                        << DebugStr(NewIncAlign) << "\n");
       return NewIncAlign;
     }
     if (NewIncAlign > NewAlign) {
-      LLVM_DEBUG(dbgs() << "\tnew start/inc alignment: " << DebugStr(NewAlign)
-                        << "\n");
       return NewAlign;
     }
     assert(NewIncAlign == NewAlign);
-    LLVM_DEBUG(dbgs() << "\tnew start/inc alignment: " << DebugStr(NewAlign)
-                      << "\n");
     return NewAlign;
   }
 
@@ -224,7 +192,6 @@ bool AlignmentFromAssumptionsPass::processAssumption(CallInst *ACall,
                                            LI->getPointerOperand(), SE);
       if (NewAlignment > LI->getAlign()) {
         LI->setAlignment(NewAlignment);
-        ++NumLoadAlignChanged;
       }
     } else if (StoreInst *SI = dyn_cast<StoreInst>(J)) {
       if (!isValidAssumeForContext(ACall, J, DT))
@@ -233,7 +200,6 @@ bool AlignmentFromAssumptionsPass::processAssumption(CallInst *ACall,
                                            SI->getPointerOperand(), SE);
       if (NewAlignment > SI->getAlign()) {
         SI->setAlignment(NewAlignment);
-        ++NumStoreAlignChanged;
       }
     } else if (MemIntrinsic *MI = dyn_cast<MemIntrinsic>(J)) {
       if (!isValidAssumeForContext(ACall, J, DT))
@@ -241,11 +207,8 @@ bool AlignmentFromAssumptionsPass::processAssumption(CallInst *ACall,
       Align NewDestAlignment =
           getNewAlignment(AASCEV, AlignSCEV, OffSCEV, MI->getDest(), SE);
 
-      LLVM_DEBUG(dbgs() << "\tmem inst: " << DebugStr(NewDestAlignment)
-                        << "\n";);
       if (NewDestAlignment > *MI->getDestAlign()) {
         MI->setDestAlignment(NewDestAlignment);
-        ++NumMemIntAlignChanged;
       }
 
       // For memory transfers, there is also a source alignment that
@@ -254,12 +217,8 @@ bool AlignmentFromAssumptionsPass::processAssumption(CallInst *ACall,
         Align NewSrcAlignment =
             getNewAlignment(AASCEV, AlignSCEV, OffSCEV, MTI->getSource(), SE);
 
-        LLVM_DEBUG(dbgs() << "\tmem trans: " << DebugStr(NewSrcAlignment)
-                          << "\n";);
-
         if (NewSrcAlignment > *MTI->getSourceAlign()) {
           MTI->setSourceAlignment(NewSrcAlignment);
-          ++NumMemIntAlignChanged;
         }
       }
     }

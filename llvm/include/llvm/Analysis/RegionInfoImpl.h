@@ -31,8 +31,6 @@
 #include <type_traits>
 #include <vector>
 
-#define DEBUG_TYPE "region"
-
 namespace llvm {
 class raw_ostream;
 
@@ -493,13 +491,6 @@ void RegionBase<Tr>::print(raw_ostream &OS, bool print_tree, unsigned level,
     OS.indent(level * 2) << "} \n";
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <class Tr>
-void RegionBase<Tr>::dump() const {
-  print(dbgs(), true, getDepth(), RegionInfoBase<Tr>::printStyle);
-}
-#endif
-
 //===----------------------------------------------------------------------===//
 // RegionInfoBase implementation
 //
@@ -635,7 +626,6 @@ typename Tr::RegionT *RegionInfoBase<Tr>::createRegion(BlockT *entry,
 
   region->verifyRegion();
 
-  Tr::updateStatistics(region);
   return region;
 }
 
@@ -744,11 +734,6 @@ void RegionInfoBase<Tr>::print(raw_ostream &OS) const {
   TopLevelRegion->print(OS, true, 0, printStyle);
   OS << "End region tree\n";
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <class Tr>
-void RegionInfoBase<Tr>::dump() const { print(dbgs()); }
-#endif
 
 template <class Tr> void RegionInfoBase<Tr>::releaseMemory() {
   BBtoRegion.clear();
@@ -880,6 +865,5 @@ void RegionInfoBase<Tr>::calculate(FuncT &F) {
 
 } // end namespace llvm
 
-#undef DEBUG_TYPE
 
 #endif // LLVM_ANALYSIS_REGIONINFOIMPL_H

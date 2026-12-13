@@ -37,7 +37,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/CmpInstAnalysis.h"
@@ -82,7 +81,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/InstructionCost.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BuildLibCalls.h"
@@ -98,16 +96,6 @@ using namespace llvm;
 using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-idiom"
-
-STATISTIC(NumMemSet, "Number of memset's formed from loop stores");
-STATISTIC(NumMemCpy, "Number of memcpy's formed from loop load+stores");
-STATISTIC(NumMemMove, "Number of memmove's formed from loop load+stores");
-STATISTIC(NumStrLen, "Number of strlen's and wcslen's formed from loop loads");
-STATISTIC(
-    NumShiftUntilBitTest,
-    "Number of uncountable loops recognized as 'shift until bitttest' idiom");
-STATISTIC(NumShiftUntilZero,
-          "Number of uncountable loops recognized as 'shift until zero' idiom");
 
 namespace llvm {
 bool DisableLIRP::All;
@@ -368,11 +356,6 @@ bool LoopIdiomRecognize::runOnCountableLoop() {
 
   SmallVector<BasicBlock *, 8> ExitBlocks;
   CurLoop->getUniqueExitBlocks(ExitBlocks);
-
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " Scanning: F["
-                    << CurLoop->getHeader()->getParent()->getName()
-                    << "] Countable Loop %" << CurLoop->getHeader()->getName()
-                    << "\n");
 
   // The following transforms hoist stores/memsets into the loop pre-header.
   // Give up if the loop has instructions that may throw.
@@ -890,7 +873,6 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
   const SCEV *PointerStrideSCEV;
   if (!match(Ev, m_scev_AffineAddRec(m_SCEV(), m_SCEV(PointerStrideSCEV),
                                      m_SpecificLoop(CurLoop)))) {
-    LLVM_DEBUG(dbgs() << "  Pointer is not affine, abort\n");
     return false;
   }
 
@@ -903,7 +885,6 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
     // Memset size is constant.
     // Check if the pointer stride matches the memset size. If so, then
     // we know that every byte is touched in the loop.
-    LLVM_DEBUG(dbgs() << "  memset size is constant\n");
     uint64_t SizeInBytes = cast<ConstantInt>(MSI->getLength())->getZExtValue();
     const APInt *Stride;
     if (!match(PointerStrideSCEV, m_scev_APInt(Stride)))
@@ -919,15 +900,10 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
     // To be conservative, the pass would not promote pointers that aren't in
     // address space zero. Also, the pass only handles memset length and stride
     // that are invariant for the top level loop.
-    LLVM_DEBUG(dbgs() << "  memset size is non-constant\n");
     if (Pointer->getType()->getPointerAddressSpace() != 0) {
-      LLVM_DEBUG(dbgs() << "  pointer is not in address space zero, "
-                        << "abort\n");
       return false;
     }
     if (!SE->isLoopInvariant(MemsetSizeSCEV, CurLoop)) {
-      LLVM_DEBUG(dbgs() << "  memset size is not a loop-invariant, "
-                        << "abort\n");
       return false;
     }
 
@@ -936,9 +912,6 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
     SCEVUse PositiveStrideSCEV =
         IsNegStride ? SCEVUse(SE->getNegativeSCEV(PointerStrideSCEV))
                     : SCEVUse(PointerStrideSCEV);
-    LLVM_DEBUG(dbgs() << "  MemsetSizeSCEV: " << *MemsetSizeSCEV << "\n"
-                      << "  PositiveStrideSCEV: " << *PositiveStrideSCEV
-                      << "\n");
 
     if (PositiveStrideSCEV != MemsetSizeSCEV) {
       // If an expression is covered by the loop guard, compare again and
@@ -948,13 +921,7 @@ bool LoopIdiomRecognize::processLoopMemSet(MemSetInst *MSI,
       const SCEV *FoldedMemsetSize =
           SE->applyLoopGuards(MemsetSizeSCEV, CurLoop);
 
-      LLVM_DEBUG(dbgs() << "  Try to fold SCEV based on loop guard\n"
-                        << "    FoldedMemsetSize: " << *FoldedMemsetSize << "\n"
-                        << "    FoldedPositiveStride: " << *FoldedPositiveStride
-                        << "\n");
-
       if (FoldedPositiveStride != FoldedMemsetSize) {
-        LLVM_DEBUG(dbgs() << "  SCEV don't match, abort\n");
         return false;
       }
     }
@@ -1275,10 +1242,6 @@ bool LoopIdiomRecognize::processLoopStridedStore(
     MSSAU->insertDef(cast<MemoryDef>(NewMemAcc), true);
   }
 
-  LLVM_DEBUG(dbgs() << "  Formed memset: " << *NewCall << "\n"
-                    << "    from store to: " << *Ev << " at: " << *TheStore
-                    << "\n");
-
   ORE.emit([&]() {
     OptimizationRemark R(DEBUG_TYPE, "ProcessLoopStridedStore",
                          NewCall->getDebugLoc(), Preheader);
@@ -1305,7 +1268,6 @@ bool LoopIdiomRecognize::processLoopStridedStore(
   }
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
-  ++NumMemSet;
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1583,12 +1545,6 @@ bool LoopIdiomRecognize::processLoopStoreOfLoopLoad(
     MSSAU->insertDef(cast<MemoryDef>(NewMemAcc), true);
   }
 
-  LLVM_DEBUG(dbgs() << "  Formed new call: " << *NewCall << "\n"
-                    << "    from load ptr=" << *LoadEv << " at: " << *TheLoad
-                    << "\n"
-                    << "    from store ptr=" << *StoreEv << " at: " << *TheStore
-                    << "\n");
-
   ORE.emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "ProcessLoopStoreOfLoopLoad",
                               NewCall->getDebugLoc(), Preheader)
@@ -1609,10 +1565,6 @@ bool LoopIdiomRecognize::processLoopStoreOfLoopLoad(
   deleteDeadInstruction(TheStore);
   if (MSSAU && VerifyMemorySSA)
     MSSAU->getMemorySSA()->verifyMemorySSA();
-  if (UseMemMove)
-    ++NumMemMove;
-  else
-    ++NumMemCpy;
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1624,9 +1576,6 @@ bool LoopIdiomRecognize::avoidLIRForMultiBlockLoop(bool IsMemset,
                                                    bool IsLoopMemset) {
   if (ApplyCodeSizeHeuristics && CurLoop->getNumBlocks() > 1) {
     if (CurLoop->isOutermost() && (!IsMemset || !IsLoopMemset)) {
-      LLVM_DEBUG(dbgs() << "  " << CurLoop->getHeader()->getParent()->getName()
-                        << " : LIR " << (IsMemset ? "Memset" : "Memcpy")
-                        << " avoided: multi-block top-level loop\n");
       return true;
     }
   }
@@ -1635,16 +1584,6 @@ bool LoopIdiomRecognize::avoidLIRForMultiBlockLoop(bool IsMemset,
 }
 
 bool LoopIdiomRecognize::optimizeCRCLoop(const PolynomialInfo &Info) {
-  // FIXME: Hexagon has a special HexagonLoopIdiom that optimizes CRC using
-  // carry-less multiplication instructions, which is more efficient than our
-  // Sarwate table-lookup optimization. Hence, until we're able to emit
-  // target-specific instructions for Hexagon, subsuming HexagonLoopIdiom,
-  // disable the optimization for Hexagon.
-  Module &M = *CurLoop->getHeader()->getModule();
-  Triple TT(M.getTargetTriple());
-  if (TT.getArch() == Triple::hexagon)
-    return false;
-
   LLVMContext &Ctx = Info.LHS->getContext();
   Type *CRCTy = Info.LHS->getType();
   unsigned CRCBW = CRCTy->getIntegerBitWidth();
@@ -2040,11 +1979,6 @@ void LoopIdiomRecognize::optimizeCRCLoopUsingTableLookup(
 }
 
 bool LoopIdiomRecognize::runOnNoncountableLoop() {
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " Scanning: F["
-                    << CurLoop->getHeader()->getParent()->getName()
-                    << "] Noncountable Loop %"
-                    << CurLoop->getHeader()->getName() << "\n");
-
   return recognizePopcount() || recognizeAndInsertFFS() ||
          recognizeShiftUntilBitTest() || recognizeShiftUntilZero() ||
          recognizeShiftUntilLessThan() || recognizeAndInsertStrLen();
@@ -2133,8 +2067,6 @@ public:
                m_scev_AffineAddRec(m_SCEV(LoadBaseEv), m_scev_APInt(Step))))
       return false;
 
-    LLVM_DEBUG(dbgs() << "pointer load scev: " << *LoadEv << "\n");
-
     uint64_t StepSize = Step->getZExtValue();
 
     // Verify that StepSize is consistent with platform char width.
@@ -2176,8 +2108,6 @@ public:
       const SCEV *Ev = SE->getSCEV(&PN);
       if (!Ev)
         return false;
-
-      LLVM_DEBUG(dbgs() << "loop exit phi scev: " << *Ev << "\n");
 
       // Since we verified that the loop trip count will be a valid strlen
       // idiom, we can expand all lcssa phi with {n,+,1} as (n + strlen) and use
@@ -2353,8 +2283,6 @@ bool LoopIdiomRecognize::recognizeAndInsertStrLen() {
   LoopTerm->setCondition(NewLoopCond);
   SE->forgetLoop(CurLoop);
 
-  ++NumStrLen;
-  LLVM_DEBUG(dbgs() << "  Formed strlen idiom: " << *StrLenFunc << "\n");
   ORE.emit([&]() {
     return OptimizationRemark(DEBUG_TYPE, "recognizeAndInsertStrLen",
                               CurLoop->getStartLoc(), Preheader)
@@ -3243,12 +3171,8 @@ inline match_LoopInvariant<Ty> m_LoopInvariant(const Ty &M, const Loop *L) {
 static bool detectShiftUntilBitTestIdiom(Loop *CurLoop, Value *&BaseX,
                                          Value *&BitMask, Value *&BitPos,
                                          Value *&CurrX, Instruction *&NextX) {
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE
-             " Performing shift-until-bittest idiom detection.\n");
-
   // Give up if the loop has multiple blocks or multiple backedges.
   if (CurLoop->getNumBlocks() != 1 || CurLoop->getNumBackEdges() != 1) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad block/backedge count.\n");
     return false;
   }
 
@@ -3266,7 +3190,6 @@ static bool detectShiftUntilBitTestIdiom(Loop *CurLoop, Value *&BaseX,
   if (!match(LoopHeaderBB->getTerminator(),
              m_Br(m_ICmp(Pred, m_Value(CmpLHS), m_Value(CmpRHS)),
                   m_BasicBlock(TrueBB), m_BasicBlock(FalseBB)))) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad backedge structure.\n");
     return false;
   }
 
@@ -3298,14 +3221,12 @@ static bool detectShiftUntilBitTestIdiom(Loop *CurLoop, Value *&BaseX,
   };
 
   if (!MatchVariableBitMask() && !MatchDecomposableConstantBitMask()) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad backedge comparison.\n");
     return false;
   }
 
   // Step 3: Check if the recurrence is in desirable form.
   auto *CurrXPN = dyn_cast<PHINode>(CurrX);
   if (!CurrXPN || CurrXPN->getParent() != LoopHeaderBB) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Not an expected PHI node.\n");
     return false;
   }
 
@@ -3318,7 +3239,6 @@ static bool detectShiftUntilBitTestIdiom(Loop *CurLoop, Value *&BaseX,
 
   if (!NextX || (!match(NextX, m_Shl(m_Specific(CurrX), m_One())) &&
                  !match(NextX, m_LShr(m_Specific(CurrX), m_One())))) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad recurrence.\n");
     return false;
   }
 
@@ -3336,7 +3256,6 @@ static bool detectShiftUntilBitTestIdiom(Loop *CurLoop, Value *&BaseX,
   // We expect to exit loop when comparison yields false,
   // so when it yields true we should branch back to loop header.
   if (TrueBB != LoopHeaderBB) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad backedge flow.\n");
     return false;
   }
 
@@ -3447,11 +3366,8 @@ bool LoopIdiomRecognize::recognizeShiftUntilBitTest() {
   Instruction *XNext;
   if (!detectShiftUntilBitTestIdiom(CurLoop, X, BitMask, BitPos, XCurr,
                                     XNext)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE
-               " shift-until-bittest idiom detection failed.\n");
     return MadeChange;
   }
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " shift-until-bittest idiom detected!\n");
 
   // Ok, it is the idiom we were looking for, we *could* transform this loop,
   // but is it profitable to transform?
@@ -3487,13 +3403,10 @@ bool LoopIdiomRecognize::recognizeShiftUntilBitTest() {
       IntrID, Ty, {PoisonValue::get(Ty), /*is_zero_poison=*/Builder.getTrue()});
   InstructionCost Cost = TTI->getIntrinsicInstrCost(Attrs, CostKind);
   if (Cost > TargetTransformInfo::TCC_Basic) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE
-               " Intrinsic is too costly, not beneficial\n");
     return MadeChange;
   }
   if (TTI->getArithmeticInstrCost(XNext->getOpcode(), Ty, CostKind) >
       TargetTransformInfo::TCC_Basic) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Shift is too costly, not beneficial\n");
     return MadeChange;
   }
 
@@ -3640,9 +3553,6 @@ bool LoopIdiomRecognize::recognizeShiftUntilBitTest() {
 
   // Other passes will take care of actually deleting the loop if possible.
 
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " shift-until-bittest idiom optimized!\n");
-
-  ++NumShiftUntilBitTest;
   return MadeChange;
 }
 
@@ -3680,12 +3590,8 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
                                       Value *&Start, Value *&Val,
                                       const SCEV *&ExtraOffsetExpr,
                                       bool &InvertedCond) {
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE
-             " Performing shift-until-zero idiom detection.\n");
-
   // Give up if the loop has multiple blocks or multiple backedges.
   if (CurLoop->getNumBlocks() != 1 || CurLoop->getNumBackEdges() != 1) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad block/backedge count.\n");
     return false;
   }
 
@@ -3708,7 +3614,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
       !match(ValShiftedIsZero,
              m_ICmp(Pred, m_Instruction(ValShifted), m_Zero())) ||
       !ICmpInst::isEquality(Pred)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad backedge structure.\n");
     return false;
   }
 
@@ -3716,7 +3621,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
   // FIXME: Val could be a one-input PHI node, which we should look past.
   if (!match(ValShifted, m_Shift(m_LoopInvariant(m_Value(Val), CurLoop),
                                  m_Instruction(NBits)))) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad comparisons value computation.\n");
     return false;
   }
   IntrinID = ValShifted->getOpcode() == Instruction::Shl ? Intrinsic::cttz
@@ -3741,7 +3645,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
   // Step 4: Check if the recurrence is in desirable form.
   auto *IVPN = dyn_cast<PHINode>(IV);
   if (!IVPN || IVPN->getParent() != LoopHeaderBB) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Not an expected PHI node.\n");
     return false;
   }
 
@@ -3749,7 +3652,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
   IVNext = dyn_cast<Instruction>(IVPN->getIncomingValueForBlock(LoopHeaderBB));
 
   if (!IVNext || !match(IVNext, m_Add(m_Specific(IVPN), m_One()))) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad recurrence.\n");
     return false;
   }
 
@@ -3768,7 +3670,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
   // We expect to exit loop when comparison yields true,
   // so when it yields false we should branch back to loop header.
   if (FalseBB != LoopHeaderBB) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Bad backedge flow.\n");
     return false;
   }
 
@@ -3780,7 +3681,6 @@ static bool detectShiftUntilZeroIdiom(Loop *CurLoop, ScalarEvolution *SE,
   // and the loop may never finish.
   if (ValShifted->getOpcode() == Instruction::AShr &&
       !isMustProgress(CurLoop) && !SE->isKnownNonNegative(SE->getSCEV(Val))) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE " Can not prove the loop is finite.\n");
     return false;
   }
 
@@ -3853,11 +3753,8 @@ bool LoopIdiomRecognize::recognizeShiftUntilZero() {
   bool InvertedCond;
   if (!detectShiftUntilZeroIdiom(CurLoop, SE, ValShiftedIsZero, IntrID, IV,
                                  Start, Val, ExtraOffsetExpr, InvertedCond)) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE
-               " shift-until-zero idiom detection failed.\n");
     return MadeChange;
   }
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " shift-until-zero idiom detected!\n");
 
   // Ok, it is the idiom we were looking for, we *could* transform this loop,
   // but is it profitable to transform?
@@ -3885,8 +3782,6 @@ bool LoopIdiomRecognize::recognizeShiftUntilZero() {
       IntrID, Ty, {PoisonValue::get(Ty), /*is_zero_poison=*/Builder.getFalse()});
   InstructionCost Cost = TTI->getIntrinsicInstrCost(Attrs, CostKind);
   if (Cost > TargetTransformInfo::TCC_Basic) {
-    LLVM_DEBUG(dbgs() << DEBUG_TYPE
-               " Intrinsic is too costly, not beneficial\n");
     return MadeChange;
   }
 
@@ -3992,8 +3887,5 @@ bool LoopIdiomRecognize::recognizeShiftUntilZero() {
 
   // Other passes will take care of actually deleting the loop if possible.
 
-  LLVM_DEBUG(dbgs() << DEBUG_TYPE " shift-until-zero idiom optimized!\n");
-
-  ++NumShiftUntilZero;
   return MadeChange;
 }

@@ -29,36 +29,18 @@
 
 #include "llvm/Transforms/Instrumentation/BlockCoverageInference.h"
 #include "llvm/ADT/DepthFirstIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Support/CRC.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 
 using namespace llvm;
 
-#define DEBUG_TYPE "pgo-block-coverage"
-
-STATISTIC(NumFunctions, "Number of total functions that BCI has processed");
-STATISTIC(NumIneligibleFunctions,
-          "Number of functions for which BCI cannot run on");
-STATISTIC(NumBlocks, "Number of total basic blocks that BCI has processed");
-STATISTIC(NumInstrumentedBlocks,
-          "Number of basic blocks instrumented for coverage");
-
 BlockCoverageInference::BlockCoverageInference(const Function &F,
                                                bool ForceInstrumentEntry)
     : F(F), ForceInstrumentEntry(ForceInstrumentEntry) {
   findDependencies();
   assert(!ForceInstrumentEntry || shouldInstrumentBlock(F.getEntryBlock()));
-
-  ++NumFunctions;
-  for (auto &BB : F) {
-    ++NumBlocks;
-    if (shouldInstrumentBlock(BB))
-      ++NumInstrumentedBlocks;
-  }
 }
 
 BlockCoverageInference::BlockSet
@@ -104,7 +86,6 @@ void BlockCoverageInference::findDependencies() {
   // Empirical analysis shows that this algorithm finishes within 5 seconds for
   // functions with fewer than 1.5K blocks.
   if (F.hasFnAttribute(Attribute::NoReturn) || F.size() > 1500) {
-    ++NumIneligibleFunctions;
     return;
   }
 
@@ -121,7 +102,6 @@ void BlockCoverageInference::findDependencies() {
     for (auto *N : inverse_depth_first_ext(BB, Visited))
       (void)N;
   if (F.size() != Visited.size()) {
-    ++NumIneligibleFunctions;
     return;
   }
 
@@ -210,7 +190,6 @@ void BlockCoverageInference::findDependencies() {
       Path.insert(&BB);
       while (const BasicBlock *Next = getNextOnPath(Path))
         Path.insert(Next);
-      LLVM_DEBUG(dbgs() << "Found path: " << getBlockNames(Path) << "\n");
 
       // Remove these nodes from the graph so we don't discover this path again.
       for (auto *BB : Path)
@@ -228,7 +207,6 @@ void BlockCoverageInference::findDependencies() {
       }
     }
   }
-  LLVM_DEBUG(dump(dbgs()));
 }
 
 void BlockCoverageInference::getReachableAvoiding(const BasicBlock &Start,

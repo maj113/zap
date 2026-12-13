@@ -7,8 +7,6 @@
 //===----------------------------------------------------------------------===//
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/LoopTermFold.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/LoopAnalysisManager.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopPass.h"
@@ -30,7 +28,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils.h"
@@ -43,26 +40,18 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "loop-term-fold"
-
-STATISTIC(NumTermFold,
-          "Number of terminating condition fold recognized and performed");
-
 static std::optional<std::tuple<PHINode *, PHINode *, const SCEV *, bool>>
 canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
                       const LoopInfo &LI, const TargetTransformInfo &TTI) {
   if (!L->isInnermost()) {
-    LLVM_DEBUG(dbgs() << "Cannot fold on non-innermost loop\n");
     return std::nullopt;
   }
   // Only inspect on simple loop structure
   if (!L->isLoopSimplifyForm()) {
-    LLVM_DEBUG(dbgs() << "Cannot fold on non-simple loop\n");
     return std::nullopt;
   }
 
   if (!SE.hasLoopInvariantBackedgeTakenCount(L)) {
-    LLVM_DEBUG(dbgs() << "Cannot fold on backedge that is loop variant\n");
     return std::nullopt;
   }
 
@@ -72,14 +61,9 @@ canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
     return std::nullopt;
   auto *TermCond = dyn_cast<ICmpInst>(BI->getCondition());
   if (!TermCond) {
-    LLVM_DEBUG(
-        dbgs() << "Cannot fold on branching condition that is not an ICmpInst");
     return std::nullopt;
   }
   if (!TermCond->hasOneUse()) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Cannot replace terminating condition with more than one use\n");
     return std::nullopt;
   }
 
@@ -129,17 +113,11 @@ canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
       continue;
 
     if (!SE.isSCEVable(PN.getType())) {
-      LLVM_DEBUG(dbgs() << "IV of phi '" << PN
-                        << "' is not SCEV-able, not qualified for the "
-                           "terminating condition folding.\n");
       continue;
     }
     const SCEVAddRecExpr *AddRec = dyn_cast<SCEVAddRecExpr>(SE.getSCEV(&PN));
     // Only speculate on affine AddRec
     if (!AddRec || !AddRec->isAffine()) {
-      LLVM_DEBUG(dbgs() << "SCEV of phi '" << PN
-                        << "' is not an affine add recursion, not qualified "
-                           "for the terminating condition folding.\n");
       continue;
     }
 
@@ -159,24 +137,17 @@ canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
     const SCEVAddRecExpr *PostInc = AddRec->getPostIncExpr(SE);
     const SCEV *TermValueSLocal = PostInc->evaluateAtIteration(BECount, SE);
     if (!Expander.isSafeToExpand(TermValueSLocal)) {
-      LLVM_DEBUG(
-          dbgs() << "Is not safe to expand terminating value for phi node" << PN
-                 << "\n");
       continue;
     }
 
     if (Expander.isHighCostExpansion(TermValueSLocal, L, ExpansionBudget, &TTI,
                                      InsertPt)) {
-      LLVM_DEBUG(
-          dbgs() << "Is too expensive to expand terminating value for phi node"
-                 << PN << "\n");
       continue;
     }
 
     // The candidate IV may have been otherwise dead and poison from the
     // very first iteration.  If we can't disprove that, we can't use the IV.
     if (!mustExecuteUBIfPoisonOnPathTo(&PN, LoopLatch->getTerminator(), &DT)) {
-      LLVM_DEBUG(dbgs() << "Can not prove poison safety for IV " << PN << "\n");
       continue;
     }
 
@@ -189,9 +160,6 @@ canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
         cast<Instruction>(PN.getIncomingValueForBlock(LoopLatch));
     if (!mustExecuteUBIfPoisonOnPathTo(PostIncV, LoopLatch->getTerminator(),
                                        &DT)) {
-      LLVM_DEBUG(dbgs() << "Can not prove poison safety to insert use" << PN
-                        << "\n");
-
       // If this is a complex recurrance with multiple instructions computing
       // the backedge value, we might need to strip poison flags from all of
       // them.
@@ -209,17 +177,6 @@ canFoldTermCondOfLoop(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
     TermValueS = TermValueSLocal;
     MustDropPoison = MustDropPoisonLocal;
   }
-
-  LLVM_DEBUG(if (ToFold && !ToHelpFold) dbgs()
-                 << "Cannot find other AddRec IV to help folding\n";);
-
-  LLVM_DEBUG(if (ToFold && ToHelpFold) dbgs()
-             << "\nFound loop that can fold terminating condition\n"
-             << "  BECount (SCEV): " << *SE.getBackedgeTakenCount(L) << "\n"
-             << "  TermCond: " << *TermCond << "\n"
-             << "  BrandInst: " << *BI << "\n"
-             << "  ToFold: " << *ToFold << "\n"
-             << "  ToHelpFold: " << *ToHelpFold << "\n");
 
   if (!ToFold || !ToHelpFold)
     return std::nullopt;
@@ -239,16 +196,10 @@ static bool RunTermFold(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
 
   auto [ToFold, ToHelpFold, TermValueS, MustDrop] = *Opt;
 
-  NumTermFold++;
-
   BasicBlock *LoopPreheader = L->getLoopPreheader();
   BasicBlock *LoopLatch = L->getLoopLatch();
 
   (void)ToFold;
-  LLVM_DEBUG(dbgs() << "To fold phi-node:\n"
-                    << *ToFold << "\n"
-                    << "New term-cond phi-node:\n"
-                    << *ToHelpFold << "\n");
 
   Value *StartValue = ToHelpFold->getIncomingValueForBlock(LoopPreheader);
   (void)StartValue;
@@ -268,11 +219,6 @@ static bool RunTermFold(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
   Value *TermValue = Expander.expandCodeFor(TermValueS, ToHelpFold->getType(),
                                             LoopPreheader->getTerminator());
 
-  LLVM_DEBUG(dbgs() << "Start value of new term-cond phi-node:\n"
-                    << *StartValue << "\n"
-                    << "Terminating value of new term-cond phi-node:\n"
-                    << *TermValue << "\n");
-
   // Create new terminating condition at loop latch
   CondBrInst *BI = cast<CondBrInst>(LoopLatch->getTerminator());
   ICmpInst *OldTermCond = cast<ICmpInst>(BI->getCondition());
@@ -283,11 +229,6 @@ static bool RunTermFold(Loop *L, ScalarEvolution &SE, DominatorTree &DT,
   // Swap successors to exit loop body if IV equals to new TermValue
   if (BI->getSuccessor(0) == L->getHeader())
     BI->swapSuccessors();
-
-  LLVM_DEBUG(dbgs() << "Old term-cond:\n"
-                    << *OldTermCond << "\n"
-                    << "New term-cond:\n"
-                    << *NewTermCond << "\n");
 
   BI->setCondition(NewTermCond);
 
@@ -346,18 +287,6 @@ bool LoopTermFold::runOnLoop(Loop *L, LPPassManager & /*LPM*/) {
   if (MSSAAnalysis)
     MSSA = &MSSAAnalysis->getMSSA();
   return RunTermFold(L, SE, DT, LI, TTI, TLI, MSSA);
-}
-
-PreservedAnalyses LoopTermFoldPass::run(Loop &L, LoopAnalysisManager &AM,
-                                        LoopStandardAnalysisResults &AR,
-                                        LPMUpdater &) {
-  if (!RunTermFold(&L, AR.SE, AR.DT, AR.LI, AR.TTI, AR.TLI, AR.MSSA))
-    return PreservedAnalyses::all();
-
-  auto PA = getLoopPassPreservedAnalyses();
-  if (AR.MSSA)
-    PA.preserve<MemorySSAAnalysis>();
-  return PA;
 }
 
 char LoopTermFold::ID = 0;

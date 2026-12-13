@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/Utils/Mem2Reg.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
@@ -27,10 +26,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "mem2reg"
-
-STATISTIC(NumPromoted, "Number of alloca's promoted");
 
 static bool promoteMemoryToRegister(Function &F, DominatorTree &DT,
                                     AssumptionCache &AC) {
@@ -52,7 +47,6 @@ static bool promoteMemoryToRegister(Function &F, DominatorTree &DT,
       break;
 
     PromoteMemToReg(Allocas, DT, &AC);
-    NumPromoted += Allocas.size();
     Changed = true;
   }
   return Changed;
@@ -69,48 +63,5 @@ PreservedAnalyses PromotePass::run(Function &F, FunctionAnalysisManager &AM) {
   return PA;
 }
 
-namespace {
 
-struct PromoteLegacyPass : public FunctionPass {
-  // Pass identification, replacement for typeid
-  static char ID;
 
-  PromoteLegacyPass() : FunctionPass(ID) {
-    initializePromoteLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  // runOnFunction - To run this pass, first we calculate the alloca
-  // instructions that are safe for promotion, then we promote each one.
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    DominatorTree &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    AssumptionCache &AC =
-        getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    return promoteMemoryToRegister(F, DT, AC);
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.setPreservesCFG();
-  }
-};
-
-} // end anonymous namespace
-
-char PromoteLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(PromoteLegacyPass, "mem2reg", "Promote Memory to "
-                                                    "Register",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_END(PromoteLegacyPass, "mem2reg", "Promote Memory to Register",
-                    false, false)
-
-// createPromoteMemoryToRegister - Provide an entry point to create this pass.
-FunctionPass *llvm::createPromoteMemoryToRegisterPass() {
-  return new PromoteLegacyPass();
-}

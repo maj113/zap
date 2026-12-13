@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/ScalarizeMaskedMemIntrin.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -1211,18 +1210,6 @@ bool ScalarizeMaskedMemIntrinLegacyPass::runOnFunction(Function &F) {
   if (auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>())
     DT = &DTWP->getDomTree();
   return runImpl(F, TTI, DT);
-}
-
-PreservedAnalyses
-ScalarizeMaskedMemIntrinPass::run(Function &F, FunctionAnalysisManager &AM) {
-  auto &TTI = AM.getResult<TargetIRAnalysis>(F);
-  auto *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
-  if (!runImpl(F, TTI, DT))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<TargetIRAnalysis>();
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
 }
 
 static bool optimizeBlock(BasicBlock &BB, bool &ModifiedDT,

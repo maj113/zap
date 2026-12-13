@@ -115,17 +115,6 @@ public:
   LLVM_ABI DemandedBits run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Printer pass for DemandedBits
-class DemandedBitsPrinterPass
-    : public RequiredPassInfoMixin<DemandedBitsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit DemandedBitsPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 } // end namespace llvm
 
 #endif // LLVM_ANALYSIS_DEMANDEDBITS_H

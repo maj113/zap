@@ -39,8 +39,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include <cassert>
@@ -51,13 +49,7 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "basicblock-utils"
-
-static cl::opt<unsigned> MaxDeoptOrUnreachableSuccessorCheckDepth(
-    "max-deopt-or-unreachable-succ-check-depth", cl::init(8), cl::Hidden,
-    cl::desc("Set the maximum path length when checking whether a basic block "
-             "is followed by a block that either has a terminating "
-             "deoptimizing call or is terminated with an unreachable"));
+static constexpr unsigned MaxDeoptOrUnreachableSuccessorCheckDepth = 8;
 
 /// Zap all the instructions in the block and replace them with an unreachable
 /// instruction and notify the basic block's successors that one of their
@@ -284,9 +276,6 @@ bool llvm::MergeBlockIntoPredecessor(BasicBlock *BB, DomTreeUpdater *DTU,
   if (HasLoopOrEntryConvergenceToken(BB) &&
       HasLoopOrEntryConvergenceToken(PredBB))
     return false;
-
-  LLVM_DEBUG(dbgs() << "Merging: " << BB->getName() << " into "
-                    << PredBB->getName() << "\n");
 
   // Begin by getting rid of unneeded PHIs.
   SmallVector<AssertingVH<Value>, 4> IncomingValues;
@@ -611,9 +600,6 @@ bool llvm::RemoveRedundantDbgInstrs(BasicBlock *BB) {
     MadeChanges |= removeUndefDbgAssignsFromEntryBlock(BB);
   MadeChanges |= removeRedundantDbgInstrsUsingForwardScan(BB);
 
-  if (MadeChanges)
-    LLVM_DEBUG(dbgs() << "Removed redundant dbg instrs from: "
-                      << BB->getName() << "\n");
   return MadeChanges;
 }
 
@@ -1349,7 +1335,7 @@ SplitBlockPredecessorsImpl(BasicBlock *BB, ArrayRef<BasicBlock *> Preds,
     // to be applied to the new latch.
     OldLatch = L->getLoopLatch();
   } else
-    BI->setDebugLoc(BB->getFirstNonPHIOrPseudoProbe()->getDebugLoc());
+    BI->setDebugLoc(BB->getFirstNonPHIAfterDbg()->getDebugLoc());
 
   // Move the edges from Preds to point to NewBB instead of BB.
   for (BasicBlock *Pred : Preds) {

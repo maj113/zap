@@ -28,7 +28,6 @@
 
 #include "llvm/Transforms/Utils/LCSSA.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
@@ -49,10 +48,6 @@
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/SSAUpdater.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "lcssa"
-
-STATISTIC(NumLCSSA, "Number of live out of a loop variables");
 
 #ifdef EXPENSIVE_CHECKS
 static bool VerifyLoopLCSSA = true;
@@ -149,8 +144,6 @@ formLCSSAForInstructionsImpl(SmallVectorImpl<Instruction *> &Worklist,
     // If there are no uses outside the loop, exit with no change.
     if (UsesToRewrite.empty())
       continue;
-
-    ++NumLCSSA; // We are applying the transformation
 
     // Invoke instructions are special in that their result value is not
     // available along their unwind edge. The code below tests to see whether

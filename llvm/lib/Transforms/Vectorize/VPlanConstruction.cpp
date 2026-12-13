@@ -32,7 +32,6 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/MDBuilder.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 #include "llvm/Transforms/Utils/LoopVersioning.h"
 #include "llvm/Transforms/Vectorize/LoopVectorize.h"
@@ -142,7 +141,6 @@ VPBasicBlock *PlainCFGBuilder::getOrCreateVPBB(BasicBlock *BB) {
 
   // Create new VPBB.
   StringRef Name = BB->getName();
-  LLVM_DEBUG(dbgs() << "Creating VPBasicBlock for " << Name << "\n");
   VPBasicBlock *VPBB = Plan->createVPBasicBlock(Name);
   BB2VPBB[BB] = VPBB;
   return VPBB;
@@ -402,7 +400,6 @@ std::unique_ptr<VPlan> PlainCFGBuilder::buildPlainCFG() {
     }
   }
 
-  LLVM_DEBUG(Plan->setName("Plain CFG\n"); dbgs() << *Plan);
   return std::move(Plan);
 }
 
@@ -1064,9 +1061,6 @@ bool VPlanTransforms::finalizeSCEVPredicates(VPlan &Plan,
 
   unsigned TotalComplexity = PSE.getPredicate().getComplexity();
   if (TotalComplexity && OptForSize) {
-    LLVM_DEBUG(
-        dbgs() << "LV: Not vectorizing: SCEV predicates needed for induction "
-                  "but optimizing for size\n");
     reportVectorizationFailure(
         "Runtime SCEV check is required with -Os/-Oz",
         "runtime SCEV checks needed but optimizing for size",
@@ -1075,9 +1069,6 @@ bool VPlanTransforms::finalizeSCEVPredicates(VPlan &Plan,
   }
 
   if (TotalComplexity > SCEVCheckThreshold) {
-    LLVM_DEBUG(dbgs() << "LV: Not vectorizing: Too many SCEV checks needed ("
-                      << TotalComplexity << " > " << SCEVCheckThreshold
-                      << ")\n");
     reportVectorizationFailure(
         "Too many SCEV checks needed",
         "Too many SCEV assumptions need to be made and checked at runtime",
@@ -1262,12 +1253,6 @@ bool VPlanTransforms::areAllLoadsDereferenceable(VPBasicBlock *HeaderVPBB,
   const DataLayout &DL = TheLoop->getHeader()->getDataLayout();
   for (VPBasicBlock *VPBB : vp_rpo_plain_cfg_loop_body(HeaderVPBB)) {
     for (VPRecipeBase &R : *VPBB) {
-      // Pseudo-probes are profiling placeholders with side effects but no real
-      // memory access. They are modeled as reading inaccessible memory, so skip
-      // them here to stay consistent with isReadOnlyLoop(), which classifies
-      // such loops as read-only.
-      if (match(&R, m_Intrinsic<Intrinsic::pseudoprobe>()))
-        continue;
       auto *VPI = dyn_cast<VPInstruction>(&R);
       if (!VPI || VPI->getOpcode() != Instruction::Load) {
         assert(!R.mayReadFromMemory() && "unexpected recipe reading memory");
@@ -1278,8 +1263,6 @@ bool VPlanTransforms::areAllLoadsDereferenceable(VPBasicBlock *HeaderVPBB,
       VPValue *Ptr = VPI->getOperand(0);
       const SCEV *PtrSCEV = vputils::getSCEVExprForVPValue(Ptr, PSE, TheLoop);
       if (isa<SCEVCouldNotCompute>(PtrSCEV)) {
-        LLVM_DEBUG(dbgs() << "LV: Not vectorizing: Found non-dereferenceable "
-                             "load with SCEVCouldNotCompute pointer\n");
         return false;
       }
 
@@ -2000,8 +1983,6 @@ bool VPlanTransforms::handleMaxMinNumReductions(VPlan &Plan) {
     // Bail out and abandon the current, partially modified, VPlan if we
     // encounter resume phi that cannot be updated yet.
     if (!IsTC(VecV)) {
-      LLVM_DEBUG(dbgs() << "Found resume phi we cannot update for VPlan with "
-                           "FMaxNum/FMinNum reduction.\n");
       return false;
     }
     auto *NewSel = MiddleBuilder.createSelect(

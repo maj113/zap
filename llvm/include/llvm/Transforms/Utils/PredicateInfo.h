@@ -213,7 +213,6 @@ public:
 
   LLVM_ABI void verifyPredicateInfo() const;
 
-  LLVM_ABI void dump() const;
   LLVM_ABI void print(raw_ostream &) const;
 
   const PredicateBase *getPredicateInfoFor(const Value *V) const {
@@ -232,22 +231,6 @@ private:
   // the Predicate Info, they belong to the ValueInfo structs in the ValueInfos
   // vector.
   DenseMap<const Value *, const PredicateBase *> PredicateMap;
-};
-
-/// Printer pass for \c PredicateInfo.
-class PredicateInfoPrinterPass
-    : public RequiredPassInfoMixin<PredicateInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit PredicateInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Verifier pass for \c PredicateInfo.
-struct PredicateInfoVerifierPass
-    : RequiredPassInfoMixin<PredicateInfoVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
 } // end namespace llvm

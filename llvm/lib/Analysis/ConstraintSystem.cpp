@@ -11,15 +11,12 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/Value.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 
 #include <numeric>
 #include <string>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "constraint-system"
 
 bool ConstraintSystem::eliminateUsingFM() {
   // Implementation of Fourier–Motzkin elimination, with some tricks from the
@@ -203,39 +200,8 @@ SmallVector<std::string> ConstraintSystem::getVarNamesList() const {
   return Names;
 }
 
-void ConstraintSystem::dump() const {
-#ifndef NDEBUG
-  if (Constraints.empty())
-    return;
-  SmallVector<std::string> Names = getVarNamesList();
-  for (const auto &Row : Constraints) {
-    SmallVector<std::string, 16> Parts;
-    for (const Entry &E : Row) {
-      if (E.Id > NumVariables)
-        break;
-      if (E.Id == 0)
-        continue;
-      // The Value2Index map (and hence Names) may be absent, e.g. for the
-      // temporary system solved in isConditionImplied. Fall back to a generic
-      // variable name in that case.
-      std::string Name = E.Id <= Names.size() ? Names[E.Id - 1]
-                                              : ("%v" + std::to_string(E.Id));
-      std::string Coefficient;
-      if (E.Coefficient != 1)
-        Coefficient = std::to_string(E.Coefficient) + " * ";
-      Parts.push_back(Coefficient + Name);
-    }
-    LLVM_DEBUG(dbgs() << join(Parts, " + ") << " <= " << getConstant(Row)
-                      << "\n");
-  }
-#endif
-}
-
 bool ConstraintSystem::mayHaveSolution() {
-  LLVM_DEBUG(dbgs() << "---\n");
-  LLVM_DEBUG(dump());
   bool HasSolution = mayHaveSolutionImpl();
-  LLVM_DEBUG(dbgs() << (HasSolution ? "sat" : "unsat") << "\n");
   return HasSolution;
 }
 

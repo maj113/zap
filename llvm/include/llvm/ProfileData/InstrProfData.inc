@@ -12,12 +12,6 @@
  * defined in this file affect the profile runtime ABI, the raw profile format,
  * or both.
  *
- * The file has two identical copies. The primary copy lives in LLVM and
- * the other one  sits in compiler-rt/lib/profile directory. To make changes
- * in this file, first modify the primary copy and copy it over to compiler-rt.
- * Testing of any change in this file can start only after the two copies are
- * synced up.
- *
  * The first part of the file includes macros that defines types, names, and
  * initializers for the member fields of the core data structures. The field
  * declarations for one structure is enabled by defining the field activation

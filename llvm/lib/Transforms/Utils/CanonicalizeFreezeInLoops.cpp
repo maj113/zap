@@ -28,7 +28,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/CanonicalizeFreezeInLoops.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
@@ -41,12 +40,9 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Utils.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "canon-freeze"
 
 namespace {
 
@@ -124,10 +120,6 @@ void CanonicalizeFreezeInLoopsImpl::InsertFreezeAndForgetFromSCEV(Use &U) {
   if (isGuaranteedNotToBeUndefOrPoison(ValueToFr, nullptr, UserI, &DT))
     return;
 
-  LLVM_DEBUG(dbgs() << "canonfr: inserting freeze:\n");
-  LLVM_DEBUG(dbgs() << "\tUser: " << *U.getUser() << "\n");
-  LLVM_DEBUG(dbgs() << "\tOperand: " << *U.get() << "\n");
-
   U.set(new FreezeInst(ValueToFr, ValueToFr->getName() + ".frozen",
                        PH->getTerminator()->getIterator()));
 
@@ -146,7 +138,6 @@ bool CanonicalizeFreezeInLoopsImpl::run() {
     if (!InductionDescriptor::isInductionPHI(&PHI, L, &SE, ID))
       continue;
 
-    LLVM_DEBUG(dbgs() << "canonfr: PHI: " << PHI << "\n");
     FrozenIndPHIInfo Info(&PHI, ID.getInductionBinOp());
     if (!Info.StepInst || !canHandleInst(Info.StepInst)) {
       // The stepping instruction has unknown form.
@@ -166,7 +157,6 @@ bool CanonicalizeFreezeInLoopsImpl::run() {
 
     auto Visit = [&](User *U) {
       if (auto *FI = dyn_cast<FreezeInst>(U)) {
-        LLVM_DEBUG(dbgs() << "canonfr: found: " << *FI << "\n");
         Info.FI = FI;
         Candidates.insert(Info);
       }
@@ -189,7 +179,6 @@ bool CanonicalizeFreezeInLoopsImpl::run() {
 
     // Drop flags from the step instruction.
     if (!isGuaranteedNotToBeUndefOrPoison(StepI, nullptr, StepI, &DT)) {
-      LLVM_DEBUG(dbgs() << "canonfr: drop flags: " << *StepI << "\n");
       StepI->dropPoisonGeneratingFlags();
       SE.forgetValue(StepI);
     }
@@ -204,7 +193,6 @@ bool CanonicalizeFreezeInLoopsImpl::run() {
   // Finally, remove the old freeze instructions.
   for (const auto &Item : Candidates) {
     auto *FI = Item.FI;
-    LLVM_DEBUG(dbgs() << "canonfr: removing " << *FI << "\n");
     SE.forgetValue(FI);
     FI->replaceAllUsesWith(FI->getOperand(0));
     FI->eraseFromParent();
@@ -235,16 +223,6 @@ bool CanonicalizeFreezeInLoops::runOnLoop(Loop *L, LPPassManager &) {
   auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
   auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
   return CanonicalizeFreezeInLoopsImpl(L, SE, DT).run();
-}
-
-PreservedAnalyses
-CanonicalizeFreezeInLoopsPass::run(Loop &L, LoopAnalysisManager &AM,
-                                   LoopStandardAnalysisResults &AR,
-                                   LPMUpdater &U) {
-  if (!CanonicalizeFreezeInLoopsImpl(&L, AR.SE, AR.DT).run())
-    return PreservedAnalyses::all();
-
-  return getLoopPassPreservedAnalyses();
 }
 
 INITIALIZE_PASS_BEGIN(CanonicalizeFreezeInLoops, "canon-freeze",

@@ -394,7 +394,6 @@ public:
   void addIntLoopAttribute(StringRef Name, unsigned Value,
                            ArrayRef<StringRef> RemovePrefixes = {}) const;
 
-  void dump() const;
   void dumpVerbose() const;
 
   /// Return the debug location of the start of this loop.
@@ -408,8 +407,7 @@ public:
   LocRange getLocRange() const;
 
   /// Return a string containing the debug location of the loop (file name +
-  /// line number if present, otherwise module name). Meant to be used for debug
-  /// printing within LLVM_DEBUG.
+  /// line number if present, otherwise module name).
   std::string getLocStr() const;
 
   StringRef getName() const {
@@ -599,20 +597,6 @@ public:
   typedef LoopInfo Result;
 
   LLVM_ABI LoopInfo run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Printer pass for the \c LoopAnalysis results.
-class LoopPrinterPass : public RequiredPassInfoMixin<LoopPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit LoopPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Verifier pass for the \c LoopAnalysis results.
-struct LoopVerifierPass : public RequiredPassInfoMixin<LoopVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
 /// The legacy pass manager's analysis pass to compute loop information.

@@ -13,18 +13,12 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/LowerInvoke.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/Local.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "lower-invoke"
-
-STATISTIC(NumInvokes, "Number of invokes replaced");
 
 namespace {
 class LowerInvokeLegacyPass : public FunctionPass {
@@ -47,7 +41,6 @@ static bool runImpl(Function &F) {
   for (BasicBlock &BB : F)
     if (InvokeInst *II = dyn_cast<InvokeInst>(BB.getTerminator())) {
       changeToCall(II);
-      ++NumInvokes;
       Changed = true;
     }
   return Changed;
@@ -64,11 +57,3 @@ FunctionPass *llvm::createLowerInvokePass() {
   return new LowerInvokeLegacyPass();
 }
 
-PreservedAnalyses LowerInvokePass::run(Function &F,
-                                       FunctionAnalysisManager &AM) {
-  bool Changed = runImpl(F);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return PreservedAnalyses::none();
-}

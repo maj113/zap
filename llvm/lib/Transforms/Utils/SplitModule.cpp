@@ -31,7 +31,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MD5.h"
 #include "llvm/Support/raw_ostream.h"
@@ -45,8 +44,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "split-module"
 
 namespace {
 
@@ -116,8 +113,6 @@ static void findPartitions(Module &M, ClusterIDMapType &ClusterIDMap,
   // At this point module should have the proper mix of globals and locals.
   // As we attempt to partition this module, we must not change any
   // locals to globals.
-  LLVM_DEBUG(dbgs() << "Partition module with (" << M.size()
-                    << ") functions\n");
   ClusterMapType GVtoClusterMap;
   ComdatMembersType ComdatMembers;
 
@@ -182,17 +177,10 @@ static void findPartitions(Module &M, ClusterIDMapType &ClusterIDMap,
     unsigned CurrentClusterSize = BalancingQueue.top().second;
     BalancingQueue.pop();
 
-    LLVM_DEBUG(dbgs() << "Root[" << CurrentClusterID << "] cluster_size("
-                      << std::distance(GVtoClusterMap.member_begin(*C),
-                                       GVtoClusterMap.member_end())
-                      << ") ----> " << C->getData()->getName() << "\n");
-
     for (ClusterMapType::member_iterator MI = GVtoClusterMap.findLeader(*C);
          MI != GVtoClusterMap.member_end(); ++MI) {
       if (!Visited.insert(*MI).second)
         continue;
-      LLVM_DEBUG(dbgs() << "----> " << (*MI)->getName()
-                        << ((*MI)->hasLocalLinkage() ? " l " : " e ") << "\n");
       Visited.insert(*MI);
       ClusterIDMap[*MI] = CurrentClusterID;
       CurrentClusterSize++;

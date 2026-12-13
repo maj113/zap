@@ -712,39 +712,6 @@ private:
   friend struct AnalysisInfoMixin<DependenceAnalysis>;
 }; // class DependenceAnalysis
 
-/// Printer pass to dump DA results.
-struct DependenceAnalysisPrinterPass
-    : public RequiredPassInfoMixin<DependenceAnalysisPrinterPass> {
-  DependenceAnalysisPrinterPass(raw_ostream &OS, bool NormalizeResults = false)
-      : OS(OS), NormalizeResults(NormalizeResults) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-
-private:
-  raw_ostream &OS;
-  bool NormalizeResults;
-}; // class DependenceAnalysisPrinterPass
-
-/// Legacy pass manager pass to access dependence information
-class LLVM_ABI DependenceAnalysisWrapperPass : public FunctionPass {
-public:
-  static char ID; // Class identification, replacement for typeinfo
-  DependenceAnalysisWrapperPass();
-
-  bool runOnFunction(Function &F) override;
-  void releaseMemory() override;
-  void getAnalysisUsage(AnalysisUsage &) const override;
-  void print(raw_ostream &, const Module * = nullptr) const override;
-  DependenceInfo &getDI() const;
-
-private:
-  std::unique_ptr<DependenceInfo> info;
-}; // class DependenceAnalysisWrapperPass
-
-/// createDependenceAnalysisPass - This creates an instance of the
-/// DependenceAnalysis wrapper pass.
-LLVM_ABI FunctionPass *createDependenceAnalysisWrapperPass();
-
 } // namespace llvm
 
 #endif

@@ -46,7 +46,6 @@
 
 #include "llvm/Analysis/DependenceAnalysis.h"
 #include "AnalysisOptions.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/Delinearization.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -62,36 +61,8 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "da"
-
 //===----------------------------------------------------------------------===//
 // statistics
-
-STATISTIC(TotalArrayPairs, "Array pairs tested");
-STATISTIC(NonlinearSubscriptPairs, "Nonlinear subscript pairs");
-STATISTIC(ZIVapplications, "ZIV applications");
-STATISTIC(ZIVindependence, "ZIV independence");
-STATISTIC(StrongSIVapplications, "Strong SIV applications");
-STATISTIC(StrongSIVsuccesses, "Strong SIV successes");
-STATISTIC(StrongSIVindependence, "Strong SIV independence");
-STATISTIC(WeakCrossingSIVapplications, "Weak-Crossing SIV applications");
-STATISTIC(WeakCrossingSIVsuccesses, "Weak-Crossing SIV successes");
-STATISTIC(WeakCrossingSIVindependence, "Weak-Crossing SIV independence");
-STATISTIC(ExactSIVapplications, "Exact SIV applications");
-STATISTIC(ExactSIVsuccesses, "Exact SIV successes");
-STATISTIC(ExactSIVindependence, "Exact SIV independence");
-STATISTIC(WeakZeroSIVapplications, "Weak-Zero SIV applications");
-STATISTIC(WeakZeroSIVsuccesses, "Weak-Zero SIV successes");
-STATISTIC(WeakZeroSIVindependence, "Weak-Zero SIV independence");
-STATISTIC(ExactRDIVapplications, "Exact RDIV applications");
-STATISTIC(ExactRDIVindependence, "Exact RDIV independence");
-STATISTIC(GCDapplications, "GCD applications");
-STATISTIC(GCDsuccesses, "GCD successes");
-STATISTIC(GCDindependence, "GCD independence");
-STATISTIC(BanerjeeApplications, "Banerjee applications");
-STATISTIC(BanerjeeIndependence, "Banerjee independence");
-STATISTIC(BanerjeeSuccesses, "Banerjee successes");
-STATISTIC(SameSDLoopsCount, "Loops with Same iteration Space and Depth");
 
 //===----------------------------------------------------------------------===//
 // basics
@@ -110,41 +81,7 @@ DependenceAnalysis::run(Function &F, FunctionAnalysisManager &FAM) {
 
 AnalysisKey DependenceAnalysis::Key;
 
-INITIALIZE_PASS_BEGIN(DependenceAnalysisWrapperPass, "da",
-                      "Dependence Analysis", true, true)
-INITIALIZE_PASS_DEPENDENCY(LoopInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(ScalarEvolutionWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_END(DependenceAnalysisWrapperPass, "da", "Dependence Analysis",
-                    true, true)
 
-char DependenceAnalysisWrapperPass::ID = 0;
-
-DependenceAnalysisWrapperPass::DependenceAnalysisWrapperPass()
-    : FunctionPass(ID) {}
-
-FunctionPass *llvm::createDependenceAnalysisWrapperPass() {
-  return new DependenceAnalysisWrapperPass();
-}
-
-bool DependenceAnalysisWrapperPass::runOnFunction(Function &F) {
-  auto &AA = getAnalysis<AAResultsWrapperPass>().getAAResults();
-  auto &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-  auto &LI = getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-  info.reset(new DependenceInfo(&F, &AA, &SE, &LI));
-  return false;
-}
-
-DependenceInfo &DependenceAnalysisWrapperPass::getDI() const { return *info; }
-
-void DependenceAnalysisWrapperPass::releaseMemory() { info.reset(); }
-
-void DependenceAnalysisWrapperPass::getAnalysisUsage(AnalysisUsage &AU) const {
-  AU.setPreservesAll();
-  AU.addRequiredTransitive<AAResultsWrapperPass>();
-  AU.addRequiredTransitive<ScalarEvolutionWrapperPass>();
-  AU.addRequiredTransitive<LoopInfoWrapperPass>();
-}
 
 namespace {
 
@@ -239,68 +176,6 @@ private:
 
 } // anonymous namespace
 
-// Used to test the dependence analyzer.
-// Looks through the function, noting instructions that may access memory.
-// Calls depends() on every possible pair and prints out the result.
-// Ignores all other instructions.
-static void dumpExampleDependence(raw_ostream &OS, DependenceInfo *DA,
-                                  ScalarEvolution &SE, LoopInfo &LI,
-                                  bool NormalizeResults) {
-  auto *F = DA->getFunction();
-
-  for (inst_iterator SrcI = inst_begin(F), SrcE = inst_end(F); SrcI != SrcE;
-       ++SrcI) {
-    if (SrcI->mayReadOrWriteMemory()) {
-      for (inst_iterator DstI = SrcI, DstE = inst_end(F); DstI != DstE;
-           ++DstI) {
-        if (DstI->mayReadOrWriteMemory()) {
-          OS << "Src:" << *SrcI << " --> Dst:" << *DstI << "\n";
-          OS << "  da analyze - ";
-          if (auto D = DA->depends(&*SrcI, &*DstI,
-                                   /*UnderRuntimeAssumptions=*/true)) {
-
-#ifndef NDEBUG
-            // Verify that the distance being zero is equivalent to the
-            // direction being EQ.
-            for (unsigned Level = 1; Level <= D->getLevels(); Level++) {
-              const SCEV *Distance = D->getDistance(Level);
-              bool IsDistanceZero = Distance && Distance->isZero();
-              bool IsDirectionEQ =
-                  D->getDirection(Level) == Dependence::DVEntry::EQ;
-              assert(IsDistanceZero == IsDirectionEQ &&
-                     "Inconsistent distance and direction.");
-            }
-#endif
-
-            // Normalize negative direction vectors if required by clients.
-            if (NormalizeResults && D->normalize(&SE))
-              OS << "normalized - ";
-            D->dump(OS);
-          } else
-            OS << "none!\n";
-        }
-      }
-    }
-  }
-}
-
-void DependenceAnalysisWrapperPass::print(raw_ostream &OS,
-                                          const Module *) const {
-  dumpExampleDependence(
-      OS, info.get(), getAnalysis<ScalarEvolutionWrapperPass>().getSE(),
-      getAnalysis<LoopInfoWrapperPass>().getLoopInfo(), false);
-}
-
-PreservedAnalyses
-DependenceAnalysisPrinterPass::run(Function &F, FunctionAnalysisManager &FAM) {
-  OS << "Printing analysis 'Dependence Analysis' for function '" << F.getName()
-     << "':\n";
-  dumpExampleDependence(OS, &FAM.getResult<DependenceAnalysis>(F),
-                        FAM.getResult<ScalarEvolutionAnalysis>(F),
-                        FAM.getResult<LoopAnalysis>(F), NormalizeResults);
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 // Dependence methods
 
@@ -394,11 +269,7 @@ bool FullDependence::normalize(ScalarEvolution *SE) {
   if (!isDirectionNegative())
     return false;
 
-  LLVM_DEBUG(dbgs() << "Before normalizing negative direction vectors:\n";
-             dump(dbgs()););
   negate(*SE);
-  LLVM_DEBUG(dbgs() << "After normalizing negative direction vectors:\n";
-             dump(dbgs()););
   return true;
 }
 
@@ -864,19 +735,12 @@ static bool isDependenceTestEnabled(const AnalysisOptions &Opts,
 // Return true if dependence disproved.
 bool DependenceInfo::testZIV(const SCEV *Src, const SCEV *Dst,
                              FullDependence &Result) const {
-  LLVM_DEBUG(dbgs() << "    src = " << *Src << "\n");
-  LLVM_DEBUG(dbgs() << "    dst = " << *Dst << "\n");
-  ++ZIVapplications;
   if (SE->isKnownPredicate(CmpInst::ICMP_EQ, Src, Dst)) {
-    LLVM_DEBUG(dbgs() << "    provably dependent\n");
     return false; // provably dependent
   }
   if (SE->isKnownPredicate(CmpInst::ICMP_NE, Src, Dst)) {
-    LLVM_DEBUG(dbgs() << "    provably independent\n");
-    ++ZIVindependence;
     return true; // provably independent
   }
-  LLVM_DEBUG(dbgs() << "    possibly dependent\n");
   return false; // possibly dependent
 }
 
@@ -919,22 +783,12 @@ bool DependenceInfo::strongSIVtest(const SCEVAddRecExpr *Src,
          "Expecting same coefficient in Strong SIV test");
   const SCEV *SrcConst = Src->getStart();
   const SCEV *DstConst = Dst->getStart();
-  LLVM_DEBUG(dbgs() << "\tStrong SIV test\n");
-  LLVM_DEBUG(dbgs() << "\t    Coeff = " << *Coeff);
-  LLVM_DEBUG(dbgs() << ", " << *Coeff->getType() << "\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcConst = " << *SrcConst);
-  LLVM_DEBUG(dbgs() << ", " << *SrcConst->getType() << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstConst = " << *DstConst);
-  LLVM_DEBUG(dbgs() << ", " << *DstConst->getType() << "\n");
-  ++StrongSIVapplications;
   assert(0 < Level && Level <= CommonLevels && "level out of range");
   Level--;
 
   const SCEV *Delta = minusSCEVNoSignedOverflow(SrcConst, DstConst, *SE);
   if (!Delta)
     return false;
-  LLVM_DEBUG(dbgs() << "\t    Delta = " << *Delta);
-  LLVM_DEBUG(dbgs() << ", " << *Delta->getType() << "\n");
 
   // Can we compute distance?
   if (isa<SCEVConstant>(Delta) && isa<SCEVConstant>(Coeff)) {
@@ -943,13 +797,9 @@ bool DependenceInfo::strongSIVtest(const SCEVAddRecExpr *Src,
     APInt Distance = ConstDelta; // these need to be initialized
     APInt Remainder = ConstDelta;
     APInt::sdivrem(ConstDelta, ConstCoeff, Distance, Remainder);
-    LLVM_DEBUG(dbgs() << "\t    Distance = " << Distance << "\n");
-    LLVM_DEBUG(dbgs() << "\t    Remainder = " << Remainder << "\n");
     // Make sure Coeff divides Delta exactly
     if (Remainder != 0) {
       // Coeff doesn't divide Distance, no dependence
-      ++StrongSIVindependence;
-      ++StrongSIVsuccesses;
       return true;
     }
     Result.DV[Level].Distance = SE->getConstant(Distance);
@@ -959,37 +809,28 @@ bool DependenceInfo::strongSIVtest(const SCEVAddRecExpr *Src,
       Result.DV[Level].Direction &= Dependence::DVEntry::GT;
     else
       Result.DV[Level].Direction &= Dependence::DVEntry::EQ;
-    ++StrongSIVsuccesses;
   } else if (Delta->isZero()) {
     // Check if coefficient could be zero. If so, 0/0 is undefined and we
     // cannot conclude that only same-iteration dependencies exist.
     // When coeff=0, all iterations access the same location.
     if (SE->isKnownNonZero(Coeff)) {
-      LLVM_DEBUG(
-          dbgs() << "\t    Coefficient proven non-zero by SCEV analysis\n");
     } else {
       // Cannot prove at compile time, would need runtime assumption.
       if (UnderRuntimeAssumptions) {
         const SCEVPredicate *Pred = SE->getComparePredicate(
             ICmpInst::ICMP_NE, Coeff, SE->getZero(Coeff->getType()));
         Result.Assumptions = Result.Assumptions.getUnionWith(Pred, *SE);
-        LLVM_DEBUG(dbgs() << "\t    Added runtime assumption: " << *Coeff
-                          << " != 0\n");
       } else {
         // Cannot add runtime assumptions, this test cannot handle this case.
         // Let more complex tests try.
-        LLVM_DEBUG(dbgs() << "\t    Would need runtime assumption " << *Coeff
-                          << " != 0, but not allowed. Failing this test.\n");
         return false;
       }
     }
     // Since 0/X == 0 (where X is known non-zero or assumed non-zero).
     Result.DV[Level].Distance = Delta;
     Result.DV[Level].Direction &= Dependence::DVEntry::EQ;
-    ++StrongSIVsuccesses;
   } else {
     if (Coeff->isOne()) {
-      LLVM_DEBUG(dbgs() << "\t    Distance = " << *Delta << "\n");
       Result.DV[Level].Distance = Delta; // since X/1 == X
     }
 
@@ -1011,8 +852,6 @@ bool DependenceInfo::strongSIVtest(const SCEVAddRecExpr *Src,
     if ((DeltaMaybeNegative && CoeffMaybePositive) ||
         (DeltaMaybePositive && CoeffMaybeNegative))
       NewDirection |= Dependence::DVEntry::GT;
-    if (NewDirection < Result.DV[Level].Direction)
-      ++StrongSIVsuccesses;
     Result.DV[Level].Direction &= NewDirection;
   }
   return false;
@@ -1060,18 +899,12 @@ bool DependenceInfo::weakCrossingSIVtest(const SCEVAddRecExpr *Src,
   assert(Coeff == SE->getNegativeSCEV(Dst->getStepRecurrence(*SE)) &&
          "Unexpected input for weakCrossingSIVtest");
 
-  LLVM_DEBUG(dbgs() << "\tWeak-Crossing SIV test\n");
-  LLVM_DEBUG(dbgs() << "\t    Coeff = " << *Coeff << "\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcConst = " << *SrcConst << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstConst = " << *DstConst << "\n");
-  ++WeakCrossingSIVapplications;
   assert(0 < Level && Level <= CommonLevels && "Level out of range");
   Level--;
   const SCEV *Delta = minusSCEVNoSignedOverflow(DstConst, SrcConst, *SE);
   if (!Delta)
     return false;
 
-  LLVM_DEBUG(dbgs() << "\t    Delta = " << *Delta << "\n");
   const SCEVConstant *ConstCoeff = dyn_cast<SCEVConstant>(Coeff);
   if (!ConstCoeff)
     return false;
@@ -1082,15 +915,11 @@ bool DependenceInfo::weakCrossingSIVtest(const SCEVAddRecExpr *Src,
 
   ConstantRange SrcRange = SE->getSignedRange(Src);
   ConstantRange DstRange = SE->getSignedRange(Dst);
-  LLVM_DEBUG(dbgs() << "\t    SrcRange = " << SrcRange << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstRange = " << DstRange << "\n");
   if (SrcRange.intersectWith(DstRange).isSingleElement()) {
     // The ranges touch at exactly one value (i = i' = 0 or i = i' = BTC).
     Result.DV[Level].Direction &= ~Dependence::DVEntry::LT;
     Result.DV[Level].Direction &= ~Dependence::DVEntry::GT;
-    ++WeakCrossingSIVsuccesses;
     if (!Result.DV[Level].Direction) {
-      ++WeakCrossingSIVindependence;
       return true;
     }
     Result.DV[Level].Distance = SE->getZero(Delta->getType());
@@ -1103,20 +932,15 @@ bool DependenceInfo::weakCrossingSIVtest(const SCEVAddRecExpr *Src,
   APInt Distance = APDelta; // these need to be initialzed
   APInt Remainder = APDelta;
   APInt::sdivrem(APDelta, APCoeff, Distance, Remainder);
-  LLVM_DEBUG(dbgs() << "\t    Remainder = " << Remainder << "\n");
   if (Remainder != 0) {
     // Coeff doesn't divide Delta, no dependence
-    ++WeakCrossingSIVindependence;
-    ++WeakCrossingSIVsuccesses;
     return true;
   }
-  LLVM_DEBUG(dbgs() << "\t    Distance = " << Distance << "\n");
 
   // if 2*Coeff doesn't divide Delta, then the equal direction isn't possible
   if (Distance[0]) {
     // Equal direction isn't possible
     Result.DV[Level].Direction &= ~Dependence::DVEntry::EQ;
-    ++WeakCrossingSIVsuccesses;
   }
   return false;
 }
@@ -1137,9 +961,6 @@ bool DependenceInfo::weakCrossingSIVtest(const SCEVAddRecExpr *Src,
 static std::optional<bool> findGCD(unsigned Bits, const APInt &AM,
                                    const APInt &BM, const APInt &Delta,
                                    APInt &G, APInt &X, APInt &Y) {
-  LLVM_DEBUG(dbgs() << "\t    AM = " << AM << "\n");
-  LLVM_DEBUG(dbgs() << "\t    BM = " << BM << "\n");
-  LLVM_DEBUG(dbgs() << "\t    Delta = " << Delta << "\n");
   APInt A0(Bits, 1, true), A1(Bits, 0, true);
   APInt B0(Bits, 0, true), B1(Bits, 1, true);
 
@@ -1161,7 +982,6 @@ static std::optional<bool> findGCD(unsigned Bits, const APInt &AM,
     APInt::sdivrem(G0, G1, Q, R);
   }
   G = G1;
-  LLVM_DEBUG(dbgs() << "\t    GCD = " << G << "\n");
   X = AM.slt(0) ? -A1 : A1;
   Y = BM.slt(0) ? B1 : -B1;
 
@@ -1248,18 +1068,14 @@ inferDomainOfAffine(OverflowSafeSignedAPInt A, OverflowSafeSignedAPInt B,
   OverflowSafeSignedAPInt TL, TU;
   if (A->sgt(0)) {
     TL = ceilingOfQuotient(-B, A);
-    LLVM_DEBUG(if (TL) dbgs() << "\t    Possible TL = " << *TL << "\n");
 
     // New bound check - modification to Banerjee's e3 check
     TU = floorOfQuotient(UB - B, A);
-    LLVM_DEBUG(if (TU) dbgs() << "\t    Possible TU = " << *TU << "\n");
   } else {
     TU = floorOfQuotient(-B, A);
-    LLVM_DEBUG(if (TU) dbgs() << "\t    Possible TU = " << *TU << "\n");
 
     // New bound check - modification to Banerjee's e3 check
     TL = ceilingOfQuotient(UB - B, A);
-    LLVM_DEBUG(if (TL) dbgs() << "\t    Possible TL = " << *TL << "\n");
   }
   return std::make_pair(TL, TU);
 }
@@ -1289,15 +1105,9 @@ bool DependenceInfo::exactSIVtest(const SCEVAddRecExpr *Src,
   if (!isDependenceTestEnabled(Opts, DependenceTestType::ExactSIV))
     return false;
 
-  LLVM_DEBUG(dbgs() << "\tExact SIV test\n");
-  ++ExactSIVapplications;
   assert(0 < Level && Level <= CommonLevels && "Level out of range");
   Level--;
   bool Res = exactTestImpl(Src, Dst, Result, Level);
-  if (Res) {
-    ++ExactSIVsuccesses;
-    ++ExactSIVindependence;
-  }
   return Res;
 }
 
@@ -1318,7 +1128,6 @@ bool DependenceInfo::weakZeroSIVtestImpl(const SCEVAddRecExpr *AR,
   if (Const == ARConst && SE->isKnownNonZero(ARCoeff)) {
     if (Level < CommonLevels) {
       Result.DV[Level].Direction &= Dependence::DVEntry::LE;
-      ++WeakZeroSIVsuccesses;
     }
     return false; // dependences caused by first iteration
   }
@@ -1332,7 +1141,6 @@ bool DependenceInfo::weakZeroSIVtestImpl(const SCEVAddRecExpr *AR,
 
   if (const SCEV *UpperBound =
           collectUpperBound(AR->getLoop(), Delta->getType())) {
-    LLVM_DEBUG(dbgs() << "\t    UpperBound = " << *UpperBound << "\n");
     bool OverlapAtLast = [&] {
       if (!SE->isKnownNonZero(ConstCoeff))
         return false;
@@ -1343,7 +1151,6 @@ bool DependenceInfo::weakZeroSIVtestImpl(const SCEVAddRecExpr *AR,
       // dependences caused by last iteration
       if (Level < CommonLevels) {
         Result.DV[Level].Direction &= Dependence::DVEntry::GE;
-        ++WeakZeroSIVsuccesses;
       }
       return false;
     }
@@ -1352,8 +1159,6 @@ bool DependenceInfo::weakZeroSIVtestImpl(const SCEVAddRecExpr *AR,
   // if ARCoeff doesn't divide Delta, then no dependence
   if (isa<SCEVConstant>(Delta) &&
       !isRemainderZero(cast<SCEVConstant>(Delta), ConstCoeff)) {
-    ++WeakZeroSIVindependence;
-    ++WeakZeroSIVsuccesses;
     return true;
   }
   return false;
@@ -1400,11 +1205,6 @@ bool DependenceInfo::weakZeroSrcSIVtest(const SCEV *SrcConst,
   // record a direction.
   [[maybe_unused]] const SCEV *DstCoeff = Dst->getStepRecurrence(*SE);
   [[maybe_unused]] const SCEV *DstConst = Dst->getStart();
-  LLVM_DEBUG(dbgs() << "\tWeak-Zero (src) SIV test\n");
-  LLVM_DEBUG(dbgs() << "\t    DstCoeff = " << *DstCoeff << "\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcConst = " << *SrcConst << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstConst = " << *DstConst << "\n");
-  ++WeakZeroSIVapplications;
   assert(0 < Level && Level <= MaxLevels && "Level out of range");
   Level--;
 
@@ -1458,11 +1258,6 @@ bool DependenceInfo::weakZeroDstSIVtest(const SCEVAddRecExpr *Src,
   // Src and Dst loops. If it isn't, then there's no need to record a direction.
   [[maybe_unused]] const SCEV *SrcCoeff = Src->getStepRecurrence(*SE);
   [[maybe_unused]] const SCEV *SrcConst = Src->getStart();
-  LLVM_DEBUG(dbgs() << "\tWeak-Zero (dst) SIV test\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcCoeff = " << *SrcCoeff << "\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcConst = " << *SrcConst << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstConst = " << *DstConst << "\n");
-  ++WeakZeroSIVapplications;
   assert(0 < Level && Level <= SrcLevels && "Level out of range");
   Level--;
 
@@ -1481,11 +1276,7 @@ bool DependenceInfo::exactRDIVtest(const SCEVAddRecExpr *Src,
   if (!isDependenceTestEnabled(Opts, DependenceTestType::ExactRDIV))
     return false;
 
-  LLVM_DEBUG(dbgs() << "\tExact RDIV test\n");
-  ++ExactRDIVapplications;
   bool Res = exactTestImpl(Src, Dst, Result, std::nullopt);
-  if (Res)
-    ++ExactRDIVindependence;
   return Res;
 }
 
@@ -1497,15 +1288,10 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
   const SCEV *SrcConst = Src->getStart();
   const SCEV *DstCoeff = Dst->getStepRecurrence(*SE);
   const SCEV *DstConst = Dst->getStart();
-  LLVM_DEBUG(dbgs() << "\t    SrcCoeff = " << *SrcCoeff << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstCoeff = " << *DstCoeff << "\n");
-  LLVM_DEBUG(dbgs() << "\t    SrcConst = " << *SrcConst << "\n");
-  LLVM_DEBUG(dbgs() << "\t    DstConst = " << *DstConst << "\n");
 
   const SCEV *Delta = minusSCEVNoSignedOverflow(DstConst, SrcConst, *SE);
   if (!Delta)
     return false;
-  LLVM_DEBUG(dbgs() << "\t    Delta = " << *Delta << "\n");
   const SCEVConstant *ConstDelta = dyn_cast<SCEVConstant>(Delta);
   const SCEVConstant *ConstSrcCoeff = dyn_cast<SCEVConstant>(SrcCoeff);
   const SCEVConstant *ConstDstCoeff = dyn_cast<SCEVConstant>(DstCoeff);
@@ -1528,27 +1314,18 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
     return true;
   }
 
-  LLVM_DEBUG(dbgs() << "\t    X = " << X << ", Y = " << Y << "\n");
-
   // since SCEV construction seems to normalize, LM = 0
   std::optional<APInt> SrcUM =
       collectNonNegativeConstantUpperBound(Src->getLoop(), Delta->getType());
-  if (SrcUM)
-    LLVM_DEBUG(dbgs() << "\t    SrcUM = " << *SrcUM << "\n");
 
   std::optional<APInt> DstUM =
       collectNonNegativeConstantUpperBound(Dst->getLoop(), Delta->getType());
-  if (DstUM)
-    LLVM_DEBUG(dbgs() << "\t    DstUM = " << *DstUM << "\n");
 
   OverflowSafeSignedAPInt TC = CM.sdiv(G);
   OverflowSafeSignedAPInt TX = OverflowSafeSignedAPInt(X) * TC;
   OverflowSafeSignedAPInt TY = OverflowSafeSignedAPInt(Y) * TC;
   if (!TC || !TX || !TY)
     return false;
-  LLVM_DEBUG(dbgs() << "\t    TC = " << *TC << "\n");
-  LLVM_DEBUG(dbgs() << "\t    TX = " << *TX << "\n");
-  LLVM_DEBUG(dbgs() << "\t    TY = " << *TY << "\n");
 
   APInt TB = BM.sdiv(G);
   APInt TA = AM.sdiv(G);
@@ -1564,9 +1341,6 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
   // where k is an arbitrary integer.
   auto [TL0, TU0] = inferDomainOfAffine(TB, TX, SrcUM);
   auto [TL1, TU1] = inferDomainOfAffine(TA, TY, DstUM);
-
-  LLVM_DEBUG(dbgs() << "\t    TA = " << TA << "\n");
-  LLVM_DEBUG(dbgs() << "\t    TB = " << TB << "\n");
 
   auto GetMaxOrMin = [](const OverflowSafeSignedAPInt &V0,
                         const OverflowSafeSignedAPInt &V1,
@@ -1587,8 +1361,6 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
 
   APInt TL = std::move(*OptTL);
   APInt TU = std::move(*OptTU);
-  LLVM_DEBUG(dbgs() << "\t    TL = " << TL << "\n");
-  LLVM_DEBUG(dbgs() << "\t    TU = " << TU << "\n");
 
   if (TL.sgt(TU))
     return true;
@@ -1614,9 +1386,6 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
   if (!LowerDistance || !UpperDistance)
     return false;
 
-  LLVM_DEBUG(dbgs() << "\t    LowerDistance = " << *LowerDistance << "\n");
-  LLVM_DEBUG(dbgs() << "\t    UpperDistance = " << *UpperDistance << "\n");
-
   if (LowerDistance->sle(0) && UpperDistance->sge(0))
     NewDirection |= Dependence::DVEntry::EQ;
   if (LowerDistance->slt(0))
@@ -1626,8 +1395,6 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
 
   // finished
   Result.DV[*Level].Direction &= NewDirection;
-  LLVM_DEBUG(dbgs() << "\t    Result = ");
-  LLVM_DEBUG(Result.dump(dbgs()));
   return Result.DV[*Level].Direction == Dependence::DVEntry::NONE;
 }
 
@@ -1642,8 +1409,6 @@ bool DependenceInfo::exactTestImpl(const SCEVAddRecExpr *Src,
 bool DependenceInfo::testSIV(const SCEV *Src, const SCEV *Dst, unsigned &Level,
                              FullDependence &Result,
                              bool UnderRuntimeAssumptions) {
-  LLVM_DEBUG(dbgs() << "    src = " << *Src << "\n");
-  LLVM_DEBUG(dbgs() << "    dst = " << *Dst << "\n");
   const SCEVAddRecExpr *SrcAddRec = dyn_cast<SCEVAddRecExpr>(Src);
   const SCEVAddRecExpr *DstAddRec = dyn_cast<SCEVAddRecExpr>(Dst);
   if (SrcAddRec && DstAddRec) {
@@ -1689,8 +1454,6 @@ bool DependenceInfo::testSIV(const SCEV *Src, const SCEV *Dst, unsigned &Level,
 // Return true if dependence disproved.
 bool DependenceInfo::testRDIV(const SCEV *Src, const SCEV *Dst,
                               FullDependence &Result) const {
-  LLVM_DEBUG(dbgs() << "    src = " << *Src << "\n");
-  LLVM_DEBUG(dbgs() << "    dst = " << *Dst << "\n");
   const SCEVAddRecExpr *SrcAddRec = dyn_cast<SCEVAddRecExpr>(Src);
   const SCEVAddRecExpr *DstAddRec = dyn_cast<SCEVAddRecExpr>(Dst);
   assert(SrcAddRec && DstAddRec && "Unexpected non-addrec input");
@@ -1704,8 +1467,6 @@ bool DependenceInfo::testRDIV(const SCEV *Src, const SCEV *Dst,
 bool DependenceInfo::testMIV(const SCEV *Src, const SCEV *Dst,
                              const SmallBitVector &Loops,
                              FullDependence &Result) const {
-  LLVM_DEBUG(dbgs() << "    src = " << *Src << "\n");
-  LLVM_DEBUG(dbgs() << "    dst = " << *Dst << "\n");
   return gcdMIVtest(Src, Dst, Result) ||
          banerjeeMIVtest(Src, Dst, Loops, Result);
 }
@@ -1779,8 +1540,6 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
   if (!isDependenceTestEnabled(Opts, DependenceTestType::GCDMIV))
     return false;
 
-  LLVM_DEBUG(dbgs() << "starting gcd\n");
-  ++GCDapplications;
   unsigned BitWidth = SE->getTypeSizeInBits(Src->getType());
   APInt RunningGCD = APInt::getZero(BitWidth);
 
@@ -1797,18 +1556,14 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
   const SCEV *Delta = minusSCEVNoSignedOverflow(DstConst, SrcConst, *SE);
   if (!Delta)
     return false;
-  LLVM_DEBUG(dbgs() << "    Delta = " << *Delta << "\n");
   const SCEVConstant *Constant = dyn_cast<SCEVConstant>(Delta);
   if (!Constant)
     return false;
   APInt ConstDelta = Constant->getAPInt();
-  LLVM_DEBUG(dbgs() << "    ConstDelta = " << ConstDelta << "\n");
   if (ConstDelta == 0)
     return false;
-  LLVM_DEBUG(dbgs() << "    RunningGCD = " << RunningGCD << "\n");
   APInt Remainder = ConstDelta.srem(RunningGCD);
   if (Remainder != 0) {
-    ++GCDindependence;
     return true;
   }
 
@@ -1821,7 +1576,6 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
   // Setting j = j' doesn't help matters, so we end up with a direction vector
   // of [<>, *]
 
-  bool Improved = false;
   const SCEV *Coefficients = Src;
   while (const SCEVAddRecExpr *AddRec =
              dyn_cast<SCEVAddRecExpr>(Coefficients)) {
@@ -1846,20 +1600,14 @@ bool DependenceInfo::gcdMIVtest(const SCEV *Src, const SCEV *Dst,
       // or constant, in which case we give up on this direction.
       continue;
     RunningGCD = APIntOps::GreatestCommonDivisor(RunningGCD, ConstCoeff->abs());
-    LLVM_DEBUG(dbgs() << "\tRunningGCD = " << RunningGCD << "\n");
     if (RunningGCD != 0) {
       Remainder = ConstDelta.srem(RunningGCD);
-      LLVM_DEBUG(dbgs() << "\tRemainder = " << Remainder << "\n");
       if (Remainder != 0) {
         unsigned Level = mapSrcLoop(CurLoop);
         Result.DV[Level - 1].Direction &= ~Dependence::DVEntry::EQ;
-        Improved = true;
       }
     }
   }
-  if (Improved)
-    ++GCDsuccesses;
-  LLVM_DEBUG(dbgs() << "all done\n");
   return false;
 }
 
@@ -2069,9 +1817,6 @@ bool DependenceInfo::banerjeeMIVtest(const SCEV *Src, const SCEV *Dst,
   if (!isDependenceTestEnabled(Opts, DependenceTestType::BanerjeeMIV))
     return false;
 
-  LLVM_DEBUG(dbgs() << "starting Banerjee\n");
-  ++BanerjeeApplications;
-
   Type *BaseType = getBanerjeeBaseType(Src, Dst, *SE);
   unsigned BaseBits = SE->getTypeSizeInBits(BaseType);
   // Let B be the maximum bit width among the source and destination
@@ -2096,7 +1841,6 @@ bool DependenceInfo::banerjeeMIVtest(const SCEV *Src, const SCEV *Dst,
   const SCEV *A0 = collectCoeffInfo(Src, true, WideType, CI);
   const SCEV *B0 = collectCoeffInfo(Dst, false, WideType, CI);
   const SCEV *Delta = SE->getMinusSCEV(B0, A0);
-  LLVM_DEBUG(dbgs() << "\tDelta = " << *Delta << '\n');
 
   SmallVector<BoundInfo, 4> Bound(MaxLevels + 1);
   for (unsigned K = 0; K <= MaxLevels; ++K) {
@@ -2111,31 +1855,23 @@ bool DependenceInfo::banerjeeMIVtest(const SCEV *Src, const SCEV *Dst,
   }
 
   if (!testBounds(Dependence::DVEntry::ALL, 0, Bound, Delta)) {
-    ++BanerjeeIndependence;
     return true;
   }
 
   unsigned NewDeps = exploreDirections(1, Bound, Loops, Delta, Result);
   if (NewDeps == 0) {
-    ++BanerjeeIndependence;
     return true;
   }
 
-  bool Improved = false;
   for (unsigned K = 1; K <= CommonLevels; ++K) {
     if (!Loops[K])
       continue;
-    unsigned Old = Result.DV[K - 1].Direction;
-    Result.DV[K - 1].Direction = Old & Bound[K].DirSet;
-    Improved |= Old != Result.DV[K - 1].Direction;
+    Result.DV[K - 1].Direction &= Bound[K].DirSet;
     if (!Result.DV[K - 1].Direction) {
-      ++BanerjeeIndependence;
       return true;
     }
   }
 
-  if (Improved)
-    ++BanerjeeSuccesses;
   return false;
 }
 
@@ -2227,8 +1963,6 @@ unsigned DependenceInfo::exploreDirections(unsigned Level,
                                            const SCEV *Delta,
                                            const FullDependence &Result) const {
   if (CommonLevels > Opts.da_miv_max_level_threshold) {
-    LLVM_DEBUG(dbgs() << "Number of common levels exceeded the threshold. MIV "
-                         "direction exploration is terminated.\n");
     for (unsigned K = 1; K <= CommonLevels; ++K)
       if (Loops[K])
         Bound[K].DirSet = Dependence::DVEntry::ALL;
@@ -2422,15 +2156,6 @@ bool DependenceInfo::tryDelinearize(Instruction *Src, Instruction *Dst,
          "Expected SrcBase and DstBase to be loop invariant");
 
   int Size = SrcSubscripts.size();
-  LLVM_DEBUG({
-    dbgs() << "\nSrcSubscripts: ";
-    for (int I = 0; I < Size; I++)
-      dbgs() << *SrcSubscripts[I];
-    dbgs() << "\nDstSubscripts: ";
-    for (int I = 0; I < Size; I++)
-      dbgs() << *DstSubscripts[I];
-    dbgs() << "\n";
-  });
 
   // The delinearization transforms a single-subscript MIV dependence test into
   // a multi-subscript SIV dependence test that is easier to compute. So we
@@ -2455,15 +2180,6 @@ bool DependenceInfo::tryDelinearizeFixedSize(
     Instruction *Src, Instruction *Dst, const SCEV *SrcAccessFn,
     const SCEV *DstAccessFn, SmallVectorImpl<const SCEV *> &SrcSubscripts,
     SmallVectorImpl<const SCEV *> &DstSubscripts) {
-  LLVM_DEBUG({
-    const SCEVUnknown *SrcBase =
-        dyn_cast<SCEVUnknown>(SE->getPointerBase(SrcAccessFn));
-    const SCEVUnknown *DstBase =
-        dyn_cast<SCEVUnknown>(SE->getPointerBase(DstAccessFn));
-    assert(SrcBase && DstBase && SrcBase == DstBase &&
-           "expected src and dst scev unknowns to be equal");
-  });
-
   const SCEV *ElemSize = SE->getElementSize(Src);
   assert(ElemSize == SE->getElementSize(Dst) && "Different element sizes");
   SmallVector<const SCEV *, 4> SrcSizes, DstSizes;
@@ -2500,11 +2216,6 @@ bool DependenceInfo::tryDelinearizeFixedSize(
       return false;
     }
   }
-  LLVM_DEBUG({
-    dbgs() << "Delinearized subscripts of fixed-size array\n"
-           << "SrcGEP:" << *getLoadStorePointerOperand(Src) << "\n"
-           << "DstGEP:" << *getLoadStorePointerOperand(Dst) << "\n";
-  });
   return true;
 }
 
@@ -2615,7 +2326,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
 
   if (!isLoadOrStore(Src) || !isLoadOrStore(Dst)) {
     // can only analyze simple loads and stores, i.e., no calls, invokes, etc.
-    LLVM_DEBUG(dbgs() << "can only handle simple loads and stores\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   }
@@ -2627,12 +2337,10 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   case AliasResult::MayAlias:
   case AliasResult::PartialAlias:
     // cannot analyse objects if we don't understand their aliasing.
-    LLVM_DEBUG(dbgs() << "can't analyze may or partial alias\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   case AliasResult::NoAlias:
     // If the objects noalias, they are distinct, accesses are independent.
-    LLVM_DEBUG(dbgs() << "no alias\n");
     return nullptr;
   case AliasResult::MustAlias:
     break; // The underlying objects alias; test accesses for dependence.
@@ -2642,7 +2350,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
       !SrcLoc.Size.isPrecise()) {
     // The dependence test gets confused if the size of the memory accesses
     // differ.
-    LLVM_DEBUG(dbgs() << "can't analyze must alias with different sizes\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   }
@@ -2651,8 +2358,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   Value *DstPtr = getLoadStorePointerOperand(Dst);
   const SCEV *SrcSCEV = SE->getSCEV(SrcPtr);
   const SCEV *DstSCEV = SE->getSCEV(DstPtr);
-  LLVM_DEBUG(dbgs() << "    SrcSCEV = " << *SrcSCEV << "\n");
-  LLVM_DEBUG(dbgs() << "    DstSCEV = " << *DstSCEV << "\n");
   const SCEV *SrcBase = SE->getPointerBase(SrcSCEV);
   const SCEV *DstBase = SE->getPointerBase(DstSCEV);
   if (SrcBase != DstBase) {
@@ -2662,7 +2367,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
     //
     // We check this upfront so we don't crash in cases where getMinusSCEV()
     // returns a SCEVCouldNotCompute.
-    LLVM_DEBUG(dbgs() << "can't analyze SCEV with different pointer base\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   }
@@ -2675,7 +2379,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   Loop *DstLoop = LI->getLoopFor(Dst->getParent());
   if (!isLoopInvariant(SrcBase, SrcLoop) ||
       !isLoopInvariant(DstBase, DstLoop)) {
-    LLVM_DEBUG(dbgs() << "The base pointer is not loop invariant.\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   }
@@ -2690,7 +2393,6 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
                              UnderRuntimeAssumptions ? &Assume : nullptr) ||
       !SE->isKnownMultipleOf(DstEv, EltSize,
                              UnderRuntimeAssumptions ? &Assume : nullptr)) {
-    LLVM_DEBUG(dbgs() << "can't analyze SCEV with different offsets\n");
     return std::make_unique<Dependence>(Src, Dst,
                                         SCEVUnionPredicate(Assume, *SE));
   }
@@ -2701,17 +2403,12 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
   Pair[0].Dst = DstEv;
   if (Opts.da_delinearize) {
     if (tryDelinearize(Src, Dst, Pair)) {
-      LLVM_DEBUG(dbgs() << "    delinearized\n");
       Pairs = Pair.size();
     }
   }
 
   // Establish loop nesting levels considering SameSD loops as common
   establishNestingLevels(Src, Dst);
-
-  LLVM_DEBUG(dbgs() << "    common nesting levels = " << CommonLevels << "\n");
-  LLVM_DEBUG(dbgs() << "    maximum nesting levels = " << MaxLevels << "\n");
-  LLVM_DEBUG(dbgs() << "    SameSD nesting levels = " << SameSDLevels << "\n");
 
   // Modify common levels to consider the SameSD levels in the tests
   CommonLevels += SameSDLevels;
@@ -2735,12 +2432,8 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
     }
   }
 
-  if (SameSDLevels > 0)
-    SameSDLoopsCount++;
-
   FullDependence Result(Src, Dst, SCEVUnionPredicate(Assume, *SE),
                         PossiblyLoopIndependent, CommonLevels);
-  ++TotalArrayPairs;
 
   for (unsigned P = 0; P < Pairs; ++P) {
     assert(Pair[P].Src->getType()->isIntegerTy() && "Src must be an integer");
@@ -2748,18 +2441,10 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
     Pair[P].Loops.resize(MaxLevels + 1);
     Pair[P].Classification =
         classifyPair(Pair[P].Src, SrcLoop, Pair[P].Dst, DstLoop, Pair[P].Loops);
-    LLVM_DEBUG(dbgs() << "    subscript " << P << "\n");
-    LLVM_DEBUG(dbgs() << "\tsrc = " << *Pair[P].Src << "\n");
-    LLVM_DEBUG(dbgs() << "\tdst = " << *Pair[P].Dst << "\n");
-    LLVM_DEBUG(dbgs() << "\tclass = " << Pair[P].Classification << "\n");
-    LLVM_DEBUG(dbgs() << "\tloops = ");
-    LLVM_DEBUG(dumpSmallBitVector(Pair[P].Loops));
   }
 
   // Test each subscript individually
   for (unsigned SI = 0; SI < Pairs; ++SI) {
-    LLVM_DEBUG(dbgs() << "testing subscript " << SI);
-
     // Attempt signed range test first.
     ConstantRange SrcRange = SE->getSignedRange(Pair[SI].Src);
     ConstantRange DstRange = SE->getSignedRange(Pair[SI].Dst);
@@ -2769,17 +2454,14 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
     switch (Pair[SI].Classification) {
     case Subscript::NonLinear:
       // ignore these, but collect loops for later
-      ++NonlinearSubscriptPairs;
       collectCommonLoops(Pair[SI].Src, SrcLoop, Pair[SI].Loops);
       collectCommonLoops(Pair[SI].Dst, DstLoop, Pair[SI].Loops);
       break;
     case Subscript::ZIV:
-      LLVM_DEBUG(dbgs() << ", ZIV\n");
       if (testZIV(Pair[SI].Src, Pair[SI].Dst, Result))
         return nullptr;
       break;
     case Subscript::SIV: {
-      LLVM_DEBUG(dbgs() << ", SIV\n");
       unsigned Level;
       if (testSIV(Pair[SI].Src, Pair[SI].Dst, Level, Result,
                   UnderRuntimeAssumptions))
@@ -2787,12 +2469,10 @@ DependenceInfo::depends(Instruction *Src, Instruction *Dst,
       break;
     }
     case Subscript::RDIV:
-      LLVM_DEBUG(dbgs() << ", RDIV\n");
       if (testRDIV(Pair[SI].Src, Pair[SI].Dst, Result))
         return nullptr;
       break;
     case Subscript::MIV:
-      LLVM_DEBUG(dbgs() << ", MIV\n");
       if (testMIV(Pair[SI].Src, Pair[SI].Dst, Pair[SI].Loops, Result))
         return nullptr;
       break;

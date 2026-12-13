@@ -13,7 +13,6 @@
 
 #include "llvm/Analysis/InlineAdvisor.h"
 #include "AnalysisOptions.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/EphemeralValuesCache.h"
@@ -33,7 +32,6 @@ using namespace llvm;
 // This weirdly named statistic tracks the number of times that, when attempting
 // to inline a function A into B, we analyze the callers of B in order to see
 // if those would be more profitable and blocked inline steps.
-STATISTIC(NumCallerCallersAnalyzed, "Number of caller-callers analyzed");
 
 namespace {
 using namespace llvm::ore;
@@ -169,7 +167,6 @@ AnalysisKey InlineAdvisorAnalysis::Key;
 bool InlineAdvisorAnalysis::Result::tryCreate(InlineParams Params,
                                               InlineContext IC) {
   auto &FAM = MAM.getResult<FunctionAnalysisManagerModuleProxy>(M).getManager();
-  LLVM_DEBUG(dbgs() << "Using default inliner heuristic.\n");
   Advisor.reset(new DefaultInlineAdvisor(M, FAM, Params, IC));
   return true;
 }
@@ -228,7 +225,6 @@ shouldBeDeferred(Function *Caller, TargetTransformInfo &CallerTTI,
     }
 
     InlineCost IC2 = GetInlineCost(*CS2);
-    ++NumCallerCallersAnalyzed;
     if (!IC2) {
       ApplyLastCallBonus = false;
       continue;
@@ -320,14 +316,10 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
   Function *Caller = CB.getCaller();
 
   if (IC.isAlways()) {
-    LLVM_DEBUG(dbgs() << "    Inlining " << inlineCostStr(IC)
-                      << ", Call: " << CB << "\n");
     return IC;
   }
 
   if (!IC) {
-    LLVM_DEBUG(dbgs() << "    NOT Inlining " << inlineCostStr(IC)
-                      << ", Call: " << CB << "\n");
     if (IC.isNever()) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NeverInline", Call)
@@ -350,9 +342,6 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
   int TotalSecondaryCost = 0;
   if (EnableDeferral && shouldBeDeferred(Caller, CallerTTI, IC,
                                          TotalSecondaryCost, GetInlineCost)) {
-    LLVM_DEBUG(dbgs() << "    NOT Inlining: " << CB
-                      << " Cost = " << IC.getCost()
-                      << ", outer Cost = " << TotalSecondaryCost << '\n');
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "IncreaseCostInOtherContexts",
                                       Call)
@@ -364,8 +353,6 @@ llvm::shouldInline(CallBase &CB, TargetTransformInfo &CallerTTI,
     return std::nullopt;
   }
 
-  LLVM_DEBUG(dbgs() << "    Inlining " << inlineCostStr(IC) << ", Call: " << CB
-                    << '\n');
   return IC;
 }
 

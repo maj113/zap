@@ -20,7 +20,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CaptureTracking.h"
@@ -67,7 +66,6 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
@@ -97,150 +95,55 @@ using namespace PatternMatch;
 
 namespace llvm {
 
-cl::opt<bool> RequireAndPreserveDomTree(
-    "simplifycfg-require-and-preserve-domtree", cl::Hidden,
-
-    cl::desc(
-        "Temporary development switch used to gradually uplift SimplifyCFG "
-        "into preserving DomTree,"));
 
 // Chosen as 2 so as to be cheap, but still to have enough power to fold
 // a select, so the "clamp" idiom (of a min followed by a max) will be caught.
 // To catch this, we need to fold a compare and a select, hence '2' being the
 // minimum reasonable default.
-static cl::opt<unsigned> PHINodeFoldingThreshold(
-    "phi-node-folding-threshold", cl::Hidden, cl::init(2),
-    cl::desc(
-        "Control the amount of phi node folding to perform (default = 2)"));
+static constexpr unsigned PHINodeFoldingThreshold = 2;
 
-static cl::opt<unsigned> TwoEntryPHINodeFoldingThreshold(
-    "two-entry-phi-node-folding-threshold", cl::Hidden, cl::init(4),
-    cl::desc("Control the maximal total instruction cost that we are willing "
-             "to speculatively execute to fold a 2-entry PHI node into a "
-             "select (default = 4)"));
+static constexpr unsigned TwoEntryPHINodeFoldingThreshold = 4;
 
-static cl::opt<bool>
-    HoistCommon("simplifycfg-hoist-common", cl::Hidden, cl::init(true),
-                cl::desc("Hoist common instructions up to the parent block"));
+static constexpr bool HoistCommon = true;
 
-static cl::opt<bool> HoistLoadsWithCondFaulting(
-    "simplifycfg-hoist-loads-with-cond-faulting", cl::Hidden, cl::init(true),
-    cl::desc("Hoist loads if the target supports conditional faulting"));
+static constexpr bool HoistLoadsWithCondFaulting = true;
 
-static cl::opt<bool> HoistStoresWithCondFaulting(
-    "simplifycfg-hoist-stores-with-cond-faulting", cl::Hidden, cl::init(true),
-    cl::desc("Hoist stores if the target supports conditional faulting"));
+static constexpr bool HoistStoresWithCondFaulting = true;
 
-static cl::opt<unsigned> HoistLoadsStoresWithCondFaultingThreshold(
-    "hoist-loads-stores-with-cond-faulting-threshold", cl::Hidden, cl::init(6),
-    cl::desc("Control the maximal conditional load/store that we are willing "
-             "to speculatively execute to eliminate conditional branch "
-             "(default = 6)"));
+static constexpr unsigned HoistLoadsStoresWithCondFaultingThreshold = 6;
 
-static cl::opt<unsigned>
-    HoistCommonSkipLimit("simplifycfg-hoist-common-skip-limit", cl::Hidden,
-                         cl::init(20),
-                         cl::desc("Allow reordering across at most this many "
-                                  "instructions when hoisting"));
+static constexpr unsigned HoistCommonSkipLimit = 20;
 
-static cl::opt<bool>
-    SinkCommon("simplifycfg-sink-common", cl::Hidden, cl::init(true),
-               cl::desc("Sink common instructions down to the end block"));
+static constexpr bool SinkCommon = true;
 
-static cl::opt<bool> HoistCondStores(
-    "simplifycfg-hoist-cond-stores", cl::Hidden, cl::init(true),
-    cl::desc("Hoist conditional stores if an unconditional store precedes"));
+static constexpr bool HoistCondStores = true;
 
-static cl::opt<bool> MergeCondStores(
-    "simplifycfg-merge-cond-stores", cl::Hidden, cl::init(true),
-    cl::desc("Hoist conditional stores even if an unconditional store does not "
-             "precede - hoist multiple conditional stores into a single "
-             "predicated store"));
+static constexpr bool MergeCondStores = true;
 
-static cl::opt<bool> MergeCondStoresAggressively(
-    "simplifycfg-merge-cond-stores-aggressively", cl::Hidden, cl::init(false),
-    cl::desc("When merging conditional stores, do so even if the resultant "
-             "basic blocks are unlikely to be if-converted as a result"));
+static constexpr bool MergeCondStoresAggressively = false;
 
-static cl::opt<bool> SpeculateOneExpensiveInst(
-    "speculate-one-expensive-inst", cl::Hidden, cl::init(true),
-    cl::desc("Allow exactly one expensive instruction to be speculatively "
-             "executed"));
+static constexpr bool SpeculateOneExpensiveInst = true;
 
-static cl::opt<unsigned> MaxSpeculationDepth(
-    "max-speculation-depth", cl::Hidden, cl::init(10),
-    cl::desc("Limit maximum recursion depth when calculating costs of "
-             "speculatively executed instructions"));
+static constexpr unsigned MaxSpeculationDepth = 10;
 
-static cl::opt<int>
-    MaxSmallBlockSize("simplifycfg-max-small-block-size", cl::Hidden,
-                      cl::init(10),
-                      cl::desc("Max size of a block which is still considered "
-                               "small enough to thread through"));
+static constexpr int MaxSmallBlockSize = 10;
 
 // Two is chosen to allow one negation and a logical combine.
-static cl::opt<unsigned>
-    BranchFoldThreshold("simplifycfg-branch-fold-threshold", cl::Hidden,
-                        cl::init(2),
-                        cl::desc("Maximum cost of combining conditions when "
-                                 "folding branches"));
+static constexpr unsigned BranchFoldThreshold = 2;
 
-static cl::opt<unsigned> BranchFoldToCommonDestVectorMultiplier(
-    "simplifycfg-branch-fold-common-dest-vector-multiplier", cl::Hidden,
-    cl::init(2),
-    cl::desc("Multiplier to apply to threshold when determining whether or not "
-             "to fold branch to common destination when vector operations are "
-             "present"));
+static constexpr unsigned BranchFoldToCommonDestVectorMultiplier = 2;
 
-static cl::opt<bool> EnableMergeCompatibleInvokes(
-    "simplifycfg-merge-compatible-invokes", cl::Hidden, cl::init(true),
-    cl::desc("Allow SimplifyCFG to merge invokes together when appropriate"));
+static constexpr bool EnableMergeCompatibleInvokes = true;
 
-static cl::opt<unsigned> MaxSwitchCasesPerResult(
-    "max-switch-cases-per-result", cl::Hidden, cl::init(16),
-    cl::desc("Limit cases to analyze when converting a switch to select"));
+static constexpr unsigned MaxSwitchCasesPerResult = 16;
 
-static cl::opt<unsigned> MaxLoopHeaderThreadingSearchBlocks(
-    "simplifycfg-max-loop-header-threading-search", cl::Hidden, cl::init(1024),
-    cl::desc("Limit number of blocks searched to prove that threading through "
-             "a loop header keeps the loop canonical"));
+static constexpr unsigned MaxLoopHeaderThreadingSearchBlocks = 1024;
 
-static cl::opt<unsigned> MaxJumpThreadingLiveBlocks(
-    "max-jump-threading-live-blocks", cl::Hidden, cl::init(24),
-    cl::desc("Limit number of blocks a define in a threaded block is allowed "
-             "to be live in"));
+static constexpr unsigned MaxJumpThreadingLiveBlocks = 24;
 
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 
 } // end namespace llvm
-
-STATISTIC(NumBitMaps, "Number of switch instructions turned into bitmaps");
-STATISTIC(NumLinearMaps,
-          "Number of switch instructions turned into linear mapping");
-STATISTIC(NumLookupTables,
-          "Number of switch instructions turned into lookup tables");
-STATISTIC(
-    NumLookupTablesHoles,
-    "Number of switch instructions turned into lookup tables (holes checked)");
-STATISTIC(NumTableCmpReuses, "Number of reused switch table lookup compares");
-STATISTIC(NumFoldValueComparisonIntoPredecessors,
-          "Number of value comparisons folded into predecessor basic blocks");
-STATISTIC(NumFoldBranchToCommonDest,
-          "Number of branches folded into predecessor basic block");
-STATISTIC(
-    NumHoistCommonCode,
-    "Number of common instruction 'blocks' hoisted up to the begin block");
-STATISTIC(NumHoistCommonInstrs,
-          "Number of common instructions hoisted up to the begin block");
-STATISTIC(NumSinkCommonCode,
-          "Number of common instruction 'blocks' sunk down to the end block");
-STATISTIC(NumSinkCommonInstrs,
-          "Number of common instructions sunk down to the end block");
-STATISTIC(NumSpeculations, "Number of speculative executed instructions");
-STATISTIC(NumInvokes,
-          "Number of invokes with empty resume blocks simplified into calls");
-STATISTIC(NumInvokesMerged, "Number of invokes that were merged together");
-STATISTIC(NumInvokeSetsFormed, "Number of invoke sets that were formed");
 
 namespace {
 
@@ -1020,10 +923,6 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
       // Remove PHI node entries for the dead edge.
       ThisCases[0].Dest->removePredecessor(PredDef);
 
-      LLVM_DEBUG(dbgs() << "Threading pred instr: " << *Pred->getTerminator()
-                        << "Through successor TI: " << *TI << "Leaving: " << *NI
-                        << "\n");
-
       eraseTerminatorAndDCECond(TI);
 
       if (DTU)
@@ -1038,9 +937,6 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
     SmallPtrSet<Constant *, 16> DeadCases;
     for (const ValueEqualityComparisonCase &Case : PredCases)
       DeadCases.insert(Case.Value);
-
-    LLVM_DEBUG(dbgs() << "Threading pred instr: " << *Pred->getTerminator()
-                      << "Through successor TI: " << *TI);
 
     SmallDenseMap<BasicBlock *, int, 8> NumPerSuccessorCases;
     for (SwitchInst::CaseIt i = SI->case_end(), e = SI->case_begin(); i != e;) {
@@ -1064,7 +960,6 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
       DTU->applyUpdates(Updates);
     }
 
-    LLVM_DEBUG(dbgs() << "Leaving: " << *TI << "\n");
     return true;
   }
 
@@ -1108,10 +1003,6 @@ bool SimplifyCFGOpt::simplifyEqualityComparisonWithOnlyPredecessor(
   // Insert the new branch.
   Instruction *NI = Builder.CreateBr(TheRealDest);
   (void)NI;
-
-  LLVM_DEBUG(dbgs() << "Threading pred instr: " << *Pred->getTerminator()
-                    << "Through successor TI: " << *TI << "Leaving: " << *NI
-                    << "\n");
 
   eraseTerminatorAndDCECond(TI);
   if (DTU) {
@@ -1178,11 +1069,6 @@ static void cloneInstructionsIntoPredecessorBlockAndUpdateSSAUses(
   // bonus instructions to a predecessor block.
   for (Instruction &BonusInst : *BB) {
     if (BonusInst.isTerminator())
-      continue;
-
-    // Skip cloning pseudo probes into the predecessor, as it would overcount
-    // otherwise.
-    if (isa<PseudoProbeInst>(BonusInst))
       continue;
 
     Instruction *NewBonusInst = BonusInst.clone();
@@ -1471,7 +1357,6 @@ bool SimplifyCFGOpt::performValueComparisonIntoPredecessorFolding(
     DTU->applyUpdates(Updates);
   }
 
-  ++NumFoldValueComparisonIntoPredecessors;
   return true;
 }
 
@@ -1543,9 +1428,6 @@ enum SkipFlags {
 };
 
 static unsigned skippedInstrFlags(Instruction *I) {
-  // Pseudo probes don't constrain reordering of other instructions.
-  if (isa<PseudoProbeInst>(I))
-    return 0;
   unsigned Flags = 0;
   if (I->mayReadFromMemory())
     Flags |= SkipReadMem;
@@ -2079,10 +1961,7 @@ bool SimplifyCFGOpt::hoistCommonCodeFromSuccessors(Instruction *TI,
         // One of them may throw or not return, so I1 is speculated.
         I1->dropUBImplyingAttrsAndMetadata();
       }
-      if (!Changed)
-        NumHoistCommonCode += SuccIterPairs.size();
       Changed = true;
-      NumHoistCommonInstrs += SuccIterPairs.size();
     } else {
       if (NumSkipped >= HoistCommonSkipLimit) {
         hoistLockstepIdenticalDbgVariableRecords(TI, I1, OtherInsts);
@@ -2162,7 +2041,6 @@ bool SimplifyCFGOpt::hoistSuccIdenticalTerminatorToSwitchOrIf(
     NT->takeName(I1);
   }
   Changed = true;
-  NumHoistCommonInstrs += OtherSuccTIs.size() + 1;
 
   // Ensure terminator gets a debug location, even an unknown one, in case
   // it involves inlinable calls.
@@ -2531,8 +2409,6 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
   LockstepReverseIterator<true> LRI(UnconditionalPreds);
   while (LRI.isValid() &&
          canSinkInstructions(*LRI, PHIOperands)) {
-    LLVM_DEBUG(dbgs() << "SINK: instruction can be sunk: " << *(*LRI)[0]
-                      << "\n");
     InstructionsToSink.insert_range(*LRI);
     ++ScanIdx;
     --LRI;
@@ -2578,7 +2454,6 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
           // See @creating_too_many_phis in sink-common-code.ll.
         }
       }
-      LLVM_DEBUG(dbgs() << "SINK: #phi insts: " << NumPHIInsts << "\n");
       return NumPHIInsts <= 1;
     };
 
@@ -2599,8 +2474,6 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
     while (Idx < ScanIdx) {
       if (!ProfitableToSinkInstruction(LRI)) {
         // Too many PHIs would be created.
-        LLVM_DEBUG(
-            dbgs() << "SINK: stopping here, too many PHIs would be created!\n");
         break;
       }
       InstructionsProfitableToSink.insert_range(*LRI);
@@ -2672,7 +2545,6 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
         return false;
     }
 
-    LLVM_DEBUG(dbgs() << "SINK: Splitting edge\n");
     // We have a conditional edge and we're going to sink some instructions.
     // Insert a new block postdominating all blocks we're going to sink from.
     if (!SplitBlockPredecessors(BB, UnconditionalPreds, ".sink.split", DTU))
@@ -2695,20 +2567,13 @@ static bool sinkCommonCodeFromPredecessors(BasicBlock *BB,
   // This is unlikely in practice though.
   int SinkIdx = 0;
   for (; SinkIdx != ScanIdx; ++SinkIdx) {
-    LLVM_DEBUG(dbgs() << "SINK: Sink: "
-                      << *UnconditionalPreds[0]->getTerminator()->getPrevNode()
-                      << "\n");
-
     // Because we've sunk every instruction in turn, the current instruction to
     // sink is always at index 0.
     LRI.reset();
 
     sinkLastInstruction(UnconditionalPreds);
-    NumSinkCommonInstrs++;
     Changed = true;
   }
-  if (SinkIdx != 0)
-    ++NumSinkCommonCode;
   return Changed;
 }
 
@@ -2979,10 +2844,8 @@ static void mergeCompatibleInvokesImpl(ArrayRef<InvokeInst *> Invokes,
     (void)Success;
     II->replaceAllUsesWith(MergedInvoke);
     II->eraseFromParent();
-    ++NumInvokesMerged;
   }
   MergedInvoke->setDebugLoc(MergedDebugLoc);
-  ++NumInvokeSetsFormed;
 
   if (DTU)
     DTU->applyUpdates(Updates);
@@ -3114,9 +2977,6 @@ static Value *isSafeToSpeculateStore(Instruction *I, BasicBlock *BrBB,
     if (!MaxNumInstToLookAt)
       break;
     --MaxNumInstToLookAt;
-
-    if (isa<PseudoProbeInst>(CurI))
-      continue;
 
     // Could be calling an instruction that affects memory like free().
     if (CurI.mayWriteToMemory() && !isa<StoreInst>(CurI))
@@ -3307,8 +3167,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
   // - All of their uses are in ThenBB.
   SmallDenseMap<Instruction *, unsigned, 4> SinkCandidateUseCounts;
 
-  SmallVector<Instruction *, 4> SpeculatedPseudoProbes;
-
   unsigned SpeculatedInstructions = 0;
   bool HoistLoadsStores = Options.HoistLoadsStoresWithCondFaulting;
   SmallVector<Instruction *, 2> SpeculatedConditionalLoadsStores;
@@ -3317,18 +3175,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
   Instruction *PreviousStoreAccess = nullptr;
   EphemeralValueTracker EphTracker;
   for (Instruction &I : reverse(drop_end(*ThenBB))) {
-    // Skip pseudo probes. The consequence is we lose track of the branch
-    // probability for ThenBB, which is fine since the optimization here takes
-    // place regardless of the branch probability.
-    if (isa<PseudoProbeInst>(I)) {
-      // The probe should be deleted so that it will not be over-counted when
-      // the samples collected on the non-conditional path are counted towards
-      // the conditional path. We leave it for the counts inference algorithm to
-      // figure out a proper count for an unknown probe.
-      SpeculatedPseudoProbes.push_back(&I);
-      continue;
-    }
-
     // Ignore ephemeral values, they will be dropped by the transform.
     if (EphTracker.track(&I))
       continue;
@@ -3398,7 +3244,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
     return false;
 
   // If we get here, we can hoist the instruction and if-convert.
-  LLVM_DEBUG(dbgs() << "SPECULATIVELY EXECUTING BB" << *ThenBB << "\n";);
 
   Instruction *Sel = nullptr;
   Value *BrCond = BI->getCondition();
@@ -3513,11 +3358,6 @@ bool SimplifyCFGOpt::speculativelyExecuteBB(CondBrInst *BI,
     PN.setIncomingValue(ThenI, V);
   }
 
-  // Remove speculated pseudo probes.
-  for (Instruction *I : SpeculatedPseudoProbes)
-    I->eraseFromParent();
-
-  ++NumSpeculations;
   return true;
 }
 
@@ -3776,14 +3616,6 @@ static std::optional<bool> foldCondBranchOnValueKnownInPredecessorImpl(
         reachesUncontrolledConvergentCallBeforeBlock(RealDest, BB))
       continue;
 
-    LLVM_DEBUG({
-      dbgs() << "Condition " << *Cond << " in " << BB->getName()
-             << " has value " << *Pair.first << " in predecessors:\n";
-      for (const BasicBlock *PredBB : Pair.second)
-        dbgs() << "  " << PredBB->getName() << "\n";
-      dbgs() << "Threading to destination " << RealDest->getName() << ".\n";
-    });
-
     // Split the predecessors we are threading into a new edge block. We'll
     // clone the instructions into this block, and then redirect it to RealDest.
     BasicBlock *EdgeBB = SplitBlockPredecessors(BB, PredBBs, ".critedge", DTU);
@@ -4039,7 +3871,7 @@ static bool foldTwoEntryPHINode(PHINode *PN, const TargetTransformInfo &TTI,
   // instructions.
   for (BasicBlock *IfBlock : IfBlocks)
     for (BasicBlock::iterator I = IfBlock->begin(); !I->isTerminator(); ++I)
-      if (!AggressiveInsts.count(&*I) && !isa<PseudoProbeInst>(I)) {
+      if (!AggressiveInsts.count(&*I)) {
         // This is not an aggressive instruction that we can promote.
         // Because of this, we won't be able to get rid of the control flow, so
         // the xform is not worth it.
@@ -4050,11 +3882,6 @@ static bool foldTwoEntryPHINode(PHINode *PN, const TargetTransformInfo &TTI,
   if (any_of(IfBlocks,
              [](BasicBlock *IfBlock) { return IfBlock->hasAddressTaken(); }))
     return Changed;
-
-  LLVM_DEBUG(dbgs() << "FOUND IF CONDITION!  " << *IfCond;
-             if (IsUnpredictable) dbgs() << " (unpredictable)";
-             dbgs() << "  T: " << IfTrue->getName()
-                    << "  F: " << IfFalse->getName() << "\n");
 
   // If we can still promote the PHI nodes after this gauntlet of tests,
   // do all of the PHI's now.
@@ -4190,8 +4017,6 @@ static bool performBranchToCommonDestFolding(CondBrInst *BI, CondBrInst *PBI,
   std::tie(CommonSucc, Opc, InvertPredCond) =
       *shouldFoldCondBranchesToCommonDestination(BI, PBI, TTI);
 
-  LLVM_DEBUG(dbgs() << "FOLDING BRANCH TO COMMON DEST:\n" << *PBI << *BB);
-
   IRBuilder<ConstantFolder, IRBuilderCallbackInserter> Builder(
       *BB->getModule(), ConstantFolder{},
       IRBuilderCallbackInserter([&BB](Instruction *I) {
@@ -4292,7 +4117,6 @@ static bool performBranchToCommonDestFolding(CondBrInst *BI, CondBrInst *PBI,
     }
   }
 
-  ++NumFoldBranchToCommonDest;
   return true;
 }
 
@@ -4388,9 +4212,6 @@ bool llvm::foldBranchToCommonDest(CondBrInst *BI, DomTreeUpdater *DTU,
       continue;
     // Ignore the terminator.
     if (isa<UncondBrInst, CondBrInst>(I))
-      continue;
-    // Pseudo probes aren't speculatable but can be dropped on fold.
-    if (isa<PseudoProbeInst>(I))
       continue;
     // I must be safe to execute unconditionally.
     if (!isSafeToSpeculativelyExecute(&I, CtxI, AC))
@@ -4944,9 +4765,6 @@ static bool SimplifyCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
   // Finally, if everything is ok, fold the branches to logical ops.
   BasicBlock *OtherDest = BI->getSuccessor(BIOp ^ 1);
 
-  LLVM_DEBUG(dbgs() << "FOLDING BRs:" << *PBI->getParent()
-                    << "AND: " << *BI->getParent());
-
   SmallVector<DominatorTree::UpdateType, 5> Updates;
 
   // If OtherDest *is* BB, then BB is a basic block with a single conditional
@@ -4966,8 +4784,6 @@ static bool SimplifyCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
       Updates.push_back({DominatorTree::Insert, InfLoopBlock, InfLoopBlock});
     OtherDest = InfLoopBlock;
   }
-
-  LLVM_DEBUG(dbgs() << *PBI->getParent()->getParent());
 
   // BI may have other predecessors.  Because of this, we leave
   // it alone, but modify PBI.
@@ -5058,9 +4874,6 @@ static bool SimplifyCondBranchToCondBranch(CondBrInst *PBI, CondBrInst *BI,
       }
     }
   }
-
-  LLVM_DEBUG(dbgs() << "INTO: " << *PBI->getParent());
-  LLVM_DEBUG(dbgs() << *PBI->getParent()->getParent());
 
   // This basic block is probably dead.  We know it has at least
   // one fewer predecessor.
@@ -5595,10 +5408,6 @@ bool SimplifyCFGOpt::simplifyBranchOnICmpChain(CondBrInst *BI,
 
   BasicBlock *BB = BI->getParent();
 
-  LLVM_DEBUG(dbgs() << "Converting 'icmp' chain with " << Values.size()
-                    << " cases into SWITCH.  BB is:\n"
-                    << *BB);
-
   SmallVector<DominatorTree::UpdateType, 2> Updates;
 
   // If there are any extra values that couldn't be folded into the switch
@@ -5636,8 +5445,6 @@ bool SimplifyCFGOpt::simplifyBranchOnICmpChain(CondBrInst *BI,
     // for the edge we just added.
     addPredecessorToBlock(EdgeBB, BB, NewBB);
 
-    LLVM_DEBUG(dbgs() << "  ** 'icmp' chain unhandled condition: " << *ExtraCase
-                      << "\nEXTRABB = " << *BB);
     BB = NewBB;
   }
 
@@ -5711,7 +5518,6 @@ bool SimplifyCFGOpt::simplifyBranchOnICmpChain(CondBrInst *BI,
   if (DTU)
     DTU->applyUpdates(Updates);
 
-  LLVM_DEBUG(dbgs() << "  ** 'icmp' chain result is:\n" << *BB << '\n');
   return true;
 }
 
@@ -5785,7 +5591,6 @@ bool SimplifyCFGOpt::simplifyCommonResume(ResumeInst *RI) {
     for (BasicBlock *Pred :
          llvm::make_early_inc_range(predecessors(TrivialBB))) {
       removeUnwindEdge(Pred, DTU);
-      ++NumInvokes;
     }
 
     // In each SimplifyCFG run, only the current processed block can be erased.
@@ -5821,7 +5626,6 @@ bool SimplifyCFGOpt::simplifySingleResume(ResumeInst *RI) {
   // Turn all invokes that unwind here into calls and delete the basic block.
   for (BasicBlock *Pred : llvm::make_early_inc_range(predecessors(BB))) {
     removeUnwindEdge(Pred, DTU);
-    ++NumInvokes;
   }
 
   // The landingpad is now unreachable.  Zap it.
@@ -5925,7 +5729,6 @@ static bool removeEmptyCleanup(CleanupReturnInst *RI, DomTreeUpdater *DTU) {
         Updates.clear();
       }
       removeUnwindEdge(PredBB, DTU);
-      ++NumInvokes;
     } else {
       BB->removePredecessor(PredBB);
       Instruction *TI = PredBB->getTerminator();
@@ -6248,7 +6051,6 @@ findContiguousCases(Value *Condition, SmallVectorImpl<ConstantInt *> &Cases,
 static void createUnreachableSwitchDefault(SwitchInst *Switch,
                                            DomTreeUpdater *DTU,
                                            bool RemoveOrigDefaultBlock = true) {
-  LLVM_DEBUG(dbgs() << "SimplifyCFG: switch default is dead.\n");
   auto *BB = Switch->getParent();
   auto *OrigDefaultBlock = Switch->getDefaultDest();
   if (RemoveOrigDefaultBlock)
@@ -6466,8 +6268,6 @@ static bool eliminateDeadSwitchCases(SwitchInst *SI, DomTreeUpdater *DTU,
       DeadCases.push_back(CaseC);
       if (DTU)
         --NumPerSuccessorCases[Successor];
-      LLVM_DEBUG(dbgs() << "SimplifyCFG: switch case " << CaseVal
-                        << " is dead.\n");
     } else if (IsKnownValuesValid)
       KnownValues.erase(CaseC);
   }
@@ -7320,7 +7120,6 @@ Value *SwitchReplacement::replaceSwitch(Value *Index, IRBuilder<> &Builder,
   case SingleValueKind:
     return SingleValue;
   case LinearMapKind: {
-    ++NumLinearMaps;
     // Derive the result value from the input value.
     Value *Result = Builder.CreateIntCast(Index, LinearMultiplier->getType(),
                                           false, "switch.idx.cast");
@@ -7336,7 +7135,6 @@ Value *SwitchReplacement::replaceSwitch(Value *Index, IRBuilder<> &Builder,
     return Result;
   }
   case BitMapKind: {
-    ++NumBitMaps;
     // Type of the bitmap (e.g. i59).
     IntegerType *MapTy = BitMap->getIntegerType();
 
@@ -7359,7 +7157,6 @@ Value *SwitchReplacement::replaceSwitch(Value *Index, IRBuilder<> &Builder,
     return Builder.CreateTrunc(DownShifted, BitMapElementTy, "switch.masked");
   }
   case LookupTableKind: {
-    ++NumLookupTables;
     auto *Table =
         new GlobalVariable(*Func->getParent(), Initializer->getType(),
                            /*isConstant=*/true, GlobalVariable::PrivateLinkage,
@@ -7620,14 +7417,12 @@ static void reuseTableCompare(
   if (DefaultConst == FalseConst) {
     // The compare yields the same result. We can replace it.
     CmpInst->replaceAllUsesWith(RangeCmp);
-    ++NumTableCmpReuses;
   } else {
     // The compare yields the same result, just inverted. We can replace it.
     Value *InvertedTableCmp = BinaryOperator::CreateXor(
         RangeCmp, ConstantInt::get(RangeCmp->getType(), 1), "inverted.cmp",
         RangeCheckBranch->getIterator());
     CmpInst->replaceAllUsesWith(InvertedTableCmp);
-    ++NumTableCmpReuses;
   }
 }
 
@@ -7990,8 +7785,6 @@ static bool simplifySwitchLookup(SwitchInst *SI, IRBuilder<> &Builder,
   if (DTU)
     DTU->applyUpdates(Updates);
 
-  if (NeedMask)
-    ++NumLookupTablesHoles;
   return true;
 }
 
@@ -8598,11 +8391,6 @@ static bool mergeIdenticalBBs(ArrayRef<BasicBlock *> Candidates,
         Updates.push_back({DominatorTree::Delete, PredOfDead, Dead});
       }
     }
-    LLVM_DEBUG(dbgs() << "Replacing duplicate pred BB ";
-               Dead->printAsOperand(dbgs()); dbgs() << " with pred ";
-               Live->printAsOperand(dbgs()); dbgs() << " for ";
-               Live->getSingleSuccessor()->printAsOperand(dbgs());
-               dbgs() << "\n");
     // Replace successors in all predecessors of DeadPred.
     for (BasicBlock *PredOfDead : DeadPreds) {
       Instruction *T = PredOfDead->getTerminator();
@@ -8907,7 +8695,7 @@ bool SimplifyCFGOpt::simplifyUncondBranch(UncondBrInst *BI,
       Options.NeedCanonicalLoop &&
       (!LoopHeaders.empty() && BB->hasNPredecessorsOrMore(2) &&
        (is_contained(LoopHeaders, BB) || is_contained(LoopHeaders, Succ)));
-  BasicBlock::iterator I = BB->getFirstNonPHIOrPseudoProbe();
+  BasicBlock::iterator I = BB->getFirstNonPHIAfterDbg();
   if (I->isTerminator() && BB != &BB->getParent()->getEntryBlock() &&
       !NeedCanonicalLoop && TryToSimplifyUncondBranchFromEmptyBlock(BB, DTU))
     return true;
@@ -9065,8 +8853,7 @@ bool SimplifyCFGOpt::simplifyCondBranch(CondBrInst *BI, IRBuilder<> &Builder) {
     // This block must be empty, except for the setcond inst, if it exists.
     // Ignore pseudo intrinsics.
     for (auto &I : *BB) {
-      if (isa<PseudoProbeInst>(I) ||
-          &I == cast<Instruction>(BI->getCondition()))
+      if (&I == cast<Instruction>(BI->getCondition()))
         continue;
       if (&I == BI)
         if (foldValueComparisonIntoPredecessors(BI, Builder))
@@ -9404,7 +9191,6 @@ bool SimplifyCFGOpt::simplifyOnce(BasicBlock *BB) {
   // or that just have themself as a predecessor.  These are unreachable.
   if ((pred_empty(BB) && BB != &BB->getParent()->getEntryBlock()) ||
       BB->getSinglePredecessor() == BB) {
-    LLVM_DEBUG(dbgs() << "Removing BB: \n" << *BB);
     DeleteDeadBlock(BB, DTU);
     return true;
   }

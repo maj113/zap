@@ -97,9 +97,6 @@ struct RegionTraits<Function> {
   static unsigned getNumSuccessors(BasicBlock *BB) {
     return BB->getTerminator()->getNumSuccessors();
   }
-
-  /// Update statistics about created regions.
-  LLVM_ABI static void updateStatistics(Region *R);
 };
 
 /// Marker class to iterate over the elements of a Region in flat mode.
@@ -436,11 +433,6 @@ public:
   /// @param level The indentation level used for printing.
   void print(raw_ostream &OS, bool printTree = true, unsigned level = 0,
              PrintStyle Style = PrintNone) const;
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the region to stderr.
-  void dump() const;
-#endif
 
   /// Check if the region contains a BasicBlock.
   ///
@@ -793,9 +785,6 @@ public:
   static typename RegionT::PrintStyle printStyle;
 
   void print(raw_ostream &OS) const;
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dump() const;
-#endif
 
   void releaseMemory();
 

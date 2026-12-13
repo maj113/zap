@@ -45,7 +45,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ScalarEvolutionExpander.h"
@@ -91,16 +90,9 @@ bool llvm::formDedicatedExitBlocks(Loop *L, DominatorTree *DT, LoopInfo *LI,
     if (IsDedicatedExit)
       return false;
 
-    auto *NewExitBB = SplitBlockPredecessors(
-        BB, InLoopPredecessors, ".loopexit", DT, LI, MSSAU, PreserveLCSSA);
+    SplitBlockPredecessors(BB, InLoopPredecessors, ".loopexit", DT, LI, MSSAU,
+                           PreserveLCSSA);
 
-    if (!NewExitBB)
-      LLVM_DEBUG(
-          dbgs() << "WARNING: Can't create a dedicated exit block for loop: "
-                 << *L << "\n");
-    else
-      LLVM_DEBUG(dbgs() << "LoopSimplify: Creating dedicated exit block "
-                        << NewExitBB->getName() << "\n");
     return true;
   };
 
@@ -860,9 +852,6 @@ static std::optional<unsigned> estimateLoopTripCount(Loop *L) {
   // TODO: incorporate information from other exits
   CondBrInst *ExitingBranch = getExpectedExitLoopLatchBranch(L);
   if (!ExitingBranch) {
-    LLVM_DEBUG(dbgs() << "estimateLoopTripCount: Failed to find exiting "
-                      << "latch branch of required form in " << DbgLoop(L)
-                      << "\n");
     return std::nullopt;
   }
 
@@ -871,8 +860,6 @@ static std::optional<unsigned> estimateLoopTripCount(Loop *L) {
   // we exited the loop.
   uint64_t LoopWeight, ExitWeight;
   if (!extractBranchWeights(*ExitingBranch, LoopWeight, ExitWeight)) {
-    LLVM_DEBUG(dbgs() << "estimateLoopTripCount: Failed to extract branch "
-                      << "weights for " << DbgLoop(L) << "\n");
     return std::nullopt;
   }
 
@@ -881,8 +868,6 @@ static std::optional<unsigned> estimateLoopTripCount(Loop *L) {
 
   if (!ExitWeight) {
     // Don't have a way to return predicated infinite
-    LLVM_DEBUG(dbgs() << "estimateLoopTripCount: Failed because of zero exit "
-                      << "probability for " << DbgLoop(L) << "\n");
     return std::nullopt;
   }
 
@@ -896,8 +881,6 @@ static std::optional<unsigned> estimateLoopTripCount(Loop *L) {
 
   // Estimated trip count is one plus estimated exit count.
   uint64_t TC = ExitCount + 1;
-  LLVM_DEBUG(dbgs() << "estimateLoopTripCount: Estimated trip count of " << TC
-                    << " for " << DbgLoop(L) << "\n");
   return TC;
 }
 
@@ -958,9 +941,6 @@ llvm::getLoopEstimatedTripCount(Loop *L,
   // header.
   if (std::optional<unsigned> TC =
           getOptionalIntLoopAttribute(L, LLVMLoopEstimatedTripCount)) {
-    LLVM_DEBUG(dbgs() << "getLoopEstimatedTripCount: "
-                      << LLVMLoopEstimatedTripCount << " metadata has trip "
-                      << "count of " << *TC << " for " << DbgLoop(L) << "\n");
     return TC;
   }
 
@@ -1998,10 +1978,6 @@ int llvm::rewriteLoopExitValues(Loop *L, LoopInfo *LI, TargetLibraryInfo *TLI,
     Value *ExitVal = Rewriter.expandCodeFor(
         Phi.ExpansionSCEV, Phi.PN->getType(), Phi.ExpansionPoint);
 
-    LLVM_DEBUG(dbgs() << "rewriteLoopExitValues: AfterLoopVal = " << *ExitVal
-                      << '\n'
-                      << "  LoopVal = " << *(Phi.ExpansionPoint) << "\n");
-
 #ifndef NDEBUG
     // If we reuse an instruction from a loop which is neither L nor one of
     // its containing loops, we end up breaking LCSSA form for this loop by
@@ -2152,8 +2128,6 @@ llvm::getRuntimeCheckBounds(const RuntimeCheckingPtrGroup *CG,
         const SCEV *NewHigh =
             cast<SCEVAddRecExpr>(High)->evaluateAtIteration(OuterExitCount, SE);
         if (!isa<SCEVCouldNotCompute>(NewHigh)) {
-          LLVM_DEBUG(dbgs() << "LAA: Expanded RT check for range to include "
-                               "outer loop in order to permit hoisting\n");
           High = NewHigh;
           Low = cast<SCEVAddRecExpr>(Low)->getStart();
           // If there is a possibility that the stride is negative then we have
@@ -2161,9 +2135,6 @@ llvm::getRuntimeCheckBounds(const RuntimeCheckingPtrGroup *CG,
           if (!SE.isKnownNonNegative(
                   SE.applyLoopGuards(Recur, HighAR->getLoop()))) {
             Stride = Recur;
-            LLVM_DEBUG(dbgs() << "LAA: ... but need to check stride is "
-                                 "positive: "
-                              << *Stride << '\n');
           }
         }
       }
@@ -2181,7 +2152,6 @@ static PointerBounds expandBounds(const RuntimeCheckingPtrGroup *CG,
   Type *PtrArithTy = PointerType::get(Ctx, CG->AddressSpace);
 
   Value *Start = nullptr, *End = nullptr;
-  LLVM_DEBUG(dbgs() << "LAA: Adding RT check for range:\n");
   auto [Low, High, Stride] =
       getRuntimeCheckBounds(CG, TheLoop, *Exp.getSE(), HoistRuntimeChecks);
 
@@ -2194,7 +2164,6 @@ static PointerBounds expandBounds(const RuntimeCheckingPtrGroup *CG,
   }
   Value *StrideVal =
       Stride ? Exp.expandCodeFor(Stride, Stride->getType(), Loc) : nullptr;
-  LLVM_DEBUG(dbgs() << "Start: " << *Low << " End: " << *High << "\n");
   return {Start, End, StrideVal};
 }
 

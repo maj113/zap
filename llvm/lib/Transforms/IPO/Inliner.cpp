@@ -19,7 +19,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -49,8 +48,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/CallPromotionUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -64,28 +61,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "inline"
 
-STATISTIC(NumInlined, "Number of functions inlined");
-STATISTIC(NumDeleted, "Number of functions deleted because all callers found");
+static constexpr int IntraSCCCostMultiplier = 2;
 
-static cl::opt<int> IntraSCCCostMultiplier(
-    "intra-scc-cost-multiplier", cl::init(2), cl::Hidden,
-    cl::desc(
-        "Cost multiplier to multiply onto inlined call sites where the "
-        "new call was previously an intra-SCC call (not relevant when the "
-        "original call was already intra-SCC). This can accumulate over "
-        "multiple inlinings (e.g. if a call site already had a cost "
-        "multiplier and one of its inlined calls was also subject to "
-        "this, the inlined call would have the original multiplier "
-        "multiplied by intra-scc-cost-multiplier). This is to prevent tons of "
-        "inlining through a child SCC which can cause terrible compile times"));
-
-static cl::opt<unsigned> InlinerForwardingScanLimit(
-    "inliner-forwarding-scan-limit", cl::init(16), cl::Hidden,
-    cl::desc("Maximum number of instructions to scan backward for "
-             "store-to-load forwarding in subsequent inlining decisions. "
-             "DefMaxInstsToScan=6 is not enough and misses inlining "
-             "opportunities (e.g. when class stores into mutiple members in "
-             "ctor and afterwards calls a function reading those members)"));
+static constexpr unsigned InlinerForwardingScanLimit = 16;
 
 InlineAdvisor &
 InlinerPass::getAdvisor(const ModuleAnalysisManagerCGSCCProxy::Result &MAM,
@@ -228,10 +206,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
     if (CG.lookupSCC(N) != C)
       continue;
 
-    LLVM_DEBUG(dbgs() << "Inlining calls in: " << F.getName() << "\n"
-                      << "    Function size: " << F.getInstructionCount()
-                      << "\n");
-
     auto GetAssumptionCache = [&](Function &F) -> AssumptionCache & {
       return FAM.getResult<AssumptionAnalysis>(F);
     };
@@ -252,9 +226,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
       LazyCallGraph::Node &CalleeN = *CG.lookup(Callee);
       LazyCallGraph::SCC *CalleeSCC = CG.lookupSCC(CalleeN);
       if (CalleeSCC == C && UR.InlinedInternalEdges.count({&N, C})) {
-        LLVM_DEBUG(dbgs() << "Skipping inlining internal SCC edge from a node "
-                             "previously split out of this SCC by inlining: "
-                          << F.getName() << " -> " << Callee.getName() << "\n");
         setInlineRemark(*CB, "recursive SCC split");
         continue;
       }
@@ -337,10 +308,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
 
       DidInline = true;
       InlinedCallees.insert(&Callee);
-      ++NumInlined;
-
-      LLVM_DEBUG(dbgs() << "    Size after inlining: "
-                        << F.getInstructionCount() << "\n");
 
       // Add any new callsites to defined functions to the worklist.
       if (!IFI.InlinedCallSites.empty()) {
@@ -435,7 +402,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
     // the proxy is in place to forward any invalidation events.
     LazyCallGraph::SCC *OldC = C;
     C = &updateCGAndAnalysisManagerForCGSCCPass(CG, *C, N, AM, UR, FAM);
-    LLVM_DEBUG(dbgs() << "Updated inlining SCC: " << *C << "\n");
 
     // If this causes an SCC to split apart into multiple smaller SCCs, there
     // is a subtle risk we need to prepare for. Other transformations may
@@ -461,8 +427,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
         llvm::any_of(InlinedCallees, [&](Function *Callee) {
           return CG.lookupSCC(*CG.lookup(*Callee)) == OldC;
         })) {
-      LLVM_DEBUG(dbgs() << "Inlined an internal call edge and split an SCC, "
-                           "retaining this to avoid infinite inlining.\n");
       UR.InlinedInternalEdges.insert({&N, OldC});
     }
     InlinedCallees.clear();
@@ -501,8 +465,6 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
     UR.InvalidatedSCCs.insert(&DeadC);
 
     UR.DeadFunctions.push_back(DeadF);
-
-    ++NumDeleted;
   }
 
   if (!Changed)

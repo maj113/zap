@@ -295,7 +295,6 @@ public:
   bool operator==(const DebugLoc &DL) const { return Loc == DL.Loc; }
   bool operator!=(const DebugLoc &DL) const { return Loc != DL.Loc; }
 
-  LLVM_ABI void dump() const;
 
   /// prints source location /path/to/file.exe:line:col @[inlined at]
   LLVM_ABI void print(raw_ostream &OS) const;

@@ -24,7 +24,6 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -43,10 +42,6 @@
 #include "llvm/Transforms/Utils/SimplifyCFGOptions.h"
 #include <utility>
 using namespace llvm;
-
-#define DEBUG_TYPE "simplifycfg"
-
-STATISTIC(NumSimpl, "Number of blocks simplified");
 
 static bool
 performBlockTailMerging(Function &F, ArrayRef<BasicBlock *> BBs,
@@ -223,7 +218,6 @@ static bool iterativelySimplifyCFG(Function &F, const TargetTransformInfo &TTI,
       }
       if (simplifyCFG(&BB, TTI, DTU, Options, LoopHeaders)) {
         LocalChange = true;
-        ++NumSimpl;
       }
     }
     Changed |= LocalChange;

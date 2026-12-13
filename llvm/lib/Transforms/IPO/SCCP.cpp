@@ -24,7 +24,6 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ModRef.h"
 #include "llvm/Transforms/IPO.h"
 #include "llvm/Transforms/IPO/FunctionSpecialization.h"
@@ -34,18 +33,7 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "sccp"
-
-STATISTIC(NumInstRemoved, "Number of instructions removed");
-STATISTIC(NumArgsElimed ,"Number of arguments constant propagated");
-STATISTIC(NumGlobalConst, "Number of globals found to be constant");
-STATISTIC(NumDeadBlocks , "Number of basic blocks unreachable");
-STATISTIC(NumInstReplaced,
-          "Number of instructions replaced with (simpler) instruction");
-
-static cl::opt<unsigned> FuncSpecMaxIters(
-    "funcspec-max-iters", cl::init(10), cl::Hidden, cl::desc(
-    "The maximum number of iterations function specialization is run"));
+static constexpr unsigned FuncSpecMaxIters = 10;
 
 static void findReturnsToZap(Function &F,
                              SmallVector<ReturnInst *, 8> &ReturnsToZap,
@@ -55,11 +43,6 @@ static void findReturnsToZap(Function &F,
     return;
 
   if (Solver.mustPreserveReturn(&F)) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Can't zap returns of the function : " << F.getName()
-        << " due to present musttail or \"clang.arc.attachedcall\" call of "
-           "it\n");
     return;
   }
 
@@ -93,8 +76,6 @@ static void findReturnsToZap(Function &F,
 
   for (BasicBlock &BB : F) {
     if (CallInst *CI = BB.getTerminatingMustTailCall()) {
-      LLVM_DEBUG(dbgs() << "Can't zap return of the block due to present "
-                        << "musttail call : " << *CI << "\n");
       (void)CI;
       return;
     }
@@ -184,7 +165,6 @@ static bool runIPSCCP(
       for (Argument &Arg : F.args()) {
         if (!Arg.use_empty() && Solver.tryToReplaceWithConstant(&Arg)) {
           ReplacedPointerArg |= Arg.getType()->isPointerTy();
-          ++NumArgsElimed;
         }
       }
 
@@ -220,9 +200,6 @@ static bool runIPSCCP(
     SmallPtrSet<Value *, 32> InsertedValues;
     for (BasicBlock &BB : F) {
       if (!Solver.isBlockExecutable(&BB)) {
-        LLVM_DEBUG(dbgs() << "  BasicBlock Dead:" << BB);
-        ++NumDeadBlocks;
-
         MadeChanges = true;
 
         if (&BB != &F.front())
@@ -230,8 +207,7 @@ static bool runIPSCCP(
         continue;
       }
 
-      MadeChanges |= Solver.simplifyInstsInBlock(
-          BB, InsertedValues, NumInstRemoved, NumInstReplaced);
+      MadeChanges |= Solver.simplifyInstsInBlock(BB, InsertedValues);
     }
 
     DominatorTree *DT = FAM->getCachedResult<DominatorTreeAnalysis>(F);
@@ -241,13 +217,12 @@ static bool runIPSCCP(
     // in all executable blocks, because changeToUnreachable may remove PHI
     // nodes in executable blocks we found values for. The function's entry
     // block is not part of BlocksToErase, so we have to handle it separately.
-    for (BasicBlock *BB : BlocksToErase) {
-      NumInstRemoved += changeToUnreachable(&*BB->getFirstNonPHIIt(),
-                                            /*PreserveLCSSA=*/false, &DTU);
-    }
+    for (BasicBlock *BB : BlocksToErase)
+      changeToUnreachable(&*BB->getFirstNonPHIIt(), /*PreserveLCSSA=*/false,
+                          &DTU);
     if (!Solver.isBlockExecutable(&F.front()))
-      NumInstRemoved += changeToUnreachable(&*F.front().getFirstNonPHIIt(),
-                                            /*PreserveLCSSA=*/false, &DTU);
+      changeToUnreachable(&*F.front().getFirstNonPHIIt(),
+                          /*PreserveLCSSA=*/false, &DTU);
 
     BasicBlock *NewUnreachableBB = nullptr;
     for (BasicBlock &BB : F)
@@ -332,8 +307,6 @@ static bool runIPSCCP(
     // different pointer provenance), so skip deleting the global in this case.
     if (!SCCPSolver::isReplaceableConstant(LV) && !LV.isUnknownOrUndef())
       continue;
-    LLVM_DEBUG(dbgs() << "Found that GV '" << GV->getName()
-                      << "' is constant!\n");
     for (User *U : make_early_inc_range(GV->users())) {
       // We can remove LoadInst here. The LoadInsts in dead functions marked by
       // FuncSpec are not simplified to constants, thus poison them.
@@ -359,7 +332,6 @@ static bool runIPSCCP(
 
     MadeChanges = true;
     M.eraseGlobalVariable(GV);
-    ++NumGlobalConst;
   }
 
   return MadeChanges;

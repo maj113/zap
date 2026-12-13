@@ -15,7 +15,6 @@
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/APSInt.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/Analysis/CmpInstAnalysis.h"
 #include "llvm/Analysis/ConstantFolding.h"
@@ -39,10 +38,7 @@
 using namespace llvm;
 using namespace PatternMatch;
 
-#define DEBUG_TYPE "instcombine"
-
 // How many times is a select replaced by one of its operands?
-STATISTIC(NumSel, "Number of select opts");
 
 /// Compute Result = In1+In2, returning true if the result overflowed for this
 /// type.
@@ -7244,7 +7240,6 @@ bool InstCombinerImpl::replacedSelectWithOperand(SelectInst *SI,
     // predecessor and not only uniqueness. This to handle the situation when
     // Succ and Succ1 points to the same basic block.
     if (Succ->getSinglePredecessor() && dominatesAllUses(SI, Icmp, Succ)) {
-      NumSel++;
       SI->replaceUsesOutsideBlock(SI->getOperand(SIOpd), SI->getParent());
       return true;
     }

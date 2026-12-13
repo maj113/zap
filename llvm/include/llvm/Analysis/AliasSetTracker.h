@@ -121,7 +121,6 @@ public:
   LLVM_ABI PointerVector getPointers() const;
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
 private:
   // Can only be created by AliasSetTracker.
@@ -211,7 +210,6 @@ public:
   iterator end()   { return AliasSets.end(); }
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
 private:
   friend class AliasSet;
@@ -258,15 +256,6 @@ inline raw_ostream& operator<<(raw_ostream &OS, const AliasSetTracker &AST) {
   AST.print(OS);
   return OS;
 }
-
-class AliasSetsPrinterPass
-    : public RequiredPassInfoMixin<AliasSetsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit AliasSetsPrinterPass(raw_ostream &OS);
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
 
 } // end namespace llvm
 

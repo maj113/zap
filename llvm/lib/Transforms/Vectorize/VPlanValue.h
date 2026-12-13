@@ -100,14 +100,6 @@ public:
   /// for any other purpose, as the values may change as LLVM evolves.
   unsigned getVPValueID() const { return SubclassID; }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void printAsOperand(raw_ostream &OS, VPSlotTracker &Tracker) const;
-  void print(raw_ostream &OS, VPSlotTracker &Tracker) const;
-
-  /// Dump the value to stderr (for debugging).
-  void dump() const;
-#endif
-
   /// Assert that this VPValue has not been materialized, if it is a
   /// VPSymbolicValue.
   void assertNotMaterialized() const;
@@ -409,10 +401,6 @@ class LLVM_ABI_FOR_TEST VPUser {
   }
 
 protected:
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Print the operands to \p O.
-  void printOperands(raw_ostream &O, VPSlotTracker &SlotTracker) const;
-#endif
 
   VPUser(ArrayRef<VPValue *> Operands) {
     for (VPValue *Operand : Operands)

@@ -189,8 +189,6 @@ public:
   /// Print out the bounds to a stream.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-  /// Allow printing from a debugger easily.
-  LLVM_ABI void dump() const;
 
   /// Return the range that results from the intersection of this range with
   /// another range.

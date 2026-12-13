@@ -161,14 +161,10 @@ bool VPlanTransforms::tryToConvertVPInstructionsToVPRecipes(
           if (VectorID == Intrinsic::assume ||
               VectorID == Intrinsic::lifetime_end ||
               VectorID == Intrinsic::lifetime_start ||
-              VectorID == Intrinsic::sideeffect ||
-              VectorID == Intrinsic::pseudoprobe) {
+              VectorID == Intrinsic::sideeffect) {
             // If the operand of llvm.assume holds before vectorization, it will
             // also hold per lane.
-            // llvm.pseudoprobe requires to be duplicated per lane for accurate
-            // sample count.
-            const bool IsSingleScalar = VectorID != Intrinsic::assume &&
-                                        VectorID != Intrinsic::pseudoprobe;
+            const bool IsSingleScalar = VectorID != Intrinsic::assume;
             NewRecipe = new VPReplicateRecipe(CI, Ingredient.operands(),
                                               /*IsSingleScalar=*/IsSingleScalar,
                                               /*Mask=*/nullptr, *VPI, *VPI,
@@ -3551,8 +3547,6 @@ static bool loopHasStores(VPBasicBlock *HeaderVPBB) {
   return any_of(vp_rpo_plain_cfg_loop_body(HeaderVPBB), [](VPBasicBlock *VPBB) {
     return any_of(*VPBB, [VPBB](VPRecipeBase &R) {
       (void)VPBB;
-      if (match(&R, m_Intrinsic<Intrinsic::pseudoprobe>()))
-        return false;
       if (!R.mayWriteToMemory()) {
         assert((!R.mayHaveSideEffects() || &R == VPBB->getTerminator() ||
                 R.isSafeToSpeculativelyExecute()) &&

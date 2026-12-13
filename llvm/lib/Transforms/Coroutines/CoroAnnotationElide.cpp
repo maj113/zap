@@ -34,9 +34,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "coro-annotation-elide"
 
-static cl::opt<float> CoroElideBranchRatio(
-    "coro-elide-branch-ratio", cl::init(0.55), cl::Hidden,
-    cl::desc("Minimum BranchProbability to consider a elide a coroutine."));
+static constexpr float CoroElideBranchRatio = 0.55;
 extern cl::opt<unsigned> MinBlockCounterExecution;
 
 static Instruction *getFirstNonAllocaInTheEntryBlock(Function *F) {

@@ -210,18 +210,6 @@ public:
                       LoopStandardAnalysisResults &AR);
 };
 
-/// Printer pass for the \c LoopNest results.
-class LoopNestPrinterPass : public RequiredPassInfoMixin<LoopNestPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit LoopNestPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
-                                 LoopStandardAnalysisResults &AR,
-                                 LPMUpdater &U);
-};
-
 } // namespace llvm
 
 #endif // LLVM_ANALYSIS_LOOPNESTANALYSIS_H

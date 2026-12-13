@@ -26,11 +26,9 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/KnownBits.h"
 #include <cassert>
 
-#define DEBUG_TYPE "instcombine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 
 namespace llvm {
@@ -430,9 +428,6 @@ public:
     if (&I == V)
       V = PoisonValue::get(I.getType());
 
-    LLVM_DEBUG(dbgs() << "IC: Replacing " << I << "\n"
-                      << "    with " << *V << '\n');
-
     // If V is a new unnamed instruction, take the name from the old one.
     if (V->use_empty() && isa<Instruction>(V) && !V->hasName() && I.hasName())
       V->takeName(&I);
@@ -569,6 +564,5 @@ public:
 
 } // namespace llvm
 
-#undef DEBUG_TYPE
 
 #endif

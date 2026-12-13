@@ -50,29 +50,6 @@ template <typename MarkerTy> struct ShouldRunExtraPasses {
   }
 };
 
-/// A pass manager to run a set of extra function passes if the
-/// ShouldRunExtraPasses marker analysis is present. This allows passes to
-/// request additional transformations on demand. An example is extra
-/// simplifications after loop-vectorization, if runtime checks have been added.
-template <typename MarkerTy>
-class ExtraFunctionPassManager
-    : public RequiredPassInfoMixin<ExtraFunctionPassManager<MarkerTy>> {
-  FunctionPassManager InnerFPM;
-
-public:
-  template <typename PassT> void addPass(PassT &&Pass) {
-    InnerFPM.addPass(std::move(Pass));
-  }
-
-  PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-    auto PA = PreservedAnalyses::all();
-    if (AM.getCachedResult<MarkerTy>(F))
-      PA.intersect(InnerFPM.run(F, AM));
-    PA.abandon<MarkerTy>();
-    return PA;
-  }
-};
-
 /// A pass manager to run a set of extra loop passes if the MarkerTy analysis is
 /// present. This allows passes to request additional transformations on demand.
 /// An example is doing additional runs of SimpleLoopUnswitch.

@@ -53,7 +53,6 @@
 #include "ScalarOptions.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BlockFrequencyInfoImpl.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -82,7 +81,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -90,13 +88,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "tailcallelim"
-
-STATISTIC(NumEliminated, "Number of tail calls removed");
-STATISTIC(NumRetDuped,   "Number of return duplicated");
-STATISTIC(NumAccumAdded, "Number of accumulators introduced");
-STATISTIC(NumTREPreventedCold,
-          "Number of tail calls/recursion eliminations prevented due to cold "
-          "calling convention or attribute");
 
 static bool shouldDisableTailCallsForCold(const ScalarOptions &Opts,
                                           const CallBase *CB,
@@ -315,10 +306,7 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
         Escaped = ESCAPED;
 
       CallInst *CI = dyn_cast<CallInst>(&I);
-      // A PseudoProbeInst has the IntrInaccessibleMemOnly tag hence it is
-      // considered accessing memory and will be marked as a tail call if we
-      // don't bail out here.
-      if (!CI || CI->isTailCall() || isa<PseudoProbeInst>(&I))
+      if (!CI || CI->isTailCall())
         continue;
 
       // Bail out for intrinsic stackrestore call because it can modify
@@ -335,9 +323,6 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
                       CI->hasOperandBundlesOtherThan(
                           {LLVMContext::OB_clang_arc_attachedcall,
                            LLVMContext::OB_ptrauth, LLVMContext::OB_kcfi});
-      if (!CI->isNoTailCall() && DisableForCold)
-        ++NumTREPreventedCold;
-
       if (!IsNoTail && CI->doesNotAccessMemory()) {
         // A call to a readnone function whose arguments are all things computed
         // outside this function can be marked tail. Even if you stored the
@@ -404,7 +389,6 @@ static bool markTails(const ScalarOptions &Opts, Function &F,
     if (Visited[CI->getParent()] != ESCAPED) {
       // If the escape point was part way through the block, calls after the
       // escape point wouldn't have been put into DeferredTails.
-      LLVM_DEBUG(dbgs() << "Marked as tail call candidate: " << *CI << "\n");
       CI->setTailCall();
       Modified = true;
     }
@@ -798,8 +782,6 @@ void TailRecursionEliminator::insertAccumulator(Instruction *AccRecInstr) {
       AccPN->addIncoming(AccPN, P);
     }
   }
-
-  ++NumAccumAdded;
 }
 
 // Creates a copy of contents of ByValue operand of the specified
@@ -969,7 +951,6 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
   Ret->eraseFromParent();  // Remove return.
   CI->eraseFromParent();   // Remove call.
   DTU.applyUpdates({{DominatorTree::Insert, BB, HeaderBB}});
-  ++NumEliminated;
   if (!Opts.tre_disable_entrycount_recompute && UpdateFunctionEntryCount &&
       OrigEntryBBFreq) {
     assert(F.getEntryCount().has_value());
@@ -984,11 +965,6 @@ bool TailRecursionEliminator::eliminateCall(CallInst *CI) {
         static_cast<uint64_t>(std::round(RelativeBBFreq * OrigEntryCount));
     auto OldEntryCount = *F.getEntryCount();
     if (OldEntryCount <= ToSubtract) {
-      LLVM_DEBUG(
-          errs() << "[TRE] The entrycount attributable to the recursive call, "
-                 << ToSubtract
-                 << ", should be strictly lower than the function entry count, "
-                 << OldEntryCount << "\n");
     } else {
       F.setEntryCount(OldEntryCount - ToSubtract);
     }
@@ -1107,7 +1083,7 @@ bool TailRecursionEliminator::processBlock(BasicBlock &BB) {
 
   if (UncondBrInst *BI = dyn_cast<UncondBrInst>(TI)) {
     BasicBlock *Succ = BI->getSuccessor();
-    ReturnInst *Ret = dyn_cast<ReturnInst>(Succ->getFirstNonPHIOrPseudoProbe());
+    ReturnInst *Ret = dyn_cast<ReturnInst>(Succ->getFirstNonPHIAfterDbg());
 
     if (!Ret)
       return false;
@@ -1117,10 +1093,7 @@ bool TailRecursionEliminator::processBlock(BasicBlock &BB) {
     if (!CI)
       return false;
 
-    LLVM_DEBUG(dbgs() << "FOLDING: " << *Succ
-                      << "INTO UNCOND BRANCH PRED: " << BB);
     FoldReturnIntoUncondBranch(Ret, Succ, &BB, &DTU);
-    ++NumRetDuped;
 
     // If all predecessors of Succ have been eliminated by
     // FoldReturnIntoUncondBranch, delete it.  It is important to empty it,
@@ -1176,56 +1149,6 @@ bool TailRecursionEliminator::eliminate(
   return MadeChange;
 }
 
-namespace {
-struct TailCallElim : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  TailCallElim() : FunctionPass(ID) {
-    initializeTailCallElimPass(*PassRegistry::getPassRegistry());
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-    AU.addRequired<AAResultsWrapperPass>();
-    AU.addRequired<OptimizationRemarkEmitterWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<PostDominatorTreeWrapperPass>();
-  }
-
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>();
-    auto *DT = DTWP ? &DTWP->getDomTree() : nullptr;
-    auto *PDTWP = getAnalysisIfAvailable<PostDominatorTreeWrapperPass>();
-    auto *PDT = PDTWP ? &PDTWP->getPostDomTree() : nullptr;
-    // There is no noticable performance difference here between Lazy and Eager
-    // UpdateStrategy based on some test results. It is feasible to switch the
-    // UpdateStrategy to Lazy if we find it profitable later.
-    DomTreeUpdater DTU(DT, PDT, DomTreeUpdater::UpdateStrategy::Eager);
-
-    return TailRecursionEliminator::eliminate(
-        F, &getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F),
-        &getAnalysis<AAResultsWrapperPass>().getAAResults(),
-        &getAnalysis<OptimizationRemarkEmitterWrapperPass>().getORE(), DTU,
-        /*BFI=*/nullptr, /*PSI=*/nullptr, /*UpdateFunctionEntryCount=*/false);
-  }
-};
-} // namespace
-
-char TailCallElim::ID = 0;
-INITIALIZE_PASS_BEGIN(TailCallElim, "tailcallelim", "Tail Call Elimination",
-                      false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(TailCallElim, "tailcallelim", "Tail Call Elimination",
-                    false, false)
-
-// Public interface to the TailCallElimination pass
-FunctionPass *llvm::createTailCallEliminationPass() {
-  return new TailCallElim();
-}
 
 PreservedAnalyses TailCallElimPass::run(Function &F,
                                         FunctionAnalysisManager &AM) {

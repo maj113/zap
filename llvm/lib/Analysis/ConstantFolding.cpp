@@ -44,12 +44,7 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
-#include "llvm/IR/IntrinsicsARM.h"
-#include "llvm/IR/IntrinsicsNVPTX.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/IntrinsicsX86.h"
-#include "llvm/IR/NVVMIntrinsicUtils.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
@@ -65,10 +60,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> DisableFPCallFolding(
-    "disable-fp-call-folding",
-    cl::desc("Disable constant-folding of FP intrinsics and libcalls."),
-    cl::init(false), cl::Hidden);
+static constexpr bool DisableFPCallFolding = false;
 
 namespace {
 
@@ -1860,29 +1852,6 @@ static bool canConstantFoldIntrinsic(Intrinsic::ID ID, bool IsStrictFP) {
   case Intrinsic::vector_deinterleave7:
   case Intrinsic::vector_deinterleave8:
   // Target intrinsics
-  case Intrinsic::amdgcn_perm:
-  case Intrinsic::amdgcn_wave_reduce_umin:
-  case Intrinsic::amdgcn_wave_reduce_umax:
-  case Intrinsic::amdgcn_wave_reduce_max:
-  case Intrinsic::amdgcn_wave_reduce_min:
-  case Intrinsic::amdgcn_wave_reduce_and:
-  case Intrinsic::amdgcn_wave_reduce_or:
-  case Intrinsic::amdgcn_wave_reduce_xor:
-  case Intrinsic::amdgcn_wave_reduce_add:
-  case Intrinsic::amdgcn_wave_reduce_sub:
-  case Intrinsic::amdgcn_s_wqm:
-  case Intrinsic::amdgcn_s_quadmask:
-  case Intrinsic::amdgcn_s_bitreplicate:
-  case Intrinsic::arm_crc32b:
-  case Intrinsic::arm_crc32h:
-  case Intrinsic::arm_crc32w:
-  case Intrinsic::arm_crc32cb:
-  case Intrinsic::arm_crc32ch:
-  case Intrinsic::arm_crc32cw:
-  case Intrinsic::arm_mve_vctp8:
-  case Intrinsic::arm_mve_vctp16:
-  case Intrinsic::arm_mve_vctp32:
-  case Intrinsic::arm_mve_vctp64:
   case Intrinsic::aarch64_crc32b:
   case Intrinsic::aarch64_crc32h:
   case Intrinsic::aarch64_crc32w:
@@ -1892,12 +1861,7 @@ static bool canConstantFoldIntrinsic(Intrinsic::ID ID, bool IsStrictFP) {
   case Intrinsic::aarch64_crc32cw:
   case Intrinsic::aarch64_crc32cx:
   case Intrinsic::aarch64_sve_convert_from_svbool:
-  case Intrinsic::wasm_alltrue:
-  case Intrinsic::wasm_anytrue:
-  case Intrinsic::wasm_dot:
   // WebAssembly float semantics are always known
-  case Intrinsic::wasm_trunc_signed:
-  case Intrinsic::wasm_trunc_unsigned:
   case Intrinsic::x86_sse42_crc32_32_8:
   case Intrinsic::x86_sse42_crc32_32_16:
   case Intrinsic::x86_sse42_crc32_32_32:
@@ -1933,15 +1897,6 @@ static bool canConstantFoldIntrinsic(Intrinsic::ID ID, bool IsStrictFP) {
   case Intrinsic::frexp:
   case Intrinsic::fptoui_sat:
   case Intrinsic::fptosi_sat:
-  case Intrinsic::amdgcn_cos:
-  case Intrinsic::amdgcn_cubeid:
-  case Intrinsic::amdgcn_cubema:
-  case Intrinsic::amdgcn_cubesc:
-  case Intrinsic::amdgcn_cubetc:
-  case Intrinsic::amdgcn_fmul_legacy:
-  case Intrinsic::amdgcn_fma_legacy:
-  case Intrinsic::amdgcn_fract:
-  case Intrinsic::amdgcn_sin:
   // The intrinsics below depend on rounding mode in MXCSR.
   case Intrinsic::x86_sse_cvtss2si:
   case Intrinsic::x86_sse_cvtss2si64:
@@ -1967,141 +1922,7 @@ static bool canConstantFoldIntrinsic(Intrinsic::ID ID, bool IsStrictFP) {
   case Intrinsic::x86_avx512_vcvtsd2usi64:
   case Intrinsic::x86_avx512_cvttsd2usi:
   case Intrinsic::x86_avx512_cvttsd2usi64:
-
-  // NVVM FMax intrinsics
-  case Intrinsic::nvvm_fmax_d:
-  case Intrinsic::nvvm_fmax_f:
-  case Intrinsic::nvvm_fmax_ftz_f:
-  case Intrinsic::nvvm_fmax_ftz_nan_f:
-  case Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_f:
-  case Intrinsic::nvvm_fmax_ftz_xorsign_abs_f:
-  case Intrinsic::nvvm_fmax_nan_f:
-  case Intrinsic::nvvm_fmax_nan_xorsign_abs_f:
-  case Intrinsic::nvvm_fmax_xorsign_abs_f:
-
-  // NVVM FMin intrinsics
-  case Intrinsic::nvvm_fmin_d:
-  case Intrinsic::nvvm_fmin_f:
-  case Intrinsic::nvvm_fmin_ftz_f:
-  case Intrinsic::nvvm_fmin_ftz_nan_f:
-  case Intrinsic::nvvm_fmin_ftz_nan_xorsign_abs_f:
-  case Intrinsic::nvvm_fmin_ftz_xorsign_abs_f:
-  case Intrinsic::nvvm_fmin_nan_f:
-  case Intrinsic::nvvm_fmin_nan_xorsign_abs_f:
-  case Intrinsic::nvvm_fmin_xorsign_abs_f:
-
-  // NVVM float/double to int32/uint32 conversion intrinsics
-  case Intrinsic::nvvm_f2i_rm:
-  case Intrinsic::nvvm_f2i_rn:
-  case Intrinsic::nvvm_f2i_rp:
-  case Intrinsic::nvvm_f2i_rz:
-  case Intrinsic::nvvm_f2i_rm_ftz:
-  case Intrinsic::nvvm_f2i_rn_ftz:
-  case Intrinsic::nvvm_f2i_rp_ftz:
-  case Intrinsic::nvvm_f2i_rz_ftz:
-  case Intrinsic::nvvm_f2ui_rm:
-  case Intrinsic::nvvm_f2ui_rn:
-  case Intrinsic::nvvm_f2ui_rp:
-  case Intrinsic::nvvm_f2ui_rz:
-  case Intrinsic::nvvm_f2ui_rm_ftz:
-  case Intrinsic::nvvm_f2ui_rn_ftz:
-  case Intrinsic::nvvm_f2ui_rp_ftz:
-  case Intrinsic::nvvm_f2ui_rz_ftz:
-  case Intrinsic::nvvm_d2i_rm:
-  case Intrinsic::nvvm_d2i_rn:
-  case Intrinsic::nvvm_d2i_rp:
-  case Intrinsic::nvvm_d2i_rz:
-  case Intrinsic::nvvm_d2ui_rm:
-  case Intrinsic::nvvm_d2ui_rn:
-  case Intrinsic::nvvm_d2ui_rp:
-  case Intrinsic::nvvm_d2ui_rz:
-
-  // NVVM float/double to int64/uint64 conversion intrinsics
-  case Intrinsic::nvvm_f2ll_rm:
-  case Intrinsic::nvvm_f2ll_rn:
-  case Intrinsic::nvvm_f2ll_rp:
-  case Intrinsic::nvvm_f2ll_rz:
-  case Intrinsic::nvvm_f2ll_rm_ftz:
-  case Intrinsic::nvvm_f2ll_rn_ftz:
-  case Intrinsic::nvvm_f2ll_rp_ftz:
-  case Intrinsic::nvvm_f2ll_rz_ftz:
-  case Intrinsic::nvvm_f2ull_rm:
-  case Intrinsic::nvvm_f2ull_rn:
-  case Intrinsic::nvvm_f2ull_rp:
-  case Intrinsic::nvvm_f2ull_rz:
-  case Intrinsic::nvvm_f2ull_rm_ftz:
-  case Intrinsic::nvvm_f2ull_rn_ftz:
-  case Intrinsic::nvvm_f2ull_rp_ftz:
-  case Intrinsic::nvvm_f2ull_rz_ftz:
-  case Intrinsic::nvvm_d2ll_rm:
-  case Intrinsic::nvvm_d2ll_rn:
-  case Intrinsic::nvvm_d2ll_rp:
-  case Intrinsic::nvvm_d2ll_rz:
-  case Intrinsic::nvvm_d2ull_rm:
-  case Intrinsic::nvvm_d2ull_rn:
-  case Intrinsic::nvvm_d2ull_rp:
-  case Intrinsic::nvvm_d2ull_rz:
-
-  // NVVM math intrinsics:
-  case Intrinsic::nvvm_ceil_d:
-  case Intrinsic::nvvm_ceil_f:
-  case Intrinsic::nvvm_ceil_ftz_f:
-
-  case Intrinsic::nvvm_fabs:
-  case Intrinsic::nvvm_fabs_ftz:
-
-  case Intrinsic::nvvm_floor_d:
-  case Intrinsic::nvvm_floor_f:
-  case Intrinsic::nvvm_floor_ftz_f:
-
-  case Intrinsic::nvvm_rcp_rm_d:
-  case Intrinsic::nvvm_rcp_rm_f:
-  case Intrinsic::nvvm_rcp_rm_ftz_f:
-  case Intrinsic::nvvm_rcp_rn_d:
-  case Intrinsic::nvvm_rcp_rn_f:
-  case Intrinsic::nvvm_rcp_rn_ftz_f:
-  case Intrinsic::nvvm_rcp_rp_d:
-  case Intrinsic::nvvm_rcp_rp_f:
-  case Intrinsic::nvvm_rcp_rp_ftz_f:
-  case Intrinsic::nvvm_rcp_rz_d:
-  case Intrinsic::nvvm_rcp_rz_f:
-  case Intrinsic::nvvm_rcp_rz_ftz_f:
-
-  case Intrinsic::nvvm_round_d:
-  case Intrinsic::nvvm_round_f:
-  case Intrinsic::nvvm_round_ftz_f:
-
-  case Intrinsic::nvvm_saturate_d:
-  case Intrinsic::nvvm_saturate_f:
-  case Intrinsic::nvvm_saturate_ftz_f:
-
-  case Intrinsic::nvvm_sqrt_f:
-  case Intrinsic::nvvm_sqrt_rn_d:
-  case Intrinsic::nvvm_sqrt_rn_f:
-  case Intrinsic::nvvm_sqrt_rn_ftz_f:
     return !IsStrictFP;
-
-  // NVVM fadd/fmul/fma intrinsics with explicit rounding modes
-  case Intrinsic::nvvm_fadd:
-  case Intrinsic::nvvm_fadd_ftz:
-  case Intrinsic::nvvm_fma:
-  case Intrinsic::nvvm_fma_ftz:
-  case Intrinsic::nvvm_fmul:
-  case Intrinsic::nvvm_fmul_ftz:
-
-  // NVVM div intrinsics with explicit rounding modes
-  case Intrinsic::nvvm_div_rm_d:
-  case Intrinsic::nvvm_div_rn_d:
-  case Intrinsic::nvvm_div_rp_d:
-  case Intrinsic::nvvm_div_rz_d:
-  case Intrinsic::nvvm_div_rm_f:
-  case Intrinsic::nvvm_div_rn_f:
-  case Intrinsic::nvvm_div_rp_f:
-  case Intrinsic::nvvm_div_rz_f:
-  case Intrinsic::nvvm_div_rm_ftz_f:
-  case Intrinsic::nvvm_div_rn_ftz_f:
-  case Intrinsic::nvvm_div_rp_ftz_f:
-  case Intrinsic::nvvm_div_rz_ftz_f:
 
   // Sign operations are actually bitwise operations, they do not raise
   // exceptions even for SNANs.
@@ -2522,18 +2343,6 @@ Constant *ConstantFoldSSEConvertToInt(const APFloat &Val, bool roundTowardZero,
   return ConstantInt::get(Ty, UIntVal, IsSigned);
 }
 
-double getValueAsDouble(ConstantFP *Op) {
-  Type *Ty = Op->getType();
-
-  if (Ty->isBFloatTy() || Ty->isHalfTy() || Ty->isFloatTy() || Ty->isDoubleTy())
-    return Op->getValueAPF().convertToDouble();
-
-  bool unused;
-  APFloat APF = Op->getValueAPF();
-  APF.convert(APFloat::IEEEdouble(), APFloat::rmNearestTiesToEven, &unused);
-  return APF.convertToDouble();
-}
-
 static bool getConstIntOrUndef(Value *Op, const APInt *&C) {
   if (auto *CI = dyn_cast<ConstantInt>(Op)) {
     C = &CI->getValue();
@@ -2690,25 +2499,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
   if (auto *Op = dyn_cast<ConstantFP>(Operands[0])) {
     APFloat U = Op->getValueAPF();
 
-    if (IntrinsicID == Intrinsic::wasm_trunc_signed ||
-        IntrinsicID == Intrinsic::wasm_trunc_unsigned) {
-      bool Signed = IntrinsicID == Intrinsic::wasm_trunc_signed;
-
-      if (U.isNaN())
-        return nullptr;
-
-      unsigned Width = Ty->getIntegerBitWidth();
-      APSInt Int(Width, !Signed);
-      bool IsExact = false;
-      APFloat::opStatus Status =
-          U.convertToInteger(Int, APFloat::rmTowardZero, &IsExact);
-
-      if (Status == APFloat::opOK || Status == APFloat::opInexact)
-        return ConstantInt::get(Ty, Int);
-
-      return nullptr;
-    }
-
     if (IntrinsicID == Intrinsic::fptoui_sat ||
         IntrinsicID == Intrinsic::fptosi_sat) {
       // convertToInteger() already has the desired saturation semantics.
@@ -2780,19 +2570,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       return ConstantFP::get(Ty, U);
     }
 
-    if (IntrinsicID == Intrinsic::amdgcn_fract) {
-      // The v_fract instruction behaves like the OpenCL spec, which defines
-      // fract(x) as fmin(x - floor(x), 0x1.fffffep-1f): "The min() operator is
-      //   there to prevent fract(-small) from returning 1.0. It returns the
-      //   largest positive floating-point number less than 1.0."
-      APFloat FloorU(U);
-      FloorU.roundToIntegral(APFloat::rmTowardNegative);
-      APFloat FractU(U - FloorU);
-      APFloat AlmostOne(U.getSemantics(), 1);
-      AlmostOne.next(/*nextDown*/ true);
-      return ConstantFP::get(Ty, minimum(FractU, AlmostOne));
-    }
-
     // Rounding operations (floor, trunc, ceil, round and nearbyint) do not
     // raise FP exceptions, unless the argument is signaling NaN.
 
@@ -2839,93 +2616,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
         }
         return ConstantFP::get(Ty, U);
       }
-    }
-
-    // NVVM float/double to signed/unsigned int32/int64 conversions:
-    switch (IntrinsicID) {
-    // f2i
-    case Intrinsic::nvvm_f2i_rm:
-    case Intrinsic::nvvm_f2i_rn:
-    case Intrinsic::nvvm_f2i_rp:
-    case Intrinsic::nvvm_f2i_rz:
-    case Intrinsic::nvvm_f2i_rm_ftz:
-    case Intrinsic::nvvm_f2i_rn_ftz:
-    case Intrinsic::nvvm_f2i_rp_ftz:
-    case Intrinsic::nvvm_f2i_rz_ftz:
-    // f2ui
-    case Intrinsic::nvvm_f2ui_rm:
-    case Intrinsic::nvvm_f2ui_rn:
-    case Intrinsic::nvvm_f2ui_rp:
-    case Intrinsic::nvvm_f2ui_rz:
-    case Intrinsic::nvvm_f2ui_rm_ftz:
-    case Intrinsic::nvvm_f2ui_rn_ftz:
-    case Intrinsic::nvvm_f2ui_rp_ftz:
-    case Intrinsic::nvvm_f2ui_rz_ftz:
-    // d2i
-    case Intrinsic::nvvm_d2i_rm:
-    case Intrinsic::nvvm_d2i_rn:
-    case Intrinsic::nvvm_d2i_rp:
-    case Intrinsic::nvvm_d2i_rz:
-    // d2ui
-    case Intrinsic::nvvm_d2ui_rm:
-    case Intrinsic::nvvm_d2ui_rn:
-    case Intrinsic::nvvm_d2ui_rp:
-    case Intrinsic::nvvm_d2ui_rz:
-    // f2ll
-    case Intrinsic::nvvm_f2ll_rm:
-    case Intrinsic::nvvm_f2ll_rn:
-    case Intrinsic::nvvm_f2ll_rp:
-    case Intrinsic::nvvm_f2ll_rz:
-    case Intrinsic::nvvm_f2ll_rm_ftz:
-    case Intrinsic::nvvm_f2ll_rn_ftz:
-    case Intrinsic::nvvm_f2ll_rp_ftz:
-    case Intrinsic::nvvm_f2ll_rz_ftz:
-    // f2ull
-    case Intrinsic::nvvm_f2ull_rm:
-    case Intrinsic::nvvm_f2ull_rn:
-    case Intrinsic::nvvm_f2ull_rp:
-    case Intrinsic::nvvm_f2ull_rz:
-    case Intrinsic::nvvm_f2ull_rm_ftz:
-    case Intrinsic::nvvm_f2ull_rn_ftz:
-    case Intrinsic::nvvm_f2ull_rp_ftz:
-    case Intrinsic::nvvm_f2ull_rz_ftz:
-    // d2ll
-    case Intrinsic::nvvm_d2ll_rm:
-    case Intrinsic::nvvm_d2ll_rn:
-    case Intrinsic::nvvm_d2ll_rp:
-    case Intrinsic::nvvm_d2ll_rz:
-    // d2ull
-    case Intrinsic::nvvm_d2ull_rm:
-    case Intrinsic::nvvm_d2ull_rn:
-    case Intrinsic::nvvm_d2ull_rp:
-    case Intrinsic::nvvm_d2ull_rz: {
-      // In float-to-integer conversion, NaN inputs are converted to 0.
-      if (U.isNaN()) {
-        // In float-to-integer conversion, NaN inputs are converted to 0
-        // when the source and destination bitwidths are both less than 64.
-        if (nvvm::FPToIntegerIntrinsicNaNZero(IntrinsicID))
-          return ConstantInt::get(Ty, 0);
-
-        // Otherwise, the most significant bit is set.
-        unsigned BitWidth = Ty->getIntegerBitWidth();
-        uint64_t Val = 1ULL << (BitWidth - 1);
-        return ConstantInt::get(Ty, APInt(BitWidth, Val, /*IsSigned=*/false));
-      }
-
-      APFloat::roundingMode RMode =
-          nvvm::GetFPToIntegerRoundingMode(IntrinsicID);
-      bool IsFTZ = nvvm::FPToIntegerIntrinsicShouldFTZ(IntrinsicID);
-      bool IsSigned = nvvm::FPToIntegerIntrinsicResultIsSigned(IntrinsicID);
-
-      APSInt ResInt(Ty->getIntegerBitWidth(), !IsSigned);
-      auto FloatToRound = IsFTZ ? FTZPreserveSign(U) : U;
-
-      // Return max/min value for integers if the result is +/-inf or
-      // is too large to fit in the result's integer bitwidth.
-      bool IsExact = false;
-      FloatToRound.convertToInteger(ResInt, RMode, &IsExact);
-      return ConstantInt::get(Ty, ResInt);
-    }
     }
 
     /// We only fold functions with finite arguments. Folding NaN and inf is
@@ -2991,118 +2681,7 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
         return ConstantFoldFP(atan, APF, Ty);
       case Intrinsic::sqrt:
         return ConstantFoldFP(sqrt, APF, Ty);
-
-      // NVVM Intrinsics:
-      case Intrinsic::nvvm_ceil_ftz_f:
-      case Intrinsic::nvvm_ceil_f:
-      case Intrinsic::nvvm_ceil_d:
-        return ConstantFoldFP(
-            ceil, APF, Ty,
-            nvvm::GetNVVMDenormMode(
-                nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID)));
-
-      case Intrinsic::nvvm_fabs_ftz:
-      case Intrinsic::nvvm_fabs:
-        return ConstantFoldFP(
-            fabs, APF, Ty,
-            nvvm::GetNVVMDenormMode(
-                nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID)));
-
-      case Intrinsic::nvvm_floor_ftz_f:
-      case Intrinsic::nvvm_floor_f:
-      case Intrinsic::nvvm_floor_d:
-        return ConstantFoldFP(
-            floor, APF, Ty,
-            nvvm::GetNVVMDenormMode(
-                nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID)));
-
-      case Intrinsic::nvvm_rcp_rm_ftz_f:
-      case Intrinsic::nvvm_rcp_rn_ftz_f:
-      case Intrinsic::nvvm_rcp_rp_ftz_f:
-      case Intrinsic::nvvm_rcp_rz_ftz_f:
-      case Intrinsic::nvvm_rcp_rm_d:
-      case Intrinsic::nvvm_rcp_rm_f:
-      case Intrinsic::nvvm_rcp_rn_d:
-      case Intrinsic::nvvm_rcp_rn_f:
-      case Intrinsic::nvvm_rcp_rp_d:
-      case Intrinsic::nvvm_rcp_rp_f:
-      case Intrinsic::nvvm_rcp_rz_d:
-      case Intrinsic::nvvm_rcp_rz_f: {
-        APFloat::roundingMode RoundMode = nvvm::GetRCPRoundingMode(IntrinsicID);
-        bool IsFTZ = nvvm::RCPShouldFTZ(IntrinsicID);
-
-        auto Denominator = IsFTZ ? FTZPreserveSign(APF) : APF;
-        APFloat Res = APFloat::getOne(APF.getSemantics());
-        APFloat::opStatus Status = Res.divide(Denominator, RoundMode);
-
-        if (Status == APFloat::opOK || Status == APFloat::opInexact) {
-          if (IsFTZ)
-            Res = FTZPreserveSign(Res);
-          return ConstantFP::get(Ty, Res);
-        }
-        return nullptr;
       }
-
-      case Intrinsic::nvvm_round_ftz_f:
-      case Intrinsic::nvvm_round_f:
-      case Intrinsic::nvvm_round_d: {
-        // nvvm_round is lowered to PTX cvt.rni, which will round to nearest
-        // integer, choosing even integer if source is equidistant between two
-        // integers, so the semantics are closer to "rint" rather than "round".
-        bool IsFTZ = nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID);
-        auto V = IsFTZ ? FTZPreserveSign(APF) : APF;
-        V.roundToIntegral(APFloat::rmNearestTiesToEven);
-        return ConstantFP::get(Ty, V);
-      }
-
-      case Intrinsic::nvvm_saturate_ftz_f:
-      case Intrinsic::nvvm_saturate_d:
-      case Intrinsic::nvvm_saturate_f: {
-        bool IsFTZ = nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID);
-        auto V = IsFTZ ? FTZPreserveSign(APF) : APF;
-        if (V.isNegative() || V.isZero() || V.isNaN())
-          return ConstantFP::getZero(Ty);
-        APFloat One = APFloat::getOne(APF.getSemantics());
-        if (V > One)
-          return ConstantFP::get(Ty, One);
-        return ConstantFP::get(Ty, APF);
-      }
-
-      case Intrinsic::nvvm_sqrt_rn_ftz_f:
-      case Intrinsic::nvvm_sqrt_f:
-      case Intrinsic::nvvm_sqrt_rn_d:
-      case Intrinsic::nvvm_sqrt_rn_f:
-        if (APF.isNegative())
-          return nullptr;
-        return ConstantFoldFP(
-            sqrt, APF, Ty,
-            nvvm::GetNVVMDenormMode(
-                nvvm::UnaryMathIntrinsicShouldFTZ(IntrinsicID)));
-
-      // AMDGCN Intrinsics:
-      case Intrinsic::amdgcn_cos:
-      case Intrinsic::amdgcn_sin: {
-        double V = getValueAsDouble(Op);
-        if (V < -256.0 || V > 256.0)
-          // The gfx8 and gfx9 architectures handle arguments outside the range
-          // [-256, 256] differently. This should be a rare case so bail out
-          // rather than trying to handle the difference.
-          return nullptr;
-        bool IsCos = IntrinsicID == Intrinsic::amdgcn_cos;
-        double V4 = V * 4.0;
-        if (V4 == floor(V4)) {
-          // Force exact results for quarter-integer inputs.
-          const double SinVals[4] = { 0.0, 1.0, 0.0, -1.0 };
-          V = SinVals[((int)V4 + (IsCos ? 1 : 0)) & 3];
-        } else {
-          if (IsCos)
-            V = cos(V * 2.0 * numbers::pi);
-          else
-            V = sin(V * 2.0 * numbers::pi);
-        }
-        return GetConstantFoldFPValue(V, Ty);
-      }
-    }
 
     if (!TLI)
       return nullptr;
@@ -3296,37 +2875,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
       return ConstantInt::get(Ty, Op->getValue().popcount());
     case Intrinsic::bitreverse:
       return ConstantInt::get(Ty->getContext(), Op->getValue().reverseBits());
-    case Intrinsic::amdgcn_s_wqm: {
-      uint64_t Val = Op->getZExtValue();
-      Val |= (Val & 0x5555555555555555ULL) << 1 |
-             ((Val >> 1) & 0x5555555555555555ULL);
-      Val |= (Val & 0x3333333333333333ULL) << 2 |
-             ((Val >> 2) & 0x3333333333333333ULL);
-      return ConstantInt::get(Ty, Val);
-    }
-
-    case Intrinsic::amdgcn_s_quadmask: {
-      uint64_t Val = Op->getZExtValue();
-      uint64_t QuadMask = 0;
-      for (unsigned I = 0; I < Op->getBitWidth() / 4; ++I, Val >>= 4) {
-        if (!(Val & 0xF))
-          continue;
-
-        QuadMask |= (1ULL << I);
-      }
-      return ConstantInt::get(Ty, QuadMask);
-    }
-
-    case Intrinsic::amdgcn_s_bitreplicate: {
-      uint64_t Val = Op->getZExtValue();
-      Val = (Val & 0x000000000000FFFFULL) | (Val & 0x00000000FFFF0000ULL) << 16;
-      Val = (Val & 0x000000FF000000FFULL) | (Val & 0x0000FF000000FF00ULL) << 8;
-      Val = (Val & 0x000F000F000F000FULL) | (Val & 0x00F000F000F000F0ULL) << 4;
-      Val = (Val & 0x0303030303030303ULL) | (Val & 0x0C0C0C0C0C0C0C0CULL) << 2;
-      Val = (Val & 0x1111111111111111ULL) | (Val & 0x2222222222222222ULL) << 1;
-      Val = Val | Val << 1;
-      return ConstantInt::get(Ty, Val);
-    }
     }
   }
 
@@ -3367,24 +2915,6 @@ static Constant *ConstantFoldScalarCall1(StringRef Name,
                                            /*IsSigned*/true);
       break;
 
-    case Intrinsic::wasm_anytrue:
-      return Op->isNullValue() ? ConstantInt::get(Ty, 0)
-                               : ConstantInt::get(Ty, 1);
-
-    case Intrinsic::wasm_alltrue:
-      // Check each element individually
-      unsigned E = cast<FixedVectorType>(Op->getType())->getNumElements();
-      for (unsigned I = 0; I != E; ++I) {
-        Constant *Elt = Op->getAggregateElement(I);
-        // Return false as soon as we find a non-true element.
-        if (Elt && Elt->isNullValue())
-          return ConstantInt::get(Ty, 0);
-        // Bail as soon as we find an element we cannot prove to be true.
-        if (!Elt || !isa<ConstantInt>(Elt))
-          return nullptr;
-      }
-
-      return ConstantInt::get(Ty, 1);
     }
   }
 
@@ -3547,8 +3077,6 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
     case Intrinsic::minimum:
     case Intrinsic::maximumnum:
     case Intrinsic::minimumnum:
-    case Intrinsic::nvvm_fmax_d:
-    case Intrinsic::nvvm_fmin_d:
       // If one argument is undef, return the other argument.
       if (IsOp0Undef)
         return Operands[1];
@@ -3556,40 +3084,6 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
         return Operands[0];
       break;
 
-    case Intrinsic::nvvm_fmax_f:
-    case Intrinsic::nvvm_fmax_ftz_f:
-    case Intrinsic::nvvm_fmax_ftz_nan_f:
-    case Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_f:
-    case Intrinsic::nvvm_fmax_ftz_xorsign_abs_f:
-    case Intrinsic::nvvm_fmax_nan_f:
-    case Intrinsic::nvvm_fmax_nan_xorsign_abs_f:
-    case Intrinsic::nvvm_fmax_xorsign_abs_f:
-
-    case Intrinsic::nvvm_fmin_f:
-    case Intrinsic::nvvm_fmin_ftz_f:
-    case Intrinsic::nvvm_fmin_ftz_nan_f:
-    case Intrinsic::nvvm_fmin_ftz_nan_xorsign_abs_f:
-    case Intrinsic::nvvm_fmin_ftz_xorsign_abs_f:
-    case Intrinsic::nvvm_fmin_nan_f:
-    case Intrinsic::nvvm_fmin_nan_xorsign_abs_f:
-    case Intrinsic::nvvm_fmin_xorsign_abs_f:
-      // If one arg is undef, the other arg can be returned only if it is
-      // constant, as we may need to flush it to sign-preserving zero or
-      // canonicalize the NaN.
-      if (!IsOp0Undef && !IsOp1Undef)
-        break;
-      if (auto *Op = dyn_cast<ConstantFP>(Operands[IsOp0Undef ? 1 : 0])) {
-        if (Op->isNaN()) {
-          APInt NVCanonicalNaN(32, 0x7fffffff);
-          return ConstantFP::get(
-              Ty, APFloat(Ty->getFltSemantics(), NVCanonicalNaN));
-        }
-        if (nvvm::FMinFMaxShouldFTZ(IntrinsicID))
-          return ConstantFP::get(Ty, FTZPreserveSign(Op->getValueAPF()));
-        else
-          return Op;
-      }
-      break;
     }
   }
 
@@ -3652,98 +3146,6 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
       case Intrinsic::maximumnum:
         return ConstantFP::get(Ty, maximumnum(Op1V, Op2V));
 
-      case Intrinsic::nvvm_fmax_d:
-      case Intrinsic::nvvm_fmax_f:
-      case Intrinsic::nvvm_fmax_ftz_f:
-      case Intrinsic::nvvm_fmax_ftz_nan_f:
-      case Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_f:
-      case Intrinsic::nvvm_fmax_ftz_xorsign_abs_f:
-      case Intrinsic::nvvm_fmax_nan_f:
-      case Intrinsic::nvvm_fmax_nan_xorsign_abs_f:
-      case Intrinsic::nvvm_fmax_xorsign_abs_f:
-
-      case Intrinsic::nvvm_fmin_d:
-      case Intrinsic::nvvm_fmin_f:
-      case Intrinsic::nvvm_fmin_ftz_f:
-      case Intrinsic::nvvm_fmin_ftz_nan_f:
-      case Intrinsic::nvvm_fmin_ftz_nan_xorsign_abs_f:
-      case Intrinsic::nvvm_fmin_ftz_xorsign_abs_f:
-      case Intrinsic::nvvm_fmin_nan_f:
-      case Intrinsic::nvvm_fmin_nan_xorsign_abs_f:
-      case Intrinsic::nvvm_fmin_xorsign_abs_f: {
-
-        bool ShouldCanonicalizeNaNs = !(IntrinsicID == Intrinsic::nvvm_fmax_d ||
-                                        IntrinsicID == Intrinsic::nvvm_fmin_d);
-        bool IsFTZ = nvvm::FMinFMaxShouldFTZ(IntrinsicID);
-        bool IsNaNPropagating = nvvm::FMinFMaxPropagatesNaNs(IntrinsicID);
-        bool IsXorSignAbs = nvvm::FMinFMaxIsXorSignAbs(IntrinsicID);
-
-        APFloat A = IsFTZ ? FTZPreserveSign(Op1V) : Op1V;
-        APFloat B = IsFTZ ? FTZPreserveSign(Op2V) : Op2V;
-
-        bool XorSign = false;
-        if (IsXorSignAbs) {
-          XorSign = A.isNegative() ^ B.isNegative();
-          A = abs(A);
-          B = abs(B);
-        }
-
-        bool IsFMax = false;
-        switch (IntrinsicID) {
-        case Intrinsic::nvvm_fmax_d:
-        case Intrinsic::nvvm_fmax_f:
-        case Intrinsic::nvvm_fmax_ftz_f:
-        case Intrinsic::nvvm_fmax_ftz_nan_f:
-        case Intrinsic::nvvm_fmax_ftz_nan_xorsign_abs_f:
-        case Intrinsic::nvvm_fmax_ftz_xorsign_abs_f:
-        case Intrinsic::nvvm_fmax_nan_f:
-        case Intrinsic::nvvm_fmax_nan_xorsign_abs_f:
-        case Intrinsic::nvvm_fmax_xorsign_abs_f:
-          IsFMax = true;
-          break;
-        }
-        APFloat Res =
-            IsFMax ? (IsNaNPropagating ? maximum(A, B) : maximumnum(A, B))
-                   : (IsNaNPropagating ? minimum(A, B) : minimumnum(A, B));
-
-        if (ShouldCanonicalizeNaNs && Res.isNaN()) {
-          APFloat NVCanonicalNaN(Res.getSemantics(), APInt(32, 0x7fffffff));
-          return ConstantFP::get(Ty, NVCanonicalNaN);
-        }
-
-        if (IsXorSignAbs && XorSign != Res.isNegative())
-          Res.changeSign();
-
-        return ConstantFP::get(Ty, Res);
-      }
-
-      case Intrinsic::nvvm_div_rm_f:
-      case Intrinsic::nvvm_div_rn_f:
-      case Intrinsic::nvvm_div_rp_f:
-      case Intrinsic::nvvm_div_rz_f:
-      case Intrinsic::nvvm_div_rm_d:
-      case Intrinsic::nvvm_div_rn_d:
-      case Intrinsic::nvvm_div_rp_d:
-      case Intrinsic::nvvm_div_rz_d:
-      case Intrinsic::nvvm_div_rm_ftz_f:
-      case Intrinsic::nvvm_div_rn_ftz_f:
-      case Intrinsic::nvvm_div_rp_ftz_f:
-      case Intrinsic::nvvm_div_rz_ftz_f: {
-        bool IsFTZ = nvvm::FDivShouldFTZ(IntrinsicID);
-        APFloat A = IsFTZ ? FTZPreserveSign(Op1V) : Op1V;
-        APFloat B = IsFTZ ? FTZPreserveSign(Op2V) : Op2V;
-        APFloat::roundingMode RoundMode =
-            nvvm::GetFDivRoundingMode(IntrinsicID);
-
-        APFloat Res = A;
-        APFloat::opStatus Status = Res.divide(B, RoundMode);
-        if (!Res.isNaN() &&
-            (Status == APFloat::opOK || Status == APFloat::opInexact)) {
-          Res = IsFTZ ? FTZPreserveSign(Res) : Res;
-          return ConstantFP::get(Ty, Res);
-        }
-        return nullptr;
-      }
       }
 
       if (!Ty->isHalfTy() && !Ty->isFloatTy() && !Ty->isDoubleTy())
@@ -3754,12 +3156,6 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
         break;
       case Intrinsic::pow:
         return ConstantFoldBinaryFP(pow, Op1V, Op2V, Ty);
-      case Intrinsic::amdgcn_fmul_legacy:
-        // The legacy behaviour is that multiplying +/- 0.0 by anything, even
-        // NaN or infinity, gives +0.0.
-        if (Op1V.isZero() || Op2V.isZero())
-          return ConstantFP::getZero(Ty);
-        return ConstantFP::get(Ty, Op1V * Op2V);
       }
 
     } else if (auto *Op2C = dyn_cast<ConstantInt>(Operands[1])) {
@@ -3966,41 +3362,21 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
       if (!C0 || !C1)
         return Constant::getNullValue(Ty);
       return ConstantInt::get(Ty, APIntOps::mulhu(*C0, *C1));
-    case Intrinsic::amdgcn_wave_reduce_add:
-    case Intrinsic::amdgcn_wave_reduce_sub:
-    case Intrinsic::amdgcn_wave_reduce_xor: {
-      if (C0 && C0->isZero())
-        return Constant::getNullValue(Ty);
-      return nullptr;
-    }
-    case Intrinsic::amdgcn_wave_reduce_umin:
-    case Intrinsic::amdgcn_wave_reduce_umax:
-    case Intrinsic::amdgcn_wave_reduce_max:
-    case Intrinsic::amdgcn_wave_reduce_min:
-    case Intrinsic::amdgcn_wave_reduce_and:
-    case Intrinsic::amdgcn_wave_reduce_or:
-      return Operands[0];
     case Intrinsic::aarch64_crc32b:
-    case Intrinsic::arm_crc32b:
       return ConstantFoldCRC32(Ty, C0, C1, 1, 0xEDB88320);
     case Intrinsic::aarch64_crc32h:
-    case Intrinsic::arm_crc32h:
       return ConstantFoldCRC32(Ty, C0, C1, 2, 0xEDB88320);
     case Intrinsic::aarch64_crc32w:
-    case Intrinsic::arm_crc32w:
       return ConstantFoldCRC32(Ty, C0, C1, 4, 0xEDB88320);
     case Intrinsic::aarch64_crc32x:
       return ConstantFoldCRC32(Ty, C0, C1, 8, 0xEDB88320);
     case Intrinsic::aarch64_crc32cb:
-    case Intrinsic::arm_crc32cb:
     case Intrinsic::x86_sse42_crc32_32_8:
       return ConstantFoldCRC32(Ty, C0, C1, 1, 0x82F63B78);
     case Intrinsic::aarch64_crc32ch:
-    case Intrinsic::arm_crc32ch:
     case Intrinsic::x86_sse42_crc32_32_16:
       return ConstantFoldCRC32(Ty, C0, C1, 2, 0x82F63B78);
     case Intrinsic::aarch64_crc32cw:
-    case Intrinsic::arm_crc32cw:
     case Intrinsic::x86_sse42_crc32_32_32:
       return ConstantFoldCRC32(Ty, C0, C1, 4, 0x82F63B78);
     case Intrinsic::aarch64_crc32cx:
@@ -4088,101 +3464,6 @@ static Constant *ConstantFoldIntrinsicCall2(Intrinsic::ID IntrinsicID, Type *Ty,
   return nullptr;
 }
 
-static APFloat ConstantFoldAMDGCNCubeIntrinsic(Intrinsic::ID IntrinsicID,
-                                               const APFloat &S0,
-                                               const APFloat &S1,
-                                               const APFloat &S2) {
-  unsigned ID;
-  const fltSemantics &Sem = S0.getSemantics();
-  APFloat MA(Sem), SC(Sem), TC(Sem);
-  if (abs(S2) >= abs(S0) && abs(S2) >= abs(S1)) {
-    if (S2.isNegative() && S2.isNonZero() && !S2.isNaN()) {
-      // S2 < 0
-      ID = 5;
-      SC = -S0;
-    } else {
-      ID = 4;
-      SC = S0;
-    }
-    MA = S2;
-    TC = -S1;
-  } else if (abs(S1) >= abs(S0)) {
-    if (S1.isNegative() && S1.isNonZero() && !S1.isNaN()) {
-      // S1 < 0
-      ID = 3;
-      TC = -S2;
-    } else {
-      ID = 2;
-      TC = S2;
-    }
-    MA = S1;
-    SC = S0;
-  } else {
-    if (S0.isNegative() && S0.isNonZero() && !S0.isNaN()) {
-      // S0 < 0
-      ID = 1;
-      SC = S2;
-    } else {
-      ID = 0;
-      SC = -S2;
-    }
-    MA = S0;
-    TC = -S1;
-  }
-  switch (IntrinsicID) {
-  default:
-    llvm_unreachable("unhandled amdgcn cube intrinsic");
-  case Intrinsic::amdgcn_cubeid:
-    return APFloat(Sem, ID);
-  case Intrinsic::amdgcn_cubema:
-    return MA + MA;
-  case Intrinsic::amdgcn_cubesc:
-    return SC;
-  case Intrinsic::amdgcn_cubetc:
-    return TC;
-  }
-}
-
-static Constant *ConstantFoldAMDGCNPermIntrinsic(ArrayRef<Constant *> Operands,
-                                                 Type *Ty) {
-  const APInt *C0, *C1, *C2;
-  if (!getConstIntOrUndef(Operands[0], C0) ||
-      !getConstIntOrUndef(Operands[1], C1) ||
-      !getConstIntOrUndef(Operands[2], C2))
-    return nullptr;
-
-  if (!C2)
-    return UndefValue::get(Ty);
-
-  APInt Val(32, 0);
-  unsigned NumUndefBytes = 0;
-  for (unsigned I = 0; I < 32; I += 8) {
-    unsigned Sel = C2->extractBitsAsZExtValue(8, I);
-    unsigned B = 0;
-
-    if (Sel >= 13)
-      B = 0xff;
-    else if (Sel == 12)
-      B = 0x00;
-    else {
-      const APInt *Src = ((Sel & 10) == 10 || (Sel & 12) == 4) ? C0 : C1;
-      if (!Src)
-        ++NumUndefBytes;
-      else if (Sel < 8)
-        B = Src->extractBitsAsZExtValue(8, (Sel & 3) * 8);
-      else
-        B = Src->extractBitsAsZExtValue(1, (Sel & 1) ? 31 : 15) * 0xff;
-    }
-
-    Val.insertBits(B, I, 8);
-  }
-
-  if (NumUndefBytes == 4)
-    return UndefValue::get(Ty);
-
-  return ConstantInt::get(Ty, Val);
-}
-
 static Constant *ConstantFoldScalarCall3(StringRef Name,
                                          Intrinsic::ID IntrinsicID, Type *Ty,
                                          ArrayRef<Constant *> Operands,
@@ -4218,16 +3499,6 @@ static Constant *ConstantFoldScalarCall3(StringRef Name,
 
         switch (IntrinsicID) {
         default: break;
-        case Intrinsic::amdgcn_fma_legacy: {
-          // The legacy behaviour is that multiplying +/- 0.0 by anything, even
-          // NaN or infinity, gives +0.0.
-          if (C1.isZero() || C2.isZero()) {
-            // It's tempting to just return C3 here, but that would give the
-            // wrong result if C3 was -0.0.
-            return ConstantFP::get(Ty, APFloat(0.0f) + C3);
-          }
-          [[fallthrough]];
-        }
         case Intrinsic::fma:
         case Intrinsic::fmuladd: {
           APFloat V = C1;
@@ -4235,42 +3506,7 @@ static Constant *ConstantFoldScalarCall3(StringRef Name,
           return ConstantFP::get(Ty, V);
         }
 
-        case Intrinsic::amdgcn_cubeid:
-        case Intrinsic::amdgcn_cubema:
-        case Intrinsic::amdgcn_cubesc:
-        case Intrinsic::amdgcn_cubetc: {
-          APFloat V = ConstantFoldAMDGCNCubeIntrinsic(IntrinsicID, C1, C2, C3);
-          return ConstantFP::get(Ty, V);
         }
-        }
-      }
-
-      // TODO: Add constant folding for the _sat variants.
-      const bool IsFAdd = IntrinsicID == Intrinsic::nvvm_fadd ||
-                          IntrinsicID == Intrinsic::nvvm_fadd_ftz;
-      const bool IsFMul = IntrinsicID == Intrinsic::nvvm_fmul ||
-                          IntrinsicID == Intrinsic::nvvm_fmul_ftz;
-      if (IsFAdd || IsFMul) {
-        bool IsFTZ = IntrinsicID == Intrinsic::nvvm_fadd_ftz ||
-                     IntrinsicID == Intrinsic::nvvm_fmul_ftz;
-        APFloat A =
-            IsFTZ ? FTZPreserveSign(Op1->getValueAPF()) : Op1->getValueAPF();
-        APFloat B =
-            IsFTZ ? FTZPreserveSign(Op2->getValueAPF()) : Op2->getValueAPF();
-
-        APFloat::roundingMode RoundMode =
-            nvvm::GetRoundingModeFromImmArg(Operands[2]);
-
-        APFloat Res = A;
-        APFloat::opStatus Status =
-            IsFAdd ? Res.add(B, RoundMode) : Res.multiply(B, RoundMode);
-
-        if (!Res.isNaN() &&
-            (Status == APFloat::opOK || Status == APFloat::opInexact)) {
-          Res = IsFTZ ? FTZPreserveSign(Res) : Res;
-          return ConstantFP::get(Ty, Res);
-        }
-        return nullptr;
       }
     }
   }
@@ -4338,9 +3574,6 @@ static Constant *ConstantFoldScalarCall3(StringRef Name,
     return ConstantInt::get(Ty, C0->shl(ShlAmt) | C1->lshr(LshrAmt));
   }
 
-  if (IntrinsicID == Intrinsic::amdgcn_perm)
-    return ConstantFoldAMDGCNPermIntrinsic(Operands, Ty);
-
   return nullptr;
 }
 
@@ -4350,37 +3583,6 @@ static Constant *ConstantFoldScalarCall4(StringRef Name,
                                          const TargetLibraryInfo *TLI = nullptr,
                                          const CallBase *Call = nullptr) {
   assert(Operands.size() == 4 && "Wrong number of operands.");
-
-  // TODO: Add constant folding for the _sat and _relu variants.
-  if (IntrinsicID == Intrinsic::nvvm_fma ||
-      IntrinsicID == Intrinsic::nvvm_fma_ftz) {
-    const auto *Op1 = dyn_cast<ConstantFP>(Operands[0]);
-    const auto *Op2 = dyn_cast<ConstantFP>(Operands[1]);
-    const auto *Op3 = dyn_cast<ConstantFP>(Operands[2]);
-    if (!Op1 || !Op2 || !Op3)
-      return nullptr;
-
-    bool IsFTZ = nvvm::FPArithShouldFTZ(IntrinsicID);
-    APFloat A =
-        IsFTZ ? FTZPreserveSign(Op1->getValueAPF()) : Op1->getValueAPF();
-    APFloat B =
-        IsFTZ ? FTZPreserveSign(Op2->getValueAPF()) : Op2->getValueAPF();
-    APFloat C =
-        IsFTZ ? FTZPreserveSign(Op3->getValueAPF()) : Op3->getValueAPF();
-
-    APFloat::roundingMode RoundMode =
-        nvvm::GetRoundingModeFromImmArg(Operands[3]);
-
-    APFloat Res = A;
-    APFloat::opStatus Status = Res.fusedMultiplyAdd(B, C, RoundMode);
-
-    if (!Res.isNaN() &&
-        (Status == APFloat::opOK || Status == APFloat::opInexact)) {
-      Res = IsFTZ ? FTZPreserveSign(Res) : Res;
-      return ConstantFP::get(Ty, Res);
-    }
-    return nullptr;
-  }
 
   return nullptr;
 }
@@ -4461,25 +3663,6 @@ static Constant *ConstantFoldFixedVectorCall(
     if (NewElements.size() != FVTy->getNumElements())
       return nullptr;
     return ConstantVector::get(NewElements);
-  }
-  case Intrinsic::arm_mve_vctp8:
-  case Intrinsic::arm_mve_vctp16:
-  case Intrinsic::arm_mve_vctp32:
-  case Intrinsic::arm_mve_vctp64: {
-    if (auto *Op = dyn_cast<ConstantInt>(Operands[0])) {
-      unsigned Lanes = FVTy->getNumElements();
-      uint64_t Limit = Op->getZExtValue();
-
-      SmallVector<Constant *, 16> NCs;
-      for (unsigned i = 0; i < Lanes; i++) {
-        if (i < Limit)
-          NCs.push_back(ConstantInt::getTrue(Ty));
-        else
-          NCs.push_back(ConstantInt::getFalse(Ty));
-      }
-      return ConstantVector::get(NCs);
-    }
-    return nullptr;
   }
   case Intrinsic::get_active_lane_mask: {
     auto *Op0 = dyn_cast<ConstantInt>(Operands[0]);
@@ -4594,43 +3777,6 @@ static Constant *ConstantFoldFixedVectorCall(
   }
   case Intrinsic::vector_partial_reduce_add:
     return constantFoldVectorPartialReduceAdd(Operands[0], Operands[1], DL);
-  case Intrinsic::wasm_dot: {
-    unsigned NumElements =
-        cast<FixedVectorType>(Operands[0]->getType())->getNumElements();
-
-    assert(NumElements == 8 && Result.size() == 4 &&
-           "wasm dot takes i16x8 and produces i32x4");
-    assert(Ty->isIntegerTy());
-    int32_t MulVector[8];
-
-    for (unsigned I = 0; I < NumElements; ++I) {
-      ConstantInt *Elt0 =
-          dyn_cast<ConstantInt>(Operands[0]->getAggregateElement(I));
-      ConstantInt *Elt1 =
-          dyn_cast<ConstantInt>(Operands[1]->getAggregateElement(I));
-
-      if (!Elt0 || !Elt1)
-        return nullptr;
-
-      MulVector[I] = Elt0->getSExtValue() * Elt1->getSExtValue();
-    }
-    for (unsigned I = 0; I < Result.size(); I++) {
-      int64_t IAdd = (int64_t)MulVector[I * 2] + (int64_t)MulVector[I * 2 + 1];
-      Result[I] = ConstantInt::getSigned(Ty, IAdd, /*ImplicitTrunc=*/true);
-    }
-
-    return ConstantVector::get(Result);
-  }
-  case Intrinsic::nvvm_fadd:
-  case Intrinsic::nvvm_fadd_ftz:
-  case Intrinsic::nvvm_fma:
-  case Intrinsic::nvvm_fma_ftz:
-  case Intrinsic::nvvm_fmul:
-  case Intrinsic::nvvm_fmul_ftz:
-    // The rounding mode operand is a scalar, so the lane-wise folding below
-    // does not apply.
-    // TODO: Fold these by passing the rounding mode through to every lane.
-    return nullptr;
   default:
     break;
   }

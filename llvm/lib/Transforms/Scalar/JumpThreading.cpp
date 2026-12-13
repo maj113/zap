@@ -18,7 +18,6 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
@@ -63,7 +62,6 @@
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -80,10 +78,6 @@ using namespace llvm;
 using namespace jumpthreading;
 
 #define DEBUG_TYPE "jump-threading"
-
-STATISTIC(NumThreads, "Number of jumps threaded");
-STATISTIC(NumFolds,   "Number of terminators folded");
-STATISTIC(NumDupes,   "Number of branch blocks duplicated to eliminate phi");
 
 namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
@@ -267,7 +261,6 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
                                 std::unique_ptr<DomTreeUpdater> DTU_,
                                 BlockFrequencyInfo *BFI_,
                                 BranchProbabilityInfo *BPI_) {
-  LLVM_DEBUG(dbgs() << "Jump threading on function '" << F_.getName() << "'\n");
   Opts = &getScalarOptions(F_);
   F = &F_;
   FAM = FAM_;
@@ -322,9 +315,6 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
       if (pred_empty(&BB)) {
         // When processBlock makes BB unreachable it doesn't bother to fix up
         // the instructions in it. We must remove BB to prevent invalid IR.
-        LLVM_DEBUG(dbgs() << "  JT: Deleting dead block '" << BB.getName()
-                          << "' with terminator: " << *BB.getTerminator()
-                          << '\n');
         LoopHeaders.erase(&BB);
         LVI->eraseBlock(&BB);
         DeleteDeadBlock(&BB, DTU.get());
@@ -338,7 +328,7 @@ bool JumpThreadingPass::runImpl(Function &F_, FunctionAnalysisManager *FAM_,
         BasicBlock *Succ = BI->getSuccessor();
         if (
             // The terminator must be the only non-phi instruction in BB.
-            BB.getFirstNonPHIOrPseudoProbe()->isTerminator() &&
+            BB.getFirstNonPHIAfterDbg()->isTerminator() &&
             // Don't alter Loop headers and latches to ensure another pass can
             // detect and transform nested loops later.
             !LoopHeaders.count(&BB) && !LoopHeaders.count(Succ) &&
@@ -1002,12 +992,9 @@ bool JumpThreadingPass::processBlock(BasicBlock *BB) {
       Updates.push_back({DominatorTree::Delete, BB, Succ});
     }
 
-    LLVM_DEBUG(dbgs() << "  In block '" << BB->getName()
-                      << "' folding undef terminator: " << *BBTerm << '\n');
     Instruction *NewBI = UncondBrInst::Create(BBTerm->getSuccessor(BestSucc),
                                               BBTerm->getIterator());
     NewBI->setDebugLoc(BBTerm->getDebugLoc());
-    ++NumFolds;
     BBTerm->eraseFromParent();
     DTU->applyUpdatesPermissive(Updates);
     if (FI)
@@ -1019,10 +1006,6 @@ bool JumpThreadingPass::processBlock(BasicBlock *BB) {
   // terminator to an unconditional branch.  This can occur due to threading in
   // other blocks.
   if (getKnownConstant(Condition, Preference)) {
-    LLVM_DEBUG(dbgs() << "  In block '" << BB->getName()
-                      << "' folding terminator: " << *BB->getTerminator()
-                      << '\n');
-    ++NumFolds;
     ConstantFoldTerminator(BB, true, nullptr, DTU.get());
     if (auto *BPI = getBPI())
       BPI->eraseBlock(BB);
@@ -1172,7 +1155,6 @@ bool JumpThreadingPass::processImpliedCondition(BasicBlock *BB) {
       UncondBrInst *UncondBI =
           UncondBrInst::Create(KeepSucc, BI->getIterator());
       UncondBI->setDebugLoc(BI->getDebugLoc());
-      ++NumFolds;
       BI->eraseFromParent();
       if (FICond)
         FICond->eraseFromParent();
@@ -1570,13 +1552,6 @@ bool JumpThreadingPass::processThreadableEdges(Value *Cond, BasicBlock *BB,
   assert(!PredValues.empty() &&
          "computeValueKnownInPredecessors returned true with no values");
 
-  LLVM_DEBUG(dbgs() << "IN BB: " << *BB;
-             for (const auto &PredValue : PredValues) {
-               dbgs() << "  BB '" << BB->getName()
-                      << "': FOUND condition = " << *PredValue.first
-                      << " for pred '" << PredValue.second->getName() << "'.\n";
-  });
-
   // Decide what we want to thread through.  Convert our list of known values to
   // a list of known destinations for each pred.  This also discards duplicate
   // predecessors and keeps track of the undefined inputs (which are represented
@@ -1658,7 +1633,6 @@ bool JumpThreadingPass::processThreadableEdges(Value *Cond, BasicBlock *BB,
       Instruction *Term = BB->getTerminator();
       Instruction *NewBI = UncondBrInst::Create(OnlyDest, Term->getIterator());
       NewBI->setDebugLoc(Term->getDebugLoc());
-      ++NumFolds;
       Term->eraseFromParent();
       DTU->applyUpdatesPermissive(Updates);
       if (auto *BPI = getBPI())
@@ -1999,7 +1973,6 @@ void JumpThreadingPass::updateSSA(BasicBlock *BB, BasicBlock *NewBB,
     // If there are no uses outside the block, we're done with this instruction.
     if (UsesToRename.empty() && DbgVariableRecords.empty())
       continue;
-    LLVM_DEBUG(dbgs() << "JT: Renaming non-local uses of: " << I << "\n");
 
     // We found a use of I outside of BB.  Rename all uses of I that are outside
     // its block to be uses of the appropriate PHI node etc.  See ValuesInBlocks
@@ -2024,7 +1997,6 @@ void JumpThreadingPass::updateSSA(BasicBlock *BB, BasicBlock *NewBB,
       for (Instruction *User : LifetimeMarkers)
         User->eraseFromParent();
     }
-    LLVM_DEBUG(dbgs() << "\n");
   }
 }
 
@@ -2228,24 +2200,12 @@ bool JumpThreadingPass::maybethreadThroughTwoBasicBlocks(BasicBlock *BB,
 
   // If threading to the same block as we come from, we would infinite loop.
   if (SuccBB == BB) {
-    LLVM_DEBUG(dbgs() << "  Not threading across BB '" << BB->getName()
-                      << "' - would thread to self!\n");
     return false;
   }
 
   // If threading this would thread across a loop header, don't thread the edge.
   // See the comments above findLoopHeaders for justifications and caveats.
   if (LoopHeaders.count(BB) || LoopHeaders.count(SuccBB)) {
-    LLVM_DEBUG({
-      bool BBIsHeader = LoopHeaders.count(BB);
-      bool SuccIsHeader = LoopHeaders.count(SuccBB);
-      dbgs() << "  Not threading across "
-             << (BBIsHeader ? "loop header BB '" : "block BB '")
-             << BB->getName() << "' to dest "
-             << (SuccIsHeader ? "loop header BB '" : "block BB '")
-             << SuccBB->getName()
-             << "' - it might create an irreducible loop!\n";
-    });
     return false;
   }
 
@@ -2260,9 +2220,6 @@ bool JumpThreadingPass::maybethreadThroughTwoBasicBlocks(BasicBlock *BB,
   // return (unsigned)~0 for those basic blocks that cannot be duplicated.
   if (BBCost > BBDupThreshold || PredBBCost > BBDupThreshold ||
       BBCost + PredBBCost > BBDupThreshold) {
-    LLVM_DEBUG(dbgs() << "  Not threading BB '" << BB->getName()
-                      << "' - Cost is too high: " << PredBBCost
-                      << " for PredBB, " << BBCost << "for BB\n");
     return false;
   }
 
@@ -2275,9 +2232,6 @@ void JumpThreadingPass::threadThroughTwoBasicBlocks(BasicBlock *PredPredBB,
                                                     BasicBlock *PredBB,
                                                     BasicBlock *BB,
                                                     BasicBlock *SuccBB) {
-  LLVM_DEBUG(dbgs() << "  Threading through '" << PredBB->getName() << "' and '"
-                    << BB->getName() << "'\n");
-
   // Build BPI/BFI before any changes are made to IR.
   bool HasProfile = doesBlockHaveProfileData(BB);
   auto *BFI = getOrCreateBFI(HasProfile);
@@ -2352,30 +2306,18 @@ bool JumpThreadingPass::tryThreadEdge(
     BasicBlock *SuccBB) {
   // If threading to the same block as we come from, we would infinite loop.
   if (SuccBB == BB) {
-    LLVM_DEBUG(dbgs() << "  Not threading across BB '" << BB->getName()
-                      << "' - would thread to self!\n");
     return false;
   }
 
   // If threading this would thread across a loop header, don't thread the edge.
   // See the comments above findLoopHeaders for justifications and caveats.
   if (LoopHeaders.count(BB) || LoopHeaders.count(SuccBB)) {
-    LLVM_DEBUG({
-      bool BBIsHeader = LoopHeaders.count(BB);
-      bool SuccIsHeader = LoopHeaders.count(SuccBB);
-      dbgs() << "  Not threading across "
-          << (BBIsHeader ? "loop header BB '" : "block BB '") << BB->getName()
-          << "' to dest " << (SuccIsHeader ? "loop header BB '" : "block BB '")
-          << SuccBB->getName() << "' - it might create an irreducible loop!\n";
-    });
     return false;
   }
 
   unsigned JumpThreadCost = getJumpThreadDuplicationCost(
       *Opts, TTI, BB, BB->getTerminator(), BBDupThreshold);
   if (JumpThreadCost > BBDupThreshold) {
-    LLVM_DEBUG(dbgs() << "  Not threading BB '" << BB->getName()
-                      << "' - Cost is too high: " << JumpThreadCost << "\n");
     return false;
   }
 
@@ -2404,15 +2346,10 @@ void JumpThreadingPass::threadEdge(BasicBlock *BB,
   if (PredBBs.size() == 1)
     PredBB = PredBBs[0];
   else {
-    LLVM_DEBUG(dbgs() << "  Factoring out " << PredBBs.size()
-                      << " common predecessors.\n");
     PredBB = splitBlockPreds(BB, PredBBs, ".thr_comm");
   }
 
   // And finally, do it!
-  LLVM_DEBUG(dbgs() << "  Threading edge from '" << PredBB->getName()
-                    << "' to '" << SuccBB->getName()
-                    << ", across block:\n    " << *BB << "\n");
 
   LVI->threadEdge(PredBB, BB, SuccBB);
 
@@ -2470,7 +2407,6 @@ void JumpThreadingPass::threadEdge(BasicBlock *BB,
   updateBlockFreqAndEdgeWeight(PredBB, BB, NewBB, SuccBB, BFI, BPI, HasProfile);
 
   // Threaded an edge!
-  ++NumThreads;
 }
 
 /// Create a new basic block that will be the predecessor of BB and successor of
@@ -2639,17 +2575,12 @@ bool JumpThreadingPass::duplicateCondBranchOnPHIIntoPred(
   // cause us to transform this into an irreducible loop, don't do this.
   // See the comments above findLoopHeaders for justifications and caveats.
   if (LoopHeaders.count(BB)) {
-    LLVM_DEBUG(dbgs() << "  Not duplicating loop header '" << BB->getName()
-                      << "' into predecessor block '" << PredBBs[0]->getName()
-                      << "' - it might create an irreducible loop!\n");
     return false;
   }
 
   unsigned DuplicationCost = getJumpThreadDuplicationCost(
       *Opts, TTI, BB, BB->getTerminator(), BBDupThreshold);
   if (DuplicationCost > BBDupThreshold) {
-    LLVM_DEBUG(dbgs() << "  Not duplicating BB '" << BB->getName()
-                      << "' - Cost is too high: " << DuplicationCost << "\n");
     return false;
   }
 
@@ -2659,18 +2590,12 @@ bool JumpThreadingPass::duplicateCondBranchOnPHIIntoPred(
   if (PredBBs.size() == 1)
     PredBB = PredBBs[0];
   else {
-    LLVM_DEBUG(dbgs() << "  Factoring out " << PredBBs.size()
-                      << " common predecessors.\n");
     PredBB = splitBlockPreds(BB, PredBBs, ".thr_comm");
   }
   Updates.push_back({DominatorTree::Delete, PredBB, BB});
 
   // Okay, we decided to do this!  Clone all the instructions in BB onto the end
   // of PredBB.
-  LLVM_DEBUG(dbgs() << "  Duplicating block '" << BB->getName()
-                    << "' into end of '" << PredBB->getName()
-                    << "' to eliminate branch on phi.  Cost: "
-                    << DuplicationCost << " block is:" << *BB << "\n");
 
   // When BB contains PHIs, we need a dedicated PredBB to clone these PHIs into,
   // so split the PredBB -> BB edge to create one. Otherwise fall back to
@@ -2787,7 +2712,6 @@ bool JumpThreadingPass::duplicateCondBranchOnPHIIntoPred(
   if (auto *BPI = getBPI())
     BPI->copyEdgeProbabilities(BB, ThreadBB);
 
-  ++NumDupes;
   return true;
 }
 
@@ -3180,8 +3104,6 @@ bool JumpThreadingPass::threadGuard(BasicBlock *BB, IntrinsicInst *Guard,
   BasicBlock *UnguardedBlock = DuplicateInstructionsInSplitBetween(
       BB, PredUnguardedBlock, Guard, UnguardedMapping, *DTU);
   assert(UnguardedBlock && "Could not create the unguarded block?");
-  LLVM_DEBUG(dbgs() << "Moved guard " << *Guard << " to block "
-                    << GuardedBlock->getName() << "\n");
   // Some instructions before the guard may still have uses. For them, we need
   // to create Phi nodes merging their copies in both guarded and unguarded
   // branches. Those instructions that have no uses can be just removed.

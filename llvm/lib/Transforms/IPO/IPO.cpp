@@ -17,8 +17,4 @@
 using namespace llvm;
 
 void llvm::initializeIPO(PassRegistry &Registry) {
-  initializeAlwaysInlinerLegacyPassPass(Registry);
-  initializeDAEPass(Registry);
-  initializeExpandVariadicsPass(Registry);
-  initializeGlobalDCELegacyPassPass(Registry);
 }

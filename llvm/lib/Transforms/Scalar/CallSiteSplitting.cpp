@@ -57,22 +57,16 @@
 
 #include "llvm/Transforms/Scalar/CallSiteSplitting.h"
 #include "ScalarOptions.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/PatternMatch.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
 using namespace PatternMatch;
-
-#define DEBUG_TYPE "callsite-splitting"
-
-STATISTIC(NumCallSiteSplit, "Number of call-site split");
 
 static void addNonNullAttribute(CallBase &CB, Value *Op) {
   unsigned ArgNo = 0;
@@ -307,8 +301,6 @@ static void splitCallSite(CallBase &CB,
     CallPN->setDebugLoc(CB.getDebugLoc());
   }
 
-  LLVM_DEBUG(dbgs() << "split call-site : " << CB << " into \n");
-
   assert(Preds.size() == 2 && "The ValueToValueMaps array has size 2.");
   // ValueToValueMapTy is neither copy nor moveable, so we use a simple array
   // here.
@@ -334,8 +326,6 @@ static void splitCallSite(CallBase &CB,
         ++ArgNo;
       }
     }
-    LLVM_DEBUG(dbgs() << "    " << *NewCI << " in " << SplitBlock->getName()
-                      << "\n");
     if (CallPN)
       CallPN->addIncoming(NewCI, SplitBlock);
 
@@ -343,8 +333,6 @@ static void splitCallSite(CallBase &CB,
     if (IsMustTailCall)
       copyMustTailReturn(SplitBlock, &CB, NewCI);
   }
-
-  NumCallSiteSplit++;
 
   // FIXME: remove TI in `copyMustTailReturn`
   if (IsMustTailCall) {
@@ -408,7 +396,7 @@ static void splitCallSite(CallBase &CB,
 // constant incoming values.
 static bool isPredicatedOnPHI(CallBase &CB) {
   BasicBlock *Parent = CB.getParent();
-  if (&CB != &*Parent->getFirstNonPHIOrPseudoProbe())
+  if (&CB != &*Parent->getFirstNonPHIAfterDbg())
     return false;
 
   for (auto &PN : Parent->phis()) {
@@ -499,7 +487,7 @@ static bool doCallSiteSplitting(Function &F, TargetLibraryInfo &TLI,
   DomTreeUpdater DTU(&DT, DomTreeUpdater::UpdateStrategy::Lazy);
   bool Changed = false;
   for (BasicBlock &BB : llvm::make_early_inc_range(F)) {
-    auto II = BB.getFirstNonPHIOrPseudoProbe()->getIterator();
+    auto II = BB.getFirstNonPHIAfterDbg()->getIterator();
     auto IE = BB.getTerminator()->getIterator();
     // Iterate until we reach the terminator instruction. tryToSplitCallSite
     // can replace BB's terminator in case BB is a successor of itself. In that

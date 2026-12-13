@@ -13,7 +13,6 @@
 #include "llvm/IR/BasicBlock.h"
 #include "SymbolTableListTraitsImpl.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugProgramInstruction.h"
@@ -26,9 +25,6 @@
 #include "LLVMContextImpl.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "ir"
-STATISTIC(NumInstrRenumberings, "Number of renumberings across all blocks");
 
 DbgMarker *BasicBlock::createMarker(Instruction *I) {
   if (DbgMarker *Marker = I->getDbgMarker())
@@ -112,19 +108,6 @@ bool BasicBlock::convertFromNewDbgValues() {
   assert(!getTrailingDbgRecords());
   return Modified;
 }
-
-#ifndef NDEBUG
-void BasicBlock::dumpDbgValues() const {
-  for (auto &Inst : *this) {
-    DbgMarker *Marker = Inst.getDbgMarker();
-    if (!Marker)
-      continue;
-
-    dbgs() << "@ " << Marker << " ";
-    Marker->dump();
-  };
-}
-#endif
 
 ValueSymbolTable *BasicBlock::getValueSymbolTable() {
   if (Function *F = getParent())
@@ -302,9 +285,9 @@ BasicBlock::const_iterator BasicBlock::getFirstNonPHIIt() const {
   return end();
 }
 
-BasicBlock::const_iterator BasicBlock::getFirstNonPHIOrPseudoProbe() const {
+BasicBlock::const_iterator BasicBlock::getFirstNonPHIAfterDbg() const {
   for (const Instruction &I : *this) {
-    if (isa<PHINode, PseudoProbeInst>(I))
+    if (isa<PHINode>(I))
       continue;
 
     BasicBlock::const_iterator It = I.getIterator();
@@ -318,7 +301,7 @@ BasicBlock::const_iterator BasicBlock::getFirstNonPHIOrPseudoProbe() const {
 
 BasicBlock::const_iterator BasicBlock::getFirstNonPHIOrLifetime() const {
   for (const Instruction &I : *this) {
-    if (isa<PHINode, PseudoProbeInst>(I) || I.isLifetimeStartOrEnd())
+    if (isa<PHINode>(I) || I.isLifetimeStartOrEnd())
       continue;
 
     BasicBlock::const_iterator It = I.getIterator();
@@ -354,8 +337,7 @@ BasicBlock::const_iterator BasicBlock::getFirstNonPHIOrAlloca() const {
 
   if (isEntryBlock()) {
     const_iterator End = end();
-    while (InsertPt != End &&
-           (isa<AllocaInst>(*InsertPt) || isa<PseudoProbeInst>(*InsertPt))) {
+    while (InsertPt != End && isa<AllocaInst>(*InsertPt)) {
       if (const AllocaInst *AI = dyn_cast<AllocaInst>(&*InsertPt)) {
         if (!AI->isStaticAlloca())
           break;
@@ -618,8 +600,6 @@ void BasicBlock::renumberInstructions() {
 
   // Set the bit to indicate that the instruction order valid and cached.
   SubclassOptionalData |= InstrOrderValid;
-
-  NumInstrRenumberings++;
 }
 
 void BasicBlock::flushTerminatorDbgRecords() {

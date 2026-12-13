@@ -17,7 +17,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/DependenceAnalysis.h"
@@ -40,7 +39,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar/LoopPassManager.h"
@@ -55,8 +53,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "loop-interchange"
-
-STATISTIC(LoopsInterchanged, "Number of loops interchanged");
 
 namespace {
 
@@ -94,9 +90,6 @@ static void printDepMatrix(CharMatrix &DepMatrix) {
   for (auto &Row : DepMatrix) {
     // Drop the last element because it is a flag indicating whether this is
     // forward dependency or not, which doesn't affect the legality check.
-    for (char D : drop_end(Row))
-      LLVM_DEBUG(dbgs() << D << " ");
-    LLVM_DEBUG(dbgs() << "\n");
   }
 }
 
@@ -156,8 +149,6 @@ static bool populateDependencyMatrix(const ScalarOptions &Opts,
   // not small, but the loop is large (i.e., it contains many non-memory
   // instructions), the analysis can still be affordable.
   unsigned NumMemInstr = MemInstr.size();
-  LLVM_DEBUG(dbgs() << "Found " << NumMemInstr
-                    << " Loads and Stores to analyze\n");
   if (static_cast<uint64_t>(Opts.loop_interchange_max_mem_instr_ratio) *
           NumInsts <
       static_cast<uint64_t>(NumMemInstr) * NumMemInstr) {
@@ -188,13 +179,7 @@ static bool populateDependencyMatrix(const ScalarOptions &Opts,
         assert(D->isOrdered() && "Expected an output, flow or anti dep.");
         // If the direction vector is negative, normalize it to
         // make it non-negative.
-        if (D->normalize(SE))
-          LLVM_DEBUG(dbgs() << "Negative dependence vector normalized.\n");
-        LLVM_DEBUG(StringRef DepType =
-                       D->isFlow() ? "flow" : D->isAnti() ? "anti" : "output";
-                   dbgs() << "Found " << DepType
-                          << " dependency between Src and Dst\n"
-                          << " Src:" << *Src << "\n Dst:" << *Dst << '\n');
+        D->normalize(SE);
         unsigned Levels = D->getLevels();
         char Direction;
         for (unsigned II = 1; II <= Levels; ++II) {
@@ -349,9 +334,6 @@ static bool isLegalToInterChangeLoops(CharMatrix &DepMatrix,
 }
 
 static void populateWorklist(Loop &L, LoopVector &LoopList) {
-  LLVM_DEBUG(dbgs() << "Calling populateWorklist on Func: "
-                    << L.getHeader()->getParent()->getName() << " Loop: %"
-                    << L.getHeader()->getName() << '\n');
   assert(LoopList.empty() && "LoopList should initially be empty!");
   Loop *CurrentLoop = &L;
   const std::vector<Loop *> *Vec = &CurrentLoop->getSubLoops();
@@ -377,10 +359,6 @@ static bool hasSupportedLoopDepth(const ScalarOptions &Opts,
   unsigned LoopNestDepth = LoopList.size();
   if (LoopNestDepth < Opts.loop_interchange_min_loop_nest_depth ||
       LoopNestDepth > Opts.loop_interchange_max_loop_nest_depth) {
-    LLVM_DEBUG(dbgs() << "Unsupported depth of loop nest " << LoopNestDepth
-                      << ", the supported range is ["
-                      << Opts.loop_interchange_min_loop_nest_depth << ", "
-                      << Opts.loop_interchange_max_loop_nest_depth << "].\n");
     Loop *OuterLoop = LoopList.front();
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedLoopNestDepth",
@@ -402,15 +380,12 @@ static bool isComputableLoopNest(ScalarEvolution *SE,
   for (Loop *L : LoopList) {
     const SCEV *ExitCountOuter = SE->getBackedgeTakenCount(L);
     if (isa<SCEVCouldNotCompute>(ExitCountOuter)) {
-      LLVM_DEBUG(dbgs() << "Couldn't compute backedge count\n");
       return false;
     }
     if (L->getNumBackEdges() != 1) {
-      LLVM_DEBUG(dbgs() << "NumBackEdges is not equal to 1\n");
       return false;
     }
     if (!L->getExitingBlock()) {
-      LLVM_DEBUG(dbgs() << "Loop doesn't have unique exit block\n");
       return false;
     }
   }
@@ -691,7 +666,6 @@ struct LoopInterchange {
   bool run(LoopNest &LN) {
     SmallVector<SmallVector<Loop *, 8>, 4> LoopLists = collectPerfectNests(LN);
     if (LoopLists.empty()) {
-      LLVM_DEBUG(dbgs() << "No Valid candidates for loop interchange.\n");
       return false;
     }
     bool Changed = false;
@@ -701,7 +675,6 @@ struct LoopInterchange {
         continue;
       // Ensure computable loop nest.
       if (!isComputableLoopNest(&AR->SE, LoopList)) {
-        LLVM_DEBUG(dbgs() << "Not valid loop candidate for interchange\n");
         continue;
       }
       Changed |= processLoopList(LoopList);
@@ -724,31 +697,16 @@ struct LoopInterchange {
 
     unsigned LoopNestDepth = LoopList.size();
 
-    LLVM_DEBUG({
-      dbgs() << "Processing LoopList of size = " << LoopNestDepth
-             << " containing the following loops:\n";
-      for (auto *L : LoopList) {
-        dbgs() << "  - ";
-        L->print(dbgs());
-      }
-    });
-
     CharMatrix DependencyMatrix;
     Loop *OuterMostLoop = *(LoopList.begin());
     if (!populateDependencyMatrix(Opts, DependencyMatrix, LoopNestDepth,
                                   OuterMostLoop, DI, SE, ORE)) {
-      LLVM_DEBUG(dbgs() << "Populating dependency matrix failed\n");
       return false;
     }
-
-    LLVM_DEBUG(dbgs() << "Dependency matrix before interchange:\n";
-               printDepMatrix(DependencyMatrix));
 
     // Get the Outermost loop exit.
     BasicBlock *LoopNestExit = OuterMostLoop->getExitBlock();
     if (!LoopNestExit) {
-      LLVM_DEBUG(dbgs() << "OuterMostLoop '" << OuterMostLoop->getName()
-                        << "' needs an unique exit block");
       return false;
     }
 
@@ -780,24 +738,13 @@ struct LoopInterchange {
                    CacheCostManager &CCM) {
     Loop *OuterLoop = LoopList[OuterLoopId];
     Loop *InnerLoop = LoopList[InnerLoopId];
-    LLVM_DEBUG(dbgs() << "Processing InnerLoopId = " << InnerLoopId
-                      << " and OuterLoopId = " << OuterLoopId << "\n");
     LoopInterchangeLegality LIL(Opts, OuterLoop, InnerLoop, SE, ORE, DT);
     if (!LIL.canInterchangeLoops(InnerLoopId, OuterLoopId, DependencyMatrix)) {
-      LLVM_DEBUG(dbgs() << "Cannot prove legality, not interchanging loops '"
-                        << OuterLoop->getName() << "' and '"
-                        << InnerLoop->getName() << "'\n");
       return false;
     }
-    LLVM_DEBUG(dbgs() << "Loops '" << OuterLoop->getName() << "' and '"
-                      << InnerLoop->getName()
-                      << "' are legal to interchange\n");
     LoopInterchangeProfitability LIP(Opts, OuterLoop, InnerLoop, SE, ORE);
     if (!LIP.isProfitable(InnerLoop, OuterLoop, InnerLoopId, OuterLoopId,
                           DependencyMatrix, CCM)) {
-      LLVM_DEBUG(dbgs() << "Interchanging loops '" << OuterLoop->getName()
-                        << "' and '" << InnerLoop->getName()
-                        << "' not profitable.\n");
       return false;
     }
 
@@ -810,10 +757,6 @@ struct LoopInterchange {
 
     LoopInterchangeTransform LIT(OuterLoop, InnerLoop, SE, LI, DT, LIL);
     LIT.transform(LIL.getHasNoWrapReductions(), LIL.getHasNoInfInsts());
-    LLVM_DEBUG(dbgs() << "Loops interchanged: outer loop '"
-                      << OuterLoop->getName() << "' and inner loop '"
-                      << InnerLoop->getName() << "'\n");
-    LoopsInterchanged++;
 
     llvm::formLCSSARecursively(*OuterLoop, *DT, LI, SE);
 
@@ -821,9 +764,6 @@ struct LoopInterchange {
     std::swap(LoopList[OuterLoopId], LoopList[InnerLoopId]);
     // Update the DependencyMatrix
     interChangeDependencies(DependencyMatrix, InnerLoopId, OuterLoopId);
-
-    LLVM_DEBUG(dbgs() << "Dependency matrix after interchange:\n";
-               printDepMatrix(DependencyMatrix));
 
     return true;
   }
@@ -903,10 +843,6 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
   BasicBlock *InnerLoopPreHeader = InnerLoop->getLoopPreheader();
   BasicBlock *OuterLoopLatch = OuterLoop->getLoopLatch();
 
-  LLVM_DEBUG(dbgs() << "Checking if loops '" << OuterLoop->getName()
-                    << "' and '" << InnerLoop->getName()
-                    << "' are tightly nested\n");
-
   // In a perfectly nested loop the outer header branches only into the inner
   // loop. If it can also reach the outer latch, it conditionally guards the
   // inner loop (an imperfect nest), so the inner loop runs on only a subset of
@@ -928,8 +864,6 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
   for (BasicBlock *Succ : successors(OuterLoopHeader))
     if (Succ != InnerLoopPreHeader && Succ != InnerLoop->getHeader())
       return false;
-
-  LLVM_DEBUG(dbgs() << "Checking instructions in Loop header and Loop latch\n");
 
   // The inner loop reduction pattern requires storing the LCSSA PHI in
   // the OuterLoop Latch. Therefore, when reduction2Memory is enabled, skip
@@ -959,8 +893,6 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
   const BasicBlock &SuccInner =
       LoopNest::skipEmptyBlockUntil(InnerLoopExit, OuterLoopLatch);
   if (&SuccInner != OuterLoopLatch) {
-    LLVM_DEBUG(dbgs() << "Inner loop exit block " << *InnerLoopExit
-                      << " does not lead to the outer loop latch.\n";);
     return false;
   }
   // The inner loop exit block does flow to the outer loop latch and not some
@@ -969,7 +901,6 @@ bool LoopInterchangeLegality::tightlyNested(Loop *OuterLoop, Loop *InnerLoop) {
   if (containsUnsafeInstructions(InnerLoopExit, Skip))
     return false;
 
-  LLVM_DEBUG(dbgs() << "Loops are perfectly nested\n");
   // We have a perfect loop nest.
   return true;
 }
@@ -1211,7 +1142,6 @@ bool LoopInterchangeLegality::isInnerReduction(
   // Only support reduction2Mem when the loop nest to be interchanged is
   // the innermost two loops.
   if (!L->isInnermost()) {
-    LLVM_DEBUG(dbgs() << "Only supported when the loop is the innermost.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
                                       L->getStartLoc(), L->getHeader())
@@ -1228,9 +1158,6 @@ bool LoopInterchangeLegality::isInnerReduction(
 
   // So far only supports constant initial value.
   if (!isa<Constant>(Init)) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Only supported for the reduction with a constant initial value.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
                                       L->getStartLoc(), L->getHeader())
@@ -1278,8 +1205,6 @@ bool LoopInterchangeLegality::isInnerReduction(
     return false;
 
   if (!Lcssa->hasOneUser()) {
-    LLVM_DEBUG(dbgs() << "Only supported when the reduction is used once in "
-                         "the outer loop.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
                                       L->getStartLoc(), L->getHeader())
@@ -1304,8 +1229,6 @@ bool LoopInterchangeLegality::isInnerReduction(
   // memory reference does not dominate the target basic block.
   // TODO: Move the memory reference definition into the loop header.
   if (!DT->dominates(dyn_cast<Instruction>(MemRef), L->getHeader())) {
-    LLVM_DEBUG(dbgs() << "Only supported when memory reference dominate "
-                         "the inner loop.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
                                       L->getStartLoc(), L->getHeader())
@@ -1353,8 +1276,6 @@ bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
       if (CurLoop == OuterLoop) {
         // PHIs in inner loops need to be part of a reduction in the outer loop,
         if (PHI.getNumIncomingValues() != 2) {
-          LLVM_DEBUG(dbgs() << "Only PHI nodes in the outer loop header with 2 "
-                               "incoming values are supported.\n");
           return false;
         }
         // Check if we have a PHI node in the outer loop that has a reduction
@@ -1383,9 +1304,6 @@ bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
             !llvm::is_contained(InnerRedPhi->incoming_values(), &PHI) ||
             !all_of(PHI.users(),
                     [InnerRedPhi](User *U) { return U == InnerRedPhi; })) {
-          LLVM_DEBUG(
-              dbgs()
-              << "Failed to recognize PHI as an induction or reduction.\n");
           ORE->emit([&]() {
             return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedPHIOuter",
                                             OuterLoop->getStartLoc(),
@@ -1400,11 +1318,8 @@ bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
         OuterInnerReductions.insert(InnerRedPhi);
       } else {
         if (OuterInnerReductions.count(&PHI)) {
-          LLVM_DEBUG(dbgs() << "Found a reduction across the outer loop.\n");
         } else if (Opts.loop_interchange_reduction_to_mem &&
                    isInnerReduction(CurLoop, &PHI, HasNoWrapReductions)) {
-          LLVM_DEBUG(dbgs() << "Found a reduction in the inner loop: \n"
-                            << PHI << '\n');
         } else {
           ORE->emit([&]() {
             return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedPHIInner",
@@ -1420,7 +1335,6 @@ bool LoopInterchangeLegality::checkInductionsAndReductions(Loop *OuterLoop) {
 
     // For now we only support at most one reduction.
     if (InnerReductions.size() > 1) {
-      LLVM_DEBUG(dbgs() << "Only supports at most one reduction.\n");
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerReduction",
                                         CurLoop->getStartLoc(),
@@ -1445,9 +1359,6 @@ bool LoopInterchangeLegality::currentLimitations() {
       OuterLoop->getExitingBlock() != OuterLoop->getLoopLatch() ||
       !isa<CondBrInst>(InnerLoopLatch->getTerminator()) ||
       !isa<CondBrInst>(OuterLoop->getLoopLatch()->getTerminator())) {
-    LLVM_DEBUG(
-        dbgs() << "Loops where the latch is not the exiting block are not"
-               << " supported currently.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "ExitingNotLatch",
                                       OuterLoop->getStartLoc(),
@@ -1460,7 +1371,6 @@ bool LoopInterchangeLegality::currentLimitations() {
 
   // TODO: Triangular loops are not handled for now.
   if (!isLoopStructureUnderstood()) {
-    LLVM_DEBUG(dbgs() << "Loop structure not understood by pass\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedStructureInner",
                                       InnerLoop->getStartLoc(),
@@ -1478,8 +1388,6 @@ bool LoopInterchangeLegality::currentLimitations() {
       if (L->contains(Pred))
         continue;
       if (isa<IndirectBrInst>(Pred->getTerminator())) {
-        LLVM_DEBUG(
-            dbgs() << "Indirect branch found in the loop predecessor.\n");
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "IndirectBranchPreheader",
                                           L->getStartLoc(), L->getHeader())
@@ -1617,9 +1525,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
                                                   unsigned OuterLoopId,
                                                   CharMatrix &DepMatrix) {
   if (!isLegalToInterChangeLoops(DepMatrix, InnerLoopId, OuterLoopId)) {
-    LLVM_DEBUG(dbgs() << "Failed interchange InnerLoopId = " << InnerLoopId
-                      << " and OuterLoopId = " << OuterLoopId
-                      << " due to dependence\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "Dependence",
                                       InnerLoop->getStartLoc(),
@@ -1632,7 +1537,7 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   for (auto *BB : OuterLoop->blocks())
     for (Instruction &I : *BB) {
       // Loads and stores are checked separately, so we can skip them here.
-      if (isa<LoadInst, StoreInst, PseudoProbeInst>(&I))
+      if (isa<LoadInst, StoreInst>(&I))
         continue;
 
       // We cannot ignore potential memory reads, e.g., loads inside the called
@@ -1640,9 +1545,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
       if (!I.mayHaveSideEffects() && !I.mayReadFromMemory())
         continue;
 
-      LLVM_DEBUG(
-          dbgs()
-          << "Loops contain instructions that cannot be safely interchanged\n");
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "UnsafeInst",
                                         I.getDebugLoc(), I.getParent())
@@ -1654,13 +1556,10 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
     }
 
   if (!checkInductionsAndReductions(OuterLoop)) {
-    LLVM_DEBUG(dbgs() << "Failed to find inner loop inductions or found "
-                         "unsupported reductions.\n");
     return false;
   }
 
   if (!areInnerLoopLatchPHIsSupported(InnerLoop, InnerLoopInductions)) {
-    LLVM_DEBUG(dbgs() << "Found unsupported PHI nodes in inner loop latch.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedInnerLatchPHI",
                                       InnerLoop->getStartLoc(),
@@ -1675,7 +1574,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   if (!Freeze)
     Freeze = findFreezeInInnerLatchCloneSet(InnerLoop, InnerLoopInductions);
   if (Freeze) {
-    LLVM_DEBUG(dbgs() << "Interchange would re-nest or duplicate freeze\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsafeInst",
                                       Freeze->getDebugLoc(),
@@ -1689,13 +1587,11 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   // TODO: The loops could not be interchanged due to current limitations in the
   // transform module.
   if (currentLimitations()) {
-    LLVM_DEBUG(dbgs() << "Not legal because of current transform limitation\n");
     return false;
   }
 
   // Check if the loops are tightly nested.
   if (!tightlyNested(OuterLoop, InnerLoop)) {
-    LLVM_DEBUG(dbgs() << "Loops not tightly nested\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "NotTightlyNested",
                                       InnerLoop->getStartLoc(),
@@ -1716,7 +1612,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
 
   if (!areInnerLoopExitPHIsSupported(OuterLoop, InnerLoop, OuterInnerReductions,
                                      LcssaReduction)) {
-    LLVM_DEBUG(dbgs() << "Found unsupported PHI nodes in inner loop exit.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedExitPHI",
                                       InnerLoop->getStartLoc(),
@@ -1727,7 +1622,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   }
 
   if (!areOuterLoopExitPHIsSupported(OuterLoop, InnerLoop)) {
-    LLVM_DEBUG(dbgs() << "Found unsupported PHI nodes in outer loop exit.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedExitPHI",
                                       OuterLoop->getStartLoc(),
@@ -1739,8 +1633,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
 
   if (any_of(OuterLoop->getLoopLatch()->phis(),
              [](PHINode &PHI) { return PHI.getNumIncomingValues() != 1; })) {
-    LLVM_DEBUG(dbgs() << "Only outer loop latch PHI nodes with one incoming "
-                         "value are supported.\n");
     ORE->emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedLatchPHI",
                                       OuterLoop->getStartLoc(),
@@ -1760,7 +1652,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   if (InnerLoop->getExitBlock() != OuterLoop->getLoopLatch())
     for (PHINode &PHI : OuterLoop->getLoopLatch()->phis())
       if (any_of(PHI.users(), [](const User *U) { return !isa<PHINode>(U); })) {
-        LLVM_DEBUG(dbgs() << "Outer loop latch PHI has a non-PHI user.\n");
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "UnsupportedLatchPHI",
                                           OuterLoop->getStartLoc(),
@@ -1778,7 +1669,6 @@ void CacheCostManager::computeIfUnitinialized() {
   if (CC.has_value())
     return;
 
-  LLVM_DEBUG(dbgs() << "Compute CacheCost.\n");
   CC = CacheCost::getCacheCost(*OutermostLoop, *AR, *DI);
   // Obtain the loop vector returned from loop cache analysis beforehand,
   // and put each <Loop, index> pair into a map for constant time query
@@ -1819,7 +1709,6 @@ getAddRecCoefficient(ScalarEvolution &SE, const SCEV *S, const Loop *L) {
   }
 
   if (!AR->isAffine()) {
-    LLVM_DEBUG(dbgs() << "Unexpected non-affine addrec\n");
     return std::nullopt;
   }
 
@@ -1907,8 +1796,6 @@ LoopInterchangeProfitability::isProfitablePerLoopCacheAnalysis(
     return std::nullopt;
   unsigned InnerIndex = InnerLoopIt->second;
   unsigned OuterIndex = OuterLoopIt->second;
-  LLVM_DEBUG(dbgs() << "InnerIndex = " << InnerIndex
-                    << ", OuterIndex = " << OuterIndex << "\n");
   assert(InnerIndex != OuterIndex && "CostMap should assign unique "
                                      "numbers to each loop");
   return std::optional<bool>(InnerIndex < OuterIndex);
@@ -1920,7 +1807,6 @@ LoopInterchangeProfitability::isProfitablePerInstrOrderCost() {
   // good and bad order of induction variables in the instruction and allows
   // reordering if number of bad orders is more than good.
   int Cost = getInstrOrderCost();
-  LLVM_DEBUG(dbgs() << "Cost = " << Cost << "\n");
   if (Cost < 0 && Cost < Opts.loop_interchange_threshold)
     return std::optional<bool>(true);
 
@@ -1983,13 +1869,9 @@ bool LoopInterchangeProfitability::isProfitable(
   const SCEV *InnerBTC = SE->getBackedgeTakenCount(InnerLoop);
   const SCEV *OuterBTC = SE->getBackedgeTakenCount(OuterLoop);
   if (InnerBTC && InnerBTC->isZero()) {
-    LLVM_DEBUG(dbgs() << "Inner loop back-edge isn't taken, rejecting "
-                         "single iteration loop\n");
     return false;
   }
   if (OuterBTC && OuterBTC->isZero()) {
-    LLVM_DEBUG(dbgs() << "Outer loop back-edge isn't taken, rejecting "
-                         "single iteration loop\n");
     return false;
   }
 
@@ -2216,7 +2098,6 @@ void LoopInterchangeTransform::transform(
   if (InnerReductions.size() == 1)
     reduction2Memory();
 
-  LLVM_DEBUG(dbgs() << "Splitting the inner loop latch\n");
   auto &InductionPHIs = LIL.getInnerLoopInductions();
   assert(!InductionPHIs.empty() &&
          "Expected at least one induction variable in the inner loop");
@@ -2290,7 +2171,6 @@ void LoopInterchangeTransform::transform(
   // Split the inner header so that it has a unique successor.
   BasicBlock *InnerLoopHeader = InnerLoop->getHeader();
   SplitBlock(InnerLoopHeader, InnerLoopHeader->getFirstNonPHIIt(), DT, LI);
-  LLVM_DEBUG(dbgs() << "splitting InnerLoopHeader done\n");
 
   // Instructions in the original inner loop preheader may depend on values
   // defined in the outer loop header. Move them there, because the original
@@ -2523,15 +2403,12 @@ static void simplifyLCSSAPhis(Loop *OuterLoop, Loop *InnerLoop) {
       llvm::make_pointer_range(OuterLoopLatch->phis()));
   for (PHINode *Phi : Phis) {
     assert(Phi->getNumIncomingValues() == 1 && "Single input phi expected");
-    LLVM_DEBUG(dbgs() << "Removing 1-input phi in non-exit block: " << *Phi
-                      << "\n");
     Phi->replaceAllUsesWith(Phi->getIncomingValue(0));
     Phi->eraseFromParent();
   }
 }
 
 void LoopInterchangeTransform::adjustLoopBranches() {
-  LLVM_DEBUG(dbgs() << "adjustLoopBranches called\n");
   std::vector<DominatorTree::UpdateType> DTUpdates;
 
   BasicBlock *OuterLoopPreHeader = OuterLoop->getLoopPreheader();
@@ -2656,12 +2533,10 @@ void LoopInterchangeTransform::adjustLoopBranches() {
   // vice versa. The PHI nodes must be part of a reduction across the inner and
   // outer loop and all the remains to do is and updating the incoming blocks.
   for (PHINode *PHI : OuterLoopPHIs) {
-    LLVM_DEBUG(dbgs() << "Outer loop reduction PHIs:\n"; PHI->dump(););
     PHI->moveBefore(InnerLoopHeader->getFirstNonPHIIt());
     assert(OuterInnerReductions.count(PHI) && "Expected a reduction PHI node");
   }
   for (PHINode *PHI : InnerLoopPHIs) {
-    LLVM_DEBUG(dbgs() << "Inner loop reduction PHIs:\n"; PHI->dump(););
     PHI->moveBefore(OuterLoopHeader->getFirstNonPHIIt());
     assert(OuterInnerReductions.count(PHI) && "Expected a reduction PHI node");
   }

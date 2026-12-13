@@ -13,7 +13,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 using namespace llvm;
@@ -51,8 +50,6 @@ EHPersonality llvm::classifyEHPersonality(const Value *Pers) {
       // Rust mangles its personality function, so we can't test exact equality.
       .EndsWith("rust_eh_personality", EHPersonality::Rust)
       .Case("__gxx_wasm_personality_v0", EHPersonality::Wasm_CXX)
-      .Case("__xlcxx_personality_v1", EHPersonality::XL_CXX)
-      .Case("__zos_cxx_personality_v2", EHPersonality::ZOS_CXX)
       .Case("_d_eh_personality_wasm", EHPersonality::Wasm_D)
       .Default(EHPersonality::Unknown);
 }
@@ -95,10 +92,6 @@ StringRef llvm::getEHPersonalityName(EHPersonality Pers) {
         "Cannot get personality name of Rust personality, since it is mangled");
   case EHPersonality::Wasm_CXX:
     return "__gxx_wasm_personality_v0";
-  case EHPersonality::XL_CXX:
-    return "__xlcxx_personality_v1";
-  case EHPersonality::ZOS_CXX:
-    return "__zos_cxx_personality_v2";
   case EHPersonality::Wasm_D:
     return "_d_eh_personality_wasm";
   case EHPersonality::Unknown:
@@ -142,18 +135,12 @@ DenseMap<BasicBlock *, ColorVector> llvm::colorEHFunclets(Function &F) {
   // Note: Despite not being a funclet in the truest sense, a catchswitch is
   // considered to belong to its own funclet for the purposes of coloring.
 
-  DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                  dbgs() << "\nColoring funclets for " << F.getName() << "\n");
-
   Worklist.push_back({EntryBlock, EntryBlock});
 
   while (!Worklist.empty()) {
     BasicBlock *Visiting;
     BasicBlock *Color;
     std::tie(Visiting, Color) = Worklist.pop_back_val();
-    DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                    dbgs() << "Visiting " << Visiting->getName() << ", "
-                           << Color->getName() << "\n");
     BasicBlock::iterator VisitingHead = Visiting->getFirstNonPHIIt();
     if (VisitingHead->isEHPad()) {
       // Mark this funclet head as a member of itself.
@@ -165,11 +152,6 @@ DenseMap<BasicBlock *, ColorVector> llvm::colorEHFunclets(Function &F) {
       Colors.push_back(Color);
     else
       continue;
-
-    DEBUG_WITH_TYPE("win-eh-prepare-coloring",
-                    dbgs() << "  Assigned color \'" << Color->getName()
-                           << "\' to block \'" << Visiting->getName()
-                           << "\'.\n");
 
     BasicBlock *SuccColor = Color;
     Instruction *Terminator = Visiting->getTerminator();

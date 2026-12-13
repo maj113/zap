@@ -9,7 +9,6 @@
 #include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/MapVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumeBundleQueries.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -19,30 +18,12 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
 
 namespace llvm {
-cl::opt<bool> EnableKnowledgeRetention(
-    "enable-knowledge-retention", cl::init(false), cl::Hidden,
-    cl::desc(
-        "enable preservation of attributes throughout code transformation"));
 } // namespace llvm
-
-#define DEBUG_TYPE "assume-builder"
-
-STATISTIC(NumAssumeBuilt, "Number of assume built by the assume builder");
-STATISTIC(NumBundlesInAssumes, "Total number of Bundles in the assume built");
-STATISTIC(NumAssumesMerged,
-          "Number of assume merged by the assume simplify pass");
-STATISTIC(NumAssumesRemoved,
-          "Number of assume removed by the assume simplify pass");
-
-DEBUG_COUNTER(BuildAssumeCounter, "assume-builder-counter",
-              "Controls which assumes gets created");
 
 namespace {
 
@@ -215,8 +196,6 @@ struct AssumeBuilderState {
   AssumeInst *build() {
     if (AssumedKnowledgeMap.empty())
       return nullptr;
-    if (!DebugCounter::shouldExecute(BuildAssumeCounter))
-      return nullptr;
     Function *FnAssume =
         Intrinsic::getOrInsertDeclaration(M, Intrinsic::assume);
     LLVMContext &C = M->getContext();
@@ -234,9 +213,7 @@ struct AssumeBuilderState {
       OpBundle.push_back(OperandBundleDefT<Value *>(
           std::string(Attribute::getNameFromAttrKind(MapElem.first.second)),
           Args));
-      NumBundlesInAssumes++;
     }
-    NumAssumeBuilt++;
     return cast<AssumeInst>(CallInst::Create(
         FnAssume, ArrayRef<Value *>({ConstantInt::getTrue(C)}), OpBundle));
   }
@@ -353,10 +330,6 @@ struct AssumeSimplify {
            !isAssumeWithEmptyBundle(cast<AssumeInst>(*Assume))))
         continue;
       MadeChange = true;
-      if (ForceCleanup)
-        NumAssumesMerged++;
-      else
-        NumAssumesRemoved++;
       Assume->eraseFromParent();
     }
     CleanupToDo.clear();
@@ -515,48 +488,5 @@ struct AssumeSimplify {
   }
 };
 
-bool simplifyAssumes(Function &F, AssumptionCache *AC, DominatorTree *DT) {
-  AssumeSimplify AS(F, *AC, DT, F.getContext());
-
-  /// Remove knowledge that is already known by a dominating other assume or an
-  /// attribute.
-  AS.dropRedundantKnowledge();
-
-  /// Remove assume that are empty.
-  AS.RunCleanup(false);
-
-  /// Merge assume in the same basicblock when possible.
-  AS.mergeAssumes();
-
-  /// Remove assume that were merged.
-  AS.RunCleanup(true);
-  return AS.MadeChange;
-}
-
 } // namespace
 
-PreservedAnalyses AssumeSimplifyPass::run(Function &F,
-                                          FunctionAnalysisManager &AM) {
-  if (!EnableKnowledgeRetention)
-    return PreservedAnalyses::all();
-  if (!simplifyAssumes(F, &AM.getResult<AssumptionAnalysis>(F),
-                       AM.getCachedResult<DominatorTreeAnalysis>(F)))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
-PreservedAnalyses AssumeBuilderPass::run(Function &F,
-                                         FunctionAnalysisManager &AM) {
-  AssumptionCache *AC = &AM.getResult<AssumptionAnalysis>(F);
-  DominatorTree* DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
-  bool Changed = false;
-  for (Instruction &I : instructions(F))
-    Changed |= salvageKnowledge(&I, AC, DT);
-  if (!Changed)
-    PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

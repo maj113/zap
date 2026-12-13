@@ -17,63 +17,13 @@
 
 // The "coro-suspend-crossing" flag is very noisy. There is another debug type,
 // "coro-frame", which results in leaner debug spew.
-#define DEBUG_TYPE "coro-suspend-crossing"
-
 namespace llvm {
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static void dumpBasicBlockLabel(const BasicBlock *BB, ModuleSlotTracker &MST) {
-  if (BB->hasName()) {
-    dbgs() << BB->getName();
-    return;
-  }
-
-  dbgs() << MST.getLocalSlot(BB);
-}
-
-LLVM_DUMP_METHOD void
-SuspendCrossingInfo::dump(StringRef Label, BitVector const &BV,
-                          const ReversePostOrderTraversal<Function *> &RPOT,
-                          ModuleSlotTracker &MST) const {
-  dbgs() << Label << ":";
-  for (const BasicBlock *BB : RPOT) {
-    auto BBNo = Mapping.blockToIndex(BB);
-    if (BV[BBNo]) {
-      dbgs() << " ";
-      dumpBasicBlockLabel(BB, MST);
-    }
-  }
-  dbgs() << "\n";
-}
-
-LLVM_DUMP_METHOD void SuspendCrossingInfo::dump() const {
-  if (Block.empty())
-    return;
-
-  BasicBlock *const B = Mapping.indexToBlock(0);
-  Function *F = B->getParent();
-
-  ModuleSlotTracker MST(F->getParent());
-  MST.incorporateFunction(*F);
-
-  ReversePostOrderTraversal<Function *> RPOT(F);
-  for (const BasicBlock *BB : RPOT) {
-    auto BBNo = Mapping.blockToIndex(BB);
-    dumpBasicBlockLabel(BB, MST);
-    dbgs() << ":\n";
-    dump("   Consumes", Block[BBNo].Consumes, RPOT, MST);
-    dump("      Kills", Block[BBNo].Kills, RPOT, MST);
-  }
-  dbgs() << "\n";
-}
-#endif
 
 bool SuspendCrossingInfo::hasPathCrossingSuspendPoint(BasicBlock *From,
                                                       BasicBlock *To) const {
   size_t const FromIndex = Mapping.blockToIndex(From);
   size_t const ToIndex = Mapping.blockToIndex(To);
   bool const Result = Block[ToIndex].Kills[FromIndex];
-  LLVM_DEBUG(if (Result) dbgs() << From->getName() << " => " << To->getName()
-                                << " crosses suspend point\n");
   return Result;
 }
 
@@ -83,8 +33,6 @@ bool SuspendCrossingInfo::hasPathOrLoopCrossingSuspendPoint(
   size_t const ToIndex = Mapping.blockToIndex(To);
   bool Result = Block[ToIndex].Kills[FromIndex] ||
                 (From == To && Block[ToIndex].KillLoop);
-  LLVM_DEBUG(if (Result) dbgs() << From->getName() << " => " << To->getName()
-                                << " crosses suspend point (path or loop)\n");
   return Result;
 }
 
@@ -205,8 +153,6 @@ SuspendCrossingInfo::SuspendCrossingInfo(Function &F, const coro::Shape &Shape)
   computeBlockData</*Initialize=*/true>(RPOT);
   while (computeBlockData</*Initialize*/ false>(RPOT))
     ;
-
-  LLVM_DEBUG(dump());
 }
 
 } // namespace llvm

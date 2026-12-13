@@ -49,7 +49,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
@@ -245,16 +244,11 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
   // Only analyze inner loops. We can't properly estimate cost of nested loops
   // and we won't visit inner loops again anyway.
   if (!L->isInnermost()) {
-    LLVM_DEBUG(dbgs().indent(3)
-               << "Not analyzing loop cost: not an innermost loop.\n");
     return std::nullopt;
   }
 
   // Don't simulate loops with a big or unknown tripcount
   if (!TripCount || TripCount > MaxIterationsCountToAnalyze) {
-    LLVM_DEBUG(dbgs().indent(3)
-               << "Not analyzing loop cost: trip count "
-               << (TripCount ? "too large" : "unknown") << ".\n");
     return std::nullopt;
   }
 
@@ -346,10 +340,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
                       return Op;
                     });
           UnrolledCost += TTI.getInstructionCost(I, Operands, CostKind);
-          LLVM_DEBUG(dbgs().indent(3)
-                     << "Adding cost of instruction (iteration " << Iteration
-                     << "): ");
-          LLVM_DEBUG(I->dump());
         }
 
         // We must count the cost of every operand which is not free,
@@ -384,9 +374,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
   assert(L->isLCSSAForm(DT) &&
          "Must have loops in LCSSA form to track live-out values.");
 
-  LLVM_DEBUG(dbgs().indent(3)
-             << "Starting LoopUnroll profitability analysis...\n");
-
   TargetTransformInfo::TargetCostKind CostKind =
     L->getHeader()->getParent()->hasMinSize() ?
     TargetTransformInfo::TCK_CodeSize : TargetTransformInfo::TCK_SizeAndLatency;
@@ -395,8 +382,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
   // Since the same load will take different values on different iterations,
   // we literally have to go through all loop's iterations.
   for (unsigned Iteration = 0; Iteration < TripCount; ++Iteration) {
-    LLVM_DEBUG(dbgs().indent(3) << "Analyzing iteration " << Iteration << "\n");
-
     // Prepare for the iteration by collecting any simplified entry or backedge
     // inputs.
     for (Instruction &I : *L->getHeader()) {
@@ -461,8 +446,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
         if (auto *CI = dyn_cast<CallInst>(&I)) {
           const Function *Callee = CI->getCalledFunction();
           if (!Callee || TTI.isLoweredToCall(Callee)) {
-            LLVM_DEBUG(dbgs().indent(3)
-                       << "Can't analyze cost of loop with call\n");
             return std::nullopt;
           }
         }
@@ -474,12 +457,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
 
         // If unrolled body turns out to be too big, bail out.
         if (UnrolledCost > MaxUnrolledLoopSize) {
-          LLVM_DEBUG({
-            dbgs().indent(3) << "Exceeded threshold.. exiting.\n";
-            dbgs().indent(3)
-                << "UnrolledCost: " << UnrolledCost
-                << ", MaxUnrolledLoopSize: " << MaxUnrolledLoopSize << "\n";
-          });
           return std::nullopt;
         }
       }
@@ -534,10 +511,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
     // If we found no optimization opportunities on the first iteration, we
     // won't find them on later ones too.
     if (UnrolledCost == RolledDynamicCost) {
-      LLVM_DEBUG({
-        dbgs().indent(3) << "No opportunities found.. exiting.\n";
-        dbgs().indent(3) << "UnrolledCost: " << UnrolledCost << "\n";
-      });
       return std::nullopt;
     }
   }
@@ -562,11 +535,6 @@ static std::optional<EstimatedUnrollCost> analyzeLoopUnrollCost(
          "All instructions must have a valid cost, whether the "
          "loop is rolled or unrolled.");
 
-  LLVM_DEBUG({
-    dbgs().indent(3) << "Analysis finished:\n";
-    dbgs().indent(3) << "UnrolledCost: " << UnrolledCost
-                     << ", RolledDynamicCost: " << RolledDynamicCost << "\n";
-  });
   return {{unsigned(UnrolledCost.getValue()),
            unsigned(RolledDynamicCost.getValue())}};
 }
@@ -604,7 +572,6 @@ UnrollCostEstimator::UnrollCostEstimator(
 bool UnrollCostEstimator::canUnroll(OptimizationRemarkEmitter *ORE,
                                     const Loop *L) const {
   auto ReportCannotUnroll = [&](StringRef Reason) {
-    LLVM_DEBUG(dbgs().indent(1) << "Not unrolling: " << Reason << ".\n");
     if (ORE && L)
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "CannotUnrollLoop",
@@ -723,28 +690,15 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
   if (PInfo.UserUnrollCount) {
     if (UP.AllowRemainder &&
         UCE.getUnrolledLoopSize(UP, *Opts.unroll_count) < UP.Threshold) {
-      LLVM_DEBUG(dbgs().indent(2) << "Unrolling with user-specified count: "
-                                  << *Opts.unroll_count << ".\n");
       return *Opts.unroll_count;
     }
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not unrolling with user count " << *Opts.unroll_count << ": "
-               << (UP.AllowRemainder ? "exceeds threshold"
-                                     : "remainder not allowed")
-               << ".\n");
   }
 
   // 2nd priority is unroll count set by pragma.
   if (PInfo.PragmaCount > 0) {
     if ((UP.AllowRemainder || (TripMultiple % PInfo.PragmaCount == 0))) {
-      LLVM_DEBUG(dbgs().indent(2) << "Unrolling with pragma count: "
-                                  << PInfo.PragmaCount << ".\n");
       return PInfo.PragmaCount;
     }
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not unrolling with pragma count " << PInfo.PragmaCount
-               << ": remainder not allowed, count does not divide trip "
-               << "multiple " << TripMultiple << ".\n");
     ORE->emit([&]() {
       return OptimizationRemarkAnalysis(DEBUG_TYPE, "PragmaUnrollCountRejected",
                                         L->getStartLoc(), L->getHeader())
@@ -762,8 +716,6 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
       // INT_MAX, Block full unrolling at a reasonable limit so that the
       // compiler doesn't hang trying to unroll the loop. See PR77842
       if (TripCount > Opts.pragma_unroll_full_max_iterations) {
-        LLVM_DEBUG(dbgs().indent(2)
-                   << "Won't unroll; trip count is too large.\n");
         ORE->emit([&]() {
           return OptimizationRemarkAnalysis(DEBUG_TYPE,
                                             "PragmaFullUnrollTripCountTooLarge",
@@ -775,12 +727,8 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
         return std::nullopt;
       }
 
-      LLVM_DEBUG(dbgs().indent(2)
-                 << "Fully unrolling with trip count: " << TripCount << ".\n");
       return TripCount;
     }
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not fully unrolling: unknown trip count.\n");
     ORE->emit([&]() {
       return OptimizationRemarkAnalysis(DEBUG_TYPE,
                                         "PragmaFullUnrollUnknownTripCount",
@@ -791,8 +739,6 @@ shouldPragmaUnroll(const ScalarOptions &Opts, Loop *L,
 
   if (PInfo.PragmaEnableUnroll && !TripCount && MaxTripCount &&
       MaxTripCount <= UP.MaxUpperBound) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Unrolling with max trip count: " << MaxTripCount << ".\n");
     return MaxTripCount;
   }
 
@@ -807,9 +753,6 @@ static std::optional<unsigned> shouldFullUnroll(
   assert(FullUnrollTripCount && "should be non-zero!");
 
   if (FullUnrollTripCount > UP.FullUnrollMaxCount) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not unrolling: trip count " << FullUnrollTripCount
-               << " exceeds max count " << UP.FullUnrollMaxCount << ".\n");
     return std::nullopt;
   }
 
@@ -817,14 +760,8 @@ static std::optional<unsigned> shouldFullUnroll(
   // like the rest of the loop body.
   uint64_t UnrolledSize = UCE.getUnrolledLoopSize(UP, FullUnrollTripCount);
   if (UnrolledSize < UP.Threshold) {
-    LLVM_DEBUG(dbgs().indent(2) << "Unrolling: size " << UnrolledSize
-                                << " < threshold " << UP.Threshold << ".\n");
     return FullUnrollTripCount;
   }
-
-  LLVM_DEBUG(dbgs().indent(2)
-             << "Unrolled size " << UnrolledSize << " exceeds threshold "
-             << UP.Threshold << "; checking for cost benefit.\n");
 
   // The loop isn't that small, but we still can fully unroll it if that
   // helps to remove a significant number of instructions.
@@ -837,12 +774,8 @@ static std::optional<unsigned> shouldFullUnroll(
         getFullUnrollBoostingFactor(*Cost, UP.MaxPercentThresholdBoost);
     unsigned BoostedThreshold = UP.Threshold * Boost / 100;
     if (Cost->UnrolledCost < BoostedThreshold) {
-      LLVM_DEBUG(dbgs().indent(2) << "Profitable after cost analysis.\n");
       return FullUnrollTripCount;
     }
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not unrolling: cost " << Cost->UnrolledCost
-               << " >= boosted threshold " << BoostedThreshold << ".\n");
   }
 
   return std::nullopt;
@@ -857,8 +790,6 @@ shouldPartialUnroll(const unsigned LoopSize, const unsigned TripCount,
     return std::nullopt;
 
   if (!UP.Partial) {
-    LLVM_DEBUG(dbgs().indent(2) << "Will not try to unroll partially because "
-                                << "-unroll-allow-partial not given\n");
     return 0;
   }
   unsigned Count = TripCount;
@@ -868,9 +799,6 @@ shouldPartialUnroll(const unsigned LoopSize, const unsigned TripCount,
       unsigned NewCount =
           (std::max(UP.PartialThreshold, UP.BEInsns + 1) - UP.BEInsns) /
           (LoopSize - UP.BEInsns);
-      LLVM_DEBUG(dbgs().indent(2)
-                 << "Unrolled size exceeds threshold; reducing count "
-                 << "from " << Count << " to " << NewCount << ".\n");
       Count = NewCount;
     }
     if (Count > UP.MaxCount)
@@ -890,8 +818,6 @@ shouldPartialUnroll(const unsigned LoopSize, const unsigned TripCount,
         Count >>= 1;
     }
     if (Count < 2) {
-      LLVM_DEBUG(dbgs().indent(2)
-                 << "Will not partially unroll: no profitable count.\n");
       Count = 0;
     }
   } else {
@@ -899,9 +825,6 @@ shouldPartialUnroll(const unsigned LoopSize, const unsigned TripCount,
   }
   if (Count > UP.MaxCount)
     Count = UP.MaxCount;
-
-  LLVM_DEBUG(dbgs().indent(2)
-             << "Partially unrolling with count: " << Count << "\n");
 
   return Count;
 }
@@ -913,16 +836,11 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
                     TargetTransformInfo::UnrollingPreferences &UP) {
   // Don't unroll a runtime trip count loop when it is disabled.
   if (PInfo.PragmaRuntimeUnrollDisable) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Not runtime unrolling: disabled by pragma.\n");
     return 0;
   }
 
   // Don't unroll a small upper bound loop unless user or TTI asked to do so.
   if (MaxTripCount && !UP.Force && MaxTripCount <= UP.MaxUpperBound) {
-    LLVM_DEBUG(dbgs().indent(2) << "Not runtime unrolling: max trip count "
-                                << MaxTripCount << " is small (<= "
-                                << UP.MaxUpperBound << ") and not forced.\n");
     return 0;
   }
 
@@ -936,9 +854,6 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
     }
   }
   if (!UP.Runtime) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Will not try to unroll loop with runtime trip count "
-               << "because -unroll-runtime not given\n");
     return 0;
   }
 
@@ -956,13 +871,6 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
   if (!UP.AllowRemainder && Count != 0 && (TripMultiple % Count) != 0) {
     while (Count != 0 && TripMultiple % Count != 0)
       Count >>= 1;
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Remainder loop is restricted (that could be architecture "
-                  "specific or because the loop contains a convergent "
-                  "instruction), so unroll count must divide the trip "
-                  "multiple, "
-               << TripMultiple << ".  Reducing unroll count from " << OrigCount
-               << " to " << Count << ".\n");
   }
 
   if (Count > UP.MaxCount)
@@ -973,9 +881,6 @@ shouldRuntimeUnroll(Loop *L, unsigned MaxTripCount, unsigned TripMultiple,
 
   if (Count < 2)
     Count = 0;
-  else
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Runtime unrolling with count: " << Count << "\n");
   return Count;
 }
 
@@ -998,26 +903,7 @@ unsigned llvm::computeUnrollCount(
 
   unsigned LoopSize = UCE.getRolledLoopSize();
 
-  LLVM_DEBUG(dbgs().indent(1) << "Computing unroll count: TripCount="
-                              << TripCount << ", MaxTripCount=" << MaxTripCount
-                              << (MaxOrZero ? " (MaxOrZero)" : "")
-                              << ", TripMultiple=" << TripMultiple << "\n");
-
   UnrollPragmaInfo PInfo(L);
-  LLVM_DEBUG({
-    if (PInfo.ExplicitUnroll) {
-      dbgs().indent(1) << "Explicit unroll requested:";
-      if (PInfo.UserUnrollCount)
-        dbgs() << " user-count";
-      if (PInfo.PragmaFullUnroll)
-        dbgs() << " pragma-full";
-      if (PInfo.PragmaCount > 0)
-        dbgs() << " pragma-count(" << PInfo.PragmaCount << ")";
-      if (PInfo.PragmaEnableUnroll)
-        dbgs() << " pragma-enable";
-      dbgs() << "\n";
-    }
-  });
 
   // Use an explicit peel count that has been specified for testing. In this
   // case it's not permitted to also specify an explicit unroll count.
@@ -1026,8 +912,6 @@ unsigned llvm::computeUnrollCount(
       reportFatalUsageError("Cannot specify both explicit peel count and "
                             "explicit unroll count");
     }
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Using explicit peel count: " << PP.PeelCount << ".\n");
     UP.Runtime = false;
     return 1;
   }
@@ -1042,7 +926,6 @@ unsigned llvm::computeUnrollCount(
   // Check for an explicit unroll count.
   // 1st priority is unroll count set by "unroll-count" option.
   // 2nd priority is unroll count set by pragma.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying pragma unroll...\n");
   if (auto UnrollFactor =
           shouldPragmaUnroll(Opts, L, PInfo, TripMultiple, TripCount,
                              MaxTripCount, UCE, UP, ORE)) {
@@ -1064,7 +947,6 @@ unsigned llvm::computeUnrollCount(
 
   // 3rd priority is exact full unrolling.  This will eliminate all copies
   // of some exit test.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying full unroll...\n");
   if (TripCount) {
     if (auto UnrollFactor =
             shouldFullUnroll(L, TTI, DT, SE, EphValues, TripCount, UCE, UP))
@@ -1083,7 +965,6 @@ unsigned llvm::computeUnrollCount(
   // Note that the cost of bounded unrolling is always strictly greater than
   // cost of exact full unrolling.  As such, if we have an exact count and
   // found it unprofitable, we'll never chose to bounded unroll.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying upper-bound unroll...\n");
   if (!TripCount && MaxTripCount && (UP.UpperBound || MaxOrZero) &&
       MaxTripCount <= UP.MaxUpperBound) {
     if (auto UnrollFactor =
@@ -1092,11 +973,8 @@ unsigned llvm::computeUnrollCount(
   }
 
   // 5th priority is loop peeling.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying loop peeling...\n");
   computePeelCount(L, LoopSize, PP, TripCount, DT, SE, TTI, AC, UP.Threshold);
   if (PP.PeelCount) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "Peeling with count: " << PP.PeelCount << ".\n");
     UP.Runtime = false;
     return 1;
   }
@@ -1108,14 +986,12 @@ unsigned llvm::computeUnrollCount(
 
   // 6th priority is partial unrolling.
   // Try partial unroll only when TripCount could be statically calculated.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying partial unroll...\n");
   if (auto UnrollFactor = shouldPartialUnroll(LoopSize, TripCount, UCE, UP))
     return *UnrollFactor;
   assert(TripCount == 0 &&
          "All cases when TripCount is constant should be covered here.");
 
   // 7th priority is runtime unrolling.
-  LLVM_DEBUG(dbgs().indent(1) << "Trying runtime unroll...\n");
   return shouldRuntimeUnroll(L, MaxTripCount, TripMultiple, UCE, PInfo, Opts,
                              UP);
 }
@@ -1135,14 +1011,8 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
                 std::optional<unsigned> ProvidedFullUnrollMaxCount,
                 UniformityInfo *UI = nullptr, AAResults *AA = nullptr) {
 
-  LLVM_DEBUG(dbgs() << "Loop Unroll: F["
-                    << L->getHeader()->getParent()->getName() << "] Loop %"
-                    << L->getHeader()->getName()
-                    << " (depth=" << L->getLoopDepth() << ")\n");
   TransformationMode TM = hasUnrollTransformation(L);
   if (TM & TM_Disable) {
-    LLVM_DEBUG(dbgs().indent(1) << "Not unrolling: transformation disabled by "
-                                << "metadata.\n");
     return LoopUnrollResult::Unmodified;
   }
 
@@ -1154,8 +1024,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   if (ParentL != nullptr &&
       hasUnrollAndJamTransformation(ParentL) == TM_ForcedByUser &&
       hasUnrollTransformation(L) != TM_ForcedByUser) {
-    LLVM_DEBUG(dbgs().indent(1) << "Not unrolling loop since parent loop has"
-                                << " llvm.loop.unroll_and_jam.\n");
     return LoopUnrollResult::Unmodified;
   }
 
@@ -1164,15 +1032,10 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   // unrolling from interfering with the user requested transformation.
   if (hasUnrollAndJamTransformation(L) == TM_ForcedByUser &&
       hasUnrollTransformation(L) != TM_ForcedByUser) {
-    LLVM_DEBUG(
-        dbgs().indent(1)
-        << "Not unrolling loop since it has llvm.loop.unroll_and_jam.\n");
     return LoopUnrollResult::Unmodified;
   }
 
   if (!L->isLoopSimplifyForm()) {
-    LLVM_DEBUG(dbgs().indent(1)
-               << "Not unrolling loop which is not in loop-simplify form.\n");
     if (TM & TM_ForcedByUser) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotInLoopSimplifyForm",
@@ -1186,9 +1049,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   // When automatic unrolling is disabled, do not unroll unless overridden for
   // this loop.
   if (OnlyWhenForced && !(TM & TM_Enable)) {
-    LLVM_DEBUG(dbgs().indent(1) << "Not unrolling: automatic unrolling "
-                                << "disabled and loop not explicitly "
-                                << "enabled.\n");
     return LoopUnrollResult::Unmodified;
   }
 
@@ -1204,7 +1064,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   // as threshold later on.
   if (UP.Threshold == 0 && (!UP.Partial || UP.PartialThreshold == 0) &&
       !OptForSize) {
-    LLVM_DEBUG(dbgs().indent(1) << "Not unrolling: all thresholds are zero.\n");
     if (TM & TM_ForcedByUser) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "UnrollThresholdsZero",
@@ -1229,7 +1088,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
     return LoopUnrollResult::Unmodified;
 
   unsigned LoopSize = UCE.getRolledLoopSize();
-  LLVM_DEBUG(dbgs() << "Loop Size = " << LoopSize << "\n");
 
   // When optimizing for size, use LoopSize + 1 as threshold (we use < Threshold
   // later), to (fully) unroll loops, if it does not increase code size.
@@ -1237,8 +1095,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
     UP.Threshold = std::max(UP.Threshold, LoopSize + 1);
 
   if (UCE.NumInlineCandidates != 0) {
-    LLVM_DEBUG(dbgs().indent(1)
-               << "Not unrolling loop with inlinable calls.\n");
     if (TM & TM_ForcedByUser) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE,
@@ -1296,8 +1152,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
       computeUnrollCount(L, TTI, DT, LI, &AC, SE, EphValues, &ORE, TripCount,
                          MaxTripCount, MaxOrZero, TripMultiple, UCE, UP, PP);
   if (!Count) {
-    LLVM_DEBUG(dbgs().indent(1)
-               << "Not unrolling: no viable strategy found.\n");
     if (TM & TM_ForcedByUser) {
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NoUnrollStrategy",
@@ -1312,8 +1166,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
 
   if (PP.PeelCount) {
     assert(Count == 1 && "Cannot perform peel and unroll in the same step");
-    LLVM_DEBUG(dbgs() << "PEELING loop %" << L->getHeader()->getName()
-                      << " with iteration count " << PP.PeelCount << "!\n");
     ORE.emit([&]() {
       return OptimizationRemark(DEBUG_TYPE, "Peeled", L->getStartLoc(),
                                 L->getHeader())
@@ -1336,8 +1188,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   // Do not attempt partial/runtime unrolling in FullLoopUnrolling
   if (OnlyFullUnroll && ((!TripCount && !MaxTripCount) || Count < TripCount ||
                          Count < MaxTripCount)) {
-    LLVM_DEBUG(dbgs().indent(1)
-               << "Not attempting partial/runtime unroll in FullLoopUnroll.\n");
     return LoopUnrollResult::Unmodified;
   }
 
@@ -1371,8 +1221,6 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
       L, ULO, LI, &SE, &DT, &AC, &TTI, &ORE, PreserveLCSSA, &RemainderLoop, AA);
   if (UnrollResult == LoopUnrollResult::Unmodified) {
     if (PInfo.ExplicitUnroll) {
-      LLVM_DEBUG(dbgs().indent(1)
-                 << "Failed to unroll loop as explicitly requested.\n");
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "FailedToUnrollAsRequested",
                                         LoopStartLoc, LoopHeader)
@@ -1429,123 +1277,7 @@ tryToUnrollLoop(Loop *L, DominatorTree &DT, LoopInfo *LI, ScalarEvolution &SE,
   return UnrollResult;
 }
 
-namespace {
 
-class LoopUnroll : public LoopPass {
-public:
-  static char ID; // Pass ID, replacement for typeid
-
-  int OptLevel;
-
-  /// If false, use a cost model to determine whether unrolling of a loop is
-  /// profitable. If true, only loops that explicitly request unrolling via
-  /// metadata are considered. All other loops are skipped.
-  bool OnlyWhenForced;
-
-  /// If false, when SCEV is invalidated, only forget everything in the
-  /// top-most loop (call forgetTopMostLoop), of the loop being processed.
-  /// Otherwise, forgetAllLoops and rebuild when needed next.
-  bool ForgetAllSCEV;
-
-  std::optional<unsigned> ProvidedThreshold;
-  std::optional<bool> ProvidedAllowPartial;
-  std::optional<bool> ProvidedRuntime;
-  std::optional<bool> ProvidedUpperBound;
-  std::optional<bool> ProvidedAllowPeeling;
-  std::optional<bool> ProvidedAllowProfileBasedPeeling;
-  std::optional<unsigned> ProvidedFullUnrollMaxCount;
-
-  LoopUnroll(int OptLevel = 2, bool OnlyWhenForced = false,
-             bool ForgetAllSCEV = false,
-             std::optional<unsigned> Threshold = std::nullopt,
-             std::optional<bool> AllowPartial = std::nullopt,
-             std::optional<bool> Runtime = std::nullopt,
-             std::optional<bool> UpperBound = std::nullopt,
-             std::optional<bool> AllowPeeling = std::nullopt,
-             std::optional<bool> AllowProfileBasedPeeling = std::nullopt,
-             std::optional<unsigned> ProvidedFullUnrollMaxCount = std::nullopt)
-      : LoopPass(ID), OptLevel(OptLevel), OnlyWhenForced(OnlyWhenForced),
-        ForgetAllSCEV(ForgetAllSCEV), ProvidedThreshold(Threshold),
-        ProvidedAllowPartial(AllowPartial), ProvidedRuntime(Runtime),
-        ProvidedUpperBound(UpperBound), ProvidedAllowPeeling(AllowPeeling),
-        ProvidedAllowProfileBasedPeeling(AllowProfileBasedPeeling),
-        ProvidedFullUnrollMaxCount(ProvidedFullUnrollMaxCount) {
-    initializeLoopUnrollPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnLoop(Loop *L, LPPassManager &LPM) override {
-    if (skipLoop(L))
-      return false;
-
-    Function &F = *L->getHeader()->getParent();
-
-    auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    LoopInfo *LI = &getAnalysis<LoopInfoWrapperPass>().getLoopInfo();
-    ScalarEvolution &SE = getAnalysis<ScalarEvolutionWrapperPass>().getSE();
-    const TargetTransformInfo &TTI =
-        getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
-    auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    UniformityInfo *UI =
-        TTI.hasBranchDivergence(&F)
-            ? &getAnalysis<UniformityInfoWrapperPass>().getUniformityInfo()
-            : nullptr;
-    // For the old PM, we can't use OptimizationRemarkEmitter as an analysis
-    // pass.  Function analyses need to be preserved across loop transformations
-    // but ORE cannot be preserved (see comment before the pass definition).
-    OptimizationRemarkEmitter ORE(&F);
-    bool PreserveLCSSA = mustPreserveAnalysisID(LCSSAID);
-
-    LoopUnrollResult Result = tryToUnrollLoop(
-        L, DT, LI, SE, TTI, AC, ORE, nullptr, nullptr, PreserveLCSSA, OptLevel,
-        /*OnlyFullUnroll*/ false, OnlyWhenForced, ForgetAllSCEV,
-        /*PrepareForLTO*/ false, ProvidedThreshold, ProvidedAllowPartial,
-        ProvidedRuntime, ProvidedUpperBound, ProvidedAllowPeeling,
-        ProvidedAllowProfileBasedPeeling, ProvidedFullUnrollMaxCount, UI);
-
-    if (Result == LoopUnrollResult::FullyUnrolled)
-      LPM.markLoopAsDeleted(*L);
-
-    return Result != LoopUnrollResult::Unmodified;
-  }
-
-  /// This transformation requires natural loop information & requires that
-  /// loop preheaders be inserted into the CFG...
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<TargetTransformInfoWrapperPass>();
-    AU.addRequired<UniformityInfoWrapperPass>();
-    // FIXME: Loop passes are required to preserve domtree, and for now we just
-    // recreate dom info if anything gets unrolled.
-    getLoopAnalysisUsage(AU);
-  }
-};
-
-} // end anonymous namespace
-
-char LoopUnroll::ID = 0;
-
-INITIALIZE_PASS_BEGIN(LoopUnroll, "loop-unroll", "Unroll loops", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(LoopPass)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(UniformityInfoWrapperPass)
-INITIALIZE_PASS_END(LoopUnroll, "loop-unroll", "Unroll loops", false, false)
-
-Pass *llvm::createLoopUnrollPass(int OptLevel, bool OnlyWhenForced,
-                                 bool ForgetAllSCEV, int Threshold,
-                                 int AllowPartial, int Runtime, int UpperBound,
-                                 int AllowPeeling) {
-  // TODO: It would make more sense for this function to take the optionals
-  // directly, but that's dangerous since it would silently break out of tree
-  // callers.
-  return new LoopUnroll(
-      OptLevel, OnlyWhenForced, ForgetAllSCEV,
-      Threshold == -1 ? std::nullopt : std::optional<unsigned>(Threshold),
-      AllowPartial == -1 ? std::nullopt : std::optional<bool>(AllowPartial),
-      Runtime == -1 ? std::nullopt : std::optional<bool>(Runtime),
-      UpperBound == -1 ? std::nullopt : std::optional<bool>(UpperBound),
-      AllowPeeling == -1 ? std::nullopt : std::optional<bool>(AllowPeeling));
-}
 
 PreservedAnalyses LoopFullUnrollPass::run(Loop &L, LoopAnalysisManager &AM,
                                           LoopStandardAnalysisResults &AR,
@@ -1718,10 +1450,6 @@ PreservedAnalyses LoopUnrollPass::run(Function &F,
         LocalAllowRuntime = false;
         LocalAllowPartial = false;
         LocalAllowPeeling = false;
-        LLVM_DEBUG(dbgs().indent(1)
-                   << "Disabling runtime/partial unroll and peeling: "
-                      "outermost nest has "
-                   << NestSize << " loops (> " << MaxNestLoops << ").\n");
       }
     }
 

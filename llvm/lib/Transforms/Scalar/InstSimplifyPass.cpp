@@ -8,7 +8,6 @@
 
 #include "llvm/Transforms/Scalar/InstSimplifyPass.h"
 #include "llvm/ADT/SmallPtrSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -20,10 +19,6 @@
 #include "llvm/Transforms/Utils/Local.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "instsimplify"
-
-STATISTIC(NumSimplified, "Number of redundant instructions removed");
 
 static bool runImpl(Function &F, const SimplifyQuery &SQ) {
   SmallPtrSet<const Instruction *, 8> S1, S2, *ToSimplify = &S1, *Next = &S2;
@@ -54,7 +49,6 @@ static bool runImpl(Function &F, const SimplifyQuery &SQ) {
             for (User *U : I.users())
               Next->insert(cast<Instruction>(U));
             I.replaceAllUsesWith(V);
-            ++NumSimplified;
             Changed = true;
             // A call can get simplified, but it may not be trivially dead.
             if (isInstructionTriviallyDead(&I))
@@ -74,51 +68,6 @@ static bool runImpl(Function &F, const SimplifyQuery &SQ) {
   return Changed;
 }
 
-namespace {
-struct InstSimplifyLegacyPass : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  InstSimplifyLegacyPass() : FunctionPass(ID) {
-    initializeInstSimplifyLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesCFG();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-  }
-
-  /// Remove instructions that simplify.
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    const DominatorTree *DT =
-        &getAnalysis<DominatorTreeWrapperPass>().getDomTree();
-    const TargetLibraryInfo *TLI =
-        &getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F);
-    AssumptionCache *AC =
-        &getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    const DataLayout &DL = F.getDataLayout();
-    const SimplifyQuery SQ(DL, TLI, DT, AC);
-    return runImpl(F, SQ);
-  }
-};
-} // namespace
-
-char InstSimplifyLegacyPass::ID = 0;
-INITIALIZE_PASS_BEGIN(InstSimplifyLegacyPass, "instsimplify",
-                      "Remove redundant instructions", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_END(InstSimplifyLegacyPass, "instsimplify",
-                    "Remove redundant instructions", false, false)
-
-// Public interface to the simplify instructions pass.
-FunctionPass *llvm::createInstSimplifyLegacyPass() {
-  return new InstSimplifyLegacyPass();
-}
 
 PreservedAnalyses InstSimplifyPass::run(Function &F,
                                         FunctionAnalysisManager &AM) {

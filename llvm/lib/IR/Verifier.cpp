@@ -98,10 +98,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsARM.h"
-#include "llvm/IR/IntrinsicsBPF.h"
-#include "llvm/IR/IntrinsicsNVPTX.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MemoryModelRelaxationAnnotations.h"
 #include "llvm/IR/Metadata.h"
@@ -6108,13 +6104,9 @@ void Verifier::visitInstruction(Instruction &I) {
                 F->getIntrinsicID() == Intrinsic::experimental_patchpoint ||
                 F->getIntrinsicID() == Intrinsic::fake_use ||
                 F->getIntrinsicID() == Intrinsic::experimental_gc_statepoint ||
-                F->getIntrinsicID() == Intrinsic::wasm_throw ||
-                F->getIntrinsicID() == Intrinsic::wasm_rethrow ||
-                F->getIntrinsicID() == Intrinsic::bpf_unwind_exit ||
                 IsAttachedCallOperand(F, CBI, i),
             "Cannot invoke an intrinsic other than donothing, patchpoint, "
-            "statepoint, coro_resume, coro_destroy, clang.arc.attachedcall, "
-            "wasm.(re)throw or bpf.unwind.exit",
+            "statepoint, coro_resume, coro_destroy or clang.arc.attachedcall",
             &I);
       Check(F->getParent() == &M, "Referencing function in another module!", &I,
             &M, F, F->getParent());
@@ -7349,18 +7341,14 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
   case Intrinsic::preserve_array_access_index:
   case Intrinsic::preserve_struct_access_index:
   case Intrinsic::aarch64_ldaxr:
-  case Intrinsic::aarch64_ldxr:
-  case Intrinsic::arm_ldaex:
-  case Intrinsic::arm_ldrex: {
+  case Intrinsic::aarch64_ldxr: {
     Type *ElemTy = Call.getParamElementType(0);
     Check(ElemTy, "Intrinsic requires elementtype attribute on first argument.",
           &Call);
     break;
   }
   case Intrinsic::aarch64_stlxr:
-  case Intrinsic::aarch64_stxr:
-  case Intrinsic::arm_stlex:
-  case Intrinsic::arm_strex: {
+  case Intrinsic::aarch64_stxr: {
     Type *ElemTy = Call.getAttributes().getParamElementType(1);
     Check(ElemTy,
           "Intrinsic requires elementtype attribute on second argument.",
@@ -7449,28 +7437,6 @@ void Verifier::visitIntrinsicCall(Intrinsic::ID ID, CallBase &Call) {
           "@llvm.structured.alloca calls require elementtype attribute.",
           &Call);
     break;
-  case Intrinsic::nvvm_setmaxnreg_inc_sync_aligned_u32:
-  case Intrinsic::nvvm_setmaxnreg_dec_sync_aligned_u32: {
-    Value *V = Call.getArgOperand(0);
-    unsigned RegCount = cast<ConstantInt>(V)->getZExtValue();
-    Check(RegCount % 8 == 0,
-          "reg_count argument to nvvm.setmaxnreg must be in multiples of 8");
-    break;
-  }
-  case Intrinsic::nvvm_cp_async_bulk_global_to_shared_cta:
-  case Intrinsic::nvvm_cp_async_bulk_global_to_shared_cta_relaxed: {
-    const unsigned ArgSize = Call.arg_size();
-    const unsigned FlagValidPatternIndex = ArgSize - 1;
-    const unsigned IgnoreOOBFlagIndex = 8;
-    bool IgnoreOOB =
-        cast<ConstantInt>(Call.getArgOperand(IgnoreOOBFlagIndex))->isOne();
-    const auto *FlagValidPattern =
-        cast<ConstantInt>(Call.getArgOperand(FlagValidPatternIndex));
-    Check(!IgnoreOOB || FlagValidPattern->isZero(),
-          "flag_valid_pattern must be 0 (disabled) when ignore_oob is enabled",
-          &Call);
-    break;
-  }
   case Intrinsic::experimental_convergence_entry:
   case Intrinsic::experimental_convergence_anchor:
     break;

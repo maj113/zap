@@ -25,7 +25,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumeBundleQueries.h"
 #include "llvm/Analysis/AssumptionCache.h"
@@ -67,9 +66,7 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar/GVNValueTable.h"
@@ -90,24 +87,6 @@ using namespace llvm::VNCoercion;
 using namespace PatternMatch;
 
 #define DEBUG_TYPE "gvn"
-
-STATISTIC(NumGVNInstr, "Number of instructions deleted");
-STATISTIC(NumGVNLoad, "Number of loads deleted");
-STATISTIC(NumGVNPRE, "Number of instructions PRE'd");
-STATISTIC(NumGVNBlocks, "Number of blocks merged");
-STATISTIC(NumGVNSimpl, "Number of instructions simplified");
-STATISTIC(NumGVNEqProp, "Number of equalities propagated");
-STATISTIC(NumPRELoad, "Number of loads PRE'd");
-STATISTIC(NumPRELoopLoad, "Number of loop loads PRE'd");
-STATISTIC(NumPRELoadMoved2CEPred,
-          "Number of loads moved to predecessor of a critical edge in PRE");
-
-STATISTIC(IsValueFullyAvailableInBlockNumSpeculationsMax,
-          "Number of blocks speculated as available in "
-          "IsValueFullyAvailableInBlock(), max");
-STATISTIC(MaxBBSpeculationCutoffReachedTimes,
-          "Number of times we we reached gvn-max-block-speculations cut-off "
-          "preventing further exploration");
 
 struct llvm::GVNValueTable::Expression {
   uint32_t Opcode;
@@ -233,8 +212,6 @@ public:
   }
 };
 
-class GVNLegacyPass;
-
 /// The core GVN pass object.
 ///
 /// FIXME: We should have a good summary of the GVN algorithm implemented by
@@ -266,7 +243,6 @@ public:
 
 private:
   friend class GVNPass;
-  friend class ::GVNLegacyPass;
 
   MemoryDependenceResults *MD = nullptr;
   DominatorTree *DT = nullptr;
@@ -1292,7 +1268,6 @@ static bool isValueFullyAvailableInBlock(
     // If we have exhausted our budget, mark this block as unavailable.
     // Also, if this block has no predecessors, the value isn't live-in here.
     if (OutOfBudget || pred_empty(CurrBB)) {
-      MaxBBSpeculationCutoffReachedTimes += (int)OutOfBudget;
       State = AvailabilityState::Unavailable;
       UnavailableBB = CurrBB;
       break; // Backpropagate unavailability info.
@@ -1305,11 +1280,6 @@ static bool isValueFullyAvailableInBlock(
     // And further recurse into block's predecessors, in depth-first order!
     Worklist.append(pred_begin(CurrBB), pred_end(CurrBB));
   }
-
-#if LLVM_ENABLE_STATS
-  IsValueFullyAvailableInBlockNumSpeculationsMax.updateMax(
-      NumNewNewSpeculativelyAvailableBBs);
-#endif
 
   // If the block isn't marked as fixpoint yet
   // (the Unavailable and Available states are fixpoints).
@@ -1436,11 +1406,6 @@ Value *AvailableValue::MaterializeAdjustedValue(LoadInst *Load,
     Res = getSimpleValue();
     if (Res->getType() != LoadTy) {
       Res = getValueForLoad(Res, Offset, LoadTy, InsertPt, Load->getFunction());
-
-      LLVM_DEBUG(dbgs() << "GVN COERCED NONLOCAL VAL:\nOffset: " << Offset
-                        << "  " << *getSimpleValue() << '\n'
-                        << *Res << '\n'
-                        << "\n\n\n");
     }
   } else if (isCoercedLoadValue()) {
     LoadInst *CoercedLoad = getCoercedLoadValue();
@@ -1466,18 +1431,10 @@ Value *AvailableValue::MaterializeAdjustedValue(LoadInst *Load,
              LLVMContext::MD_dereferenceable_or_null,
              LLVMContext::MD_invariant_load, LLVMContext::MD_invariant_group,
              LLVMContext::MD_alias_scope, LLVMContext::MD_noalias});
-      LLVM_DEBUG(dbgs() << "GVN COERCED NONLOCAL LOAD:\nOffset: " << Offset
-                        << "  " << *getCoercedLoadValue() << '\n'
-                        << *Res << '\n'
-                        << "\n\n\n");
     }
   } else if (isMemIntrinValue()) {
     Res = getMemInstValueForLoad(getMemIntrinValue(), Offset, LoadTy,
                                  InsertPt, DL);
-    LLVM_DEBUG(dbgs() << "GVN COERCED NONLOCAL MEM INTRIN:\nOffset: " << Offset
-                      << "  " << *getMemIntrinValue() << '\n'
-                      << *Res << '\n'
-                      << "\n\n\n");
   } else if (isSelectValue()) {
     // Introduce a new value select for a load from an eligible pointer select.
     SelectInst *Sel = getSelectInstr();
@@ -1712,10 +1669,6 @@ GVNPassImpl::analyzeLoadAvailability(LoadInst *Load, const ReachingMemVal &Dep,
     }
 
     // Nothing known about this clobber, have to be conservative.
-    LLVM_DEBUG(
-        // fast print dep, using operator<< on instruction is too slow.
-        dbgs() << "GVN: load "; Load->printAsOperand(dbgs());
-        dbgs() << " is clobbered by " << *DepInst << '\n';);
     if (ORE->allowExtraAnalysis(DEBUG_TYPE))
       reportMayClobberedLoad(Load, DepInst, DT, ORE);
 
@@ -1774,10 +1727,6 @@ GVNPassImpl::analyzeLoadAvailability(LoadInst *Load, const ReachingMemVal &Dep,
   }
 
   // Unknown def - must be conservative.
-  LLVM_DEBUG(
-      // fast print dep, using operator<< on instruction is too slow.
-      dbgs() << "GVN: load "; Load->printAsOperand(dbgs());
-      dbgs() << " has unknown def " << *DepInst << '\n';);
   return std::nullopt;
 }
 
@@ -1872,8 +1821,6 @@ LoadInst *GVNPassImpl::findLoadToHoistIntoPred(BasicBlock *Pred,
 
   unsigned int NumInsts = Opts->gvn_max_num_insns;
   for (Instruction &Inst : *SuccBB) {
-    if (isa<PseudoProbeInst>(Inst))
-      continue;
     if (--NumInsts == 0)
       return nullptr;
 
@@ -1959,14 +1906,12 @@ void GVNPassImpl::eliminatePartiallyRedundantLoad(
         AvailableValueInBlock::get(UnavailableBlock, NewLoad));
     if (MD)
       MD->invalidateCachedPointerInfo(LoadPtr);
-    LLVM_DEBUG(dbgs() << "GVN INSERTED " << *NewLoad << '\n');
 
     // For PredBB in CriticalEdgePredAndLoad we need to replace the uses of old
     // load instruction with the new created load instruction.
     if (CriticalEdgePredAndLoad) {
       auto It = CriticalEdgePredAndLoad->find(UnavailableBlock);
       if (It != CriticalEdgePredAndLoad->end()) {
-        ++NumPRELoadMoved2CEPred;
         ICF->insertInstructionTo(NewLoad, UnavailableBlock);
         LoadInst *OldLoad = It->second;
         combineMetadataForCSE(NewLoad, OldLoad, /*DoesKMove=*/true);
@@ -2075,9 +2020,6 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
     // If any predecessor block is an EH pad that does not allow non-PHI
     // instructions before the terminator, we can't PRE the load.
     if (Pred->getTerminator()->isEHPad()) {
-      LLVM_DEBUG(
-          dbgs() << "COULD NOT PRE LOAD BECAUSE OF AN EH PAD PREDECESSOR '"
-                 << Pred->getName() << "': " << *Load << '\n');
       return false;
     }
 
@@ -2087,26 +2029,16 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
 
     if (Pred->getTerminator()->getNumSuccessors() != 1) {
       if (isa<IndirectBrInst>(Pred->getTerminator())) {
-        LLVM_DEBUG(
-            dbgs() << "COULD NOT PRE LOAD BECAUSE OF INDBR CRITICAL EDGE '"
-                   << Pred->getName() << "': " << *Load << '\n');
         return false;
       }
 
       if (LoadBB->isEHPad()) {
-        LLVM_DEBUG(
-            dbgs() << "COULD NOT PRE LOAD BECAUSE OF AN EH PAD CRITICAL EDGE '"
-                   << Pred->getName() << "': " << *Load << '\n');
         return false;
       }
 
       // Do not split backedge as it will break the canonical loop form.
       if (!isLoadPRESplitBackedgeEnabled())
         if (DT->dominates(LoadBB, Pred)) {
-          LLVM_DEBUG(
-              dbgs()
-              << "COULD NOT PRE LOAD BECAUSE OF A BACKEDGE CRITICAL EDGE '"
-              << Pred->getName() << "': " << *Load << '\n');
           return false;
         }
 
@@ -2157,8 +2089,6 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
     BasicBlock *NewPred = splitCriticalEdges(OrigPred, LoadBB);
     assert(!PredLoads.count(OrigPred) && "Split edges shouldn't be in map!");
     PredLoads[NewPred] = nullptr;
-    LLVM_DEBUG(dbgs() << "Split critical edge " << OrigPred->getName() << "->"
-                      << LoadBB->getName() << '\n');
   }
 
   for (auto &CEP : CriticalEdgePredAndLoad)
@@ -2200,8 +2130,6 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
     // If we couldn't find or insert a computation of this phi translated value,
     // we fail PRE.
     if (!LoadPtr) {
-      LLVM_DEBUG(dbgs() << "COULDN'T INSERT PHI TRANSLATED VALUE OF: "
-                        << *Load->getPointerOperand() << "\n");
       CanDoPRE = false;
       break;
     }
@@ -2226,10 +2154,6 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
   // Okay, we can eliminate this load by inserting a reload in the predecessor
   // and using PHI construction to get the value in the other predecessors, do
   // it.
-  LLVM_DEBUG(dbgs() << "GVN REMOVING PRE LOAD: " << *Load << '\n');
-  LLVM_DEBUG(if (!NewInsts.empty()) dbgs() << "INSERTED " << NewInsts.size()
-                                           << " INSTS: " << *NewInsts.back()
-                                           << '\n');
 
   // Assign value numbers to the new instructions.
   for (Instruction *I : NewInsts) {
@@ -2247,7 +2171,6 @@ bool GVNPassImpl::performLoadPRE(LoadInst *Load,
 
   eliminatePartiallyRedundantLoad(Load, ValuesPerBlock, PredLoads,
                                   &CriticalEdgePredAndLoad);
-  ++NumPRELoad;
   return true;
 }
 
@@ -2327,10 +2250,8 @@ bool GVNPassImpl::performLoopLoadPRE(LoadInst *Load,
   AvailableLoads[LoopBlock] = LoadPtr;
   AvailableLoads[Preheader] = LoadPtr;
 
-  LLVM_DEBUG(dbgs() << "GVN REMOVING PRE LOOP LOAD: " << *Load << '\n');
   eliminatePartiallyRedundantLoad(Load, ValuesPerBlock, AvailableLoads,
                                   /*CriticalEdgePredAndLoad*/ nullptr);
-  ++NumPRELoopLoad;
   return true;
 }
 
@@ -2396,8 +2317,6 @@ bool GVNPassImpl::processNonLocalLoad(LoadInst *Load,
   // If we had a phi translation failure, we'll have a single entry which is a
   // clobber in the current block.  Reject this early.
   if (Deps.size() == 1 && Deps[0].Kind == DepKind::Other) {
-    LLVM_DEBUG(dbgs() << "GVN: non-local load "; Load->printAsOperand(dbgs());
-               dbgs() << " has unknown dependencies\n";);
     return false;
   }
 
@@ -2432,8 +2351,6 @@ bool GVNPassImpl::processNonLocalLoad(LoadInst *Load,
   // load, then it is fully redundant and we can use PHI insertion to compute
   // its value.  Insert PHIs and remove the fully redundant value now.
   if (UnavailableBlocks.empty()) {
-    LLVM_DEBUG(dbgs() << "GVN REMOVING NONLOCAL LOAD: " << *Load << '\n');
-
     // Perform PHI construction.
     Value *V = constructSSAForLoadSet(Load, ValuesPerBlock, getDominatorTree());
     // constructSSAForLoadSet is responsible for combining metadata.
@@ -2450,7 +2367,6 @@ bool GVNPassImpl::processNonLocalLoad(LoadInst *Load,
         I->setDebugLoc(Load->getDebugLoc());
     if (MD && V->getType()->isPtrOrPtrVectorTy())
       MD->invalidateCachedPointerInfo(V);
-    ++NumGVNLoad;
     reportLoadElim(Load, V, ORE);
     salvageAndRemoveInstruction(Load);
     return true;
@@ -3134,10 +3050,6 @@ bool GVNPassImpl::processLoad(LoadInst *L) {
 
   if (MemVal.Kind == DepKind::Other) {
     // This might be a NonFuncLocal or an Unknown.
-    LLVM_DEBUG(
-        // fast print dep, using operator<< on instruction is too slow.
-        dbgs() << "GVN: load "; L->printAsOperand(dbgs());
-        dbgs() << " has unknown dependence\n";);
     return false;
   }
 
@@ -3152,7 +3064,6 @@ bool GVNPassImpl::processLoad(LoadInst *L) {
   L->replaceAllUsesWith(AvailableValue);
   if (MSSAU)
     MSSAU->removeMemoryAccess(L);
-  ++NumGVNLoad;
   reportLoadElim(L, AvailableValue, ORE);
   salvageAndRemoveInstruction(L);
   // Tell MDA to reexamine the reused pointer since we might have more
@@ -3211,7 +3122,6 @@ bool GVNPassImpl::processMaskedLoad(IntrinsicInst *I) {
   ICF->removeUsersOf(I);
   I->replaceAllUsesWith(OpToForward);
   salvageAndRemoveInstruction(I);
-  ++NumGVNLoad;
   return true;
 }
 
@@ -3521,7 +3431,6 @@ bool GVNPassImpl::propagateEquality(
 
       if (NumReplacements > 0) {
         Changed = true;
-        NumGVNEqProp += NumReplacements;
         // Cached information for anything that uses LHS will be invalid.
         if (MD)
           MD->invalidateCachedPointerInfo(LHS);
@@ -3602,7 +3511,6 @@ bool GVNPassImpl::propagateEquality(
               NumReplacements = replaceDominatedUsesWith(
                   NotCmp, NotVal, *DT, std::get<Instruction *>(Root));
             Changed |= NumReplacements > 0;
-            NumGVNEqProp += NumReplacements;
             // Cached information for anything that uses NotCmp will be invalid.
             if (MD)
               MD->invalidateCachedPointerInfo(NotCmp);
@@ -3693,7 +3601,6 @@ bool GVNPassImpl::processInstruction(Instruction *I) {
     if (Changed) {
       if (MD && V->getType()->isPtrOrPtrVectorTy())
         MD->invalidateCachedPointerInfo(V);
-      ++NumGVNSimpl;
       return true;
     }
   }
@@ -3865,8 +3772,6 @@ bool GVNPassImpl::run(Function &F, AssumptionCache &RunAC, DominatorTree &RunDT,
   // optimization opportunities.
   for (BasicBlock &BB : make_early_inc_range(F)) {
     bool RemovedBlock = MergeBlockIntoPredecessor(&BB, &DTU, &LI, MSSAU, MD);
-    if (RemovedBlock)
-      ++NumGVNBlocks;
 
     Changed |= RemovedBlock;
   }
@@ -3877,7 +3782,6 @@ bool GVNPassImpl::run(Function &F, AssumptionCache &RunAC, DominatorTree &RunDT,
 
   unsigned Iteration = 0;
   while (ShouldContinue) {
-    LLVM_DEBUG(dbgs() << "GVN iteration: " << Iteration << "\n");
     (void) Iteration;
     ShouldContinue = iterateOnFunction(F);
     Changed |= ShouldContinue;
@@ -4108,8 +4012,6 @@ bool GVNPassImpl::performScalarPRE(Instruction *CurInst) {
   // not have needed insertions.
   assert(PREInstr != nullptr || NumWithout == 0);
 
-  ++NumGVNPRE;
-
   // Create a PHI to make the value available in this block.
   PHINode *Phi = PHINode::Create(CurInst->getType(), PredMap.size(),
                                  CurInst->getName() + ".pre-phi");
@@ -4135,7 +4037,6 @@ bool GVNPassImpl::performScalarPRE(Instruction *CurInst) {
     MD->invalidateCachedPointerInfo(Phi);
   LeaderTable.erase(ValNo, CurInst, CurrentBlock);
 
-  LLVM_DEBUG(dbgs() << "GVN PRE removed: " << *CurInst << '\n');
   removeInstruction(CurInst);
 
   return true;
@@ -4243,7 +4144,6 @@ void GVNPassImpl::removeInstruction(Instruction *I) {
 #endif
   ICF->removeInstruction(I);
   I->eraseFromParent();
-  ++NumGVNInstr;
 }
 
 /// Verify that the specified instruction does not occur in our
@@ -4378,68 +4278,5 @@ void GVNPassImpl::assignValNumForDeadCode() {
   }
 }
 
-class GVNLegacyPass : public FunctionPass {
-public:
-  static char ID; // Pass identification, replacement for typeid.
 
-  // Always uses MemDep, ignoring -enable-gvn-memdep and -enable-gvn-memoryssa.
-  explicit GVNLegacyPass(bool ScalarPRE = true)
-      : FunctionPass(ID),
-        Impl(GVNOptions().setMemDep(true).setMemorySSA(false).setScalarPRE(
-            ScalarPRE)) {
-    initializeGVNLegacyPassPass(*PassRegistry::getPassRegistry());
-  }
 
-  bool runOnFunction(Function &F) override {
-    if (skipFunction(F))
-      return false;
-
-    Impl.Opts = &getScalarOptions(F);
-    auto *MSSAWP = getAnalysisIfAvailable<MemorySSAWrapperPass>();
-    return Impl.run(
-        F, getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F),
-        getAnalysis<DominatorTreeWrapperPass>().getDomTree(),
-        getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(F),
-        getAnalysis<AAResultsWrapperPass>().getAAResults(),
-        &getAnalysis<MemoryDependenceWrapperPass>().getMemDep(),
-        getAnalysis<LoopInfoWrapperPass>().getLoopInfo(),
-        &getAnalysis<OptimizationRemarkEmitterWrapperPass>().getORE(),
-        MSSAWP ? &MSSAWP->getMSSA() : nullptr);
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addRequired<AssumptionCacheTracker>();
-    AU.addRequired<DominatorTreeWrapperPass>();
-    AU.addRequired<TargetLibraryInfoWrapperPass>();
-    AU.addRequired<LoopInfoWrapperPass>();
-    AU.addRequired<MemoryDependenceWrapperPass>();
-    AU.addRequired<AAResultsWrapperPass>();
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<GlobalsAAWrapperPass>();
-    AU.addPreserved<TargetLibraryInfoWrapperPass>();
-    AU.addPreserved<LoopInfoWrapperPass>();
-    AU.addRequired<OptimizationRemarkEmitterWrapperPass>();
-    AU.addPreserved<MemorySSAWrapperPass>();
-  }
-
-private:
-  GVNPassImpl Impl;
-};
-
-char GVNLegacyPass::ID = 0;
-
-INITIALIZE_PASS_BEGIN(GVNLegacyPass, "gvn", "Global Value Numbering", false, false)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(MemoryDependenceWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(GlobalsAAWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(OptimizationRemarkEmitterWrapperPass)
-INITIALIZE_PASS_END(GVNLegacyPass, "gvn", "Global Value Numbering", false, false)
-
-// The public interface to this file...
-FunctionPass *llvm::createGVNPass() { return new GVNLegacyPass(); }
-FunctionPass *llvm::createGVNPass(bool ScalarPRE) {
-  return new GVNLegacyPass(ScalarPRE);
-}

@@ -92,7 +92,6 @@ public:
   LLVM_ABI ~CallGraph();
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void dump() const;
 
   using iterator = FunctionMapTy::iterator;
   using const_iterator = FunctionMapTy::const_iterator;
@@ -209,8 +208,6 @@ public:
     return CalledFunctions[i].second;
   }
 
-  /// Print out this call graph node.
-  LLVM_ABI void dump() const;
   LLVM_ABI void print(raw_ostream &OS) const;
 
   //===---------------------------------------------------------------------
@@ -280,28 +277,6 @@ public:
   ///
   /// The real work here is done in the \c CallGraph constructor.
   CallGraph run(Module &M, ModuleAnalysisManager &) { return CallGraph(M); }
-};
-
-/// Printer pass for the \c CallGraphAnalysis results.
-class CallGraphPrinterPass
-    : public RequiredPassInfoMixin<CallGraphPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit CallGraphPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
-};
-
-/// Printer pass for the summarized \c CallGraphAnalysis results.
-class CallGraphSCCsPrinterPass
-    : public RequiredPassInfoMixin<CallGraphSCCsPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit CallGraphSCCsPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Module &M, ModuleAnalysisManager &AM);
 };
 
 /// The \c ModulePass which wraps up a \c CallGraph and the logic to
@@ -384,7 +359,6 @@ public:
   void releaseMemory() override;
 
   void print(raw_ostream &o, const Module *) const override;
-  void dump() const;
 };
 
 //===----------------------------------------------------------------------===//

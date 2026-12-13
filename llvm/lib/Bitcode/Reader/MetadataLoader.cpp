@@ -18,7 +18,6 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/BinaryFormat/Dwarf.h"
@@ -59,12 +58,6 @@
 #include <vector>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "bitcode-reader"
-
-STATISTIC(NumMDStringLoaded, "Number of MDStrings loaded");
-STATISTIC(NumMDNodeTemporary, "Number of MDNode::Temporary created");
-STATISTIC(NumMDRecordLoaded, "Number of Metadata records loaded");
 
 namespace {
 
@@ -206,7 +199,6 @@ Metadata *BitcodeReaderMetadataList::getMetadataFwdRef(unsigned Idx) {
   ForwardReference.insert(Idx);
 
   // Create and return a placeholder, which will later be RAUW'd.
-  ++NumMDNodeTemporary;
   Metadata *MD = MDNode::getTemporary(Context, {}).release();
   MetadataPtrs[Idx].reset(MD);
   return MD;
@@ -808,8 +800,6 @@ class MetadataLoader::MetadataLoaderImpl {
     resolveForwardRefsAndPlaceholders(Placeholders);
     upgradeDebugInfo(DIUpgradeMode);
     DISubprogram::cleanupRetainedNodes(NewDistinctSPs);
-    LLVM_DEBUG(llvm::dbgs() << "Resolved loaded metadata. Cleaned up "
-                            << NewDistinctSPs.size() << " subprogram(s).\n");
     NewDistinctSPs.clear();
   }
 
@@ -839,7 +829,6 @@ public:
     if (ID < (MDStringRef.size() + GlobalMetadataBitPosIndex.size())) {
       PlaceholderQueue Placeholders;
       lazyLoadOneMetadata(ID, Placeholders);
-      LLVM_DEBUG(llvm::dbgs() << "\nLazy metadata loading: ");
       resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
       return MetadataList.lookup(ID);
     }
@@ -912,7 +901,6 @@ MetadataLoader::MetadataLoaderImpl::lazyLoadModuleMetadataBlock() {
     }
     case BitstreamEntry::Record: {
       // The interesting case.
-      ++NumMDRecordLoaded;
       uint64_t CurrentPos = IndexCursor.GetCurrentBitNo();
       unsigned Code;
       if (Error E = IndexCursor.skipRecord(Entry.ID).moveInto(Code))
@@ -1215,7 +1203,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
 
       // Reading the named metadata created forward references and/or
       // placeholders, that we flush here.
-      LLVM_DEBUG(llvm::dbgs() << "\nNamed metadata loading: ");
       resolveLoadedMetadata(Placeholders, DIUpgradeMode);
       // Return at the beginning of the block, since it is easy to skip it
       // entirely from there.
@@ -1246,7 +1233,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      LLVM_DEBUG(llvm::dbgs() << "\nEager metadata loading: ");
       resolveLoadedMetadata(Placeholders, DIUpgradeMode);
       return Error::success();
     case BitstreamEntry::Record:
@@ -1257,7 +1243,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
     // Read a record.
     Record.clear();
     StringRef Blob;
-    ++NumMDRecordLoaded;
     if (Expected<unsigned> MaybeCode =
             Stream.readRecord(Entry.ID, Record, &Blob)) {
       if (Error Err = parseOneMetadata(Record, MaybeCode.get(), Placeholders,
@@ -1269,7 +1254,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
 }
 
 MDString *MetadataLoader::MetadataLoaderImpl::lazyLoadOneMDString(unsigned ID) {
-  ++NumMDStringLoaded;
   if (Metadata *MD = MetadataList.lookup(ID))
     return cast<MDString>(MD);
   auto MDS = MDString::get(Context, MDStringRef[ID]);
@@ -1300,7 +1284,6 @@ void MetadataLoader::MetadataLoaderImpl::lazyLoadOneMetadata(
     // FIXME this drops the error on the floor.
     report_fatal_error("lazyLoadOneMetadata failed advanceSkippingSubblocks: " +
                        Twine(toString(std::move(E))));
-  ++NumMDRecordLoaded;
   if (Expected<unsigned> MaybeCode =
           IndexCursor.readRecord(Entry.ID, Record, &Blob)) {
     if (Error Err =
@@ -1432,7 +1415,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     if (Error E = Stream.ReadCode().moveInto(Code))
       return E;
 
-    ++NumMDRecordLoaded;
     if (Expected<unsigned> MaybeNextBitCode = Stream.readRecord(Code, Record)) {
       if (MaybeNextBitCode.get() != bitc::METADATA_NAMED_NODE)
         return error("METADATA_NAME not followed by METADATA_NAMED_NODE");
@@ -2573,7 +2555,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
 
     // Test for upgrading !llvm.loop.
     HasSeenOldLoopTags |= mayBeOldLoopAttachmentTag(String);
-    ++NumMDStringLoaded;
     Metadata *MD = MDString::get(Context, String);
     MetadataList.assignValue(MD, NextMetadataNo);
     NextMetadataNo++;
@@ -2584,7 +2565,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       // Modern bitcode encodes MDStrings via this bulk record, so mirror the
       // METADATA_STRING check above to arm the loop-attachment upgrader.
       HasSeenOldLoopTags |= mayBeOldLoopAttachmentTag(Str);
-      ++NumMDStringLoaded;
       MetadataList.assignValue(MDString::get(Context, Str), NextMetadataNo);
       NextMetadataNo++;
     };
@@ -2705,7 +2685,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      LLVM_DEBUG(llvm::dbgs() << "\nAttachment metadata loading: ");
       resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
       return Error::success();
     case BitstreamEntry::Record:
@@ -2715,7 +2694,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
 
     // Read a metadata attachment record.
     Record.clear();
-    ++NumMDRecordLoaded;
     Expected<unsigned> MaybeRecord = Stream.readRecord(Entry.ID, Record);
     if (!MaybeRecord)
       return MaybeRecord.takeError();
@@ -2749,7 +2727,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
           // Load the attachment if it is in the lazy-loadable range and hasn't
           // been loaded yet.
           lazyLoadOneMetadata(Idx, Placeholders);
-          LLVM_DEBUG(llvm::dbgs() << "\nLazy attachment metadata loading: ");
           resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
         }
 
@@ -2826,7 +2803,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataKinds() {
 
     // Read a record.
     Record.clear();
-    ++NumMDRecordLoaded;
     Expected<unsigned> MaybeCode = Stream.readRecord(Entry.ID, Record);
     if (!MaybeCode)
       return MaybeCode.takeError();

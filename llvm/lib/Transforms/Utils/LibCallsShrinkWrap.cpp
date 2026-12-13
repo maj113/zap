@@ -27,7 +27,6 @@
 
 #include "llvm/Transforms/Utils/LibCallsShrinkWrap.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -44,11 +43,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "libcalls-shrinkwrap"
-
-STATISTIC(NumWrappedOneCond, "Number of One-Condition Wrappers Inserted");
-STATISTIC(NumWrappedTwoCond, "Number of Two-Condition Wrappers Inserted");
-
 namespace {
 class LibCallsShrinkWrap : public InstVisitor<LibCallsShrinkWrap> {
 public:
@@ -58,11 +52,8 @@ public:
   bool perform() {
     bool Changed = false;
     for (auto &CI : WorkList) {
-      LLVM_DEBUG(dbgs() << "CDCE calls: " << CI->getCalledFunction()->getName()
-                        << "\n");
       if (perform(CI)) {
         Changed = true;
-        LLVM_DEBUG(dbgs() << "Transformed\n");
       }
     }
     return Changed;
@@ -139,7 +130,6 @@ bool LibCallsShrinkWrap::performCallDomainErrorOnly(CallInst *CI,
   case LibFunc_asinf: // Same as asin
   case LibFunc_asinl: // Same as asin
   {
-    ++NumWrappedTwoCond;
     Cond = createOrCond(CI, CmpInst::FCMP_OLT, -1.0f, CmpInst::FCMP_OGT, 1.0f);
     break;
   }
@@ -150,7 +140,6 @@ bool LibCallsShrinkWrap::performCallDomainErrorOnly(CallInst *CI,
   case LibFunc_sinf: // Same as sin
   case LibFunc_sinl: // Same as sin
   {
-    ++NumWrappedTwoCond;
     Cond = createOrCond(CI, CmpInst::FCMP_OEQ, INFINITY, CmpInst::FCMP_OEQ,
                         -INFINITY);
     break;
@@ -159,7 +148,6 @@ bool LibCallsShrinkWrap::performCallDomainErrorOnly(CallInst *CI,
   case LibFunc_acoshf: // Same as acosh
   case LibFunc_acoshl: // Same as acosh
   {
-    ++NumWrappedOneCond;
     Cond = createCond(CI, CmpInst::FCMP_OLT, 1.0f);
     break;
   }
@@ -167,7 +155,6 @@ bool LibCallsShrinkWrap::performCallDomainErrorOnly(CallInst *CI,
   case LibFunc_sqrtf: // Same as sqrt
   case LibFunc_sqrtl: // Same as sqrt
   {
-    ++NumWrappedOneCond;
     Cond = createCond(CI, CmpInst::FCMP_OLT, 0.0f);
     break;
   }
@@ -228,7 +215,6 @@ bool LibCallsShrinkWrap::performCallErrors(CallInst *CI,
   case LibFunc_atanhf: // Same as atanh
   case LibFunc_atanhl: // Same as atanh
   {
-    ++NumWrappedTwoCond;
     Cond = createOrCond(CI, CmpInst::FCMP_OLE, -1.0f, CmpInst::FCMP_OGE, 1.0f);
     break;
   }
@@ -247,7 +233,6 @@ bool LibCallsShrinkWrap::performCallErrors(CallInst *CI,
   case LibFunc_logbf:  // Same as log
   case LibFunc_logbl:  // Same as log
   {
-    ++NumWrappedOneCond;
     Cond = createCond(CI, CmpInst::FCMP_OLE, 0.0f);
     break;
   }
@@ -257,7 +242,6 @@ bool LibCallsShrinkWrap::performCallErrors(CallInst *CI,
   case LibFunc_log1pf: // Same as log1p
   case LibFunc_log1pl: // Same as log1p
   {
-    ++NumWrappedOneCond;
     Cond = createCond(CI, CmpInst::FCMP_OLE, -1.0f);
     break;
   }
@@ -328,7 +312,6 @@ Value *LibCallsShrinkWrap::generateOneRangeCond(CallInst *CI,
     llvm_unreachable("Unhandled library call!");
   }
 
-  ++NumWrappedOneCond;
   return createCond(CI, CmpInst::FCMP_OGT, UpperBound);
 }
 
@@ -392,7 +375,6 @@ Value *LibCallsShrinkWrap::generateTwoRangeCond(CallInst *CI,
     llvm_unreachable("Unhandled library call!");
   }
 
-  ++NumWrappedTwoCond;
   return createOrCond(CI, CmpInst::FCMP_OGT, UpperBound, CmpInst::FCMP_OLT,
                       LowerBound);
 }
@@ -416,7 +398,6 @@ Value *LibCallsShrinkWrap::generateCondForPow(CallInst *CI,
                                               const LibFunc &Func) {
   // FIXME: LibFunc_powf and powl TBD.
   if (Func != LibFunc_pow) {
-    LLVM_DEBUG(dbgs() << "Not handled powf() and powl()\n");
     return nullptr;
   }
 
@@ -427,18 +408,15 @@ Value *LibCallsShrinkWrap::generateCondForPow(CallInst *CI,
   if (ConstantFP *CF = dyn_cast<ConstantFP>(Base)) {
     double D = CF->getValueAPF().convertToDouble();
     if (D < 1.0f || D > APInt::getMaxValue(8).getZExtValue()) {
-      LLVM_DEBUG(dbgs() << "Not handled pow(): constant base out of range\n");
       return nullptr;
     }
 
-    ++NumWrappedOneCond;
     return createCond(CI, Exp, CmpInst::FCMP_OGT, 127.0f);
   }
 
   // If the Base value coming from an integer type.
   Instruction *I = dyn_cast<Instruction>(Base);
   if (!I) {
-    LLVM_DEBUG(dbgs() << "Not handled pow(): FP type base\n");
     return nullptr;
   }
   unsigned Opcode = I->getOpcode();
@@ -452,15 +430,12 @@ Value *LibCallsShrinkWrap::generateCondForPow(CallInst *CI,
     else if (BW == 32)
       UpperV = 32.0f;
     else {
-      LLVM_DEBUG(dbgs() << "Not handled pow(): type too wide\n");
       return nullptr;
     }
 
-    ++NumWrappedTwoCond;
     return createOrCond(CI, Base, CmpInst::FCMP_OLE, 0.0f, Exp,
                         CmpInst::FCMP_OGT, UpperV);
   }
-  LLVM_DEBUG(dbgs() << "Not handled pow(): base not from integer convert\n");
   return nullptr;
 }
 
@@ -479,9 +454,6 @@ void LibCallsShrinkWrap::shrinkWrapCI(CallInst *CI, Value *Cond) {
   SuccBB->setName("cdce.end");
   CI->removeFromParent();
   CI->insertInto(CallBB, CallBB->getFirstInsertionPt());
-  LLVM_DEBUG(dbgs() << "== Basic Block After ==");
-  LLVM_DEBUG(dbgs() << *CallBB->getSinglePredecessor() << *CallBB
-                    << *CallBB->getSingleSuccessor() << "\n");
 }
 
 // Perform the transformation to a single candidate.

@@ -36,7 +36,6 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/FormatVariadic.h"
 #include <algorithm>
 #include <cstdint>
@@ -50,16 +49,10 @@ using namespace misexpect;
 
 // Command line option to enable/disable the warning when profile data suggests
 // a mismatch with the use of the llvm.expect intrinsic
-static cl::opt<bool> PGOWarnMisExpect(
-    "pgo-warn-misexpect", cl::init(false), cl::Hidden,
-    cl::desc("Use this option to turn on/off "
-             "warnings about incorrect usage of llvm.expect intrinsics."));
+static constexpr bool PGOWarnMisExpect = false;
 
 // Command line option for setting the diagnostic tolerance threshold
-static cl::opt<uint32_t> MisExpectTolerance(
-    "misexpect-tolerance", cl::init(0),
-    cl::desc("Prevents emitting diagnostics when profile counts are "
-             "within N% of the threshold.."));
+static constexpr uint32_t MisExpectTolerance = 0;
 
 static bool isMisExpectDiagEnabled(const LLVMContext &Ctx) {
   return PGOWarnMisExpect || Ctx.getMisExpectWarningRequested();

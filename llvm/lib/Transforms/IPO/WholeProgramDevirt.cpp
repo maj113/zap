@@ -41,7 +41,6 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
@@ -68,10 +67,7 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/Error.h"
-#include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/TimeProfiler.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/IPO.h"
@@ -91,38 +87,17 @@ using namespace wholeprogramdevirt;
 
 #define DEBUG_TYPE "wholeprogramdevirt"
 
-STATISTIC(NumDevirtTargets, "Number of whole program devirtualization targets");
-STATISTIC(NumSingleImpl, "Number of single implementation devirtualizations");
-STATISTIC(NumBranchFunnel, "Number of branch funnels");
-STATISTIC(NumUniformRetVal, "Number of uniform return value optimizations");
-STATISTIC(NumUniqueRetVal, "Number of unique return value optimizations");
-STATISTIC(NumVirtConstProp1Bit,
-          "Number of 1 bit virtual constant propagations");
-STATISTIC(NumVirtConstProp, "Number of virtual constant propagations");
-DEBUG_COUNTER(CallsToDevirt, "calls-to-devirt",
-              "Controls how many calls should be devirtualized.");
-
 namespace llvm {
 
 /// Provide a way to force enable whole program visibility in tests.
 /// This is needed to support legacy tests that don't contain
 /// !vcall_visibility metadata (the mere presense of type tests
 /// previously implied hidden visibility).
-static cl::opt<bool>
-    WholeProgramVisibility("whole-program-visibility", cl::Hidden,
-                           cl::desc("Enable whole program visibility"));
+static constexpr bool WholeProgramVisibility = false;
 
 /// Provide a way to force disable whole program for debugging or workarounds,
 /// when enabled via the linker.
-static cl::opt<bool> DisableWholeProgramVisibility(
-    "disable-whole-program-visibility", cl::Hidden,
-    cl::desc("Disable whole program visibility (overrides enabling options)"));
-
-/// Provide way to prevent certain function from being devirtualized
-static cl::list<std::string>
-    SkipFunctionNames("wholeprogramdevirt-skip",
-                      cl::desc("Prevent function(s) from being devirtualized"),
-                      cl::Hidden, cl::CommaSeparated);
+static constexpr bool DisableWholeProgramVisibility = false;
 
 } // end namespace llvm
 
@@ -143,27 +118,7 @@ static cl::list<std::string>
 ///
 /// TODO: Make a pure virtual class's deleting destructor precisely identifiable
 /// in Clang's codegen for more devirtualization in LLVM.
-static cl::opt<bool> WholeProgramDevirtKeepUnreachableFunction(
-    "wholeprogramdevirt-keep-unreachable-function",
-    cl::desc("Regard unreachable functions as possible devirtualize targets."),
-    cl::Hidden, cl::init(true));
-
-namespace {
-struct PatternList {
-  std::vector<GlobPattern> Patterns;
-  template <class T> void init(const T &StringList) {
-    for (const auto &S : StringList)
-      if (Expected<GlobPattern> Pat = GlobPattern::create(S))
-        Patterns.push_back(std::move(*Pat));
-  }
-  bool match(StringRef S) {
-    for (const GlobPattern &P : Patterns)
-      if (P.match(S))
-        return true;
-    return false;
-  }
-};
-} // namespace
+static constexpr bool WholeProgramDevirtKeepUnreachableFunction = true;
 
 // Find the minimum offset that we may store a value of size Size bits at. If
 // IsAfter is set, look for an offset before the object, otherwise look for an
@@ -435,7 +390,6 @@ struct DevirtModule {
   // eliminate the type check by RAUWing the associated llvm.type.test call with
   // true.
   std::map<CallInst *, unsigned> NumUnsafeUsesForTypeTest;
-  PatternList FunctionsToSkip;
 
   DevirtModule(Module &M, ModuleAnalysisManager &MAM)
       : Opts(getIPOOptions(M)), M(M), MAM(MAM),
@@ -447,9 +401,7 @@ struct DevirtModule {
         RemarksEnabled(areRemarksEnabled()),
         OREGetter([&](Function &F) -> OptimizationRemarkEmitter & {
           return FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-        }) {
-    FunctionsToSkip.init(SkipFunctionNames);
-  }
+        }) {}
 
   bool areRemarksEnabled();
 
@@ -691,9 +643,6 @@ bool DevirtModule::tryFindVirtualCallTargets(
     if (!Fn)
       return false;
 
-    if (FunctionsToSkip.match(Fn->getName()))
-      return false;
-
     // We can disregard __cxa_pure_virtual as a possible call target, as
     // calls to pure virtuals are UB.
     if (Fn->getName() == "__cxa_pure_virtual")
@@ -720,23 +669,16 @@ bool DevirtModule::tryFindVirtualCallTargets(
 
 void DevirtModule::applySingleImplDevirt(VTableSlotInfo &SlotInfo,
                                          Constant *TheFn) {
-  // Don't devirtualize function if we're told to skip it
-  // in -wholeprogramdevirt-skip.
-  if (FunctionsToSkip.match(TheFn->stripPointerCasts()->getName()))
-    return;
   auto Apply = [&](CallSiteInfo &CSInfo) {
     for (auto &&VCallSite : CSInfo.CallSites) {
       if (!OptimizedCalls.insert(&VCallSite.CB).second)
         continue;
 
       // Stop when the number of devirted calls reaches the cutoff.
-      if (!DebugCounter::shouldExecute(CallsToDevirt))
-        continue;
 
       if (RemarksEnabled)
         VCallSite.emitRemark("single-impl",
                              TheFn->stripPointerCasts()->getName(), OREGetter);
-      NumSingleImpl++;
       auto &CB = VCallSite.CB;
       assert(!CB.getCalledFunction() && "devirtualizing direct call?");
       IRBuilder<> Builder(&CB);
@@ -820,7 +762,7 @@ void DevirtModule::trySingleImplDevirt(
       return;
 
   // If so, update each call site to call that implementation directly.
-  if (RemarksEnabled || AreStatisticsEnabled())
+  if (RemarksEnabled)
     TargetsForSlot[0].WasDevirt = true;
 
   applySingleImplDevirt(SlotInfo, TheFn);
@@ -927,7 +869,6 @@ void DevirtModule::applyICallBranchFunnel(VTableSlotInfo &SlotInfo,
           !FSAttr.getValueAsString().contains("+retpoline"))
         continue;
 
-      NumBranchFunnel++;
       if (RemarksEnabled)
         VCallSite.emitRemark("branch-funnel", JT.getName(), OREGetter);
 
@@ -1049,7 +990,6 @@ void DevirtModule::applyUniformRetValOpt(CallSiteInfo &CSInfo, StringRef FnName,
   for (auto Call : CSInfo.CallSites) {
     if (!OptimizedCalls.insert(&Call.CB).second)
       continue;
-    NumUniformRetVal++;
     Call.replaceAndErase(
         "uniform-ret-val", FnName, RemarksEnabled, OREGetter,
         ConstantInt::get(cast<IntegerType>(Call.CB.getType()), TheRetVal));
@@ -1067,7 +1007,7 @@ bool DevirtModule::tryUniformRetValOpt(
       return false;
 
   applyUniformRetValOpt(CSInfo, TargetsForSlot[0].Fn->getName(), TheRetVal);
-  if (RemarksEnabled || AreStatisticsEnabled())
+  if (RemarksEnabled)
     for (auto &&Target : TargetsForSlot)
       Target.WasDevirt = true;
   return true;
@@ -1096,7 +1036,6 @@ void DevirtModule::applyUniqueRetValOpt(CallSiteInfo &CSInfo, StringRef FnName,
         B.CreateICmp(IsOne ? ICmpInst::ICMP_EQ : ICmpInst::ICMP_NE, Call.VTable,
                      B.CreateBitCast(UniqueMemberAddr, Call.VTable->getType()));
     Cmp = B.CreateZExt(Cmp, Call.CB.getType());
-    NumUniqueRetVal++;
     Call.replaceAndErase("unique-ret-val", FnName, RemarksEnabled, OREGetter,
                          Cmp);
   }
@@ -1133,7 +1072,7 @@ bool DevirtModule::tryUniqueRetValOpt(
                          UniqueMemberAddr);
 
     // Update devirtualization statistics for targets.
-    if (RemarksEnabled || AreStatisticsEnabled())
+    if (RemarksEnabled)
       for (auto &&Target : TargetsForSlot)
         Target.WasDevirt = true;
 
@@ -1161,12 +1100,10 @@ void DevirtModule::applyVirtualConstProp(CallSiteInfo &CSInfo, StringRef FnName,
       Value *Bits = B.CreateLoad(Int8Ty, Addr);
       Value *BitsAndBit = B.CreateAnd(Bits, Bit);
       auto IsBitSet = B.CreateICmpNE(BitsAndBit, ConstantInt::get(Int8Ty, 0));
-      NumVirtConstProp1Bit++;
       Call.replaceAndErase("virtual-const-prop-1-bit", FnName, RemarksEnabled,
                            OREGetter, IsBitSet);
     } else {
       Value *Val = B.CreateLoad(RetType, Addr);
-      NumVirtConstProp++;
       Call.replaceAndErase("virtual-const-prop", FnName, RemarksEnabled,
                            OREGetter, Val);
     }
@@ -1293,7 +1230,7 @@ bool DevirtModule::tryVirtualConstProp(
     // have an aligned load.
     assert(OffsetByte % TypeAlignment.value() == 0);
 
-    if (RemarksEnabled || AreStatisticsEnabled())
+    if (RemarksEnabled)
       for (auto &&Target : TargetsForSlot)
         Target.WasDevirt = true;
 
@@ -1635,7 +1572,7 @@ bool DevirtModule::run() {
       tryICallBranchFunnel(TargetsForSlot, S.second, S.first);
 
       // Collect functions devirtualized at least for one call site for stats.
-      if (RemarksEnabled || AreStatisticsEnabled())
+      if (RemarksEnabled)
         for (const auto &T : TargetsForSlot)
           if (T.WasDevirt)
             DevirtTargets[std::string(T.Fn->getName())] = T.Fn;
@@ -1659,8 +1596,6 @@ bool DevirtModule::run() {
                          << "devirtualized " << NV("FunctionName", DT.first));
     }
   }
-
-  NumDevirtTargets += DevirtTargets.size();
 
   removeRedundantTypeTests();
 

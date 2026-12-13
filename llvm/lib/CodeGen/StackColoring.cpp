@@ -1224,8 +1224,7 @@ bool StackColoringLegacy::runOnMachineFunction(MachineFunction &MF) {
 PreservedAnalyses StackColoringPass::run(MachineFunction &MF,
                                          MachineFunctionAnalysisManager &MFAM) {
   StackColoring SC(&MFAM.getResult<SlotIndexesAnalysis>(MF));
-  bool OnlyRemoveMarkers = MF.getFunction().hasOptNone() ||
-                           shouldSkipOptimizationForOptBisect(MF.getFunction());
+  bool OnlyRemoveMarkers = MF.getFunction().hasOptNone();
   if (SC.run(MF, OnlyRemoveMarkers)) {
     auto PA = getMachineFunctionPassPreservedAnalyses();
     PA.preserve<MachineRegisterClassAnalysis>();

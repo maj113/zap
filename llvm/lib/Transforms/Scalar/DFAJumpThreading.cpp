@@ -63,7 +63,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/CodeMetrics.h"
@@ -87,10 +86,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "dfa-jump-threading"
-
-STATISTIC(NumTransforms, "Number of transformations done");
-STATISTIC(NumCloned, "Number of blocks cloned");
-STATISTIC(NumPaths, "Number of individual paths threaded");
 
 namespace {
 class SelectInstToUnfold {
@@ -438,7 +433,6 @@ private:
     SelectInsts.clear();
 
     Value *SICond = SI->getCondition();
-    LLVM_DEBUG(dbgs() << "\tSICond: " << *SICond << "\n");
     if (!isa<PHINode>(SICond))
       return false;
 
@@ -459,20 +453,16 @@ private:
           Value *Incoming = Phi->getIncomingValueForBlock(IncomingBB);
           addToQueue(Incoming, IncomingBB, Q, SeenValues);
         }
-        LLVM_DEBUG(dbgs() << "\tphi: " << *Phi << "\n");
       } else if (SelectInst *SelI = dyn_cast<SelectInst>(Current)) {
         if (!isValidSelectInst(SelI))
           return false;
         addToQueue(SelI->getTrueValue(), CurrentIncomingBB, Q, SeenValues);
         addToQueue(SelI->getFalseValue(), CurrentIncomingBB, Q, SeenValues);
-        LLVM_DEBUG(dbgs() << "\tselect: " << *SelI << "\n");
         if (auto *SelIUse = dyn_cast<PHINode>(SelI->user_back()))
           SelectInsts.push_back(SelectInstToUnfold(SelI, SelIUse));
       } else if (isa<Constant>(Current)) {
-        LLVM_DEBUG(dbgs() << "\tconst: " << *Current << "\n");
         continue;
       } else {
-        LLVM_DEBUG(dbgs() << "\tother: " << *Current << "\n");
         // Allow unpredictable values. The hope is that those will be the
         // initial switch values that can be ignored (they will hit the
         // unthreaded switch) but this assumption will get checked later after
@@ -484,8 +474,6 @@ private:
         // compile time because a search for all the paths can become expensive.
         if (Opts.dfa_early_exit_heuristic &&
             L->contains(LI->getLoopFor(CurrentIncomingBB))) {
-          LLVM_DEBUG(dbgs()
-                     << "\tExiting early due to unpredictability heuristic.\n");
           return false;
         }
 
@@ -764,8 +752,6 @@ private:
     // In this case, it is impossible to diverge then->det into then->det.0 and
     // then->det.1 by simple path cloning.
     for (auto *BB : MultipleDefBBs) {
-      LLVM_DEBUG(dbgs() << "Not a state-defining block: Multiple defs in "
-                        << BB->getNameOrAsOperand() << "\n");
       Res.erase(BB);
     }
     return Res;
@@ -846,8 +832,6 @@ private:
       if (Inserted)
         continue;
       if (NextState != StateIt->second) {
-        LLVM_DEBUG(dbgs() << "Next state in " << Path << " is equivalent to "
-                          << StateIt->second << "\n");
         Path.setExitValue(StateIt->second);
       }
     }
@@ -875,7 +859,6 @@ struct TransformDFA {
   bool run() {
     if (isLegalAndProfitableToTransform()) {
       createAllExitPaths();
-      NumTransforms++;
       return true;
     }
     return false;
@@ -931,8 +914,6 @@ private:
       }
 
       if (Metrics.notDuplicatable) {
-        LLVM_DEBUG(dbgs() << "DFA Jump Threading: Not jump threading, contains "
-                          << "non-duplicatable instructions.\n");
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "NonDuplicatableInst",
                                           Switch)
@@ -943,8 +924,6 @@ private:
 
       // FIXME: Allow jump threading with controlled convergence.
       if (Metrics.Convergence != ConvergenceKind::None) {
-        LLVM_DEBUG(dbgs() << "DFA Jump Threading: Not jump threading, contains "
-                          << "convergent instructions.\n");
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "ConvergentInst", Switch)
                  << "Contains convergent instructions.";
@@ -953,8 +932,6 @@ private:
       }
 
       if (!Metrics.NumInsts.isValid()) {
-        LLVM_DEBUG(dbgs() << "DFA Jump Threading: Not jump threading, contains "
-                          << "instructions with invalid cost.\n");
         ORE->emit([&]() {
           return OptimizationRemarkMissed(DEBUG_TYPE, "ConvergentInst", Switch)
                  << "Contains instructions with invalid cost.";
@@ -979,8 +956,6 @@ private:
 
     if (double(NumClonedInst) / double(NumOrigInst) >
         Opts.dfa_max_cloned_rate) {
-      LLVM_DEBUG(dbgs() << "DFA Jump Threading: Not jump threading, too much "
-                           "instructions wll be cloned\n");
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Too much instructions will be cloned.";
@@ -993,8 +968,6 @@ private:
     // threshold if we come up with another way to reduce the number of inserted
     // phi nodes.
     if (NumOuterUseBlock > Opts.dfa_max_out_use_blocks) {
-      LLVM_DEBUG(dbgs() << "DFA Jump Threading: Not jump threading, too much "
-                           "blocks with outer uses\n");
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Too much blocks with outer uses.";
@@ -1026,13 +999,7 @@ private:
       DuplicationCost = Metrics.NumInsts / JumpTableSize;
     }
 
-    LLVM_DEBUG(dbgs() << "\nDFA Jump Threading: Cost to jump thread block "
-                      << SwitchPaths->getSwitchBlock()->getName()
-                      << " is: " << DuplicationCost << "\n\n");
-
     if (DuplicationCost > Opts.dfa_cost_threshold) {
-      LLVM_DEBUG(dbgs() << "Not jump threading, duplication cost exceeds the "
-                        << "cost threshold.\n");
       ORE->emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "NotProfitable", Switch)
                << "Duplication cost exceeds the cost threshold (cost="
@@ -1055,7 +1022,6 @@ private:
     // Move the switch block to the end of the path, since it will be duplicated
     BasicBlock *SwitchBlock = SwitchPaths->getSwitchBlock();
     for (ThreadingPath &TPath : SwitchPaths->getThreadingPaths()) {
-      LLVM_DEBUG(dbgs() << TPath << "\n");
       // TODO: Fix exit path creation logic so that we dont need this
       // placeholder.
       TPath.push_front(SwitchBlock);
@@ -1070,7 +1036,6 @@ private:
 
     for (const ThreadingPath &TPath : SwitchPaths->getThreadingPaths()) {
       createExitPath(NewDefs, TPath, DuplicateMap, BlocksToClean, DTU);
-      NumPaths++;
     }
 
     // After all paths are cloned, now update the last successor of the cloned
@@ -1163,8 +1128,6 @@ private:
       // instruction.
       if (UsesToRename.empty())
         continue;
-      LLVM_DEBUG(dbgs() << "DFA-JT: Renaming non-local uses of: " << *I
-                        << "\n");
 
       // We found a use of I outside of BB.  Rename all uses of I that are
       // outside its block to be uses of the appropriate PHI node etc.  See
@@ -1176,8 +1139,6 @@ private:
 
       while (!UsesToRename.empty())
         SSAUpdate.AddUse(VarNum, UsesToRename.pop_back_val());
-
-      LLVM_DEBUG(dbgs() << "\n");
     }
     // SSAUpdater handles phi placement and renaming uses with the appropriate
     // value.
@@ -1216,7 +1177,6 @@ private:
         BB, VMap, ".jt" + std::to_string(NextState.getLimitedValue()),
         BB->getParent());
     NewBB->moveAfter(BB);
-    NumCloned++;
 
     // Give the clone fresh noalias scopes; otherwise it shares BB's scopes and
     // AA can treat aliasing accesses on different threaded paths as noalias.
@@ -1439,10 +1399,7 @@ private:
 } // namespace
 
 bool DFAJumpThreading::run(Function &F) {
-  LLVM_DEBUG(dbgs() << "\nDFA Jump threading: " << F.getName() << "\n");
-
   if (F.hasOptSize()) {
-    LLVM_DEBUG(dbgs() << "Skipping due to the 'minsize' attribute\n");
     return false;
   }
 
@@ -1455,19 +1412,11 @@ bool DFAJumpThreading::run(Function &F) {
     if (!SI)
       continue;
 
-    LLVM_DEBUG(dbgs() << "\nCheck if SwitchInst in BB " << BB.getName()
-                      << " is a candidate\n");
     MainSwitch Switch(Opts, SI, LI, ORE);
 
     if (!Switch.getInstr()) {
-      LLVM_DEBUG(dbgs() << "\nSwitchInst in BB " << BB.getName() << " is not a "
-                        << "candidate for jump threading\n");
       continue;
     }
-
-    LLVM_DEBUG(dbgs() << "\nSwitchInst in BB " << BB.getName() << " is a "
-                      << "candidate for jump threading\n");
-    LLVM_DEBUG(SI->dump());
 
     unfoldSelectInstrs(Switch.getSelectInsts());
     if (!Switch.getSelectInsts().empty())

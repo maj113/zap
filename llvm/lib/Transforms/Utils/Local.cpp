@@ -20,7 +20,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumeBundleQueries.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
@@ -54,7 +53,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/MemoryModelRelaxationAnnotations.h"
@@ -68,9 +66,7 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/raw_ostream.h"
@@ -89,31 +85,9 @@ using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "local"
 
-STATISTIC(NumRemoved, "Number of unreachable basic blocks removed");
-STATISTIC(NumPHICSEs, "Number of PHI's that got CSE'd");
+static constexpr unsigned PHICSENumPHISmallSize = 32;
 
-static cl::opt<bool> PHICSEDebugHash(
-    "phicse-debug-hash",
-#ifdef EXPENSIVE_CHECKS
-    cl::init(true),
-#else
-    cl::init(false),
-#endif
-    cl::Hidden,
-    cl::desc("Perform extra assertion checking to verify that PHINodes's hash "
-             "function is well-behaved w.r.t. its isEqual predicate"));
-
-static cl::opt<unsigned> PHICSENumPHISmallSize(
-    "phicse-num-phi-smallsize", cl::init(32), cl::Hidden,
-    cl::desc(
-        "When the basic block contains not more than this number of PHI nodes, "
-        "perform a (faster!) exhaustive search instead of set-driven one."));
-
-static cl::opt<unsigned> MaxPhiEntriesIncreaseAfterRemovingEmptyBlock(
-    "max-phi-entries-increase-after-removing-empty-block", cl::init(1000),
-    cl::Hidden,
-    cl::desc("Stop removing an empty block if removing it will introduce more "
-             "than this number of phi entries in its successor"));
+static constexpr unsigned MaxPhiEntriesIncreaseAfterRemovingEmptyBlock = 1000;
 
 // Max recursion depth for collectBitParts used when detecting bswap and
 // bitreverse idioms.
@@ -441,8 +415,6 @@ bool llvm::wouldInstructionBeTriviallyDead(const Instruction *I,
     }
     // TODO: These intrinsics are not safe to remove, because this may remove
     // a well-defined trap.
-    case Intrinsic::wasm_trunc_signed:
-    case Intrinsic::wasm_trunc_unsigned:
     case Intrinsic::ptrauth_auth:
     case Intrinsic::ptrauth_resign:
     case Intrinsic::ptrauth_resign_load_relative:
@@ -850,8 +822,6 @@ CanPropagatePredecessorsForPHIs(BasicBlock *BB, BasicBlock *Succ,
                                 const SmallPtrSetImpl<BasicBlock *> &BBPreds) {
   assert(*succ_begin(BB) == Succ && "Succ is not successor of BB!");
 
-  LLVM_DEBUG(dbgs() << "Looking to fold " << BB->getName() << " into "
-                    << Succ->getName() << "\n");
   // Shortcut, if there is only a single predecessor it must be BB and merging
   // is always safe
   if (Succ->getSinglePredecessor())
@@ -872,11 +842,6 @@ CanPropagatePredecessorsForPHIs(BasicBlock *BB, BasicBlock *Succ,
         if (BBPreds.count(IBB) &&
             !CanMergeValues(BBPN->getIncomingValueForBlock(IBB),
                             PN->getIncomingValue(PI))) {
-          LLVM_DEBUG(dbgs()
-                     << "Can't fold, phi node " << PN->getName() << " in "
-                     << Succ->getName() << " is conflicting with "
-                     << BBPN->getName() << " with regard to common predecessor "
-                     << IBB->getName() << "\n");
           return false;
         }
       }
@@ -889,10 +854,6 @@ CanPropagatePredecessorsForPHIs(BasicBlock *BB, BasicBlock *Succ,
         BasicBlock *IBB = PN->getIncomingBlock(PI);
         if (BBPreds.count(IBB) &&
             !CanMergeValues(Val, PN->getIncomingValue(PI))) {
-          LLVM_DEBUG(dbgs() << "Can't fold, phi node " << PN->getName()
-                            << " in " << Succ->getName()
-                            << " is conflicting with regard to common "
-                            << "predecessor " << IBB->getName() << "\n");
           return false;
         }
       }
@@ -1199,11 +1160,6 @@ bool llvm::TryToSimplifyUncondBranchFromEmptyBlock(BasicBlock *BB,
     }
   }
 
-  if (BBPhisMergeable && CommonPred)
-    LLVM_DEBUG(dbgs() << "Found Common Predecessor between: " << BB->getName()
-                      << " and " << Succ->getName() << " : "
-                      << CommonPred->getName() << "\n");
-
   // 'BB' and 'BB->Pred' are loop latches, bail out to preserve inner loop
   // metadata.
   //
@@ -1275,11 +1231,6 @@ bool llvm::TryToSimplifyUncondBranchFromEmptyBlock(BasicBlock *BB,
         if (Instruction *PredTI = Pred->getTerminatorOrNull())
           if (PredTI->hasNonDebugLocLoopMetadata())
             return false;
-
-  if (BBKillable)
-    LLVM_DEBUG(dbgs() << "Killing Trivial BB: \n" << *BB);
-  else if (BBPhisMergeable)
-    LLVM_DEBUG(dbgs() << "Merge Phis in Trivial BB: \n" << *BB);
 
   SmallVector<DominatorTree::UpdateType, 32> Updates;
 
@@ -1405,7 +1356,6 @@ EliminateDuplicatePHINodesNaiveImpl(BasicBlock *BB,
       if (!DuplicatePN->isIdenticalToWhenDefined(PN))
         continue;
       // A duplicate. Replace this PHI with the base PHI.
-      ++NumPHICSEs;
       PN->andIRFlags(DuplicatePN);
       DuplicatePN->replaceAllUsesWith(PN);
       ToRemove.insert(DuplicatePN);
@@ -1439,14 +1389,6 @@ EliminateDuplicatePHINodesSetBasedImpl(BasicBlock *BB,
     }
 
     static unsigned getHashValue(PHINode *PN) {
-#ifndef NDEBUG
-      // If -phicse-debug-hash was specified, return a constant -- this
-      // will force all hashing to collide, so we'll exhaustively search
-      // the table for a match, and the assertion in isEqual will fire if
-      // there's a bug causing equal keys to hash differently.
-      if (PHICSEDebugHash)
-        return 0;
-#endif
       return getHashValueImpl(PN);
     }
 
@@ -1475,7 +1417,6 @@ EliminateDuplicatePHINodesSetBasedImpl(BasicBlock *BB,
     auto Inserted = PHISet.insert(PN);
     if (!Inserted.second) {
       // A duplicate. Replace this PHI with its duplicate.
-      ++NumPHICSEs;
       (*Inserted.first)->andIRFlags(PN);
       PN->replaceAllUsesWith(*Inserted.first);
       ToRemove.insert(PN);
@@ -1493,11 +1434,7 @@ EliminateDuplicatePHINodesSetBasedImpl(BasicBlock *BB,
 
 bool llvm::EliminateDuplicatePHINodes(BasicBlock *BB,
                                       SmallPtrSetImpl<PHINode *> &ToRemove) {
-  if (
-#ifndef NDEBUG
-      !PHICSEDebugHash &&
-#endif
-      hasNItemsOrLess(BB->phis(), PHICSENumPHISmallSize))
+  if (hasNItemsOrLess(BB->phis(), PHICSENumPHISmallSize))
     return EliminateDuplicatePHINodesNaiveImpl(BB, ToRemove);
   return EliminateDuplicatePHINodesSetBasedImpl(BB, ToRemove);
 }
@@ -1691,8 +1628,6 @@ void llvm::ConvertDebugDeclareToDebugValue(DbgVariableRecord *DVR,
 
   // FIXME: If storing to a part of the variable described by the dbg.declare,
   // then we want to insert a dbg.value for the corresponding fragment.
-  LLVM_DEBUG(dbgs() << "Failed to convert dbg.declare to dbg.value: " << *DVR
-                    << '\n');
 
   // For now, when there is a store to parts of the variable (but we do not
   // know which part) we insert an dbg.value intrinsic to indicate that we
@@ -1731,8 +1666,6 @@ void llvm::ConvertDebugDeclareToDebugValue(DbgVariableRecord *DVR, LoadInst *LI,
     // FIXME: If only referring to a part of the variable described by the
     // dbg.declare, then we want to insert a DbgVariableRecord for the
     // corresponding fragment.
-    LLVM_DEBUG(dbgs() << "Failed to convert dbg.declare to DbgVariableRecord: "
-                      << *DVR << '\n');
     return;
   }
 
@@ -1796,8 +1729,6 @@ void llvm::ConvertDebugDeclareToDebugValue(DbgVariableRecord *DVR, PHINode *APN,
     // FIXME: If only referring to a part of the variable described by the
     // dbg.declare, then we want to insert a DbgVariableRecord for the
     // corresponding fragment.
-    LLVM_DEBUG(dbgs() << "Failed to convert dbg.declare to DbgVariableRecord: "
-                      << *DVR << '\n');
     return;
   }
 
@@ -2118,7 +2049,6 @@ static bool salvageDbgVariableLocation(Instruction &I, DbgVariableRecord &DVR) {
     // unreasonably large number of values.
     DVR.setKillLocation();
   }
-  LLVM_DEBUG(dbgs() << "SALVAGE: " << DVR << '\n');
   return true;
 }
 
@@ -2383,7 +2313,6 @@ static bool rewriteDebugUsers(
       // It's common to see a debug user between From and DomPoint. Move it
       // after DomPoint to preserve the variable update without any reordering.
       if (DomPointAfterFrom && NextNonDebug == &DomPoint) {
-        LLVM_DEBUG(dbgs() << "MOVE:  " << *DVR << '\n');
         DVR->removeFromParent();
         DomPoint.getParent()->insertDbgRecordAfter(DVR, &DomPoint);
         Changed = true;
@@ -2407,7 +2336,6 @@ static bool rewriteDebugUsers(
 
     DVR->replaceVariableLocationOp(&From, &To);
     DVR->setExpression(*DVRepl);
-    LLVM_DEBUG(dbgs() << "REWRITE:  " << DVR << '\n');
     Changed = true;
   }
 
@@ -2935,7 +2863,6 @@ bool llvm::removeUnreachableBlocks(Function &F, DomTreeUpdater *DTU,
     return Changed;
 
   Changed = true;
-  NumRemoved += BlocksToRemove.size();
 
   if (MSSAU)
     MSSAU->removeBlocks(BlocksToRemove);
@@ -3237,9 +3164,6 @@ static unsigned replaceDominatedUsesWith(Value *From, Value *To,
       continue;
     if (!ShouldReplace(U))
       continue;
-    LLVM_DEBUG(dbgs() << "Replace dominated use of '";
-               From->printAsOperand(dbgs());
-               dbgs() << "' with " << *To << " in " << *U.getUser() << "\n");
     U.set(To);
     ++Count;
   }
@@ -3423,11 +3347,6 @@ void llvm::hoistAllInstructionsInto(BasicBlock *DomBlock, Instruction *InsertPt,
       dropDebugUsers(*I);
     // RemoveDIs: drop debug-info too as the following code does.
     I->dropDbgRecords();
-    if (isa<PseudoProbeInst>(I)) {
-      // Remove pseudo probe Intrinsics.
-      II = I->eraseFromParent();
-      continue;
-    }
     I->setDebugLoc(InsertPt->getDebugLoc());
     ++II;
   }
@@ -3562,7 +3481,6 @@ collectBitParts(Value *V, bool MatchBSwaps, bool MatchBitReversals,
 
   // Prevent stack overflow by limiting the recursion depth
   if (Depth == BitPartRecursionMaxDepth) {
-    LLVM_DEBUG(dbgs() << "collectBitParts max recursion depth reached.\n");
     return Result;
   }
 

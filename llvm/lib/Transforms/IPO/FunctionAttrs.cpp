@@ -22,7 +22,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/CFG.h"
@@ -52,9 +51,7 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownFPClass.h"
 #include "llvm/Support/raw_ostream.h"
@@ -68,34 +65,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "function-attrs"
-
-STATISTIC(NumMemoryAttr, "Number of functions with improved memory attribute");
-STATISTIC(NumCapturesNone, "Number of arguments marked captures(none)");
-STATISTIC(NumCapturesPartial, "Number of arguments marked with captures "
-                              "attribute other than captures(none)");
-STATISTIC(NumReturned, "Number of arguments marked returned");
-STATISTIC(NumReadNoneArg, "Number of arguments marked readnone");
-STATISTIC(NumReadOnlyArg, "Number of arguments marked readonly");
-STATISTIC(NumWriteOnlyArg, "Number of arguments marked writeonly");
-STATISTIC(NumNoAlias, "Number of function returns marked noalias");
-STATISTIC(NumNonNullReturn, "Number of function returns marked nonnull");
-STATISTIC(NumNoUndefReturn, "Number of function returns marked noundef");
-STATISTIC(NumNoRecurse, "Number of functions marked as norecurse");
-STATISTIC(NumNoUnwind, "Number of functions marked as nounwind");
-STATISTIC(NumNoFree, "Number of functions marked as nofree");
-STATISTIC(NumNoFreeArg, "Number of arguments marked as nofree");
-STATISTIC(NumWillReturn, "Number of functions marked as willreturn");
-STATISTIC(NumNoSync, "Number of functions marked as nosync");
-STATISTIC(NumCold, "Number of functions marked as cold");
-
-static void addCapturesStat(CaptureInfo CI) {
-  if (capturesNothing(CI))
-    ++NumCapturesNone;
-  else
-    ++NumCapturesPartial;
-}
 
 namespace {
 
@@ -210,13 +179,6 @@ checkFunctionMemoryAccess(Function &F, bool ThisBody, AAResults &AAR,
       if (CallME.doesNotAccessMemory())
         continue;
 
-      // A pseudo probe call shouldn't change any function attribute since it
-      // doesn't translate to a real instruction. It comes with a memory access
-      // tag to prevent itself being removed by optimizations and not block
-      // other instructions being optimized.
-      if (isa<PseudoProbeInst>(I))
-        continue;
-
       AddNonArgMemoryEffects(CallME);
 
       // Check whether all pointer arguments point to local memory, and
@@ -281,7 +243,6 @@ static void addMemoryAttrs(const SCCNodeSet &SCCNodes, AARGetterT &&AARGetter,
     MemoryEffects OldME = F->getMemoryEffects();
     MemoryEffects NewME = ME & OldME;
     if (NewME != OldME) {
-      ++NumMemoryAttr;
       F->setMemoryEffects(NewME);
       // Remove conflicting writable attributes.
       if (!isModSet(NewME.getModRef(IRMemLocation::ArgMem)))
@@ -802,7 +763,6 @@ static void addArgumentReturnedAttrs(const SCCNodeSet &SCCNodes,
 
     if (Argument *RetArg = FindRetArg()) {
       RetArg->addAttr(Attribute::Returned);
-      ++NumReturned;
       Changed.insert(F);
     }
   }
@@ -870,7 +830,6 @@ static bool addAccessAttrs(Argument *A, ArgAccessProperties Props) {
   bool Changed = false;
   if (!Props.IsFree && !A->hasAttribute(Attribute::NoFree) &&
       !A->hasAttribute(Attribute::NoFreeObj)) {
-    ++NumNoFreeArg;
     A->addAttr(Attribute::NoFree);
     Changed = true;
   }
@@ -899,12 +858,6 @@ static bool addAccessAttrs(Argument *A, ArgAccessProperties Props) {
   if (Attr == Attribute::ReadNone || Attr == Attribute::ReadOnly)
     A->removeAttr(Attribute::Writable);
   A->addAttr(Attr);
-  if (Attr == Attribute::ReadOnly)
-    ++NumReadOnlyArg;
-  else if (Attr == Attribute::WriteOnly)
-    ++NumWriteOnlyArg;
-  else
-    ++NumReadNoneArg;
   return true;
 }
 
@@ -1059,7 +1012,6 @@ static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
         if (A.getType()->isPointerTy() && !A.hasNoCaptureAttr()) {
           A.addAttr(Attribute::getWithCaptureInfo(A.getContext(),
                                                   CaptureInfo::none()));
-          ++NumCapturesNone;
           Changed.insert(F);
         }
       }
@@ -1079,7 +1031,6 @@ static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
           if (Tracker.Uses.empty()) {
             // If the information is complete, add the attribute now.
             A.addAttr(Attribute::getWithCaptureInfo(A.getContext(), NewCI));
-            addCapturesStat(NewCI);
             Changed.insert(F);
           } else {
             // If it's not trivially captured and not trivially not captured,
@@ -1132,7 +1083,6 @@ static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
         CaptureInfo NewCI = CaptureInfo(ArgumentSCC[0]->CC) & OrigCI;
         if (NewCI != OrigCI) {
           A->addAttr(Attribute::getWithCaptureInfo(A->getContext(), NewCI));
-          addCapturesStat(NewCI);
           Changed.insert(A->getParent());
         }
 
@@ -1173,7 +1123,6 @@ static void addArgumentAttrs(const IPOOptions &Opts, const SCCNodeSet &SCCNodes,
         CaptureInfo NewCI = CaptureInfo(N->CC | CC) & OrigCI;
         if (NewCI != OrigCI) {
           A->addAttr(Attribute::getWithCaptureInfo(A->getContext(), NewCI));
-          addCapturesStat(NewCI);
           Changed.insert(A->getParent());
         }
       }
@@ -1319,7 +1268,6 @@ static void addNoAliasAttrs(const SCCNodeSet &SCCNodes,
       continue;
 
     F->setReturnDoesNotAlias();
-    ++NumNoAlias;
     Changed.insert(F);
   }
 }
@@ -1431,10 +1379,7 @@ static void addNonNullAttrs(const SCCNodeSet &SCCNodes,
       if (!Speculative) {
         // Mark the function eagerly since we may discover a function
         // which prevents us from speculating about the entire SCC
-        LLVM_DEBUG(dbgs() << "Eagerly marking " << F->getName()
-                          << " as nonnull\n");
         F->addRetAttr(Attribute::NonNull);
-        ++NumNonNullReturn;
         Changed.insert(F);
       }
       continue;
@@ -1450,9 +1395,7 @@ static void addNonNullAttrs(const SCCNodeSet &SCCNodes,
           !F->getReturnType()->isPointerTy())
         continue;
 
-      LLVM_DEBUG(dbgs() << "SCC marking " << F->getName() << " as nonnull\n");
       F->addRetAttr(Attribute::NonNull);
-      ++NumNonNullReturn;
       Changed.insert(F);
     }
   }
@@ -1520,7 +1463,6 @@ static void addNoUndefAttrs(const SCCNodeSet &SCCNodes,
           return true;
         })) {
       F->addRetAttr(Attribute::NoUndef);
-      ++NumNoUndefReturn;
       Changed.insert(F);
     }
   }
@@ -1736,8 +1678,6 @@ static void inferConvergent(const SCCNodeSet &SCCNodes,
         return InstrBreaksNonConvergent(I, SCCNodes);
       },
       [](Function &F) {
-        LLVM_DEBUG(dbgs() << "Removing convergent attr from fn " << F.getName()
-                          << "\n");
         F.setNotConvergent();
       },
       /* RequiresExactDefinition= */ false});
@@ -1769,10 +1709,7 @@ static void inferAttrsFromFunctionBodies(const IPOOptions &Opts,
           return InstrBreaksNonThrowing(I, SCCNodes);
         },
         [](Function &F) {
-          LLVM_DEBUG(dbgs()
-                     << "Adding nounwind attr to fn " << F.getName() << "\n");
           F.setDoesNotThrow();
-          ++NumNoUnwind;
         },
         /* RequiresExactDefinition= */ true});
 
@@ -1792,10 +1729,7 @@ static void inferAttrsFromFunctionBodies(const IPOOptions &Opts,
           return InstrBreaksNoFree(I, SCCNodes);
         },
         [](Function &F) {
-          LLVM_DEBUG(dbgs()
-                     << "Adding nofree attr to fn " << F.getName() << "\n");
           F.setDoesNotFreeMemory();
-          ++NumNoFree;
         },
         /* RequiresExactDefinition= */ true});
 
@@ -1808,10 +1742,7 @@ static void inferAttrsFromFunctionBodies(const IPOOptions &Opts,
         return InstrBreaksNoSync(I, SCCNodes);
       },
       [](Function &F) {
-        LLVM_DEBUG(dbgs()
-                   << "Adding nosync attr to fn " << F.getName() << "\n");
         F.setNoSync();
-        ++NumNoSync;
       },
       /* RequiresExactDefinition= */ true});
 
@@ -1865,7 +1796,6 @@ static void addNoRecurseAttrs(const SCCNodeSet &SCCNodes,
     // we have no indirect recursion as the SCC size is one. This function
     // cannot recurse.
     F->setDoesNotRecurse();
-    ++NumNoRecurse;
     Changed.insert(F);
   }
 }
@@ -1942,7 +1872,6 @@ static void addColdAttrs(const SCCNodeSet &SCCNodes,
     // Potential TODO: We could add attribute `cold` on functions with `coldcc`.
     if (allPathsGoThroughCold(*F)) {
       F->addFnAttr(Attribute::Cold);
-      ++NumCold;
       Changed.insert(F);
       continue;
     }
@@ -1986,7 +1915,6 @@ static void addWillReturn(const SCCNodeSet &SCCNodes,
       continue;
 
     F->setWillReturn();
-    NumWillReturn++;
     Changed.insert(F);
   }
 }
@@ -2144,7 +2072,6 @@ static bool addNoRecurseAttrsTopDown(Function &F) {
       return false;
   }
   F.setDoesNotRecurse();
-  ++NumNoRecurse;
   return true;
 }
 
@@ -2284,7 +2211,6 @@ PreservedAnalyses NoRecurseLTOInferencePass::run(Module &M,
     // we can safely apply the norecurse attribute.
     if (!mayHaveRecursiveCallee(F, AnyFunctionsAddressIsTaken)) {
       F.setDoesNotRecurse();
-      ++NumNoRecurse;
       Changed = true;
     }
   }

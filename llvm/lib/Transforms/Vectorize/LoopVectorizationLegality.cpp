@@ -114,8 +114,6 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
     // nothing more that we can do.
     IsVectorized.Value =
         getWidth() == ElementCount::getFixed(1) && getInterleave() == 1;
-  LLVM_DEBUG(if (InterleaveOnlyWhenForced && getInterleave() == 1) dbgs()
-             << "LV: Interleaving disabled by the pass manager\n");
 }
 
 void LoopVectorizeHints::setAlreadyVectorized() {
@@ -130,7 +128,6 @@ void LoopVectorizeHints::setAlreadyVectorized() {
 void LoopVectorizeHints::reportDisallowedVectorization(
     const StringRef DebugMsg, const StringRef RemarkName,
     const StringRef RemarkMsg, const Loop *L) const {
-  LLVM_DEBUG(dbgs() << "LV: Not vectorizing: " << DebugMsg << ".\n");
   ORE.emit(OptimizationRemarkMissed(LV_NAME, RemarkName, L->getStartLoc(),
                                     L->getHeader())
            << "loop not vectorized: " << RemarkMsg);
@@ -162,7 +159,6 @@ bool LoopVectorizeHints::allowVectorization(
   }
 
   if (getIsVectorized() == 1) {
-    LLVM_DEBUG(dbgs() << "LV: Not vectorizing: Disabled/already vectorized.\n");
     // FIXME: Add interleave.disable metadata. This will allow
     // vectorize.disable to be used without disabling the pass and errors
     // to differentiate between disabled vectorization and a width of 1.
@@ -281,8 +277,6 @@ void LoopVectorizeHints::setHint(StringRef Name, Metadata *Arg) {
     if (Name == H->Name) {
       if (H->validate(Val))
         H->Value = Val;
-      else
-        LLVM_DEBUG(dbgs() << "LV: ignoring invalid hint '" << Name << "'\n");
       break;
     }
   }
@@ -735,8 +729,6 @@ void LoopVectorizationLegality::addInductionPhi(PHINode *Phi,
     if (!PrimaryInduction || PhiTy == WidestIndTy)
       PrimaryInduction = Phi;
   }
-
-  LLVM_DEBUG(dbgs() << "LV: Found an induction variable.\n");
 }
 
 bool LoopVectorizationLegality::addConditionalInduction(
@@ -753,7 +745,6 @@ bool LoopVectorizationLegality::addConditionalInduction(
   ConditionalInductions[Phi] = CondID;
 
   for (auto [Ptr, PtrAddRec] : CompressedPtrsForCondID) {
-    LLVM_DEBUG(dbgs() << "LV: Found compressed pointer: " << *Ptr << '\n');
     assert(PtrAddRec->isAffine() && "Expected affine SCEVAddRecExpr");
     CompressedPtrs[Ptr] = CompressedPtrInfo{Phi, PtrAddRec};
   }
@@ -789,8 +780,6 @@ bool LoopVectorizationLegality::setupOuterLoopInductions() {
     }
     // Bail out for any Phi in the outer loop header that is not a supported
     // induction.
-    LLVM_DEBUG(
-        dbgs() << "LV: Found unsupported PHI for outer loop vectorization.\n");
     return false;
   };
 
@@ -843,7 +832,6 @@ bool LoopVectorizationLegality::canVectorizeInstrs() {
   if (!PrimaryInduction) {
     if (!canDetermineWidestInductionType())
       return false;
-    LLVM_DEBUG(dbgs() << "LV: Did not find one integer induction var.\n");
   }
 
   // Now we know the widest induction type, check if our found induction
@@ -1047,7 +1035,6 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
     // semantics.
   } else if (I.getType()->isFloatingPointTy() && (CI || I.isBinaryOp()) &&
              !I.isFast()) {
-    LLVM_DEBUG(dbgs() << "LV: Found FP op with unsafe algebra.\n");
     Hints->setPotentiallyUnsafe();
   }
 
@@ -1148,8 +1135,6 @@ static bool findHistogram(LoadInst *LI, StoreInst *HSt, Loop *TheLoop,
   if (!IndexedLoad->hasOneUse() || !HUpdateOp->hasOneUse())
     return false;
 
-  LLVM_DEBUG(dbgs() << "LV: Found histogram for: " << *HSt << "\n");
-
   // Store the operations that make up the histogram.
   Histograms.emplace_back(IndexedLoad, HUpdateOp, HSt, UpdateKind);
   return true;
@@ -1195,7 +1180,6 @@ bool LoopVectorizationLegality::canVectorizeIndirectUnsafeDependences() {
   if (!LI || !SI)
     return false;
 
-  LLVM_DEBUG(dbgs() << "LV: Checking for a histogram on: " << *SI << "\n");
   return findHistogram(LI, SI, TheLoop, LAI->getPSE(), Histograms);
 }
 
@@ -1759,7 +1743,6 @@ bool LoopVectorizationLegality::isVectorizableEarlyExitLoop() {
   Predicates.clear();
 
   if (UncountableExitingBlocks.empty()) {
-    LLVM_DEBUG(dbgs() << "LV: Could not find any uncountable exits\n");
     return false;
   }
 
@@ -1805,8 +1788,6 @@ bool LoopVectorizationLegality::isVectorizableEarlyExitLoop() {
   bool HasSideEffects = false;
   for (auto *BB : TheLoop->blocks())
     for (auto &I : *BB) {
-      if (isa<PseudoProbeInst>(I))
-        continue;
       if (I.mayWriteToMemory()) {
         if (isa<StoreInst>(&I) && cast<StoreInst>(&I)->isSimple()) {
           HasSideEffects = true;
@@ -1877,9 +1858,6 @@ bool LoopVectorizationLegality::isVectorizableEarlyExitLoop() {
   // dominates the latch, then this should guarantee a computed SCEV value.
   assert(!isa<SCEVCouldNotCompute>(SymbolicMaxBTC) &&
          "Failed to get symbolic expression for backedge taken count");
-  LLVM_DEBUG(dbgs() << "LV: Found an early exit loop with symbolic max "
-                       "backedge taken count: "
-                    << *SymbolicMaxBTC << '\n');
   UncountableExitType = HasSideEffects ? UncountableExitTrait::ReadWrite
                                        : UncountableExitTrait::ReadOnly;
   return true;
@@ -1950,12 +1928,6 @@ bool LoopVectorizationLegality::canUncountableExitConditionLoadBeMoved(
       if (&I == Load)
         continue;
 
-      // Pseudo-probes are placeholders with no real memory
-      // access, so they cannot alias the exit condition load and do not need
-      // to be masked.
-      if (isa<PseudoProbeInst>(I))
-        continue;
-
       if (I.mayReadOrWriteMemory()) {
         // We need to mask all other memory ops.
         ConditionallyExecutedOps.insert(&I);
@@ -1989,7 +1961,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   // vectorizer.
   if (!canVectorizeLoopNestCFG(TheLoop, UseVPlanNativePath)) {
     if (DoExtraAnalysis) {
-      LLVM_DEBUG(dbgs() << "LV: legality check failed: loop nest");
       Result = false;
     } else {
       return false;
@@ -1997,8 +1968,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   }
 
   // We need to have a loop header.
-  LLVM_DEBUG(dbgs() << "LV: Found a loop: " << TheLoop->getHeader()->getName()
-                    << '\n');
 
   // Specific checks for outer loops. We skip the remaining legal checks at this
   // point because they don't support outer loops.
@@ -2013,7 +1982,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
       return false;
     }
 
-    LLVM_DEBUG(dbgs() << "LV: We can vectorize this outer loop!\n");
     return Result;
   }
 
@@ -2021,7 +1989,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   // Check if we can if-convert non-single-bb loops.
   unsigned NumBlocks = TheLoop->getNumBlocks();
   if (NumBlocks != 1 && !canVectorizeWithIfConvert()) {
-    LLVM_DEBUG(dbgs() << "LV: Can't if-convert the loop.\n");
     if (DoExtraAnalysis)
       Result = false;
     else
@@ -2030,7 +1997,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
 
   // Check if we can vectorize the instructions and CFG in this loop.
   if (!canVectorizeInstrs()) {
-    LLVM_DEBUG(dbgs() << "LV: Can't vectorize the instructions or CFG\n");
     if (DoExtraAnalysis)
       Result = false;
     else
@@ -2052,7 +2018,6 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
 
   // Go over each instruction and look at memory deps.
   if (!canVectorizeMemory()) {
-    LLVM_DEBUG(dbgs() << "LV: Can't vectorize due to memory conflicts\n");
     if (DoExtraAnalysis)
       Result = false;
     else
@@ -2062,20 +2027,10 @@ bool LoopVectorizationLegality::canVectorize(bool UseVPlanNativePath) {
   // TODO: Remove this restriction, should be straightforward to support.
   if (UncountableExitType != UncountableExitTrait::None &&
       !LAI->getStoresToInvariantAddresses().empty()) {
-    LLVM_DEBUG(dbgs() << "LV: Cannot vectorize early exit loops with stores to "
-                         "loop-invariant addresses\n");
     reportVectorizationFailure("Cannot vectorize early exit loops with stores "
                                "to loop-invariant addresses",
                                "LoopInvariantStoresInEELoop", ORE, TheLoop);
     return false;
-  }
-
-  if (Result) {
-    LLVM_DEBUG(dbgs() << "LV: Loop passed LoopVectorizationLegality checks"
-                      << (LAI->getRuntimePointerChecking()->Need
-                              ? " (with a runtime bound check)"
-                              : "")
-                      << "!\n");
   }
 
   // Okay! We've done all the tests. If any have failed, return false. Otherwise
@@ -2091,20 +2046,13 @@ bool LoopVectorizationLegality::canFoldTailByMasking() const {
   // that not every instruction executes on the last iteration.  This will
   // require a lane mask which varies through the vector loop body.  (TODO)
   if (TheLoop->getExitingBlock() != TheLoop->getLoopLatch()) {
-    LLVM_DEBUG(
-        dbgs()
-        << "LV: Cannot fold tail by masking. Requires a singe latch exit\n");
     return false;
   }
 
   // TODO: Support tail folding with uncountable exits.
   if (hasUncountableEarlyExit()) {
-    LLVM_DEBUG(dbgs() << "LV: Cannot tail fold by masking. Loop contains an "
-                         "uncountable early exit.\n");
     return false;
   }
-
-  LLVM_DEBUG(dbgs() << "LV: checking if tail can be folded by masking.\n");
 
   // The list of pointers that we can safely read and write to remains empty.
   SmallPtrSet<Value *, 8> SafePointers;
@@ -2114,12 +2062,9 @@ bool LoopVectorizationLegality::canFoldTailByMasking() const {
   SmallPtrSet<const Instruction *, 8> TmpMaskedOp;
   for (BasicBlock *BB : TheLoop->blocks()) {
     if (!blockCanBePredicated(BB, SafePointers, TmpMaskedOp)) {
-      LLVM_DEBUG(dbgs() << "LV: Cannot fold tail by masking.\n");
       return false;
     }
   }
-
-  LLVM_DEBUG(dbgs() << "LV: can fold tail by masking.\n");
 
   return true;
 }

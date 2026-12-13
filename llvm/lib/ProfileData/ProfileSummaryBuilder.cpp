@@ -13,7 +13,6 @@
 #include "llvm/IR/ProfileSummary.h"
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/ProfileData/ProfileCommon.h"
-#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
@@ -25,41 +24,13 @@ namespace llvm {
 // Similarly, the minimum count to reach ProfileSummaryCutoffCold gives the
 // threshold for determining cold count (everything <= this threshold is
 // considered cold).
-cl::opt<int> ProfileSummaryCutoffHot(
-    "profile-summary-cutoff-hot", cl::Hidden, cl::init(990000),
-    cl::desc("A count is hot if it exceeds the minimum count to"
-             " reach this percentile of total counts."));
 
-cl::opt<int> ProfileSummaryCutoffCold(
-    "profile-summary-cutoff-cold", cl::Hidden, cl::init(999999),
-    cl::desc("A count is cold if it is below the minimum count"
-             " to reach this percentile of total counts."));
 
-cl::opt<unsigned> ProfileSummaryHugeWorkingSetSizeThreshold(
-    "profile-summary-huge-working-set-size-threshold", cl::Hidden,
-    cl::init(15000),
-    cl::desc("The code working set size is considered huge if the number of"
-             " blocks required to reach the -profile-summary-cutoff-hot"
-             " percentile exceeds this count."));
 
-cl::opt<unsigned> ProfileSummaryLargeWorkingSetSizeThreshold(
-    "profile-summary-large-working-set-size-threshold", cl::Hidden,
-    cl::init(12500),
-    cl::desc("The code working set size is considered large if the number of"
-             " blocks required to reach the -profile-summary-cutoff-hot"
-             " percentile exceeds this count."));
 
 // The next two options override the counts derived from summary computation and
 // are useful for debugging purposes.
-cl::opt<uint64_t> ProfileSummaryHotCount(
-    "profile-summary-hot-count", cl::ReallyHidden,
-    cl::desc("A fixed hot count that overrides the count derived from"
-             " profile-summary-cutoff-hot"));
 
-cl::opt<uint64_t> ProfileSummaryColdCount(
-    "profile-summary-cold-count", cl::ReallyHidden,
-    cl::desc("A fixed cold count that overrides the count derived from"
-             " profile-summary-cutoff-cold"));
 } // namespace llvm
 
 // A set of cutoff values. Each value, when divided by ProfileSummary::Scale
@@ -146,20 +117,14 @@ uint64_t
 ProfileSummaryBuilder::getHotCountThreshold(const SummaryEntryVector &DS) {
   auto &HotEntry =
       ProfileSummaryBuilder::getEntryForPercentile(DS, ProfileSummaryCutoffHot);
-  uint64_t HotCountThreshold = HotEntry.MinCount;
-  if (ProfileSummaryHotCount.getNumOccurrences() > 0)
-    HotCountThreshold = ProfileSummaryHotCount;
-  return HotCountThreshold;
+  return HotEntry.MinCount;
 }
 
 uint64_t
 ProfileSummaryBuilder::getColdCountThreshold(const SummaryEntryVector &DS) {
   auto &ColdEntry = ProfileSummaryBuilder::getEntryForPercentile(
       DS, ProfileSummaryCutoffCold);
-  uint64_t ColdCountThreshold = ColdEntry.MinCount;
-  if (ProfileSummaryColdCount.getNumOccurrences() > 0)
-    ColdCountThreshold = ProfileSummaryColdCount;
-  return ColdCountThreshold;
+  return ColdEntry.MinCount;
 }
 
 std::unique_ptr<ProfileSummary> InstrProfSummaryBuilder::getSummary() {

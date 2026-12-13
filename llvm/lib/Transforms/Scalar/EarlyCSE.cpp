@@ -18,7 +18,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopedHashTable.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/GlobalsModRef.h"
 #include "llvm/Analysis/GuardUtils.h"
@@ -46,8 +45,6 @@
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/RecyclingAllocator.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar.h"
@@ -60,19 +57,6 @@
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-#define DEBUG_TYPE "early-cse"
-
-STATISTIC(NumSimplify, "Number of instructions simplified or DCE'd");
-STATISTIC(NumCSE,      "Number of instructions CSE'd");
-STATISTIC(NumCSECVP,   "Number of compare instructions CVP'd");
-STATISTIC(NumCSELoad,  "Number of load instructions CSE'd");
-STATISTIC(NumCSECall,  "Number of call instructions CSE'd");
-STATISTIC(NumCSEGEP, "Number of GEP instructions CSE'd");
-STATISTIC(NumDSE,      "Number of trivial dead stores removed");
-
-DEBUG_COUNTER(CSECounter, "early-cse",
-              "Controls which instructions are removed");
 
 //===----------------------------------------------------------------------===//
 // SimpleValue
@@ -1082,19 +1066,9 @@ bool EarlyCSE::handleBranchCondition(Instruction *CondInst,
     Instruction *Curr = WorkList.pop_back_val();
 
     AvailableValues.insert(Curr, TorF);
-    LLVM_DEBUG(dbgs() << "EarlyCSE CVP: Add conditional value for '"
-                      << Curr->getName() << "' as " << *TorF << " in "
-                      << BB->getName() << "\n");
-    if (!DebugCounter::shouldExecute(CSECounter)) {
-      LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-    } else {
-      // Replace all dominated uses with the known value.
-      if (unsigned Count = replaceDominatedUsesWith(Curr, TorF, DT,
-                                                    BasicBlockEdge(Pred, BB))) {
-        NumCSECVP += Count;
-        MadeChanges = true;
-      }
-    }
+    // Replace all dominated uses with the known value.
+    if (replaceDominatedUsesWith(Curr, TorF, DT, BasicBlockEdge(Pred, BB)))
+      MadeChanges = true;
 
     Value *LHS, *RHS;
     if (MatchBinOp(Curr, PropagateOpcode, LHS, RHS))
@@ -1284,18 +1258,11 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
   for (Instruction &Inst : make_early_inc_range(*BB)) {
     // Dead instructions should just be removed.
     if (isInstructionTriviallyDead(&Inst, &TLI)) {
-      LLVM_DEBUG(dbgs() << "EarlyCSE DCE: " << Inst << '\n');
-      if (!DebugCounter::shouldExecute(CSECounter)) {
-        LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-        continue;
-      }
-
       salvageKnowledge(&Inst, &AC);
       salvageDebugInfo(Inst);
       removeMSSA(Inst);
       Inst.eraseFromParent();
       Changed = true;
-      ++NumSimplify;
       continue;
     }
 
@@ -1306,31 +1273,19 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
     if (auto *Assume = dyn_cast<AssumeInst>(&Inst)) {
       auto *CondI = dyn_cast<Instruction>(Assume->getArgOperand(0));
       if (CondI && SimpleValue::canHandle(CondI)) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE considering assumption: " << Inst
-                          << '\n');
         AvailableValues.insert(CondI, ConstantInt::getTrue(BB->getContext()));
-      } else
-        LLVM_DEBUG(dbgs() << "EarlyCSE skipping assumption: " << Inst << '\n');
+      }
       continue;
     }
 
     // Likewise, noalias intrinsics don't actually write.
     if (match(&Inst,
               m_Intrinsic<Intrinsic::experimental_noalias_scope_decl>())) {
-      LLVM_DEBUG(dbgs() << "EarlyCSE skipping noalias intrinsic: " << Inst
-                        << '\n');
       continue;
     }
 
     // Skip sideeffect intrinsics, for the same reason as assume intrinsics.
     if (match(&Inst, m_Intrinsic<Intrinsic::sideeffect>())) {
-      LLVM_DEBUG(dbgs() << "EarlyCSE skipping sideeffect: " << Inst << '\n');
-      continue;
-    }
-
-    // Skip pseudoprobe intrinsics, for the same reason as assume intrinsics.
-    if (match(&Inst, m_Intrinsic<Intrinsic::pseudoprobe>())) {
-      LLVM_DEBUG(dbgs() << "EarlyCSE skipping pseudoprobe: " << Inst << '\n');
       continue;
     }
 
@@ -1368,8 +1323,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
             // Is the condition known to be true?
             if (isa<ConstantInt>(KnownCond) &&
                 cast<ConstantInt>(KnownCond)->isOne()) {
-              LLVM_DEBUG(dbgs()
-                         << "EarlyCSE removing guard: " << Inst << '\n');
               salvageKnowledge(&Inst, &AC);
               removeMSSA(Inst);
               Inst.eraseFromParent();
@@ -1395,28 +1348,20 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
     // If the instruction can be simplified (e.g. X+0 = X) then replace it with
     // its simpler value.
     if (Value *V = simplifyInstruction(&Inst, SQ)) {
-      LLVM_DEBUG(dbgs() << "EarlyCSE Simplify: " << Inst << "  to: " << *V
-                        << '\n');
-      if (!DebugCounter::shouldExecute(CSECounter)) {
-        LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-      } else {
-        bool Killed = false;
-        if (!Inst.use_empty()) {
-          Inst.replaceAllUsesWith(V);
-          Changed = true;
-        }
-        if (isInstructionTriviallyDead(&Inst, &TLI)) {
-          salvageKnowledge(&Inst, &AC);
-          removeMSSA(Inst);
-          Inst.eraseFromParent();
-          Changed = true;
-          Killed = true;
-        }
-        if (Changed)
-          ++NumSimplify;
-        if (Killed)
-          continue;
+      bool Killed = false;
+      if (!Inst.use_empty()) {
+        Inst.replaceAllUsesWith(V);
+        Changed = true;
       }
+      if (isInstructionTriviallyDead(&Inst, &TLI)) {
+        salvageKnowledge(&Inst, &AC);
+        removeMSSA(Inst);
+        Inst.eraseFromParent();
+        Changed = true;
+        Killed = true;
+      }
+      if (Killed)
+        continue;
     }
 
     // Make sure stores prior to a potential unwind are not removed, as the
@@ -1435,19 +1380,12 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       }
       // See if the instruction has an available value.  If so, use it.
       if (Value *V = AvailableValues.lookup(&Inst)) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE CSE: " << Inst << "  to: " << *V
-                          << '\n');
-        if (!DebugCounter::shouldExecute(CSECounter)) {
-          LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-          continue;
-        }
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
         salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
-        ++NumCSE;
         continue;
       }
 
@@ -1486,12 +1424,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       // load.
       LoadValue InVal = AvailableLoads.lookup(MemInst.getPointerOperand());
       if (Value *Op = getMatchingValue(InVal, MemInst, CurrentGeneration)) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE CSE LOAD: " << Inst
-                          << "  to: " << *InVal.DefInst << '\n');
-        if (!DebugCounter::shouldExecute(CSECounter)) {
-          LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-          continue;
-        }
         if (InVal.IsLoad)
           if (auto *I = dyn_cast<Instruction>(Op))
             combineMetadataForCSE(I, &Inst, false);
@@ -1501,7 +1433,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
-        ++NumCSELoad;
         continue;
       }
 
@@ -1537,12 +1468,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
           isSameMemGeneration(InVal.second, CurrentGeneration, InVal.first,
                               &Inst) &&
           InVal.first->mayReadFromMemory() == Inst.mayReadFromMemory()) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE CSE CALL: " << Inst
-                          << "  to: " << *InVal.first << '\n');
-        if (!DebugCounter::shouldExecute(CSECounter)) {
-          LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-          continue;
-        }
         combineIRFlags(Inst, InVal.first);
         if (!Inst.use_empty())
           Inst.replaceAllUsesWith(InVal.first);
@@ -1550,7 +1475,6 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
-        ++NumCSECall;
         continue;
       }
 
@@ -1572,15 +1496,12 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
                                ? Offset.trySExtValue()
                                : std::nullopt);
       if (Value *V = AvailableGEPs.lookup(GEPVal)) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE CSE GEP: " << Inst << "  to: " << *V
-                          << '\n');
         combineIRFlags(Inst, V);
         Inst.replaceAllUsesWith(V);
         salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
-        ++NumCSEGEP;
         continue;
       }
 
@@ -1610,16 +1531,10 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
       if (InVal.DefInst &&
           InVal.DefInst ==
               getMatchingValue(InVal, MemInst, CurrentGeneration)) {
-        LLVM_DEBUG(dbgs() << "EarlyCSE DSE (writeback): " << Inst << '\n');
-        if (!DebugCounter::shouldExecute(CSECounter)) {
-          LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-          continue;
-        }
         salvageKnowledge(&Inst, &AC);
         removeMSSA(Inst);
         Inst.eraseFromParent();
         Changed = true;
-        ++NumDSE;
         // We can avoid incrementing the generation count since we were able
         // to eliminate this store.
         continue;
@@ -1637,18 +1552,11 @@ bool EarlyCSE::processNode(DomTreeNode *Node) {
         // location with no intervening loads.  Delete the earlier store.
         if (LastStore) {
           if (overridingStores(ParseMemoryInst(LastStore, TTI), MemInst)) {
-            LLVM_DEBUG(dbgs() << "EarlyCSE DEAD STORE: " << *LastStore
-                              << "  due to: " << Inst << '\n');
-            if (!DebugCounter::shouldExecute(CSECounter)) {
-              LLVM_DEBUG(dbgs() << "Skipping due to debug counter\n");
-            } else {
-              salvageKnowledge(&Inst, &AC);
-              removeMSSA(*LastStore);
-              LastStore->eraseFromParent();
-              Changed = true;
-              ++NumDSE;
-              LastStore = nullptr;
-            }
+            salvageKnowledge(&Inst, &AC);
+            removeMSSA(*LastStore);
+            LastStore->eraseFromParent();
+            Changed = true;
+            LastStore = nullptr;
           }
           // fallthrough - we can exploit information about this store
         }
@@ -1773,16 +1681,12 @@ namespace {
 /// canonicalize things as it goes. It is intended to be fast and catch obvious
 /// cases so that instcombine and other passes are more effective. It is
 /// expected that a later pass of GVN will catch the interesting/hard cases.
-template<bool UseMemorySSA>
-class EarlyCSELegacyCommonPass : public FunctionPass {
+class EarlyCSELegacyPass : public FunctionPass {
 public:
   static char ID;
 
-  EarlyCSELegacyCommonPass() : FunctionPass(ID) {
-    if (UseMemorySSA)
-      initializeEarlyCSEMemSSALegacyPassPass(*PassRegistry::getPassRegistry());
-    else
-      initializeEarlyCSELegacyPassPass(*PassRegistry::getPassRegistry());
+  EarlyCSELegacyPass() : FunctionPass(ID) {
+    initializeEarlyCSELegacyPassPass(*PassRegistry::getPassRegistry());
   }
 
   bool runOnFunction(Function &F) override {
@@ -1793,11 +1697,8 @@ public:
     auto &TTI = getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
     auto &DT = getAnalysis<DominatorTreeWrapperPass>().getDomTree();
     auto &AC = getAnalysis<AssumptionCacheTracker>().getAssumptionCache(F);
-    auto *MSSA =
-        UseMemorySSA ? &getAnalysis<MemorySSAWrapperPass>().getMSSA() : nullptr;
-
     EarlyCSE CSE(getScalarOptions(F), F.getDataLayout(), TLI, TTI, DT, AC,
-                 MSSA);
+                 nullptr);
 
     return CSE.run();
   }
@@ -1807,11 +1708,6 @@ public:
     AU.addRequired<DominatorTreeWrapperPass>();
     AU.addRequired<TargetLibraryInfoWrapperPass>();
     AU.addRequired<TargetTransformInfoWrapperPass>();
-    if (UseMemorySSA) {
-      AU.addRequired<AAResultsWrapperPass>();
-      AU.addRequired<MemorySSAWrapperPass>();
-      AU.addPreserved<MemorySSAWrapperPass>();
-    }
     AU.addPreserved<GlobalsAAWrapperPass>();
     AU.addPreserved<AAResultsWrapperPass>();
     AU.setPreservesCFG();
@@ -1820,9 +1716,6 @@ public:
 
 } // end anonymous namespace
 
-using EarlyCSELegacyPass = EarlyCSELegacyCommonPass</*UseMemorySSA=*/false>;
-
-template<>
 char EarlyCSELegacyPass::ID = 0;
 
 INITIALIZE_PASS_BEGIN(EarlyCSELegacyPass, "early-cse", "Early CSE", false,
@@ -1833,26 +1726,4 @@ INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
 INITIALIZE_PASS_END(EarlyCSELegacyPass, "early-cse", "Early CSE", false, false)
 
-using EarlyCSEMemSSALegacyPass =
-    EarlyCSELegacyCommonPass</*UseMemorySSA=*/true>;
-
-template<>
-char EarlyCSEMemSSALegacyPass::ID = 0;
-
-FunctionPass *llvm::createEarlyCSEPass(bool UseMemorySSA) {
-  if (UseMemorySSA)
-    return new EarlyCSEMemSSALegacyPass();
-  else
-    return new EarlyCSELegacyPass();
-}
-
-INITIALIZE_PASS_BEGIN(EarlyCSEMemSSALegacyPass, "early-cse-memssa",
-                      "Early CSE w/ MemorySSA", false, false)
-INITIALIZE_PASS_DEPENDENCY(TargetTransformInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(AssumptionCacheTracker)
-INITIALIZE_PASS_DEPENDENCY(AAResultsWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(DominatorTreeWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(TargetLibraryInfoWrapperPass)
-INITIALIZE_PASS_DEPENDENCY(MemorySSAWrapperPass)
-INITIALIZE_PASS_END(EarlyCSEMemSSALegacyPass, "early-cse-memssa",
-                    "Early CSE w/ MemorySSA", false, false)
+FunctionPass *llvm::createEarlyCSEPass() { return new EarlyCSELegacyPass(); }

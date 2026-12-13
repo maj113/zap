@@ -23,10 +23,6 @@ class Pass;
 class raw_ostream;
 
 //===----------------------------------------------------------------------===//
-/// createDeadArgEliminationPass - This pass removes arguments from functions
-/// which are not used by the body of the function.
-///
-LLVM_ABI ModulePass *createDeadArgEliminationPass();
 
 } // End llvm namespace
 

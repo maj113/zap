@@ -20,7 +20,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/LoopIterator.h"
@@ -31,8 +30,6 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -43,17 +40,7 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "loop-unroll"
-
-STATISTIC(NumRuntimeUnrolled,
-          "Number of loops unrolled with run-time trip counts");
-static cl::opt<bool> UnrollRuntimeMultiExit(
-    "unroll-runtime-multi-exit", cl::init(false), cl::Hidden,
-    cl::desc("Allow runtime unrolling for loops with multiple exits, when "
-             "epilog is generated"));
-static cl::opt<bool> UnrollRuntimeOtherExitPredictable(
-    "unroll-runtime-other-exit-predictable", cl::init(false), cl::Hidden,
-    cl::desc("Assume the non latch exit block to be predictable"));
+static constexpr bool UnrollRuntimeOtherExitPredictable = false;
 
 // Probability that the loop trip count is so small that after the prolog
 // we do not enter the unrolled loop at all.
@@ -678,14 +665,8 @@ bool llvm::UnrollRuntimeLoopRemainder(
     unsigned SCEVExpansionBudget, bool RuntimeUnrollMultiExit,
     Loop **ResultLoop, std::optional<unsigned> OriginalTripCount,
     BranchProbability OriginalLoopProb) {
-  LLVM_DEBUG(dbgs() << "Trying runtime unrolling on Loop: \n");
-  LLVM_DEBUG(L->dump());
-  LLVM_DEBUG(UseEpilogRemainder ? dbgs() << "Using epilog remainder.\n"
-                                : dbgs() << "Using prolog remainder.\n");
-
   // Make sure the loop is in canonical form.
   if (!L->isLoopSimplifyForm()) {
-    LLVM_DEBUG(dbgs() << "Not in simplify form!\n");
     return false;
   }
 
@@ -697,9 +678,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
 
   if (!LatchBR) {
     // The loop-rotate pass can be helpful to avoid this in many cases.
-    LLVM_DEBUG(
-        dbgs()
-        << "Loop latch not terminated by a conditional branch.\n");
     return false;
   }
 
@@ -709,9 +687,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
   if (L->contains(LatchExit)) {
     // Cloning the loop basic blocks (`CloneLoopBlocks`) requires that one of the
     // targets of the Latch be an exit block out of the loop.
-    LLVM_DEBUG(
-        dbgs()
-        << "One of the loop latch successors must be the exit block.\n");
     return false;
   }
 
@@ -726,21 +701,12 @@ bool llvm::UnrollRuntimeLoopRemainder(
     if (!PreserveLCSSA)
       return false;
 
-    // Priority goes to UnrollRuntimeMultiExit if it's supplied.
-    if (UnrollRuntimeMultiExit.getNumOccurrences()) {
-      if (!UnrollRuntimeMultiExit)
-        return false;
-    } else {
-      // Otherwise perform multi-exit unrolling, if either the target indicates
-      // it is profitable or the general profitability heuristics apply.
-      if (!RuntimeUnrollMultiExit &&
-          !canProfitablyRuntimeUnrollMultiExitLoop(
-              L, TTI, OtherExits, LatchExit, UseEpilogRemainder)) {
-        LLVM_DEBUG(dbgs() << "Multiple exit/exiting blocks in loop and "
-                             "multi-exit unrolling not enabled!\n");
-        return false;
-      }
-    }
+    // Perform multi-exit unrolling if either the target indicates it is
+    // profitable or the general profitability heuristics apply.
+    if (!RuntimeUnrollMultiExit &&
+        !canProfitablyRuntimeUnrollMultiExitLoop(L, TTI, OtherExits, LatchExit,
+                                                 UseEpilogRemainder))
+      return false;
   }
   // Use Scalar Evolution to compute the trip count. This allows more loops to
   // be unrolled than relying on induction var simplification.
@@ -754,7 +720,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
   // exiting blocks).
   const SCEV *BECountSC = SE->getExitCount(L, Latch);
   if (isa<SCEVCouldNotCompute>(BECountSC)) {
-    LLVM_DEBUG(dbgs() << "Could not compute exit block SCEV\n");
     return false;
   }
 
@@ -765,7 +730,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
   const SCEV *TripCountSC =
       SE->getAddExpr(BECountSC, SE->getConstant(BECountSC->getType(), 1));
   if (isa<SCEVCouldNotCompute>(TripCountSC)) {
-    LLVM_DEBUG(dbgs() << "Could not compute trip count SCEV.\n");
     return false;
   }
 
@@ -775,16 +739,12 @@ bool llvm::UnrollRuntimeLoopRemainder(
   if (!AllowExpensiveTripCount &&
       Expander.isHighCostExpansion(TripCountSC, L, SCEVExpansionBudget, TTI,
                                    PreHeaderBR)) {
-    LLVM_DEBUG(dbgs() << "High cost for expanding trip count scev!\n");
     return false;
   }
 
   // This constraint lets us deal with an overflowing trip count easily; see the
   // comment on ModVal below.
   if (Log2_32(Count) > BEWidth) {
-    LLVM_DEBUG(
-        dbgs()
-        << "Count failed constraint on overflow trip count calculation.\n");
     return false;
   }
 
@@ -1130,7 +1090,6 @@ bool llvm::UnrollRuntimeLoopRemainder(
 
   auto UnrollResult = LoopUnrollResult::Unmodified;
   if (remainderLoop && UnrollRemainder) {
-    LLVM_DEBUG(dbgs() << "Unrolling remainder loop\n");
     UnrollLoopOptions ULO;
     ULO.Count = Count - 1;
     ULO.Force = false;
@@ -1146,6 +1105,5 @@ bool llvm::UnrollRuntimeLoopRemainder(
 
   if (ResultLoop && UnrollResult != LoopUnrollResult::FullyUnrolled)
     *ResultLoop = remainderLoop;
-  NumRuntimeUnrolled++;
   return true;
 }

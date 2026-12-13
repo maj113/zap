@@ -186,8 +186,6 @@ struct SCEVUseT : private PointerIntPair<SCEVPtrT, 2> {
   /// stream.  This should really only be used for debugging purposes.
   void print(raw_ostream &OS) const;
 
-  /// This method is used for debugging.
-  void dump() const;
 
 private:
   using Base::setFromOpaqueValue;
@@ -350,8 +348,6 @@ public:
   /// stream.  This should really only be used for debugging purposes.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-  /// This method is used for debugging.
-  LLVM_ABI void dump() const;
 
   /// Compute and set the canonical SCEV, by constructing a SCEV with the same
   /// operands, but all SCEVUse flags dropped.
@@ -2655,24 +2651,6 @@ public:
   LLVM_ABI ScalarEvolution run(Function &F, FunctionAnalysisManager &AM);
 };
 
-/// Verifier pass for the \c ScalarEvolutionAnalysis results.
-class ScalarEvolutionVerifierPass
-    : public RequiredPassInfoMixin<ScalarEvolutionVerifierPass> {
-public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Printer pass for the \c ScalarEvolutionAnalysis results.
-class ScalarEvolutionPrinterPass
-    : public RequiredPassInfoMixin<ScalarEvolutionPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit ScalarEvolutionPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 class LLVM_ABI ScalarEvolutionWrapperPass : public FunctionPass {
   std::unique_ptr<ScalarEvolution> SE;
 
@@ -2841,14 +2819,6 @@ void SCEVUseT<SCEVPtrT>::print(raw_ostream &OS) const {
   if (any(Flags & SCEV::FlagNSW))
     OS << "<u nsw>";
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-template <typename SCEVPtrT>
-LLVM_DUMP_METHOD void SCEVUseT<SCEVPtrT>::dump() const {
-  print(dbgs());
-  dbgs() << '\n';
-}
-#endif
 
 } // end namespace llvm
 

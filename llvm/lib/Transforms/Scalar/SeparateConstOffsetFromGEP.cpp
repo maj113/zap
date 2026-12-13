@@ -128,7 +128,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/SeparateConstOffsetFromGEP.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
@@ -1537,28 +1536,3 @@ void SeparateConstOffsetFromGEP::swapGEPOperand(GetElementPtrInst *First,
   First->setIsInBounds(true);
 }
 
-void SeparateConstOffsetFromGEPPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<SeparateConstOffsetFromGEPPass> *>(this)
-      ->printPipeline(OS, MapClassName2PassName);
-  OS << '<';
-  if (LowerGEP)
-    OS << "lower-gep";
-  OS << '>';
-}
-
-PreservedAnalyses
-SeparateConstOffsetFromGEPPass::run(Function &F, FunctionAnalysisManager &AM) {
-  auto *DT = &AM.getResult<DominatorTreeAnalysis>(F);
-  auto *LI = &AM.getResult<LoopAnalysis>(F);
-  auto *TLI = &AM.getResult<TargetLibraryAnalysis>(F);
-  auto GetTTI = [&AM](Function &F) -> TargetTransformInfo & {
-    return AM.getResult<TargetIRAnalysis>(F);
-  };
-  SeparateConstOffsetFromGEP Impl(DT, LI, TLI, GetTTI, LowerGEP);
-  if (!Impl.run(F))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

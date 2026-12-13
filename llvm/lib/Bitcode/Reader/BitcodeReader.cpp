@@ -53,7 +53,6 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsARM.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
@@ -66,7 +65,6 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/ErrorOr.h"
@@ -4911,17 +4909,11 @@ Error BitcodeReader::propagateAttributeTypes(CallBase *CB,
   case Intrinsic::aarch64_ldaxr:
   case Intrinsic::aarch64_ldxr:
   case Intrinsic::aarch64_stlxr:
-  case Intrinsic::aarch64_stxr:
-  case Intrinsic::arm_ldaex:
-  case Intrinsic::arm_ldrex:
-  case Intrinsic::arm_stlex:
-  case Intrinsic::arm_strex: {
+  case Intrinsic::aarch64_stxr: {
     unsigned ArgNo;
     switch (CB->getIntrinsicID()) {
     case Intrinsic::aarch64_stlxr:
     case Intrinsic::aarch64_stxr:
-    case Intrinsic::arm_stlex:
-    case Intrinsic::arm_strex:
       ArgNo = 1;
       break;
     default:
@@ -7270,8 +7262,6 @@ Error BitcodeReader::materializeModule() {
   UpgradeDebugInfo(*TheModule);
 
   UpgradeModuleFlags(*TheModule);
-
-  UpgradeNVVMAnnotations(*TheModule);
 
   UpgradeARCRuntime(*TheModule);
 

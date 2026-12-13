@@ -87,9 +87,6 @@ struct PassInfoMixin : detail::InfoMixin<DerivedT> {
     OS << PassName;
   }
 };
-
-LLVM_ABI bool shouldSkipOptimizationForOptBisect(IRUnitRef IR,
-                                                 StringRef PassName);
 } // namespace detail
 
 class Function;
@@ -102,11 +99,6 @@ template <typename IRUnitT, typename... ExtraArgTs> class AnalysisManager;
 template <typename DerivedT>
 struct RequiredPassInfoMixin : detail::PassInfoMixin<DerivedT> {
   static bool isRequired() { return true; }
-
-public:
-  bool shouldSkipOptimizationForOptBisect(IRUnitRef IR) {
-    return detail::shouldSkipOptimizationForOptBisect(IR, DerivedT::name());
-  }
 };
 
 /// A CRTP mix-in for passes that can be skipped.
@@ -965,19 +957,6 @@ struct InvalidateAnalysisPass
     auto ClassName = AnalysisT::name();
     auto PassName = MapClassName2PassName(ClassName);
     OS << "invalidate<" << PassName << '>';
-  }
-};
-
-/// A utility pass that does nothing, but preserves no analyses.
-///
-/// Because this preserves no analyses, any analysis passes queried after this
-/// pass runs will recompute fresh results.
-struct InvalidateAllAnalysesPass
-    : OptionalPassInfoMixin<InvalidateAllAnalysesPass> {
-  /// Run this pass over some unit of IR.
-  template <typename IRUnitT, typename AnalysisManagerT, typename... ExtraArgTs>
-  PreservedAnalyses run(IRUnitT &, AnalysisManagerT &, ExtraArgTs &&...) {
-    return PreservedAnalyses::none();
   }
 };
 

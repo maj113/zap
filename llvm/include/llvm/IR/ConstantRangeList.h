@@ -19,7 +19,6 @@
 #include "llvm/ADT/APInt.h"
 #include "llvm/IR/ConstantRange.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -95,9 +94,6 @@ public:
   /// Print out the ranges to a stream.
   LLVM_ABI void print(raw_ostream &OS) const;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dump() const;
-#endif
 };
 
 } // end namespace llvm

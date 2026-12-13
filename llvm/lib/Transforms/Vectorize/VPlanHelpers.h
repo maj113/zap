@@ -370,20 +370,6 @@ struct VPCostContext {
   /// scalarization rather than widened.
   static bool isFreeScalarIntrinsic(Intrinsic::ID ID);
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  /// Return a VPSlotTracker to re-use for printing, lazily constructing it on
-  /// first use. Returns nullptr if slot-tracker re-use was not requested at
-  /// construction.
-  VPSlotTracker *getSlotTracker();
-
-private:
-  /// VPlan to build the printing VPSlotTracker for, or nullptr if slot-tracker
-  /// re-use was not requested.
-  const VPlan *PlanForSlotTracker = nullptr;
-
-  /// SlotTracker to re-use when printing, lazily constructed by getSlotTracker.
-  std::unique_ptr<VPSlotTracker> SlotTracker;
-#endif
 };
 
 /// This class can be used to assign names to VPValues. For VPValues without
@@ -450,55 +436,6 @@ public:
   /// Returns the module the plan operates on, if any.
   const Module *getModule() const { return F ? F->getParent() : nullptr; }
 };
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-/// VPlanPrinter prints a given VPlan to a given output stream. The printing is
-/// indented and follows the dot format.
-class VPlanPrinter {
-  raw_ostream &OS;
-  const VPlan &Plan;
-  unsigned Depth = 0;
-  unsigned TabWidth = 2;
-  std::string Indent;
-  unsigned BID = 0;
-  SmallDenseMap<const VPBlockBase *, unsigned> BlockID;
-
-  VPSlotTracker SlotTracker;
-
-  /// Handle indentation.
-  void bumpIndent(int b) { Indent = std::string((Depth += b) * TabWidth, ' '); }
-
-  /// Print a given \p Block of the Plan.
-  void dumpBlock(const VPBlockBase *Block);
-
-  /// Print the information related to the CFG edges going out of a given
-  /// \p Block, followed by printing the successor blocks themselves.
-  void dumpEdges(const VPBlockBase *Block);
-
-  /// Print a given \p BasicBlock, including its VPRecipes, followed by printing
-  /// its successor blocks.
-  void dumpBasicBlock(const VPBasicBlock *BasicBlock);
-
-  /// Print a given \p Region of the Plan.
-  void dumpRegion(const VPRegionBlock *Region);
-
-  unsigned getOrCreateBID(const VPBlockBase *Block) {
-    return BlockID.count(Block) ? BlockID[Block] : BlockID[Block] = BID++;
-  }
-
-  Twine getUID(const VPBlockBase *Block);
-
-  /// Print the information related to a CFG edge between two VPBlockBases.
-  void drawEdge(const VPBlockBase *From, const VPBlockBase *To, bool Hidden,
-                const Twine &Label);
-
-public:
-  VPlanPrinter(raw_ostream &O, const VPlan &P)
-      : OS(O), Plan(P), SlotTracker(&P) {}
-
-  LLVM_DUMP_METHOD void dump();
-};
-#endif
 
 /// Check if a constant \p CI can be safely treated as having been extended
 /// from a narrower type with the given extension kind.

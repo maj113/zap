@@ -27,7 +27,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -47,7 +46,6 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/LoopSimplify.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
@@ -63,10 +61,6 @@
 using namespace llvm;
 
 #define LLE_OPTION "loop-load-elim"
-#define DEBUG_TYPE LLE_OPTION
-
-STATISTIC(NumLoopLoadEliminted, "Number of loads eliminated by LLE");
-
 namespace {
 
 /// Represent a store-to-forwarding candidate.
@@ -297,11 +291,6 @@ public:
 
     Candidates.remove_if([&](const StoreToLoadForwardingCandidate &Cand) {
       if (LoadToSingleCand[Cand.Load] != &Cand) {
-        LLVM_DEBUG(
-            dbgs() << "Removing from candidates: \n"
-                   << Cand
-                   << "  The load may have multiple stores forwarding to "
-                   << "it\n");
         return true;
       }
       return false;
@@ -408,10 +397,6 @@ public:
               return false;
             });
 
-    LLVM_DEBUG(dbgs() << "\nPointer Checks (count: " << Checks.size()
-                      << "):\n");
-    LLVM_DEBUG(LAI.getRuntimePointerChecking()->printChecks(dbgs(), Checks));
-
     return Checks;
   }
 
@@ -483,8 +468,6 @@ public:
   /// candidates, add run-time checks and perform transformation.
   bool processLoop() {
     const ScalarOptions &Opts = getScalarOptions(*L);
-    LLVM_DEBUG(dbgs() << "\nIn \"" << L->getHeader()->getParent()->getName()
-                      << "\" checking " << *L << "\n");
 
     // Look for store-to-load forwarding cases across the
     // backedge. E.g.:
@@ -522,8 +505,6 @@ public:
     // Filter the candidates further.
     SmallVector<StoreToLoadForwardingCandidate, 4> Candidates;
     for (const StoreToLoadForwardingCandidate &Cand : StoreToLoadDependences) {
-      LLVM_DEBUG(dbgs() << "Candidate " << Cand);
-
       // Make sure that the stored values is available everywhere in the loop in
       // the next iteration.
       if (!doesStoreDominatesAllLatches(Cand.Store->getParent(), L, DT))
@@ -547,10 +528,6 @@ public:
           "Storing to something other than indvar?");
 
       Candidates.push_back(Cand);
-      LLVM_DEBUG(
-          dbgs()
-          << Candidates.size()
-          << ". Valid store-to-load forwarding across the loop backedge\n");
     }
     if (Candidates.empty())
       return false;
@@ -562,34 +539,26 @@ public:
     // Too many checks are likely to outweigh the benefits of forwarding.
     if (Checks.size() >
         Candidates.size() * Opts.runtime_check_per_loop_load_elim) {
-      LLVM_DEBUG(dbgs() << "Too many run-time checks needed.\n");
       return false;
     }
 
     if (LAI.getPSE().getPredicate().getComplexity() >
         Opts.loop_load_elimination_scev_check_threshold) {
-      LLVM_DEBUG(dbgs() << "Too many SCEV run-time checks needed.\n");
       return false;
     }
 
     if (!L->isLoopSimplifyForm()) {
-      LLVM_DEBUG(dbgs() << "Loop is not is loop-simplify form");
       return false;
     }
 
     if (!Checks.empty() || !LAI.getPSE().getPredicate().isAlwaysTrue()) {
       if (LAI.hasConvergentOp()) {
-        LLVM_DEBUG(dbgs() << "Versioning is needed but not allowed with "
-                             "convergent calls\n");
         return false;
       }
 
       auto *HeaderBB = L->getHeader();
       if (llvm::shouldOptimizeForSize(HeaderBB, PSI, BFI,
                                       PGSOQueryType::IRPass)) {
-        LLVM_DEBUG(
-            dbgs() << "Versioning is needed but not allowed when optimizing "
-                      "for size.\n");
         return false;
       }
 
@@ -620,7 +589,6 @@ public:
     SCEVExpander SEE(*PSE.getSE(), "storeforward");
     for (const auto &Cand : Candidates)
       propagateStoredValueToLoadUsers(Cand, SEE);
-    NumLoopLoadEliminted += Candidates.size();
 
     return true;
   }

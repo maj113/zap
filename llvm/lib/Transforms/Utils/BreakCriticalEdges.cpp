@@ -14,10 +14,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Utils/BreakCriticalEdges.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/BranchProbabilityInfo.h"
 #include "llvm/Analysis/CFG.h"
@@ -34,67 +32,6 @@
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "break-crit-edges"
-
-STATISTIC(NumBroken, "Number of blocks inserted");
-
-namespace {
-struct BreakCriticalEdges : public FunctionPass {
-  static char ID; // Pass identification, replacement for typeid
-  BreakCriticalEdges() : FunctionPass(ID) {
-    initializeBreakCriticalEdgesPass(*PassRegistry::getPassRegistry());
-  }
-
-  bool runOnFunction(Function &F) override {
-    auto *DTWP = getAnalysisIfAvailable<DominatorTreeWrapperPass>();
-    auto *DT = DTWP ? &DTWP->getDomTree() : nullptr;
-
-    auto *PDTWP = getAnalysisIfAvailable<PostDominatorTreeWrapperPass>();
-    auto *PDT = PDTWP ? &PDTWP->getPostDomTree() : nullptr;
-
-    auto *LIWP = getAnalysisIfAvailable<LoopInfoWrapperPass>();
-    auto *LI = LIWP ? &LIWP->getLoopInfo() : nullptr;
-    unsigned N = SplitAllCriticalEdges(
-        F, CriticalEdgeSplittingOptions(DT, LI, nullptr, PDT));
-    NumBroken += N;
-    return N > 0;
-  }
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.addPreserved<DominatorTreeWrapperPass>();
-    AU.addPreserved<LoopInfoWrapperPass>();
-
-    // No loop canonicalization guarantees are broken by this pass.
-    AU.addPreservedID(LoopSimplifyID);
-  }
-};
-} // namespace
-
-char BreakCriticalEdges::ID = 0;
-INITIALIZE_PASS(BreakCriticalEdges, "break-crit-edges",
-                "Break critical edges in CFG", false, false)
-
-// Publicly exposed interface to pass...
-char &llvm::BreakCriticalEdgesID = BreakCriticalEdges::ID;
-
-FunctionPass *llvm::createBreakCriticalEdgesPass() {
-  return new BreakCriticalEdges();
-}
-
-PreservedAnalyses BreakCriticalEdgesPass::run(Function &F,
-                                              FunctionAnalysisManager &AM) {
-  auto *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
-  auto *LI = AM.getCachedResult<LoopAnalysis>(F);
-  unsigned N = SplitAllCriticalEdges(F, CriticalEdgeSplittingOptions(DT, LI));
-  NumBroken += N;
-  if (N == 0)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  PA.preserve<LoopAnalysis>();
-  return PA;
-}
 
 //===----------------------------------------------------------------------===//
 //    Implementation of the external critical edge manipulation functions

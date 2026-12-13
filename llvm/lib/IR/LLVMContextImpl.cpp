@@ -15,7 +15,6 @@
 #include "llvm/ADT/StringMapEntry.h"
 #include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/OptBisect.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/Support/Compiler.h"
@@ -232,16 +231,4 @@ LLVMContextImpl::getSyncScopeName(SyncScope::ID Id) const {
     return SSE.first();
   }
   return std::nullopt;
-}
-
-/// Gets the OptPassGate for this LLVMContextImpl, which defaults to the
-/// singleton OptBisect if not explicitly set.
-OptPassGate &LLVMContextImpl::getOptPassGate() const {
-  if (!OPG)
-    OPG = &getGlobalPassGate();
-  return *OPG;
-}
-
-void LLVMContextImpl::setOptPassGate(OptPassGate& OPG) {
-  this->OPG = &OPG;
 }

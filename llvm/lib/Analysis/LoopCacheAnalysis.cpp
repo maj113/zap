@@ -36,11 +36,8 @@
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "loop-cache-cost"
 
 /// Retrieve the innermost loop in the given loop nest \p Loops. It returns a
 /// nullptr if any loops in the loop vector supplied has more than one sibling.
@@ -102,8 +99,6 @@ static const SCEV *computeTripCount(const Loop &L, const SCEV &ElemSize,
                               : nullptr;
 
   if (!TripCount) {
-    LLVM_DEBUG(dbgs() << "Trip count of loop " << L.getName()
-               << " could not be computed, using DefaultTripCount\n");
     TripCount = SE.getConstant(ElemSize.getType(),
                                getAnalysisOptions(L).default_trip_count);
   }
@@ -139,9 +134,6 @@ IndexedReference::IndexedReference(Instruction &StoreOrLoadInst,
          "Expecting a load or store instruction");
 
   IsValid = delinearize(LI);
-  if (IsValid)
-    LLVM_DEBUG(dbgs().indent(2) << "Succesfully delinearized: " << *this
-                                << "\n");
 }
 
 std::optional<bool>
@@ -150,24 +142,17 @@ IndexedReference::hasSpacialReuse(const IndexedReference &Other, unsigned CLS,
   assert(IsValid && "Expecting a valid reference");
 
   if (BasePointer != Other.getBasePointer() && !isAliased(Other, AA)) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "No spacial reuse: different base pointers\n");
     return false;
   }
 
   unsigned NumSubscripts = getNumSubscripts();
   if (NumSubscripts != Other.getNumSubscripts()) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "No spacial reuse: different number of subscripts\n");
     return false;
   }
 
   // all subscripts must be equal, except the leftmost one (the last one).
   for (auto SubNum : seq<unsigned>(0, NumSubscripts - 1)) {
     if (getSubscript(SubNum) != Other.getSubscript(SubNum)) {
-      LLVM_DEBUG(dbgs().indent(2) << "No spacial reuse, different subscripts: "
-                                  << "\n\t" << *getSubscript(SubNum) << "\n\t"
-                                  << *Other.getSubscript(SubNum) << "\n");
       return false;
     }
   }
@@ -180,21 +165,10 @@ IndexedReference::hasSpacialReuse(const IndexedReference &Other, unsigned CLS,
       SE.getMinusSCEV(LastSubscript, OtherLastSubscript));
 
   if (Diff == nullptr) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "No spacial reuse, difference between subscript:\n\t"
-               << *LastSubscript << "\n\t" << OtherLastSubscript
-               << "\nis not constant.\n");
     return std::nullopt;
   }
 
   bool InSameCacheLine = (Diff->getValue()->getSExtValue() < CLS);
-
-  LLVM_DEBUG({
-    if (InSameCacheLine)
-      dbgs().indent(2) << "Found spacial reuse.\n";
-    else
-      dbgs().indent(2) << "No spacial reuse.\n";
-  });
 
   return InSameCacheLine;
 }
@@ -206,8 +180,6 @@ IndexedReference::hasTemporalReuse(const IndexedReference &Other,
   assert(IsValid && "Expecting a valid reference");
 
   if (BasePointer != Other.getBasePointer() && !isAliased(Other, AA)) {
-    LLVM_DEBUG(dbgs().indent(2)
-               << "No temporal reuse: different base pointer\n");
     return false;
   }
 
@@ -215,12 +187,10 @@ IndexedReference::hasTemporalReuse(const IndexedReference &Other,
       DI.depends(&StoreOrLoadInst, &Other.StoreOrLoadInst);
 
   if (D == nullptr) {
-    LLVM_DEBUG(dbgs().indent(2) << "No temporal reuse: no dependence\n");
     return false;
   }
 
   if (D->isLoopIndependent()) {
-    LLVM_DEBUG(dbgs().indent(2) << "Found temporal reuse\n");
     return true;
   }
 
@@ -234,46 +204,31 @@ IndexedReference::hasTemporalReuse(const IndexedReference &Other,
     const SCEVConstant *SCEVConst = dyn_cast_or_null<SCEVConstant>(Distance);
 
     if (SCEVConst == nullptr) {
-      LLVM_DEBUG(dbgs().indent(2) << "No temporal reuse: distance unknown\n");
       return std::nullopt;
     }
 
     const ConstantInt &CI = *SCEVConst->getValue();
     if (Level != LoopDepth && !CI.isZero()) {
-      LLVM_DEBUG(dbgs().indent(2)
-                 << "No temporal reuse: distance is not zero at depth=" << Level
-                 << "\n");
       return false;
     } else if (Level == LoopDepth && CI.getSExtValue() > MaxDistance) {
-      LLVM_DEBUG(
-          dbgs().indent(2)
-          << "No temporal reuse: distance is greater than MaxDistance at depth="
-          << Level << "\n");
       return false;
     }
   }
 
-  LLVM_DEBUG(dbgs().indent(2) << "Found temporal reuse\n");
   return true;
 }
 
 CacheCostTy IndexedReference::computeRefCost(const Loop &L,
                                              unsigned CLS) const {
   assert(IsValid && "Expecting a valid reference");
-  LLVM_DEBUG({
-    dbgs().indent(2) << "Computing cache cost for:\n";
-    dbgs().indent(4) << *this << "\n";
-  });
 
   // If the indexed reference is loop invariant the cost is one.
   if (isLoopInvariant(L)) {
-    LLVM_DEBUG(dbgs().indent(4) << "Reference is loop invariant: RefCost=1\n");
     return 1;
   }
 
   const SCEV *TripCount = computeTripCount(L, *Sizes.back(), SE);
   assert(TripCount && "Expecting valid TripCount");
-  LLVM_DEBUG(dbgs() << "TripCount=" << *TripCount << "\n");
 
   const SCEV *RefCost = nullptr;
   const SCEV *Stride = nullptr;
@@ -293,10 +248,6 @@ CacheCostTy IndexedReference::computeRefCost(const Loop &L,
     // to say one cache line is used rather than zero cache line
     // is used.
     RefCost = SE.getUDivCeilSCEV(Numerator, CacheLineSize);
-
-    LLVM_DEBUG(dbgs().indent(4)
-               << "Access is consecutive: RefCost=(TripCount*Stride)/CLS="
-               << *RefCost << "\n");
   } else {
     // If the indexed reference is not 'consecutive' the cost is proportional to
     // the trip count and the depth of the dimension which the subject loop
@@ -325,9 +276,6 @@ CacheCostTy IndexedReference::computeRefCost(const Loop &L,
       RefCost = SE.getMulExpr(SE.getNoopOrZeroExtend(RefCost, WiderType),
                               SE.getNoopOrZeroExtend(TripCount, WiderType));
     }
-
-    LLVM_DEBUG(dbgs().indent(4)
-               << "Access is not consecutive: RefCost=" << *RefCost << "\n");
   }
   assert(RefCost && "Expecting a valid RefCost");
 
@@ -339,10 +287,6 @@ CacheCostTy IndexedReference::computeRefCost(const Loop &L,
     return ConstantCost->getValue()->getLimitedValue(
         std::numeric_limits<int64_t>::max());
 
-  LLVM_DEBUG(dbgs().indent(4)
-             << "RefCost is not a constant! Setting to RefCost=InvalidCost "
-                "(invalid value).\n");
-
   return CacheCostTy::getInvalid();
 }
 
@@ -350,7 +294,6 @@ bool IndexedReference::delinearize(const LoopInfo &LI) {
   assert(Subscripts.empty() && "Subscripts should be empty");
   assert(Sizes.empty() && "Sizes should be empty");
   assert(!IsValid && "Should be called once from the constructor");
-  LLVM_DEBUG(dbgs() << "Delinearizing: " << StoreOrLoadInst << "\n");
 
   const SCEV *ElemSize = SE.getElementSize(&StoreOrLoadInst);
   const BasicBlock *BB = StoreOrLoadInst.getParent();
@@ -361,9 +304,6 @@ bool IndexedReference::delinearize(const LoopInfo &LI) {
 
     BasePointer = dyn_cast<SCEVUnknown>(SE.getPointerBase(AccessFn));
     if (BasePointer == nullptr) {
-      LLVM_DEBUG(
-          dbgs().indent(2)
-          << "ERROR: failed to delinearize, can't identify base pointer\n");
       return false;
     }
 
@@ -373,14 +313,10 @@ bool IndexedReference::delinearize(const LoopInfo &LI) {
     // Try to delinearize fixed-size arrays.
     if (delinearizeFixedSizeArray(SE, AccessFn, Subscripts, Sizes, ElemSize)) {
       IsFixedSize = true;
-      LLVM_DEBUG(dbgs().indent(2) << "In Loop '" << L->getName()
-                                  << "', AccessFn: " << *AccessFn << "\n");
     }
 
     // Try to delinearize parametric-size arrays.
     if (!IsFixedSize) {
-      LLVM_DEBUG(dbgs().indent(2) << "In Loop '" << L->getName()
-                                  << "', AccessFn: " << *AccessFn << "\n");
       Sizes.clear();
       llvm::delinearize(SE, AccessFn, Subscripts, Sizes,
                         SE.getElementSize(&StoreOrLoadInst));
@@ -391,8 +327,6 @@ bool IndexedReference::delinearize(const LoopInfo &LI) {
       // Attempt to determine whether we have a single dimensional array access.
       // before giving up.
       if (!isOneDimensionalArray(*AccessFn, *ElemSize, *L, SE)) {
-        LLVM_DEBUG(dbgs().indent(2)
-                   << "ERROR: failed to delinearize reference\n");
         Subscripts.clear();
         Sizes.clear();
         return false;
@@ -558,7 +492,6 @@ getCacheCostImpl(Loop &Root, LoopInfo &LI, ScalarEvolution &SE,
                  TargetTransformInfo &TTI, AAResults &AA, DependenceInfo &DI,
                  std::optional<unsigned> TRT) {
   if (!Root.isOutermost()) {
-    LLVM_DEBUG(dbgs() << "Expecting the outermost loop in a loop nest\n");
     return nullptr;
   }
 
@@ -566,8 +499,6 @@ getCacheCostImpl(Loop &Root, LoopInfo &LI, ScalarEvolution &SE,
   append_range(Loops, breadth_first(&Root));
 
   if (!getInnerMostLoop(Loops)) {
-    LLVM_DEBUG(dbgs() << "Cannot compute cache cost of loop nest with more "
-                         "than one innermost loop\n");
     return nullptr;
   }
 
@@ -581,12 +512,10 @@ CacheCost::getCacheCost(Loop &Root, LoopStandardAnalysisResults &AR,
 }
 
 void CacheCost::calculateCacheFootprint() {
-  LLVM_DEBUG(dbgs() << "POPULATING REFERENCE GROUPS\n");
   ReferenceGroupsTy RefGroups;
   if (!populateReferenceGroups(RefGroups))
     return;
 
-  LLVM_DEBUG(dbgs() << "COMPUTING LOOP CACHE COSTS\n");
   for (const Loop *L : Loops) {
     assert(llvm::none_of(
                LoopCosts,
@@ -619,11 +548,6 @@ bool CacheCost::populateReferenceGroups(ReferenceGroupsTy &RefGroups) const {
       bool Added = false;
       for (ReferenceGroupTy &RefGroup : RefGroups) {
         const IndexedReference &Representative = *RefGroup.front();
-        LLVM_DEBUG({
-          dbgs() << "References:\n";
-          dbgs().indent(2) << *R << "\n";
-          dbgs().indent(2) << Representative << "\n";
-        });
 
 
        // FIXME: Both positive and negative access functions will be placed
@@ -661,27 +585,12 @@ bool CacheCost::populateReferenceGroups(ReferenceGroupsTy &RefGroups) const {
   if (RefGroups.empty())
     return false;
 
-  LLVM_DEBUG({
-    dbgs() << "\nIDENTIFIED REFERENCE GROUPS:\n";
-    int n = 1;
-    for (const ReferenceGroupTy &RG : RefGroups) {
-      dbgs().indent(2) << "RefGroup " << n << ":\n";
-      for (const auto &IR : RG)
-        dbgs().indent(4) << *IR << "\n";
-      n++;
-    }
-    dbgs() << "\n";
-  });
-
   return true;
 }
 
 CacheCostTy
 CacheCost::computeLoopCacheCost(const Loop &L,
                                 const ReferenceGroupsTy &RefGroups) const {
-  LLVM_DEBUG(dbgs() << "Considering loop '" << L.getName()
-                    << "' as innermost loop.\n");
-
   // Compute the product of the trip counts of each other loop in the nest.
   CacheCostTy TripCountsProduct = 1;
   for (const auto &TC : TripCounts) {
@@ -696,9 +605,6 @@ CacheCost::computeLoopCacheCost(const Loop &L,
     LoopCost += RefGroupCost * TripCountsProduct;
   }
 
-  LLVM_DEBUG(dbgs().indent(2) << "Loop '" << L.getName()
-                              << "' has cost=" << LoopCost << "\n");
-
   return LoopCost;
 }
 
@@ -711,22 +617,3 @@ CacheCostTy CacheCost::computeRefGroupCacheCost(const ReferenceGroupTy &RG,
 }
 
 //===----------------------------------------------------------------------===//
-// LoopCachePrinterPass implementation
-//
-PreservedAnalyses LoopCachePrinterPass::run(Function &F,
-                                            FunctionAnalysisManager &FAM) {
-  OS << "Printing analysis 'Loop Cache Analysis' for function '" << F.getName()
-     << "':\n";
-
-  auto &LI = FAM.getResult<LoopAnalysis>(F);
-  auto &SE = FAM.getResult<ScalarEvolutionAnalysis>(F);
-  auto &TTI = FAM.getResult<TargetIRAnalysis>(F);
-  auto &AA = FAM.getResult<AAManager>(F);
-  auto &DI = FAM.getResult<DependenceAnalysis>(F);
-  for (Loop *L : LI.getTopLevelLoops())
-    if (std::unique_ptr<CacheCost> CC =
-            getCacheCostImpl(*L, LI, SE, TTI, AA, DI, /*TRT=*/std::nullopt))
-      OS << *CC;
-
-  return PreservedAnalyses::all();
-}

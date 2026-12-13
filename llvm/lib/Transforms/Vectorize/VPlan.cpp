@@ -67,17 +67,6 @@ const char LLVMLoopVectorizeFollowupEpilogue[] =
     "llvm.loop.vectorize.followup_epilogue";
 /// @}
 
-#define DEBUG_TYPE "loop-vectorize"
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-raw_ostream &llvm::operator<<(raw_ostream &OS, const VPRecipeBase &R) {
-  const VPBasicBlock *Parent = R.getParent();
-  VPSlotTracker SlotTracker(Parent ? Parent->getPlan() : nullptr);
-  R.print(OS, "", SlotTracker);
-  return OS;
-}
-#endif
-
 Value *VPLane::getAsRuntimeExpr(IRBuilderBase &Builder,
                                 const ElementCount &VF) const {
   switch (LaneKind) {
@@ -90,29 +79,6 @@ Value *VPLane::getAsRuntimeExpr(IRBuilderBase &Builder,
   }
   llvm_unreachable("Unknown lane kind");
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPValue::print(raw_ostream &OS, VPSlotTracker &SlotTracker) const {
-  if (const VPRecipeBase *R = getDefiningRecipe())
-    R->print(OS, "", SlotTracker);
-  else
-    printAsOperand(OS, SlotTracker);
-}
-
-void VPValue::dump() const {
-  const VPRecipeBase *Instr = getDefiningRecipe();
-  VPSlotTracker SlotTracker(
-      (Instr && Instr->getParent()) ? Instr->getParent()->getPlan() : nullptr);
-  print(dbgs(), SlotTracker);
-  dbgs() << "\n";
-}
-
-void VPRecipeBase::dump() const {
-  VPSlotTracker SlotTracker(getParent() ? getParent()->getPlan() : nullptr);
-  print(dbgs(), "", SlotTracker);
-  dbgs() << "\n";
-}
-#endif
 
 #if !defined(NDEBUG)
 bool VPRecipeValue::isDefinedBy(const VPDef *D) const {
@@ -308,22 +274,14 @@ Value *VPTransformState::get(const VPValue *Def, bool NeedsSingleScalar) {
 
 void VPTransformState::setDebugLocFrom(DebugLoc DL) {
   const DILocation *DIL = DL;
-  // When a FSDiscriminator is enabled, we don't need to add the multiply
-  // factors to the discriminators.
   if (DIL &&
-      Builder.GetInsertBlock()
-          ->getParent()
-          ->shouldEmitDebugInfoForProfiling() &&
-      !EnableFSDiscriminator) {
+      Builder.GetInsertBlock()->getParent()->shouldEmitDebugInfoForProfiling()) {
     // FIXME: For scalable vectors, assume vscale=1.
     unsigned UF = Plan->getConcreteUF();
     auto NewDIL =
         DIL->cloneByMultiplyingDuplicationFactor(UF * VF.getKnownMinValue());
     if (NewDIL)
       Builder.SetCurrentDebugLocation(*NewDIL);
-    else
-      LLVM_DEBUG(dbgs() << "Failed to create new discriminator: "
-                        << DIL->getFilename() << " Line: " << DIL->getLine());
   } else
     Builder.SetCurrentDebugLocation(DL);
 }
@@ -357,7 +315,6 @@ BasicBlock *VPBasicBlock::createEmptyBasicBlock(VPTransformState &State) {
   BasicBlock *PrevBB = CFG.PrevBB;
   BasicBlock *NewBB = BasicBlock::Create(PrevBB->getContext(), getName(),
                                          PrevBB->getParent(), CFG.ExitBB);
-  LLVM_DEBUG(dbgs() << "LV: created " << NewBB->getName() << '\n');
 
   return NewBB;
 }
@@ -398,7 +355,6 @@ void VPBasicBlock::connectToPredecessors(VPTransformState &State) {
            "Predecessor basic-block not found building successor.");
     BasicBlock *PredBB = CFG.VPBB2IRBB[PredVPBB];
     auto *PredBBTerminator = PredBB->getTerminator();
-    LLVM_DEBUG(dbgs() << "LV: draw edge from " << PredBB->getName() << '\n');
 
     if (isa<UnreachableInst>(PredBBTerminator)) {
       assert(PredVPSuccessors.size() == 1 &&
@@ -513,17 +469,12 @@ VPBasicBlock *VPBasicBlock::clone() {
 }
 
 void VPBasicBlock::executeRecipes(VPTransformState *State, BasicBlock *BB) {
-  LLVM_DEBUG(dbgs() << "LV: vectorizing VPBB: " << getName()
-                    << " in BB: " << BB->getName() << '\n');
-
   State->CFG.PrevVPBB = this;
 
   for (VPRecipeBase &Recipe : Recipes) {
     State->setDebugLocFrom(Recipe.getDebugLoc());
     Recipe.execute(*State);
   }
-
-  LLVM_DEBUG(dbgs() << "LV: filled BB: " << *BB);
 }
 
 VPBasicBlock *VPBasicBlock::splitAt(iterator SplitAt) {
@@ -620,38 +571,6 @@ const VPRecipeBase *VPBasicBlock::getTerminator() const {
 bool VPBasicBlock::isExiting() const {
   return getParent() && getParent()->getExitingBasicBlock() == this;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPBlockBase::print(raw_ostream &O) const {
-  VPSlotTracker SlotTracker(getPlan());
-  print(O, "", SlotTracker);
-}
-
-void VPBlockBase::printSuccessors(raw_ostream &O, const Twine &Indent) const {
-  if (!hasSuccessors()) {
-    O << Indent << "No successors\n";
-  } else {
-    O << Indent << "Successor(s): ";
-    ListSeparator LS;
-    for (auto *Succ : getSuccessors())
-      O << LS << Succ->getName();
-    O << '\n';
-  }
-}
-
-void VPBasicBlock::print(raw_ostream &O, const Twine &Indent,
-                         VPSlotTracker &SlotTracker) const {
-  O << Indent << getName() << ":\n";
-
-  auto RecipeIndent = Indent + "  ";
-  for (const VPRecipeBase &Recipe : *this) {
-    Recipe.print(O, RecipeIndent, SlotTracker);
-    O << '\n';
-  }
-
-  printSuccessors(O, Indent);
-}
-#endif
 
 std::pair<VPBlockBase *, VPBlockBase *>
 VPBlockUtils::cloneFrom(VPBlockBase *Entry) {
@@ -781,8 +700,6 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     auto AddCost = [&](InstructionCost C, const char *Name) {
       if (Ctx.Opts.force_target_instruction_cost)
         C = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-      LLVM_DEBUG(dbgs() << "Cost of " << C << " for VF " << VF << ": " << Name
-                        << "\n");
       Cost += C;
     };
     AddCost(Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind),
@@ -826,35 +743,8 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     ThenBranchCost /=
         Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
   }
-  LLVM_DEBUG(dbgs() << "Cost of " << ThenBranchCost << " for VF " << VF
-                    << ": unconditional branches from " << Then->getName()
-                    << "\n");
   return Cost + ThenBranchCost;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPRegionBlock::print(raw_ostream &O, const Twine &Indent,
-                          VPSlotTracker &SlotTracker) const {
-  O << Indent << (isReplicator() ? "<xVFxUF> " : "<x1> ") << getName() << ": {";
-  auto NewIndent = Indent + "  ";
-  if (auto *CanIV = getCanonicalIV()) {
-    O << '\n';
-    CanIV->print(O, SlotTracker);
-    O << " = CANONICAL-IV\n";
-  }
-  if (auto *HdrMask = getUsedHeaderMask()) {
-    HdrMask->print(O, SlotTracker);
-    O << " = HEADER-MASK\n";
-  }
-  for (auto *BlockBase : vp_depth_first_shallow(Entry)) {
-    O << '\n';
-    BlockBase->print(O, NewIndent, SlotTracker);
-  }
-  O << Indent << "}\n";
-
-  printSuccessors(O, Indent);
-}
-#endif
 
 void VPRegionBlock::dissolveToCFGLoop() {
   auto *Header = cast<VPBasicBlock>(getEntry());
@@ -956,13 +846,10 @@ void VPlan::execute(VPTransformState *State) {
   State->CFG.DTU.applyUpdates(
       {{DominatorTree::Delete, VectorPreHeader, State->CFG.ExitBB}});
 
-  LLVM_DEBUG(dbgs() << "Executing best plan with VF=" << State->VF
-                    << ", UF=" << getConcreteUF() << '\n');
   setName("Final VPlan");
   // TODO: RUN_VPLAN_PASS/VPlanTransforms::runPass should automatically dump
   // VPlans after some specific stages when "-debug" is specified, but that
   // hasn't been implemented yet. For now, just do both:
-  LLVM_DEBUG(dump());
   RUN_VPLAN_PASS(printFinalVPlan, *this);
 
   BasicBlock *ScalarPh = State->CFG.ExitBB;
@@ -1095,95 +982,6 @@ bool VPlan::isOuterLoop() const {
                     vp_depth_first_shallow(LoopRegion->getEntry())),
                 [](const VPRegionBlock *R) { return !R->isReplicator(); });
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPlan::printLiveIns(raw_ostream &O) const {
-  VPSlotTracker SlotTracker(this);
-
-  if (!VF.user_empty()) {
-    O << "\nLive-in ";
-    VF.printAsOperand(O, SlotTracker);
-    O << " = VF";
-  }
-
-  if (!UF.user_empty()) {
-    O << "\nLive-in ";
-    UF.printAsOperand(O, SlotTracker);
-    O << " = UF";
-  }
-
-  if (!VFxUF.user_empty()) {
-    O << "\nLive-in ";
-    VFxUF.printAsOperand(O, SlotTracker);
-    O << " = VF * UF";
-  }
-
-  if (!VectorTripCount.user_empty()) {
-    O << "\nLive-in ";
-    VectorTripCount.printAsOperand(O, SlotTracker);
-    O << " = vector-trip-count";
-  }
-
-  O << "\n";
-  if (TripCount && !TripCount->user_empty()) {
-    if (isa<VPIRValue>(TripCount))
-      O << "Live-in ";
-    TripCount->printAsOperand(O, SlotTracker);
-    O << " = original trip-count";
-    O << "\n";
-  }
-}
-
-LLVM_DUMP_METHOD
-void VPlan::print(raw_ostream &O) const {
-  VPSlotTracker SlotTracker(this);
-
-  O << "VPlan '" << getName() << "' {";
-
-  printLiveIns(O);
-
-  ReversePostOrderTraversal<VPBlockShallowTraversalWrapper<const VPBlockBase *>>
-      RPOT(getEntry());
-  for (const VPBlockBase *Block : RPOT) {
-    O << '\n';
-    Block->print(O, "", SlotTracker);
-  }
-
-  O << "}\n";
-}
-
-std::string VPlan::getName() const {
-  std::string Out;
-  raw_string_ostream RSO(Out);
-  RSO << Name << " for ";
-  if (!VFs.empty()) {
-    RSO << "VF={" << VFs[0];
-    for (ElementCount VF : drop_begin(VFs))
-      RSO << "," << VF;
-    RSO << "},";
-  }
-
-  if (UFs.empty()) {
-    RSO << "UF>=1";
-  } else {
-    RSO << "UF={" << UFs[0];
-    for (unsigned UF : drop_begin(UFs))
-      RSO << "," << UF;
-    RSO << "}";
-  }
-
-  return Out;
-}
-
-LLVM_DUMP_METHOD
-void VPlan::printDOT(raw_ostream &O) const {
-  VPlanPrinter Printer(O, *this);
-  Printer.dump();
-}
-
-LLVM_DUMP_METHOD
-void VPlan::dump() const { print(dbgs()); }
-#endif
 
 static void remapOperands(VPBlockBase *Entry, VPBlockBase *NewEntry,
                           DenseMap<VPValue *, VPValue *> &Old2NewVPValues) {
@@ -1325,141 +1123,6 @@ VPIRBasicBlock *VPlan::createVPIRBasicBlock(BasicBlock *IRBB) {
   return VPIRBB;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-
-Twine VPlanPrinter::getUID(const VPBlockBase *Block) {
-  return (isa<VPRegionBlock>(Block) ? "cluster_N" : "N") +
-         Twine(getOrCreateBID(Block));
-}
-
-void VPlanPrinter::dump() {
-  Depth = 1;
-  bumpIndent(0);
-  OS << "digraph VPlan {\n";
-  OS << "graph [labelloc=t, fontsize=30; label=\"Vectorization Plan";
-  if (!Plan.getName().empty())
-    OS << "\\n" << DOT::EscapeString(Plan.getName());
-
-  {
-    // Print live-ins.
-  std::string Str;
-  raw_string_ostream SS(Str);
-  Plan.printLiveIns(SS);
-  SmallVector<StringRef, 0> Lines;
-  StringRef(Str).rtrim('\n').split(Lines, "\n");
-  for (auto Line : Lines)
-    OS << DOT::EscapeString(Line.str()) << "\\n";
-  }
-
-  OS << "\"]\n";
-  OS << "node [shape=rect, fontname=Courier, fontsize=30]\n";
-  OS << "edge [fontname=Courier, fontsize=30]\n";
-  OS << "compound=true\n";
-
-  for (const VPBlockBase *Block : vp_depth_first_shallow(Plan.getEntry()))
-    dumpBlock(Block);
-
-  OS << "}\n";
-}
-
-void VPlanPrinter::dumpBlock(const VPBlockBase *Block) {
-  if (const VPBasicBlock *BasicBlock = dyn_cast<VPBasicBlock>(Block))
-    dumpBasicBlock(BasicBlock);
-  else if (const VPRegionBlock *Region = dyn_cast<VPRegionBlock>(Block))
-    dumpRegion(Region);
-  else
-    llvm_unreachable("Unsupported kind of VPBlock.");
-}
-
-void VPlanPrinter::drawEdge(const VPBlockBase *From, const VPBlockBase *To,
-                            bool Hidden, const Twine &Label) {
-  // Due to "dot" we print an edge between two regions as an edge between the
-  // exiting basic block and the entry basic of the respective regions.
-  const VPBlockBase *Tail = From->getExitingBasicBlock();
-  const VPBlockBase *Head = To->getEntryBasicBlock();
-  OS << Indent << getUID(Tail) << " -> " << getUID(Head);
-  OS << " [ label=\"" << Label << '\"';
-  if (Tail != From)
-    OS << " ltail=" << getUID(From);
-  if (Head != To)
-    OS << " lhead=" << getUID(To);
-  if (Hidden)
-    OS << "; splines=none";
-  OS << "]\n";
-}
-
-void VPlanPrinter::dumpEdges(const VPBlockBase *Block) {
-  auto &Successors = Block->getSuccessors();
-  if (Successors.size() == 1)
-    drawEdge(Block, Successors.front(), false, "");
-  else if (Successors.size() == 2) {
-    drawEdge(Block, Successors.front(), false, "T");
-    drawEdge(Block, Successors.back(), false, "F");
-  } else {
-    unsigned SuccessorNumber = 0;
-    for (auto *Successor : Successors)
-      drawEdge(Block, Successor, false, Twine(SuccessorNumber++));
-  }
-}
-
-void VPlanPrinter::dumpBasicBlock(const VPBasicBlock *BasicBlock) {
-  // Implement dot-formatted dump by performing plain-text dump into the
-  // temporary storage followed by some post-processing.
-  OS << Indent << getUID(BasicBlock) << " [label =\n";
-  bumpIndent(1);
-  std::string Str;
-  raw_string_ostream SS(Str);
-  // Use no indentation as we need to wrap the lines into quotes ourselves.
-  BasicBlock->print(SS, "", SlotTracker);
-
-  // We need to process each line of the output separately, so split
-  // single-string plain-text dump.
-  SmallVector<StringRef, 0> Lines;
-  StringRef(Str).rtrim('\n').split(Lines, "\n");
-
-  auto EmitLine = [&](StringRef Line, StringRef Suffix) {
-    OS << Indent << '"' << DOT::EscapeString(Line.str()) << "\\l\"" << Suffix;
-  };
-
-  // Don't need the "+" after the last line.
-  for (auto Line : make_range(Lines.begin(), Lines.end() - 1))
-    EmitLine(Line, " +\n");
-  EmitLine(Lines.back(), "\n");
-
-  bumpIndent(-1);
-  OS << Indent << "]\n";
-
-  dumpEdges(BasicBlock);
-}
-
-void VPlanPrinter::dumpRegion(const VPRegionBlock *Region) {
-  OS << Indent << "subgraph " << getUID(Region) << " {\n";
-  bumpIndent(1);
-  OS << Indent << "fontname=Courier\n"
-     << Indent << "label=\""
-     << DOT::EscapeString(Region->isReplicator() ? "<xVFxUF> " : "<x1> ")
-     << DOT::EscapeString(Region->getName()) << "\"\n";
-
-  if (auto *CanIV = Region->getCanonicalIV()) {
-    OS << Indent << "\"";
-    std::string Op;
-    raw_string_ostream S(Op);
-    CanIV->printAsOperand(S, SlotTracker);
-    OS << DOT::EscapeString(Op);
-    OS << " = CANONICAL-IV\"\n";
-  }
-
-  // Dump the blocks of the region.
-  assert(Region->getEntry() && "Region contains no inner blocks.");
-  for (const VPBlockBase *Block : vp_depth_first_shallow(Region->getEntry()))
-    dumpBlock(Block);
-  bumpIndent(-1);
-  OS << Indent << "}\n";
-  dumpEdges(Region);
-}
-
-#endif
-
 /// Returns true if there is a vector loop region and \p VPV is defined in a
 /// loop region.
 static bool isDefinedInsideLoopRegions(const VPValue *VPV) {
@@ -1512,18 +1175,6 @@ void VPUser::replaceUsesOfWith(VPValue *From, VPValue *To) {
       setOperand(Idx, To);
   }
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void VPValue::printAsOperand(raw_ostream &OS, VPSlotTracker &Tracker) const {
-  OS << Tracker.getOrCreateName(this);
-}
-
-void VPUser::printOperands(raw_ostream &O, VPSlotTracker &SlotTracker) const {
-  interleaveComma(operands(), O, [&O, &SlotTracker](VPValue *Op) {
-    Op->printAsOperand(O, SlotTracker);
-  });
-}
-#endif
 
 void VPSlotTracker::assignName(const VPValue *V) {
   assert(!VPValue2Name.contains(V) && "VPValue already has a name!");
@@ -1812,20 +1463,6 @@ void LoopVectorizationPlanner::updateLoopMetadataAndProfileInfo(
   }
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-void LoopVectorizationPlanner::printPlans(raw_ostream &O) {
-  if (VPlans.empty()) {
-    O << "LV: No VPlans built.\n";
-    return;
-  }
-  for (const auto &Plan : VPlans)
-    if (Opts.vplan_print_in_dot_format)
-      Plan->printDOT(O);
-    else
-      Plan->print(O);
-}
-#endif
-
 bool llvm::canConstantBeExtended(const APInt *C, Type *NarrowType,
                                  TTI::PartialReductionExtendKind ExtKind) {
   APInt TruncatedVal = C->trunc(NarrowType->getScalarSizeInBits());
@@ -1843,16 +1480,6 @@ VPCostContext::getOperandInfo(VPValue *V) const {
 
   return {};
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-VPSlotTracker *VPCostContext::getSlotTracker() {
-  if (!PlanForSlotTracker)
-    return nullptr;
-  if (!SlotTracker)
-    SlotTracker = std::make_unique<VPSlotTracker>(PlanForSlotTracker);
-  return SlotTracker.get();
-}
-#endif
 
 InstructionCost VPCostContext::getScalarizationOverhead(
     Type *ResultTy, ArrayRef<const VPValue *> Operands, ElementCount VF,
@@ -1933,7 +1560,6 @@ bool VPCostContext::useEmulatedMaskMemRefHack(const VPReplicateRecipe *R,
 bool VPCostContext::isFreeScalarIntrinsic(Intrinsic::ID ID) {
   return is_contained({Intrinsic::assume, Intrinsic::lifetime_end,
                        Intrinsic::lifetime_start, Intrinsic::sideeffect,
-                       Intrinsic::pseudoprobe,
                        Intrinsic::experimental_noalias_scope_decl},
                       ID);
 }

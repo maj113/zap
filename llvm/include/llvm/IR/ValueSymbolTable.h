@@ -91,8 +91,6 @@ public:
 
   /// This function can be used from the debugger to display the
   /// content of the symbol table while debugging.
-  /// Print out symbol table on stderr
-  LLVM_ABI void dump() const;
 
   /// @}
   /// @name Iteration

@@ -45,23 +45,6 @@ bool CycleInfo::invalidate(Function &F, const PreservedAnalyses &PA,
 
 AnalysisKey CycleAnalysis::Key;
 
-CycleInfoPrinterPass::CycleInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-PreservedAnalyses CycleInfoPrinterPass::run(Function &F,
-                                            FunctionAnalysisManager &AM) {
-  OS << "CycleInfo for function: " << F.getName() << "\n";
-  AM.getResult<CycleAnalysis>(F).print(OS);
-
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses CycleInfoVerifierPass::run(Function &F,
-                                             FunctionAnalysisManager &AM) {
-  CycleInfo &CI = AM.getResult<CycleAnalysis>(F);
-  CI.verify();
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 //  CycleInfoWrapperPass Implementation
 //===----------------------------------------------------------------------===//

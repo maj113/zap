@@ -157,8 +157,6 @@ public:
 
   LLVM_ABI void print(raw_ostream &OS, const Module * = nullptr) const;
 
-  /// dump - This method is used for debugging.
-  LLVM_ABI void dump() const;
 };
 
 LLVM_ABI Pass *createIVUsersPass();

@@ -16,7 +16,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/CodeMetrics.h"
@@ -52,8 +51,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "inline-cost"
-
-STATISTIC(NumCallsAnalyzed, "Number of call sites analyzed");
 
 namespace llvm {
 std::optional<int> getStringFnAttrAsInt(const Attribute &Attr) {
@@ -1060,8 +1057,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     if (F.getCallingConv() == CallingConv::Cold)
       addCost(InlineConstants::ColdccPenalty);
 
-    LLVM_DEBUG(dbgs() << "      Initial cost: " << Cost << "\n");
-
     // Check if we're done. This can happen due to bonuses and penalties.
     if (Cost >= Threshold && !ComputeFullInlineCost)
       return InlineResult::failure("high cost");
@@ -1813,7 +1808,6 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
     BlockFrequencyInfo *CallerBFI = GetBFI ? &(GetBFI(*Caller)) : nullptr;
     auto HotCallSiteThreshold = getHotCallSiteThreshold(Call, CallerBFI);
     if (!Caller->hasOptSize() && HotCallSiteThreshold) {
-      LLVM_DEBUG(dbgs() << "Hot callsite.\n");
       // FIXME: This should update the threshold only if it exceeds the
       // current threshold, but AutoFDO + ThinLTO currently relies on this
       // behavior to prevent inlining of hot callsites during ThinLTO
@@ -1826,7 +1820,6 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
       // occupancy is set by the worst case over it. A call left out of line
       // there costs the hot path too, however cold the call itself is, so the
       // reduced threshold does not apply.
-      LLVM_DEBUG(dbgs() << "Cold callsite.\n");
       // Do not apply bonuses for a cold callsite including the
       // LastCallToStatic bonus. While this bonus might result in code size
       // reduction, it can cause the size of a non-cold caller to increase
@@ -1837,13 +1830,11 @@ void InlineCostCallAnalyzer::updateThreshold(CallBase &Call, Function &Callee) {
       // Use callee's global profile information only if we have no way of
       // determining this via callsite information.
       if (PSI->isFunctionEntryHot(&Callee)) {
-        LLVM_DEBUG(dbgs() << "Hot callee.\n");
         // If callsite hotness can not be determined, we may still know
         // that the callee is hot and treat it as a weaker hint for threshold
         // increase.
         Threshold = MaxIfValid(Threshold, HintThreshold);
       } else if (PSI->isFunctionEntryCold(&Callee)) {
-        LLVM_DEBUG(dbgs() << "Cold callee.\n");
         // Do not apply bonuses for a cold callee including the
         // LastCallToStatic bonus. While this bonus might result in code size
         // reduction, it can cause the size of a non-cold caller to increase
@@ -2430,9 +2421,6 @@ CallAnalyzer::analyzeBlock(BasicBlock *BB,
     // inlining due to sample profiling. Eventually, the number of unsimplified
     // instructions shouldn't factor into the cost computation, but until then,
     // hack around it here.
-    if (isa<PseudoProbeInst>(I))
-      continue;
-
     // Skip ephemeral values.
     if (EphValues.count(&I))
       continue;
@@ -2592,8 +2580,6 @@ void CallAnalyzer::findDeadBlocks(BasicBlock *CurrBB, BasicBlock *NextBB) {
 /// is below the computed threshold, then inlining was forcibly disabled by
 /// some artifact of the routine.
 InlineResult CallAnalyzer::analyze() {
-  ++NumCallsAnalyzed;
-
   auto Result = onAnalysisStart();
   if (!Result.isSuccess())
     return Result;
@@ -2757,11 +2743,6 @@ void InlineCostCallAnalyzer::print(raw_ostream &OS) {
   DEBUG_PRINT_STAT(Threshold);
 #undef DEBUG_PRINT_STAT
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-/// Dump stats about this call's analysis.
-LLVM_DUMP_METHOD void InlineCostCallAnalyzer::dump() { print(dbgs()); }
-#endif
 
 /// Test that there are no attribute conflicts between Caller and Callee
 ///        that prevent inlining.
@@ -2953,10 +2934,6 @@ InlineCost llvm::getInlineCost(
     return llvm::InlineCost::getAlways(
         "Inlining forced by -inline-all-viable-calls");
 
-  LLVM_DEBUG(llvm::dbgs() << "      Analyzing call of " << Callee->getName()
-                          << "... (caller:" << Call.getCaller()->getName()
-                          << ")\n");
-
   // If requested, make the analysis independent of any profile information by
   // not providing the profile summary or block frequency info.
   const bool IgnoreProfile = Params.IgnoreProfile.value_or(false);
@@ -2967,8 +2944,6 @@ InlineCost llvm::getInlineCost(
       GetTLI, IgnoreProfile ? nullptr : PSI, ORE,
       /*BoostIndirect=*/true, /*IgnoreThreshold=*/false, GetEphValuesCache);
   InlineResult ShouldInline = CA.analyze();
-
-  LLVM_DEBUG(CA.dump());
 
   // Always make cost benefit based decision explicit.
   // We use always/never here since threshold is not meaningful,
@@ -3116,45 +3091,3 @@ InlineParams llvm::getInlineParamsFromOptLevel(const LLVMContext &C,
   return Params;
 }
 
-PreservedAnalyses
-InlineCostAnnotationPrinterPass::run(Function &F,
-                                     FunctionAnalysisManager &FAM) {
-  std::function<AssumptionCache &(Function &)> GetAssumptionCache =
-      [&](Function &F) -> AssumptionCache & {
-    return FAM.getResult<AssumptionAnalysis>(F);
-  };
-
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  ProfileSummaryInfo *PSI =
-      MAMProxy.getCachedResult<ProfileSummaryAnalysis>(*F.getParent());
-  const TargetTransformInfo &TTI = FAM.getResult<TargetIRAnalysis>(F);
-
-  // FIXME: Redesign the usage of InlineParams to expand the scope of this pass.
-  // In the current implementation, the type of InlineParams doesn't matter as
-  // the pass serves only for verification of inliner's decisions.
-  // We can add a flag which determines InlineParams for this run. Right now,
-  // the default InlineParams are used.
-  const InlineParams Params = llvm::getInlineParams(F.getContext());
-  for (BasicBlock &BB : F) {
-    for (Instruction &I : BB) {
-      if (auto *CB = dyn_cast<CallBase>(&I)) {
-        Function *CalledFunction = CB->getCalledFunction();
-        if (!CalledFunction || CalledFunction->isDeclaration())
-          continue;
-        OptimizationRemarkEmitter ORE(CalledFunction);
-        InlineCostCallAnalyzer ICCA(*CalledFunction, *CB, Params, TTI,
-                                    GetAssumptionCache, nullptr, nullptr, PSI,
-                                    &ORE, /*BoostIndirect=*/true,
-                                    /*IgnoreThreshold=*/false,
-                                    /*GetEphValuesCache=*/nullptr,
-                                    /*PrintInstructionComments=*/true);
-        ICCA.analyze();
-        OS << "      Analyzing call of " << CalledFunction->getName()
-           << "... (caller:" << CB->getCaller()->getName() << ")\n";
-        ICCA.print(OS);
-        OS << "\n";
-      }
-    }
-  }
-  return PreservedAnalyses::all();
-}

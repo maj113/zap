@@ -23,23 +23,7 @@ class ModulePass;
 class Pass;
 class raw_ostream;
 
-/// Create and return a pass that writes the module to the specified
-/// ostream. Note that this pass is designed for use with the legacy pass
-/// manager.
-///
-/// If \c ShouldPreserveUseListOrder, encode use-list order so it can be
-/// reproduced when deserialized.
-LLVM_ABI ModulePass *
-createBitcodeWriterPass(raw_ostream &Str,
-                        bool ShouldPreserveUseListOrder = false);
-
-/// Check whether a pass is a BitcodeWriterPass.
-LLVM_ABI bool isBitcodeWriterPass(Pass *P);
-
 /// Pass for writing a module of IR out to a bitcode file.
-///
-/// Note that this is intended for use with the new pass manager. To construct
-/// a pass for the legacy pass manager, use the function above.
 class BitcodeWriterPass : public RequiredPassInfoMixin<BitcodeWriterPass> {
   raw_ostream &OS;
   bool ShouldPreserveUseListOrder;

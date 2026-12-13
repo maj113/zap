@@ -17,10 +17,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Instructions.h"
-#include "llvm/Support/Debug.h"
 #include <set>
-
-#define DEBUG_TYPE "sparseprop"
 
 namespace llvm {
 
@@ -260,7 +257,6 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::MarkBlockExecutable(
     BasicBlock *BB) {
   if (!BBExecutable.insert(BB).second)
     return;
-  LLVM_DEBUG(dbgs() << "Marking Block Executable: " << BB->getName() << "\n");
   BBWorkList.push_back(BB); // Add the block to the work list!
 }
 
@@ -269,9 +265,6 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::markEdgeExecutable(
     BasicBlock *Source, BasicBlock *Dest) {
   if (!KnownFeasibleEdges.insert(Edge(Source, Dest)).second)
     return; // This edge is already known to be executable!
-
-  LLVM_DEBUG(dbgs() << "Marking Edge Executable: " << Source->getName()
-                    << " -> " << Dest->getName() << "\n");
 
   if (BBExecutable.count(Dest)) {
     // The destination is already executable, but we just made an edge
@@ -473,8 +466,6 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::Solve() {
     while (!ValueWorkList.empty()) {
       Value *V = ValueWorkList.pop_back_val();
 
-      LLVM_DEBUG(dbgs() << "\nPopped off V-WL: " << *V << "\n");
-
       // "V" got into the work list because it made a transition. See if any
       // users are both live and in need of updating.
       for (User *U : V->users())
@@ -486,8 +477,6 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::Solve() {
     // Process the basic block work list.
     while (!BBWorkList.empty()) {
       BasicBlock *BB = BBWorkList.pop_back_val();
-
-      LLVM_DEBUG(dbgs() << "\nPopped off BBWL: " << *BB);
 
       // Notify all instructions in this basic block that they are newly
       // executable.
@@ -520,6 +509,5 @@ void SparseSolver<LatticeKey, LatticeVal, KeyInfo>::Print(
 }
 } // end namespace llvm
 
-#undef DEBUG_TYPE
 
 #endif // LLVM_ANALYSIS_SPARSEPROPAGATION_H

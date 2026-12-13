@@ -207,8 +207,6 @@ public:
 
   ///@}
 
-  /// Debug method to help view the internal state of this class.
-  LLVM_DUMP_METHOD void dump() const;
 
 protected:
   /// Helper structure used to hold all the basic blocks

@@ -18,7 +18,6 @@
 
 #include "llvm/Transforms/IPO/DeadArgumentElimination.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/AttributeMask.h"
@@ -43,7 +42,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/IPO.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -55,43 +53,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "deadargelim"
 
-STATISTIC(NumArgumentsEliminated, "Number of unread args removed");
-STATISTIC(NumRetValsEliminated, "Number of unused return values removed");
-STATISTIC(NumArgumentsReplacedWithPoison,
-          "Number of unread args replaced with poison");
 
-namespace {
-
-/// The dead argument elimination pass.
-class DAE : public ModulePass {
-protected:
-  // DAH uses this to specify a different ID.
-  explicit DAE(char &ID) : ModulePass(ID) {}
-
-public:
-  static char ID; // Pass identification, replacement for typeid
-
-  DAE() : ModulePass(ID) {}
-
-  bool runOnModule(Module &M) override {
-    if (skipModule(M))
-      return false;
-    DeadArgumentEliminationPass DAEP;
-    ModuleAnalysisManager DummyMAM;
-    PreservedAnalyses PA = DAEP.run(M, DummyMAM);
-    return !PA.areAllPreserved();
-  }
-};
-
-} // end anonymous namespace
-
-char DAE::ID = 0;
-
-INITIALIZE_PASS(DAE, "deadargelim", "Dead Argument Elimination", false, false)
-
-/// This pass removes arguments from functions which are not used by the body of
-/// the function.
-ModulePass *llvm::createDeadArgEliminationPass() { return new DAE(); }
 
 /// If this is an function that takes a ... list, and if llvm.vastart is never
 /// called, the varargs list is dead for the function.
@@ -293,7 +255,6 @@ bool DeadArgumentEliminationPass::removeDeadArgumentsFromCallers(Function &F) {
       CB->setArgOperand(ArgNo, PoisonValue::get(Arg->getType()));
       CB->removeParamAttrs(ArgNo, UBImplyingAttributes);
 
-      ++NumArgumentsReplacedWithPoison;
       Changed = true;
     }
   }
@@ -504,16 +465,11 @@ void DeadArgumentEliminationPass::surveyFunction(const Function &F) {
 
   for (const BasicBlock &BB : F) {
     if (BB.getTerminatingMustTailCall()) {
-      LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - " << F.getName()
-                        << " has musttail calls\n");
       if (markFnOrRetTyFrozenOnMusttail(F))
         return;
     }
   }
 
-  LLVM_DEBUG(
-      dbgs() << "DeadArgumentEliminationPass - Inspecting callers for fn: "
-             << F.getName() << "\n");
   // Keep track of the number of live retvals, so we can skip checks once all
   // of them turn out to be live.
   unsigned NumLiveRetVals = 0;
@@ -530,8 +486,6 @@ void DeadArgumentEliminationPass::surveyFunction(const Function &F) {
     }
 
     if (CB->isMustTailCall()) {
-      LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - " << F.getName()
-                        << " has musttail callers\n");
       if (markFnOrRetTyFrozenOnMusttail(F))
         return;
     }
@@ -576,9 +530,6 @@ void DeadArgumentEliminationPass::surveyFunction(const Function &F) {
   // Now we've inspected all callers, record the liveness of our return values.
   for (unsigned Ri = 0; Ri != RetCount; ++Ri)
     markValue(createRet(&F, Ri), RetValLiveness[Ri], MaybeLiveRetUses[Ri]);
-
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - Inspecting args for fn: "
-                    << F.getName() << "\n");
 
   // Now, check all of our arguments.
   unsigned ArgI = 0;
@@ -651,8 +602,6 @@ bool DeadArgumentEliminationPass::markFnOrRetTyFrozenOnMusttail(
 /// way. Additionally, mark any values that are used as this function's
 /// parameters or by its return values (according to Uses) live as well.
 void DeadArgumentEliminationPass::markFrozen(const Function &F) {
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - frozen fn: "
-                    << F.getName() << "\n");
   // Mark the function as frozen.
   FrozenFunctions.insert(&F);
   // Mark all arguments as live.
@@ -664,8 +613,6 @@ void DeadArgumentEliminationPass::markFrozen(const Function &F) {
 }
 
 void DeadArgumentEliminationPass::markRetTyFrozen(const Function &F) {
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - frozen return type fn: "
-                    << F.getName() << "\n");
   FrozenRetTyFunctions.insert(&F);
 }
 
@@ -677,8 +624,6 @@ void DeadArgumentEliminationPass::markLive(const RetOrArg &RA) {
 
   LiveValues.insert(RA);
 
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - Marking "
-                    << RA.getDescription() << " live\n");
   propagateLiveness(RA);
 }
 
@@ -739,16 +684,11 @@ bool DeadArgumentEliminationPass::removeDeadStuffFromFunction(Function *F) {
       ArgAttrVec.push_back(PAL.getParamAttrs(ArgI));
       HasLiveReturnedArg |= PAL.hasParamAttr(ArgI, Attribute::Returned);
     } else {
-      ++NumArgumentsEliminated;
-
       ORE.emit([&]() {
         return OptimizationRemark(DEBUG_TYPE, "ArgumentRemoved", F)
                << "eliminating argument " << ore::NV("ArgName", I->getName())
                << "(" << ore::NV("ArgIndex", ArgI) << ")";
       });
-      LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - Removing argument "
-                        << ArgI << " (" << I->getName() << ") from "
-                        << F->getName() << "\n");
     }
   }
 
@@ -791,15 +731,10 @@ bool DeadArgumentEliminationPass::removeDeadStuffFromFunction(Function *F) {
         RetTypes.push_back(getRetComponentType(F, Ri));
         NewRetIdxs[Ri] = RetTypes.size() - 1;
       } else {
-        ++NumRetValsEliminated;
-
         ORE.emit([&]() {
           return OptimizationRemark(DEBUG_TYPE, "ReturnValueRemoved", F)
                  << "removing return value " << std::to_string(Ri);
         });
-        LLVM_DEBUG(
-            dbgs() << "DeadArgumentEliminationPass - Removing return value "
-                   << Ri << " from " << F->getName() << "\n");
       }
     }
     if (RetTypes.size() > 1) {
@@ -1090,7 +1025,6 @@ PreservedAnalyses DeadArgumentEliminationPass::run(Module &M,
   // removed.  We can do this if they never call va_start.  This loop cannot be
   // fused with the next loop, because deleting a function invalidates
   // information computed while surveying other functions.
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - Deleting dead varargs\n");
   for (Function &F : llvm::make_early_inc_range(M))
     if (F.getFunctionType()->isVarArg())
       Changed |= deleteDeadVarargs(F);
@@ -1098,7 +1032,6 @@ PreservedAnalyses DeadArgumentEliminationPass::run(Module &M,
   // Second phase: Loop through the module, determining which arguments are
   // live. We assume all arguments are dead unless proven otherwise (allowing us
   // to determine that dead arguments passed into recursive functions are dead).
-  LLVM_DEBUG(dbgs() << "DeadArgumentEliminationPass - Determining liveness\n");
   for (auto &F : M)
     surveyFunction(F);
 

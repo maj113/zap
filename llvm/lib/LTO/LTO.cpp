@@ -31,7 +31,6 @@
 #include "llvm/Object/IRObjectFile.h"
 #include "llvm/Object/ModuleSymbolTable.h"
 #include "llvm/ProfileData/InstrProf.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/IPO/WholeProgramDevirt.h"
@@ -42,13 +41,9 @@ using namespace llvm;
 using namespace lto;
 using namespace object;
 
-#define DEBUG_TYPE "lto"
-
 namespace llvm {
 /// Enable global value internalization in LTO.
-cl::opt<bool> EnableLTOInternalization(
-    "enable-lto-internalization", cl::init(true), cl::Hidden,
-    cl::desc("Enable global value internalization in LTO"));
+static constexpr bool EnableLTOInternalization = true;
 } // namespace llvm
 
 // Requires a destructor for std::vector<InputModule>.
@@ -715,8 +710,7 @@ Error LTO::linkRegularLTO(RegularLTOState::AddedModule &Mod) {
     Keep.push_back(GV);
   }
 
-  return RegularLTO.Mover->move(std::move(Mod.M), Keep, nullptr,
-                                /* IsPerformingImport */ false);
+  return RegularLTO.Mover->move(std::move(Mod.M), Keep, nullptr);
 }
 
 unsigned LTO::getMaxTasks() const {

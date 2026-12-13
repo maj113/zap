@@ -17,7 +17,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/TargetFolder.h"
@@ -35,7 +34,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/InstCombine/InstCombiner.h"
@@ -47,51 +45,13 @@
 using namespace llvm;
 using namespace llvm::PatternMatch;
 
-#define DEBUG_TYPE "instcombine"
-
-STATISTIC(NegatorTotalNegationsAttempted,
-          "Negator: Number of negations attempted to be sinked");
-STATISTIC(NegatorNumTreesNegated,
-          "Negator: Number of negations successfully sinked");
-STATISTIC(NegatorMaxDepthVisited, "Negator: Maximal traversal depth ever "
-                                  "reached while attempting to sink negation");
-STATISTIC(NegatorTimesDepthLimitReached,
-          "Negator: How many times did the traversal depth limit was reached "
-          "during sinking");
-STATISTIC(
-    NegatorNumValuesVisited,
-    "Negator: Total number of values visited during attempts to sink negation");
-STATISTIC(NegatorNumNegationsFoundInCache,
-          "Negator: How many negations did we retrieve/reuse from cache");
-STATISTIC(NegatorMaxTotalValuesVisited,
-          "Negator: Maximal number of values ever visited while attempting to "
-          "sink negation");
-STATISTIC(NegatorNumInstructionsCreatedTotal,
-          "Negator: Number of new negated instructions created, total");
-STATISTIC(NegatorMaxInstructionsCreated,
-          "Negator: Maximal number of new instructions created during negation "
-          "attempt");
-STATISTIC(NegatorNumInstructionsNegatedSuccess,
-          "Negator: Number of new negated instructions created in successful "
-          "negation sinking attempts");
-
-DEBUG_COUNTER(NegatorCounter, "instcombine-negator",
-              "Controls Negator transformations in InstCombine pass");
-
 Negator::Negator(Module &M, const DominatorTree &DT_, bool IsTrulyNegation_,
                  unsigned MaxDepth)
     : Builder(M, TargetFolder(M.getDataLayout()),
               IRBuilderCallbackInserter([&](Instruction *I) {
-                ++NegatorNumInstructionsCreatedTotal;
                 NewInstructions.push_back(I);
               })),
       DT(DT_), IsTrulyNegation(IsTrulyNegation_), MaxDepth(MaxDepth) {}
-
-#if LLVM_ENABLE_STATS
-Negator::~Negator() {
-  NegatorMaxTotalValuesVisited.updateMax(NumValuesVisitedInThisNegator);
-}
-#endif
 
 // Due to the InstCombine's worklist management, there are no guarantees that
 // each instruction we'll encounter has been visited by InstCombine already.
@@ -286,9 +246,6 @@ std::array<Value *, 2> Negator::getSortedOperandsOfBinOp(Instruction *I) {
 
   // Rest of the logic is recursive, so if it's time to give up then it's time.
   if (Depth > MaxDepth) {
-    LLVM_DEBUG(dbgs() << "Negator: reached maximal allowed traversal depth in "
-                      << *V << ". Giving up.\n");
-    ++NegatorTimesDepthLimitReached;
     return nullptr;
   }
 
@@ -489,13 +446,6 @@ std::array<Value *, 2> Negator::getSortedOperandsOfBinOp(Instruction *I) {
 }
 
 [[nodiscard]] Value *Negator::negate(Value *V, bool IsNSW, unsigned Depth) {
-  NegatorMaxDepthVisited.updateMax(Depth);
-  ++NegatorNumValuesVisited;
-
-#if LLVM_ENABLE_STATS
-  ++NumValuesVisitedInThisNegator;
-#endif
-
 #ifndef NDEBUG
   // We can't ever have a Value with such an address.
   Value *Placeholder = reinterpret_cast<Value *>(static_cast<uintptr_t>(-1));
@@ -504,7 +454,6 @@ std::array<Value *, 2> Negator::getSortedOperandsOfBinOp(Instruction *I) {
   // Did we already try to negate this value?
   auto NegationsCacheIterator = NegationsCache.find(V);
   if (NegationsCacheIterator != NegationsCache.end()) {
-    ++NegatorNumNegationsFoundInCache;
     Value *NegatedV = NegationsCacheIterator->second;
     assert(NegatedV != Placeholder && "Encountered a cycle during negation.");
     return NegatedV;
@@ -540,33 +489,18 @@ std::array<Value *, 2> Negator::getSortedOperandsOfBinOp(Instruction *I) {
 
 [[nodiscard]] Value *Negator::Negate(bool LHSIsZero, bool IsNSW, Value *Root,
                                      InstCombinerImpl &IC) {
-  ++NegatorTotalNegationsAttempted;
-  LLVM_DEBUG(dbgs() << "Negator: attempting to sink negation into " << *Root
-                    << "\n");
-
-  if (!IC.CLOpts.negator_enabled ||
-      !DebugCounter::shouldExecute(NegatorCounter))
+  if (!IC.CLOpts.negator_enabled)
     return nullptr;
 
   Negator N(IC.getModule(), IC.getDominatorTree(), LHSIsZero,
             IC.CLOpts.negator_max_depth);
   std::optional<Result> Res = N.run(Root, IsNSW);
   if (!Res) { // Negation failed.
-    LLVM_DEBUG(dbgs() << "Negator: failed to sink negation into " << *Root
-                      << "\n");
     return nullptr;
   }
 
-  LLVM_DEBUG(dbgs() << "Negator: successfully sunk negation into " << *Root
-                    << "\n         NEW: " << *Res->second << "\n");
-  ++NegatorNumTreesNegated;
-
   // And finally, we must add newly-created instructions into the InstCombine's
   // worklist (in a proper order!) so it can attempt to combine them.
-  LLVM_DEBUG(dbgs() << "Negator: Propagating " << Res->first.size()
-                    << " instrs to InstCombine\n");
-  NegatorMaxInstructionsCreated.updateMax(Res->first.size());
-  NegatorNumInstructionsNegatedSuccess += Res->first.size();
 
   for (Instruction *I : Res->first)
     IC.addToWorklist(I);

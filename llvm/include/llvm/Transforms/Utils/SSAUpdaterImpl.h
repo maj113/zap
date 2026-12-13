@@ -18,15 +18,11 @@
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
-
-#define DEBUG_TYPE "ssaupdater"
 
 namespace llvm {
 
-extern LLVM_ABI cl::opt<unsigned> SSAUpdaterPhiSearchLimit;
+inline constexpr unsigned SSAUpdaterPhiSearchLimit = 80;
 
 template<typename T> class SSAUpdaterTraits;
 
@@ -406,8 +402,6 @@ public:
         Traits::AddPHIOperand(PHI, PredInfo->AvailableVal, Pred);
       }
 
-      LLVM_DEBUG(dbgs() << "  Inserted PHI: " << *PHI << "\n");
-
       // If the client wants to know about all new instructions, tell it.
       if (InsertedPHIs) InsertedPHIs->push_back(PHI);
     }
@@ -511,6 +505,5 @@ public:
 
 } // end namespace llvm
 
-#undef DEBUG_TYPE // "ssaupdater"
 
 #endif // LLVM_TRANSFORMS_UTILS_SSAUPDATERIMPL_H

@@ -19,7 +19,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/Loads.h"
@@ -47,27 +46,12 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include <algorithm>
 #include <cassert>
 #include <iterator>
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "memdep"
-
-STATISTIC(NumCacheNonLocal, "Number of fully cached non-local responses");
-STATISTIC(NumCacheDirtyNonLocal, "Number of dirty cached non-local responses");
-STATISTIC(NumUncacheNonLocal, "Number of uncached non-local responses");
-
-STATISTIC(NumCacheNonLocalPtr,
-          "Number of fully cached non-local ptr responses");
-STATISTIC(NumCacheDirtyNonLocalPtr,
-          "Number of cached, but dirty, non-local ptr responses");
-STATISTIC(NumUncacheNonLocalPtr, "Number of uncached non-local ptr responses");
-STATISTIC(NumCacheCompleteNonLocalPtr,
-          "Number of block queries that were completely cached");
 
 // Limit on the number of memdep results to process.
 static const unsigned int NumResultsLimit = 100;
@@ -697,7 +681,6 @@ MemoryDependenceResults::getNonLocalCallDependency(CallBase *QueryCall) {
     // Okay, we have a cache entry.  If we know it is not dirty, just return it
     // with no computation.
     if (!CacheP.second) {
-      ++NumCacheNonLocal;
       return Cache;
     }
 
@@ -709,13 +692,10 @@ MemoryDependenceResults::getNonLocalCallDependency(CallBase *QueryCall) {
 
     // Sort the cache so that we can do fast binary search lookups below.
     llvm::sort(Cache);
-
-    ++NumCacheDirtyNonLocal;
   } else {
     // Seed DirtyBlocks with each of the preds of QueryInst's block.
     BasicBlock *QueryBB = QueryCall->getParent();
     append_range(DirtyBlocks, PredCache.get(QueryBB));
-    ++NumUncacheNonLocal;
   }
 
   // isReadonlyCall - If this is a read-only call, we can be more aggressive.
@@ -724,7 +704,6 @@ MemoryDependenceResults::getNonLocalCallDependency(CallBase *QueryCall) {
   SmallPtrSet<BasicBlock *, 32> Visited;
 
   unsigned NumSortedEntries = Cache.size();
-  LLVM_DEBUG(AssertSorted(Cache));
 
   // Iterate while we still have blocks to update.
   while (!DirtyBlocks.empty()) {
@@ -736,7 +715,6 @@ MemoryDependenceResults::getNonLocalCallDependency(CallBase *QueryCall) {
 
     // Do a binary search to see if we already have an entry for this block in
     // the cache set.  If so, find it.
-    LLVM_DEBUG(AssertSorted(Cache, NumSortedEntries));
     NonLocalDepInfo::iterator Entry =
         std::upper_bound(Cache.begin(), Cache.begin() + NumSortedEntries,
                          NonLocalDepEntry(DirtyBB));
@@ -903,7 +881,6 @@ MemDepResult MemoryDependenceResults::getNonLocalInfoForBlock(
   // If we have a cached entry, and it is non-dirty, use it as the value for
   // this dependency.
   if (ExistingResult && !ExistingResult->getResult().isDirty()) {
-    ++NumCacheNonLocalPtr;
     return ExistingResult->getResult();
   }
 
@@ -914,14 +891,11 @@ MemDepResult MemoryDependenceResults::getNonLocalInfoForBlock(
   if (ExistingResult && ExistingResult->getResult().getInst()) {
     assert(ExistingResult->getResult().getInst()->getParent() == BB &&
            "Instruction invalidated?");
-    ++NumCacheDirtyNonLocalPtr;
     ScanPos = ExistingResult->getResult().getInst()->getIterator();
 
     // Eliminating the dirty entry from 'Cache', so update the reverse info.
     ValueIsLoadPair CacheKey(Loc.Ptr, isLoad);
     RemoveFromReverseMap(ReverseNonLocalPtrDeps, &*ScanPos, CacheKey);
-  } else {
-    ++NumUncacheNonLocalPtr;
   }
 
   // Scan the block for the dependency.
@@ -1132,7 +1106,6 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
             NonLocalDepResult(Entry.getBB(), Entry.getResult(), Addr));
       }
     }
-    ++NumCacheCompleteNonLocalPtr;
     return true;
   }
 
@@ -1168,7 +1141,6 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
   unsigned NumSortedEntries = Cache->size();
   unsigned WorklistEntries = Opts.memdep_block_number_limit;
   bool GotWorklistLimit = false;
-  LLVM_DEBUG(AssertSorted(*Cache));
 
   BatchAAResults BatchAA(AA, &EEA);
   while (!Worklist.empty()) {
@@ -1200,7 +1172,6 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
 
       // Get the dependency info for Pointer in BB.  If we have cached
       // information, we will use it, otherwise we compute it.
-      LLVM_DEBUG(AssertSorted(*Cache, NumSortedEntries));
       MemDepResult Dep = getNonLocalInfoForBlock(
           QueryInst, Loc, isLoad, BB, Cache, NumSortedEntries, BatchAA);
 
@@ -1438,7 +1409,6 @@ bool MemoryDependenceResults::getNonLocalPointerDepFromBB(
 
   // Okay, we're done now.  If we added new values to the cache, re-sort it.
   SortNonLocalDepInfoCache(*Cache, NumSortedEntries);
-  LLVM_DEBUG(AssertSorted(*Cache));
   return true;
 }
 
@@ -1680,7 +1650,6 @@ void MemoryDependenceResults::removeInstruction(Instruction *RemInst) {
   }
 
   assert(!NonLocalDepsMap.count(RemInst) && "RemInst got reinserted?");
-  LLVM_DEBUG(verifyRemoved(RemInst));
 }
 
 /// Verify that the specified instruction does not occur in our internal data

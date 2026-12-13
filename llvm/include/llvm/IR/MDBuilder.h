@@ -108,14 +108,6 @@ public:
   /// Return metadata containing the section prefix for a global object.
   LLVM_ABI MDNode *createGlobalObjectSectionPrefix(StringRef Prefix);
 
-  /// Return metadata containing the pseudo probe descriptor for a function.
-  LLVM_ABI MDNode *createPseudoProbeDesc(uint64_t GUID, uint64_t Hash,
-                                         StringRef FName);
-
-  /// Return metadata containing llvm statistics.
-  LLVM_ABI MDNode *
-  createLLVMStats(ArrayRef<std::pair<StringRef, uint64_t>> LLVMStatsVec);
-
   //===------------------------------------------------------------------===//
   // Range metadata.
   //===------------------------------------------------------------------===//

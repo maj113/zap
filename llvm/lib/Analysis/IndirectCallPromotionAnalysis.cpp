@@ -16,11 +16,8 @@
 #include "AnalysisOptions.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/ProfileData/InstrProf.h"
-#include "llvm/Support/Debug.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "pgo-icall-prom-analysis"
 
 unsigned llvm::getMaxNumVTableAnnotations(const LLVMContext &C) {
   return getAnalysisOptions(C).icp_max_num_vtables;
@@ -40,19 +37,13 @@ bool ICallPromotionAnalysis::isPromotionProfitable(const AnalysisOptions &Opts,
 // number of candidates deemed profitable.
 uint32_t ICallPromotionAnalysis::getProfitablePromotionCandidates(
     const AnalysisOptions &Opts, const Instruction *Inst, uint64_t TotalCount) {
-  LLVM_DEBUG(dbgs() << " \nWork on callsite " << *Inst
-                    << " Num_targets: " << ValueDataArray.size() << "\n");
-
   uint32_t I = 0;
   uint64_t RemainingCount = TotalCount;
   for (; I < Opts.icp_max_prom && I < ValueDataArray.size(); I++) {
     uint64_t Count = ValueDataArray[I].Count;
     assert(Count <= RemainingCount);
-    LLVM_DEBUG(dbgs() << " Candidate " << I << " Count=" << Count
-                      << "  Target_func: " << ValueDataArray[I].Value << "\n");
 
     if (!isPromotionProfitable(Opts, Count, TotalCount, RemainingCount)) {
-      LLVM_DEBUG(dbgs() << " Not promote: Cold target.\n");
       return I;
     }
     RemainingCount -= Count;

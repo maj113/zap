@@ -58,7 +58,6 @@
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
@@ -142,8 +141,6 @@ const SCEV *llvm::replaceSymbolicStrideSCEV(
     PSE.addPredicate(*EqPred);
     Expr = PSE.getSCEV(Ptr);
   }
-  LLVM_DEBUG(dbgs() << "LAA: Replacing SCEV: " << *OrigSCEV << " by: " << *Expr
-                    << "\n");
   return Expr;
 }
 
@@ -580,15 +577,10 @@ bool RuntimePointerChecking::tryToCreateDiffCheck(
         // because they are cheaper.
         SrcStartAR->getStepRecurrence(*SE) !=
             SinkStartAR->getStepRecurrence(*SE)) {
-      LLVM_DEBUG(dbgs() << "LAA: Not creating diff runtime check, since these "
-                           "cannot be hoisted out of the outer loop\n");
       return false;
     }
   }
 
-  LLVM_DEBUG(dbgs() << "LAA: Creating diff runtime check for:\n"
-                    << "SrcStart: " << *SrcStartInt << '\n'
-                    << "SinkStartInt: " << *SinkStartInt << '\n');
   DiffChecks.emplace_back(SrcStartInt, SinkStartInt, AllocSize,
                           Src->NeedsFreeze || Sink->NeedsFreeze);
   return true;
@@ -987,14 +979,10 @@ public:
         const SCEV *Zero = SE.getZero(Stride->getType());
         PSE.addPredicate(
             *SE.getComparePredicate(ICmpInst::ICMP_SGT, Stride, Zero));
-        LLVM_DEBUG(dbgs() << "LAA:   Adding positive-stride predicate for "
-                          << *Stride << "\n");
       }
       if (L.Max) {
         PSE.addPredicate(*SE.getComparePredicate(ICmpInst::ICMP_SLE, Stride,
                                                  SE.getConstant(*L.Max)));
-        LLVM_DEBUG(dbgs() << "LAA:   Adding stride upper-limit predicate "
-                          << *Stride << " <= " << *L.Max << "\n");
       }
     }
   }
@@ -1157,14 +1145,6 @@ static std::pair<unsigned, unsigned> computeStencilMergeCost(
 
   unsigned NewPredicates = Local.countNew(Committed);
 
-  LLVM_DEBUG(dbgs() << "LAA:   Cost model: NumGroups=" << NumGroups
-                    << ", NumExternalChecks=" << NumExternalChecks
-                    << ", predicates=" << NewPredicates
-                    << ", bound operands=" << NumBoundOperands << ", checks "
-                    << NumGroups * NumExternalChecks << "->"
-                    << NumExternalChecks + NewPredicates + NumBoundOperands
-                    << "\n");
-
   return {NumGroups * NumExternalChecks,
           NumExternalChecks + NewPredicates + NumBoundOperands};
 }
@@ -1189,9 +1169,6 @@ buildMergedStencilGroup(const RuntimePointerChecking &RtCheck,
 }
 
 void RuntimePointerChecking::mergeStencilGroups() {
-  LLVM_DEBUG(dbgs() << "LAA: Attempting stencil group merging on "
-                    << CheckingGroups.size() << " groups\n");
-
   if (CheckingGroups.size() < 2)
     return;
 
@@ -1236,7 +1213,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
   //     case the merge can only improve things: at worst we decline to merge
   //     and behave as before.
   if (Opts.stencil_runtime_check_merge == StencilMergePolicy::Off) {
-    LLVM_DEBUG(dbgs() << "LAA: stencil merge disabled\n");
     return;
   }
 
@@ -1258,9 +1234,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
   // with very many groups, so bail out above a configurable limit as a
   // safety net against pathological inputs.
   if (CheckingGroups.size() > Opts.stencil_merge_max_groups) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: " << CheckingGroups.size()
-               << " groups exceeds stencil-merge-max-groups, skipping\n");
     return;
   }
 
@@ -1274,15 +1247,8 @@ void RuntimePointerChecking::mergeStencilGroups() {
     // Above this many checks the vectorizer gives up on the loop, so that is
     // where merging starts to matter.
     if (TotalChecks <= VectorizerParams::VectorizeMemoryCheckThreshold) {
-      LLVM_DEBUG(dbgs() << "LAA: " << TotalChecks
-                        << " checks <= threshold, skipping stencil merge\n");
       return;
     }
-    LLVM_DEBUG(
-        dbgs() << "LAA: " << TotalChecks
-               << " checks > threshold, proceeding with stencil merge\n");
-  } else {
-    LLVM_DEBUG(dbgs() << "LAA: stencil merge forced via flag\n");
   }
 
   // Group CheckingGroups by (DependencySetId, AliasSetId) pair.
@@ -1318,8 +1284,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
       ArrayRef<unsigned> Members = CheckingGroups[GI].Members;
       if (any_of(Members,
                  [&](unsigned Idx) { return Pointers[Idx].IsWritePtr; })) {
-        LLVM_DEBUG(dbgs() << "LAA: Skipping DepSet(" << DepId << "," << ASId
-                          << ") with write access\n");
         CanMerge = false;
         break;
       }
@@ -1329,8 +1293,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
       // an overlap and allow unsafe vectorization.
       if (any_of(Members,
                  [&](unsigned Idx) { return Pointers[Idx].IsForked; })) {
-        LLVM_DEBUG(dbgs() << "LAA: Skipping DepSet(" << DepId << "," << ASId
-                          << ") with forked pointer\n");
         CanMerge = false;
         break;
       }
@@ -1355,8 +1317,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
                                                              DC.getDT());
               });
         })) {
-      LLVM_DEBUG(dbgs() << "LAA: Skipping DepSet(" << DepId << "," << ASId
-                        << ") with predicated access\n");
       continue;
     }
 
@@ -1372,10 +1332,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
     // All offsets relative to BaseLow have the same index width.
     if (SE->getTypeSizeInBits(BaseLow->getType()) > 64)
       continue;
-
-    LLVM_DEBUG(dbgs() << "LAA: Analyzing DepSet(" << DepId << "," << ASId
-                      << ") with " << AllMembers.size()
-                      << " members, base: " << *BaseLow << "\n");
 
     auto GetStepForPointer = [&](unsigned Idx) -> const SCEV * {
       if (const auto *AR = dyn_cast<SCEVAddRecExpr>(Pointers[Idx].Expr))
@@ -1399,8 +1355,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
     // SCEVCouldNotCompute.
     const SCEV *BaseRange = SE->getMinusSCEV(BaseHigh, BaseLow);
     if (isa<SCEVCouldNotCompute>(BaseRange)) {
-      LLVM_DEBUG(dbgs() << "LAA:   Base access range not computable, "
-                           "skipping DepSet\n");
       continue;
     }
     if (any_of(drop_begin(AllMembers), [&](unsigned Idx) {
@@ -1413,9 +1367,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
           const SCEV *RangeDiff = SE->getMinusSCEV(Range, BaseRange);
           return isa<SCEVCouldNotCompute>(RangeDiff) || !RangeDiff->isZero();
         })) {
-      LLVM_DEBUG(
-          dbgs() << "LAA:   Member with different or not computable access "
-                    "range, skipping DepSet\n");
       continue;
     }
 
@@ -1429,8 +1380,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
     if (any_of(drop_begin(AllMembers), [&](unsigned Idx) {
           return GetStepForPointer(Idx) != BaseStep;
         })) {
-      LLVM_DEBUG(dbgs() << "LAA:   Member with different step, "
-                           "skipping DepSet\n");
       continue;
     }
     // One decomposition per member, in AllMembers order. Each entry holds the
@@ -1452,8 +1401,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
         return false;
       auto DLow = decomposeStencilOffset(LowOffset, *SE, L);
       if (!DLow) {
-        LLVM_DEBUG(dbgs() << "LAA:   Member " << Idx
-                          << " NOT decomposable: " << *LowOffset << "\n");
         return false;
       }
       if (!collectStrideLimits(*DLow,
@@ -1461,9 +1408,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
                                LocalStrideLimits))
         return false;
 
-      LLVM_DEBUG(dbgs() << "LAA:   Member " << Idx
-                        << ": Const=" << DLow->Constant
-                        << ", strides=" << DLow->Coefficients.size() << "\n");
       MemberOffsets.push_back(std::move(*DLow));
       return true;
     };
@@ -1477,10 +1421,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
         collectCandidateMembers(MemberOffsets, /*ForMin=*/false);
     assert(!MinCandidates.empty() && !MaxCandidates.empty() &&
            "a non-empty member list always has a candidate");
-    LLVM_DEBUG(dbgs() << "LAA:   Candidate members: min="
-                      << MinCandidates.size()
-                      << ", max=" << MaxCandidates.size() << " of "
-                      << MemberOffsets.size() << "\n");
 
     // Extra bound operands: one compare-and-select per operand past the first
     // in the merged umin, and the same for the umax.
@@ -1495,7 +1435,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
         computeStencilMergeCost(*this, GroupIndices, LocalStrideLimits,
                                 CommittedStrideLimits, NumBoundOperands);
     if (ChecksAfter >= ChecksBefore) {
-      LLVM_DEBUG(dbgs() << "LAA:   Not beneficial, skipping DepSet\n");
       continue;
     }
 
@@ -1520,11 +1459,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
     const SCEV *MergedLow = BuildBound(MinCandidates, /*IsLow=*/true);
     const SCEV *MergedHigh = BuildBound(MaxCandidates, /*IsLow=*/false);
 
-    LLVM_DEBUG(dbgs() << "LAA:   Merged bounds: Low=" << *MergedLow
-                      << ", High=" << *MergedHigh << "\n");
-    LLVM_DEBUG(dbgs() << "LAA:   Merging, net saving "
-                      << ChecksBefore - ChecksAfter << "\n");
-
     NewMergedGroups.push_back(buildMergedStencilGroup(
         *this, AllMembers, MergedLow, MergedHigh, GroupIndices));
     CommittedStrideLimits.addFrom(LocalStrideLimits);
@@ -1542,9 +1476,6 @@ void RuntimePointerChecking::mergeStencilGroups() {
     FinalGroups.append(std::make_move_iterator(NewMergedGroups.begin()),
                        std::make_move_iterator(NewMergedGroups.end()));
     CheckingGroups = std::move(FinalGroups);
-
-    LLVM_DEBUG(dbgs() << "LAA: After stencil merging: " << CheckingGroups.size()
-                      << " groups\n");
   }
 }
 
@@ -1795,20 +1726,11 @@ llvm::getStrideFromAddRec(const SCEVAddRecExpr *AR, const Loop *Lp,
                           Type *AccessTy, Value *Ptr,
                           PredicatedScalarEvolution &PSE) {
   if (isa<ScalableVectorType>(AccessTy)) {
-    LLVM_DEBUG(dbgs() << "LAA: Bad stride - Scalable object: " << *AccessTy
-                      << "\n");
     return std::nullopt;
   }
 
   // The access function must stride over the innermost loop.
   if (Lp != AR->getLoop()) {
-    LLVM_DEBUG({
-      dbgs() << "LAA: Bad stride - Not striding over innermost loop ";
-      if (Ptr)
-        dbgs() << *Ptr << " ";
-
-      dbgs() << "SCEV: " << *AR << "\n";
-    });
     return std::nullopt;
   }
 
@@ -1818,12 +1740,6 @@ llvm::getStrideFromAddRec(const SCEVAddRecExpr *AR, const Loop *Lp,
   // Calculate the pointer stride and check if it is constant.
   const APInt *APStepVal;
   if (!match(Step, m_scev_APInt(APStepVal))) {
-    LLVM_DEBUG({
-      dbgs() << "LAA: Bad stride - Not a constant strided ";
-      if (Ptr)
-        dbgs() << *Ptr << " ";
-      dbgs() << "SCEV: " << *AR << "\n";
-    });
     return std::nullopt;
   }
 
@@ -1893,10 +1809,6 @@ isNoWrap(PredicatedScalarEvolution &PSE, const SCEVAddRecExpr *AR, Value *Ptr,
       SE.getWrapPredicate(AR, SCEVWrapPredicate::IncrementNUSW);
   if (Ptr && Predicates) {
     Predicates->push_back(WrapPred);
-    LLVM_DEBUG(dbgs() << "LAA: Pointer may wrap:\n"
-                      << "LAA:   Pointer: " << *Ptr << "\n"
-                      << "LAA:   SCEV: " << *AR << "\n"
-                      << "LAA:   Added an overflow assumption\n");
     return true;
   }
 
@@ -2087,7 +1999,6 @@ static void findForkedSCEVs(
   }
   default:
     // Just return the current SCEV if we haven't handled the instruction yet.
-    LLVM_DEBUG(dbgs() << "ForkedPtr unhandled instruction: " << *I << "\n");
     ScevList.emplace_back(Scev, !isGuaranteedNotToBeUndefOrPoison(Ptr));
     break;
   }
@@ -2117,9 +2028,6 @@ bool AccessAnalysis::createCheckForAccess(RuntimePointerChecking &RtCheck,
                isa<SCEVAddRecExpr>(P.getPointer());
       };
   if (RTCheckPtrs.size() == 2 && all_of(RTCheckPtrs, IsLoopInvariantOrAR)) {
-    LLVM_DEBUG(dbgs() << "LAA: Found forked pointer: " << *Ptr << "\n";
-               for (const auto &[Idx, Q] : enumerate(RTCheckPtrs)) dbgs()
-               << "\t(" << Idx << ") " << *Q.getPointer() << "\n");
   } else {
     RTCheckPtrs = {
         {replaceSymbolicStrideSCEV(PSE, TheLoop, StridesMap, Ptr), false}};
@@ -2191,7 +2099,6 @@ bool AccessAnalysis::createCheckForAccess(RuntimePointerChecking &RtCheck,
       RtCheck.Pointers.truncate(NumPointers);
       return false;
     }
-    LLVM_DEBUG(dbgs() << "LAA: Found a runtime check ptr:" << *Ptr << '\n');
   }
 
   return true;
@@ -2311,8 +2218,6 @@ bool AccessAnalysis::canCheckPtrAtRT(RuntimePointerChecking &RtCheck,
         if (!createCheckForAccess(RtCheck, Access, AccessTy, StridesMap,
                                   DepSetId, TheLoop, RunningDepId, ASId,
                                   /*Assume=*/false)) {
-          LLVM_DEBUG(dbgs() << "LAA: Can't find bounds for ptr:"
-                            << *Access.getPointer() << '\n');
           Retries.emplace_back(Access, AccessTy);
           CanDoAliasSetRT = false;
         }
@@ -2376,9 +2281,6 @@ bool AccessAnalysis::canCheckPtrAtRT(RuntimePointerChecking &RtCheck,
       unsigned ASi = PtrI->getType()->getPointerAddressSpace();
       unsigned ASj = PtrJ->getType()->getPointerAddressSpace();
       if (ASi != ASj) {
-        LLVM_DEBUG(
-            dbgs() << "LAA: Runtime check would require comparison between"
-                      " different address spaces\n");
         return false;
       }
     }
@@ -2386,9 +2288,6 @@ bool AccessAnalysis::canCheckPtrAtRT(RuntimePointerChecking &RtCheck,
 
   if (MayNeedRTCheck && (CanDoRT || AllowPartial))
     RtCheck.generateChecks(DepCands);
-
-  LLVM_DEBUG(dbgs() << "LAA: We need to do " << RtCheck.getNumberOfChecks()
-                    << " pointer comparisons.\n");
 
   // If we can do run-time checks, but there are no checks, no runtime checks
   // are needed. This can happen when all pointers point to the same underlying
@@ -2407,19 +2306,6 @@ void AccessAnalysis::buildDependenceSets() {
   // We process the set twice: first we process read-write pointers, last we
   // process read-only pointers. This allows us to skip dependence tests for
   // read-only pointers.
-
-  LLVM_DEBUG(dbgs() << "LAA: Processing memory accesses...\n");
-  LLVM_DEBUG(dbgs() << "  AST: "; AST.dump());
-  LLVM_DEBUG(dbgs() << "LAA:   Accesses(" << Accesses.size() << "):\n");
-  LLVM_DEBUG({
-    for (const auto &[A, _] : Accesses)
-      dbgs() << "\t" << *A.getPointer() << " ("
-             << (A.getInt()
-                     ? "write"
-                     : (ReadOnlyPtr.contains(A.getPointer()) ? "read-only"
-                                                             : "read"))
-             << ")\n";
-  });
 
   // The AliasSetTracker has nicely partitioned our pointers by metadata
   // compatibility and potential for underlying-object overlap. As a result, we
@@ -2498,8 +2384,6 @@ void AccessAnalysis::buildDependenceSets() {
           SmallVector<const Value *, 16> &UOs = UnderlyingObjects[Ptr];
           UOs = {};
           ::getUnderlyingObjects(Ptr, UOs, LI);
-          LLVM_DEBUG(dbgs()
-                     << "Underlying objects for pointer " << *Ptr << "\n");
           for (const Value *UnderlyingObj : UOs) {
             // nullptr never alias, don't join sets for pointer that have "null"
             // in their UnderlyingObjects list.
@@ -2517,8 +2401,6 @@ void AccessAnalysis::buildDependenceSets() {
               DepCands.unionSets(Access, It->second);
               It->second = Access;
             }
-
-            LLVM_DEBUG(dbgs() << "  " << *UnderlyingObj << "\n");
           }
         }
       }
@@ -2549,8 +2431,6 @@ llvm::getPtrStride(PredicatedScalarEvolution &PSE, Type *AccessTy, Value *Ptr,
   }
 
   if (!AR) {
-    LLVM_DEBUG(dbgs() << "LAA: Bad stride - Not an AddRecExpr pointer " << *Ptr
-                      << " SCEV: " << *PtrScev << "\n");
     return std::nullopt;
   }
 
@@ -2562,9 +2442,6 @@ llvm::getPtrStride(PredicatedScalarEvolution &PSE, Type *AccessTy, Value *Ptr,
   if (isNoWrap(PSE, AR, Ptr, AccessTy, Lp, DT, Stride, Predicates))
     return Stride;
 
-  LLVM_DEBUG(
-      dbgs() << "LAA: Bad stride - Pointer may wrap in the address space "
-             << *Ptr << " SCEV: " << *AR << "\n");
   return std::nullopt;
 }
 
@@ -2813,9 +2690,6 @@ bool MemoryDepChecker::couldPreventStoreLoadForward(uint64_t Distance,
   }
 
   if (MaxVFWithoutSLForwardIssuesPowerOf2 < 2 * TypeByteSize) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: Distance " << Distance
-               << " that could cause a store-load forwarding conflict\n");
     return true;
   }
 
@@ -2831,9 +2705,6 @@ bool MemoryDepChecker::couldPreventStoreLoadForward(uint64_t Distance,
         std::min(MaxStoreLoadForwardSafeDistanceInBits, MaxVFInBits);
 
     if (MaxVF < 2) {
-      LLVM_DEBUG(
-          dbgs() << "LAA: strided access with Distance " << Distance
-                 << " that could cause a store-load forwarding conflict\n");
       return true;
     }
   }
@@ -3011,11 +2882,6 @@ MemoryDepChecker::getDependenceDistanceStrideAndSize(
 
   const SCEV *Dist = SE.getMinusSCEV(Sink, Src);
 
-  LLVM_DEBUG(dbgs() << "LAA: Src Scev: " << *Src << "Sink Scev: " << *Sink
-                    << "\n");
-  LLVM_DEBUG(dbgs() << "LAA: Distance for " << *AInst << " to " << *BInst
-                    << ": " << *Dist << "\n");
-
   // Need accesses with constant strides and the same direction for further
   // dependence analysis. We don't want to vectorize "A[B[i]] += ..." and
   // similar code or pointer arithmetic that could wrap in the address space.
@@ -3024,14 +2890,11 @@ MemoryDepChecker::getDependenceDistanceStrideAndSize(
   // not loop-invariant (stride will be 0 in that case), we cannot analyze the
   // dependence further and also cannot generate runtime checks.
   if (!StrideAPtr || !StrideBPtr) {
-    LLVM_DEBUG(dbgs() << "Pointer access with non-constant stride\n");
     return MemoryDepChecker::Dependence::IndirectUnsafe;
   }
 
   int64_t StrideAPtrInt = *StrideAPtr;
   int64_t StrideBPtrInt = *StrideBPtr;
-  LLVM_DEBUG(dbgs() << "LAA:  Src induction step: " << StrideAPtrInt
-                    << " Sink induction step: " << StrideBPtrInt << "\n");
   // At least Src or Sink are loop invariant and the other is strided or
   // invariant.
   if (!StrideAPtrInt || !StrideBPtrInt) {
@@ -3046,8 +2909,6 @@ MemoryDepChecker::getDependenceDistanceStrideAndSize(
   // Both Src and Sink have a constant stride, check if they are in the same
   // direction.
   if ((StrideAPtrInt > 0) != (StrideBPtrInt > 0)) {
-    LLVM_DEBUG(
-        dbgs() << "Pointer access with strides in different directions\n");
     return MemoryDepChecker::Dependence::Unknown;
   }
 
@@ -3076,7 +2937,6 @@ MemoryDepChecker::getDependenceDistanceStrideAndSize(
 
   // If distance is a SCEVCouldNotCompute, return Unknown immediately.
   if (isa<SCEVCouldNotCompute>(Dist)) {
-    LLVM_DEBUG(dbgs() << "LAA: Uncomputable distance.\n");
     return Dependence::Unknown;
   }
 
@@ -3135,7 +2995,6 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
   if (match(Dist, m_scev_APInt(APDist))) {
     std::optional<uint64_t> Val = APDist->abs().tryZExtValue();
     if (!Val) {
-      LLVM_DEBUG(dbgs() << "LAA: Constant distance does not fit in 64 bits.\n");
       return Dependence::Unknown;
     }
     ConstDist = *Val;
@@ -3147,7 +3006,6 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
     // check whether the accesses interlace each other.
     if (ConstDist > 0 && CommonStride && CommonStride > 1 && HasSameSize &&
         areStridedAccessesIndependent(ConstDist, *CommonStride, TypeByteSize)) {
-      LLVM_DEBUG(dbgs() << "LAA: Strided accesses are independent\n");
       return Dependence::NoDep;
     }
   } else {
@@ -3173,8 +3031,6 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
                "Invariant from getDependenceDistanceStrideAndSize broken!");
         return Dependence::Forward;
       }
-      LLVM_DEBUG(dbgs() << "LAA: possibly zero dependence difference but "
-                           "different type sizes\n");
       return Dependence::Unknown;
     }
 
@@ -3195,20 +3051,16 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
       }
       if (!HasSameSize ||
           couldPreventStoreLoadForward(ConstDist, TypeByteSize)) {
-        LLVM_DEBUG(
-            dbgs() << "LAA: Forward but may prevent st->ld forwarding\n");
         return Dependence::ForwardButPreventsForwarding;
       }
     }
 
-    LLVM_DEBUG(dbgs() << "LAA: Dependence is negative\n");
     return Dependence::Forward;
   }
 
   std::optional<int64_t> MinDistanceOpt =
       SE.getSignedRangeMin(Dist).trySExtValue();
   if (!MinDistanceOpt) {
-    LLVM_DEBUG(dbgs() << "LAA: Minimum distance does not fit in 64 bits.\n");
     return Dependence::Unknown;
   }
   int64_t MinDistance = *MinDistanceOpt;
@@ -3221,8 +3073,6 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
   if (!HasSameSize) {
     if (CheckCompletelyBeforeOrAfter())
       return Dependence::NoDep;
-    LLVM_DEBUG(dbgs() << "LAA: ReadWrite-Write positive dependency with "
-                         "different type sizes\n");
     return Dependence::Unknown;
   }
   // Bail out early if passed-in parameters make vectorization not feasible.
@@ -3276,16 +3126,12 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
       return CheckCompletelyBeforeOrAfter() ? Dependence::NoDep
                                             : Dependence::Unknown;
     }
-    LLVM_DEBUG(dbgs() << "LAA: Failure because of positive minimum distance "
-                      << MinDistance << '\n');
     return Dependence::Backward;
   }
 
   // Unsafe if the minimum distance needed is greater than smallest dependence
   // distance distance.
   if (MinDistanceNeeded > MinDepDistBytes) {
-    LLVM_DEBUG(dbgs() << "LAA: Failure because it needs at least "
-                      << MinDistanceNeeded << " size in bytes\n");
     return Dependence::Backward;
   }
 
@@ -3299,8 +3145,6 @@ MemoryDepChecker::isDependent(const MemAccessInfo &A, unsigned AIdx,
     return Dependence::BackwardVectorizableButPreventsForwarding;
 
   uint64_t MaxVF = MinDepDistBytes / MaxStride;
-  LLVM_DEBUG(dbgs() << "LAA: Positive min distance " << MinDistance
-                    << " with max VF = " << MaxVF << '\n');
 
   uint64_t MaxVFInBits = MaxVF * TypeByteSize * 8;
   if (!ConstDist && MaxVFInBits < MaxTargetVectorWidthInBits) {
@@ -3376,8 +3220,6 @@ bool MemoryDepChecker::areDepsSafe(const DepCandidates &DepCands,
               if (Dependences.size() >= Opts.max_dependences) {
                 RecordDependences = false;
                 Dependences.clear();
-                LLVM_DEBUG(dbgs()
-                           << "Too many dependences, stopped recording\n");
               }
             }
             if (!RecordDependences && !isSafeForVectorization())
@@ -3389,7 +3231,6 @@ bool MemoryDepChecker::areDepsSafe(const DepCandidates &DepCands,
     }
   }
 
-  LLVM_DEBUG(dbgs() << "Total Dependences: " << Dependences.size() << "\n");
   return isSafeForVectorization();
 }
 
@@ -3427,21 +3268,15 @@ void MemoryDepChecker::Dependence::print(
 
 bool LoopAccessInfo::canAnalyzeLoop() {
   // We need to have a loop header.
-  LLVM_DEBUG(dbgs() << "\nLAA: Checking a loop in '"
-                    << TheLoop->getHeader()->getParent()->getName() << "' from "
-                    << TheLoop->getLocStr() << "\n");
 
   // We can only analyze innermost loops.
   if (!TheLoop->isInnermost()) {
-    LLVM_DEBUG(dbgs() << "LAA: loop is not the innermost loop\n");
     recordAnalysis("NotInnerMostLoop") << "loop is not the innermost loop";
     return false;
   }
 
   // We must have a single backedge.
   if (TheLoop->getNumBackEdges() != 1) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: loop control flow is not understood by analyzer\n");
     recordAnalysis("CFGNotUnderstood")
         << "loop control flow is not understood by analyzer";
     return false;
@@ -3454,12 +3289,9 @@ bool LoopAccessInfo::canAnalyzeLoop() {
   if (isa<SCEVCouldNotCompute>(ExitCount)) {
     recordAnalysis("CantComputeNumberOfIterations")
         << "could not determine number of loop iterations";
-    LLVM_DEBUG(dbgs() << "LAA: SCEV could not compute the loop exit count.\n");
     return false;
   }
 
-  LLVM_DEBUG(dbgs() << "LAA: Found an analyzable loop: "
-                    << TheLoop->getHeader()->getName() << "\n");
   return true;
 }
 
@@ -3563,7 +3395,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
         if (!Ld->isSimple() && !IsAnnotatedParallel) {
           recordAnalysis("NonSimpleLoad", Ld)
               << "read with atomic ordering or volatile read";
-          LLVM_DEBUG(dbgs() << "LAA: Found a non-simple load.\n");
           HasComplexMemInst = true;
           continue;
         }
@@ -3586,7 +3417,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
         if (!St->isSimple() && !IsAnnotatedParallel) {
           recordAnalysis("NonSimpleStore", St)
               << "write with atomic ordering or volatile write";
-          LLVM_DEBUG(dbgs() << "LAA: Found a non-simple store.\n");
           HasComplexMemInst = true;
           continue;
         }
@@ -3607,7 +3437,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   // Check if we see any stores. If there are no stores, then we don't
   // care if the pointers are *restrict*.
   if (!Stores.size()) {
-    LLVM_DEBUG(dbgs() << "LAA: Found a read-only loop!\n");
     return true;
   }
 
@@ -3660,9 +3489,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   }
 
   if (IsAnnotatedParallel) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: A loop annotated parallel, ignore memory dependency "
-               << "checks.\n");
     return true;
   }
 
@@ -3688,8 +3514,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
     // See if there is an unsafe dependency between a load to a uniform address and
     // store to the same uniform address.
     if (UniformStores.contains(Ptr)) {
-      LLVM_DEBUG(dbgs() << "LAA: Found an unsafe dependency between a uniform "
-                           "load and uniform store to the same address!\n");
       HasLoadStoreDependenceInvolvingLoopInvariantAddress = true;
     }
 
@@ -3713,7 +3537,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   // reads in this loop then is it safe to vectorize: the vectorized stores
   // preserve ordering via replication or order-preserving @llvm.masked.scatter.
   if (NumReadWrites == 1 && NumReads == 0) {
-    LLVM_DEBUG(dbgs() << "LAA: Found a write-only loop!\n");
     return true;
   }
 
@@ -3731,23 +3554,15 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
     const auto *I = dyn_cast_or_null<Instruction>(UncomputablePtr);
     recordAnalysis("CantIdentifyArrayBounds", I)
         << "cannot identify array bounds";
-    LLVM_DEBUG(dbgs() << "LAA: We can't vectorize because we can't find "
-                      << "the array bounds.\n");
     return false;
   }
 
-  LLVM_DEBUG(
-    dbgs() << "LAA: May be able to perform a memory runtime check if needed.\n");
-
   bool DepsAreSafe = true;
   if (Accesses.isDependencyCheckNeeded()) {
-    LLVM_DEBUG(dbgs() << "LAA: Checking memory dependencies\n");
     DepsAreSafe =
         DepChecker->areDepsSafe(DepCands, Accesses.getDependenciesToCheck());
 
     if (!DepsAreSafe && DepChecker->shouldRetryWithRuntimeChecks()) {
-      LLVM_DEBUG(dbgs() << "LAA: Retrying with memory checks\n");
-
       PtrRtChecking->reset();
       PtrRtChecking->Need = true;
 
@@ -3761,7 +3576,6 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
         auto *I = dyn_cast_or_null<Instruction>(UncomputablePtr);
         recordAnalysis("CantCheckMemDepsAtRunTime", I)
             << "cannot check memory dependencies at runtime";
-        LLVM_DEBUG(dbgs() << "LAA: Can't vectorize with memory checks\n");
         return false;
       }
 
@@ -3795,16 +3609,10 @@ bool LoopAccessInfo::analyzeLoop(AAResults *AA, const LoopInfo *LI,
   if (HasConvergentOp) {
     recordAnalysis("CantInsertRuntimeCheckWithConvergent")
         << "cannot add control dependency to convergent operation";
-    LLVM_DEBUG(dbgs() << "LAA: We can't vectorize because a runtime check "
-                         "would be needed with a convergent operation\n");
     return false;
   }
 
   if (DepsAreSafe) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: No unsafe dependent memory operations in loop.  We"
-               << (PtrRtChecking->Need ? "" : " don't")
-               << " need runtime memory checks.\n");
     return true;
   }
 
@@ -3824,8 +3632,6 @@ void LoopAccessInfo::emitUnsafeDependenceRemark() {
   if (Found == Deps->end())
     return;
   MemoryDepChecker::Dependence Dep = *Found;
-
-  LLVM_DEBUG(dbgs() << "LAA: unsafe dependent memory operations in loop\n");
 
   // Emit remark for first unsafe dependence
   bool HasForcedDistribution =
@@ -3999,12 +3805,7 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   if (match(StrideExpr, m_scev_UndefOrPoison()))
     return;
 
-  LLVM_DEBUG(dbgs() << "LAA: Found a strided access that is a candidate for "
-                       "versioning:");
-  LLVM_DEBUG(dbgs() << "  Ptr: " << *Ptr << " Stride: " << *StrideExpr << "\n");
-
   if (!Opts.laa_speculate_unit_stride) {
-    LLVM_DEBUG(dbgs() << "  Chose not to due to -laa-speculate-unit-stride\n");
     return;
   }
 
@@ -4041,13 +3842,8 @@ void LoopAccessInfo::collectStridedAccess(Value *MemAccess) {
   // "Stride >= TripCount" is equivalent to checking:
   // Stride - MaxBTC> 0
   if (SE->isKnownPositive(StrideMinusBETaken)) {
-    LLVM_DEBUG(
-        dbgs() << "LAA: Stride>=TripCount; No point in versioning as the "
-                  "Stride==1 predicate will imply that the loop executes "
-                  "at most once.\n");
     return;
   }
-  LLVM_DEBUG(dbgs() << "LAA: Found a strided access that we can version.\n");
 
   // Strip back off the integer cast, and check that our result is a
   // SCEVUnknown as we expect.

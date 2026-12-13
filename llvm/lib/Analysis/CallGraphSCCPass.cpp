@@ -18,7 +18,6 @@
 #include "AnalysisOptions.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SCCIterator.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/CallGraph.h"
 #include "llvm/IR/AbstractCallSite.h"
@@ -28,10 +27,8 @@
 #include "llvm/IR/LegacyPassManagers.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Timer.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -41,14 +38,10 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "cgscc-passmgr"
-
 unsigned
 llvm::getMaxDevirtIterations(const cl::LibraryOptionsContext &LibraryOptions) {
   return LibraryOptions.get<AnalysisOptions>().max_devirt_iterations;
 }
-
-STATISTIC(MaxSCCIterations, "Maximum CGSCCPassMgr iterations on one SCC");
 
 //===----------------------------------------------------------------------===//
 // CGPassManager
@@ -84,16 +77,6 @@ public:
 
   PMDataManager *getAsPMDataManager() override { return this; }
   Pass *getAsPass() override { return this; }
-
-  // Print passes managed by this manager
-  void dumpPassStructure(unsigned Offset) override {
-    errs().indent(Offset*2) << "Call Graph SCC Pass Manager\n";
-    for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-      Pass *P = getContainedPass(Index);
-      P->dumpPassStructure(Offset + 1);
-      dumpLastUses(P, Offset+1);
-    }
-  }
 
   Pass *getContainedPass(unsigned N) {
     assert(N < PassVector.size() && "Pass number out of range!");
@@ -174,7 +157,6 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
   // Run pass P on all functions in the current SCC.
   for (CallGraphNode *CGN : CurSCC) {
     if (Function *F = CGN->getFunction()) {
-      dumpPassInfo(P, EXECUTION_MSG, ON_FUNCTION_MSG, F->getName());
       {
         TimeRegion PassTimer(getPassTimer(FPP));
         Changed |= FPP->runOnFunction(*F);
@@ -186,8 +168,6 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
   // The function pass(es) modified the IR, they may have clobbered the
   // callgraph.
   if (Changed && CallGraphUpToDate) {
-    LLVM_DEBUG(dbgs() << "CGSCCPASSMGR: Pass Dirtied SCC: " << P->getPassName()
-                      << '\n');
     CallGraphUpToDate = false;
   }
   return Changed;
@@ -205,11 +185,6 @@ bool CGPassManager::RunPassOnSCC(Pass *P, CallGraphSCC &CurSCC,
 bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
                                      bool CheckingMode) {
   DenseMap<Value *, CallGraphNode *> Calls;
-
-  LLVM_DEBUG(dbgs() << "CGSCCPASSMGR: Refreshing SCC with " << CurSCC.size()
-                    << " nodes:\n";
-             for (CallGraphNode *CGN
-                  : CurSCC) CGN->dump(););
 
   bool MadeChange = false;
   bool DevirtualizedCall = false;
@@ -350,8 +325,6 @@ bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
             // one.
             if (!ExistingNode->getFunction()) {
               DevirtualizedCall = true;
-              LLVM_DEBUG(dbgs() << "  CGSCCPASSMGR: Devirtualized call to '"
-                                << Callee->getName() << "'\n");
             }
           } else {
             CalleeNode = CG.getCallsExternalNode();
@@ -406,15 +379,6 @@ bool CGPassManager::RefreshCallGraph(const CallGraphSCC &CurSCC, CallGraph &CG,
       Calls.clear();
   }
 
-  LLVM_DEBUG(if (MadeChange) {
-    dbgs() << "CGSCCPASSMGR: Refreshed SCC is now:\n";
-    for (CallGraphNode *CGN : CurSCC)
-      CGN->dump();
-    if (DevirtualizedCall)
-      dbgs() << "CGSCCPASSMGR: Refresh devirtualized a call!\n";
-  } else {
-    dbgs() << "CGSCCPASSMGR: SCC Refresh didn't change call graph.\n";
-  });
   (void)MadeChange;
 
   return DevirtualizedCall;
@@ -441,22 +405,6 @@ bool CGPassManager::RunAllPassesOnSCC(CallGraphSCC &CurSCC, CallGraph &CG,
        PassNo != e; ++PassNo) {
     Pass *P = getContainedPass(PassNo);
 
-    // If we're in -debug-pass=Executions mode, construct the SCC node list,
-    // otherwise avoid constructing this string as it is expensive.
-    if (isPassDebuggingExecutionsOrMore()) {
-      std::string Functions;
-  #ifndef NDEBUG
-      raw_string_ostream OS(Functions);
-      ListSeparator LS;
-      for (const CallGraphNode *CGN : CurSCC) {
-        OS << LS;
-        CGN->print(OS);
-      }
-  #endif
-      dumpPassInfo(P, EXECUTION_MSG, ON_CG_MSG, Functions);
-    }
-    dumpRequiredSet(P);
-
     initializeAnalysisImpl(P);
 
 #ifdef EXPENSIVE_CHECKS
@@ -476,15 +424,12 @@ bool CGPassManager::RunAllPassesOnSCC(CallGraphSCC &CurSCC, CallGraph &CG,
       llvm_unreachable("Pass modifies its input and doesn't report it");
     }
 #endif
-    if (LocalChanged)
-      dumpPassInfo(P, MODIFICATION_MSG, ON_CG_MSG, "");
-    dumpPreservedSet(P);
 
     verifyPreservedAnalysis(P);
     if (LocalChanged)
       removeNotPreservedAnalysis(P);
     recordAvailableAnalysis(P);
-    removeDeadPasses(P, "", ON_CG_MSG);
+    removeDeadPasses(P);
   }
 
   // If the callgraph was left out of date (because the last pass run was a
@@ -528,19 +473,9 @@ bool CGPassManager::runOnModule(Module &M) {
     unsigned Iteration = 0;
     bool DevirtualizedCall = false;
     do {
-      LLVM_DEBUG(if (Iteration) dbgs()
-                 << "  SCCPASSMGR: Re-visiting SCC, iteration #" << Iteration
-                 << '\n');
       DevirtualizedCall = false;
       Changed |= RunAllPassesOnSCC(CurSCC, CG, DevirtualizedCall);
     } while (Iteration++ < MaxDevirtIterations && DevirtualizedCall);
-
-    if (DevirtualizedCall)
-      LLVM_DEBUG(dbgs() << "  CGSCCPASSMGR: Stopped iteration after "
-                        << Iteration
-                        << " times, due to -max-devirt-iterations\n");
-
-    MaxSCCIterations.updateMax(Iteration);
   }
   Changed |= doFinalization(CG);
   return Changed;
@@ -623,79 +558,6 @@ void CallGraphSCCPass::assignPassManager(PMStack &PMS,
 void CallGraphSCCPass::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<CallGraphWrapperPass>();
   AU.addPreserved<CallGraphWrapperPass>();
-}
-
-//===----------------------------------------------------------------------===//
-// PrintCallGraphPass Implementation
-//===----------------------------------------------------------------------===//
-
-namespace {
-
-  /// PrintCallGraphPass - Print a Module corresponding to a call graph.
-  ///
-  class PrintCallGraphPass : public CallGraphSCCPass {
-    std::string Banner;
-    raw_ostream &OS;       // raw_ostream to print on.
-
-  public:
-    static char ID;
-
-    PrintCallGraphPass(const std::string &B, raw_ostream &OS)
-      : CallGraphSCCPass(ID), Banner(B), OS(OS) {}
-
-    void getAnalysisUsage(AnalysisUsage &AU) const override {
-      AU.setPreservesAll();
-    }
-
-    bool runOnSCC(CallGraphSCC &SCC) override {
-      bool BannerPrinted = false;
-      auto PrintBannerOnce = [&]() {
-        if (BannerPrinted)
-          return;
-        OS << Banner << "\n";
-        BannerPrinted = true;
-      };
-
-      bool NeedModule = llvm::forcePrintModuleIR();
-      if (shouldPrintAllFunctions() && NeedModule) {
-        PrintBannerOnce();
-        OS << "\n";
-        SCC.getCallGraph().getModule().print(OS, nullptr);
-        return false;
-      }
-      bool FoundFunction = false;
-      for (CallGraphNode *CGN : SCC) {
-        if (Function *F = CGN->getFunction()) {
-          if (!F->isDeclaration() && shouldPrintFunction(*F)) {
-            FoundFunction = true;
-            if (!NeedModule) {
-              PrintBannerOnce();
-              F->print(OS);
-            }
-          }
-        } else if (shouldPrintAllFunctions()) {
-          PrintBannerOnce();
-          OS << "\nPrinting <null> Function\n";
-        }
-      }
-      if (NeedModule && FoundFunction) {
-        PrintBannerOnce();
-        OS << "\n";
-        SCC.getCallGraph().getModule().print(OS, nullptr);
-      }
-      return false;
-    }
-
-    StringRef getPassName() const override { return "Print CallGraph IR"; }
-  };
-
-} // end anonymous namespace.
-
-char PrintCallGraphPass::ID = 0;
-
-Pass *CallGraphSCCPass::createPrinterPass(raw_ostream &OS,
-                                          const std::string &Banner) const {
-  return new PrintCallGraphPass(Banner, OS);
 }
 
 char DummyCGSCCPass::ID = 0;

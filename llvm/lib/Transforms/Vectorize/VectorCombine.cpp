@@ -18,7 +18,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -43,20 +42,10 @@
 #include <queue>
 #include <set>
 
-#define DEBUG_TYPE "vector-combine"
 #include "llvm/Transforms/Utils/InstructionWorklist.h"
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
-
-STATISTIC(NumVecLoad, "Number of vector loads formed");
-STATISTIC(NumVecCmp, "Number of vector compares formed");
-STATISTIC(NumVecBO, "Number of vector binops formed");
-STATISTIC(NumVecCmpBO, "Number of vector compare + binop formed");
-STATISTIC(NumShufOfBitcast, "Number of shuffles moved after bitcast");
-STATISTIC(NumScalarOps, "Number of scalar unary + binary ops formed");
-STATISTIC(NumScalarCmp, "Number of scalar compares formed");
-STATISTIC(NumScalarIntrinsic, "Number of scalar intrinsic calls formed");
 
 static const unsigned InvalidIndex = std::numeric_limits<unsigned>::max();
 
@@ -162,8 +151,6 @@ private:
   bool foldInterleaveOfDeinterleaveChains(Instruction &I);
 
   void replaceValue(Instruction &Old, Value &New, bool Erase = true) {
-    LLVM_DEBUG(dbgs() << "VC: Replacing: " << Old << '\n');
-    LLVM_DEBUG(dbgs() << "         With: " << New << '\n');
     Old.replaceAllUsesWith(&New);
     if (auto *NewI = dyn_cast<Instruction>(&New)) {
       New.takeName(&Old);
@@ -178,7 +165,6 @@ private:
   }
 
   void eraseInstruction(Instruction &I) {
-    LLVM_DEBUG(dbgs() << "VC: Erasing: " << I << '\n');
     SmallVector<Value *> Ops(I.operands());
     Worklist.remove(&I);
     I.eraseFromParent();
@@ -192,7 +178,6 @@ private:
           if (RecursivelyDeleteTriviallyDeadInstructions(
                   OpI, nullptr, nullptr, [&](Value *V) {
                     if (auto *I = dyn_cast<Instruction>(V)) {
-                      LLVM_DEBUG(dbgs() << "VC: Erased: " << *I << '\n');
                       Worklist.remove(I);
                       if (I == NextInst)
                         NextInst = NextInst->getNextNode();
@@ -363,7 +348,6 @@ bool VectorCombine::vectorizeLoadInsert(Instruction &I) {
   VecLd = Builder.CreateShuffleVector(VecLd, Mask);
 
   replaceValue(I, *VecLd);
-  ++NumVecLoad;
   return true;
 }
 
@@ -426,7 +410,6 @@ bool VectorCombine::widenSubvectorLoad(Instruction &I) {
       Builder.CreatePointerBitCastOrAddrSpaceCast(SrcPtr, Builder.getPtrTy(AS));
   Value *VecLd = Builder.CreateAlignedLoad(Ty, CastedPtr, Alignment);
   replaceValue(I, *VecLd);
-  ++NumVecLoad;
   return true;
 }
 
@@ -580,9 +563,6 @@ bool VectorCombine::isExtractExtractCheap(ExtractElementInst *Ext0,
     }
   }
 
-  LLVM_DEBUG(dbgs() << "Found a binop of extractions: " << I << "\n  OldCost: "
-                    << OldCost << " vs NewCost: " << NewCost << "\n");
-
   // Aggressively form a vector op if the cost is equal because the transform
   // may enable further optimization.
   // Codegen can reverse this transform (scalarize) if it was not profitable.
@@ -634,7 +614,6 @@ Value *VectorCombine::foldExtExtCmp(Value *V0, Value *V1, Value *ExtIndex,
 
   // cmp Pred (extelt V0, ExtIndex), (extelt V1, ExtIndex)
   //   --> extelt (cmp Pred V0, V1), ExtIndex
-  ++NumVecCmp;
   CmpInst::Predicate Pred = cast<CmpInst>(&I)->getPredicate();
   Value *VecCmp = Builder.CreateCmp(Pred, V0, V1);
   return Builder.CreateExtractElement(VecCmp, ExtIndex, "foldExtExtCmp");
@@ -649,7 +628,6 @@ Value *VectorCombine::foldExtExtBinop(Value *V0, Value *V1, Value *ExtIndex,
 
   // bo (extelt V0, ExtIndex), (extelt V1, ExtIndex)
   //   --> extelt (bo V0, V1), ExtIndex
-  ++NumVecBO;
   Value *VecBO = Builder.CreateBinOp(cast<BinaryOperator>(&I)->getOpcode(), V0,
                                      V1, "foldExtExtBinop");
 
@@ -793,9 +771,6 @@ bool VectorCombine::foldInsExtFNeg(Instruction &I) {
                                   DstVecTy, SrcVecTy, CostKind, SrcMask);
   }
 
-  LLVM_DEBUG(dbgs() << "Found an insertion of (extract)fneg : " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (NewCost > OldCost)
     return false;
 
@@ -849,9 +824,6 @@ bool VectorCombine::foldInsExtBinop(Instruction &I) {
                              Index, VecBinOp->getOperand(1),
                              SclBinOp->getOperand(1));
 
-  LLVM_DEBUG(dbgs() << "Found an insertion of two binops: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (NewCost > OldCost)
     return false;
 
@@ -883,7 +855,6 @@ bool VectorCombine::foldBitOpOfCastops(Instruction &I) {
   auto *LHSCast = dyn_cast<CastInst>(BinOp->getOperand(0));
   auto *RHSCast = dyn_cast<CastInst>(BinOp->getOperand(1));
   if (!LHSCast || !RHSCast) {
-    LLVM_DEBUG(dbgs() << "  One or both operands are not cast instructions\n");
     return false;
   }
 
@@ -950,9 +921,6 @@ bool VectorCombine::foldBitOpOfCastops(Instruction &I) {
     NewCost += LHSCastCost;
   if (!RHSCast->hasOneUse())
     NewCost += RHSCastCost;
-
-  LLVM_DEBUG(dbgs() << "foldBitOpOfCastops: OldCost=" << OldCost
-                    << " NewCost=" << NewCost << "\n");
 
   if (NewCost > OldCost)
     return false;
@@ -1051,9 +1019,6 @@ bool VectorCombine::foldBitOpOfCastConstant(Instruction &I) {
   // Account for multi-use casts using specific costs
   if (!LHSCast->hasOneUse())
     NewCost += LHSCastCost;
-
-  LLVM_DEBUG(dbgs() << "foldBitOpOfCastConstant: OldCost=" << OldCost
-                    << " NewCost=" << NewCost << "\n");
 
   if (NewCost > OldCost)
     return false;
@@ -1164,14 +1129,10 @@ bool VectorCombine::foldBitcastShuffle(Instruction &I) {
                            TargetTransformInfo::CastContextHint::None,
                            CostKind);
 
-  LLVM_DEBUG(dbgs() << "Found a bitcasted shuffle: " << I << "\n  OldCost: "
-                    << OldCost << " vs NewCost: " << NewCost << "\n");
-
   if (NewCost > OldCost || !NewCost.isValid())
     return false;
 
   // bitcast (shuf V0, V1, MaskC) --> shuf (bitcast V0), (bitcast V1), MaskC'
-  ++NumShufOfBitcast;
   Value *CastV0 = Builder.CreateBitCast(peekThroughBitcasts(V0), NewShuffleTy);
   Value *CastV1 = Builder.CreateBitCast(peekThroughBitcasts(V1), NewShuffleTy);
   Value *Shuf = Builder.CreateShuffleVector(CastV0, CastV1, NewMask);
@@ -1317,12 +1278,6 @@ bool VectorCombine::scalarizeOpOrCmp(Instruction &I) {
 
   // vec_op (inselt VecC0, V0, Index), (inselt VecC1, V1, Index) -->
   // inselt NewVecC, (scalar_op V0, V1), Index
-  if (CI)
-    ++NumScalarCmp;
-  else if (UO || BO)
-    ++NumScalarOps;
-  else
-    ++NumScalarIntrinsic;
 
   // For constant cases, extract the scalar element, this should constant fold.
   for (auto [OpIdx, Scalar, VecC] : enumerate(ScalarOps, VecCs))
@@ -1481,7 +1436,6 @@ bool VectorCombine::foldExtractedCmps(Instruction &I) {
   Value *VecLogic = Builder.CreateBinOp(BI->getOpcode(), LHS, RHS);
   Value *NewExt = Builder.CreateExtractElement(VecLogic, CheapIndex);
   replaceValue(I, *NewExt);
-  ++NumVecCmpBO;
   return true;
 }
 
@@ -1581,10 +1535,6 @@ bool VectorCombine::foldSelectsFromBitcast(Instruction &I) {
   for (auto [Cond, Selects] : CondToSelects) {
     // Only profitable if vector select cost < total scalar select cost.
     if (Selects.size() < MinSelects) {
-      LLVM_DEBUG(dbgs() << "VectorCombine: foldSelectsFromBitcast not "
-                        << "profitable (VecCost=" << VecSelCost
-                        << ", ScalarCost=" << ScalarSelCost
-                        << ", NumSelects=" << Selects.size() << ")\n");
       continue;
     }
 
@@ -1610,9 +1560,6 @@ bool VectorCombine::foldSelectsFromBitcast(Instruction &I) {
       replaceValue(*Sel, *NewExt);
       MadeChange = true;
     }
-
-    LLVM_DEBUG(dbgs() << "VectorCombine: folded " << Selects.size()
-                      << " selects into vector select\n");
   }
 
   return MadeChange;
@@ -1723,9 +1670,6 @@ bool VectorCombine::foldBinopOfReductions(Instruction &I) {
   if (NewCost >= OldCost || !NewCost.isValid())
     return false;
 
-  LLVM_DEBUG(dbgs() << "Found two mergeable reductions: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   Value *VectorBO;
   if (BinOpOpc == Instruction::Or)
     VectorBO = Builder.CreateOr(V0, V1, "",
@@ -2100,13 +2044,6 @@ bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
                                    SI->getPointerAddressSpace(), CostKind);
   }
 
-  LLVM_DEBUG(dbgs() << "Found an insert-elements vector store scalarization "
-                       "candidate: "
-                    << I << "\n"
-                    << "  NumInserts: " << InsertElements.size() << "\n"
-                    << "  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   if (OldCost <= NewCost)
     return false;
 
@@ -2269,10 +2206,6 @@ bool VectorCombine::scalarizeLoadExtract(LoadInst *LI, VectorType *VecTy,
           TTI::CastContextHint::None, CostKind);
   }
 
-  LLVM_DEBUG(dbgs() << "Found all extractions of a vector load: " << *LI
-                    << "\n  LoadExtractCost: " << OriginalCost
-                    << " vs ScalarizedCost: " << ScalarizedCost << "\n");
-
   if (ScalarizedCost > OriginalCost)
     return false;
   if (ScalarizedCost == OriginalCost && !LI->hasOneUse())
@@ -2362,10 +2295,6 @@ bool VectorCombine::scalarizeLoadBitcast(LoadInst *LI, VectorType *VecTy,
   InstructionCost ScalarizedCost =
       TTI.getMemoryOpCost(Instruction::Load, TargetScalarType, LI->getAlign(),
                           LI->getPointerAddressSpace(), CostKind);
-
-  LLVM_DEBUG(dbgs() << "Found vector load feeding only bitcasts: " << *LI
-                    << "\n  OriginalCost: " << OriginalCost
-                    << " vs ScalarizedCost: " << ScalarizedCost << "\n");
 
   if (ScalarizedCost >= OriginalCost)
     return false;
@@ -2575,10 +2504,6 @@ bool VectorCombine::foldConcatOfBoolMasks(Instruction &I) {
   if (ShAmtX > 0)
     NewCost += TTI.getArithmeticInstrCost(Instruction::Shl, Ty, CostKind);
 
-  LLVM_DEBUG(dbgs() << "Found a concatenation of bitcasted bool masks: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   if (NewCost > OldCost)
     return false;
 
@@ -2700,10 +2625,6 @@ bool VectorCombine::foldPermuteOfBinops(Instruction &I) {
     NewCost +=
         TTI.getShuffleCost(TargetTransformInfo::SK_PermuteTwoSrc, ShuffleDstTy,
                            Op1Ty, CostKind, NewMask1, 0, nullptr, {Op10, Op11});
-
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding a shuffled binop: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
 
   // If costs are equal, still fold as we reduce instruction count.
   if (NewCost > OldCost)
@@ -2875,10 +2796,6 @@ bool VectorCombine::foldShuffleOfBinops(Instruction &I) {
   if (!SameBinOp && !RHS->hasOneUser())
     NewCost += RHSCost;
 
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding two binops: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   // If either shuffle will constant fold away, then fold for the same cost as
   // we will reduce the instruction count.
   ReducedInstCount |= (isa<Constant>(X) && isa<Constant>(Z)) ||
@@ -2963,9 +2880,6 @@ bool VectorCombine::foldShuffleOfSelects(Instruction &I) {
   if (!Sel2->hasOneUse())
     NewCost += CostSel2;
 
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding two selects: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (NewCost > OldCost)
     return false;
 
@@ -3085,9 +2999,6 @@ bool VectorCombine::foldShuffleOfCastops(Instruction &I) {
       NewCost += CostC1;
   }
 
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding two casts: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (NewCost > OldCost)
     return false;
 
@@ -3243,9 +3154,6 @@ bool VectorCombine::foldShuffleOfShuffles(Instruction &I) {
   if (!OuterV1->hasOneUse())
     NewCost += InnerCost1;
 
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding two shuffles: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (NewCost > OldCost)
     return false;
 
@@ -3402,16 +3310,6 @@ bool VectorCombine::foldShufflesOfLengthChangingShuffles(Instruction &I) {
     if (LocalNewCost >= NewCost && LocalOldCost < LocalNewCost - NewCost)
       break;
 
-    LLVM_DEBUG({
-      if (ChainLength == 1) {
-        dbgs() << "Found chain of shuffles fed by length-changing shuffles: "
-               << I << '\n';
-      }
-      dbgs() << "  next chain link: " << *Trunk << '\n'
-             << "  old cost: " << (OldCost + LocalOldCost)
-             << " new cost: " << LocalNewCost << '\n';
-    });
-
     Mask = NewMask;
     YMask = NewYMask;
     OldCost += LocalOldCost;
@@ -3528,10 +3426,6 @@ bool VectorCombine::foldShuffleOfIntrinsics(Instruction &I) {
   if (II1 != II0 && !II1->hasOneUse())
     NewCost += CostII1;
 
-  LLVM_DEBUG(dbgs() << "Found a shuffle feeding two intrinsics: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   if (NewCost > OldCost)
     return false;
 
@@ -3623,9 +3517,6 @@ bool VectorCombine::foldPermuteOfIntrinsic(Instruction &I) {
   // keeping the original intrinsic around.
   if (!II0->hasOneUse())
     NewCost += IntrinsicCost;
-
-  LLVM_DEBUG(dbgs() << "Found a permute of intrinsic: " << I << "\n  OldCost: "
-                    << OldCost << " vs NewCost: " << NewCost << "\n");
 
   if (NewCost > OldCost)
     return false;
@@ -4098,8 +3989,6 @@ bool VectorCombine::foldShuffleToIdentity(Instruction &I) {
   if (NumVisited == 2 && TraversedElCountChangingBitcast)
     return false;
 
-  LLVM_DEBUG(dbgs() << "Found a superfluous identity shuffle: " << I << "\n");
-
   // If we got this far, we know the shuffles are superfluous and can be
   // removed. Scan through again and generate the new tree of instructions.
   Builder.SetInsertPoint(&I);
@@ -4206,16 +4095,11 @@ bool VectorCombine::foldShuffleFromReductions(Instruction &I) {
       UsesSecondVec ? TTI::SK_PermuteTwoSrc : TTI::SK_PermuteSingleSrc, VecType,
       ShuffleInputType, CostKind, ConcatMask);
 
-  LLVM_DEBUG(dbgs() << "Found a reduction feeding from a shuffle: " << *Shuffle
-                    << "\n");
-  LLVM_DEBUG(dbgs() << "  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   bool MadeChanges = false;
   if (NewCost < OldCost) {
     Builder.SetInsertPoint(Shuffle);
     Value *NewShuffle = Builder.CreateShuffleVector(
         Shuffle->getOperand(0), Shuffle->getOperand(1), ConcatMask);
-    LLVM_DEBUG(dbgs() << "Created new shuffle: " << *NewShuffle << "\n");
     replaceValue(*Shuffle, *NewShuffle);
     return true;
   }
@@ -4490,9 +4374,6 @@ bool VectorCombine::foldShuffleChainsToReduce(Instruction &I) {
           : SmallVector<Type *, 2>{ReduceVecTy},
       IsFloatReduction ? CommonFMF : FastMathFlags());
   NewCost += TTI.getIntrinsicInstrCost(ICA, CostKind);
-
-  LLVM_DEBUG(dbgs() << "Found reduction shuffle chain: " << I << "\n OldCost : "
-                    << OrigCost << " vs NewCost: " << NewCost << "\n");
 
   if (!OrigCost.isValid() || !NewCost.isValid())
     return false;
@@ -4877,9 +4758,6 @@ bool VectorCombine::foldSignBitReductionCmp(Instruction &I) {
                (NumSources - 1);
   }
 
-  LLVM_DEBUG(dbgs() << "Found sign-bit reduction cmp: " << I << "\n  OldCost: "
-                    << OldCost << " vs NewCost: " << NewCost << "\n");
-
   if (NewCost > OldCost)
     return false;
 
@@ -4968,9 +4846,6 @@ bool VectorCombine::foldReductionZeroTest(Instruction &I) {
       TTI.getCmpSelInstrCost(Instruction::ICmp, VecTy, CmpTy, Pred, CostKind);
   NewCost += TTI.getArithmeticReductionCost(
       getArithmeticReductionInstruction(NewIID), CmpTy, std::nullopt, CostKind);
-
-  LLVM_DEBUG(dbgs() << "Found a reduction zero test: " << I << "\n  OldCost: "
-                    << OldCost << " vs NewCost: " << NewCost << "\n");
 
   if (!OldCost.isValid() || !NewCost.isValid() || NewCost > OldCost)
     return false;
@@ -5100,9 +4975,6 @@ bool VectorCombine::foldICmpEqZeroVectorReduce(Instruction &I) {
     break;
   };
 
-  LLVM_DEBUG(dbgs() << "Found a reduction to 0 comparison with removable op: "
-                    << *II << "\n");
-
   // For zext/sext, check if the transform is profitable using cost model.
   // For other operations (shl, mul, neg), we're removing an instruction
   // while keeping the same reduction type, so it's always profitable.
@@ -5139,10 +5011,6 @@ bool VectorCombine::foldICmpEqZeroVectorReduce(Instruction &I) {
     InstructionCost OldCost = OldReduceCost + ExtCost;
     InstructionCost NewCost =
         NewReduceCost + (InnerOp->hasOneUse() ? 0 : ExtCost);
-
-    LLVM_DEBUG(dbgs() << "Found a removable extension before reduction: "
-                      << *InnerOp << "\n  OldCost: " << OldCost
-                      << " vs NewCost: " << NewCost << "\n");
 
     // We consider transformation to still be potentially beneficial even
     // when the costs are the same because we might remove a use from f(X)
@@ -5287,10 +5155,6 @@ bool VectorCombine::foldEquivalentReductionCmp(Instruction &I) {
 
   InstructionCost OrigCost = GetReductionCost(OriginalIID);
   InstructionCost AltCost = GetReductionCost(AlternativeIID);
-
-  LLVM_DEBUG(dbgs() << "Found equivalent reduction cmp: " << I
-                    << "\n  OrigCost: " << OrigCost
-                    << " vs AltCost: " << AltCost << "\n");
 
   if (AltCost >= OrigCost)
     return false;
@@ -5806,9 +5670,6 @@ bool VectorCombine::foldSelectShuffle(Instruction &I, bool FromReduction) {
       std::accumulate(OutputShuffleMasks.begin(), OutputShuffleMasks.end(),
                       InstructionCost(0), AddShuffleMaskCost);
 
-  LLVM_DEBUG(dbgs() << "Found a binop select shuffle pattern: " << I << "\n");
-  LLVM_DEBUG(dbgs() << "  CostBefore: " << CostBefore
-                    << " vs CostAfter: " << CostAfter << "\n");
   if (CostBefore < CostAfter ||
       (CostBefore == CostAfter && !feedsIntoVectorReduction(SVI)))
     return false;
@@ -6024,10 +5885,6 @@ bool VectorCombine::foldInsExtVectorToShuffle(Instruction &I) {
   if (!Ext->hasOneUse())
     NewCost += ExtCost;
 
-  LLVM_DEBUG(dbgs() << "Found a insert/extract shuffle-like pair: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   if (OldCost < NewCost)
     return false;
 
@@ -6150,9 +6007,6 @@ bool VectorCombine::foldInsertScalarPartsToShuffle(Instruction &I) {
     NewCost += TTI.getShuffleCost(TTI::SK_PermuteSingleSrc, VecTy, SrcVecTy,
                                   CostKind, Mask);
 
-  LLVM_DEBUG(dbgs() << "Found an insertelement chain of scalar parts: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (!OldCost.isValid() || !NewCost.isValid() || NewCost >= OldCost)
     return false;
 
@@ -6416,9 +6270,6 @@ bool VectorCombine::foldInterleaveIntrinsics(Instruction &I) {
                      m_APInt(SplatVal0), m_APInt(SplatVal1))))
     return false;
 
-  LLVM_DEBUG(dbgs() << "VC: Folding interleave2 with two splats: " << I
-                    << "\n");
-
   auto *VTy =
       cast<VectorType>(cast<IntrinsicInst>(I).getArgOperand(0)->getType());
   auto *ExtVTy = VectorType::getExtendedElementVectorType(VTy);
@@ -6431,8 +6282,6 @@ bool VectorCombine::foldInterleaveIntrinsics(Instruction &I) {
   if (TTI.getInstructionCost(&I, CostKind) <=
       TTI.getCastInstrCost(Instruction::BitCast, I.getType(), ExtVTy,
                            TTI::CastContextHint::None, CostKind)) {
-    LLVM_DEBUG(dbgs() << "VC: The cost to cast from " << *ExtVTy << " to "
-                      << *I.getType() << " is too high.\n");
     return false;
   }
 
@@ -6558,9 +6407,6 @@ bool VectorCombine::foldDeinterleaveIntrinsics(Instruction &I) {
                            CostKind) *
           2;
   if (OldCost <= NewCost || !NewCost.isValid()) {
-    LLVM_DEBUG(
-        dbgs() << "VC: New deinterleave2 sequence cost (" << NewCost << ")"
-               << " is higher than that of the old one (" << OldCost << ")\n");
     return false;
   }
 
@@ -6618,8 +6464,6 @@ bool VectorCombine::foldBitcastOfVPLoad(Instruction &I) {
       {Intrinsic::vp_load, NewVecTy, II->getMemoryPointerParam(), false,
        OrigAlign},
       CostKind);
-  LLVM_DEBUG(dbgs() << "foldBitcastOfVPLoad: OldCost=" << OldCost
-                    << " NewCost=" << NewCost << "\n");
   if (NewCost > OldCost || !NewCost.isValid())
     return false;
 
@@ -6686,9 +6530,6 @@ bool VectorCombine::foldBitOrderReverseAndSwap(Instruction &I) {
                    TTI.getInstructionCost(InnerBitCast, CostKind);
       else if (!InnerBitCast->hasOneUse())
         NewCost += TTI.getInstructionCost(InnerBitCast, CostKind);
-      LLVM_DEBUG(dbgs() << "Found bitreverse vector roundtrip: " << I
-                        << "\n  OldCost: " << OldCost
-                        << " vs NewCost: " << NewCost << "\n");
       if (NewCost.isValid() && NewCost < OldCost) {
         Builder.SetInsertPoint(&I);
         Value *Swap =
@@ -6729,9 +6570,6 @@ bool VectorCombine::foldBitOrderReverseAndSwap(Instruction &I) {
   InstructionCost NewCost = CastToVecCost + NewIntrinsicCost + CastToOrigCost;
   if (!InnerII->hasOneUse())
     NewCost += TTI.getInstructionCost(InnerII, CostKind);
-  LLVM_DEBUG(dbgs() << "Found bitorder reverse and swap: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
   if (!NewCost.isValid() || NewCost >= OldCost)
     return false;
   // Perform transform: bitcast(arg, <N x i8>), bitreverse, bitcast back
@@ -6874,11 +6712,6 @@ bool VectorCombine::shrinkLoadForShuffles(Instruction &I) {
             TTI.getShuffleCost(TTI::SK_PermuteSingleSrc, Shuffle->getType(),
                                NewLoadTy, CostKind, OldMask);
       }
-
-      LLVM_DEBUG(
-          dbgs() << "Found a load used only by shufflevector instructions: "
-                 << I << "\n  OldCost: " << OldCost
-                 << " vs NewCost: " << NewCost << "\n");
 
       if (OldCost < NewCost || !NewCost.isValid())
         return false;
@@ -7060,10 +6893,6 @@ bool VectorCombine::foldShuffleOfAdjacentLoads(Instruction &I) {
                                   WideTy, CostKind, NewMask);
   }
 
-  LLVM_DEBUG(dbgs() << "Found adjacent loads feeding shuffles: " << *LowLoad
-                    << ", " << *HighLoad << "\n  OldCost: " << OldCost
-                    << " vs NewCost: " << NewCost << "\n");
-
   if (!NewCost.isValid() || NewCost > OldCost)
     return false;
 
@@ -7173,10 +7002,6 @@ bool VectorCombine::shrinkPhiOfShuffles(Instruction &I) {
   auto NewCost = TTI.getShuffleCost(Kind, InputVT, InputVT, CostKind, NewMask) +
                  TTI.getShuffleCost(Kind, ResultVT, InputVT, CostKind, Mask1);
 
-  LLVM_DEBUG(dbgs() << "Found a phi of mergeable shuffles: " << I
-                    << "\n  OldCost: " << OldCost << " vs NewCost: " << NewCost
-                    << "\n");
-
   if (NewCost > OldCost)
     return false;
 
@@ -7210,15 +7035,11 @@ bool VectorCombine::run() {
   if (!TTI.getNumberOfRegisters(TTI.getRegisterClassForType(/*Vector*/ true)))
     return false;
 
-  LLVM_DEBUG(dbgs() << "\n\nVECTORCOMBINE on " << F.getName() << "\n");
-
   auto FoldInst = [this](Instruction &I) {
     Builder.SetInsertPoint(&I);
     bool IsVectorType = isa<VectorType>(I.getType());
     bool IsFixedVectorType = isa<FixedVectorType>(I.getType());
     auto Opcode = I.getOpcode();
-
-    LLVM_DEBUG(dbgs() << "VC: Visiting: " << I << '\n');
 
     // These folds should be beneficial regardless of when this pass is run
     // in the optimization pipeline.

@@ -217,7 +217,6 @@ public:
   DebugLoc getDebugLoc() const { return DbgLoc; }
   void setDebugLoc(DebugLoc Loc) { DbgLoc = std::move(Loc); }
 
-  LLVM_ABI void dump() const;
 
   using self_iterator = simple_ilist<DbgRecord>::iterator;
   using const_self_iterator = simple_ilist<DbgRecord>::const_iterator;
@@ -614,7 +613,6 @@ public:
   /// but the stored debug records should not. Drop them onto the next
   /// instruction, or otherwise work out what to do with them.
   LLVM_ABI void removeMarker();
-  LLVM_ABI void dump() const;
 
   LLVM_ABI void removeFromParent();
   LLVM_ABI void eraseFromParent();

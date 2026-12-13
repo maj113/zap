@@ -42,7 +42,6 @@
 #include "llvm/Transforms/Utils/LoopSimplify.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/BasicAliasAnalysis.h"
@@ -62,17 +61,12 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
 using namespace llvm;
-
-#define DEBUG_TYPE "loop-simplify"
-
-STATISTIC(NumNested  , "Number of nested loops split out");
 
 // If the block isn't already, move the new block to right after some 'outside
 // block' block.  This prevents the preheader from being placed inside the loop
@@ -138,9 +132,6 @@ BasicBlock *llvm::InsertPreheaderForLoop(Loop *L, DominatorTree *DT,
                                        LI, MSSAU, PreserveLCSSA);
   if (!PreheaderBB)
     return nullptr;
-
-  LLVM_DEBUG(dbgs() << "LoopSimplify: Creating pre-header "
-                    << PreheaderBB->getName() << "\n");
 
   // Make sure that NewBB is put someplace intelligent, which doesn't mess up
   // code layout too horribly.
@@ -258,7 +249,6 @@ static Loop *separateNestedLoop(Loop *L, BasicBlock *Preheader,
       OuterLoopPreds.push_back(PN->getIncomingBlock(i));
     }
   }
-  LLVM_DEBUG(dbgs() << "LoopSimplify: Splitting out a new outer loop\n");
 
   // If ScalarEvolution is around and knows anything about values in
   // this loop, tell it to forget them, because we're about to
@@ -381,9 +371,6 @@ static BasicBlock *insertUniqueBackedgeBlock(Loop *L, BasicBlock *Preheader,
   UncondBrInst *BETerminator = UncondBrInst::Create(Header, BEBlock);
   BETerminator->setDebugLoc(Header->getFirstNonPHIIt()->getDebugLoc());
 
-  LLVM_DEBUG(dbgs() << "LoopSimplify: Inserting unique backedge block "
-                    << BEBlock->getName() << "\n");
-
   // Move the new backedge block to right after the last backedge block.
   Function::iterator InsertPos = ++BackedgeBlocks.back()->getIterator();
   F->splice(InsertPos, F, BEBlock->getIterator());
@@ -495,9 +482,6 @@ ReprocessLoop:
     // Delete each unique out-of-loop (and thus dead) predecessor.
     for (BasicBlock *P : BadPreds) {
 
-      LLVM_DEBUG(dbgs() << "LoopSimplify: Deleting edge from dead predecessor "
-                        << P->getName() << "\n");
-
       // Zap the dead pred's terminator and replace it with unreachable.
       Instruction *TI = P->getTerminator();
       changeToUnreachable(TI, PreserveLCSSA,
@@ -517,10 +501,6 @@ ReprocessLoop:
   for (BasicBlock *ExitingBlock : ExitingBlocks)
     if (CondBrInst *BI = dyn_cast<CondBrInst>(ExitingBlock->getTerminator())) {
       if (UndefValue *Cond = dyn_cast<UndefValue>(BI->getCondition())) {
-
-        LLVM_DEBUG(
-            dbgs() << "LoopSimplify: Resolving \"br i1 undef\" to exit in "
-                   << ExitingBlock->getName() << "\n");
 
         BI->setCondition(ConstantInt::get(Cond->getType(),
                                           !L->contains(BI->getSuccessor(0))));
@@ -557,7 +537,6 @@ ReprocessLoop:
     if (L->getNumBackEdges() < 8) {
       if (Loop *OuterL = separateNestedLoop(L, Preheader, DT, LI, SE,
                                             PreserveLCSSA, AC, MSSAU)) {
-        ++NumNested;
         // Enqueue the outer loop as it should be processed next in our
         // depth-first nest walk.
         Worklist.push_back(OuterL);
@@ -658,8 +637,6 @@ ReprocessLoop:
 
       // Success. The block is now dead, so remove it from the loop,
       // update the dominator tree and delete it.
-      LLVM_DEBUG(dbgs() << "LoopSimplify: Eliminating exiting block "
-                        << ExitingBlock->getName() << "\n");
 
       assert(pred_empty(ExitingBlock));
       Changed = true;
@@ -756,7 +733,6 @@ struct LoopSimplify : public FunctionPass {
     AU.addPreserved<ScalarEvolutionWrapperPass>();
     AU.addPreserved<SCEVAAWrapperPass>();
     AU.addPreservedID(LCSSAID);
-    AU.addPreservedID(BreakCriticalEdgesID); // No critical edges added.
     AU.addPreserved<BranchProbabilityInfoWrapperPass>();
     AU.addPreserved<MemorySSAWrapperPass>();
   }

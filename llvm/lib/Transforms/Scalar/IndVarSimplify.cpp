@@ -30,7 +30,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopPass.h"
@@ -63,7 +62,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Scalar/SimpleLoopUnswitch.h"
@@ -81,12 +79,6 @@ using namespace PatternMatch;
 using namespace SCEVPatternMatch;
 
 #define DEBUG_TYPE "indvars"
-
-STATISTIC(NumWidened     , "Number of indvars widened");
-STATISTIC(NumReplaced    , "Number of exit values replaced");
-STATISTIC(NumLFTR        , "Number of loop exit tests replaced");
-STATISTIC(NumElimExt     , "Number of IV sign/zero extends eliminated");
-STATISTIC(NumElimIV      , "Number of congruent IVs eliminated");
 
 namespace {
 
@@ -395,14 +387,6 @@ static void canonicalizeToIntegerIV(Loop *L, PHINode *PN,
   IntegerType *Int32Ty = Type::getInt32Ty(PN->getContext());
   auto *Incr = cast<BinaryOperator>(PN->getIncomingValue(BackEdge));
   auto *BI = cast<CondBrInst>(FPIV.Compare->user_back());
-
-  LLVM_DEBUG(dbgs() << "INDVARS: Rewriting floating-point IV to integer IV:\n"
-                    << "   Init: " << IIV.InitValue << "\n"
-                    << "   Incr: " << IIV.IncrValue << "\n"
-                    << "   Exit: " << IIV.ExitValue << "\n"
-                    << "   Pred: " << CmpInst::getPredicateName(IIV.NewPred)
-                    << "\n"
-                    << "  Original PN: " << *PN << "\n");
 
   // Insert new integer induction variable.
   PHINode *NewPHI =
@@ -714,8 +698,6 @@ bool IndVarSimplify::simplifyAndExtend(Loop *L,
       if (PHINode *WidePhi = createWideIV(
               WideIVs.back(), LI, SE, Rewriter, DT, DeadInsts, ElimExt, Widened,
               HasGuards, Opts.indvars_post_increment_ranges)) {
-        NumElimExt += ElimExt;
-        NumWidened += Widened;
         Changed = true;
         LoopPhis.push_back(WidePhi);
       }
@@ -1138,13 +1120,6 @@ linearFunctionTestReplace(Loop *L, BasicBlock *ExitingBB,
       CmpIndVar = Builder.CreateTrunc(CmpIndVar, ExitCnt->getType(),
                                       "lftr.wideiv");
   }
-  LLVM_DEBUG(dbgs() << "INDVARS: Rewriting loop exit condition to:\n"
-                    << "      LHS:" << *CmpIndVar << '\n'
-                    << "       op:\t" << (P == ICmpInst::ICMP_NE ? "!=" : "==")
-                    << "\n"
-                    << "      RHS:\t" << *ExitCnt << "\n"
-                    << "ExitCount:\t" << *ExitCount << "\n"
-                    << "  was: " << *BI->getCondition() << "\n");
 
   Value *Cond = Builder.CreateICmp(P, CmpIndVar, ExitCnt, "exitcond");
   Value *OrigCond = BI->getCondition();
@@ -1156,7 +1131,6 @@ linearFunctionTestReplace(Loop *L, BasicBlock *ExitingBB,
   BI->setCondition(Cond);
   DeadInsts.emplace_back(OrigCond);
 
-  ++NumLFTR;
   return true;
 }
 
@@ -1242,8 +1216,6 @@ bool IndVarSimplify::sinkUnusedInvariants(Loop *L) {
 static void replaceExitCond(CondBrInst *BI, Value *NewCond,
                             SmallVectorImpl<WeakTrackingVH> &DeadInsts) {
   auto *OldCond = BI->getCondition();
-  LLVM_DEBUG(dbgs() << "Replacing condition of loop-exiting branch " << *BI
-                    << " with " << *NewCond << "\n");
   BI->setCondition(NewCond);
   if (OldCond->use_empty())
     DeadInsts.emplace_back(OldCond);
@@ -1471,8 +1443,6 @@ static bool optimizeLoopExitWithUnknownExitCount(
       if (auto *NCI = dyn_cast<Instruction>(NewCond)) {
         NCI->setName(OldCond->getName() + ".first_iter");
       }
-      LLVM_DEBUG(dbgs() << "Unknown exit count: Replacing " << *OldCond
-                        << " with " << *NewCond << "\n");
       assert(OldCond->hasOneUse() && "Must be!");
       OldCond->replaceAllUsesWith(NewCond);
       DeadInsts.push_back(OldCond);
@@ -2060,16 +2030,13 @@ bool IndVarSimplify::run(Loop *L) {
   // that are recurrent in the loop, and substitute the exit values from the
   // loop into any instructions outside of the loop that use the final values
   // of the current expressions.
-  if (Opts.replexitval != NeverRepl) {
-    if (int Rewrites = rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT,
-                                             Opts.replexitval, DeadInsts)) {
-      NumReplaced += Rewrites;
-      Changed = true;
-    }
-  }
+  if (Opts.replexitval != NeverRepl &&
+      rewriteLoopExitValues(L, LI, TLI, SE, TTI, Rewriter, DT,
+                            Opts.replexitval, DeadInsts))
+    Changed = true;
 
   // Eliminate redundant IV cycles.
-  NumElimIV += Rewriter.replaceCongruentIVs(L, DT, DeadInsts, TTI);
+  Rewriter.replaceCongruentIVs(L, DT, DeadInsts, TTI);
 
   // Try to convert exit conditions to unsigned and rotate computation
   // out of the loop.  Note: Handles invalidation internally if needed.

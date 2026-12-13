@@ -62,8 +62,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "mergeicmps"
-
 namespace {
 
 // A BCE atom "Binary Compare Expression Atom" represents an integer load
@@ -135,19 +133,15 @@ static BCEAtom visitICmpLoadOperand(Value *const Val, BaseIdentifier &BaseId) {
   auto *const LoadI = dyn_cast<LoadInst>(Val);
   if (!LoadI)
     return {};
-  LLVM_DEBUG(dbgs() << "load\n");
   if (LoadI->isUsedOutsideOfBlock(LoadI->getParent())) {
-    LLVM_DEBUG(dbgs() << "used outside of block\n");
     return {};
   }
   // Do not optimize atomic loads to non-atomic memcmp
   if (!LoadI->isSimple()) {
-    LLVM_DEBUG(dbgs() << "volatile or atomic\n");
     return {};
   }
   Value *Addr = LoadI->getOperand(0);
   if (Addr->getType()->getPointerAddressSpace() != 0) {
-    LLVM_DEBUG(dbgs() << "from non-zero AddressSpace\n");
     return {};
   }
 
@@ -155,7 +149,6 @@ static BCEAtom visitICmpLoadOperand(Value *const Val, BaseIdentifier &BaseId) {
   // byte-multiple sizes.
   const auto &DL = LoadI->getDataLayout();
   if (!DL.typeSizeEqualsStoreSize(LoadI->getType())) {
-    LLVM_DEBUG(dbgs() << "type size is not a byte multiple\n");
     return {};
   }
 
@@ -163,9 +156,7 @@ static BCEAtom visitICmpLoadOperand(Value *const Val, BaseIdentifier &BaseId) {
   Value *Base = Addr;
   auto *GEP = dyn_cast<GetElementPtrInst>(Addr);
   if (GEP) {
-    LLVM_DEBUG(dbgs() << "GEP\n");
     if (GEP->isUsedOutsideOfBlock(LoadI->getParent())) {
-      LLVM_DEBUG(dbgs() << "used outside of block\n");
       return {};
     }
     if (!GEP->accumulateConstantOffset(DL, Offset))
@@ -319,14 +310,10 @@ visitICmp(const ICmpInst *const CmpI,
   // If there are any other uses of the comparison, we cannot merge it with
   // other comparisons as we would create an orphan use of the value.
   if (!CmpI->hasOneUse()) {
-    LLVM_DEBUG(dbgs() << "cmp has several uses\n");
     return std::nullopt;
   }
   if (CmpI->getPredicate() != ExpectedPredicate)
     return std::nullopt;
-  LLVM_DEBUG(dbgs() << "cmp "
-                    << (ExpectedPredicate == ICmpInst::ICMP_EQ ? "eq" : "ne")
-                    << "\n");
   auto Lhs = visitICmpLoadOperand(CmpI->getOperand(0), BaseId);
   if (!Lhs.BaseId)
     return std::nullopt;
@@ -360,10 +347,8 @@ visitCmpBlock(Value *const Val, BasicBlock *const Block,
     // In this case, we expect a constant incoming value (the comparison is
     // chained).
     const auto *const Const = cast<ConstantInt>(Val);
-    LLVM_DEBUG(dbgs() << "const\n");
     if (!Const->isZero())
       return std::nullopt;
-    LLVM_DEBUG(dbgs() << "false\n");
     assert(BranchI->getNumSuccessors() == 2 && "expecting a cond branch");
     BasicBlock *const FalseBlock = BranchI->getSuccessor(1);
     Cond = BranchI->getCondition();
@@ -375,7 +360,6 @@ visitCmpBlock(Value *const Val, BasicBlock *const Block,
   auto *CmpI = dyn_cast<ICmpInst>(Cond);
   if (!CmpI)
     return std::nullopt;
-  LLVM_DEBUG(dbgs() << "icmp\n");
 
   std::optional<BCECmp> Result = visitICmp(CmpI, ExpectedPredicate, BaseId);
   if (!Result)
@@ -392,13 +376,6 @@ visitCmpBlock(Value *const Val, BasicBlock *const Block,
 
 static inline void enqueueBlock(std::vector<BCECmpBlock> &Comparisons,
                                 BCECmpBlock &&Comparison) {
-  LLVM_DEBUG(dbgs() << "Block '" << Comparison.BB->getName()
-                    << "': Found cmp of " << Comparison.SizeBits()
-                    << " bits between " << Comparison.Lhs().BaseId << " + "
-                    << Comparison.Lhs().Offset << " and "
-                    << Comparison.Rhs().BaseId << " + "
-                    << Comparison.Rhs().Offset << "\n");
-  LLVM_DEBUG(dbgs() << "\n");
   Comparison.OrigOrder = Comparisons.size();
   Comparisons.push_back(std::move(Comparison));
 }
@@ -466,9 +443,6 @@ mergeBlocks(std::vector<BCECmpBlock> &&Blocks) {
     if (!LastMergedBlock || !areContiguous(LastMergedBlock->back(), Block)) {
       MergedBlocks.emplace_back();
       LastMergedBlock = &MergedBlocks.back();
-    } else {
-      LLVM_DEBUG(dbgs() << "Merging block " << Block.BB->getName() << " into "
-                        << LastMergedBlock->back().BB->getName() << "\n");
     }
     LastMergedBlock->push_back(std::move(Block));
   }
@@ -493,18 +467,14 @@ BCECmpChain::BCECmpChain(const std::vector<BasicBlock *> &Blocks, PHINode &Phi,
   for (BasicBlock *const Block : Blocks) {
     assert(Block && "invalid block");
     if (Block->hasAddressTaken()) {
-      LLVM_DEBUG(dbgs() << "cannot merge blocks with blockaddress\n");
       return;
     }
     std::optional<BCECmpBlock> Comparison = visitCmpBlock(
         Phi.getIncomingValueForBlock(Block), Block, Phi.getParent(), BaseId);
     if (!Comparison) {
-      LLVM_DEBUG(dbgs() << "chain with invalid BCECmpBlock, no merge.\n");
       return;
     }
     if (Comparison->doesOtherWork()) {
-      LLVM_DEBUG(dbgs() << "block '" << Comparison->BB->getName()
-                        << "' does extra work besides compare\n");
       if (Comparisons.empty()) {
         // This is the initial block in the chain, in case this block does other
         // work, we can try to split the block and move the irrelevant
@@ -520,16 +490,10 @@ BCECmpChain::BCECmpChain(const std::vector<BasicBlock *> &Blocks, PHINode &Phi,
         //
         // NOTE: we only handle blocks a with single predecessor for now.
         if (Comparison->canSplit(AA, SplitAt)) {
-          LLVM_DEBUG(dbgs()
-                     << "Split initial block '" << Comparison->BB->getName()
-                     << "' that does extra work besides compare\n");
           Comparison->RequireSplit = true;
           enqueueBlock(Comparisons, std::move(*Comparison));
         } else {
           SplitAt = nullptr;
-          LLVM_DEBUG(dbgs()
-                     << "ignoring initial block '" << Comparison->BB->getName()
-                     << "' that does extra work besides compare\n");
         }
         continue;
       }
@@ -563,7 +527,6 @@ BCECmpChain::BCECmpChain(const std::vector<BasicBlock *> &Blocks, PHINode &Phi,
 
   // It is possible we have no suitable comparison to merge.
   if (Comparisons.empty()) {
-    LLVM_DEBUG(dbgs() << "chain with no BCE basic blocks, no merge\n");
     return;
   }
   EntryBlock_ = Comparisons[0].BB;
@@ -673,8 +636,6 @@ static BasicBlock *mergeComparisons(ArrayRef<BCECmpBlock> Comparisons,
     Rhs = FirstCmp.Rhs().LoadI->getPointerOperand();
 
   Value *IsEqual = nullptr;
-  LLVM_DEBUG(dbgs() << "Merging " << Comparisons.size() << " comparisons -> "
-                    << BB->getName() << "\n");
 
   // If there is one block that requires splitting, we do it now, i.e.
   // just before we know we will collapse the chain. The instructions
@@ -682,12 +643,10 @@ static BasicBlock *mergeComparisons(ArrayRef<BCECmpBlock> Comparisons,
   const auto *ToSplit = llvm::find_if(
       Comparisons, [](const BCECmpBlock &B) { return B.RequireSplit; });
   if (ToSplit != Comparisons.end()) {
-    LLVM_DEBUG(dbgs() << "Splitting non_BCE work to header\n");
     ToSplit->split(BB, AA);
   }
 
   if (Comparisons.size() == 1) {
-    LLVM_DEBUG(dbgs() << "Only one comparison, updating branches\n");
     // Use clone to keep the metadata
     Instruction *const LhsLoad = Builder.Insert(FirstCmp.Lhs().LoadI->clone());
     Instruction *const RhsLoad = Builder.Insert(FirstCmp.Rhs().LoadI->clone());
@@ -786,8 +745,6 @@ bool BCECmpChain::isDereferenceable() {
 bool BCECmpChain::simplify(const TargetLibraryInfo &TLI, AliasAnalysis &AA,
                            DomTreeUpdater &DTU) {
   assert(atLeastOneMerged() && "simplifying trivial BCECmpChain");
-  LLVM_DEBUG(dbgs() << "Simplifying comparison chain starting at block "
-                    << EntryBlock_->getName() << "\n");
 
   // Effectively merge blocks. We go in the reverse direction from the phi block
   // so that the next block is always available to branch to.
@@ -803,8 +760,6 @@ bool BCECmpChain::simplify(const TargetLibraryInfo &TLI, AliasAnalysis &AA,
   // blocks in the old chain unreachable.
   while (!pred_empty(EntryBlock_)) {
     BasicBlock* const Pred = *pred_begin(EntryBlock_);
-    LLVM_DEBUG(dbgs() << "Updating jump into old chain from " << Pred->getName()
-                      << "\n");
     Pred->getTerminator()->replaceUsesOfWith(EntryBlock_, NextCmpBlock);
     DTU.applyUpdates({{DominatorTree::Delete, Pred, EntryBlock_},
                       {DominatorTree::Insert, Pred, NextCmpBlock}});
@@ -814,9 +769,6 @@ bool BCECmpChain::simplify(const TargetLibraryInfo &TLI, AliasAnalysis &AA,
   // entry.
   const bool ChainEntryIsFnEntry = EntryBlock_->isEntryBlock();
   if (ChainEntryIsFnEntry && DTU.hasDomTree()) {
-    LLVM_DEBUG(dbgs() << "Changing function entry from "
-                      << EntryBlock_->getName() << " to "
-                      << NextCmpBlock->getName() << "\n");
     DTU.getDomTree().setNewRoot(NextCmpBlock);
     DTU.applyUpdates({{DominatorTree::Delete, NextCmpBlock, EntryBlock_}});
   }
@@ -826,8 +778,6 @@ bool BCECmpChain::simplify(const TargetLibraryInfo &TLI, AliasAnalysis &AA,
   SmallVector<BasicBlock *, 16> DeadBlocks;
   for (const auto &Blocks : MergedBlocks_) {
     for (const BCECmpBlock &Block : Blocks) {
-      LLVM_DEBUG(dbgs() << "Deleting merged block " << Block.BB->getName()
-                        << "\n");
       DeadBlocks.push_back(Block.BB);
     }
   }
@@ -847,22 +797,16 @@ getOrderedBlocks(PHINode &Phi, BasicBlock *const LastBlock, int NumBlocks) {
     if (CurBlock->hasAddressTaken()) {
       // Somebody is jumping to the block through an address, all bets are
       // off.
-      LLVM_DEBUG(dbgs() << "skip: block " << BlockIndex
-                        << " has its address taken\n");
       return {};
     }
     Blocks[BlockIndex] = CurBlock;
     auto *SinglePredecessor = CurBlock->getSinglePredecessor();
     if (!SinglePredecessor) {
       // The block has two or more predecessors.
-      LLVM_DEBUG(dbgs() << "skip: block " << BlockIndex
-                        << " has two or more predecessors\n");
       return {};
     }
     if (Phi.getBasicBlockIndex(SinglePredecessor) < 0) {
       // The block does not link back to the phi.
-      LLVM_DEBUG(dbgs() << "skip: block " << BlockIndex
-                        << " does not link back to the phi\n");
       return {};
     }
     CurBlock = SinglePredecessor;
@@ -873,9 +817,7 @@ getOrderedBlocks(PHINode &Phi, BasicBlock *const LastBlock, int NumBlocks) {
 
 static bool processPhi(PHINode &Phi, const TargetLibraryInfo &TLI,
                        AliasAnalysis &AA, DomTreeUpdater &DTU) {
-  LLVM_DEBUG(dbgs() << "processPhi()\n");
   if (Phi.getNumIncomingValues() <= 1) {
-    LLVM_DEBUG(dbgs() << "skip: only one incoming value in phi\n");
     return false;
   }
   // We are looking for something that has the following structure:
@@ -899,7 +841,6 @@ static bool processPhi(PHINode &Phi, const TargetLibraryInfo &TLI,
     if (isa<ConstantInt>(Phi.getIncomingValue(I))) continue;
     if (LastBlock) {
       // There are several non-constant values.
-      LLVM_DEBUG(dbgs() << "skip: several non-constant values\n");
       return false;
     }
     if (!isa<ICmpInst>(Phi.getIncomingValue(I)) ||
@@ -910,20 +851,15 @@ static bool processPhi(PHINode &Phi, const TargetLibraryInfo &TLI,
       // producing block more than once.
       //
       // This is an uncommon case, so we bail.
-      LLVM_DEBUG(
-          dbgs()
-          << "skip: non-constant value not from cmp or not from last block.\n");
       return false;
     }
     LastBlock = Phi.getIncomingBlock(I);
   }
   if (!LastBlock) {
     // There is no non-constant block.
-    LLVM_DEBUG(dbgs() << "skip: no non-constant block\n");
     return false;
   }
   if (LastBlock->getSingleSuccessor() != Phi.getParent()) {
-    LLVM_DEBUG(dbgs() << "skip: last block non-phi successor\n");
     return false;
   }
 
@@ -933,12 +869,10 @@ static bool processPhi(PHINode &Phi, const TargetLibraryInfo &TLI,
   BCECmpChain CmpChain(Blocks, Phi, AA);
 
   if (!CmpChain.atLeastOneMerged()) {
-    LLVM_DEBUG(dbgs() << "skip: nothing merged\n");
     return false;
   }
 
   if (!CmpChain.isDereferenceable()) {
-    LLVM_DEBUG(dbgs() << "not dereferenceable\n");
     return false;
   }
 
@@ -948,8 +882,6 @@ static bool processPhi(PHINode &Phi, const TargetLibraryInfo &TLI,
 static bool runImpl(Function &F, const TargetLibraryInfo &TLI,
                     const TargetTransformInfo &TTI, AliasAnalysis &AA,
                     DominatorTree *DT) {
-  LLVM_DEBUG(dbgs() << "MergeICmpsPass: " << F.getName() << "\n");
-
   // We only try merging comparisons if the target wants to expand memcmp later.
   // The rationale is to avoid turning small chains into memcmp calls.
   if (!TTI.enableMemCmpExpansion(F.hasOptSize(), true))

@@ -17,9 +17,7 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/OptBisect.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/TimeProfiler.h"
@@ -27,53 +25,6 @@
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
-#define DEBUG_TYPE "loop-pass-manager"
-
-namespace {
-
-bool shouldPrintLoop(const Loop &L) {
-  Function *F = L.getHeader()->getParent();
-  bool SourceLocFilterEmpty = isSourceLocFilterEmpty();
-  if (!isFunctionInPrintList(F->getName()))
-    return false;
-
-  if (SourceLocFilterEmpty)
-    return true;
-
-  for (const BasicBlock *BB : L.blocks())
-    for (const Instruction &I : *BB)
-      if (isSourceLocInPrintList(I.getDebugLoc()))
-        return true;
-  return false;
-}
-
-/// PrintLoopPass - Print a Function corresponding to a Loop.
-///
-class PrintLoopPassWrapper : public LoopPass {
-  raw_ostream &OS;
-  std::string Banner;
-
-public:
-  static char ID;
-  PrintLoopPassWrapper() : LoopPass(ID), OS(dbgs()) {}
-  PrintLoopPassWrapper(raw_ostream &OS, const std::string &Banner)
-      : LoopPass(ID), OS(OS), Banner(Banner) {}
-
-  void getAnalysisUsage(AnalysisUsage &AU) const override {
-    AU.setPreservesAll();
-  }
-
-  bool runOnLoop(Loop *L, LPPassManager &) override {
-    if (shouldPrintLoop(*L))
-      printLoop(*L, OS, Banner);
-    return false;
-  }
-
-  StringRef getPassName() const override { return "Print Loop IR"; }
-};
-
-char PrintLoopPassWrapper::ID = 0;
-} // namespace
 
 //===----------------------------------------------------------------------===//
 // LPPassManager
@@ -193,10 +144,6 @@ bool LPPassManager::runOnFunction(Function &F) {
 
       llvm::TimeTraceScope LoopPassScope("RunLoopPass", P->getPassName());
 
-      dumpPassInfo(P, EXECUTION_MSG, ON_LOOP_MSG,
-                   CurrentLoop->getHeader()->getName());
-      dumpRequiredSet(P);
-
       initializeAnalysisImpl(P);
 
       bool LocalChanged = false;
@@ -232,12 +179,6 @@ bool LPPassManager::runOnFunction(Function &F) {
         }
       }
 
-      if (LocalChanged)
-        dumpPassInfo(P, MODIFICATION_MSG, ON_LOOP_MSG,
-                     CurrentLoopDeleted ? "<deleted loop>"
-                                        : CurrentLoop->getName());
-      dumpPreservedSet(P);
-
       if (!CurrentLoopDeleted) {
         // Manually check that this loop is still healthy. This is done
         // instead of relying on LoopInfo::verifyLoop since LoopInfo
@@ -266,10 +207,7 @@ bool LPPassManager::runOnFunction(Function &F) {
       if (LocalChanged)
         removeNotPreservedAnalysis(P);
       recordAvailableAnalysis(P);
-      removeDeadPasses(P,
-                       CurrentLoopDeleted ? "<deleted>"
-                                          : CurrentLoop->getHeader()->getName(),
-                       ON_LOOP_MSG);
+      removeDeadPasses(P);
 
       if (CurrentLoopDeleted)
         // Do not run other passes on this loop.
@@ -282,7 +220,7 @@ bool LPPassManager::runOnFunction(Function &F) {
     if (CurrentLoopDeleted) {
       for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
         Pass *P = getContainedPass(Index);
-        freePass(P, "<deleted>", ON_LOOP_MSG);
+        freePass(P);
       }
     }
 
@@ -299,24 +237,8 @@ bool LPPassManager::runOnFunction(Function &F) {
   return Changed;
 }
 
-/// Print passes managed by this manager
-void LPPassManager::dumpPassStructure(unsigned Offset) {
-  errs().indent(Offset*2) << "Loop Pass Manager\n";
-  for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
-    Pass *P = getContainedPass(Index);
-    P->dumpPassStructure(Offset + 1);
-    dumpLastUses(P, Offset+1);
-  }
-}
-
-
 //===----------------------------------------------------------------------===//
 // LoopPass
-
-Pass *LoopPass::createPrinterPass(raw_ostream &O,
-                                  const std::string &Banner) const {
-  return new PrintLoopPassWrapper(O, Banner);
-}
 
 // Check if this pass is suitable for the current LPPassManager, if
 // available. This pass P is not suitable for a LPPassManager if P
@@ -375,26 +297,13 @@ void LoopPass::assignPassManager(PMStack &PMS,
   LPPM->add(this);
 }
 
-static std::string getDescription(const Loop &L) {
-  return "loop";
-}
-
 bool LoopPass::skipLoop(const Loop *L) const {
   const Function *F = L->getHeader()->getParent();
   if (!F)
     return false;
-  // Check the opt bisect limit.
-  const OptPassGate &Gate = F->getContext().getOptPassGate();
-
-  if (Gate.isEnabled() && !Gate.shouldRunPass(this->getPassName(),
-                                              getDescription(*L), F->getName()))
-    return true;
-
   // Check for the OptimizeNone attribute.
   if (F->hasOptNone()) {
     // FIXME: Report this to dbgs() only once per function.
-    LLVM_DEBUG(dbgs() << "Skipping pass '" << getPassName() << "' in function "
-                      << F->getName() << "\n");
     // FIXME: Delete loop from pass manager's queue?
     return true;
   }

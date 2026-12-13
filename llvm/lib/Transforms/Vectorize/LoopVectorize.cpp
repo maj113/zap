@@ -74,7 +74,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -168,13 +167,6 @@ using namespace LoopVectorizationUtils;
 #ifndef NDEBUG
 const char VerboseDebug[] = DEBUG_TYPE "-verbose";
 #endif
-
-STATISTIC(LoopsVectorized, "Number of loops vectorized");
-STATISTIC(LoopsAnalyzed, "Number of loops analyzed for vectorization");
-STATISTIC(LoopsEpilogueVectorized, "Number of epilogues vectorized");
-STATISTIC(LoopsEarlyExitVectorized, "Number of early exit loops vectorized");
-STATISTIC(LoopsPartialAliasVectorized,
-          "Number of partial aliasing loops vectorized");
 
 static cl::opt<ElementCount> EpilogueVectorizationForceVF(
     "epilogue-vectorization-force-VF", cl::init(ElementCount::getFixed(1)),
@@ -411,11 +403,6 @@ public:
     if (VF.isScalar())
       return true;
 
-    // Pseudo probes must be duplicated per vector lane so that the
-    // profiled loop trip count is not undercounted.
-    if (isa<PseudoProbeInst>(I))
-      return false;
-
     auto UniformsPerVF = Uniforms.find(VF);
     assert(UniformsPerVF != Uniforms.end() &&
            "VF not yet analyzed for uniformity");
@@ -477,9 +464,6 @@ public:
   void setWideningDecision(Instruction *I, ElementCount VF, InstWidening W,
                            InstructionCost Cost) {
     assert(VF.isVector() && "Expected VF >=2");
-    LLVM_DEBUG(dbgs() << "LV: Setting widening decision to "
-                      << getInstWideningStr(W) << " for VF " << VF
-                      << " and instruction: " << *I << '\n');
     WideningDecisions[{I, VF}] = {W, Cost};
   }
 
@@ -500,9 +484,6 @@ public:
       OtherMemberCost = InsertPosCost = Cost / Grp->getNumMembers();
     ;
     for (auto *I : Grp->members()) {
-      LLVM_DEBUG(dbgs() << "LV: Setting widening decision to "
-                        << getInstWideningStr(W) << " for VF " << VF
-                        << " and instruction: " << *I << '\n');
       if (Grp->getInsertPos() == I)
         WideningDecisions[{I, VF}] = {W, InsertPosCost};
       else
@@ -668,7 +649,6 @@ public:
   /// the final iteration of the original loop.
   bool requiresScalarEpilogue(bool IsVectorizing) const {
     if (!isEpilogueAllowed()) {
-      LLVM_DEBUG(dbgs() << "LV: Loop does not require scalar epilogue\n");
       return false;
     }
     // If we might exit from anywhere but the latch and early exit vectorization
@@ -676,16 +656,11 @@ public:
     if (TheLoop->getExitingBlock() != TheLoop->getLoopLatch() &&
         !(Opts.enable_early_exit_vectorization &&
           Legal->hasUncountableEarlyExit())) {
-      LLVM_DEBUG(dbgs() << "LV: Loop requires scalar epilogue: not exiting "
-                           "from latch block\n");
       return true;
     }
     if (IsVectorizing && InterleaveInfo.requiresScalarEpilogue()) {
-      LLVM_DEBUG(dbgs() << "LV: Loop requires scalar epilogue: "
-                           "interleaved group requires scalar epilogue\n");
       return true;
     }
-    LLVM_DEBUG(dbgs() << "LV: Loop does not require scalar epilogue\n");
     return false;
   }
 
@@ -731,13 +706,6 @@ public:
       ChosenTailFoldingStyle = TailFoldingStyle::None;
     else
       ChosenTailFoldingStyle = TailFoldingStyle::DataWithoutLaneMask;
-
-    LLVM_DEBUG(
-        dbgs() << "LV: Preference for VP intrinsics indicated. Will "
-                  "not try to generate VP Intrinsics "
-               << (UserIC > 1
-                       ? "since interleave count specified is greater than 1.\n"
-                       : "due to non-interleaving reasons.\n"));
   }
 
   /// Returns true if all loop blocks should be masked to fold tail loop.
@@ -1178,7 +1146,6 @@ public:
                    L->getHeader())
                << "loop not vectorized: too many memory checks needed";
       });
-      LLVM_DEBUG(dbgs() << "LV: Too many memory checks needed.\n");
       return;
     }
 
@@ -1275,13 +1242,9 @@ public:
   }
 
   InstructionCost getCost() {
-    if (SCEVCheckBlock || MemCheckBlock)
-      LLVM_DEBUG(dbgs() << "Calculating cost of runtime checks:\n");
-
     if (CostTooHigh) {
       InstructionCost Cost;
       Cost.setInvalid();
-      LLVM_DEBUG(dbgs() << "  number of checks exceeded threshold\n");
       return Cost;
     }
 
@@ -1291,7 +1254,6 @@ public:
         if (SCEVCheckBlock->getTerminator() == &I)
           continue;
         InstructionCost C = TTI->getInstructionCost(&I, CostKind);
-        LLVM_DEBUG(dbgs() << "  " << C << "  for " << I << "\n");
         RTCheckCost += C;
       }
     if (MemCheckBlock) {
@@ -1300,7 +1262,6 @@ public:
         if (MemCheckBlock->getTerminator() == &I)
           continue;
         InstructionCost C = TTI->getInstructionCost(&I, CostKind);
-        LLVM_DEBUG(dbgs() << "  " << C << "  for " << I << "\n");
         MemCheckCost += C;
       }
 
@@ -1333,22 +1294,12 @@ public:
           NewMemCheckCost = std::max(NewMemCheckCost.getValue(),
                                      (InstructionCost::CostType)1);
 
-          if (BestTripCount > 1)
-            LLVM_DEBUG(dbgs()
-                       << "We expect runtime memory checks to be hoisted "
-                       << "out of the outer loop. Cost reduced from "
-                       << MemCheckCost << " to " << NewMemCheckCost << '\n');
-
           MemCheckCost = NewMemCheckCost;
         }
       }
 
       RTCheckCost += MemCheckCost;
     }
-
-    if (SCEVCheckBlock || MemCheckBlock)
-      LLVM_DEBUG(dbgs() << "Total cost of runtime checks: " << RTCheckCost
-                        << "\n");
 
     return RTCheckCost;
   }
@@ -1446,14 +1397,11 @@ static bool isExplicitVecOuterLoop(const VectorizeOptions &Opts, Loop *OuterLp,
     return false;
 
   if (!Hints.allowVectorization(OuterLp, true /*VectorizeOnlyWhenForced*/)) {
-    LLVM_DEBUG(dbgs() << "LV: Loop hints prevent outer loop vectorization.\n");
     return false;
   }
 
   if (Hints.getInterleave() > 1) {
     // TODO: Interleave support is future work.
-    LLVM_DEBUG(dbgs() << "LV: Not vectorizing: Interleave is not supported for "
-                         "outer loops.\n");
     Hints.emitRemarkWithHints();
     return false;
   }
@@ -1825,7 +1773,6 @@ void LoopVectorizationCostModel::collectLoopScalars(ElementCount VF) {
     }
   for (auto *I : ScalarPtrs)
     if (!PossibleNonScalarPtrs.count(I)) {
-      LLVM_DEBUG(dbgs() << "LV: Found scalar instruction: " << *I << "\n");
       Worklist.insert(I);
     }
 
@@ -1835,7 +1782,6 @@ void LoopVectorizationCostModel::collectLoopScalars(ElementCount VF) {
   auto ForcedScalar = ForcedScalars.find(VF);
   if (ForcedScalar != ForcedScalars.end())
     for (auto *I : ForcedScalar->second) {
-      LLVM_DEBUG(dbgs() << "LV: Found (forced) scalar instruction: " << *I << "\n");
       Worklist.insert(I);
     }
 
@@ -1856,7 +1802,6 @@ void LoopVectorizationCostModel::collectLoopScalars(ElementCount VF) {
                   IsScalarUse(J, Src));
         })) {
       Worklist.insert(Src);
-      LLVM_DEBUG(dbgs() << "LV: Found scalar instruction: " << *Src << "\n");
     }
   }
 
@@ -1911,9 +1856,6 @@ void LoopVectorizationCostModel::collectLoopScalars(ElementCount VF) {
     // The induction variable and its update instruction will remain scalar.
     Worklist.insert(Ind);
     Worklist.insert(IndUpdate);
-    LLVM_DEBUG(dbgs() << "LV: Found scalar instruction: " << *Ind << "\n");
-    LLVM_DEBUG(dbgs() << "LV: Found scalar instruction: " << *IndUpdate
-                      << "\n");
   }
 
   Scalars[VF].insert_range(Worklist);
@@ -2260,17 +2202,11 @@ void LoopVectorizationCostModel::collectLoopUniforms(ElementCount VF) {
   // where only a single instance out of VF should be formed.
   auto AddToWorklistIfAllowed = [&](Instruction *I) -> void {
     if (IsOutOfScope(I)) {
-      LLVM_DEBUG(dbgs() << "LV: Found not uniform due to scope: "
-                        << *I << "\n");
       return;
     }
     if (isPredicatedInst(I)) {
-      LLVM_DEBUG(
-          dbgs() << "LV: Found not uniform due to requiring predication: " << *I
-                 << "\n");
       return;
     }
-    LLVM_DEBUG(dbgs() << "LV: Found uniform instruction: " << *I << "\n");
     Worklist.insert(I);
   };
 
@@ -2511,9 +2447,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
   unsigned MaxTC = PSE.getSmallConstantMaxTripCount();
   if (!MaxTC && EpilogueLoweringStatus == CM_EpilogueAllowed)
     MaxTC = getMaxTCFromNonZeroRange(PSE, TheLoop);
-  LLVM_DEBUG(dbgs() << "LV: Found trip count: " << TC << '\n');
-  if (TC != ElementCount::getFixed(MaxTC))
-    LLVM_DEBUG(dbgs() << "LV: Found maximum trip count: " << MaxTC << '\n');
   if (TC.isScalar()) {
     reportVectorizationFailure(
         "Single iteration (non) loop",
@@ -2548,16 +2481,10 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
   case CM_EpilogueNotAllowedFoldTail:
     [[fallthrough]];
   case CM_EpilogueNotNeededFoldTail:
-    LLVM_DEBUG(dbgs() << "LV: tail-folding hint/switch found.\n"
-                      << "LV: Not allowing epilogue, creating tail-folded "
-                      << "vector loop.\n");
     break;
   case CM_EpilogueNotAllowedLowTripLoop:
-    LLVM_DEBUG(dbgs() << "LV: Not allowing epilogue due to low trip "
-                      << "count.\n");
     break;
   case CM_EpilogueNotAllowedOptSize:
-    LLVM_DEBUG(dbgs() << "LV: Not allowing epilogue due to -Os/-Oz.\n");
 
     // Bail if runtime checks are required, which are not good when optimising
     // for size.
@@ -2624,7 +2551,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
            "MaxFixedVF must be a power of 2");
     if (NoScalarEpilogueNeeded(*MaxPowerOf2RuntimeVF)) {
       // Accept MaxFixedVF if we do not have a tail.
-      LLVM_DEBUG(dbgs() << "LV: No tail will remain for any chosen VF.\n");
       return MaxFactors;
     }
   }
@@ -2639,8 +2565,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
     if ((EpilogueLoweringStatus == CM_EpilogueNotAllowedLowTripLoop ||
          EpilogueLoweringStatus == CM_EpilogueNotAllowedOptSize) &&
         NoScalarEpilogueNeeded(MaxFactors.FixedVF.getFixedValue())) {
-      LLVM_DEBUG(dbgs() << "LV: Picking a fixed-width so that no tail will "
-                           "remain for any chosen VF.\n");
       MaxFactors.ScalableVF = ElementCount::getScalable(0);
       return MaxFactors;
     }
@@ -2667,8 +2591,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
           unsigned(0));
       if (NumOfInstructions > Opts.low_trip_count_loop_body_size_limit) {
         unsigned VF = MaxVFForTC / EffectiveIC;
-        LLVM_DEBUG(dbgs() << "LV: Picking MaxVF=" << VF
-                          << " with 1 scalar iteration remaining.\n");
         MaxFactors.FixedVF = ElementCount::getFixed(VF);
         MaxFactors.ScalableVF = ElementCount::getScalable(0);
         return MaxFactors;
@@ -2690,11 +2612,6 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
   setTailFoldingStyle(ContainsScalableVF, UserIC);
   if (foldTailByMasking()) {
     if (foldTailWithEVL()) {
-      LLVM_DEBUG(
-          dbgs()
-          << "LV: tail is folded with EVL, forcing unroll factor to be 1. Will "
-             "try to generate VP Intrinsics with scalable vector "
-             "factors only.\n");
       // Tail folded loop using VP intrinsics restricts the VF to be scalable
       // for now.
       // TODO: extend it for fixed vectors, if required.
@@ -2710,14 +2627,11 @@ LoopVectorizationCostModel::computeMaxVF(ElementCount UserVF, unsigned UserIC) {
   // If there was a tail-folding hint/switch, but we can't fold the tail by
   // masking, fallback to a vectorization with an epilogue.
   if (EpilogueLoweringStatus == CM_EpilogueNotNeededFoldTail) {
-    LLVM_DEBUG(dbgs() << "LV: Cannot fold tail by masking: vectorize with an "
-                         "epilogue instead.\n");
     EpilogueLoweringStatus = CM_EpilogueAllowed;
     return MaxFactors;
   }
 
   if (EpilogueLoweringStatus == CM_EpilogueNotAllowedFoldTail) {
-    LLVM_DEBUG(dbgs() << "LV: Can't fold tail by masking: don't vectorize\n");
     return FixedScalableVFPair::getNone();
   }
 
@@ -3123,28 +3037,20 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
     VPlan &MainPlan, ElementCount MainLoopVF, unsigned IC,
     bool ScalarEpilogueAllowed) {
   if (!Opts.enable_epilogue_vectorization) {
-    LLVM_DEBUG(dbgs() << "LEV: Epilogue vectorization is disabled.\n");
     return nullptr;
   }
 
   if (!ScalarEpilogueAllowed) {
-    LLVM_DEBUG(dbgs() << "LEV: Unable to vectorize epilogue because no "
-                         "epilogue is allowed.\n");
     return nullptr;
   }
 
   if (vputils::findIncomingAliasMask(MainPlan)) {
-    LLVM_DEBUG(
-        dbgs()
-        << "LEV: Epilogue vectorization not supported with alias masking.\n");
     return nullptr;
   }
 
   // Not really a cost consideration, but check for unsupported cases here to
   // simplify the logic.
   if (!isCandidateForEpilogueVectorization(MainPlan)) {
-    LLVM_DEBUG(dbgs() << "LEV: Unable to vectorize epilogue because the loop "
-                         "is not a supported candidate.\n");
     return nullptr;
   }
 
@@ -3155,12 +3061,9 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
       // Note that the main loop leaves IC * MainLoopVF iterations iff a scalar
       // epilogue is required, but then the epilogue loop also requires a scalar
       // epilogue.
-      LLVM_DEBUG(dbgs() << "LEV: Forced epilogue VF results in dead epilogue "
-                           "vector loop, skipping vectorizing epilogue.\n");
       return nullptr;
     }
 
-    LLVM_DEBUG(dbgs() << "LEV: Epilogue vectorization factor is forced.\n");
     if (hasPlanWithVF(EpilogueVectorizationForceVF)) {
       std::unique_ptr<VPlan> Clone(
           getPlanFor(EpilogueVectorizationForceVF).duplicate());
@@ -3168,20 +3071,14 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
       return Clone;
     }
 
-    LLVM_DEBUG(dbgs() << "LEV: Epilogue vectorization forced factor is not "
-                         "viable.\n");
     return nullptr;
   }
 
   if (OrigLoop->getHeader()->getParent()->hasOptSize()) {
-    LLVM_DEBUG(
-        dbgs() << "LEV: Epilogue vectorization skipped due to opt for size.\n");
     return nullptr;
   }
 
   if (!Config.isEpilogueVectorizationProfitable(MainLoopVF, IC)) {
-    LLVM_DEBUG(dbgs() << "LEV: Epilogue vectorization is not profitable for "
-                         "this loop\n");
     return nullptr;
   }
 
@@ -3243,8 +3140,6 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
                             SE.getConstant(TCType, MaxTripCount))) {
       MaxTripCount = SE.getUnsignedRangeMax(RemainingIterations).getZExtValue();
     }
-    LLVM_DEBUG(dbgs() << "LEV: Maximum Trip Count for Epilogue: "
-                      << MaxTripCount << "\n");
   }
 
   auto SkipVF = [&](const SCEV *VF, const SCEV *RemIter) -> bool {
@@ -3295,8 +3190,6 @@ std::unique_ptr<VPlan> LoopVectorizationPlanner::selectBestEpiloguePlan(
   if (!BestPlan)
     return nullptr;
 
-  LLVM_DEBUG(dbgs() << "LEV: Vectorizing epilogue loop with VF = "
-                    << Result.Width << "\n");
   std::unique_ptr<VPlan> Clone(BestPlan->duplicate());
   Clone->setVF(Result.Width);
   return Clone;
@@ -3327,8 +3220,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
   if (any_of(Plan.getVectorLoopRegion()->getEntryBasicBlock()->phis(),
              IsaPred<VPCurrentIterationPHIRecipe>)) {
-    LLVM_DEBUG(dbgs() << "LV: Loop requires variable-length step. "
-                         "Unroll factor forced to be 1.\n");
     return 1;
   }
 
@@ -3391,10 +3282,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
   for (const auto &Pair : R.MaxLocalUsers) {
     unsigned TargetNumRegisters = TTI.getNumberOfRegisters(Pair.first);
-    LLVM_DEBUG(dbgs() << "LV: The target has " << TargetNumRegisters
-                      << " registers of "
-                      << TTI.getRegisterClassName(Pair.first)
-                      << " register class\n");
     TargetNumRegisters = (VF.isScalar() ? Opts.force_target_num_scalar_regs
                                         : Opts.force_target_num_vector_regs)
                              .value_or(TargetNumRegisters);
@@ -3422,8 +3309,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
               [](VPReductionPHIRecipe &RedR) { return RedR.isOrdered(); });
   unsigned MaxInterleaveCount =
       TTI.getMaxInterleaveFactor(VF, HasUnorderedReductions);
-  LLVM_DEBUG(dbgs() << "LV: MaxInterleaveFactor for the target is "
-                    << MaxInterleaveCount << "\n");
 
   // Check if the user has overridden the max.
   MaxInterleaveCount = (VF.isScalar() ? Opts.force_target_max_scalar_interleave
@@ -3505,14 +3390,11 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
   // FIXME: VF is required to be a vector only because there are several recipes
   // whose computeCost function asserts that the VF is a vector.
   if (Opts.enable_interleave_to_reduce_stalls && VF.isVector()) {
-    LLVM_DEBUG(dbgs() << "LV: Interleaving to reduce stall cycles due to "
-                         "instruction latency.\n");
     // Interleaving a replicator region means we get extra copies of the blocks
     // in the region. Vector values used in those blocks are expected to later
     // be sunk to just before them, negating any reduction in stalls. Therefore
     // there's no gain to be had from interleaving.
     if (hasReplicatorRegion(Plan)) {
-      LLVM_DEBUG(dbgs() << "LV: Not interleaving due to replicator region.\n");
       return 1;
     }
     VPCostContext LatencyCtx(*TLI, Plan, *CM, Config,
@@ -3543,8 +3425,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
       }
     }
     if (StallsIC <= 1) {
-      LLVM_DEBUG(
-          dbgs() << "LV: Not interleaving as it wouldn't reduce stalls.\n");
       return 1;
     }
     IC = std::min(IC, StallsIC);
@@ -3554,7 +3434,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
   // Interleave if we vectorized this loop and there is a reduction that could
   // benefit from interleaving.
   if (VF.isVector() && HasReductions) {
-    LLVM_DEBUG(dbgs() << "LV: Interleaving because of reductions.\n");
     return IC;
   }
 
@@ -3571,9 +3450,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
   // We want to interleave small loops in order to reduce the loop overhead and
   // potentially expose ILP opportunities.
-  LLVM_DEBUG(dbgs() << "LV: Loop cost is " << LoopCost << '\n'
-                    << "LV: IC is " << IC << '\n'
-                    << "LV: VF is " << VF << '\n');
   const bool AggressivelyInterleave =
       TTI.enableAggressiveInterleaving(HasReductions);
   if (!ScalarInterleavingRequiresRuntimePointerCheck &&
@@ -3639,7 +3515,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
                             RedR.getRecurrenceKind());
                });
     if (HasSelectCmpReductions) {
-      LLVM_DEBUG(dbgs() << "LV: Not interleaving select-cmp reductions.\n");
       return 1;
     }
 
@@ -3654,8 +3529,6 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
                      Plan.getVectorLoopRegion()->getEntryBasicBlock()->phis()),
                  [](VPReductionPHIRecipe &RedR) { return RedR.isOrdered(); });
       if (HasOrderedReductions) {
-        LLVM_DEBUG(
-            dbgs() << "LV: Not interleaving scalar ordered reductions.\n");
         return 1;
       }
 
@@ -3667,32 +3540,26 @@ LoopVectorizationPlanner::selectInterleaveCount(VPlan &Plan, ElementCount VF,
 
     if (Opts.enable_loadstore_runtime_interleave &&
         std::max(StoresIC, LoadsIC) > SmallIC) {
-      LLVM_DEBUG(
-          dbgs() << "LV: Interleaving to saturate store or load ports.\n");
       return std::max(StoresIC, LoadsIC);
     }
 
     // If there are scalar reductions and TTI has enabled aggressive
     // interleaving for reductions, we will interleave to expose ILP.
     if (VF.isScalar() && AggressivelyInterleave) {
-      LLVM_DEBUG(dbgs() << "LV: Interleaving to expose ILP.\n");
       // Interleave no less than SmallIC but not as aggressive as the normal IC
       // to satisfy the rare situation when resources are too limited.
       return std::max(IC / 2, SmallIC);
     }
 
-    LLVM_DEBUG(dbgs() << "LV: Interleaving to reduce branch cost.\n");
     return SmallIC;
   }
 
   // Interleave if this is a large loop (small loops are already dealt with by
   // this point) that could benefit from interleaving.
   if (AggressivelyInterleave) {
-    LLVM_DEBUG(dbgs() << "LV: Interleaving to expose ILP.\n");
     return IC;
   }
 
-  LLVM_DEBUG(dbgs() << "LV: Not Interleaving.\n");
   return 1;
 }
 
@@ -3904,8 +3771,6 @@ InstructionCost LoopVectorizationCostModel::expectedCost(ElementCount VF) {
         C = InstructionCost(*Opts.force_target_instruction_cost);
 
       BlockCost += C;
-      LLVM_DEBUG(dbgs() << "LV: Found an estimated cost of " << C << " for VF "
-                        << VF << " For instruction: " << I << '\n');
     }
 
     // In the scalar loop, we may not always execute the predicated block, if it
@@ -4227,8 +4092,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
       if (!Ptr || (getWideningDecision(&I, VF) != CM_Unknown))
         continue;
 
-      LLVM_DEBUG(dbgs() << "LV: Memory widening: calculating best strategy for "
-                        << I << '\n');
       if (isUniformMemOp(I, VF)) {
         auto IsLegalToScalarize = [&]() {
           if (!VF.isScalable())
@@ -4268,10 +4131,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
         // Choose better solution for the current VF,  Note that Invalid
         // costs compare as maximumal large.  If both are invalid, we get
         // scalable invalid which signals a failure and a vectorization abort.
-        LLVM_DEBUG(dbgs() << "LV: Memory widening: uniform memory op has "
-                             "GatherScatterCost =  "
-                          << GatherScatterCost << ", ScalarizationCost = "
-                          << ScalarizationCost << '\n');
         if (GatherScatterCost < ScalarizationCost)
           setWideningDecision(&I, VF, CM_GatherScatter, GatherScatterCost);
         else
@@ -4283,9 +4142,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
       if (std::optional<InstWidening> Decision =
               memoryInstructionCanBeWidened(&I, VF)) {
         InstructionCost WidenCost = getConsecutiveMemOpCost(&I, VF, *Decision);
-        LLVM_DEBUG(
-            dbgs() << "LV: Memory widening: can be widened normally with cost "
-                   << WidenCost << '\n');
         setWideningDecision(&I, VF, *Decision, WidenCost);
         continue;
       }
@@ -4329,10 +4185,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
         Decision = CM_Scalarize;
         Cost = ScalarizationCost;
       }
-      LLVM_DEBUG(
-          dbgs() << "LV: Memory widening: InterleaveCost = " << InterleaveCost
-                 << ", GatherScatterCost = " << GatherScatterCost
-                 << ", ScalarizationCost = " << ScalarizationCost << '\n');
 
       // If the instructions belongs to an interleave group, the whole group
       // receives the same decision. The whole group receives the cost, but
@@ -4391,9 +4243,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
       if (getWideningDecision(cast<Instruction>(U), VF) != CM_Scalarize)
         continue;
       auto UI = cast<Instruction>(U);
-      LLVM_DEBUG(
-          dbgs() << "LV: Memory widening: updating decision for load user "
-                 << *UI << '\n');
       setWideningDecision(
           UI, VF, CM_Scalarize,
           getMemInstScalarizationCost(cast<Instruction>(U), VF));
@@ -4411,8 +4260,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
            (!isUniformMemOp(*I, VF) && Decision == CM_Scalarize))) {
         // Scalarize a widened load of address or update the cost of a scalar
         // load of an address.
-        LLVM_DEBUG(dbgs() << "LV: Memory widening: updating decision for load "
-                          << *I << '\n');
         setWideningDecision(
             I, VF, CM_Scalarize,
             (VF.getKnownMinValue() *
@@ -4428,10 +4275,6 @@ void LoopVectorizationCostModel::setCostBasedWideningDecision(ElementCount VF) {
                                         getMemoryInstructionCost(
                                             Member, ElementCount::getFixed(1)))
                                      : getMemInstScalarizationCost(Member, VF);
-          LLVM_DEBUG(
-              dbgs()
-              << "LV: Memory widening: updating decision for interleave member "
-              << *Member << '\n');
           setWideningDecision(Member, VF, CM_Scalarize, Cost);
           UpdateMemOpUserCost(cast<LoadInst>(Member));
         }
@@ -5057,16 +4900,12 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
   if (!VPlan1)
     return;
 
-  LLVM_DEBUG(dbgs() << "LV: VPlan created successfully. Loop can be "
-                       "vectorized.\n");
-
   if (!OrigLoop->isInnermost()) {
     // For outer loops, computeMaxVF returns a single non-scalar VF; build a
     // plan for that VF only.
     ElementCount VF =
         MaxFactors.FixedVF ? MaxFactors.FixedVF : MaxFactors.ScalableVF;
     buildVPlans(*VPlan1, VF, VF, *CM);
-    LLVM_DEBUG(printPlans(dbgs()));
     return;
   }
 
@@ -5077,10 +4916,6 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
   // Invalidate interleave groups if all blocks of loop will be predicated.
   if (CM->blockNeedsPredicationForAnyReason(OrigLoop->getHeader()) &&
       !useMaskedInterleavedAccesses(Opts, TTI)) {
-    LLVM_DEBUG(
-        dbgs()
-        << "LV: Invalidate all interleaved groups due to fold-tail by masking "
-           "which requires masked-interleaved support.\n");
     if (CM->InterleaveInfo.invalidateGroups())
       // Invalidating interleave groups also requires invalidating all decisions
       // based on them, which includes widening decisions and uniform and scalar
@@ -5122,8 +4957,6 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
             buildVPlans(*VPlan1, EpilogueUserVF, EpilogueUserVF, *CM);
           }
         }
-        LLVM_DEBUG(dbgs() << "LV: Using user VF " << UserVF << ".\n");
-        LLVM_DEBUG(printPlans(dbgs()));
         return;
       }
       VPlans.clear();
@@ -5149,8 +4982,6 @@ void LoopVectorizationPlanner::plan(ElementCount UserVF, unsigned UserIC) {
   buildVPlans(*VPlan1, ElementCount::getFixed(1), MaxFactors.FixedVF, *CM);
   buildVPlans(*VPlan1, ElementCount::getScalable(1), MaxFactors.ScalableVF,
               *CM);
-
-  LLVM_DEBUG(printPlans(dbgs()));
 }
 
 bool LoopVectorizationPlanner::planForEpilogueTF() {
@@ -5159,7 +4990,6 @@ bool LoopVectorizationPlanner::planForEpilogueTF() {
   if (EpilogueTailLoweringStatus !=
       EpilogueLowering::CM_EpilogueNotNeededFoldTail)
     return false;
-  LLVM_DEBUG(dbgs() << "LV: epilogue tail-folding is enabled\n");
 
   LoopVectorizationCostModel EpilogueTfCM(
       EpilogueTailLoweringStatus, OrigLoop, PSE, LI, Legal, TTI, TLI, CM->AC,
@@ -5167,8 +4997,6 @@ bool LoopVectorizationPlanner::planForEpilogueTF() {
 
   assert(!EpilogueTfCM.isEpilogueAllowed() &&
          "Epilogue tail-folding is expected to be enabled");
-
-  LLVM_DEBUG(dbgs() << "LV: plan for tail-folded epilogue\n");
 
   EpilogueTfCM.ValuesToIgnore.insert_range(CM->ValuesToIgnore);
   EpilogueTfCM.VecValuesToIgnore.insert_range(CM->VecValuesToIgnore);
@@ -5242,7 +5070,6 @@ bool LoopVectorizationPlanner::planForEpilogueTF() {
                             "InvalidTailFoldedEpilogue", ORE, OrigLoop);
     return false;
   }
-  LLVM_DEBUG(dbgs() << "LV: Tail-folded epilogue VPlan is created\n");
   return true;
 }
 
@@ -5253,10 +5080,6 @@ VPCostContext::VPCostContext(const TargetLibraryInfo &TLI, const VPlan &Plan,
     : Opts(Config.getOpts()), TTI(Config.getTTI()), TLI(TLI),
       LLVMCtx(Plan.getContext()), CM(CM), Config(Config),
       CostKind(Config.CostKind), PSE(Config.getPSE()), L(Config.getLoop()) {
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  if (ReusePrintingSlotTracker)
-    PlanForSlotTracker = &Plan;
-#endif
 }
 
 InstructionCost VPCostContext::getLegacyCost(Instruction *UI,
@@ -5325,10 +5148,6 @@ LoopVectorizationPlanner::precomputeCosts(VPlan &Plan, ElementCount VF,
       continue;
     CostCtx.SkipCostComputation.insert(ForcedScalar);
     InstructionCost ForcedCost = CostCtx.getLegacyCost(ForcedScalar, VF);
-    LLVM_DEBUG({
-      dbgs() << "Cost of " << ForcedCost << " for VF " << VF
-             << ": forced scalar " << *ForcedScalar << "\n";
-    });
     Cost += ForcedCost;
   }
 
@@ -5359,10 +5178,6 @@ LoopVectorizationPlanner::precomputeCosts(VPlan &Plan, ElementCount VF,
         CostCtx.skipCostComputation(Scalarized, VF.isVector()))
       continue;
     CostCtx.SkipCostComputation.insert(Scalarized);
-    LLVM_DEBUG({
-      dbgs() << "Cost of " << ScalarCost << " for VF " << VF
-             << ": profitable to scalarize " << *Scalarized << "\n";
-    });
     Cost += ScalarCost;
   }
 
@@ -5387,8 +5202,6 @@ LoopVectorizationPlanner::cost(VPlan &Plan, ElementCount VF,
   VPCostContext CostCtx(*TLI, Plan, PlanCM, Config,
                         /*ReusePrintingSlotTracker=*/true);
   InstructionCost Cost = precomputeCosts(Plan, VF, CostCtx);
-  LLVM_DEBUG(dbgs() << "Precomputed costs for VF " << VF << ": " << Cost
-                    << '\n');
 
   // Now compute and add the VPlan-based cost.
   Cost += Plan.cost(VF, CostCtx);
@@ -5397,16 +5210,12 @@ LoopVectorizationPlanner::cost(VPlan &Plan, ElementCount VF,
   if (RU && Config.shouldConsiderRegPressureForVF(VF)) {
     InstructionCost SpillCost = RU->spillCost(
         TTI, Config.CostKind, Opts.force_target_num_vector_regs.value_or(0));
-    LLVM_DEBUG(dbgs() << "Spill costs for VF " << VF << ": " << SpillCost
-                      << '\n');
     Cost += SpillCost;
   }
 
 #ifndef NDEBUG
   unsigned EstimatedWidth =
       estimateElementCount(VF, Config.getVScaleForTuning());
-  LLVM_DEBUG(dbgs() << "Cost for VF " << VF << ": " << Cost
-                    << " (Estimated cost per lane: ");
   if (Cost.isValid()) {
     APFloat CostPerLane(APFloat::IEEEdouble());
     APFloat EstimatedWidthAsAPFloat(APFloat::IEEEdouble());
@@ -5418,10 +5227,7 @@ LoopVectorizationPlanner::cost(VPlan &Plan, ElementCount VF,
 
     SmallString<16> Str;
     CostPerLane.toString(Str, 3);
-    LLVM_DEBUG(dbgs() << Str);
-  } else /* No point dividing an invalid cost - it will still be invalid */
-    LLVM_DEBUG(dbgs() << "Invalid");
-  LLVM_DEBUG(dbgs() << ")\n");
+  }
 #endif
   return Cost;
 }
@@ -5451,23 +5257,12 @@ LoopVectorizationPlanner::computeBestVF() {
     return {VectorizationFactor(UserVF, 0, 0), VPlans[0].get()};
   }
 
-  LLVM_DEBUG(dbgs() << "LV: Computing best VF using cost kind: "
-                    << (Config.CostKind == TTI::TCK_RecipThroughput
-                            ? "Reciprocal Throughput\n"
-                        : Config.CostKind == TTI::TCK_Latency
-                            ? "Instruction Latency\n"
-                        : Config.CostKind == TTI::TCK_CodeSize ? "Code Size\n"
-                        : Config.CostKind == TTI::TCK_SizeAndLatency
-                            ? "Code Size and Latency\n"
-                            : "Unknown\n"));
-
   ElementCount ScalarVF = ElementCount::getFixed(1);
   assert(FirstPlan.hasVF(ScalarVF) &&
          "More than a single plan/VF w/o any plan having scalar VF");
 
   // TODO: Compute scalar cost using VPlan-based cost model.
   InstructionCost ScalarCost = CM->expectedCost(ScalarVF);
-  LLVM_DEBUG(dbgs() << "LV: Scalar loop costs: " << ScalarCost << ".\n");
   VectorizationFactor ScalarFactor(ScalarVF, ScalarCost, ScalarCost);
   VectorizationFactor BestFactor = ScalarFactor;
 
@@ -5509,18 +5304,9 @@ LoopVectorizationPlanner::computeBestVF() {
       if (VF.isScalar())
         continue;
       if (!ForceVectorization && !willGenerateVectors(*P, VF, TTI)) {
-        LLVM_DEBUG(
-            dbgs()
-            << "LV: Not considering vector loop of width " << VF
-            << " because it will not generate any vector instructions.\n");
         continue;
       }
       if (Config.OptForSize && !ForceVectorization && hasReplicatorRegion(*P)) {
-        LLVM_DEBUG(
-            dbgs()
-            << "LV: Not considering vector loop of width " << VF
-            << " because it would cause replicated blocks to be generated,"
-            << " which isn't allowed when optimizing for size.\n");
         continue;
       }
 
@@ -5544,7 +5330,6 @@ LoopVectorizationPlanner::computeBestVF() {
   assert((BestFactor.Width.isScalar() || BestFactor.ScalarCost > 0) &&
          "when vectorizing, the scalar cost must be computed.");
 
-  LLVM_DEBUG(dbgs() << "LV: Selecting VF: " << BestFactor.Width << ".\n");
   return {BestFactor, &BestPlan};
 }
 
@@ -5570,9 +5355,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
          "Trying to execute plan with unsupported VF");
   assert(BestVPlan.hasUF(BestUF) &&
          "Trying to execute plan with unsupported UF");
-  if (BestVPlan.hasEarlyExit())
-    ++LoopsEarlyExitVectorized;
-
   RUN_VPLAN_PASS(VPlanTransforms::replaceWideCanonicalIVWithWideIV, BestVPlan,
                  *PSE.getSE(), TTI, Config.CostKind, BestVF, BestUF);
   if (!BestVPlan.hasTailFolded() &&
@@ -5599,7 +5381,6 @@ DenseMap<const SCEV *, Value *> LoopVectorizationPlanner::executePlan(
     RUN_VPLAN_PASS(VPlanTransforms::materializeAliasMaskCheckBlock, BestVPlan,
                    *Legal->getRuntimePointerChecking()->getDiffChecks(),
                    HasBranchWeights);
-    ++LoopsPartialAliasVectorized;
   }
 
   // Retrieving VectorPH now when it's easier while VPlan still has Regions.
@@ -6037,9 +5818,7 @@ VPSingleDefRecipe *VPRecipeBuilder::handleReplication(VPInstruction *VPI,
   VPValue *BlockInMask = nullptr;
   if (!IsPredicated) {
     // Finalize the recipe for Instr, first if it is not predicated.
-    LLVM_DEBUG(dbgs() << "LV: Scalarizing:" << *I << "\n");
   } else {
-    LLVM_DEBUG(dbgs() << "LV: Scalarizing and predicating:" << *I << "\n");
     // Instructions marked for predication are replicated and a mask operand is
     // added initially. Masked replicate recipes will later be placed under an
     // if-then construct to prevent side-effects. Generate recipes to compute
@@ -6953,8 +6732,6 @@ static InstructionCost calculateEarlyExitCost(VPCostContext &CostCtx,
       // vector.early.exit block, which may contain work to calculate the exit
       // values of variables used outside the loop.
       if (PredVPBB != Plan.getMiddleBlock()) {
-        LLVM_DEBUG(dbgs() << "Calculating cost of work in exit block "
-                          << PredVPBB->getName() << ":\n");
         Cost += PredVPBB->cost(VF, CostCtx);
       }
     }
@@ -6985,9 +6762,6 @@ static bool isOutsideLoopWorkProfitable(GeneratedRTChecks &Checks,
   if (VF.Width.isScalar()) {
     // TODO: Should we rename VectorizeMemoryCheckThreshold?
     if (RtC > VectorizerParams::VectorizeMemoryCheckThreshold) {
-      LLVM_DEBUG(
-          dbgs()
-          << "LV: Interleaving only is not profitable due to runtime checks\n");
       return false;
     }
     return true;
@@ -7059,19 +6833,10 @@ static bool isOutsideLoopWorkProfitable(GeneratedRTChecks &Checks,
     MinTC = alignTo(MinTC, IntVF);
   VF.MinProfitableTripCount = ElementCount::getFixed(MinTC);
 
-  LLVM_DEBUG(
-      dbgs() << "LV: Minimum required TC for runtime checks to be profitable:"
-             << VF.MinProfitableTripCount << "\n");
-
   // Skip vectorization if the expected trip count is less than the minimum
   // required trip count.
   if (auto ExpectedTC = getSmallBestKnownTC(CostCtx.Opts, PSE, L)) {
     if (ElementCount::isKnownLT(*ExpectedTC, VF.MinProfitableTripCount)) {
-      LLVM_DEBUG(dbgs() << "LV: Vectorization is not beneficial: expected "
-                           "trip count < minimum profitable VF ("
-                        << *ExpectedTC << " < " << VF.MinProfitableTripCount
-                        << ")\n");
-
       return false;
     }
   }
@@ -7412,23 +7177,8 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   assert((Opts.enable_vplan_native_path || L->isInnermost()) &&
          "VPlan-native path is not enabled. Only process inner loops.");
 
-  LLVM_DEBUG(dbgs() << "\nLV: Checking a loop in '"
-                    << L->getHeader()->getParent()->getName() << "' from "
-                    << L->getLocStr() << "\n");
-
   LoopVectorizeHints Hints(
       Opts, L, InterleaveOnlyWhenForced || !Opts.interleave_loops, *ORE, TTI);
-
-  LLVM_DEBUG(
-      dbgs() << "LV: Loop hints:"
-             << " force="
-             << (Hints.getForce() == LoopVectorizeHints::FK_Disabled
-                     ? "disabled"
-                     : (Hints.getForce() == LoopVectorizeHints::FK_Enabled
-                            ? "enabled"
-                            : "?"))
-             << " width=" << Hints.getWidth()
-             << " interleave=" << Hints.getInterleave() << "\n");
 
   // Function containing loop
   Function *F = L->getHeader()->getParent();
@@ -7443,7 +7193,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   if (!Hints.allowVectorization(L, VectorizeOnlyWhenForced ||
                                        !Opts.vectorize_loops)) {
-    LLVM_DEBUG(dbgs() << "LV: Loop hints prevent vectorization.\n");
     return false;
   }
 
@@ -7462,7 +7211,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
                                 &Requirements, &Hints, DB, AC,
                                 /*AllowRuntimeSCEVChecks=*/!OptForSize, AA);
   if (!LVL.canVectorize(Opts.enable_vplan_native_path)) {
-    LLVM_DEBUG(dbgs() << "LV: Not vectorizing: Cannot prove legality.\n");
     Hints.emitRemarkWithHints();
     return false;
   }
@@ -7471,7 +7219,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   // Outer loops require a computable trip count.
   if (!IsInnerLoop && isa<SCEVCouldNotCompute>(PSE.getBackedgeTakenCount())) {
-    LLVM_DEBUG(dbgs() << "LV: cannot compute the outer-loop trip count\n");
     return false;
   }
 
@@ -7529,34 +7276,27 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // count by optimizing for size, to minimize overheads.
   auto ExpectedTC = getSmallBestKnownTC(Opts, PSE, L);
   if (ExpectedTC && ExpectedTC->isFixed() &&
-      ExpectedTC->getFixedValue() < Opts.vectorizer_min_trip_count) {
-    LLVM_DEBUG(dbgs() << "LV: Found a loop with a very small trip count. "
-                      << "This loop is worth vectorizing only if no scalar "
-                      << "epilogue is required.");
-    if (Hints.getForce() == LoopVectorizeHints::FK_Enabled)
-      LLVM_DEBUG(dbgs() << " But vectorizing was explicitly forced.\n");
-    else {
-      LLVM_DEBUG(dbgs() << "\n");
-      // For loops with very small trip counts, require that no scalar epilogue
-      // is needed. Tail-folded loops are still allowed since they avoid
-      // epilogues, unless the trip count is below the target's minimum for
-      // tail-folding. In that case the tail cannot be folded, so the loop
-      // should be treated like any other low trip count loop.
-      // TODO: Remove the check for CM_EpilogueNotAllowedOptSize here. The
-      // EpilogueLowering enum currently conflates several pieces of
-      // information:
-      //   * Whether a scalar epilogue is permitted
-      //   * Whether tail folding is preferred or required
-      //   * Whether optimizing for code size
-      // Overwriting it here can drop OptForSize, breaking the
-      // runtimeChecksRequired() bail-out in computeMaxVF. Split
-      // EpilogueLowering into separate fields instead.
-      if (SEL != CM_EpilogueNotAllowedOptSize &&
-          (SEL != CM_EpilogueNotNeededFoldTail ||
-           ExpectedTC->getFixedValue() <=
-               TTI->getMinTripCountTailFoldingThreshold()))
-        SEL = CM_EpilogueNotAllowedLowTripLoop;
-    }
+      ExpectedTC->getFixedValue() < Opts.vectorizer_min_trip_count &&
+      Hints.getForce() != LoopVectorizeHints::FK_Enabled) {
+    // For loops with very small trip counts, require that no scalar epilogue
+    // is needed. Tail-folded loops are still allowed since they avoid
+    // epilogues, unless the trip count is below the target's minimum for
+    // tail-folding. In that case the tail cannot be folded, so the loop
+    // should be treated like any other low trip count loop.
+    // TODO: Remove the check for CM_EpilogueNotAllowedOptSize here. The
+    // EpilogueLowering enum currently conflates several pieces of
+    // information:
+    //   * Whether a scalar epilogue is permitted
+    //   * Whether tail folding is preferred or required
+    //   * Whether optimizing for code size
+    // Overwriting it here can drop OptForSize, breaking the
+    // runtimeChecksRequired() bail-out in computeMaxVF. Split
+    // EpilogueLowering into separate fields instead.
+    if (SEL != CM_EpilogueNotAllowedOptSize &&
+        (SEL != CM_EpilogueNotNeededFoldTail ||
+         ExpectedTC->getFixedValue() <=
+             TTI->getMinTripCountTailFoldingThreshold()))
+      SEL = CM_EpilogueNotAllowedLowTripLoop;
   }
 
   // Check the function attributes to see if implicit floats or vectors are
@@ -7595,8 +7335,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
              << "loop not vectorized: cannot prove it is safe to reorder "
                 "floating-point operations";
     });
-    LLVM_DEBUG(dbgs() << "LV: loop not vectorized: cannot prove it is safe to "
-                         "reorder floating-point operations\n");
     Hints.emitRemarkWithHints();
     return false;
   }
@@ -7683,7 +7421,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
                << "loop not vectorized: cannot prove it is safe to reorder "
                   "memory operations";
       });
-      LLVM_DEBUG(dbgs() << "LV: Too many memory checks needed.\n");
       Hints.emitRemarkWithHints();
       return false;
     }
@@ -7694,14 +7431,10 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   bool VectorizeLoop = true, InterleaveLoop = true;
   if (VF.Width.isScalar()) {
     if (LVP.hasVectorPlan()) {
-      LLVM_DEBUG(
-          dbgs() << "LV: Vectorization is possible but not beneficial.\n");
       VecDiagMsg = {
           "VectorizationNotBeneficial",
           "the cost-model indicates that vectorization is not beneficial"};
     } else {
-      LLVM_DEBUG(dbgs() << "LV: Vectorization is not possible. Failed to "
-                           "create any vector VPlans.\n");
       VecDiagMsg = {"VectorizationNotPossible",
                     "vectorization is not possible"};
     }
@@ -7711,7 +7444,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   if (UserIC == 1 && Hints.getInterleave() > 1) {
     assert(!LVL.isSafeForAnyVectorWidth() &&
            "UserIC should only be ignored due to unsafe dependencies");
-    LLVM_DEBUG(dbgs() << "LV: Ignoring user-specified interleave count.\n");
     IntDiagMsg = {"InterleavingUnsafe",
                   "Ignoring user-specified interleave count due to possibly "
                   "unsafe dependencies in the loop."};
@@ -7719,15 +7451,12 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   } else if (!LVP.hasPlanWithVF(VF.Width) && UserIC > 1) {
     // Tell the user interleaving was avoided up-front, despite being explicitly
     // requested.
-    LLVM_DEBUG(dbgs() << "LV: Ignoring UserIC, because vectorization and "
-                         "interleaving should be avoided up front\n");
     IntDiagMsg = {"InterleavingAvoided",
                   "Ignoring UserIC, because interleaving was avoided up front"};
     InterleaveLoop = false;
   } else if (IC == 1 && UserIC <= 1) {
     // Tell the user interleaving is not beneficial.
     if (LVP.hasAPlan()) {
-      LLVM_DEBUG(dbgs() << "LV: Interleaving is not beneficial.\n");
       IntDiagMsg = {
           "InterleavingNotBeneficial",
           "the cost-model indicates that interleaving is not beneficial"};
@@ -7737,15 +7466,11 @@ bool LoopVectorizePass::processLoop(Loop *L) {
             " and is explicitly disabled or interleave count is set to 1";
       }
     } else {
-      LLVM_DEBUG(dbgs() << "LV: Interleaving is not possible. Failed to create"
-                        << " any vplans\n");
       IntDiagMsg = {"InterleavingNotPossible", "interleaving is not possible"};
     }
     InterleaveLoop = false;
   } else if (IC > 1 && UserIC == 1) {
     // Tell the user interleaving is beneficial, but it explicitly disabled.
-    LLVM_DEBUG(dbgs() << "LV: Interleaving is beneficial but is explicitly "
-                         "disabled.\n");
     IntDiagMsg = {"InterleavingBeneficialButDisabled",
                   "the cost-model indicates that interleaving is beneficial "
                   "but is explicitly disabled or interleave count is set to 1"};
@@ -7756,8 +7481,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   // vectorizing. The order of operations will be incorrect without the
   // histogram intrinsics, which are only used for recipes with VF > 1.
   if (!VectorizeLoop && InterleaveLoop && LVL.hasHistograms()) {
-    LLVM_DEBUG(dbgs() << "LV: Not interleaving without vectorization due "
-                      << "to histogram operations.\n");
     IntDiagMsg = {
         "HistogramPreventsScalarInterleaving",
         "Unable to interleave without vectorization due to constraints on "
@@ -7769,9 +7492,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   IC = UserIC > 0 ? UserIC : IC;
 
   if (LVP.getCostModel().maskPartialAliasing()) {
-    LLVM_DEBUG(
-        dbgs()
-        << "LV: Not interleaving due to partial aliasing vectorization.\n");
     IntDiagMsg = {
         "PartialAliasingVectorization",
         "Unable to interleave due to partial aliasing vectorization."};
@@ -7781,7 +7501,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
 
   // FIXME: Enable interleaving for EE-with-side-effects.
   if (InterleaveLoop && LVL.hasUncountableExitWithSideEffects()) {
-    LLVM_DEBUG(dbgs() << "LV: Not interleaving due to EE with side effects.\n");
     IntDiagMsg = {"EEWithSideEffectsPreventsInterleaving",
                   "Unable to interleave due to early exit with side effects."};
     InterleaveLoop = false;
@@ -7789,8 +7508,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   }
 
   if (InterleaveLoop && LVL.hasConditionalInductions()) {
-    LLVM_DEBUG(
-        dbgs() << "LV: Not interleaving due to conditional inductions.\n");
     IntDiagMsg = {"ConditionalInductionsPreventInterleaving",
                   "Unable to interleave due to conditional inductions."};
     InterleaveLoop = false;
@@ -7814,24 +7531,18 @@ bool LoopVectorizePass::processLoop(Loop *L) {
   }
 
   if (!VectorizeLoop && InterleaveLoop) {
-    LLVM_DEBUG(dbgs() << "LV: Interleave Count is " << IC << '\n');
     ORE->emit([&]() {
       return OptimizationRemarkAnalysis(LV_NAME, VecDiagMsg.first,
                                         L->getStartLoc(), L->getHeader())
              << VecDiagMsg.second;
     });
   } else if (VectorizeLoop && !InterleaveLoop) {
-    LLVM_DEBUG(dbgs() << "LV: Found a vectorizable loop (" << VF.Width
-                      << ") in " << L->getLocStr() << '\n');
     ORE->emit([&]() {
       return OptimizationRemarkAnalysis(LV_NAME, IntDiagMsg.first,
                                         L->getStartLoc(), L->getHeader())
              << IntDiagMsg.second;
     });
   } else if (VectorizeLoop && InterleaveLoop) {
-    LLVM_DEBUG(dbgs() << "LV: Found a vectorizable loop (" << VF.Width
-                      << ") in " << L->getLocStr() << '\n');
-    LLVM_DEBUG(dbgs() << "LV: Interleave Count is " << IC << '\n');
   }
 
   // Report the vectorization decision.
@@ -7894,11 +7605,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
                    L->getLoopPredecessor()->getTerminator()->getDebugLoc(),
                    PSE);
 
-    LLVM_DEBUG({
-      dbgs() << "Create Skeleton for epilogue vectorized loop (first pass)\n"
-             << "Main Loop VF:" << VF.Width << ", Main Loop UF:" << IC
-             << ", Epilogue Loop VF:" << EpilogueVF << ", Epilogue Loop UF:1\n";
-    });
     // Keep track of the iteration count check of the main vector loop.
     VPBasicBlock *MainBlocks[] = {cast<VPBasicBlock>(
         BestMainPlan.getVectorPreheader()->getSinglePredecessor())};
@@ -7907,10 +7613,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
         LoopVectorizationPlanner::EpilogueVectorizationKind::MainLoop,
         MainBlocks);
     VPBasicBlock *MainCheck = MainBlocks[0];
-    ++LoopsVectorized;
-    DEBUG_WITH_TYPE(VerboseDebug, {
-      dbgs() << "intermediate fn:\n" << *L->getHeader()->getParent() << "\n";
-    });
 
     BasicBlock *EntryBB =
         cast<VPIRBasicBlock>(BestMainPlan.getEntry())->getIRBasicBlock();
@@ -7925,28 +7627,16 @@ bool LoopVectorizePass::processLoop(Loop *L) {
                                      VF.Width, IC, EpilogueVF, Config,
                                      *PSE.getSE(), Markers, MainCheck);
     RUN_VPLAN_PASS(VPlanTransforms::simplifyLiveInsWithSCEV, BestEpiPlan, PSE);
-    LLVM_DEBUG({
-      dbgs() << "Create Skeleton for epilogue vectorized loop (second pass)\n"
-             << "Epilogue Loop VF:" << EpilogueVF << ", Epilogue Loop UF:1\n";
-    });
     LVP.executePlan(
         EpilogueVF, /*BestUF=*/1, BestEpiPlan, Checks.hasChecks(),
         LoopVectorizationPlanner::EpilogueVectorizationKind::Epilogue);
-    DEBUG_WITH_TYPE(VerboseDebug, {
-      dbgs() << "final fn:\n" << *L->getHeader()->getParent() << "\n";
-    });
-    ++LoopsEpilogueVectorized;
   } else {
     LVP.addMinimumIterationCheck(BestPlan, VF.Width, IC,
                                  VF.MinProfitableTripCount,
                                  /*TailFoldedEpilogue=*/false);
     LVP.attachRuntimeChecks(BestPlan, Checks, VF.Width, IC, HasBranchWeights);
 
-    if (!IsInnerLoop)
-      LLVM_DEBUG(dbgs() << "Vectorizing outer loop in \"" << F->getName()
-                        << "\"\n");
     LVP.executePlan(VF.Width, IC, BestPlan, Checks.hasChecks());
-    ++LoopsVectorized;
   }
 
 #ifdef EXPENSIVE_CHECKS
@@ -7991,8 +7681,6 @@ LoopVectorizeResult LoopVectorizePass::runImpl(Function &F) {
   const VectorizeOptions &Opts = getVectorizeOptions(F);
   for (Loop *L : *LI)
     collectSupportedLoops(Opts, *L, LI, ORE, Worklist);
-
-  LoopsAnalyzed += Worklist.size();
 
   // Now walk the identified inner loops.
   while (!Worklist.empty()) {

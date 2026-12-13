@@ -14,7 +14,6 @@
 
 #include "llvm/Transforms/CFGuard.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/Instruction.h"
@@ -26,10 +25,6 @@ using namespace llvm;
 
 using OperandBundleDef = OperandBundleDefT<Value *>;
 
-#define DEBUG_TYPE "cfguard"
-
-STATISTIC(CFGuardCounter, "Number of Control Flow Guard checks added");
-
 constexpr StringRef GuardCheckFunctionName = "__guard_check_icall_fptr";
 constexpr StringRef GuardDispatchFunctionName = "__guard_dispatch_icall_fptr";
 
@@ -40,7 +35,7 @@ namespace {
 /// address-taken function.
 class CFGuardImpl {
 public:
-  using Mechanism = CFGuardPass::Mechanism;
+  enum class Mechanism { Check, Dispatch };
 
   /// Inserts a Control Flow Guard (CFG) check on an indirect call using the CFG
   /// check mechanism. When the image is loaded, the loader puts the appropriate
@@ -281,7 +276,6 @@ bool CFGuardImpl::runOnFunction(Function &F) {
       auto *CB = dyn_cast<CallBase>(&I);
       if (CB && CB->isIndirectCall() && !CB->hasFnAttr("guard_nocf")) {
         IndirectCalls.push_back(CB);
-        CFGuardCounter++;
       }
     }
   }
@@ -300,13 +294,6 @@ bool CFGuardImpl::runOnFunction(Function &F) {
   }
 
   return true;
-}
-
-PreservedAnalyses CFGuardPass::run(Function &F, FunctionAnalysisManager &FAM) {
-  CFGuardImpl Impl;
-  bool Changed = Impl.doInitialization(*F.getParent());
-  Changed |= Impl.runOnFunction(F);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
 }
 
 char CFGuard::ID = 0;

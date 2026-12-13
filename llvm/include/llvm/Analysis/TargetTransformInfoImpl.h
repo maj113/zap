@@ -148,61 +148,12 @@ public:
 
   virtual unsigned getFlatAddressSpace() const { return -1; }
 
-  virtual unsigned getAddressSpaceJoin(unsigned AS1, unsigned AS2) const {
-    return getFlatAddressSpace();
-  }
-
   virtual bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
                                           Intrinsic::ID IID) const {
     return false;
   }
 
   virtual bool isNoopAddrSpaceCast(unsigned, unsigned) const { return false; }
-
-  virtual std::pair<KnownBits, KnownBits>
-  computeKnownBitsAddrSpaceCast(unsigned ToAS, const Value &PtrOp) const {
-    const Type *PtrTy = PtrOp.getType();
-    assert(PtrTy->isPtrOrPtrVectorTy() &&
-           "expected pointer or pointer vector type");
-    unsigned FromAS = PtrTy->getPointerAddressSpace();
-
-    if (DL.isNonIntegralAddressSpace(FromAS))
-      return std::pair(KnownBits(DL.getPointerSizeInBits(FromAS)),
-                       KnownBits(DL.getPointerSizeInBits(ToAS)));
-
-    KnownBits FromPtrBits;
-    if (const AddrSpaceCastInst *CastI = dyn_cast<AddrSpaceCastInst>(&PtrOp)) {
-      std::pair<KnownBits, KnownBits> KB = computeKnownBitsAddrSpaceCast(
-          CastI->getDestAddressSpace(), *CastI->getPointerOperand());
-      FromPtrBits = KB.second;
-    } else {
-      FromPtrBits = computeKnownBits(&PtrOp, DL, nullptr);
-    }
-
-    KnownBits ToPtrBits =
-        computeKnownBitsAddrSpaceCast(FromAS, ToAS, FromPtrBits);
-
-    return {FromPtrBits, ToPtrBits};
-  }
-
-  virtual KnownBits
-  computeKnownBitsAddrSpaceCast(unsigned FromAS, unsigned ToAS,
-                                const KnownBits &FromPtrBits) const {
-    unsigned ToASBitSize = DL.getPointerSizeInBits(ToAS);
-
-    if (DL.isNonIntegralAddressSpace(FromAS))
-      return KnownBits(ToASBitSize);
-
-    // By default, we assume that all valid "larger" (e.g. 64-bit) to "smaller"
-    // (e.g. 32-bit) casts work by chopping off the high bits.
-    // By default, we do not assume that null results in null again.
-    return FromPtrBits.anyextOrTrunc(ToASBitSize);
-  }
-
-  virtual APInt getAddrSpaceCastPreservedPtrMask(unsigned SrcAS,
-                                                 unsigned DstAS) const {
-    return {DL.getPointerSizeInBits(SrcAS), 0};
-  }
 
   virtual bool
   canHaveNonUndefGlobalInitializerInAddressSpace(unsigned AS) const {
@@ -461,10 +412,6 @@ public:
     return false;
   }
 
-  virtual bool hasVolatileVariant(Instruction *I, unsigned AddrSpace) const {
-    return false;
-  }
-
   virtual bool prefersVectorizedAddressing() const { return true; }
 
   virtual InstructionCost getScalingFactorCost(Type *Ty, GlobalValue *BaseGV,
@@ -538,8 +485,6 @@ public:
   }
 
   virtual bool supportsEfficientVectorElementLoadStore() const { return false; }
-
-  virtual bool supportsTailCalls() const { return true; }
 
   virtual bool supportsTailCallFor(const CallBase *CB) const {
     llvm_unreachable("Not implemented");
@@ -639,17 +584,6 @@ public:
   virtual unsigned getRegisterClassForType(bool Vector,
                                            Type *Ty = nullptr) const {
     return Vector ? 1 : 0;
-  }
-
-  virtual const char *getRegisterClassName(unsigned ClassID) const {
-    switch (ClassID) {
-    default:
-      return "Generic::Unknown Register Class";
-    case 0:
-      return "Generic::ScalarRC";
-    case 1:
-      return "Generic::VectorRC";
-    }
   }
 
   virtual InstructionCost
@@ -950,7 +884,6 @@ public:
     case Intrinsic::annotation:
     case Intrinsic::assume:
     case Intrinsic::sideeffect:
-    case Intrinsic::pseudoprobe:
     case Intrinsic::arithmetic_fence:
     case Intrinsic::invariant_start:
     case Intrinsic::invariant_end:
@@ -1111,13 +1044,6 @@ public:
     return DefaultCallPenalty;
   }
 
-  virtual bool
-  shouldCopyAttributeWhenOutliningFrom(const Function *Caller,
-                                       const Attribute &Attr) const {
-    // Copy attributes by default
-    return true;
-  }
-
   virtual bool areTypesABICompatible(const Function *Caller,
                                      const Function *Callee,
                                      ArrayRef<Type *> Types) const {
@@ -1139,22 +1065,6 @@ public:
     return 128;
   }
 
-  virtual bool isLegalToVectorizeLoad(LoadInst *LI) const { return true; }
-
-  virtual bool isLegalToVectorizeStore(StoreInst *SI) const { return true; }
-
-  virtual bool isLegalToVectorizeLoadChain(unsigned ChainSizeInBytes,
-                                           Align Alignment,
-                                           unsigned AddrSpace) const {
-    return true;
-  }
-
-  virtual bool isLegalToVectorizeStoreChain(unsigned ChainSizeInBytes,
-                                            Align Alignment,
-                                            unsigned AddrSpace) const {
-    return true;
-  }
-
   virtual bool isLegalToVectorizeReduction(const RecurrenceDescriptor &RdxDesc,
                                            ElementCount VF) const {
     return true;
@@ -1170,18 +1080,6 @@ public:
 
   virtual bool isElementTypeLegalForScalableVector(Type *Ty) const {
     return true;
-  }
-
-  virtual unsigned getLoadVectorFactor(unsigned VF, unsigned LoadSize,
-                                       unsigned ChainSizeInBytes,
-                                       VectorType *VecTy) const {
-    return VF;
-  }
-
-  virtual unsigned getStoreVectorFactor(unsigned VF, unsigned StoreSize,
-                                        unsigned ChainSizeInBytes,
-                                        VectorType *VecTy) const {
-    return VF;
   }
 
   virtual bool preferFixedOverScalableIfEqualCost() const { return false; }
@@ -1242,8 +1140,6 @@ public:
         /* OperatorStrategy */ TargetTransformInfo::VPLegalization::Convert);
   }
 
-  virtual bool hasArmWideBranch(bool) const { return false; }
-
   virtual APInt getFeatureMask(const Function &F) const {
     return APInt::getZero(32);
   }
@@ -1257,10 +1153,6 @@ public:
   }
 
   virtual unsigned getMaxNumArgs() const { return UINT_MAX; }
-
-  virtual void collectKernelLaunchBounds(
-      const Function &F,
-      SmallVectorImpl<std::pair<StringRef, int64_t>> &LB) const {}
 
   virtual bool allowVectorElementIndexingUsingGEP() const { return true; }
 
@@ -1798,9 +1690,7 @@ public:
     return Cost >= TargetTransformInfo::TCC_Expensive;
   }
 
-  bool supportsTailCallFor(const CallBase *CB) const override {
-    return static_cast<const T *>(this)->supportsTailCalls();
-  }
+  bool supportsTailCallFor(const CallBase *) const override { return true; }
 };
 } // namespace llvm
 

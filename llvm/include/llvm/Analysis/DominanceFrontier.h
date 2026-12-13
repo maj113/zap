@@ -84,9 +84,6 @@ public:
   void print(raw_ostream &OS) const;
 
   /// dump - Dump the dominance frontier to dbgs().
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  void dump() const;
-#endif
 
   void analyze(const DomTreeT &DT);
 };
@@ -127,7 +124,6 @@ public:
 
   void print(raw_ostream &OS, const Module * = nullptr) const override;
 
-  void dump() const;
 };
 
 /// Analysis pass which computes a \c DominanceFrontier.
@@ -143,17 +139,6 @@ public:
 
   /// Run the analysis pass over a function and produce a dominator tree.
   LLVM_ABI DominanceFrontier run(Function &F, FunctionAnalysisManager &AM);
-};
-
-/// Printer pass for the \c DominanceFrontier.
-class DominanceFrontierPrinterPass
-    : public RequiredPassInfoMixin<DominanceFrontierPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  LLVM_ABI explicit DominanceFrontierPrinterPass(raw_ostream &OS);
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 };
 
 } // end namespace llvm

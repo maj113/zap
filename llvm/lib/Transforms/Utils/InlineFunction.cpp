@@ -62,7 +62,6 @@
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Transforms/Utils/AssumeBundleBuilder.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -78,34 +77,18 @@
 #include <utility>
 #include <vector>
 
-#define DEBUG_TYPE "inline-function"
-
 using namespace llvm;
 
-static cl::opt<bool>
-EnableNoAliasConversion("enable-noalias-to-md-conversion", cl::init(true),
-  cl::Hidden,
-  cl::desc("Convert noalias attributes to metadata during inlining."));
+static constexpr bool EnableNoAliasConversion = true;
 
-static cl::opt<bool>
-    UseNoAliasIntrinsic("use-noalias-intrinsic-during-inlining", cl::Hidden,
-                        cl::init(true),
-                        cl::desc("Use the llvm.experimental.noalias.scope.decl "
-                                 "intrinsic during inlining."));
+static constexpr bool UseNoAliasIntrinsic = true;
 
 // Disabled by default, because the added alignment assumptions may increase
 // compile-time and block optimizations. This option is not suitable for use
 // with frontends that emit comprehensive parameter alignment annotations.
-static cl::opt<bool>
-PreserveAlignmentAssumptions("preserve-alignment-assumptions-during-inlining",
-  cl::init(false), cl::Hidden,
-  cl::desc("Convert align attributes to assumptions during inlining."));
+static constexpr bool PreserveAlignmentAssumptions = false;
 
-static cl::opt<unsigned> InlinerAttributeWindow(
-    "max-inst-checked-for-throw-during-inlining", cl::Hidden,
-    cl::desc("the maximum number of instructions analyzed for may throw during "
-             "attribute inference in inlined body"),
-    cl::init(4));
+static constexpr unsigned InlinerAttributeWindow = 4;
 
 namespace {
 
@@ -1870,12 +1853,6 @@ static void fixupLineNumbers(Function *Fn, Function::iterator FI,
       if (allocaWouldBeStaticInEntry(AI))
         return;
 
-    // Do not force a debug loc for pseudo probes, since they do not need to
-    // be debuggable, and also they are expected to have a zero/null dwarf
-    // discriminator at this point which could be violated otherwise.
-    if (isa<PseudoProbeInst>(I))
-      return;
-
     I.setDebugLoc(isa<CallBase>(I) ? TheCallDLForInlinedCall : TheCallDL);
   };
 
@@ -1913,26 +1890,19 @@ static void fixupLineNumbers(Function *Fn, Function::iterator FI,
   }
 }
 
-#undef DEBUG_TYPE
-#define DEBUG_TYPE "assignment-tracking"
 /// Find Alloca and linked DbgAssignIntrinsic for locals escaped by \p CB.
 static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
                                                  const CallBase &CB) {
   at::StorageToVarsMap EscapedLocals;
   SmallPtrSet<const Value *, 4> SeenBases;
 
-  LLVM_DEBUG(
-      errs() << "# Finding caller local variables escaped by callee\n");
   for (const Value *Arg : CB.args()) {
-    LLVM_DEBUG(errs() << "INSPECT: " << *Arg << "\n");
     if (!Arg->getType()->isPointerTy()) {
-      LLVM_DEBUG(errs() << " | SKIP: Not a pointer\n");
       continue;
     }
 
     const Instruction *I = dyn_cast<Instruction>(Arg);
     if (!I) {
-      LLVM_DEBUG(errs() << " | SKIP: Not result of instruction\n");
       continue;
     }
 
@@ -1942,12 +1912,10 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
     const AllocaInst *Base = dyn_cast<AllocaInst>(
         Arg->stripAndAccumulateConstantOffsets(DL, TmpOffset, true));
     if (!Base) {
-      LLVM_DEBUG(errs() << " | SKIP: Couldn't walk back to base storage\n");
       continue;
     }
 
     assert(Base);
-    LLVM_DEBUG(errs() << " | BASE: " << *Base << "\n");
     // We only need to process each base address once - skip any duplicates.
     if (!SeenBases.insert(Base).second)
       continue;
@@ -1957,7 +1925,6 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
       // Skip variables from inlined functions - they are not local variables.
       if (DbgAssign->getDebugLoc().getInlinedAt())
         return;
-      LLVM_DEBUG(errs() << " > DEF : " << *DbgAssign << "\n");
       EscapedLocals[Base].insert(at::VarRecord(DbgAssign));
     };
     for_each(at::getDVRAssignmentMarkers(Base), CollectAssignsForStorage);
@@ -1967,9 +1934,6 @@ static at::StorageToVarsMap collectEscapedLocals(const DataLayout &DL,
 
 static void trackInlinedStores(Function::iterator Start, Function::iterator End,
                                const CallBase &CB) {
-  LLVM_DEBUG(errs() << "trackInlinedStores into "
-                    << Start->getParent()->getName() << " from "
-                    << CB.getCalledFunction()->getName() << "\n");
   const DataLayout &DL = CB.getDataLayout();
   at::trackAssignments(Start, End, collectEscapedLocals(DL, CB), DL);
 }
@@ -1986,9 +1950,6 @@ static void fixupAssignments(Function::iterator Start, Function::iterator End) {
       at::remapAssignID(Map, I);
   }
 }
-#undef DEBUG_TYPE
-#define DEBUG_TYPE "inline-function"
-
 /// Update the block frequencies of the caller after a callee has been inlined.
 ///
 /// Each block cloned into the caller has its block frequency scaled by the

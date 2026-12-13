@@ -35,8 +35,6 @@
 #include "llvm/ProfileData/InstrProf.h"
 #include "llvm/ProfileData/ProfileCommon.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Instrumentation/PGOInstrumentation.h"
@@ -53,11 +51,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pgo-icall-prom"
 
-STATISTIC(NumOfPGOICallPromotion, "Number of indirect call promotions.");
 STATISTIC(NumOfPGOICallsites, "Number of indirect call candidate sites.");
 
 namespace llvm {
-extern cl::opt<bool> EnableVTableProfileUse;
 } // namespace llvm
 
 namespace {
@@ -352,7 +348,6 @@ bool IndirectCallPromoter::isValidTarget(uint64_t Target,
   // ThinLTO.
   using namespace ore;
   if (TargetFunction == nullptr) {
-    LLVM_DEBUG(dbgs() << " Not promote: Cannot find the target\n");
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "UnableToFindTarget", &CB)
              << "Cannot promote indirect call: target with md5sum "
@@ -362,7 +357,6 @@ bool IndirectCallPromoter::isValidTarget(uint64_t Target,
     return false;
   }
   if (!Opts.icp_allow_decls && TargetFunction->isDeclaration()) {
-    LLVM_DEBUG(dbgs() << " Not promote: target definition is not available\n");
     ORE.emit([&]() {
       return OptimizationRemarkMissed(DEBUG_TYPE, "NoTargetDef", &CB)
              << "Do not promote indirect call: target with md5sum "
@@ -395,25 +389,13 @@ IndirectCallPromoter::getPromotionCandidatesForCallSite(
     uint64_t TotalCount, uint32_t NumCandidates) {
   std::vector<PromotionCandidate> Ret;
 
-  LLVM_DEBUG(dbgs() << " \nWork on callsite #" << NumOfPGOICallsites << CB
-                    << " Num_targets: " << ValueDataRef.size()
-                    << " Num_candidates: " << NumCandidates << "\n");
-  NumOfPGOICallsites++;
-  if (Opts.icp_csskip != 0 && NumOfPGOICallsites <= Opts.icp_csskip) {
-    LLVM_DEBUG(dbgs() << " Skip: User options.\n");
-    return Ret;
-  }
-
   for (uint32_t I = 0; I < NumCandidates; I++) {
     uint64_t Count = ValueDataRef[I].Count;
     assert(Count <= TotalCount);
     (void)TotalCount;
     uint64_t Target = ValueDataRef[I].Value;
-    LLVM_DEBUG(dbgs() << " Candidate " << I << " Count=" << Count
-                      << "  Target_func: " << Target << "\n");
 
     if (Opts.icp_invoke_only && isa<CallInst>(CB)) {
-      LLVM_DEBUG(dbgs() << " Not promote: User options.\n");
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
                << " Not promote: User options";
@@ -421,18 +403,9 @@ IndirectCallPromoter::getPromotionCandidatesForCallSite(
       break;
     }
     if (Opts.icp_call_only && isa<InvokeInst>(CB)) {
-      LLVM_DEBUG(dbgs() << " Not promote: User option.\n");
       ORE.emit([&]() {
         return OptimizationRemarkMissed(DEBUG_TYPE, "UserOptions", &CB)
                << " Not promote: User options";
-      });
-      break;
-    }
-    if (Opts.icp_cutoff != 0 && NumOfPGOICallPromotion >= Opts.icp_cutoff) {
-      LLVM_DEBUG(dbgs() << " Not promote: Cutoff reached.\n");
-      ORE.emit([&]() {
-        return OptimizationRemarkMissed(DEBUG_TYPE, "CutOffReached", &CB)
-               << " Not promote: Cutoff reached";
       });
       break;
     }
@@ -494,9 +467,6 @@ Instruction *IndirectCallPromoter::computeVTableInfos(
   if (Iter == VirtualCSInfo.end())
     return nullptr;
 
-  LLVM_DEBUG(dbgs() << "\nComputing vtable infos for callsite #"
-                    << NumOfPGOICallsites << "\n");
-
   const auto &VirtualCallInfo = Iter->second;
   Instruction *VPtr = VirtualCallInfo.VPtr;
 
@@ -517,8 +487,6 @@ Instruction *IndirectCallPromoter::computeVTableInfos(
     GUIDCountsMap[VTableVal] = V.Count;
     GlobalVariable *VTableVar = Symtab->getGlobalVariable(VTableVal);
     if (!VTableVar) {
-      LLVM_DEBUG(dbgs() << "  Cannot find vtable definition for " << VTableVal
-                        << "; maybe the vtable isn't imported\n");
       continue;
     }
 
@@ -597,7 +565,6 @@ bool IndirectCallPromoter::tryToPromoteWithFuncCmp(
                              SamplePGO, &ORE);
     assert(TotalCount >= FuncCount);
     TotalCount -= FuncCount;
-    NumOfPGOICallPromotion++;
     NumPromoted++;
 
     // Update the count and this entry will be erased later.
@@ -739,7 +706,6 @@ bool IndirectCallPromoter::tryToPromoteWithVTableCmp(
     // counts, see
     // https://github.com/llvm/llvm-project/blob/abedb3b8356d5d56f1c575c4f7682fba2cb19787/llvm/lib/ProfileData/InstrProf.cpp#L1281-L1288
     TotalFuncCount -= std::min(TotalFuncCount, Candidate.Count);
-    NumOfPGOICallPromotion++;
   }
 
   if (PromotedFuncCount.empty())
@@ -776,8 +742,6 @@ bool IndirectCallPromoter::processFunction(ProfileSummaryInfo *PSI) {
     if (PSI && PSI->hasProfileSummary()) {
       // Don't promote cold candidates.
       if (PSI->isColdCount(TotalCount)) {
-        LLVM_DEBUG(dbgs() << "Don't promote the cold candidate: TotalCount="
-                          << TotalCount << "\n");
         continue;
       }
       // Only promote hot if -icp-allow-hot-only is true. ICP has its own cutoff
@@ -788,8 +752,6 @@ bool IndirectCallPromoter::processFunction(ProfileSummaryInfo *PSI) {
                                             ? ProfileSummaryCutoffHot
                                             : Opts.hot_func_cutoff_for_icp,
                                         TotalCount)) {
-        LLVM_DEBUG(dbgs() << "Don't promote the non-hot candidate: TotalCount="
-                          << TotalCount << "\n");
         continue;
       }
     }
@@ -819,21 +781,10 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
     const CallBase &CB, ArrayRef<PromotionCandidate> Candidates) {
   if (!EnableVTableProfileUse || Candidates.empty())
     return false;
-  LLVM_DEBUG(dbgs() << "\nEvaluating vtable profitability for callsite #"
-                    << NumOfPGOICallsites << CB << "\n");
   const size_t CandidateSize = Candidates.size();
   for (size_t I = 0; I < CandidateSize; I++) {
     auto &Candidate = Candidates[I];
     auto &VTableGUIDAndCounts = Candidate.VTableGUIDAndCounts;
-
-    LLVM_DEBUG({
-      dbgs() << "  Candidate " << I << " FunctionCount: " << Candidate.Count
-             << ", VTableCounts:";
-      for (const auto &[GUID, Count] : VTableGUIDAndCounts)
-        dbgs() << " {" << Symtab->getGlobalVariable(GUID)->getName() << ", "
-               << Count << "}";
-      dbgs() << "\n";
-    });
 
     uint64_t CandidateVTableCount = 0;
 
@@ -846,10 +797,6 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
 
     if (CandidateVTableCount <
         Candidate.Count * Opts.icp_vtable_percentage_threshold) {
-      LLVM_DEBUG(
-          dbgs() << "    function count " << Candidate.Count
-                 << " and its vtable sum count " << CandidateVTableCount
-                 << " have discrepancies. Bail out vtable comparison.\n");
       return false;
     }
 
@@ -864,9 +811,6 @@ bool IndirectCallPromoter::isProfitableToCompareVTables(
       MaxNumVTable = Opts.icp_max_num_vtable_last_candidate;
 
     if ((int)Candidate.AddressPoints.size() > MaxNumVTable) {
-      LLVM_DEBUG(dbgs() << "    allow at most " << MaxNumVTable << " and got "
-                        << Candidate.AddressPoints.size()
-                        << " vtables. Bail out for vtable comparison.\n");
       return false;
     }
   }
@@ -888,8 +832,6 @@ bool IndirectCallPromoter::shouldSkipVTable(uint64_t VTableGUID) {
   for (auto *Type : Types)
     if (auto *TypeId = dyn_cast<MDString>(Type->getOperand(1).get()))
       if (IgnoredBaseTypes.contains(TypeId->getString())) {
-        LLVM_DEBUG(dbgs() << "    vtable profiles should be ignored. Bail "
-                             "out of vtable comparison.");
         return true;
       }
   return false;
@@ -998,15 +940,7 @@ static bool promoteIndirectCalls(const InstrumentationOptions &Opts, Module &M,
         Opts, F, M, &Symtab, SamplePGO, VirtualCSInfo,
         VTableAddressPointOffsetVal, IgnoredBaseTypes, ORE);
     bool FuncChanged = CallPromoter.processFunction(PSI);
-    if (Opts.icp_dumpafter && FuncChanged) {
-      LLVM_DEBUG(dbgs() << "\n== IR Dump After =="; F.print(dbgs()));
-      LLVM_DEBUG(dbgs() << "\n");
-    }
     Changed |= FuncChanged;
-    if (Opts.icp_cutoff != 0 && NumOfPGOICallPromotion >= Opts.icp_cutoff) {
-      LLVM_DEBUG(dbgs() << " Stop: Cutoff reached.\n");
-      break;
-    }
   }
   return Changed;
 }

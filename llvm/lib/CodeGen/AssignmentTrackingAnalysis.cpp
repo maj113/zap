@@ -27,7 +27,6 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -2911,7 +2910,7 @@ bool AssignmentTrackingAnalysis::runOnFunction(Function &F) {
   // Save these results.
   Results->init(Builder);
 
-  if (PrintResults && isFunctionInPrintList(F.getName()))
+  if (PrintResults)
     Results->print(errs(), F);
 
   // Return false because this pass does not modify the function.

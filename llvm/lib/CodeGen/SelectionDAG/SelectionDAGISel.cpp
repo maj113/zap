@@ -81,7 +81,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/PrintPasses.h"
 #include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
@@ -438,14 +437,12 @@ SelectionDAGISelPass::run(MachineFunction &MF,
   // we change the optimisation level.
   MF.setUseDebugInstrRef(MF.shouldUseDebugInstrRef());
 
-  // Reset OptLevel to None for optnone functions or when opt-bisect skips.
+  // Reset OptLevel to None for optnone functions.
   // TODO: Add a function analysis to handle this.
   Selector->MF = &MF;
-  CodeGenOptLevel NewOptLevel =
-      (MF.getFunction().hasOptNone() ||
-       shouldSkipOptimizationForOptBisect(MF.getFunction()))
-          ? CodeGenOptLevel::None
-          : Selector->OptLevel;
+  CodeGenOptLevel NewOptLevel = MF.getFunction().hasOptNone()
+                                    ? CodeGenOptLevel::None
+                                    : Selector->OptLevel;
 
   OptLevelChanger OLC(*Selector, NewOptLevel);
   Selector->initializeAnalysisResults(MFAM);
@@ -462,7 +459,7 @@ void SelectionDAGISel::initializeAnalysisResults(
   Function &Fn = MF->getFunction();
 #ifndef NDEBUG
   FuncName = Fn.getName();
-  MatchFilterFuncName = isFunctionInPrintList(FuncName);
+  MatchFilterFuncName = true;
 #else
   (void)MatchFilterFuncName;
 #endif
@@ -524,7 +521,7 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   Function &Fn = MF->getFunction();
 #ifndef NDEBUG
   FuncName = Fn.getName();
-  MatchFilterFuncName = isFunctionInPrintList(FuncName);
+  MatchFilterFuncName = true;
 #else
   (void)MatchFilterFuncName;
 #endif

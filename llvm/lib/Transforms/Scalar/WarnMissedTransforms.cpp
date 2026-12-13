@@ -24,8 +24,6 @@ using namespace llvm;
 static void warnAboutLeftoverTransformations(Loop *L,
                                              OptimizationRemarkEmitter *ORE) {
   if (hasUnrollTransformation(L) == TM_ForcedByUser) {
-    LLVM_DEBUG(dbgs() << "Leftover unroll transformation\n");
-
     // Determine whether this loop originated from the vectorizer so we can
     // produce more informative remarks.
     StringRef LoopKind = getLoopVectorizeKindPrefix(L);
@@ -42,7 +40,6 @@ static void warnAboutLeftoverTransformations(Loop *L,
   }
 
   if (hasUnrollAndJamTransformation(L) == TM_ForcedByUser) {
-    LLVM_DEBUG(dbgs() << "Leftover unroll-and-jam transformation\n");
     ORE->emit(
         DiagnosticInfoOptimizationFailure(DEBUG_TYPE,
                                           "FailedRequestedUnrollAndJamming",
@@ -53,7 +50,6 @@ static void warnAboutLeftoverTransformations(Loop *L,
   }
 
   if (hasVectorizeTransformation(L) == TM_ForcedByUser) {
-    LLVM_DEBUG(dbgs() << "Leftover vectorization transformation\n");
     std::optional<ElementCount> VectorizeWidth =
         getOptionalElementCountLoopAttribute(L);
     std::optional<int> InterleaveCount =
@@ -78,7 +74,6 @@ static void warnAboutLeftoverTransformations(Loop *L,
   }
 
   if (hasDistributeTransformation(L) == TM_ForcedByUser) {
-    LLVM_DEBUG(dbgs() << "Leftover distribute transformation\n");
     ORE->emit(
         DiagnosticInfoOptimizationFailure(DEBUG_TYPE,
                                           "FailedRequestedDistribution",

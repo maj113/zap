@@ -21,14 +21,11 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ValueHandle.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/KnownBits.h"
 
 using namespace llvm;
 using namespace llvm::PatternMatch;
 using namespace llvm::SCEVPatternMatch;
-
-#define DEBUG_TYPE "iv-descriptors"
 
 bool RecurrenceDescriptor::areAllUsesIn(Instruction *I,
                                         SmallPtrSetImpl<Instruction *> &Set) {
@@ -211,9 +208,6 @@ static bool checkOrderedReduction(RecurKind Kind, Instruction *ExactFPMathInst,
     return false;
   if (Kind == RecurKind::FMulAdd && Exit->getOperand(2) != Phi)
     return false;
-
-  LLVM_DEBUG(dbgs() << "LV: Found an ordered reduction: Phi: " << *Phi
-                    << ", ExitInst: " << *Exit << "\n");
 
   return true;
 }
@@ -570,8 +564,6 @@ bool RecurrenceDescriptor::AddReductionVar(
     // value to the same loop invariant memory location.
     if (auto *SI = dyn_cast<StoreInst>(Cur)) {
       if (!SE) {
-        LLVM_DEBUG(dbgs() << "Store instructions are not processed without "
-                          << "Scalar Evolution Analysis\n");
         return false;
       }
 
@@ -582,19 +574,12 @@ bool RecurrenceDescriptor::AddReductionVar(
             SE->getSCEV(IntermediateStore->getPointerOperand());
 
         if (OtherScev != PtrScev) {
-          LLVM_DEBUG(dbgs() << "Storing reduction value to different addresses "
-                            << "inside the loop: " << *SI->getPointerOperand()
-                            << " and "
-                            << *IntermediateStore->getPointerOperand() << '\n');
           return false;
         }
       }
 
       // Check the pointer is loop invariant
       if (!SE->isLoopInvariant(PtrScev, TheLoop)) {
-        LLVM_DEBUG(dbgs() << "Storing reduction value to non-uniform address "
-                          << "inside the loop: " << *SI->getPointerOperand()
-                          << '\n');
         return false;
       }
 
@@ -762,8 +747,6 @@ bool RecurrenceDescriptor::AddReductionVar(
     // that the value stored in IntermediateStore is indeed the final reduction
     // value.
     if (!is_contained(Phi->operands(), IntermediateStore->getValueOperand())) {
-      LLVM_DEBUG(dbgs() << "Not a final reduction value stored: "
-                        << *IntermediateStore << '\n');
       return false;
     }
 
@@ -771,9 +754,6 @@ bool RecurrenceDescriptor::AddReductionVar(
     // IntermediateStore
     if (ExitInstruction &&
         IntermediateStore->getValueOperand() != ExitInstruction) {
-      LLVM_DEBUG(dbgs() << "Last store Instruction of reduction value does not "
-                           "store last calculated value of the reduction: "
-                        << *IntermediateStore << '\n');
       return false;
     }
 
@@ -1075,33 +1055,25 @@ bool RecurrenceDescriptor::isReductionPHI(PHINode *Phi, Loop *TheLoop,
                                           DominatorTree *DT,
                                           ScalarEvolution *SE) {
   if (AddReductionVar(Phi, RecurKind::Add, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an ADD reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::Sub, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a SUB reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::AddChainWithSubs, TheLoop, RedDes, DB, AC,
                       DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a chained ADD-SUB reduction PHI." << *Phi
-                      << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::Mul, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a MUL reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::Or, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an OR reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::And, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an AND reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::Xor, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a XOR reduction PHI." << *Phi << "\n");
     return true;
   }
   auto RD = getMinMaxRecurrence(Phi, TheLoop, SE);
@@ -1109,41 +1081,31 @@ bool RecurrenceDescriptor::isReductionPHI(PHINode *Phi, Loop *TheLoop,
     assert(
         RecurrenceDescriptor::isMinMaxRecurrenceKind(RD.getRecurrenceKind()) &&
         "Expected a min/max recurrence kind");
-    LLVM_DEBUG(dbgs() << "Found a min/max reduction PHI." << *Phi << "\n");
     RedDes = std::move(RD);
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::AnyOf, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a conditional select reduction PHI." << *Phi
-                      << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FindLast, TheLoop, RedDes, DB, AC, DT,
                       SE)) {
-    LLVM_DEBUG(dbgs() << "Found a Find reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FMul, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an FMult reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FSub, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an FSub reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FAdd, TheLoop, RedDes, DB, AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found an FAdd reduction PHI." << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FAddChainWithSubs, TheLoop, RedDes, DB,
                       AC, DT, SE)) {
-    LLVM_DEBUG(dbgs() << "Found a chained FADD-FSUB chained reduction PHI."
-                      << *Phi << "\n");
     return true;
   }
   if (AddReductionVar(Phi, RecurKind::FMulAdd, TheLoop, RedDes, DB, AC, DT,
                       SE)) {
-    LLVM_DEBUG(dbgs() << "Found an FMulAdd reduction PHI." << *Phi << "\n");
     return true;
   }
 
@@ -1643,7 +1605,6 @@ bool InductionDescriptor::isInductionPHI(PHINode *Phi, const Loop *TheLoop,
     AR = PSE.getAsAddRec(Phi, &Preds);
 
   if (!AR) {
-    LLVM_DEBUG(dbgs() << "LV: PHI is not a poly recurrence.\n");
     return false;
   }
 
@@ -1681,8 +1642,6 @@ bool InductionDescriptor::isInductionPHI(
   // know how to handled uniform PHIs.
   if (!match(PhiScev, m_scev_AffineAddRec(m_SCEV(), m_SCEV(Step),
                                           m_SpecificLoop(TheLoop)))) {
-    LLVM_DEBUG(
-        dbgs() << "LV: PHI is not a poly recurrence for requested loop.\n");
     return false;
   }
 
@@ -1797,9 +1756,6 @@ bool ConditionalInductionDescriptor::isConditionalInductionPHI(
     if (OBO->hasNoSignedWrap())
       NoWrapFlags = ScalarEvolution::setFlags(NoWrapFlags, SCEV::FlagNSW);
   }
-
-  LLVM_DEBUG(dbgs() << "LV: Found a conditional induction phi: HeaderPHI: "
-                    << *PN << ", StepInst: " << *StepInst << "\n");
 
   Desc = ConditionalInductionDescriptor(PN, BackedgePHI, StepInst, StartSCEV,
                                         StepSCEV, NoWrapFlags);

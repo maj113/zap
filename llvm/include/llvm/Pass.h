@@ -139,11 +139,6 @@ public:
 
   void dump() const; // dump - Print to stderr.
 
-  /// createPrinterPass - Get a Pass appropriate to print the IR this
-  /// pass operates on (Module, Function or MachineFunction).
-  virtual Pass *createPrinterPass(raw_ostream &OS,
-                                  const std::string &Banner) const = 0;
-
   /// Each pass is responsible for assigning a pass manager to itself.
   /// PMS is the stack of available pass manager.
   virtual void assignPassManager(PMStack &,
@@ -184,8 +179,6 @@ public:
   /// check state of analysis information.
   virtual void verifyAnalysis() const;
 
-  // dumpPassStructure - Implement the -debug-passes=PassStructure option
-  virtual void dumpPassStructure(unsigned Offset = 0);
 
   // lookupPassInfo - Return the pass info object for the specified pass class,
   // or null if it is not known.
@@ -257,10 +250,6 @@ public:
   // Force out-of-line virtual method.
   ~ModulePass() override;
 
-  /// createPrinterPass - Get a module printer pass.
-  Pass *createPrinterPass(raw_ostream &OS,
-                          const std::string &Banner) const override;
-
   /// runOnModule - Virtual method overriden by subclasses to process the module
   /// being operated on.
   virtual bool runOnModule(Module &M) = 0;
@@ -272,8 +261,8 @@ public:
 
 protected:
   /// Optional passes call this function to check whether the pass should be
-  /// skipped. This is the case when optimization bisect is over the limit.
-  bool skipModule(const Module &M) const;
+  /// skipped. Module passes are never skipped.
+  bool skipModule(const Module &) const { return false; }
 };
 
 //===----------------------------------------------------------------------===//
@@ -313,18 +302,9 @@ class LLVM_ABI FunctionPass : public Pass {
 public:
   explicit FunctionPass(char &pid) : Pass(PT_Function, pid) {}
 
-  /// createPrinterPass - Get a function printer pass.
-  Pass *createPrinterPass(raw_ostream &OS,
-                          const std::string &Banner) const override;
-
   /// runOnFunction - Virtual method overriden by subclasses to do the
   /// per-function processing of the pass.
   virtual bool runOnFunction(Function &F) = 0;
-
-  /// For --print-changed, serialize the IR unit this pass operates on. The
-  /// default prints \p F; MachineFunctionPass prints its MachineFunction.
-  /// Returns false if there is nothing to report.
-  virtual bool printIRUnit(raw_ostream &OS, Function &F);
 
   void assignPassManager(PMStack &PMS, PassManagerType T) override;
 
@@ -333,8 +313,7 @@ public:
 
 protected:
   /// Optional passes call this function to check whether the pass should be
-  /// skipped. This is the case when Attribute::OptimizeNone is set or when
-  /// optimization bisect is over the limit.
+  /// skipped. This is the case when Attribute::OptimizeNone is set.
   bool skipFunction(const Function &F) const;
 };
 

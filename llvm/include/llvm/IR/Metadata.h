@@ -103,17 +103,6 @@ protected:
 public:
   unsigned getMetadataID() const { return SubclassID; }
 
-  /// User-friendly dump.
-  ///
-  /// If \c M is provided, metadata nodes will be numbered canonically;
-  /// otherwise, pointer addresses are substituted.
-  ///
-  /// Note: this uses an explicit overload instead of default arguments so that
-  /// the nullptr version is easy to call from a debugger.
-  ///
-  /// @{
-  LLVM_ABI void dump() const;
-  LLVM_ABI void dump(const Module *M) const;
   /// @}
 
   /// Print.
@@ -1873,7 +1862,6 @@ public:
   LLVM_ABI void print(raw_ostream &ROS, bool IsForDebug = false) const;
   LLVM_ABI void print(raw_ostream &ROS, ModuleSlotTracker &MST,
                       bool IsForDebug = false) const;
-  LLVM_ABI void dump() const;
 
   // ---------------------------------------------------------------------------
   // Operand Iterator interface...

@@ -35,8 +35,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "lcg"
-
 void LazyCallGraph::EdgeSequence::insertEdgeInternal(Node &TargetN,
                                                      Edge::Kind EK) {
   EdgeIndexMap.try_emplace(&TargetN, Edges.size());
@@ -63,15 +61,11 @@ static void addEdge(SmallVectorImpl<LazyCallGraph::Edge> &Edges,
   if (!EdgeIndexMap.try_emplace(&N, Edges.size()).second)
     return;
 
-  LLVM_DEBUG(dbgs() << "    Added callable function: " << N.getName() << "\n");
   Edges.emplace_back(LazyCallGraph::Edge(N, EK));
 }
 
 LazyCallGraph::EdgeSequence &LazyCallGraph::Node::populateSlow() {
   assert(!Edges && "Must not have already populated the edges for this node!");
-
-  LLVM_DEBUG(dbgs() << "  Adding functions called by '" << getName()
-                    << "' to the graph.\n");
 
   Edges = EdgeSequence();
 
@@ -135,12 +129,6 @@ void LazyCallGraph::Node::replaceFunction(Function &NewF) {
   F = &NewF;
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::Node::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
-
 static bool isKnownLibFunction(Function &F, TargetLibraryInfo &TLI) {
   // Either this is a normal library function or a "vectorizable"
   // function.  Not using the VFDatabase here because this query
@@ -151,8 +139,6 @@ static bool isKnownLibFunction(Function &F, TargetLibraryInfo &TLI) {
 
 LazyCallGraph::LazyCallGraph(
     Module &M, function_ref<TargetLibraryInfo &(Function &)> GetTLI) {
-  LLVM_DEBUG(dbgs() << "Building CG for module: " << M.getModuleIdentifier()
-                    << "\n");
   for (Function &F : M) {
     if (F.isDeclaration())
       continue;
@@ -167,8 +153,6 @@ LazyCallGraph::LazyCallGraph(
 
     // External linkage defined functions have edges to them from other
     // modules.
-    LLVM_DEBUG(dbgs() << "  Adding '" << F.getName()
-                      << "' to entry set of the graph.\n");
     addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(F), Edge::Ref);
   }
 
@@ -178,9 +162,6 @@ LazyCallGraph::LazyCallGraph(
     if (A.hasLocalLinkage())
       continue;
     if (Function* F = dyn_cast<Function>(A.getAliasee())) {
-      LLVM_DEBUG(dbgs() << "  Adding '" << F->getName()
-                        << "' with alias '" << A.getName()
-                        << "' to entry set of the graph.\n");
       addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(*F), Edge::Ref);
     }
   }
@@ -193,9 +174,6 @@ LazyCallGraph::LazyCallGraph(
       if (Visited.insert(GV.getInitializer()).second)
         Worklist.push_back(GV.getInitializer());
 
-  LLVM_DEBUG(
-      dbgs() << "  Adding functions referenced by global initializers to the "
-                "entry set.\n");
   visitReferences(Worklist, Visited, [&](Function &F) {
     addEdge(EntryEdges.Edges, EntryEdges.EdgeIndexMap, get(F),
             LazyCallGraph::Edge::Ref);
@@ -235,12 +213,6 @@ LazyCallGraph &LazyCallGraph::operator=(LazyCallGraph &&G) {
   updateGraphPtrs();
   return *this;
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::SCC::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
 void LazyCallGraph::SCC::verify() {
@@ -327,12 +299,6 @@ bool LazyCallGraph::SCC::isAncestorOf(const SCC &TargetC) const {
 }
 
 LazyCallGraph::RefSCC::RefSCC(LazyCallGraph &G) : G(&G) {}
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void LazyCallGraph::RefSCC::dump() const {
-  dbgs() << *this << '\n';
-}
-#endif
 
 #if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
 void LazyCallGraph::RefSCC::verify() {
@@ -1991,78 +1957,3 @@ void LazyCallGraph::visitReferences(SmallVectorImpl<Constant *> &Worklist,
 
 AnalysisKey LazyCallGraphAnalysis::Key;
 
-LazyCallGraphPrinterPass::LazyCallGraphPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-static void printNode(raw_ostream &OS, LazyCallGraph::Node &N) {
-  OS << "  Edges in function: " << N.getFunction().getName() << "\n";
-  for (LazyCallGraph::Edge &E : N.populate())
-    OS << "    " << (E.isCall() ? "call" : "ref ") << " -> "
-       << E.getFunction().getName() << "\n";
-
-  OS << "\n";
-}
-
-static void printSCC(raw_ostream &OS, LazyCallGraph::SCC &C) {
-  OS << "    SCC with " << C.size() << " functions:\n";
-
-  for (LazyCallGraph::Node &N : C)
-    OS << "      " << N.getFunction().getName() << "\n";
-}
-
-static void printRefSCC(raw_ostream &OS, LazyCallGraph::RefSCC &C) {
-  OS << "  RefSCC with " << C.size() << " call SCCs:\n";
-
-  for (LazyCallGraph::SCC &InnerC : C)
-    printSCC(OS, InnerC);
-
-  OS << "\n";
-}
-
-PreservedAnalyses LazyCallGraphPrinterPass::run(Module &M,
-                                                ModuleAnalysisManager &AM) {
-  LazyCallGraph &G = AM.getResult<LazyCallGraphAnalysis>(M);
-
-  OS << "Printing the call graph for module: " << M.getModuleIdentifier()
-     << "\n\n";
-
-  for (Function &F : M)
-    printNode(OS, G.get(F));
-
-  G.buildRefSCCs();
-  for (LazyCallGraph::RefSCC &C : G.postorder_ref_sccs())
-    printRefSCC(OS, C);
-
-  return PreservedAnalyses::all();
-}
-
-LazyCallGraphDOTPrinterPass::LazyCallGraphDOTPrinterPass(raw_ostream &OS)
-    : OS(OS) {}
-
-static void printNodeDOT(raw_ostream &OS, LazyCallGraph::Node &N) {
-  std::string Name =
-      "\"" + DOT::EscapeString(std::string(N.getFunction().getName())) + "\"";
-
-  for (LazyCallGraph::Edge &E : N.populate()) {
-    OS << "  " << Name << " -> \""
-       << DOT::EscapeString(std::string(E.getFunction().getName())) << "\"";
-    if (!E.isCall()) // It is a ref edge.
-      OS << " [style=dashed,label=\"ref\"]";
-    OS << ";\n";
-  }
-
-  OS << "\n";
-}
-
-PreservedAnalyses LazyCallGraphDOTPrinterPass::run(Module &M,
-                                                   ModuleAnalysisManager &AM) {
-  LazyCallGraph &G = AM.getResult<LazyCallGraphAnalysis>(M);
-
-  OS << "digraph \"" << DOT::EscapeString(M.getModuleIdentifier()) << "\" {\n";
-
-  for (Function &F : M)
-    printNodeDOT(OS, G.get(F));
-
-  OS << "}\n";
-
-  return PreservedAnalyses::all();
-}

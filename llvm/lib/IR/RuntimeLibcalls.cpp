@@ -13,8 +13,6 @@
 #include "llvm/IR/SystemLibraries.h"
 #include "llvm/IR/Type.h"
 
-#define DEBUG_TYPE "runtime-libcalls-info"
-
 using namespace llvm;
 using namespace RTLIB;
 
@@ -91,8 +89,7 @@ RTLIB::Libcall RuntimeLibcallsInfo::selectLongDoubleLibcall(
   case LongDoubleFormat::IEEEsingle:
   case LongDoubleFormat::IEEEdouble:
     // These long double formats aren't properly handled, but we also don't emit
-    // calls for them. TODO: We could fix the avr_sin/avr_cos hack if we handled
-    // the float case.
+    // calls for them.
     return RTLIB::UNKNOWN_LIBCALL;
   }
 
@@ -151,33 +148,14 @@ RuntimeLibcallsInfo::libcallImplNameHit(uint16_t NameOffsetEntry,
                   static_cast<RTLIB::LibcallImpl>(ImplStart + NumAliases));
 }
 
-// PowerPC64, Sparc64, SystemZ need signext/zeroext on i32 parameters and
-// returns corresponding to C-level ints and unsigned ints.
-static bool shouldExtI32(const Triple &T) {
-  return T.isPPC64() || T.getArch() == Triple::sparcv9 ||
-         T.getArch() == Triple::systemz;
-}
-
-// LoongArch, Mips, and riscv64, on the other hand, need signext on i32
-// parameters corresponding to both signed and unsigned ints.
-static bool shouldSignExtI32Param(const Triple &T) {
-  return T.isLoongArch() || T.isMIPS() || T.isRISCV64();
-}
-
-// LoongArch and riscv64 need signext on i32 returns corresponding to both
-// signed and unsigned ints.
-static bool shouldSignExtI32Return(const Triple &T) {
-  return T.isLoongArch() || T.isRISCV64();
-}
-
+// X86 and AArch64 need no signext/zeroext on i32 parameters and returns.
 void RuntimeLibcallsInfo::initExtensionsForTriple(bool &ShouldExtI32Param,
                                                   bool &ShouldExtI32Return,
                                                   bool &ShouldSignExtI32Param,
                                                   bool &ShouldSignExtI32Return,
-                                                  const Triple &T) {
-  ShouldExtI32Param = ShouldExtI32Return = shouldExtI32(T);
-  ShouldSignExtI32Param = shouldSignExtI32Param(T);
-  ShouldSignExtI32Return = shouldSignExtI32Return(T);
+                                                  const Triple &) {
+  ShouldExtI32Param = ShouldExtI32Return = false;
+  ShouldSignExtI32Param = ShouldSignExtI32Return = false;
 }
 
 static bool shouldZExtBool(const Triple &T) {
@@ -274,10 +252,8 @@ static Type *convertToIRType(FuncArgTypeID ID, LLVMContext &Ctx,
   case SSizeT:
     return getSizeTType(Ctx, DL);
   case CmpResult:
-    if (TT.isAArch64() || TT.isAMDGPU() || TT.isWasm())
+    if (TT.isAArch64())
       return Type::getInt32Ty(Ctx);
-    if (TT.isAVR())
-      return Type::getInt8Ty(Ctx);
     return IntegerType::get(Ctx, TT.getArchPointerBitWidth());
   case Half:
     return Type::getHalfTy(Ctx);
@@ -379,7 +355,7 @@ static std::optional<bool> isSignedIntArgType(FuncArgTypeID ID) {
 }
 
 static Attribute::AttrKind getIntExtAttr(FuncArgTypeID ID, Type *Ty,
-                                         const Triple &TT, bool IsReturn) {
+                                         const Triple &TT) {
   if (ID == Bool)
     return shouldZExtBool(TT) ? Attribute::ZExt : Attribute::None;
 
@@ -394,12 +370,6 @@ static Attribute::AttrKind getIntExtAttr(FuncArgTypeID ID, Type *Ty,
 
   if (Bits < IntBits)
     return *Signed ? Attribute::SExt : Attribute::ZExt;
-  if (Bits != 32 || IntBits != 32)
-    return Attribute::None;
-  if (shouldExtI32(TT))
-    return *Signed ? Attribute::SExt : Attribute::ZExt;
-  if (IsReturn ? shouldSignExtI32Return(TT) : shouldSignExtI32Param(TT))
-    return Attribute::SExt;
   return Attribute::None;
 }
 
@@ -417,8 +387,7 @@ RuntimeLibcallsInfo::getDefaultFunctionTy(
   FuncArgTypeID LastID = ProtoTypes[0];
   Type *RetTy = convertToIRType(LastID, Ctx, TT, DL, LongDoubleFmt);
   AttributeSet RetAttrs;
-  if (Attribute::AttrKind AK =
-          getIntExtAttr(LastID, RetTy, TT, /*IsReturn=*/true))
+  if (Attribute::AttrKind AK = getIntExtAttr(LastID, RetTy, TT))
     RetAttrs = AttributeSet::get(Ctx, Attribute::get(Ctx, AK));
   if (isInRegStruct(LastID))
     RetAttrs = RetAttrs.addAttribute(Ctx, Attribute::InReg);
@@ -446,8 +415,7 @@ RuntimeLibcallsInfo::getDefaultFunctionTy(
     ArgTys.push_back(ArgTy);
 
     AttributeSet ArgAttrSet;
-    if (Attribute::AttrKind AK =
-            getIntExtAttr(TyID, ArgTy, TT, /*IsReturn=*/false))
+    if (Attribute::AttrKind AK = getIntExtAttr(TyID, ArgTy, TT))
       ArgAttrSet = AttributeSet::get(Ctx, Attribute::get(Ctx, AK));
     ArgAttrs.push_back(ArgAttrSet);
   }
@@ -607,19 +575,6 @@ RuntimeLibcallsInfo::getFunctionTy(LLVMContext &Ctx, const Triple &TT,
     return {FunctionType::get(Type::getVoidTy(Ctx), {PointerType::get(Ctx, 0)},
                               false),
             Attrs};
-  }
-  case RTLIB::impl___divmodqi4:
-  case RTLIB::impl___udivmodqi4:
-  case RTLIB::impl___divmodhi4:
-  case RTLIB::impl___udivmodhi4:
-  case RTLIB::impl_avr___divmodsi4:
-  case RTLIB::impl_avr___udivmodsi4: {
-    auto [FuncTy, Attrs] = getDefaultFunctionTy(Ctx, TT, DL, LibcallImpl);
-    AttrBuilder FuncAttrBuilder(Ctx);
-    for (Attribute::AttrKind Attr : CommonFnAttrs)
-      FuncAttrBuilder.addAttribute(Attr);
-    FuncAttrBuilder.addMemoryAttr(MemoryEffects::none());
-    return {FuncTy, Attrs.addFnAttributes(Ctx, FuncAttrBuilder)};
   }
   case RTLIB::impl_sqrtf:
   case RTLIB::impl_sqrt: {

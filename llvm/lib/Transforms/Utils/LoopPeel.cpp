@@ -13,7 +13,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/Loads.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopIterator.h"
@@ -33,8 +32,6 @@
 #include "llvm/IR/ProfDataUtils.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CheckedArithmetic.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -51,42 +48,12 @@ using namespace llvm;
 using namespace llvm::PatternMatch;
 using namespace llvm::SCEVPatternMatch;
 
-#define DEBUG_TYPE "loop-peel"
-
-STATISTIC(NumPeeled, "Number of loops peeled");
-STATISTIC(NumPeeledEnd, "Number of loops peeled from end");
-
 namespace llvm {
-static cl::opt<unsigned> UnrollPeelCount(
-    "unroll-peel-count", cl::Hidden,
-    cl::desc("Set the unroll peeling count, for testing purposes"));
+static constexpr unsigned UnrollPeelMaxCount = 7;
 
-static cl::opt<bool>
-    UnrollAllowPeeling("unroll-allow-peeling", cl::init(true), cl::Hidden,
-                       cl::desc("Allows loops to be peeled when the dynamic "
-                                "trip count is known to be low."));
+static constexpr bool DisableAdvancedPeeling = false;
 
-static cl::opt<bool>
-    UnrollAllowLoopNestsPeeling("unroll-allow-loop-nests-peeling",
-                                cl::init(false), cl::Hidden,
-                                cl::desc("Allows loop nests to be peeled."));
-
-static cl::opt<unsigned> UnrollPeelMaxCount(
-    "unroll-peel-max-count", cl::init(7), cl::Hidden,
-    cl::desc("Max average trip count which will cause loop peeling."));
-
-static cl::opt<unsigned> UnrollForcePeelCount(
-    "unroll-force-peel-count", cl::init(0), cl::Hidden,
-    cl::desc("Force a peel count regardless of profiling information."));
-
-static cl::opt<bool> DisableAdvancedPeeling(
-    "disable-advanced-peeling", cl::init(false), cl::Hidden,
-    cl::desc(
-        "Disable advance peeling. Issues for convergent targets (D134803)."));
-
-static cl::opt<bool> EnablePeelingForIV(
-    "enable-peeling-for-iv", cl::init(false), cl::Hidden,
-    cl::desc("Enable peeling to convert Phi nodes into IVs"));
+static constexpr bool EnablePeelingForIV = false;
 
 static const char *PeeledCountMetaData = "llvm.loop.peeled.count";
 
@@ -766,16 +733,6 @@ void llvm::computePeelCount(Loop *L, unsigned LoopSize,
   if (!PP.AllowLoopNestsPeeling && !L->isInnermost())
     return;
 
-  // If the user provided a peel count, use that.
-  bool UserPeelCount = UnrollForcePeelCount.getNumOccurrences() > 0;
-  if (UserPeelCount) {
-    LLVM_DEBUG(dbgs() << "Force-peeling first " << UnrollForcePeelCount
-                      << " iterations.\n");
-    PP.PeelCount = UnrollForcePeelCount;
-    PP.PeelProfiledIterations = true;
-    return;
-  }
-
   // Skip peeling if it's disabled.
   if (!PP.AllowPeeling)
     return;
@@ -824,9 +781,6 @@ void llvm::computePeelCount(Loop *L, unsigned LoopSize,
     // Consider max peel count limitation.
     assert(DesiredPeelCount > 0 && "Wrong loop size estimation?");
     if (DesiredPeelCount + AlreadyPeeled <= UnrollPeelMaxCount) {
-      LLVM_DEBUG(dbgs() << "Peel " << DesiredPeelCount
-                        << " iteration(s) to turn"
-                        << " some Phis into invariants or inductions.\n");
       PP.PeelCount = DesiredPeelCount;
       PP.PeelProfiledIterations = false;
       PP.PeelLast = false;
@@ -840,9 +794,6 @@ void llvm::computePeelCount(Loop *L, unsigned LoopSize,
     // Consider max peel count limitation.
     assert(DesiredPeelCountLast > 0 && "Wrong loop size estimation?");
     if (DesiredPeelCountLast + AlreadyPeeled <= UnrollPeelMaxCount) {
-      LLVM_DEBUG(dbgs() << "Peel " << DesiredPeelCount
-                        << " iteration(s) to turn"
-                        << " some Phis into invariants.\n");
       PP.PeelCount = DesiredPeelCountLast;
       PP.PeelProfiledIterations = false;
       PP.PeelLast = true;
@@ -870,23 +821,13 @@ void llvm::computePeelCount(Loop *L, unsigned LoopSize,
     if (!EstimatedTripCount)
       return;
 
-    LLVM_DEBUG(dbgs() << "Profile-based estimated trip count is "
-                      << *EstimatedTripCount << "\n");
-
     std::optional<unsigned> TotalPeeled =
         llvm::checkedAddUnsigned(*EstimatedTripCount, AlreadyPeeled);
     if (TotalPeeled && *TotalPeeled <= MaxPeelCount) {
       unsigned PeelCount = *EstimatedTripCount;
-      LLVM_DEBUG(dbgs() << "Peeling first " << PeelCount << " iterations.\n");
       PP.PeelCount = PeelCount;
       return;
     }
-    LLVM_DEBUG(dbgs() << "Already peel count: " << AlreadyPeeled << "\n");
-    LLVM_DEBUG(dbgs() << "Max peel count: " << UnrollPeelMaxCount << "\n");
-    LLVM_DEBUG(dbgs() << "Loop cost: " << LoopSize << "\n");
-    LLVM_DEBUG(dbgs() << "Max peel cost: " << Threshold << "\n");
-    LLVM_DEBUG(dbgs() << "Max peel count by cost: "
-                      << (Threshold / LoopSize - 1) << "\n");
   }
 }
 
@@ -1070,16 +1011,6 @@ llvm::gatherPeelingPreferences(Loop *L, ScalarEvolution &SE,
 
   // Get the target specifc values.
   TTI.getPeelingPreferences(L, SE, PP);
-
-  // User specified values using cl::opt.
-  if (UnrollingSpecficValues) {
-    if (UnrollPeelCount.getNumOccurrences() > 0)
-      PP.PeelCount = UnrollPeelCount;
-    if (UnrollAllowPeeling.getNumOccurrences() > 0)
-      PP.AllowPeeling = UnrollAllowPeeling;
-    if (UnrollAllowLoopNestsPeeling.getNumOccurrences() > 0)
-      PP.AllowLoopNestsPeeling = UnrollAllowLoopNestsPeeling;
-  }
 
   // User specifed values provided by argument.
   if (UserAllowPeeling)
@@ -1434,7 +1365,4 @@ void llvm::peelLoop(Loop *L, unsigned PeelCount, bool PeelLast, LoopInfo *LI,
 
   // FIXME: Incrementally update loop-simplify
   simplifyLoop(L, &DT, LI, SE, AC, nullptr, PreserveLCSSA);
-
-  NumPeeled++;
-  NumPeeledEnd += PeelLast;
 }

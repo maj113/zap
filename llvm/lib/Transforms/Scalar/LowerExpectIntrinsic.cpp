@@ -13,7 +13,6 @@
 #include "llvm/Transforms/Scalar/LowerExpectIntrinsic.h"
 #include "ScalarOptions.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
@@ -27,11 +26,6 @@
 #include <cmath>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "lower-expect-intrinsic"
-
-STATISTIC(ExpectIntrinsicsHandled,
-          "Number of 'expect' intrinsic instructions handled");
 
 // These default values are chosen to represent an extremely skewed outcome for
 // a condition, but they leave some room for interpretation by later passes.
@@ -349,11 +343,9 @@ static bool lowerExpectIntrinsic(Function &F) {
   for (BasicBlock &BB : F) {
     // Create "block_weights" metadata.
     if (CondBrInst *BI = dyn_cast<CondBrInst>(BB.getTerminator())) {
-      if (handleBrSelExpect<CondBrInst>(Opts, *BI))
-        ExpectIntrinsicsHandled++;
+      handleBrSelExpect<CondBrInst>(Opts, *BI);
     } else if (SwitchInst *SI = dyn_cast<SwitchInst>(BB.getTerminator())) {
-      if (handleSwitchExpect(Opts, *SI))
-        ExpectIntrinsicsHandled++;
+      handleSwitchExpect(Opts, *SI);
     }
 
     // Remove llvm.expect intrinsics. Iterate backwards in order
@@ -362,10 +354,8 @@ static bool lowerExpectIntrinsic(Function &F) {
     for (Instruction &Inst : llvm::make_early_inc_range(llvm::reverse(BB))) {
       CallInst *CI = dyn_cast<CallInst>(&Inst);
       if (!CI) {
-        if (SelectInst *SI = dyn_cast<SelectInst>(&Inst)) {
-          if (handleBrSelExpect(Opts, *SI))
-            ExpectIntrinsicsHandled++;
-        }
+        if (SelectInst *SI = dyn_cast<SelectInst>(&Inst))
+          handleBrSelExpect(Opts, *SI);
         continue;
       }
 

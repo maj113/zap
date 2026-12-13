@@ -12,7 +12,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Transforms/Scalar/PartiallyInlineLibCalls.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -21,17 +20,11 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include <optional>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "partially-inline-libcalls"
-
-DEBUG_COUNTER(PILCounter, "partially-inline-libcalls-transform",
-              "Controls transformations in partially-inline-libcalls");
 
 static bool optimizeSQRT(CallInst *Call, Function *CalledFunc,
                          BasicBlock &CurrBB, Function::iterator &BB,
@@ -40,9 +33,6 @@ static bool optimizeSQRT(CallInst *Call, Function *CalledFunc,
   // There is no need to change the IR, since backend will emit sqrt
   // instruction if the call has already been marked read-only.
   if (Call->onlyReadsMemory())
-    return false;
-
-  if (!DebugCounter::shouldExecute(PILCounter))
     return false;
 
   // Do the following transformation:
@@ -165,19 +155,6 @@ static bool runPartiallyInlineLibCalls(Function &F, TargetLibraryInfo *TLI,
   }
 
   return Changed;
-}
-
-PreservedAnalyses
-PartiallyInlineLibCallsPass::run(Function &F, FunctionAnalysisManager &AM) {
-  auto &TLI = AM.getResult<TargetLibraryAnalysis>(F);
-  auto &TTI = AM.getResult<TargetIRAnalysis>(F);
-  auto *DT = AM.getCachedResult<DominatorTreeAnalysis>(F);
-  auto &ORE = AM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-  if (!runPartiallyInlineLibCalls(F, &TLI, &TTI, DT, &ORE))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
 }
 
 namespace {

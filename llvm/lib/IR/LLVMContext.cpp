@@ -332,14 +332,6 @@ void LLVMContext::setDiscardValueNames(bool Discard) {
   pImpl->DiscardValueNames = Discard;
 }
 
-OptPassGate &LLVMContext::getOptPassGate() const {
-  return pImpl->getOptPassGate();
-}
-
-void LLVMContext::setOptPassGate(OptPassGate& OPG) {
-  pImpl->setOptPassGate(OPG);
-}
-
 cl::LibraryOptionsContext &LLVMContext::getLibraryOptions() const {
   return pImpl->LibraryOptions;
 }

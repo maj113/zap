@@ -26,15 +26,12 @@
 #include "llvm/IR/Use.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/SSAUpdaterImpl.h"
 #include <cassert>
 #include <utility>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "ssaupdater"
 
 using AvailableValsTy = DenseMap<BasicBlock *, Value *>;
 
@@ -180,7 +177,6 @@ Value *SSAUpdater::GetValueInMiddleOfBlock(BasicBlock *BB) {
   // If the client wants to know about all new instructions, tell it.
   if (InsertedPHIs) InsertedPHIs->push_back(InsertedPHI);
 
-  LLVM_DEBUG(dbgs() << "  Inserted PHI: " << *InsertedPHI << "\n");
   return InsertedPHI;
 }
 
@@ -236,11 +232,6 @@ void SSAUpdater::RewriteUseAfterInsertions(Use &U) {
 
 namespace llvm {
 
-cl::opt<unsigned> SSAUpdaterPhiSearchLimit(
-    "ssaupdater-phi-search-limit",
-    cl::desc("Limit number of phi-nodes to be searched when "
-             "looking for an existing duplicate."),
-    cl::init(80), cl::Hidden);
 
 template<>
 class SSAUpdaterTraits<SSAUpdater> {

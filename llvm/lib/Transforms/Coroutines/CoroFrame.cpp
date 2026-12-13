@@ -49,8 +49,6 @@ namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 }
 
-#define DEBUG_TYPE "coro-frame"
-
 namespace {
 class FrameTypeBuilder;
 // Mapping from the to-be-spilled value to all the users that need reload.
@@ -136,25 +134,6 @@ private:
   DenseMap<Value *, uint64_t> FieldOffsetMap;
 };
 } // namespace
-
-#ifndef NDEBUG
-static void dumpSpills(StringRef Title, const coro::SpillInfo &Spills) {
-  dbgs() << "------------- " << Title << " --------------\n";
-  for (const auto &E : Spills) {
-    E.first->dump();
-    dbgs() << "   user: ";
-    for (auto *I : E.second)
-      I->dump();
-  }
-}
-
-static void dumpAllocas(const SmallVectorImpl<coro::AllocaInfo> &Allocas) {
-  dbgs() << "------------- Allocas --------------\n";
-  for (const auto &A : Allocas) {
-    A.Alloca->dump();
-  }
-}
-#endif
 
 namespace {
 using FieldIDType = size_t;
@@ -434,17 +413,6 @@ void FrameTypeBuilder::addFieldForAllocas(const Function &F,
     SWI->setDefaultDest(DestBB);
   }
   // This Debug Info could tell us which allocas are merged into one slot.
-  LLVM_DEBUG(for (auto &AllocaSet
-                  : NonOverlapedAllocas) {
-    if (AllocaSet.size() > 1) {
-      dbgs() << "In Function:" << F.getName() << "\n";
-      dbgs() << "Find Union Set "
-             << "\n";
-      dbgs() << "\tAllocas are \n";
-      for (auto Alloca : AllocaSet)
-        dbgs() << "\t\t" << *Alloca << "\n";
-    }
-  });
 }
 
 void FrameTypeBuilder::finish() {
@@ -589,7 +557,6 @@ static DIType *solveDIType(DIBuilder &Builder, Type *Ty,
 
     RetType = DIStruct;
   } else {
-    LLVM_DEBUG(dbgs() << "Unresolved Type: " << *Ty << "\n");
     TypeSize Size = Layout.getTypeSizeInBits(Ty);
     auto *CharSizeType = Builder.createBasicType(
         Name, 8, dwarf::DW_ATE_unsigned_char, llvm::DINode::FlagArtificial);
@@ -1636,7 +1603,7 @@ static Value *emitSetAndGetSwiftErrorValueAround(Instruction *Call,
   } else {
     auto Invoke = cast<InvokeInst>(Call);
     Builder.SetInsertPoint(
-        Invoke->getNormalDest()->getFirstNonPHIOrPseudoProbe());
+        Invoke->getNormalDest()->getFirstNonPHIAfterDbg());
   }
 
   // Get the current swifterror value and store it to the alloca.
@@ -1677,7 +1644,7 @@ static void eliminateSwiftErrorAlloca(Function &F, AllocaInst *Alloca,
 static void eliminateSwiftErrorArgument(Function &F, Argument &Arg,
                                         coro::Shape &Shape,
                              SmallVectorImpl<AllocaInst*> &AllocasToPromote) {
-  IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIOrPseudoProbe());
+  IRBuilder<> Builder(F.getEntryBlock().getFirstNonPHIAfterDbg());
 
   auto ArgTy = cast<PointerType>(Arg.getType());
   auto ValueTy = PointerType::getUnqual(F.getContext());
@@ -2036,9 +2003,6 @@ void coro::BaseABI::buildCoroutineFrame(bool OptimizeFrame) {
   coro::collectSpillsAndAllocasFromInsts(Spills, Allocas, DeadInstructions,
                                          LocalAllocas, F, Checker, DT, Shape);
   coro::collectSpillsFromDbgInfo(Spills, F, Checker);
-
-  LLVM_DEBUG(dumpAllocas(Allocas));
-  LLVM_DEBUG(dumpSpills("Spills", Spills));
 
   if (Shape.ABI == coro::ABI::Retcon || Shape.ABI == coro::ABI::RetconOnce ||
       Shape.ABI == coro::ABI::Async)

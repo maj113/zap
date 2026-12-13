@@ -133,10 +133,6 @@ void CallGraph::print(raw_ostream &OS) const {
     CN->print(OS);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void CallGraph::dump() const { print(dbgs()); }
-#endif
-
 // removeFunctionFromModule - Unlink the function from this module, returning
 // it.  Because this removes the function from the module, the call graph node
 // is destroyed.  This is only valid if the function does not call any other
@@ -187,10 +183,6 @@ void CallGraphNode::print(raw_ostream &OS) const {
   }
   OS << '\n';
 }
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void CallGraphNode::dump() const { print(dbgs()); }
-#endif
 
 /// removeOneAbstractEdgeTo - Remove one edge associated with a null callsite
 /// from this node to the specified callee function.
@@ -259,33 +251,6 @@ void CallGraphNode::replaceCallEdge(CallBase &Call, CallBase &NewCall,
 // Provide an explicit template instantiation for the static ID.
 AnalysisKey CallGraphAnalysis::Key;
 
-PreservedAnalyses CallGraphPrinterPass::run(Module &M,
-                                            ModuleAnalysisManager &AM) {
-  AM.getResult<CallGraphAnalysis>(M).print(OS);
-  return PreservedAnalyses::all();
-}
-
-PreservedAnalyses CallGraphSCCsPrinterPass::run(Module &M,
-                                                ModuleAnalysisManager &AM) {
-  auto &CG = AM.getResult<CallGraphAnalysis>(M);
-  unsigned sccNum = 0;
-  OS << "SCCs for the program in PostOrder:";
-  for (scc_iterator<CallGraph *> SCCI = scc_begin(&CG); !SCCI.isAtEnd();
-       ++SCCI) {
-    const std::vector<CallGraphNode *> &nextSCC = *SCCI;
-    OS << "\nSCC #" << ++sccNum << ": ";
-    ListSeparator LS;
-    for (CallGraphNode *CGN : nextSCC)
-      OS << LS
-         << (CGN->getFunction() ? CGN->getFunction()->getName()
-                                : "external node");
-    if (nextSCC.size() == 1 && SCCI.hasCycle())
-      OS << " (Has self-loop).";
-  }
-  OS << "\n";
-  return PreservedAnalyses::all();
-}
-
 //===----------------------------------------------------------------------===//
 // Out-of-line definitions of CallGraphAnalysis class members.
 //
@@ -325,7 +290,3 @@ void CallGraphWrapperPass::print(raw_ostream &OS, const Module *) const {
   G->print(OS);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD
-void CallGraphWrapperPass::dump() const { print(dbgs(), nullptr); }
-#endif

@@ -16,7 +16,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/IR/PassInstrumentation.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/CommandLine.h"
@@ -29,8 +28,6 @@
 #include <string>
 
 using namespace llvm;
-
-#define DEBUG_TYPE "time-passes"
 
 using namespace llvm;
 
@@ -211,30 +208,6 @@ void TimePassesHandler::print() {
   }
   PassTG.print(*OS, true);
   AnalysisTG.print(*OS, true);
-}
-
-LLVM_DUMP_METHOD void TimePassesHandler::dump() const {
-  dbgs() << "Dumping timers for " << getTypeName<TimePassesHandler>()
-         << ":\n\tRunning:\n";
-  for (auto &I : TimingData) {
-    StringRef PassID = I.getKey();
-    const TimerVector& MyTimers = I.getValue();
-    for (unsigned idx = 0; idx < MyTimers.size(); idx++) {
-      const Timer* MyTimer = MyTimers[idx].get();
-      if (MyTimer && MyTimer->isRunning())
-        dbgs() << "\tTimer " << MyTimer << " for pass " << PassID << "(" << idx << ")\n";
-    }
-  }
-  dbgs() << "\tTriggered:\n";
-  for (auto &I : TimingData) {
-    StringRef PassID = I.getKey();
-    const TimerVector& MyTimers = I.getValue();
-    for (unsigned idx = 0; idx < MyTimers.size(); idx++) {
-      const Timer* MyTimer = MyTimers[idx].get();
-      if (MyTimer && MyTimer->hasTriggered() && !MyTimer->isRunning())
-        dbgs() << "\tTimer " << MyTimer << " for pass " << PassID << "(" << idx << ")\n";
-    }
-  }
 }
 
 static bool shouldIgnorePass(StringRef PassID) {

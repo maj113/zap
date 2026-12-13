@@ -27,7 +27,6 @@
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Transforms/Utils/LoopUtils.h"
@@ -38,11 +37,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "loop-versioning"
 
-static cl::opt<bool>
-    AnnotateNoAlias("loop-version-annotate-no-alias", cl::init(true),
-                    cl::Hidden,
-                    cl::desc("Add no-alias annotation for instructions that "
-                             "are disambiguated by memchecks"));
+static constexpr bool AnnotateNoAlias = true;
 
 LoopVersioning::LoopVersioning(const LoopAccessInfo &LAI,
                                ArrayRef<RuntimePointerCheck> Checks, Loop *L,
@@ -295,69 +290,5 @@ void LoopVersioning::annotateInstWithNoAlias(Instruction *VersionedInst,
 }
 
 namespace {
-bool runImpl(LoopInfo *LI, LoopAccessInfoManager &LAIs, DominatorTree *DT,
-             ScalarEvolution *SE, MemorySSAUpdater *MSSAU) {
-  // Build up a worklist of inner-loops to version. This is necessary as the
-  // act of versioning a loop creates new loops and can invalidate iterators
-  // across the loops.
-  SmallVector<Loop *, 8> Worklist;
-
-  for (Loop *TopLevelLoop : *LI)
-    for (Loop *L : depth_first(TopLevelLoop))
-      // We only handle inner-most loops.
-      if (L->isInnermost())
-        Worklist.push_back(L);
-
-  // Now walk the identified inner loops.
-  bool Changed = false;
-  for (Loop *L : Worklist) {
-    if (!L->isLoopSimplifyForm() || !L->isRotatedForm() ||
-        !L->getExitingBlock())
-      continue;
-    const LoopAccessInfo &LAI = LAIs.getInfo(*L);
-    if (!LAI.hasConvergentOp() &&
-        (LAI.getNumRuntimePointerChecks() ||
-         !LAI.getPSE().getPredicate().isAlwaysTrue())) {
-      // Forming LCSSA is a precondition of versioning.
-      if (!L->isRecursivelyLCSSAForm(*DT, *LI))
-        formLCSSARecursively(*L, *DT, LI, SE);
-
-      LoopVersioning LVer(LAI, LAI.getRuntimePointerChecking()->getChecks(), L,
-                          LI, DT, SE, MSSAU);
-      LVer.versionLoop();
-      LVer.annotateLoopWithNoAlias();
-      Changed = true;
-      LAIs.clear();
-    }
-  }
-
-  return Changed;
-}
 }
 
-PreservedAnalyses LoopVersioningPass::run(Function &F,
-                                          FunctionAnalysisManager &AM) {
-  auto &SE = AM.getResult<ScalarEvolutionAnalysis>(F);
-  auto &LI = AM.getResult<LoopAnalysis>(F);
-  LoopAccessInfoManager &LAIs = AM.getResult<LoopAccessAnalysis>(F);
-  auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
-
-  // Keep MemorySSA up to date if it is available.
-  auto *MSSAAnalysis = AM.getCachedResult<MemorySSAAnalysis>(F);
-  std::unique_ptr<MemorySSAUpdater> MSSAU;
-  if (MSSAAnalysis)
-    MSSAU = std::make_unique<MemorySSAUpdater>(&MSSAAnalysis->getMSSA());
-
-  if (!runImpl(&LI, LAIs, &DT, &SE, MSSAU.get()))
-    return PreservedAnalyses::all();
-
-  if (MSSAAnalysis && VerifyMemorySSA)
-    MSSAAnalysis->getMSSA().verifyMemorySSA();
-
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  PA.preserve<LoopAnalysis>();
-  if (MSSAAnalysis)
-    PA.preserve<MemorySSAAnalysis>();
-  return PA;
-}

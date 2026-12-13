@@ -18,7 +18,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/InstructionSimplify.h"
 #include "llvm/Analysis/VectorUtils.h"
 #include "llvm/IR/BasicBlock.h"
@@ -41,14 +40,8 @@
 #include <iterator>
 #include <utility>
 
-#define DEBUG_TYPE "instcombine"
-
 using namespace llvm;
 using namespace PatternMatch;
-
-STATISTIC(NumAggregateReconstructionsSimplified,
-          "Number of aggregate reconstructions turned into reuse of the "
-          "original aggregate");
 
 /// Return true if the value is cheaper to scalarize than it is to leave as a
 /// vector operation. If the extract index \p EI is a constant integer then
@@ -1177,7 +1170,6 @@ Instruction *InstCombinerImpl::foldAggregateConstructionIntoAggregateReuse(
   if (Describe(SourceAggregate) != AggregateDescription::NotFound) {
     if (Describe(SourceAggregate) == AggregateDescription::FoundMismatch)
       return nullptr; // Conflicting source aggregates!
-    ++NumAggregateReconstructionsSimplified;
     return replaceInstUsesWith(OrigIVI, *SourceAggregate);
   }
 
@@ -1318,7 +1310,6 @@ Instruction *InstCombinerImpl::foldAggregateConstructionIntoAggregateReuse(
   for (BasicBlock *Pred : Preds)
     PHI->addIncoming(SourceAggregates[Pred], Pred);
 
-  ++NumAggregateReconstructionsSimplified;
   return replaceInstUsesWith(OrigIVI, PHI);
 }
 

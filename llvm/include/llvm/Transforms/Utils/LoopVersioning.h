@@ -156,14 +156,6 @@ private:
   /// need updating.
   MemorySSAUpdater *MSSAU;
 };
-
-/// Expose LoopVersioning as a pass.  Currently this is only used for
-/// unit-testing.  It adds all memchecks necessary to remove all may-aliasing
-/// array accesses from the loop.
-class LoopVersioningPass : public OptionalPassInfoMixin<LoopVersioningPass> {
-public:
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
-};
 }
 
 #endif

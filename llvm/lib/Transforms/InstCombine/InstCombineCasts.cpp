@@ -33,8 +33,6 @@
 using namespace llvm;
 using namespace PatternMatch;
 
-#define DEBUG_TYPE "instcombine"
-
 using EvaluatedMap = SmallDenseMap<Value *, Value *, 8>;
 
 static Value *EvaluateInDifferentTypeImpl(Value *V, Type *Ty, bool isSigned,
@@ -1078,10 +1076,6 @@ Instruction *InstCombinerImpl::visitTrunc(TruncInst &Trunc) {
 
     // If this cast is a truncate, evaluting in a different type always
     // eliminates the cast, so it is always a win.
-    LLVM_DEBUG(
-        dbgs() << "ICE: EvaluateInDifferentType converting expression type"
-                  " to avoid cast: "
-               << Trunc << '\n');
     Value *Res = EvaluateInDifferentType(Src, DestTy, false);
     assert(Res->getType() == DestTy);
     return replaceInstUsesWith(Trunc, Res);
@@ -1097,10 +1091,6 @@ Instruction *InstCombinerImpl::visitTrunc(TruncInst &Trunc) {
       if (shouldChangeType(SrcTy, NewDestTy) &&
           TypeEvaluationHelper::canEvaluateTruncated(Src, NewDestTy, *this,
                                                      &Trunc)) {
-        LLVM_DEBUG(
-            dbgs() << "ICE: EvaluateInDifferentType converting expression type"
-                      " to reduce the width of operand of"
-                   << Trunc << '\n');
         Value *Res = EvaluateInDifferentType(Src, NewDestTy, false);
         return new TruncInst(Res, DestTy);
       }
@@ -1671,10 +1661,6 @@ Instruction *InstCombinerImpl::visitZExt(ZExtInst &Zext) {
            "Can't clear more bits than in SrcTy");
 
     // Okay, we can transform this!  Insert the new expression now.
-    LLVM_DEBUG(
-        dbgs() << "ICE: EvaluateInDifferentType converting expression type"
-                  " to avoid zero extend: "
-               << Zext << '\n');
     Value *Res = EvaluateInDifferentType(Src, DestTy, EvaluateAsSigned);
     assert(Res->getType() == DestTy);
 
@@ -2026,10 +2012,6 @@ Instruction *InstCombinerImpl::visitSExt(SExtInst &Sext) {
       TypeEvaluationHelper::canEvaluateSExtd(Src, DestTy,
                                              CLOpts.max_type_eval_depth)) {
     // Okay, we can transform this!  Insert the new expression now.
-    LLVM_DEBUG(
-        dbgs() << "ICE: EvaluateInDifferentType converting expression type"
-                  " to avoid sign extend: "
-               << Sext << '\n');
     Value *Res = EvaluateInDifferentType(Src, DestTy, true);
     assert(Res->getType() == DestTy);
 

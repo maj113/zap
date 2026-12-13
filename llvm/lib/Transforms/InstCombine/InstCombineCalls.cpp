@@ -19,7 +19,6 @@
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/AssumeBundleQueries.h"
@@ -47,9 +46,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
-#include "llvm/IR/IntrinsicsARM.h"
-#include "llvm/IR/IntrinsicsHexagon.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/PatternMatch.h"
@@ -62,7 +58,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/KnownFPClass.h"
@@ -85,8 +80,6 @@
 
 using namespace llvm;
 using namespace PatternMatch;
-
-STATISTIC(NumSimplified, "Number of library calls simplified");
 
 /// Return the specified type promoted as it would be to pass though a va_arg
 /// area.
@@ -881,8 +874,7 @@ removeTriviallyEmptyRange(IntrinsicInst &EndI, InstCombinerImpl &IC,
   BasicBlock::reverse_iterator BI(EndI), BE(EndI.getParent()->rend());
   for (; BI != BE; ++BI) {
     if (auto *I = dyn_cast<IntrinsicInst>(&*BI)) {
-      if (isa<PseudoProbeInst>(I) ||
-          I->getIntrinsicID() == EndI.getIntrinsicID())
+      if (I->getIntrinsicID() == EndI.getIntrinsicID())
         continue;
       if (IsStart(*I)) {
         if (haveSameOperands(EndI, *I, EndI.arg_size())) {
@@ -1906,8 +1898,7 @@ static Instruction *foldNeonShift(IntrinsicInst *II, InstCombinerImpl &IC) {
 
   Value *NegAmt = B.CreateNeg(ShiftConst);
   Intrinsic::ID IID = II->getIntrinsicID();
-  const bool IsSigned =
-      IID == Intrinsic::arm_neon_vshifts || IID == Intrinsic::aarch64_neon_sshl;
+  const bool IsSigned = IID == Intrinsic::aarch64_neon_sshl;
   Value *Result =
       IsSigned ? B.CreateAShr(Arg0, NegAmt) : B.CreateLShr(Arg0, NegAmt);
   return IC.replaceInstUsesWith(*II, Result);
@@ -3461,7 +3452,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     break;
   }
   case Intrinsic::cos:
-  case Intrinsic::amdgcn_cos:
   case Intrinsic::cosh: {
     Value *X, *Sign;
     Value *Src = II->getArgOperand(0);
@@ -3482,7 +3472,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     break;
   }
   case Intrinsic::sin:
-  case Intrinsic::amdgcn_sin:
   case Intrinsic::sinh:
   case Intrinsic::tan:
   case Intrinsic::tanh: {
@@ -3704,27 +3693,17 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
         Intrinsic::getOrInsertDeclaration(II->getModule(), NewIntrin);
     return CallInst::Create(NewFn, CallArgs, Bundles);
   }
-  case Intrinsic::arm_neon_vtbl1:
-  case Intrinsic::arm_neon_vtbl2:
-  case Intrinsic::arm_neon_vtbl3:
-  case Intrinsic::arm_neon_vtbl4:
   case Intrinsic::aarch64_neon_tbl1:
   case Intrinsic::aarch64_neon_tbl2:
   case Intrinsic::aarch64_neon_tbl3:
   case Intrinsic::aarch64_neon_tbl4:
     return simplifyNeonTbl(*II, *this, /*IsExtension=*/false);
-  case Intrinsic::arm_neon_vtbx1:
-  case Intrinsic::arm_neon_vtbx2:
-  case Intrinsic::arm_neon_vtbx3:
-  case Intrinsic::arm_neon_vtbx4:
   case Intrinsic::aarch64_neon_tbx1:
   case Intrinsic::aarch64_neon_tbx2:
   case Intrinsic::aarch64_neon_tbx3:
   case Intrinsic::aarch64_neon_tbx4:
     return simplifyNeonTbl(*II, *this, /*IsExtension=*/true);
 
-  case Intrinsic::arm_neon_vmulls:
-  case Intrinsic::arm_neon_vmullu:
   case Intrinsic::aarch64_neon_smull:
   case Intrinsic::aarch64_neon_umull: {
     Value *Arg0 = II->getArgOperand(0);
@@ -3736,8 +3715,7 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     }
 
     // Check for constant LHS & RHS - in this case we just simplify.
-    bool Zext = (IID == Intrinsic::arm_neon_vmullu ||
-                 IID == Intrinsic::aarch64_neon_umull);
+    bool Zext = IID == Intrinsic::aarch64_neon_umull;
     VectorType *NewVT = cast<VectorType>(II->getType());
     if (Constant *CV0 = dyn_cast<Constant>(Arg0)) {
       if (Constant *CV1 = dyn_cast<Constant>(Arg1)) {
@@ -3760,8 +3738,6 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
 
     break;
   }
-  case Intrinsic::arm_neon_aesd:
-  case Intrinsic::arm_neon_aese:
   case Intrinsic::aarch64_crypto_aesd:
   case Intrinsic::aarch64_crypto_aese:
   case Intrinsic::aarch64_sve_aesd:
@@ -3783,29 +3759,9 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
     }
     break;
   }
-  case Intrinsic::arm_neon_vshifts:
-  case Intrinsic::arm_neon_vshiftu:
   case Intrinsic::aarch64_neon_sshl:
   case Intrinsic::aarch64_neon_ushl:
     return foldNeonShift(II, *this);
-  case Intrinsic::hexagon_V6_vandvrt:
-  case Intrinsic::hexagon_V6_vandvrt_128B: {
-    // Simplify Q -> V -> Q conversion.
-    if (auto Op0 = dyn_cast<IntrinsicInst>(II->getArgOperand(0))) {
-      Intrinsic::ID ID0 = Op0->getIntrinsicID();
-      if (ID0 != Intrinsic::hexagon_V6_vandqrt &&
-          ID0 != Intrinsic::hexagon_V6_vandqrt_128B)
-        break;
-      Value *Bytes = Op0->getArgOperand(1), *Mask = II->getArgOperand(1);
-      uint64_t Bytes1 = computeKnownBits(Bytes, Op0).One.getZExtValue();
-      uint64_t Mask1 = computeKnownBits(Mask, II).One.getZExtValue();
-      // Check if every byte has common bits in Bytes and Mask.
-      uint64_t C = Bytes1 & Mask1;
-      if ((C & 0xFF) && (C & 0xFF00) && (C & 0xFF0000) && (C & 0xFF000000))
-        return replaceInstUsesWith(*II, Op0->getArgOperand(0));
-    }
-    break;
-  }
   case Intrinsic::stackrestore: {
     enum class ClassifyResult {
       None,
@@ -4889,11 +4845,9 @@ Instruction *InstCombinerImpl::tryOptimizeCall(CallInst *CI) {
   LibCallSimplifier Simplifier(DL, &TLI, &DT, &DC, &AC, ORE, BFI, PSI,
                                InstCombineRAUW, InstCombineErase);
   if (Value *With = Simplifier.optimizeCall(CI, Builder)) {
-    ++NumSimplified;
     return CI->use_empty() ? CI : replaceInstUsesWith(*CI, With);
   }
   if (Value *With = optimizeModularFormat(CI, Builder)) {
-    ++NumSimplified;
     return CI->use_empty() ? CI : replaceInstUsesWith(*CI, With);
   }
 
@@ -5182,8 +5136,6 @@ Instruction *InstCombinerImpl::visitCallBase(CallBase &Call) {
     // Remove the convergent attr on calls when the callee is not convergent.
     if (Call.isConvergent() && !CalleeF->isConvergent() &&
         !CalleeF->isIntrinsic()) {
-      LLVM_DEBUG(dbgs() << "Removing convergent attr from instr " << Call
-                        << "\n");
       Call.setNotConvergent();
       return &Call;
     }
@@ -5289,23 +5241,6 @@ Instruction *InstCombinerImpl::visitCallBase(CallBase &Call) {
   // into direct calls.
   auto Bundle = Call.getOperandBundle(LLVMContext::OB_kcfi);
   if (Bundle && !Call.isIndirectCall()) {
-    DEBUG_WITH_TYPE(DEBUG_TYPE "-kcfi", {
-      if (CalleeF) {
-        ConstantInt *FunctionType = nullptr;
-        ConstantInt *ExpectedType = cast<ConstantInt>(Bundle->Inputs[0]);
-
-        if (MDNode *MD = CalleeF->getMetadata(LLVMContext::MD_kcfi_type))
-          FunctionType = mdconst::extract<ConstantInt>(MD->getOperand(0));
-
-        if (FunctionType &&
-            FunctionType->getZExtValue() != ExpectedType->getZExtValue())
-          dbgs() << Call.getModule()->getName()
-                 << ": warning: kcfi: " << Call.getCaller()->getName()
-                 << ": call to " << CalleeF->getName()
-                 << " using a mismatching function pointer type\n";
-      }
-    });
-
     return CallBase::removeOperandBundle(&Call, LLVMContext::OB_kcfi);
   }
 

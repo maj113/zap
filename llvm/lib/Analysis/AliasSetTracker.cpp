@@ -26,7 +26,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/AtomicOrdering.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -34,10 +33,7 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned> SaturationThreshold(
-    "alias-set-saturation-threshold", cl::Hidden, cl::init(250),
-    cl::desc("The maximum total number of memory locations alias "
-             "sets may contain before degradation"));
+static constexpr unsigned SaturationThreshold = 250;
 
 /// mergeSetIn - Merge the specified alias set into this alias set.
 void AliasSet::mergeSetIn(AliasSet &AS, AliasSetTracker &AST,
@@ -362,7 +358,6 @@ void AliasSetTracker::addUnknown(Instruction *Inst) {
     case Intrinsic::assume:
     case Intrinsic::experimental_noalias_scope_decl:
     case Intrinsic::sideeffect:
-    case Intrinsic::pseudoprobe:
       return;
     }
   }
@@ -539,25 +534,7 @@ void AliasSetTracker::print(raw_ostream &OS) const {
   OS << "\n";
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void AliasSet::dump() const { print(dbgs()); }
-LLVM_DUMP_METHOD void AliasSetTracker::dump() const { print(dbgs()); }
-#endif
-
 //===----------------------------------------------------------------------===//
 //                            AliasSetPrinter Pass
 //===----------------------------------------------------------------------===//
 
-AliasSetsPrinterPass::AliasSetsPrinterPass(raw_ostream &OS) : OS(OS) {}
-
-PreservedAnalyses AliasSetsPrinterPass::run(Function &F,
-                                            FunctionAnalysisManager &AM) {
-  auto &AA = AM.getResult<AAManager>(F);
-  BatchAAResults BatchAA(AA);
-  AliasSetTracker Tracker(BatchAA);
-  OS << "Alias sets for function '" << F.getName() << "':\n";
-  for (Instruction &I : instructions(F))
-    Tracker.add(&I);
-  Tracker.print(OS);
-  return PreservedAnalyses::all();
-}

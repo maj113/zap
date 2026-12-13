@@ -17,7 +17,6 @@
 
 #include "llvm/Analysis/CaptureTracking.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -25,16 +24,8 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicInst.h"
-#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "capture-tracking"
-
-STATISTIC(NumCaptured,          "Number of pointers maybe captured");
-STATISTIC(NumNotCaptured,       "Number of pointers not captured");
-STATISTIC(NumCapturedBefore,    "Number of pointers maybe captured before");
-STATISTIC(NumNotCapturedBefore, "Number of pointers not captured before");
 
 /// The default value for MaxUsesToExplore argument. It's relatively small to
 /// keep the cost of analysis reasonable for clients like BasicAliasAnalysis,
@@ -42,10 +33,7 @@ STATISTIC(NumNotCapturedBefore, "Number of pointers not captured before");
 /// TODO: we should probably introduce a caching CaptureTracking analysis and
 /// use it where possible. The caching version can use much higher limit or
 /// don't have this cap at all.
-static cl::opt<unsigned>
-    DefaultMaxUsesToExplore("capture-tracking-max-uses-to-explore", cl::Hidden,
-                            cl::desc("Maximal number of uses to explore."),
-                            cl::init(150));
+static constexpr unsigned DefaultMaxUsesToExplore = 150;
 
 unsigned llvm::getDefaultMaxUsesToExploreForCaptureTracking() {
   return DefaultMaxUsesToExplore;
@@ -62,7 +50,6 @@ struct SimpleCaptureTracker : public CaptureTracker {
       : Mask(Mask), StopFn(StopFn) {}
 
   void tooManyUses() override {
-    LLVM_DEBUG(dbgs() << "Captured due to too many uses\n");
     CC = Mask;
     CCWithRet = Mask;
   }
@@ -71,7 +58,6 @@ struct SimpleCaptureTracker : public CaptureTracker {
     if (capturesNothing(CI.UseCC & Mask))
       return Continue;
 
-    LLVM_DEBUG(dbgs() << "Captured by: " << *U->getUser() << "\n");
     CCWithRet |= CI.UseCC & Mask;
     if (!isa<ReturnInst>(U->getUser()))
       CC |= CI.UseCC & Mask;
@@ -198,15 +184,9 @@ llvm::PointerMayBeCaptured(const Value *V, CaptureComponents Mask,
   assert(!isa<GlobalValue>(V) &&
          "It doesn't make sense to ask whether a global is captured.");
 
-  LLVM_DEBUG(dbgs() << "Captured?: " << *V << " = ");
-
   SimpleCaptureTracker SCT(Mask, StopFn);
   PointerMayBeCaptured(V, &SCT, MaxUsesToExplore);
-  if (capturesAnything(SCT.CC))
-    ++NumCaptured;
-  else {
-    ++NumNotCaptured;
-    LLVM_DEBUG(dbgs() << "not captured\n");
+  if (!capturesAnything(SCT.CC)) {
   }
   return {SCT.CC, SCT.CCWithRet};
 }
@@ -233,10 +213,6 @@ CaptureComponents llvm::PointerMayBeCapturedBefore(
 
   CapturesBefore CB(ReturnCaptures, I, DT, IncludeI, LI, Mask, StopFn);
   PointerMayBeCaptured(V, &CB, MaxUsesToExplore);
-  if (capturesAnything(CB.CC))
-    ++NumCapturedBefore;
-  else
-    ++NumNotCapturedBefore;
   return CB.CC;
 }
 
@@ -258,10 +234,6 @@ llvm::FindEarliestCapture(const Value *V, Function &F, const DominatorTree &DT,
 
   EarliestCaptures CB(F, DT, Mask);
   PointerMayBeCaptured(V, &CB, MaxUsesToExplore);
-  if (capturesAnything(CB.CC))
-    ++NumCapturedBefore;
-  else
-    ++NumNotCapturedBefore;
   return {CB.EarliestCapture, {CB.CC, CB.CCWithRet}};
 }
 

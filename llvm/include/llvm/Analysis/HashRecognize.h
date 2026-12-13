@@ -30,9 +30,6 @@ class LPMUpdater;
 struct CRCTable : public std::array<APInt, 256> {
   LLVM_ABI void print(raw_ostream &OS) const;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_ABI LLVM_DUMP_METHOD void dump() const;
-#endif
 };
 
 /// The structure that is returned when a polynomial algorithm was recognized by
@@ -100,19 +97,6 @@ public:
 
   LLVM_ABI void print(raw_ostream &OS) const;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-  LLVM_DUMP_METHOD void dump() const;
-#endif
-};
-
-class HashRecognizePrinterPass
-    : public RequiredPassInfoMixin<HashRecognizePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit HashRecognizePrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &AM,
-                                 LoopStandardAnalysisResults &AR, LPMUpdater &);
 };
 } // namespace llvm
 

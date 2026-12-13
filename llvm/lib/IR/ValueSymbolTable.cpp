@@ -26,8 +26,6 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "valuesymtab"
-
 // Class destructor
 ValueSymbolTable::~ValueSymbolTable() {
 #ifndef NDEBUG // Only do this in -g mode...
@@ -42,18 +40,10 @@ ValueSymbolTable::~ValueSymbolTable() {
 ValueName *ValueSymbolTable::makeUniqueName(Value *V,
                                             SmallString<256> &UniqueName) {
   unsigned BaseSize = UniqueName.size();
-  bool AppenDot = false;
-  if (auto *GV = dyn_cast<GlobalValue>(V)) {
-    // A dot is appended to mark it as clone during ABI demangling so that
-    // for example "_Z1fv" and "_Z1fv.1" both demangle to "f()", the second
-    // one being a clone.
-    // On NVPTX we cannot use a dot because PTX only allows [A-Za-z0-9_$] for
-    // identifiers. This breaks ABI demangling but at least ptxas accepts and
-    // compiles the program.
-    const Module *M = GV->getParent();
-    if (!(M && M->getTargetTriple().isNVPTX()))
-      AppenDot = true;
-  }
+  // A dot is appended to global values to mark them as clones during ABI
+  // demangling so that for example "_Z1fv" and "_Z1fv.1" both demangle to
+  // "f()", the second one being a clone.
+  bool AppenDot = isa<GlobalValue>(V);
 
   while (true) {
     // Trim any suffix off and append the next number.
@@ -83,11 +73,8 @@ void ValueSymbolTable::reinsertValue(Value *V) {
   assert(V->hasName() && "Can't insert nameless Value into symbol table");
 
   // Try inserting the name, assuming it won't conflict.
-  if (vmap.insert(V->getValueName())) {
-    // LLVM_DEBUG(dbgs() << " Inserted value: " << V->getValueName() << ": " <<
-    // *V << "\n");
+  if (vmap.insert(V->getValueName()))
     return;
-  }
 
   // Otherwise, there is a naming conflict.  Rename this value.
   SmallString<256> UniqueName(V->getName().begin(), V->getName().end());
@@ -101,7 +88,6 @@ void ValueSymbolTable::reinsertValue(Value *V) {
 }
 
 void ValueSymbolTable::removeValueName(ValueName *V) {
-  // LLVM_DEBUG(dbgs() << " Removing Value: " << V->getKeyData() << "\n");
   // Remove the value from the symbol table.
   vmap.remove(V);
 }
@@ -115,26 +101,11 @@ ValueName *ValueSymbolTable::createValueName(StringRef Name, Value *V) {
 
   // In the common case, the name is not already in the symbol table.
   auto IterBool = vmap.insert(std::make_pair(Name, V));
-  if (IterBool.second) {
-    // LLVM_DEBUG(dbgs() << " Inserted value: " << Entry.getKeyData() << ": "
-    //           << *V << "\n");
+  if (IterBool.second)
     return &*IterBool.first;
-  }
 
   // Otherwise, there is a naming conflict.  Rename this value.
   SmallString<256> UniqueName(Name.begin(), Name.end());
   return makeUniqueName(V, UniqueName);
 }
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-// dump - print out the symbol table
-//
-LLVM_DUMP_METHOD void ValueSymbolTable::dump() const {
-  // dbgs() << "ValueSymbolTable:\n";
-  for (const auto &I : *this) {
-    // dbgs() << "  '" << I->getKeyData() << "' = ";
-    I.getValue()->dump();
-    // dbgs() << "\n";
-  }
-}
-#endif

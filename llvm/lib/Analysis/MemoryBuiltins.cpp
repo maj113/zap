@@ -14,7 +14,6 @@
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/TargetFolder.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -37,7 +36,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -49,17 +47,11 @@
 
 using namespace llvm;
 
-#define DEBUG_TYPE "memory-builtins"
-
 namespace llvm {
 extern cl::opt<bool> ProfcheckDisableMetadataFixes;
 }
 
-static cl::opt<unsigned> ObjectSizeOffsetVisitorMaxVisitInstructions(
-    "object-size-offset-visitor-max-visit-instructions",
-    cl::desc("Maximum number of instructions for ObjectSizeOffsetVisitor to "
-             "look at"),
-    cl::init(100));
+static constexpr unsigned ObjectSizeOffsetVisitorMaxVisitInstructions = 100;
 
 // clang-format off
 enum AllocType : uint8_t {
@@ -711,11 +703,6 @@ Value *llvm::lowerObjectSizeCall(
                 : Constant::getNullValue(ResultType);
 }
 
-STATISTIC(ObjectVisitorArgument,
-          "Number of arguments with unsolved size and offset");
-STATISTIC(ObjectVisitorLoad,
-          "Number of load instructions with unsolved size and offset");
-
 static std::optional<APInt>
 combinePossibleConstantValues(std::optional<APInt> LHS,
                               std::optional<APInt> RHS,
@@ -931,8 +918,6 @@ OffsetSpan ObjectSizeOffsetVisitor::computeValue(Value *V) {
   if (UndefValue *UV = dyn_cast<UndefValue>(V))
     return visitUndefValue(*UV);
 
-  LLVM_DEBUG(dbgs() << "ObjectSizeOffsetVisitor::compute() unhandled value: "
-                    << *V << '\n');
   return ObjectSizeOffsetVisitor::unknown();
 }
 
@@ -972,7 +957,6 @@ OffsetSpan ObjectSizeOffsetVisitor::visitArgument(Argument &A) {
   Type *MemoryTy = A.getPointeeInMemoryValueType();
   // No interprocedural analysis is done at the moment.
   if (!MemoryTy || !MemoryTy->isSized()) {
-    ++ObjectVisitorArgument;
     return ObjectSizeOffsetVisitor::unknown();
   }
 
@@ -1065,9 +1049,6 @@ OffsetSpan ObjectSizeOffsetVisitor::findLoadOffsetRange(
 
   do {
     Instruction &I = *From;
-
-    if (isa<PseudoProbeInst>(I))
-      continue;
 
     if (++ScannedInstCount > MaxInstsToScan)
       return Unknown();
@@ -1163,7 +1144,6 @@ OffsetSpan ObjectSizeOffsetVisitor::findLoadOffsetRange(
 
 OffsetSpan ObjectSizeOffsetVisitor::visitLoadInst(LoadInst &LI) {
   if (!Options.AA) {
-    ++ObjectVisitorLoad;
     return ObjectSizeOffsetVisitor::unknown();
   }
 
@@ -1172,8 +1152,6 @@ OffsetSpan ObjectSizeOffsetVisitor::visitLoadInst(LoadInst &LI) {
   OffsetSpan SO =
       findLoadOffsetRange(LI, *LI.getParent(), BasicBlock::iterator(LI),
                           VisitedBlocks, ScannedInstCount);
-  if (!SO.bothKnown())
-    ++ObjectVisitorLoad;
   return SO;
 }
 
@@ -1220,8 +1198,6 @@ OffsetSpan ObjectSizeOffsetVisitor::visitUndefValue(UndefValue &) {
 }
 
 OffsetSpan ObjectSizeOffsetVisitor::visitInstruction(Instruction &I) {
-  LLVM_DEBUG(dbgs() << "ObjectSizeOffsetVisitor unknown instruction:" << I
-                    << '\n');
   return ObjectSizeOffsetVisitor::unknown();
 }
 
@@ -1315,9 +1291,6 @@ SizeOffsetValue ObjectSizeOffsetEvaluator::compute_(Value *V) {
     // Ignore values where we cannot do more than ObjectSizeVisitor.
     Result = ObjectSizeOffsetEvaluator::unknown();
   } else {
-    LLVM_DEBUG(
-        dbgs() << "ObjectSizeOffsetEvaluator::compute() unhandled value: " << *V
-               << '\n');
     Result = ObjectSizeOffsetEvaluator::unknown();
   }
 
@@ -1453,7 +1426,5 @@ SizeOffsetValue ObjectSizeOffsetEvaluator::visitSelectInst(SelectInst &I) {
 }
 
 SizeOffsetValue ObjectSizeOffsetEvaluator::visitInstruction(Instruction &I) {
-  LLVM_DEBUG(dbgs() << "ObjectSizeOffsetEvaluator unknown instruction:" << I
-                    << '\n');
   return ObjectSizeOffsetEvaluator::unknown();
 }

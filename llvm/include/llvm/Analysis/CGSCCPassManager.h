@@ -106,8 +106,6 @@ struct CGSCCUpdateResult;
 class Module;
 
 // Allow debug logging in this inline function.
-#define DEBUG_TYPE "cgscc"
-
 /// Extern template declaration for the analysis set for this IR unit.
 extern template class LLVM_TEMPLATE_ABI AllAnalysesOn<LazyCallGraph::SCC>;
 
@@ -574,7 +572,6 @@ DevirtSCCRepeatedPass createDevirtSCCRepeatedPass(CGSCCPassT &&Pass,
 }
 
 // Clear out the debug logging macro.
-#undef DEBUG_TYPE
 
 } // end namespace llvm
 
