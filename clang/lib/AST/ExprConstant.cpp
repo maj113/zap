@@ -498,12 +498,13 @@ namespace {
     /// initializer expression we're evaluating, if any.
     CurrentSourceLocExprScope CurSourceLocExprScope;
 
-    // Note that we intentionally use std::map here so that references to
-    // values are stable.
     typedef std::pair<const void *, unsigned> MapKeyTy;
-    typedef std::map<MapKeyTy, APValue> MapTy;
-    /// Temporaries - Temporary lvalues materialized within this stack frame.
-    MapTy Temporaries;
+    /// Temporaries - Temporary lvalues materialized within this stack frame,
+    /// by key and version. Each value has its own allocation so references to
+    /// it stay stable; the frame deletes them.
+    llvm::DenseMap<MapKeyTy, APValue *> Temporaries;
+    /// The highest version of each key in Temporaries.
+    llvm::DenseMap<const void *, unsigned> CurrentTemporaryVersions;
 
     /// CallRange - The source range of the call expression for this call.
     SourceRange CallRange;
@@ -547,27 +548,20 @@ namespace {
 
     // Return the temporary for Key whose version number is Version.
     APValue *getTemporary(const void *Key, unsigned Version) {
-      MapKeyTy KV(Key, Version);
-      auto LB = Temporaries.lower_bound(KV);
-      if (LB != Temporaries.end() && LB->first == KV)
-        return &LB->second;
-      return nullptr;
+      return Temporaries.lookup(MapKeyTy(Key, Version));
     }
 
     // Return the current temporary for Key in the map.
     APValue *getCurrentTemporary(const void *Key) {
-      auto UB = Temporaries.upper_bound(MapKeyTy(Key, UINT_MAX));
-      if (UB != Temporaries.begin() && std::prev(UB)->first.first == Key)
-        return &std::prev(UB)->second;
-      return nullptr;
+      auto It = CurrentTemporaryVersions.find(Key);
+      if (It == CurrentTemporaryVersions.end())
+        return nullptr;
+      return Temporaries.lookup(MapKeyTy(Key, It->second));
     }
 
     // Return the version number of the current temporary for Key.
     unsigned getCurrentTemporaryVersion(const void *Key) const {
-      auto UB = Temporaries.upper_bound(MapKeyTy(Key, UINT_MAX));
-      if (UB != Temporaries.begin() && std::prev(UB)->first.first == Key)
-        return std::prev(UB)->first.second;
-      return 0;
+      return CurrentTemporaryVersions.lookup(Key);
     }
 
     /// Allocate storage for an object of type T in this stack frame.
@@ -731,12 +725,6 @@ namespace {
     DynAllocKind getKind() const { return kindOfExpr(AllocExpr); }
   };
 
-  struct DynAllocOrder {
-    bool operator()(DynamicAllocLValue L, DynamicAllocLValue R) const {
-      return L.getIndex() < R.getIndex();
-    }
-  };
-
   /// EvalInfo - This is a private struct used by the evaluator to capture
   /// information about a subexpression as it is folded.  It retains information
   /// about the AST context, but also maintains information about the folded
@@ -801,10 +789,10 @@ namespace {
     llvm::DenseMap<ObjectUnderConstruction, ConstructionPhase>
         ObjectsUnderConstruction;
 
-    /// Current heap allocations, along with the location where each was
-    /// allocated. We use std::map here because we need stable addresses
-    /// for the stored APValues.
-    std::map<DynamicAllocLValue, DynAlloc, DynAllocOrder> HeapAllocs;
+    /// Current heap allocations by index, along with the location where each
+    /// was allocated. Each DynAlloc has its own allocation so the stored
+    /// APValues keep stable addresses; the EvalInfo deletes them.
+    llvm::DenseMap<unsigned, DynAlloc *> HeapAllocs;
 
     /// The number of heap allocations performed so far in this evaluation.
     uintptr_t NumHeapAllocs = 0;
@@ -882,6 +870,8 @@ namespace {
 
     ~EvalInfo() {
       discardCleanups();
+      for (auto &Entry : HeapAllocs)
+        delete Entry.second;
     }
 
     void setEvaluatingDecl(APValue::LValueBase Base, APValue &Value,
@@ -972,10 +962,19 @@ namespace {
 
     std::optional<DynAlloc *> lookupDynamicAlloc(DynamicAllocLValue DA) {
       std::optional<DynAlloc *> Result;
-      auto It = HeapAllocs.find(DA);
-      if (It != HeapAllocs.end())
-        Result = &It->second;
+      if (DynAlloc *Alloc = HeapAllocs.lookup(DA.getIndex()))
+        Result = Alloc;
       return Result;
+    }
+
+    /// Free the heap allocation DA; false if it is not live.
+    bool eraseHeapAlloc(DynamicAllocLValue DA) {
+      auto It = HeapAllocs.find(DA.getIndex());
+      if (It == HeapAllocs.end())
+        return false;
+      delete It->second;
+      HeapAllocs.erase(It);
+      return true;
     }
 
     /// Get the allocated storage for the given parameter of the given call.
@@ -1284,6 +1283,8 @@ CallStackFrame::~CallStackFrame() {
   assert(Info.CurrentCall == this && "calls retired out of order");
   --Info.CallStackDepth;
   Info.CurrentCall = Caller;
+  for (auto &Entry : Temporaries)
+    delete Entry.second;
 }
 
 static bool isRead(AccessKinds AK) {
@@ -1792,7 +1793,13 @@ APValue &CallStackFrame::createLocal(APValue::LValueBase Base, const void *Key,
                                      QualType T, ScopeKind Scope) {
   assert(Base.getCallIndex() == Index && "lvalue for wrong frame");
   unsigned Version = Base.getVersion();
-  APValue &Result = Temporaries[MapKeyTy(Key, Version)];
+  APValue *&Slot = Temporaries[MapKeyTy(Key, Version)];
+  if (!Slot) {
+    Slot = new APValue();
+    unsigned &Current = CurrentTemporaryVersions[Key];
+    Current = std::max(Current, Version);
+  }
+  APValue &Result = *Slot;
   assert(Result.isAbsent() && "local created multiple times");
 
   // If we're creating a local immediately in the operand of a speculative
@@ -1912,11 +1919,11 @@ APValue *EvalInfo::createHeapAlloc(const Expr *E, QualType T, LValue &LV) {
 
   DynamicAllocLValue DA(NumHeapAllocs++, DynAlloc::kindOfExpr(E));
   LV.set(APValue::LValueBase::getDynamicAlloc(DA, T));
-  auto Result = HeapAllocs.emplace(std::piecewise_construct,
-                                   std::forward_as_tuple(DA), std::tuple<>());
-  assert(Result.second && "reused a heap alloc index?");
-  Result.first->second.AllocExpr = E;
-  return &Result.first->second.Value;
+  DynAlloc *&Slot = HeapAllocs[DA.getIndex()];
+  assert(!Slot && "reused a heap alloc index?");
+  Slot = new DynAlloc();
+  Slot->AllocExpr = E;
+  return &Slot->Value;
 }
 
 /// Produce a string describing the given constexpr call.
@@ -2624,9 +2631,11 @@ static bool CheckMemoryLeaks(EvalInfo &Info) {
   if (!Info.HeapAllocs.empty()) {
     // We can still fold to a constant despite a compile-time memory leak,
     // so long as the heap allocation isn't referenced in the result (we check
-    // that in CheckConstantExpression).
-    Info.CCEDiag(Info.HeapAllocs.begin()->second.AllocExpr,
-                 diag::note_constexpr_memory_leak)
+    // that in CheckConstantExpression). Point at the earliest allocation.
+    auto First = llvm::min_element(
+        Info.HeapAllocs,
+        [](const auto &L, const auto &R) { return L.first < R.first; });
+    Info.CCEDiag(First->second->AllocExpr, diag::note_constexpr_memory_leak)
         << unsigned(Info.HeapAllocs.size() - 1);
   }
   return true;
@@ -7656,7 +7665,7 @@ static bool HandleOperatorDeleteCall(EvalInfo &Info, const CallExpr *E) {
   if (!CheckDeleteKind(Info, E, Pointer, DynAllocKind::StdAllocator))
     return false;
 
-  Info.HeapAllocs.erase(Pointer.Base.get<DynamicAllocLValue>());
+  Info.eraseHeapAlloc(Pointer.Base.get<DynamicAllocLValue>());
   return true;
 }
 
@@ -21391,7 +21400,7 @@ bool VoidExprEvaluator::VisitCXXDeleteExpr(const CXXDeleteExpr *E) {
                          (*Alloc)->Value, AllocType))
     return false;
 
-  if (!Info.HeapAllocs.erase(Pointer.Base.dyn_cast<DynamicAllocLValue>())) {
+  if (!Info.eraseHeapAlloc(Pointer.Base.dyn_cast<DynamicAllocLValue>())) {
     // The element was already erased. This means the destructor call also
     // deleted the object.
     // FIXME: This probably results in undefined behavior before we get this
