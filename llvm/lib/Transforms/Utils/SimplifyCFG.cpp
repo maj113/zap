@@ -76,6 +76,7 @@
 #include "llvm/Transforms/Utils/LockstepReverseIterator.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <climits>
 #include <cstddef>
