@@ -246,8 +246,6 @@ DependencyFileGenerator::DependencyFileGenerator(
       IncludeSystemHeaders(Opts.IncludeSystemHeaders),
       PhonyTarget(Opts.UsePhonyTargets),
       AddMissingHeaderDeps(Opts.AddMissingHeaderDeps), SeenMissingHeader(false),
-      IncludeModuleFiles(
-          static_cast<ModuleFileDepsKind>(Opts.IncludeModuleFiles)),
       OutputFormat(Opts.OutputFormat), InputFileIndex(0) {
   for (const auto &ExtraDep : Opts.ExtraDeps) {
     if (addDependency(ExtraDep.first))
@@ -274,12 +272,8 @@ bool DependencyFileGenerator::sawDependency(StringRef Filename, bool FromModule,
     SeenMissingHeader = true;
     return false;
   }
-  if (IsModuleFile) {
-    if (IncludeModuleFiles == MFDK_None)
-      return false;
-    if (IncludeModuleFiles == MFDK_Direct && !IsDirectModuleImport)
-      return false;
-  }
+  if (IsModuleFile)
+    return false;
 
   if (isSpecialFilename(Filename))
     return false;

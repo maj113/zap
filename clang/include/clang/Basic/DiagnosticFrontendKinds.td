@@ -146,8 +146,6 @@ def warn_unknown_warning_specifier : Warning<
 
 def err_module_build_requires_fmodules : Error<
   "module compilation requires '-fmodules'">;
-def err_module_interface_requires_cpp_modules
-    : Error<"module interface compilation requires '-std=c++20'">;
 def err_module_map_not_found : Error<"module map file '%0' not found">,
   DefaultFatal;
 def err_missing_module_name : Error<
@@ -186,17 +184,7 @@ def remark_module_lock : Remark<"locking '%0' to build module '%1'">,
 def err_modules_embed_file_not_found :
   Error<"file '%0' specified by '-fmodules-embed-file=' not found">,
   DefaultFatal;
-def err_module_header_file_not_found :
-  Error<"module header file '%0' not found">, DefaultFatal;
-def err_frontend_action_unsupported_input_format
-    : Error<"%0 does not support input file format of file '%1': "
-            "'%select{Source|ModuleMap|Precompiled|Unknown}2'">,
-      DefaultFatal;
 
-def warn_eagerly_load_for_standard_cplusplus_modules : Warning<
-  "the form '-fmodule-file=<BMI-path>' is deprecated for standard C++ named modules; "
-  "consider to use '-fmodule-file=<module-name>=<BMI-path>' instead">,
-  InGroup<DiagGroup<"eager-load-cxx-named-modules">>;
 
 def err_missing_vfs_overlay_file : Error<
   "virtual filesystem overlay file '%0' not found">, DefaultFatal;

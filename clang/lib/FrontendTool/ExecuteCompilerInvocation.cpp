@@ -37,14 +37,6 @@ CreateFrontendBaseAction(CompilerInstance &CI) {
   case EmitBC:                 return std::make_unique<EmitBCAction>();
   case EmitLLVM:               return std::make_unique<EmitLLVMAction>();
   case EmitObj:                return std::make_unique<EmitObjAction>();
-  case GenerateModule:
-    return std::make_unique<GenerateModuleFromModuleMapAction>();
-  case GenerateModuleInterface:
-    return std::make_unique<GenerateModuleInterfaceAction>();
-  case GenerateReducedModuleInterface:
-    return std::make_unique<GenerateReducedModuleInterfaceAction>();
-  case GenerateHeaderUnit:
-    return std::make_unique<GenerateHeaderUnitAction>();
   case GeneratePCH:            return std::make_unique<GeneratePCHAction>();
   case ParseSyntaxOnly:        return std::make_unique<SyntaxOnlyAction>();
   case PrintPreprocessedInput:

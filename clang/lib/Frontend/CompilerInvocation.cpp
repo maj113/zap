@@ -916,13 +916,6 @@ static bool ParseDependencyOutputArgs(DependencyOutputOptions &Opts,
   for (const auto *A : Args.filtered(OPT_fdepfile_entry))
     Opts.ExtraDeps.emplace_back(A->getValue(), EDK_DepFileEntry);
 
-  // Only the -fmodule-file=<file> form.
-  for (const auto *A : Args.filtered(OPT_fmodule_file)) {
-    StringRef Val = A->getValue();
-    if (!Val.contains('='))
-      Opts.ExtraDeps.emplace_back(std::string(Val), EDK_ModuleFile);
-  }
-
   // Check for invalid combinations of header-include-format
   // and header-include-filtering.
   if (Opts.HeaderIncludeFormat == HIFMT_Textual &&
@@ -1114,11 +1107,6 @@ static const auto &getFrontendActionTable() {
       {frontend::EmitBC, OPT_emit_llvm_bc},
       {frontend::EmitLLVM, OPT_emit_llvm},
       {frontend::EmitObj, OPT_emit_obj},
-      {frontend::GenerateModule, OPT_emit_module},
-      {frontend::GenerateModuleInterface, OPT_emit_module_interface},
-      {frontend::GenerateReducedModuleInterface,
-       OPT_emit_reduced_module_interface},
-      {frontend::GenerateHeaderUnit, OPT_emit_header_unit},
       {frontend::GeneratePCH, OPT_emit_pch},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
       {frontend::PrintPreprocessedInput, OPT_E},
@@ -1176,47 +1164,19 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     }
   }
 
-  // Only the -fmodule-file=<file> form.
-  for (const auto *A : Args.filtered(OPT_fmodule_file)) {
-    StringRef Val = A->getValue();
-    if (!Val.contains('='))
-      Opts.ModuleFiles.push_back(std::string(Val));
-  }
-
-  if (Opts.ProgramAction != frontend::GenerateModule && Opts.IsSystemModule)
-    Diags.Report(diag::err_drv_argument_only_allowed_with) << "-fsystem-module"
-                                                           << "-emit-module";
-
   InputKind DashX(Language::Unknown);
   if (const Arg *A = Args.getLastArg(OPT_x)) {
     StringRef XValue = A->getValue();
 
-    // Parse suffixes:
-    // '<lang>(-[{header-unit,user,system}-]header|[-module-map][-cpp-output])'.
+    // Parse suffixes: '<lang>(-header|[-cpp-output])'.
     // FIXME: Supporting '<lang>-header-cpp-output' would be useful.
     bool Preprocessed = XValue.consume_back("-cpp-output");
-    bool ModuleMap = XValue.consume_back("-module-map");
     // Detect and consume the header indicator.
     bool IsHeader =
         XValue != "precompiled-header" && XValue.consume_back("-header");
 
-    // If we have c++-{user,system}-header, that indicates a header unit input
-    // likewise, if the user put -fmodule-header together with a header with an
-    // absolute path (header-unit-header).
-    InputKind::HeaderUnitKind HUK = InputKind::HeaderUnit_None;
-    if (IsHeader || Preprocessed) {
-      if (XValue.consume_back("-header-unit"))
-        HUK = InputKind::HeaderUnit_Abs;
-      else if (XValue.consume_back("-system"))
-        HUK = InputKind::HeaderUnit_System;
-      else if (XValue.consume_back("-user"))
-        HUK = InputKind::HeaderUnit_User;
-    }
-
-    // The value set by this processing is an un-preprocessed source which is
-    // not intended to be a module map or header unit.
-    IsHeaderFile = IsHeader && !Preprocessed && !ModuleMap &&
-                   HUK == InputKind::HeaderUnit_None;
+    // The value set by this processing is an un-preprocessed source.
+    IsHeaderFile = IsHeader && !Preprocessed;
 
     // Principal languages.
     DashX = llvm::StringSwitch<InputKind>(XValue)
@@ -1225,12 +1185,11 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
                 .Default(Language::Unknown);
 
     // Some special cases cannot be combined with suffixes.
-    if (DashX.isUnknown() && !Preprocessed && !IsHeaderFile && !ModuleMap &&
-        HUK == InputKind::HeaderUnit_None)
+    if (DashX.isUnknown() && !Preprocessed && !IsHeaderFile)
       DashX = llvm::StringSwitch<InputKind>(XValue)
                   .Case("cpp-output", InputKind(Language::C).getPreprocessed())
                   .Case("assembler-with-cpp", Language::Asm)
-                  .Cases({"ast", "pcm", "precompiled-header"},
+                  .Cases({"ast", "precompiled-header"},
                          InputKind(Language::Unknown, InputKind::Precompiled))
                   .Case("ir", Language::LLVM_IR)
                   .Default(Language::Unknown);
@@ -1241,14 +1200,8 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
 
     if (Preprocessed)
       DashX = DashX.getPreprocessed();
-    // A regular header is considered mutually exclusive with a header unit.
-    if (HUK != InputKind::HeaderUnit_None) {
-      DashX = DashX.withHeaderUnit(HUK);
-      IsHeaderFile = true;
-    } else if (IsHeaderFile)
+    if (IsHeaderFile)
       DashX = DashX.getHeader();
-    if (ModuleMap)
-      DashX = DashX.withFormat(InputKind::ModuleMap);
   }
 
   // '-' is the default input if none is given.
@@ -1256,10 +1209,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
   Opts.Inputs.clear();
   if (Inputs.empty())
     Inputs.push_back("-");
-
-  if (DashX.getHeaderUnitKind() != InputKind::HeaderUnit_None &&
-      Inputs.size() > 1)
-    Diags.Report(diag::err_drv_header_unit_extra_inputs) << Inputs[1];
 
   for (unsigned i = 0, e = Inputs.size(); i != e; ++i) {
     InputKind IK = DashX;
@@ -1274,16 +1223,7 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
         DashX = IK;
     }
 
-    bool IsSystem = false;
-
-    // The -emit-module action implicitly takes a module map.
-    if (Opts.ProgramAction == frontend::GenerateModule &&
-        IK.getFormat() == InputKind::Source) {
-      IK = IK.withFormat(InputKind::ModuleMap);
-      IsSystem = Opts.IsSystemModule;
-    }
-
-    Opts.Inputs.emplace_back(std::move(Inputs[i]), IK, IsSystem);
+    Opts.Inputs.emplace_back(std::move(Inputs[i]), IK);
   }
 
   Opts.DashX = DashX;
@@ -1303,27 +1243,6 @@ static bool ParseHeaderSearchArgs(HeaderSearchOptions &Opts, ArgList &Args,
 
   if (const Arg *A = Args.getLastArg(OPT_stdlib_EQ))
     Opts.UseLibcxx = (strcmp(A->getValue(), "libc++") == 0);
-
-  // Only the -fmodule-file=<name>=<file> form.
-  for (const auto *A : Args.filtered(OPT_fmodule_file)) {
-    StringRef Val = A->getValue();
-    if (Val.contains('=')) {
-      auto Split = Val.split('=');
-      Opts.PrebuiltModuleFiles.insert_or_assign(
-          std::string(Split.first), std::string(Split.second));
-    }
-  }
-  for (const auto *A : Args.filtered(OPT_fprebuilt_module_path))
-    Opts.AddPrebuiltModulePath(A->getValue());
-
-  for (const auto *A : Args.filtered(OPT_fmodules_ignore_macro)) {
-    StringRef MacroDef = A->getValue();
-    Opts.ModulesIgnoreMacros.insert(
-        llvm::CachedHashString(MacroDef.split('=').first));
-  }
-
-  for (const auto *A : Args.filtered(OPT_fmodules_ignore_search_path))
-    Opts.ModulesIgnoreSearchPaths.insert(llvm::CachedHashString(A->getValue()));
 
   // Add -I... and -F... options in order.
   bool IsSysrootSpecified =
@@ -1830,10 +1749,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::EmitBC:
   case frontend::EmitLLVM:
   case frontend::EmitObj:
-  case frontend::GenerateModule:
-  case frontend::GenerateModuleInterface:
-  case frontend::GenerateReducedModuleInterface:
-  case frontend::GenerateHeaderUnit:
   case frontend::GeneratePCH:
   case frontend::ParseSyntaxOnly:
     return false;
@@ -1993,15 +1908,6 @@ bool CompilerInvocation::CreateFromArgs(CompilerInvocation &Res,
   ParseTargetArgs(Res.getTargetOpts(), Args, Diags);
   llvm::Triple T(Res.getTargetOpts().Triple);
   ParseHeaderSearchArgs(Res.getHeaderSearchOpts(), Args, Diags);
-  if (Res.getFrontendOpts().GenReducedBMI ||
-      Res.getFrontendOpts().ProgramAction ==
-          frontend::GenerateReducedModuleInterface ||
-      Res.getFrontendOpts().ProgramAction ==
-          frontend::GenerateModuleInterface) {
-    Res.getHeaderSearchOpts().ModulesSkipDiagnosticOptions = true;
-    Res.getHeaderSearchOpts().ModulesSkipHeaderSearchPaths = true;
-  }
-
   ParsePointerAuthArgs(LangOpts, Args, Diags);
 
   ParseLangArgs(LangOpts, Args, DashX, T, Diags);
