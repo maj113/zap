@@ -36,7 +36,6 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/Pass.h"
 #include <optional>
-#include <sstream>
 
 using namespace llvm;
 
@@ -179,7 +178,8 @@ enum FrameHelperType { Prolog, PrologFrame, Epilog, EpilogTail };
 /// OUTLINED_FUNCTION_PROLOG_x19x20.
 static std::string getFrameHelperName(SmallVectorImpl<unsigned> &Regs,
                                       FrameHelperType Type, unsigned FpOffset) {
-  std::ostringstream RegStream;
+  std::string Name;
+  raw_string_ostream RegStream(Name);
   switch (Type) {
   case FrameHelperType::Prolog:
     RegStream << "OUTLINED_FUNCTION_PROLOG_";
@@ -201,7 +201,7 @@ static std::string getFrameHelperName(SmallVectorImpl<unsigned> &Regs,
     RegStream << AArch64InstPrinter::getRegisterName(Reg);
   }
 
-  return RegStream.str();
+  return Name;
 }
 
 /// Create a Function for the unique frame helper with the given name in \p M
