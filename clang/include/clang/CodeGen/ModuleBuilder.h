@@ -17,6 +17,7 @@
 #include "clang/Basic/LLVM.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
+#include <optional>
 
 namespace llvm {
   class Constant;
