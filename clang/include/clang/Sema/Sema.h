@@ -8900,10 +8900,6 @@ public:
     /// Look up a friend of a local class. This lookup does not look
     /// outside the innermost non-class scope. See C++11 [class.friend]p11.
     LookupLocalFriendName,
-    /// Look up the name of an Objective-C protocol.
-    LookupObjCProtocolName,
-    /// Look up implicit 'self' parameter of an objective-c method.
-    LookupObjCImplicitSelfParam,
     /// Look up any declaration with any name.
     LookupAnyName
   };
@@ -8950,7 +8946,6 @@ public:
   /// Lookup a builtin function, when name lookup would otherwise
   /// fail.
   bool LookupBuiltin(LookupResult &R);
-  void LookupNecessaryTypesForBuiltin(Scope *S, unsigned ID);
 
   /// Perform unqualified name lookup starting from a given
   /// scope.
@@ -9201,7 +9196,6 @@ public:
                              CorrectTypoKind Mode,
                              DeclContext *MemberContext = nullptr,
                              bool EnteringContext = false,
-                             const ObjCObjectPointerType *OPT = nullptr,
                              bool RecordFailure = true);
 
   /// Called on #pragma clang __debug dump II
@@ -9229,8 +9223,7 @@ private:
   std::unique_ptr<TypoCorrectionConsumer> makeTypoCorrectionConsumer(
       const DeclarationNameInfo &Typo, Sema::LookupNameKind LookupKind,
       Scope *S, CXXScopeSpec *SS, CorrectionCandidateCallback &CCC,
-      DeclContext *MemberContext, bool EnteringContext,
-      const ObjCObjectPointerType *OPT, bool ErrorRecovery);
+      DeclContext *MemberContext, bool EnteringContext, bool ErrorRecovery);
 
   /// Record the typo correction failure and return an empty correction.
   TypoCorrection FailedCorrection(IdentifierInfo *Typo, SourceLocation TypoLoc,

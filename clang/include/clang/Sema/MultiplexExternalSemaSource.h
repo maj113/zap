@@ -346,8 +346,7 @@ public:
                              int LookupKind, Scope *S, CXXScopeSpec *SS,
                              CorrectionCandidateCallback &CCC,
                              DeclContext *MemberContext,
-                             bool EnteringContext,
-                             const ObjCObjectPointerType *OPT) override;
+                             bool EnteringContext) override;
 
   /// Produces a diagnostic note if one of the attached sources
   /// contains a complete definition for \p T. Queries the sources in list

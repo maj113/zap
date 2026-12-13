@@ -292,7 +292,7 @@ public:
   /// The default predicate always returns true if the candidate is not a type
   /// name or keyword, true for types if WantTypeSpecifiers is true, and true
   /// for keywords if WantTypeSpecifiers, WantExpressionKeywords,
-  /// WantCXXNamedCasts, WantRemainingKeywords, or WantObjCSuper is true.
+  /// WantCXXNamedCasts or WantRemainingKeywords is true.
   virtual bool ValidateCandidate(const TypoCorrection &candidate);
 
   /// Method used by Sema::CorrectTypo to assign an "edit distance" rank
@@ -325,10 +325,6 @@ public:
   bool WantCXXNamedCasts = true;
   bool WantFunctionLikeCasts = true;
   bool WantRemainingKeywords = true;
-  bool WantObjCSuper = false;
-  // Temporary hack for the one case where a CorrectTypoContext enum is used
-  // when looking up results.
-  bool IsObjCIvarLookup = false;
   bool IsAddressOfOperand = false;
 
 protected:

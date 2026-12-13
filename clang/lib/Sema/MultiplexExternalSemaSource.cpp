@@ -322,12 +322,11 @@ TypoCorrection MultiplexExternalSemaSource::CorrectTypo(
                                      int LookupKind, Scope *S, CXXScopeSpec *SS,
                                      CorrectionCandidateCallback &CCC,
                                      DeclContext *MemberContext,
-                                     bool EnteringContext,
-                                     const ObjCObjectPointerType *OPT) {
+                                     bool EnteringContext) {
   for (size_t I = 0, E = Sources.size(); I < E; ++I) {
     if (TypoCorrection C = Sources[I]->CorrectTypo(Typo, LookupKind, S, SS, CCC,
                                                    MemberContext,
-                                                   EnteringContext, OPT))
+                                                   EnteringContext))
       return C;
   }
   return TypoCorrection();
