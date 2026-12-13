@@ -237,7 +237,7 @@ getLocsForCommentSearch(ASTContext::RawCommentLookupKey Key,
 
 RawComment *ASTContext::getRawCommentNoCacheImpl(
     RawCommentLookupKey Key, const SourceLocation RepresentativeLoc,
-    const std::map<unsigned, RawComment *> &CommentsInTheFile) const {
+    const RawCommentList::FileComments &CommentsInTheFile) const {
   // If the declaration doesn't map directly to a location in a file, we
   // can't find the comment.
   if (RepresentativeLoc.isInvalid() || !RepresentativeLoc.isFileID())
@@ -256,12 +256,15 @@ RawComment *ASTContext::getRawCommentNoCacheImpl(
       SourceMgr.getDecomposedLoc(RepresentativeLoc);
 
   // Slow path.
-  auto OffsetCommentBehindDecl =
-      CommentsInTheFile.lower_bound(LocDecomp.second);
+  auto OffsetCommentBehindDecl = llvm::lower_bound(
+      CommentsInTheFile, LocDecomp.second,
+      [](const RawCommentList::OffsetComment &E, unsigned Offset) {
+        return E.Offset < Offset;
+      });
 
   // First check whether we have a trailing comment.
   if (OffsetCommentBehindDecl != CommentsInTheFile.end()) {
-    RawComment *CommentBehindDecl = OffsetCommentBehindDecl->second;
+    RawComment *CommentBehindDecl = OffsetCommentBehindDecl->Comment;
     if ((CommentBehindDecl->isDocumentation() ||
          LangOpts.CommentOpts.ParseAllComments) &&
         CommentBehindDecl->isTrailingComment() &&
@@ -273,7 +276,7 @@ RawComment *ASTContext::getRawCommentNoCacheImpl(
       // on the same line and in the same file as the declaration.
       if (SourceMgr.getLineNumber(LocDecomp.first, LocDecomp.second) ==
           Comments.getCommentBeginLine(CommentBehindDecl, LocDecomp.first,
-                                       OffsetCommentBehindDecl->first)) {
+                                       OffsetCommentBehindDecl->Offset)) {
         return CommentBehindDecl;
       }
     }
@@ -285,7 +288,7 @@ RawComment *ASTContext::getRawCommentNoCacheImpl(
     return nullptr;
 
   auto OffsetCommentBeforeDecl = --OffsetCommentBehindDecl;
-  RawComment *CommentBeforeDecl = OffsetCommentBeforeDecl->second;
+  RawComment *CommentBeforeDecl = OffsetCommentBeforeDecl->Comment;
 
   // Check that we actually have a non-member Doxygen comment.
   if (!(CommentBeforeDecl->isDocumentation() ||
@@ -386,7 +389,7 @@ void ASTContext::attachCommentsToJustParsedDecls(ArrayRef<Decl *> Decls,
 
   auto CommentsInThisFile = Comments.getCommentsInFile(File);
   if (!CommentsInThisFile || CommentsInThisFile->empty() ||
-      CommentsInThisFile->rbegin()->second->isAttached())
+      CommentsInThisFile->back().Comment->isAttached())
     return;
 
   // There is at least one comment not attached to a decl.

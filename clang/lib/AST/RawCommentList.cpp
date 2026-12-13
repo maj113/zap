@@ -264,13 +264,13 @@ void RawCommentList::addComment(const RawComment &RC,
 
   // If this is the first Doxygen comment, save it (because there isn't
   // anything to merge it with).
-  auto &OC = OrderedComments[CommentFile];
+  FileComments &OC = OrderedComments[CommentFile];
   if (OC.empty()) {
-    OC[CommentOffset] = new (Allocator) RawComment(RC);
+    OC.push_back({CommentOffset, new (Allocator) RawComment(RC)});
     return;
   }
 
-  const RawComment &C1 = *OC.rbegin()->second;
+  const RawComment &C1 = *OC.back().Comment;
   const RawComment &C2 = RC;
 
   // Merge comments only if there is only whitespace between them.
@@ -293,15 +293,39 @@ void RawCommentList::addComment(const RawComment &RC,
       onlyWhitespaceBetween(SourceMgr, C1.getEndLoc(), C2.getBeginLoc(),
                             /*MaxNewlinesAllowed=*/1)) {
     SourceRange MergedRange(C1.getBeginLoc(), C2.getEndLoc());
-    *OrderedComments[CommentFile].rbegin()->second =
-        RawComment(SourceMgr, MergedRange, CommentOpts, true);
-  } else {
-    OrderedComments[CommentFile][CommentOffset] =
-        new (Allocator) RawComment(RC);
+    *OC.back().Comment = RawComment(SourceMgr, MergedRange, CommentOpts, true);
+    return;
   }
+
+  // Comments arrive in source order, so this is usually an append; a file
+  // entered again replaces the comment at the same offset.
+  RawComment *C = new (Allocator) RawComment(RC);
+  if (OC.back().Offset < CommentOffset) {
+    OC.push_back({CommentOffset, C});
+    return;
+  }
+  auto Pos = llvm::lower_bound(OC, CommentOffset,
+                               [](const OffsetComment &E, unsigned Offset) {
+                                 return E.Offset < Offset;
+                               });
+  if (Pos->Offset == CommentOffset)
+    Pos->Comment = C;
+  else
+    OC.insert(Pos, {CommentOffset, C});
 }
 
-const std::map<unsigned, RawComment *> *
+void RawCommentList::insertComment(FileID File, unsigned Offset,
+                                   RawComment *C) {
+  FileComments &OC = OrderedComments[File];
+  auto Pos = llvm::lower_bound(OC, Offset,
+                               [](const OffsetComment &E, unsigned Target) {
+                                 return E.Offset < Target;
+                               });
+  if (Pos == OC.end() || Pos->Offset != Offset)
+    OC.insert(Pos, {Offset, C});
+}
+
+const RawCommentList::FileComments *
 RawCommentList::getCommentsInFile(FileID File) const {
   auto CommentsInFile = OrderedComments.find(File);
   if (CommentsInFile == OrderedComments.end())
