@@ -3441,71 +3441,6 @@ static ConstantInt *getKnownValueOnEdge(Value *V, BasicBlock *From,
   return nullptr;
 }
 
-static bool isUncontrolledConvergentCall(CallBase *CB) {
-  return CB->isConvergent() && !isa<ConvergenceControlInst>(CB) &&
-         !CB->getConvergenceControlToken();
-}
-
-static bool reachesUncontrolledConvergentCallBeforeBlock(BasicBlock *From,
-                                                         BasicBlock *StopBB) {
-  static constexpr unsigned MaxInstructionsToScan = 512;
-
-  // Walk predecessors of StopBB to find blocks that can reach it. Only
-  // convergent calls on a cycle with StopBB matter - a convergent call on a
-  // path to function exit cannot have its dynamic instance changed by
-  // threading.
-  SmallPtrSet<BasicBlock *, 8> CanReachStop;
-  SmallPtrSet<BasicBlock *, 8> BlocksWithUncontrolledConvergentCalls;
-  SmallVector<BasicBlock *, 8> Worklist;
-  for (BasicBlock *Pred : predecessors(StopBB))
-    Worklist.push_back(Pred);
-
-  // Cache blocks with relevant calls while building CanReachStop. This keeps
-  // the instruction scan bounded without a separate block limit.
-  unsigned NumScannedInstructions = 0;
-  while (!Worklist.empty()) {
-    BasicBlock *BB = Worklist.pop_back_val();
-    if (BB == StopBB)
-      continue;
-    if (!CanReachStop.insert(BB).second)
-      continue;
-
-    for (Instruction &I : *BB) {
-      if (++NumScannedInstructions > MaxInstructionsToScan)
-        return true;
-      auto *CB = dyn_cast<CallBase>(&I);
-      if (CB && isUncontrolledConvergentCall(CB)) {
-        BlocksWithUncontrolledConvergentCalls.insert(BB);
-        break;
-      }
-    }
-
-    append_range(Worklist, predecessors(BB));
-  }
-
-  if (!CanReachStop.contains(From))
-    return false;
-
-  SmallPtrSet<BasicBlock *, 8> Visited;
-  Worklist.push_back(From);
-
-  while (!Worklist.empty()) {
-    BasicBlock *BB = Worklist.pop_back_val();
-    if (BB == StopBB || !CanReachStop.contains(BB))
-      continue;
-
-    if (!Visited.insert(BB).second)
-      continue;
-
-    if (BlocksWithUncontrolledConvergentCalls.contains(BB))
-      return true;
-
-    append_range(Worklist, successors(BB));
-  }
-
-  return false;
-}
-
 /// If we have a conditional branch on something for which we know the constant
 /// value in predecessors (e.g. a phi node in the current block), thread edges
 /// from the predecessor to their ultimate destination.
@@ -3583,14 +3518,6 @@ static std::optional<bool> foldCondBranchOnValueKnownInPredecessorImpl(
 
     if (KeepCanonicalLoop &&
         !isSafeToThreadThroughLoopHeader(BB, PredBBs, RealDest))
-      continue;
-
-    // Threading through a branch can bypass a reconvergence point. If the
-    // destination can execute an uncontrolled convergent operation before
-    // returning to this block, this may change the dynamic instance of that
-    // operation.
-    if (TTI.hasBranchDivergence(BB->getParent()) &&
-        reachesUncontrolledConvergentCallBeforeBlock(RealDest, BB))
       continue;
 
     // Split the predecessors we are threading into a new edge block. We'll

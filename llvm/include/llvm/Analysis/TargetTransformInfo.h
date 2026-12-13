@@ -25,7 +25,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitmaskEnum.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
-#include "llvm/ADT/Uniformity.h"
 #include "llvm/Analysis/IVDescriptors.h"
 #include "llvm/Analysis/InterestingMemoryOperand.h"
 #include "llvm/IR/FMF.h"
@@ -530,26 +529,6 @@ public:
   /// zero return value means extra optimization applied to them should be
   /// minimal.
   LLVM_ABI InstructionCost getBranchMispredictPenalty() const;
-
-  /// Return true if branch divergence exists.
-  ///
-  /// Branch divergence has a significantly negative impact on GPU performance
-  /// when threads in the same wavefront take different paths due to conditional
-  /// branches.
-  ///
-  /// If \p F is passed, provides a context function. If \p F is known to only
-  /// execute in a single threaded environment, the target may choose to skip
-  /// uniformity analysis and assume all values are uniform.
-  LLVM_ABI bool hasBranchDivergence(const Function *F = nullptr) const;
-
-  /// Get target-specific uniformity information for a value.
-  /// This allows targets to provide more fine-grained control over
-  /// uniformity analysis by specifying whether specific values
-  /// should always or never be considered uniform, or require custom
-  /// operand-based analysis.
-  /// \param V The value to query for uniformity information.
-  /// \return ValueUniformity.
-  LLVM_ABI ValueUniformity getValueUniformity(const Value *V) const;
 
   /// Query the target whether the specified address space cast from FromAS to
   /// ToAS is valid.
@@ -2084,17 +2063,6 @@ public:
   /// Returns true if GEP should not be used to index into vectors for this
   /// target.
   LLVM_ABI bool allowVectorElementIndexingUsingGEP() const;
-
-  /// Determine if an instruction with Custom uniformity can be proven uniform
-  /// based on which operands are uniform.
-  ///
-  /// \param I The instruction to check.
-  /// \param UniformArgs A bitvector indicating which operands are known to be
-  ///                    uniform (bit N corresponds to operand N).
-  /// \returns true if the instruction result can be proven uniform given the
-  ///          uniform operands, false otherwise.
-  LLVM_ABI bool isUniform(const Instruction *I,
-                          const SmallBitVector &UniformArgs) const;
 
 private:
   std::unique_ptr<const TargetTransformInfoImplBase> TTIImpl;

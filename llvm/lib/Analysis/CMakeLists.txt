@@ -94,7 +94,6 @@ add_llvm_component_library(LLVMAnalysis
   TargetTransformInfo.cpp
   TypeBasedAliasAnalysis.cpp
   TypeMetadataUtils.cpp
-  UniformityAnalysis.cpp
   ScopedNoAliasAA.cpp
   ValueLattice.cpp
   ValueLatticeUtils.cpp

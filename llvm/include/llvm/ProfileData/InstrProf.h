@@ -1377,9 +1377,6 @@ struct Header {
 // Create the variable for the profile file name.
 LLVM_ABI void createProfileFileNameVar(Module &M, StringRef InstrProfileOutput);
 
-// Whether to compress function names in profile records, and filenames in
-// code coverage mappings. Used by the Instrumentation library and unit tests.
-inline constexpr bool DoInstrProfNameCompression = true;
 
 } // end namespace llvm
 #endif // LLVM_PROFILEDATA_INSTRPROF_H

@@ -131,14 +131,6 @@ public:
 
   virtual InstructionCost getBranchMispredictPenalty() const { return 0; }
 
-  virtual bool hasBranchDivergence(const Function *F = nullptr) const {
-    return false;
-  }
-
-  virtual ValueUniformity getValueUniformity(const Value *V) const {
-    return ValueUniformity::Default;
-  }
-
   virtual bool isValidAddrSpaceCast(unsigned FromAS, unsigned ToAS) const {
     return false;
   }
@@ -1156,11 +1148,6 @@ public:
   virtual unsigned getMaxNumArgs() const { return UINT_MAX; }
 
   virtual bool allowVectorElementIndexingUsingGEP() const { return true; }
-
-  virtual bool isUniform(const Instruction *I,
-                         const SmallBitVector &UniformArgs) const {
-    llvm_unreachable("target must implement isUniform for Custom uniformity");
-  }
 
 protected:
   // Obtain the minimum required size to hold the value (without the sign)
