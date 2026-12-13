@@ -2,7 +2,7 @@
 library clangSerialization clang/lib/Serialization/ ASTCommon ASTReader ASTReaderDecl ASTReaderStmt ASTWriter
     ASTWriterDecl ASTWriterStmt GeneratePCH InMemoryModuleCache ModuleFile
     ModuleManager PCHContainerOperations TemplateArgumentHasher
-    INCLUDES clang/lib/Serialization clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Serialization clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSpec DelayedDiagnostic
     IdentifierResolver JumpDiagnostics MultiplexExternalSemaSource ParsedAttr Scope ScopeInfo Sema SemaARM
@@ -13,13 +13,13 @@ library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSp
     SemaStmtAsm SemaStmtAttr SemaSwift SemaTemplate SemaTemplateDeduction SemaTemplateDeductionGuide
     SemaTemplateInstantiate SemaTemplateInstantiateDecl SemaTemplateVariadic SemaType SemaTypeTraits SemaX86
     TypeLocBuilder
-    INCLUDES clang/lib/Sema clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Sema clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangLex clang/lib/Lex/ HeaderMap HeaderSearch InitHeaderSearch Lexer
     LiteralSupport MacroArgs MacroInfo ModuleMap ModuleMapFile PPCaching PPCallbacks
     PPDirectives PPExpressions PPLexerChange PPMacroExpansion Pragma Preprocessor
     PreprocessorLexer ScratchBuffer TextEncoding TokenConcatenation TokenLexer UnicodeCharSetsGenerated
-    INCLUDES clang/lib/Lex clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Lex clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangBasic clang/lib/Basic/ ASTSourceDescriptor Attributes Builtins BuiltinTraits
     CLWarnings CharInfo CodeGenOptions DarwinSDKInfo Diagnostic DiagnosticIDs FileEntry
@@ -27,10 +27,10 @@ library clangBasic clang/lib/Basic/ ASTSourceDescriptor Attributes Builtins Buil
     OperatorPrecedence ProfileList SimpleTypoCorrection
     SourceLocation SourceManager Stack StackExhaustionHandler TargetInfo Targets
     clang/lib/Basic/Targets/ AArch64 OSTargets X86 clang/lib/Basic/ TokenKinds Version Warnings
-    INCLUDES ${generated}/clang/lib/Basic clang/lib/Basic clang/include ${generated}/clang/include DEFINES
-    CLANG_BUILD_STATIC FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
+    INCLUDES ${generated}/clang/lib/Basic clang/lib/Basic clang/include ${generated}/clang/include FLAGS
+    linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangEdit clang/lib/Edit/ Commit EditedSource
-    INCLUDES clang/lib/Edit clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Edit clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDiagnostic ASTDumper
     ASTStructuralEquivalence ASTTypeTraits AttrImpl Availability Comment CommentBriefParser CommentCommandTraits
@@ -45,26 +45,26 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     PrintfFormatString QualTypeNames Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     SelectorLocationsKind Stmt StmtCXX StmtIterator StmtObjC StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
-    INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include DEFINES
-    CLANG_BUILD_STATIC FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
+    INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include FLAGS linux:-fno-common
+    linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAnalysisLifetimeSafety clang/lib/Analysis/LifetimeSafety/ Checker Facts FactsGenerator
     LifetimeAnnotations LifetimeSafety LiveOrigins LifetimeStats Loans LoanPropagation MovedLoans Origins
-    INCLUDES clang/lib/Analysis/LifetimeSafety clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC
+    INCLUDES clang/lib/Analysis/LifetimeSafety clang/include ${generated}/clang/include
     FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAnalysis clang/lib/Analysis/ AnalysisDeclContext CFG CFGReachabilityAnalysis
     CallGraph ConstructionContext Consumed PostOrderCFGView ReachableCode ThreadSafety
     ThreadSafetyCommon ThreadSafetyTIL UninitializedValues
-    INCLUDES clang/lib/Analysis clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Analysis clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangParse clang/lib/Parse/ ParseAST ParseCXXInlineMethods ParseDecl ParseDeclCXX ParseExpr ParseExprCXX
     ParseInit ParsePragma ParseStmt ParseStmtAsm ParseTemplate ParseTentative Parser ParseReflect
-    INCLUDES clang/lib/Parse clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Parse clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangOptions clang/lib/Options/ DriverOptions OptionUtils
-    INCLUDES clang/lib/Options clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Options clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangFrontendTool clang/lib/FrontendTool/ ExecuteCompilerInvocation
-    INCLUDES clang/lib/FrontendTool clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/FrontendTool clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangFrontend clang/lib/Frontend/
     CompilerInstance CompilerInvocation DependencyFile DiagnosticRenderer FrontendAction FrontendActions
@@ -72,16 +72,16 @@ library clangFrontend clang/lib/Frontend/
     MultiplexConsumer PrintPreprocessedOutput
     TextDiagnostic TextDiagnosticBuffer TextDiagnosticPrinter
    
-    INCLUDES clang/lib/Frontend clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Frontend clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangDriver clang/lib/Driver/ Action Compilation Distro Driver Job Multilib
     MultilibBuilder Phases Tool ToolChain clang/lib/Driver/ToolChains/Arch/ AArch64 X86
     clang/lib/Driver/ToolChains/ Clang CommonArgs Darwin Gnu Linux MSVC clang/lib/Driver/ Types
-    INCLUDES clang/lib/Driver clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/Driver clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangCodeGenUtils clang/lib/CodeGenUtils/ BackendDiagnosticHandler CallUtils ClassUtils EHPersonality
     ExprUtils FunctionUtils ItaniumCXXABIUtils LoopAttributes ModuleUtils RecordLayoutUtils StmtUtils TargetUtils
-    INCLUDES clang/lib/CodeGenUtils clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/CodeGenUtils clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangCodeGen clang/lib/CodeGen/ ABIInfo ABIInfoImpl BackendUtil CGAtomic CGBlocks CGBuiltin CGCXX CGCXXABI
     CGCall CGClass CGCleanup CGCoroutine CGDebugInfo CGDecl CGDeclCXX CGException CGExpr CGExprAgg CGExprCXX
@@ -91,12 +91,12 @@ library clangCodeGen clang/lib/CodeGen/ ABIInfo ABIInfoImpl BackendUtil CGAtomic
     ModuleLinker PatternInit QualTypeMapper SwiftCallingConv
     clang/lib/CodeGen/TargetBuiltins/ ARM X86 clang/lib/CodeGen/ TargetInfo clang/lib/CodeGen/Targets/ AArch64 X86
     clang/lib/CodeGen/ VarBypassDetector
-    INCLUDES clang/lib/CodeGen clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
+    INCLUDES clang/lib/CodeGen clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 program clang CRT clang/tools/driver/ driver cc1_main cc1as_main ${generated}/clang/tools/driver/ clang-driver
     llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include DEFINES
-    CLANG_BUILD_STATIC LLVM_BUILD_STATIC FLAGS linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables
+    INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include FLAGS
+    linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables
     x86_tables aarch64_tables clang_tables RESOURCE -DRC_FILE_VERSION=\"24.0.0git\" -DRC_INTERNAL_NAME=\"clang\"
     -DRC_PRODUCT_NAME=\"clang\" -DRC_PRODUCT_VERSION=\"24.0.0git\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
@@ -121,7 +121,7 @@ program clang-tblgen CRT clang/utils/TableGen/ ASTTableGen ClangASTNodesEmitter 
     ClangCommentCommandInfoEmitter ClangCommentHTMLNamedCharacterReferenceEmitter ClangCommentHTMLTagsEmitter
     ClangDiagnosticsEmitter ClangOpcodesEmitter ClangTypeNodesEmitter NeonEmitter SveEmitter TableGen
     llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES clang/utils/TableGen clang/include ${generated}/clang/include DEFINES LLVM_BUILD_STATIC FLAGS
+    INCLUDES clang/utils/TableGen clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types RESOURCE -DRC_FILE_VERSION=\"0\"
     -DRC_INTERNAL_NAME=\"clang-tblgen\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
     -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK

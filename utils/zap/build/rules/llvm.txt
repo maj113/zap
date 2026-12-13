@@ -311,7 +311,7 @@ library LLVMABI llvm/lib/ABI/ Types FunctionInfo TargetInfo DefaultTargetInfo IR
     INCLUDES llvm/lib/ABI FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/llvm/tools/llvm-profdata/
     llvm-profdata-driver llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES ${generated}/llvm/tools/llvm-profdata llvm/tools/llvm-profdata DEFINES LLVM_BUILD_STATIC DEPENDS
+    INCLUDES ${generated}/llvm/tools/llvm-profdata llvm/tools/llvm-profdata DEPENDS
     llvm_tables RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-profdata\" -DRC_PRODUCT_NAME=\"LLVM\"
     -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0
     -DRC_VERSION_FIELD_4=0 LINK linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu: OUTPUT
@@ -323,9 +323,9 @@ program llvm-profdata CRT llvm/tools/llvm-profdata/ llvm-profdata ${generated}/l
 objects LLVMTableGenBasic llvm/utils/TableGen/Basic/ ARMTargetDefEmitter Attributes CodeGenIntrinsics
     IntrinsicEmitter OptEmitter OptionParserEmitter PredicateExpanderDag RuntimeLibcallsEmitter RuntimeLibcalls
     SDNodeProperties TableGen TargetFeaturesEmitter TargetLibraryInfoEmitter VTEmitter
-    INCLUDES llvm/utils/TableGen/Basic DEFINES LLVM_BUILD_STATIC
+    INCLUDES llvm/utils/TableGen/Basic
 program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC OBJECTS LLVMTableGenBasic RESOURCE
+    INCLUDES llvm/utils/TableGen OBJECTS LLVMTableGenBasic RESOURCE
     -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\"
     -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
     linux:-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu LIBS LLVMSupport LLVMTableGen
@@ -334,7 +334,7 @@ program llvm-min-tblgen CRT llvm/utils/TableGen/ llvm-min-tblgen llvm/resources/
     windows:advapi32
 program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/ llvm-ar-driver llvm/resources/
     windows:windows_version_resource.rc
-    INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEFINES LLVM_BUILD_STATIC DEPENDS llvm_tables
+    INCLUDES ${generated}/llvm/tools/llvm-ar llvm/tools/llvm-ar DEPENDS llvm_tables
     x86_tables aarch64_tables RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-ar\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK
@@ -348,14 +348,14 @@ program llvm-ar CRT llvm/tools/llvm-ar/ llvm-ar ${generated}/llvm/tools/llvm-ar/
 objects LLVMTableGenCommon llvm/utils/TableGen/Common/ AsmWriterInst CodeGenDAGPatterns CodeGenHwModes
     CodeGenInstAlias CodeGenInstruction CodeGenRegisters CodeGenSchedule CodeGenTarget InfoByHwMode
     PredicateExpander SubtargetFeatureInfo Types Utils VarLenCodeEmitterGen
-    INCLUDES llvm/utils/TableGen/Common llvm/utils/TableGen llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC DEPENDS
+    INCLUDES llvm/utils/TableGen/Common llvm/utils/TableGen llvm/utils/TableGen DEPENDS
     llvm_tables
 program llvm-tblgen CRT llvm/utils/TableGen/ AsmMatcherEmitter AsmWriterEmitter CallingConvEmitter CodeEmitterGen
     CodeGenMapTable DAGISelEmitter DAGISelMatcher DAGISelMatcherEmitter DAGISelMatcherGen DAGISelMatcherOpt
     FastISelEmitter InstrInfoEmitter llvm-tblgen PseudoLoweringEmitter RegisterInfoEmitter SDNodeInfoEmitter
     SearchableTableEmitter SubtargetEmitter X86InstrMappingEmitter X86FoldTablesEmitter
     X86MnemonicTables X86RecognizableInstr llvm/resources/ windows:windows_version_resource.rc
-    INCLUDES llvm/utils/TableGen DEFINES LLVM_BUILD_STATIC DEPENDS llvm_tables OBJECTS LLVMTableGenBasic
+    INCLUDES llvm/utils/TableGen DEPENDS llvm_tables OBJECTS LLVMTableGenBasic
     LLVMTableGenCommon RESOURCE -DRC_FILE_VERSION=\"0\" -DRC_INTERNAL_NAME=\"llvm-tblgen\"
     -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24 -DRC_VERSION_FIELD_2=0
     -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 LINK

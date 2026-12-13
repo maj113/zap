@@ -1,9 +1,9 @@
 # --option multicall: one image, BUILD/toolchain/bin/zap.exe (LLVM's llvm-driver), holds clang, lld, llvm-ar and
 # llvm-profdata, each picking its personality from the name it runs as (Phase 4's single toolchain binary). The tools'
-# mains compile again as objects of it (no LLVM_BUILD_STATIC, which only the standalone images define).
+# mains compile again as objects of it.
 objects clang-objects clang/tools/driver/ driver cc1_main cc1as_main
-    INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include DEFINES
-    CLANG_BUILD_STATIC DEPENDS llvm_tables x86_tables aarch64_tables clang_tables
+    INCLUDES ${generated}/clang/tools/driver clang/tools/driver clang/include ${generated}/clang/include DEPENDS
+    llvm_tables x86_tables aarch64_tables clang_tables
 objects lld-objects lld/tools/lld/ lld
     INCLUDES lld/tools/lld lld/include FLAGS windows:-wd4530 windows:-wd4062 DEPENDS llvm_tables x86_tables
     aarch64_tables lld_tables
@@ -13,7 +13,7 @@ objects llvm-profdata-objects llvm/tools/llvm-profdata/ llvm-profdata
     INCLUDES llvm/tools/llvm-profdata DEPENDS llvm_tables
 configure ${config}/llvm/LLVMDriverTools.def ${generated}/llvm/tools/llvm-driver/LLVMDriverTools.def
 program llvm CRT llvm/resources/ windows:windows_version_resource.rc llvm/tools/llvm-driver/ llvm-driver INCLUDES
-    llvm/tools ${generated}/llvm/tools/llvm-driver DEFINES CLANG_BUILD_STATIC LLVM_BUILD_STATIC OBJECTS
+    llvm/tools ${generated}/llvm/tools/llvm-driver OBJECTS
     llvm-ar-objects llvm-profdata-objects lld-objects clang-objects RESOURCE -DRC_FILE_VERSION=\"0\"
     -DRC_INTERNAL_NAME=\"llvm-driver\" -DRC_PRODUCT_NAME=\"LLVM\" -DRC_PRODUCT_VERSION=\"0\" -DRC_VERSION_FIELD_1=24
     -DRC_VERSION_FIELD_2=0 -DRC_VERSION_FIELD_3=0 -DRC_VERSION_FIELD_4=0 OUTPUT toolchain/bin/zap LIBS lldCommon
