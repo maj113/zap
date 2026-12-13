@@ -43,8 +43,8 @@ bool CallGraphUpdater::finalize() {
       assert(DeadSCC && DeadSCC->size() == 1 &&
              &DeadSCC->begin()->getFunction() == DeadFn);
 
-      FAM->clear(*DeadFn, DeadFn->getName());
-      AM->clear(*DeadSCC, DeadSCC->getName());
+      FAM->clear(*DeadFn);
+      AM->clear(*DeadSCC);
       LCG->markDeadFunction(*DeadFn);
 
       // Mark the relevant parts of the call graph as invalid so we don't

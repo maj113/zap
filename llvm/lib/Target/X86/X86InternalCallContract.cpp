@@ -405,7 +405,7 @@ static void returnInRegisters(Function &F, unsigned ArgNo,
     Ret->eraseFromParent();
   }
 
-  FAM.clear(F, "");
+  FAM.clear(F);
   F.eraseFromParent();
 }
 

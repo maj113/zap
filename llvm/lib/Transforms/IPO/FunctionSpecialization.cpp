@@ -755,7 +755,7 @@ bool FunctionSpecializer::run() {
 void FunctionSpecializer::removeDeadFunctions() {
   for (Function *F : DeadFunctions) {
     if (FAM)
-      FAM->clear(*F, F->getName());
+      FAM->clear(*F);
 
     // Remove all the callsites that were proven unreachable once, and replace
     // them with poison.

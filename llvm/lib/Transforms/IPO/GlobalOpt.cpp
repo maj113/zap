@@ -2261,7 +2261,7 @@ PreservedAnalyses GlobalOptPass::run(Module &M, ModuleAnalysisManager &AM) {
     auto ChangedCFGCallback = [&FAM](Function &F) {
       FAM.invalidate(F, PreservedAnalyses::none());
     };
-    auto DeleteFnCallback = [&FAM](Function &F) { FAM.clear(F, F.getName()); };
+    auto DeleteFnCallback = [&FAM](Function &F) { FAM.clear(F); };
 
     if (!optimizeGlobalsInModule(M, DL, GetTLI, GetTTI, LookupDomTree,
                                  ChangedCFGCallback, DeleteFnCallback))

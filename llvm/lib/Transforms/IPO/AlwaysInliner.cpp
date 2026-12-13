@@ -122,7 +122,7 @@ bool AlwaysInlineImpl(
         InlinedComdatFunctions.push_back(&F);
       } else {
         if (FAM)
-          FAM->clear(F, F.getName());
+          FAM->clear(F);
         M.getFunctionList().erase(F);
         Changed = true;
       }
@@ -202,7 +202,7 @@ bool AlwaysInlineImpl(
     // The remaining functions are actually dead.
     for (Function *F : InlinedComdatFunctions) {
       if (FAM)
-        FAM->clear(*F, F->getName());
+        FAM->clear(*F);
       M.getFunctionList().erase(F);
       Changed = true;
     }
