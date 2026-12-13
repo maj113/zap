@@ -6148,7 +6148,7 @@ static Value *createWideInstruction(Instruction *NarrowInst,
   if (isa<SelectInst>(NarrowInst))
     return Builder.CreateSelect(
         NewOperands[0], NewOperands[1], NewOperands[2], /*Name=*/"",
-        ProfcheckDisableMetadataFixes ? nullptr : NarrowInst);
+        NarrowInst);
   if (isa<FreezeInst>(NarrowInst))
     return Builder.CreateFreeze(NewOperands[0]);
   if (auto *II = dyn_cast<IntrinsicInst>(NarrowInst))

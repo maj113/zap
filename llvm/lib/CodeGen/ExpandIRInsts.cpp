@@ -61,10 +61,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 static cl::opt<unsigned>
     ExpandFpConvertBits("expand-fp-convert-bits", cl::Hidden,
                         cl::init(IntegerType::MAX_INT_BITS),
@@ -997,14 +993,12 @@ static void expandIToFP(Instruction *IToFP) {
   // default case first (SwDefault), followed by each explicit case in the
   // order they were added (SwBB, then SwEpilog). Because the following cases
   // are rare, the defalut case is given a likely weight.
-  if (!ProfcheckDisableMetadataFixes) {
-    SI->setMetadata(
-        LLVMContext::MD_prof,
-        MDBuilder(SI->getContext())
-            .createBranchWeights({llvm::MDBuilder::kLikelyBranchWeight,
-                                  llvm::MDBuilder::kUnlikelyBranchWeight,
-                                  llvm::MDBuilder::kUnlikelyBranchWeight}));
-  }
+  SI->setMetadata(
+      LLVMContext::MD_prof,
+      MDBuilder(SI->getContext())
+          .createBranchWeights({llvm::MDBuilder::kLikelyBranchWeight,
+                                llvm::MDBuilder::kUnlikelyBranchWeight,
+                                llvm::MDBuilder::kUnlikelyBranchWeight}));
 
   // sw.bb:
   Builder.SetInsertPoint(SwBB);

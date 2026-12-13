@@ -70,21 +70,12 @@
 using namespace llvm;
 using namespace omp;
 
-static cl::opt<bool>
-    OptimisticAttributes("openmp-ir-builder-optimistic-attributes", cl::Hidden,
-                         cl::desc("Use optimistic attributes describing "
-                                  "'as-if' properties of runtime calls."),
-                         cl::init(false));
+// Whether runtime calls get attributes describing their 'as-if' properties.
+static constexpr bool OptimisticAttributes = false;
 
-static cl::opt<double> UnrollThresholdFactor(
-    "openmp-ir-builder-unroll-threshold-factor", cl::Hidden,
-    cl::desc("Factor for the unroll threshold to account for code "
-             "simplifications still taking place"),
-    cl::init(1.5));
-
-static cl::opt<bool> UseDefaultMaxThreads(
-    "openmp-ir-builder-use-default-max-threads", cl::Hidden,
-    cl::desc("Use a default max threads if none is provided."), cl::init(true));
+// Factor for the unroll threshold to account for code simplifications still
+// taking place.
+static constexpr double UnrollThresholdFactor = 1.5;
 
 #ifndef NDEBUG
 /// Return whether IP1 and IP2 are ambiguous, i.e. that inserting instructions

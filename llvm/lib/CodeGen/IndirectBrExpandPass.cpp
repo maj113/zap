@@ -51,10 +51,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "indirectbr-expand"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-} // namespace llvm
-
 namespace {
 
 class IndirectBrExpandLegacyPass : public FunctionPass {
@@ -324,7 +320,7 @@ bool runImpl(Function &F, const TargetLowering *TLI, DomTreeUpdater *DTU,
     DTU->applyUpdates(Updates);
   }
 
-  if (SkipProfileUpdates || ProfcheckDisableMetadataFixes) {
+  if (SkipProfileUpdates) {
     setExplicitlyUnknownBranchWeightsIfProfiled(*SI, DEBUG_TYPE);
     return true;
   }

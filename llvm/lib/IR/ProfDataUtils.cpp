@@ -26,10 +26,6 @@
 
 using namespace llvm;
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 // MD_prof nodes have the following layout
 //
 // In general:
@@ -406,9 +402,6 @@ void llvm::scaleProfData(Instruction &I, uint64_t S, uint64_t T) {
 
 void llvm::applyProfMetadataIfEnabled(
     Value *V, llvm::function_ref<void(Instruction *)> setMetadataCallback) {
-  if (!ProfcheckDisableMetadataFixes) {
-    if (Instruction *Inst = dyn_cast<Instruction>(V)) {
-      setMetadataCallback(Inst);
-    }
-  }
+  if (Instruction *Inst = dyn_cast<Instruction>(V))
+    setMetadataCallback(Inst);
 }

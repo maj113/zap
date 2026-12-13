@@ -29,10 +29,6 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "instcombine"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 /// This is the complement of getICmpCode, which turns an opcode and two
 /// operands into either a constant true or false, or a brand new ICmp
 /// instruction. The sign is passed in to determine which kind of predicate to
@@ -4108,20 +4104,17 @@ Instruction *InstCombinerImpl::FoldOrOfLogicalAnds(Value *Op0, Value *Op1) {
                                m_Not(m_Specific(SelOp0->getTrueValue())));
     if (MayNeedFreeze)
       C = Builder.CreateFreeze(C);
-    if (!ProfcheckDisableMetadataFixes) {
-      Value *C2 = nullptr, *A2 = nullptr, *B2 = nullptr;
-      if (match(Op0, m_LogicalAnd(m_Specific(C), m_Value(A2))) && SelOp0) {
-        return SelectInst::Create(C, A, B, "", nullptr, SelOp0);
-      } else if (match(Op1, m_LogicalAnd(m_Not(m_Value(C2)), m_Value(B2))) &&
-                 SelOp1) {
-        SelectInst *NewSI = SelectInst::Create(C, A, B, "", nullptr, SelOp1);
-        NewSI->swapProfMetadata();
-        return NewSI;
-      } else {
-        return createSelectInstWithUnknownProfile(C, A, B);
-      }
+    Value *C2 = nullptr, *A2 = nullptr, *B2 = nullptr;
+    if (match(Op0, m_LogicalAnd(m_Specific(C), m_Value(A2))) && SelOp0) {
+      return SelectInst::Create(C, A, B, "", nullptr, SelOp0);
+    } else if (match(Op1, m_LogicalAnd(m_Not(m_Value(C2)), m_Value(B2))) &&
+               SelOp1) {
+      SelectInst *NewSI = SelectInst::Create(C, A, B, "", nullptr, SelOp1);
+      NewSI->swapProfMetadata();
+      return NewSI;
+    } else {
+      return createSelectInstWithUnknownProfile(C, A, B);
     }
-    return SelectInst::Create(C, A, B);
   }
 
   // (!C && A) || (C && B)
@@ -4139,20 +4132,17 @@ Instruction *InstCombinerImpl::FoldOrOfLogicalAnds(Value *Op0, Value *Op1) {
                                m_Not(m_Specific(SelOp1->getTrueValue())));
     if (MayNeedFreeze)
       C = Builder.CreateFreeze(C);
-    if (!ProfcheckDisableMetadataFixes) {
-      Value *C2 = nullptr, *A2 = nullptr, *B2 = nullptr;
-      if (match(Op0, m_LogicalAnd(m_Not(m_Value(C2)), m_Value(A2))) && SelOp0) {
-        SelectInst *NewSI = SelectInst::Create(C, B, A, "", nullptr, SelOp0);
-        NewSI->swapProfMetadata();
-        return NewSI;
-      } else if (match(Op1, m_LogicalAnd(m_Specific(C), m_Value(B2))) &&
-                 SelOp1) {
-        return SelectInst::Create(C, B, A, "", nullptr, SelOp1);
-      } else {
-        return createSelectInstWithUnknownProfile(C, B, A);
-      }
+    Value *C2 = nullptr, *A2 = nullptr, *B2 = nullptr;
+    if (match(Op0, m_LogicalAnd(m_Not(m_Value(C2)), m_Value(A2))) && SelOp0) {
+      SelectInst *NewSI = SelectInst::Create(C, B, A, "", nullptr, SelOp0);
+      NewSI->swapProfMetadata();
+      return NewSI;
+    } else if (match(Op1, m_LogicalAnd(m_Specific(C), m_Value(B2))) &&
+               SelOp1) {
+      return SelectInst::Create(C, B, A, "", nullptr, SelOp1);
+    } else {
+      return createSelectInstWithUnknownProfile(C, B, A);
     }
-    return SelectInst::Create(C, B, A);
   }
 
   return nullptr;
@@ -5201,7 +5191,7 @@ bool InstCombinerImpl::sinkNotIntoOtherHandOfLogicalOp(Instruction &I) {
   } else {
     NewBinOp =
         Builder.CreateLogicalOp(NewOpc, Op0, Op1, I.getName() + ".not",
-                                ProfcheckDisableMetadataFixes ? nullptr : &I);
+                                &I);
     if (auto *NewSI = dyn_cast<SelectInst>(NewBinOp))
       NewSI->swapProfMetadata();
   }
@@ -5744,7 +5734,7 @@ Instruction *InstCombinerImpl::visitXor(BinaryOperator &I) {
         if (Op1SI->getCondition() == A)
           MDFrom = Op1SI;
       }
-      return (MDFrom == nullptr || ProfcheckDisableMetadataFixes)
+      return MDFrom == nullptr
                  ? createSelectInstWithUnknownProfile(A, NotB, C)
                  : SelectInst::Create(A, NotB, C, "", nullptr, MDFrom);
     }

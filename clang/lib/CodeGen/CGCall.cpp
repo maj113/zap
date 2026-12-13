@@ -6087,12 +6087,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
   LargestVectorWidth =
       std::max(LargestVectorWidth, getMaxVectorWidth(CI->getType()));
 
-  // Insert instrumentation or attach profile metadata at indirect call sites.
-  // For more details, see the comment before the definition of
-  // IPVK_IndirectCallTarget in InstrProfData.inc.
-  if (!CI->getCalledFunction())
-    PGO->valueProfile(Builder, llvm::IPVK_IndirectCallTarget, CI, CalleePtr);
-
   // In ObjC ARC mode with no ObjC ARC exception safety, tell the ARC
   // optimizer it can aggressively ignore unwind edges.
   if (CGM.getLangOpts().ObjCAutoRefCount)

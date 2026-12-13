@@ -74,47 +74,15 @@ using namespace llvm::SCEVPatternMatch;
 
 #define DEBUG_TYPE "loop-accesses"
 
-static cl::opt<ElementCount, true>
-    VectorizationFactor("force-vector-width", cl::Hidden,
-                        cl::desc("Sets the SIMD width. Zero is autoselect."),
-                        cl::location(VectorizerParams::VectorizationFactor));
 ElementCount VectorizerParams::VectorizationFactor;
-
-static cl::opt<unsigned, true>
-VectorizationInterleave("force-vector-interleave", cl::Hidden,
-                        cl::desc("Sets the vectorization interleave count. "
-                                 "Zero is autoselect."),
-                        cl::location(
-                            VectorizerParams::VectorizationInterleave));
 unsigned VectorizerParams::VectorizationInterleave;
-
-static cl::opt<unsigned, true> RuntimeMemoryCheckThreshold(
-    "runtime-memory-check-threshold", cl::Hidden,
-    cl::desc("When performing memory disambiguation checks at runtime do not "
-             "generate more than this number of comparisons (default = 8)."),
-    cl::location(VectorizerParams::RuntimeMemoryCheckThreshold), cl::init(8));
-unsigned VectorizerParams::RuntimeMemoryCheckThreshold;
-
-static cl::opt<unsigned, true> VectorizeMemoryCheckThreshold(
-    "vectorize-memory-check-threshold", cl::Hidden,
-    cl::desc("The maximum allowed number of runtime memory checks"),
-    cl::location(VectorizerParams::VectorizeMemoryCheckThreshold),
-    cl::init(128));
-unsigned VectorizerParams::VectorizeMemoryCheckThreshold;
+unsigned VectorizerParams::RuntimeMemoryCheckThreshold = 8;
+unsigned VectorizerParams::VectorizeMemoryCheckThreshold = 128;
 
 /// Maximum SIMD width.
 const unsigned VectorizerParams::MaxVectorWidth = 64;
 
-static cl::opt<bool, true> HoistRuntimeChecks(
-    "hoist-runtime-checks", cl::Hidden,
-    cl::desc(
-        "Hoist inner loop runtime memory checks to outer loop if possible"),
-    cl::location(VectorizerParams::HoistRuntimeChecks), cl::init(true));
-bool VectorizerParams::HoistRuntimeChecks;
-
-bool VectorizerParams::isInterleaveForced() {
-  return ::VectorizationInterleave.getNumOccurrences() > 0;
-}
+bool VectorizerParams::HoistRuntimeChecks = true;
 
 const SCEV *llvm::replaceSymbolicStrideSCEV(
     PredicatedScalarEvolution &PSE, const Loop *Lp,
@@ -565,7 +533,7 @@ bool RuntimePointerChecking::tryToCreateDiffCheck(
   // loop, then it's probably better to avoid creating diff checks because
   // they may not be hoisted. We should instead let llvm::addRuntimeChecks
   // do the expanded full range overlap checks, which can be hoisted.
-  if (HoistRuntimeChecks && InnerLoop->getParentLoop() &&
+  if (VectorizerParams::HoistRuntimeChecks && InnerLoop->getParentLoop() &&
       isa<SCEVAddRecExpr>(SinkStartInt) && isa<SCEVAddRecExpr>(SrcStartInt)) {
     auto *SrcStartAR = cast<SCEVAddRecExpr>(SrcStartInt);
     auto *SinkStartAR = cast<SCEVAddRecExpr>(SinkStartInt);

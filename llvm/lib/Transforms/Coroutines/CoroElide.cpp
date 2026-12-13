@@ -22,12 +22,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "coro-elide"
 
-#ifndef NDEBUG
-static cl::opt<std::string> CoroElideInfoOutputFilename(
-    "coro-elide-info-output-file", cl::value_desc("filename"),
-    cl::desc("File to record the coroutines got elided"), cl::Hidden);
-#endif
-
 namespace {
 // Created on demand if the coro-elide pass has work to do.
 class FunctionElideInfo {
@@ -126,20 +120,6 @@ static Instruction *getFirstNonAllocaInTheEntryBlock(Function *F) {
   llvm_unreachable("no terminator in the entry block");
 }
 
-#ifndef NDEBUG
-static std::unique_ptr<raw_fd_ostream> getOrCreateLogFile() {
-  assert(!CoroElideInfoOutputFilename.empty() &&
-         "coro-elide-info-output-file shouldn't be empty");
-  std::error_code EC;
-  auto Result = std::make_unique<raw_fd_ostream>(CoroElideInfoOutputFilename,
-                                                 EC, sys::fs::OF_Append);
-  if (!EC)
-    return Result;
-  llvm::errs() << "Error opening coro-elide-info-output-file '"
-               << CoroElideInfoOutputFilename << " for appending!\n";
-  return std::make_unique<raw_fd_ostream>(2, false); // stderr.
-}
-#endif
 
 void FunctionElideInfo::collectPostSplitCoroIds() {
   for (auto &I : instructions(this->ContainingFunction)) {
@@ -406,12 +386,6 @@ bool CoroIdElider::attemptElide() {
 
   if (EligibleForElide && FrameSizeAndAlign) {
     elideHeapAllocations(FrameSizeAndAlign->first, FrameSizeAndAlign->second);
-
-#ifndef NDEBUG
-      if (!CoroElideInfoOutputFilename.empty())
-        *getOrCreateLogFile() << "Elide " << CalleeCoroutineName << " in "
-                              << FEI.ContainingFunction->getName() << "\n";
-#endif
 
       ORE.emit([&]() {
         return OptimizationRemark(DEBUG_TYPE, "CoroElide", CoroId)

@@ -72,10 +72,6 @@ LoopVectorizeHints::LoopVectorizeHints(const VectorizeOptions &Opts,
   // Populate values with existing loop metadata.
   getHintsFromMetadata();
 
-  // force-vector-interleave overrides DisableInterleaving.
-  if (VectorizerParams::isInterleaveForced())
-    Interleave.Value = VectorizerParams::VectorizationInterleave;
-
   // Decide whether to enable scalable vectorization.
   auto ComputeScalable =
       [TTI](ScalableForceKind ForceScalableHint,

@@ -130,7 +130,7 @@ LLVM_ABI bool mustSuppressSpeculation(const LoadInst &LI);
 
 /// The default number of maximum instructions to scan in the block, used by
 /// FindAvailableLoadedValue().
-LLVM_ABI extern cl::opt<unsigned> DefMaxInstsToScan;
+inline constexpr unsigned DefMaxInstsToScan = 6;
 
 /// Scan backwards to see if we have the value of the given load available
 /// locally within a small number of instructions.

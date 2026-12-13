@@ -44,10 +44,6 @@ using namespace llvm::PatternMatch;
 
 #define DEBUG_TYPE "select-optimize"
 
-namespace llvm {
-extern cl::opt<bool> ProfcheckDisableMetadataFixes;
-}
-
 static cl::opt<unsigned> ColdOperandThreshold(
     "cold-operand-threshold",
     cl::desc("Maximum frequency of path for an operand to be considered cold."),
@@ -706,7 +702,7 @@ void SelectOptimizeImpl::convertProfitableSIGroups(SelectGroups &ProfSIGroups) {
       PN->setDebugLoc(SI.getI()->getDebugLoc());
     }
     Instruction *CondBr = IB.CreateCondBr(CondFr, TT, FT, SI.getI());
-    if (!ProfcheckDisableMetadataFixes && SelectWithProfile) {
+    if (SelectWithProfile) {
       CondBr->copyMetadata(*SelectWithProfile, {llvm::LLVMContext::MD_prof});
       if (SelectWithProfileIsInverted)
         CondBr->swapProfMetadata();

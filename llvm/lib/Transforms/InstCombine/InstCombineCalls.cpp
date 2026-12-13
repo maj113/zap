@@ -3408,7 +3408,7 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
         // profile metadata) from the original select instruction.
         SelectInst *SI = SelectInst::Create(
             Cond, AbsT, AbsF, "", nullptr,
-            ProfcheckDisableMetadataFixes ? nullptr : cast<Instruction>(Arg));
+            cast<Instruction>(Arg));
         SI->setFastMathFlags(II->getFastMathFlags() |
                              cast<SelectInst>(Arg)->getFastMathFlags());
         // Can't copy nsz to select, as even with the nsz flag the fabs result
@@ -3580,12 +3580,12 @@ Instruction *InstCombinerImpl::visitCallInst(CallInst &CI) {
         NewLdexp = Builder.CreateLdexp(Src, SelectLHS, II);
         Select = Builder.CreateSelect(
             SelectCond, NewLdexp, Src, "",
-            ProfcheckDisableMetadataFixes ? nullptr : SelectInst);
+            SelectInst);
       } else if (match(SelectLHS, m_ZeroInt())) {
         NewLdexp = Builder.CreateLdexp(Src, SelectRHS, II);
         Select = Builder.CreateSelect(
             SelectCond, Src, NewLdexp, "",
-            ProfcheckDisableMetadataFixes ? nullptr : SelectInst);
+            SelectInst);
       }
 
       if (NewLdexp) {

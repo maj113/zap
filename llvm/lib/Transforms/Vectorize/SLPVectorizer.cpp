@@ -25620,11 +25620,10 @@ void BoUpSLP::versionBlocksForRuntimeChecks() {
   // The scalar fallback is taken only when the runtime alias check detects a
   // conflict, which is expected to be rare, so bias the guard towards the
   // vector path.
-  if (!ProfcheckDisableMetadataFixes)
-    setBranchWeights(
-        *Guard,
-        {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
-        /*IsExpected=*/false);
+  setBranchWeights(
+      *Guard,
+      {MDBuilder::kUnlikelyBranchWeight, MDBuilder::kLikelyBranchWeight},
+      /*IsExpected=*/false);
 
   // The continuation block is the new predecessor of the original successors.
   for (BasicBlock *Succ : successors(Term))

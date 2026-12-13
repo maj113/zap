@@ -2567,8 +2567,6 @@ bool SelectionDAGBuilder::shouldKeepJumpConditionsTogether(
     // of the condition.
     BasicBlock *IfTrue = I.getSuccessor(0);
     BasicBlock *IfFalse = I.getSuccessor(1);
-    if (ProfcheckDisableMetadataFixes)
-      std::swap(IfTrue, IfFalse);
 
     std::optional<bool> Likely;
     if (BPI->isEdgeHot(I.getParent(), IfTrue))

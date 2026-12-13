@@ -142,10 +142,6 @@ bool llvm::VerifySCEV = true;
 bool llvm::VerifySCEV = false;
 #endif
 
-static cl::opt<bool, true> VerifySCEVOpt(
-    "verify-scev", cl::Hidden, cl::location(VerifySCEV),
-    cl::desc("Verify ScalarEvolution's backedge taken counts (slow)"));
-
 //===----------------------------------------------------------------------===//
 //                           SCEV class definitions
 //===----------------------------------------------------------------------===//
