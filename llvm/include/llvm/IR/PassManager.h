@@ -291,12 +291,6 @@ private:
   /// Map type from IRUnitT pointer to our custom list type.
   using AnalysisResultListMapT = DenseMap<IRUnitT *, AnalysisResultListT>;
 
-  /// Map type from a pair of analysis ID and IRUnitT pointer to the result in
-  /// a particular result list (which is where the actual analysis result is
-  /// stored).
-  using AnalysisResultMapT =
-      DenseMap<std::pair<AnalysisKey *, IRUnitT *>, ResultConceptT *>;
-
 public:
   /// API to communicate dependencies between analyses during invalidation.
   ///
@@ -356,13 +350,13 @@ public:
         return IMapI->second;
 
       // Otherwise look up the result object.
-      auto RI = Results.find({ID, &IR});
-      assert(RI != Results.end() &&
+      ResultConceptT *CachedResult = Manager.getCachedResultImpl(ID, IR);
+      assert(CachedResult &&
              "Trying to invalidate a dependent result that isn't in the "
              "manager's cache is always an error, likely due to a stale result "
              "handle!");
 
-      auto &Result = static_cast<ResultT &>(*RI->second);
+      auto &Result = static_cast<ResultT &>(*CachedResult);
 
       // Insert into the map whether the result should be invalidated and return
       // that. Note that we cannot reuse IMapI and must do a fresh insert here,
@@ -380,11 +374,11 @@ public:
     }
 
     Invalidator(SmallDenseMap<AnalysisKey *, bool, 32> &IsResultInvalidated,
-                const AnalysisResultMapT &Results)
-        : IsResultInvalidated(IsResultInvalidated), Results(Results) {}
+                const AnalysisManager &Manager)
+        : IsResultInvalidated(IsResultInvalidated), Manager(Manager) {}
 
     SmallDenseMap<AnalysisKey *, bool, 32> &IsResultInvalidated;
-    const AnalysisResultMapT &Results;
+    const AnalysisManager &Manager;
   };
 
   /// Construct an empty analysis manager.
@@ -393,12 +387,7 @@ public:
   AnalysisManager &operator=(AnalysisManager &&);
 
   /// Returns true if the analysis manager has an empty results cache.
-  bool empty() const {
-    assert(AnalysisResults.empty() == AnalysisResultLists.empty() &&
-           "The storage and index of analysis results disagree on how many "
-           "there are!");
-    return AnalysisResults.empty();
-  }
+  bool empty() const { return AnalysisResultLists.empty(); }
 
   /// Clear any cached analysis results for a single unit of IR.
   ///
@@ -414,8 +403,8 @@ public:
   /// IR units itself has potentially changed, and thus we can't even look up a
   /// a result and invalidate/clear it directly.
   void clear() {
-    AnalysisResults.clear();
     AnalysisResultLists.clear();
+    forgetLastUnit();
   }
 
   /// Returns true if the specified analysis pass is registered.
@@ -466,7 +455,7 @@ public:
   void verifyNotInvalidated(IRUnitT &IR, typename PassT::Result *Result) const {
     PreservedAnalyses PA = PreservedAnalyses::none();
     SmallDenseMap<AnalysisKey *, bool, 32> IsResultInvalidated;
-    Invalidator Inv(IsResultInvalidated, AnalysisResults);
+    Invalidator Inv(IsResultInvalidated, *this);
     assert(!Result->invalidate(IR, PA, Inv) &&
            "Cached result cannot be invalidated");
   }
@@ -525,7 +514,6 @@ public:
         llvm::find_if(ResultsList, [&ID](auto &E) { return E.first == ID; });
     assert(I != ResultsList.end() && "Analysis must be available");
     ResultsList.erase(I);
-    AnalysisResults.erase({ID, &IR});
   }
 
 private:
@@ -549,11 +537,36 @@ private:
   ResultConceptT &getResultImpl(AnalysisKey *ID, IRUnitT &IR,
                                 ExtraArgTs... ExtraArgs);
 
-  /// Get a cached analysis result or return null.
+  /// The results cached for an IR unit, or null. Passes query several
+  /// analyses of one unit in a row, so the last unit's list is remembered.
+  AnalysisResultListT *findResultList(IRUnitT &IR) const {
+    if (&IR != LastUnit) {
+      auto It = AnalysisResultLists.find(&IR);
+      LastUnit = &IR;
+      // The lists are logically mutable cache storage, as the results are.
+      LastUnitResults =
+          It == AnalysisResultLists.end()
+              ? nullptr
+              : const_cast<AnalysisResultListT *>(&It->second);
+    }
+    return LastUnitResults;
+  }
+
+  /// Drop the remembered unit; any insertion into or erasure from
+  /// AnalysisResultLists may move the lists.
+  void forgetLastUnit() const {
+    LastUnit = nullptr;
+    LastUnitResults = nullptr;
+  }
+
+  /// Get a cached analysis result or return null. A unit holds a few
+  /// results, so a linear scan of its list beats hashing (ID, unit) pairs.
   ResultConceptT *getCachedResultImpl(AnalysisKey *ID, IRUnitT &IR) const {
-    typename AnalysisResultMapT::const_iterator RI =
-        AnalysisResults.find({ID, &IR});
-    return RI == AnalysisResults.end() ? nullptr : RI->second;
+    if (AnalysisResultListT *Results = findResultList(IR))
+      for (auto &[ResultID, Result] : *Results)
+        if (ResultID == ID)
+          return Result.get();
+    return nullptr;
   }
 
   /// Map type from analysis pass ID to pass concept pointer.
@@ -563,15 +576,15 @@ private:
   /// Collection of analysis passes, indexed by ID.
   AnalysisPassMapT AnalysisPasses;
 
-  /// Map from IR unit to a list of analysis results.
+  /// Map from IR unit to a list of analysis results, in creation order.
   ///
   /// Provides linear time removal of all analysis results for a IR unit and
   /// the ultimate storage for a particular cached analysis result.
   AnalysisResultListMapT AnalysisResultLists;
 
-  /// Map from an analysis ID and IR unit to a particular cached
-  /// analysis result.
-  AnalysisResultMapT AnalysisResults;
+  /// The unit findResultList looked up last and its list (null if none).
+  mutable IRUnitT *LastUnit = nullptr;
+  mutable AnalysisResultListT *LastUnitResults = nullptr;
 };
 
 extern template class LLVM_TEMPLATE_ABI AnalysisManager<Module>;
