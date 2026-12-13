@@ -427,6 +427,32 @@ static void p_ere(struct parse *p,
 /*
  - p_ere_exp - parse one subERE, an atom possibly followed by a repetition op
  */
+/*
+ - hexpair - the value of two characters as strtol() parses them in base 16
+ - when it takes both: an optional space, an optional sign, hex digits
+ */
+static int hexpair(char first, char second, int *val) {
+  const char s[2] = {first, second};
+  int i = 0, v = 0, digits = 0, negative = 0;
+  if (s[0] == ' ' || (unsigned)(s[0] - '\t') < 5)
+    i++;
+  if (i < 2 && (s[i] == '+' || s[i] == '-'))
+    negative = s[i++] == '-';
+  for (; i < 2; i++, digits++) {
+    char c = s[i];
+    if ((unsigned)(c - '0') < 10)
+      v = v * 16 + (c - '0');
+    else if ((unsigned)((c | 32) - 'a') < 6)
+      v = v * 16 + ((c | 32) - 'a' + 10);
+    else
+      return 0;
+  }
+  if (!digits)
+    return 0;
+  *val = negative ? -v : v;
+  return 1;
+}
+
 static void p_ere_exp(struct parse *p) {
   char c;
   sopno pos;
@@ -530,18 +556,11 @@ static void p_ere_exp(struct parse *p) {
       /* Support \xAA hexadecimal escape sequences. \x must be followed by
        * exactly two hex digits, otherwise it is interpreted literally.
        */
-      char hexstr[3] = {0};
-      char *hexp;
       int val;
-      if (MORE2()) {
-        hexstr[0] = PEEK();
-        hexstr[1] = PEEK2();
-        val = strtol(hexstr, &hexp, 16);
-        if (*hexp == '\0') {
-          NEXT2();
-          uncased(p, (char)val);
-          break;
-        }
+      if (MORE2() && hexpair(PEEK(), PEEK2(), &val)) {
+        NEXT2();
+        uncased(p, (char)val);
+        break;
       }
       ordinary(p, 'x');
       break;
@@ -872,7 +891,7 @@ static void p_bracket(struct parse *p) {
     int ci;
 
     for (i = p->g->csetsize - 1; i >= 0; i--)
-      if (CHIN(cs, i) && isalpha(i)) {
+      if (CHIN(cs, i) && reg_isalpha(i)) {
         ci = othercase(i);
         if (ci != i)
           CHadd(cs, ci);
@@ -976,7 +995,7 @@ static void p_b_cclass(struct parse *p, cset *cs) {
   const char *u;
   char c;
 
-  while (MORE() && isalpha((uch)PEEK()))
+  while (MORE() && reg_isalpha((uch)PEEK()))
     NEXT();
   len = p->next - sp;
   for (cp = cclasses; cp->name != NULL; cp++)
@@ -1056,11 +1075,11 @@ p_b_coll_elem(struct parse *p, int endc) /* name ended by endc,']' */
 static char /* if no counterpart, return ch */
 othercase(int ch) {
   ch = (uch)ch;
-  assert(isalpha(ch));
-  if (isupper(ch))
-    return ((uch)tolower(ch));
-  else if (islower(ch))
-    return ((uch)toupper(ch));
+  assert(reg_isalpha(ch));
+  if (reg_isupper(ch))
+    return ((uch)(ch + 'a' - 'A'));
+  else if (reg_islower(ch))
+    return ((uch)(ch - 'a' + 'A'));
   else /* peculiar, but could happen */
     return (ch);
 }
@@ -1103,7 +1122,7 @@ static void uncased(struct parse *p, int ch) {
  - ordinary - emit an ordinary character
  */
 static void ordinary(struct parse *p, int ch) {
-  if ((p->g->cflags & REG_ICASE) && isalpha((uch)ch) && othercase(ch) != ch)
+  if ((p->g->cflags & REG_ICASE) && reg_isalpha((uch)ch) && othercase(ch) != ch)
     bothcases(p, ch);
   else
     uncased(p, ch);

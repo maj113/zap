@@ -160,6 +160,6 @@ struct re_guts {
 
 /* misc utilities */
 #define	OUT	(CHAR_MAX+1)	/* a non-character value */
-#define	ISWORD(c)	(isalnum(c&0xff) || (c) == '_')
+#define	ISWORD(c)	(reg_isalnum(c&0xff) || (c) == '_')
 
 #endif
