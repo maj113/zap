@@ -61,9 +61,6 @@ public:
   /// Return the filename of the headermap.
   StringRef getFileName() const;
 
-  /// Print the contents of this headermap to stderr.
-  void dump() const;
-
   /// Return key for specifed path.
   StringRef reverseLookupFilename(StringRef DestPath) const;
 
@@ -90,7 +87,6 @@ public:
   /// look like a HeaderMap, it gives up and returns null.
   static std::unique_ptr<HeaderMap> Create(FileEntryRef FE, FileManager &FM);
 
-  using HeaderMapImpl::dump;
   using HeaderMapImpl::forEachKey;
   using HeaderMapImpl::getFileName;
   using HeaderMapImpl::lookupFilename;

@@ -373,13 +373,6 @@ class HeaderSearch {
   /// whether they were valid or not.
   llvm::DenseMap<const FileEntry *, bool> ParsedModuleMaps;
 
-  // A map of discovered headers with their associated include file name.
-  llvm::DenseMap<const FileEntry *, llvm::SmallString<64>> IncludeNames;
-
-  /// Uniqued set of framework names, which is used to track which
-  /// headers were included as framework headers.
-  llvm::StringSet<llvm::BumpPtrAllocator> FrameworkNames;
-
   /// Entity used to resolve the identifier IDs of controlling
   /// macros into IdentifierInfo pointers, and keep the identifire up to date,
   /// as needed.
@@ -442,9 +435,6 @@ public:
   void SetSearchPaths(std::vector<DirectoryLookup> dirs, unsigned angledDirIdx,
                       unsigned systemDirIdx,
                       llvm::DenseMap<unsigned, unsigned> searchDirToHSEntry);
-
-  /// Add an additional search path.
-  void AddSearchPath(const DirectoryLookup &dir, bool isAngled);
 
   /// Add an additional system search path.
   void AddSystemSearchPath(const DirectoryLookup &dir) {
@@ -792,17 +782,6 @@ public:
                                  unsigned *Offset = nullptr,
                                  StringRef OriginalModuleMapFile = StringRef());
 
-  /// Parse the module map \p File, without loading the modules.
-  /// Requires lazily loaded module maps.
-  ///
-  /// \param File The module map file.
-  /// \param IsSystem Whether this file is in a system header directory.
-  /// \param ImplicitlyDiscovered Whether this file was found by module map
-  ///        search.
-  /// \returns true if an error occurred, false otherwise.
-  bool parseModuleMapFile(FileEntryRef File, bool IsSystem,
-                          bool ImplicitlyDiscovered);
-
   /// Collect the set of all known, top-level modules.
   ///
   /// \param Modules Will be filled with the set of known, top-level modules.
@@ -810,18 +789,6 @@ public:
 
   /// Load all known, top-level system modules.
   void loadTopLevelSystemModules();
-
-  /// Find the module map that defines the top-level module \p ModuleName,
-  /// without loading it.
-  /// Requires lazily loaded module maps.
-  ///
-  /// \param AllowExtraModuleMapSearch Whether we allow to search modulemaps
-  /// in subdirectories.
-  ///
-  /// \returns The module map file, or std::nullopt if not found.
-  OptionalFileEntryRef
-  lookupModuleMapFileForModule(StringRef ModuleName,
-                               bool AllowExtraModuleMapSearch = false);
 
 private:
   /// Lookup a module by name, with retry support for private counterparts of
@@ -995,16 +962,6 @@ public:
   /// Get the index of the given search directory.
   unsigned searchDirIdx(const DirectoryLookup &DL) const;
 
-  /// Retrieve a uniqued framework name.
-  StringRef getUniqueFrameworkName(StringRef Framework);
-
-  /// Retrieve the include name for the header.
-  ///
-  /// \param File The entry for a given header.
-  /// \returns The name of how the file was included when the header's location
-  /// was resolved.
-  StringRef getIncludeNameForHeader(const FileEntry *File) const;
-
   /// Suggest a path by which the specified file could be found, for use in
   /// diagnostics to suggest a #include. Returned path will only contain forward
   /// slashes as separators. MainFile is the absolute path of the file that we
@@ -1040,8 +997,6 @@ public:
   unsigned NumMultiIncludeFileOptzn = 0;
   unsigned NumFrameworkLookups = 0;
   unsigned NumSubFrameworkLookups = 0;
-
-  size_t getTotalMemory() const;
 
 private:
   /// Describes what happened when we tried to load or parse a module map file.

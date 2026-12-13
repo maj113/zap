@@ -146,8 +146,6 @@ struct ModuleMapFile {
   bool IsSystem;
   bool ImplicitlyDiscovered;
   std::vector<TopLevelDecl> Decls;
-
-  void dump(llvm::raw_ostream &out) const;
 };
 
 /// Parse a module map file into an in memory representation.
