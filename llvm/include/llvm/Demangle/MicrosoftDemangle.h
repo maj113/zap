@@ -159,7 +159,6 @@ public:
   // True if an error occurred.
   bool Error = false;
 
-  DEMANGLE_ABI void dumpBackReferences();
 
 private:
   SymbolNode *demangleEncodedSymbol(std::string_view &MangledName,
