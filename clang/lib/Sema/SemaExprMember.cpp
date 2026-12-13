@@ -596,7 +596,7 @@ static bool LookupMemberExprInRecord(Sema &SemaRef, LookupResult &R,
 static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
                                    ExprResult &BaseExpr, bool &IsArrow,
                                    SourceLocation OpLoc, CXXScopeSpec &SS,
-                                   Decl *ObjCImpDecl, bool HasTemplateArgs,
+                                   bool HasTemplateArgs,
                                    SourceLocation TemplateKWLoc);
 
 ExprResult Sema::BuildMemberReferenceExpr(
@@ -620,7 +620,6 @@ ExprResult Sema::BuildMemberReferenceExpr(
     ExprResult BaseResult = Base;
     ExprResult Result =
         LookupMemberExpr(*this, R, BaseResult, IsArrow, OpLoc, SS,
-                         ExtraArgs ? ExtraArgs->ObjCImpDecl : nullptr,
                          TemplateArgs != nullptr, TemplateKWLoc);
 
     if (BaseResult.isInvalid())
@@ -849,7 +848,7 @@ Sema::BuildMemberReferenceExpr(Expr *BaseExpr, QualType BaseExprType,
         CXXScopeSpec TempSS(SS);
         RetryExpr = ActOnMemberAccessExpr(
             ExtraArgs->S, RetryExpr.get(), OpLoc, tok::arrow, TempSS,
-            TemplateKWLoc, ExtraArgs->Id, ExtraArgs->ObjCImpDecl);
+            TemplateKWLoc, ExtraArgs->Id);
       }
       if (Trap.hasErrorOccurred())
         RetryExpr = ExprError();
@@ -1105,13 +1104,10 @@ Sema::PerformMemberExprBaseConversion(Expr *Base, bool IsArrow) {
 ///    the provided structure.  It will take over from there.
 ///  * Otherwise, the returned expression will be produced in place of
 ///    an ordinary member expression.
-///
-/// The ObjCImpDecl bit is a gross hack that will need to be properly
-/// fixed for ObjC++.
 static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
                                    ExprResult &BaseExpr, bool &IsArrow,
                                    SourceLocation OpLoc, CXXScopeSpec &SS,
-                                   Decl *ObjCImpDecl, bool HasTemplateArgs,
+                                   bool HasTemplateArgs,
                                    SourceLocation TemplateKWLoc) {
   assert(BaseExpr.get() && "no base expression");
 
@@ -1238,7 +1234,7 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       // Recurse as an -> access.
       IsArrow = true;
       return LookupMemberExpr(S, R, BaseExpr, IsArrow, OpLoc, SS,
-                              ObjCImpDecl, HasTemplateArgs, TemplateKWLoc);
+                              HasTemplateArgs, TemplateKWLoc);
     }
   }
 
@@ -1252,7 +1248,7 @@ static ExprResult LookupMemberExpr(Sema &S, LookupResult &R,
       return ExprError();
     BaseExpr = S.DefaultFunctionArrayConversion(BaseExpr.get());
     return LookupMemberExpr(S, R, BaseExpr, IsArrow, OpLoc, SS,
-                            ObjCImpDecl, HasTemplateArgs, TemplateKWLoc);
+                            HasTemplateArgs, TemplateKWLoc);
   }
 
   S.Diag(OpLoc, diag::err_typecheck_member_reference_struct_union)
@@ -1265,7 +1261,7 @@ ExprResult Sema::ActOnMemberAccessExpr(Scope *S, Expr *Base,
                                        SourceLocation OpLoc,
                                        tok::TokenKind OpKind, CXXScopeSpec &SS,
                                        SourceLocation TemplateKWLoc,
-                                       UnqualifiedId &Id, Decl *ObjCImpDecl) {
+                                       UnqualifiedId &Id) {
   // Warn about the explicit constructor calls Microsoft extension.
   if (getLangOpts().MicrosoftExt &&
       Id.getKind() == UnqualifiedIdKind::IK_ConstructorName)
@@ -1290,7 +1286,7 @@ ExprResult Sema::ActOnMemberAccessExpr(Scope *S, Expr *Base,
   if (Result.isInvalid()) return ExprError();
   Base = Result.get();
 
-  ActOnMemberAccessExtraArgs ExtraArgs = {S, Id, ObjCImpDecl};
+  ActOnMemberAccessExtraArgs ExtraArgs = {S, Id};
   ExprResult Res = BuildMemberReferenceExpr(
       Base, Base->getType(), OpLoc, IsArrow, SS, TemplateKWLoc,
       FirstQualifierInScope, NameInfo, TemplateArgs, S, &ExtraArgs);
