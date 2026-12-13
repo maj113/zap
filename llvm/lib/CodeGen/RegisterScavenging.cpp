@@ -106,14 +106,6 @@ Register RegScavenger::FindUnusedReg(const TargetRegisterClass *RC) const {
   return 0;
 }
 
-BitVector RegScavenger::getRegsAvailable(const TargetRegisterClass *RC) {
-  BitVector Mask(TRI->getNumRegs());
-  for (Register Reg : *RC)
-    if (!isRegUsed(Reg))
-      Mask.set(Reg.id());
-  return Mask;
-}
-
 /// Given the bitvector \p Available of free register units at position
 /// \p From. Search backwards to find a register that is part of \p
 /// Candidates and not used/clobbered until the point \p To. If there is
@@ -497,38 +489,3 @@ void llvm::scavengeFrameVirtualRegs(MachineFunction &MF, RegScavenger &RS) {
   MRI.clearVirtRegs();
   MF.getProperties().setNoVRegs();
 }
-
-namespace {
-
-/// This class runs register scavenging independ of the PrologEpilogInserter.
-/// This is used in for testing.
-class ScavengerTest : public MachineFunctionPass {
-public:
-  static char ID;
-
-  ScavengerTest() : MachineFunctionPass(ID) {}
-
-  bool runOnMachineFunction(MachineFunction &MF) override {
-    const TargetSubtargetInfo &STI = MF.getSubtarget();
-    const TargetFrameLowering &TFL = *STI.getFrameLowering();
-
-    RegScavenger RS;
-    // Let's hope that calling those outside of PrologEpilogueInserter works
-    // well enough to initialize the scavenger with some emergency spillslots
-    // for the target.
-    BitVector SavedRegs;
-    TFL.determineCalleeSaves(MF, SavedRegs, &RS);
-    TFL.processFunctionBeforeFrameFinalized(MF, &RS);
-
-    // Let's scavenge the current function
-    scavengeFrameVirtualRegs(MF, RS);
-    return true;
-  }
-};
-
-} // end anonymous namespace
-
-char ScavengerTest::ID;
-
-INITIALIZE_PASS(ScavengerTest, "scavenger-test",
-                "Scavenge virtual registers inside basic blocks", false, false)

@@ -164,7 +164,6 @@ LLVM_ABI void initializeSSAMachineSchedulerLegacyPass(PassRegistry &);
 LLVM_ABI void initializeSelectOptimizePass(PassRegistry &);
 LLVM_ABI void initializeScalarEvolutionWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeScalarizeMaskedMemIntrinLegacyPassPass(PassRegistry &);
-LLVM_ABI void initializeScavengerTestPass(PassRegistry &);
 LLVM_ABI void initializeScopedNoAliasAAWrapperPassPass(PassRegistry &);
 LLVM_ABI void initializeShrinkWrapLegacyPass(PassRegistry &);
 LLVM_ABI void initializeSjLjEHPreparePass(PassRegistry &);

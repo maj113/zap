@@ -105,7 +105,7 @@ private:
   /// on this path through the function. A register operand with true value of
   /// this flag must be the last use of the register, a register operand with
   /// false value may or may not be the last use of the register. After regalloc
-  /// we can use recomputeLivenessFlags to get precise kill flags.
+  /// we can recompute liveness to get precise kill flags.
   /// For defs: IsDead - True if this register is never used by a subsequent
   /// instruction.
   /// This is only valid on register operands.
@@ -783,35 +783,11 @@ public:
   /// the setImm method should be used.
   LLVM_ABI void ChangeToImmediate(int64_t ImmVal, unsigned TargetFlags = 0);
 
-  /// ChangeToFPImmediate - Replace this operand with a new FP immediate operand
-  /// of the specified value.  If an operand is known to be an FP immediate
-  /// already, the setFPImm method should be used.
-  LLVM_ABI void ChangeToFPImmediate(const ConstantFP *FPImm,
-                                    unsigned TargetFlags = 0);
-
   /// ChangeToES - Replace this operand with a new external symbol operand.
   LLVM_ABI void ChangeToES(const char *SymName, unsigned TargetFlags = 0);
 
-  /// ChangeToGA - Replace this operand with a new global address operand.
-  LLVM_ABI void ChangeToGA(const GlobalValue *GV, int64_t Offset,
-                           unsigned TargetFlags = 0);
-
-  /// ChangeToBA - Replace this operand with a new block address operand.
-  LLVM_ABI void ChangeToBA(const BlockAddress *BA, int64_t Offset,
-                           unsigned TargetFlags = 0);
-
-  /// ChangeToCPI - Replace this operand with a new constant pool index operand.
-  LLVM_ABI void ChangeToCPI(unsigned Idx, int Offset, unsigned TargetFlags = 0);
-
-  /// ChangeToMCSymbol - Replace this operand with a new MC symbol operand.
-  LLVM_ABI void ChangeToMCSymbol(MCSymbol *Sym, unsigned TargetFlags = 0);
-
   /// Replace this operand with a frame index.
   LLVM_ABI void ChangeToFrameIndex(int Idx, unsigned TargetFlags = 0);
-
-  /// Replace this operand with a target index.
-  LLVM_ABI void ChangeToTargetIndex(unsigned Idx, int64_t Offset,
-                                    unsigned TargetFlags = 0);
 
   /// Replace this operand with an Instruction Reference.
   LLVM_ABI void ChangeToDbgInstrRef(unsigned InstrIdx, unsigned OpIdx,
@@ -823,11 +799,6 @@ public:
   LLVM_ABI void ChangeToRegister(Register Reg, bool isDef, bool isImp = false,
                                  bool isKill = false, bool isDead = false,
                                  bool isUndef = false, bool isDebug = false);
-
-  /// getTargetIndexName - If this MachineOperand is a TargetIndex that has a
-  /// name, attempt to get the name. Returns nullptr if the TargetIndex does not
-  /// have a name. Asserts if MO is not a TargetIndex.
-  LLVM_ABI const char *getTargetIndexName() const;
 
   //===--------------------------------------------------------------------===//
   // Construction methods.

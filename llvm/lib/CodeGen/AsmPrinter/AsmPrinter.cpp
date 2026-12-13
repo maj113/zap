@@ -362,7 +362,7 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
     return &getAnalysis<LazyMachineBlockFrequencyInfoPass>().getBFI();
   };
   AssertDebugEHFinalized = [&]() {
-    assert(!DD && Handlers.size() == NumUserHandlers &&
+    assert(!DD && Handlers.empty() &&
            "Debug/EH info didn't get finalized");
   };
 }
@@ -2502,11 +2502,9 @@ bool AsmPrinter::doFinalization(Module &M) {
   for (auto &Handler : EHHandlers)
     Handler->endModule();
 
-  // This deletes all the ephemeral handlers that AsmPrinter added, while
-  // keeping all the user-added handlers alive until the AsmPrinter is
-  // destroyed.
+  // This deletes all the handlers that AsmPrinter added.
   EHHandlers.clear();
-  Handlers.erase(Handlers.begin() + NumUserHandlers, Handlers.end());
+  Handlers.clear();
   DD = nullptr;
 
   // If the target wants to know about weak references, print them all.
@@ -4317,12 +4315,6 @@ isBlockOnlyReachableByFallthrough(const MachineBasicBlock *MBB) const {
   return true;
 }
 
-void AsmPrinter::addAsmPrinterHandler(
-    std::unique_ptr<AsmPrinterHandler> Handler) {
-  Handlers.insert(Handlers.begin(), std::move(Handler));
-  NumUserHandlers++;
-}
-
 /// Pin vtables to this file.
 AsmPrinterHandler::~AsmPrinterHandler() = default;
 
@@ -4368,10 +4360,6 @@ void AsmPrinter::emitPatchableFunctionEntries() {
 
 uint16_t AsmPrinter::getDwarfVersion() const {
   return OutStreamer->getContext().getDwarfVersion();
-}
-
-void AsmPrinter::setDwarfVersion(uint16_t Version) {
-  OutStreamer->getContext().setDwarfVersion(Version);
 }
 
 bool AsmPrinter::isDwarf64() const {

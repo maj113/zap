@@ -389,11 +389,6 @@ FunctionPass *llvm::createMachineVerifierPass(const std::string &Banner) {
   return new MachineVerifierLegacyPass(Banner);
 }
 
-void llvm::verifyMachineFunction(const std::string &Banner,
-                                 const MachineFunction &MF) {
-  MachineVerifier(nullptr, Banner.c_str(), &errs()).verify(MF);
-}
-
 bool MachineFunction::verify(Pass *p, const char *Banner, raw_ostream *OS,
                              bool AbortOnError) const {
   return MachineVerifier(p, Banner, OS, AbortOnError).verify(*this);

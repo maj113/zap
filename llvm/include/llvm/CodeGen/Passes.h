@@ -140,7 +140,6 @@ LLVM_ABI extern char &RAGreedyLegacyID;
 /// VirtRegRewriter pass. Rewrite virtual registers to physical registers as
 /// assigned in VirtRegMap.
 LLVM_ABI extern char &VirtRegRewriterID;
-LLVM_ABI FunctionPass *createVirtRegRewriter(bool ClearVirtRegs = true);
 
 /// UnreachableMachineBlockElimination - This pass removes unreachable
 /// machine basic blocks.
@@ -164,8 +163,6 @@ LLVM_ABI extern char &InitUndefID;
 /// possible. It is best suited for debug code where live ranges are short.
 ///
 LLVM_ABI FunctionPass *createFastRegisterAllocator();
-LLVM_ABI FunctionPass *createFastRegisterAllocator(RegAllocFilterFunc F,
-                                                   bool ClearVirtRegs);
 
 /// Greedy register allocation pass - This pass implements a global register
 /// allocator for optimized builds.

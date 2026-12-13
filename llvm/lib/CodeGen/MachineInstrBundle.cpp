@@ -258,31 +258,6 @@ llvm::finalizeBundle(MachineBasicBlock &MBB,
   return LastMI;
 }
 
-/// finalizeBundles - Finalize instruction bundles in the specified
-/// MachineFunction. Return true if any bundles are finalized.
-bool llvm::finalizeBundles(MachineFunction &MF) {
-  bool Changed = false;
-  for (MachineBasicBlock &MBB : MF) {
-    MachineBasicBlock::instr_iterator MII = MBB.instr_begin();
-    MachineBasicBlock::instr_iterator MIE = MBB.instr_end();
-    if (MII == MIE)
-      continue;
-    assert(!MII->isInsideBundle() &&
-           "First instr cannot be inside bundle before finalization!");
-
-    for (++MII; MII != MIE; ) {
-      if (!MII->isInsideBundle())
-        ++MII;
-      else {
-        MII = finalizeBundle(MBB, std::prev(MII));
-        Changed = true;
-      }
-    }
-  }
-
-  return Changed;
-}
-
 VirtRegInfo llvm::AnalyzeVirtRegInBundle(
     MachineInstr &MI, Register Reg,
     SmallVectorImpl<std::pair<MachineInstr *, unsigned>> *Ops) {
@@ -311,33 +286,6 @@ VirtRegInfo llvm::AnalyzeVirtRegInBundle(
       RI.Tied = true;
   }
   return RI;
-}
-
-std::pair<LaneBitmask, LaneBitmask>
-llvm::AnalyzeVirtRegLanesInBundle(const MachineInstr &MI, Register Reg,
-                                  const MachineRegisterInfo &MRI,
-                                  const TargetRegisterInfo &TRI) {
-
-  LaneBitmask UseMask, DefMask;
-
-  for (const MachineOperand &MO : const_mi_bundle_ops(MI)) {
-    if (!MO.isReg() || MO.getReg() != Reg)
-      continue;
-
-    unsigned SubReg = MO.getSubReg();
-    if (SubReg == 0 && MO.isUse() && !MO.isUndef())
-      UseMask |= MRI.getMaxLaneMaskForVReg(Reg);
-
-    LaneBitmask SubRegMask = TRI.getSubRegIndexLaneMask(SubReg);
-    if (MO.isDef()) {
-      if (!MO.isUndef())
-        UseMask |= ~SubRegMask;
-      DefMask |= SubRegMask;
-    } else if (!MO.isUndef())
-      UseMask |= SubRegMask;
-  }
-
-  return {UseMask, DefMask};
 }
 
 PhysRegInfo llvm::AnalyzePhysRegInBundle(const MachineInstr &MI, Register Reg,

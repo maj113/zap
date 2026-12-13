@@ -182,10 +182,6 @@ public:
   /// have been finalized.
   LLVM_ABI void deleteMachineFunctionFor(Function &F);
 
-  /// Add an externally created MachineFunction \p MF for \p F.
-  LLVM_ABI void insertFunction(const Function &F,
-                               std::unique_ptr<MachineFunction> &&MF);
-
   /// Keep track of various per-module pieces of information for backends
   /// that would like to do so.
   template<typename Ty>

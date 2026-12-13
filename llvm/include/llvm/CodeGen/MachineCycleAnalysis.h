@@ -45,11 +45,6 @@ public:
   void verifyAnalysis() const override;
 };
 
-// TODO: add this function to the GenericCycleInfo template after implementing
-//       the IR version.
-LLVM_ABI bool isCycleInvariant(const MachineCycleInfo &CI, CycleRef Cycle,
-                               MachineInstr &I);
-
 } // end namespace llvm
 
 #endif // LLVM_CODEGEN_MACHINECYCLEANALYSIS_H
