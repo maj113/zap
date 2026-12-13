@@ -30,14 +30,6 @@ StringRef llvm::object::getELFRelocationTypeName(uint32_t Machine,
       break;
     }
     break;
-  case ELF::EM_386:
-  case ELF::EM_IAMCU:
-    switch (Type) {
-#include "llvm/BinaryFormat/ELFRelocs/i386.def"
-    default:
-      break;
-    }
-    break;
   case ELF::EM_AARCH64:
     switch (Type) {
 #include "llvm/BinaryFormat/ELFRelocs/AArch64.def"

@@ -120,8 +120,7 @@ std::unique_ptr<MCObjectTargetWriter>
 createX86MachObjectWriter(uint32_t CPUType, uint32_t CPUSubtype);
 
 /// Construct an X86 ELF object writer.
-std::unique_ptr<MCObjectTargetWriter>
-createX86ELFObjectWriter(bool IsELF64, uint8_t OSABI, uint16_t EMachine);
+std::unique_ptr<MCObjectTargetWriter> createX86ELFObjectWriter(uint8_t OSABI);
 /// Construct an X86 Win COFF object writer.
 std::unique_ptr<MCObjectTargetWriter> createX86WinCOFFObjectWriter();
 

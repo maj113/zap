@@ -12,6 +12,8 @@
 
 #include "llvm/Object/ArchiveWriter.h"
 #include "llvm/ADT/ArrayRef.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Magic.h"
@@ -37,7 +39,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <map>
 
 #if !defined(_MSC_VER) && !defined(__MINGW32__)
 #include <unistd.h>
@@ -50,9 +51,23 @@ using namespace llvm::object;
 
 struct SymMap {
   bool UseECMap = false;
-  std::map<std::string, uint16_t> Map;
-  std::map<std::string, uint16_t> ECMap;
+  StringMap<uint16_t> Map;
+  StringMap<uint16_t> ECMap;
 };
+
+/// The entries of a symbol map in name order, the order the archive stores.
+static SmallVector<const StringMapEntry<uint16_t> *, 0>
+sortedSymbols(const StringMap<uint16_t> &Map) {
+  SmallVector<const StringMapEntry<uint16_t> *, 0> Sorted;
+  Sorted.reserve(Map.size());
+  for (const StringMapEntry<uint16_t> &E : Map)
+    Sorted.push_back(&E);
+  llvm::sort(Sorted, [](const StringMapEntry<uint16_t> *A,
+                        const StringMapEntry<uint16_t> *B) {
+    return A->getKey() < B->getKey();
+  });
+  return Sorted;
+}
 
 NewArchiveMember::NewArchiveMember(MemoryBufferRef BufRef)
     : Buf(MemoryBuffer::getMemBuffer(BufRef, false)),
@@ -381,8 +396,8 @@ static uint64_t computeSymbolMapSize(uint64_t NumObj, SymMap &SymMap,
   uint64_t Size = sizeof(uint32_t) * 2; // Number of symbols and objects entries
   Size += NumObj * sizeof(uint32_t);    // Offset table
 
-  for (auto S : SymMap.Map)
-    Size += sizeof(uint16_t) + S.first.length() + 1;
+  for (const StringMapEntry<uint16_t> &S : SymMap.Map)
+    Size += sizeof(uint16_t) + S.getKeyLength() + 1;
 
   uint32_t Pad = offsetToAlignment(Size, Align(2));
   Size += Pad;
@@ -395,8 +410,8 @@ static uint64_t computeECSymbolsSize(SymMap &SymMap,
                                      uint32_t *Padding = nullptr) {
   uint64_t Size = sizeof(uint32_t); // Number of symbols
 
-  for (auto S : SymMap.ECMap)
-    Size += sizeof(uint16_t) + S.first.length() + 1;
+  for (const StringMapEntry<uint16_t> &S : SymMap.ECMap)
+    Size += sizeof(uint16_t) + S.getKeyLength() + 1;
 
   uint32_t Pad = offsetToAlignment(Size, Align(2));
   Size += Pad;
@@ -547,10 +562,11 @@ static void writeSymbolMap(raw_ostream &Out, object::Archive::Kind Kind,
 
   printLE<uint32_t>(Out, SymMap.Map.size());
 
-  for (auto S : SymMap.Map)
-    printLE(Out, S.second);
-  for (auto S : SymMap.Map)
-    Out << S.first << '\0';
+  auto Sorted = sortedSymbols(SymMap.Map);
+  for (const StringMapEntry<uint16_t> *S : Sorted)
+    printLE(Out, S->getValue());
+  for (const StringMapEntry<uint16_t> *S : Sorted)
+    Out << S->getKey() << '\0';
 
   while (Pad--)
     Out.write(uint8_t(0));
@@ -566,10 +582,11 @@ static void writeECSymbols(raw_ostream &Out, object::Archive::Kind Kind,
 
   printLE<uint32_t>(Out, SymMap.ECMap.size());
 
-  for (auto S : SymMap.ECMap)
-    printLE(Out, S.second);
-  for (auto S : SymMap.ECMap)
-    Out << S.first << '\0';
+  auto Sorted = sortedSymbols(SymMap.ECMap);
+  for (const StringMapEntry<uint16_t> *S : Sorted)
+    printLE(Out, S->getValue());
+  for (const StringMapEntry<uint16_t> *S : Sorted)
+    Out << S->getKey() << '\0';
   while (Pad--)
     Out.write(uint8_t(0));
 }
@@ -630,7 +647,7 @@ static Expected<std::vector<unsigned>> getSymbols(SymbolicFile *Obj,
   if (Obj == nullptr)
     return Ret;
 
-  std::map<std::string, uint16_t> *Map = nullptr;
+  StringMap<uint16_t> *Map = nullptr;
   if (SymMap)
     Map = SymMap->UseECMap && isECObject(*Obj) ? &SymMap->ECMap : &SymMap->Map;
 
@@ -638,8 +655,8 @@ static Expected<std::vector<unsigned>> getSymbols(SymbolicFile *Obj,
     if (!isArchiveSymbol(S))
       continue;
     if (Map) {
-      std::string Name;
-      raw_string_ostream NameStream(Name);
+      SmallString<128> Name;
+      raw_svector_ostream NameStream(Name);
       if (Error E = S.printName(NameStream))
         return std::move(E);
       if (!Map->try_emplace(Name, Index).second)
@@ -721,7 +738,7 @@ computeMemberData(raw_ostream &StringTable, raw_ostream &SymNames,
   // in lldb: ObjectContainerBSDArchive::Archive::FindObject()
   // in llvm/tools/dsymutil: BinaryHolder::GetArchiveMemberBuffers().
   bool UniqueTimestamps = Deterministic && isDarwin(Kind);
-  std::map<StringRef, unsigned> FilenameCount;
+  StringMap<unsigned> FilenameCount;
   if (UniqueTimestamps) {
     for (const NewArchiveMember &M : NewMembers)
       FilenameCount[M.MemberName]++;

@@ -42,7 +42,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <list>
 #include <memory>
 #include <system_error>
 
@@ -224,14 +223,14 @@ struct MachOElement {
   const char *Name;
 };
 
-static Error checkOverlappingElement(std::list<MachOElement> &Elements,
+static Error checkOverlappingElement(SmallVectorImpl<MachOElement> &Elements,
                                      uint64_t Offset, uint64_t Size,
                                      const char *Name) {
   if (Size == 0)
     return Error::success();
 
-  for (auto it = Elements.begin(); it != Elements.end(); ++it) {
-    const auto &E = *it;
+  for (size_t I = 0, N = Elements.size(); I != N; ++I) {
+    const MachOElement &E = Elements[I];
     if ((Offset >= E.Offset && Offset < E.Offset + E.Size) ||
         (Offset + Size > E.Offset && Offset + Size < E.Offset + E.Size) ||
         (Offset <= E.Offset && Offset + Size >= E.Offset + E.Size))
@@ -239,14 +238,9 @@ static Error checkOverlappingElement(std::list<MachOElement> &Elements,
                             " with a size of " + Twine(Size) + ", overlaps " +
                             E.Name + " at offset " + Twine(E.Offset) + " with "
                             "a size of " + Twine(E.Size));
-    auto nt = it;
-    nt++;
-    if (nt != Elements.end()) {
-      const auto &N = *nt;
-      if (Offset + Size <= N.Offset) {
-        Elements.insert(nt, {Offset, Size, Name});
-        return Error::success();
-      }
+    if (I + 1 != N && Offset + Size <= Elements[I + 1].Offset) {
+      Elements.insert(Elements.begin() + I + 1, {Offset, Size, Name});
+      return Error::success();
     }
   }
   Elements.push_back({Offset, Size, Name});
@@ -261,7 +255,7 @@ static Error parseSegmentLoadCommand(
     const MachOObjectFile &Obj, const MachOObjectFile::LoadCommandInfo &Load,
     SmallVectorImpl<const char *> &Sections, bool &IsPageZeroSegment,
     uint32_t LoadCommandIndex, const char *CmdName, uint64_t SizeOfHeaders,
-    std::list<MachOElement> &Elements) {
+    SmallVectorImpl<MachOElement> &Elements) {
   const unsigned SegmentLoadSize = sizeof(Segment);
   if (Load.C.cmdsize < SegmentLoadSize)
     return malformedError("load command " + Twine(LoadCommandIndex) +
@@ -385,7 +379,7 @@ static Error checkSymtabCommand(const MachOObjectFile &Obj,
                                 const MachOObjectFile::LoadCommandInfo &Load,
                                 uint32_t LoadCommandIndex,
                                 const char **SymtabLoadCmd,
-                                std::list<MachOElement> &Elements) {
+                                SmallVectorImpl<MachOElement> &Elements) {
   if (Load.C.cmdsize < sizeof(MachO::symtab_command))
     return malformedError("load command " + Twine(LoadCommandIndex) +
                           " LC_SYMTAB cmdsize too small");
@@ -443,7 +437,7 @@ static Error checkDysymtabCommand(const MachOObjectFile &Obj,
                                   const MachOObjectFile::LoadCommandInfo &Load,
                                   uint32_t LoadCommandIndex,
                                   const char **DysymtabLoadCmd,
-                                  std::list<MachOElement> &Elements) {
+                                  SmallVectorImpl<MachOElement> &Elements) {
   if (Load.C.cmdsize < sizeof(MachO::dysymtab_command))
     return malformedError("load command " + Twine(LoadCommandIndex) +
                           " LC_DYSYMTAB cmdsize too small");
@@ -572,12 +566,10 @@ static Error checkDysymtabCommand(const MachOObjectFile &Obj,
   return Error::success();
 }
 
-static Error checkLinkeditDataCommand(const MachOObjectFile &Obj,
-                                 const MachOObjectFile::LoadCommandInfo &Load,
-                                 uint32_t LoadCommandIndex,
-                                 const char **LoadCmd, const char *CmdName,
-                                 std::list<MachOElement> &Elements,
-                                 const char *ElementName) {
+static Error checkLinkeditDataCommand(
+    const MachOObjectFile &Obj, const MachOObjectFile::LoadCommandInfo &Load,
+    uint32_t LoadCommandIndex, const char **LoadCmd, const char *CmdName,
+    SmallVectorImpl<MachOElement> &Elements, const char *ElementName) {
   if (Load.C.cmdsize < sizeof(MachO::linkedit_data_command))
     return malformedError("load command " + Twine(LoadCommandIndex) + " " +
                           CmdName + " cmdsize too small");
@@ -614,7 +606,7 @@ static Error checkDyldInfoCommand(const MachOObjectFile &Obj,
                                   const MachOObjectFile::LoadCommandInfo &Load,
                                   uint32_t LoadCommandIndex,
                                   const char **LoadCmd, const char *CmdName,
-                                  std::list<MachOElement> &Elements) {
+                                  SmallVectorImpl<MachOElement> &Elements) {
   if (Load.C.cmdsize < sizeof(MachO::dyld_info_command))
     return malformedError("load command " + Twine(LoadCommandIndex) + " " +
                           CmdName + " cmdsize too small");
@@ -808,7 +800,7 @@ static Error checkVersCommand(const MachOObjectFile &Obj,
 static Error checkNoteCommand(const MachOObjectFile &Obj,
                               const MachOObjectFile::LoadCommandInfo &Load,
                               uint32_t LoadCommandIndex,
-                              std::list<MachOElement> &Elements) {
+                              SmallVectorImpl<MachOElement> &Elements) {
   if (Load.C.cmdsize != sizeof(MachO::note_command))
     return malformedError("load command " + Twine(LoadCommandIndex) +
                           " LC_NOTE has incorrect cmdsize");
@@ -1155,12 +1147,11 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
   return Error::success();
 }
 
-static Error checkTwoLevelHintsCommand(const MachOObjectFile &Obj,
-                                       const MachOObjectFile::LoadCommandInfo
-                                         &Load,
-                                       uint32_t LoadCommandIndex,
-                                       const char **LoadCmd,
-                                       std::list<MachOElement> &Elements) {
+static Error
+checkTwoLevelHintsCommand(const MachOObjectFile &Obj,
+                          const MachOObjectFile::LoadCommandInfo &Load,
+                          uint32_t LoadCommandIndex, const char **LoadCmd,
+                          SmallVectorImpl<MachOElement> &Elements) {
   if (Load.C.cmdsize != sizeof(MachO::twolevel_hints_command))
     return malformedError("load command " + Twine(LoadCommandIndex) +
                           " LC_TWOLEVEL_HINTS has incorrect cmdsize");
@@ -1254,7 +1245,7 @@ MachOObjectFile::MachOObjectFile(MemoryBufferRef Object, bool IsLittleEndian,
                          "object file's mach header");
     return;
   }
-  std::list<MachOElement> Elements;
+  SmallVector<MachOElement, 16> Elements;
   Elements.push_back({0, SizeOfHeaders, "Mach-O headers"});
 
   uint32_t LoadCommandCount = getHeader().ncmds;
