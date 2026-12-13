@@ -7931,9 +7931,7 @@ static bool isPermittedNeonBaseType(QualType &Ty, VectorKind VecKind, Sema &S) {
 
   // Signed poly is mathematically wrong, but has been baked into some ABIs by
   // now.
-  bool IsPolyUnsigned = Triple.getArch() == llvm::Triple::aarch64 ||
-                        Triple.getArch() == llvm::Triple::aarch64_32 ||
-                        Triple.getArch() == llvm::Triple::aarch64_be;
+  bool IsPolyUnsigned = Triple.getArch() == llvm::Triple::aarch64;
   if (VecKind == VectorKind::NeonPoly) {
     if (IsPolyUnsigned) {
       // AArch64 polynomial vectors are unsigned.
@@ -7951,8 +7949,7 @@ static bool isPermittedNeonBaseType(QualType &Ty, VectorKind VecKind, Sema &S) {
 
   // Non-polynomial vector types: the usual suspects are allowed, as well as
   // float64_t on AArch64.
-  if ((Triple.isArch64Bit() || Triple.getArch() == llvm::Triple::aarch64_32) &&
-      BTy->getKind() == BuiltinType::Double)
+  if (Triple.isArch64Bit() && BTy->getKind() == BuiltinType::Double)
     return true;
 
   return BTy->getKind() == BuiltinType::SChar ||

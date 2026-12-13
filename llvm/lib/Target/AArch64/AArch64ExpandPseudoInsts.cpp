@@ -334,12 +334,10 @@ bool AArch64ExpandPseudoImpl::expandCMP_SWAP_128(
   Register NewLoReg = MI.getOperand(6).getReg();
   Register NewHiReg = MI.getOperand(7).getReg();
 
-  auto &STI = MBB.getParent()->getSubtarget<AArch64Subtarget>();
-  bool LittleEndian = STI.isLittleEndian();
-  MachineOperand &Dest0 = LittleEndian ? DestLo : DestHi;
-  MachineOperand &Dest1 = LittleEndian ? DestHi : DestLo;
-  Register New0Reg = LittleEndian ? NewLoReg : NewHiReg;
-  Register New1Reg = LittleEndian ? NewHiReg : NewLoReg;
+  MachineOperand &Dest0 = DestLo;
+  MachineOperand &Dest1 = DestHi;
+  Register New0Reg = NewLoReg;
+  Register New1Reg = NewHiReg;
 
   unsigned LdxpOp, StxpOp;
 
@@ -1478,25 +1476,14 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       }
     } else {
       // Small codemodel expand into ADRP + LDR.
-      MachineFunction &MF = *MI.getParent()->getParent();
       DebugLoc DL = MI.getDebugLoc();
       MachineInstrBuilder MIB1 =
           BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(AArch64::ADRP), DstReg);
 
-      MachineInstrBuilder MIB2;
-      if (MF.getSubtarget<AArch64Subtarget>().isTargetILP32()) {
-        auto TRI = MBB.getParent()->getSubtarget().getRegisterInfo();
-        unsigned Reg32 = TRI->getSubReg(DstReg, AArch64::sub_32);
-        MIB2 = BuildMI(MBB, MBBI, MI.getDebugLoc(), TII->get(AArch64::LDRWui))
-                   .addDef(Reg32)
-                   .addReg(DstReg, RegState::Kill)
-                   .addReg(DstReg, RegState::Implicit);
-      } else {
-        Register DstReg = MI.getOperand(0).getReg();
-        MIB2 = BuildMI(MBB, MBBI, DL, TII->get(AArch64::LDRXui))
-                   .add(MI.getOperand(0))
-                   .addUse(DstReg, RegState::Kill);
-      }
+      MachineInstrBuilder MIB2 =
+          BuildMI(MBB, MBBI, DL, TII->get(AArch64::LDRXui))
+              .add(MI.getOperand(0))
+              .addUse(DstReg, RegState::Kill);
 
       if (MO1.isGlobal()) {
         MIB1.addGlobalAddress(MO1.getGlobal(), 0, Flags | AArch64II::MO_PAGE);
@@ -1518,7 +1505,7 @@ bool AArch64ExpandPseudoImpl::expandMI(MachineBasicBlock &MBB,
       }
 
       // If the LOADgot instruction has a debug-instr-number, annotate the
-      // LDRWui instruction that it is expanded to with the same
+      // LDRXui instruction that it is expanded to with the same
       // debug-instr-number to preserve debug information.
       if (MI.peekDebugInstrNum() != 0)
         MIB2->setDebugInstrNum(MI.peekDebugInstrNum());

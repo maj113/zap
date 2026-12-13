@@ -162,17 +162,12 @@ void TargetLoweringObjectFileELF::initialize(MCContext &Ctx,
     break;
   }
   case Triple::aarch64:
-  case Triple::aarch64_be:
-  case Triple::aarch64_32:
     // The small model guarantees static code/data size < 4GB, but not where it
     // will be in memory. Most of these could end up >2GB away so even a signed
     // pc-relative 32-bit address is insufficient, theoretically.
     //
     // Use DW_EH_PE_indirect even for -fno-pic to avoid copy relocations.
-    LSDAEncoding = dwarf::DW_EH_PE_pcrel |
-                   (TgtM.getTargetTriple().getEnvironment() == Triple::GNUILP32
-                        ? dwarf::DW_EH_PE_sdata4
-                        : dwarf::DW_EH_PE_sdata8);
+    LSDAEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata8;
     PersonalityEncoding = LSDAEncoding | dwarf::DW_EH_PE_indirect;
     TTypeEncoding = LSDAEncoding | dwarf::DW_EH_PE_indirect;
     break;

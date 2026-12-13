@@ -131,8 +131,7 @@ static bool evaluate(const MCSpecifierExpr &Expr, MCValue &Res,
   return !Res.getSubSym();
 }
 
-AArch64MCAsmInfoDarwin::AArch64MCAsmInfoDarwin(bool IsILP32,
-                                               const MCTargetOptions &Options)
+AArch64MCAsmInfoDarwin::AArch64MCAsmInfoDarwin(const MCTargetOptions &Options)
     : MCAsmInfoDarwin(Options) {
   // We prefer NEON instructions to be printed in the short, Apple-specific
   // form when targeting Darwin.
@@ -142,7 +141,7 @@ AArch64MCAsmInfoDarwin::AArch64MCAsmInfoDarwin(bool IsILP32,
   SeparatorString = "%%";
   CommentString = ";";
   CalleeSaveStackSlotSize = 8;
-  CodePointerSize = IsILP32 ? 4 : 8;
+  CodePointerSize = 8;
 
   AlignmentIsInBytes = false;
   UsesELFSectionDirectiveForBSS = true;
@@ -195,17 +194,13 @@ bool AArch64MCAsmInfoDarwin::evaluateAsRelocatableImpl(
   return evaluate(Expr, Res, Asm);
 }
 
-AArch64MCAsmInfoELF::AArch64MCAsmInfoELF(const Triple &T,
-                                         const MCTargetOptions &Options)
+AArch64MCAsmInfoELF::AArch64MCAsmInfoELF(const MCTargetOptions &Options)
     : MCAsmInfoELF(Options) {
-  if (T.getArch() == Triple::aarch64_be)
-    IsLittleEndian = false;
-
   // We prefer NEON instructions to be printed in the generic form when
   // targeting ELF.
   AssemblerDialect = AArch64::Generic;
 
-  CodePointerSize = T.getEnvironment() == Triple::GNUILP32 ? 4 : 8;
+  CodePointerSize = 8;
 
   // ".comm align is in bytes but .align is pow-2."
   AlignmentIsInBytes = false;

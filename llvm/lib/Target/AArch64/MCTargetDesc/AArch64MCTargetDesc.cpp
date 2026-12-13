@@ -297,10 +297,9 @@ static MCAsmInfo *createAArch64MCAsmInfo(const MCRegisterInfo &MRI,
                                          const MCTargetOptions &Options) {
   MCAsmInfo *MAI;
   if (TheTriple.isOSBinFormatMachO())
-    MAI = new AArch64MCAsmInfoDarwin(TheTriple.getArch() == Triple::aarch64_32,
-                                     Options);
+    MAI = new AArch64MCAsmInfoDarwin(Options);
   else if (TheTriple.isOSBinFormatELF())
-    MAI = new AArch64MCAsmInfoELF(TheTriple, Options);
+    MAI = new AArch64MCAsmInfoELF(Options);
   else if (TheTriple.isWindowsMSVCEnvironment())
     MAI = new AArch64MCAsmInfoMicrosoftCOFF(Options);
   else if (TheTriple.isOSBinFormatCOFF())
@@ -341,49 +340,21 @@ createMachOStreamer(MCContext &Ctx, std::unique_ptr<MCAsmBackend> &&TAB,
 // Force static initialization.
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeAArch64TargetMC() {
-  for (Target *T : {&getTheAArch64leTarget(), &getTheAArch64beTarget(),
-                    &getTheAArch64_32Target(), &getTheARM64Target(),
-                    &getTheARM64_32Target()}) {
-    // Register the MC asm info.
-    RegisterMCAsmInfoFn X(*T, createAArch64MCAsmInfo);
-
-    // Register the MC instruction info.
-    TargetRegistry::RegisterMCInstrInfo(*T, createAArch64MCInstrInfo);
-
-    // Register the MC register info.
-    TargetRegistry::RegisterMCRegInfo(*T, createAArch64MCRegisterInfo);
-
-    // Register the MC subtarget info.
-    TargetRegistry::RegisterMCSubtargetInfo(
-        *T, AArch64_MC::createAArch64MCSubtargetInfo);
-
-    // Register the MC Code Emitter
-    TargetRegistry::RegisterMCCodeEmitter(*T, createAArch64MCCodeEmitter);
-
-    // Register the obj streamers.
-    TargetRegistry::RegisterELFStreamer(*T, createAArch64ELFStreamer);
-    TargetRegistry::RegisterMachOStreamer(*T, createMachOStreamer);
-    TargetRegistry::RegisterCOFFStreamer(*T, createAArch64WinCOFFStreamer);
-
-    // Register the obj target streamer.
-    TargetRegistry::RegisterObjectTargetStreamer(
-        *T, createAArch64ObjectTargetStreamer);
-
-    // Register the asm streamer.
-    TargetRegistry::RegisterAsmTargetStreamer(*T,
-                                              createAArch64AsmTargetStreamer);
-    // Register the null streamer.
-    TargetRegistry::RegisterNullTargetStreamer(*T,
-                                               createAArch64NullTargetStreamer);
-
-    // Register the MCInstPrinter.
-    TargetRegistry::RegisterMCInstPrinter(*T, createAArch64MCInstPrinter);
-  }
-
-  // Register the asm backend.
-  for (Target *T : {&getTheAArch64leTarget(), &getTheAArch64_32Target(),
-                    &getTheARM64Target(), &getTheARM64_32Target()})
-    TargetRegistry::RegisterMCAsmBackend(*T, createAArch64leAsmBackend);
-  TargetRegistry::RegisterMCAsmBackend(getTheAArch64beTarget(),
-                                       createAArch64beAsmBackend);
+  Target &T = getTheAArch64leTarget();
+  RegisterMCAsmInfoFn X(T, createAArch64MCAsmInfo);
+  TargetRegistry::RegisterMCInstrInfo(T, createAArch64MCInstrInfo);
+  TargetRegistry::RegisterMCRegInfo(T, createAArch64MCRegisterInfo);
+  TargetRegistry::RegisterMCSubtargetInfo(
+      T, AArch64_MC::createAArch64MCSubtargetInfo);
+  TargetRegistry::RegisterMCCodeEmitter(T, createAArch64MCCodeEmitter);
+  TargetRegistry::RegisterELFStreamer(T, createAArch64ELFStreamer);
+  TargetRegistry::RegisterMachOStreamer(T, createMachOStreamer);
+  TargetRegistry::RegisterCOFFStreamer(T, createAArch64WinCOFFStreamer);
+  TargetRegistry::RegisterObjectTargetStreamer(
+      T, createAArch64ObjectTargetStreamer);
+  TargetRegistry::RegisterAsmTargetStreamer(T, createAArch64AsmTargetStreamer);
+  TargetRegistry::RegisterNullTargetStreamer(T,
+                                             createAArch64NullTargetStreamer);
+  TargetRegistry::RegisterMCInstPrinter(T, createAArch64MCInstPrinter);
+  TargetRegistry::RegisterMCAsmBackend(T, createAArch64AsmBackend);
 }

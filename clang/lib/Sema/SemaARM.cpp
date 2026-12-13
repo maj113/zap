@@ -884,9 +884,7 @@ bool SemaARM::CheckNeonBuiltinFunctionCall(const TargetInfo &TI,
     QualType RHSTy = RHS.get()->getType();
 
     llvm::Triple::ArchType Arch = TI.getTriple().getArch();
-    bool IsPolyUnsigned = Arch == llvm::Triple::aarch64 ||
-                          Arch == llvm::Triple::aarch64_32 ||
-                          Arch == llvm::Triple::aarch64_be;
+    bool IsPolyUnsigned = Arch == llvm::Triple::aarch64;
     bool IsInt64Long = TI.getInt64Type() == TargetInfo::SignedLong;
     QualType EltTy = getNeonEltType(NeonTypeFlags(TV), getASTContext(),
                                     IsPolyUnsigned, IsInt64Long);

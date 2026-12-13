@@ -802,7 +802,7 @@ StringRef llvm::dwarf::LocListEncodingString(unsigned Encoding) {
 StringRef llvm::dwarf::CallFrameString(unsigned Encoding,
     Triple::ArchType Arch) {
   assert(Arch != llvm::Triple::ArchType::UnknownArch);
-#define SELECT_AARCH64 (Arch == llvm::Triple::aarch64_be || Arch == llvm::Triple::aarch64)
+#define SELECT_AARCH64 (Arch == llvm::Triple::aarch64)
 #define SELECT_MIPS64 false
 #define SELECT_SPARC false
 #define SELECT_X86 (Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64)

@@ -789,8 +789,6 @@ static bool isSignedCharDefault(const llvm::Triple &Triple) {
     return true;
 
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     return Triple.isOSDarwin() || Triple.isOSWindows();
   }
 }
@@ -967,8 +965,6 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     break;
 
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     AddAArch64TargetArgs(Args, CmdArgs);
     break;
 
@@ -1367,8 +1363,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
         }
         break;
       case llvm::Triple::aarch64:
-      case llvm::Triple::aarch64_be:
-      case llvm::Triple::aarch64_32:
         if (Equal.first == "-mmapsyms") {
           ImplicitMapSyms = Equal.second == "implicit";
           checkArg(IsELF, {"default", "implicit"});
@@ -3447,8 +3441,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     switch (TC.getArch()) {
     default: break;
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_32:
-    case llvm::Triple::aarch64_be:
       RenderAArch64ABI(Triple, Args, CmdArgs);
       break;
     }
@@ -3687,13 +3679,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     } else if (Name == "libmvec") {
       if (Triple.getArch() != llvm::Triple::x86 &&
           Triple.getArch() != llvm::Triple::x86_64 &&
-          Triple.getArch() != llvm::Triple::aarch64 &&
-          Triple.getArch() != llvm::Triple::aarch64_be)
+          Triple.getArch() != llvm::Triple::aarch64)
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << Name << Triple.getArchName();
     } else if (Name == "SLEEF" || Name == "ArmPL") {
-      if (Triple.getArch() != llvm::Triple::aarch64 &&
-          Triple.getArch() != llvm::Triple::aarch64_be)
+      if (Triple.getArch() != llvm::Triple::aarch64)
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << Name << Triple.getArchName();
     }
@@ -5751,8 +5741,6 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
     break;
 
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     if (Args.hasArg(options::OPT_mmark_bti_property)) {
       CmdArgs.push_back("-mllvm");
       CmdArgs.push_back("-aarch64-mark-bti-property");

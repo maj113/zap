@@ -485,16 +485,12 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
   }
 
   // Handle pseudo-target flags '-mlittle-endian'/'-EL' and
-  // '-mbig-endian'/'-EB'.
+  // '-mbig-endian'/'-EB'. Every target is little-endian.
   if (Arg *A = Args.getLastArgNoClaim(options::OPT_mlittle_endian,
-                                      options::OPT_mbig_endian)) {
-    llvm::Triple T = A->getOption().matches(options::OPT_mlittle_endian)
-                         ? Target.getLittleEndianArchVariant()
-                         : Target.getBigEndianArchVariant();
-    if (T.getArch() != llvm::Triple::UnknownArch) {
-      Target = llvm::Triple(T.normalize());
-      Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
-    }
+                                      options::OPT_mbig_endian);
+      A && A->getOption().matches(options::OPT_mlittle_endian)) {
+    Target = llvm::Triple(Target.normalize());
+    Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
   }
 
   // Handle pseudo-target flags '-m64', '-mx32', '-m32' and '-m16'.
@@ -1022,8 +1018,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
       TC.getTriple().getVendor() == llvm::Triple::UnknownVendor) {
     switch (TC.getTriple().getArch()) {
     case llvm::Triple::aarch64:
-    case llvm::Triple::aarch64_be:
-    case llvm::Triple::aarch64_32:
       if (TC.getTriple().getEnvironmentName().starts_with("eabi")) {
         Diag(diag::warn_target_unrecognized_env)
             << TargetTriple

@@ -226,7 +226,6 @@ getRelocationResolver(const ObjectFile &Obj) {
         return {supportsX86_64, resolveX86_64};
       return {nullptr, nullptr};
     case Triple::aarch64:
-    case Triple::aarch64_be:
       if (Is64)
         return {supportsAArch64, resolveAArch64};
       return {nullptr, nullptr};

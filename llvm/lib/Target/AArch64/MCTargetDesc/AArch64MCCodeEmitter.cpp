@@ -712,10 +712,8 @@ void AArch64MCCodeEmitter::encodeInstruction(const MCInst &MI,
     // This is a directive which applies an R_AARCH64_TLSDESC_CALL to the
     // following (BLR) instruction. It doesn't emit any code itself so it
     // doesn't go through the normal TableGenerated channels.
-    auto Reloc = STI.getTargetTriple().getEnvironment() == Triple::GNUILP32
-                     ? ELF::R_AARCH64_P32_TLSDESC_CALL
-                     : ELF::R_AARCH64_TLSDESC_CALL;
-    addFixup(Fixups, 0, MI.getOperand(0).getExpr(), Reloc);
+    addFixup(Fixups, 0, MI.getOperand(0).getExpr(),
+             ELF::R_AARCH64_TLSDESC_CALL);
     return;
   }
 

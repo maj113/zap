@@ -185,9 +185,7 @@ public:
 
   /// Get size of a C-level int or unsigned int, in bits.
   // FIXME Could move into Triple class.
-  static unsigned getIntSize(const Triple &TT) {
-    return TT.isArch16Bit() ? 16 : 32;
-  }
+  static unsigned getIntSize(const Triple &TT) { return 32; }
 
   /// Determine the extension attributes needed for i32 parameters and returns
   /// corresponding to C-level int or unsigned int on \p T.

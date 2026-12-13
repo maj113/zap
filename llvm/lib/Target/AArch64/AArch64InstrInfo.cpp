@@ -2534,8 +2534,7 @@ bool AArch64InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   unsigned OpFlags = Subtarget.ClassifyGlobalReference(GV, TM);
   const unsigned char MO_NC = AArch64II::MO_NC;
 
-  unsigned GuardWidth = M.getStackProtectorGuardValueWidth().value_or(
-      Subtarget.isTargetILP32() ? 4 : 8);
+  unsigned GuardWidth = M.getStackProtectorGuardValueWidth().value_or(8);
   if (GuardWidth != 4 && GuardWidth != 8)
     report_fatal_error("Unsupported stack protector value width");
   if ((OpFlags & AArch64II::MO_GOT) != 0) {
@@ -3461,8 +3460,7 @@ bool AArch64InstrInfo::isCandidateToMergeOrPair(const MachineInstr &MI) const {
     break;
   case AArch64::LDR_ZXI:
   case AArch64::STR_ZXI:
-    if (!Subtarget.isLittleEndian() ||
-        Subtarget.getSVEVectorSizeInBits() != 128)
+    if (Subtarget.getSVEVectorSizeInBits() != 128)
       return false;
   }
 

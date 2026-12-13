@@ -75,8 +75,6 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
                                         llvm::Triple::ArchType Arch) {
   switch (Arch) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     return CGF->EmitAArch64BuiltinExpr(BuiltinID, E, Arch);
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:

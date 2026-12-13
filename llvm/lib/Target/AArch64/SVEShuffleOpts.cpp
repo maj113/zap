@@ -221,8 +221,6 @@ static bool processLoop(Loop &L, const AArch64Subtarget &ST, DataLayout DL) {
   //       the SVE odd/even BT narrowing instructions can be used.
   // TODO: Support other deinterleaves.
   const AArch64TargetLowering &TL = *ST.getTargetLowering();
-  assert(DL.isLittleEndian() &&
-         "Shuffle optimizations unsupported for big endian targets.");
   DeinterleaveMap Candidates;
   for (auto *BB : L.blocks())
     for (auto &I : *BB)

@@ -703,8 +703,6 @@ bool AArch64RegisterInfo::isArgumentRegister(const MachineFunction &MF,
                HasReg(CC_AArch64_DarwinPCS_Swift_ArgRegs, Reg);
       }
     }
-    if (STI.isTargetILP32())
-      return HasReg(CC_AArch64_DarwinPCS_ILP32_VarArg_ArgRegs, Reg);
     return HasReg(CC_AArch64_DarwinPCS_VarArg_ArgRegs, Reg);
   case CallingConv::Win64:
     if (IsVarArg)

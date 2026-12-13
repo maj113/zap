@@ -46,8 +46,6 @@ public:
     UnknownArch,
 
     aarch64,    // AArch64 (little endian): aarch64
-    aarch64_be, // AArch64 (big endian): aarch64_be
-    aarch64_32, // AArch64 (little endian) ILP32: aarch64_32
     x86,        // X86: i[3-9]86
     x86_64,     // X86-64: amd64, x86_64
     LastArchType = x86_64
@@ -81,7 +79,6 @@ public:
 
     GNU,
     GNUX32,
-    GNUILP32,
     CODE16,
     Android,
     Musl,
@@ -290,11 +287,6 @@ public:
   /// Note that this tests for 32-bit pointer width, and nothing else.
   LLVM_ABI bool isArch32Bit() const;
 
-  /// Test whether the architecture is 16-bit
-  ///
-  /// Note that this tests for 16-bit pointer width, and nothing else.
-  LLVM_ABI bool isArch16Bit() const;
-
   /// Helper function for doing comparisons against version numbers included in
   /// the target triple.
   bool isOSVersionLT(unsigned Major, unsigned Minor = 0,
@@ -441,23 +433,8 @@ public:
   /// Tests whether the environment is musl-libc
   bool isMusl() const { return getEnvironment() == Triple::Musl; }
 
-  /// Tests whether the target is AArch64 (little and big endian).
-  bool isAArch64() const {
-    return getArch() == Triple::aarch64 || getArch() == Triple::aarch64_be ||
-           getArch() == Triple::aarch64_32;
-  }
-
-  /// Tests whether the target is AArch64 and pointers are the size specified by
-  /// \p PointerWidth.
-  bool isAArch64(int PointerWidth) const {
-    assert(PointerWidth == 64 || PointerWidth == 32);
-    if (!isAArch64())
-      return false;
-    return getArch() == Triple::aarch64_32 ||
-                   getEnvironment() == Triple::GNUILP32
-               ? PointerWidth == 32
-               : PointerWidth == 64;
-  }
+  /// Tests whether the target is AArch64.
+  bool isAArch64() const { return getArch() == Triple::aarch64; }
 
   /// Tests whether the target is x86 (32- or 64-bit).
   bool isX86() const {
@@ -600,27 +577,6 @@ public:
   /// \returns A new triple with a 64-bit architecture or an unknown
   ///          architecture if no such variant can be found.
   LLVM_ABI llvm::Triple get64BitArchVariant() const;
-
-  /// Form a triple with a big endian variant of the current architecture.
-  ///
-  /// This can be used to move across "families" of architectures where useful.
-  ///
-  /// \returns A new triple with a big endian architecture or an unknown
-  ///          architecture if no such variant can be found.
-  LLVM_ABI llvm::Triple getBigEndianArchVariant() const;
-
-  /// Form a triple with a little endian variant of the current architecture.
-  ///
-  /// This can be used to move across "families" of architectures where useful.
-  ///
-  /// \returns A new triple with a little endian architecture or an unknown
-  ///          architecture if no such variant can be found.
-  LLVM_ABI llvm::Triple getLittleEndianArchVariant() const;
-
-  /// Tests whether the target triple is little endian.
-  ///
-  /// \returns true if the triple is little endian, false otherwise.
-  LLVM_ABI bool isLittleEndian() const;
 
   /// Test whether target triples are compatible.
   LLVM_ABI bool isCompatibleWith(const Triple &Other) const;

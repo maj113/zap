@@ -14,10 +14,6 @@ namespace llvm {
 class Target;
 
 Target &getTheAArch64leTarget();
-Target &getTheAArch64beTarget();
-Target &getTheAArch64_32Target();
-Target &getTheARM64Target();
-Target &getTheARM64_32Target();
 
 } // namespace llvm
 

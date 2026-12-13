@@ -32,8 +32,6 @@ uint16_t ELF::convertTripleArchTypeToEMachine(Triple::ArchType ArchType) {
   default:
     return EM_NONE;
   case Triple::aarch64:
-  case Triple::aarch64_be:
-  case Triple::aarch64_32:
     return EM_AARCH64;
   case Triple::x86:
     return EM_386;

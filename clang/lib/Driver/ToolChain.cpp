@@ -348,8 +348,6 @@ ToolChain::getMultilibFlags(const llvm::opt::ArgList &Args) const {
 
   switch (Triple.getArch()) {
   case llvm::Triple::aarch64:
-  case llvm::Triple::aarch64_32:
-  case llvm::Triple::aarch64_be:
     getAArch64MultilibFlags(D, Triple, Args, Result);
     break;
   default:
@@ -512,8 +510,6 @@ StringRef ToolChain::getDefaultUniversalArchName() const {
       return "arm64e";
     return "arm64";
   }
-  case llvm::Triple::aarch64_32:
-    return "arm64_32";
   default:
     return Triple.getArchName();
   }
@@ -1036,8 +1032,6 @@ std::string ToolChain::ComputeLLVMTriple(const ArgList &Args, BoundArch BA,
     Triple.setArchName("arm64");
     return Triple.getTriple();
   }
-  case llvm::Triple::aarch64_32:
-    return getTripleString().str();
   }
 }
 
@@ -1413,8 +1407,7 @@ SanitizerMask ToolChain::getSupportedSanitizers() const {
   if (getTriple().getArch() == llvm::Triple::x86 ||
       getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
     Res |= SanitizerKind::CFIICall;
-  if (getTriple().getArch() == llvm::Triple::x86_64 ||
-      getTriple().isAArch64(64))
+  if (getTriple().getArch() == llvm::Triple::x86_64 || getTriple().isAArch64())
     Res |= SanitizerKind::ShadowCallStack;
   return Res;
 }

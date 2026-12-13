@@ -422,8 +422,6 @@ def HasS1POE2        : Predicate<"Subtarget->hasS1POE2()">,
                                  AssemblerPredicateWithAll<(all_of FeatureS1POE2), "poe2">;
 def HasTEV           : Predicate<"Subtarget->hasTEV()">,
                                  AssemblerPredicateWithAll<(all_of FeatureTEV), "tev">;
-def IsLE             : Predicate<"Subtarget->isLittleEndian()">;
-def IsBE             : Predicate<"!Subtarget->isLittleEndian()">;
 def IsWindows        : Predicate<"Subtarget->isTargetWindows()">;
 def UseExperimentalZeroingPseudos
                      : Predicate<"Subtarget->useExperimentalZeroingPseudos()">;
@@ -453,8 +451,6 @@ def AllowMisalignedMemAccesses
                     : Predicate<"!Subtarget->requiresStrictAlign()">;
 def DisallowMisalignedMemAccesses
                     : Predicate<"Subtarget->requiresStrictAlign()">;
-def IsBEOrDisallowMisalignedMemAccesses
-    : Predicate<"!Subtarget->isLittleEndian() || Subtarget->requiresStrictAlign()">;
 
 def UseWzrToVecMove : Predicate<"Subtarget->useWzrToVecMove()">;
 
@@ -3906,10 +3902,8 @@ def : Pat<(AArch64ldp (am_indexed7s64 GPR64sp:$Rn, simm7s8:$offset)),
 //
 // Coordinated with LDNP constraints in `AArch64TargetLowering::ReplaceNodeResults`
 // and `AArch64TTIImpl::isLegalNTLoad`.
-let Predicates = [IsLE] in {
   def : Pat<(AArch64ldnp(am_indexed7s128 GPR64sp:$Rn, simm7s16:$offset)),
             (LDNPQi GPR64sp:$Rn, simm7s16:$offset)>;
-}
 
 //---
 // (register offset)
@@ -3968,24 +3962,24 @@ multiclass VecROLoadPat<ROAddrMode ro, ValueType VecTy,
 
 // Match all load 64 bits width whose type is compatible with FPR64
 let AddedComplexity = 10 in {
-defm : VecROLoadPat<ro64, v2i32, LDRDroW, LDRDroX, 8, [IsLE]>;
-defm : VecROLoadPat<ro64, v2f32, LDRDroW, LDRDroX, 8, [IsLE]>;
-defm : VecROLoadPat<ro64, v8i8,  LDRDroW, LDRDroX, 8, [IsLE]>;
-defm : VecROLoadPat<ro64, v4i16, LDRDroW, LDRDroX, 8, [IsLE]>;
-defm : VecROLoadPat<ro64, v4f16, LDRDroW, LDRDroX, 8, [IsLE]>;
-defm : VecROLoadPat<ro64, v4bf16, LDRDroW, LDRDroX, 8, [IsLE]>;
+defm : VecROLoadPat<ro64, v2i32, LDRDroW, LDRDroX, 8, []>;
+defm : VecROLoadPat<ro64, v2f32, LDRDroW, LDRDroX, 8, []>;
+defm : VecROLoadPat<ro64, v8i8,  LDRDroW, LDRDroX, 8, []>;
+defm : VecROLoadPat<ro64, v4i16, LDRDroW, LDRDroX, 8, []>;
+defm : VecROLoadPat<ro64, v4f16, LDRDroW, LDRDroX, 8, []>;
+defm : VecROLoadPat<ro64, v4bf16, LDRDroW, LDRDroX, 8, []>;
 defm : VecROLoadPat<ro64, v1i64,  LDRDroW, LDRDroX, 8, []>;
 defm : VecROLoadPat<ro64, v1f64,  LDRDroW, LDRDroX, 8, []>;
 
 // Match all load 128 bits width whose type is compatible with FPR128
-defm : VecROLoadPat<ro128, v2i64,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v2f64,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v4i32,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v4f32,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v8i16,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v8f16,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v8bf16,  LDRQroW, LDRQroX, 16, [IsLE]>;
-defm : VecROLoadPat<ro128, v16i8,  LDRQroW, LDRQroX, 16, [IsLE]>;
+defm : VecROLoadPat<ro128, v2i64,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v2f64,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v4i32,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v4f32,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v8i16,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v8f16,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v8bf16,  LDRQroW, LDRQroX, 16, []>;
+defm : VecROLoadPat<ro128, v16i8,  LDRQroW, LDRQroX, 16, []>;
 } // AddedComplexity = 10
 
 // zextload -> i64
@@ -4073,7 +4067,7 @@ def : Pat <(bf16 (load (am_indexed16 GPR64sp:$Rn, uimm12s2:$offset))),
 
 let AddedComplexity = 10 in {
 // Match all load 64 bits width whose type is compatible with FPR64
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(v2f32 (load (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
             (LDRDui GPR64sp:$Rn, uimm12s8:$offset)>;
   def : Pat<(v8i8 (load (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
@@ -4092,7 +4086,7 @@ def : Pat<(v1f64 (load (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
 def : Pat<(v1i64 (load (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
           (LDRDui GPR64sp:$Rn, uimm12s8:$offset)>;
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(v2f32 (load_aligned<8> (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
             (LDRDui GPR64sp:$Rn, uimm12s8:$offset)>;
   def : Pat<(v8i8 (load_aligned<8> (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset))),
@@ -4108,7 +4102,7 @@ let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
 }
 
 // Match all load 128 bits width whose type is compatible with FPR128
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(v4f32 (load (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset))),
             (LDRQui GPR64sp:$Rn, uimm12s16:$offset)>;
   def : Pat<(v2f64 (load (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset))),
@@ -4129,7 +4123,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
 def : Pat<(f128  (load (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset))),
           (LDRQui GPR64sp:$Rn, uimm12s16:$offset)>;
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(v4f32 (load_aligned<16> (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset))),
             (LDRQui GPR64sp:$Rn, uimm12s16:$offset)>;
   def : Pat<(v2f64 (load_aligned<16> (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset))),
@@ -4304,7 +4298,7 @@ def : Pat <(bf16 (load (am_unscaled16 GPR64sp:$Rn, simm9:$offset))),
 
 let AddedComplexity = 10 in {
 // Match all load 64 bits width whose type is compatible with FPR64
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(v2f32 (load (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
             (LDURDi GPR64sp:$Rn, simm9:$offset)>;
   def : Pat<(v2i32 (load (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
@@ -4323,7 +4317,7 @@ def : Pat<(v1f64 (load (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
 def : Pat<(v1i64 (load (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
           (LDURDi GPR64sp:$Rn, simm9:$offset)>;
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(v2f32 (load_aligned<8> (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
             (LDURDi GPR64sp:$Rn, simm9:$offset)>;
   def : Pat<(v2i32 (load_aligned<8> (am_unscaled64 GPR64sp:$Rn, simm9:$offset))),
@@ -4339,7 +4333,7 @@ let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
 }
 
 // Match all load 128 bits width whose type is compatible with FPR128
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(v2f64 (load (am_unscaled128 GPR64sp:$Rn, simm9:$offset))),
             (LDURQi GPR64sp:$Rn, simm9:$offset)>;
   def : Pat<(v2i64 (load (am_unscaled128 GPR64sp:$Rn, simm9:$offset))),
@@ -4358,7 +4352,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (LDURQi GPR64sp:$Rn, simm9:$offset)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(v2f64 (load_aligned<16> (am_unscaled128 GPR64sp:$Rn, simm9:$offset))),
             (LDURQi GPR64sp:$Rn, simm9:$offset)>;
   def : Pat<(v2i64 (load_aligned<16> (am_unscaled128 GPR64sp:$Rn, simm9:$offset))),
@@ -4912,25 +4906,25 @@ multiclass VecROStorePat<ROAddrMode ro, ValueType VecTy, RegisterClass FPR,
 // less than the size of the vector.
 let AddedComplexity = 10 in {
 // Match all store 64 bits width whose type is compatible with FPR64
-defm : VecROStorePat<ro64, v2i32, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
-defm : VecROStorePat<ro64, v2f32, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
-defm : VecROStorePat<ro64, v4i16, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
-defm : VecROStorePat<ro64, v8i8, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
-defm : VecROStorePat<ro64, v4f16, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
-defm : VecROStorePat<ro64, v4bf16, FPR64, STRDroW, STRDroX, 8, [IsLE]>;
+defm : VecROStorePat<ro64, v2i32, FPR64, STRDroW, STRDroX, 8, []>;
+defm : VecROStorePat<ro64, v2f32, FPR64, STRDroW, STRDroX, 8, []>;
+defm : VecROStorePat<ro64, v4i16, FPR64, STRDroW, STRDroX, 8, []>;
+defm : VecROStorePat<ro64, v8i8, FPR64, STRDroW, STRDroX, 8, []>;
+defm : VecROStorePat<ro64, v4f16, FPR64, STRDroW, STRDroX, 8, []>;
+defm : VecROStorePat<ro64, v4bf16, FPR64, STRDroW, STRDroX, 8, []>;
 
 defm : VecROStorePat<ro64, v1i64, FPR64, STRDroW, STRDroX, 8, []>;
 defm : VecROStorePat<ro64, v1f64, FPR64, STRDroW, STRDroX, 8, []>;
 
 // Match all store 128 bits width whose type is compatible with FPR128
-defm : VecROStorePat<ro128, v2i64, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v2f64, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v4i32, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v4f32, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v8i16, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v16i8, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v8f16, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
-defm : VecROStorePat<ro128, v8bf16, FPR128, STRQroW, STRQroX, 16, [IsLE, UseSTRQro]>;
+defm : VecROStorePat<ro128, v2i64, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v2f64, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v4i32, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v4f32, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v8i16, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v16i8, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v8f16, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
+defm : VecROStorePat<ro128, v8bf16, FPR128, STRQroW, STRQroX, 16, [UseSTRQro]>;
 } // AddedComplexity = 10
 
 // Match stores from lane 0 to the appropriate subreg's store.
@@ -5012,7 +5006,7 @@ def : Pat<(store (v1f64 FPR64:$Rt),
                  (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset)),
           (STRDui FPR64:$Rt, GPR64sp:$Rn, uimm12s8:$offset)>;
 
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(store (v2f32 FPR64:$Rt),
                    (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset)),
             (STRDui FPR64:$Rt, GPR64sp:$Rn, uimm12s8:$offset)>;
@@ -5033,7 +5027,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (STRDui FPR64:$Rt, GPR64sp:$Rn, uimm12s8:$offset)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(store_aligned<8> (v2f32 FPR64:$Rt),
                    (am_indexed64 GPR64sp:$Rn, uimm12s8:$offset)),
             (STRDui FPR64:$Rt, GPR64sp:$Rn, uimm12s8:$offset)>;
@@ -5059,7 +5053,7 @@ def : Pat<(store (f128  FPR128:$Rt),
                  (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset)),
           (STRQui FPR128:$Rt, GPR64sp:$Rn, uimm12s16:$offset)>;
 
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(store (v4f32 FPR128:$Rt),
                    (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset)),
             (STRQui FPR128:$Rt, GPR64sp:$Rn, uimm12s16:$offset)>;
@@ -5086,7 +5080,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (STRQui FPR128:$Rt, GPR64sp:$Rn, uimm12s16:$offset)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(store_aligned<16> (v4f32 FPR128:$Rt),
                    (am_indexed128 GPR64sp:$Rn, uimm12s16:$offset)),
             (STRQui FPR128:$Rt, GPR64sp:$Rn, uimm12s16:$offset)>;
@@ -5232,7 +5226,7 @@ let AddedComplexity = 10 in {
 
 // We must use ST1 to store vectors in big-endian, or when the alignment is
 // less than the size of the vector.
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(store (v2f32 FPR64:$Rt),
                    (am_unscaled64 GPR64sp:$Rn, simm9:$offset)),
             (STURDi FPR64:$Rt, GPR64sp:$Rn, simm9:$offset)>;
@@ -5253,7 +5247,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (STURDi FPR64:$Rt, GPR64sp:$Rn, simm9:$offset)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(store_aligned<8> (v2f32 FPR64:$Rt),
                    (am_unscaled64 GPR64sp:$Rn, simm9:$offset)),
             (STURDi FPR64:$Rt, GPR64sp:$Rn, simm9:$offset)>;
@@ -5280,7 +5274,7 @@ def : Pat<(store (f128 FPR128:$Rt), (am_unscaled128 GPR64sp:$Rn, simm9:$offset))
 
 // We must use ST1 to store vectors in big-endian, or when the alignment is
 // less than the size of the vector.
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   def : Pat<(store (v4f32 FPR128:$Rt),
                    (am_unscaled128 GPR64sp:$Rn, simm9:$offset)),
             (STURQi FPR128:$Rt, GPR64sp:$Rn, simm9:$offset)>;
@@ -5310,7 +5304,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (STURQi FPR128:$Rt, GPR64sp:$Rn, simm9:$offset)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : Pat<(store_aligned<16> (v4f32 FPR128:$Rt),
                    (am_unscaled128 GPR64sp:$Rn, simm9:$offset)),
             (STURQi FPR128:$Rt, GPR64sp:$Rn, simm9:$offset)>;
@@ -5537,7 +5531,7 @@ def : Pat<(post_store (bf16 FPR16:$Rt), GPR64sp:$addr, simm9:$off),
           (STRHpost FPR16:$Rt, GPR64sp:$addr, simm9:$off)>;
 
 let AddedComplexity = 10 in {
-let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
+let Predicates = [AllowMisalignedMemAccesses] in {
   // We must use ST1 to store vectors in big-endian.
   def : Pat<(post_store(v8i8 FPR64:$Rt), GPR64sp:$addr, simm9:$off),
             (STRDpost FPR64:$Rt, GPR64sp:$addr, simm9:$off)>;
@@ -5574,7 +5568,7 @@ let Predicates = [IsLE, AllowMisalignedMemAccesses] in {
             (STRQpost FPR128:$Rt, GPR64sp:$addr, simm9:$off)>;
 }
 
-let Predicates = [IsLE, DisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   // We must use ST1 to store vectors in big-endian.
   def : Pat<(post_store_aligned<8> (v8i8 FPR64:$Rt), GPR64sp:$addr, simm9:$off),
             (STRDpost FPR64:$Rt, GPR64sp:$addr, simm9:$off)>;
@@ -9200,7 +9194,6 @@ def : Pat<(add (AArch64bici (v8i16 V128:$src), (i32 255), (i32 8)),
                (AArch64vlshr (v8i16 V128:$src), (i32 8))),
           (UADDLPv16i8_v8i16 V128:$src)>;
 
-let Predicates = [IsLE] in
 def : Pat<(add (and (v4i32 V128:$src),
                     (v4i32 (bitconvert (v2i64 (AArch64movi_edit (i32 51)))))),
                (AArch64vlshr (v4i32 V128:$src), (i32 16))),
@@ -10160,7 +10153,6 @@ def : Pat<(v8i8 (trunc (AArch64vlshr (add (v8i16 V128:$Vn), VImm0080), (i32 8)))
 def : Pat<(v4i16 (trunc (AArch64vlshr (add (v4i32 V128:$Vn), VImm00008000), (i32 16)))),
           (RADDHNv4i32_v4i16 V128:$Vn, (v4i32 (MOVIv2d_ns (i32 0))))>;
 let AddedComplexity = 5 in
-let Predicates = [IsLE] in
 def : Pat<(v2i32 (trunc (AArch64vlshr (add (v2i64 V128:$Vn), VImm0000000080000000), (i32 32)))),
           (RADDHNv2i64_v2i32 V128:$Vn, (v2i64 (MOVIv2d_ns (i32 0))))>;
 def : Pat<(v8i8 (int_aarch64_neon_rshrn (v8i16 V128:$Vn), (i32 8))),
@@ -10184,7 +10176,6 @@ def : Pat<(v8i16 (concat_vectors
                  (INSERT_SUBREG (IMPLICIT_DEF), V64:$Vd, dsub), V128:$Vn,
                  (v4i32 (MOVIv2d_ns (i32 0))))>;
 let AddedComplexity = 5 in
-let Predicates = [IsLE] in
 def : Pat<(v4i32 (concat_vectors
                  (v2i32 V64:$Vd),
                  (v2i32 (trunc (AArch64vlshr (add (v2i64 V128:$Vn), VImm0000000080000000), (i32 32)))))),
@@ -10577,7 +10568,7 @@ class St1PostPat<ValueType ty, Instruction INST, int off>
     : Pat<(post_store ty:$Vt, GPR64sp:$Rn, (i64 off)),
           (INST ty:$Vt, GPR64sp:$Rn, XZR)>;
 
-let Predicates = [IsBEOrDisallowMisalignedMemAccesses] in {
+let Predicates = [DisallowMisalignedMemAccesses] in {
   def : St1PostPat<v16i8, ST1Onev16b_POST, 16>;
   def : St1PostPat<v8i16, ST1Onev8h_POST, 16>;
   def : St1PostPat<v4i32, ST1Onev4s_POST, 16>;
@@ -11189,7 +11180,6 @@ foreach VT = [ v16i8, v8i16, v8f16, v8bf16, v4i32, v4f32, v2i64, v2f64 ] in
     def : Pat<(VT (AArch64NvCast (VT2 FPR128:$src))),
               (VT FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v8i8  (bitconvert GPR64:$Xn)), (COPY_TO_REGCLASS GPR64:$Xn, FPR64)>;
 def : Pat<(v4i16 (bitconvert GPR64:$Xn)), (COPY_TO_REGCLASS GPR64:$Xn, FPR64)>;
 def : Pat<(v2i32 (bitconvert GPR64:$Xn)), (COPY_TO_REGCLASS GPR64:$Xn, FPR64)>;
@@ -11211,34 +11201,6 @@ def : Pat<(i64 (bitconvert (v2f32 V64:$Vn))),
           (COPY_TO_REGCLASS V64:$Vn, GPR64)>;
 def : Pat<(i64 (bitconvert (v1f64 V64:$Vn))),
           (COPY_TO_REGCLASS V64:$Vn, GPR64)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v8i8  (bitconvert GPR64:$Xn)),
-          (REV64v8i8 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-def : Pat<(v4i16 (bitconvert GPR64:$Xn)),
-          (REV64v4i16 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-def : Pat<(v2i32 (bitconvert GPR64:$Xn)),
-          (REV64v2i32 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-def : Pat<(v4f16 (bitconvert GPR64:$Xn)),
-          (REV64v4i16 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-def : Pat<(v4bf16 (bitconvert GPR64:$Xn)),
-          (REV64v4i16 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-def : Pat<(v2f32 (bitconvert GPR64:$Xn)),
-          (REV64v2i32 (COPY_TO_REGCLASS GPR64:$Xn, FPR64))>;
-
-def : Pat<(i64 (bitconvert (v8i8  V64:$Vn))),
-          (REV64v8i8 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-def : Pat<(i64 (bitconvert (v4i16 V64:$Vn))),
-          (REV64v4i16 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-def : Pat<(i64 (bitconvert (v2i32 V64:$Vn))),
-          (REV64v2i32 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-def : Pat<(i64 (bitconvert (v4f16 V64:$Vn))),
-          (REV64v4i16 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-def : Pat<(i64 (bitconvert (v4bf16 V64:$Vn))),
-          (REV64v4i16 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-def : Pat<(i64 (bitconvert (v2f32 V64:$Vn))),
-          (REV64v2i32 (COPY_TO_REGCLASS V64:$Vn, GPR64))>;
-}
 def : Pat<(v1i64 (bitconvert GPR64:$Xn)), (COPY_TO_REGCLASS GPR64:$Xn, FPR64)>;
 def : Pat<(v1f64 (bitconvert GPR64:$Xn)), (COPY_TO_REGCLASS GPR64:$Xn, FPR64)>;
 def : Pat<(i64 (bitconvert (v1i64 V64:$Vn))),
@@ -11263,32 +11225,15 @@ def : Pat<(i64 (bitconvert (v1f64 V64:$Vn))),
 def : Pat<(f16 (bitconvert (bf16 FPR16:$src))), (f16 FPR16:$src)>;
 def : Pat<(bf16 (bitconvert (f16 FPR16:$src))), (bf16 FPR16:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v1i64 (bitconvert (v2i32 FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (v4i16 FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (v8i8  FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (v4f16 FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (v4bf16 FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (v2f32 FPR64:$src))), (v1i64 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v1i64 (bitconvert (v2i32 FPR64:$src))),
-          (v1i64 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v1i64 (bitconvert (v4i16 FPR64:$src))),
-          (v1i64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v1i64 (bitconvert (v8i8  FPR64:$src))),
-          (v1i64 (REV64v8i8 FPR64:$src))>;
-def : Pat<(v1i64 (bitconvert (v4f16 FPR64:$src))),
-          (v1i64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v1i64 (bitconvert (v4bf16 FPR64:$src))),
-          (v1i64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v1i64 (bitconvert (v2f32 FPR64:$src))),
-          (v1i64 (REV64v2i32 FPR64:$src))>;
-}
 def : Pat<(v1i64 (bitconvert (v1f64 FPR64:$src))), (v1i64 FPR64:$src)>;
 def : Pat<(v1i64 (bitconvert (f64   FPR64:$src))), (v1i64 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v2i32 (bitconvert (v1i64 FPR64:$src))), (v2i32 FPR64:$src)>;
 def : Pat<(v2i32 (bitconvert (v4i16 FPR64:$src))), (v2i32 FPR64:$src)>;
 def : Pat<(v2i32 (bitconvert (v8i8  FPR64:$src))), (v2i32 FPR64:$src)>;
@@ -11296,51 +11241,17 @@ def : Pat<(v2i32 (bitconvert (f64   FPR64:$src))), (v2i32 FPR64:$src)>;
 def : Pat<(v2i32 (bitconvert (v1f64 FPR64:$src))), (v2i32 FPR64:$src)>;
 def : Pat<(v2i32 (bitconvert (v4f16 FPR64:$src))), (v2i32 FPR64:$src)>;
 def : Pat<(v2i32 (bitconvert (v4bf16 FPR64:$src))), (v2i32 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v2i32 (bitconvert (v1i64 FPR64:$src))),
-          (v2i32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (v4i16 FPR64:$src))),
-          (v2i32 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (v8i8  FPR64:$src))),
-          (v2i32 (REV32v8i8 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (f64   FPR64:$src))),
-          (v2i32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (v1f64 FPR64:$src))),
-          (v2i32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (v4f16 FPR64:$src))),
-          (v2i32 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v2i32 (bitconvert (v4bf16 FPR64:$src))),
-          (v2i32 (REV32v4i16 FPR64:$src))>;
-}
 def : Pat<(v2i32 (bitconvert (v2f32 FPR64:$src))), (v2i32 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v4i16 (bitconvert (v1i64 FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (v2i32 FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (v8i8  FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (f64   FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (v2f32 FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (v1f64 FPR64:$src))), (v4i16 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v4i16 (bitconvert (v1i64 FPR64:$src))),
-          (v4i16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4i16 (bitconvert (v2i32 FPR64:$src))),
-          (v4i16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4i16 (bitconvert (v8i8  FPR64:$src))),
-          (v4i16 (REV16v8i8 FPR64:$src))>;
-def : Pat<(v4i16 (bitconvert (f64   FPR64:$src))),
-          (v4i16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4i16 (bitconvert (v2f32 FPR64:$src))),
-          (v4i16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4i16 (bitconvert (v1f64 FPR64:$src))),
-          (v4i16 (REV64v4i16 FPR64:$src))>;
-}
 def : Pat<(v4i16 (bitconvert (v4f16 FPR64:$src))), (v4i16 FPR64:$src)>;
 def : Pat<(v4i16 (bitconvert (v4bf16 FPR64:$src))), (v4i16 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v4f16 (bitconvert (v1i64 FPR64:$src))), (v4f16 FPR64:$src)>;
 def : Pat<(v4f16 (bitconvert (v2i32 FPR64:$src))), (v4f16 FPR64:$src)>;
 def : Pat<(v4f16 (bitconvert (v8i8  FPR64:$src))), (v4f16 FPR64:$src)>;
@@ -11354,34 +11265,6 @@ def : Pat<(v4bf16 (bitconvert (v8i8  FPR64:$src))), (v4bf16 FPR64:$src)>;
 def : Pat<(v4bf16 (bitconvert (f64   FPR64:$src))), (v4bf16 FPR64:$src)>;
 def : Pat<(v4bf16 (bitconvert (v2f32 FPR64:$src))), (v4bf16 FPR64:$src)>;
 def : Pat<(v4bf16 (bitconvert (v1f64 FPR64:$src))), (v4bf16 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v4f16 (bitconvert (v1i64 FPR64:$src))),
-          (v4f16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4f16 (bitconvert (v2i32 FPR64:$src))),
-          (v4f16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4f16 (bitconvert (v8i8  FPR64:$src))),
-          (v4f16 (REV16v8i8 FPR64:$src))>;
-def : Pat<(v4f16 (bitconvert (f64   FPR64:$src))),
-          (v4f16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4f16 (bitconvert (v2f32 FPR64:$src))),
-          (v4f16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4f16 (bitconvert (v1f64 FPR64:$src))),
-          (v4f16 (REV64v4i16 FPR64:$src))>;
-
-def : Pat<(v4bf16 (bitconvert (v1i64 FPR64:$src))),
-          (v4bf16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4bf16 (bitconvert (v2i32 FPR64:$src))),
-          (v4bf16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4bf16 (bitconvert (v8i8  FPR64:$src))),
-          (v4bf16 (REV16v8i8 FPR64:$src))>;
-def : Pat<(v4bf16 (bitconvert (f64   FPR64:$src))),
-          (v4bf16 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v4bf16 (bitconvert (v2f32 FPR64:$src))),
-          (v4bf16 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v4bf16 (bitconvert (v1f64 FPR64:$src))),
-          (v4bf16 (REV64v4i16 FPR64:$src))>;
-}
 def : Pat<(v4f16 (bitconvert (v4i16 FPR64:$src))),
           (v4f16 FPR64:$src)>;
 def : Pat<(v4f16 (bitconvert (v4bf16 FPR64:$src))),
@@ -11391,7 +11274,6 @@ def : Pat<(v4bf16 (bitconvert (v4i16 FPR64:$src))),
 def : Pat<(v4bf16 (bitconvert (v4f16 FPR64:$src))),
           (v4bf16 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v8i8  (bitconvert (v1i64 FPR64:$src))), (v8i8  FPR64:$src)>;
 def : Pat<(v8i8  (bitconvert (v2i32 FPR64:$src))), (v8i8  FPR64:$src)>;
 def : Pat<(v8i8  (bitconvert (v4i16 FPR64:$src))), (v8i8  FPR64:$src)>;
@@ -11400,77 +11282,25 @@ def : Pat<(v8i8  (bitconvert (v2f32 FPR64:$src))), (v8i8  FPR64:$src)>;
 def : Pat<(v8i8  (bitconvert (v1f64 FPR64:$src))), (v8i8  FPR64:$src)>;
 def : Pat<(v8i8  (bitconvert (v4f16 FPR64:$src))), (v8i8  FPR64:$src)>;
 def : Pat<(v8i8  (bitconvert (v4bf16 FPR64:$src))), (v8i8  FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v8i8  (bitconvert (v1i64 FPR64:$src))),
-          (v8i8 (REV64v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v2i32 FPR64:$src))),
-          (v8i8 (REV32v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v4i16 FPR64:$src))),
-          (v8i8 (REV16v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (f64   FPR64:$src))),
-          (v8i8 (REV64v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v2f32 FPR64:$src))),
-          (v8i8 (REV32v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v1f64 FPR64:$src))),
-          (v8i8 (REV64v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v4f16 FPR64:$src))),
-          (v8i8 (REV16v8i8 FPR64:$src))>;
-def : Pat<(v8i8  (bitconvert (v4bf16 FPR64:$src))),
-          (v8i8 (REV16v8i8 FPR64:$src))>;
-}
 
-let Predicates = [IsLE] in {
 def : Pat<(f64   (bitconvert (v2i32 FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v4i16 FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v2f32 FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v8i8  FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v4f16 FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v4bf16 FPR64:$src))), (f64   FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(f64   (bitconvert (v2i32 FPR64:$src))),
-          (f64 (REV64v2i32 FPR64:$src))>;
-def : Pat<(f64   (bitconvert (v4i16 FPR64:$src))),
-          (f64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(f64   (bitconvert (v2f32 FPR64:$src))),
-          (f64 (REV64v2i32 FPR64:$src))>;
-def : Pat<(f64   (bitconvert (v8i8  FPR64:$src))),
-          (f64 (REV64v8i8 FPR64:$src))>;
-def : Pat<(f64   (bitconvert (v4f16 FPR64:$src))),
-          (f64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(f64   (bitconvert (v4bf16 FPR64:$src))),
-          (f64 (REV64v4i16 FPR64:$src))>;
-}
 def : Pat<(f64   (bitconvert (v1i64 FPR64:$src))), (f64   FPR64:$src)>;
 def : Pat<(f64   (bitconvert (v1f64 FPR64:$src))), (f64   FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v1f64 (bitconvert (v2i32 FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (v4i16 FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (v8i8  FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (v2f32 FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (v4f16 FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (v4bf16 FPR64:$src))), (v1f64 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v1f64 (bitconvert (v2i32 FPR64:$src))),
-          (v1f64 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v1f64 (bitconvert (v4i16 FPR64:$src))),
-          (v1f64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v1f64 (bitconvert (v8i8  FPR64:$src))),
-          (v1f64 (REV64v8i8 FPR64:$src))>;
-def : Pat<(v1f64 (bitconvert (v2f32 FPR64:$src))),
-          (v1f64 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v1f64 (bitconvert (v4f16 FPR64:$src))),
-          (v1f64 (REV64v4i16 FPR64:$src))>;
-def : Pat<(v1f64 (bitconvert (v4bf16 FPR64:$src))),
-          (v1f64 (REV64v4i16 FPR64:$src))>;
-}
 def : Pat<(v1f64 (bitconvert (v1i64 FPR64:$src))), (v1f64 FPR64:$src)>;
 def : Pat<(v1f64 (bitconvert (f64   FPR64:$src))), (v1f64 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v2f32 (bitconvert (v1i64 FPR64:$src))), (v2f32 FPR64:$src)>;
 def : Pat<(v2f32 (bitconvert (v4i16 FPR64:$src))), (v2f32 FPR64:$src)>;
 def : Pat<(v2f32 (bitconvert (v8i8  FPR64:$src))), (v2f32 FPR64:$src)>;
@@ -11478,26 +11308,8 @@ def : Pat<(v2f32 (bitconvert (v1f64 FPR64:$src))), (v2f32 FPR64:$src)>;
 def : Pat<(v2f32 (bitconvert (f64   FPR64:$src))), (v2f32 FPR64:$src)>;
 def : Pat<(v2f32 (bitconvert (v4f16 FPR64:$src))), (v2f32 FPR64:$src)>;
 def : Pat<(v2f32 (bitconvert (v4bf16 FPR64:$src))), (v2f32 FPR64:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v2f32 (bitconvert (v1i64 FPR64:$src))),
-          (v2f32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (v4i16 FPR64:$src))),
-          (v2f32 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (v8i8  FPR64:$src))),
-          (v2f32 (REV32v8i8 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (v1f64 FPR64:$src))),
-          (v2f32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (f64   FPR64:$src))),
-          (v2f32 (REV64v2i32 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (v4f16 FPR64:$src))),
-          (v2f32 (REV32v4i16 FPR64:$src))>;
-def : Pat<(v2f32 (bitconvert (v4bf16 FPR64:$src))),
-          (v2f32 (REV32v4i16 FPR64:$src))>;
-}
 def : Pat<(v2f32 (bitconvert (v2i32 FPR64:$src))), (v2f32 FPR64:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(f128 (bitconvert (v2i64 FPR128:$src))), (f128 FPR128:$src)>;
 def : Pat<(f128 (bitconvert (v4i32 FPR128:$src))), (f128 FPR128:$src)>;
 def : Pat<(f128 (bitconvert (v8i16 FPR128:$src))), (f128 FPR128:$src)>;
@@ -11506,33 +11318,7 @@ def : Pat<(f128 (bitconvert (v4f32 FPR128:$src))), (f128 FPR128:$src)>;
 def : Pat<(f128 (bitconvert (v8f16 FPR128:$src))), (f128 FPR128:$src)>;
 def : Pat<(f128 (bitconvert (v8bf16 FPR128:$src))), (f128 FPR128:$src)>;
 def : Pat<(f128 (bitconvert (v16i8 FPR128:$src))), (f128 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(f128 (bitconvert (v2i64 FPR128:$src))),
-          (f128 (EXTv16i8 FPR128:$src, FPR128:$src, (i32 8)))>;
-def : Pat<(f128 (bitconvert (v4i32 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v4i32 FPR128:$src),
-                          (REV64v4i32 FPR128:$src), (i32 8)))>;
-def : Pat<(f128 (bitconvert (v8i16 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                          (REV64v8i16 FPR128:$src), (i32 8)))>;
-def : Pat<(f128 (bitconvert (v8f16 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                          (REV64v8i16 FPR128:$src), (i32 8)))>;
-def : Pat<(f128 (bitconvert (v8bf16 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                          (REV64v8i16 FPR128:$src), (i32 8)))>;
-def : Pat<(f128 (bitconvert (v2f64 FPR128:$src))),
-          (f128 (EXTv16i8 FPR128:$src, FPR128:$src, (i32 8)))>;
-def : Pat<(f128 (bitconvert (v4f32 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v4i32 FPR128:$src),
-                          (REV64v4i32 FPR128:$src), (i32 8)))>;
-def : Pat<(f128 (bitconvert (v16i8 FPR128:$src))),
-          (f128 (EXTv16i8 (REV64v16i8 FPR128:$src),
-                          (REV64v16i8 FPR128:$src), (i32 8)))>;
-}
 
-let Predicates = [IsLE] in {
 def : Pat<(v2f64 (bitconvert (f128  FPR128:$src))), (v2f64 FPR128:$src)>;
 def : Pat<(v2f64 (bitconvert (v4i32 FPR128:$src))), (v2f64 FPR128:$src)>;
 def : Pat<(v2f64 (bitconvert (v8i16 FPR128:$src))), (v2f64 FPR128:$src)>;
@@ -11540,26 +11326,8 @@ def : Pat<(v2f64 (bitconvert (v8f16 FPR128:$src))), (v2f64 FPR128:$src)>;
 def : Pat<(v2f64 (bitconvert (v8bf16 FPR128:$src))), (v2f64 FPR128:$src)>;
 def : Pat<(v2f64 (bitconvert (v16i8 FPR128:$src))), (v2f64 FPR128:$src)>;
 def : Pat<(v2f64 (bitconvert (v4f32 FPR128:$src))), (v2f64 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v2f64 (bitconvert (f128  FPR128:$src))),
-          (v2f64 (EXTv16i8 FPR128:$src, FPR128:$src, (i32 8)))>;
-def : Pat<(v2f64 (bitconvert (v4i32 FPR128:$src))),
-          (v2f64 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v2f64 (bitconvert (v8i16 FPR128:$src))),
-          (v2f64 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v2f64 (bitconvert (v8f16 FPR128:$src))),
-          (v2f64 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v2f64 (bitconvert (v8bf16 FPR128:$src))),
-          (v2f64 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v2f64 (bitconvert (v16i8 FPR128:$src))),
-          (v2f64 (REV64v16i8 FPR128:$src))>;
-def : Pat<(v2f64 (bitconvert (v4f32 FPR128:$src))),
-          (v2f64 (REV64v4i32 FPR128:$src))>;
-}
 def : Pat<(v2f64 (bitconvert (v2i64 FPR128:$src))), (v2f64 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v4f32 (bitconvert (f128  FPR128:$src))), (v4f32 FPR128:$src)>;
 def : Pat<(v4f32 (bitconvert (v8i16 FPR128:$src))), (v4f32 FPR128:$src)>;
 def : Pat<(v4f32 (bitconvert (v8f16 FPR128:$src))), (v4f32 FPR128:$src)>;
@@ -11567,27 +11335,8 @@ def : Pat<(v4f32 (bitconvert (v8bf16 FPR128:$src))), (v4f32 FPR128:$src)>;
 def : Pat<(v4f32 (bitconvert (v16i8 FPR128:$src))), (v4f32 FPR128:$src)>;
 def : Pat<(v4f32 (bitconvert (v2i64 FPR128:$src))), (v4f32 FPR128:$src)>;
 def : Pat<(v4f32 (bitconvert (v2f64 FPR128:$src))), (v4f32 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v4f32 (bitconvert (f128  FPR128:$src))),
-          (v4f32 (EXTv16i8 (REV64v4i32 FPR128:$src),
-                           (REV64v4i32 FPR128:$src), (i32 8)))>;
-def : Pat<(v4f32 (bitconvert (v8i16 FPR128:$src))),
-          (v4f32 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v4f32 (bitconvert (v8f16 FPR128:$src))),
-          (v4f32 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v4f32 (bitconvert (v8bf16 FPR128:$src))),
-          (v4f32 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v4f32 (bitconvert (v16i8 FPR128:$src))),
-          (v4f32 (REV32v16i8 FPR128:$src))>;
-def : Pat<(v4f32 (bitconvert (v2i64 FPR128:$src))),
-          (v4f32 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v4f32 (bitconvert (v2f64 FPR128:$src))),
-          (v4f32 (REV64v4i32 FPR128:$src))>;
-}
 def : Pat<(v4f32 (bitconvert (v4i32 FPR128:$src))), (v4f32 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v2i64 (bitconvert (f128  FPR128:$src))), (v2i64 FPR128:$src)>;
 def : Pat<(v2i64 (bitconvert (v4i32 FPR128:$src))), (v2i64 FPR128:$src)>;
 def : Pat<(v2i64 (bitconvert (v8i16 FPR128:$src))), (v2i64 FPR128:$src)>;
@@ -11595,27 +11344,8 @@ def : Pat<(v2i64 (bitconvert (v16i8 FPR128:$src))), (v2i64 FPR128:$src)>;
 def : Pat<(v2i64 (bitconvert (v4f32 FPR128:$src))), (v2i64 FPR128:$src)>;
 def : Pat<(v2i64 (bitconvert (v8f16 FPR128:$src))), (v2i64 FPR128:$src)>;
 def : Pat<(v2i64 (bitconvert (v8bf16 FPR128:$src))), (v2i64 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v2i64 (bitconvert (f128  FPR128:$src))),
-          (v2i64 (EXTv16i8 FPR128:$src,
-                           FPR128:$src, (i32 8)))>;
-def : Pat<(v2i64 (bitconvert (v4i32 FPR128:$src))),
-          (v2i64 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v2i64 (bitconvert (v8i16 FPR128:$src))),
-          (v2i64 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v2i64 (bitconvert (v16i8 FPR128:$src))),
-          (v2i64 (REV64v16i8 FPR128:$src))>;
-def : Pat<(v2i64 (bitconvert (v4f32 FPR128:$src))),
-          (v2i64 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v2i64 (bitconvert (v8f16 FPR128:$src))),
-          (v2i64 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v2i64 (bitconvert (v8bf16 FPR128:$src))),
-          (v2i64 (REV64v8i16 FPR128:$src))>;
-}
 def : Pat<(v2i64 (bitconvert (v2f64 FPR128:$src))), (v2i64 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v4i32 (bitconvert (f128  FPR128:$src))), (v4i32 FPR128:$src)>;
 def : Pat<(v4i32 (bitconvert (v2i64 FPR128:$src))), (v4i32 FPR128:$src)>;
 def : Pat<(v4i32 (bitconvert (v8i16 FPR128:$src))), (v4i32 FPR128:$src)>;
@@ -11623,55 +11353,17 @@ def : Pat<(v4i32 (bitconvert (v16i8 FPR128:$src))), (v4i32 FPR128:$src)>;
 def : Pat<(v4i32 (bitconvert (v2f64 FPR128:$src))), (v4i32 FPR128:$src)>;
 def : Pat<(v4i32 (bitconvert (v8f16 FPR128:$src))), (v4i32 FPR128:$src)>;
 def : Pat<(v4i32 (bitconvert (v8bf16 FPR128:$src))), (v4i32 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v4i32 (bitconvert (f128  FPR128:$src))),
-          (v4i32 (EXTv16i8 (REV64v4i32 FPR128:$src),
-                           (REV64v4i32 FPR128:$src),
-                           (i32 8)))>;
-def : Pat<(v4i32 (bitconvert (v2i64 FPR128:$src))),
-          (v4i32 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v4i32 (bitconvert (v8i16 FPR128:$src))),
-          (v4i32 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v4i32 (bitconvert (v16i8 FPR128:$src))),
-          (v4i32 (REV32v16i8 FPR128:$src))>;
-def : Pat<(v4i32 (bitconvert (v2f64 FPR128:$src))),
-          (v4i32 (REV64v4i32 FPR128:$src))>;
-def : Pat<(v4i32 (bitconvert (v8f16 FPR128:$src))),
-          (v4i32 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v4i32 (bitconvert (v8bf16 FPR128:$src))),
-          (v4i32 (REV32v8i16 FPR128:$src))>;
-}
 def : Pat<(v4i32 (bitconvert (v4f32 FPR128:$src))), (v4i32 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v8i16 (bitconvert (f128  FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v2i64 FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v4i32 FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v16i8 FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v2f64 FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v4f32 FPR128:$src))), (v8i16 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v8i16 (bitconvert (f128  FPR128:$src))),
-          (v8i16 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                           (REV64v8i16 FPR128:$src),
-                           (i32 8)))>;
-def : Pat<(v8i16 (bitconvert (v2i64 FPR128:$src))),
-          (v8i16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8i16 (bitconvert (v4i32 FPR128:$src))),
-          (v8i16 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v8i16 (bitconvert (v16i8 FPR128:$src))),
-          (v8i16 (REV16v16i8 FPR128:$src))>;
-def : Pat<(v8i16 (bitconvert (v2f64 FPR128:$src))),
-          (v8i16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8i16 (bitconvert (v4f32 FPR128:$src))),
-          (v8i16 (REV32v8i16 FPR128:$src))>;
-}
 def : Pat<(v8i16 (bitconvert (v8f16 FPR128:$src))), (v8i16 FPR128:$src)>;
 def : Pat<(v8i16 (bitconvert (v8bf16 FPR128:$src))), (v8i16 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v8f16 (bitconvert (f128  FPR128:$src))), (v8f16 FPR128:$src)>;
 def : Pat<(v8f16 (bitconvert (v2i64 FPR128:$src))), (v8f16 FPR128:$src)>;
 def : Pat<(v8f16 (bitconvert (v4i32 FPR128:$src))), (v8f16 FPR128:$src)>;
@@ -11685,38 +11377,6 @@ def : Pat<(v8bf16 (bitconvert (v4i32 FPR128:$src))), (v8bf16 FPR128:$src)>;
 def : Pat<(v8bf16 (bitconvert (v16i8 FPR128:$src))), (v8bf16 FPR128:$src)>;
 def : Pat<(v8bf16 (bitconvert (v2f64 FPR128:$src))), (v8bf16 FPR128:$src)>;
 def : Pat<(v8bf16 (bitconvert (v4f32 FPR128:$src))), (v8bf16 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v8f16 (bitconvert (f128  FPR128:$src))),
-          (v8f16 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                           (REV64v8i16 FPR128:$src),
-                           (i32 8)))>;
-def : Pat<(v8f16 (bitconvert (v2i64 FPR128:$src))),
-          (v8f16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8f16 (bitconvert (v4i32 FPR128:$src))),
-          (v8f16 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v8f16 (bitconvert (v16i8 FPR128:$src))),
-          (v8f16 (REV16v16i8 FPR128:$src))>;
-def : Pat<(v8f16 (bitconvert (v2f64 FPR128:$src))),
-          (v8f16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8f16 (bitconvert (v4f32 FPR128:$src))),
-          (v8f16 (REV32v8i16 FPR128:$src))>;
-
-def : Pat<(v8bf16 (bitconvert (f128  FPR128:$src))),
-          (v8bf16 (EXTv16i8 (REV64v8i16 FPR128:$src),
-                            (REV64v8i16 FPR128:$src),
-                            (i32 8)))>;
-def : Pat<(v8bf16 (bitconvert (v2i64 FPR128:$src))),
-          (v8bf16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8bf16 (bitconvert (v4i32 FPR128:$src))),
-          (v8bf16 (REV32v8i16 FPR128:$src))>;
-def : Pat<(v8bf16 (bitconvert (v16i8 FPR128:$src))),
-          (v8bf16 (REV16v16i8 FPR128:$src))>;
-def : Pat<(v8bf16 (bitconvert (v2f64 FPR128:$src))),
-          (v8bf16 (REV64v8i16 FPR128:$src))>;
-def : Pat<(v8bf16 (bitconvert (v4f32 FPR128:$src))),
-          (v8bf16 (REV32v8i16 FPR128:$src))>;
-}
 def : Pat<(v8f16 (bitconvert (v8i16 FPR128:$src))),
           (v8f16 FPR128:$src)>;
 def : Pat<(v8bf16 (bitconvert (v8i16 FPR128:$src))),
@@ -11726,7 +11386,6 @@ def : Pat<(v8f16 (bitconvert (v8bf16 FPR128:$src))),
 def : Pat<(v8bf16 (bitconvert (v8f16 FPR128:$src))),
           (v8bf16 FPR128:$src)>;
 
-let Predicates = [IsLE] in {
 def : Pat<(v16i8 (bitconvert (f128  FPR128:$src))), (v16i8 FPR128:$src)>;
 def : Pat<(v16i8 (bitconvert (v2i64 FPR128:$src))), (v16i8 FPR128:$src)>;
 def : Pat<(v16i8 (bitconvert (v4i32 FPR128:$src))), (v16i8 FPR128:$src)>;
@@ -11735,27 +11394,6 @@ def : Pat<(v16i8 (bitconvert (v2f64 FPR128:$src))), (v16i8 FPR128:$src)>;
 def : Pat<(v16i8 (bitconvert (v4f32 FPR128:$src))), (v16i8 FPR128:$src)>;
 def : Pat<(v16i8 (bitconvert (v8f16 FPR128:$src))), (v16i8 FPR128:$src)>;
 def : Pat<(v16i8 (bitconvert (v8bf16 FPR128:$src))), (v16i8 FPR128:$src)>;
-}
-let Predicates = [IsBE] in {
-def : Pat<(v16i8 (bitconvert (f128  FPR128:$src))),
-          (v16i8 (EXTv16i8 (REV64v16i8 FPR128:$src),
-                           (REV64v16i8 FPR128:$src),
-                           (i32 8)))>;
-def : Pat<(v16i8 (bitconvert (v2i64 FPR128:$src))),
-          (v16i8 (REV64v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v4i32 FPR128:$src))),
-          (v16i8 (REV32v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v8i16 FPR128:$src))),
-          (v16i8 (REV16v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v2f64 FPR128:$src))),
-          (v16i8 (REV64v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v4f32 FPR128:$src))),
-          (v16i8 (REV32v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v8f16 FPR128:$src))),
-          (v16i8 (REV16v16i8 FPR128:$src))>;
-def : Pat<(v16i8 (bitconvert (v8bf16 FPR128:$src))),
-          (v16i8 (REV16v16i8 FPR128:$src))>;
-}
 
 def : Pat<(v4i16 (extract_subvector V128:$Rn, (i64 0))),
            (EXTRACT_SUBREG V128:$Rn, dsub)>;
@@ -11971,7 +11609,7 @@ def : Pat<(i64 (int_aarch64_neon_urshl (i64 FPR64:$Rn), (i64 FPR64:$Rm))),
 //
 // Currently, STNP lowering can only either keep or increase code size, thus
 // we predicate it to not apply when optimizing for code size.
-let Predicates = [IsLE, NotForCodeSize] in {
+let Predicates = [NotForCodeSize] in {
 
 // Make non-temporal store patterns have high complexity so they are prioritized
 // for non-temporal stores over temporal store patterns.
@@ -12012,7 +11650,7 @@ def : Pat<(nontemporalstore GPR64:$Rt,
                   (EXTRACT_SUBREG (UBFMXri GPR64:$Rt, 32, 63), sub_32),
                   GPR64sp:$Rn, simm7s4:$offset)>;
 } // AddedComplexity=18
-} // Predicates = [IsLE]
+} // Predicates = [NotForCodeSize]
 
 // Tail call return handling. These are all compiler pseudo-instructions,
 // so no encoding information or anything like that.

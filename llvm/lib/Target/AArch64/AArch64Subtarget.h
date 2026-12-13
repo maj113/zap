@@ -75,8 +75,6 @@ protected:
   // CustomCallUsedXRegister[i] - X#i call saved.
   BitVector CustomCallSavedXRegs;
 
-  bool IsLittle;
-
   bool IsStreaming;
   bool IsStreamingCompatible;
   unsigned MinSVEVectorSizeInBits;
@@ -110,7 +108,7 @@ public:
   /// This constructor initializes the data members to match that
   /// of the specified triple.
   AArch64Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
-                   StringRef FS, const TargetMachine &TM, bool LittleEndian,
+                   StringRef FS, const TargetMachine &TM,
                    unsigned MinSVEVectorSizeInBitsOverride = 0,
                    unsigned MaxSVEVectorSizeInBitsOverride = 0,
                    bool IsStreaming = false, bool IsStreamingCompatible = false,
@@ -289,8 +287,6 @@ public:
 
   unsigned getFixedLoadLatency() const { return FixedLoadLatency; }
 
-  bool isLittleEndian() const { return IsLittle; }
-
   bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
   bool isTargetIOS() const { return TargetTriple.isiOS(); }
   bool isTargetLinux() const { return TargetTriple.isOSLinux(); }
@@ -302,18 +298,9 @@ public:
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
   bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }
 
-  bool isTargetILP32() const {
-    return TargetTriple.isArch32Bit() ||
-           TargetTriple.getEnvironment() == Triple::GNUILP32;
-  }
-
   bool useAA() const override { return true; }
 
-  bool addrSinkUsingGEPs() const override {
-    // Keeping GEPs inbounds is important for exploiting AArch64
-    // addressing-modes in ILP32 mode.
-    return useAA() || isTargetILP32();
-  }
+  bool addrSinkUsingGEPs() const override { return true; }
 
   bool useSmallAddressing() const {
     switch (TLInfo.getTargetMachine().getCodeModel()) {

@@ -413,8 +413,6 @@ public:
     // Coordinated with LDNP and STNP constraints in
     // `llvm/lib/Target/AArch64/AArch64InstrInfo.td` and
     // `AArch64ISelLowering.cpp`
-    if (!ST->isLittleEndian())
-      return false;
 
     // NOTE: The logic below is mostly geared towards LV, which calls it with
     //       vectors with 2 elements. We might want to improve that, if other
