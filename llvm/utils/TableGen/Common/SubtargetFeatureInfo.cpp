@@ -98,36 +98,6 @@ void SubtargetFeatureInfo::emitNameTable(
      << "};\n\n";
 }
 
-void SubtargetFeatureInfo::emitComputeAvailableFeatures(
-    StringRef TargetName, StringRef ClassName, StringRef FuncName,
-    const SubtargetFeatureInfoMap &SubtargetFeatures, raw_ostream &OS,
-    StringRef ExtraParams, const std::map<std::string, unsigned> *HwModes) {
-  OS << "PredicateBitset " << ClassName << "::\n"
-     << FuncName << "(const " << TargetName << "Subtarget *Subtarget";
-  if (!ExtraParams.empty())
-    OS << ", " << ExtraParams;
-  OS << ") const {\n";
-  OS << "  PredicateBitset Features{};\n";
-  for (const auto &SF : SubtargetFeatures) {
-    const SubtargetFeatureInfo &SFI = SF.second;
-    StringRef CondStr = SFI.TheDef->getValueAsString("CondString");
-    assert(!CondStr.empty() && "true predicate should have been filtered");
-
-    OS << "  if (" << CondStr << ")\n";
-    OS << "    Features.set(" << SFI.getEnumBitName() << ");\n";
-  }
-
-  if (HwModes) {
-    for (const auto &M : *HwModes) {
-      OS << "  if (" << M.first << ")\n";
-      OS << "    Features.set(Feature_HwMode" << M.second << "Bit);\n";
-    }
-  }
-
-  OS << "  return Features;\n";
-  OS << "}\n\n";
-}
-
 // Emit a feature-bit test leaf: FB[<TargetName>::<feature>]. Returns true on
 // error (the leaf is not a SubtargetFeature).
 static bool emitFeatureBitLeaf(StringRef TargetName, const Init &Val,
@@ -209,57 +179,4 @@ void SubtargetFeatureInfo::emitComputeAssemblerAvailableFeatures(
   }
   OS << "  return Features;\n";
   OS << "}\n\n";
-}
-
-bool llvm::getRequiredFeatures(
-    std::set<SubtargetFeatureLiteral> &FeaturesSet,
-    std::set<std::set<SubtargetFeatureLiteral>> &AnyOfFeatureSets,
-    ArrayRef<const Record *> ReqPredicates) {
-  bool AllPredicatesParsed = true;
-  for (const Record *R : ReqPredicates) {
-    if (!R->getValueAsBit("AssemblerMatcherPredicate")) {
-      AllPredicatesParsed = false;
-      continue;
-    }
-    const RecordVal *V = R->getValue("AssemblerCondDag");
-    if (!V || !isa<DagInit>(V->getValue())) {
-      // Ignore this predicate for semantic analysis, as it has no subtarget
-      // features.
-      AllPredicatesParsed = false;
-      continue;
-    }
-    const DagInit *D = cast<DagInit>(V->getValue());
-    std::string CombineType = D->getOperator()->getAsString();
-    if (CombineType != "any_of" && CombineType != "all_of" &&
-        CombineType != "none_of")
-      PrintFatalError(R->getLoc(), "Invalid AssemblerCondDag!");
-    if (D->getNumArgs() == 0)
-      PrintFatalError(R->getLoc(), "Invalid AssemblerCondDag!");
-    bool IsOr = CombineType == "any_of";
-    bool IsNone = CombineType == "none_of";
-    std::set<SubtargetFeatureLiteral> AnyOfSet;
-
-    for (auto *Arg : D->getArgs()) {
-      bool IsNot = IsNone;
-      if (auto *NotArg = dyn_cast<DagInit>(Arg)) {
-        std::string NotOp = NotArg->getOperator()->getAsString();
-        if (IsNone || (NotOp != "not" && NotOp != "none_of") ||
-            NotArg->getNumArgs() != 1)
-          PrintFatalError(R->getLoc(), "Invalid AssemblerCondDag!");
-        Arg = NotArg->getArg(0);
-        IsNot = true;
-      }
-      if (!isa<DefInit>(Arg) ||
-          !cast<DefInit>(Arg)->getDef()->isSubClassOf("SubtargetFeature"))
-        PrintFatalError(R->getLoc(), "Invalid AssemblerCondDag!");
-      if (IsOr)
-        AnyOfSet.insert({cast<DefInit>(Arg)->getDef()->getName(), IsNot});
-      else
-        FeaturesSet.insert({cast<DefInit>(Arg)->getDef()->getName(), IsNot});
-    }
-
-    if (IsOr)
-      AnyOfFeatureSets.insert(std::move(AnyOfSet));
-  }
-  return AllPredicatesParsed;
 }

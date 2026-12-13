@@ -234,9 +234,6 @@ private:
   MCFragment *StrTabFragment = nullptr;
   SmallVector<char, 0> StrTab = {'\0'};
 
-  /// Get a string table offset.
-  unsigned getStringTableOffset(StringRef S);
-
   struct FileInfo {
     unsigned StringTableOffset;
 

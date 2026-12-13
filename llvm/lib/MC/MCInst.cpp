@@ -54,23 +54,6 @@ void MCOperand::print(raw_ostream &OS, const MCContext *Ctx) const {
   OS << ">";
 }
 
-bool MCOperand::evaluateAsConstantImm(int64_t &Imm) const {
-  if (isImm()) {
-    Imm = getImm();
-    return true;
-  }
-  return false;
-}
-
-bool MCOperand::isBareSymbolRef() const {
-  assert(isExpr() &&
-         "isBareSymbolRef expects only expressions");
-  const MCExpr *Expr = getExpr();
-  MCExpr::ExprKind Kind = getExpr()->getKind();
-  return Kind == MCExpr::SymbolRef &&
-         cast<MCSymbolRefExpr>(Expr)->getSpecifier() == 0;
-}
-
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 LLVM_DUMP_METHOD void MCOperand::dump() const {
   print(dbgs());

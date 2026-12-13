@@ -330,12 +330,6 @@ public:
     return isBranch() && isBarrier() && !isIndirectBranch();
   }
 
-  /// Return true if this is a branch or an instruction which directly
-  /// writes to the program counter. Considered 'may' affect rather than
-  /// 'does' affect as things like predication are not taken into account.
-  LLVM_ABI bool mayAffectControlFlow(const MCInst &MI,
-                                     const MCRegisterInfo &RI) const;
-
   /// Return true if this instruction has a predicate operand
   /// that controls execution. It may be set to 'always', or may be set to other
   /// values. There are various methods in TargetInstrInfo that can be used to
@@ -620,16 +614,6 @@ public:
     }
     return -1;
   }
-
-  /// Return true if this instruction explicitly defines the specified physical
-  /// register.
-  LLVM_ABI bool hasExplicitDefOfPhysReg(const MCInst &MI, MCRegister Reg,
-                                        const MCRegisterInfo &RI) const;
-
-  /// Return true if this instruction defines the specified physical
-  /// register, either explicitly or implicitly.
-  LLVM_ABI bool hasDefOfPhysReg(const MCInst &MI, MCRegister Reg,
-                                const MCRegisterInfo &RI) const;
 };
 
 } // end namespace llvm

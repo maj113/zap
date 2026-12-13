@@ -26,9 +26,6 @@ class MCRegisterInfo;
 class MCSubtargetInfo;
 class StringRef;
 
-/// Convert `Bytes' to a hex string and output to `OS'
-LLVM_ABI void dumpBytes(ArrayRef<uint8_t> Bytes, raw_ostream &OS);
-
 namespace HexStyle {
 
 enum Style {

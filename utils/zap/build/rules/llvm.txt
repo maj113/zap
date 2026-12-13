@@ -35,8 +35,8 @@ library LLVMSupport llvm/lib/Support/ ABIBreak APFixedPoint APFloat APInt APSInt
 library LLVMDemangle llvm/lib/Demangle/ Demangle ItaniumDemangle MicrosoftDemangle MicrosoftDemangleNodes
     RustDemangle DLangDemangle
     INCLUDES llvm/lib/Demangle
-library LLVMTableGen llvm/lib/TableGen/ DetailedRecordsBackend Error JSONBackend Main Parser Record SetTheory
-    StringMatcher StringToOffsetTable TableGenBackend TableGenBackendSkeleton TGLexer TGParser
+library LLVMTableGen llvm/lib/TableGen/ DetailedRecordsBackend Error JSONBackend Main Record SetTheory
+    StringMatcher StringToOffsetTable TableGenBackend TGLexer TGParser
     INCLUDES llvm/lib/TableGen
 library LLVMProfileData llvm/lib/ProfileData/ InstrProf InstrProfReader InstrProfWriter ItaniumManglingCanonicalizer
     ProfileSummaryBuilder SymbolRemappingReader
