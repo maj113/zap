@@ -38,10 +38,6 @@
 #include <cstdint>
 #include <string>
 
-// This needs to be outside of the namespace, to avoid conflict with llvm-c
-// decl.
-using LLVMTargetDataRef = struct LLVMOpaqueTargetData *;
-
 namespace llvm {
 
 class GlobalVariable;
@@ -729,14 +725,6 @@ public:
   /// This includes an explicitly requested alignment (if the global has one).
   LLVM_ABI Align getPreferredAlign(const GlobalVariable *GV) const;
 };
-
-inline DataLayout *unwrap(LLVMTargetDataRef P) {
-  return reinterpret_cast<DataLayout *>(P);
-}
-
-inline LLVMTargetDataRef wrap(const DataLayout *P) {
-  return reinterpret_cast<LLVMTargetDataRef>(const_cast<DataLayout *>(P));
-}
 
 /// Used to lazily calculate structure layout information for a target machine,
 /// based on the DataLayout structure.

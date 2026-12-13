@@ -15,7 +15,6 @@
 #define LLVM_IR_TYPE_H
 
 #include "llvm/ADT/ArrayRef.h"
-#include "llvm/Support/CBindingWrapping.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -530,19 +529,6 @@ template <> struct isa_impl<PointerType, Type> {
     return Ty.getTypeID() == Type::PointerTyID;
   }
 };
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_ISA_CONVERSION_FUNCTIONS(Type, LLVMTypeRef)
-
-/* Specialized opaque type conversions.
- */
-inline Type **unwrap(LLVMTypeRef* Tys) {
-  return reinterpret_cast<Type**>(Tys);
-}
-
-inline LLVMTypeRef *wrap(Type **Tys) {
-  return reinterpret_cast<LLVMTypeRef *>(Tys);
-}
 
 } // end namespace llvm
 

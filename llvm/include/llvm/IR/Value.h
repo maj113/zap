@@ -13,14 +13,12 @@
 #ifndef LLVM_IR_VALUE_H
 #define LLVM_IR_VALUE_H
 
-#include "llvm-c/Types.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/Support/Alignment.h"
-#include "llvm/Support/CBindingWrapping.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
 #include <cassert>
@@ -1065,28 +1063,6 @@ template <> struct isa_impl<GlobalObject, Value> {
            isa<GlobalIFunc>(Val);
   }
 };
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_ISA_CONVERSION_FUNCTIONS(Value, LLVMValueRef)
-
-// Specialized opaque value conversions.
-inline Value **unwrap(LLVMValueRef *Vals) {
-  return reinterpret_cast<Value**>(Vals);
-}
-
-template<typename T>
-inline T **unwrap(LLVMValueRef *Vals, unsigned Length) {
-#ifndef NDEBUG
-  for (LLVMValueRef *I = Vals, *E = Vals + Length; I != E; ++I)
-    unwrap<T>(*I); // For side effect of calling assert on invalid usage.
-#endif
-  (void)Length;
-  return reinterpret_cast<T**>(Vals);
-}
-
-inline LLVMValueRef *wrap(const Value **Vals) {
-  return reinterpret_cast<LLVMValueRef*>(const_cast<Value**>(Vals));
-}
 
 } // end namespace llvm
 

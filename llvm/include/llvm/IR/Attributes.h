@@ -15,7 +15,6 @@
 #ifndef LLVM_IR_ATTRIBUTES_H
 #define LLVM_IR_ATTRIBUTES_H
 
-#include "llvm-c/Types.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/BitmaskEnum.h"
 #include "llvm/ADT/Hashing.h"
@@ -386,16 +385,6 @@ public:
     return Attribute(reinterpret_cast<AttributeImpl*>(RawPtr));
   }
 };
-
-// Specialized opaque value conversions.
-inline LLVMAttributeRef wrap(Attribute Attr) {
-  return reinterpret_cast<LLVMAttributeRef>(Attr.getRawPointer());
-}
-
-// Specialized opaque value conversions.
-inline Attribute unwrap(LLVMAttributeRef Attr) {
-  return Attribute::fromRawPointer(Attr);
-}
 
 //===----------------------------------------------------------------------===//
 /// \class

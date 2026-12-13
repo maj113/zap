@@ -11,17 +11,12 @@ add_llvm_component_library(LLVMTransformUtils
   CanonicalizeFreezeInLoops.cpp
   CloneFunction.cpp
   CloneModule.cpp
-  CodeExtractor.cpp
   CodeLayout.cpp
-  ControlFlowUtils.cpp
   CtorUtils.cpp
-  DebugSSAUpdater.cpp
   DemoteRegToStack.cpp
   EntryExitInstrumenter.cpp
-  EscapeEnumerator.cpp
   Evaluator.cpp
   GlobalStatus.cpp
-  GuardUtils.cpp
   InlineFunction.cpp
   InjectTLIMappings.cpp
   Instrumentation.cpp
@@ -42,7 +37,6 @@ add_llvm_component_library(LLVMTransformUtils
   LowerInvoke.cpp
   LowerMemIntrinsics.cpp
   LowerVectorIntrinsics.cpp
-  MemoryOpRemark.cpp
   Mem2Reg.cpp
   MisExpect.cpp
   ModuleUtils.cpp
@@ -60,7 +54,6 @@ add_llvm_component_library(LLVMTransformUtils
   SimplifyLibCalls.cpp
   SizeOpts.cpp
   SplitModule.cpp
-  Utils.cpp
   ValueMapper.cpp
   VNCoercion.cpp
 

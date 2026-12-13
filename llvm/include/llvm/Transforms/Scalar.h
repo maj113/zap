@@ -86,13 +86,6 @@ LLVM_ABI FunctionPass *createPartiallyInlineLibCallsPass();
 
 //===----------------------------------------------------------------------===//
 //
-// SeparateConstOffsetFromGEP - Split GEPs for better CSE
-//
-LLVM_ABI FunctionPass *
-createSeparateConstOffsetFromGEPPass(bool LowerGEP = false);
-
-//===----------------------------------------------------------------------===//
-//
 // LoopDataPrefetch - Perform data prefetching in loops.
 //
 LLVM_ABI FunctionPass *createLoopDataPrefetchPass();

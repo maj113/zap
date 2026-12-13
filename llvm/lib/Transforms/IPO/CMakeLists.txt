@@ -15,7 +15,6 @@ add_llvm_component_library(LLVMipo
   GlobalDCE.cpp
   GlobalOpt.cpp
   GlobalSplit.cpp
-  IPO.cpp
   InferFunctionAttrs.cpp
   Inliner.cpp
   Internalize.cpp

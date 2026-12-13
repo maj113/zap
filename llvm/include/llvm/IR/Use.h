@@ -16,8 +16,6 @@
 #ifndef LLVM_IR_USE_H
 #define LLVM_IR_USE_H
 
-#include "llvm-c/Types.h"
-#include "llvm/Support/CBindingWrapping.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
@@ -183,9 +181,6 @@ template <> struct simplify_type<const Use *> {
     return Val ? Val->get() : nullptr;
   }
 };
-
-// Create wrappers for C Binding types (see CBindingWrapping.h).
-DEFINE_SIMPLE_CONVERSION_FUNCTIONS(Use, LLVMUseRef)
 
 } // end namespace llvm
 

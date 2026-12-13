@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "LinkDiagnosticInfo.h"
-#include "llvm-c/Linker.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/IR/Comdat.h"
 #include "llvm/IR/GlobalValue.h"
@@ -643,14 +642,4 @@ bool Linker::linkModules(
     std::function<void(Module &, const StringSet<> &)> InternalizeCallback) {
   Linker L(Dest);
   return L.linkInModule(std::move(Src), Flags, std::move(InternalizeCallback));
-}
-
-//===----------------------------------------------------------------------===//
-// C API.
-//===----------------------------------------------------------------------===//
-
-LLVMBool LLVMLinkModules2(LLVMModuleRef Dest, LLVMModuleRef Src) {
-  Module *D = unwrap(Dest);
-  std::unique_ptr<Module> M(unwrap(Src));
-  return Linker::linkModules(*D, std::move(M));
 }
