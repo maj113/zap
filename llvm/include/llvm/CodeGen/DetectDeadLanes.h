@@ -31,6 +31,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/MC/LaneBitmask.h"
 #include <deque>
+#include <memory>
 
 namespace llvm {
 
