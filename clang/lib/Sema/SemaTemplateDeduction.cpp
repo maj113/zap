@@ -2548,7 +2548,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
     case Type::UnaryTransform:
     case Type::DeducedTemplateSpecialization:
     case Type::PackExpansion:
-    case Type::Pipe:
     case Type::ArrayParameter:
     case Type::OverflowBehavior:
       // No template argument deduction for these types
@@ -4465,9 +4464,6 @@ static bool AdjustFunctionParmAndArgTypesForDeduction(
     //   "lvalue reference to A" is used in place of A for type deduction.
     if (isForwardingReference(QualType(ParamRefType, 0), FirstInnerIndex) &&
         ArgClassification.isLValue()) {
-      if (S.getLangOpts().OpenCL && !ArgType.hasAddressSpace())
-        ArgType = S.Context.getAddrSpaceQualType(
-            ArgType, S.Context.getDefaultOpenCLPointeeAddrSpace());
       ArgType = S.Context.getLValueReferenceType(ArgType);
     }
   } else {
@@ -7277,7 +7273,6 @@ MarkUsedTemplateParameters(ASTContext &Ctx, QualType T,
   case Type::ObjCObject:
   case Type::ObjCObjectPointer:
   case Type::UnresolvedUsing:
-  case Type::Pipe:
   case Type::BitInt:
   case Type::OverflowBehavior:
 #define TYPE(Class, Base)

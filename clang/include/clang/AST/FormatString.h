@@ -70,7 +70,6 @@ public:
     None,
     AsChar,             // 'hh'
     AsShort,            // 'h'
-    AsShortLong,        // 'hl' (OpenCL float/int vector element)
     AsLong,             // 'l'
     AsLongLong,         // 'll'
     AsQuad,             // 'q' (BSD, deprecated, for 64-bit integer types)
@@ -382,8 +381,6 @@ public:
 
   QualType getRepresentativeType(ASTContext &C) const;
 
-  ArgType makeVectorType(ASTContext &C, unsigned NumElts) const;
-
   std::string getRepresentativeTypeName(ASTContext &C) const;
 };
 
@@ -463,7 +460,6 @@ protected:
   LengthModifier LM;
   OptionalAmount FieldWidth;
   ConversionSpecifier CS;
-  OptionalAmount VectorNumElts;
 
   /// Positional arguments, an IEEE extension:
   ///  IEEE Std 1003.1, 2004 Edition
@@ -473,8 +469,7 @@ protected:
 
 public:
   FormatSpecifier(bool isPrintf)
-      : CS(isPrintf), VectorNumElts(false), UsesPositionalArg(false),
-        argIndex(0) {}
+      : CS(isPrintf), UsesPositionalArg(false), argIndex(0) {}
 
   void setLengthModifier(LengthModifier lm) { LM = lm; }
 
@@ -489,10 +484,6 @@ public:
   const LengthModifier &getLengthModifier() const { return LM; }
 
   const OptionalAmount &getFieldWidth() const { return FieldWidth; }
-
-  void setVectorNumElts(const OptionalAmount &Amt) { VectorNumElts = Amt; }
-
-  const OptionalAmount &getVectorNumElts() const { return VectorNumElts; }
 
   void setFieldWidth(const OptionalAmount &Amt) { FieldWidth = Amt; }
 

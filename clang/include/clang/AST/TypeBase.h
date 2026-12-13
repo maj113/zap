@@ -2769,29 +2769,7 @@ public:
                                                 // C++14 decltype(auto)
   bool isTypedefNameType() const;               // typedef or alias template
   bool isMetaInfoType() const;                  // C++26 std::meta::info
-
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  bool is##Id##Type() const;
-#include "clang/Basic/OpenCLImageTypes.def"
-
-  bool isImageType() const;                     // Any OpenCL image type
-
-  bool isSamplerT() const;                      // OpenCL sampler_t
-  bool isEventT() const;                        // OpenCL event_t
-  bool isClkEventT() const;                     // OpenCL clk_event_t
-  bool isQueueT() const;                        // OpenCL queue_t
-  bool isReserveIDT() const;                    // OpenCL reserve_id_t
-
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  bool is##Id##Type() const;
-#include "clang/Basic/OpenCLExtensionTypes.def"
-  // Type defined in cl_intel_device_side_avc_motion_estimation OpenCL extension
-  bool isOCLIntelSubgroupAVCType() const;
-  bool isOCLExtOpaqueType() const;              // Any OpenCL extension type
-
-  bool isPipeType() const;                      // OpenCL pipe type
   bool isBitIntType() const;                    // Bit-precise integer type
-  bool isOpenCLSpecificType() const;            // Any OpenCL specific type
 
 #define SPIRV_TYPE(Name, Id, SingletonId) bool is##Id##Type() const;
 #include "clang/Basic/SPIRVTypes.def"
@@ -3227,12 +3205,6 @@ template <> const CountAttributedType *Type::getAs() const;
 class BuiltinType : public Type {
 public:
   enum Kind {
-// OpenCL image types
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) Id,
-#include "clang/Basic/OpenCLImageTypes.def"
-// OpenCL extension types
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) Id,
-#include "clang/Basic/OpenCLExtensionTypes.def"
 // SVE Types
 #define SVE_TYPE(Name, Id, SingletonId) Id,
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -8141,35 +8113,6 @@ public:
   }
 };
 
-/// PipeType - OpenCL20.
-class PipeType : public Type, public llvm::FoldingSetNode {
-  friend class ASTContext; // ASTContext creates these.
-
-  QualType ElementType;
-  bool isRead;
-
-  PipeType(QualType elemType, QualType CanonicalPtr, bool isRead)
-      : Type(Pipe, CanonicalPtr, elemType->getDependence()),
-        ElementType(elemType), isRead(isRead) {}
-
-public:
-  QualType getElementType() const { return ElementType; }
-
-  bool isSugared() const { return false; }
-
-  QualType desugar() const { return QualType(this, 0); }
-
-  std::pair<QualType, bool> getKey() const {
-    return {getElementType(), isReadOnly()};
-  }
-
-  static bool classof(const Type *T) {
-    return T->getTypeClass() == Pipe;
-  }
-
-  bool isReadOnly() const { return isRead; }
-};
-
 /// A fixed int type of a specified bitwidth.
 class BitIntType final : public Type, public llvm::FoldingSetNode {
   friend class ASTContext;
@@ -8788,74 +8731,9 @@ inline bool Type::isDecltypeType() const {
   return isa<DecltypeType>(this);
 }
 
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  inline bool Type::is##Id##Type() const { \
-    return isSpecificBuiltinType(BuiltinType::Id); \
-  }
-#include "clang/Basic/OpenCLImageTypes.def"
-
-inline bool Type::isSamplerT() const {
-  return isSpecificBuiltinType(BuiltinType::OCLSampler);
-}
-
-inline bool Type::isEventT() const {
-  return isSpecificBuiltinType(BuiltinType::OCLEvent);
-}
-
-inline bool Type::isClkEventT() const {
-  return isSpecificBuiltinType(BuiltinType::OCLClkEvent);
-}
-
-inline bool Type::isQueueT() const {
-  return isSpecificBuiltinType(BuiltinType::OCLQueue);
-}
-
-inline bool Type::isReserveIDT() const {
-  return isSpecificBuiltinType(BuiltinType::OCLReserveID);
-}
-
-inline bool Type::isImageType() const {
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) is##Id##Type() ||
-  return
-#include "clang/Basic/OpenCLImageTypes.def"
-      false; // end boolean or operation
-}
-
-inline bool Type::isPipeType() const {
-  return isa<PipeType>(CanonicalType);
-}
-
 inline bool Type::isBitIntType() const {
   return isa<BitIntType>(CanonicalType);
 }
-
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  inline bool Type::is##Id##Type() const { \
-    return isSpecificBuiltinType(BuiltinType::Id); \
-  }
-#include "clang/Basic/OpenCLExtensionTypes.def"
-
-inline bool Type::isOCLIntelSubgroupAVCType() const {
-#define INTEL_SUBGROUP_AVC_TYPE(ExtType, Id) \
-  isOCLIntelSubgroupAVC##Id##Type() ||
-  return
-#include "clang/Basic/OpenCLExtensionTypes.def"
-    false; // end of boolean or operation
-}
-
-inline bool Type::isOCLExtOpaqueType() const {
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) is##Id##Type() ||
-  return
-#include "clang/Basic/OpenCLExtensionTypes.def"
-    false; // end of boolean or operation
-}
-
-inline bool Type::isOpenCLSpecificType() const {
-  return isSamplerT() || isEventT() || isImageType() || isClkEventT() ||
-         isQueueT() || isReserveIDT() || isPipeType() || isOCLExtOpaqueType();
-}
-
-
 
 #define SPIRV_TYPE(Name, Id, SingletonId)                                      \
   inline bool Type::is##Id##Type() const {                                     \

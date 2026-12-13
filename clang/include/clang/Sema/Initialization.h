@@ -365,13 +365,7 @@ public:
   /// Create the initialization entity for a temporary.
   static InitializedEntity InitializeTemporary(ASTContext &Context,
                                                TypeSourceInfo *TypeInfo) {
-    QualType Type = TypeInfo->getType();
-    if (Context.getLangOpts().OpenCLCPlusPlus) {
-      assert(!Type.hasAddressSpace() && "Temporary already has address space!");
-      Type = Context.getAddrSpaceQualType(Type, LangAS::opencl_private);
-    }
-
-    return InitializeTemporary(TypeInfo, Type);
+    return InitializeTemporary(TypeInfo, TypeInfo->getType());
   }
 
   /// Create the initialization entity for a temporary.
@@ -971,12 +965,6 @@ public:
     /// std::initializer_list argument.
     SK_StdInitializerListConstructorCall,
 
-    /// Initialize an OpenCL sampler from an integer.
-    SK_OCLSamplerInit,
-
-    /// Initialize an opaque OpenCL type (event_t, queue_t, etc.) with zero
-    SK_OCLZeroOpaqueType,
-
     /// Initialize an aggreagate with parenthesized list of values.
     /// This is a C++20 feature.
     SK_ParenthesizedListInit,
@@ -1411,14 +1399,6 @@ public:
   /// Add a step to construct a std::initializer_list object from an
   /// initializer list.
   void AddStdInitializerListConstructionStep(QualType T);
-
-  /// Add a step to initialize an OpenCL sampler from an integer
-  /// constant.
-  void AddOCLSamplerInitStep(QualType T);
-
-  /// Add a step to initialzie an OpenCL opaque type (event_t, queue_t, etc.)
-  /// from a zero constant.
-  void AddOCLZeroOpaqueTypeStep(QualType T);
 
   void AddParenthesizedListInitStep(QualType T);
 

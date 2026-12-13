@@ -3601,9 +3601,6 @@ void ItaniumRTTIBuilder::BuildVTablePointer(const Type *Ty,
   case Type::DeducedTemplateSpecialization:
     llvm_unreachable("Undeduced type shouldn't get here");
 
-  case Type::Pipe:
-    llvm_unreachable("Pipe types shouldn't get here");
-
   case Type::ArrayParameter:
     llvm_unreachable("Array Parameter types should not get here.");
 
@@ -3916,9 +3913,6 @@ llvm::Constant *ItaniumRTTIBuilder::BuildTypeInfo(
   case Type::Auto:
   case Type::DeducedTemplateSpecialization:
     llvm_unreachable("Undeduced type shouldn't get here");
-
-  case Type::Pipe:
-    break;
 
   case Type::BitInt:
     break;

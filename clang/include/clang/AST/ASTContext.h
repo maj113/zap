@@ -151,7 +151,6 @@ class Context;
 } // namespace Builtin
 
 enum BuiltinTemplateKind : int;
-enum OpenCLTypeKind : uint8_t;
 
 namespace comments {
 
@@ -314,7 +313,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   mutable llvm::UniquingSet<AtomicType> AtomicTypes;
   mutable llvm::ContextualFoldingSet<AttributedType, ASTContext &>
       AttributedTypes;
-  mutable llvm::UniquingSet<PipeType, QualTypeBoolInfo> PipeTypes;
   mutable llvm::UniquingSet<BitIntType> BitIntTypes;
   mutable llvm::ContextualFoldingSet<DependentBitIntType, ASTContext &>
       DependentBitIntTypes;
@@ -1379,17 +1377,9 @@ public:
   CanQualType PseudoObjectTy, ARCUnbridgedCastTy;
   CanQualType ObjCBuiltinIdTy, ObjCBuiltinClassTy, ObjCBuiltinSelTy;
   CanQualType ObjCBuiltinBoolTy;
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  CanQualType SingletonId;
-#include "clang/Basic/OpenCLImageTypes.def"
-  CanQualType OCLSamplerTy, OCLEventTy, OCLClkEventTy;
-  CanQualType OCLQueueTy, OCLReserveIDTy;
   CanQualType IncompleteMatrixIdxTy;
   CanQualType ArraySectionTy;
   CanQualType OMPArrayShapingTy, OMPIteratorTy;
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  CanQualType Id##Ty;
-#include "clang/Basic/OpenCLExtensionTypes.def"
 #define SVE_TYPE(Name, Id, SingletonId) \
   CanQualType SingletonId;
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -1511,8 +1501,6 @@ public:
 private:
   /// Return a type with extended qualifiers.
   QualType getExtQualType(const Type *Base, Qualifiers Quals) const;
-
-  QualType getPipeType(QualType T, bool ReadOnly) const;
 
 public:
   /// Return the uniqued reference to the type for an address space
@@ -1715,12 +1703,6 @@ public:
   /// blocks.
   QualType getBlockDescriptorType() const;
 
-  /// Return a read_only pipe type for the specified type.
-  QualType getReadPipeType(QualType T) const;
-
-  /// Return a write_only pipe type for the specified type.
-  QualType getWritePipeType(QualType T) const;
-
   /// Return a bit-precise integer type with the specified signedness and bit
   /// count.
   QualType getBitIntType(bool Unsigned, unsigned NumBits) const;
@@ -1734,18 +1716,6 @@ public:
   /// Gets the struct used to keep track of the extended descriptor for
   /// pointer to blocks.
   QualType getBlockDescriptorExtendedType() const;
-
-  /// Map an AST Type to an OpenCLTypeKind enum value.
-  OpenCLTypeKind getOpenCLTypeKind(const Type *T) const;
-
-  /// Get address space for OpenCL type.
-  LangAS getOpenCLTypeAddrSpace(const Type *T) const;
-
-  /// Returns default address space based on OpenCL version and enabled features
-  inline LangAS getDefaultOpenCLPointeeAddrSpace() {
-    return LangOpts.OpenCLGenericAddressSpace ? LangAS::opencl_generic
-                                              : LangAS::opencl_private;
-  }
 
   void setcudaConfigureCallDecl(FunctionDecl *FD) {
     cudaConfigureCallDecl = FD;

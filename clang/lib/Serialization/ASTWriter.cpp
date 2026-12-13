@@ -48,7 +48,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Module.h"
 #include "clang/Basic/ObjCRuntime.h"
-#include "clang/Basic/OpenCLOptions.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/SourceManagerInternals.h"
@@ -681,9 +680,6 @@ void TypeLocWriter::VisitAtomicTypeLoc(AtomicTypeLoc TL) {
   addSourceLocation(TL.getRParenLoc());
 }
 
-void TypeLocWriter::VisitPipeTypeLoc(PipeTypeLoc TL) {
-  addSourceLocation(TL.getKWLoc());
-}
 void TypeLocWriter::VisitBitIntTypeLoc(clang::BitIntTypeLoc TL) {
   addSourceLocation(TL.getNameLoc());
 }
@@ -830,7 +826,6 @@ static void AddStmtsExprs(llvm::BitstreamWriter &Stream,
   RECORD(EXPR_CXX_DYNAMIC_CAST);
   RECORD(EXPR_CXX_REINTERPRET_CAST);
   RECORD(EXPR_CXX_CONST_CAST);
-  RECORD(EXPR_CXX_ADDRSPACE_CAST);
   RECORD(EXPR_CXX_FUNCTIONAL_CAST);
   RECORD(EXPR_USER_DEFINED_LITERAL);
   RECORD(EXPR_CXX_STD_INITIALIZER_LIST);
@@ -941,9 +936,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(CUDA_SPECIAL_DECL_REFS);
   RECORD(HEADER_SEARCH_TABLE);
   RECORD(FP_PRAGMA_OPTIONS);
-  RECORD(OPENCL_EXTENSIONS);
-  RECORD(OPENCL_EXTENSION_TYPES);
-  RECORD(OPENCL_EXTENSION_DECLS);
   RECORD(DELEGATING_CTORS);
   RECORD(KNOWN_NAMESPACES);
   RECORD(MODULE_OFFSET_MAP);
@@ -5127,25 +5119,6 @@ void ASTWriter::WriteFPPragmaOptions(const FPOptionsOverride &Opts) {
   Stream.EmitRecord(FP_PRAGMA_OPTIONS, Record);
 }
 
-/// Write an OPENCL_EXTENSIONS block for the given OpenCLOptions.
-void ASTWriter::WriteOpenCLExtensions(Sema &SemaRef) {
-  if (!SemaRef.Context.getLangOpts().OpenCL)
-    return;
-
-  const OpenCLOptions &Opts = SemaRef.getOpenCLOptions();
-  RecordData Record;
-  for (const auto &I:Opts.OptMap) {
-    AddString(I.getKey(), Record);
-    auto V = I.getValue();
-    Record.push_back(V.Supported ? 1 : 0);
-    Record.push_back(V.Enabled ? 1 : 0);
-    Record.push_back(V.WithPragma ? 1 : 0);
-    Record.push_back(V.Avail);
-    Record.push_back(V.Core);
-    Record.push_back(V.Opt);
-  }
-  Stream.EmitRecord(OPENCL_EXTENSIONS, Record);
-}
 void ASTWriter::WriteCUDAPragmas(Sema &SemaRef) {
   if (SemaRef.CUDA().ForceHostDeviceDepth > 0) {
     RecordData::value_type Record[] = {SemaRef.CUDA().ForceHostDeviceDepth};
@@ -6297,7 +6270,6 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
   WriteIdentifierTable(*PP, SemaPtr ? &SemaPtr->IdResolver : nullptr, isModule);
   if (SemaPtr) {
     WriteFPPragmaOptions(SemaPtr->CurFPFeatureOverrides());
-    WriteOpenCLExtensions(*SemaPtr);
     WriteCUDAPragmas(*SemaPtr);
   }
 

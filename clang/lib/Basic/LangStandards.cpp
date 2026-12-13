@@ -29,10 +29,6 @@ StringRef clang::languageToString(Language L) {
     return "Objective-C";
   case Language::ObjCXX:
     return "Objective-C++";
-  case Language::OpenCL:
-    return "OpenCL";
-  case Language::OpenCLCXX:
-    return "OpenCLC++";
   case Language::CUDA:
     return "CUDA";
   case Language::HIP:
@@ -82,10 +78,6 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
   case Language::Unknown:
   case Language::LLVM_IR:
     llvm_unreachable("Invalid input kind!");
-  case Language::OpenCL:
-    return LangStandard::lang_opencl12;
-  case Language::OpenCLCXX:
-    return LangStandard::lang_openclcpp10;
   case Language::Asm:
   case Language::C:
     return LangStandard::lang_gnu17;

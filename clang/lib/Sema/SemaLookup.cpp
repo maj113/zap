@@ -50,8 +50,6 @@
 #include <utility>
 #include <vector>
 
-#include "OpenCLBuiltins.inc"
-
 using namespace clang;
 using namespace sema;
 
@@ -694,226 +692,6 @@ LLVM_DUMP_METHOD void LookupResult::dump() {
     D->dump();
 }
 
-/// Diagnose a missing builtin type.
-static QualType diagOpenCLBuiltinTypeError(Sema &S, llvm::StringRef TypeClass,
-                                           llvm::StringRef Name) {
-  S.Diag(SourceLocation(), diag::err_opencl_type_not_found)
-      << TypeClass << Name;
-  return S.Context.VoidTy;
-}
-
-/// Lookup an OpenCL enum type.
-static QualType getOpenCLEnumType(Sema &S, llvm::StringRef Name) {
-  LookupResult Result(S, &S.Context.Idents.get(Name), SourceLocation(),
-                      Sema::LookupTagName);
-  S.LookupName(Result, S.TUScope);
-  if (Result.empty())
-    return diagOpenCLBuiltinTypeError(S, "enum", Name);
-  EnumDecl *Decl = Result.getAsSingle<EnumDecl>();
-  if (!Decl)
-    return diagOpenCLBuiltinTypeError(S, "enum", Name);
-  return S.Context.getCanonicalTagType(Decl);
-}
-
-/// Lookup an OpenCL typedef type.
-static QualType getOpenCLTypedefType(Sema &S, llvm::StringRef Name) {
-  LookupResult Result(S, &S.Context.Idents.get(Name), SourceLocation(),
-                      Sema::LookupOrdinaryName);
-  S.LookupName(Result, S.TUScope);
-  if (Result.empty())
-    return diagOpenCLBuiltinTypeError(S, "typedef", Name);
-  TypedefNameDecl *Decl = Result.getAsSingle<TypedefNameDecl>();
-  if (!Decl)
-    return diagOpenCLBuiltinTypeError(S, "typedef", Name);
-  return S.Context.getTypedefType(ElaboratedTypeKeyword::None,
-                                  /*Qualifier=*/std::nullopt, Decl);
-}
-
-/// Get the QualType instances of the return type and arguments for an OpenCL
-/// builtin function signature.
-/// \param S (in) The Sema instance.
-/// \param OpenCLBuiltin (in) The signature currently handled.
-/// \param GenTypeMaxCnt (out) Maximum number of types contained in a generic
-///        type used as return type or as argument.
-///        Only meaningful for generic types, otherwise equals 1.
-/// \param RetTypes (out) List of the possible return types.
-/// \param ArgTypes (out) List of the possible argument types.  For each
-///        argument, ArgTypes contains QualTypes for the Cartesian product
-///        of (vector sizes) x (types) .
-static void GetQualTypesForOpenCLBuiltin(
-    Sema &S, const OpenCLBuiltinStruct &OpenCLBuiltin, unsigned &GenTypeMaxCnt,
-    SmallVector<QualType, 1> &RetTypes,
-    SmallVector<SmallVector<QualType, 1>, 5> &ArgTypes) {
-  // Get the QualType instances of the return types.
-  unsigned Sig = SignatureTable[OpenCLBuiltin.SigTableIndex];
-  OCL2Qual(S, TypeTable[Sig], RetTypes);
-  GenTypeMaxCnt = RetTypes.size();
-
-  // Get the QualType instances of the arguments.
-  // First type is the return type, skip it.
-  for (unsigned Index = 1; Index < OpenCLBuiltin.NumTypes; Index++) {
-    SmallVector<QualType, 1> Ty;
-    OCL2Qual(S, TypeTable[SignatureTable[OpenCLBuiltin.SigTableIndex + Index]],
-             Ty);
-    GenTypeMaxCnt = (Ty.size() > GenTypeMaxCnt) ? Ty.size() : GenTypeMaxCnt;
-    ArgTypes.push_back(std::move(Ty));
-  }
-}
-
-/// Create a list of the candidate function overloads for an OpenCL builtin
-/// function.
-/// \param Context (in) The ASTContext instance.
-/// \param GenTypeMaxCnt (in) Maximum number of types contained in a generic
-///        type used as return type or as argument.
-///        Only meaningful for generic types, otherwise equals 1.
-/// \param FunctionList (out) List of FunctionTypes.
-/// \param RetTypes (in) List of the possible return types.
-/// \param ArgTypes (in) List of the possible types for the arguments.
-static void GetOpenCLBuiltinFctOverloads(
-    ASTContext &Context, unsigned GenTypeMaxCnt,
-    std::vector<QualType> &FunctionList, SmallVector<QualType, 1> &RetTypes,
-    SmallVector<SmallVector<QualType, 1>, 5> &ArgTypes) {
-  FunctionProtoType::ExtProtoInfo PI(
-      Context.getTargetInfo().getDefaultCallingConv());
-  PI.Variadic = false;
-
-  // Do not attempt to create any FunctionTypes if there are no return types,
-  // which happens when a type belongs to a disabled extension.
-  if (RetTypes.size() == 0)
-    return;
-
-  // Create FunctionTypes for each (gen)type.
-  for (unsigned IGenType = 0; IGenType < GenTypeMaxCnt; IGenType++) {
-    SmallVector<QualType, 5> ArgList;
-
-    for (unsigned A = 0; A < ArgTypes.size(); A++) {
-      // Bail out if there is an argument that has no available types.
-      if (ArgTypes[A].size() == 0)
-        return;
-
-      // Builtins such as "max" have an "sgentype" argument that represents
-      // the corresponding scalar type of a gentype.  The number of gentypes
-      // must be a multiple of the number of sgentypes.
-      assert(GenTypeMaxCnt % ArgTypes[A].size() == 0 &&
-             "argument type count not compatible with gentype type count");
-      unsigned Idx = IGenType % ArgTypes[A].size();
-      ArgList.push_back(ArgTypes[A][Idx]);
-    }
-
-    FunctionList.push_back(Context.getFunctionType(
-        RetTypes[(RetTypes.size() != 1) ? IGenType : 0], ArgList, PI));
-  }
-}
-
-/// When trying to resolve a function name, if isOpenCLBuiltin() returns a
-/// non-null <Index, Len> pair, then the name is referencing an OpenCL
-/// builtin function.  Add all candidate signatures to the LookUpResult.
-///
-/// \param S (in) The Sema instance.
-/// \param LR (inout) The LookupResult instance.
-/// \param II (in) The identifier being resolved.
-/// \param FctIndex (in) Starting index in the BuiltinTable.
-/// \param Len (in) The signature list has Len elements.
-static void InsertOCLBuiltinDeclarationsFromTable(Sema &S, LookupResult &LR,
-                                                  IdentifierInfo *II,
-                                                  const unsigned FctIndex,
-                                                  const unsigned Len) {
-  // The builtin function declaration uses generic types (gentype).
-  bool HasGenType = false;
-
-  // Maximum number of types contained in a generic type used as return type or
-  // as argument.  Only meaningful for generic types, otherwise equals 1.
-  unsigned GenTypeMaxCnt;
-
-  ASTContext &Context = S.Context;
-
-  for (unsigned SignatureIndex = 0; SignatureIndex < Len; SignatureIndex++) {
-    const OpenCLBuiltinStruct &OpenCLBuiltin =
-        BuiltinTable[FctIndex + SignatureIndex];
-
-    // Ignore this builtin function if it is not available in the currently
-    // selected language version.
-    if (!isOpenCLVersionContainedInMask(Context.getLangOpts(),
-                                        OpenCLBuiltin.Versions))
-      continue;
-
-    // Ignore this builtin function if it carries an extension macro that is
-    // not defined. This indicates that the extension is not supported by the
-    // target, so the builtin function should not be available.
-    StringRef Extensions = FunctionExtensionTable[OpenCLBuiltin.Extension];
-    if (!Extensions.empty()) {
-      SmallVector<StringRef, 2> ExtVec;
-      Extensions.split(ExtVec, " ");
-      bool AllExtensionsDefined = true;
-      for (StringRef Ext : ExtVec) {
-        if (!S.getPreprocessor().isMacroDefined(Ext)) {
-          AllExtensionsDefined = false;
-          break;
-        }
-      }
-      if (!AllExtensionsDefined)
-        continue;
-    }
-
-    SmallVector<QualType, 1> RetTypes;
-    SmallVector<SmallVector<QualType, 1>, 5> ArgTypes;
-
-    // Obtain QualType lists for the function signature.
-    GetQualTypesForOpenCLBuiltin(S, OpenCLBuiltin, GenTypeMaxCnt, RetTypes,
-                                 ArgTypes);
-    if (GenTypeMaxCnt > 1) {
-      HasGenType = true;
-    }
-
-    // Create function overload for each type combination.
-    std::vector<QualType> FunctionList;
-    GetOpenCLBuiltinFctOverloads(Context, GenTypeMaxCnt, FunctionList, RetTypes,
-                                 ArgTypes);
-
-    SourceLocation Loc = LR.getNameLoc();
-    DeclContext *Parent = Context.getTranslationUnitDecl();
-    FunctionDecl *NewOpenCLBuiltin;
-
-    for (const auto &FTy : FunctionList) {
-      NewOpenCLBuiltin = FunctionDecl::Create(
-          Context, Parent, Loc, Loc, II, FTy, /*TInfo=*/nullptr, SC_Extern,
-          S.getCurFPFeatures().isFPConstrained(), false,
-          FTy->isFunctionProtoType());
-      NewOpenCLBuiltin->setImplicit();
-
-      // Create Decl objects for each parameter, adding them to the
-      // FunctionDecl.
-      const auto *FP = cast<FunctionProtoType>(FTy);
-      SmallVector<ParmVarDecl *, 4> ParmList;
-      for (unsigned IParm = 0, e = FP->getNumParams(); IParm != e; ++IParm) {
-        ParmVarDecl *Parm = ParmVarDecl::Create(
-            Context, NewOpenCLBuiltin, SourceLocation(), SourceLocation(),
-            nullptr, FP->getParamType(IParm), nullptr, SC_None, nullptr);
-        Parm->setScopeInfo(0, IParm);
-        ParmList.push_back(Parm);
-      }
-      NewOpenCLBuiltin->setParams(ParmList);
-
-      // Add function attributes.
-      if (OpenCLBuiltin.IsPure)
-        NewOpenCLBuiltin->addAttr(PureAttr::CreateImplicit(Context));
-      if (OpenCLBuiltin.IsConst)
-        NewOpenCLBuiltin->addAttr(ConstAttr::CreateImplicit(Context));
-      if (OpenCLBuiltin.IsConv)
-        NewOpenCLBuiltin->addAttr(ConvergentAttr::CreateImplicit(Context));
-
-      if (!S.getLangOpts().OpenCLCPlusPlus)
-        NewOpenCLBuiltin->addAttr(OverloadableAttr::CreateImplicit(Context));
-
-      LR.addDecl(NewOpenCLBuiltin);
-    }
-  }
-
-  // If we added overloads, need to resolve the lookup result.
-  if (Len > 1 || HasGenType)
-    LR.resolveKind();
-}
-
 bool Sema::LookupBuiltin(LookupResult &R) {
   Sema::LookupNameKind NameKind = R.getLookupKind();
 
@@ -936,21 +714,11 @@ bool Sema::LookupBuiltin(LookupResult &R) {
         }
       }
 
-      // Check if this is an OpenCL Builtin, and if so, insert its overloads.
-      if (getLangOpts().OpenCL && getLangOpts().DeclareOpenCLBuiltins) {
-        auto Index = isOpenCLBuiltin(II->getName());
-        if (Index.first) {
-          InsertOCLBuiltinDeclarationsFromTable(*this, R, II, Index.first - 1,
-                                                Index.second);
-          return true;
-        }
-      }
-
       // If this is a builtin on this (or all) targets, create the decl.
       if (unsigned BuiltinID = II->getBuiltinID()) {
-        // In C++ and OpenCL (spec v1.2 s6.9.f), we don't have any predefined
-        // library functions like 'malloc'. Instead, we'll just error.
-        if ((getLangOpts().CPlusPlus || getLangOpts().OpenCL) &&
+        // In C++, we don't have any predefined library functions like
+        // 'malloc'. Instead, we'll just error.
+        if (getLangOpts().CPlusPlus &&
             Context.BuiltinInfo.isPredefinedLibFunction(BuiltinID))
           return false;
 
@@ -3290,9 +3058,6 @@ addAssociatedClassesAndNamespaces(AssociatedLookup &Result, QualType Ty) {
     // contained type.
     case Type::Atomic:
       T = cast<AtomicType>(T)->getValueType().getTypePtr();
-      continue;
-    case Type::Pipe:
-      T = cast<PipeType>(T)->getElementType().getTypePtr();
       continue;
 
     // Array parameter types are treated as fundamental types.

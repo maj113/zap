@@ -77,7 +77,6 @@ add_clang_library(clangBasic
   Module.cpp
   ObjCRuntime.cpp
   OffloadArch.cpp
-  OpenCLOptions.cpp
   OpenMPKinds.cpp
   OperatorPrecedence.cpp
   ProfileList.cpp

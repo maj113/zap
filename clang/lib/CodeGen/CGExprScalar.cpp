@@ -888,10 +888,6 @@ public:
   // Common helper for getting how wide LHS of shift is.
   static Value *GetMaximumShiftAmount(Value *LHS, Value *RHS, bool RHSIsSigned);
 
-  // Used for shifting constraints for OpenCL, do mask for powers of 2, URem for
-  // non powers of two.
-  Value *ConstrainShiftValue(Value *LHS, Value *RHS, const Twine &Name);
-
   Value *EmitDiv(const BinOpInfo &Ops);
   Value *EmitRem(const BinOpInfo &Ops);
   Value *EmitAdd(const BinOpInfo &Ops);
@@ -1015,7 +1011,6 @@ public:
   Value *VisitObjCDictionaryLiteral(ObjCDictionaryLiteral *E) {
     return CGF.EmitObjCDictionaryLiteral(E);
   }
-  Value *VisitAsTypeExpr(AsTypeExpr *CE);
   Value *VisitAtomicExpr(AtomicExpr *AE);
   Value *VisitPackIndexingExpr(PackIndexingExpr *E) {
     return Visit(E->getSelectedExpr());
@@ -2967,15 +2962,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
                                          CE->getExprLoc());
   }
 
-  case CK_ZeroToOCLOpaqueType: {
-    assert((DestTy->isEventT() || DestTy->isQueueT() ||
-            DestTy->isOCLIntelSubgroupAVCType()) &&
-           "CK_ZeroToOCLEvent cast on non-event type");
-    return llvm::Constant::getNullValue(ConvertType(DestTy));
-  }
-
-  case CK_IntToOCLSampler:
-    return CGF.CGM.createOpenCLIntToSamplerConversion(E, CGF);
 
   } // end of switch
 
@@ -4826,21 +4812,6 @@ Value *ScalarExprEmitter::GetMaximumShiftAmount(Value *LHS, Value *RHS,
   return llvm::ConstantInt::get(RHSTy, Ty->getBitWidth() - 1);
 }
 
-Value *ScalarExprEmitter::ConstrainShiftValue(Value *LHS, Value *RHS,
-                                              const Twine &Name) {
-  llvm::IntegerType *Ty;
-  if (auto *VT = dyn_cast<llvm::VectorType>(LHS->getType()))
-    Ty = cast<llvm::IntegerType>(VT->getElementType());
-  else
-    Ty = cast<llvm::IntegerType>(LHS->getType());
-
-  if (llvm::isPowerOf2_64(Ty->getBitWidth()))
-    return Builder.CreateAnd(RHS, GetMaximumShiftAmount(LHS, RHS, false), Name);
-
-  return Builder.CreateURem(
-      RHS, llvm::ConstantInt::get(RHS->getType(), Ty->getBitWidth()), Name);
-}
-
 Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
   // TODO: This misses out on the sanitizer check below.
   if (Ops.isFixedPointOp())
@@ -4861,10 +4832,7 @@ Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
       Ops.Ty->hasUnsignedIntegerRepresentation();
   bool SanitizeBase = SanitizeSignedBase || SanitizeUnsignedBase;
   bool SanitizeExponent = CGF.SanOpts.has(SanitizerKind::ShiftExponent);
-  // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (CGF.getLangOpts().OpenCL)
-    RHS = ConstrainShiftValue(Ops.LHS, RHS, "shl.mask");
-  else if ((SanitizeBase || SanitizeExponent) &&
+  if ((SanitizeBase || SanitizeExponent) &&
            isa<llvm::IntegerType>(Ops.LHS->getType())) {
     SmallVector<SanitizerKind::SanitizerOrdinal, 3> Ordinals;
     if (SanitizeSignedBase)
@@ -4941,10 +4909,7 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
   if (Ops.LHS->getType() != RHS->getType())
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
 
-  // OpenCL 6.3j: shift values are effectively % word size of LHS.
-  if (CGF.getLangOpts().OpenCL)
-    RHS = ConstrainShiftValue(Ops.LHS, RHS, "shr.mask");
-  else if (CGF.SanOpts.has(SanitizerKind::ShiftExponent) &&
+  if (CGF.SanOpts.has(SanitizerKind::ShiftExponent) &&
            isa<llvm::IntegerType>(Ops.LHS->getType())) {
     SanitizerDebugLocation SanScope(&CGF, {SanitizerKind::SO_ShiftExponent},
                                     SanitizerHandler::ShiftOutOfBounds);
@@ -5508,48 +5473,6 @@ VisitAbstractConditionalOperator(const AbstractConditionalOperator *E) {
     }
   }
 
-  // OpenCL: If the condition is a vector, we can treat this condition like
-  // the select function.
-  if (CGF.getLangOpts().OpenCL && (condExpr->getType()->isVectorType() ||
-                                   condExpr->getType()->isExtVectorType())) {
-    CGF.incrementProfileCounter(E);
-
-    llvm::Value *CondV = CGF.EmitScalarExpr(condExpr);
-    llvm::Value *LHS = Visit(lhsExpr);
-    llvm::Value *RHS = Visit(rhsExpr);
-
-    llvm::Type *condType = ConvertType(condExpr->getType());
-    auto *vecTy = cast<llvm::FixedVectorType>(condType);
-
-    unsigned numElem = vecTy->getNumElements();
-    llvm::Type *elemType = vecTy->getElementType();
-
-    llvm::Value *zeroVec = llvm::Constant::getNullValue(vecTy);
-    llvm::Value *TestMSB = Builder.CreateICmpSLT(CondV, zeroVec);
-    llvm::Value *tmp = Builder.CreateSExt(
-        TestMSB, llvm::FixedVectorType::get(elemType, numElem), "sext");
-    llvm::Value *tmp2 = Builder.CreateNot(tmp);
-
-    // Cast float to int to perform ANDs if necessary.
-    llvm::Value *RHSTmp = RHS;
-    llvm::Value *LHSTmp = LHS;
-    bool wasCast = false;
-    llvm::VectorType *rhsVTy = cast<llvm::VectorType>(RHS->getType());
-    if (rhsVTy->getElementType()->isFloatingPointTy()) {
-      RHSTmp = Builder.CreateBitCast(RHS, tmp2->getType());
-      LHSTmp = Builder.CreateBitCast(LHS, tmp->getType());
-      wasCast = true;
-    }
-
-    llvm::Value *tmp3 = Builder.CreateAnd(RHSTmp, tmp2);
-    llvm::Value *tmp4 = Builder.CreateAnd(LHSTmp, tmp);
-    llvm::Value *tmp5 = Builder.CreateOr(tmp3, tmp4, "cond");
-    if (wasCast)
-      tmp5 = Builder.CreateBitCast(tmp5, RHS->getType());
-
-    return tmp5;
-  }
-
   if (condExpr->getType()->isVectorType() ||
       condExpr->getType()->isSveVLSBuiltinType()) {
     CGF.incrementProfileCounter(E);
@@ -5564,7 +5487,7 @@ VisitAbstractConditionalOperator(const AbstractConditionalOperator *E) {
     if (VecTy->getElementType()->isIntegerTy(1))
       return Builder.CreateSelect(CondV, LHS, RHS, "vector_select");
 
-    // OpenCL uses the MSB of the mask vector.
+    // Ext vectors use the MSB of the mask vector.
     llvm::Value *ZeroVec = llvm::Constant::getNullValue(VecTy);
     if (condExpr->getType()->isExtVectorType())
       CondV = Builder.CreateICmpSLT(CondV, ZeroVec, "vector_cond");
@@ -5650,106 +5573,6 @@ Value *ScalarExprEmitter::VisitVAArgExpr(VAArgExpr *VE) {
 
 Value *ScalarExprEmitter::VisitBlockExpr(const BlockExpr *block) {
   return CGF.EmitBlockLiteral(block);
-}
-
-// Convert a vec3 to vec4, or vice versa.
-static Value *ConvertVec3AndVec4(CGBuilderTy &Builder, CodeGenFunction &CGF,
-                                 Value *Src, unsigned NumElementsDst) {
-  static constexpr int Mask[] = {0, 1, 2, -1};
-  return Builder.CreateShuffleVector(Src, llvm::ArrayRef(Mask, NumElementsDst));
-}
-
-// Create cast instructions for converting LLVM value \p Src to LLVM type \p
-// DstTy. \p Src has the same size as \p DstTy. Both are single value types
-// but could be scalar or vectors of different lengths, and either can be
-// pointer.
-// There are 4 cases:
-// 1. non-pointer -> non-pointer  : needs 1 bitcast
-// 2. pointer -> pointer          : needs 1 bitcast or addrspacecast
-// 3. pointer -> non-pointer
-//   a) pointer -> intptr_t       : needs 1 ptrtoint
-//   b) pointer -> non-intptr_t   : needs 1 ptrtoint then 1 bitcast
-// 4. non-pointer -> pointer
-//   a) intptr_t -> pointer       : needs 1 inttoptr
-//   b) non-intptr_t -> pointer   : needs 1 bitcast then 1 inttoptr
-// Note: for cases 3b and 4b two casts are required since LLVM casts do not
-// allow casting directly between pointer types and non-integer non-pointer
-// types.
-static Value *createCastsForTypeOfSameSize(CGBuilderTy &Builder,
-                                           const llvm::DataLayout &DL,
-                                           Value *Src, llvm::Type *DstTy,
-                                           StringRef Name = "") {
-  auto SrcTy = Src->getType();
-
-  // Case 1.
-  if (!SrcTy->isPointerTy() && !DstTy->isPointerTy())
-    return Builder.CreateBitCast(Src, DstTy, Name);
-
-  // Case 2.
-  if (SrcTy->isPointerTy() && DstTy->isPointerTy())
-    return Builder.CreatePointerBitCastOrAddrSpaceCast(Src, DstTy, Name);
-
-  // Case 3.
-  if (SrcTy->isPointerTy() && !DstTy->isPointerTy()) {
-    // Case 3b.
-    if (!DstTy->isIntegerTy())
-      Src = Builder.CreatePtrToInt(Src, DL.getIntPtrType(SrcTy));
-    // Cases 3a and 3b.
-    return Builder.CreateBitOrPointerCast(Src, DstTy, Name);
-  }
-
-  // Case 4b.
-  if (!SrcTy->isIntegerTy())
-    Src = Builder.CreateBitCast(Src, DL.getIntPtrType(DstTy));
-  // Cases 4a and 4b.
-  return Builder.CreateIntToPtr(Src, DstTy, Name);
-}
-
-Value *ScalarExprEmitter::VisitAsTypeExpr(AsTypeExpr *E) {
-  Value *Src  = CGF.EmitScalarExpr(E->getSrcExpr());
-  llvm::Type *DstTy = ConvertType(E->getType());
-
-  llvm::Type *SrcTy = Src->getType();
-  unsigned NumElementsSrc =
-      isa<llvm::VectorType>(SrcTy)
-          ? cast<llvm::FixedVectorType>(SrcTy)->getNumElements()
-          : 0;
-  unsigned NumElementsDst =
-      isa<llvm::VectorType>(DstTy)
-          ? cast<llvm::FixedVectorType>(DstTy)->getNumElements()
-          : 0;
-
-  // Use bit vector expansion for ext_vector_type boolean vectors.
-  if (E->getType()->isExtVectorBoolType())
-    return CGF.emitBoolVecConversion(Src, NumElementsDst, "astype");
-
-  // Going from vec3 to non-vec3 is a special case and requires a shuffle
-  // vector to get a vec4, then a bitcast if the target type is different.
-  if (NumElementsSrc == 3 && NumElementsDst != 3) {
-    Src = ConvertVec3AndVec4(Builder, CGF, Src, 4);
-    Src = createCastsForTypeOfSameSize(Builder, CGF.CGM.getDataLayout(), Src,
-                                       DstTy);
-
-    Src->setName("astype");
-    return Src;
-  }
-
-  // Going from non-vec3 to vec3 is a special case and requires a bitcast
-  // to vec4 if the original type is not vec4, then a shuffle vector to
-  // get a vec3.
-  if (NumElementsSrc != 3 && NumElementsDst == 3) {
-    auto *Vec4Ty = llvm::FixedVectorType::get(
-        cast<llvm::VectorType>(DstTy)->getElementType(), 4);
-    Src = createCastsForTypeOfSameSize(Builder, CGF.CGM.getDataLayout(), Src,
-                                       Vec4Ty);
-
-    Src = ConvertVec3AndVec4(Builder, CGF, Src, 3);
-    Src->setName("astype");
-    return Src;
-  }
-
-  return createCastsForTypeOfSameSize(Builder, CGF.CGM.getDataLayout(),
-                                      Src, DstTy, "astype");
 }
 
 Value *ScalarExprEmitter::VisitAtomicExpr(AtomicExpr *E) {

@@ -2207,8 +2207,7 @@ private:
   /// the constructor, but could be overwritten to true if this is a coroutine.
   bool ShouldEmitLifetimeMarkers;
 
-  /// Add OpenCL kernel arg metadata and the kernel attribute metadata to
-  /// the function metadata.
+  /// Add the kernel argument metadata to the function metadata.
   void EmitKernelMetadata(const FunctionDecl *FD, llvm::Function *Fn);
 
 public:

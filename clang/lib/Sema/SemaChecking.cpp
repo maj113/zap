@@ -47,7 +47,6 @@
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/OpenCLOptions.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceLocation.h"
@@ -64,7 +63,6 @@
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaObjC.h"
-#include "clang/Sema/SemaOpenCL.h"
 #include "clang/Sema/SemaX86.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -1736,18 +1734,6 @@ static bool BuiltinSEHScopeCheck(Sema &SemaRef, CallExpr *TheCall,
   return false;
 }
 
-// In OpenCL, __builtin_alloca_* should return a pointer to address space
-// that corresponds to the stack address space i.e private address space.
-static void builtinAllocaAddrSpace(Sema &S, CallExpr *TheCall) {
-  QualType RT = TheCall->getType();
-  assert((RT->isPointerType() && !(RT->getPointeeType().hasAddressSpace())) &&
-         "__builtin_alloca has invalid address space");
-
-  RT = RT->getPointeeType();
-  RT = S.Context.getAddrSpaceQualType(RT, LangAS::opencl_private);
-  TheCall->setType(S.Context.getPointerType(RT));
-}
-
 static bool checkBuiltinInferAllocToken(Sema &S, CallExpr *TheCall) {
   if (S.checkArgCountAtLeast(TheCall, 1))
     return true;
@@ -3275,9 +3261,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__builtin_alloca_uninitialized:
     Diag(TheCall->getBeginLoc(), diag::warn_alloca)
         << TheCall->getDirectCallee();
-    if (getLangOpts().OpenCL) {
-      builtinAllocaAddrSpace(*this, TheCall);
-    }
     break;
   case Builtin::BI__builtin_infer_alloc_token:
     if (checkBuiltinInferAllocToken(*this, TheCall))
@@ -3691,66 +3674,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   case Builtin::BI__builtin_get_vtable_pointer:
     return GetVTablePointer(*this, TheCall);
 
-  // OpenCL v2.0, s6.13.16 - Pipe functions
-  case Builtin::BIread_pipe:
-  case Builtin::BIwrite_pipe:
-    // Since those two functions are declared with var args, we need a semantic
-    // check for the argument.
-    if (OpenCL().checkBuiltinRWPipe(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIreserve_read_pipe:
-  case Builtin::BIreserve_write_pipe:
-  case Builtin::BIwork_group_reserve_read_pipe:
-  case Builtin::BIwork_group_reserve_write_pipe:
-    if (OpenCL().checkBuiltinReserveRWPipe(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIsub_group_reserve_read_pipe:
-  case Builtin::BIsub_group_reserve_write_pipe:
-    if (OpenCL().checkSubgroupExt(TheCall) ||
-        OpenCL().checkBuiltinReserveRWPipe(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIcommit_read_pipe:
-  case Builtin::BIcommit_write_pipe:
-  case Builtin::BIwork_group_commit_read_pipe:
-  case Builtin::BIwork_group_commit_write_pipe:
-    if (OpenCL().checkBuiltinCommitRWPipe(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIsub_group_commit_read_pipe:
-  case Builtin::BIsub_group_commit_write_pipe:
-    if (OpenCL().checkSubgroupExt(TheCall) ||
-        OpenCL().checkBuiltinCommitRWPipe(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIget_pipe_num_packets:
-  case Builtin::BIget_pipe_max_packets:
-    if (OpenCL().checkBuiltinPipePackets(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIto_global:
-  case Builtin::BIto_local:
-  case Builtin::BIto_private:
-    if (OpenCL().checkBuiltinToAddr(BuiltinID, TheCall))
-      return ExprError();
-    break;
-  // OpenCL v2.0, s6.13.17 - Enqueue kernel functions.
-  case Builtin::BIenqueue_kernel:
-    if (OpenCL().checkBuiltinEnqueueKernel(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIget_kernel_work_group_size:
-  case Builtin::BIget_kernel_preferred_work_group_size_multiple:
-    if (OpenCL().checkBuiltinKernelWorkGroupSize(TheCall))
-      return ExprError();
-    break;
-  case Builtin::BIget_kernel_max_sub_group_size_for_ndrange:
-  case Builtin::BIget_kernel_sub_group_count_for_ndrange:
-    if (OpenCL().checkBuiltinNDRangeAndBlock(TheCall))
-      return ExprError();
-    break;
   case Builtin::BI__builtin_os_log_format:
     Cleanup.setExprNeedsCleanups(true);
     [[fallthrough]];
@@ -4925,11 +4848,9 @@ static bool isValidOrderingForOp(int64_t Ordering, AtomicExpr::AtomicOp Op) {
   auto OrderingCABI = (llvm::AtomicOrderingCABI)Ordering;
   switch (Op) {
   case AtomicExpr::AO__c11_atomic_init:
-  case AtomicExpr::AO__opencl_atomic_init:
     llvm_unreachable("There is no ordering argument for an init");
 
   case AtomicExpr::AO__c11_atomic_load:
-  case AtomicExpr::AO__opencl_atomic_load:
   case AtomicExpr::AO__hip_atomic_load:
   case AtomicExpr::AO__atomic_load_n:
   case AtomicExpr::AO__atomic_load:
@@ -4939,7 +4860,6 @@ static bool isValidOrderingForOp(int64_t Ordering, AtomicExpr::AtomicOp Op) {
            OrderingCABI != llvm::AtomicOrderingCABI::acq_rel;
 
   case AtomicExpr::AO__c11_atomic_store:
-  case AtomicExpr::AO__opencl_atomic_store:
   case AtomicExpr::AO__hip_atomic_store:
   case AtomicExpr::AO__atomic_store:
   case AtomicExpr::AO__atomic_store_n:
@@ -5054,9 +4974,7 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
                                  SourceLocation RParenLoc, MultiExprArg Args,
                                  AtomicExpr::AtomicOp Op,
                                  AtomicArgumentOrder ArgOrder) {
-  // All the non-OpenCL operations take one of the following forms.
-  // The OpenCL operations take the __c11 forms with one extra argument for
-  // synchronization scope.
+  // All the operations take one of the following forms.
   enum {
     // C    __c11_atomic_init(A *, C)
     Init,
@@ -5109,15 +5027,12 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
                     AtomicExpr::AO__atomic_xor_fetch + 1 ==
                         AtomicExpr::AO__c11_atomic_compare_exchange_strong,
                 "need to update code for modified C11 atomics");
-  bool IsOpenCL = Op >= AtomicExpr::AO__opencl_atomic_compare_exchange_strong &&
-                  Op <= AtomicExpr::AO__opencl_atomic_store;
   bool IsHIP = Op >= AtomicExpr::AO__hip_atomic_compare_exchange_strong &&
                Op <= AtomicExpr::AO__hip_atomic_store;
   bool IsScoped = Op >= AtomicExpr::AO__scoped_atomic_add_fetch &&
                   Op <= AtomicExpr::AO__scoped_atomic_xor_fetch;
-  bool IsC11 = (Op >= AtomicExpr::AO__c11_atomic_compare_exchange_strong &&
-                Op <= AtomicExpr::AO__c11_atomic_store) ||
-               IsOpenCL;
+  bool IsC11 = Op >= AtomicExpr::AO__c11_atomic_compare_exchange_strong &&
+               Op <= AtomicExpr::AO__c11_atomic_store;
   bool IsN = Op == AtomicExpr::AO__atomic_load_n ||
              Op == AtomicExpr::AO__atomic_store_n ||
              Op == AtomicExpr::AO__atomic_exchange_n ||
@@ -5139,12 +5054,10 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   switch (Op) {
   case AtomicExpr::AO__c11_atomic_init:
-  case AtomicExpr::AO__opencl_atomic_init:
     Form = Init;
     break;
 
   case AtomicExpr::AO__c11_atomic_load:
-  case AtomicExpr::AO__opencl_atomic_load:
   case AtomicExpr::AO__hip_atomic_load:
   case AtomicExpr::AO__atomic_load_n:
   case AtomicExpr::AO__scoped_atomic_load_n:
@@ -5159,7 +5072,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
     break;
 
   case AtomicExpr::AO__c11_atomic_store:
-  case AtomicExpr::AO__opencl_atomic_store:
   case AtomicExpr::AO__hip_atomic_store:
   case AtomicExpr::AO__atomic_store:
   case AtomicExpr::AO__atomic_store_n:
@@ -5178,8 +5090,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__scoped_atomic_sub_fetch:
   case AtomicExpr::AO__c11_atomic_fetch_add:
   case AtomicExpr::AO__c11_atomic_fetch_sub:
-  case AtomicExpr::AO__opencl_atomic_fetch_add:
-  case AtomicExpr::AO__opencl_atomic_fetch_sub:
   case AtomicExpr::AO__hip_atomic_fetch_add:
   case AtomicExpr::AO__hip_atomic_fetch_sub:
     ArithAllows = AOEVT_Pointer | AOEVT_FP;
@@ -5206,8 +5116,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__scoped_atomic_min_fetch:
   case AtomicExpr::AO__c11_atomic_fetch_max:
   case AtomicExpr::AO__c11_atomic_fetch_min:
-  case AtomicExpr::AO__opencl_atomic_fetch_max:
-  case AtomicExpr::AO__opencl_atomic_fetch_min:
   case AtomicExpr::AO__hip_atomic_fetch_max:
   case AtomicExpr::AO__hip_atomic_fetch_min:
     ArithAllows = AOEVT_Int | AOEVT_FP;
@@ -5220,9 +5128,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__hip_atomic_fetch_or:
   case AtomicExpr::AO__hip_atomic_fetch_xor:
   case AtomicExpr::AO__c11_atomic_fetch_nand:
-  case AtomicExpr::AO__opencl_atomic_fetch_and:
-  case AtomicExpr::AO__opencl_atomic_fetch_or:
-  case AtomicExpr::AO__opencl_atomic_fetch_xor:
   case AtomicExpr::AO__atomic_fetch_and:
   case AtomicExpr::AO__atomic_fetch_or:
   case AtomicExpr::AO__atomic_fetch_xor:
@@ -5248,7 +5153,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   case AtomicExpr::AO__c11_atomic_exchange:
   case AtomicExpr::AO__hip_atomic_exchange:
-  case AtomicExpr::AO__opencl_atomic_exchange:
   case AtomicExpr::AO__atomic_exchange_n:
   case AtomicExpr::AO__scoped_atomic_exchange_n:
     ArithAllows = AOEVT_Pointer | AOEVT_FP;
@@ -5264,8 +5168,6 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   case AtomicExpr::AO__c11_atomic_compare_exchange_strong:
   case AtomicExpr::AO__c11_atomic_compare_exchange_weak:
   case AtomicExpr::AO__hip_atomic_compare_exchange_strong:
-  case AtomicExpr::AO__opencl_atomic_compare_exchange_strong:
-  case AtomicExpr::AO__opencl_atomic_compare_exchange_weak:
   case AtomicExpr::AO__hip_atomic_compare_exchange_weak:
     Form = C11CmpXchg;
     break;
@@ -5288,8 +5190,7 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
   }
 
   unsigned AdjustedNumArgs = NumArgs[Form];
-  if ((IsOpenCL || IsHIP || IsScoped) &&
-      Op != AtomicExpr::AO__opencl_atomic_init)
+  if (IsHIP || IsScoped)
     ++AdjustedNumArgs;
   // Check we have the right number of arguments.
   if (Args.size() < AdjustedNumArgs) {
@@ -5328,8 +5229,7 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
           << Ptr->getType() << Ptr->getSourceRange();
       return ExprError();
     }
-    if ((Form != Load && Form != LoadCopy && AtomTy.isConstQualified()) ||
-        AtomTy.getAddressSpace() == LangAS::opencl_constant) {
+    if (Form != Load && Form != LoadCopy && AtomTy.isConstQualified()) {
       Diag(ExprRange.getBegin(), diag::err_atomic_op_needs_non_const_atomic)
           << (AtomTy.isConstQualified() ? 0 : 1) << Ptr->getType()
           << Ptr->getSourceRange();
@@ -5671,15 +5571,12 @@ ExprResult Sema::BuildAtomicExpr(SourceRange CallRange, SourceRange ExprRange,
 
   if ((Op == AtomicExpr::AO__c11_atomic_load ||
        Op == AtomicExpr::AO__c11_atomic_store ||
-       Op == AtomicExpr::AO__opencl_atomic_load ||
        Op == AtomicExpr::AO__hip_atomic_load ||
-       Op == AtomicExpr::AO__opencl_atomic_store ||
        Op == AtomicExpr::AO__hip_atomic_store) &&
       Context.AtomicUsesUnsupportedLibcall(AE))
     Diag(AE->getBeginLoc(), diag::err_atomic_load_store_uses_lib)
         << ((Op == AtomicExpr::AO__c11_atomic_load ||
-             Op == AtomicExpr::AO__opencl_atomic_load ||
-             Op == AtomicExpr::AO__hip_atomic_load)
+                   Op == AtomicExpr::AO__hip_atomic_load)
                 ? 0
                 : 1);
 

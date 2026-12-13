@@ -1928,7 +1928,6 @@ private:
   /// [C99]   'inline'
   /// [C++]   'virtual'
   /// [C++]   'explicit'
-  /// [OpenCL] '__kernel'
   ///       'friend': [C++ dcl.friend]
   ///       'constexpr': [C++0x dcl.constexpr]
   /// \endverbatim
@@ -2389,8 +2388,6 @@ private:
   SourceLocation SkipExtendedMicrosoftTypeAttributes();
 
   void ParseBorlandTypeAttributes(ParsedAttributes &attrs);
-  void ParseOpenCLKernelAttributes(ParsedAttributes &attrs);
-  void ParseOpenCLQualifiers(ParsedAttributes &Attrs);
   void ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs);
   void ParseCUDAFunctionAttributes(ParsedAttributes &attrs);
 
@@ -4203,7 +4200,7 @@ private:
   ///           expression
   ///           type-name
   ///
-  /// [OpenCL 1.1 6.11.12] vec_step built-in function:
+  /// [AltiVec] vec_step built-in function:
   ///           vec_step ( expressions )
   ///           vec_step ( type-name )
   /// \endverbatim
@@ -4759,9 +4756,6 @@ private:
   ///         'reinterpret_cast' '<' type-name '>' '(' expression ')'
   ///         'const_cast' '<' type-name '>' '(' expression ')'
   /// \endverbatim
-  ///
-  /// C++ for OpenCL s2.3.1 adds:
-  ///         'addrspace_cast' '<' type-name '>' '(' expression ')'
   ExprResult ParseCXXCasts();
 
   /// Parse a __builtin_bit_cast(T, E), used to implement C++2a std::bit_cast.
@@ -6823,7 +6817,6 @@ private:
   std::unique_ptr<PragmaHandler> WeakHandler;
   std::unique_ptr<PragmaHandler> RedefineExtnameHandler;
   std::unique_ptr<PragmaHandler> FPContractHandler;
-  std::unique_ptr<PragmaHandler> OpenCLExtensionHandler;
   std::unique_ptr<PragmaHandler> OpenMPHandler;
   std::unique_ptr<PragmaHandler> PCSectionHandler;
   std::unique_ptr<PragmaHandler> MSCommentHandler;
@@ -6962,10 +6955,6 @@ private:
   /// \brief Handle the annotation token produced for
   /// #pragma clang fp ...
   void HandlePragmaFP();
-
-  /// Handle the annotation token produced for
-  /// #pragma OPENCL EXTENSION...
-  void HandlePragmaOpenCLExtension();
 
   /// Handle the annotation token produced for
   /// #pragma clang __debug captured

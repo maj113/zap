@@ -1315,9 +1315,6 @@ public:
         return CGM.EmitNullConstant(destType);
       return nullptr;
 
-    case CK_IntToOCLSampler:
-      llvm_unreachable("global sampler variables are not generated");
-
     case CK_IntegralCast:
       return ProduceIntToIntCast(subExpr, destType);
 
@@ -1386,7 +1383,6 @@ public:
     case CK_FixedPointToBoolean:
     case CK_FixedPointToIntegral:
     case CK_IntegralToFixedPoint:
-    case CK_ZeroToOCLOpaqueType:
     case CK_MatrixCast:
       return nullptr;
     }

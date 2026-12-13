@@ -14,7 +14,6 @@
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
-#include "CGOpenCLRuntime.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "CodeGenPGO.h"
@@ -154,12 +153,7 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
 
   llvm::IntegerType *ulong =
     cast<llvm::IntegerType>(CGM.getTypes().ConvertType(C.UnsignedLongTy));
-  llvm::PointerType *i8p = nullptr;
-  if (CGM.getLangOpts().OpenCL)
-    i8p = llvm::PointerType::get(
-        CGM.getLLVMContext(), C.getTargetAddressSpace(LangAS::opencl_constant));
-  else
-    i8p = CGM.VoidPtrTy;
+  llvm::PointerType *i8p = CGM.VoidPtrTy;
 
   std::string descName;
 
@@ -224,8 +218,6 @@ static llvm::Constant *buildBlockDescriptor(CodeGenModule &CGM,
     elements.addNullPointer(i8p);
 
   unsigned AddrSpace = 0;
-  if (C.getLangOpts().OpenCL)
-    AddrSpace = C.getTargetAddressSpace(LangAS::opencl_constant);
 
   llvm::GlobalValue::LinkageTypes linkage;
   if (descName.empty()) {
@@ -481,53 +473,18 @@ static void initializeForBlockHeader(CodeGenModule &CGM, CGBlockInfo &info,
                              SmallVectorImpl<llvm::Type*> &elementTypes) {
 
   assert(elementTypes.empty());
-  if (CGM.getLangOpts().OpenCL) {
-    // The header is basically 'struct { int; int; generic void *;
-    // custom_fields; }'. Assert that struct is packed.
-    auto GenPtrAlign = CharUnits::fromQuantity(
-        CGM.getTarget().getPointerAlign(LangAS::opencl_generic) / 8);
-    auto GenPtrSize = CharUnits::fromQuantity(
-        CGM.getTarget().getPointerWidth(LangAS::opencl_generic) / 8);
-    assert(CGM.getIntSize() <= GenPtrSize);
-    assert(CGM.getIntAlign() <= GenPtrAlign);
-    assert((2 * CGM.getIntSize()).isMultipleOf(GenPtrAlign));
-    elementTypes.push_back(CGM.IntTy); /* total size */
-    elementTypes.push_back(CGM.IntTy); /* align */
-    elementTypes.push_back(
-        CGM.getOpenCLRuntime()
-            .getGenericVoidPointerType()); /* invoke function */
-    unsigned Offset =
-        2 * CGM.getIntSize().getQuantity() + GenPtrSize.getQuantity();
-    unsigned BlockAlign = GenPtrAlign.getQuantity();
-    if (auto *Helper =
-            CGM.getTargetCodeGenInfo().getTargetOpenCLBlockHelper()) {
-      for (auto *I : Helper->getCustomFieldTypes()) /* custom fields */ {
-        // TargetOpenCLBlockHelp needs to make sure the struct is packed.
-        // If necessary, add padding fields to the custom fields.
-        unsigned Align = CGM.getDataLayout().getABITypeAlign(I).value();
-        if (BlockAlign < Align)
-          BlockAlign = Align;
-        assert(Offset % Align == 0);
-        Offset += CGM.getDataLayout().getTypeAllocSize(I);
-        elementTypes.push_back(I);
-      }
-    }
-    info.BlockAlign = CharUnits::fromQuantity(BlockAlign);
-    info.BlockSize = CharUnits::fromQuantity(Offset);
-  } else {
-    // The header is basically 'struct { void *; int; int; void *; void *; }'.
-    // Assert that the struct is packed.
-    assert(CGM.getIntSize() <= CGM.getPointerSize());
-    assert(CGM.getIntAlign() <= CGM.getPointerAlign());
-    assert((2 * CGM.getIntSize()).isMultipleOf(CGM.getPointerAlign()));
-    info.BlockAlign = CGM.getPointerAlign();
-    info.BlockSize = 3 * CGM.getPointerSize() + 2 * CGM.getIntSize();
-    elementTypes.push_back(CGM.VoidPtrTy);
-    elementTypes.push_back(CGM.IntTy);
-    elementTypes.push_back(CGM.IntTy);
-    elementTypes.push_back(CGM.VoidPtrTy);
-    elementTypes.push_back(CGM.getBlockDescriptorType());
-  }
+  // The header is basically 'struct { void *; int; int; void *; void *; }'.
+  // Assert that the struct is packed.
+  assert(CGM.getIntSize() <= CGM.getPointerSize());
+  assert(CGM.getIntAlign() <= CGM.getPointerAlign());
+  assert((2 * CGM.getIntSize()).isMultipleOf(CGM.getPointerAlign()));
+  info.BlockAlign = CGM.getPointerAlign();
+  info.BlockSize = 3 * CGM.getPointerSize() + 2 * CGM.getIntSize();
+  elementTypes.push_back(CGM.VoidPtrTy);
+  elementTypes.push_back(CGM.IntTy);
+  elementTypes.push_back(CGM.IntTy);
+  elementTypes.push_back(CGM.VoidPtrTy);
+  elementTypes.push_back(CGM.getBlockDescriptorType());
 }
 
 static QualType getCaptureFieldType(const CodeGenFunction &CGF,
@@ -556,12 +513,7 @@ static void computeBlockInfo(CodeGenModule &CGM, CodeGenFunction *CGF,
 
   SmallVector<llvm::Type*, 8> elementTypes;
   initializeForBlockHeader(CGM, info, elementTypes);
-  bool hasNonConstantCustomFields = false;
-  if (auto *OpenCLHelper =
-          CGM.getTargetCodeGenInfo().getTargetOpenCLBlockHelper())
-    hasNonConstantCustomFields =
-        !OpenCLHelper->areAllCustomFieldValuesConstant(info);
-  if (!block->hasCaptures() && !hasNonConstantCustomFields) {
+  if (!block->hasCaptures()) {
     info.StructureType =
       llvm::StructType::get(CGM.getLLVMContext(), elementTypes, true);
     info.CanBeGlobal = true;
@@ -780,19 +732,12 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const BlockExpr *blockExpr) {
 }
 
 llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
-  bool IsOpenCL = CGM.getContext().getLangOpts().OpenCL;
-  llvm::PointerType *GenVoidPtrTy =
-      IsOpenCL ? CGM.getOpenCLRuntime().getGenericVoidPointerType() : VoidPtrTy;
-  LangAS GenVoidPtrAddr = IsOpenCL ? LangAS::opencl_generic : LangAS::Default;
-  auto GenVoidPtrSize = CharUnits::fromQuantity(
-      CGM.getTarget().getPointerWidth(GenVoidPtrAddr) / 8);
   // Using the computed layout, generate the actual block function.
   bool isLambdaConv = blockInfo.getBlockDecl()->isConversionFromLambda();
   CodeGenFunction BlockCGF{CGM, true};
   BlockCGF.SanOpts = SanOpts;
   auto *InvokeFn = BlockCGF.GenerateBlockFunction(
       CurGD, blockInfo, LocalDeclMap, isLambdaConv, blockInfo.CanBeGlobal);
-  auto *blockFn = llvm::ConstantExpr::getPointerCast(InvokeFn, GenVoidPtrTy);
 
   // If there is nothing to capture, we can emit this as a global block.
   if (blockInfo.CanBeGlobal)
@@ -803,35 +748,29 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
   RawAddress blockAddr = blockInfo.LocalAddress;
   assert(blockAddr.isValid() && "block has no address!");
 
-  llvm::Constant *isa;
-  llvm::Constant *descriptor;
+  // If the block is non-escaping, set field 'isa 'to NSConcreteGlobalBlock
+  // and set the BLOCK_IS_GLOBAL bit of field 'flags'. Copying a non-escaping
+  // block just returns the original block and releasing it is a no-op.
+  llvm::Constant *isa = blockInfo.NoEscape ? CGM.getNSConcreteGlobalBlock()
+                                           : CGM.getNSConcreteStackBlock();
+
+  // Compute the initial on-stack block flags.
   BlockFlags flags;
-  if (!IsOpenCL) {
-    // If the block is non-escaping, set field 'isa 'to NSConcreteGlobalBlock
-    // and set the BLOCK_IS_GLOBAL bit of field 'flags'. Copying a non-escaping
-    // block just returns the original block and releasing it is a no-op.
-    llvm::Constant *blockISA = blockInfo.NoEscape
-                                   ? CGM.getNSConcreteGlobalBlock()
-                                   : CGM.getNSConcreteStackBlock();
-    isa = blockISA;
+  if (!CGM.getCodeGenOpts().DisableBlockSignatureString)
+    flags = BLOCK_HAS_SIGNATURE;
+  if (blockInfo.HasCapturedVariableLayout)
+    flags |= BLOCK_HAS_EXTENDED_LAYOUT;
+  if (blockInfo.NeedsCopyDispose)
+    flags |= BLOCK_HAS_COPY_DISPOSE;
+  if (blockInfo.HasCXXObject)
+    flags |= BLOCK_HAS_CXX_OBJ;
+  if (blockInfo.UsesStret)
+    flags |= BLOCK_USE_STRET;
+  if (blockInfo.NoEscape)
+    flags |= BLOCK_IS_NOESCAPE | BLOCK_IS_GLOBAL;
 
-    // Compute the initial on-stack block flags.
-    if (!CGM.getCodeGenOpts().DisableBlockSignatureString)
-      flags = BLOCK_HAS_SIGNATURE;
-    if (blockInfo.HasCapturedVariableLayout)
-      flags |= BLOCK_HAS_EXTENDED_LAYOUT;
-    if (blockInfo.NeedsCopyDispose)
-      flags |= BLOCK_HAS_COPY_DISPOSE;
-    if (blockInfo.HasCXXObject)
-      flags |= BLOCK_HAS_CXX_OBJ;
-    if (blockInfo.UsesStret)
-      flags |= BLOCK_USE_STRET;
-    if (blockInfo.NoEscape)
-      flags |= BLOCK_IS_NOESCAPE | BLOCK_IS_GLOBAL;
-
-    // Build the block descriptor.
-    descriptor = buildBlockDescriptor(CGM, blockInfo);
-  }
+  // Build the block descriptor.
+  llvm::Constant *descriptor = buildBlockDescriptor(CGM, blockInfo);
 
   auto projectField = [&](unsigned index, const Twine &name) -> Address {
     return Builder.CreateStructGEP(blockAddr, index, name);
@@ -865,50 +804,28 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
           index++;
         };
 
-    if (!IsOpenCL) {
-      addSignedHeaderField(
-          isa, CGM.getCodeGenOpts().PointerAuth.ObjCIsaPointers, GlobalDecl(),
-          QualType(), getPointerSize(), "block.isa");
-      addHeaderField(llvm::ConstantInt::get(IntTy, flags.getBitMask()),
-                     getIntSize(), "block.flags");
-      addHeaderField(llvm::ConstantInt::get(IntTy, 0), getIntSize(),
-                     "block.reserved");
-    } else {
-      addHeaderField(
-          llvm::ConstantInt::get(IntTy, blockInfo.BlockSize.getQuantity()),
-          getIntSize(), "block.size");
-      addHeaderField(
-          llvm::ConstantInt::get(IntTy, blockInfo.BlockAlign.getQuantity()),
-          getIntSize(), "block.align");
-    }
+    addSignedHeaderField(
+        isa, CGM.getCodeGenOpts().PointerAuth.ObjCIsaPointers, GlobalDecl(),
+        QualType(), getPointerSize(), "block.isa");
+    addHeaderField(llvm::ConstantInt::get(IntTy, flags.getBitMask()),
+                   getIntSize(), "block.flags");
+    addHeaderField(llvm::ConstantInt::get(IntTy, 0), getIntSize(),
+                   "block.reserved");
 
-    if (!IsOpenCL) {
-      llvm::Value *blockFnPtr =
-          llvm::ConstantExpr::getBitCast(InvokeFn, VoidPtrTy);
-      QualType type = blockInfo.getBlockExpr()
-                          ->getType()
-                          ->castAs<BlockPointerType>()
-                          ->getPointeeType();
-      addSignedHeaderField(
-          blockFnPtr,
-          CGM.getCodeGenOpts().PointerAuth.BlockInvocationFunctionPointers,
-          GlobalDecl(), type, getPointerSize(), "block.invoke");
+    llvm::Value *blockFnPtr =
+        llvm::ConstantExpr::getBitCast(InvokeFn, VoidPtrTy);
+    QualType type = blockInfo.getBlockExpr()
+                        ->getType()
+                        ->castAs<BlockPointerType>()
+                        ->getPointeeType();
+    addSignedHeaderField(
+        blockFnPtr,
+        CGM.getCodeGenOpts().PointerAuth.BlockInvocationFunctionPointers,
+        GlobalDecl(), type, getPointerSize(), "block.invoke");
 
-      addSignedHeaderField(
-          descriptor, CGM.getCodeGenOpts().PointerAuth.BlockDescriptorPointers,
-          GlobalDecl(), type, getPointerSize(), "block.descriptor");
-    } else if (auto *Helper =
-                   CGM.getTargetCodeGenInfo().getTargetOpenCLBlockHelper()) {
-      addHeaderField(blockFn, GenVoidPtrSize, "block.invoke");
-      for (auto I : Helper->getCustomFieldValues(*this, blockInfo)) {
-        addHeaderField(
-            I.first,
-            CharUnits::fromQuantity(
-                CGM.getDataLayout().getTypeAllocSize(I.first->getType())),
-            I.second);
-      }
-    } else
-      addHeaderField(blockFn, GenVoidPtrSize, "block.invoke");
+    addSignedHeaderField(
+        descriptor, CGM.getCodeGenOpts().PointerAuth.BlockDescriptorPointers,
+        GlobalDecl(), type, getPointerSize(), "block.descriptor");
   }
 
   // Finally, capture all the values into the block.
@@ -1112,11 +1029,6 @@ llvm::Value *CodeGenFunction::EmitBlockLiteral(const CGBlockInfo &blockInfo) {
   llvm::Value *result = Builder.CreatePointerCast(
       blockAddr.getPointer(), ConvertType(blockInfo.getBlockExpr()->getType()));
 
-  if (IsOpenCL) {
-    CGM.getOpenCLRuntime().recordBlockInfo(blockInfo.BlockExpression, InvokeFn,
-                                           result, blockInfo.StructureType);
-  }
-
   return result;
 }
 
@@ -1125,10 +1037,7 @@ llvm::Type *CodeGenModule::getBlockDescriptorType() {
   if (BlockDescriptorType)
     return BlockDescriptorType;
 
-  unsigned AddrSpace = 0;
-  if (getLangOpts().OpenCL)
-    AddrSpace = getContext().getTargetAddressSpace(LangAS::opencl_constant);
-  BlockDescriptorType = llvm::PointerType::get(getLLVMContext(), AddrSpace);
+  BlockDescriptorType = llvm::PointerType::get(getLLVMContext(), 0);
   return BlockDescriptorType;
 }
 
@@ -1138,32 +1047,16 @@ llvm::Type *CodeGenModule::getGenericBlockLiteralType() {
 
   llvm::Type *BlockDescPtrTy = getBlockDescriptorType();
 
-  if (getLangOpts().OpenCL) {
-    // struct __opencl_block_literal_generic {
-    //   int __size;
-    //   int __align;
-    //   __generic void *__invoke;
-    //   /* custom fields */
-    // };
-    SmallVector<llvm::Type *, 8> StructFields(
-        {IntTy, IntTy, getOpenCLRuntime().getGenericVoidPointerType()});
-    if (auto *Helper = getTargetCodeGenInfo().getTargetOpenCLBlockHelper()) {
-      llvm::append_range(StructFields, Helper->getCustomFieldTypes());
-    }
-    GenericBlockLiteralType = llvm::StructType::create(
-        StructFields, "struct.__opencl_block_literal_generic");
-  } else {
-    // struct __block_literal_generic {
-    //   void *__isa;
-    //   int __flags;
-    //   int __reserved;
-    //   void (*__invoke)(void *);
-    //   struct __block_descriptor *__descriptor;
-    // };
-    GenericBlockLiteralType =
-        llvm::StructType::create("struct.__block_literal_generic", VoidPtrTy,
-                                 IntTy, IntTy, VoidPtrTy, BlockDescPtrTy);
-  }
+  // struct __block_literal_generic {
+  //   void *__isa;
+  //   int __flags;
+  //   int __reserved;
+  //   void (*__invoke)(void *);
+  //   struct __block_descriptor *__descriptor;
+  // };
+  GenericBlockLiteralType =
+      llvm::StructType::create("struct.__block_literal_generic", VoidPtrTy,
+                               IntTy, IntTy, VoidPtrTy, BlockDescPtrTy);
 
   return GenericBlockLiteralType;
 }
@@ -1174,52 +1067,24 @@ RValue CodeGenFunction::EmitBlockCallExpr(const CallExpr *E,
   const auto *BPT = E->getCallee()->getType()->castAs<BlockPointerType>();
   llvm::Value *BlockPtr = EmitScalarExpr(E->getCallee());
   llvm::Type *GenBlockTy = CGM.getGenericBlockLiteralType();
-  llvm::Value *Func = nullptr;
   QualType FnType = BPT->getPointeeType();
   ASTContext &Ctx = getContext();
   CallArgList Args;
 
-  llvm::Value *FuncPtr = nullptr;
+  // Bitcast the block literal to a generic block literal.
+  BlockPtr = Builder.CreatePointerCast(BlockPtr, DefaultPtrTy, "block.literal");
+  // Get pointer to the block invoke function
+  llvm::Value *FuncPtr = Builder.CreateStructGEP(GenBlockTy, BlockPtr, 3);
 
-  if (getLangOpts().OpenCL) {
-    // For OpenCL, BlockPtr is already casted to generic block literal.
+  // First argument is a block literal casted to a void pointer
+  BlockPtr = Builder.CreatePointerCast(BlockPtr, VoidPtrTy);
+  Args.add(RValue::get(BlockPtr), Ctx.VoidPtrTy);
+  // And the rest of the arguments.
+  EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments());
 
-    // First argument of a block call is a generic block literal casted to
-    // generic void pointer, i.e. i8 addrspace(4)*
-    llvm::Type *GenericVoidPtrTy =
-        CGM.getOpenCLRuntime().getGenericVoidPointerType();
-    llvm::Value *BlockDescriptor = Builder.CreatePointerCast(
-        BlockPtr, GenericVoidPtrTy);
-    QualType VoidPtrQualTy = Ctx.getPointerType(
-        Ctx.getAddrSpaceQualType(Ctx.VoidTy, LangAS::opencl_generic));
-    Args.add(RValue::get(BlockDescriptor), VoidPtrQualTy);
-    // And the rest of the arguments.
-    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments());
-
-    // We *can* call the block directly unless it is a function argument.
-    if (!isa<ParmVarDecl>(E->getCalleeDecl()))
-      Func = CGM.getOpenCLRuntime().getInvokeFunction(E->getCallee());
-    else {
-      FuncPtr = Builder.CreateStructGEP(GenBlockTy, BlockPtr, 2);
-      Func = Builder.CreateAlignedLoad(GenericVoidPtrTy, FuncPtr,
-                                       getPointerAlign());
-    }
-  } else {
-    // Bitcast the block literal to a generic block literal.
-    BlockPtr =
-        Builder.CreatePointerCast(BlockPtr, DefaultPtrTy, "block.literal");
-    // Get pointer to the block invoke function
-    FuncPtr = Builder.CreateStructGEP(GenBlockTy, BlockPtr, 3);
-
-    // First argument is a block literal casted to a void pointer
-    BlockPtr = Builder.CreatePointerCast(BlockPtr, VoidPtrTy);
-    Args.add(RValue::get(BlockPtr), Ctx.VoidPtrTy);
-    // And the rest of the arguments.
-    EmitCallArgs(Args, FnType->getAs<FunctionProtoType>(), E->arguments());
-
-    // Load the function.
-    Func = Builder.CreateAlignedLoad(VoidPtrTy, FuncPtr, getPointerAlign());
-  }
+  // Load the function.
+  llvm::Value *Func =
+      Builder.CreateAlignedLoad(VoidPtrTy, FuncPtr, getPointerAlign());
 
   const FunctionType *FuncTy = FnType->castAs<FunctionType>();
   const CGFunctionInfo &FnInfo =
@@ -1316,33 +1181,27 @@ static llvm::Constant *buildGlobalBlock(CodeGenModule &CGM,
   ConstantInitBuilder builder(CGM);
   auto fields = builder.beginStruct();
 
-  bool IsOpenCL = CGM.getLangOpts().OpenCL;
   bool IsWindows = CGM.getTarget().getTriple().isOSWindows();
   auto &CGOPointerAuth = CGM.getCodeGenOpts().PointerAuth;
-  if (!IsOpenCL) {
-    // isa
-    if (IsWindows)
-      fields.addNullPointer(CGM.Int8PtrPtrTy);
-    else
-      fields.addSignedPointer(CGM.getNSConcreteGlobalBlock(),
-                              CGOPointerAuth.ObjCIsaPointers, GlobalDecl(),
-                              QualType());
+  // isa
+  if (IsWindows)
+    fields.addNullPointer(CGM.Int8PtrPtrTy);
+  else
+    fields.addSignedPointer(CGM.getNSConcreteGlobalBlock(),
+                            CGOPointerAuth.ObjCIsaPointers, GlobalDecl(),
+                            QualType());
 
-    // __flags
-    BlockFlags flags = BLOCK_IS_GLOBAL;
-    if (!CGM.getCodeGenOpts().DisableBlockSignatureString)
-      flags |= BLOCK_HAS_SIGNATURE;
-    if (blockInfo.UsesStret)
-      flags |= BLOCK_USE_STRET;
+  // __flags
+  BlockFlags flags = BLOCK_IS_GLOBAL;
+  if (!CGM.getCodeGenOpts().DisableBlockSignatureString)
+    flags |= BLOCK_HAS_SIGNATURE;
+  if (blockInfo.UsesStret)
+    flags |= BLOCK_USE_STRET;
 
-    fields.addInt(CGM.IntTy, flags.getBitMask());
+  fields.addInt(CGM.IntTy, flags.getBitMask());
 
-    // Reserved
-    fields.addInt(CGM.IntTy, 0);
-  } else {
-    fields.addInt(CGM.IntTy, blockInfo.BlockSize.getQuantity());
-    fields.addInt(CGM.IntTy, blockInfo.BlockAlign.getQuantity());
-  }
+  // Reserved
+  fields.addInt(CGM.IntTy, 0);
 
   // Function
   if (auto &Schema = CGOPointerAuth.BlockInvocationFunctionPointers) {
@@ -1354,25 +1213,14 @@ static llvm::Constant *buildGlobalBlock(CodeGenModule &CGM,
   } else
     fields.add(blockFn);
 
-  if (!IsOpenCL) {
-    // Descriptor
-    llvm::Constant *Descriptor = buildBlockDescriptor(CGM, blockInfo);
-    fields.addSignedPointer(Descriptor, CGOPointerAuth.BlockDescriptorPointers,
-                            GlobalDecl(), QualType());
-  } else if (auto *Helper =
-                 CGM.getTargetCodeGenInfo().getTargetOpenCLBlockHelper()) {
-    for (auto *I : Helper->getCustomFieldValues(CGM, blockInfo)) {
-      fields.add(I);
-    }
-  }
-
-  unsigned AddrSpace = 0;
-  if (CGM.getContext().getLangOpts().OpenCL)
-    AddrSpace = CGM.getContext().getTargetAddressSpace(LangAS::opencl_global);
+  // Descriptor
+  llvm::Constant *Descriptor = buildBlockDescriptor(CGM, blockInfo);
+  fields.addSignedPointer(Descriptor, CGOPointerAuth.BlockDescriptorPointers,
+                          GlobalDecl(), QualType());
 
   llvm::GlobalVariable *literal = fields.finishAndCreateGlobal(
       "__block_literal_global", blockInfo.BlockAlign,
-      /*constant*/ !IsWindows, llvm::GlobalVariable::InternalLinkage, AddrSpace);
+      /*constant*/ !IsWindows, llvm::GlobalVariable::InternalLinkage, 0);
 
   literal->addAttribute("objc_arc_inert");
 
@@ -1403,11 +1251,6 @@ static llvm::Constant *buildGlobalBlock(CodeGenModule &CGM,
   llvm::Constant *Result =
       llvm::ConstantExpr::getPointerCast(literal, RequiredType);
   CGM.setAddrOfGlobalBlock(blockInfo.BlockExpression, Result);
-  if (CGM.getContext().getLangOpts().OpenCL)
-    CGM.getOpenCLRuntime().recordBlockInfo(
-        blockInfo.BlockExpression,
-        cast<llvm::Function>(blockFn->stripPointerCasts()), Result,
-        literal->getValueType());
   return Result;
 }
 
@@ -1437,13 +1280,7 @@ void CodeGenFunction::setBlockContextParameter(const ImplicitParamDecl *D,
   // Instead of messing around with LocalDeclMap, just set the value
   // directly as BlockPointer.
   BlockPointer = Builder.CreatePointerCast(
-      arg,
-      llvm::PointerType::get(
-          getLLVMContext(),
-          getContext().getLangOpts().OpenCL
-              ? getContext().getTargetAddressSpace(LangAS::opencl_generic)
-              : 0),
-      "block");
+      arg, llvm::PointerType::get(getLLVMContext(), 0), "block");
 }
 
 Address CodeGenFunction::LoadBlockStruct() {
@@ -1481,14 +1318,6 @@ llvm::Function *CodeGenFunction::GenerateBlockFunction(
   // and cast it later.
   QualType selfTy = getContext().VoidPtrTy;
 
-  // For OpenCL passed block pointer can be private AS local variable or
-  // global AS program scope variable (for the case with and without captures).
-  // Generic AS is used therefore to be able to accommodate both private and
-  // generic AS in one implementation.
-  if (getLangOpts().OpenCL)
-    selfTy = getContext().getPointerType(getContext().getAddrSpaceQualType(
-        getContext().VoidTy, LangAS::opencl_generic));
-
   const IdentifierInfo *II = &CGM.getContext().Idents.get(".block_descriptor");
 
   auto *SelfDecl = ImplicitParamDecl::Create(
@@ -1513,13 +1342,9 @@ llvm::Function *CodeGenFunction::GenerateBlockFunction(
       fnLLVMType, llvm::GlobalValue::InternalLinkage, name, &CGM.getModule());
   CGM.SetInternalFunctionAttributes(blockDecl, fn, fnInfo);
 
-  if (BuildGlobalBlock) {
-    auto GenVoidPtrTy = getContext().getLangOpts().OpenCL
-                            ? CGM.getOpenCLRuntime().getGenericVoidPointerType()
-                            : VoidPtrTy;
+  if (BuildGlobalBlock)
     buildGlobalBlock(CGM, blockInfo,
-                     llvm::ConstantExpr::getPointerCast(fn, GenVoidPtrTy));
-  }
+                     llvm::ConstantExpr::getPointerCast(fn, VoidPtrTy));
 
   // Begin generating the function.
   StartFunction(blockDecl, fnType->getReturnType(), fn, fnInfo, args,

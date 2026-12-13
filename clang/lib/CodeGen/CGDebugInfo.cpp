@@ -719,8 +719,6 @@ static llvm::dwarf::SourceLanguage GetSourceLanguage(const CodeGenModule &CGM) {
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus;
   } else if (LO.ObjC) {
     LangTag = llvm::dwarf::DW_LANG_ObjC;
-  } else if (LO.OpenCL && (!CGO.DebugStrictDwarf || CGO.DwarfVersion >= 5)) {
-    LangTag = llvm::dwarf::DW_LANG_OpenCL;
   } else if (LO.C11 && !(CGO.DebugStrictDwarf && CGO.DwarfVersion < 5)) {
     LangTag = llvm::dwarf::DW_LANG_C11;
   } else if (LO.C99) {
@@ -753,8 +751,6 @@ GetDISourceLanguageName(const CodeGenModule &CGM) {
     }
   } else if (LO.ObjC) {
     LangTag = llvm::dwarf::DW_LNAME_ObjC;
-  } else if (LO.OpenCL) {
-    LangTag = llvm::dwarf::DW_LNAME_OpenCL_C;
   } else {
     LangTag = llvm::dwarf::DW_LNAME_C;
     LangVersion = LO.getCLangStd().value_or(0);
@@ -945,26 +941,6 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
                                          TheCU->getFile(), 0);
     return SelTy;
   }
-
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix)                   \
-  case BuiltinType::Id:                                                        \
-    return getOrCreateStructPtrType("opencl_" #ImgType "_" #Suffix "_t",       \
-                                    SingletonId);
-#include "clang/Basic/OpenCLImageTypes.def"
-  case BuiltinType::OCLSampler:
-    return getOrCreateStructPtrType("opencl_sampler_t", OCLSamplerDITy);
-  case BuiltinType::OCLEvent:
-    return getOrCreateStructPtrType("opencl_event_t", OCLEventDITy);
-  case BuiltinType::OCLClkEvent:
-    return getOrCreateStructPtrType("opencl_clk_event_t", OCLClkEventDITy);
-  case BuiltinType::OCLQueue:
-    return getOrCreateStructPtrType("opencl_queue_t", OCLQueueDITy);
-  case BuiltinType::OCLReserveID:
-    return getOrCreateStructPtrType("opencl_reserve_id_t", OCLReserveIDDITy);
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext) \
-  case BuiltinType::Id: \
-    return getOrCreateStructPtrType("opencl_" #ExtType, Id##Ty);
-#include "clang/Basic/OpenCLExtensionTypes.def"
 
 #define SVE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
@@ -1557,29 +1533,20 @@ uint64_t CGDebugInfo::collectDefaultElementTypesForBlockPointer(
   // returned as the overall size of the default elements.
   uint64_t FieldOffset = 0;
 
-  // Blocks in OpenCL have unique constraints which make the standard fields
-  // redundant while requiring size and align fields for enqueue_kernel. See
-  // initializeForBlockHeader in CGBlocks.cpp
-  if (CGM.getLangOpts().OpenCL) {
-    FType = CGM.getContext().IntTy;
-    EltTys.push_back(CreateMemberType(Unit, FType, "__size", &FieldOffset));
-    EltTys.push_back(CreateMemberType(Unit, FType, "__align", &FieldOffset));
-  } else {
-    FType = CGM.getContext().getPointerType(CGM.getContext().VoidTy);
-    EltTys.push_back(CreateMemberType(Unit, FType, "__isa", &FieldOffset));
-    FType = CGM.getContext().IntTy;
-    EltTys.push_back(CreateMemberType(Unit, FType, "__flags", &FieldOffset));
-    EltTys.push_back(CreateMemberType(Unit, FType, "__reserved", &FieldOffset));
-    FType = CGM.getContext().getPointerType(Ty->getPointeeType());
-    EltTys.push_back(CreateMemberType(Unit, FType, "__FuncPtr", &FieldOffset));
-    FType = CGM.getContext().getPointerType(CGM.getContext().VoidTy);
-    uint64_t FieldSize = CGM.getContext().getTypeSize(Ty);
-    uint32_t FieldAlign = CGM.getContext().getTypeAlign(Ty);
-    EltTys.push_back(DBuilder.createMemberType(
-        Unit, "__descriptor", nullptr, LineNo, FieldSize, FieldAlign,
-        FieldOffset, llvm::DINode::FlagZero, DescTy));
-    FieldOffset += FieldSize;
-  }
+  FType = CGM.getContext().getPointerType(CGM.getContext().VoidTy);
+  EltTys.push_back(CreateMemberType(Unit, FType, "__isa", &FieldOffset));
+  FType = CGM.getContext().IntTy;
+  EltTys.push_back(CreateMemberType(Unit, FType, "__flags", &FieldOffset));
+  EltTys.push_back(CreateMemberType(Unit, FType, "__reserved", &FieldOffset));
+  FType = CGM.getContext().getPointerType(Ty->getPointeeType());
+  EltTys.push_back(CreateMemberType(Unit, FType, "__FuncPtr", &FieldOffset));
+  FType = CGM.getContext().getPointerType(CGM.getContext().VoidTy);
+  uint64_t FieldSize = CGM.getContext().getTypeSize(Ty);
+  uint32_t FieldAlign = CGM.getContext().getTypeAlign(Ty);
+  EltTys.push_back(DBuilder.createMemberType(
+      Unit, "__descriptor", nullptr, LineNo, FieldSize, FieldAlign,
+      FieldOffset, llvm::DINode::FlagZero, DescTy));
+  FieldOffset += FieldSize;
 
   return FieldOffset;
 }
@@ -4074,10 +4041,6 @@ llvm::DIType *CGDebugInfo::CreateType(const AtomicType *Ty, llvm::DIFile *U) {
   return DBuilder.createQualifiedType(llvm::dwarf::DW_TAG_atomic_type, FromTy);
 }
 
-llvm::DIType *CGDebugInfo::CreateType(const PipeType *Ty, llvm::DIFile *U) {
-  return getOrCreateType(Ty->getElementType(), U);
-}
-
 static auto getEnumInfo(CodeGenModule &CGM, llvm::DICompileUnit *TheCU,
                         const EnumType *Ty) {
   const EnumDecl *ED = Ty->getDecl()->getDefinitionOrSelf();
@@ -4426,8 +4389,6 @@ llvm::DIType *CGDebugInfo::CreateTypeNode(QualType Ty, llvm::DIFile *Unit) {
     return CreateType(cast<BitIntType>(Ty));
   case Type::OverflowBehavior:
     return CreateType(cast<OverflowBehaviorType>(Ty), Unit);
-  case Type::Pipe:
-    return CreateType(cast<PipeType>(Ty), Unit);
 
   case Type::TemplateSpecialization:
     return CreateType(cast<TemplateSpecializationType>(Ty), Unit);
@@ -5868,38 +5829,26 @@ void CGDebugInfo::collectDefaultFieldsForBlockLiteralDeclare(
     const CGBlockInfo &Block, const ASTContext &Context, SourceLocation Loc,
     const llvm::StructLayout &BlockLayout, llvm::DIFile *Unit,
     SmallVectorImpl<llvm::Metadata *> &Fields) {
-  // Blocks in OpenCL have unique constraints which make the standard fields
-  // redundant while requiring size and align fields for enqueue_kernel. See
-  // initializeForBlockHeader in CGBlocks.cpp
-  if (CGM.getLangOpts().OpenCL) {
-    Fields.push_back(createFieldType("__size", Context.IntTy, Loc, AS_public,
-                                     BlockLayout.getElementOffsetInBits(0),
-                                     Unit, Unit));
-    Fields.push_back(createFieldType("__align", Context.IntTy, Loc, AS_public,
-                                     BlockLayout.getElementOffsetInBits(1),
-                                     Unit, Unit));
-  } else {
-    Fields.push_back(createFieldType("__isa", Context.VoidPtrTy, Loc, AS_public,
-                                     BlockLayout.getElementOffsetInBits(0),
-                                     Unit, Unit));
-    Fields.push_back(createFieldType("__flags", Context.IntTy, Loc, AS_public,
-                                     BlockLayout.getElementOffsetInBits(1),
-                                     Unit, Unit));
-    Fields.push_back(
-        createFieldType("__reserved", Context.IntTy, Loc, AS_public,
-                        BlockLayout.getElementOffsetInBits(2), Unit, Unit));
-    auto *FnTy = Block.getBlockExpr()->getFunctionType();
-    auto FnPtrType = CGM.getContext().getPointerType(FnTy->desugar());
-    Fields.push_back(createFieldType("__FuncPtr", FnPtrType, Loc, AS_public,
-                                     BlockLayout.getElementOffsetInBits(3),
-                                     Unit, Unit));
-    Fields.push_back(createFieldType(
-        "__descriptor",
-        Context.getPointerType(Block.NeedsCopyDispose
-                                   ? Context.getBlockDescriptorExtendedType()
-                                   : Context.getBlockDescriptorType()),
-        Loc, AS_public, BlockLayout.getElementOffsetInBits(4), Unit, Unit));
-  }
+  Fields.push_back(createFieldType("__isa", Context.VoidPtrTy, Loc, AS_public,
+                                   BlockLayout.getElementOffsetInBits(0),
+                                   Unit, Unit));
+  Fields.push_back(createFieldType("__flags", Context.IntTy, Loc, AS_public,
+                                   BlockLayout.getElementOffsetInBits(1),
+                                   Unit, Unit));
+  Fields.push_back(
+      createFieldType("__reserved", Context.IntTy, Loc, AS_public,
+                      BlockLayout.getElementOffsetInBits(2), Unit, Unit));
+  auto *FnTy = Block.getBlockExpr()->getFunctionType();
+  auto FnPtrType = CGM.getContext().getPointerType(FnTy->desugar());
+  Fields.push_back(createFieldType("__FuncPtr", FnPtrType, Loc, AS_public,
+                                   BlockLayout.getElementOffsetInBits(3),
+                                   Unit, Unit));
+  Fields.push_back(createFieldType(
+      "__descriptor",
+      Context.getPointerType(Block.NeedsCopyDispose
+                                 ? Context.getBlockDescriptorExtendedType()
+                                 : Context.getBlockDescriptorType()),
+      Loc, AS_public, BlockLayout.getElementOffsetInBits(4), Unit, Unit));
 }
 
 void CGDebugInfo::EmitDeclareOfBlockLiteralArgVariable(const CGBlockInfo &block,

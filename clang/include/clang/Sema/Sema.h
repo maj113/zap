@@ -45,7 +45,6 @@
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/OpenCLOptions.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/PragmaKinds.h"
@@ -162,7 +161,6 @@ class SemaARM;
 class SemaCodeCompletion;
 class SemaCUDA;
 class SemaObjC;
-class SemaOpenCL;
 class SemaOpenMP;
 class SemaPseudoObject;
 class SemaSwift;
@@ -907,7 +905,6 @@ public:
   LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION();
 
   const LangOptions &getLangOpts() const { return LangOpts; }
-  OpenCLOptions &getOpenCLOptions() { return OpenCLFeatures; }
   FPOptions &getCurFPFeatures() { return CurFPFeatures; }
 
   DiagnosticsEngine &getDiagnostics() const { return Diags; }
@@ -938,9 +935,6 @@ public:
   /// in template instantiation) to avoid stack overflow.
   void runWithSufficientStackSpace(SourceLocation Loc,
                                    llvm::function_ref<void()> Fn);
-
-  /// Returns default addr space for method qualifiers.
-  LangAS getDefaultCXXMethodAddrSpace() const;
 
   /// Load weak undeclared identifiers from the external source.
   void LoadExternalWeakUndeclaredIdentifiers();
@@ -1305,7 +1299,6 @@ public:
   typedef OpaquePtr<TemplateName> TemplateTy;
   typedef OpaquePtr<QualType> TypeTy;
 
-  OpenCLOptions OpenCLFeatures;
   FPOptions CurFPFeatures;
 
   const LangOptions &LangOpts;
@@ -1472,11 +1465,6 @@ public:
     return *ObjCPtr;
   }
 
-  SemaOpenCL &OpenCL() {
-    assert(OpenCLPtr);
-    return *OpenCLPtr;
-  }
-
   SemaOpenMP &OpenMP() {
     assert(OpenMPPtr && "SemaOpenMP is dead");
     return *OpenMPPtr;
@@ -1533,7 +1521,6 @@ private:
   std::unique_ptr<SemaCodeCompletion> CodeCompletionPtr;
   std::unique_ptr<SemaCUDA> CUDAPtr;
   std::unique_ptr<SemaObjC> ObjCPtr;
-  std::unique_ptr<SemaOpenCL> OpenCLPtr;
   std::unique_ptr<SemaOpenMP> OpenMPPtr;
   std::unique_ptr<SemaPseudoObject> PseudoObjectPtr;
   std::unique_ptr<SemaSwift> SwiftPtr;
@@ -4711,8 +4698,6 @@ public:
   /// Look for a locally scoped extern "C" declaration by the given name.
   NamedDecl *findLocallyScopedExternCDecl(DeclarationName Name);
 
-  void deduceOpenCLAddressSpace(VarDecl *decl);
-
   /// Adjust the \c DeclContext for a function or variable that might be a
   /// function-local external declaration.
   static bool adjustContextForLocalExternDecl(DeclContext *&DC);
@@ -7538,7 +7523,7 @@ public:
   /// except the final cast and returning the kind required.
   CastKind PrepareScalarCast(ExprResult &src, QualType destType);
 
-  /// Build an altivec or OpenCL literal.
+  /// Build an altivec literal.
   ExprResult BuildVectorLiteral(SourceLocation LParenLoc,
                                 SourceLocation RParenLoc, Expr *E,
                                 TypeSourceInfo *TInfo);
@@ -7673,21 +7658,6 @@ public:
   ExprResult ActOnConvertVectorExpr(Expr *E, ParsedType ParsedDestTy,
                                     SourceLocation BuiltinLoc,
                                     SourceLocation RParenLoc);
-
-  //===---------------------------- OpenCL Features -----------------------===//
-
-  /// Parse a __builtin_astype expression.
-  ///
-  /// __builtin_astype( value, dst type )
-  ///
-  ExprResult ActOnAsTypeExpr(Expr *E, ParsedType ParsedDestTy,
-                             SourceLocation BuiltinLoc,
-                             SourceLocation RParenLoc);
-
-  /// Create a new AsTypeExpr node (bitcast) from the arguments.
-  ExprResult BuildAsTypeExpr(Expr *E, QualType DestTy,
-                             SourceLocation BuiltinLoc,
-                             SourceLocation RParenLoc);
 
   /// Attempts to produce a RecoveryExpr after some AST node cannot be created.
   ExprResult CreateRecoveryExpr(SourceLocation Begin, SourceLocation End,
@@ -15430,26 +15400,6 @@ public:
   /// Build a paren type including \p T.
   QualType BuildParenType(QualType T);
   QualType BuildAtomicType(QualType T, SourceLocation Loc);
-
-  /// Build a Read-only Pipe type.
-  ///
-  /// \param T The type to which we'll be building a Pipe.
-  ///
-  /// \param Loc We do not use it for now.
-  ///
-  /// \returns A suitable pipe type, if there are no errors. Otherwise, returns
-  /// a NULL type.
-  QualType BuildReadPipeType(QualType T, SourceLocation Loc);
-
-  /// Build a Write-only Pipe type.
-  ///
-  /// \param T The type to which we'll be building a Pipe.
-  ///
-  /// \param Loc We do not use it for now.
-  ///
-  /// \returns A suitable pipe type, if there are no errors. Otherwise, returns
-  /// a NULL type.
-  QualType BuildWritePipeType(QualType T, SourceLocation Loc);
 
   /// Build a bit-precise integer type.
   ///

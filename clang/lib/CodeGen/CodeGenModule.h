@@ -93,7 +93,6 @@ class CodeGenTBAA;
 class CGCXXABI;
 class CGDebugInfo;
 class CGObjCRuntime;
-class CGOpenCLRuntime;
 class CGOpenMPRuntime;
 class CGCUDARuntime;
 class CGFunctionInfo;
@@ -386,7 +385,6 @@ private:
   CodeGenVTables VTables;
 
   std::unique_ptr<CGObjCRuntime> ObjCRuntime;
-  std::unique_ptr<CGOpenCLRuntime> OpenCLRuntime;
   std::unique_ptr<CGOpenMPRuntime> OpenMPRuntime;
   std::unique_ptr<CGCUDARuntime> CUDARuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
@@ -633,7 +631,6 @@ private:
   /// Lazily create the Objective-C runtime
   void createObjCRuntime();
 
-  void createOpenCLRuntime();
   void createOpenMPRuntime();
   void createCUDARuntime();
 
@@ -768,12 +765,6 @@ public:
   }
 
   const std::string &getModuleNameHash() const { return ModuleNameHash; }
-
-  /// Return a reference to the configured OpenCL runtime.
-  CGOpenCLRuntime &getOpenCLRuntime() {
-    assert(OpenCLRuntime != nullptr);
-    return *OpenCLRuntime;
-  }
 
   /// Return a reference to the configured OpenMP runtime.
   CGOpenMPRuntime &getOpenMPRuntime() {
@@ -1748,22 +1739,9 @@ public:
   /// Get the declaration of std::terminate for the platform.
   llvm::FunctionCallee getTerminateFn();
 
-  llvm::Value *
-  createOpenCLIntToSamplerConversion(const Expr *E, CodeGenFunction &CGF);
-
-  /// OpenCL v1.2 s5.6.4.6 allows the compiler to store kernel argument
-  /// information in the program executable. The argument information stored
-  /// includes the argument name, its type, the address and access qualifiers
-  /// used. This helper can be used to generate metadata for source code kernel
-  /// function as well as generated implicitly kernels. If a kernel is generated
-  /// implicitly null value has to be passed to the last two parameters,
-  /// otherwise all parameters must have valid non-null values.
-  /// \param FN is a pointer to IR function being generated.
-  /// \param FD is a pointer to function declaration if any.
-  /// \param CGF is a pointer to CodeGenFunction that generates this function.
-  void GenKernelArgMetadata(llvm::Function *FN,
-                            const FunctionDecl *FD = nullptr,
-                            CodeGenFunction *CGF = nullptr);
+  /// Store the kernel argument names of \p FD as "kernel_arg_name" metadata
+  /// on \p FN when requested.
+  void GenKernelArgMetadata(llvm::Function *FN, const FunctionDecl *FD);
 
   /// Get target specific null pointer.
   /// \param T is the LLVM type of the null pointer.
@@ -2052,9 +2030,6 @@ private:
   /// Emit the module flag metadata used to pass options controlling the
   /// the backend to LLVM.
   void EmitBackendOptionsMetadata(const CodeGenOptions &CodeGenOpts);
-
-  /// Emits OpenCL specific Metadata e.g. OpenCL version.
-  void EmitOpenCLMetadata();
 
   /// Determine whether the definition must be emitted; if this returns \c
   /// false, the definition can be emitted lazily if it's used.

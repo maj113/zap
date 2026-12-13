@@ -1156,12 +1156,6 @@ public:
     VisitType(T);
   }
 
-  void VisitPipeType(const PipeType *T) {
-    AddQualType(T->getElementType());
-    Hash.AddBoolean(T->isReadOnly());
-    VisitType(T);
-  }
-
   void VisitPointerType(const PointerType *T) {
     AddQualType(T->getPointeeType());
     VisitType(T);

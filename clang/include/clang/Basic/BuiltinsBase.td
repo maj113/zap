@@ -118,8 +118,6 @@ class Builtin {
   // On some platforms, some functions are actually macros. In that case we need
   // to #undef them.
   bit RequiresUndef = 0;
-  // Enables builtins to generate `long long` outside of OpenCL and `long` inside.
-  bit EnableOpenCLLong = 0;
   // Requires a common prefix to be prepended. Each generated set of builtins
   // can optionally extract one common prefix that is handled separately.
   NamePrefix RequiredNamePrefix;
@@ -145,10 +143,6 @@ class LangBuiltin<string languages> : Builtin {
 
 class MSLangBuiltin : LangBuiltin<"ALL_MS_LANGUAGES">;
 class CoroLangBuiltin : LangBuiltin<"COR_LANG">;
-class OCLPipeLangBuiltin : LangBuiltin<"OCL_PIPE">;
-class OCL_DSELangBuiltin : LangBuiltin<"OCL_DSE">;
-class OCL_GASLangBuiltin : LangBuiltin<"OCL_GAS">;
-class OCLLangBuiltin : LangBuiltin<"ALL_OCL_LANGUAGES">;
 
 class TargetBuiltin : Builtin {
   string Features = "";

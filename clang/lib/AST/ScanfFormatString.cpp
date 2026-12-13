@@ -311,7 +311,6 @@ ArgType ScanfSpecifier::getArgType(ASTContext &Ctx) const {
     case LengthModifier::AsInt32:
     case LengthModifier::AsInt3264:
     case LengthModifier::AsWide:
-    case LengthModifier::AsShortLong:
     case LengthModifier::AsDecimal32:
     case LengthModifier::AsDecimal64:
     case LengthModifier::AsDecimal128:
@@ -361,7 +360,6 @@ ArgType ScanfSpecifier::getArgType(ASTContext &Ctx) const {
     case LengthModifier::AsInt32:
     case LengthModifier::AsInt3264:
     case LengthModifier::AsWide:
-    case LengthModifier::AsShortLong:
     case LengthModifier::AsDecimal32:
     case LengthModifier::AsDecimal64:
     case LengthModifier::AsDecimal128:
@@ -471,7 +469,6 @@ ArgType ScanfSpecifier::getArgType(ASTContext &Ctx) const {
     case LengthModifier::AsInt32:
     case LengthModifier::AsInt3264:
     case LengthModifier::AsWide:
-    case LengthModifier::AsShortLong:
     case LengthModifier::AsDecimal32:
     case LengthModifier::AsDecimal64:
     case LengthModifier::AsDecimal128:

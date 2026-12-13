@@ -1158,17 +1158,9 @@ void MicrosoftCXXNameMangler::mangleUnqualifiedName(GlobalDecl GD,
                   ->getTemplatedDecl()
                   ->hasAttr<CUDAGlobalAttr>())) &&
             GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
-        bool IsOCLDeviceStub =
-            ND && isa<FunctionDecl>(ND) &&
-            DeviceKernelAttr::isOpenCLSpelling(
-                ND->getAttr<DeviceKernelAttr>()) &&
-            GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
         if (IsDeviceStub)
           mangleSourceName(
               (llvm::Twine("__device_stub__") + II->getName()).str());
-        else if (IsOCLDeviceStub)
-          mangleSourceName(
-              (llvm::Twine("__clang_ocl_kern_imp_") + II->getName()).str());
         else
           mangleSourceName(II->getName());
         break;
@@ -2792,37 +2784,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
     mangleArtificialTagType(TagTypeKind::Struct, "objc_selector");
     break;
 
-#define IMAGE_TYPE(ImgType, Id, SingletonId, Access, Suffix) \
-  case BuiltinType::Id: \
-    Out << "PAUocl_" #ImgType "_" #Suffix "@@"; \
-    break;
-#include "clang/Basic/OpenCLImageTypes.def"
-  case BuiltinType::OCLSampler:
-    Out << "PA";
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_sampler");
-    break;
-  case BuiltinType::OCLEvent:
-    Out << "PA";
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_event");
-    break;
-  case BuiltinType::OCLClkEvent:
-    Out << "PA";
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_clkevent");
-    break;
-  case BuiltinType::OCLQueue:
-    Out << "PA";
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_queue");
-    break;
-  case BuiltinType::OCLReserveID:
-    Out << "PA";
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_reserveid");
-    break;
-#define EXT_OPAQUE_TYPE(ExtType, Id, Ext)                                      \
-  case BuiltinType::Id:                                                        \
-    mangleArtificialTagType(TagTypeKind::Struct, "ocl_" #ExtType);             \
-    break;
-#include "clang/Basic/OpenCLExtensionTypes.def"
-
   case BuiltinType::NullPtr:
     Out << "$$T";
     break;
@@ -3936,21 +3897,6 @@ void MicrosoftCXXNameMangler::mangleType(const AtomicType *T, Qualifiers,
   Stream << "?$";
   Extra.mangleSourceName("_Atomic");
   Extra.mangleType(ValueType, Range, QMM_Escape);
-
-  mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__clang"});
-}
-
-void MicrosoftCXXNameMangler::mangleType(const PipeType *T, Qualifiers,
-                                         SourceRange Range) {
-  QualType ElementType = T->getElementType();
-
-  llvm::SmallString<64> TemplateMangling;
-  llvm::raw_svector_ostream Stream(TemplateMangling);
-  MicrosoftCXXNameMangler Extra(Context, Stream);
-  Stream << "?$";
-  Extra.mangleSourceName("ocl_pipe");
-  Extra.mangleType(ElementType, Range, QMM_Escape);
-  Extra.mangleIntegerLiteral(llvm::APSInt::get(T->isReadOnly()));
 
   mangleArtificialTagType(TagTypeKind::Struct, TemplateMangling, {"__clang"});
 }

@@ -68,8 +68,6 @@ StmtResult Parser::ParseStatementOrDeclaration(StmtVector &Stmts,
   bool HasStdAttr =
       MaybeParseCXX11Attributes(CXX11Attrs, /*MightBeObjCMessageSend*/ true);
   ParsedAttributes GNUOrMSAttrs(AttrFactory);
-  if (getLangOpts().OpenCL)
-    MaybeParseGNUAttributes(GNUOrMSAttrs);
 
   StmtResult Res = ParseStatementOrDeclarationAfterAttributes(
       Stmts, StmtCtx, TrailingElseLoc, CXX11Attrs, GNUOrMSAttrs,
@@ -468,12 +466,6 @@ Retry:
     Diag(Tok, diag::err_pragma_file_or_compound_scope) << "float_control";
     ConsumeAnnotationToken();
     return StmtError();
-
-  case tok::annot_pragma_opencl_extension:
-    ProhibitAttributes(CXX11Attrs);
-    ProhibitAttributes(GNUAttrs);
-    HandlePragmaOpenCLExtension();
-    return StmtEmpty();
 
   case tok::annot_pragma_captured:
     ProhibitAttributes(CXX11Attrs);
@@ -1031,9 +1023,6 @@ void Parser::ParseCompoundStatementLeadingPragmas() {
       break;
     case tok::annot_pragma_redefine_extname:
       HandlePragmaRedefineExtname();
-      break;
-    case tok::annot_pragma_opencl_extension:
-      HandlePragmaOpenCLExtension();
       break;
     case tok::annot_pragma_fp_contract:
       HandlePragmaFPContract();

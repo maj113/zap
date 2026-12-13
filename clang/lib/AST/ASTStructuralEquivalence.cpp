@@ -1505,11 +1505,6 @@ bool ASTStructuralEquivalence::isEquivalent(
       return false;
     break;
 
-  case Type::Pipe:
-    if (!IsStructurallyEquivalent(Context, cast<PipeType>(T1)->getElementType(),
-                                  cast<PipeType>(T2)->getElementType()))
-      return false;
-    break;
   case Type::BitInt: {
     const auto *Int1 = cast<BitIntType>(T1);
     const auto *Int2 = cast<BitIntType>(T2);

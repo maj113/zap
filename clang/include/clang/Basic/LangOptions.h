@@ -570,12 +570,9 @@ public:
   /// \param Opts - The LangOptions object to set up.
   /// \param Lang - The input language.
   /// \param T - The target triple.
-  /// \param Includes - If the language requires extra headers to be implicitly
-  ///                   included, they will be appended to this list.
   /// \param LangStd - The input language standard.
   static void
   setLangDefaults(LangOptions &Opts, Language Lang, const llvm::Triple &T,
-                  std::vector<std::string> &Includes,
                   LangStandard::Kind LangStd = LangStandard::lang_unspecified);
 
   // Define accessors/mutators for language options of enumeration type.
@@ -659,18 +656,8 @@ public:
   /// memory are undefined.
   bool threadPrivateMemoryAtomicsAreUndefined() const {
     // Should be false for OpenMP.
-    return OpenCL || CUDA;
+    return CUDA;
   }
-
-  /// Return the OpenCL C or C++ version as a VersionTuple.
-  VersionTuple getOpenCLVersionTuple() const;
-
-  /// Return the OpenCL version that kernel language is compatible with
-  unsigned getOpenCLCompatibleVersion() const;
-
-  /// Return the OpenCL C or C++ for OpenCL language name and version
-  /// as a string.
-  std::string getOpenCLVersionString() const;
 
   /// Returns true if functions without prototypes or functions with an
   /// identifier list (aka K&R C functions) are not allowed.
@@ -681,7 +668,7 @@ public:
   /// Returns true if implicit function declarations are allowed in the current
   /// language mode.
   bool implicitFunctionsAllowed() const {
-    return !requiresStrictPrototypes() && !OpenCL;
+    return !requiresStrictPrototypes();
   }
 
   /// Returns true if the language supports calling the 'atexit' function.

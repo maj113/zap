@@ -112,12 +112,6 @@ def FunctionPointer : SubsetSubject<DeclBase,
                                     [{S->isFunctionPointerType()}],
                                     "functions pointers">;
 
-def OpenCLKernelFunction
-    : SubsetSubject<Function, [{S->getASTContext().getLangOpts().OpenCL &&
-                               DeviceKernelAttr::isOpenCLSpelling(
-			                 S->getAttr<DeviceKernelAttr>()}],
-                               "kernel functions">;
-
 // HasFunctionProto is a more strict version of FunctionLike, so it should
 // never be specified in a Subjects list along with FunctionLike (due to the
 // inclusive nature of subject testing).
@@ -349,7 +343,6 @@ def CUDA : LangOpt<"CUDA">;
 def HIP : LangOpt<"HIP">;
 def COnly : LangOpt<"", "!LangOpts.CPlusPlus">;
 def CPlusPlus : LangOpt<"CPlusPlus">;
-def OpenCL : LangOpt<"OpenCL">;
 def ObjC : LangOpt<"ObjC">;
 def BlocksSupported : LangOpt<"Blocks">;
 def ObjCAutoRefCount : LangOpt<"ObjCAutoRefCount">;
@@ -1370,8 +1363,7 @@ def : MutualExclusions<[CUDAConstant, CUDAShared, HIPManaged]>;
 
 def DeviceKernel : InheritableAttr {
   let Spellings = [Clang<"device_kernel">,
-                   Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">,
-                   CustomKeyword<"__kernel">, CustomKeyword<"kernel">];
+                   Clang<"nvptx_kernel">, Clang<"amdgpu_kernel">];
   let AdditionalMembers =
   [{
     static inline bool isAMDGPUSpelling(const AttributeCommonInfo& A) {
@@ -1391,17 +1383,6 @@ def DeviceKernel : InheritableAttr {
     static inline bool isNVPTXSpelling(const AttributeCommonInfo* A) {
       if(!A) return false;
       return isNVPTXSpelling(*A);
-    }
-    static inline bool isOpenCLSpelling(const AttributeCommonInfo& A) {
-    // Tablegen trips underscores from spellings to build the spelling
-    // list, but here we have the same spelling with unscores and without,
-    // so handle that case manually.
-      return A.getAttributeSpellingListIndex() == Keyword_kernel ||
-      (A.getAttrName() && A.getAttrName()->getName() == "kernel");
-    }
-    static inline bool isOpenCLSpelling(const AttributeCommonInfo* A) {
-      if (!A) return false;
-      return isOpenCLSpelling(*A);
     }
 }];
 }
@@ -1434,76 +1415,6 @@ def Blocking : TypeAttr {
 
 def Allocating : TypeAttr {
   let Spellings = [Clang<"allocating">];
-}
-
-def OpenCLUnrollHint : StmtAttr {
-  let Spellings = [GNU<"opencl_unroll_hint">];
-  let Subjects = SubjectList<[ForStmt, CXXForRangeStmt, WhileStmt, DoStmt],
-                             ErrorDiag, "'for', 'while', and 'do' statements">;
-  let Args = [UnsignedArgument<"UnrollHint", /*opt*/1>];
-}
-
-def OpenCLIntelReqdSubGroupSize: InheritableAttr {
-  let Spellings = [GNU<"intel_reqd_sub_group_size">];
-  let Args = [UnsignedArgument<"SubGroupSize">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
-// This attribute is both a type attribute, and a declaration attribute (for
-// parameter variables).
-def OpenCLAccess : Attr {
-  let Spellings = [CustomKeyword<"__read_only">, CustomKeyword<"read_only">,
-                   CustomKeyword<"__write_only">, CustomKeyword<"write_only">,
-                   CustomKeyword<"__read_write">, CustomKeyword<"read_write">];
-  let Subjects = SubjectList<[ParmVar, TypedefName], ErrorDiag>;
-  let Accessors = [Accessor<"isReadOnly", [CustomKeyword<"__read_only">,
-                                           CustomKeyword<"read_only">]>,
-                   Accessor<"isReadWrite", [CustomKeyword<"__read_write">,
-                                            CustomKeyword<"read_write">]>,
-                   Accessor<"isWriteOnly", [CustomKeyword<"__write_only">,
-                                            CustomKeyword<"write_only">]>];
-}
-
-def OpenCLPrivateAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"__private">, CustomKeyword<"private">,
-                   Clang<"opencl_private">];
-}
-
-def OpenCLGlobalAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"__global">, CustomKeyword<"global">,
-                   Clang<"opencl_global">];
-}
-
-// TODO: Remove OpenCLGlobalDeviceAddressSpace after deprecation.
-def OpenCLGlobalDeviceAddressSpace : TypeAttr {
-  let Spellings = [Clang<"opencl_global_device">];
-}
-
-// TODO: Remove OpenCLGlobalHostAddressSpace after deprecation.
-def OpenCLGlobalHostAddressSpace : TypeAttr {
-  let Spellings = [Clang<"opencl_global_host">];
-}
-
-def OpenCLLocalAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"__local">, CustomKeyword<"local">,
-                   Clang<"opencl_local">];
-}
-
-def OpenCLConstantAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"__constant">, CustomKeyword<"constant">,
-                   Clang<"opencl_constant">];
-}
-
-def OpenCLGenericAddressSpace : TypeAttr {
-  let Spellings = [CustomKeyword<"__generic">, CustomKeyword<"generic">,
-                   Clang<"opencl_generic">];
-}
-
-def OpenCLNoSVM : Attr {
-  let Spellings = [GNU<"nosvm">];
-  let Subjects = SubjectList<[Var]>;
-  let LangOpts = [OpenCL];
-  let ASTNode = 0;
 }
 
 def Deprecated : InheritableAttr {
@@ -2649,20 +2560,6 @@ def CFIUncheckedCallee : TypeAttr {
   let Spellings = [Clang<"cfi_unchecked_callee">];
 }
 
-def ReqdWorkGroupSize : InheritableAttr {
-  // Does not have a [[]] spelling because it is an OpenCL-related attribute.
-  let Spellings = [GNU<"reqd_work_group_size">];
-  let Args = [ExprArgument<"XDim">, ExprArgument<"YDim">, ExprArgument<"ZDim">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
-def WorkGroupSizeHint :  InheritableAttr {
-  // Does not have a [[]] spelling because it is an OpenCL-related attribute.
-  let Spellings = [GNU<"work_group_size_hint">];
-  let Args = [ExprArgument<"XDim">, ExprArgument<"YDim">, ExprArgument<"ZDim">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-}
-
 def InitPriority : InheritableAttr {
   let Spellings = [GCC<"init_priority", /*AllowInC*/0>];
   let Args = [UnsignedArgument<"Priority">];
@@ -3120,13 +3017,6 @@ def VectorSize : TypeAttr {
   let Args = [ExprArgument<"NumBytes">];
   // Represented as VectorType instead.
   let ASTNode = 0;
-}
-
-def VecTypeHint : InheritableAttr {
-  // Does not have a [[]] spelling because it is an OpenCL-related attribute.
-  let Spellings = [GNU<"vec_type_hint">];
-  let Args = [TypeArgument<"TypeHint">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
 }
 
 def MatrixType : TypeAttr {
@@ -4250,12 +4140,6 @@ def CodeAlign: StmtAttr {
     static constexpr int MinimumAlignment = 1;
     static constexpr int MaximumAlignment = 4096;
   }];
-}
-
-def ClspvLibclcBuiltin: InheritableAttr {
-  let Spellings = [Clang<"clspv_libclc_builtin">];
-  let Subjects = SubjectList<[Function]>;
-  let SimpleHandler = 1;
 }
 
 def NoTrivialAutoVarInit: InheritableAttr {

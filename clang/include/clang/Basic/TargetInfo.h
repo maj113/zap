@@ -210,18 +210,6 @@ protected:
   unsigned MaxAlignedAttribute;
 };
 
-/// OpenCL type kinds.
-enum OpenCLTypeKind : uint8_t {
-  OCLTK_Default,
-  OCLTK_ClkEvent,
-  OCLTK_Event,
-  OCLTK_Image,
-  OCLTK_Pipe,
-  OCLTK_Queue,
-  OCLTK_ReserveID,
-  OCLTK_Sampler,
-};
-
 /// Exposes information about the current target.
 ///
 class TargetInfo : public TransferrableTargetInfo,
@@ -290,8 +278,6 @@ protected:
 
   LLVM_PREFERRED_TYPE(bool)
   unsigned HasAMDGPUTypes : 1;
-
-  unsigned MaxOpenCLWorkGroupSize;
 
   std::optional<unsigned> MaxBitIntWidth;
 
@@ -868,8 +854,6 @@ public:
 
   /// Return the maximum vector alignment supported for the given target.
   unsigned getMaxVectorAlign() const { return MaxVectorAlign; }
-
-  unsigned getMaxOpenCLWorkGroupSize() const { return MaxOpenCLWorkGroupSize; }
 
   /// Return the alignment (in bits) of the thrown exception object. This is
   /// only meaningful for targets that allocate C++ exceptions in a system
@@ -1699,12 +1683,6 @@ public:
 
   /// Map from the address space field in builtin description strings to the
   /// language address space.
-  virtual LangAS getOpenCLBuiltinAddressSpace(unsigned AS) const {
-    return getLangASFromTargetAS(AS);
-  }
-
-  /// Map from the address space field in builtin description strings to the
-  /// language address space.
   virtual LangAS getCUDABuiltinAddressSpace(unsigned AS) const {
     return getLangASFromTargetAS(AS);
   }
@@ -1835,47 +1813,6 @@ public:
   /// Whether target defaults to the `power` alignment rules of AIX.
   virtual bool defaultsToAIXPowerAlignment() const { return false; }
 
-  /// Set supported OpenCL extensions and optional core features.
-  virtual void setSupportedOpenCLOpts() {}
-
-  virtual void supportAllOpenCLOpts(bool V = true) {
-#define OPENCLEXTNAME(Ext)                                                     \
-  setFeatureEnabled(getTargetOpts().OpenCLFeaturesMap, #Ext, V);
-#include "clang/Basic/OpenCLExtensions.def"
-  }
-
-  /// Set supported OpenCL extensions as written on command line
-  virtual void setCommandLineOpenCLOpts() {
-    for (const auto &Ext : getTargetOpts().OpenCLExtensionsAsWritten) {
-      bool IsPrefixed = (Ext[0] == '+' || Ext[0] == '-');
-      std::string Name = IsPrefixed ? Ext.substr(1) : Ext;
-      bool V = IsPrefixed ? Ext[0] == '+' : true;
-
-      if (Name == "all") {
-        supportAllOpenCLOpts(V);
-        continue;
-      }
-
-      getTargetOpts().OpenCLFeaturesMap[Name] = V;
-    }
-  }
-
-  /// Set features that depend on other features.
-  virtual void setDependentOpenCLOpts();
-
-  /// Get supported OpenCL extensions and optional core features.
-  llvm::StringMap<bool> &getSupportedOpenCLOpts() {
-    return getTargetOpts().OpenCLFeaturesMap;
-  }
-
-  /// Get const supported OpenCL extensions and optional core features.
-  const llvm::StringMap<bool> &getSupportedOpenCLOpts() const {
-    return getTargetOpts().OpenCLFeaturesMap;
-  }
-
-  /// Get address space for OpenCL type.
-  virtual LangAS getOpenCLTypeAddrSpace(OpenCLTypeKind TK) const;
-
   /// \returns Target specific vtbl ptr address space.
   virtual unsigned getVtblPtrAddressSpace() const {
     return 0;
@@ -1902,11 +1839,6 @@ public:
   virtual bool validateTarget(DiagnosticsEngine &Diags) const {
     return true;
   }
-
-  /// Check that OpenCL target has valid options setting based on OpenCL
-  /// version.
-  virtual bool validateOpenCLTarget(const LangOptions &Opts,
-                                    DiagnosticsEngine &Diags) const;
 
   virtual void setAuxTarget(const TargetInfo *Aux) {}
 

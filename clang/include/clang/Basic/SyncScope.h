@@ -30,10 +30,8 @@ namespace clang {
 /// sync scope enums used in source languages.
 ///
 /// In atomic builtin and expressions, language-specific sync scope enums are
-/// used. Currently only OpenCL memory scope enums are supported and assumed
-/// to be used by all languages. However, in the future, other languages may
-/// define their own set of sync scope enums. The language-specific sync scope
-/// values are represented by class AtomicScopeModel and its derived classes.
+/// used. The language-specific sync scope values are represented by class
+/// AtomicScopeModel and its derived classes.
 ///
 /// To add a new enum value:
 ///   Add the enum value to enum class SyncScope.
@@ -53,11 +51,7 @@ enum class SyncScope {
   HIPCluster,
   HIPAgent,
   HIPSystem,
-  OpenCLWorkGroup,
-  OpenCLDevice,
-  OpenCLAllSVMDevices,
-  OpenCLSubGroup,
-  Last = OpenCLSubGroup
+  Last = HIPSystem
 };
 
 inline llvm::StringRef getAsString(SyncScope S) {
@@ -86,20 +80,12 @@ inline llvm::StringRef getAsString(SyncScope S) {
     return "hip_agent";
   case SyncScope::HIPSystem:
     return "hip_system";
-  case SyncScope::OpenCLWorkGroup:
-    return "opencl_workgroup";
-  case SyncScope::OpenCLDevice:
-    return "opencl_device";
-  case SyncScope::OpenCLAllSVMDevices:
-    return "opencl_allsvmdevices";
-  case SyncScope::OpenCLSubGroup:
-    return "opencl_subgroup";
   }
   llvm_unreachable("Invalid sync scope");
 }
 
 /// Defines the kind of atomic scope models.
-enum class AtomicScopeModelKind { None, OpenCL, HIP, Generic };
+enum class AtomicScopeModelKind { None, HIP, Generic };
 
 /// Defines the interface for sync scope model.
 class AtomicScopeModel {
@@ -125,54 +111,6 @@ public:
   /// Create an atomic scope model by AtomicScopeModelKind.
   /// \return an empty std::unique_ptr for AtomicScopeModelKind::None.
   static std::unique_ptr<AtomicScopeModel> create(AtomicScopeModelKind K);
-};
-
-/// Defines the sync scope model for OpenCL.
-class AtomicScopeOpenCLModel : public AtomicScopeModel {
-public:
-  /// The enum values match the pre-defined macros
-  /// __OPENCL_MEMORY_SCOPE_*, which are used to define memory_scope_*
-  /// enums in opencl-c-base.h.
-  enum ID {
-    WorkGroup = 1,
-    Device = 2,
-    AllSVMDevices = 3,
-    SubGroup = 4,
-    Last = SubGroup
-  };
-
-  AtomicScopeOpenCLModel() {}
-
-  SyncScope map(unsigned S) const override {
-    switch (static_cast<ID>(S)) {
-    case WorkGroup:
-      return SyncScope::OpenCLWorkGroup;
-    case Device:
-      return SyncScope::OpenCLDevice;
-    case AllSVMDevices:
-      return SyncScope::OpenCLAllSVMDevices;
-    case SubGroup:
-      return SyncScope::OpenCLSubGroup;
-    }
-    llvm_unreachable("Invalid language sync scope value");
-  }
-
-  bool isValid(unsigned S) const override {
-    return S >= static_cast<unsigned>(WorkGroup) &&
-           S <= static_cast<unsigned>(Last);
-  }
-
-  ArrayRef<unsigned> getRuntimeValues() const override {
-    static_assert(Last == SubGroup, "Does not include all sync scopes");
-    static const unsigned Scopes[] = {
-        static_cast<unsigned>(WorkGroup), static_cast<unsigned>(Device),
-        static_cast<unsigned>(AllSVMDevices), static_cast<unsigned>(SubGroup)};
-    return llvm::ArrayRef(Scopes);
-  }
-
-  unsigned getFallBackValue() const override {
-    return static_cast<unsigned>(AllSVMDevices);
-  }
 };
 
 /// Defines the sync scope model for HIP.
@@ -300,8 +238,6 @@ AtomicScopeModel::create(AtomicScopeModelKind K) {
   switch (K) {
   case AtomicScopeModelKind::None:
     return std::unique_ptr<AtomicScopeModel>{};
-  case AtomicScopeModelKind::OpenCL:
-    return std::make_unique<AtomicScopeOpenCLModel>();
   case AtomicScopeModelKind::HIP:
     return std::make_unique<AtomicScopeHIPModel>();
   case AtomicScopeModelKind::Generic:

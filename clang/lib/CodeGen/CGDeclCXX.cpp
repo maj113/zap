@@ -29,10 +29,7 @@ using namespace CodeGen;
 
 static void EmitDeclInit(CodeGenFunction &CGF, const VarDecl &D,
                          ConstantAddress DeclPtr) {
-  assert(
-      (D.hasGlobalStorage() ||
-       (D.hasLocalStorage() && CGF.getContext().getLangOpts().OpenCLCPlusPlus)) &&
-      "VarDecl must have global or local (in the case of OpenCL) storage!");
+  assert(D.hasGlobalStorage() && "VarDecl must have global storage!");
   assert(!D.getType()->isReferenceType() &&
          "Should not call EmitDeclInit on a reference!");
 
@@ -120,21 +117,7 @@ static void EmitDeclDestroy(CodeGenFunction &CGF, const VarDecl &D,
     CXXDestructorDecl *Dtor = Record->getDestructor();
 
     Func = CGM.getAddrAndTypeOfCXXStructor(GlobalDecl(Dtor, Dtor_Complete));
-    if (CGF.getContext().getLangOpts().OpenCL) {
-      auto DestAS =
-          CGM.getTargetCodeGenInfo().getAddrSpaceOfCxaAtexitPtrParam();
-      auto DestTy = llvm::PointerType::get(
-          CGM.getLLVMContext(), CGM.getContext().getTargetAddressSpace(DestAS));
-      auto SrcAS = D.getType().getQualifiers().getAddressSpace();
-      if (DestAS == SrcAS)
-        Argument = Addr.getPointer();
-      else
-        // FIXME: On addr space mismatch we are passing NULL. The generation
-        // of the global destructor function should be adjusted accordingly.
-        Argument = llvm::ConstantPointerNull::get(DestTy);
-    } else {
-      Argument = Addr.getPointer();
-    }
+    Argument = Addr.getPointer();
   // Otherwise, the standard logic requires a helper function.
   } else {
     Addr = Addr.withElementType(CGF.ConvertTypeForMem(Type));
@@ -782,13 +765,6 @@ void CodeGenModule::EmitCXXModuleInitFunc(Module *Primary) {
   // is not imported as an interface.
   AddGlobalCtor(Fn);
 
-  // See the comment in EmitCXXGlobalInitFunc about OpenCL global init
-  // functions.
-  if (getLangOpts().OpenCL) {
-    GenKernelArgMetadata(Fn);
-    Fn->setCallingConv(llvm::CallingConv::SPIR_KERNEL);
-  }
-
   assert(!getLangOpts().CUDA || !getLangOpts().CUDAIsDevice ||
          getLangOpts().GPUAllowDeviceInit);
   if (getLangOpts().HIP && getLangOpts().CUDAIsDevice) {
@@ -927,19 +903,6 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
 
   CodeGenFunction(*this).GenerateCXXGlobalInitFunc(Fn, ModuleInits);
   AddGlobalCtor(Fn);
-
-  // In OpenCL global init functions must be converted to kernels in order to
-  // be able to launch them from the host.
-  // FIXME: Some more work might be needed to handle destructors correctly.
-  // Current initialization function makes use of function pointers callbacks.
-  // We can't support function pointers especially between host and device.
-  // However it seems global destruction has little meaning without any
-  // dynamic resource allocation on the device and program scope variables are
-  // destroyed by the runtime when program is released.
-  if (getLangOpts().OpenCL) {
-    GenKernelArgMetadata(Fn);
-    Fn->setCallingConv(llvm::CallingConv::SPIR_KERNEL);
-  }
 
   assert(!getLangOpts().CUDA || !getLangOpts().CUDAIsDevice ||
          getLangOpts().GPUAllowDeviceInit);

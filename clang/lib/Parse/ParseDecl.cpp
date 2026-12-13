@@ -1079,16 +1079,6 @@ void Parser::ParseBorlandTypeAttributes(ParsedAttributes &attrs) {
   }
 }
 
-void Parser::ParseOpenCLKernelAttributes(ParsedAttributes &attrs) {
-  // Treat these like attributes
-  while (Tok.is(tok::kw___kernel)) {
-    IdentifierInfo *AttrName = Tok.getIdentifierInfo();
-    SourceLocation AttrNameLoc = ConsumeToken();
-    attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
-                 tok::kw___kernel);
-  }
-}
-
 void Parser::ParseCUDAFunctionAttributes(ParsedAttributes &attrs) {
   while (Tok.is(tok::kw___noinline__)) {
     IdentifierInfo *AttrName = Tok.getIdentifierInfo();
@@ -1096,13 +1086,6 @@ void Parser::ParseCUDAFunctionAttributes(ParsedAttributes &attrs) {
     attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
                  tok::kw___noinline__);
   }
-}
-
-void Parser::ParseOpenCLQualifiers(ParsedAttributes &Attrs) {
-  IdentifierInfo *AttrName = Tok.getIdentifierInfo();
-  SourceLocation AttrNameLoc = Tok.getLocation();
-  Attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
-               Tok.getKind());
 }
 
 void Parser::ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs) {
@@ -2859,11 +2842,6 @@ bool Parser::ParseImplicitInt(DeclSpec &DS, CXXScopeSpec *SS,
     return false;
   }
 
-  // Early exit as Sema has a dedicated missing_actual_pipe_type diagnostic
-  // for incomplete declarations such as `pipe p`.
-  if (getLangOpts().OpenCLCPlusPlus && DS.isTypeSpecPipe())
-    return false;
-
   if (getLangOpts().CPlusPlus &&
       DS.getStorageClassSpec() == DeclSpec::SCS_auto) {
     // Don't require a type specifier if we have the 'auto' storage class
@@ -3423,19 +3401,6 @@ void Parser::ParseDeclarationSpecifiers(
       Tok.setKind(tok::identifier);
 
     SourceLocation Loc = Tok.getLocation();
-
-    // Helper for image types in OpenCL.
-    auto handleOpenCLImageKW = [&] (StringRef Ext, TypeSpecifierType ImageTypeSpec) {
-      // Check if the image type is supported and otherwise turn the keyword into an identifier
-      // because image types from extensions are not reserved identifiers.
-      if (!StringRef(Ext).empty() && !getActions().getOpenCLOptions().isSupported(Ext, getLangOpts())) {
-        Tok.getIdentifierInfo()->revertTokenIDToIdentifier();
-        Tok.setKind(tok::identifier);
-        return false;
-      }
-      isInvalid = DS.SetTypeSpecType(ImageTypeSpec, Loc, PrevSpec, DiagID, Policy);
-      return true;
-    };
 
     // Turn off usual access checking for template specializations and
     // instantiations.
@@ -4064,11 +4029,6 @@ void Parser::ParseDeclarationSpecifiers(
       ParseBorlandTypeAttributes(DS.getAttributes());
       continue;
 
-    // OpenCL single token adornments.
-    case tok::kw___kernel:
-      ParseOpenCLKernelAttributes(DS.getAttributes());
-      continue;
-
     // CUDA/HIP single token adornments.
     case tok::kw___noinline__:
       ParseCUDAFunctionAttributes(DS.getAttributes());
@@ -4221,17 +4181,7 @@ void Parser::ParseDeclarationSpecifiers(
       isInvalid = DS.setFunctionSpecInline(Loc, PrevSpec, DiagID);
       break;
     case tok::kw_virtual:
-      // C++ for OpenCL does not allow virtual function qualifier, to avoid
-      // function pointers restricted in OpenCL v2.0 s6.9.a.
-      if (getLangOpts().OpenCLCPlusPlus &&
-          !getActions().getOpenCLOptions().isAvailableOption(
-              "__cl_clang_function_pointers", getLangOpts())) {
-        DiagID = diag::err_openclcxx_virtual_function;
-        PrevSpec = Tok.getIdentifierInfo()->getNameStart();
-        isInvalid = true;
-      } else {
-        isInvalid = DS.setFunctionSpecVirtual(Loc, PrevSpec, DiagID);
-      }
+      isInvalid = DS.setFunctionSpecVirtual(Loc, PrevSpec, DiagID);
       break;
     case tok::kw_explicit: {
       SourceLocation ExplicitLoc = Loc;
@@ -4476,30 +4426,6 @@ void Parser::ParseDeclarationSpecifiers(
     case tok::kw___bool:
       isInvalid = DS.SetTypeAltiVecBool(true, Loc, PrevSpec, DiagID, Policy);
       break;
-    case tok::kw_pipe:
-      if (!getLangOpts().OpenCL ||
-          getLangOpts().getOpenCLCompatibleVersion() < 200) {
-        // OpenCL 2.0 and later define this keyword. OpenCL 1.2 and earlier
-        // should support the "pipe" word as identifier.
-        Tok.getIdentifierInfo()->revertTokenIDToIdentifier();
-        Tok.setKind(tok::identifier);
-        goto DoneWithDeclSpec;
-      } else if (!getLangOpts().OpenCLPipes) {
-        DiagID = diag::err_opencl_unknown_type_specifier;
-        PrevSpec = Tok.getIdentifierInfo()->getNameStart();
-        isInvalid = true;
-      } else
-        isInvalid = DS.SetTypePipe(true, Loc, PrevSpec, DiagID, Policy);
-      break;
-// We only need to enumerate each image type once.
-#define IMAGE_READ_WRITE_TYPE(Type, Id, Ext)
-#define IMAGE_WRITE_TYPE(Type, Id, Ext)
-#define IMAGE_READ_TYPE(ImgType, Id, Ext) \
-    case tok::kw_##ImgType##_t: \
-      if (!handleOpenCLImageKW(Ext, DeclSpec::TST_##ImgType##_t)) \
-        goto DoneWithDeclSpec; \
-      break;
-#include "clang/Basic/OpenCLImageTypes.def"
     case tok::kw___unknown_anytype:
       isInvalid = DS.SetTypeSpecType(TST_unknown_anytype, Loc,
                                      PrevSpec, DiagID, Policy);
@@ -4636,36 +4562,6 @@ void Parser::ParseDeclarationSpecifiers(
                                  getLangOpts());
       break;
 
-    // OpenCL address space qualifiers:
-    case tok::kw___generic:
-      // generic address space is introduced only in OpenCL v2.0
-      // see OpenCL C Spec v2.0 s6.5.5
-      // OpenCL v3.0 introduces __opencl_c_generic_address_space
-      // feature macro to indicate if generic address space is supported
-      if (!Actions.getLangOpts().OpenCLGenericAddressSpace) {
-        DiagID = diag::err_opencl_unknown_type_specifier;
-        PrevSpec = Tok.getIdentifierInfo()->getNameStart();
-        isInvalid = true;
-        break;
-      }
-      [[fallthrough]];
-    case tok::kw_private:
-      // It's fine (but redundant) to check this for __generic on the
-      // fallthrough path; we only form the __generic token in OpenCL mode.
-      if (!getLangOpts().OpenCL)
-        goto DoneWithDeclSpec;
-      [[fallthrough]];
-    case tok::kw___private:
-    case tok::kw___global:
-    case tok::kw___local:
-    case tok::kw___constant:
-    // OpenCL access qualifiers:
-    case tok::kw___read_only:
-    case tok::kw___write_only:
-    case tok::kw___read_write:
-      ParseOpenCLQualifiers(DS.getAttributes());
-      break;
-
     case tok::less:
       // GCC ObjC supports types like "<SomeProtocol>" as a synonym for
       // "id<SomeProtocol>".  This is hopelessly old fashioned and dangerous,
@@ -4705,10 +4601,7 @@ void Parser::ParseDeclarationSpecifiers(
         Diag(Loc, DiagID) << PrevSpec
                           << FixItHint::CreateRemoval(
                                  SourceRange(Loc, DS.getEndLoc()));
-      else if (DiagID == diag::err_opencl_unknown_type_specifier) {
-        Diag(Loc, DiagID) << getLangOpts().getOpenCLVersionString() << PrevSpec
-                          << isStorageClass;
-      } else
+      else
         Diag(Loc, DiagID) << PrevSpec;
     }
 
@@ -5637,8 +5530,6 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
   case tok::kw___vector:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5725,8 +5616,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
   case tok::kw___vector:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5775,19 +5664,8 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
 
   case tok::kw___kindof:
 
-  case tok::kw___private:
-  case tok::kw___local:
-  case tok::kw___global:
-  case tok::kw___constant:
-  case tok::kw___generic:
-  case tok::kw___read_only:
-  case tok::kw___read_write:
-  case tok::kw___write_only:
   case tok::kw___funcref:
     return true;
-
-  case tok::kw_private:
-    return getLangOpts().OpenCL;
 
   // C11 _Atomic
   case tok::kw__Atomic:
@@ -5836,11 +5714,6 @@ bool Parser::isDeclarationSpecifier(
     bool DisambiguatingWithExpression) {
   switch (Tok.getKind()) {
   default: return false;
-
-  // OpenCL 2.0 and later define this keyword.
-  case tok::kw_pipe:
-    return getLangOpts().OpenCL &&
-           getLangOpts().getOpenCLCompatibleVersion() >= 200;
 
   case tok::identifier:   // foo::bar
     // Unfortunate hack to support "Class.factoryMethod" notation.
@@ -6053,22 +5926,8 @@ bool Parser::isDeclarationSpecifier(
 
   case tok::kw___kindof:
 
-  case tok::kw___private:
-  case tok::kw___local:
-  case tok::kw___global:
-  case tok::kw___constant:
-  case tok::kw___generic:
-  case tok::kw___read_only:
-  case tok::kw___read_write:
-  case tok::kw___write_only:
-#define GENERIC_IMAGE_TYPE(ImgType, Id) case tok::kw_##ImgType##_t:
-#include "clang/Basic/OpenCLImageTypes.def"
-
   case tok::kw___funcref:
     return true;
-
-  case tok::kw_private:
-    return getLangOpts().OpenCL;
   }
 }
 
@@ -6290,22 +6149,6 @@ void Parser::ParseTypeQualifierListOpt(
                                  getLangOpts());
       break;
 
-    // OpenCL qualifiers:
-    case tok::kw_private:
-      if (!getLangOpts().OpenCL)
-        goto DoneWithTypeQuals;
-      [[fallthrough]];
-    case tok::kw___private:
-    case tok::kw___global:
-    case tok::kw___local:
-    case tok::kw___constant:
-    case tok::kw___generic:
-    case tok::kw___read_only:
-    case tok::kw___write_only:
-    case tok::kw___read_write:
-      ParseOpenCLQualifiers(DS.getAttributes());
-      break;
-
     // __ptrauth qualifier.
     case tok::kw___ptrauth:
       if (!AtomicOrPtrauthAllowed)
@@ -6416,11 +6259,6 @@ static bool isPtrOperatorToken(tok::TokenKind Kind, const LangOptions &Lang,
   if (Kind == tok::star || Kind == tok::caret)
     return true;
 
-  // OpenCL 2.0 and later define this keyword.
-  if (Kind == tok::kw_pipe && Lang.OpenCL &&
-      Lang.getOpenCLCompatibleVersion() >= 200)
-    return true;
-
   if (!Lang.CPlusPlus)
     return false;
 
@@ -6435,17 +6273,6 @@ static bool isPtrOperatorToken(tok::TokenKind Kind, const LangOptions &Lang,
   if (Kind == tok::ampamp)
     return Lang.CPlusPlus11 || (TheContext != DeclaratorContext::ConversionId &&
                                 TheContext != DeclaratorContext::CXXNew);
-
-  return false;
-}
-
-// Indicates whether the given declarator is a pipe declarator.
-static bool isPipeDeclarator(const Declarator &D) {
-  const unsigned NumTypes = D.getNumTypeObjects();
-
-  for (unsigned Idx = 0; Idx != NumTypes; ++Idx)
-    if (DeclaratorChunk::Pipe == D.getTypeObject(Idx).Kind)
-      return true;
 
   return false;
 }
@@ -6534,15 +6361,6 @@ void Parser::ParseDeclaratorInternal(Declarator &D,
   }
 
   tok::TokenKind Kind = Tok.getKind();
-
-  if (D.getDeclSpec().isTypeSpecPipe() && !isPipeDeclarator(D)) {
-    DeclSpec DS(AttrFactory);
-    ParseTypeQualifierListOpt(DS);
-
-    D.AddTypeInfo(DeclaratorChunk::getPipe(DS.getTypeQualifiers(),
-                                           D.getDeclSpec().getPipeLoc()),
-                  std::move(DS.getAttributes()), SourceLocation());
-  }
 
   // Not a pointer, C++ reference, or block.
   if (!isPtrOperatorToken(Kind, getLangOpts(), D.getContext())) {
@@ -7263,15 +7081,6 @@ void Parser::InitCXXThisScopeForDeclaratorIfRelevant(
   // Carry on using the first addr space for the qualifiers of 'this'.
   // The diagnostic will be given later while creating the function
   // prototype for the method.
-  if (getLangOpts().OpenCLCPlusPlus) {
-    for (ParsedAttr &attr : DS.getAttributes()) {
-      LangAS ASIdx = attr.asOpenCLLangAS();
-      if (ASIdx != LangAS::Default) {
-        Q.addAddressSpace(ASIdx);
-        break;
-      }
-    }
-  }
   ThisScope.emplace(Actions, dyn_cast<CXXRecordDecl>(Actions.CurContext), Q,
                     IsCXX11MemberFunction);
 }
@@ -7336,11 +7145,7 @@ void Parser::ParseFunctionDeclarator(Declarator &D,
     else if (RequiresArg)
       Diag(Tok, diag::err_argument_required_after_attribute);
 
-    // OpenCL disallows functions without a prototype, but it doesn't enforce
-    // strict prototypes as in C23 because it allows a function definition to
-    // have an identifier list. See OpenCL 3.0 6.11/g for more details.
-    HasProto = ParamInfo.size() || getLangOpts().requiresStrictPrototypes() ||
-               getLangOpts().OpenCL;
+    HasProto = ParamInfo.size() || getLangOpts().requiresStrictPrototypes();
 
     // If we have the closing ')', eat it.
     Tracker.consumeClose();
@@ -8005,7 +7810,6 @@ void Parser::ParseMisplacedBracketDeclarator(Declarator &D) {
     case DeclaratorChunk::Reference:
     case DeclaratorChunk::BlockPointer:
     case DeclaratorChunk::MemberPointer:
-    case DeclaratorChunk::Pipe:
       NeedParens = true;
       break;
     case DeclaratorChunk::Array:

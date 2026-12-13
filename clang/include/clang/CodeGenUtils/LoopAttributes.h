@@ -85,7 +85,7 @@ struct LoopAttributes {
 };
 
 /// Update \p Attrs with the loop hints in \p StmtAttrs (`#pragma clang loop`,
-/// `#pragma unroll`, `[[clang::code_align]]`, the OpenCL spellings),
+/// `#pragma unroll`, `[[clang::code_align]]`),
 /// the command line options that adjust every loop (-falign-loops and
 /// -fno-unroll-loops), and whether the loop must make progress.
 void updateLoopAttributes(LoopAttributes &Attrs, ASTContext &Ctx,
