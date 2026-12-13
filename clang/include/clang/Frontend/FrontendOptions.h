@@ -64,7 +64,6 @@ public:
   /// The input file format.
   enum Format {
     Source,
-    ModuleMap,
     Precompiled
   };
 
@@ -188,25 +187,9 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned SkipFunctionBodies : 1;
 
-  /// Whether we can use the global module index if available.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned UseGlobalModuleIndex : 1;
-
-  /// Whether we can generate the global module index if needed.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned GenerateGlobalModuleIndex : 1;
-
   /// Whether we are performing an implicit module build.
   LLVM_PREFERRED_TYPE(bool)
   unsigned BuildingImplicitModule : 1;
-
-  /// Whether to use a filesystem lock when building implicit modules.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned BuildingImplicitModuleUsesLock : 1;
-
-  /// Whether we should embed all used files into the PCM file.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ModulesEmbedAllFiles : 1;
 
   /// Whether timestamps should be written to the produced PCH file.
   LLVM_PREFERRED_TYPE(bool)
@@ -220,20 +203,12 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned AllowPCMWithCompilerErrors : 1;
 
-  /// Whether to share the FileManager when building modules.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ModulesShareFileManager : 1;
-
   /// The input kind, either specified via -x argument or deduced from the input
   /// file name.
   InputKind DashX;
 
   /// The input files and their types.
   SmallVector<FrontendInputFile, 0> Inputs;
-
-  /// When the input is a module map, the original module map file from which
-  /// that map was inferred, if any (for umbrella modules).
-  std::string OriginalModuleMap;
 
   /// The output file, if any.
   std::string OutputFile;
@@ -244,12 +219,6 @@ public:
   /// The list of module map files to load before processing the input.
   std::vector<std::string> ModuleMapFiles;
 
-  /// The list of files to embed into the compiled module file.
-  std::vector<std::string> ModulesEmbedFiles;
-
-  /// The time in seconds to wait on an implicit module lock before timing out.
-  unsigned ImplicitModulesLockTimeoutSeconds = 90;
-
   /// A list of arguments to forward to LLVM's option processing; this
   /// should only be used for debugging and experimental features.
   std::vector<std::string> LLVMArgs;
@@ -258,11 +227,9 @@ public:
   FrontendOptions()
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
         ShowStats(false), ShowVersion(false),
-        SkipFunctionBodies(false), UseGlobalModuleIndex(true),
-        GenerateGlobalModuleIndex(true), BuildingImplicitModule(false),
-        BuildingImplicitModuleUsesLock(true), ModulesEmbedAllFiles(false),
+        SkipFunctionBodies(false), BuildingImplicitModule(false),
         IncludeTimestamps(true), UseTemporary(true),
-        AllowPCMWithCompilerErrors(false), ModulesShareFileManager(true) {}
+        AllowPCMWithCompilerErrors(false) {}
 
   /// getInputKindForExtension - Return the appropriate input kind for a file
   /// extension. For example, "c" would return Language::C.

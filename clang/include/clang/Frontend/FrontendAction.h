@@ -137,8 +137,6 @@ public:
     return CurrentInput.getKind();
   }
 
-  Module *getCurrentModule() const;
-
   void setCurrentInput(const FrontendInputFile &CurrentInput);
 
   /// @}
