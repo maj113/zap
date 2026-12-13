@@ -10,21 +10,51 @@
 #define LLVM_ADT_ARRAYREF_H
 
 #include "llvm/ADT/Hashing.h"
-#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/ReverseIterator.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 #include "llvm/Support/xxhash.h"
-#include <algorithm>
-#include <array>
-#include <cassert>
-#include <cstddef>
 #include <initializer_list>
-#include <iterator>
-#include <type_traits>
-#include <vector>
 
 namespace llvm {
 template <typename T> class [[nodiscard]] MutableArrayRef;
+
+namespace detail {
+template <typename S> using TraitsTypeOf = typename S::traits_type;
+
+/// A container ArrayRef can refer to: its data() converts to \p PtrPtr and its
+/// size() is an integer.
+template <typename C, typename PtrPtr, typename = void>
+inline constexpr bool IsContiguousRange = false;
+template <typename C, typename PtrPtr>
+inline constexpr bool IsContiguousRange<
+    C, PtrPtr,
+    enable_if_t<is_convertible_v<decltype(declval<C>().data()) *, PtrPtr> &&
+                is_integral_v<decltype(declval<C>().size())>>> = true;
+
+/// A std::vector of T: a container with T elements, an allocator_type and
+/// capacity() that is not a string.
+template <typename V, typename T, typename = void>
+inline constexpr bool IsStdVectorOf = false;
+template <typename V, typename T>
+inline constexpr bool IsStdVectorOf<
+    V, T,
+    void_t<typename V::allocator_type, decltype(declval<const V &>().capacity()),
+           decltype(declval<V &>().shrink_to_fit())>> =
+    is_same_v<typename V::value_type, T> &&
+    !is_detected<detail::TraitsTypeOf, V>::value;
+
+/// The first element in [I, E) for which \p Pred returns \p Want, or E.
+template <typename T, typename PredicateT>
+T *findIf(T *I, T *E, PredicateT &Pred, bool Want) {
+  for (; I != E; ++I)
+    if (bool(Pred(*I)) == Want)
+      break;
+  return I;
+}
+} // namespace detail
 
 /// Represent a constant reference to an array (0 or more elements
 /// consecutively in memory), i.e. a start pointer and a length.  It allows
@@ -46,8 +76,8 @@ public:
   using const_reference = const value_type &;
   using iterator = const_pointer;
   using const_iterator = const_pointer;
-  using reverse_iterator = std::reverse_iterator<iterator>;
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using reverse_iterator = ReverseIterator<const T>;
+  using const_reverse_iterator = ReverseIterator<const T>;
   using size_type = size_t;
   using difference_type = ptrdiff_t;
 
@@ -82,14 +112,9 @@ public:
 
   /// Construct an ArrayRef from a type that has a data() method that returns
   /// a pointer convertible to const T *.
-  template <
-      typename C,
-      typename = std::enable_if_t<
-          std::conjunction_v<
-              std::is_convertible<decltype(std::declval<const C &>().data()) *,
-                                  const T *const *>,
-              std::is_integral<decltype(std::declval<const C &>().size())>>,
-          void>>
+  template <typename C,
+            typename = enable_if_t<
+                detail::IsContiguousRange<const C &, const T *const *>>>
   /*implicit*/ constexpr ArrayRef(const C &V)
       : Data(V.data()), Length(V.size()) {}
 
@@ -117,10 +142,10 @@ public:
   /// Construct an ArrayRef<T> from iterator_range<U*>. This uses SFINAE
   /// to ensure that this is only used for iterator ranges over plain pointer
   /// iterators.
-  template <typename U, typename = std::enable_if_t<std::is_convertible_v<
-                            U *const *, std::add_const_t<T> *const *>>>
+  template <typename U,
+            typename = enable_if_t<is_convertible_v<U *const *, const T *const *>>>
   ArrayRef(const iterator_range<U *> &Range)
-      : Data(Range.begin()), Length(llvm::size(Range)) {}
+      : Data(Range.begin()), Length(Range.end() - Range.begin()) {}
 
   /// @}
   /// @name Simple Operations
@@ -169,7 +194,8 @@ public:
   // copy - Allocate copy in Allocator and return ArrayRef<T> to it.
   template <typename Allocator> MutableArrayRef<T> copy(Allocator &A) {
     T *Buff = A.template Allocate<T>(Length);
-    llvm::uninitialized_copy(*this, Buff);
+    for (size_t I = 0; I != Length; ++I)
+      ::new ((void *)(Buff + I), PlacementNew) T(Data[I]);
     return MutableArrayRef<T>(Buff, Length);
   }
 
@@ -177,7 +203,10 @@ public:
   bool equals(ArrayRef RHS) const {
     if (Length != RHS.Length)
       return false;
-    return std::equal(begin(), end(), RHS.begin());
+    for (size_t I = 0; I != Length; ++I)
+      if (!(Data[I] == RHS.Data[I]))
+        return false;
+    return true;
   }
 
   /// slice(n, m) - Chop off the first N elements of the array, and keep M
@@ -205,13 +234,13 @@ public:
   /// Return a copy of *this with the first N elements satisfying the
   /// given predicate removed.
   template <class PredicateT> ArrayRef<T> drop_while(PredicateT Pred) const {
-    return ArrayRef<T>(find_if_not(*this, Pred), end());
+    return ArrayRef<T>(detail::findIf(begin(), end(), Pred, false), end());
   }
 
   /// Return a copy of *this with the first N elements not satisfying
   /// the given predicate removed.
   template <class PredicateT> ArrayRef<T> drop_until(PredicateT Pred) const {
-    return ArrayRef<T>(find_if(*this, Pred), end());
+    return ArrayRef<T>(detail::findIf(begin(), end(), Pred, true), end());
   }
 
   /// Return a copy of *this with only the first \p N elements.
@@ -231,13 +260,13 @@ public:
   /// Return the first N elements of this Array that satisfy the given
   /// predicate.
   template <class PredicateT> ArrayRef<T> take_while(PredicateT Pred) const {
-    return ArrayRef<T>(begin(), find_if_not(*this, Pred));
+    return ArrayRef<T>(begin(), detail::findIf(begin(), end(), Pred, false));
   }
 
   /// Return the first N elements of this Array that don't satisfy the
   /// given predicate.
   template <class PredicateT> ArrayRef<T> take_until(PredicateT Pred) const {
-    return ArrayRef<T>(begin(), find_if(*this, Pred));
+    return ArrayRef<T>(begin(), detail::findIf(begin(), end(), Pred, true));
   }
 
   /// @}
@@ -253,27 +282,25 @@ public:
   /// The declaration here is extra complicated so that "arrayRef = {}"
   /// continues to select the move assignment operator.
   template <typename U>
-  std::enable_if_t<std::is_same<U, T>::value, ArrayRef<T>> &
-  operator=(U &&Temporary) = delete;
+  enable_if_t<is_same_v<U, T>, ArrayRef<T>> &operator=(U &&Temporary) = delete;
 
   /// Disallow accidental assignment from a temporary.
   ///
   /// The declaration here is extra complicated so that "arrayRef = {}"
   /// continues to select the move assignment operator.
   template <typename U>
-  std::enable_if_t<std::is_same<U, T>::value, ArrayRef<T>> &
+  enable_if_t<is_same_v<U, T>, ArrayRef<T>> &
   operator=(std::initializer_list<U>) = delete;
-
-  /// @}
-  /// @name Expensive Operations
-  /// @{
-  std::vector<T> vec() const { return std::vector<T>(Data, Data + Length); }
 
   /// @}
   /// @name Conversion operators
   /// @{
-  operator std::vector<T>() const {
-    return std::vector<T>(Data, Data + Length);
+
+  /// Copy the elements into a std::vector.
+  template <typename Vector,
+            typename = enable_if_t<detail::IsStdVectorOf<Vector, T>>>
+  operator Vector() const {
+    return Vector(Data, Data + Length);
   }
 
   /// @}
@@ -300,8 +327,8 @@ public:
   using const_reference = const value_type &;
   using iterator = pointer;
   using const_iterator = const_pointer;
-  using reverse_iterator = std::reverse_iterator<iterator>;
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using reverse_iterator = ReverseIterator<T>;
+  using const_reverse_iterator = ReverseIterator<const T>;
   using size_type = size_t;
   using difference_type = ptrdiff_t;
 
@@ -320,13 +347,8 @@ public:
 
   /// Construct a MutableArrayRef from a type that has data() and size(),
   /// where data() returns a pointer convertible to T *const *.
-  template <typename C,
-            typename = std::enable_if_t<
-                std::conjunction_v<
-                    std::is_convertible<decltype(std::declval<C &>().data()) *,
-                                        T *const *>,
-                    std::is_integral<decltype(std::declval<C &>().size())>>,
-                void>>
+  template <typename C, typename = enable_if_t<
+                            detail::IsContiguousRange<C &, T *const *>>>
   /*implicit*/ constexpr MutableArrayRef(C &&V) : ArrayRef<T>(V) {}
 
   /// Construct a MutableArrayRef from a C array.
@@ -394,14 +416,16 @@ public:
   /// given predicate removed.
   template <class PredicateT>
   MutableArrayRef<T> drop_while(PredicateT Pred) const {
-    return MutableArrayRef<T>(find_if_not(*this, Pred), end());
+    return MutableArrayRef<T>(detail::findIf(begin(), end(), Pred, false),
+                              end());
   }
 
   /// Return a copy of *this with the first N elements not satisfying
   /// the given predicate removed.
   template <class PredicateT>
   MutableArrayRef<T> drop_until(PredicateT Pred) const {
-    return MutableArrayRef<T>(find_if(*this, Pred), end());
+    return MutableArrayRef<T>(detail::findIf(begin(), end(), Pred, true),
+                              end());
   }
 
   /// Return a copy of *this with only the first \p N elements.
@@ -422,14 +446,16 @@ public:
   /// predicate.
   template <class PredicateT>
   MutableArrayRef<T> take_while(PredicateT Pred) const {
-    return MutableArrayRef<T>(begin(), find_if_not(*this, Pred));
+    return MutableArrayRef<T>(begin(),
+                              detail::findIf(begin(), end(), Pred, false));
   }
 
   /// Return the first N elements of this Array that don't satisfy the
   /// given predicate.
   template <class PredicateT>
   MutableArrayRef<T> take_until(PredicateT Pred) const {
-    return MutableArrayRef<T>(begin(), find_if(*this, Pred));
+    return MutableArrayRef<T>(begin(),
+                              detail::findIf(begin(), end(), Pred, true));
   }
 
   /// @}
@@ -459,12 +485,19 @@ template <typename T> ArrayRef(const SmallVectorImpl<T> &Vec) -> ArrayRef<T>;
 template <typename T, unsigned N>
 ArrayRef(const SmallVector<T, N> &Vec) -> ArrayRef<T>;
 
-/// Deduction guide to construct an ArrayRef from a std::vector
-template <typename T> ArrayRef(const std::vector<T> &Vec) -> ArrayRef<T>;
+/// Deduction guide to construct an ArrayRef from a std::vector (an instance of
+/// a two-parameter template with data() and size()).
+template <template <typename, typename> class Vector, typename T, typename A,
+          typename = enable_if_t<
+              detail::IsContiguousRange<const Vector<T, A> &, const T *const *>>>
+ArrayRef(const Vector<T, A> &Vec) -> ArrayRef<T>;
 
-/// Deduction guide to construct an ArrayRef from a std::array
-template <typename T, std::size_t N>
-ArrayRef(const std::array<T, N> &Vec) -> ArrayRef<T>;
+/// Deduction guide to construct an ArrayRef from a std::array (an instance of
+/// a template of a type and a size with data() and size()).
+template <template <typename, size_t> class Array, typename T, size_t N,
+          typename = enable_if_t<
+              detail::IsContiguousRange<const Array<T, N> &, const T *const *>>>
+ArrayRef(const Array<T, N> &Vec) -> ArrayRef<T>;
 
 /// Deduction guide to construct an ArrayRef from an ArrayRef (const)
 template <typename T> ArrayRef(const ArrayRef<T> &Vec) -> ArrayRef<T>;
@@ -494,12 +527,19 @@ MutableArrayRef(SmallVectorImpl<T> &Vec) -> MutableArrayRef<T>;
 template <class T, unsigned N>
 MutableArrayRef(SmallVector<T, N> &Vec) -> MutableArrayRef<T>;
 
-/// Deduction guide to construct a `MutableArrayRef` from a `std::vector`.
-template <class T> MutableArrayRef(std::vector<T> &Vec) -> MutableArrayRef<T>;
+/// Deduction guide to construct a `MutableArrayRef` from a `std::vector` (an
+/// instance of a two-parameter template with data() and size()).
+template <template <typename, typename> class Vector, typename T, typename A,
+          typename = enable_if_t<
+              detail::IsContiguousRange<Vector<T, A> &, T *const *>>>
+MutableArrayRef(Vector<T, A> &Vec) -> MutableArrayRef<T>;
 
-/// Deduction guide to construct a `MutableArrayRef` from a `std::array`.
-template <class T, std::size_t N>
-MutableArrayRef(std::array<T, N> &Vec) -> MutableArrayRef<T>;
+/// Deduction guide to construct a `MutableArrayRef` from a `std::array` (an
+/// instance of a template of a type and a size with data() and size()).
+template <template <typename, size_t> class Array, typename T, size_t N,
+          typename = enable_if_t<
+              detail::IsContiguousRange<Array<T, N> &, T *const *>>>
+MutableArrayRef(Array<T, N> &Vec) -> MutableArrayRef<T>;
 
 /// Deduction guide to construct a `MutableArrayRef` from a C array.
 template <typename T, size_t N>
@@ -530,8 +570,14 @@ template <typename T>
 }
 
 template <typename T> inline bool operator<(ArrayRef<T> LHS, ArrayRef<T> RHS) {
-  return std::lexicographical_compare(LHS.begin(), LHS.end(), RHS.begin(),
-                                      RHS.end());
+  const T *L = LHS.begin(), *LE = LHS.end(), *R = RHS.begin(), *RE = RHS.end();
+  for (; L != LE && R != RE; ++L, ++R) {
+    if (*L < *R)
+      return true;
+    if (*R < *L)
+      return false;
+  }
+  return L == LE && R != RE;
 }
 
 template <typename T> inline bool operator>(ArrayRef<T> LHS, ArrayRef<T> RHS) {
