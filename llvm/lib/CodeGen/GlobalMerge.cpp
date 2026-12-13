@@ -150,14 +150,17 @@ public:
   bool run(Module &M);
 };
 
-class GlobalMerge : public FunctionPass {
+/// Merges in doInitialization, before the pipeline runs any pass; a module
+/// pass, so that parallel code generation keeps it out of its ranges of
+/// function passes.
+class GlobalMerge : public ModulePass {
   const TargetMachine *TM = nullptr;
   GlobalMergeOptions Opt;
 
 public:
   static char ID; // Pass identification, replacement for typeid.
 
-  explicit GlobalMerge() : FunctionPass(ID) {
+  explicit GlobalMerge() : ModulePass(ID) {
     Opt.MaxOffset = 0;
     Opt.MergeConstantGlobals = false;
     Opt.MergeConstAggressive = false;
@@ -166,7 +169,7 @@ public:
   explicit GlobalMerge(const TargetMachine *TM, unsigned MaximalOffset,
                        bool OnlyOptimizeForSize, bool MergeExternalGlobals,
                        bool MergeConstantGlobals, bool MergeConstAggressive)
-      : FunctionPass(ID), TM(TM) {
+      : ModulePass(ID), TM(TM) {
     Opt.MaxOffset = MaximalOffset;
     Opt.SizeOnly = OnlyOptimizeForSize;
     Opt.MergeExternal = MergeExternalGlobals;
@@ -189,13 +192,13 @@ public:
     GlobalMergeImpl P(TM, Opt);
     return P.run(M);
   }
-  bool runOnFunction(Function &F) override { return false; }
+  bool runOnModule(Module &M) override { return false; }
 
   StringRef getPassName() const override { return "Merge internal globals"; }
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.setPreservesCFG();
-    FunctionPass::getAnalysisUsage(AU);
+    ModulePass::getAnalysisUsage(AU);
   }
 };
 
