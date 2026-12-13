@@ -62,17 +62,6 @@ MCSymbol *mcdwarf::emitListsTableHeaderStart(MCStreamer &S) {
   return End;
 }
 
-static inline uint64_t ScaleAddrDelta(MCContext &Context, uint64_t AddrDelta) {
-  unsigned MinInsnLength = Context.getAsmInfo().getMinInstAlignment();
-  if (MinInsnLength == 1)
-    return AddrDelta;
-  if (AddrDelta % MinInsnLength != 0) {
-    // TODO: report this error, but really only once.
-    ;
-  }
-  return AddrDelta / MinInsnLength;
-}
-
 MCDwarfLineStr::MCDwarfLineStr(MCContext &Ctx) {
   UseRelocs = Ctx.getAsmInfo().doesDwarfUseRelocationsAcrossSections();
   if (UseRelocs) {
@@ -584,7 +573,7 @@ MCDwarfLineTableHeader::Emit(MCStreamer *MCOS, MCDwarfLineTableParams Params,
   MCOS->emitLabel(ProStartSym);
 
   // Parameters of the state machine, are next.
-  MCOS->emitInt8(context.getAsmInfo().getMinInstAlignment());
+  MCOS->emitInt8(1);
   // maximum_operations_per_instruction
   // For non-VLIW architectures this field is always 1.
   // FIXME: VLIW architectures need to update this field accordingly.
@@ -749,9 +738,6 @@ void MCDwarfLineAddr::encode(MCContext &Context, MCDwarfLineTableParams Params,
 
   // The maximum address skip amount that can be encoded with a special op.
   uint64_t MaxSpecialAddrDelta = SpecialAddr(Params, 255);
-
-  // Scale the address delta by the minimum instruction length.
-  AddrDelta = ScaleAddrDelta(Context, AddrDelta);
 
   // A LineDelta of INT64_MAX is a signal that this is actually a
   // DW_LNE_end_sequence. We cannot use special opcodes here, since we want the
@@ -1340,11 +1326,7 @@ void MCCFIInstruction::replaceRegister(unsigned FromReg, unsigned ToReg) {
 static int getDataAlignmentFactor(MCStreamer &streamer) {
   MCContext &context = streamer.getContext();
   const MCAsmInfo &asmInfo = context.getAsmInfo();
-  int size = asmInfo.getCalleeSaveStackSlotSize();
-  if (asmInfo.isStackGrowthDirectionUp())
-    return size;
-  else
-    return -size;
+  return -int(asmInfo.getCalleeSaveStackSlotSize());
 }
 
 static unsigned getSizeForEncoding(MCStreamer &streamer,
@@ -1468,11 +1450,8 @@ void FrameEmitterImpl::emitCFIInstruction(const MCCFIInstruction &Instr) {
       const MCExpr *Diff = MCBinaryExpr::createSub(
           MCSymbolRefExpr::create(PACSym, Ctx),
           MCSymbolRefExpr::create(Instr.getLabel(), Ctx), Ctx);
-      const MCExpr *Factored = MCBinaryExpr::createDiv(
-          Diff,
-          MCConstantExpr::create(Ctx.getAsmInfo().getMinInstAlignment(), Ctx),
-          Ctx);
-      Streamer.emitSLEB128Value(Factored);
+      // The code alignment factor is 1.
+      Streamer.emitSLEB128Value(Diff);
     } else {
       Streamer.emitSLEB128IntValue(Instr.getRASignOffset());
     }
@@ -1961,7 +1940,7 @@ const MCSymbol &FrameEmitterImpl::EmitCIE(const MCDwarfFrameInfo &Frame) {
   }
 
   // Code Alignment Factor
-  Streamer.emitULEB128IntValue(context.getAsmInfo().getMinInstAlignment());
+  Streamer.emitULEB128IntValue(1);
 
   // Data Alignment Factor
   Streamer.emitSLEB128IntValue(getDataAlignmentFactor(Streamer));
@@ -2249,8 +2228,6 @@ void MCDwarfFrameEmitter::emit(MCObjectStreamer &Streamer, bool IsEH) {
 void MCDwarfFrameEmitter::encodeAdvanceLoc(MCContext &Context,
                                            uint64_t AddrDelta,
                                            SmallVectorImpl<char> &Out) {
-  // Scale the address delta by the minimum instruction length.
-  AddrDelta = ScaleAddrDelta(Context, AddrDelta);
   if (AddrDelta == 0)
     return;
 
