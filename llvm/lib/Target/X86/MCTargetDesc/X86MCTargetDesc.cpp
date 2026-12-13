@@ -51,10 +51,6 @@ unsigned X86_MC::getDwarfRegFlavour(const Triple &TT, bool isEH) {
   return DWARFFlavour::X86_64;
 }
 
-bool X86_MC::hasLockPrefix(const MCInst &MI) {
-  return MI.getFlags() & X86::IP_HAS_LOCK;
-}
-
 static bool isMemOperand(const MCInst &MI, unsigned Op, unsigned RegClassID) {
   const MCOperand &Base = MI.getOperand(Op + X86::AddrBaseReg);
   const MCOperand &Index = MI.getOperand(Op + X86::AddrIndexReg);

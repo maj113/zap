@@ -24,11 +24,6 @@ def ExynosCheckShift : CheckAny<[CheckShiftBy0,
 
 // Exynos predicates.
 
-// Identify BLR specifying the LR register as the indirect target register.
-def ExynosBranchLinkLRPred : MCSchedPredicate<
-                               CheckAll<[CheckOpcode<[BLR]>,
-                                         CheckRegOperand<0, LR>]>>;
-
 // Identify arithmetic instructions without or with limited extension or shift.
 def ExynosArithFn   : TIIPredicate<
                         "isExynosArithFast",
@@ -55,7 +50,6 @@ def ExynosArithFn   : TIIPredicate<
                              IsArithImmOp.ValidOpcodes,
                              MCReturnStatement<TruePred>>],
                           MCReturnStatement<FalsePred>>>;
-def ExynosArithPred : MCSchedPredicate<ExynosArithFn>;
 
 // Identify logic instructions with limited shift.
 def ExynosLogicFn   : TIIPredicate<
@@ -71,45 +65,6 @@ def ExynosLogicFn   : TIIPredicate<
                              IsLogicImmOp.ValidOpcodes,
                              MCReturnStatement<TruePred>>],
                           MCReturnStatement<FalsePred>>>;
-def ExynosLogicPred : MCSchedPredicate<ExynosLogicFn>;
-
-// Identify more logic instructions with limited shift.
-def ExynosLogicExFn   : TIIPredicate<
-                          "isExynosLogicExFast",
-                          MCOpcodeSwitchStatement<
-                            [MCOpcodeSwitchCase<
-                               IsLogicShiftOp.ValidOpcodes,
-                               MCReturnStatement<
-                                 CheckAny<
-                                   [ExynosCheckShift,
-                                    CheckAll<
-                                     [CheckShiftLSL,
-                                      CheckShiftBy8]>]>>>,
-                             MCOpcodeSwitchCase<
-                               IsLogicUnshiftOp.ValidOpcodes,
-                               MCReturnStatement<TruePred>>,
-                             MCOpcodeSwitchCase<
-                               IsLogicImmOp.ValidOpcodes,
-                               MCReturnStatement<TruePred>>],
-                            MCReturnStatement<FalsePred>>>;
-def ExynosLogicExPred : MCSchedPredicate<ExynosLogicExFn>;
-
-// Identify a load or store using the register offset addressing mode
-// with a scaled non-extended register.
-def ExynosScaledIdxFn   : TIIPredicate<"isExynosScaledAddr",
-                                       MCOpcodeSwitchStatement<
-                                         [MCOpcodeSwitchCase<
-                                            IsLoadStoreRegOffsetOp.ValidOpcodes,
-                                            MCReturnStatement<
-                                              CheckMemScaled>>],
-                                         MCReturnStatement<FalsePred>>>;
-def ExynosScaledIdxPred : MCSchedPredicate<ExynosScaledIdxFn>;
-
-// Identify FP instructions.
-def ExynosFPPred : MCSchedPredicate<CheckFpOrNEON>;
-
-// Identify 128-bit NEON instructions.
-def ExynosQFormPred : MCSchedPredicate<CheckQForm>;
 
 // Identify instructions that reset a register efficiently.
 def ExynosResetFn   : TIIPredicate<
@@ -127,7 +82,6 @@ def ExynosResetFn   : TIIPredicate<
                             CheckAny<
                               [IsCopyIdiomFn,
                                IsZeroFPIdiomFn]>>>>;
-def ExynosResetPred : MCSchedPredicate<ExynosResetFn>;
 
 // Identify cheap arithmetic and logic immediate instructions.
 def ExynosCheapFn : TIIPredicate<
