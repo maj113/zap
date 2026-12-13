@@ -134,8 +134,8 @@ NamedDecl *Parser::ParseCXXInlineMethodDef(
     return FnD;
   }
 
-  if (SkipFunctionBodies && (!FnD || Actions.canSkipFunctionBody(FnD)) &&
-      trySkippingFunctionBody()) {
+  if (SkipFunctionBodies && (!FnD || Actions.canSkipFunctionBody(FnD))) {
+    SkipFunctionBody();
     Actions.ActOnSkippedFunctionBody(FnD);
     return FnD;
   }
@@ -177,18 +177,6 @@ NamedDecl *Parser::ParseCXXInlineMethodDef(
   if (ConsumeAndStoreFunctionPrologue(Toks)) {
     // We didn't find the left-brace we expected after the
     // constructor initializer.
-
-    // If we're code-completing and the completion point was in the broken
-    // initializer, we want to parse it even though that will fail.
-    if (PP.isCodeCompletionEnabled() &&
-        llvm::any_of(Toks, [](const Token &Tok) {
-          return Tok.is(tok::code_completion);
-        })) {
-      // If we gave up at the completion point, the initializer list was
-      // likely truncated, so don't eat more tokens. We'll hit some extra
-      // errors, but they should be ignored in code completion.
-      return FnD;
-    }
 
     // We already printed an error, and it's likely impossible to recover,
     // so don't try to parse this method later.
@@ -400,7 +388,7 @@ void Parser::ParseLexedMethodDeclaration(LateParsedMethodDeclaration &LM) {
       PP.EnterTokenStream(*Toks, true, /*IsReinject*/ true);
 
       // Consume the previously-pushed token.
-      ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+      ConsumeAnyToken();
 
       // Consume the '='.
       assert(Tok.is(tok::equal) && "Default argument not starting with '='");
@@ -477,7 +465,7 @@ void Parser::ParseLexedMethodDeclaration(LateParsedMethodDeclaration &LM) {
     PP.EnterTokenStream(*Toks, true, /*IsReinject*/true);
 
     // Consume the previously-pushed token.
-    ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+    ConsumeAnyToken();
 
     // C++11 [expr.prim.general]p3:
     //   If a declaration declares a member function or member function
@@ -571,7 +559,7 @@ void Parser::ParseLexedMethodDef(LexedMethod &LM) {
   PP.EnterTokenStream(LM.Toks, true, /*IsReinject*/true);
 
   // Consume the previously pushed token.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
   assert(Tok.isOneOf(tok::l_brace, tok::colon, tok::kw_try)
          && "Inline method not starting with '{', ':' or 'try'");
 
@@ -638,7 +626,7 @@ void Parser::ParseLexedMemberInitializer(LateParsedMemberInitializer &MI) {
   PP.EnterTokenStream(MI.Toks, true, /*IsReinject*/true);
 
   // Consume the previously pushed token.
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
 
   SourceLocation EqualLoc;
 
@@ -911,7 +899,7 @@ bool Parser::ConsumeAndStoreUntil(tok::TokenKind T1, tok::TokenKind T2,
     default:
       // consume this token.
       Toks.push_back(Tok);
-      ConsumeAnyToken(/*ConsumeCodeCompletionTok*/true);
+      ConsumeAnyToken();
       break;
     }
     isFirstTokenConsumed = false;
@@ -1004,16 +992,6 @@ bool Parser::ConsumeAndStoreFunctionPrologue(CachedTokens &Toks) {
       }
 
     } while (Tok.is(tok::coloncolon));
-
-    if (Tok.is(tok::code_completion)) {
-      Toks.push_back(Tok);
-      ConsumeCodeCompletionToken();
-      if (Tok.isOneOf(tok::identifier, tok::coloncolon, tok::kw_decltype)) {
-        // Could be the start of another member initializer (the ',' has not
-        // been written yet)
-        continue;
-      }
-    }
 
     if (Tok.is(tok::comma)) {
       // The initialization is missing, we'll diagnose it later.
@@ -1337,11 +1315,6 @@ bool Parser::ConsumeAndStoreInitializer(CachedTokens &Toks,
       Toks.push_back(Tok);
       ConsumeBrace();
       continue;
-
-    case tok::code_completion:
-      Toks.push_back(Tok);
-      ConsumeCodeCompletionToken();
-      break;
 
     case tok::string_literal:
     case tok::wide_string_literal:

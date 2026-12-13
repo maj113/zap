@@ -194,7 +194,6 @@ protected:
 
 public:
   ~SyntaxOnlyAction() override;
-  bool hasCodeCompletionSupport() const override { return true; }
 };
 
 class PrintPreambleAction : public FrontendAction {

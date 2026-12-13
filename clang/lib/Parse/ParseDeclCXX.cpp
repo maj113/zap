@@ -26,7 +26,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include <optional>
 
 using namespace clang;
@@ -37,12 +36,6 @@ Parser::DeclGroupPtrTy Parser::ParseNamespace(DeclaratorContext Context,
   assert(Tok.is(tok::kw_namespace) && "Not a namespace!");
   SourceLocation NamespaceLoc = ConsumeToken(); // eat the 'namespace'.
   ObjCDeclContextSwitch ObjCDC(*this);
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteNamespaceDecl(getCurScope());
-    return nullptr;
-  }
 
   SourceLocation IdentLoc;
   IdentifierInfo *Ident = nullptr;
@@ -262,12 +255,6 @@ Decl *Parser::ParseNamespaceAlias(SourceLocation NamespaceLoc,
 
   ConsumeToken(); // eat the '='.
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteNamespaceAliasDecl(getCurScope());
-    return nullptr;
-  }
-
   CXXScopeSpec SS;
   // Parse (optional) nested-name-specifier.
   ParseOptionalCXXScopeSpecifier(SS, /*ObjectType=*/nullptr,
@@ -393,15 +380,6 @@ Decl *Parser::ParseExportDeclaration() {
   assert(Tok.is(tok::kw_export));
   SourceLocation ExportLoc = ConsumeToken();
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(
-        getCurScope(), PP.isIncrementalProcessingEnabled()
-                           ? SemaCodeCompletion::PCC_TopLevelOrExpression
-                           : SemaCodeCompletion::PCC_Namespace);
-    return nullptr;
-  }
-
   ParseScope ExportScope(this, Scope::DeclScope);
   Decl *ExportDecl = Actions.ActOnStartExportDecl(
       getCurScope(), ExportLoc,
@@ -442,12 +420,6 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDirectiveOrDeclaration(
   // Eat 'using'.
   SourceLocation UsingLoc = ConsumeToken();
 
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteUsing(getCurScope());
-    return nullptr;
-  }
-
   // Consume unexpected 'template' keywords.
   while (Tok.is(tok::kw_template)) {
     SourceLocation TemplateLoc = ConsumeToken();
@@ -481,12 +453,6 @@ Decl *Parser::ParseUsingDirective(DeclaratorContext Context,
 
   // Eat 'namespace'.
   SourceLocation NamespcLoc = ConsumeToken();
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteUsingDirective(getCurScope());
-    return nullptr;
-  }
 
   CXXScopeSpec SS;
   // Parse (optional) nested-name-specifier.
@@ -559,9 +525,7 @@ bool Parser::ParseUsingDeclarator(DeclaratorContext Context,
                                      /*EnteringContext=*/false,
                                      /*MayBePseudoDtor=*/nullptr,
                                      /*IsTypename=*/false,
-                                     /*LastII=*/&LastII,
-                                     /*OnlyNamespace=*/false,
-                                     /*InUsingDeclaration=*/true))
+                                     /*LastII=*/&LastII))
 
     return true;
   if (D.SS.isInvalid())
@@ -631,17 +595,8 @@ Parser::DeclGroupPtrTy Parser::ParseUsingDeclaration(
                                        /*ObectHasErrors=*/false,
                                        /*EnteringConttext=*/false,
                                        /*MayBePseudoDestructor=*/nullptr,
-                                       /*IsTypename=*/true,
-                                       /*IdentifierInfo=*/nullptr,
-                                       /*OnlyNamespace=*/false,
-                                       /*InUsingDeclaration=*/true)) {
+                                       /*IsTypename=*/true)) {
       SkipUntil(tok::semi);
-      return nullptr;
-    }
-
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteUsing(getCurScope());
       return nullptr;
     }
 
@@ -1623,13 +1578,6 @@ void Parser::ParseClassSpecifier(tok::TokenKind TagTokKind,
   else {
     assert(TagTokKind == tok::kw_union && "Not a class specifier");
     TagType = DeclSpec::TST_union;
-  }
-
-  if (Tok.is(tok::code_completion)) {
-    // Code completion for a struct, class, or union name.
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteTag(getCurScope(), TagType);
-    return;
   }
 
   // C++20 [temp.class.spec] 13.7.5/10
@@ -2658,11 +2606,8 @@ void Parser::MaybeParseAndDiagnoseDeclSpecAfterCXX11VirtSpecifierSeq(
 
   // GNU-style and C++11 attributes are not allowed here, but they will be
   // handled by the caller.  Diagnose everything else.
-  ParseTypeQualifierListOpt(
-      DS, AR_NoAttributesParsed, /*AtomicOrPtrauthAllowed=*/false,
-      /*IdentifierRequired=*/false, [&]() {
-        Actions.CodeCompletion().CodeCompleteFunctionQualifiers(DS, D, &VS);
-      });
+  ParseTypeQualifierListOpt(DS, AR_NoAttributesParsed,
+                            /*AtomicOrPtrauthAllowed=*/false);
   D.ExtendWithDeclSpec(DS);
 
   if (D.isFunctionDeclarator()) {
@@ -3055,12 +3000,6 @@ Parser::DeclGroupPtrTy Parser::ParseCXXClassMemberDeclaration(
           DefinitionKind = FunctionDefinitionKind::Defaulted;
         else if (KW.is(tok::kw_delete))
           DefinitionKind = FunctionDefinitionKind::Deleted;
-        else if (KW.is(tok::code_completion)) {
-          cutOffParsing();
-          Actions.CodeCompletion().CodeCompleteAfterFunctionEquals(
-              DeclaratorInfo);
-          return nullptr;
-        }
       }
     }
     DeclaratorInfo.setFunctionDefinitionKind(DefinitionKind);
@@ -3797,13 +3736,6 @@ void Parser::ParseConstructorInitializer(Decl *ConstructorDecl) {
   bool AnyErrors = false;
 
   do {
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteConstructorInitializer(
-          ConstructorDecl, MemInitializers);
-      return;
-    }
-
     MemInitResult MemInit = ParseMemInitializer(ConstructorDecl);
     if (!MemInit.isInvalid())
       MemInitializers.push_back(MemInit.get());
@@ -3905,22 +3837,7 @@ MemInitResult Parser::ParseMemInitializer(Decl *ConstructorDecl) {
 
     // Parse the optional expression-list.
     ExprVector ArgExprs;
-    auto RunSignatureHelp = [&] {
-      if (TemplateTypeTy.isInvalid())
-        return QualType();
-      QualType PreferredType =
-          Actions.CodeCompletion().ProduceCtorInitMemberSignatureHelp(
-              ConstructorDecl, SS, TemplateTypeTy.get(), ArgExprs, II,
-              T.getOpenLocation(), /*Braced=*/false);
-      CalledSignatureHelp = true;
-      return PreferredType;
-    };
-    if (Tok.isNot(tok::r_paren) && ParseExpressionList(ArgExprs, [&] {
-          PreferredType.enterFunctionArgument(Tok.getLocation(),
-                                              RunSignatureHelp);
-        })) {
-      if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-        RunSignatureHelp();
+    if (Tok.isNot(tok::r_paren) && ParseExpressionList(ArgExprs)) {
       SkipUntil(tok::r_paren, StopAtSemi);
       return true;
     }
@@ -4262,9 +4179,7 @@ void Parser::PopParsingClass(Sema::ParsingClassState state) {
       new LateParsedClass(this, Victim));
 }
 
-IdentifierInfo *Parser::TryParseCXX11AttributeIdentifier(
-    SourceLocation &Loc, SemaCodeCompletion::AttributeCompletion Completion,
-    const IdentifierInfo *Scope) {
+IdentifierInfo *Parser::TryParseCXX11AttributeIdentifier(SourceLocation &Loc) {
   switch (Tok.getKind()) {
   default:
     // Identifiers and keywords have identifier info attached.
@@ -4274,13 +4189,6 @@ IdentifierInfo *Parser::TryParseCXX11AttributeIdentifier(
         return II;
       }
     }
-    return nullptr;
-
-  case tok::code_completion:
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteAttribute(
-        getLangOpts().CPlusPlus ? ParsedAttr::AS_CXX11 : ParsedAttr::AS_C23,
-        Completion, Scope);
     return nullptr;
 
   case tok::numeric_constant: {
@@ -4558,8 +4466,7 @@ void Parser::ParseCXX11AttributeSpecifier(ParsedAttributes &Attrs,
     DiagCompat(Tok.getLocation(), diag_compat::using_attribute_ns);
     ConsumeToken();
 
-    CommonScopeName = TryParseCXX11AttributeIdentifier(
-        CommonScopeLoc, SemaCodeCompletion::AttributeCompletion::Scope);
+    CommonScopeName = TryParseCXX11AttributeIdentifier(CommonScopeLoc);
     if (!CommonScopeName) {
       Diag(Tok.getLocation(), diag::err_expected) << tok::identifier;
       SkipUntil(tok::r_square, tok::colon, StopBeforeMatch);
@@ -4587,9 +4494,7 @@ void Parser::ParseCXX11AttributeSpecifier(ParsedAttributes &Attrs,
     SourceLocation ScopeLoc, AttrLoc;
     IdentifierInfo *ScopeName = nullptr, *AttrName = nullptr;
 
-    AttrName = TryParseCXX11AttributeIdentifier(
-        AttrLoc, SemaCodeCompletion::AttributeCompletion::Attribute,
-        CommonScopeName);
+    AttrName = TryParseCXX11AttributeIdentifier(AttrLoc);
     if (!AttrName)
       // Break out to the "expected ']'" diagnostic.
       break;
@@ -4599,9 +4504,7 @@ void Parser::ParseCXX11AttributeSpecifier(ParsedAttributes &Attrs,
       ScopeName = AttrName;
       ScopeLoc = AttrLoc;
 
-      AttrName = TryParseCXX11AttributeIdentifier(
-          AttrLoc, SemaCodeCompletion::AttributeCompletion::Attribute,
-          ScopeName);
+      AttrName = TryParseCXX11AttributeIdentifier(AttrLoc);
       if (!AttrName) {
         Diag(Tok.getLocation(), diag::err_expected) << tok::identifier;
         SkipUntil(tok::r_square, tok::comma, StopAtSemi | StopBeforeMatch);
@@ -4804,15 +4707,7 @@ void Parser::ParseMicrosoftAttributes(ParsedAttributes &Attrs) {
     // Skip most ms attributes except for a specific list.
     while (true) {
       SkipUntil(tok::r_square, tok::identifier,
-                StopAtSemi | StopBeforeMatch | StopAtCodeCompletion);
-      if (Tok.is(tok::code_completion)) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteAttribute(
-            AttributeCommonInfo::AS_Microsoft,
-            SemaCodeCompletion::AttributeCompletion::Attribute,
-            /*Scope=*/nullptr);
-        break;
-      }
+                StopAtSemi | StopBeforeMatch);
       if (Tok.isNot(tok::identifier)) // ']', but also eof
         break;
       if (Tok.getIdentifierInfo()->getName() == "uuid")

@@ -34,7 +34,6 @@
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/DependencyDirectivesScanner.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
 #include "clang/Lex/HeaderSearch.h"
@@ -417,74 +416,6 @@ void Preprocessor::recomputeCurLexerKind() {
     CurLexerCallback = CLK_TokenLexer;
   else
     CurLexerCallback = CLK_Lexer;
-}
-
-bool Preprocessor::SetCodeCompletionPoint(FileEntryRef File,
-                                          unsigned CompleteLine,
-                                          unsigned CompleteColumn) {
-  assert(CompleteLine && CompleteColumn && "Starts from 1:1");
-  assert(!CodeCompletionFile && "Already set");
-
-  // Load the actual file's contents.
-  std::optional<llvm::MemoryBufferRef> Buffer =
-      SourceMgr.getMemoryBufferForFileOrNone(File);
-  if (!Buffer)
-    return true;
-
-  // Find the byte position of the truncation point.
-  const char *Position = Buffer->getBufferStart();
-  for (unsigned Line = 1; Line < CompleteLine; ++Line) {
-    for (; *Position; ++Position) {
-      if (*Position != '\r' && *Position != '\n')
-        continue;
-
-      // Eat \r\n or \n\r as a single line.
-      if ((Position[1] == '\r' || Position[1] == '\n') &&
-          Position[0] != Position[1])
-        ++Position;
-      ++Position;
-      break;
-    }
-  }
-
-  Position += CompleteColumn - 1;
-
-  // If pointing inside the preamble, adjust the position at the beginning of
-  // the file after the preamble.
-  if (SkipMainFilePreamble.first &&
-      SourceMgr.getFileEntryForID(SourceMgr.getMainFileID()) == File) {
-    if (Position - Buffer->getBufferStart() < SkipMainFilePreamble.first)
-      Position = Buffer->getBufferStart() + SkipMainFilePreamble.first;
-  }
-
-  if (Position > Buffer->getBufferEnd())
-    Position = Buffer->getBufferEnd();
-
-  CodeCompletionFile = File;
-  CodeCompletionOffset = Position - Buffer->getBufferStart();
-
-  auto NewBuffer = llvm::WritableMemoryBuffer::getNewUninitMemBuffer(
-      Buffer->getBufferSize() + 1, Buffer->getBufferIdentifier());
-  char *NewBuf = NewBuffer->getBufferStart();
-  char *NewPos = std::copy(Buffer->getBufferStart(), Position, NewBuf);
-  *NewPos = '\0';
-  std::copy(Position, Buffer->getBufferEnd(), NewPos+1);
-  SourceMgr.overrideFileContents(File, std::move(NewBuffer));
-
-  return false;
-}
-
-void Preprocessor::CodeCompleteIncludedFile(llvm::StringRef Dir,
-                                            bool IsAngled) {
-  setCodeCompletionReached();
-  if (CodeComplete)
-    CodeComplete->CodeCompleteIncludedFile(Dir, IsAngled);
-}
-
-void Preprocessor::CodeCompleteNaturalLanguage() {
-  setCodeCompletionReached();
-  if (CodeComplete)
-    CodeComplete->CodeCompleteNaturalLanguage();
 }
 
 /// getSpelling - This method is used to get the spelling of a token into a
@@ -886,14 +817,6 @@ void Preprocessor::Lex(Token &Result) {
   if (Result.is(tok::unknown) && TheModuleLoader.HadFatalFailure)
     return;
 
-  if (Result.is(tok::code_completion) && Result.getIdentifierInfo()) {
-    // Remember the identifier before code completion token.
-    setCodeCompletionIdentifierInfo(Result.getIdentifierInfo());
-    setCodeCompletionTokenRange(Result.getLocation(), Result.getEndLoc());
-    // Set IdenfitierInfo to null to avoid confusing code that handles both
-    // identifiers and completion tokens.
-    Result.setIdentifierInfo(nullptr);
-  }
 
   // Update StdCXXImportSeqState to track our position within a C++20 import-seq
   // if this token is being produced as a result of phase 4 of translation.
@@ -1065,13 +988,6 @@ bool Preprocessor::LexHeaderName(Token &FilenameTok, bool AllowMacroExpansion) {
 
       End = FilenameTok.getLocation();
 
-      // FIXME: Provide code completion for #includes.
-      if (FilenameTok.is(tok::code_completion)) {
-        setCodeCompletionReached();
-        Lex(FilenameTok);
-        continue;
-      }
-
       // Append the spelling of this token to the buffer. If there was a space
       // before it, add it now.
       if (FilenameTok.hasLeadingSpace())
@@ -1193,12 +1109,6 @@ bool Preprocessor::LexModuleNameContinue(Token &Tok, SourceLocation UseLoc,
 
   while (true) {
     if (Tok.isNot(tok::identifier)) {
-      if (Tok.is(tok::code_completion)) {
-        CurLexer->cutOffLexing();
-        CodeComplete->CodeCompleteModuleImport(UseLoc, Path);
-        return true;
-      }
-
       Diag(Tok, diag::err_pp_module_expected_ident) << Path.empty();
       return true;
     }
@@ -1336,7 +1246,7 @@ bool Preprocessor::HandleModuleContextualKeyword(Token &Result) {
       if (NextTok->is(tok::raw_identifier))
         LookUpIdentifierInfo(*NextTok);
       if (NextTok->isOneOf(tok::header_name, tok::identifier, tok::colon,
-                           tok::less, tok::code_completion)) {
+                           tok::less)) {
         Result.setKind(tok::kw_import);
         ModuleImportLoc = Result.getLocation();
         return true;
@@ -1687,8 +1597,6 @@ ModuleLoader::~ModuleLoader() = default;
 CommentHandler::~CommentHandler() = default;
 
 EmptylineHandler::~EmptylineHandler() = default;
-
-CodeCompletionHandler::~CodeCompletionHandler() = default;
 
 void Preprocessor::createPreprocessingRecord() {
   if (Record)

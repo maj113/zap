@@ -25,7 +25,6 @@
 #include "clang/Basic/TargetOptions.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
-#include "clang/Frontend/CommandLineSourceLoc.h"
 #include "clang/Frontend/DependencyOutputOptions.h"
 #include "clang/Frontend/FrontendOptions.h"
 #include "clang/Frontend/PreprocessorOutputOptions.h"
@@ -2125,10 +2124,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     };
   }
 
-  if (!Opts.CodeCompletionAt.FileName.empty())
-    GenerateArg(Consumer, OPT_code_completion_at,
-                Opts.CodeCompletionAt.ToString());
-
   // ASTDumpDecls and ASTDumpAll already handled with ProgramAction.
 
   for (const auto &ModuleFile : Opts.ModuleFiles)
@@ -2247,16 +2242,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
           break;
         }
       }
-    }
-  }
-
-  if (const Arg *A = Args.getLastArg(OPT_code_completion_at)) {
-    Opts.CodeCompletionAt =
-      ParsedSourceLocation::FromString(A->getValue());
-    if (Opts.CodeCompletionAt.FileName.empty()) {
-      Diags.Report(diag::err_drv_invalid_value)
-          << A->getAsString(Args) << A->getValue();
-      Diags.Report(diag::note_command_line_code_loc_requirement);
     }
   }
 
@@ -4031,7 +4016,6 @@ void CowCompilerInvocation::visitMutPaths(
     RETURN_IF(FrontendOpts, Input.File);
   }
   // TODO: Also report output files such as FrontendOpts->OutputFile;
-  RETURN_IF(FrontendOpts, FrontendOpts->CodeCompletionAt.FileName);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleMapFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModuleFiles);
   RETURN_IF_MANY(FrontendOpts, FrontendOpts->ModulesEmbedFiles);

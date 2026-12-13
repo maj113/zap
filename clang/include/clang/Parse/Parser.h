@@ -14,10 +14,8 @@
 #define LLVM_CLANG_PARSE_PARSER_H
 
 #include "clang/Basic/OperatorPrecedence.h"
-#include "clang/Lex/CodeCompletionHandler.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/SmallVector.h"
@@ -251,7 +249,7 @@ struct LateParsedTypeAttribute : public LateParsedAttribute {
 /// been read.
 ///
 /// \nosubgrouping
-class Parser : public CodeCompletionHandler {
+class Parser {
   // Table of Contents
   // -----------------
   // 1. Parsing (Parser.cpp)
@@ -280,7 +278,7 @@ public:
   friend class BalancedDelimiterTracker;
 
   Parser(Preprocessor &PP, Sema &Actions, bool SkipFunctionBodies);
-  ~Parser() override;
+  ~Parser();
 
   const LangOptions &getLangOpts() const { return PP.getLangOpts(); }
   const TargetInfo &getTargetInfo() const { return PP.getTargetInfo(); }
@@ -368,7 +366,7 @@ public:
   /// ConsumeAnyToken - Dispatch to the right Consume* method based on the
   /// current token type.  This should only be used in cases where the type of
   /// the token really isn't known, e.g. in error recovery.
-  SourceLocation ConsumeAnyToken(bool ConsumeCodeCompletionTok = false) {
+  SourceLocation ConsumeAnyToken() {
     if (isTokenParen())
       return ConsumeParen();
     if (isTokenBracket())
@@ -377,9 +375,6 @@ public:
       return ConsumeBrace();
     if (isTokenStringLiteral())
       return ConsumeStringToken();
-    if (Tok.is(tok::code_completion))
-      return ConsumeCodeCompletionTok ? ConsumeCodeCompletionToken()
-                                      : handleUnexpectedCodeCompletionToken();
     if (Tok.isAnnotation())
       return ConsumeAnnotationToken();
     return ConsumeToken();
@@ -434,20 +429,9 @@ public:
   /// Note that this routine emits an error if you call it with ::new or
   /// ::delete as the current tokens, so only call it in contexts where these
   /// are invalid.
-  ///
-  /// \param IsAddressOfOperand A hint indicating whether the current token
-  /// sequence is likely part of an address-of operation. Used by code
-  /// completion to filter results; may not be set by all callers.
   bool
   TryAnnotateTypeOrScopeToken(ImplicitTypenameContext AllowImplicitTypename =
-                                  ImplicitTypenameContext::No,
-                              bool IsAddressOfOperand = false);
-
-  bool TryAnnotateTypeOrScopeToken(bool IsAddressOfOperand) {
-    return TryAnnotateTypeOrScopeToken(
-        /*AllowImplicitTypename=*/ImplicitTypenameContext::No,
-        /*IsAddressOfOperand=*/IsAddressOfOperand);
-  }
+                                  ImplicitTypenameContext::No);
 
   /// Try to annotate a type or scope token, having already parsed an
   /// optional scope specifier. \p IsNewScope should be \c true unless the scope
@@ -566,7 +550,6 @@ public:
     StopAtSemi = 1 << 0, ///< Stop skipping at semicolon
     /// Stop skipping at specified token, but don't skip the token itself
     StopBeforeMatch = 1 << 1,
-    StopAtCodeCompletion = 1 << 2 ///< Stop at code completion
   };
 
   friend constexpr SkipUntilFlags operator|(SkipUntilFlags L,
@@ -623,10 +606,6 @@ private:
   // a statement).
   SourceLocation PrevTokLocation;
 
-  /// Tracks an expected type for the current token when parsing an expression.
-  /// Used by code completion for ranking.
-  PreferredTypeBuilder PreferredType;
-
   unsigned short ParenCount = 0, BracketCount = 0, BraceCount = 0;
   unsigned short MisplacedModuleBeginCount = 0;
 
@@ -661,11 +640,6 @@ private:
 
   std::unique_ptr<CommentHandler> CommentSemaHandler;
 
-  /// Gets set to true after calling ProduceSignatureHelp, it is for a
-  /// workaround to make sure ProduceSignatureHelp is only called at the deepest
-  /// function call.
-  bool CalledSignatureHelp = false;
-
   bool isTokenSEHExcept();
 
   /// Whether to skip parsing of function bodies.
@@ -693,7 +667,7 @@ private:
   /// isTokenSpecial - True if this token requires special consumption methods.
   bool isTokenSpecial() const {
     return isTokenStringLiteral() || isTokenParen() || isTokenBracket() ||
-           isTokenBrace() || Tok.is(tok::code_completion) || Tok.isAnnotation();
+           isTokenBrace() || Tok.isAnnotation();
   }
 
   /// Returns true if the current token is '=' or is a type of '='.
@@ -776,33 +750,8 @@ private:
     return PrevTokLocation;
   }
 
-  /// Consume the current code-completion token.
-  ///
-  /// This routine can be called to consume the code-completion token and
-  /// continue processing in special cases where \c cutOffParsing() isn't
-  /// desired, such as token caching or completion with lookahead.
-  SourceLocation ConsumeCodeCompletionToken() {
-    assert(Tok.is(tok::code_completion));
-    PrevTokLocation = Tok.getLocation();
-    PP.Lex(Tok);
-    return PrevTokLocation;
-  }
-
-  /// When we are consuming a code-completion token without having matched
-  /// specific position in the grammar, provide code-completion results based
-  /// on context.
-  ///
-  /// \returns the source location of the code-completion token.
-  SourceLocation handleUnexpectedCodeCompletionToken();
-
-  /// Abruptly cut off parsing; mainly used when we have reached the
-  /// code-completion point.
-  void cutOffParsing() {
-    if (PP.isCodeCompletionEnabled())
-      PP.setCodeCompletionReached();
-    // Cut off parsing by acting as if we reached the end-of-file.
-    Tok.setKind(tok::eof);
-  }
+  /// Abruptly cut off parsing by acting as if we reached the end-of-file.
+  void cutOffParsing() { Tok.setKind(tok::eof); }
 
   /// Determine if we're at the end of the file or at a transition
   /// between modules.
@@ -1170,19 +1119,6 @@ private:
   /// \endverbatim
   bool ParseModuleName(SourceLocation UseLoc,
                        SmallVectorImpl<IdentifierLoc> &Path, bool IsImport);
-
-  //===--------------------------------------------------------------------===//
-  // Preprocessor code-completion pass-through
-  void CodeCompleteDirective(bool InConditional) override;
-  void CodeCompleteInConditionalExclusion() override;
-  void CodeCompleteMacroName(bool IsDefinition) override;
-  void CodeCompletePreprocessorExpression() override;
-  void CodeCompleteMacroArgument(IdentifierInfo *Macro, MacroInfo *MacroInfo,
-                                 unsigned ArgumentIndex) override;
-  void CodeCompleteIncludedFile(llvm::StringRef Dir, bool IsAngled) override;
-  void CodeCompleteNaturalLanguage() override;
-  void CodeCompleteModuleImport(SourceLocation ImportLoc,
-                                ModuleIdPath Path) override;
 
   ///@}
 
@@ -2634,7 +2570,6 @@ private:
   void ParseTypeQualifierListOpt(
       DeclSpec &DS, unsigned AttrReqs = AR_AllAttributesParsed,
       bool AtomicOrPtrauthAllowed = true, bool IdentifierRequired = false,
-      llvm::function_ref<void()> CodeCompletionHandler = {},
       LateParsedAttrList *LateAttrs = nullptr);
 
   /// ParseDirectDeclarator
@@ -3083,11 +3018,7 @@ private:
   ///   If a keyword or an alternative token that satisfies the syntactic
   ///   requirements of an identifier is contained in an attribute-token,
   ///   it is considered an identifier.
-  IdentifierInfo *TryParseCXX11AttributeIdentifier(
-      SourceLocation &Loc,
-      SemaCodeCompletion::AttributeCompletion Completion =
-          SemaCodeCompletion::AttributeCompletion::None,
-      const IdentifierInfo *EnclosingScope = nullptr);
+  IdentifierInfo *TryParseCXX11AttributeIdentifier(SourceLocation &Loc);
 
   /// Parse uuid() attribute when it appears in a [] Microsoft attribute.
   void ParseMicrosoftUuidAttributeArgs(ParsedAttributes &Attrs);
@@ -3853,9 +3784,6 @@ private:
   /// of address-of gets special treatment due to member pointers. NotCastExpr
   /// is set to true if the token is not the start of a cast-expression, and no
   /// diagnostic is emitted in this case and no tokens are consumed.
-  /// In addition, isAddressOfOperand is propagated to SemaCodeCompletion
-  /// as a heuristic for function completions (to provide different behavior
-  /// when the user is likely taking the address of a function vs. calling it).
   ///
   /// \verbatim
   ///       cast-expression: [C99 6.5.4]
@@ -4183,8 +4111,6 @@ private:
   /// [C++0x]   braced-init-list
   /// \endverbatim
   bool ParseExpressionList(SmallVectorImpl<Expr *> &Exprs,
-                           llvm::function_ref<void()> ExpressionStarts =
-                               llvm::function_ref<void()>(),
                            bool FailImmediatelyOnInvalidExpr = false,
                            bool ParsingExpansionStmtInitList = false);
 
@@ -4563,38 +4489,12 @@ private:
   ///
   /// \param OnlyNamespace If true, only considers namespaces in lookup.
   ///
-  /// \param IsAddressOfOperand A hint indicating the expression is part of
-  /// an address-of operation (e.g. '&'). Used by code completion to filter
-  /// results; may not be set by all callers.
-  ///
-  /// \param IsInDeclarationContext A hint indicating whether the current
-  /// context is likely a declaration. Used by code completion to filter
-  /// results; may not be set by all callers.
-  ///
-  ///
   /// \returns true if there was an error parsing a scope specifier
   bool ParseOptionalCXXScopeSpecifier(
       CXXScopeSpec &SS, ParsedType ObjectType, bool ObjectHasErrors,
       bool EnteringContext, bool *MayBePseudoDestructor = nullptr,
       bool IsTypename = false, const IdentifierInfo **LastII = nullptr,
-      bool OnlyNamespace = false, bool InUsingDeclaration = false,
-      bool Disambiguation = false, bool IsAddressOfOperand = false,
-      bool IsInDeclarationContext = false);
-
-  bool ParseOptionalCXXScopeSpecifier(CXXScopeSpec &SS, ParsedType ObjectType,
-                                      bool ObjectHasErrors,
-                                      bool EnteringContext,
-                                      bool IsAddressOfOperand) {
-    return ParseOptionalCXXScopeSpecifier(
-        SS, ObjectType, ObjectHasErrors, EnteringContext,
-        /*MayBePseudoDestructor=*/nullptr,
-        /*IsTypename=*/false,
-        /*LastII=*/nullptr,
-        /*OnlyNamespace=*/false,
-        /*InUsingDeclaration=*/false,
-        /*Disambiguation=*/false,
-        /*IsAddressOfOperand=*/IsAddressOfOperand);
-  }
+      bool OnlyNamespace = false, bool Disambiguation = false);
 
   //===--------------------------------------------------------------------===//
   // C++11 5.1.2: Lambda expressions
@@ -5240,11 +5140,6 @@ private:
   /// \endverbatim
   ExprResult ParseExpansionInitList();
 
-  struct DesignatorCompletionInfo {
-    SmallVectorImpl<Expr *> &InitExprs;
-    QualType PreferredBaseType;
-  };
-
   /// ParseInitializerWithPotentialDesignator - Parse the 'initializer'
   /// production checking to see if the token stream starts with a designator.
   ///
@@ -5289,9 +5184,7 @@ private:
   /// NOTE: [OBC] allows '[ objc-receiver objc-message-args ]' as an
   /// initializer (because it is an expression).  We need to consider this case
   /// when parsing array designators.
-  ///
-  /// \p CodeCompleteCB is called with Designation parsed so far.
-  ExprResult ParseInitializerWithPotentialDesignator(DesignatorCompletionInfo);
+  ExprResult ParseInitializerWithPotentialDesignator();
 
   ExprResult createEmbedExpr();
 
@@ -6677,12 +6570,6 @@ public:
   ///
   Decl *ParseFunctionBody(Decl *D, ParseScope &BodyScope);
 
-  /// When in code-completion, skip parsing of the function/method body
-  /// unless the body contains the code-completion point.
-  ///
-  /// \returns true if the function body was skipped.
-  bool trySkippingFunctionBody();
-
   /// isDeclarationStatement - Disambiguates between a declaration or an
   /// expression statement, when parsing function bodies.
   ///
@@ -7362,10 +7249,7 @@ private:
   ///         template-argument
   ///         template-argument-list ',' template-argument
   /// \endverbatim
-  ///
-  /// \param Template is only used for code completion, and may be null.
-  bool ParseTemplateArgumentList(TemplateArgList &TemplateArgs,
-                                 TemplateTy Template, SourceLocation OpenLoc);
+  bool ParseTemplateArgumentList(TemplateArgList &TemplateArgs);
 
   /// Parse a C++ template template argument.
   ParsedTemplateArgument ParseTemplateTemplateArgument();
@@ -7435,7 +7319,6 @@ private:
   /// during the tentative parse are reverted.
   class TentativeParsingAction {
     Parser &P;
-    PreferredTypeBuilder PrevPreferredType;
     Token PrevTok;
     size_t PrevTentativelyDeclaredIdentifierCount;
     unsigned short PrevParenCount, PrevBracketCount, PrevBraceCount;
@@ -7443,7 +7326,7 @@ private:
 
   public:
     explicit TentativeParsingAction(Parser &p, bool Unannotated = false)
-        : P(p), PrevPreferredType(P.PreferredType) {
+        : P(p) {
       PrevTok = P.Tok;
       PrevTentativelyDeclaredIdentifierCount =
           P.TentativelyDeclaredIdentifiers.size();
@@ -7463,7 +7346,6 @@ private:
     void Revert() {
       assert(isActive && "Parsing action was finished!");
       P.PP.Backtrack();
-      P.PreferredType = PrevPreferredType;
       P.Tok = PrevTok;
       P.TentativelyDeclaredIdentifiers.resize(
           PrevTentativelyDeclaredIdentifierCount);

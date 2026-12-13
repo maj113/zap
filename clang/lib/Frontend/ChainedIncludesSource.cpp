@@ -145,7 +145,7 @@ clang::createChainedIncludesSource(CompilerInstance &CI,
     Clang->getASTContext().setASTMutationListener(
                                             consumer->GetASTMutationListener());
     Clang->setASTConsumer(std::move(consumer));
-    Clang->createSema(TU_Prefix, nullptr);
+    Clang->createSema(TU_Prefix);
 
     if (firstInclude) {
       Preprocessor &PP = Clang->getPreprocessor();

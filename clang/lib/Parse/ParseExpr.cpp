@@ -29,10 +29,10 @@
 #include "clang/Parse/Parser.h"
 #include "clang/Parse/RAIIObjectsForParser.h"
 #include "clang/Sema/DeclSpec.h"
+#include "clang/Sema/Designator.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/TypoCorrection.h"
 #include "llvm/ADT/SmallVector.h"
@@ -70,13 +70,6 @@ Parser::ParseExpressionWithLeadingExtension(SourceLocation ExtLoc) {
 
 ExprResult Parser::ParseAssignmentExpression(
     TypoCorrectionTypeBehavior CorrectionBehavior) {
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteExpression(
-        getCurScope(), PreferredType.get(Tok.getLocation()));
-    return ExprError();
-  }
-
   if (Tok.is(tok::kw_throw))
     return ParseThrowExpression();
   if (Tok.is(tok::kw_co_yield))
@@ -89,13 +82,6 @@ ExprResult Parser::ParseAssignmentExpression(
 }
 
 ExprResult Parser::ParseConditionalExpression() {
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteExpression(
-        getCurScope(), PreferredType.get(Tok.getLocation()));
-    return ExprError();
-  }
-
   ExprResult LHS = ParseCastExpression(
       CastParseKind::AnyCastExpr,
       /*isAddressOfOperand=*/false, TypoCorrectionTypeBehavior::AllowNonTypes);
@@ -315,10 +301,7 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
                                                getLangOpts().CPlusPlus11);
   SourceLocation ColonLoc;
 
-  auto SavedType = PreferredType;
   while (true) {
-    // Every iteration may rely on a preferred type for the whole expression.
-    PreferredType = SavedType;
     // If this token has a lower precedence than we are allowed to parse (e.g.
     // because we are called recursively, or because the token is not a binop),
     // then we are done!
@@ -449,8 +432,6 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
       }
     }
 
-    PreferredType.enterBinary(Actions, Tok.getLocation(), LHS.get(),
-                              OpToken.getKind());
     // Parse another leaf here for the RHS of the operator.
     // ParseCastExpression works here because all RHS expressions in C have it
     // as a prefix, at least. However, in C++, an assignment-expression could
@@ -741,7 +722,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                             bool isVectorLiteral, bool *NotPrimaryExpression) {
   ExprResult Res;
   tok::TokenKind SavedKind = Tok.getKind();
-  auto SavedType = PreferredType;
   NotCastExpr = false;
 
   // Are postfix-expression suffix operators permitted after this
@@ -920,7 +900,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
                Next.isOneOf(tok::coloncolon, tok::less, tok::l_paren,
                             tok::l_brace)) {
         // If TryAnnotateTypeOrScopeToken annotates the token, tail recurse.
-        if (TryAnnotateTypeOrScopeToken(isAddressOfOperand))
+        if (TryAnnotateTypeOrScopeToken())
           return ExprError();
         if (!Tok.is(tok::identifier))
           return ParseCastExpression(ParseKind, isAddressOfOperand, NotCastExpr,
@@ -941,12 +921,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
          (&II == Ident_super && getCurScope()->isInObjcMethodScope()))) {
       ConsumeToken();
 
-      if (Tok.is(tok::code_completion) && &II != Ident_super) {
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteObjCClassPropertyRefExpr(
-            getCurScope(), II, ILoc, ExprStatementTokLoc == ILoc);
-        return ExprError();
-      }
       // Allow either an identifier or the keyword 'class' (in C++).
       if (Tok.isNot(tok::identifier) &&
           !(getLangOpts().CPlusPlus && Tok.is(tok::kw_class))) {
@@ -966,10 +940,8 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     // that identifier, this is probably a message send with a missing open
     // bracket. Treat it as such.
     if (getLangOpts().ObjC && &II == Ident_super && !InMessageExpression &&
-        getCurScope()->isInObjcMethodScope() &&
-        ((Tok.is(tok::identifier) &&
-         (NextToken().is(tok::colon) || NextToken().is(tok::r_square))) ||
-         Tok.is(tok::code_completion))) {
+        getCurScope()->isInObjcMethodScope() && Tok.is(tok::identifier) &&
+        (NextToken().is(tok::colon) || NextToken().is(tok::r_square))) {
       Res = ParseObjCMessageExpressionBody(SourceLocation(), ILoc, nullptr,
                                            nullptr);
       break;
@@ -978,14 +950,10 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     // If we have an Objective-C class name followed by an identifier
     // and either ':' or ']', this is an Objective-C class message
     // send that's missing the opening '['. Recovery
-    // appropriately. Also take this path if we're performing code
-    // completion after an Objective-C class name.
-    if (getLangOpts().ObjC &&
-        ((Tok.is(tok::identifier) && !InMessageExpression) ||
-         Tok.is(tok::code_completion))) {
+    // appropriately.
+    if (getLangOpts().ObjC && Tok.is(tok::identifier) && !InMessageExpression) {
       const Token& Next = NextToken();
-      if (Tok.is(tok::code_completion) ||
-          Next.is(tok::colon) || Next.is(tok::r_square))
+      if (Next.is(tok::colon) || Next.is(tok::r_square))
         if (ParsedType Typ = Actions.getTypeName(II, ILoc, getCurScope()))
           if (Typ.get()->isObjCObjectOrInterfaceType()) {
             // Fake up a Declarator to use with ActOnTypeName.
@@ -1107,8 +1075,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     Token SavedTok = Tok;
     ConsumeToken();
 
-    PreferredType.enterUnary(Actions, Tok.getLocation(), SavedTok.getKind(),
-                             SavedTok.getLocation());
     // One special case is implicitly handled here: if the preceding tokens are
     // an ambiguous cast expression, such as "(T())++", then we recurse to
     // determine whether the '++' is prefix or postfix.
@@ -1139,8 +1105,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
       *NotPrimaryExpression = true;
     // Special treatment because of member pointers
     SourceLocation SavedLoc = ConsumeToken();
-    PreferredType.enterUnary(Actions, Tok.getLocation(), tok::amp, SavedLoc);
-
     Res = ParseCastExpression(CastParseKind::AnyCastExpr,
                               /*isAddressOfOperand=*/true);
     if (!Res.isInvalid()) {
@@ -1163,7 +1127,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     if (NotPrimaryExpression)
       *NotPrimaryExpression = true;
     SourceLocation SavedLoc = ConsumeToken();
-    PreferredType.enterUnary(Actions, Tok.getLocation(), SavedKind, SavedLoc);
     Res = ParseCastExpression(CastParseKind::AnyCastExpr);
     if (!Res.isInvalid()) {
       Expr *Arg = Res.get();
@@ -1535,13 +1498,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::caret:
     Res = ParseBlockLiteralExpression();
     break;
-  case tok::code_completion: {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteExpression(
-        getCurScope(), PreferredType.get(Tok.getLocation()),
-        /*IsParenthesized=*/false, /*IsAddressOfOperand=*/isAddressOfOperand);
-    return ExprError();
-  }
 #define TRANSFORM_TYPE_TRAIT_DEF(_, Trait) case tok::kw___##Trait:
 #include "clang/Basic/BuiltinTraits.inc"
     // HACK: libstdc++ uses some of the transform-type-traits as alias
@@ -1626,7 +1582,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   }
 
   // These can be followed by postfix-expr pieces.
-  PreferredType = SavedType;
   Res = ParsePostfixExpressionSuffix(Res);
   return Res;
 }
@@ -1636,20 +1591,8 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
   // Now that the primary-expression piece of the postfix-expression has been
   // parsed, see if there are any postfix-expression pieces here.
   SourceLocation Loc;
-  auto SavedType = PreferredType;
   while (true) {
-    // Each iteration relies on preferred type for the whole expression.
-    PreferredType = SavedType;
     switch (Tok.getKind()) {
-    case tok::code_completion:
-      if (InMessageExpression)
-        return LHS;
-
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompletePostfixExpression(
-          getCurScope(), LHS, PreferredType.get(Tok.getLocation()));
-      return ExprError();
-
     case tok::identifier:
       // If we see identifier: after an expression, and we're not already in a
       // message send, then this is probably a message send with a missing
@@ -1686,7 +1629,6 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       Loc = T.getOpenLocation();
       ExprVector ArgExprs;
       bool HasError = false;
-      PreferredType.enterSubscript(Actions, Tok.getLocation(), LHS.get());
 
       if (!getLangOpts().CPlusPlus23) {
         ExprResult Idx;
@@ -1727,27 +1669,9 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       Loc = PT.getOpenLocation();
 
       ExprVector ArgExprs;
-      auto RunSignatureHelp = [&]() -> QualType {
-        QualType PreferredType =
-            Actions.CodeCompletion().ProduceCallSignatureHelp(
-                LHS.get(), ArgExprs, PT.getOpenLocation());
-        CalledSignatureHelp = true;
-        return PreferredType;
-      };
       bool ExpressionListIsInvalid = false;
-      if (Tok.isNot(tok::r_paren)) {
-        if ((ExpressionListIsInvalid = ParseExpressionList(ArgExprs, [&] {
-               PreferredType.enterFunctionArgument(Tok.getLocation(),
-                                                   RunSignatureHelp);
-             }))) {
-          // If we got an error when parsing expression list, we don't call
-          // the CodeCompleteCall handler inside the parser. So call it here
-          // to make sure we get overload suggestions even when we are in the
-          // middle of a parameter.
-          if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-            RunSignatureHelp();
-        }
-      }
+      if (Tok.isNot(tok::r_paren))
+        ExpressionListIsInvalid = ParseExpressionList(ArgExprs);
 
       // Match the ')'.
       if (LHS.isInvalid()) {
@@ -1799,8 +1723,6 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       bool MayBePseudoDestructor = false;
       Expr* OrigLHS = !LHS.isInvalid() ? LHS.get() : nullptr;
 
-      PreferredType.enterMemAccess(Actions, Tok.getLocation(), OrigLHS);
-
       if (getLangOpts().CPlusPlus && !LHS.isInvalid()) {
         Expr *Base = OrigLHS;
         const Type* BaseType = Base->getType().getTypePtrOrNull();
@@ -1816,49 +1738,13 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
         LHS = Actions.ActOnStartCXXMemberReference(getCurScope(), Base, OpLoc,
                                                    OpKind, ObjectType,
                                                    MayBePseudoDestructor);
-        if (LHS.isInvalid()) {
-          // Clang will try to perform expression based completion as a
-          // fallback, which is confusing in case of member references. So we
-          // stop here without any completions.
-          if (Tok.is(tok::code_completion)) {
-            cutOffParsing();
-            return ExprError();
-          }
+        if (LHS.isInvalid())
           break;
-        }
         ParseOptionalCXXScopeSpecifier(
             SS, ObjectType, LHS.get() && LHS.get()->containsErrors(),
             /*EnteringContext=*/false, &MayBePseudoDestructor);
         if (SS.isNotEmpty())
           ObjectType = nullptr;
-      }
-
-      if (Tok.is(tok::code_completion)) {
-        tok::TokenKind CorrectedOpKind =
-            OpKind == tok::arrow ? tok::period : tok::arrow;
-        ExprResult CorrectedLHS(/*Invalid=*/true);
-        if (getLangOpts().CPlusPlus && OrigLHS) {
-          // FIXME: Creating a TentativeAnalysisScope from outside Sema is a
-          // hack.
-          Sema::TentativeAnalysisScope Trap(Actions);
-          CorrectedLHS = Actions.ActOnStartCXXMemberReference(
-              getCurScope(), OrigLHS, OpLoc, CorrectedOpKind, ObjectType,
-              MayBePseudoDestructor);
-        }
-
-        Expr *Base = LHS.get();
-        Expr *CorrectedBase = CorrectedLHS.get();
-        if (!CorrectedBase && !getLangOpts().CPlusPlus)
-          CorrectedBase = Base;
-
-        // Code completion for a member access expression.
-        cutOffParsing();
-        Actions.CodeCompletion().CodeCompleteMemberReferenceExpr(
-            getCurScope(), Base, CorrectedBase, OpLoc, OpKind == tok::arrow,
-            Base && ExprStatementTokLoc == Base->getBeginLoc(),
-            PreferredType.get(Tok.getLocation()));
-
-        return ExprError();
       }
 
       if (MayBePseudoDestructor && !LHS.isInvalid()) {
@@ -2230,18 +2116,8 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
       return ExprError();
     }
 
-    auto TriggerCompletion = [&](const Designation &D) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteOffsetOfDesignator(
-          Actions.GetTypeFromParser(Ty.get()), D);
-    };
-
     // We must have at least one identifier here.
     Designation D;
-    if (Tok.is(tok::code_completion)) {
-      TriggerCompletion(D);
-      return ExprError();
-    }
     if (Tok.isNot(tok::identifier)) {
       Diag(Tok, diag::err_expected) << tok::identifier;
       SkipUntil(tok::r_paren, StopAtSemi);
@@ -2258,10 +2134,6 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
         // offsetof-member-designator: offsetof-member-designator '.' identifier
         SourceLocation DotLoc = ConsumeToken();
 
-        if (Tok.is(tok::code_completion)) {
-          TriggerCompletion(D);
-          return ExprError();
-        }
         if (Tok.isNot(tok::identifier)) {
           Diag(Tok, diag::err_expected) << tok::identifier;
           SkipUntil(tok::r_paren, StopAtSemi);
@@ -2289,14 +2161,6 @@ ExprResult Parser::ParseBuiltinPrimaryExpression() {
         ArrayD.setRBracketLoc(ST.getCloseLocation());
         D.AddDesignator(ArrayD);
       } else {
-        // A code-completion token here (e.g. cursor right after `]`) is past
-        // the point where a field can be applied without a leading `.`. Drop
-        // it on the floor rather than leak into outer-scope completion or
-        // emit field suggestions that wouldn't compose.
-        if (Tok.is(tok::code_completion)) {
-          cutOffParsing();
-          return ExprError();
-        }
         if (Tok.isNot(tok::r_paren)) {
           PT.consumeClose();
           Res = ExprError();
@@ -2438,19 +2302,9 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
     return ExprError();
   SourceLocation OpenLoc = T.getOpenLocation();
 
-  PreferredType.enterParenExpr(Tok.getLocation(), OpenLoc);
-
   ExprResult Result(true);
   bool isAmbiguousTypeId;
   CastTy = nullptr;
-
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteExpression(
-        getCurScope(), PreferredType.get(Tok.getLocation()),
-        /*IsParenthesized=*/ExprType >= ParenParseOption::CompoundLiteral);
-    return ExprError();
-  }
 
   // Diagnose use of bridge casts in non-arc mode.
   bool BridgeCast = (getLangOpts().ObjC &&
@@ -2533,7 +2387,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
     ColonProtection.restore();
     RParenLoc = T.getCloseLocation();
 
-    PreferredType.enterTypeCast(Tok.getLocation(), Ty.get().get());
     ExprResult SubExpr = ParseCastExpression(CastParseKind::AnyCastExpr);
 
     if (Ty.isInvalid() || SubExpr.isInvalid())
@@ -2623,7 +2476,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
           return ExprError();
         }
 
-        PreferredType.enterTypeCast(Tok.getLocation(), CastTy.get());
         // Parse the cast-expression that follows it next.
         // TODO: For cast expression with CastTy.
         Result = ParseCastExpression(
@@ -2699,7 +2551,6 @@ Parser::ParseCompoundLiteralExpression(ParsedType Ty,
   assert(Tok.is(tok::l_brace) && "Not a compound literal!");
   if (!getLangOpts().C99)   // Compound literals don't exist in C90.
     Diag(LParenLoc, diag::ext_c99_compound_literal);
-  PreferredType.enterTypeCast(Tok.getLocation(), Ty.get());
   ExprResult Result = ParseInitializer();
   if (!Result.isInvalid() && Ty)
     return Actions.ActOnCompoundLiteral(LParenLoc, Ty, RParenLoc, Result.get());
@@ -2899,18 +2750,14 @@ void Parser::injectEmbedTokens() {
   }
   PP.EnterTokenStream(std::move(Toks), /*DisableMacroExpansion=*/true,
                       /*IsReinject=*/true);
-  ConsumeAnyToken(/*ConsumeCodeCompletionTok=*/true);
+  ConsumeAnyToken();
 }
 
 bool Parser::ParseExpressionList(SmallVectorImpl<Expr *> &Exprs,
-                                 llvm::function_ref<void()> ExpressionStarts,
                                  bool FailImmediatelyOnInvalidExpr,
                                  bool ParsingExpansionStmtInitList) {
   bool SawError = false;
   while (true) {
-    if (ExpressionStarts)
-      ExpressionStarts();
-
     ExprResult Expr;
     if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace)) {
       Diag(Tok, diag::compat_cxx11_generalized_initializer_lists);
@@ -2920,16 +2767,6 @@ bool Parser::ParseExpressionList(SmallVectorImpl<Expr *> &Exprs,
 
     if (Tok.is(tok::ellipsis))
       Expr = Actions.ActOnPackExpansion(Expr.get(), ConsumeToken());
-    else if (Tok.is(tok::code_completion)) {
-      // There's nothing to suggest in here as we parsed a full expression.
-      // Instead fail and propagate the error since caller might have something
-      // the suggest, e.g. signature help in function call. Note that this is
-      // performed before pushing the \p Expr, so that signature help can report
-      // current argument correctly.
-      SawError = true;
-      cutOffParsing();
-      break;
-    }
     if (Expr.isInvalid()) {
       SawError = true;
       if (FailImmediatelyOnInvalidExpr)
@@ -2979,13 +2816,6 @@ bool Parser::ParseSimpleExpressionList(SmallVectorImpl<Expr *> &Exprs) {
 }
 
 void Parser::ParseBlockId(SourceLocation CaretLoc) {
-  if (Tok.is(tok::code_completion)) {
-    cutOffParsing();
-    Actions.CodeCompletion().CodeCompleteOrdinaryName(
-        getCurScope(), SemaCodeCompletion::PCC_Type);
-    return;
-  }
-
   // Parse the specifier-qualifier-list piece.
   DeclSpec DS(AttrFactory);
   ParseSpecifierQualifierList(DS);
@@ -3151,11 +2981,6 @@ std::optional<AvailabilitySpec> Parser::ParseAvailabilitySpec() {
     return AvailabilitySpec(ConsumeToken());
   } else {
     // Parse the platform name.
-    if (Tok.is(tok::code_completion)) {
-      cutOffParsing();
-      Actions.CodeCompletion().CodeCompleteAvailabilityPlatformName();
-      return std::nullopt;
-    }
     if (Tok.isNot(tok::identifier)) {
       Diag(Tok, diag::err_avail_query_expected_platform_name);
       return std::nullopt;
