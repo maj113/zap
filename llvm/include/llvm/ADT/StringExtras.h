@@ -302,30 +302,35 @@ template <typename N> bool to_integer(StringRef S, N &Num, unsigned Base = 0) {
   return !S.getAsInteger(Base, Num);
 }
 
-namespace detail {
-template <typename N>
-inline bool to_float(const Twine &T, N &Num, N (*StrTo)(const char *, char **)) {
-  SmallString<32> Storage;
-  StringRef S = T.toNullTerminatedStringRef(Storage);
-  char *End;
-  N Temp = StrTo(S.data(), &End);
-  if (*End != '\0')
-    return false;
-  Num = Temp;
-  return true;
-}
-}
+/// The number at the start of \p S as the C library's strtod reads it in the C
+/// locale (spaces, a sign, decimal or hex digits, inf, nan, the UCRT's NaNs);
+/// \p Length is the number of characters it takes, 0 without a number.
+LLVM_ABI double parseDoublePrefix(StringRef S, size_t &Length);
+/// The same as strtof reads it.
+LLVM_ABI float parseFloatPrefix(StringRef S, size_t &Length);
 
+/// Whether all of \p T is a number as strtod (strtof) reads it, stored in
+/// \p Num; the empty string is 0.
 inline bool to_float(const Twine &T, float &Num) {
-  return detail::to_float(T, Num, strtof);
+  SmallString<32> Storage;
+  StringRef S = T.toStringRef(Storage);
+  size_t Length;
+  float Value = parseFloatPrefix(S, Length);
+  if (Length != S.size() && S[Length])
+    return false;
+  Num = Value;
+  return true;
 }
 
 inline bool to_float(const Twine &T, double &Num) {
-  return detail::to_float(T, Num, strtod);
-}
-
-inline bool to_float(const Twine &T, long double &Num) {
-  return detail::to_float(T, Num, strtold);
+  SmallString<32> Storage;
+  StringRef S = T.toStringRef(Storage);
+  size_t Length;
+  double Value = parseDoublePrefix(S, Length);
+  if (Length != S.size() && S[Length])
+    return false;
+  Num = Value;
+  return true;
 }
 
 template <typename String = std::string>

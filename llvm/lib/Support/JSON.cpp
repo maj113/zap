@@ -404,9 +404,9 @@ bool Parser::parseNumber(char First, Value &Out) {
     return true;
   }
   // If it's not an integer
-  char *End;
-  Out = std::strtod(S.c_str(), &End);
-  return End == S.end() || parseError("Invalid JSON value (number?)");
+  size_t Length;
+  Out = parseDoublePrefix(S, Length);
+  return Length == S.size() || parseError("Invalid JSON value (number?)");
 }
 
 bool Parser::parseString(std::string &Out) {
