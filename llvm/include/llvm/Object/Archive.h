@@ -214,9 +214,6 @@ public:
     uint64_t getDataOffset() const { return getChildOffset() + StartOfFile; }
 
     LLVM_ABI Expected<MemoryBufferRef> getMemoryBufferRef() const;
-
-    LLVM_ABI Expected<std::unique_ptr<Binary>>
-    getAsBinary(LLVMContext *Context = nullptr) const;
   };
 
   class ChildFallibleIterator {
@@ -333,9 +330,6 @@ public:
   Expected<iterator_range<symbol_iterator>> ec_symbols() const;
 
   static bool classof(Binary const *v) { return v->isArchive(); }
-
-  // check if a symbol is in the archive
-  Expected<std::optional<Child>> findSym(StringRef name) const;
 
   bool isEmpty() const;
   bool hasSymbolTable() const;

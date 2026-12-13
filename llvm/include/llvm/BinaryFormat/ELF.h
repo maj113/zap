@@ -951,15 +951,6 @@ enum {
 
 constexpr unsigned CREL_HDR_ADDEND = 4;
 
-/// Convert an architecture name into ELF's e_machine value.
-LLVM_ABI uint16_t convertArchNameToEMachine(StringRef Arch);
-
-/// Convert an ELF's e_machine value into an architecture name.
-LLVM_ABI StringRef convertEMachineToArchName(uint16_t EMachine);
-
-// Convert a triple's architecture to ELF's e_machine value.
-LLVM_ABI uint16_t convertTripleArchTypeToEMachine(Triple::ArchType ArchType);
-
 } // end namespace ELF
 } // end namespace llvm
 

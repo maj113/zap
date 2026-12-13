@@ -37,20 +37,9 @@ template <typename T> class ArrayRef;
 namespace object {
 
 class Arm64XRelocRef;
-class BaseRelocRef;
-class DelayImportDirectoryEntryRef;
 class DynamicRelocRef;
-class ExportDirectoryEntryRef;
-class ImportDirectoryEntryRef;
-class ImportedSymbolRef;
 class ResourceSectionRef;
 
-using import_directory_iterator = content_iterator<ImportDirectoryEntryRef>;
-using delay_import_directory_iterator =
-    content_iterator<DelayImportDirectoryEntryRef>;
-using export_directory_iterator = content_iterator<ExportDirectoryEntryRef>;
-using imported_symbol_iterator = content_iterator<ImportedSymbolRef>;
-using base_reloc_iterator = content_iterator<BaseRelocRef>;
 using dynamic_reloc_iterator = content_iterator<DynamicRelocRef>;
 using arm64x_reloc_iterator = content_iterator<Arm64XRelocRef>;
 
@@ -189,28 +178,6 @@ struct debug_directory {
   support::ulittle32_t AddressOfRawData;
   support::ulittle32_t PointerToRawData;
 };
-
-template <typename IntTy>
-struct import_lookup_table_entry {
-  IntTy Data;
-
-  bool isOrdinal() const { return Data < 0; }
-
-  uint16_t getOrdinal() const {
-    assert(isOrdinal() && "ILT entry is not an ordinal!");
-    return Data & 0xFFFF;
-  }
-
-  uint32_t getHintNameRVA() const {
-    assert(!isOrdinal() && "ILT entry is not a Hint/Name RVA!");
-    return Data & 0xFFFFFFFF;
-  }
-};
-
-using import_lookup_table_entry32 =
-    import_lookup_table_entry<support::little32_t>;
-using import_lookup_table_entry64 =
-    import_lookup_table_entry<support::little64_t>;
 
 struct delay_import_directory_table_entry {
   // dumpbin reports this field as "Characteristics" instead of "Attributes".
@@ -567,11 +534,6 @@ struct coff_import_directory_table_entry {
   support::ulittle32_t ForwarderChain;
   support::ulittle32_t NameRVA;
   support::ulittle32_t ImportAddressTableRVA;
-
-  bool isNull() const {
-    return ImportLookupTableRVA == 0 && TimeDateStamp == 0 &&
-           ForwarderChain == 0 && NameRVA == 0 && ImportAddressTableRVA == 0;
-  }
 };
 
 template <typename IntTy>
@@ -794,13 +756,6 @@ struct coff_base_reloc_block_header {
   support::ulittle32_t BlockSize;
 };
 
-struct coff_base_reloc_block_entry {
-  support::ulittle16_t Data;
-
-  int getType() const { return Data >> 12; }
-  int getOffset() const { return Data & ((1 << 12) - 1); }
-};
-
 struct coff_resource_dir_entry {
   union {
     support::ulittle32_t NameOffset;
@@ -883,8 +838,6 @@ class LLVM_ABI COFFObjectFile : public ObjectFile {
 private:
   COFFObjectFile(MemoryBufferRef Object);
 
-  friend class ImportDirectoryEntryRef;
-  friend class ExportDirectoryEntryRef;
   const coff_file_header *COFFHeader;
   const coff_bigobj_file_header *COFFBigObjHeader;
   const pe32_header *PE32Header;
@@ -1089,9 +1042,7 @@ public:
   const coff_section *getCOFFSection(const SectionRef &Section) const;
   COFFSymbolRef getCOFFSymbol(const DataRefImpl &Ref) const;
   COFFSymbolRef getCOFFSymbol(const SymbolRef &Symbol) const;
-  const coff_relocation *getCOFFRelocation(const RelocationRef &Reloc) const;
   unsigned getSectionID(SectionRef Sec) const;
-  unsigned getSymbolSectionID(SymbolRef Sym) const;
 
   uint8_t getBytesInAddress() const override;
   StringRef getFileFormatName() const override;
@@ -1099,37 +1050,12 @@ public:
   Expected<SubtargetFeatures> getFeatures() const override {
     return SubtargetFeatures();
   }
-  std::unique_ptr<MemoryBuffer> getHybridObjectView() const;
   std::optional<MemoryBufferRef> findHybridObjectSection() const;
   std::unique_ptr<MemoryBuffer> stripHybridSection() const;
 
-  import_directory_iterator import_directory_begin() const;
-  import_directory_iterator import_directory_end() const;
-  delay_import_directory_iterator delay_import_directory_begin() const;
-  delay_import_directory_iterator delay_import_directory_end() const;
-  export_directory_iterator export_directory_begin() const;
-  export_directory_iterator export_directory_end() const;
-  base_reloc_iterator base_reloc_begin() const;
-  base_reloc_iterator base_reloc_end() const;
   dynamic_reloc_iterator dynamic_reloc_begin() const;
   dynamic_reloc_iterator dynamic_reloc_end() const;
-  const debug_directory *debug_directory_begin() const {
-    return DebugDirectoryBegin;
-  }
-  const debug_directory *debug_directory_end() const {
-    return DebugDirectoryEnd;
-  }
-
-  iterator_range<import_directory_iterator> import_directories() const;
-  iterator_range<delay_import_directory_iterator>
-      delay_import_directories() const;
-  iterator_range<export_directory_iterator> export_directories() const;
-  iterator_range<base_reloc_iterator> base_relocs() const;
   iterator_range<dynamic_reloc_iterator> dynamic_relocs() const;
-  iterator_range<const debug_directory *> debug_directories() const {
-    return make_range(debug_directory_begin(), debug_directory_end());
-  }
-
   const coff_tls_directory32 *getTLSDirectory32() const {
     return TLSDirectory32;
   }
@@ -1175,8 +1101,6 @@ public:
   Expected<StringRef> getSymbolName(COFFSymbolRef Symbol) const;
   Expected<StringRef> getSymbolName(const coff_symbol_generic *Symbol) const;
 
-  ArrayRef<uint8_t> getSymbolAuxData(COFFSymbolRef Symbol) const;
-
   uint32_t getSymbolIndex(COFFSymbolRef Symbol) const;
 
   size_t getSymbolTableEntrySize() const {
@@ -1195,31 +1119,8 @@ public:
                            ArrayRef<uint8_t> &Res) const;
 
   uint64_t getImageBase() const;
-  Error getVaPtr(uint64_t VA, uintptr_t &Res) const;
   Error getRvaPtr(uint32_t Rva, uintptr_t &Res,
                   const char *ErrorContext = nullptr) const;
-
-  /// Given an RVA base and size, returns a valid array of bytes or an error
-  /// code if the RVA and size is not contained completely within a valid
-  /// section.
-  Error getRvaAndSizeAsBytes(uint32_t RVA, uint32_t Size,
-                             ArrayRef<uint8_t> &Contents,
-                             const char *ErrorContext = nullptr) const;
-
-  Error getHintName(uint32_t Rva, uint16_t &Hint,
-                              StringRef &Name) const;
-
-  /// Get PDB information out of a codeview debug directory entry.
-  Error getDebugPDBInfo(const debug_directory *DebugDir,
-                        const codeview::DebugInfo *&Info,
-                        StringRef &PDBFileName) const;
-
-  /// Get PDB information from an executable. If the information is not present,
-  /// Info will be set to nullptr and PDBFileName will be empty. An error is
-  /// returned only on corrupt object files. Convenience accessor that can be
-  /// used if the debug directory is not already handy.
-  Error getDebugPDBInfo(const codeview::DebugInfo *&Info,
-                        StringRef &PDBFileName) const;
 
   bool isRelocatableObject() const override;
   bool is64() const { return PE32PlusHeader; }
@@ -1227,133 +1128,6 @@ public:
   StringRef mapDebugSectionName(StringRef Name) const override;
 
   static bool classof(const Binary *v) { return v->isCOFF(); }
-};
-
-// The iterator for the import directory table.
-class ImportDirectoryEntryRef {
-public:
-  ImportDirectoryEntryRef() = default;
-  ImportDirectoryEntryRef(const coff_import_directory_table_entry *Table,
-                          uint32_t I, const COFFObjectFile *Owner)
-      : ImportTable(Table), Index(I), OwningObject(Owner) {}
-
-  LLVM_ABI bool operator==(const ImportDirectoryEntryRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  LLVM_ABI imported_symbol_iterator imported_symbol_begin() const;
-  LLVM_ABI imported_symbol_iterator imported_symbol_end() const;
-  LLVM_ABI iterator_range<imported_symbol_iterator> imported_symbols() const;
-
-  LLVM_ABI imported_symbol_iterator lookup_table_begin() const;
-  LLVM_ABI imported_symbol_iterator lookup_table_end() const;
-  LLVM_ABI iterator_range<imported_symbol_iterator>
-  lookup_table_symbols() const;
-
-  LLVM_ABI Error getName(StringRef &Result) const;
-  LLVM_ABI Error getImportLookupTableRVA(uint32_t &Result) const;
-  LLVM_ABI Error getImportAddressTableRVA(uint32_t &Result) const;
-
-  LLVM_ABI Error
-  getImportTableEntry(const coff_import_directory_table_entry *&Result) const;
-
-private:
-  const coff_import_directory_table_entry *ImportTable;
-  uint32_t Index;
-  const COFFObjectFile *OwningObject = nullptr;
-};
-
-class DelayImportDirectoryEntryRef {
-public:
-  DelayImportDirectoryEntryRef() = default;
-  DelayImportDirectoryEntryRef(const delay_import_directory_table_entry *T,
-                               uint32_t I, const COFFObjectFile *Owner)
-      : Table(T), Index(I), OwningObject(Owner) {}
-
-  LLVM_ABI bool operator==(const DelayImportDirectoryEntryRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  LLVM_ABI imported_symbol_iterator imported_symbol_begin() const;
-  LLVM_ABI imported_symbol_iterator imported_symbol_end() const;
-  LLVM_ABI iterator_range<imported_symbol_iterator> imported_symbols() const;
-
-  LLVM_ABI Error getName(StringRef &Result) const;
-  LLVM_ABI Error
-  getDelayImportTable(const delay_import_directory_table_entry *&Result) const;
-  LLVM_ABI Error getImportAddress(int AddrIndex, uint64_t &Result) const;
-
-private:
-  const delay_import_directory_table_entry *Table;
-  uint32_t Index;
-  const COFFObjectFile *OwningObject = nullptr;
-};
-
-// The iterator for the export directory table entry.
-class ExportDirectoryEntryRef {
-public:
-  ExportDirectoryEntryRef() = default;
-  ExportDirectoryEntryRef(const export_directory_table_entry *Table, uint32_t I,
-                          const COFFObjectFile *Owner)
-      : ExportTable(Table), Index(I), OwningObject(Owner) {}
-
-  LLVM_ABI bool operator==(const ExportDirectoryEntryRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  LLVM_ABI Error getDllName(StringRef &Result) const;
-  LLVM_ABI Error getOrdinalBase(uint32_t &Result) const;
-  LLVM_ABI Error getOrdinal(uint32_t &Result) const;
-  LLVM_ABI Error getExportRVA(uint32_t &Result) const;
-  LLVM_ABI Error getSymbolName(StringRef &Result) const;
-
-  LLVM_ABI Error isForwarder(bool &Result) const;
-  LLVM_ABI Error getForwardTo(StringRef &Result) const;
-
-private:
-  const export_directory_table_entry *ExportTable;
-  uint32_t Index;
-  const COFFObjectFile *OwningObject = nullptr;
-};
-
-class ImportedSymbolRef {
-public:
-  ImportedSymbolRef() = default;
-  ImportedSymbolRef(const import_lookup_table_entry32 *Entry, uint32_t I,
-                    const COFFObjectFile *Owner)
-      : Entry32(Entry), Entry64(nullptr), Index(I), OwningObject(Owner) {}
-  ImportedSymbolRef(const import_lookup_table_entry64 *Entry, uint32_t I,
-                    const COFFObjectFile *Owner)
-      : Entry32(nullptr), Entry64(Entry), Index(I), OwningObject(Owner) {}
-
-  LLVM_ABI bool operator==(const ImportedSymbolRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  LLVM_ABI Error getSymbolName(StringRef &Result) const;
-  LLVM_ABI Error isOrdinal(bool &Result) const;
-  LLVM_ABI Error getOrdinal(uint16_t &Result) const;
-  LLVM_ABI Error getHintNameRVA(uint32_t &Result) const;
-
-private:
-  const import_lookup_table_entry32 *Entry32;
-  const import_lookup_table_entry64 *Entry64;
-  uint32_t Index;
-  const COFFObjectFile *OwningObject = nullptr;
-};
-
-class BaseRelocRef {
-public:
-  BaseRelocRef() = default;
-  BaseRelocRef(const coff_base_reloc_block_header *Header,
-               const COFFObjectFile *Owner)
-      : Header(Header), Index(0) {}
-
-  LLVM_ABI bool operator==(const BaseRelocRef &Other) const;
-  LLVM_ABI void moveNext();
-
-  LLVM_ABI Error getType(uint8_t &Type) const;
-  LLVM_ABI Error getRVA(uint32_t &Result) const;
-
-private:
-  const coff_base_reloc_block_header *Header;
-  uint32_t Index;
 };
 
 class DynamicRelocRef {

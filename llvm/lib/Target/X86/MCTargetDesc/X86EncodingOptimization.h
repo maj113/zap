@@ -21,7 +21,6 @@ bool optimizeShiftRotateWithImmediateOne(MCInst &MI);
 bool optimizeVPCMPWithImmediateOneOrSix(MCInst &MI);
 bool optimizeMOVSX(MCInst &MI);
 bool optimizeToFixedRegisterOrShortImmediateForm(MCInst &MI);
-unsigned getOpcodeForShortImmediateForm(unsigned Opcode);
 unsigned getOpcodeForLongImmediateForm(unsigned Opcode);
 } // namespace X86
 } // namespace llvm

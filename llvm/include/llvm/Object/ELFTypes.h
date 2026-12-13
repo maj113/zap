@@ -57,7 +57,6 @@ template <class ELFT> struct Elf_GnuHash_Impl;
 template <class ELFT> struct Elf_Chdr_Impl;
 template <class ELFT> struct Elf_Nhdr_Impl;
 template <class ELFT> class Elf_Note_Impl;
-template <class ELFT> class Elf_Note_Iterator_Impl;
 template <class ELFT> struct Elf_CGProfile_Impl;
 
 template <endianness E, bool Is64> struct ELFType {
@@ -89,7 +88,6 @@ public:
   using Chdr = Elf_Chdr_Impl<ELFType<E, Is64>>;
   using Nhdr = Elf_Nhdr_Impl<ELFType<E, Is64>>;
   using Note = Elf_Note_Impl<ELFType<E, Is64>>;
-  using NoteIterator = Elf_Note_Iterator_Impl<ELFType<E, Is64>>;
   using CGProfile = Elf_CGProfile_Impl<ELFType<E, Is64>>;
   using DynRange = ArrayRef<Dyn>;
   using ShdrRange = ArrayRef<Shdr>;
@@ -145,7 +143,6 @@ using ELF64BE = ELFType<llvm::endianness::big, true>;
   using Elf_Chdr = typename ELFT::Chdr;                                        \
   using Elf_Nhdr = typename ELFT::Nhdr;                                        \
   using Elf_Note = typename ELFT::Note;                                        \
-  using Elf_Note_Iterator = typename ELFT::NoteIterator;                       \
   using Elf_CGProfile = typename ELFT::CGProfile;                              \
   using Elf_Dyn_Range = typename ELFT::DynRange;                               \
   using Elf_Shdr_Range = typename ELFT::ShdrRange;                             \
@@ -426,9 +423,6 @@ struct Elf_Rel_Impl<ELFType<Endianness, false>, false> {
   void setSymbol(uint32_t s, bool IsMips64EL) {
     setSymbolAndType(s, getType(IsMips64EL), IsMips64EL);
   }
-  void setType(unsigned char t, bool IsMips64EL) {
-    setSymbolAndType(getSymbol(IsMips64EL), t, IsMips64EL);
-  }
   void setSymbolAndType(uint32_t s, unsigned char t, bool IsMips64EL) {
     this->setRInfo((s << 8) + t, IsMips64EL);
   }
@@ -480,9 +474,6 @@ struct Elf_Rel_Impl<ELFType<Endianness, true>, false> {
   }
   void setSymbol(uint32_t s, bool IsMips64EL) {
     setSymbolAndType(s, getType(IsMips64EL), IsMips64EL);
-  }
-  void setType(uint32_t t, bool IsMips64EL) {
-    setSymbolAndType(getSymbol(IsMips64EL), t, IsMips64EL);
   }
   void setSymbolAndType(uint32_t s, uint32_t t, bool IsMips64EL) {
     this->setRInfo(((uint64_t)s << 32) + (t & 0xffffffffL), IsMips64EL);
@@ -541,7 +532,6 @@ struct Elf_Ehdr_Impl {
   }
 
   unsigned char getFileClass() const { return e_ident[ELF::EI_CLASS]; }
-  unsigned char getDataEncoding() const { return e_ident[ELF::EI_DATA]; }
 };
 
 template <endianness Endianness>
@@ -595,21 +585,6 @@ struct Elf_GnuHash_Impl {
   Elf_Word symndx;
   Elf_Word maskwords;
   Elf_Word shift2;
-
-  ArrayRef<Elf_Off> filter() const {
-    return ArrayRef<Elf_Off>(reinterpret_cast<const Elf_Off *>(&shift2 + 1),
-                             maskwords);
-  }
-
-  ArrayRef<Elf_Word> buckets() const {
-    return ArrayRef<Elf_Word>(
-        reinterpret_cast<const Elf_Word *>(filter().end()), nbuckets);
-  }
-
-  ArrayRef<Elf_Word> values(unsigned DynamicSymCount) const {
-    assert(DynamicSymCount >= symndx);
-    return ArrayRef<Elf_Word>(buckets().end(), DynamicSymCount - symndx);
-  }
 };
 
 // Compressed section headers.
@@ -659,8 +634,6 @@ class Elf_Note_Impl {
 
   const Elf_Nhdr_Impl<ELFT> &Nhdr;
 
-  template <class NoteIteratorELFT> friend class Elf_Note_Iterator_Impl;
-
 public:
   Elf_Note_Impl(const Elf_Nhdr_Impl<ELFT> &Nhdr) : Nhdr(Nhdr) {}
 
@@ -690,87 +663,6 @@ public:
 
   /// Get the note's type.
   Elf_Word getType() const { return Nhdr.n_type; }
-};
-
-template <class ELFT> class Elf_Note_Iterator_Impl {
-public:
-  using iterator_category = std::forward_iterator_tag;
-  using value_type = Elf_Note_Impl<ELFT>;
-  using difference_type = std::ptrdiff_t;
-  using pointer = value_type *;
-  using reference = value_type &;
-
-private:
-  // Nhdr being a nullptr marks the end of iteration.
-  const Elf_Nhdr_Impl<ELFT> *Nhdr = nullptr;
-  size_t RemainingSize = 0u;
-  size_t Align = 0;
-  Error *Err = nullptr;
-
-  template <class ELFFileELFT> friend class ELFFile;
-
-  // Stop iteration and indicate an overflow.
-  void stopWithOverflowError() {
-    Nhdr = nullptr;
-    *Err = make_error<StringError>("ELF note overflows container",
-                                   object_error::parse_failed);
-  }
-
-  // Advance Nhdr by NoteSize bytes, starting from NhdrPos.
-  //
-  // Assumes NoteSize <= RemainingSize. Ensures Nhdr->getSize() <= RemainingSize
-  // upon returning. Handles stopping iteration when reaching the end of the
-  // container, either cleanly or with an overflow error.
-  void advanceNhdr(const uint8_t *NhdrPos, size_t NoteSize) {
-    RemainingSize -= NoteSize;
-    if (RemainingSize == 0u) {
-      // Ensure that if the iterator walks to the end, the error is checked
-      // afterwards.
-      *Err = Error::success();
-      Nhdr = nullptr;
-    } else if (sizeof(*Nhdr) > RemainingSize)
-      stopWithOverflowError();
-    else {
-      Nhdr = reinterpret_cast<const Elf_Nhdr_Impl<ELFT> *>(NhdrPos + NoteSize);
-      if (Nhdr->getSize(Align) > RemainingSize)
-        stopWithOverflowError();
-      else
-        *Err = Error::success();
-    }
-  }
-
-  Elf_Note_Iterator_Impl() = default;
-  explicit Elf_Note_Iterator_Impl(Error &Err) : Err(&Err) {}
-  Elf_Note_Iterator_Impl(const uint8_t *Start, size_t Size, size_t Align,
-                         Error &Err)
-      : RemainingSize(Size), Align(Align), Err(&Err) {
-    consumeError(std::move(Err));
-    assert(Start && "ELF note iterator starting at NULL");
-    advanceNhdr(Start, 0u);
-  }
-
-public:
-  Elf_Note_Iterator_Impl &operator++() {
-    assert(Nhdr && "incremented ELF note end iterator");
-    const uint8_t *NhdrPos = reinterpret_cast<const uint8_t *>(Nhdr);
-    size_t NoteSize = Nhdr->getSize(Align);
-    advanceNhdr(NhdrPos, NoteSize);
-    return *this;
-  }
-  bool operator==(Elf_Note_Iterator_Impl Other) const {
-    if (!Nhdr && Other.Err)
-      (void)(bool)(*Other.Err);
-    if (!Other.Nhdr && Err)
-      (void)(bool)(*Err);
-    return Nhdr == Other.Nhdr;
-  }
-  bool operator!=(Elf_Note_Iterator_Impl Other) const {
-    return !(*this == Other);
-  }
-  Elf_Note_Impl<ELFT> operator*() const {
-    assert(Nhdr && "dereferenced ELF note end iterator");
-    return Elf_Note_Impl<ELFT>(*Nhdr);
-  }
 };
 
 template <class ELFT> struct Elf_CGProfile_Impl {

@@ -44,7 +44,7 @@ library LLVMProfileData llvm/lib/ProfileData/ InstrProf InstrProfReader InstrPro
     llvm_tables
 library LLVMOption llvm/lib/Option/ Arg ArgList Option OptTable
     INCLUDES llvm/lib/Option FLAGS linux:-Werror=global-constructors
-library LLVMObject llvm/lib/Object/ Archive ArchiveWriter Binary BuildID COFFImportFile COFFModuleDefinition
+library LLVMObject llvm/lib/Object/ Archive ArchiveWriter Binary COFFImportFile COFFModuleDefinition
     COFFObjectFile ELF ELFObjectFile Error IRObjectFile IRSymtab MachOObjectFile MachOUniversal
     ModuleSymbolTable ObjectFactory ObjectFile RecordStreamer RelocationResolver SymbolicFile WindowsMachineFlag
     WindowsResource
@@ -65,7 +65,7 @@ library LLVMMC llvm/lib/MC/ ConstantPools ELFObjectWriter MCAsmBackend MCAsmInfo
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMDebugInfoDWARFLowLevel llvm/lib/DebugInfo/DWARF/LowLevel/ DWARFCFIProgram DWARFExpression
     INCLUDES llvm/lib/DebugInfo/DWARF/LowLevel FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
-library LLVMBinaryFormat llvm/lib/BinaryFormat/ COFF Dwarf ELF MachO Magic SFrame
+library LLVMBinaryFormat llvm/lib/BinaryFormat/ COFF Dwarf MachO Magic
     INCLUDES llvm/lib/BinaryFormat FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
 library LLVMIRReader llvm/lib/IRReader/ IRReader
     INCLUDES llvm/lib/IRReader FLAGS linux:-Werror=global-constructors DEPENDS llvm_tables
@@ -145,7 +145,7 @@ library LLVMAnalysis llvm/lib/Analysis/ AliasAnalysis AliasSetTracker AnalysisOp
     ScopedNoAliasAA ValueLattice ValueLatticeUtils ValueTracking VectorUtils
     INCLUDES ${generated}/llvm/lib/Analysis llvm/lib/Analysis FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
-library LLVMTarget llvm/lib/Target/ Target TargetLoweringObjectFile TargetMachine
+library LLVMTarget llvm/lib/Target/ TargetLoweringObjectFile TargetMachine
     INCLUDES ${generated}/llvm/lib/Target llvm/lib/Target FLAGS linux:-Werror=global-constructors
     linux:-Wno-global-constructors DEPENDS llvm_tables
 library LLVMScalarOpts llvm/lib/Transforms/Scalar/ ADCE AlignmentFromAssumptions BDCE CallSiteSplitting

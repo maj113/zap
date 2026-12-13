@@ -106,32 +106,6 @@ StringRef ARM::getCanonicalArchName(StringRef Arch) {
   return A;
 }
 
-ARM::ISAKind ARM::parseArchISA(StringRef Arch) {
-  return StringSwitch<ISAKind>(Arch)
-      .StartsWith("aarch64", ISAKind::AARCH64)
-      .StartsWith("arm64", ISAKind::AARCH64)
-      .StartsWith("thumb", ISAKind::THUMB)
-      .StartsWith("arm", ISAKind::ARM)
-      .Default(ISAKind::INVALID);
-}
-
-ARM::EndianKind ARM::parseArchEndian(StringRef Arch) {
-  if (Arch.starts_with("armeb") || Arch.starts_with("thumbeb"))
-    return EndianKind::BIG;
-
-  if (Arch.starts_with("arm") || Arch.starts_with("thumb")) {
-    if (Arch.ends_with("eb"))
-      return EndianKind::BIG;
-    else
-      return EndianKind::LITTLE;
-  }
-
-  if (Arch.starts_with("aarch64"))
-    return EndianKind::LITTLE;
-
-  return EndianKind::INVALID;
-}
-
 // Parse a branch protection specification, which has the form
 //   standard | none | [bti,pac-ret[+b-key,+leaf,+pc]*]
 // Returns true on success, with individual elements of the specification

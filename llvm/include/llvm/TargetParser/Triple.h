@@ -133,12 +133,6 @@ public:
                   const Twine &OSStr);
   LLVM_ABI Triple(const Twine &ArchStr, const Twine &VendorStr,
                   const Twine &OSStr, const Twine &EnvironmentStr);
-  LLVM_ABI Triple(ArchType A, SubArchType SA = NoSubArch,
-                  VendorType V = UnknownVendor, OSType OS = UnknownOS);
-  LLVM_ABI Triple(ArchType A, SubArchType SA, VendorType V, OSType OS,
-                  EnvironmentType E);
-  LLVM_ABI Triple(ArchType A, SubArchType SA, VendorType V, OSType OS,
-                  EnvironmentType E, ObjectFormatType OF);
 
   LLVM_ABI bool operator==(const Triple &Other) const;
   bool operator!=(const Triple &Other) const { return !(*this == Other); }
@@ -266,9 +260,6 @@ public:
   unsigned getArchPointerBitWidth() const {
     return getArchPointerBitWidth(getArch());
   }
-
-  /// Returns the trampoline size in bytes for this configuration.
-  LLVM_ABI unsigned getTrampolineSize() const;
 
   /// Test whether the architecture is known, i.e. 64-bit.
   LLVM_ABI bool isArch64Bit() const;
@@ -501,17 +492,8 @@ public:
   /// Set the architecture (first) component of the triple to a known type.
   LLVM_ABI void setArch(ArchType Kind, SubArchType SubArch = NoSubArch);
 
-  /// Set the vendor (second) component of the triple to a known type.
-  LLVM_ABI void setVendor(VendorType Kind);
-
-  /// Set the operating system (third) component of the triple to a known type.
-  LLVM_ABI void setOS(OSType Kind);
-
   /// Set the environment (fourth) component of the triple to a known type.
   LLVM_ABI void setEnvironment(EnvironmentType Kind);
-
-  /// Set the object file format.
-  LLVM_ABI void setObjectFormat(ObjectFormatType Kind);
 
   /// Set all components to the new triple \p Str.
   LLVM_ABI void setTriple(const Twine &Str);
@@ -519,18 +501,11 @@ public:
   /// Set the architecture (first) component of the triple by name.
   LLVM_ABI void setArchName(StringRef Str);
 
-  /// Set the vendor (second) component of the triple by name.
-  LLVM_ABI void setVendorName(StringRef Str);
-
   /// Set the operating system (third) component of the triple by name.
   LLVM_ABI void setOSName(StringRef Str);
 
   /// Set the optional environment (fourth) component of the triple by name.
   LLVM_ABI void setEnvironmentName(StringRef Str);
-
-  /// Set the operating system and optional environment components with a single
-  /// string.
-  LLVM_ABI void setOSAndEnvironmentName(StringRef Str);
 
   /// @}
   /// @name Helpers to build variants of a particular triple.
@@ -565,9 +540,6 @@ public:
   ///
   /// \return - The architecture prefix, or 0 if none is defined.
   LLVM_ABI static StringRef getArchTypePrefix(ArchType Kind);
-
-  /// Get the canonical name for the \p Kind vendor.
-  LLVM_ABI static StringRef getVendorTypeName(VendorType Kind);
 
   /// Get the canonical name for the \p Kind operating system.
   LLVM_ABI static StringRef getOSTypeName(OSType Kind);

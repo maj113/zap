@@ -15,6 +15,7 @@
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/IRObjectFile.h"
+#include "llvm/Object/MachO.h"
 #include "llvm/Object/MachOUniversal.h"
 #include "llvm/Object/WindowsResource.h"
 
@@ -66,24 +67,6 @@ Expected<std::unique_ptr<Binary>> object::createBinary(MemoryBufferRef Buffer,
     return errorCodeToError(object_error::invalid_file_type);
   }
   llvm_unreachable("Unexpected Binary File Type");
-}
-
-Expected<OwningBinary<Binary>>
-object::createBinary(StringRef Path, LLVMContext *Context, bool InitContent) {
-  ErrorOr<std::unique_ptr<MemoryBuffer>> FileOrErr =
-      MemoryBuffer::getFileOrSTDIN(Path, /*IsText=*/false,
-                                   /*RequiresNullTerminator=*/false);
-  if (std::error_code EC = FileOrErr.getError())
-    return errorCodeToError(EC);
-  std::unique_ptr<MemoryBuffer> &Buffer = FileOrErr.get();
-
-  Expected<std::unique_ptr<Binary>> BinOrErr =
-      createBinary(Buffer->getMemBufferRef(), Context, InitContent);
-  if (!BinOrErr)
-    return BinOrErr.takeError();
-  std::unique_ptr<Binary> &Bin = BinOrErr.get();
-
-  return OwningBinary<Binary>(std::move(Bin), std::move(Buffer));
 }
 
 Expected<std::unique_ptr<ObjectFile>>

@@ -251,59 +251,6 @@ static std::string makeDuplicateResourceError(
   return OS.str();
 }
 
-// MinGW specific. Remove default manifests (with language zero) if there are
-// other manifests present, and report an error if there are more than one
-// manifest with a non-zero language code.
-// GCC has the concept of a default manifest resource object, which gets
-// linked in implicitly if present. This default manifest has got language
-// id zero, and should be dropped silently if there's another manifest present.
-// If the user resources surprisignly had a manifest with language id zero,
-// we should also ignore the duplicate default manifest.
-void WindowsResourceParser::cleanUpManifests(
-    std::vector<std::string> &Duplicates) {
-  auto TypeIt = Root.IDChildren.find(/* RT_MANIFEST */ 24);
-  if (TypeIt == Root.IDChildren.end())
-    return;
-
-  TreeNode *TypeNode = TypeIt->second.get();
-  auto NameIt =
-      TypeNode->IDChildren.find(/* CREATEPROCESS_MANIFEST_RESOURCE_ID */ 1);
-  if (NameIt == TypeNode->IDChildren.end())
-    return;
-
-  TreeNode *NameNode = NameIt->second.get();
-  if (NameNode->IDChildren.size() <= 1)
-    return; // None or one manifest present, all good.
-
-  // If we have more than one manifest, drop the language zero one if present,
-  // and check again.
-  auto LangZeroIt = NameNode->IDChildren.find(0);
-  if (LangZeroIt != NameNode->IDChildren.end() &&
-      LangZeroIt->second->IsDataNode) {
-    uint32_t RemovedIndex = LangZeroIt->second->DataIndex;
-    NameNode->IDChildren.erase(LangZeroIt);
-    Data.erase(Data.begin() + RemovedIndex);
-    Root.shiftDataIndexDown(RemovedIndex);
-
-    // If we're now down to one manifest, all is good.
-    if (NameNode->IDChildren.size() <= 1)
-      return;
-  }
-
-  // More than one non-language-zero manifest
-  auto FirstIt = NameNode->IDChildren.begin();
-  uint32_t FirstLang = FirstIt->first;
-  TreeNode *FirstNode = FirstIt->second.get();
-  auto LastIt = NameNode->IDChildren.rbegin();
-  uint32_t LastLang = LastIt->first;
-  TreeNode *LastNode = LastIt->second.get();
-  Duplicates.push_back(
-      ("duplicate non-default manifests with languages " + Twine(FirstLang) +
-       " in " + InputFilenames[FirstNode->Origin] + " and " + Twine(LastLang) +
-       " in " + InputFilenames[LastNode->Origin])
-          .str());
-}
-
 // Ignore duplicates of manifests with language zero (the default manifest),
 // in case the user has provided a manifest with that language id. See
 // the function comment above for context. Only returns true if MinGW is set
@@ -370,11 +317,6 @@ Error WindowsResourceParser::parse(ResourceSectionRef &RSR, StringRef Filename,
   InputFilenames.push_back(std::string(Filename));
   std::vector<StringOrID> Context;
   return addChildren(Root, RSR, BaseTable, Origin, Context, Duplicates);
-}
-
-void WindowsResourceParser::printTree(raw_ostream &OS) const {
-  ScopedPrinter Writer(OS);
-  Root.print(Writer, "Resource Tree");
 }
 
 bool WindowsResourceParser::TreeNode::addEntry(
@@ -547,17 +489,6 @@ WindowsResourceParser::TreeNode &WindowsResourceParser::TreeNode::addNameChild(
     return *(Child->second);
 }
 
-void WindowsResourceParser::TreeNode::print(ScopedPrinter &Writer,
-                                            StringRef Name) const {
-  ListScope NodeScope(Writer, Name);
-  for (auto const &Child : StringChildren) {
-    Child.second->print(Writer, Child.first);
-  }
-  for (auto const &Child : IDChildren) {
-    Child.second->print(Writer, to_string(Child.first));
-  }
-}
-
 // This function returns the size of the entire resource tree, including
 // directory tables, directory entries, and data entries.  It does not include
 // the directory strings or the relocations of the .rsrc section.
@@ -582,19 +513,6 @@ uint32_t WindowsResourceParser::TreeNode::getTreeSize() const {
     Size += Child.second->getTreeSize();
   }
   return Size;
-}
-
-// Shift DataIndex of all data children with an Index greater or equal to the
-// given one, to fill a gap from removing an entry from the Data vector.
-void WindowsResourceParser::TreeNode::shiftDataIndexDown(uint32_t Index) {
-  if (IsDataNode && DataIndex >= Index) {
-    DataIndex--;
-  } else {
-    for (auto &Child : IDChildren)
-      Child.second->shiftDataIndexDown(Index);
-    for (auto &Child : StringChildren)
-      Child.second->shiftDataIndexDown(Index);
-  }
 }
 
 class WindowsResourceCOFFWriter {

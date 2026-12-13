@@ -56,9 +56,6 @@ LLVM_ABI StringRef getHostCPUName();
 /// fails.
 LLVM_ABI StringMap<bool, MallocAllocator> getHostCPUFeatures();
 
-/// Prints info about the current target triple and detected CPU.
-LLVM_ABI void printDefaultTargetAndDetectedCPU(raw_ostream &OS);
-
 namespace detail {
 /// Helper functions to extract HostCPUName from /proc/cpuinfo on linux.
 LLVM_ABI StringRef getHostCPUNameForARM(StringRef ProcCpuinfoContent);

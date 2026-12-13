@@ -382,17 +382,6 @@ static bool optimizeToFixedRegisterForm(MCInst &MI) {
   return true;
 }
 
-unsigned X86::getOpcodeForShortImmediateForm(unsigned Opcode) {
-#define ENTRY(LONG, SHORT)                                                     \
-  case X86::LONG:                                                              \
-    return X86::SHORT;
-  switch (Opcode) {
-  default:
-    return Opcode;
-#include "X86EncodingOptimizationForImmediate.def"
-  }
-}
-
 unsigned X86::getOpcodeForLongImmediateForm(unsigned Opcode) {
 #define ENTRY(LONG, SHORT)                                                     \
   case X86::SHORT:                                                             \

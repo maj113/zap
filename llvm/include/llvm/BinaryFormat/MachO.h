@@ -1419,32 +1419,6 @@ inline void swapStruct(sub_client_command &s) {
   sys::swapByteOrder(s.client);
 }
 
-inline void swapStruct(routines_command &r) {
-  sys::swapByteOrder(r.cmd);
-  sys::swapByteOrder(r.cmdsize);
-  sys::swapByteOrder(r.init_address);
-  sys::swapByteOrder(r.init_module);
-  sys::swapByteOrder(r.reserved1);
-  sys::swapByteOrder(r.reserved2);
-  sys::swapByteOrder(r.reserved3);
-  sys::swapByteOrder(r.reserved4);
-  sys::swapByteOrder(r.reserved5);
-  sys::swapByteOrder(r.reserved6);
-}
-
-inline void swapStruct(routines_command_64 &r) {
-  sys::swapByteOrder(r.cmd);
-  sys::swapByteOrder(r.cmdsize);
-  sys::swapByteOrder(r.init_address);
-  sys::swapByteOrder(r.init_module);
-  sys::swapByteOrder(r.reserved1);
-  sys::swapByteOrder(r.reserved2);
-  sys::swapByteOrder(r.reserved3);
-  sys::swapByteOrder(r.reserved4);
-  sys::swapByteOrder(r.reserved5);
-  sys::swapByteOrder(r.reserved6);
-}
-
 inline void swapStruct(thread_command &t) {
   sys::swapByteOrder(t.cmd);
   sys::swapByteOrder(t.cmdsize);
@@ -1456,28 +1430,10 @@ inline void swapStruct(dylinker_command &d) {
   sys::swapByteOrder(d.name);
 }
 
-inline void swapStruct(uuid_command &u) {
-  sys::swapByteOrder(u.cmd);
-  sys::swapByteOrder(u.cmdsize);
-}
-
 inline void swapStruct(rpath_command &r) {
   sys::swapByteOrder(r.cmd);
   sys::swapByteOrder(r.cmdsize);
   sys::swapByteOrder(r.path);
-}
-
-inline void swapStruct(source_version_command &s) {
-  sys::swapByteOrder(s.cmd);
-  sys::swapByteOrder(s.cmdsize);
-  sys::swapByteOrder(s.version);
-}
-
-inline void swapStruct(entry_point_command &e) {
-  sys::swapByteOrder(e.cmd);
-  sys::swapByteOrder(e.cmdsize);
-  sys::swapByteOrder(e.entryoff);
-  sys::swapByteOrder(e.stacksize);
 }
 
 inline void swapStruct(encryption_info_command &e) {
@@ -1555,22 +1511,6 @@ inline void swapStruct(linker_option_command &C) {
   sys::swapByteOrder(C.count);
 }
 
-inline void swapStruct(fileset_entry_command &C) {
-  sys::swapByteOrder(C.cmd);
-  sys::swapByteOrder(C.cmdsize);
-  sys::swapByteOrder(C.vmaddr);
-  sys::swapByteOrder(C.fileoff);
-  sys::swapByteOrder(C.entry_id.offset);
-  sys::swapByteOrder(C.reserved);
-}
-
-inline void swapStruct(version_min_command &C) {
-  sys::swapByteOrder(C.cmd);
-  sys::swapByteOrder(C.cmdsize);
-  sys::swapByteOrder(C.version);
-  sys::swapByteOrder(C.sdk);
-}
-
 inline void swapStruct(note_command &C) {
   sys::swapByteOrder(C.cmd);
   sys::swapByteOrder(C.cmdsize);
@@ -1592,19 +1532,6 @@ inline void swapStruct(target_triple_command &C) {
   sys::swapByteOrder(C.cmdsize);
   sys::swapByteOrder(C.triple);
 }
-
-inline void swapStruct(build_tool_version &C) {
-  sys::swapByteOrder(C.tool);
-  sys::swapByteOrder(C.version);
-}
-
-inline void swapStruct(data_in_code_entry &C) {
-  sys::swapByteOrder(C.offset);
-  sys::swapByteOrder(C.length);
-  sys::swapByteOrder(C.kind);
-}
-
-inline void swapStruct(uint32_t &C) { sys::swapByteOrder(C); }
 
 // The prebind_cksum_command is obsolete and no longer supported.
 inline void swapStruct(prebind_cksum_command &C) {
@@ -1666,10 +1593,6 @@ inline void swapStruct(fvmlib_command &C) {
 }
 
 // Get/Set functions from <mach-o/nlist.h>
-
-inline uint16_t GET_LIBRARY_ORDINAL(uint16_t n_desc) {
-  return (((n_desc) >> 8u) & 0xffu);
-}
 
 inline void SET_LIBRARY_ORDINAL(uint16_t &n_desc, uint8_t ordinal) {
   n_desc = (((n_desc)&0x00ff) | (((ordinal)&0xff) << 8));
@@ -2328,32 +2251,6 @@ union alignas(4) macho_load_command {
 #include "llvm/BinaryFormat/MachO.def"
 };
 LLVM_PACKED_END
-
-inline void swapStruct(dyld_chained_fixups_header &C) {
-  sys::swapByteOrder(C.fixups_version);
-  sys::swapByteOrder(C.starts_offset);
-  sys::swapByteOrder(C.imports_offset);
-  sys::swapByteOrder(C.symbols_offset);
-  sys::swapByteOrder(C.imports_count);
-  sys::swapByteOrder(C.imports_format);
-  sys::swapByteOrder(C.symbols_format);
-}
-
-inline void swapStruct(dyld_chained_starts_in_image &C) {
-  sys::swapByteOrder(C.seg_count);
-  // getStructOrErr() cannot copy the variable-length seg_info_offset array.
-  // Its elements must be byte swapped manually.
-}
-
-inline void swapStruct(dyld_chained_starts_in_segment &C) {
-  sys::swapByteOrder(C.size);
-  sys::swapByteOrder(C.page_size);
-  sys::swapByteOrder(C.pointer_format);
-  sys::swapByteOrder(C.segment_offset);
-  sys::swapByteOrder(C.max_valid_pointer);
-  sys::swapByteOrder(C.page_count);
-  // seg_info_offset entries must be byte swapped manually.
-}
 
 /* code signing attributes of a process */
 
