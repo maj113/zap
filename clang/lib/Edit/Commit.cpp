@@ -13,7 +13,6 @@
 #include "clang/Edit/EditedSource.h"
 #include "clang/Edit/FileOffset.h"
 #include "clang/Lex/Lexer.h"
-#include "clang/Lex/PPConditionalDirectiveRecord.h"
 #include "llvm/ADT/StringRef.h"
 #include <cassert>
 
@@ -41,7 +40,6 @@ CharSourceRange Commit::Edit::getInsertFromRange(SourceManager &SM) const {
 
 Commit::Commit(EditedSource &Editor)
     : SourceMgr(Editor.getSourceManager()), LangOpts(Editor.getLangOpts()),
-      PPRec(Editor.getPPCondDirectiveRecord()),
       Editor(&Editor) {}
 
 bool Commit::insert(SourceLocation loc, StringRef text,
@@ -73,12 +71,6 @@ bool Commit::insertFromRange(SourceLocation loc,
   FileOffset Offs;
   if ((!afterToken && !canInsert(loc, Offs)) ||
       ( afterToken && !canInsertAfterToken(loc, Offs, loc))) {
-    IsCommitable = false;
-    return false;
-  }
-
-  if (PPRec &&
-      PPRec->areInDifferentConditionalDirectiveRegion(loc, range.getBegin())) {
     IsCommitable = false;
     return false;
   }
@@ -303,9 +295,6 @@ bool Commit::canRemoveRange(CharSourceRange range,
     return false;
   if (SM.isInSystemHeader(range.getBegin()) ||
       SM.isInSystemHeader(range.getEnd()))
-    return false;
-
-  if (PPRec && PPRec->rangeIntersectsConditionalDirective(range.getAsRange()))
     return false;
 
   FileIDAndOffset beginInfo = SM.getDecomposedLoc(range.getBegin());
