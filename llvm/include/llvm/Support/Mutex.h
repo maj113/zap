@@ -15,7 +15,7 @@
 
 #include "llvm/Support/Threading.h"
 #include <cassert>
-#if !defined(_WIN32)
+#if !defined(LLVM_THREADING_OWN_PRIMITIVES)
 #include <mutex>
 #endif
 
@@ -23,11 +23,15 @@ namespace llvm
 {
   namespace sys
   {
-#if defined(_WIN32)
-    /// As std::recursive_mutex, on an SRW lock as MSVC's STL implements it,
-    /// and constant-initialized.
+#if defined(LLVM_THREADING_OWN_PRIMITIVES)
+    /// As std::recursive_mutex, constant-initialized: on an SRW lock (as
+    /// MSVC's STL) on Windows, a futex word on Linux.
     class RecursiveMutex {
+#if defined(_WIN32)
       void *Lock = nullptr;     // SRWLOCK
+#else
+      uint32_t Lock = 0;        // 0 free, 1 locked, 2 locked with waiters.
+#endif
       unsigned long Owner = 0;  // Thread id; accessed atomically.
       unsigned Count = 0;
 
@@ -59,7 +63,7 @@ namespace llvm
     /// running in multithreaded mode.
     template<bool mt_only>
     class SmartMutex {
-#if defined(_WIN32)
+#if defined(LLVM_THREADING_OWN_PRIMITIVES)
       RecursiveMutex impl;
 #else
       std::recursive_mutex impl;
@@ -103,7 +107,7 @@ namespace llvm
     using Mutex = SmartMutex<false>;
 
     template <bool mt_only>
-#if defined(_WIN32)
+#if defined(LLVM_THREADING_OWN_PRIMITIVES)
     using SmartScopedLock = LockGuard<SmartMutex<mt_only>>;
 #else
     using SmartScopedLock = std::lock_guard<SmartMutex<mt_only>>;

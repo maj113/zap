@@ -20,10 +20,11 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Freestanding.h"
 
-#if defined(_WIN32)
-// call_once runs on an INIT_ONCE, as MSVC's std::call_once does.
+#if defined(_WIN32) || defined(__linux__)
+// call_once and the mutexes of Mutex.h and RWMutex.h are LLVM's own: on
+// Windows on INIT_ONCE and SRW locks (as MSVC's STL), on Linux on futexes.
+#define LLVM_THREADING_OWN_PRIMITIVES 1
 #define LLVM_THREADING_USE_STD_CALL_ONCE 0
-#define LLVM_THREADING_USE_INIT_ONCE 1
 #elif defined(LLVM_ON_UNIX) &&                                                 \
     (defined(_LIBCPP_VERSION) || !defined(__powerpc__))
 // std::call_once from libc++ is used on all Unix platforms. Other
@@ -38,7 +39,7 @@
 
 #if LLVM_THREADING_USE_STD_CALL_ONCE
 #include <mutex>
-#elif !defined(LLVM_THREADING_USE_INIT_ONCE)
+#elif !defined(LLVM_THREADING_OWN_PRIMITIVES)
 #include "llvm/Support/Atomic.h"
 #endif
 
@@ -53,18 +54,23 @@ constexpr bool llvm_is_multithreaded() { return LLVM_ENABLE_THREADS; }
 
 using once_flag = std::once_flag;
 
-#elif defined(LLVM_THREADING_USE_INIT_ONCE)
+#elif defined(LLVM_THREADING_OWN_PRIMITIVES)
 
-  /// As std::once_flag: an INIT_ONCE, constant-initialized.
+  /// As std::once_flag, constant-initialized: an INIT_ONCE on Windows, a
+  /// futex word on Linux.
   struct once_flag {
+#if defined(_WIN32)
     void *State = nullptr;
+#else
+    uint32_t State = 0;
+#endif
   };
 
   namespace detail {
-  /// Whether the caller is to run the function of \p Flag
-  /// (InitOnceBeginInitialize); waits while another thread runs it.
+  /// Whether the caller is to run the function of \p Flag; waits while
+  /// another thread runs it.
   LLVM_ABI bool beginCallOnce(once_flag &Flag);
-  /// Marks the function of \p Flag as run (InitOnceComplete).
+  /// Marks the function of \p Flag as run and wakes the waiters.
   LLVM_ABI void endCallOnce(once_flag &Flag);
   } // namespace detail
 
@@ -100,7 +106,7 @@ using once_flag = std::once_flag;
 #if LLVM_THREADING_USE_STD_CALL_ONCE
     std::call_once(flag, std::forward<Function>(F),
                    std::forward<Args>(ArgList)...);
-#elif defined(LLVM_THREADING_USE_INIT_ONCE)
+#elif defined(LLVM_THREADING_OWN_PRIMITIVES)
     if (detail::beginCallOnce(flag)) {
       static_cast<Function &&>(F)(static_cast<Args &&>(ArgList)...);
       detail::endCallOnce(flag);
