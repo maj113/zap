@@ -321,6 +321,10 @@ class LLVM_ABI MachineFunction {
   ///
   unsigned FunctionNumber;
 
+  /// Whether the module has a compile unit that emits debug information
+  /// (needsFrameMoves), as the MachineModuleInfo found it for the module.
+  bool ModuleHasDebugCUs;
+
   /// Alignment - The alignment of the function.
   Align Alignment;
 
@@ -652,7 +656,7 @@ public:
 
   MachineFunction(Function &F, const TargetMachine &Target,
                   const TargetSubtargetInfo &STI, MCContext &Ctx,
-                  unsigned FunctionNum);
+                  unsigned FunctionNum, bool ModuleHasDebugCUs);
   MachineFunction(const MachineFunction &) = delete;
   MachineFunction &operator=(const MachineFunction &) = delete;
   ~MachineFunction();
