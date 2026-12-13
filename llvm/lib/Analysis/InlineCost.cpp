@@ -802,16 +802,6 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     return true;
   }
 
-  // A helper function to choose between command line override and default.
-  unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const {
-    return TTI.getInliningCostBenefitAnalysisSavingsMultiplier();
-  }
-
-  // A helper function to choose between command line override and default.
-  unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const {
-    return TTI.getInliningCostBenefitAnalysisProfitableMultiplier();
-  }
-
   void OverrideCycleSavingsAndSizeForTesting(APInt &CycleSavings, int &Size) {
     if (std::optional<int> AttrCycleSavings = getStringFnAttrAsInt(
             CandidateCall, "inline-cycle-savings-for-test")) {
@@ -907,15 +897,15 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     // Specifically, let R = CycleSavings / Size, we accept the inlining
     // opportunity if:
     //
-    //             PSI->getOrCompHotCountThreshold()
-    // R > -------------------------------------------------
-    //     getInliningCostBenefitAnalysisSavingsMultiplier()
+    //     PSI->getOrCompHotCountThreshold()
+    // R > ---------------------------------
+    //      SavingsMultiplier (8)
     //
     // and reject the inlining opportunity if:
     //
-    //                PSI->getOrCompHotCountThreshold()
-    // R <= ----------------------------------------------------
-    //      getInliningCostBenefitAnalysisProfitableMultiplier()
+    //      PSI->getOrCompHotCountThreshold()
+    // R <= ---------------------------------
+    //      ProfitableMultiplier (8)
     //
     // Otherwise, we fall back to the cost-based analysis.
     //
@@ -925,13 +915,13 @@ class InlineCostCallAnalyzer final : public CallAnalyzer {
     Threshold *= Size;
 
     APInt UpperBoundCycleSavings = CycleSavings;
-    UpperBoundCycleSavings *= getInliningCostBenefitAnalysisSavingsMultiplier();
+    constexpr unsigned SavingsMultiplier = 8, ProfitableMultiplier = 8;
+    UpperBoundCycleSavings *= SavingsMultiplier;
     if (UpperBoundCycleSavings.uge(Threshold))
       return true;
 
     APInt LowerBoundCycleSavings = CycleSavings;
-    LowerBoundCycleSavings *=
-        getInliningCostBenefitAnalysisProfitableMultiplier();
+    LowerBoundCycleSavings *= ProfitableMultiplier;
     if (LowerBoundCycleSavings.ult(Threshold))
       return false;
 

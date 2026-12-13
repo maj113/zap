@@ -444,9 +444,6 @@ public:
   /// individual classes of instructions would be better.
   LLVM_ABI unsigned getInliningThresholdMultiplier() const;
 
-  LLVM_ABI unsigned getInliningCostBenefitAnalysisSavingsMultiplier() const;
-  LLVM_ABI unsigned getInliningCostBenefitAnalysisProfitableMultiplier() const;
-
   /// \returns The bonus of inlining the last call to a static function.
   LLVM_ABI int getInliningLastCallToStaticBonus() const;
 
@@ -560,11 +557,6 @@ public:
                                            Intrinsic::ID IID) const;
 
   LLVM_ABI bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const;
-
-  /// Return true if globals in this address space can have initializers other
-  /// than `undef`.
-  LLVM_ABI bool
-  canHaveNonUndefGlobalInitializerInAddressSpace(unsigned AS) const;
 
   LLVM_ABI unsigned getAssumedAddrSpace(const Value *V) const;
 
@@ -852,12 +844,6 @@ public:
   /// calculation for the instructions in a loop.
   LLVM_ABI bool canMacroFuseCmp() const;
 
-  /// Return true if the target can save a compare for loop count, for example
-  /// hardware loop saves a compare.
-  LLVM_ABI bool canSaveCmp(Loop *L, CondBrInst **BI, ScalarEvolution *SE,
-                           LoopInfo *LI, DominatorTree *DT, AssumptionCache *AC,
-                           TargetLibraryInfo *LibInfo) const;
-
   /// Which addressing mode Loop Strength Reduction will try to generate.
   enum AddressingModeKind {
     AMK_None = 0x0,        ///< Don't prefer any addressing mode
@@ -930,10 +916,6 @@ public:
   LLVM_ABI bool isLegalInterleavedAccessType(VectorType *VTy, unsigned Factor,
                                              Align Alignment,
                                              unsigned AddrSpace) const;
-
-  // Return true if the target supports masked vector histograms.
-  LLVM_ABI bool isLegalMaskedVectorHistogram(Type *AddrType,
-                                             Type *DataType) const;
 
   /// Return true if this is an alternating opcode pattern that can be lowered
   /// to a single instruction on the target. In X86 this is for the addsub
@@ -1023,20 +1005,8 @@ public:
   /// target.
   LLVM_ABI bool shouldBuildLookupTables() const;
 
-  /// Return true if switches should be turned into lookup tables
-  /// containing this constant value for the target.
-  LLVM_ABI bool shouldBuildLookupTablesForConstant(Constant *C) const;
-
-  /// Return the minimum bit width to use for integer switch lookup table
-  /// elements on this target.
-  LLVM_ABI unsigned getMinimumLookupTableEntryBitWidth() const;
-
   /// Return true if lookup tables should be turned into relative lookup tables.
   LLVM_ABI bool shouldBuildRelLookupTables() const;
-
-  /// Return true if the input function which is cold at all call sites,
-  ///  should use coldcc calling convention.
-  LLVM_ABI bool useColdCCForColdCall(Function &F) const;
 
   /// Return true if the input function is internal, should use fastcc calling
   /// convention.
@@ -1183,15 +1153,6 @@ public:
   /// vector loads/stores.
   LLVM_ABI bool enableMaskedInterleavedAccessVectorization() const;
 
-  /// Indicate that it is potentially unsafe to automatically vectorize
-  /// floating-point operations because the semantics of vector and scalar
-  /// floating-point semantics may differ. For example, ARM NEON v7 SIMD math
-  /// does not support IEEE-754 denormal numbers, while depending on the
-  /// platform, scalar floating-point math does.
-  /// This applies to floating-point math operations and calls, not memory
-  /// operations, shuffles, or casts.
-  LLVM_ABI bool isFPVectorizationPotentiallyUnsafe() const;
-
   /// Determine if the target supports unaligned memory accesses.
   LLVM_ABI bool allowsMisalignedMemoryAccesses(LLVMContext &Context,
                                                unsigned BitWidth,
@@ -1238,17 +1199,6 @@ public:
   LLVM_ABI InstructionCost getIntImmCostIntrin(Intrinsic::ID IID, unsigned Idx,
                                                const APInt &Imm, Type *Ty,
                                                TargetCostKind CostKind) const;
-
-  /// Return the expected cost for the given integer when optimising
-  /// for size. This is different than the other integer immediate cost
-  /// functions in that it is subtarget agnostic. This is useful when you e.g.
-  /// target one ISA such as Aarch32 but smaller encodings could be possible
-  /// with another such as Thumb. This return value is used as a penalty when
-  /// the total costs for a constant is calculated (the bigger the cost, the
-  /// more beneficial constant hoisting is).
-  LLVM_ABI InstructionCost getIntImmCodeSizeCost(unsigned Opc, unsigned Idx,
-                                                 const APInt &Imm,
-                                                 Type *Ty) const;
 
   /// It can be advantageous to detach complex constants from their uses to make
   /// their generation cheaper. This hook allows targets to report when such
@@ -1356,16 +1306,6 @@ public:
   LLVM_ABI unsigned getRegisterClassForType(bool Vector,
                                             Type *Ty = nullptr) const;
 
-  /// \return the cost of spilling a register in the target-provided register
-  /// class to the stack.
-  LLVM_ABI InstructionCost
-  getRegisterClassSpillCost(unsigned ClassID, TargetCostKind CostKind) const;
-
-  /// \return the cost of reloading a register in the target-provided register
-  /// class from the stack.
-  LLVM_ABI InstructionCost
-  getRegisterClassReloadCost(unsigned ClassID, TargetCostKind CostKind) const;
-
   enum RegisterKind { RGK_Scalar, RGK_FixedWidthVector, RGK_ScalableVector };
 
   /// \return The width of the largest scalar or vector register type.
@@ -1386,17 +1326,6 @@ public:
   /// \p K Register Kind for vectorization.
   LLVM_ABI bool
   shouldMaximizeVectorBandwidth(TargetTransformInfo::RegisterKind K) const;
-
-  /// \return The minimum vectorization factor for types of given element
-  /// bit width, or 0 if there is no minimum VF. The returned value only
-  /// applies when shouldMaximizeVectorBandwidth returns true.
-  /// If IsScalable is true, the returned ElementCount must be a scalable VF.
-  LLVM_ABI ElementCount getMinimumVF(unsigned ElemWidth, bool IsScalable) const;
-
-  /// \return The maximum vectorization factor for types of given element
-  /// bit width and opcode, or 0 if there is no maximum VF.
-  /// Currently only used by the SLP vectorizer.
-  LLVM_ABI unsigned getMaximumVF(unsigned ElemWidth, unsigned Opcode) const;
 
   /// \return The minimum vectorization factor for the store instruction. Given
   /// the initial estimation of the minimum vector factor and store value type,
@@ -1925,16 +1854,6 @@ public:
   /// vectorization, false - otherwise.
   LLVM_ABI bool preferAlternateOpcodeVectorization() const;
 
-  /// \returns True if the SLP vectorizer should apply the instruction-count
-  /// check that rejects 2-element vector trees when the vector instruction
-  /// count exceeds the scalar instruction count, false if the target opts out
-  /// of this heuristic.
-  LLVM_ABI bool preferSLPInstCountCheck() const;
-
-  /// \returns True if the target prefers reductions of \p Kind to be performed
-  /// in the loop.
-  LLVM_ABI bool preferInLoopReduction(RecurKind Kind, Type *Ty) const;
-
   /// \returns True if the target prefers reductions select kept in the loop
   /// when tail folding. i.e.
   /// loop:
@@ -1952,10 +1871,6 @@ public:
   /// otherwise scalar epilogue loop if the loop already has been vectorized
   /// processing \p Iters scalar iterations per vector iteration.
   LLVM_ABI bool preferEpilogueVectorization(ElementCount Iters) const;
-
-  /// \returns True if the loop vectorizer should discard any VFs where the
-  /// maximum register pressure exceeds getNumberOfRegisters.
-  LLVM_ABI bool shouldConsiderVectorizationRegPressure() const;
 
   /// \returns True if the target wants to expand the given reduction intrinsic
   /// into a shuffle sequence.
@@ -2047,14 +1962,7 @@ public:
   /// Returns true if this is an instance of a function with multiple versions.
   LLVM_ABI bool isMultiversionedFunction(const Function &F) const;
 
-  /// \return The maximum number of function arguments the target supports.
-  LLVM_ABI unsigned getMaxNumArgs() const;
-
   /// @}
-
-  /// Returns true if GEP should not be used to index into vectors for this
-  /// target.
-  LLVM_ABI bool allowVectorElementIndexingUsingGEP() const;
 
 private:
   std::unique_ptr<const TargetTransformInfoImplBase> TTIImpl;

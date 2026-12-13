@@ -91,9 +91,7 @@ VPRegisterUsage::spillCost(const TargetTransformInfo &TTI,
       // Assume that for each register used past what's available we get one
       // spill and reload.
       unsigned Spills = MaxUsers - AvailableRegs;
-      InstructionCost SpillCost =
-          TTI.getRegisterClassSpillCost(RegClass, CostKind) +
-          TTI.getRegisterClassReloadCost(RegClass, CostKind);
+      InstructionCost SpillCost = 2 * TargetTransformInfo::TCC_Basic;
       InstructionCost TotalCost = Spills * SpillCost;
       Cost += TotalCost;
     }

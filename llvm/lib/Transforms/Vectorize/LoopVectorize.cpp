@@ -428,11 +428,7 @@ public:
     CM_Widen_Reverse, // For consecutive accesses with stride -1.
     CM_Interleave,
     CM_GatherScatter,
-    CM_Scalarize,
-    /// A widening decision that has been invalidated after replacing the
-    /// corresponding recipe during VPlan transforms.
-    /// TODO: Remove once the legacy exit cost computation is retired.
-    CM_InvalidatedDecision
+    CM_Scalarize
   };
 
 #ifndef NDEBUG
@@ -4182,8 +4178,6 @@ LoopVectorizationCostModel::getInstructionCost(Instruction *I,
         return TTI::CastContextHint::Reversed;
       case LoopVectorizationCostModel::CM_Unknown:
         llvm_unreachable("Instr did not go through cost modelling?");
-      case LoopVectorizationCostModel::CM_InvalidatedDecision:
-        return TTI::CastContextHint::None;
       }
 
       llvm_unreachable("Unhandled case!");
@@ -4501,12 +4495,6 @@ bool VPCostContext::skipCostComputation(Instruction *UI, bool IsVector) const {
   return CM.ValuesToIgnore.contains(UI) ||
          (IsVector && CM.VecValuesToIgnore.contains(UI)) ||
          SkipCostComputation.contains(UI);
-}
-
-void VPCostContext::invalidateWideningDecision(Instruction *I,
-                                               ElementCount VF) {
-  CM.setWideningDecision(I, VF,
-                         LoopVectorizationCostModel::CM_InvalidatedDecision, 0);
 }
 
 bool VPCostContext::willBeScalarized(Instruction *I, ElementCount VF) const {
@@ -5638,11 +5626,6 @@ LoopVectorizationPlanner::tryToBuildVPlan(VPlanPtr Plan, VFRange &Range,
   RUN_VPLAN_PASS(VPlanTransforms::createInterleaveGroups, *Plan,
                  InterleaveGroups, PlanCM.isEpilogueAllowed());
 
-  // Convert memory recipes to strided access recipes if the strided access is
-  // legal and profitable.
-  RUN_VPLAN_PASS(VPlanTransforms::convertToStridedAccesses, *Plan, PSE,
-                 *OrigLoop, CostCtx, Range);
-
   // Ensure scalar VF plans only contain VF=1, as required by hasScalarVFOnly.
   if (Range.Start.isScalar())
     Range.End = Range.Start * 2;
@@ -6581,19 +6564,6 @@ bool LoopVectorizePass::processLoop(Loop *L) {
         "Can't vectorize when the NoImplicitFloat attribute is used",
         "loop not vectorized due to NoImplicitFloat attribute",
         "NoImplicitFloat", ORE, L);
-    Hints.emitRemarkWithHints();
-    return false;
-  }
-
-  // Check if the target supports potentially unsafe FP vectorization.
-  // FIXME: Add a check for the type of safety issue (denormal, signaling)
-  // for the target we're vectorizing for, to make sure none of the
-  // additional fp-math flags can help.
-  if (Hints.isPotentiallyUnsafe() &&
-      TTI->isFPVectorizationPotentiallyUnsafe()) {
-    reportVectorizationFailure(
-        "Potentially unsafe FP op prevents vectorization",
-        "loop not vectorized due to unsafe FP support.", "UnsafeFP", ORE, L);
     Hints.emitRemarkWithHints();
     return false;
   }

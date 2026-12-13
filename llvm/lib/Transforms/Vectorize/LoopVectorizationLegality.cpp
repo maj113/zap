@@ -868,15 +868,6 @@ bool LoopVectorizationLegality::canVectorizeInstr(Instruction &I) {
         return false;
       }
     }
-
-    // FP instructions can allow unsafe algebra, thus vectorizable by
-    // non-IEEE-754 compliant SIMD units.
-    // This applies to floating-point math operations and calls, not memory
-    // operations, shuffles, or casts, as they don't change precision or
-    // semantics.
-  } else if (I.getType()->isFloatingPointTy() && (CI || I.isBinaryOp()) &&
-             !I.isFast()) {
-    Hints->setPotentiallyUnsafe();
   }
 
   return true;

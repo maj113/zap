@@ -1923,15 +1923,11 @@ static Align computeAlignmentAfterScalarization(Align VectorAlignment,
 ///        common address/block, no memory write in between, and scalarizable
 ///        indices.
 bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
-  // Step 1: The target must support addressing a vector element with a GEP.
-  if (!TTI.allowVectorElementIndexingUsingGEP())
-    return false;
-
   auto *SI = cast<StoreInst>(&I);
   if (!SI->isSimple() || !isa<VectorType>(SI->getValueOperand()->getType()))
     return false;
 
-  // Step 2: Collect a single-use insertelement chain, starting at the vector
+  // Step 1: Collect a single-use insertelement chain, starting at the vector
   // store and walking back to the candidate load.
   Value *Source = SI->getValueOperand();
   SmallVector<std::pair<Value *, Value *>, 4> InsertElements;
@@ -1956,7 +1952,7 @@ bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
     return false;
   auto *VecTy = cast<VectorType>(SI->getValueOperand()->getType());
 
-  // Step 3: Avoid replacing a complete overwrite with scalar stores when every
+  // Step 2: Avoid replacing a complete overwrite with scalar stores when every
   // lane receives the same value; keeping the vector operation is preferable.
   if (auto *FVT = dyn_cast<FixedVectorType>(VecTy)) {
     if (InsertElements.size() == FVT->getNumElements()) {
@@ -1967,7 +1963,7 @@ bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
     }
   }
   Value *SrcAddr = Load->getPointerOperand()->stripPointerCasts();
-  // Step 4: Establish the load/store update is legal: both accesses are simple,
+  // Step 3: Establish the load/store update is legal: both accesses are simple,
   // have the same base address and block, have scalar elements whose type size
   // equals their store size, and no intervening operation modifies the updated
   // memory.
@@ -1980,7 +1976,7 @@ bool VectorCombine::foldInsertElementsToStores(Instruction &I) {
                            MemoryLocation::get(SI), AA))
     return false;
 
-  // Step 5: Validate every index before changing IR. A safe-with-freeze result
+  // Step 4: Validate every index before changing IR. A safe-with-freeze result
   // is recorded by ScalarizationResult, so discard it until profitability is
   // known; otherwise a rejected candidate could leave a freeze behind.
   for (auto [InsertVal, Idx] : InsertElements) {
@@ -2150,9 +2146,6 @@ bool VectorCombine::scalarizeLoad(Instruction &I) {
 /// Try to scalarize vector loads feeding extractelement instructions.
 bool VectorCombine::scalarizeLoadExtract(LoadInst *LI, VectorType *VecTy,
                                          Value *Ptr) {
-  if (!TTI.allowVectorElementIndexingUsingGEP())
-    return false;
-
   DenseMap<ExtractElementInst *, ScalarizationResult> NeedFreeze;
   DenseMap<ExtractElementInst *, IntegerType *> GEPIndexInfos;
   llvm::scope_exit FailureGuard([&]() {
@@ -2317,8 +2310,6 @@ bool VectorCombine::scalarizeLoadBitcast(LoadInst *LI, VectorType *VecTy,
 }
 
 bool VectorCombine::scalarizeExtExtract(Instruction &I) {
-  if (!TTI.allowVectorElementIndexingUsingGEP())
-    return false;
   auto *Ext = dyn_cast<ZExtInst>(&I);
   if (!Ext)
     return false;
