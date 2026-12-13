@@ -140,20 +140,6 @@ bool types::isAcceptedByClang(ID Id) {
   }
 }
 
-bool types::isAcceptedByFlang(ID Id) {
-  switch (Id) {
-  default:
-    return false;
-
-  case TY_Fortran:
-  case TY_PP_Fortran:
-    return true;
-  case TY_LLVM_IR:
-  case TY_LLVM_BC:
-    return true;
-  }
-}
-
 bool types::isDerivedFromC(ID Id) {
   switch (Id) {
   default:
@@ -216,8 +202,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
   return llvm::StringSwitch<types::ID>(Ext)
       .Case("c", TY_C)
       .Case("C", TY_CXX)
-      .Case("F", TY_Fortran)
-      .Case("f", TY_PP_Fortran)
       .Case("h", TY_CHeader)
       .Case("H", TY_CXXHeader)
       .Case("i", TY_PP_C)
@@ -231,8 +215,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("hh", TY_CXXHeader)
       .Case("ii", TY_PP_CXX)
       .Case("ll", TY_LLVM_IR)
-      .Case("adb", TY_Ada)
-      .Case("ads", TY_Ada)
       .Case("asm", TY_PP_Asm)
       .Case("ast", TY_AST)
       .Case("ccm", TY_CXXModule)
@@ -242,18 +224,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("C++", TY_CXX)
       .Case("cxx", TY_CXX)
       .Case("CXX", TY_CXX)
-      .Case("F03", TY_Fortran)
-      .Case("f03", TY_PP_Fortran)
-      .Case("F08", TY_Fortran)
-      .Case("f08", TY_PP_Fortran)
-      .Case("F90", TY_Fortran)
-      .Case("f90", TY_PP_Fortran)
-      .Case("F95", TY_Fortran)
-      .Case("f95", TY_PP_Fortran)
-      .Case("for", TY_PP_Fortran)
-      .Case("FOR", TY_PP_Fortran)
-      .Case("fpp", TY_Fortran)
-      .Case("FPP", TY_Fortran)
       .Case("gch", TY_PCH)
       .Case("hpp", TY_CXXHeader)
       .Case("hxx", TY_CXXHeader)

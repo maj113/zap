@@ -34,8 +34,6 @@ enum ClangVisibility {
   ClangOption = llvm::opt::DefaultVis,
   CC1Option = (1 << 2),
   CC1AsOption = (1 << 3),
-  FlangOption = (1 << 4),
-  FC1Option = (1 << 5),
 };
 
 enum ID {
