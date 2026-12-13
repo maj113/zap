@@ -26,10 +26,12 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/Support/Allocator.h"
+#include "llvm/Support/Arena.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/FileSystem/UniqueID.h"
 #include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/StableArray.h"
 #include "llvm/Support/VirtualFileSystemFwd.h"
 #include <ctime>
 #include <map>
@@ -59,8 +61,14 @@ namespace clang {
 class FileManager : public RefCountedBase<FileManager> {
   IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS;
   FileSystemOptions FileSystemOpts;
-  llvm::SpecificBumpPtrAllocator<FileEntry> FilesAlloc;
-  llvm::SpecificBumpPtrAllocator<DirectoryEntry> DirsAlloc;
+
+  /// What the FileManager allocates lives as long as it: the names it has
+  /// looked up, the directory entries, real and canonical paths, directory
+  /// listings.
+  llvm::Arena Storage{size_t(1) << 32, size_t(16) << 10};
+
+  /// The file entries, indexed by UID. They own their open file and content.
+  llvm::StableArray<FileEntry> Files{1u << 22, size_t(16) << 10};
 
   /// Cache for existing real directories.
   llvm::DenseMap<llvm::sys::fs::UniqueID, DirectoryEntry *> UniqueRealDirs;
@@ -68,28 +76,19 @@ class FileManager : public RefCountedBase<FileManager> {
   /// Cache for existing real files.
   llvm::DenseMap<llvm::sys::fs::UniqueID, FileEntry *> UniqueRealFiles;
 
-  /// The virtual directories that we have allocated.
-  ///
-  /// For each virtual file (e.g. foo/bar/baz.cpp), we add all of its parent
-  /// directories (foo/ and foo/bar/) here.
-  SmallVector<DirectoryEntry *, 4> VirtualDirectoryEntries;
-  /// The virtual files that we have allocated.
-  SmallVector<FileEntry *, 4> VirtualFileEntries;
-
-  /// A set of files that bypass the maps and uniquing.  They can have
-  /// conflicting filenames.
-  SmallVector<FileEntry *, 0> BypassFileEntries;
+  /// The virtual directories made: for each virtual file (e.g.
+  /// foo/bar/baz.cpp), its parent directories (foo/ and foo/bar/) that don't
+  /// exist.
+  unsigned NumVirtualDirs = 0;
+  /// The virtual files made.
+  unsigned NumVirtualFiles = 0;
 
   /// A cache that maps paths to directory entries (either real or
   /// virtual) we have looked up, or an error that occurred when we looked up
   /// the directory.
   ///
-  /// The actual Entries for real directories/files are
-  /// owned by UniqueRealDirs/UniqueRealFiles above, while the Entries
-  /// for virtual directories/files are owned by
-  /// VirtualDirectoryEntries/VirtualFileEntries above.
-  ///
-  llvm::StringMap<llvm::ErrorOr<DirectoryEntry &>, llvm::BumpPtrAllocator>
+  /// The entries live in Storage (directories) and Files.
+  llvm::StringMap<llvm::ErrorOr<DirectoryEntry &>, llvm::Arena &>
       SeenDirEntries;
 
   /// A cache that maps paths to file entries (either real or
@@ -97,7 +96,7 @@ class FileManager : public RefCountedBase<FileManager> {
   /// the file.
   ///
   /// \see SeenDirEntries
-  llvm::StringMap<llvm::ErrorOr<FileEntryRef::MapValue>, llvm::BumpPtrAllocator>
+  llvm::StringMap<llvm::ErrorOr<FileEntryRef::MapValue>, llvm::Arena &>
       SeenFileEntries;
 
   /// A mirror of SeenFileEntries to give fake answers for getBypassFile().
@@ -109,16 +108,6 @@ class FileManager : public RefCountedBase<FileManager> {
 
   /// The file entry for stdin, if it has been accessed through the FileManager.
   OptionalFileEntryRef STDIN;
-
-  /// The canonical names of files and directories .
-  llvm::DenseMap<const void *, llvm::StringRef> CanonicalNames;
-
-  /// Storage for canonical names that we have computed.
-  llvm::BumpPtrAllocator CanonicalNameStorage;
-
-  /// Each FileEntry we create is assigned a unique ID #.
-  ///
-  unsigned NextFileUID;
 
   /// Statistics gathered during the lifetime of the FileManager.
   unsigned NumDirLookups = 0;
@@ -141,11 +130,10 @@ class FileManager : public RefCountedBase<FileManager> {
   struct DirectoryListing {
     unsigned Misses = 0;
     bool Usable = false;
-    llvm::StringSet<llvm::BumpPtrAllocator &> Names;
-    explicit DirectoryListing(llvm::BumpPtrAllocator &Alloc) : Names(Alloc) {}
+    llvm::StringSet<llvm::Arena &> Names;
+    explicit DirectoryListing(llvm::Arena &Storage) : Names(Storage) {}
   };
-  llvm::BumpPtrAllocator ListingStorage;
-  llvm::StringMap<std::unique_ptr<DirectoryListing>> Listings;
+  llvm::StringMap<DirectoryListing, llvm::Arena &> Listings{Storage};
 
   /// Whether Path is known not to exist from its directory's listing.
   bool isListedAbsent(StringRef Path);
@@ -159,6 +147,11 @@ class FileManager : public RefCountedBase<FileManager> {
 
   /// Fills the RealPathName in file entry.
   void fillRealPathName(FileEntry *UFE, llvm::StringRef FileName);
+
+  /// A new file entry, with the next UID.
+  FileEntry &makeFileEntry();
+  /// A new directory entry.
+  DirectoryEntry &makeDirEntry();
 
   /// Implementation for getFileRef and getOptionalFileRef. Uses \c ErrorOr for
   /// efficiency when an error will be ignored.
@@ -348,10 +341,9 @@ public:
   StringRef getCanonicalName(FileEntryRef File);
 
 private:
-  /// Retrieve the canonical name for a given file or directory.
-  ///
-  /// The first param is a key in the CanonicalNames array.
-  StringRef getCanonicalName(const void *Entry, StringRef Name);
+  /// Retrieve the canonical name for a given file or directory, cached in
+  /// Cache (its entry's CanonicalName).
+  StringRef getCanonicalName(StringRef &Cache, StringRef Name);
 
 public:
   void PrintStats() const;
