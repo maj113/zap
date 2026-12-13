@@ -57,7 +57,6 @@
 #include "llvm/CodeGen/MachineOutliner.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallSet.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/Twine.h"
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
@@ -90,31 +89,6 @@
 using namespace llvm;
 using namespace ore;
 using namespace outliner;
-
-// Statistics for outlined functions.
-STATISTIC(NumOutlined, "Number of candidates outlined");
-STATISTIC(FunctionsCreated, "Number of functions created");
-
-// Statistics for instruction mapping.
-STATISTIC(NumLegalInUnsignedVec, "Outlinable instructions mapped");
-STATISTIC(NumIllegalInUnsignedVec,
-          "Unoutlinable instructions mapped + number of sentinel values");
-STATISTIC(NumSentinels, "Sentinel values inserted during mapping");
-STATISTIC(NumInvisible,
-          "Non-debug invisible instructions skipped during mapping");
-STATISTIC(UnsignedVecSize,
-          "Total number of instructions mapped and saved to mapping vector");
-STATISTIC(NumRemovedLOHs, "Total number of Linker Optimization Hints removed");
-STATISTIC(NumPGOBlockedOutlined,
-          "Number of times outlining was blocked by PGO");
-STATISTIC(NumPGOAllowedCold,
-          "Number of times outlining was allowed from cold functions");
-STATISTIC(NumPGOConservativeBlockedOutlined,
-          "Number of times outlining was blocked conservatively when profile "
-          "counts were missing");
-STATISTIC(NumPGOOptimisticOutlined,
-          "Number of times outlining was allowed optimistically when profile "
-          "counts were missing");
 
 // Set to true if the user wants the outliner to run on linkonceodr linkage
 // functions. This is false by default because the linker can dedupe linkonceodr
@@ -218,8 +192,6 @@ struct InstructionMapper {
     if (LegalInstrNumber >= IllegalInstrNumber)
       report_fatal_error("Instruction mapping overflow!");
 
-    // Statistics.
-    ++NumLegalInUnsignedVec;
     return MINumber;
   }
 
@@ -247,8 +219,6 @@ struct InstructionMapper {
     InstrListForMBB.push_back(It);
     UnsignedVecForMBB.push_back(IllegalInstrNumber);
     IllegalInstrNumber--;
-    // Statistics.
-    ++NumIllegalInUnsignedVec;
 
     assert(LegalInstrNumber < IllegalInstrNumber &&
            "Instruction mapping overflow!");
@@ -361,7 +331,6 @@ struct InstructionMapper {
         case InstrType::Invisible:
           // Normally this is set by mapTo(Blah)Unsigned, but we just want to
           // skip this instruction. So, unset the flag here.
-          ++NumInvisible;
           AddedIllegalLastTime = false;
           break;
         }
@@ -379,7 +348,6 @@ struct InstructionMapper {
       // repeated substring.
       mapToIllegalUnsigned(It, CanOutlineWithPrevInstr, UnsignedVecForMBB,
                            InstrListForMBB);
-      ++NumSentinels;
       append_range(InstrList, InstrListForMBB);
       append_range(UnsignedVec, UnsignedVecForMBB);
     }
@@ -966,7 +934,7 @@ bool MachineOutliner::outline(
     for (Candidate &C : OF->Candidates) {
       for (MachineInstr &MI : C)
         MIs.insert(&MI);
-      NumRemovedLOHs += TM->clearLinkerOptimizationHints(MIs);
+      TM->clearLinkerOptimizationHints(MIs);
       MIs.clear();
     }
 
@@ -974,7 +942,6 @@ bool MachineOutliner::outline(
     // occurrences.
     OF->MF = createOutlinedFunction(M, *OF, Mapper, OutlinedFunctionNum);
     emitOutlinedFunctionRemark(*OF);
-    FunctionsCreated++;
     OutlinedFunctionNum++; // Created a function, move to the next name.
     MachineFunction *MF = OF->MF;
     const TargetSubtargetInfo &STI = MF->getSubtarget();
@@ -1114,9 +1081,6 @@ bool MachineOutliner::outline(
                                     UnsignedVecBegin + C.getEndIdx() + 1))
         I = static_cast<unsigned>(-1);
       OutlinedSomething = true;
-
-      // Statistics.
-      NumOutlined++;
     }
   }
 
@@ -1133,7 +1097,6 @@ static bool allowPGOOutlining(RunOutliner RunOutlinerMode,
     return true;
   auto *MF = MBB.getParent();
   if (MF->getFunction().hasFnAttribute(Attribute::Cold)) {
-    ++NumPGOAllowedCold;
     return true;
   }
 
@@ -1146,14 +1109,12 @@ static bool allowPGOOutlining(RunOutliner RunOutlinerMode,
     auto *TII = MF->getSubtarget().getInstrInfo();
     if (TII->shouldOutlineFromFunctionByDefault(*MF)) {
       // Profile data is unavailable, but we optimistically allow outlining
-      ++NumPGOOptimisticOutlined;
       return true;
     }
     return false;
   }
   assert(RunOutlinerMode == RunOutliner::ConservativePGO);
   // Profile data is unavailable, so we conservatively block outlining
-  ++NumPGOConservativeBlockedOutlined;
   return false;
 }
 
@@ -1254,7 +1215,6 @@ void MachineOutliner::populateMapper(InstructionMapper &Mapper, Module &M) {
       }
 
       if (!allowPGOOutlining(RunOutlinerMode, PSI, BFI, MBB)) {
-        ++NumPGOBlockedOutlined;
         continue;
       }
 
@@ -1262,8 +1222,6 @@ void MachineOutliner::populateMapper(InstructionMapper &Mapper, Module &M) {
       Mapper.convertToUnsignedVec(MBB, *TII);
     }
   }
-  // Statistics.
-  UnsignedVecSize = Mapper.UnsignedVec.size();
 }
 
 void MachineOutliner::initSizeRemarkInfo(

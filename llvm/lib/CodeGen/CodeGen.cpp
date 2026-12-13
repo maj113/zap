@@ -60,7 +60,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeLowerGlobalDtorsLegacyPassPass(Registry);
   initializeMachineBlockFrequencyInfoWrapperPassPass(Registry);
   initializeMachineBlockPlacementLegacyPass(Registry);
-  initializeMachineBlockPlacementStatsLegacyPass(Registry);
   initializeMachineBranchProbabilityInfoWrapperPassPass(Registry);
   initializeMachineCSELegacyPass(Registry);
   initializeMachineCombinerLegacyPass(Registry);

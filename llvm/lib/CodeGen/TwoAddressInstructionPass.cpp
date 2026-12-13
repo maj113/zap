@@ -29,7 +29,6 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
@@ -63,13 +62,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "two-address-instruction"
-
-STATISTIC(NumTwoAddressInstrs, "Number of two-address instructions");
-STATISTIC(NumCommuted        , "Number of instructions commuted to coalesce");
-STATISTIC(NumAggrCommuted    , "Number of instructions aggressively commuted");
-STATISTIC(NumConvertedTo3Addr, "Number of instructions promoted to 3-address");
-STATISTIC(NumReSchedUps,       "Number of instructions re-scheduled up");
-STATISTIC(NumReSchedDowns,     "Number of instructions re-scheduled down");
 
 // Temporary flag to disable rescheduling.
 static cl::opt<bool>
@@ -1236,7 +1228,6 @@ bool TwoAddressInstructionImpl::tryInstructionCommute(MachineInstr *MI,
       continue;
 
     Register OtherOpReg = MI->getOperand(OtherOpIdx).getReg();
-    bool AggressiveCommute = false;
 
     // If OtherOp dies but BaseOp does not, swap the OtherOp and BaseOp
     // operands. This makes the live ranges of DstOp and OtherOp joinable.
@@ -1244,18 +1235,13 @@ bool TwoAddressInstructionImpl::tryInstructionCommute(MachineInstr *MI,
     bool DoCommute = !BaseOpKilled && OtherOpKilled;
 
     if (!DoCommute &&
-        isProfitableToCommute(DstOpReg, BaseOpReg, OtherOpReg, MI, Dist)) {
+        isProfitableToCommute(DstOpReg, BaseOpReg, OtherOpReg, MI, Dist))
       DoCommute = true;
-      AggressiveCommute = true;
-    }
 
     // If it's profitable to commute, try to do so.
     if (DoCommute && commuteInstruction(MI, DstOpIdx, BaseOpIdx, OtherOpIdx,
                                         Dist)) {
       MadeChange = true;
-      ++NumCommuted;
-      if (AggressiveCommute)
-        ++NumAggrCommuted;
 
       // There might be more than two commutable operands, update BaseOp and
       // continue scanning.
@@ -1316,7 +1302,6 @@ bool TwoAddressInstructionImpl::tryInstructionTransform(
   // If there is one more use of regB later in the same MBB, consider
   // re-schedule this MI below it.
   if (!Commuted && EnableRescheduling && rescheduleMIBelowKill(mi, nmi, regB)) {
-    ++NumReSchedDowns;
     return true;
   }
 
@@ -1333,7 +1318,6 @@ bool TwoAddressInstructionImpl::tryInstructionTransform(
     if (!regBKilled || isProfitableToConv3Addr(regA, regB)) {
       // Try to convert it.
       if (convertInstTo3Addr(mi, nmi, regA, regB, Dist)) {
-        ++NumConvertedTo3Addr;
         return true; // Done with this instruction.
       }
     }
@@ -1346,7 +1330,6 @@ bool TwoAddressInstructionImpl::tryInstructionTransform(
   // If there is one more use of regB later in the same MBB, consider
   // re-schedule it before this MI if it's legal.
   if (EnableRescheduling && rescheduleKillAboveMI(mi, nmi, regB)) {
-    ++NumReSchedUps;
     return true;
   }
 
@@ -1732,7 +1715,6 @@ bool TwoAddressInstructionImpl::run() {
         continue;
       }
 
-      ++NumTwoAddressInstrs;
       MadeChange = true;
       LLVM_DEBUG(dbgs() << '\t' << *mi);
 

@@ -18,7 +18,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
@@ -46,15 +45,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "tailduplication"
-
-STATISTIC(NumTails, "Number of tails duplicated");
-STATISTIC(NumTailDups, "Number of tail duplicated blocks");
-STATISTIC(NumTailDupAdded,
-          "Number of instructions added due to tail duplication");
-STATISTIC(NumTailDupRemoved,
-          "Number of instructions removed due to tail duplication");
-STATISTIC(NumDeadBlocks, "Number of dead blocks removed");
-STATISTIC(NumAddedPHIs, "Number of phis added");
 
 // Heuristic for tail duplication.
 static cl::opt<unsigned> TailDuplicateSize(
@@ -84,9 +74,6 @@ static cl::opt<bool>
     TailDupVerify("tail-dup-verify",
                   cl::desc("Verify sanity of PHI instructions during taildup"),
                   cl::init(false), cl::Hidden);
-
-static cl::opt<unsigned> TailDupLimit("tail-dup-limit", cl::init(~0U),
-                                      cl::Hidden);
 
 void TailDuplicator::initMF(MachineFunction &MFin, bool PreRegAlloc,
                             const MachineBranchProbabilityInfo *MBPIin,
@@ -179,8 +166,6 @@ bool TailDuplicator::tailDuplicateAndUpdate(
                      TDBBs, Copies, CandidatePtr))
     return false;
 
-  ++NumTails;
-
   SmallVector<MachineInstr *, 8> NewPHIs;
   MachineSSAUpdater SSAUpdate(*MF, &NewPHIs);
 
@@ -192,11 +177,8 @@ bool TailDuplicator::tailDuplicateAndUpdate(
     updateSuccessorsPHIs(MBB, isDead, TDBBs, Succs);
 
   // If it is dead, remove it.
-  if (isDead) {
-    NumTailDupRemoved += MBB->size();
+  if (isDead)
     removeDeadBlock(MBB, RemovalCallback);
-    ++NumDeadBlocks;
-  }
 
   // Update SSA form.
   if (!SSAUpdateVRs.empty()) {
@@ -260,9 +242,6 @@ bool TailDuplicator::tailDuplicateAndUpdate(
     }
   }
 
-  if (NewPHIs.size())
-    NumAddedPHIs += NewPHIs.size();
-
   if (DuplicatedPreds)
     *DuplicatedPreds = std::move(TDBBs);
 
@@ -282,9 +261,6 @@ bool TailDuplicator::tailDuplicateBlocks() {
 
   for (MachineBasicBlock &MBB :
        llvm::make_early_inc_range(llvm::drop_begin(*MF))) {
-    if (NumTails == TailDupLimit)
-      break;
-
     bool IsSimple = isSimpleBB(&MBB);
 
     if (!shouldTailDuplicate(IsSimple, MBB))
@@ -930,8 +906,6 @@ bool TailDuplicator::tailDuplicate(bool IsSimple, MachineBasicBlock *TailBB,
     }
     appendCopies(PredBB, CopyInfos, Copies);
 
-    NumTailDupAdded += TailBB->size() - 1; // subtract one for removed branch
-
     // Update the CFG.
     PredBB->removeSuccessor(PredBB->succ_begin());
     assert(PredBB->succ_empty() &&
@@ -944,7 +918,6 @@ bool TailDuplicator::tailDuplicate(bool IsSimple, MachineBasicBlock *TailBB,
       PredBB->updateTerminator(TailBB->getNextNode());
 
     Changed = true;
-    ++NumTailDups;
   }
 
   // If TailBB was duplicated into all its predecessors except for the prior

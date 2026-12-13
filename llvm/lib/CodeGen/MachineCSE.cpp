@@ -17,7 +17,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
@@ -48,16 +47,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-cse"
-
-STATISTIC(NumCoalesces, "Number of copies coalesced");
-STATISTIC(NumCSEs,      "Number of common subexpression eliminated");
-STATISTIC(NumPREs,      "Number of partial redundant expression"
-                        " transformed to fully redundant");
-STATISTIC(NumPhysCSEs,
-          "Number of physreg referencing common subexpr eliminated");
-STATISTIC(NumCrossBBCSEs,
-          "Number of cross-MBB physreg referencing CS eliminated");
-STATISTIC(NumCommutes,  "Number of copies coalesced after commuting");
 
 // Threshold to avoid excessive cost to compute isProfitableToCSE.
 static cl::opt<int>
@@ -209,7 +198,6 @@ bool MachineCSEImpl::PerformTrivialCopyPropagation(MachineInstr *MI,
       DefMI->changeDebugValuesDefReg(SrcReg);
 
       DefMI->eraseFromParent();
-      ++NumCoalesces;
     }
     Changed = true;
   }
@@ -547,10 +535,8 @@ bool MachineCSEImpl::ProcessBlockCSE(MachineBasicBlock *MBB) {
     }
 
     // Commute commutable instructions.
-    bool Commuted = false;
     if (!FoundCSE && MI.isCommutable()) {
       if (MachineInstr *NewMI = TII->commuteInstruction(MI)) {
-        Commuted = true;
         FoundCSE = VNT.count(NewMI);
         if (NewMI != &MI) {
           // New instruction. It doesn't need to be kept.
@@ -715,15 +701,9 @@ bool MachineCSEImpl::ProcessBlockCSE(MachineBasicBlock *MBB) {
           if (!MBB->isLiveIn(LiveIn.second))
             MBB->addLiveIn(LiveIn.second);
         }
-        ++NumCrossBBCSEs;
       }
 
       MI.eraseFromParent();
-      ++NumCSEs;
-      if (!PhysRefs.empty())
-        ++NumPhysCSEs;
-      if (Commuted)
-        ++NumCommutes;
       Changed = true;
     } else {
       VNT.insert(&MI, CurrVN++);
@@ -881,7 +861,6 @@ bool MachineCSEImpl::ProcessBlockPRE(MachineDominatorTree *DT,
         NewMI.getOperand(0).setReg(NewReg);
 
         PREMap[&MI] = CMBB;
-        ++NumPREs;
         Changed = true;
       }
     }

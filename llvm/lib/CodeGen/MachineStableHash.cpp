@@ -17,7 +17,6 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StableHashing.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -36,25 +35,6 @@
 #define DEBUG_TYPE "machine-stable-hash"
 
 using namespace llvm;
-
-STATISTIC(StableHashBailingMachineBasicBlock,
-          "Number of encountered unsupported MachineOperands that were "
-          "MachineBasicBlocks while computing stable hashes");
-STATISTIC(StableHashBailingConstantPoolIndex,
-          "Number of encountered unsupported MachineOperands that were "
-          "ConstantPoolIndex while computing stable hashes");
-STATISTIC(StableHashBailingTargetIndexNoName,
-          "Number of encountered unsupported MachineOperands that were "
-          "TargetIndex with no name");
-STATISTIC(StableHashBailingGlobalAddress,
-          "Number of encountered unsupported MachineOperands that were "
-          "GlobalAddress while computing stable hashes");
-STATISTIC(StableHashBailingBlockAddress,
-          "Number of encountered unsupported MachineOperands that were "
-          "BlockAddress while computing stable hashes");
-STATISTIC(StableHashBailingMetadataUnsupported,
-          "Number of encountered unsupported MachineOperands that were "
-          "Metadata of an unsupported kind while computing stable hashes");
 
 stable_hash llvm::stableHashValue(const MachineOperand &MO,
                                   bool SourceQualifyLocalGlobals) {
@@ -83,16 +63,9 @@ stable_hash llvm::stableHashValue(const MachineOperand &MO,
   }
 
   case MachineOperand::MO_MachineBasicBlock:
-    ++StableHashBailingMachineBasicBlock;
-    return 0;
   case MachineOperand::MO_ConstantPoolIndex:
-    ++StableHashBailingConstantPoolIndex;
-    return 0;
   case MachineOperand::MO_BlockAddress:
-    ++StableHashBailingBlockAddress;
-    return 0;
   case MachineOperand::MO_Metadata:
-    ++StableHashBailingMetadataUnsupported;
     return 0;
   case MachineOperand::MO_GlobalAddress: {
     const GlobalValue *GV = MO.getGlobal();
@@ -101,7 +74,6 @@ stable_hash llvm::stableHashValue(const MachineOperand &MO,
       GVHash = StructuralHash(*GVar, SourceQualifyLocalGlobals);
     if (!GVHash) {
       if (!GV->hasName()) {
-        ++StableHashBailingGlobalAddress;
         return 0;
       }
       GVHash = stable_hash_name(GV->getName());
@@ -115,7 +87,6 @@ stable_hash llvm::stableHashValue(const MachineOperand &MO,
     if (const char *Name = MO.getTargetIndexName())
       return stable_hash_combine(MO.getType(), MO.getTargetFlags(),
                                  stable_hash_name(Name), MO.getOffset());
-    ++StableHashBailingTargetIndexNoName;
     return 0;
   }
 

@@ -20,7 +20,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/LiveIntervals.h"
 #include "llvm/CodeGen/LiveRangeEdit.h"
@@ -58,16 +57,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
-
-STATISTIC(NumSpilledRanges,   "Number of spilled live ranges");
-STATISTIC(NumSnippets,        "Number of spilled snippets");
-STATISTIC(NumSpills,          "Number of spills inserted");
-STATISTIC(NumSpillsRemoved,   "Number of spills removed");
-STATISTIC(NumReloads,         "Number of reloads inserted");
-STATISTIC(NumReloadsRemoved,  "Number of reloads removed");
-STATISTIC(NumFolded,          "Number of folded stack accesses");
-STATISTIC(NumFoldedLoads,     "Number of folded loads");
-STATISTIC(NumRemats,          "Number of rematerialized defs for spilling");
 
 namespace {
 class HoistSpillHelper : private LiveRangeEdit::Delegate {
@@ -391,7 +380,6 @@ void InlineSpiller::collectRegsToSpill() {
       continue;
     RegsToSpill.push_back(SnipReg);
     LLVM_DEBUG(dbgs() << "\talso spill snippet " << SnipLI << '\n');
-    ++NumSnippets;
   }
 }
 
@@ -499,7 +487,6 @@ bool InlineSpiller::hoistSpillInsideBB(LiveInterval &SpillLI,
   // We disable the merge for this case.
   if (MIS.begin() == MII)
     HSpiller.addToMergeableSpills(*MII, StackSlot, Original);
-  ++NumSpills;
   return true;
 }
 
@@ -555,9 +542,7 @@ void InlineSpiller::eliminateRedundantSpills(LiveInterval &SLI, VNInfo *VNI) {
         // eliminateDeadDefs won't normally remove stores, so switch opcode.
         MI.setDesc(TII.get(TargetOpcode::KILL));
         DeadDefs.push_back(&MI);
-        ++NumSpillsRemoved;
-        if (HSpiller.rmFromMergeableSpills(MI, StackSlot))
-          --NumSpills;
+        HSpiller.rmFromMergeableSpills(MI, StackSlot);
       }
     }
   } while (!WorkList.empty());
@@ -721,7 +706,6 @@ bool InlineSpiller::reMaterializeFor(LiveInterval &VirtReg, MachineInstr &MI) {
       (RM.OrigMI->mayLoad() || !hasPhysRegAvailable(MI)) &&
       foldMemoryOperand(Ops, RM.OrigMI)) {
     Edit->markRematerialized(RM.ParentVNI);
-    ++NumFoldedLoads;
     return true;
   }
 
@@ -760,8 +744,6 @@ bool InlineSpiller::reMaterializeFor(LiveInterval &VirtReg, MachineInstr &MI) {
       MO.setReg(NewVReg);
   }
   LLVM_DEBUG(dbgs() << "\t        " << UseIdx << '\t' << MI << '\n');
-
-  ++NumRemats;
   return true;
 }
 
@@ -886,15 +868,6 @@ bool InlineSpiller::coalesceStackAccess(MachineInstr *MI, Register Reg) {
   LLVM_DEBUG(dbgs() << "Coalescing stack access: " << *MI);
   LIS.RemoveMachineInstrFromMaps(*MI);
   MI->eraseFromParent();
-
-  if (IsLoad) {
-    ++NumReloadsRemoved;
-    --NumReloads;
-  } else {
-    ++NumSpillsRemoved;
-    --NumSpills;
-  }
-
   return true;
 }
 
@@ -1020,9 +993,8 @@ foldMemoryOperand(ArrayRef<std::pair<MachineInstr *, unsigned>> Ops,
   }
 
   int FI;
-  if (TII.isStoreToStackSlot(*MI, FI) &&
-      HSpiller.rmFromMergeableSpills(*MI, FI))
-    --NumSpills;
+  if (TII.isStoreToStackSlot(*MI, FI))
+    HSpiller.rmFromMergeableSpills(*MI, FI);
   SlotIndex FoldIdx = LIS.ReplaceMachineInstrInMaps(*MI, *FoldMI);
   if (CopyMI) {
     SlotIndex CopyIdx = LIS.InsertMachineInstrInMaps(*CopyMI).getRegSlot();
@@ -1134,17 +1106,12 @@ foldMemoryOperand(ArrayRef<std::pair<MachineInstr *, unsigned>> Ops,
   LLVM_DEBUG(dumpMachineInstrRangeWithSlotIndex(MIS.begin(), MIS.end(), LIS,
                                                 "folded"));
 
-  if (!WasCopy)
-    ++NumFolded;
-  else if (Ops.front().second == 0) {
-    ++NumSpills;
-    // If there is only 1 store instruction is required for spill, add it
-    // to mergeable list. In X86 AMX, 2 instructions are required to store.
-    // We disable the merge for this case.
-    if (std::distance(MIS.begin(), MIS.end()) <= 1)
-      HSpiller.addToMergeableSpills(*FoldMI, StackSlot, Original);
-  } else
-    ++NumReloads;
+  // If there is only 1 store instruction is required for spill, add it to
+  // mergeable list. In X86 AMX, 2 instructions are required to store. We
+  // disable the merge for this case.
+  if (WasCopy && Ops.front().second == 0 &&
+      std::distance(MIS.begin(), MIS.end()) <= 1)
+    HSpiller.addToMergeableSpills(*FoldMI, StackSlot, Original);
   return true;
 }
 
@@ -1161,7 +1128,6 @@ void InlineSpiller::insertReload(Register NewVReg,
 
   LLVM_DEBUG(dumpMachineInstrRangeWithSlotIndex(MIS.begin(), MI, LIS, "reload",
                                                 NewVReg));
-  ++NumReloads;
 }
 
 /// Check if \p Def defines \p Reg with an undefined value.
@@ -1208,7 +1174,6 @@ void InlineSpiller::insertSpill(Register NewVReg,
 
   LLVM_DEBUG(
       dumpMachineInstrRangeWithSlotIndex(Spill, MIS.end(), LIS, "spill"));
-  ++NumSpills;
   // If there is only 1 store instruction is required for spill, add it
   // to mergeable list. In X86 AMX, 2 instructions are required to store.
   // We disable the merge for this case.
@@ -1358,7 +1323,6 @@ void InlineSpiller::spillAll() {
 }
 
 void InlineSpiller::spill(LiveRangeEdit &edit, AllocationOrder *order) {
-  ++NumSpilledRanges;
   Edit = &edit;
   Order = order;
   assert(!edit.getReg().isStack() && "Trying to spill a stack slot.");
@@ -1771,11 +1735,9 @@ void HoistSpillHelper::hoistAllSpills() {
       LIS.InsertMachineInstrRangeInMaps(MIS.begin(), MII);
       for (const MachineInstr &MI : make_range(MIS.begin(), MII))
         getVDefInterval(MI, LIS);
-      ++NumSpills;
     }
 
     // Remove redundant spills or change them to dead instructions.
-    NumSpills -= SpillsToRm.size();
     for (auto *const RMEnt : SpillsToRm) {
       RMEnt->setDesc(TII.get(TargetOpcode::KILL));
       for (unsigned i = RMEnt->getNumOperands(); i; --i) {

@@ -13,7 +13,6 @@
 
 #include "SplitKit.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRangeEdit.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -48,11 +47,6 @@ static cl::opt<bool>
     EnableLoopIVHeuristic("enable-split-loopiv-heuristic",
                           cl::desc("Enable loop iv regalloc heuristic"),
                           cl::init(true));
-
-STATISTIC(NumFinished, "Number of splits finished");
-STATISTIC(NumSimple,   "Number of splits that were simple");
-STATISTIC(NumCopies,   "Number of copies inserted for splitting");
-STATISTIC(NumRemats,   "Number of rematerialized defs for splitting");
 
 //===----------------------------------------------------------------------===//
 //                     Last Insert Point Analysis
@@ -653,7 +647,6 @@ VNInfo *SplitEditor::defFromParent(unsigned RegIdx, const VNInfo *ParentVNI,
       if (!rematWillIncreaseRestriction(RM.OrigMI, MBB, UseIdx)) {
         SlotIndex Def = Edit->rematerializeAt(MBB, I, Reg, RM, TRI, Late, 0,
                                               nullptr, LaneMask);
-        ++NumRemats;
         // Define the value in Reg.
         return defValue(RegIdx, ParentVNI, Def, false);
       }
@@ -671,7 +664,6 @@ VNInfo *SplitEditor::defFromParent(unsigned RegIdx, const VNInfo *ParentVNI,
     SlotIndexes &Indexes = *LIS.getSlotIndexes();
     Def = Indexes.insertMachineInstrInMaps(*ImplicitDef, Late).getRegSlot();
   } else {
-    ++NumCopies;
     Def = buildCopy(Edit->getReg(), Reg, LaneMask, MBB, I, Late, RegIdx);
   }
 
@@ -1536,8 +1528,6 @@ void SplitEditor::forceRecomputeVNI(const VNInfo &ParentVNI) {
 }
 
 void SplitEditor::finish(SmallVectorImpl<unsigned> *LRMap) {
-  ++NumFinished;
-
   // At this point, the live intervals in Edit contain VNInfos corresponding to
   // the inserted copies.
 
@@ -1573,8 +1563,6 @@ void SplitEditor::finish(SmallVectorImpl<unsigned> *LRMap) {
 
   if (Skipped)
     extendPHIKillRanges();
-  else
-    ++NumSimple;
 
   // Delete defs that were rematted everywhere.
   if (Skipped)

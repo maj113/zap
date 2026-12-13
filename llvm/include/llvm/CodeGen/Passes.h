@@ -227,11 +227,6 @@ LLVM_ABI extern char &StackColoringLegacyID;
 /// probabilities.
 LLVM_ABI extern char &MachineBlockPlacementID;
 
-/// MachineBlockPlacementStats - This pass collects statistics about the
-/// basic block placement using branch probabilities and block frequency
-/// information.
-LLVM_ABI extern char &MachineBlockPlacementStatsID;
-
 /// MachineCSE - This pass performs global CSE on machine instructions.
 LLVM_ABI extern char &MachineCSELegacyID;
 

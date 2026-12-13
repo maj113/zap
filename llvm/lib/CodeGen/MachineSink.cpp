@@ -22,7 +22,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/Analysis/CFG.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
@@ -107,12 +106,6 @@ static cl::opt<unsigned> SinkIntoCycleLimit(
     cl::desc(
         "The maximum number of instructions considered for cycle sinking."),
     cl::init(50), cl::Hidden);
-
-STATISTIC(NumSunk, "Number of machine instructions sunk");
-STATISTIC(NumCycleSunk, "Number of machine instructions sunk into a cycle");
-STATISTIC(NumSplit, "Number of critical edges split");
-STATISTIC(NumCoalesces, "Number of copies coalesced");
-STATISTIC(NumPostRACopySink, "Number of copies sunk after RA");
 
 using RegSubRegPair = TargetInstrInfo::RegSubRegPair;
 
@@ -388,8 +381,6 @@ bool MachineSinking::PerformTrivialForwardCoalescing(MachineInstr &MI,
   LLVM_DEBUG(dbgs() << "*** to: " << MI);
   MRI->replaceRegWith(DstReg, SrcReg);
   MI.eraseFromParent();
-
-  ++NumCoalesces;
   return true;
 }
 
@@ -801,7 +792,6 @@ bool MachineSinking::run(MachineFunction &MF) {
           MBFI->onEdgeSplit(*Pair.first, *NewSucc, *MBPI);
 
         MadeChange = true;
-        ++NumSplit;
         CI->splitCriticalEdge(Pair.first, Pair.second, NewSucc);
       } else
         LLVM_DEBUG(dbgs() << " *** Not legal to break critical edge\n");
@@ -861,7 +851,6 @@ bool MachineSinking::run(MachineFunction &MF) {
           if (!aggressivelySinkIntoCycle(Cycle, *I, SunkInstrs))
             continue;
           EverMadeChange = true;
-          ++NumCycleSunk;
         }
 
         // Recalculate the pressure after sinking
@@ -929,7 +918,6 @@ bool MachineSinking::ProcessBlock(MachineBasicBlock &MBB) {
     }
 
     if (SinkInstruction(MI, SawStore, AllSuccessors)) {
-      ++NumSunk;
       MadeChange = true;
     }
 
@@ -2280,7 +2268,6 @@ bool PostRAMachineSinkingImpl::tryToSinkCopy(MachineBasicBlock &CurBB,
     updateLiveIn(&MI, SuccBB, UsedOpsInCopy, DefedRegsInCopy);
 
     Changed = true;
-    ++NumPostRACopySink;
   }
   return Changed;
 }
