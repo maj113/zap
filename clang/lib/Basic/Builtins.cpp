@@ -12,6 +12,7 @@
 
 #include "clang/Basic/Builtins.h"
 #include "BuiltinTargetFeatures.h"
+#include "clang/Basic/CharInfo.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/TargetInfo.h"
@@ -314,6 +315,18 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
   }
 }
 
+/// The number at Pos in a builtin's attributes string, an optional '-' and
+/// decimal digits; Pos moves past it.
+static int readNumber(const char *&Pos) {
+  bool Negative = *Pos == '-';
+  if (Negative)
+    ++Pos;
+  int Value = 0;
+  for (; isDigit(*Pos); ++Pos)
+    Value = Value * 10 + (*Pos - '0');
+  return Negative ? -Value : Value;
+}
+
 unsigned Builtin::Context::getRequiredVectorWidth(unsigned ID) const {
   const char *WidthPos = ::strchr(getAttributesString(ID), 'V');
   if (!WidthPos)
@@ -324,9 +337,8 @@ unsigned Builtin::Context::getRequiredVectorWidth(unsigned ID) const {
          "Vector width specifier must be followed by a ':'");
   ++WidthPos;
 
-  char *EndPos;
-  unsigned Width = ::strtol(WidthPos, &EndPos, 10);
-  assert(*EndPos == ':' && "Vector width specific must end with a ':'");
+  unsigned Width = readNumber(WidthPos);
+  assert(*WidthPos == ':' && "Vector width specific must end with a ':'");
   return Width;
 }
 
@@ -335,7 +347,7 @@ bool Builtin::Context::isLike(unsigned ID, unsigned &FormatIdx,
   assert(Fmt && "Not passed a format string");
   assert(::strlen(Fmt) == 2 &&
          "Format string needs to be two characters long");
-  assert(::toupper(Fmt[0]) == Fmt[1] &&
+  assert(toUppercase(Fmt[0]) == Fmt[1] &&
          "Format string is not in the form \"xX\"");
 
   const char *Like = ::strpbrk(getAttributesString(ID), Fmt);
@@ -349,7 +361,7 @@ bool Builtin::Context::isLike(unsigned ID, unsigned &FormatIdx,
   ++Like;
 
   assert(::strchr(Like, ':') && "Format specifier must end with a ':'");
-  FormatIdx = ::strtol(Like, nullptr, 10);
+  FormatIdx = readNumber(Like);
   return true;
 }
 
@@ -368,19 +380,16 @@ static void parseCommaSeparatedIndices(const char *CurrPos,
   assert(*CurrPos == '<' && "Expected '<' to start index list");
   ++CurrPos;
 
-  char *EndPos;
-  int PosIdx = ::strtol(CurrPos, &EndPos, 10);
+  int PosIdx = readNumber(CurrPos);
   assert(PosIdx >= 0 && "Index is supposed to be positive!");
   Indxs.push_back(PosIdx);
 
-  while (*EndPos == ',') {
-    const char *PayloadPos = EndPos + 1;
-
-    int PayloadIdx = ::strtol(PayloadPos, &EndPos, 10);
-    Indxs.push_back(PayloadIdx);
+  while (*CurrPos == ',') {
+    ++CurrPos;
+    Indxs.push_back(readNumber(CurrPos));
   }
 
-  assert(*EndPos == '>' && "Index list must end with '>'");
+  assert(*CurrPos == '>' && "Index list must end with '>'");
 }
 
 bool Builtin::Context::isNonNull(unsigned ID, llvm::SmallVectorImpl<int> &Indxs,
