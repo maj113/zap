@@ -106,7 +106,6 @@ class LangOptions;
 class MangleContext;
 class MangleNumberingContext;
 class MemberSpecializationInfo;
-class Module;
 struct MSGuidDeclParts;
 class NestedNameSpecifier;
 class ObjCCategoryDecl;
@@ -535,34 +534,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// merged into.
   llvm::DenseMap<Decl*, Decl*> MergedDecls;
 
-  /// A mapping from a defining declaration to a list of modules (other
-  /// than the owning module of the declaration) that contain merged
-  /// definitions of that entity.
-  llvm::DenseMap<NamedDecl*, llvm::TinyPtrVector<Module*>> MergedDefModules;
-
-  /// Initializers for a module, in order. Each Decl will be either
-  /// something that has a semantic effect on startup (such as a variable with
-  /// a non-constant initializer), or an ImportDecl (which recursively triggers
-  /// initialization of another module).
-  struct PerModuleInitializers {
-    llvm::SmallVector<Decl*, 4> Initializers;
-    llvm::SmallVector<GlobalDeclID, 4> LazyInitializers;
-
-    void resolve(ASTContext &Ctx);
-  };
-  llvm::DenseMap<Module*, PerModuleInitializers*> ModuleInitializers;
-
-  /// This is the top-level (C++20) Named module we are building.
-  Module *CurrentCXXNamedModule = nullptr;
-
-  /// Help structures to decide whether two `const Module *` belongs
-  /// to the same conceptual module to avoid the expensive to string comparison
-  /// if possible.
-  ///
-  /// Not serialized intentionally.
-  mutable llvm::StringMap<const Module *> PrimaryModuleNameMap;
-  mutable llvm::DenseMap<const Module *, const Module *> SameModuleLookupSet;
-
   static constexpr unsigned ConstantArrayTypesLog2InitSize = 8;
   static constexpr unsigned GeneralTypesLog2InitSize = 9;
   static constexpr unsigned FunctionProtoTypesLog2InitSize = 12;
@@ -761,9 +732,6 @@ private:
   PointerAuthContent findPointerAuthContent(QualType T) const;
   mutable llvm::DenseMap<const RecordDecl *, PointerAuthContent>
       RecordContainsAddressDiscriminatedPointerAuth;
-
-  ImportDecl *FirstLocalImport = nullptr;
-  ImportDecl *LastLocalImport = nullptr;
 
   TranslationUnitDecl *TUDecl = nullptr;
   mutable ExternCContextDecl *ExternCContext = nullptr;
@@ -1010,43 +978,6 @@ public:
 private:
   mutable comments::CommandTraits CommentCommandTraits;
 
-  /// Iterator that visits import declarations.
-  class import_iterator {
-    ImportDecl *Import = nullptr;
-
-  public:
-    using value_type = ImportDecl *;
-    using reference = ImportDecl *;
-    using pointer = ImportDecl *;
-    using difference_type = int;
-    using iterator_category = std::forward_iterator_tag;
-
-    import_iterator() = default;
-    explicit import_iterator(ImportDecl *Import) : Import(Import) {}
-
-    reference operator*() const { return Import; }
-    pointer operator->() const { return Import; }
-
-    import_iterator &operator++() {
-      Import = ASTContext::getNextLocalImport(Import);
-      return *this;
-    }
-
-    import_iterator operator++(int) {
-      import_iterator Other(*this);
-      ++(*this);
-      return Other;
-    }
-
-    friend bool operator==(import_iterator X, import_iterator Y) {
-      return X.Import == Y.Import;
-    }
-
-    friend bool operator!=(import_iterator X, import_iterator Y) {
-      return X.Import != Y.Import;
-    }
-  };
-
 public:
   comments::CommandTraits &getCommentCommandTraits() const {
     return CommentCommandTraits;
@@ -1122,20 +1053,6 @@ public:
   void addOverriddenMethod(const CXXMethodDecl *Method,
                            const CXXMethodDecl *Overridden);
 
-  /// Notify the AST context that a new import declaration has been
-  /// parsed or implicitly created within this translation unit.
-  void addedLocalImportDecl(ImportDecl *Import);
-
-  static ImportDecl *getNextLocalImport(ImportDecl *Import) {
-    return Import->getNextLocalImport();
-  }
-
-  using import_range = llvm::iterator_range<import_iterator>;
-
-  import_range local_imports() const {
-    return import_range(import_iterator(FirstLocalImport), import_iterator());
-  }
-
   Decl *getPrimaryMergedDecl(Decl *D) {
     Decl *Result = MergedDecls.lookup(D);
     return Result ? Result : D;
@@ -1143,42 +1060,6 @@ public:
   void setPrimaryMergedDecl(Decl *D, Decl *Primary) {
     MergedDecls[D] = Primary;
   }
-
-  /// Note that the definition \p ND has been merged into module \p M,
-  /// and should be visible whenever \p M is visible.
-  void mergeDefinitionIntoModule(NamedDecl *ND, Module *M,
-                                 bool NotifyListeners = true);
-
-  /// Clean up the merged definition list. Call this if you might have
-  /// added duplicates into the list.
-  void deduplicateMergedDefinitionsFor(NamedDecl *ND);
-
-  /// Get the additional modules in which the definition \p Def has
-  /// been merged.
-  ArrayRef<Module*> getModulesWithMergedDefinition(const NamedDecl *Def);
-
-  /// Add a declaration to the list of declarations that are initialized
-  /// for a module. This will typically be a global variable (with internal
-  /// linkage) that runs module initializers, such as the iostream initializer,
-  /// or an ImportDecl nominating another module that has initializers.
-  void addModuleInitializer(Module *M, Decl *Init);
-
-  void addLazyModuleInitializers(Module *M, ArrayRef<GlobalDeclID> IDs);
-
-  /// Get the initializations to perform when importing a module, if any.
-  ArrayRef<Decl*> getModuleInitializers(Module *M);
-
-  /// Set the (C++20) module we are building.
-  void setCurrentNamedModule(Module *M);
-
-  /// Get module under construction, nullptr if this is not a C++20 module.
-  Module *getCurrentNamedModule() const { return CurrentCXXNamedModule; }
-
-  /// If the two module \p M1 and \p M2 are in the same module.
-  ///
-  /// FIXME: The signature may be confusing since `clang::Module` means to
-  /// a module fragment or a module unit but not a C++20 module.
-  bool isInSameModule(const Module *M1, const Module *M2) const;
 
   TranslationUnitDecl *getTranslationUnitDecl() const {
     assert(TUDecl && "TUDecl might have been reset by 'cleanup' likely because "

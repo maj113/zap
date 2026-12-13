@@ -19,8 +19,6 @@
 #include "clang/Lex/MacroBase.h"
 #include "clang/Lex/Token.h"
 #include "llvm/ADT/ArrayRef.h"
-#include "llvm/ADT/FoldingSet.h"
-#include "llvm/ADT/PointerIntPair.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
 #include <algorithm>
@@ -30,7 +28,6 @@ namespace clang {
 
 class DefMacroDirective;
 class IdentifierInfo;
-class Module;
 class Preprocessor;
 class SourceManager;
 
@@ -505,130 +502,26 @@ MacroDirective::DefInfo::getPreviousDefinition() {
   return DefDirective->getPrevious()->getDefinition();
 }
 
-/// Represents a macro directive exported by a module.
-///
-/// There's an instance of this class for every macro #define or #undef that is
-/// the final directive for a macro name within a module. These entities also
-/// represent the macro override graph.
-///
-/// These are stored in a UniquingSet in the preprocessor.
-class ModuleMacro : public llvm::FoldingSetNode {
-  friend class Preprocessor;
-
-  /// The name defined by the macro.
-  const IdentifierInfo *II;
-
-  /// The body of the #define, or nullptr if this is a #undef.
-  MacroInfo *Macro;
-
-  /// The module that exports this macro.
-  Module *OwningModule;
-
-  /// The number of module macros that override this one.
-  unsigned NumOverriddenBy = 0;
-
-  /// The number of modules whose macros are directly overridden by this one.
-  unsigned NumOverrides;
-
-  ModuleMacro(Module *OwningModule, const IdentifierInfo *II, MacroInfo *Macro,
-              ArrayRef<ModuleMacro *> Overrides)
-      : II(II), Macro(Macro), OwningModule(OwningModule),
-        NumOverrides(Overrides.size()) {
-    std::copy(Overrides.begin(), Overrides.end(),
-              reinterpret_cast<ModuleMacro **>(this + 1));
-  }
-
-public:
-  static ModuleMacro *create(Preprocessor &PP, Module *OwningModule,
-                             const IdentifierInfo *II, MacroInfo *Macro,
-                             ArrayRef<ModuleMacro *> Overrides);
-
-  std::pair<Module *, const IdentifierInfo *> getKey() const {
-    return {OwningModule, II};
-  }
-
-  /// Get the name of the macro.
-  const IdentifierInfo *getName() const { return II; }
-
-  /// Get the ID of the module that exports this macro.
-  Module *getOwningModule() const { return OwningModule; }
-
-  /// Get definition for this exported #define, or nullptr if this
-  /// represents a #undef.
-  MacroInfo *getMacroInfo() const { return Macro; }
-
-  /// Iterators over the overridden module IDs.
-  /// \{
-  using overrides_iterator = ModuleMacro *const *;
-
-  overrides_iterator overrides_begin() const {
-    return reinterpret_cast<overrides_iterator>(this + 1);
-  }
-
-  overrides_iterator overrides_end() const {
-    return overrides_begin() + NumOverrides;
-  }
-
-  ArrayRef<ModuleMacro *> overrides() const {
-    return llvm::ArrayRef(overrides_begin(), overrides_end());
-  }
-  /// \}
-
-  /// Get the number of macros that override this one.
-  unsigned getNumOverridingMacros() const { return NumOverriddenBy; }
-};
-
-struct ModuleMacroInfo {
-  ArrayRef<ModuleMacro *> ActiveModuleMacros = {};
-  bool IsAmbiguous = false;
-};
-
-/// A description of the current definition of a macro.
-///
-/// The definition of a macro comprises a set of (at least one) defining
-/// entities, which are either local MacroDirectives or imported ModuleMacros.
+/// A description of the current definition of a macro: the latest local,
+/// non-\#undef'd macro directive, if any.
 class MacroDefinition {
-  llvm::PointerIntPair<DefMacroDirective *, 1, bool> LatestLocalAndAmbiguous;
-  ArrayRef<ModuleMacro *> ModuleMacros;
+  DefMacroDirective *LatestLocal = nullptr;
 
 public:
   MacroDefinition() = default;
-  MacroDefinition(DefMacroDirective *MD, ModuleMacroInfo Info)
-      : LatestLocalAndAmbiguous(MD, Info.IsAmbiguous),
-        ModuleMacros(Info.ActiveModuleMacros) {}
+  MacroDefinition(DefMacroDirective *MD) : LatestLocal(MD) {}
 
   /// Determine whether there is a definition of this macro.
-  explicit operator bool() const {
-    return getLocalDirective() || !ModuleMacros.empty();
-  }
+  explicit operator bool() const { return LatestLocal; }
 
   /// Get the MacroInfo that should be used for this definition.
   MacroInfo *getMacroInfo() const {
-    if (!ModuleMacros.empty())
-      return ModuleMacros.back()->getMacroInfo();
-    if (auto *MD = getLocalDirective())
-      return MD->getMacroInfo();
-    return nullptr;
+    return LatestLocal ? LatestLocal->getMacroInfo() : nullptr;
   }
-
-  /// \c true if the definition is ambiguous, \c false otherwise.
-  bool isAmbiguous() const { return LatestLocalAndAmbiguous.getInt(); }
 
   /// Get the latest non-imported, non-\#undef'd macro definition
   /// for this macro.
-  DefMacroDirective *getLocalDirective() const {
-    return LatestLocalAndAmbiguous.getPointer();
-  }
-
-  /// Get the active module macros for this macro.
-  ArrayRef<ModuleMacro *> getModuleMacros() const { return ModuleMacros; }
-
-  template <typename Fn> void forAllDefinitions(Fn F) const {
-    if (auto *MD = getLocalDirective())
-      F(MD->getMacroInfo());
-    for (auto *MM : getModuleMacros())
-      F(MM->getMacroInfo());
-  }
+  DefMacroDirective *getLocalDirective() const { return LatestLocal; }
 };
 
 } // namespace clang

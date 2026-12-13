@@ -37,7 +37,6 @@ enum class DeclUpdateKind {
   DeclMarkedUsed,
   ManglingNumber,
   StaticLocalNumber,
-  DeclExported,
   AddedAttrToRecord,
   CXXResolvedDtorGlobDelete,
   CXXResolvedDtorArrayDelete,
@@ -62,43 +61,6 @@ const DeclContext *getDefinitiveDeclContext(const DeclContext *DC);
 
 /// Determine whether the given declaration kind is redeclarable.
 bool isRedeclarableDeclKind(unsigned Kind);
-
-/// Determine whether the given declaration needs an anonymous
-/// declaration number.
-bool needsAnonymousDeclarationNumber(const NamedDecl *D);
-
-/// Visit each declaration within \c DC that needs an anonymous
-/// declaration number and call \p Visit with the declaration and its number.
-template<typename Fn> void numberAnonymousDeclsWithin(const DeclContext *DC,
-                                                      Fn Visit) {
-  unsigned Index = 0;
-  for (Decl *LexicalD : DC->decls()) {
-    // For a friend decl, we care about the declaration within it, if any.
-    if (auto *FD = dyn_cast<FriendDecl>(LexicalD))
-      LexicalD = FD->getFriendDecl();
-
-    auto *ND = dyn_cast_or_null<NamedDecl>(LexicalD);
-    if (!ND || !needsAnonymousDeclarationNumber(ND))
-      continue;
-
-    Visit(ND, Index++);
-  }
-}
-
-/// Determine whether the given declaration will be included in the per-module
-/// initializer if it needs to be eagerly handed to the AST consumer. If so, we
-/// should not hand it to the consumer when deserializing it, nor include it in
-/// the list of eagerly deserialized declarations.
-inline bool isPartOfPerModuleInitializer(const Decl *D) {
-  if (isa<ImportDecl>(D))
-    return true;
-  // Template instantiations are notionally in an "instantiation unit" rather
-  // than in any particular translation unit, so they need not be part of any
-  // particular (sub)module's per-module initializer.
-  if (auto *VD = dyn_cast<VarDecl>(D))
-    return !isTemplateInstantiation(VD->getTemplateSpecializationKind());
-  return false;
-}
 
 } // namespace serialization
 

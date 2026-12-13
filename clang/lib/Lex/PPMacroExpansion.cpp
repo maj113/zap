@@ -75,7 +75,7 @@ void Preprocessor::appendMacroDirective(IdentifierInfo *II, MacroDirective *MD){
 
   // Set up the identifier as having associated macro history.
   II->setHasMacroDefinition(true);
-  if (!MD->isDefined() && !LeafModuleMacros.contains(II))
+  if (!MD->isDefined())
     II->setHasMacroDefinition(false);
   if (II->isFromAST())
     II->setChangedSinceDeserialization();
@@ -97,11 +97,7 @@ void Preprocessor::setLoadedMacroDirective(IdentifierInfo *II,
   MacroState &StoredMD = Macros[II];
 
   if (auto *OldMD = StoredMD.getLatest()) {
-    // shouldIgnoreMacro() in ASTWriter also stops at macros from the
-    // predefines buffer in module builds. However, in module builds, modules
-    // are loaded completely before predefines are processed, so StoredMD
-    // will be nullptr for them when they're loaded. StoredMD should only be
-    // non-nullptr for builtins read from a pch file.
+    // StoredMD is only non-null for builtins read from a pch file.
     assert(OldMD->getMacroInfo()->isBuiltinMacro() &&
            "only built-ins should have an entry here");
     assert(!OldMD->getPrevious() && "builtin should only have a single entry");
@@ -113,50 +109,8 @@ void Preprocessor::setLoadedMacroDirective(IdentifierInfo *II,
 
   // Setup the identifier as having associated macro history.
   II->setHasMacroDefinition(true);
-  if (!MD->isDefined() && !LeafModuleMacros.contains(II))
+  if (!MD->isDefined())
     II->setHasMacroDefinition(false);
-}
-
-ModuleMacro *Preprocessor::addModuleMacro(Module *Mod, IdentifierInfo *II,
-                                          MacroInfo *Macro,
-                                          ArrayRef<ModuleMacro *> Overrides,
-                                          bool &New) {
-  llvm::FoldingSetInsertToken InsertToken;
-  if (auto *MM = ModuleMacros.lookup({Mod, II}, InsertToken)) {
-    New = false;
-    return MM;
-  }
-
-  auto *MM = ModuleMacro::create(*this, Mod, II, Macro, Overrides);
-  ModuleMacros.insert(MM, InsertToken);
-
-  // Each overridden macro is now overridden by one more macro.
-  bool HidAny = false;
-  for (auto *O : Overrides) {
-    HidAny |= (O->NumOverriddenBy == 0);
-    ++O->NumOverriddenBy;
-  }
-
-  // If we were the first overrider for any macro, it's no longer a leaf.
-  auto &LeafMacros = LeafModuleMacros[II];
-  if (HidAny) {
-    llvm::erase_if(LeafMacros,
-                   [](ModuleMacro *MM) { return MM->NumOverriddenBy != 0; });
-  }
-
-  // The new macro is always a leaf macro.
-  LeafMacros.push_back(MM);
-  // The identifier now has defined macros (that may or may not be visible).
-  II->setHasMacroDefinition(true);
-
-  New = true;
-  return MM;
-}
-
-ModuleMacro *Preprocessor::getModuleMacro(Module *Mod,
-                                          const IdentifierInfo *II) {
-  llvm::FoldingSetInsertToken InsertToken;
-  return ModuleMacros.lookup({Mod, II}, InsertToken);
 }
 
 /// RegisterBuiltinMacros - Register builtin macros, such as __LINE__ with the
@@ -343,19 +297,6 @@ bool Preprocessor::HandleMacroExpandedIdentifier(Token &Identifier,
         DelayedMacroExpandsCallbacks.clear();
       }
     }
-  }
-
-  // If the macro definition is ambiguous, complain.
-  if (M.isAmbiguous()) {
-    Diag(Identifier, diag::warn_pp_ambiguous_macro)
-      << Identifier.getIdentifierInfo();
-    Diag(MI->getDefinitionLoc(), diag::note_pp_ambiguous_macro_chosen)
-      << Identifier.getIdentifierInfo();
-    M.forAllDefinitions([&](const MacroInfo *OtherMI) {
-      if (OtherMI != MI)
-        Diag(OtherMI->getDefinitionLoc(), diag::note_pp_ambiguous_macro_other)
-          << Identifier.getIdentifierInfo();
-    });
   }
 
   // If we started lexing a macro, enter the macro expansion body.

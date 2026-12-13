@@ -13287,10 +13287,6 @@ bool Sema::CheckUsingShadowDecl(BaseUsingDecl *BUD, NamedDecl *Orig,
       if (UsingShadowDecl *Shadow = dyn_cast<UsingShadowDecl>(Element))
         PrevShadow = Shadow;
       FoundEquivalentDecl = true;
-    } else if (isEquivalentInternalLinkageDeclaration(D, Target)) {
-      // We don't conflict with an existing using shadow decl of an equivalent
-      // declaration, but we're not a redeclaration of it.
-      FoundEquivalentDecl = true;
     }
 
     (isa<TagDecl>(D) ? Tag : NonTag) = D;
@@ -14314,10 +14310,8 @@ Decl *Sema::ActOnAliasDeclaration(Scope *S, AccessSpecifier AS,
 
     if (Invalid)
       NewDecl->setInvalidDecl();
-    else if (OldDecl) {
+    else if (OldDecl)
       NewDecl->setPreviousDecl(OldDecl);
-      CheckRedeclarationInModule(NewDecl, OldDecl);
-    }
 
     NewND = NewDecl;
   } else {
@@ -19730,11 +19724,7 @@ bool Sema::DefineUsedVTables() {
     bool DefineVTable = true;
 
     const CXXMethodDecl *KeyFunction = Context.getCurrentKeyFunction(Class);
-    // V-tables for non-template classes with an owning module are always
-    // uniquely emitted in that module.
-    if (Class->isInCurrentModuleUnit()) {
-      DefineVTable = true;
-    } else if (KeyFunction && !KeyFunction->hasBody()) {
+    if (KeyFunction && !KeyFunction->hasBody()) {
       // If this class has a key function, but that key function is
       // defined in another translation unit, we don't need to emit the
       // vtable even though we're using it.
@@ -19794,12 +19784,7 @@ bool Sema::DefineUsedVTables() {
     DefinedAnything = true;
     MarkVirtualMembersReferenced(Loc, Class);
     CXXRecordDecl *Canonical = Class->getCanonicalDecl();
-    // The vtable is assumed to be emitted in an external source only for
-    // classes attached to a named module, which is guaranteed to have an object
-    // file. This isn't true for -fmodules-debuginfo, which still has
-    // shouldEmitInExternalSource as true so that debug info gets supressed.
-    if (VTablesUsed[Canonical] &&
-        !(Class->isInNamedModule() && Class->shouldEmitInExternalSource()))
+    if (VTablesUsed[Canonical])
       Consumer.HandleVTable(Class);
 
     // Warn if we're emitting a weak vtable. The vtable will be weak if there is
@@ -19807,8 +19792,6 @@ bool Sema::DefineUsedVTables() {
     // that lack key functions, since the user won't be able to make one.
     if (Context.getTargetInfo().getCXXABI().hasKeyFunctions() &&
         Class->isExternallyVisible() &&
-        !(Class->getOwningModule() &&
-          Class->getOwningModule()->isInterfaceOrPartition()) &&
         ClassTSK != TSK_ImplicitInstantiation &&
         ClassTSK != TSK_ExplicitInstantiationDeclaration &&
         ClassTSK != TSK_ExplicitInstantiationDefinition) {

@@ -65,7 +65,6 @@ class FunctionTemplateSpecializationInfo;
 class FunctionTypeLoc;
 class LabelStmt;
 class MemberSpecializationInfo;
-class Module;
 class NamespaceDecl;
 class ParmVarDecl;
 class RecordDecl;
@@ -373,8 +372,6 @@ public:
   /// Determine whether this declaration has linkage.
   bool hasLinkage() const;
 
-  using Decl::isModulePrivate;
-
   /// Determine whether this declaration is a C++ class member.
   bool isCXXClassMember() const {
     const DeclContext *DC = getDeclContext();
@@ -419,7 +416,7 @@ public:
   /// Determine whether this declaration can be redeclared in a
   /// different translation unit.
   bool isExternallyDeclarable() const {
-    return isExternallyVisible() && !getOwningModuleForLinkage();
+    return isExternallyVisible();
   }
 
   /// Determines the visibility of this entity.
@@ -5160,152 +5157,6 @@ public:
   }
   static CapturedDecl *castFromDeclContext(const DeclContext *DC) {
     return static_cast<CapturedDecl *>(const_cast<DeclContext *>(DC));
-  }
-};
-
-/// Describes a module import declaration, which makes the contents
-/// of the named module visible in the current translation unit.
-///
-/// An import declaration imports the named module (or submodule). For example:
-/// \code
-///   @import std.vector;
-/// \endcode
-///
-/// A C++20 module import declaration imports the named module or partition.
-/// Periods are permitted in C++20 module names, but have no semantic meaning.
-/// For example:
-/// \code
-///   import NamedModule;
-///   import :SomePartition; // Must be a partition of the current module.
-///   import Names.Like.this; // Allowed.
-///   import :and.Also.Partition.names;
-/// \endcode
-///
-/// Import declarations can also be implicitly generated from
-/// \#include/\#import directives.
-class ImportDecl final : public Decl,
-                         llvm::TrailingObjects<ImportDecl, SourceLocation> {
-  friend class ASTContext;
-  friend class ASTDeclReader;
-  friend class ASTReader;
-  friend TrailingObjects;
-
-  /// The imported module.
-  Module *ImportedModule = nullptr;
-
-  /// The next import in the list of imports local to the translation
-  /// unit being parsed (not loaded from an AST file).
-  ///
-  /// Includes a bit that indicates whether we have source-location information
-  /// for each identifier in the module name.
-  ///
-  /// When the bit is false, we only have a single source location for the
-  /// end of the import declaration.
-  llvm::PointerIntPair<ImportDecl *, 1, bool> NextLocalImportAndComplete;
-
-  ImportDecl(DeclContext *DC, SourceLocation StartLoc, Module *Imported,
-             ArrayRef<SourceLocation> IdentifierLocs);
-
-  ImportDecl(DeclContext *DC, SourceLocation StartLoc, Module *Imported,
-             SourceLocation EndLoc);
-
-  ImportDecl(EmptyShell Empty) : Decl(Import, Empty) {}
-
-  bool isImportComplete() const { return NextLocalImportAndComplete.getInt(); }
-
-  void setImportComplete(bool C) { NextLocalImportAndComplete.setInt(C); }
-
-  /// The next import in the list of imports local to the translation
-  /// unit being parsed (not loaded from an AST file).
-  ImportDecl *getNextLocalImport() const {
-    return NextLocalImportAndComplete.getPointer();
-  }
-
-  void setNextLocalImport(ImportDecl *Import) {
-    NextLocalImportAndComplete.setPointer(Import);
-  }
-
-public:
-  /// Create a new module import declaration.
-  static ImportDecl *Create(ASTContext &C, DeclContext *DC,
-                            SourceLocation StartLoc, Module *Imported,
-                            ArrayRef<SourceLocation> IdentifierLocs);
-
-  /// Create a new module import declaration for an implicitly-generated
-  /// import.
-  static ImportDecl *CreateImplicit(ASTContext &C, DeclContext *DC,
-                                    SourceLocation StartLoc, Module *Imported,
-                                    SourceLocation EndLoc);
-
-  /// Create a new, deserialized module import declaration.
-  static ImportDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID,
-                                        unsigned NumLocations);
-
-  /// Retrieve the module that was imported by the import declaration.
-  Module *getImportedModule() const { return ImportedModule; }
-
-  /// Retrieves the locations of each of the identifiers that make up
-  /// the complete module name in the import declaration.
-  ///
-  /// This will return an empty array if the locations of the individual
-  /// identifiers aren't available.
-  ArrayRef<SourceLocation> getIdentifierLocs() const;
-
-  SourceRange getSourceRange() const override LLVM_READONLY;
-
-  static bool classof(const Decl *D) { return classofKind(D->getKind()); }
-  static bool classofKind(Kind K) { return K == Import; }
-};
-
-/// Represents a standard C++ module export declaration.
-///
-/// For example:
-/// \code
-///   export void foo();
-/// \endcode
-class ExportDecl final : public Decl, public DeclContext {
-  LLVM_DECLARE_VIRTUAL_ANCHOR_FUNCTION();
-
-private:
-  friend class ASTDeclReader;
-
-  /// The source location for the right brace (if valid).
-  SourceLocation RBraceLoc;
-
-  ExportDecl(DeclContext *DC, SourceLocation ExportLoc)
-      : Decl(Export, DC, ExportLoc), DeclContext(Export),
-        RBraceLoc(SourceLocation()) {}
-
-public:
-  static ExportDecl *Create(ASTContext &C, DeclContext *DC,
-                            SourceLocation ExportLoc);
-  static ExportDecl *CreateDeserialized(ASTContext &C, GlobalDeclID ID);
-
-  SourceLocation getExportLoc() const { return getLocation(); }
-  SourceLocation getRBraceLoc() const { return RBraceLoc; }
-  void setRBraceLoc(SourceLocation L) { RBraceLoc = L; }
-
-  bool hasBraces() const { return RBraceLoc.isValid(); }
-
-  SourceLocation getEndLoc() const LLVM_READONLY {
-    if (hasBraces())
-      return RBraceLoc;
-    // No braces: get the end location of the (only) declaration in context
-    // (if present).
-    return decls_empty() ? getLocation() : decls_begin()->getEndLoc();
-  }
-
-  SourceRange getSourceRange() const override LLVM_READONLY {
-    return SourceRange(getLocation(), getEndLoc());
-  }
-
-  static bool classof(const Decl *D) { return classofKind(D->getKind()); }
-  static bool classofKind(Kind K) { return K == Export; }
-  static DeclContext *castToDeclContext(const ExportDecl *D) {
-    return static_cast<DeclContext *>(const_cast<ExportDecl*>(D));
-  }
-  static ExportDecl *castFromDeclContext(const DeclContext *DC) {
-    return static_cast<ExportDecl *>(const_cast<DeclContext*>(DC));
   }
 };
 

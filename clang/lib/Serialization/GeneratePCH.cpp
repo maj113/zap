@@ -26,12 +26,10 @@ PCHGenerator::PCHGenerator(
     Preprocessor &PP, StringRef OutputFile,
     StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
     const CodeGenOptions &CodeGenOpts, bool AllowASTWithErrors,
-    bool IncludeTimestamps,
-    bool BuildingImplicitModule, bool GeneratingReducedBMI)
+    bool IncludeTimestamps)
     : PP(PP), Subject(&PP), OutputFile(OutputFile), isysroot(isysroot.str()),
       Buffer(std::move(Buffer)), Stream(this->Buffer->Data),
-      Writer(Stream, this->Buffer->Data, CodeGenOpts,
-             IncludeTimestamps, BuildingImplicitModule, GeneratingReducedBMI),
+      Writer(Stream, this->Buffer->Data, CodeGenOpts, IncludeTimestamps),
       AllowASTWithErrors(AllowASTWithErrors) {
   this->Buffer->IsComplete = false;
 }
@@ -39,20 +37,11 @@ PCHGenerator::PCHGenerator(
 PCHGenerator::~PCHGenerator() {
 }
 
-DiagnosticsEngine &PCHGenerator::getDiagnostics() const {
-  return PP.getDiagnostics();
-}
-
-void PCHGenerator::InitializeSema(Sema &S) {
-  if (!PP.getHeaderSearchInfo()
-           .getHeaderSearchOpts()
-           .ModulesSerializeOnlyPreprocessor)
-    Subject = &S;
-}
+void PCHGenerator::InitializeSema(Sema &S) { Subject = &S; }
 
 void PCHGenerator::HandleTranslationUnit(ASTContext &Ctx) {
-  // Don't create a PCH if there were fatal failures during module loading.
-  if (PP.getModuleLoader().HadFatalFailure)
+  // Don't create a PCH if an included file could not be entered.
+  if (PP.hadFatalFailure())
     return;
 
   bool hasErrors = PP.getDiagnostics().hasErrorOccurred();
@@ -64,8 +53,7 @@ void PCHGenerator::HandleTranslationUnit(ASTContext &Ctx) {
   if (AllowASTWithErrors)
     PP.getDiagnostics().getClient()->clear();
 
-  Buffer->Signature = Writer.WriteAST(Subject, OutputFile,
-                                      /*WritingModule=*/nullptr, isysroot);
+  Writer.WriteAST(Subject, OutputFile, isysroot);
 
   Buffer->IsComplete = true;
 }

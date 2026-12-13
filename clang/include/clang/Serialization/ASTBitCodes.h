@@ -44,7 +44,7 @@ namespace serialization {
 /// Version 4 of AST files also requires that the version control branch and
 /// revision match exactly, since there is no backward compatibility of
 /// AST files at this time.
-const unsigned VERSION_MAJOR = 41;
+const unsigned VERSION_MAJOR = 42;
 
 /// AST file minor version number supported by this version of
 /// Clang.
@@ -169,12 +169,6 @@ using CXXBaseSpecifiersID = uint32_t;
 /// AST file.
 using CXXCtorInitializersID = uint32_t;
 
-/// An ID number that refers to a submodule in a module file.
-using SubmoduleID = uint32_t;
-
-/// The number of predefined submodule IDs.
-const unsigned int NUM_PREDEF_SUBMODULE_IDS = 1;
-
 /// 32 aligned uint64_t in the AST file. Use splitted 64-bit integer into
 /// low/high parts to keep structure alignment 32-bit (it is important
 /// because blobs in bitstream are 32-bit aligned). This structure is
@@ -253,11 +247,12 @@ enum BlockIDs {
   /// types and decls used within the AST file.
   DECLTYPES_BLOCK_ID,
 
-  /// The block containing the submodule structure.
-  SUBMODULE_BLOCK_ID,
+  // ID DECLTYPES_BLOCK_ID + 1 used to be the submodule block. The IDs below
+  // keep their values so that an older AST file is refused by its version
+  // rather than by a missing control block.
 
   /// The block containing comments.
-  COMMENTS_BLOCK_ID,
+  COMMENTS_BLOCK_ID = DECLTYPES_BLOCK_ID + 2,
 
   /// The control block, which contains all of the
   /// information that needs to be validated prior to committing
@@ -282,8 +277,7 @@ enum BlockIDs {
 
   /// A block with unhashed content.
   ///
-  /// These records should not change the \a ASTFileSignature.  See \a
-  /// UnhashedControlBlockRecordTypes for the list of records.
+  /// See \a UnhashedControlBlockRecordTypes for the list of records.
   UNHASHED_CONTROL_BLOCK_ID,
 };
 
@@ -308,16 +302,6 @@ enum ControlRecordTypes {
   /// Offsets into the input-files block where input files
   /// reside.
   INPUT_FILE_OFFSETS,
-
-  /// Record code for the module name.
-  MODULE_NAME,
-
-  /// Record code for the module map file that was used to build this
-  /// AST file.
-  MODULE_MAP_FILE,
-
-  /// Record code for the module build directory.
-  MODULE_DIRECTORY,
 };
 
 /// Record types that occur within the options block inside
@@ -337,9 +321,6 @@ enum OptionsRecordTypes {
   /// Record code for the filesystem options table.
   FILE_SYSTEM_OPTIONS,
 
-  /// Record code for the headers search options table.
-  HEADER_SEARCH_OPTIONS,
-
   /// Record code for the preprocessor options table.
   PREPROCESSOR_OPTIONS,
 
@@ -349,26 +330,14 @@ enum OptionsRecordTypes {
 
 /// Record codes for the unhashed control block.
 enum UnhashedControlBlockRecordTypes {
-  /// Record code for the signature that identifiers this AST file.
-  SIGNATURE = 1,
-
-  /// Record code for the content hash of the AST block.
-  AST_BLOCK_HASH,
-
   /// Record code for the diagnostic options table.
-  DIAGNOSTIC_OPTIONS,
+  DIAGNOSTIC_OPTIONS = 1,
 
   /// Record code for the headers search paths.
   HEADER_SEARCH_PATHS,
 
   /// Record code for \#pragma diagnostic mappings.
   DIAG_PRAGMA_MAPPINGS,
-
-  /// Record code for the indices of used header search entries.
-  HEADER_SEARCH_ENTRY_USAGE,
-
-  /// Record code for the indices of used VFSs.
-  VFS_USAGE,
 };
 
 /// Record code for extension blocks.
@@ -566,10 +535,6 @@ enum ASTRecordTypes {
   /// Record code for a file sorted array of DeclIDs in a module.
   FILE_SORTED_DECLS = 42,
 
-  /// Record code for an array of all of the (sub)modules that were
-  /// imported by the AST file.
-  IMPORTED_MODULES = 43,
-
   // ID 44 used to be a table of merged canonical declarations.
   // ID 45 used to be a list of declaration IDs of local redeclarations.
 
@@ -586,11 +551,6 @@ enum ASTRecordTypes {
   /// the preprocessor block. Each offset points to the corresponding
   /// macro definition.
   MACRO_OFFSET = 47,
-
-  /// A list of "interesting" identifiers. Only used in C++ (where we
-  /// don't normally do lookups into the serialized identifier table). These
-  /// are eagerly deserialized.
-  INTERESTING_IDENTIFIERS = 48,
 
   /// Record code for undefined but used functions and variables that
   /// need a definition in this TU.
@@ -633,14 +593,7 @@ enum ASTRecordTypes {
   /// ID 67 used to be an unterminated \#pragma clang assume_nonnull begin
   /// recorded in a preamble.
 
-  /// Record code for lexical and visible block for delayed namespace in
-  /// reduced BMI.
-  DELAYED_NAMESPACE_LEXICAL_VISIBLE_RECORD = 68,
-
   /// ID 69 used to be the \#pragma clang unsafe_buffer_usage regions.
-
-  /// Record code for vtables to emit.
-  VTABLES_TO_EMIT = 70,
 
   /// Record code for related declarations that have to be deserialized together
   /// from the same module.
@@ -657,16 +610,8 @@ enum ASTRecordTypes {
 
   CXX_ADDED_TEMPLATE_PARTIAL_SPECIALIZATION = 75,
 
-  UPDATE_MODULE_LOCAL_VISIBLE = 76,
-
-  UPDATE_TU_LOCAL_VISIBLE = 77,
-
   /// Record code for extname-redefined undeclared identifiers.
   EXTNAME_UNDECLARED_IDENTIFIERS = 79,
-
-  /// Record that encodes the number of submodules, their base ID in the AST
-  /// file, and for each module the relative bit offset into the stream.
-  SUBMODULE_METADATA = 80,
 
 };
 
@@ -711,83 +656,6 @@ enum PreprocessorRecordTypes {
 
   /// The macro directives history for a particular identifier.
   PP_MACRO_DIRECTIVE_HISTORY = 4,
-
-  /// A macro directive exported by a module.
-  /// [PP_MODULE_MACRO, SubmoduleID, MacroID, (Overridden SubmoduleID)*]
-  PP_MODULE_MACRO = 5,
-};
-
-/// Record types used within a submodule description block.
-enum SubmoduleRecordTypes {
-  /// Defines the end of a single submodule. Sentinel record without any data.
-  SUBMODULE_END = 0,
-
-  /// Defines the major attributes of a submodule, including its
-  /// name and parent.
-  SUBMODULE_DEFINITION = 1,
-
-  /// Specifies the umbrella header used to create this module,
-  /// if any.
-  SUBMODULE_UMBRELLA_HEADER = 2,
-
-  /// Specifies a header that falls into this (sub)module.
-  SUBMODULE_HEADER = 3,
-
-  /// Specifies a top-level header that falls into this (sub)module.
-  SUBMODULE_TOPHEADER = 4,
-
-  /// Specifies an umbrella directory.
-  SUBMODULE_UMBRELLA_DIR = 5,
-
-  /// Specifies the submodules that are imported by this
-  /// submodule.
-  SUBMODULE_IMPORTS = 6,
-
-  /// Specifies the submodules that are re-exported from this
-  /// submodule.
-  SUBMODULE_EXPORTS = 7,
-
-  /// Specifies a required feature.
-  SUBMODULE_REQUIRES = 8,
-
-  /// Specifies a header that has been explicitly excluded
-  /// from this submodule.
-  SUBMODULE_EXCLUDED_HEADER = 9,
-
-  /// Specifies a library or framework to link against.
-  SUBMODULE_LINK_LIBRARY = 10,
-
-  /// Specifies a configuration macro for this module.
-  SUBMODULE_CONFIG_MACRO = 11,
-
-  /// Specifies a conflict with another module.
-  SUBMODULE_CONFLICT = 12,
-
-  /// Specifies a header that is private to this submodule.
-  SUBMODULE_PRIVATE_HEADER = 13,
-
-  /// Specifies a header that is part of the module but must be
-  /// textually included.
-  SUBMODULE_TEXTUAL_HEADER = 14,
-
-  /// Specifies a header that is private to this submodule but
-  /// must be textually included.
-  SUBMODULE_PRIVATE_TEXTUAL_HEADER = 15,
-
-  /// Specifies some declarations with initializers that must be
-  /// emitted to initialize the module.
-  SUBMODULE_INITIALIZERS = 16,
-
-  /// Specifies the name of the module that will eventually
-  /// re-export the entities in this module.
-  SUBMODULE_EXPORT_AS = 17,
-
-  /// Specifies affecting modules that were not imported.
-  SUBMODULE_AFFECTING_MODULES = 18,
-
-  /// Specifies a direct submodule by name and ID, enabling on-demand
-  /// deserialization of children without loading the entire submodule block.
-  SUBMODULE_CHILD = 19,
 };
 
 /// Record types used within a comments block.
@@ -1211,14 +1079,6 @@ enum DeclCode {
   /// into a DeclContext via DeclContext::lookup.
   DECL_CONTEXT_VISIBLE,
 
-  /// A record containing the set of declarations that are
-  /// only visible from DeclContext in the same module.
-  DECL_CONTEXT_MODULE_LOCAL_VISIBLE,
-
-  /// A record that stores the set of declarations that are only visible
-  /// to the TU.
-  DECL_CONTEXT_TU_LOCAL_VISIBLE,
-
   /// A LabelDecl record.
   DECL_LABEL,
 
@@ -1254,9 +1114,6 @@ enum DeclCode {
 
   /// A LinkageSpecDecl record.
   DECL_LINKAGE_SPEC,
-
-  /// An ExportDecl record.
-  DECL_EXPORT,
 
   /// A CXXRecordDecl record.
   DECL_CXX_RECORD,
@@ -1346,9 +1203,6 @@ enum DeclCode {
   /// A TemplateTemplateParmDecl record that stores an expanded
   /// template template parameter pack.
   DECL_EXPANDED_TEMPLATE_TEMPLATE_PARM_PACK,
-
-  /// An ImportDecl recording a module import.
-  DECL_IMPORT,
 
   /// An EmptyDecl record.
   DECL_EMPTY,

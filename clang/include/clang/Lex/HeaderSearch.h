@@ -18,7 +18,6 @@
 #include "clang/Lex/DirectoryLookup.h"
 #include "clang/Lex/ExternalPreprocessorSource.h"
 #include "clang/Lex/HeaderMap.h"
-#include "clang/Lex/ModuleMap.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
@@ -52,7 +51,6 @@ class HeaderSearch;
 class HeaderSearchOptions;
 class IdentifierInfo;
 class LangOptions;
-class Module;
 class Preprocessor;
 class TargetInfo;
 
@@ -87,24 +85,6 @@ struct HeaderFileInfo {
   LLVM_PREFERRED_TYPE(bool)
   unsigned External : 1;
 
-  /// Whether this header is part of and built with a module.  i.e. it is listed
-  /// in a module map, and is not `excluded` or `textual`. (same meaning as
-  /// `ModuleMap::isModular()`).
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned isModuleHeader : 1;
-
-  /// Whether this header is a `textual header` in a module. If a header is
-  /// textual in one module and normal in another module, this bit will not be
-  /// set, only `isModuleHeader`.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned isTextualModuleHeader : 1;
-
-  /// Whether this header is part of the module that we are building, even if it
-  /// doesn't build with the module. i.e. this will include `excluded` and
-  /// `textual` headers as well as normal headers.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned isCompilingModuleHeader : 1;
-
   /// Whether this structure is considered to already have been
   /// "resolved", meaning that it was loaded from the external source.
   LLVM_PREFERRED_TYPE(bool)
@@ -126,20 +106,13 @@ struct HeaderFileInfo {
 
   HeaderFileInfo()
       : IsLocallyIncluded(false), isImport(false), isPragmaOnce(false),
-        DirInfo(SrcMgr::C_User), External(false), isModuleHeader(false),
-        isTextualModuleHeader(false), isCompilingModuleHeader(false),
-        Resolved(false), IsValid(false) {}
+        DirInfo(SrcMgr::C_User), External(false), Resolved(false),
+        IsValid(false) {}
 
   /// Retrieve the controlling macro for this header file, if
   /// any.
   const IdentifierInfo *
   getControllingMacro(ExternalPreprocessorSource *External);
-
-  /// Update the module membership bits based on the header role.
-  ///
-  /// isModuleHeader will potentially be set, but not cleared.
-  /// isTextualModuleHeader will be set or cleared based on the role update.
-  void mergeModuleMembership(ModuleMap::ModuleHeaderRole Role);
 };
 
 static_assert(sizeof(HeaderFileInfo) <= 16);
@@ -256,9 +229,6 @@ class HeaderSearch {
   /// consecutively. Requests for <x> search the current dir first, then each
   /// directory in SearchDirs, starting at AngledDirIdx, consecutively.
   std::vector<DirectoryLookup> SearchDirs;
-  /// Whether the DirectoryLookup at the corresponding index in SearchDirs has
-  /// been successfully used to lookup a file.
-  std::vector<bool> SearchDirsUsage;
   unsigned AngledDirIdx = 0;
   unsigned SystemDirIdx = 0;
 
@@ -277,16 +247,6 @@ class HeaderSearch {
   /// list which is a prefix of 'x' determines whether the file is treated as
   /// a system header.
   std::vector<std::pair<std::string, bool>> SystemHeaderPrefixes;
-
-  /// The context hash used in SpecificModuleCachePath (unless suppressed).
-  std::string ContextHash;
-
-  /// The specific module cache path containing ContextHash (unless suppressed).
-  std::string SpecificModuleCachePath;
-
-  /// The length of the normalized module cache path at the start of \c
-  /// SpecificModuleCachePath.
-  size_t NormalizedModuleCachePathLen = 0;
 
   /// All the preprocessor-specific data about files that are included.
   mutable llvm::MapVector<FileEntryRef, HeaderFileInfo> FileInfo;
@@ -335,39 +295,6 @@ class HeaderSearch {
   /// This is a mapping from FileEntry -> HeaderMap, uniquing headermaps.
   std::vector<std::pair<FileEntryRef, std::unique_ptr<HeaderMap>>> HeaderMaps;
 
-  /// The mapping between modules and headers.
-  mutable ModuleMap ModMap;
-
-  struct ModuleMapDirectoryState {
-    OptionalFileEntryRef ModuleMapFile;
-    OptionalFileEntryRef PrivateModuleMapFile;
-    enum {
-      Parsed,
-      Loaded,
-      Invalid,
-    } Status;
-
-    /// Relative header path -> list of module names
-    llvm::StringMap<llvm::SmallVector<StringRef, 1>> HeaderToModules{};
-    /// Relative dir path -> module name
-    llvm::SmallVector<std::pair<std::string, StringRef>, 2>
-        UmbrellaDirModules{};
-    /// List of module names with umbrella header decls
-    llvm::SmallVector<StringRef, 2> UmbrellaHeaderModules{};
-  };
-
-  /// Describes whether a given directory has a module map in it.
-  llvm::DenseMap<const DirectoryEntry *, ModuleMapDirectoryState>
-      DirectoryModuleMap;
-
-  /// Set of module map files we've already loaded, and a flag indicating
-  /// whether they were valid or not.
-  llvm::DenseMap<const FileEntry *, bool> LoadedModuleMaps;
-
-  /// Set of module map files we've already parsed, and a flag indicating
-  /// whether they were valid or not.
-  llvm::DenseMap<const FileEntry *, bool> ParsedModuleMaps;
-
   /// Entity used to resolve the identifier IDs of controlling
   /// macros into IdentifierInfo pointers, and keep the identifire up to date,
   /// as needed.
@@ -380,41 +307,9 @@ class HeaderSearch {
   /// map their keys to the SearchDir index of their header map.
   void indexInitialHeaderMaps();
 
-  /// Build the module map index for a directory's module map.
-  ///
-  /// This fills a ModuleMapDirectoryState with index information from its
-  /// directory's module map.
-  void buildModuleMapIndex(DirectoryEntryRef Dir,
-                           ModuleMapDirectoryState &MMState);
-
-  void processModuleMapForIndex(const modulemap::ModuleMapFile &MMF,
-                                DirectoryEntryRef MMDir, StringRef PathPrefix,
-                                ModuleMapDirectoryState &MMState);
-
-  void processExternModuleDeclForIndex(const modulemap::ExternModuleDecl &EMD,
-                                       DirectoryEntryRef MMDir,
-                                       StringRef PathPrefix,
-                                       ModuleMapDirectoryState &MMState);
-
-  void processModuleDeclForIndex(const modulemap::ModuleDecl &MD,
-                                 StringRef ModuleName, DirectoryEntryRef MMDir,
-                                 StringRef PathPrefix,
-                                 ModuleMapDirectoryState &MMState);
-
-  void addToModuleMapIndex(StringRef RelPath, StringRef ModuleName,
-                           StringRef PathPrefix,
-                           ModuleMapDirectoryState &MMState);
-
-  /// Check if a relative path would be covered by the module map index.
-  /// Returns the module names that would cover this path.
-  SmallVector<StringRef, 1>
-  findMatchingModulesInIndex(StringRef RelativePath,
-                             const ModuleMapDirectoryState &MMState) const;
-
 public:
   HeaderSearch(const HeaderSearchOptions &HSOpts, SourceManager &SourceMgr,
-               DiagnosticsEngine &Diags, const LangOptions &LangOpts,
-               const TargetInfo *Target);
+               DiagnosticsEngine &Diags);
   HeaderSearch(const HeaderSearch &) = delete;
   HeaderSearch &operator=(const HeaderSearch &) = delete;
 
@@ -434,7 +329,6 @@ public:
   /// Add an additional system search path.
   void AddSystemSearchPath(const DirectoryLookup &dir) {
     SearchDirs.push_back(dir);
-    SearchDirsUsage.push_back(false);
   }
 
   /// Set the list of system header prefixes.
@@ -469,25 +363,6 @@ public:
     return {};
   }
 
-  /// Initialize the module cache path.
-  void initializeModuleCachePath(std::string ContextHash);
-
-  /// Retrieve the specific module cache path. This is the normalized module
-  /// cache path plus the context hash (unless suppressed).
-  StringRef getSpecificModuleCachePath() const {
-    return SpecificModuleCachePath;
-  }
-
-  /// Retrieve the context hash.
-  StringRef getContextHash() const { return ContextHash; }
-
-  /// Retrieve the normalized module cache path. This is the path as provided on
-  /// the command line, but absolute, without './' components, and with
-  /// preferred path separators. Note that this does not have the context hash.
-  StringRef getNormalizedModuleCachePath() const {
-    return getSpecificModuleCachePath().substr(0, NormalizedModuleCachePathLen);
-  }
-
   /// Forget everything we know about headers so far.
   void ClearFileInfo() {
     FileInfo.clear();
@@ -511,10 +386,6 @@ public:
       ConstSearchDirIterator FromDir,
       ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
       bool isAngled, int IncluderLoopIndex, ConstSearchDirIterator MainLoopIt);
-
-  /// Set the target information for the header search, if not
-  /// already known.
-  void setTarget(const TargetInfo &Target);
 
   /// Given a "foo" or \<foo> reference, look up the indicated file,
   /// return null on failure.
@@ -599,10 +470,6 @@ public:
     getFileInfo(File).DirInfo = SrcMgr::C_System;
   }
 
-  /// Mark the specified file as part of a module.
-  void MarkFileModuleHeader(FileEntryRef FE, ModuleMap::ModuleHeaderRole Role,
-                            bool isCompilingModuleHeader);
-
   /// Mark the specified file as having a controlling macro.
   ///
   /// This is used by the multiple-include optimization to eliminate
@@ -625,18 +492,6 @@ public:
     return FI && FI->isImport;
   }
 
-  /// Determine which HeaderSearchOptions::UserEntries have been successfully
-  /// used so far and mark their index with 'true' in the resulting bit vector.
-  /// Note: implicit module maps don't contribute to entry usage.
-  std::vector<bool> computeUserEntryUsage() const;
-
-  /// Collect which HeaderSearchOptions::VFSOverlayFiles have been meaningfully
-  /// used so far and mark their index with 'true' in the resulting bit vector.
-  ///
-  /// Note: this ignores VFSs that redirect non-affecting files such as unused
-  /// modulemaps.
-  std::vector<bool> collectVFSUsageAndClear() const;
-
   /// This method returns a HeaderMap for the specified
   /// FileEntry, uniquing them through the 'HeaderMaps' datastructure.
   const HeaderMap *CreateHeaderMap(FileEntryRef FE);
@@ -644,207 +499,7 @@ public:
   /// Get filenames for all registered header maps.
   void getHeaderMapFileNames(SmallVectorImpl<std::string> &Names) const;
 
-  /// Retrieve the name of the cached module file that should be used
-  /// to load the given module.
-  ///
-  /// \param Module The module whose module file name will be returned.
-  ///
-  /// \returns The name of the module file that corresponds to this module,
-  /// or an empty string if this module does not correspond to any module file.
-  ModuleFileName getCachedModuleFileName(Module *Module);
-
-  /// Retrieve the name of the prebuilt module file that should be used
-  /// to load a module with the given name.
-  ///
-  /// \param ModuleName The module whose module file name will be returned.
-  ///
-  /// \param FileMapOnly If true, then only look in the explicit module name
-  //  to file name map and skip the directory search.
-  ///
-  /// \returns The name of the module file that corresponds to this module,
-  /// or an empty string if this module does not correspond to any module file.
-  ModuleFileName getPrebuiltModuleFileName(StringRef ModuleName,
-                                           bool FileMapOnly = false);
-
-  /// Retrieve the name of the prebuilt module file that should be used
-  /// to load the given module.
-  ///
-  /// \param Module The module whose module file name will be returned.
-  ///
-  /// \returns The name of the module file that corresponds to this module,
-  /// or an empty string if this module does not correspond to any module file.
-  ModuleFileName getPrebuiltImplicitModuleFileName(Module *Module);
-
-  /// Retrieve the name of the (to-be-)cached module file that should
-  /// be used to load a module with the given name.
-  ///
-  /// \param ModuleName The module whose module file name will be returned.
-  ///
-  /// \param ModuleMapPath A path that when combined with \c ModuleName
-  /// uniquely identifies this module. See Module::ModuleMap.
-  ///
-  /// \returns The name of the module file that corresponds to this module,
-  /// or an empty string if this module does not correspond to any module file.
-  ModuleFileName getCachedModuleFileName(StringRef ModuleName,
-                                         StringRef ModuleMapPath);
-
-  /// Lookup a module Search for a module with the given name.
-  ///
-  /// \param ModuleName The name of the module we're looking for.
-  ///
-  /// \param ImportLoc Location of the module include/import.
-  ///
-  /// \param AllowSearch Whether we are allowed to search in the various
-  /// search directories to produce a module definition. If not, this lookup
-  /// will only return an already-known module.
-  ///
-  /// \param AllowExtraModuleMapSearch Whether we allow to search modulemaps
-  /// in subdirectories.
-  ///
-  /// \returns The module with the given name.
-  Module *lookupModule(StringRef ModuleName,
-                       SourceLocation ImportLoc = SourceLocation(),
-                       bool AllowSearch = true,
-                       bool AllowExtraModuleMapSearch = false);
-
-  /// Try to find a module map file in the given directory, returning
-  /// \c nullopt if none is found.
-  OptionalFileEntryRef lookupModuleMapFile(DirectoryEntryRef Dir,
-                                           bool IsFramework);
-
-  /// Determine whether there is a module map that may map the header
-  /// with the given file name to a (sub)module.
-  /// Always returns false if modules are disabled.
-  ///
-  /// \param Filename The name of the file.
-  ///
-  /// \param Root The "root" directory, at which we should stop looking for
-  /// module maps.
-  ///
-  /// \param IsSystem Whether the directories we're looking at are system
-  /// header directories.
-  bool hasModuleMap(StringRef Filename, const DirectoryEntry *Root,
-                    bool IsSystem);
-
-  /// Retrieve the module that corresponds to the given file, if any.
-  ///
-  /// \param File The header that we wish to map to a module.
-  /// \param AllowTextual Whether we want to find textual headers too.
-  ModuleMap::KnownHeader findModuleForHeader(FileEntryRef File,
-                                             bool AllowTextual = false,
-                                             bool AllowExcluded = false) const;
-
-  /// Retrieve all the modules corresponding to the given file.
-  ///
-  /// \ref findModuleForHeader should typically be used instead of this.
-  ArrayRef<ModuleMap::KnownHeader>
-  findAllModulesForHeader(FileEntryRef File) const;
-
-  /// Like \ref findAllModulesForHeader, but do not attempt to infer module
-  /// ownership from umbrella headers if we've not already done so.
-  ArrayRef<ModuleMap::KnownHeader>
-  findResolvedModulesForHeader(FileEntryRef File) const;
-
-  /// Read and load the contents of the given module map file.
-  ///
-  /// \param File The module map file.
-  /// \param IsSystem Whether this file is in a system header directory.
-  /// \param ImplicitlyDiscovered Whether this file was found by module map
-  ///        search.
-  /// \param ID If the module map file is already mapped (perhaps as part of
-  ///        processing a preprocessed module), the ID of the file.
-  /// \param Offset [inout] An offset within ID to start parsing. On exit,
-  ///        filled by the end of the parsed contents (either EOF or the
-  ///        location of an end-of-module-map pragma).
-  /// \param OriginalModuleMapFile The original path to the module map file,
-  ///        used to resolve paths within the module (this is required when
-  ///        building the module from preprocessed source).
-  /// \returns true if an error occurred, false otherwise.
-  bool parseAndLoadModuleMapFile(FileEntryRef File, bool IsSystem,
-                                 bool ImplicitlyDiscovered,
-                                 FileID ID = FileID(),
-                                 unsigned *Offset = nullptr,
-                                 StringRef OriginalModuleMapFile = StringRef());
-
-  /// Collect the set of all known, top-level modules.
-  ///
-  /// \param Modules Will be filled with the set of known, top-level modules.
-  void collectAllModules(SmallVectorImpl<Module *> &Modules);
-
 private:
-  /// Lookup a module by name, with retry support for private counterparts of
-  /// framework modules.
-  ///
-  /// \param Load Whether to load the module.
-  ///
-  /// \returns Whether the module was found.
-  bool lookupModuleWithPrivateFallbacks(StringRef ModuleName,
-                                        SourceLocation ImportLoc,
-                                        bool AllowExtraModuleMapSearch,
-                                        bool Load);
-
-  /// Lookup a module with the given module name and search-name.
-  ///
-  /// \param ModuleName The name of the module we're looking for.
-  ///
-  /// \param SearchName The "search-name" to derive filesystem paths from
-  /// when looking for the module map; this is usually equal to ModuleName,
-  /// but for compatibility with some buggy frameworks, additional attempts
-  /// may be made to find the module under a related-but-different search-name.
-  ///
-  /// \param ImportLoc Location of the module include/import.
-  ///
-  /// \param AllowExtraModuleMapSearch Whether we allow to search modulemaps
-  /// in subdirectories.
-  ///
-  /// \param Load Whether to load the module.
-  ///
-  /// \returns Whether the module was found.
-  bool lookupModuleImpl(StringRef ModuleName, StringRef SearchName,
-                        SourceLocation ImportLoc,
-                        bool AllowExtraModuleMapSearch, bool Load);
-
-  /// Retrieve the name of the (to-be-)cached module file that should
-  /// be used to load a module with the given name.
-  ///
-  /// \param ModuleName The module whose module file name will be returned.
-  ///
-  /// \param ModuleMapPath A path that when combined with \c ModuleName
-  /// uniquely identifies this module. See Module::ModuleMap.
-  ///
-  /// \param NormalizedCachePath The normalized path to the module cache.
-  ///
-  /// \returns The name of the module file that corresponds to this module,
-  /// or an empty string if this module does not correspond to any module file.
-  ModuleFileName getCachedModuleFileNameImpl(StringRef ModuleName,
-                                             StringRef ModuleMapPath,
-                                             StringRef NormalizedCachePath);
-
-  /// Retrieve a module with the given name, which may be part of the
-  /// given framework.
-  ///
-  /// \param Name The name of the module to retrieve.
-  ///
-  /// \param Dir The framework directory (e.g., ModuleName.framework).
-  ///
-  /// \param IsSystem Whether the framework directory is part of the system
-  /// frameworks.
-  ///
-  /// \param ImplicitlyDiscovered Whether the framework was discovered by module
-  ///        map search.
-  ///
-  /// \returns The module, if found; otherwise, null.
-  Module *loadFrameworkModule(StringRef Name, DirectoryEntryRef Dir,
-                              bool IsSystem, bool ImplicitlyDiscovered);
-
-  /// Parse the module map of the framework directory \p Dir.
-  void parseFrameworkModuleMap(DirectoryEntryRef Dir, bool IsSystem,
-                               bool ImplicitlyDiscovered, bool Load);
-
-  /// Parse all of the module maps within the immediate subdirectories
-  /// of the given search directory.
-  void parseSubdirectoryModuleMaps(DirectoryLookup &SearchDir, bool Load);
-
   /// Look up the file with the specified name, diagnosing unusual errors.
   OptionalFileEntryRef lookupFileRef(StringRef FileName,
                                      SourceLocation IncludeLoc,
@@ -862,12 +517,6 @@ private:
   void noteLookupUsage(unsigned HitIdx, SourceLocation IncludeLoc);
 
 public:
-  /// Retrieve the module map.
-  ModuleMap &getModuleMap() { return ModMap; }
-
-  /// Retrieve the module map.
-  const ModuleMap &getModuleMap() const { return ModMap; }
-
   /// Return the HeaderFileInfo structure for the specified FileEntry, in
   /// preparation for updating it in some way.
   HeaderFileInfo &getFileInfo(FileEntryRef FE);
@@ -952,84 +601,6 @@ public:
   unsigned NumMultiIncludeFileOptzn = 0;
   unsigned NumFrameworkLookups = 0;
   unsigned NumSubFrameworkLookups = 0;
-
-private:
-  /// Describes what happened when we tried to load or parse a module map file.
-  enum ModuleMapResult {
-    /// The module map file had already been processed.
-    MMR_AlreadyProcessed,
-
-    /// The module map file was processed by this invocation.
-    MMR_NewlyProcessed,
-
-    /// There is was directory with the given name.
-    MMR_NoDirectory,
-
-    /// There was either no module map file or the module map file was
-    /// invalid.
-    MMR_InvalidModuleMap
-  };
-
-  /// Determine if the \p Result of reading a modulemap failed.
-  static bool hasModuleMapError(ModuleMapResult Result);
-
-  /// Parse and load the module map \p File and its private module map.
-  ModuleMapResult parseAndLoadModuleMapFileImpl(
-      FileEntryRef File, bool IsSystem, bool ImplicitlyDiscovered,
-      DirectoryEntryRef Dir, FileID ID = FileID(), unsigned *Offset = nullptr,
-      bool DiagnosePrivMMap = false);
-
-  /// Parse the module map \p File and its private module map, without loading
-  /// the modules they define.
-  ModuleMapResult parseModuleMapFileImpl(FileEntryRef File, bool IsSystem,
-                                         bool ImplicitlyDiscovered,
-                                         DirectoryEntryRef Dir,
-                                         FileID ID = FileID());
-
-  /// Find the directory that resolves the modulemap represented in \p File.
-  OptionalDirectoryEntryRef
-  getModuleMapHomeDir(FileEntryRef File, StringRef OriginalModuleMapFile);
-
-  /// Try to load the module map file in the given directory.
-  ///
-  /// \param DirName The name of the directory where we will look for a module
-  /// map file.
-  /// \param IsSystem Whether this is a system header directory.
-  /// \param IsFramework Whether this is a framework directory.
-  ///
-  /// \returns The result of attempting to load the module map file from the
-  /// named directory.
-  ModuleMapResult parseAndLoadModuleMapFile(StringRef DirName, bool IsSystem,
-                                            bool ImplicitlyDiscovered,
-                                            bool IsFramework);
-
-  /// Try to load the module map file in the given directory.
-  ///
-  /// \param Dir The directory where we will look for a module map file.
-  /// \param IsSystem Whether this is a system header directory.
-  /// \param IsFramework Whether this is a framework directory.
-  ///
-  /// \returns The result of attempting to load the module map file from the
-  /// named directory.
-  ModuleMapResult parseAndLoadModuleMapFile(DirectoryEntryRef Dir,
-                                            bool IsSystem,
-                                            bool ImplicitlyDiscovered,
-                                            bool IsFramework);
-
-  /// Parse the module map file in the directory \p DirName.
-  /// Also loads the module unless module maps are loaded lazily.
-  ModuleMapResult parseModuleMapFile(StringRef DirName, bool IsSystem,
-                                     bool ImplicitlyDiscovered,
-                                     bool IsFramework);
-
-  /// Same as above, but takes the directory as a DirectoryEntryRef.
-  ModuleMapResult parseModuleMapFile(DirectoryEntryRef Dir, bool IsSystem,
-                                     bool ImplicitlyDiscovered,
-                                     bool IsFramework);
-
-  ModuleMapResult parseModuleMapFileImpl(DirectoryEntryRef Dir, bool IsSystem,
-                                         bool ImplicitlyDiscovered,
-                                         bool IsFramework, bool Load);
 };
 
 /// Apply the header search options to get given HeaderSearch object.
@@ -1037,9 +608,6 @@ void ApplyHeaderSearchOptions(HeaderSearch &HS,
                               const HeaderSearchOptions &HSOpts,
                               const LangOptions &Lang,
                               const llvm::Triple &triple);
-
-void normalizeModuleCachePath(FileManager &FileMgr, StringRef Path,
-                              SmallVectorImpl<char> &NormalizedPath);
 
 } // namespace clang
 

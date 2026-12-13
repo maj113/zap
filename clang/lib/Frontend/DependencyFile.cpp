@@ -17,7 +17,6 @@
 #include "clang/Frontend/DependencyOutputOptions.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/DirectoryLookup.h"
-#include "clang/Lex/ModuleMap.h"
 #include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Serialization/ASTReader.h"
@@ -137,21 +136,6 @@ struct DepCollectorPPCallbacks : public PPCallbacks {
   }
 };
 
-struct DepCollectorMMCallbacks : public ModuleMapCallbacks {
-  DependencyCollector &DepCollector;
-  DepCollectorMMCallbacks(DependencyCollector &DC) : DepCollector(DC) {}
-
-  void moduleMapFileRead(SourceLocation Loc, FileEntryRef Entry,
-                         bool IsSystem) override {
-    StringRef Filename = Entry.getName();
-    DepCollector.maybeAddDependency(Filename, /*FromModule*/ false,
-                                    /*IsSystem*/ IsSystem,
-                                    /*IsModuleFile*/ false,
-                                    /*IsDirectModuleImport*/ false,
-                                    /*IsMissing*/ false);
-  }
-};
-
 struct DepCollectorASTListener : public ASTReaderListener {
   DependencyCollector &DepCollector;
   FileManager &FileMgr;
@@ -231,8 +215,6 @@ bool DependencyCollector::sawDependency(StringRef Filename, bool FromModule,
 DependencyCollector::~DependencyCollector() { }
 void DependencyCollector::attachToPreprocessor(Preprocessor &PP) {
   PP.addPPCallbacks(std::make_unique<DepCollectorPPCallbacks>(*this, PP));
-  PP.getHeaderSearchInfo().getModuleMap().addModuleMapCallbacks(
-      std::make_unique<DepCollectorMMCallbacks>(*this));
 }
 void DependencyCollector::attachToASTReader(ASTReader &R) {
   R.addListener(

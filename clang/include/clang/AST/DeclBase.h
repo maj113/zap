@@ -53,7 +53,6 @@ class FunctionType;
 class IdentifierInfo;
 enum class Linkage : unsigned char;
 class LinkageSpecDecl;
-class Module;
 class NamedDecl;
 class ObjCContainerDecl;
 class ObjCMethodDecl;
@@ -204,51 +203,11 @@ public:
     OBJC_TQ_CSNullability = 0x40
   };
 
-  /// The kind of ownership a declaration has, for visibility purposes.
-  /// This enumeration is designed such that higher values represent higher
-  /// levels of name hiding.
-  enum class ModuleOwnershipKind : unsigned char {
-    /// This declaration is not owned by a module.
-    Unowned,
-
-    /// This declaration has an owning module, but is globally visible
-    /// (typically because its owning module is visible and we know that
-    /// modules cannot later become hidden in this compilation).
-    /// After serialization and deserialization, this will be converted
-    /// to VisibleWhenImported.
-    Visible,
-
-    /// This declaration has an owning module, and is visible when that
-    /// module is imported.
-    VisibleWhenImported,
-
-    /// This declaration has an owning module, and is not visible to the
-    /// current TU but we promoted it to be visible for various reasons,
-    /// e.g., we have the same declaration in the current TU but we'd
-    /// like to avoid parsing it again.
-    ///
-    /// The vibility should be never be serialized.
-    VisiblePromoted,
-
-    /// This declaration has an owning module, and is visible to lookups
-    /// that occurs within that module. And it is reachable in other module
-    /// when the owning module is transitively imported.
-    ReachableWhenImported,
-
-    /// This declaration has an owning module, but is only visible to
-    /// lookups that occur within that module.
-    /// The discarded declarations in global module fragment belongs
-    /// to this group too.
-    ModulePrivate
-  };
-
 protected:
   /// The next declaration within the same lexical
   /// DeclContext. These pointers form the linked list that is
   /// traversed via DeclContext's decls_begin()/decls_end().
-  ///
-  /// The extra three bits are used for the ModuleOwnershipKind.
-  llvm::PointerIntPair<Decl *, 3, ModuleOwnershipKind> NextInContextAndBits;
+  Decl *NextInContext = nullptr;
 
 private:
   friend class DeclContext;
@@ -378,8 +337,7 @@ public:
 
 protected:
   Decl(Kind DK, DeclContext *DC, SourceLocation L)
-      : NextInContextAndBits(nullptr, ModuleOwnershipKind::Unowned),
-        DeclCtx(DC), Loc(L), DeclKind(DK), InvalidDecl(false), Implicit(false),
+      : DeclCtx(DC), Loc(L), DeclKind(DK), InvalidDecl(false), Implicit(false),
         Used(false), Referenced(false), TopLevelDeclInObjCContainer(false),
         Access(AS_none), FromASTFile(0),
         IdentifierNamespace(getIdentifierNamespaceForKind(DK)),
@@ -429,8 +387,8 @@ public:
   Kind getKind() const { return static_cast<Kind>(DeclKind); }
   const char *getDeclKindName() const;
 
-  Decl *getNextDeclInContext() { return NextInContextAndBits.getPointer(); }
-  const Decl *getNextDeclInContext() const {return NextInContextAndBits.getPointer();}
+  Decl *getNextDeclInContext() { return NextInContext; }
+  const Decl *getNextDeclInContext() const {return NextInContext;}
 
   DeclContext *getDeclContext() {
     if (isInSemaDC())
@@ -626,59 +584,13 @@ public:
     TopLevelDeclInObjCContainer = V;
   }
 
-  /// Whether this declaration was marked as being private to the
-  /// module in which it was defined.
-  bool isModulePrivate() const {
-    return getModuleOwnershipKind() == ModuleOwnershipKind::ModulePrivate;
-  }
-
-  /// Whether this declaration was a local declaration to a C++20
-  /// named module.
-  bool isModuleLocal() const;
-
-  /// Whether this declaration was exported in a lexical context.
-  /// e.g.:
-  ///
-  ///   export namespace A {
-  ///      void f1();        // isInExportDeclContext() == true
-  ///   }
-  ///   void A::f1();        // isInExportDeclContext() == false
-  ///
-  ///   namespace B {
-  ///      void f2();        // isInExportDeclContext() == false
-  ///   }
-  ///   export void B::f2(); // isInExportDeclContext() == true
-  bool isInExportDeclContext() const;
-
-  bool isInvisibleOutsideTheOwningModule() const {
-    return getModuleOwnershipKind() > ModuleOwnershipKind::VisiblePromoted;
-  }
-
-  /// Whether this declaration comes from another module unit.
-  bool isInAnotherModuleUnit() const;
-
-  /// Whether this declaration comes from the same module unit being compiled.
-  bool isInCurrentModuleUnit() const;
-
   /// Whether the definition of the declaration should be emitted in external
   /// sources.
   /// FIXME: This conflates two questions: if the entity should be emitted into
   ///   other object files (because there's no primary), and if the debug info
   ///   should be emitted into other object files. This matters for
-  //    `-fmodules-debuginfo`, `-fmodules-codgen`, and `isInNamedModule()`.
+  //    `-fmodules-debuginfo` and `-fmodules-codgen`.
   bool shouldEmitInExternalSource() const;
-
-  /// Whether this declaration comes from explicit global module.
-  bool isFromExplicitGlobalModule() const;
-
-  /// Whether this declaration comes from global module.
-  bool isFromGlobalModule() const;
-
-  /// Whether this declaration comes from a named module.
-  bool isInNamedModule() const;
-
-  /// Whether this declaration comes from a header unit.
-  bool isFromHeaderUnit() const;
 
   /// Return true if this declaration has an attribute which acts as
   /// definition of the entity, such as 'alias' or 'ifunc'.
@@ -694,10 +606,6 @@ public:
   void setFromASTFile() {
     FromASTFile = true;
   }
-
-  /// Set the owning module ID.  This may only be called for
-  /// deserialized Decls.
-  void setOwningModuleID(unsigned ID);
 
 public:
   /// Determine the availability of the given declaration.
@@ -771,77 +679,6 @@ public:
   /// Retrieve the global declaration ID associated with this
   /// declaration, which specifies where this Decl was loaded from.
   GlobalDeclID getGlobalID() const;
-
-  /// Retrieve the global ID of the module that owns this particular
-  /// declaration.
-  unsigned getOwningModuleID() const;
-
-private:
-  Module *getOwningModuleSlow() const;
-
-public:
-  /// Get the imported owning module, if this decl is from an imported
-  /// (non-local) module.
-  Module *getImportedOwningModule() const {
-    if (!isFromASTFile() || !hasOwningModule())
-      return nullptr;
-
-    return getOwningModuleSlow();
-  }
-
-  /// Is this declaration owned by some module?
-  bool hasOwningModule() const {
-    return getModuleOwnershipKind() != ModuleOwnershipKind::Unowned;
-  }
-
-  /// Get the module that owns this declaration (for visibility purposes).
-  /// Only declarations from an AST file can be owned by a module.
-  Module *getOwningModule() const { return getImportedOwningModule(); }
-
-  /// Get the top level owning named module that owns this declaration if any.
-  /// \returns nullptr if the declaration is not owned by a named module.
-  Module *getTopLevelOwningNamedModule() const;
-
-  /// Get the module that owns this declaration for linkage purposes.
-  /// There only ever is such a standard C++ module.
-  Module *getOwningModuleForLinkage() const;
-
-  /// Determine whether this declaration is definitely visible to name lookup,
-  /// independent of whether the owning module is visible.
-  /// Note: The declaration may be visible even if this returns \c false if the
-  /// owning module is visible within the query context.
-  bool isUnconditionallyVisible() const {
-    return (int)getModuleOwnershipKind() <= (int)ModuleOwnershipKind::Visible;
-  }
-
-  bool isReachable() const {
-    return (int)getModuleOwnershipKind() <=
-           (int)ModuleOwnershipKind::ReachableWhenImported;
-  }
-
-  /// Set that this declaration is globally visible, even if it came from a
-  /// module that is not visible.
-  void setVisibleDespiteOwningModule() {
-    if (!isUnconditionallyVisible())
-      setModuleOwnershipKind(ModuleOwnershipKind::Visible);
-  }
-
-  void setVisiblePromoted() {
-    if (isInvisibleOutsideTheOwningModule() && isFromASTFile())
-      setModuleOwnershipKind(ModuleOwnershipKind::VisiblePromoted);
-  }
-
-  /// Get the kind of module ownership for this declaration.
-  ModuleOwnershipKind getModuleOwnershipKind() const {
-    return NextInContextAndBits.getInt();
-  }
-
-  /// Set whether this declaration is hidden from name lookup.
-  void setModuleOwnershipKind(ModuleOwnershipKind MOK) {
-    assert((MOK == ModuleOwnershipKind::Unowned || isFromASTFile()) &&
-           "only declarations from an AST file can be owned by a module");
-    NextInContextAndBits.setInt(MOK);
-  }
 
   unsigned getIdentifierNamespace() const {
     return IdentifierNamespace;
@@ -1397,7 +1234,6 @@ enum class LinkageSpecLanguageIDs;
 ///   ObjCMethodDecl
 ///   ObjCContainerDecl
 ///   LinkageSpecDecl
-///   ExportDecl
 ///   BlockDecl
 ///   CapturedDecl
 class DeclContext {
@@ -2096,8 +1932,7 @@ public:
 
   /// Test whether the context supports looking up names.
   bool isLookupContext() const {
-    return !isFunctionOrMethod() && getDeclKind() != Decl::LinkageSpec &&
-           getDeclKind() != Decl::Export;
+    return !isFunctionOrMethod() && getDeclKind() != Decl::LinkageSpec;
   }
 
   bool isFileContext() const {
@@ -2612,7 +2447,7 @@ public:
   /// Determine whether the given declaration is stored in the list of
   /// declarations lexically within this context.
   bool isDeclInLexicalTraversal(const Decl *D) const {
-    return D && (D->NextInContextAndBits.getPointer() || D == FirstDecl ||
+    return D && (D->NextInContext || D == FirstDecl ||
                  D == LastDecl);
   }
 

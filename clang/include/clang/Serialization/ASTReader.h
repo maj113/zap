@@ -120,9 +120,6 @@ public:
     return FullVersion != getClangFullRepositoryVersion();
   }
 
-  virtual void ReadModuleName(StringRef ModuleName) {}
-  virtual void ReadModuleMapFile(StringRef ModuleMapPath) {}
-
   /// Receives the language options.
   ///
   /// \returns true to indicate the options are invalid or false otherwise.
@@ -169,26 +166,11 @@ public:
     return false;
   }
 
-  /// Receives the header search options.
-  ///
-  /// \param HSOpts The read header search options. The following fields are
-  ///               missing and are reported in ReadHeaderSearchPaths():
-  ///               UserEntries, SystemHeaderPrefixes, VFSOverlayFiles.
-  ///
-  /// \returns true to indicate the header search options are invalid, or false
-  /// otherwise.
-  virtual bool ReadHeaderSearchOptions(const HeaderSearchOptions &HSOpts,
-                                       StringRef ModuleFilename,
-                                       StringRef ContextHash, bool Complain) {
-    return false;
-  }
-
   /// Receives the header search paths.
   ///
   /// \param HSOpts The read header search paths. Only the following fields are
   ///               initialized: UserEntries, SystemHeaderPrefixes,
-  ///               VFSOverlayFiles. The rest is reported in
-  ///               ReadHeaderSearchOptions().
+  ///               VFSOverlayFiles.
   ///
   /// \returns true to indicate the header search paths are invalid, or false
   /// otherwise.
@@ -206,8 +188,7 @@ public:
   /// \returns true to indicate the preprocessor options are invalid, or false
   /// otherwise.
   virtual bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
-                                       StringRef ModuleFilename,
-                                       bool ReadMacros, bool Complain,
+                                       StringRef ModuleFilename, bool Complain,
                                        std::string &SuggestedPredefines) {
     return false;
   }
@@ -277,8 +258,6 @@ public:
   std::unique_ptr<ASTReaderListener> takeSecond() { return std::move(Second); }
 
   bool ReadFullVersionInformation(StringRef FullVersion) override;
-  void ReadModuleName(StringRef ModuleName) override;
-  void ReadModuleMapFile(StringRef ModuleMapPath) override;
   bool ReadLanguageOptions(const LangOptions &LangOpts,
                            StringRef ModuleFilename, bool Complain,
                            bool AllowCompatibleDifferences) override;
@@ -293,12 +272,8 @@ public:
   bool ReadFileSystemOptions(const FileSystemOptions &FSOpts,
                              bool Complain) override;
 
-  bool ReadHeaderSearchOptions(const HeaderSearchOptions &HSOpts,
-                               StringRef ModuleFilename, StringRef ContextHash,
-                               bool Complain) override;
   bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
-                               StringRef ModuleFilename, bool ReadMacros,
-                               bool Complain,
+                               StringRef ModuleFilename, bool Complain,
                                std::string &SuggestedPredefines) override;
 
   void ReadCounter(const serialization::ModuleFile &M, uint32_t Value) override;
@@ -330,8 +305,7 @@ public:
                          StringRef ModuleFilename, bool Complain,
                          bool AllowCompatibleDifferences) override;
   bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
-                               StringRef ModuleFilename, bool ReadMacros,
-                               bool Complain,
+                               StringRef ModuleFilename, bool Complain,
                                std::string &SuggestedPredefines) override;
   void ReadCounter(const serialization::ModuleFile &M, uint32_t Value) override;
 };
@@ -347,8 +321,7 @@ public:
   SimpleASTReaderListener(Preprocessor &PP) : PP(PP) {}
 
   bool ReadPreprocessorOptions(const PreprocessorOptions &PPOpts,
-                               StringRef ModuleFilename, bool ReadMacros,
-                               bool Complain,
+                               StringRef ModuleFilename, bool Complain,
                                std::string &SuggestedPredefines) override;
 };
 
@@ -360,7 +333,6 @@ class ASTIdentifierLookupTrait;
 
 /// The on-disk hash table(s) used for DeclContext name lookup.
 struct DeclContextLookupTable;
-struct ModuleLocalLookupTable;
 
 /// The on-disk hash table(s) used for specialization decls.
 struct LazySpecializationInfoLookupTable;
@@ -371,12 +343,8 @@ struct LazySpecializationInfoLookupTable;
 
 struct VisibleLookupBlockOffsets {
   uint64_t VisibleOffset = 0;
-  uint64_t ModuleLocalOffset = 0;
-  uint64_t TULocalOffset = 0;
 
-  operator bool() const {
-    return VisibleOffset || ModuleLocalOffset || TULocalOffset;
-  }
+  operator bool() const { return VisibleOffset; }
 };
 
 struct LookupBlockOffsets : VisibleLookupBlockOffsets {
@@ -403,8 +371,7 @@ class ASTReader : public ExternalPreprocessorSource,
                   public ExternalHeaderFileInfoSource,
                   public ExternalSemaSource,
                   public IdentifierInfoLookup,
-                  public ExternalSLocEntrySource,
-                  public ExternalSubmoduleSource {
+                  public ExternalSLocEntrySource {
 public:
   /// Types of AST files.
   friend class ASTDeclMerger;
@@ -532,19 +499,6 @@ private:
   /// in the chain.
   DeclUpdateOffsetsMap DeclUpdateOffsets;
 
-  using DelayedNamespaceOffsetMapTy =
-      llvm::DenseMap<GlobalDeclID, LookupBlockOffsets>;
-
-  /// Mapping from global declaration IDs to the lexical and visible block
-  /// offset for delayed namespace in reduced BMI.
-  ///
-  /// We can't use the existing DeclUpdate mechanism since the DeclUpdate
-  /// may only be applied in an outer most read. However, we need to know
-  /// whether or not a DeclContext has external storage during the recursive
-  /// reading. So we need to apply the offset immediately after we read the
-  /// namespace as if it is not delayed.
-  DelayedNamespaceOffsetMapTy DelayedNamespaceOffsetMap;
-
   /// Mapping from main decl ID to the related decls IDs.
   ///
   /// The key is the main decl ID, and the value is a vector of related decls
@@ -597,16 +551,6 @@ private:
   /// return type by iterating the redecls in other modules.
   llvm::SmallVector<FunctionDecl *, 4> PendingUndeducedFunctionDecls;
 
-  /// Declarations that have been imported and have typedef names for
-  /// linkage purposes.
-  llvm::DenseMap<std::pair<DeclContext *, IdentifierInfo *>, NamedDecl *>
-      ImportedTypedefNamesForLinkage;
-
-  /// Mergeable declaration contexts that have anonymous declarations
-  /// within them, and those anonymous declarations.
-  llvm::DenseMap<Decl*, llvm::SmallVector<NamedDecl*, 2>>
-    AnonymousDeclarationsForMerging;
-
   /// Key used to identify LifetimeExtendedTemporaryDecl for merging,
   /// containing the lifetime-extending declaration and the mangling number.
   using LETemporaryKey = std::pair<Decl *, unsigned>;
@@ -642,12 +586,6 @@ private:
   /// Map from a DeclContext to its lookup tables.
   llvm::DenseMap<const DeclContext *,
                  serialization::reader::DeclContextLookupTable> Lookups;
-  llvm::DenseMap<const DeclContext *,
-                 serialization::reader::ModuleLocalLookupTable>
-      ModuleLocalLookups;
-  llvm::DenseMap<const DeclContext *,
-                 serialization::reader::DeclContextLookupTable>
-      TULocalLookups;
 
   using SpecLookupTableTy =
       llvm::DenseMap<const Decl *,
@@ -676,8 +614,6 @@ private:
   /// Updates to the visible declarations of declaration contexts that
   /// haven't been loaded yet.
   llvm::DenseMap<GlobalDeclID, DeclContextVisibleUpdates> PendingVisibleUpdates;
-  llvm::DenseMap<GlobalDeclID, DeclContextVisibleUpdates>
-      PendingModuleLocalVisibleUpdates;
 
   using SpecializationsUpdate = SmallVector<UpdateData, 1>;
   using SpecializationsUpdateMap =
@@ -697,32 +633,15 @@ private:
   /// Functions or methods that have bodies that will be attached.
   PendingBodiesMap PendingBodies;
 
-  /// Definitions for which we have added merged definitions but not yet
-  /// performed deduplication.
-  llvm::SetVector<NamedDecl *> PendingMergedDefinitionsToDeduplicate;
-
-  /// The duplicated definitions in module units which are pending to be warned.
-  /// We need to delay it to wait for the loading of definitions since we don't
-  /// want to warn for forward declarations.
-  llvm::SmallVector<std::pair<Decl *, Decl *>>
-      PendingWarningForDuplicatedDefsInModuleUnits;
-
   /// Read the record that describes the lexical contents of a DC.
   bool ReadLexicalDeclContextStorage(ModuleFile &M,
                                      llvm::BitstreamCursor &Cursor,
                                      uint64_t Offset, DeclContext *DC);
 
-  enum class VisibleDeclContextStorageKind {
-    GenerallyVisible,
-    ModuleLocalVisible,
-    TULocalVisible,
-  };
-
   /// Read the record that describes the visible contents of a DC.
   bool ReadVisibleDeclContextStorage(ModuleFile &M,
                                      llvm::BitstreamCursor &Cursor,
-                                     uint64_t Offset, GlobalDeclID ID,
-                                     VisibleDeclContextStorageKind VisibleKind);
+                                     uint64_t Offset, GlobalDeclID ID);
 
   bool ReadSpecializations(ModuleFile &M, llvm::BitstreamCursor &Cursor,
                            uint64_t Offset, Decl *D, bool IsPartial);
@@ -744,36 +663,6 @@ private:
   /// MacroInfo for the identifier with ID=I+1 that has already
   /// been loaded.
   std::vector<MacroInfo *> MacrosLoaded;
-
-  using LoadedMacroInfo =
-      std::pair<IdentifierInfo *, serialization::SubmoduleID>;
-
-  /// A set of #undef directives that we have loaded; used to
-  /// deduplicate the same #undef information coming from multiple module
-  /// files.
-  llvm::DenseSet<LoadedMacroInfo> LoadedUndefs;
-
-  /// A vector containing submodules that have already been loaded.
-  ///
-  /// This vector is indexed by the Submodule ID (-1). NULL submodule entries
-  /// indicate that the particular submodule ID has not yet been loaded.
-  SmallVector<Module *, 2> SubmodulesLoaded;
-
-  using GlobalSubmoduleMapType =
-      ContinuousRangeMap<serialization::SubmoduleID, ModuleFile *, 4>;
-
-  /// Mapping from global submodule IDs to the module file in which the
-  /// submodule resides along with the offset that should be added to the
-  /// global submodule ID to produce a local ID.
-  GlobalSubmoduleMapType GlobalSubmoduleMap;
-
-  /// A set of hidden declarations.
-  using HiddenNames = SmallVector<Decl *, 2>;
-  using HiddenNamesMapType = llvm::DenseMap<Module *, HiddenNames>;
-
-  /// A mapping from each of the hidden submodules to the deserialized
-  /// declarations in that submodule that could be made visible.
-  HiddenNamesMapType HiddenNamesMap;
 
   /// A vector containing selectors that have already been loaded.
   ///
@@ -816,11 +705,6 @@ private:
   /// in the chain. The referenced declarations are deserialized and passed to
   /// the consumer eagerly.
   SmallVector<GlobalDeclID, 16> EagerlyDeserializedDecls;
-
-  /// The IDs of all vtables to emit. The referenced declarations are passed
-  /// to the consumers' HandleVTable eagerly after passing
-  /// EagerlyDeserializedDecls.
-  SmallVector<GlobalDeclID, 16> VTablesToEmit;
 
   /// The IDs of all tentative definitions stored in the chain.
   ///
@@ -962,23 +846,6 @@ private:
   SmallVector<GlobalDeclID> DeclsWithEffectsToVerify;
 
 private:
-  struct ImportedSubmodule {
-    serialization::SubmoduleID ID;
-    SourceLocation ImportLoc;
-
-    ImportedSubmodule(serialization::SubmoduleID ID, SourceLocation ImportLoc)
-        : ID(ID), ImportLoc(ImportLoc) {}
-  };
-
-  /// A list of modules that were imported by precompiled headers or
-  /// any other non-module AST file and have not yet been made visible. If a
-  /// module is made visible in the ASTReader, it will be transfered to
-  /// \c PendingImportedModulesSema.
-  SmallVector<ImportedSubmodule, 2> PendingImportedModules;
-
-  /// A list of modules that were imported by precompiled headers or
-  /// any other non-module AST file and have not yet been made visible for Sema.
-  SmallVector<ImportedSubmodule, 2> PendingImportedModulesSema;
   //@}
 
   /// The system include root to be used when loading the
@@ -1067,14 +934,6 @@ private:
 
   /// Number of visible decl contexts read/total.
   unsigned NumVisibleDeclContextsRead = 0, TotalVisibleDeclContexts = 0;
-
-  /// Number of module local visible decl contexts read/total.
-  unsigned NumModuleLocalVisibleDeclContexts = 0,
-           TotalModuleLocalVisibleDeclContexts = 0;
-
-  /// Number of TU Local decl contexts read/total
-  unsigned NumTULocalVisibleDeclContexts = 0,
-           TotalTULocalVisibleDeclContexts = 0;
 
   /// Total size of modules, in bits, currently loaded
   uint64_t TotalModulesSizeInBits = 0;
@@ -1165,51 +1024,6 @@ private:
   /// been notified. CXXRecordDecl::addedMember will be called for each of
   /// these once recursive deserialization is complete.
   SmallVector<std::pair<CXXRecordDecl*, Decl*>, 4> PendingAddedClassMembers;
-
-  /// The set of NamedDecls that have been loaded, but are members of a
-  /// context that has been merged into another context where the corresponding
-  /// declaration is either missing or has not yet been loaded.
-  ///
-  /// We will check whether the corresponding declaration is in fact missing
-  /// once recursing loading has been completed.
-  llvm::SmallVector<NamedDecl *, 16> PendingOdrMergeChecks;
-
-  using DataPointers =
-      std::pair<CXXRecordDecl *, struct CXXRecordDecl::DefinitionData *>;
-  using ObjCInterfaceDataPointers =
-      std::pair<ObjCInterfaceDecl *,
-                struct ObjCInterfaceDecl::DefinitionData *>;
-  using ObjCProtocolDataPointers =
-      std::pair<ObjCProtocolDecl *, struct ObjCProtocolDecl::DefinitionData *>;
-
-  /// Record definitions in which we found an ODR violation.
-  llvm::SmallDenseMap<CXXRecordDecl *, llvm::SmallVector<DataPointers, 2>, 2>
-      PendingOdrMergeFailures;
-
-  /// C/ObjC record definitions in which we found an ODR violation.
-  llvm::SmallDenseMap<RecordDecl *, llvm::SmallVector<RecordDecl *, 2>, 2>
-      PendingRecordOdrMergeFailures;
-
-  /// Function definitions in which we found an ODR violation.
-  llvm::SmallDenseMap<FunctionDecl *, llvm::SmallVector<FunctionDecl *, 2>, 2>
-      PendingFunctionOdrMergeFailures;
-
-  /// Enum definitions in which we found an ODR violation.
-  llvm::SmallDenseMap<EnumDecl *, llvm::SmallVector<EnumDecl *, 2>, 2>
-      PendingEnumOdrMergeFailures;
-
-  /// ObjCInterfaceDecl in which we found an ODR violation.
-  llvm::SmallDenseMap<ObjCInterfaceDecl *,
-                      llvm::SmallVector<ObjCInterfaceDataPointers, 2>, 2>
-      PendingObjCInterfaceOdrMergeFailures;
-
-  /// ObjCProtocolDecl in which we found an ODR violation.
-  llvm::SmallDenseMap<ObjCProtocolDecl *,
-                      llvm::SmallVector<ObjCProtocolDataPointers, 2>, 2>
-      PendingObjCProtocolOdrMergeFailures;
-
-  /// DeclContexts in which we have diagnosed an ODR violation.
-  llvm::SmallPtrSet<DeclContext*, 2> DiagnosedOdrMergeFailures;
 
   /// The set of Objective-C categories that have been deserialized
   /// since the last time the declaration chains were linked.
@@ -1392,12 +1206,6 @@ public:
   const serialization::reader::DeclContextLookupTable *
   getLoadedLookupTables(DeclContext *Primary) const;
 
-  const serialization::reader::ModuleLocalLookupTable *
-  getModuleLocalLookupTables(DeclContext *Primary) const;
-
-  const serialization::reader::DeclContextLookupTable *
-  getTULocalLookupTables(DeclContext *Primary) const;
-
   /// Get the loaded specializations lookup tables for \p D,
   /// if any.
   serialization::reader::LazySpecializationInfoLookupTable *
@@ -1421,7 +1229,6 @@ public:
                             SourceLocation ImportLoc, ModuleFile *ImportedBy,
                             SmallVectorImpl<ImportedModule> &Loaded,
                             off_t ExpectedSize, time_t ExpectedModTime,
-                            ASTFileSignature ExpectedSignature,
                             unsigned ClientLoadCapabilities);
 
 private:
@@ -1455,24 +1262,6 @@ private:
   llvm::Error ReadSourceManagerBlock(ModuleFile &F);
   SourceLocation getImportLocation(ModuleFile *F);
 
-  /// The first element is `std::nullopt` if relocation check should be skipped.
-  /// Otherwise, the optional holds a pointer to the discovered module.
-  /// The pointer can be `nullptr` if the discovery was unsuccessful.
-  /// The second element determines whether to emit related errors.
-  using RelocationResult = std::pair<std::optional<Module *>, bool>;
-
-  /// Determine whether a relocation check for a module should be performed
-  /// by attempting to resolve the same module via lookup.
-  /// If so, also determine whether to emit errors for the relocation.
-  /// A relocated module is defined as a module that is either no longer
-  /// resolvable from the modulemap or search path it originally compiled it's
-  /// definition from.
-  RelocationResult getModuleForRelocationChecks(ModuleFile &F,
-                                                bool DirectoryCheck = false);
-  ASTReadResult ReadModuleMapFileBlock(RecordData &Record, ModuleFile &F,
-                                       const ModuleFile *ImportedBy,
-                                       unsigned ClientLoadCapabilities);
-
   static bool ParseLanguageOptions(const RecordData &Record,
                                    StringRef ModuleFilename, bool Complain,
                                    ASTReaderListener &Listener,
@@ -1490,9 +1279,6 @@ private:
                                      ASTReaderListener &Listener);
   static bool ParseFileSystemOptions(const RecordData &Record, bool Complain,
                                      ASTReaderListener &Listener);
-  static bool ParseHeaderSearchOptions(const RecordData &Record,
-                                       StringRef ModuleFilename, bool Complain,
-                                       ASTReaderListener &Listener);
   static bool ParseHeaderSearchPaths(const RecordData &Record, bool Complain,
                                      ASTReaderListener &Listener);
   static bool ParsePreprocessorOptions(const RecordData &Record,
@@ -1534,10 +1320,8 @@ private:
   bool isConsumerInterestedIn(Decl *D);
   void PassInterestingDeclsToConsumer();
   void PassInterestingDeclToConsumer(Decl *D);
-  void PassVTableToConsumer(CXXRecordDecl *RD);
 
   void finishPendingActions();
-  void diagnoseOdrViolations();
 
   void pushExternalDeclIntoScope(NamedDecl *D, DeclarationName Name);
 
@@ -1686,26 +1470,6 @@ public:
                         unsigned ClientLoadCapabilities,
                         ModuleFile **NewLoadedModuleFile = nullptr);
 
-  /// Make the entities in the given module and any of its (non-explicit)
-  /// submodules visible to name lookup.
-  ///
-  /// \param Mod The module whose names should be made visible.
-  ///
-  /// \param NameVisibility The level of visibility to give the names in the
-  /// module.  Visibility can only be increased over time.
-  ///
-  /// \param ImportLoc The location at which the import occurs.
-  void makeModuleVisible(Module *Mod,
-                         Module::NameVisibilityKind NameVisibility,
-                         SourceLocation ImportLoc);
-
-  /// Make the names within this set of hidden names visible.
-  void makeNamesVisible(const HiddenNames &Names, Module *Owner);
-
-  /// Note that MergedDef is a redefinition of the canonical definition
-  /// Def, so Def should be visible whenever MergedDef is.
-  void mergeDefinitionVisibility(NamedDecl *Def, NamedDecl *MergedDef);
-
   /// Take the AST callbacks listener.
   std::unique_ptr<ASTReaderListener> takeListener() {
     return std::move(Listener);
@@ -1848,11 +1612,6 @@ public:
   /// Returns the number of declarations found in the chain.
   unsigned getTotalNumDecls() const {
     return static_cast<unsigned>(DeclsLoaded.size());
-  }
-
-  /// Returns the number of submodules known.
-  unsigned getTotalNumSubmodules() const {
-    return static_cast<unsigned>(SubmodulesLoaded.size());
   }
 
   /// Returns the number of selectors found in the chain.
@@ -2158,19 +1917,6 @@ public:
   /// given source manager entry ID.
   std::pair<SourceLocation, StringRef> getModuleImportLoc(int ID) override;
 
-  /// Retrieve the global submodule ID given a module and its local ID
-  /// number.
-  serialization::SubmoduleID getGlobalSubmoduleID(ModuleFile &M,
-                                                  unsigned LocalID) const;
-
-  /// Retrieve the submodule that corresponds to a global submodule ID.
-  Module *getSubmodule(uint32_t GlobalID) override;
-
-  /// Retrieve the module that corresponds to the given module ID.
-  ///
-  /// Note: overrides method in ExternalASTSource
-  Module *getModule(unsigned ID) override;
-
   /// Retrieve the module file with a given local ID within the specified
   /// ModuleFile.
   ModuleFile *getLocalModuleFile(ModuleFile &M, unsigned ID) const;
@@ -2178,8 +1924,8 @@ public:
   /// Get an ID for the given module file.
   unsigned getModuleFileID(ModuleFile *M);
 
-  /// Return a descriptor for the corresponding module.
-  std::optional<ASTSourceDescriptor> getSourceDescriptor(unsigned ID) override;
+  /// Return a descriptor for the PCH, if one was loaded.
+  std::optional<ASTSourceDescriptor> getSourceDescriptor() override;
 
   ExtKind hasExternalDefinitions(const Decl *D) override;
 
@@ -2449,14 +2195,6 @@ private:
   uint32_t Value;
   uint32_t CurrentBitsIndex = ~0;
 };
-
-inline bool shouldSkipCheckingODR(const Decl *D) {
-  return D->isFromGlobalModule() || D->isFromHeaderUnit();
-}
-
-/// Calculate a hash value for the primary module name of the given module.
-/// \returns std::nullopt if M is not a C++ standard module.
-UnsignedOrNone getPrimaryModuleHash(const Module *M);
 
 } // namespace clang
 

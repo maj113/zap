@@ -19,7 +19,6 @@
 #include "clang/AST/Type.h"
 #include "clang/AST/TypeLocVisitor.h"
 #include "clang/Basic/BuiltinTraits.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/Specifiers.h"
 #include "llvm/ADT/StringExtras.h"
@@ -282,15 +281,6 @@ void TextNodeDumper::Visit(const Decl *D) {
   dumpLocation(D->getLocation());
   if (D->isFromASTFile())
     OS << " imported";
-  if (Module *M = D->getOwningModule())
-    OS << " in " << M->getFullModuleName();
-  if (auto *ND = dyn_cast<NamedDecl>(D))
-    for (Module *M : D->getASTContext().getModulesWithMergedDefinition(
-             const_cast<NamedDecl *>(ND)))
-      AddChild([=] { OS << "also in " << M->getFullModuleName(); });
-  if (const NamedDecl *ND = dyn_cast<NamedDecl>(D))
-    if (!ND->isUnconditionallyVisible())
-      OS << " hidden";
   if (D->isImplicit())
     OS << " implicit";
 
@@ -1333,9 +1323,6 @@ void TextNodeDumper::dumpLinkageAndVisibility(const NamedDecl *ND) {
   case Linkage::External:
     OS << " external-linkage";
     break;
-  case Linkage::Module:
-    OS << " module-linkage";
-    break;
   case Linkage::Invalid:
     llvm_unreachable("Linkage hasn't been computed!");
   case Linkage::UniqueExternal:
@@ -2211,8 +2198,6 @@ void TextNodeDumper::VisitLabelDecl(const LabelDecl *D) { dumpName(D); }
 void TextNodeDumper::VisitTypedefDecl(const TypedefDecl *D) {
   dumpName(D);
   dumpType(D->getUnderlyingType());
-  if (D->isModulePrivate())
-    OS << " __module_private__";
 
   const TagDecl *TD = D->getUnderlyingType()->getAsTagDecl();
   if (TD && TD->getTypedefNameForAnonDecl()) {
@@ -2228,8 +2213,6 @@ void TextNodeDumper::VisitEnumDecl(const EnumDecl *D) {
       OS << " struct";
   }
   dumpName(D);
-  if (D->isModulePrivate())
-    OS << " __module_private__";
   if (D->isFixed())
     dumpType(D->getIntegerType());
 
@@ -2244,8 +2227,6 @@ void TextNodeDumper::VisitEnumDecl(const EnumDecl *D) {
 void TextNodeDumper::VisitRecordDecl(const RecordDecl *D) {
   OS << ' ' << D->getKindName();
   dumpName(D);
-  if (D->isModulePrivate())
-    OS << " __module_private__";
   if (D->isCompleteDefinition())
     OS << " definition";
 
@@ -2279,8 +2260,6 @@ void TextNodeDumper::VisitFunctionDecl(const FunctionDecl *D) {
     OS << " inline";
   if (D->isVirtualAsWritten())
     OS << " virtual";
-  if (D->isModulePrivate())
-    OS << " __module_private__";
 
   if (D->isPureVirtual())
     OS << " pure";
@@ -2386,8 +2365,6 @@ void TextNodeDumper::VisitFieldDecl(const FieldDecl *D) {
   dumpType(D->getType());
   if (D->isMutable())
     OS << " mutable";
-  if (D->isModulePrivate())
-    OS << " __module_private__";
 }
 
 void TextNodeDumper::VisitVarDecl(const VarDecl *D) {
@@ -2412,8 +2389,6 @@ void TextNodeDumper::VisitVarDecl(const VarDecl *D) {
     OS << " tls_dynamic";
     break;
   }
-  if (D->isModulePrivate())
-    OS << " __module_private__";
   if (D->isNRVOVariable())
     OS << " nrvo";
   if (D->isInline())
@@ -2469,14 +2444,6 @@ void TextNodeDumper::VisitBindingDecl(const BindingDecl *D) {
 void TextNodeDumper::VisitCapturedDecl(const CapturedDecl *D) {
   if (D->isNothrow())
     OS << " nothrow";
-}
-
-void TextNodeDumper::VisitImportDecl(const ImportDecl *D) {
-  OS << ' ' << D->getImportedModule()->getFullModuleName();
-
-  for (Decl *InitD :
-       D->getASTContext().getModuleInitializers(D->getImportedModule()))
-    dumpDeclRef(InitD, "initializer");
 }
 
 void TextNodeDumper::VisitPragmaCommentDecl(const PragmaCommentDecl *D) {

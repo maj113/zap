@@ -79,7 +79,6 @@ class HeaderSearchOptions;
 class DiagnosticsEngine;
 class AnnotateAttr;
 class CXXDestructorDecl;
-class Module;
 class InitSegAttr;
 
 namespace CodeGen {
@@ -468,13 +467,6 @@ private:
       CXXGlobalDtorsOrStermFinalizer_t;
   SmallVector<CXXGlobalDtorsOrStermFinalizer_t, 8>
       CXXGlobalDtorsOrStermFinalizers;
-
-  /// The complete set of modules that has been imported.
-  llvm::SetVector<clang::Module *> ImportedModules;
-
-  /// The set of modules for which the module initializers
-  /// have been emitted.
-  llvm::SmallPtrSet<clang::Module *, 16> EmittedModuleInitializers;
 
   /// A vector of metadata strings for linker options.
   SmallVector<llvm::MDNode *, 16> LinkerOptionsMetadata;
@@ -1664,8 +1656,8 @@ private:
   /// Emit the llvm.used and llvm.compiler.used metadata.
   void emitLLVMUsed();
 
-  /// Emit the link options introduced by imported modules.
-  void EmitModuleLinkOptions();
+  /// Emit the llvm.linker.options metadata.
+  void EmitLinkerOptions();
 
   /// Helper function for EmitStaticExternCAliases() to redirect ifuncs that
   /// have a resolver name that matches 'Elem' to instead resolve to the name of

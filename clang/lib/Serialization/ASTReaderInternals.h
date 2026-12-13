@@ -31,7 +31,6 @@ class FileEntry;
 struct HeaderFileInfo;
 class HeaderSearch;
 class ObjCMethodDecl;
-class Module;
 
 namespace serialization {
 
@@ -132,31 +131,6 @@ public:
 
 struct DeclContextLookupTable {
   MultiOnDiskHashTable<ASTDeclContextNameLookupTrait> Table;
-};
-
-class ModuleLocalNameLookupTrait : public ASTDeclContextNameLookupTraitBase {
-public:
-  explicit ModuleLocalNameLookupTrait(ASTReader &Reader, ModuleFile &F)
-      : ASTDeclContextNameLookupTraitBase(Reader, F) {}
-
-  using external_key_type = std::pair<DeclarationName, const Module *>;
-  using internal_key_type = std::pair<DeclarationNameKey, unsigned>;
-
-  static bool EqualKey(const internal_key_type &a, const internal_key_type &b) {
-    return a == b;
-  }
-
-  static hash_value_type ComputeHash(const internal_key_type &Key);
-  static internal_key_type GetInternalKey(const external_key_type &Key);
-
-  internal_key_type ReadKey(const unsigned char *d, unsigned);
-
-  void ReadDataInto(internal_key_type, const unsigned char *d, unsigned DataLen,
-                    data_type_builder &Val);
-};
-
-struct ModuleLocalLookupTable {
-  MultiOnDiskHashTable<ModuleLocalNameLookupTrait> Table;
 };
 
 using LazySpecializationInfo = GlobalDeclID;

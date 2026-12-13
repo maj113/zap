@@ -254,7 +254,6 @@ serialization::getDefinitiveDeclContext(const DeclContext *DC) {
   case Decl::ExternCContext:
   case Decl::Namespace:
   case Decl::LinkageSpec:
-  case Decl::Export:
     return nullptr;
 
   // C/C++ tag types can only be defined in one place.
@@ -371,7 +370,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::ObjCProperty:
   case Decl::ObjCCompatibleAlias:
   case Decl::LinkageSpec:
-  case Decl::Export:
   case Decl::ObjCPropertyImpl:
   case Decl::PragmaComment:
   case Decl::PragmaDetectMismatch:
@@ -384,7 +382,6 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   case Decl::Block:
   case Decl::OutlinedFunction:
   case Decl::Captured:
-  case Decl::Import:
   case Decl::BuiltinTemplate:
   case Decl::Decomposition:
   case Decl::Binding:
@@ -407,44 +404,3 @@ bool serialization::isRedeclarableDeclKind(unsigned Kind) {
   llvm_unreachable("Unhandled declaration kind");
 }
 
-bool serialization::needsAnonymousDeclarationNumber(const NamedDecl *D) {
-  // Friend declarations in dependent contexts aren't anonymous in the usual
-  // sense, but they cannot be found by name lookup in their semantic context
-  // (or indeed in any context), so we treat them as anonymous.
-  //
-  // This doesn't apply to friend tag decls; Sema makes those available to name
-  // lookup in the surrounding context.
-  if (D->getFriendObjectKind() &&
-      D->getLexicalDeclContext()->isDependentContext() && !isa<TagDecl>(D)) {
-    // For function templates and class templates, the template is numbered and
-    // not its pattern.
-    if (auto *FD = dyn_cast<FunctionDecl>(D))
-      return !FD->getDescribedFunctionTemplate();
-    if (auto *RD = dyn_cast<CXXRecordDecl>(D))
-      return !RD->getDescribedClassTemplate();
-    return true;
-  }
-
-  // At block scope, we number everything that we need to deduplicate, since we
-  // can't just use name matching to keep things lined up.
-  // FIXME: This is only necessary for an inline function or
-  // a template specialization or similar.
-  if (D->getLexicalDeclContext()->isFunctionOrMethod()) {
-    // An uninstantiated template pattern is never emitted; only its
-    // instantiations are numbered, so its decls need no cross-module number.
-    if (D->getLexicalDeclContext()->isDependentContext())
-      return false;
-    if (auto *VD = dyn_cast<VarDecl>(D))
-      return VD->isStaticLocal();
-    // FIXME: What about CapturedDecls (and declarations nested within them)?
-    return isa<TagDecl>(D);
-  }
-
-  // Otherwise, we only care about anonymous class members / block-scope decls.
-  // FIXME: We need to handle blocks within inline / templated variables too.
-  if (D->getDeclName())
-    return false;
-  if (!isa<RecordDecl, ObjCInterfaceDecl>(D->getLexicalDeclContext()))
-    return false;
-  return isa<TagDecl, FieldDecl>(D);
-}

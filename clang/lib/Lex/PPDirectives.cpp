@@ -18,15 +18,12 @@
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/MacroInfo.h"
-#include "clang/Lex/ModuleLoader.h"
-#include "clang/Lex/ModuleMap.h"
 #include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/Pragma.h"
 #include "clang/Lex/Preprocessor.h"
@@ -1741,34 +1738,6 @@ static bool trySimplifyPath(SmallVectorImpl<StringRef> &Components,
   return SuggestReplacement;
 }
 
-bool Preprocessor::checkModuleIsAvailable(const LangOptions &LangOpts,
-                                          const TargetInfo &TargetInfo,
-                                          const Module &M,
-                                          DiagnosticsEngine &Diags) {
-  Module::Requirement Requirement;
-  Module::UnresolvedHeaderDirective MissingHeader;
-  Module *ShadowingModule = nullptr;
-  if (M.isAvailable(LangOpts, TargetInfo, Requirement, MissingHeader,
-                    ShadowingModule))
-    return false;
-
-  if (MissingHeader.FileNameLoc.isValid()) {
-    Diags.Report(MissingHeader.FileNameLoc, diag::err_module_header_missing)
-        << MissingHeader.IsUmbrella << MissingHeader.FileName;
-  } else if (ShadowingModule) {
-    Diags.Report(M.DefinitionLoc, diag::err_module_shadowed) << M.Name;
-    Diags.Report(ShadowingModule->DefinitionLoc,
-                 diag::note_previous_definition);
-  } else {
-    // FIXME: Track the location at which the requirement was specified, and
-    // use it here.
-    Diags.Report(M.DefinitionLoc, diag::err_module_unavailable)
-        << M.getFullModuleName() << Requirement.RequiredState
-        << Requirement.FeatureName;
-  }
-  return true;
-}
-
 std::pair<ConstSearchDirIterator, const FileEntry *>
 Preprocessor::getIncludeNextStart(const Token &IncludeNextTok) const {
   // #include_next is like #include, except that we start searching after
@@ -2187,7 +2156,7 @@ bool Preprocessor::HandleHeaderIncludeOrImport(
     IncludePos = SourceMgr.getExpansionRange(IncludePos).getEnd();
   FileID FID = SourceMgr.createFileID(*File, IncludePos, FileCharacter);
   if (!FID.isValid()) {
-    TheModuleLoader.HadFatalFailure = true;
+    HadFatalFailure = true;
     return true;
   }
 

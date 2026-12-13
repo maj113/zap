@@ -35,7 +35,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/HeaderSearch.h" // TODO: Sema shouldn't depend on Lex
 #include "clang/Lex/Lexer.h" // TODO: Extract static functions to fix layering.
-#include "clang/Lex/ModuleLoader.h" // TODO: Sema shouldn't depend on Lex
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/DelayedDiagnostic.h"
@@ -1645,117 +1644,6 @@ void Sema::FilterLookupForScope(LookupResult &R, DeclContext *Ctx, Scope *S,
   }
 
   F.done();
-}
-
-bool Sema::CheckRedeclarationExported(NamedDecl *New, NamedDecl *Old) {
-  // [module.interface]p1:
-  // An export-declaration shall inhabit a namespace scope.
-  //
-  // So it is meaningless to talk about redeclaration which is not at namespace
-  // scope.
-  if (!New->getLexicalDeclContext()
-           ->getNonTransparentContext()
-           ->isFileContext() ||
-      !Old->getLexicalDeclContext()
-           ->getNonTransparentContext()
-           ->isFileContext())
-    return false;
-
-  bool IsNewExported = New->isInExportDeclContext();
-  bool IsOldExported = Old->isInExportDeclContext();
-
-  // It should be irrevelant if both of them are not exported.
-  if (!IsNewExported && !IsOldExported)
-    return false;
-
-  if (IsOldExported)
-    return false;
-
-  // If the Old declaration are not attached to named modules
-  // and the New declaration are attached to global module.
-  // It should be fine to allow the export since it doesn't change
-  // the linkage of declarations. See
-  // https://github.com/llvm/llvm-project/issues/98583 for details.
-  if (!Old->isInNamedModule() && New->getOwningModule() &&
-      New->getOwningModule()->isImplicitGlobalModule())
-    return false;
-
-  assert(IsNewExported);
-
-  auto Lk = Old->getFormalLinkage();
-  int S = 0;
-  if (Lk == Linkage::Internal)
-    S = 1;
-  else if (Lk == Linkage::Module)
-    S = 2;
-  Diag(New->getLocation(), diag::err_redeclaration_non_exported) << New << S;
-  Diag(Old->getLocation(), diag::note_previous_declaration);
-  return true;
-}
-
-bool Sema::CheckRedeclarationInModule(NamedDecl *New, NamedDecl *Old) {
-  if (CheckRedeclarationExported(New, Old))
-    return true;
-
-  return false;
-}
-
-bool Sema::IsRedefinitionInModule(const NamedDecl *New,
-                                     const NamedDecl *Old) const {
-  assert(getASTContext().isSameEntity(New, Old) &&
-         "New and Old are not the same definition, we should diagnostic it "
-         "immediately instead of checking it.");
-  assert(const_cast<Sema *>(this)->isReachable(New) &&
-         const_cast<Sema *>(this)->isReachable(Old) &&
-         "We shouldn't see unreachable definitions here.");
-
-  Module *NewM = New->getOwningModule();
-  Module *OldM = Old->getOwningModule();
-
-  // We only checks for named modules here. The header like modules is skipped.
-  // FIXME: This is not right if we import the header like modules in the module
-  // purview.
-  //
-  // For example, assuming "header.h" provides definition for `D`.
-  // ```C++
-  // //--- M.cppm
-  // export module M;
-  // import "header.h"; // or #include "header.h" but import it by clang modules
-  // actually.
-  //
-  // //--- Use.cpp
-  // import M;
-  // import "header.h"; // or uses clang modules.
-  // ```
-  //
-  // In this case, `D` has multiple definitions in multiple TU (M.cppm and
-  // Use.cpp) and `D` is attached to a named module `M`. The compiler should
-  // reject it. But the current implementation couldn't detect the case since we
-  // don't record the information about the importee modules.
-  //
-  // But this might not be painful in practice. Since the design of C++20 Named
-  // Modules suggests us to use headers in global module fragment instead of
-  // module purview.
-  if (NewM && NewM->isHeaderLikeModule())
-    NewM = nullptr;
-  if (OldM && OldM->isHeaderLikeModule())
-    OldM = nullptr;
-
-  if (!NewM && !OldM)
-    return true;
-
-  // [basic.def.odr]p14.3
-  // Each such definition shall not be attached to a named module
-  // ([module.unit]).
-  if ((NewM && NewM->isNamedModule()) || (OldM && OldM->isNamedModule()))
-    return true;
-
-  // Then New and Old lives in the same TU if their share one same module unit.
-  if (NewM)
-    NewM = NewM->getTopLevelModule();
-  if (OldM)
-    OldM = OldM->getTopLevelModule();
-  return OldM == NewM;
 }
 
 static bool isUsingDeclNotAtClassScope(NamedDecl *D) {
@@ -3451,9 +3339,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   FunctionDecl *Old = OldD->getAsFunction();
   if (!Old) {
     if (UsingShadowDecl *Shadow = dyn_cast<UsingShadowDecl>(OldD)) {
-      // We don't need to check the using friend pattern from other module unit
-      // since we should have diagnosed such cases in its unit already.
-      if (New->getFriendObjectKind() && !OldD->isInAnotherModuleUnit()) {
+      if (New->getFriendObjectKind()) {
         Diag(New->getLocation(), diag::err_using_decl_friend);
         Diag(Shadow->getTargetDecl()->getLocation(),
              diag::note_using_decl_target);
@@ -3540,9 +3426,6 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
       New->dropAttr<ErrorAttr>();
     }
   }
-
-  if (CheckRedeclarationInModule(New, Old))
-    return true;
 
   if (!getLangOpts().CPlusPlus) {
     bool OldOvl = Old->hasAttr<OverloadableAttr>();
@@ -3706,7 +3589,7 @@ bool Sema::MergeFunctionDecl(FunctionDecl *New, NamedDecl *&OldD, Scope *S,
   // UndefinedButUsed.
   if (!Old->isInlined() && New->isInlined() && !New->hasAttr<GNUInlineAttr>() &&
       !getLangOpts().GNUInline && Old->isUsed(false) && !Old->isDefined() &&
-      !New->isThisDeclarationADefinition() && !Old->isInAnotherModuleUnit())
+      !New->isThisDeclarationADefinition())
     UndefinedButUsed.insert(std::make_pair(Old->getCanonicalDecl(),
                                            SourceLocation()));
 
@@ -4522,9 +4405,6 @@ void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
     return New->setInvalidDecl();
   }
 
-  if (CheckRedeclarationInModule(New, Old))
-    return;
-
   // Variables with external linkage are analyzed in FinalizeDeclaratorGroup.
 
   // FIXME: The test for external storage here seems wrong? We still
@@ -4551,8 +4431,7 @@ void Sema::MergeVarDecl(VarDecl *New, LookupResult &Previous) {
   // If this redeclaration makes the variable inline, we may need to add it to
   // UndefinedButUsed.
   if (!Old->isInline() && New->isInline() && Old->isUsed(false) &&
-      !Old->getDefinition() && !New->isThisDeclarationADefinition() &&
-      !Old->isInAnotherModuleUnit())
+      !Old->getDefinition() && !New->isThisDeclarationADefinition())
     UndefinedButUsed.insert(std::make_pair(Old->getCanonicalDecl(),
                                            SourceLocation()));
 
@@ -4642,23 +4521,10 @@ void Sema::notePreviousDefinition(const NamedDecl *Old, SourceLocation New) {
   StringRef HdrFilename =
       SrcMgr.getFilename(SrcMgr.getSpellingLoc(Old->getLocation()));
 
-  auto noteFromModuleOrInclude = [&](Module *Mod,
-                                     SourceLocation IncLoc) -> bool {
-    // Redefinition errors with modules are common with non modular mapped
-    // headers, example: a non-modular header H in module A that also gets
-    // included directly in a TU. Pointing twice to the same header/definition
-    // is confusing, try to get better diagnostics when modules is on.
+  auto noteFromInclude = [&](SourceLocation IncLoc) -> bool {
     if (IncLoc.isValid()) {
-      if (Mod) {
-        Diag(IncLoc, diag::note_redefinition_modules_same_file)
-            << HdrFilename.str() << Mod->getFullModuleName();
-        if (!Mod->DefinitionLoc.isInvalid())
-          Diag(Mod->DefinitionLoc, diag::note_defined_here)
-              << Mod->getFullModuleName();
-      } else {
-        Diag(IncLoc, diag::note_redefinition_include_same_file)
-            << HdrFilename.str();
-      }
+      Diag(IncLoc, diag::note_redefinition_include_same_file)
+          << HdrFilename.str();
       return true;
     }
 
@@ -4670,9 +4536,8 @@ void Sema::notePreviousDefinition(const NamedDecl *Old, SourceLocation New) {
   if (FNew == FOld && FNewDecLoc.second == FOldDecLoc.second) {
     SourceLocation OldIncLoc = SrcMgr.getIncludeLoc(FOldDecLoc.first);
     SourceLocation NewIncLoc = SrcMgr.getIncludeLoc(FNewDecLoc.first);
-    bool EmittedDiag =
-        noteFromModuleOrInclude(Old->getOwningModule(), OldIncLoc);
-    EmittedDiag |= noteFromModuleOrInclude(nullptr, NewIncLoc);
+    bool EmittedDiag = noteFromInclude(OldIncLoc);
+    EmittedDiag |= noteFromInclude(NewIncLoc);
 
     // If the header has no guards, emit a note suggesting one.
     if (FOld && !HSI.isFileMultipleIncludeGuarded(*FOld))
@@ -6044,15 +5909,7 @@ bool Sema::diagnoseQualifiedDeclaration(CXXScopeSpec &SS, DeclContext *DC,
     else if (isa<BlockDecl>(Cur))
       Diag(Loc, diag::err_invalid_declarator_in_block)
         << Name << SS.getRange();
-    else if (isa<ExportDecl>(Cur)) {
-      if (!isa<NamespaceDecl>(DC))
-        Diag(Loc, diag::err_export_non_namespace_scope_name)
-            << Name << SS.getRange();
-      else
-        // The cases that DC is not NamespaceDecl should be handled in
-        // CheckRedeclarationExported.
-        return false;
-    } else
+    else
       Diag(Loc, diag::err_invalid_declarator_scope)
       << Name << cast<NamedDecl>(Cur) << cast<NamedDecl>(DC) << SS.getRange();
 
@@ -11537,15 +11394,6 @@ void Sema::CheckMain(FunctionDecl *FD, const DeclSpec &DS) {
                                 : FixItHint());
       FD->setInvalidDecl(true);
     }
-
-    // [basic.start.main]p3:
-    // A program that declares a function main that belongs to the global scope
-    // and is attached to a named module is ill-formed.
-    if (FD->isInNamedModule()) {
-      const SourceLocation start = FD->getTypeSpecStartLoc();
-      Diag(start, diag::warn_main_in_named_module)
-          << FixItHint::CreateInsertion(start, "extern \"C++\" ", true);
-    }
   }
 
   // Treat protoless main() as nullary.
@@ -16818,9 +16666,8 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
               // FIXME: Diagnose these attributes. For now, we create a new
               // declaration to hold them.
             } else if (TUK == TagUseKind::Reference &&
-                       (PrevTagDecl->getFriendObjectKind() ==
-                            Decl::FOK_Undeclared ||
-                        PrevDecl->getOwningModule()) &&
+                       PrevTagDecl->getFriendObjectKind() ==
+                           Decl::FOK_Undeclared &&
                        SS.isEmpty()) {
               // This declaration is a reference to an existing entity, but
               // has different visibility from that entity: it either makes
@@ -17201,14 +17048,6 @@ CreateNewDecl:
   // Set the access specifier.
   if (!Invalid && SearchDC->isRecord())
     SetMemberAccessSpecifier(New, PrevDecl, AS);
-
-  // FIXME: An elaborated-type-specifier referring to an existing tag should
-  // ideally not introduce a redeclaration. ActOnTag currently creates one, so
-  // avoid diagnosing it as a redeclaration across module boundaries.
-  //
-  // See https://github.com/llvm/llvm-project/pull/194546 for full background.
-  if (PrevDecl && TUK != TagUseKind::Reference)
-    CheckRedeclarationInModule(New, PrevDecl);
 
   if (TUK == TagUseKind::Definition) {
     if (!SkipBody || !SkipBody->ShouldSkip) {

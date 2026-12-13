@@ -16,7 +16,7 @@
 
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/Module.h"
+#include "clang/Basic/ASTFile.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
@@ -56,7 +56,6 @@ struct InputFileInfo {
   bool Overridden;
   bool Transient;
   bool TopLevel;
-  bool ModuleMap;
 
   bool isValid() const {
     return !UnresolvedImportedFilenameAsRequested.empty();
@@ -183,39 +182,17 @@ public:
   /// build this AST file.
   FileID OriginalSourceFileID;
 
-  std::string ModuleMapPath;
-
   /// Whether this precompiled header is a relocatable PCH file.
   bool RelocatablePCH = false;
 
-  /// Whether this module file is a standard C++ module.
-  bool StandardCXXModule = false;
-
   /// Whether timestamps are included in this module file.
   bool HasTimestamps = false;
-
-  /// Whether the top-level module has been read from the AST file.
-  bool DidReadTopLevelSubmodule = false;
 
   /// Size of the module file.
   off_t Size = 0;
 
   /// Modification of the module file.
   time_t ModTime = 0;
-
-  /// The signature of the module file, which may be used instead of the size
-  /// and modification time to identify this particular file.
-  ASTFileSignature Signature;
-
-  /// The signature of the AST block of the module file, this can be used to
-  /// unique module files based on AST contents.
-  ASTFileSignature ASTBlockHash;
-
-  /// The bit vector denoting usage of each header search entry (true = used).
-  llvm::BitVector SearchPathUsage;
-
-  /// The bit vector denoting usage of each VFS entry (true = used).
-  llvm::BitVector VFSUsage;
 
   /// Whether this module has been directly imported by the
   /// user.
@@ -342,10 +319,6 @@ public:
   /// IdentifierHashTable.
   void *IdentifierLookupTable = nullptr;
 
-  /// Offsets of identifiers that we're going to preload within
-  /// IdentifierTableData.
-  std::vector<unsigned> PreloadIdentifierOffsets;
-
   // === Macros ===
 
   /// The cursor to the start of the preprocessor block, which stores
@@ -387,33 +360,6 @@ public:
   /// The on-disk hash table that contains information about each of
   /// the header files.
   void *HeaderFileInfoTable = nullptr;
-
-  // === Submodule information ===
-
-  /// The number of submodules in this module.
-  unsigned LocalNumSubmodules = 0;
-
-  /// Base submodule ID for submodules local to this module.
-  serialization::SubmoduleID BaseSubmoduleID = 0;
-
-  /// Base submodule ID for submodules local to this module within its own
-  /// address space.
-  unsigned LocalBaseSubmoduleID = 0;
-
-  /// Local submodule ID of the top-level module.
-  unsigned LocalTopLevelSubmoduleID = 0;
-
-  /// Remapping table for submodule IDs in this module.
-  ContinuousRangeMap<uint32_t, int, 2> SubmoduleRemap;
-
-  /// The cursor to the start of the submodules block.
-  llvm::BitstreamCursor SubmodulesCursor;
-
-  /// Absolute offset of the start of the submodules block.
-  uint64_t SubmodulesOffsetBase = 0;
-
-  /// Relative offsets for all submodule entries in the AST file.
-  const llvm::support::unaligned_uint64_t *SubmoduleOffsets = nullptr;
 
   // === Selectors ===
 

@@ -267,28 +267,11 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
     DataMember,
     InlineVariable,
     TemplatedVariable,
-    ExternallyVisibleVariableInModulePurview,
     Concept,
   } Kind = Normal;
 
   bool IsInNonspecializedTemplate =
       inTemplateInstantiation() || CurContext->isDependentContext();
-
-  // Checks if a VarDecl or FunctionDecl is from a module purview and externally
-  // visible. These Decls should be treated as "inline" for the purpose of
-  // mangling in the code below.
-  //
-  // See discussion in https://github.com/itanium-cxx-abi/cxx-abi/issues/186
-  //
-  // zygoloid:
-  //    Yeah, I think the only cases left where lambdas don't need a
-  //    mangling are when they have (effectively) internal linkage or
-  //    appear in a non-inline function in a non-module translation unit.
-  static constexpr auto IsExternallyVisibleInModulePurview =
-      [](const NamedDecl *ND) -> bool {
-    return (ND->isInNamedModule() || ND->isFromGlobalModule()) &&
-           ND->isExternallyVisible();
-  };
 
   // Default arguments of member function parameters that appear in a class
   // definition, as well as the initializers of data members, receive special
@@ -305,9 +288,6 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
     } else if (VarDecl *Var = dyn_cast<VarDecl>(ManglingContextDecl)) {
       if (Var->getMostRecentDecl()->isInline())
         return InlineVariable;
-
-      if (IsExternallyVisibleInModulePurview(Var))
-        return ExternallyVisibleVariableInModulePurview;
 
       if (Var->getDeclContext()->isRecord() && IsInNonspecializedTemplate)
         return TemplatedVariable;
@@ -329,15 +309,13 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
     return Normal;
   }();
 
-  // Determine whether the given context is or is enclosed in a function that
-  // requires Decl's inside to be mangled, so either:
-  // - an inline function
-  // - or a function in a module purview that is externally visible
+  // Determine whether the given context is or is enclosed in an inline
+  // function, which requires Decl's inside to be mangled.
   static constexpr auto IsInFunctionThatRequiresMangling =
       [](const DeclContext *DC) -> bool {
     while (!DC->isFileContext()) {
       if (const FunctionDecl *FD = dyn_cast<FunctionDecl>(DC))
-        if (FD->isInlined() || IsExternallyVisibleInModulePurview(FD))
+        if (FD->isInlined())
           return true;
 
       DC = DC->getLexicalParent();
@@ -352,9 +330,6 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
   switch (Kind) {
   case Normal: {
     //  -- the bodies of inline or templated functions
-    //  -- the bodies of externally visible functions in a module purview
-    //     (note: this is not yet part of the Itanium ABI, see the linked Github
-    //     discussion above)
     if ((IsInNonspecializedTemplate &&
          !(ManglingContextDecl && isa<ParmVarDecl>(ManglingContextDecl))) ||
         IsInFunctionThatRequiresMangling(CurContext)) {
@@ -376,12 +351,8 @@ Sema::getCurrentMangleNumberContext(const DeclContext *DC) {
   case DefaultArgument:
     //  -- default arguments appearing in class definitions
   case InlineVariable:
-  case ExternallyVisibleVariableInModulePurview:
   case TemplatedVariable:
     //  -- the initializers of inline or templated variables
-    //  -- the initializers of externally visible variables in a module purview
-    //     (note: this is not yet part of the Itanium ABI, see the linked Github
-    //     discussion above)
     return std::make_tuple(
         &Context.getManglingNumberContext(ASTContext::NeedExtraManglingDecl,
                                           ManglingContextDecl),

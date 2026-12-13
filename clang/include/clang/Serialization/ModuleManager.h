@@ -16,7 +16,6 @@
 
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/SourceLocation.h"
-#include "clang/Lex/HeaderSearch.h"
 #include "clang/Serialization/ModuleFile.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
@@ -35,7 +34,6 @@ namespace clang {
 
 class FileEntry;
 class FileManager;
-class HeaderSearch;
 class InMemoryModuleCache;
 class PCHContainerReader;
 
@@ -76,11 +74,6 @@ public:
     return ValidationStatus;
   }
 
-  StringRef getSignatureError() const {
-    assert(K == OutOfDate && !Module);
-    return SignatureError;
-  }
-
   void setOutOfDate(InputFilesValidation Status) {
     K = OutOfDate;
     ValidationStatus = Status;
@@ -94,7 +87,6 @@ private:
   SmallVector<Change, 2> Changes;
   InputFilesValidation ValidationStatus = InputFilesValidation::NotStarted;
   std::string BufferError;
-  std::string SignatureError;
 };
 
 /// Manages the set of modules loaded by an AST reader.
@@ -125,18 +117,11 @@ class ModuleManager {
   /// Knows how to unwrap module containers.
   const PCHContainerReader &PCHContainerRdr;
 
-  /// Preprocessor's HeaderSearchInfo containing the module map.
-  const HeaderSearch &HeaderSearchInfo;
-
   /// The visitation order.
   SmallVector<ModuleFile *, 4> VisitOrder;
 
   bool isModuleFileOutOfDate(off_t Size, time_t ModTime, off_t ExpectedSize,
                              time_t ExpectedModTime, AddModuleResult &Result);
-
-  bool checkSignature(ASTFileSignature Signature,
-                      ASTFileSignature ExpectedSignature,
-                      AddModuleResult &Result);
 
   /// State used by the "visit" operation to avoid malloc traffic in
   /// calls to visit().
@@ -176,8 +161,7 @@ public:
   using ModuleOffset = std::pair<uint32_t, StringRef>;
 
   ModuleManager(FileManager &FileMgr, InMemoryModuleCache &ModCache,
-                const PCHContainerReader &PCHContainerRdr,
-                const HeaderSearch &HeaderSearchInfo);
+                const PCHContainerReader &PCHContainerRdr);
 
   /// Forward iterator to traverse all loaded modules.
   ModuleIterator begin() { return Chain.begin(); }
@@ -214,9 +198,6 @@ public:
   /// Returns the module associated with the given index
   ModuleFile &operator[](unsigned Index) const { return *Chain[Index]; }
 
-  /// Returns the module associated with the given module name.
-  ModuleFile *lookupByModuleName(StringRef ModName) const;
-
   /// Returns the module associated with the given module file name.
   ModuleFile *lookupByFileName(ModuleFileName FileName) const;
 
@@ -225,8 +206,6 @@ public:
 
   /// Number of modules loaded
   unsigned size() const { return Chain.size(); }
-
-  using ASTFileSignatureReader = ASTFileSignature (*)(StringRef);
 
   /// Attempts to create a new module and add it to the list of known
   /// modules.
@@ -248,20 +227,12 @@ public:
   /// \param ExpectedModTime The expected modification time of the module
   /// file, used for validation. This will be zero if unknown.
   ///
-  /// \param ExpectedSignature The expected signature of the module file, used
-  /// for validation. This will be zero if unknown.
-  ///
-  /// \param ReadSignature Reads the signature from an AST file without actually
-  /// loading it.
-  ///
   /// \return The result of attempting to add the module, including a pointer
   /// to the module file if successfully loaded.
   AddModuleResult addModule(ModuleFileName FileName, ModuleKind Type,
                             SourceLocation ImportLoc, ModuleFile *ImportedBy,
                             unsigned Generation, off_t ExpectedSize,
-                            time_t ExpectedModTime,
-                            ASTFileSignature ExpectedSignature,
-                            ASTFileSignatureReader ReadSignature);
+                            time_t ExpectedModTime);
 
   /// Remove the modules starting from First (to the end).
   void removeModules(ModuleIterator First);
