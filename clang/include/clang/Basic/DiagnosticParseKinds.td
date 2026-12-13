@@ -505,9 +505,6 @@ def ext_decomp_decl_empty : ExtWarn<
 def err_function_parameter_limit_exceeded : Error<
   "too many function parameters; subsequent parameters will be ignored">;
 
-let CategoryName = "ARC Parse Issue" in {
-}
-
 def err_expected_field_designator : Error<
   "expected a field designator, such as '.field = 4'">;
 

@@ -1522,11 +1522,6 @@ namespace {
                                   SourceLocation NameLoc,
                                   IdentifierInfo *Name);
 
-    /// Rebuild the Objective-C exception declaration and register the
-    /// declaration as an instantiated local.
-    VarDecl *RebuildObjCExceptionDecl(VarDecl *ExceptionDecl,
-                                      TypeSourceInfo *TSInfo, QualType T);
-
     TemplateName
     TransformTemplateName(NestedNameSpecifierLoc &QualifierLoc,
                           SourceLocation TemplateKWLoc, TemplateName Name,
@@ -2078,15 +2073,6 @@ TemplateInstantiator::RebuildExceptionDecl(VarDecl *ExceptionDecl,
                                            IdentifierInfo *Name) {
   VarDecl *Var = inherited::RebuildExceptionDecl(ExceptionDecl, Declarator,
                                                  StartLoc, NameLoc, Name);
-  if (Var)
-    getSema().CurrentInstantiationScope->InstantiatedLocal(ExceptionDecl, Var);
-  return Var;
-}
-
-VarDecl *TemplateInstantiator::RebuildObjCExceptionDecl(VarDecl *ExceptionDecl,
-                                                        TypeSourceInfo *TSInfo,
-                                                        QualType T) {
-  VarDecl *Var = inherited::RebuildObjCExceptionDecl(ExceptionDecl, TSInfo, T);
   if (Var)
     getSema().CurrentInstantiationScope->InstantiatedLocal(ExceptionDecl, Var);
   return Var;

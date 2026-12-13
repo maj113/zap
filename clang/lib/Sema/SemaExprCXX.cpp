@@ -5005,19 +5005,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
              diag::ext_typecheck_convert_incompatible_pointer)
             << From->getType() << ToType << Action << From->getSourceRange()
             << 0;
-
-      if (From->getType()->isObjCObjectPointerType() &&
-          ToType->isObjCObjectPointerType())
-        ObjC().EmitRelatedResultTypeNote(From);
-    } else if (getLangOpts().allowsNonTrivialObjCLifetimeQualifiers() &&
-               !ObjC().CheckObjCARCUnavailableWeakConversion(ToType,
-                                                             From->getType())) {
-      if (Action == AssignmentAction::Initializing)
-        Diag(From->getBeginLoc(), diag::err_arc_weak_unavailable_assign);
-      else
-        Diag(From->getBeginLoc(), diag::err_arc_convesion_of_weak_unavailable)
-            << (Action == AssignmentAction::Casting) << From->getType()
-            << ToType << From->getSourceRange();
     }
 
     // Defer address space conversion to the third conversion.
@@ -5042,15 +5029,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
     if (CheckPointerConversion(From, NewToType, Kind, BasePath, CStyle))
       return ExprError();
 
-    // Make sure we extend blocks if necessary.
-    // FIXME: doing this here is really ugly.
-    if (Kind == CK_BlockPointerToObjCPointerCast) {
-      ExprResult E = From;
-      (void)ObjC().PrepareCastToObjCObjectPointer(E);
-      From = E.get();
-    }
-    if (getLangOpts().allowsNonTrivialObjCLifetimeQualifiers())
-      ObjC().CheckObjCConversion(SourceRange(), NewToType, From, CCK);
     From = ImpCastExprToType(From, NewToType, Kind, VK_PRValue, &BasePath, CCK)
                .get();
     break;
@@ -6048,13 +6026,6 @@ QualType Sema::CXXCheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   //      shall match the cv-qualification of either the second or the third
   //      operand. The result is of the common type.
   QualType Composite = FindCompositePointerType(QuestionLoc, LHS, RHS);
-  if (!Composite.isNull())
-    return Composite;
-
-  // Similarly, attempt to find composite type of two objective-c pointers.
-  Composite = ObjC().FindCompositeObjCPointerType(LHS, RHS, QuestionLoc);
-  if (LHS.isInvalid() || RHS.isInvalid())
-    return QualType();
   if (!Composite.isNull())
     return Composite;
 

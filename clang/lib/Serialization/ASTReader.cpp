@@ -4159,17 +4159,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       TotalNumMethodPoolEntries += Record[1];
       break;
 
-    case REFERENCED_SELECTOR_POOL:
-      if (!Record.empty()) {
-        for (unsigned Idx = 0, N = Record.size() - 1; Idx < N; /* in loop */) {
-          ReferencedSelectorsData.push_back(getGlobalSelectorID(F,
-                                                                Record[Idx++]));
-          ReferencedSelectorsData.push_back(ReadSourceLocation(F, Record, Idx).
-                                              getRawEncoding());
-        }
-      }
-      break;
-
     case PP_ASSUME_NONNULL_LOC: {
       unsigned Idx = 0;
       if (!Record.empty())
@@ -4848,47 +4837,10 @@ bool ASTReader::isDirectoryDependencyOutOfDate(ModuleFile &F, bool Complain) {
   return false;
 }
 
-/// Move the given method to the back of the global list of methods.
-static void moveMethodToBackOfGlobalList(Sema &S, ObjCMethodDecl *Method) {
-  // Find the entry for this selector in the method pool.
-  SemaObjC::GlobalMethodPool::iterator Known =
-      S.ObjC().MethodPool.find(Method->getSelector());
-  if (Known == S.ObjC().MethodPool.end())
-    return;
-
-  // Retrieve the appropriate method list.
-  ObjCMethodList &Start = Method->isInstanceMethod()? Known->second.first
-                                                    : Known->second.second;
-  bool Found = false;
-  for (ObjCMethodList *List = &Start; List; List = List->getNext()) {
-    if (!Found) {
-      if (List->getMethod() == Method) {
-        Found = true;
-      } else {
-        // Keep searching.
-        continue;
-      }
-    }
-
-    if (List->getNext())
-      List->setMethod(List->getNext()->getMethod());
-    else
-      List->setMethod(Method);
-  }
-}
-
 void ASTReader::makeNamesVisible(const HiddenNames &Names, Module *Owner) {
   assert(Owner->NameVisibility != Module::Hidden && "nothing to make visible?");
-  for (Decl *D : Names) {
-    bool wasHidden = !D->isUnconditionallyVisible();
+  for (Decl *D : Names)
     D->setVisibleDespiteOwningModule();
-
-    if (wasHidden && SemaObj) {
-      if (ObjCMethodDecl *Method = dyn_cast<ObjCMethodDecl>(D)) {
-        moveMethodToBackOfGlobalList(*SemaObj, Method);
-      }
-    }
-  }
 }
 
 void ASTReader::makeModuleVisible(Module *Mod,
@@ -5152,10 +5104,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
   if (Type == MK_PCH || Type == MK_Preamble || Type == MK_MainFile)
     for (auto &Id : PP.getIdentifierTable())
       Id.second->setOutOfDate(true);
-
-  // Mark selectors as out of date.
-  for (const auto &Sel : SelectorGeneration)
-    SelectorOutOfDate[Sel.first] = true;
 
   // Setup the import locations and notify the module manager that we've
   // committed to these module files.
@@ -8932,10 +8880,6 @@ void ASTReader::PrintStats() {
                  NumMethodPoolEntriesRead, TotalNumMethodPoolEntries,
                  ((float)NumMethodPoolEntriesRead/TotalNumMethodPoolEntries
                   * 100));
-  if (NumMethodPoolLookups)
-    std::fprintf(stderr, "  %u/%u method pool lookups succeeded (%f%%)\n",
-                 NumMethodPoolHits, NumMethodPoolLookups,
-                 ((float)NumMethodPoolHits/NumMethodPoolLookups * 100.0));
   if (NumMethodPoolTableLookups)
     std::fprintf(stderr, "  %u/%u method pool table lookups succeeded (%f%%)\n",
                  NumMethodPoolTableHits, NumMethodPoolTableLookups,
@@ -9283,133 +9227,6 @@ IdentifierIterator *ASTReader::getIdentifiers() {
   return new ASTIdentifierIterator(*this);
 }
 
-namespace clang {
-namespace serialization {
-
-  class ReadMethodPoolVisitor {
-    ASTReader &Reader;
-    Selector Sel;
-    unsigned PriorGeneration;
-    unsigned InstanceBits = 0;
-    unsigned FactoryBits = 0;
-    bool InstanceHasMoreThanOneDecl = false;
-    bool FactoryHasMoreThanOneDecl = false;
-    SmallVector<ObjCMethodDecl *, 4> InstanceMethods;
-    SmallVector<ObjCMethodDecl *, 4> FactoryMethods;
-
-  public:
-    ReadMethodPoolVisitor(ASTReader &Reader, Selector Sel,
-                          unsigned PriorGeneration)
-        : Reader(Reader), Sel(Sel), PriorGeneration(PriorGeneration) {}
-
-    bool operator()(ModuleFile &M) {
-      if (!M.SelectorLookupTable)
-        return false;
-
-      // If we've already searched this module file, skip it now.
-      if (M.Generation <= PriorGeneration)
-        return true;
-
-      ++Reader.NumMethodPoolTableLookups;
-      ASTSelectorLookupTable *PoolTable
-        = (ASTSelectorLookupTable*)M.SelectorLookupTable;
-      ASTSelectorLookupTable::iterator Pos = PoolTable->find(Sel);
-      if (Pos == PoolTable->end())
-        return false;
-
-      ++Reader.NumMethodPoolTableHits;
-      ++Reader.NumSelectorsRead;
-      // FIXME: Not quite happy with the statistics here. We probably should
-      // disable this tracking when called via LoadSelector.
-      // Also, should entries without methods count as misses?
-      ++Reader.NumMethodPoolEntriesRead;
-      ASTSelectorLookupTrait::data_type Data = *Pos;
-      if (Reader.DeserializationListener)
-        Reader.DeserializationListener->SelectorRead(Data.ID, Sel);
-
-      // Append methods in the reverse order, so that later we can process them
-      // in the order they appear in the source code by iterating through
-      // the vector in the reverse order.
-      InstanceMethods.append(Data.Instance.rbegin(), Data.Instance.rend());
-      FactoryMethods.append(Data.Factory.rbegin(), Data.Factory.rend());
-      InstanceBits = Data.InstanceBits;
-      FactoryBits = Data.FactoryBits;
-      InstanceHasMoreThanOneDecl = Data.InstanceHasMoreThanOneDecl;
-      FactoryHasMoreThanOneDecl = Data.FactoryHasMoreThanOneDecl;
-      return false;
-    }
-
-    /// Retrieve the instance methods found by this visitor.
-    ArrayRef<ObjCMethodDecl *> getInstanceMethods() const {
-      return InstanceMethods;
-    }
-
-    /// Retrieve the instance methods found by this visitor.
-    ArrayRef<ObjCMethodDecl *> getFactoryMethods() const {
-      return FactoryMethods;
-    }
-
-    unsigned getInstanceBits() const { return InstanceBits; }
-    unsigned getFactoryBits() const { return FactoryBits; }
-
-    bool instanceHasMoreThanOneDecl() const {
-      return InstanceHasMoreThanOneDecl;
-    }
-
-    bool factoryHasMoreThanOneDecl() const { return FactoryHasMoreThanOneDecl; }
-  };
-
-} // namespace serialization
-} // namespace clang
-
-/// Add the given set of methods to the method list.
-static void addMethodsToPool(Sema &S, ArrayRef<ObjCMethodDecl *> Methods,
-                             ObjCMethodList &List) {
-  for (ObjCMethodDecl *M : llvm::reverse(Methods))
-    S.ObjC().addMethodToGlobalList(&List, M);
-}
-
-void ASTReader::ReadMethodPool(Selector Sel) {
-  // Get the selector generation and update it to the current generation.
-  unsigned &Generation = SelectorGeneration[Sel];
-  unsigned PriorGeneration = Generation;
-  Generation = getGeneration();
-  SelectorOutOfDate[Sel] = false;
-
-  // Search for methods defined with this selector.
-  ++NumMethodPoolLookups;
-  ReadMethodPoolVisitor Visitor(*this, Sel, PriorGeneration);
-  ModuleMgr.visit(Visitor);
-
-  if (Visitor.getInstanceMethods().empty() &&
-      Visitor.getFactoryMethods().empty())
-    return;
-
-  ++NumMethodPoolHits;
-
-  if (!getSema())
-    return;
-
-  Sema &S = *getSema();
-  auto &Methods = S.ObjC().MethodPool[Sel];
-
-  Methods.first.setBits(Visitor.getInstanceBits());
-  Methods.first.setHasMoreThanOneDecl(Visitor.instanceHasMoreThanOneDecl());
-  Methods.second.setBits(Visitor.getFactoryBits());
-  Methods.second.setHasMoreThanOneDecl(Visitor.factoryHasMoreThanOneDecl());
-
-  // Add methods to the global pool *after* setting hasMoreThanOneDecl, since
-  // when building a module we keep every method individually and may need to
-  // update hasMoreThanOneDecl as we add the methods.
-  addMethodsToPool(S, Visitor.getInstanceMethods(), Methods.first);
-  addMethodsToPool(S, Visitor.getFactoryMethods(), Methods.second);
-}
-
-void ASTReader::updateOutOfDateSelector(Selector Sel) {
-  if (SelectorOutOfDate[Sel])
-    ReadMethodPool(Sel);
-}
-
 void ASTReader::ReadKnownNamespaces(
                           SmallVectorImpl<NamespaceDecl *> &Namespaces) {
   Namespaces.clear();
@@ -9500,24 +9317,6 @@ void ASTReader::ReadUnusedLocalTypedefNameCandidates(
       Decls.insert(D);
   }
   UnusedLocalTypedefNameCandidates.clear();
-}
-
-void ASTReader::ReadReferencedSelectors(
-       SmallVectorImpl<std::pair<Selector, SourceLocation>> &Sels) {
-  if (ReferencedSelectorsData.empty())
-    return;
-
-  // If there are @selector references added them to its pool. This is for
-  // implementation of -Wselector.
-  unsigned int DataSize = ReferencedSelectorsData.size()-1;
-  unsigned I = 0;
-  while (I < DataSize) {
-    Selector Sel = DecodeSelector(ReferencedSelectorsData[I++]);
-    SourceLocation SelLoc
-      = SourceLocation::getFromRawEncoding(ReferencedSelectorsData[I++]);
-    Sels.push_back(std::make_pair(Sel, SelLoc));
-  }
-  ReferencedSelectorsData.clear();
 }
 
 void ASTReader::ReadWeakUndeclaredIdentifiers(
@@ -9611,11 +9410,6 @@ void ASTReader::ReadLateParsedTemplates(
   }
 
   LateParsedTemplates.clear();
-}
-
-void ASTReader::LoadSelector(Selector Sel) {
-  // It would be complicated to avoid reading the methods anyway. So don't.
-  ReadMethodPool(Sel);
 }
 
 void ASTReader::SetIdentifierInfo(IdentifierID ID, IdentifierInfo *II) {

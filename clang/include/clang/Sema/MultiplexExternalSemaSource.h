@@ -224,14 +224,6 @@ public:
   /// Inform the semantic consumer that Sema is no longer available.
   void ForgetSema() override;
 
-  /// Load the contents of the global method pool for a given
-  /// selector.
-  void ReadMethodPool(Selector Sel) override;
-
-  /// Load the contents of the global method pool for a given
-  /// selector if necessary.
-  void updateOutOfDateSelector(Selector Sel) override;
-
   /// Load the set of namespaces that are known to the external source,
   /// which will be used during typo correction.
   void
@@ -302,16 +294,6 @@ public:
   /// introduce the same declarations repeatedly.
   void ReadUnusedLocalTypedefNameCandidates(
       llvm::SmallPtrSetImpl<const TypedefNameDecl *> &Decls) override;
-
-  /// Read the set of referenced selectors known to the
-  /// external Sema source.
-  ///
-  /// The external source should append its own referenced selectors to the
-  /// given vector of selectors. Note that this routine
-  /// may be invoked multiple times; the external source should take care not
-  /// to introduce the same selectors repeatedly.
-  void ReadReferencedSelectors(SmallVectorImpl<std::pair<Selector,
-                                              SourceLocation> > &Sels) override;
 
   /// Read the set of weak, undeclared identifiers known to the
   /// external Sema source.

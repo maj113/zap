@@ -361,8 +361,6 @@ public:
 
 namespace serialization {
 
-class ReadMethodPoolVisitor;
-
 namespace reader {
 
 class ASTIdentifierLookupTrait;
@@ -424,7 +422,6 @@ public:
   friend class ASTWriter;
   friend class PCHValidator;
   friend class serialization::reader::ASTIdentifierLookupTrait;
-  friend class serialization::ReadMethodPoolVisitor;
   friend class TypeLocReader;
   friend class LocalDeclID;
 
@@ -809,14 +806,6 @@ private:
   /// global selector ID to produce a local ID.
   GlobalSelectorMapType GlobalSelectorMap;
 
-  /// The generation number of the last time we loaded data from the
-  /// global method pool for this selector.
-  llvm::DenseMap<Selector, unsigned> SelectorGeneration;
-
-  /// Whether a selector is out of date. We mark a selector as out of date
-  /// if we load another module after the method pool entry was pulled in.
-  llvm::DenseMap<Selector, bool> SelectorOutOfDate;
-
   struct PendingMacroInfo {
     ModuleFile *M;
     /// Offset relative to ModuleFile::MacroOffsetsBase.
@@ -909,10 +898,6 @@ private:
   /// A list of all the delegating constructors we've seen, to diagnose
   /// cycles.
   SmallVector<GlobalDeclID, 4> DelegatingCtorDecls;
-
-  /// Method selectors used in a @selector expression. Used for
-  /// implementation of -Wselector.
-  SmallVector<serialization::SelectorID, 64> ReferencedSelectorsData;
 
   /// A snapshot of Sema's weak undeclared identifier tracking, for
   /// generating warnings. Note that this vector has 3n entries, being triplets
@@ -1103,14 +1088,6 @@ private:
 
   /// The number of method pool entries that have been read.
   unsigned NumMethodPoolEntriesRead = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool.
-  unsigned NumMethodPoolLookups = 0;
-
-  /// The number of times we have looked up a selector in the method
-  /// pool and found something.
-  unsigned NumMethodPoolHits = 0;
 
   /// The number of times we have looked up a selector in the method
   /// pool within a specific module.
@@ -2228,14 +2205,6 @@ public:
   /// in all loaded AST files.
   IdentifierIterator *getIdentifiers() override;
 
-  /// Load the contents of the global method pool for a given
-  /// selector.
-  void ReadMethodPool(Selector Sel) override;
-
-  /// Load the contents of the global method pool for a given
-  /// selector if necessary.
-  void updateOutOfDateSelector(Selector Sel) override;
-
   /// Load the set of namespaces that are known to the external source,
   /// which will be used during typo correction.
   void ReadKnownNamespaces(
@@ -2262,9 +2231,6 @@ public:
   void ReadUnusedLocalTypedefNameCandidates(
       llvm::SmallPtrSetImpl<const TypedefNameDecl *> &Decls) override;
 
-  void ReadReferencedSelectors(
-           SmallVectorImpl<std::pair<Selector, SourceLocation>> &Sels) override;
-
   void ReadWeakUndeclaredIdentifiers(
       SmallVectorImpl<std::pair<IdentifierInfo *, WeakInfo>> &WeakIDs) override;
 
@@ -2281,9 +2247,6 @@ public:
   void ReadLateParsedTemplates(
       llvm::MapVector<const FunctionDecl *, std::unique_ptr<LateParsedTemplate>>
           &LPTMap) override;
-
-  /// Load a selector from disk, registering its ID if it exists.
-  void LoadSelector(Selector Sel);
 
   void SetIdentifierInfo(serialization::IdentifierID ID, IdentifierInfo *II);
   void SetGloballyVisibleDecls(IdentifierInfo *II,

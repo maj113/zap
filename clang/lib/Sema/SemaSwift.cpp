@@ -182,12 +182,6 @@ static bool isErrorParameter(Sema &S, QualType QT) {
 
   QualType Pointee = PT->getPointeeType();
 
-  // Check for NSError**.
-  if (const auto *OPT = Pointee->getAs<ObjCObjectPointerType>())
-    if (const auto *ID = OPT->getInterfaceDecl())
-      if (ID->getIdentifier() == S.ObjC().getNSErrorIdent())
-        return true;
-
   // Check for CFError**.
   if (const auto *PT = Pointee->getAs<PointerType>())
     if (auto *RD = PT->getPointeeType()->getAsRecordDecl();
@@ -321,15 +315,6 @@ static void checkSwiftAsyncErrorBlock(Sema &S, Decl *D,
   case SwiftAsyncErrorAttr::NonNullError: {
     bool AnyErrorParams = false;
     for (QualType Param : BlockParams) {
-      // Check for NSError *.
-      if (const auto *ObjCPtrTy = Param->getAs<ObjCObjectPointerType>()) {
-        if (const auto *ID = ObjCPtrTy->getInterfaceDecl()) {
-          if (ID->getIdentifier() == S.ObjC().getNSErrorIdent()) {
-            AnyErrorParams = true;
-            break;
-          }
-        }
-      }
       // Check for CFError *.
       if (const auto *PtrTy = Param->getAs<PointerType>()) {
         if (auto *RD = PtrTy->getPointeeType()->getAsRecordDecl();

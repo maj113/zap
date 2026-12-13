@@ -4265,34 +4265,6 @@ maybeRecoverWithZeroInitialization(Sema &S, InitializationSequence &Sequence,
   return false;
 }
 
-static void MaybeProduceObjCObject(Sema &S,
-                                   InitializationSequence &Sequence,
-                                   const InitializedEntity &Entity) {
-  if (!S.getLangOpts().ObjCAutoRefCount) return;
-
-  /// When initializing a parameter, produce the value if it's marked
-  /// __attribute__((ns_consumed)).
-  if (Entity.isParameterKind()) {
-    if (!Entity.isParameterConsumed())
-      return;
-
-    assert(Entity.getType()->isObjCRetainableType() &&
-           "consuming an object of unretainable type?");
-    Sequence.AddProduceObjCObjectStep(Entity.getType());
-
-  /// When initializing a return value, if the return type is a
-  /// retainable type, then returns need to immediately retain the
-  /// object.  If an autorelease is required, it will be done at the
-  /// last instant.
-  } else if (Entity.getKind() == InitializedEntity::EK_Result ||
-             Entity.getKind() == InitializedEntity::EK_StmtExprResult) {
-    if (!Entity.getType()->isObjCRetainableType())
-      return;
-
-    Sequence.AddProduceObjCObjectStep(Entity.getType());
-  }
-}
-
 /// Initialize an array from another array
 static void TryArrayCopy(Sema &S, const InitializationKind &Kind,
                          const InitializedEntity &Entity, Expr *Initializer,
@@ -6409,53 +6381,6 @@ static bool hasCompatibleArrayTypes(ASTContext &Context, const ArrayType *Dest,
   return Source->isConstantArrayType() && Dest->isIncompleteArrayType();
 }
 
-static bool tryObjCWritebackConversion(Sema &S,
-                                       InitializationSequence &Sequence,
-                                       const InitializedEntity &Entity,
-                                       Expr *Initializer) {
-  bool ArrayDecay = false;
-  QualType ArgType = Initializer->getType();
-  QualType ArgPointee;
-  if (const ArrayType *ArgArrayType = S.Context.getAsArrayType(ArgType)) {
-    ArrayDecay = true;
-    ArgPointee = ArgArrayType->getElementType();
-    ArgType = S.Context.getPointerType(ArgPointee);
-  }
-
-  // Handle write-back conversion.
-  QualType ConvertedArgType;
-  if (!S.ObjC().isObjCWritebackConversion(ArgType, Entity.getType(),
-                                          ConvertedArgType))
-    return false;
-
-  // We should copy unless we're passing to an argument explicitly
-  // marked 'out'.
-  bool ShouldCopy = true;
-  if (ParmVarDecl *param = cast_or_null<ParmVarDecl>(Entity.getDecl()))
-    ShouldCopy = (param->getObjCDeclQualifier() != ParmVarDecl::OBJC_TQ_Out);
-
-  // Do we need an lvalue conversion?
-  if (ArrayDecay || Initializer->isGLValue()) {
-    ImplicitConversionSequence ICS;
-    ICS.setStandard();
-    ICS.Standard.setAsIdentityConversion();
-
-    QualType ResultType;
-    if (ArrayDecay) {
-      ICS.Standard.First = ICK_Array_To_Pointer;
-      ResultType = S.Context.getPointerType(ArgPointee);
-    } else {
-      ICS.Standard.First = ICK_Lvalue_To_Rvalue;
-      ResultType = Initializer->getType().getNonLValueExprType(S.Context);
-    }
-
-    Sequence.AddConversionSequenceStep(ICS, ResultType);
-  }
-
-  Sequence.AddPassByIndirectCopyRestoreStep(Entity.getType(), ShouldCopy);
-  return true;
-}
-
 InitializationSequence::InitializationSequence(
     Sema &S, const InitializedEntity &Entity, const InitializationKind &Kind,
     MultiExprArg Args, bool TopLevelOfInitList, bool TreatUnavailableAsInvalid)
@@ -6579,13 +6504,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
   Expr *Initializer = nullptr;
   if (Args.size() == 1) {
     Initializer = Args[0];
-    if (S.getLangOpts().ObjC) {
-      if (S.ObjC().CheckObjCBridgeRelatedConversions(
-              Initializer->getBeginLoc(), DestType, Initializer->getType(),
-              Initializer) ||
-          S.ObjC().CheckConversionToObjCLiteral(DestType, Initializer))
-        Args[0] = Initializer;
-    }
     if (!isa<InitListExpr>(Initializer))
       SourceType = Initializer->getType();
   }
@@ -6754,24 +6672,12 @@ void InitializationSequence::InitializeFrom(Sema &S,
     return;
   }
 
-  // Determine whether we should consider writeback conversions for
-  // Objective-C ARC.
-  bool allowObjCWritebackConversion = S.getLangOpts().ObjCAutoRefCount &&
-         Entity.isParameterKind();
-
   // We're at the end of the line for C: it's either a write-back conversion
   // or it's a C assignment. There's no need to check anything else.
   if (!S.getLangOpts().CPlusPlus) {
     assert(Initializer && "Initializer must be non-null");
-    // If allowed, check whether this is an Objective-C writeback conversion.
-    if (allowObjCWritebackConversion &&
-        tryObjCWritebackConversion(S, *this, Entity, Initializer)) {
-      return;
-    }
-
     // Handle initialization in C
     AddCAssignmentStep(DestType);
-    MaybeProduceObjCObject(S, *this, Entity);
     return;
   }
 
@@ -6833,7 +6739,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
 
     TryUserDefinedConversion(S, DestType, Kind, Initializer, *this,
                              TopLevelOfInitList);
-    MaybeProduceObjCObject(S, *this, Entity);
     if (!Failed() && NeedAtomicConversion)
       AddAtomicConversionStep(Entity.getType());
     return;
@@ -6864,7 +6769,7 @@ void InitializationSequence::InitializeFrom(Sema &S,
                               Sema::AllowedExplicit::None,
                               /*InOverloadResolution*/ false,
                               /*CStyle=*/Kind.isCStyleOrFunctionalCast(),
-                              allowObjCWritebackConversion);
+                              /*AllowObjCWritebackConversion=*/false);
 
   if (ICS.isStandard() &&
       ICS.Standard.Second == ICK_Writeback_Conversion) {
@@ -6902,7 +6807,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
   } else {
     AddConversionSequenceStep(ICS, DestType, TopLevelOfInitList);
 
-    MaybeProduceObjCObject(S, *this, Entity);
   }
 }
 
@@ -8595,18 +8499,6 @@ static bool DiagnoseUninitializedReference(Sema &S, SourceLocation Loc,
 static void emitBadConversionNotes(Sema &S, const InitializedEntity &entity,
                                    Expr *op) {
   QualType destType = entity.getType();
-  if (destType.getNonReferenceType()->isObjCObjectPointerType() &&
-      op->getType()->isObjCObjectPointerType()) {
-
-    // Emit a possible note about the conversion failing because the
-    // operand is a message send with a related result type.
-    S.ObjC().EmitRelatedResultTypeNote(op);
-
-    // Emit a possible note about a return failing because we're
-    // expecting a related result type.
-    if (entity.getKind() == InitializedEntity::EK_Result)
-      S.ObjC().EmitRelatedResultTypeNoteForReturn(destType);
-  }
   QualType fromType = op->getType();
   QualType fromPointeeType = fromType.getCanonicalType()->getPointeeType();
   QualType destPointeeType = destType.getCanonicalType()->getPointeeType();

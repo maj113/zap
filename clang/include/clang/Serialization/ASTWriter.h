@@ -621,7 +621,6 @@ private:
   void WriteFileDeclIDsMap();
   void WriteComments(ASTContext &Context);
   void WriteSelectors(Sema &SemaRef);
-  void WriteReferencedSelectorsPool(Sema &SemaRef);
   void WriteIdentifierTable(Preprocessor &PP, IdentifierResolver *IdResolver,
                             bool IsModule);
   void WriteDeclAndTypes(ASTContext &Context);
