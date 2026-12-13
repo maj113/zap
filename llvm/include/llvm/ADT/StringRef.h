@@ -10,21 +10,14 @@
 #define LLVM_ADT_STRINGREF_H
 
 #include "llvm/ADT/DenseMapInfo.h"
+#include "llvm/ADT/Pair.h"
+#include "llvm/ADT/ReverseIterator.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Freestanding.h"
 #include "llvm/Support/type_traits.h"
 #include "llvm/Support/xxhash.h"
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstring>
-#include <iterator>
-#include <limits>
-#include <string>
-#include <string_view>
-#include <type_traits>
-#include <utility>
 
 namespace llvm {
 
@@ -62,8 +55,8 @@ public:
   using const_iterator = const char *;
   using size_type = size_t;
   using value_type = char;
-  using reverse_iterator = std::reverse_iterator<iterator>;
-  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+  using reverse_iterator = ReverseIterator<const char>;
+  using const_reverse_iterator = ReverseIterator<const char>;
 
 private:
   /// The start of the string, in an external buffer.
@@ -77,8 +70,10 @@ private:
   static int compareMemory(const char *Lhs, const char *Rhs, size_t Length) {
     if (Length == 0)
       return 0;
-    return ::memcmp(Lhs, Rhs, Length);
+    return __builtin_memcmp(Lhs, Rhs, Length);
   }
+
+  static constexpr size_t minSize(size_t A, size_t B) { return A < B ? A : B; }
 
 public:
   /// @name Constructors
@@ -89,23 +84,21 @@ public:
 
   /// Disable conversion from nullptr.  This prevents things like
   /// if (S == nullptr)
-  StringRef(std::nullptr_t) = delete;
+  StringRef(decltype(nullptr)) = delete;
 
   /// Construct a string ref from a cstring.
   /*implicit*/ constexpr StringRef(const char *Str LLVM_LIFETIME_BOUND)
-      : StringRef(Str ? std::string_view(Str) : std::string_view()) {}
+      : Data(Str), Length(Str ? __builtin_strlen(Str) : 0) {}
 
   /// Construct a string ref from a pointer and length.
   /*implicit*/ constexpr StringRef(const char *data LLVM_LIFETIME_BOUND,
                                    size_t length)
       : Data(data), Length(length) {}
 
-  /// Construct a string ref from an std::string.
-  /*implicit*/ StringRef(const std::string &Str)
-      : Data(Str.data()), Length(Str.length()) {}
-
-  /// Construct a string ref from an std::string_view.
-  /*implicit*/ constexpr StringRef(std::string_view Str)
+  /// Construct a string ref from a std::string or a std::string_view.
+  template <typename S,
+            typename = enable_if_t<detail::IsCharString<S>>>
+  /*implicit*/ constexpr StringRef(const S &Str)
       : Data(Str.data()), Length(Str.size()) {}
 
   /// @}
@@ -116,9 +109,9 @@ public:
 
   iterator end() const { return data() + size(); }
 
-  reverse_iterator rbegin() const { return std::make_reverse_iterator(end()); }
+  reverse_iterator rbegin() const { return reverse_iterator(end()); }
 
-  reverse_iterator rend() const { return std::make_reverse_iterator(begin()); }
+  reverse_iterator rend() const { return reverse_iterator(begin()); }
 
   const unsigned char *bytes_begin() const {
     return reinterpret_cast<const unsigned char *>(begin());
@@ -163,7 +156,7 @@ public:
     if (empty())
       return StringRef();
     char *S = A.template Allocate<char>(size());
-    std::copy(begin(), end(), S);
+    __builtin_memcpy(S, data(), size());
     return StringRef(S, size());
   }
 
@@ -178,7 +171,7 @@ public:
   [[nodiscard]] int compare(StringRef RHS) const {
     // Check the prefix for a mismatch.
     if (int Res =
-            compareMemory(data(), RHS.data(), std::min(size(), RHS.size())))
+            compareMemory(data(), RHS.data(), minSize(size(), RHS.size())))
       return Res < 0 ? -1 : 1;
 
     // Otherwise the prefixes match, so we only need to check the lengths.
@@ -219,11 +212,12 @@ public:
   edit_distance_insensitive(StringRef Other, bool AllowReplacements = true,
                             unsigned MaxEditDistance = 0) const;
 
-  /// Get the contents as an std::string.
-  [[nodiscard]] std::string str() const {
+  /// Get the contents as an std::string (which needs <string>).
+  template <typename String = std::string>
+  [[nodiscard]] String str() const {
     if (!data())
-      return std::string();
-    return std::string(data(), size());
+      return String();
+    return String(data(), size());
   }
 
   /// @}
@@ -247,8 +241,11 @@ public:
   /// @name Type Conversions
   /// @{
 
-  constexpr operator std::string_view() const {
-    return std::string_view(data(), size());
+  /// To a std::string_view.
+  template <typename View,
+            typename = enable_if_t<detail::IsCharStringView<View>>>
+  constexpr operator View() const {
+    return View(data(), size());
   }
 
   /// @}
@@ -289,7 +286,11 @@ public:
   /// \returns The index of the first occurrence of \p C, or npos if not
   /// found.
   [[nodiscard]] size_t find(char C, size_t From = 0) const {
-    return std::string_view(*this).find(C, From);
+    if (From < size())
+      if (const void *P =
+              __builtin_memchr(data() + From, (unsigned char)C, size() - From))
+        return static_cast<const char *>(P) - data();
+    return npos;
   }
 
   /// Search for the first character \p C in the string, ignoring case.
@@ -328,7 +329,7 @@ public:
   /// or npos if not found.
   [[nodiscard]] size_t rfind_if(function_ref<bool(char)> F,
                                 size_t End = npos) const {
-    size_t I = std::min(End, size());
+    size_t I = minSize(End, size());
     while (I) {
       --I;
       if (F(data()[I]))
@@ -364,7 +365,7 @@ public:
   /// \returns The index of the last occurrence of \p C, or npos if not
   /// found.
   [[nodiscard]] size_t rfind(char C, size_t From = npos) const {
-    size_t I = std::min(From, size());
+    size_t I = minSize(From, size());
     while (I) {
       --I;
       if (data()[I] == C)
@@ -489,7 +490,7 @@ public:
   /// this returns true to signify the error.  The string is considered
   /// erroneous if empty or if it overflows T.
   template <typename T> bool getAsInteger(unsigned Radix, T &Result) const {
-    if constexpr (std::numeric_limits<T>::is_signed) {
+    if constexpr (__is_signed(T)) {
       long long LLVal;
       if (getAsSignedInteger(*this, Radix, LLVal) ||
           static_cast<T>(LLVal) != LLVal)
@@ -518,7 +519,7 @@ public:
   /// The portion of the string representing the discovered numeric value
   /// is removed from the beginning of the string.
   template <typename T> bool consumeInteger(unsigned Radix, T &Result) {
-    if constexpr (std::numeric_limits<T>::is_signed) {
+    if constexpr (__is_signed(T)) {
       long long LLVal;
       if (consumeSignedInteger(*this, Radix, LLVal) ||
           static_cast<long long>(static_cast<T>(LLVal)) != LLVal)
@@ -597,8 +598,8 @@ public:
   /// suffix (starting with \p Start) will be returned.
   [[nodiscard]] constexpr StringRef substr(size_t Start,
                                            size_t N = npos) const {
-    Start = std::min(Start, size());
-    return StringRef(data() + Start, std::min(N, size() - Start));
+    Start = minSize(Start, size());
+    return StringRef(data() + Start, minSize(N, size() - Start));
   }
 
   /// Return a StringRef equal to 'this' but with only the first \p N
@@ -719,8 +720,8 @@ public:
   /// will be returned. If this is less than \p Start, an empty string will
   /// be returned.
   [[nodiscard]] StringRef slice(size_t Start, size_t End) const {
-    Start = std::min(Start, size());
-    End = std::clamp(End, Start, size());
+    Start = minSize(Start, size());
+    End = End < Start ? Start : minSize(End, size());
     return StringRef(data() + Start, End - Start);
   }
 
@@ -734,7 +735,7 @@ public:
   ///
   /// \param Separator The character to split on.
   /// \returns The split substrings.
-  [[nodiscard]] std::pair<StringRef, StringRef> split(char Separator) const {
+  [[nodiscard]] Pair<StringRef, StringRef> split(char Separator) const {
     return split(StringRef(&Separator, 1));
   }
 
@@ -748,7 +749,7 @@ public:
   ///
   /// \param Separator - The string to split on.
   /// \return - The split substrings.
-  [[nodiscard]] std::pair<StringRef, StringRef>
+  [[nodiscard]] Pair<StringRef, StringRef>
   split(StringRef Separator) const {
     size_t Idx = find(Separator);
     if (Idx == npos)
@@ -766,7 +767,7 @@ public:
   ///
   /// \param Separator - The string to split on.
   /// \return - The split substrings.
-  [[nodiscard]] std::pair<StringRef, StringRef>
+  [[nodiscard]] Pair<StringRef, StringRef>
   rsplit(StringRef Separator) const {
     size_t Idx = rfind(Separator);
     if (Idx == npos)
@@ -818,32 +819,32 @@ public:
   ///
   /// \param Separator - The character to split on.
   /// \return - The split substrings.
-  [[nodiscard]] std::pair<StringRef, StringRef> rsplit(char Separator) const {
+  [[nodiscard]] Pair<StringRef, StringRef> rsplit(char Separator) const {
     return rsplit(StringRef(&Separator, 1));
   }
 
   /// Return string with consecutive \p Char characters starting from the
   /// the left removed.
   [[nodiscard]] StringRef ltrim(char Char) const {
-    return drop_front(std::min(size(), find_first_not_of(Char)));
+    return drop_front(minSize(size(), find_first_not_of(Char)));
   }
 
   /// Return string with consecutive characters in \p Chars starting from
   /// the left removed.
   [[nodiscard]] StringRef ltrim(StringRef Chars = " \t\n\v\f\r") const {
-    return drop_front(std::min(size(), find_first_not_of(Chars)));
+    return drop_front(minSize(size(), find_first_not_of(Chars)));
   }
 
   /// Return string with consecutive \p Char characters starting from the
   /// right removed.
   [[nodiscard]] StringRef rtrim(char Char) const {
-    return drop_back(size() - std::min(size(), find_last_not_of(Char) + 1));
+    return drop_back(size() - minSize(size(), find_last_not_of(Char) + 1));
   }
 
   /// Return string with consecutive characters in \p Chars starting from
   /// the right removed.
   [[nodiscard]] StringRef rtrim(StringRef Chars = " \t\n\v\f\r") const {
-    return drop_back(size() - std::min(size(), find_last_not_of(Chars) + 1));
+    return drop_back(size() - minSize(size(), find_last_not_of(Chars) + 1));
   }
 
   /// Return string with consecutive \p Char characters starting from the
@@ -918,7 +919,7 @@ inline bool operator==(StringRef LHS, StringRef RHS) {
     return false;
   if (LHS.empty())
     return true;
-  return ::memcmp(LHS.data(), RHS.data(), LHS.size()) == 0;
+  return __builtin_memcmp(LHS.data(), RHS.data(), LHS.size()) == 0;
 }
 
 inline bool operator!=(StringRef LHS, StringRef RHS) { return !(LHS == RHS); }
@@ -939,8 +940,19 @@ inline bool operator>=(StringRef LHS, StringRef RHS) {
   return LHS.compare(RHS) >= 0;
 }
 
-inline std::string &operator+=(std::string &buffer, StringRef string) {
-  return buffer.append(string.data(), string.size());
+/// Append to a std::string what converts to a StringRef and not to a
+/// std::string_view (std::string's own operator+= takes those).
+template <typename String, typename T,
+          typename = enable_if_t<
+              detail::IsCharString<String> &&
+              !detail::IsCharStringView<String> &&
+              is_convertible_v<T &&, StringRef> &&
+              !__is_base_of(StringRef, remove_cvref_t<T>) &&
+              !detail::IsCharString<remove_cvref_t<T>> &&
+              !is_convertible_v<T &&, const char *>>>
+String &operator+=(String &Buffer, T &&Str) {
+  StringRef Ref = static_cast<T &&>(Str);
+  return Buffer.append(Ref.data(), Ref.size());
 }
 
 /// @}

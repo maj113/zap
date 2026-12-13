@@ -59,7 +59,7 @@ void *StringMapEntryBase::allocateWithKey(size_t EntrySize, size_t EntryAlign,
   // Copy the string information.
   char *Buffer = reinterpret_cast<char *>(Allocation) + EntrySize;
   if (KeyLength > 0)
-    ::memcpy(Buffer, Key.data(), KeyLength);
+    __builtin_memcpy(Buffer, Key.data(), KeyLength);
   Buffer[KeyLength] = 0; // Null terminate for convenience of clients.
   return Allocation;
 }

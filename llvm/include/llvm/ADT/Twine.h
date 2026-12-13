@@ -13,10 +13,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <cassert>
-#include <cstdint>
-#include <string>
-#include <string_view>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -240,6 +238,10 @@ class Twine {
   /// Print the representation of one child from a twine.
   void printOneChildRepr(raw_ostream &OS, Child Ptr, NodeKind Kind) const;
 
+  /// The contents of a std::string child (out of line: this header does not
+  /// include <string>).
+  LLVM_ABI static StringRef stdStringRef(const std::string *Str);
+
 public:
   /// @name Constructors
   /// @{
@@ -266,7 +268,7 @@ public:
   }
   /// Delete the implicit conversion from nullptr as Twine(const char *)
   /// cannot take nullptr.
-  /*implicit*/ Twine(std::nullptr_t) = delete;
+  /*implicit*/ Twine(decltype(nullptr)) = delete;
 
   /// Construct from an std::string.
   /*implicit*/ Twine(const std::string &Str) : LHSKind(StdStringKind) {
@@ -278,9 +280,11 @@ public:
   /// length.  This handles string_views on a pure API basis, and avoids
   /// storing one (or a pointer to one) inside a Twine, which avoids problems
   /// when mixing code compiled under various C++ standards.
-  /*implicit*/ Twine(const std::string_view &Str) : LHSKind(PtrAndLengthKind) {
+  template <typename View,
+            typename = enable_if_t<detail::IsCharStringView<View>>>
+  /*implicit*/ Twine(const View &Str) : LHSKind(PtrAndLengthKind) {
     LHS.ptrAndLength.ptr = Str.data();
-    LHS.ptrAndLength.length = Str.length();
+    LHS.ptrAndLength.length = Str.size();
     assert(isValid() && "Invalid twine!");
   }
 
@@ -448,7 +452,7 @@ public:
     case CStringKind:
       return StringRef(LHS.cString);
     case StdStringKind:
-      return StringRef(*LHS.stdString);
+      return stdStringRef(LHS.stdString);
     case PtrAndLengthKind:
     case StringLiteralKind:
       return StringRef(LHS.ptrAndLength.ptr, LHS.ptrAndLength.length);
