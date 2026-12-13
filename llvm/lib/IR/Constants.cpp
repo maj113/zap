@@ -534,6 +534,9 @@ Constant *Constant::getAggregateElement(Constant *Elt) const {
 }
 
 void Constant::destroyConstant() {
+  // Other functions may use the constant while a parallel IR phase runs.
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::walkUses(*this);
   ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   /// First call destroyConstantImpl on the subclass.  This gives the subclass
   /// a chance to remove the constant from any maps/pools it's contained in.

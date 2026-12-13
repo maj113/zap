@@ -68,6 +68,9 @@ void SymbolTableListTraits<ValueSubClass, Args...>::addNodeToList(
     ValueSubClass *V) {
   assert(!V->getParent() && "Value already in a container!!");
   ItemParentClass *Owner = getListOwner();
+  if constexpr (std::is_same_v<ItemParentClass, Module>)
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::moduleListChanged(*Owner);
   V->setParent(Owner);
   invalidateParentIListOrdering(Owner);
   if (V->hasName())
@@ -78,6 +81,9 @@ void SymbolTableListTraits<ValueSubClass, Args...>::addNodeToList(
 template <typename ValueSubClass, typename... Args>
 void SymbolTableListTraits<ValueSubClass, Args...>::removeNodeFromList(
     ValueSubClass *V) {
+  if constexpr (std::is_same_v<ItemParentClass, Module>)
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::moduleListChanged(*getListOwner());
   V->setParent(nullptr);
   if (V->hasName())
     if (ValueSymbolTable *ST = getSymTab(getListOwner()))

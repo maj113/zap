@@ -173,6 +173,10 @@ Module::createRNG(const StringRef Name) const {
 /// the specified name, of arbitrary type.  This method returns null
 /// if a global with the specified name is not found.
 GlobalValue *Module::getNamedValue(StringRef Name) const {
+  GlobalValue *Result;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::lookup(*this, Name, Result))
+    return Result;
   return cast_or_null<GlobalValue>(getValueSymbolTable().lookup(Name));
 }
 
@@ -208,6 +212,11 @@ void Module::getOperandBundleTags(SmallVectorImpl<StringRef> &Result) const {
 //
 FunctionCallee Module::getOrInsertFunction(StringRef Name, FunctionType *Ty,
                                            AttributeList AttributeList) {
+  FunctionCallee Result;
+  if (LLVM_UNLIKELY(ActiveIRPhase) &&
+      ConcurrentIRAccess::getOrInsertFunction(*this, Name, Ty, AttributeList,
+                                              Result))
+    return Result;
   // See if we have a definition for the specified function already.
   GlobalValue *F = getNamedValue(Name);
   if (!F) {
@@ -525,6 +534,9 @@ std::string Module::getUniqueIntrinsicName(StringRef BaseName, Intrinsic::ID Id,
   auto Encode = [&BaseName](unsigned Suffix) {
     return (Twine(BaseName) + "." + Twine(Suffix)).str();
   };
+  // The uniquing tables are the module's; a parallel phase leaves them alone.
+  if (LLVM_UNLIKELY(ActiveIRPhase))
+    ConcurrentIRAccess::moduleListChanged(*this);
 
   {
     // fast path - the prototype is already known

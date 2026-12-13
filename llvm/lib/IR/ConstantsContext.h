@@ -629,11 +629,14 @@ public:
     ConstantClass *Result = nullptr;
 
     auto I = Map.find_as(Lookup);
-    if (I == Map.end())
+    bool Created = I == Map.end();
+    if (Created)
       Result = create(Ty, V, Lookup);
     else
       Result = *I;
     assert(Result && "Unexpected nullptr");
+    if (LLVM_UNLIKELY(ActiveIRPhase))
+      ConcurrentIRAccess::constantRequested(*Result, Created);
 
     return Result;
   }
