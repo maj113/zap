@@ -30,6 +30,12 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   `utils/zap/build/rules` (the llvm-pe release workflow's configuration without ThinLTO; no configure
   step) into `BUILD_DIR/toolchain`, with `bin/zap-build`, the tool compiled by the new clang, and on
   Windows the import and load checks. Take a build slot first and pass its jobs (`--jobs 5`).
+  `--option lto_thin` is the release mode (ThinLTO, -O3 back ends; on Linux also no stack protector
+  and stripped images, as the llvm-pe Linux release).
+- `.github/workflows/zap-release.yml`: a `zap-*` tag (only Main tags) builds both toolchains in the
+  release mode and publishes `zap-x86_64-windows.zip` and `zap-x86_64-linux.tar.xz`; `bin/zap-build
+  --format` must read the checkout's rules format. the reference app's launchers run a pinned toolchain's
+  `bin/zap-build` instead of compiling `tools/build.cpp`.
 - `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: builds
   the reference app's Windows client, Linux client and Android `libapp.so` with each toolchain and compares
   the images with the reference app's `compare_image.py`; exit status 1 on any difference. The gate of every
