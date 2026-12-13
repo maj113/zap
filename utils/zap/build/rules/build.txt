@@ -107,13 +107,14 @@ include clang.txt
 include lld.txt
 include multicall.txt
 # The precompiled headers, each shared by the libraries that include what it holds
-precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen llvm-min-tblgen LLVMTargetParser
-    LLVMOption LLVMBinaryFormat LLVMDebugInfoDWARFLowLevel LLVMMC LLVMMCParser LLVMBitstreamReader llvm-profdata
-    LLVMTableGenCommon LLVMCodeGenTypes llvm-tblgen LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
-    LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser LLVMDebugInfoDWARF LLVMDebugInfoCodeView LLVMTextAPI
-    LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld clang-tblgen clangLex clangBasic
-    clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects EXCLUDE
-    windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTableGenBasic LLVMTableGen llvm-min-tblgen LLVMTableGenCommon
+    llvm-tblgen clang-tblgen LLVMTargetParser LLVMOption LLVMBinaryFormat
+    LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
+    LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
+    clangLex clangBasic clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects
+    lld-objects EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
+    LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
 precompile LLVMCore llvm/IR/pch.h TARGETS LLVMBitReader LLVMIRReader LLVMObject LLVMProfileData llvm-ar LLVMBitWriter
     LLVMLinker lldMachO lldELF lldCOFF LLVMIRPrinter LLVMFrontendDriver LLVMABI llvm-ar-objects
 # ConstantFolding.cpp folds with the host's floating point exceptions, so it compiles without the PCH
