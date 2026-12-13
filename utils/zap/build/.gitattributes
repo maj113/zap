@@ -1,0 +1,2 @@
+# build.sh runs under bash, which rejects CRLF: keep it LF in every checkout (core.autocrlf=true here).
+*.sh text eol=lf
