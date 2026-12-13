@@ -14,7 +14,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/LowerTypeTests.h"
-#include "IPOOptions.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -375,7 +374,6 @@ struct ScopedSaveAliaseesAndUsed {
 };
 
 class LowerTypeTestsModule {
-  const IPOOptions &Opts;
   Module &M;
 
   Triple::ArchType Arch;
@@ -588,14 +586,12 @@ Value *LowerTypeTestsModule::createBitSetTest(IRBuilder<> &B,
     // a constant.
     return createMaskedBitTest(B, TIL.InlineBits, BitOffset);
   } else {
-    Constant *ByteArray = TIL.TheByteArray;
-    if (Opts.lowertypetests_avoid_reuse) {
-      // Each use of the byte array uses a different alias. This makes the
-      // backend less likely to reuse previously computed byte array addresses,
-      // improving the security of the CFI mechanism based on this pass.
-      ByteArray = GlobalAlias::create(Int8Ty, 0, GlobalValue::PrivateLinkage,
-                                      "bits_use", ByteArray, &M);
-    }
+    // Each use of the byte array uses a different alias. This makes the
+    // backend less likely to reuse previously computed byte array addresses,
+    // improving the security of the CFI mechanism based on this pass.
+    Constant *ByteArray =
+        GlobalAlias::create(Int8Ty, 0, GlobalValue::PrivateLinkage, "bits_use",
+                            TIL.TheByteArray, &M);
 
     Value *ByteAddr = B.CreateGEP(Int8Ty, ByteArray, BitOffset);
     Value *Byte = B.CreateLoad(Int8Ty, ByteAddr);
@@ -1157,7 +1153,7 @@ void LowerTypeTestsModule::createJumpTable(
   IRBuilder<> IRB(BB);
 
   SmallVector<DILocation *> Locations;
-  if (M.getDwarfVersion() != 0 && Opts.lowertypetests_jump_table_debug_info)
+  if (M.getDwarfVersion() != 0)
     Locations = createJumpTableDebugInfo(F, Functions);
 
   InlineAsm *JumpTableAsm = createJumpTableEntryAsm(JumpTableArch);
@@ -1427,7 +1423,7 @@ void LowerTypeTestsModule::buildBitSetsFromDisjointSet(
 
 /// Lower all type tests in this module.
 LowerTypeTestsModule::LowerTypeTestsModule(Module &M, ModuleAnalysisManager &)
-    : Opts(getIPOOptions(M)), M(M) {
+    : M(M) {
   Triple TargetTriple(M.getTargetTriple());
   Arch = TargetTriple.getArch();
   OS = TargetTriple.getOS();

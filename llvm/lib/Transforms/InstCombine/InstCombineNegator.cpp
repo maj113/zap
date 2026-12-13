@@ -490,9 +490,6 @@ std::array<Value *, 2> Negator::getSortedOperandsOfBinOp(Instruction *I) {
 
 [[nodiscard]] Value *Negator::Negate(bool LHSIsZero, bool IsNSW, Value *Root,
                                      InstCombinerImpl &IC) {
-  if (!IC.CLOpts.negator_enabled)
-    return nullptr;
-
   Negator N(IC.getModule(), IC.getDominatorTree(), LHSIsZero,
             IC.CLOpts.negator_max_depth);
   std::optional<Result> Res = N.run(Root, IsNSW);

@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/Instructions.h"
-#include "IROptions.h"
 #include "LLVMContextImpl.h"
 #include "llvm/ADT/SmallBitVector.h"
 #include "llvm/ADT/SmallVector.h"
@@ -3026,10 +3025,6 @@ unsigned CastInst::isEliminableCastPair(Instruction::CastOps firstOp,
         return secondOp;
       return 0;
     case 7: {
-      // Skip the inttoptr/ptrtoint optimization if disabled.
-      if (!getIROptions(SrcTy->getContext()).i2p_p2i_opt)
-        return 0;
-
       // Cannot simplify if address spaces are different!
       if (SrcTy != DstTy)
         return 0;

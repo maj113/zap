@@ -120,9 +120,8 @@ using namespace llvm;
 
 PipelineTuningOptions PipelineTuningOptions::resolve(
     const cl::LibraryOptionsContext &LibraryOptions) const {
-  const PassesOptions &Opts = LibraryOptions.get<PassesOptions>();
   PipelineTuningOptions R = *this;
-  R.LoopInterchange = LoopInterchange.value_or(Opts.enable_loopinterchange);
+  R.LoopInterchange = LoopInterchange.value_or(true);
   R.ForgetAllSCEVInLoopUnroll = ForgetAllSCEVInLoopUnroll.value_or(
       getForgetSCEVInLoopUnroll(LibraryOptions));
   R.LicmMssaOptCap = LicmMssaOptCap.value_or(getLicmMssaOptCap(LibraryOptions));
@@ -131,7 +130,7 @@ PipelineTuningOptions PipelineTuningOptions::resolve(
   R.MaxDevirtIterations =
       MaxDevirtIterations.value_or(getMaxDevirtIterations(LibraryOptions));
   R.EagerlyInvalidateAnalyses =
-      EagerlyInvalidateAnalyses.value_or(Opts.eagerly_invalidate_analyses);
+      EagerlyInvalidateAnalyses.value_or(true);
   return R;
 }
 
@@ -381,8 +380,7 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
   FPM.addPass(CorrelatedValuePropagationPass());
 
   // Jump table to switch conversion.
-  if (Opts.enable_jump_table_to_switch)
-    FPM.addPass(JumpTableToSwitchPass(/*InLTO=*/isLTOPostLink(Phase)));
+  FPM.addPass(JumpTableToSwitchPass(/*InLTO=*/isLTOPostLink(Phase)));
 
   FPM.addPass(
       SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
@@ -407,8 +405,7 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
   // minimal multiplication trees.
   FPM.addPass(ReassociatePass());
 
-  if (Opts.enable_constraint_elimination)
-    FPM.addPass(ConstraintEliminationPass());
+  FPM.addPass(ConstraintEliminationPass());
 
   // Add the primary loop simplification pipeline.
   // FIXME: Currently this is split into two loop pass pipelines because we run
@@ -506,8 +503,7 @@ PassBuilder::buildFunctionSimplificationPipeline(OptimizationLevel Level,
 
   // Re-consider control flow based optimizations after redundancy elimination,
   // redo DCE, etc.
-  if (Opts.enable_dfa_jump_thread)
-    FPM.addPass(DFAJumpThreadingPass());
+  FPM.addPass(DFAJumpThreadingPass());
 
   FPM.addPass(JumpThreadingPass());
   FPM.addPass(CorrelatedValuePropagationPass());
@@ -553,8 +549,6 @@ void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
                                       OptimizationLevel Level,
                                       ThinOrFullLTOPhase LTOPhase) {
   assert(Level != OptimizationLevel::O0 && "Not expecting O0 here!");
-  if (Opts.disable_preinline)
-    return;
   InlineParams IP;
 
   IP.DefaultThreshold = Opts.preinline_threshold;
@@ -591,13 +585,11 @@ void PassBuilder::addPreInlinerPasses(ModulePassManager &MPM,
 
 void PassBuilder::addPostPGOLoopRotation(ModulePassManager &MPM,
                                          OptimizationLevel Level) {
-  if (Opts.enable_post_pgo_loop_rotation) {
-    // Disable header duplication in loop rotation at -Oz.
-    MPM.addPass(createModuleToFunctionPassAdaptor(
-        createFunctionToLoopPassAdaptor(LoopRotatePass(),
-                                        /*UseMemorySSA=*/false),
-        *PTO.EagerlyInvalidateAnalyses));
-  }
+  // Disable header duplication in loop rotation at -Oz.
+  MPM.addPass(createModuleToFunctionPassAdaptor(
+      createFunctionToLoopPassAdaptor(LoopRotatePass(),
+                                      /*UseMemorySSA=*/false),
+      *PTO.EagerlyInvalidateAnalyses));
 }
 
 void PassBuilder::addPGOInstrPasses(ModulePassManager &MPM,
@@ -672,21 +664,19 @@ PassBuilder::buildInlinerPipeline(OptimizationLevel Level,
     IP = getInlineParams(Context, PTO.InlinerThreshold);
 
   if (PGOOpt)
-    IP.EnableDeferral = Opts.enable_npm_pgo_inline_deferral;
+    IP.EnableDeferral = true;
 
-  ModuleInlinerWrapperPass MIWP(IP, Opts.mandatory_inlining_first,
+  ModuleInlinerWrapperPass MIWP(IP, /*MandatoryFirst=*/false,
                                 InlineContext{Phase, InlinePass::CGSCCInliner},
                                 *PTO.MaxDevirtIterations);
 
   // Require the GlobalsAA analysis for the module so we can query it within
   // the CGSCC pipeline.
-  if (Opts.enable_global_analyses) {
-    MIWP.addModulePass(RequireAnalysisPass<GlobalsAA, Module>());
-    // Invalidate AAManager so it can be recreated and pick up the newly
-    // available GlobalsAA.
-    MIWP.addModulePass(
-        createModuleToFunctionPassAdaptor(InvalidateAnalysisPass<AAManager>()));
-  }
+  MIWP.addModulePass(RequireAnalysisPass<GlobalsAA, Module>());
+  // Invalidate AAManager so it can be recreated and pick up the newly
+  // available GlobalsAA.
+  MIWP.addModulePass(
+      createModuleToFunctionPassAdaptor(InvalidateAnalysisPass<AAManager>()));
 
   // Require the ProfileSummaryAnalysis for the module so we can query it within
   // the inliner pass.
@@ -1002,8 +992,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
   // information for all local globals here, the late loop passes and notably
   // the vectorizer will be able to use them to help recognize vectorizable
   // memory operations.
-  if (Opts.enable_global_analyses)
-    MPM.addPass(RecomputeGlobalsAAPass());
+  MPM.addPass(RecomputeGlobalsAAPass());
 
   invokeOptimizerEarlyEPCallbacks(MPM, Level, LTOPhase);
 
@@ -1022,7 +1011,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
 
   // CHR pass should only be applied with the profile information.
   // The check is to check the profile summary information in CHR.
-  if (Opts.enable_chr && Level == OptimizationLevel::O3)
+  if (Level == OptimizationLevel::O3)
     OptimizePM.addPass(ControlHeightReductionPass());
 
   // FIXME: We need to run some loop optimizations to re-rotate loops after
@@ -1082,8 +1071,7 @@ PassBuilder::buildModuleOptimizationPipeline(OptimizationLevel Level,
 
   // Merge adjacent icmps into memcmp, then expand memcmp to loads/compares.
   // TODO: move this further up so that it can be optimized by GVN, etc.
-  if (Opts.enable_mergeicmps)
-    OptimizePM.addPass(MergeICmpsPass());
+  OptimizePM.addPass(MergeICmpsPass());
   OptimizePM.addPass(ExpandMemCmpPass());
 
   // Try to annotate calls that were created during optimization.
@@ -1306,8 +1294,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   FPM.addPass(InstCombinePass());
   invokePeepholeEPCallbacks(FPM, Level);
 
-  if (Opts.enable_constraint_elimination)
-    FPM.addPass(ConstraintEliminationPass());
+  FPM.addPass(ConstraintEliminationPass());
 
   FPM.addPass(JumpThreadingPass());
 
@@ -1341,13 +1328,11 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   // Require the GlobalsAA analysis for the module so we can query it within
   // MainFPM.
-  if (Opts.enable_global_analyses) {
-    MPM.addPass(RequireAnalysisPass<GlobalsAA, Module>());
-    // Invalidate AAManager so it can be recreated and pick up the newly
-    // available GlobalsAA.
-    MPM.addPass(
-        createModuleToFunctionPassAdaptor(InvalidateAnalysisPass<AAManager>()));
-  }
+  MPM.addPass(RequireAnalysisPass<GlobalsAA, Module>());
+  // Invalidate AAManager so it can be recreated and pick up the newly
+  // available GlobalsAA.
+  MPM.addPass(
+      createModuleToFunctionPassAdaptor(InvalidateAnalysisPass<AAManager>()));
 
   FunctionPassManager MainFPM;
   MainFPM.addPass(createFunctionToLoopPassAdaptor(
@@ -1414,8 +1399,7 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
 
   // Merge adjacent icmps into memcmp, then expand memcmp to loads/compares.
   // TODO: move this further up so that it can be optimized by GVN, etc.
-  if (Opts.enable_mergeicmps)
-    LateFPM.addPass(MergeICmpsPass());
+  LateFPM.addPass(MergeICmpsPass());
   LateFPM.addPass(ExpandMemCmpPass());
 
   // Delete basic blocks, which optimization passes may have killed.
@@ -1554,8 +1538,7 @@ AAManager PassBuilder::buildDefaultAAPipeline() {
   // Because the `AAManager` is a function analysis and `GlobalsAA` is a module
   // analysis, all that the `AAManager` can do is query for any *cached*
   // results from `GlobalsAA` through a readonly proxy.
-  if (Opts.enable_global_analyses)
-    AA.registerModuleAnalysis<GlobalsAA>();
+  AA.registerModuleAnalysis<GlobalsAA>();
 
   // Add target-specific alias analyses.
   if (TM)

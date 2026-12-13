@@ -1198,17 +1198,6 @@ Value *InstCombinerImpl::SimplifyDemandedUseBits(Instruction *I,
       DemandedMask.isSubsetOf(Known.Zero | Known.One))
     return Constant::getIntegerValue(VTy, Known.One);
 
-  if (CLOpts.verify_known_bits) {
-    KnownBits ReferenceKnown = llvm::computeKnownBits(I, Q, Depth);
-    if (Known != ReferenceKnown) {
-      errs() << "Mismatched known bits for " << *I << " in "
-             << I->getFunction()->getName() << "\n";
-      errs() << "computeKnownBits(): " << ReferenceKnown << "\n";
-      errs() << "SimplifyDemandedBits(): " << Known << "\n";
-      std::abort();
-    }
-  }
-
   return nullptr;
 }
 

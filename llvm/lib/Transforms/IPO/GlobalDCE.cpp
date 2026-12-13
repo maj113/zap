@@ -15,7 +15,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/GlobalDCE.h"
-#include "IPOOptions.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/TypeMetadataUtils.h"
 #include "llvm/IR/Instructions.h"
@@ -198,9 +197,6 @@ void GlobalDCEPass::ScanTypeCheckedLoadIntrinsics(Module &M) {
 }
 
 void GlobalDCEPass::AddVirtualFunctionDependencies(Module &M) {
-  if (!getIPOOptions(M).enable_vfe)
-    return;
-
   // If the Virtual Function Elim module flag is present and set to zero, then
   // the vcall_visibility metadata was inserted for another optimization (WPD)
   // and we may not have type checked loads on all accesses to the vtable.

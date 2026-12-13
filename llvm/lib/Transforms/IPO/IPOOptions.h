@@ -12,16 +12,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include <optional>
-
-namespace llvm {
-/// Mechanism to add runtime checking of devirtualization decisions, optionally
-/// trapping or falling back to indirect call on any that are not correct.
-/// Trapping mode is useful for debugging undefined behavior leading to failures
-/// with WPD. Fallback mode is useful for ensuring safety when whole program
-/// visibility may be compromised.
-enum class WPDCheckMode { None, Trap, Fallback };
-} // namespace llvm
 
 #define OPTIONS_STRUCT_DECL
 #include "IPOOptions.inc"
