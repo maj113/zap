@@ -1,62 +1,4 @@
 
-CHECK_CXX_SOURCE_COMPILES("
-#ifdef _WIN32
-#include <intrin.h> /* Workaround for PR19898. */
-#include <windows.h>
-#endif
-int main() {
-#ifdef _WIN32
-        volatile LONG val = 1;
-        MemoryBarrier();
-        InterlockedCompareExchange(&val, 0, 1);
-        InterlockedIncrement(&val);
-        InterlockedDecrement(&val);
-#else
-        volatile unsigned long val = 1;
-        __sync_synchronize();
-        __sync_val_compare_and_swap(&val, 1, 0);
-        __sync_add_and_fetch(&val, 1);
-        __sync_sub_and_fetch(&val, 1);
-#endif
-        return 0;
-      }
-" COMPILER_RT_TARGET_HAS_ATOMICS)
-
-CHECK_CXX_SOURCE_COMPILES("
-#if defined(__linux__)
-#include <unistd.h>
-#endif
-#include <fcntl.h>
-int fd;
-int main() {
- struct flock s_flock;
-
- s_flock.l_type = F_WRLCK;
- fcntl(fd, F_SETLKW, &s_flock);
- return 0;
-}
-
-" COMPILER_RT_TARGET_HAS_FCNTL_LCK)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <sys/file.h>
-
-int fd;
-int main() {
-  flock(fd, LOCK_EX);
-  return 0;
-}
-
-" COMPILER_RT_TARGET_HAS_FLOCK)
-
-CHECK_CXX_SOURCE_COMPILES("
-#include <sys/utsname.h>
-int main() {
- return 0;
-}
-
-" COMPILER_RT_TARGET_HAS_UNAME)
-
 add_compiler_rt_component(profile)
 
 set(PROFILE_SOURCES
@@ -100,30 +42,6 @@ if(UNIX)
  set(EXTRA_FLAGS
      -fPIC
      -Wno-pedantic)
-endif()
-
-if(COMPILER_RT_TARGET_HAS_ATOMICS)
- set(EXTRA_FLAGS
-     ${EXTRA_FLAGS}
-     -DCOMPILER_RT_HAS_ATOMICS=1)
-endif()
-
-if(COMPILER_RT_TARGET_HAS_FCNTL_LCK)
- set(EXTRA_FLAGS
-     ${EXTRA_FLAGS}
-     -DCOMPILER_RT_HAS_FCNTL_LCK=1)
-endif()
-
-if(COMPILER_RT_TARGET_HAS_FLOCK)
-  set(EXTRA_FLAGS
-      ${EXTRA_FLAGS}
-      -DCOMPILER_RT_HAS_FLOCK=1)
-endif()
-
-if(COMPILER_RT_TARGET_HAS_UNAME)
- set(EXTRA_FLAGS
-     ${EXTRA_FLAGS}
-     -DCOMPILER_RT_HAS_UNAME=1)
 endif()
 
 if(MSVC)

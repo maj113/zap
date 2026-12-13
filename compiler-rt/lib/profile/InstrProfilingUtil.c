@@ -26,7 +26,7 @@
 #include <unistd.h>
 #endif
 
-#ifdef COMPILER_RT_HAS_UNAME
+#ifndef _WIN32
 #include <sys/utsname.h>
 #endif
 
@@ -85,24 +85,6 @@ void __llvm_profile_set_dir_mode(unsigned Mode) { lprofDirMode = Mode; }
 COMPILER_RT_VISIBILITY
 unsigned __llvm_profile_get_dir_mode(void) { return lprofDirMode; }
 
-#if COMPILER_RT_HAS_ATOMICS != 1
-COMPILER_RT_VISIBILITY
-uint32_t lprofBoolCmpXchg(void **Ptr, void *OldV, void *NewV) {
-  void *R = *Ptr;
-  if (R == OldV) {
-    *Ptr = NewV;
-    return 1;
-  }
-  return 0;
-}
-COMPILER_RT_VISIBILITY
-void *lprofPtrFetchAdd(void **Mem, long ByteIncr) {
-  void *Old = *Mem;
-  *((char **)Mem) += ByteIncr;
-  return Old;
-}
-
-#endif
 
 #ifdef _WIN32
 COMPILER_RT_VISIBILITY int lprofGetHostName(char *Name, int Len) {
@@ -116,7 +98,7 @@ COMPILER_RT_VISIBILITY int lprofGetHostName(char *Name, int Len) {
     return -1;
   return 0;
 }
-#elif defined(COMPILER_RT_HAS_UNAME)
+#else
 COMPILER_RT_VISIBILITY int lprofGetHostName(char *Name, int Len) {
   struct utsname N;
   int R = uname(&N);
@@ -129,7 +111,7 @@ COMPILER_RT_VISIBILITY int lprofGetHostName(char *Name, int Len) {
 #endif
 
 COMPILER_RT_VISIBILITY int lprofLockFd(int fd) {
-#ifdef COMPILER_RT_HAS_FCNTL_LCK
+#ifndef _WIN32
   struct flock s_flock;
 
   s_flock.l_whence = SEEK_SET;
@@ -147,17 +129,15 @@ COMPILER_RT_VISIBILITY int lprofLockFd(int fd) {
     }
   }
   return 0;
-#elif defined(COMPILER_RT_HAS_FLOCK) || defined(_WIN32)
+#else
   // Windows doesn't have flock but WindowsMMap.h provides a shim
   flock(fd, LOCK_EX);
-  return 0;
-#else
   return 0;
 #endif
 }
 
 COMPILER_RT_VISIBILITY int lprofUnlockFd(int fd) {
-#ifdef COMPILER_RT_HAS_FCNTL_LCK
+#ifndef _WIN32
   struct flock s_flock;
 
   s_flock.l_whence = SEEK_SET;
@@ -175,11 +155,9 @@ COMPILER_RT_VISIBILITY int lprofUnlockFd(int fd) {
     }
   }
   return 0;
-#elif defined(COMPILER_RT_HAS_FLOCK) || defined(_WIN32)
+#else
   // Windows doesn't have flock but WindowsMMap.h provides a shim
   flock(fd, LOCK_UN);
-  return 0;
-#else
   return 0;
 #endif
 }
@@ -207,7 +185,7 @@ COMPILER_RT_VISIBILITY int lprofUnlockFileHandle(FILE *F) {
 COMPILER_RT_VISIBILITY FILE *lprofOpenFileEx(const char *ProfileName) {
   FILE *f;
   int fd;
-#ifdef COMPILER_RT_HAS_FCNTL_LCK
+#ifndef _WIN32
   fd = open(ProfileName, O_RDWR | O_CREAT, 0666);
   if (fd < 0)
     return NULL;
@@ -217,7 +195,7 @@ COMPILER_RT_VISIBILITY FILE *lprofOpenFileEx(const char *ProfileName) {
               "Fail to obtain file lock due to system limit.");
 
   f = fdopen(fd, "r+b");
-#elif defined(_WIN32)
+#else
   // FIXME: Use the wide variants to handle Unicode filenames.
   HANDLE h = CreateFileA(ProfileName, GENERIC_READ | GENERIC_WRITE,
                          FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_ALWAYS,
@@ -240,14 +218,6 @@ COMPILER_RT_VISIBILITY FILE *lprofOpenFileEx(const char *ProfileName) {
     CloseHandle(h);
     return NULL;
   }
-#else
-  /* Worst case no locking applied.  */
-  PROF_WARN("Concurrent file access is not supported : %s\n",
-            "lack file locking");
-  fd = open(ProfileName, O_RDWR | O_CREAT, 0666);
-  if (fd < 0)
-    return NULL;
-  f = fdopen(fd, "r+b");
 #endif
 
   return f;
