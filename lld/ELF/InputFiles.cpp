@@ -1518,9 +1518,7 @@ template <class ELFT> void SharedFile::parse() {
 
   // DSOs are uniquified not by filename but by soname.
   StringSaver &ss = ctx.saver;
-  DenseMap<CachedHashStringRef, SharedFile *>::iterator it;
-  bool wasInserted;
-  std::tie(it, wasInserted) =
+  auto [it, wasInserted] =
       ctx.symtab->soNames.try_emplace(CachedHashStringRef(soName), this);
 
   // If a DSO appears more than once on the command line with and without
