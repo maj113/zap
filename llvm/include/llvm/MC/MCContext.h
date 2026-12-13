@@ -34,6 +34,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -239,6 +240,36 @@ private:
 
   bool HadError = false;
 
+  /// Machine code generation runs on several threads
+  /// (llvm/CodeGen/ParallelMachineCodeGen.h): symbols, sections and
+  /// allocations take this lock.
+  bool Concurrent = false;
+  mutable std::recursive_mutex ConcurrentLock;
+  void *allocateConcurrent(unsigned Size, unsigned Align);
+
+public:
+  class ConcurrentGuard {
+    const MCContext *Locked = nullptr;
+
+  public:
+    explicit ConcurrentGuard(const MCContext &C) {
+      if (C.Concurrent) {
+        C.ConcurrentLock.lock();
+        Locked = &C;
+      }
+    }
+    ConcurrentGuard(const ConcurrentGuard &) = delete;
+    ConcurrentGuard &operator=(const ConcurrentGuard &) = delete;
+    ~ConcurrentGuard() {
+      if (Locked)
+        Locked->ConcurrentLock.unlock();
+    }
+  };
+
+  /// See Concurrent.
+  void setConcurrent(bool C) { Concurrent = C; }
+
+private:
   void reportCommon(SMLoc Loc,
                     std::function<void(SMDiagnostic &, const SourceMgr *)>);
 
@@ -679,6 +710,8 @@ public:
   void setSecureLogUsed(bool Value) { SecureLogUsed = Value; }
 
   void *allocate(unsigned Size, unsigned Align = 8) {
+    if (Concurrent)
+      return allocateConcurrent(Size, Align);
     return Allocator.Allocate(Size, Align);
   }
 
@@ -687,6 +720,7 @@ public:
   /// Allocates a copy of the given string on the allocator managed by this
   /// context and returns the result.
   StringRef allocateString(StringRef s) {
+    ConcurrentGuard Guard(*this);
     return StringSaver(Allocator).save(s);
   }
 

@@ -23,6 +23,7 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/CodeGen/MachineScheduler.h"
+#include "llvm/CodeGen/ParallelMachineCodeGen.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -47,6 +48,7 @@
 #include "llvm/Transforms/Utils/LowerIFunc.h"
 #include "llvm/Transforms/Vectorize/LoopIdiomVectorize.h"
 #include <memory>
+#include <mutex>
 
 using namespace llvm;
 
@@ -208,9 +210,16 @@ AArch64TargetMachine::~AArch64TargetMachine() = default;
 const AArch64Subtarget *
 AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   // Constructing the subtarget key is not cheap, avoid rebuilding it for
-  // repeated queries with the same function attributes.
+  // repeated queries with the same function attributes. While machine code
+  // generation runs on several threads, the one-entry cache is not used and
+  // the map is locked.
+  bool Concurrent = pcg::isConcurrent();
+  static std::mutex ConcurrentLock;
+  std::unique_lock<std::mutex> Lock(ConcurrentLock, std::defer_lock);
+  if (Concurrent)
+    Lock.lock();
   AttributeSet FnAttrs = F.getAttributes().getFnAttrs();
-  if (LastSubtarget && LastSubtargetAttrs == FnAttrs)
+  if (!Concurrent && LastSubtarget && LastSubtargetAttrs == FnAttrs)
     return LastSubtarget;
 
   Attribute CPUAttr = F.getFnAttribute("target-cpu");
@@ -274,6 +283,8 @@ AArch64TargetMachine::getSubtargetImpl(const Function &F) const {
   if (IsStreaming && !I->hasSME())
     reportFatalUsageError("streaming SVE functions require SME");
 
+  if (Concurrent)
+    return I.get();
   LastSubtargetAttrs = FnAttrs;
   LastSubtarget = I.get();
   return LastSubtarget;

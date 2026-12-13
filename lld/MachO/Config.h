@@ -169,6 +169,7 @@ struct Configuration {
   llvm::StringRef umbrella;
   uint32_t ltoo = 2;
   llvm::CodeGenOptLevel ltoCgo;
+  unsigned ltoCGThreads = 1;
   bool deadStripDylibs = false;
   bool demangle = false;
   bool deadStrip = false;

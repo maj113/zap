@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_IR_CONSTANTSCONTEXT_H
 #define LLVM_LIB_IR_CONSTANTSCONTEXT_H
 
+#include "ConcurrentContext.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/DenseSet.h"
@@ -618,6 +619,9 @@ private:
 public:
   /// Return the specified constant from the map, creating it if necessary.
   ConstantClass *getOrCreate(TypeClass *Ty, ValType V) {
+    // remove and replaceOperandsInPlace run under the guards of
+    // Constant::destroyConstant and Constant::handleOperandChange.
+    ConcurrentContextGuard Guard(getConcurrentContextState(Ty->getContext()));
     LookupKey Key(Ty, V);
     /// Hash once, and reuse it for the lookup and the insertion if needed.
     LookupKeyHashed Lookup(MapInfo::getHashValue(Key), Key);

@@ -603,6 +603,10 @@ def lto_CGO: JJ<"lto-CGO">, MetaVarName<"<cgopt-level>">,
   HelpText<"Codegen optimization level for LTO">, Visibility<ELF_COFF_MACHO>;
 def lto_partitions: JJ<"lto-partitions=">,
   HelpText<"Number of LTO codegen partitions">, Visibility<ELF_COFF>;
+def lto_cg_threads: JJ<"lto-cg-threads=">,
+  HelpText<"Number of threads for the machine code generation of the merged "
+           "LTO module; the output is the same at every count (default: 1)">,
+  Visibility<ELF_COFF_MACHO>;
 def lto_cs_profile_generate: FF<"lto-cs-profile-generate">,
   HelpText<"Perform context sensitive PGO instrumentation">, Visibility<ELF_COFF_MACHO>;
 def lto_cs_profile_file: JJ<"lto-cs-profile-file=">,

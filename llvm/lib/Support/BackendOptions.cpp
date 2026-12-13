@@ -44,6 +44,7 @@ static constexpr Entry Table[] = {
     ENTRY("enable-shrink-wrap", BoolOrDefault, EnableShrinkWrap),
     ENTRY("align-loops", Unsigned, AlignLoops),
     ENTRY("enable-ipra", BoolOrDefault, EnableIPRA),
+    ENTRY("machine-codegen-threads", Unsigned, MachineCodeGenThreads),
     ENTRY("x86-internal-cc", Bool, X86InternalCC),
     ENTRY("x86-ipra-nocsr", Bool, X86IPRANoCSR),
     ENTRY("x86-function-alignment", Unsigned, X86FunctionAlignment),

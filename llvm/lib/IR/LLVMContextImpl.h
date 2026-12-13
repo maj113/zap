@@ -15,6 +15,7 @@
 #define LLVM_LIB_IR_LLVMCONTEXTIMPL_H
 
 #include "AttributeImpl.h"
+#include "ConcurrentContext.h"
 #include "ConstantsContext.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -1619,6 +1620,19 @@ public:
   /// MachineFunctionNums - Keep the next available unique number available for
   /// a MachineFunction in given module. Module must in OwnedModules.
   DenseMap<Module *, unsigned> MachineFunctionNums;
+
+  /// The lock of parallel machine code generation (see
+  /// ConcurrentContext.h).
+  ConcurrentContextState Concurrency;
+  /// Each thread's copy of the scalar integer and FP constants it got
+  /// while concurrent (the hottest lookups of instruction selection; constants
+  /// live as long as the context). Freed when the concurrent phase ends: no
+  /// thread_local object needs a destructor.
+  struct ThreadConstantCache {
+    DenseMap<APInt, ConstantInt *> Ints;
+    DenseMap<APFloat, ConstantFP *> FPs;
+  };
+  std::vector<std::unique_ptr<ThreadConstantCache>> ThreadConstantCaches;
 
   /// The virtual file system used for inputs.
   IntrusiveRefCntPtr<vfs::FileSystem> FS;

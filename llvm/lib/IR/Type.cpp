@@ -343,6 +343,7 @@ IntegerType *IntegerType::get(LLVMContext &C, unsigned NumBits) {
     break;
   }
 
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   IntegerType *&Entry = C.pImpl->IntegerTypes[NumBits];
 
   if (!Entry)
@@ -377,6 +378,7 @@ ByteType *ByteType::get(LLVMContext &C, unsigned NumBits) {
     break;
   }
 
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   ByteType *&Entry = C.pImpl->ByteTypes[NumBits];
 
   if (!Entry)
@@ -414,6 +416,7 @@ FunctionType::FunctionType(Type *Result, ArrayRef<Type*> Params,
 FunctionType *FunctionType::get(Type *ReturnType,
                                 ArrayRef<Type*> Params, bool isVarArg) {
   LLVMContextImpl *pImpl = ReturnType->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   const FunctionTypeKeyInfo::KeyTy Key(ReturnType, Params, isVarArg);
   FunctionType *FT;
   // Since we only want to allocate a fresh function type in case none is found
@@ -459,6 +462,7 @@ bool FunctionType::isValidArgumentType(Type *ArgTy) {
 StructType *StructType::get(LLVMContext &Context, ArrayRef<Type*> ETypes,
                             bool isPacked) {
   LLVMContextImpl *pImpl = Context.pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   const AnonStructTypeKeyInfo::KeyTy Key(ETypes, isPacked);
 
   StructType *ST;
@@ -601,6 +605,7 @@ Error StructType::checkBody(ArrayRef<Type *> Elements) {
 }
 
 void StructType::setName(StringRef Name) {
+  ConcurrentContextGuard Guard(getContext().pImpl->Concurrency);
   if (Name == getName()) return;
 
   StringMap<StructType *> &SymbolTable = getContext().pImpl->NamedStructTypes;
@@ -652,6 +657,7 @@ void StructType::setName(StringRef Name) {
 // StructType Helper functions.
 
 StructType *StructType::create(LLVMContext &Context, StringRef Name) {
+  ConcurrentContextGuard Guard(Context.pImpl->Concurrency);
   StructType *ST = new (Context.pImpl->Alloc) StructType(Context);
   if (!Name.empty())
     ST->setName(Name);
@@ -786,6 +792,7 @@ ArrayType *ArrayType::get(Type *ElementType, uint64_t NumElements) {
   assert(isValidElementType(ElementType) && "Invalid type for array element!");
 
   LLVMContextImpl *pImpl = ElementType->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   ArrayType *&Entry =
     pImpl->ArrayTypes[std::make_pair(ElementType, NumElements)];
 
@@ -842,6 +849,7 @@ FixedVectorType *FixedVectorType::get(Type *ElementType, unsigned NumElts) {
   auto EC = ElementCount::getFixed(NumElts);
 
   LLVMContextImpl *pImpl = ElementType->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   VectorType *&Entry = ElementType->getContext()
                            .pImpl->VectorTypes[std::make_pair(ElementType, EC)];
 
@@ -864,6 +872,7 @@ ScalableVectorType *ScalableVectorType::get(Type *ElementType,
   auto EC = ElementCount::getScalable(MinNumElts);
 
   LLVMContextImpl *pImpl = ElementType->getContext().pImpl;
+  ConcurrentContextGuard Guard(pImpl->Concurrency);
   VectorType *&Entry = ElementType->getContext()
                            .pImpl->VectorTypes[std::make_pair(ElementType, EC)];
 
@@ -878,6 +887,12 @@ ScalableVectorType *ScalableVectorType::get(Type *ElementType,
 
 PointerType *PointerType::get(LLVMContext &C, unsigned AddressSpace) {
   LLVMContextImpl *CImpl = C.pImpl;
+
+  // Once set, the address space 0 type never changes; it exists
+  // before code generation runs on several threads.
+  if (AddressSpace == 0 && CImpl->AS0PointerType)
+    return CImpl->AS0PointerType;
+  ConcurrentContextGuard Guard(CImpl->Concurrency);
 
   // Since AddressSpace #0 is the common case, we special case it.
   PointerType *&Entry = AddressSpace == 0 ? CImpl->AS0PointerType
@@ -935,6 +950,7 @@ Expected<TargetExtType *> TargetExtType::getOrError(LLVMContext &C,
                                                     StringRef Name,
                                                     ArrayRef<Type *> Types,
                                                     ArrayRef<unsigned> Ints) {
+  ConcurrentContextGuard Guard(C.pImpl->Concurrency);
   const TargetExtTypeKeyInfo::KeyTy Key(Name, Types, Ints);
   TargetExtType *TT;
   // Since we only want to allocate a fresh target type in case none is found

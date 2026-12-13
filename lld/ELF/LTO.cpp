@@ -44,6 +44,7 @@ static lto::Config createConfig(Ctx &ctx) {
   // LLD supports the new relocations and address-significance tables.
   c.Options = getTargetOptions(ctx.arg.libraryOptions);
   c.Options.EmitAddrsig = true;
+  c.Options.MachineCodeGenThreads = ctx.arg.ltoCGThreads;
 
   // Always emit a section per function/datum with LTO.
   c.Options.FunctionSections = true;

@@ -18,6 +18,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
 #include <cassert>
+#include <memory>
 #include <string>
 
 namespace llvm {
@@ -25,6 +26,10 @@ namespace llvm {
 class TargetMachine;
 class PassConfigImpl;
 struct CodeGenOptions;
+
+namespace pcg {
+struct Pipeline;
+} // end namespace pcg
 
 // The old pass manager infrastructure is hidden in a legacy namespace now.
 namespace legacy {
@@ -85,6 +90,25 @@ private:
   PassManagerBase *PM = nullptr;
   const CodeGenOptions &Opts;
   bool AddingMachinePasses = false;
+
+  /// Parallel machine code generation (ParallelMachineCodeGen.h).
+  /// The main pipeline leaves out the passes of the parallel range and runs
+  /// them through PCG; a worker pipeline has only those passes.
+  enum class PCGRole { Serial, Main, Worker };
+  PCGRole Role = PCGRole::Serial;
+  std::shared_ptr<pcg::Pipeline> PCG;
+  bool InPCGRange = false;
+
+  /// Whether passes added now stay out of this pipeline.
+  bool leavesOutPasses() const {
+    return Role == PCGRole::Main ? InPCGRange
+                                 : Role == PCGRole::Worker && !InPCGRange;
+  }
+  /// Start and end of the passes that run on several threads.
+  void beginPCGRange();
+  void endPCGRange();
+  /// Whether addMachinePasses adds the machine outliner.
+  bool addsMachineOutliner() const;
 
 protected:
   TargetMachine *TM;
@@ -149,6 +173,12 @@ public:
   void setRequiresCodeGenSCCOrder(bool Enable = true) {
     setOpt(RequireCodeGenSCCOrder, Enable);
   }
+
+  /// Makes this the main pipeline of parallel machine code generation
+  /// \p P, which runs its parallel range on P's threads.
+  void setParallelMachineCodeGen(std::shared_ptr<pcg::Pipeline> P);
+  /// Makes this a worker pipeline, with only the parallel range.
+  void setParallelMachineCodeGenWorker() { Role = PCGRole::Worker; }
 
   bool getEnableSSAMachineScheduler() const {
     return EnableSSAMachineScheduler;

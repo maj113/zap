@@ -16,6 +16,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/DataLayout.h"
+#include "ConcurrentContext.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
@@ -796,6 +797,12 @@ Align DataLayout::getIntegerAlignment(uint32_t BitWidth,
 DataLayout::~DataLayout() { delete static_cast<StructLayoutMap *>(LayoutMap); }
 
 const StructLayout *DataLayout::getStructLayout(StructType *Ty) const {
+  // A module's DataLayout is shared by the threads of parallel
+  // machine code generation. Recursive: a layout asks for its elements'.
+  static std::recursive_mutex ConcurrentLock;
+  std::unique_lock<std::recursive_mutex> Lock(ConcurrentLock, std::defer_lock);
+  if (ConcurrentContextCount.load(std::memory_order_relaxed))
+    Lock.lock();
   if (!LayoutMap)
     LayoutMap = new StructLayoutMap();
 
