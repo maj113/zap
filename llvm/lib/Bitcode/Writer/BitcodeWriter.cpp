@@ -4061,7 +4061,7 @@ static void writeIdentificationBlock(BitstreamWriter &Stream) {
   Abbv->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Char6));
   auto StringAbbrev = Stream.EmitAbbrev(std::move(Abbv));
   writeStringRecord(Stream, bitc::IDENTIFICATION_CODE_STRING,
-                    "LLVM" LLVM_VERSION_STRING, StringAbbrev);
+                    "Zap" LLVM_VERSION_STRING, StringAbbrev);
 
   // Write the epoch version
   Abbv = std::make_shared<BitCodeAbbrev>();

@@ -31,7 +31,6 @@
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
-#include "llvm/TargetParser/SubtargetFeature.h"
 #include "llvm/Transforms/Utils/SplitModule.h"
 #include <optional>
 
@@ -104,9 +103,6 @@ Error Config::addSaveTemps(std::string OutputFileName,
 static std::unique_ptr<TargetMachine>
 createTargetMachine(const Config &Conf, const Target *TheTarget, Module &M) {
   const Triple &TheTriple = M.getTargetTriple();
-  SubtargetFeatures Features;
-  for (const std::string &A : Conf.MAttrs)
-    Features.AddFeature(A);
 
   std::optional<Reloc::Model> RelocModel;
   if (Conf.RelocModel)
@@ -130,7 +126,7 @@ createTargetMachine(const Config &Conf, const Target *TheTarget, Module &M) {
   TargetOpts.MCOptions.LibraryOptions = &M.getContext().getLibraryOptions();
 
   std::unique_ptr<TargetMachine> TM(TheTarget->createTargetMachine(
-      TheTriple, Conf.CPU, Features.getString(), TargetOpts, RelocModel,
+      TheTriple, Conf.CPU, "", TargetOpts, RelocModel,
       CodeModel, Conf.CGOptLevel));
 
   assert(TM && "Failed to create target machine");

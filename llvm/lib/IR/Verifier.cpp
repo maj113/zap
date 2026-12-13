@@ -64,7 +64,6 @@
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/AttributeMask.h"
 #include "llvm/IR/Attributes.h"
-#include "llvm/IR/AutoUpgrade.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/BundleAttributes.h"
 #include "llvm/IR/CFG.h"
@@ -1096,10 +1095,18 @@ void Verifier::visitMDNode(const MDNode &BaseMD,
     }
 
     // Enforce the single-operand form of the loop enable/disable pairs.
+    static constexpr StringLiteral BooleanLoopTags[] = {
+        "llvm.loop.distribute.enable",
+        "llvm.loop.distribute.disable",
+        "llvm.loop.vectorize.enable",
+        "llvm.loop.vectorize.disable",
+        "llvm.loop.vectorize.predicate.enable",
+        "llvm.loop.vectorize.predicate.disable",
+        "llvm.loop.vectorize.scalable.enable",
+        "llvm.loop.vectorize.scalable.disable"};
     if (CurrentMD->getNumOperands() > 0 &&
-        any_of(OldBooleanLoopTags, [CurrentMD](const BooleanLoopTags &Tags) {
-          return CurrentMD->getOperand(0).equalsStr(Tags.Enable) ||
-                 CurrentMD->getOperand(0).equalsStr(Tags.Disable);
+        any_of(BooleanLoopTags, [CurrentMD](StringLiteral Tag) {
+          return CurrentMD->getOperand(0).equalsStr(Tag);
         }))
       Check(CurrentMD->getNumOperands() == 1,
             "Expecting only the metadata name", CurrentMD);

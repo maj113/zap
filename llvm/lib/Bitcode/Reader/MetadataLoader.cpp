@@ -24,7 +24,6 @@
 #include "llvm/Bitcode/LLVMBitCodes.h"
 #include "llvm/Bitstream/BitstreamReader.h"
 #include "llvm/IR/Argument.h"
-#include "llvm/IR/AutoUpgrade.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -73,14 +72,6 @@ class BitcodeReaderMetadataList {
   /// The set of indices in MetadataPtrs above of Metadata that need to be
   /// resolved.
   SmallDenseSet<unsigned, 1> UnresolvedNodes;
-
-  /// Structures for resolving old type refs.
-  struct {
-    SmallDenseMap<MDString *, TempMDTuple, 1> Unknown;
-    SmallDenseMap<MDString *, DICompositeType *, 1> Final;
-    SmallDenseMap<MDString *, DICompositeType *, 1> FwdDecls;
-    SmallVector<std::pair<TrackingMDRef, TempMDTuple>, 1> Arrays;
-  } OldTypeRefs;
 
   LLVMContext &Context;
 
@@ -140,18 +131,6 @@ public:
     assert(hasFwdRefs());
     return *ForwardReference.begin();
   }
-
-  /// Upgrade a type that had an MDString reference.
-  void addTypeRef(MDString &UUID, DICompositeType &CT);
-
-  /// Upgrade a type that had an MDString reference.
-  Metadata *upgradeTypeRef(Metadata *MaybeUUID);
-
-  /// Upgrade a type array that may have MDString references.
-  Metadata *upgradeTypeArray(Metadata *MaybeTuple);
-
-private:
-  Metadata *resolveTypeArray(Metadata *MaybeTuple);
 };
 } // namespace
 
@@ -219,28 +198,6 @@ void BitcodeReaderMetadataList::tryToResolveCycles() {
     // Still forward references... can't resolve cycles.
     return;
 
-  // Give up on finding a full definition for any forward decls that remain.
-  for (const auto &[UUID, CT] : OldTypeRefs.FwdDecls)
-    OldTypeRefs.Final.try_emplace(UUID, CT);
-  OldTypeRefs.FwdDecls.clear();
-
-  // Upgrade from old type ref arrays.  In strange cases, this could add to
-  // OldTypeRefs.Unknown.
-  for (const auto &Array : OldTypeRefs.Arrays)
-    Array.second->replaceAllUsesWith(resolveTypeArray(Array.first.get()));
-  OldTypeRefs.Arrays.clear();
-
-  // Replace old string-based type refs with the resolved node, if possible.
-  // If we haven't seen the node, leave it to the verifier to complain about
-  // the invalid string reference.
-  for (const auto &Ref : OldTypeRefs.Unknown) {
-    if (DICompositeType *CT = OldTypeRefs.Final.lookup(Ref.first))
-      Ref.second->replaceAllUsesWith(CT);
-    else
-      Ref.second->replaceAllUsesWith(Ref.first);
-  }
-  OldTypeRefs.Unknown.clear();
-
   if (UnresolvedNodes.empty())
     // Nothing to do.
     return;
@@ -258,119 +215,6 @@ void BitcodeReaderMetadataList::tryToResolveCycles() {
 
   // Make sure we return early again until there's another unresolved ref.
   UnresolvedNodes.clear();
-}
-
-void BitcodeReaderMetadataList::addTypeRef(MDString &UUID,
-                                           DICompositeType &CT) {
-  assert(CT.getRawIdentifier() == &UUID && "Mismatched UUID");
-  if (CT.isForwardDecl())
-    OldTypeRefs.FwdDecls.insert(std::make_pair(&UUID, &CT));
-  else
-    OldTypeRefs.Final.insert(std::make_pair(&UUID, &CT));
-}
-
-Metadata *BitcodeReaderMetadataList::upgradeTypeRef(Metadata *MaybeUUID) {
-  auto *UUID = dyn_cast_or_null<MDString>(MaybeUUID);
-  if (LLVM_LIKELY(!UUID))
-    return MaybeUUID;
-
-  if (auto *CT = OldTypeRefs.Final.lookup(UUID))
-    return CT;
-
-  auto &Ref = OldTypeRefs.Unknown[UUID];
-  if (!Ref)
-    Ref = MDNode::getTemporary(Context, {});
-  return Ref.get();
-}
-
-Metadata *BitcodeReaderMetadataList::upgradeTypeArray(Metadata *MaybeTuple) {
-  auto *Tuple = dyn_cast_or_null<MDTuple>(MaybeTuple);
-  if (!Tuple || Tuple->isDistinct())
-    return MaybeTuple;
-
-  // Look through the array immediately if possible.
-  if (!Tuple->isTemporary())
-    return resolveTypeArray(Tuple);
-
-  // Create and return a placeholder to use for now.  Eventually
-  // resolveTypeArrays() will be resolve this forward reference.
-  OldTypeRefs.Arrays.emplace_back(
-      std::piecewise_construct, std::forward_as_tuple(Tuple),
-      std::forward_as_tuple(MDTuple::getTemporary(Context, {})));
-  return OldTypeRefs.Arrays.back().second.get();
-}
-
-Metadata *BitcodeReaderMetadataList::resolveTypeArray(Metadata *MaybeTuple) {
-  auto *Tuple = dyn_cast_or_null<MDTuple>(MaybeTuple);
-  if (!Tuple || Tuple->isDistinct())
-    return MaybeTuple;
-
-  // Look through the DITypeArray, upgrading each DIType *.
-  SmallVector<Metadata *, 32> Ops;
-  Ops.reserve(Tuple->getNumOperands());
-  for (Metadata *MD : Tuple->operands())
-    Ops.push_back(upgradeTypeRef(MD));
-
-  return MDTuple::get(Context, Ops);
-}
-
-/// Rebuild the alias scope or domain \p Old with \p Ops, keeping its identity:
-/// a self reference has to point at the replacement, and a distinct node must
-/// not be uniqued. The first operand of both a scope and a domain is its name,
-/// which is either a string or a self reference.
-static MDNode *rebuildScopeOrDomainNode(MDNode *Old,
-                                        SmallVectorImpl<Metadata *> &Ops) {
-  LLVMContext &Context = Old->getContext();
-  if (Ops[0] != Old)
-    return Old->isDistinct() ? MDNode::getDistinct(Context, Ops)
-                             : MDNode::get(Context, Ops);
-
-  Ops[0] = nullptr;
-  MDNode *New = MDNode::getDistinct(Context, Ops);
-  New->replaceOperandWith(0, New);
-  return New;
-}
-
-static MDNode *upgradeAliasScopeDomain(MDNode *Domain,
-                                       DenseMap<MDNode *, MDNode *> &Upgraded) {
-  unsigned NumOperands = Domain->getNumOperands();
-  bool HadDescription = NumOperands == 2;
-  // Already upgraded, or invalid and left to the verifier.
-  if (NumOperands == 0 || NumOperands > 2 ||
-      (HadDescription && mdconst::hasa<ConstantInt>(Domain->getOperand(1))))
-    return Domain;
-
-  MDNode *&Upgrade = Upgraded[Domain];
-  if (Upgrade)
-    return Upgrade;
-
-  LLVMContext &Context = Domain->getContext();
-  SmallVector<Metadata *, 3> Ops = {
-      Domain->getOperand(0),
-      ConstantAsMetadata::get(ConstantInt::getFalse(Context))};
-  if (HadDescription)
-    Ops.push_back(Domain->getOperand(1));
-
-  Upgrade = rebuildScopeOrDomainNode(Domain, Ops);
-  return Upgrade;
-}
-
-static MDNode *upgradeAliasScope(MDNode *Scope,
-                                 DenseMap<MDNode *, MDNode *> &Upgraded) {
-  if (MDNode *Upgrade = Upgraded.lookup(Scope))
-    return Upgrade;
-
-  auto *Domain = cast<MDNode>(Scope->getOperand(1));
-
-  MDNode *UpgradedDomain = upgradeAliasScopeDomain(Domain, Upgraded);
-  if (UpgradedDomain == Domain)
-    return Scope;
-
-  SmallVector<Metadata *, 3> Ops(Scope->op_begin(), Scope->op_end());
-  Ops[1] = UpgradedDomain;
-  MDNode *Upgrade = rebuildScopeOrDomainNode(Scope, Ops);
-  Upgraded[Scope] = Upgrade;
-  return Upgrade;
 }
 
 namespace {
@@ -480,14 +324,6 @@ class MetadataLoader::MetadataLoaderImpl {
   /// populated.
   void lazyLoadOneMetadata(unsigned Idx, PlaceholderQueue &Placeholders);
 
-  // Keep mapping of seens pair of old-style CU <-> SP, and update pointers to
-  // point from SP to CU after a block is completly parsed.
-  std::vector<std::pair<DICompileUnit *, unsigned>> CUSubprograms;
-
-  /// Functions that need to be matched with subprograms when upgrading old
-  /// metadata.
-  SmallDenseMap<Function *, DISubprogram *, 16> FunctionsWithSPs;
-
   /// retainedNodes of these subprograms should be cleaned up from incorrectly
   /// scoped local types.
   /// See \ref DISubprogram::cleanupRetainedNodes.
@@ -495,19 +331,6 @@ class MetadataLoader::MetadataLoaderImpl {
 
   // Map the bitcode's custom MDKind ID to the Module's MDKind ID.
   DenseMap<unsigned, unsigned> MDKindMap;
-
-  bool StripTBAA = false;
-  bool HasSeenOldLoopTags = false;
-
-  /// Rebuilt alias scopes and domains, so that upgraded domains get reused
-  /// correctly and to memoize.
-  DenseMap<MDNode *, MDNode *> UpgradedAliasScopes;
-  bool NeedUpgradeToDIGlobalVariableExpression = false;
-  bool NeedDeclareExpressionUpgrade = false;
-
-  /// Map DIGlobalVariable to generated DIGlobalVariable, if any.
-  DenseMap<DIGlobalVariable *, DIGlobalVariableExpression *>
-      GlobalVariableExpression;
 
   /// Map DILocalScope to the enclosing DISubprogram, if any.
   DenseMap<DILocalScope *, DISubprogram *> ParentSubprogram;
@@ -525,57 +348,6 @@ class MetadataLoader::MetadataLoaderImpl {
   Error parseMetadataKindRecord(SmallVectorImpl<uint64_t> &Record);
 
   void resolveForwardRefsAndPlaceholders(PlaceholderQueue &Placeholders);
-
-  /// Upgrade old-style CU <-> SP pointers to point from SP to CU.
-  void upgradeCUSubprograms() {
-    for (auto CU_SP : CUSubprograms)
-      if (auto *SPs =
-              dyn_cast_or_null<MDTuple>(MetadataList.lookup(CU_SP.second - 1)))
-        for (auto &Op : SPs->operands())
-          if (auto *SP = dyn_cast_or_null<DISubprogram>(Op))
-            SP->replaceUnit(CU_SP.first);
-    CUSubprograms.clear();
-  }
-
-  /// Upgrade old-style bare DIGlobalVariables to DIGlobalVariableExpressions.
-  void upgradeCUVariables() {
-    if (!NeedUpgradeToDIGlobalVariableExpression)
-      return;
-
-    // Upgrade list of variables attached to the CUs.
-    if (NamedMDNode *CUNodes = TheModule.getNamedMetadata("llvm.dbg.cu"))
-      for (unsigned I = 0, E = CUNodes->getNumOperands(); I != E; ++I) {
-        auto *CU = cast<DICompileUnit>(CUNodes->getOperand(I));
-        if (auto *GVs = dyn_cast_or_null<MDTuple>(CU->getRawGlobalVariables()))
-          for (unsigned I = 0; I < GVs->getNumOperands(); I++)
-            if (auto *GV =
-                    dyn_cast_or_null<DIGlobalVariable>(GVs->getOperand(I))) {
-              DIGlobalVariableExpression *&DGVE = GlobalVariableExpression[GV];
-              if (!DGVE) {
-                DGVE = DIGlobalVariableExpression::getDistinct(
-                    Context, GV, DIExpression::get(Context, {}));
-              }
-              GVs->replaceOperandWith(I, DGVE);
-            }
-      }
-
-    // Upgrade variables attached to globals.
-    for (auto &GV : TheModule.globals()) {
-      SmallVector<MDNode *, 1> MDs;
-      GV.getMetadata(LLVMContext::MD_dbg, MDs);
-      GV.eraseMetadata(LLVMContext::MD_dbg);
-      for (auto *MD : MDs)
-        if (auto *DGV = dyn_cast<DIGlobalVariable>(MD)) {
-          DIGlobalVariableExpression *&DGVE = GlobalVariableExpression[DGV];
-          if (!DGVE) {
-            DGVE = DIGlobalVariableExpression::getDistinct(
-                Context, DGV, DIExpression::get(Context, {}));
-          }
-          GV.addMetadata(LLVMContext::MD_dbg, *DGVE);
-        } else
-          GV.addMetadata(LLVMContext::MD_dbg, *MD);
-    }
-  }
 
   DISubprogram *findEnclosingSubprogram(DILocalScope *S) {
     if (!S)
@@ -659,143 +431,14 @@ class MetadataLoader::MetadataLoaderImpl {
     ParentSubprogram.clear();
   }
 
-  /// Remove a leading DW_OP_deref from DIExpressions in a dbg.declare that
-  /// describes a function argument.
-  void upgradeDeclareExpressions(Function &F) {
-    if (!NeedDeclareExpressionUpgrade)
-      return;
-
-    auto UpdateDeclareIfNeeded = [&](auto *Declare) {
-      auto *DIExpr = Declare->getExpression();
-      if (!DIExpr || !DIExpr->startsWithDeref() ||
-          !isa_and_nonnull<Argument>(Declare->getAddress()))
-        return;
-      SmallVector<uint64_t, 8> Ops;
-      Ops.append(std::next(DIExpr->elements_begin()), DIExpr->elements_end());
-      Declare->setExpression(DIExpression::get(Context, Ops));
-    };
-
-    for (auto &BB : F)
-      for (auto &I : BB) {
-        for (DbgVariableRecord &DVR : filterDbgVars(I.getDbgRecordRange())) {
-          if (DVR.isDbgDeclare())
-            UpdateDeclareIfNeeded(&DVR);
-        }
-        if (auto *DDI = dyn_cast<DbgDeclareInst>(&I))
-          UpdateDeclareIfNeeded(DDI);
-      }
-  }
-
-  /// Upgrade the expression from previous versions.
-  Error upgradeDIExpression(uint64_t FromVersion,
-                            MutableArrayRef<uint64_t> &Expr,
-                            SmallVectorImpl<uint64_t> &Buffer) {
-    auto N = Expr.size();
-    switch (FromVersion) {
-    default:
-      return error("Invalid record");
-    case 0:
-      if (N >= 3 && Expr[N - 3] == dwarf::DW_OP_bit_piece)
-        Expr[N - 3] = dwarf::DW_OP_LLVM_fragment;
-      [[fallthrough]];
-    case 1:
-      // Move DW_OP_deref to the end.
-      if (N && Expr[0] == dwarf::DW_OP_deref) {
-        auto End = Expr.end();
-        if (Expr.size() >= 3 &&
-            *std::prev(End, 3) == dwarf::DW_OP_LLVM_fragment)
-          End = std::prev(End, 3);
-        std::move(std::next(Expr.begin()), End, Expr.begin());
-        *std::prev(End) = dwarf::DW_OP_deref;
-      }
-      NeedDeclareExpressionUpgrade = true;
-      [[fallthrough]];
-    case 2: {
-      // Change DW_OP_plus to DW_OP_plus_uconst.
-      // Change DW_OP_minus to DW_OP_uconst, DW_OP_minus
-      auto SubExpr = ArrayRef<uint64_t>(Expr);
-      while (!SubExpr.empty()) {
-        // Skip past other operators with their operands
-        // for this version of the IR, obtained from
-        // from historic DIExpression::ExprOperand::getSize().
-        size_t HistoricSize;
-        switch (SubExpr.front()) {
-        default:
-          HistoricSize = 1;
-          break;
-        case dwarf::DW_OP_constu:
-        case dwarf::DW_OP_minus:
-        case dwarf::DW_OP_plus:
-          HistoricSize = 2;
-          break;
-        case dwarf::DW_OP_LLVM_fragment:
-          HistoricSize = 3;
-          break;
-        }
-
-        // If the expression is malformed, make sure we don't
-        // copy more elements than we should.
-        HistoricSize = std::min(SubExpr.size(), HistoricSize);
-        ArrayRef<uint64_t> Args = SubExpr.slice(1, HistoricSize - 1);
-
-        switch (SubExpr.front()) {
-        case dwarf::DW_OP_plus:
-          Buffer.push_back(dwarf::DW_OP_plus_uconst);
-          Buffer.append(Args.begin(), Args.end());
-          break;
-        case dwarf::DW_OP_minus:
-          Buffer.push_back(dwarf::DW_OP_constu);
-          Buffer.append(Args.begin(), Args.end());
-          Buffer.push_back(dwarf::DW_OP_minus);
-          break;
-        default:
-          Buffer.push_back(*SubExpr.begin());
-          Buffer.append(Args.begin(), Args.end());
-          break;
-        }
-
-        // Continue with remaining elements.
-        SubExpr = SubExpr.slice(HistoricSize);
-      }
-      Expr = MutableArrayRef<uint64_t>(Buffer);
-      [[fallthrough]];
-    }
-    case 3:
-      // Up-to-date!
-      break;
-    }
-
-    return Error::success();
-  }
-
-  /// Specifies which kind of debug info upgrade should be performed.
-  ///
-  /// The upgrade of compile units' enums: and imports: fields is performed
-  /// only when module level metadata block is loaded (i.e. all elements of
-  /// "llvm.dbg.cu" named metadata node are loaded).
-  enum class DebugInfoUpgradeMode {
-    /// No debug info upgrade.
-    None,
-    /// Debug info upgrade after loading function-level metadata block.
-    Partial,
-    /// Debug info upgrade after loading module-level metadata block.
-    ModuleLevel,
-  };
-
-  void upgradeDebugInfo(DebugInfoUpgradeMode Mode) {
-    if (Mode == DebugInfoUpgradeMode::None)
-      return;
-    upgradeCUSubprograms();
-    upgradeCUVariables();
-    if (Mode == DebugInfoUpgradeMode::ModuleLevel)
-      upgradeCULocals();
-  }
-
-  /// Prepare loaded metadata nodes to be used by loader clients.
+  /// Prepare loaded metadata nodes to be used by loader clients. Function-local
+  /// entities in the compile units' lists move to their subprograms once the
+  /// module-level block (all of "llvm.dbg.cu") is loaded.
   void resolveLoadedMetadata(PlaceholderQueue &Placeholders,
-                             DebugInfoUpgradeMode DIUpgradeMode) {
+                             bool ModuleLevel = false) {
     resolveForwardRefsAndPlaceholders(Placeholders);
-    upgradeDebugInfo(DIUpgradeMode);
+    if (ModuleLevel)
+      upgradeCULocals();
     DISubprogram::cleanupRetainedNodes(NewDistinctSPs);
     NewDistinctSPs.clear();
   }
@@ -825,39 +468,10 @@ public:
     if (ID < (MDStringRef.size() + GlobalMetadataBitPosIndex.size())) {
       PlaceholderQueue Placeholders;
       lazyLoadOneMetadata(ID, Placeholders);
-      resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
+      resolveLoadedMetadata(Placeholders);
       return MetadataList.lookup(ID);
     }
     return MetadataList.getMetadataFwdRef(ID);
-  }
-
-  DISubprogram *lookupSubprogramForFunction(Function *F) {
-    return FunctionsWithSPs.lookup(F);
-  }
-
-  bool hasSeenOldLoopTags() const { return HasSeenOldLoopTags; }
-
-  /// Mark any domains in \p ScopeList that don't have a disjointness
-  /// flag as non-disjoint. Returns the original list if there are no changes.
-  MDNode *upgradeAliasScopeList(MDNode *ScopeList) {
-    if (MDNode *Upgrade = UpgradedAliasScopes.lookup(ScopeList))
-      return Upgrade;
-
-    SmallVector<Metadata *, 4> Ops;
-    bool Changed = false;
-    for (const MDOperand &Op : ScopeList->operands()) {
-      Metadata *Scope = Op;
-      if (auto *ScopeNode = dyn_cast<MDNode>(Op))
-        Scope = upgradeAliasScope(ScopeNode, UpgradedAliasScopes);
-      Changed |= Scope != Op.get();
-      Ops.push_back(Scope);
-    }
-    if (!Changed)
-      return ScopeList;
-
-    MDNode *Upgrade = MDNode::get(ScopeList->getContext(), Ops);
-    UpgradedAliasScopes[ScopeList] = Upgrade;
-    return Upgrade;
   }
 
   Error parseMetadataAttachment(Function &F,
@@ -865,12 +479,9 @@ public:
 
   Error parseMetadataKinds();
 
-  void setStripTBAA(bool Value) { StripTBAA = Value; }
-  bool isStrippingTBAA() const { return StripTBAA; }
 
   unsigned size() const { return MetadataList.size(); }
   void shrinkTo(unsigned N) { MetadataList.shrinkTo(N); }
-  void upgradeDebugIntrinsics(Function &F) { upgradeDeclareExpressions(F); }
 };
 
 Expected<bool>
@@ -1022,9 +633,6 @@ MetadataLoader::MetadataLoaderImpl::lazyLoadModuleMetadataBlock() {
         break;
       }
       case bitc::METADATA_KIND:
-      case bitc::METADATA_STRING_OLD:
-      case bitc::METADATA_OLD_FN_NODE:
-      case bitc::METADATA_OLD_NODE:
       case bitc::METADATA_VALUE:
       case bitc::METADATA_DISTINCT_NODE:
       case bitc::METADATA_NODE:
@@ -1172,8 +780,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
 
   SmallVector<uint64_t, 64> Record;
   PlaceholderQueue Placeholders;
-  auto DIUpgradeMode = ModuleLevel ? DebugInfoUpgradeMode::ModuleLevel
-                                   : DebugInfoUpgradeMode::Partial;
 
   // We lazy-load module-level metadata: we build an index for each record, and
   // then load individual record as needed, starting with the named metadata.
@@ -1197,7 +803,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
 
       // Reading the named metadata created forward references and/or
       // placeholders, that we flush here.
-      resolveLoadedMetadata(Placeholders, DIUpgradeMode);
+      resolveLoadedMetadata(Placeholders, ModuleLevel);
       // Return at the beginning of the block, since it is easy to skip it
       // entirely from there.
       Stream.ReadBlockEnd(); // Pop the abbrev block context.
@@ -1227,7 +833,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadata(bool ModuleLevel) {
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      resolveLoadedMetadata(Placeholders, DIUpgradeMode);
+      resolveLoadedMetadata(Placeholders, ModuleLevel);
       return Error::success();
     case BitstreamEntry::Record:
       // The interesting case.
@@ -1383,11 +989,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     return cast_or_null<MDString>(MDS);
   };
 
-  // Support for old type refs.
-  auto getDITypeRefOrNull = [&](unsigned ID) {
-    return MetadataList.upgradeTypeRef(getMDOrNull(ID));
-  };
-
   auto getMetadataOrConstant = [&](bool IsMetadata,
                                    uint64_t Entry) -> Metadata * {
     if (IsMetadata)
@@ -1424,70 +1025,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
         return error("Invalid named metadata: expect fwd ref to MDNode");
       NMD->addOperand(MD);
     }
-    break;
-  }
-  case bitc::METADATA_OLD_FN_NODE: {
-    // Deprecated, but still needed to read old bitcode files.
-    // This is a LocalAsMetadata record, the only type of function-local
-    // metadata.
-    if (Record.size() % 2 == 1)
-      return error("Invalid record");
-
-    // If this isn't a LocalAsMetadata record, we're dropping it.  This used
-    // to be legal, but there's no upgrade path.
-    auto dropRecord = [&] {
-      MetadataList.assignValue(MDNode::get(Context, {}), NextMetadataNo);
-      NextMetadataNo++;
-    };
-    if (Record.size() != 2) {
-      dropRecord();
-      break;
-    }
-
-    unsigned TyID = Record[0];
-    Type *Ty = Callbacks.GetTypeByID(TyID);
-    if (!Ty || Ty->isMetadataTy() || Ty->isVoidTy()) {
-      dropRecord();
-      break;
-    }
-
-    Value *V = ValueList.getValueFwdRef(Record[1], Ty, TyID,
-                                        /*ConstExprInsertBB*/ nullptr);
-    if (!V)
-      return error("Invalid value reference from old fn metadata");
-
-    MetadataList.assignValue(LocalAsMetadata::get(V), NextMetadataNo);
-    NextMetadataNo++;
-    break;
-  }
-  case bitc::METADATA_OLD_NODE: {
-    // Deprecated, but still needed to read old bitcode files.
-    if (Record.size() % 2 == 1)
-      return error("Invalid record");
-
-    unsigned Size = Record.size();
-    SmallVector<Metadata *, 8> Elts;
-    for (unsigned i = 0; i != Size; i += 2) {
-      unsigned TyID = Record[i];
-      Type *Ty = Callbacks.GetTypeByID(TyID);
-      if (!Ty)
-        return error("Invalid record");
-      if (Ty->isMetadataTy())
-        Elts.push_back(getMD(Record[i + 1]));
-      else if (!Ty->isVoidTy()) {
-        Value *V = getValueFwdRef(ValueList, Record[i + 1], Ty, TyID);
-        if (!V)
-          return error("Invalid value reference from old metadata");
-        Metadata *MD = ValueAsMetadata::get(V);
-        assert(isa<ConstantAsMetadata>(MD) &&
-               "Expected non-function-local metadata");
-        callMDTypeCallback(&MD, TyID);
-        Elts.push_back(MD);
-      } else
-        Elts.push_back(nullptr);
-    }
-    MetadataList.assignValue(MDNode::get(Context, Elts), NextMetadataNo);
-    NextMetadataNo++;
     break;
   }
   case bitc::METADATA_VALUE: {
@@ -1806,10 +1343,10 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
         GET_OR_DISTINCT(DIDerivedType,
                         (Context, Record[1], getMDString(Record[2]),
                          getMDOrNull(Record[3]), Record[4],
-                         getDITypeRefOrNull(Record[5]),
-                         getDITypeRefOrNull(Record[6]), SizeInBits, Record[8],
+                         getMDOrNull(Record[5]),
+                         getMDOrNull(Record[6]), SizeInBits, Record[8],
                          OffsetInBits, DWARFAddressSpace, PtrAuthData, Flags,
-                         getDITypeRefOrNull(Record[11]), Annotations)),
+                         getMDOrNull(Record[11]), Annotations)),
         NextMetadataNo);
     NextMetadataNo++;
     break;
@@ -1829,7 +1366,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
                         (Context, getMDString(Record[1]),
                          getMDOrNull(Record[2]), Record[3],
                          getMDOrNull(Record[4]), SizeInBits, Record[6], Flags,
-                         getDITypeRefOrNull(Record[8]), getMDOrNull(Record[9]),
+                         getMDOrNull(Record[8]), getMDOrNull(Record[9]),
                          getMDOrNull(Record[10]), getMDOrNull(Record[11]),
                          getMDOrNull(Record[12]))),
         NextMetadataNo);
@@ -1843,13 +1380,12 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     // If we have a UUID and this is not a forward declaration, lookup the
     // mapping.
     IsDistinct = Record[0] & 0x1;
-    bool IsNotUsedInTypeRef = Record[0] & 2;
     bool SizeIsMetadata = Record[0] & 4;
     unsigned Tag = Record[1];
     MDString *Name = getMDString(Record[2]);
     Metadata *File = getMDOrNull(Record[3]);
     unsigned Line = Record[4];
-    Metadata *Scope = getDITypeRefOrNull(Record[5]);
+    Metadata *Scope = getMDOrNull(Record[5]);
     Metadata *BaseType = nullptr;
     if (Record[8] > (uint64_t)std::numeric_limits<uint32_t>::max())
       return error("Alignment value is too large");
@@ -1901,12 +1437,12 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       if (!NameStr.contains('<') || NameStr.starts_with("_STN|"))
         TemplateParams = getMDOrNull(Record[14]);
     } else {
-      BaseType = getDITypeRefOrNull(Record[6]);
+      BaseType = getMDOrNull(Record[6]);
 
       OffsetInBits = getMetadataOrConstant(SizeIsMetadata, Record[9]);
 
       Elements = getMDOrNull(Record[11]);
-      VTableHolder = getDITypeRefOrNull(Record[13]);
+      VTableHolder = getMDOrNull(Record[13]);
       TemplateParams = getMDOrNull(Record[14]);
       if (Record.size() > 16)
         Discriminator = getMDOrNull(Record[16]);
@@ -1952,8 +1488,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
            VTableHolder, TemplateParams, Identifier, Discriminator,
            DataLocation, Associated, Allocated, Rank, Annotations,
            Specification, NumExtraInhabitants, BitStride));
-    if (!IsNotUsedInTypeRef && Identifier)
-      MetadataList.addTypeRef(*Identifier, *cast<DICompositeType>(CT));
 
     MetadataList.assignValue(CT, NextMetadataNo);
     NextMetadataNo++;
@@ -1962,14 +1496,11 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
   case bitc::METADATA_SUBROUTINE_TYPE: {
     if (Record.size() < 3 || Record.size() > 4)
       return error("Invalid record");
-    bool IsOldTypeArray = Record[0] < 2;
     unsigned CC = (Record.size() > 3) ? Record[3] : 0;
 
     IsDistinct = Record[0] & 0x1;
     DINode::DIFlags Flags = static_cast<DINode::DIFlags>(Record[1]);
     Metadata *Types = getMDOrNull(Record[2]);
-    if (LLVM_UNLIKELY(IsOldTypeArray))
-      Types = MetadataList.upgradeTypeArray(Types);
 
     MetadataList.assignValue(
         GET_OR_DISTINCT(DISubroutineType, (Context, Flags, CC, Types)),
@@ -2068,128 +1599,51 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
 
     MetadataList.assignValue(CU, NextMetadataNo);
     NextMetadataNo++;
-
-    // Move the Upgrade the list of subprograms.
-    if (Record[11])
-      CUSubprograms.push_back({CU, Record[11]});
     break;
   }
   case bitc::METADATA_SUBPROGRAM: {
     if (Record.size() < 18 || Record.size() > 22)
       return error("Invalid record");
 
-    bool HasSPFlags = Record[0] & 4;
-
-    DINode::DIFlags Flags;
-    DISubprogram::DISPFlags SPFlags;
-    if (!HasSPFlags)
-      Flags = static_cast<DINode::DIFlags>(Record[11 + 2]);
-    else {
-      Flags = static_cast<DINode::DIFlags>(Record[11]);
-      SPFlags = static_cast<DISubprogram::DISPFlags>(Record[9]);
-    }
-
-    // Support for old metadata when
-    // subprogram specific flags are placed in DIFlags.
-    const unsigned DIFlagMainSubprogram = 1 << 21;
-    bool HasOldMainSubprogramFlag = Flags & DIFlagMainSubprogram;
-    if (HasOldMainSubprogramFlag)
-      // Remove old DIFlagMainSubprogram from DIFlags.
-      // Note: This assumes that any future use of bit 21 defaults to it
-      // being 0.
-      Flags &= ~static_cast<DINode::DIFlags>(DIFlagMainSubprogram);
-
-    if (HasOldMainSubprogramFlag && HasSPFlags)
-      SPFlags |= DISubprogram::SPFlagMainSubprogram;
-    else if (!HasSPFlags)
-      SPFlags = DISubprogram::toSPFlags(
-          /*IsLocalToUnit=*/Record[7], /*IsDefinition=*/Record[8],
-          /*IsOptimized=*/Record[14], /*Virtuality=*/Record[11],
-          /*IsMainSubprogram=*/HasOldMainSubprogramFlag);
+    // [distinct | unit | spflags, scope, name, linkageName, file, line, type,
+    //  scopeLine, containingType, spFlags, virtualIndex, flags, unit,
+    //  templateParams, declaration, retainedNodes, thisAdjustment,
+    //  thrownTypes, annotations?, targetFuncName?, keyInstructions?]
+    if ((Record[0] & 6) != 6)
+      return error("Invalid record");
+    auto Flags = static_cast<DINode::DIFlags>(Record[11]);
+    auto SPFlags = static_cast<DISubprogram::DISPFlags>(Record[9]);
 
     // All definitions should be distinct.
     IsDistinct = (Record[0] & 1) || (SPFlags & DISubprogram::SPFlagDefinition);
-    // Version 1 has a Function as Record[15].
-    // Version 2 has removed Record[15].
-    // Version 3 has the Unit as Record[15].
-    // Version 4 added thisAdjustment.
-    // Version 5 repacked flags into DISPFlags, changing many element numbers.
-    bool HasUnit = Record[0] & 2;
-    if (!HasSPFlags && HasUnit && Record.size() < 19)
-      return error("Invalid record");
-    if (HasSPFlags && !HasUnit)
-      return error("Invalid record");
-    // Accommodate older formats.
-    bool HasFn = false;
-    bool HasThisAdj = true;
-    bool HasThrownTypes = true;
-    bool HasAnnotations = false;
-    bool HasTargetFuncName = false;
-    unsigned OffsetA = 0;
-    unsigned OffsetB = 0;
-    // Key instructions won't be enabled in old-format bitcode, so only
-    // check it if HasSPFlags is true.
-    bool UsesKeyInstructions = false;
-    if (!HasSPFlags) {
-      OffsetA = 2;
-      OffsetB = 2;
-      if (Record.size() >= 19) {
-        HasFn = !HasUnit;
-        OffsetB++;
-      }
-      HasThisAdj = Record.size() >= 20;
-      HasThrownTypes = Record.size() >= 21;
-    } else {
-      HasAnnotations = Record.size() >= 19;
-      HasTargetFuncName = Record.size() >= 20;
-      UsesKeyInstructions = Record.size() >= 21 ? Record[20] : 0;
-    }
-
-    Metadata *CUorFn = getMDOrNull(Record[12 + OffsetB]);
     DISubprogram *SP = GET_OR_DISTINCT(
         DISubprogram,
         (Context,
-         getDITypeRefOrNull(Record[1]),           // scope
-         getMDString(Record[2]),                  // name
-         getMDString(Record[3]),                  // linkageName
-         getMDOrNull(Record[4]),                  // file
-         Record[5],                               // line
-         getMDOrNull(Record[6]),                  // type
-         Record[7 + OffsetA],                     // scopeLine
-         getDITypeRefOrNull(Record[8 + OffsetA]), // containingType
-         Record[10 + OffsetA],                    // virtualIndex
-         HasThisAdj ? Record[16 + OffsetB] : 0,   // thisAdjustment
-         Flags,                                   // flags
-         SPFlags,                                 // SPFlags
-         HasUnit ? CUorFn : nullptr,              // unit
-         getMDOrNull(Record[13 + OffsetB]),       // templateParams
-         getMDOrNull(Record[14 + OffsetB]),       // declaration
-         getMDOrNull(Record[15 + OffsetB]),       // retainedNodes
-         HasThrownTypes ? getMDOrNull(Record[17 + OffsetB])
-                        : nullptr, // thrownTypes
-         HasAnnotations ? getMDOrNull(Record[18 + OffsetB])
-                        : nullptr, // annotations
-         HasTargetFuncName ? getMDString(Record[19 + OffsetB])
-                           : nullptr, // targetFuncName
-         UsesKeyInstructions));
+         getMDOrNull(Record[1]),                         // scope
+         getMDString(Record[2]),                         // name
+         getMDString(Record[3]),                         // linkageName
+         getMDOrNull(Record[4]),                         // file
+         Record[5],                                      // line
+         getMDOrNull(Record[6]),                         // type
+         Record[7],                                      // scopeLine
+         getMDOrNull(Record[8]),                         // containingType
+         Record[10],                                     // virtualIndex
+         Record[16],                                     // thisAdjustment
+         Flags,                                          // flags
+         SPFlags,                                        // SPFlags
+         getMDOrNull(Record[12]),                        // unit
+         getMDOrNull(Record[13]),                        // templateParams
+         getMDOrNull(Record[14]),                        // declaration
+         getMDOrNull(Record[15]),                        // retainedNodes
+         getMDOrNull(Record[17]),                        // thrownTypes
+         Record.size() >= 19 ? getMDOrNull(Record[18]) : nullptr, // annotations
+         Record.size() >= 20 ? getMDString(Record[19]) : nullptr, // targetFuncName
+         Record.size() >= 21 && Record[20]));            // keyInstructions
     MetadataList.assignValue(SP, NextMetadataNo);
     NextMetadataNo++;
 
     if (IsDistinct)
       NewDistinctSPs.push_back(SP);
-
-    // Upgrade sp->function mapping to function->sp mapping.
-    if (HasFn) {
-      if (auto *CMD = dyn_cast_or_null<ConstantAsMetadata>(CUorFn))
-        if (auto *F = dyn_cast<Function>(CMD->getValue())) {
-          if (F->isMaterializable())
-            // Defer until materialized; unmaterialized functions may not have
-            // metadata.
-            FunctionsWithSPs[F] = SP;
-          else if (!F->empty())
-            F->setSubprogram(SP);
-        }
-    }
     break;
   }
   case bitc::METADATA_LEXICAL_BLOCK: {
@@ -2282,7 +1736,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     MetadataList.assignValue(
         GET_OR_DISTINCT(DITemplateTypeParameter,
                         (Context, getMDString(Record[1]),
-                         getDITypeRefOrNull(Record[2]),
+                         getMDOrNull(Record[2]),
                          (Record.size() == 4) ? getMDOrNull(Record[3])
                                               : getMDOrNull(false))),
         NextMetadataNo);
@@ -2299,7 +1753,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
         GET_OR_DISTINCT(
             DITemplateValueParameter,
             (Context, Record[1], getMDString(Record[2]),
-             getDITypeRefOrNull(Record[3]),
+             getMDOrNull(Record[3]),
              (Record.size() == 6) ? getMDOrNull(Record[4]) : getMDOrNull(false),
              (Record.size() == 6) ? getMDOrNull(Record[5])
                                   : getMDOrNull(Record[4]))),
@@ -2312,84 +1766,22 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       return error("Invalid record");
 
     IsDistinct = Record[0] & 1;
-    unsigned Version = Record[0] >> 1;
-
-    if (Version == 2) {
-      Metadata *Annotations = nullptr;
-      if (Record.size() > 12)
-        Annotations = getMDOrNull(Record[12]);
-
-      MetadataList.assignValue(
-          GET_OR_DISTINCT(DIGlobalVariable,
-                          (Context, getMDOrNull(Record[1]),
-                           getMDString(Record[2]), getMDString(Record[3]),
-                           getMDOrNull(Record[4]), Record[5],
-                           getDITypeRefOrNull(Record[6]), Record[7], Record[8],
-                           getMDOrNull(Record[9]), getMDOrNull(Record[10]),
-                           Record[11], Annotations)),
-          NextMetadataNo);
-
-      NextMetadataNo++;
-    } else if (Version == 1) {
-      // No upgrade necessary. A null field will be introduced to indicate
-      // that no parameter information is available.
-      MetadataList.assignValue(
-          GET_OR_DISTINCT(
-              DIGlobalVariable,
-              (Context, getMDOrNull(Record[1]), getMDString(Record[2]),
-               getMDString(Record[3]), getMDOrNull(Record[4]), Record[5],
-               getDITypeRefOrNull(Record[6]), Record[7], Record[8],
-               getMDOrNull(Record[10]), nullptr, Record[11], nullptr)),
-          NextMetadataNo);
-
-      NextMetadataNo++;
-    } else if (Version == 0) {
-      // Upgrade old metadata, which stored a global variable reference or a
-      // ConstantInt here.
-      NeedUpgradeToDIGlobalVariableExpression = true;
-      Metadata *Expr = getMDOrNull(Record[9]);
-      uint32_t AlignInBits = 0;
-      if (Record.size() > 11) {
-        if (Record[11] > (uint64_t)std::numeric_limits<uint32_t>::max())
-          return error("Alignment value is too large");
-        AlignInBits = Record[11];
-      }
-      GlobalVariable *Attach = nullptr;
-      if (auto *CMD = dyn_cast_or_null<ConstantAsMetadata>(Expr)) {
-        if (auto *GV = dyn_cast<GlobalVariable>(CMD->getValue())) {
-          Attach = GV;
-          Expr = nullptr;
-        } else if (auto *CI = dyn_cast<ConstantInt>(CMD->getValue())) {
-          Expr = DIExpression::get(Context,
-                                   {dwarf::DW_OP_constu, CI->getZExtValue(),
-                                    dwarf::DW_OP_stack_value});
-        } else {
-          Expr = nullptr;
-        }
-      }
-      DIGlobalVariable *DGV = GET_OR_DISTINCT(
-          DIGlobalVariable,
-          (Context, getMDOrNull(Record[1]), getMDString(Record[2]),
-           getMDString(Record[3]), getMDOrNull(Record[4]), Record[5],
-           getDITypeRefOrNull(Record[6]), Record[7], Record[8],
-           getMDOrNull(Record[10]), nullptr, AlignInBits, nullptr));
-
-      DIGlobalVariableExpression *&DGVE = GlobalVariableExpression[DGV];
-      if (Attach || Expr) {
-        if (!DGVE) {
-          DGVE = DIGlobalVariableExpression::getDistinct(
-              Context, DGV, Expr ? Expr : DIExpression::get(Context, {}));
-        }
-      }
-      if (Attach)
-        Attach->addDebugInfo(DGVE);
-
-      auto *MDNode = Expr ? cast<Metadata>(DGVE) : cast<Metadata>(DGV);
-      MetadataList.assignValue(MDNode, NextMetadataNo);
-      NextMetadataNo++;
-    } else
+    if (Record[0] >> 1 != 2)
       return error("Invalid record");
+    Metadata *Annotations = nullptr;
+    if (Record.size() > 12)
+      Annotations = getMDOrNull(Record[12]);
 
+    MetadataList.assignValue(
+        GET_OR_DISTINCT(DIGlobalVariable,
+                        (Context, getMDOrNull(Record[1]),
+                         getMDString(Record[2]), getMDString(Record[3]),
+                         getMDOrNull(Record[4]), Record[5],
+                         getMDOrNull(Record[6]), Record[7], Record[8],
+                         getMDOrNull(Record[9]), getMDOrNull(Record[10]),
+                         Record[11], Annotations)),
+        NextMetadataNo);
+    NextMetadataNo++;
     break;
   }
   case bitc::METADATA_ASSIGN_ID: {
@@ -2431,7 +1823,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
                         (Context, getMDOrNull(Record[1 + HasTag]),
                          getMDString(Record[2 + HasTag]),
                          getMDOrNull(Record[3 + HasTag]), Record[4 + HasTag],
-                         getDITypeRefOrNull(Record[5 + HasTag]),
+                         getMDOrNull(Record[5 + HasTag]),
                          Record[6 + HasTag], Flags, AlignInBits, Annotations)),
         NextMetadataNo);
     NextMetadataNo++;
@@ -2469,12 +1861,9 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
       return error("Invalid record");
 
     IsDistinct = Record[0] & 1;
-    uint64_t Version = Record[0] >> 1;
-    auto Elts = MutableArrayRef<uint64_t>(Record).slice(1);
-
-    SmallVector<uint64_t, 6> Buffer;
-    if (Error Err = upgradeDIExpression(Version, Elts, Buffer))
-      return Err;
+    if (Record[0] >> 1 != 3)
+      return error("Invalid record");
+    auto Elts = ArrayRef<uint64_t>(Record).slice(1);
 
     MetadataList.assignValue(GET_OR_DISTINCT(DIExpression, (Context, Elts)),
                              NextMetadataNo);
@@ -2507,7 +1896,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
                          getMDOrNull(Record[2]), Record[3],
                          /*GetterName=*/getMDString(Record[5]),
                          /*SetterName=*/getMDString(Record[4]), Record[6],
-                         getDITypeRefOrNull(Record[7]))),
+                         getMDOrNull(Record[7]))),
         NextMetadataNo);
     NextMetadataNo++;
     break;
@@ -2520,7 +1909,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     MetadataList.assignValue(
         GET_OR_DISTINCT(DIProperty, (Context, getMDString(Record[1]),
                                      getMDOrNull(Record[2]), Record[3],
-                                     getDITypeRefOrNull(Record[4]),
+                                     getMDOrNull(Record[4]),
                                      getMDOrNull(Record[5]))),
         NextMetadataNo);
     NextMetadataNo++;
@@ -2536,7 +1925,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     MetadataList.assignValue(
         GET_OR_DISTINCT(DIImportedEntity,
                         (Context, Record[1], getMDOrNull(Record[2]),
-                         getDITypeRefOrNull(Record[3]),
+                         getMDOrNull(Record[3]),
                          HasFile ? getMDOrNull(Record[6]) : nullptr,
                          HasFile ? Record[4] : 0, getMDString(Record[5]),
                          HasElements ? getMDOrNull(Record[7]) : nullptr)),
@@ -2544,21 +1933,8 @@ Error MetadataLoader::MetadataLoaderImpl::parseOneMetadata(
     NextMetadataNo++;
     break;
   }
-  case bitc::METADATA_STRING_OLD: {
-    std::string String(Record.begin(), Record.end());
-
-    // Test for upgrading !llvm.loop.
-    HasSeenOldLoopTags |= mayBeOldLoopAttachmentTag(String);
-    Metadata *MD = MDString::get(Context, String);
-    MetadataList.assignValue(MD, NextMetadataNo);
-    NextMetadataNo++;
-    break;
-  }
   case bitc::METADATA_STRINGS: {
     auto CreateNextMDString = [&](StringRef Str) {
-      // Modern bitcode encodes MDStrings via this bulk record, so mirror the
-      // METADATA_STRING check above to arm the loop-attachment upgrader.
-      HasSeenOldLoopTags |= mayBeOldLoopAttachmentTag(Str);
       MetadataList.assignValue(MDString::get(Context, Str), NextMetadataNo);
       NextMetadataNo++;
     };
@@ -2679,7 +2055,7 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
     case BitstreamEntry::Error:
       return error("Malformed block");
     case BitstreamEntry::EndBlock:
-      resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
+      resolveLoadedMetadata(Placeholders);
       return Error::success();
     case BitstreamEntry::Record:
       // The interesting case.
@@ -2712,16 +2088,13 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
         auto I = MDKindMap.find(Kind);
         if (I == MDKindMap.end())
           return error("Invalid ID");
-        if (I->second == LLVMContext::MD_tbaa && StripTBAA)
-          continue;
-
         auto Idx = Record[i + 1];
         if (Idx < (MDStringRef.size() + GlobalMetadataBitPosIndex.size()) &&
             !MetadataList.lookup(Idx)) {
           // Load the attachment if it is in the lazy-loadable range and hasn't
           // been loaded yet.
           lazyLoadOneMetadata(Idx, Placeholders);
-          resolveLoadedMetadata(Placeholders, DebugInfoUpgradeMode::None);
+          resolveLoadedMetadata(Placeholders);
         }
 
         Metadata *Node = MetadataList.getMetadataFwdRef(Idx);
@@ -2732,21 +2105,6 @@ Error MetadataLoader::MetadataLoaderImpl::parseMetadataAttachment(
         MDNode *MD = dyn_cast_or_null<MDNode>(Node);
         if (!MD)
           return error("Invalid metadata attachment");
-
-        if (HasSeenOldLoopTags && I->second == LLVMContext::MD_loop)
-          MD = upgradeInstructionLoopAttachment(*MD);
-
-        if (I->second == LLVMContext::MD_tbaa) {
-          assert(!MD->isTemporary() && "should load MDs before attachments");
-          MD = UpgradeTBAANode(*MD);
-        } else if (I->second == LLVMContext::MD_tbaa_struct) {
-          assert(!MD->isTemporary() && "should load MDs before attachments");
-          MD = UpgradeTBAAStructNode(*MD);
-        }
-
-        if (I->second == LLVMContext::MD_alias_scope ||
-            I->second == LLVMContext::MD_noalias)
-          MD = upgradeAliasScopeList(MD);
 
         Inst->setMetadata(I->second, MD);
       }
@@ -2839,10 +2197,6 @@ Metadata *MetadataLoader::getMetadataFwdRefOrLoad(unsigned Idx) {
   return Pimpl->getMetadataFwdRefOrLoad(Idx);
 }
 
-DISubprogram *MetadataLoader::lookupSubprogramForFunction(Function *F) {
-  return Pimpl->lookupSubprogramForFunction(F);
-}
-
 Error MetadataLoader::parseMetadataAttachment(
     Function &F, ArrayRef<Instruction *> InstructionList) {
   return Pimpl->parseMetadataAttachment(F, InstructionList);
@@ -2852,19 +2206,7 @@ Error MetadataLoader::parseMetadataKinds() {
   return Pimpl->parseMetadataKinds();
 }
 
-void MetadataLoader::setStripTBAA(bool StripTBAA) {
-  return Pimpl->setStripTBAA(StripTBAA);
-}
-
-bool MetadataLoader::isStrippingTBAA() { return Pimpl->isStrippingTBAA(); }
 
 unsigned MetadataLoader::size() const { return Pimpl->size(); }
 void MetadataLoader::shrinkTo(unsigned N) { return Pimpl->shrinkTo(N); }
 
-void MetadataLoader::upgradeDebugIntrinsics(Function &F) {
-  return Pimpl->upgradeDebugIntrinsics(F);
-}
-
-MDNode *MetadataLoader::upgradeAliasScopeList(MDNode *ScopeList) {
-  return Pimpl->upgradeAliasScopeList(ScopeList);
-}

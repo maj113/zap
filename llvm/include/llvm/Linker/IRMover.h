@@ -37,7 +37,6 @@ class IRMover {
       LLVM_ABI KeyTy(ArrayRef<Type *> E, bool P);
       LLVM_ABI KeyTy(const StructType *ST);
       LLVM_ABI bool operator==(const KeyTy &that) const;
-      LLVM_ABI bool operator!=(const KeyTy &that) const;
     };
     LLVM_ABI static unsigned getHashValue(const KeyTy &Key);
     LLVM_ABI static unsigned getHashValue(const StructType *ST);
