@@ -764,10 +764,6 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
         SmallVectorImpl<MemOpLink> &StoreNodes, unsigned NumStores,
         SDNode *RootNode);
 
-    /// Helper function for tryStoreMergeOfLoads. Checks if the load/store
-    /// chain has a call in it. \return True if a call is found.
-    bool hasCallInLdStChain(StoreSDNode *St, LoadSDNode *Ld);
-
     /// This is a helper function for mergeConsecutiveStores. Given a list of
     /// store candidates, find the first N that are consecutive in memory.
     /// Returns 0 if there are not at least 2 consecutive stores to try merging.
@@ -1796,12 +1792,7 @@ void DAGCombiner::Run(CombineLevel AtLevel) {
   LegalOperations = Level >= AfterLegalizeVectorOps;
   LegalTypes = Level >= AfterLegalizeTypes;
 
-  bool UseTopologicalSorting = TLI.useTopologicalSorting();
-
   WorklistInserter AddNodes(*this);
-
-  if (UseTopologicalSorting)
-    DAG.AssignTopologicalOrder();
 
   // Add all the dag nodes to the worklist.
   //
@@ -1809,13 +1800,8 @@ void DAGCombiner::Run(CombineLevel AtLevel) {
   // nodes which can be deleted are those which have no uses and all other nodes
   // which would otherwise be added to the worklist by the first call to
   // getNextWorklistEntry are already present in it.
-  if (UseTopologicalSorting) {
-    for (SDNode &Node : reverse(DAG.allnodes()))
-      AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
-  } else {
-    for (SDNode &Node : DAG.allnodes())
-      AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
-  }
+  for (SDNode &Node : DAG.allnodes())
+    AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
 
   // Create a dummy node (which is not added to allnodes), that adds a reference
   // to the root node, preventing it from being deleted, and tracking any
@@ -2758,86 +2744,6 @@ SDValue DAGCombiner::visitPTRADD(SDNode *N) {
     }
   }
 
-  // The following combines can turn in-bounds pointer arithmetic out of bounds.
-  // That is problematic for settings like AArch64's CPA, which checks that
-  // intermediate results of pointer arithmetic remain in bounds. The target
-  // therefore needs to opt-in to enable them.
-  if (!TLI.canTransformPtrArithOutOfBounds(
-          DAG.getMachineFunction().getFunction(), PtrVT))
-    return SDValue();
-
-  if (N0.getOpcode() == ISD::PTRADD && isa<ConstantSDNode>(N1)) {
-    // Fold (ptradd (ptradd GA, v), c) -> (ptradd (ptradd GA, c) v) with
-    // global address GA and constant c, such that c can be folded into GA.
-    // TODO: Support constant vector splats.
-    SDValue GAValue = N0.getOperand(0);
-    if (const GlobalAddressSDNode *GA =
-            dyn_cast<GlobalAddressSDNode>(GAValue)) {
-      const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-      if (!LegalOperations && TLI.isOffsetFoldingLegal(GA)) {
-        // If both additions in the original were NUW, reassociation preserves
-        // that.
-        SDNodeFlags Flags =
-            (N->getFlags() & N0->getFlags()) & SDNodeFlags::NoUnsignedWrap;
-        // We can't set InBounds even if both original ptradds were InBounds and
-        // NUW: SDAG usually represents pointers as integers, therefore, the
-        // matched pattern behaves as if it had implicit casts:
-        //   (ptradd inbounds (inttoptr (ptrtoint (ptradd inbounds GA, v))), c)
-        // The outer inbounds ptradd might therefore rely on a provenance that
-        // GA does not have.
-        SDValue Inner = DAG.getMemBasePlusOffset(GAValue, N1, DL, Flags);
-        AddToWorklist(Inner.getNode());
-        return DAG.getMemBasePlusOffset(Inner, N0.getOperand(1), DL, Flags);
-      }
-    }
-  }
-
-  if (N1.getOpcode() == ISD::ADD && N1.hasOneUse()) {
-    // (ptradd x, (add y, z)) -> (ptradd (ptradd x, y), z) if z is a constant,
-    //    y is not, and (add y, z) is used only once.
-    // (ptradd x, (add y, z)) -> (ptradd (ptradd x, z), y) if y is a constant,
-    //    z is not, and (add y, z) is used only once.
-    // The goal is to move constant offsets to the outermost ptradd, to create
-    // more opportunities to fold offsets into memory instructions.
-    // Together with the another combine above, this also implements
-    //   (ptradd (ptradd x, y), z) -> (ptradd (ptradd x, z), y)).
-    SDValue X = N0;
-    SDValue Y = N1.getOperand(0);
-    SDValue Z = N1.getOperand(1);
-    bool YIsConstant = DAG.isConstantIntBuildVectorOrConstantInt(Y);
-    bool ZIsConstant = DAG.isConstantIntBuildVectorOrConstantInt(Z);
-
-    // If both additions in the original were NUW, reassociation preserves that.
-    SDNodeFlags CommonFlags = N->getFlags() & N1->getFlags();
-    SDNodeFlags ReassocFlags = CommonFlags & SDNodeFlags::NoUnsignedWrap;
-    if (CommonFlags.hasNoUnsignedWrap()) {
-      // If both operations are NUW and the PTRADD is inbounds, the offests are
-      // both non-negative, so the reassociated PTRADDs are also inbounds.
-      ReassocFlags |= N->getFlags() & SDNodeFlags::InBounds;
-    }
-
-    if (ZIsConstant != YIsConstant) {
-      if (YIsConstant)
-        std::swap(Y, Z);
-      SDValue Inner = DAG.getMemBasePlusOffset(X, Y, DL, ReassocFlags);
-      AddToWorklist(Inner.getNode());
-      return DAG.getMemBasePlusOffset(Inner, Z, DL, ReassocFlags);
-    }
-  }
-
-  // Transform (ptradd a, b) -> (or disjoint a, b) if it is equivalent and if
-  // that transformation can't block an offset folding at any use of the ptradd.
-  // This should be done late, after legalization, so that it doesn't block
-  // other ptradd combines that could enable more offset folding.
-  if (LegalOperations && DAG.haveNoCommonBitsSet(N0, N1)) {
-    bool TransformCannotBreakAddrMode = none_of(N->users(), [&](SDNode *User) {
-      return canFoldInAddressingMode(N, User, DAG, TLI);
-    });
-
-    if (TransformCannotBreakAddrMode)
-      return DAG.getNode(ISD::OR, DL, PtrVT, N0, N1, SDNodeFlags::Disjoint);
-  }
-
   return SDValue();
 }
 
@@ -3287,7 +3193,7 @@ SDValue DAGCombiner::visitADD(SDNode *N) {
   // fold a+vscale(c1)+vscale(c2) -> a+vscale(c1+c2)
   if (N0.getOpcode() == ISD::ADD &&
       N0.getOperand(1).getOpcode() == ISD::VSCALE &&
-      N1.getOpcode() == ISD::VSCALE && TLI.isProfitableToFoldVScaleAdd(N0)) {
+      N1.getOpcode() == ISD::VSCALE) {
     const APInt &VS0 = N0.getOperand(1)->getConstantOperandAPInt(0);
     const APInt &VS1 = N1->getConstantOperandAPInt(0);
     SDValue VS = DAG.getVScale(DL, VT, VS0 + VS1);
@@ -23779,38 +23685,6 @@ bool DAGCombiner::checkMergeStoreCandidatesForDependencies(
   return true;
 }
 
-bool DAGCombiner::hasCallInLdStChain(StoreSDNode *St, LoadSDNode *Ld) {
-  SmallPtrSet<const SDNode *, 32> Visited;
-  SmallVector<std::pair<const SDNode *, bool>, 8> Worklist;
-  Worklist.emplace_back(St->getChain().getNode(), false);
-
-  while (!Worklist.empty()) {
-    auto [Node, FoundCall] = Worklist.pop_back_val();
-    if (!Visited.insert(Node).second || Node->getNumOperands() == 0)
-      continue;
-
-    switch (Node->getOpcode()) {
-    case ISD::CALLSEQ_END:
-      Worklist.emplace_back(Node->getOperand(0).getNode(), true);
-      break;
-    case ISD::TokenFactor:
-      for (SDValue Op : Node->ops())
-        Worklist.emplace_back(Op.getNode(), FoundCall);
-      break;
-    case ISD::LOAD:
-      if (Node == Ld)
-        return FoundCall;
-      [[fallthrough]];
-    default:
-      assert(Node->getOperand(0).getValueType() == MVT::Other &&
-             "Invalid chain type");
-      Worklist.emplace_back(Node->getOperand(0).getNode(), FoundCall);
-      break;
-    }
-  }
-  return false;
-}
-
 unsigned
 DAGCombiner::getConsecutiveStores(SmallVectorImpl<MemOpLink> &StoreNodes,
                                   int64_t ElementSizeBytes) const {
@@ -24264,16 +24138,6 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
     } else {
       unsigned SizeInBits = NumElem * ElementSizeBytes * 8;
       JointMemOpVT = EVT::getIntegerVT(Context, SizeInBits);
-    }
-
-    // Check if there is a call in the load/store chain.
-    if (!TLI.shouldMergeStoreOfLoadsOverCall(MemVT, JointMemOpVT) &&
-        hasCallInLdStChain(cast<StoreSDNode>(StoreNodes[0].MemNode),
-                           cast<LoadSDNode>(LoadNodes[0].MemNode))) {
-      StoreNodes.erase(StoreNodes.begin(), StoreNodes.begin() + NumElem);
-      LoadNodes.erase(LoadNodes.begin(), LoadNodes.begin() + NumElem);
-      NumConsecutiveStores -= NumElem;
-      continue;
     }
 
     SDLoc LoadDL(LoadNodes[0].MemNode);
@@ -30600,7 +30464,7 @@ SDValue DAGCombiner::visitFP16_TO_FP(SDNode *N) {
 
   // fold fp16_to_fp(op & 0xffff) -> fp16_to_fp(op) or
   // fold bf16_to_fp(op & 0xffff) -> bf16_to_fp(op)
-  if (!TLI.shouldKeepZExtForFP16Conv() && N0->getOpcode() == ISD::AND) {
+  if (N0->getOpcode() == ISD::AND) {
     ConstantSDNode *AndConst = getAsNonOpaqueConstant(N0.getOperand(1));
     if (AndConst && AndConst->getAPIntValue() == 0xffff) {
       return DAG.getNode(Op, SDLoc(N), N->getValueType(0), N0.getOperand(0));

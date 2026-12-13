@@ -2842,8 +2842,7 @@ void SelectionDAGBuilder::visitCondBr(const CondBrInst &I) {
   //     jle foo
   bool IsUnpredictable = I.hasMetadata(LLVMContext::MD_unpredictable);
   const Instruction *BOp = dyn_cast<Instruction>(CondVal);
-  if (!DAG.getTargetLoweringInfo().isJumpExpensive() && BOp &&
-      BOp->hasOneUse() && !IsUnpredictable) {
+  if (BOp && BOp->hasOneUse() && !IsUnpredictable) {
     Value *Vec;
     const Value *BOp0, *BOp1;
     Instruction::BinaryOps Opcode = (Instruction::BinaryOps)0;
@@ -8224,11 +8223,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
 
     SDValue Count = getValue(I.getOperand(0));
     EVT CountVT = Count.getValueType();
-
-    if (!TLI.shouldExpandGetVectorLength(CountVT, VF, IsScalable)) {
-      visitTargetIntrinsic(I, Intrinsic);
-      return;
-    }
 
     // Expand to a umin between the trip count and the maximum elements the type
     // can hold.

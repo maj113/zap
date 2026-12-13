@@ -2380,14 +2380,6 @@ public:
   LLVM_ABI ConstantFPSDNode *
   getConstantFPSplatNode(BitVector *UndefElements = nullptr) const;
 
-  /// If this is a constant FP splat and the splatted constant FP is an
-  /// exact power or 2, return the log base 2 integer value.  Otherwise,
-  /// return -1.
-  ///
-  /// The BitWidth specifies the necessary bit precision.
-  LLVM_ABI int32_t getConstantFPSplatPow2ToLog2Int(BitVector *UndefElements,
-                                                   uint32_t BitWidth) const;
-
   /// Extract the raw bit data from a build vector of Undef, Constant or
   /// ConstantFP node elements. Each raw bit element will be \p
   /// DstEltSizeInBits wide, undef elements are treated as zero, and entirely

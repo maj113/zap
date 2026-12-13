@@ -1419,21 +1419,6 @@ SDValue SelectionDAG::getZExtOrTrunc(SDValue Op, const SDLoc &DL, EVT VT) {
     getNode(ISD::TRUNCATE, DL, VT, Op);
 }
 
-SDValue SelectionDAG::getBitcastedAnyExtOrTrunc(SDValue Op, const SDLoc &DL,
-                                                EVT VT) {
-  assert(!VT.isVector());
-  auto Type = Op.getValueType();
-  SDValue DestOp;
-  if (Type == VT)
-    return Op;
-  auto Size = Op.getValueSizeInBits();
-  DestOp = getBitcast(EVT::getIntegerVT(*Context, Size), Op);
-  if (DestOp.getValueType() == VT)
-    return DestOp;
-
-  return getAnyExtOrTrunc(DestOp, DL, VT);
-}
-
 SDValue SelectionDAG::getBoolExtOrTrunc(SDValue Op, const SDLoc &SL, EVT VT,
                                         EVT OpVT) {
   if (VT.bitsLE(Op.getValueType()))
@@ -9432,9 +9417,6 @@ SDValue SelectionDAG::getMemBasePlusOffset(SDValue Ptr, SDValue Offset,
                                            const SDNodeFlags Flags) {
   assert(Offset.getValueType().isInteger());
   EVT BasePtrVT = Ptr.getValueType();
-  if (TLI->shouldPreservePtrArith(this->getMachineFunction().getFunction(),
-                                  BasePtrVT))
-    return getNode(ISD::PTRADD, DL, BasePtrVT, Ptr, Offset, Flags);
   // InBounds only applies to PTRADD, don't set it if we generate ADD.
   SDNodeFlags AddFlags = Flags;
   AddFlags.setInBounds(false);
@@ -10037,100 +10019,6 @@ static bool isInTailCallPositionWrapper(const CallInst *CI,
   return isInTailCallPosition(*CI, SelDAG->getTarget(),
                               AllowReturnsFirstArg &&
                                   funcReturnsFirstArgOfCall(*CI));
-}
-
-static std::pair<SDValue, SDValue>
-getRuntimeCallSDValueHelper(SDValue Chain, const SDLoc &dl,
-                            TargetLowering::ArgListTy &&Args,
-                            const CallInst *CI, RTLIB::Libcall Call,
-                            SelectionDAG *DAG, const TargetLowering *TLI) {
-  RTLIB::LibcallImpl LCImpl = DAG->getLibcalls().getLibcallImpl(Call);
-
-  if (LCImpl == RTLIB::Unsupported)
-    return {};
-
-  TargetLowering::CallLoweringInfo CLI(*DAG);
-  bool IsTailCall =
-      isInTailCallPositionWrapper(CI, DAG, /*AllowReturnsFirstArg=*/true);
-  SDValue Callee =
-      DAG->getExternalSymbol(LCImpl, TLI->getPointerTy(DAG->getDataLayout()));
-
-  CLI.setDebugLoc(dl)
-      .setChain(Chain)
-      .setLibCallee(DAG->getLibcalls().getLibcallImplCallingConv(LCImpl),
-                    CI->getType(), Callee, std::move(Args))
-      .setTailCall(IsTailCall);
-
-  return TLI->LowerCallTo(CLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrcmp(SDValue Chain,
-                                                    const SDLoc &dl, SDValue S1,
-                                                    SDValue S2,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{S1, PT}, {S2, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRCMP, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrstr(SDValue Chain,
-                                                    const SDLoc &dl, SDValue S1,
-                                                    SDValue S2,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{S1, PT}, {S2, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRSTR, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getMemccpy(SDValue Chain,
-                                                     const SDLoc &dl,
-                                                     SDValue Dst, SDValue Src,
-                                                     SDValue C, SDValue Size,
-                                                     const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-
-  TargetLowering::ArgListTy Args = {
-      {Dst, PT},
-      {Src, PT},
-      {C, Type::getInt32Ty(*getContext())},
-      {Size, getDataLayout().getIntPtrType(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::MEMCCPY, this, TLI);
-}
-
-std::pair<SDValue, SDValue>
-SelectionDAG::getMemcmp(SDValue Chain, const SDLoc &dl, SDValue Mem0,
-                        SDValue Mem1, SDValue Size, const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {
-      {Mem0, PT},
-      {Mem1, PT},
-      {Size, getDataLayout().getIntPtrType(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::MEMCMP, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrcpy(SDValue Chain,
-                                                    const SDLoc &dl,
-                                                    SDValue Dst, SDValue Src,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{Dst, PT}, {Src, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRCPY, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrlen(SDValue Chain,
-                                                    const SDLoc &dl,
-                                                    SDValue Src,
-                                                    const CallInst *CI) {
-  // Emit a library call.
-  TargetLowering::ArgListTy Args = {
-      {Src, PointerType::getUnqual(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRLEN, this, TLI);
 }
 
 SDValue SelectionDAG::getMemcpy(
@@ -13094,29 +12982,6 @@ SDValue SelectionDAG::makeEquivalentMemoryOrdering(LoadSDNode *OldLoad,
   return makeEquivalentMemoryOrdering(OldChain, NewMemOpChain);
 }
 
-SDValue SelectionDAG::getSymbolFunctionGlobalAddress(SDValue Op,
-                                                     Function **OutFunction) {
-  assert(isa<ExternalSymbolSDNode>(Op) && "Node should be an ExternalSymbol");
-
-  auto *Symbol = cast<ExternalSymbolSDNode>(Op)->getSymbol();
-  auto *Module = MF->getFunction().getParent();
-  auto *Function = Module->getFunction(Symbol);
-
-  if (OutFunction != nullptr)
-      *OutFunction = Function;
-
-  if (Function != nullptr) {
-    auto PtrTy = TLI->getPointerTy(getDataLayout(), Function->getAddressSpace());
-    return getGlobalAddress(Function, SDLoc(Op), PtrTy);
-  }
-
-  std::string ErrorStr;
-  raw_string_ostream ErrorFormatter(ErrorStr);
-  ErrorFormatter << "Undefined external symbol ";
-  ErrorFormatter << '"' << Symbol << '"';
-  report_fatal_error(Twine(ErrorStr));
-}
-
 //===----------------------------------------------------------------------===//
 //                              SDNode Class
 //===----------------------------------------------------------------------===//
@@ -14227,24 +14092,6 @@ BuildVectorSDNode::getConstantFPSplatNode(const APInt &DemandedElts,
 ConstantFPSDNode *
 BuildVectorSDNode::getConstantFPSplatNode(BitVector *UndefElements) const {
   return dyn_cast_or_null<ConstantFPSDNode>(getSplatValue(UndefElements));
-}
-
-int32_t
-BuildVectorSDNode::getConstantFPSplatPow2ToLog2Int(BitVector *UndefElements,
-                                                   uint32_t BitWidth) const {
-  if (ConstantFPSDNode *CN =
-          dyn_cast_or_null<ConstantFPSDNode>(getSplatValue(UndefElements))) {
-    bool IsExact;
-    APSInt IntVal(BitWidth);
-    const APFloat &APF = CN->getValueAPF();
-    if (APF.convertToInteger(IntVal, APFloat::rmTowardZero, &IsExact) !=
-            APFloat::opOK ||
-        !IsExact)
-      return -1;
-
-    return IntVal.exactLogBase2();
-  }
-  return -1;
 }
 
 bool BuildVectorSDNode::getConstantRawBits(
