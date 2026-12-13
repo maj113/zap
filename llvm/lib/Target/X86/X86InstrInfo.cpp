@@ -52,12 +52,8 @@ using namespace llvm;
 void X86InstrInfo::anchor() {}
 
 X86InstrInfo::X86InstrInfo(const X86Subtarget &STI)
-    : X86GenInstrInfo(STI, RI,
-                      (STI.is64Bit() ? X86::ADJCALLSTACKDOWN64
-                                               : X86::ADJCALLSTACKDOWN32),
-                      (STI.is64Bit() ? X86::ADJCALLSTACKUP64
-                                               : X86::ADJCALLSTACKUP32),
-                      X86::CATCHRET, (STI.is64Bit() ? X86::RET64 : X86::RET32)),
+    : X86GenInstrInfo(STI, RI, (X86::ADJCALLSTACKDOWN64),
+                      (X86::ADJCALLSTACKUP64), X86::CATCHRET, (X86::RET64)),
       Subtarget(STI), RI(STI.getTargetTriple()) {}
 
 const TargetRegisterClass *X86InstrInfo::getRegClass(const MCInstrDesc &MCID,
@@ -77,13 +73,7 @@ const TargetRegisterClass *X86InstrInfo::getRegClass(const MCInstrDesc &MCID,
 
 const TargetRegisterClass *X86InstrInfo::getInlineAsmMemoryOperandRegClass(
     InlineAsm::ConstraintCode C) const {
-  if (Subtarget.is64Bit())
-    return &X86::GR64RegClass;
-  // If the target is 64bit but we have been told to use 32bit addresses, we can
-  // still use 64-bit register as long as we know the high bits are zeros.
-  // Reflect that in the returned register class.
-  return Subtarget.is64Bit() ? &X86::LOW32_ADDR_ACCESSRegClass
-                             : &X86::GR32RegClass;
+  return &X86::GR64RegClass;
 }
 
 bool X86InstrInfo::isCoalescableExtInstr(const MachineInstr &MI,
@@ -97,10 +87,6 @@ bool X86InstrInfo::isCoalescableExtInstr(const MachineInstr &MI,
   case X86::MOVSX32rr8:
   case X86::MOVZX32rr8:
   case X86::MOVSX64rr8:
-    if (!Subtarget.is64Bit())
-      // It's not always legal to reference the low 8-bit of the larger
-      // register in 32-bit mode.
-      return false;
     [[fallthrough]];
   case X86::MOVSX32rr16:
   case X86::MOVZX32rr16:
@@ -1202,8 +1188,6 @@ MachineInstr *X86InstrInfo::convertToThreeAddressWithLEA(unsigned MIOpc,
   //   OutRegLEA =
   //       Is8BitOp ? RegInfo.createVirtualRegister(&X86::GR32ABCD_RegClass)
   //                : RegInfo.createVirtualRegister(&X86::GR32RegClass);
-  if (!Subtarget.is64Bit())
-    return nullptr;
 
   unsigned Opcode = X86::LEA64_32r;
   Register InRegLEA = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
@@ -1282,10 +1266,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddressWithLEA(unsigned MIOpc,
       addRegReg(MIB, InRegLEA, false, X86::NoSubRegister, InRegLEA, false,
                 X86::NoSubRegister);
     } else {
-      if (Subtarget.is64Bit())
-        InRegLEA2 = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
-      else
-        InRegLEA2 = RegInfo.createVirtualRegister(&X86::GR32_NOSPRegClass);
+      InRegLEA2 = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
       // Build and insert into an implicit UNDEF value. This is OK because
       // we will be shifting and then extracting the lower 8/16-bits.
       ImpDef2 = BuildMI(MBB, &*MIB, MI.getDebugLoc(), get(X86::IMPLICIT_DEF),
@@ -1389,7 +1370,6 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
   MachineInstr *NewMI = nullptr;
   Register SrcReg, SrcReg2;
   unsigned SrcSubReg, SrcSubReg2;
-  bool Is64Bit = Subtarget.is64Bit();
 
   bool Is8BitOp = false;
   unsigned MIOpc = MI.getOpcode();
@@ -1422,7 +1402,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
     if (!isTruncatedShiftCountForLEA(ShAmt))
       return nullptr;
 
-    unsigned Opc = Is64Bit ? X86::LEA64_32r : X86::LEA32r;
+    unsigned Opc = X86::LEA64_32r;
 
     // LEA can't handle ESP.
     bool isKill;
@@ -1460,7 +1440,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
     assert(MI.getNumOperands() >= 2 && "Unknown inc instruction!");
     unsigned Opc = (MIOpc == X86::INC64r || MIOpc == X86::INC64r_NF)
                        ? X86::LEA64r
-                       : (Is64Bit ? X86::LEA64_32r : X86::LEA32r);
+                       : (X86::LEA64_32r);
     bool isKill;
     MachineOperand ImplicitOp = MachineOperand::CreateReg(0, false);
     if (!classifyLEAReg(MI, Src, Opc, /*AllowSP=*/false, SrcReg, SrcSubReg,
@@ -1482,7 +1462,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
     assert(MI.getNumOperands() >= 2 && "Unknown dec instruction!");
     unsigned Opc = (MIOpc == X86::DEC64r || MIOpc == X86::DEC64r_NF)
                        ? X86::LEA64r
-                       : (Is64Bit ? X86::LEA64_32r : X86::LEA32r);
+                       : (X86::LEA64_32r);
 
     bool isKill;
     MachineOperand ImplicitOp = MachineOperand::CreateReg(0, false);
@@ -1517,7 +1497,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
         MIOpc == X86::ADD64rr_DB)
       Opc = X86::LEA64r;
     else
-      Opc = Is64Bit ? X86::LEA64_32r : X86::LEA32r;
+      Opc = X86::LEA64_32r;
 
     const MachineOperand &Src2 = MI.getOperand(2);
     bool isKill2;
@@ -1568,7 +1548,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
   CASE_NF(ADD32ri)
   case X86::ADD32ri_DB: {
     assert(MI.getNumOperands() >= 3 && "Unknown add instruction!");
-    unsigned Opc = Is64Bit ? X86::LEA64_32r : X86::LEA32r;
+    unsigned Opc = X86::LEA64_32r;
 
     bool isKill;
     MachineOperand ImplicitOp = MachineOperand::CreateReg(0, false);
@@ -1606,7 +1586,7 @@ MachineInstr *X86InstrInfo::convertToThreeAddress(MachineInstr &MI,
       return nullptr;
 
     assert(MI.getNumOperands() >= 3 && "Unknown add instruction!");
-    unsigned Opc = Is64Bit ? X86::LEA64_32r : X86::LEA32r;
+    unsigned Opc = X86::LEA64_32r;
 
     bool isKill;
     MachineOperand ImplicitOp = MachineOperand::CreateReg(0, false);
@@ -4022,8 +4002,7 @@ bool X86InstrInfo::analyzeBranchPredicate(MachineBasicBlock &MBB,
   //   test %reg, %reg
   //   je %label
   //
-  const unsigned TestOpcode =
-      Subtarget.is64Bit() ? X86::TEST64rr : X86::TEST32rr;
+  const unsigned TestOpcode = X86::TEST64rr;
 
   if (ConditionDef->getOpcode() == TestOpcode &&
       ConditionDef->getNumOperands() == 3 &&
@@ -4127,8 +4106,6 @@ bool X86InstrInfo::canInsertSelect(const MachineBasicBlock &MBB,
                                    Register FalseReg,
                                    SelectExpansion &Exp) const {
   // Not all subtargets have cmov instructions.
-  if (!Subtarget.canUseCMOV())
-    return false;
   if (Cond.size() != 1)
     return false;
   // We cannot do the composite conditions, at least not in SSA form.
@@ -4282,7 +4259,7 @@ void X86InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   else if (X86::GR8RegClass.contains(DestReg, SrcReg)) {
     // Copying to or from a physical H register on x86-64 requires a NOREX
     // move.  Otherwise use a normal move.
-    if ((isHReg(DestReg) || isHReg(SrcReg)) && Subtarget.is64Bit()) {
+    if ((isHReg(DestReg) || isHReg(SrcReg))) {
       Opc = X86::MOV8rr_NOREX;
       // Both operands must be encodable without an REX prefix.
       assert(X86::GR8_NOREXRegClass.contains(SrcReg, DestReg) &&
@@ -4386,11 +4363,10 @@ static unsigned getLoadStoreRegOpcode(Register Reg,
     llvm_unreachable("Unknown spill size");
   case 1:
     assert(X86::GR8RegClass.hasSubClassEq(RC) && "Unknown 1-byte regclass");
-    if (STI.is64Bit())
-      // Copying to or from a physical H register on x86-64 requires a NOREX
-      // move.  Otherwise use a normal move.
-      if (isHReg(Reg) || X86::GR8_ABCD_HRegClass.hasSubClassEq(RC))
-        return Load ? X86::MOV8rm_NOREX : X86::MOV8mr_NOREX;
+    // Copying to or from a physical H register on x86-64 requires a NOREX
+    // move.  Otherwise use a normal move.
+    if (isHReg(Reg) || X86::GR8_ABCD_HRegClass.hasSubClassEq(RC))
+      return Load ? X86::MOV8rm_NOREX : X86::MOV8mr_NOREX;
     return Load ? X86::MOV8rm : X86::MOV8mr;
   case 2:
     if (X86::VK16RegClass.hasSubClassEq(RC))
@@ -6158,32 +6134,24 @@ static bool ExpandMOVImmSExti8(MachineInstrBuilder &MIB,
 
   int StackAdjustment;
 
-  if (Subtarget.is64Bit()) {
-    assert(MIB->getOpcode() == X86::MOV64ImmSExti8 ||
-           MIB->getOpcode() == X86::MOV32ImmSExti8);
+  assert(MIB->getOpcode() == X86::MOV64ImmSExti8 ||
+         MIB->getOpcode() == X86::MOV32ImmSExti8);
 
-    // Can't use push/pop lowering if the function might write to the red zone.
-    X86MachineFunctionInfo *X86FI =
-        MBB.getParent()->getInfo<X86MachineFunctionInfo>();
-    if (X86FI->getUsesRedZone()) {
-      MIB->setDesc(TII.get(MIB->getOpcode() == X86::MOV32ImmSExti8
-                               ? X86::MOV32ri
-                               : X86::MOV64ri));
-      return true;
-    }
-
-    // 64-bit mode doesn't have 32-bit push/pop, so use 64-bit operations and
-    // widen the register if necessary.
-    StackAdjustment = 8;
-    BuildMI(MBB, I, DL, TII.get(X86::PUSH64i32)).addImm(Imm);
-    MIB->setDesc(TII.get(X86::POP64r));
-    MIB->getOperand(0).setReg(getX86SubSuperRegister(MIB.getReg(0), 64));
-  } else {
-    assert(MIB->getOpcode() == X86::MOV32ImmSExti8);
-    StackAdjustment = 4;
-    BuildMI(MBB, I, DL, TII.get(X86::PUSH32i)).addImm(Imm);
-    MIB->setDesc(TII.get(X86::POP32r));
+  // Can't use push/pop lowering if the function might write to the red zone.
+  X86MachineFunctionInfo *X86FI =
+      MBB.getParent()->getInfo<X86MachineFunctionInfo>();
+  if (X86FI->getUsesRedZone()) {
+    MIB->setDesc(TII.get(
+        MIB->getOpcode() == X86::MOV32ImmSExti8 ? X86::MOV32ri : X86::MOV64ri));
+    return true;
   }
+
+  // 64-bit mode doesn't have 32-bit push/pop, so use 64-bit operations and
+  // widen the register if necessary.
+  StackAdjustment = 8;
+  BuildMI(MBB, I, DL, TII.get(X86::PUSH64i32)).addImm(Imm);
+  MIB->setDesc(TII.get(X86::POP64r));
+  MIB->getOperand(0).setReg(getX86SubSuperRegister(MIB.getReg(0), 64));
   MIB->removeOperand(1);
   MIB->addImplicitDefUseOperands(*MBB.getParent());
 
@@ -8531,15 +8499,7 @@ X86InstrInfo::foldMemoryOperandImpl(MachineFunction &MF, MachineInstr &MI,
     unsigned PICBase = 0;
     // Since we're using Small or Kernel code model, we can always use
     // RIP-relative addressing for a smaller encoding.
-    if (Subtarget.is64Bit()) {
-      PICBase = X86::RIP;
-    } else if (MF.getTarget().isPositionIndependent()) {
-      // FIXME: PICBase = getGlobalBaseReg(&MF);
-      // This doesn't work for several reasons.
-      // 1. GlobalBaseReg may have been spilled.
-      // 2. It may not be live at MI.
-      return nullptr;
-    }
+    PICBase = X86::RIP;
 
     // Create a constant-pool entry.
     MachineConstantPool &MCP = *MF.getConstantPool();
@@ -9213,12 +9173,8 @@ bool X86InstrInfo::shouldScheduleLoadsNear(SDNode *Load1, SDNode *Load2,
   default:
     // XMM registers. In 64-bit mode we can be a bit more aggressive since we
     // have 16 of them to play with.
-    if (Subtarget.is64Bit()) {
-      if (NumLoads >= 3)
-        return false;
-    } else if (NumLoads) {
+    if (NumLoads >= 3)
       return false;
-    }
     break;
   case MVT::i8:
   case MVT::i16:
@@ -9284,8 +9240,7 @@ Register X86InstrInfo::getGlobalBaseReg(MachineFunction *MF) const {
   // Create the register. The code to initialize it is inserted
   // later, by the CGBR pass (below).
   MachineRegisterInfo &RegInfo = MF->getRegInfo();
-  GlobalBaseReg = RegInfo.createVirtualRegister(
-      Subtarget.is64Bit() ? &X86::GR64_NOSPRegClass : &X86::GR32_NOSPRegClass);
+  GlobalBaseReg = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
   X86FI->setGlobalBaseReg(GlobalBaseReg);
   return GlobalBaseReg;
 }

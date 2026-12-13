@@ -247,9 +247,7 @@ public:
     return ST->getMaxInlineSizeThreshold();
   }
 
-  uint64_t getMaxBoundedMemSetInlineSize() const override {
-    return ST->is64Bit() ? 16 : 0;
-  }
+  uint64_t getMaxBoundedMemSetInlineSize() const override { return 16; }
 
   TTI::MemCmpExpansionOptions
   enableMemCmpExpansion(bool OptSize, bool IsZeroCmp) const override;

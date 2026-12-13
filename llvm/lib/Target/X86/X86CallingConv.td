@@ -48,31 +48,7 @@ class RC_X86_RegCall {
   list<Register> ZMM = [];
 }
 
-// RegCall register classes for 32 bits
-def RC_X86_32_RegCall : RC_X86_RegCall {
-  let GPR_8 = [AL, CL, DL, DIL, SIL];
-  let GPR_16 = [AX, CX, DX, DI, SI];
-  let GPR_32 = [EAX, ECX, EDX, EDI, ESI];
-  let GPR_64 = [RAX]; ///< Not actually used, but AssignToReg can't handle []
-                      ///< \todo Fix AssignToReg to enable empty lists
-  let XMM = [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7];
-  let YMM = [YMM0, YMM1, YMM2, YMM3, YMM4, YMM5, YMM6, YMM7];
-  let ZMM = [ZMM0, ZMM1, ZMM2, ZMM3, ZMM4, ZMM5, ZMM6, ZMM7];
-}
 
-// RegCall register classes for 32 bits if it respect regcall ABI v.4
-// Change in __regcall ABI v.4: don't use EAX as a spare register is
-// needed to code virtual call thunk,
-def RC_X86_32_RegCallv4_Win : RC_X86_RegCall {
-  let GPR_8 = [CL, DL, DIL, SIL];
-  let GPR_16 = [CX, DX, DI, SI];
-  let GPR_32 = [ECX, EDX, EDI, ESI];
-  let GPR_64 = [RAX]; ///< Not actually used, but AssignToReg can't handle []
-                      ///< \todo Fix AssignToReg to enable empty lists
-  let XMM = [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7];
-  let YMM = [YMM0, YMM1, YMM2, YMM3, YMM4, YMM5, YMM6, YMM7];
-  let ZMM = [ZMM0, ZMM1, ZMM2, ZMM3, ZMM4, ZMM5, ZMM6, ZMM7];
-}
 
 class RC_X86_64_RegCall : RC_X86_RegCall {
   let XMM = [XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
@@ -113,7 +89,7 @@ def RC_X86_64_RegCall_SysV : RC_X86_64_RegCall {
 multiclass X86_RegCall_base<RC_X86_RegCall RC> {
 def CC_#NAME : CallingConv<[
   // Handles byval parameters.
-    CCIfSubtarget<"is64Bit()", CCIfByVal<CCPassByVal<8, 8>>>,
+    CCIfByVal<CCPassByVal<8, 8>>,
     CCIfByVal<CCPassByVal<4, 4>>,
 
     // Promote i1/i8/i16/v1i1 arguments to i32.
@@ -130,10 +106,8 @@ def CC_#NAME : CallingConv<[
 
     // __mmask64 (v64i1) --> GPR64 (for x64) or 2 x GPR32 (for IA32)
     CCIfType<[v64i1], CCPromoteToType<i64>>,
-    CCIfSubtarget<"is64Bit()", CCIfType<[i64], 
-      CCAssignToReg<RC.GPR_64>>>,
-    CCIfSubtarget<"is32Bit()", CCIfType<[i64], 
-      CCCustom<"CC_X86_32_RegCall_Assign2Regs">>>,
+    CCIfType<[i64], 
+      CCAssignToReg<RC.GPR_64>>,
 
     // float, double, float128 --> XMM
     // In the case of SSE disabled --> save to stack
@@ -161,8 +135,8 @@ def CC_#NAME : CallingConv<[
     // If no register was found -> assign to stack
 
     // In 64 bit, assign 64/32 bit values to 8 byte stack
-    CCIfSubtarget<"is64Bit()", CCIfType<[i32, i64, f32, f64], 
-      CCAssignToStack<8, 8>>>,
+    CCIfType<[i32, i64, f32, f64], 
+      CCAssignToStack<8, 8>>,
 
     // In 32 bit, assign 64/32 bit values to 8/4 byte stack
     CCIfType<[i32, f32], CCAssignToStack<4, 4>>,
@@ -205,10 +179,8 @@ def RetCC_#NAME : CallingConv<[
 
     // __mmask64 (v64i1) --> GPR64 (for x64) or 2 x GPR32 (for IA32)
     CCIfType<[v64i1], CCPromoteToType<i64>>,
-    CCIfSubtarget<"is64Bit()", CCIfType<[i64], 
-      CCAssignToReg<RC.GPR_64>>>,
-    CCIfSubtarget<"is32Bit()", CCIfType<[i64], 
-      CCCustom<"CC_X86_32_RegCall_Assign2Regs">>>,
+    CCIfType<[i64], 
+      CCAssignToReg<RC.GPR_64>>,
 
     // long double --> FP
     CCIfType<[f80], CCAssignToReg<RC.FP_RET>>,
@@ -288,40 +260,7 @@ def RetCC_X86Common : CallingConv<[
                     CCIfType<[f80], CCAssignToReg<[FP0, FP1]>>>
 ]>;
 
-// X86-32 C return-value convention.
-def RetCC_X86_32_C : CallingConv<[
-  // The X86-32 calling convention returns FP values in FP0, unless marked
-  // with "inreg" (used here to distinguish one kind of reg from another,
-  // weirdly; this is really the sse-regparm calling convention) in which
-  // case they use XMM0, otherwise it is the same as the common X86 calling
-  // conv.
-  CCIfInReg<CCIfSubtarget<"hasSSE2()",
-    CCIfType<[f32, f64], CCAssignToReg<[XMM0,XMM1,XMM2]>>>>,
-  CCIfSubtarget<"hasX87()",
-    CCIfType<[f32, f64], CCAssignToReg<[FP0, FP1]>>>,
-  CCIfNotSubtarget<"hasX87()",
-    CCIfType<[f32], CCAssignToReg<[EAX, EDX, ECX]>>>,
-  CCIfType<[f16], CCAssignToReg<[XMM0,XMM1,XMM2]>>,
-  CCDelegateTo<RetCC_X86Common>
-]>;
 
-// X86-32 FastCC return-value convention.
-def RetCC_X86_32_Fast : CallingConv<[
-  // The X86-32 fastcc returns 1, 2, or 3 FP values in XMM0-2 if the target has
-  // SSE2.
-  // This can happen when a float, 2 x float, or 3 x float vector is split by
-  // target lowering, and is returned in 1-3 sse regs.
-  CCIfType<[f32], CCIfSubtarget<"hasSSE2()", CCAssignToReg<[XMM0,XMM1,XMM2]>>>,
-  CCIfType<[f64], CCIfSubtarget<"hasSSE2()", CCAssignToReg<[XMM0,XMM1,XMM2]>>>,
-
-  // For integers, ECX can be used as an extra return register
-  CCIfType<[i8],  CCAssignToReg<[AL, DL, CL]>>,
-  CCIfType<[i16], CCAssignToReg<[AX, DX, CX]>>,
-  CCIfType<[i32], CCAssignToReg<[EAX, EDX, ECX]>>,
-
-  // Otherwise, it is the same as the common X86 calling convention.
-  CCDelegateTo<RetCC_X86Common>
-]>;
 
 // Intel_OCL_BI return-value convention.
 def RetCC_Intel_OCL_BI : CallingConv<[
@@ -342,24 +281,7 @@ def RetCC_Intel_OCL_BI : CallingConv<[
   CCDelegateTo<RetCC_X86Common>
 ]>;
 
-// X86-32 HiPE return-value convention.
-def RetCC_X86_32_HiPE : CallingConv<[
-  // Promote all types to i32
-  CCIfType<[i8, i16], CCPromoteToType<i32>>,
 
-  // Return: HP, P, VAL1, VAL2
-  CCIfType<[i32], CCAssignToReg<[ESI, EBP, EAX, EDX]>>
-]>;
-
-// X86-32 Vectorcall return-value convention.
-def RetCC_X86_32_VectorCall : CallingConv<[
-  // Floating Point types are returned in XMM0,XMM1,XMMM2 and XMM3.
-  CCIfType<[f32, f64, f128],
-            CCAssignToReg<[XMM0,XMM1,XMM2,XMM3]>>,
-
-  // Return integers in the standard way.
-  CCDelegateTo<RetCC_X86Common>
-]>;
 
 // X86-64 C return-value convention.
 def RetCC_X86_64_C : CallingConv<[
@@ -435,10 +357,6 @@ def RetCC_X86_64_AnyReg : CallingConv<[
 ]>;
 
 
-defm X86_32_RegCall :
-	 X86_RegCall_base<RC_X86_32_RegCall>;
-defm X86_32_RegCallv4_Win :
-	 X86_RegCall_base<RC_X86_32_RegCallv4_Win>; 
 defm X86_Win64_RegCall :
      X86_RegCall_base<RC_X86_64_RegCall_Win>;
 defm X86_Win64_RegCallv4 :
@@ -446,22 +364,6 @@ defm X86_Win64_RegCallv4 :
 defm X86_SysV64_RegCall :
      X86_RegCall_base<RC_X86_64_RegCall_SysV>;
 
-// This is the root return-value convention for the X86-32 backend.
-def RetCC_X86_32 : CallingConv<[
-  // If FastCC, use RetCC_X86_32_Fast.
-  CCIfCC<"CallingConv::Fast", CCDelegateTo<RetCC_X86_32_Fast>>,
-  CCIfCC<"CallingConv::Tail", CCDelegateTo<RetCC_X86_32_Fast>>,
-  // CFGuard_Check never returns a value so does not need a RetCC.
-  // If HiPE, use RetCC_X86_32_HiPE.
-  CCIfCC<"CallingConv::HiPE", CCDelegateTo<RetCC_X86_32_HiPE>>,
-  CCIfCC<"CallingConv::X86_VectorCall", CCDelegateTo<RetCC_X86_32_VectorCall>>,
-  CCIfCC<"CallingConv::X86_RegCall",
-    CCIfSubtarget<"isTargetWin32()", CCIfRegCallv4<CCDelegateTo<RetCC_X86_32_RegCallv4_Win>>>>,
-  CCIfCC<"CallingConv::X86_RegCall", CCDelegateTo<RetCC_X86_32_RegCall>>,
-
-  // Otherwise, use RetCC_X86_32_C.
-  CCDelegateTo<RetCC_X86_32_C>
-]>;
 
 // This is the root return-value convention for the X86-64 backend.
 def RetCC_X86_64 : CallingConv<[
@@ -504,8 +406,7 @@ def RetCC_X86 : CallingConv<[
   // Check if this is the Intel OpenCL built-ins calling convention
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<RetCC_Intel_OCL_BI>>,
 
-  CCIfSubtarget<"is64Bit()", CCDelegateTo<RetCC_X86_64>>,
-  CCDelegateTo<RetCC_X86_32>
+  CCDelegateTo<RetCC_X86_64>
 ]>;
 
 //===----------------------------------------------------------------------===//
@@ -722,253 +623,21 @@ def CC_X86_64_AnyReg : CallingConv<[
 // X86 C Calling Convention
 //===----------------------------------------------------------------------===//
 
-/// CC_X86_32_Vector_Common - In all X86-32 calling conventions, extra vector
-/// values are spilled on the stack.
-def CC_X86_32_Vector_Common : CallingConv<[
-  // Other SSE vectors get 16-byte stack slots that are 16-byte aligned.
-  CCIfType<[v16i8, v8i16, v4i32, v2i64, v8f16, v8bf16, v4f32, v2f64],
-           CCAssignToStack<16, 16>>,
 
-  // 256-bit AVX vectors get 32-byte stack slots that are 32-byte aligned.
-  CCIfType<[v32i8, v16i16, v8i32, v4i64, v16f16, v16bf16, v8f32, v4f64],
-           CCAssignToStack<32, 32>>,
 
-  // 512-bit AVX 512-bit vectors get 64-byte stack slots that are 64-byte aligned.
-  CCIfType<[v64i8, v32i16, v16i32, v8i64, v32f16, v32bf16, v16f32, v8f64],
-           CCAssignToStack<64, 64>>
-]>;
 
-/// CC_X86_Win32_Vector - In X86 Win32 calling conventions, extra vector
-/// values are spilled on the stack.
-def CC_X86_Win32_Vector : CallingConv<[
-  // Other SSE vectors get 16-byte stack slots that are 4-byte aligned.
-  CCIfType<[v16i8, v8i16, v4i32, v2i64, v8f16, v8bf16, v4f32, v2f64],
-           CCAssignToStack<16, 4>>,
 
-  // 256-bit AVX vectors get 32-byte stack slots that are 4-byte aligned.
-  CCIfType<[v32i8, v16i16, v8i32, v4i64, v16f16, v16bf16, v8f32, v4f64],
-           CCAssignToStack<32, 4>>,
 
-  // 512-bit AVX 512-bit vectors get 64-byte stack slots that are 4-byte aligned.
-  CCIfType<[v64i8, v32i16, v16i32, v8i64, v32f16, v32bf16, v16f32, v8f64],
-           CCAssignToStack<64, 4>>
-]>;
 
-// CC_X86_32_Vector_Standard - The first 3 vector arguments are passed in
-// vector registers
-def CC_X86_32_Vector_Standard : CallingConv<[
-  // SSE vector arguments are passed in XMM registers.
-  CCIfNotVarArg<CCIfType<[v16i8, v8i16, v4i32, v2i64, v8f16, v8bf16, v4f32, v2f64],
-                CCAssignToReg<[XMM0, XMM1, XMM2]>>>,
 
-  // AVX 256-bit vector arguments are passed in YMM registers.
-  CCIfNotVarArg<CCIfType<[v32i8, v16i16, v8i32, v4i64, v16f16, v16bf16, v8f32, v4f64],
-                CCIfSubtarget<"hasAVX()",
-                CCAssignToReg<[YMM0, YMM1, YMM2]>>>>,
 
-  // AVX 512-bit vector arguments are passed in ZMM registers.
-  CCIfNotVarArg<CCIfType<[v64i8, v32i16, v16i32, v8i64, v32f16, v32bf16, v16f32, v8f64],
-                CCAssignToReg<[ZMM0, ZMM1, ZMM2]>>>,
 
-  CCIfIsVarArgOnWin<CCDelegateTo<CC_X86_Win32_Vector>>,
-  CCDelegateTo<CC_X86_32_Vector_Common>
-]>;
 
-// CC_X86_32_Vector_Darwin - The first 4 vector arguments are passed in
-// vector registers.
-def CC_X86_32_Vector_Darwin : CallingConv<[
-  // SSE vector arguments are passed in XMM registers.
-  CCIfNotVarArg<CCIfType<[v16i8, v8i16, v4i32, v2i64, v8f16, v8bf16, v4f32, v2f64],
-                CCAssignToReg<[XMM0, XMM1, XMM2, XMM3]>>>,
 
-  // AVX 256-bit vector arguments are passed in YMM registers.
-  CCIfNotVarArg<CCIfType<[v32i8, v16i16, v8i32, v4i64, v16f16, v16bf16, v8f32, v4f64],
-                CCIfSubtarget<"hasAVX()",
-                CCAssignToReg<[YMM0, YMM1, YMM2, YMM3]>>>>,
 
-  // AVX 512-bit vector arguments are passed in ZMM registers.
-  CCIfNotVarArg<CCIfType<[v64i8, v32i16, v16i32, v8i64, v32f16, v32bf16, v16f32, v8f64],
-                CCAssignToReg<[ZMM0, ZMM1, ZMM2, ZMM3]>>>,
 
-  CCDelegateTo<CC_X86_32_Vector_Common>
-]>;
 
-/// CC_X86_32_Common - In all X86-32 calling conventions, extra integers and FP
-/// values are spilled on the stack.
-def CC_X86_32_Common : CallingConv<[
-  // Handles byval/preallocated parameters.
-  CCIfByVal<CCPassByVal<4, 4>>,
-  CCIfPreallocated<CCPassByVal<4, 4>>,
 
-  // The first 3 float or double arguments, if marked 'inreg' and if the call
-  // is not a vararg call and if SSE2 is available, are passed in SSE registers.
-  CCIfNotVarArg<CCIfInReg<CCIfType<[f32,f64],
-                CCIfSubtarget<"hasSSE2()",
-                CCAssignToReg<[XMM0,XMM1,XMM2]>>>>>,
-
-  CCIfNotVarArg<CCIfInReg<CCIfType<[f16], CCAssignToReg<[XMM0,XMM1,XMM2]>>>>,
-
-  CCIfType<[f16], CCAssignToStack<4, 4>>,
-
-  // Integer/Float values get stored in stack slots that are 4 bytes in
-  // size and 4-byte aligned.
-  CCIfType<[i32, f32], CCAssignToStack<4, 4>>,
-
-  // Doubles get 8-byte slots that are 4-byte aligned.
-  CCIfType<[f64], CCAssignToStack<8, 4>>,
-
-  // Long doubles get slots whose size and alignment depends on the subtarget.
-  CCIfSubtarget<"isTargetDarwin()", CCIfType<[f80], CCAssignToStack<0, 4>>>,
-  CCIfType<[f80], CCAssignToStack<0, 0>>,
-
-  // Boolean vectors of AVX-512 are passed in SIMD registers.
-  // The call from AVX to AVX-512 function should work,
-  // since the boolean types in AVX/AVX2 are promoted by default.
-  CCIfType<[v2i1],  CCPromoteToType<v2i64>>,
-  CCIfType<[v4i1],  CCPromoteToType<v4i32>>,
-  CCIfType<[v8i1],  CCPromoteToType<v8i16>>,
-  CCIfType<[v16i1], CCPromoteToType<v16i8>>,
-  CCIfType<[v32i1], CCPromoteToType<v32i8>>,
-  CCIfType<[v64i1], CCPromoteToType<v64i8>>,
-
-  // Darwin passes vectors in a form that differs from the i386 psABI
-  CCIfSubtarget<"isTargetDarwin()", CCDelegateTo<CC_X86_32_Vector_Darwin>>,
-
-  // Otherwise, drop to 'normal' X86-32 CC
-  CCDelegateTo<CC_X86_32_Vector_Standard>
-]>;
-
-def CC_X86_32_C : CallingConv<[
-  // Promote i1/i8/i16/v1i1 arguments to i32.
-  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
-
-  // The 'nest' parameter, if any, is passed in ECX.
-  CCIfNest<CCAssignToReg<[ECX]>>,
-
-  // i128 and fp128 need to be passed on the stack with a higher alignment than
-  // their legal types. Handle this with a custom function.
-  CCIfType<[i32],
-           CCIfConsecutiveRegs<CCCustom<"CC_X86_32_I128_FP128">>>,
-
-  // On swifttailcc pass swiftself in ECX.
-  CCIfCC<"CallingConv::SwiftTail",
-         CCIfSwiftSelf<CCIfType<[i32], CCAssignToReg<[ECX]>>>>,
-
-  // The first 3 integer arguments, if marked 'inreg' and if the call is not
-  // a vararg call, are passed in integer registers.
-  CCIfNotVarArg<CCIfInReg<CCIfType<[i32], CCAssignToReg<[EAX, EDX, ECX]>>>>,
-
-  // Otherwise, same as everything else.
-  CCDelegateTo<CC_X86_32_Common>
-]>;
-
-def CC_X86_32_FastCall : CallingConv<[
-  // Promote i1 to i8.
-  CCIfType<[i1], CCPromoteToType<i8>>,
-
-  // The 'nest' parameter, if any, is passed in EAX.
-  CCIfNest<CCAssignToReg<[EAX]>>,
-
-  // The first 2 integer arguments are passed in ECX/EDX
-  CCIfInReg<CCIfType<[ i8], CCAssignToReg<[ CL,  DL]>>>,
-  CCIfInReg<CCIfType<[i16], CCAssignToReg<[ CX,  DX]>>>,
-  CCIfInReg<CCIfType<[i32], CCAssignToReg<[ECX, EDX]>>>,
-
-  // Otherwise, same as everything else.
-  CCDelegateTo<CC_X86_32_Common>
-]>;
-
-def CC_X86_Win32_VectorCall : CallingConv<[
-  // Pass floating point in XMMs
-  CCCustom<"CC_X86_32_VectorCall">,
-
-  // Delegate to fastcall to handle integer types.
-  CCDelegateTo<CC_X86_32_FastCall>
-]>;
-
-def CC_X86_32_ThisCall_Common : CallingConv<[
-  // The first integer argument is passed in ECX
-  CCIfType<[i32], CCAssignToReg<[ECX]>>,
-
-  // Otherwise, same as everything else.
-  CCDelegateTo<CC_X86_32_Common>
-]>;
-
-def CC_X86_32_ThisCall_Mingw : CallingConv<[
-  // Promote i1/i8/i16/v1i1 arguments to i32.
-  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
-
-  CCDelegateTo<CC_X86_32_ThisCall_Common>
-]>;
-
-def CC_X86_32_ThisCall_Win : CallingConv<[
-  // Promote i1/i8/i16/v1i1 arguments to i32.
-  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
-
-  // Pass sret arguments indirectly through stack.
-  CCIfSRet<CCAssignToStack<4, 4>>,
-
-  CCDelegateTo<CC_X86_32_ThisCall_Common>
-]>;
-
-def CC_X86_32_ThisCall : CallingConv<[
-  CCIfSubtarget<"isTargetCygMing()", CCDelegateTo<CC_X86_32_ThisCall_Mingw>>,
-  CCDelegateTo<CC_X86_32_ThisCall_Win>
-]>;
-
-def CC_X86_32_FastCC : CallingConv<[
-  // Handles byval parameters.  Note that we can't rely on the delegation
-  // to CC_X86_32_Common for this because that happens after code that
-  // puts arguments in registers.
-  CCIfByVal<CCPassByVal<4, 4>>,
-
-  // Promote i1/i8/i16/v1i1 arguments to i32.
-  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
-
-  // The 'nest' parameter, if any, is passed in EAX.
-  CCIfNest<CCAssignToReg<[EAX]>>,
-
-  // The first 2 integer arguments are passed in ECX/EDX
-  CCIfType<[i32], CCAssignToReg<[ECX, EDX]>>,
-
-  // The first 3 float or double arguments, if the call is not a vararg
-  // call and if SSE2 is available, are passed in SSE registers.
-  CCIfNotVarArg<CCIfType<[f32,f64],
-                CCIfSubtarget<"hasSSE2()",
-                CCAssignToReg<[XMM0,XMM1,XMM2]>>>>,
-
-  // Doubles get 8-byte slots that are 8-byte aligned.
-  CCIfType<[f64], CCAssignToStack<8, 8>>,
-
-  // Otherwise, same as everything else.
-  CCDelegateTo<CC_X86_32_Common>
-]>;
-
-def CC_X86_Win32_CFGuard_Check : CallingConv<[
-  // The CFGuard check call takes exactly one integer argument
-  // (i.e. the target function address), which is passed in ECX.
-  CCIfType<[i32], CCAssignToReg<[ECX]>>
-]>;
-
-def CC_X86_32_GHC : CallingConv<[
-  // Promote i8/i16 arguments to i32.
-  CCIfType<[i8, i16], CCPromoteToType<i32>>,
-
-  // Pass in STG registers: Base, Sp, Hp, R1
-  CCIfType<[i32], CCAssignToReg<[EBX, EBP, EDI, ESI]>>
-]>;
-
-def CC_X86_32_HiPE : CallingConv<[
-  // Promote i8/i16 arguments to i32.
-  CCIfType<[i8, i16], CCPromoteToType<i32>>,
-
-  // Pass in VM's registers: HP, P, ARG0, ARG1, ARG2
-  CCIfType<[i32], CCAssignToReg<[ESI, EBP, EAX, EDX, ECX]>>,
-
-  // Integer/Float values get stored in stack slots that are 4 bytes in
-  // size and 4-byte aligned.
-  CCIfType<[i32, f32], CCAssignToStack<4, 4>>
-]>;
 
 // X86-64 Intel OpenCL built-ins calling convention.
 def CC_Intel_OCL_BI : CallingConv<[
@@ -976,8 +645,8 @@ def CC_Intel_OCL_BI : CallingConv<[
   CCIfType<[i32], CCIfSubtarget<"isTargetWin64()", CCAssignToReg<[ECX, EDX, R8D, R9D]>>>,
   CCIfType<[i64], CCIfSubtarget<"isTargetWin64()", CCAssignToReg<[RCX, RDX, R8,  R9 ]>>>,
 
-  CCIfType<[i32], CCIfSubtarget<"is64Bit()", CCAssignToReg<[EDI, ESI, EDX, ECX]>>>,
-  CCIfType<[i64], CCIfSubtarget<"is64Bit()", CCAssignToReg<[RDI, RSI, RDX, RCX]>>>,
+  CCIfType<[i32], CCAssignToReg<[EDI, ESI, EDX, ECX]>>,
+  CCIfType<[i64], CCAssignToReg<[RDI, RSI, RDX, RCX]>>,
 
   CCIfType<[i32], CCAssignToStack<4, 4>>,
 
@@ -997,8 +666,7 @@ def CC_Intel_OCL_BI : CallingConv<[
   CCIfType<[v16i1, v8i1], CCAssignToReg<[K1]>>,
 
   CCIfSubtarget<"isTargetWin64()", CCDelegateTo<CC_X86_Win64_C>>,
-  CCIfSubtarget<"is64Bit()",       CCDelegateTo<CC_X86_64_C>>,
-  CCDelegateTo<CC_X86_32_C>
+  CCDelegateTo<CC_X86_64_C>
 ]>;
 
 def CC_X86_64_Preserve_None : CallingConv<[
@@ -1029,24 +697,6 @@ def CC_X86_64_Preserve_None : CallingConv<[
 // X86 Root Argument Calling Conventions
 //===----------------------------------------------------------------------===//
 
-// This is the root argument convention for the X86-32 backend.
-def CC_X86_32 : CallingConv<[
-  CCIfCC<"CallingConv::X86_INTR", CCCustom<"CC_X86_Intr">>,
-  CCIfCC<"CallingConv::X86_FastCall", CCDelegateTo<CC_X86_32_FastCall>>,
-  CCIfCC<"CallingConv::X86_VectorCall", CCDelegateTo<CC_X86_Win32_VectorCall>>,
-  CCIfCC<"CallingConv::X86_ThisCall", CCDelegateTo<CC_X86_32_ThisCall>>,
-  CCIfCC<"CallingConv::CFGuard_Check", CCDelegateTo<CC_X86_Win32_CFGuard_Check>>,
-  CCIfCC<"CallingConv::Fast", CCDelegateTo<CC_X86_32_FastCC>>,
-  CCIfCC<"CallingConv::Tail", CCDelegateTo<CC_X86_32_FastCC>>,
-  CCIfCC<"CallingConv::GHC", CCDelegateTo<CC_X86_32_GHC>>,
-  CCIfCC<"CallingConv::HiPE", CCDelegateTo<CC_X86_32_HiPE>>,
-  CCIfCC<"CallingConv::X86_RegCall",
-    CCIfSubtarget<"isTargetWin32()", CCIfRegCallv4<CCDelegateTo<CC_X86_32_RegCallv4_Win>>>>,
-  CCIfCC<"CallingConv::X86_RegCall", CCDelegateTo<CC_X86_32_RegCall>>,
-
-  // Otherwise, drop to normal X86-32 CC
-  CCDelegateTo<CC_X86_32_C>
-]>;
 
 // llvm-pe: the internal call contract of x86-64 Windows (X86::InternalCC,
 // given by X86InternalCallContract to functions only ever called directly from
@@ -1123,8 +773,7 @@ def CC_X86_64 : CallingConv<[
 let Entry = 1 in
 def CC_X86 : CallingConv<[
   CCIfCC<"CallingConv::Intel_OCL_BI", CCDelegateTo<CC_Intel_OCL_BI>>,
-  CCIfSubtarget<"is64Bit()", CCDelegateTo<CC_X86_64>>,
-  CCDelegateTo<CC_X86_32>
+  CCDelegateTo<CC_X86_64>
 ]>;
 
 //===----------------------------------------------------------------------===//
@@ -1133,15 +782,12 @@ def CC_X86 : CallingConv<[
 
 def CSR_NoRegs : CalleeSavedRegs<(add)>;
 
-def CSR_IPRA_32 : CalleeSavedRegs<(add EBP, ESI)>;
 def CSR_IPRA_64 : CalleeSavedRegs<(add RBP, RBX)>;
 
-def CSR_32 : CalleeSavedRegs<(add ESI, EDI, EBX, EBP)>;
 def CSR_64 : CalleeSavedRegs<(add RBX, R12, R13, R14, R15, RBP)>;
 
 def CSR_64_SwiftTail : CalleeSavedRegs<(sub CSR_64, R13, R14)>;
 
-def CSR_32EHRet : CalleeSavedRegs<(add EAX, EDX, CSR_32)>;
 def CSR_64EHRet : CalleeSavedRegs<(add RAX, RDX, CSR_64)>;
 
 def CSR_Win64_NoSSE : CalleeSavedRegs<(add RBX, RBP, RDI, RSI, R12, R13, R14, R15)>;
@@ -1185,15 +831,6 @@ def CSR_64_MostRegs : CalleeSavedRegs<(add RBX, RCX, RDX, RSI, RDI, R8, R9, R10,
                                            R11, R12, R13, R14, R15, RBP,
                                            (sequence "XMM%u", 0, 15))>;
 
-def CSR_32_AllRegs     : CalleeSavedRegs<(add EAX, EBX, ECX, EDX, EBP, ESI,
-                                              EDI)>;
-def CSR_32_AllRegs_SSE : CalleeSavedRegs<(add CSR_32_AllRegs,
-                                              (sequence "XMM%u", 0, 7))>;
-def CSR_32_AllRegs_AVX : CalleeSavedRegs<(add CSR_32_AllRegs,
-                                              (sequence "YMM%u", 0, 7))>;
-def CSR_32_AllRegs_AVX512 : CalleeSavedRegs<(add CSR_32_AllRegs,
-                                                 (sequence "ZMM%u", 0, 7),
-                                                 (sequence "K%u", 0, 7))>;
 
 def CSR_64_AllRegs     : CalleeSavedRegs<(add CSR_64_MostRegs, RAX)>;
 def CSR_64_AllRegs_NoSSE : CalleeSavedRegs<(add RAX, RBX, RCX, RDX, RSI, RDI, R8, R9,
@@ -1249,12 +886,6 @@ def CSR_64_Intel_OCL_BI_AVX512 : CalleeSavedRegs<(add RBX, RSI, R14, R15,
                                                   (sequence "ZMM%u", 16, 31),
                                                   K4, K5, K6, K7)>;
 
-// Register calling convention preserves few GPR and XMM8-15
-def CSR_32_RegCall_NoSSE : CalleeSavedRegs<(add ESI, EDI, EBX, EBP)>;
-def CSR_32_RegCall       : CalleeSavedRegs<(add CSR_32_RegCall_NoSSE,
-                                           (sequence "XMM%u", 4, 7))>;
-def CSR_Win32_CFGuard_Check_NoSSE : CalleeSavedRegs<(add CSR_32_RegCall_NoSSE, ECX)>;
-def CSR_Win32_CFGuard_Check       : CalleeSavedRegs<(add CSR_32_RegCall, ECX)>;
 def CSR_Win64_RegCall_NoSSE : CalleeSavedRegs<(add RBX, RBP,
                                               (sequence "R%u", 10, 15))>;
 def CSR_Win64_RegCall       : CalleeSavedRegs<(add CSR_Win64_RegCall_NoSSE,

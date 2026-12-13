@@ -62,7 +62,6 @@ FunctionPass *llvm::createX86ArgumentStackSlotLegacyPass() {
 
 static Register getArgBaseReg(MachineFunction &MF) {
   MachineRegisterInfo &MRI = MF.getRegInfo();
-  const X86Subtarget &STI = MF.getSubtarget<X86Subtarget>();
   const Function &F = MF.getFunction();
   CallingConv::ID CC = F.getCallingConv();
   Register NoReg;
@@ -71,7 +70,7 @@ static Register getArgBaseReg(MachineFunction &MF) {
   // We need a virtual register in case there is inline assembly
   // clobber argument base register.
   case CallingConv::C:
-    RC = STI.is64Bit() ? &X86::GR64_ArgRefRegClass : &X86::GR32_ArgRefRegClass;
+    RC = &X86::GR64_ArgRefRegClass;
     break;
   case CallingConv::X86_RegCall:
     // FIXME: For regcall there is no scratch register on 32-bit target.
@@ -85,7 +84,7 @@ static Register getArgBaseReg(MachineFunction &MF) {
     // ...
     // pop       ebx
     // ret
-    RC = STI.is64Bit() ? &X86::GR64_ArgRefRegClass : nullptr;
+    RC = &X86::GR64_ArgRefRegClass;
     break;
   // TODO: Refine register class for each calling convention.
   default:
@@ -152,15 +151,13 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
   int FI = MFI.CreateSpillStackObject(SlotSize, Align(SlotSize));
   // Use pseudo LEA to prevent the instruction from being eliminated.
   // TODO: if it is duplicated we can expand it to lea.
-  MachineInstr *LEA =
-      BuildMI(MBB, MBBI, DL,
-              TII->get(STI.is64Bit() ? X86::PLEA64r : X86::PLEA32r), ArgBaseReg)
-          .addFrameIndex(FI)
-          .addImm(1)
-          .addUse(X86::NoRegister)
-          .addImm(SlotSize)
-          .addUse(X86::NoRegister)
-          .setMIFlag(MachineInstr::FrameSetup);
+  MachineInstr *LEA = BuildMI(MBB, MBBI, DL, TII->get(X86::PLEA64r), ArgBaseReg)
+                          .addFrameIndex(FI)
+                          .addImm(1)
+                          .addUse(X86::NoRegister)
+                          .addImm(SlotSize)
+                          .addUse(X86::NoRegister)
+                          .setMIFlag(MachineInstr::FrameSetup);
   X86FI->setStackPtrSaveMI(LEA);
 
   for (MachineBasicBlock &MBB : MF) {

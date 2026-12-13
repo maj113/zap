@@ -184,21 +184,20 @@ static bool isRelaxableBranch(unsigned Opcode) {
   return Opcode == X86::JCC_1 || Opcode == X86::JMP_1;
 }
 
-static unsigned getRelaxedOpcodeBranch(unsigned Opcode,
-                                       bool Is16BitMode = false) {
+static unsigned getRelaxedOpcodeBranch(unsigned Opcode) {
   switch (Opcode) {
   default:
     llvm_unreachable("invalid opcode for branch");
   case X86::JCC_1:
-    return (Is16BitMode) ? X86::JCC_2 : X86::JCC_4;
+    return X86::JCC_4;
   case X86::JMP_1:
-    return (Is16BitMode) ? X86::JMP_2 : X86::JMP_4;
+    return X86::JMP_4;
   }
 }
 
-static unsigned getRelaxedOpcode(const MCInst &MI, bool Is16BitMode) {
+static unsigned getRelaxedOpcode(const MCInst &MI) {
   unsigned Opcode = MI.getOpcode();
-  return isRelaxableBranch(Opcode) ? getRelaxedOpcodeBranch(Opcode, Is16BitMode)
+  return isRelaxableBranch(Opcode) ? getRelaxedOpcodeBranch(Opcode)
                                    : X86::getOpcodeForLongImmediateForm(Opcode);
 }
 
@@ -259,8 +258,6 @@ static bool isFirstMacroFusibleInst(const MCInst &Inst,
 ///   - If the instruction has a ESP/EBP base register, use SS.
 ///   - Otherwise use DS.
 uint8_t X86AsmBackend::determinePaddingPrefix(const MCInst &Inst) const {
-  assert((STI.hasFeature(X86::Is32Bit) || STI.hasFeature(X86::Is64Bit)) &&
-         "Prefixes can be added only in 32-bit or 64-bit mode.");
   const MCInstrDesc &Desc = MCII->get(Inst.getOpcode());
   uint64_t TSFlags = Desc.TSFlags;
 
@@ -298,16 +295,7 @@ uint8_t X86AsmBackend::determinePaddingPrefix(const MCInst &Inst) const {
   if (SegmentReg)
     return X86::getSegmentOverridePrefixForReg(SegmentReg);
 
-  if (STI.hasFeature(X86::Is64Bit))
-    return X86::CS_Encoding;
-
-  if (MemoryOperand >= 0) {
-    unsigned BaseRegNum = MemoryOperand + X86::AddrBaseReg;
-    MCRegister BaseReg = Inst.getOperand(BaseRegNum).getReg();
-    if (BaseReg == X86::ESP || BaseReg == X86::EBP)
-      return X86::SS_Encoding;
-  }
-  return X86::DS_Encoding;
+  return X86::CS_Encoding;
 }
 
 /// Check if the two instructions will be macro-fused on the target cpu.
@@ -401,8 +389,6 @@ bool X86AsmBackend::canPadBranches(MCObjectStreamer &OS) const {
     return false;
 
   // Branches only need to be aligned in 32-bit or 64-bit mode.
-  if (!(STI.hasFeature(X86::Is64Bit) || STI.hasFeature(X86::Is32Bit)))
-    return false;
 
   return true;
 }
@@ -590,28 +576,16 @@ void X86AsmBackend::emitInstructionEnd(MCObjectStreamer &OS,
 std::optional<MCFixupKind> X86AsmBackend::getFixupKind(StringRef Name) const {
   if (STI.getTargetTriple().isOSBinFormatELF()) {
     unsigned Type;
-    if (STI.getTargetTriple().isX86_64()) {
-      Type = llvm::StringSwitch<unsigned>(Name)
+    Type = llvm::StringSwitch<unsigned>(Name)
 #define ELF_RELOC(X, Y) .Case(#X, Y)
 #include "llvm/BinaryFormat/ELFRelocs/x86_64.def"
 #undef ELF_RELOC
-                 .Case("BFD_RELOC_NONE", ELF::R_X86_64_NONE)
-                 .Case("BFD_RELOC_8", ELF::R_X86_64_8)
-                 .Case("BFD_RELOC_16", ELF::R_X86_64_16)
-                 .Case("BFD_RELOC_32", ELF::R_X86_64_32)
-                 .Case("BFD_RELOC_64", ELF::R_X86_64_64)
-                 .Default(-1u);
-    } else {
-      Type = llvm::StringSwitch<unsigned>(Name)
-#define ELF_RELOC(X, Y) .Case(#X, Y)
-#include "llvm/BinaryFormat/ELFRelocs/i386.def"
-#undef ELF_RELOC
-                 .Case("BFD_RELOC_NONE", ELF::R_386_NONE)
-                 .Case("BFD_RELOC_8", ELF::R_386_8)
-                 .Case("BFD_RELOC_16", ELF::R_386_16)
-                 .Case("BFD_RELOC_32", ELF::R_386_32)
-                 .Default(-1u);
-    }
+               .Case("BFD_RELOC_NONE", ELF::R_X86_64_NONE)
+               .Case("BFD_RELOC_8", ELF::R_X86_64_8)
+               .Case("BFD_RELOC_16", ELF::R_X86_64_16)
+               .Case("BFD_RELOC_32", ELF::R_X86_64_32)
+               .Case("BFD_RELOC_64", ELF::R_X86_64_64)
+               .Default(-1u);
     if (Type == -1u)
       return std::nullopt;
     return static_cast<MCFixupKind>(FirstLiteralRelocationKind + Type);
@@ -794,8 +768,7 @@ bool X86AsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &F,
 void X86AsmBackend::relaxInstruction(MCInst &Inst,
                                      const MCSubtargetInfo &STI) const {
   // The only relaxations X86 does is from a 1byte pcrel to a 4byte pcrel.
-  bool Is16BitMode = STI.hasFeature(X86::Is16Bit);
-  unsigned RelaxedOp = getRelaxedOpcode(Inst, Is16BitMode);
+  unsigned RelaxedOp = getRelaxedOpcode(Inst);
   assert(RelaxedOp != Inst.getOpcode());
   Inst.setOpcode(RelaxedOp);
 }
@@ -1081,10 +1054,6 @@ bool X86AsmBackend::finishLayout() const {
 }
 
 unsigned X86AsmBackend::getMaximumNopSize(const MCSubtargetInfo &STI) const {
-  if (STI.hasFeature(X86::Is16Bit))
-    return 4;
-  if (!STI.hasFeature(X86::FeatureNOPL) && !STI.hasFeature(X86::Is64Bit))
-    return 1;
   if (STI.hasFeature(X86::TuningFast7ByteNOP))
     return 7;
   if (STI.hasFeature(X86::TuningFast15ByteNOP))
@@ -1102,7 +1071,7 @@ unsigned X86AsmBackend::getMaximumNopSize(const MCSubtargetInfo &STI) const {
 /// \return - true on success, false on failure
 bool X86AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
                                  const MCSubtargetInfo *STI) const {
-  static const char Nops32Bit[10][11] = {
+  static const char Nops[10][11] = {
       // nop
       "\x90",
       // xchg %ax,%ax
@@ -1124,21 +1093,6 @@ bool X86AsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
       // nopw %cs:0L(%[re]ax,%[re]ax,1)
       "\x66\x2e\x0f\x1f\x84\x00\x00\x00\x00\x00",
   };
-
-  // 16-bit mode uses different nop patterns than 32-bit.
-  static const char Nops16Bit[4][11] = {
-      // nop
-      "\x90",
-      // xchg %eax,%eax
-      "\x66\x90",
-      // lea 0(%si),%si
-      "\x8d\x74\x00",
-      // lea 0w(%si),%si
-      "\x8d\xb4\x00\x00",
-  };
-
-  const char(*Nops)[11] =
-      STI->hasFeature(X86::Is16Bit) ? Nops16Bit : Nops32Bit;
 
   uint64_t MaxNopLength = (uint64_t)getMaximumNopSize(*STI);
 
@@ -1191,7 +1145,7 @@ public:
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createX86WinCOFFObjectWriter(/*Is64Bit=*/true);
+    return createX86WinCOFFObjectWriter();
   }
 };
 
@@ -1229,11 +1183,10 @@ class DarwinX86AsmBackend : public X86AsmBackend {
 
   mutable unsigned SavedRegs[CU_NUM_SAVED_REGS];
   Triple TT;
-  bool Is64Bit;
 
-  unsigned OffsetSize;                   ///< Offset of a "push" instruction.
-  unsigned MoveInstrSize;                ///< Size of a "move" instruction.
-  unsigned StackDivide;                  ///< Amount to adjust stack size by.
+  static constexpr unsigned OffsetSize = 8;    ///< Offset of a "push".
+  static constexpr unsigned MoveInstrSize = 3; ///< Size of a "move".
+  static constexpr unsigned StackDivide = 8;   ///< Stack size adjustment.
 protected:
   /// Size of a "push" instruction for the given register.
   unsigned PushInstrSize(MCRegister Reg) const {
@@ -1260,13 +1213,10 @@ private:
   /// Get the compact unwind number for a given register. The number
   /// corresponds to the enum lists in compact_unwind_encoding.h.
   int getCompactUnwindRegNum(unsigned Reg) const {
-    static const MCPhysReg CU32BitRegs[7] = {
-      X86::EBX, X86::ECX, X86::EDX, X86::EDI, X86::ESI, X86::EBP, 0
-    };
     static const MCPhysReg CU64BitRegs[] = {
       X86::RBX, X86::R12, X86::R13, X86::R14, X86::R15, X86::RBP, 0
     };
-    const MCPhysReg *CURegs = Is64Bit ? CU64BitRegs : CU32BitRegs;
+    const MCPhysReg *CURegs = CU64BitRegs;
     for (int Idx = 1; *CURegs; ++CURegs, ++Idx)
       if (*CURegs == Reg)
         return Idx;
@@ -1371,19 +1321,15 @@ private:
 public:
   DarwinX86AsmBackend(const Target &T, const MCRegisterInfo &MRI,
                       const MCSubtargetInfo &STI)
-      : X86AsmBackend(T, STI), MRI(MRI), TT(STI.getTargetTriple()),
-        Is64Bit(TT.isX86_64()) {
+      : X86AsmBackend(T, STI), MRI(MRI), TT(STI.getTargetTriple()) {
     memset(SavedRegs, 0, sizeof(SavedRegs));
-    OffsetSize = Is64Bit ? 8 : 4;
-    MoveInstrSize = Is64Bit ? 3 : 2;
-    StackDivide = Is64Bit ? 8 : 4;
   }
 
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
     uint32_t CPUType = cantFail(MachO::getCPUType(TT));
     uint32_t CPUSubType = cantFail(MachO::getCPUSubType(TT));
-    return createX86MachObjectWriter(Is64Bit, CPUType, CPUSubType);
+    return createX86MachObjectWriter(CPUType, CPUSubType);
   }
 
   /// Implementation of algorithm to generate the compact unwind encoding
@@ -1412,7 +1358,7 @@ public:
     // Encode that we are using EBP/RBP as the frame pointer.
     uint64_t CompactUnwindEncoding = 0;
 
-    unsigned SubtractInstrIdx = Is64Bit ? 3 : 2;
+    unsigned SubtractInstrIdx = 3;
     unsigned InstrOffset = 0;
     unsigned StackAdjust = 0;
     uint64_t StackSize = 0;
@@ -1435,8 +1381,7 @@ public:
 
         // If the frame pointer is other than esp/rsp, we do not have a way to
         // generate a compact unwinding representation, so bail out.
-        if (*MRI.getLLVMRegNum(Inst.getRegister(), true) !=
-            (Is64Bit ? X86::RBP : X86::EBP))
+        if (*MRI.getLLVMRegNum(Inst.getRegister(), true) != (X86::RBP))
           return CU::UNWIND_MODE_DWARF;
 
         // Reset the counts.

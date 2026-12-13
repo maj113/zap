@@ -597,8 +597,6 @@ void X86MCCodeEmitter::emitMemModRMByte(
   // Handle %rip relative addressing.
   if (BaseReg == X86::RIP ||
       BaseReg == X86::EIP) { // [disp32+rIP] in X86-64 mode
-    assert(STI.hasFeature(X86::Is64Bit) &&
-           "Rip-relative addressing requires 64-bit mode");
     assert(!IndexReg.getReg() && !ForceSIB && "Invalid rip-relative address");
     emitByte(modRMByte(0, RegOpcodeField, 5), CB);
 
@@ -673,12 +671,10 @@ void X86MCCodeEmitter::emitMemModRMByte(
 
   unsigned BaseRegNo = BaseReg ? getX86RegNum(Base) : -1U;
 
-  bool IsAdSize16 = STI.hasFeature(X86::Is32Bit) &&
-                    (TSFlags & X86II::AdSizeMask) == X86II::AdSize16;
 
   // 16-bit addressing forms of the ModR/M byte have a different encoding for
   // the R/M field and are far more limited in which registers can be used.
-  if (IsAdSize16 || X86_MC::is16BitMemOperand(MI, Op, STI)) {
+  if (X86_MC::is16BitMemOperand(MI, Op, STI)) {
     if (BaseReg) {
       // For 32-bit addressing, the row and column values in Table 2-2 are
       // basically the same. It's AX/CX/DX/BX/SP/BP/SI/DI in that order, with
@@ -748,8 +744,7 @@ void X86MCCodeEmitter::emitMemModRMByte(
   bool AllowDisp8 = !UseDisp32;
 
   // Determine whether a SIB byte is needed.
-  if (!ForceSIB && !X86II::needSIB(BaseReg, IndexReg.getReg(),
-                                   STI.hasFeature(X86::Is64Bit))) {
+  if (!ForceSIB && !X86II::needSIB(BaseReg, IndexReg.getReg())) {
     if (!BaseReg) { // [disp32]     in X86-32 mode
       emitByte(modRMByte(0, RegOpcodeField, 5), CB);
       emitImmediate(Disp, MI.getLoc(), FK_Data_4, false, StartByte, CB, Fixups);
@@ -1302,8 +1297,6 @@ X86MCCodeEmitter::emitVEXOpcodePrefix(int MemOperand, const MCInst &MI,
 PrefixKind X86MCCodeEmitter::emitREXPrefix(int MemOperand, const MCInst &MI,
                                            const MCSubtargetInfo &STI,
                                            SmallVectorImpl<char> &CB) const {
-  if (!STI.hasFeature(X86::Is64Bit))
-    return None;
   X86OpcodePrefixHelper Prefix(*Ctx.getRegisterInfo());
   const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
   uint64_t TSFlags = Desc.TSFlags;
@@ -1424,8 +1417,7 @@ PrefixKind X86MCCodeEmitter::emitOpcodePrefix(int MemOperand, const MCInst &MI,
   uint64_t TSFlags = Desc.TSFlags;
 
   // Emit the operand size opcode prefix as needed.
-  if ((TSFlags & X86II::OpSizeMask) ==
-      (STI.hasFeature(X86::Is16Bit) ? X86II::OpSize32 : X86II::OpSize16))
+  if ((TSFlags & X86II::OpSizeMask) == (X86II::OpSize16))
     emitByte(0x66, CB);
 
   // Emit the LOCK opcode prefix.
@@ -1449,8 +1441,6 @@ PrefixKind X86MCCodeEmitter::emitOpcodePrefix(int MemOperand, const MCInst &MI,
   }
 
   // Handle REX prefix.
-  assert((STI.hasFeature(X86::Is64Bit) || !(TSFlags & X86II::REX_W)) &&
-         "REX.W requires 64bit mode.");
   PrefixKind Kind = emitREXPrefix(MemOperand, MI, STI, CB);
 
   // 0x0F escape code must be emitted just before the opcode.
@@ -1566,7 +1556,7 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
   case X86II::RawFrm:
     emitByte(BaseOpcode + OpcodeOffset, CB);
 
-    if (!STI.hasFeature(X86::Is64Bit) || !isPCRel32Branch(MI, MCII))
+    if (!isPCRel32Branch(MI, MCII))
       break;
 
     const MCOperand &Op = MI.getOperand(CurOp++);

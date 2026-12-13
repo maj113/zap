@@ -30,7 +30,7 @@ let SchedRW = [WriteCMOV.Folded, WriteCMOV.ReadAfterFold] in
 
 multiclass Cfcmov<X86TypeInfo t> {
 let isCommutable = 1, SchedRW = [WriteCMOV] in {
-let Predicates = [HasCMOV, HasCF, In64BitMode] in {
+let Predicates = [HasCF, In64BitMode] in {
   def rr : ITy<0x40, MRMDestRegCC, t, (outs t.RegClass:$dst),
                (ins t.RegClass:$src1, ccode:$cond),
                "cfcmov${cond}", unaryop_ndd_args,
@@ -41,36 +41,36 @@ let Predicates = [HasCMOV, HasCF, In64BitMode] in {
                    "cfcmov${cond}", unaryop_ndd_args,
                    []>, UseEFLAGS, EVEX, T_MAP4;
 }
-let Predicates = [HasCMOV, HasCF, HasNDD, In64BitMode] in
+let Predicates = [HasCF, HasNDD, In64BitMode] in
   def rr_ND : ITy<0x40, MRMSrcRegCC, t, (outs t.RegClass:$dst),
                   (ins t.RegClass:$src1, t.RegClass:$src2, ccode:$cond),
                   "cfcmov${cond}", binop_ndd_args, []>, UseEFLAGS, NDD<1>, NF;
 }
 let SchedRW = [WriteCMOV.Folded, WriteCMOV.ReadAfterFold] in {
-  let Predicates = [HasCMOV, HasCF, In64BitMode], mayLoad = 1 in
+  let Predicates = [HasCF, In64BitMode], mayLoad = 1 in
     def rm : ITy<0x40, MRMSrcMemCC, t, (outs t.RegClass:$dst),
                  (ins t.MemOperand:$src1, ccode:$cond),
                  "cfcmov${cond}", unaryop_ndd_args, []>, UseEFLAGS, EVEX, T_MAP4;
-  let Predicates = [HasCMOV, HasCF, HasNDD, In64BitMode], mayLoad = 1 in
+  let Predicates = [HasCF, HasNDD, In64BitMode], mayLoad = 1 in
     def rm_ND : ITy<0x40, MRMSrcMemCC, t, (outs t.RegClass:$dst),
                     (ins t.RegClass:$src1, t.MemOperand:$src2, ccode:$cond),
                     "cfcmov${cond}", binop_ndd_args, []>, UseEFLAGS, NDD<1>, NF;
 }
 let SchedRW = [WriteCMOV, ReadDefault, ReadDefault, ReadDefault, ReadDefault, ReadDefault],
-    Predicates = [HasCMOV, HasCF, In64BitMode], mayStore = 1 in
+    Predicates = [HasCF, In64BitMode], mayStore = 1 in
   def mr : ITy<0x40, MRMDestMemCC, t, (outs),
                 (ins t.MemOperand:$dst, t.RegClass:$src1, ccode:$cond),
                 "cfcmov${cond}", unaryop_ndd_args, []>, UseEFLAGS, NF;
 }
 
 let isCodeGenOnly = 1, ForceDisassemble = 1 in {
-  let Predicates = [HasCMOV, NoNDD], Constraints = "$dst = $src1" in {
+  let Predicates = [NoNDD], Constraints = "$dst = $src1" in {
     defm CMOV16 : Cmov<Xi16, binop_args>, OpSize16, TB;
     defm CMOV32 : Cmov<Xi32, binop_args>, OpSize32, TB;
     defm CMOV64 : Cmov<Xi64, binop_args>, TB;
   }
 
-  let Predicates = [HasCMOV, HasNDD, In64BitMode] in {
+  let Predicates = [HasNDD, In64BitMode] in {
     defm CMOV16 : Cmov<Xi16, binop_ndd_args, 1, "_ND">, PD;
     defm CMOV32 : Cmov<Xi32, binop_ndd_args, 1, "_ND">;
     defm CMOV64 : Cmov<Xi64, binop_ndd_args, 1, "_ND">;
@@ -89,7 +89,7 @@ def inv_cond_XFORM : SDNodeXForm<imm, [{
 
 // Conditional moves with folded loads with operands swapped and conditions
 // inverted.
-let Predicates = [HasCMOV, NoNDD] in {
+let Predicates = [NoNDD] in {
   def : Pat<(X86cmov (loadi16 addr:$src1), GR16:$src2, timm:$cond, EFLAGS),
             (CMOV16rm GR16:$src2, addr:$src1, (inv_cond_XFORM timm:$cond))>;
   def : Pat<(X86cmov (loadi32 addr:$src1), GR32:$src2, timm:$cond, EFLAGS),
@@ -98,7 +98,7 @@ let Predicates = [HasCMOV, NoNDD] in {
             (CMOV64rm GR64:$src2, addr:$src1, (inv_cond_XFORM timm:$cond))>;
 }
 
-let Predicates = [HasCMOV, HasNDD] in {
+let Predicates = [HasNDD] in {
   def : Pat<(X86cmov (loadi16 ndd_addr:$src1), GR16:$src2, timm:$cond, EFLAGS),
             (CMOV16rm_ND GR16:$src2, ndd_addr:$src1, (inv_cond_XFORM timm:$cond))>;
   def : Pat<(X86cmov (loadi32 ndd_addr:$src1), GR32:$src2, timm:$cond, EFLAGS),
@@ -106,7 +106,7 @@ let Predicates = [HasCMOV, HasNDD] in {
   def : Pat<(X86cmov (loadi64 ndd_addr:$src1), GR64:$src2, timm:$cond, EFLAGS),
             (CMOV64rm_ND GR64:$src2, ndd_addr:$src1, (inv_cond_XFORM timm:$cond))>;
 }
-let Predicates = [HasCMOV, HasCF] in {
+let Predicates = [HasCF] in {
   def : Pat<(X86cmov GR16:$src1, 0, timm:$cond, EFLAGS),
             (CFCMOV16rr GR16:$src1, (inv_cond_XFORM timm:$cond))>;
   def : Pat<(X86cmov GR32:$src1, 0, timm:$cond, EFLAGS),

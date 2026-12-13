@@ -56,14 +56,12 @@ static MachineInstr *ReplaceTLSBaseAddrCall(MachineInstr &I,
                                             Register TLSBaseAddrReg) {
   MachineFunction *MF = I.getParent()->getParent();
   const X86Subtarget &STI = MF->getSubtarget<X86Subtarget>();
-  const bool is64Bit = STI.is64Bit();
   const X86InstrInfo *TII = STI.getInstrInfo();
 
   // Insert a Copy from TLSBaseAddrReg to RAX/EAX.
-  MachineInstr *Copy =
-      BuildMI(*I.getParent(), I, I.getDebugLoc(), TII->get(TargetOpcode::COPY),
-              is64Bit ? X86::RAX : X86::EAX)
-          .addReg(TLSBaseAddrReg);
+  MachineInstr *Copy = BuildMI(*I.getParent(), I, I.getDebugLoc(),
+                               TII->get(TargetOpcode::COPY), X86::RAX)
+                           .addReg(TLSBaseAddrReg);
 
   // Erase the TLS_base_addr instruction.
   I.eraseFromParent();
@@ -76,19 +74,17 @@ static MachineInstr *ReplaceTLSBaseAddrCall(MachineInstr &I,
 static MachineInstr *SetRegister(MachineInstr &I, Register *TLSBaseAddrReg) {
   MachineFunction *MF = I.getParent()->getParent();
   const X86Subtarget &STI = MF->getSubtarget<X86Subtarget>();
-  const bool is64Bit = STI.is64Bit();
   const X86InstrInfo *TII = STI.getInstrInfo();
 
   // Create a virtual register for the TLS base address.
   MachineRegisterInfo &RegInfo = MF->getRegInfo();
-  *TLSBaseAddrReg = RegInfo.createVirtualRegister(is64Bit ? &X86::GR64RegClass
-                                                          : &X86::GR32RegClass);
+  *TLSBaseAddrReg = RegInfo.createVirtualRegister(&X86::GR64RegClass);
 
   // Insert a copy from RAX/EAX to TLSBaseAddrReg.
   MachineInstr *Next = I.getNextNode();
   MachineInstr *Copy = BuildMI(*I.getParent(), Next, I.getDebugLoc(),
                                TII->get(TargetOpcode::COPY), *TLSBaseAddrReg)
-                           .addReg(is64Bit ? X86::RAX : X86::EAX);
+                           .addReg(X86::RAX);
 
   return Copy;
 }

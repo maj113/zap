@@ -37,9 +37,6 @@ public:
 
   unsigned SlotSize;
 
-  /// Is64Bit implies that x86_64 instructions are available.
-  bool Is64Bit;
-
   Register StackPtr;
 
   /// Emit target stack probe code. This is required for all
@@ -211,15 +208,6 @@ public:
   void BuildCFI(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                 const DebugLoc &DL, const MCCFIInstruction &CFIInst,
                 MachineInstr::MIFlag Flag = MachineInstr::NoFlags) const;
-
-  /// Sets up EBP and optionally ESI based on the incoming EBP value.  Only
-  /// needed for 32-bit. Used in funclet prologues and at catchret destinations.
-  MachineBasicBlock::iterator
-  restoreWin32EHStackPointers(MachineBasicBlock &MBB,
-                              MachineBasicBlock::iterator MBBI,
-                              const DebugLoc &DL, bool RestoreSP = false) const;
-
-  void restoreWinEHStackPointersInParent(MachineFunction &MF) const;
 
   int getInitialCFAOffset(const MachineFunction &MF) const override;
 

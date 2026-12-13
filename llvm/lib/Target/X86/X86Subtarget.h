@@ -176,11 +176,8 @@ public:
   bool canUseCMPXCHG8B() const { return hasCX8(); }
   bool canUseCMPXCHG16B() const {
     // CX16 is just the CPUID bit, instruction requires 64-bit mode too.
-    return hasCX16() && is64Bit();
+    return hasCX16();
   }
-  // SSE codegen depends on cmovs, and all SSE1+ processors support them.
-  // All 64-bit processors support cmov.
-  bool canUseCMOV() const { return hasCMOV() || hasSSE1() || is64Bit(); }
   bool hasSSE1() const { return X86SSELevel >= SSE1; }
   bool hasSSE2() const { return X86SSELevel >= SSE2; }
   bool hasSSE3() const { return X86SSELevel >= SSE3; }
@@ -202,7 +199,7 @@ public:
     // cache level OR if we have prfchw.
     return hasSSE1() || hasPRFCHW() || hasPREFETCHI();
   }
-  bool canUseLAHFSAHF() const { return hasLAHFSAHF64() || !is64Bit(); }
+  bool canUseLAHFSAHF() const { return hasLAHFSAHF64(); }
   // These are generic getters that OR together all of the thunk types
   // supported by the subtarget. Therefore useIndirectThunk*() will return true
   // if any respective thunk feature is enabled.
@@ -256,24 +253,6 @@ public:
     return hasBWI() && useAVX512Regs();
   }
 
-  // Returns true if the destination register of a BSF/BSR instruction is
-  // not touched if the source register is zero.
-  // NOTE: i32->i64 implicit zext isn't guaranteed by BSR/BSF pass through.
-  bool hasBitScanPassThrough() const { return is64Bit(); }
-
-  /// Use clflush if we have SSE2 or we're on x86-64 (even if we asked for
-  /// no-sse2). There isn't any reason to disable it if the target processor
-  /// supports it.
-  bool hasCLFLUSH() const { return hasSSE2() || is64Bit(); }
-
-  /// Use mfence if we have SSE2 or we're on x86-64 (even if we asked for
-  /// no-sse2). There isn't any reason to disable it if the target processor
-  /// supports it.
-  bool hasMFence() const { return hasSSE2() || is64Bit(); }
-
-  /// Avoid use of `mfence` for`fence seq_cst`, and instead use `lock or`.
-  bool avoidMFence() const { return is64Bit(); }
-
   const Triple &getTargetTriple() const { return TargetTriple; }
 
   bool isTargetDarwin() const { return TargetTriple.isOSDarwin(); }
@@ -304,9 +283,7 @@ public:
 
   bool isOSWindows() const { return TargetTriple.isOSWindows(); }
 
-  bool isTargetWin64() const { return Is64Bit && isOSWindows(); }
-
-  bool isTargetWin32() const { return !Is64Bit && isOSWindows(); }
+  bool isTargetWin64() const { return isOSWindows(); }
 
   bool isPICStyleGOT() const { return PICStyle == PICStyles::Style::GOT; }
   bool isPICStyleRIPRel() const { return PICStyle == PICStyles::Style::RIPRel; }

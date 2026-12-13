@@ -24,10 +24,6 @@ namespace llvm {
 
 class X86RegisterInfo final : public X86GenRegisterInfo {
 private:
-  /// Is64Bit - Is the target 64-bits.
-  ///
-  bool Is64Bit;
-
   /// IsWin64 - Is the target on of win64 flavours
   ///
   bool IsWin64;

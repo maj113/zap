@@ -50,7 +50,7 @@ static bool addENDBR(MachineBasicBlock &MBB, MachineBasicBlock::iterator I) {
   MachineFunction &MF = *MBB.getParent();
   const X86Subtarget &SubTarget = MF.getSubtarget<X86Subtarget>();
   const X86InstrInfo *TII = SubTarget.getInstrInfo();
-  unsigned EndbrOpcode = SubTarget.is64Bit() ? X86::ENDBR64 : X86::ENDBR32;
+  unsigned EndbrOpcode = X86::ENDBR64;
 
   assert(TII && "Target instruction info was not initialized");
   assert((X86::ENDBR64 == EndbrOpcode || X86::ENDBR32 == EndbrOpcode) &&

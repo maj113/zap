@@ -546,10 +546,10 @@ let usesCustomInserter = 1, hasNoSchedulingInfo = 1, Uses = [EFLAGS] in {
   // i8 register pressure.
   defm _GR8 : CMOVrr_PSEUDO<GR8, i8>;
 
-  let Predicates = [NoCMOV] in {
-    defm _GR32 : CMOVrr_PSEUDO<GR32, i32>;
-    defm _GR16 : CMOVrr_PSEUDO<GR16, i16>;
-  } // Predicates = [NoCMOV]
+  // FastISel's select fallback; ISel always has real CMOVs for these.
+  foreach RC = [GR32, GR16] in
+    def CMOV_#RC : I<0, Pseudo, (outs RC:$dst), (ins RC:$t, RC:$f, i8imm:$cond),
+                     "#CMOV_"#RC#" PSEUDO!", []>;
 
   // fcmov doesn't handle all possible EFLAGS, provide a fallback if there is no
   // SSE1/SSE2.
