@@ -8894,7 +8894,7 @@ void ASTReader::ReadComments() {
       if (CommentLoc.isValid()) {
         FileIDAndOffset Loc = SourceMgr.getDecomposedLoc(CommentLoc);
         if (Loc.first.isValid())
-          Context.Comments.OrderedComments[Loc.first].emplace(Loc.second, C);
+          Context.Comments.insertComment(Loc.first, Loc.second, C);
       }
     }
   }
