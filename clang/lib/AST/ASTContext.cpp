@@ -882,15 +882,11 @@ CXXABI *ASTContext::createCXXABI(const TargetInfo &T) {
 
   switch (getCXXABIKind()) {
   case TargetCXXABI::AppleARM64:
-  case TargetCXXABI::Fuchsia:
   case TargetCXXABI::GenericARM: // Same as Itanium at this level
   case TargetCXXABI::iOS:
   case TargetCXXABI::WatchOS:
   case TargetCXXABI::GenericAArch64:
-  case TargetCXXABI::GenericMIPS:
   case TargetCXXABI::GenericItanium:
-  case TargetCXXABI::WebAssembly:
-  case TargetCXXABI::XL:
     return CreateItaniumCXXABI(*this);
   case TargetCXXABI::Microsoft:
     return CreateMicrosoftCXXABI(*this);
@@ -12831,15 +12827,11 @@ MangleContext *ASTContext::createMangleContext(const TargetInfo *T) {
     T = Target;
   switch (T->getCXXABI().getKind()) {
   case TargetCXXABI::AppleARM64:
-  case TargetCXXABI::Fuchsia:
   case TargetCXXABI::GenericAArch64:
   case TargetCXXABI::GenericItanium:
   case TargetCXXABI::GenericARM:
-  case TargetCXXABI::GenericMIPS:
   case TargetCXXABI::iOS:
-  case TargetCXXABI::WebAssembly:
   case TargetCXXABI::WatchOS:
-  case TargetCXXABI::XL:
     return ItaniumMangleContext::create(*this, getDiagnostics());
   case TargetCXXABI::Microsoft:
     return MicrosoftMangleContext::create(*this, getDiagnostics());

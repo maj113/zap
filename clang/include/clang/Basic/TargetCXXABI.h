@@ -88,16 +88,8 @@ public:
     case AppleARM64:
       return T.isOSDarwin();
 
-    case Fuchsia:
-      return false;
-
     case GenericAArch64:
       return T.isAArch64();
-
-    case GenericMIPS:
-    case WebAssembly:
-    case XL:
-      return false;
 
     case GenericItanium:
       return true;
@@ -146,26 +138,10 @@ public:
   /// functions via other means, and consequently don't require that member
   /// functions be aligned.
   bool areMemberFunctionsAligned() const {
-    switch (getKind()) {
-    case WebAssembly:
-      // WebAssembly doesn't require any special alignment for member functions.
-      return false;
-    case AppleARM64:
-    case Fuchsia:
-    case GenericARM:
-    case GenericAArch64:
-    case GenericMIPS:
-      // TODO: ARM-style pointers to member functions put the discriminator in
-      //       the this adjustment, so they don't require functions to have any
-      //       special alignment and could therefore also return false.
-    case GenericItanium:
-    case iOS:
-    case WatchOS:
-    case Microsoft:
-    case XL:
-      return true;
-    }
-    llvm_unreachable("bad ABI kind");
+    // TODO: ARM-style pointers to member functions put the discriminator in
+    //       the this adjustment, so they don't require functions to have any
+    //       special alignment and could therefore also return false.
+    return true;
   }
 
   /// Are arguments to a call destroyed left to right in the callee?
@@ -228,9 +204,7 @@ public:
   bool canKeyFunctionBeInline() const {
     switch (getKind()) {
     case AppleARM64:
-    case Fuchsia:
     case GenericARM:
-    case WebAssembly:
     case WatchOS:
       return false;
 
@@ -238,8 +212,6 @@ public:
     case GenericItanium:
     case iOS:   // old iOS compilers did not follow this rule
     case Microsoft:
-    case GenericMIPS:
-    case XL:
       return true;
     }
     llvm_unreachable("bad ABI kind");
@@ -276,15 +248,11 @@ public:
     case GenericAArch64:
     case GenericARM:
     case iOS:
-    case GenericMIPS:
-    case XL:
       return UseTailPaddingUnlessPOD03;
 
-    // AppleARM64 and WebAssembly use the C++11 POD rules.  They do not honor
-    // the Itanium exception about classes with over-large bitfields.
+    // AppleARM64 uses the C++11 POD rules.  It does not honor the Itanium
+    // exception about classes with over-large bitfields.
     case AppleARM64:
-    case Fuchsia:
-    case WebAssembly:
     case WatchOS:
       return UseTailPaddingUnlessPOD11;
 

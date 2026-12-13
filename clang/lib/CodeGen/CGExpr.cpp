@@ -44,7 +44,6 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/MatrixBuilder.h"
@@ -364,16 +363,9 @@ pushTemporaryCleanup(CodeGenFunction &CGF, const MaterializeTemporaryExpr *M,
       if (!ReferenceTemporaryDtor)
         return;
 
-      // Like in `EmitDeclDestroy`, destructors that return `this` need a helper
-      // if the target does not tolerate the mismatch (e.g. WebAssembly).
-      bool CanRegisterDestructor =
-          !CGF.CGM.getCXXABI().HasThisReturn(
-              GlobalDecl(ReferenceTemporaryDtor, Dtor_Complete)) ||
-          CGF.CGM.getCXXABI().canCallMismatchedFunctionType();
-
       llvm::FunctionCallee CleanupFn;
       llvm::Constant *CleanupArg;
-      if (E->getType()->isArrayType() || !CanRegisterDestructor) {
+      if (E->getType()->isArrayType()) {
         CleanupFn = CodeGenFunction(CGF.CGM).generateDestroyHelper(
             ReferenceTemporary, E->getType(), CodeGenFunction::destroyCXXObject,
             CGF.getLangOpts().Exceptions,

@@ -90,19 +90,8 @@ static void EmitDeclDestroy(CodeGenFunction &CGF, const VarDecl &D,
   QualType Type = D.getType();
 
   // Special-case non-array C++ destructors, if they have the right signature.
-  // Under some ABIs, destructors return this instead of void, and cannot be
-  // passed directly to __cxa_atexit if the target does not allow this
-  // mismatch.
   const CXXRecordDecl *Record = Type->getAsCXXRecordDecl();
-  bool CanRegisterDestructor =
-      Record && (!CGM.getCXXABI().HasThisReturn(
-                     GlobalDecl(Record->getDestructor(), Dtor_Complete)) ||
-                 CGM.getCXXABI().canCallMismatchedFunctionType());
-  // If __cxa_atexit is disabled via a flag, a different helper function is
-  // generated elsewhere which uses atexit instead, and it takes the destructor
-  // directly.
-  bool UsingExternalHelper = !CGM.getCodeGenOpts().CXAAtExit;
-  if (Record && (CanRegisterDestructor || UsingExternalHelper)) {
+  if (Record) {
     assert(!Record->hasTrivialDestructor());
     CXXDestructorDecl *Dtor = Record->getDestructor();
 
@@ -240,58 +229,6 @@ llvm::Constant *CodeGenFunction::createAtExitStub(const VarDecl &VD,
   return CGM.getFunctionPointer(fn, fnType);
 }
 
-/// Create a stub function, suitable for being passed to __pt_atexit_np,
-/// which passes the given address to the given destructor function.
-llvm::Function *CodeGenFunction::createTLSAtExitStub(
-    const VarDecl &D, llvm::FunctionCallee Dtor, llvm::Constant *Addr,
-    llvm::FunctionCallee &AtExit) {
-  SmallString<256> FnName;
-  {
-    llvm::raw_svector_ostream Out(FnName);
-    CGM.getCXXABI().getMangleContext().mangleDynamicAtExitDestructor(&D, Out);
-  }
-
-  const CGFunctionInfo &FI = CGM.getTypes().arrangeLLVMFunctionInfo(
-      getContext().IntTy, FnInfoOpts::None, {getContext().IntTy},
-      FunctionType::ExtInfo(), {}, RequiredArgs::All,
-      /*ABIInfoFD=*/nullptr);
-
-  // Get the stub function type, int(*)(int,...).
-  llvm::FunctionType *StubTy =
-      llvm::FunctionType::get(CGM.IntTy, {CGM.IntTy}, true);
-
-  llvm::Function *DtorStub = CGM.CreateGlobalInitOrCleanUpFunction(
-      StubTy, FnName.str(), FI, D.getLocation());
-
-  CodeGenFunction CGF(CGM);
-
-  auto *IPD = ImplicitParamDecl::Create(
-      CGM.getContext(), CGM.getContext().IntTy, ImplicitParamKind::Other);
-  QualType ResTy = CGM.getContext().IntTy;
-
-  FunctionArgList Args{IPD};
-  CGF.StartFunction(GlobalDecl(&D, DynamicInitKind::AtExit), ResTy, DtorStub,
-                    FI, Args, D.getLocation(), D.getInit()->getExprLoc());
-
-  // Emit an artificial location for this function.
-  auto AL = ApplyDebugLocation::CreateArtificial(CGF);
-
-  llvm::CallInst *call = CGF.Builder.CreateCall(Dtor, Addr);
-
-  // Make sure the call and the callee agree on calling convention.
-  if (auto *DtorFn = dyn_cast<llvm::Function>(
-          Dtor.getCallee()->stripPointerCastsAndAliases()))
-    call->setCallingConv(DtorFn->getCallingConv());
-
-  // Return 0 from function
-  CGF.Builder.CreateStore(llvm::Constant::getNullValue(CGM.IntTy),
-                          CGF.ReturnValue);
-
-  CGF.FinishFunction();
-
-  return DtorStub;
-}
-
 /// Register a global destructor using the C atexit runtime function.
 void CodeGenFunction::registerGlobalDtorWithAtExit(const VarDecl &VD,
                                                    llvm::FunctionCallee dtor,
@@ -316,29 +253,6 @@ void CodeGenFunction::registerGlobalDtorWithAtExit(llvm::Constant *dtorStub) {
     atexitFn->setDoesNotThrow();
 
   EmitNounwindRuntimeCall(atexit, dtorStub);
-}
-
-llvm::Value *
-CodeGenFunction::unregisterGlobalDtorWithUnAtExit(llvm::Constant *dtorStub) {
-  // The unatexit subroutine unregisters __dtor functions that were previously
-  // registered by the atexit subroutine. If the referenced function is found,
-  // it is removed from the list of functions that are called at normal program
-  // termination and the unatexit returns a value of 0, otherwise a non-zero
-  // value is returned.
-  //
-  // extern "C" int unatexit(void (*f)(void));
-  assert(dtorStub->getType()->isPointerTy() &&
-         "Argument to unatexit has a wrong type.");
-
-  llvm::FunctionType *unatexitTy =
-      llvm::FunctionType::get(IntTy, {dtorStub->getType()}, /*isVarArg=*/false);
-
-  llvm::FunctionCallee unatexit =
-      CGM.CreateRuntimeFunction(unatexitTy, "unatexit", llvm::AttributeList());
-
-  cast<llvm::Function>(unatexit.getCallee())->setDoesNotThrow();
-
-  return EmitNounwindRuntimeCall(unatexit, dtorStub);
 }
 
 void CodeGenFunction::EmitCXXGuardedInit(const VarDecl &D,
@@ -830,10 +744,6 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
     PrioritizedCXXGlobalInits.clear();
   }
 
-  if (getCXXABI().useSinitAndSterm() && ModuleInits.empty() &&
-      CXXGlobalInits.empty())
-    return;
-
   for (auto *F : CXXGlobalInits)
     ModuleInits.push_back(F);
   CXXGlobalInits.clear();
@@ -865,49 +775,11 @@ CodeGenModule::EmitCXXGlobalInitFunc() {
 }
 
 void CodeGenModule::EmitCXXGlobalCleanUpFunc() {
-  if (CXXGlobalDtorsOrStermFinalizers.empty() &&
-      PrioritizedCXXStermFinalizers.empty())
+  if (CXXGlobalDtorsOrStermFinalizers.empty())
     return;
 
   llvm::FunctionType *FTy = llvm::FunctionType::get(VoidTy, false);
   const CGFunctionInfo &FI = getTypes().arrangeNullaryFunction();
-
-  // Create our global prioritized cleanup function.
-  if (!PrioritizedCXXStermFinalizers.empty()) {
-    SmallVector<CXXGlobalDtorsOrStermFinalizer_t, 8> LocalCXXStermFinalizers;
-    llvm::array_pod_sort(PrioritizedCXXStermFinalizers.begin(),
-                         PrioritizedCXXStermFinalizers.end());
-    // Iterate over "chunks" of dtors with same priority and emit each chunk
-    // into separate function. Note - everything is sorted first by priority,
-    // second - by lex order, so we emit dtor functions in proper order.
-    for (SmallVectorImpl<StermFinalizerData>::iterator
-             I = PrioritizedCXXStermFinalizers.begin(),
-             E = PrioritizedCXXStermFinalizers.end();
-         I != E;) {
-      SmallVectorImpl<StermFinalizerData>::iterator PrioE =
-          std::upper_bound(I + 1, E, *I, StermFinalizerPriorityCmp());
-
-      LocalCXXStermFinalizers.clear();
-
-      unsigned int Priority = I->first.priority;
-      llvm::Function *Fn = CreateGlobalInitOrCleanUpFunction(
-          FTy, "_GLOBAL__a_" + getPrioritySuffix(Priority), FI);
-
-      for (; I < PrioE; ++I) {
-        llvm::FunctionCallee DtorFn = I->second;
-        LocalCXXStermFinalizers.emplace_back(DtorFn.getFunctionType(),
-                                             DtorFn.getCallee(), nullptr);
-      }
-
-      CodeGenFunction(*this).GenerateCXXGlobalCleanUpFunc(
-          Fn, LocalCXXStermFinalizers);
-      AddGlobalDtor(Fn, Priority);
-    }
-    PrioritizedCXXStermFinalizers.clear();
-  }
-
-  if (CXXGlobalDtorsOrStermFinalizers.empty())
-    return;
 
   // Create our global cleanup function.
   llvm::Function *Fn =
@@ -1029,29 +901,19 @@ void CodeGenFunction::GenerateCXXGlobalCleanUpFunc(
       bool IsConvergent = getLangOpts().assumeFunctionsAreConvergent();
       SmallVector<llvm::OperandBundleDef> BundleList;
 
-      llvm::CallBase *CI = nullptr;
-      if (Arg == nullptr) {
-        assert(
-            CGM.getCXXABI().useSinitAndSterm() &&
-            "Arg could not be nullptr unless using sinit and sterm functions.");
-        CI = Builder.CreateCall(CalleeTy, Callee, {}, BundleList);
-      } else {
-        // If the object lives in a different address space, the `this` pointer
-        // address space won't match the dtor `this` param. An addrspacecast is
-        // required.
-        assert(Arg->getType()->isPointerTy());
-        assert(CalleeTy->getParamType(0)->isPointerTy());
-        unsigned ActualAddrSpace = Arg->getType()->getPointerAddressSpace();
-        unsigned ExpectedAddrSpace =
-            CalleeTy->getParamType(0)->getPointerAddressSpace();
-        if (ActualAddrSpace != ExpectedAddrSpace) {
-          llvm::PointerType *PTy =
-              llvm::PointerType::get(getLLVMContext(), ExpectedAddrSpace);
-          Arg = llvm::ConstantExpr::getAddrSpaceCast(Arg, PTy);
-        }
-
-        CI = Builder.CreateCall(CalleeTy, Callee, Arg, BundleList);
+      // If the object lives in a different address space, the `this` pointer
+      // address space won't match the dtor `this` param. An addrspacecast is
+      // required.
+      unsigned ActualAddrSpace = Arg->getType()->getPointerAddressSpace();
+      unsigned ExpectedAddrSpace =
+          CalleeTy->getParamType(0)->getPointerAddressSpace();
+      if (ActualAddrSpace != ExpectedAddrSpace) {
+        llvm::PointerType *PTy =
+            llvm::PointerType::get(getLLVMContext(), ExpectedAddrSpace);
+        Arg = llvm::ConstantExpr::getAddrSpaceCast(Arg, PTy);
       }
+
+      llvm::CallBase *CI = Builder.CreateCall(CalleeTy, Callee, Arg, BundleList);
 
       // Make sure the call and the callee agree on calling convention.
       if (llvm::Function *F = dyn_cast<llvm::Function>(Callee))

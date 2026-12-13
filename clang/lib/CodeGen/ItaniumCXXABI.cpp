@@ -530,46 +530,6 @@ public:
   // ARM64 libraries are prepared for non-unique RTTI.
   bool shouldRTTIBeUnique() const override { return false; }
 };
-
-class FuchsiaCXXABI final : public ItaniumCXXABI {
-public:
-  explicit FuchsiaCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM) {}
-
-private:
-  bool constructorsAndDestructorsReturnThis() const override { return true; }
-};
-
-class WebAssemblyCXXABI final : public ItaniumCXXABI {
-public:
-  explicit WebAssemblyCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true,
-                      /*UseARMGuardVarABI=*/true) {}
-  void emitBeginCatch(CodeGenFunction &CGF, const CXXCatchStmt *C) override;
-  llvm::CallInst *
-  emitTerminateForUnexpectedException(CodeGenFunction &CGF,
-                                      llvm::Value *Exn) override;
-
-private:
-  bool constructorsAndDestructorsReturnThis() const override { return true; }
-  bool canCallMismatchedFunctionType() const override { return false; }
-};
-
-class XLCXXABI final : public ItaniumCXXABI {
-public:
-  explicit XLCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM) {}
-
-  void registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
-                          llvm::FunctionCallee dtor,
-                          llvm::Constant *addr) override;
-
-  bool useSinitAndSterm() const override { return true; }
-
-private:
-  void emitCXXStermFinalizer(const VarDecl &D, llvm::Function *dtorStub,
-                             llvm::Constant *addr);
-};
 }
 
 CodeGen::CGCXXABI *CodeGen::CreateItaniumCXXABI(CodeGenModule &CGM) {
@@ -584,24 +544,12 @@ CodeGen::CGCXXABI *CodeGen::CreateItaniumCXXABI(CodeGenModule &CGM) {
   case TargetCXXABI::AppleARM64:
     return new AppleARM64CXXABI(CGM);
 
-  case TargetCXXABI::Fuchsia:
-    return new FuchsiaCXXABI(CGM);
-
   // Note that AArch64 uses the generic ItaniumCXXABI class since it doesn't
   // include the other 32-bit ARM oddities: constructor/destructor return values
   // and array cookies.
   case TargetCXXABI::GenericAArch64:
     return new ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true,
                              /*UseARMGuardVarABI=*/true);
-
-  case TargetCXXABI::GenericMIPS:
-    return new ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true);
-
-  case TargetCXXABI::WebAssembly:
-    return new WebAssemblyCXXABI(CGM);
-
-  case TargetCXXABI::XL:
-    return new XLCXXABI(CGM);
 
   case TargetCXXABI::GenericItanium:
     return new ItaniumCXXABI(CGM);
@@ -2911,62 +2859,6 @@ static llvm::Function *createGlobalInitOrCleanupFn(CodeGen::CodeGenModule &CGM,
   return GlobalInitOrCleanupFn;
 }
 
-void CodeGenModule::unregisterGlobalDtorsWithUnAtExit() {
-  for (const auto &I : DtorsUsingAtExit) {
-    int Priority = I.first;
-    std::string GlobalCleanupFnName =
-        std::string("__GLOBAL_cleanup_") + llvm::to_string(Priority);
-
-    llvm::Function *GlobalCleanupFn =
-        createGlobalInitOrCleanupFn(*this, GlobalCleanupFnName);
-
-    CodeGenFunction CGF(*this);
-    CGF.StartFunction(GlobalDecl(), getContext().VoidTy, GlobalCleanupFn,
-                      getTypes().arrangeNullaryFunction(), FunctionArgList(),
-                      SourceLocation(), SourceLocation());
-    auto AL = ApplyDebugLocation::CreateArtificial(CGF);
-
-    // Get the destructor function type, void(*)(void).
-    llvm::FunctionType *dtorFuncTy = llvm::FunctionType::get(CGF.VoidTy, false);
-
-    // Destructor functions are run/unregistered in non-ascending
-    // order of their priorities.
-    const llvm::TinyPtrVector<llvm::Function *> &Dtors = I.second;
-    auto itv = Dtors.rbegin();
-    while (itv != Dtors.rend()) {
-      llvm::Function *Dtor = *itv;
-
-      // We're assuming that the destructor function is something we can
-      // reasonably call with the correct CC.
-      llvm::Value *V = CGF.unregisterGlobalDtorWithUnAtExit(Dtor);
-      llvm::Value *NeedsDestruct =
-          CGF.Builder.CreateIsNull(V, "needs_destruct");
-
-      llvm::BasicBlock *DestructCallBlock =
-          CGF.createBasicBlock("destruct.call");
-      llvm::BasicBlock *EndBlock = CGF.createBasicBlock(
-          (itv + 1) != Dtors.rend() ? "unatexit.call" : "destruct.end");
-      // Check if unatexit returns a value of 0. If it does, jump to
-      // DestructCallBlock, otherwise jump to EndBlock directly.
-      CGF.Builder.CreateCondBr(NeedsDestruct, DestructCallBlock, EndBlock);
-
-      CGF.EmitBlock(DestructCallBlock);
-
-      // Emit the call to casted Dtor.
-      llvm::CallInst *CI = CGF.Builder.CreateCall(dtorFuncTy, Dtor);
-      // Make sure the call and the callee agree on calling convention.
-      CI->setCallingConv(Dtor->getCallingConv());
-
-      CGF.EmitBlock(EndBlock);
-
-      itv++;
-    }
-
-    CGF.FinishFunction();
-    AddGlobalDtor(GlobalCleanupFn, Priority);
-  }
-}
-
 void CodeGenModule::registerGlobalDtorsWithAtExit() {
   for (const auto &I : DtorsUsingAtExit) {
     int Priority = I.first;
@@ -3002,9 +2894,6 @@ void CodeGenModule::registerGlobalDtorsWithAtExit() {
     CGF.FinishFunction();
     AddGlobalCtor(GlobalInitFn, Priority);
   }
-
-  if (getCXXABI().useSinitAndSterm())
-    unregisterGlobalDtorsWithUnAtExit();
 }
 
 /// Register a global destructor as best as we know how.
@@ -4752,121 +4641,3 @@ ItaniumCXXABI::getSignedVirtualMemberFunctionPointer(const CXXMethodDecl *MD) {
   return CGM.getMemberFunctionPointer(thunk, funcType);
 }
 
-void WebAssemblyCXXABI::emitBeginCatch(CodeGenFunction &CGF,
-                                       const CXXCatchStmt *C) {
-  if (CGF.getTarget().hasFeature("exception-handling"))
-    CGF.EHStack.pushCleanup<CatchRetScope>(
-        NormalCleanup, cast<llvm::CatchPadInst>(CGF.CurrentFuncletPad));
-  ItaniumCXXABI::emitBeginCatch(CGF, C);
-}
-
-llvm::CallInst *
-WebAssemblyCXXABI::emitTerminateForUnexpectedException(CodeGenFunction &CGF,
-                                                       llvm::Value *Exn) {
-  if (Exn) {
-    assert(CGF.CGM.getLangOpts().CPlusPlus);
-    return CGF.EmitNounwindRuntimeCall(getClangCallTerminateFn(CGF.CGM), Exn);
-  }
-  return CGCXXABI::emitTerminateForUnexpectedException(CGF, Exn);
-}
-
-/// Register a global destructor as best as we know how.
-void XLCXXABI::registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
-                                  llvm::FunctionCallee Dtor,
-                                  llvm::Constant *Addr) {
-  if (D.getTLSKind() != VarDecl::TLS_None) {
-    llvm::PointerType *PtrTy = CGF.DefaultPtrTy;
-
-    // extern "C" int __pt_atexit_np(int flags, int(*)(int,...), ...);
-    llvm::FunctionType *AtExitTy =
-        llvm::FunctionType::get(CGM.IntTy, {CGM.IntTy, PtrTy}, true);
-
-    // Fetch the actual function.
-    llvm::FunctionCallee AtExit =
-        CGM.CreateRuntimeFunction(AtExitTy, "__pt_atexit_np");
-
-    // Create __dtor function for the var decl.
-    llvm::Function *DtorStub = CGF.createTLSAtExitStub(D, Dtor, Addr, AtExit);
-
-    // Register above __dtor with atexit().
-    // First param is flags and must be 0, second param is function ptr
-    llvm::Value *NV = llvm::Constant::getNullValue(CGM.IntTy);
-    CGF.EmitNounwindRuntimeCall(AtExit, {NV, DtorStub});
-
-    // Cannot unregister TLS __dtor so done
-    return;
-  }
-
-  // Create __dtor function for the var decl.
-  llvm::Function *DtorStub =
-      cast<llvm::Function>(CGF.createAtExitStub(D, Dtor, Addr));
-
-  // Register above __dtor with atexit().
-  CGF.registerGlobalDtorWithAtExit(DtorStub);
-
-  // Emit __finalize function to unregister __dtor and (as appropriate) call
-  // __dtor.
-  emitCXXStermFinalizer(D, DtorStub, Addr);
-}
-
-void XLCXXABI::emitCXXStermFinalizer(const VarDecl &D, llvm::Function *dtorStub,
-                                     llvm::Constant *addr) {
-  llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.VoidTy, false);
-  SmallString<256> FnName;
-  {
-    llvm::raw_svector_ostream Out(FnName);
-    getMangleContext().mangleDynamicStermFinalizer(&D, Out);
-  }
-
-  // Create the finalization action associated with a variable.
-  const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
-  llvm::Function *StermFinalizer = CGM.CreateGlobalInitOrCleanUpFunction(
-      FTy, FnName.str(), FI, D.getLocation());
-
-  CodeGenFunction CGF(CGM);
-
-  CGF.StartFunction(GlobalDecl(), CGM.getContext().VoidTy, StermFinalizer, FI,
-                    FunctionArgList(), D.getLocation(),
-                    D.getInit()->getExprLoc());
-
-  // The unatexit subroutine unregisters __dtor functions that were previously
-  // registered by the atexit subroutine. If the referenced function is found,
-  // the unatexit returns a value of 0, meaning that the cleanup is still
-  // pending (and we should call the __dtor function).
-  llvm::Value *V = CGF.unregisterGlobalDtorWithUnAtExit(dtorStub);
-
-  llvm::Value *NeedsDestruct = CGF.Builder.CreateIsNull(V, "needs_destruct");
-
-  llvm::BasicBlock *DestructCallBlock = CGF.createBasicBlock("destruct.call");
-  llvm::BasicBlock *EndBlock = CGF.createBasicBlock("destruct.end");
-
-  // Check if unatexit returns a value of 0. If it does, jump to
-  // DestructCallBlock, otherwise jump to EndBlock directly.
-  CGF.Builder.CreateCondBr(NeedsDestruct, DestructCallBlock, EndBlock);
-
-  CGF.EmitBlock(DestructCallBlock);
-
-  // Emit the call to dtorStub.
-  llvm::CallInst *CI = CGF.Builder.CreateCall(dtorStub);
-
-  // Make sure the call and the callee agree on calling convention.
-  CI->setCallingConv(dtorStub->getCallingConv());
-
-  CGF.EmitBlock(EndBlock);
-
-  CGF.FinishFunction();
-
-  if (auto *IPA = D.getAttr<InitPriorityAttr>()) {
-    CGM.AddCXXPrioritizedStermFinalizerEntry(StermFinalizer,
-                                             IPA->getPriority());
-  } else if (isTemplateInstantiation(D.getTemplateSpecializationKind()) ||
-             getContext().GetGVALinkageForVariable(&D) == GVA_DiscardableODR) {
-    // According to C++ [basic.start.init]p2, class template static data
-    // members (i.e., implicitly or explicitly instantiated specializations)
-    // have unordered initialization. As a consequence, we can put them into
-    // their own llvm.global_dtors entry.
-    CGM.AddCXXStermFinalizerToGlobalDtor(StermFinalizer, 65535);
-  } else {
-    CGM.AddCXXStermFinalizerEntry(StermFinalizer);
-  }
-}

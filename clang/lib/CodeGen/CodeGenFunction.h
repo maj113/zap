@@ -3961,11 +3961,6 @@ public:
   llvm::Constant *createAtExitStub(const VarDecl &VD, llvm::FunctionCallee Dtor,
                                    llvm::Constant *Addr);
 
-  llvm::Function *createTLSAtExitStub(const VarDecl &VD,
-                                      llvm::FunctionCallee Dtor,
-                                      llvm::Constant *Addr,
-                                      llvm::FunctionCallee &AtExit);
-
   /// Call atexit() with a function that passes the given argument to
   /// the given function.
   void registerGlobalDtorWithAtExit(const VarDecl &D, llvm::FunctionCallee fn,
@@ -3973,9 +3968,6 @@ public:
 
   /// Call atexit() with function dtorStub.
   void registerGlobalDtorWithAtExit(llvm::Constant *dtorStub);
-
-  /// Call unatexit() with function dtorStub.
-  llvm::Value *unregisterGlobalDtorWithUnAtExit(llvm::Constant *dtorStub);
 
   /// Emit code in this function to perform a guarded variable
   /// initialization.  Guarded initializations are used when it's not
