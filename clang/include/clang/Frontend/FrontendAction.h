@@ -8,9 +8,8 @@
 ///
 /// \file
 /// Defines the clang::FrontendAction interface and various convenience
-/// abstract classes (clang::ASTFrontendAction,
-/// clang::PreprocessorFrontendAction, and clang::WrapperFrontendAction)
-/// derived from it.
+/// abstract classes (clang::ASTFrontendAction and
+/// clang::PreprocessorFrontendAction) derived from it.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -35,7 +34,6 @@ class CompilerInstance;
 class FrontendAction {
   FrontendInputFile CurrentInput;
   CompilerInstance *Instance;
-  friend class WrapperFrontendAction;
 
 protected:
   /// @name Implementation Action Interface
@@ -234,37 +232,6 @@ protected:
 
 public:
   bool usesPreprocessorOnly() const override { return true; }
-};
-
-/// A frontend action which simply wraps some other runtime-specified
-/// frontend action.
-///
-/// Deriving from this class allows an action to inject custom logic around
-/// some existing action's behavior. It implements every virtual method in
-/// the FrontendAction interface by forwarding to the wrapped action.
-class WrapperFrontendAction : public FrontendAction {
-protected:
-  std::unique_ptr<FrontendAction> WrappedAction;
-
-  bool PrepareToExecuteAction(CompilerInstance &CI) override;
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-  bool BeginInvocation(CompilerInstance &CI) override;
-  bool BeginSourceFileAction(CompilerInstance &CI) override;
-  void ExecuteAction() override;
-  void EndSourceFile() override;
-  void EndSourceFileAction() override;
-  bool shouldEraseOutputFiles() override;
-
-public:
-  /// Construct a WrapperFrontendAction from an existing action, taking
-  /// ownership of it.
-  WrapperFrontendAction(std::unique_ptr<FrontendAction> WrappedAction);
-
-  bool usesPreprocessorOnly() const override;
-  TranslationUnitKind getTranslationUnitKind() override;
-  bool hasPCHSupport() const override;
-  bool hasIRSupport() const override;
 };
 
 }  // end namespace clang
