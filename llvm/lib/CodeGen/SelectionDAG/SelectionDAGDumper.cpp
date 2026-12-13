@@ -38,7 +38,6 @@
 #include "llvm/IR/ModuleSlotTracker.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -49,10 +48,6 @@
 #include <iterator>
 
 using namespace llvm;
-
-static constexpr bool VerboseDAGDumping = false;
-
-static constexpr bool PrintSDNodeAddrs = false;
 
 StringRef ISD::getCondCodeName(ISD::CondCode Operation) {
   switch (Operation) {
@@ -1045,35 +1040,6 @@ void SDNode::print_details(raw_ostream &OS, const SelectionDAG *G) const {
   } else if (const auto *AA = dyn_cast<AssertAlignSDNode>(this)) {
     OS << '<' << AA->getAlign().value() << '>';
   }
-
-  if (VerboseDAGDumping) {
-    if (unsigned Order = getIROrder())
-        OS << " [ORD=" << Order << ']';
-
-    if (getNodeId() != -1)
-      OS << " [ID=" << getNodeId() << ']';
-
-    if (G && !G->GetDbgValues(this).empty()) {
-      OS << " [NoOfDbgValues=" << G->GetDbgValues(this).size() << ']';
-      for (SDDbgValue *Dbg : G->GetDbgValues(this))
-        if (!Dbg->isInvalidated())
-          Dbg->print(OS);
-    } else if (getHasDebugValue())
-      OS << " [NoOfDbgValues>0]";
-
-    if (const auto *MD = G ? G->getPCSections(this) : nullptr) {
-      OS << " [pcsections ";
-      MD->printAsOperand(OS, G->getMachineFunction().getFunction().getParent());
-      OS << ']';
-    }
-
-    if (MDNode *MMRA = G ? G->getMMRAMetadata(this) : nullptr) {
-      OS << " [mmra ";
-      MMRA->printAsOperand(OS,
-                           G->getMachineFunction().getFunction().getParent());
-      OS << ']';
-    }
-  }
 }
 
 LLVM_DUMP_METHOD void SDDbgValue::print(raw_ostream &OS) const {
@@ -1132,10 +1098,6 @@ LLVM_DUMP_METHOD void SDDbgValue::dump() const {
 /// Return true if this node is so simple that we should just print it inline
 /// if it appears as an operand.
 static bool shouldPrintInline(const SDNode &Node, const SelectionDAG *G) {
-  // Avoid lots of cluttering when inline printing nodes with associated
-  // DbgValues in verbose mode.
-  if (VerboseDAGDumping && G && !G->GetDbgValues(&Node).empty())
-    return false;
   if (Node.getOpcode() == ISD::EntryToken)
     return false;
   return Node.getNumOperands() == 0;
@@ -1178,17 +1140,6 @@ LLVM_DUMP_METHOD void SelectionDAG::dump(bool Sorted) const {
 
   if (getRoot().getNode()) DumpNodes(getRoot().getNode(), 2, this);
   dbgs() << "\n";
-
-  if (VerboseDAGDumping) {
-    if (DbgBegin() != DbgEnd())
-      dbgs() << "SDDbgValues:\n";
-    for (auto *Dbg : make_range(DbgBegin(), DbgEnd()))
-      Dbg->dump();
-    if (ByvalParmDbgBegin() != ByvalParmDbgEnd())
-      dbgs() << "Byval SDDbgValues:\n";
-    for (auto *Dbg : make_range(ByvalParmDbgBegin(), ByvalParmDbgEnd()))
-      Dbg->dump();
-  }
   dbgs() << "\n";
 }
 #endif
@@ -1315,6 +1266,4 @@ void SDNode::print(raw_ostream &OS, const SelectionDAG *G) const {
     OS << ", ";
     DL.print(OS);
   }
-  if (PrintSDNodeAddrs)
-    OS << " ; " << this;
 }

@@ -21,15 +21,12 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include <optional>
 #include <string>
 
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-block-freq"
-
-static constexpr bool PrintMachineBlockFreq = false;
 
 INITIALIZE_PASS_BEGIN(MachineBlockFrequencyInfoWrapperPass, DEBUG_TYPE,
                       "Machine Block Frequency Analysis", true, true)
@@ -70,12 +67,6 @@ void MachineBlockFrequencyInfo::calculate(
   if (!MBFI)
     MBFI.reset(new ImplType);
   MBFI->calculate(F, MBPI, MCI);
-  const LLVMContext &Ctx = F.getFunction().getContext();
-  StringRef PrintFuncName = getPrintBFIFuncName(Ctx);
-  if (PrintMachineBlockFreq &&
-      (PrintFuncName.empty() || F.getName() == PrintFuncName)) {
-    MBFI->print(dbgs());
-  }
 }
 
 bool MachineBlockFrequencyInfoWrapperPass::runOnMachineFunction(

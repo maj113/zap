@@ -69,8 +69,6 @@
 using namespace llvm;
 using namespace dwarf;
 
-static constexpr bool JumpTableInFunctionSection = false;
-
 static void GetObjCImageInfo(const Module &M, unsigned &Version,
                              unsigned &Flags, StringRef &Section) {
   SmallVector<Module::ModuleFlagEntry, 8> ModuleFlags;
@@ -1808,13 +1806,10 @@ MCSection *TargetLoweringObjectFileCOFF::getSectionForJumpTable(
 
 bool TargetLoweringObjectFileCOFF::shouldPutJumpTableInFunctionSection(
     bool UsesLabelDifference, const Function &F) const {
-  if (TM->getTargetTriple().getArch() == Triple::x86_64) {
-    if (!JumpTableInFunctionSection) {
-      // We can always create relative relocations, so use another section
-      // that can be marked non-executable.
-      return false;
-    }
-  }
+  // On x86-64 we can always create relative relocations, so use another
+  // section that can be marked non-executable.
+  if (TM->getTargetTriple().getArch() == Triple::x86_64)
+    return false;
   return TargetLoweringObjectFile::shouldPutJumpTableInFunctionSection(
     UsesLabelDifference, F);
 }

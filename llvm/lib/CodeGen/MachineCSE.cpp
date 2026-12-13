@@ -51,8 +51,6 @@ using namespace llvm;
 // Threshold to avoid excessive cost to compute isProfitableToCSE.
 static constexpr int CSUsesThreshold = 1024;
 
-static constexpr bool AggressiveMachineCSE = false;
-
 namespace {
 
 class MachineCSEImpl {
@@ -417,9 +415,6 @@ bool MachineCSEImpl::isCSECandidate(MachineInstr *MI) {
 bool MachineCSEImpl::isProfitableToCSE(Register CSReg, Register Reg,
                                        MachineBasicBlock *CSBB,
                                        MachineInstr *MI) {
-  if (AggressiveMachineCSE)
-    return true;
-
   // FIXME: Heuristics that works around the lack the live range splitting.
 
   // If CSReg is used at all uses of Reg, CSE should not increase register

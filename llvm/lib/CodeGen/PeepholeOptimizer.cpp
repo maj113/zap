@@ -70,7 +70,6 @@
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
-#include "llvm/CodeGen/MachineDominators.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -87,7 +86,6 @@
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/MC/MCInstrDesc.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -99,17 +97,6 @@ using RegSubRegPair = TargetInstrInfo::RegSubRegPair;
 using RegSubRegPairAndIdx = TargetInstrInfo::RegSubRegPairAndIdx;
 
 #define DEBUG_TYPE "peephole-opt"
-
-// Optimize Extensions
-static constexpr bool Aggressive = false;
-static constexpr bool DisablePeephole = false;
-
-/// Specifiy whether or not the value tracking looks through
-/// complex instructions. When this is true, the value tracker
-/// bails on everything that is not a copy or a bitcast.
-static constexpr bool DisableAdvCopyOpt = false;
-
-static constexpr bool DisableNAPhysCopyOpt = false;
 
 // Limit the number of PHI instructions to process
 // in PeepholeOptimizer::getNextSource.
@@ -405,12 +392,10 @@ class PeepholeOptimizer : private MachineFunction::Delegate {
   const TargetInstrInfo *TII = nullptr;
   const TargetRegisterInfo *TRI = nullptr;
   MachineRegisterInfo *MRI = nullptr;
-  MachineDominatorTree *DT = nullptr; // Machine dominator tree
   MachineLoopInfo *MLI = nullptr;
 
 public:
-  PeepholeOptimizer(MachineDominatorTree *DT, MachineLoopInfo *MLI)
-      : DT(DT), MLI(MLI) {}
+  PeepholeOptimizer(MachineLoopInfo *MLI) : MLI(MLI) {}
 
   bool run(MachineFunction &MF);
   /// Track Def -> Use info used for rewriting copies.
@@ -483,17 +468,15 @@ private:
   static bool isCoalescableCopy(const MachineInstr &MI) {
     // SubregToRegs are not interesting, because they are already register
     // coalescer friendly.
-    return MI.isCopy() ||
-           (!DisableAdvCopyOpt && (MI.isRegSequence() || MI.isInsertSubreg() ||
-                                   MI.isExtractSubreg()));
+    return MI.isCopy() || MI.isRegSequence() || MI.isInsertSubreg() ||
+           MI.isExtractSubreg();
   }
 
   /// Check whether \p MI is a copy like instruction that is
   /// not recognized by the register coalescer.
   static bool isUncoalescableCopy(const MachineInstr &MI) {
-    return MI.isBitcast() || (!DisableAdvCopyOpt && (MI.isRegSequenceLike() ||
-                                                     MI.isInsertSubregLike() ||
-                                                     MI.isExtractSubregLike()));
+    return MI.isBitcast() || MI.isRegSequenceLike() ||
+           MI.isInsertSubregLike() || MI.isExtractSubregLike();
   }
 
   MachineInstr &rewriteSource(MachineInstr &CopyLike, RegSubRegPair Def,
@@ -550,9 +533,6 @@ public:
     AU.setPreservesCFG();
     MachineFunctionPass::getAnalysisUsage(AU);
     AU.addRequired<MachineLoopInfoWrapperPass>();
-    if (Aggressive) {
-      AU.addRequired<MachineDominatorTreeWrapperPass>();
-    }
   }
 
   MachineFunctionProperties getRequiredProperties() const override {
@@ -744,7 +724,6 @@ char &llvm::PeepholeOptimizerLegacyID = PeepholeOptimizerLegacy::ID;
 
 INITIALIZE_PASS_BEGIN(PeepholeOptimizerLegacy, DEBUG_TYPE,
                       "Peephole Optimizations", false, false)
-INITIALIZE_PASS_DEPENDENCY(MachineDominatorTreeWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(MachineLoopInfoWrapperPass)
 INITIALIZE_PASS_END(PeepholeOptimizerLegacy, DEBUG_TYPE,
                     "Peephole Optimizations", false, false)
@@ -796,19 +775,10 @@ bool PeepholeOptimizer::optimizeExtInstr(
   // Uses that are in the same BB of uses of the result of the instruction.
   SmallVector<MachineOperand *, 8> Uses;
 
-  // Uses that the result of the instruction can reach.
-  SmallVector<MachineOperand *, 8> ExtendedUses;
-
-  bool ExtendLife = true;
   for (MachineOperand &UseMO : MRI->use_nodbg_operands(SrcReg)) {
     MachineInstr *UseMI = UseMO.getParent();
-    if (UseMI == &MI)
+    if (UseMI == &MI || UseMI->isPHI())
       continue;
-
-    if (UseMI->isPHI()) {
-      ExtendLife = false;
-      continue;
-    }
 
     // Only accept uses of SrcReg:SubIdx.
     if (UseSrcSubIdx && UseMO.getSubReg() != SubIdx)
@@ -843,21 +813,12 @@ bool PeepholeOptimizer::optimizeExtInstr(
       // Non-local uses where the result of the extension is used. Always
       // replace these unless it's a PHI.
       Uses.push_back(&UseMO);
-    } else if (Aggressive && DT->dominates(&MBB, UseMBB)) {
-      // We may want to extend the live range of the extension result in order
-      // to replace these uses.
-      ExtendedUses.push_back(&UseMO);
     } else {
       // Both will be live out of the def MBB anyway. Don't extend live range of
       // the extension result.
-      ExtendLife = false;
       break;
     }
   }
-
-  if (ExtendLife && !ExtendedUses.empty())
-    // Extend the liveness of the extension result.
-    Uses.append(ExtendedUses.begin(), ExtendedUses.end());
 
   // Now replace all uses.
   bool Changed = false;
@@ -1552,9 +1513,6 @@ bool PeepholeOptimizer::foldRedundantNAPhysCopy(
     MachineInstr &MI, DenseMap<Register, MachineInstr *> &NAPhysToVirtMIs) {
   assert(MI.isCopy() && "expected a COPY machine instruction");
 
-  if (DisableNAPhysCopyOpt)
-    return false;
-
   Register DstReg = MI.getOperand(0).getReg();
   Register SrcReg = MI.getOperand(1).getReg();
   if (isNAPhysCopy(SrcReg) && DstReg.isVirtual()) {
@@ -1703,11 +1661,8 @@ bool PeepholeOptimizer::optimizeRecurrence(MachineInstr &PHI) {
 bool PeepholeOptimizerLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
-  auto *DT = Aggressive
-                 ? &getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree()
-                 : nullptr;
   auto *MLI = &getAnalysis<MachineLoopInfoWrapperPass>().getLI();
-  PeepholeOptimizer Impl(DT, MLI);
+  PeepholeOptimizer Impl(MLI);
   return Impl.run(MF);
 }
 
@@ -1715,9 +1670,6 @@ bool PeepholeOptimizer::run(MachineFunction &MF) {
 
   LLVM_DEBUG(dbgs() << "********** PEEPHOLE OPTIMIZER **********\n");
   LLVM_DEBUG(dbgs() << "********** Function: " << MF.getName() << '\n');
-
-  if (DisablePeephole)
-    return false;
 
   TII = MF.getSubtarget().getInstrInfo();
   TRI = MF.getSubtarget().getRegisterInfo();
@@ -2177,9 +2129,6 @@ ValueTrackerResult ValueTracker::getNextSourceImpl() {
   if (Def->isBitcast())
     return getNextSourceFromBitcast();
   // All the remaining cases involve "complex" instructions.
-  // Bail if we did not ask for the advanced tracking.
-  if (DisableAdvCopyOpt)
-    return ValueTrackerResult();
   if (Def->isRegSequence() || Def->isRegSequenceLike())
     return getNextSourceFromRegSequence();
   if (Def->isInsertSubreg() || Def->isInsertSubregLike())

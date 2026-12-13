@@ -45,7 +45,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -53,7 +52,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
@@ -65,11 +63,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-sink"
 
-// Split critical edges during machine sinking; use block frequency info to
-// find successors to sink into.
-static constexpr bool SplitEdges = true;
-static constexpr bool UseBlockFreqInfo = true;
-
 // Percentage threshold for splitting a single-instruction critical edge: if
 // the branch probability is higher, up to 1 instruction is executed
 // speculatively instead of branching to the split critical edge.
@@ -79,11 +72,6 @@ static constexpr unsigned SplitEdgeProbabilityThreshold = 40;
 // instructions, or the straight line more blocks, than these thresholds.
 static constexpr unsigned SinkLoadInstsPerBlockThreshold = 2000;
 static constexpr unsigned SinkLoadBlocksThreshold = 20;
-
-// Sinking instructions into cycles to avoid register spills (off), and the
-// maximum number of instructions it considers.
-static constexpr bool SinkInstsIntoCycle = false;
-static constexpr unsigned SinkIntoCycleLimit = 50;
 
 using RegSubRegPair = TargetInstrInfo::RegSubRegPair;
 
@@ -102,7 +90,6 @@ class MachineSinking {
   const MachineBranchProbabilityInfo *MBPI = nullptr;
   AliasAnalysis *AA = nullptr;
   RegisterClassInfo *RegClassInfo = nullptr;
-  TargetSchedModel SchedModel;
   // Required for split critical edge
   MachineLoopInfo *MLI;
 
@@ -136,8 +123,6 @@ class MachineSinking {
   /// Where if %0 were to sink, the DBG_VAUE should not sink with it, as that
   /// would re-order assignments.
   using SeenDbgUser = PointerIntPair<MachineInstr *, 1>;
-
-  using SinkItem = std::pair<MachineInstr *, MachineBasicBlock *>;
 
   /// Record of DBG_VALUE uses of vregs in a block, so that we can identify
   /// debug instructions to sink.
@@ -220,13 +205,6 @@ private:
                                       bool &BreakPHIEdge,
                                       AllSuccsCache &AllSuccessors);
 
-  void FindCycleSinkCandidates(CycleRef Cycle, MachineBasicBlock *BB,
-                               SmallVectorImpl<MachineInstr *> &Candidates);
-
-  bool
-  aggressivelySinkIntoCycle(CycleRef Cycle, MachineInstr &I,
-                            DenseMap<SinkItem, MachineInstr *> &SunkInstrs);
-
   bool isProfitableToSinkTo(Register Reg, MachineInstr &MI,
                             MachineBasicBlock *MBB,
                             MachineBasicBlock *SuccToSinkTo,
@@ -247,8 +225,6 @@ private:
   bool registerPressureSetExceedsLimit(unsigned NRegs,
                                        const TargetRegisterClass *RC,
                                        const MachineBasicBlock &MBB);
-
-  bool registerPressureExceedsLimit(const MachineBasicBlock &MBB);
 };
 
 class MachineSinkingLegacy : public MachineFunctionPass {
@@ -271,10 +247,8 @@ public:
     AU.addPreserved<MachineLoopInfoWrapperPass>();
     AU.addPreserved<MachineRegisterClassInfoWrapperPass>();
     AU.addRequired<ProfileSummaryInfoWrapperPass>();
-    if (UseBlockFreqInfo) {
-      AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
-      AU.addPreserved<MachineBlockFrequencyInfoWrapperPass>();
-    }
+    AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
+    AU.addPreserved<MachineBlockFrequencyInfoWrapperPass>();
     AU.addRequired<TargetPassConfig>();
   }
 };
@@ -646,65 +620,6 @@ bool MachineSinking::AllUsesDominatedByBlock(Register Reg,
   return true;
 }
 
-/// Return true if this machine instruction loads from global offset table or
-/// constant pool.
-static bool mayLoadFromGOTOrConstantPool(MachineInstr &MI) {
-  assert(MI.mayLoad() && "Expected MI that loads!");
-
-  // If we lost memory operands, conservatively assume that the instruction
-  // reads from everything..
-  if (MI.memoperands_empty())
-    return true;
-
-  for (MachineMemOperand *MemOp : MI.memoperands())
-    if (const PseudoSourceValue *PSV = MemOp->getPseudoValue())
-      if (PSV->isGOT() || PSV->isConstantPool())
-        return true;
-
-  return false;
-}
-
-void MachineSinking::FindCycleSinkCandidates(
-    CycleRef Cycle, MachineBasicBlock *BB,
-    SmallVectorImpl<MachineInstr *> &Candidates) {
-  for (auto &MI : *BB) {
-    LLVM_DEBUG(dbgs() << "CycleSink: Analysing candidate: " << MI);
-    if (MI.isMetaInstruction()) {
-      LLVM_DEBUG(dbgs() << "CycleSink: not sinking meta instruction\n");
-      continue;
-    }
-    if (!TII->shouldSink(MI)) {
-      LLVM_DEBUG(dbgs() << "CycleSink: Instruction not a candidate for this "
-                           "target\n");
-      continue;
-    }
-    if (!isCycleInvariant(*CI, Cycle, MI)) {
-      LLVM_DEBUG(dbgs() << "CycleSink: Instruction is not cycle invariant\n");
-      continue;
-    }
-    bool DontMoveAcrossStore = true;
-    if (!MI.isSafeToMove(DontMoveAcrossStore)) {
-      LLVM_DEBUG(dbgs() << "CycleSink: Instruction not safe to move.\n");
-      continue;
-    }
-    if (MI.mayLoad() && !mayLoadFromGOTOrConstantPool(MI)) {
-      LLVM_DEBUG(dbgs() << "CycleSink: Dont sink GOT or constant pool loads\n");
-      continue;
-    }
-    if (MI.isConvergent())
-      continue;
-
-    const MachineOperand &MO = MI.getOperand(0);
-    if (!MO.isReg() || !MO.getReg() || !MO.isDef())
-      continue;
-    if (!MRI->hasOneDef(MO.getReg()))
-      continue;
-
-    LLVM_DEBUG(dbgs() << "CycleSink: Instruction added as candidate.\n");
-    Candidates.push_back(&MI);
-  }
-}
-
 bool MachineSinkingLegacy::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
@@ -717,10 +632,7 @@ bool MachineSinkingLegacy::runOnMachineFunction(MachineFunction &MF) {
       &getAnalysis<MachinePostDominatorTreeWrapperPass>().getPostDomTree();
   auto *CI = &getAnalysis<MachineCycleInfoWrapperPass>().getCycleInfo();
   auto *PSI = &getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
-  auto *MBFI =
-      UseBlockFreqInfo
-          ? &getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI()
-          : nullptr;
+  auto *MBFI = &getAnalysis<MachineBlockFrequencyInfoWrapperPass>().getMBFI();
   auto *MBPI =
       &getAnalysis<MachineBranchProbabilityInfoWrapperPass>().getMBPI();
   auto *AA = &getAnalysis<AAResultsWrapperPass>().getAAResults();
@@ -778,66 +690,6 @@ bool MachineSinking::run(MachineFunction &MF) {
     if (!MadeChange)
       break;
     EverMadeChange = true;
-  }
-
-  if (SinkInstsIntoCycle) {
-    SmallVector<CycleRef, 8> Cycles(CI->toplevel_cycles());
-    SchedModel.init(STI);
-    bool HasHighPressure;
-
-    DenseMap<SinkItem, MachineInstr *> SunkInstrs;
-
-    enum CycleSinkStage { COPY, LOW_LATENCY, AGGRESSIVE, END };
-    for (unsigned Stage = CycleSinkStage::COPY; Stage != CycleSinkStage::END;
-         ++Stage, SunkInstrs.clear()) {
-      HasHighPressure = false;
-
-      for (auto Cycle : Cycles) {
-        MachineBasicBlock *Preheader = CI->getCyclePreheader(Cycle);
-        if (!Preheader) {
-          LLVM_DEBUG(dbgs() << "CycleSink: Can't find preheader\n");
-          continue;
-        }
-        SmallVector<MachineInstr *, 8> Candidates;
-        FindCycleSinkCandidates(Cycle, Preheader, Candidates);
-
-        unsigned i = 0;
-
-        // Walk the candidates in reverse order so that we start with the use
-        // of a def-use chain, if there is any.
-        // TODO: Sort the candidates using a cost-model.
-        for (MachineInstr *I : llvm::reverse(Candidates)) {
-          // CycleSinkStage::COPY: Sink a limited number of copies
-          if (Stage == CycleSinkStage::COPY) {
-            if (i++ == SinkIntoCycleLimit) {
-              LLVM_DEBUG(dbgs()
-                         << "CycleSink:   Limit reached of instructions to "
-                            "be analyzed.");
-              break;
-            }
-
-            if (!I->isCopy())
-              continue;
-          }
-
-          // CycleSinkStage::LOW_LATENCY: sink unlimited number of instructions
-          // which the target specifies as low-latency
-          if (Stage == CycleSinkStage::LOW_LATENCY &&
-              !TII->hasLowDefLatency(SchedModel, *I, 0))
-            continue;
-
-          if (!aggressivelySinkIntoCycle(Cycle, *I, SunkInstrs))
-            continue;
-          EverMadeChange = true;
-        }
-
-        // Recalculate the pressure after sinking
-        if (!HasHighPressure)
-          HasHighPressure = registerPressureExceedsLimit(*Preheader);
-      }
-      if (!HasHighPressure)
-        break;
-    }
   }
 
   HasStoreCache.clear();
@@ -1003,7 +855,7 @@ bool MachineSinking::isLegalToBreakCriticalEdge(MachineInstr &MI,
                                                 MachineBasicBlock *ToBB,
                                                 bool BreakPHIEdge) {
   // Avoid breaking back edge. From == To means backedge for single BB cycle.
-  if (!SplitEdges || FromBB == ToBB || !FromBB->isSuccessor(ToBB))
+  if (FromBB == ToBB || !FromBB->isSuccessor(ToBB))
     return false;
 
   CycleRef FromCycle = CI->getCycle(FromBB);
@@ -1139,20 +991,6 @@ bool MachineSinking::registerPressureSetExceedsLimit(
     if (Weight + BBRegisterPressure[*PS] >=
         RegClassInfo->getRegPressureSetLimit(*PS))
       return true;
-  return false;
-}
-
-// Recalculate RP and check if any pressure set exceeds the set limit.
-bool MachineSinking::registerPressureExceedsLimit(
-    const MachineBasicBlock &MBB) {
-  std::vector<unsigned> BBRegisterPressure = getBBRegisterPressure(MBB, false);
-
-  for (unsigned PS = 0; PS < BBRegisterPressure.size(); ++PS) {
-    if (BBRegisterPressure[PS] >= RegClassInfo->getRegPressureSetLimit(PS)) {
-      return true;
-    }
-  }
-
   return false;
 }
 
@@ -1634,94 +1472,6 @@ bool MachineSinking::hasStoreBetween(MachineBasicBlock *From,
   if (!SawStore)
     HasStoreCache[BlockPair] = false;
   return HasAliasedStore;
-}
-
-/// Aggressively sink instructions into cycles. This will aggressively try to
-/// sink all instructions in the top-most preheaders in an attempt to reduce RP.
-/// In particular, it will sink into multiple successor blocks without limits
-/// based on the amount of sinking, or the type of ops being sunk (so long as
-/// they are safe to sink).
-bool MachineSinking::aggressivelySinkIntoCycle(
-    CycleRef Cycle, MachineInstr &I,
-    DenseMap<SinkItem, MachineInstr *> &SunkInstrs) {
-  // TODO: support instructions with multiple defs
-  if (I.getNumDefs() > 1)
-    return false;
-
-  LLVM_DEBUG(dbgs() << "AggressiveCycleSink: Finding sink block for: " << I);
-  assert(CI->getCyclePreheader(Cycle) && "Cycle sink needs a preheader block");
-  SmallVector<std::pair<RegSubRegPair, MachineInstr *>> Uses;
-
-  MachineOperand &DefMO = I.getOperand(0);
-  for (MachineInstr &MI : MRI->use_instructions(DefMO.getReg())) {
-    Uses.push_back({{DefMO.getReg(), DefMO.getSubReg()}, &MI});
-  }
-
-  for (std::pair<RegSubRegPair, MachineInstr *> Entry : Uses) {
-    MachineInstr *MI = Entry.second;
-    LLVM_DEBUG(dbgs() << "AggressiveCycleSink:   Analysing use: " << MI);
-    if (MI->isPHI()) {
-      LLVM_DEBUG(
-          dbgs() << "AggressiveCycleSink:   Not attempting to sink for PHI.\n");
-      continue;
-    }
-    // We cannot sink before the prologue
-    if (MI->isPosition() || TII->isBasicBlockPrologue(*MI)) {
-      LLVM_DEBUG(dbgs() << "AggressiveCycleSink:   Use is BasicBlock prologue, "
-                           "can't sink.\n");
-      continue;
-    }
-    if (!CI->contains(Cycle, MI->getParent())) {
-      LLVM_DEBUG(
-          dbgs() << "AggressiveCycleSink:   Use not in cycle, can't sink.\n");
-      continue;
-    }
-
-    MachineBasicBlock *SinkBlock = MI->getParent();
-    MachineInstr *NewMI = nullptr;
-    SinkItem MapEntry(&I, SinkBlock);
-
-    auto SI = SunkInstrs.find(MapEntry);
-
-    // Check for the case in which we have already sunk a copy of this
-    // instruction into the user block.
-    if (SI != SunkInstrs.end()) {
-      LLVM_DEBUG(dbgs() << "AggressiveCycleSink:   Already sunk to block: "
-                        << printMBBReference(*SinkBlock) << "\n");
-      NewMI = SI->second;
-    }
-
-    // Create a copy of the instruction in the use block.
-    if (!NewMI) {
-      LLVM_DEBUG(dbgs() << "AggressiveCycleSink: Sinking instruction to block: "
-                        << printMBBReference(*SinkBlock) << "\n");
-
-      NewMI = I.getMF()->CloneMachineInstr(&I);
-      if (DefMO.getReg().isVirtual()) {
-        const TargetRegisterClass *TRC = MRI->getRegClass(DefMO.getReg());
-        Register DestReg = MRI->createVirtualRegister(TRC);
-        NewMI->substituteRegister(DefMO.getReg(), DestReg, DefMO.getSubReg(),
-                                  *TRI);
-      }
-      SinkBlock->insert(SinkBlock->SkipPHIsAndLabels(SinkBlock->begin()),
-                        NewMI);
-      SunkInstrs.insert({MapEntry, NewMI});
-    }
-
-    // The instruction is moved from its basic block, so do not retain the
-    // debug information.
-    assert(!NewMI->isDebugInstr() && "Should not sink debug inst");
-    NewMI->setDebugLoc(DebugLoc());
-
-    // Replace the use with the newly created virtual register.
-    RegSubRegPair &UseReg = Entry.first;
-    MI->substituteRegister(UseReg.Reg, NewMI->getOperand(0).getReg(),
-                           UseReg.SubReg, *TRI);
-  }
-  // If we have replaced all uses, then delete the dead instruction
-  if (I.isDead(*MRI))
-    I.eraseFromParent();
-  return true;
 }
 
 /// SinkInstruction - Determine whether it is safe to sink the specified machine

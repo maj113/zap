@@ -27,7 +27,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/InitializePasses.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -42,11 +41,6 @@ using namespace llvm;
 #define DEBUG_TYPE "debug-ata"
 
 static constexpr unsigned MaxNumBlocks = 10000;
-/// Option for debugging the pass, determines if the memory location fragment
-/// filling happens after generating the variable locations.
-static constexpr bool EnableMemLocFragFill = true;
-/// Print the results of the analysis. Respects -filter-print-funcs.
-static constexpr bool PrintResults = false;
 
 // Implicit conversions are disabled for enum class types, so unfortunately we
 // need to create a DenseMapInfo wrapper around the specified underlying type.
@@ -832,9 +826,6 @@ public:
   ///     var x bits 32 to 61: value in memory ; <-- new loc def
   ///
   void run(FunctionVarLocsBuilder *FnVarLocs) {
-    if (!EnableMemLocFragFill)
-      return;
-
     this->FnVarLocs = FnVarLocs;
 
     // Prepare for traversal.
@@ -2846,9 +2837,6 @@ bool AssignmentTrackingAnalysis::runOnFunction(Function &F) {
 
   // Save these results.
   Results->init(Builder);
-
-  if (PrintResults)
-    Results->print(errs(), F);
 
   // Return false because this pass does not modify the function.
   return false;

@@ -45,7 +45,6 @@
 #include "llvm/MC/MCTargetOptions.h"
 #include "llvm/MC/MachineLocation.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MD5.h"
@@ -62,36 +61,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "dwarfdebug"
-
-static constexpr bool GenerateARangeSection = false;
-static constexpr bool GenerateDwarfTypeUnits = false;
-static constexpr bool SplitDwarfCrossCuReferences = false;
-
-enum DefaultOnOff { Default, Enable, Disable };
-
-// Unknown locations at the top of a block or after a label; the accelerator
-// tables, inlined strings, section references and DW_OP_convert of the
-// platform.
-static constexpr DefaultOnOff UnknownLocations = Default;
-static constexpr AccelTableKind AccelTables = AccelTableKind::Default;
-static constexpr DefaultOnOff DwarfInlinedStrings = Default;
-static constexpr bool NoDwarfRangesSection = false;
-static constexpr DefaultOnOff DwarfSectionsAsReferences = Default;
-static constexpr bool UseGNUDebugMacro = false;
-static constexpr DefaultOnOff DwarfOpConvert = Default;
-
-enum LinkageNameOption {
-  DefaultLinkageNames,
-  AllLinkageNames,
-  AbstractLinkageNames
-};
-
-static constexpr LinkageNameOption DwarfLinkageNames = DefaultLinkageNames;
-static constexpr DwarfDebug::MinimizeAddrInV5 MinimizeAddrInV5Option =
-    DwarfDebug::MinimizeAddrInV5::Default;
-
-/// Key Instructions metadata decides is_stmt.
-static constexpr bool KeyInstructionsAreStmts = true;
 
 static constexpr unsigned ULEB128PadSize = 4;
 
@@ -227,18 +196,8 @@ void Loc::MMI::addFrameIndexExpr(const DIExpression *Expr, int FI) {
 }
 
 static AccelTableKind computeAccelTableKind(unsigned DwarfVersion,
-                                            bool GenerateTypeUnits,
                                             DebuggerKind Tuning,
                                             const Triple &TT) {
-  // Honor an explicit request.
-  if (AccelTables != AccelTableKind::Default)
-    return AccelTables;
-
-  // Generating DWARF5 acceleration table.
-  // Currently Split dwarf and non ELF format is not supported.
-  if (GenerateTypeUnits && (DwarfVersion < 5 || !TT.isOSBinFormatELF()))
-    return AccelTableKind::None;
-
   // Accelerator tables get emitted if targetting DWARF v5 or LLDB.  DWARF v5
   // always implies debug_names. For lower standard versions we use apple
   // accelerator tables on apple platforms and debug_names elsewhere.
@@ -266,13 +225,10 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
   else
     DebuggerTuning = DebuggerKind::GDB;
 
-  if (DwarfInlinedStrings == Default)
-    UseInlineStrings = tuneForDBX();
-  else
-    UseInlineStrings = DwarfInlinedStrings == Enable;
+  UseInlineStrings = tuneForDBX();
 
   // Always emit .debug_aranges for SCE tuning.
-  UseARangesSection = GenerateARangeSection || tuneForSCE();
+  UseARangesSection = tuneForSCE();
 
   HasAppleExtensionAttributes = tuneForLLDB();
 
@@ -280,10 +236,7 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
   HasSplitDwarf = !Asm->TM.Options.MCOptions.SplitDwarfFile.empty();
 
   // SCE defaults to linkage names only for abstract subprograms.
-  if (DwarfLinkageNames == DefaultLinkageNames)
-    UseAllLinkageNames = !tuneForSCE();
-  else
-    UseAllLinkageNames = DwarfLinkageNames == AllLinkageNames;
+  UseAllLinkageNames = !tuneForSCE();
 
   unsigned DwarfVersionNumber = Asm->TM.Options.MCOptions.DwarfVersion;
   unsigned DwarfVersion = DwarfVersionNumber ? DwarfVersionNumber
@@ -299,17 +252,11 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
       (Asm->TM.Options.MCOptions.Dwarf64 || MMI->getModule()->isDwarf64()) &&
       TT.isOSBinFormatELF();
 
-  UseRangesSection = !NoDwarfRangesSection;
+  // Type units are never generated.
+  GenerateTypeUnits = false;
 
-  if (DwarfSectionsAsReferences != Default)
-    UseSectionsAsReferences = DwarfSectionsAsReferences == Enable;
-
-  // Don't generate type units for unsupported object file formats.
-  GenerateTypeUnits =
-      A->TM.getTargetTriple().isOSBinFormatELF() && GenerateDwarfTypeUnits;
-
-  TheAccelTableKind = computeAccelTableKind(
-      DwarfVersion, GenerateTypeUnits, DebuggerTuning, A->TM.getTargetTriple());
+  TheAccelTableKind = computeAccelTableKind(DwarfVersion, DebuggerTuning,
+                                            A->TM.getTargetTriple());
 
   // Work around a GDB bug. GDB doesn't support the standard opcode;
   // SCE doesn't support GNU's; LLDB prefers the standard opcode, which
@@ -330,19 +277,15 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
   // the debug entry values feature. It can also be enabled explicitly.
   EmitDebugEntryValues = Asm->TM.shouldEmitDebugEntryValues();
 
-  // It is unclear if the GCC .debug_macro extension is well-specified
-  // for split DWARF. For now, do not allow LLVM to emit it.
-  UseDebugMacroSection =
-      DwarfVersion >= 5 || (UseGNUDebugMacro && !useSplitDwarf());
-  if (DwarfOpConvert == Default)
-    EnableOpConvert = !((tuneForGDB() && useSplitDwarf()) || (tuneForLLDB() && !TT.isOSBinFormatMachO()));
-  else
-    EnableOpConvert = (DwarfOpConvert == Enable);
+  // The GCC .debug_macro extension is never used before DWARF 5.
+  UseDebugMacroSection = DwarfVersion >= 5;
+  EnableOpConvert = !((tuneForGDB() && useSplitDwarf()) ||
+                      (tuneForLLDB() && !TT.isOSBinFormatMachO()));
 
   // Split DWARF would benefit object size significantly by trading reductions
   // in address pool usage for slightly increased range list encodings.
   if (DwarfVersion >= 5)
-    MinimizeAddr = MinimizeAddrInV5Option;
+    MinimizeAddr = MinimizeAddrInV5::Default;
 
   Asm->OutStreamer->getContext().setDwarfVersion(DwarfVersion);
   Asm->OutStreamer->getContext().setDwarfFormat(Dwarf64 ? dwarf::DWARF64
@@ -446,9 +389,7 @@ template <typename Func> static void forBothCUs(DwarfCompileUnit &CU, Func F) {
       F(*SkelCU);
 }
 
-bool DwarfDebug::shareAcrossDWOCUs() const {
-  return SplitDwarfCrossCuReferences;
-}
+bool DwarfDebug::shareAcrossDWOCUs() const { return false; }
 
 DwarfCompileUnit &
 DwarfDebug::getOrCreateAbstractSubprogramCU(const DISubprogram *SP,
@@ -2090,8 +2031,7 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
   // into Not-Key-Instructions functions should use Key Instructions is_stmt
   // handling.
   bool ScopeUsesKeyInstructions =
-      KeyInstructionsAreStmts && DL &&
-      DL->getScope()->getSubprogram()->getKeyInstructionsEnabled();
+      DL && DL->getScope()->getSubprogram()->getKeyInstructionsEnabled();
 
   bool IsKey = false;
   if (ScopeUsesKeyInstructions && DL && DL.getLine())
@@ -2138,18 +2078,13 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
     // If we have already emitted a line-0 record, don't repeat it.
     if (LastAsmLine == 0)
       return;
-    // If user said Don't Do That, don't do that.
-    if (UnknownLocations == Disable)
-      return;
     // See if we have a reason to emit a line-0 record now.
     // Reasons to emit a line-0 record include:
-    // - User asked for it (UnknownLocations).
     // - Instruction has a label, so it's referenced from somewhere else,
     //   possibly debug information; we want it to have a source location.
     // - Instruction is at the top of a block; we don't want to inherit the
     //   location from the physically previous (maybe unrelated) block.
-    if (UnknownLocations == Enable || PrevLabel ||
-        (PrevInstBB && PrevInstBB != MI->getParent()))
+    if (PrevLabel || (PrevInstBB && PrevInstBB != MI->getParent()))
       RecordLineZero();
     return;
   }
@@ -2698,8 +2633,7 @@ void DwarfDebug::beginFunctionImpl(const MachineFunction *MF) {
   // Run both `findForceIsStmtInstrs` and `computeKeyInstructions` because
   // Not-Key-Instructions functions may be inlined into Key Instructions
   // functions and vice versa.
-  if (KeyInstructionsAreStmts)
-    computeKeyInstructions(MF);
+  computeKeyInstructions(MF);
   findForceIsStmtInstrs(MF);
 }
 

@@ -74,9 +74,6 @@
 using namespace llvm;
 using namespace llvm::codeview;
 
-// Tag records use the classic kinds, not the *2 versions (LF_CLASS2, etc.).
-static constexpr bool UseTagRecord2 = false;
-
 namespace {
 class CVMCAdapter : public CodeViewRecordStreamer {
 public:
@@ -2189,9 +2186,9 @@ static MethodKind translateMethodKindFlags(const DISubprogram *SP,
 static TypeRecordKind getRecordKind(const DICompositeType *Ty) {
   switch (Ty->getTag()) {
   case dwarf::DW_TAG_class_type:
-    return UseTagRecord2 ? TypeRecordKind::Class2 : TypeRecordKind::Class;
+    return TypeRecordKind::Class;
   case dwarf::DW_TAG_structure_type:
-    return UseTagRecord2 ? TypeRecordKind::Struct2 : TypeRecordKind::Struct;
+    return TypeRecordKind::Struct;
   default:
     llvm_unreachable("unexpected tag");
   }
@@ -2495,9 +2492,8 @@ TypeIndex CodeViewDebug::lowerTypeUnion(const DICompositeType *Ty) {
   ClassOptions CO =
       ClassOptions::ForwardReference | getCommonClassOptions(Ty);
   std::string FullName = getFullyQualifiedName(Ty);
-  TypeRecordKind Kind =
-      UseTagRecord2 ? TypeRecordKind::Union2 : TypeRecordKind::Union;
-  UnionRecord UR(Kind, 0, CO, TypeIndex(), 0, FullName, Ty->getIdentifier());
+  UnionRecord UR(TypeRecordKind::Union, 0, CO, TypeIndex(), 0, FullName,
+                 Ty->getIdentifier());
   TypeIndex FwdDeclTI = TypeTable.writeLeafType(UR);
   if (!Ty->isForwardDecl())
     DeferredCompleteTypes.push_back(Ty);
@@ -2518,10 +2514,8 @@ TypeIndex CodeViewDebug::lowerCompleteTypeUnion(const DICompositeType *Ty) {
   uint64_t SizeInBytes = Ty->getSizeInBits() / 8;
   std::string FullName = getFullyQualifiedName(Ty);
 
-  TypeRecordKind Kind =
-      UseTagRecord2 ? TypeRecordKind::Union2 : TypeRecordKind::Union;
-  UnionRecord UR(Kind, FieldCount, CO, FieldTI, SizeInBytes, FullName,
-                 Ty->getIdentifier());
+  UnionRecord UR(TypeRecordKind::Union, FieldCount, CO, FieldTI, SizeInBytes,
+                 FullName, Ty->getIdentifier());
   TypeIndex UnionTI = TypeTable.writeLeafType(UR);
 
   addUDTSrcLine(Ty, UnionTI);

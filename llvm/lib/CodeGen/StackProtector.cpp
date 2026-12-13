@@ -43,7 +43,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
@@ -52,9 +51,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "stack-protector"
-
-static constexpr bool EnableSelectionDAGSP = true;
-static constexpr bool DisableCheckNoReturn = false;
 
 /// InsertStackProtectors - Insert code into the prologue and epilogue of the
 /// function.
@@ -540,7 +536,7 @@ bool InsertStackProtectors(const TargetLowering &TLI,
   // protection in SDAG.
   bool SupportsSelectionDAGSP =
       TLI.useStackGuardMixFP() ||
-      (EnableSelectionDAGSP && !TLI.getTargetMachine().Options.EnableFastISel);
+      !TLI.getTargetMachine().Options.EnableFastISel;
   AllocaInst *AI = nullptr; // Place on stack that stores the stack guard.
   BasicBlock *FailBB = nullptr;
 
@@ -549,7 +545,7 @@ bool InsertStackProtectors(const TargetLowering &TLI,
     if (&BB == FailBB)
       continue;
     Instruction *CheckLoc = dyn_cast<ReturnInst>(BB.getTerminator());
-    if (!CheckLoc && !DisableCheckNoReturn)
+    if (!CheckLoc)
       for (auto &Inst : BB) {
         if (IntrinsicInst *IB = dyn_cast<IntrinsicInst>(&Inst);
             IB && (IB->getIntrinsicID() == Intrinsic::eh_sjlj_callsite)) {

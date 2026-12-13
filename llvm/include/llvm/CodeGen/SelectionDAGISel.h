@@ -30,7 +30,6 @@ class SelectionDAGBuilder;
 class SDValue;
 class MachineRegisterInfo;
 class MachineFunction;
-class OptimizationRemarkEmitter;
 class TargetLowering;
 class TargetLibraryInfo;
 class TargetTransformInfo;
@@ -57,12 +56,7 @@ public:
   CodeGenOptLevel OptLevel;
   const TargetInstrInfo *TII;
   const TargetLowering *TLI;
-  bool FastISelFailed;
   SmallPtrSet<const Instruction *, 4> ElidedArgCopyInstrs;
-
-  /// Current optimization remark emitter.
-  /// Used to report things like combines and FastISel failures.
-  std::unique_ptr<OptimizationRemarkEmitter> ORE;
 
   /// True if the function currently processing is in the function printing list
   /// (i.e. `-filter-print-funcs`).

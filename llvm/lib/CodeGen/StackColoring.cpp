@@ -51,7 +51,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
@@ -64,21 +63,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "stack-coloring"
-
-static constexpr bool DisableColoring = false;
-
-/// The user may write code that uses allocas outside of the declared lifetime
-/// zone. This can happen when the user returns a reference to a local
-/// data-structure. We can detect these cases and decide not to optimize the
-/// code. If this flag is enabled, we try to save the user. This option
-/// is treated as overriding LifetimeStartOnFirstUse below.
-static constexpr bool ProtectFromEscapedAllocas = false;
-
-/// Enable enhanced dataflow scheme for lifetime analysis (treat first
-/// use of stack slot as start of slot lifetime, as opposed to looking
-/// for LIFETIME_START marker). See "Implementation notes" below for
-/// more info.
-static constexpr bool LifetimeStartOnFirstUse = true;
 
 //===----------------------------------------------------------------------===//
 //                           StackColoring Pass
@@ -448,13 +432,7 @@ private:
 
   /// Returns TRUE if we're using the first-use-begins-lifetime method for
   /// this slot (if FALSE, then the start marker is treated as start of lifetime).
-  bool applyFirstUse(int Slot) {
-    if (!LifetimeStartOnFirstUse || ProtectFromEscapedAllocas)
-      return false;
-    if (ConservativeSlots.test(Slot))
-      return false;
-    return true;
-  }
+  bool applyFirstUse(int Slot) { return !ConservativeSlots.test(Slot); }
 
   /// Examines the specified instruction and returns TRUE if the instruction
   /// represents the start or end of an interesting lifetime. The slot or slots
@@ -471,14 +449,6 @@ private:
   /// Go over the machine function and change instructions which use stack
   /// slots to use the joint slots.
   void remapInstructions(DenseMap<int, int> &SlotRemap);
-
-  /// The input program may contain instructions which are not inside lifetime
-  /// markers. This can happen due to a bug in the compiler or due to a bug in
-  /// user code (for example, returning a reference to a local variable).
-  /// This procedure checks all of the instructions in the function and
-  /// invalidates lifetime ranges which do not contain all of the instructions
-  /// which access that frame slot.
-  void removeInvalidSlotRanges();
 
   /// Map entries which point to other entries to their destination.
   ///   A->B->C becomes A->C.
@@ -584,7 +554,7 @@ bool StackColoring::isLifetimeStartOrEnd(const MachineInstr &MI,
       isStart = true;
       return true;
     }
-  } else if (LifetimeStartOnFirstUse && !ProtectFromEscapedAllocas) {
+  } else {
     if (!MI.isDebugInstr()) {
       bool found = false;
       for (const MachineOperand &MO : MI.operands()) {
@@ -1015,25 +985,6 @@ void StackColoring::remapInstructions(DenseMap<int, int> &SlotRemap) {
         if (!SlotRemap.count(FromSlot))
           continue;
 
-        // In a debug build, check that the instruction that we are modifying is
-        // inside the expected live range. If the instruction is not inside
-        // the calculated range then it means that the alloca usage moved
-        // outside of the lifetime markers, or that the user has a bug.
-        // NOTE: Alloca address calculations which happen outside the lifetime
-        // zone are okay, despite the fact that we don't have a good way
-        // for validating all of the usages of the calculation.
-#ifndef NDEBUG
-        bool TouchesMemory = I.mayLoadOrStore();
-        // If we *don't* protect the user from escaped allocas, don't bother
-        // validating the instructions.
-        if (!I.isDebugInstr() && TouchesMemory && ProtectFromEscapedAllocas) {
-          SlotIndex Index = Indexes->getInstructionIndex(I);
-          const LiveInterval *Interval = &*Intervals[FromSlot];
-          assert(Interval->find(Index) != Interval->end() &&
-                 "Found instruction usage outside of live range.");
-        }
-#endif
-
         // Fix the machine instructions.
         int ToSlot = SlotRemap[FromSlot];
         MO.setIndex(ToSlot);
@@ -1135,47 +1086,6 @@ void StackColoring::remapInstructions(DenseMap<int, int> &SlotRemap) {
   (void) FixedInstr;
 }
 
-void StackColoring::removeInvalidSlotRanges() {
-  for (MachineBasicBlock &BB : *MF)
-    for (MachineInstr &I : BB) {
-      if (I.getOpcode() == TargetOpcode::LIFETIME_START ||
-          I.getOpcode() == TargetOpcode::LIFETIME_END || I.isDebugInstr())
-        continue;
-
-      // Some intervals are suspicious! In some cases we find address
-      // calculations outside of the lifetime zone, but not actual memory
-      // read or write. Memory accesses outside of the lifetime zone are a clear
-      // violation, but address calculations are okay. This can happen when
-      // GEPs are hoisted outside of the lifetime zone.
-      // So, in here we only check instructions which can read or write memory.
-      if (!I.mayLoad() && !I.mayStore())
-        continue;
-
-      // Check all of the machine operands.
-      for (const MachineOperand &MO : I.operands()) {
-        if (!MO.isFI())
-          continue;
-
-        int Slot = MO.getIndex();
-
-        if (Slot<0)
-          continue;
-
-        if (Intervals[Slot]->empty())
-          continue;
-
-        // Check that the used slot is inside the calculated lifetime range.
-        // If it is not, warn about it and invalidate the range.
-        LiveInterval *Interval = &*Intervals[Slot];
-        SlotIndex Index = Indexes->getInstructionIndex(I);
-        if (Interval->find(Index) == Interval->end()) {
-          Interval->clear();
-          LLVM_DEBUG(dbgs() << "Invalidating range #" << Slot << "\n");
-        }
-      }
-    }
-}
-
 void StackColoring::expungeSlotMap(DenseMap<int, int> &SlotRemap,
                                    unsigned NumSlots) {
   // Expunge slot remap map.
@@ -1241,8 +1151,7 @@ bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {
   // Don't continue because there are not enough lifetime markers, or the
   // stack is too small, or we are told not to optimize the slots, or
   // opt-bisect-limit is skipping this pass.
-  if (NumMarkers < 2 || TotalSize < 16 || DisableColoring ||
-      OnlyRemoveMarkers) {
+  if (NumMarkers < 2 || TotalSize < 16 || OnlyRemoveMarkers) {
     LLVM_DEBUG(dbgs() << "Will not try to merge slots.\n");
     return removeAllMarkers();
   }
@@ -1262,11 +1171,6 @@ bool StackColoring::run(MachineFunction &Func, bool OnlyRemoveMarkers) {
   // Propagate the liveness information.
   calculateLiveIntervals(NumSlots);
   LLVM_DEBUG(dumpIntervals());
-
-  // Search for allocas which are used outside of the declared lifetime
-  // markers.
-  if (ProtectFromEscapedAllocas)
-    removeInvalidSlotRanges();
 
   // Maps old slots to new slots.
   DenseMap<int, int> SlotRemap;

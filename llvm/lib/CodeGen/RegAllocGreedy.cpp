@@ -62,7 +62,6 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/BlockFrequency.h"
 #include "llvm/Support/BranchProbability.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/raw_ostream.h"
@@ -83,7 +82,6 @@ static constexpr SplitEditor::ComplementSpillMode SplitSpillMode =
 // interferences at a time.
 static constexpr unsigned LastChanceRecoloringMaxDepth = 5;
 static constexpr unsigned LastChanceRecoloringMaxInterference = 8;
-static constexpr bool ExhaustiveSearch = false;
 
 // growRegion() does not scale with the number of BB edges, so its budget is
 // limited.
@@ -1960,8 +1958,7 @@ bool RAGreedy::mayRecolorAllInterferences(
     // If there is LastChanceRecoloringMaxInterference or more interferences,
     // chances are one would not be recolorable.
     if (Q.interferingVRegs(LastChanceRecoloringMaxInterference).size() >=
-            LastChanceRecoloringMaxInterference &&
-        !ExhaustiveSearch) {
+            LastChanceRecoloringMaxInterference) {
       LLVM_DEBUG(dbgs() << "Early abort: too many interferences.\n");
       CutOffInfo |= CO_Interf;
       return false;
@@ -2055,7 +2052,7 @@ MCRegister RAGreedy::tryLastChanceRecoloring(
   // We may want to reconsider that if we end up with a too large search space
   // for target with hundreds of registers.
   // Indeed, in that case we may want to cut the search space earlier.
-  if (Depth >= LastChanceRecoloringMaxDepth && !ExhaustiveSearch) {
+  if (Depth >= LastChanceRecoloringMaxDepth) {
     LLVM_DEBUG(dbgs() << "Abort because max depth has been reached.\n");
     CutOffInfo |= CO_Depth;
     return ~0u;

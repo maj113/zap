@@ -33,7 +33,6 @@
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/Module.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
@@ -57,8 +56,6 @@ static constexpr unsigned TailDupIndirectBranchSize = 20;
 static constexpr unsigned TailDupPredSize = 16;
 static constexpr unsigned TailDupSuccSize = 16;
 
-static constexpr bool TailDupVerify = false;
-
 void TailDuplicator::initMF(MachineFunction &MFin, bool PreRegAlloc,
                             const MachineBranchProbabilityInfo *MBPIin,
                             MBFIWrapper *MBFIin,
@@ -77,53 +74,6 @@ void TailDuplicator::initMF(MachineFunction &MFin, bool PreRegAlloc,
 
   LayoutMode = LayoutModeIn;
   this->PreRegAlloc = PreRegAlloc;
-}
-
-static void VerifyPHIs(MachineFunction &MF, bool CheckExtra) {
-  for (MachineBasicBlock &MBB : llvm::drop_begin(MF)) {
-    SmallSetVector<MachineBasicBlock *, 8> Preds(MBB.pred_begin(),
-                                                 MBB.pred_end());
-    MachineBasicBlock::iterator MI = MBB.begin();
-    while (MI != MBB.end()) {
-      if (!MI->isPHI())
-        break;
-      for (MachineBasicBlock *PredBB : Preds) {
-        bool Found = false;
-        for (unsigned i = 1, e = MI->getNumOperands(); i != e; i += 2) {
-          MachineBasicBlock *PHIBB = MI->getOperand(i + 1).getMBB();
-          if (PHIBB == PredBB) {
-            Found = true;
-            break;
-          }
-        }
-        if (!Found) {
-          dbgs() << "Malformed PHI in " << printMBBReference(MBB) << ": "
-                 << *MI;
-          dbgs() << "  missing input from predecessor "
-                 << printMBBReference(*PredBB) << '\n';
-          llvm_unreachable(nullptr);
-        }
-      }
-
-      for (unsigned i = 1, e = MI->getNumOperands(); i != e; i += 2) {
-        MachineBasicBlock *PHIBB = MI->getOperand(i + 1).getMBB();
-        if (CheckExtra && !Preds.count(PHIBB)) {
-          dbgs() << "Warning: malformed PHI in " << printMBBReference(MBB)
-                 << ": " << *MI;
-          dbgs() << "  extra input from predecessor "
-                 << printMBBReference(*PHIBB) << '\n';
-          llvm_unreachable(nullptr);
-        }
-        if (PHIBB->getNumber() < 0) {
-          dbgs() << "Malformed PHI in " << printMBBReference(MBB) << ": "
-                 << *MI;
-          dbgs() << "  non-existing " << printMBBReference(*PHIBB) << '\n';
-          llvm_unreachable(nullptr);
-        }
-      }
-      ++MI;
-    }
-  }
 }
 
 /// Tail duplicate the block and cleanup.
@@ -238,11 +188,6 @@ bool TailDuplicator::tailDuplicateAndUpdate(
 bool TailDuplicator::tailDuplicateBlocks() {
   bool MadeChange = false;
 
-  if (PreRegAlloc && TailDupVerify) {
-    LLVM_DEBUG(dbgs() << "\n*** Before tail-duplicating\n");
-    VerifyPHIs(*MF, true);
-  }
-
   for (MachineBasicBlock &MBB :
        llvm::make_early_inc_range(llvm::drop_begin(*MF))) {
     bool IsSimple = isSimpleBB(&MBB);
@@ -252,9 +197,6 @@ bool TailDuplicator::tailDuplicateBlocks() {
 
     MadeChange |= tailDuplicateAndUpdate(IsSimple, &MBB, nullptr);
   }
-
-  if (PreRegAlloc && TailDupVerify)
-    VerifyPHIs(*MF, false);
 
   return MadeChange;
 }
