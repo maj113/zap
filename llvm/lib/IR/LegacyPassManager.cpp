@@ -783,11 +783,14 @@ void PMDataManager::verifyPreservedAnalysis(Pass *P) {
 
 /// Remove Analysis not preserved by Pass P
 void PMDataManager::removeNotPreservedAnalysis(Pass *P) {
-  AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
-  if (AnUsage->getPreservesAll())
+  removeNotPreservedAnalysis(*TPM->findAnalysisUsage(P));
+}
+
+void PMDataManager::removeNotPreservedAnalysis(const AnalysisUsage &AU) {
+  if (AU.getPreservesAll())
     return;
 
-  const AnalysisUsage::VectorType &PreservedSet = AnUsage->getPreservedSet();
+  const AnalysisUsage::VectorType &PreservedSet = AU.getPreservedSet();
   SmallVector<DenseMap<AnalysisID, Pass *> *, 8> Maps = {&AvailableAnalysis};
   // Check inherited analysis also. If P is not preserving analysis
   // provided by parent manager then remove it here.
@@ -941,18 +944,24 @@ void PMDataManager::collectRequiredAndUsedAnalyses(
 // implementations it needs.
 //
 void PMDataManager::initializeAnalysisImpl(Pass *P) {
-  AnalysisUsage *AnUsage = TPM->findAnalysisUsage(P);
+  initializeAnalysisImpl(P, *TPM->findAnalysisUsage(P));
+}
 
-  for (const AnalysisID ID : AnUsage->getRequiredSet()) {
+bool PMDataManager::initializeAnalysisImpl(Pass *P, const AnalysisUsage &AU) {
+  bool AllFound = true;
+  for (const AnalysisID ID : AU.getRequiredSet()) {
     Pass *Impl = findAnalysisPass(ID, true);
-    if (!Impl)
+    if (!Impl) {
       // This may be analysis pass that is initialized on the fly.
       // If that is not the case then it will raise an assert when it is used.
+      AllFound = false;
       continue;
+    }
     AnalysisResolver *AR = P->getResolver();
     assert(AR && "Analysis Resolver is not set");
     AR->addAnalysisImplsPair(ID, Impl);
   }
+  return AllFound;
 }
 
 /// Find the pass that implements Analysis AID. If desired pass is not found
@@ -1074,6 +1083,8 @@ void FPPassManager::cleanup() {
     assert(AR && "Analysis Resolver is not set");
     AR->clearAnalysisImpls();
  }
+ for (PassPlan &PP : Plan)
+   PP.AnalysesResolved = false;
 }
 
 
@@ -1103,11 +1114,25 @@ bool FPPassManager::runOnFunction(Function &F) {
     FunctionSize = F.getInstructionCount();
   }
 
+  // The passes do not change once they run: collect their bookkeeping that
+  // is the same for every function once.
+  unsigned NumPasses = getNumContainedPasses();
+  if (Plan.size() != NumPasses) {
+    Plan.clear();
+    Plan.resize(NumPasses);
+    for (unsigned Index = 0; Index != NumPasses; ++Index) {
+      FunctionPass *FP = getContainedPass(Index);
+      Plan[Index].AU = TPM->findAnalysisUsage(FP);
+      TPM->collectLastUses(Plan[Index].LastUses, FP);
+    }
+  }
+
   // Store name outside of loop to avoid redundant calls.
   const StringRef Name = F.getName();
   llvm::TimeTraceScope FunctionScope("OptFunction", Name);
-  for (unsigned Index = 0; Index < getNumContainedPasses(); ++Index) {
+  for (unsigned Index = 0; Index < NumPasses; ++Index) {
     FunctionPass *FP = getContainedPass(Index);
+    PassPlan &PP = Plan[Index];
     bool LocalChanged = false;
 
     // Call getPassName only when required. The call itself is fairly cheap, but
@@ -1115,7 +1140,8 @@ bool FPPassManager::runOnFunction(Function &F) {
     llvm::TimeTraceScope PassScope(
         "RunPass", [FP]() { return std::string(FP->getPassName()); });
 
-    initializeAnalysisImpl(FP);
+    if (!PP.AnalysesResolved)
+      PP.AnalysesResolved = initializeAnalysisImpl(FP, *PP.AU);
 
     {
       PassManagerPrettyStackEntry X(FP, F);
@@ -1154,9 +1180,10 @@ bool FPPassManager::runOnFunction(Function &F) {
 
     verifyPreservedAnalysis(FP);
     if (LocalChanged)
-      removeNotPreservedAnalysis(FP);
+      removeNotPreservedAnalysis(*PP.AU);
     recordAvailableAnalysis(FP);
-    removeDeadPasses(FP);
+    for (Pass *Dead : PP.LastUses)
+      freePass(Dead);
   }
 
   return Changed;
