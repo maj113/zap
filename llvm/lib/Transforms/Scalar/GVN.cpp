@@ -231,7 +231,6 @@ public:
 
   DominatorTree &getDominatorTree() const { return *DT; }
   AAResults *getAliasAnalysis() const { return VN.getAliasAnalysis(); }
-  MemoryDependenceResults &getMemDep() const { return *MD; }
 
   bool isScalarPREEnabled() const;
   bool isLoadPREEnabled() const;

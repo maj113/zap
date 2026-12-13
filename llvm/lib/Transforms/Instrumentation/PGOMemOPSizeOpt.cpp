@@ -101,12 +101,6 @@ struct MemOp {
         return true;
     return false;
   }
-  bool isMemcmp(TargetLibraryInfo &TLI) {
-    return asMI() == nullptr && TLI.getLibFunc(*asCI()) == LibFunc_memcmp;
-  }
-  bool isBcmp(TargetLibraryInfo &TLI) {
-    return asMI() == nullptr && TLI.getLibFunc(*asCI()) == LibFunc_bcmp;
-  }
   const char *getName(TargetLibraryInfo &TLI) {
     if (auto MI = asMI())
       return getMIName(MI);

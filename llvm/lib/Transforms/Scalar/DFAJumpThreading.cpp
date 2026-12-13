@@ -357,7 +357,6 @@ struct ThreadingPath {
     ExitVal = V;
     IsExitValSet = true;
   }
-  bool isExitValueSet() const { return IsExitValSet; }
 
   /// Determinator is the basic block that determines the next state of the DFA.
   const BasicBlock *getDeterminatorBB() const { return DBB; }

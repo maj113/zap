@@ -97,11 +97,6 @@ public:
     return cast<ConstantInt>(getArgOperand(FlagsPos))->getZExtValue();
   }
 
-  /// Return the value actually being called or invoked.
-  Value *getActualCalledOperand() const {
-    return getArgOperand(CalledFunctionPos);
-  }
-
 
   /// Return the number of arguments to the underlying call.
   size_t actual_arg_size() const { return getNumCallArgs(); }
@@ -109,49 +104,6 @@ public:
   const_op_iterator actual_arg_begin() const {
     assert(CallArgsBeginPos <= (int)arg_size());
     return arg_begin() + CallArgsBeginPos;
-  }
-  /// Return an end iterator of the arguments to the underlying call
-  const_op_iterator actual_arg_end() const {
-    auto I = actual_arg_begin() + actual_arg_size();
-    assert((arg_end() - I) == 2);
-    return I;
-  }
-
-  const_op_iterator gc_transition_args_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_transition))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-  const_op_iterator gc_transition_args_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_transition))
-      return Opt->Inputs.end();
-    return arg_end();
-  }
-
-  const_op_iterator deopt_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_deopt))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-  const_op_iterator deopt_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_deopt))
-      return Opt->Inputs.end();
-    return arg_end();
-  }
-
-  /// Returns an iterator to the begining of the argument range describing gc
-  /// live values for the statepoint.
-  const_op_iterator gc_live_begin() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_live))
-      return Opt->Inputs.begin();
-    return arg_end();
-  }
-
-  /// Return an end iterator for the gc live range
-  const_op_iterator gc_live_end() const {
-    if (auto Opt = getOperandBundle(LLVMContext::OB_gc_live))
-      return Opt->Inputs.end();
-    return arg_end();
   }
 
 

@@ -207,16 +207,8 @@ public:
   static constexpr Immediate getFixedMax() {
     return {std::numeric_limits<int64_t>::max(), false};
   }
-  static constexpr Immediate getScalableMin() {
-    return {std::numeric_limits<int64_t>::min(), true};
-  }
-  static constexpr Immediate getScalableMax() {
-    return {std::numeric_limits<int64_t>::max(), true};
-  }
 
   constexpr bool isLessThanZero() const { return Quantity < 0; }
-
-  constexpr bool isGreaterThanZero() const { return Quantity > 0; }
 
   constexpr bool isCompatibleImmediate(const Immediate &Imm) const {
     return isZero() || Imm.isZero() || Imm.Scalable == Scalable;
@@ -5992,7 +5984,6 @@ struct SCEVDbgValueBuilder {
   SmallVector<Value *, 2> LocationOps;
 
   void pushOperator(uint64_t Op) { Expr.push_back(Op); }
-  void pushUInt(uint64_t Operand) { Expr.push_back(Operand); }
 
   /// Add a DW_OP_LLVM_arg to the expression, followed by the index of the value
   /// in the set of values referenced by the expression.

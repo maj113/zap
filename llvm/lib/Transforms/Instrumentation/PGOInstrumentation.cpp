@@ -735,9 +735,6 @@ public:
   // Return the function hotness from the profile.
   FuncFreqAttr getFuncFreqAttr() const { return FreqAttr; }
 
-  // Return the function hash.
-  uint64_t getFuncHash() const { return FuncInfo.FunctionHash; }
-
   // Return the profile record for this function;
   NamedInstrProfRecord &getProfileRecord() { return ProfileRecord; }
 
