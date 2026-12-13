@@ -97,7 +97,6 @@ class CXXConstructorDecl;
 class CXXMethodDecl;
 class CXXRecordDecl;
 class DiagnosticsEngine;
-class DynTypedNodeList;
 class Expr;
 class ExplicitInstantiationDecl;
 enum class FloatModeKind;
@@ -122,7 +121,6 @@ class ObjCPropertyDecl;
 class ObjCPropertyImplDecl;
 class ObjCProtocolDecl;
 class ObjCTypeParamDecl;
-class ParentMapContext;
 struct ParsedTargetAttr;
 class Preprocessor;
 class ProfileList;
@@ -808,7 +806,6 @@ private:
   const TargetInfo *Target = nullptr;
   clang::PrintingPolicy PrintingPolicy;
   mutable std::unique_ptr<interp::Context> InterpContext;
-  std::unique_ptr<ParentMapContext> ParentMapCtx;
 
   /// Keeps track of the deallocated DeclListNodes for future reuse.
   DeclListNode *ListNodeFreeList = nullptr;
@@ -824,20 +821,6 @@ public:
 
   /// Returns the clang bytecode interpreter context.
   interp::Context &getInterpContext() const;
-
-  /// Returns the dynamic AST node parent map context.
-  ParentMapContext &getParentMapContext() { return *ParentMapCtx; }
-
-  // A traversal scope limits the parts of the AST visible to certain analyses.
-  // RecursiveASTVisitor only visits specified children of TranslationUnitDecl.
-  // getParents() will only observe reachable parent edges.
-  //
-  // The scope is the entire TU, represented by {getTranslationUnitDecl()}.
-  ArrayRef<Decl *> getTraversalScope() const { return TraversalScope; }
-
-  /// Forwards to get node parents from the ParentMapContext. New callers should
-  /// use ParentMapContext::getParents() directly.
-  template <typename NodeT> DynTypedNodeList getParents(const NodeT &Node);
 
   const clang::PrintingPolicy &getPrintingPolicy() const {
     return PrintingPolicy;
@@ -1237,8 +1220,6 @@ public:
   void addTranslationUnitDecl() {
     assert(!TUDecl || TUKind == TU_Incremental);
     TranslationUnitDecl *NewTUDecl = TranslationUnitDecl::Create(*this);
-    if (TraversalScope.empty() || TraversalScope.back() == TUDecl)
-      TraversalScope = {NewTUDecl};
     if (TUDecl)
       NewTUDecl->setPreviousDecl(TUDecl);
     TUDecl = NewTUDecl;
@@ -3608,8 +3589,6 @@ private:
   // by DeclContext objects.  This probably should not be in ASTContext,
   // but we include it here so that ASTContext can quickly deallocate them.
   llvm::PointerIntPair<StoredDeclsMap *, 1> LastSDM;
-
-  std::vector<Decl *> TraversalScope;
 
   std::unique_ptr<VTableContextBase> VTContext;
 

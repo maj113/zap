@@ -15,9 +15,9 @@
 #ifndef LLVM_CLANG_AST_ASTNODETRAVERSER_H
 #define LLVM_CLANG_AST_ASTNODETRAVERSER_H
 
-#include "clang/AST/ASTTypeTraits.h"
 #include "clang/AST/AttrVisitor.h"
 #include "clang/AST/CommentVisitor.h"
+#include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclVisitor.h"
 #include "clang/AST/LocInfoType.h"
 #include "clang/AST/StmtVisitor.h"
@@ -30,6 +30,16 @@
 namespace clang {
 
 class APValue;
+
+/// Defines how we descend a level in the AST when we pass
+/// through expressions.
+enum TraversalKind {
+  /// Will traverse all child nodes.
+  TK_AsIs,
+
+  /// Ignore AST nodes not written in the source
+  TK_IgnoreUnlessSpelledInSource
+};
 
 /**
 
@@ -290,26 +300,6 @@ public:
            I != E; ++I)
         Visit(*I, FC);
     });
-  }
-
-  void Visit(const DynTypedNode &N) {
-    // FIXME: Improve this with a switch or a visitor pattern.
-    if (const auto *D = N.get<Decl>())
-      Visit(D);
-    else if (const auto *S = N.get<Stmt>())
-      Visit(S);
-    else if (const auto *QT = N.get<QualType>())
-      Visit(*QT);
-    else if (const auto *T = N.get<Type>())
-      Visit(T);
-    else if (const auto *TL = N.get<TypeLoc>())
-      Visit(*TL);
-    else if (const auto *C = N.get<CXXCtorInitializer>())
-      Visit(C);
-    else if (const auto *T = N.get<TemplateArgument>())
-      Visit(*T);
-    else if (const auto *CR = N.get<ConceptReference>())
-      Visit(CR);
   }
 
   void dumpDeclContext(const DeclContext *DC) {
