@@ -48,7 +48,6 @@
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/Registry.h"
 #include "llvm/Support/TrailingObjects.h"
 #include <cassert>
 #include <cstddef>
@@ -3068,13 +3067,6 @@ struct EmbedAnnotationData {
   StringRef FileName;
 };
 
-/// Registry of pragma handlers added by plugins
-using PragmaHandlerRegistry = llvm::Registry<PragmaHandler>;
-
 } // namespace clang
-
-namespace llvm {
-extern template class CLANG_TEMPLATE_ABI Registry<clang::PragmaHandler>;
-} // namespace llvm
 
 #endif // LLVM_CLANG_LEX_PREPROCESSOR_H

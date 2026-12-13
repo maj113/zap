@@ -2247,12 +2247,6 @@ void Preprocessor::RegisterBuiltinPragmas() {
     AddPragmaHandler(new PragmaManagedHandler("managed"));
     AddPragmaHandler(new PragmaManagedHandler("unmanaged"));
   }
-
-  // Pragmas added by plugins
-  for (const PragmaHandlerRegistry::entry &handler :
-       PragmaHandlerRegistry::entries()) {
-    AddPragmaHandler(handler.instantiate().release());
-  }
 }
 
 /// Ignore all pragmas, useful for modes such as -Eonly which would otherwise

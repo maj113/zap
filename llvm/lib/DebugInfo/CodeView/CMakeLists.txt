@@ -1,24 +1,16 @@
 add_llvm_component_library(LLVMDebugInfoCodeView
-  AppendingTypeTableBuilder.cpp
   CodeViewError.cpp
   CodeViewRecordIO.cpp
   ContinuationRecordBuilder.cpp
-  CVSymbolVisitor.cpp
   CVTypeVisitor.cpp
   DebugChecksumsSubsection.cpp
-  DebugCrossExSubsection.cpp
-  DebugCrossImpSubsection.cpp
   DebugFrameDataSubsection.cpp
   DebugInlineeLinesSubsection.cpp
   DebugLinesSubsection.cpp
   DebugStringTableSubsection.cpp
   DebugSubsection.cpp
   DebugSubsectionRecord.cpp
-  DebugSubsectionVisitor.cpp
-  DebugSymbolRVASubsection.cpp
-  DebugSymbolsSubsection.cpp
   EnumTables.cpp
-  Formatters.cpp
   GlobalTypeTableBuilder.cpp
   LazyRandomTypeCollection.cpp
   Line.cpp
@@ -26,7 +18,6 @@ add_llvm_component_library(LLVMDebugInfoCodeView
   RecordName.cpp
   RecordSerialization.cpp
   SimpleTypeSerializer.cpp
-  StringsAndChecksums.cpp
   SymbolRecordHelpers.cpp
   SymbolRecordMapping.cpp
   SymbolSerializer.cpp

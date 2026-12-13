@@ -29,7 +29,6 @@ add_llvm_component_library(LLVMMC
   MCInstPrinter.cpp
   MCInstrDesc.cpp
   MCInstrInfo.cpp
-  MCLabel.cpp
   MCLinkerOptimizationHint.cpp
   MCMachOStreamer.cpp
   MCMachObjectTargetWriter.cpp

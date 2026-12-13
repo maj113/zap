@@ -16,8 +16,6 @@ namespace llvm {
 namespace codeview {
 
 class SymbolVisitorCallbacks {
-  friend class CVSymbolVisitor;
-
 public:
   virtual ~SymbolVisitorCallbacks() = default;
 
