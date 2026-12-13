@@ -6,7 +6,6 @@ add_llvm_component_library(LLVMObject
   COFFImportFile.cpp
   COFFModuleDefinition.cpp
   COFFObjectFile.cpp
-  Decompressor.cpp
   ELF.cpp
   ELFObjectFile.cpp
   Error.cpp
