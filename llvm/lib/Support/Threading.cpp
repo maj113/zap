@@ -19,6 +19,7 @@
 #include <cassert>
 #include <optional>
 #include <stdlib.h>
+#include <vector>
 
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only TRULY operating system
@@ -91,6 +92,22 @@ const std::optional<unsigned> llvm::thread::DefaultStackSize;
 
 #endif
 
+ThreadPoolStrategy llvm::heavyweight_hardware_concurrency(StringRef Num) {
+  std::optional<ThreadPoolStrategy> S =
+      get_threadpool_strategy(Num, heavyweight_hardware_concurrency());
+  if (S)
+    return *S;
+  return heavyweight_hardware_concurrency();
+}
+
+ThreadPoolStrategy llvm::hardware_concurrency(StringRef Num) {
+  std::optional<ThreadPoolStrategy> S =
+      get_threadpool_strategy(Num, hardware_concurrency());
+  if (S)
+    return *S;
+  return hardware_concurrency();
+}
+
 std::optional<ThreadPoolStrategy>
 llvm::get_threadpool_strategy(StringRef Num, ThreadPoolStrategy Default) {
   if (Num == "all")
@@ -110,3 +127,78 @@ llvm::get_threadpool_strategy(StringRef Num, ThreadPoolStrategy Default) {
   S.ThreadsRequested = V;
   return S;
 }
+
+#ifdef _WIN32
+#include "llvm/Support/Mutex.h"
+#include "llvm/Support/RWMutex.h"
+#include "llvm/Support/Windows/WindowsSupport.h"
+
+bool llvm::detail::beginCallOnce(once_flag &Flag) {
+  BOOL Pending = FALSE;
+  BOOL Succeeded = InitOnceBeginInitialize(
+      reinterpret_cast<PINIT_ONCE>(&Flag.State), 0, &Pending, nullptr);
+  assert(Succeeded && "InitOnceBeginInitialize failed");
+  (void)Succeeded;
+  return Pending;
+}
+
+void llvm::detail::endCallOnce(once_flag &Flag) {
+  InitOnceComplete(reinterpret_cast<PINIT_ONCE>(&Flag.State), 0, nullptr);
+}
+
+void llvm::sys::RecursiveMutex::lock() {
+  DWORD Self = GetCurrentThreadId();
+  if (__atomic_load_n(&Owner, __ATOMIC_RELAXED) == Self) {
+    ++Count;
+    return;
+  }
+  AcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock));
+  __atomic_store_n(&Owner, Self, __ATOMIC_RELAXED);
+  Count = 1;
+}
+
+bool llvm::sys::RecursiveMutex::try_lock() {
+  DWORD Self = GetCurrentThreadId();
+  if (__atomic_load_n(&Owner, __ATOMIC_RELAXED) == Self) {
+    ++Count;
+    return true;
+  }
+  if (!TryAcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock)))
+    return false;
+  __atomic_store_n(&Owner, Self, __ATOMIC_RELAXED);
+  Count = 1;
+  return true;
+}
+
+void llvm::sys::RecursiveMutex::unlock() {
+  assert(Count && "Lock not acquired before release!");
+  if (--Count)
+    return;
+  __atomic_store_n(&Owner, 0, __ATOMIC_RELAXED);
+  ReleaseSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+void llvm::sys::SharedMutex::lock() {
+  AcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+bool llvm::sys::SharedMutex::try_lock() {
+  return TryAcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+void llvm::sys::SharedMutex::unlock() {
+  ReleaseSRWLockExclusive(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+void llvm::sys::SharedMutex::lock_shared() {
+  AcquireSRWLockShared(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+bool llvm::sys::SharedMutex::try_lock_shared() {
+  return TryAcquireSRWLockShared(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+
+void llvm::sys::SharedMutex::unlock_shared() {
+  ReleaseSRWLockShared(reinterpret_cast<PSRWLOCK>(&Lock));
+}
+#endif
