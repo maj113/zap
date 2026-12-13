@@ -68,7 +68,6 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugCounter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <iterator>
@@ -76,9 +75,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "machine-cp"
-
-DEBUG_COUNTER(FwdCounter, "machine-cp-fwd",
-              "Controls which register COPYs are forwarded");
 
 static cl::opt<bool> MCPUseCopyInstr("mcp-use-is-copy-instr", cl::init(false),
                                      cl::Hidden);
@@ -884,12 +880,6 @@ void MachineCopyPropagation::forwardUses(MachineInstr &MI) {
         MI.modifiesRegister(CopySrc, TRI) &&
         !MI.definesRegister(CopySrc, /*TRI=*/nullptr)) {
       LLVM_DEBUG(dbgs() << "MCP: Copy source overlap with dest in " << MI);
-      continue;
-    }
-
-    if (!DebugCounter::shouldExecute(FwdCounter)) {
-      LLVM_DEBUG(dbgs() << "MCP: Skipping forwarding due to debug counter:\n  "
-                        << MI);
       continue;
     }
 

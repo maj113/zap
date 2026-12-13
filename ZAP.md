@@ -174,9 +174,9 @@ format helpers that the two targets and three formats use (`AArch64AttributePars
 `Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
-infrastructure that the retained passes still call (`Statistic`, `DebugCounter`, `Debug`,
-`GraphWriter`, `ManagedStatic`), and allocator options (`rpmalloc`). Pass 2 deleted `Timer`,
-`TimeProfiler`, `Signposts` and `DXILABI`.
+infrastructure that the retained passes still call (`Statistic`, `Debug`, `GraphWriter`,
+`ManagedStatic`), and allocator options (`rpmalloc`). Pass 2 deleted `Timer`, `TimeProfiler`,
+`Signposts`, `DebugCounter` and `DXILABI`.
 A Support header stays only while a retained file outside Support names it;
 `android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
 
@@ -388,11 +388,12 @@ Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and th
 Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
-- Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`,
-  `GraphWriter`, `CommandLine`'s global option registry and the TableGen'd library options. They go
-  once their callers are cut; then the `-mllvm` entry points call `parseBackendOption` directly.
-  (`Timer` with `-ftime-report`/`-time-passes`, `TimeProfiler`, `Remarks` and
-  `ToolDrivers/llvm-lib` are deleted.)
+- Support tool infrastructure still called by retained code: `STATISTIC` (last users: clang's
+  APINotes, which ZapClang deletes, and ZapMiddle's IndirectCallPromotion), `GraphWriter`,
+  `CommandLine`'s global option registry and the TableGen'd library options. They go once their
+  callers are cut; then the `-mllvm` entry points call `parseBackendOption` directly. (`Timer` with
+  `-ftime-report`/`-time-passes`, `TimeProfiler`, `DebugCounter`, `Remarks`, `ToolDrivers/llvm-lib`,
+  CodeGen's and MC's statistics and clang's `-save-stats`/`-stats-file` are deleted.)
 - `rpmalloc`: kept until a measured replacement exists; `LLVM_ENABLE_RPMALLOC` is the only
   allocator switch (the snmalloc and mimalloc plumbing is deleted).
 - `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
