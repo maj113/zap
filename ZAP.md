@@ -140,12 +140,11 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `Demangle` | Symbol demangling in lld diagnostics and maps, DebugInfo, clang diagnostics. |
 | `Option` | Command-line option tables of the clang and lld drivers. |
 | `TableGen` | The TableGen library behind `llvm-tblgen` and `clang-tblgen`. |
-| `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `SFrame`, `Swift`, `DXContainer`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). DXContainer stays only for clang's HLSL and Swift for Mach-O reflection sections, both Phase 2. |
+| `BinaryFormat` (`Dwarf`, `Magic`, `COFF`, `ELF` with x86-64/i386/AArch64 relocations, `MachO`, `SFrame`, `Swift`) | Format constants for emission and file-type detection (ZapTargets cut the target-specific parts). Swift stays for Mach-O reflection sections (Phase 2); DXContainer is deleted. |
 | `Frontend/Driver` | `CodeGenOptions` helpers shared by clang's backend setup. |
 | `Frontend/Debug` | Debug-info option enums shared by the clang driver and frontend. |
 | `Frontend/OpenMP`, `Frontend/Directive`, `Frontend/Atomic` | clang's OpenMP implementation (OMP.td tables in Basic/AST/Parse/Sema/Serialization, OMPIRBuilder in CodeGen); goes with the Phase 2 removal of OpenMP from clang. |
 | `Frontend/OpenACC` | ACC.td directive tables used by clang's OpenACC Sema; Phase 2 with OpenACC. |
-| `Frontend/HLSL` | HLSL resources, root signatures and semantic signatures used by clang's HLSL AST, Parse, Sema and CodeGen; Phase 2 with HLSL. Root-signature metadata is deleted. |
 | `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
@@ -173,11 +172,12 @@ hashes, `SHA1`, `SHA256`, `MD5`, `CRC`, `DJB`, `SipHash`), binary readers and wr
 `CrashRecoveryContext`, `PrettyStackTrace`, `Signals`, `Watchdog`, `BuryPointer`), target and
 format helpers that the two targets and three formats use (`AArch64AttributeParser`,
 `AArch64BuildAttributes`, `ARMBuildAttributes`, `ELFAttributes`, `ELFAttrParserExtended`,
-`Win64EH`, `DXILABI` for clang HLSL), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
+`Win64EH`), the driver glue (`CommandLine`, `InitLLVM`, `Driver`,
 `PGOOptions`, `OptionStrCmp`, `VersionTuple`, `Chrono`, `Locale`, `Base64`, `JSON` for SARIF and
 Darwin SDK settings, `YAMLParser`/`YAMLTraits` for TextAPI, APINotes and clang multilib), the tool
-infrastructure that the retained passes still call (`Statistic`, `DebugCounter`, `Debug`, `Timer`,
-`TimeProfiler`, `GraphWriter`, `Signposts`, `ManagedStatic`), and allocator options (`rpmalloc`).
+infrastructure that the retained passes still call (`Statistic`, `DebugCounter`, `Debug`,
+`GraphWriter`, `ManagedStatic`), and allocator options (`rpmalloc`). Pass 2 deleted `Timer`,
+`TimeProfiler`, `Signposts` and `DXILABI`.
 A Support header stays only while a retained file outside Support names it;
 `android/zapcore_support.py` recomputes the dead set (it is empty on zap/main).
 
@@ -391,8 +391,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
   CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
   `-fexec-charset` go.
-- `Frontend/{OpenMP,Directive,Atomic,OpenACC,HLSL,Offloading}`: delete with the Phase 2 removal of
-  those languages from clang (see ZapClang).
+- `Frontend/{OpenMP,Directive,Atomic,OpenACC,Offloading}`: delete with the Phase 2 removal of
+  those languages from clang (see ZapClang). `Frontend/HLSL` is deleted.
 - Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
   targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
   `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
