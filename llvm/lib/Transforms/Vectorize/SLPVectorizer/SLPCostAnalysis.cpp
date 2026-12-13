@@ -212,13 +212,13 @@ InstructionCost getWidenedStridedCastCost(const TargetTransformInfo &TTI,
                               CostKind);
 }
 
-InstructionCost getMaskedDivRemCost(const TargetTransformInfo &TTI, bool ReVec,
+InstructionCost getMaskedDivRemCost(const TargetTransformInfo &TTI,
                                     unsigned Opcode, Type *ScalarTy,
                                     unsigned NumElts,
                                     const TTI::TargetCostKind CostKind,
                                     FixedVectorType **PaddedTy) {
   FixedVectorType *PaddedVecTy =
-      getMaskedDivRemType(TTI, Opcode, ScalarTy, NumElts, ReVec);
+      getMaskedDivRemType(TTI, Opcode, ScalarTy, NumElts);
   if (!PaddedVecTy)
     return InstructionCost::getInvalid();
   // One mask bit per element of the padded vector, not per padded lane.
@@ -238,7 +238,7 @@ InstructionCost getMaskedDivRemCost(const TargetTransformInfo &TTI, bool ReVec,
 }
 
 InstructionCost
-getScalarizationOverhead(const TargetTransformInfo &TTI, bool ReVec,
+getScalarizationOverhead(const TargetTransformInfo &TTI,
                          Type *ScalarTy, VectorType *Ty,
                          const APInt &DemandedElts, bool Insert, bool Extract,
                          const TTI::TargetCostKind CostKind, bool ForPoisonSrc,
@@ -248,59 +248,25 @@ getScalarizationOverhead(const TargetTransformInfo &TTI, bool ReVec,
   assert(getNumElements(ScalarTy) * DemandedElts.getBitWidth() ==
              getNumElements(Ty) &&
          "Incorrect usage.");
-  if (auto *VecTy = dyn_cast<FixedVectorType>(ScalarTy)) {
-    assert(ReVec && "Only supported by REVEC.");
-    // If ScalarTy is FixedVectorType, we should use CreateInsertVector instead
-    // of CreateInsertElement.
-    unsigned ScalarTyNumElements = VecTy->getNumElements();
-    InstructionCost Cost = 0;
-    for (unsigned I : seq(DemandedElts.getBitWidth())) {
-      if (!DemandedElts[I])
-        continue;
-      if (Insert)
-        Cost += getShuffleCost(TTI, TTI::SK_InsertSubvector, Ty, CostKind, {},
-                               I * ScalarTyNumElements, VecTy);
-      if (Extract)
-        Cost += getShuffleCost(TTI, TTI::SK_ExtractSubvector, Ty, CostKind, {},
-                               I * ScalarTyNumElements, VecTy);
-    }
-    return Cost;
-  }
   return TTI.getScalarizationOverhead(Ty, DemandedElts, Insert, Extract,
                                       CostKind, ForPoisonSrc, VL, VIC);
 }
 
 InstructionCost getVectorInstrCost(
-    const TargetTransformInfo &TTI, bool ReVec, Type *ScalarTy, unsigned Opcode,
+    const TargetTransformInfo &TTI, Type *ScalarTy, unsigned Opcode,
     Type *Val, const TTI::TargetCostKind CostKind, unsigned Index,
     Value *Scalar, ArrayRef<std::tuple<Value *, User *, int>> ScalarUserAndIdx,
     TTI::VectorInstrContext VIC) {
   if (Opcode == Instruction::ExtractElement) {
-    if (auto *VecTy = dyn_cast<FixedVectorType>(ScalarTy)) {
-      assert(ReVec && "Only supported by REVEC.");
-      assert(isa<VectorType>(Val) && "Val must be a vector type.");
-      return getShuffleCost(TTI, TTI::SK_ExtractSubvector,
-                            cast<VectorType>(Val), CostKind, {},
-                            Index * VecTy->getNumElements(), VecTy);
-    }
   }
   return TTI.getVectorInstrCost(Opcode, Val, CostKind, Index, Scalar,
                                 ScalarUserAndIdx, VIC);
 }
 
 InstructionCost getExtractWithExtendCost(const TargetTransformInfo &TTI,
-                                         bool ReVec, unsigned Opcode, Type *Dst,
+                                         unsigned Opcode, Type *Dst,
                                          VectorType *VecTy, unsigned Index,
                                          const TTI::TargetCostKind CostKind) {
-  if (isVectorizedTy(Dst)) {
-    assert(ReVec && "Only supported by REVEC.");
-    auto *SubTp = cast<FixedVectorType>(
-        getWidenedType(toScalarizedTy(VecTy), getNumElements(Dst)));
-    return getShuffleCost(TTI, TTI::SK_ExtractSubvector, VecTy, CostKind, {},
-                          Index * getNumElements(Dst), SubTp) +
-           TTI.getCastInstrCost(Opcode, Dst, SubTp, TTI::CastContextHint::None,
-                                CostKind);
-  }
   return TTI.getExtractWithExtendCost(Opcode, Dst, VecTy, Index, CostKind);
 }
 
@@ -669,7 +635,7 @@ static unsigned getPoorThroughputTypeKey(Type *Ty) {
          Ty->getScalarSizeInBits();
 }
 
-bool isPoorThroughputOp(bool ReVec, Instruction *I,
+bool isPoorThroughputOp(Instruction *I,
                         const TargetTransformInfo &TTI,
                         const TargetLibraryInfo &TLI,
                         PoorThroughputOpCache &Cache,
@@ -678,8 +644,8 @@ bool isPoorThroughputOp(bool ReVec, Instruction *I,
   if (!isa<BinaryOperator, CallInst>(I))
     return false;
   Type *Ty = I->getType();
-  if ((Ty->isVectorTy() && !ReVec) || Ty->isAggregateType() ||
-      !isValidElementType(Ty, ReVec))
+  if (Ty->isVectorTy() || Ty->isAggregateType() ||
+      !isValidElementType(Ty))
     return false;
   auto Analyze = [&]() {
     InstructionCost ScalarCost = TTI.getInstructionCost(I, CostKind);
@@ -705,7 +671,7 @@ bool isPoorThroughputOp(bool ReVec, Instruction *I,
   };
   if (auto *CI = dyn_cast<CallInst>(I)) {
     if (any_of(CI->args(), [&](const Value *Arg) {
-          return !isValidElementType(Arg->getType(), ReVec);
+          return !isValidElementType(Arg->getType());
         }))
       return false;
     // A call, used only as a select operand, may get the values rejected by the
@@ -772,7 +738,7 @@ bool hasHighRegisterPressure(unsigned ScheduleBudget, const BasicBlock &BB,
 
 SmallBitVector selectBSwapGathers(
     ArrayRef<SmallVector<Value *>> GatheredScalars, const DataLayout &DL,
-    const TargetTransformInfo &TTI, bool ReVec,
+    const TargetTransformInfo &TTI,
     TargetTransformInfo::TargetCostKind CostKind,
     function_ref<std::optional<
         std::tuple<const void *, FixedVectorType *, unsigned>>(Value *)>
@@ -842,7 +808,7 @@ SmallBitVector selectBSwapGathers(
   }
   for (const SourceVector &Info : make_second_range(SourceVectors)) {
     InstructionCost ExtractCost = getScalarizationOverhead(
-        TTI, ReVec, Info.VecTy->getElementType(), Info.VecTy, Info.DemandedElts,
+        TTI, Info.VecTy->getElementType(), Info.VecTy, Info.DemandedElts,
         /*Insert=*/false, /*Extract=*/true, CostKind);
     if (Info.Cost + ExtractCost <= 0)
       for (unsigned Idx : Info.Gathers)

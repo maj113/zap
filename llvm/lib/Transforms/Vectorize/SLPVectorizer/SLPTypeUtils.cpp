@@ -29,23 +29,19 @@ using namespace llvm;
 
 namespace llvm::slpvectorizer {
 
-bool isValidElementType(Type *Ty, bool ReVec) {
-  // TODO: Support ScalableVectorType.
-  if (ReVec && isVectorizedTy(Ty) && !getVectorizedTypeVF(Ty).isScalable())
-    Ty = toScalarizedTy(Ty);
+bool isValidElementType(Type *Ty) {
   return canVectorizeTy(Ty) && !Ty->isX86_FP80Ty() && !Ty->isPPC_FP128Ty() &&
          !Ty->isVoidTy();
 }
 
-Type *getValueType(Value *V, bool ReVec, bool LookThroughCmp) {
+Type *getValueType(Value *V, bool LookThroughCmp) {
   if (auto *SI = dyn_cast<StoreInst>(V))
     return SI->getValueOperand()->getType();
   if (LookThroughCmp)
     if (auto *CI = dyn_cast<CmpInst>(V))
       return CI->getOperand(0)->getType();
-  if (!ReVec)
-    if (auto *IE = dyn_cast<InsertElementInst>(V))
-      return IE->getOperand(1)->getType();
+  if (auto *IE = dyn_cast<InsertElementInst>(V))
+    return IE->getOperand(1)->getType();
   if (auto *IV = dyn_cast<InsertValueInst>(V))
     return IV->getOperand(1)->getType();
   return V->getType();
@@ -75,8 +71,8 @@ Type *getWidenedType(Type *ScalarTy, unsigned VF) {
 }
 
 unsigned getFullVectorNumberOfElements(const TargetTransformInfo &TTI, Type *Ty,
-                                       unsigned Sz, bool ReVec) {
-  if (!isValidElementType(Ty, ReVec) || isa<StructType>(Ty))
+                                       unsigned Sz) {
+  if (!isValidElementType(Ty) || isa<StructType>(Ty))
     return bit_ceil(Sz);
   // Find the number of elements, which forms full vectors.
   const unsigned NumParts = TTI.getNumberOfParts(getWidenedType(Ty, Sz));
@@ -86,8 +82,8 @@ unsigned getFullVectorNumberOfElements(const TargetTransformInfo &TTI, Type *Ty,
 }
 
 unsigned getFloorFullVectorNumberOfElements(const TargetTransformInfo &TTI,
-                                            Type *Ty, unsigned Sz, bool ReVec) {
-  if (!isValidElementType(Ty, ReVec) || isa<StructType>(Ty))
+                                            Type *Ty, unsigned Sz) {
+  if (!isValidElementType(Ty) || isa<StructType>(Ty))
     return bit_floor(Sz);
   // Find the number of elements, which forms full vectors.
   unsigned NumParts = TTI.getNumberOfParts(getWidenedType(Ty, Sz));
@@ -101,21 +97,21 @@ unsigned getFloorFullVectorNumberOfElements(const TargetTransformInfo &TTI,
 
 FixedVectorType *getMaskedDivRemType(const TargetTransformInfo &TTI,
                                      unsigned Opcode, Type *ScalarTy,
-                                     unsigned NumElts, bool ReVec) {
+                                     unsigned NumElts) {
   if (!Instruction::isIntDivRem(Opcode) || has_single_bit(NumElts))
     return nullptr;
   unsigned PaddedNumElts =
-      getFullVectorNumberOfElements(TTI, ScalarTy, NumElts, ReVec);
+      getFullVectorNumberOfElements(TTI, ScalarTy, NumElts);
   if (PaddedNumElts == NumElts)
     return nullptr;
   return cast<FixedVectorType>(getWidenedType(ScalarTy, PaddedNumElts));
 }
 
 bool hasFullVectorsOrPowerOf2(const TargetTransformInfo &TTI, Type *Ty,
-                              unsigned Sz, bool ReVec) {
+                              unsigned Sz) {
   if (Sz <= 1)
     return false;
-  if (!isValidElementType(Ty, ReVec) && !isa<FixedVectorType>(Ty))
+  if (!isValidElementType(Ty) && !isa<FixedVectorType>(Ty))
     return false;
   if (has_single_bit(Sz))
     return true;
@@ -132,7 +128,7 @@ bool isAllowedNonPowerOf2VF(unsigned NumElts, bool AllowNonPowerOf2) {
 
 unsigned getNumberOfPartsOrRegs(bool QueryNumParts,
                                 const TargetTransformInfo &TTI, Type *VecTy,
-                                Type *ScalarTy, bool ReVec, unsigned Limit) {
+                                Type *ScalarTy, unsigned Limit) {
   if (isa<StructType>(VecTy))
     return 1;
   unsigned NumParts = QueryNumParts ? TTI.getNumberOfParts(VecTy)
@@ -142,10 +138,10 @@ unsigned getNumberOfPartsOrRegs(bool QueryNumParts,
   unsigned Sz = getNumElements(VecTy);
   unsigned ScalarSz = getNumElements(ScalarTy);
   Type *ElementTy = toScalarizedTy(VecTy);
-  unsigned PWSz = getFullVectorNumberOfElements(TTI, ElementTy, Sz, ReVec);
+  unsigned PWSz = getFullVectorNumberOfElements(TTI, ElementTy, Sz);
   if (NumParts >= Sz || PWSz % NumParts != 0 ||
       (PWSz / NumParts) % ScalarSz != 0 ||
-      !hasFullVectorsOrPowerOf2(TTI, ElementTy, PWSz / NumParts, ReVec))
+      !hasFullVectorsOrPowerOf2(TTI, ElementTy, PWSz / NumParts))
     return 1;
   const unsigned NumElts = PWSz / NumParts;
   if (divideCeil(Sz, NumElts) != NumParts)

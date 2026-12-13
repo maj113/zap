@@ -109,12 +109,6 @@ unsigned getPartNumElems(unsigned Size, unsigned NumParts);
 /// \p PartNumElems and current register (part) \p Part.
 unsigned getNumElems(unsigned Size, unsigned PartNumElems, unsigned Part);
 
-#if !defined(NDEBUG)
-/// Print a short descriptor of the instruction bundle suitable for debug
-/// output.
-std::string shortBundleName(ArrayRef<Value *> VL, int Idx = -1);
-#endif
-
 /// \returns True if all of the instructions in \p VL are in the same block.
 bool allSameBlock(ArrayRef<Value *> VL);
 
@@ -251,46 +245,6 @@ std::optional<unsigned> getInsertExtractIndex(const Value *Inst,
 void transformScalarShuffleIndiciesToVector(unsigned VecTyNumElements,
                                             SmallVectorImpl<int> &Mask);
 
-/// \returns the number of groups of shufflevector
-/// A group has the following features
-/// 1. All of value in a group are shufflevector.
-/// 2. The mask of all shufflevector is isExtractSubvectorMask.
-/// 3. The mask of all shufflevector uses all of the elements of the source.
-/// e.g., it is 1 group (%0)
-/// %1 = shufflevector <16 x i8> %0, <16 x i8> poison,
-///    <8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>
-/// %2 = shufflevector <16 x i8> %0, <16 x i8> poison,
-///    <8 x i32> <i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>
-/// it is 2 groups (%3 and %4)
-/// %5 = shufflevector <8 x i16> %3, <8 x i16> poison,
-///    <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-/// %6 = shufflevector <8 x i16> %3, <8 x i16> poison,
-///    <4 x i32> <i32 4, i32 5, i32 6, i32 7>
-/// %7 = shufflevector <8 x i16> %4, <8 x i16> poison,
-///    <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-/// %8 = shufflevector <8 x i16> %4, <8 x i16> poison,
-///    <4 x i32> <i32 4, i32 5, i32 6, i32 7>
-/// it is 0 group
-/// %12 = shufflevector <8 x i16> %10, <8 x i16> poison,
-///     <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-/// %13 = shufflevector <8 x i16> %11, <8 x i16> poison,
-///     <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-unsigned getShufflevectorNumGroups(ArrayRef<Value *> VL);
-
-/// \returns a shufflevector mask which is used to vectorize shufflevectors
-/// e.g.,
-/// %5 = shufflevector <8 x i16> %3, <8 x i16> poison,
-///    <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-/// %6 = shufflevector <8 x i16> %3, <8 x i16> poison,
-///    <4 x i32> <i32 4, i32 5, i32 6, i32 7>
-/// %7 = shufflevector <8 x i16> %4, <8 x i16> poison,
-///    <4 x i32> <i32 0, i32 1, i32 2, i32 3>
-/// %8 = shufflevector <8 x i16> %4, <8 x i16> poison,
-///    <4 x i32> <i32 4, i32 5, i32 6, i32 7>
-/// the result is
-/// <0, 1, 2, 3, 12, 13, 14, 15, 16, 17, 18, 19, 28, 29, 30, 31>
-SmallVector<int> calculateShufflevectorMask(ArrayRef<Value *> VL);
-
 /// Checks if the values in \p VL can be represented as a shuffle of at most
 /// two vector operands (extractelement lanes). On success, \p Mask is the
 /// equivalent shuffle mask.
@@ -424,9 +378,6 @@ void fixupOrderingIndices(MutableArrayRef<unsigned> Order);
 /// Opcode1.
 SmallBitVector getAltInstrMask(ArrayRef<Value *> VL, Type *ScalarTy,
                                unsigned Opcode0, unsigned Opcode1);
-
-/// Replicates the given \p Val \p VF times.
-SmallVector<Constant *> replicateMask(ArrayRef<Constant *> Val, unsigned VF);
 
 /// \returns the masked division/remainder intrinsic corresponding to \p
 /// Opcode. Disabled lanes of these intrinsics are poison rather than UB,
