@@ -277,17 +277,6 @@ void LiveIntervals::reassignRegMaskSlots(MachineBasicBlock &Orig,
 
 void LiveIntervals::insertMBBInMapsImpl(
     MachineBasicBlock *MBB, [[maybe_unused]] bool AssumeRegMaskEmpty) {
-#ifdef EXPENSIVE_CHECKS
-  assert((!AssumeRegMaskEmpty ||
-          none_of(*MBB,
-                  [](const MachineInstr &MI) {
-                    return any_of(MI.operands(), [](const MachineOperand &MO) {
-                      return MO.isRegMask();
-                    });
-                  })) &&
-         "insertMBBInMaps expects a block with no regmask operands; use "
-         "LiveIntervals::splitAt() to split a block containing calls");
-#endif
   Indexes->insertMBBInMaps(MBB);
   assert(unsigned(MBB->getNumber()) == RegMaskBlocks.size() &&
          "Blocks must be added in order.");

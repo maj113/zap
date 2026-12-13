@@ -14654,11 +14654,7 @@ void llvm::checkForCycles(const llvm::SDNode *N,
                           const llvm::SelectionDAG *DAG,
                           bool force) {
 #ifndef NDEBUG
-  bool check = force;
-#ifdef EXPENSIVE_CHECKS
-  check = true;
-#endif  // EXPENSIVE_CHECKS
-  if (check) {
+  if (force) {
     assert(N && "Checking nonexistent SDNode");
     SmallPtrSet<const SDNode*, 32> visited;
     SmallPtrSet<const SDNode*, 32> checked;

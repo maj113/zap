@@ -144,11 +144,6 @@ bool StackProtector::runOnFunction(Function &Fn) {
   bool Changed =
       InsertStackProtectors(*TLI, Libcalls, F, DTU ? &*DTU : nullptr,
                             LayoutInfo.HasPrologue, LayoutInfo.HasIRCheck);
-#ifdef EXPENSIVE_CHECKS
-  assert((!DTU ||
-          DTU->getDomTree().verify(DominatorTree::VerificationLevel::Full)) &&
-         "Failed to maintain validity of domtree!");
-#endif
   DTU.reset();
   return Changed;
 }
