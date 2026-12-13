@@ -27,7 +27,6 @@ add_llvm_component_library(LLVMVectorize
   VPlanRecipes.cpp
   VPlanTransforms.cpp
   VPlanUnroll.cpp
-  VPlanVerifier.cpp
   VPlanUtils.cpp
 
   ADDITIONAL_HEADER_DIRS

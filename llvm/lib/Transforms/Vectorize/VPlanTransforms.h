@@ -14,7 +14,6 @@
 #define LLVM_TRANSFORMS_VECTORIZE_VPLANTRANSFORMS_H
 
 #include "VPlan.h"
-#include "VPlanVerifier.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -38,26 +37,7 @@ class VPRecipeBuilder;
 struct VFRange;
 
 struct VPlanTransforms {
-  /// Abort if -vplan-verify-each is set and \p Plan is invalid.
-  LLVM_ABI_FOR_TEST static void verifyIfRequested(VPlan &Plan);
-
-  /// Helper to run a VPlan pass \p Pass on \p VPlan, forwarding extra arguments
-  /// to the pass. Performs verification after each VPlan pass if requested via
-  /// command line options.
-  template <bool EnableVerify = true, typename PassTy, typename... ArgsTy>
-  static decltype(auto) runPass(StringRef, PassTy &&Pass, VPlan &Plan,
-                                ArgsTy &&...Args) {
-    scope_exit PostTransformActions{[&]() {
-      if (EnableVerify)
-        verifyIfRequested(Plan);
-    }};
-
-    return std::forward<PassTy>(Pass)(Plan, std::forward<ArgsTy>(Args)...);
-  }
-#define RUN_VPLAN_PASS(PASS, ...)                                              \
-  llvm::VPlanTransforms::runPass(#PASS, PASS, __VA_ARGS__)
-#define RUN_VPLAN_PASS_NO_VERIFY(PASS, ...)                                    \
-  llvm::VPlanTransforms::runPass<false>(#PASS, PASS, __VA_ARGS__)
+#define RUN_VPLAN_PASS(PASS, ...) PASS(__VA_ARGS__)
 
   /// Create a base VPlan0, serving as the common starting point for all later
   /// candidates. It consists of an initial plain CFG loop with loop blocks from

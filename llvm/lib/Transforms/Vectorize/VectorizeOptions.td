@@ -36,8 +36,6 @@ defm : ValueField<"vectorizer-min-trip-count", "unsigned", "16",
   "Loops with a constant trip count that is smaller than this value are vectorized only if no scalar epilogue is required">;
 let Condition = AssertsOnly in {
 }
-defm : BoolField<"vplan-verify-each", "VPlanVerifyEachDefault",
-  "Verify VPlans after VPlan transforms">;
 
 // SLPVectorizer.cpp
 defm : ValueField<"slp-cost-loop-trip-count", "unsigned", "2",

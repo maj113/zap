@@ -48,12 +48,6 @@ using namespace LoopVectorizationUtils;
 using namespace VPlanPatternMatch;
 using namespace SCEVPatternMatch;
 
-void VPlanTransforms::verifyIfRequested(VPlan &Plan) {
-  const VectorizeOptions &Opts = getVectorizeOptions(Plan.getContext());
-  if (Opts.vplan_verify_each && !verifyVPlanIsValid(Plan))
-    report_fatal_error("Broken VPlan found, compilation aborted!");
-}
-
 /// Returns the metadata attached to \p R, or an empty set for a recipe that
 /// does not carry any.
 static VPIRMetadata getMetadataOf(VPRecipeBase *R) {
@@ -5729,9 +5723,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // Few helpers to process different kinds of memory operations.
 
-  // To be used as argument to `VPlanTransforms::runPass` which explicitly
-  // specified pass name, hence `VPlan &` parameter.
-  auto ProcessSubset = [&](VPlan &, auto ProcessVPInst) {
+  auto ProcessSubset = [&](auto ProcessVPInst) {
     SmallVector<VPInstruction *> RemainingMemOps;
     for (VPInstruction *VPI : MemOps) {
       if (!ProcessVPInst(VPI))
@@ -5759,8 +5751,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   VPBasicBlock *MiddleVPBB = Plan.getMiddleBlock();
   VPBuilder FinalRedStoresBuilder(MiddleVPBB->getFirstNonPhi());
-  VPlanTransforms::runPass(
-      "lowerMemoryIdioms", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         if (RecipeBuilder.replaceWithFinalIfReductionStore(
                 VPI, FinalRedStoresBuilder))
           return true;
@@ -5780,9 +5771,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // If the instruction's allocated size doesn't equal it's type size, it
   // requires padding and will be scalarized.
-  VPlanTransforms::runPass(
-      "scalarizeMemOpsWithIrregularTypes", ProcessSubset, Plan,
-      [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         Instruction *I = VPI->getUnderlyingInstr();
         if (hasIrregularType(getLoadStoreType(I), I->getDataLayout()))
           return Scalarize(VPI);
@@ -5791,8 +5780,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
       });
 
   if (!RecipeBuilder.prefersVectorizedAddressing()) {
-    VPlanTransforms::runPass(
-        "makeVPlanMemOpDecision", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+    ProcessSubset([&](VPInstruction *VPI) {
           Instruction *I = VPI->getUnderlyingInstr();
           bool IsLoad = VPI->getOpcode() == Instruction::Load;
           if (RecipeBuilder.isPredicatedInst(I) || !IsLoad ||
@@ -5820,8 +5808,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
 
   // Widen unit-stride consecutive accesses, matching the legacy CM. Both
   // forward (stride +1) and reverse (stride -1) accesses are handled.
-  VPlanTransforms::runPass(
-      "widenConsecutiveMemOps", ProcessSubset, Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
         Instruction *I = VPI->getUnderlyingInstr();
         bool IsLoad = VPI->getOpcode() == Instruction::Load;
         VPValue *Ptr = VPI->getOperand(!IsLoad);
@@ -5876,8 +5863,7 @@ void VPlanTransforms::makeMemOpWideningDecisions(VPlan &Plan, VFRange &Range,
         return ReplaceWith(VPI, StoreR);
       });
 
-  VPlanTransforms::runPass("delegateMemOpWideningToLegacyCM", ProcessSubset,
-                           Plan, [&](VPInstruction *VPI) {
+  ProcessSubset([&](VPInstruction *VPI) {
                              if (VPRecipeBase *Recipe =
                                      RecipeBuilder.tryToWidenMemory(VPI, Range))
                                return ReplaceWith(VPI, Recipe);
