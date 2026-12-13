@@ -168,7 +168,7 @@ private:
   // Files are uniquified by their filesystem and file number.
   std::set<llvm::sys::fs::UniqueID> visitedFiles;
 
-  std::set<std::string> visitedLibs;
+  llvm::StringSet<> visitedLibs;
 
   void addBuffer(std::unique_ptr<MemoryBuffer> mb, bool wholeArchive,
                  bool lazy);

@@ -76,16 +76,6 @@ defm check_sections: B<"check-sections",
     "Check section addresses for overlaps (default)",
     "Do not check section addresses for overlaps">;
 
-defm compress_debug_sections:
-  Eq<"compress-debug-sections", "Compress DWARF debug sections">,
-  MetaVarName<"[none,zlib,zstd]">;
-
-defm compress_sections: EEq<"compress-sections",
-  "Compress output sections that match the glob and do not have the SHF_ALLOC flag. "
-  "The sections remain uncompressed if compressed content would be larger. "
-  "The compression level is <level> (if specified) or a default speed-focused level">,
-  MetaVarName<"<section-glob>={none,zlib,zstd}[:level]">;
-
 defm defsym: Eq<"defsym", "Define a symbol alias">, MetaVarName<"<symbol>=<value>">;
 
 defm optimize_bb_jumps: BB<"optimize-bb-jumps",
@@ -227,9 +217,6 @@ defm error_limit:
 
 def error_unresolved_symbols: F<"error-unresolved-symbols">,
   HelpText<"Report unresolved symbols as errors">;
-
-defm error_handling_script: EEq<"error-handling-script",
-    "Specify an error handling script">;
 
 defm exclude_libs: Eq<"exclude-libs", "Exclude static libraries from automatic export">;
 
@@ -389,7 +376,8 @@ def print_archive_stats: J<"print-archive-stats=">,
            "Print the numbers of members and extracted members for each archive">;
 
 defm print_symbol_order: Eq<"print-symbol-order",
-  "Print a symbol order specified by --call-graph-ordering-file into the specified file">, Visibility<ELF_COFF_MACHO>;
+  "Print a symbol order specified by --call-graph-ordering-file into the specified file">,
+  Visibility<[COFFOption, MachOOption]>;
 
 def pop_state: F<"pop-state">,
   HelpText<"Restore the states saved by --push-state">;
@@ -441,9 +429,6 @@ defm section_start: Eq<"section-start", "Set address of section">,
   MetaVarName<"<address>">;
 
 def shared: F<"shared">, HelpText<"Build a shared object">, Visibility<ELF_COFF_MACHO>;
-
-def randomize_section_padding: JJ<"randomize-section-padding=">,
-  HelpText<"Randomly insert padding between input sections and at the start of each segment using given seed">;
 
 defm soname: Eq<"soname", "Set DT_SONAME">, Visibility<ELF_MACHO>;
 
@@ -544,9 +529,6 @@ defm wrap : Eq<"wrap", "Redirect symbol references to __wrap_symbol and "
 def z: JoinedOrSeparate<["-"], "z">, MetaVarName<"<option>">,
   HelpText<"Linker option extensions">;
 
-def visual_studio_diagnostics_format : FF<"vs-diagnostics">,
-HelpText<"Format diagnostics for Visual Studio compatibility">;
-
 def package_metadata: JJ<"package-metadata=">, HelpText<"Emit a percent-encoded string to the .note.package section">;
 
 // Aliases
@@ -627,10 +609,6 @@ defm mllvm: Eq<"mllvm", "Additional arguments to forward to LLVM's option proces
 def save_temps: F<"save-temps">, HelpText<"Save intermediate LTO compilation results">, Visibility<ELF_COFF_MACHO>;
 def save_temps_eq: JJ<"save-temps=">, HelpText<"Save select intermediate LTO compilation results">,
   Values<"resolution,preopt,internalize,opt,precodegen,prelink">, Visibility<ELF_COFF>;
-defm shuffle_sections: EEq<"shuffle-sections",
-  "Shuffle matched sections using the given seed before mapping them to the output sections. "
-  "If -1, reverse the section order. If 0, use a random seed">,
-  MetaVarName<"<section-glob>=<seed>">;
 defm fat_lto_objects: BB<"fat-lto-objects",
     "Use the .llvm.lto section, which contains LLVM bitcode, in fat LTO object files to perform LTO.",
     "Ignore the .llvm.lto section in relocatable object files (default).">, Visibility<ELF_COFF>;
@@ -675,12 +653,6 @@ def: F<"warn-execstack">;
 def: F<"warn-once">;
 def: F<"warn-shared-textrel">;
 def: JoinedOrSeparate<["-"], "G">;
-
-// Hidden option used to opt-in to additional output checks.
-defm check_dynamic_relocations: BB<"check-dynamic-relocations",
-    "Perform additional validation of the written dynamic relocations",
-    "Do not perform additional validation of the written dynamic relocations">,
-  Flags<[HelpHidden]>;
 
 // Hidden option, used by clang's -fsanitize=memtag-* option to emit an ELF note
 // to designate what kinds of memory (stack/heap) should be protected using
@@ -776,9 +748,6 @@ defm section : CEq<"section", "Set the attributes of a section">,
 defm sectionlayout : CEq<"section-layout",
   "Read the order of output sections from a file">;
 defm implib : CEq<"out-implib", "Write an import library">;
-defm incremental : CB<"incremental",
-  "Keep an unchanged import library's file",
-  "Always rewrite the import library (default)">;
 defm delayload : CEq<"delayload", "Load this DLL at its first call">;
 defm guard : CEq<"guard", "Control Flow Guard">,
   MetaVarName<"[cf,nocf,longjmp,nolongjmp,ehcont,noehcont]">;

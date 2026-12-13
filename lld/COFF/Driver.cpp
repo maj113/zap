@@ -631,7 +631,7 @@ std::optional<StringRef> LinkerDriver::findFileIfNew(StringRef filename) {
   }
 
   if (path.ends_with_insensitive(".lib"))
-    visitedLibs.insert(std::string(sys::path::filename(path).lower()));
+    visitedLibs.insert(sys::path::filename(path).lower());
   return path;
 }
 
@@ -979,43 +979,8 @@ void LinkerDriver::createImportLibrary(bool asLib) {
   std::string libName = getImportName(asLib);
   std::string path = getImplibPath();
 
-  if (!ctx.config.incremental) {
-    checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
-                                  /*MinGW=*/false, nativeExports));
-    return;
-  }
-
-  // If the import library already exists, replace it only if the contents
-  // have changed.
-  ErrorOr<std::unique_ptr<MemoryBuffer>> oldBuf = MemoryBuffer::getFile(
-      path, /*IsText=*/false, /*RequiresNullTerminator=*/false);
-  if (!oldBuf) {
-    checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
-                                  /*MinGW=*/false, nativeExports));
-    return;
-  }
-
-  SmallString<128> tmpName;
-  if (std::error_code ec =
-          sys::fs::createUniqueFile(path + ".tmp-%%%%%%%%.lib", tmpName))
-    Fatal(ctx) << "cannot create temporary file for import library " << path
-               << ": " << ec.message();
-
-  if (Error e =
-          writeImportLibrary(libName, tmpName, exports, ctx.config.machine,
-                             /*MinGW=*/false, nativeExports)) {
-    checkError(std::move(e));
-    return;
-  }
-
-  std::unique_ptr<MemoryBuffer> newBuf = check(MemoryBuffer::getFile(
-      tmpName, /*IsText=*/false, /*RequiresNullTerminator=*/false));
-  if ((*oldBuf)->getBuffer() != newBuf->getBuffer()) {
-    oldBuf->reset();
-    checkError(errorCodeToError(sys::fs::rename(tmpName, path)));
-  } else {
-    sys::fs::remove(tmpName);
-  }
+  checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
+                                /*MinGW=*/false, nativeExports));
 }
 
 void LinkerDriver::enqueueTask(std::function<void()> task) {
@@ -1596,15 +1561,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       config->pdbAltPath = arg->getValue();
     if (auto *arg = args.getLastArg(OPT_pdbpagesize))
       parsePDBPageSize(arg->getValue());
-    if (args.hasArg(OPT_natvis))
-      config->natvisFiles = args.getAllArgValues(OPT_natvis);
-    if (args.hasArg(OPT_pdbstream)) {
-      for (const StringRef value : args.getAllArgValues(OPT_pdbstream)) {
-        const std::pair<StringRef, StringRef> nameFile = value.split("=");
-        const StringRef name = nameFile.first;
-        const std::string file = nameFile.second.str();
-        config->namedStreams[name] = file;
-      }
+    for (auto *arg : args.filtered(OPT_natvis))
+      config->natvisFiles.push_back(arg->getValue());
+    for (auto *arg : args.filtered(OPT_pdbstream)) {
+      auto [name, file] = StringRef(arg->getValue()).split("=");
+      config->namedStreams[name] = file;
     }
 
     if (auto *arg = args.getLastArg(OPT_pdb_source_path))
@@ -1905,8 +1866,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   config->allowBind = args.hasFlag(OPT_allowbind, OPT_no_allowbind, true);
   config->allowIsolation =
       args.hasFlag(OPT_allowisolation, OPT_no_allowisolation, true);
-  config->incremental =
-      args.hasFlag(OPT_incremental, OPT_no_incremental, false);
   config->integrityCheck =
       args.hasFlag(OPT_integritycheck, OPT_no_integritycheck, false);
   config->cetCompat = args.hasFlag(OPT_cetcompat, OPT_no_cetcompat, false);
@@ -2140,9 +2099,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Set default image name if neither -o or --def set it.
   if (config->outputFile.empty()) {
-    config->outputFile = getOutputPath(
+    config->outputFile = saver().save(getOutputPath(
         (*args.filtered(OPT_INPUT, OPT_library).begin())->getValue(),
-        config->dll, config->driver);
+        config->dll, config->driver));
   }
 
   // Fail early if an output file is not writable.
@@ -2382,9 +2341,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Set extra alignment for .comm symbols
   ctx.forEachSymtab([&](SymbolTable &symtab) {
-    for (auto pair : symtab.alignComm) {
-      StringRef name = pair.first;
-      uint32_t alignment = pair.second;
+    for (auto &pair : symtab.alignComm) {
+      StringRef name = pair.getKey();
+      uint32_t alignment = pair.getValue();
 
       Symbol *sym = symtab.find(name);
       if (!sym) {

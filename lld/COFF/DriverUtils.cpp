@@ -244,13 +244,12 @@ void LinkerDriver::parseSectionLayout(StringRef path) {
 
     StringRef sectionName = line.split(' ').first;
 
-    if (ctx.config.sectionOrder.count(sectionName.str())) {
-      Warn(ctx) << "duplicate section '" << sectionName.str()
+    if (!ctx.config.sectionOrder.try_emplace(sectionName, index).second) {
+      Warn(ctx) << "duplicate section '" << sectionName
                 << "' in section layout file, ignoring";
       continue;
     }
-
-    ctx.config.sectionOrder[sectionName.str()] = index++;
+    ++index;
   }
 }
 
@@ -585,7 +584,7 @@ std::unique_ptr<MemoryBuffer> LinkerDriver::createManifestRes() {
 void LinkerDriver::createSideBySideManifest() {
   std::string path = std::string(ctx.config.manifestFile);
   if (path == "")
-    path = ctx.config.outputFile + ".manifest";
+    path = (ctx.config.outputFile + ".manifest").str();
   std::error_code ec;
   raw_fd_ostream out(path, ec, sys::fs::OF_TextWithCRLF);
   if (ec)

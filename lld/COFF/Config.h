@@ -118,8 +118,8 @@ struct Configuration {
   bool verbose = false;
   WindowsSubsystem subsystem = llvm::COFF::IMAGE_SUBSYSTEM_UNKNOWN;
   bool noEntry = false;
-  std::string outputFile;
-  std::string importName;
+  StringRef outputFile;
+  StringRef importName;
   bool demangle = true;
   bool doGC = true;
   ICFLevel doICF = ICFLevel::None;
@@ -140,8 +140,8 @@ struct Configuration {
   bool printSearchPaths = false;
   unsigned debugTypes = static_cast<unsigned>(DebugType::None);
   llvm::cl::LibraryOptionsContext libraryOptions;
-  std::vector<std::string> natvisFiles;
-  llvm::StringMap<std::string> namedStreams;
+  std::vector<StringRef> natvisFiles;
+  llvm::StringMap<StringRef> namedStreams;
   llvm::SmallString<128> pdbAltPath;
   int pdbPageSize = 4096;
   llvm::SmallString<128> pdbPath;
@@ -159,7 +159,7 @@ struct Configuration {
   StringRef implib;
   bool noimplib = false;
   llvm::StringSet<> delayLoads;
-  std::map<std::string, int> dllOrder;
+  llvm::StringMap<int> dllOrder;
   Symbol *arm64ECIcallHelper = nullptr;
 
   llvm::DenseSet<llvm::StringRef> saveTempsArgs;
@@ -190,14 +190,14 @@ struct Configuration {
   // Used for /section=.name,{DEKPRSW} to set section attributes.
   std::map<StringRef, uint32_t> section;
   // Used for /sectionlayout: to layout sections in specified order.
-  std::map<std::string, int> sectionOrder;
+  llvm::StringMap<int> sectionOrder;
 
   // Options for manifest files.
   ManifestKind manifest = Default;
   int manifestID = 1;
   llvm::SetVector<StringRef> manifestDependencies;
   bool manifestUAC = true;
-  std::vector<std::string> manifestInput;
+  std::vector<StringRef> manifestInput;
   StringRef manifestLevel = "'asInvoker'";
   StringRef manifestUIAccess = "'false'";
   StringRef manifestFile;
@@ -209,13 +209,13 @@ struct Configuration {
   StringRef dwoDir;
 
   // Used for /failifmismatch.
-  std::map<StringRef, std::pair<StringRef, InputFile *>> mustMatch;
+  llvm::StringMap<std::pair<StringRef, InputFile *>> mustMatch;
 
   // Used for /order.
   llvm::StringMap<int> order;
 
   // Used for /map.
-  std::string mapFile;
+  StringRef mapFile;
 
   // Used for /mapinfo.
   bool mapInfo = false;
@@ -279,7 +279,6 @@ struct Configuration {
   bool warnDebugInfoUnusable = true;
   bool warnLongSectionNames = true;
   bool warnImportedDllMain = true;
-  bool incremental = true;
   bool integrityCheck = false;
   bool repro = false;
   bool swaprunCD = false;

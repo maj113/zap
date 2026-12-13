@@ -70,7 +70,7 @@ ErrorPlace elf::getErrorPlace(Ctx &ctx, const uint8_t *loc) {
     const uint8_t *isecLoc =
         ctx.bufferStart
             ? (ctx.bufferStart + isec->getParent()->offset + isec->outSecOff)
-            : isec->contentMaybeDecompress().data();
+            : isec->content().data();
     if (isecLoc == nullptr) {
       continue;
     }

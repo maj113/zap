@@ -249,7 +249,7 @@ private:
                               ArrayRef<SectionChunk *> symIdxChunks,
                               std::vector<Symbol *> &symbols);
   void maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
-                        StringRef countSym, bool hasFlag=false);
+                        StringRef countSym);
   void setSectionPermissions();
   void setECSymbols();
   void writeSections();
@@ -1364,8 +1364,8 @@ void Writer::layoutSections() {
 
   llvm::stable_sort(ctx.outputSections,
                     [this](const OutputSection *a, const OutputSection *b) {
-                      auto itA = ctx.config.sectionOrder.find(a->name.str());
-                      auto itB = ctx.config.sectionOrder.find(b->name.str());
+                      auto itA = ctx.config.sectionOrder.find(a->name);
+                      auto itB = ctx.config.sectionOrder.find(b->name);
                       bool aInOrder = itA != ctx.config.sectionOrder.end();
                       bool bInOrder = itB != ctx.config.sectionOrder.end();
 
@@ -2440,22 +2440,18 @@ void Writer::markSymbolsForRVATable(ObjFile *file,
 // tableChunk so that we can emit base relocations for it and resolve section
 // relative relocations.
 void Writer::maybeAddRVATable(SymbolRVASet tableSymbols, StringRef tableSym,
-                              StringRef countSym, bool hasFlag) {
+                              StringRef countSym) {
   if (tableSymbols.empty())
     return;
 
-  NonSectionChunk *tableChunk;
-  if (hasFlag)
-    tableChunk = make<RVAFlagTableChunk>(std::move(tableSymbols));
-  else
-    tableChunk = make<RVATableChunk>(std::move(tableSymbols));
+  NonSectionChunk *tableChunk = make<RVATableChunk>(std::move(tableSymbols));
   rdataSec->addChunk(tableChunk);
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
     Symbol *t = symtab.find(tableSym);
     Symbol *c = symtab.find(countSym);
     replaceSymbol<DefinedSynthetic>(t, t->getName(), tableChunk);
-    cast<DefinedAbsolute>(c)->setVA(tableChunk->getSize() / (hasFlag ? 5 : 4));
+    cast<DefinedAbsolute>(c)->setVA(tableChunk->getSize() / 4);
   });
 }
 

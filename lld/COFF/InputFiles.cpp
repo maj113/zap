@@ -1066,7 +1066,7 @@ PDBInputFile *PDBInputFile::findFromRecordPath(const COFFLinkerContext &ctx,
 }
 
 void PDBInputFile::parse() {
-  symtab.ctx.pdbInputFileInstances[mb.getBufferIdentifier().str()] = this;
+  symtab.ctx.pdbInputFileInstances[mb.getBufferIdentifier()] = this;
 
   // The buffer outlives the link, so the PDB stream can reference it directly.
   auto pdb = std::make_unique<pdb::PDBFile>(
@@ -1114,7 +1114,7 @@ void ObjFile::enqueuePdbFile(StringRef path, ObjFile *fromFile) {
   auto p = findPdbPath(path.str(), fromFile, symtab.ctx.config.outputFile);
   if (!p)
     return;
-  auto it = symtab.ctx.pdbInputFileInstances.emplace(*p, nullptr);
+  auto it = symtab.ctx.pdbInputFileInstances.try_emplace(*p, nullptr);
   if (!it.second)
     return; // already scheduled for load
   symtab.ctx.driver.enqueuePDB(*p);
@@ -1360,9 +1360,6 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
   switch (t.getArch()) {
   case Triple::x86_64:
     return AMD64;
-  // Reported as unsupported machine types by LinkerDriver::addFile().
-  case Triple::x86:
-    return IMAGE_FILE_MACHINE_I386;
   case Triple::aarch64:
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
   default:

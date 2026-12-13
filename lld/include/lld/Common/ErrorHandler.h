@@ -85,8 +85,6 @@ namespace lld {
 
 llvm::raw_ostream &outs();
 
-enum class ErrorTag { LibNotFound, SymbolNotFound };
-
 class ErrorHandler {
 public:
   void initialize(llvm::raw_ostream &stdoutOS, llvm::raw_ostream &stderrOS);
@@ -94,15 +92,12 @@ public:
   uint64_t errorCount = 0;
   uint64_t errorLimit = 20;
   StringRef errorLimitExceededMsg = "too many errors emitted, stopping now";
-  StringRef errorHandlingScript;
   StringRef logName = "lld";
   bool fatalWarnings = false;
   bool suppressWarnings = false;
   bool verbose = false;
-  bool vsDiagnostics = false;
 
   void error(const Twine &msg);
-  void error(const Twine &msg, ErrorTag tag, ArrayRef<StringRef> args);
   [[noreturn]] void fatal(const Twine &msg);
   void log(const Twine &msg);
   void message(const Twine &msg, llvm::raw_ostream &s);
@@ -117,7 +112,6 @@ public:
 private:
   using Colors = raw_ostream::Colors;
 
-  std::string getLocation(const Twine &msg);
   void reportDiagnostic(StringRef location, Colors c, StringRef diagKind,
                         const Twine &msg);
 
@@ -139,7 +133,6 @@ private:
 ErrorHandler &errorHandler();
 
 void error(const Twine &msg);
-void error(const Twine &msg, ErrorTag tag, ArrayRef<StringRef> args);
 [[noreturn]] void fatal(const Twine &msg);
 void log(const Twine &msg);
 void message(const Twine &msg, llvm::raw_ostream &s = outs());

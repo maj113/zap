@@ -53,7 +53,6 @@
 #include "llvm/Object/IRObjectFile.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/CommandLine.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/LEB128.h"
@@ -246,8 +245,7 @@ void LinkerDriver::addLibrary(StringRef name) {
   if (std::optional<std::string> path = searchLibrary(ctx, name))
     addFile(ctx.saver.save(*path), /*withLOption=*/true);
   else
-    ctx.e.error("unable to find library -l" + name, ErrorTag::LibNotFound,
-                {name});
+    ctx.e.error("unable to find library -l" + name);
 }
 
 // This function is called on startup. We need this for LTO since
@@ -996,16 +994,11 @@ static void ltoValidateAllVtablesHaveTypeInfos(Ctx &ctx,
   }
 }
 
-static CGProfileSortKind getCGProfileSortKind(Ctx &ctx,
-                                              opt::InputArgList &args) {
+static bool getCGProfileSort(Ctx &ctx, opt::InputArgList &args) {
   StringRef s = args.getLastArgValue(OPT_call_graph_profile_sort, "cdsort");
-  if (s == "hfsort")
-    return CGProfileSortKind::Hfsort;
-  if (s == "cdsort")
-    return CGProfileSortKind::Cdsort;
-  if (s != "none")
+  if (s != "cdsort" && s != "none")
     ErrAlways(ctx) << "unknown --call-graph-profile-sort= value: " << s;
-  return CGProfileSortKind::None;
+  return s == "cdsort";
 }
 
 static void parseBPOrdererOptions(Ctx &ctx, opt::InputArgList &args) {
@@ -1103,22 +1096,6 @@ static void parseBPOrdererOptions(Ctx &ctx, opt::InputArgList &args) {
   }
 }
 
-static DebugCompressionType getCompressionType(Ctx &ctx, StringRef s,
-                                               StringRef option) {
-  DebugCompressionType type = StringSwitch<DebugCompressionType>(s)
-                                  .Case("zlib", DebugCompressionType::Zlib)
-                                  .Case("zstd", DebugCompressionType::Zstd)
-                                  .Default(DebugCompressionType::None);
-  if (type == DebugCompressionType::None) {
-    if (s != "none")
-      ErrAlways(ctx) << "unknown " << option << " value: " << s;
-  } else if (const char *reason = compression::getReasonIfUnsupported(
-                 compression::formatFor(type))) {
-    ErrAlways(ctx) << option << ": " << reason;
-  }
-  return type;
-}
-
 // Parse the symbol ordering file and warn for any duplicate entries.
 static SmallVector<StringRef, 0> getSymbolOrderingFile(Ctx &ctx,
                                                        MemoryBufferRef mb) {
@@ -1176,8 +1153,6 @@ static bool remapInputs(Ctx &ctx, StringRef line, const Twine &location) {
 // Initializes Config members by the command line options.
 static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.e.verbose = args.hasArg(OPT_verbose);
-  ctx.e.vsDiagnostics =
-      args.hasArg(OPT_visual_studio_diagnostics_format, false);
 
   ctx.arg.allowMultipleDefinition =
       hasZOption(args, "muldefs") ||
@@ -1202,15 +1177,11 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
     else if (arg->getOption().matches(OPT_Bsymbolic))
       ctx.arg.bsymbolic = BsymbolicKind::All;
   }
-  ctx.arg.callGraphProfileSort = getCGProfileSortKind(ctx, args);
+  ctx.arg.callGraphProfileSort = getCGProfileSort(ctx, args);
   parseBPOrdererOptions(ctx, args);
   ctx.arg.checkSections =
       args.hasFlag(OPT_check_sections, OPT_no_check_sections, true);
   ctx.arg.chroot = args.getLastArgValue(OPT_chroot);
-  if (auto *arg = args.getLastArg(OPT_compress_debug_sections)) {
-    ctx.arg.compressDebugSections =
-        getCompressionType(ctx, arg->getValue(), "--compress-debug-sections");
-  }
   ctx.arg.cref = args.hasArg(OPT_cref);
   ctx.arg.optimizeBBJumps =
       args.hasFlag(OPT_optimize_bb_jumps, OPT_no_optimize_bb_jumps, false);
@@ -1232,8 +1203,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.enableNonContiguousRegions =
       args.hasArg(OPT_enable_non_contiguous_regions);
   ctx.arg.entry = args.getLastArgValue(OPT_entry);
-
-  ctx.e.errorHandlingScript = args.getLastArgValue(OPT_error_handling_script);
 
   ctx.arg.executeOnly =
       args.hasFlag(OPT_execute_only, OPT_no_execute_only, false);
@@ -1301,7 +1270,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   }
   ctx.arg.printMemoryUsage = args.hasArg(OPT_print_memory_usage);
   ctx.arg.printArchiveStats = args.getLastArgValue(OPT_print_archive_stats);
-  ctx.arg.printSymbolOrder = args.getLastArgValue(OPT_print_symbol_order);
   ctx.arg.rejectMismatch = !args.hasArg(OPT_no_warn_mismatch);
   ctx.arg.relax = args.hasFlag(OPT_relax, OPT_no_relax, true);
   ctx.arg.rpath = getRpath(args);
@@ -1325,9 +1293,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.searchPaths = args::getStrings(args, OPT_library_path);
   ctx.arg.sectionStartMap = getSectionStartMap(ctx, args);
   ctx.arg.shared = args.hasArg(OPT_shared);
-  if (args.hasArg(OPT_randomize_section_padding))
-    ctx.arg.randomizeSectionPadding =
-        args::getInteger(args, OPT_randomize_section_padding, 0);
   ctx.arg.singleRoRx = !args.hasFlag(OPT_rosegment, OPT_no_rosegment, true);
   ctx.arg.singleXoRx = !args.hasFlag(OPT_xosegment, OPT_no_xosegment, false);
   ctx.arg.soName = args.getLastArgValue(OPT_soname);
@@ -1413,25 +1378,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
         break;
   }
 
-  for (opt::Arg *arg : args.filtered(OPT_shuffle_sections)) {
-    constexpr StringRef errPrefix = "--shuffle-sections=: ";
-    std::pair<StringRef, StringRef> kv = StringRef(arg->getValue()).split('=');
-    if (kv.first.empty() || kv.second.empty()) {
-      ErrAlways(ctx) << errPrefix << "expected <section_glob>=<seed>, but got '"
-                     << arg->getValue() << "'";
-      continue;
-    }
-    // Signed so that <section_glob>=-1 is allowed.
-    int64_t v;
-    if (!to_integer(kv.second, v))
-      ErrAlways(ctx) << errPrefix << "expected an integer, but got '"
-                     << kv.second << "'";
-    else if (Expected<GlobPattern> pat = GlobPattern::create(kv.first))
-      ctx.arg.shuffleSections.emplace_back(std::move(*pat), uint32_t(v));
-    else
-      ErrAlways(ctx) << errPrefix << pat.takeError() << ": " << kv.first;
-  }
-
   if (ctx.arg.zForceBti) {
     ctx.arg.zBtiReport = ReportPolicy::Warning;
     ctx.arg.zBtiReportSource = "-z force-bti";
@@ -1480,32 +1426,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   // with GCS enabled.
   if (!hasGcsReportDynamic && ctx.arg.zGcsReport != ReportPolicy::None)
     ctx.arg.zGcsReportDynamic = ReportPolicy::Warning;
-
-  for (opt::Arg *arg : args.filtered(OPT_compress_sections)) {
-    SmallVector<StringRef, 0> fields;
-    StringRef(arg->getValue()).split(fields, '=');
-    if (fields.size() != 2 || fields[1].empty()) {
-      ErrAlways(ctx) << arg->getSpelling()
-                     << ": parse error, not 'section-glob=[none|zlib|zstd]'";
-      continue;
-    }
-    auto [typeStr, levelStr] = fields[1].split(':');
-    auto type = getCompressionType(ctx, typeStr, arg->getSpelling());
-    unsigned level = 0;
-    if (fields[1].size() != typeStr.size() &&
-        !llvm::to_integer(levelStr, level)) {
-      ErrAlways(ctx)
-          << arg->getSpelling()
-          << ": expected a non-negative integer compression level, but got '"
-          << levelStr << "'";
-    }
-    if (Expected<GlobPattern> pat = GlobPattern::create(fields[0])) {
-      ctx.arg.compressSections.emplace_back(std::move(*pat), type, level);
-    } else {
-      ErrAlways(ctx) << arg->getSpelling() << ": " << pat.takeError();
-      continue;
-    }
-  }
 
   for (opt::Arg *arg : args.filtered(OPT_z)) {
     std::pair<StringRef, StringRef> option =
@@ -1711,17 +1631,6 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.writeAddends = args.hasFlag(OPT_apply_dynamic_relocs,
                                       OPT_no_apply_dynamic_relocs, false) ||
                          !ctx.arg.isRela;
-  // Validation of dynamic relocation addends is on by default for assertions
-  // builds and disabled otherwise. This check is enabled when writeAddends is
-  // true.
-#ifndef NDEBUG
-  bool checkDynamicRelocsDefault = true;
-#else
-  bool checkDynamicRelocsDefault = false;
-#endif
-  ctx.arg.checkDynamicRelocs =
-      args.hasFlag(OPT_check_dynamic_relocations,
-                   OPT_no_check_dynamic_relocations, checkDynamicRelocsDefault);
 
   if (!args.hasArg(OPT_hash_style))
     ctx.arg.sysvHash = ctx.arg.gnuHash = true;
@@ -2786,7 +2695,7 @@ static void linkDynamicDebug(Ctx &ctx, ArrayRef<WrappedSymbol> wrapped) {
   for (auto *file : ctx.objectFiles) {
     auto *obj = cast<ObjFile<ELFT>>(file);
     if (obj->dynDbgSec) {
-      MemoryBufferRef mb(toStringRef(obj->dynDbgSec->contentMaybeDecompress()),
+      MemoryBufferRef mb(toStringRef(obj->dynDbgSec->content()),
                          obj->mb.getBufferIdentifier());
       dctx.driver.addFile(createObjFile(dctx, mb));
     }
@@ -3142,7 +3051,7 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
   }
 
   // Read the callgraph now that we know what was gced or icfed
-  if (ctx.arg.callGraphProfileSort != CGProfileSortKind::None) {
+  if (ctx.arg.callGraphProfileSort) {
     if (auto *arg = args.getLastArg(OPT_call_graph_ordering_file)) {
       if (std::optional<MemoryBufferRef> buffer =
               readFile(ctx, arg->getValue()))

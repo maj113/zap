@@ -45,7 +45,7 @@ public:
   }
 
   // Invoke the specified callback for each symbol table.
-  void forEachSymtab(std::function<void(SymbolTable &symtab)> f) {
+  void forEachSymtab(llvm::function_ref<void(SymbolTable &symtab)> f) {
     // If present, process the native symbol table first.
     if (hybridSymtab)
       f(*hybridSymtab);
@@ -54,14 +54,14 @@ public:
 
   // Invoke the specified callback for each active symbol table,
   // skipping the native symbol table on pure ARM64EC targets.
-  void forEachActiveSymtab(std::function<void(SymbolTable &symtab)> f) {
+  void forEachActiveSymtab(llvm::function_ref<void(SymbolTable &symtab)> f) {
     if (symtab.ctx.config.machine == ARM64X)
       f(*hybridSymtab);
     f(symtab);
   }
 
   std::vector<ObjFile *> objFileInstances;
-  std::map<std::string, PDBInputFile *> pdbInputFileInstances;
+  llvm::StringMap<PDBInputFile *> pdbInputFileInstances;
   std::vector<ImportFile *> importFileInstances;
   std::int64_t consumedInputsSize = 0;
 

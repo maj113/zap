@@ -1081,8 +1081,8 @@ void SymbolTable::parseModuleDefs(StringRef path) {
   ctx.driver.takeBuffer(std::move(mb));
 
   if (ctx.config.outputFile.empty())
-    ctx.config.outputFile = std::string(saver().save(m.OutputFile));
-  ctx.config.importName = std::string(saver().save(m.ImportName));
+    ctx.config.outputFile = saver().save(m.OutputFile);
+  ctx.config.importName = saver().save(m.ImportName);
   if (m.ImageBase)
     ctx.config.imageBase = m.ImageBase;
   if (m.StackReserve)
@@ -1189,7 +1189,8 @@ void SymbolTable::parseAligncomm(StringRef s) {
     Err(ctx) << "--aligncomm: invalid argument: " << s;
     return;
   }
-  alignComm[std::string(name)] = std::max(alignComm[std::string(name)], 1 << v);
+  int &a = alignComm[name];
+  a = std::max(a, 1 << v);
 }
 
 Symbol *SymbolTable::addUndefined(StringRef name) {
