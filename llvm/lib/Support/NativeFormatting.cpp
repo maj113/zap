@@ -16,10 +16,6 @@
 #include <cctype>
 #include <cmath>
 
-#if defined(_WIN32) && !defined(__MINGW32__)
-#include <float.h> // For _fpclass in llvm::write_double.
-#endif
-
 using namespace llvm;
 
 template<typename T, std::size_t N>
@@ -174,7 +170,7 @@ void llvm::write_double(raw_ostream &S, double N, FloatStyle Style,
     S << "nan";
     return;
   } else if (std::isinf(N)) {
-    S << (std::signbit(N) ? "-INF" : "INF");
+    S << (__builtin_signbit(N) ? "-INF" : "INF");
     return;
   }
 
@@ -195,27 +191,13 @@ void llvm::write_double(raw_ostream &S, double N, FloatStyle Style,
 // On MSVCRT and compatible, output of %e is incompatible to Posix
 // by default. Number of exponent digits should be at least 2. "%+03d"
 // FIXME: Implement our formatter to here or Support/Format.h!
-#if defined(__MINGW32__)
-    // FIXME: It should be generic to C++11.
-    if (N == 0.0 && std::signbit(N)) {
+    if (N == 0.0 && __builtin_signbit(N)) {
       char NegativeZero[] = "-0.000000e+00";
       if (Style == FloatStyle::ExponentUpper)
         NegativeZero[strlen(NegativeZero) - 4] = 'E';
       S << NegativeZero;
       return;
     }
-#else
-    int fpcl = _fpclass(N);
-
-    // negative zero
-    if (fpcl == _FPCLASS_NZ) {
-      char NegativeZero[] = "-0.000000e+00";
-      if (Style == FloatStyle::ExponentUpper)
-        NegativeZero[strlen(NegativeZero) - 4] = 'E';
-      S << NegativeZero;
-      return;
-    }
-#endif
 
     char buf[32];
     unsigned len;

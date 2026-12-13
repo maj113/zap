@@ -59,7 +59,6 @@
 #include "llvm/Target/TargetOptions.h"
 #include <algorithm>
 #include <bitset>
-#include <cctype>
 #include <list>
 #include <numeric>
 using namespace llvm;
@@ -64494,7 +64493,7 @@ X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     if (VT == MVT::Other || VT == MVT::f32 || VT == MVT::f64 || VT == MVT::f80) {
       // Map st(0) -> st(7) -> ST0
       if (Constraint.size() == 7 && Constraint[0] == '{' &&
-          tolower(Constraint[1]) == 's' && tolower(Constraint[2]) == 't' &&
+          toLower(Constraint[1]) == 's' && toLower(Constraint[2]) == 't' &&
           Constraint[3] == '(' &&
           (Constraint[4] >= '0' && Constraint[4] <= '7') &&
           Constraint[5] == ')' && Constraint[6] == '}') {

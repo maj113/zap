@@ -30,7 +30,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <iterator>
 #include <limits.h>
@@ -3235,7 +3234,7 @@ bool IEEEFloat::convertFromStringSpecials(StringRef str) {
     // Determine the payload number's radix.
     unsigned Radix = 10;
     if (str[0] == '0') {
-      if (str.size() > 1 && tolower(str[1]) == 'x') {
+      if (str.size() > 1 && toLower(str[1]) == 'x') {
         str = str.drop_front(2);
         Radix = 16;
       } else {

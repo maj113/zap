@@ -66,6 +66,26 @@ DWORD llvm_thread_get_current_id_impl() { return ::GetCurrentThreadId(); }
 
 } // namespace llvm
 
+namespace {
+struct BackgroundCall {
+  void (*Function)(void *);
+  void *Argument;
+};
+} // namespace
+
+static void CALLBACK runBackgroundCall(PTP_CALLBACK_INSTANCE, void *Context) {
+  BackgroundCall Call = *static_cast<BackgroundCall *>(Context);
+  delete static_cast<BackgroundCall *>(Context);
+  Call.Function(Call.Argument);
+}
+
+void llvm::run_in_background(void (*Function)(void *), void *Argument) {
+  if (!::TrySubmitThreadpoolCallback(runBackgroundCall,
+                                     new BackgroundCall{Function, Argument},
+                                     nullptr))
+    ReportLastErrorFatal("TrySubmitThreadpoolCallback failed");
+}
+
 uint64_t llvm::get_threadid() { return uint64_t(::GetCurrentThreadId()); }
 
 uint32_t llvm::get_max_thread_name_length() { return 0; }

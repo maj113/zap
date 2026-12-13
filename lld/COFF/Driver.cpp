@@ -43,12 +43,14 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/TarWriter.h"
 #include "llvm/Support/TargetSelect.h"
+#include "llvm/Support/Threading.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include <algorithm>
-#include <future>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <tuple>
 
@@ -112,35 +114,76 @@ static std::string getOutputPath(StringRef path, bool isDll, bool isDriver) {
   return (sys::path::stem(path) + ext).str();
 }
 
-// ErrorOr is not default constructible, so it cannot be used as the type
-// parameter of a future.
 // FIXME: We could open the file in createFutureForFile and avoid needing to
 // return an error here, but for the moment that would cost us a file descriptor
-// (a limited resource on Windows) for the duration that the future is pending.
+// (a limited resource on Windows) for the duration that the open is pending.
 using MBErrPair = std::pair<std::unique_ptr<MemoryBuffer>, std::error_code>;
 
-// Create a std::future that opens and maps a file using the best strategy for
-// the host platform.
-static std::future<MBErrPair> createFutureForFile(std::string path,
-                                                  bool prefetchInputs) {
+namespace {
+// A file opened and mapped using the best strategy for the host platform: on
+// 64-bit Windows, where file I/O is relatively slow, in the background on the
+// system's thread pool (32-bit has issues with potentially launching tons of
+// threads); elsewhere when get() first needs it.
+class FileFuture {
+public:
+  FileFuture(std::string path, bool prefetchInputs)
+      : path(std::move(path)), prefetchInputs(prefetchInputs) {}
+
+  MBErrPair get() {
 #if _WIN64
-  // On Windows, file I/O is relatively slow so it is best to do this
-  // asynchronously.  But 32-bit has issues with potentially launching tons
-  // of threads
-  auto strategy = std::launch::async;
+    std::unique_lock<std::mutex> lock(mutex);
+    opened.wait(lock, [&] { return done; });
 #else
-  auto strategy = std::launch::deferred;
+    open();
 #endif
-  return std::async(strategy, [=]() {
+    return std::move(result);
+  }
+
+  void open() {
     auto mbOrErr = MemoryBuffer::getFile(path, /*IsText=*/false,
                                          /*RequiresNullTerminator=*/false);
-    if (!mbOrErr)
-      return MBErrPair{nullptr, mbOrErr.getError()};
-    // Prefetch memory pages in the background as we will need them soon enough.
-    if (prefetchInputs)
-      (*mbOrErr)->willNeedIfMmap();
-    return MBErrPair{std::move(*mbOrErr), std::error_code()};
-  });
+    if (!mbOrErr) {
+      result = {nullptr, mbOrErr.getError()};
+    } else {
+      // Prefetch memory pages in the background as we will need them soon
+      // enough.
+      if (prefetchInputs)
+        (*mbOrErr)->willNeedIfMmap();
+      result = {std::move(*mbOrErr), std::error_code()};
+    }
+#if _WIN64
+    std::lock_guard<std::mutex> lock(mutex);
+    done = true;
+    opened.notify_all();
+#endif
+  }
+
+private:
+  std::string path;
+  bool prefetchInputs;
+  MBErrPair result;
+#if _WIN64
+  std::mutex mutex;
+  std::condition_variable opened;
+  bool done = false;
+#endif
+};
+} // namespace
+
+static std::shared_ptr<FileFuture> createFutureForFile(std::string path,
+                                                       bool prefetchInputs) {
+  auto future = std::make_shared<FileFuture>(std::move(path), prefetchInputs);
+#if _WIN64
+  // The background call holds a reference until it has opened the file.
+  llvm::run_in_background(
+      [](void *ref) {
+        auto *future = static_cast<std::shared_ptr<FileFuture> *>(ref);
+        (*future)->open();
+        delete future;
+      },
+      new std::shared_ptr<FileFuture>(future));
+#endif
+  return future;
 }
 
 llvm::Triple::ArchType LinkerDriver::getArch() {
@@ -348,8 +391,8 @@ void LinkerDriver::addBuffer(std::unique_ptr<MemoryBuffer> mb,
 }
 
 void LinkerDriver::enqueuePath(StringRef path, bool lazy, InputOpt inputOpt) {
-  auto future = std::make_shared<std::future<MBErrPair>>(
-      createFutureForFile(std::string(path), ctx.config.prefetchInputs));
+  std::shared_ptr<FileFuture> future =
+      createFutureForFile(std::string(path), ctx.config.prefetchInputs);
   std::string pathStr = std::string(path);
   enqueueTask([=]() {
     auto [mb, ec] = future->get();
@@ -464,8 +507,8 @@ void LinkerDriver::enqueueArchiveMember(const Archive::Child &c,
       CHECK(c.getFullName(),
             "could not get the filename for the member defining symbol " +
                 toCOFFString(ctx, sym));
-  auto future = std::make_shared<std::future<MBErrPair>>(
-      createFutureForFile(childName, ctx.config.prefetchInputs));
+  std::shared_ptr<FileFuture> future =
+      createFutureForFile(childName, ctx.config.prefetchInputs);
   enqueueTask([=]() {
     auto mbOrErr = future->get();
     if (mbOrErr.second)

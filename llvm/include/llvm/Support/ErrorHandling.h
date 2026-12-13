@@ -96,8 +96,6 @@ struct ScopedFatalErrorHandler {
 [[noreturn]] LLVM_ABI void reportFatalUsageError(StringRef reason);
 [[noreturn]] LLVM_ABI void reportFatalUsageError(const Twine &reason);
 
-LLVM_ABI void install_out_of_memory_new_handler();
-
 /// Reports a bad alloc error, calling any user defined bad alloc
 /// error handler. In contrast to the generic 'report_fatal_error'
 /// functions, this function might not terminate, e.g. the user

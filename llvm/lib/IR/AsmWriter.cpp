@@ -75,7 +75,6 @@
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -443,14 +442,10 @@ void llvm::printLLVMNameWithoutPrefix(raw_ostream &OS, StringRef Name) {
   assert(!Name.empty() && "Cannot get empty name!");
 
   // Scan the name to see if it needs quotes first.
-  bool NeedsQuotes = isdigit(static_cast<unsigned char>(Name[0]));
+  bool NeedsQuotes = isDigit(Name[0]);
   if (!NeedsQuotes) {
-    for (unsigned char C : Name) {
-      // By making this unsigned, the value passed in to isalnum will always be
-      // in the range 0-255.  This is important when building with MSVC because
-      // its implementation will assert.  This situation can arise when dealing
-      // with UTF-8 multibyte characters.
-      if (!isalnum(C) && C != '-' && C != '.' && C != '_') {
+    for (char C : Name) {
+      if (!isAlnum(C) && C != '-' && C != '.' && C != '_') {
         NeedsQuotes = true;
         break;
       }
@@ -3109,14 +3104,14 @@ static void printMetadataIdentifier(StringRef Name,
     Out << "<empty name> ";
   } else {
     unsigned char FirstC = static_cast<unsigned char>(Name[0]);
-    if (isalpha(FirstC) || FirstC == '-' || FirstC == '$' || FirstC == '.' ||
+    if (isAlpha(FirstC) || FirstC == '-' || FirstC == '$' || FirstC == '.' ||
         FirstC == '_')
       Out << FirstC;
     else
       Out << '\\' << hexdigit(FirstC >> 4) << hexdigit(FirstC & 0x0F);
     for (unsigned i = 1, e = Name.size(); i != e; ++i) {
       unsigned char C = Name[i];
-      if (isalnum(C) || C == '-' || C == '$' || C == '.' || C == '_')
+      if (isAlnum(C) || C == '-' || C == '$' || C == '.' || C == '_')
         Out << C;
       else
         Out << '\\' << hexdigit(C >> 4) << hexdigit(C & 0x0F);

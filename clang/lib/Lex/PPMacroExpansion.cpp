@@ -47,9 +47,7 @@
 #include <cstddef>
 #include <cstring>
 #include <ctime>
-#include <iomanip>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -1352,18 +1350,6 @@ static bool isTargetVariantEnvironment(const TargetInfo &TI,
   return false;
 }
 
-#if defined(__sun__) && defined(__svr4__) && defined(__clang__) &&             \
-    __clang__ < 20
-// GCC mangles std::tm as tm for binary compatibility on Solaris (Issue
-// #33114).  We need to match this to allow the std::put_time calls to link
-// (PR #99075).  clang 20 contains a fix, but the workaround is still needed
-// with older versions.
-asm("_ZNKSt8time_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEE3putES3_"
-    "RSt8ios_basecPKSt2tmPKcSB_ = "
-    "_ZNKSt8time_putIcSt19ostreambuf_iteratorIcSt11char_traitsIcEEE3putES3_"
-    "RSt8ios_basecPK2tmPKcSB_");
-#endif
-
 static bool IsBuiltinTrait(Token &Tok) {
 
 #define TYPE_TRAIT_1(Spelling, Name, Key)                                      \
@@ -1515,15 +1501,13 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
     // MSVC, ICC, GCC, VisualAge C++ extension.  The generated string should be
     // of the form "Ddd Mmm dd hh::mm::ss yyyy", which is returned by asctime.
     std::string Result = "1"; // DateTimeInitKind::LiteralOne by default.
-    std::stringstream TmpStream;
 
     // Requested regular __TIMESTAMP__ initialization.
     if (getPreprocessorOpts().InitDateTimeMacros == DateTimeInitKind::Default) {
-      TmpStream.imbue(std::locale("C"));
+      const std::tm *TM = nullptr;
       if (getPreprocessorOpts().SourceDateEpoch) {
         time_t TT = *getPreprocessorOpts().SourceDateEpoch;
-        std::tm *TM = std::gmtime(&TT);
-        TmpStream << std::put_time(TM, "%a %b %e %T %Y");
+        TM = std::gmtime(&TT);
       } else {
         // Get the file that we are lexing out of.  If we're currently lexing
         // from a macro, dig into the include stack.
@@ -1532,13 +1516,24 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
           CurFile = SourceMgr.getFileEntryForID(TheLexer->getFileID());
         if (CurFile) {
           time_t TT = CurFile->getModificationTime();
-          struct tm *TM = localtime(&TT);
-          TmpStream << std::put_time(TM, "%a %b %e %T %Y");
+          TM = localtime(&TT);
         }
       }
-      Result = TmpStream.str();
-      if (Result.empty())
+      if (TM) {
+        // The C locale's "%a %b %e %T %Y".
+        static const char *const Days[] = {"Sun", "Mon", "Tue", "Wed",
+                                           "Thu", "Fri", "Sat"};
+        static const char *const Months[] = {"Jan", "Feb", "Mar", "Apr",
+                                             "May", "Jun", "Jul", "Aug",
+                                             "Sep", "Oct", "Nov", "Dec"};
+        Result.clear();
+        llvm::raw_string_ostream(Result)
+            << llvm::format("%s %s %2d %02d:%02d:%02d %d", Days[TM->tm_wday],
+                            Months[TM->tm_mon], TM->tm_mday, TM->tm_hour,
+                            TM->tm_min, TM->tm_sec, TM->tm_year + 1900);
+      } else {
         Result = "??? ??? ?? ??:??:?? ????";
+      }
     }
     OS << '"' << Result << '"';
     Tok.setKind(tok::string_literal);

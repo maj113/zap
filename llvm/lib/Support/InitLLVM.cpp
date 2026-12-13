@@ -55,7 +55,6 @@ InitLLVM::InitLLVM(int &Argc, const char **&Argv,
   // handler, so we can perform a sigaction() for SIGPIPE on Unix if requested.
   StackPrinter.emplace(Argc, Argv);
   sys::PrintStackTraceOnErrorSignal(Argv[0]);
-  install_out_of_memory_new_handler();
 
 #ifdef _WIN32
   // We use UTF-8 as the internal character encoding. On Windows,

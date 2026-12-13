@@ -13,7 +13,6 @@
 #include "llvm/Support/thread.h"
 
 #include <atomic>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -50,7 +49,7 @@ public:
         if (Stop)
           break;
       }
-      ThreadsCreated.set_value();
+      ThreadsCreated.dec();
       work(S, 0);
     });
   }
@@ -67,7 +66,7 @@ public:
       Stop = true;
     }
     Cond.notify_all();
-    ThreadsCreated.get_future().wait();
+    ThreadsCreated.sync();
 
     llvm::thread::id CurrentThreadId = llvm::this_thread::get_id();
     for (llvm::thread &T : Threads)
@@ -136,7 +135,7 @@ private:
   std::vector<WorkItem> WorkStack;
   std::mutex Mutex;
   std::condition_variable Cond;
-  std::promise<void> ThreadsCreated;
+  parallel::detail::Latch ThreadsCreated{1};
   std::vector<llvm::thread> Threads;
   unsigned ThreadCount;
 };

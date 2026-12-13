@@ -219,7 +219,9 @@ bool Demangler::decodeBackrefPos(std::string_view &Mangled, long &Ret) {
   //        ^
   unsigned long Val = 0;
 
-  while (!Mangled.empty() && std::isalpha(Mangled.front())) {
+  while (!Mangled.empty() &&
+         ((Mangled.front() >= 'a' && Mangled.front() <= 'z') ||
+          (Mangled.front() >= 'A' && Mangled.front() <= 'Z'))) {
     // Check for overflow
     if (Val > (std::numeric_limits<unsigned long>::max() - 25) / 26)
       break;

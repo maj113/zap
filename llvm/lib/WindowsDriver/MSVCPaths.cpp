@@ -403,8 +403,18 @@ bool llvm::getWindowsSDKDir(vfs::FileSystem &VFS,
 
   WindowsSDKIncludeVersion.clear();
   WindowsSDKLibVersion.clear();
+  // The major version, as sscanf(.., "v%d.", ..) reads it.
   Major = 0;
-  std::sscanf(RegistrySDKVersion.c_str(), "v%d.", &Major);
+  llvm::StringRef Version(RegistrySDKVersion);
+  if (Version.consume_front("v")) {
+    Version = Version.ltrim(" \t\n\v\f\r");
+    bool Negative = Version.consume_front("-");
+    if (!Negative)
+      Version.consume_front("+");
+    unsigned Value;
+    if (!Version.consumeInteger(10, Value))
+      Major = Negative ? -int(Value) : int(Value);
+  }
   if (Major <= 7)
     return true;
   if (Major == 8) {

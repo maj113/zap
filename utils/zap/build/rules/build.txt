@@ -16,9 +16,12 @@ if windows
 set host ${config}/windows
 set rc rc
 set asm ${msvc}/bin/Hostx64/x64/ml64.exe /nologo -c -Fo$out $in
+# The definitions: the STL's algorithms as plain loops in the headers, not its library's vectorized __std_*, and no
+# typeid in its headers (std::function's target_type, shared_ptr's get_deleter), which needs the C runtime's type_info
+# (Zap's images link no C runtime)
 defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
-    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS __STDC_CONSTANT_MACROS
-    __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS
+    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _HAS_STATIC_RTTI=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
+    __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
 if !selfhost
 # The compiles: clang-cl's options, C++17, the depfile, object and source spellings and the precompiled headers
 set cxx ${llvm}/clang-cl.exe /nologo
@@ -144,12 +147,13 @@ include llvm.txt
 include clang.txt
 include lld.txt
 include multicall.txt
-# The precompiled headers, each shared by the libraries that include what it holds
+# The precompiled headers, each shared by the libraries that include what it holds (Support's Runtime.cpp
+# defines the C library's memory and string functions, so it must not see their declarations in pch.h)
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
     clangLex clangBasic clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects
-    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext llvm/lib/Support/Runtime
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
 precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen

@@ -26,11 +26,11 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Regex.h"
+#include "llvm/Support/Threading.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/WithColor.h"
 #include <assert.h>
 #include <memory>
-#include <mutex>
 #include <stdio.h>
 #include <string>
 #include <system_error>
@@ -115,7 +115,7 @@ private:
 
   std::variant<RegexMatcher, GlobMatcher> M;
   QueryOptions Options;
-  mutable std::once_flag Warned;
+  mutable llvm::once_flag Warned;
 };
 
 Error RegexMatcher::insert(StringRef Pattern, unsigned LineNumber,
@@ -295,7 +295,7 @@ unsigned Matcher::match(StringRef Query) const {
 
   unsigned OriginalMatch = matchInternal(Query);
   if (OriginalMatch > FixedMatched) {
-    std::call_once(Warned, [&]() {
+    llvm::call_once(Warned, [&]() {
       WithColor::warning() << "Deprecated behaviour: pattern '"
                            << findRule(OriginalMatch) << "' matches '" << Query
                            << "', update it to match '" << FixedQuery

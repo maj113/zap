@@ -1060,7 +1060,7 @@ bool AArch64InstPrinter::printSysAlias(const MCInst *MI,
     return false;
 
   std::string Str = Ins + Name;
-  llvm::transform(Str, Str.begin(), ::tolower);
+  llvm::transform(Str, Str.begin(), toLower);
 
   O << '\t' << Str;
 
@@ -1114,7 +1114,7 @@ bool AArch64InstPrinter::printSyslAlias(const MCInst *MI,
   } else
     return false;
 
-  llvm::transform(Name, Name.begin(), ::tolower);
+  llvm::transform(Name, Name.begin(), toLower);
 
   O << '\t' << Ins << '\t' << Reg.str() << ", " << Name;
 
@@ -1162,7 +1162,7 @@ bool AArch64InstPrinter::printSyspAlias(const MCInst *MI,
     return false;
 
   std::string Str = Ins + Name;
-  llvm::transform(Str, Str.begin(), ::tolower);
+  llvm::transform(Str, Str.begin(), toLower);
 
   O << '\t' << Str;
   O << ", ";

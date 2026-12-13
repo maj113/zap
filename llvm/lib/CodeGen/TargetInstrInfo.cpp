@@ -117,10 +117,23 @@ unsigned TargetInstrInfo::getInlineAsmLength(
     if (AtInsnStart && !isSpace(static_cast<unsigned char>(*Str))) {
       unsigned AddLength = MaxInstLength;
       if (strncmp(Str, ".space", 6) == 0) {
-        char *EStr;
-        int SpaceSize;
-        SpaceSize = strtol(Str + 6, &EStr, 10);
-        SpaceSize = SpaceSize < 0 ? 0 : SpaceSize;
+        // The size as strtol reads it: spaces, a sign, decimal digits (a
+        // negative size counts 0, an overflowing one INT_MAX).
+        const char *EStr = Str + 6;
+        const char *P = EStr;
+        while (isSpace(*P))
+          ++P;
+        bool Negative = *P == '-';
+        if (*P == '-' || *P == '+')
+          ++P;
+        int SpaceSize = 0;
+        if (isDigit(*P)) {
+          int64_t Value = 0;
+          for (; isDigit(*P); ++P)
+            Value = std::min<int64_t>(Value * 10 + (*P - '0'), INT32_MAX);
+          SpaceSize = Negative ? 0 : int(Value);
+          EStr = P;
+        }
         while (*EStr != '\n' && isSpace(static_cast<unsigned char>(*EStr)))
           ++EStr;
         if (*EStr == '\0' || *EStr == '\n' ||

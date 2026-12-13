@@ -39,7 +39,6 @@ DEMANGLE_ABI char *itaniumDemangle(std::string_view mangled_name,
 
 enum MSDemangleFlags {
   MSDF_None = 0,
-  MSDF_DumpBackrefs = 1 << 0,
   MSDF_NoAccessSpecifier = 1 << 1,
   /// Don't write the calling convention (`__cdecl`, `__stdcall`...) in function
   /// and function pointers.

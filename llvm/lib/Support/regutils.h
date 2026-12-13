@@ -42,6 +42,14 @@
 #define	NC		(CHAR_MAX - CHAR_MIN + 1)
 typedef unsigned char uch;
 
+/* the C locale's letters, without the C library's tables */
+static inline int reg_isupper(int c) { return (unsigned)(c - 'A') < 26; }
+static inline int reg_islower(int c) { return (unsigned)(c - 'a') < 26; }
+static inline int reg_isalpha(int c) { return reg_isupper(c) || reg_islower(c); }
+static inline int reg_isalnum(int c) {
+  return reg_isalpha(c) || (unsigned)(c - '0') < 10;
+}
+
 /* switch off assertions (if not already off) if no REDEBUG */
 #ifndef REDEBUG
 #ifndef NDEBUG

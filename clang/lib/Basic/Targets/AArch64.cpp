@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "AArch64.h"
+#include "clang/Basic/CharInfo.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/TargetBuiltins.h"
@@ -445,7 +446,7 @@ void AArch64TargetInfo::getTargetDefines(const LangOptions &Opts,
   if (CodeModel == "default")
     CodeModel = "small";
   for (char &c : CodeModel)
-    c = toupper(c);
+    c = toUppercase(c);
   Builder.defineMacro("__AARCH64_CMODEL_" + CodeModel + "__");
 
   // ACLE predefines. Many can only have one possible value on v8 AArch64.
