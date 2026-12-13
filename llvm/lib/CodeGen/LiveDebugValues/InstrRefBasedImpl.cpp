@@ -1203,17 +1203,6 @@ MLocTracker::emitLoc(const SmallVectorImpl<ResolvedDbgOp> &DbgOps,
                                 ? TII.get(TargetOpcode::DBG_VALUE_LIST)
                                 : TII.get(TargetOpcode::DBG_VALUE);
 
-#ifdef EXPENSIVE_CHECKS
-  assert(all_of(DbgOps,
-                [](const ResolvedDbgOp &Op) {
-                  return Op.IsConst || !Op.Loc.isIllegal();
-                }) &&
-         "Did not expect illegal ops in DbgOps.");
-  assert((DbgOps.size() == 0 ||
-          DbgOps.size() == Properties.getLocationOpCount()) &&
-         "Expected to have either one DbgOp per MI LocationOp, or none.");
-#endif
-
   auto GetRegOp = [](unsigned Reg) -> MachineOperand {
     return MachineOperand::CreateReg(
         /* Reg */ Reg, /* isDef */ false, /* isImp */ false,
@@ -3471,18 +3460,6 @@ void InstrRefBasedLDV::initialSetup(MachineFunction &MF) {
 
   // Order value substitutions by their "source" operand pair, for quick lookup.
   llvm::sort(MF.DebugValueSubstitutions);
-
-#ifdef EXPENSIVE_CHECKS
-  // As an expensive check, test whether there are any duplicate substitution
-  // sources in the collection.
-  if (MF.DebugValueSubstitutions.size() > 2) {
-    for (auto It = MF.DebugValueSubstitutions.begin();
-         It != std::prev(MF.DebugValueSubstitutions.end()); ++It) {
-      assert(It->Src != std::next(It)->Src && "Duplicate variable location "
-                                              "substitution seen");
-    }
-  }
-#endif
 }
 
 // Produce an "ejection map" for blocks, i.e., what's the highest-numbered

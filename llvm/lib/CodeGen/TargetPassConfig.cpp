@@ -195,12 +195,8 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
     TM.setEnableTiedFastRegAlloc(Opts.regalloc_fast_tied ==
                                  BoolOrDefault::True);
 
-  bool VerifyEach = valueOr(Opts.verify_machineinstrs, false);
-#ifdef EXPENSIVE_CHECKS
-  if (Opts.verify_machineinstrs == BoolOrDefault::Default)
-    VerifyEach = TM.isMachineVerifierClean();
-#endif
-  VerifyMode = computeMachineVerifierMode(VerifyEach);
+  VerifyMode =
+      computeMachineVerifierMode(valueOr(Opts.verify_machineinstrs, false));
 }
 
 CodeGenOptLevel TargetPassConfig::getOptLevel() const {

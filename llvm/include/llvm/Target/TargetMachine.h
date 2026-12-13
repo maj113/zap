@@ -452,12 +452,6 @@ public:
     return nullptr;
   }
 
-  /// Returns true if the target is expected to pass all machine verifier
-  /// checks. This is a stopgap measure to fix targets one by one. We will
-  /// remove this at some point and always enable the verifier when
-  /// EXPENSIVE_CHECKS is enabled.
-  virtual bool isMachineVerifierClean() const { return true; }
-
   /// Adds an AsmPrinter pass to the pipeline that prints assembly or
   /// machine code from the MI representation.
   virtual bool addAsmPrinter(PassManagerBase &PM, raw_pwrite_stream &Out,

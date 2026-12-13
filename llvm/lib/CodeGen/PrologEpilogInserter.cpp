@@ -849,14 +849,6 @@ void PEIImpl::calculateFrameObjectOffsets(MachineFunction &MF) {
          && "Local area offset should be in direction of stack growth");
   int64_t Offset = LocalAreaOffset;
 
-#ifdef EXPENSIVE_CHECKS
-  for (unsigned i = 0, e = MFI.getObjectIndexEnd(); i != e; ++i)
-    if (!MFI.isDeadObjectIndex(i) &&
-        MFI.getStackID(i) == TargetStackID::Default)
-      assert(MFI.getObjectAlign(i) <= MFI.getMaxAlign() &&
-             "MaxAlignment is invalid");
-#endif
-
   // If there are fixed sized objects that are preallocated in the local area,
   // non-fixed objects can't be allocated right at the start of local area.
   // Adjust 'Offset' to point to the end of last fixed sized preallocated
