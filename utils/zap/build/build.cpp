@@ -802,10 +802,10 @@ static long spawn(Spawn* s) {
    job and the reply are in a section of the worker's, two events say that they are there; the workers live in
    a job object that ends them with the tool. Linux: the job goes over a socket with the output's descriptor
    attached, the reply comes back on it, and the tool's end closing ends the worker. A worker whose compile
-   crashed or failed fatally ends, and the next compile starts another. An image whose worker ends before it
-   is ready (no worker mode: not Zap's clang) serves no more pool: the compile that waited for it and those
-   after start processes of their own. A worker has no standard output: a job brings its own. ZAP_POOL=0
-   turns the pool off. */
+   crashed or failed fatally ends, and the next compile starts another; one whose peak memory passed pool_peak
+   is ended. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no more
+   pool: the compile that waited for it and those after start processes of their own. A worker has no standard
+   output: a job brings its own. ZAP_POOL=0 turns the pool off. */
 struct Slot { /* clang's ZapWorkerSlot, then (Windows) the text */
     uint32_t version, bytes, env_count, arg_count;
     uint64_t output;
@@ -834,6 +834,14 @@ struct Worker {
 static Vec<Worker*> workers;
 static Words unpooled;
 static int pool = -1, live_children, busy_workers;
+/* The peak above which a worker ends after its compile: the heaviest compiles (209 MB of commit as a process of
+   their own) leave a worker holding a few times the 45-95 MB of the others. Linux reports the peak resident
+   size, the image's code too. */
+#if defined(_WIN32)
+static const uint64_t pool_peak = (uint64_t)128 << 20;
+#else
+static const uint64_t pool_peak = (uint64_t)192 << 20;
+#endif
 /* Whether a command goes to the pool, and its image: args[0] (Windows: with .exe when it has none). */
 static char* pooled_image(Words& args) {
     if (pool < 0) {
@@ -879,6 +887,7 @@ static void finish_pooled(Child* c, const Slot* reply, int* status) {
     w->busy = false;
     --busy_workers;
     if (*status != 0 && *status != 1) retire(w, false); /* it ends: its state can't be trusted */
+    else if (reply->peak_commit > pool_peak) retire(w, true);
     c->worker = nullptr;
     --live_children;
 }
