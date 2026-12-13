@@ -114,8 +114,7 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
       CXX20HeaderType(HeaderMode_None),
       ModulesModeCXX20(false), DriverExecutable(DriverExecutable),
-      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCCPrintBindings(false),
-      CCPrintOptions(false), CCGenDiagnostics(false),
+      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false), CCGenDiagnostics(false),
       CCPrintProcessStats(false),
       TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
       PreferredLinker(CLANG_DEFAULT_LINKER), CheckInputsExist(true),
@@ -854,9 +853,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     }
   }
 
-  // FIXME: This stuff needs to go into the Compilation, not the driver.
-  bool CCCPrintPhases;
-
   // -canonical-prefixes, -no-canonical-prefixes are used very early in main.
   Args.ClaimAllArgs(options::OPT_canonical_prefixes);
   Args.ClaimAllArgs(options::OPT_no_canonical_prefixes);
@@ -874,8 +870,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
   // should be outside in the client; the parts that aren't should have proper
   // options, either by introducing new ones or by overloading gcc ones like -V
   // or -b.
-  CCCPrintPhases = Args.hasArg(options::OPT_ccc_print_phases);
-  CCCPrintBindings = Args.hasArg(options::OPT_ccc_print_bindings);
   if (const Arg *A = Args.getLastArg(options::OPT_ccc_gcc_name))
     CCCGenericGCCName = A->getValue();
 
@@ -1060,11 +1054,6 @@ Compilation *Driver::BuildCompilation(ArrayRef<const char *> ArgList) {
     BuildUniversalActions(*C, C->getDefaultToolChain(), Inputs);
   else
     BuildActions(*C, C->getArgs(), Inputs, C->getActions());
-
-  if (CCCPrintPhases) {
-    PrintActions(*C);
-    return C;
-  }
 
   BuildJobs(*C);
 
@@ -1989,71 +1978,6 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
   }
 
   return true;
-}
-
-enum {
-  TopLevelAction = 0,
-  HeadSibAction = 1,
-  OtherSibAction = 2,
-};
-
-// Display an action graph human-readably.  Action A is the "sink" node
-// and latest-occuring action. Traversal is in pre-order, visiting the
-// inputs to each action before printing the action itself.
-static unsigned PrintActions1(const Compilation &C, Action *A,
-                              std::map<Action *, unsigned> &Ids,
-                              Twine Indent = {}, int Kind = TopLevelAction) {
-  if (auto It = Ids.find(A); It != Ids.end()) // A was already visited.
-    return It->second;
-
-  std::string str;
-  llvm::raw_string_ostream os(str);
-
-  auto getSibIndent = [](int K) -> Twine {
-    return (K == HeadSibAction) ? "   " : (K == OtherSibAction) ? "|  " : "";
-  };
-
-  Twine SibIndent = Indent + getSibIndent(Kind);
-  int SibKind = HeadSibAction;
-  os << Action::getClassName(A->getKind()) << ", ";
-  if (InputAction *IA = dyn_cast<InputAction>(A)) {
-    os << "\"" << IA->getInputArg().getValue() << "\"";
-  } else if (BindArchAction *BIA = dyn_cast<BindArchAction>(A)) {
-    os << '"' << BIA->getArch() << '"' << ", {"
-       << PrintActions1(C, *BIA->input_begin(), Ids, SibIndent, SibKind) << "}";
-  } else {
-    const ActionList *AL = &A->getInputs();
-
-    if (AL->size()) {
-      const char *Prefix = "{";
-      for (Action *PreRequisite : *AL) {
-        os << Prefix << PrintActions1(C, PreRequisite, Ids, SibIndent, SibKind);
-        Prefix = ", ";
-        SibKind = OtherSibAction;
-      }
-      os << "}";
-    } else
-      os << "{}";
-  }
-
-  auto getSelfIndent = [](int K) -> Twine {
-    return (K == HeadSibAction) ? "+- " : (K == OtherSibAction) ? "|- " : "";
-  };
-
-  unsigned Id = Ids.size();
-  Ids[A] = Id;
-  llvm::errs() << Indent + getSelfIndent(Kind) << Id << ": " << os.str() << ", "
-               << types::getTypeName(A->getType()) << "\n";
-
-  return Id;
-}
-
-// Print the action graphs in a compilation C.
-// For example "clang -c file1.c file2.c" is composed of two subgraphs.
-void Driver::PrintActions(const Compilation &C) const {
-  std::map<Action *, unsigned> Ids;
-  for (Action *A : C.getActions())
-    PrintActions1(C, A, Ids);
 }
 
 /// Check whether the given input tree contains any compilation or
@@ -3176,18 +3100,7 @@ InputInfoList Driver::BuildJobsForActionNoCache(
                                           MultipleArchs),
                        BaseInput);
 
-  if (CCCPrintBindings && !CCGenDiagnostics) {
-    llvm::errs() << "# \"" << T->getToolChain().getEffectiveTriple().str()
-                 << '"' << " - \"" << T->getName() << "\", inputs: [";
-    for (unsigned i = 0, e = InputInfos.size(); i != e; ++i) {
-      llvm::errs() << InputInfos[i].getAsString();
-      if (i + 1 != e)
-        llvm::errs() << ", ";
-    }
-    llvm::errs() << "], output: " << Result.getAsString() << "\n";
-  } else {
-    T->ConstructJob(C, *JA, Result, InputInfos, Args, LinkingOutput);
-  }
+  T->ConstructJob(C, *JA, Result, InputInfos, Args, LinkingOutput);
   return {Result};
 }
 

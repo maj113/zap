@@ -71,8 +71,6 @@ public:
     JobClassLast = ObjcopyJobClass
   };
 
-  static const char *getClassName(ActionClass AC);
-
 private:
   ActionClass Kind;
 
@@ -92,8 +90,6 @@ protected:
 
 public:
   virtual ~Action();
-
-  const char *getClassName() const { return Action::getClassName(getKind()); }
 
   ActionClass getKind() const { return Kind; }
   types::ID getType() const { return Type; }
