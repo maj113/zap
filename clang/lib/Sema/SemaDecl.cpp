@@ -8070,18 +8070,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     }
   }
 
-  // WebAssembly tables are always in address space 1 (wasm_var). Don't apply
-  // address space if the table has local storage (semantic checks elsewhere
-  // will produce an error anyway).
-  if (const auto *ATy = dyn_cast<ArrayType>(NewVD->getType())) {
-    if (ATy && ATy->getElementType().isWebAssemblyReferenceType() &&
-        !NewVD->hasLocalStorage()) {
-      QualType Type = Context.getAddrSpaceQualType(
-          NewVD->getType(), Context.getLangASForBuiltinAddressSpace(1));
-      NewVD->setType(Type);
-    }
-  }
-
   LoadExternalExtnameUndeclaredIdentifiers();
 
   if (Expr *E = D.getAsmLabel()) {
@@ -8201,13 +8189,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
 
     if (!IsPlaceholderVariable)
       D.setRedeclaration(CheckVariableDeclaration(NewVD, Previous));
-
-    // CheckVariableDeclaration will set NewVD as invalid if something is in
-    // error like WebAssembly tables being declared as arrays with a non-zero
-    // size, but then parsing continues and emits further errors on that line.
-    // To avoid that we check here if it happened and return nullptr.
-    if (NewVD->getType()->isWebAssemblyTableType() && NewVD->isInvalidDecl())
-      return nullptr;
 
     if (NewTemplate) {
       VarTemplateDecl *PrevVarTemplate =
@@ -8782,29 +8763,6 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     }
   }
 
-  // WebAssembly tables must be static with a zero length and can't be
-  // declared within functions.
-  if (T->isWebAssemblyTableType()) {
-    if (getCurScope()->getParent()) { // Parent is null at top-level
-      Diag(NewVD->getLocation(), diag::err_wasm_table_in_function);
-      NewVD->setInvalidDecl();
-      return;
-    }
-    if (NewVD->getStorageClass() != SC_Static) {
-      Diag(NewVD->getLocation(), diag::err_wasm_table_must_be_static);
-      NewVD->setInvalidDecl();
-      return;
-    }
-    const auto *ATy = dyn_cast<ConstantArrayType>(T.getTypePtr());
-    if (!ATy || ATy->getZExtSize() != 0) {
-      Diag(NewVD->getLocation(),
-           diag::err_typecheck_wasm_table_must_have_zero_length);
-      NewVD->setInvalidDecl();
-      return;
-    }
-  }
-
-
   bool isVM = T->isVariablyModifiedType();
   if (isVM || NewVD->hasAttr<CleanupAttr>() ||
       NewVD->hasAttr<BlocksAttr>())
@@ -8869,8 +8827,7 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     }
   }
 
-  if (!NewVD->hasLocalStorage() && T->isSizelessType() &&
-      !T.isWebAssemblyReferenceType()) {
+  if (!NewVD->hasLocalStorage() && T->isSizelessType()) {
     Diag(NewVD->getLocation(), diag::err_sizeless_nonlocal) << T;
     NewVD->setInvalidDecl();
     return;
@@ -9466,54 +9423,6 @@ static bool isStdBuiltin(ASTContext &Ctx, FunctionDecl *FD,
   default:
     return false;
   }
-}
-
-void Sema::addImplicitCallingConvAbiTag(FunctionDecl *FD) {
-  const auto *FT = FD->getType()->getAs<FunctionType>();
-  if (!FT)
-    return;
-
-  StringRef Tag;
-  switch (FT->getCallConv()) {
-#define CC_VLS_CASE(ABI_VLEN)                                                  \
-  case CC_RISCVVLSCall_##ABI_VLEN:                                             \
-    Tag = "riscv_vls_cc_" #ABI_VLEN;                                           \
-    break;
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-  default:
-    return;
-  }
-
-  SmallVector<AbiTagAttr *, 2> Existing(FD->specific_attrs<AbiTagAttr>());
-  AbiTagAttr *Old = Existing.empty() ? nullptr : Existing.front();
-
-  SmallVector<StringRef, 4> Tags;
-  if (Old)
-    llvm::append_range(Tags, Old->tags());
-  if (llvm::is_contained(Tags, Tag))
-    return;
-  Tags.push_back(Tag);
-
-  AbiTagAttr *Merged =
-      Old ? AbiTagAttr::Create(Context, Tags.data(), Tags.size(), *Old)
-          : AbiTagAttr::CreateImplicit(Context, Tags.data(), Tags.size(),
-                                       FD->getLocation());
-  FD->dropAttr<AbiTagAttr>();
-  FD->addAttr(Merged);
-  for (size_t I = 1, E = Existing.size(); I < E; ++I)
-    FD->addAttr(Existing[I]);
 }
 
 NamedDecl*
@@ -10138,7 +10047,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
 
   // Handle attributes.
   ProcessDeclAttributes(S, NewFD, D);
-  addImplicitCallingConvAbiTag(NewFD);
   const auto *NewTVA = NewFD->getAttr<TargetVersionAttr>();
   if (Context.getTargetInfo().getTriple().isAArch64() && NewTVA &&
       !NewTVA->isDefaultVersion() &&
@@ -13214,23 +13122,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     return;
   }
 
-  // __amdgpu_feature_predicate_t cannot be initialised
-  if (VDecl->getType().getDesugaredType(Context) ==
-      Context.AMDGPUFeaturePredicateTy) {
-    Diag(VDecl->getLocation(),
-         diag::err_amdgcn_predicate_type_is_not_constructible)
-        << VDecl;
-    VDecl->setInvalidDecl();
-    return;
-  }
-
-  // WebAssembly tables can't be used to initialise a variable.
-  if (!Init->getType().isNull() && Init->getType()->isWebAssemblyTableType()) {
-    Diag(Init->getExprLoc(), diag::err_wasm_table_art) << 0;
-    VDecl->setInvalidDecl();
-    return;
-  }
-
   // C++11 [decl.spec.auto]p6. Deduce the type which 'auto' stands in for.
   if (VDecl->getType()->isUndeducedType()) {
     if (Init->containsErrors()) {
@@ -13716,13 +13607,6 @@ void Sema::ActOnUninitializedDecl(Decl *RealDecl) {
   if (VarDecl *Var = dyn_cast<VarDecl>(RealDecl)) {
     QualType Type = Var->getType();
 
-    if (Type.getDesugaredType(Context) == Context.AMDGPUFeaturePredicateTy) {
-      Diag(Var->getLocation(),
-           diag::err_amdgcn_predicate_type_is_not_constructible)
-          << Var;
-      Var->setInvalidDecl();
-      return;
-    }
     // C++1z [dcl.dcl]p1 grammar implies that an initializer is mandatory.
     if (isa<DecompositionDecl>(RealDecl)) {
       // Point the caret to the token immediately after the closing bracket if
@@ -15126,11 +15010,7 @@ ParmVarDecl *Sema::CheckParameter(DeclContext *DC, SourceLocation StartLoc,
   // duration shall not be qualified by an address-space qualifier."
   // Since all parameters have automatic store duration, they can not have
   // an address space.
-  if (T.getAddressSpace() != LangAS::Default &&
-      // WebAssembly allows reference types as parameters. Funcref in particular
-      // lives in a different address space.
-      !(T->isFunctionPointerType() &&
-        T.getAddressSpace() == LangAS::wasm_funcref)) {
+  if (T.getAddressSpace() != LangAS::Default) {
     Diag(NameLoc, diag::err_arg_with_address_space);
     New->setInvalidDecl();
   }

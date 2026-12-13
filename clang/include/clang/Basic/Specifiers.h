@@ -290,20 +290,6 @@ namespace clang {
     CC_AArch64SVEPCS,      // __attribute__((aarch64_sve_pcs))
     CC_M68kRTD,            // __attribute__((m68k_rtd))
     CC_PreserveNone,       // __attribute__((preserve_none))
-    CC_RISCVVectorCall,    // __attribute__((riscv_vector_cc))
-    CC_RISCVVLSCall_32,    // __attribute__((riscv_vls_cc(32)))
-    CC_RISCVVLSCall_64,    // __attribute__((riscv_vls_cc(64)))
-    CC_RISCVVLSCall_128,   // __attribute__((riscv_vls_cc)) or
-                           // __attribute__((riscv_vls_cc(128)))
-    CC_RISCVVLSCall_256,   // __attribute__((riscv_vls_cc(256)))
-    CC_RISCVVLSCall_512,   // __attribute__((riscv_vls_cc(512)))
-    CC_RISCVVLSCall_1024,  // __attribute__((riscv_vls_cc(1024)))
-    CC_RISCVVLSCall_2048,  // __attribute__((riscv_vls_cc(2048)))
-    CC_RISCVVLSCall_4096,  // __attribute__((riscv_vls_cc(4096)))
-    CC_RISCVVLSCall_8192,  // __attribute__((riscv_vls_cc(8192)))
-    CC_RISCVVLSCall_16384, // __attribute__((riscv_vls_cc(16384)))
-    CC_RISCVVLSCall_32768, // __attribute__((riscv_vls_cc(32768)))
-    CC_RISCVVLSCall_65536, // __attribute__((riscv_vls_cc(65536)))
   };
 
   /// Checks whether the given calling convention supports variadic

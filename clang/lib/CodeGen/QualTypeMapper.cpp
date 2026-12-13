@@ -277,28 +277,6 @@ QualTypeMapper::convertBuiltinType(const BuiltinType *BT) {
   case BuiltinType::MFloat8:
     return Builder.getOpaqueFloat8Type(getTypeAlign(QT));
 
-    // Target-specific vector/matrix types — not yet implemented.
-#define PPC_VECTOR_TYPE(Name, Id, Size) case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-    llvm::reportFatalInternalError(
-        "PPC MMA types not yet supported in ABI lowering library");
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-    llvm::reportFatalInternalError(
-        "RISC-V vector types not yet supported in ABI lowering library");
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-    llvm::reportFatalInternalError("WebAssembly reference types not yet "
-                                   "supported in ABI lowering library");
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-    llvm::reportFatalInternalError(
-        "AMDGPU types not yet supported in ABI lowering library");
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
-    llvm::reportFatalInternalError(
-        "SPIR-V types not yet supported in ABI lowering library");
-
     // Placeholder types should never reach ABI lowering.
 #define PLACEHOLDER_TYPE(Id, SingletonId) case BuiltinType::Id:
 #define BUILTIN_TYPE(Id, SingletonId)

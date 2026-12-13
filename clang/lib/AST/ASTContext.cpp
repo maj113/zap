@@ -1403,18 +1403,6 @@ void ASTContext::InitBuiltinTypes(const TargetInfo &Target) {
 #include "clang/Basic/AArch64ACLETypes.def"
   }
 
-  if (Target.hasRISCVVTypes()) {
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/RISCVVTypes.def"
-  }
-
-  if (Target.hasAMDGPUTypes()) {
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  InitBuiltinType(SingletonId, BuiltinType::Id);
-#include "clang/Basic/AMDGPUTypes.def"
-  }
-
   // Builtin type for __objc_yes and __objc_no
   ObjCBuiltinBoolTy = (Target.useSignedCharForObjCBool() ?
                        SignedCharTy : BoolTy);
@@ -2069,9 +2057,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     else if (VT->getVectorKind() == VectorKind::SveFixedLengthPredicate)
       // Adjust the alignment for fixed-length SVE predicates.
       Align = 16;
-    else if (isRVVFixedLengthVectorKind(VT->getVectorKind()))
-      // Adjust the alignment for fixed-length RVV vectors.
-      Align = std::min<unsigned>(64, Width);
     // Vector types have their natural alignment resist reduction by
     // #pragma pack in MSVC record layout.
     AlignRequirement = AlignRequirementKind::ResistPragmaPack;
@@ -2270,42 +2255,6 @@ TypeInfo ASTContext::getTypeInfoImpl(const Type *T) const {
     Align = Bits;                                                              \
     break;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size)                                        \
-  case BuiltinType::Id:                                                        \
-    Width = Size;                                                              \
-    Align = Size;                                                              \
-    break;
-#include "clang/Basic/PPCTypes.def"
-#define RVV_VECTOR_TYPE(Name, Id, SingletonId, ElKind, ElBits, NF, IsSigned,   \
-                        IsFP, IsBF)                                            \
-  case BuiltinType::Id:                                                        \
-    Width = 0;                                                                 \
-    Align = ElBits;                                                            \
-    break;
-#define RVV_PREDICATE_TYPE(Name, Id, SingletonId, ElKind)                      \
-  case BuiltinType::Id:                                                        \
-    Width = 0;                                                                 \
-    Align = 8;                                                                 \
-    break;
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId)                                       \
-  case BuiltinType::Id:                                                        \
-    Width = 0;                                                                 \
-    Align = 8;                                                                 \
-    break;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(NAME, ID, SINGLETONID, WIDTH, ALIGN)                       \
-  case BuiltinType::ID:                                                        \
-    Width = WIDTH;                                                             \
-    Align = ALIGN;                                                             \
-    break;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    Width = Target->getPointerWidth(LangAS::Default);                          \
-    Align = Target->getPointerAlign(LangAS::Default);                          \
-    break;
-#include "clang/Basic/SPIRVTypes.def"
     }
     break;
   case Type::ObjCObjectPointer:
@@ -3397,10 +3346,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
       return;
 
     case BuiltinType::BFloat16:
-    case BuiltinType::VectorQuad:
-    case BuiltinType::VectorPair:
-    case BuiltinType::DMR1024:
-    case BuiltinType::DMR2048:
     case BuiltinType::MetaInfo:
       OS << "?";
       return;
@@ -3414,14 +3359,6 @@ static void encodeTypeForFunctionPointerAuth(const ASTContext &Ctx,
 #include "clang/Basic/AArch64ACLETypes.def"
     case BuiltinType::Dependent:
       llvm_unreachable("should never get here");
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-    case BuiltinType::WasmExternRef:
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
-      llvm_unreachable("not yet implemented");
     }
     llvm_unreachable("should never get here");
   }
@@ -4427,23 +4364,6 @@ ASTContext::getBuiltinVectorTypeInfo(const BuiltinType *Ty) const {
   case BuiltinType::Id:                                                        \
     return {BoolTy, llvm::ElementCount::getScalable(NumEls), NF};
 #include "clang/Basic/AArch64ACLETypes.def"
-
-#define RVV_VECTOR_TYPE_INT(Name, Id, SingletonId, NumEls, ElBits, NF,         \
-                            IsSigned)                                          \
-  case BuiltinType::Id:                                                        \
-    return {getIntTypeForBitwidth(ElBits, IsSigned),                           \
-            llvm::ElementCount::getScalable(NumEls), NF};
-#define RVV_VECTOR_TYPE_FLOAT(Name, Id, SingletonId, NumEls, ElBits, NF)       \
-  case BuiltinType::Id:                                                        \
-    return {ElBits == 16 ? Float16Ty : (ElBits == 32 ? FloatTy : DoubleTy),    \
-            llvm::ElementCount::getScalable(NumEls), NF};
-#define RVV_VECTOR_TYPE_BFLOAT(Name, Id, SingletonId, NumEls, ElBits, NF)      \
-  case BuiltinType::Id:                                                        \
-    return {BFloat16Ty, llvm::ElementCount::getScalable(NumEls), NF};
-#define RVV_PREDICATE_TYPE(Name, Id, SingletonId, NumEls)                      \
-  case BuiltinType::Id:                                                        \
-    return {BoolTy, llvm::ElementCount::getScalable(NumEls), 1};
-#include "clang/Basic/RISCVVTypes.def"
   }
 }
 
@@ -4488,23 +4408,6 @@ QualType ASTContext::getScalableVectorType(QualType EltTy, unsigned NumElts,
   if (EltTy->isBooleanType() && NumElts == (NumEls * NF) && NumFields == 1)    \
     return ScalableVecTyMap[K] = SingletonId;
 #include "clang/Basic/AArch64ACLETypes.def"
-  } else if (Target->hasRISCVVTypes()) {
-    uint64_t EltTySize = getTypeSize(EltTy);
-#define RVV_VECTOR_TYPE(Name, Id, SingletonId, NumEls, ElBits, NF, IsSigned,   \
-                        IsFP, IsBF)                                            \
-  if (!EltTy->isBooleanType() &&                                               \
-      ((EltTy->hasIntegerRepresentation() &&                                   \
-        EltTy->hasSignedIntegerRepresentation() == IsSigned) ||                \
-       (EltTy->hasFloatingRepresentation() && !EltTy->isBFloat16Type() &&      \
-        IsFP && !IsBF) ||                                                      \
-       (EltTy->hasFloatingRepresentation() && EltTy->isBFloat16Type() &&       \
-        IsBF && !IsFP)) &&                                                     \
-      EltTySize == ElBits && NumElts == NumEls && NumFields == NF)             \
-    return ScalableVecTyMap[K] = SingletonId;
-#define RVV_PREDICATE_TYPE(Name, Id, SingletonId, NumEls)                      \
-  if (EltTy->isBooleanType() && NumElts == NumEls)                             \
-    return ScalableVecTyMap[K] = SingletonId;
-#include "clang/Basic/RISCVVTypes.def"
   }
   return QualType();
 }
@@ -8968,14 +8871,6 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
 #define SVE_TYPE(Name, Id, SingletonId) \
     case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
       {
         DiagnosticsEngine &Diags = C->getDiagnostics();
         Diags.Report(diag::err_unsupported_objc_primitive_encoding)
@@ -8991,9 +8886,6 @@ static char getObjCEncodingForPrimitiveType(const ASTContext *C,
     // OpenCL and placeholder types don't need @encodings.
     case BuiltinType::Dependent:
     case BuiltinType::MetaInfo:
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-    case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
 #define BUILTIN_TYPE(KIND, ID)
 #define PLACEHOLDER_TYPE(KIND, ID) \
     case BuiltinType::KIND:
@@ -10396,9 +10288,7 @@ bool ASTContext::areCompatibleVectorTypes(QualType FirstVec,
       First->getVectorKind() != VectorKind::SveFixedLengthData &&
       First->getVectorKind() != VectorKind::SveFixedLengthPredicate &&
       Second->getVectorKind() != VectorKind::SveFixedLengthData &&
-      Second->getVectorKind() != VectorKind::SveFixedLengthPredicate &&
-      !isRVVFixedLengthVectorKind(First->getVectorKind()) &&
-      !isRVVFixedLengthVectorKind(Second->getVectorKind()))
+      Second->getVectorKind() != VectorKind::SveFixedLengthPredicate)
     return true;
 
   return false;
@@ -10433,92 +10323,6 @@ ASTContext::checkOBTAssignmentCompatibility(QualType LHS, QualType RHS) {
   }
 
   return OBTAssignResult::NotApplicable;
-}
-
-/// getRVVTypeSize - Return RVV vector register size.
-static uint64_t getRVVTypeSize(ASTContext &Context, const BuiltinType *Ty) {
-  assert(Ty->isRVVVLSBuiltinType() && "Invalid RVV Type");
-  auto VScale = Context.getTargetInfo().getVScaleRange(
-      Context.getLangOpts(), TargetInfo::ArmStreamingKind::NotStreaming);
-  if (!VScale)
-    return 0;
-
-  ASTContext::BuiltinVectorTypeInfo Info = Context.getBuiltinVectorTypeInfo(Ty);
-
-  uint64_t EltSize = Context.getTypeSize(Info.ElementType);
-  if (Info.ElementType == Context.BoolTy)
-    EltSize = 1;
-
-  uint64_t MinElts = Info.EC.getKnownMinValue();
-  return VScale->first * MinElts * EltSize;
-}
-
-bool ASTContext::areCompatibleRVVTypes(QualType FirstType,
-                                       QualType SecondType) {
-  assert(
-      ((FirstType->isRVVSizelessBuiltinType() && SecondType->isVectorType()) ||
-       (FirstType->isVectorType() && SecondType->isRVVSizelessBuiltinType())) &&
-      "Expected RVV builtin type and vector type!");
-
-  auto IsValidCast = [this](QualType FirstType, QualType SecondType) {
-    if (const auto *BT = FirstType->getAs<BuiltinType>()) {
-      if (const auto *VT = SecondType->getAs<VectorType>()) {
-        if (isRVVFixedLengthDataVectorKind(VT->getVectorKind()) ||
-            VT->getVectorKind() == VectorKind::Generic)
-          return FirstType->isRVVVLSBuiltinType() &&
-                 getTypeSize(SecondType) == getRVVTypeSize(*this, BT) &&
-                 hasSameType(VT->getElementType(),
-                             getBuiltinVectorTypeInfo(BT).ElementType);
-      }
-    }
-    return false;
-  };
-
-  return IsValidCast(FirstType, SecondType) ||
-         IsValidCast(SecondType, FirstType);
-}
-
-bool ASTContext::areLaxCompatibleRVVTypes(QualType FirstType,
-                                          QualType SecondType) {
-  assert(
-      ((FirstType->isRVVSizelessBuiltinType() && SecondType->isVectorType()) ||
-       (FirstType->isVectorType() && SecondType->isRVVSizelessBuiltinType())) &&
-      "Expected RVV builtin type and vector type!");
-
-  auto IsLaxCompatible = [this](QualType FirstType, QualType SecondType) {
-    const auto *BT = FirstType->getAs<BuiltinType>();
-    if (!BT)
-      return false;
-
-    if (!BT->isRVVVLSBuiltinType())
-      return false;
-
-    const auto *VecTy = SecondType->getAs<VectorType>();
-    if (VecTy && VecTy->getVectorKind() == VectorKind::Generic) {
-      const LangOptions::LaxVectorConversionKind LVCKind =
-          getLangOpts().getLaxVectorConversions();
-
-      // If __riscv_v_fixed_vlen != N do not allow vector lax conversion.
-      if (getTypeSize(SecondType) != getRVVTypeSize(*this, BT))
-        return false;
-
-      // If -flax-vector-conversions=all is specified, the types are
-      // certainly compatible.
-      if (LVCKind == LangOptions::LaxVectorConversionKind::All)
-        return true;
-
-      // If -flax-vector-conversions=integer is specified, the types are
-      // compatible if the elements are integer types.
-      if (LVCKind == LangOptions::LaxVectorConversionKind::Integer)
-        return VecTy->getElementType().getCanonicalType()->isIntegerType() &&
-               FirstType->getRVVEltType(*this)->isIntegerType();
-    }
-
-    return false;
-  };
-
-  return IsLaxCompatible(FirstType, SecondType) ||
-         IsLaxCompatible(SecondType, FirstType);
 }
 
 bool ASTContext::hasDirectOwnershipQualifier(QualType Ty) const {
@@ -12430,18 +12234,6 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
     switch (*Str++) {
     case 'a': {
       Type = Context.SveCountTy;
-      break;
-    }
-    case 'b': {
-      Type = Context.AMDGPUBufferRsrcTy;
-      break;
-    }
-    case 'c': {
-      Type = Context.AMDGPUFeaturePredicateTy;
-      break;
-    }
-    case 't': {
-      Type = Context.AMDGPUTextureTy;
       break;
     }
     default:

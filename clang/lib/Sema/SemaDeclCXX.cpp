@@ -17823,11 +17823,6 @@ VarDecl *Sema::BuildExceptionDeclaration(Scope *S, TypeSourceInfo *TInfo,
       !BaseType->isDependentType() && RequireCompleteType(Loc, BaseType, DK))
     Invalid = true;
 
-  if (!Invalid && BaseType.isWebAssemblyReferenceType()) {
-    Diag(Loc, diag::err_wasm_reftype_tc) << 1;
-    Invalid = true;
-  }
-
   // Reject catch types that need a cross-AS conversion.
   // cause runtimes don't yet support cross-address-
   // space conversions

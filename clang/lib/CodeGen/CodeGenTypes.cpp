@@ -504,58 +504,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
     case BuiltinType::MFloat8:
       return llvm::VectorType::get(llvm::Type::getInt8Ty(getLLVMContext()), 1,
                                    false);
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-    case BuiltinType::Id: \
-      ResultType = \
-        llvm::FixedVectorType::get(ConvertType(Context.BoolTy), Size); \
-      break;
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-      {
-        ASTContext::BuiltinVectorTypeInfo Info =
-            Context.getBuiltinVectorTypeInfo(cast<BuiltinType>(Ty));
-        if (Info.NumVectors != 1) {
-          unsigned I8EltCount =
-              Info.EC.getKnownMinValue() *
-              ConvertType(Info.ElementType)->getScalarSizeInBits() / 8;
-          return llvm::TargetExtType::get(
-              getLLVMContext(), "riscv.vector.tuple",
-              llvm::ScalableVectorType::get(
-                  llvm::Type::getInt8Ty(getLLVMContext()), I8EltCount),
-              Info.NumVectors);
-        }
-        return llvm::ScalableVectorType::get(ConvertType(Info.ElementType),
-                                             Info.EC.getKnownMinValue());
-      }
-#define WASM_REF_TYPE(Name, MangledName, Id, SingletonId, AS)                  \
-  case BuiltinType::Id: {                                                      \
-    if (BuiltinType::Id == BuiltinType::WasmExternRef)                         \
-      ResultType = CGM.getTargetCodeGenInfo().getWasmExternrefReferenceType(); \
-    else                                                                       \
-      llvm_unreachable("Unexpected wasm reference builtin type!");             \
-  } break;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_OPAQUE_PTR_TYPE(Name, Id, SingletonId, Width, Align, AS)        \
-  case BuiltinType::Id: {                                                      \
-    if (BuiltinType::Id == BuiltinType::AMDGPUTexture) {                       \
-      return llvm::FixedVectorType::get(                                       \
-          llvm::Type::getInt32Ty(getLLVMContext()), 8);                        \
-    }                                                                          \
-    return llvm::PointerType::get(getLLVMContext(), AS);                       \
-  }
-#define AMDGPU_NAMED_BARRIER_TYPE(Name, Id, SingletonId, Width, Align, Scope)  \
-  case BuiltinType::Id:                                                        \
-    return llvm::TargetExtType::get(getLLVMContext(), "amdgcn.named.barrier",  \
-                                    {}, {Scope});
-#define AMDGPU_FEATURE_PREDICATE_TYPE(Name, Id, SingletonId, Width, Align)     \
-  case BuiltinType::Id:                                                        \
-    return ConvertType(getContext().getLogicalOperationType());
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    return llvm::TargetExtType::get(getLLVMContext(), "spirv.Event");
-#include "clang/Basic/SPIRVTypes.def"
     case BuiltinType::Dependent:
 #define BUILTIN_TYPE(Id, SingletonId)
 #define PLACEHOLDER_TYPE(Id, SingletonId) \
@@ -584,10 +532,6 @@ llvm::Type *CodeGenTypes::ConvertType(QualType T) {
   case Type::Pointer: {
     const PointerType *PTy = cast<PointerType>(Ty);
     QualType ETy = PTy->getPointeeType();
-    if (ETy.getAddressSpace() == LangAS::wasm_funcref) {
-      ResultType = CGM.getTargetCodeGenInfo().getWasmFuncrefReferenceType();
-      break;
-    }
     unsigned AS = getTargetAddressSpace(ETy);
     ResultType = llvm::PointerType::get(getLLVMContext(), AS);
     break;

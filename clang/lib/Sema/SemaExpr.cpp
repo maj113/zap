@@ -4977,11 +4977,6 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
                                             matSubscriptE->getRowIdx(),
                                             ArgExprs.front(), rbLoc);
   }
-  if (base->getType()->isWebAssemblyTableType()) {
-    Diag(base->getExprLoc(), diag::err_wasm_table_art)
-        << SourceRange(base->getBeginLoc(), rbLoc) << 3;
-    return ExprError();
-  }
 
   CheckInvalidBuiltinCountedByRef(base,
                                   BuiltinCountedByRefKind::ArraySubscript);
@@ -5395,7 +5390,6 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
     if (!ResultType.hasQualifiers())
       VK = VK_PRValue;
   } else if (!ResultType->isDependentType() &&
-             !ResultType.isWebAssemblyReferenceType() &&
              RequireCompleteSizedType(
                  LLoc, ResultType,
                  diag::err_subscript_incomplete_or_sizeless_type, BaseExpr))
@@ -6373,17 +6367,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
 #define PLACEHOLDER_TYPE(ID, SINGLETON_ID)
 #define BUILTIN_TYPE(ID, SINGLETON_ID) case BuiltinType::ID:
 #include "clang/AST/BuiltinTypes.def"
@@ -6717,22 +6700,6 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
   ExprResult Result = MaybeConvertParenListExprToParenExpr(Scope, Fn);
   if (Result.isInvalid()) return ExprError();
   Fn = Result.get();
-
-  // The __builtin_amdgcn_is_invocable builtin is special, and will be resolved
-  // later, when we check boolean conditions, for now we merely forward it
-  // without any additional checking.
-  if (Fn->getType() == Context.BuiltinFnTy && ArgExprs.size() == 1 &&
-      ArgExprs[0]->getType() == Context.BuiltinFnTy) {
-    const auto *FD = cast<FunctionDecl>(Fn->getReferencedDeclOfCallee());
-
-    if (FD->getName() == "__builtin_amdgcn_is_invocable") {
-      QualType FnPtrTy = Context.getPointerType(FD->getType());
-      Expr *R = ImpCastExprToType(Fn, FnPtrTy, CK_BuiltinFnToFnPtr).get();
-      return CallExpr::Create(
-          Context, R, ArgExprs, Context.AMDGPUFeaturePredicateTy,
-          ExprValueKind::VK_PRValue, RParenLoc, FPOptionsOverride());
-    }
-  }
 
   if (CheckArgsForPlaceholders(ArgExprs))
     return ExprError();
@@ -8641,14 +8608,8 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   if (LHS.isInvalid() || RHS.isInvalid())
     return QualType();
 
-  // WebAssembly tables are not allowed as conditional LHS or RHS.
   QualType LHSTy = LHS.get()->getType();
   QualType RHSTy = RHS.get()->getType();
-  if (LHSTy->isWebAssemblyTableType() || RHSTy->isWebAssemblyTableType()) {
-    Diag(QuestionLoc, diag::err_wasm_table_conditional_expression)
-        << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
 
   // Diagnose attempts to convert between __ibm128, __float128 and long double
   // where such conversions currently can't be handled.
@@ -9512,16 +9473,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         Kind = CK_BitCast;
         return AssignConvertType::Compatible;
       }
-
-    // Allow assignments between fixed-length and sizeless RVV vectors.
-    if ((LHSType->isRVVSizelessBuiltinType() && RHSType->isVectorType()) ||
-        (LHSType->isVectorType() && RHSType->isRVVSizelessBuiltinType())) {
-      if (Context.areCompatibleRVVTypes(LHSType, RHSType) ||
-          Context.areLaxCompatibleRVVTypes(LHSType, RHSType)) {
-        Kind = CK_BitCast;
-        return AssignConvertType::Compatible;
-      }
-    }
 
     return AssignConvertType::Incompatible;
   }
@@ -10440,72 +10391,43 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
     }
   }
 
-  // Expressions containing fixed-length and sizeless SVE/RVV vectors are
-  // invalid since the ambiguity can affect the ABI.
-  auto IsSveRVVConversion = [](QualType FirstType, QualType SecondType,
-                               unsigned &SVEorRVV) {
+  // Expressions containing fixed-length and sizeless SVE vectors are invalid
+  // since the ambiguity can affect the ABI.
+  auto IsSveConversion = [](QualType FirstType, QualType SecondType) {
     const VectorType *VecType = SecondType->getAs<VectorType>();
-    SVEorRVV = 0;
-    if (FirstType->isSizelessBuiltinType() && VecType) {
-      if (VecType->getVectorKind() == VectorKind::SveFixedLengthData ||
-          VecType->getVectorKind() == VectorKind::SveFixedLengthPredicate)
-        return true;
-      if (isRVVFixedLengthVectorKind(VecType->getVectorKind())) {
-        SVEorRVV = 1;
-        return true;
-      }
-    }
-
-    return false;
+    return FirstType->isSizelessBuiltinType() && VecType &&
+           (VecType->getVectorKind() == VectorKind::SveFixedLengthData ||
+            VecType->getVectorKind() == VectorKind::SveFixedLengthPredicate);
   };
 
-  unsigned SVEorRVV;
-  if (IsSveRVVConversion(LHSType, RHSType, SVEorRVV) ||
-      IsSveRVVConversion(RHSType, LHSType, SVEorRVV)) {
+  if (IsSveConversion(LHSType, RHSType) || IsSveConversion(RHSType, LHSType)) {
     Diag(Loc, diag::err_typecheck_sve_rvv_ambiguous)
-        << SVEorRVV << LHSType << RHSType;
+        << /*SVE*/ 0 << LHSType << RHSType;
     return QualType();
   }
 
-  // Expressions containing GNU and SVE or RVV (fixed or sizeless) vectors are
-  // invalid since the ambiguity can affect the ABI.
-  auto IsSveRVVGnuConversion = [](QualType FirstType, QualType SecondType,
-                                  unsigned &SVEorRVV) {
+  // Expressions containing GNU and SVE (fixed or sizeless) vectors are invalid
+  // since the ambiguity can affect the ABI.
+  auto IsSveGnuConversion = [](QualType FirstType, QualType SecondType) {
     const VectorType *FirstVecType = FirstType->getAs<VectorType>();
     const VectorType *SecondVecType = SecondType->getAs<VectorType>();
 
-    SVEorRVV = 0;
-    if (FirstVecType && SecondVecType) {
-      if (FirstVecType->getVectorKind() == VectorKind::Generic) {
-        if (SecondVecType->getVectorKind() == VectorKind::SveFixedLengthData ||
-            SecondVecType->getVectorKind() ==
-                VectorKind::SveFixedLengthPredicate)
-          return true;
-        if (isRVVFixedLengthVectorKind(SecondVecType->getVectorKind())) {
-          SVEorRVV = 1;
-          return true;
-        }
-      }
-      return false;
-    }
+    if (FirstVecType && SecondVecType)
+      return FirstVecType->getVectorKind() == VectorKind::Generic &&
+             (SecondVecType->getVectorKind() ==
+                  VectorKind::SveFixedLengthData ||
+              SecondVecType->getVectorKind() ==
+                  VectorKind::SveFixedLengthPredicate);
 
-    if (SecondVecType &&
-        SecondVecType->getVectorKind() == VectorKind::Generic) {
-      if (FirstType->isSVESizelessBuiltinType())
-        return true;
-      if (FirstType->isRVVSizelessBuiltinType()) {
-        SVEorRVV = 1;
-        return true;
-      }
-    }
-
-    return false;
+    return SecondVecType &&
+           SecondVecType->getVectorKind() == VectorKind::Generic &&
+           FirstType->isSVESizelessBuiltinType();
   };
 
-  if (IsSveRVVGnuConversion(LHSType, RHSType, SVEorRVV) ||
-      IsSveRVVGnuConversion(RHSType, LHSType, SVEorRVV)) {
+  if (IsSveGnuConversion(LHSType, RHSType) ||
+      IsSveGnuConversion(RHSType, LHSType)) {
     Diag(Loc, diag::err_typecheck_sve_rvv_gnu_ambiguous)
-        << SVEorRVV << LHSType << RHSType;
+        << /*SVE*/ 0 << LHSType << RHSType;
     return QualType();
   }
 
@@ -12182,11 +12104,6 @@ static void diagnoseTautologicalComparison(Sema &S, SourceLocation Loc,
       S.inTemplateInstantiation())
     return;
 
-  // WebAssembly Tables cannot be compared, therefore shouldn't emit
-  // Tautological diagnostics.
-  if (LHSType->isWebAssemblyTableType() || RHSType->isWebAssemblyTableType())
-    return;
-
   // Comparisons between two array types are ill-formed for operator<=>, so
   // we shouldn't emit any additional warnings about it.
   if (Opc == BO_Cmp && LHSType->isArrayType() && RHSType->isArrayType())
@@ -12592,12 +12509,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
   if ((LHSType->isArithmeticType() || LHSType->isEnumeralType()) &&
       (RHSType->isArithmeticType() || RHSType->isEnumeralType()))
     return checkArithmeticOrEnumeralCompare(*this, LHS, RHS, Loc, Opc);
-
-  if ((LHSType->isPointerType() &&
-       LHSType->getPointeeType().isWebAssemblyReferenceType()) ||
-      (RHSType->isPointerType() &&
-       RHSType->getPointeeType().isWebAssemblyReferenceType()))
-    return InvalidOperands(Loc, LHS, RHS);
 
   const Expr::NullPointerConstantKind LHSNullKind =
       LHS.get()->isNullPointerConstant(Context, Expr::NPC_ValueDependentIsNull);
@@ -13512,16 +13423,6 @@ inline QualType Sema::CheckLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   if (EnumConstantInBoolContext)
     Diag(Loc, diag::warn_enum_constant_in_bool_context);
 
-  // WebAssembly tables can't be used with logical operators.
-  QualType LHSTy = LHS.get()->getType();
-  QualType RHSTy = RHS.get()->getType();
-  const auto *LHSATy = dyn_cast<ArrayType>(LHSTy);
-  const auto *RHSATy = dyn_cast<ArrayType>(RHSTy);
-  if ((LHSATy && LHSATy->getElementType().isWebAssemblyReferenceType()) ||
-      (RHSATy && RHSATy->getElementType().isWebAssemblyReferenceType())) {
-    return InvalidOperands(Loc, LHS, RHS);
-  }
-
   // Diagnose cases where the user write a logical and/or but probably meant a
   // bitwise one.  We do this when the LHS is a non-bool integer and the RHS
   // is a constant.
@@ -14094,12 +13995,6 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
     BoundsSafetyCheckAssignmentToCountAttrPtr(
         LHSType, RHS.get(), AssignmentAction::Assigning, Loc, Assignee,
         ShowFullyQualifiedAssigneeName);
-  }
-
-  // WebAssembly tables can't be used on RHS of an assignment expression.
-  if (RHSType->isWebAssemblyTableType()) {
-    Diag(Loc, diag::err_wasm_table_art) << 0;
-    return QualType();
   }
 
   AssignConvertType ConvTy;
@@ -15822,13 +15717,6 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
         Input = ImpCastExprToType(Input.get(), Context.FloatTy, CK_FloatingCast)
                     .get();
         resultType = Context.FloatTy;
-      }
-
-      // WebAsembly tables can't be used in unary expressions.
-      if (resultType->isPointerType() &&
-          resultType->getPointeeType().isWebAssemblyReferenceType()) {
-        return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                         << resultType << Input.get()->getSourceRange());
       }
 
       if (resultType->isScalarType() && !isScopedEnumerationType(resultType) &&
@@ -21292,17 +21180,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
 #define BUILTIN_TYPE(Id, SingletonId) case BuiltinType::Id:
 #define PLACEHOLDER_TYPE(Id, SingletonId)
 #include "clang/AST/BuiltinTypes.def"

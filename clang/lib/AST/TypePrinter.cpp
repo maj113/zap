@@ -702,25 +702,6 @@ void TypePrinter::printVectorBefore(const VectorType *T, raw_ostream &OS) {
     OS << ") * 8))) ";
     printBefore(T->getElementType(), OS);
     break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    // FIXME: We prefer to print the size directly here, but have no way
-    // to get the size of the type.
-    OS << "__attribute__((__riscv_rvv_vector_bits__(";
-    if (isRVVFixedLengthMaskVectorKind(T->getVectorKind()) &&
-        getRVVFixedLengthMaskSubByteLanes(T->getVectorKind())) {
-      OS << getRVVFixedLengthMaskSubByteLanes(T->getVectorKind());
-    } else {
-      OS << T->getNumElements();
-      OS << " * sizeof(";
-      print(T->getElementType(), OS, StringRef());
-      // Multiply by 8 for the number of bits.
-      OS << ") * 8";
-    }
-    OS << "))) ";
-    printBefore(T->getElementType(), OS);
-    break;
   }
 }
 
@@ -779,22 +760,6 @@ void TypePrinter::printDependentVectorBefore(
         // Predicates take a bit per byte of the vector size, multiply by 8 to
         // get the number of bits passed to the attribute.
         OS << " * 8";
-      OS << " * sizeof(";
-      print(T->getElementType(), OS, StringRef());
-      // Multiply by 8 for the number of bits.
-      OS << ") * 8";
-    }
-    OS << "))) ";
-    printBefore(T->getElementType(), OS);
-    break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    // FIXME: We prefer to print the size directly here, but have no way
-    // to get the size of the type.
-    OS << "__attribute__((__riscv_rvv_vector_bits__(";
-    if (T->getSizeExpr()) {
-      T->getSizeExpr()->printPretty(OS, nullptr, Policy);
       OS << " * sizeof(";
       print(T->getElementType(), OS, StringRef());
       // Multiply by 8 for the number of bits.
@@ -1088,26 +1053,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_PreserveNone:
       OS << " __attribute__((preserve_none))";
       break;
-    case CC_RISCVVectorCall:
-      OS << "__attribute__((riscv_vector_cc))";
-      break;
-#define CC_VLS_CASE(ABI_VLEN)                                                  \
-  case CC_RISCVVLSCall_##ABI_VLEN:                                             \
-    OS << "__attribute__((riscv_vls_cc" #ABI_VLEN "))";                        \
-    break;
-      CC_VLS_CASE(32)
-      CC_VLS_CASE(64)
-      CC_VLS_CASE(128)
-      CC_VLS_CASE(256)
-      CC_VLS_CASE(512)
-      CC_VLS_CASE(1024)
-      CC_VLS_CASE(2048)
-      CC_VLS_CASE(4096)
-      CC_VLS_CASE(8192)
-      CC_VLS_CASE(16384)
-      CC_VLS_CASE(32768)
-      CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
     }
   }
 
@@ -2514,10 +2459,6 @@ std::string Qualifiers::getAddrSpaceAsString(LangAS AS) {
     return "__uptr __ptr32";
   case LangAS::ptr64:
     return "__ptr64";
-  case LangAS::wasm_funcref:
-    return "__funcref";
-  case LangAS::amdgpu_barrier:
-    return "amdgpu_barrier";
   default:
     return std::to_string(toTargetAddressSpace(AS));
   }

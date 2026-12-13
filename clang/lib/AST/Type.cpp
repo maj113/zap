@@ -2223,12 +2223,7 @@ bool Type::hasIntegerRepresentation() const {
     const auto *VT = cast<BuiltinType>(CanonicalType);
     return VT->getKind() == BuiltinType::SveBool ||
            (VT->getKind() >= BuiltinType::SveInt8 &&
-            VT->getKind() <= BuiltinType::SveUint64);
-  }
-  if (CanonicalType->isRVVVLSBuiltinType()) {
-    const auto *VT = cast<BuiltinType>(CanonicalType);
-    return (VT->getKind() >= BuiltinType::RvvInt8mf8 &&
-            VT->getKind() <= BuiltinType::RvvUint64m8);
+             VT->getKind() <= BuiltinType::SveUint64);
   }
 
   return isIntegerType();
@@ -2722,46 +2717,11 @@ bool Type::isAlwaysIncompleteType() const {
   return true;
 }
 
-bool Type::isSizelessBuiltinType() const {
-  if (isSizelessVectorType())
-    return true;
+bool Type::isSizelessBuiltinType() const { return isSVESizelessBuiltinType(); }
 
-  if (const BuiltinType *BT = getAs<BuiltinType>()) {
-    switch (BT->getKind()) {
-      // WebAssembly reference types
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-      // AMDGPU feature predicate type
-    case BuiltinType::AMDGPUFeaturePredicate:
-      return true;
-    default:
-      return false;
-    }
-  }
-  return false;
-}
+bool Type::isSizelessType() const { return isSVESizelessBuiltinType(); }
 
-bool Type::isWebAssemblyExternrefType() const {
-  if (const auto *BT = getAs<BuiltinType>())
-    return BT->getKind() == BuiltinType::WasmExternRef;
-  return false;
-}
-
-bool Type::isWebAssemblyTableType() const {
-  if (const auto *ATy = dyn_cast<ArrayType>(this))
-    return ATy->getElementType().isWebAssemblyReferenceType();
-
-  if (const auto *PTy = dyn_cast<PointerType>(this))
-    return PTy->getPointeeType().isWebAssemblyReferenceType();
-
-  return false;
-}
-
-bool Type::isSizelessType() const { return isSizelessBuiltinType(); }
-
-bool Type::isSizelessVectorType() const {
-  return isSVESizelessBuiltinType() || isRVVSizelessBuiltinType();
-}
+bool Type::isSizelessVectorType() const { return isSVESizelessBuiltinType(); }
 
 bool Type::isSVESizelessBuiltinType() const {
   if (const BuiltinType *BT = getAs<BuiltinType>()) {
@@ -2777,19 +2737,6 @@ bool Type::isSVESizelessBuiltinType() const {
   case BuiltinType::Id:                                                        \
     return true;
 #include "clang/Basic/AArch64ACLETypes.def"
-    default:
-      return false;
-    }
-  }
-  return false;
-}
-
-bool Type::isRVVSizelessBuiltinType() const {
-  if (const BuiltinType *BT = getAs<BuiltinType>()) {
-    switch (BT->getKind()) {
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-      return true;
     default:
       return false;
     }
@@ -2824,14 +2771,7 @@ bool Type::isSveVLSBuiltinType() const {
 
 QualType Type::getSizelessVectorEltType(const ASTContext &Ctx) const {
   assert(isSizelessVectorType() && "Must be sizeless vector type");
-  // Currently supports SVE and RVV
-  if (isSVESizelessBuiltinType())
-    return getSveEltType(Ctx);
-
-  if (isRVVSizelessBuiltinType())
-    return getRVVEltType(Ctx);
-
-  llvm_unreachable("Unhandled type");
+  return getSveEltType(Ctx);
 }
 
 QualType Type::getSveEltType(const ASTContext &Ctx) const {
@@ -2845,41 +2785,6 @@ QualType Type::getSveEltType(const ASTContext &Ctx) const {
     return Ctx.UnsignedCharTy;
   else
     return Ctx.getBuiltinVectorTypeInfo(BTy).ElementType;
-}
-
-bool Type::isRVVVLSBuiltinType() const {
-  if (const BuiltinType *BT = getAs<BuiltinType>()) {
-    switch (BT->getKind()) {
-#define RVV_VECTOR_TYPE(Name, Id, SingletonId, NumEls, ElBits, NF, IsSigned,   \
-                        IsFP, IsBF)                                            \
-  case BuiltinType::Id:                                                        \
-    return NF == 1;
-#define RVV_PREDICATE_TYPE(Name, Id, SingletonId, NumEls)                      \
-  case BuiltinType::Id:                                                        \
-    return true;
-#include "clang/Basic/RISCVVTypes.def"
-    default:
-      return false;
-    }
-  }
-  return false;
-}
-
-QualType Type::getRVVEltType(const ASTContext &Ctx) const {
-  assert(isRVVVLSBuiltinType() && "unsupported type!");
-
-  const BuiltinType *BTy = castAs<BuiltinType>();
-
-  switch (BTy->getKind()) {
-#define RVV_PREDICATE_TYPE(Name, Id, SingletonId, NumEls)                      \
-  case BuiltinType::Id:                                                        \
-    return Ctx.UnsignedCharTy;
-  default:
-    return Ctx.getBuiltinVectorTypeInfo(BTy).ElementType;
-#include "clang/Basic/RISCVVTypes.def"
-  }
-
-  llvm_unreachable("Unhandled type");
 }
 
 bool QualType::isPODType(const ASTContext &Context) const {
@@ -3130,20 +3035,6 @@ bool QualType::hasNonTrivialToPrimitiveDestructCUnion(const RecordDecl *RD) {
 
 bool QualType::hasNonTrivialToPrimitiveCopyCUnion(const RecordDecl *RD) {
   return RD->hasNonTrivialToPrimitiveCopyCUnion();
-}
-
-bool QualType::isWebAssemblyReferenceType() const {
-  return isWebAssemblyExternrefType() || isWebAssemblyFuncrefType();
-}
-
-bool QualType::isWebAssemblyExternrefType() const {
-  return getTypePtr()->isWebAssemblyExternrefType();
-}
-
-bool QualType::isWebAssemblyFuncrefType() const {
-  return getTypePtr()->isFunctionPointerType() &&
-         (getTypePtr()->getPointeeType().getAddressSpace() ==
-          LangAS::wasm_funcref);
 }
 
 bool QualType::isWrapType() const {
@@ -3721,26 +3612,6 @@ StringRef BuiltinType::getName(const PrintingPolicy &Policy) const {
   case Id:                                                                     \
     return #Name;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size)                                        \
-  case Id:                                                                     \
-    return #Name;
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  case Id:                                                                     \
-    return Name;
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId)                                       \
-  case Id:                                                                     \
-    return Name;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  case Id:                                                                     \
-    return Name;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case Id:                                                                     \
-    return Name;
-#include "clang/Basic/SPIRVTypes.def"
   }
 
   llvm_unreachable("Invalid builtin type.");
@@ -3819,24 +3690,6 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "m68k_rtd";
   case CC_PreserveNone:
     return "preserve_none";
-    // clang-format off
-  case CC_RISCVVectorCall: return "riscv_vector_cc";
-#define CC_VLS_CASE(ABI_VLEN) \
-  case CC_RISCVVLSCall_##ABI_VLEN: return "riscv_vls_cc(" #ABI_VLEN ")";
-  CC_VLS_CASE(32)
-  CC_VLS_CASE(64)
-  CC_VLS_CASE(128)
-  CC_VLS_CASE(256)
-  CC_VLS_CASE(512)
-  CC_VLS_CASE(1024)
-  CC_VLS_CASE(2048)
-  CC_VLS_CASE(4096)
-  CC_VLS_CASE(8192)
-  CC_VLS_CASE(16384)
-  CC_VLS_CASE(32768)
-  CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-    // clang-format on
   }
 
   llvm_unreachable("Invalid calling convention.");
@@ -5319,16 +5172,6 @@ bool Type::canHaveNullability(bool ResultIfUnknown) const {
     case BuiltinType::ObjCSel:
 #define SVE_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
     case BuiltinType::BuiltinFn:
     case BuiltinType::NullPtr:
     case BuiltinType::MetaInfo:
@@ -5538,31 +5381,6 @@ bool Type::isCARCBridgableType() const {
 
   QualType Pointee = Pointer->getPointeeType();
   return Pointee->isVoidType() || Pointee->isRecordType();
-}
-
-static bool isAMDGPUNamedBarrierTypeImpl(const Type *Ty, bool AllowWrappers) {
-  // This query does not care about qualifiers at all.
-  Ty = Ty->getUnqualifiedDesugaredType();
-
-  // Unwrap arrays.
-  while (isa<ArrayType>(Ty))
-    Ty = Ty->getArrayElementTypeNoTypeQual()->getUnqualifiedDesugaredType();
-
-  if (const auto *BT = dyn_cast<BuiltinType>(Ty))
-    return BT->getKind() == BuiltinType::AMDGPUNamedWorkgroupBarrier;
-  if (AllowWrappers) {
-    if (const auto *RT = dyn_cast<RecordType>(Ty))
-      return RT->getDecl()->hasAttr<AMDGPUNamedBarrierWrapperAttr>();
-  }
-  return false;
-}
-
-bool Type::isAMDGPUNamedBarrierType() const {
-  return isAMDGPUNamedBarrierTypeImpl(this, /*AllowWrappers=*/false);
-}
-
-bool Type::isAMDGPUNamedBarrierTypeOrWrapper() const {
-  return isAMDGPUNamedBarrierTypeImpl(this, /*AllowWrappers=*/true);
 }
 
 bool Type::hasSizedVLAType() const {

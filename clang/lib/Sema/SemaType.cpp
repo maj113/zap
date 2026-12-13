@@ -1770,12 +1770,6 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   if (getLangOpts().ObjCAutoRefCount)
     T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ true);
 
-  // In WebAssembly, references to tables are illegal.
-  if (T->isWebAssemblyTableType()) {
-    Diag(Loc, diag::err_wasm_table_pr) << 1;
-    return QualType();
-  }
-
   // Handle restrict on references.
   if (LValueRef)
     return Context.getLValueReferenceType(T, SpelledAsLValue);
@@ -1955,13 +1949,12 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
   } else {
     // C99 6.7.5.2p1: If the element type is an incomplete or function type,
     // reject it (e.g. void ary[7], struct foo ary[7], void ary[7]())
-    if (!T.isWebAssemblyReferenceType() &&
-        RequireCompleteSizedType(Loc, T,
+    if (RequireCompleteSizedType(Loc, T,
                                  diag::err_array_incomplete_or_sizeless_type))
       return QualType();
   }
 
-  if (T->isSizelessType() && !T.isWebAssemblyReferenceType()) {
+  if (T->isSizelessType()) {
     Diag(Loc, diag::err_array_incomplete_or_sizeless_type) << 1 << T;
     return QualType();
   }
@@ -2103,7 +2096,7 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
               << ArraySize->getSourceRange();
         return QualType();
       }
-      if (ConstVal == 0 && !T.isWebAssemblyReferenceType()) {
+      if (ConstVal == 0) {
         // GCC accepts zero sized static arrays. We allow them when
         // we're not in a SFINAE context.
         Diag(ArraySize->getBeginLoc(),
@@ -2488,9 +2481,6 @@ QualType Sema::BuildFunctionType(QualType T,
       // Disallow half FP arguments.
       Diag(Loc, diag::err_parameters_retval_cannot_have_fp16_type) << 0 <<
         FixItHint::CreateInsertion(Loc, "*");
-      Invalid = true;
-    } else if (ParamType->isWebAssemblyTableType()) {
-      Diag(Loc, diag::err_wasm_table_as_function_parameter);
       Invalid = true;
     } else if (ParamType.getPointerAuth()) {
       // __ptrauth is illegal on a function return type.

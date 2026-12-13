@@ -1725,12 +1725,6 @@ def NoOutline : DeclOrStmtAttr {
   let SimpleHandler = true;
 }
 
-def AMDGPUNamedBarrierWrapper : InheritableAttr {
-  let Spellings = [];
-  let Args = [];
-  let SemaHandler = 0;
-}
-
 def BTFDeclTag : InheritableAttr {
   let Spellings = [Clang<"btf_decl_tag">];
   let Args = [StringArgument<"BTFDeclTag">];

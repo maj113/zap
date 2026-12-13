@@ -560,8 +560,6 @@ private:
   void mangleAArch64NeonVectorType(const DependentVectorType *T);
   void mangleAArch64FixedSveVectorType(const VectorType *T);
   void mangleAArch64FixedSveVectorType(const DependentVectorType *T);
-  void mangleRISCVFixedRVVVectorType(const VectorType *T);
-  void mangleRISCVFixedRVVVectorType(const DependentVectorType *T);
 
   void mangleIntegerLiteral(QualType T, const llvm::APSInt &Value);
   void mangleFloatLiteral(QualType T, const llvm::APFloat &V);
@@ -3476,32 +3474,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
     Out << (type_name == #Name ? "u" : "") << type_name.size() << type_name;   \
     break;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size)                                        \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(#Name);                                                   \
-    break;
-#include "clang/Basic/PPCTypes.def"
-    // TODO: Check the mangling scheme for RISC-V V.
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_REF_TYPE(InternalName, MangledName, Id, SingletonId, AS)          \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(MangledName);                                             \
-    break;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/SPIRVTypes.def"
   }
 }
 
@@ -3523,21 +3495,6 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_PreserveAll:
   case CC_M68kRTD:
   case CC_PreserveNone:
-  case CC_RISCVVectorCall:
-#define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
     // FIXME: we should be mangling all of the above.
     return "";
 
@@ -4171,86 +4128,6 @@ void CXXNameMangler::mangleAArch64FixedSveVectorType(
       << UnsupportedItaniumManglingKind::DependentFixedLengthSVEVector;
 }
 
-void CXXNameMangler::mangleRISCVFixedRVVVectorType(const VectorType *T) {
-  assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-         "expected fixed-length RVV vector!");
-
-  QualType EltType = T->getElementType();
-  assert(EltType->isBuiltinType() &&
-         "expected builtin type for fixed-length RVV vector!");
-
-  SmallString<20> TypeNameStr;
-  llvm::raw_svector_ostream TypeNameOS(TypeNameStr);
-  TypeNameOS << "__rvv_";
-  switch (cast<BuiltinType>(EltType)->getKind()) {
-  case BuiltinType::SChar:
-    TypeNameOS << "int8";
-    break;
-  case BuiltinType::UChar:
-    if (isRVVFixedLengthDataVectorKind(T->getVectorKind()))
-      TypeNameOS << "uint8";
-    else
-      TypeNameOS << "bool";
-    break;
-  case BuiltinType::Short:
-    TypeNameOS << "int16";
-    break;
-  case BuiltinType::UShort:
-    TypeNameOS << "uint16";
-    break;
-  case BuiltinType::Int:
-    TypeNameOS << "int32";
-    break;
-  case BuiltinType::UInt:
-    TypeNameOS << "uint32";
-    break;
-  case BuiltinType::Long:
-  case BuiltinType::LongLong:
-    TypeNameOS << "int64";
-    break;
-  case BuiltinType::ULong:
-  case BuiltinType::ULongLong:
-    TypeNameOS << "uint64";
-    break;
-  case BuiltinType::Float16:
-    TypeNameOS << "float16";
-    break;
-  case BuiltinType::Float:
-    TypeNameOS << "float32";
-    break;
-  case BuiltinType::Double:
-    TypeNameOS << "float64";
-    break;
-  case BuiltinType::BFloat16:
-    TypeNameOS << "bfloat16";
-    break;
-  default:
-    llvm_unreachable("unexpected element type for fixed-length RVV vector!");
-  }
-
-  // A mask typedef is mangled with its lane count, which is less than its
-  // size in bits when it fits in a single byte.
-  unsigned VecSizeInBits = isRVVFixedLengthMaskVectorKind(T->getVectorKind())
-                               ? T->getRVVFixedLengthMaskLanes()
-                               : getASTContext().getTypeInfo(T).Width;
-
-  // Append the LMUL suffix of a data type, or the ratio of a mask type. Both
-  // are recorded in the vector kind, so the mangled name names the type the
-  // typedef was written against and does not depend on VLEN.
-  TypeNameOS << getRVVFixedLengthString(T->getVectorKind()) << "_t";
-
-  Out << "9__RVV_VLSI";
-  mangleVendorType(TypeNameStr);
-  Out << "Lj" << VecSizeInBits << "EE";
-}
-
-void CXXNameMangler::mangleRISCVFixedRVVVectorType(
-    const DependentVectorType *T) {
-  DiagnosticsEngine &Diags = Context.getDiags();
-  Diags.Report(T->getAttributeLoc(), diag::err_unsupported_itanium_mangling)
-      << UnsupportedItaniumManglingKind::DependentFixedLengthRVVVectorType;
-}
-
 // GNU extension: vector types
 // <type>                  ::= <vector-type>
 // <vector-type>           ::= Dv <positive dimension number> _
@@ -4274,9 +4151,6 @@ void CXXNameMangler::mangleType(const VectorType *T) {
   } else if (T->getVectorKind() == VectorKind::SveFixedLengthData ||
              T->getVectorKind() == VectorKind::SveFixedLengthPredicate) {
     mangleAArch64FixedSveVectorType(T);
-    return;
-  } else if (isRVVFixedLengthVectorKind(T->getVectorKind())) {
-    mangleRISCVFixedRVVVectorType(T);
     return;
   }
   Out << "Dv" << T->getNumElements() << '_';
@@ -4303,9 +4177,6 @@ void CXXNameMangler::mangleType(const DependentVectorType *T) {
   } else if (T->getVectorKind() == VectorKind::SveFixedLengthData ||
              T->getVectorKind() == VectorKind::SveFixedLengthPredicate) {
     mangleAArch64FixedSveVectorType(T);
-    return;
-  } else if (isRVVFixedLengthDataVectorKind(T->getVectorKind())) {
-    mangleRISCVFixedRVVVectorType(T);
     return;
   }
 
