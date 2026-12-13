@@ -98,30 +98,6 @@ MDNode *MMRAMetadata::combine(LLVMContext &Ctx, const MMRAMetadata &A,
   return MDTuple::get(Ctx, Result);
 }
 
-bool MMRAMetadata::hasTag(StringRef Prefix, StringRef Suffix) const {
-  return Tags.count({Prefix, Suffix});
-}
-
-bool MMRAMetadata::isCompatibleWith(const MMRAMetadata &Other) const {
-  // Two sets of tags are compatible iff, for every unique tag prefix P
-  // present in at least one set:
-  //   - the other set contains no tag with prefix P, or
-  //   - at least one tag with prefix P is common to both sets.
-
-  StringMap<bool> PrefixStatuses;
-  for (const auto &[P, S] : Tags)
-    PrefixStatuses[P] |= (Other.hasTag(P, S) || !Other.hasTagWithPrefix(P));
-  for (const auto &[P, S] : Other)
-    PrefixStatuses[P] |= (hasTag(P, S) || !hasTagWithPrefix(P));
-
-  for (auto &[Prefix, Status] : PrefixStatuses) {
-    if (!Status)
-      return false;
-  }
-
-  return true;
-}
-
 bool MMRAMetadata::hasTagWithPrefix(StringRef Prefix) const {
   for (const auto &[P, S] : Tags)
     if (P == Prefix)

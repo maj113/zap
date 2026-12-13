@@ -134,14 +134,6 @@ public:
   // modified.
   //
 
-  /// Unlink the function from this module, returning it.
-  ///
-  /// Because this removes the function from the module, the call graph node is
-  /// destroyed.  This is only valid if the function does not call any other
-  /// functions (ie, there are no edges in it's CGN).  The easiest way to do
-  /// this is to dropAllReferences before calling this.
-  LLVM_ABI Function *removeFunctionFromModule(CallGraphNode *CGN);
-
   /// Similar to operator[], but this will insert a new CallGraphNode for
   /// \c F if one does not already exist.
   LLVM_ABI CallGraphNode *getOrInsertFunction(const Function *F);
@@ -333,16 +325,6 @@ public:
   // Functions to keep a call graph up to date with a function that has been
   // modified.
   //
-
-  /// Unlink the function from this module, returning it.
-  ///
-  /// Because this removes the function from the module, the call graph node is
-  /// destroyed.  This is only valid if the function does not call any other
-  /// functions (ie, there are no edges in it's CGN).  The easiest way to do
-  /// this is to dropAllReferences before calling this.
-  Function *removeFunctionFromModule(CallGraphNode *CGN) {
-    return G->removeFunctionFromModule(CGN);
-  }
 
   /// Similar to operator[], but this will insert a new CallGraphNode for
   /// \c F if one does not already exist.

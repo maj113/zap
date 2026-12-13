@@ -137,10 +137,6 @@ public:
   /// scope names are ordered by increasing synchronization scope IDs.
   LLVM_ABI void getSyncScopeNames(SmallVectorImpl<StringRef> &SSNs) const;
 
-  /// getSyncScopeName - Returns the name of a SyncScope::ID
-  /// registered with LLVMContext, if any.
-  LLVM_ABI std::optional<StringRef> getSyncScopeName(SyncScope::ID Id) const;
-
   /// Define the GC for a function
   LLVM_ABI void setGC(const Function &Fn, std::string GCName);
 

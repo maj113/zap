@@ -121,15 +121,6 @@ public:
   /// isOutput - Returns true if this is an output dependence.
   bool isOutput() const;
 
-  /// isFlow - Returns true if this is a flow (aka true) dependence.
-  bool isFlow() const;
-
-  /// isAnti - Returns true if this is an anti dependence.
-  bool isAnti() const;
-
-  /// isOrdered - Returns true if dependence is Output, Flow, or Anti
-  bool isOrdered() const { return isOutput() || isFlow() || isAnti(); }
-
   /// isUnordered - Returns true if dependence is Input
   bool isUnordered() const { return isInput(); }
 

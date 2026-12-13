@@ -574,20 +574,6 @@ public:
                                         bool IsVolatile = false,
                                         const AAMDNodes &AAInfo = AAMDNodes());
 
-  LLVM_ABI CallInst *CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                  Value *ArraySize,
-                                  ArrayRef<OperandBundleDef> OpB,
-                                  Function *MallocF = nullptr,
-                                  const Twine &Name = "");
-
-  /// CreateMalloc - Generate the IR for a call to malloc:
-  /// 1. Compute the malloc call's argument as AllocSize, possibly multiplied
-  ///    by the array size if the array size is not constant 1.
-  /// 2. Call malloc with that argument.
-  LLVM_ABI CallInst *CreateMalloc(Type *IntPtrTy, Value *AllocSize,
-                                  Value *ArraySize, Function *MallocF = nullptr,
-                                  const Twine &Name = "");
-
   /// Create and insert a memcpy between the specified pointers.
   ///
   /// If the pointers aren't i8*, they will be converted.  If alias metadata is
