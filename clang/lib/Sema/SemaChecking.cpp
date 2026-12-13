@@ -4150,26 +4150,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
   return TheCallResult;
 }
 
-bool Sema::ValueIsRunOfOnes(CallExpr *TheCall, unsigned ArgNum) {
-  llvm::APSInt Result;
-  // We can't check the value of a dependent argument.
-  Expr *Arg = TheCall->getArg(ArgNum);
-  if (Arg->isTypeDependent() || Arg->isValueDependent())
-    return false;
-
-  // Check constant-ness first.
-  if (BuiltinConstantArg(TheCall, ArgNum, Result))
-    return true;
-
-  // Check contiguous run of 1s, 0xFF0000FF is also a run of 1s.
-  if (Result.isShiftedMask() || (~Result).isShiftedMask())
-    return false;
-
-  return Diag(TheCall->getBeginLoc(),
-              diag::err_argument_not_contiguous_bit_field)
-         << ArgNum << Arg->getSourceRange();
-}
-
 bool Sema::getFormatStringInfo(const Decl *D, unsigned FormatIdx,
                                unsigned FirstArg, FormatStringInfo *FSI) {
   bool HasImplicitThisParam = hasImplicitObjectParameter(D);
@@ -6759,99 +6739,6 @@ bool Sema::BuiltinConstantArgMultiple(CallExpr *TheCall, unsigned ArgNum,
            << Num << Arg->getSourceRange();
 
   return false;
-}
-
-bool Sema::BuiltinConstantArgPower2(CallExpr *TheCall, unsigned ArgNum) {
-  llvm::APSInt Result;
-
-  // We can't check the value of a dependent argument.
-  Expr *Arg = TheCall->getArg(ArgNum);
-  if (Arg->isTypeDependent() || Arg->isValueDependent())
-    return false;
-
-  // Check constant-ness first.
-  if (BuiltinConstantArg(TheCall, ArgNum, Result))
-    return true;
-
-  if (Result.isPowerOf2())
-    return false;
-
-  return Diag(TheCall->getBeginLoc(), diag::err_argument_not_power_of_2)
-         << Arg->getSourceRange();
-}
-
-static bool IsShiftedByte(llvm::APSInt Value) {
-  if (Value.isNegative())
-    return false;
-
-  // Check if it's a shifted byte, by shifting it down
-  while (true) {
-    // If the value fits in the bottom byte, the check passes.
-    if (Value < 0x100)
-      return true;
-
-    // Otherwise, if the value has _any_ bits in the bottom byte, the check
-    // fails.
-    if ((Value & 0xFF) != 0)
-      return false;
-
-    // If the bottom 8 bits are all 0, but something above that is nonzero,
-    // then shifting the value right by 8 bits won't affect whether it's a
-    // shifted byte or not. So do that, and go round again.
-    Value >>= 8;
-  }
-}
-
-bool Sema::BuiltinConstantArgShiftedByte(CallExpr *TheCall, unsigned ArgNum,
-                                         unsigned ArgBits) {
-  llvm::APSInt Result;
-
-  // We can't check the value of a dependent argument.
-  Expr *Arg = TheCall->getArg(ArgNum);
-  if (Arg->isTypeDependent() || Arg->isValueDependent())
-    return false;
-
-  // Check constant-ness first.
-  if (BuiltinConstantArg(TheCall, ArgNum, Result))
-    return true;
-
-  // Truncate to the given size.
-  Result = Result.getLoBits(ArgBits);
-  Result.setIsUnsigned(true);
-
-  if (IsShiftedByte(Result))
-    return false;
-
-  return Diag(TheCall->getBeginLoc(), diag::err_argument_not_shifted_byte)
-         << Arg->getSourceRange();
-}
-
-bool Sema::BuiltinConstantArgShiftedByteOrXXFF(CallExpr *TheCall,
-                                               unsigned ArgNum,
-                                               unsigned ArgBits) {
-  llvm::APSInt Result;
-
-  // We can't check the value of a dependent argument.
-  Expr *Arg = TheCall->getArg(ArgNum);
-  if (Arg->isTypeDependent() || Arg->isValueDependent())
-    return false;
-
-  // Check constant-ness first.
-  if (BuiltinConstantArg(TheCall, ArgNum, Result))
-    return true;
-
-  // Truncate to the given size.
-  Result = Result.getLoBits(ArgBits);
-  Result.setIsUnsigned(true);
-
-  // Check to see if it's in either of the required forms.
-  if (IsShiftedByte(Result) ||
-      (Result > 0 && Result < 0x10000 && (Result & 0xFF) == 0xFF))
-    return false;
-
-  return Diag(TheCall->getBeginLoc(),
-              diag::err_argument_not_shifted_byte_or_xxff)
-         << Arg->getSourceRange();
 }
 
 bool Sema::BuiltinLongjmp(CallExpr *TheCall) {
@@ -16692,19 +16579,6 @@ bool Sema::BuiltinElementwiseMath(CallExpr *TheCall,
     return false;
   }
   return true;
-}
-
-bool Sema::BuiltinVectorToScalarMath(CallExpr *TheCall) {
-  std::optional<QualType> Res = BuiltinVectorMath(TheCall);
-  if (!Res)
-    return true;
-
-  if (auto *VecTy0 = (*Res)->getAs<VectorType>())
-    TheCall->setType(VecTy0->getElementType());
-  else
-    TheCall->setType(*Res);
-
-  return false;
 }
 
 static bool checkBuiltinVectorMathMixedEnums(Sema &S, Expr *LHS, Expr *RHS,

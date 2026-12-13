@@ -58,10 +58,6 @@ bool ASTNodeKind::isBaseOf(ASTNodeKind Other) const {
   return isBaseOf(KindId, Other.KindId);
 }
 
-bool ASTNodeKind::isBaseOf(ASTNodeKind Other, unsigned *Distance) const {
-  return isBaseOf(KindId, Other.KindId, Distance);
-}
-
 bool ASTNodeKind::isBaseOf(NodeKindId Base, NodeKindId Derived) {
   if (Base == NKI_None || Derived == NKI_None)
     return false;
@@ -71,47 +67,7 @@ bool ASTNodeKind::isBaseOf(NodeKindId Base, NodeKindId Derived) {
   return Derived == Base;
 }
 
-bool ASTNodeKind::isBaseOf(NodeKindId Base, NodeKindId Derived,
-                           unsigned *Distance) {
-  if (Base == NKI_None || Derived == NKI_None) return false;
-  unsigned Dist = 0;
-  while (Derived != Base && Derived != NKI_None) {
-    Derived = AllKindInfo[Derived].ParentId;
-    ++Dist;
-  }
-  if (Distance)
-    *Distance = Dist;
-  return Derived == Base;
-}
-
-ASTNodeKind ASTNodeKind::getCladeKind() const {
-  NodeKindId LastId = KindId;
-  while (LastId) {
-    NodeKindId ParentId = AllKindInfo[LastId].ParentId;
-    if (ParentId == NKI_None)
-      return LastId;
-    LastId = ParentId;
-  }
-  return NKI_None;
-}
-
 StringRef ASTNodeKind::asStringRef() const { return AllKindInfo[KindId].Name; }
-
-ASTNodeKind ASTNodeKind::getMostDerivedType(ASTNodeKind Kind1,
-                                            ASTNodeKind Kind2) {
-  if (Kind1.isBaseOf(Kind2)) return Kind2;
-  if (Kind2.isBaseOf(Kind1)) return Kind1;
-  return ASTNodeKind();
-}
-
-ASTNodeKind ASTNodeKind::getMostDerivedCommonAncestor(ASTNodeKind Kind1,
-                                                      ASTNodeKind Kind2) {
-  NodeKindId Parent = Kind1.KindId;
-  while (!isBaseOf(Parent, Kind2.KindId) && Parent != NKI_None) {
-    Parent = AllKindInfo[Parent].ParentId;
-  }
-  return ASTNodeKind(Parent);
-}
 
 ASTNodeKind ASTNodeKind::getFromNode(const Decl &D) {
   switch (D.getKind()) {
@@ -165,101 +121,3 @@ ASTNodeKind ASTNodeKind::getFromNode(const Attr &A) {
   llvm_unreachable("invalid attr kind");
 }
 
-void DynTypedNode::print(llvm::raw_ostream &OS,
-                         const PrintingPolicy &PP) const {
-  if (const TemplateArgument *TA = get<TemplateArgument>())
-    TA->print(PP, OS, /*IncludeType*/ true);
-  else if (const TemplateArgumentLoc *TAL = get<TemplateArgumentLoc>())
-    TAL->getArgument().print(PP, OS, /*IncludeType*/ true);
-  else if (const TemplateName *TN = get<TemplateName>())
-    TN->print(OS, PP);
-  else if (const NestedNameSpecifier *NNS = get<NestedNameSpecifier>())
-    NNS->print(OS, PP);
-  else if (const NestedNameSpecifierLoc *NNSL = get<NestedNameSpecifierLoc>()) {
-    if (NestedNameSpecifier NNS = NNSL->getNestedNameSpecifier())
-      NNS.print(OS, PP);
-    else
-      OS << "(empty NestedNameSpecifierLoc)";
-  } else if (const QualType *QT = get<QualType>())
-    QT->print(OS, PP);
-  else if (const TypeLoc *TL = get<TypeLoc>())
-    TL->getType().print(OS, PP);
-  else if (const Decl *D = get<Decl>())
-    D->print(OS, PP);
-  else if (const Stmt *S = get<Stmt>())
-    S->printPretty(OS, nullptr, PP);
-  else if (const Type *T = get<Type>())
-    QualType(T, 0).print(OS, PP);
-  else if (const Attr *A = get<Attr>())
-    A->printPretty(OS, PP);
-  else if (const ObjCProtocolLoc *P = get<ObjCProtocolLoc>())
-    P->getProtocol()->print(OS, PP);
-  else if (const ConceptReference *C = get<ConceptReference>())
-    C->print(OS, PP);
-  else
-    OS << "Unable to print values of type " << NodeKind.asStringRef() << "\n";
-}
-
-void DynTypedNode::dump(llvm::raw_ostream &OS,
-                        const ASTContext &Context) const {
-  if (const Decl *D = get<Decl>())
-    D->dump(OS);
-  else if (const Stmt *S = get<Stmt>())
-    S->dump(OS, Context);
-  else if (const Type *T = get<Type>())
-    T->dump(OS, Context);
-  else if (const ConceptReference *C = get<ConceptReference>())
-    C->dump(OS, Context);
-  else if (const TypeLoc *TL = get<TypeLoc>())
-    TL->dump(OS, Context);
-  else
-    OS << "Unable to dump values of type " << NodeKind.asStringRef() << "\n";
-}
-
-SourceRange DynTypedNode::getSourceRange(bool IncludeQualifier) const {
-  if (const CXXCtorInitializer *CCI = get<CXXCtorInitializer>())
-    return CCI->getSourceRange();
-  if (const NestedNameSpecifierLoc *NNSL = get<NestedNameSpecifierLoc>())
-    return NNSL->getSourceRange();
-  if (const TypeLoc *TL = get<TypeLoc>()) {
-    if (IncludeQualifier)
-      return TL->getSourceRange();
-    switch (TL->getTypeLocClass()) {
-    case TypeLoc::DependentName:
-      return TL->castAs<DependentNameTypeLoc>().getNameLoc();
-    case TypeLoc::TemplateSpecialization: {
-      auto T = TL->castAs<TemplateSpecializationTypeLoc>();
-      return SourceRange(T.getTemplateNameLoc(), T.getEndLoc());
-    }
-    case TypeLoc::Enum:
-    case TypeLoc::Record:
-    case TypeLoc::InjectedClassName:
-      return TL->castAs<TagTypeLoc>().getNameLoc();
-    case TypeLoc::Typedef:
-      return TL->castAs<TypedefTypeLoc>().getNameLoc();
-    case TypeLoc::UnresolvedUsing:
-      return TL->castAs<UnresolvedUsingTypeLoc>().getNameLoc();
-    case TypeLoc::Using:
-      return TL->castAs<UsingTypeLoc>().getNameLoc();
-    default:
-      return TL->getSourceRange();
-    }
-  }
-  if (const Decl *D = get<Decl>())
-    return D->getSourceRange();
-  if (const Stmt *S = get<Stmt>())
-    return S->getSourceRange();
-  if (const TemplateArgumentLoc *TAL = get<TemplateArgumentLoc>())
-    return TAL->getSourceRange();
-  if (const auto *CBS = get<CXXBaseSpecifier>())
-    return CBS->getSourceRange();
-  if (const auto *A = get<Attr>())
-    return A->getRange();
-  if (const ObjCProtocolLoc *P = get<ObjCProtocolLoc>())
-    return P->getSourceRange();
-  if (const ConceptReference *C = get<ConceptReference>())
-    return C->getSourceRange();
-  if (const OffsetOfNode *O = get<OffsetOfNode>())
-    return O->getSourceRange();
-  return SourceRange();
-}

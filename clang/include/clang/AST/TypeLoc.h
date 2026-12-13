@@ -190,18 +190,10 @@ public:
   /// pointer types, but not through decltype or typedefs.
   AutoTypeLoc getContainedAutoTypeLoc() const;
 
-  /// Get the SourceLocation of the template keyword (if any).
-  SourceLocation getTemplateKeywordLoc() const;
-
   /// If this type represents a qualified-id, this returns it's nested name
   /// specifier. For example, for the qualified-id "foo::bar::baz", this returns
   /// "foo::bar". Returns null if this type represents an unqualified-id.
   NestedNameSpecifierLoc getPrefix() const;
-
-  /// This returns the position of the type after any elaboration, such as the
-  /// 'struct' keyword. This may be the position of the name qualifiers,
-  /// 'template' keyword, or the name location otherwise.
-  SourceLocation getNonElaboratedBeginLoc() const;
 
   /// Initializes this to state that every location in this
   /// type is the given location.
@@ -242,9 +234,6 @@ public:
   /// Find the location of the nullability specifier (__nonnull,
   /// __nullable, or __null_unspecifier), if there is one.
   SourceLocation findNullabilityLoc() const;
-
-  void dump() const;
-  void dump(llvm::raw_ostream &, const ASTContext &) const;
 
 private:
   static bool isKind(const TypeLoc&) {
@@ -794,9 +783,6 @@ class TagTypeLoc : public ConcreteTypeLoc<UnqualTypeLoc, TagTypeLoc, TagType,
                                           TagTypeLocInfo> {
 public:
   TagDecl *getDecl() const { return getTypePtr()->getDecl(); }
-
-  /// True if the tag was defined in this type specifier.
-  bool isDefinition() const;
 
   SourceLocation getElaboratedKeywordLoc() const {
     return getLocalData()->ElaboratedKWLoc;

@@ -418,7 +418,6 @@ class Sema;
                                    bool AllowRelaxedEval = false) const;
     bool isPointerConversionToBool() const;
     bool isPointerConversionToVoidPointer(ASTContext& Context) const;
-    void dump() const;
   };
 
   /// UserDefinedConversionSequence - Represents a user-defined
@@ -463,8 +462,6 @@ class Sema;
     /// the same as \c ConversionFunction or it might be a using declaration
     /// that refers to \c ConversionFunction.
     DeclAccessPair FoundConversionFunction;
-
-    void dump() const;
   };
 
   /// Represents an ambiguous user-defined conversion sequence.
@@ -801,8 +798,6 @@ class Sema;
     void DiagnoseAmbiguousConversion(Sema &S,
                                      SourceLocation CaretLoc,
                                      const PartialDiagnostic &PDiag) const;
-
-    void dump() const;
   };
 
   enum OverloadFailureKind {

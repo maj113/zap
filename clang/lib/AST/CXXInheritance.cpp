@@ -371,35 +371,6 @@ bool CXXRecordDecl::FindVirtualBaseClass(const CXXBaseSpecifier *Specifier,
                  ->getCanonicalDecl() == BaseRecord;
 }
 
-static bool isOrdinaryMember(const NamedDecl *ND) {
-  return ND->isInIdentifierNamespace(Decl::IDNS_Ordinary | Decl::IDNS_Tag |
-                                     Decl::IDNS_Member);
-}
-
-static bool findOrdinaryMember(const CXXRecordDecl *RD, CXXBasePath &Path,
-                               DeclarationName Name) {
-  Path.Decls = RD->lookup(Name).begin();
-  for (DeclContext::lookup_iterator I = Path.Decls, E = I.end(); I != E; ++I)
-    if (isOrdinaryMember(*I))
-      return true;
-
-  return false;
-}
-
-bool CXXRecordDecl::hasMemberName(DeclarationName Name) const {
-  CXXBasePath P;
-  if (findOrdinaryMember(this, P, Name))
-    return true;
-
-  CXXBasePaths Paths(false, false, false);
-  return lookupInBases(
-      [Name](const CXXBaseSpecifier *Specifier, CXXBasePath &Path) {
-        return findOrdinaryMember(Specifier->getType()->castAsCXXRecordDecl(),
-                                  Path, Name);
-      },
-      Paths);
-}
-
 void OverridingMethods::add(unsigned OverriddenSubobject,
                             UniqueVirtualMethod Overriding) {
   SmallVectorImpl<UniqueVirtualMethod> &SubobjectOverrides

@@ -196,24 +196,6 @@ void Decl::setInvalidDecl(bool Invalid) {
   }
 }
 
-bool DeclContext::hasValidDeclKind() const {
-  switch (getDeclKind()) {
-#define DECL(DERIVED, BASE) case Decl::DERIVED: return true;
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
-  }
-  return false;
-}
-
-const char *DeclContext::getDeclKindName() const {
-  switch (getDeclKind()) {
-#define DECL(DERIVED, BASE) case Decl::DERIVED: return #DERIVED;
-#define ABSTRACT_DECL(DECL)
-#include "clang/AST/DeclNodes.inc"
-  }
-  llvm_unreachable("Declaration context not in DeclNodes.inc!");
-}
-
 bool Decl::StatisticsEnabled = false;
 void Decl::EnableStatistics() {
   StatisticsEnabled = true;
@@ -609,27 +591,6 @@ bool Decl::isReferenced() const {
       return true;
 
   return false;
-}
-
-ExternalSourceSymbolAttr *Decl::getExternalSourceSymbolAttr() const {
-  const Decl *Definition = nullptr;
-  if (auto *ID = dyn_cast<ObjCInterfaceDecl>(this)) {
-    Definition = ID->getDefinition();
-  } else if (auto *PD = dyn_cast<ObjCProtocolDecl>(this)) {
-    Definition = PD->getDefinition();
-  } else if (auto *TD = dyn_cast<TagDecl>(this)) {
-    Definition = TD->getDefinition();
-  }
-  if (!Definition)
-    Definition = this;
-
-  if (auto *attr = Definition->getAttr<ExternalSourceSymbolAttr>())
-    return attr;
-  if (auto *dcd = dyn_cast<Decl>(getDeclContext())) {
-    return dcd->getAttr<ExternalSourceSymbolAttr>();
-  }
-
-  return nullptr;
 }
 
 bool Decl::hasDefiningAttr() const {
@@ -1624,21 +1585,6 @@ DeclContext::LoadLexicalDeclsFromExternalStorage() const {
 }
 
 DeclContext::lookup_result
-ExternalASTSource::SetNoExternalVisibleDeclsForName(const DeclContext *DC,
-                                                    DeclarationName Name) {
-  ASTContext &Context = DC->getParentASTContext();
-  StoredDeclsMap *Map;
-  if (!(Map = DC->LookupPtr))
-    Map = DC->CreateStoredDeclsMap(Context);
-  if (DC->hasNeedToReconcileExternalVisibleStorage())
-    DC->reconcileExternalVisibleStorage();
-
-  (*Map)[Name].removeExternalDecls();
-
-  return DeclContext::lookup_result();
-}
-
-DeclContext::lookup_result
 ExternalASTSource::SetExternalVisibleDeclsForName(const DeclContext *DC,
                                                   DeclarationName Name,
                                                   ArrayRef<NamedDecl*> Decls) {
@@ -1670,12 +1616,6 @@ bool DeclContext::decls_empty() const {
 bool DeclContext::containsDecl(Decl *D) const {
   return (D->getLexicalDeclContext() == this &&
           (D->NextInContextAndBits.getPointer() || D == LastDecl));
-}
-
-bool DeclContext::containsDeclAndLoad(Decl *D) const {
-  if (hasExternalLexicalStorage())
-    LoadLexicalDeclsFromExternalStorage();
-  return containsDecl(D);
 }
 
 /// shouldBeHidden - Determine whether a declaration which was declared

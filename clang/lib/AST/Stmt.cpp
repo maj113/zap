@@ -201,26 +201,6 @@ Stmt::determineLikelihoodConflict(const Stmt *Then, const Stmt *Else) {
   return std::make_tuple(false, nullptr, nullptr);
 }
 
-/// Skip no-op (attributed, compound) container stmts and skip captured
-/// stmt at the top, if \a IgnoreCaptured is true.
-Stmt *Stmt::IgnoreContainers(bool IgnoreCaptured) {
-  Stmt *S = this;
-  if (IgnoreCaptured)
-    if (auto CapS = dyn_cast_or_null<CapturedStmt>(S))
-      S = CapS->getCapturedStmt();
-  while (true) {
-    if (auto AS = dyn_cast_or_null<AttributedStmt>(S))
-      S = AS->getSubStmt();
-    else if (auto CS = dyn_cast_or_null<CompoundStmt>(S)) {
-      if (CS->size() != 1)
-        break;
-      S = CS->body_back();
-    } else
-      break;
-  }
-  return S;
-}
-
 /// Strip off all label-like statements.
 ///
 /// This will strip off label statements, case statements, attributed
@@ -370,10 +350,6 @@ SourceLocation Stmt::getEndLoc() const {
 #include "clang/AST/StmtNodes.inc"
   }
   llvm_unreachable("unknown statement kind");
-}
-
-int64_t Stmt::getID(const ASTContext &Context) const {
-  return Context.getAllocator().identifyKnownAlignedObject<Stmt>(this);
 }
 
 CompoundStmt::CompoundStmt(ArrayRef<Stmt *> Stmts, FPOptionsOverride FPFeatures,
@@ -918,10 +894,6 @@ Expr *MSAsmStmt::getOutputExpr(unsigned i) {
 
 Expr *MSAsmStmt::getInputExpr(unsigned i) {
   return cast<Expr>(Exprs[i + NumOutputs]);
-}
-
-void MSAsmStmt::setInputExpr(unsigned i, Expr *E) {
-  Exprs[i + NumOutputs] = E;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1482,10 +1454,6 @@ Stmt::child_range CapturedStmt::children() {
   return child_range(getStoredStmts(), getStoredStmts() + NumCaptures);
 }
 
-Stmt::const_child_range CapturedStmt::children() const {
-  return const_child_range(getStoredStmts(), getStoredStmts() + NumCaptures);
-}
-
 CapturedDecl *CapturedStmt::getCapturedDecl() {
   return CapDeclAndKind.getPointer();
 }
@@ -1508,17 +1476,6 @@ CapturedRegionKind CapturedStmt::getCapturedRegionKind() const {
 /// Set the captured region kind.
 void CapturedStmt::setCapturedRegionKind(CapturedRegionKind Kind) {
   CapDeclAndKind.setInt(Kind);
-}
-
-bool CapturedStmt::capturesVariable(const VarDecl *Var) const {
-  for (const auto &I : captures()) {
-    if (!I.capturesVariable() && !I.capturesVariableByCopy())
-      continue;
-    if (I.getCapturedVar()->getCanonicalDecl() == Var->getCanonicalDecl())
-      return true;
-  }
-
-  return false;
 }
 
 const Stmt *LabelStmt::getInnermostLabeledStmt() const {

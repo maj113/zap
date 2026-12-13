@@ -242,10 +242,6 @@ public:
 
   const char *getCommentKindName() const;
 
-  void dump() const;
-  void dumpColor() const;
-  void dump(raw_ostream &OS, const ASTContext &Context) const;
-
   SourceRange getSourceRange() const LLVM_READONLY { return Range; }
 
   SourceLocation getBeginLoc() const LLVM_READONLY { return Range.getBegin(); }

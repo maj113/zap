@@ -594,17 +594,6 @@ const CGFunctionInfo &CodeGenTypes::arrangeBuiltinFunctionDeclaration(
                                  /*ABIInfoFD=*/nullptr);
 }
 
-const CGFunctionInfo &CodeGenTypes::arrangeDeviceKernelCallerDeclaration(
-    QualType resultType, const FunctionArgList &args) {
-  CanQualTypeList argTypes = getArgTypesForDeclaration(Context, args);
-
-  return arrangeLLVMFunctionInfo(GetReturnType(resultType), FnInfoOpts::None,
-                                 argTypes,
-                                 FunctionType::ExtInfo(CC_DeviceKernel),
-                                 /*paramInfos=*/{}, RequiredArgs::All,
-                                 /*ABIInfoFD=*/nullptr);
-}
-
 /// Arrange a call to a C++ method, passing the given arguments.
 ///
 /// numPrefixArgs is the number of ABI-specific prefix arguments we have. It
@@ -2343,13 +2332,6 @@ void CodeGenModule::getDefaultFunctionAttributes(StringRef Name,
     addMergableDefaultFunctionAttributes(CodeGenOpts, FuncAttrs);
 }
 
-void CodeGenModule::addDefaultFunctionDefinitionAttributes(
-    llvm::AttrBuilder &attrs) {
-  getDefaultFunctionAttributes(/*function name*/ "", /*optnone*/ false,
-                               /*for call*/ false, attrs);
-  GetCPUAndFeaturesAttributes(GlobalDecl(), attrs);
-}
-
 static void addNoBuiltinAttributes(llvm::AttrBuilder &FuncAttrs,
                                    const LangOptions &LangOpts,
                                    const NoBuiltinAttr *NBA = nullptr) {
@@ -2738,8 +2720,7 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     if (ReturnsTwiceFn.contains(Name))
       FuncAttrs.addAttribute(llvm::Attribute::ReturnsTwice);
 
-    // CPU/feature overrides.  addDefaultFunctionDefinitionAttributes
-    // handles these separately to set them based on the global defaults.
+    // CPU/feature overrides.
     GetCPUAndFeaturesAttributes(CalleeInfo.getCalleeDecl(), FuncAttrs);
   }
 
@@ -4241,17 +4222,6 @@ CodeGenFunction::EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
   return EmitNounwindRuntimeCall(callee, ArrayRef<llvm::Value *>(), name);
 }
 
-/// Emits a call to the given nounwind runtime function.
-llvm::CallInst *
-CodeGenFunction::EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
-                                         ArrayRef<Address> args,
-                                         const llvm::Twine &name) {
-  SmallVector<llvm::Value *, 3> values;
-  for (auto arg : args)
-    values.push_back(arg.emitRawPointer(*this));
-  return EmitNounwindRuntimeCall(callee, values, name);
-}
-
 llvm::CallInst *
 CodeGenFunction::EmitNounwindRuntimeCall(llvm::FunctionCallee callee,
                                          ArrayRef<llvm::Value *> args,
@@ -4305,41 +4275,6 @@ llvm::CallInst *CodeGenFunction::EmitRuntimeCall(llvm::FunctionCallee callee,
   assert((IsConvergent == call->isConvergent() || !IsConvergent) &&
          "runtime call convergence doesn't match its declaration");
   return call;
-}
-
-llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                                   const llvm::Twine &Name) {
-  return EmitIntrinsicCall(ID, {}, {}, Name);
-}
-
-llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                                   ArrayRef<llvm::Value *> Args,
-                                                   const llvm::Twine &Name) {
-  return EmitIntrinsicCall(ID, {}, Args, Name);
-}
-
-llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                                   ArrayRef<llvm::Type *> Types,
-                                                   ArrayRef<llvm::Value *> Args,
-                                                   const llvm::Twine &Name) {
-  llvm::Function *F =
-      llvm::Intrinsic::getOrInsertDeclaration(&CGM.getModule(), ID, Types);
-  SmallVector<llvm::OperandBundleDef> BundleList = getBundlesForFunclet(F);
-  return Builder.CreateCall(F, Args, BundleList, Name);
-}
-
-llvm::CallInst *CodeGenFunction::EmitIntrinsicCall(llvm::Intrinsic::ID ID,
-                                                   ArrayRef<llvm::Value *> Args,
-                                                   llvm::Type *RetTy,
-                                                   const llvm::Twine &Name) {
-  SmallVector<llvm::Type *> ArgTys;
-  ArgTys.reserve(Args.size());
-  for (llvm::Value *Arg : Args)
-    ArgTys.push_back(Arg->getType());
-  llvm::Function *F = llvm::Intrinsic::getOrInsertDeclaration(
-      &CGM.getModule(), ID, RetTy, ArgTys);
-  SmallVector<llvm::OperandBundleDef> BundleList = getBundlesForFunclet(F);
-  return Builder.CreateCall(F, Args, BundleList, Name);
 }
 
 /// Emits a call or invoke to the given noreturn runtime function.

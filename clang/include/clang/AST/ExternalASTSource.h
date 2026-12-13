@@ -144,8 +144,7 @@ public:
   virtual void updateOutOfDateIdentifier(const IdentifierInfo &II) {}
 
   /// Find all declarations with the given name in the given context,
-  /// and add them to the context by calling SetExternalVisibleDeclsForName
-  /// or SetNoExternalVisibleDeclsForName.
+  /// and add them to the context by calling SetExternalVisibleDeclsForName.
   /// \param DC The context for lookup in. \c DC should be a primary context.
   /// \param Name The name to look for.
   /// \param OriginalDC The original context for lookup.  \c OriginalDC can
@@ -334,10 +333,6 @@ protected:
   SetExternalVisibleDeclsForName(const DeclContext *DC,
                                  DeclarationName Name,
                                  ArrayRef<NamedDecl*> Decls);
-
-  static DeclContextLookupResult
-  SetNoExternalVisibleDeclsForName(const DeclContext *DC,
-                                   DeclarationName Name);
 
   /// Increment the current generation.
   uint32_t incrementGeneration(ASTContext &C);

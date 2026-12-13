@@ -284,8 +284,6 @@ public:
   /// Return the kind of stored template argument.
   ArgKind getKind() const { return (ArgKind)TypeOrValue.Kind; }
 
-  StringRef getKindName() const;
-
   /// Determine whether this template argument has no value.
   bool isNull() const { return getKind() == Null; }
 
@@ -456,12 +454,6 @@ public:
   /// Print this template argument to the given output stream.
   void print(const PrintingPolicy &Policy, raw_ostream &Out,
              bool IncludeType) const;
-
-  /// Debugging aid that dumps the template argument.
-  void dump(raw_ostream &Out, const ASTContext &Context) const;
-
-  /// Debugging aid that dumps the template argument to standard error.
-  void dump() const;
 
   /// Used to insert TemplateArguments into FoldingSets.
   void Profile(llvm::FoldingSetNodeID &ID, const ASTContext &Context) const;

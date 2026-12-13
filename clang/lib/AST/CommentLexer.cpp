@@ -19,12 +19,6 @@
 namespace clang {
 namespace comments {
 
-void Token::dump(const Lexer &L, const SourceManager &SM) const {
-  llvm::errs() << "comments::Token Kind=" << Kind << " ";
-  Loc.print(llvm::errs(), SM);
-  llvm::errs() << " " << Length << " \"" << L.getSpelling(*this, SM) << "\"\n";
-}
-
 static inline bool isHTMLNamedCharacterReferenceCharacter(char C) {
   return isLetter(C);
 }
@@ -903,20 +897,6 @@ again:
       }
     }
   }
-}
-
-StringRef Lexer::getSpelling(const Token &Tok,
-                             const SourceManager &SourceMgr) const {
-  SourceLocation Loc = Tok.getLocation();
-  FileIDAndOffset LocInfo = SourceMgr.getDecomposedLoc(Loc);
-
-  bool InvalidTemp = false;
-  StringRef File = SourceMgr.getBufferData(LocInfo.first, &InvalidTemp);
-  if (InvalidTemp)
-    return StringRef();
-
-  const char *Begin = File.data() + LocInfo.second;
-  return StringRef(Begin, Tok.getLength());
 }
 
 } // end namespace comments

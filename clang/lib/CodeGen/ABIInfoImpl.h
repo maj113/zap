@@ -39,8 +39,6 @@ void AssignToArrayRange(CodeGen::CGBuilderTy &Builder, llvm::Value *Array,
 
 bool isAggregateTypeForABI(QualType T);
 
-llvm::Type *getVAListElementType(CodeGenFunction &CGF);
-
 CGCXXABI::RecordArgABI getRecordArgABI(const RecordType *RT, CGCXXABI &CXXABI);
 
 CGCXXABI::RecordArgABI getRecordArgABI(QualType T, CGCXXABI &CXXABI);
@@ -130,10 +128,6 @@ bool isEmptyRecord(ASTContext &Context, QualType T, bool AllowArrays,
 /// \return The field declaration for the single non-empty field, if
 /// it exists.
 const Type *isSingleElementRecord(QualType T, ASTContext &Context);
-
-/// isSingleElementStruct - Like isSingleElementRecord, but neither \p T nor
-/// any record nested in it may be a union.
-const Type *isSingleElementStruct(QualType T, ASTContext &Context);
 
 Address EmitVAArgInstr(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
                        const ABIArgInfo &AI);

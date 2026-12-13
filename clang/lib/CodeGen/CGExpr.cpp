@@ -1141,12 +1141,6 @@ RValue CodeGenFunction::GetUndefRValue(QualType Ty) {
   llvm_unreachable("bad evaluation kind");
 }
 
-RValue CodeGenFunction::EmitUnsupportedRValue(const Expr *E,
-                                              const char *Name) {
-  ErrorUnsupported(E, Name);
-  return GetUndefRValue(E->getType());
-}
-
 LValue CodeGenFunction::EmitUnsupportedLValue(const Expr *E,
                                               const char *Name) {
   ErrorUnsupported(E, Name);
@@ -2358,24 +2352,6 @@ LValue CodeGenFunction::EmitLoadOfReferenceLValue(LValue RefLVal) {
                                             &PointeeTBAAInfo);
   return MakeAddrLValue(PointeeAddr, RefLVal.getType()->getPointeeType(),
                         PointeeBaseInfo, PointeeTBAAInfo);
-}
-
-Address CodeGenFunction::EmitLoadOfPointer(Address Ptr,
-                                           const PointerType *PtrTy,
-                                           LValueBaseInfo *BaseInfo,
-                                           TBAAAccessInfo *TBAAInfo) {
-  llvm::Value *Addr = Builder.CreateLoad(Ptr);
-  return makeNaturalAddressForPointer(Addr, PtrTy->getPointeeType(),
-                                      CharUnits(), /*ForPointeeType=*/true,
-                                      BaseInfo, TBAAInfo);
-}
-
-LValue CodeGenFunction::EmitLoadOfPointerLValue(Address PtrAddr,
-                                                const PointerType *PtrTy) {
-  LValueBaseInfo BaseInfo;
-  TBAAAccessInfo TBAAInfo;
-  Address Addr = EmitLoadOfPointer(PtrAddr, PtrTy, &BaseInfo, &TBAAInfo);
-  return MakeAddrLValue(Addr, PtrTy->getPointeeType(), BaseInfo, TBAAInfo);
 }
 
 static LValue EmitGlobalVarDeclLValue(CodeGenFunction &CGF,
@@ -4027,12 +4003,6 @@ CodeGenFunction::getOrCreateOpaqueRValueMapping(const OpaqueValueExpr *e) {
   return EmitAnyExpr(e->getSourceExpr());
 }
 
-bool CodeGenFunction::isOpaqueValueEmitted(const OpaqueValueExpr *E) {
-  if (OpaqueValueMapping::shouldBindAsLValue(E))
-    return OpaqueLValues.contains(E);
-  return OpaqueRValues.contains(E);
-}
-
 RValue CodeGenFunction::EmitRValueForField(LValue LV,
                                            const FieldDecl *FD,
                                            SourceLocation Loc) {
@@ -4104,15 +4074,6 @@ RValue CodeGenFunction::EmitCallExpr(const CallExpr *E,
   }
 
   return EmitCall(E->getCallee()->getType(), callee, E, ReturnValue,
-                  /*Chain=*/nullptr, CallOrInvoke);
-}
-
-/// Emit a CallExpr without considering whether it might be a subclass.
-RValue CodeGenFunction::EmitSimpleCallExpr(const CallExpr *E,
-                                           ReturnValueSlot ReturnValue,
-                                           llvm::CallBase **CallOrInvoke) {
-  CGCallee Callee = EmitCallee(E->getCallee());
-  return EmitCall(E->getCallee()->getType(), Callee, E, ReturnValue,
                   /*Chain=*/nullptr, CallOrInvoke);
 }
 

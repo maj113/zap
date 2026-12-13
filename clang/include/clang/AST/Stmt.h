@@ -1538,15 +1538,8 @@ public:
   void dump() const;
   void dump(raw_ostream &OS, const ASTContext &Context) const;
 
-  /// \return Unique reproducible object identifier
-  int64_t getID(const ASTContext &Context) const;
-
-  /// dumpColor - same as dump(), but forces color highlighting.
-  void dumpColor() const;
-
-  /// dumpPretty/printPretty - These two methods do a "pretty print" of the AST
-  /// back to its original source language syntax.
-  void dumpPretty(const ASTContext &Context) const;
+  /// printPretty - Do a "pretty print" of the AST back to its original source
+  /// language syntax.
   void printPretty(raw_ostream &OS, PrinterHelper *Helper,
                    const PrintingPolicy &Policy, unsigned Indentation = 0,
                    StringRef NewlineSymbol = "\n",
@@ -1556,17 +1549,6 @@ public:
                              unsigned Indentation = 0,
                              StringRef NewlineSymbol = "\n",
                              const ASTContext *Context = nullptr) const;
-
-  /// Pretty-prints in JSON format.
-  void printJson(raw_ostream &Out, PrinterHelper *Helper,
-                 const PrintingPolicy &Policy, bool AddQuotes) const;
-
-  /// Skip no-op (attributed, compound) container stmts and skip captured
-  /// stmt at the top, if \a IgnoreCaptured is true.
-  Stmt *IgnoreContainers(bool IgnoreCaptured = false);
-  const Stmt *IgnoreContainers(bool IgnoreCaptured = false) const {
-    return const_cast<Stmt *>(this)->IgnoreContainers(IgnoreCaptured);
-  }
 
   const Stmt *stripLabelLikeStatements() const;
   Stmt *stripLabelLikeStatements() {
@@ -3725,7 +3707,6 @@ public:
   }
 
   Expr *getInputExpr(unsigned i);
-  void setInputExpr(unsigned i, Expr *E);
 
   const Expr *getInputExpr(unsigned i) const {
     return const_cast<MSAsmStmt*>(this)->getInputExpr(i);
@@ -4066,9 +4047,6 @@ public:
     TheRecordDecl = D;
   }
 
-  /// True if this variable has been captured.
-  bool capturesVariable(const VarDecl *Var) const;
-
   /// An iterator that walks over the captures.
   using capture_iterator = Capture *;
   using const_capture_iterator = const Capture *;
@@ -4149,8 +4127,6 @@ public:
   }
 
   child_range children();
-
-  const_child_range children() const;
 };
 
 } // namespace clang

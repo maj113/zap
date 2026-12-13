@@ -245,19 +245,6 @@ void CodeGenAction::EndSourceFileAction() {
   TheModule = BEConsumer->takeModule();
 }
 
-std::unique_ptr<llvm::Module> CodeGenAction::takeModule() {
-  return std::move(TheModule);
-}
-
-llvm::LLVMContext *CodeGenAction::takeLLVMContext() {
-  OwnsVMContext = false;
-  return VMContext;
-}
-
-CodeGenerator *CodeGenAction::getCodeGenerator() const {
-  return BEConsumer->getCodeGenerator();
-}
-
 bool CodeGenAction::BeginSourceFileAction(CompilerInstance &CI) {
   if (CI.getFrontendOpts().GenReducedBMI)
     CI.getLangOpts().setCompilingModule(LangOptions::CMK_ModuleInterface);

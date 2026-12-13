@@ -162,14 +162,6 @@ public:
     erase(D);
   }
 
-  /// Remove any declarations which were imported from an external AST source.
-  void removeExternalDecls() {
-    erase_if([](NamedDecl *ND) { return ND->isFromASTFile(); });
-
-    // Don't have any pending external decls any more.
-    Data.setInt(false);
-  }
-
   void replaceExternalDecls(ArrayRef<NamedDecl*> Decls) {
     // Remove all declarations that are either external or are replaced with
     // external declarations with higher visibilities.

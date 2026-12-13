@@ -98,11 +98,6 @@ bool CodeGen::isAggregateTypeForABI(QualType T) {
          T->isMemberFunctionPointerType();
 }
 
-llvm::Type *CodeGen::getVAListElementType(CodeGenFunction &CGF) {
-  return CGF.ConvertTypeForMem(
-      CGF.getContext().getBuiltinVaListType()->getPointeeType());
-}
-
 CGCXXABI::RecordArgABI CodeGen::getRecordArgABI(const RecordType *RT,
                                                 CGCXXABI &CXXABI) {
   const RecordDecl *RD = RT->getDecl()->getDefinitionOrSelf();
@@ -302,10 +297,9 @@ bool CodeGen::isEmptyRecord(ASTContext &Context, QualType T, bool AllowArrays,
   return true;
 }
 
-static const Type *getSingleElement(QualType T, ASTContext &Context,
-                                    bool AllowUnions) {
+const Type *CodeGen::isSingleElementRecord(QualType T, ASTContext &Context) {
   const auto *RD = T->getAsRecordDecl();
-  if (!RD || (!AllowUnions && RD->isUnion()))
+  if (!RD)
     return nullptr;
 
   if (RD->hasFlexibleArrayMember())
@@ -326,7 +320,7 @@ static const Type *getSingleElement(QualType T, ASTContext &Context,
 
       // If this is non-empty and not a single element struct, the composite
       // cannot be a single element struct.
-      Found = getSingleElement(I.getType(), Context, AllowUnions);
+      Found = isSingleElementRecord(I.getType(), Context);
       if (!Found)
         return nullptr;
     }
@@ -355,7 +349,7 @@ static const Type *getSingleElement(QualType T, ASTContext &Context,
     if (!isAggregateTypeForABI(FT)) {
       Found = FT.getTypePtr();
     } else {
-      Found = getSingleElement(FT, Context, AllowUnions);
+      Found = isSingleElementRecord(FT, Context);
       if (!Found)
         return nullptr;
     }
@@ -367,14 +361,6 @@ static const Type *getSingleElement(QualType T, ASTContext &Context,
     return nullptr;
 
   return Found;
-}
-
-const Type *CodeGen::isSingleElementRecord(QualType T, ASTContext &Context) {
-  return getSingleElement(T, Context, /*AllowUnions=*/true);
-}
-
-const Type *CodeGen::isSingleElementStruct(QualType T, ASTContext &Context) {
-  return getSingleElement(T, Context, /*AllowUnions=*/false);
 }
 
 Address CodeGen::EmitVAArgInstr(CodeGenFunction &CGF, Address VAListAddr,

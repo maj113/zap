@@ -832,22 +832,8 @@ public:
   // RecursiveASTVisitor only visits specified children of TranslationUnitDecl.
   // getParents() will only observe reachable parent edges.
   //
-  // The scope is defined by a set of "top-level" declarations which will be
-  // visible under the TranslationUnitDecl.
-  // Initially, it is the entire TU, represented by {getTranslationUnitDecl()}.
-  //
-  // After setTraversalScope({foo, bar}), the exposed AST looks like:
-  // TranslationUnitDecl
-  //  - foo
-  //    - ...
-  //  - bar
-  //    - ...
-  // All other siblings of foo and bar are pruned from the tree.
-  // (However they are still accessible via TranslationUnitDecl->decls())
-  //
-  // Changing the scope clears the parent cache, which is expensive to rebuild.
+  // The scope is the entire TU, represented by {getTranslationUnitDecl()}.
   ArrayRef<Decl *> getTraversalScope() const { return TraversalScope; }
-  void setTraversalScope(const std::vector<Decl *> &);
 
   /// Forwards to get node parents from the ParentMapContext. New callers should
   /// use ParentMapContext::getParents() directly.
@@ -911,9 +897,6 @@ public:
   size_t getASTAllocatedMemory() const {
     return BumpAlloc.getTotalMemory();
   }
-
-  /// Return the total memory used for various side tables.
-  size_t getSideTableAllocatedMemory() const;
 
   PartialDiagnostic::DiagStorageAllocator &getDiagAllocator() {
     return DiagAllocator;
@@ -1011,10 +994,6 @@ public:
   /// redeclaration in their chain.
   mutable llvm::DenseMap<const Decl *, const Decl *> CommentlessRedeclChains;
 
-  /// Mapping from declarations to parsed comments attached to any
-  /// redeclaration.
-  mutable llvm::DenseMap<const Decl *, comments::FullComment *> ParsedComments;
-
   /// Attaches \p Comment to \p Original (a declaration or macro), and to its
   /// redeclaration chain when \p Original is a declaration. Removes the
   /// redeclaration chain from the set of commentless chains.
@@ -1061,14 +1040,6 @@ public:
   void attachCommentsToJustParsedDecls(ArrayRef<Decl *> Decls,
                                        const Preprocessor *PP);
 
-  /// Return parsed documentation comment attached to a given declaration.
-  /// Returns nullptr if no comment is attached.
-  ///
-  /// \param PP the Preprocessor used with this TU.  Could be nullptr if
-  /// preprocessor is not available.
-  comments::FullComment *getCommentForDecl(const Decl *D,
-                                           const Preprocessor *PP) const;
-
   /// Attempts to merge two types that may be OverflowBehaviorTypes.
   ///
   /// \returns A QualType if the types were handled, std::nullopt otherwise.
@@ -1082,9 +1053,6 @@ public:
   /// Returns nullptr if no comment is attached. Does not look at any
   /// redeclarations of the declaration.
   comments::FullComment *getLocalCommentForDeclUncached(const Decl *D) const;
-
-  comments::FullComment *cloneFullComment(comments::FullComment *FC,
-                                         const Decl *D) const;
 
 private:
   mutable comments::CommandTraits CommentCommandTraits;
@@ -1189,9 +1157,6 @@ public:
   overridden_cxx_method_iterator
   overridden_methods_begin(const CXXMethodDecl *Method) const;
 
-  overridden_cxx_method_iterator
-  overridden_methods_end(const CXXMethodDecl *Method) const;
-
   unsigned overridden_methods_size(const CXXMethodDecl *Method) const;
 
   using overridden_method_range =
@@ -1203,17 +1168,6 @@ public:
   /// Overridden method.
   void addOverriddenMethod(const CXXMethodDecl *Method,
                            const CXXMethodDecl *Overridden);
-
-  /// Return C++ or ObjC overridden methods for the given \p Method.
-  ///
-  /// An ObjC method is considered to override any method in the class's
-  /// base classes, its protocols, or its categories' protocols, that has
-  /// the same selector and is of the same kind (class or instance).
-  /// A method in an implementation is not considered as overriding the same
-  /// method in the interface or its categories.
-  void getOverriddenMethods(
-                        const NamedDecl *Method,
-                        SmallVectorImpl<const NamedDecl *> &Overridden) const;
 
   /// Notify the AST context that a new import declaration has been
   /// parsed or implicitly created within this translation unit.
@@ -1541,14 +1495,6 @@ public:
   /// in the return type and parameter types.
   bool hasSameFunctionTypeIgnoringPtrSizes(QualType T, QualType U);
 
-  /// Get or construct a function type that is equivalent to the input type
-  /// except that the parameter ABI annotations are stripped.
-  QualType getFunctionTypeWithoutParamABIs(QualType T) const;
-
-  /// Determine if two function types are the same, ignoring parameter ABI
-  /// annotations.
-  bool hasSameFunctionTypeIgnoringParamABI(QualType T, QualType U) const;
-
   /// Return the uniqued reference to the type for a complex
   /// number with the specified element type.
   QualType getComplexType(QualType T) const;
@@ -1761,9 +1707,6 @@ public:
   QualType getDependentSizedMatrixType(QualType ElementType, Expr *RowExpr,
                                        Expr *ColumnExpr,
                                        SourceLocation AttrLoc) const;
-
-  QualType getMatrixTypeWithLayout(QualType T,
-                                   MatrixType::LayoutKind Layout) const;
 
   QualType getDependentAddressSpaceType(QualType PointeeType,
                                         Expr *AddrSpaceExpr,
@@ -2519,7 +2462,6 @@ public:
   }
 
   unsigned char getFixedPointScale(QualType Ty) const;
-  unsigned char getFixedPointIBits(QualType Ty) const;
   llvm::FixedPointSemantics getFixedPointSemantics(QualType Ty) const;
   llvm::APFixedPoint getFixedPointMax(QualType Ty) const;
   llvm::APFixedPoint getFixedPointMin(QualType Ty) const;
@@ -2723,7 +2665,6 @@ public:
   /// in characters, before alignment adjustments. This method does not work on
   /// incomplete types.
   CharUnits getTypeUnadjustedAlignInChars(QualType T) const;
-  CharUnits getTypeUnadjustedAlignInChars(const Type *T) const;
 
   // getTypeInfoDataSizeInChars - Return the size of a type, in chars. If the
   // type is a record, its data size is returned.
@@ -3081,11 +3022,6 @@ public:
   TemplateTemplateParmDecl *
   getCanonicalTemplateTemplateParmDecl(TemplateTemplateParmDecl *TTP) const;
 
-  TemplateTemplateParmDecl *findCanonicalTemplateTemplateParmDeclInternal(
-      TemplateTemplateParmDecl *TTP) const;
-  TemplateTemplateParmDecl *insertCanonicalTemplateTemplateParmDeclInternal(
-      TemplateTemplateParmDecl *CanonTTP) const;
-
   /// Determine whether the given template arguments \p Arg1 and \p Arg2 are
   /// equivalent.
   bool isSameTemplateArgument(const TemplateArgument &Arg1,
@@ -3121,12 +3057,6 @@ public:
 
   /// Return number of (potentially nested) constant array elements.
   static uint64_t getConstantArrayElementCount(const ConstantArrayType *CA);
-
-  /// Return number of elements initialized in a (potentially nested)
-  /// ArrayInitLoopExpr.
-  /// \c AILE may be null, in which case 0 is returned.
-  static uint64_t
-  getArrayInitLoopExprElementCount(const ArrayInitLoopExpr *AILE);
 
   /// Perform adjustment on the parameter type of a function.
   ///

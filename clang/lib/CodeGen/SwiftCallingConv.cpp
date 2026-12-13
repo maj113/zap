@@ -557,14 +557,6 @@ void SwiftAggLowering::finish() {
   Finished = true;
 }
 
-void SwiftAggLowering::enumerateComponents(EnumerationCallback callback) const {
-  assert(Finished && "haven't yet finished lowering");
-
-  for (auto &entry : Entries) {
-    callback(entry.Begin, entry.End, entry.Type);
-  }
-}
-
 std::pair<llvm::StructType*, llvm::Type*>
 SwiftAggLowering::getCoerceAndExpandTypes() const {
   assert(Finished && "haven't yet finished lowering");
@@ -640,12 +632,6 @@ bool SwiftAggLowering::shouldPassIndirectly(bool asReturnValue) const {
   for (auto &entry : Entries) {
     componentTys.push_back(entry.Type);
   }
-  return getSwiftABIInfo(CGM).shouldPassIndirectly(componentTys, asReturnValue);
-}
-
-bool swiftcall::shouldPassIndirectly(CodeGenModule &CGM,
-                                     ArrayRef<llvm::Type*> componentTys,
-                                     bool asReturnValue) {
   return getSwiftABIInfo(CGM).shouldPassIndirectly(componentTys, asReturnValue);
 }
 
