@@ -4532,8 +4532,11 @@ CFGBlock *CFGBuilder::VisitCXXNewExpr(CXXNewExpr *NE,
   if (NE->getInitializer())
     Block = Visit(NE->getInitializer());
 
-  if (NE->isArray() && *NE->getArraySize())
-    Block = Visit(*NE->getArraySize());
+  if (BuildOpts.AddCXXNewAllocator)
+    appendNewAllocator(Block, NE);
+
+  if (Expr *ArraySize = NE->getArraySize())
+    Block = Visit(ArraySize);
 
   for (CXXNewExpr::arg_iterator I = NE->placement_arg_begin(),
        E = NE->placement_arg_end(); I != E; ++I)
