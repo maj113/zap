@@ -33,6 +33,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "DebugOptions.h"
 

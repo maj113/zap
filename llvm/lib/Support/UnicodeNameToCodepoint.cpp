@@ -17,6 +17,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Unicode.h"
 #include <algorithm>
+#include <iterator>
+#include <vector>
 
 namespace llvm {
 namespace sys {
