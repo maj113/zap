@@ -134,8 +134,6 @@ public:
   /// Convert to \a ScaledNumber.  \a isFull() gives 1.0, while \a isEmpty()
   /// gives slightly above 0.0.
   LLVM_ABI ScaledNumber<uint64_t> toScaled() const;
-
-  LLVM_ABI raw_ostream &print(raw_ostream &OS) const;
 };
 
 inline BlockMass operator+(BlockMass L, BlockMass R) {
@@ -149,10 +147,6 @@ inline BlockMass operator*(BlockMass L, BranchProbability R) {
 }
 inline BlockMass operator*(BranchProbability L, BlockMass R) {
   return BlockMass(R) *= L;
-}
-
-inline raw_ostream &operator<<(raw_ostream &OS, BlockMass X) {
-  return X.print(OS);
 }
 
 } // end namespace bfi_detail

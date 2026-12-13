@@ -538,46 +538,6 @@ unsigned ValueEnumerator::getValueID(const Value *V) const {
   return I->second-1;
 }
 
-void ValueEnumerator::print(raw_ostream &OS, const ValueMapType &Map,
-                            const char *Name) const {
-  OS << "Map Name: " << Name << "\n";
-  OS << "Size: " << Map.size() << "\n";
-  for (const auto &I : Map) {
-    const Value *V = I.first;
-    if (V->hasName())
-      OS << "Value: " << V->getName();
-    else
-      OS << "Value: [null]\n";
-    V->print(errs());
-    errs() << '\n';
-
-    OS << " Uses(" << V->getNumUses() << "):";
-    for (const Use &U : V->uses()) {
-      if (&U != &*V->use_begin())
-        OS << ",";
-      if(U->hasName())
-        OS << " " << U->getName();
-      else
-        OS << " [null]";
-
-    }
-    OS <<  "\n\n";
-  }
-}
-
-void ValueEnumerator::print(raw_ostream &OS, const MetadataMapType &Map,
-                            const char *Name) const {
-  OS << "Map Name: " << Name << "\n";
-  OS << "Size: " << Map.size() << "\n";
-  for (const auto &I : Map) {
-    const Metadata *MD = I.first;
-    OS << "Metadata: slot = " << I.second.ID << "\n";
-    OS << "Metadata: function = " << I.second.F << "\n";
-    MD->print(OS);
-    OS << "\n";
-  }
-}
-
 /// OptimizeConstants - Reorder constant pool for denser encoding.
 void ValueEnumerator::OptimizeConstants(unsigned CstStart, unsigned CstEnd) {
   if (CstStart == CstEnd || CstStart+1 == CstEnd) return;

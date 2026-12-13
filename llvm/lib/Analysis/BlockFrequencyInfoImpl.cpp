@@ -44,19 +44,6 @@ ScaledNumber<uint64_t> BlockMass::toScaled() const {
   return ScaledNumber<uint64_t>(getMass() + 1, -64);
 }
 
-static char getHexDigit(int N) {
-  assert(N < 16);
-  if (N < 10)
-    return '0' + N;
-  return 'a' + N - 10;
-}
-
-raw_ostream &BlockMass::print(raw_ostream &OS) const {
-  for (int Digits = 0; Digits < 16; ++Digits)
-    OS << getHexDigit(Mass >> (60 - Digits * 4) & 0xf);
-  return OS;
-}
-
 namespace {
 
 using BlockNode = BlockFrequencyInfoImplBase::BlockNode;
