@@ -31,7 +31,6 @@
 #include "clang/Sema/MultiplexExternalSemaSource.h"
 #include "clang/Serialization/ASTDeserializationListener.h"
 #include "clang/Serialization/ASTReader.h"
-#include "clang/Serialization/GlobalModuleIndex.h"
 #include "clang/Support/Compiler.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -401,11 +400,6 @@ static std::unique_ptr<llvm::MemoryBuffer>
 getInputBufferForModule(CompilerInstance &CI, Module *M) {
   FileManager &FileMgr = CI.getFileManager();
 
-  // Merge in directories the requesting instance enumerated on this module's
-  // behalf.
-  for (StringRef Dir : CI.getInheritedDirectoryDependencies())
-    M->addDirectoryDependency(Dir);
-
   // Collect the set of #includes we need to build the module.
   SmallString<256> HeaderContents;
   std::error_code Err = std::error_code();
@@ -645,29 +639,15 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
     if (!isModelParsingAction())
       CI.getASTContext().setASTMutationListener(Consumer->GetASTMutationListener());
 
-    if (CI.getLangOpts().Modules ||
-        !CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
-      // Use PCM or PCH.
+    if (!CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
       assert(hasPCHSupport() && "This action does not have PCH support!");
-      ASTDeserializationListener *DeserialListener =
-          Consumer->GetASTDeserializationListener();
-      if (!CI.getPreprocessorOpts().ImplicitPCHInclude.empty()) {
-        CI.createPCHExternalASTSource(
-            CI.getPreprocessorOpts().ImplicitPCHInclude,
-            CI.getPreprocessorOpts().DisablePCHOrModuleValidation,
-            CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
-            DeserialListener);
-        if (!CI.getASTContext().getExternalSource())
-          return false;
-      }
-      // If modules are enabled, create the AST reader before creating
-      // any builtins, so that all declarations know that they might be
-      // extended by an external source.
-      if (CI.getLangOpts().Modules || !CI.hasASTContext() ||
-          !CI.getASTContext().getExternalSource()) {
-        CI.createASTReader();
-        CI.getASTReader()->setDeserializationListener(DeserialListener);
-      }
+      CI.createPCHExternalASTSource(
+          CI.getPreprocessorOpts().ImplicitPCHInclude,
+          CI.getPreprocessorOpts().DisablePCHOrModuleValidation,
+          CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
+          Consumer->GetASTDeserializationListener());
+      if (!CI.getASTContext().getExternalSource())
+        return false;
     }
 
     CI.setASTConsumer(std::move(Consumer));
@@ -695,26 +675,7 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
 }
 
 llvm::Error FrontendAction::Execute() {
-  CompilerInstance &CI = getCompilerInstance();
   ExecuteAction();
-
-  // If we are supposed to rebuild the global module index, do so now unless
-  // there were any module-build failures.
-  if (CI.shouldBuildGlobalModuleIndex() && CI.hasFileManager() &&
-      CI.hasPreprocessor()) {
-    StringRef Cache =
-        CI.getPreprocessor().getHeaderSearchInfo().getSpecificModuleCachePath();
-    if (!Cache.empty()) {
-      if (llvm::Error Err = GlobalModuleIndex::writeIndex(
-              CI.getFileManager(), CI.getPCHContainerReader(), Cache)) {
-        // FIXME this drops the error on the floor, but
-        // Index/pch-from-libclang.c seems to rely on dropping at least some of
-        // the error conditions!
-        consumeError(std::move(Err));
-      }
-    }
-  }
-
   return llvm::Error::success();
 }
 
