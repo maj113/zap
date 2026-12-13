@@ -111,8 +111,6 @@ struct CGBitFieldInfo {
            "bit-field storage does not fit in CGBitFieldInfo::StorageSize");
   }
 
-  void print(raw_ostream &OS) const;
-
   /// Given a bit-field decl, build an appropriate helper object for
   /// accessing that field (which is expected to have the given offset and
   /// size).
@@ -240,8 +238,6 @@ public:
     assert(it != BitFields.end() && "Unable to find bitfield info");
     return it->second;
   }
-
-  void print(raw_ostream &OS) const;
 };
 
 }  // end namespace CodeGen

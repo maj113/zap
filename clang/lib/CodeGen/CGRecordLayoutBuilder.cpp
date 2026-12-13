@@ -1084,15 +1084,6 @@ CodeGenTypes::ComputeRecordLayout(const RecordDecl *D, llvm::StructType *Ty) {
   // Add bitfield info.
   RL->BitFields.swap(Builder.BitFields);
 
-  // Dump the layout, if requested.
-  if (getContext().getLangOpts().DumpRecordLayouts) {
-    llvm::outs() << "\n*** Dumping IRgen Record Layout\n";
-    llvm::outs() << "Record: ";
-    D->dump(llvm::outs());
-    llvm::outs() << "\nLayout: ";
-    RL->print(llvm::outs());
-  }
-
 #ifndef NDEBUG
   // Verify that the computed LLVM struct size matches the AST layout size.
   const ASTRecordLayout &Layout = getContext().getASTRecordLayout(D);
@@ -1172,42 +1163,4 @@ CodeGenTypes::ComputeRecordLayout(const RecordDecl *D, llvm::StructType *Ty) {
 #endif
 
   return RL;
-}
-
-void CGRecordLayout::print(raw_ostream &OS) const {
-  OS << "<CGRecordLayout\n";
-  OS << "  LLVMType:" << *CompleteObjectType << "\n";
-  if (BaseSubobjectType)
-    OS << "  NonVirtualBaseLLVMType:" << *BaseSubobjectType << "\n";
-  OS << "  IsZeroInitializable:" << IsZeroInitializable << "\n";
-  OS << "  BitFields:[\n";
-
-  // Print bit-field infos in declaration order.
-  std::vector<std::pair<unsigned, const CGBitFieldInfo*> > BFIs;
-  for (const auto &BitField : BitFields) {
-    const RecordDecl *RD = BitField.first->getParent();
-    unsigned Index = 0;
-    for (RecordDecl::field_iterator it2 = RD->field_begin();
-         *it2 != BitField.first; ++it2)
-      ++Index;
-    BFIs.push_back(std::make_pair(Index, &BitField.second));
-  }
-  llvm::array_pod_sort(BFIs.begin(), BFIs.end());
-  for (auto &BFI : BFIs) {
-    OS.indent(4);
-    BFI.second->print(OS);
-    OS << "\n";
-  }
-
-  OS << "]>\n";
-}
-
-void CGBitFieldInfo::print(raw_ostream &OS) const {
-  OS << "<CGBitFieldInfo"
-     << " Offset:" << Offset << " Size:" << Size << " IsSigned:" << IsSigned
-     << " StorageSize:" << StorageSize
-     << " StorageOffset:" << StorageOffset.getQuantity()
-     << " VolatileOffset:" << VolatileOffset
-     << " VolatileStorageSize:" << VolatileStorageSize
-     << " VolatileStorageOffset:" << VolatileStorageOffset.getQuantity() << ">";
 }
