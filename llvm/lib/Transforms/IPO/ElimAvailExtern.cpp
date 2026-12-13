@@ -12,7 +12,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Transforms/IPO/ElimAvailExtern.h"
-#include "IPOOptions.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/IR/Constant.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -77,29 +76,13 @@ static void convertToLocalCopy(Module &M, Function &F) {
                       [&](Use &U) { return !isa<CallBase>(U.getUser()); });
 }
 
-/// Similar to the function above, this is to convert an externally available
-/// global variable to local.
-static void convertToLocalCopy(Module &M, GlobalVariable &GV) {
-  assert(GV.hasAvailableExternallyLinkage());
-  GV.setName(getNewName(M, GV));
-  GV.setLinkage(GlobalValue::InternalLinkage);
-}
-
 static bool eliminateAvailableExternally(Module &M, bool Convert) {
-  const IPOOptions &Opts = getIPOOptions(M);
   bool Changed = false;
 
-  // If a global variable is available externally and in the specified address
-  // space, convert it to local linkage; otherwise, drop its initializer.
+  // Drop the initializers of available externally global variables.
   for (GlobalVariable &GV : M.globals()) {
     if (!GV.hasAvailableExternallyLinkage())
       continue;
-    if (GV.getAddressSpace() == Opts.avail_extern_gv_in_addrspace_to_local &&
-        !GV.use_empty()) {
-      convertToLocalCopy(M, GV);
-      Changed = true;
-      continue;
-    }
     if (GV.hasInitializer()) {
       Constant *Init = GV.getInitializer();
       GV.setInitializer(nullptr);
@@ -116,7 +99,7 @@ static bool eliminateAvailableExternally(Module &M, bool Convert) {
     if (F.isDeclaration() || !F.hasAvailableExternallyLinkage())
       continue;
 
-    if (Convert || Opts.avail_extern_to_local)
+    if (Convert)
       convertToLocalCopy(M, F);
     else
       deleteFunction(F);

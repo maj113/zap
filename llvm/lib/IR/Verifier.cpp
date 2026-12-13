@@ -48,7 +48,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/Verifier.h"
-#include "IROptions.h"
 #include "VerifierInternal.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -8001,52 +8000,6 @@ void Verifier::verifyNoAliasScopeDecl() {
     Check(ScopeListMD->getNumOperands() == 1,
           "!id.scope.list must point to a list with a single scope", II);
     visitAliasScopeListMetadata(ScopeListMD);
-  }
-
-  // Only check the domination rule when requested. Once all passes have been
-  // adapted this option can go away.
-  if (!getIROptions(M.getContext()).verify_noalias_scope_decl_dom)
-    return;
-
-  // Now sort the intrinsics based on the scope MDNode so that declarations of
-  // the same scopes are next to each other.
-  auto GetScope = [](IntrinsicInst *II) {
-    const auto *ScopeListMV = cast<MetadataAsValue>(
-        II->getOperand(Intrinsic::NoAliasScopeDeclScopeArg));
-    return &cast<MDNode>(ScopeListMV->getMetadata())->getOperand(0);
-  };
-
-  // We are sorting on MDNode pointers here. For valid input IR this is ok.
-  // TODO: Sort on Metadata ID to avoid non-deterministic error messages.
-  auto Compare = [GetScope](IntrinsicInst *Lhs, IntrinsicInst *Rhs) {
-    return GetScope(Lhs) < GetScope(Rhs);
-  };
-
-  llvm::sort(NoAliasScopeDecls, Compare);
-
-  // Go over the intrinsics and check that for the same scope, they are not
-  // dominating each other.
-  auto ItCurrent = NoAliasScopeDecls.begin();
-  while (ItCurrent != NoAliasScopeDecls.end()) {
-    auto CurScope = GetScope(*ItCurrent);
-    auto ItNext = ItCurrent;
-    do {
-      ++ItNext;
-    } while (ItNext != NoAliasScopeDecls.end() &&
-             GetScope(*ItNext) == CurScope);
-
-    // [ItCurrent, ItNext) represents the declarations for the same scope.
-    // Ensure they are not dominating each other.. but only if it is not too
-    // expensive.
-    if (ItNext - ItCurrent < 32)
-      for (auto *I : llvm::make_range(ItCurrent, ItNext))
-        for (auto *J : llvm::make_range(ItCurrent, ItNext))
-          if (I != J)
-            Check(!DT.dominates(I, J),
-                  "llvm.experimental.noalias.scope.decl dominates another one "
-                  "with the same scope",
-                  I);
-    ItCurrent = ItNext;
   }
 }
 

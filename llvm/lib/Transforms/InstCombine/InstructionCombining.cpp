@@ -5832,9 +5832,6 @@ bool InstCombinerImpl::run() {
     // Return the UserBlock if successful.
     auto getOptionalSinkBlockForInst =
         [this](Instruction *I) -> std::optional<BasicBlock *> {
-      if (!CLOpts.code_sinking)
-        return std::nullopt;
-
       BasicBlock *BB = I->getParent();
       BasicBlock *UserParent = nullptr;
       unsigned NumUsers = 0;
@@ -6229,9 +6226,7 @@ static bool combineInstructionsOverFunction(
   // Lower dbg.declare intrinsics otherwise their value may be clobbered
   // by instcombiner.
   const auto &CLOpts = getInstCombineCLOptions(F);
-  bool MadeIRChange = false;
-  if (CLOpts.lower_dbg_declare)
-    MadeIRChange = LowerDbgDeclare(F);
+  bool MadeIRChange = LowerDbgDeclare(F);
 
   // Iterate while there is work to do.
   unsigned Iteration = 0;

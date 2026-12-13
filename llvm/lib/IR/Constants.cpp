@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/Constants.h"
-#include "IROptions.h"
 #include "LLVMContextImpl.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
@@ -1646,17 +1645,13 @@ Constant *ConstantVector::getImpl(ArrayRef<Constant*> V) {
   bool isUndef = isa<UndefValue>(C);
   bool isPoison = isa<PoisonValue>(C);
   bool isSplatFP = isa<ConstantFP>(C);
-  bool isSplatInt =
-      isa<ConstantInt>(C) &&
-      getIROptions(C->getContext()).use_constant_int_for_fixed_length_splat;
   bool isSplatByte = isa<ConstantByte>(C);
   bool isSplatPtrNull = isa<ConstantPointerNull>(C);
 
-  if (isZero || isUndef || isSplatFP || isSplatInt || isSplatByte ||
-      isSplatPtrNull) {
+  if (isZero || isUndef || isSplatFP || isSplatByte || isSplatPtrNull) {
     for (unsigned i = 1, e = V.size(); i != e; ++i)
       if (V[i] != C) {
-        isZero = isUndef = isPoison = isSplatFP = isSplatInt = isSplatByte =
+        isZero = isUndef = isPoison = isSplatFP = isSplatByte =
             isSplatPtrNull = false;
         break;
       }
@@ -1673,9 +1668,6 @@ Constant *ConstantVector::getImpl(ArrayRef<Constant*> V) {
   if (isSplatFP)
     return ConstantFP::get(C->getContext(), T->getElementCount(),
                            cast<ConstantFP>(C)->getValue());
-  if (isSplatInt)
-    return ConstantInt::get(C->getContext(), T->getElementCount(),
-                            cast<ConstantInt>(C)->getValue());
   if (isSplatByte)
     return ConstantByte::get(C->getContext(), T->getElementCount(),
                              cast<ConstantByte>(C)->getValue());
@@ -1703,14 +1695,6 @@ Constant *ConstantVector::getSplat(ElementCount EC, Constant *V) {
     return ConstantFP::get(V->getContext(), EC, CFP->getValue());
 
   if (!EC.isScalable()) {
-    // Maintain special handling of zero.
-    if (!V->isNullValue()) {
-      if (isa<ConstantInt>(V) &&
-          getIROptions(V->getContext()).use_constant_int_for_fixed_length_splat)
-        return ConstantInt::get(V->getContext(), EC,
-                                cast<ConstantInt>(V)->getValue());
-    }
-
     // If this splat is compatible with ConstantDataVector, use it instead of
     // ConstantVector.
     if (isa<ConstantInt>(V) &&
@@ -1719,14 +1703,6 @@ Constant *ConstantVector::getSplat(ElementCount EC, Constant *V) {
 
     SmallVector<Constant *, 32> Elts(EC.getKnownMinValue(), V);
     return get(Elts);
-  }
-
-  // Maintain special handling of zero.
-  if (!V->isNullValue()) {
-    if (isa<ConstantInt>(V) &&
-        getIROptions(V->getContext()).use_constant_int_for_scalable_splat)
-      return ConstantInt::get(V->getContext(), EC,
-                              cast<ConstantInt>(V)->getValue());
   }
 
   Type *VTy = VectorType::get(V->getType(), EC);

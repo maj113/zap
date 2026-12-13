@@ -1,8 +1,3 @@
-set(LLVM_TABLEGEN_PROJECT LLVM_HEADERS)
-set(LLVM_TARGET_DEFINITIONS IROptions.td)
-llvm_tablegen(IROptions.inc -gen-opt-parser-defs)
-add_public_tablegen_target(IROptionsTableGen)
-
 add_llvm_component_library(LLVMCore
   AbstractCallSite.cpp
   AsmWriter.cpp
@@ -88,7 +83,6 @@ add_llvm_component_library(LLVMCore
   ${LLVM_PTHREAD_LIB}
 
   DEPENDS
-  IROptionsTableGen
   analysis_gen
   intrinsics_gen
 

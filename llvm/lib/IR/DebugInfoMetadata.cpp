@@ -11,7 +11,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/IR/DebugInfoMetadata.h"
-#include "IROptions.h"
 #include "LLVMContextImpl.h"
 #include "MetadataImpl.h"
 #include "llvm/ADT/DenseSet.h"
@@ -301,25 +300,6 @@ static Metadata *mergeIRLayers(LLVMContext &C, const DILocation *LocA,
 DILocation *DILocation::getMergedLocation(DILocation *LocA, DILocation *LocB) {
   if (LocA == LocB)
     return LocA;
-
-  // For some use cases (SamplePGO), it is important to retain distinct source
-  // locations. When this flag is set, we choose arbitrarily between A and B,
-  // rather than computing a merged location using line 0, which is typically
-  // not useful for PGO. If one of them is null, then try to return one which is
-  // valid.
-  DILocation *Loc = LocA ? LocA : LocB;
-  if (getIROptions(Loc->getContext()).pick_merged_source_locations) {
-    if (!LocA || !LocB)
-      return Loc;
-
-    auto A = std::make_tuple(LocA->getLine(), LocA->getColumn(),
-                             LocA->getDiscriminator(), LocA->getFilename(),
-                             LocA->getDirectory());
-    auto B = std::make_tuple(LocB->getLine(), LocB->getColumn(),
-                             LocB->getDiscriminator(), LocB->getFilename(),
-                             LocB->getDirectory());
-    return A < B ? LocA : LocB;
-  }
 
   if (!LocA || !LocB)
     return nullptr;

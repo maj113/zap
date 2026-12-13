@@ -684,59 +684,20 @@ void DevirtModule::applySingleImplDevirt(VTableSlotInfo &SlotInfo,
       Value *Callee =
           Builder.CreateBitCast(TheFn, CB.getCalledOperand()->getType());
 
-      // If trap checking is enabled, add support to compare the virtual
-      // function pointer to the devirtualized target. In case of a mismatch,
-      // perform a debug trap.
-      if (Opts.wholeprogramdevirt_check == WPDCheckMode::Trap) {
-        auto *Cond = Builder.CreateICmpNE(CB.getCalledOperand(), Callee);
-        Instruction *ThenTerm = SplitBlockAndInsertIfThen(
-            Cond, &CB, /*Unreachable=*/false,
-            MDBuilder(M.getContext()).createUnlikelyBranchWeights());
-        Builder.SetInsertPoint(ThenTerm);
-        Function *TrapFn =
-            Intrinsic::getOrInsertDeclaration(&M, Intrinsic::debugtrap);
-        auto *CallTrap = Builder.CreateCall(TrapFn);
-        CallTrap->setDebugLoc(CB.getDebugLoc());
-      }
-
-      // If fallback checking is enabled, add support to compare the virtual
-      // function pointer to the devirtualized target. In case of a mismatch,
-      // fall back to indirect call.
-      if (Opts.wholeprogramdevirt_check == WPDCheckMode::Fallback) {
-        MDNode *Weights = MDBuilder(M.getContext()).createLikelyBranchWeights();
-        // Version the indirect call site. If the called value is equal to the
-        // given callee, 'NewInst' will be executed, otherwise the original call
-        // site will be executed.
-        CallBase &NewInst = versionCallSite(CB, Callee, Weights);
-        NewInst.setCalledOperand(Callee);
-        // Since the new call site is direct, we must clear metadata that
-        // is only appropriate for indirect calls. This includes !prof and
-        // !callees metadata.
-        NewInst.setMetadata(LLVMContext::MD_prof, nullptr);
-        NewInst.setMetadata(LLVMContext::MD_callees, nullptr);
-        // Additionally, we should remove them from the fallback indirect call,
-        // so that we don't attempt to perform indirect call promotion later.
-        CB.setMetadata(LLVMContext::MD_prof, nullptr);
-        CB.setMetadata(LLVMContext::MD_callees, nullptr);
-      }
-
-      // In either trapping or non-checking mode, devirtualize original call.
-      else {
-        // Devirtualize unconditionally.
-        CB.setCalledOperand(Callee);
-        // Since the call site is now direct, we must clear metadata that
-        // is only appropriate for indirect calls. This includes !prof and
-        // !callees metadata.
-        CB.setMetadata(LLVMContext::MD_prof, nullptr);
-        CB.setMetadata(LLVMContext::MD_callees, nullptr);
-        if (CB.getCalledOperand() &&
-            CB.getOperandBundle(LLVMContext::OB_ptrauth)) {
-          auto *NewCS = CallBase::removeOperandBundle(
-              &CB, LLVMContext::OB_ptrauth, CB.getIterator());
-          CB.replaceAllUsesWith(NewCS);
-          // Schedule for deletion at the end of pass run.
-          CallsWithPtrAuthBundleRemoved.push_back(&CB);
-        }
+      // Devirtualize the original call.
+      CB.setCalledOperand(Callee);
+      // Since the call site is now direct, we must clear metadata that
+      // is only appropriate for indirect calls. This includes !prof and
+      // !callees metadata.
+      CB.setMetadata(LLVMContext::MD_prof, nullptr);
+      CB.setMetadata(LLVMContext::MD_callees, nullptr);
+      if (CB.getCalledOperand() &&
+          CB.getOperandBundle(LLVMContext::OB_ptrauth)) {
+        auto *NewCS = CallBase::removeOperandBundle(
+            &CB, LLVMContext::OB_ptrauth, CB.getIterator());
+        CB.replaceAllUsesWith(NewCS);
+        // Schedule for deletion at the end of pass run.
+        CallsWithPtrAuthBundleRemoved.push_back(&CB);
       }
 
       // This use is no longer unsafe.
