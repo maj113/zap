@@ -4616,7 +4616,6 @@ Sema::CheckVarTemplateId(VarTemplateDecl *Template, SourceLocation TemplateLoc,
   llvm::FoldingSetInsertToken InsertToken;
   if (VarTemplateSpecializationDecl *Spec =
           Template->findSpecialization(CTAI.CanonicalConverted, InsertToken)) {
-    checkSpecializationReachability(TemplateNameLoc, Spec);
     if (Spec->getType()->isUndeducedType()) {
       if (ParsingInitForAutoVars.count(Spec))
         Diag(TemplateNameLoc,
@@ -4761,8 +4760,6 @@ Sema::CheckVarTemplateId(VarTemplateDecl *Template, SourceLocation TemplateLoc,
   if (VarTemplatePartialSpecializationDecl *D =
           dyn_cast<VarTemplatePartialSpecializationDecl>(InstantiationPattern))
     Decl->setInstantiationOf(D, PartialSpecArgs);
-
-  checkSpecializationReachability(TemplateNameLoc, Decl);
 
   assert(Decl && "No variable template specialization?");
   return Decl;
@@ -11674,178 +11671,6 @@ bool Sema::IsInsideALocalClassWithinATemplateFunction() {
     DC = DC->getParent();
   }
   return false;
-}
-
-namespace {
-/// Walk the path from which a declaration was instantiated, and check
-/// that every explicit specialization along that path is visible. This enforces
-/// C++ [temp.expl.spec]/6:
-///
-///   If a template, a member template or a member of a class template is
-///   explicitly specialized then that specialization shall be declared before
-///   the first use of that specialization that would cause an implicit
-///   instantiation to take place, in every translation unit in which such a
-///   use occurs; no diagnostic is required.
-///
-/// and also C++ [temp.class.spec]/1:
-///
-///   A partial specialization shall be declared before the first use of a
-///   class template specialization that would make use of the partial
-///   specialization as the result of an implicit or explicit instantiation
-///   in every translation unit in which such a use occurs; no diagnostic is
-///   required.
-class ExplicitSpecializationVisibilityChecker {
-  Sema &S;
-  SourceLocation Loc;
-  llvm::SmallVector<Module *, 8> Modules;
-  Sema::AcceptableKind Kind;
-
-public:
-  ExplicitSpecializationVisibilityChecker(Sema &S, SourceLocation Loc,
-                                          Sema::AcceptableKind Kind)
-      : S(S), Loc(Loc), Kind(Kind) {}
-
-  void check(NamedDecl *ND) {
-    if (auto *FD = dyn_cast<FunctionDecl>(ND))
-      return checkImpl(FD);
-    if (auto *RD = dyn_cast<CXXRecordDecl>(ND))
-      return checkImpl(RD);
-    if (auto *VD = dyn_cast<VarDecl>(ND))
-      return checkImpl(VD);
-    if (auto *ED = dyn_cast<EnumDecl>(ND))
-      return checkImpl(ED);
-  }
-
-private:
-  void diagnose(NamedDecl *D, bool IsPartialSpec) {
-    auto Kind = IsPartialSpec ? Sema::MissingImportKind::PartialSpecialization
-                              : Sema::MissingImportKind::ExplicitSpecialization;
-    const bool Recover = true;
-
-    // If we got a custom set of modules (because only a subset of the
-    // declarations are interesting), use them, otherwise let
-    // diagnoseMissingImport intelligently pick some.
-    if (Modules.empty())
-      S.diagnoseMissingImport(Loc, D, Kind, Recover);
-    else
-      S.diagnoseMissingImport(Loc, D, D->getLocation(), Modules, Kind, Recover);
-  }
-
-  bool CheckMemberSpecialization(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible
-               ? S.hasVisibleMemberSpecialization(D)
-               : S.hasReachableMemberSpecialization(D);
-  }
-
-  bool CheckExplicitSpecialization(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible
-               ? S.hasVisibleExplicitSpecialization(D)
-               : S.hasReachableExplicitSpecialization(D);
-  }
-
-  bool CheckDeclaration(const NamedDecl *D) {
-    return Kind == Sema::AcceptableKind::Visible ? S.hasVisibleDeclaration(D)
-                                                 : S.hasReachableDeclaration(D);
-  }
-
-  // Check a specific declaration. There are three problematic cases:
-  //
-  //  1) The declaration is an explicit specialization of a template
-  //     specialization.
-  //  2) The declaration is an explicit specialization of a member of an
-  //     templated class.
-  //  3) The declaration is an instantiation of a template, and that template
-  //     is an explicit specialization of a member of a templated class.
-  //
-  // We don't need to go any deeper than that, as the instantiation of the
-  // surrounding class / etc is not triggered by whatever triggered this
-  // instantiation, and thus should be checked elsewhere.
-  template<typename SpecDecl>
-  void checkImpl(SpecDecl *Spec) {
-    bool IsHiddenExplicitSpecialization = false;
-    TemplateSpecializationKind SpecKind = Spec->getTemplateSpecializationKind();
-    // Some invalid friend declarations are written as specializations but are
-    // instantiated implicitly.
-    if constexpr (std::is_same_v<SpecDecl, FunctionDecl>)
-      SpecKind = Spec->getTemplateSpecializationKindForInstantiation();
-    if (SpecKind == TSK_ExplicitSpecialization) {
-      IsHiddenExplicitSpecialization = Spec->getMemberSpecializationInfo()
-                                           ? !CheckMemberSpecialization(Spec)
-                                           : !CheckExplicitSpecialization(Spec);
-    } else {
-      checkInstantiated(Spec);
-    }
-
-    if (IsHiddenExplicitSpecialization)
-      diagnose(Spec->getMostRecentDecl(), false);
-  }
-
-  void checkInstantiated(FunctionDecl *FD) {
-    if (auto *TD = FD->getPrimaryTemplate())
-      checkTemplate(TD);
-  }
-
-  void checkInstantiated(CXXRecordDecl *RD) {
-    auto *SD = dyn_cast<ClassTemplateSpecializationDecl>(RD);
-    if (!SD)
-      return;
-
-    auto From = SD->getSpecializedTemplateOrPartial();
-    if (auto *TD = dyn_cast<ClassTemplateDecl *>(From))
-      checkTemplate(TD);
-    else if (auto *TD =
-                 dyn_cast<ClassTemplatePartialSpecializationDecl *>(From)) {
-      if (!CheckDeclaration(TD))
-        diagnose(TD, true);
-      checkTemplate(TD);
-    }
-  }
-
-  void checkInstantiated(VarDecl *RD) {
-    auto *SD = dyn_cast<VarTemplateSpecializationDecl>(RD);
-    if (!SD)
-      return;
-
-    auto From = SD->getSpecializedTemplateOrPartial();
-    if (auto *TD = dyn_cast<VarTemplateDecl *>(From))
-      checkTemplate(TD);
-    else if (auto *TD =
-                 dyn_cast<VarTemplatePartialSpecializationDecl *>(From)) {
-      if (!CheckDeclaration(TD))
-        diagnose(TD, true);
-      checkTemplate(TD);
-    }
-  }
-
-  void checkInstantiated(EnumDecl *FD) {}
-
-  template<typename TemplDecl>
-  void checkTemplate(TemplDecl *TD) {
-    if (TD->isMemberSpecialization()) {
-      if (!CheckMemberSpecialization(TD))
-        diagnose(TD->getMostRecentDecl(), false);
-    }
-  }
-};
-} // end anonymous namespace
-
-void Sema::checkSpecializationVisibility(SourceLocation Loc, NamedDecl *Spec) {
-  if (!getLangOpts().Modules)
-    return;
-
-  ExplicitSpecializationVisibilityChecker(*this, Loc,
-                                          Sema::AcceptableKind::Visible)
-      .check(Spec);
-}
-
-void Sema::checkSpecializationReachability(SourceLocation Loc,
-                                           NamedDecl *Spec) {
-  if (!getLangOpts().CPlusPlusModules)
-    return checkSpecializationVisibility(Loc, Spec);
-
-  ExplicitSpecializationVisibilityChecker(*this, Loc,
-                                          Sema::AcceptableKind::Reachable)
-      .check(Spec);
 }
 
 SourceLocation Sema::getTopMostPointOfInstantiation(const NamedDecl *N) const {

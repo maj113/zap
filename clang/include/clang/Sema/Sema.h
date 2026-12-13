@@ -4086,11 +4086,6 @@ public:
                               QualType EnumUnderlyingTy, bool IsFixed,
                               const EnumDecl *Prev);
 
-  /// Determine whether the body of an anonymous enumeration should be skipped.
-  /// \param II The name of the first enumerator.
-  SkipBodyInfo shouldSkipAnonEnumBody(Scope *S, IdentifierInfo *II,
-                                      SourceLocation IILoc);
-
   Decl *ActOnEnumConstant(Scope *S, Decl *EnumDecl, Decl *LastEnumConstant,
                           SourceLocation IdLoc, IdentifierInfo *Id,
                           const ParsedAttributesView &Attrs,
@@ -4230,10 +4225,6 @@ public:
   /// as determined by isDeclInScope.
   void FilterLookupForScope(LookupResult &R, DeclContext *Ctx, Scope *S,
                             bool ConsiderLinkage, bool AllowInlineNamespace);
-
-  /// We've determined that \p New is a redeclaration of \p Old. Check that they
-  /// have compatible owning modules.
-  bool CheckRedeclarationModuleOwnership(NamedDecl *New, NamedDecl *Old);
 
   /// [module.interface]p6:
   /// A redeclaration of an entity X is implicitly exported if X was introduced
@@ -11841,12 +11832,6 @@ public:
                                 CachedTokens &Toks);
   void UnmarkAsLateParsedTemplate(FunctionDecl *FD);
   bool IsInsideALocalClassWithinATemplateFunction();
-
-  /// We've found a use of a templated declaration that would trigger an
-  /// implicit instantiation. Check that any relevant explicit specializations
-  /// and partial specializations are visible/reachable, and diagnose if not.
-  void checkSpecializationVisibility(SourceLocation Loc, NamedDecl *Spec);
-  void checkSpecializationReachability(SourceLocation Loc, NamedDecl *Spec);
 
   ///@}
 

@@ -86,21 +86,6 @@ void *Decl::operator new(std::size_t Size, const ASTContext &Context,
 void *Decl::operator new(std::size_t Size, const ASTContext &Ctx,
                          DeclContext *Parent, std::size_t Extra) {
   assert(!Parent || &Parent->getParentASTContext() == &Ctx);
-  // With local visibility enabled, we track the owning module even for local
-  // declarations. We create the TU decl early and may not yet know what the
-  // LangOpts are, so conservatively allocate the storage.
-  if (Ctx.getLangOpts().trackLocalOwningModule() || !Parent) {
-    // Ensure required alignment of the resulting object by adding extra
-    // padding at the start if required.
-    size_t ExtraAlign =
-        llvm::offsetToAlignment(sizeof(Module *), llvm::Align(alignof(Decl)));
-    auto *Buffer = reinterpret_cast<char *>(
-        ::operator new(ExtraAlign + sizeof(Module *) + Size + Extra, Ctx));
-    Buffer += ExtraAlign;
-    auto *ParentModule =
-        Parent ? cast<Decl>(Parent)->getOwningModule() : nullptr;
-    return new (Buffer) Module*(ParentModule) + 1;
-  }
   return ::operator new(Size + Extra, Ctx);
 }
 
@@ -157,10 +142,6 @@ Module *Decl::getTopLevelOwningNamedModule() const {
 Module *Decl::getOwningModuleSlow() const {
   assert(isFromASTFile() && "Not from AST file?");
   return getASTContext().getExternalSource()->getModule(getOwningModuleID());
-}
-
-bool Decl::hasLocalOwningModuleStorage() const {
-  return getASTContext().getLangOpts().trackLocalOwningModule();
 }
 
 const char *Decl::getDeclKindName() const {
@@ -373,14 +354,6 @@ void Decl::setLexicalDeclContext(DeclContext *DC) {
     setDeclContextsImpl(getDeclContext(), DC, getASTContext());
   } else {
     getMultipleDC()->LexicalDC = DC;
-  }
-
-  // FIXME: We shouldn't be changing the lexical context of declarations
-  // imported from AST files.
-  if (!isFromASTFile()) {
-    setModuleOwnershipKind(getModuleOwnershipKindForChildOf(DC));
-    if (hasOwningModule())
-      setLocalOwningModule(cast<Decl>(DC)->getOwningModule());
   }
 
   assert(

@@ -1647,79 +1647,6 @@ void Sema::FilterLookupForScope(LookupResult &R, DeclContext *Ctx, Scope *S,
   F.done();
 }
 
-static bool isImplicitInstantiation(NamedDecl *D) {
-  if (auto *VD = dyn_cast<VarDecl>(D))
-    return VD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation;
-  if (auto *FD = dyn_cast<FunctionDecl>(D))
-    return FD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation;
-  if (auto *RD = dyn_cast<CXXRecordDecl>(D))
-    return RD->getTemplateSpecializationKind() == TSK_ImplicitInstantiation;
-
-  return false;
-}
-
-bool Sema::CheckRedeclarationModuleOwnership(NamedDecl *New, NamedDecl *Old) {
-  // [module.interface]p7:
-  // A declaration is attached to a module as follows:
-  // - If the declaration is a non-dependent friend declaration that nominates a
-  // function with a declarator-id that is a qualified-id or template-id or that
-  // nominates a class other than with an elaborated-type-specifier with neither
-  // a nested-name-specifier nor a simple-template-id, it is attached to the
-  // module to which the friend is attached ([basic.link]).
-  if (New->getFriendObjectKind() &&
-      Old->getOwningModuleForLinkage() != New->getOwningModuleForLinkage()) {
-    New->setLocalOwningModule(Old->getOwningModule());
-    makeMergedDefinitionVisible(New);
-    return false;
-  }
-
-  // Although we have questions for the module ownership of implicit
-  // instantiations, it should be sure that we shouldn't diagnose the
-  // redeclaration of incorrect module ownership for different implicit
-  // instantiations in different modules. We will diagnose the redeclaration of
-  // incorrect module ownership for the template itself.
-  if (isImplicitInstantiation(New) || isImplicitInstantiation(Old))
-    return false;
-
-  Module *NewM = New->getOwningModule();
-  Module *OldM = Old->getOwningModule();
-
-  if (NewM && NewM->isPrivateModule())
-    NewM = NewM->Parent;
-  if (OldM && OldM->isPrivateModule())
-    OldM = OldM->Parent;
-
-  if (NewM == OldM)
-    return false;
-
-  if (NewM && OldM) {
-    // Partitions are part of the module, but a partition could import another
-    // module, so verify that the PMIs agree.
-    if ((NewM->isModulePartition() || OldM->isModulePartition()) &&
-        getASTContext().isInSameModule(NewM, OldM))
-      return false;
-  }
-
-  bool NewIsModuleInterface = NewM && NewM->isNamedModule();
-  bool OldIsModuleInterface = OldM && OldM->isNamedModule();
-  if (NewIsModuleInterface || OldIsModuleInterface) {
-    // C++ Modules TS [basic.def.odr] 6.2/6.7 [sic]:
-    //   if a declaration of D [...] appears in the purview of a module, all
-    //   other such declarations shall appear in the purview of the same module
-    Diag(New->getLocation(), diag::err_mismatched_owning_module)
-      << New
-      << NewIsModuleInterface
-      << (NewIsModuleInterface ? NewM->getFullModuleName() : "")
-      << OldIsModuleInterface
-      << (OldIsModuleInterface ? OldM->getFullModuleName() : "");
-    Diag(Old->getLocation(), diag::note_previous_declaration);
-    New->setInvalidDecl();
-    return true;
-  }
-
-  return false;
-}
-
 bool Sema::CheckRedeclarationExported(NamedDecl *New, NamedDecl *Old) {
   // [module.interface]p1:
   // An export-declaration shall inhabit a namespace scope.
@@ -1767,9 +1694,6 @@ bool Sema::CheckRedeclarationExported(NamedDecl *New, NamedDecl *Old) {
 }
 
 bool Sema::CheckRedeclarationInModule(NamedDecl *New, NamedDecl *Old) {
-  if (CheckRedeclarationModuleOwnership(New, Old))
-    return true;
-
   if (CheckRedeclarationExported(New, Old))
     return true;
 
@@ -2457,49 +2381,6 @@ NamedDecl *Sema::LazilyCreateBuiltin(IdentifierInfo *II, unsigned ID,
   return New;
 }
 
-/// Typedef declarations don't have linkage, but they still denote the same
-/// entity if their types are the same.
-/// FIXME: This is notionally doing the same thing as ASTReaderDecl's
-/// isSameEntity.
-static void
-filterNonConflictingPreviousTypedefDecls(Sema &S, const TypedefNameDecl *Decl,
-                                         LookupResult &Previous) {
-  // This is only interesting when modules are enabled.
-  if (!S.getLangOpts().Modules && !S.getLangOpts().ModulesLocalVisibility)
-    return;
-
-  // Empty sets are uninteresting.
-  if (Previous.empty())
-    return;
-
-  LookupResult::Filter Filter = Previous.makeFilter();
-  while (Filter.hasNext()) {
-    NamedDecl *Old = Filter.next();
-
-    // Non-hidden declarations are never ignored.
-    if (S.isVisible(Old))
-      continue;
-
-    // Declarations of the same entity are not ignored, even if they have
-    // different linkages.
-    if (auto *OldTD = dyn_cast<TypedefNameDecl>(Old)) {
-      if (S.Context.hasSameType(OldTD->getUnderlyingType(),
-                                Decl->getUnderlyingType()))
-        continue;
-
-      // If both declarations give a tag declaration a typedef name for linkage
-      // purposes, then they declare the same entity.
-      if (OldTD->getAnonDeclWithTypedefName(/*AnyRedecl*/true) &&
-          Decl->getAnonDeclWithTypedefName())
-        continue;
-    }
-
-    Filter.erase();
-  }
-
-  Filter.done();
-}
-
 bool Sema::isIncompatibleTypedef(const TypeDecl *Old, TypedefNameDecl *New) {
   QualType OldType;
   if (const TypedefNameDecl *OldTypedef = dyn_cast<TypedefNameDecl>(Old))
@@ -2653,8 +2534,8 @@ void Sema::MergeTypedefNameDecl(Scope *S, TypedefNameDecl *New,
     return New->setInvalidDecl();
   }
 
-  // Modules always permit redefinition of typedefs, as does C11.
-  if (getLangOpts().Modules || getLangOpts().C11)
+  // C11 permits redefinition of typedefs.
+  if (getLangOpts().C11)
     return;
 
   // If we have a redefinition of a typedef in C, emit a warning.  This warning
@@ -6817,7 +6698,6 @@ Sema::ActOnTypedefNameDecl(Scope *S, DeclContext *DC, TypedefNameDecl *NewTD,
   // in an outer scope, it isn't the same thing.
   FilterLookupForScope(Previous, DC, S, /*ConsiderLinkage*/false,
                        /*AllowInlineNamespace*/false);
-  filterNonConflictingPreviousTypedefDecls(*this, NewTD, Previous);
   if (!Previous.empty()) {
     Redeclaration = true;
     MergeTypedefNameDecl(S, NewTD, Previous);
@@ -9329,21 +9209,11 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     NewFD->setLocalExternDecl();
 
   if (getLangOpts().CPlusPlus) {
-    // The rules for implicit inlines changed in C++20 for methods and friends
-    // with an in-class definition (when such a definition is not attached to
-    // the global module). This does not affect declarations that are already
-    // inline (whether explicitly or implicitly by being declared constexpr,
-    // consteval, etc).
-    // FIXME: We need a better way to separate C++ standard and clang modules.
-    bool ImplicitInlineCXX20 = !getLangOpts().CPlusPlusModules ||
-                               !NewFD->getOwningModule() ||
-                               NewFD->isFromGlobalModule() ||
-                               NewFD->getOwningModule()->isHeaderLikeModule();
     bool isInline = D.getDeclSpec().isInlineSpecified();
     bool isVirtual = D.getDeclSpec().isVirtualSpecified();
     bool hasExplicit = D.getDeclSpec().hasExplicitSpecifier();
     isFriend = D.getDeclSpec().isFriendSpecified();
-    if (ImplicitInlineCXX20 && isFriend && D.isFunctionDefinition()) {
+    if (isFriend && D.isFunctionDefinition()) {
       // Pre-C++20 [class.friend]p5
       //   A function can be defined in a friend declaration of a
       //   class . . . . Such a function is implicitly inline.
@@ -9642,7 +9512,7 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       break;
     }
 
-    if (ImplicitInlineCXX20 && isa<CXXMethodDecl>(NewFD) && DC == CurContext &&
+    if (isa<CXXMethodDecl>(NewFD) && DC == CurContext &&
         D.isFunctionDefinition()) {
       // Pre C++20 [class.mfct]p2:
       //   A member function may be defined (8.4) in its class definition, in
@@ -18900,32 +18770,6 @@ EnumConstantDecl *Sema::CheckEnumConstant(EnumDecl *Enum,
 
   return EnumConstantDecl::Create(Context, Enum, IdLoc, Id, EltTy,
                                   Val, EnumVal);
-}
-
-SkipBodyInfo Sema::shouldSkipAnonEnumBody(Scope *S, IdentifierInfo *II,
-                                                SourceLocation IILoc) {
-  if (!(getLangOpts().Modules || getLangOpts().ModulesLocalVisibility) ||
-      !getLangOpts().CPlusPlus)
-    return SkipBodyInfo();
-
-  // We have an anonymous enum definition. Look up the first enumerator to
-  // determine if we should merge the definition with an existing one and
-  // skip the body.
-  NamedDecl *PrevDecl = LookupSingleName(S, II, IILoc, LookupOrdinaryName,
-                                         forRedeclarationInCurContext());
-  auto *PrevECD = dyn_cast_or_null<EnumConstantDecl>(PrevDecl);
-  if (!PrevECD)
-    return SkipBodyInfo();
-
-  EnumDecl *PrevED = cast<EnumDecl>(PrevECD->getDeclContext());
-  NamedDecl *Hidden;
-  if (!PrevED->getDeclName() && !hasVisibleDefinition(PrevED, &Hidden)) {
-    SkipBodyInfo Skip;
-    Skip.Previous = Hidden;
-    return Skip;
-  }
-
-  return SkipBodyInfo();
 }
 
 Decl *Sema::ActOnEnumConstant(Scope *S, Decl *theEnumDecl, Decl *lastEnumConst,

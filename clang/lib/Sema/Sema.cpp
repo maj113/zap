@@ -1075,47 +1075,6 @@ void Sema::ActOnEndOfTranslationUnit() {
     checkUndefinedButUsed(*this);
   }
 
-  if (getLangOpts().getCompilingModule() == LangOptions::CMK_ModuleInterface &&
-      !getASTContext().getCurrentNamedModule()) {
-    // If we are building a module interface unit, we should have seen the
-    // module declaration.
-    //
-    // FIXME: Make a better guess as to where to put the module declaration.
-    Diag(getSourceManager().getLocForStartOfFile(
-             getSourceManager().getMainFileID()),
-         diag::err_module_declaration_missing);
-  }
-
-  if (TUKind == TU_ClangModule) {
-    // If we are building a module, resolve all of the exported declarations
-    // now.
-    if (Module *CurrentModule = PP.getCurrentModule()) {
-      ModuleMap &ModMap = PP.getHeaderSearchInfo().getModuleMap();
-
-      SmallVector<Module *, 2> Stack;
-      Stack.push_back(CurrentModule);
-      while (!Stack.empty()) {
-        Module *Mod = Stack.pop_back_val();
-
-        // Resolve the exported declarations and conflicts.
-        // FIXME: Actually complain, once we figure out how to teach the
-        // diagnostic client to deal with complaints in the module map at this
-        // point.
-        ModMap.resolveExports(Mod, /*Complain=*/false);
-        ModMap.resolveUses(Mod, /*Complain=*/false);
-        ModMap.resolveConflicts(Mod, /*Complain=*/false);
-
-        // Queue the submodules, so their exports will also be resolved.
-        auto SubmodulesRange = Mod->submodules();
-        Stack.append(SubmodulesRange.begin(), SubmodulesRange.end());
-      }
-    }
-
-    // Warnings emitted in ActOnEndOfTranslationUnit() should be emitted for
-    // modules when they are built, not every time they are used.
-    emitAndClearUnusedLocalTypedefWarnings();
-  }
-
   // C99 6.9.2p2:
   //   A declaration of an identifier for an object that has file
   //   scope without an initializer, and without a storage-class
@@ -1215,7 +1174,7 @@ void Sema::ActOnEndOfTranslationUnit() {
   // noise. Don't warn for a use from a module: either we should warn on all
   // file-scope declarations in modules or not at all, but whether the
   // declaration is used is immaterial.
-  if (!Diags.hasErrorOccurred() && TUKind != TU_ClangModule) {
+  if (!Diags.hasErrorOccurred()) {
     // Output warning for unused file scoped decls.
     for (UnusedFileScopedDeclsType::iterator
              I = UnusedFileScopedDecls.begin(ExternalSource.get()),

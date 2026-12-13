@@ -129,7 +129,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
       CI.getDiagnosticClient().EndSourceFile();
     CI.setASTConsumer(nullptr);
     CI.clearOutputFiles(/*EraseFiles=*/true);
-    CI.getLangOpts().setCompilingModule(LangOptions::CMK_None);
     setCurrentInput(FrontendInputFile());
     setCompilerInstance(nullptr);
   });
@@ -196,10 +195,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
       llvm::sys::path::native(PCHDir->getName(), DirNative);
       bool Found = false;
       llvm::vfs::FileSystem &FS = FileMgr.getVirtualFileSystem();
-      std::string SpecificModuleCachePath = createSpecificModuleCachePath(
-          CI.getFileManager(), CI.getHeaderSearchOpts().ModuleCachePath,
-          CI.getHeaderSearchOpts().DisableModuleHash,
-          CI.getInvocation().computeContextHash());
       for (llvm::vfs::directory_iterator Dir = FS.dir_begin(DirNative, EC),
                                          DirEnd;
            Dir != DirEnd && !EC; Dir.increment(EC)) {
@@ -208,8 +203,7 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
                 Dir->path(), FileMgr, CI.getModuleCache(),
                 CI.getPCHContainerReader(), CI.getLangOpts(),
                 CI.getCodeGenOpts(), CI.getTargetOpts(),
-                CI.getPreprocessorOpts(), CI.getHeaderSearchOpts(),
-                SpecificModuleCachePath,
+                CI.getPreprocessorOpts(),
                 /*RequireStrictOptionMatches=*/true)) {
           PPOpts.ImplicitPCHInclude = std::string(Dir->path());
           Found = true;
@@ -240,9 +234,6 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
   // Initialize the action.
   if (!BeginSourceFileAction(CI))
     return false;
-
-  // If compiling implementation of a module, load its module map file now.
-  (void)CI.getPreprocessor().getCurrentModuleImplementation();
 
   // Add a module declaration scope so that modules from -fmodule-map-file
   // arguments may shadow modules found implicitly in search paths.
@@ -291,17 +282,10 @@ bool FrontendAction::BeginSourceFile(CompilerInstance &CI,
 
   // Initialize built-in info as long as we aren't using an external AST
   // source.
-  if (CI.getLangOpts().Modules || !CI.hasASTContext() ||
-      !CI.getASTContext().getExternalSource()) {
+  if (!CI.hasASTContext() || !CI.getASTContext().getExternalSource()) {
     Preprocessor &PP = CI.getPreprocessor();
     PP.getBuiltinInfo().initializeBuiltins(PP.getIdentifierTable(),
                                            PP.getLangOpts());
-  } else {
-    // FIXME: If this is a problem, recover from it by creating a multiplex
-    // source.
-    assert((!CI.getLangOpts().Modules || CI.getASTReader()) &&
-           "modules enabled but created an external source that "
-           "doesn't support modules");
   }
 
   FailureCleanup.release();
@@ -361,7 +345,6 @@ void FrontendAction::EndSourceFile() {
 
   setCompilerInstance(nullptr);
   setCurrentInput(FrontendInputFile());
-  CI.getLangOpts().setCompilingModule(LangOptions::CMK_None);
 }
 
 bool FrontendAction::shouldEraseOutputFiles() {

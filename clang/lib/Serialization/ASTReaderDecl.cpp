@@ -640,9 +640,6 @@ void ASTDeclReader::VisitDecl(Decl *D) {
     if (ModulePrivate) {
       // Module-private declarations are never visible, so there is no work to
       // do.
-    } else if (Reader.getContext().getLangOpts().ModulesLocalVisibility) {
-      // If local visibility is being tracked, this declaration will become
-      // hidden and visible as the owning module does.
     } else if (Module *Owner = Reader.getSubmodule(SubmoduleID)) {
       // Mark the declaration as visible when its owning module becomes visible.
       if (Owner->NameVisibility == Module::AllVisible)
@@ -780,34 +777,6 @@ void ASTDeclReader::VisitEnumDecl(EnumDecl *ED) {
 
   ED->setHasODRHash(true);
   ED->ODRHash = Record.readInt();
-
-  // If this is a definition subject to the ODR, and we already have a
-  // definition, merge this one into it.
-  if (ED->isCompleteDefinition() && Reader.getContext().getLangOpts().Modules) {
-    EnumDecl *&OldDef = Reader.EnumDefinitions[ED->getCanonicalDecl()];
-    if (!OldDef) {
-      // This is the first time we've seen an imported definition. Look for a
-      // local definition before deciding that we are the first definition.
-      for (auto *D : merged_redecls(ED->getCanonicalDecl())) {
-        if (!D->isFromASTFile() && D->isCompleteDefinition()) {
-          OldDef = D;
-          break;
-        }
-      }
-    }
-    if (OldDef) {
-      Reader.MergedDeclContexts.insert(std::make_pair(ED, OldDef));
-      ED->demoteThisDefinitionToDeclaration();
-      Reader.mergeDefinitionVisibility(OldDef, ED);
-      // We don't want to check the ODR hash value for declarations from global
-      // module fragment.
-      if (!shouldSkipCheckingODR(ED) && !shouldSkipCheckingODR(OldDef) &&
-          OldDef->getODRHash() != ED->getODRHash())
-        Reader.PendingEnumOdrMergeFailures[OldDef].push_back(ED);
-    } else {
-      OldDef = ED;
-    }
-  }
 
   if (auto *InstED = readDeclAs<EnumDecl>()) {
     auto TSK = (TemplateSpecializationKind)Record.readInt();
@@ -2915,25 +2884,8 @@ RedeclarableResult ASTDeclReader::VisitRedeclarable(Redeclarable<T> *D) {
 template <typename T>
 void ASTDeclReader::mergeRedeclarable(Redeclarable<T> *DBase,
                                       RedeclarableResult &Redecl) {
-  // If modules are not available, there is no reason to perform this merge.
-  if (!Reader.getContext().getLangOpts().Modules)
-    return;
-
-  // If we're not the canonical declaration, we don't need to merge.
-  if (!DBase->isFirstDecl())
-    return;
-
-  auto *D = static_cast<T *>(DBase);
-
-  if (auto *Existing = Redecl.getKnownMergeTarget())
-    // We already know of an existing declaration we should merge with.
-    MergeImpl.mergeRedeclarable(D, cast<T>(Existing), Redecl);
-  else if (FindExistingResult ExistingRes = findExisting(D))
-    if (T *Existing = ExistingRes)
-      MergeImpl.mergeRedeclarable(D, Existing, Redecl);
-}
-
-/// Attempt to merge D with a previous declaration of the same lambda, which is
+  // Only modules merge declarations across AST files.
+}/// Attempt to merge D with a previous declaration of the same lambda, which is
 /// found by its index within its context declaration, if it has one.
 ///
 /// We can't look up lambdas in their enclosing lexical or semantic context in
@@ -2941,29 +2893,8 @@ void ASTDeclReader::mergeRedeclarable(Redeclarable<T> *DBase,
 /// namespace or the translation unit.
 void ASTDeclMerger::mergeLambda(CXXRecordDecl *D, RedeclarableResult &Redecl,
                                 Decl &Context, unsigned IndexInContext) {
-  // If modules are not available, there is no reason to perform this merge.
-  if (!Reader.getContext().getLangOpts().Modules)
-    return;
-
-  // If we're not the canonical declaration, we don't need to merge.
-  if (!D->isFirstDecl())
-    return;
-
-  if (auto *Existing = Redecl.getKnownMergeTarget())
-    // We already know of an existing declaration we should merge with.
-    mergeRedeclarable(D, cast<TagDecl>(Existing), Redecl);
-
-  // Look up this lambda to see if we've seen it before. If so, merge with the
-  // one we already loaded.
-  auto *&Slot = Reader.getContext().getLambdaDeclarationSlotForMerging(
-      &Context, IndexInContext);
-  if (TagDecl *PrevDecl = Slot)
-    mergeRedeclarable(D, PrevDecl, Redecl);
-  else
-    Slot = D;
-}
-
-void ASTDeclReader::mergeRedeclarableTemplate(RedeclarableTemplateDecl *D,
+  // Only modules merge declarations across AST files.
+}void ASTDeclReader::mergeRedeclarableTemplate(RedeclarableTemplateDecl *D,
                                               RedeclarableResult &Redecl) {
   mergeRedeclarable(D, Redecl);
   // If we merged the template with a prior declaration chain, merge the
@@ -3053,64 +2984,18 @@ void ASTDeclMerger::mergeRedeclarableImpl(Redeclarable<T> *DBase, T *Existing,
   }
 }
 
-/// ODR-like semantics for C/ObjC allow us to merge tag types and a structural
-/// check in Sema guarantees the types can be merged (see C11 6.2.7/1 or C89
-/// 6.1.2.6/1). Although most merging is done in Sema, we need to guarantee
-/// that some types are mergeable during deserialization, otherwise name
-/// lookup fails. This is the case for EnumConstantDecl.
-static bool allowODRLikeMergeInC(NamedDecl *ND) {
-  if (!ND)
-    return false;
-  // TODO: implement merge for other necessary decls.
-  if (isa<EnumConstantDecl, FieldDecl, IndirectFieldDecl>(ND))
-    return true;
-  return false;
-}
-
 /// Attempts to merge LifetimeExtendedTemporaryDecl with
 /// identical class definitions from two different modules.
 void ASTDeclReader::mergeMergeable(LifetimeExtendedTemporaryDecl *D) {
-  // If modules are not available, there is no reason to perform this merge.
-  if (!Reader.getContext().getLangOpts().Modules)
-    return;
-
-  LifetimeExtendedTemporaryDecl *LETDecl = D;
-
-  LifetimeExtendedTemporaryDecl *&LookupResult =
-      Reader.LETemporaryForMerging[std::make_pair(
-          LETDecl->getExtendingDecl(), LETDecl->getManglingNumber())];
-  if (LookupResult)
-    Reader.getContext().setPrimaryMergedDecl(LETDecl,
-                                             LookupResult->getCanonicalDecl());
-  else
-    LookupResult = LETDecl;
-}
-
-/// Attempts to merge the given declaration (D) with another declaration
+  // Only modules merge declarations across AST files.
+}/// Attempts to merge the given declaration (D) with another declaration
 /// of the same entity, for the case where the entity is not actually
 /// redeclarable. This happens, for instance, when merging the fields of
 /// identical class definitions from two different modules.
 template<typename T>
 void ASTDeclReader::mergeMergeable(Mergeable<T> *D) {
-  // If modules are not available, there is no reason to perform this merge.
-  if (!Reader.getContext().getLangOpts().Modules)
-    return;
-
-  // ODR-based merging is performed in C++ and in some cases (tag types) in C.
-  // Note that C identically-named things in different translation units are
-  // not redeclarations, but may still have compatible types, where ODR-like
-  // semantics may apply.
-  if (!Reader.getContext().getLangOpts().CPlusPlus &&
-      !allowODRLikeMergeInC(dyn_cast<NamedDecl>(static_cast<T*>(D))))
-    return;
-
-  if (FindExistingResult ExistingRes = findExisting(static_cast<T*>(D)))
-    if (T *Existing = ExistingRes)
-      Reader.getContext().setPrimaryMergedDecl(static_cast<T *>(D),
-                                               Existing->getCanonicalDecl());
-}
-
-//===----------------------------------------------------------------------===//
+  // Only modules merge declarations across AST files.
+}//===----------------------------------------------------------------------===//
 // Attribute Reading
 //===----------------------------------------------------------------------===//
 

@@ -147,26 +147,13 @@ bool Module::isUnimportable(const LangOptions &LangOpts,
   llvm_unreachable("could not find a reason why module is unimportable");
 }
 
-// The -fmodule-name option tells the compiler to textually include headers in
-// the specified module, meaning Clang won't build the specified module. This
-// is useful in a number of situations, for instance, when building a library
-// that vends a module map, one might want to avoid hitting intermediate build
-// products containing the module map or avoid finding the system installed
-// modulemap for that library.
-bool Module::isForBuilding(const LangOptions &LangOpts) const {
+bool Module::isForBuilding() const {
+  // No module is being built, so only a module named like the empty current
+  // module is; Foo_Private counts as Foo for frameworks.
   StringRef TopLevelName = getTopLevelModuleName();
-  StringRef CurrentModule = LangOpts.CurrentModule;
-
-  // When building the implementation of framework Foo, we want to make sure
-  // that Foo *and* Foo_Private are textually included and no modules are built
-  // for either.
-  if (!LangOpts.isCompilingModule() && getTopLevelModule()->IsFramework &&
-      CurrentModule == LangOpts.ModuleName &&
-      !CurrentModule.ends_with("_Private") &&
-      TopLevelName.ends_with("_Private"))
+  if (getTopLevelModule()->IsFramework && TopLevelName.ends_with("_Private"))
     TopLevelName = TopLevelName.drop_back(8);
-
-  return TopLevelName == CurrentModule;
+  return TopLevelName.empty();
 }
 
 bool Module::isAvailable(const LangOptions &LangOpts, const TargetInfo &Target,

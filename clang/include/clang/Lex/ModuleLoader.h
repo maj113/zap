@@ -153,12 +153,6 @@ public:
   virtual GlobalModuleIndex *loadGlobalModuleIndex(
                                                 SourceLocation TriggerLoc) = 0;
 
-  /// Check global module index for missing imports.
-  /// \param Name The symbol name to look for.
-  /// \param TriggerLoc The location for what triggered the load.
-  /// \returns Returns true if any modules with that symbol found.
-  virtual bool lookupMissingImports(StringRef Name,
-                                    SourceLocation TriggerLoc) = 0;
   static std::string getFlatNameFromPath(ModuleIdPath Path);
 
   bool HadFatalFailure = false;
@@ -181,11 +175,6 @@ public:
 
   GlobalModuleIndex *loadGlobalModuleIndex(SourceLocation TriggerLoc) override {
     return nullptr;
-  }
-
-  bool lookupMissingImports(StringRef Name,
-                            SourceLocation TriggerLoc) override {
-    return false;
   }
 };
 

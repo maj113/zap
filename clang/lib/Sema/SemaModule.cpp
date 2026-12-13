@@ -21,8 +21,7 @@ using namespace sema;
 void Sema::createImplicitModuleImportForErrorRecovery(SourceLocation Loc,
                                                       Module *Mod) {
   // Bail if we're not allowed to implicitly import a module here.
-  if (isSFINAEContext() || !getLangOpts().ModulesErrorRecovery ||
-      VisibleModules.isVisible(Mod))
+  if (isSFINAEContext() || VisibleModules.isVisible(Mod))
     return;
 
   // Create the implicit import declaration.

@@ -85,16 +85,8 @@ class ModuleMap {
   /// such as "stdint.h".
   OptionalDirectoryEntryRef BuiltinIncludeDir;
 
-  /// The module that the main source file is associated with (the module
-  /// named LangOpts::CurrentModule, if we've loaded it).
-  Module *SourceModule = nullptr;
-
   /// The allocator for all (sub)modules.
   llvm::SpecificBumpPtrAllocator<Module> ModulesAlloc;
-
-  /// Submodules of the current module that have not yet been attached to it.
-  /// (Relationship is set up if/when we create an enclosing module.)
-  llvm::SmallVector<Module *, 8> PendingSubmodules;
 
   /// The top-level modules that are known.
   llvm::StringMap<Module *> Modules;
@@ -354,12 +346,6 @@ private:
   void resolveHeader(Module *M, const Module::UnresolvedHeaderDirective &Header,
                      bool &NeedsFramework);
 
-  /// Attempt to resolve the specified header directive as naming a builtin
-  /// header.
-  /// \return \c true if a corresponding builtin header was found.
-  bool resolveAsBuiltinHeader(Module *M,
-                              const Module::UnresolvedHeaderDirective &Header);
-
   /// Looks up the modules that \p File corresponds to.
   ///
   /// If \p File represents a builtin header within Clang's builtin include
@@ -418,12 +404,6 @@ public:
 
   /// Get the directory that contains Clang-supplied include files.
   OptionalDirectoryEntryRef getBuiltinDir() const { return BuiltinIncludeDir; }
-
-  /// Is this a compiler builtin header?
-  bool isBuiltinHeader(FileEntryRef File);
-
-  bool shouldImportRelativeToBuiltinIncludeDir(StringRef FileName,
-                                               Module *Module) const;
 
   /// Add a module map callback.
   void addModuleMapCallbacks(std::unique_ptr<ModuleMapCallbacks> Callback) {
@@ -559,47 +539,6 @@ public:
   /// The parameters have same semantics as \c ModuleMap::findOrCreateModule.
   Module *createModule(StringRef Name, Module *Parent, bool IsFramework,
                        bool IsExplicit);
-
-  /// Create a global module fragment for a C++ module unit.
-  ///
-  /// We model the global module fragment as a submodule of the module
-  /// interface unit. Unfortunately, we can't create the module interface
-  /// unit's Module until later, because we don't know what it will be called
-  /// usually. See C++20 [module.unit]/7.2 for the case we could know its
-  /// parent.
-  Module *createGlobalModuleFragmentForModuleUnit(SourceLocation Loc,
-                                                  Module *Parent = nullptr);
-  Module *createImplicitGlobalModuleFragmentForModuleUnit(SourceLocation Loc,
-                                                          Module *Parent);
-
-  /// Create a global module fragment for a C++ module interface unit.
-  Module *createPrivateModuleFragmentForInterfaceUnit(Module *Parent,
-                                                      SourceLocation Loc);
-
-  /// Create a new C++ module with the specified kind, and reparent any pending
-  /// global module fragment(s) to it.
-  Module *createModuleUnitWithKind(SourceLocation Loc, StringRef Name,
-                                   Module::ModuleKind Kind);
-
-  /// Create a new module for a C++ module interface unit.
-  /// The module must not already exist, and will be configured for the current
-  /// compilation.
-  ///
-  /// Note that this also sets the current module to the newly-created module.
-  ///
-  /// \returns The newly-created module.
-  Module *createModuleForInterfaceUnit(SourceLocation Loc, StringRef Name);
-
-  /// Create a new module for a C++ module implementation unit.
-  /// The interface module for this implementation (implicitly imported) must
-  /// exist and be loaded and present in the modules map.
-  ///
-  /// \returns The newly-created module.
-  Module *createModuleForImplementationUnit(SourceLocation Loc, StringRef Name);
-
-  /// Create a C++20 header unit.
-  Module *createHeaderUnit(SourceLocation Loc, StringRef Name,
-                           Module::Header H);
 
   /// Infer the contents of a framework module map from the given
   /// framework directory.

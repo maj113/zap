@@ -17,7 +17,6 @@
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/Preprocessor.h"
-#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/MemoryBufferRef.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/VirtualFileSystem.h"
@@ -197,30 +196,6 @@ void Preprocessor::EnterTokenStream(const Token *Toks, unsigned NumToks,
   CurLexerCallback = CLK_TokenLexer;
 }
 
-/// Compute the relative path that names the given file relative to
-/// the given directory.
-static void computeRelativePath(FileManager &FM, const DirectoryEntry *Dir,
-                                FileEntryRef File, SmallString<128> &Result) {
-  Result.clear();
-
-  StringRef FilePath = File.getDir().getName();
-  StringRef Path = FilePath;
-  while (!Path.empty()) {
-    if (auto CurDir = FM.getOptionalDirectoryRef(Path)) {
-      if (*CurDir == Dir) {
-        Result = FilePath.substr(Path.size());
-        llvm::sys::path::append(Result,
-                                llvm::sys::path::filename(File.getName()));
-        return;
-      }
-    }
-
-    Path = llvm::sys::path::parent_path(Path);
-  }
-
-  Result = File.getName();
-}
-
 void Preprocessor::PropagateLineStartLeadingSpaceInfo(Token &Result) {
   if (CurTokenLexer) {
     CurTokenLexer->PropagateLineStartLeadingSpaceInfo(Result);
@@ -254,53 +229,6 @@ const char *Preprocessor::getCurLexerEndPos() {
   }
 
   return EndPos;
-}
-
-static void collectAllSubModulesWithUmbrellaHeader(
-    const Module &Mod, SmallVectorImpl<const Module *> &SubMods) {
-  if (Mod.getUmbrellaHeaderAsWritten())
-    SubMods.push_back(&Mod);
-  for (Module *M : Mod.submodules())
-    collectAllSubModulesWithUmbrellaHeader(*M, SubMods);
-}
-
-void Preprocessor::diagnoseMissingHeaderInUmbrellaDir(const Module &Mod) {
-  std::optional<Module::Header> UmbrellaHeader =
-      Mod.getUmbrellaHeaderAsWritten();
-  assert(UmbrellaHeader && "Module must use umbrella header");
-  const FileID &File = SourceMgr.translateFile(UmbrellaHeader->Entry);
-  SourceLocation ExpectedHeadersLoc = SourceMgr.getLocForEndOfFile(File);
-  if (getDiagnostics().isIgnored(diag::warn_uncovered_module_header,
-                                 ExpectedHeadersLoc))
-    return;
-
-  ModuleMap &ModMap = getHeaderSearchInfo().getModuleMap();
-  OptionalDirectoryEntryRef Dir = Mod.getEffectiveUmbrellaDir();
-  llvm::vfs::FileSystem &FS = FileMgr.getVirtualFileSystem();
-  std::error_code EC;
-  for (llvm::vfs::recursive_directory_iterator Entry(FS, Dir->getName(), EC),
-       End;
-       Entry != End && !EC; Entry.increment(EC)) {
-    using llvm::StringSwitch;
-
-    // Check whether this entry has an extension typically associated with
-    // headers.
-    if (!StringSwitch<bool>(llvm::sys::path::extension(Entry->path()))
-             .Cases({".h", ".H", ".hh", ".hpp"}, true)
-             .Default(false))
-      continue;
-
-    if (auto Header = getFileManager().getOptionalFileRef(Entry->path()))
-      if (!getSourceManager().hasFileInfo(*Header)) {
-        if (!ModMap.isHeaderInUnavailableModule(*Header)) {
-          // Find the relative path that would access this header.
-          SmallString<128> RelativePath;
-          computeRelativePath(FileMgr, *Dir, *Header, RelativePath);
-          Diag(ExpectedHeadersLoc, diag::warn_uncovered_module_header)
-              << Mod.getFullModuleName() << RelativePath;
-        }
-      }
-  }
 }
 
 /// HandleEndOfFile - This callback is invoked when the lexer hits the end of
@@ -458,17 +386,6 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
            I=WarnUnusedMacroLocs.begin(), E=WarnUnusedMacroLocs.end();
            I!=E; ++I)
       Diag(*I, diag::pp_macro_not_used);
-  }
-
-  // If we are building a module that has an umbrella header, make sure that
-  // each of the headers within the directory, including all submodules, is
-  // covered by the umbrella header was actually included by the umbrella
-  // header.
-  if (Module *Mod = getCurrentModule()) {
-    llvm::SmallVector<const Module *, 4> AllMods;
-    collectAllSubModulesWithUmbrellaHeader(*Mod, AllMods);
-    for (auto *M : AllMods)
-      diagnoseMissingHeaderInUmbrellaDir(*M);
   }
 
   return true;

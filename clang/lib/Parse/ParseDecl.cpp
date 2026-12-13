@@ -4900,11 +4900,6 @@ void Parser::ParseEnumSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   stripTypeAttributesOffDeclSpec(attrs, DS, TUK);
 
   SkipBodyInfo SkipBody;
-  if (!Name && TUK == TagUseKind::Definition && Tok.is(tok::l_brace) &&
-      NextToken().is(tok::identifier))
-    SkipBody = Actions.shouldSkipAnonEnumBody(getCurScope(),
-                                              NextToken().getIdentifierInfo(),
-                                              NextToken().getLocation());
 
   bool Owned = false;
   bool IsDependent = false;

@@ -41,7 +41,6 @@ void LangOptions::resetNonModularOptions() {
   NoHonorInfs = FastMath;
   NoHonorNaNs = FastMath;
 
-  CurrentModule.clear();
   IsHeaderFile = false;
 }
 
