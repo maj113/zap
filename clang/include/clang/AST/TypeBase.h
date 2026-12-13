@@ -1397,8 +1397,6 @@ public:
     return StreamedQualTypeHelper(*this, Policy, PlaceHolder, Indentation);
   }
 
-  void dump(const char *s) const;
-  void dump() const;
   void dump(llvm::raw_ostream &OS, const ASTContext &Context) const;
 
   void Profile(llvm::FoldingSetNodeID &ID) const {
@@ -1624,9 +1622,6 @@ public:
 
   /// Strip Objective-C "__kindof" types from the given type.
   QualType stripObjCKindOfType(const ASTContext &ctx) const;
-
-  /// Strip nullability attributes from the given type.
-  QualType stripNullability(const ASTContext &ctx) const;
 
   /// Remove all qualifiers including _Atomic.
   ///
@@ -2839,7 +2834,6 @@ public:
   // Type Checking Functions: Check to see if this type is structurally the
   // specified type, ignoring typedefs and qualifiers, and return a pointer to
   // the best type we can.
-  const RecordType *getAsStructureType() const;
   /// NOTE: getAs*ArrayType are methods on ASTContext.
   const RecordType *getAsUnionType() const;
   const ComplexType *getAsComplexIntegerType() const; // GCC complex int type.
@@ -3112,7 +3106,6 @@ public:
   }
 
   CanQualType getCanonicalTypeUnqualified() const; // in CanonicalType.h
-  void dump() const;
   void dump(llvm::raw_ostream &OS, const ASTContext &Context) const;
 };
 
@@ -3371,8 +3364,6 @@ public:
   ArrayRef<TypeCoupledDeclRefInfo> getCoupledDecls() const {
     return {dependent_decl_begin(), dependent_decl_end()};
   }
-
-  bool referencesFieldDecls() const;
 
   static bool classof(const Type *T) {
     // Currently, only `class CountAttributedType` inherits
@@ -3880,8 +3871,6 @@ public:
   static bool classof(const Type *T) {
     return T->getTypeClass() == ArrayParameter;
   }
-
-  QualType getConstantArrayType(const ASTContext &Ctx) const;
 };
 
 /// Represents a C array with an unspecified size.  For example 'int A[]' has
@@ -4998,9 +4987,6 @@ struct FunctionEffectWithCondition {
 
   /// Return a textual description of the effect, and its condition, if any.
   std::string description() const;
-
-  friend raw_ostream &operator<<(raw_ostream &OS,
-                                 const FunctionEffectWithCondition &CFE);
 };
 
 /// Support iteration in parallel through a pair of FunctionEffect and
@@ -5101,8 +5087,6 @@ public:
                          const FunctionEffectsRef &RHS) {
     return !(LHS == RHS);
   }
-
-  void dump(llvm::raw_ostream &OS) const;
 };
 
 /// A mutable set of FunctionEffect::Kind.
@@ -5207,8 +5191,6 @@ public:
   iterator end() const { return iterator(*this, size()); }
 
   operator FunctionEffectsRef() const { return {Effects, Conditions}; }
-
-  void dump(llvm::raw_ostream &OS) const;
 
   // Mutators
 
@@ -6840,8 +6822,6 @@ class SubstTemplateTypeParmPackType : public SubstPackType {
                                 const TemplateArgument &ArgPack);
 
 public:
-  IdentifierInfo *getIdentifier() const;
-
   /// A template-like entity which owns the whole pattern being substituted.
   /// This will usually own a set of template parameters, or in some
   /// cases might even be a template parameter itself.
@@ -7124,11 +7104,6 @@ void printTemplateArgumentList(raw_ostream &OS,
 
 void printTemplateArgumentList(raw_ostream &OS,
                                ArrayRef<TemplateArgumentLoc> Args,
-                               const PrintingPolicy &Policy,
-                               const TemplateParameterList *TPL = nullptr);
-
-void printTemplateArgumentList(raw_ostream &OS,
-                               const TemplateArgumentListInfo &Args,
                                const PrintingPolicy &Policy,
                                const TemplateParameterList *TPL = nullptr);
 

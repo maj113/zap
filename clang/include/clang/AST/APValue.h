@@ -559,7 +559,6 @@ public:
   bool isAddrLabelDiff() const { return Kind == AddrLabelDiff; }
   bool isReflection() const { return Kind == Reflection; }
 
-  void dump() const;
   void dump(raw_ostream &OS, const ASTContext &Context) const;
 
   void printPretty(raw_ostream &OS, const ASTContext &Ctx, QualType Ty) const;
@@ -638,8 +637,6 @@ public:
   bool isLValueOnePastTheEnd() const;
   bool hasLValuePath() const;
   ArrayRef<LValuePathEntry> getLValuePath() const;
-  unsigned getLValueCallIndex() const;
-  unsigned getLValueVersion() const;
   bool isNullPointer() const;
 
   APValue &getVectorElt(unsigned I) {

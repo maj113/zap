@@ -215,8 +215,6 @@ public:
     TextPtr = Name.data();
     IntVal = Name.size();
   }
-
-  void dump(const Lexer &L, const SourceManager &SM) const;
 };
 
 /// Comment lexer.
@@ -358,8 +356,6 @@ public:
         bool ParseCommands = true);
 
   void lex(Token &T);
-
-  StringRef getSpelling(const Token &Tok, const SourceManager &SourceMgr) const;
 };
 
 } // end namespace comments

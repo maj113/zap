@@ -28,33 +28,6 @@ static bool showColorsForStream(const ASTContext &Ctx, raw_ostream &OS) {
       OS.has_colors());
 }
 
-void ASTDumper::dumpInvalidDeclContext(const DeclContext *DC) {
-  NodeDumper.AddChild([=] {
-    if (!DC) {
-      ColorScope Color(OS, ShowColors, ASTDumpColor::Null);
-      OS << "<<<NULL>>>";
-      return;
-    }
-    // An invalid DeclContext is one for which a dyn_cast() from a DeclContext
-    // pointer to a Decl pointer would fail an assertion or otherwise fall prey
-    // to undefined behavior as a result of an invalid associated DeclKind.
-    // Such invalidity is not supposed to happen of course, but, when it does,
-    // the information provided below is intended to provide some hints about
-    // what might have gone awry.
-    {
-      ColorScope Color(OS, ShowColors, ASTDumpColor::DeclKindName);
-      OS << "DeclContext";
-    }
-    NodeDumper.dumpPointer(DC);
-    OS << " <";
-    {
-      ColorScope Color(OS, ShowColors, ASTDumpColor::DeclName);
-      OS << "unrecognized Decl kind " << (unsigned)DC->getDeclKind();
-    }
-    OS << ">";
-  });
-}
-
 void ASTDumper::dumpLookups(const DeclContext *DC, bool DumpDecls) {
   NodeDumper.AddChild([=] {
     OS << "StoredDeclsMap ";
@@ -182,41 +155,15 @@ void ASTDumper::VisitVarTemplateDecl(const VarTemplateDecl *D) {
 // Type method implementations
 //===----------------------------------------------------------------------===//
 
-void QualType::dump(const char *msg) const {
-  if (msg)
-    llvm::errs() << msg << ": ";
-  dump();
-}
-
-LLVM_DUMP_METHOD void QualType::dump() const {
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/false);
-  Dumper.Visit(*this);
-}
-
 LLVM_DUMP_METHOD void QualType::dump(llvm::raw_ostream &OS,
                                      const ASTContext &Context) const {
   ASTDumper Dumper(OS, Context, showColorsForStream(Context, OS));
   Dumper.Visit(*this);
 }
 
-LLVM_DUMP_METHOD void Type::dump() const { QualType(this, 0).dump(); }
-
 LLVM_DUMP_METHOD void Type::dump(llvm::raw_ostream &OS,
                                  const ASTContext &Context) const {
   QualType(this, 0).dump(OS, Context);
-}
-
-//===----------------------------------------------------------------------===//
-// TypeLoc method implementations
-//===----------------------------------------------------------------------===//
-
-LLVM_DUMP_METHOD void TypeLoc::dump() const {
-  ASTDumper(llvm::errs(), /*ShowColors=*/false).Visit(*this);
-}
-
-LLVM_DUMP_METHOD void TypeLoc::dump(llvm::raw_ostream &OS,
-                                    const ASTContext &Context) const {
-  ASTDumper(OS, Context, showColorsForStream(Context, OS)).Visit(*this);
 }
 
 //===----------------------------------------------------------------------===//
@@ -248,35 +195,6 @@ LLVM_DUMP_METHOD void Decl::dumpColor() const {
   P.Visit(this);
 }
 
-LLVM_DUMP_METHOD void DeclContext::dumpAsDecl() const {
-  dumpAsDecl(nullptr);
-}
-
-LLVM_DUMP_METHOD void DeclContext::dumpAsDecl(const ASTContext *Ctx) const {
-  // By design, DeclContext is required to be a base class of some class that
-  // derives from Decl. Thus, it should always be possible to dyn_cast() from
-  // a DeclContext pointer to a Decl pointer and Decl::castFromDeclContext()
-  // asserts that to be the case. Since this function is intended for use in a
-  // debugger, it performs an additional check in order to prevent a failed
-  // cast and assertion. If that check fails, then the (invalid) DeclContext
-  // is dumped with an indication of its invalidity.
-  if (hasValidDeclKind()) {
-    const auto *D = cast<Decl>(this);
-    D->dump();
-  } else {
-    // If an ASTContext is not available, a less capable ASTDumper is
-    // constructed for which color diagnostics are, regrettably, disabled.
-    ASTDumper P = Ctx ? ASTDumper(llvm::errs(), *Ctx,
-                                  showColorsForStream(*Ctx, llvm::errs()))
-                      : ASTDumper(llvm::errs(), /*ShowColors*/ false);
-    P.dumpInvalidDeclContext(this);
-  }
-}
-
-LLVM_DUMP_METHOD void DeclContext::dumpLookups() const {
-  dumpLookups(llvm::errs());
-}
-
 LLVM_DUMP_METHOD void DeclContext::dumpLookups(raw_ostream &OS,
                                                bool DumpDecls,
                                                bool Deserialize) const {
@@ -304,100 +222,12 @@ LLVM_DUMP_METHOD void Stmt::dump(raw_ostream &OS,
   P.Visit(this);
 }
 
-LLVM_DUMP_METHOD void Stmt::dumpColor() const {
-  ASTDumper P(llvm::errs(), /*ShowColors=*/true);
-  P.Visit(this);
-}
-
-//===----------------------------------------------------------------------===//
-// Comment method implementations
-//===----------------------------------------------------------------------===//
-
-LLVM_DUMP_METHOD void Comment::dump() const {
-  const auto *FC = dyn_cast<FullComment>(this);
-  if (!FC)
-    return;
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/false);
-  Dumper.Visit(FC, FC);
-}
-
-LLVM_DUMP_METHOD void Comment::dump(raw_ostream &OS,
-                                    const ASTContext &Context) const {
-  const auto *FC = dyn_cast<FullComment>(this);
-  if (!FC)
-    return;
-  ASTDumper Dumper(OS, Context, showColorsForStream(Context, OS));
-  Dumper.Visit(FC, FC);
-}
-
-LLVM_DUMP_METHOD void Comment::dumpColor() const {
-  const auto *FC = dyn_cast<FullComment>(this);
-  if (!FC)
-    return;
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/true);
-  Dumper.Visit(FC, FC);
-}
-
 //===----------------------------------------------------------------------===//
 // APValue method implementations
 //===----------------------------------------------------------------------===//
-
-LLVM_DUMP_METHOD void APValue::dump() const {
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/false);
-  Dumper.Visit(*this, /*Ty=*/QualType());
-}
 
 LLVM_DUMP_METHOD void APValue::dump(raw_ostream &OS,
                                     const ASTContext &Context) const {
   ASTDumper Dumper(OS, Context, showColorsForStream(Context, OS));
   Dumper.Visit(*this, /*Ty=*/Context.getPointerType(Context.CharTy));
-}
-
-//===----------------------------------------------------------------------===//
-// ConceptReference method implementations
-//===----------------------------------------------------------------------===//
-
-LLVM_DUMP_METHOD void ConceptReference::dump() const {
-  ASTDumper P(llvm::errs(), /*ShowColors=*/false);
-  P.Visit(this);
-}
-
-LLVM_DUMP_METHOD void ConceptReference::dump(raw_ostream &OS,
-                                             const ASTContext &Context) const {
-  ASTDumper P(OS, Context, showColorsForStream(Context, OS));
-  P.Visit(this);
-}
-
-//===----------------------------------------------------------------------===//
-// TemplateName method implementations
-//===----------------------------------------------------------------------===//
-
-// FIXME: These are actually using the TemplateArgument dumper, through
-// an implicit conversion. The dump will claim this is a template argument,
-// which is misleading.
-
-LLVM_DUMP_METHOD void TemplateName::dump() const {
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/false);
-  Dumper.Visit(*this);
-}
-
-LLVM_DUMP_METHOD void TemplateName::dump(llvm::raw_ostream &OS,
-                                         const ASTContext &Context) const {
-  ASTDumper Dumper(OS, Context, showColorsForStream(Context, OS));
-  Dumper.Visit(*this);
-}
-
-//===----------------------------------------------------------------------===//
-// TemplateArgument method implementations
-//===----------------------------------------------------------------------===//
-
-LLVM_DUMP_METHOD void TemplateArgument::dump() const {
-  ASTDumper Dumper(llvm::errs(), /*ShowColors=*/false);
-  Dumper.Visit(*this);
-}
-
-LLVM_DUMP_METHOD void TemplateArgument::dump(llvm::raw_ostream &OS,
-                                             const ASTContext &Context) const {
-  ASTDumper Dumper(OS, Context, showColorsForStream(Context, OS));
-  Dumper.Visit(*this);
 }

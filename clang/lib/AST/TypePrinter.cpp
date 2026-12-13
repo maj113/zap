@@ -2275,13 +2275,6 @@ printTo(raw_ostream &OS, ArrayRef<TA> Args, const PrintingPolicy &Policy,
 }
 
 void clang::printTemplateArgumentList(raw_ostream &OS,
-                                      const TemplateArgumentListInfo &Args,
-                                      const PrintingPolicy &Policy,
-                                      const TemplateParameterList *TPL) {
-  printTemplateArgumentList(OS, Args.arguments(), Policy, TPL);
-}
-
-void clang::printTemplateArgumentList(raw_ostream &OS,
                                       ArrayRef<TemplateArgument> Args,
                                       const PrintingPolicy &Policy,
                                       const TemplateParameterList *TPL) {

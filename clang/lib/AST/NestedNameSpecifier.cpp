@@ -49,21 +49,6 @@ NestedNameSpecifier::MakeNamespaceAndPrefixStorage(
   return S;
 }
 
-bool NestedNameSpecifier::isFullyQualified() const {
-  switch (getKind()) {
-  case NestedNameSpecifier::Kind::Global:
-    return true;
-  case NestedNameSpecifier::Kind::Null:
-  case NestedNameSpecifier::Kind::MicrosoftSuper:
-    return false;
-  case NestedNameSpecifier::Kind::Namespace:
-    return getAsNamespaceAndPrefix().Prefix.isFullyQualified();
-  case NestedNameSpecifier::Kind::Type:
-    return getAsType()->getPrefix().isFullyQualified();
-  }
-  llvm_unreachable("Invalid NNS Kind!");
-}
-
 NestedNameSpecifierDependence NestedNameSpecifier::getDependence() const {
   switch (getKind()) {
   case Kind::Null:
@@ -117,22 +102,6 @@ void NestedNameSpecifier::print(raw_ostream &OS, const PrintingPolicy &Policy,
   }
   if (PrintFinalScopeResOp)
     OS << "::";
-}
-
-LLVM_DUMP_METHOD void NestedNameSpecifier::dump(llvm::raw_ostream *OS,
-                                                const LangOptions *LO) const {
-  print(OS ? *OS : llvm::errs(), LO ? *LO : LangOptions());
-}
-
-LLVM_DUMP_METHOD void NestedNameSpecifier::dump(const LangOptions &LO) const {
-  dump(/*OS=*/nullptr, &LO);
-}
-LLVM_DUMP_METHOD void NestedNameSpecifier::dump(llvm::raw_ostream &OS) const {
-  dump(&OS);
-}
-LLVM_DUMP_METHOD void NestedNameSpecifier::dump(llvm::raw_ostream &OS,
-                                                const LangOptions &LO) const {
-  dump(&OS, &LO);
 }
 
 SourceLocation NestedNameSpecifierLoc::getBeginLoc() const {

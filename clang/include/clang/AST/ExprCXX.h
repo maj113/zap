@@ -1977,9 +1977,6 @@ public:
   /// Determine the number of captures in this lambda.
   unsigned capture_size() const { return LambdaExprBits.NumCaptures; }
 
-  /// Retrieve this lambda's explicit captures.
-  capture_range explicit_captures() const;
-
   /// Retrieve an iterator pointing to the first explicit
   /// lambda capture.
   capture_iterator explicit_capture_begin() const;
@@ -1987,17 +1984,6 @@ public:
   /// Retrieve an iterator pointing past the end of the sequence of
   /// explicit lambda captures.
   capture_iterator explicit_capture_end() const;
-
-  /// Retrieve this lambda's implicit captures.
-  capture_range implicit_captures() const;
-
-  /// Retrieve an iterator pointing to the first implicit
-  /// lambda capture.
-  capture_iterator implicit_capture_begin() const;
-
-  /// Retrieve an iterator pointing past the end of the sequence of
-  /// implicit lambda captures.
-  capture_iterator implicit_capture_end() const;
 
   /// Iterator that walks over the capture initialization
   /// arguments.

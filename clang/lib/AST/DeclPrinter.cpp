@@ -220,17 +220,6 @@ void Decl::printGroup(Decl** Begin, unsigned NumDecls,
   }
 }
 
-LLVM_DUMP_METHOD void DeclContext::dumpDeclContext() const {
-  // Get the translation unit
-  const DeclContext *DC = this;
-  while (!DC->isTranslationUnit())
-    DC = DC->getParent();
-
-  ASTContext &Ctx = cast<TranslationUnitDecl>(DC)->getASTContext();
-  DeclPrinter Printer(llvm::errs(), Ctx.getPrintingPolicy(), Ctx, 0);
-  Printer.VisitDeclContext(const_cast<DeclContext *>(this), /*Indent=*/false);
-}
-
 raw_ostream& DeclPrinter::Indent(unsigned Indentation) {
   for (unsigned i = 0; i != Indentation; ++i)
     Out << "  ";

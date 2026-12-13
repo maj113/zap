@@ -1669,18 +1669,10 @@ void TemplateParamObjectDecl::printName(llvm::raw_ostream &OS,
   OS << ">";
 }
 
-void TemplateParamObjectDecl::printAsExpr(llvm::raw_ostream &OS) const {
-  printAsExpr(OS, getASTContext().getPrintingPolicy());
-}
-
 void TemplateParamObjectDecl::printAsExpr(llvm::raw_ostream &OS,
                                           const PrintingPolicy &Policy) const {
   getType().getUnqualifiedType().print(OS, Policy);
   printAsInit(OS, Policy);
-}
-
-void TemplateParamObjectDecl::printAsInit(llvm::raw_ostream &OS) const {
-  printAsInit(OS, getASTContext().getPrintingPolicy());
 }
 
 void TemplateParamObjectDecl::printAsInit(llvm::raw_ostream &OS,
@@ -1877,16 +1869,6 @@ ExplicitInstantiationDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID,
   return D;
 }
 
-SourceLocation ExplicitInstantiationDecl::getTagKWLoc() const {
-  if (auto TL = getClassTypeLoc()) {
-    if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
-      return TST.getElaboratedKeywordLoc();
-    if (auto Tag = TL->getAs<TagTypeLoc>())
-      return Tag.getElaboratedKeywordLoc();
-  }
-  return SourceLocation();
-}
-
 NestedNameSpecifierLoc ExplicitInstantiationDecl::getQualifierLoc() const {
   if (hasTrailingQualifier())
     return *getTrailingObjects<NestedNameSpecifierLoc>();
@@ -1918,15 +1900,6 @@ ExplicitInstantiationDecl::getTemplateArg(unsigned I) const {
   if (auto TL = getClassTypeLoc())
     if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
       return TST.getArgLoc(I);
-  llvm_unreachable("template arguments not found in trailing args or TypeLoc");
-}
-
-SourceLocation ExplicitInstantiationDecl::getTemplateArgsLAngleLoc() const {
-  if (const auto *Args = getTrailingArgsInfo())
-    return Args->getLAngleLoc();
-  if (auto TL = getClassTypeLoc())
-    if (auto TST = TL->getAs<TemplateSpecializationTypeLoc>())
-      return TST.getLAngleLoc();
   llvm_unreachable("template arguments not found in trailing args or TypeLoc");
 }
 

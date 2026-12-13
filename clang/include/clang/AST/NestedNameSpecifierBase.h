@@ -205,9 +205,6 @@ public:
   /// Whether this nested name specifier is canonical.
   inline bool isCanonical() const;
 
-  /// Whether this nested name specifier starts with a '::'.
-  bool isFullyQualified() const;
-
   NestedNameSpecifierDependence getDependence() const;
 
   /// Whether this nested name specifier refers to a dependent
@@ -244,13 +241,6 @@ public:
   void Profile(llvm::FoldingSetNodeID &ID) const {
     ID.AddInteger(StoredOrFlag);
   }
-
-  /// Dump the nested name specifier to aid in debugging.
-  void dump(llvm::raw_ostream *OS = nullptr,
-            const LangOptions *LO = nullptr) const;
-  void dump(const LangOptions &LO) const;
-  void dump(llvm::raw_ostream &OS) const;
-  void dump(llvm::raw_ostream &OS, const LangOptions &LO) const;
 
   static constexpr auto NumLowBitsAvailable = FlagOffset;
 };

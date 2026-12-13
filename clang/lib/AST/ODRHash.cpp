@@ -235,12 +235,6 @@ void ODRHash::AddTemplateParameterList(const TemplateParameterList *TPL) {
     AddStmt(RequiresClause);
 }
 
-void ODRHash::clear() {
-  DeclNameMap.clear();
-  Bools.clear();
-  ID.clear();
-}
-
 unsigned ODRHash::CalculateHash() {
   // Append the bools to the end of the data segment backwards.  This allows
   // for the bools data to be compressed 32 times smaller compared to using

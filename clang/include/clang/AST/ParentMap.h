@@ -36,8 +36,6 @@ public:
   Stmt *getParent(Stmt*) const;
   Stmt *getParentIgnoreParens(Stmt *) const;
   Stmt *getParentIgnoreParenCasts(Stmt *) const;
-  Stmt *getParentIgnoreParenImpCasts(Stmt *) const;
-  Stmt *getOuterParenParent(Stmt *) const;
 
   const Stmt *getParent(const Stmt* S) const {
     return getParent(const_cast<Stmt*>(S));
@@ -52,12 +50,6 @@ public:
   }
 
   bool hasParent(const Stmt *S) const { return getParent(S) != nullptr; }
-
-  bool isConsumedExpr(Expr *E) const;
-
-  bool isConsumedExpr(const Expr *E) const {
-    return isConsumedExpr(const_cast<Expr*>(E));
-  }
 };
 
 } // end clang namespace

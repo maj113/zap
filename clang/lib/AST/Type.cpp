@@ -374,12 +374,6 @@ void ConstantArrayType::Profile(llvm::FoldingSetNodeID &ID,
     SizeExpr->Profile(ID, Context, true);
 }
 
-QualType ArrayParameterType::getConstantArrayType(const ASTContext &Ctx) const {
-  return Ctx.getConstantArrayType(getElementType(), getSize(), getSizeExpr(),
-                                  getSizeModifier(),
-                                  getIndexTypeQualifiers().getAsOpaqueValue());
-}
-
 DependentSizedArrayType::DependentSizedArrayType(QualType et, QualType can,
                                                  Expr *e, ArraySizeModifier sm,
                                                  unsigned tq)
@@ -541,13 +535,6 @@ void DependentBitIntType::Profile(llvm::FoldingSetNodeID &ID,
                                   Expr *NumBitsExpr) {
   ID.AddBoolean(IsUnsigned);
   NumBitsExpr->Profile(ID, Context, true);
-}
-
-bool BoundsAttributedType::referencesFieldDecls() const {
-  return llvm::any_of(dependent_decls(),
-                      [](const TypeCoupledDeclRefInfo &Info) {
-                        return isa<FieldDecl>(Info.getDecl());
-                      });
 }
 
 void CountAttributedType::Profile(llvm::FoldingSetNodeID &ID,
@@ -870,25 +857,6 @@ QualType Type::getPointeeType() const {
   if (const auto *DT = getAs<DecayedType>())
     return DT->getPointeeType();
   return {};
-}
-
-const RecordType *Type::getAsStructureType() const {
-  // If this is directly a structure type, return it.
-  if (const auto *RT = dyn_cast<RecordType>(this)) {
-    if (RT->getDecl()->isStruct())
-      return RT;
-  }
-
-  // If the canonical form of this type isn't the right kind, reject it.
-  if (const auto *RT = dyn_cast<RecordType>(CanonicalType)) {
-    if (!RT->getDecl()->isStruct())
-      return nullptr;
-
-    // If this is a typedef for a structure type, strip the typedef off without
-    // losing all typedef information.
-    return cast<RecordType>(getUnqualifiedDesugaredType());
-  }
-  return nullptr;
 }
 
 const RecordType *Type::getAsUnionType() const {
@@ -1709,24 +1677,6 @@ struct SubstObjCTypeArgsVisitor
   }
 };
 
-struct StripNullabilityTypeVisitor
-    : public SimpleTransformVisitor<StripNullabilityTypeVisitor> {
-  using BaseType = SimpleTransformVisitor<StripNullabilityTypeVisitor>;
-
-  explicit StripNullabilityTypeVisitor(ASTContext &ctx) : BaseType(ctx) {}
-
-  QualType VisitAttributedType(const AttributedType *attrType) {
-    QualType type(attrType, 0);
-    if (AttributedType::stripOuterNullability(type)) {
-      while (AttributedType::stripOuterNullability(type)) {
-      }
-      return BaseType::recurse(type);
-    }
-
-    return BaseType::VisitAttributedType(attrType);
-  }
-};
-
 struct StripObjCKindOfTypeVisitor
     : public SimpleTransformVisitor<StripObjCKindOfTypeVisitor> {
   using BaseType = SimpleTransformVisitor<StripObjCKindOfTypeVisitor>;
@@ -1801,14 +1751,6 @@ QualType QualType::stripObjCKindOfType(const ASTContext &constCtx) const {
   // FIXME: Because ASTContext::getAttributedType() is non-const.
   auto &ctx = const_cast<ASTContext &>(constCtx);
   StripObjCKindOfTypeVisitor visitor(ctx);
-  return visitor.recurse(*this);
-}
-
-QualType QualType::stripNullability(const ASTContext &constCtx) const {
-  // FIXME: SimpleTransformVisitor currently takes a non-const ASTContext
-  // because some rebuild paths use non-const ASTContext factory APIs.
-  auto &ctx = const_cast<ASTContext &>(constCtx);
-  StripNullabilityTypeVisitor visitor(ctx);
   return visitor.recurse(*this);
 }
 
@@ -4596,10 +4538,6 @@ SubstTemplateTypeParmPackType::getReplacedParameter() const {
       getReplacedTemplateParameter(getAssociatedDecl(), getIndex())));
 }
 
-IdentifierInfo *SubstTemplateTypeParmPackType::getIdentifier() const {
-  return getReplacedParameter()->getIdentifier();
-}
-
 void SubstTemplateTypeParmPackType::Profile(llvm::FoldingSetNodeID &ID) {
   Profile(ID, getAssociatedDecl(), getIndex(), getFinal(), getArgumentPack());
 }
@@ -5713,31 +5651,6 @@ FunctionEffectSet FunctionEffectSet::getUnion(FunctionEffectsRef LHS,
   FunctionEffectSet Combined(LHS);
   Combined.insert(RHS, Errs);
   return Combined;
-}
-
-namespace clang {
-
-raw_ostream &operator<<(raw_ostream &OS,
-                        const FunctionEffectWithCondition &CFE) {
-  OS << CFE.Effect.name();
-  if (Expr *E = CFE.Cond.getCondition()) {
-    OS << '(';
-    E->dump();
-    OS << ')';
-  }
-  return OS;
-}
-
-} // namespace clang
-
-LLVM_DUMP_METHOD void FunctionEffectsRef::dump(llvm::raw_ostream &OS) const {
-  OS << "Effects{";
-  llvm::interleaveComma(*this, OS);
-  OS << "}";
-}
-
-LLVM_DUMP_METHOD void FunctionEffectSet::dump(llvm::raw_ostream &OS) const {
-  FunctionEffectsRef(*this).dump(OS);
 }
 
 LLVM_DUMP_METHOD void FunctionEffectKindSet::dump(llvm::raw_ostream &OS) const {

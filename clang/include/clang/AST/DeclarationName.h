@@ -555,8 +555,6 @@ public:
   static int compare(DeclarationName LHS, DeclarationName RHS);
 
   void print(raw_ostream &OS, const PrintingPolicy &Policy) const;
-
-  void dump() const;
 };
 
 raw_ostream &operator<<(raw_ostream &OS, DeclarationName N);

@@ -357,7 +357,6 @@ public:
   /// including the '::' at the end. E.g.
   ///    when `printQualifiedName(D)` prints "A::B::i",
   ///    this function prints "A::B::".
-  void printNestedNameSpecifier(raw_ostream &OS) const;
   void printNestedNameSpecifier(raw_ostream &OS,
                                 const PrintingPolicy &Policy) const;
 
@@ -4676,11 +4675,6 @@ public:
     return cast_or_null<RecordDecl>(TagDecl::getDefinitionOrSelf());
   }
 
-  /// Returns whether this record is a union, or contains (at any nesting level)
-  /// a union member. This is used by CMSE to warn about possible information
-  /// leaks.
-  bool isOrContainsUnion() const;
-
   // Iterator access to field members. The field iterator only visits
   // the non-static data members of this class, ignoring any static
   // data members, functions, constructors, destructors, etc.
@@ -5054,8 +5048,6 @@ public:
   friend class ASTDeclWriter;
   friend TrailingObjects;
 
-  static OutlinedFunctionDecl *Create(ASTContext &C, DeclContext *DC,
-                                      unsigned NumParams);
   static OutlinedFunctionDecl *
   CreateDeserialized(ASTContext &C, GlobalDeclID ID, unsigned NumParams);
 

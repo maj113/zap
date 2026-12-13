@@ -79,11 +79,6 @@ public:
   /// Returns \c true if \c this is a base kind of (or same as) \c Other.
   bool isBaseOf(ASTNodeKind Other) const;
 
-  /// Returns \c true if \c this is a base kind of (or same as) \c Other.
-  /// \param Distance If non-null, used to return the distance between \c this
-  /// and \c Other in the class hierarchy.
-  bool isBaseOf(ASTNodeKind Other, unsigned *Distance) const;
-
   /// String representation of the kind.
   StringRef asStringRef() const;
 
@@ -91,19 +86,6 @@ public:
   constexpr bool operator<(const ASTNodeKind &Other) const {
     return KindId < Other.KindId;
   }
-
-  /// Return the most derived type between \p Kind1 and \p Kind2.
-  ///
-  /// Return ASTNodeKind() if they are not related.
-  static ASTNodeKind getMostDerivedType(ASTNodeKind Kind1, ASTNodeKind Kind2);
-
-  /// Return the most derived common ancestor between Kind1 and Kind2.
-  ///
-  /// Return ASTNodeKind() if they are not related.
-  static ASTNodeKind getMostDerivedCommonAncestor(ASTNodeKind Kind1,
-                                                  ASTNodeKind Kind2);
-
-  ASTNodeKind getCladeKind() const;
 
   /// Hooks for using ASTNodeKind as a key in a DenseMap.
   struct DenseMapInfo {
@@ -163,12 +145,6 @@ private:
   /// Returns \c true if \c Base is a base kind of (or same as) \c
   ///   Derived.
   static bool isBaseOf(NodeKindId Base, NodeKindId Derived);
-
-  /// Returns \c true if \c Base is a base kind of (or same as) \c
-  ///   Derived.
-  /// \param Distance If non-null, used to return the distance between \c Base
-  /// and \c Derived in the class hierarchy.
-  static bool isBaseOf(NodeKindId Base, NodeKindId Derived, unsigned *Distance);
 
   /// Helper meta-function to convert a kind T to its enum value.
   ///
@@ -285,16 +261,6 @@ public:
                ? *reinterpret_cast<void *const *>(&Storage)
                : nullptr;
   }
-
-  /// Prints the node to the given output stream.
-  void print(llvm::raw_ostream &OS, const PrintingPolicy &PP) const;
-
-  /// Dumps the node to the given output stream.
-  void dump(llvm::raw_ostream &OS, const ASTContext &Context) const;
-
-  /// For nodes which represent textual entities in the source code,
-  /// return their SourceRange.  For all other nodes, return SourceRange().
-  SourceRange getSourceRange(bool IncludeQualifier = false) const;
 
   /// @{
   /// Imposes an order on \c DynTypedNode.

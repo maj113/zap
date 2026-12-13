@@ -539,138 +539,16 @@ void ASTContext::attachCommentsToJustParsedDecls(ArrayRef<Decl *> Decls,
       if (RawComment *const DocComment =
               getRawCommentNoCacheImpl(D, DeclLoc, *CommentsInThisFile)) {
         cacheRawComment(D, *DocComment);
-        comments::FullComment *FC = DocComment->parse(*this, PP, D);
-        ParsedComments[D->getCanonicalDecl()] = FC;
+        DocComment->parse(*this, PP, D);
         break;
       }
     }
   }
 }
 
-comments::FullComment *ASTContext::cloneFullComment(comments::FullComment *FC,
-                                                    const Decl *D) const {
-  auto *ThisDeclInfo = new (*this) comments::DeclInfo;
-  ThisDeclInfo->CommentDecl = D;
-  ThisDeclInfo->IsFilled = false;
-  ThisDeclInfo->fill();
-  ThisDeclInfo->CommentDecl = FC->getDecl();
-  if (!ThisDeclInfo->TemplateParameters)
-    ThisDeclInfo->TemplateParameters = FC->getDeclInfo()->TemplateParameters;
-  comments::FullComment *CFC =
-    new (*this) comments::FullComment(FC->getBlocks(),
-                                      ThisDeclInfo);
-  return CFC;
-}
-
 comments::FullComment *ASTContext::getLocalCommentForDeclUncached(const Decl *D) const {
   const RawComment *RC = getRawCommentNoCache(D);
   return RC ? RC->parse(*this, nullptr, D) : nullptr;
-}
-
-comments::FullComment *ASTContext::getCommentForDecl(
-                                              const Decl *D,
-                                              const Preprocessor *PP) const {
-  if (!D || D->isInvalidDecl())
-    return nullptr;
-  D = &adjustDeclToTemplate(*D);
-
-  const Decl *Canonical = D->getCanonicalDecl();
-  llvm::DenseMap<const Decl *, comments::FullComment *>::iterator Pos =
-      ParsedComments.find(Canonical);
-
-  if (Pos != ParsedComments.end()) {
-    if (Canonical != D) {
-      comments::FullComment *FC = Pos->second;
-      comments::FullComment *CFC = cloneFullComment(FC, D);
-      return CFC;
-    }
-    return Pos->second;
-  }
-
-  const Decl *OriginalDecl = nullptr;
-
-  const RawComment *RC = getRawCommentForAnyRedecl(D, &OriginalDecl);
-  if (!RC) {
-    if (isa<ObjCMethodDecl>(D) || isa<FunctionDecl>(D)) {
-      SmallVector<const NamedDecl*, 8> Overridden;
-      const auto *OMD = dyn_cast<ObjCMethodDecl>(D);
-      if (OMD && OMD->isPropertyAccessor())
-        if (const ObjCPropertyDecl *PDecl = OMD->findPropertyDecl())
-          if (comments::FullComment *FC = getCommentForDecl(PDecl, PP))
-            return cloneFullComment(FC, D);
-      if (OMD)
-        addRedeclaredMethods(OMD, Overridden);
-      getOverriddenMethods(dyn_cast<NamedDecl>(D), Overridden);
-      for (unsigned i = 0, e = Overridden.size(); i < e; i++)
-        if (comments::FullComment *FC = getCommentForDecl(Overridden[i], PP))
-          return cloneFullComment(FC, D);
-    }
-    else if (const auto *TD = dyn_cast<TypedefNameDecl>(D)) {
-      // Attach any tag type's documentation to its typedef if latter
-      // does not have one of its own.
-      QualType QT = TD->getUnderlyingType();
-      if (const auto *TT = QT->getAs<TagType>())
-        if (comments::FullComment *FC = getCommentForDecl(TT->getDecl(), PP))
-          return cloneFullComment(FC, D);
-    }
-    else if (const auto *IC = dyn_cast<ObjCInterfaceDecl>(D)) {
-      while (IC->getSuperClass()) {
-        IC = IC->getSuperClass();
-        if (comments::FullComment *FC = getCommentForDecl(IC, PP))
-          return cloneFullComment(FC, D);
-      }
-    }
-    else if (const auto *CD = dyn_cast<ObjCCategoryDecl>(D)) {
-      if (const ObjCInterfaceDecl *IC = CD->getClassInterface())
-        if (comments::FullComment *FC = getCommentForDecl(IC, PP))
-          return cloneFullComment(FC, D);
-    }
-    else if (const auto *RD = dyn_cast<CXXRecordDecl>(D)) {
-      if (!(RD = RD->getDefinition()))
-        return nullptr;
-      // Check non-virtual bases.
-      for (const auto &I : RD->bases()) {
-        if (I.isVirtual() || (I.getAccessSpecifier() != AS_public))
-          continue;
-        QualType Ty = I.getType();
-        if (Ty.isNull())
-          continue;
-        if (const CXXRecordDecl *NonVirtualBase = Ty->getAsCXXRecordDecl()) {
-          if (!(NonVirtualBase= NonVirtualBase->getDefinition()))
-            continue;
-
-          if (comments::FullComment *FC = getCommentForDecl((NonVirtualBase), PP))
-            return cloneFullComment(FC, D);
-        }
-      }
-      // Check virtual bases.
-      for (const auto &I : RD->vbases()) {
-        if (I.getAccessSpecifier() != AS_public)
-          continue;
-        QualType Ty = I.getType();
-        if (Ty.isNull())
-          continue;
-        if (const CXXRecordDecl *VirtualBase = Ty->getAsCXXRecordDecl()) {
-          if (!(VirtualBase= VirtualBase->getDefinition()))
-            continue;
-          if (comments::FullComment *FC = getCommentForDecl((VirtualBase), PP))
-            return cloneFullComment(FC, D);
-        }
-      }
-    }
-    return nullptr;
-  }
-
-  // If the RawComment was attached to other redeclaration of this Decl, we
-  // should parse the comment in context of that other Decl.  This is important
-  // because comments can contain references to parameter names which can be
-  // different across redeclarations.
-  if (D != OriginalDecl && OriginalDecl)
-    return getCommentForDecl(OriginalDecl, PP);
-
-  comments::FullComment *FC = RC->parse(*this, PP, D);
-  ParsedComments[Canonical] = FC;
-  return FC;
 }
 
 void ASTContext::CanonicalTemplateTemplateParm::Profile(
@@ -803,30 +681,6 @@ ASTContext::getCanonicalTemplateTemplateParmDecl(
   return CanonTTP;
 }
 
-TemplateTemplateParmDecl *
-ASTContext::findCanonicalTemplateTemplateParmDeclInternal(
-    TemplateTemplateParmDecl *TTP) const {
-  llvm::FoldingSetNodeID ID;
-  CanonicalTemplateTemplateParm::Profile(ID, *this, TTP);
-  llvm::FoldingSetInsertToken Token;
-  CanonicalTemplateTemplateParm *Canonical =
-      CanonTemplateTemplateParms.lookup(ID, Token);
-  return Canonical ? Canonical->getParam() : nullptr;
-}
-
-TemplateTemplateParmDecl *
-ASTContext::insertCanonicalTemplateTemplateParmDeclInternal(
-    TemplateTemplateParmDecl *CanonTTP) const {
-  llvm::FoldingSetNodeID ID;
-  CanonicalTemplateTemplateParm::Profile(ID, *this, CanonTTP);
-  llvm::FoldingSetInsertToken Token;
-  if (auto *Existing = CanonTemplateTemplateParms.lookup(ID, Token))
-    return Existing->getParam();
-  CanonTemplateTemplateParms.insert(
-      new (*this) CanonicalTemplateTemplateParm(CanonTTP), Token);
-  return CanonTTP;
-}
-
 TargetCXXABI::Kind ASTContext::getCXXABIKind() const {
   auto Kind = getTargetInfo().getCXXABI().getKind();
   return getLangOpts().CXXABI.value_or(Kind);
@@ -932,11 +786,6 @@ void ASTContext::cleanup() {
 }
 
 ASTContext::~ASTContext() { cleanup(); }
-
-void ASTContext::setTraversalScope(const std::vector<Decl *> &TopLevelDecls) {
-  TraversalScope = TopLevelDecls;
-  getParentMapContext().clear();
-}
 
 void ASTContext::AddDeallocation(void (*Callback)(void *), void *Data) const {
   Deallocations.push_back({Callback, Data});
@@ -1510,11 +1359,6 @@ ASTContext::overridden_methods_begin(const CXXMethodDecl *Method) const {
   return overridden_methods(Method).begin();
 }
 
-ASTContext::overridden_cxx_method_iterator
-ASTContext::overridden_methods_end(const CXXMethodDecl *Method) const {
-  return overridden_methods(Method).end();
-}
-
 unsigned
 ASTContext::overridden_methods_size(const CXXMethodDecl *Method) const {
   auto Range = overridden_methods(Method);
@@ -1534,26 +1378,6 @@ void ASTContext::addOverriddenMethod(const CXXMethodDecl *Method,
                                      const CXXMethodDecl *Overridden) {
   assert(Method->isCanonicalDecl() && Overridden->isCanonicalDecl());
   OverriddenMethods[Method].push_back(Overridden);
-}
-
-void ASTContext::getOverriddenMethods(
-                      const NamedDecl *D,
-                      SmallVectorImpl<const NamedDecl *> &Overridden) const {
-  assert(D);
-
-  if (const auto *CXXMethod = dyn_cast<CXXMethodDecl>(D)) {
-    Overridden.append(overridden_methods_begin(CXXMethod),
-                      overridden_methods_end(CXXMethod));
-    return;
-  }
-
-  const auto *Method = dyn_cast<ObjCMethodDecl>(D);
-  if (!Method)
-    return;
-
-  SmallVector<const ObjCMethodDecl *, 8> OverDecls;
-  Method->getOverriddenMethods(OverDecls);
-  Overridden.append(OverDecls.begin(), OverDecls.end());
 }
 
 std::optional<ASTContext::CXXRecordDeclRelocationInfo>
@@ -2444,9 +2268,6 @@ CharUnits ASTContext::getTypeAlignInChars(const Type *T) const {
 /// type, in characters, before alignment adjustments. This method does
 /// not work on incomplete types.
 CharUnits ASTContext::getTypeUnadjustedAlignInChars(QualType T) const {
-  return toCharUnitsFromBits(getTypeUnadjustedAlign(T));
-}
-CharUnits ASTContext::getTypeUnadjustedAlignInChars(const Type *T) const {
   return toCharUnitsFromBits(getTypeUnadjustedAlign(T));
 }
 
@@ -3652,21 +3473,6 @@ bool ASTContext::hasSameFunctionTypeIgnoringPtrSizes(QualType T, QualType U) {
                      getFunctionTypeWithoutPtrSizes(U));
 }
 
-QualType ASTContext::getFunctionTypeWithoutParamABIs(QualType T) const {
-  if (const auto *Proto = T->getAs<FunctionProtoType>()) {
-    FunctionProtoType::ExtProtoInfo EPI = Proto->getExtProtoInfo();
-    EPI.ExtParameterInfos = nullptr;
-    return getFunctionType(Proto->getReturnType(), Proto->param_types(), EPI);
-  }
-  return T;
-}
-
-bool ASTContext::hasSameFunctionTypeIgnoringParamABI(QualType T,
-                                                     QualType U) const {
-  return hasSameType(T, U) || hasSameType(getFunctionTypeWithoutParamABIs(T),
-                                          getFunctionTypeWithoutParamABIs(U));
-}
-
 void ASTContext::adjustExceptionSpec(
     FunctionDecl *FD, const FunctionProtoType::ExceptionSpecInfo &ESI,
     bool AsWritten) {
@@ -4574,32 +4380,6 @@ QualType ASTContext::getDependentSizedMatrixType(QualType ElementTy,
                                ColumnExpr, AttrLoc);
   Types.push_back(New);
   return QualType(New, 0);
-}
-
-QualType
-ASTContext::getMatrixTypeWithLayout(QualType T,
-                                    MatrixType::LayoutKind Layout) const {
-  Qualifiers Quals = T.getQualifiers();
-  const Type *Ty = T->getUnqualifiedDesugaredType();
-
-  if (const auto *MT = dyn_cast<ConstantMatrixType>(Ty))
-    return getQualifiedType(getConstantMatrixType(MT->getElementType(),
-                                                  MT->getNumRows(),
-                                                  MT->getNumColumns(), Layout),
-                            Quals);
-
-  const auto *CAT = dyn_cast<ConstantArrayType>(Ty);
-  if (!CAT)
-    return T;
-
-  QualType Result = getConstantArrayType(
-      getMatrixTypeWithLayout(CAT->getElementType(), Layout), CAT->getSize(),
-      CAT->getSizeExpr(), CAT->getSizeModifier(),
-      CAT->getIndexTypeCVRQualifiers());
-  if (isa<ArrayParameterType>(CAT))
-    Result = getArrayParameterType(Result);
-
-  return getQualifiedType(Result, Quals);
 }
 
 QualType ASTContext::getDependentAddressSpaceType(QualType PointeeType,
@@ -7775,21 +7555,6 @@ uint64_t ASTContext::getConstantArrayElementCount(const ConstantArrayType *CA) {
     CA = dyn_cast_if_present<ConstantArrayType>(
         CA->getElementType()->getAsArrayTypeUnsafe());
   } while (CA);
-  return ElementCount;
-}
-
-uint64_t
-ASTContext::getArrayInitLoopExprElementCount(const ArrayInitLoopExpr *AILE) {
-  if (!AILE)
-    return 0;
-
-  uint64_t ElementCount = 1;
-
-  do {
-    ElementCount *= AILE->getArraySize().getZExtValue();
-    AILE = dyn_cast<ArrayInitLoopExpr>(AILE->getSubExpr());
-  } while (AILE);
-
   return ElementCount;
 }
 
@@ -12758,22 +12523,6 @@ MangleContext *ASTContext::createMangleContext(const TargetInfo *T) {
 
 CXXABI::~CXXABI() = default;
 
-size_t ASTContext::getSideTableAllocatedMemory() const {
-  return ASTRecordLayouts.getMemorySize() +
-         llvm::capacity_in_bytes(ObjCLayouts) +
-         llvm::capacity_in_bytes(KeyFunctions) +
-         llvm::capacity_in_bytes(ObjCImpls) +
-         llvm::capacity_in_bytes(BlockVarCopyInits) +
-         DeclAttrAllocator.getTotalMemory() +
-         llvm::capacity_in_bytes(TemplateOrInstantiation) +
-         llvm::capacity_in_bytes(InstantiatedFromUsingDecl) +
-         llvm::capacity_in_bytes(InstantiatedFromUsingShadowDecl) +
-         llvm::capacity_in_bytes(InstantiatedFromUnnamedFieldDecl) +
-         llvm::capacity_in_bytes(OverriddenMethods) +
-         llvm::capacity_in_bytes(Types) +
-         llvm::capacity_in_bytes(VariableArrayTypes);
-}
-
 /// getIntTypeForBitwidth -
 /// sets integer QualTy according to specified details:
 /// bitwidth, signed/unsigned.
@@ -14349,47 +14098,6 @@ unsigned char ASTContext::getFixedPointScale(QualType Ty) const {
     case BuiltinType::ULongFract:
     case BuiltinType::SatULongFract:
       return Target.getUnsignedLongFractScale();
-  }
-}
-
-unsigned char ASTContext::getFixedPointIBits(QualType Ty) const {
-  assert(Ty->isFixedPointType());
-
-  const TargetInfo &Target = getTargetInfo();
-  switch (Ty->castAs<BuiltinType>()->getKind()) {
-    default:
-      llvm_unreachable("Not a fixed point type!");
-    case BuiltinType::ShortAccum:
-    case BuiltinType::SatShortAccum:
-      return Target.getShortAccumIBits();
-    case BuiltinType::Accum:
-    case BuiltinType::SatAccum:
-      return Target.getAccumIBits();
-    case BuiltinType::LongAccum:
-    case BuiltinType::SatLongAccum:
-      return Target.getLongAccumIBits();
-    case BuiltinType::UShortAccum:
-    case BuiltinType::SatUShortAccum:
-      return Target.getUnsignedShortAccumIBits();
-    case BuiltinType::UAccum:
-    case BuiltinType::SatUAccum:
-      return Target.getUnsignedAccumIBits();
-    case BuiltinType::ULongAccum:
-    case BuiltinType::SatULongAccum:
-      return Target.getUnsignedLongAccumIBits();
-    case BuiltinType::ShortFract:
-    case BuiltinType::SatShortFract:
-    case BuiltinType::Fract:
-    case BuiltinType::SatFract:
-    case BuiltinType::LongFract:
-    case BuiltinType::SatLongFract:
-    case BuiltinType::UShortFract:
-    case BuiltinType::SatUShortFract:
-    case BuiltinType::UFract:
-    case BuiltinType::SatUFract:
-    case BuiltinType::ULongFract:
-    case BuiltinType::SatULongFract:
-      return 0;
   }
 }
 

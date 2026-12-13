@@ -263,10 +263,6 @@ void DeclarationName::setFETokenInfoSlow(void *T) {
   }
 }
 
-LLVM_DUMP_METHOD void DeclarationName::dump() const {
-  llvm::errs() << *this << '\n';
-}
-
 DeclarationNameTable::DeclarationNameTable(const ASTContext &C) : Ctx(C) {
   // Initialize the overloaded operator names.
   for (unsigned Op = 0; Op < NUM_OVERLOADED_OPERATORS; ++Op)

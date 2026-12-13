@@ -641,10 +641,6 @@ public:
     TopLevelDeclInObjCContainer = V;
   }
 
-  /// Looks on this and related declarations for an applicable
-  /// external source symbol attribute.
-  ExternalSourceSymbolAttr *getExternalSourceSymbolAttr() const;
-
   /// Whether this declaration was marked as being private to the
   /// module in which it was defined.
   bool isModulePrivate() const {
@@ -2062,15 +2058,9 @@ protected:
 public:
   ~DeclContext();
 
-  // For use when debugging; hasValidDeclKind() will always return true for
-  // a correctly constructed object within its lifetime.
-  bool hasValidDeclKind() const;
-
   Decl::Kind getDeclKind() const {
     return static_cast<Decl::Kind>(DeclContextBits.DeclKind);
   }
-
-  const char *getDeclKindName() const;
 
   /// getParent - Returns the containing DeclContext.
   DeclContext *getParent() {
@@ -2560,10 +2550,6 @@ public:
   /// Checks whether a declaration is in this context.
   bool containsDecl(Decl *D) const;
 
-  /// Checks whether a declaration is in this context.
-  /// This also loads the Decls from the external source before the check.
-  bool containsDeclAndLoad(Decl *D) const;
-
   using lookup_result = DeclContextLookupResult;
   using lookup_iterator = lookup_result::iterator;
 
@@ -2687,10 +2673,6 @@ public:
   static bool classof(const Decl *D);
   static bool classof(const DeclContext *D) { return true; }
 
-  void dumpAsDecl() const;
-  void dumpAsDecl(const ASTContext *Ctx) const;
-  void dumpDeclContext() const;
-  void dumpLookups() const;
   void dumpLookups(llvm::raw_ostream &OS, bool DumpDecls = false,
                    bool Deserialize = false) const;
 
