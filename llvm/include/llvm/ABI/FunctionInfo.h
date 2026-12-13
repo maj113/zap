@@ -20,6 +20,7 @@
 #include "llvm/Support/Alignment.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/TrailingObjects.h"
+#include <memory>
 #include <optional>
 
 namespace llvm {
