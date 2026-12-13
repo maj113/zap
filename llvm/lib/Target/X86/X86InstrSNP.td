@@ -17,55 +17,43 @@
 let SchedRW = [WriteSystem] in {
 // F3 0F 01 FF
 let Uses = [RAX], Defs = [EAX, EFLAGS] in
-def PSMASH: I<0x01, MRM_FF, (outs), (ins), "psmash", []>, TB, XS,
-            Requires<[In64BitMode]>;
+def PSMASH: I<0x01, MRM_FF, (outs), (ins), "psmash", []>, TB, XS;
 
 // F2 0F 01 FF
 let Uses = [RAX, RCX, RDX], Defs = [EAX, EFLAGS] in
 def PVALIDATE64: I<0x01, MRM_FF, (outs), (ins), "pvalidate",[]>,
-                 TB, XD, Requires<[In64BitMode]>;
-
-let Uses = [EAX, ECX, EDX], Defs = [EAX, EFLAGS] in
-def PVALIDATE32: I<0x01, MRM_FF, (outs), (ins), "pvalidate",[]>,
-                 TB, XD, Requires<[Not64BitMode]>;
+                 TB, XD;
 
 // F2 0F 01 FE
 let Uses = [RAX, RCX], Defs = [EAX, EFLAGS] in
-def RMPUPDATE: I<0x01, MRM_FE, (outs), (ins), "rmpupdate", []>, TB, XD,
-               Requires<[In64BitMode]>;
+def RMPUPDATE: I<0x01, MRM_FE, (outs), (ins), "rmpupdate", []>, TB, XD;
 
 // F3 0F 01 FE
 let Uses = [RAX, RCX, RDX], Defs = [EAX, EFLAGS] in
-def RMPADJUST: I<0x01, MRM_FE, (outs), (ins), "rmpadjust", []>, TB, XS,
-               Requires<[In64BitMode]>;
+def RMPADJUST: I<0x01, MRM_FE, (outs), (ins), "rmpadjust", []>, TB, XS;
 
 // F3 0F 01 FD
 let Uses = [RAX, RDX], Defs = [RAX, RCX, RDX, EFLAGS] in
-def RMPQUERY: I<0x01, MRM_FD, (outs), (ins), "rmpquery", []>, TB, XS,
-               Requires<[In64BitMode]>;
+def RMPQUERY: I<0x01, MRM_FD, (outs), (ins), "rmpquery", []>, TB, XS;
 
 // F2 0F 01 FD
 let Uses = [RAX, RCX], Defs = [EAX, EFLAGS] in
-def RMPREAD: I<0x01, MRM_FD, (outs), (ins), "rmpread", []>, TB, XD,
-               Requires<[In64BitMode]>;
+def RMPREAD: I<0x01, MRM_FD, (outs), (ins), "rmpread", []>, TB, XD;
 
 // F2 0F 01 FC
 let Uses = [RAX, RCX], Defs = [EFLAGS] in
-def RMPOPT: I<0x01, MRM_FC, (outs), (ins), "rmpopt", []>, TB, XD,
-               Requires<[In64BitMode]>;
+def RMPOPT: I<0x01, MRM_FC, (outs), (ins), "rmpopt", []>, TB, XD;
 
 // F3 0F 01 FC
 let Uses = [RAX, RCX], Defs = [RAX, RCX, EFLAGS] in
-def RMPCHKD: I<0x01, MRM_FC, (outs), (ins), "rmpchkd", []>, TB, XS,
-               Requires<[In64BitMode]>;
+def RMPCHKD: I<0x01, MRM_FC, (outs), (ins), "rmpchkd", []>, TB, XS;
 } // SchedRW
 
-def : InstAlias<"psmash\t{%rax|rax}", (PSMASH)>, Requires<[In64BitMode]>;
-def : InstAlias<"pvalidate\t{%rax, %rcx, %rdx|rdx, rcx, rax|}", (PVALIDATE64)>, Requires<[In64BitMode]>;
-def : InstAlias<"pvalidate\t{%eax, %ecx, %edx|edx, ecx, eax|}", (PVALIDATE32)>, Requires<[Not64BitMode]>;
-def : InstAlias<"rmpupdate\t{%rax, %rcx|rcx, rax|}", (RMPUPDATE)>, Requires<[In64BitMode]>;
-def : InstAlias<"rmpadjust\t{%rax, %rcx, %rdx|rdx, rcx, rax|}", (RMPADJUST)>, Requires<[In64BitMode]>;
-def : InstAlias<"rmpquery\t{%rax, %rdx|rdx, rax|}", (RMPQUERY)>, Requires<[In64BitMode]>;
-def : InstAlias<"rmpread\t{%rax, %rcx|rcx, rax|}", (RMPREAD)>, Requires<[In64BitMode]>;
-def : InstAlias<"rmpopt\t{%rax, %rcx|rcx, rax|}", (RMPOPT)>, Requires<[In64BitMode]>;
-def : InstAlias<"rmpchkd\t{%rax, %rcx|rcx, rax|}", (RMPCHKD)>, Requires<[In64BitMode]>;
+def : InstAlias<"psmash\t{%rax|rax}", (PSMASH)>;
+def : InstAlias<"pvalidate\t{%rax, %rcx, %rdx|rdx, rcx, rax|}", (PVALIDATE64)>;
+def : InstAlias<"rmpupdate\t{%rax, %rcx|rcx, rax|}", (RMPUPDATE)>;
+def : InstAlias<"rmpadjust\t{%rax, %rcx, %rdx|rdx, rcx, rax|}", (RMPADJUST)>;
+def : InstAlias<"rmpquery\t{%rax, %rdx|rdx, rax|}", (RMPQUERY)>;
+def : InstAlias<"rmpread\t{%rax, %rcx|rcx, rax|}", (RMPREAD)>;
+def : InstAlias<"rmpopt\t{%rax, %rcx|rcx, rax|}", (RMPOPT)>;
+def : InstAlias<"rmpchkd\t{%rax, %rcx|rcx, rax|}", (RMPCHKD)>;

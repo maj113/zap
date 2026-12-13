@@ -167,16 +167,18 @@ FixupLEAsImpl::postRAConvertToLEA(MachineBasicBlock &MBB,
   case X86::MOV64rr: {
     const MachineOperand &Src = MI.getOperand(1);
     const MachineOperand &Dest = MI.getOperand(0);
-    MachineInstr *NewMI =
-        BuildMI(MBB, MBBI, MI.getDebugLoc(),
-                TII->get(MI.getOpcode() == X86::MOV32rr ? X86::LEA32r
-                                                        : X86::LEA64r))
-            .add(Dest)
-            .add(Src)
-            .addImm(1)
-            .addReg(0)
-            .addImm(0)
-            .addReg(0);
+    bool Is32 = MI.getOpcode() == X86::MOV32rr;
+    MachineInstr *NewMI = BuildMI(MBB, MBBI, MI.getDebugLoc(),
+                                  TII->get(Is32 ? X86::LEA64_32r : X86::LEA64r))
+                              .add(Dest)
+                              .add(Src)
+                              .addImm(1)
+                              .addReg(0)
+                              .addImm(0)
+                              .addReg(0);
+    // LEA64_32r takes a 64-bit base; the 32-bit result is the same.
+    if (Is32)
+      NewMI->getOperand(1).setReg(getX86SubSuperRegister(Src.getReg(), 64));
     return NewMI;
   }
   }
@@ -219,8 +221,7 @@ FunctionPass *llvm::createX86FixupLEAsLegacyPass() {
 }
 
 static bool isLEA(unsigned Opcode) {
-  return Opcode == X86::LEA32r || Opcode == X86::LEA64r ||
-         Opcode == X86::LEA64_32r;
+  return Opcode == X86::LEA64r || Opcode == X86::LEA64_32r;
 }
 
 bool FixupLEAsImpl::runOnMachineFunction(MachineFunction &MF) {
@@ -343,7 +344,6 @@ static inline unsigned getADDrrFromLEA(unsigned LEAOpcode) {
   switch (LEAOpcode) {
   default:
     llvm_unreachable("Unexpected LEA instruction");
-  case X86::LEA32r:
   case X86::LEA64_32r:
     return X86::ADD32rr;
   case X86::LEA64r:
@@ -355,7 +355,6 @@ static inline unsigned getSUBrrFromLEA(unsigned LEAOpcode) {
   switch (LEAOpcode) {
   default:
     llvm_unreachable("Unexpected LEA instruction");
-  case X86::LEA32r:
   case X86::LEA64_32r:
     return X86::SUB32rr;
   case X86::LEA64r:
@@ -368,7 +367,6 @@ static inline unsigned getADDriFromLEA(unsigned LEAOpcode,
   switch (LEAOpcode) {
   default:
     llvm_unreachable("Unexpected LEA instruction");
-  case X86::LEA32r:
   case X86::LEA64_32r:
     return X86::ADD32ri;
   case X86::LEA64r:
@@ -380,7 +378,6 @@ static inline unsigned getSUBriFromLEA(unsigned LEAOpcode) {
   switch (LEAOpcode) {
   default:
     llvm_unreachable("Unexpected LEA instruction");
-  case X86::LEA32r:
   case X86::LEA64_32r:
     return X86::SUB32ri;
   case X86::LEA64r:
@@ -392,7 +389,6 @@ static inline unsigned getINCDECFromLEA(unsigned LEAOpcode, bool IsINC) {
   switch (LEAOpcode) {
   default:
     llvm_unreachable("Unexpected LEA instruction");
-  case X86::LEA32r:
   case X86::LEA64_32r:
     return IsINC ? X86::INC32r : X86::DEC32r;
   case X86::LEA64r:

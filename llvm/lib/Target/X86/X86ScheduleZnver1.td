@@ -542,7 +542,6 @@ def ZnWritePop16r : SchedWriteRes<[ZnAGU]>{
 }
 def : InstRW<[ZnWritePop16r], (instrs POP16rmm)>;
 def : InstRW<[WriteMicrocoded], (instregex "POPF(16|32)")>;
-def : InstRW<[WriteMicrocoded], (instregex "POPA(16|32)")>;
 
 
 // PUSH.
@@ -555,12 +554,6 @@ def : InstRW<[ZnWritePUSH], (instregex "PUSH(16|32)rmm")>;
 
 // PUSHF
 def : InstRW<[WriteMicrocoded], (instregex "PUSHF(16|32)")>;
-
-// PUSHA.
-def ZnWritePushA : SchedWriteRes<[ZnAGU]> {
-  let Latency = 8;
-}
-def : InstRW<[ZnWritePushA], (instregex "PUSHA(16|32)")>;
 
 //LAHF
 def : InstRW<[WriteMicrocoded], (instrs LAHF)>;
@@ -654,7 +647,7 @@ defm : ZnWriteResPair<WriteMULX64, [ZnALU1, ZnMultiplier], 3, [1, 1], 1, 5, 0>;
 
 // J(E|R)CXZ.
 def ZnWriteJCXZ : SchedWriteRes<[ZnALU03]>;
-def : InstRW<[ZnWriteJCXZ], (instrs JCXZ, JECXZ, JRCXZ)>;
+def : InstRW<[ZnWriteJCXZ], (instrs JECXZ, JRCXZ)>;
 
 // LOOP.
 def ZnWriteLOOP : SchedWriteRes<[ZnALU03]>;
@@ -663,13 +656,6 @@ def : InstRW<[ZnWriteLOOP], (instrs LOOP)>;
 // LOOP(N)E, LOOP(N)Z
 def ZnWriteLOOPE : SchedWriteRes<[ZnALU03]>;
 def : InstRW<[ZnWriteLOOPE], (instrs LOOPE, LOOPNE)>;
-
-// CALL.
-// r.
-def ZnWriteCALLr : SchedWriteRes<[ZnAGU, ZnALU03]>;
-def : InstRW<[ZnWriteCALLr], (instregex "CALL(16|32)r")>;
-
-def : InstRW<[WriteMicrocoded], (instregex "CALL(16|32)m")>;
 
 // RET.
 def ZnWriteRET : SchedWriteRes<[ZnALU03]> {

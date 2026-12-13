@@ -194,17 +194,6 @@ def HasCRC32     : Predicate<"Subtarget->hasCRC32()">;
 def HasADX       : Predicate<"Subtarget->hasADX()">;
 
 def HasX86_64    : Predicate<"Subtarget->hasX86_64()">;
-def Not64BitMode : Predicate<"!Subtarget->is64Bit()">,
-                             AssemblerPredicate<(none_of Is64Bit), "Not 64-bit mode">;
-def In64BitMode  : Predicate<"Subtarget->is64Bit()">,
-                             AssemblerPredicate<(all_of Is64Bit), "64-bit mode">;
-
-def In16BitMode  : Predicate<"Subtarget->is16Bit()">,
-                             AssemblerPredicate<(all_of Is16Bit), "16-bit mode">;
-def Not16BitMode : Predicate<"!Subtarget->is16Bit()">,
-                             AssemblerPredicate<(none_of Is16Bit), "Not 16-bit mode">;
-def In32BitMode  : Predicate<"Subtarget->is32Bit()">,
-                             AssemblerPredicate<(all_of Is32Bit), "32-bit mode">;
 def IsWin64      : Predicate<"Subtarget->isTargetWin64()">;
 def NotWin64     : Predicate<"!Subtarget->isTargetWin64()">;
 def NotWin64WithoutFP : Predicate<"!Subtarget->isTargetWin64() ||"
@@ -250,10 +239,3 @@ def HasFSRM : Predicate<"Subtarget->hasFSRM()">;
 def HasFastDPWSSD: Predicate<"Subtarget->hasFastDPWSSD()">;
 def UseIndirectThunkCalls : Predicate<"Subtarget->useIndirectThunkCalls()">;
 def NotUseIndirectThunkCalls : Predicate<"!Subtarget->useIndirectThunkCalls()">;
-
-//===----------------------------------------------------------------------===//
-// HwModes
-//===----------------------------------------------------------------------===//
-
-defvar X86_32 = DefaultMode;
-def X86_64 : HwMode<[In64BitMode]>;

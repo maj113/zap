@@ -406,11 +406,6 @@ int X86InstrInfo::getSPAdjust(const MachineInstr &MI) const {
   switch (MI.getOpcode()) {
   default:
     return 0;
-  case X86::PUSH32r:
-  case X86::PUSH32rmm:
-  case X86::PUSH32rmr:
-  case X86::PUSH32i:
-    return 4;
   case X86::PUSH64r:
   case X86::PUSH64rmm:
   case X86::PUSH64rmr:
@@ -702,21 +697,6 @@ Register X86InstrInfo::isStoreToStackSlotPostFE(const MachineInstr &MI,
   return Register();
 }
 
-/// Return true if register is PIC base; i.e.g defined by X86::MOVPC32r.
-static bool regIsPICBase(Register BaseReg, const MachineRegisterInfo &MRI) {
-  // Don't waste compile time scanning use-def chains of physregs.
-  if (!BaseReg.isVirtual())
-    return false;
-  bool isPICBase = false;
-  for (const MachineInstr &DefMI : MRI.def_instructions(BaseReg)) {
-    if (DefMI.getOpcode() != X86::MOVPC32r)
-      return false;
-    assert(!isPICBase && "More than one PIC base?");
-    isPICBase = true;
-  }
-  return isPICBase;
-}
-
 bool X86InstrInfo::isReMaterializableImpl(
     const MachineInstr &MI) const {
   switch (MI.getOpcode()) {
@@ -760,8 +740,6 @@ bool X86InstrInfo::isReMaterializableImpl(
   case X86::MMX_SET0:
   case X86::MOV32ImmSExti8:
   case X86::MOV32r0:
-  case X86::MOV32r1:
-  case X86::MOV32r_1:
   case X86::MOV32ri64:
   case X86::MOV64ImmSExti8:
   case X86::V_SET0:
@@ -882,18 +860,10 @@ bool X86InstrInfo::isReMaterializableImpl(
       Register BaseReg = MI.getOperand(1 + X86::AddrBaseReg).getReg();
       if (BaseReg == 0 || BaseReg == X86::RIP)
         return true;
-      // Allow re-materialization of PIC load.
-      if (!MI.getOperand(1 + X86::AddrDisp).isGlobal()) {
-        const MachineFunction &MF = *MI.getParent()->getParent();
-        const MachineRegisterInfo &MRI = MF.getRegInfo();
-        if (regIsPICBase(BaseReg, MRI))
-          return true;
-      }
     }
     break;
   }
 
-  case X86::LEA32r:
   case X86::LEA64r: {
     if (MI.getOperand(1 + X86::AddrScaleAmt).isImm() &&
         MI.getOperand(1 + X86::AddrIndexReg).isReg() &&
@@ -902,13 +872,7 @@ bool X86InstrInfo::isReMaterializableImpl(
       // lea fi#, lea GV, etc. are all rematerializable.
       if (!MI.getOperand(1 + X86::AddrBaseReg).isReg())
         return true;
-      Register BaseReg = MI.getOperand(1 + X86::AddrBaseReg).getReg();
-      if (BaseReg == 0)
-        return true;
-      // Allow re-materialization of lea PICBase + x.
-      const MachineFunction &MF = *MI.getParent()->getParent();
-      const MachineRegisterInfo &MRI = MF.getRegInfo();
-      if (regIsPICBase(BaseReg, MRI))
+      if (MI.getOperand(1 + X86::AddrBaseReg).getReg() == 0)
         return true;
     }
     break;
@@ -931,12 +895,6 @@ void X86InstrInfo::reMaterialize(MachineBasicBlock &MBB,
     switch (Orig.getOpcode()) {
     case X86::MOV32r0:
       Value = 0;
-      break;
-    case X86::MOV32r1:
-      Value = 1;
-      break;
-    case X86::MOV32r_1:
-      Value = -1;
       break;
     default:
       llvm_unreachable("Unexpected instruction!");
@@ -1106,20 +1064,16 @@ bool X86InstrInfo::classifyLEAReg(MachineInstr &MI, const MachineOperand &Src,
                                   MachineOperand &ImplicitOp,
                                   LiveIntervals *LIS) const {
   MachineFunction &MF = *MI.getParent()->getParent();
-  const TargetRegisterClass *RC;
-  if (AllowSP) {
-    RC = Opc != X86::LEA32r ? &X86::GR64RegClass : &X86::GR32RegClass;
-  } else {
-    RC = Opc != X86::LEA32r ? &X86::GR64_NOSPRegClass : &X86::GR32_NOSPRegClass;
-  }
+  const TargetRegisterClass *RC =
+      AllowSP ? &X86::GR64RegClass : &X86::GR64_NOSPRegClass;
   Register SrcReg = Src.getReg();
   unsigned SubReg = Src.getSubReg();
   isKill = MI.killsRegister(SrcReg, /*TRI=*/nullptr);
 
   NewSrcSubReg = X86::NoSubRegister;
 
-  // For both LEA64 and LEA32 the register already has essentially the right
-  // type (32-bit or 64-bit) we may just need to forbid SP.
+  // For LEA64 the register already has the right type; we may just need to
+  // forbid SP.
   if (Opc != X86::LEA64_32r) {
     NewSrc = SrcReg;
     NewSrcSubReg = SubReg;
@@ -1178,14 +1132,6 @@ MachineInstr *X86InstrInfo::convertToThreeAddressWithLEA(unsigned MIOpc,
           RegInfo.getTargetRegisterInfo()->getRegSizeInBits(
               *RegInfo.getRegClass(MI.getOperand(0).getReg())) == 16) &&
          "Unexpected type for LEA transform");
-
-  // TODO: For a 32-bit target, we need to adjust the LEA variables with
-  // something like this:
-  //   Opcode = X86::LEA32r;
-  //   InRegLEA = RegInfo.createVirtualRegister(&X86::GR32_NOSPRegClass);
-  //   OutRegLEA =
-  //       Is8BitOp ? RegInfo.createVirtualRegister(&X86::GR32ABCD_RegClass)
-  //                : RegInfo.createVirtualRegister(&X86::GR32RegClass);
 
   unsigned Opcode = X86::LEA64_32r;
   Register InRegLEA = RegInfo.createVirtualRegister(&X86::GR64_NOSPRegClass);
@@ -3032,8 +2978,7 @@ bool X86InstrInfo::findCommutedOpIndices(const MachineInstr &MI,
 
 static bool isConvertibleLEA(MachineInstr *MI) {
   unsigned Opcode = MI->getOpcode();
-  if (Opcode != X86::LEA32r && Opcode != X86::LEA64r &&
-      Opcode != X86::LEA64_32r)
+  if (Opcode != X86::LEA64r && Opcode != X86::LEA64_32r)
     return false;
 
   const MachineOperand &Scale = MI->getOperand(1 + X86::AddrScaleAmt);
@@ -3634,9 +3579,6 @@ const Constant *X86::getConstantFromPool(const MachineInstr &MI,
 
 bool X86InstrInfo::isUnconditionalTailCall(const MachineInstr &MI) const {
   switch (MI.getOpcode()) {
-  case X86::TCRETURNdi:
-  case X86::TCRETURNri:
-  case X86::TCRETURNmi:
   case X86::TCRETURNdi64:
   case X86::TCRETURNri64:
   case X86::TCRETURNri64_ImpCall:
@@ -3664,8 +3606,7 @@ bool X86InstrInfo::canMakeTailCallConditional(
     }
   }
 
-  if (TailCall.getOpcode() != X86::TCRETURNdi &&
-      TailCall.getOpcode() != X86::TCRETURNdi64) {
+  if (TailCall.getOpcode() != X86::TCRETURNdi64) {
     // Only direct calls can be done with a conditional branch.
     return false;
   }
@@ -3712,10 +3653,7 @@ void X86InstrInfo::replaceBranchWithTailCall(
     break;
   }
 
-  unsigned Opc = TailCall.getOpcode() == X86::TCRETURNdi ? X86::TCRETURNdicc
-                                                         : X86::TCRETURNdi64cc;
-
-  auto MIB = BuildMI(MBB, I, MBB.findDebugLoc(I), get(Opc));
+  auto MIB = BuildMI(MBB, I, MBB.findDebugLoc(I), get(X86::TCRETURNdi64cc));
   MIB->addOperand(TailCall.getOperand(0)); // Destination.
   MIB.addImm(0);                           // Stack offset (not used).
   MIB->addOperand(BranchCond[0]);          // Condition.
@@ -3911,7 +3849,7 @@ static int getJumpTableIndexFromReg(const MachineRegisterInfo &MRI,
   if (MI == nullptr)
     return -1;
   unsigned Opcode = MI->getOpcode();
-  if (Opcode != X86::LEA64r && Opcode != X86::LEA32r)
+  if (Opcode != X86::LEA64r)
     return -1;
   return getJumpTableIndexFromAddr(*MI);
 }
@@ -3920,15 +3858,14 @@ int X86InstrInfo::getJumpTableIndex(const MachineInstr &MI) const {
   unsigned Opcode = MI.getOpcode();
   // Switch-jump pattern for non-PIC code looks like:
   //   JMP64m $noreg, 8, %X, %jump-table.X, $noreg
-  if (Opcode == X86::JMP64m || Opcode == X86::JMP32m) {
+  if (Opcode == X86::JMP64m)
     return getJumpTableIndexFromAddr(MI);
-  }
   // The pattern for PIC code looks like:
   //   %0 = LEA64r $rip, 1, $noreg, %jump-table.X
   //   %1 = MOVSX64rm32 %0, 4, XX, 0, $noreg
   //   %2 = ADD64rr %1, %0
   //   JMP64r %2
-  if (Opcode == X86::JMP64r || Opcode == X86::JMP32r) {
+  if (Opcode == X86::JMP64r) {
     Register Reg = MI.getOperand(0).getReg();
     if (!Reg.isVirtual())
       return -1;
@@ -6103,24 +6040,6 @@ static bool Expand2AddrKreg(MachineInstrBuilder &MIB, const MCInstrDesc &Desc,
   return true;
 }
 
-static bool expandMOV32r1(MachineInstrBuilder &MIB, const TargetInstrInfo &TII,
-                          bool MinusOne) {
-  MachineBasicBlock &MBB = *MIB->getParent();
-  const DebugLoc &DL = MIB->getDebugLoc();
-  Register Reg = MIB.getReg(0);
-
-  // Insert the XOR.
-  BuildMI(MBB, MIB.getInstr(), DL, TII.get(X86::XOR32rr), Reg)
-      .addReg(Reg, RegState::Undef)
-      .addReg(Reg, RegState::Undef);
-
-  // Turn the pseudo into an INC or DEC.
-  MIB->setDesc(TII.get(MinusOne ? X86::DEC32r : X86::INC32r));
-  MIB.addReg(Reg);
-
-  return true;
-}
-
 static bool ExpandMOVImmSExti8(MachineInstrBuilder &MIB,
                                const TargetInstrInfo &TII,
                                const X86Subtarget &Subtarget) {
@@ -6294,10 +6213,6 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   switch (MI.getOpcode()) {
   case X86::MOV32r0:
     return Expand2AddrUndef(MIB, get(X86::XOR32rr));
-  case X86::MOV32r1:
-    return expandMOV32r1(MIB, *this, /*MinusOne=*/false);
-  case X86::MOV32r_1:
-    return expandMOV32r1(MIB, *this, /*MinusOne=*/true);
   case X86::MOV32ImmSExti8:
   case X86::MOV64ImmSExti8:
     return ExpandMOVImmSExti8(MIB, *this, Subtarget);
@@ -6432,14 +6347,11 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     return true;
   }
 
-  case X86::RDFLAGS32:
   case X86::RDFLAGS64: {
-    unsigned Is64Bit = MI.getOpcode() == X86::RDFLAGS64;
     MachineBasicBlock &MBB = *MIB->getParent();
 
-    MachineInstr *NewMI = BuildMI(MBB, MI, MIB->getDebugLoc(),
-                                  get(Is64Bit ? X86::PUSHF64 : X86::PUSHF32))
-                              .getInstr();
+    MachineInstr *NewMI =
+        BuildMI(MBB, MI, MIB->getDebugLoc(), get(X86::PUSHF64)).getInstr();
 
     // Permit reads of the EFLAGS and DF registers without them being defined.
     // This intrinsic exists to read external processor state in flags, such as
@@ -6452,20 +6364,16 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
            "Unexpected register in operand! Should be DF.");
     NewMI->getOperand(3).setIsUndef();
 
-    MIB->setDesc(get(Is64Bit ? X86::POP64r : X86::POP32r));
+    MIB->setDesc(get(X86::POP64r));
     return true;
   }
 
-  case X86::WRFLAGS32:
   case X86::WRFLAGS64: {
-    unsigned Is64Bit = MI.getOpcode() == X86::WRFLAGS64;
     MachineBasicBlock &MBB = *MIB->getParent();
 
-    BuildMI(MBB, MI, MIB->getDebugLoc(),
-            get(Is64Bit ? X86::PUSH64r : X86::PUSH32r))
+    BuildMI(MBB, MI, MIB->getDebugLoc(), get(X86::PUSH64r))
         .addReg(MI.getOperand(0).getReg());
-    BuildMI(MBB, MI, MIB->getDebugLoc(),
-            get(Is64Bit ? X86::POPF64 : X86::POPF32));
+    BuildMI(MBB, MI, MIB->getDebugLoc(), get(X86::POPF64));
     MI.eraseFromParent();
     return true;
   }
@@ -6497,7 +6405,6 @@ bool X86InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
     expandLoadStackGuard(MIB, *this);
     return true;
   case X86::XOR64_FP:
-  case X86::XOR32_FP:
     return expandXorFP(MIB, *this);
   case X86::SHLDROT32ri:
     return expandSHXDROT(MIB, get(X86::SHLD32rri8));
@@ -7654,14 +7561,13 @@ MachineInstr *X86InstrInfo::foldMemoryOperandImpl(
   // do not fold loads into calls, unless optimizing for size aggressively.
   if ((isSlowTwoMemOps || isSlowIndirectCall) &&
       !MF.getFunction().hasMinSize() &&
-      (Opc == X86::CALL32r || Opc == X86::CALL64r ||
-       Opc == X86::CALL64r_ImpCall))
+      (Opc == X86::CALL64r || Opc == X86::CALL64r_ImpCall))
     return nullptr;
 
   // For CPUs that favor the register form of a push,
   // do not fold loads into pushes, unless optimizing for size aggressively.
   if (isSlowTwoMemOps && !MF.getFunction().hasMinSize() &&
-      (Opc == X86::PUSH16r || Opc == X86::PUSH32r || Opc == X86::PUSH64r))
+      (Opc == X86::PUSH16r || Opc == X86::PUSH64r))
     return nullptr;
 
   // Avoid partial and undef register update stalls unless optimizing for size.
@@ -10377,7 +10283,6 @@ X86InstrInfo::describeLoadedValue(const MachineInstr &MI, Register Reg) const {
   const TargetRegisterInfo *TRI = &getRegisterInfo();
 
   switch (MI.getOpcode()) {
-  case X86::LEA32r:
   case X86::LEA64r:
   case X86::LEA64_32r: {
     // We may need to describe a 64-bit parameter with a 32-bit LEA.

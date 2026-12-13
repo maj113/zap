@@ -715,24 +715,14 @@ void X86SpeculativeLoadHardeningImpl::unfoldCallAndJumpLoads(
         // to be vulnerable to Spectre v1.2 style attacks.
         continue;
 
-      case X86::CALL16m:
-      case X86::CALL16m_NT:
-      case X86::CALL32m:
-      case X86::CALL32m_NT:
       case X86::CALL64m:
       case X86::CALL64m_NT:
-      case X86::JMP16m:
-      case X86::JMP16m_NT:
-      case X86::JMP32m:
-      case X86::JMP32m_NT:
       case X86::JMP64m:
       case X86::JMP64m_NT:
       case X86::TAILJMPm64:
       case X86::TAILJMPm64_REX:
-      case X86::TAILJMPm:
       case X86::TCRETURNmi64:
-      case X86::TCRETURN_WINmi64:
-      case X86::TCRETURNmi: {
+      case X86::TCRETURN_WINmi64: {
         // Use the generic unfold logic now that we know we're dealing with
         // expected instructions.
         // FIXME: We don't have test coverage for all of these!
@@ -829,21 +819,10 @@ X86SpeculativeLoadHardeningImpl::tracePredStateThroughIndirectBranches(
       // to be vulnerable to Spectre v1.2 or v2 (self trained) style attacks.
       continue;
 
-    case X86::JMP16m:
-    case X86::JMP16m_NT:
-    case X86::JMP32m:
-    case X86::JMP32m_NT:
     case X86::JMP64m:
     case X86::JMP64m_NT:
       // Mostly as documentation.
       report_fatal_error("Memory operand jumps should have been unfolded!");
-
-    case X86::JMP16r:
-      report_fatal_error(
-          "Support for 16-bit indirect branches is not implemented.");
-    case X86::JMP32r:
-      report_fatal_error(
-          "Support for 32-bit indirect branches is not implemented.");
 
     case X86::JMP64r:
       TargetReg = TI.getOperand(0).getReg();

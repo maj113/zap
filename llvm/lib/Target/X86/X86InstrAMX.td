@@ -15,7 +15,7 @@
 // AMX instructions
 
 multiclass AMX_TILE_COMMON<string Suffix, Predicate HasEGPR> {
-let Predicates = [HasAMXTILE, HasEGPR, In64BitMode] in {
+let Predicates = [HasAMXTILE, HasEGPR] in {
   let hasSideEffects = 1,
       Defs = [TMM0,TMM1,TMM2,TMM3,TMM4,TMM5,TMM6,TMM7] in
   def LDTILECFG#Suffix : I<0x49, MRM0m, (outs), (ins opaquemem:$src),
@@ -49,7 +49,7 @@ let SchedRW = [WriteSystem] in {
   defm "" : AMX_TILE_COMMON<"", NoEGPR>, VEX;
   defm "" : AMX_TILE_COMMON<"_EVEX", HasEGPR>, EVEX, NoCD8;
 
-  let Predicates = [HasAMXTILE, In64BitMode] in {
+  let Predicates = [HasAMXTILE] in {
     let Defs = [TMM0,TMM1,TMM2,TMM3,TMM4,TMM5,TMM6,TMM7] in
     def TILERELEASE : I<0x49, MRM_C0, (outs), (ins),
                         "tilerelease", [(int_x86_tilerelease)]>, VEX, T8, PS;
@@ -95,7 +95,7 @@ let SchedRW = [WriteSystem] in {
   } // Predicates
 } // SchedRW
 
-let Predicates = [HasAMXINT8, In64BitMode] in {
+let Predicates = [HasAMXINT8] in {
   let SchedRW = [WriteSystem] in {
     let Constraints = "$src1 = $dst" in {
       def TDPBSSD : I<0x5e, MRMSrcReg4VOp3, (outs TILE:$dst),
@@ -167,7 +167,7 @@ let Predicates = [HasAMXINT8, In64BitMode] in {
   }
 } // HasAMXTILE
 
-let Predicates = [HasAMXBF16, In64BitMode] in {
+let Predicates = [HasAMXBF16] in {
   let SchedRW = [WriteSystem] in {
     let Constraints = "$src1 = $dst" in
     def TDPBF16PS : I<0x5c, MRMSrcReg4VOp3, (outs TILE:$dst),
@@ -197,7 +197,7 @@ let Predicates = [HasAMXBF16, In64BitMode] in {
 } // HasAMXTILE, HasAMXBF16
 
 //AMX-FP16
-let Predicates = [HasAMXFP16, In64BitMode] in {
+let Predicates = [HasAMXFP16] in {
   let SchedRW = [WriteSystem] in {
     let Constraints = "$src1 = $dst" in {
       def TDPFP16PS : I<0x5c, MRMSrcReg4VOp3, (outs TILE:$dst),
@@ -226,7 +226,7 @@ let Predicates = [HasAMXFP16, In64BitMode] in {
   }
 } // HasAMXTILE, HasAMXFP16
 
-let Predicates = [HasAMXCOMPLEX, In64BitMode] in {
+let Predicates = [HasAMXCOMPLEX] in {
   let SchedRW = [WriteSystem] in {
     let Constraints = "$src1 = $dst" in {
       def TCMMIMFP16PS   : I<0x6c, MRMSrcReg4VOp3, (outs TILE:$dst),
@@ -269,7 +269,7 @@ let Predicates = [HasAMXCOMPLEX, In64BitMode] in {
 }
 
 // AMX-FP8
-let Predicates = [HasAMXFP8, In64BitMode] in {
+let Predicates = [HasAMXFP8] in {
   let SchedRW = [WriteSystem] in {
     let Constraints = "$src1 = $dst" in {
       class AMX_FP8_BASE<bits<8> Opcode, string Opstr> :
@@ -345,13 +345,13 @@ multiclass TILELOADDRS_Base<string suffix> {
                     "tileloaddrst1\t{$src1, $dst|$dst, $src1}", []>, T8, PD;
 }
 
-let Predicates = [HasAMXMOVRS, In64BitMode], SchedRW = [WriteSystem] in
+let Predicates = [HasAMXMOVRS], SchedRW = [WriteSystem] in
   defm TILELOADDRS : TILELOADDRS_Base<"">, VEX;
 
-let Predicates = [HasAMXMOVRS, HasEGPR, In64BitMode], SchedRW = [WriteSystem] in
+let Predicates = [HasAMXMOVRS, HasEGPR], SchedRW = [WriteSystem] in
   defm TILELOADDRS : TILELOADDRS_Base<"_EVEX">, EVEX, NoCD8;
 
-let Predicates = [HasAMXMOVRS, In64BitMode], SchedRW = [WriteSystem] in {
+let Predicates = [HasAMXMOVRS], SchedRW = [WriteSystem] in {
   let isPseudo = true, mayLoad = 1 in {
     def PTILELOADDRSV : PseudoI<(outs TILE:$dst), (ins GR16:$src1,
                                                   GR16:$src2,
@@ -368,7 +368,7 @@ let Predicates = [HasAMXMOVRS, In64BitMode], SchedRW = [WriteSystem] in {
 } // HasAMXMOVRS, In64BitMode
 
 multiclass m_tcvtrowd2ps {
-  let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode] in {
+  let Predicates = [HasAMXAVX512, HasAVX10_2] in {
     let SchedRW = [WriteSystem] in {
       def rti : Ii8<0x7, MRMSrcReg, (outs VR512:$dst),
                     (ins TILE:$src1, i32u8imm:$src2),
@@ -384,7 +384,7 @@ multiclass m_tcvtrowd2ps {
 
 defm TCVTROWD2PS : m_tcvtrowd2ps;
 
-let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode] in {
+let Predicates = [HasAMXAVX512, HasAVX10_2] in {
   let SchedRW = [WriteSystem] in {
     let  usesCustomInserter = 1 in {
       def PTCVTROWD2PSrti : PseudoI<(outs VR512:$dst), (ins u8imm:$src1, i32u8imm:$src2),
@@ -448,7 +448,7 @@ let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode] in {
 
 multiclass AMXAVX512_BASE<bits<8> Opcode1, bits<8> Opcode2, string Opstr,
                                 Prefix P1, Prefix P2> {
-  let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode], SchedRW = [WriteSystem] in {
+  let Predicates = [HasAMXAVX512, HasAVX10_2], SchedRW = [WriteSystem] in {
     let OpPrefix = P1 in
       def rte : I<Opcode1, MRMSrcReg4VOp3, (outs VR512:$dst),
                   (ins TILE:$src1, GR32:$src2),
@@ -476,7 +476,7 @@ defm TCVTROWPS2BF16H : AMXAVX512_BASE<0x6d, 0x07, "tcvtrowps2bf16h", XD, XD>;
 defm TCVTROWPS2BF16L : AMXAVX512_BASE<0x6d, 0x77, "tcvtrowps2bf16l", XS, XS>;
 
 multiclass AMXAVX512_TILEMOVE<bits<8> Opcode1, bits<8> Opcode2, string Opstr> {
-  let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode] in {
+  let Predicates = [HasAMXAVX512, HasAVX10_2] in {
     let SchedRW = [WriteSystem] in {
       def rti : Ii8<Opcode1, MRMSrcReg, (outs VR512:$dst),
                     (ins TILE:$src1, u8imm:$src2),
@@ -492,7 +492,7 @@ multiclass AMXAVX512_TILEMOVE<bits<8> Opcode1, bits<8> Opcode2, string Opstr> {
 
 defm TILEMOVROW : AMXAVX512_TILEMOVE<0x07, 0x4A, "tilemovrow">;
 
-let Predicates = [HasAMXAVX512, HasAVX10_2, In64BitMode] in {
+let Predicates = [HasAMXAVX512, HasAVX10_2] in {
   let SchedRW = [WriteSystem] in {
     let  usesCustomInserter = 1 in {
       def PTILEMOVROWrti : PseudoI<(outs VR512:$dst), (ins u8imm:$src1, i32u8imm:$src2),

@@ -775,7 +775,7 @@ def ICXWriteResGroup23 : SchedWriteRes<[ICXPort06,ICXPort0156]> {
   let ReleaseAtCycles = [1,1];
 }
 def: InstRW<[ICXWriteResGroup23], (instrs CWD,
-                                          JCXZ, JECXZ, JRCXZ,
+                                          JECXZ, JRCXZ,
                                           ADC8i8, SBB8i8,
                                           ADC16i16, SBB16i16,
                                           ADC32i32, SBB32i32,
@@ -800,7 +800,7 @@ def ICXWriteResGroup28 : SchedWriteRes<[ICXPort49,ICXPort78,ICXPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,1,1];
 }
-def: InstRW<[ICXWriteResGroup28], (instrs PUSH16r, PUSH32r, PUSH64r, PUSH64i8,
+def: InstRW<[ICXWriteResGroup28], (instrs PUSH16r, PUSH64r, PUSH64i8,
                                           STOSB, STOSL, STOSQ, STOSW)>;
 def: InstRW<[ICXWriteResGroup28], (instregex "PUSH(16|32|64)rmr")>;
 
@@ -1223,7 +1223,7 @@ def ICXWriteResGroup81 : SchedWriteRes<[ICXPort23,ICXPort0156]> {
   let NumMicroOps = 2;
   let ReleaseAtCycles = [1,1];
 }
-def: InstRW<[ICXWriteResGroup81], (instrs POP16r, POP32r, POP64r)>;
+def: InstRW<[ICXWriteResGroup81], (instrs POP16r, POP64r)>;
 def: InstRW<[ICXWriteResGroup81], (instregex "POP(16|32|64)rmr")>;
 
 def ICXWriteResGroup82 : SchedWriteRes<[ICXPort5,ICXPort01]> {
@@ -1402,7 +1402,7 @@ def ICXWriteResGroup99 : SchedWriteRes<[ICXPort23,ICXPort0156]> {
   let NumMicroOps = 3;
   let ReleaseAtCycles = [1,2];
 }
-def: InstRW<[ICXWriteResGroup99], (instrs LEAVE, LEAVE64,
+def: InstRW<[ICXWriteResGroup99], (instrs LEAVE64,
                                           SCASB, SCASL, SCASQ, SCASW)>;
 
 def ICXWriteResGroup100 : SchedWriteRes<[ICXPort0,ICXPort5,ICXPort01]> {

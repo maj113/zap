@@ -163,7 +163,6 @@ classifyFirstOpcodeInMacroFusion(unsigned Opcode) {
   case X86::AND64rr:
   case X86::AND8i8:
   case X86::AND8ri:
-  case X86::AND8ri8:
   case X86::AND8rm:
   case X86::AND8rr:
     return FirstMacroFusionInstKind::And;
@@ -189,7 +188,6 @@ classifyFirstOpcodeInMacroFusion(unsigned Opcode) {
   case X86::CMP8i8:
   case X86::CMP8mr:
   case X86::CMP8ri:
-  case X86::CMP8ri8:
   case X86::CMP8rm:
   case X86::CMP8rr:
     return FirstMacroFusionInstKind::Cmp;
@@ -211,7 +209,6 @@ classifyFirstOpcodeInMacroFusion(unsigned Opcode) {
   case X86::ADD64rr:
   case X86::ADD8i8:
   case X86::ADD8ri:
-  case X86::ADD8ri8:
   case X86::ADD8rm:
   case X86::ADD8rr:
   // SUB
@@ -232,22 +229,17 @@ classifyFirstOpcodeInMacroFusion(unsigned Opcode) {
   case X86::SUB64rr:
   case X86::SUB8i8:
   case X86::SUB8ri:
-  case X86::SUB8ri8:
   case X86::SUB8rm:
   case X86::SUB8rr:
     return FirstMacroFusionInstKind::AddSub;
   // INC
   case X86::INC16r:
-  case X86::INC16r_alt:
   case X86::INC32r:
-  case X86::INC32r_alt:
   case X86::INC64r:
   case X86::INC8r:
   // DEC
   case X86::DEC16r:
-  case X86::DEC16r_alt:
   case X86::DEC32r:
-  case X86::DEC32r_alt:
   case X86::DEC64r:
   case X86::DEC8r:
     return FirstMacroFusionInstKind::IncDec;
@@ -1311,8 +1303,6 @@ inline bool canUseApxExtendedReg(const MCInstrDesc &Desc) {
       // FIXME: Could we improve it in X86ExpandPseudo?
       return false;
     case X86::MOV32r0:
-    case X86::MOV32r1:
-    case X86::MOV32r_1:
       // They are always expanded to XOR32rr.
       return true;
     case X86::MOV32ri64:

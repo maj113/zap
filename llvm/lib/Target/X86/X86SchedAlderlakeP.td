@@ -821,15 +821,8 @@ def ADLPWriteResGroup40 : SchedWriteRes<[ADLPPort00_01_05_06]>;
 def : InstRW<[ADLPWriteResGroup40], (instregex "^(LD|ST)_Frr$",
                                                "^MOV16s(m|r)$",
                                                "^MOV(32|64)sr$")>;
-def : InstRW<[ADLPWriteResGroup40], (instrs DEC16r_alt,
-                                            SALC,
-                                            ST_FPrr,
+def : InstRW<[ADLPWriteResGroup40], (instrs ST_FPrr,
                                             SYSCALL)>;
-
-def ADLPWriteResGroup41 : SchedWriteRes<[ADLPPort00_06, ADLPPort02_03_10, ADLPPort04_09, ADLPPort07_08]> {
-  let Latency = 7;
-}
-def : InstRW<[ADLPWriteResGroup41], (instrs DEC32r_alt)>;
 
 def ADLPWriteResGroup42 : SchedWriteRes<[ADLPPort00, ADLPPort02_03]> {
   let Latency = 27;
@@ -1063,18 +1056,12 @@ def ADLPWriteResGroup76 : SchedWriteRes<[ADLPPort00, ADLPPort00_01_05_06_11, ADL
 }
 def : InstRW<[ADLPWriteResGroup76], (instrs IN8rr)>;
 
-def ADLPWriteResGroup77 : SchedWriteRes<[ADLPPort00_06]> {
-  let NumMicroOps = 4;
-}
-def : InstRW<[ADLPWriteResGroup77], (instrs INC16r_alt)>;
-
 def ADLPWriteResGroup78 : SchedWriteRes<[ADLPPort02_03_10]> {
   let Latency = 7;
 }
 def : InstRW<[ADLPWriteResGroup78], (instregex "^(V?)MOV(D|SH|SL)DUPrm$",
                                                "^VPBROADCAST(D|Q)rm$")>;
-def : InstRW<[ADLPWriteResGroup78], (instrs INC32r_alt,
-                                            VBROADCASTSSrm)>;
+def : InstRW<[ADLPWriteResGroup78], (instrs VBROADCASTSSrm)>;
 
 def ADLPWriteResGroup79 : SchedWriteRes<[ADLPPort00, ADLPPort00_01_05_06_11, ADLPPort00_06, ADLPPort01, ADLPPort02_03_10, ADLPPort04_09, ADLPPort05, ADLPPort07_08]> {
   let ReleaseAtCycles = [7, 6, 24, 17, 8, 1, 19, 1];
@@ -1110,12 +1097,6 @@ def ADLPWriteResGroup83 : SchedWriteRes<[ADLPPort02_03_07, ADLPPort04, ADLPPort0
 }
 def : InstRW<[ADLPWriteResGroup83], (instregex "^IST(T?)_FP(16|32|64)m$",
                                                "^IST_F(16|32)m$")>;
-
-def ADLPWriteResGroup84 : SchedWriteRes<[ADLPPort00_01_05_06, ADLPPort00_06]> {
-  let Latency = 2;
-  let NumMicroOps = 2;
-}
-def : InstRW<[ADLPWriteResGroup84], (instrs JCXZ)>;
 
 def ADLPWriteResGroup85 : SchedWriteRes<[ADLPPort06]>;
 def : InstRW<[ADLPWriteResGroup85], (instrs JMP64r_REX)>;
@@ -1180,7 +1161,6 @@ def ADLPWriteResGroup94 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_1
 }
 def : InstRW<[ADLPWriteResGroup94], (instregex "^LODS(B|W)$",
                                                "^SCAS(B|L|Q|W)$")>;
-def : InstRW<[ADLPWriteResGroup94], (instrs LEAVE)>;
 
 def ADLPWriteResGroup95 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort02_03_10]> {
   let ReleaseAtCycles = [2, 1];
@@ -1746,9 +1726,7 @@ def : InstRW<[ADLPWriteResGroup179], (instregex "^POP(16|32|64)rmm$",
 def ADLPWriteResGroup180 : SchedWriteRes<[ADLPPort02_03]> {
   let Latency = 5;
 }
-def : InstRW<[ADLPWriteResGroup180], (instregex "^POPA(16|32)$",
-                                                "^PREFETCHIT(0|1)$")>;
-def : InstRW<[ADLPWriteResGroup180], (instrs POPF32)>;
+def : InstRW<[ADLPWriteResGroup180], (instregex "^PREFETCHIT(0|1)$")>;
 
 def ADLPWriteResGroup181 : SchedWriteRes<[ADLPPort00_01_05_06_11, ADLPPort00_06, ADLPPort01, ADLPPort02_03_10]> {
   let ReleaseAtCycles = [6, 2, 1, 1];
@@ -1802,9 +1780,7 @@ def ADLPWriteResGroup188 : SchedWriteRes<[ADLPPort02_03_10, ADLPPort04_09, ADLPP
 def : InstRW<[ADLPWriteResGroup188], (instrs PUSH64rmm)>;
 
 def ADLPWriteResGroup189 : SchedWriteRes<[ADLPPort02_03_07, ADLPPort04]>;
-def : InstRW<[ADLPWriteResGroup189], (instregex "^PUSHA(16|32)$",
-                                                "^ST_F(32|64)m$")>;
-def : InstRW<[ADLPWriteResGroup189], (instrs PUSHF32)>;
+def : InstRW<[ADLPWriteResGroup189], (instregex "^ST_F(32|64)m$")>;
 
 def ADLPWriteResGroup190 : SchedWriteRes<[ADLPPort00_06, ADLPPort01, ADLPPort04_09, ADLPPort07_08]> {
   let Latency = 4;

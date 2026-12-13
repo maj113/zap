@@ -330,8 +330,6 @@ static bool hasVariantSymbol(const MCInst &MI) {
 /// given instruction may have such an interrupt delay slot.
 static bool mayHaveInterruptDelaySlot(unsigned InstOpcode) {
   switch (InstOpcode) {
-  case X86::POPSS16:
-  case X86::POPSS32:
   case X86::STI:
     return true;
 
