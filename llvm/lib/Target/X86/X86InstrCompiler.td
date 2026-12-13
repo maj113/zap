@@ -30,14 +30,14 @@ let hasSideEffects = 0, isNotDuplicable = 1, Uses = [ESP, SSP],
 let Defs = [ESP, EFLAGS, SSP], Uses = [ESP, SSP], SchedRW = [WriteALU] in {
 def ADJCALLSTACKDOWN32 : I<0, Pseudo, (outs),
                            (ins i32imm:$amt1, i32imm:$amt2, i32imm:$amt3),
-                           "#ADJCALLSTACKDOWN", []>, Requires<[NotLP64]>;
+                           "#ADJCALLSTACKDOWN", []>, Requires<[Not64BitMode]>;
 def ADJCALLSTACKUP32   : I<0, Pseudo, (outs), (ins i32imm:$amt1, i32imm:$amt2),
                            "#ADJCALLSTACKUP",
                            [(X86callseq_end timm:$amt1, timm:$amt2)]>,
-                           Requires<[NotLP64]>;
+                           Requires<[Not64BitMode]>;
 }
 def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
-       (ADJCALLSTACKDOWN32 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[NotLP64]>;
+       (ADJCALLSTACKDOWN32 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[Not64BitMode]>;
 
 
 // ADJCALLSTACKDOWN/UP implicitly use/def RSP because they may be expanded into
@@ -48,14 +48,14 @@ def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
 let Defs = [RSP, EFLAGS, SSP], Uses = [RSP, SSP], SchedRW = [WriteALU] in {
 def ADJCALLSTACKDOWN64 : I<0, Pseudo, (outs),
                            (ins i32imm:$amt1, i32imm:$amt2, i32imm:$amt3),
-                           "#ADJCALLSTACKDOWN", []>, Requires<[IsLP64]>;
+                           "#ADJCALLSTACKDOWN", []>, Requires<[In64BitMode]>;
 def ADJCALLSTACKUP64   : I<0, Pseudo, (outs), (ins i32imm:$amt1, i32imm:$amt2),
                            "#ADJCALLSTACKUP",
                            [(X86callseq_end timm:$amt1, timm:$amt2)]>,
-                           Requires<[IsLP64]>;
+                           Requires<[In64BitMode]>;
 }
 def : Pat<(X86callseq_start timm:$amt1, timm:$amt2),
-        (ADJCALLSTACKDOWN64 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[IsLP64]>;
+        (ADJCALLSTACKDOWN64 i32imm:$amt1, i32imm:$amt2, 0)>, Requires<[In64BitMode]>;
 
 let SchedRW = [WriteSystem] in {
 
@@ -69,8 +69,8 @@ def VASTART_SAVE_XMM_REGS : I<0, Pseudo,
 }
 
 let usesCustomInserter = 1, Defs = [EFLAGS] in {
-// The VAARG_64 and VAARG_X32 pseudo-instructions take the address of the
-// va_list, and place the address of the next argument into a register.
+// The VAARG_64 pseudo-instruction takes the address of the va_list, and places
+// the address of the next argument into a register.
 let Defs = [EFLAGS] in {
 def VAARG_64 : I<0, Pseudo,
                  (outs GR64:$dst),
@@ -78,14 +78,7 @@ def VAARG_64 : I<0, Pseudo,
                  "#VAARG_64 $dst, $ap, $size, $mode, $align",
                  [(set GR64:$dst,
                     (X86vaarg64 addr:$ap, timm:$size, timm:$mode, timm:$align))]>,
-               Requires<[In64BitMode, IsLP64]>;
-def VAARG_X32 : I<0, Pseudo,
-                 (outs GR32:$dst),
-                 (ins i8mem:$ap, i32imm:$size, i8imm:$mode, i32imm:$align),
-                 "#VAARG_X32 $dst, $ap, $size, $mode, $align",
-                 [(set GR32:$dst,
-                    (X86vaargx32 addr:$ap, timm:$size, timm:$mode, timm:$align))]>,
-                Requires<[In64BitMode, NotLP64]>;
+               Requires<[In64BitMode]>;
 }
 
 // When using segmented stacks these are lowered into instructions which first
@@ -98,7 +91,7 @@ def SEG_ALLOCA_32 : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$size),
                       "# variable sized alloca for segmented stacks",
                       [(set GR32:$dst,
                          (X86SegAlloca GR32:$size))]>,
-                    Requires<[NotLP64]>;
+                    Requires<[Not64BitMode]>;
 
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def SEG_ALLOCA_64 : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$size),
@@ -115,7 +108,7 @@ def PROBED_ALLOCA_32 : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$size),
                       "# variable sized alloca with probing",
                       [(set GR32:$dst,
                          (X86ProbedAlloca GR32:$size))]>,
-                    Requires<[NotLP64]>;
+                    Requires<[Not64BitMode]>;
 
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def PROBED_ALLOCA_64 : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$size),
@@ -142,7 +135,7 @@ let Defs = [EAX, ESP, EFLAGS], Uses = [ESP] in
 def DYN_ALLOCA_32 : I<0, Pseudo, (outs), (ins GR32:$size),
                      "# dynamic stack allocation",
                      [(X86DynAlloca GR32:$size)]>,
-                     Requires<[NotLP64]>;
+                     Requires<[Not64BitMode]>;
 
 let Defs = [RAX, RSP, EFLAGS], Uses = [RSP] in
 def DYN_ALLOCA_64 : I<0, Pseudo, (outs), (ins GR64:$size),
@@ -157,7 +150,7 @@ def DYN_ALLOCA_64 : I<0, Pseudo, (outs), (ins GR64:$size),
 let Constraints = "$src = $dst", isMoveImm = 1, isPseudo = 1, Defs = [EFLAGS] in {
   def XOR32_FP : I<0, Pseudo, (outs GR32:$dst), (ins GR32:$src),
                   "xorl\t$$FP, $src", []>,
-                  Requires<[NotLP64]>, Sched<[WriteALU]>;
+                  Requires<[Not64BitMode]>, Sched<[WriteALU]>;
   def XOR64_FP : I<0, Pseudo, (outs GR64:$dst), (ins GR64:$src),
                   "xorq\t$$FP $src", []>,
                   Requires<[In64BitMode]>, Sched<[WriteALU]>;
@@ -378,38 +371,34 @@ let Defs = [ECX,EDI,ESI], Uses = [ECX,EDI,ESI], isCodeGenOnly = 1 in {
 def REP_MOVSB_32 : I<0xA4, RawFrm, (outs), (ins),
                     "{rep;movsb (%esi), %es:(%edi)|rep movsb es:[edi], [esi]}",
                     [(X86rep_movs i8)]>, REP, AdSize32,
-                   Requires<[NotLP64]>;
+                   Requires<[Not64BitMode]>;
 def REP_MOVSW_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsw (%esi), %es:(%edi)|rep movsw es:[edi], [esi]}",
                     [(X86rep_movs i16)]>, REP, AdSize32, OpSize16,
-                   Requires<[NotLP64]>;
+                   Requires<[Not64BitMode]>;
 def REP_MOVSD_32 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsl (%esi), %es:(%edi)|rep movsd es:[edi], [esi]}",
                     [(X86rep_movs i32)]>, REP, AdSize32, OpSize32,
-                   Requires<[NotLP64]>;
-def REP_MOVSQ_32 : RI<0xA5, RawFrm, (outs), (ins),
-                    "{rep;movsq (%esi), %es:(%edi)|rep movsq es:[edi], [esi]}",
-                    [(X86rep_movs i64)]>, REP, AdSize32,
-                   Requires<[NotLP64, In64BitMode]>;
+                   Requires<[Not64BitMode]>;
 }
 
 let Defs = [RCX,RDI,RSI], Uses = [RCX,RDI,RSI], isCodeGenOnly = 1 in {
 def REP_MOVSB_64 : I<0xA4, RawFrm, (outs), (ins),
                     "{rep;movsb (%rsi), %es:(%rdi)|rep movsb es:[rdi], [rsi]}",
                     [(X86rep_movs i8)]>, REP, AdSize64,
-                   Requires<[IsLP64]>;
+                   Requires<[In64BitMode]>;
 def REP_MOVSW_64 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsw (%rsi), %es:(%rdi)|rep movsw es:[rdi], [rsi]}",
                     [(X86rep_movs i16)]>, REP, AdSize64, OpSize16,
-                   Requires<[IsLP64]>;
+                   Requires<[In64BitMode]>;
 def REP_MOVSD_64 : I<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsl (%rsi), %es:(%rdi)|rep movsdi es:[rdi], [rsi]}",
                     [(X86rep_movs i32)]>, REP, AdSize64, OpSize32,
-                   Requires<[IsLP64]>;
+                   Requires<[In64BitMode]>;
 def REP_MOVSQ_64 : RI<0xA5, RawFrm, (outs), (ins),
                     "{rep;movsq (%rsi), %es:(%rdi)|rep movsq es:[rdi], [rsi]}",
                     [(X86rep_movs i64)]>, REP, AdSize64,
-                   Requires<[IsLP64]>;
+                   Requires<[In64BitMode]>;
 }
 
 // FIXME: Should use "(X86rep_stos AL)" as the pattern.
@@ -418,22 +407,17 @@ let Defs = [ECX,EDI], isCodeGenOnly = 1 in {
   def REP_STOSB_32 : I<0xAA, RawFrm, (outs), (ins),
                        "{rep;stosb %al, %es:(%edi)|rep stosb es:[edi], al}",
                       [(X86rep_stos i8)]>, REP, AdSize32,
-                     Requires<[NotLP64]>;
+                     Requires<[Not64BitMode]>;
   let Uses = [AX,ECX,EDI] in
   def REP_STOSW_32 : I<0xAB, RawFrm, (outs), (ins),
                       "{rep;stosw %ax, %es:(%edi)|rep stosw es:[edi], ax}",
                       [(X86rep_stos i16)]>, REP, AdSize32, OpSize16,
-                     Requires<[NotLP64]>;
+                     Requires<[Not64BitMode]>;
   let Uses = [EAX,ECX,EDI] in
   def REP_STOSD_32 : I<0xAB, RawFrm, (outs), (ins),
                       "{rep;stosl %eax, %es:(%edi)|rep stosd es:[edi], eax}",
                       [(X86rep_stos i32)]>, REP, AdSize32, OpSize32,
-                     Requires<[NotLP64]>;
-  let Uses = [RAX,RCX,RDI] in
-  def REP_STOSQ_32 : RI<0xAB, RawFrm, (outs), (ins),
-                        "{rep;stosq %rax, %es:(%edi)|rep stosq es:[edi], rax}",
-                        [(X86rep_stos i64)]>, REP, AdSize32,
-                        Requires<[NotLP64, In64BitMode]>;
+                     Requires<[Not64BitMode]>;
 }
 
 let Defs = [RCX,RDI], isCodeGenOnly = 1 in {
@@ -441,23 +425,23 @@ let Defs = [RCX,RDI], isCodeGenOnly = 1 in {
   def REP_STOSB_64 : I<0xAA, RawFrm, (outs), (ins),
                        "{rep;stosb %al, %es:(%rdi)|rep stosb es:[rdi], al}",
                        [(X86rep_stos i8)]>, REP, AdSize64,
-                       Requires<[IsLP64]>;
+                       Requires<[In64BitMode]>;
   let Uses = [AX,RCX,RDI] in
   def REP_STOSW_64 : I<0xAB, RawFrm, (outs), (ins),
                        "{rep;stosw %ax, %es:(%rdi)|rep stosw es:[rdi], ax}",
                        [(X86rep_stos i16)]>, REP, AdSize64, OpSize16,
-                       Requires<[IsLP64]>;
+                       Requires<[In64BitMode]>;
   let Uses = [RAX,RCX,RDI] in
   def REP_STOSD_64 : I<0xAB, RawFrm, (outs), (ins),
                       "{rep;stosl %eax, %es:(%rdi)|rep stosd es:[rdi], eax}",
                        [(X86rep_stos i32)]>, REP, AdSize64, OpSize32,
-                       Requires<[IsLP64]>;
+                       Requires<[In64BitMode]>;
 
   let Uses = [RAX,RCX,RDI] in
   def REP_STOSQ_64 : RI<0xAB, RawFrm, (outs), (ins),
                         "{rep;stosq %rax, %es:(%rdi)|rep stosq es:[rdi], rax}",
                         [(X86rep_stos i64)]>, REP, AdSize64,
-                        Requires<[IsLP64]>;
+                        Requires<[In64BitMode]>;
 }
 } // SchedRW
 
@@ -499,19 +483,11 @@ let Defs = [RAX, RCX, RDX, RSI, RDI, R8, R9, R10, R11,
 def TLS_addr64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                    "# TLS_addr64",
                   [(X86tlsaddr tls64addr:$sym)]>,
-                  Requires<[In64BitMode, IsLP64]>;
+                  Requires<[In64BitMode]>;
 def TLS_base_addr64 : I<0, Pseudo, (outs), (ins i64mem:$sym),
                    "# TLS_base_addr64",
                   [(X86tlsbaseaddr tls64baseaddr:$sym)]>,
-                  Requires<[In64BitMode, IsLP64]>;
-def TLS_addrX32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                   "# TLS_addrX32",
-                  [(X86tlsaddr tls32addr:$sym)]>,
-                  Requires<[In64BitMode, NotLP64]>;
-def TLS_base_addrX32 : I<0, Pseudo, (outs), (ins i32mem:$sym),
-                   "# TLS_base_addrX32",
-                  [(X86tlsbaseaddr tls32baseaddr:$sym)]>,
-                  Requires<[In64BitMode, NotLP64]>;
+                  Requires<[In64BitMode]>;
 }
 
 // TLSDESC only clobbers EAX and EFLAGS. ESP is marked as a use to prevent
@@ -1400,11 +1376,11 @@ def : Pat<(X86tcret_enough_regs (i32 (load addr:$dst)), timm:$off),
 
 def : Pat<(X86tcret (i32 tglobaladdr:$dst), timm:$off),
           (TCRETURNdi tglobaladdr:$dst, timm:$off)>,
-          Requires<[NotLP64]>;
+          Requires<[Not64BitMode]>;
 
 def : Pat<(X86tcret (i32 texternalsym:$dst), timm:$off),
           (TCRETURNdi texternalsym:$dst, timm:$off)>,
-          Requires<[NotLP64]>;
+          Requires<[Not64BitMode]>;
 
 def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
           (TCRETURNri64 ptr_rc_tailcall:$dst, timm:$off)>,
@@ -1446,11 +1422,11 @@ def : Pat<(X86tcret ptr_rc_tailcall:$dst, timm:$off),
 
 def : Pat<(X86tcret (i64 tglobaladdr:$dst), timm:$off),
           (TCRETURNdi64 tglobaladdr:$dst, timm:$off)>,
-          Requires<[IsLP64]>;
+          Requires<[In64BitMode]>;
 
 def : Pat<(X86tcret (i64 texternalsym:$dst), timm:$off),
           (TCRETURNdi64 texternalsym:$dst, timm:$off)>,
-          Requires<[IsLP64]>;
+          Requires<[In64BitMode]>;
 
 def : Pat<(X86tcret (i64 (X86Wrapper tglobaladdr:$dst)), timm:$off),
           (TCRETURNdi64 tglobaladdr:$dst, timm:$off)>,

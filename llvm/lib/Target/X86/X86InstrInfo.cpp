@@ -53,9 +53,9 @@ void X86InstrInfo::anchor() {}
 
 X86InstrInfo::X86InstrInfo(const X86Subtarget &STI)
     : X86GenInstrInfo(STI, RI,
-                      (STI.isTarget64BitLP64() ? X86::ADJCALLSTACKDOWN64
+                      (STI.is64Bit() ? X86::ADJCALLSTACKDOWN64
                                                : X86::ADJCALLSTACKDOWN32),
-                      (STI.isTarget64BitLP64() ? X86::ADJCALLSTACKUP64
+                      (STI.is64Bit() ? X86::ADJCALLSTACKUP64
                                                : X86::ADJCALLSTACKUP32),
                       X86::CATCHRET, (STI.is64Bit() ? X86::RET64 : X86::RET32)),
       Subtarget(STI), RI(STI.getTargetTriple()) {}
@@ -77,7 +77,7 @@ const TargetRegisterClass *X86InstrInfo::getRegClass(const MCInstrDesc &MCID,
 
 const TargetRegisterClass *X86InstrInfo::getInlineAsmMemoryOperandRegClass(
     InlineAsm::ConstraintCode C) const {
-  if (Subtarget.isTarget64BitLP64())
+  if (Subtarget.is64Bit())
     return &X86::GR64RegClass;
   // If the target is 64bit but we have been told to use 32bit addresses, we can
   // still use 64-bit register as long as we know the high bits are zeros.

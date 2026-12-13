@@ -78,7 +78,6 @@ public:
     UnknownEnvironment,
 
     GNU,
-    GNUX32,
     CODE16,
     Android,
     Musl,
@@ -356,10 +355,7 @@ public:
 
   bool isOSUnknown() const { return getOS() == Triple::UnknownOS; }
 
-  bool isGNUEnvironment() const {
-    EnvironmentType Env = getEnvironment();
-    return Env == Triple::GNU || Env == Triple::GNUX32;
-  }
+  bool isGNUEnvironment() const { return getEnvironment() == Triple::GNU; }
 
   /// Tests whether the OS is Windows.
   bool isOSWindows() const { return getOS() == Triple::Win32; }
@@ -457,9 +453,6 @@ public:
     return getArch() == Triple::aarch64 &&
            getSubArch() == Triple::AArch64SubArch_arm64e_x1;
   }
-
-  /// Tests whether the target is X32.
-  bool isX32() const { return getEnvironment() == Triple::GNUX32; }
 
   /// Tests whether MSVC linker targets.
   /// Used to default to -mincremental-linker-compatible if we are

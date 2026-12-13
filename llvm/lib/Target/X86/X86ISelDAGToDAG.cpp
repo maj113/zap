@@ -246,8 +246,7 @@ namespace {
     void Select(SDNode *N) override;
 
     bool foldOffsetIntoAddress(uint64_t Offset, X86ISelAddressMode &AM);
-    bool matchLoadInAddress(LoadSDNode *N, X86ISelAddressMode &AM,
-                            bool AllowSegmentRegForX32 = false);
+    bool matchLoadInAddress(LoadSDNode *N, X86ISelAddressMode &AM);
     bool matchWrapper(SDValue N, X86ISelAddressMode &AM);
     bool matchAddress(SDValue N, X86ISelAddressMode &AM);
     bool matchVectorAddress(SDValue N, X86ISelAddressMode &AM);
@@ -1991,26 +1990,6 @@ bool X86DAGToDAGISel::foldOffsetIntoAddress(uint64_t Offset,
     if (AM.BaseType == X86ISelAddressMode::FrameIndexBase &&
         !isDispSafeForFrameIndexOrRegBase(Val))
       return true;
-    // In ILP32 (x32) mode, pointers are 32 bits and need to be zero-extended to
-    // 64 bits. Instructions with 32-bit register addresses perform this zero
-    // extension for us and we can safely ignore the high bits of Offset.
-    // Instructions with only a 32-bit immediate address do not, though: they
-    // sign extend instead. This means only address the low 2GB of address space
-    // is directly addressable, we need indirect addressing for the high 2GB of
-    // address space.
-    // TODO: Some of the earlier checks may be relaxed for ILP32 mode as the
-    // implicit zero extension of instructions would cover up any problem.
-    // However, we have asserts elsewhere that get triggered if we do, so keep
-    // the checks for now.
-    // TODO: We would actually be able to accept these, as well as the same
-    // addresses in LP64 mode, by adding the EIZ pseudo-register as an operand
-    // to get an address size override to be emitted. However, this
-    // pseudo-register is not part of any register class and therefore causes
-    // MIR verification to fail.
-    if (Subtarget->isTarget64BitILP32() &&
-        !isDispSafeForFrameIndexOrRegBase((uint32_t)Val) &&
-        !AM.hasBaseOrIndexReg())
-      return true;
   } else if (Subtarget->is16Bit()) {
     // In 16-bit mode, displacements are limited to [-65535,65535] for FK_Data_2
     // fixups of unknown signedness. See X86AsmBackend::applyFixup.
@@ -2024,25 +2003,20 @@ bool X86DAGToDAGISel::foldOffsetIntoAddress(uint64_t Offset,
   return false;
 }
 
-bool X86DAGToDAGISel::matchLoadInAddress(LoadSDNode *N, X86ISelAddressMode &AM,
-                                         bool AllowSegmentRegForX32) {
+bool X86DAGToDAGISel::matchLoadInAddress(LoadSDNode *N,
+                                         X86ISelAddressMode &AM) {
   SDValue Address = N->getOperand(1);
 
   // load gs:0 -> GS segment register.
   // load fs:0 -> FS segment register.
   //
-  // This optimization is generally valid because the GNU TLS model defines that
-  // gs:0 (or fs:0 on X86-64) contains its own address. However, for X86-64 mode
-  // with 32-bit registers, as we get in ILP32 mode, those registers are first
-  // zero-extended to 64 bits and then added it to the base address, which gives
-  // unwanted results when the register holds a negative value.
+  // This optimization is valid because the GNU TLS model defines that gs:0 (or
+  // fs:0 on X86-64) contains its own address.
   // For more information see http://people.redhat.com/drepper/tls.pdf
   if (isNullConstant(Address) && AM.Segment.getNode() == nullptr &&
       !IndirectTlsSegRefs &&
       (Subtarget->isTargetGlibc() || Subtarget->isTargetMusl() ||
        Subtarget->isTargetAndroid())) {
-    if (Subtarget->isTarget64BitILP32() && !AllowSegmentRegForX32)
-      return true;
     switch (N->getPointerInfo().getAddrSpace()) {
     case X86AS::GS:
       AM.Segment = CurDAG->getRegister(X86::GS, MVT::i16);
@@ -2141,21 +2115,6 @@ bool X86DAGToDAGISel::matchWrapper(SDValue N, X86ISelAddressMode &AM) {
 bool X86DAGToDAGISel::matchAddress(SDValue N, X86ISelAddressMode &AM) {
   if (matchAddressRecursively(N, AM, 0))
     return true;
-
-  // Post-processing: Make a second attempt to fold a load, if we now know
-  // that there will not be any other register. This is only performed for
-  // 64-bit ILP32 mode since 32-bit mode and 64-bit LP64 mode will have folded
-  // any foldable load the first time.
-  if (Subtarget->isTarget64BitILP32() &&
-      AM.BaseType == X86ISelAddressMode::RegBase &&
-      AM.Base_Reg.getNode() != nullptr && AM.IndexReg.getNode() == nullptr) {
-    SDValue Save_Base_Reg = AM.Base_Reg;
-    if (auto *LoadN = dyn_cast<LoadSDNode>(Save_Base_Reg)) {
-      AM.Base_Reg = SDValue();
-      if (matchLoadInAddress(LoadN, AM, /*AllowSegmentRegForX32=*/true))
-        AM.Base_Reg = Save_Base_Reg;
-    }
-  }
 
   // Post-processing: Convert lea(,%reg,2) to lea(%reg,%reg), which has
   // a smaller encoding and avoids a scaled-index. Not valid when the index is
@@ -5813,25 +5772,6 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       ReplaceNode(Node, CNode);
       return;
     }
-    }
-    break;
-  }
-  case ISD::BRIND:
-  case X86ISD::NT_BRIND: {
-    if (Subtarget->isTarget64BitILP32()) {
-      // Converts a 32-bit register to a 64-bit, zero-extended version of
-      // it. This is needed because x86-64 can do many things, but jmp %r32
-      // ain't one of them.
-      SDValue Target = Node->getOperand(1);
-      assert(Target.getValueType() == MVT::i32 && "Unexpected VT!");
-      SDValue ZextTarget = CurDAG->getZExtOrTrunc(Target, dl, MVT::i64);
-      insertDAGNode(*CurDAG, SDValue(Node, 0), ZextTarget);
-
-      unsigned Opc = Opcode == X86ISD::NT_BRIND ? X86::JMP64r_NT : X86::JMP64r;
-      SDNode *Res = CurDAG->getMachineNode(Opc, dl, MVT::Other, ZextTarget,
-                                           Node->getOperand(0));
-      ReplaceNode(Node, Res);
-      return;
     }
     break;
   }

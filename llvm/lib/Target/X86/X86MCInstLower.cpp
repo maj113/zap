@@ -506,21 +506,18 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
                                  const MachineInstr &MI) {
   NoAutoPaddingScope NoPadScope(*OutStreamer);
   bool Is64Bits = getSubtarget().is64Bit();
-  bool Is64BitsLP64 = getSubtarget().isTarget64BitLP64();
   MCContext &Ctx = OutStreamer->getContext();
 
   X86::Specifier Specifier;
   switch (MI.getOpcode()) {
   case X86::TLS_addr32:
   case X86::TLS_addr64:
-  case X86::TLS_addrX32:
     Specifier = X86::S_TLSGD;
     break;
   case X86::TLS_base_addr32:
     Specifier = X86::S_TLSLDM;
     break;
   case X86::TLS_base_addr64:
-  case X86::TLS_base_addrX32:
     Specifier = X86::S_TLSLD;
     break;
   case X86::TLS_desc32:
@@ -547,8 +544,8 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
         MCInstLowering.GetSymbolFromOperand(MI.getOperand(3)), X86::S_TLSCALL,
         Ctx);
     EmitAndCountInstruction(
-        MCInstBuilder(Is64BitsLP64 ? X86::LEA64r : X86::LEA32r)
-            .addReg(Is64BitsLP64 ? X86::RAX : X86::EAX)
+        MCInstBuilder(Is64Bits ? X86::LEA64r : X86::LEA32r)
+            .addReg(Is64Bits ? X86::RAX : X86::EAX)
             .addReg(Is64Bits ? X86::RIP : X86::EBX)
             .addImm(1)
             .addReg(0)
@@ -556,14 +553,14 @@ void X86AsmPrinter::LowerTlsAddr(X86MCInstLower &MCInstLowering,
             .addReg(0));
     EmitAndCountInstruction(
         MCInstBuilder(Is64Bits ? X86::CALL64m : X86::CALL32m)
-            .addReg(Is64BitsLP64 ? X86::RAX : X86::EAX)
+            .addReg(Is64Bits ? X86::RAX : X86::EAX)
             .addImm(1)
             .addReg(0)
             .addExpr(Expr)
             .addReg(0));
   } else if (Is64Bits) {
     bool NeedsPadding = Specifier == X86::S_TLSGD;
-    if (NeedsPadding && Is64BitsLP64)
+    if (NeedsPadding)
       EmitAndCountInstruction(MCInstBuilder(X86::DATA16_PREFIX));
     EmitAndCountInstruction(MCInstBuilder(X86::LEA64r)
                                 .addReg(X86::RDI)
@@ -1835,10 +1832,8 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
 
   case X86::TLS_addr32:
   case X86::TLS_addr64:
-  case X86::TLS_addrX32:
   case X86::TLS_base_addr32:
   case X86::TLS_base_addr64:
-  case X86::TLS_base_addrX32:
   case X86::TLS_desc32:
   case X86::TLS_desc64:
     return LowerTlsAddr(MCInstLowering, *MI);

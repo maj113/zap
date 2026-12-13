@@ -113,9 +113,6 @@ static bool argumentStackSlotRebase(MachineFunction &MF) {
     return false;
   if (!TRI->hasBasePointer(MF))
     return false;
-  // Don't support X32
-  if (STI.isTarget64BitILP32())
-    return false;
 
   Register BasePtr = TRI->getBaseRegister();
   auto IsBaseRegisterClobbered = [&]() {

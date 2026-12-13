@@ -202,13 +202,6 @@ def Not64BitMode : Predicate<"!Subtarget->is64Bit()">,
 def In64BitMode  : Predicate<"Subtarget->is64Bit()">,
                              AssemblerPredicate<(all_of Is64Bit), "64-bit mode">;
 
-def IsX32Mode  : Predicate<"Subtarget->getTargetTriple().isX32()">,
-                            AssemblerPredicate<(all_of IsX32), "x32 ABI">;
-def NotX32Mode  : Predicate<"!Subtarget->getTargetTriple().isX32()">,
-                            AssemblerPredicate<(none_of IsX32), "not x32 ABI">;
-
-def IsLP64  : Predicate<"Subtarget->isTarget64BitLP64()">;
-def NotLP64 : Predicate<"!Subtarget->isTarget64BitLP64()">;
 def In16BitMode  : Predicate<"Subtarget->is16Bit()">,
                              AssemblerPredicate<(all_of Is16Bit), "16-bit mode">;
 def Not16BitMode : Predicate<"!Subtarget->is16Bit()">,
@@ -267,5 +260,4 @@ def NotUseIndirectThunkCalls : Predicate<"!Subtarget->useIndirectThunkCalls()">;
 //===----------------------------------------------------------------------===//
 
 defvar X86_32 = DefaultMode;
-def X86_64 : HwMode<[In64BitMode, NotX32Mode]>;
-def X86_64_X32 : HwMode<[IsX32Mode]>;
+def X86_64 : HwMode<[In64BitMode]>;
