@@ -99,16 +99,19 @@ CodeGenTargetMachineImpl::getTargetTransformInfo(const Function &F) const {
 /// configures), so it sees what the serial pipeline sees.
 static std::unique_ptr<legacy::FunctionPassManager>
 createParallelCodeGenWorker(CodeGenTargetMachineImpl &TM, Module &M,
-                            bool DisableVerify, Pass &Main) {
+                            bool DisableVerify, Pass &Main, unsigned Range) {
   auto FPM = std::make_unique<legacy::FunctionPassManager>(&M);
   TargetPassConfig *PassConfig = TM.createPassConfig(*FPM);
   PassConfig->setDisableVerify(DisableVerify);
-  PassConfig->setParallelMachineCodeGenWorker();
+  PassConfig->setParallelMachineCodeGenWorker(Range);
   FPM->add(PassConfig);
-  FPM->add(new MachineModuleInfoWrapperPass(
-      Main.getAnalysis<MachineModuleInfoWrapperPass>().getMMI()));
-  FPM->add(new PhysicalRegisterUsageInfoWrapperLegacy(
-      Main.getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI()));
+  // The IR ranges (1 and up) run before machine code exists.
+  if (Range == 0) {
+    FPM->add(new MachineModuleInfoWrapperPass(
+        Main.getAnalysis<MachineModuleInfoWrapperPass>().getMMI()));
+    FPM->add(new PhysicalRegisterUsageInfoWrapperLegacy(
+        Main.getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI()));
+  }
   FPM->add(
       new AssumptionCacheTracker(Main.getAnalysis<AssumptionCacheTracker>()));
   FPM->add(new TargetLibraryInfoWrapperPass(
@@ -148,8 +151,9 @@ addPassesToGenerateCode(CodeGenTargetMachineImpl &TM, PassManagerBase &PM,
   if (AllowParallel && Threads > 1) {
     auto P = std::make_shared<pcg::Pipeline>();
     P->Threads = Threads;
-    P->Factory = [&TM, DisableVerify](Module &M, Pass &Main) {
-      return createParallelCodeGenWorker(TM, M, DisableVerify, Main);
+    P->TM = &TM;
+    P->Factory = [&TM, DisableVerify](Module &M, Pass &Main, unsigned Range) {
+      return createParallelCodeGenWorker(TM, M, DisableVerify, Main, Range);
     };
     PassConfig->setParallelMachineCodeGen(std::move(P));
   }
