@@ -71,7 +71,6 @@ inline bool operator!=(const Target &LHS, const Architecture &RHS) {
   return LHS.Arch != RHS;
 }
 
-LLVM_ABI PlatformVersionSet mapToPlatformVersionSet(ArrayRef<Target> Targets);
 LLVM_ABI PlatformSet mapToPlatformSet(ArrayRef<Target> Targets);
 LLVM_ABI ArchitectureSet mapToArchitectureSet(ArrayRef<Target> Targets);
 

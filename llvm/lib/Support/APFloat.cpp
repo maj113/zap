@@ -3776,15 +3776,6 @@ double IEEEFloat::convertToDouble() const {
   return api.bitsToDouble();
 }
 
-#ifdef HAS_IEE754_FLOAT128
-float128 IEEEFloat::convertToQuad() const {
-  assert(semantics == (const llvm::fltSemantics *)&APFloatBase::semIEEEquad &&
-         "Float semantics are not IEEEquads");
-  APInt api = bitcastToAPInt();
-  return api.bitsToQuad();
-}
-#endif
-
 void IEEEFloat::initFromF80LongDoubleAPInt(const APInt &api) {
   return initFromIEEEAPInt<APFloatBase::semX87DoubleExtended>(api);
 }
@@ -6277,21 +6268,6 @@ double APFloat::convertToDouble() const {
   assert(!(St & opInexact) && !LosesInfo && "Unexpected imprecision");
   return Temp.getIEEE().convertToDouble();
 }
-
-#ifdef HAS_IEE754_FLOAT128
-float128 APFloat::convertToQuad() const {
-  if (&getSemantics() == &APFloatBase::semIEEEquad)
-    return getIEEE().convertToQuad();
-  assert(isRepresentableBy(getSemantics(), semIEEEquad) &&
-         "Float semantics is not representable by IEEEquad");
-  APFloat Temp = *this;
-  bool LosesInfo;
-  [[maybe_unused]] opStatus St =
-      Temp.convert(APFloatBase::semIEEEquad, rmNearestTiesToEven, &LosesInfo);
-  assert(!(St & opInexact) && !LosesInfo && "Unexpected imprecision");
-  return Temp.getIEEE().convertToQuad();
-}
-#endif
 
 float APFloat::convertToFloat() const {
   if (&getSemantics() == &APFloatBase::semIEEEsingle)

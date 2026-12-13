@@ -17,7 +17,6 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
-#include "llvm/Support/float128.h"
 #include "llvm/Support/Freestanding.h"
 #include <climits>
 #include <cstring>
@@ -1716,13 +1715,6 @@ public:
   /// any bit width. Exactly 64 bits will be translated.
   double bitsToDouble() const { return llvm::bit_cast<double>(getWord(0)); }
 
-#ifdef HAS_IEE754_FLOAT128
-  float128 bitsToQuad() const {
-    __uint128_t ul = ((__uint128_t)U.pVal[1] << 64) + U.pVal[0];
-    return llvm::bit_cast<float128>(ul);
-  }
-#endif
-
   /// Converts APInt bits to a float
   ///
   /// The conversion does not do a translation from integer to float, it just
@@ -2331,18 +2323,6 @@ inline float RoundAPIntToFloat(const APInt &APIVal) {
 /// Treats the APInt as a signed value for conversion purposes.
 inline float RoundSignedAPIntToFloat(const APInt &APIVal) {
   return float(APIVal.signedRoundToDouble());
-}
-
-/// Converts the given double value into a APInt.
-///
-/// This function convert a double value to an APInt value.
-LLVM_ABI APInt RoundDoubleToAPInt(double Double, unsigned width);
-
-/// Converts a float value into a APInt.
-///
-/// Converts a float value into an APInt value.
-inline APInt RoundFloatToAPInt(float Float, unsigned width) {
-  return RoundDoubleToAPInt(double(Float), width);
 }
 
 /// Return A unsign-divided by B, rounded by the given rounding mode.

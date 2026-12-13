@@ -20,10 +20,6 @@
 #include <array>
 #include <atomic>
 
-#if LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN
-#error DebugLoc origin-tracking needs symbolized stack traces (none in Zap).
-#endif
-
 //===----------------------------------------------------------------------===//
 //=== WARNING: Implementation here must contain only TRULY operating system
 //===          independent code.
