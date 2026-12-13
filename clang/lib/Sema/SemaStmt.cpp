@@ -4548,37 +4548,6 @@ buildCapturedStmtCaptureList(Sema &S, CapturedRegionScopeInfo *RSI,
 
 void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
                                     CapturedRegionKind Kind,
-                                    unsigned NumParams) {
-  CapturedDecl *CD = nullptr;
-  RecordDecl *RD = CreateCapturedStmtRecordDecl(CD, Loc, NumParams);
-
-  // Build the context parameter
-  DeclContext *DC = CapturedDecl::castToDeclContext(CD);
-  IdentifierInfo *ParamName = &Context.Idents.get("__context");
-  CanQualType ParamType =
-      Context.getPointerType(Context.getCanonicalTagType(RD));
-  auto *Param =
-      ImplicitParamDecl::Create(Context, DC, Loc, ParamName, ParamType,
-                                ImplicitParamKind::CapturedContext);
-  DC->addDecl(Param);
-
-  CD->setContextParam(0, Param);
-
-  // Enter the capturing scope for this captured region.
-  PushCapturedRegionScope(CurScope, CD, RD, Kind);
-
-  if (CurScope)
-    PushDeclContext(CurScope, CD);
-  else
-    CurContext = CD;
-
-  PushExpressionEvaluationContext(
-      ExpressionEvaluationContext::PotentiallyEvaluated);
-  ExprEvalContexts.back().InImmediateEscalatingFunctionContext = false;
-}
-
-void Sema::ActOnCapturedRegionStart(SourceLocation Loc, Scope *CurScope,
-                                    CapturedRegionKind Kind,
                                     ArrayRef<CapturedParamNameType> Params) {
   CapturedDecl *CD = nullptr;
   RecordDecl *RD = CreateCapturedStmtRecordDecl(CD, Loc, Params.size());

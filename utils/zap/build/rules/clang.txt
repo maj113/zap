@@ -33,7 +33,7 @@ library clangEdit clang/lib/Edit/ Commit EditedSource
     INCLUDES clang/lib/Edit clang/include ${generated}/clang/include DEFINES CLANG_BUILD_STATIC FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDiagnostic ASTDumper
-    ASTStructuralEquivalence AttrImpl Availability Comment CommentBriefParser CommentCommandTraits
+    ASTStructuralEquivalence AttrImpl Availability Comment CommentCommandTraits
     CommentLexer CommentParser CommentSema ComparisonCategories ComputeDependence CXXInheritance Decl
     DeclarationName DeclBase DeclCXX DeclFriend DeclGroup DeclObjC DeclPrinter DeclTemplate
     DynamicRecursiveASTVisitor Expr ExprClassification ExprConcepts ExprConstant ExprCXX ExprObjC

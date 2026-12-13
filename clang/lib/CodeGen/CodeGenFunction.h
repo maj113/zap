@@ -806,28 +806,6 @@ public:
   };
 
 public:
-  /// A class controlling the emission of a finally block.
-  class FinallyInfo {
-    /// Where the catchall's edge through the cleanup should go.
-    JumpDest RethrowDest;
-
-    /// A function to call to enter the catch.
-    llvm::FunctionCallee BeginCatchFn;
-
-    /// An i1 variable indicating whether or not the @finally is
-    /// running for an exception.
-    llvm::AllocaInst *ForEHVar = nullptr;
-
-    /// An i8* variable into which the exception pointer to rethrow
-    /// has been saved.
-    llvm::AllocaInst *SavedExnVar = nullptr;
-
-  public:
-    void enter(CodeGenFunction &CGF, const Stmt *Finally,
-               llvm::FunctionCallee beginCatchFn,
-               llvm::FunctionCallee endCatchFn, llvm::FunctionCallee rethrowFn);
-    void exit(CodeGenFunction &CGF);
-  };
 
   /// Returns true inside SEH __try blocks.
   bool isSEHTryScope() const { return !SEHTryEpilogueStack.empty(); }
@@ -1089,11 +1067,6 @@ public:
   /// specified destination obviously has no cleanups to run.  'false' is always
   /// a conservatively correct answer for this method.
   bool isObviouslyBranchWithoutCleanups(JumpDest Dest) const;
-
-  /// popCatchScope - Pops the catch scope at the top of the EHScope
-  /// stack, emitting any required code (other than the catch handlers
-  /// themselves).
-  void popCatchScope();
 
   llvm::BasicBlock *getEHResumeBlock(bool isCleanup);
   llvm::BasicBlock *getEHDispatchBlock(EHScopeStack::stable_iterator scope);
@@ -1628,8 +1601,6 @@ private:
   /// BlockByrefInfos - For each __block variable, contains
   /// information about the layout of the variable.
   llvm::DenseMap<const ValueDecl *, BlockByrefInfo> BlockByrefInfos;
-
-  bool isInAllocaArgument(CGCXXABI &ABI, QualType Ty);
 
   llvm::BasicBlock *TerminateLandingPad = nullptr;
   llvm::BasicBlock *TerminateHandler = nullptr;
@@ -2444,9 +2415,6 @@ public:
   llvm::BlockAddress *GetAddrOfLabel(const LabelDecl *L);
   llvm::BasicBlock *GetIndirectGotoBlock();
 
-  /// Check if \p E is a C++ "this" pointer wrapped in value-preserving casts.
-  static bool IsWrappedCXXThis(const Expr *E);
-
   /// EmitNullInitialization - Generate code to set a value of the given type to
   /// null, If the type contains data member pointers, they will be initialized
   /// to -1 in accordance with the Itanium C++ ABI.
@@ -2915,7 +2883,6 @@ public:
   void VolatilizeTryBlocks(llvm::BasicBlock *BB,
                            llvm::SmallPtrSet<llvm::BasicBlock *, 10> &V);
 
-  void pushSEHCleanup(CleanupKind kind, llvm::Function *FinallyFunc);
   void startOutlinedSEHHelper(CodeGenFunction &ParentCGF, bool IsFilter,
                               const Stmt *OutlinedStmt);
 

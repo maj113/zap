@@ -40,12 +40,6 @@ operator<<(const SemaBase::SemaDiagnosticBuilder &Diag,
   return Diag;
 }
 
-void SemaBase::SemaDiagnosticBuilder::AddFixItHint(
-    const FixItHint &Hint) const {
-  if (ImmediateDiag.isActive())
-    ImmediateDiag.AddFixItHint(Hint);
-}
-
 SemaBase::SemaDiagnosticBuilder::SemaDiagnosticBuilder(SourceLocation Loc,
                                                        unsigned DiagID,
                                                        Sema &S)

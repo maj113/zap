@@ -1148,29 +1148,6 @@ LValue CodeGenFunction::EmitUnsupportedLValue(const Expr *E,
       Address(llvm::UndefValue::get(Ty), ElTy, CharUnits::One()), E->getType());
 }
 
-bool CodeGenFunction::IsWrappedCXXThis(const Expr *Obj) {
-  const Expr *Base = Obj;
-  while (!isa<CXXThisExpr>(Base)) {
-    // The result of a dynamic_cast can be null.
-    if (isa<CXXDynamicCastExpr>(Base))
-      return false;
-
-    if (const auto *CE = dyn_cast<CastExpr>(Base)) {
-      Base = CE->getSubExpr();
-    } else if (const auto *PE = dyn_cast<ParenExpr>(Base)) {
-      Base = PE->getSubExpr();
-    } else if (const auto *UO = dyn_cast<UnaryOperator>(Base)) {
-      if (UO->getOpcode() == UO_Extension)
-        Base = UO->getSubExpr();
-      else
-        return false;
-    } else {
-      return false;
-    }
-  }
-  return true;
-}
-
 /// EmitLValue - Emit code to compute a designator that specifies the location
 /// of the expression.
 ///

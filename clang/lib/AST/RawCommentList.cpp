@@ -9,7 +9,6 @@
 #include "clang/AST/RawCommentList.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Comment.h"
-#include "clang/AST/CommentBriefParser.h"
 #include "clang/AST/CommentCommandTraits.h"
 #include "clang/AST/CommentLexer.h"
 #include "clang/AST/CommentParser.h"
@@ -107,8 +106,8 @@ static bool isOrdinaryKind(RawComment::CommentKind K) {
 
 RawComment::RawComment(const SourceManager &SourceMgr, SourceRange SR,
                        const CommentOptions &CommentOpts, bool Merged) :
-    Range(SR), RawTextValid(false), BriefTextValid(false),
-    IsAttached(false), IsTrailingComment(false),
+    Range(SR), RawTextValid(false), IsAttached(false),
+    IsTrailingComment(false),
     IsAlmostTrailingComment(false) {
   // Extract raw comment text, if possible.
   if (SR.getBegin() == SR.getEnd() || getRawText(SourceMgr).empty()) {
@@ -174,30 +173,6 @@ StringRef RawComment::getRawTextSlow(const SourceManager &SourceMgr) const {
   return StringRef(BufferStart + BeginOffset, Length);
 }
 
-const char *RawComment::extractBriefText(const ASTContext &Context) const {
-  // Lazily initialize RawText using the accessor before using it.
-  (void)getRawText(Context.getSourceManager());
-
-  // Since we will be copying the resulting text, all allocations made during
-  // parsing are garbage after resulting string is formed.  Thus we can use
-  // a separate allocator for all temporary stuff.
-  llvm::BumpPtrAllocator Allocator;
-
-  comments::Lexer L(Allocator, Context.getDiagnostics(),
-                    Context.getCommentCommandTraits(),
-                    Range.getBegin(),
-                    RawText.begin(), RawText.end());
-  comments::BriefParser P(L, Context.getCommentCommandTraits());
-
-  const std::string Result = P.Parse();
-  const unsigned BriefTextLength = Result.size();
-  char *BriefTextPtr = new (Context) char[BriefTextLength + 1];
-  memcpy(BriefTextPtr, Result.c_str(), BriefTextLength + 1);
-  BriefText = BriefTextPtr;
-  BriefTextValid = true;
-
-  return BriefTextPtr;
-}
 
 comments::FullComment *RawComment::parse(const ASTContext &Context,
                                          const Preprocessor *PP,

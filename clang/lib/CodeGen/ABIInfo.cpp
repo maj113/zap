@@ -183,12 +183,6 @@ ABIArgInfo ABIInfo::getNaturalAlignIndirect(QualType Ty, unsigned AddrSpace,
                                  AddrSpace, ByVal, Realign, Padding);
 }
 
-ABIArgInfo ABIInfo::getNaturalAlignIndirectInReg(QualType Ty,
-                                                 bool Realign) const {
-  return ABIArgInfo::getIndirectInReg(getContext().getTypeAlignInChars(Ty),
-                                      /*ByVal*/ false, Realign);
-}
-
 void ABIInfo::appendAttributeMangling(TargetAttr *Attr,
                                       raw_ostream &Out) const {
   if (Attr->isDefaultVersion())
