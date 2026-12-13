@@ -277,11 +277,6 @@ class Sema;
     LLVM_PREFERRED_TYPE(bool)
     unsigned QualificationIncludesObjCLifetime : 1;
 
-    /// IncompatibleObjC - Whether this is an Objective-C conversion
-    /// that we should warn about (if we actually use it).
-    LLVM_PREFERRED_TYPE(bool)
-    unsigned IncompatibleObjC : 1;
-
     /// ReferenceBinding - True when this is a reference binding
     /// (C++ [over.ics.ref]).
     LLVM_PREFERRED_TYPE(bool)
@@ -1045,8 +1040,6 @@ class Sema;
     LLVM_PREFERRED_TYPE(Kind)
     unsigned Kind : 2;
     LLVM_PREFERRED_TYPE(bool)
-    unsigned AllowObjCConversionOnExplicit : 1;
-    LLVM_PREFERRED_TYPE(bool)
     unsigned AllowResultConversion : 1;
     LLVM_PREFERRED_TYPE(bool)
     unsigned AllowExplicit : 1;
@@ -1385,8 +1378,7 @@ class Sema;
     void AddDeferredConversionTemplateCandidate(
         FunctionTemplateDecl *FunctionTemplate, DeclAccessPair FoundDecl,
         CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-        bool AllowObjCConversionOnExplicit, bool AllowExplicit,
-        bool AllowResultConversion);
+        bool AllowExplicit, bool AllowResultConversion);
 
     void InjectNonDeducedTemplateCandidates(Sema &S);
 
