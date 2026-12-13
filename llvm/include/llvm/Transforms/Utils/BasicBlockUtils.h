@@ -520,13 +520,6 @@ inline void SplitBlockAndInsertIfThenElse(Value *Cond, Instruction *SplitBefore,
     ElseBlock, UnreachableThen, UnreachableElse, BranchWeights, DTU, LI);
 }
 
-/// Insert a for (int i = 0; i < End; i++) loop structure (with the exception
-/// that \p End is assumed > 0, and thus not checked on entry) at \p
-/// SplitBefore.  Returns the first insert point in the loop body, and the
-/// PHINode for the induction variable (i.e. "i" above).
-LLVM_ABI std::pair<Instruction *, Value *>
-SplitBlockAndInsertSimpleForLoop(Value *End, BasicBlock::iterator SplitBefore);
-
 /// Check whether BB is the merge point of a if-region.
 /// If so, return the branch instruction that determines which entry into
 /// BB will be taken.  Also, return by references the block that will be

@@ -713,16 +713,6 @@ Error collectPGOFuncNameStrings(ArrayRef<GlobalVariable *> NameVars,
       NameStrs, compression::zlib::isAvailable() && DoCompression, Result);
 }
 
-Error collectVTableStrings(ArrayRef<GlobalVariable *> VTables,
-                           std::string &Result, bool DoCompression) {
-  std::vector<std::string> VTableNameStrs;
-  for (auto *VTable : VTables)
-    VTableNameStrs.push_back(getIRPGOObjectName(*VTable));
-  return collectGlobalObjectNameStrings(
-      VTableNameStrs, compression::zlib::isAvailable() && DoCompression,
-      Result);
-}
-
 void InstrProfRecord::accumulateCounts(CountSumOrPercent &Sum) const {
   uint64_t FuncSum = 0;
   Sum.NumEntries += Counts.size();

@@ -817,7 +817,6 @@ private:
   class ClobberWalkerBase;
   class CachingWalker;
   class SkipSelfWalker;
-  class OptimizeUses;
 
   CachingWalker *getWalkerImpl();
   template <typename IterT>

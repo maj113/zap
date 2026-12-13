@@ -20,10 +20,6 @@ bool llvm::isGuard(const User *U) {
   return match(U, m_Intrinsic<Intrinsic::experimental_guard>());
 }
 
-bool llvm::isWidenableCondition(const Value *V) {
-  return match(V, m_Intrinsic<Intrinsic::experimental_widenable_condition>());
-}
-
 bool llvm::isWidenableBranch(const User *U) {
   Value *Condition, *WidenableCondition;
   BasicBlock *GuardedBB, *DeoptBB;
