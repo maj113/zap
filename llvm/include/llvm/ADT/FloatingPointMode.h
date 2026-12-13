@@ -19,6 +19,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/raw_ostream.h"
+#include <tuple>
 
 namespace llvm {
 
@@ -207,8 +208,9 @@ struct DenormalMode {
   inline void print(raw_ostream &OS, bool Legacy = true,
                     bool OmitIfSame = false) const;
 
-  inline std::string str() const {
-    std::string storage;
+  /// The mode as text, in a std::string (which needs <string>).
+  template <typename String = std::string> String str() const {
+    String storage;
     raw_string_ostream OS(storage);
     print(OS);
     return storage;

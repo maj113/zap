@@ -62,7 +62,8 @@ template <class S1Ty, class S2Ty> void set_intersect(S1Ty &S1, const S2Ty &S2) {
   } else {
     typename S1Ty::iterator Next;
     for (typename S1Ty::iterator I = S1.begin(); I != S1.end(); I = Next) {
-      Next = std::next(I);
+      Next = I;
+      ++Next;
       if (!S2.count(*I))
         S1.erase(I); // Erase element if not in S2
     }
@@ -120,7 +121,8 @@ template <class S1Ty, class S2Ty> void set_subtract(S1Ty &S1, const S2Ty &S2) {
         typename S1Ty::iterator Next;
         for (typename S1Ty::iterator SI = S1.begin(), SE = S1.end(); SI != SE;
              SI = Next) {
-          Next = std::next(SI);
+          Next = SI;
+          ++Next;
           if (S2.contains(*SI))
             S1.erase(SI);
         }

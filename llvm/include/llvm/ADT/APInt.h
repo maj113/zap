@@ -18,10 +18,9 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/float128.h"
-#include <cassert>
+#include "llvm/Support/Freestanding.h"
 #include <climits>
 #include <cstring>
-#include <optional>
 #include <utility>
 
 namespace llvm {
@@ -1568,9 +1567,9 @@ public:
   /// This method attempts to return the value of this APInt as a zero extended
   /// uint64_t. The bitwidth must be <= 64 or the value must fit within a
   /// uint64_t. Otherwise no value is returned.
-  std::optional<uint64_t> tryZExtValue() const {
-    return (getActiveBits() <= 64) ? std::optional<uint64_t>(getZExtValue())
-                                   : std::nullopt;
+  template <typename Optional = std::optional<uint64_t>>
+  Optional tryZExtValue() const {
+    return (getActiveBits() <= 64) ? Optional(getZExtValue()) : Optional();
   }
 
   /// Get sign extended value
@@ -1590,9 +1589,9 @@ public:
   /// This method attempts to return the value of this APInt as a sign extended
   /// int64_t. The bitwidth must be <= 64 or the value must fit within an
   /// int64_t. Otherwise no value is returned.
-  std::optional<int64_t> trySExtValue() const {
-    return (getSignificantBits() <= 64) ? std::optional<int64_t>(getSExtValue())
-                                        : std::nullopt;
+  template <typename Optional = std::optional<int64_t>>
+  Optional trySExtValue() const {
+    return (getSignificantBits() <= 64) ? Optional(getSExtValue()) : Optional();
   }
 
   /// Get bits required for string value.

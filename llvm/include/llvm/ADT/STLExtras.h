@@ -18,6 +18,8 @@
 #define LLVM_ADT_STLEXTRAS_H
 
 #include "llvm/ADT/ADL.h"
+#include "llvm/ADT/Algorithms.h"
+#include "llvm/ADT/ReverseIterator.h"
 #include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/iterator.h"
@@ -25,25 +27,15 @@
 #include "llvm/Config/abi-breaking.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/ErrorHandling.h"
-#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
 #include <initializer_list>
-#include <iterator>
-#include <limits>
-#include <memory>
-#include <numeric>
-#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
-#ifdef EXPENSIVE_CHECKS
-#include <random> // for std::mt19937
-#endif
 
 namespace llvm {
 
@@ -190,49 +182,77 @@ class Callable {
   using reference = value_type &;
   using const_reference = value_type const &;
 
-  std::optional<value_type> Obj;
+  // The callable or nothing, as a std::optional<value_type> would hold it.
+  union Storage {
+    char None;
+    value_type Obj;
+    Storage() : None() {}
+    ~Storage() {}
+  } S;
+  bool Valid = false;
 
   static_assert(!std::is_pointer_v<value_type>,
                 "Pointers to non-functions are not callable.");
 
 public:
   Callable() = default;
-  Callable(T const &O) : Obj(std::in_place, O) {}
+  Callable(T const &O) : Valid(true) {
+    ::new ((void *)&S.Obj, PlacementNew) value_type(O);
+  }
 
-  Callable(Callable const &Other) = default;
-  Callable(Callable &&Other) = default;
+  Callable(Callable const &Other) : Valid(Other.Valid) {
+    if (Valid)
+      ::new ((void *)&S.Obj, PlacementNew) value_type(Other.S.Obj);
+  }
+  Callable(Callable &&Other) : Valid(Other.Valid) {
+    if (Valid)
+      ::new ((void *)&S.Obj, PlacementNew)
+          value_type(std::move(Other.S.Obj));
+  }
+  ~Callable() { reset(); }
 
   Callable &operator=(Callable const &Other) {
-    Obj = std::nullopt;
-    if (Other.Obj)
-      Obj.emplace(*Other.Obj);
+    reset();
+    if (Other.Valid) {
+      ::new ((void *)&S.Obj, PlacementNew) value_type(Other.S.Obj);
+      Valid = true;
+    }
     return *this;
   }
 
   Callable &operator=(Callable &&Other) {
-    Obj = std::nullopt;
-    if (Other.Obj)
-      Obj.emplace(std::move(*Other.Obj));
+    reset();
+    if (Other.Valid) {
+      ::new ((void *)&S.Obj, PlacementNew)
+          value_type(std::move(Other.S.Obj));
+      Valid = true;
+    }
     return *this;
   }
 
   template <typename... Pn,
             std::enable_if_t<std::is_invocable_v<T, Pn...>, int> = 0>
   decltype(auto) operator()(Pn &&...Params) {
-    return std::invoke(*Obj, std::forward<Pn>(Params)...);
+    return detail::invoke(S.Obj, std::forward<Pn>(Params)...);
   }
 
   template <typename... Pn,
             std::enable_if_t<std::is_invocable_v<T const, Pn...>, int> = 0>
   decltype(auto) operator()(Pn &&...Params) const {
-    return std::invoke(*Obj, std::forward<Pn>(Params)...);
+    return detail::invoke(S.Obj, std::forward<Pn>(Params)...);
   }
 
-  bool valid() const { return Obj != std::nullopt; }
-  bool reset() { return Obj = std::nullopt; }
+  bool valid() const { return Valid; }
+  bool reset() {
+    if (Valid) {
+      S.Obj.~value_type();
+      Valid = false;
+    }
+    return false;
+  }
 
-  operator reference() { return *Obj; }
-  operator const_reference() const { return *Obj; }
+  operator reference() { return S.Obj; }
+  operator const_reference() const { return S.Obj; }
 };
 
 // Function specialization.  No need to waste extra space wrapping with a
@@ -300,7 +320,7 @@ public:
 template <typename ContainerTy> bool hasSingleElement(ContainerTy &&C) {
   auto B = adl_begin(C);
   auto E = adl_end(C);
-  return B != E && std::next(B) == E;
+  return B != E && detail::next(B) == E;
 }
 
 /// Asserts that the given container has a single element and returns that
@@ -314,7 +334,7 @@ decltype(auto) getSingleElement(ContainerTy &&C) {
 /// Return a range covering \p RangeOrContainer with the first N elements
 /// excluded.
 template <typename T> auto drop_begin(T &&RangeOrContainer, size_t N = 1) {
-  return make_range(std::next(adl_begin(RangeOrContainer), N),
+  return make_range(detail::next(adl_begin(RangeOrContainer), N),
                     adl_end(RangeOrContainer));
 }
 
@@ -322,7 +342,7 @@ template <typename T> auto drop_begin(T &&RangeOrContainer, size_t N = 1) {
 /// excluded.
 template <typename T> auto drop_end(T &&RangeOrContainer, size_t N = 1) {
   return make_range(adl_begin(RangeOrContainer),
-                    std::prev(adl_end(RangeOrContainer), N));
+                    detail::prev(adl_end(RangeOrContainer), N));
 }
 
 // mapped_iterator - This is a simple iterator adapter that causes a function to
@@ -334,9 +354,9 @@ template <typename ItTy, typename FuncTy,
 class mapped_iterator
     : public iterator_adaptor_base<
           mapped_iterator<ItTy, FuncTy>, ItTy,
-          typename std::iterator_traits<ItTy>::iterator_category,
+          typename detail::IteratorTraits<ItTy>::iterator_category,
           std::remove_reference_t<ReferenceTy>,
-          typename std::iterator_traits<ItTy>::difference_type,
+          typename detail::IteratorTraits<ItTy>::difference_type,
           std::remove_reference_t<ReferenceTy> *, ReferenceTy> {
 public:
   mapped_iterator() = default;
@@ -376,9 +396,9 @@ template <typename DerivedT, typename ItTy, typename ReferenceTy>
 class mapped_iterator_base
     : public iterator_adaptor_base<
           DerivedT, ItTy,
-          typename std::iterator_traits<ItTy>::iterator_category,
+          typename detail::IteratorTraits<ItTy>::iterator_category,
           std::remove_reference_t<ReferenceTy>,
-          typename std::iterator_traits<ItTy>::difference_type,
+          typename detail::IteratorTraits<ItTy>::difference_type,
           std::remove_reference_t<ReferenceTy> *, ReferenceTy> {
 public:
   using BaseT = mapped_iterator_base;
@@ -409,8 +429,8 @@ template <typename ContainerTy> [[nodiscard]] auto reverse(ContainerTy &&C) {
   if constexpr (detail::HasFreeFunctionRBegin<ContainerTy>)
     return make_range(adl_rbegin(C), adl_rend(C));
   else
-    return make_range(std::make_reverse_iterator(adl_end(C)),
-                      std::make_reverse_iterator(adl_begin(C)));
+    return make_range(makeReverseIterator(adl_end(C)),
+                      makeReverseIterator(adl_begin(C)));
 }
 
 /// An iterator adaptor that filters the elements of given inner iterators.
@@ -435,7 +455,7 @@ class filter_iterator_base
           filter_iterator_base<WrappedIteratorT, PredicateT, IterTag>,
           WrappedIteratorT,
           std::common_type_t<IterTag,
-                             typename std::iterator_traits<
+                             typename detail::IteratorTraits<
                                  WrappedIteratorT>::iterator_category>> {
   using BaseT = typename filter_iterator_base::iterator_adaptor_base;
 
@@ -528,7 +548,7 @@ namespace detail {
 template <typename IterT>
 using fwd_or_bidi_tag = std::conditional_t<
     std::is_base_of_v<std::bidirectional_iterator_tag,
-                      typename std::iterator_traits<IterT>::iterator_category>,
+                      typename detail::IteratorTraits<IterT>::iterator_category>,
     std::bidirectional_iterator_tag, std::forward_iterator_tag>;
 
 } // namespace detail
@@ -595,7 +615,7 @@ class early_inc_iterator_impl
                                    WrappedIteratorT, std::input_iterator_tag> {
   using BaseT = typename early_inc_iterator_impl::iterator_adaptor_base;
 
-  using PointerT = typename std::iterator_traits<WrappedIteratorT>::pointer;
+  using PointerT = typename detail::IteratorTraits<WrappedIteratorT>::pointer;
 
 protected:
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
@@ -679,10 +699,10 @@ using zip_traits = iterator_facade_base<
     ZipType,
     std::common_type_t<
         std::bidirectional_iterator_tag,
-        typename std::iterator_traits<Iters>::iterator_category...>,
+        typename detail::IteratorTraits<Iters>::iterator_category...>,
     // ^ TODO: Implement random access methods.
     ReferenceTupleType,
-    typename std::iterator_traits<
+    typename detail::IteratorTraits<
         std::tuple_element_t<0, std::tuple<Iters...>>>::difference_type,
     // ^ FIXME: This follows boost::make_zip_iterator's assumption that all
     // inner iterators have the same difference_type. It would fail if, for
@@ -868,7 +888,8 @@ detail::zippy<detail::zip_first, T, U, Args...> zip_equal(T &&t, U &&u,
 template <typename T, typename U, typename... Args>
 detail::zippy<detail::zip_first, T, U, Args...> zip_first(T &&t, U &&u,
                                                           Args &&...args) {
-  assert(range_size(t) <= std::min({range_size(u), range_size(args)...}) &&
+  assert(range_size(t) <=
+             detail::minOf({range_size(u), range_size(args)...}) &&
          "First iteratee is not the shortest");
 
   return detail::zippy<detail::zip_first, T, U, Args...>(
@@ -880,14 +901,14 @@ template <typename Iter>
 Iter next_or_end(const Iter &I, const Iter &End) {
   if (I == End)
     return End;
-  return std::next(I);
+  return detail::next(I);
 }
 
 template <typename Iter>
 auto deref_or_none(const Iter &I, const Iter &End) -> std::optional<
     std::remove_const_t<std::remove_reference_t<decltype(*I)>>> {
   if (I == End)
-    return std::nullopt;
+    return {};
   return *I;
 }
 
@@ -906,9 +927,9 @@ class zip_longest_iterator
           zip_longest_iterator<Iters...>,
           std::common_type_t<
               std::forward_iterator_tag,
-              typename std::iterator_traits<Iters>::iterator_category...>,
+              typename detail::IteratorTraits<Iters>::iterator_category...>,
           typename ZipLongestTupleType<Iters...>::type,
-          typename std::iterator_traits<
+          typename detail::IteratorTraits<
               std::tuple_element_t<0, std::tuple<Iters...>>>::difference_type,
           typename ZipLongestTupleType<Iters...>::type *,
           typename ZipLongestTupleType<Iters...>::type> {
@@ -1343,7 +1364,7 @@ template <typename OtherT, typename DerivedT, typename BaseT, typename T,
 bool operator==(const indexed_accessor_range_base<DerivedT, BaseT, T, PointerT,
                                                   ReferenceT> &lhs,
                 const OtherT &rhs) {
-  return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+  return detail::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
 }
 
 template <typename OtherT, typename DerivedT, typename BaseT, typename T,
@@ -1438,7 +1459,7 @@ template <typename ContainerTy> auto make_second_range(ContainerTy &&c) {
 template <typename ContainerTy>
 [[nodiscard]] auto reverse_conditionally(ContainerTy &&C, bool ShouldReverse) {
   using IterTy = detail::IterOfRange<ContainerTy>;
-  using ReferenceTy = typename std::iterator_traits<IterTy>::reference;
+  using ReferenceTy = typename detail::IteratorTraits<IterTy>::reference;
   return map_range(zip_equal(reverse(C), C),
                    [ShouldReverse](auto I) -> ReferenceTy {
                      return ShouldReverse ? std::get<0>(I) : std::get<1>(I);
@@ -1454,7 +1475,7 @@ template <typename ContainerTy>
 /// first component of another container.
 struct less_first {
   template <typename T> bool operator()(const T &lhs, const T &rhs) const {
-    return std::less<>()(std::get<0>(lhs), std::get<0>(rhs));
+    return detail::Less()(std::get<0>(lhs), std::get<0>(rhs));
   }
 };
 
@@ -1463,7 +1484,7 @@ struct less_first {
 /// second component of another container.
 struct less_second {
   template <typename T> bool operator()(const T &lhs, const T &rhs) const {
-    return std::less<>()(std::get<1>(lhs), std::get<1>(rhs));
+    return detail::Less()(std::get<1>(lhs), std::get<1>(rhs));
   }
 };
 
@@ -1547,23 +1568,23 @@ void shuffle(Iterator first, Iterator last, RNG &&g) {
   // It would be better to use a std::uniform_int_distribution,
   // but that would be stdlib dependent.
   using difference_type =
-      typename std::iterator_traits<Iterator>::difference_type;
+      typename detail::IteratorTraits<Iterator>::difference_type;
   for (auto size = last - first; size > 1; ++first, (void)--size) {
     difference_type offset = g() % size;
     // Avoid self-assignment due to incorrect assertions in libstdc++
     // containers (https://gcc.gnu.org/bugzilla/show_bug.cgi?id=85828).
     if (offset != difference_type(0))
-      std::iter_swap(first, first + offset);
+      detail::iter_swap(first, first + offset);
   }
 }
 
 /// Adapt std::less<T> for array_pod_sort.
 template<typename T>
 inline int array_pod_sort_comparator(const void *P1, const void *P2) {
-  if (std::less<T>()(*reinterpret_cast<const T*>(P1),
+  if (detail::Less()(*reinterpret_cast<const T*>(P1),
                      *reinterpret_cast<const T*>(P2)))
     return -1;
-  if (std::less<T>()(*reinterpret_cast<const T*>(P2),
+  if (detail::Less()(*reinterpret_cast<const T*>(P2),
                      *reinterpret_cast<const T*>(P1)))
     return 1;
   return 0;
@@ -1577,22 +1598,6 @@ inline int (*get_array_pod_sort_comparator(const T &))
   return array_pod_sort_comparator<T>;
 }
 
-#ifdef EXPENSIVE_CHECKS
-namespace detail {
-
-inline unsigned presortShuffleEntropy() {
-  static unsigned Result(std::random_device{}());
-  return Result;
-}
-
-template <class IteratorTy>
-inline void presortShuffle(IteratorTy Start, IteratorTy End) {
-  std::mt19937 Generator(presortShuffleEntropy());
-  llvm::shuffle(Start, End, Generator);
-}
-
-} // end namespace detail
-#endif
 
 /// array_pod_sort - This sorts an array with the specified start and end
 /// extent.  This is just like std::sort, except that it calls qsort instead of
@@ -1614,9 +1619,6 @@ inline void array_pod_sort(IteratorTy Start, IteratorTy End) {
   // behavior with an empty sequence.
   auto NElts = End - Start;
   if (NElts <= 1) return;
-#ifdef EXPENSIVE_CHECKS
-  detail::presortShuffle<IteratorTy>(Start, End);
-#endif
   qsort(&*Start, NElts, sizeof(*Start), get_array_pod_sort_comparator(*Start));
 }
 
@@ -1624,15 +1626,12 @@ template <class IteratorTy>
 inline void array_pod_sort(
     IteratorTy Start, IteratorTy End,
     int (*Compare)(
-        const typename std::iterator_traits<IteratorTy>::value_type *,
-        const typename std::iterator_traits<IteratorTy>::value_type *)) {
+        const typename detail::IteratorTraits<IteratorTy>::value_type *,
+        const typename detail::IteratorTraits<IteratorTy>::value_type *)) {
   // Don't inefficiently call qsort with one element or trigger undefined
   // behavior with an empty sequence.
   auto NElts = End - Start;
   if (NElts <= 1) return;
-#ifdef EXPENSIVE_CHECKS
-  detail::presortShuffle<IteratorTy>(Start, End);
-#endif
   qsort(&*Start, NElts, sizeof(*Start),
         reinterpret_cast<int (*)(const void *, const void *)>(Compare));
 }
@@ -1643,7 +1642,7 @@ template <typename T>
 // is trivially copyable.
 using sort_trivially_copyable = std::conjunction<
     std::is_pointer<T>,
-    std::is_trivially_copyable<typename std::iterator_traits<T>::value_type>>;
+    std::is_trivially_copyable<typename detail::IteratorTraits<T>::value_type>>;
 } // namespace detail
 
 // Provide wrappers to std::sort which shuffle the elements before sorting
@@ -1655,10 +1654,7 @@ inline void sort(IteratorTy Start, IteratorTy End) {
     // amount of code bloat for a minor performance hit.
     array_pod_sort(Start, End);
   } else {
-#ifdef EXPENSIVE_CHECKS
-    detail::presortShuffle<IteratorTy>(Start, End);
-#endif
-    std::sort(Start, End);
+    detail::sort(Start, End, detail::Less());
   }
 }
 
@@ -1668,10 +1664,7 @@ template <typename Container> inline void sort(Container &&C) {
 
 template <typename IteratorTy, typename Compare>
 inline void sort(IteratorTy Start, IteratorTy End, Compare Comp) {
-#ifdef EXPENSIVE_CHECKS
-  detail::presortShuffle<IteratorTy>(Start, End);
-#endif
-  std::sort(Start, End, Comp);
+  detail::sort(Start, End, Comp);
 }
 
 template <typename Container, typename Compare>
@@ -1685,10 +1678,10 @@ template <typename R>
 auto size(R &&Range,
           std::enable_if_t<
               std::is_base_of<std::random_access_iterator_tag,
-                              typename std::iterator_traits<decltype(
+                              typename detail::IteratorTraits<decltype(
                                   Range.begin())>::iterator_category>::value,
               void> * = nullptr) {
-  return std::distance(Range.begin(), Range.end());
+  return detail::signedDistance(Range.begin(), Range.end());
 }
 
 namespace detail {
@@ -1711,20 +1704,22 @@ template <typename R> constexpr size_t range_size(R &&Range) {
   if constexpr (detail::HasFreeFunctionSize<R>)
     return adl_size(Range);
   else
-    return static_cast<size_t>(std::distance(adl_begin(Range), adl_end(Range)));
+    return static_cast<size_t>(detail::signedDistance(adl_begin(Range), adl_end(Range)));
 }
 
 /// Wrapper for std::accumulate.
 template <typename R, typename E> auto accumulate(R &&Range, E &&Init) {
-  return std::accumulate(adl_begin(Range), adl_end(Range),
-                         std::forward<E>(Init));
+  return detail::accumulate(adl_begin(Range), adl_end(Range),
+                            remove_cvref_t<E>(std::forward<E>(Init)),
+                            detail::Plus());
 }
 
 /// Wrapper for std::accumulate with a binary operator.
 template <typename R, typename E, typename BinaryOp>
 auto accumulate(R &&Range, E &&Init, BinaryOp &&Op) {
-  return std::accumulate(adl_begin(Range), adl_end(Range),
-                         std::forward<E>(Init), std::forward<BinaryOp>(Op));
+  return detail::accumulate(adl_begin(Range), adl_end(Range),
+                            remove_cvref_t<E>(std::forward<E>(Init)),
+                            std::forward<BinaryOp>(Op));
 }
 
 /// Returns the sum of all values in `Range` with `Init` initial value.
@@ -1739,73 +1734,76 @@ auto sum_of(R &&Range, E Init = E{0}) {
 template <typename R, typename E = detail::ValueOfRange<R>>
 auto product_of(R &&Range, E Init = E{1}) {
   return accumulate(std::forward<R>(Range), std::move(Init),
-                    std::multiplies<>{});
+                    detail::Multiplies{});
 }
 
 /// Provide wrappers to std::for_each which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename UnaryFunction>
 UnaryFunction for_each(R &&Range, UnaryFunction F) {
-  return std::for_each(adl_begin(Range), adl_end(Range), F);
+  return detail::for_each(adl_begin(Range), adl_end(Range), F);
 }
 
 /// Provide wrappers to std::all_of which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 bool all_of(R &&Range, UnaryPredicate P) {
-  return std::all_of(adl_begin(Range), adl_end(Range), P);
+  return detail::find_if_not(adl_begin(Range), adl_end(Range), P) ==
+         adl_end(Range);
 }
 
 /// Provide wrappers to std::any_of which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 bool any_of(R &&Range, UnaryPredicate P) {
-  return std::any_of(adl_begin(Range), adl_end(Range), P);
+  return detail::find_if(adl_begin(Range), adl_end(Range), P) !=
+         adl_end(Range);
 }
 
 /// Provide wrappers to std::none_of which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 bool none_of(R &&Range, UnaryPredicate P) {
-  return std::none_of(adl_begin(Range), adl_end(Range), P);
+  return detail::find_if(adl_begin(Range), adl_end(Range), P) ==
+         adl_end(Range);
 }
 
 /// Provide wrappers to std::fill which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename T> void fill(R &&Range, T &&Value) {
-  std::fill(adl_begin(Range), adl_end(Range), std::forward<T>(Value));
+  detail::fill(adl_begin(Range), adl_end(Range), std::forward<T>(Value));
 }
 
 /// Provide wrappers to std::find which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename T> auto find(R &&Range, const T &Val) {
-  return std::find(adl_begin(Range), adl_end(Range), Val);
+  return detail::find(adl_begin(Range), adl_end(Range), Val);
 }
 
 /// Provide wrappers to std::find_if which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 auto find_if(R &&Range, UnaryPredicate P) {
-  return std::find_if(adl_begin(Range), adl_end(Range), P);
+  return detail::find_if(adl_begin(Range), adl_end(Range), P);
 }
 
 template <typename R, typename UnaryPredicate>
 auto find_if_not(R &&Range, UnaryPredicate P) {
-  return std::find_if_not(adl_begin(Range), adl_end(Range), P);
+  return detail::find_if_not(adl_begin(Range), adl_end(Range), P);
 }
 
 /// Provide wrappers to std::remove_if which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 auto remove_if(R &&Range, UnaryPredicate P) {
-  return std::remove_if(adl_begin(Range), adl_end(Range), P);
+  return detail::remove_if(adl_begin(Range), adl_end(Range), P);
 }
 
 /// Provide wrappers to std::copy_if which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename OutputIt, typename UnaryPredicate>
 OutputIt copy_if(R &&Range, OutputIt Out, UnaryPredicate P) {
-  return std::copy_if(adl_begin(Range), adl_end(Range), Out, P);
+  return detail::copy_if(adl_begin(Range), adl_end(Range), Out, P);
 }
 
 /// Provide wrappers to std::search which searches for the first occurrence of
@@ -1813,8 +1811,8 @@ OutputIt copy_if(R &&Range, OutputIt Out, UnaryPredicate P) {
 /// \returns An iterator to the start of Range2 within Range1 if found, or
 ///          the end iterator of Range1 if not found.
 template <typename R1, typename R2> auto search(R1 &&Range1, R2 &&Range2) {
-  return std::search(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
-                     adl_end(Range2));
+  return detail::search(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
+                        adl_end(Range2), detail::EqualTo());
 }
 
 /// Provide wrappers to std::search which searches for the first occurrence of
@@ -1823,8 +1821,8 @@ template <typename R1, typename R2> auto search(R1 &&Range1, R2 &&Range2) {
 ///          the end iterator of Range1 if not found.
 template <typename R1, typename R2, typename BinaryPredicate>
 auto search(R1 &&Range1, R2 &&Range2, BinaryPredicate P) {
-  return std::search(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
-                     adl_end(Range2), P);
+  return detail::search(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
+                        adl_end(Range2), P);
 }
 
 /// Provide wrappers to std::adjacent_find which finds the first pair of
@@ -1832,7 +1830,8 @@ auto search(R1 &&Range1, R2 &&Range2, BinaryPredicate P) {
 /// \returns An iterator to the first adjacent element within Range1 if found,
 ///          or the end iterator of Range1 if not found.
 template <typename R> auto adjacent_find(R &&Range) {
-  return std::adjacent_find(adl_begin(Range), adl_end(Range));
+  return detail::adjacent_find(adl_begin(Range), adl_end(Range),
+                               detail::EqualTo());
 }
 
 /// Provide wrappers to std::adjacent_find which finds the first pair of
@@ -1841,7 +1840,7 @@ template <typename R> auto adjacent_find(R &&Range) {
 ///          or the end iterator of Range1 if not found.
 template <typename R, typename BinaryPredicate>
 auto adjacent_find(R &&Range, BinaryPredicate P) {
-  return std::adjacent_find(adl_begin(Range), adl_end(Range), P);
+  return detail::adjacent_find(adl_begin(Range), adl_end(Range), P);
 }
 
 /// Return the single value in \p Range that satisfies
@@ -1899,7 +1898,7 @@ std::pair<T *, bool> find_singleton_nested(R &&Range, Predicate P,
 
 template <typename R, typename OutputIt>
 OutputIt copy(R &&Range, OutputIt Out) {
-  return std::copy(adl_begin(Range), adl_end(Range), Out);
+  return detail::copy(adl_begin(Range), adl_end(Range), Out);
 }
 
 /// Provide wrappers to std::replace_copy_if which take ranges instead of having
@@ -1907,7 +1906,7 @@ OutputIt copy(R &&Range, OutputIt Out) {
 template <typename R, typename OutputIt, typename UnaryPredicate, typename T>
 OutputIt replace_copy_if(R &&Range, OutputIt Out, UnaryPredicate P,
                          const T &NewValue) {
-  return std::replace_copy_if(adl_begin(Range), adl_end(Range), Out, P,
+  return detail::replace_copy_if(adl_begin(Range), adl_end(Range), Out, P,
                               NewValue);
 }
 
@@ -1916,22 +1915,25 @@ OutputIt replace_copy_if(R &&Range, OutputIt Out, UnaryPredicate P,
 template <typename R, typename OutputIt, typename T>
 OutputIt replace_copy(R &&Range, OutputIt Out, const T &OldValue,
                       const T &NewValue) {
-  return std::replace_copy(adl_begin(Range), adl_end(Range), Out, OldValue,
-                           NewValue);
+  return detail::replace_copy_if(
+      adl_begin(Range), adl_end(Range), Out,
+      [&](const auto &V) { return V == OldValue; }, NewValue);
 }
 
 /// Provide wrappers to std::replace which take ranges instead of having to pass
 /// begin/end explicitly.
 template <typename R, typename T>
 void replace(R &&Range, const T &OldValue, const T &NewValue) {
-  std::replace(adl_begin(Range), adl_end(Range), OldValue, NewValue);
+  detail::replace_if(
+      adl_begin(Range), adl_end(Range),
+      [&](const auto &V) { return V == OldValue; }, NewValue);
 }
 
 /// Provide wrappers to std::move which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename OutputIt>
 OutputIt move(R &&Range, OutputIt Out) {
-  return std::move(adl_begin(Range), adl_end(Range), Out);
+  return detail::move(adl_begin(Range), adl_end(Range), Out);
 }
 
 namespace detail {
@@ -1966,7 +1968,7 @@ bool is_contained(R &&Range, const E &Element) {
   else if constexpr (detail::HasMemberFind<R, E>)
     return Range.find(Element) != Range.end();
   else
-    return std::find(adl_begin(Range), adl_end(Range), Element) !=
+    return detail::find(adl_begin(Range), adl_end(Range), Element) !=
            adl_end(Range);
 }
 
@@ -1984,19 +1986,19 @@ constexpr bool is_contained(std::initializer_list<T> Set, const E &Element) {
 /// Wrapper function around std::is_sorted to check if elements in a range \p R
 /// are sorted with respect to a comparator \p C.
 template <typename R, typename Compare> bool is_sorted(R &&Range, Compare C) {
-  return std::is_sorted(adl_begin(Range), adl_end(Range), C);
+  return detail::is_sorted(adl_begin(Range), adl_end(Range), C);
 }
 
 /// Wrapper function around std::is_sorted to check if elements in a range \p R
 /// are sorted in non-descending order.
 template <typename R> bool is_sorted(R &&Range) {
-  return std::is_sorted(adl_begin(Range), adl_end(Range));
+  return detail::is_sorted(adl_begin(Range), adl_end(Range), detail::Less());
 }
 
 /// Check if elements in a range \p R are sorted with respect to a comparator \p
 /// C. constexpr allows use in static_assert
 /// TODO: Remove and use std::is_sorted once upgraded to Cpp20
-template <typename R, typename Cmp = std::less<>>
+template <typename R, typename Cmp = detail::Less>
 constexpr bool is_sorted_constexpr(R &&Range, Cmp C = Cmp{}) {
   return llvm::is_sorted_constexpr(adl_begin(Range), adl_end(Range), C);
 }
@@ -2008,8 +2010,8 @@ constexpr bool is_sorted_constexpr(R &&Range, Cmp C = Cmp{}) {
 template <typename R1, typename R2> bool includes(R1 &&Range1, R2 &&Range2) {
   assert(is_sorted(Range1) && "Range1 must be sorted in non-descending order");
   assert(is_sorted(Range2) && "Range2 must be sorted in non-descending order");
-  return std::includes(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
-                       adl_end(Range2));
+  return detail::includes(adl_begin(Range1), adl_end(Range1),
+                          adl_begin(Range2), adl_end(Range2), detail::Less());
 }
 
 /// This function checks if the sorted range \p R2 is a subsequence of the
@@ -2019,94 +2021,94 @@ template <typename R1, typename R2, typename Compare>
 bool includes(R1 &&Range1, R2 &&Range2, Compare &&C) {
   assert(is_sorted(Range1, C) && "Range1 must be sorted with respect to C");
   assert(is_sorted(Range2, C) && "Range2 must be sorted with respect to C");
-  return std::includes(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
-                       adl_end(Range2), std::forward<Compare>(C));
+  return detail::includes(adl_begin(Range1), adl_end(Range1),
+                          adl_begin(Range2), adl_end(Range2), C);
 }
 
 /// Wrapper function around std::count to count the number of times an element
 /// \p Element occurs in the given range \p Range.
 template <typename R, typename E> auto count(R &&Range, const E &Element) {
-  return std::count(adl_begin(Range), adl_end(Range), Element);
+  return detail::count(adl_begin(Range), adl_end(Range), Element);
 }
 
 /// Wrapper function around std::count_if to count the number of times an
 /// element satisfying a given predicate occurs in a range.
 template <typename R, typename UnaryPredicate>
 auto count_if(R &&Range, UnaryPredicate P) {
-  return std::count_if(adl_begin(Range), adl_end(Range), P);
+  return detail::count_if(adl_begin(Range), adl_end(Range), P);
 }
 
 /// Wrapper function around std::transform to apply a function to a range and
 /// store the result elsewhere.
 template <typename R, typename OutputIt, typename UnaryFunction>
 OutputIt transform(R &&Range, OutputIt d_first, UnaryFunction F) {
-  return std::transform(adl_begin(Range), adl_end(Range), d_first, F);
+  return detail::transform(adl_begin(Range), adl_end(Range), d_first, F);
 }
 
 /// Provide wrappers to std::partition which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename UnaryPredicate>
 auto partition(R &&Range, UnaryPredicate P) {
-  return std::partition(adl_begin(Range), adl_end(Range), P);
+  return detail::partition(adl_begin(Range), adl_end(Range), P);
 }
 
 /// Provide wrappers to std::binary_search which take ranges instead of having
 /// to pass begin/end explicitly.
 template <typename R, typename T> auto binary_search(R &&Range, T &&Value) {
-  return std::binary_search(adl_begin(Range), adl_end(Range),
-                            std::forward<T>(Value));
+  return detail::binary_search(adl_begin(Range), adl_end(Range),
+                            std::forward<T>(Value), detail::Less());
 }
 
 template <typename R, typename T, typename Compare>
 auto binary_search(R &&Range, T &&Value, Compare C) {
-  return std::binary_search(adl_begin(Range), adl_end(Range),
+  return detail::binary_search(adl_begin(Range), adl_end(Range),
                             std::forward<T>(Value), C);
 }
 
 /// Provide wrappers to std::lower_bound which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename T> auto lower_bound(R &&Range, T &&Value) {
-  return std::lower_bound(adl_begin(Range), adl_end(Range),
-                          std::forward<T>(Value));
+  return detail::lower_bound(adl_begin(Range), adl_end(Range),
+                          std::forward<T>(Value), detail::Less());
 }
 
 template <typename R, typename T, typename Compare>
 auto lower_bound(R &&Range, T &&Value, Compare C) {
-  return std::lower_bound(adl_begin(Range), adl_end(Range),
+  return detail::lower_bound(adl_begin(Range), adl_end(Range),
                           std::forward<T>(Value), C);
 }
 
 /// Provide wrappers to std::upper_bound which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R, typename T> auto upper_bound(R &&Range, T &&Value) {
-  return std::upper_bound(adl_begin(Range), adl_end(Range),
-                          std::forward<T>(Value));
+  return detail::upper_bound(adl_begin(Range), adl_end(Range),
+                          std::forward<T>(Value), detail::Less());
 }
 
 template <typename R, typename T, typename Compare>
 auto upper_bound(R &&Range, T &&Value, Compare C) {
-  return std::upper_bound(adl_begin(Range), adl_end(Range),
+  return detail::upper_bound(adl_begin(Range), adl_end(Range),
                           std::forward<T>(Value), C);
 }
 
 /// Provide wrappers to std::min_element which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R> auto min_element(R &&Range) {
-  return std::min_element(adl_begin(Range), adl_end(Range));
+  return detail::min_element(adl_begin(Range), adl_end(Range), detail::Less());
 }
 
 template <typename R, typename Compare> auto min_element(R &&Range, Compare C) {
-  return std::min_element(adl_begin(Range), adl_end(Range), C);
+  return detail::min_element(adl_begin(Range), adl_end(Range), C);
 }
 
 /// Provide wrappers to std::max_element which take ranges instead of having to
 /// pass begin/end explicitly.
 template <typename R> auto max_element(R &&Range) {
-  return std::max_element(adl_begin(Range), adl_end(Range));
+  return detail::max_element(adl_begin(Range), adl_end(Range), detail::Less());
 }
 
 template <typename R, typename Compare> auto max_element(R &&Range, Compare C) {
-  return std::max_element(adl_begin(Range), adl_end(Range), C);
+  return detail::max_element(adl_begin(Range), adl_end(Range), C);
 }
 
 /// Provide wrappers to std::mismatch which take ranges instead of having to
@@ -2119,23 +2121,23 @@ template <typename R, typename Compare> auto max_element(R &&Range, Compare C) {
 /// this function will return a pair of iterators, first pointing to R1[2] and
 /// second pointing to R2[2].
 template <typename R1, typename R2> auto mismatch(R1 &&Range1, R2 &&Range2) {
-  return std::mismatch(adl_begin(Range1), adl_end(Range1), adl_begin(Range2),
-                       adl_end(Range2));
+  return detail::mismatch(adl_begin(Range1), adl_end(Range1),
+                          adl_begin(Range2), adl_end(Range2), detail::EqualTo());
 }
 
 template <typename R, typename IterTy>
 auto uninitialized_copy(R &&Src, IterTy Dst) {
-  return std::uninitialized_copy(adl_begin(Src), adl_end(Src), Dst);
+  return detail::uninitialized_copy(adl_begin(Src), adl_end(Src), Dst);
 }
 
 template <typename R>
 void stable_sort(R &&Range) {
-  std::stable_sort(adl_begin(Range), adl_end(Range));
+  detail::stable_sort(adl_begin(Range), adl_end(Range), detail::Less());
 }
 
 template <typename R, typename Compare>
 void stable_sort(R &&Range, Compare C) {
-  std::stable_sort(adl_begin(Range), adl_end(Range), C);
+  detail::stable_sort(adl_begin(Range), adl_end(Range), C);
 }
 
 /// Binary search for the first iterator in a range where a predicate is false.
@@ -2143,30 +2145,30 @@ void stable_sort(R &&Range, Compare C) {
 template <typename R, typename Predicate,
           typename Val = decltype(*adl_begin(std::declval<R>()))>
 auto partition_point(R &&Range, Predicate P) {
-  return std::partition_point(adl_begin(Range), adl_end(Range), P);
+  return detail::partition_point(adl_begin(Range), adl_end(Range), P);
 }
 
 template<typename Range, typename Predicate>
 auto unique(Range &&R, Predicate P) {
-  return std::unique(adl_begin(R), adl_end(R), P);
+  return detail::unique(adl_begin(R), adl_end(R), P);
 }
 
 /// Wrapper function around std::unique to allow calling unique on a
 /// container without having to specify the begin/end iterators.
 template <typename Range> auto unique(Range &&R) {
-  return std::unique(adl_begin(R), adl_end(R));
+  return detail::unique(adl_begin(R), adl_end(R), detail::EqualTo());
 }
 
 /// Wrapper function around std::equal to detect if pair-wise elements between
 /// two ranges are the same.
 template <typename L, typename R> bool equal(L &&LRange, R &&RRange) {
-  return std::equal(adl_begin(LRange), adl_end(LRange), adl_begin(RRange),
+  return detail::equal(adl_begin(LRange), adl_end(LRange), adl_begin(RRange),
                     adl_end(RRange));
 }
 
 template <typename L, typename R, typename BinaryPredicate>
 bool equal(L &&LRange, R &&RRange, BinaryPredicate P) {
-  return std::equal(adl_begin(LRange), adl_end(LRange), adl_begin(RRange),
+  return detail::equal(adl_begin(LRange), adl_end(LRange), adl_begin(RRange),
                     adl_end(RRange), P);
 }
 
@@ -2174,7 +2176,7 @@ bool equal(L &&LRange, R &&RRange, BinaryPredicate P) {
 template <typename R> bool all_equal(R &&Range) {
   auto Begin = adl_begin(Range);
   auto End = adl_end(Range);
-  return Begin == End || std::equal(std::next(Begin), End, Begin);
+  return Begin == End || detail::equal(detail::next(Begin), End, Begin);
 }
 
 /// Returns true if all Values in the initializer lists are equal or the list
@@ -2187,14 +2189,14 @@ template <typename T> bool all_equal(std::initializer_list<T> Values) {
 /// functional algorithms like all_of. `Args` is forwarded and stored by value.
 /// If you would like to pass by reference, use `std::ref` or `std::cref`.
 template <typename T> constexpr auto equal_to(T &&Arg) {
-  return llvm::bind_front(std::equal_to<>{}, std::forward<T>(Arg));
+  return llvm::bind_front(detail::EqualTo{}, std::forward<T>(Arg));
 }
 
 /// Functor variant of std::not_equal_to that can be used as a UnaryPredicate in
 /// functional algorithms like all_of. `Args` is forwarded and stored by value.
 /// If you would like to pass by reference, use `std::ref` or `std::cref`.
 template <typename T> constexpr auto not_equal_to(T &&Arg) {
-  return llvm::bind_front(std::not_equal_to<>{}, std::forward<T>(Arg));
+  return llvm::bind_front(detail::NotEqualTo{}, std::forward<T>(Arg));
 }
 
 /// Provide a container algorithm similar to C++ Library Fundamentals v2's
@@ -2214,7 +2216,9 @@ void erase_if(Container &C, UnaryPredicate P) {
 /// C.erase(remove(C.begin(), C.end(), V), C.end());
 template <typename Container, typename ValueType>
 void erase(Container &C, ValueType V) {
-  C.erase(std::remove(C.begin(), C.end(), V), C.end());
+  C.erase(detail::remove_if(C.begin(), C.end(),
+                            [&](const auto &E) { return E == V; }),
+          C.end());
 }
 
 /// Wrapper function to append range `R` to container `C`.
@@ -2513,7 +2517,7 @@ struct index_stream {
   index_iterator end() const {
     // We approximate 'infinity' with the max size_t value, which should be good
     // enough to index over any container.
-    return index_iterator{std::numeric_limits<std::size_t>::max()};
+    return index_iterator{IntegerMax<size_t>};
   }
 };
 
@@ -2632,7 +2636,7 @@ bool hasNItems(
         [](const decltype(*std::declval<IterTy>()) &) { return true; },
     std::enable_if_t<
         !std::is_base_of<std::random_access_iterator_tag,
-                         typename std::iterator_traits<std::remove_reference_t<
+                         typename detail::IteratorTraits<std::remove_reference_t<
                              decltype(Begin)>>::iterator_category>::value,
         void> * = nullptr) {
   for (; N; ++Begin) {
@@ -2657,7 +2661,7 @@ bool hasNItemsOrMore(
         [](const decltype(*std::declval<IterTy>()) &) { return true; },
     std::enable_if_t<
         !std::is_base_of<std::random_access_iterator_tag,
-                         typename std::iterator_traits<std::remove_reference_t<
+                         typename detail::IteratorTraits<std::remove_reference_t<
                              decltype(Begin)>>::iterator_category>::value,
         void> * = nullptr) {
   for (; N; ++Begin) {
@@ -2677,7 +2681,7 @@ bool hasNItemsOrLess(
     Pred &&ShouldBeCounted = [](const decltype(*std::declval<IterTy>()) &) {
       return true;
     }) {
-  assert(N != std::numeric_limits<unsigned>::max());
+  assert(N != IntegerMax<unsigned>);
   return !hasNItemsOrMore(Begin, End, N + 1, ShouldBeCounted);
 }
 

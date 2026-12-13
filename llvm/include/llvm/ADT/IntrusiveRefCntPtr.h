@@ -61,10 +61,9 @@
 #define LLVM_ADT_INTRUSIVEREFCNTPTR_H
 
 #include "llvm/Support/Compiler.h"
-#include <atomic>
-#include <cassert>
-#include <cstddef>
-#include <memory>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
+#include <utility>
 
 namespace llvm {
 
@@ -107,7 +106,8 @@ public:
 
 /// A thread-safe version of \c RefCountedBase.
 template <class Derived> class ThreadSafeRefCountedBase {
-  mutable std::atomic<int> RefCount{0};
+  /// Accessed atomically, as std::atomic<int> would.
+  mutable int RefCount = 0;
 
 protected:
   ThreadSafeRefCountedBase() = default;
@@ -117,7 +117,7 @@ protected:
 
 #ifndef NDEBUG
   ~ThreadSafeRefCountedBase() {
-    assert(RefCount == 0 &&
+    assert(__atomic_load_n(&RefCount, __ATOMIC_SEQ_CST) == 0 &&
            "Destruction occurred when there are still references to this.");
   }
 #else
@@ -127,12 +127,14 @@ protected:
 #endif
 
 public:
-  unsigned UseCount() const { return RefCount.load(std::memory_order_relaxed); }
+  unsigned UseCount() const {
+    return __atomic_load_n(&RefCount, __ATOMIC_RELAXED);
+  }
 
-  void Retain() const { RefCount.fetch_add(1, std::memory_order_relaxed); }
+  void Retain() const { __atomic_fetch_add(&RefCount, 1, __ATOMIC_RELAXED); }
 
   void Release() const {
-    int NewRefCount = RefCount.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    int NewRefCount = __atomic_fetch_sub(&RefCount, 1, __ATOMIC_ACQ_REL) - 1;
     assert(NewRefCount >= 0 && "Reference count was already zero.");
     if (NewRefCount == 0)
       delete static_cast<const Derived *>(this);
@@ -183,14 +185,15 @@ public:
   IntrusiveRefCntPtr(IntrusiveRefCntPtr &&S) : Obj(S.Obj) { S.Obj = nullptr; }
 
   template <class X,
-            std::enable_if_t<std::is_convertible<X *, T *>::value, bool> = true>
+            enable_if_t<is_convertible_v<X *, T *>, bool> = true>
   IntrusiveRefCntPtr(IntrusiveRefCntPtr<X> S) : Obj(S.get()) {
     S.Obj = nullptr;
   }
 
   template <class X,
-            std::enable_if_t<std::is_convertible<X *, T *>::value, bool> = true>
-  IntrusiveRefCntPtr(std::unique_ptr<X> S) : Obj(S.release()) {
+            enable_if_t<is_convertible_v<X *, T *>, bool> = true>
+  IntrusiveRefCntPtr(std::unique_ptr<X, std::default_delete<X>> S)
+      : Obj(S.release()) {
     retain();
   }
 
@@ -270,22 +273,22 @@ inline bool operator!=(T *A, const IntrusiveRefCntPtr<U> &B) {
 }
 
 template <class T>
-bool operator==(std::nullptr_t, const IntrusiveRefCntPtr<T> &B) {
+bool operator==(decltype(nullptr), const IntrusiveRefCntPtr<T> &B) {
   return !B;
 }
 
 template <class T>
-bool operator==(const IntrusiveRefCntPtr<T> &A, std::nullptr_t B) {
+bool operator==(const IntrusiveRefCntPtr<T> &A, decltype(nullptr) B) {
   return B == A;
 }
 
 template <class T>
-bool operator!=(std::nullptr_t A, const IntrusiveRefCntPtr<T> &B) {
+bool operator!=(decltype(nullptr) A, const IntrusiveRefCntPtr<T> &B) {
   return !(A == B);
 }
 
 template <class T>
-bool operator!=(const IntrusiveRefCntPtr<T> &A, std::nullptr_t B) {
+bool operator!=(const IntrusiveRefCntPtr<T> &A, decltype(nullptr) B) {
   return !(A == B);
 }
 
@@ -312,7 +315,7 @@ template <class T> struct simplify_type<const IntrusiveRefCntPtr<T>> {
 /// Factory function for creating intrusive ref counted pointers.
 template <typename T, typename... Args>
 IntrusiveRefCntPtr<T> makeIntrusiveRefCnt(Args &&...A) {
-  return IntrusiveRefCntPtr<T>(new T(std::forward<Args>(A)...));
+  return IntrusiveRefCntPtr<T>(new T(static_cast<Args &&>(A)...));
 }
 
 } // end namespace llvm

@@ -14,12 +14,10 @@
 #define LLVM_SUPPORT_BRANCHPROBABILITY_H
 
 #include "llvm/ADT/ADL.h"
+#include "llvm/ADT/Algorithms.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
-#include <algorithm>
 #include <cassert>
-#include <iterator>
-#include <numeric>
 
 namespace llvm {
 
@@ -238,7 +236,7 @@ void BranchProbability::normalizeProbabilities(ProbabilityIter Begin,
     return;
 
   unsigned UnknownProbCount = 0;
-  uint64_t Sum = std::accumulate(Begin, End, uint64_t(0),
+  uint64_t Sum = detail::accumulate(Begin, End, uint64_t(0),
                                  [&](uint64_t S, const BranchProbability &BP) {
                                    if (!BP.isUnknown())
                                      return S + BP.N;
@@ -255,7 +253,7 @@ void BranchProbability::normalizeProbabilities(ProbabilityIter Begin,
       ProbForUnknown = BranchProbability::getRaw(
           (BranchProbability::getDenominator() - Sum) / UnknownProbCount);
 
-    std::replace_if(Begin, End,
+    detail::replace_if(Begin, End,
                     [](const BranchProbability &BP) { return BP.isUnknown(); },
                     ProbForUnknown);
 
@@ -264,8 +262,8 @@ void BranchProbability::normalizeProbabilities(ProbabilityIter Begin,
   }
 
   if (Sum == 0) {
-    BranchProbability BP(1, std::distance(Begin, End));
-    std::fill(Begin, End, BP);
+    BranchProbability BP(1, detail::signedDistance(Begin, End));
+    detail::fill(Begin, End, BP);
     return;
   }
 
