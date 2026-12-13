@@ -29,7 +29,6 @@ add_clang_library(clangFrontend
   TextDiagnostic.cpp
   TextDiagnosticBuffer.cpp
   TextDiagnosticPrinter.cpp
-  VerifyDiagnosticConsumer.cpp
 
   DEPENDS
   ClangDriverOptions
