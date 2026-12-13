@@ -566,22 +566,6 @@ public:
   }
 };
 
-// x86-32 MinGW target
-class LLVM_LIBRARY_VISIBILITY MinGWX86_32TargetInfo
-    : public WindowsX86_32TargetInfo {
-public:
-  MinGWX86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : WindowsX86_32TargetInfo(Triple, Opts) {
-    HasFloat128 = true;
-  }
-
-  void getTargetDefines(const LangOptions &Opts,
-                        MacroBuilder &Builder) const override {
-    WindowsX86_32TargetInfo::getTargetDefines(Opts, Builder);
-    Builder.defineMacro("_X86_");
-  }
-};
-
 // x86-64 generic target
 class LLVM_LIBRARY_VISIBILITY X86_64TargetInfo : public X86TargetInfo {
 public:
@@ -787,20 +771,6 @@ private:
   // Whether to apply the MSVC size-based global-alignment scheme. Disabled by
   // -fclang-abi-compat<=22 to restore prior x86_64-windows-msvc behavior.
   bool UseMSVCCompatGlobalAlign = true;
-};
-
-// x86-64 MinGW target
-class LLVM_LIBRARY_VISIBILITY MinGWX86_64TargetInfo
-    : public WindowsX86_64TargetInfo {
-public:
-  MinGWX86_64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
-      : WindowsX86_64TargetInfo(Triple, Opts) {
-    // Mingw64 rounds long double size and alignment up to 16 bytes, but sticks
-    // with x86 FP ops. Weird.
-    LongDoubleWidth = LongDoubleAlign = 128;
-    LongDoubleFormat = &llvm::APFloat::x87DoubleExtended();
-    HasFloat128 = true;
-  }
 };
 
 class LLVM_LIBRARY_VISIBILITY DarwinX86_64TargetInfo

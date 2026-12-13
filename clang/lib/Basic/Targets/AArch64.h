@@ -313,13 +313,6 @@ public:
                              bool HasNonWeakDef) const override;
 };
 
-// ARM64 MinGW target
-class LLVM_LIBRARY_VISIBILITY MinGWARM64TargetInfo
-    : public WindowsARM64TargetInfo {
-public:
-  MinGWARM64TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
-};
-
 void getAppleMachOAArch64Defines(MacroBuilder &Builder, const LangOptions &Opts,
                                  const llvm::Triple &Triple);
 

@@ -126,19 +126,6 @@ void getDarwinDefines(MacroBuilder &Builder, const LangOptions &Opts,
   PlatformMinVersion = OsVersion;
 }
 
-static void addMinGWDefines(const llvm::Triple &Triple, const LangOptions &Opts,
-                            MacroBuilder &Builder) {
-  DefineStd(Builder, "WIN32", Opts);
-  DefineStd(Builder, "WINNT", Opts);
-  if (Triple.isArch64Bit()) {
-    DefineStd(Builder, "WIN64", Opts);
-    Builder.defineMacro("__MINGW64__");
-  }
-  Builder.defineMacro("__MSVCRT__");
-  Builder.defineMacro("__MINGW32__");
-  addCygMingDefines(Opts, Builder);
-}
-
 static void addVisualCDefines(const LangOptions &Opts, MacroBuilder &Builder) {
   if (Opts.CPlusPlus) {
     if (Opts.RTTIData)
@@ -282,10 +269,7 @@ void addWindowsDefines(const llvm::Triple &Triple, const LangOptions &Opts,
   Builder.defineMacro("_WIN32");
   if (Triple.isArch64Bit())
     Builder.defineMacro("_WIN64");
-  if (Triple.isWindowsGNUEnvironment())
-    addMinGWDefines(Triple, Opts, Builder);
-  else if (Triple.isKnownWindowsMSVCEnvironment() ||
-           (Triple.isWindowsItaniumEnvironment() && Opts.MSVCCompat))
+  if (Triple.isKnownWindowsMSVCEnvironment())
     addVisualCDefines(Opts, Builder);
 }
 
