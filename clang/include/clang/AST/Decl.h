@@ -374,7 +374,6 @@ public:
   bool hasLinkage() const;
 
   using Decl::isModulePrivate;
-  using Decl::setModulePrivate;
 
   /// Determine whether this declaration is a C++ class member.
   bool isCXXClassMember() const {

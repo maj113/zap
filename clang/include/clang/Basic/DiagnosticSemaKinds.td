@@ -5221,8 +5221,6 @@ def warn_func_template_missing : Warning<"instantiation of function %q0 "
   InGroup<UndefinedFuncTemplate>, DefaultIgnore;
 def note_forward_template_decl : Note<
   "forward declaration of template entity is here">;
-def note_unreachable_template_decl
-    : Note<"unreachable declaration of template entity is here">;
 def note_inst_declaration_hint : Note<"add an explicit instantiation "
   "declaration to suppress this warning if %q0 is explicitly instantiated in "
   "another translation unit">;
@@ -10470,24 +10468,6 @@ def err_module_private_local : Error<
 def err_module_private_local_class : Error<
   "local %select{struct|interface|union|class|enum}0 cannot be declared "
   "__module_private__">;
-def err_module_unimported_use : Error<
-  "%select{declaration|definition|default argument|"
-  "explicit specialization|partial specialization}0 of %1 must be imported "
-  "from module '%2' before it is required">;
-def err_module_unimported_use_header : Error<
-  "%select{missing '#include'|missing '#include %3'}2; "
-  "%select{||default argument of |explicit specialization of |"
-  "partial specialization of }0%1 must be "
-  "%select{declared|defined|defined|declared|declared}0 "
-  "before it is used">;
-def err_module_unimported_use_multiple : Error<
-  "%select{declaration|definition|default argument|"
-  "explicit specialization|partial specialization}0 of %1 must be imported "
-  "from one of the following modules before it is required:%2">;
-def note_unreachable_entity : Note<
-  "%select{declaration|definition|default argument declared|"
-  "explicit specialization declared|partial specialization declared}0 here "
-  "is not %select{visible|reachable|reachable|reachable|reachable|reachable}0">;
 
 def ext_equivalent_internal_linkage_decl_in_modules : ExtWarn<
   "ambiguous use of internal linkage declaration %0 defined in multiple modules">,

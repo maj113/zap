@@ -687,17 +687,6 @@ public:
   /// Return this declaration's defining attribute if it has one.
   const Attr *getDefiningAttr() const;
 
-protected:
-  /// Specify that this declaration was marked as being private
-  /// to the module in which it was defined.
-  void setModulePrivate() {
-    // The module-private specifier has no effect on unowned declarations.
-    // FIXME: We should track this in some way for source fidelity.
-    if (getModuleOwnershipKind() == ModuleOwnershipKind::Unowned)
-      return;
-    setModuleOwnershipKind(ModuleOwnershipKind::ModulePrivate);
-  }
-
 public:
   /// Set the FromASTFile flag. This indicates that this declaration
   /// was deserialized and not parsed from source code and enables

@@ -4802,15 +4802,13 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
       PatternDef = nullptr;
   }
 
-  // True is the template definition is unreachable, otherwise false.
-  bool Unreachable = false;
   // FIXME: We need to track the instantiation stack in order to know which
   // definitions should be visible within this instantiation.
   if (DiagnoseUninstantiableTemplate(
           PointOfInstantiation, Function,
           Function->getInstantiatedFromMemberFunction(), PatternDecl,
           PatternDef, TSK,
-          /*Complain*/ DefinitionRequired, &Unreachable)) {
+          /*Complain*/ DefinitionRequired)) {
     if (DefinitionRequired)
       Function->setInvalidDecl();
     else if (TSK == TSK_ExplicitInstantiationDefinition ||
@@ -4825,17 +4823,10 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
           !getSourceManager().isInSystemHeader(PatternDecl->getBeginLoc())) {
         Diag(PointOfInstantiation, diag::warn_func_template_missing)
             << Function;
-        if (Unreachable) {
-          // FIXME: would be nice to mention which module the function template
-          // comes from.
-          Diag(PatternDecl->getLocation(),
-               diag::note_unreachable_template_decl);
-        } else {
-          Diag(PatternDecl->getLocation(), diag::note_forward_template_decl);
-          if (getLangOpts().CPlusPlus11)
-            Diag(PointOfInstantiation, diag::note_inst_declaration_hint)
-                << Function;
-        }
+        Diag(PatternDecl->getLocation(), diag::note_forward_template_decl);
+        if (getLangOpts().CPlusPlus11)
+          Diag(PointOfInstantiation, diag::note_inst_declaration_hint)
+              << Function;
       }
     }
 
@@ -4910,10 +4901,6 @@ void Sema::InstantiateFunctionDefinition(SourceLocation PointOfInstantiation,
     return;
   PrettyDeclStackTraceEntry CrashInfo(Context, Function, SourceLocation(),
                                       "instantiating function definition");
-
-  // The instantiation is visible here, even if it was first declared in an
-  // unimported module.
-  Function->setVisibleDespiteOwningModule();
 
   // Copy the source locations from the pattern.
   Function->setLocation(PatternDecl->getLocation());
@@ -5518,10 +5505,6 @@ void Sema::InstantiateVariableDefinition(SourceLocation PointOfInstantiation,
         return;
       PrettyDeclStackTraceEntry CrashInfo(Context, Var, SourceLocation(),
                                           "instantiating variable initializer");
-
-      // The instantiation is visible here, even if it was first declared in an
-      // unimported module.
-      Var->setVisibleDespiteOwningModule();
 
       // If we're performing recursive template instantiation, create our own
       // queue of pending implicit instantiations that we will instantiate

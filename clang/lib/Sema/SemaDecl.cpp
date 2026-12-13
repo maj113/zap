@@ -2438,49 +2438,6 @@ void Sema::MergeTypedefNameDecl(Scope *S, TypedefNameDecl *New,
   if (Old->isInvalidDecl())
     return New->setInvalidDecl();
 
-  if (auto *OldTD = dyn_cast<TypedefNameDecl>(Old)) {
-    auto *OldTag = OldTD->getAnonDeclWithTypedefName(/*AnyRedecl*/true);
-    auto *NewTag = New->getAnonDeclWithTypedefName();
-    NamedDecl *Hidden = nullptr;
-    if (OldTag && NewTag &&
-        OldTag->getCanonicalDecl() != NewTag->getCanonicalDecl() &&
-        !hasVisibleDefinition(OldTag, &Hidden)) {
-      // There is a definition of this tag, but it is not visible. Use it
-      // instead of our tag.
-      if (OldTD->isModed())
-        New->setModedTypeSourceInfo(OldTD->getTypeSourceInfo(),
-                                    OldTD->getUnderlyingType());
-      else
-        New->setTypeSourceInfo(OldTD->getTypeSourceInfo());
-
-      // An anonymous enum is recognized as a redeclaration only when its
-      // typedef name gets merged, at which point the new enum and its
-      // enumerators already have a distinct canonical type. Link the enum
-      // declarations, but also retype the new enumerators because
-      // setPreviousDecl() does not update QualTypes built before the merge;
-      // otherwise the merged typedef and its enumerators disagree on the type
-      // (GH213299).
-      //
-      // FIXME: The global module restriction only limits the impact of this
-      // change; relax it if the issue shows up in other contexts.
-      if (Module *M = OldTag->getOwningModule(); M && M->isGlobalModule()) {
-        if (auto *NewEnum = dyn_cast<EnumDecl>(NewTag)) {
-          if (auto *OldEnum = dyn_cast<EnumDecl>(OldTag)) {
-            NewEnum->setPreviousDecl(OldEnum);
-            QualType EnumType = Context.getCanonicalTagType(OldEnum);
-            for (auto *ECD : NewEnum->enumerators())
-              ECD->setType(EnumType);
-          }
-        }
-      }
-
-      // Make the old tag definition visible.
-      makeMergedDefinitionVisible(Hidden);
-
-      CleanupMergedEnum(S, NewTag);
-    }
-  }
-
   // If the typedef types are not identical, reject them in all languages and
   // with any extensions enabled.
   if (isIncompatibleTypedef(Old, New))
@@ -4731,22 +4688,17 @@ void Sema::notePreviousDefinition(const NamedDecl *Old, SourceLocation New) {
 }
 
 bool Sema::checkVarDeclRedefinition(VarDecl *Old, VarDecl *New) {
-  if ((!hasVisibleDefinition(Old) ||
-       isFromSameSingleIncludeHeader(Old, New->getLocation())) &&
+  if (isFromSameSingleIncludeHeader(Old, New->getLocation()) &&
       (New->getFormalLinkage() == Linkage::Internal || New->isInline() ||
        isa<VarTemplateSpecializationDecl>(New) ||
        New->getDescribedVarTemplate() ||
        !New->getTemplateParameterLists().empty() ||
        New->getDeclContext()->isDependentContext() ||
        New->hasAttr<SelectAnyAttr>())) {
-    // The previous definition is hidden, and multiple definitions are
-    // permitted (in separate TUs). Demote this to a declaration.
+    // The previous definition came from the same header via a PCH, and
+    // multiple definitions are permitted (in separate TUs). Demote this to a
+    // declaration.
     New->demoteThisDefinitionToDeclaration();
-
-    // Make the canonical definition visible.
-    if (auto *OldTD = Old->getDescribedVarTemplate())
-      makeMergedDefinitionVisible(OldTD);
-    makeMergedDefinitionVisible(Old);
     return false;
   } else {
     Diag(New->getLocation(), diag::err_redefinition) << New;
@@ -7792,13 +7744,6 @@ NamedDecl *Sema::ActOnVariableDeclarator(
           << SourceRange(D.getDeclSpec().getModulePrivateSpecLoc())
           << FixItHint::CreateRemoval(
                  D.getDeclSpec().getModulePrivateSpecLoc());
-    else {
-      NewVD->setModulePrivate();
-      if (NewTemplate)
-        NewTemplate->setModulePrivate();
-      for (auto *B : Bindings)
-        B->setModulePrivate();
-    }
   }
 
   LoadExternalExtnameUndeclaredIdentifiers();
@@ -9472,19 +9417,13 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
       }
     }
 
-    // If __module_private__ was specified, mark the function accordingly.
-    if (D.getDeclSpec().isModulePrivateSpecified()) {
-      if (isFunctionTemplateSpecialization) {
-        SourceLocation ModulePrivateLoc
-          = D.getDeclSpec().getModulePrivateSpecLoc();
-        Diag(ModulePrivateLoc, diag::err_module_private_specialization)
-          << 0
-          << FixItHint::CreateRemoval(ModulePrivateLoc);
-      } else {
-        NewFD->setModulePrivate();
-        if (FunctionTemplate)
-          FunctionTemplate->setModulePrivate();
-      }
+    // __module_private__ cannot apply to a specialization.
+    if (D.getDeclSpec().isModulePrivateSpecified() &&
+        isFunctionTemplateSpecialization) {
+      SourceLocation ModulePrivateLoc =
+          D.getDeclSpec().getModulePrivateSpecLoc();
+      Diag(ModulePrivateLoc, diag::err_module_private_specialization)
+          << 0 << FixItHint::CreateRemoval(ModulePrivateLoc);
     }
 
     if (isFriend) {
@@ -11190,11 +11129,8 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
     // there's no more work to do here; we'll just add the new
     // function to the scope.
     if (!AllowOverloadingOfFunction(Previous, Context, NewFD)) {
-      NamedDecl *Candidate = Previous.getRepresentativeDecl();
-      if (shouldLinkPossiblyHiddenDecl(Candidate, NewFD)) {
-        Redeclaration = true;
-        OldDecl = Candidate;
-      }
+      Redeclaration = true;
+      OldDecl = Previous.getRepresentativeDecl();
     } else {
       MayNeedOverloadableChecks = true;
       switch (CheckOverload(S, NewFD, Previous, OldDecl,
@@ -14689,20 +14625,12 @@ Sema::CheckForFunctionRedefinition(FunctionDecl *FD,
   if (TypoCorrectedFunctionDefinitions.count(Definition))
     return;
 
-  bool DefinitionVisible = false;
-  if (SkipBody &&
-      isRedefinitionAllowedFor(Definition, FD->getLocation(),
-                               DefinitionVisible) &&
+  if (SkipBody && isRedefinitionAllowedFor(Definition, FD->getLocation()) &&
       (Definition->getFormalLinkage() == Linkage::Internal ||
        Definition->isInlined() || Definition->getDescribedFunctionTemplate() ||
        !Definition->getTemplateParameterLists().empty())) {
     SkipBody->ShouldSkip = true;
     SkipBody->Previous = const_cast<FunctionDecl*>(Definition);
-    if (!DefinitionVisible) {
-      if (auto *TD = Definition->getDescribedFunctionTemplate())
-        makeMergedDefinitionVisible(TD);
-      makeMergedDefinitionVisible(const_cast<FunctionDecl *>(Definition));
-    }
     return;
   }
 
@@ -15922,16 +15850,11 @@ TypedefDecl *Sema::ParseTypedefDecl(Scope *S, Declarator &D, QualType T,
     return NewTD;
   }
 
-  if (D.getDeclSpec().isModulePrivateSpecified()) {
-    if (CurContext->isFunctionOrMethod())
-      Diag(NewTD->getLocation(), diag::err_module_private_local)
-          << 2 << NewTD
-          << SourceRange(D.getDeclSpec().getModulePrivateSpecLoc())
-          << FixItHint::CreateRemoval(
-                 D.getDeclSpec().getModulePrivateSpecLoc());
-    else
-      NewTD->setModulePrivate();
-  }
+  if (D.getDeclSpec().isModulePrivateSpecified() &&
+      CurContext->isFunctionOrMethod())
+    Diag(NewTD->getLocation(), diag::err_module_private_local)
+        << 2 << NewTD << SourceRange(D.getDeclSpec().getModulePrivateSpecLoc())
+        << FixItHint::CreateRemoval(D.getDeclSpec().getModulePrivateSpecLoc());
 
   // C++ [dcl.typedef]p8:
   //   If the typedef declaration defines an unnamed class (or
@@ -16949,10 +16872,7 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
                 // do not keep more that one definition around (merge them).
                 // However, ensure the decl passes the structural compatibility
                 // check in C11 6.2.7/1 (or 6.1.2.6/1 in C89).
-                NamedDecl *Hidden = nullptr;
-                bool HiddenDefVisible = false;
-                if (SkipBody && (isRedefinitionAllowedFor(Def, NameLoc, &Hidden,
-                                                          HiddenDefVisible) ||
+                if (SkipBody && (isRedefinitionAllowedFor(Def, NameLoc) ||
                                  getLangOpts().C23)) {
                   // There is a definition of this tag, but it is not visible.
                   // We explicitly make use of C++'s one definition rule here,
@@ -16973,8 +16893,6 @@ Sema::ActOnTag(Scope *S, unsigned TagSpec, TagUseKind TUK, SourceLocation KWLoc,
 
                   SkipBody->ShouldSkip = true;
                   SkipBody->Previous = Def;
-                  if (!HiddenDefVisible && Hidden)
-                    makeMergedDefinitionVisible(Hidden);
                   // Carry on and handle it like a normal definition. We'll
                   // skip starting the definition later.
 
@@ -17230,17 +17148,9 @@ CreateNewDecl:
       RD->addAttr(MSNoVTableAttr::CreateImplicit(Context));
   }
 
-  if (ModulePrivateLoc.isValid()) {
-    if (isMemberSpecialization)
-      Diag(New->getLocation(), diag::err_module_private_specialization)
-        << 2
-        << FixItHint::CreateRemoval(ModulePrivateLoc);
-    // __module_private__ does not apply to local classes. However, we only
-    // diagnose this as an error when the declaration specifiers are
-    // freestanding. Here, we just ignore the __module_private__.
-    else if (!SearchDC->isFunctionOrMethod())
-      New->setModulePrivate();
-  }
+  if (ModulePrivateLoc.isValid() && isMemberSpecialization)
+    Diag(New->getLocation(), diag::err_module_private_specialization)
+        << 2 << FixItHint::CreateRemoval(ModulePrivateLoc);
 
   // If this is a specialization of a member class (of a class template),
   // check the specialization.
@@ -17387,8 +17297,6 @@ bool Sema::ActOnDuplicateDefinition(Scope *S, Decl *Prev,
   if (!hasStructuralCompatLayout(Prev, SkipBody.New))
     return false;
 
-  // Make the previous decl visible.
-  makeMergedDefinitionVisible(SkipBody.Previous);
   CleanupMergedEnum(S, SkipBody.New);
   return true;
 }
@@ -17657,8 +17565,6 @@ FieldDecl *Sema::HandleField(Scope *S, RecordDecl *Record,
   if (NewFD->isInvalidDecl())
     Record->setInvalidDecl();
 
-  if (D.getDeclSpec().isModulePrivateSpecified())
-    NewFD->setModulePrivate();
 
   if (NewFD->isInvalidDecl() && PrevDecl) {
     // Don't introduce NewFD into scope; there's already something
@@ -19326,15 +19232,4 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
   } else {
     (void)WeakUndeclaredIdentifiers[AliasName].insert(W);
   }
-}
-
-bool Sema::isRedefinitionAllowedFor(NamedDecl *D,
-                                    SourceLocation NewDefinitionLoc,
-                                    NamedDecl **Suggested, bool &Visible) {
-  Visible = hasVisibleDefinition(D, Suggested);
-  // The redefinition of D in the **current** TU is allowed if D is invisible or
-  // D is defined in the global module of other module units or D is defined in
-  // the same header in a different module.
-  return D->isInAnotherModuleUnit() || !Visible ||
-         isFromSameSingleIncludeHeader(D, NewDefinitionLoc);
 }

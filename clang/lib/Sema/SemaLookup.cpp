@@ -90,15 +90,12 @@ namespace {
   /// A collection of using directives, as used by C++ unqualified
   /// lookup.
   class UnqualUsingDirectiveSet {
-    Sema &SemaRef;
-
     typedef SmallVector<UnqualUsingEntry, 8> ListTy;
 
     ListTy list;
     llvm::SmallPtrSet<DeclContext*, 8> visited;
 
   public:
-    UnqualUsingDirectiveSet(Sema &SemaRef) : SemaRef(SemaRef) {}
 
     void visitScopeChain(Scope *S, Scope *InnermostFileScope) {
       // C++ [namespace.udir]p1:
@@ -117,8 +114,7 @@ namespace {
           visit(Ctx, Ctx);
         } else if (!Ctx || Ctx->isFunctionOrMethod()) {
           for (auto *I : S->using_directives())
-            if (SemaRef.isVisible(I))
-              visit(I, InnermostFileDC);
+            visit(I, InnermostFileDC);
         }
       }
     }
@@ -157,7 +153,7 @@ namespace {
       while (true) {
         for (auto *UD : DC->using_directives()) {
           DeclContext *NS = UD->getNominatedNamespace();
-          if (SemaRef.isVisible(UD) && visited.insert(NS).second) {
+          if (visited.insert(NS).second) {
             addUsingDirective(UD, EffectiveDC);
             queue.push_back(NS);
           }
@@ -305,15 +301,6 @@ void LookupResult::configure() {
   default:
     break;
   }
-
-  // Compiler builtins are always visible, regardless of where they end
-  // up being declared.
-  if (IdentifierInfo *Id = NameInfo.getName().getAsIdentifierInfo()) {
-    if (unsigned BuiltinID = Id->getBuiltinID()) {
-      if (!getSema().Context.BuiltinInfo.isPredefinedLibFunction(BuiltinID))
-        AllowHidden = true;
-    }
-  }
 }
 
 bool LookupResult::checkDebugAssumptions() const {
@@ -411,14 +398,14 @@ static bool isPreferredLookupResult(Sema &S, Sema::LookupNameKind Kind,
     // redeclaration chain, so this is a quick proxy for "is more recent".
     if (DMin != EMin)
       return DMin < EMin;
-    // If D has more *visible* default arguments, it is preferred. Note, an
-    // earlier default argument being visible does not imply that a later
-    // default argument is visible, so we can't just check the first one.
+    // If D has more default arguments, it is preferred. Note, an earlier
+    // default argument does not imply a later one, so we can't just check the
+    // first one.
     for (unsigned I = DMin, N = DTD->getTemplateParameters()->size();
         I != N; ++I) {
-      if (!S.hasVisibleDefaultArgument(
+      if (!templateParameterHasDefaultArgument(
               ETD->getTemplateParameters()->getParam(I)) &&
-          S.hasVisibleDefaultArgument(
+          templateParameterHasDefaultArgument(
               DTD->getTemplateParameters()->getParam(I)))
         return true;
     }
@@ -430,17 +417,16 @@ static bool isPreferredLookupResult(Sema &S, Sema::LookupNameKind Kind,
     const auto *EVD = cast<VarDecl>(EUnderlying);
     if (EVD->getType()->isIncompleteType() &&
         !DVD->getType()->isIncompleteType()) {
-      // Prefer the decl with a more complete type if visible.
-      return S.isVisible(DVD);
+      // Prefer the decl with a more complete type.
+      return true;
     }
     return false; // Avoid picking up a newer decl, just because it was newer.
   }
 
   // For most kinds of declaration, it doesn't really matter which one we pick.
   if (!isa<FunctionDecl>(DUnderlying) && !isa<VarDecl>(DUnderlying)) {
-    // If the existing declaration is hidden, prefer the new one. Otherwise,
-    // keep what we've got.
-    return !S.isVisible(Existing);
+    // Keep what we've got.
+    return false;
   }
 
   // Pick the newer declaration; it might have a more precise type.
@@ -1059,7 +1045,7 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   //   }
   // }
   //
-  UnqualUsingDirectiveSet UDirs(*this);
+  UnqualUsingDirectiveSet UDirs;
   bool VisitedUsingDirectives = false;
   bool LeftStartingScope = false;
 
@@ -1277,575 +1263,10 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
   return !R.empty();
 }
 
-void Sema::makeMergedDefinitionVisible(NamedDecl *ND) {
-  ND->setVisibleDespiteOwningModule();
-
-  // If ND is a template declaration, make the template parameters
-  // visible too. They're not (necessarily) within a mergeable DeclContext.
-  if (auto *TD = dyn_cast<TemplateDecl>(ND))
-    for (auto *Param : *TD->getTemplateParameters())
-      makeMergedDefinitionVisible(Param);
-
-  // If we import a named module which contains a header, and then we include a
-  // header which contains a definition of enums, we will skip parsing the enums
-  // in the current TU. But we need to ensure the visibility of the enum
-  // contants, since they are able to be found with the parents of their
-  // parents.
-  if (auto *ED = dyn_cast<EnumDecl>(ND);
-      ED && ED->isFromGlobalModule() && !ED->isScoped()) {
-    for (auto *ECD : ED->enumerators()) {
-      ECD->setVisiblePromoted();
-      DeclContext *RedeclCtx = ED->getDeclContext()->getRedeclContext();
-      if (RedeclCtx->lookup(ECD->getDeclName()).empty())
-        RedeclCtx->makeDeclVisibleInContext(ECD);
-    }
-  }
-}
-
-/// Find the module in which the given declaration was defined.
-static Module *getDefiningModule(Sema &S, Decl *Entity) {
-  if (FunctionDecl *FD = dyn_cast<FunctionDecl>(Entity)) {
-    // If this function was instantiated from a template, the defining module is
-    // the module containing the pattern.
-    if (FunctionDecl *Pattern = FD->getTemplateInstantiationPattern())
-      Entity = Pattern->getDefinition();
-  } else if (CXXRecordDecl *RD = dyn_cast<CXXRecordDecl>(Entity)) {
-    if (CXXRecordDecl *Pattern = RD->getTemplateInstantiationPattern())
-      Entity = Pattern->getDefinition();
-  } else if (EnumDecl *ED = dyn_cast<EnumDecl>(Entity)) {
-    if (auto *Pattern = ED->getTemplateInstantiationPattern())
-      Entity = Pattern->getDefinition();
-  } else if (VarDecl *VD = dyn_cast<VarDecl>(Entity)) {
-    if (VarDecl *Pattern = VD->getTemplateInstantiationPattern())
-      Entity = Pattern->getDefinition();
-  }
-  if (!Entity)
-    return nullptr;
-
-  // Walk up to the containing context. That might also have been instantiated
-  // from a template.
-  DeclContext *Context = Entity->getLexicalDeclContext();
-  if (Context->isFileContext())
-    return S.getOwningModule(Entity);
-  return getDefiningModule(S, cast<Decl>(Context));
-}
-
-llvm::DenseSet<Module*> &Sema::getLookupModules() {
-  unsigned N = CodeSynthesisContexts.size();
-  for (unsigned I = CodeSynthesisContextLookupModules.size();
-       I != N; ++I) {
-    Module *M = CodeSynthesisContexts[I].Entity ?
-                getDefiningModule(*this, CodeSynthesisContexts[I].Entity) :
-                nullptr;
-    if (M && !LookupModulesCache.insert(M).second)
-      M = nullptr;
-    CodeSynthesisContextLookupModules.push_back(M);
-  }
-  return LookupModulesCache;
-}
-
-bool Sema::hasVisibleMergedDefinition(const NamedDecl *Def) {
-  for (const Module *Merged : Context.getModulesWithMergedDefinition(Def))
-    if (isModuleVisible(Merged))
-      return true;
-  return false;
-}
-
-template <typename ParmDecl>
-static bool
-hasAcceptableDefaultArgument(Sema &S, const ParmDecl *D,
-                             llvm::SmallVectorImpl<Module *> *Modules,
-                             Sema::AcceptableKind Kind) {
-  if (!D->hasDefaultArgument())
-    return false;
-
-  llvm::SmallPtrSet<const ParmDecl *, 4> Visited;
-  while (D && Visited.insert(D).second) {
-    auto &DefaultArg = D->getDefaultArgStorage();
-    if (!DefaultArg.isInherited() && S.isAcceptable(D, Kind))
-      return true;
-
-    if (!DefaultArg.isInherited() && Modules) {
-      auto *NonConstD = const_cast<ParmDecl*>(D);
-      Modules->push_back(S.getOwningModule(NonConstD));
-    }
-
-    // If there was a previous default argument, maybe its parameter is
-    // acceptable.
-    D = DefaultArg.getInheritedFrom();
-  }
-  return false;
-}
-
-bool Sema::hasAcceptableDefaultArgument(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules,
-    Sema::AcceptableKind Kind) {
-  if (auto *P = dyn_cast<TemplateTypeParmDecl>(D))
-    return ::hasAcceptableDefaultArgument(*this, P, Modules, Kind);
-
-  if (auto *P = dyn_cast<NonTypeTemplateParmDecl>(D))
-    return ::hasAcceptableDefaultArgument(*this, P, Modules, Kind);
-
-  return ::hasAcceptableDefaultArgument(
-      *this, cast<TemplateTemplateParmDecl>(D), Modules, Kind);
-}
-
-bool Sema::hasVisibleDefaultArgument(const NamedDecl *D,
-                                     llvm::SmallVectorImpl<Module *> *Modules) {
-  return hasAcceptableDefaultArgument(D, Modules,
-                                      Sema::AcceptableKind::Visible);
-}
-
-bool Sema::hasReachableDefaultArgument(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  return hasAcceptableDefaultArgument(D, Modules,
-                                      Sema::AcceptableKind::Reachable);
-}
-
-template <typename Filter>
-static bool
-hasAcceptableDeclarationImpl(Sema &S, const NamedDecl *D,
-                             llvm::SmallVectorImpl<Module *> *Modules, Filter F,
-                             Sema::AcceptableKind Kind) {
-  bool HasFilteredRedecls = false;
-
-  for (auto *Redecl : D->redecls()) {
-    auto *R = cast<NamedDecl>(Redecl);
-    if (!F(R))
-      continue;
-
-    if (S.isAcceptable(R, Kind))
-      return true;
-
-    HasFilteredRedecls = true;
-
-    if (Modules)
-      Modules->push_back(R->getOwningModule());
-  }
-
-  // Only return false if there is at least one redecl that is not filtered out.
-  if (HasFilteredRedecls)
-    return false;
-
-  return true;
-}
-
-static bool
-hasAcceptableExplicitSpecialization(Sema &S, const NamedDecl *D,
-                                    llvm::SmallVectorImpl<Module *> *Modules,
-                                    Sema::AcceptableKind Kind) {
-  return hasAcceptableDeclarationImpl(
-      S, D, Modules,
-      [](const NamedDecl *D) {
-        if (auto *RD = dyn_cast<CXXRecordDecl>(D))
-          return RD->getTemplateSpecializationKind() ==
-                 TSK_ExplicitSpecialization;
-        if (auto *FD = dyn_cast<FunctionDecl>(D))
-          return FD->getTemplateSpecializationKind() ==
-                 TSK_ExplicitSpecialization;
-        if (auto *VD = dyn_cast<VarDecl>(D))
-          return VD->getTemplateSpecializationKind() ==
-                 TSK_ExplicitSpecialization;
-        llvm_unreachable("unknown explicit specialization kind");
-      },
-      Kind);
-}
-
-bool Sema::hasVisibleExplicitSpecialization(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  return ::hasAcceptableExplicitSpecialization(*this, D, Modules,
-                                               Sema::AcceptableKind::Visible);
-}
-
-bool Sema::hasReachableExplicitSpecialization(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  return ::hasAcceptableExplicitSpecialization(*this, D, Modules,
-                                               Sema::AcceptableKind::Reachable);
-}
-
-static bool
-hasAcceptableMemberSpecialization(Sema &S, const NamedDecl *D,
-                                  llvm::SmallVectorImpl<Module *> *Modules,
-                                  Sema::AcceptableKind Kind) {
-  assert(isa<CXXRecordDecl>(D->getDeclContext()) &&
-         "not a member specialization");
-  return hasAcceptableDeclarationImpl(
-      S, D, Modules,
-      [](const NamedDecl *D) {
-        // If the specialization is declared at namespace scope, then it's a
-        // member specialization declaration. If it's lexically inside the class
-        // definition then it was instantiated.
-        //
-        // FIXME: This is a hack. There should be a better way to determine
-        // this.
-        // FIXME: What about MS-style explicit specializations declared within a
-        //        class definition?
-        return D->getLexicalDeclContext()->isFileContext();
-      },
-      Kind);
-}
-
-bool Sema::hasVisibleMemberSpecialization(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  return hasAcceptableMemberSpecialization(*this, D, Modules,
-                                           Sema::AcceptableKind::Visible);
-}
-
-bool Sema::hasReachableMemberSpecialization(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  return hasAcceptableMemberSpecialization(*this, D, Modules,
-                                           Sema::AcceptableKind::Reachable);
-}
-
-/// Determine whether a declaration is acceptable to name lookup.
-///
-/// This routine determines whether the declaration D is acceptable in the
-/// current lookup context, taking into account the current template
-/// instantiation stack. During template instantiation, a declaration is
-/// acceptable if it is acceptable from a module containing any entity on the
-/// template instantiation path (by instantiating a template, you allow it to
-/// see the declarations that your module can see, including those later on in
-/// your module).
-bool LookupResult::isAcceptableSlow(Sema &SemaRef, NamedDecl *D,
-                                    Sema::AcceptableKind Kind) {
-  assert(!D->isUnconditionallyVisible() &&
-         "should not call this: not in slow case");
-
-  Module *DeclModule = SemaRef.getOwningModule(D);
-  assert(DeclModule && "hidden decl has no owning module");
-
-  // If the owning module is visible, the decl is acceptable.
-  if (SemaRef.isModuleVisible(DeclModule,
-                              D->isInvisibleOutsideTheOwningModule()))
-    return true;
-
-  // Determine whether a decl context is a file context for the purpose of
-  // visibility/reachability. This looks through some (export and linkage spec)
-  // transparent contexts, but not others (enums).
-  auto IsEffectivelyFileContext = [](const DeclContext *DC) {
-    return DC->isFileContext() || isa<LinkageSpecDecl>(DC) ||
-           isa<ExportDecl>(DC);
-  };
-
-  // If this declaration is not at namespace scope
-  // then it is acceptable if its lexical parent has a acceptable definition.
-  DeclContext *DC = D->getLexicalDeclContext();
-  if (DC && !IsEffectivelyFileContext(DC)) {
-    // For a parameter, check whether our current template declaration's
-    // lexical context is acceptable, not whether there's some other acceptable
-    // definition of it, because parameters aren't "within" the definition.
-    //
-    // In C++ we need to check for a acceptable definition due to ODR merging,
-    // and in C we must not because each declaration of a function gets its own
-    // set of declarations for tags in prototype scope.
-    bool AcceptableWithinParent;
-    if (D->isTemplateParameter()) {
-      bool SearchDefinitions = true;
-      if (const auto *DCD = dyn_cast<Decl>(DC)) {
-        if (const auto *TD = DCD->getDescribedTemplate()) {
-          TemplateParameterList *TPL = TD->getTemplateParameters();
-          auto Index = getDepthAndIndex(D).second;
-          SearchDefinitions = Index >= TPL->size() || TPL->getParam(Index) != D;
-        }
-      }
-      if (SearchDefinitions)
-        AcceptableWithinParent =
-            SemaRef.hasAcceptableDefinition(cast<NamedDecl>(DC), Kind);
-      else
-        AcceptableWithinParent =
-            isAcceptable(SemaRef, cast<NamedDecl>(DC), Kind);
-    } else if (isa<ParmVarDecl>(D) ||
-               (isa<FunctionDecl>(DC) && !SemaRef.getLangOpts().CPlusPlus))
-      AcceptableWithinParent = isAcceptable(SemaRef, cast<NamedDecl>(DC), Kind);
-    else if (D->isModulePrivate())
-      // A module-private declaration is only acceptable if an enclosing lexical
-      // parent was merged with another definition in the current module.
-      AcceptableWithinParent = false;
-    else if (auto *FD = dyn_cast<FunctionDecl>(DC);
-               FD && !FD->getDefinition()) {
-      // This is possible as the definition are removed in reduced BMI.
-      AcceptableWithinParent = isAcceptable(SemaRef, FD, Kind);
-    } else {
-      AcceptableWithinParent =
-          SemaRef.hasAcceptableDefinition(cast<NamedDecl>(DC), Kind);
-    }
-
-    if (AcceptableWithinParent && SemaRef.CodeSynthesisContexts.empty() &&
-        Kind == Sema::AcceptableKind::Visible) {
-      // Cache the fact that this declaration is implicitly visible because
-      // its parent has a visible definition.
-      D->setVisibleDespiteOwningModule();
-    }
-    return AcceptableWithinParent;
-  }
-
-  if (Kind == Sema::AcceptableKind::Visible)
-    return false;
-
-  assert(Kind == Sema::AcceptableKind::Reachable &&
-         "Additional Sema::AcceptableKind?");
-  return isReachableSlow(SemaRef, D);
-}
-
-bool Sema::isModuleVisible(const Module *M, bool ModulePrivate) {
-  // For a query which is not module-private, that means it is in our visible
-  // module set.
-  if (!ModulePrivate && VisibleModules.isVisible(M))
-    return true;
-
-  // Otherwise, it might be visible by virtue of the query being within a
-  // template instantiation or similar that is permitted to look inside M.
-
-  // Find the extra places where we need to look.
-  const auto &LookupModules = getLookupModules();
-  if (LookupModules.empty())
-    return false;
-
-  // If our lookup set contains the module, it's visible.
-  if (LookupModules.count(M))
-    return true;
-
-  // The global module fragments are visible to its corresponding module unit.
-  // So the global module fragment should be visible if the its corresponding
-  // module unit is visible.
-  if (M->isGlobalModule() && LookupModules.count(M->getTopLevelModule()))
-    return true;
-
-  // For a module-private query, that's everywhere we get to look.
-  if (ModulePrivate)
-    return false;
-
-  // Check whether M is transitively exported to an import of the lookup set.
-  return llvm::any_of(LookupModules, [&](const Module *LookupM) {
-    return LookupM->isModuleVisible(M);
-  });
-}
-
-// FIXME: Return false directly if we don't have an interface dependency on the
-// translation unit containing D.
-bool LookupResult::isReachableSlow(Sema &SemaRef, NamedDecl *D) {
-  assert(!isVisible(SemaRef, D) && "Shouldn't call the slow case.\n");
-
-  Module *DeclModule = SemaRef.getOwningModule(D);
-  assert(DeclModule && "hidden decl has no owning module");
-
-  // Entities in header like modules are reachable only if they're visible.
-  if (DeclModule->isHeaderLikeModule())
-    return false;
-
-  if (!D->isInAnotherModuleUnit())
-    return true;
-
-  // [module.reach]/p3:
-  // A declaration D is reachable from a point P if:
-  // ...
-  // - D is not discarded ([module.global.frag]), appears in a translation unit
-  //   that is reachable from P, and does not appear within a private module
-  //   fragment.
-  //
-  // A declaration that's discarded in the GMF should be module-private.
-  if (D->isModulePrivate())
-    return false;
-
-  Module *DeclTopModule = DeclModule->getTopLevelModule();
-
-  // [module.reach]/p1
-  //   A translation unit U is necessarily reachable from a point P if U is a
-  //   module interface unit on which the translation unit containing P has an
-  //   interface dependency, or the translation unit containing P imports U, in
-  //   either case prior to P ([module.import]).
-  //
-  // [module.import]/p10
-  //   A translation unit has an interface dependency on a translation unit U if
-  //   it contains a declaration (possibly a module-declaration) that imports U
-  //   or if it has an interface dependency on a translation unit that has an
-  //   interface dependency on U.
-  //
-  // So we could conclude the module unit U is necessarily reachable if:
-  // (1) The module unit U is module interface unit.
-  // (2) The current unit has an interface dependency on the module unit U.
-  //
-  // Here we only check for the first condition. Since we couldn't see
-  // DeclModule if it isn't (transitively) imported.
-  if (DeclTopModule->isModuleInterfaceUnit())
-    return true;
-
-  // Then we treat all module implementation partition unit as unreachable.
-  return false;
-}
-
-bool Sema::isAcceptableSlow(const NamedDecl *D, Sema::AcceptableKind Kind) {
-  return LookupResult::isAcceptable(*this, const_cast<NamedDecl *>(D), Kind);
-}
-
 bool Sema::shouldLinkPossiblyHiddenDecl(LookupResult &R, const NamedDecl *New) {
-  // FIXME: If there are both visible and hidden declarations, we need to take
-  // into account whether redeclaration is possible. Example:
-  //
-  // Non-imported module:
-  //   int f(T);        // #1
-  // Some TU:
-  //   static int f(U); // #2, not a redeclaration of #1
-  //   int f(T);        // #3, finds both, should link with #1 if T != U, but
-  //                    // with #2 if T == U; neither should be ambiguous.
-  for (auto *D : R) {
-    if (isVisible(D))
-      return true;
-    assert(D->isExternallyDeclarable() &&
-           "should not have hidden, non-externally-declarable result here");
-  }
-
-  // This function is called once "New" is essentially complete, but before a
-  // previous declaration is attached. We can't query the linkage of "New" in
-  // general, because attaching the previous declaration can change the
-  // linkage of New to match the previous declaration.
-  //
-  // However, because we've just determined that there is no *visible* prior
-  // declaration, we can compute the linkage here. There are two possibilities:
-  //
-  //  * This is not a redeclaration; it's safe to compute the linkage now.
-  //
-  //  * This is a redeclaration of a prior declaration that is externally
-  //    redeclarable. In that case, the linkage of the declaration is not
-  //    changed by attaching the prior declaration, because both are externally
-  //    declarable (and thus ExternalLinkage or VisibleNoLinkage).
-  //
-  // FIXME: This is subtle and fragile.
-  return New->isExternallyDeclarable();
+  // Every declaration is visible, so any prior declaration is linked to.
+  return !R.empty() || New->isExternallyDeclarable();
 }
-
-/// Retrieve the visible declaration corresponding to D, if any.
-///
-/// This routine determines whether the declaration D is visible in the current
-/// module, with the current imports. If not, it checks whether any
-/// redeclaration of D is visible, and if so, returns that declaration.
-///
-/// \returns D, or a visible previous declaration of D, whichever is more recent
-/// and visible. If no declaration of D is visible, returns null.
-static NamedDecl *findAcceptableDecl(Sema &SemaRef, NamedDecl *D,
-                                     unsigned IDNS) {
-  assert(!LookupResult::isAvailableForLookup(SemaRef, D) && "not in slow case");
-
-  for (auto *RD : D->redecls()) {
-    // Don't bother with extra checks if we already know this one isn't visible.
-    if (RD == D)
-      continue;
-
-    auto ND = cast<NamedDecl>(RD);
-    // FIXME: This is wrong in the case where the previous declaration is not
-    // visible in the same scope as D. This needs to be done much more
-    // carefully.
-    if (ND->isInIdentifierNamespace(IDNS) &&
-        LookupResult::isAvailableForLookup(SemaRef, ND))
-      return ND;
-  }
-
-  return nullptr;
-}
-
-bool Sema::hasVisibleDeclarationSlow(const NamedDecl *D,
-                                     llvm::SmallVectorImpl<Module *> *Modules) {
-  assert(!isVisible(D) && "not in slow case");
-  return hasAcceptableDeclarationImpl(
-      *this, D, Modules, [](const NamedDecl *) { return true; },
-      Sema::AcceptableKind::Visible);
-}
-
-bool Sema::hasReachableDeclarationSlow(
-    const NamedDecl *D, llvm::SmallVectorImpl<Module *> *Modules) {
-  assert(!isReachable(D) && "not in slow case");
-  return hasAcceptableDeclarationImpl(
-      *this, D, Modules, [](const NamedDecl *) { return true; },
-      Sema::AcceptableKind::Reachable);
-}
-
-NamedDecl *LookupResult::getAcceptableDeclSlow(NamedDecl *D) const {
-  if (auto *ND = dyn_cast<NamespaceDecl>(D)) {
-    // Namespaces are a bit of a special case: we expect there to be a lot of
-    // redeclarations of some namespaces, all declarations of a namespace are
-    // essentially interchangeable, all declarations are found by name lookup
-    // if any is, and namespaces are never looked up during template
-    // instantiation. So we benefit from caching the check in this case, and
-    // it is correct to do so.
-    auto *Key = ND->getCanonicalDecl();
-    if (auto *Acceptable = getSema().VisibleNamespaceCache.lookup(Key))
-      return Acceptable;
-    auto *Acceptable = isVisible(getSema(), Key)
-                           ? Key
-                           : findAcceptableDecl(getSema(), Key, IDNS);
-    if (Acceptable)
-      getSema().VisibleNamespaceCache.insert(std::make_pair(Key, Acceptable));
-    return Acceptable;
-  }
-
-  return findAcceptableDecl(getSema(), D, IDNS);
-}
-
-bool LookupResult::isVisible(Sema &SemaRef, NamedDecl *D) {
-  // If this declaration is already visible, return it directly.
-  if (D->isUnconditionallyVisible())
-    return true;
-
-  // During template instantiation, we can refer to hidden declarations, if
-  // they were visible in any module along the path of instantiation.
-  return isAcceptableSlow(SemaRef, D, Sema::AcceptableKind::Visible);
-}
-
-bool LookupResult::isReachable(Sema &SemaRef, NamedDecl *D) {
-  if (D->isUnconditionallyVisible())
-    return true;
-
-  return isAcceptableSlow(SemaRef, D, Sema::AcceptableKind::Reachable);
-}
-
-bool LookupResult::isAvailableForLookup(Sema &SemaRef, NamedDecl *ND) {
-  // We should check the visibility at the callsite already.
-  if (isVisible(SemaRef, ND))
-    return true;
-
-  // Deduction guide lives in namespace scope generally, but it is just a
-  // hint to the compilers. What we actually lookup for is the generated member
-  // of the corresponding template. So it is sufficient to check the
-  // reachability of the template decl.
-  if (auto *DeductionGuide = ND->getDeclName().getCXXDeductionGuideTemplate())
-    return SemaRef.hasReachableDefinition(DeductionGuide);
-
-  // FIXME: The lookup for allocation function is a standalone process.
-  // (We can find the logics in Sema::FindAllocationFunctions)
-  //
-  // Such structure makes it a problem when we instantiate a template
-  // declaration using placement allocation function if the placement
-  // allocation function is invisible.
-  // (See https://github.com/llvm/llvm-project/issues/59601)
-  //
-  // Here we workaround it by making the placement allocation functions
-  // always acceptable. The downside is that we can't diagnose the direct
-  // use of the invisible placement allocation functions. (Although such uses
-  // should be rare).
-  if (auto *FD = dyn_cast<FunctionDecl>(ND);
-      FD && FD->isReservedGlobalPlacementOperator())
-    return true;
-
-  auto *DC = ND->getDeclContext();
-  // If ND is not visible and it is at namespace scope, it shouldn't be found
-  // by name lookup.
-  if (DC->isFileContext())
-    return false;
-
-  // [module.interface]p7
-  // Class and enumeration member names can be found by name lookup in any
-  // context in which a definition of the type is reachable.
-  //
-  // NOTE: The above wording may be problematic. See
-  // https://github.com/llvm/llvm-project/issues/131058 But it is much complext
-  // to adjust it in Sema's lookup process. Now we hacked it in ASTWriter. See
-  // the comments in ASTDeclContextNameLookupTrait::getLookupVisibility.
-  if (auto *TD = dyn_cast<TagDecl>(DC))
-    return SemaRef.hasReachableDefinition(TD);
-
-  return false;
-}
-
 bool Sema::LookupName(LookupResult &R, Scope *S, bool AllowBuiltinCreation,
                       bool ForceNoCPlusPlus) {
   DeclarationName Name = R.getLookupName();
@@ -2000,7 +1421,7 @@ static bool LookupQualifiedNameInUsingDirectives(Sema &S, LookupResult &R,
   // with its using-children.
   for (auto *I : StartDC->using_directives()) {
     NamespaceDecl *ND = I->getNominatedNamespace()->getFirstDecl();
-    if (S.isVisible(I) && Visited.insert(ND).second)
+    if (Visited.insert(ND).second)
       Queue.push_back(ND);
   }
 
@@ -2048,7 +1469,7 @@ static bool LookupQualifiedNameInUsingDirectives(Sema &S, LookupResult &R,
 
     for (auto *I : ND->using_directives()) {
       NamespaceDecl *Nom = I->getNominatedNamespace();
-      if (S.isVisible(I) && Visited.insert(Nom).second)
+      if (Visited.insert(Nom).second)
         Queue.push_back(Nom);
     }
   }
@@ -3545,44 +2966,8 @@ void Sema::ArgumentDependentLookup(DeclarationName Name, SourceLocation Loc,
       for (D = D->getMostRecentDecl(); D;
            D = cast_or_null<NamedDecl>(D->getPreviousDecl())) {
         if (D->getIdentifierNamespace() & Decl::IDNS_Ordinary) {
-          if (isVisible(D)) {
-            Visible = true;
-            break;
-          }
-
-          if (!D->getOwningModule() ||
-              !D->getOwningModule()->getTopLevelModule()->isNamedModule())
-            continue;
-
-          if (D->isInExportDeclContext()) {
-            Module *FM = D->getOwningModule();
-            // C++20 [basic.lookup.argdep] p4.3 .. are exported ...
-            // exports are only valid in module purview and outside of any
-            // PMF (although a PMF should not even be present in a module
-            // with an import).
-            assert(FM &&
-                   (FM->isNamedModule() || FM->isImplicitGlobalModule()) &&
-                   !FM->isPrivateModule() && "bad export context");
-            // .. are attached to a named module M, do not appear in the
-            // translation unit containing the point of the lookup..
-            if (D->isInAnotherModuleUnit() &&
-                llvm::any_of(AssociatedClasses, [&](auto *E) {
-                  // ... and have the same innermost enclosing non-inline
-                  // namespace scope as a declaration of an associated entity
-                  // attached to M
-                  if (E->getOwningModule() != FM)
-                    return false;
-                  // TODO: maybe this could be cached when generating the
-                  // associated namespaces / entities.
-                  DeclContext *Ctx = E->getDeclContext();
-                  while (!Ctx->isFileContext() || Ctx->isInlineNamespace())
-                    Ctx = Ctx->getParent();
-                  return Ctx == NS;
-                })) {
-              Visible = true;
-              break;
-            }
-          }
+          Visible = true;
+          break;
         }
 
         if (D->getFriendObjectKind()) {
@@ -3594,9 +2979,7 @@ void Sema::ArgumentDependentLookup(DeclarationName Name, SourceLocation Loc,
           //  - are declared as a friend ([class.friend]) of any class with a
           //  reachable definition in the set of associated entities,
           //
-          // FIXME: If there's a merged definition of D that is reachable, then
-          // the friend declaration should be considered.
-          if (AssociatedClasses.count(RD) && isReachable(D)) {
+          if (AssociatedClasses.count(RD)) {
             Visible = true;
             break;
           }
@@ -3614,8 +2997,6 @@ void Sema::ArgumentDependentLookup(DeclarationName Name, SourceLocation Loc,
 // Search for all visible declarations.
 //----------------------------------------------------------------------------
 VisibleDeclConsumer::~VisibleDeclConsumer() { }
-
-bool VisibleDeclConsumer::includeHiddenDecls() const { return false; }
 
 namespace {
 
@@ -3740,7 +3121,7 @@ public:
     // Determine the set of using directives available during
     // unqualified name lookup.
     Scope *Initial = S;
-    UnqualUsingDirectiveSet UDirs(SemaRef);
+    UnqualUsingDirectiveSet UDirs;
     if (SemaRef.getLangOpts().CPlusPlus) {
       // Find the first namespace or translation-unit scope.
       while (S && !isNamespaceOrTranslationUnitScope(S))
@@ -3752,7 +3133,6 @@ public:
 
     // Look for visible declarations.
     LookupResult Result(SemaRef, DeclarationName(), SourceLocation(), Kind);
-    Result.setAllowHidden(Consumer.includeHiddenDecls());
     if (!IncludeGlobalScope)
       Visited.visitedContext(SemaRef.getASTContext().getTranslationUnitDecl());
     ShadowContextRAII Shadow(Visited);
@@ -3762,7 +3142,6 @@ public:
   void lookupVisibleDecls(Sema &SemaRef, DeclContext *Ctx,
                           Sema::LookupNameKind Kind, bool IncludeGlobalScope) {
     LookupResult Result(SemaRef, DeclarationName(), SourceLocation(), Kind);
-    Result.setAllowHidden(Consumer.includeHiddenDecls());
     if (!IncludeGlobalScope)
       Visited.visitedContext(SemaRef.getASTContext().getTranslationUnitDecl());
 
@@ -3847,8 +3226,6 @@ private:
     if (QualifiedNameLookup) {
       ShadowContextRAII Shadow(Visited);
       for (auto *I : Ctx->using_directives()) {
-        if (!Result.getSema().isVisible(I))
-          continue;
         lookupInDeclContext(I->getNominatedNamespace(), Result,
                             QualifiedNameLookup, InBaseClass);
       }
@@ -4158,46 +3535,7 @@ static void LookupPotentialTypoResult(Sema &SemaRef,
                                       Scope *S, CXXScopeSpec *SS,
                                       DeclContext *MemberContext,
                                       bool EnteringContext,
-                                      bool isObjCIvarLookup,
-                                      bool FindHidden);
-
-/// Check whether the declarations found for a typo correction are
-/// visible. Set the correction's RequiresImport flag to true if none of the
-/// declarations are visible, false otherwise.
-static void checkCorrectionVisibility(Sema &SemaRef, TypoCorrection &TC) {
-  TypoCorrection::decl_iterator DI = TC.begin(), DE = TC.end();
-
-  for (/**/; DI != DE; ++DI)
-    if (!LookupResult::isVisible(SemaRef, *DI))
-      break;
-  // No filtering needed if all decls are visible.
-  if (DI == DE) {
-    TC.setRequiresImport(false);
-    return;
-  }
-
-  llvm::SmallVector<NamedDecl*, 4> NewDecls(TC.begin(), DI);
-  bool AnyVisibleDecls = !NewDecls.empty();
-
-  for (/**/; DI != DE; ++DI) {
-    if (LookupResult::isVisible(SemaRef, *DI)) {
-      if (!AnyVisibleDecls) {
-        // Found a visible decl, discard all hidden ones.
-        AnyVisibleDecls = true;
-        NewDecls.clear();
-      }
-      NewDecls.push_back(*DI);
-    } else if (!AnyVisibleDecls && !(*DI)->isModulePrivate())
-      NewDecls.push_back(*DI);
-  }
-
-  if (NewDecls.empty())
-    TC = TypoCorrection();
-  else {
-    TC.setCorrectionDecls(NewDecls);
-    TC.setRequiresImport(!AnyVisibleDecls);
-  }
-}
+                                      bool isObjCIvarLookup);
 
 // Fill the supplied vector with the IdentifierInfo pointers for each piece of
 // the given NestedNameSpecifier (i.e. given a NestedNameSpecifier "foo::bar::",
@@ -4311,11 +3649,6 @@ void TypoCorrectionConsumer::FoundDecl(NamedDecl *ND, NamedDecl *Hiding,
   if (!Name)
     return;
 
-  // Only consider visible declarations and declarations from modules with
-  // names that exactly match.
-  if (!LookupResult::isVisible(SemaRef, ND) && Name != Typo)
-    return;
-
   FoundName(Name->getName());
 }
 
@@ -4366,11 +3699,9 @@ void TypoCorrectionConsumer::addCorrection(TypoCorrection Correction) {
     return;
 
   // If the correction is resolved but is not viable, ignore it.
-  if (Correction.isResolved()) {
-    checkCorrectionVisibility(SemaRef, Correction);
-    if (!Correction || !isCandidateViable(*CorrectionValidator, Correction))
-      return;
-  }
+  if (Correction.isResolved() &&
+      !isCandidateViable(*CorrectionValidator, Correction))
+    return;
 
   TypoResultList &CList =
       CorrectionResults[Correction.getEditDistance(false)][Name];
@@ -4467,7 +3798,7 @@ const TypoCorrection &TypoCorrectionConsumer::getNextCorrection() {
     }
 
     TypoCorrection TC = RI->second.pop_back_val();
-    if (TC.isResolved() || TC.requiresImport() || resolveCorrection(TC)) {
+    if (TC.isResolved() || resolveCorrection(TC)) {
       ValidatedCorrections.push_back(TC);
       return ValidatedCorrections[CurrentTCIndex];
     }
@@ -4482,8 +3813,7 @@ bool TypoCorrectionConsumer::resolveCorrection(TypoCorrection &Candidate) {
 retry_lookup:
   LookupPotentialTypoResult(SemaRef, Result, Name, S, TempSS, TempMemberContext,
                             EnteringContext,
-                            CorrectionValidator->IsObjCIvarLookup,
-                            Name == Typo && !Candidate.WillReplaceSpecifier());
+                            CorrectionValidator->IsObjCIvarLookup);
   switch (Result.getResultKind()) {
   case LookupResultKind::NotFound:
   case LookupResultKind::NotFoundInCurrentInstantiation:
@@ -4513,7 +3843,6 @@ retry_lookup:
     // Store all of the Decls for overloaded symbols
     for (auto *TRD : Result)
       Candidate.addCorrectionDecl(TRD);
-    checkCorrectionVisibility(SemaRef, Candidate);
     if (!isCandidateViable(*CorrectionValidator, Candidate)) {
       if (SearchNamespaces)
         QualifiedResults.push_back(Candidate);
@@ -4723,12 +4052,10 @@ static void LookupPotentialTypoResult(Sema &SemaRef,
                                       Scope *S, CXXScopeSpec *SS,
                                       DeclContext *MemberContext,
                                       bool EnteringContext,
-                                      bool isObjCIvarLookup,
-                                      bool FindHidden) {
+                                      bool isObjCIvarLookup) {
   Res.suppressDiagnostics();
   Res.clear();
   Res.setLookupName(Name);
-  Res.setAllowHidden(FindHidden);
   if (MemberContext) {
     if (ObjCInterfaceDecl *Class = dyn_cast<ObjCInterfaceDecl>(MemberContext)) {
       if (isObjCIvarLookup) {
@@ -5121,7 +4448,6 @@ TypoCorrection Sema::CorrectTypo(const DeclarationNameInfo &TypoName,
 
     TypoCorrection TC = Result;
     TC.setCorrectionRange(SS, TypoName);
-    checkCorrectionVisibility(*this, TC);
     return TC;
   } else if (SecondBestTC && ObjCMessageReceiver) {
     // Prefer 'super' when we're completing in a message-receiver
@@ -5284,144 +4610,6 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
 
 /// Find which declaration we should import to provide the definition of
 /// the given declaration.
-static const NamedDecl *getDefinitionToImport(const NamedDecl *D) {
-  if (const auto *VD = dyn_cast<VarDecl>(D))
-    return VD->getDefinition();
-  if (const auto *FD = dyn_cast<FunctionDecl>(D))
-    return FD->getDefinition();
-  if (const auto *TD = dyn_cast<TagDecl>(D))
-    return TD->getDefinition();
-  if (const auto *ID = dyn_cast<ObjCInterfaceDecl>(D))
-    return ID->getDefinition();
-  if (const auto *PD = dyn_cast<ObjCProtocolDecl>(D))
-    return PD->getDefinition();
-  if (const auto *TD = dyn_cast<TemplateDecl>(D))
-    if (const NamedDecl *TTD = TD->getTemplatedDecl())
-      return getDefinitionToImport(TTD);
-  return nullptr;
-}
-
-void Sema::diagnoseMissingImport(SourceLocation Loc, const NamedDecl *Decl,
-                                 MissingImportKind MIK, bool Recover) {
-  // Suggest importing a module providing the definition of this entity, if
-  // possible.
-  const NamedDecl *Def = getDefinitionToImport(Decl);
-  if (!Def)
-    Def = Decl;
-
-  Module *Owner = getOwningModule(Def);
-  assert(Owner && "definition of hidden declaration is not in a module");
-
-  llvm::SmallVector<Module*, 8> OwningModules;
-  OwningModules.push_back(Owner);
-  auto Merged = Context.getModulesWithMergedDefinition(Def);
-  llvm::append_range(OwningModules, Merged);
-
-  diagnoseMissingImport(Loc, Def, Def->getLocation(), OwningModules, MIK,
-                        Recover);
-}
-
-/// Get a "quoted.h" or <angled.h> include path to use in a diagnostic
-/// suggesting the addition of a #include of the specified file.
-static std::string getHeaderNameForHeader(Preprocessor &PP, FileEntryRef E,
-                                          llvm::StringRef IncludingFile) {
-  bool IsAngled = false;
-  auto Path = PP.getHeaderSearchInfo().suggestPathToFileForDiagnostics(
-      E, IncludingFile, &IsAngled);
-  return (IsAngled ? '<' : '"') + Path + (IsAngled ? '>' : '"');
-}
-
-void Sema::diagnoseMissingImport(SourceLocation UseLoc, const NamedDecl *Decl,
-                                 SourceLocation DeclLoc,
-                                 ArrayRef<Module *> Modules,
-                                 MissingImportKind MIK, bool Recover) {
-  assert(!Modules.empty());
-
-  // See https://github.com/llvm/llvm-project/issues/73893. It is generally
-  // confusing than helpful to show the namespace is not visible.
-  if (isa<NamespaceDecl>(Decl))
-    return;
-
-  auto NotePrevious = [&] {
-    // FIXME: Suppress the note backtrace even under
-    // -fdiagnostics-show-note-include-stack. We don't care how this
-    // declaration was previously reached.
-    Diag(DeclLoc, diag::note_unreachable_entity) << (int)MIK;
-  };
-
-  // Weed out duplicates from module list.
-  llvm::SmallVector<Module*, 8> UniqueModules;
-  llvm::SmallDenseSet<Module*, 8> UniqueModuleSet;
-  for (auto *M : Modules) {
-    if (M->isExplicitGlobalModule() || M->isPrivateModule())
-      continue;
-    if (UniqueModuleSet.insert(M).second)
-      UniqueModules.push_back(M);
-  }
-
-  // Try to find a suitable header-name to #include.
-  std::string HeaderName;
-  if (OptionalFileEntryRef Header =
-          PP.getHeaderToIncludeForDiagnostics(UseLoc, DeclLoc)) {
-    if (const FileEntry *FE =
-            SourceMgr.getFileEntryForID(SourceMgr.getFileID(UseLoc)))
-      HeaderName =
-          getHeaderNameForHeader(PP, *Header, FE->tryGetRealPathName());
-  }
-
-  // If we have a #include we should suggest, or if all definition locations
-  // were in global module fragments, don't suggest an import.
-  if (!HeaderName.empty() || UniqueModules.empty()) {
-    // FIXME: Find a smart place to suggest inserting a #include, and add
-    // a FixItHint there.
-    Diag(UseLoc, diag::err_module_unimported_use_header)
-        << (int)MIK << Decl << !HeaderName.empty() << HeaderName;
-    // Produce a note showing where the entity was declared.
-    NotePrevious();
-    if (Recover)
-      createImplicitModuleImportForErrorRecovery(UseLoc, Modules[0]);
-    return;
-  }
-
-  Modules = UniqueModules;
-
-  auto GetModuleNameForDiagnostic = [](const Module *M) -> std::string {
-    if (M->isModuleMapModule())
-      return M->getFullModuleName();
-
-    if (M->isImplicitGlobalModule())
-      M = M->getTopLevelModule();
-
-    return M->getPrimaryModuleInterfaceName().str();
-  };
-
-  if (Modules.size() > 1) {
-    std::string ModuleList;
-    unsigned N = 0;
-    for (const auto *M : Modules) {
-      ModuleList += "\n        ";
-      if (++N == 5 && N != Modules.size()) {
-        ModuleList += "[...]";
-        break;
-      }
-      ModuleList += GetModuleNameForDiagnostic(M);
-    }
-
-    Diag(UseLoc, diag::err_module_unimported_use_multiple)
-      << (int)MIK << Decl << ModuleList;
-  } else {
-    // FIXME: Add a FixItHint that imports the corresponding module.
-    Diag(UseLoc, diag::err_module_unimported_use)
-        << (int)MIK << Decl << GetModuleNameForDiagnostic(Modules[0]);
-  }
-
-  NotePrevious();
-
-  // Try to recover by implicitly importing this module.
-  if (Recover)
-    createImplicitModuleImportForErrorRecovery(UseLoc, Modules[0]);
-}
-
 void Sema::diagnoseTypo(const TypoCorrection &Correction,
                         const PartialDiagnostic &TypoDiag,
                         const PartialDiagnostic &PrevNote,
@@ -5432,16 +4620,6 @@ void Sema::diagnoseTypo(const TypoCorrection &Correction,
   FixItHint FixTypo = FixItHint::CreateReplacement(
       Correction.getCorrectionRange(), CorrectedQuotedStr.str().drop_front());
   CorrectedOS << "'";
-
-  // Maybe we're just missing a module import.
-  if (Correction.requiresImport()) {
-    NamedDecl *Decl = Correction.getFoundDecl();
-    assert(Decl && "import required but no declaration to import");
-
-    diagnoseMissingImport(Correction.getCorrectionRange().getBegin(), Decl,
-                          MissingImportKind::Declaration, ErrorRecovery);
-    return;
-  }
 
   Diag(Correction.getCorrectionRange().getBegin(), TypoDiag)
     << CorrectedQuotedStr << (ErrorRecovery ? FixTypo : FixItHint());

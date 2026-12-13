@@ -491,10 +491,6 @@ bool Sema::MergeCXXFunctionDecl(FunctionDecl *New, FunctionDecl *Old,
        PrevForDefaultArgs = New->isLocalExternDecl()
                                 ? nullptr
                                 : PrevForDefaultArgs->getPreviousDecl()) {
-    // Ignore hidden declarations.
-    if (!LookupResult::isVisible(*this, PrevForDefaultArgs))
-      continue;
-
     if (S && !isDeclInScope(PrevForDefaultArgs, ScopeDC, S) &&
         !New->isCXXClassMember()) {
       // Ignore default arguments of old decl if they are not in
@@ -719,7 +715,7 @@ bool Sema::MergeCXXFunctionDecl(FunctionDecl *New, FunctionDecl *Old,
   //   for the same class template shall not have equivalent
   //   parameter-declaration-clauses.
   if (isa<CXXDeductionGuideDecl>(New) &&
-      !New->isFunctionTemplateSpecialization() && isVisible(Old)) {
+      !New->isFunctionTemplateSpecialization()) {
     Diag(New->getLocation(), diag::err_deduction_guide_redeclared);
     Diag(Old->getLocation(), diag::note_previous_declaration);
   }
@@ -12930,24 +12926,6 @@ public:
 
 }
 
-static void DiagnoseInvisibleNamespace(const TypoCorrection &Corrected,
-                                       Sema &S) {
-  auto *ND = cast<NamespaceDecl>(Corrected.getFoundDecl());
-  Module *M = ND->getOwningModule();
-  assert(M && "hidden namespace definition not in a module?");
-
-  if (M->isExplicitGlobalModule())
-    S.Diag(Corrected.getCorrectionRange().getBegin(),
-           diag::err_module_unimported_use_header)
-        << (int)Sema::MissingImportKind::Declaration << Corrected.getFoundDecl()
-        << /*Header Name*/ false;
-  else
-    S.Diag(Corrected.getCorrectionRange().getBegin(),
-           diag::err_module_unimported_use)
-        << (int)Sema::MissingImportKind::Declaration << Corrected.getFoundDecl()
-        << M->getTopLevelModuleName();
-}
-
 static bool TryNamespaceTypoCorrection(Sema &S, LookupResult &R, Scope *Sc,
                                        CXXScopeSpec &SS,
                                        SourceLocation IdentLoc,
@@ -12957,16 +12935,7 @@ static bool TryNamespaceTypoCorrection(Sema &S, LookupResult &R, Scope *Sc,
   if (TypoCorrection Corrected =
           S.CorrectTypo(R.getLookupNameInfo(), R.getLookupKind(), Sc, &SS, CCC,
                         CorrectTypoKind::ErrorRecovery)) {
-    // Generally we find it is confusing more than helpful to diagnose the
-    // invisible namespace.
-    // See https://github.com/llvm/llvm-project/issues/73893.
-    //
-    // However, we should diagnose when the users are trying to using an
-    // invisible namespace. So we handle the case specially here.
-    if (isa_and_nonnull<NamespaceDecl>(Corrected.getFoundDecl()) &&
-        Corrected.requiresImport()) {
-      DiagnoseInvisibleNamespace(Corrected, S);
-    } else if (DeclContext *DC = S.computeDeclContext(SS, false)) {
+    if (DeclContext *DC = S.computeDeclContext(SS, false)) {
       SmallString<32> CorrectedStr;
       llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
       Corrected.print(CorrectedOS, S.getLangOpts());
@@ -13325,8 +13294,7 @@ bool Sema::CheckUsingShadowDecl(BaseUsingDecl *BUD, NamedDecl *Orig,
       FoundEquivalentDecl = true;
     }
 
-    if (isVisible(D))
-      (isa<TagDecl>(D) ? Tag : NonTag) = D;
+    (isa<TagDecl>(D) ? Tag : NonTag) = D;
   }
 
   if (FoundEquivalentDecl)
@@ -14413,14 +14381,14 @@ Decl *Sema::ActOnNamespaceAliasDef(Scope *S, SourceLocation NamespaceLoc,
       // namespace; check that it matches.
       if (AD->getNamespace()->Equals(getNamespaceDecl(ND))) {
         Prev = AD;
-      } else if (isVisible(PrevDecl)) {
+      } else {
         Diag(AliasLoc, diag::err_redefinition_different_namespace_alias)
           << Alias;
         Diag(AD->getLocation(), diag::note_previous_namespace_alias)
           << AD->getNamespace();
         return nullptr;
       }
-    } else if (isVisible(PrevDecl)) {
+    } else {
       unsigned DiagID = isa<NamespaceDecl>(PrevDecl->getUnderlyingDecl())
                             ? diag::err_redefinition
                             : diag::err_redefinition_different_kind;
@@ -20275,8 +20243,6 @@ MSPropertyDecl *Sema::HandleMSProperty(Scope *S, RecordDecl *Record,
   if (NewPD->isInvalidDecl())
     Record->setInvalidDecl();
 
-  if (D.getDeclSpec().isModulePrivateSpecified())
-    NewPD->setModulePrivate();
 
   if (NewPD->isInvalidDecl() && PrevDecl) {
     // Don't introduce NewFD into scope; there's already something

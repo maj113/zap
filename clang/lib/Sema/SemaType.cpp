@@ -8283,43 +8283,6 @@ bool Sema::hasStructuralCompatLayout(Decl *D, Decl *Suggested) {
   return Ctx.IsEquivalent(D, Suggested);
 }
 
-bool Sema::hasAcceptableDefinition(NamedDecl *D, NamedDecl **Suggested,
-                                   AcceptableKind Kind, bool OnlyNeedComplete) {
-  // Without modules every definition is visible.
-  return true;
-}
-/// Determine whether there is any declaration of \p D that was ever a
-///        definition (perhaps before module merging) and is currently visible.
-/// \param D The definition of the entity.
-/// \param Suggested Filled in with the declaration that should be made visible
-///        in order to provide a definition of this entity.
-/// \param OnlyNeedComplete If \c true, we only need the type to be complete,
-///        not defined. This only matters for enums with a fixed underlying
-///        type, since in all other cases, a type is complete if and only if it
-///        is defined.
-bool Sema::hasVisibleDefinition(NamedDecl *D, NamedDecl **Suggested,
-                                bool OnlyNeedComplete) {
-  return hasAcceptableDefinition(D, Suggested, Sema::AcceptableKind::Visible,
-                                 OnlyNeedComplete);
-}
-
-/// Determine whether there is any declaration of \p D that was ever a
-///        definition (perhaps before module merging) and is currently
-///        reachable.
-/// \param D The definition of the entity.
-/// \param Suggested Filled in with the declaration that should be made
-/// reachable
-///        in order to provide a definition of this entity.
-/// \param OnlyNeedComplete If \c true, we only need the type to be complete,
-///        not defined. This only matters for enums with a fixed underlying
-///        type, since in all other cases, a type is complete if and only if it
-///        is defined.
-bool Sema::hasReachableDefinition(NamedDecl *D, NamedDecl **Suggested,
-                                  bool OnlyNeedComplete) {
-  return hasAcceptableDefinition(D, Suggested, Sema::AcceptableKind::Reachable,
-                                 OnlyNeedComplete);
-}
-
 /// Locks in the inheritance model for the given class and all of its bases.
 static void assignInheritanceModel(Sema &S, CXXRecordDecl *RD) {
   RD = RD->getMostRecentDecl();
@@ -8385,20 +8348,8 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
                      (!AcceptSizeless && T->isSizelessBuiltinType()));
 
   // If we have a complete type, we're done.
-  if (!Incomplete) {
-    NamedDecl *Suggested = nullptr;
-    if (Def &&
-        !hasReachableDefinition(Def, &Suggested, /*OnlyNeedComplete=*/true)) {
-      // If the user is going to see an error here, recover by making the
-      // definition visible.
-      bool TreatAsComplete = Diagnoser && !isSFINAEContext();
-      if (Diagnoser && Suggested)
-        diagnoseMissingImport(Loc, Suggested, MissingImportKind::Definition,
-                              /*Recover*/ TreatAsComplete);
-      return !TreatAsComplete;
-    }
+  if (!Incomplete)
     return false;
-  }
 
   TagDecl *Tag = dyn_cast_or_null<TagDecl>(Def);
   ObjCInterfaceDecl *IFace = dyn_cast_or_null<ObjCInterfaceDecl>(Def);

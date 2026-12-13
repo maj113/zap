@@ -951,7 +951,7 @@ static bool shouldAddReversedEqEq(Sema &S, SourceLocation OpLoc,
     auto *NotEqFD = Op->getAsFunction();
     if (auto *UD = dyn_cast<UsingShadowDecl>(Op))
       NotEqFD = UD->getUnderlyingDecl()->getAsFunction();
-    if (FunctionsCorrespond(S.Context, EqFD, NotEqFD) && S.isVisible(NotEqFD) &&
+    if (FunctionsCorrespond(S.Context, EqFD, NotEqFD) &&
         declaresSameEntity(cast<Decl>(EqFD->getEnclosingNamespaceContext()),
                            cast<Decl>(Op->getLexicalDeclContext())))
       return false;
@@ -1058,11 +1058,6 @@ OverloadKind Sema::CheckOverload(Scope *S, FunctionDecl *New,
       OldD = cast<UsingShadowDecl>(OldD)->getTargetDecl();
     }
 
-    // A using-declaration does not conflict with another declaration
-    // if one of them is hidden.
-    if ((OldIsUsingDecl || NewIsUsingDecl) && !isVisible(*I))
-      continue;
-
     // If either declaration was introduced by a using declaration,
     // we'll need to use slightly different rules for matching.
     // Essentially, these rules are the normal rules, except that
@@ -1078,10 +1073,6 @@ OverloadKind Sema::CheckOverload(Scope *S, FunctionDecl *New,
           HideUsingShadowDecl(S, cast<UsingShadowDecl>(*I));
           continue;
         }
-
-        if (!isa<FunctionTemplateDecl>(OldD) &&
-            !shouldLinkPossiblyHiddenDecl(*I, New))
-          continue;
 
         Match = *I;
         return OverloadKind::Match;

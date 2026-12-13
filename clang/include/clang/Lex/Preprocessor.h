@@ -1969,29 +1969,6 @@ public:
                                      const TargetInfo &TargetInfo,
                                      const Module &M, DiagnosticsEngine &Diags);
 
-  // Module inclusion testing.
-  /// Find the module that owns the source or header file that
-  /// \p Loc points to. If the location is in a file that was included
-  /// into a module, or is outside any module, returns nullptr.
-  Module *getModuleForLocation(SourceLocation Loc, bool AllowTextual);
-
-  /// We want to produce a diagnostic at location IncLoc concerning an
-  /// unreachable effect at location MLoc (eg, where a desired entity was
-  /// declared or defined). Determine whether the right way to make MLoc
-  /// reachable is by #include, and if so, what header should be included.
-  ///
-  /// This is not necessarily fast, and might load unexpected module maps, so
-  /// should only be called by code that intends to produce an error.
-  ///
-  /// \param IncLoc The location at which the missing effect was detected.
-  /// \param MLoc A location within an unimported module at which the desired
-  ///        effect occurred.
-  /// \return A file that can be #included to provide the desired effect. Null
-  ///         if no such file could be determined or if a #include is not
-  ///         appropriate (eg, if a module should be imported instead).
-  OptionalFileEntryRef getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
-                                                        SourceLocation MLoc);
-
 private:
   // Macro handling.
   void HandleDefineDirective(Token &Tok, bool ImmediatelyAfterHeaderGuard);
