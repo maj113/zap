@@ -16216,7 +16216,7 @@ static bool GetMatchingCType(
     const IdentifierInfo *ArgumentKind, const Expr *TypeExpr,
     const ASTContext &Ctx,
     const llvm::DenseMap<Sema::TypeTagMagicValue, Sema::TypeTagData>
-        *MagicValues,
+        &MagicValues,
     bool &FoundWrongKind, Sema::TypeTagData &TypeInfo,
     bool isConstantEvaluated) {
   FoundWrongKind = false;
@@ -16243,13 +16243,10 @@ static bool GetMatchingCType(
     return false;
   }
 
-  if (!MagicValues)
-    return false;
-
   llvm::DenseMap<Sema::TypeTagMagicValue,
                  Sema::TypeTagData>::const_iterator I =
-      MagicValues->find(std::make_pair(ArgumentKind, MagicValue));
-  if (I == MagicValues->end())
+      MagicValues.find(std::make_pair(ArgumentKind, MagicValue));
+  if (I == MagicValues.end())
     return false;
 
   TypeInfo = I->second;
@@ -16260,12 +16257,8 @@ void Sema::RegisterTypeTagForDatatype(const IdentifierInfo *ArgumentKind,
                                       uint64_t MagicValue, QualType Type,
                                       bool LayoutCompatible,
                                       bool MustBeNull) {
-  if (!TypeTagForDatatypeMagicValues)
-    TypeTagForDatatypeMagicValues.reset(
-        new llvm::DenseMap<TypeTagMagicValue, TypeTagData>);
-
   TypeTagMagicValue Magic(ArgumentKind, MagicValue);
-  (*TypeTagForDatatypeMagicValues)[Magic] =
+  TypeTagForDatatypeMagicValues[Magic] =
       TypeTagData(Type, LayoutCompatible, MustBeNull);
 }
 
@@ -16304,7 +16297,7 @@ void Sema::CheckArgumentWithTypeTag(const ArgumentWithTypeTagAttr *Attr,
   bool FoundWrongKind;
   TypeTagData TypeInfo;
   if (!GetMatchingCType(ArgumentKind, TypeTagExpr, Context,
-                        TypeTagForDatatypeMagicValues.get(), FoundWrongKind,
+                        TypeTagForDatatypeMagicValues, FoundWrongKind,
                         TypeInfo, isConstantEvaluatedContext())) {
     if (FoundWrongKind)
       Diag(TypeTagExpr->getExprLoc(),

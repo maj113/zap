@@ -53,6 +53,7 @@
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Sema/AnalysisBasedWarnings.h"
 #include "clang/Sema/Attr.h"
+#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/CleanupInfo.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/ExternalSemaSource.h"
@@ -125,7 +126,6 @@ class ASTReader;
 class ASTWriter;
 class CXXBasePath;
 class CXXBasePaths;
-class CXXFieldCollector;
 enum class ComparisonCategoryType : unsigned char;
 class ConstraintSatisfaction;
 class DarwinSDKInfo;
@@ -2780,8 +2780,7 @@ private:
                                    Expr *Init);
 
   /// A map from magic value to type information.
-  std::unique_ptr<llvm::DenseMap<TypeTagMagicValue, TypeTagData>>
-      TypeTagForDatatypeMagicValues;
+  llvm::DenseMap<TypeTagMagicValue, TypeTagData> TypeTagForDatatypeMagicValues;
 
   /// Peform checks on a call of a function with argument_with_type_tag
   /// or pointer_with_type_tag attributes.
@@ -6126,7 +6125,7 @@ public:
   SmallVector<InventedTemplateParameterInfo, 4> InventedParameterInfos;
 
   /// FieldCollector - Collects CXXFieldDecls during parsing of C++ classes.
-  std::unique_ptr<CXXFieldCollector> FieldCollector;
+  CXXFieldCollector FieldCollector;
 
   typedef llvm::SmallSetVector<const NamedDecl *, 16> NamedDeclSetType;
   /// Set containing all declared private fields that are not used.
@@ -6137,7 +6136,7 @@ public:
   /// PureVirtualClassDiagSet - a set of class declarations which we have
   /// emitted a list of pure virtual functions. Used to prevent emitting the
   /// same list more than once.
-  std::unique_ptr<RecordDeclSetTy> PureVirtualClassDiagSet;
+  RecordDeclSetTy PureVirtualClassDiagSet;
 
   typedef LazyVector<CXXConstructorDecl *,
                      &ExternalSemaSource::ReadDelegatingConstructors, 2, 2>

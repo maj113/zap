@@ -33,7 +33,6 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/LiteralSupport.h"
 #include "clang/Lex/Preprocessor.h"
-#include "clang/Sema/CXXFieldCollector.h"
 #include "clang/Sema/DeclSpec.h"
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/Initialization.h"
@@ -3758,7 +3757,7 @@ Sema::ActOnCXXMemberDeclarator(Scope *S, AccessSpecifier AS, Declarator &D,
 
   if (isInstField) {
     FieldDecl *FD = cast<FieldDecl>(Member);
-    FieldCollector->Add(FD);
+    FieldCollector.Add(FD);
 
     if (!Diags.isIgnored(diag::warn_unused_private_field, FD->getLocation()) &&
         IsUnusedPrivateField(FD)) {
@@ -6075,7 +6074,7 @@ bool Sema::RequireNonAbstractType(SourceLocation Loc, QualType T,
 void Sema::DiagnoseAbstractType(const CXXRecordDecl *RD) {
   // Check if we've already emitted the list of pure virtual functions
   // for this class.
-  if (PureVirtualClassDiagSet && PureVirtualClassDiagSet->count(RD))
+  if (PureVirtualClassDiagSet.count(RD))
     return;
 
   // If the diagnostic is suppressed, don't emit the notes. We're only
@@ -6113,9 +6112,7 @@ void Sema::DiagnoseAbstractType(const CXXRecordDecl *RD) {
     }
   }
 
-  if (!PureVirtualClassDiagSet)
-    PureVirtualClassDiagSet.reset(new RecordDeclSetTy);
-  PureVirtualClassDiagSet->insert(RD);
+  PureVirtualClassDiagSet.insert(RD);
 }
 
 namespace {
@@ -11213,8 +11210,8 @@ void Sema::ActOnFinishCXXMemberSpecification(
   ActOnFields(S, RLoc, TagDecl,
               llvm::ArrayRef(
                   // strict aliasing violation!
-                  reinterpret_cast<Decl **>(FieldCollector->getCurFields()),
-                  FieldCollector->getCurNumFields()),
+                  reinterpret_cast<Decl **>(FieldCollector.getCurFields()),
+                  FieldCollector.getCurNumFields()),
               LBrac, RBrac, AttrList);
 
   CheckCompletedCXXClass(S, cast<CXXRecordDecl>(TagDecl));
