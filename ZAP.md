@@ -25,9 +25,11 @@ libstdc++ or libc++): the base layer is written on clang's type-trait builtins (
   checked tree cannot. Output is grouped by owning slice; exit status 1 if anything dangles. zap/main
   reports 0 over 5,087 files.
 - `python utils/zap/size.py REV...`: files and lines per directory, as a Markdown table.
-- `python utils/zap/build.py BUILD_DIR [--source WORKTREE]`: builds Zap on Windows (the llvm-pe
-  release workflow's configuration without ThinLTO) in a build slot, and installs
-  `BUILD_DIR/toolchain`.
+- `utils/zap/build/build.cmd --out BUILD_DIR [--jobs N]` (Linux: `build.sh`): builds Zap with the
+  build tool `utils/zap/build/build.cpp` (the reference app's `tools/build.cpp`) and the rules in
+  `utils/zap/build/rules` (the llvm-pe release workflow's configuration without ThinLTO; no configure
+  step) into `BUILD_DIR/toolchain`, with `bin/zap-build`, the tool compiled by the new clang, and on
+  Windows the import and load checks. Take a build slot first and pass its jobs (`--jobs 5`).
 - `python utils/zap/identity.py --zap TOOLCHAIN (--against TOOLCHAIN | --reference DIR)`: builds
   the reference app's Windows client, Linux client and Android `libapp.so` with each toolchain and compares
   the images with the reference app's `compare_image.py`; exit status 1 on any difference. The gate of every
@@ -123,15 +125,12 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `LICENSE.TXT`, `llvm/LICENSE.TXT`, `llvm/CREDITS.TXT`, `clang/LICENSE.TXT`, `lld/LICENSE.TXT`, `compiler-rt/LICENSE.TXT`, `compiler-rt/CREDITS.TXT`, `third-party/siphash/LICENSE.txt` | Licences and notices of the retained code. |
 | `README.md`, `ZAP.md` | What Zap is; this whitelist. |
 | `.clang-format`, `.clang-tidy`, `.gitattributes`, `.gitignore`, `.clang-format-ignore` | Formatting and checkout settings for the retained sources. |
-| `cmake/Modules` | Shared CMake helpers (version, policies, toolchain dirs, compiler-rt lookup) used by llvm, clang, lld, compiler-rt and runtimes. |
-| `runtimes`, `llvm/runtimes` | The bootstrapping build that compiles compiler-rt per target triple, so one build produces the x86-64 and AArch64 builtins and profile runtimes. Cut to compiler-rt only. |
 | `third-party/siphash` | SipHash for `llvm/Support/SipHash` (pointer-authentication discriminators, stable hashes). |
-| `utils/zap` | `closure.py`, `size.py`, `build.py` and `identity.py`. |
-| `llvm/CMakeLists.txt`, `llvm/cmake` | The build: projects clang and lld, runtime compiler-rt, targets X86 and AArch64. Options for deleted features, tests, docs, bindings, plugins, the libLLVM/LLVM-C dylibs, llvm-config, module maps and MLGO are gone. |
-| `llvm/include/llvm/Config` | Generated configuration headers (`config.h`, `llvm-config.h`, `Targets.def`, ...). |
+| `utils/zap` | `closure.py`, `size.py`, `identity.py` (with `slot.py`, the build slots), the checks `audit_imports.py` and `check_loads.py`. |
+| `utils/zap/build` | The build: the build tool (`build.cpp`, the reference app's `tools/build.cpp` byte for byte, and the the reference app headers it includes), its launchers, the bootstrap pin, the rules (libraries, tools, TableGen tables, precompiled headers, the toolchain) and `config/`, the headers CMake's configure wrote for a Windows and a Linux host. No configure step. |
 | `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). the reference app's build runs it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Only `merge` of instrumentation profiles (`-o`/`--output`, `--sparse`, inputs, `@` response files) with a hand-written argv parser; `show`, `overlap` and `order` are deleted (profile checks use the pinned toolchain's llvm-profdata). |
-| `llvm/tools/llvm-driver` | Optional multicall binary (`LLVM_TOOL_LLVM_DRIVER_BUILD`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
+| `llvm/tools/llvm-driver` | Optional multicall binary (`build.cmd --option multicall`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
 | `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. Emitters of deleted targets and features are gone. |
 | `clang/utils/TableGen` | `clang-tblgen`: generates clang's attribute, diagnostic, builtin and option tables (ZapClang kept it for the same reason). |
 
@@ -262,8 +261,8 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 - Measured (ZapExec, all slots held): a per-job native process costs 1.15 ms of CPU against 3.01 ms
   for `CreateProcessW` of a Win32 image; a job through a pooled worker costs 0.02 ms.
 
-**Built so far:** one multicall binary (`build.py --multicall`: `bin/zap.exe`, LLVM's llvm-driver,
-with clang, clang++, lld-link, ld.lld, llvm-ar and llvm-profdata as hard links; 68 MB against 120 MB
+**Built so far:** one multicall binary (`build.cmd --option multicall`: `bin/zap.exe`, LLVM's llvm-driver,
+with clang, clang++, lld-link, ld.lld, llvm-ar and llvm-profdata as copies; 68 MB against 120 MB
 for the four tools, start-up within 1 ms of each tool's; identity 3/3), no initializer before main
 in Zap's own code (`LLVM_NO_DESTROY`, constexpr constructors, first-use construction; what remains
 in the link maps is the static C++ library's locale and stream setup, which goes with the no-CRT
@@ -345,7 +344,7 @@ Headers, clang/include, lld, llvm/tools, clang/tools: 4,022 files). Raw numbers:
 ### Windows imports outside ntdll/kernel32/kernelbase (resolved, ZapImports)
 
 Zap's Windows executables import only ntdll.dll and kernel32.dll, and every tool's process loads
-only its image, ntdll, kernel32 and kernelbase (was 15 to 35 DLLs). `utils/zap/build.py` checks
+only its image, ntdll, kernel32 and kernelbase (was 15 to 35 DLLs). The build (`utils/zap/build`) checks
 both at every build: `audit_imports.py` (import and delay-load directories) and `check_loads.py`
 (cdb ModLoad lines for clang COFF/ELF/AArch64-ELF compiles, lld-link, ld.lld, ld64.lld when
 installed, llvm-ar, llvm-lib, llvm-profdata). Report: `android/ZapImports-p2.md`.
@@ -449,12 +448,15 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   `-fexec-charset` go.
 - `Frontend/{OpenMP,Directive,Atomic,Offloading}`, `Frontend/HLSL` and `Frontend/OpenACC` are
   deleted (TableGen's directive emitter with them).
-- Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
-  targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
-  `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
-  binaries, and a direct per-triple compiler-rt build. The plan (the reference app's rules-driven build tool,
-  exported from CMake's graph and proven byte-identical before CMake goes) is in
-  `android/ZapCore-p2.md`.
+- Build: done (ZapBuildTool): CMake and `build.py` are gone; `utils/zap/build` builds the libraries,
+  tools and tables directly, byte-identical to the CMake build it replaced
+  (`android/ZapBuildTool.md`). `build.cmd --option NAME` selects build.py's modes: `lto_thin`,
+  `lto_full`, `profile` (BUILD/zap.profdata), `multicall` (`llvm-driver` as `bin/zap.exe`), and
+  ZapProfile's `trace` and `debuginfo`. compiler-rt has no rules yet: no Zap build made it (the
+  CMake build configured no runtimes), so its CMake went with the rest and its builtins and profile
+  sources stay. Rules for them come when Zap needs them; the first need is the profile runtime for
+  Zap's own PGO training run (an instrumented build, build.py's `--instrument`, which needs a host
+  with that runtime), then a host-triple rule for builtins and profile, verified on both systems.
 - TableGen: decide between build-time `llvm-tblgen`/`clang-tblgen` and checked-in generated tables.
 - `llvm-driver`: evaluate as the single Zap executable (Phase 4); `llvm-ar` and `llvm-profdata` as
   personalities of it.

@@ -324,6 +324,23 @@ def generated_from_templates(files):
         for suf in (".cmake", ".in"):
             if b.endswith(suf) and GENERATED_NAME_RE.match(b[: -len(suf)]):
                 out.add(b[: -len(suf)])
+        if f.startswith(RULES_CONFIG) and GENERATED_NAME_RE.match(b):
+            out.add(b)
+    return out
+
+
+RULES = "utils/zap/build/rules/"
+RULES_CONFIG = "utils/zap/build/config/"
+
+
+def generated_from_rules(texts):
+    """The files the build rules write into the tree (${generated}/...): generate and configure outputs."""
+    out = set()
+    for text in texts:
+        for word in re.findall(r"\$\{generated\}/\S+", text):
+            b = word.rsplit("/", 1)[-1]
+            if GENERATED_NAME_RE.match(b):
+                out.add(b)
     return out
 
 
@@ -421,6 +438,10 @@ def main():
     cm_items = [(f, contents[f].decode("utf-8", "replace")) for f in scan if CMAKE_FILE.search(f)]
     cfacts, per_file = collect_cmake(cm_items)
     cfacts["generated"] |= generated_from_templates(files)
+    rules = [f for f in files if f.startswith(RULES) and f.endswith(".txt")]
+    rule_texts = read_blobs(root, opt.rev, rules) if opt.rev else {f: open(os.path.join(root, f), "rb").read()
+                                                                   for f in rules}
+    cfacts["generated"] |= generated_from_rules(t.decode("utf-8", "replace") for t in rule_texts.values())
     cur_modules = {posixpath.basename(f)[:-6] for f in files if f.endswith(".cmake")}
     texts = dict(cm_items)
 
