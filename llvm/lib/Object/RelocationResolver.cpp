@@ -199,14 +199,9 @@ uint64_t resolveRelocation(RelocationResolver Resolver, const RelocationRef &R,
     int64_t Addend = 0;
     if (Obj->isELF()) {
       auto GetRelSectionType = [&]() -> unsigned {
-        if (auto *Elf32LEObj = dyn_cast<ELF32LEObjectFile>(Obj))
-          return Elf32LEObj->getRelSection(R.getRawDataRefImpl())->sh_type;
-        if (auto *Elf64LEObj = dyn_cast<ELF64LEObjectFile>(Obj))
-          return Elf64LEObj->getRelSection(R.getRawDataRefImpl())->sh_type;
-        if (auto *Elf32BEObj = dyn_cast<ELF32BEObjectFile>(Obj))
-          return Elf32BEObj->getRelSection(R.getRawDataRefImpl())->sh_type;
-        auto *Elf64BEObj = cast<ELF64BEObjectFile>(Obj);
-        return Elf64BEObj->getRelSection(R.getRawDataRefImpl())->sh_type;
+        return cast<ELF64LEObjectFile>(Obj)
+            ->getRelSection(R.getRawDataRefImpl())
+            ->sh_type;
       };
 
       if (GetRelSectionType() == ELF::SHT_RELA ||

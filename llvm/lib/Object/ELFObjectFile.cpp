@@ -52,20 +52,10 @@ ObjectFile::createELFObjectFile(MemoryBufferRef Obj, bool InitContent) {
   if (MaxAlignment < 2)
     return createError("Insufficient alignment");
 
-  if (Ident.first == ELF::ELFCLASS32) {
-    if (Ident.second == ELF::ELFDATA2LSB)
-      return createPtr<ELF32LE>(Obj, InitContent);
-    else if (Ident.second == ELF::ELFDATA2MSB)
-      return createPtr<ELF32BE>(Obj, InitContent);
-    else
-      return createError("Invalid ELF data");
-  } else if (Ident.first == ELF::ELFCLASS64) {
-    if (Ident.second == ELF::ELFDATA2LSB)
-      return createPtr<ELF64LE>(Obj, InitContent);
-    else if (Ident.second == ELF::ELFDATA2MSB)
-      return createPtr<ELF64BE>(Obj, InitContent);
-    else
-      return createError("Invalid ELF data");
-  }
-  return createError("Invalid ELF class");
+  // Zap reads 64-bit little-endian ELF only.
+  if (Ident.first != ELF::ELFCLASS64)
+    return createError("Invalid ELF class");
+  if (Ident.second != ELF::ELFDATA2LSB)
+    return createError("Invalid ELF data");
+  return createPtr<ELF64LE>(Obj, InitContent);
 }
