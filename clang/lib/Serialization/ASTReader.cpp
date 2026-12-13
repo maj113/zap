@@ -1599,8 +1599,6 @@ bool ASTReader::ReadVisibleDeclContextStorage(
     PendingModuleLocalVisibleUpdates[ID].push_back(UpdateData{&M, Data});
     break;
   case VisibleDeclContextStorageKind::TULocalVisible:
-    if (M.Kind == MK_MainFile)
-      TULocalUpdates[ID].push_back(UpdateData{&M, Data});
     break;
   }
   return false;
@@ -1983,7 +1981,7 @@ bool ASTReader::ReadSLocEntry(int ID) {
       return true;
 
     SourceLocation IncludeLoc = ReadSourceLocation(*F, Record[1]);
-    if (IncludeLoc.isInvalid() && F->Kind != MK_MainFile) {
+    if (IncludeLoc.isInvalid()) {
       // This is the module's main file.
       IncludeLoc = getImportLocation(F);
     }
@@ -2736,8 +2734,6 @@ bool ASTReader::shouldDisableValidationForFile(
   ModuleKind K = CurrentDeserializingModuleKind.value_or(M.Kind);
 
   switch (K) {
-  case MK_MainFile:
-  case MK_Preamble:
   case MK_PCH:
     return bool(DisableValidationKind & DisableValidationForModuleKind::PCH);
   case MK_ImplicitModule:
@@ -3198,7 +3194,7 @@ ASTReader::getModuleForRelocationChecks(ModuleFile &F, bool DirectoryCheck) {
   const bool IsImplicitModule = F.Kind == MK_ImplicitModule;
 
   if (!DirectoryCheck &&
-      (!IsImplicitModule || ModuleMgr.begin()->Kind == MK_MainFile))
+      !IsImplicitModule)
     return {std::nullopt, IgnoreError};
 
   const HeaderSearchOptions &HSOpts =
@@ -3829,8 +3825,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       case IDENTIFIER_OFFSET:
       case INTERESTING_IDENTIFIERS:
       case STATISTICS:
-      case PP_ASSUME_NONNULL_LOC:
-      case PP_CONDITIONAL_STACK:
       case PP_COUNTER_VALUE:
       case SOURCE_LOCATION_OFFSETS:
       case MODULE_OFFSET_MAP:
@@ -3960,20 +3954,8 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
     }
 
-    case UPDATE_TU_LOCAL_VISIBLE: {
-      if (F.Kind != MK_MainFile)
-        break;
-      unsigned Idx = 0;
-      GlobalDeclID ID = ReadDeclID(F, Record, Idx);
-      auto *Data = (const unsigned char *)Blob.data();
-      TULocalUpdates[ID].push_back(UpdateData{&F, Data});
-      // If we've already loaded the decl, perform the updates when we finish
-      // loading this block.
-      if (Decl *D = GetExistingDecl(ID))
-        PendingUpdateRecords.push_back(
-            PendingUpdateRecord(ID, D, /*JustLoaded=*/false));
+    case UPDATE_TU_LOCAL_VISIBLE:
       break;
-    }
 
     case CXX_ADDED_TEMPLATE_SPECIALIZATION: {
       unsigned Idx = 0;
@@ -4044,8 +4026,7 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
     case MODULAR_CODEGEN_DECLS:
       // FIXME: Skip reading this record if our ASTConsumer doesn't care about
       // them (ie: if we're not codegenerating this module).
-      if (F.Kind == MK_MainFile ||
-          getContext().getLangOpts().BuildingPCHWithObjectFile)
+      if (getContext().getLangOpts().BuildingPCHWithObjectFile)
         for (unsigned I = 0, N = Record.size(); I != N; /*in loop*/)
           EagerlyDeserializedDecls.push_back(ReadDeclID(F, Record, I));
       break;
@@ -4177,14 +4158,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       }
       break;
 
-    case PP_ASSUME_NONNULL_LOC: {
-      unsigned Idx = 0;
-      if (!Record.empty())
-        PP.setPreambleRecordedPragmaAssumeNonNullLoc(
-            ReadSourceLocation(F, Record, Idx));
-      break;
-    }
-
     case PP_UNSAFE_BUFFER_USAGE: {
       if (!Record.empty()) {
         SmallVector<SourceLocation, 64> SrcLocs;
@@ -4195,33 +4168,6 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       }
       break;
     }
-
-    case PP_CONDITIONAL_STACK:
-      if (!Record.empty()) {
-        unsigned Idx = 0, End = Record.size() - 1;
-        bool ReachedEOFWhileSkipping = Record[Idx++];
-        std::optional<Preprocessor::PreambleSkipInfo> SkipInfo;
-        if (ReachedEOFWhileSkipping) {
-          SourceLocation HashToken = ReadSourceLocation(F, Record, Idx);
-          SourceLocation IfTokenLoc = ReadSourceLocation(F, Record, Idx);
-          bool FoundNonSkipPortion = Record[Idx++];
-          bool FoundElse = Record[Idx++];
-          SourceLocation ElseLoc = ReadSourceLocation(F, Record, Idx);
-          SkipInfo.emplace(HashToken, IfTokenLoc, FoundNonSkipPortion,
-                           FoundElse, ElseLoc);
-        }
-        SmallVector<PPConditionalInfo, 4> ConditionalStack;
-        while (Idx < End) {
-          auto Loc = ReadSourceLocation(F, Record, Idx);
-          bool WasSkipping = Record[Idx++];
-          bool FoundNonSkip = Record[Idx++];
-          bool FoundElse = Record[Idx++];
-          ConditionalStack.push_back(
-              {Loc, WasSkipping, FoundNonSkip, FoundElse});
-        }
-        PP.setReplayablePreambleConditionalStack(ConditionalStack, SkipInfo);
-      }
-      break;
 
     case PP_COUNTER_VALUE:
       if (!Record.empty() && Listener)
@@ -4303,9 +4249,8 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
             std::errc::illegal_byte_sequence,
             "Invalid PENDING_IMPLICIT_INSTANTIATIONS block");
 
-      // For standard C++20 module, we will only reads the instantiations
-      // if it is the main file.
-      if (!F.StandardCXXModule || F.Kind == MK_MainFile) {
+      // Standard C++20 modules do not provide their pending instantiations.
+      if (!F.StandardCXXModule) {
         for (unsigned I = 0, N = Record.size(); I != N; /* in loop */) {
           PendingInstantiations.push_back(
               {ReadDeclID(F, Record, I),
@@ -4500,8 +4445,7 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
 
     case VTABLES_TO_EMIT:
-      if (F.Kind == MK_MainFile ||
-          getContext().getLangOpts().BuildingPCHWithObjectFile)
+      if (getContext().getLangOpts().BuildingPCHWithObjectFile)
         for (unsigned I = 0, N = Record.size(); I != N;)
           VTablesToEmit.push_back(ReadDeclID(F, Record, I));
       break;
@@ -5156,7 +5100,7 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
 
   // Builtins and library builtins have already been initialized. Mark all
   // identifiers as out-of-date, so that they are deserialized on first use.
-  if (Type == MK_PCH || Type == MK_Preamble || Type == MK_MainFile)
+  if (Type == MK_PCH)
     for (auto &Id : PP.getIdentifierTable())
       Id.second->setOutOfDate(true);
 
@@ -5193,18 +5137,6 @@ ASTReader::ASTReadResult ASTReader::ReadAST(ModuleFileName FileName,
 
   if (DeserializationListener)
     DeserializationListener->ReaderInitialized(this);
-
-  ModuleFile &PrimaryModule = ModuleMgr.getPrimaryModule();
-  if (PrimaryModule.OriginalSourceFileID.isValid()) {
-    // If this AST file is a precompiled preamble, then set the
-    // preamble file ID of the source manager to the file source file
-    // from which the preamble was built.
-    if (Type == MK_Preamble) {
-      SourceMgr.setPreambleFileID(PrimaryModule.OriginalSourceFileID);
-    } else if (Type == MK_MainFile) {
-      SourceMgr.setMainFileID(PrimaryModule.OriginalSourceFileID);
-    }
-  }
 
   // For any Objective-C class definitions we have already loaded, make sure
   // that we load any additional categories.
@@ -5263,9 +5195,6 @@ static unsigned moduleKindForDiagnostic(ModuleKind Kind) {
   case MK_ExplicitModule:
   case MK_PrebuiltModule:
     return 1; // module
-  case MK_MainFile:
-  case MK_Preamble:
-    return 2; // main source file
   }
   llvm_unreachable("unknown module kind");
 }
@@ -6498,7 +6427,7 @@ Module *ASTReader::getSubmodule(uint32_t GlobalID) {
       if (!ContextObj)
         break;
       // Standard C++ module has its own way to initialize variables.
-      if (!F.StandardCXXModule || F.Kind == MK_MainFile) {
+      if (!F.StandardCXXModule) {
         SmallVector<GlobalDeclID, 16> Inits;
         for (unsigned I = 0; I < Record.size(); /*in loop*/)
           Inits.push_back(ReadDeclID(F, Record, I));

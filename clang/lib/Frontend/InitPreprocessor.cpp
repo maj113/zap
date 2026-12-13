@@ -1406,10 +1406,6 @@ void clang::InitializePreprocessor(Preprocessor &PP,
     AddImplicitInputs(Builder);
   }
 
-  // Instruct the preprocessor to skip the preamble.
-  PP.setSkipMainFilePreamble(InitOpts.PrecompiledPreambleBytes.first,
-                             InitOpts.PrecompiledPreambleBytes.second);
-
   // Copy PredefinedBuffer into the Preprocessor.
   PP.setPredefines(std::move(PredefineBuffer));
 

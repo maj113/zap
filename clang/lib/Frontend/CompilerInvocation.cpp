@@ -1289,7 +1289,6 @@ static const auto &getFrontendActionTable() {
       {frontend::GeneratePCH, OPT_emit_pch},
       {frontend::InitOnly, OPT_init_only},
       {frontend::ParseSyntaxOnly, OPT_fsyntax_only},
-      {frontend::PrintPreamble, OPT_print_preamble},
       {frontend::PrintPreprocessedInput, OPT_E},
       {frontend::RunPreprocessorOnly, OPT_Eonly},
   };
@@ -2102,7 +2101,6 @@ static bool isStrictlyPreprocessorAction(frontend::ActionKind Action) {
   case frontend::DumpRawTokens:
   case frontend::DumpTokens:
   case frontend::InitOnly:
-  case frontend::PrintPreamble:
   case frontend::PrintPreprocessedInput:
   case frontend::RunPreprocessorOnly:
     return true;
@@ -2122,22 +2120,6 @@ static bool ParsePreprocessorArgs(PreprocessorOptions &Opts, ArgList &Args,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef PREPROCESSOR_OPTION_WITH_MARSHALLING
-
-  if (const Arg *A = Args.getLastArg(OPT_preamble_bytes_EQ)) {
-    StringRef Value(A->getValue());
-    size_t Comma = Value.find(',');
-    unsigned Bytes = 0;
-    unsigned EndOfLine = 0;
-
-    if (Comma == StringRef::npos ||
-        Value.substr(0, Comma).getAsInteger(10, Bytes) ||
-        Value.substr(Comma + 1).getAsInteger(10, EndOfLine))
-      Diags.Report(diag::err_drv_preamble_format);
-    else {
-      Opts.PrecompiledPreambleBytes.first = Bytes;
-      Opts.PrecompiledPreambleBytes.second = (EndOfLine != 0);
-    }
-  }
 
   // Add macros from the command line.
   for (const auto *A : Args.filtered(OPT_D, OPT_U)) {

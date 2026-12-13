@@ -162,9 +162,6 @@ Preprocessor::Preprocessor(const PreprocessorOptions &PPOpts,
   // override with `enableIncrementalProcessing` if desired.
   IncrementalProcessing = LangOpts.IncrementalExtensions;
 
-  if (this->PPOpts.GeneratePreamble)
-    PreambleConditionalStack.startRecording();
-
   MaxTokens = LangOpts.MaxTokens;
 }
 
@@ -515,8 +512,8 @@ void Preprocessor::EnterMainSourceFile() {
     // Enter the main file source buffer.
     EnterSourceFile(MainFileID, nullptr, SourceLocation());
 
-    // If we've been asked to skip bytes in the main file (e.g., as part of a
-    // precompiled preamble), do so now.
+    // If we've been asked to skip bytes in the main file (a module map's
+    // contents after its line marker), do so now.
     if (SkipMainFilePreamble.first > 0)
       CurLexer->SetByteOffset(SkipMainFilePreamble.first,
                               SkipMainFilePreamble.second);
@@ -604,23 +601,6 @@ void Preprocessor::EnterDeferredGMFInputs(SourceLocation IncludeLoc) {
   DeferredGMFInputsFileID =
       SourceMgr.createFileID(std::move(MB), SrcMgr::C_User, 0, 0, IncludeLoc);
   EnterSourceFile(DeferredGMFInputsFileID, nullptr, IncludeLoc);
-}
-
-void Preprocessor::replayPreambleConditionalStack() {
-  // Restore the conditional stack from the preamble, if there is one.
-  if (PreambleConditionalStack.isReplaying()) {
-    assert(CurPPLexer &&
-           "CurPPLexer is null when calling replayPreambleConditionalStack.");
-    CurPPLexer->setConditionalLevels(PreambleConditionalStack.getStack());
-    PreambleConditionalStack.doneReplaying();
-    if (PreambleConditionalStack.reachedEOFWhileSkipping())
-      SkipExcludedConditionalBlock(
-          PreambleConditionalStack.SkipInfo->HashTokenLoc,
-          PreambleConditionalStack.SkipInfo->IfTokenLoc,
-          PreambleConditionalStack.SkipInfo->FoundNonSkipPortion,
-          PreambleConditionalStack.SkipInfo->FoundElse,
-          PreambleConditionalStack.SkipInfo->ElseLoc);
-  }
 }
 
 void Preprocessor::EndSourceFile() {

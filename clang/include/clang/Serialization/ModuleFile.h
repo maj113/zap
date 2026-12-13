@@ -50,12 +50,6 @@ enum ModuleKind {
   /// File is a PCH file treated as such.
   MK_PCH,
 
-  /// File is a PCH file treated as the preamble.
-  MK_Preamble,
-
-  /// File is a PCH file treated as the actual main file.
-  MK_MainFile,
-
   /// File is from a prebuilt module path.
   MK_PrebuiltModule
 };

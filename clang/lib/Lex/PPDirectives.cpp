@@ -567,11 +567,8 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
   assert(CurPPLexer && "Conditional PP block must be in a file!");
   assert(CurLexer && "Conditional PP block but no current lexer set!");
 
-  if (PreambleConditionalStack.reachedEOFWhileSkipping())
-    PreambleConditionalStack.clearSkipInfo();
-  else
-    CurPPLexer->pushConditionalLevel(IfTokenLoc, /*isSkipping*/ false,
-                                     FoundNonSkipPortion, FoundElse);
+  CurPPLexer->pushConditionalLevel(IfTokenLoc, /*isSkipping*/ false,
+                                   FoundNonSkipPortion, FoundElse);
 
   // Enter raw mode to disable identifier lookup (and thus macro expansion),
   // disabling warnings, etc.
@@ -674,10 +671,6 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
         // We don't emit errors for unterminated conditionals here,
         // Lexer::LexEndOfFile can do that properly.
         // Just return and let the caller lex after this #include.
-        if (PreambleConditionalStack.isRecording())
-          PreambleConditionalStack.SkipInfo.emplace(HashTokenLoc, IfTokenLoc,
-                                                    FoundNonSkipPortion,
-                                                    FoundElse, ElseLoc);
         break;
       }
 
@@ -943,9 +936,7 @@ void Preprocessor::SkipExcludedConditionalBlock(SourceLocation HashTokenLoc,
   // the #if block.
   CurPPLexer->LexingRawMode = false;
 
-  // The last skipped range isn't actually skipped yet if it's truncated
-  // by the end of the preamble; we'll resume parsing after the preamble.
-  if (Callbacks && (Tok.isNot(tok::eof) || !isRecordingPreamble()))
+  if (Callbacks)
     Callbacks->SourceRangeSkipped(
         SourceRange(HashTokenLoc, endLoc.isValid()
                                       ? endLoc
@@ -2537,18 +2528,6 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
     else
       Action = (UsableClangHeaderModule && !getLangOpts().CompilingPCH) ? Import
                                                                         : Skip;
-  }
-
-  // Check for circular inclusion of the main file.
-  // We can't generate a consistent preamble with regard to the conditional
-  // stack if the main file is included again as due to the preamble bounds
-  // some directives (e.g. #endif of a header guard) will never be seen.
-  // Since this will lead to confusing errors, avoid the inclusion.
-  if (Action == Enter && File && PreambleConditionalStack.isRecording() &&
-      SourceMgr.isMainFile(File->getFileEntry())) {
-    Diag(FilenameTok.getLocation(),
-         diag::err_pp_including_mainfile_in_preamble);
-    return {ImportAction::None};
   }
 
   if (Callbacks && !IsImportDecl) {

@@ -403,13 +403,7 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
   // instantiation or a _Pragma.
   if (PragmaAssumeNonNullLoc.isValid() &&
       !isEndOfMacro && !(CurLexer && CurLexer->Is_PragmaLexer)) {
-    // If we're at the end of generating a preamble, we should record the
-    // unterminated \#pragma clang assume_nonnull so we can restore it later
-    // when the preamble is loaded into the main file.
-    if (isRecordingPreamble() && isInPrimaryFile())
-      PreambleRecordedPragmaAssumeNonNullLoc = PragmaAssumeNonNullLoc;
-    else
-      Diag(PragmaAssumeNonNullLoc, diag::err_pp_eof_in_assume_nonnull);
+    Diag(PragmaAssumeNonNullLoc, diag::err_pp_eof_in_assume_nonnull);
     // Recover by leaving immediately.
     PragmaAssumeNonNullLoc = SourceLocation();
   }
@@ -430,15 +424,9 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
       SourceMgr.setNumCreatedFIDsForFileID(CurPPLexer->getFileID(), NumFIDs);
     }
 
-    bool ExitedFromPredefinesFile = false;
     FileID ExitedFID;
-    if (!isEndOfMacro && CurPPLexer) {
+    if (!isEndOfMacro && CurPPLexer)
       ExitedFID = CurPPLexer->getFileID();
-
-      assert(PredefinesFileID.isValid() &&
-             "HandleEndOfFile is called before PredefinesFileId is set");
-      ExitedFromPredefinesFile = (PredefinesFileID == ExitedFID);
-    }
 
     if (LeavingSubmodule) {
       // We're done with this submodule.
@@ -468,15 +456,6 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
       Callbacks->LexedFileChanged(CurPPLexer->getFileID(),
                                   PPCallbacks::LexedFileChangeReason::ExitFile,
                                   FileType, ExitedFID, Loc);
-    }
-
-    // Restore conditional stack as well as the recorded
-    // \#pragma clang assume_nonnull from the preamble right after exiting
-    // from the predefines file.
-    if (ExitedFromPredefinesFile) {
-      replayPreambleConditionalStack();
-      if (PreambleRecordedPragmaAssumeNonNullLoc.isValid())
-        PragmaAssumeNonNullLoc = PreambleRecordedPragmaAssumeNonNullLoc;
     }
 
     // Client should lex another token unless we generated an EOM.

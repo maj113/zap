@@ -113,21 +113,6 @@ public:
   /// compilation will not be rejected.
   bool AllowPCHWithDifferentModulesCachePath = false;
 
-  /// If non-zero, the implicit PCH include is actually a precompiled
-  /// preamble that covers this number of bytes in the main source file.
-  ///
-  /// The boolean indicates whether the preamble ends at the start of a new
-  /// line.
-  std::pair<unsigned, bool> PrecompiledPreambleBytes;
-
-  /// True indicates that a preamble is being generated.
-  ///
-  /// When the lexer is done, one of the things that need to be preserved is the
-  /// conditional #if stack, so the ASTWriter/ASTReader can save/restore it when
-  /// processing the rest of the file. Similarly, we track an unterminated
-  /// #pragma assume_nonnull.
-  bool GeneratePreamble = false;
-
   /// Whether to write comment locations into the PCH when building it.
   /// Reading the comments from the PCH can be a performance hit even if the
   /// clients don't use them.
@@ -203,7 +188,7 @@ public:
   DateTimeInitKind InitDateTimeMacros = DateTimeInitKind::Default;
 
 public:
-  PreprocessorOptions() : PrecompiledPreambleBytes(0, false) {}
+  PreprocessorOptions() = default;
 
   void addMacroDef(StringRef Name) {
     Macros.emplace_back(std::string(Name), false);
@@ -235,8 +220,6 @@ public:
     DependencyScanningModuleMapImports = false;
     LexEditorPlaceholders = true;
     RetainRemappedFileBuffers = true;
-    PrecompiledPreambleBytes.first = 0;
-    PrecompiledPreambleBytes.second = false;
     RetainExcludedConditionalBlocks = false;
   }
 };

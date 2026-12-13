@@ -148,8 +148,6 @@ def err_drv_invalid_gcc_output_type : Error<
 def err_drv_cc_print_options_failure : Error<
     "unable to open CC_PRINT_OPTIONS file: %0">;
 def err_drv_lto_without_lld : Error<"LTO requires -fuse-ld=lld">;
-def err_drv_preamble_format : Error<
-    "incorrect format for -preamble-bytes=N,END">;
 def err_drv_header_unit_extra_inputs : Error<
     "multiple inputs are not valid for header units (first extra '%0')">;
 def warn_invalid_ios_deployment_target : Warning<
