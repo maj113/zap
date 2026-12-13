@@ -15,7 +15,6 @@
 
 #include "clang/Basic/CFProtectionOptions.h"
 #include "clang/Basic/PointerAuthOptions.h"
-#include "clang/Basic/Sanitizers.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Frontend/Debug/Options.h"
 #include "llvm/Frontend/Driver/CodeGenOptions.h"
@@ -224,16 +223,6 @@ public:
     Forced,
   };
 
-  enum SanitizeDebugTrapReasonKind {
-    None,  ///< Trap Messages are omitted. This offers the smallest debug info
-           ///< size but at the cost of making traps hard to debug.
-    Basic, ///< Trap Message is fixed per SanitizerKind. Produces smaller debug
-           ///< info than `Detailed` but is not as helpful for debugging.
-    Detailed, ///< Trap Message includes more context (e.g. the expression being
-              ///< overflowed). This is more helpful for debugging but produces
-              ///< larger debug info than `Basic`.
-  };
-
   enum class BoolFromMem {
     Strict,   ///< In-memory bool values are assumed to be 0 or 1, and any other
               ///< value is UB.
@@ -402,26 +391,6 @@ public:
   /// they want to explain why they decided to apply or not apply a given
   /// transformation.
   OptRemark OptimizationRemarkAnalysis;
-
-  /// Set of sanitizer checks that are non-fatal (i.e. execution should be
-  /// continued when possible).
-  SanitizerSet SanitizeRecover;
-
-  /// Set of sanitizer checks that trap rather than diagnose.
-  SanitizerSet SanitizeTrap;
-
-  /// Set of sanitizer checks that can merge handlers (smaller code size at
-  /// the expense of debuggability).
-  SanitizerSet SanitizeMergeHandlers;
-
-  /// Set of thresholds in a range [0.0, 1.0]: the top hottest code responsible
-  /// for the given fraction of PGO counters will be excluded from sanitization
-  /// (0.0 [default] to skip none, 1.0 to skip all).
-  SanitizerMaskCutoffs SanitizeSkipHotCutoffs;
-
-  /// Set of sanitizer checks, for which the instrumentation will be annotated
-  /// with extra debug info.
-  SanitizerSet SanitizeAnnotateDebugInfo;
 
   std::optional<double> AllowRuntimeCheckSkipHotCutoff;
 
