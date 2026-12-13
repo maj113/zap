@@ -750,7 +750,6 @@ defm vctoolsdir : CEq<"vctoolsdir", "Set the location of the MSVC tools">;
 defm vctoolsversion : CEq<"vctoolsversion", "Select the MSVC tools version">;
 defm winsdkdir : CEq<"winsdkdir", "Set the location of the Windows SDK">;
 defm winsdkversion : CEq<"winsdkversion", "Select the Windows SDK version">;
-defm diasdkdir : CEq<"diasdkdir", "Set the location of the DIA SDK">;
 
 // The image.
 def noentry : CF<"no-entry">,
