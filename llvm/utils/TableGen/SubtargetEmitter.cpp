@@ -1478,53 +1478,86 @@ void SubtargetEmitter::emitSchedClassTables(SchedClassTables &SchedTables,
   }
   OS << "}; // " << Target << "ReadAdvanceTable\n";
 
-  // Pool all SchedClass names in a string table.
-  StringToOffsetTable StrTab;
-  unsigned InvalidNameOff = StrTab.GetOrAddStringOffset("InvalidSchedClass");
-
-  // Emit a SchedClass table for each processor.
+  // Most processors describe most classes alike, so the classes of all
+  // processors share one table of distinct descriptions, and each processor
+  // keeps an index into it per class.
+  // The first class is always invalid. We no way to distinguish it except by
+  // name and position.
+  assert(SchedModels.getSchedClass(0).Name == "NoInstrModel" &&
+         "invalid class not first");
+  std::vector<std::string> Descs;
+  StringMap<unsigned> DescIdx;
+  auto GetDescIdx = [&](std::string Desc) {
+    auto [It, New] = DescIdx.try_emplace(Desc, Descs.size());
+    if (New)
+      Descs.push_back(std::move(Desc));
+    return It->second;
+  };
+  std::vector<std::pair<StringRef, std::vector<unsigned>>> ProcIdxs;
   for (const auto &[Idx, Proc] : enumerate(SchedModels.procModels())) {
     if (!Proc.hasInstrSchedModel())
       continue;
 
     std::vector<MCSchedClassDesc> &SCTab =
         SchedTables.ProcSchedClasses[1 + Idx];
+    std::vector<unsigned> &Idxs =
+        ProcIdxs.emplace_back(Proc.ModelName, std::vector<unsigned>()).second;
+    Idxs.push_back(GetDescIdx(
+        (Twine(MCSchedClassDesc::InvalidNumMicroOps) +
+         ", false, false, false, 0, 0,  0, 0,  0, 0")
+            .str()));
+    for (unsigned SCIdx = 1, SCEnd = SCTab.size(); SCIdx != SCEnd; ++SCIdx) {
+      MCSchedClassDesc &MCDesc = SCTab[SCIdx];
+      std::string Desc;
+      raw_string_ostream DOS(Desc);
+      DOS << MCDesc.NumMicroOps << ", "
+          << (MCDesc.BeginGroup ? "true" : "false") << ", "
+          << (MCDesc.EndGroup ? "true" : "false") << ", "
+          << (MCDesc.RetireOOO ? "true" : "false") << ", "
+          << format("%2d", MCDesc.ReadAdvanceIdx) << ", "
+          << format("%2d", MCDesc.WriteProcResIdx) << ", "
+          << format("%2d", MCDesc.WriteLatencyIdx) << ", "
+          << MCDesc.NumReadAdvanceEntries << ", "
+          << static_cast<unsigned>(MCDesc.NumWriteProcResEntries) << ", "
+          << static_cast<unsigned>(MCDesc.NumWriteLatencyEntries);
+      Idxs.push_back(GetDescIdx(std::move(Desc)));
+    }
+  }
+  if (Descs.size() > UINT16_MAX)
+    PrintFatalError("too many distinct scheduling class descriptions");
 
-    OS << "\n// {Name, NumMicroOps, BeginGroup, EndGroup, RetireOOO,"
+  if (!Descs.empty()) {
+    OS << "\n// {NumMicroOps, BeginGroup, EndGroup, RetireOOO,"
        << " ReadAdvanceIdx, WriteProcResIdx, WriteLatencyIdx,"
        << " NumReadAdvanceEntries, NumWriteProcResEntries,"
        << " NumWriteLatencyEntries}\n";
-    OS << "static const llvm::MCSchedClassDesc " << Proc.ModelName
-       << "SchedClasses[] = {\n";
-
-    // The first class is always invalid. We no way to distinguish it except by
-    // name and position.
-    assert(SchedModels.getSchedClass(0).Name == "NoInstrModel" &&
-           "invalid class not first");
-    OS << "  {DBGFIELD(" << InvalidNameOff << ")  "
-       << MCSchedClassDesc::InvalidNumMicroOps
-       << ", false, false, false, 0, 0,  0, 0,  0, 0},\n";
-
-    for (unsigned SCIdx = 1, SCEnd = SCTab.size(); SCIdx != SCEnd; ++SCIdx) {
-      MCSchedClassDesc &MCDesc = SCTab[SCIdx];
-      const CodeGenSchedClass &SchedClass = SchedModels.getSchedClass(SCIdx);
-      unsigned NameOff = StrTab.GetOrAddStringOffset(SchedClass.Name);
-      OS << "  {DBGFIELD(/*" << SchedClass.Name << "*/ " << NameOff << ") ";
-      if (SchedClass.Name.size() < 18)
-        OS.indent(18 - SchedClass.Name.size());
-      OS << MCDesc.NumMicroOps << ", " << (MCDesc.BeginGroup ? "true" : "false")
-         << ", " << (MCDesc.EndGroup ? "true" : "false") << ", "
-         << (MCDesc.RetireOOO ? "true" : "false") << ", "
-         << format("%2d", MCDesc.ReadAdvanceIdx) << ", "
-         << format("%2d", MCDesc.WriteProcResIdx) << ", "
-         << format("%2d", MCDesc.WriteLatencyIdx) << ", "
-         << MCDesc.NumReadAdvanceEntries << ", "
-         << static_cast<unsigned>(MCDesc.NumWriteProcResEntries) << ", "
-         << static_cast<unsigned>(MCDesc.NumWriteLatencyEntries) << "}, // #"
-         << SCIdx << '\n';
-    }
-    OS << "}; // " << Proc.ModelName << "SchedClasses\n";
+    OS << "static const llvm::MCSchedClassDesc " << Target
+       << "SchedClassDescs[] = {\n";
+    for (const auto &[I, Desc] : enumerate(Descs))
+      OS << "  {" << Desc << "}, // #" << I << '\n';
+    OS << "}; // " << Target << "SchedClassDescs\n";
   }
+
+  // Each processor's description of each class.
+  for (const auto &[ModelName, Idxs] : ProcIdxs) {
+    OS << "\nstatic const uint16_t " << ModelName << "SchedClasses[] = {";
+    for (const auto &[SCIdx, DIdx] : enumerate(Idxs))
+      OS << (SCIdx % 16 ? " " : "\n  ") << DIdx << ',';
+    OS << "\n}; // " << ModelName << "SchedClasses\n";
+  }
+
+  // Pool all SchedClass names in a string table.
+  StringToOffsetTable StrTab;
+  OS << "\n#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)\n"
+     << "static const uint32_t " << Target << "SchedClassNameOffs[] = {\n"
+     << "  " << StrTab.GetOrAddStringOffset("InvalidSchedClass") << ",\n";
+  for (unsigned SCIdx = 1, SCEnd = SchedModels.schedClasses().size();
+       SCIdx != SCEnd; ++SCIdx) {
+    StringRef Name = SchedModels.getSchedClass(SCIdx).Name;
+    OS << "  " << StrTab.GetOrAddStringOffset(Name) << ", // " << Name
+       << '\n';
+  }
+  OS << "};\n#endif\n";
 
   StrTab.EmitStringTableDef(OS, Target + "SchedClassNames");
 }
@@ -1577,14 +1610,17 @@ void SubtargetEmitter::emitProcessorModels(raw_ostream &OS) {
     OS << "  " << PM.Index << ", // Processor ID\n";
     if (PM.hasInstrSchedModel())
       OS << "  " << PM.ModelName << "ProcResources" << ",\n"
+         << "  " << Target << "SchedClassDescs" << ",\n"
          << "  " << PM.ModelName << "SchedClasses" << ",\n"
          << "  " << PM.ProcResourceDefs.size() + 1 << ",\n"
          << "  " << SchedModels.schedClasses().size() << ",\n";
     else
-      OS << "  nullptr, nullptr, 0, 0,"
+      OS << "  nullptr, nullptr, nullptr, 0, 0,"
          << " // No instruction-level machine model.\n";
     OS << "  DBGVAL_OR_NULLPTR(&" << Target
        << "SchedClassNames), // SchedClassNames\n";
+    OS << "  DBGVAL_OR_NULLPTR(" << Target
+       << "SchedClassNameOffs), // SchedClassNameOffs\n";
     if (PM.hasItineraries())
       OS << "  " << PM.ItinsDef->getName() << ",\n";
     else
