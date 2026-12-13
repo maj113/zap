@@ -33,10 +33,11 @@ copy llvm/LICENSE.TXT TO ${out}/toolchain
 copy llvm/LICENSE.TXT TO ${out}/toolchain/licenses/llvm
 copy clang/LICENSE.TXT TO ${out}/toolchain/licenses/clang
 copy lld/LICENSE.TXT TO ${out}/toolchain/licenses/lld
-# The build tool itself, compiled by the new clang: a release ships it as bin/zap-build, and the reference app's launchers run it
+# The build tool itself, compiled by the new clang: a release ships it as bin/zap-build, and the reference app's launchers run it.
+# It knows the hash of its source (${tool_source}): a checkout with the same tools/build.cpp compiles no tool of its own.
 set tool_options -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector
     -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld -nostdlib -MD -MF $depfile
-    -I ${source}/utils/zap/build/include -o $out $in
+    -DZAP_BUILD_TOOL_SOURCE=${tool_source} -I ${source}/utils/zap/build/include -o $out $in
 if windows
 generate ${bin}/zap-build.exe FROM utils/zap/build/build.cpp DEPENDS ${bin}/clang.exe ${bin}/lld-link.exe DEPFILE
     $out.d RUN ${bin}/clang.exe ${tool_options} -mno-stack-arg-probe -Wl,--entry=start,--subsystem=console,ntdll.lib,kernel32.lib
