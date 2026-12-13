@@ -14,7 +14,6 @@
 #include "llvm/ADT/APFixedPoint.h"
 #include "llvm/ADT/APFloat.h"
 
-#include <cmath>
 
 namespace llvm {
 
@@ -532,7 +531,8 @@ APFloat APFixedPoint::convertToFloat(const fltSemantics &FloatSema) const {
 
   // Scale down the integer value in the float to match the correct scaling
   // factor.
-  APFloat ScaleFactor(std::pow(2, Sema.getLsbWeight()));
+  APFloat ScaleFactor = scalbn(APFloat(1.0), Sema.getLsbWeight(),
+                               APFloat::rmNearestTiesToEven);
   bool Ignored;
   ScaleFactor.convert(*OpSema, LosslessRM, &Ignored);
   Flt.multiply(ScaleFactor, LosslessRM);
@@ -587,7 +587,8 @@ APFixedPoint::getFromFloatValue(const APFloat &Value,
   // the integer range instead. Rounding mode is irrelevant here.
   // It is fine if this overflows to infinity even for saturating types,
   // since we will use floating point comparisons to check for saturation.
-  APFloat ScaleFactor(std::pow(2, -DstFXSema.getLsbWeight()));
+  APFloat ScaleFactor = scalbn(APFloat(1.0), -DstFXSema.getLsbWeight(),
+                               APFloat::rmNearestTiesToEven);
   ScaleFactor.convert(*OpSema, LosslessRM, &Ignored);
   Val.multiply(ScaleFactor, LosslessRM);
 
@@ -601,7 +602,8 @@ APFixedPoint::getFromFloatValue(const APFloat &Value,
   // we risk checking for overflow with a value that is outside the
   // representable range of the fixed-point semantic even though no overflow
   // would occur had we rounded first.
-  ScaleFactor = APFloat(std::pow(2, DstFXSema.getLsbWeight()));
+  ScaleFactor = scalbn(APFloat(1.0), DstFXSema.getLsbWeight(),
+                       APFloat::rmNearestTiesToEven);
   ScaleFactor.convert(*OpSema, LosslessRM, &Ignored);
   Val.roundToIntegral(RM);
   Val.multiply(ScaleFactor, LosslessRM);

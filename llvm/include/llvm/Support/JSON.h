@@ -439,7 +439,7 @@ public:
     }
     if (LLVM_LIKELY(Type == T_Double)) {
       double D = as<double>();
-      if (LLVM_LIKELY(std::modf(D, &D) == 0.0 &&
+      if (LLVM_LIKELY(std::trunc(D) == D &&
                       D >= double(std::numeric_limits<int64_t>::min()) &&
                       D <= double(std::numeric_limits<int64_t>::max())))
         return D;
