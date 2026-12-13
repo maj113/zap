@@ -30,7 +30,7 @@
 #include "llvm/Transforms/Instrumentation/BlockCoverageInference.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/Support/CRC.h"
-#include "llvm/Support/GraphWriter.h"
+#include "llvm/Support/Endian.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 
@@ -222,96 +222,6 @@ void BlockCoverageInference::getReachableAvoiding(const BasicBlock &Start,
     auto Range = inverse_depth_first_ext(&Start, Visited);
     Reachable.insert_range(Range);
   }
-}
-
-namespace llvm {
-class DotFuncBCIInfo {
-private:
-  const BlockCoverageInference *BCI;
-  const DenseMap<const BasicBlock *, bool> *Coverage;
-
-public:
-  DotFuncBCIInfo(const BlockCoverageInference *BCI,
-                 const DenseMap<const BasicBlock *, bool> *Coverage)
-      : BCI(BCI), Coverage(Coverage) {}
-
-  const Function &getFunction() { return BCI->F; }
-
-  bool isInstrumented(const BasicBlock *BB) const {
-    return BCI->shouldInstrumentBlock(*BB);
-  }
-
-  bool isCovered(const BasicBlock *BB) const {
-    return Coverage && Coverage->lookup(BB);
-  }
-
-  bool isDependent(const BasicBlock *Src, const BasicBlock *Dest) const {
-    return BCI->getDependencies(*Src).count(Dest);
-  }
-};
-
-template <>
-struct GraphTraits<DotFuncBCIInfo *> : public GraphTraits<const BasicBlock *> {
-  static NodeRef getEntryNode(DotFuncBCIInfo *Info) {
-    return &(Info->getFunction().getEntryBlock());
-  }
-
-  // nodes_iterator/begin/end - Allow iteration over all nodes in the graph
-  using nodes_iterator = pointer_iterator<Function::const_iterator>;
-
-  static nodes_iterator nodes_begin(DotFuncBCIInfo *Info) {
-    return nodes_iterator(Info->getFunction().begin());
-  }
-
-  static nodes_iterator nodes_end(DotFuncBCIInfo *Info) {
-    return nodes_iterator(Info->getFunction().end());
-  }
-
-  static size_t size(DotFuncBCIInfo *Info) {
-    return Info->getFunction().size();
-  }
-};
-
-template <>
-struct DOTGraphTraits<DotFuncBCIInfo *> : public DefaultDOTGraphTraits {
-
-  DOTGraphTraits(bool IsSimple = false) : DefaultDOTGraphTraits(IsSimple) {}
-
-  static std::string getGraphName(DotFuncBCIInfo *Info) {
-    return "BCI CFG for " + Info->getFunction().getName().str();
-  }
-
-  std::string getNodeLabel(const BasicBlock *Node, DotFuncBCIInfo *Info) {
-    return Node->getName().str();
-  }
-
-  std::string getEdgeAttributes(const BasicBlock *Src, const_succ_iterator I,
-                                DotFuncBCIInfo *Info) {
-    const BasicBlock *Dest = *I;
-    if (Info->isDependent(Src, Dest))
-      return "color=red";
-    if (Info->isDependent(Dest, Src))
-      return "color=blue";
-    return "";
-  }
-
-  std::string getNodeAttributes(const BasicBlock *Node, DotFuncBCIInfo *Info) {
-    std::string Result;
-    if (Info->isInstrumented(Node))
-      Result += "style=filled,fillcolor=gray";
-    if (Info->isCovered(Node))
-      Result += std::string(Result.empty() ? "" : ",") + "color=red";
-    return Result;
-  }
-};
-
-} // namespace llvm
-
-void BlockCoverageInference::viewBlockCoverageGraph(
-    const DenseMap<const BasicBlock *, bool> *Coverage) const {
-  DotFuncBCIInfo Info(this, Coverage);
-  WriteGraph(&Info, "BCI", false,
-             "Block Coverage Inference for " + F.getName());
 }
 
 void BlockCoverageInference::dump(raw_ostream &OS) const {

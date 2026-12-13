@@ -15,7 +15,6 @@
 #include "InstrumentationOptions.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/Statistic.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/IndirectCallPromotionAnalysis.h"
 #include "llvm/Analysis/IndirectCallVisitor.h"
@@ -50,8 +49,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "pgo-icall-prom"
-
-STATISTIC(NumOfPGOICallsites, "Number of indirect call candidate sites.");
 
 namespace llvm {
 } // namespace llvm

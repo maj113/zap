@@ -32,15 +32,6 @@ class Module;
 class raw_ostream;
 template <class BlockT> class BlockFrequencyInfoImpl;
 
-enum class GVDAGType { None, Fraction, Integer, Count };
-enum class PGOViewCountsType { None, Graph, Text };
-
-/// Return -view-bfi-func-name.
-LLVM_ABI StringRef getViewBlockFreqFuncName(const LLVMContext &C);
-/// Return -view-hot-freq-percent.
-LLVM_ABI unsigned getViewHotFreqPercent(const LLVMContext &C);
-/// Return -pgo-view-counts.
-LLVM_ABI PGOViewCountsType getPGOViewCounts(const LLVMContext &C);
 /// Return -print-bfi-func-name.
 LLVM_ABI StringRef getPrintBFIFuncName(const LLVMContext &C);
 
@@ -68,7 +59,6 @@ public:
 
   LLVM_ABI const Function *getFunction() const;
   LLVM_ABI const BranchProbabilityInfo *getBPI() const;
-  LLVM_ABI void view(StringRef = "BlockFrequencyDAGs") const;
 
   /// getblockFreq - Return block frequency. Return 0 if we don't have the
   /// information. Please note that initial frequency is equal to ENTRY_FREQ. It

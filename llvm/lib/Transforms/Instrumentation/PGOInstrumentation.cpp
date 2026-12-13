@@ -103,11 +103,9 @@
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -338,13 +336,6 @@ struct PGOEdge {
 
   PGOEdge(BasicBlock *Src, BasicBlock *Dest, uint64_t W = 1)
       : SrcBB(Src), DestBB(Dest), Weight(W) {}
-
-  /// Return the information string of an edge.
-  std::string infoString() const {
-    return (Twine(Removed ? "-" : " ") + (InMST ? " " : "*") +
-            (IsCritical ? "c" : " ") + "  W=" + Twine(Weight))
-        .str();
-  }
 };
 
 /// This class stores the auxiliary information for each BB in the MST.
@@ -354,11 +345,6 @@ struct PGOBBInfo {
   uint32_t Rank = 0;
 
   PGOBBInfo(unsigned IX) : Group(this), Index(IX) {}
-
-  /// Return the information string of this object.
-  std::string infoString() const {
-    return (Twine("Index=") + Twine(Index)).str();
-  }
 };
 
 // This class implements the CFG edges. Note the CFG can be a multi-graph.
@@ -416,12 +402,6 @@ public:
   // Return the auxiliary BB information if available.
   BBInfo *findBBInfo(const BasicBlock *BB) const { return MST.findBBInfo(BB); }
 
-  // Dump edges and BB information.
-  void dumpInfo(StringRef Str = "") const {
-    MST.dumpEdges(dbgs(), Twine("Dump Function ") + FuncName +
-                              " Hash: " + Twine(FunctionHash) + "\t" + Str);
-  }
-
   FuncPGOInstrumentation(
       const InstrumentationOptions &Opts, Function &Func,
       TargetLibraryInfo &TLI,
@@ -435,8 +415,6 @@ public:
         SIVisitor(Opts, Func, HasSingleByteCoverage),
         MST(F, InstrumentFuncEntry, InstrumentLoopEntries, BPI, BFI, LI),
         BCI(constructBCI(Func, HasSingleByteCoverage, InstrumentFuncEntry)) {
-    if (BCI && Opts.pgo_view_block_coverage_graph)
-      BCI->viewBlockCoverageGraph();
     // This should be done before CFG hash computation.
     SIVisitor.countSelects();
     ValueSites[IPVK_MemOPSize] = VPC.get(IPVK_MemOPSize);
@@ -805,13 +783,6 @@ struct PGOUseEdge : public PGOEdge {
 
   // Set edge count value
   void setEdgeCount(uint64_t Value) { Count = Value; }
-
-  // Return the information string for this object.
-  std::string infoString() const {
-    if (!Count)
-      return PGOEdge::infoString();
-    return (Twine(PGOEdge::infoString()) + "  Count=" + Twine(*Count)).str();
-  }
 };
 
 using DirectEdges = SmallVector<PGOUseEdge *, 2>;
@@ -828,13 +799,6 @@ struct PGOUseBBInfo : public PGOBBInfo {
 
   // Set the profile count value for this BB.
   void setBBInfoCount(uint64_t Value) { Count = Value; }
-
-  // Return the information string of this object.
-  std::string infoString() const {
-    if (!Count)
-      return PGOBBInfo::infoString();
-    return (Twine(PGOBBInfo::infoString()) + "  Count=" + Twine(*Count)).str();
-  }
 
   // Add an OutEdge and update the edge count.
   void addOutEdge(PGOUseEdge *E) {
@@ -935,8 +899,6 @@ public:
   }
 
   Function &getFunc() const { return F; }
-
-  void dumpInfo(StringRef Str = "") const { FuncInfo.dumpInfo(Str); }
 
   uint64_t getProgramMaxCount() const { return ProgramMaxCount; }
 
@@ -1284,8 +1246,6 @@ void PGOUseFunc::populateCoverage() {
             " in " + Twine(NumCorruptCoverage) + " blocks.",
         DS_Warning));
   }
-  if (Opts.pgo_view_block_coverage_graph)
-    FuncInfo.BCI->viewBlockCoverageGraph(&Coverage);
 }
 
 // Populate the counters from instrumented BBs to all BBs.
@@ -1976,36 +1936,6 @@ static bool annotateAllFunctions(
       ColdFunctions.push_back(&F);
     else if (FreqAttr == PGOUseFunc::FFA_Hot)
       HotFunctions.push_back(&F);
-    PGOViewCountsType ViewCounts = getPGOViewCounts(F.getContext());
-    StringRef ViewFuncName = getViewBlockFreqFuncName(F.getContext());
-    if (ViewCounts != PGOViewCountsType::None &&
-        (ViewFuncName.empty() || F.getName() == ViewFuncName)) {
-      CycleInfo CI;
-      CI.compute(F);
-      std::unique_ptr<BranchProbabilityInfo> NewBPI =
-          std::make_unique<BranchProbabilityInfo>(F, CI);
-      std::unique_ptr<BlockFrequencyInfo> NewBFI =
-          std::make_unique<BlockFrequencyInfo>(F, *NewBPI, CI);
-      if (ViewCounts == PGOViewCountsType::Graph)
-        NewBFI->view();
-      else if (ViewCounts == PGOViewCountsType::Text) {
-        dbgs() << "pgo-view-counts: " << Func.getFunc().getName() << "\n";
-        NewBFI->print(dbgs());
-      }
-    }
-    if (Opts.pgo_view_raw_counts != PGOViewCountsType::None &&
-        (ViewFuncName.empty() || F.getName() == ViewFuncName)) {
-      if (Opts.pgo_view_raw_counts == PGOViewCountsType::Graph)
-        if (ViewFuncName.empty())
-          WriteGraph(&Func, Twine("PGORawCounts_") + Func.getFunc().getName());
-        else
-          ViewGraph(&Func, Twine("PGORawCounts_") + Func.getFunc().getName());
-      else if (Opts.pgo_view_raw_counts == PGOViewCountsType::Text) {
-        dbgs() << "pgo-view-raw-counts: " << Func.getFunc().getName() << "\n";
-        Func.dumpInfo();
-      }
-    }
-
     if (Opts.pgo_verify_bfi || Opts.pgo_verify_hot_bfi ||
         Opts.pgo_fix_entry_count) {
       CycleInfo CI;
@@ -2093,16 +2023,6 @@ PreservedAnalyses PGOInstrumentationUse::run(Module &M,
   return PreservedAnalyses::none();
 }
 
-static std::string getSimpleNodeName(const BasicBlock *Node) {
-  if (!Node->getName().empty())
-    return Node->getName().str();
-
-  std::string SimpleNodeName;
-  raw_string_ostream OS(SimpleNodeName);
-  Node->printAsOperand(OS, false);
-  return SimpleNodeName;
-}
-
 void llvm::setProfMetadata(Instruction *TI, ArrayRef<uint64_t> EdgeCounts,
                            uint64_t MaxCount) {
   auto Weights = downscaleWeights(EdgeCounts, MaxCount);
@@ -2147,70 +2067,5 @@ void setIrrLoopHeaderMetadata(Module *M, Instruction *TI, uint64_t Count) {
   TI->setMetadata(llvm::LLVMContext::MD_irr_loop,
                   MDB.createIrrLoopHeaderWeight(Count));
 }
-
-template <> struct GraphTraits<PGOUseFunc *> {
-  using NodeRef = const BasicBlock *;
-  using ChildIteratorType = const_succ_iterator;
-  using nodes_iterator = pointer_iterator<Function::const_iterator>;
-
-  static NodeRef getEntryNode(const PGOUseFunc *G) {
-    return &G->getFunc().front();
-  }
-
-  static ChildIteratorType child_begin(const NodeRef N) {
-    return succ_begin(N);
-  }
-
-  static ChildIteratorType child_end(const NodeRef N) { return succ_end(N); }
-
-  static nodes_iterator nodes_begin(const PGOUseFunc *G) {
-    return nodes_iterator(G->getFunc().begin());
-  }
-
-  static nodes_iterator nodes_end(const PGOUseFunc *G) {
-    return nodes_iterator(G->getFunc().end());
-  }
-};
-
-template <> struct DOTGraphTraits<PGOUseFunc *> : DefaultDOTGraphTraits {
-  explicit DOTGraphTraits(bool isSimple = false)
-      : DefaultDOTGraphTraits(isSimple) {}
-
-  static std::string getGraphName(const PGOUseFunc *G) {
-    return std::string(G->getFunc().getName());
-  }
-
-  std::string getNodeLabel(const BasicBlock *Node, const PGOUseFunc *Graph) {
-    std::string Result;
-    raw_string_ostream OS(Result);
-
-    OS << getSimpleNodeName(Node) << ":\\l";
-    PGOUseBBInfo *BI = Graph->findBBInfo(Node);
-    OS << "Count : ";
-    if (BI && BI->Count)
-      OS << *BI->Count << "\\l";
-    else
-      OS << "Unknown\\l";
-
-    const InstrumentationOptions &Opts =
-        getInstrumentationOptions(*Node->getParent());
-    if (!Opts.pgo_instr_select)
-      return Result;
-
-    for (const Instruction &I : *Node) {
-      if (!isa<SelectInst>(&I))
-        continue;
-      // Display scaled counts for SELECT instruction:
-      OS << "SELECT : { T = ";
-      uint64_t TC, FC;
-      bool HasProf = extractBranchWeights(I, TC, FC);
-      if (!HasProf)
-        OS << "Unknown, F = Unknown }\\l";
-      else
-        OS << TC << ", F = " << FC << " }\\l";
-    }
-    return Result;
-  }
-};
 
 } // end namespace llvm

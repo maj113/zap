@@ -22,7 +22,6 @@
 #include "llvm/IR/PassManager.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <optional>
@@ -30,82 +29,9 @@
 
 using namespace llvm;
 
-StringRef llvm::getViewBlockFreqFuncName(const LLVMContext &C) {
-  return getAnalysisOptions(C).view_bfi_func_name;
-}
-unsigned llvm::getViewHotFreqPercent(const LLVMContext &C) {
-  return getAnalysisOptions(C).view_hot_freq_percent;
-}
-PGOViewCountsType llvm::getPGOViewCounts(const LLVMContext &C) {
-  return getAnalysisOptions(C).pgo_view_counts;
-}
 StringRef llvm::getPrintBFIFuncName(const LLVMContext &C) {
   return getAnalysisOptions(C).print_bfi_func_name;
 }
-
-namespace llvm {
-
-static GVDAGType getGVDT(const LLVMContext &C) {
-  if (getPGOViewCounts(C) == PGOViewCountsType::Graph)
-    return GVDAGType::Count;
-  return getAnalysisOptions(C).view_block_freq_propagation_dags;
-}
-
-template <>
-struct GraphTraits<BlockFrequencyInfo *> {
-  using NodeRef = const BasicBlock *;
-  using ChildIteratorType = const_succ_iterator;
-  using nodes_iterator = pointer_iterator<Function::const_iterator>;
-
-  static NodeRef getEntryNode(const BlockFrequencyInfo *G) {
-    return &G->getFunction()->front();
-  }
-
-  static ChildIteratorType child_begin(const NodeRef N) {
-    return succ_begin(N);
-  }
-
-  static ChildIteratorType child_end(const NodeRef N) { return succ_end(N); }
-
-  static nodes_iterator nodes_begin(const BlockFrequencyInfo *G) {
-    return nodes_iterator(G->getFunction()->begin());
-  }
-
-  static nodes_iterator nodes_end(const BlockFrequencyInfo *G) {
-    return nodes_iterator(G->getFunction()->end());
-  }
-};
-
-using BFIDOTGTraitsBase =
-    BFIDOTGraphTraitsBase<BlockFrequencyInfo, BranchProbabilityInfo>;
-
-template <>
-struct DOTGraphTraits<BlockFrequencyInfo *> : public BFIDOTGTraitsBase {
-  explicit DOTGraphTraits(bool isSimple = false)
-      : BFIDOTGTraitsBase(isSimple) {}
-
-  std::string getNodeLabel(const BasicBlock *Node,
-                           const BlockFrequencyInfo *Graph) {
-
-    return BFIDOTGTraitsBase::getNodeLabel(Node, Graph,
-                                           getGVDT(Node->getContext()));
-  }
-
-  std::string getNodeAttributes(const BasicBlock *Node,
-                                const BlockFrequencyInfo *Graph) {
-    return BFIDOTGTraitsBase::getNodeAttributes(
-        Node, Graph, getViewHotFreqPercent(Node->getContext()));
-  }
-
-  std::string getEdgeAttributes(const BasicBlock *Node, EdgeIter EI,
-                                const BlockFrequencyInfo *BFI) {
-    return BFIDOTGTraitsBase::getEdgeAttributes(
-        Node, EI, BFI, BFI->getBPI(),
-        getViewHotFreqPercent(Node->getContext()));
-  }
-};
-
-} // end namespace llvm
 
 BlockFrequencyInfo::BlockFrequencyInfo() = default;
 
@@ -146,11 +72,6 @@ void BlockFrequencyInfo::calculate(const Function &F,
     BFI.reset(new ImplType);
   BFI->calculate(F, BPI, CI);
   const AnalysisOptions &Opts = getAnalysisOptions(F);
-  if (Opts.view_block_freq_propagation_dags != GVDAGType::None &&
-      (Opts.view_bfi_func_name.empty() ||
-       F.getName() == Opts.view_bfi_func_name)) {
-    view();
-  }
   if (Opts.print_bfi && (Opts.print_bfi_func_name.empty() ||
                          F.getName() == Opts.print_bfi_func_name)) {
     print(dbgs());
@@ -214,12 +135,6 @@ void BlockFrequencyInfo::setBlockFreqAndScale(
                       BlockFrequency(scaleFrequency(BBFreq, NewFreq, OldFreq)));
   }
   BFI->setBlockFreq(ReferenceBB, Freq);
-}
-
-/// Pop up a ghostview window with the current block frequency propagation
-/// rendered using dot.
-void BlockFrequencyInfo::view(StringRef title) const {
-  ViewGraph(const_cast<BlockFrequencyInfo *>(this), title);
 }
 
 const Function *BlockFrequencyInfo::getFunction() const {

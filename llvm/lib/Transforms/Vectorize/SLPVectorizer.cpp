@@ -88,10 +88,8 @@
 #include "llvm/Pass.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/DOTGraphTraits.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/GraphWriter.h"
 #include "llvm/Support/InstructionCost.h"
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
@@ -4133,8 +4131,6 @@ private:
     int UnscheduledDeps = ScheduleData::InvalidDeps;
   };
 
-  friend struct GraphTraits<BoUpSLP *>;
-  friend struct DOTGraphTraits<BoUpSLP *>;
   friend class ::HorizontalReduction;
 
   /// Contains all scheduling data for a basic block.
@@ -5392,102 +5388,6 @@ template <> struct llvm::DenseMapInfo<BoUpSLP::EdgeInfo> {
   static bool isEqual(const BoUpSLP::EdgeInfo &LHS,
                       const BoUpSLP::EdgeInfo &RHS) {
     return LHS == RHS;
-  }
-};
-
-template <> struct llvm::GraphTraits<BoUpSLP *> {
-  using TreeEntry = BoUpSLP::TreeEntry;
-
-  /// NodeRef has to be a pointer per the GraphWriter.
-  using NodeRef = TreeEntry *;
-
-  using ContainerTy = BoUpSLP::TreeEntry::VecTreeTy;
-
-  /// Add the VectorizableTree to the index iterator to be able to return
-  /// TreeEntry pointers.
-  struct ChildIteratorType
-      : public iterator_adaptor_base<
-            ChildIteratorType, SmallVector<BoUpSLP::EdgeInfo, 1>::iterator> {
-    ContainerTy &VectorizableTree;
-
-    ChildIteratorType(SmallVector<BoUpSLP::EdgeInfo, 1>::iterator W,
-                      ContainerTy &VT)
-        : ChildIteratorType::iterator_adaptor_base(W), VectorizableTree(VT) {}
-
-    NodeRef operator*() { return I->UserTE; }
-  };
-
-  static NodeRef getEntryNode(BoUpSLP &R) { return &R.getRootNode(); }
-
-  static ChildIteratorType child_begin(NodeRef N) {
-    return {&N->UserTreeIndex, N->Container};
-  }
-
-  static ChildIteratorType child_end(NodeRef N) {
-    return {&N->UserTreeIndex + 1, N->Container};
-  }
-
-  /// For the node iterator we just need to turn the TreeEntry iterator into a
-  /// TreeEntry* iterator so that it dereferences to NodeRef.
-  class nodes_iterator {
-    using ItTy = ContainerTy::iterator;
-    ItTy It;
-
-  public:
-    nodes_iterator(const ItTy &It2) : It(It2) {}
-    NodeRef operator*() { return It->get(); }
-    nodes_iterator operator++() {
-      ++It;
-      return *this;
-    }
-    bool operator!=(const nodes_iterator &N2) const { return N2.It != It; }
-  };
-
-  static nodes_iterator nodes_begin(BoUpSLP *R) {
-    return nodes_iterator(R->VectorizableTree.begin());
-  }
-
-  static nodes_iterator nodes_end(BoUpSLP *R) {
-    return nodes_iterator(R->VectorizableTree.end());
-  }
-
-  static unsigned size(BoUpSLP *R) { return R->VectorizableTree.size(); }
-};
-
-template <>
-struct llvm::DOTGraphTraits<BoUpSLP *> : public DefaultDOTGraphTraits {
-  using TreeEntry = BoUpSLP::TreeEntry;
-
-  DOTGraphTraits(bool IsSimple = false) : DefaultDOTGraphTraits(IsSimple) {}
-
-  std::string getNodeLabel(const TreeEntry *Entry, const BoUpSLP *R) {
-    std::string Str;
-    raw_string_ostream OS(Str);
-    OS << Entry->Idx << ".\n";
-    if (isSplat(Entry->Scalars))
-      OS << "<splat> ";
-    for (auto *V : Entry->Scalars) {
-      OS << *V;
-      if (llvm::any_of(R->ExternalUses, [&](const BoUpSLP::ExternalUser &EU) {
-            return EU.Scalar == V;
-          }))
-        OS << " <extract>";
-      OS << "\n";
-    }
-    return Str;
-  }
-
-  static std::string getNodeAttributes(const TreeEntry *Entry,
-                                       const BoUpSLP *) {
-    if (Entry->isGather())
-      return "color=red";
-    if (Entry->State == TreeEntry::ScatterVectorize ||
-        Entry->State == TreeEntry::StridedVectorize ||
-        Entry->State == TreeEntry::ExpandVectorize ||
-        Entry->State == TreeEntry::CompressVectorize ||
-        Entry->State == TreeEntry::BlendedLoadVectorize)
-      return "color=blue";
-    return "";
   }
 };
 
@@ -20587,23 +20487,6 @@ InstructionCost BoUpSLP::getTreeCost(InstructionCost TreeCost,
     SpillCost = getSpillCost();
     Cost += *SpillCost;
   }
-#ifndef NDEBUG
-  SmallString<256> Str;
-  {
-    raw_svector_ostream OS(Str);
-    OS << "SLP: Spill Cost = ";
-    if (SpillCost)
-      OS << *SpillCost;
-    else
-      OS << "<skipped>";
-    OS << ".\nSLP: Extract Cost = " << ExtractCost << ".\n";
-    if (ReductionRoot)
-      OS << "SLP:  Reduction Cost = " << ReductionCost << ".\n";
-    OS << "SLP: Total Cost = " << Cost << ".\n";
-  }
-  if (Opts.view_slp_tree)
-    ViewGraph(this, "SLP" + F->getName(), false, Str);
-#endif
 
   return Cost;
 }
