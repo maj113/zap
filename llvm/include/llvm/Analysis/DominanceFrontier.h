@@ -79,12 +79,6 @@ public:
   iterator find(BlockT *B) { return Frontiers.find(B); }
   const_iterator find(const BlockT *B) const { return Frontiers.find(B); }
 
-  /// print - Convert to human readable form
-  ///
-  void print(raw_ostream &OS) const;
-
-  /// dump - Dump the dominance frontier to dbgs().
-
   void analyze(const DomTreeT &DT);
 };
 

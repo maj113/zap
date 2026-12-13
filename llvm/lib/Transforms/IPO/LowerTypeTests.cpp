@@ -79,21 +79,6 @@ using namespace lowertypetests;
 
 #define DEBUG_TYPE "lowertypetests"
 
-void BitSetInfo::print(raw_ostream &OS) const {
-  OS << "offset " << ByteOffset << " size " << BitSize << " align "
-     << (1 << AlignLog2);
-
-  if (isAllOnes()) {
-    OS << " all-ones\n";
-    return;
-  }
-
-  OS << " { ";
-  for (uint64_t B : Bits)
-    OS << B << ' ';
-  OS << "}\n";
-}
-
 BitSetInfo BitSetBuilder::build() {
   if (Min > Max)
     Min = 0;
