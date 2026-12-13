@@ -37,6 +37,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/IOSandbox.h"
+#include "llvm/Support/Job.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Process.h"
@@ -50,7 +51,20 @@
 #include <set>
 #include <system_error>
 #if LLVM_ON_UNIX
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+#ifdef _WIN32
+#include <intrin.h>
 #endif
 
 using namespace clang;
@@ -205,7 +219,371 @@ static int ExecuteCC1Tool(SmallVectorImpl<const char *> &ArgV,
   return 1;
 }
 
+// A compile worker, `clang -zap-worker CHANNEL`, started by the build tool's
+// pool (utils/zap/build/build.cpp), runs the compile jobs the tool hands it,
+// one at a time, each in its own sys::JobContext (llvm/Support/Job.h), until
+// the tool ends it or goes away. A job runs as the command would in a process
+// of its own: its words as argv (argv[0] is this image, as the tool started
+// it, so the driver finds the same paths), its directory as that process would
+// see it, the tool's environment with the job's changes applied, and its
+// output as stdout and stderr. A job whose cc1 crashed, or that ended with a
+// status other than 0 or 1, ends the worker after its reply: its state can't
+// be trusted; the pool starts another. A fatal error ends the worker without
+// a reply; the tool takes the process's exit status as the job's.
+//
+// Windows: CHANNEL is three inherited handles, SECTION:REQUEST:DONE in
+// hexadecimal: the shared section that holds a job (ZapWorkerSlot, then its
+// text) and its reply, the event that says a job is there and the event that
+// says a reply is (and once, at the start, that the worker is ready); Output
+// is the job's output handle, already duplicated into this process.
+// Unix: CHANNEL is an inherited stream socket's descriptor: a job is a
+// ZapWorkerSlot and its text, with the output's descriptor attached
+// (SCM_RIGHTS) to its first byte; a reply is a ZapWorkerSlot, and one is sent
+// at the start (Ready, Replied 0). The tool closing its end ends the worker.
+namespace {
+struct ZapWorkerSlot {
+  uint32_t Version;    // 1
+  uint32_t Bytes;      // the request text's size
+  uint32_t NumEnv;     // NAME=value changes (NAME= drops NAME)
+  uint32_t NumArgs;    // argv words
+  uint64_t Output;     // Windows: the job's output handle in this process
+  int32_t Status;      // reply: the exit status
+  uint32_t Sequence;   // the job's number, from 1
+  uint64_t Cycles;     // reply: the job thread's cycles (Unix: nanoseconds)
+  uint64_t PeakCommit; // reply: peak commit (Unix: peak resident), in bytes
+  uint32_t Replied;    // reply: the number of the job the reply is for
+  uint32_t Ready;      // 1 once the worker has started
+  uint64_t Reserved;
+};
+static_assert(sizeof(ZapWorkerSlot) == 64, "the tool's layout");
+constexpr size_t ZapWorkerTextBytes = (size_t(1) << 20) - 64;
+} // namespace
+
+int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext);
+
+// Whether a job's cc1 crashed: its crash was recovered (CrashRecoveryContext),
+// and the driver may still have returned 1.
+static bool ZapWorkerJobCrashed;
+
+// Whether the NAME=value entry names the variable that Change (NAME=...)
+// changes; Windows compares the names without case.
+static bool changesVariable(StringRef Entry, StringRef Change) {
+  StringRef Name = Entry.split('=').first, Changed = Change.split('=').first;
+#ifdef _WIN32
+  return Name.equals_insensitive(Changed);
+#else
+  return Name == Changed;
+#endif
+}
+
+static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A);
+
+// Runs the job of Slot, whose words are in Text, on the descriptors OutFD and
+// ErrFD (closed after); Base is the tool's environment. Fills the reply but
+// for PeakCommit.
+static void runZapJob(ZapWorkerSlot &Slot, char *Text,
+                      ArrayRef<const char *> Base, int OutFD, int ErrFD,
+                      llvm::BumpPtrAllocator &A,
+                      uint64_t (*ThreadCycles)()) {
+  // The words stay where they are until the reply.
+  auto Next = [&Text] {
+    char *W = Text;
+    Text += strlen(Text) + 1;
+    return W;
+  };
+  StringRef Cwd = Next();
+  StringRef *Changes = A.Allocate<StringRef>(Slot.NumEnv);
+  for (uint32_t I = 0; I < Slot.NumEnv; ++I)
+    Changes[I] = Next();
+  char **Argv = A.Allocate<char *>(Slot.NumArgs + 1);
+  for (uint32_t I = 0; I < Slot.NumArgs; ++I)
+    Argv[I] = Next();
+  Argv[Slot.NumArgs] = nullptr;
+  ArrayRef<StringRef> JobChanges(Changes, Slot.NumEnv);
+
+  // The tool's environment without the variables the job changes, then the
+  // job's values: the block a process of its own gets.
+  const char **Env = A.Allocate<const char *>(Base.size() + Slot.NumEnv + 1);
+  size_t NumEnv = 0;
+  for (const char *Var : Base)
+    if (llvm::none_of(JobChanges, [&](StringRef C) {
+          return changesVariable(Var, C);
+        }))
+      Env[NumEnv++] = Var;
+  for (StringRef C : JobChanges)
+    if (!C.ends_with("="))
+      Env[NumEnv++] = C.data();
+  Env[NumEnv] = nullptr;
+
+  llvm::sys::JobContext Job;
+  Job.Env = Env;
+  Job.Cwd = processDirectory(Cwd, A);
+  Job.FreeMemory = true;
+  Job.OutFD = OutFD;
+  Job.ErrFD = ErrFD;
+  {
+    llvm::raw_fd_ostream Out(OutFD, /*shouldClose=*/true);
+    llvm::raw_fd_ostream Err(ErrFD, /*shouldClose=*/true, /*unbuffered=*/true);
+    Job.Out = &Out;
+    Job.Err = &Err;
+    llvm::ToolContext Tool = {Argv[0], nullptr, false};
+    uint64_t Before = ThreadCycles();
+    llvm::sys::beginJob(Job);
+    Slot.Status = clang_main(int(Slot.NumArgs), Argv, Tool);
+    llvm::sys::endJob();
+    Slot.Cycles = ThreadCycles() - Before;
+  }
+  if (ZapWorkerJobCrashed && Slot.Status == 0)
+    Slot.Status = 1;
+  Slot.Replied = Slot.Sequence;
+}
+
+// Whether the worker ends after a job with this status.
+static bool zapWorkerEnds(int Status) {
+  return ZapWorkerJobCrashed || (Status != 0 && Status != 1);
+}
+
+#ifdef _WIN32
+// ntdll's calls; the process's environment comes from its parameters.
+extern "C" {
+__declspec(dllimport) long __stdcall NtMapViewOfSection(void *, void *, void **,
+                                                        uintptr_t, size_t,
+                                                        int64_t *, size_t *,
+                                                        unsigned long,
+                                                        unsigned long,
+                                                        unsigned long);
+__declspec(dllimport) long __stdcall NtWaitForSingleObject(void *,
+                                                           unsigned char,
+                                                           int64_t *);
+__declspec(dllimport) long __stdcall NtSetEvent(void *, long *);
+__declspec(dllimport) long __stdcall NtDuplicateObject(void *, void *, void *,
+                                                       void **, unsigned long,
+                                                       unsigned long,
+                                                       unsigned long);
+__declspec(dllimport) long __stdcall NtQueryInformationThread(
+    void *, unsigned, void *, unsigned long, unsigned long *);
+__declspec(dllimport) long __stdcall NtQueryInformationProcess(
+    void *, unsigned, void *, unsigned long, unsigned long *);
+__declspec(dllimport) long __stdcall RtlUnicodeToUTF8N(char *, unsigned long,
+                                                       unsigned long *,
+                                                       const wchar_t *,
+                                                       unsigned long);
+__declspec(dllimport) long __stdcall RtlUTF8ToUnicodeN(wchar_t *, unsigned long,
+                                                       unsigned long *,
+                                                       const char *,
+                                                       unsigned long);
+__declspec(dllimport) unsigned long __stdcall RtlGetFullPathName_U(
+    const wchar_t *, unsigned long, wchar_t *, wchar_t **);
+intptr_t __cdecl _open_osfhandle(intptr_t, int);
+}
+
+static uint64_t threadCycles() {
+  uint64_t Cycles[2] = {}; // THREAD_CYCLE_TIME_INFORMATION
+  NtQueryInformationThread(reinterpret_cast<void *>(intptr_t(-2)),
+                           23 /* ThreadCycleTime */, Cycles, sizeof(Cycles),
+                           nullptr);
+  return Cycles[0];
+}
+
+// The directory as a process started in it sees it (CreateProcess's
+// directory, then GetCurrentDirectory): the full path, with backslashes,
+// without a final one but a root's. The debug info records it.
+static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A) {
+  unsigned long Bytes = 0, Max = 32768;
+  wchar_t *Wide = A.Allocate<wchar_t>(Max), *Full = A.Allocate<wchar_t>(Max);
+  if (RtlUTF8ToUnicodeN(Wide, 2 * (Max - 1), &Bytes, Dir.data(),
+                        unsigned(Dir.size())) < 0)
+    return Dir;
+  Wide[Bytes / 2] = 0;
+  size_t N = RtlGetFullPathName_U(Wide, 2 * Max, Full, nullptr) / 2;
+  if (!N || N >= Max)
+    return Dir;
+  if (N > 3 && Full[N - 1] == L'\\')
+    --N;
+  char *Text = A.Allocate<char>(3 * N);
+  RtlUnicodeToUTF8N(Text, unsigned(3 * N), &Bytes, Full, unsigned(2 * N));
+  return StringRef(Text, Bytes);
+}
+
+static int runZapWorker(StringRef Channel) {
+  void *const Self = reinterpret_cast<void *>(intptr_t(-1));
+  constexpr unsigned long SameAccess = 2;  // DUPLICATE_SAME_ACCESS
+  constexpr int TextMode = 0x4000; // _O_TEXT: the CRT's mode of fd 1 and 2
+  uint64_t Values[3] = {};
+  StringRef Rest = Channel;
+  for (uint64_t &Value : Values) {
+    auto [Part, After] = Rest.split(':');
+    Part.getAsInteger(16, Value);
+    Rest = After;
+  }
+  void *View = nullptr;
+  size_t ViewSize = 0;
+  if (!Values[0] || !Values[1] || !Values[2] ||
+      NtMapViewOfSection(reinterpret_cast<void *>(uintptr_t(Values[0])), Self,
+                         &View, 0, 0, nullptr, &ViewSize, 2 /* ViewUnmap */,
+                         0, 4 /* PAGE_READWRITE */) < 0 ||
+      ViewSize < sizeof(ZapWorkerSlot) + ZapWorkerTextBytes) {
+    llvm::errs() << "clang: -zap-worker " << Channel << ": no pool\n";
+    return 2;
+  }
+  auto *Slot = static_cast<ZapWorkerSlot *>(View);
+  char *Text = static_cast<char *>(View) + sizeof(ZapWorkerSlot);
+  void *Request = reinterpret_cast<void *>(uintptr_t(Values[1]));
+  void *Done = reinterpret_cast<void *>(uintptr_t(Values[2]));
+
+  // The tool's environment, which a job changes: the process parameters'
+  // block (PEB+0x20, then +0x80), in UTF-8.
+  llvm::BumpPtrAllocator Process, PerJob;
+  const auto *Parameters =
+      *reinterpret_cast<const char *const *>(__readgsqword(0x60) + 0x20);
+  const wchar_t *Block =
+      *reinterpret_cast<const wchar_t *const *>(Parameters + 0x80);
+  size_t NumVars = 0;
+  for (const wchar_t *E = Block; *E; E += wcslen(E) + 1)
+    ++NumVars;
+  const char **Environment = Process.Allocate<const char *>(NumVars);
+  NumVars = 0;
+  for (const wchar_t *E = Block; *E; E += wcslen(E) + 1) {
+    unsigned long Wide = unsigned(2 * wcslen(E)), Bytes = 0;
+    RtlUnicodeToUTF8N(nullptr, 0, &Bytes, E, Wide);
+    char *Var = Process.Allocate<char>(Bytes + 1);
+    RtlUnicodeToUTF8N(Var, Bytes, &Bytes, E, Wide);
+    Var[Bytes] = 0;
+    Environment[NumVars++] = Var;
+  }
+
+  Slot->Ready = 1;
+  NtSetEvent(Done, nullptr);
+  for (;;) {
+    if (NtWaitForSingleObject(Request, 0, nullptr) != 0)
+      return 2;
+    if (Slot->Version != 1 || Slot->Bytes > ZapWorkerTextBytes)
+      return 2;
+    // stdout and stderr: the job's output handle, and a second handle to it
+    // (the same file and file pointer, as a process's stdout and stderr),
+    // opened as the CRT opens fd 1 and 2.
+    void *OutHandle = reinterpret_cast<void *>(uintptr_t(Slot->Output));
+    void *ErrHandle = nullptr;
+    NtDuplicateObject(Self, OutHandle, Self, &ErrHandle, 0, 0, SameAccess);
+    int OutFD = int(_open_osfhandle(intptr_t(OutHandle), TextMode));
+    int ErrFD = int(_open_osfhandle(intptr_t(ErrHandle), TextMode));
+    if (OutFD < 0 || ErrFD < 0)
+      return 2;
+    runZapJob(*Slot, Text, ArrayRef(Environment, NumVars), OutFD, ErrFD,
+              PerJob, threadCycles);
+    PerJob.Reset();
+    uint64_t Counters[11] = {}; // VM_COUNTERS: PeakPagefileUsage is the last
+    NtQueryInformationProcess(Self, 3 /* ProcessVmCounters */, Counters,
+                              sizeof(Counters), nullptr);
+    Slot->PeakCommit = Counters[10];
+    int Status = Slot->Status;
+    NtSetEvent(Done, nullptr);
+    if (zapWorkerEnds(Status))
+      return Status ? Status : 1;
+  }
+}
+#else
+static uint64_t threadCycles() {
+  struct timespec T = {};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &T);
+  return uint64_t(T.tv_sec) * 1000000000 + uint64_t(T.tv_nsec);
+}
+
+// The directory as a process started in it sees it (chdir, then getcwd): the
+// real path. The debug info records it.
+static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A) {
+  char *Real = A.Allocate<char>(PATH_MAX);
+  return realpath(Dir.str().c_str(), Real) ? StringRef(Real) : Dir;
+}
+
+// Reads or writes all of Bytes; false at the end of the stream or an error.
+static bool transferAll(int FD, char *Data, size_t Bytes, bool Write) {
+  while (Bytes) {
+    ssize_t Done = Write ? send(FD, Data, Bytes, MSG_NOSIGNAL)
+                         : read(FD, Data, Bytes);
+    if (Done < 0 && errno == EINTR)
+      continue;
+    if (Done <= 0)
+      return false;
+    Data += Done;
+    Bytes -= size_t(Done);
+  }
+  return true;
+}
+
+static int runZapWorker(StringRef Channel) {
+  int Socket = -1;
+  if (Channel.getAsInteger(10, Socket) || Socket < 0) {
+    llvm::errs() << "clang: -zap-worker " << Channel << ": no pool\n";
+    return 2;
+  }
+  fcntl(Socket, F_SETFD, FD_CLOEXEC);
+  size_t NumVars = 0;
+  while (environ[NumVars])
+    ++NumVars;
+  llvm::BumpPtrAllocator Process, PerJob;
+  const char **Environment = Process.Allocate<const char *>(NumVars);
+  for (size_t I = 0; I < NumVars; ++I) {
+    size_t Bytes = strlen(environ[I]) + 1;
+    char *Var = Process.Allocate<char>(Bytes);
+    memcpy(Var, environ[I], Bytes);
+    Environment[I] = Var;
+  }
+  char *Text = Process.Allocate<char>(ZapWorkerTextBytes);
+
+  ZapWorkerSlot Slot = {};
+  Slot.Ready = 1;
+  if (!transferAll(Socket, reinterpret_cast<char *>(&Slot), sizeof(Slot),
+                   true))
+    return 2;
+  for (;;) {
+    // The header, with the output's descriptor on its first byte.
+    alignas(struct cmsghdr) char Control[CMSG_SPACE(sizeof(int))];
+    struct iovec Part = {&Slot, sizeof(Slot)};
+    struct msghdr Message = {};
+    Message.msg_iov = &Part;
+    Message.msg_iovlen = 1;
+    Message.msg_control = Control;
+    Message.msg_controllen = sizeof(Control);
+    ssize_t Got;
+    do
+      Got = recvmsg(Socket, &Message, MSG_CMSG_CLOEXEC);
+    while (Got < 0 && errno == EINTR);
+    if (Got <= 0)
+      return 0; // the tool went away
+    struct cmsghdr *Attached = CMSG_FIRSTHDR(&Message);
+    int OutFD = -1;
+    if (Attached && Attached->cmsg_level == SOL_SOCKET &&
+        Attached->cmsg_type == SCM_RIGHTS)
+      memcpy(&OutFD, CMSG_DATA(Attached), sizeof(int));
+    if (OutFD < 0 ||
+        !transferAll(Socket, reinterpret_cast<char *>(&Slot) + Got,
+                     sizeof(Slot) - size_t(Got), false) ||
+        Slot.Version != 1 || Slot.Bytes > ZapWorkerTextBytes ||
+        !transferAll(Socket, Text, Slot.Bytes, false))
+      return 2;
+    int ErrFD = fcntl(OutFD, F_DUPFD_CLOEXEC, 3);
+    if (ErrFD < 0)
+      return 2;
+    runZapJob(Slot, Text, ArrayRef(Environment, NumVars), OutFD, ErrFD, PerJob,
+              threadCycles);
+    PerJob.Reset();
+    struct rusage Usage = {};
+    getrusage(RUSAGE_SELF, &Usage);
+    Slot.PeakCommit = uint64_t(Usage.ru_maxrss) * 1024;
+    int Status = Slot.Status;
+    if (!transferAll(Socket, reinterpret_cast<char *>(&Slot), sizeof(Slot),
+                     true))
+      return 2;
+    if (zapWorkerEnds(Status))
+      return Status ? Status : 1;
+  }
+}
+#endif
+
 int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
+  if (Argc == 3 && StringRef(Argv[1]) == "-zap-worker")
+    return runZapWorker(Argv[2]);
   noteBottomOfStack();
   llvm::setBugReportMsg("PLEASE submit a bug report to " BUG_REPORT_URL
                         " and include the crash backtrace and"
@@ -376,6 +754,7 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
 #endif
       CommandStatus =
           IsCrash ? Driver::CommandStatus::Crash : Driver::CommandStatus::Error;
+      ZapWorkerJobCrashed |= IsCrash;
       if (IsCrash)
         break;
     }

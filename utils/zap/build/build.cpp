@@ -9,7 +9,7 @@
  * commands of the requested targets whose inputs or command changed, in parallel, longest chain first.
  * -KeepIntermediates keeps the objects, depfiles and compile_commands.json; else a run leaves the client,
  * its assets, the tool and TREE/state.txt. -Test also runs the test cases. --dump writes the planned
- * commands and runs none; --times shows the phases. */
+ * commands and runs none; --times shows the phases; --format prints the newest rules format it reads. */
 #include "zap/sys/libc/stddef.h"
 #include "zap/sys/libc/stdint.h"
 #include "zap/sys/initializer_list.hpp"
@@ -43,6 +43,16 @@ NTCALL NtTerminateProcess(HANDLE, NTSTATUS);
 NTCALL NtSetInformationObject(HANDLE, ULONG, PVOID, ULONG);
 NTCALL NtCreateMutant(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, BOOLEAN);
 NTCALL NtWaitForMultipleObjects(ULONG, HANDLE[], int, BOOLEAN, PLARGE_INTEGER);
+NTCALL NtCreateSection(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PLARGE_INTEGER, ULONG, ULONG, HANDLE);
+NTCALL NtMapViewOfSection(HANDLE, HANDLE, PVOID*, ULONG_PTR, SIZE_T, PLARGE_INTEGER, PSIZE_T, ULONG, ULONG, ULONG);
+NTCALL NtUnmapViewOfSection(HANDLE, PVOID);
+NTCALL NtCreateEvent(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, ULONG, BOOLEAN);
+NTCALL NtSetEvent(HANDLE, LONG*);
+NTCALL NtDuplicateObject(HANDLE, HANDLE, HANDLE, PHANDLE, ACCESS_MASK, ULONG, ULONG);
+NTCALL NtCreateJobObject(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES);
+NTCALL NtSetInformationJobObject(HANDLE, ULONG, PVOID, ULONG);
+NTCALL NtAssignProcessToJobObject(HANDLE, HANDLE);
+NTCALL NtResumeThread(HANDLE, PULONG);
 NTCALL RtlCreateUserThread(HANDLE, PVOID, BOOLEAN, ULONG, SIZE_T, SIZE_T, NTSTATUS(NTAPI*)(PVOID), PVOID,
                            PHANDLE, PVOID);
 extern "C" __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserThread(NTSTATUS);
@@ -304,18 +314,19 @@ static const unsigned char* parameters() {
     return *(const unsigned char* const*)(__readgsqword(0x60) + 0x20);
 }
 static HANDLE standard_handle(int which) { return *(HANDLE const*)(parameters() + 0x20 + 8 * which); }
-static void write_error(const char* s, size_t n) {
+static void write_to(int which, const char* s, size_t n) {
     IO_STATUS_BLOCK io;
-    NtWriteFile(standard_handle(2), nullptr, nullptr, nullptr, &io, (void*)s, (ULONG)n, nullptr, nullptr);
+    NtWriteFile(standard_handle(which), nullptr, nullptr, nullptr, &io, (void*)s, (ULONG)n, nullptr, nullptr);
 }
 [[noreturn]] static void quit(int status) {
     for (;;) NtTerminateProcess((HANDLE)-1, status);
 }
 #else
 static char** environment;
-static void write_error(const char* s, size_t n) { sys_write(2, s, n); }
+static void write_to(int which, const char* s, size_t n) { sys_write(which, s, n); }
 [[noreturn]] static void quit(int status) { sys_exit_group(status); }
 #endif
+static void write_error(const char* s, size_t n) { write_to(2, s, n); }
 static void say(const char* format, ...) {
     static Buf b;
     b.n = 0;
@@ -707,12 +718,16 @@ static char* join_command(const Words& args, Buf* into = nullptr) {
 /* Child processes: each writes stdout and stderr into its own output, a file in TREE/out deleted when the
    tool closes it (Linux: a memfd). env (NAME=value words, NAME= drops NAME) changes the tool's environment
    for it. A path to an .exe goes as the image, which spares kernelbase its search. */
+struct Worker;
 struct Child {
 #if defined(_WIN32)
     HANDLE process, output;
 #else
     long pid, output;
 #endif
+    Worker* worker; /* the pool's worker that runs the command, or null (a process of its own) */
+    Words* args;
+    const char* cwd;
     char* output_path;
     Words* env;
     int64_t deadline; /* now_ms() when the child is stopped, or 0 */
@@ -734,10 +749,11 @@ template <class C> static bool changes(const C* entry, const char* change) {
 struct Spawn {
     char **args, **envp;
     const char *cwd, *path;
-    int output;
+    int output, keep; /* keep: a descriptor the command keeps (a worker's socket), or -1 */
 };
 [[noreturn]] static void spawned(Spawn* s) {
-    if ((s->cwd && sys_chdir(s->cwd) < 0) || sys_dup3(s->output, 1, 0) < 0 || sys_dup3(s->output, 2, 0) < 0)
+    if ((s->cwd && sys_chdir(s->cwd) < 0) || sys_dup3(s->output, 1, 0) < 0 || sys_dup3(s->output, 2, 0) < 0 ||
+        (s->keep >= 0 && sys_fcntl(s->keep, 2 /* F_SETFD */, 0) < 0))
         sys_exit_group(127);
     static char full[4096];
     char* name = s->args[0];
@@ -778,7 +794,313 @@ static long spawn(Spawn* s) {
     return r;
 }
 #endif
+/* The compile pool: a compile (clang[++][.exe] -c) runs in one of Zap's compile workers (clang -zap-worker,
+   clang/tools/driver/driver.cpp), a process that runs one compile after another, which spares the process
+   start-up of each. A worker serves one image, the command's own (the driver takes its paths from it, as in a
+   process of its own); it gets the command's words, directory and environment changes and its output, runs it
+   as a process of its own would, with the same output, and replies with the exit status (Slot). Windows: the
+   job and the reply are in a section of the worker's, two events say that they are there; the workers live in
+   a job object that ends them with the tool. Linux: the job goes over a socket with the output's descriptor
+   attached, the reply comes back on it, and the tool's end closing ends the worker. A worker whose compile
+   crashed or failed fatally ends, and the next compile starts another; one whose peak memory passed pool_peak
+   is ended. An image whose worker ends before it is ready (no worker mode: not Zap's clang) serves no more
+   pool: the compile that waited for it and those after start processes of their own. A worker has no standard
+   output: a job brings its own. ZAP_POOL=0 turns the pool off. */
+struct Slot { /* clang's ZapWorkerSlot, then (Windows) the text */
+    uint32_t version, bytes, env_count, arg_count;
+    uint64_t output;
+    int32_t status;
+    uint32_t sequence;
+    uint64_t cycles, peak_commit;
+    uint32_t replied, ready;
+    uint64_t reserved;
+#if defined(_WIN32)
+    char text[(1 << 20) - 64]; /* the directory, the changes and the words, each NUL-ended */
+#endif
+};
+struct Worker {
+    char* image;
+#if defined(_WIN32)
+    HANDLE process, request, done;
+    Slot* slot;
+#else
+    long pid;
+    int socket;
+    bool ready;
+#endif
+    uint32_t sequence;
+    bool busy;
+};
+static Vec<Worker*> workers;
+static Words unpooled;
+static int pool = -1, live_children, busy_workers;
+/* The peak above which a worker ends after its compile: the heaviest compiles (209 MB of commit as a process of
+   their own) leave a worker holding a few times the 45-95 MB of the others. Linux reports the peak resident
+   size, the image's code too. */
+#if defined(_WIN32)
+static const uint64_t pool_peak = (uint64_t)128 << 20;
+#else
+static const uint64_t pool_peak = (uint64_t)192 << 20;
+#endif
+/* Whether a command goes to the pool, and its image: args[0] (Windows: with .exe when it has none). */
+static char* pooled_image(Words& args) {
+    if (pool < 0) {
+        char* setting = env("ZAP_POOL");
+        pool = !setting || !same(setting, "0");
+    }
+    /* Windows: each busy worker takes two of NtWaitForMultipleObjects' 64 handles. */
+    if (!pool || live_children + busy_workers + 2 > 64) return nullptr;
+    const char* name = args.v[0];
+    for (const char* p = name; *p; ++p)
+        if (*p == '/' || *p == '\\') name = p + 1;
+    if (!same(name, "clang") && !same(name, "clang++") && !same(name, "clang.exe") && !same(name, "clang++.exe"))
+        return nullptr;
+    bool compile = false;
+    for (char* w : args) compile = compile || same(w, "-c");
+    if (!compile || name == args.v[0]) return nullptr;
+#if defined(_WIN32)
+    char* image = ends(args.v[0], ".exe") ? args.v[0] : fmt("%s.exe", args.v[0]);
+#else
+    char* image = args.v[0];
+#endif
+    for (char* u : unpooled)
+        if (same(u, image)) return nullptr;
+    return image;
+}
+/* Takes a worker out of the pool; end: it is alive and must be ended (else it ends itself or has ended). */
+static void retire(Worker* w, bool end) {
+    for (int i = 0; i < workers.n; ++i)
+        if (workers.v[i] == w) workers.v[i] = workers.v[--workers.n];
+#if defined(_WIN32)
+    if (end) NtTerminateProcess(w->process, 1);
+    NtUnmapViewOfSection((HANDLE)-1, w->slot);
+    NtClose(w->process), NtClose(w->request), NtClose(w->done);
+#else
+    if (end) syscall2(kSysKill, w->pid, 9);
+    sys_close(w->socket);
+#endif
+}
+/* A compile's reply: its status; its worker goes back to the pool, or ends. */
+static void finish_pooled(Child* c, const Slot* reply, int* status) {
+    Worker* w = c->worker;
+    *status = reply->status;
+    w->busy = false;
+    --busy_workers;
+    if (*status != 0 && *status != 1) retire(w, false); /* it ends: its state can't be trusted */
+    else if (reply->peak_commit > pool_peak) retire(w, true);
+    c->worker = nullptr;
+    --live_children;
+}
+#if defined(_WIN32)
+static Worker* start_worker(char* image) {
+    static HANDLE job;
+    if (!job) { /* JOBOBJECT_EXTENDED_LIMIT_INFORMATION with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE */
+        uint64_t limits[18] = {};
+        ((ULONG*)limits)[4] = 0x2000;
+        if (NtCreateJobObject(&job, 0x1F001F, nullptr) < 0 ||
+            NtSetInformationJobObject(job, 9 /* JobObjectExtendedLimitInformation */, limits, sizeof limits) < 0)
+            return nullptr;
+    }
+    /* Inherited by this worker alone, as a child's output */
+    OBJECT_ATTRIBUTES inherit = object(nullptr, OBJ_INHERIT);
+    HANDLE section = nullptr, request = nullptr, done = nullptr;
+    LARGE_INTEGER size;
+    size.QuadPart = sizeof(Slot);
+    void* view = nullptr;
+    SIZE_T view_size = 0;
+    Worker* w = nullptr;
+    if (NtCreateSection(&section, 0xF001F, &inherit, &size, PAGE_READWRITE, 0x8000000 /* SEC_COMMIT */,
+                        nullptr) >= 0 &&
+        NtMapViewOfSection(section, (HANDLE)-1, &view, 0, 0, nullptr, &view_size, 2 /* ViewUnmap */, 0,
+                           PAGE_READWRITE) >= 0 &&
+        NtCreateEvent(&request, 0x1F0003, &inherit, 1 /* SynchronizationEvent */, FALSE) >= 0 &&
+        NtCreateEvent(&done, 0x1F0003, &inherit, 1, FALSE) >= 0) {
+        static Buf line;
+        Words args = {};
+        args.push(image);
+        args.push((char*)"-zap-worker");
+        args.push(fmt("%llx:%llx:%llx", (unsigned long long)section,
+                      (unsigned long long)request, (unsigned long long)done));
+        char* dir = dup(image);
+        for (char* p = dir + len(dir); p > dir && p[-1] != '/' && p[-1] != '\\';) *--p = 0;
+        STARTUPINFOW si = {};
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES; /* none: a clang without worker mode complains to no one */
+        PROCESS_INFORMATION pi;
+        if (CreateProcessW(wide(image, 2), wide(join_command(args, &line)), nullptr, nullptr, TRUE,
+                           0x4 /* CREATE_SUSPENDED */, nullptr, *dir ? wide(dir, 1) : nullptr, &si, &pi)) {
+            if (NtAssignProcessToJobObject(job, pi.hProcess) >= 0 && NtResumeThread(pi.hThread, nullptr) >= 0) {
+                w = make<Worker>();
+                *w = {image, pi.hProcess, request, done, (Slot*)view, 0, false};
+                workers.push(w);
+            } else
+                NtTerminateProcess(pi.hProcess, 1), NtClose(pi.hProcess);
+            NtClose(pi.hThread);
+        }
+    }
+    BOOLEAN flags[2] = {};
+    for (HANDLE h : {request, done})
+        if (h) NtSetInformationObject(h, 4 /* ObjectHandleFlagInformation */, flags, sizeof flags);
+    if (section) NtClose(section); /* the views keep it */
+    if (!w) {
+        if (view) NtUnmapViewOfSection((HANDLE)-1, view);
+        if (request) NtClose(request);
+        if (done) NtClose(done);
+    }
+    return w;
+}
+#else
+/* The environment of a command: the tool's. A build command's glibc malloc asks for transparent huge pages
+   unless GLIBC_TUNABLES is set: the client's LTO link takes 4% less time (44.3 s against 46.2 s) and writes the
+   same bytes. The test cases keep the tool's environment. */
+static char** command_environment() {
+    static Words build = {};
+    if (!build.n) {
+        for (char** e = environment; *e; ++e) build.push(*e);
+        if (!env("GLIBC_TUNABLES")) build.push((char*)"GLIBC_TUNABLES=glibc.malloc.hugetlb=1");
+        build.push(nullptr);
+    }
+    return build.v;
+}
+static Worker* start_worker(char* image) {
+    static int nothing = -1;
+    if (nothing < 0 && (nothing = (int)sys_open("/dev/null", kOpenWriteOnly)) < 0) return nullptr;
+    int sockets[2];
+    if (syscall4(53 /* socketpair */, 1 /* AF_UNIX */, 1 /* SOCK_STREAM */ | 0x80000 /* SOCK_CLOEXEC */, 0,
+                 (long)sockets) < 0)
+        return nullptr;
+    Words args = {};
+    args.push(image);
+    args.push((char*)"-zap-worker");
+    args.push(fmt("%d", sockets[1]));
+    args.push(nullptr);
+    Spawn s = {args.v, command_environment(), nullptr, env("PATH"), nothing, sockets[1]};
+    long pid = spawn(&s);
+    sys_close(sockets[1]);
+    if (pid <= 0) {
+        sys_close(sockets[0]);
+        return nullptr;
+    }
+    Worker* w = make<Worker>();
+    *w = {image, pid, sockets[0], false, 0, false};
+    workers.push(w);
+    return w;
+}
+/* The descriptor the job's first byte carries (struct msghdr and a cmsghdr with SCM_RIGHTS) */
+struct Part {
+    const void* base;
+    size_t bytes;
+};
+struct Message {
+    void* name;
+    uint32_t name_bytes;
+    Part* parts;
+    size_t part_count;
+    void* control;
+    size_t control_bytes;
+    int flags;
+};
+struct Attached {
+    size_t bytes;
+    int level, type, fd, pad;
+};
+static bool send_job(int socket, const char* data, size_t n, int fd) {
+    Part part = {data, n};
+    Attached attached = {20 /* CMSG_LEN(sizeof(int)) */, 1 /* SOL_SOCKET */, 1 /* SCM_RIGHTS */, fd, 0};
+    Message message = {nullptr, 0, &part, 1, &attached, sizeof attached, 0};
+    long sent = syscall3(46 /* sendmsg */, socket, (long)&message, 0x4000 /* MSG_NOSIGNAL */);
+    while (sent > 0 && (size_t)sent < n) {
+        long more = sys_send(socket, data + sent, n - (size_t)sent, 0x4000);
+        if (more <= 0) return false;
+        sent += more;
+    }
+    return sent > 0;
+}
+static bool read_reply(int socket, Slot* reply) {
+    for (size_t got = 0; got < sizeof *reply;) {
+        long n = sys_read(socket, (char*)reply + got, sizeof *reply - got);
+        if (n <= 0) return false;
+        got += (size_t)n;
+    }
+    return true;
+}
+static int exit_status(int st) { return (st & 0x7f) ? 128 + (st & 0x7f) : (st >> 8) & 0xff; }
+#endif
+/* Hands a compile to a free worker of its image (started when there is none); false when it can't. */
+static bool start_pooled(Child* c, Words& args, const char* cwd, char* image) {
+    Worker* w = nullptr;
+    for (Worker* x : workers)
+        if (!x->busy && same(x->image, image)) w = x;
+    if (!w && !(w = start_worker(image))) return false;
+#if defined(_WIN32)
+    Slot* s = w->slot;
+    char *text = s->text, *end = s->text + sizeof s->text;
+#else
+    static char job[1 << 20];
+    Slot* s = (Slot*)job;
+    char *text = job + sizeof(Slot), *end = job + sizeof job;
+#endif
+    char* at = text;
+    auto put = [&](const char* word) {
+        size_t k = len(word) + 1;
+        if ((size_t)(end - at) < k) return false;
+        memcpy(at, word, k);
+        at += k;
+        return true;
+    };
+    bool fits = true;
+#if defined(_WIN32)
+    if (cwd) fits = put(cwd);
+    else { /* the tool's directory, RTL_USER_PROCESS_PARAMETERS.CurrentDirectory: "C:\dir\" */
+        const UNICODE_STRING* current = (const UNICODE_STRING*)(parameters() + 0x38);
+        char* dir = narrow(current->Buffer, current->Length);
+        size_t k = len(dir);
+        if (k > 3 && (dir[k - 1] == '\\' || dir[k - 1] == '/')) dir[k - 1] = 0;
+        fits = put(dir);
+    }
+#else
+    fits = put(cwd ? cwd : "."); /* the worker's directory is the tool's */
+#endif
+    s->env_count = c->env ? (uint32_t)c->env->n : 0;
+    if (c->env)
+        for (char* v : *c->env) fits = fits && put(v);
+    s->arg_count = (uint32_t)args.n;
+    for (char* v : args) fits = fits && put(v);
+    if (!fits) return false;
+#if defined(_WIN32)
+    HANDLE remote = nullptr;
+    c->output = open_file(object_of(c->output_path), GENERIC_READ | GENERIC_WRITE | DELETE, FILE_OVERWRITE_IF,
+                          FILE_NON_DIRECTORY_FILE | 0x1000 /* FILE_DELETE_ON_CLOSE */);
+    if (!c->output ||
+        NtDuplicateObject((HANDLE)-1, c->output, w->process, &remote, 0, 0, 2 /* DUPLICATE_SAME_ACCESS */) < 0) {
+        if (c->output) NtClose(c->output);
+        return false;
+    }
+    s->output = (uint64_t)remote;
+#else
+    if ((c->output = sys_memfd_create("output", kMemfdCloseOnExec)) < 0) return false;
+    s->output = 0;
+#endif
+    s->version = 1;
+    s->bytes = (uint32_t)(at - text);
+    s->sequence = ++w->sequence;
+#if defined(_WIN32)
+    NtSetEvent(w->request, nullptr);
+#else
+    if (!send_job(w->socket, job, (size_t)(at - job), (int)c->output)) {
+        sys_close((int)c->output);
+        retire(w, true);
+        return false;
+    }
+#endif
+    w->busy = true;
+    ++busy_workers;
+    c->worker = w, c->args = &args, c->cwd = cwd;
+    return true;
+}
 static bool start_child(Child* c, Words& args, const char* cwd) {
+    if (char* image = pooled_image(args))
+        if (start_pooled(c, args, cwd, image)) return ++live_children, true;
 #if defined(_WIN32)
     static Buf line;
     wchar_t* block = nullptr;
@@ -823,20 +1145,12 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
     if (!ok) return false;
     NtClose(pi.hThread);
     c->process = pi.hProcess;
+    ++live_children;
     return true;
 #else
     args.push(nullptr);
     --args.n;
-    /* A build command's glibc malloc asks for transparent huge pages unless GLIBC_TUNABLES is set: the
-       client's LTO link takes 4% less time (44.3 s against 46.2 s) and writes the same bytes. The test
-       cases keep the tool's environment. */
-    static Words build = {};
-    if (!build.n) {
-        for (char** e = environment; *e; ++e) build.push(*e);
-        if (!env("GLIBC_TUNABLES")) build.push((char*)"GLIBC_TUNABLES=glibc.malloc.hugetlb=1");
-        build.push(nullptr);
-    }
-    char** envp = build.v;
+    char** envp = command_environment();
     if (c->env) {
         Words list = {};
         for (char** e = environment; *e; ++e) {
@@ -850,16 +1164,18 @@ static bool start_child(Child* c, Words& args, const char* cwd) {
         envp = list.v;
     }
     c->output = sys_memfd_create("output", kMemfdCloseOnExec);
-    Spawn s = {args.v, envp, cwd, env("PATH"), (int)c->output};
-    return c->output >= 0 && (c->pid = spawn(&s)) > 0;
+    Spawn s = {args.v, envp, cwd, env("PATH"), (int)c->output, -1};
+    if (c->output < 0 || (c->pid = spawn(&s)) <= 0) return false;
+    ++live_children;
+    return true;
 #endif
 }
 static void stop_child(Child* c) {
     c->stopped = true;
 #if defined(_WIN32)
-    NtTerminateProcess(c->process, 1);
+    NtTerminateProcess(c->worker ? c->worker->process : c->process, 1);
 #else
-    syscall2(kSysKill, c->pid, 9);
+    syscall2(kSysKill, c->worker ? c->worker->pid : c->pid, 9);
 #endif
 }
 /* Waits for any of the n children, those with a deadline stopped at it; returns its index and stores its
@@ -873,19 +1189,45 @@ static int wait_child(Child* children, int n, int* status) {
                 else if (wait < 0 || children[i].deadline - now < wait) wait = children[i].deadline - now;
             }
 #if defined(_WIN32)
-        HANDLE handles[64];
-        for (int i = 0; i < n; ++i) handles[i] = children[i].process;
+        HANDLE handles[64]; /* a pooled child's worker's reply event, then its process */
+        int owner[64];
+        ULONG m = 0;
+        for (int i = 0; i < n; ++i) {
+            if (Worker* w = children[i].worker) owner[m] = i, handles[m++] = w->done;
+            owner[m] = i, handles[m++] = children[i].worker ? children[i].worker->process : children[i].process;
+        }
         LARGE_INTEGER timeout;
         timeout.QuadPart = -wait * 10000;
-        int i = NtWaitForMultipleObjects((ULONG)n, handles, 1 /* WaitAny */, FALSE,
-                                         wait < 0 ? nullptr : &timeout);
-        if (i == 0x102) continue; /* STATUS_TIMEOUT */
+        int k = NtWaitForMultipleObjects(m, handles, 1 /* WaitAny */, FALSE, wait < 0 ? nullptr : &timeout);
+        if (k == 0x102) continue; /* STATUS_TIMEOUT */
+        int i = owner[k];
+        Worker* w = children[i].worker;
+        if (w && handles[k] == w->done) {
+            if (w->slot->replied != w->sequence) continue; /* the worker's ready signal */
+            finish_pooled(&children[i], w->slot, status);
+            return i;
+        }
         int64_t basic[6] =
             {}; /* PROCESS_BASIC_INFORMATION, whose first field (phnt's ExitStatus) is the exit code */
-        NtQueryInformationProcess(children[i].process, ProcessBasicInformation, basic, sizeof basic,
-                                  nullptr);
-        NtClose(children[i].process);
+        NtQueryInformationProcess(handles[k], ProcessBasicInformation, basic, sizeof basic, nullptr);
         *status = (int)basic[0];
+        if (w) { /* the worker ended during the compile */
+            bool ready = w->slot->ready;
+            --busy_workers;
+            retire(w, false);
+            children[i].worker = nullptr;
+            if (!ready && !children[i].stopped) { /* no worker mode: the compile and the image's next ones
+                                                     start processes of their own */
+                unpooled.push(w->image);
+                NtClose(children[i].output);
+                --live_children;
+                if (!start_child(&children[i], *children[i].args, children[i].cwd))
+                    die("cannot start %s", children[i].args->v[0]);
+                continue;
+            }
+        } else
+            NtClose(children[i].process);
+        --live_children;
         return i;
 #else
         /* Children of the tool that ended while it waited for others (a post-step waits for its own): pid
@@ -893,11 +1235,73 @@ static int wait_child(Child* children, int n, int* status) {
         static Vec<int64_t> ended;
         for (int k = 0; k < ended.n; k += 2)
             for (int i = 0; i < n; ++i)
-                if (children[i].pid == ended.v[k]) {
+                if (!children[i].worker && children[i].pid == ended.v[k]) {
                     *status = (int)ended.v[k + 1];
                     ended.v[k] = ended.v[ended.n - 2], ended.v[k + 1] = ended.v[ended.n - 1], ended.n -= 2;
+                    --live_children;
                     return i;
                 }
+        if (busy_workers) { /* a reply or a worker's end (its socket), or a child's end (a pidfd each) */
+            PollFd fds[64];
+            int owner[64];
+            uint32_t m = 0;
+            bool every = true;
+            for (int i = 0; i < n; ++i) {
+                int fd = children[i].worker ? children[i].worker->socket
+                                            : (int)syscall2(434 /* pidfd_open */, children[i].pid, 0);
+                every = every && fd >= 0;
+                owner[m] = i, fds[m++] = {fd, kPollIn, 0};
+            }
+            int64_t limit = !every && (wait < 0 || wait > 5) ? 5 : wait; /* no pidfd: look again within 5 ms */
+            TimeSpec pause = {limit / 1000, limit % 1000 * 1000000};
+            sys_ppoll(fds, m, limit < 0 ? nullptr : &pause);
+            for (uint32_t k = 0; k < m; ++k)
+                if (!children[owner[k]].worker && fds[k].fd >= 0) sys_close(fds[k].fd);
+            for (uint32_t k = 0; k < m; ++k) {
+                int i = owner[k];
+                Worker* w = children[i].worker;
+                if (!w || !fds[k].revents) continue;
+                Slot reply;
+                if (read_reply(w->socket, &reply)) {
+                    if (reply.replied != w->sequence) { /* the worker's ready message */
+                        w->ready = true;
+                        continue;
+                    }
+                    finish_pooled(&children[i], &reply, status);
+                    return i;
+                }
+                /* the worker ended during the compile */
+                *status = -1;
+                for (int e = 0; e < ended.n && *status < 0; e += 2)
+                    if (ended.v[e] == w->pid) {
+                        *status = (int)ended.v[e + 1];
+                        ended.v[e] = ended.v[ended.n - 2], ended.v[e + 1] = ended.v[ended.n - 1], ended.n -= 2;
+                    }
+                if (*status < 0) {
+                    int st = 0;
+                    syscall4(kSysWait4, w->pid, (long)&st, 0, 0);
+                    *status = exit_status(st);
+                }
+                --busy_workers;
+                retire(w, false);
+                children[i].worker = nullptr;
+                --live_children;
+                if (w->ready || children[i].stopped) return i;
+                /* no worker mode: the compile and the image's next ones start processes of their own */
+                unpooled.push(w->image);
+                sys_close((int)children[i].output);
+                if (!start_child(&children[i], *children[i].args, children[i].cwd))
+                    die("cannot start %s", children[i].args->v[0]);
+                break;
+            }
+            for (int st = 0;;) { /* children that ended */
+                long pid = syscall4(kSysWait4, -1, (long)&st, 1 /* WNOHANG */, 0);
+                if (pid <= 0) break;
+                ended.push(pid);
+                ended.push(exit_status(st));
+            }
+            continue;
+        }
         int st = 0;
         long pid = syscall4(kSysWait4, -1, (long)&st, wait < 0 ? 0 : 1 /* WNOHANG */, 0);
         if (pid < 0) die("no child to wait for");
@@ -907,7 +1311,7 @@ static int wait_child(Child* children, int n, int* status) {
             continue;
         }
         ended.push(pid);
-        ended.push((st & 0x7f) ? 128 + (st & 0x7f) : (st >> 8) & 0xff);
+        ended.push(exit_status(st));
 #endif
     }
 }
@@ -1744,6 +2148,13 @@ static void plan_bundle(Target* t) {
     configure_file(first("bundle_template"), path);
     t->sources.push(source(path));
 }
+/* A Zap toolchain on Windows (no llvm-lib.exe): its lld-link and llvm-ar take GNU options; an llvm-pe release's
+   take MSVC's (/out:) */
+static bool gnu_toolchain() {
+    static int gnu = -1;
+    if (gnu < 0) gnu = !elf() && !file_time(fmt("%s/llvm-lib.exe", config.llvm));
+    return gnu;
+}
 static void plan_target(Target* t) {
     if (t->planned) return;
     t->planned = 1;
@@ -1827,9 +2238,14 @@ static void plan_target(Target* t) {
                               : ".exe");
     Edge* e = t->edge = tree_edge(out, t->def ? absolute(t->def) : nullptr, t->name);
     e->scratch = t->kind == LIBRARY || (t->kind == PROGRAM && t->traits & TEST);
+    bool gnu = gnu_toolchain();
     if (t->kind == IMPORT) {
-        add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/MACHINE:X64",
-                  fmt("/DEF:%s", absolute(t->def)), fmt("/OUT:%s", lib), nullptr);
+        if (gnu)
+            add_words(&e->args, fmt("%s/llvm-ar.exe", config.llvm), fmt("--def=%s", absolute(t->def)),
+                      "--machine=x86-64", lib, nullptr);
+        else
+            add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/MACHINE:X64",
+                      fmt("/DEF:%s", absolute(t->def)), fmt("/OUT:%s", lib), nullptr);
         return;
     }
     Buf rsp = {}; /* ELF: / in paths, as clang's driver reads \ in a response file as an escape */
@@ -1848,6 +2264,9 @@ static void plan_target(Target* t) {
     if (t->kind == LIBRARY) { /* ELF: llvm-ar writes the symbol index itself; qc adds to an archive */
         if (elf())
             e->replace = true, add_words(&e->args, first("ar"), "qc", lib, fmt("@%s", e->rsp), nullptr);
+        else if (gnu)
+            e->replace = true, add_words(&e->args, fmt("%s/llvm-ar.exe", config.llvm), "qc", "--format=coff",
+                                         native(lib), fmt("@%s", native(e->rsp)), nullptr);
         else
             add_words(&e->args, fmt("%s/llvm-lib.exe", config.llvm), "/nologo", fmt("/out:%s", native(lib)),
                       fmt("@%s", native(e->rsp)), nullptr);
@@ -1885,18 +2304,29 @@ static void plan_target(Target* t) {
         e->posts.add(t->posts);
         return;
     }
-    /* No import library: no link reads one (the plugins and fixtures load by name). */
-    add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), "/nologo", fmt("@%s", native(e->rsp)),
-              fmt("/out:%s", native(out)), "/noimplib", nullptr);
-    if (t->shared) e->args.push((char*)"/dll");
-    if (!t->crt) {
+    /* No import library: no link reads one (the plugins and fixtures load by name; GNU's default). */
+    if (gnu)
+        add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), fmt("@%s", native(e->rsp)), "-o", native(out),
+                  nullptr);
+    else
+        add_words(&e->args, fmt("%s/lld-link.exe", config.llvm), "/nologo", fmt("@%s", native(e->rsp)),
+                  fmt("/out:%s", native(out)), "/noimplib", nullptr);
+    if (t->shared) e->args.push((char*)(gnu ? "-shared" : "/dll"));
+    if (!t->crt && gnu) {
+        e->args.push(test_entry ? (char*)"--entry=zap_test_start"
+                     : t->entry ? fmt("--entry=%s", t->entry)
+                                : (char*)"--no-entry");
+        e->args.push((char*)(t->win32 || t->shared ? "--subsystem=windows:6.02" : "--subsystem=console:6.02"));
+    } else if (!t->crt) {
         e->args.push(test_entry ? (char*)"/ENTRY:zap_test_start"
                      : t->entry ? fmt("/ENTRY:%s", t->entry)
                                 : (char*)"/NOENTRY");
         e->args.push(
             (char*)(t->win32 || t->shared ? "/SUBSYSTEM:WINDOWS,6.02" : "/SUBSYSTEM:CONSOLE,6.02"));
     }
-    if (test_entry) e->args.push(fmt("/ALTERNATENAME:zap_test_main=%s", test_entry));
+    if (test_entry)
+        e->args.push(fmt(gnu ? "--alternatename=zap_test_main=%s" : "/ALTERNATENAME:zap_test_main=%s",
+                         test_entry));
     for (char* item : expand_all(t->link, 0, -1, 0)) {
         if (item[0] == '@') e->order.push(node(item + 1)); /* a file the link waits for */
         else if (kind_of(item) == RC) { /* a resource script: its compiled resources, at this place */
@@ -1908,10 +2338,11 @@ static void plan_target(Target* t) {
     }
     e->args.add(expand_all(contract_link, 0, -1, 0));
     e->args.add(libs);
-    e->args.push((char*)(t->shared ? "/MANIFEST:EMBED,ID=2" : "/MANIFEST:EMBED,ID=1"));
+    if (gnu) add_words(&e->args, "--manifest=embed", t->shared ? "--manifest-id=2" : "--manifest-id=1", nullptr);
+    else e->args.push((char*)(t->shared ? "/MANIFEST:EMBED,ID=2" : "/MANIFEST:EMBED,ID=1"));
     for (Source* s : t->sources)
         if (ends(s->path, ".manifest")) {
-            e->args.push(fmt("/MANIFESTINPUT:%s", native(absolute(s->path))));
+            e->args.push(fmt(gnu ? "--manifest-input=%s" : "/MANIFESTINPUT:%s", native(absolute(s->path))));
             e->inputs.push(node(absolute(s->path)));
         }
     e->posts.add(t->posts);
@@ -3271,6 +3702,9 @@ static bool rename_file(const char* from, const char* to) { return sys_rename(fr
 #if !defined(ZAP_BUILD_TOOL_KEY)
 #define ZAP_BUILD_TOOL_KEY 0 /* the first compile: tools/build.cmd, tools/build.sh */
 #endif
+#if !defined(ZAP_BUILD_TOOL_SOURCE)
+#define ZAP_BUILD_TOOL_SOURCE 0 /* a tool not built by Zap's rules (${tool_source}) */
+#endif
 /* The options of the tool's compile on Linux. A Windows tool also compiles a Linux tool with them, for the
    cases of a Linux -Test (run_cases_in_wsl). */
 static const char linux_tool_options[] =
@@ -3291,9 +3725,34 @@ static char* tool_include() {
     return config.tool ? fmt("%.*s/include", (int)(find_last(config.tool, '/') - config.tool), config.tool)
                        : fmt("%s/include", config.source);
 }
+/* tools/build.cpp (--tool) and the headers it includes, in include order. Their text goes into key, and
+   without carriage returns into source (a checkout with CRLF line ends has the same source). */
+static Words tool_files(uint64_t* key, uint64_t* source) {
+    Words files = {};
+    Map<bool> seen = {};
+    files.push(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source));
+    *source = 1469598103934665603ull;
+    for (int i = 0; i < files.n; ++i) {
+        size_t n = 0;
+        char* text = read_file(files.v[i], &n);
+        if (!text) die("cannot read %s", files.v[i]);
+        *key = hash_n(text, n, *key);
+        for (size_t at = 0, end; at < n; at = end + 1) {
+            for (end = at; end < n && text[end] != '\r';) ++end;
+            *source = hash_n(text + at, end - at, *source);
+        }
+        for (char* spelling : directives(files.v[i])) {
+            char* path = resolve(files.v[i], spelling);
+            if (!input_time(path)) path = fmt("%s/%s", tool_include(), spelling);
+            if (spelling != stop_directive && !seen.get(path)) seen.at(path) = true, files.push(path);
+        }
+    }
+    return files;
+}
 /* tools/build.cpp (--tool) and the headers it includes, compiled with these options by this clang, cached
    by their hash in tool_cache() as KEY followed by suffix. Returns that path, or nullptr when KEY is this
-   tool's. */
+   tool's, or when this is a toolchain's zap-build (Zap's rules: ZAP_BUILD_TOOL_SOURCE) of the same
+   source. */
 static char* compile_tool(const char* options, const char* suffix) {
     Words flags = {};
     for (const char* p = options; *p; p += *p == ' ') {
@@ -3301,23 +3760,10 @@ static char* compile_tool(const char* options, const char* suffix) {
         flags.push(dup_n(p, n));
         p += n;
     }
-    uint64_t key = hash(config.llvm);
+    uint64_t key = hash(config.llvm), source;
     for (char* flag : flags) key = hash(flag, key);
-    Words files = {}, args = {};
-    Map<bool> seen = {};
-    files.push(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source));
-    for (int i = 0; i < files.n; ++i) {
-        size_t n = 0;
-        char* text = read_file(files.v[i], &n);
-        if (!text) die("cannot read %s", files.v[i]);
-        key = hash_n(text, n, key);
-        for (char* spelling : directives(files.v[i])) {
-            char* path = resolve(files.v[i], spelling);
-            if (!input_time(path)) path = fmt("%s/%s", tool_include(), spelling);
-            if (spelling != stop_directive && !seen.get(path)) seen.at(path) = true, files.push(path);
-        }
-    }
-    if (key == ZAP_BUILD_TOOL_KEY) return nullptr;
+    Words files = tool_files(&key, &source), args = {};
+    if (key == ZAP_BUILD_TOOL_KEY || source == ZAP_BUILD_TOOL_SOURCE) return nullptr;
     char *cache = tool_cache(), *cached = fmt("%s/%llx%s", cache, key, suffix);
     char* fresh = fmt("%s.%u.tmp", cached, (unsigned)now_ms());
     make_dirs(fmt("%s/out", config.tree)); /* run_to_end's output */
@@ -3355,6 +3801,7 @@ static int run_attached(Words& args) {
     NtClose(pi.hThread);
     Child c = {};
     c.process = pi.hProcess;
+    ++live_children;
     int status;
     wait_child(&c, 1, &status);
     return status;
@@ -3371,9 +3818,10 @@ static int run_checkout_tool(Words& given) {
 #if defined(_WIN32)
     const char* exe = ".exe";
     char* cached = compile_tool(
-        "-Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector "
-        "-mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
-        "-fuse-ld=lld -nostdlib -Wl,/entry:start,/subsystem:console,ntdll.lib,kernel32.lib",
+        fmt("-Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector "
+            "-mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra "
+            "-fuse-ld=lld -nostdlib -Wl,%s,ntdll.lib,kernel32.lib",
+            gnu_toolchain() ? "--entry=start,--subsystem=console" : "/entry:start,/subsystem:console"),
         exe);
 #else
     const char* exe = "";
@@ -3563,6 +4011,12 @@ static int run(Words& argv) {
        than the reference app's (Zap: utils/zap/build). */
     for (int i = 0; i < argv.n; ++i) {
         char* v = i + 1 < argv.n ? argv.v[i + 1] : nullptr;
+        if (is_option(argv.v[i], "format")) { /* the newest rules format it reads (a toolchain's zap-build) */
+            Buf b = {};
+            put_format(&b, "%d\n", kRulesFormat);
+            write_to(1, b.s, b.n);
+            return 0;
+        }
         if (is_option(argv.v[i], "android")) config.system = (char*)"android";
         else if (v && is_option(argv.v[i], "system")) config.system = v;
         else if (v && is_option(argv.v[i], "checkout")) checkout = normalize(v);
@@ -3686,6 +4140,11 @@ static int run(Words& argv) {
     set_word("llvm", config.llvm);
     set_word("generated", fmt("%s/generated", config.tree));
     if (config.msvc) set_word("msvc", config.msvc);
+    if (config.tool) { /* Zap's rules build the toolchain's zap-build with its source's hash (compile_tool) */
+        uint64_t key = 0, source;
+        tool_files(&key, &source);
+        set_word("tool_source", fmt("0x%llxull", source));
+    }
     read_rules_tree(fmt("%s/build.txt", config.rules));
     phase("read");
     evaluate();
