@@ -2726,7 +2726,7 @@ private:
   void CheckFreeArguments(const CallExpr *E);
 
   void CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
-                          SourceLocation ReturnLoc, bool isObjCMethod = false,
+                          SourceLocation ReturnLoc,
                           const AttrVec *Attrs = nullptr,
                           const FunctionDecl *FD = nullptr);
 
