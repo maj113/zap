@@ -309,8 +309,15 @@ class MicrosoftCXXNameMangler {
   const NamedDecl *Structor;
   unsigned StructorType;
 
-  typedef llvm::SmallVector<std::string, 10> BackRefVec;
+  /// The source names back references can refer to (at most 10), as views
+  /// into BackRefText. A nested back-reference context appends its names to
+  /// the text and cuts them off again when it ends.
+  struct NameBackRef {
+    unsigned Offset, Length;
+  };
+  typedef llvm::SmallVector<NameBackRef, 10> BackRefVec;
   BackRefVec NameBackReferences;
+  llvm::SmallString<256> BackRefText;
 
   typedef llvm::DenseMap<const void *, unsigned> ArgBackRefMap;
   ArgBackRefMap FunArgBackReferences;
@@ -321,10 +328,18 @@ class MicrosoftCXXNameMangler {
   llvm::BumpPtrAllocator TemplateArgStringStorageAlloc;
   llvm::StringSaver TemplateArgStringStorage;
 
-  typedef std::set<std::pair<int, bool>> PassObjectSizeArgsSet;
-  PassObjectSizeArgsSet PassObjectSizeArgs;
-
   ASTContext &getASTContext() const { return Context.getASTContext(); }
+
+  /// The index of Name among the name back references, or their count.
+  unsigned findNameBackReference(StringRef Name) const {
+    unsigned I = 0;
+    for (const NameBackRef &Ref : NameBackReferences) {
+      if (StringRef(BackRefText.data() + Ref.Offset, Ref.Length) == Name)
+        break;
+      ++I;
+    }
+    return I;
+  }
 
   const bool PointersAre64Bit;
 
@@ -1122,11 +1137,9 @@ void MicrosoftCXXNameMangler::mangleUnqualifiedName(GlobalDecl GD,
 
         // Memoize back reference for this type if one exist, else memoize
         // the mangling itself.
-        BackRefVec::iterator StringFound =
-            llvm::find(NameBackReferences, TemplateMangling);
-        if (StringFound != NameBackReferences.end()) {
-          TemplateArgBackReferences[ND] =
-              StringFound - NameBackReferences.begin();
+        unsigned StringFound = findNameBackReference(TemplateMangling);
+        if (StringFound != NameBackReferences.size()) {
+          TemplateArgBackReferences[ND] = StringFound;
         } else {
           TemplateArgStrings[ND] =
               TemplateArgStringStorage.save(TemplateMangling.str());
@@ -1608,13 +1621,16 @@ void MicrosoftCXXNameMangler::mangleOperatorName(OverloadedOperatorKind OO,
 
 void MicrosoftCXXNameMangler::mangleSourceName(StringRef Name) {
   // <source name> ::= <identifier> @
-  BackRefVec::iterator Found = llvm::find(NameBackReferences, Name);
-  if (Found == NameBackReferences.end()) {
-    if (NameBackReferences.size() < 10)
-      NameBackReferences.push_back(std::string(Name));
+  unsigned Found = findNameBackReference(Name);
+  if (Found == NameBackReferences.size()) {
+    if (NameBackReferences.size() < 10) {
+      NameBackReferences.push_back(
+          {unsigned(BackRefText.size()), unsigned(Name.size())});
+      BackRefText.append(Name);
+    }
     Out << Name << '@';
   } else {
-    Out << (Found - NameBackReferences.begin());
+    Out << Found;
   }
 }
 
@@ -1632,20 +1648,19 @@ void MicrosoftCXXNameMangler::mangleTemplateInstantiationName(
   ArgBackRefMap OuterFunArgsContext;
   ArgBackRefMap OuterTemplateArgsContext;
   BackRefVec OuterTemplateContext;
-  PassObjectSizeArgsSet OuterPassObjectSizeArgs;
+  size_t OuterBackRefText = BackRefText.size();
   NameBackReferences.swap(OuterTemplateContext);
   FunArgBackReferences.swap(OuterFunArgsContext);
   TemplateArgBackReferences.swap(OuterTemplateArgsContext);
-  PassObjectSizeArgs.swap(OuterPassObjectSizeArgs);
 
   mangleUnscopedTemplateName(GD);
   mangleTemplateArgs(cast<TemplateDecl>(GD.getDecl()), TemplateArgs);
 
   // Restore the previous back reference contexts.
   NameBackReferences.swap(OuterTemplateContext);
+  BackRefText.truncate(OuterBackRefText);
   FunArgBackReferences.swap(OuterFunArgsContext);
   TemplateArgBackReferences.swap(OuterTemplateArgsContext);
-  PassObjectSizeArgs.swap(OuterPassObjectSizeArgs);
 }
 
 void MicrosoftCXXNameMangler::mangleUnscopedTemplateName(GlobalDecl GD) {
@@ -1971,17 +1986,17 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
       if (TAK == TplArgKind::ClassNTTP && T->isPointerType())
         Out << "5";
 
-      SmallVector<char, 2> EntryTypes;
-      SmallVector<std::function<void()>, 2> EntryManglers;
+      // Each path entry: 'C' and an array index, or '6' and a member or base.
+      struct PathEntry {
+        char Type;
+        uint64_t Index;
+        const Decl *D;
+      };
+      SmallVector<PathEntry, 2> Entries;
       QualType ET = Base.getType();
       for (APValue::LValuePathEntry E : V.getLValuePath()) {
         if (auto *AT = ET->getAsArrayTypeUnsafe()) {
-          EntryTypes.push_back('C');
-          EntryManglers.push_back([this, I = E.getAsArrayIndex()] {
-            Out << '0';
-            mangleNumber(I);
-            Out << '@';
-          });
+          Entries.push_back({'C', E.getAsArrayIndex(), nullptr});
           ET = AT->getElementType();
           continue;
         }
@@ -1999,15 +2014,11 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
           // in different namespaces.
         }
 
-        EntryTypes.push_back('6');
-        EntryManglers.push_back([this, D] {
-          mangleUnqualifiedName(cast<NamedDecl>(D));
-          Out << '@';
-        });
+        Entries.push_back({'6', 0, D});
       }
 
-      for (auto I = EntryTypes.rbegin(), E = EntryTypes.rend(); I != E; ++I)
-        Out << *I;
+      for (const PathEntry &Entry : llvm::reverse(Entries))
+        Out << Entry.Type;
 
       auto *VD = Base.dyn_cast<const ValueDecl*>();
       if (!VD) {
@@ -2017,8 +2028,15 @@ void MicrosoftCXXNameMangler::mangleTemplateArgValue(QualType T,
       Out << (TAK == TplArgKind::ClassNTTP ? 'E' : '1');
       mangle(VD);
 
-      for (const std::function<void()> &Mangler : EntryManglers)
-        Mangler();
+      for (const PathEntry &Entry : Entries) {
+        if (Entry.Type == 'C') {
+          Out << '0';
+          mangleNumber(Entry.Index);
+        } else {
+          mangleUnqualifiedName(cast<NamedDecl>(Entry.D));
+        }
+        Out << '@';
+      }
       if (TAK == TplArgKind::ClassNTTP && T->isPointerType())
         Out << '@';
     }
@@ -2410,8 +2428,11 @@ void MicrosoftCXXNameMangler::manglePassObjectSizeArg(
   int Type = POSA->getType();
   bool Dynamic = POSA->isDynamic();
 
-  auto Iter = PassObjectSizeArgs.insert({Type, Dynamic}).first;
-  auto *TypePtr = (const void *)&*Iter;
+  // A back-reference key for each (Type, Dynamic) pair; Sema limits Type to
+  // 0-3. Distinct from every Type pointer key.
+  static const char PassObjectSizeKeys[4][2] = {};
+  assert(Type >= 0 && Type < 4 && "pass_object_size type out of range");
+  auto *TypePtr = (const void *)&PassObjectSizeKeys[Type][Dynamic];
   ArgBackRefMap::iterator Found = FunArgBackReferences.find(TypePtr);
 
   if (Found == FunArgBackReferences.end()) {
@@ -3750,6 +3771,7 @@ void MicrosoftCXXNameMangler::mangleType(const ObjCObjectType *T,
   ArgBackRefMap OuterFunArgsContext;
   ArgBackRefMap OuterTemplateArgsContext;
   BackRefVec OuterTemplateContext;
+  size_t OuterBackRefText = BackRefText.size();
 
   FunArgBackReferences.swap(OuterFunArgsContext);
   TemplateArgBackReferences.swap(OuterTemplateArgsContext);
@@ -3779,6 +3801,7 @@ void MicrosoftCXXNameMangler::mangleType(const ObjCObjectType *T,
   FunArgBackReferences.swap(OuterFunArgsContext);
   TemplateArgBackReferences.swap(OuterTemplateArgsContext);
   NameBackReferences.swap(OuterTemplateContext);
+  BackRefText.truncate(OuterBackRefText);
 }
 
 void MicrosoftCXXNameMangler::mangleType(const BlockPointerType *T,
