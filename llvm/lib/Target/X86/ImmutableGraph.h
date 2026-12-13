@@ -30,6 +30,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include <algorithm>
 #include <iterator>
+#include <memory>
 #include <utility>
 #include <vector>
 
