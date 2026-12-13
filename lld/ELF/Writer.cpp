@@ -2648,7 +2648,7 @@ template <class ELFT> void Writer<ELFT>::writeSections() {
 static void
 computeHash(llvm::MutableArrayRef<uint8_t> hashBuf,
             llvm::ArrayRef<uint8_t> data,
-            std::function<void(uint8_t *dest, ArrayRef<uint8_t> arr)> hashFn) {
+            function_ref<void(uint8_t *dest, ArrayRef<uint8_t> arr)> hashFn) {
   std::vector<ArrayRef<uint8_t>> chunks = split(data, 1024 * 1024);
   const size_t hashesSize = chunks.size() * hashBuf.size();
   std::unique_ptr<uint8_t[]> hashes(new uint8_t[hashesSize]);

@@ -1560,27 +1560,23 @@ void SymtabSection::finalizeContents() {
     symbols.push_back({sym, strx});
   };
 
-  std::function<void(Symbol *)> localSymbolsHandler;
-  switch (config->localSymbolsPresence) {
-  case SymtabPresence::All:
-    localSymbolsHandler = [&](Symbol *sym) { addSymbol(localSymbols, sym); };
-    break;
-  case SymtabPresence::None:
-    localSymbolsHandler = [&](Symbol *) { /* Do nothing*/ };
-    break;
-  case SymtabPresence::SelectivelyIncluded:
-    localSymbolsHandler = [&](Symbol *sym) {
-      if (config->localSymbolPatterns.match(sym->getName()))
-        addSymbol(localSymbols, sym);
-    };
-    break;
-  case SymtabPresence::SelectivelyExcluded:
-    localSymbolsHandler = [&](Symbol *sym) {
+  auto localSymbolsHandler = [&](Symbol *sym) {
+    switch (config->localSymbolsPresence) {
+    case SymtabPresence::All:
+      break;
+    case SymtabPresence::None:
+      return;
+    case SymtabPresence::SelectivelyIncluded:
       if (!config->localSymbolPatterns.match(sym->getName()))
-        addSymbol(localSymbols, sym);
-    };
-    break;
-  }
+        return;
+      break;
+    case SymtabPresence::SelectivelyExcluded:
+      if (config->localSymbolPatterns.match(sym->getName()))
+        return;
+      break;
+    }
+    addSymbol(localSymbols, sym);
+  };
 
   // Local symbols aren't in the SymbolTable, so we walk the list of object
   // files to gather them.

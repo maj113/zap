@@ -35,8 +35,13 @@ using namespace llvm::object;
 using namespace lld;
 using namespace lld::elf;
 
-using SymbolMapTy = DenseMap<const SectionBase *,
-                             SmallVector<std::pair<Defined *, uint64_t>, 0>>;
+// A symbol to print: its address, and its line's index in getSymbolStrings.
+struct SectionSym {
+  Defined *sym;
+  uint64_t va;
+  size_t line;
+};
+using SymbolMapTy = DenseMap<const SectionBase *, SmallVector<SectionSym, 0>>;
 
 static constexpr char indent8[] = "        ";          // 8 spaces
 static constexpr char indent16[] = "                "; // 16 spaces
@@ -64,8 +69,8 @@ static std::vector<Defined *> getSymbols(Ctx &ctx) {
 // Returns a map from sections to their symbols.
 static SymbolMapTy getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
   SymbolMapTy ret;
-  for (Defined *dr : syms)
-    ret[dr->section].emplace_back(dr, dr->getVA(ctx));
+  for (size_t i = 0, e = syms.size(); i != e; ++i)
+    ret[syms[i]->section].push_back({syms[i], syms[i]->getVA(ctx), i});
 
   // Sort symbols by address. We want to print out symbols in the
   // order in the output file rather than the order they appeared
@@ -74,19 +79,20 @@ static SymbolMapTy getSectionSyms(Ctx &ctx, ArrayRef<Defined *> syms) {
   for (auto &it : ret) {
     // Deduplicate symbols which need a canonical PLT entry/copy relocation.
     set.clear();
-    llvm::erase_if(it.second, [&](std::pair<Defined *, uint64_t> a) {
-      return !set.insert(a.first).second;
+    llvm::erase_if(it.second, [&](const SectionSym &a) {
+      return !set.insert(a.sym).second;
     });
 
-    llvm::stable_sort(it.second, llvm::less_second());
+    llvm::stable_sort(it.second, [](const SectionSym &a, const SectionSym &b) {
+      return a.va < b.va;
+    });
   }
   return ret;
 }
 
-// Construct a map from symbols to their stringified representations.
-// Demangling symbols (which is what toStr(ctx, ) does) is slow, so
-// we do that in batch using parallel-for.
-static DenseMap<Symbol *, std::string>
+// The map file lines of syms, in order. Demangling symbols (which is what
+// toStr(ctx, ) does) is slow, so we do that in batch using parallel-for.
+static std::unique_ptr<std::string[]>
 getSymbolStrings(Ctx &ctx, ArrayRef<Defined *> syms) {
   auto strs = std::make_unique<std::string[]>(syms.size());
   parallelFor(0, syms.size(), [&](size_t i) {
@@ -97,11 +103,7 @@ getSymbolStrings(Ctx &ctx, ArrayRef<Defined *> syms) {
     writeHeader(ctx, os, vma, lma, syms[i]->getSize(), 1);
     os << indent16 << toStr(ctx, *syms[i]);
   });
-
-  DenseMap<Symbol *, std::string> ret;
-  for (size_t i = 0, e = syms.size(); i < e; ++i)
-    ret[syms[i]] = std::move(strs[i]);
-  return ret;
+  return strs;
 }
 
 // Print .eh_frame contents. Since the section consists of EhSectionPieces,
@@ -153,7 +155,7 @@ static void writeMapFile(Ctx &ctx, raw_fd_ostream &os) {
   // Collect symbol info that we want to print out.
   std::vector<Defined *> syms = getSymbols(ctx);
   SymbolMapTy sectionSyms = getSectionSyms(ctx, syms);
-  DenseMap<Symbol *, std::string> symStr = getSymbolStrings(ctx, syms);
+  std::unique_ptr<std::string[]> symStr = getSymbolStrings(ctx, syms);
 
   // Print out the header line.
   int w = 16;
@@ -190,8 +192,10 @@ static void writeMapFile(Ctx &ctx, raw_fd_ostream &os) {
           writeHeader(ctx, os, isec->getVA(), osec->getLMA() + isec->outSecOff,
                       isec->getSize(), isec->addralign);
           os << indent8 << toStr(ctx, isec) << '\n';
-          for (Symbol *sym : llvm::make_first_range(sectionSyms[isec]))
-            os << symStr[sym] << '\n';
+          auto it = sectionSyms.find(isec);
+          if (it != sectionSyms.end())
+            for (const SectionSym &s : it->second)
+              os << symStr[s.line] << '\n';
         }
         continue;
       }

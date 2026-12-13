@@ -408,7 +408,7 @@ macho::PriorityBuilder::buildInputSectionPriorities() {
 
 void macho::PriorityBuilder::forEachStringPiece(
     ArrayRef<CStringInputSection *> inputs,
-    std::function<void(CStringInputSection &, StringPiece &, size_t)> f,
+    function_ref<void(CStringInputSection &, StringPiece &, size_t)> f,
     bool forceInputOrder, bool computeHash) const {
   std::vector<std::tuple<int, CStringInputSection *, size_t>> orderedPieces;
   std::vector<std::pair<CStringInputSection *, size_t>> unorderedPieces;

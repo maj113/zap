@@ -2519,7 +2519,7 @@ void Writer::createECChunks() {
 // section attributes.
 void Writer::setSectionPermissions() {
   for (auto &p : ctx.config.section) {
-    StringRef name = p.first;
+    StringRef name = p.getKey();
     uint32_t perm = p.second;
     for (OutputSection *sec : ctx.outputSections)
       if (sec->name == name)
