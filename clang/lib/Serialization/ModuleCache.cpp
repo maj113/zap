@@ -249,13 +249,17 @@ clang::readImpl(StringRef FileName, off_t &Size, time_t &ModTime) {
 
 namespace {
 
-static AtomicLineLogger NoOpLogger;
+AtomicLineLogger &getNoOpLogger() {
+  static AtomicLineLogger NoOpLogger;
+  return NoOpLogger;
+}
+
 class CrossProcessModuleCache : public ModuleCache {
   InMemoryModuleCache InMemory;
 
 public:
   explicit CrossProcessModuleCache()
-      : ModuleCache(NoOpLogger), InMemory(NoOpLogger) {}
+      : ModuleCache(getNoOpLogger()), InMemory(getNoOpLogger()) {}
 
   std::unique_ptr<llvm::AdvisoryLock>
   getLock(StringRef ModuleFilename) override {
