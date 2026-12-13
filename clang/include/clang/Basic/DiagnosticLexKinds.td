@@ -928,9 +928,6 @@ def warn_deprecated_module_dot_map : Warning<
   "'%0' as a module map name is deprecated, rename it to %select{module.modulemap|module.private.modulemap}1%select{| in the 'Modules' directory of the framework}2">,
   InGroup<DeprecatedModuleDotMap>;
 
-def warn_uncovered_module_header : Warning<
-  "umbrella header for module '%0' does not include header '%1'">,
-  InGroup<IncompleteUmbrella>;
 def warn_mmap_umbrella_dir_not_found : Warning<
   "umbrella directory '%0' not found">,
   InGroup<IncompleteUmbrella>;

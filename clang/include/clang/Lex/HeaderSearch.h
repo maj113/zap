@@ -771,9 +771,6 @@ public:
   /// \param Modules Will be filled with the set of known, top-level modules.
   void collectAllModules(SmallVectorImpl<Module *> &Modules);
 
-  /// Load all known, top-level system modules.
-  void loadTopLevelSystemModules();
-
 private:
   /// Lookup a module by name, with retry support for private counterparts of
   /// framework modules.
@@ -1043,11 +1040,6 @@ void ApplyHeaderSearchOptions(HeaderSearch &HS,
 
 void normalizeModuleCachePath(FileManager &FileMgr, StringRef Path,
                               SmallVectorImpl<char> &NormalizedPath);
-
-std::string createSpecificModuleCachePath(FileManager &FileMgr,
-                                          StringRef ModuleCachePath,
-                                          bool DisableModuleHash,
-                                          std::string ContextHash);
 
 } // namespace clang
 

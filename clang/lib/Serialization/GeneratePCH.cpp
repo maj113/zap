@@ -39,21 +39,6 @@ PCHGenerator::PCHGenerator(
 PCHGenerator::~PCHGenerator() {
 }
 
-Module *PCHGenerator::getEmittingModule(ASTContext &) {
-  Module *M = nullptr;
-
-  if (PP.getLangOpts().isCompilingModule()) {
-    M = PP.getHeaderSearchInfo().lookupModule(PP.getLangOpts().CurrentModule,
-                                              SourceLocation(),
-                                              /*AllowSearch*/ false);
-    if (!M)
-      assert(PP.getDiagnostics().hasErrorOccurred() &&
-             "emitting module but current module doesn't exist");
-  }
-
-  return M;
-}
-
 DiagnosticsEngine &PCHGenerator::getDiagnostics() const {
   return PP.getDiagnostics();
 }
@@ -74,14 +59,13 @@ void PCHGenerator::HandleTranslationUnit(ASTContext &Ctx) {
   if (hasErrors && !AllowASTWithErrors)
     return;
 
-  Module *Module = getEmittingModule(Ctx);
-
   // Errors that do not prevent the PCH from being written should not cause the
   // overall compilation to fail either.
   if (AllowASTWithErrors)
     PP.getDiagnostics().getClient()->clear();
 
-  Buffer->Signature = Writer.WriteAST(Subject, OutputFile, Module, isysroot);
+  Buffer->Signature = Writer.WriteAST(Subject, OutputFile,
+                                      /*WritingModule=*/nullptr, isysroot);
 
   Buffer->IsComplete = true;
 }

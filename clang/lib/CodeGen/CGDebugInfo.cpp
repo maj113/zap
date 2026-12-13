@@ -3262,12 +3262,6 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
   }
 
   bool IsRootModule = M ? !M->Parent : true;
-  // When a module name is specified as -fmodule-name, that module gets a
-  // clang::Module object, but it won't actually be built or imported; it will
-  // be textual.
-  if (CreateSkeletonCU && IsRootModule && Mod.getASTFile().empty() && M)
-    assert(StringRef(M->Name).starts_with(CGM.getLangOpts().ModuleName) &&
-           "clang module without ASTFile must be specified by -fmodule-name");
 
   // Return a StringRef to the remapped Path.
   auto RemapPath = [this](StringRef Path) -> std::string {

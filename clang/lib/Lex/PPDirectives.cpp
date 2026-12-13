@@ -900,18 +900,15 @@ Module *Preprocessor::getModuleForLocation(SourceLocation Loc,
     }
   }
 
-  // This is either in the main file or not in a file at all. It belongs
-  // to the current module, if there is one.
-  return getLangOpts().CurrentModule.empty()
-             ? nullptr
-             : HeaderInfo.lookupModule(getLangOpts().CurrentModule, Loc);
+  // This is either in the main file or not in a file at all; no module is
+  // being built, so it belongs to none.
+  return nullptr;
 }
 
 OptionalFileEntryRef
 Preprocessor::getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
                                                SourceLocation Loc) {
-  Module *IncM = getModuleForLocation(
-      IncLoc, LangOpts.ModulesValidateTextualHeaderIncludes);
+  Module *IncM = getModuleForLocation(IncLoc, /*AllowTextual=*/true);
 
   // Walk up through the include stack, looking through textual headers of M
   // until we hit a non-textual header that we can #include. (We assume textual
@@ -1340,13 +1337,7 @@ void Preprocessor::HandleDirective(Token &Result) {
       break;
 
     case tok::pp___public_macro:
-      if (getLangOpts().Modules || getLangOpts().ModulesLocalVisibility)
-        return HandleMacroPublicDirective(Result);
-      break;
-
     case tok::pp___private_macro:
-      if (getLangOpts().Modules || getLangOpts().ModulesLocalVisibility)
-        return HandleMacroPrivateDirective();
       break;
     }
     break;
@@ -1709,60 +1700,6 @@ void Preprocessor::HandleIdentSCCSDirective(Token &Tok) {
     if (!Invalid)
       Callbacks->Ident(Tok.getLocation(), Str);
   }
-}
-
-/// Handle a #public directive.
-void Preprocessor::HandleMacroPublicDirective(Token &Tok) {
-  Token MacroNameTok;
-  ReadMacroName(MacroNameTok, MU_Undef);
-
-  // Error reading macro name?  If so, diagnostic already issued.
-  if (MacroNameTok.is(tok::eod))
-    return;
-
-  // Check to see if this is the last token on the #__public_macro line.
-  CheckEndOfDirective("__public_macro");
-
-  IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
-  // Okay, we finally have a valid identifier to undef.
-  MacroDirective *MD = getLocalMacroDirective(II);
-
-  // If the macro is not defined, this is an error.
-  if (!MD) {
-    Diag(MacroNameTok, diag::err_pp_visibility_non_macro) << II;
-    return;
-  }
-
-  // Note that this macro has now been exported.
-  appendMacroDirective(II, AllocateVisibilityMacroDirective(
-                                MacroNameTok.getLocation(), /*isPublic=*/true));
-}
-
-/// Handle a #private directive.
-void Preprocessor::HandleMacroPrivateDirective() {
-  Token MacroNameTok;
-  ReadMacroName(MacroNameTok, MU_Undef);
-
-  // Error reading macro name?  If so, diagnostic already issued.
-  if (MacroNameTok.is(tok::eod))
-    return;
-
-  // Check to see if this is the last token on the #__private_macro line.
-  CheckEndOfDirective("__private_macro");
-
-  IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
-  // Okay, we finally have a valid identifier to undef.
-  MacroDirective *MD = getLocalMacroDirective(II);
-
-  // If the macro is not defined, this is an error.
-  if (!MD) {
-    Diag(MacroNameTok, diag::err_pp_visibility_non_macro) << II;
-    return;
-  }
-
-  // Note that this macro has now been marked private.
-  appendMacroDirective(II, AllocateVisibilityMacroDirective(
-                               MacroNameTok.getLocation(), /*isPublic=*/false));
 }
 
 //===----------------------------------------------------------------------===//

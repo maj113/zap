@@ -1944,22 +1944,6 @@ void HeaderSearch::collectAllModules(SmallVectorImpl<Module *> &Modules) {
   llvm::append_range(Modules, llvm::make_second_range(ModMap.modules()));
 }
 
-void HeaderSearch::loadTopLevelSystemModules() {
-  if (!HSOpts.ImplicitModuleMaps)
-    return;
-
-  // Load module maps for each of the header search directories.
-  for (const DirectoryLookup &DL : search_dir_range()) {
-    // We only care about normal header directories.
-    if (!DL.isNormalDir())
-      continue;
-
-    // Try to load a module map file for the search directory.
-    parseAndLoadModuleMapFile(*DL.getDirRef(), DL.isSystemHeaderDirectory(),
-                              /*ImplicitlyDiscovered=*/true, DL.isFramework());
-  }
-}
-
 void HeaderSearch::parseSubdirectoryModuleMaps(DirectoryLookup &SearchDir,
                                                bool Load) {
   assert(HSOpts.ImplicitModuleMaps &&
@@ -2138,15 +2122,5 @@ void HeaderSearch::initializeModuleCachePath(std::string NewContextHash) {
   ContextHash = std::move(NewContextHash);
   SpecificModuleCachePath = createSpecificModuleCachePathImpl(
       FileMgr, HSOpts.ModuleCachePath, HSOpts.DisableModuleHash, ContextHash,
-      NormalizedModuleCachePathLen);
-}
-
-std::string clang::createSpecificModuleCachePath(FileManager &FileMgr,
-                                                 StringRef ModuleCachePath,
-                                                 bool DisableModuleHash,
-                                                 std::string ContextHash) {
-  size_t NormalizedModuleCachePathLen;
-  return createSpecificModuleCachePathImpl(
-      FileMgr, ModuleCachePath, DisableModuleHash, std::move(ContextHash),
       NormalizedModuleCachePathLen);
 }

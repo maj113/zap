@@ -298,7 +298,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     CodeGenOpts.ClearASTBeforeBackend = false;
   LangOpts.ForceEmitVTables = CodeGenOpts.ForceEmitVTables;
   LangOpts.SpeculativeLoadHardening = CodeGenOpts.SpeculativeLoadHardening;
-  LangOpts.CurrentModule = LangOpts.ModuleName;
 
   llvm::Triple T(TargetOpts.Triple);
 
@@ -1450,11 +1449,6 @@ bool CompilerInvocation::ParseLangArgs(LangOptions &Opts, ArgList &Args,
   PARSE_OPTION_WITH_MARSHALLING(Args, Diags, __VA_ARGS__)
 #include "clang/Options/Options.inc"
 #undef LANG_OPTION_WITH_MARSHALLING
-
-  // "Modules semantics" (e.g. cross-translation-unit declaration merging) are
-  // needed for both Clang (header) modules and C++20 modules, so enable them
-  // for either.
-  Opts.Modules = Opts.ClangModules || Opts.CPlusPlusModules;
 
   if (const Arg *A = Args.getLastArg(OPT_fcf_protection_EQ)) {
     StringRef Name = A->getValue();

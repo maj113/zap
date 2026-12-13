@@ -1571,9 +1571,7 @@ bool LookupResult::isAcceptableSlow(Sema &SemaRef, NamedDecl *D,
     }
 
     if (AcceptableWithinParent && SemaRef.CodeSynthesisContexts.empty() &&
-        Kind == Sema::AcceptableKind::Visible &&
-        // FIXME: Do something better in this case.
-        !SemaRef.getLangOpts().ModulesLocalVisibility) {
+        Kind == Sema::AcceptableKind::Visible) {
       // Cache the fact that this declaration is implicitly visible because
       // its parent has a visible definition.
       D->setVisibleDespiteOwningModule();
@@ -4973,15 +4971,6 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
   if (Limit && TyposCorrected >= Limit)
     return nullptr;
   ++TyposCorrected;
-
-  // If we're handling a missing symbol error, using modules, and the
-  // special search all modules option is used, look for a missing import.
-  if (ErrorRecovery && getLangOpts().Modules &&
-      getLangOpts().ModulesSearchAll) {
-    // The following has the side effect of loading the missing module.
-    getModuleLoader().lookupMissingImports(Typo->getName(),
-                                           TypoName.getBeginLoc());
-  }
 
   // Extend the lifetime of the callback. We delayed this until here
   // to avoid allocations in the hot path (which is where no typo correction

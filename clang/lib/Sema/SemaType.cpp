@@ -8285,123 +8285,9 @@ bool Sema::hasStructuralCompatLayout(Decl *D, Decl *Suggested) {
 
 bool Sema::hasAcceptableDefinition(NamedDecl *D, NamedDecl **Suggested,
                                    AcceptableKind Kind, bool OnlyNeedComplete) {
-  // Easy case: if we don't have modules, all declarations are visible.
-  if (!getLangOpts().Modules && !getLangOpts().ModulesLocalVisibility)
-    return true;
-
-  // If this definition was instantiated from a template, map back to the
-  // pattern from which it was instantiated.
-  if (isa<TagDecl>(D) && cast<TagDecl>(D)->isBeingDefined())
-    // We're in the middle of defining it; this definition should be treated
-    // as visible.
-    return true;
-
-  auto DefinitionIsAcceptable = [&](NamedDecl *D) {
-    // The (primary) definition might be in a visible module.
-    if (isAcceptable(D, Kind))
-      return true;
-
-    // A visible module might have a merged definition instead.
-    if (!D->isModulePrivate() && hasVisibleMergedDefinition(D)) {
-      if (CodeSynthesisContexts.empty() &&
-          !getLangOpts().ModulesLocalVisibility) {
-        // Cache the fact that this definition is implicitly visible because
-        // there is a visible merged definition.
-        D->setVisibleDespiteOwningModule();
-      }
-      return true;
-    }
-
-    return false;
-  };
-  auto IsDefinition = [](NamedDecl *D) {
-    if (auto *RD = dyn_cast<CXXRecordDecl>(D))
-      return RD->isThisDeclarationADefinition();
-    if (auto *ED = dyn_cast<EnumDecl>(D))
-      return ED->isThisDeclarationADefinition();
-    if (auto *FD = dyn_cast<FunctionDecl>(D))
-      return FD->isThisDeclarationADefinition();
-    if (auto *VD = dyn_cast<VarDecl>(D))
-      return VD->isThisDeclarationADefinition() == VarDecl::Definition;
-    llvm_unreachable("unexpected decl type");
-  };
-  auto FoundAcceptableDefinition = [&](NamedDecl *D) {
-    if (!isa<CXXRecordDecl, FunctionDecl, EnumDecl, VarDecl>(D))
-      return DefinitionIsAcceptable(D);
-
-    // See ASTDeclReader::attachPreviousDeclImpl. Now we still
-    // may demote definition to declaration for decls in haeder modules,
-    // so avoid looking at its redeclaration to save time.
-    // NOTE: If we don't demote definition to declarations for decls
-    // in header modules, remove the condition.
-    if (D->getOwningModule() && D->getOwningModule()->isHeaderLikeModule())
-      return DefinitionIsAcceptable(D);
-
-    for (auto *RD : D->redecls()) {
-      auto *ND = cast<NamedDecl>(RD);
-      if (!IsDefinition(ND))
-        continue;
-      if (DefinitionIsAcceptable(ND)) {
-        *Suggested = ND;
-        return true;
-      }
-    }
-
-    return false;
-  };
-
-  if (auto *RD = dyn_cast<CXXRecordDecl>(D)) {
-    if (auto *Pattern = RD->getTemplateInstantiationPattern())
-      RD = Pattern;
-    D = RD->getDefinition();
-  } else if (auto *ED = dyn_cast<EnumDecl>(D)) {
-    if (auto *Pattern = ED->getTemplateInstantiationPattern())
-      ED = Pattern;
-    if (OnlyNeedComplete && (ED->isFixed() || getLangOpts().MSVCCompat)) {
-      // If the enum has a fixed underlying type, it may have been forward
-      // declared. In -fms-compatibility, `enum Foo;` will also forward declare
-      // the enum and assign it the underlying type of `int`. Since we're only
-      // looking for a complete type (not a definition), any visible declaration
-      // of it will do.
-      *Suggested = nullptr;
-      for (auto *Redecl : ED->redecls()) {
-        if (isAcceptable(Redecl, Kind))
-          return true;
-        if (Redecl->isThisDeclarationADefinition() ||
-            (Redecl->isCanonicalDecl() && !*Suggested))
-          *Suggested = Redecl;
-      }
-
-      return false;
-    }
-    D = ED->getDefinition();
-  } else if (auto *FD = dyn_cast<FunctionDecl>(D)) {
-    if (auto *Pattern = FD->getTemplateInstantiationPattern())
-      FD = Pattern;
-    D = FD->getDefinition();
-  } else if (auto *VD = dyn_cast<VarDecl>(D)) {
-    if (auto *Pattern = VD->getTemplateInstantiationPattern())
-      VD = Pattern;
-    D = VD->getDefinition();
-  }
-
-  assert(D && "missing definition for pattern of instantiated definition");
-
-  *Suggested = D;
-
-  if (FoundAcceptableDefinition(D))
-    return true;
-
-  // The external source may have additional definitions of this entity that are
-  // visible, so complete the redeclaration chain now and ask again.
-  if (auto *Source = Context.getExternalSource()) {
-    Source->CompleteRedeclChain(D);
-    return FoundAcceptableDefinition(D);
-  }
-
-  return false;
+  // Without modules every definition is visible.
+  return true;
 }
-
 /// Determine whether there is any declaration of \p D that was ever a
 ///        definition (perhaps before module merging) and is currently visible.
 /// \param D The definition of the entity.
@@ -8497,11 +8383,6 @@ bool Sema::RequireCompleteTypeImpl(SourceLocation Loc, QualType T,
   bool AcceptSizeless = (Kind == CompleteTypeKind::AcceptSizeless);
   bool Incomplete = (T->isIncompleteType(&Def) ||
                      (!AcceptSizeless && T->isSizelessBuiltinType()));
-
-  // Check that any necessary explicit specializations are visible. For an
-  // enum, we just need the declaration, so don't check this.
-  if (Def && !isa<EnumDecl>(Def))
-    checkSpecializationReachability(Loc, Def);
 
   // If we have a complete type, we're done.
   if (!Incomplete) {
