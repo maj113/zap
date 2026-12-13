@@ -1064,9 +1064,7 @@ void Parser::ParseNullabilityTypeSpecifiers(ParsedAttributes &attrs) {
     case tok::kw__Null_unspecified: {
       IdentifierInfo *AttrName = Tok.getIdentifierInfo();
       SourceLocation AttrNameLoc = ConsumeToken();
-      if (!getLangOpts().ObjC)
-        Diag(AttrNameLoc, diag::ext_nullability)
-          << AttrName;
+      Diag(AttrNameLoc, diag::ext_nullability) << AttrName;
       attrs.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(), nullptr, 0,
                    Kind);
       break;
@@ -1852,9 +1850,6 @@ Parser::DeclGroupPtrTy Parser::ParseDeclaration(DeclaratorContext Context,
                                                 ParsedAttributes &DeclSpecAttrs,
                                                 SourceLocation *DeclSpecStart) {
   ParenBraceBracketBalancer BalancerRAIIObj(*this);
-  // Must temporarily exit the objective-c container scope for
-  // parsing c none objective-c decls.
-  ObjCDeclContextSwitch ObjCDC(*this);
 
   Decl *SingleDecl = nullptr;
   switch (Tok.getKind()) {
@@ -2045,10 +2040,8 @@ void Parser::SkipMalformedDecl() {
 
     case tok::kw_inline:
       // 'inline namespace' at the start of a line is almost certainly
-      // a good place to pick back up parsing, except in an Objective-C
-      // @interface context.
-      if (Tok.isAtStartOfLine() && NextToken().is(tok::kw_namespace) &&
-          (!ParsingInObjCContainer || CurParsedObjCImpl))
+      // a good place to pick back up parsing.
+      if (Tok.isAtStartOfLine() && NextToken().is(tok::kw_namespace))
         return;
       break;
 
@@ -2057,24 +2050,8 @@ void Parser::SkipMalformedDecl() {
       // place to pick back up parsing
     case tok::kw_namespace:
       // 'namespace' at the start of a line is almost certainly a good
-      // place to pick back up parsing, except in an Objective-C
-      // @interface context.
-      if (Tok.isAtStartOfLine() &&
-          (!ParsingInObjCContainer || CurParsedObjCImpl))
-        return;
-      break;
-
-    case tok::at:
-      // @end is very much like } in Objective-C contexts.
-      if (NextToken().isObjCAtKeyword(tok::objc_end) &&
-          ParsingInObjCContainer)
-        return;
-      break;
-
-    case tok::minus:
-    case tok::plus:
-      // - and + probably start new method declarations in Objective-C contexts.
-      if (Tok.isAtStartOfLine() && ParsingInObjCContainer)
+      // place to pick back up parsing.
+      if (Tok.isAtStartOfLine())
         return;
       break;
 
@@ -2265,10 +2242,7 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
   // C++0x [stmt.iter]p1: Check if we have a for-range-declarator. If so, we
   // must parse and analyze the for-range-initializer before the declaration is
   // analyzed.
-  //
-  // Handle the Objective-C for-in loop variable similarly, although we
-  // don't need to parse the container in advance.
-  if (FRI && (Tok.is(tok::colon) || isTokIdentifier_in())) {
+  if (FRI && Tok.is(tok::colon)) {
     // If we're parsing an expansion statement, enter its context to ensure
     // the declaration ends up in a dependent context. We previously left the
     // context of the expansion statement because init-statements should *not*
@@ -2290,20 +2264,11 @@ Parser::DeclGroupPtrTy Parser::ParseDeclGroup(ParsingDeclSpec &DS,
         Actions.PopDeclContext();
     }};
 
-    bool IsForRangeLoopOrExpansionStmt = false;
-    if (TryConsumeToken(tok::colon, FRI->ColonLoc)) {
-      IsForRangeLoopOrExpansionStmt = true;
-      ParseForRangeInitializerAfterColon(*FRI, &DS);
-    }
+    FRI->ColonLoc = ConsumeToken();
+    ParseForRangeInitializerAfterColon(*FRI, &DS);
 
     Decl *ThisDecl = Actions.ActOnDeclarator(getCurScope(), D);
-    if (IsForRangeLoopOrExpansionStmt) {
-      Actions.ActOnCXXForRangeDecl(ThisDecl, FRI->ExpansionStmt);
-    } else {
-      // Obj-C for loop
-      if (auto *VD = dyn_cast_or_null<VarDecl>(ThisDecl))
-        VD->setObjCForDecl(true);
-    }
+    Actions.ActOnCXXForRangeDecl(ThisDecl, FRI->ExpansionStmt);
     Actions.FinalizeDeclaration(ThisDecl);
     D.complete(ThisDecl);
     return Actions.FinalizeDeclaratorGroup(getCurScope(), DS, ThisDecl);
@@ -2465,8 +2430,7 @@ Decl *Parser::ParseDeclarationAfterDeclaratorAndAttributes(
     TheInitKind = InitKind::Equal;
   else if (getLangOpts().CPlusPlus && Tok.is(tok::l_paren))
     TheInitKind = InitKind::CXXDirect;
-  else if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace) &&
-           (!CurParsedObjCImpl || !D.isFunctionDeclarator()))
+  else if (getLangOpts().CPlusPlus11 && Tok.is(tok::l_brace))
     TheInitKind = InitKind::CXXBraced;
   else
     TheInitKind = InitKind::Uninitialized;
@@ -3413,7 +3377,7 @@ void Parser::ParseDeclarationSpecifiers(
       continue;
 
     case tok::annot_cxxscope: {
-      if (DS.hasTypeSpecifier() || DS.isTypeAltiVecVector())
+      if (DS.hasTypeSpecifier())
         goto DoneWithDeclSpec;
 
       CXXScopeSpec SS;
@@ -3667,29 +3631,6 @@ void Parser::ParseDeclarationSpecifiers(
           continue;
       }
 
-      // Check for need to substitute AltiVec keyword tokens.
-      if (TryAltiVecToken(DS, Loc, PrevSpec, DiagID, isInvalid))
-        break;
-
-      // [AltiVec] 2.2: [If the 'vector' specifier is used] The syntax does not
-      //                allow the use of a typedef name as a type specifier.
-      if (DS.isTypeAltiVecVector())
-        goto DoneWithDeclSpec;
-
-      if (DSContext == DeclSpecContext::DSC_objc_method_result &&
-          isObjCInstancetype()) {
-        ParsedType TypeRep = Actions.ObjC().ActOnObjCInstanceType(Loc);
-        assert(TypeRep);
-        isInvalid = DS.SetTypeSpecType(DeclSpec::TST_typename, Loc, PrevSpec,
-                                       DiagID, TypeRep, Policy);
-        if (isInvalid)
-          break;
-
-        DS.SetRangeEnd(Loc);
-        ConsumeToken();
-        continue;
-      }
-
       // If we're in a context where the identifier could be a class name,
       // check whether this is a constructor declaration.
       if (getLangOpts().CPlusPlus && DSContext == DeclSpecContext::DSC_class &&
@@ -3742,22 +3683,6 @@ void Parser::ParseDeclarationSpecifiers(
       DS.SetRangeEnd(Tok.getLocation());
       ConsumeToken(); // The identifier
 
-      // Objective-C supports type arguments and protocol references
-      // following an Objective-C object or object pointer
-      // type. Handle either one of them.
-      if (Tok.is(tok::less) && getLangOpts().ObjC) {
-        SourceLocation NewEndLoc;
-        TypeResult NewTypeRep = parseObjCTypeArgsAndProtocolQualifiers(
-                                  Loc, TypeRep, /*consumeLastToken=*/true,
-                                  NewEndLoc);
-        if (NewTypeRep.isUsable()) {
-          DS.UpdateTypeRep(NewTypeRep.get());
-          DS.SetRangeEnd(NewEndLoc);
-        }
-      }
-
-      // Need to support trailing type qualifiers (e.g. "id<p> const").
-      // If a type specifier follows, it will be diagnosed elsewhere.
       continue;
     }
 
@@ -4275,15 +4200,6 @@ void Parser::ParseDeclarationSpecifiers(
       isInvalid = DS.SetTypeSpecType(DeclSpec::TST_decimal128, Loc, PrevSpec,
                                      DiagID, Policy);
       break;
-    case tok::kw___vector:
-      isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-      break;
-    case tok::kw___pixel:
-      isInvalid = DS.SetTypeAltiVecPixel(true, Loc, PrevSpec, DiagID, Policy);
-      break;
-    case tok::kw___bool:
-      isInvalid = DS.SetTypeAltiVecBool(true, Loc, PrevSpec, DiagID, Policy);
-      break;
     case tok::kw___unknown_anytype:
       isInvalid = DS.SetTypeSpecType(TST_unknown_anytype, Loc,
                                      PrevSpec, DiagID, Policy);
@@ -4419,31 +4335,6 @@ void Parser::ParseDeclarationSpecifiers(
       isInvalid = DS.SetTypeQual(DeclSpec::TQ_atomic, Loc, PrevSpec, DiagID,
                                  getLangOpts());
       break;
-
-    case tok::less:
-      // GCC ObjC supports types like "<SomeProtocol>" as a synonym for
-      // "id<SomeProtocol>".  This is hopelessly old fashioned and dangerous,
-      // but we support it.
-      if (DS.hasTypeSpecifier() || !getLangOpts().ObjC)
-        goto DoneWithDeclSpec;
-
-      SourceLocation StartLoc = Tok.getLocation();
-      SourceLocation EndLoc;
-      TypeResult Type = parseObjCProtocolQualifierType(EndLoc);
-      if (Type.isUsable()) {
-        if (DS.SetTypeSpecType(DeclSpec::TST_typename, StartLoc, StartLoc,
-                               PrevSpec, DiagID, Type.get(),
-                               Actions.getASTContext().getPrintingPolicy()))
-          Diag(StartLoc, DiagID) << PrevSpec;
-
-        DS.SetRangeEnd(EndLoc);
-      } else {
-        DS.SetTypeSpecError();
-      }
-
-      // Need to support trailing type qualifiers (e.g. "id<p> const").
-      // If a type specifier follows, it will be diagnosed elsewhere.
-      continue;
     }
 
     DS.SetRangeEnd(ConsumedEnd.isValid() ? ConsumedEnd : Tok.getLocation());
@@ -4746,40 +4637,19 @@ void Parser::ParseStructUnionBody(SourceLocation RecordLoc,
       continue;
     }
 
-    if (!Tok.is(tok::at)) {
-      auto CFieldCallback = [&](ParsingFieldDeclarator &FD) -> Decl * {
-        // Install the declarator into the current TagDecl.
-        Decl *Field =
-            Actions.ActOnField(getCurScope(), TagDecl,
-                               FD.D.getDeclSpec().getSourceRange().getBegin(),
-                               FD.D, FD.BitfieldSize);
-        FD.complete(Field);
-        return Field;
-      };
+    auto CFieldCallback = [&](ParsingFieldDeclarator &FD) -> Decl * {
+      // Install the declarator into the current TagDecl.
+      Decl *Field =
+          Actions.ActOnField(getCurScope(), TagDecl,
+                             FD.D.getDeclSpec().getSourceRange().getBegin(),
+                             FD.D, FD.BitfieldSize);
+      FD.complete(Field);
+      return Field;
+    };
 
-      // Parse all the comma separated declarators.
-      ParsingDeclSpec DS(*this);
-      ParseStructDeclaration(DS, CFieldCallback, &LateFieldAttrs);
-    } else { // Handle @defs
-      ConsumeToken();
-      if (!Tok.isObjCAtKeyword(tok::objc_defs)) {
-        Diag(Tok, diag::err_unexpected_at);
-        SkipUntil(tok::semi);
-        continue;
-      }
-      ConsumeToken();
-      ExpectAndConsume(tok::l_paren);
-      if (!Tok.is(tok::identifier)) {
-        Diag(Tok, diag::err_expected) << tok::identifier;
-        SkipUntil(tok::semi);
-        continue;
-      }
-      SmallVector<Decl *, 16> Fields;
-      Actions.ObjC().ActOnDefs(getCurScope(), TagDecl, Tok.getLocation(),
-                               Tok.getIdentifierInfo(), Fields);
-      ConsumeToken();
-      ExpectAndConsume(tok::r_paren);
-    }
+    // Parse all the comma separated declarators.
+    ParsingDeclSpec DS(*this);
+    ParseStructDeclaration(DS, CFieldCallback, &LateFieldAttrs);
 
     if (TryConsumeToken(tok::semi))
       continue;
@@ -4855,7 +4725,7 @@ void Parser::ParseEnumSpecifier(SourceLocation StartLoc, DeclSpec &DS,
       isDefiningTypeSpecifierContext(DSC, getLangOpts().CPlusPlus);
   bool CanBeOpaqueEnumDeclaration =
       DS.isEmpty() && isOpaqueEnumDeclarationContext(DSC);
-  bool CanHaveEnumBase = (getLangOpts().CPlusPlus11 || getLangOpts().ObjC ||
+  bool CanHaveEnumBase = (getLangOpts().CPlusPlus11 ||
                           getLangOpts().MicrosoftExt) &&
                          (AllowEnumSpecifier == AllowDefiningTypeSpec::Yes ||
                           CanBeOpaqueEnumDeclaration);
@@ -4983,17 +4853,14 @@ void Parser::ParseEnumSpecifier(SourceLocation StartLoc, DeclSpec &DS,
 
       BaseRange = SourceRange(ColonLoc, DeclaratorInfo.getSourceRange().getEnd());
 
-      if (!getLangOpts().ObjC) {
-        if (getLangOpts().CPlusPlus)
-          DiagCompat(ColonLoc, diag_compat::cxx_enum_fixed_underlying_type)
-              << BaseRange;
-        else if (getLangOpts().MicrosoftExt && !getLangOpts().C23)
-          Diag(ColonLoc, diag::ext_ms_c_enum_fixed_underlying_type)
-              << BaseRange;
-        else
-          DiagCompat(ColonLoc, diag_compat::c_enum_fixed_underlying_type)
-              << BaseRange;
-      }
+      if (getLangOpts().CPlusPlus)
+        DiagCompat(ColonLoc, diag_compat::cxx_enum_fixed_underlying_type)
+            << BaseRange;
+      else if (getLangOpts().MicrosoftExt && !getLangOpts().C23)
+        Diag(ColonLoc, diag::ext_ms_c_enum_fixed_underlying_type) << BaseRange;
+      else
+        DiagCompat(ColonLoc, diag_compat::c_enum_fixed_underlying_type)
+            << BaseRange;
     }
   }
 
@@ -5090,10 +4957,8 @@ void Parser::ParseEnumSpecifier(SourceLocation StartLoc, DeclSpec &DS,
   //
   // If we parsed any other bits, reject them now.
   //
-  // MSVC and (for now at least) Objective-C permit a full enum-specifier
-  // or opaque-enum-declaration anywhere.
-  if (IsElaboratedTypeSpecifier && !getLangOpts().MicrosoftExt &&
-      !getLangOpts().ObjC) {
+  // MSVC permits a full enum-specifier or opaque-enum-declaration anywhere.
+  if (IsElaboratedTypeSpecifier && !getLangOpts().MicrosoftExt) {
     ProhibitCXX11Attributes(attrs, diag::err_attributes_not_allowed,
                             diag::err_keyword_not_allowed,
                             /*DiagnoseEmptyAttrs=*/true);
@@ -5371,7 +5236,6 @@ bool Parser::isKnownToBeTypeSpecifier(const Token &Tok) const {
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5398,9 +5262,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   default: return false;
 
   case tok::identifier:   // foo::bar
-    if (TryAltiVecVectorToken())
-      return true;
-    [[fallthrough]];
   case tok::kw_typename:  // typename T::type
     // Annotate typenames and C++ scope specifiers.  If we get one, just
     // recurse to handle whatever we get.
@@ -5457,7 +5318,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5481,10 +5341,6 @@ bool Parser::isTypeSpecifierQualifier(const Token &Tok) {
     // typedef-name
   case tok::annot_typename:
     return true;
-
-    // GNU ObjC bizarre protocol extension: <proto1,proto2> with implicit 'id'.
-  case tok::less:
-    return getLangOpts().ObjC;
 
   case tok::kw___cdecl:
   case tok::kw___stdcall:
@@ -5558,12 +5414,6 @@ bool Parser::isDeclarationSpecifier(
   default: return false;
 
   case tok::identifier:   // foo::bar
-    // Unfortunate hack to support "Class.factoryMethod" notation.
-    if (getLangOpts().ObjC && NextToken().is(tok::period))
-      return false;
-    if (TryAltiVecVectorToken())
-      return true;
-    [[fallthrough]];
   case tok::kw_decltype: // decltype(T())::type
   case tok::kw_typename: // typename T::type
     // Annotate typenames and C++ scope specifiers.  If we get one, just
@@ -5573,15 +5423,6 @@ bool Parser::isDeclarationSpecifier(
     if (TryAnnotateTypeConstraint())
       return true;
     if (Tok.is(tok::identifier))
-      return false;
-
-    // If we're in Objective-C and we have an Objective-C class type followed
-    // by an identifier and then either ':' or ']', in a place where an
-    // expression is permitted, then this is probably a class message send
-    // missing the initial '['. In this case, we won't consider this to be
-    // the start of a declaration.
-    if (DisambiguatingWithExpression &&
-        isStartOfObjCClassMessageMissingOpenBracket())
       return false;
 
     return isDeclarationSpecifier(AllowImplicitTypename);
@@ -5650,7 +5491,6 @@ bool Parser::isDeclarationSpecifier(
   case tok::kw__Decimal32:
   case tok::kw__Decimal64:
   case tok::kw__Decimal128:
-  case tok::kw___vector:
 
     // struct-or-union-specifier (C99) or class-specifier (C++)
   case tok::kw_class:
@@ -5709,14 +5549,9 @@ bool Parser::isDeclarationSpecifier(
     // declaration-specifier. Outside of C23 mode (including in C++), it is not.
     return getLangOpts().C23;
 
-    // GNU ObjC bizarre protocol extension: <proto1,proto2> with implicit 'id'.
-  case tok::less:
-    return getLangOpts().ObjC;
-
     // typedef-name
   case tok::annot_typename:
-    return !DisambiguatingWithExpression ||
-           !isStartOfObjCClassMessageMissingOpenBracket();
+    return true;
 
     // placeholder-type-specifier
   case tok::annot_template_id: {
@@ -5818,8 +5653,7 @@ bool Parser::isConstructorDeclarator(bool IsUnqualified, bool DeductionGuide,
 
   // A C++11 attribute here signals that we have a constructor, and is an
   // attribute on the first constructor parameter.
-  if (isCXX11AttributeSpecifier(/*Disambiguate=*/false,
-                                /*OuterMightBeMessageSend=*/true) !=
+  if (isCXX11AttributeSpecifier() !=
       CXX11AttributeKind::NotAttributeSpecifier) {
     return true;
   }
@@ -6347,14 +6181,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
         // Change the declaration context for name lookup, until this function
         // is exited (and the declarator has been parsed).
         DeclScopeObj.EnterDeclaratorScope();
-      else if (getObjCDeclContext()) {
-        // Ensure that we don't interpret the next token as an identifier when
-        // dealing with declarations in an Objective-C container.
-        D.SetIdentifier(nullptr, Tok.getLocation());
-        D.setInvalidType(true);
-        ConsumeToken();
-        goto PastIdentifier;
-      }
     }
 
     // C++0x [dcl.fct]p14:
@@ -6536,21 +6362,6 @@ void Parser::ParseDirectDeclarator(Declarator &D) {
     if (Tok.is(tok::l_square))
       return ParseMisplacedBracketDeclarator(D);
     if (D.getContext() == DeclaratorContext::Member) {
-      // Objective-C++: Detect C++ keywords and try to prevent further errors by
-      // treating these keyword as valid member names.
-      if (getLangOpts().ObjC && getLangOpts().CPlusPlus &&
-          !Tok.isAnnotation() && Tok.getIdentifierInfo() &&
-          Tok.getIdentifierInfo()->isCPlusPlusKeyword(getLangOpts())) {
-        Diag(getMissingDeclaratorIdLoc(D, Tok.getLocation()),
-             diag::err_expected_member_name_or_semi_objcxx_keyword)
-            << Tok.getIdentifierInfo()
-            << (D.getDeclSpec().isEmpty() ? SourceRange()
-                                          : D.getDeclSpec().getSourceRange());
-        D.SetIdentifier(Tok.getIdentifierInfo(), Tok.getLocation());
-        D.SetRangeEnd(Tok.getLocation());
-        ConsumeToken();
-        goto PastIdentifier;
-      }
       Diag(getMissingDeclaratorIdLoc(D, Tok.getLocation()),
            diag::err_expected_member_name_or_semi)
           << (D.getDeclSpec().isEmpty() ? SourceRange()
@@ -7117,7 +6928,6 @@ bool Parser::ParseRefQualifier(bool &RefQualifierIsLValueRef,
 bool Parser::isFunctionDeclaratorIdentifierList() {
   return !getLangOpts().requiresStrictPrototypes()
          && Tok.is(tok::identifier)
-         && !TryAltiVecVectorToken()
          // K&R identifier lists can't have typedefs as identifiers, per C99
          // 6.7.5.3p11.
          && (TryAnnotateTypeOrScopeToken() || !Tok.is(tok::annot_typename))
@@ -7785,88 +7595,6 @@ void Parser::ParseAtomicSpecifier(DeclSpec &DS) {
                          DiagID, Result.get(),
                          Actions.getASTContext().getPrintingPolicy()))
     Diag(StartLoc, DiagID) << PrevSpec;
-}
-
-bool Parser::TryAltiVecVectorTokenOutOfLine() {
-  Token Next = NextToken();
-  switch (Next.getKind()) {
-  default: return false;
-  case tok::kw_short:
-  case tok::kw_long:
-  case tok::kw_signed:
-  case tok::kw_unsigned:
-  case tok::kw_void:
-  case tok::kw_char:
-  case tok::kw_int:
-  case tok::kw_float:
-  case tok::kw_double:
-  case tok::kw_bool:
-  case tok::kw__Bool:
-  case tok::kw___bool:
-  case tok::kw___pixel:
-    Tok.setKind(tok::kw___vector);
-    return true;
-  case tok::identifier:
-    if (Next.getIdentifierInfo() == Ident_pixel) {
-      Tok.setKind(tok::kw___vector);
-      return true;
-    }
-    if (Next.getIdentifierInfo() == Ident_bool ||
-        Next.getIdentifierInfo() == Ident_Bool) {
-      Tok.setKind(tok::kw___vector);
-      return true;
-    }
-    return false;
-  }
-}
-
-bool Parser::TryAltiVecTokenOutOfLine(DeclSpec &DS, SourceLocation Loc,
-                                      const char *&PrevSpec, unsigned &DiagID,
-                                      bool &isInvalid) {
-  const PrintingPolicy &Policy = Actions.getASTContext().getPrintingPolicy();
-  if (Tok.getIdentifierInfo() == Ident_vector) {
-    Token Next = NextToken();
-    switch (Next.getKind()) {
-    case tok::kw_short:
-    case tok::kw_long:
-    case tok::kw_signed:
-    case tok::kw_unsigned:
-    case tok::kw_void:
-    case tok::kw_char:
-    case tok::kw_int:
-    case tok::kw_float:
-    case tok::kw_double:
-    case tok::kw_bool:
-    case tok::kw__Bool:
-    case tok::kw___bool:
-    case tok::kw___pixel:
-      isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-      return true;
-    case tok::identifier:
-      if (Next.getIdentifierInfo() == Ident_pixel) {
-        isInvalid = DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID,Policy);
-        return true;
-      }
-      if (Next.getIdentifierInfo() == Ident_bool ||
-          Next.getIdentifierInfo() == Ident_Bool) {
-        isInvalid =
-            DS.SetTypeAltiVecVector(true, Loc, PrevSpec, DiagID, Policy);
-        return true;
-      }
-      break;
-    default:
-      break;
-    }
-  } else if ((Tok.getIdentifierInfo() == Ident_pixel) &&
-             DS.isTypeAltiVecVector()) {
-    isInvalid = DS.SetTypeAltiVecPixel(true, Loc, PrevSpec, DiagID, Policy);
-    return true;
-  } else if ((Tok.getIdentifierInfo() == Ident_bool) &&
-             DS.isTypeAltiVecVector()) {
-    isInvalid = DS.SetTypeAltiVecBool(true, Loc, PrevSpec, DiagID, Policy);
-    return true;
-  }
-  return false;
 }
 
 TypeResult Parser::ParseTypeFromString(StringRef TypeStr, StringRef Context,

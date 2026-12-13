@@ -1609,28 +1609,23 @@ public:
     enum Mode : unsigned char { Native, Natural, Packed, Mac68k };
 
     // #pragma pack info constructor
-    AlignPackInfo(AlignPackInfo::Mode M, unsigned Num, bool IsXL)
-        : PackAttr(true), AlignMode(M), PackNumber(Num), XLStack(IsXL) {
+    AlignPackInfo(AlignPackInfo::Mode M, unsigned Num)
+        : PackAttr(true), AlignMode(M), PackNumber(Num) {
       assert(Num == PackNumber && "The pack number has been truncated.");
     }
 
     // #pragma align info constructor
-    AlignPackInfo(AlignPackInfo::Mode M, bool IsXL)
+    explicit AlignPackInfo(AlignPackInfo::Mode M)
         : PackAttr(false), AlignMode(M),
-          PackNumber(M == Packed ? 1 : UninitPackVal), XLStack(IsXL) {}
+          PackNumber(M == Packed ? 1 : UninitPackVal) {}
 
-    explicit AlignPackInfo(bool IsXL) : AlignPackInfo(Native, IsXL) {}
-
-    AlignPackInfo() : AlignPackInfo(Native, false) {}
+    AlignPackInfo() : AlignPackInfo(Native) {}
 
     // When a AlignPackInfo itself cannot be used, this returns an 32-bit
     // integer encoding for it. This should only be passed to
     // AlignPackInfo::getFromRawEncoding, it should not be inspected directly.
     static uint32_t getRawEncoding(const AlignPackInfo &Info) {
       std::uint32_t Encoding{};
-      if (Info.IsXLStack())
-        Encoding |= IsXLMask;
-
       Encoding |= static_cast<uint32_t>(Info.getAlignMode()) << 1;
 
       if (Info.IsPackAttr())
@@ -1642,15 +1637,14 @@ public:
     }
 
     static AlignPackInfo getFromRawEncoding(unsigned Encoding) {
-      bool IsXL = static_cast<bool>(Encoding & IsXLMask);
       AlignPackInfo::Mode M =
           static_cast<AlignPackInfo::Mode>((Encoding & AlignModeMask) >> 1);
       int PackNumber = (Encoding & PackNumMask) >> 4;
 
       if (Encoding & PackAttrMask)
-        return AlignPackInfo(M, PackNumber, IsXL);
+        return AlignPackInfo(M, PackNumber);
 
-      return AlignPackInfo(M, IsXL);
+      return AlignPackInfo(M);
     }
 
     bool IsPackAttr() const { return PackAttr; }
@@ -1667,12 +1661,9 @@ public:
       return PackNumber != UninitPackVal && PackNumber != 0;
     }
 
-    bool IsXLStack() const { return XLStack; }
-
     bool operator==(const AlignPackInfo &Info) const {
-      return std::tie(AlignMode, PackNumber, PackAttr, XLStack) ==
-             std::tie(Info.AlignMode, Info.PackNumber, Info.PackAttr,
-                      Info.XLStack);
+      return std::tie(AlignMode, PackNumber, PackAttr) ==
+             std::tie(Info.AlignMode, Info.PackNumber, Info.PackAttr);
     }
 
     bool operator!=(const AlignPackInfo &Info) const {
@@ -1690,14 +1681,10 @@ public:
     /// \brief The pack number of the stack.
     unsigned char PackNumber;
 
-    /// \brief True if it is a XL #pragma align/pack stack.
-    bool XLStack;
-
     /// \brief Uninitialized pack value.
     static constexpr unsigned char UninitPackVal = -1;
 
     // Masks to encode and decode an AlignPackInfo.
-    static constexpr uint32_t IsXLMask{0x0000'0001};
     static constexpr uint32_t AlignModeMask{0x0000'0006};
     static constexpr uint32_t PackAttrMask{0x00000'0008};
     static constexpr uint32_t PackNumMask{0x0000'01F0};
@@ -2416,19 +2403,6 @@ public:
   void CheckCompatibleReinterpretCast(QualType SrcType, QualType DestType,
                                       bool IsDereference, SourceRange Range);
 
-  // Checks that the vector type should be initialized from a scalar
-  // by splatting the value rather than populating a single element.
-  // This is the case for AltiVecVector types as well as with
-  // AltiVecPixel and AltiVecBool when -faltivec-src-compat=xl is specified.
-  bool ShouldSplatAltivecScalarInCast(const VectorType *VecTy);
-
-  // Checks if the -faltivec-src-compat=gcc option is specified.
-  // If so, AltiVecVector, AltiVecBool and AltiVecPixel types are
-  // treated the same way as they are when trying to initialize
-  // these vectors on gcc (an error is emitted).
-  bool CheckAltivecInitFromScalar(SourceRange R, QualType VecTy,
-                                  QualType SrcTy);
-
   ExprResult BuildCStyleCastExpr(SourceLocation LParenLoc, TypeSourceInfo *Ty,
                                  SourceLocation RParenLoc, Expr *Op);
 
@@ -2545,11 +2519,6 @@ public:
   /// we do not want to diagnose such misaligned access (e.g. in conversions to
   /// void*).
   void DiscardMisalignedMemberAddress(const Type *T, Expr *E);
-
-  /// Returns true if `From` is a function or pointer to a function with the
-  /// `cfi_unchecked_callee` attribute but `To` is a function or pointer to
-  /// function without this attribute.
-  bool DiscardingCFIUncheckedCallee(QualType From, QualType To) const;
 
   /// This function calls Action when it determines that E designates a
   /// misaligned member due to the packed attribute. This is used to emit
@@ -3876,10 +3845,6 @@ public:
                                      LookupResult &Previous,
                                      MultiTemplateParamsArg TemplateParamLists,
                                      bool &AddToScope);
-
-  /// Attach the ABI tag a standard calling convention variant requires, as an
-  /// implicit abi_tag attribute.  Call this once the function type is final.
-  void addImplicitCallingConvAbiTag(FunctionDecl *FD);
 
   /// AddOverriddenMethods - See if a method overrides any in the base classes,
   /// and if so, check that it's a valid override and remember it.
@@ -7220,7 +7185,6 @@ public:
   /// Check for operands with placeholder types and complain if found.
   /// Returns ExprError() if there was an error and no recovery was possible.
   ExprResult CheckPlaceholderExpr(Expr *E);
-  bool CheckVecStepExpr(Expr *E);
 
   /// Check the constraints on expression operands to unary type expression
   /// and type traits.
@@ -7325,13 +7289,8 @@ public:
   /// except the final cast and returning the kind required.
   CastKind PrepareScalarCast(ExprResult &src, QualType destType);
 
-  /// Build an altivec literal.
-  ExprResult BuildVectorLiteral(SourceLocation LParenLoc,
-                                SourceLocation RParenLoc, Expr *E,
-                                TypeSourceInfo *TInfo);
-
-  /// This is not an AltiVec-style cast or or C++ direct-initialization, so turn
-  /// the ParenListExpr into a sequence of comma binary operators.
+  /// This is not a C++ direct-initialization, so turn the ParenListExpr into
+  /// a sequence of comma binary operators.
   ExprResult MaybeConvertParenListExprToParenExpr(Scope *S, Expr *ME);
 
   ExprResult ActOnCompoundLiteral(SourceLocation LParenLoc, ParsedType Ty,
@@ -7683,7 +7642,6 @@ public:
   /// type checking for vector binary operators.
   QualType CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
                                SourceLocation Loc, bool IsCompAssign,
-                               bool AllowBothBool, bool AllowBoolConversion,
                                bool AllowBoolOperation);
 
   /// Return a signed ext_vector_type that is of identical size and number of
@@ -7748,9 +7706,6 @@ public:
   /// Is this a legal conversion between two types, one of which is
   /// known to be a vector type?
   bool isLaxVectorConversion(QualType srcType, QualType destType);
-
-  // This returns true if at least one of the types is an altivec vector.
-  bool anyAltivecTypes(QualType srcType, QualType destType);
 
   // type checking C++ declaration initializers (C++ [dcl.init]).
 
@@ -15683,12 +15638,6 @@ struct LateParsedTemplate {
   /// Floating-point options in the point of definition.
   FPOptions FPO;
 };
-
-template <>
-void Sema::PragmaStack<Sema::AlignPackInfo>::Act(SourceLocation PragmaLocation,
-                                                 PragmaMsStackAction Action,
-                                                 llvm::StringRef StackSlotLabel,
-                                                 AlignPackInfo Value);
 
 } // end namespace clang
 

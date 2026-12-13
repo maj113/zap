@@ -11,8 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "CGCXXABI.h"
+#include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CodeGenFunction.h"
 #include "ConstantEmitter.h"
 #include "TargetInfo.h"
@@ -127,52 +127,12 @@ RValue CodeGenFunction::EmitCXXDestructorCall(
 
 RValue
 CodeGenFunction::EmitCXXPseudoDestructorExpr(const CXXPseudoDestructorExpr *E) {
-  QualType DestroyedType = E->getDestroyedType();
-  if (DestroyedType.hasStrongOrWeakObjCLifetime()) {
-    // Automatic Reference Counting:
-    //   If the pseudo-expression names a retainable object with weak or
-    //   strong lifetime, the object shall be released.
-    Expr *BaseExpr = E->getBase();
-    Address BaseValue = Address::invalid();
-    Qualifiers BaseQuals;
-
-    // If this is s.x, emit s as an lvalue. If it is s->x, emit s as a scalar.
-    if (E->isArrow()) {
-      BaseValue = EmitPointerWithAlignment(BaseExpr);
-      const auto *PTy = BaseExpr->getType()->castAs<PointerType>();
-      BaseQuals = PTy->getPointeeType().getQualifiers();
-    } else {
-      LValue BaseLV = EmitLValue(BaseExpr);
-      BaseValue = BaseLV.getAddress();
-      QualType BaseTy = BaseExpr->getType();
-      BaseQuals = BaseTy.getQualifiers();
-    }
-
-    switch (DestroyedType.getObjCLifetime()) {
-    case Qualifiers::OCL_None:
-    case Qualifiers::OCL_ExplicitNone:
-    case Qualifiers::OCL_Autoreleasing:
-      break;
-
-    case Qualifiers::OCL_Strong:
-      EmitARCRelease(
-          Builder.CreateLoad(BaseValue, DestroyedType.isVolatileQualified()),
-          ARCPreciseLifetime);
-      break;
-
-    case Qualifiers::OCL_Weak:
-      EmitARCDestroyWeak(BaseValue);
-      break;
-    }
-  } else {
-    // C++ [expr.pseudo]p1:
-    //   The result shall only be used as the operand for the function call
-    //   operator (), and the result of such a call has type void. The only
-    //   effect is the evaluation of the postfix-expression before the dot or
-    //   arrow.
-    EmitIgnoredExpr(E->getBase());
-  }
-
+  // C++ [expr.pseudo]p1:
+  //   The result shall only be used as the operand for the function call
+  //   operator (), and the result of such a call has type void. The only
+  //   effect is the evaluation of the postfix-expression before the dot or
+  //   arrow.
+  EmitIgnoredExpr(E->getBase());
   return RValue::get(nullptr);
 }
 
@@ -262,7 +222,7 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
   if (auto *OCE = dyn_cast<CXXOperatorCallExpr>(CE)) {
     if (OCE->isAssignmentOp()) {
       if (TrivialAssignment) {
-        TrivialAssignmentRHS = EmitCheckedLValue(CE->getArg(1), TCK_Load);
+        TrivialAssignmentRHS = EmitLValue(CE->getArg(1));
       } else {
         RtlArgs = &RtlArgStorage;
         EmitCallArgs(*RtlArgs, MD->getType()->castAs<FunctionProtoType>(),
@@ -272,9 +232,7 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
     }
   }
 
-  auto getLValueForThis = [this, IsArrow, Base](bool EmitCheckedForStore =
-                                                    false) {
-    // FIXME: Respect EmitCheckedForStore for the IsArrow case.
+  auto getLValueForThis = [this, IsArrow, Base]() {
     if (IsArrow) {
       LValueBaseInfo BaseInfo;
       TBAAAccessInfo TBAAInfo;
@@ -282,8 +240,6 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
       return MakeAddrLValue(ThisValue, Base->getType()->getPointeeType(),
                             BaseInfo, TBAAInfo);
     }
-    if (EmitCheckedForStore)
-      return EmitCheckedLValue(Base, TCK_Store);
     return EmitLValue(Base);
   };
 
@@ -302,7 +258,7 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
     EmitCXXConstructorCall(Ctor, Ctor_Complete, /*ForVirtualBase=*/false,
                            /*Delegating=*/false, This.getAddress(), Args,
                            AggValueSlot::DoesNotOverlap, CE->getExprLoc(),
-                           /*NewPointerIsChecked=*/false, CallOrInvoke);
+                           CallOrInvoke);
     return RValue::get(nullptr);
   }
 
@@ -314,14 +270,13 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
   if (TrivialAssignment) {
     // We don't like to generate the trivial copy/move assignment operator
     // when it isn't necessary; just produce the proper effect here.
-    LValue This = getLValueForThis(/*EmitCheckedForStore=*/true);
+    LValue This = getLValueForThis();
 
-    // It's important that we use the result of EmitCheckedLValue here rather
-    // than emitting call arguments, in order to preserve TBAA information
-    // from the RHS.
-    LValue RHS = isa<CXXOperatorCallExpr>(CE)
-                     ? TrivialAssignmentRHS
-                     : EmitCheckedLValue(*CE->arg_begin(), TCK_Load);
+    // It's important that we use the result of EmitLValue here rather than
+    // emitting call arguments, in order to preserve TBAA information from the
+    // RHS.
+    LValue RHS = isa<CXXOperatorCallExpr>(CE) ? TrivialAssignmentRHS
+                                              : EmitLValue(*CE->arg_begin());
     EmitAggregateAssign(This, RHS, CE->getType());
     return RValue::get(This.getPointer(*this));
   }
@@ -338,30 +293,7 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
 
   llvm::FunctionType *Ty = CGM.getTypes().GetFunctionType(*FInfo);
 
-  // C++11 [class.mfct.non-static]p2:
-  //   If a non-static member function of a class X is called for an object that
-  //   is not of type X, or of a type derived from X, the behavior is undefined.
-  SourceLocation CallLoc;
-  ASTContext &C = getContext();
-  if (CE)
-    CallLoc = CE->getExprLoc();
-
-  SanitizerSet SkippedChecks;
-  if (const auto *CMCE = dyn_cast<CXXMemberCallExpr>(CE)) {
-    auto *IOA = CMCE->getImplicitObjectArgument();
-    bool IsImplicitObjectCXXThis = IsWrappedCXXThis(IOA);
-    if (IsImplicitObjectCXXThis)
-      SkippedChecks.set(SanitizerKind::Alignment, true);
-    if (IsImplicitObjectCXXThis || isa<DeclRefExpr>(IOA))
-      SkippedChecks.set(SanitizerKind::Null, true);
-  }
-
   LValue This = getLValueForThis();
-  if (sanitizePerformTypeCheck())
-    EmitTypeCheck(CodeGenFunction::TCK_MemberCall, CallLoc,
-                  This.emitRawPointer(*this),
-                  C.getCanonicalTagType(CalleeDecl->getParent()),
-                  /*Alignment=*/CharUnits::Zero(), SkippedChecks);
 
   // C++ [class.virtual]p12:
   //   Explicit qualification with the scope operator (5.1) suppresses the
@@ -405,17 +337,8 @@ RValue CodeGenFunction::EmitCXXMemberOrOperatorMemberCallExpr(
 
   CGCallee Callee;
   if (UseVirtualCall) {
-    Callee = CGCallee::forVirtual(CE, MD, This.getAddress(), Ty);
+    Callee = CGCallee::forVirtual(MD, This.getAddress(), Ty);
   } else {
-    if (SanOpts.has(SanitizerKind::CFINVCall) &&
-        MD->getParent()->isDynamicClass()) {
-      llvm::Value *VTable;
-      const CXXRecordDecl *RD;
-      std::tie(VTable, RD) = CGM.getCXXABI().LoadVTablePtr(
-          *this, This.getAddress(), CalleeDecl->getParent());
-      EmitVTablePtrCheckForCall(RD, VTable, CFITCK_NVCall, CE->getBeginLoc());
-    }
-
     if (getLangOpts().AppleKext && MD->isVirtual() && HasQualifier)
       Callee = BuildAppleKextVirtualCall(MD, Qualifier, Ty);
     else if (!DevirtualizedMethod)
@@ -460,10 +383,6 @@ CodeGenFunction::EmitCXXMemberPointerCallExpr(const CXXMemberCallExpr *E,
   else
     This = EmitLValue(BaseExpr, KnownNonNull).getAddress();
 
-  CanQualType ClassType = CGM.getContext().getCanonicalTagType(RD);
-  EmitTypeCheck(TCK_MemberCall, E->getExprLoc(), This.emitRawPointer(*this),
-                ClassType);
-
   // Get the member function pointer.
   llvm::Value *MemFnPtr = EmitScalarExpr(MemFnExpr);
 
@@ -474,7 +393,8 @@ CodeGenFunction::EmitCXXMemberPointerCallExpr(const CXXMemberCallExpr *E,
 
   CallArgList Args;
 
-  QualType ThisType = getContext().getPointerType(ClassType);
+  QualType ThisType =
+      getContext().getPointerType(getContext().getCanonicalTagType(RD));
 
   // Push the this ptr.
   Args.add(RValue::get(ThisPtrForCall), ThisType);
@@ -629,8 +549,7 @@ void CodeGenFunction::EmitCXXConstructExpr(const CXXConstructExpr *E,
   }
 
   if (const ArrayType *arrayType = getContext().getAsArrayType(E->getType())) {
-    EmitCXXAggrConstructorCall(CD, arrayType, Dest.getAddress(), E,
-                               Dest.isSanitizerChecked());
+    EmitCXXAggrConstructorCall(CD, arrayType, Dest.getAddress(), E);
   } else {
     CXXCtorType Type = Ctor_Complete;
     bool ForVirtualBase = false;
@@ -974,8 +893,7 @@ static void StoreAnyExprIntoOneUnit(CodeGenFunction &CGF, const Expr *Init,
     AggValueSlot Slot = AggValueSlot::forAddr(
         NewPtr, AllocType.getQualifiers(), AggValueSlot::IsDestructed,
         AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
-        MayOverlap, AggValueSlot::IsNotZeroed,
-        AggValueSlot::IsSanitizerChecked);
+        MayOverlap, AggValueSlot::IsNotZeroed);
     CGF.EmitAggExpr(Init, Slot);
     return;
   }
@@ -1057,8 +975,7 @@ void CodeGenFunction::EmitNewArrayInitializer(
       AggValueSlot Slot = AggValueSlot::forAddr(
           CurPtr, ElementType.getQualifiers(), AggValueSlot::IsDestructed,
           AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
-          AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed,
-          AggValueSlot::IsSanitizerChecked);
+          AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed);
       EmitAggExpr(ILE ? ILE->getInit(0) : Init, Slot);
 
       // Move past these elements.
@@ -1213,7 +1130,6 @@ void CodeGenFunction::EmitNewArrayInitializer(
           NumElements,
           llvm::ConstantInt::get(NumElements->getType(), InitListElements));
     EmitCXXAggrConstructorCall(Ctor, NumElements, CurPtr, CCE,
-                               /*NewPointerIsChecked*/ true,
                                CCE->requiresZeroInitialization());
     if (getContext().getTargetInfo().emitVectorDeletingDtors(
             getContext().getLangOpts())) {
@@ -1398,16 +1314,8 @@ RValue CodeGenFunction::EmitBuiltinNewDeleteCall(const FunctionProtoType *Type,
 
   for (auto *Decl : Ctx.getTranslationUnitDecl()->lookup(Name))
     if (auto *FD = dyn_cast<FunctionDecl>(Decl))
-      if (Ctx.hasSameType(FD->getType(), QualType(Type, 0))) {
-        RValue RV = EmitNewDeleteCall(*this, FD, Type, Args);
-        if (auto *CB = dyn_cast_if_present<llvm::CallBase>(RV.getScalarVal())) {
-          if (SanOpts.has(SanitizerKind::AllocToken)) {
-            // Set !alloc_token metadata.
-            EmitAllocToken(CB, TheCall);
-          }
-        }
-        return RV;
-      }
+      if (Ctx.hasSameType(FD->getType(), QualType(Type, 0)))
+        return EmitNewDeleteCall(*this, FD, Type, Args);
   llvm_unreachable("predeclared global operator new/delete is missing");
 }
 
@@ -1693,10 +1601,6 @@ llvm::Value *CodeGenFunction::EmitCXXNewExpr(const CXXNewExpr *E) {
         // Set !heapallocsite metadata on the call to operator new.
         CGDI->addHeapAllocSiteMetadata(newCall, allocType, E->getExprLoc());
       }
-      if (SanOpts.has(SanitizerKind::AllocToken)) {
-        // Set !alloc_token metadata.
-        EmitAllocToken(newCall, allocType);
-      }
     }
 
     // If this was a call to a global replaceable allocation function that does
@@ -1718,10 +1622,9 @@ llvm::Value *CodeGenFunction::EmitCXXNewExpr(const CXXNewExpr *E) {
   // Emit a null check on the allocation result if the allocation
   // function is allowed to return null (because it has a non-throwing
   // exception spec or is the reserved placement new) and we have an
-  // interesting initializer will be running sanitizers on the initialization.
+  // interesting initializer.
   bool nullCheck = E->shouldNullCheckAllocation() &&
-                   (!allocType.isPODType(getContext()) || E->hasInitializer() ||
-                    sanitizePerformTypeCheck());
+                   (!allocType.isPODType(getContext()) || E->hasInitializer());
 
   llvm::BasicBlock *nullCheckBB = nullptr;
   llvm::BasicBlock *contBB = nullptr;
@@ -1789,18 +1692,6 @@ llvm::Value *CodeGenFunction::EmitCXXNewExpr(const CXXNewExpr *E) {
   if (CGM.getCodeGenOpts().StrictVTablePointers &&
       allocator->isReservedGlobalPlacementOperator())
     result = Builder.CreateLaunderInvariantGroup(result);
-
-  // Emit sanitizer checks for pointer value now, so that in the case of an
-  // array it was checked only once and not at each constructor call. We may
-  // have already checked that the pointer is non-null.
-  // FIXME: If we have an array cookie and a potentially-throwing allocator,
-  // we'll null check the wrong pointer here.
-  SanitizerSet SkippedChecks;
-  SkippedChecks.set(SanitizerKind::Null, nullCheck);
-  EmitTypeCheck(CodeGenFunction::TCK_ConstructorCall,
-                E->getAllocatedTypeSourceInfo()->getTypeLoc().getBeginLoc(),
-                result, allocType, result.getAlignment(), SkippedChecks,
-                numElements);
 
   EmitNewInitializer(*this, E, allocType, elementTy, result, numElements,
                      allocSizeWithoutCookie);
@@ -1978,14 +1869,6 @@ static CXXDestructorDecl *TryDevirtualizeDtorCall(const CXXDeleteExpr *E,
 static bool EmitObjectDelete(CodeGenFunction &CGF, const CXXDeleteExpr *DE,
                              Address Ptr, QualType ElementType,
                              llvm::BasicBlock *UnconditionalDeleteBlock) {
-  // C++11 [expr.delete]p3:
-  //   If the static type of the object to be deleted is different from its
-  //   dynamic type, the static type shall be a base class of the dynamic type
-  //   of the object to be deleted and the static type shall have a virtual
-  //   destructor or the behavior is undefined.
-  CGF.EmitTypeCheck(CodeGenFunction::TCK_MemberCall, DE->getExprLoc(), Ptr,
-                    ElementType);
-
   const FunctionDecl *OperatorDelete = DE->getOperatorDelete();
   assert(!OperatorDelete->isDestroyingOperatorDelete());
 
@@ -2019,22 +1902,6 @@ static bool EmitObjectDelete(CodeGenFunction &CGF, const CXXDeleteExpr *DE,
     CGF.EmitCXXDestructorCall(Dtor, Dtor_Complete,
                               /*ForVirtualBase=*/false,
                               /*Delegating=*/false, Ptr, ElementType);
-  else if (auto Lifetime = ElementType.getObjCLifetime()) {
-    switch (Lifetime) {
-    case Qualifiers::OCL_None:
-    case Qualifiers::OCL_ExplicitNone:
-    case Qualifiers::OCL_Autoreleasing:
-      break;
-
-    case Qualifiers::OCL_Strong:
-      CGF.EmitARCDestroyStrong(Ptr, ARCPreciseLifetime);
-      break;
-
-    case Qualifiers::OCL_Weak:
-      CGF.EmitARCDestroyWeak(Ptr);
-      break;
-    }
-  }
 
   // When optimizing for size, call 'operator delete' unconditionally.
   if (CGF.CGM.getCodeGenOpts().OptimizeSize > 1) {
@@ -2232,13 +2099,6 @@ static Address EmitTypeidOperand(CodeGenFunction &CGF, const Expr *E,
 
   QualType SrcRecordTy = E->getType();
 
-  // C++ [class.cdtor]p4:
-  //   If the operand of typeid refers to the object under construction or
-  //   destruction and the static type of the operand is neither the constructor
-  //   or destructor’s class nor one of its bases, the behavior is undefined.
-  CGF.EmitTypeCheck(CodeGenFunction::TCK_DynamicOperation, E->getExprLoc(),
-                    ThisPtr, SrcRecordTy);
-
   // Whether we need an explicit null pointer check. For example, with the
   // Microsoft ABI, if this is a call to __RTtypeid, the null pointer check and
   // exception throw is inside the __RTtypeid(nullptr) call
@@ -2336,13 +2196,6 @@ llvm::Value *CodeGenFunction::EmitDynamicCast(Address ThisAddr,
     SrcRecordTy = SrcTy;
     DestRecordTy = DestTy->castAs<ReferenceType>()->getPointeeType();
   }
-
-  // C++ [class.cdtor]p5:
-  //   If the operand of the dynamic_cast refers to the object under
-  //   construction or destruction and the static type of the operand is not a
-  //   pointer to or object of the constructor or destructor’s own class or one
-  //   of its bases, the dynamic_cast results in undefined behavior.
-  EmitTypeCheck(TCK_DynamicOperation, DCE->getExprLoc(), ThisAddr, SrcRecordTy);
 
   if (DCE->isAlwaysNull()) {
     if (llvm::Value *T = EmitDynamicCastToNull(*this, DestTy)) {

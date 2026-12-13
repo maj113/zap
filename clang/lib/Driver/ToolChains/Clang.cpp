@@ -13,7 +13,6 @@
 #include "clang/Basic/HeaderInclude.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/MakeSupport.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/TargetID.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
@@ -75,29 +74,11 @@ static void CheckCodeGenerationOptions(const Driver &D, const ArgList &Args) {
                                                       << "-static";
 }
 
-static bool
-shouldUseExceptionTablesForObjCExceptions(const ObjCRuntime &runtime,
-                                          const llvm::Triple &Triple) {
-  // We use the zero-cost exception tables for Objective-C if the non-fragile
-  // ABI is enabled or when compiling for x86_64 and ARM on Snow Leopard and
-  // later.
-  if (runtime.isNonFragile())
-    return true;
-
-  if (!Triple.isMacOSX())
-    return false;
-
-  return (!Triple.isMacOSXVersionLT(10, 5) &&
-          Triple.getArch() == llvm::Triple::x86_64);
-}
-
 /// Adds exception related arguments to the driver command arguments. There's a
 /// main flag, -fexceptions and also language specific flags to enable/disable
-/// C++ and Objective-C exceptions. This makes it possible to for example
-/// disable C++ exceptions but enable Objective-C exceptions.
+/// C++ exceptions.
 static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
                              const ToolChain &TC, bool KernelOrKext,
-                             const ObjCRuntime &objcRuntime,
                              ArgStringList &CmdArgs) {
   const llvm::Triple &Triple = TC.getTriple();
 
@@ -106,8 +87,6 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
     // arguments now to avoid warnings about unused arguments.
     Args.ClaimAllArgs(options::OPT_fexceptions);
     Args.ClaimAllArgs(options::OPT_fno_exceptions);
-    Args.ClaimAllArgs(options::OPT_fobjc_exceptions);
-    Args.ClaimAllArgs(options::OPT_fno_objc_exceptions);
     Args.ClaimAllArgs(options::OPT_fcxx_exceptions);
     Args.ClaimAllArgs(options::OPT_fno_cxx_exceptions);
     Args.ClaimAllArgs(options::OPT_fasync_exceptions);
@@ -127,16 +106,6 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
       CmdArgs.push_back("-fasync-exceptions");
       EH = true;
     }
-  }
-
-  // Obj-C exceptions are enabled by default, regardless of -fexceptions. This
-  // is not necessarily sensible, but follows GCC.
-  if (types::isObjC(InputType) &&
-      Args.hasFlag(options::OPT_fobjc_exceptions,
-                   options::OPT_fno_objc_exceptions, true)) {
-    CmdArgs.push_back("-fobjc-exceptions");
-
-    EH |= shouldUseExceptionTablesForObjCExceptions(objcRuntime, Triple);
   }
 
   if (types::isCXX(InputType)) {
@@ -788,10 +757,6 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
   addDirectoryList(Args, CmdArgs, "-c-isystem", "C_INCLUDE_PATH");
   // CPLUS_INCLUDE_PATH - system includes enabled when compiling C++.
   addDirectoryList(Args, CmdArgs, "-cxx-isystem", "CPLUS_INCLUDE_PATH");
-  // OBJC_INCLUDE_PATH - system includes enabled when compiling ObjC.
-  addDirectoryList(Args, CmdArgs, "-objc-isystem", "OBJC_INCLUDE_PATH");
-  // OBJCPLUS_INCLUDE_PATH - system includes enabled when compiling ObjC++.
-  addDirectoryList(Args, CmdArgs, "-objcxx-isystem", "OBJCPLUS_INCLUDE_PATH");
 
   // Add C++ include arguments, if needed.
   if (types::isCXX(Inputs[0].getType())) {
@@ -1130,12 +1095,6 @@ void Clang::AddAArch64TargetArgs(const ArgList &Args,
   Args.addOptInFlag(CmdArgs, options::OPT_faarch64_jump_table_hardening,
                     options::OPT_fno_aarch64_jump_table_hardening);
 
-  Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_objc_isa,
-                    options::OPT_fno_ptrauth_objc_isa);
-  Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_objc_interface_sel,
-                    options::OPT_fno_ptrauth_objc_interface_sel);
-  Args.addOptInFlag(CmdArgs, options::OPT_fptrauth_objc_class_ro,
-                    options::OPT_fno_ptrauth_objc_class_ro);
 
   // Enable/disable return address signing and indirect branch targets.
   CollectARMPACBTIOptions(getToolChain(), Args, CmdArgs, true /*isAArch64*/);
@@ -2723,151 +2682,6 @@ static void RenderCharacterOptions(const ArgList &Args, const llvm::Triple &T,
   }
 }
 
-static void RenderObjCOptions(const ToolChain &TC, const Driver &D,
-                              const llvm::Triple &T, const ArgList &Args,
-                              ObjCRuntime &Runtime, bool InferCovariantReturns,
-                              const InputInfo &Input, ArgStringList &CmdArgs) {
-  const llvm::Triple::ArchType Arch = TC.getArch();
-
-  // -fobjc-dispatch-method is only relevant with the nonfragile-abi, and legacy
-  // is the default. Except for deployment target of 10.5, next runtime is
-  // always legacy dispatch and -fno-objc-legacy-dispatch gets ignored silently.
-  if (Runtime.isNonFragile()) {
-    if (!Args.hasFlag(options::OPT_fobjc_legacy_dispatch,
-                      options::OPT_fno_objc_legacy_dispatch,
-                      Runtime.isLegacyDispatchDefaultForArch(Arch))) {
-      if (TC.UseObjCMixedDispatch())
-        CmdArgs.push_back("-fobjc-dispatch-method=mixed");
-      else
-        CmdArgs.push_back("-fobjc-dispatch-method=non-legacy");
-    }
-  }
-
-  // Forward -fobjc-direct-precondition-thunk to cc1
-  // Defaults to false and needs explict turn on for now
-  // TODO: switch to default true and needs explict turn off in the future.
-  // TODO: add support for other runtimes
-  if (Args.hasFlag(options::OPT_fobjc_direct_precondition_thunk,
-                   options::OPT_fno_objc_direct_precondition_thunk, false)) {
-    if (Runtime.isNeXTFamily()) {
-      CmdArgs.push_back("-fobjc-direct-precondition-thunk");
-    } else {
-      D.Diag(diag::warn_drv_unsupported_option_for_runtime)
-          << "-fobjc-direct-precondition-thunk" << Runtime.getAsString();
-    }
-  }
-
-  if (types::isObjC(Input.getType())) {
-    // Pass down -fobjc-msgsend-selector-stubs if present.
-    if (Args.hasFlag(options::OPT_fobjc_msgsend_selector_stubs,
-                     options::OPT_fno_objc_msgsend_selector_stubs, false))
-      CmdArgs.push_back("-fobjc-msgsend-selector-stubs");
-
-    // Pass down -fobjc-msgsend-class-selector-stubs if present.
-    if (Args.hasFlag(options::OPT_fobjc_msgsend_class_selector_stubs,
-                     options::OPT_fno_objc_msgsend_class_selector_stubs, false))
-      CmdArgs.push_back("-fobjc-msgsend-class-selector-stubs");
-  }
-
-  // When ObjectiveC legacy runtime is in effect on MacOSX, turn on the option
-  // to do Array/Dictionary subscripting by default.
-  if (Arch == llvm::Triple::x86 && T.isMacOSX() &&
-      Runtime.getKind() == ObjCRuntime::FragileMacOSX && Runtime.isNeXTFamily())
-    CmdArgs.push_back("-fobjc-subscripting-legacy-runtime");
-
-  // Allow -fno-objc-arr to trump -fobjc-arr/-fobjc-arc.
-  // NOTE: This logic is duplicated in ToolChains.cpp.
-  if (isObjCAutoRefCount(Args)) {
-    TC.CheckObjCARC();
-
-    CmdArgs.push_back("-fobjc-arc");
-
-    // FIXME: It seems like this entire block, and several around it should be
-    // wrapped in isObjC, but for now we just use it here as this is where it
-    // was being used previously.
-    if (types::isCXX(Input.getType()) && types::isObjC(Input.getType())) {
-      if (TC.GetCXXStdlibType(Args) == ToolChain::CST_Libcxx)
-        CmdArgs.push_back("-fobjc-arc-cxxlib=libc++");
-      else
-        CmdArgs.push_back("-fobjc-arc-cxxlib=libstdc++");
-    }
-
-    // Allow the user to enable full exceptions code emission.
-    // We default off for Objective-C, on for Objective-C++.
-    if (Args.hasFlag(options::OPT_fobjc_arc_exceptions,
-                     options::OPT_fno_objc_arc_exceptions,
-                     /*Default=*/types::isCXX(Input.getType())))
-      CmdArgs.push_back("-fobjc-arc-exceptions");
-  }
-
-  // Silence warning for full exception code emission options when explicitly
-  // set to use no ARC.
-  if (Args.hasArg(options::OPT_fno_objc_arc)) {
-    Args.ClaimAllArgs(options::OPT_fobjc_arc_exceptions);
-    Args.ClaimAllArgs(options::OPT_fno_objc_arc_exceptions);
-  }
-
-  // Allow the user to control whether messages can be converted to runtime
-  // functions.
-  if (types::isObjC(Input.getType())) {
-    auto *Arg = Args.getLastArg(
-        options::OPT_fobjc_convert_messages_to_runtime_calls,
-        options::OPT_fno_objc_convert_messages_to_runtime_calls);
-    if (Arg &&
-        Arg->getOption().matches(
-            options::OPT_fno_objc_convert_messages_to_runtime_calls))
-      CmdArgs.push_back("-fno-objc-convert-messages-to-runtime-calls");
-  }
-
-  // -fobjc-infer-related-result-type is the default, except in the Objective-C
-  // rewriter.
-  if (InferCovariantReturns)
-    CmdArgs.push_back("-fno-objc-infer-related-result-type");
-
-  // Pass down -fobjc-weak or -fno-objc-weak if present.
-  if (types::isObjC(Input.getType())) {
-    auto WeakArg =
-        Args.getLastArg(options::OPT_fobjc_weak, options::OPT_fno_objc_weak);
-    if (!WeakArg) {
-      // nothing to do
-    } else if (!Runtime.allowsWeak()) {
-      if (WeakArg->getOption().matches(options::OPT_fobjc_weak))
-        D.Diag(diag::err_objc_weak_unsupported);
-    } else {
-      WeakArg->render(Args, CmdArgs);
-    }
-  }
-
-  if (Args.hasArg(options::OPT_fobjc_disable_direct_methods_for_testing))
-    CmdArgs.push_back("-fobjc-disable-direct-methods-for-testing");
-
-  // Forward constant literal flags to cc1.
-  if (types::isObjC(Input.getType())) {
-    bool EnableConstantLiterals =
-        Args.hasFlag(options::OPT_fobjc_constant_literals,
-                     options::OPT_fno_objc_constant_literals,
-                     /*default=*/true) &&
-        Runtime.hasConstantLiteralClasses();
-    if (EnableConstantLiterals)
-      CmdArgs.push_back("-fobjc-constant-literals");
-    if (Args.hasFlag(options::OPT_fconstant_nsnumber_literals,
-                     options::OPT_fno_constant_nsnumber_literals,
-                     /*default=*/true) &&
-        EnableConstantLiterals)
-      CmdArgs.push_back("-fconstant-nsnumber-literals");
-    if (Args.hasFlag(options::OPT_fconstant_nsarray_literals,
-                     options::OPT_fno_constant_nsarray_literals,
-                     /*default=*/true) &&
-        EnableConstantLiterals)
-      CmdArgs.push_back("-fconstant-nsarray-literals");
-    if (Args.hasFlag(options::OPT_fconstant_nsdictionary_literals,
-                     options::OPT_fno_constant_nsdictionary_literals,
-                     /*default=*/true) &&
-        EnableConstantLiterals)
-      CmdArgs.push_back("-fconstant-nsdictionary-literals");
-  }
-}
-
 static void RenderDiagnosticsOptions(const Driver &D, const ArgList &Args,
                                      ArgStringList &CmdArgs) {
   // -fcaret-diagnostics is default.
@@ -2996,7 +2810,7 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
                    llvm::codegenoptions::DebugInfoKind &DebugInfoKind,
                    DwarfFissionKind &DwarfFission) {
   bool IRInput = isLLVMIR(InputType);
-  bool PlainCOrCXX = isDerivedFromC(InputType) && !isObjC(InputType);
+  bool PlainCOrCXX = isDerivedFromC(InputType);
 
   addDebugInfoForProfilingArgs(D, TC, Args, CmdArgs);
 
@@ -3470,9 +3284,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // the given target.  These come before user provided warning options
   // are provided.
   TC.addClangWarningOptions(CmdArgs);
-
-  // Select the appropriate action.
-  RewriteKind rewriteKind = RK_None;
 
   if (Args.hasArg(options::OPT_fdefined_pointer_subtraction))
     CmdArgs.push_back("-fdefined-pointer-subtraction");
@@ -4162,11 +3973,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-fms-layout-compatibility=itanium");
   }
 
-  if (Triple.isOSCygMing()) {
-    Args.addOptOutFlag(CmdArgs, options::OPT_fauto_import,
-                       options::OPT_fno_auto_import);
-  }
-
   if (Args.hasFlag(options::OPT_fms_volatile, options::OPT_fno_ms_volatile,
                    Triple.isX86() && IsWindowsMSVC))
     CmdArgs.push_back("-fms-volatile");
@@ -4333,7 +4139,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         Twine(headerIncludeFilteringKindToString(D.CCPrintHeadersFiltering))));
   }
   Args.AddLastArg(CmdArgs, options::OPT_P);
-  Args.AddLastArg(CmdArgs, options::OPT_print_ivar_layout);
 
   if (D.CCLogDiagnostics && !D.CCGenDiagnostics) {
     CmdArgs.push_back("-diagnostic-log-file");
@@ -4586,33 +4391,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       A->render(Args, CmdArgs);
   }
 
-  if (Arg *A = Args.getLastArg(options::OPT_fconstant_string_class_EQ)) {
-    CmdArgs.push_back("-fconstant-string-class");
-    CmdArgs.push_back(A->getValue());
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_fconstant_array_class_EQ)) {
-    CmdArgs.push_back("-fconstant-array-class");
-    CmdArgs.push_back(A->getValue());
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_fconstant_dictionary_class_EQ)) {
-    CmdArgs.push_back("-fconstant-dictionary-class");
-    CmdArgs.push_back(A->getValue());
-  }
-  if (Arg *A =
-          Args.getLastArg(options::OPT_fconstant_integer_number_class_EQ)) {
-    CmdArgs.push_back("-fconstant-integer-number-class");
-    CmdArgs.push_back(A->getValue());
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_fconstant_float_number_class_EQ)) {
-    CmdArgs.push_back("-fconstant-float-number-class");
-    CmdArgs.push_back(A->getValue());
-  }
-  if (Arg *A = Args.getLastArg(options::OPT_fconstant_double_number_class_EQ)) {
-    CmdArgs.push_back("-fconstant-double-number-class");
-    CmdArgs.push_back(A->getValue());
-  }
-
   if (Arg *A = Args.getLastArg(options::OPT_ftabstop_EQ)) {
     CmdArgs.push_back("-ftabstop");
     CmdArgs.push_back(A->getValue());
@@ -4761,10 +4539,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
           << A->getAsString(Args) << TripleStr;
   }
 
-  // AltiVec-like language extensions aren't relevant for assembling.
-  if (!isa<PreprocessJobAction>(JA) || Output.getType() != types::TY_PP_Asm)
-    Args.AddLastArg(CmdArgs, options::OPT_fzvector);
-
   Args.AddLastArg(CmdArgs, options::OPT_fdiagnostics_show_template_tree);
   Args.AddLastArg(CmdArgs, options::OPT_fno_elide_type);
 
@@ -4848,9 +4622,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       (Args.hasArg(options::OPT_mkernel) && types::isCXX(InputType)))
     CmdArgs.push_back("-fapple-kext");
 
-  Args.AddLastArg(CmdArgs, options::OPT_altivec_src_compat);
   Args.AddLastArg(CmdArgs, options::OPT_flax_vector_conversions_EQ);
-  Args.AddLastArg(CmdArgs, options::OPT_fobjc_sender_dependent_dispatch);
   Args.AddLastArg(CmdArgs, options::OPT_fdiagnostics_print_source_range_info);
   Args.AddLastArg(CmdArgs, options::OPT_fdiagnostics_parseable_fixits);
   Args.AddLastArg(CmdArgs, options::OPT_ftrapv);
@@ -4952,13 +4724,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // -fblocks=0 is default.
   if (Args.hasFlag(options::OPT_fblocks, options::OPT_fno_blocks,
-                   TC.IsBlocksDefault()) ||
-      (Args.hasArg(options::OPT_fgnu_runtime) &&
-       Args.hasArg(options::OPT_fobjc_nonfragile_abi) &&
-       !Args.hasArg(options::OPT_fno_blocks))) {
+                   TC.IsBlocksDefault())) {
     CmdArgs.push_back("-fblocks");
 
-    if (!Args.hasArg(options::OPT_fgnu_runtime) && !TC.hasBlocksRuntime())
+    if (!TC.hasBlocksRuntime())
       CmdArgs.push_back("-fblocks-runtime-optional");
   }
 
@@ -5238,23 +5007,13 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                    false))
     CmdArgs.push_back("-fmodules-debuginfo");
 
-  ObjCRuntime Runtime = AddObjCRuntimeArgs(Args, Inputs, CmdArgs, rewriteKind);
-  RenderObjCOptions(TC, D, RawTriple, Args, Runtime, rewriteKind != RK_None,
-                    Input, CmdArgs);
-
-  if (types::isObjC(Input.getType()) &&
-      Args.hasFlag(options::OPT_fobjc_encode_cxx_class_template_spec,
-                   options::OPT_fno_objc_encode_cxx_class_template_spec,
-                   !Runtime.isNeXTFamily()))
-    CmdArgs.push_back("-fobjc-encode-cxx-class-template-spec");
-
   if (Args.hasFlag(options::OPT_fapplication_extension,
                    options::OPT_fno_application_extension, false))
     CmdArgs.push_back("-fapplication-extension");
 
   // Handle GCC-style exception args.
   bool EH =
-      addExceptionArgs(Args, InputType, TC, KernelOrKext, Runtime, CmdArgs);
+      addExceptionArgs(Args, InputType, TC, KernelOrKext, CmdArgs);
 
   if (Arg *A = Args.getLastArg(options::OPT_fms_cxx_eh4,
                                options::OPT_fno_ms_cxx_eh4)) {
@@ -5761,139 +5520,6 @@ Clang::~Clang() {}
 /// Add options related to the Objective-C runtime/ABI.
 ///
 /// Returns true if the runtime is non-fragile.
-ObjCRuntime Clang::AddObjCRuntimeArgs(const ArgList &args,
-                                      const InputInfoList &inputs,
-                                      ArgStringList &cmdArgs,
-                                      RewriteKind rewriteKind) const {
-  // Look for the controlling runtime option.
-  Arg *runtimeArg =
-      args.getLastArg(options::OPT_fnext_runtime, options::OPT_fgnu_runtime,
-                      options::OPT_fobjc_runtime_EQ);
-
-  // Just forward -fobjc-runtime= to the frontend.  This supercedes
-  // options about fragility.
-  if (runtimeArg &&
-      runtimeArg->getOption().matches(options::OPT_fobjc_runtime_EQ)) {
-    ObjCRuntime runtime;
-    StringRef value = runtimeArg->getValue();
-    if (runtime.tryParse(value)) {
-      getToolChain().getDriver().Diag(diag::err_drv_unknown_objc_runtime)
-          << value;
-    }
-    if ((runtime.getKind() == ObjCRuntime::GNUstep) &&
-        (runtime.getVersion() >= VersionTuple(2, 0)))
-      if (!getToolChain().getTriple().isOSBinFormatELF() &&
-          !getToolChain().getTriple().isOSBinFormatCOFF()) {
-        getToolChain().getDriver().Diag(
-            diag::err_drv_gnustep_objc_runtime_incompatible_binary)
-          << runtime.getVersion().getMajor();
-      }
-
-    runtimeArg->render(args, cmdArgs);
-    return runtime;
-  }
-
-  // Otherwise, we'll need the ABI "version".  Version numbers are
-  // slightly confusing for historical reasons:
-  //   1 - Traditional "fragile" ABI
-  //   2 - Non-fragile ABI, version 1
-  //   3 - Non-fragile ABI, version 2
-  unsigned objcABIVersion = 1;
-  // If -fobjc-abi-version= is present, use that to set the version.
-  if (Arg *abiArg = args.getLastArg(options::OPT_fobjc_abi_version_EQ)) {
-    StringRef value = abiArg->getValue();
-    if (value == "1")
-      objcABIVersion = 1;
-    else if (value == "2")
-      objcABIVersion = 2;
-    else if (value == "3")
-      objcABIVersion = 3;
-    else
-      getToolChain().getDriver().Diag(diag::err_drv_clang_unsupported) << value;
-  } else {
-    // Otherwise, determine if we are using the non-fragile ABI.
-    bool nonFragileABIIsDefault =
-        (rewriteKind == RK_NonFragile ||
-         (rewriteKind == RK_None &&
-          getToolChain().IsObjCNonFragileABIDefault()));
-    if (args.hasFlag(options::OPT_fobjc_nonfragile_abi,
-                     options::OPT_fno_objc_nonfragile_abi,
-                     nonFragileABIIsDefault)) {
-// Determine the non-fragile ABI version to use.
-#ifdef DISABLE_DEFAULT_NONFRAGILEABI_TWO
-      unsigned nonFragileABIVersion = 1;
-#else
-      unsigned nonFragileABIVersion = 2;
-#endif
-
-      if (Arg *abiArg =
-              args.getLastArg(options::OPT_fobjc_nonfragile_abi_version_EQ)) {
-        StringRef value = abiArg->getValue();
-        if (value == "1")
-          nonFragileABIVersion = 1;
-        else if (value == "2")
-          nonFragileABIVersion = 2;
-        else
-          getToolChain().getDriver().Diag(diag::err_drv_clang_unsupported)
-              << value;
-      }
-
-      objcABIVersion = 1 + nonFragileABIVersion;
-    } else {
-      objcABIVersion = 1;
-    }
-  }
-
-  // We don't actually care about the ABI version other than whether
-  // it's non-fragile.
-  bool isNonFragile = objcABIVersion != 1;
-
-  // If we have no runtime argument, ask the toolchain for its default runtime.
-  // However, the rewriter only really supports the Mac runtime, so assume that.
-  ObjCRuntime runtime;
-  if (!runtimeArg) {
-    switch (rewriteKind) {
-    case RK_None:
-      runtime = getToolChain().getDefaultObjCRuntime(isNonFragile);
-      break;
-    case RK_Fragile:
-      runtime = ObjCRuntime(ObjCRuntime::FragileMacOSX, VersionTuple());
-      break;
-    case RK_NonFragile:
-      runtime = ObjCRuntime(ObjCRuntime::MacOSX, VersionTuple());
-      break;
-    }
-
-    // -fnext-runtime
-  } else if (runtimeArg->getOption().matches(options::OPT_fnext_runtime)) {
-    // On Darwin, make this use the default behavior for the toolchain.
-    if (getToolChain().getTriple().isOSDarwin()) {
-      runtime = getToolChain().getDefaultObjCRuntime(isNonFragile);
-
-      // Otherwise, build for a generic macosx port.
-    } else {
-      runtime = ObjCRuntime(ObjCRuntime::MacOSX, VersionTuple());
-    }
-
-    // -fgnu-runtime
-  } else {
-    assert(runtimeArg->getOption().matches(options::OPT_fgnu_runtime));
-    // Legacy behaviour is to target the gnustep runtime if we are in
-    // non-fragile mode or the GCC runtime in fragile mode.
-    if (isNonFragile)
-      runtime = ObjCRuntime(ObjCRuntime::GNUstep, VersionTuple(2, 0));
-    else
-      runtime = ObjCRuntime(ObjCRuntime::GCC, VersionTuple());
-  }
-
-  if (llvm::any_of(inputs, [](const InputInfo &input) {
-        return types::isObjC(input.getType());
-      }))
-    cmdArgs.push_back(
-        args.MakeArgString("-fobjc-runtime=" + runtime.getAsString()));
-  return runtime;
-}
-
 const char *Clang::getBaseInputName(const ArgList &Args,
                                     const InputInfo &Input) {
   return Args.MakeArgString(llvm::sys::path::filename(Input.getBaseInput()));

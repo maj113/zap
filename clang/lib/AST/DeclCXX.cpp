@@ -2756,7 +2756,7 @@ bool CXXMethodDecl::isMemcpyEquivalentSpecialMember(
     return false;
 
   // We can emit a memcpy for a trivial copy or move constructor/assignment.
-  if (isTrivial() && !Parent->mayInsertExtraPadding())
+  if (isTrivial())
     return true;
 
   // We *must* emit a memcpy for a defaulted union copy or move op.

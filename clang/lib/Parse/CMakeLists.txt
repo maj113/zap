@@ -13,7 +13,6 @@ add_clang_library(clangParse
   ParseExpr.cpp
   ParseExprCXX.cpp
   ParseInit.cpp
-  ParseObjc.cpp
   ParsePragma.cpp
   ParseStmt.cpp
   ParseStmtAsm.cpp

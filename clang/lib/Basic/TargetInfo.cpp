@@ -50,8 +50,6 @@ static constexpr LangASMap FakeAddrSpaceMap = {
     {LangAS::ptr32_sptr, 10},
     {LangAS::ptr32_uptr, 11},
     {LangAS::ptr64, 12},
-    {LangAS::wasm_funcref, 20},
-    {LangAS::amdgpu_barrier, 21},
 };
 
 // TargetInfo Constructor.
@@ -160,11 +158,7 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
   SSERegParmMax = 0;
   HasAlignMac68kSupport = false;
   HasBuiltinMSVaList = false;
-  HasBuiltinZOSVaList = false;
   HasAArch64ACLETypes = false;
-  HasRISCVVTypes = false;
-  HasAMDGPUTypes = false;
-  AllowAMDGPUUnsafeFPAtomics = false;
   HasUnalignedAccess = false;
 
   // Default to no types using fpret.

@@ -933,21 +933,6 @@ static void handleDiagnoseIfAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
       cast<NamedDecl>(D)));
 }
 
-static void handleCFIUncheckedCalleeAttr(Sema &S, Decl *D,
-                                         const ParsedAttr &Attrs) {
-  if (hasDeclarator(D))
-    return;
-
-  if (!isa<ObjCMethodDecl>(D)) {
-    S.Diag(Attrs.getLoc(), diag::warn_attribute_wrong_decl_type)
-        << Attrs << Attrs.isRegularKeywordAttribute()
-        << ExpectedFunctionOrMethod;
-    return;
-  }
-
-  D->addAttr(::new (S.Context) CFIUncheckedCalleeAttr(S.Context, Attrs));
-}
-
 static void handleNoBuiltinAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   static constexpr const StringRef kWildcard = "*";
 
@@ -5074,22 +5059,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   case ParsedAttr::AT_RegCall:
     D->addAttr(::new (S.Context) RegCallAttr(S.Context, AL));
     return;
-  case ParsedAttr::AT_Pcs: {
-    PcsAttr::PCSType PCS;
-    switch (CC) {
-    case CC_AAPCS:
-      PCS = PcsAttr::AAPCS;
-      break;
-    case CC_AAPCS_VFP:
-      PCS = PcsAttr::AAPCS_VFP;
-      break;
-    default:
-      llvm_unreachable("unexpected calling convention in pcs attribute");
-    }
-
-    D->addAttr(::new (S.Context) PcsAttr(S.Context, AL, PCS));
-    return;
-  }
   case ParsedAttr::AT_AArch64VectorPcs:
     D->addAttr(::new (S.Context) AArch64VectorPcsAttr(S.Context, AL));
     return;
@@ -5109,9 +5078,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     return;
   case ParsedAttr::AT_PreserveAll:
     D->addAttr(::new (S.Context) PreserveAllAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_M68kRTD:
-    D->addAttr(::new (S.Context) M68kRTDAttr(S.Context, AL));
     return;
   case ParsedAttr::AT_PreserveNone:
     D->addAttr(::new (S.Context) PreserveNoneAttr(S.Context, AL));
@@ -5254,8 +5220,7 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     return false;
   }
 
-  unsigned ReqArgs = Attrs.getKind() == ParsedAttr::AT_Pcs ? 1 : 0;
-  if (!Attrs.checkExactlyNumArgs(*this, ReqArgs)) {
+  if (!Attrs.checkExactlyNumArgs(*this, 0)) {
     Attrs.setInvalid();
     return true;
   }
@@ -5302,24 +5267,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_SysVABI:
     CC = IsTargetDefaultMSABI ? CC_X86_64SysV : CC_C;
     break;
-  case ParsedAttr::AT_Pcs: {
-    StringRef StrRef;
-    if (!checkStringLiteralArgumentAttr(Attrs, 0, StrRef)) {
-      Attrs.setInvalid();
-      return true;
-    }
-    if (StrRef == "aapcs") {
-      CC = CC_AAPCS;
-      break;
-    } else if (StrRef == "aapcs-vfp") {
-      CC = CC_AAPCS_VFP;
-      break;
-    }
-
-    Attrs.setInvalid();
-    Diag(Attrs.getLoc(), diag::err_invalid_pcs);
-    return true;
-  }
   case ParsedAttr::AT_IntelOclBicc:
     CC = CC_IntelOclBicc;
     break;
@@ -5328,9 +5275,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     break;
   case ParsedAttr::AT_PreserveAll:
     CC = CC_PreserveAll;
-    break;
-  case ParsedAttr::AT_M68kRTD:
-    CC = CC_M68kRTD;
     break;
   case ParsedAttr::AT_PreserveNone:
     CC = CC_PreserveNone;
@@ -5835,25 +5779,13 @@ DLLExportAttr *Sema::mergeDLLExportAttr(Decl *D,
 }
 
 static void handleDLLAttr(Sema &S, Decl *D, const ParsedAttr &A) {
-  if (isa<ClassTemplatePartialSpecializationDecl>(D) &&
-      (S.Context.getTargetInfo().shouldDLLImportComdatSymbols())) {
+  if (isa<ClassTemplatePartialSpecializationDecl>(D)) {
     S.Diag(A.getRange().getBegin(), diag::warn_attribute_ignored) << A;
     return;
   }
 
-  if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
-    if (FD->isInlined() && A.getKind() == ParsedAttr::AT_DLLImport &&
-        !(S.Context.getTargetInfo().shouldDLLImportComdatSymbols())) {
-      // MinGW doesn't allow dllimport on inline functions.
-      S.Diag(A.getRange().getBegin(), diag::warn_attribute_ignored_on_inline)
-          << A;
-      return;
-    }
-  }
-
   if (const auto *MD = dyn_cast<CXXMethodDecl>(D)) {
-    if ((S.Context.getTargetInfo().shouldDLLImportComdatSymbols()) &&
-        MD->getParent()->isLambda()) {
+    if (MD->getParent()->isLambda()) {
       S.Diag(A.getRange().getBegin(), diag::err_attribute_dll_lambda) << A;
       return;
     }
@@ -6045,85 +5977,6 @@ static void handleDeprecatedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     S.Diag(AL.getLoc(), diag::ext_cxx14_attr) << AL;
 
   D->addAttr(::new (S.Context) DeprecatedAttr(S.Context, AL, Str, Replacement));
-}
-
-static bool isGlobalVar(const Decl *D) {
-  if (const auto *S = dyn_cast<VarDecl>(D))
-    return S->hasGlobalStorage();
-  return false;
-}
-
-static bool isSanitizerAttributeAllowedOnGlobals(StringRef Sanitizer) {
-  return Sanitizer == "address" || Sanitizer == "hwaddress" ||
-         Sanitizer == "memtag";
-}
-
-static void handleNoSanitizeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (!AL.checkAtLeastNumArgs(S, 1))
-    return;
-
-  std::vector<StringRef> Sanitizers;
-
-  for (unsigned I = 0, E = AL.getNumArgs(); I != E; ++I) {
-    StringRef SanitizerName;
-    SourceLocation LiteralLoc;
-
-    if (!S.checkStringLiteralArgumentAttr(AL, I, SanitizerName, &LiteralLoc))
-      return;
-
-    if (parseSanitizerValue(SanitizerName, /*AllowGroups=*/true) ==
-            SanitizerMask() &&
-        SanitizerName != "coverage")
-      S.Diag(LiteralLoc, diag::warn_unknown_sanitizer_ignored) << SanitizerName;
-    else if (isGlobalVar(D) && !isSanitizerAttributeAllowedOnGlobals(SanitizerName))
-      S.Diag(D->getLocation(), diag::warn_attribute_type_not_supported_global)
-          << AL << SanitizerName;
-    Sanitizers.push_back(SanitizerName);
-  }
-
-  D->addAttr(::new (S.Context) NoSanitizeAttr(S.Context, AL, Sanitizers.data(),
-                                              Sanitizers.size()));
-}
-
-static AttributeCommonInfo
-getNoSanitizeAttrInfo(const ParsedAttr &NoSanitizeSpecificAttr) {
-  // FIXME: Rather than create a NoSanitizeSpecificAttr, this creates a
-  // NoSanitizeAttr object; but we need to calculate the correct spelling list
-  // index rather than incorrectly assume the index for NoSanitizeSpecificAttr
-  // has the same spellings as the index for NoSanitizeAttr. We don't have a
-  // general way to "translate" between the two, so this hack attempts to work
-  // around the issue with hard-coded indices. This is critical for calling
-  // getSpelling() or prettyPrint() on the resulting semantic attribute object
-  // without failing assertions.
-  unsigned TranslatedSpellingIndex = 0;
-  if (NoSanitizeSpecificAttr.isStandardAttributeSyntax())
-    TranslatedSpellingIndex = 1;
-
-  AttributeCommonInfo Info = NoSanitizeSpecificAttr;
-  Info.setAttributeSpellingListIndex(TranslatedSpellingIndex);
-  return Info;
-}
-
-static void handleNoSanitizeAddressAttr(Sema &S, Decl *D,
-                                        const ParsedAttr &AL) {
-  StringRef SanitizerName = "address";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
-}
-
-static void handleNoSanitizeThreadAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  StringRef SanitizerName = "thread";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
-}
-
-static void handleNoSanitizeMemoryAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  StringRef SanitizerName = "memory";
-  AttributeCommonInfo Info = getNoSanitizeAttrInfo(AL);
-  D->addAttr(::new (S.Context)
-                 NoSanitizeAttr(S.Context, Info, &SanitizerName, 1));
 }
 
 static void handleInternalLinkageAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -6871,9 +6724,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_NoBuiltin:
     handleNoBuiltinAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_CFIUncheckedCallee:
-    handleCFIUncheckedCalleeAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_ExtVectorType:
     handleExtVectorTypeAttr(S, D, AL);
     break;
@@ -7131,13 +6981,11 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_VectorCall:
   case ParsedAttr::AT_MSABI:
   case ParsedAttr::AT_SysVABI:
-  case ParsedAttr::AT_Pcs:
   case ParsedAttr::AT_IntelOclBicc:
   case ParsedAttr::AT_PreserveMost:
   case ParsedAttr::AT_PreserveAll:
   case ParsedAttr::AT_AArch64VectorPcs:
   case ParsedAttr::AT_AArch64SVEPcs:
-  case ParsedAttr::AT_M68kRTD:
   case ParsedAttr::AT_PreserveNone:
     handleCallConvAttr(S, D, AL);
     break;
@@ -7225,18 +7073,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   // Thread safety attributes:
   case ParsedAttr::AT_PtGuardedVar:
     handlePtGuardedVarAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitize:
-    handleNoSanitizeAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeAddress:
-    handleNoSanitizeAddressAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeThread:
-    handleNoSanitizeThreadAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_NoSanitizeMemory:
-    handleNoSanitizeMemoryAttr(S, D, AL);
     break;
   case ParsedAttr::AT_GuardedBy:
     handleGuardedByAttr(S, D, AL);

@@ -607,9 +607,6 @@ protected:
   unsigned IsMac68kAlign : 1;
 
   LLVM_PREFERRED_TYPE(bool)
-  unsigned IsNaturalAlign : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
   unsigned IsMsStruct : 1;
 
   /// UnfilledBitsInLastUnit - If the last field laid out was a bitfield,
@@ -652,12 +649,6 @@ protected:
   /// the flag of field offset changing due to packed attribute.
   bool HasPackedField;
 
-  /// HandledFirstNonOverlappingEmptyField - An auxiliary field used for AIX.
-  /// When there are OverlappingEmptyFields existing in the aggregate, the
-  /// flag shows if the following first non-empty or empty-but-non-overlapping
-  /// field has been handled, if any.
-  bool HandledFirstNonOverlappingEmptyField;
-
   typedef llvm::DenseMap<const CXXRecordDecl *, CharUnits> BaseOffsetsMapTy;
 
   /// Bases - base classes and their offsets in the record.
@@ -689,7 +680,6 @@ protected:
         UnadjustedAlignment(CharUnits::One()), UseExternalLayout(false),
         InferAlignment(false), Packed(false), IsUnion(false),
         IsMac68kAlign(false),
-        IsNaturalAlign(true),
         IsMsStruct(false), UnfilledBitsInLastUnit(0),
         LastBitfieldStorageUnitSize(0), MaxFieldAlignment(CharUnits::Zero()),
         DataSize(0), NonVirtualSize(CharUnits::Zero()),
@@ -697,7 +687,6 @@ protected:
         PreferredNVAlignment(CharUnits::One()),
         PaddedFieldSize(CharUnits::Zero()), PrimaryBase(nullptr),
         PrimaryBaseIsVirtual(false), HasOwnVFPtr(false), HasPackedField(false),
-        HandledFirstNonOverlappingEmptyField(false),
         FirstNearlyEmptyVBase(nullptr) {}
 
   void Layout(const RecordDecl *D);
@@ -705,7 +694,7 @@ protected:
   void Layout(const ObjCInterfaceDecl *D);
 
   void LayoutFields(const RecordDecl *D);
-  void LayoutField(const FieldDecl *D, bool InsertExtraPadding);
+  void LayoutField(const FieldDecl *D);
   void LayoutWideBitField(uint64_t FieldSize, uint64_t StorageUnitSize,
                           bool FieldPacked, const FieldDecl *D);
   void LayoutBitField(const FieldDecl *D);
@@ -1060,7 +1049,6 @@ void ItaniumRecordLayoutBuilder::LayoutNonVirtualBases(
     HasOwnVFPtr = true;
 
     assert(!IsUnion && "Unions cannot be dynamic classes.");
-    HandledFirstNonOverlappingEmptyField = true;
 
     setSize(getSize() + PtrWidth);
     setDataSize(getSize());
@@ -1227,26 +1215,7 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
   CharUnits PreferredBaseAlign =
       getBaseOrPreferredBaseAlignFromUnpacked(UnpackedPreferredBaseAlign);
 
-  const bool DefaultsToAIXPowerAlignment =
-      Context.getTargetInfo().defaultsToAIXPowerAlignment();
-  if (DefaultsToAIXPowerAlignment) {
-    // AIX `power` alignment does not apply the preferred alignment for
-    // non-union classes if the source of the alignment (the current base in
-    // this context) follows introduction of the first subobject with
-    // exclusively allocated space or zero-extent array.
-    if (!Base->Class->isEmpty() && !HandledFirstNonOverlappingEmptyField) {
-      // By handling a base class that is not empty, we're handling the
-      // "first (inherited) member".
-      HandledFirstNonOverlappingEmptyField = true;
-    } else if (!IsNaturalAlign) {
-      UnpackedPreferredBaseAlign = UnpackedBaseAlign;
-      PreferredBaseAlign = BaseAlign;
-    }
-  }
-
-  CharUnits UnpackedAlignTo = !DefaultsToAIXPowerAlignment
-                                  ? UnpackedBaseAlign
-                                  : UnpackedPreferredBaseAlign;
+  CharUnits UnpackedAlignTo = UnpackedBaseAlign;
   // If we have an empty base class, try to place it at offset 0.
   if (Base->Class->isEmpty() &&
       (!HasExternalLayout || Offset == CharUnits::Zero()) &&
@@ -1257,16 +1226,14 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
     return CharUnits::Zero();
   }
 
-  // The maximum field alignment overrides the base align/(AIX-only) preferred
-  // base align.
+  // The maximum field alignment overrides the base align.
   if (!MaxFieldAlignment.isZero()) {
     BaseAlign = std::min(BaseAlign, MaxFieldAlignment);
     PreferredBaseAlign = std::min(PreferredBaseAlign, MaxFieldAlignment);
     UnpackedAlignTo = std::min(UnpackedAlignTo, MaxFieldAlignment);
   }
 
-  CharUnits AlignTo =
-      !DefaultsToAIXPowerAlignment ? BaseAlign : PreferredBaseAlign;
+  CharUnits AlignTo = BaseAlign;
   if (!HasExternalLayout) {
     // Round up the current record size to the base's alignment boundary.
     Offset = getDataSize().alignTo(AlignTo);
@@ -1320,26 +1287,17 @@ void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
   // allude to additional (more complicated) semantics, especially with regard
   // to bit-fields, but gcc appears not to follow that.
   if (D->hasAttr<AlignMac68kAttr>()) {
-    assert(
-        !D->hasAttr<AlignNaturalAttr>() &&
-        "Having both mac68k and natural alignment on a decl is not allowed.");
     IsMac68kAlign = true;
     MaxFieldAlignment = CharUnits::fromQuantity(2);
     Alignment = CharUnits::fromQuantity(2);
     PreferredAlignment = CharUnits::fromQuantity(2);
   } else {
-    if (D->hasAttr<AlignNaturalAttr>())
-      IsNaturalAlign = true;
-
     if (const MaxFieldAlignmentAttr *MFAA = D->getAttr<MaxFieldAlignmentAttr>())
       MaxFieldAlignment = Context.toCharUnitsFromBits(MFAA->getAlignment());
 
     if (unsigned MaxAlign = D->getMaxAlignment())
       UpdateAlignment(Context.toCharUnitsFromBits(MaxAlign));
   }
-
-  HandledFirstNonOverlappingEmptyField =
-      !Context.getTargetInfo().defaultsToAIXPowerAlignment() || IsNaturalAlign;
 
   // If there is an external AST source, ask it for the various offsets.
   if (const RecordDecl *RD = dyn_cast<RecordDecl>(D))
@@ -1426,7 +1384,7 @@ void ItaniumRecordLayoutBuilder::Layout(const ObjCInterfaceDecl *D) {
   // Layout each ivar sequentially.
   for (const ObjCIvarDecl *IVD = D->all_declared_ivar_begin(); IVD;
        IVD = IVD->getNextIvar())
-    LayoutField(IVD, false);
+    LayoutField(IVD);
 
   // Finally, round the size of the total struct up to the alignment of the
   // struct itself.
@@ -1436,12 +1394,8 @@ void ItaniumRecordLayoutBuilder::Layout(const ObjCInterfaceDecl *D) {
 void ItaniumRecordLayoutBuilder::LayoutFields(const RecordDecl *D) {
   // Layout each field, for now, just sequentially, respecting alignment.  In
   // the future, this will need to be tweakable by targets.
-  bool InsertExtraPadding = D->mayInsertExtraPadding(/*EmitRemark=*/true);
-  bool HasFlexibleArrayMember = D->hasFlexibleArrayMember();
-  for (auto I = D->field_begin(), End = D->field_end(); I != End; ++I) {
-    LayoutField(*I, InsertExtraPadding &&
-                        (std::next(I) != End || !HasFlexibleArrayMember));
-  }
+  for (const FieldDecl *FD : D->fields())
+    LayoutField(FD);
 }
 
 // Rounds the specified size to have it a multiple of the char size.
@@ -1802,33 +1756,13 @@ void ItaniumRecordLayoutBuilder::LayoutBitField(const FieldDecl *D) {
                   Context.toCharUnitsFromBits(UnpackedFieldAlign));
 }
 
-void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
-                                             bool InsertExtraPadding) {
+void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D) {
   auto *FieldClass = D->getType()->getAsCXXRecordDecl();
   bool IsOverlappingEmptyField =
       D->isPotentiallyOverlapping() && FieldClass->isEmpty();
 
   CharUnits FieldOffset =
       (IsUnion || IsOverlappingEmptyField) ? CharUnits::Zero() : getDataSize();
-
-  const bool DefaultsToAIXPowerAlignment =
-      Context.getTargetInfo().defaultsToAIXPowerAlignment();
-  bool FoundFirstNonOverlappingEmptyFieldForAIX = false;
-  if (DefaultsToAIXPowerAlignment && !HandledFirstNonOverlappingEmptyField) {
-    assert(FieldOffset == CharUnits::Zero() &&
-           "The first non-overlapping empty field should have been handled.");
-
-    if (!IsOverlappingEmptyField) {
-      FoundFirstNonOverlappingEmptyFieldForAIX = true;
-
-      // We're going to handle the "first member" based on
-      // `FoundFirstNonOverlappingEmptyFieldForAIX` during the current
-      // invocation of this function; record it as handled for future
-      // invocations (except for unions, because the current field does not
-      // represent all "firsts").
-      HandledFirstNonOverlappingEmptyField = !IsUnion;
-    }
-  }
 
   if (D->isBitField()) {
     LayoutBitField(D);
@@ -1840,9 +1774,6 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
   UnfilledBitsInLastUnit = 0;
   LastBitfieldStorageUnitSize = 0;
 
-  llvm::Triple Target = Context.getTargetInfo().getTriple();
-
-  AlignRequirementKind AlignRequirement = AlignRequirementKind::None;
   CharUnits FieldSize;
   CharUnits FieldAlign;
   // The amount of this class's dsize occupied by the field.
@@ -1857,7 +1788,6 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
     // aligned appropriately for their element type.
     EffectiveFieldSize = FieldSize =
         IsIncompleteArrayType ? CharUnits::Zero() : TI.Width;
-    AlignRequirement = TI.AlignRequirement;
   };
 
   if (D->getType()->isIncompleteArrayType()) {
@@ -1890,23 +1820,10 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
           // Base types with sizes that aren't a power of two don't work
           // with the layout rules for MS structs. This isn't an issue in
           // MSVC itself since there are no such base data types there.
-          // On e.g. x86_32 mingw and linux, long double is 12 bytes though.
-          // Any structs involving that data type obviously can't be ABI
-          // compatible with MSVC regardless of how it is laid out.
-
-          // Since ms_struct can be mass enabled (via a pragma or via the
-          // -mms-bitfields command line parameter), this can trigger for
-          // structs that don't actually need MSVC compatibility, so we
-          // need to be able to sidestep the ms_struct layout for these types.
-
-          // Since the combination of -mms-bitfields together with structs
-          // like max_align_t (which contains a long double) for mingw is
-          // quite common (and GCC handles it silently), just handle it
-          // silently there. For other targets that have ms_struct enabled
-          // (most probably via a pragma or attribute), trigger a diagnostic
-          // that defaults to an error.
-          if (!Context.getTargetInfo().getTriple().isOSCygMing())
-            Diag(D->getLocation(), diag::warn_npot_ms_struct);
+          // On e.g. x86_32 linux, long double is 12 bytes though. Any structs
+          // involving that data type obviously can't be ABI compatible with
+          // MSVC regardless of how it is laid out.
+          Diag(D->getLocation(), diag::warn_npot_ms_struct);
         }
         if (TypeSize > FieldAlign &&
             llvm::isPowerOf2_64(TypeSize.getQuantity()))
@@ -1920,55 +1837,10 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
        (!FieldClass || FieldClass->isPOD() ||
         FieldClass->hasAttr<PackedAttr>() ||
         Context.getLangOpts().isCompatibleWith(LangOptions::ClangABI::Ver15) ||
-        Target.isOSDarwin())) ||
+        Context.getTargetInfo().getTriple().isOSDarwin())) ||
       D->hasAttr<PackedAttr>();
 
-  // When used as part of a typedef, or together with a 'packed' attribute, the
-  // 'aligned' attribute can be used to decrease alignment. In that case, it
-  // overrides any computed alignment we have, and there is no need to upgrade
-  // the alignment.
-  auto alignedAttrCanDecreaseAIXAlignment = [AlignRequirement, FieldPacked] {
-    // Enum alignment sources can be safely ignored here, because this only
-    // helps decide whether we need the AIX alignment upgrade, which only
-    // applies to floating-point types.
-    return AlignRequirement == AlignRequirementKind::RequiredByTypedef ||
-           (AlignRequirement == AlignRequirementKind::RequiredByRecord &&
-            FieldPacked);
-  };
-
-  // The AIX `power` alignment rules apply the natural alignment of the
-  // "first member" if it is of a floating-point data type (or is an aggregate
-  // whose recursively "first" member or element is such a type). The alignment
-  // associated with these types for subsequent members use an alignment value
-  // where the floating-point data type is considered to have 4-byte alignment.
-  //
-  // For the purposes of the foregoing: vtable pointers, non-empty base classes,
-  // and zero-width bit-fields count as prior members; members of empty class
-  // types marked `no_unique_address` are not considered to be prior members.
   CharUnits PreferredAlign = FieldAlign;
-  if (DefaultsToAIXPowerAlignment && !alignedAttrCanDecreaseAIXAlignment() &&
-      (FoundFirstNonOverlappingEmptyFieldForAIX || IsNaturalAlign)) {
-    auto performBuiltinTypeAlignmentUpgrade = [&](const BuiltinType *BTy) {
-      if (BTy->getKind() == BuiltinType::Double ||
-          BTy->getKind() == BuiltinType::LongDouble) {
-        assert(PreferredAlign == CharUnits::fromQuantity(4) &&
-               "No need to upgrade the alignment value.");
-        PreferredAlign = CharUnits::fromQuantity(8);
-      }
-    };
-
-    const Type *BaseTy = D->getType()->getBaseElementTypeUnsafe();
-    if (const ComplexType *CTy = BaseTy->getAs<ComplexType>()) {
-      performBuiltinTypeAlignmentUpgrade(
-          CTy->getElementType()->castAs<BuiltinType>());
-    } else if (const BuiltinType *BTy = BaseTy->getAs<BuiltinType>()) {
-      performBuiltinTypeAlignmentUpgrade(BTy);
-    } else if (const RecordType *RT = BaseTy->getAsCanonical<RecordType>()) {
-      const RecordDecl *RD = RT->getDecl();
-      const ASTRecordLayout &FieldRecord = Context.getASTRecordLayout(RD);
-      PreferredAlign = FieldRecord.getPreferredAlignment();
-    }
-  }
 
   // The align if the field is not packed. This is to check if the attribute
   // was unnecessary (-Wpacked).
@@ -1993,17 +1865,13 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
 
   if (!FieldPacked)
     FieldAlign = UnpackedFieldAlign;
-  if (DefaultsToAIXPowerAlignment)
-    UnpackedFieldAlign = PreferredAlign;
   if (FieldPacked) {
     PreferredAlign = PackedFieldAlign;
     FieldAlign = PackedFieldAlign;
   }
 
-  CharUnits AlignTo =
-      !DefaultsToAIXPowerAlignment ? FieldAlign : PreferredAlign;
   // Round up the current record size to the field's alignment boundary.
-  FieldOffset = FieldOffset.alignTo(AlignTo);
+  FieldOffset = FieldOffset.alignTo(FieldAlign);
   UnpackedFieldOffset = UnpackedFieldOffset.alignTo(UnpackedFieldAlign);
 
   if (UseExternalLayout) {
@@ -2024,9 +1892,9 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
         // We try offset 0 (for an empty field) and then dsize(C) onwards.
         if (FieldOffset == CharUnits::Zero() &&
             getDataSize() != CharUnits::Zero())
-          FieldOffset = getDataSize().alignTo(AlignTo);
+          FieldOffset = getDataSize().alignTo(FieldAlign);
         else
-          FieldOffset += AlignTo;
+          FieldOffset += FieldAlign;
       }
     }
   }
@@ -2038,14 +1906,6 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
     CheckFieldPadding(Context.toBits(FieldOffset), UnpaddedFieldOffset,
                       Context.toBits(UnpackedFieldOffset),
                       Context.toBits(UnpackedFieldAlign), FieldPacked, D);
-
-  if (InsertExtraPadding) {
-    CharUnits ASanAlignment = CharUnits::fromQuantity(8);
-    CharUnits ExtraSizeForAsan = ASanAlignment;
-    if (!FieldSize.isMultipleOf(ASanAlignment))
-      ExtraSizeForAsan += ASanAlignment - (FieldSize % ASanAlignment);
-    EffectiveFieldSize = FieldSize = FieldSize + ExtraSizeForAsan;
-  }
 
   // Reserve space for this field.
   if (!IsOverlappingEmptyField) {
@@ -2111,11 +1971,8 @@ void ItaniumRecordLayoutBuilder::FinishLayout(const NamedDecl *D) {
   uint64_t UnpackedSizeInBits =
       llvm::alignTo(getSizeInBits(), Context.toBits(UnpackedAlignment));
 
-  uint64_t RoundedSize = llvm::alignTo(
-      getSizeInBits(),
-      Context.toBits(!Context.getTargetInfo().defaultsToAIXPowerAlignment()
-                         ? Alignment
-                         : PreferredAlignment));
+  uint64_t RoundedSize =
+      llvm::alignTo(getSizeInBits(), Context.toBits(Alignment));
 
   if (UseExternalLayout) {
     // If we're inferring alignment, and the external size is smaller than
@@ -3383,8 +3240,7 @@ void MicrosoftRecordLayoutBuilder::computeVtorDispSet(
 }
 
 bool ASTContext::defaultsToMsStruct() const {
-  return getTargetInfo().hasMicrosoftRecordLayout() ||
-         getTargetInfo().getTriple().isWindowsGNUEnvironment();
+  return getTargetInfo().hasMicrosoftRecordLayout();
 }
 
 const ASTRecordLayout &
@@ -3778,17 +3634,12 @@ static void DumpRecordLayout(raw_ostream &OS, const RecordDecl *RD,
   if (CXXRD && !C.getTargetInfo().hasMicrosoftRecordLayout())
     OS << ", dsize=" << Layout.getDataSize().getQuantity();
   OS << ", align=" << Layout.getAlignment().getQuantity();
-  if (C.getTargetInfo().defaultsToAIXPowerAlignment())
-    OS << ", preferredalign=" << Layout.getPreferredAlignment().getQuantity();
 
   if (CXXRD) {
     OS << ",\n";
     PrintIndentNoOffset(OS, IndentLevel - 1);
     OS << " nvsize=" << Layout.getNonVirtualSize().getQuantity();
     OS << ", nvalign=" << Layout.getNonVirtualAlignment().getQuantity();
-    if (C.getTargetInfo().defaultsToAIXPowerAlignment())
-      OS << ", preferrednvalign="
-         << Layout.getPreferredNVAlignment().getQuantity();
   }
   OS << "]\n";
 }
@@ -3817,9 +3668,6 @@ void ASTContext::DumpRecordLayout(const RecordDecl *RD, raw_ostream &OS,
   if (!getTargetInfo().hasMicrosoftRecordLayout())
     OS << "  DataSize:" << toBits(Info.getDataSize()) << "\n";
   OS << "  Alignment:" << toBits(Info.getAlignment()) << "\n";
-  if (Target->defaultsToAIXPowerAlignment())
-    OS << "  PreferredAlignment:" << toBits(Info.getPreferredAlignment())
-       << "\n";
   if (const CXXRecordDecl *CXXRD = dyn_cast<CXXRecordDecl>(RD)) {
     OS << "  BaseOffsets: [";
     const CXXRecordDecl *Base = nullptr;

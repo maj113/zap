@@ -177,8 +177,7 @@ public:
                               int32_t VBPtrOffset, uint32_t VBIndex,
                               raw_ostream &Out) override;
   void mangleCXXRTTI(QualType T, raw_ostream &Out) override;
-  void mangleCXXRTTIName(QualType T, raw_ostream &Out,
-                         bool NormalizeIntegers) override;
+  void mangleCXXRTTIName(QualType T, raw_ostream &Out) override;
   void mangleCXXRTTIBaseClassDescriptor(const CXXRecordDecl *Derived,
                                         uint32_t NVOffset, int32_t VBPtrOffset,
                                         uint32_t VBTableOffset, uint32_t Flags,
@@ -191,8 +190,7 @@ public:
   mangleCXXRTTICompleteObjectLocator(const CXXRecordDecl *Derived,
                                      ArrayRef<const CXXRecordDecl *> BasePath,
                                      raw_ostream &Out) override;
-  void mangleCanonicalTypeName(QualType T, raw_ostream &,
-                               bool NormalizeIntegers) override;
+  void mangleCanonicalTypeName(QualType T, raw_ostream &) override;
   void mangleReferenceTemporary(const VarDecl *, unsigned ManglingNumber,
                                 raw_ostream &) override;
   void mangleStaticGuardVariable(const VarDecl *D, raw_ostream &Out) override;
@@ -2787,16 +2785,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
     mangleArtificialTagType(TagTypeKind::Struct, "__mfp8", {"__clang"});
     break;
 
-#define WASM_REF_TYPE(InternalName, MangledName, Id, SingletonId, AS)          \
-  case BuiltinType::Id:                                                        \
-    mangleArtificialTagType(TagTypeKind::Struct, MangledName);                 \
-    mangleArtificialTagType(TagTypeKind::Struct, MangledName, {"__clang"});    \
-    break;
-
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-
-
-
   case BuiltinType::SveBool:
     Out << "$_CA";
     break;
@@ -2990,11 +2978,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
 
   case BuiltinType::SveCount:
     mangleArtificialTagType(TagTypeKind::Struct, "__SVCount_t", {"__clang"});
-    break;
-
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
-    Error(Range.getBegin(), "SPIR-V built-in type") << Range;
     break;
 
   // Issue an error for any type not explicitly handled.
@@ -4137,8 +4120,8 @@ void MicrosoftMangleContextImpl::mangleCXXRTTI(QualType T, raw_ostream &Out) {
   Mangler.getStream() << "@8";
 }
 
-void MicrosoftMangleContextImpl::mangleCXXRTTIName(
-    QualType T, raw_ostream &Out, bool NormalizeIntegers = false) {
+void MicrosoftMangleContextImpl::mangleCXXRTTIName(QualType T,
+                                                   raw_ostream &Out) {
   Out << '.';
   // MSVC caps the length of the TypeDescriptor's name string the same way it
   // caps decorated names, substituting "??@<md5>@" for over-long names. The
@@ -4310,8 +4293,8 @@ void MicrosoftMangleContextImpl::mangleSEHFinallyBlock(
   Mangler.mangleName(EnclosingDecl);
 }
 
-void MicrosoftMangleContextImpl::mangleCanonicalTypeName(
-    QualType T, raw_ostream &Out, bool NormalizeIntegers = false) {
+void MicrosoftMangleContextImpl::mangleCanonicalTypeName(QualType T,
+                                                         raw_ostream &Out) {
   // This is just a made up unique string for the purposes of tbaa.  undname
   // does *not* know how to demangle it.
   MicrosoftCXXNameMangler Mangler(*this, Out);

@@ -3130,7 +3130,6 @@ Sema::CheckBuiltinFunctionCall(FunctionDecl *FDecl, unsigned BuiltinID,
       return ExprError();
     break;
   case Builtin::BI__builtin_ms_va_start:
-  case Builtin::BI__builtin_zos_va_start:
   case Builtin::BI__builtin_stdarg_start:
   case Builtin::BI__builtin_va_start:
   case Builtin::BI__builtin_c23_va_start:
@@ -11461,10 +11460,6 @@ Sema::CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
           << FD << getLangOpts().CPlusPlus11;
     }
   }
-
-  if (RetValExp && RetValExp->getType()->isWebAssemblyTableType()) {
-    Diag(ReturnLoc, diag::err_wasm_table_art) << 1;
-  }
 }
 
 void Sema::CheckFloatComparison(SourceLocation Loc, const Expr *LHS,
@@ -13214,26 +13209,6 @@ static void DiagnoseMixedUnicodeImplicitConversion(Sema &S, const Type *Source,
   }
 }
 
-bool Sema::DiscardingCFIUncheckedCallee(QualType From, QualType To) const {
-  From = Context.getCanonicalType(From);
-  To = Context.getCanonicalType(To);
-  QualType MaybePointee = From->getPointeeType();
-  if (!MaybePointee.isNull() && MaybePointee->getAs<FunctionType>())
-    From = MaybePointee;
-  MaybePointee = To->getPointeeType();
-  if (!MaybePointee.isNull() && MaybePointee->getAs<FunctionType>())
-    To = MaybePointee;
-
-  if (const auto *FromFn = From->getAs<FunctionType>()) {
-    if (const auto *ToFn = To->getAs<FunctionType>()) {
-      if (FromFn->getCFIUncheckedCalleeAttr() &&
-          !ToFn->getCFIUncheckedCalleeAttr())
-        return true;
-    }
-  }
-  return false;
-}
-
 void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
                                    bool *ICContext, bool IsListInit) {
   if (E->isTypeDependent() || E->isValueDependent()) return;
@@ -13328,13 +13303,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
                                      QualType(Source, 0)) ||
          ARM().areLaxCompatibleSveTypes(QualType(Target, 0),
                                         QualType(Source, 0))))
-      return;
-
-    if (Target->isRVVVLSBuiltinType() &&
-        (Context.areCompatibleRVVTypes(QualType(Target, 0),
-                                       QualType(Source, 0)) ||
-         Context.areLaxCompatibleRVVTypes(QualType(Target, 0),
-                                          QualType(Source, 0))))
       return;
 
     if (!isa<VectorType>(Target)) {
@@ -13593,11 +13561,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
 
   if (Target->isBooleanType())
     DiagnoseIntInBoolContext(*this, E);
-
-  if (DiscardingCFIUncheckedCallee(QualType(Source, 0), QualType(Target, 0))) {
-    Diag(CC, diag::warn_cast_discards_cfi_unchecked_callee)
-        << QualType(Source, 0) << QualType(Target, 0);
-  }
 
   if (!Source->isIntegerType() || !Target->isIntegerType())
     return;
@@ -15412,13 +15375,6 @@ bool Sema::CheckParmsForFunctionDef(ArrayRef<ParmVarDecl *> Parameters,
           CheckShadowInheritedFields(Param->getLocation(), Param->getDeclName(),
                                      RD, /*DeclIsField*/ false);
       }
-    }
-
-    if (!Param->isInvalidDecl() &&
-        Param->getOriginalType()->isWebAssemblyTableType()) {
-      Param->setInvalidDecl();
-      HasInvalidParm = true;
-      Diag(Param->getLocation(), diag::err_wasm_table_as_function_parameter);
     }
   }
 

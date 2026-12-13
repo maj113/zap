@@ -1952,15 +1952,6 @@ void TextNodeDumper::VisitVectorType(const VectorType *T) {
   switch (T->getVectorKind()) {
   case VectorKind::Generic:
     break;
-  case VectorKind::AltiVecVector:
-    OS << " altivec";
-    break;
-  case VectorKind::AltiVecPixel:
-    OS << " altivec pixel";
-    break;
-  case VectorKind::AltiVecBool:
-    OS << " altivec bool";
-    break;
   case VectorKind::Neon:
     OS << " neon";
     break;
@@ -1972,14 +1963,6 @@ void TextNodeDumper::VisitVectorType(const VectorType *T) {
     break;
   case VectorKind::SveFixedLengthPredicate:
     OS << " fixed-length sve predicate vector";
-    break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    OS << (isRVVFixedLengthMaskVectorKind(T->getVectorKind())
-               ? " fixed-length rvv mask vector ratio "
-               : " fixed-length rvv data vector lmul ")
-       << getRVVFixedLengthString(T->getVectorKind());
     break;
   }
   OS << " " << T->getNumElements();

@@ -115,8 +115,6 @@ void addAsNeededOption(const ToolChain &TC, const llvm::opt::ArgList &Args,
 llvm::opt::Arg *getLastCSProfileGenerateArg(const llvm::opt::ArgList &Args);
 llvm::opt::Arg *getLastProfileUseArg(const llvm::opt::ArgList &Args);
 
-bool isObjCAutoRefCount(const llvm::opt::ArgList &Args);
-
 bool areOptimizationsEnabled(const llvm::opt::ArgList &Args);
 
 /// Append -ffunction-sections / -fdata-sections to \p CmdArgs when the

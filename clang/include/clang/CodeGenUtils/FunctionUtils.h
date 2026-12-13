@@ -28,8 +28,7 @@ class FunctionDecl;
 namespace clang::CodeGenUtils {
 
 /// Decide whether we need to emit the lifetime markers.
-bool shouldEmitLifetimeMarkers(const CodeGenOptions &CGOpts,
-                               const LangOptions &LangOpts);
+bool shouldEmitLifetimeMarkers(const CodeGenOptions &CGOpts);
 
 /// Check that a call to a target-specific builtin has the required target
 /// features enabled in the caller, emitting an error diagnostic if not.

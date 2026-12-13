@@ -257,7 +257,7 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       MSPointerToMemberRepresentationMethod(
           LangOpts.getMSPointerToMemberRepresentationMethod()),
       MSStructPragmaOn(false), VtorDispStack(LangOpts.getVtorDispMode()),
-      AlignPackStack(AlignPackInfo(getLangOpts().XLPragmaPack)),
+      AlignPackStack(AlignPackInfo()),
       DataSegStack(nullptr), BSSSegStack(nullptr), ConstSegStack(nullptr),
       CodeSegStack(nullptr), StrictGuardStackCheckStack(false),
       FpPragmaStack(FPOptionsOverride()), CurInitSeg(), VisContext(nullptr),
@@ -319,8 +319,6 @@ void Sema::Initialize() {
   // name mangling. And the name mangling uses BuiltinVaListDecl.
   if (Context.getTargetInfo().hasBuiltinMSVaList())
     (void)Context.getBuiltinMSVaListDecl();
-  if (Context.getTargetInfo().hasBuiltinZOSVaList())
-    (void)Context.getBuiltinZOSVaListDecl();
   (void)Context.getBuiltinVaListDecl();
 
   if (SemaConsumer *SC = dyn_cast<SemaConsumer>(&Consumer))
@@ -400,28 +398,10 @@ void Sema::Initialize() {
 #include "clang/Basic/AArch64ACLETypes.def"
   }
 
-  if (Context.getTargetInfo().hasRISCVVTypes()) {
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/RISCVVTypes.def"
-  }
-
-  if (Context.getTargetInfo().hasAMDGPUTypes()) {
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/AMDGPUTypes.def"
-  }
-
   if (Context.getTargetInfo().hasBuiltinMSVaList()) {
     DeclarationName MSVaList = &Context.Idents.get("__builtin_ms_va_list");
     if (IdResolver.begin(MSVaList) == IdResolver.end())
       PushOnScopeChains(Context.getBuiltinMSVaListDecl(), TUScope);
-  }
-
-  if (Context.getTargetInfo().hasBuiltinZOSVaList()) {
-    DeclarationName ZOSVaList = &Context.Idents.get("__builtin_zos_va_list");
-    if (IdResolver.begin(ZOSVaList) == IdResolver.end())
-      PushOnScopeChains(Context.getBuiltinZOSVaListDecl(), TUScope);
   }
 
   DeclarationName BuiltinVaList = &Context.Idents.get("__builtin_va_list");

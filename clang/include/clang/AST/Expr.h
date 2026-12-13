@@ -2592,7 +2592,6 @@ public:
 
 /// UnaryExprOrTypeTraitExpr - expression with either a type or (unevaluated)
 /// expression operand.  Used for sizeof/alignof (C99 6.5.3.4) and
-/// vec_step (AltiVec).
 class UnaryExprOrTypeTraitExpr : public Expr {
   union {
     TypeSourceInfo *Ty;
@@ -3971,7 +3970,6 @@ protected:
   /// Construct an empty binary operator.
   explicit BinaryOperator(EmptyShell Empty) : Expr(BinaryOperatorClass, Empty) {
     BinaryOperatorBits.Opc = BO_Comma;
-    BinaryOperatorBits.ExcludedOverflowPattern = false;
   }
 
 public:
@@ -4126,15 +4124,6 @@ public:
   /// allocated in Trailing Storage
   void setHasStoredFPFeatures(bool B) { BinaryOperatorBits.HasFPFeatures = B; }
   bool hasStoredFPFeatures() const { return BinaryOperatorBits.HasFPFeatures; }
-
-  /// Set and get the bit that informs arithmetic overflow sanitizers whether
-  /// or not they should exclude certain BinaryOperators from instrumentation
-  void setExcludedOverflowPattern(bool B) {
-    BinaryOperatorBits.ExcludedOverflowPattern = B;
-  }
-  bool hasExcludedOverflowPattern() const {
-    return BinaryOperatorBits.ExcludedOverflowPattern;
-  }
 
   /// Get FPFeatures from trailing storage
   FPOptionsOverride getStoredFPFeatures() const {
@@ -4861,7 +4850,7 @@ public:
 /// Represents a call to the builtin function \c __builtin_va_arg.
 class VAArgExpr : public Expr {
 public:
-  enum VarArgKind { VA_Std = 0, VA_MS, VA_ZOS };
+  enum VarArgKind { VA_Std = 0, VA_MS };
 
 private:
   Stmt *Val;
@@ -4888,9 +4877,6 @@ public:
 
   /// Returns whether this is really a Win64 ABI va_arg expression.
   bool isMicrosoftABI() const { return TInfo.getInt() == VA_MS; }
-
-  /// Returns whether this is really a z/OS ABI va_arg expression.
-  bool isZOSABI() const { return TInfo.getInt() == VA_ZOS; }
 
   TypeSourceInfo *getWrittenTypeInfo() const { return TInfo.getPointer(); }
   void setWrittenTypeInfo(TypeSourceInfo *TI) { TInfo.setPointer(TI); }

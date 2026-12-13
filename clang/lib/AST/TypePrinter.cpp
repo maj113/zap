@@ -651,17 +651,6 @@ void TypePrinter::printDependentSizedExtVectorAfter(
 
 void TypePrinter::printVectorBefore(const VectorType *T, raw_ostream &OS) {
   switch (T->getVectorKind()) {
-  case VectorKind::AltiVecPixel:
-    OS << "__vector __pixel ";
-    break;
-  case VectorKind::AltiVecBool:
-    OS << "__vector __bool ";
-    printBefore(T->getElementType(), OS);
-    break;
-  case VectorKind::AltiVecVector:
-    OS << "__vector ";
-    printBefore(T->getElementType(), OS);
-    break;
   case VectorKind::Neon:
     OS << "__attribute__((neon_vector_type("
        << T->getNumElements() << "))) ";
@@ -702,25 +691,6 @@ void TypePrinter::printVectorBefore(const VectorType *T, raw_ostream &OS) {
     OS << ") * 8))) ";
     printBefore(T->getElementType(), OS);
     break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    // FIXME: We prefer to print the size directly here, but have no way
-    // to get the size of the type.
-    OS << "__attribute__((__riscv_rvv_vector_bits__(";
-    if (isRVVFixedLengthMaskVectorKind(T->getVectorKind()) &&
-        getRVVFixedLengthMaskSubByteLanes(T->getVectorKind())) {
-      OS << getRVVFixedLengthMaskSubByteLanes(T->getVectorKind());
-    } else {
-      OS << T->getNumElements();
-      OS << " * sizeof(";
-      print(T->getElementType(), OS, StringRef());
-      // Multiply by 8 for the number of bits.
-      OS << ") * 8";
-    }
-    OS << "))) ";
-    printBefore(T->getElementType(), OS);
-    break;
   }
 }
 
@@ -731,17 +701,6 @@ void TypePrinter::printVectorAfter(const VectorType *T, raw_ostream &OS) {
 void TypePrinter::printDependentVectorBefore(
     const DependentVectorType *T, raw_ostream &OS) {
   switch (T->getVectorKind()) {
-  case VectorKind::AltiVecPixel:
-    OS << "__vector __pixel ";
-    break;
-  case VectorKind::AltiVecBool:
-    OS << "__vector __bool ";
-    printBefore(T->getElementType(), OS);
-    break;
-  case VectorKind::AltiVecVector:
-    OS << "__vector ";
-    printBefore(T->getElementType(), OS);
-    break;
   case VectorKind::Neon:
     OS << "__attribute__((neon_vector_type(";
     if (T->getSizeExpr())
@@ -779,22 +738,6 @@ void TypePrinter::printDependentVectorBefore(
         // Predicates take a bit per byte of the vector size, multiply by 8 to
         // get the number of bits passed to the attribute.
         OS << " * 8";
-      OS << " * sizeof(";
-      print(T->getElementType(), OS, StringRef());
-      // Multiply by 8 for the number of bits.
-      OS << ") * 8";
-    }
-    OS << "))) ";
-    printBefore(T->getElementType(), OS);
-    break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    // FIXME: We prefer to print the size directly here, but have no way
-    // to get the size of the type.
-    OS << "__attribute__((__riscv_rvv_vector_bits__(";
-    if (T->getSizeExpr()) {
-      T->getSizeExpr()->printPretty(OS, nullptr, Policy);
       OS << " * sizeof(";
       print(T->getElementType(), OS, StringRef());
       // Multiply by 8 for the number of bits.
@@ -1005,9 +948,6 @@ void TypePrinter::printFunctionProtoAfter(const FunctionProtoType *T,
     OS << "))";
   }
 
-  if (T->hasCFIUncheckedCallee())
-    OS << " __attribute__((cfi_unchecked_callee))";
-
   if (T->hasTrailingReturn()) {
     OS << " -> ";
     print(T->getReturnType(), OS, StringRef());
@@ -1043,12 +983,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86Pascal:
       OS << " __attribute__((pascal))";
       break;
-    case CC_AAPCS:
-      OS << " __attribute__((pcs(\"aapcs\")))";
-      break;
-    case CC_AAPCS_VFP:
-      OS << " __attribute__((pcs(\"aapcs-vfp\")))";
-      break;
     case CC_AArch64VectorCall:
       OS << " __attribute__((aarch64_vector_pcs))";
       break;
@@ -1082,32 +1016,9 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_PreserveAll:
       OS << " __attribute__((preserve_all))";
       break;
-    case CC_M68kRTD:
-      OS << " __attribute__((m68k_rtd))";
-      break;
     case CC_PreserveNone:
       OS << " __attribute__((preserve_none))";
       break;
-    case CC_RISCVVectorCall:
-      OS << "__attribute__((riscv_vector_cc))";
-      break;
-#define CC_VLS_CASE(ABI_VLEN)                                                  \
-  case CC_RISCVVLSCall_##ABI_VLEN:                                             \
-    OS << "__attribute__((riscv_vls_cc" #ABI_VLEN "))";                        \
-    break;
-      CC_VLS_CASE(32)
-      CC_VLS_CASE(64)
-      CC_VLS_CASE(128)
-      CC_VLS_CASE(256)
-      CC_VLS_CASE(512)
-      CC_VLS_CASE(1024)
-      CC_VLS_CASE(2048)
-      CC_VLS_CASE(4096)
-      CC_VLS_CASE(8192)
-      CC_VLS_CASE(16384)
-      CC_VLS_CASE(32768)
-      CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
     }
   }
 
@@ -1961,38 +1872,19 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::MSABI: OS << "ms_abi"; break;
   case attr::SysVABI: OS << "sysv_abi"; break;
   case attr::RegCall: OS << "regcall"; break;
-  case attr::Pcs: {
-    OS << "pcs(";
-   QualType t = T->getEquivalentType();
-   while (!t->isFunctionType())
-     t = t->getPointeeType();
-   OS << (t->castAs<FunctionType>()->getCallConv() == CC_AAPCS ?
-         "\"aapcs\"" : "\"aapcs-vfp\"");
-   OS << ')';
-   break;
-  }
   case attr::AArch64VectorPcs: OS << "aarch64_vector_pcs"; break;
   case attr::AArch64SVEPcs: OS << "aarch64_sve_pcs"; break;
   case attr::IntelOclBicc:
     OS << "inteloclbicc";
     break;
-  case attr::M68kRTD:
-    OS << "m68k_rtd";
-    break;
   case attr::NoDeref:
     OS << "noderef";
-    break;
-  case attr::CFIUncheckedCallee:
-    OS << "cfi_unchecked_callee";
     break;
   case attr::AcquireHandle:
     OS << "acquire_handle";
     break;
   case attr::ExtVectorType:
     OS << "ext_vector_type";
-    break;
-  case attr::CFISalt:
-    OS << "cfi_salt(\"" << cast<CFISaltAttr>(T->getAttr())->getSalt() << "\")";
     break;
   case attr::NoFieldProtection:
     OS << "no_field_protection";
@@ -2514,10 +2406,6 @@ std::string Qualifiers::getAddrSpaceAsString(LangAS AS) {
     return "__uptr __ptr32";
   case LangAS::ptr64:
     return "__ptr64";
-  case LangAS::wasm_funcref:
-    return "__funcref";
-  case LangAS::amdgpu_barrier:
-    return "amdgpu_barrier";
   default:
     return std::to_string(toTargetAddressSpace(AS));
   }

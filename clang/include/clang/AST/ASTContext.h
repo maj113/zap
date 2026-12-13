@@ -110,7 +110,6 @@ class MemberSpecializationInfo;
 class Module;
 struct MSGuidDeclParts;
 class NestedNameSpecifier;
-class NoSanitizeList;
 class ObjCCategoryDecl;
 class ObjCCategoryImplDecl;
 class ObjCContainerDecl;
@@ -456,9 +455,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// The typedef for the predefined \c __builtin_ms_va_list type.
   mutable TypedefDecl *BuiltinMSVaListDecl = nullptr;
 
-  /// The typedef for the predefined \c __builtin_zos_va_list type.
-  mutable TypedefDecl *BuiltinZOSVaListDecl = nullptr;
-
   /// The typedef for the predefined \c id type.
   mutable TypedefDecl *ObjCIdDecl = nullptr;
 
@@ -785,10 +781,6 @@ private:
   ///  this ASTContext object.
   LangOptions &LangOpts;
 
-  /// NoSanitizeList object that is used by sanitizers to decide which
-  /// entities should not be instrumented.
-  std::unique_ptr<NoSanitizeList> NoSanitizeL;
-
   /// ProfileList object that is used by the profile instrumentation
   /// to decide which entities should be instrumented.
   std::unique_ptr<ProfileList> ProfList;
@@ -973,13 +965,6 @@ public:
   bool isDependenceAllowed() const {
     return LangOpts.CPlusPlus || LangOpts.RecoveryAST;
   }
-
-  const NoSanitizeList &getNoSanitizeList() const { return *NoSanitizeL; }
-
-  bool isTypeIgnoredBySanitizer(const SanitizerMask &Mask,
-                                const QualType &Ty) const;
-
-  bool isUnaryOverflowPatternExcluded(const UnaryOperator *UO);
 
   const ProfileList &getProfileList() const { return *ProfList; }
 
@@ -1350,19 +1335,6 @@ public:
 #define SVE_TYPE(Name, Id, SingletonId) \
   CanQualType SingletonId;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-  CanQualType Id##Ty;
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) \
-  CanQualType SingletonId;
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  CanQualType SingletonId;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) CanQualType SingletonId;
-#include "clang/Basic/SPIRVTypes.def"
 
   // Types for deductions in C++0x [stmt.ranged]'s desugaring. Built on demand.
   mutable QualType AutoDeductTy;     // Deduction against 'auto'.
@@ -2481,17 +2453,6 @@ public:
     return MSTypeInfoTagDecl;
   }
 
-  /// Retrieve the C type declaration corresponding to the predefined
-  /// \c __builtin_zos_va_list type.
-  TypedefDecl *getBuiltinZOSVaListDecl() const;
-
-  /// Retrieve the type of the \c __builtin_zos_va_list type.
-  QualType getBuiltinZOSVaListType() const {
-    return getTypedefType(ElaboratedTypeKeyword::None,
-                          /*Qualifier=*/std::nullopt,
-                          getBuiltinZOSVaListDecl());
-  }
-
   /// Return whether a declaration to a builtin is allowed to be
   /// overloaded/redeclared.
   bool canBuiltinBeRedeclared(const FunctionDecl *) const;
@@ -2649,7 +2610,7 @@ public:
   /// Return true if the given vector types are of the same unqualified
   /// type or if they are equivalent to the same GCC vector type.
   ///
-  /// \note This ignores whether they are target-specific (AltiVec or Neon)
+  /// \note This ignores whether they are target-specific (Neon)
   /// types.
   bool areCompatibleVectorTypes(QualType FirstVec, QualType SecondVec);
 
@@ -2669,17 +2630,6 @@ public:
   /// Returns detailed information about OBT compatibility for assignment
   /// checking.
   OBTAssignResult checkOBTAssignmentCompatibility(QualType LHS, QualType RHS);
-
-  /// Return true if the given types are an RISC-V vector builtin type and a
-  /// VectorType that is a fixed-length representation of the RISC-V vector
-  /// builtin type for a specific vector-length.
-  bool areCompatibleRVVTypes(QualType FirstType, QualType SecondType);
-
-  /// Return true if the given vector types are lax-compatible RISC-V vector
-  /// types as defined by -flax-vector-conversions=, which permits implicit
-  /// conversions between vectors with different number of elements and/or
-  /// incompatible element types, false otherwise.
-  bool areLaxCompatibleRVVTypes(QualType FirstType, QualType SecondType);
 
   /// Return true if the type has been explicitly qualified with ObjC ownership.
   /// A type may be implicitly qualified with ownership under ObjC ARC, and in

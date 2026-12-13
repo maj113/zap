@@ -726,15 +726,6 @@ void JSONNodeDumper::VisitVectorType(const VectorType *VT) {
   switch (VT->getVectorKind()) {
   case VectorKind::Generic:
     break;
-  case VectorKind::AltiVecVector:
-    JOS.attribute("vectorKind", "altivec");
-    break;
-  case VectorKind::AltiVecPixel:
-    JOS.attribute("vectorKind", "altivec pixel");
-    break;
-  case VectorKind::AltiVecBool:
-    JOS.attribute("vectorKind", "altivec bool");
-    break;
   case VectorKind::Neon:
     JOS.attribute("vectorKind", "neon");
     break;
@@ -746,15 +737,6 @@ void JSONNodeDumper::VisitVectorType(const VectorType *VT) {
     break;
   case VectorKind::SveFixedLengthPredicate:
     JOS.attribute("vectorKind", "fixed-length sve predicate vector");
-    break;
-  default:
-    assert(isRVVFixedLengthVectorKind(VT->getVectorKind()) &&
-           "unexpected vector kind");
-    JOS.attribute("vectorKind",
-                  (isRVVFixedLengthMaskVectorKind(VT->getVectorKind())
-                       ? "fixed-length rvv mask vector ratio "
-                       : "fixed-length rvv data vector lmul ") +
-                      getRVVFixedLengthString(VT->getVectorKind()).str());
     break;
   }
 }

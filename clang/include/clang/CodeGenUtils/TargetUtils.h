@@ -113,15 +113,6 @@ enum class MSVCIntrin {
 
 std::optional<MSVCIntrin> translateX86ToMsvcIntrin(unsigned BuiltinID);
 
-//===----------------------------------------------------------------------===//
-// AMDGPU
-//===----------------------------------------------------------------------===//
-
-/// Returns whether \p D must be given protected visibility on AMDGPU.
-/// \p HasHiddenVisibility is whether the emitted global currently has hidden
-/// visibility.
-bool requiresAMDGPUProtectedVisibility(const Decl *D, bool HasHiddenVisibility);
-
 } // namespace clang::CodeGenUtils
 
 #endif // LLVM_CLANG_CODEGENUTILS_TARGETUTILS_H

@@ -132,11 +132,9 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_AArch64SVEPcs:                                           \
   case ParsedAttr::AT_MSABI:                                                   \
   case ParsedAttr::AT_SysVABI:                                                 \
-  case ParsedAttr::AT_Pcs:                                                     \
   case ParsedAttr::AT_IntelOclBicc:                                            \
   case ParsedAttr::AT_PreserveMost:                                            \
   case ParsedAttr::AT_PreserveAll:                                             \
-  case ParsedAttr::AT_M68kRTD:                                                 \
   case ParsedAttr::AT_PreserveNone
 
 // Function type attributes.
@@ -148,8 +146,6 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_Blocking:                                                \
   case ParsedAttr::AT_Allocating:                                              \
   case ParsedAttr::AT_Regparm:                                                 \
-  case ParsedAttr::AT_CFIUncheckedCallee:                                      \
-  case ParsedAttr::AT_CFISalt:                                                 \
   case ParsedAttr::AT_ArmStreaming:                                            \
   case ParsedAttr::AT_ArmStreamingCompatible:                                  \
   case ParsedAttr::AT_ArmPreserves:                                            \
@@ -1329,15 +1325,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
     if (S.getLangOpts().Freestanding)
       S.Diag(DS.getTypeSpecComplexLoc(), diag::ext_freestanding_complex);
     Result = Context.getComplexType(Result);
-  } else if (DS.isTypeAltiVecVector()) {
-    unsigned typeSize = static_cast<unsigned>(Context.getTypeSize(Result));
-    assert(typeSize > 0 && "type size for vector must be greater than 0 bits");
-    VectorKind VecKind = VectorKind::AltiVecVector;
-    if (DS.isTypeAltiVecPixel())
-      VecKind = VectorKind::AltiVecPixel;
-    else if (DS.isTypeAltiVecBool())
-      VecKind = VectorKind::AltiVecBool;
-    Result = Context.getVectorType(Result, 128/typeSize, VecKind);
   }
 
   // _Imaginary was a feature of C99 through C23 but was never supported in
@@ -1770,12 +1757,6 @@ QualType Sema::BuildReferenceType(QualType T, bool SpelledAsLValue,
   if (getLangOpts().ObjCAutoRefCount)
     T = inferARCLifetimeForPointee(*this, T, Loc, /*reference*/ true);
 
-  // In WebAssembly, references to tables are illegal.
-  if (T->isWebAssemblyTableType()) {
-    Diag(Loc, diag::err_wasm_table_pr) << 1;
-    return QualType();
-  }
-
   // Handle restrict on references.
   if (LValueRef)
     return Context.getLValueReferenceType(T, SpelledAsLValue);
@@ -1955,13 +1936,12 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
   } else {
     // C99 6.7.5.2p1: If the element type is an incomplete or function type,
     // reject it (e.g. void ary[7], struct foo ary[7], void ary[7]())
-    if (!T.isWebAssemblyReferenceType() &&
-        RequireCompleteSizedType(Loc, T,
+    if (RequireCompleteSizedType(Loc, T,
                                  diag::err_array_incomplete_or_sizeless_type))
       return QualType();
   }
 
-  if (T->isSizelessType() && !T.isWebAssemblyReferenceType()) {
+  if (T->isSizelessType()) {
     Diag(Loc, diag::err_array_incomplete_or_sizeless_type) << 1 << T;
     return QualType();
   }
@@ -2103,7 +2083,7 @@ QualType Sema::BuildArrayType(QualType T, ArraySizeModifier ASM,
               << ArraySize->getSourceRange();
         return QualType();
       }
-      if (ConstVal == 0 && !T.isWebAssemblyReferenceType()) {
+      if (ConstVal == 0) {
         // GCC accepts zero sized static arrays. We allow them when
         // we're not in a SFINAE context.
         Diag(ArraySize->getBeginLoc(),
@@ -2488,9 +2468,6 @@ QualType Sema::BuildFunctionType(QualType T,
       // Disallow half FP arguments.
       Diag(Loc, diag::err_parameters_retval_cannot_have_fp16_type) << 0 <<
         FixItHint::CreateInsertion(Loc, "*");
-      Invalid = true;
-    } else if (ParamType->isWebAssemblyTableType()) {
-      Diag(Loc, diag::err_wasm_table_as_function_parameter);
       Invalid = true;
     } else if (ParamType.getPointerAuth()) {
       // __ptrauth is illegal on a function return type.
@@ -7315,20 +7292,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<AArch64SVEPcsAttr>(Ctx, Attr);
   case ParsedAttr::AT_ArmStreaming:
     return createSimpleAttr<ArmStreamingAttr>(Ctx, Attr);
-  case ParsedAttr::AT_Pcs: {
-    // The attribute may have had a fixit applied where we treated an
-    // identifier as a string literal.  The contents of the string are valid,
-    // but the form may not be.
-    StringRef Str;
-    if (Attr.isArgExpr(0))
-      Str = cast<StringLiteral>(Attr.getArgAsExpr(0))->getString();
-    else
-      Str = Attr.getArgAsIdent(0)->getIdentifierInfo()->getName();
-    PcsAttr::PCSType Type;
-    if (!PcsAttr::ConvertStrToPCSType(Str, Type))
-      llvm_unreachable("already validated the attribute");
-    return ::new (Ctx) PcsAttr(Ctx, Attr, Type);
-  }
   case ParsedAttr::AT_IntelOclBicc:
     return createSimpleAttr<IntelOclBiccAttr>(Ctx, Attr);
   case ParsedAttr::AT_MSABI:
@@ -7339,8 +7302,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<PreserveMostAttr>(Ctx, Attr);
   case ParsedAttr::AT_PreserveAll:
     return createSimpleAttr<PreserveAllAttr>(Ctx, Attr);
-  case ParsedAttr::AT_M68kRTD:
-    return createSimpleAttr<M68kRTDAttr>(Ctx, Attr);
   case ParsedAttr::AT_PreserveNone:
     return createSimpleAttr<PreserveNoneAttr>(Ctx, Attr);
   }
@@ -7580,27 +7541,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
     return true;
   }
 
-  if (attr.getKind() == ParsedAttr::AT_CFIUncheckedCallee) {
-    // Delay if this is not a prototyped function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    if (!unwrapped.get()->isFunctionProtoType()) {
-      S.Diag(attr.getLoc(), diag::warn_attribute_wrong_decl_type)
-          << attr << attr.isRegularKeywordAttribute()
-          << ExpectedFunctionWithProtoType;
-      attr.setInvalid();
-      return true;
-    }
-
-    const auto *FPT = unwrapped.get()->getAs<FunctionProtoType>();
-    type = S.Context.getFunctionType(
-        FPT->getReturnType(), FPT->getParamTypes(),
-        FPT->getExtProtoInfo().withCFIUncheckedCallee(true));
-    type = unwrapped.wrap(S, cast<FunctionType>(type.getTypePtr()));
-    return true;
-  }
-
   // ns_returns_retained is not always a type attribute, but if we got
   // here, we're treating it as one right now.
   if (attr.getKind() == ParsedAttr::AT_NSReturnsRetained) {
@@ -7686,36 +7626,6 @@ static bool handleFunctionTypeAttr(TypeProcessingState &state, ParsedAttr &attr,
     FunctionType::ExtInfo EI =
       unwrapped.get()->getExtInfo().withRegParm(value);
     type = unwrapped.wrap(S, S.Context.adjustFunctionType(unwrapped.get(), EI));
-    return true;
-  }
-
-  if (attr.getKind() == ParsedAttr::AT_CFISalt) {
-    if (attr.getNumArgs() != 1)
-      return true;
-
-    StringRef Argument;
-    if (!S.checkStringLiteralArgumentAttr(attr, 0, Argument))
-      return true;
-
-    // Delay if this is not a function type.
-    if (!unwrapped.isFunctionType())
-      return false;
-
-    const auto *FnTy = unwrapped.get()->getAs<FunctionProtoType>();
-    if (!FnTy) {
-      S.Diag(attr.getLoc(), diag::err_attribute_wrong_decl_type)
-          << attr << attr.isRegularKeywordAttribute()
-          << ExpectedFunctionWithProtoType;
-      attr.setInvalid();
-      return true;
-    }
-
-    FunctionProtoType::ExtProtoInfo EPI = FnTy->getExtProtoInfo();
-    EPI.ExtraAttributeInfo.CFISalt = Argument;
-
-    QualType newtype = S.Context.getFunctionType(FnTy->getReturnType(),
-                                                 FnTy->getParamTypes(), EPI);
-    type = unwrapped.wrap(S, newtype->getAs<FunctionType>());
     return true;
   }
 

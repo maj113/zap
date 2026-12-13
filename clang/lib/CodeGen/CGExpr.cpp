@@ -15,7 +15,6 @@
 #include "CGCall.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -63,22 +62,6 @@ using namespace clang;
 using namespace CodeGen;
 
 //===--------------------------------------------------------------------===//
-//                        Defines for metadata
-//===--------------------------------------------------------------------===//
-
-// Those values are crucial to be the SAME as in ubsan runtime library.
-enum VariableTypeDescriptorKind : uint16_t {
-  /// An integer type.
-  TK_Integer = 0x0000,
-  /// A floating-point type.
-  TK_Float = 0x0001,
-  /// An _BitInt(N) type.
-  TK_BitInt = 0x0002,
-  /// Any other type. The value representation is unspecified.
-  TK_Unknown = 0xffff
-};
-
-//===--------------------------------------------------------------------===//
 //                        Miscellaneous Helper Methods
 //===--------------------------------------------------------------------===//
 
@@ -99,11 +82,6 @@ RawAddress
 CodeGenFunction::CreateTempAllocaWithoutCast(llvm::Type *Ty, CharUnits Align,
                                              const Twine &Name,
                                              llvm::Value *ArraySize) {
-  if (getLangOpts().EmitLogicalPointer) {
-    auto Alloca = Builder.CreateStructuredAlloca(Ty, Name);
-    return RawAddress(Alloca, Ty, Align, KnownNonNull);
-  }
-
   auto *Alloca = CreateTempAlloca(Ty, Name, ArraySize);
   Alloca->setAlignment(Align.getAsAlign());
   return RawAddress(Alloca, Ty, Align, KnownNonNull);
@@ -157,9 +135,6 @@ llvm::AllocaInst *CodeGenFunction::CreateTempAlloca(llvm::Type *Ty,
     Alloca =
         new llvm::AllocaInst(Ty, CGM.getDataLayout().getAllocaAddrSpace(),
                              ArraySize, Name, AllocaInsertPt->getIterator());
-  if (SanOpts.Mask & SanitizerKind::Address) {
-    Alloca->addAnnotationMetadata({"alloca_name_altered", Name.str()});
-  }
   if (Allocas) {
     Allocas->Add(Alloca);
   }
@@ -348,67 +323,6 @@ void CodeGenFunction::EmitInitializationToLValue(
 static void
 pushTemporaryCleanup(CodeGenFunction &CGF, const MaterializeTemporaryExpr *M,
                      const Expr *E, Address ReferenceTemporary) {
-  // Objective-C++ ARC:
-  //   If we are binding a reference to a temporary that has ownership, we
-  //   need to perform retain/release operations on the temporary.
-  //
-  // FIXME: This should be looking at E, not M.
-  if (auto Lifetime = M->getType().getObjCLifetime()) {
-    switch (Lifetime) {
-    case Qualifiers::OCL_None:
-    case Qualifiers::OCL_ExplicitNone:
-      // Carry on to normal cleanup handling.
-      break;
-
-    case Qualifiers::OCL_Autoreleasing:
-      // Nothing to do; cleaned up by an autorelease pool.
-      return;
-
-    case Qualifiers::OCL_Strong:
-    case Qualifiers::OCL_Weak:
-      switch (StorageDuration Duration = M->getStorageDuration()) {
-      case SD_Static:
-        // Note: we intentionally do not register a cleanup to release
-        // the object on program termination.
-        return;
-
-      case SD_Thread:
-        // FIXME: We should probably register a cleanup in this case.
-        return;
-
-      case SD_Automatic:
-      case SD_FullExpression:
-        CodeGenFunction::Destroyer *Destroy;
-        CleanupKind CleanupKind;
-        if (Lifetime == Qualifiers::OCL_Strong) {
-          const ValueDecl *VD = M->getExtendingDecl();
-          bool Precise = isa_and_nonnull<VarDecl>(VD) &&
-                         VD->hasAttr<ObjCPreciseLifetimeAttr>();
-          CleanupKind = CGF.getARCCleanupKind();
-          Destroy = Precise ? &CodeGenFunction::destroyARCStrongPrecise
-                            : &CodeGenFunction::destroyARCStrongImprecise;
-        } else {
-          // __weak objects always get EH cleanups; otherwise, exceptions
-          // could cause really nasty crashes instead of mere leaks.
-          CleanupKind = NormalAndEHCleanup;
-          Destroy = &CodeGenFunction::destroyARCWeak;
-        }
-        if (Duration == SD_FullExpression)
-          CGF.pushDestroy(CleanupKind, ReferenceTemporary,
-                          M->getType(), *Destroy,
-                          CleanupKind & EHCleanup);
-        else
-          CGF.pushLifetimeExtendedDestroy(CleanupKind, ReferenceTemporary,
-                                          M->getType(),
-                                          *Destroy, CleanupKind & EHCleanup);
-        return;
-
-      case SD_Dynamic:
-        llvm_unreachable("temporary cannot have dynamic storage duration");
-      }
-      llvm_unreachable("unknown storage duration");
-    }
-  }
 
   QualType::DestructionKind DK = E->getType().isDestructedType();
   if (DK != QualType::DK_none) {
@@ -425,16 +339,9 @@ pushTemporaryCleanup(CodeGenFunction &CGF, const MaterializeTemporaryExpr *M,
       if (!ReferenceTemporaryDtor)
         return;
 
-      // Like in `EmitDeclDestroy`, destructors that return `this` need a helper
-      // if the target does not tolerate the mismatch (e.g. WebAssembly).
-      bool CanRegisterDestructor =
-          !CGF.CGM.getCXXABI().HasThisReturn(
-              GlobalDecl(ReferenceTemporaryDtor, Dtor_Complete)) ||
-          CGF.CGM.getCXXABI().canCallMismatchedFunctionType();
-
       llvm::FunctionCallee CleanupFn;
       llvm::Constant *CleanupArg;
-      if (E->getType()->isArrayType() || !CanRegisterDestructor) {
+      if (E->getType()->isArrayType()) {
         CleanupFn = CodeGenFunction(CGF.CGM).generateDestroyHelper(
             ReferenceTemporary, E->getType(), CodeGenFunction::destroyCXXObject,
             CGF.getLangOpts().Exceptions,
@@ -609,19 +516,10 @@ EmitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *M) {
 
       // Avoid creating a conditional cleanup just to hold an llvm.lifetime.end
       // marker. Instead, start the lifetime of a conditional temporary earlier
-      // so that it's unconditional. Don't do this with sanitizers which need
-      // more precise lifetime marks. However when inside an "await.suspend"
-      // block, we should always avoid conditional cleanup because it creates
-      // boolean marker that lives across await_suspend, which can destroy coro
-      // frame.
+      // so that it's unconditional.
       ConditionalEvaluation *OldConditional = nullptr;
       CGBuilderTy::InsertPoint OldIP;
-      if (isInConditionalBranch() && !E->getType().isDestructedType() &&
-          ((!SanOpts.has(SanitizerKind::HWAddress) &&
-            !SanOpts.has(SanitizerKind::Memory) &&
-            !SanOpts.has(SanitizerKind::MemtagStack) &&
-            !CGM.getCodeGenOpts().SanitizeAddressUseAfterScope) ||
-           inSuspendBlock())) {
+      if (isInConditionalBranch() && !E->getType().isDestructedType()) {
         OldConditional = OutermostConditional;
         OutermostConditional = nullptr;
 
@@ -658,7 +556,7 @@ EmitMaterializeTemporaryExpr(const MaterializeTemporaryExpr *M) {
           GetAddressOfBaseClass(Object, Adjustment.DerivedToBase.DerivedClass,
                                 Adjustment.DerivedToBase.BasePath->path_begin(),
                                 Adjustment.DerivedToBase.BasePath->path_end(),
-                                /*NullCheckValue=*/ false, E->getExprLoc());
+                                /*NullCheckValue=*/false);
       break;
 
     case SubobjectAdjustment::FieldAdjustment: {
@@ -687,19 +585,7 @@ CodeGenFunction::EmitReferenceBindingToExpr(const Expr *E) {
   // Emit the expression as an lvalue.
   LValue LV = EmitLValue(E);
   assert(LV.isSimple());
-  llvm::Value *Value = LV.getPointer(*this);
-
-  if (sanitizePerformTypeCheck() && !E->getType()->isFunctionType()) {
-    // C++11 [dcl.ref]p5 (as amended by core issue 453):
-    //   If a glvalue to which a reference is directly bound designates neither
-    //   an existing object or function of an appropriate type nor a region of
-    //   storage of suitable size and alignment to contain an object of the
-    //   reference's type, the behavior is undefined.
-    QualType Ty = E->getType();
-    EmitTypeCheck(TCK_ReferenceBinding, E->getExprLoc(), Value, Ty);
-  }
-
-  return RValue::get(Value);
+  return RValue::get(LV.getPointer(*this));
 }
 
 
@@ -709,339 +595,6 @@ unsigned CodeGenFunction::getAccessedFieldNo(unsigned Idx,
                                              const llvm::Constant *Elts) {
   return cast<llvm::ConstantInt>(Elts->getAggregateElement(Idx))
       ->getZExtValue();
-}
-
-static llvm::Value *emitHashMix(CGBuilderTy &Builder, llvm::Value *Acc,
-                                llvm::Value *Ptr) {
-  llvm::Value *A0 =
-      Builder.CreateMul(Ptr, Builder.getInt64(0xbf58476d1ce4e5b9u));
-  llvm::Value *A1 =
-      Builder.CreateXor(A0, Builder.CreateLShr(A0, Builder.getInt64(31)));
-  return Builder.CreateXor(Acc, A1);
-}
-
-bool CodeGenFunction::isNullPointerAllowed(TypeCheckKind TCK) {
-  return TCK == TCK_DowncastPointer || TCK == TCK_Upcast ||
-         TCK == TCK_UpcastToVirtualBase || TCK == TCK_DynamicOperation;
-}
-
-bool CodeGenFunction::isVptrCheckRequired(TypeCheckKind TCK, QualType Ty) {
-  CXXRecordDecl *RD = Ty->getAsCXXRecordDecl();
-  return (RD && RD->hasDefinition() && RD->isDynamicClass()) &&
-         (TCK == TCK_MemberAccess || TCK == TCK_MemberCall ||
-          TCK == TCK_DowncastPointer || TCK == TCK_DowncastReference ||
-          TCK == TCK_UpcastToVirtualBase || TCK == TCK_DynamicOperation);
-}
-
-bool CodeGenFunction::sanitizePerformTypeCheck() const {
-  return SanOpts.has(SanitizerKind::Null) ||
-         SanOpts.has(SanitizerKind::Alignment) ||
-         SanOpts.has(SanitizerKind::ObjectSize) ||
-         SanOpts.has(SanitizerKind::Vptr);
-}
-
-void CodeGenFunction::EmitTypeCheck(TypeCheckKind TCK, SourceLocation Loc,
-                                    llvm::Value *Ptr, QualType Ty,
-                                    CharUnits Alignment,
-                                    SanitizerSet SkippedChecks,
-                                    llvm::Value *ArraySize) {
-  if (!sanitizePerformTypeCheck())
-    return;
-
-  // Don't check pointers outside the default address space. The null check
-  // isn't correct, the object-size check isn't supported by LLVM, and we can't
-  // communicate the addresses to the runtime handler for the vptr check.
-  if (Ptr->getType()->getPointerAddressSpace())
-    return;
-
-  // Don't check pointers to volatile data. The behavior here is implementation-
-  // defined.
-  if (Ty.isVolatileQualified())
-    return;
-
-  // Quickly determine whether we have a pointer to an alloca. It's possible
-  // to skip null checks, and some alignment checks, for these pointers. This
-  // can reduce compile-time significantly.
-  auto PtrToAlloca = dyn_cast<llvm::AllocaInst>(Ptr->stripPointerCasts());
-
-  llvm::Value *IsNonNull = nullptr;
-  bool IsGuaranteedNonNull =
-      SkippedChecks.has(SanitizerKind::Null) || PtrToAlloca;
-
-  llvm::BasicBlock *Done = nullptr;
-  bool DoneViaNullSanitize = false;
-
-  {
-    auto CheckHandler = SanitizerHandler::TypeMismatch;
-    SanitizerDebugLocation SanScope(this,
-                                    {SanitizerKind::SO_Null,
-                                     SanitizerKind::SO_ObjectSize,
-                                     SanitizerKind::SO_Alignment},
-                                    CheckHandler);
-
-    SmallVector<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>, 3>
-        Checks;
-
-    llvm::Value *True = llvm::ConstantInt::getTrue(getLLVMContext());
-    bool AllowNullPointers = isNullPointerAllowed(TCK);
-    if ((SanOpts.has(SanitizerKind::Null) || AllowNullPointers) &&
-        !IsGuaranteedNonNull) {
-      // The glvalue must not be an empty glvalue.
-      IsNonNull = Builder.CreateIsNotNull(Ptr);
-
-      // The IR builder can constant-fold the null check if the pointer points
-      // to a constant.
-      IsGuaranteedNonNull = IsNonNull == True;
-
-      // Skip the null check if the pointer is known to be non-null.
-      if (!IsGuaranteedNonNull) {
-        if (AllowNullPointers) {
-          // When performing pointer casts, it's OK if the value is null.
-          // Skip the remaining checks in that case.
-          Done = createBasicBlock("null");
-          DoneViaNullSanitize = true;
-          llvm::BasicBlock *Rest = createBasicBlock("not.null");
-          Builder.CreateCondBr(IsNonNull, Rest, Done);
-          EmitBlock(Rest);
-        } else {
-          Checks.push_back(std::make_pair(IsNonNull, SanitizerKind::SO_Null));
-        }
-      }
-    }
-
-    if (SanOpts.has(SanitizerKind::ObjectSize) &&
-        !SkippedChecks.has(SanitizerKind::ObjectSize) &&
-        !Ty->isIncompleteType()) {
-      uint64_t TySize = CGM.getMinimumObjectSize(Ty).getQuantity();
-      llvm::Value *Size = llvm::ConstantInt::get(IntPtrTy, TySize);
-      if (ArraySize)
-        Size = Builder.CreateMul(Size, ArraySize);
-
-      // Degenerate case: new X[0] does not need an objectsize check.
-      llvm::Constant *ConstantSize = dyn_cast<llvm::Constant>(Size);
-      if (!ConstantSize || !ConstantSize->isNullValue()) {
-        // The glvalue must refer to a large enough storage region.
-        // FIXME: If Address Sanitizer is enabled, insert dynamic
-        // instrumentation
-        //        to check this.
-        // FIXME: Get object address space
-        llvm::Type *Tys[2] = {IntPtrTy, Int8PtrTy};
-        llvm::Function *F = CGM.getIntrinsic(llvm::Intrinsic::objectsize, Tys);
-        llvm::Value *Min = Builder.getFalse();
-        llvm::Value *NullIsUnknown = Builder.getFalse();
-        llvm::Value *Dynamic = Builder.getFalse();
-        llvm::Value *LargeEnough = Builder.CreateICmpUGE(
-            Builder.CreateCall(F, {Ptr, Min, NullIsUnknown, Dynamic}), Size);
-        Checks.push_back(
-            std::make_pair(LargeEnough, SanitizerKind::SO_ObjectSize));
-      }
-    }
-
-    llvm::MaybeAlign AlignVal;
-    llvm::Value *PtrAsInt = nullptr;
-
-    if (SanOpts.has(SanitizerKind::Alignment) &&
-        !SkippedChecks.has(SanitizerKind::Alignment)) {
-      AlignVal = Alignment.getAsMaybeAlign();
-      if (!Ty->isIncompleteType() && !AlignVal)
-        AlignVal = CGM.getNaturalTypeAlignment(Ty, nullptr, nullptr,
-                                               /*ForPointeeType=*/true)
-                       .getAsMaybeAlign();
-
-      // The glvalue must be suitably aligned.
-      if (AlignVal && *AlignVal > llvm::Align(1) &&
-          (!PtrToAlloca || PtrToAlloca->getAlign() < *AlignVal)) {
-        PtrAsInt = Builder.CreatePtrToInt(Ptr, IntPtrTy);
-        llvm::Value *Align = Builder.CreateAnd(
-            PtrAsInt, llvm::ConstantInt::get(IntPtrTy, AlignVal->value() - 1));
-        llvm::Value *Aligned =
-            Builder.CreateICmpEQ(Align, llvm::ConstantInt::get(IntPtrTy, 0));
-        if (Aligned != True)
-          Checks.push_back(
-              std::make_pair(Aligned, SanitizerKind::SO_Alignment));
-      }
-    }
-
-    if (Checks.size() > 0) {
-      llvm::Constant *StaticData[] = {
-          EmitCheckSourceLocation(Loc), EmitCheckTypeDescriptor(Ty),
-          llvm::ConstantInt::get(Int8Ty, AlignVal ? llvm::Log2(*AlignVal) : 1),
-          llvm::ConstantInt::get(Int8Ty, TCK)};
-      EmitCheck(Checks, CheckHandler, StaticData, PtrAsInt ? PtrAsInt : Ptr);
-    }
-  }
-
-  // If possible, check that the vptr indicates that there is a subobject of
-  // type Ty at offset zero within this object.
-  //
-  // C++11 [basic.life]p5,6:
-  //   [For storage which does not refer to an object within its lifetime]
-  //   The program has undefined behavior if:
-  //    -- the [pointer or glvalue] is used to access a non-static data member
-  //       or call a non-static member function
-  if (SanOpts.has(SanitizerKind::Vptr) &&
-      !SkippedChecks.has(SanitizerKind::Vptr) && isVptrCheckRequired(TCK, Ty)) {
-    SanitizerDebugLocation SanScope(this, {SanitizerKind::SO_Vptr},
-                                    SanitizerHandler::DynamicTypeCacheMiss);
-
-    // Ensure that the pointer is non-null before loading it. If there is no
-    // compile-time guarantee, reuse the run-time null check or emit a new one.
-    if (!IsGuaranteedNonNull) {
-      if (!IsNonNull)
-        IsNonNull = Builder.CreateIsNotNull(Ptr);
-      if (!Done)
-        Done = createBasicBlock("vptr.null");
-      llvm::BasicBlock *VptrNotNull = createBasicBlock("vptr.not.null");
-      Builder.CreateCondBr(IsNonNull, VptrNotNull, Done);
-      EmitBlock(VptrNotNull);
-    }
-
-    // Compute a deterministic hash of the mangled name of the type.
-    SmallString<64> MangledName;
-    llvm::raw_svector_ostream Out(MangledName);
-    CGM.getCXXABI().getMangleContext().mangleCXXRTTI(Ty.getUnqualifiedType(),
-                                                     Out);
-
-    // Contained in NoSanitizeList based on the mangled type.
-    if (!CGM.getContext().getNoSanitizeList().containsType(SanitizerKind::Vptr,
-                                                           Out.str())) {
-      // Load the vptr, and mix it with TypeHash.
-      llvm::Value *TypeHash =
-          llvm::ConstantInt::get(Int64Ty, xxh3_64bits(Out.str()));
-
-      llvm::Type *VPtrTy = llvm::PointerType::get(getLLVMContext(), 0);
-      Address VPtrAddr(Ptr, IntPtrTy, getPointerAlign());
-      llvm::Value *VPtrVal = GetVTablePtr(VPtrAddr, VPtrTy,
-                                          Ty->getAsCXXRecordDecl(),
-                                          VTableAuthMode::UnsafeUbsanStrip);
-      VPtrVal = Builder.CreateBitOrPointerCast(VPtrVal, IntPtrTy);
-
-      llvm::Value *Hash =
-          emitHashMix(Builder, TypeHash, Builder.CreateZExt(VPtrVal, Int64Ty));
-      Hash = Builder.CreateTrunc(Hash, IntPtrTy);
-
-      // Look the hash up in our cache.
-      const int CacheSize = 128;
-      llvm::Type *HashTable = llvm::ArrayType::get(IntPtrTy, CacheSize);
-      llvm::Value *Cache = CGM.CreateRuntimeVariable(HashTable,
-                                                     "__ubsan_vptr_type_cache");
-      llvm::Value *Slot = Builder.CreateAnd(Hash,
-                                            llvm::ConstantInt::get(IntPtrTy,
-                                                                   CacheSize-1));
-      llvm::Value *Indices[] = { Builder.getInt32(0), Slot };
-      llvm::Value *CacheVal = Builder.CreateAlignedLoad(
-          IntPtrTy, Builder.CreateInBoundsGEP(HashTable, Cache, Indices),
-          getPointerAlign());
-
-      // If the hash isn't in the cache, call a runtime handler to perform the
-      // hard work of checking whether the vptr is for an object of the right
-      // type. This will either fill in the cache and return, or produce a
-      // diagnostic.
-      llvm::Value *EqualHash = Builder.CreateICmpEQ(CacheVal, Hash);
-      llvm::Constant *StaticData[] = {
-        EmitCheckSourceLocation(Loc),
-        EmitCheckTypeDescriptor(Ty),
-        CGM.GetAddrOfRTTIDescriptor(Ty.getUnqualifiedType()),
-        llvm::ConstantInt::get(Int8Ty, TCK)
-      };
-      llvm::Value *DynamicData[] = { Ptr, Hash };
-      EmitCheck(std::make_pair(EqualHash, SanitizerKind::SO_Vptr),
-                SanitizerHandler::DynamicTypeCacheMiss, StaticData,
-                DynamicData);
-    }
-  }
-
-  if (Done) {
-    SanitizerDebugLocation SanScope(
-        this,
-        {DoneViaNullSanitize ? SanitizerKind::SO_Null : SanitizerKind::SO_Vptr},
-        DoneViaNullSanitize ? SanitizerHandler::TypeMismatch
-                            : SanitizerHandler::DynamicTypeCacheMiss);
-    Builder.CreateBr(Done);
-    EmitBlock(Done);
-  }
-}
-
-llvm::Value *CodeGenFunction::LoadPassedObjectSize(const Expr *E,
-                                                   QualType EltTy) {
-  ASTContext &C = getContext();
-  uint64_t EltSize = C.getTypeSizeInChars(EltTy).getQuantity();
-  if (!EltSize)
-    return nullptr;
-
-  auto *ArrayDeclRef = dyn_cast<DeclRefExpr>(E->IgnoreParenImpCasts());
-  if (!ArrayDeclRef)
-    return nullptr;
-
-  auto *ParamDecl = dyn_cast<ParmVarDecl>(ArrayDeclRef->getDecl());
-  if (!ParamDecl)
-    return nullptr;
-
-  auto *POSAttr = ParamDecl->getAttr<PassObjectSizeAttr>();
-  if (!POSAttr)
-    return nullptr;
-
-  // Don't load the size if it's a lower bound.
-  int POSType = POSAttr->getType();
-  if (POSType != 0 && POSType != 1)
-    return nullptr;
-
-  // Find the implicit size parameter.
-  auto PassedSizeIt = SizeArguments.find(ParamDecl);
-  if (PassedSizeIt == SizeArguments.end())
-    return nullptr;
-
-  const ImplicitParamDecl *PassedSizeDecl = PassedSizeIt->second;
-  assert(LocalDeclMap.count(PassedSizeDecl) && "Passed size not loadable");
-  Address AddrOfSize = LocalDeclMap.find(PassedSizeDecl)->second;
-  llvm::Value *SizeInBytes = EmitLoadOfScalar(AddrOfSize, /*Volatile=*/false,
-                                              C.getSizeType(), E->getExprLoc());
-  llvm::Value *SizeOfElement =
-      llvm::ConstantInt::get(SizeInBytes->getType(), EltSize);
-  return Builder.CreateUDiv(SizeInBytes, SizeOfElement);
-}
-
-/// If Base is known to point to the start of an array, return the length of
-/// that array. Return 0 if the length cannot be determined.
-static llvm::Value *getArrayIndexingBound(CodeGenFunction &CGF,
-                                          const Expr *Base,
-                                          QualType &IndexedType,
-                                          LangOptions::StrictFlexArraysLevelKind
-                                          StrictFlexArraysLevel) {
-  // For the vector indexing extension, the bound is the number of elements.
-  if (const VectorType *VT = Base->getType()->getAs<VectorType>()) {
-    IndexedType = Base->getType();
-    return CGF.Builder.getInt32(VT->getNumElements());
-  }
-
-  Base = Base->IgnoreParens();
-
-  if (const auto *CE = dyn_cast<CastExpr>(Base)) {
-    if (CE->getCastKind() == CK_ArrayToPointerDecay &&
-        !CE->getSubExpr()->isFlexibleArrayMemberLike(CGF.getContext(),
-                                                     StrictFlexArraysLevel)) {
-      CodeGenFunction::SanitizerScope SanScope(&CGF);
-
-      IndexedType = CE->getSubExpr()->getType();
-      const ArrayType *AT = IndexedType->castAsArrayTypeUnsafe();
-      if (const auto *CAT = dyn_cast<ConstantArrayType>(AT))
-        return CGF.Builder.getInt(CAT->getSize());
-
-      if (const auto *VAT = dyn_cast<VariableArrayType>(AT))
-        return CGF.getVLASize(VAT).NumElts;
-      // Ignore pass_object_size here. It's not applicable on decayed pointers.
-    }
-  }
-
-  CodeGenFunction::SanitizerScope SanScope(&CGF);
-
-  QualType EltTy{Base->getType()->getPointeeOrArrayElementType(), 0};
-  if (llvm::Value *POS = CGF.LoadPassedObjectSize(Base, EltTy)) {
-    IndexedType = Base->getType();
-    return POS;
-  }
-
-  return nullptr;
 }
 
 /// Returns true if \p Field is reachable from \p RD either as a direct field or
@@ -1265,67 +818,6 @@ llvm::Value *CodeGenFunction::EmitLoadOfCountedByField(
   return nullptr;
 }
 
-void CodeGenFunction::EmitBoundsCheck(const Expr *ArrayExpr,
-                                      const Expr *ArrayExprBase,
-                                      llvm::Value *IndexVal, QualType IndexType,
-                                      bool Accessed) {
-  assert(SanOpts.has(SanitizerKind::ArrayBounds) &&
-         "should not be called unless adding bounds checks");
-  const LangOptions::StrictFlexArraysLevelKind StrictFlexArraysLevel =
-      getLangOpts().getStrictFlexArraysLevel();
-  QualType ArrayExprBaseType;
-  llvm::Value *BoundsVal = getArrayIndexingBound(
-      *this, ArrayExprBase, ArrayExprBaseType, StrictFlexArraysLevel);
-
-  EmitBoundsCheckImpl(ArrayExpr, ArrayExprBaseType, IndexVal, IndexType,
-                      BoundsVal, getContext().getSizeType(), Accessed);
-}
-
-void CodeGenFunction::EmitBoundsCheckImpl(const Expr *ArrayExpr,
-                                          QualType ArrayBaseType,
-                                          llvm::Value *IndexVal,
-                                          QualType IndexType,
-                                          llvm::Value *BoundsVal,
-                                          QualType BoundsType, bool Accessed) {
-  if (!BoundsVal)
-    return;
-
-  auto CheckKind = SanitizerKind::SO_ArrayBounds;
-  auto CheckHandler = SanitizerHandler::OutOfBounds;
-  SanitizerDebugLocation SanScope(this, {CheckKind}, CheckHandler);
-
-  // All hail the C implicit type conversion rules!!!
-  bool IndexSigned = IndexType->isSignedIntegerOrEnumerationType();
-  bool BoundsSigned = BoundsType->isSignedIntegerOrEnumerationType();
-
-  const ASTContext &Ctx = getContext();
-  llvm::Type *Ty = ConvertType(
-      Ctx.getTypeSize(IndexType) >= Ctx.getTypeSize(BoundsType) ? IndexType
-                                                                : BoundsType);
-
-  llvm::Value *IndexInst = Builder.CreateIntCast(IndexVal, Ty, IndexSigned);
-  llvm::Value *BoundsInst = Builder.CreateIntCast(BoundsVal, Ty, false);
-
-  llvm::Constant *StaticData[] = {
-      EmitCheckSourceLocation(ArrayExpr->getExprLoc()),
-      EmitCheckTypeDescriptor(ArrayBaseType),
-      EmitCheckTypeDescriptor(IndexType),
-  };
-
-  llvm::Value *Check = Accessed ? Builder.CreateICmpULT(IndexInst, BoundsInst)
-                                : Builder.CreateICmpULE(IndexInst, BoundsInst);
-
-  if (BoundsSigned) {
-    // Don't allow a negative bounds.
-    llvm::Value *Cmp = Builder.CreateICmpSGT(
-        BoundsVal, llvm::ConstantInt::get(BoundsVal->getType(), 0));
-    Check = Builder.CreateAnd(Cmp, Check);
-  }
-
-  EmitCheck(std::make_pair(Check, CheckKind), CheckHandler, StaticData,
-            IndexInst);
-}
-
 /// Returns the qualified name of \p D for use as the function name in
 /// !alloc_token metadata, or "" if \p D is null or not a NamedDecl.
 static SmallString<64> getAllocTokenFunctionName(const Decl *D,
@@ -1380,23 +872,9 @@ llvm::MDNode *CodeGenFunction::buildAllocToken(QualType AllocType) {
   return llvm::MDNode::get(CGM.getLLVMContext(), Ops);
 }
 
-void CodeGenFunction::EmitAllocToken(llvm::CallBase *CB, QualType AllocType) {
-  assert(SanOpts.has(SanitizerKind::AllocToken) &&
-         "Only needed with -fsanitize=alloc-token");
-  CB->setMetadata(llvm::LLVMContext::MD_alloc_token,
-                  buildAllocToken(AllocType));
-}
-
 llvm::MDNode *CodeGenFunction::buildAllocToken(const CallExpr *E) {
   return buildAllocToken(
       infer_alloc::inferPossibleType(E, getContext(), CurCast));
-}
-
-void CodeGenFunction::EmitAllocToken(llvm::CallBase *CB, const CallExpr *E) {
-  assert(SanOpts.has(SanitizerKind::AllocToken) &&
-         "Only needed with -fsanitize=alloc-token");
-  if (llvm::MDNode *MDN = buildAllocToken(E))
-    CB->setMetadata(llvm::LLVMContext::MD_alloc_token, MDN);
 }
 
 CodeGenFunction::ComplexPairTy CodeGenFunction::
@@ -1544,15 +1022,6 @@ static Address EmitPointerWithAlignment(const Expr *E, LValueBaseInfo *BaseInfo,
           }
         }
 
-        if (CGF.SanOpts.has(SanitizerKind::CFIUnrelatedCast) &&
-            CE->getCastKind() == CK_BitCast) {
-          if (auto PT = E->getType()->getAs<PointerType>())
-            CGF.EmitVTablePtrCheckForCast(PT->getPointeeType(), Addr,
-                                          /*MayBeNull=*/true,
-                                          CodeGenFunction::CFITCK_UnrelatedCast,
-                                          CE->getBeginLoc());
-        }
-
         llvm::Type *ElemTy =
             CGF.ConvertTypeForMem(E->getType()->getPointeeType());
         Addr = Addr.withElementType(ElemTy);
@@ -1584,7 +1053,7 @@ static Address EmitPointerWithAlignment(const Expr *E, LValueBaseInfo *BaseInfo,
       auto Derived = CE->getSubExpr()->getType()->getPointeeCXXRecordDecl();
       return CGF.GetAddressOfBaseClass(
           Addr, Derived, CE->path_begin(), CE->path_end(),
-          CGF.ShouldNullCheckClassCastValue(CE), CE->getExprLoc());
+          CGF.ShouldNullCheckClassCastValue(CE));
     }
 
     // TODO: Is there any reason to treat base-to-derived conversions
@@ -1644,13 +1113,6 @@ Address CodeGenFunction::EmitPointerWithAlignment(
   if (IsKnownNonNull && !Addr.isKnownNonNull())
     Addr.setKnownNonNull();
   return Addr;
-}
-
-llvm::Value *CodeGenFunction::EmitNonNullRValueCheck(RValue RV, QualType T) {
-  llvm::Value *V = RV.getScalarVal();
-  if (auto MPT = T->getAs<MemberPointerType>())
-    return CGM.getCXXABI().EmitMemberPointerIsNotNull(*this, V, MPT);
-  return Builder.CreateICmpNE(V, llvm::Constant::getNullValue(V->getType()));
 }
 
 RValue CodeGenFunction::GetUndefRValue(QualType Ty) {
@@ -1717,26 +1179,6 @@ bool CodeGenFunction::IsWrappedCXXThis(const Expr *Obj) {
   return true;
 }
 
-LValue CodeGenFunction::EmitCheckedLValue(const Expr *E, TypeCheckKind TCK) {
-  LValue LV;
-  if (SanOpts.has(SanitizerKind::ArrayBounds) && isa<ArraySubscriptExpr>(E))
-    LV = EmitArraySubscriptExpr(cast<ArraySubscriptExpr>(E), /*Accessed*/true);
-  else
-    LV = EmitLValue(E);
-  if (!isa<DeclRefExpr>(E) && !LV.isBitField() && LV.isSimple()) {
-    SanitizerSet SkippedChecks;
-    if (const auto *ME = dyn_cast<MemberExpr>(E)) {
-      bool IsBaseCXXThis = IsWrappedCXXThis(ME->getBase());
-      if (IsBaseCXXThis)
-        SkippedChecks.set(SanitizerKind::Alignment, true);
-      if (IsBaseCXXThis || isa<DeclRefExpr>(ME->getBase()))
-        SkippedChecks.set(SanitizerKind::Null, true);
-    }
-    EmitTypeCheck(TCK, E->getExprLoc(), LV, E->getType(), SkippedChecks);
-  }
-  return LV;
-}
-
 /// EmitLValue - Emit code to compute a designator that specifies the location
 /// of the expression.
 ///
@@ -1774,10 +1216,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   case Expr::ObjCPropertyRefExprClass:
     llvm_unreachable("cannot emit a property reference directly");
 
-  case Expr::ObjCSelectorExprClass:
-    return EmitObjCSelectorLValue(cast<ObjCSelectorExpr>(E));
-  case Expr::ObjCIsaExprClass:
-    return EmitObjCIsaExpr(cast<ObjCIsaExpr>(E));
   case Expr::BinaryOperatorClass:
     return EmitBinaryOperatorLValue(cast<BinaryOperator>(E));
   case Expr::CompoundAssignOperatorClass: {
@@ -1815,8 +1253,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
     return EmitPredefinedLValue(cast<PredefinedExpr>(E));
   case Expr::StringLiteralClass:
     return EmitStringLiteralLValue(cast<StringLiteral>(E));
-  case Expr::ObjCEncodeExprClass:
-    return EmitObjCEncodeExprLValue(cast<ObjCEncodeExpr>(E));
   case Expr::PseudoObjectExprClass:
     return EmitPseudoObjectLValue(cast<PseudoObjectExpr>(E));
   case Expr::InitListExprClass:
@@ -1863,10 +1299,6 @@ LValue CodeGenFunction::EmitLValueHelper(const Expr *E,
   case Expr::CXXTypeidExprClass:
     return EmitCXXTypeidLValue(cast<CXXTypeidExpr>(E));
 
-  case Expr::ObjCMessageExprClass:
-    return EmitObjCMessageExprLValue(cast<ObjCMessageExpr>(E));
-  case Expr::ObjCIvarRefExprClass:
-    return EmitObjCIvarRefLValue(cast<ObjCIvarRefExpr>(E));
   case Expr::StmtExprClass:
     return EmitStmtExprLValue(cast<StmtExpr>(E));
   case Expr::UnaryOperatorClass:
@@ -2063,71 +1495,15 @@ llvm::MDNode *CodeGenFunction::getRangeForLoadFromType(QualType Ty) {
   return MDHelper.createRange(Min, End);
 }
 
-void CodeGenFunction::maybeAttachRangeForLoad(llvm::LoadInst *Load, QualType Ty,
-                                              SourceLocation Loc) {
-  if (EmitScalarRangeCheck(Load, Ty, Loc)) {
-    // In order to prevent the optimizer from throwing away the check, don't
-    // attach range metadata to the load.
-  } else if (CGM.getCodeGenOpts().isOptimizedBuild()) {
+void CodeGenFunction::maybeAttachRangeForLoad(llvm::LoadInst *Load,
+                                              QualType Ty) {
+  if (CGM.getCodeGenOpts().isOptimizedBuild()) {
     if (llvm::MDNode *RangeInfo = getRangeForLoadFromType(Ty)) {
       Load->setMetadata(llvm::LLVMContext::MD_range, RangeInfo);
       Load->setMetadata(llvm::LLVMContext::MD_noundef,
                         llvm::MDNode::get(CGM.getLLVMContext(), {}));
     }
   }
-}
-
-bool CodeGenFunction::EmitScalarRangeCheck(llvm::Value *Value, QualType Ty,
-                                           SourceLocation Loc) {
-  bool HasBoolCheck = SanOpts.has(SanitizerKind::Bool);
-  bool HasEnumCheck = SanOpts.has(SanitizerKind::Enum);
-  if (!HasBoolCheck && !HasEnumCheck)
-    return false;
-
-  bool IsBool = (Ty->hasBooleanRepresentation() && !Ty->isVectorType()) ||
-                NSAPI(CGM.getContext()).isObjCBOOLType(Ty);
-  bool NeedsBoolCheck = HasBoolCheck && IsBool;
-  bool NeedsEnumCheck = HasEnumCheck && Ty->isEnumeralType();
-  if (!NeedsBoolCheck && !NeedsEnumCheck)
-    return false;
-
-  // Single-bit booleans don't need to be checked. Special-case this to avoid
-  // a bit width mismatch when handling bitfield values. This is handled by
-  // EmitFromMemory for the non-bitfield case.
-  if (IsBool &&
-      cast<llvm::IntegerType>(Value->getType())->getBitWidth() == 1)
-    return false;
-
-  if (NeedsEnumCheck &&
-      getContext().isTypeIgnoredBySanitizer(SanitizerKind::Enum, Ty))
-    return false;
-
-  llvm::APInt Min, End;
-  if (!getRangeForType(*this, Ty, Min, End, /*StrictEnums=*/true,
-                       /*StrictBool=*/true, IsBool))
-    return true;
-
-  SanitizerKind::SanitizerOrdinal Kind =
-      NeedsEnumCheck ? SanitizerKind::SO_Enum : SanitizerKind::SO_Bool;
-
-  auto &Ctx = getLLVMContext();
-  auto CheckHandler = SanitizerHandler::LoadInvalidValue;
-  SanitizerDebugLocation SanScope(this, {Kind}, CheckHandler);
-  llvm::Value *Check;
-  --End;
-  if (!Min) {
-    Check = Builder.CreateICmpULE(Value, llvm::ConstantInt::get(Ctx, End));
-  } else {
-    llvm::Value *Upper =
-        Builder.CreateICmpSLE(Value, llvm::ConstantInt::get(Ctx, End));
-    llvm::Value *Lower =
-        Builder.CreateICmpSGE(Value, llvm::ConstantInt::get(Ctx, Min));
-    Check = Builder.CreateAnd(Upper, Lower);
-  }
-  llvm::Constant *StaticArgs[] = {EmitCheckSourceLocation(Loc),
-                                  EmitCheckTypeDescriptor(Ty)};
-  EmitCheck(std::make_pair(Check, Kind), CheckHandler, StaticArgs, Value);
-  return true;
 }
 
 llvm::Value *CodeGenFunction::EmitLoadOfScalar(Address Addr, bool Volatile,
@@ -2197,7 +1573,7 @@ llvm::Value *CodeGenFunction::EmitLoadOfScalar(Address Addr, bool Volatile,
 
   CGM.DecorateInstructionWithTBAA(Load, TBAAInfo);
 
-  maybeAttachRangeForLoad(Load, Ty, Loc);
+  maybeAttachRangeForLoad(Load, Ty);
 
   return EmitFromMemory(Load, Ty);
 }
@@ -2413,24 +1789,6 @@ RValue CodeGenFunction::EmitLoadOfLValue(LValue LV, SourceLocation Loc) {
                                                 /*known nonnull*/ false));
   }
 
-  if (LV.isObjCWeak()) {
-    // load of a __weak object.
-    Address AddrWeakObj = LV.getAddress();
-    return RValue::get(CGM.getObjCRuntime().EmitObjCWeakRead(*this,
-                                                             AddrWeakObj));
-  }
-  if (LV.getQuals().getObjCLifetime() == Qualifiers::OCL_Weak) {
-    // In MRC mode, we do a load+autorelease.
-    if (!getLangOpts().ObjCAutoRefCount) {
-      return RValue::get(EmitARCLoadWeak(LV.getAddress()));
-    }
-
-    // In ARC mode, we load retained and then consume the value.
-    llvm::Value *Object = EmitARCLoadWeakRetained(LV.getAddress());
-    Object = EmitObjCConsumeObject(LV.getType(), Object);
-    return RValue::get(Object);
-  }
-
   if (LV.isSimple()) {
     assert(!LV.getType()->isFunctionType());
 
@@ -2510,7 +1868,6 @@ RValue CodeGenFunction::EmitLoadOfBitfieldLValue(LValue LV,
           Val, llvm::APInt::getLowBitsSet(StorageSize, Info.Size), "bf.clear");
   }
   Val = Builder.CreateIntCast(Val, ResLTy, Info.IsSigned, "bf.cast");
-  EmitScalarRangeCheck(Val, LV.getType(), Loc);
   return RValue::get(Val);
 }
 
@@ -2683,72 +2040,6 @@ void CodeGenFunction::EmitStoreThroughLValue(RValue Src, LValue Dst,
     Src = RValue::get(EmitPointerAuthQualify(PointerAuth, Src.getScalarVal(),
                                              Dst.getType(), Dst.getAddress(),
                                              /*known nonnull*/ false));
-  }
-
-  // There's special magic for assigning into an ARC-qualified l-value.
-  if (Qualifiers::ObjCLifetime Lifetime = Dst.getQuals().getObjCLifetime()) {
-    switch (Lifetime) {
-    case Qualifiers::OCL_None:
-      llvm_unreachable("present but none");
-
-    case Qualifiers::OCL_ExplicitNone:
-      // nothing special
-      break;
-
-    case Qualifiers::OCL_Strong:
-      if (isInit) {
-        Src = RValue::get(EmitARCRetain(Dst.getType(), Src.getScalarVal()));
-        break;
-      }
-      EmitARCStoreStrong(Dst, Src.getScalarVal(), /*ignore*/ true);
-      return;
-
-    case Qualifiers::OCL_Weak:
-      if (isInit)
-        // Initialize and then skip the primitive store.
-        EmitARCInitWeak(Dst.getAddress(), Src.getScalarVal());
-      else
-        EmitARCStoreWeak(Dst.getAddress(), Src.getScalarVal(),
-                         /*ignore*/ true);
-      return;
-
-    case Qualifiers::OCL_Autoreleasing:
-      Src = RValue::get(EmitObjCExtendObjectLifetime(Dst.getType(),
-                                                     Src.getScalarVal()));
-      // fall into the normal path
-      break;
-    }
-  }
-
-  if (Dst.isObjCWeak() && !Dst.isNonGC()) {
-    // load of a __weak object.
-    Address LvalueDst = Dst.getAddress();
-    llvm::Value *src = Src.getScalarVal();
-     CGM.getObjCRuntime().EmitObjCWeakAssign(*this, src, LvalueDst);
-    return;
-  }
-
-  if (Dst.isObjCStrong() && !Dst.isNonGC()) {
-    // load of a __strong object.
-    Address LvalueDst = Dst.getAddress();
-    llvm::Value *src = Src.getScalarVal();
-    if (Dst.isObjCIvar()) {
-      assert(Dst.getBaseIvarExp() && "BaseIvarExp is NULL");
-      llvm::Type *ResultType = IntPtrTy;
-      Address dst = EmitPointerWithAlignment(Dst.getBaseIvarExp());
-      llvm::Value *RHS = dst.emitRawPointer(*this);
-      RHS = Builder.CreatePtrToInt(RHS, ResultType, "sub.ptr.rhs.cast");
-      llvm::Value *LHS = Builder.CreatePtrToInt(LvalueDst.emitRawPointer(*this),
-                                                ResultType, "sub.ptr.lhs.cast");
-      llvm::Value *BytesBetween = Builder.CreateSub(LHS, RHS, "ivar.offset");
-      CGM.getObjCRuntime().EmitObjCIvarAssign(*this, src, dst, BytesBetween);
-    } else if (Dst.isGlobalObjCRef()) {
-      CGM.getObjCRuntime().EmitObjCGlobalAssign(*this, src, LvalueDst,
-                                                Dst.isThreadLocalRef());
-    }
-    else
-      CGM.getObjCRuntime().EmitObjCStrongCastAssign(*this, src, LvalueDst);
-    return;
   }
 
   assert(Src.isScalar() && "Can't emit an agg store with this method");
@@ -3128,10 +2419,6 @@ static LValue EmitFunctionDeclLValue(CodeGenFunction &CGF, const Expr *E,
   const FunctionDecl *FD = cast<FunctionDecl>(GD.getDecl());
   llvm::Constant *V = CGF.CGM.getFunctionPointer(GD);
   QualType ETy = E->getType();
-  if (ETy->isCFIUncheckedCalleeFunctionType()) {
-    if (auto *GV = dyn_cast<llvm::GlobalValue>(V))
-      V = llvm::NoCFIValue::get(GV);
-  }
   CharUnits Alignment = CGF.getContext().getDeclAlign(FD);
   return CGF.MakeAddrLValue(V, ETy, Alignment, AlignmentSource::Decl);
 }
@@ -3490,11 +2777,6 @@ LValue CodeGenFunction::EmitStringLiteralLValue(const StringLiteral *E) {
                         E->getType(), AlignmentSource::Decl);
 }
 
-LValue CodeGenFunction::EmitObjCEncodeExprLValue(const ObjCEncodeExpr *E) {
-  return MakeAddrLValue(CGM.GetAddrOfConstantStringFromObjCEncode(E),
-                        E->getType(), AlignmentSource::Decl);
-}
-
 LValue CodeGenFunction::EmitPredefinedLValue(const PredefinedExpr *E) {
   auto SL = E->getFunctionName();
   assert(SL != nullptr && "No StringLiteral name in PredefinedExpr");
@@ -3521,616 +2803,8 @@ LValue CodeGenFunction::EmitPredefinedLValue(const PredefinedExpr *E) {
   return MakeAddrLValue(C, E->getType(), AlignmentSource::Decl);
 }
 
-/// Emit a type description suitable for use by a runtime sanitizer library. The
-/// format of a type descriptor is
-///
-/// \code
-///   { i16 TypeKind, i16 TypeInfo }
-/// \endcode
-///
-/// followed by an array of i8 containing the type name with extra information
-/// for BitInt. TypeKind is TK_Integer(0) for an integer, TK_Float(1) for a
-/// floating point value, TK_BitInt(2) for BitInt and TK_Unknown(0xFFFF) for
-/// anything else.
-llvm::Constant *CodeGenFunction::EmitCheckTypeDescriptor(QualType T) {
-  // Only emit each type's descriptor once.
-  if (llvm::Constant *C = CGM.getTypeDescriptorFromMap(T))
-    return C;
-
-  uint16_t TypeKind = TK_Unknown;
-  uint16_t TypeInfo = 0;
-  bool IsBitInt = false;
-
-  if (T->isIntegerType()) {
-    TypeKind = TK_Integer;
-    TypeInfo = (llvm::Log2_32(getContext().getTypeSize(T)) << 1) |
-               (T->isSignedIntegerType() ? 1 : 0);
-    // Follow suggestion from discussion of issue 64100.
-    // So we can write the exact amount of bits in TypeName after '\0'
-    // making it <diagnostic-like type name>.'\0'.<32-bit width>.
-    if (T->isSignedIntegerType() && T->getAs<BitIntType>()) {
-      // Do a sanity checks as we are using 32-bit type to store bit length.
-      assert(getContext().getTypeSize(T) > 0 &&
-             " non positive amount of bits in __BitInt type");
-      assert(getContext().getTypeSize(T) <= 0xFFFFFFFF &&
-             " too many bits in __BitInt type");
-
-      // Redefine TypeKind with the actual __BitInt type if we have signed
-      // BitInt.
-      TypeKind = TK_BitInt;
-      IsBitInt = true;
-    }
-  } else if (T->isFloatingType()) {
-    TypeKind = TK_Float;
-    TypeInfo = getContext().getTypeSize(T);
-  }
-
-  // Format the type name as if for a diagnostic, including quotes and
-  // optionally an 'aka'.
-  SmallString<32> Buffer;
-  CGM.getDiags().ConvertArgToString(DiagnosticsEngine::ak_qualtype,
-                                    (intptr_t)T.getAsOpaquePtr(), StringRef(),
-                                    StringRef(), {}, Buffer, {});
-
-  if (IsBitInt) {
-    // The Structure is: 0 to end the string, 32 bit unsigned integer in target
-    // endianness, zero.
-    char S[6] = {'\0', '\0', '\0', '\0', '\0', '\0'};
-    const auto *EIT = T->castAs<BitIntType>();
-    uint32_t Bits = EIT->getNumBits();
-    llvm::support::endian::write32(S + 1, Bits,
-                                   getTarget().isBigEndian()
-                                       ? llvm::endianness::big
-                                       : llvm::endianness::little);
-    StringRef Str = StringRef(S, sizeof(S) / sizeof(decltype(S[0])));
-    Buffer.append(Str);
-  }
-
-  llvm::Constant *Components[] = {
-    Builder.getInt16(TypeKind), Builder.getInt16(TypeInfo),
-    llvm::ConstantDataArray::getString(getLLVMContext(), Buffer)
-  };
-  llvm::Constant *Descriptor = llvm::ConstantStruct::getAnon(Components);
-
-  auto *GV = new llvm::GlobalVariable(
-      CGM.getModule(), Descriptor->getType(),
-      /*isConstant=*/true, llvm::GlobalVariable::PrivateLinkage, Descriptor);
-  GV->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-  CGM.getSanitizerMetadata()->disableSanitizerForGlobal(GV);
-
-  // Remember the descriptor for this type.
-  CGM.setTypeDescriptorInMap(T, GV);
-
-  return GV;
-}
-
-llvm::Value *CodeGenFunction::EmitCheckValue(llvm::Value *V) {
-  llvm::Type *TargetTy = IntPtrTy;
-
-  if (V->getType() == TargetTy)
-    return V;
-
-  // Floating-point types which fit into intptr_t are bitcast to integers
-  // and then passed directly (after zero-extension, if necessary).
-  if (V->getType()->isFloatingPointTy()) {
-    unsigned Bits = V->getType()->getPrimitiveSizeInBits().getFixedValue();
-    if (Bits <= TargetTy->getIntegerBitWidth())
-      V = Builder.CreateBitCast(V, llvm::Type::getIntNTy(getLLVMContext(),
-                                                         Bits));
-  }
-
-  // Integers which fit in intptr_t are zero-extended and passed directly.
-  if (V->getType()->isIntegerTy() &&
-      V->getType()->getIntegerBitWidth() <= TargetTy->getIntegerBitWidth())
-    return Builder.CreateZExt(V, TargetTy);
-
-  // Pointers are passed directly, everything else is passed by address.
-  if (!V->getType()->isPointerTy()) {
-    RawAddress Ptr = CreateDefaultAlignTempAlloca(V->getType());
-    Builder.CreateStore(V, Ptr);
-    V = Ptr.getPointer();
-  }
-  return Builder.CreatePtrToInt(V, TargetTy);
-}
-
-/// Emit a representation of a SourceLocation for passing to a handler
-/// in a sanitizer runtime library. The format for this data is:
-/// \code
-///   struct SourceLocation {
-///     const char *Filename;
-///     int32_t Line, Column;
-///   };
-/// \endcode
-/// For an invalid SourceLocation, the Filename pointer is null.
-llvm::Constant *CodeGenFunction::EmitCheckSourceLocation(SourceLocation Loc) {
-  llvm::Constant *Filename;
-  int Line, Column;
-
-  PresumedLoc PLoc = getContext().getSourceManager().getPresumedLoc(Loc);
-  if (PLoc.isValid()) {
-    StringRef FilenameString = PLoc.getFilename();
-
-    int PathComponentsToStrip =
-        CGM.getCodeGenOpts().EmitCheckPathComponentsToStrip;
-    if (PathComponentsToStrip < 0) {
-      assert(PathComponentsToStrip != INT_MIN);
-      int PathComponentsToKeep = -PathComponentsToStrip;
-      auto I = llvm::sys::path::rbegin(FilenameString);
-      auto E = llvm::sys::path::rend(FilenameString);
-      while (I != E && --PathComponentsToKeep)
-        ++I;
-
-      FilenameString = FilenameString.substr(I - E);
-    } else if (PathComponentsToStrip > 0) {
-      auto I = llvm::sys::path::begin(FilenameString);
-      auto E = llvm::sys::path::end(FilenameString);
-      while (I != E && PathComponentsToStrip--)
-        ++I;
-
-      if (I != E)
-        FilenameString =
-            FilenameString.substr(I - llvm::sys::path::begin(FilenameString));
-      else
-        FilenameString = llvm::sys::path::filename(FilenameString);
-    }
-
-    auto FilenameGV =
-        CGM.GetAddrOfConstantCString(std::string(FilenameString), ".src");
-    CGM.getSanitizerMetadata()->disableSanitizerForGlobal(
-        cast<llvm::GlobalVariable>(
-            FilenameGV.getPointer()->stripPointerCasts()));
-    Filename = FilenameGV.getPointer();
-    Line = PLoc.getLine();
-    Column = PLoc.getColumn();
-  } else {
-    Filename = llvm::Constant::getNullValue(Int8PtrTy);
-    Line = Column = 0;
-  }
-
-  llvm::Constant *Data[] = {Filename, Builder.getInt32(Line),
-                            Builder.getInt32(Column)};
-
-  return llvm::ConstantStruct::getAnon(Data);
-}
-
-namespace {
-/// Specify under what conditions this check can be recovered
-enum class CheckRecoverableKind {
-  /// Always terminate program execution if this check fails.
-  Unrecoverable,
-  /// Check supports recovering, runtime has both fatal (noreturn) and
-  /// non-fatal handlers for this check.
-  Recoverable,
-  /// Runtime conditionally aborts, always need to support recovery.
-  AlwaysRecoverable
-};
-}
-
-static CheckRecoverableKind
-getRecoverableKind(SanitizerKind::SanitizerOrdinal Ordinal) {
-  if (Ordinal == SanitizerKind::SO_Vptr)
-    return CheckRecoverableKind::AlwaysRecoverable;
-  else if (Ordinal == SanitizerKind::SO_Return ||
-           Ordinal == SanitizerKind::SO_Unreachable)
-    return CheckRecoverableKind::Unrecoverable;
-  else
-    return CheckRecoverableKind::Recoverable;
-}
-
-namespace {
-struct SanitizerHandlerInfo {
-  char const *const Name;
-  unsigned Version;
-};
-}
-
-const SanitizerHandlerInfo SanitizerHandlers[] = {
-#define SANITIZER_CHECK(Enum, Name, Version, Msg) {#Name, Version},
-    LIST_SANITIZER_CHECKS
-#undef SANITIZER_CHECK
-};
-
-static void emitCheckHandlerCall(CodeGenFunction &CGF,
-                                 llvm::FunctionType *FnType,
-                                 ArrayRef<llvm::Value *> FnArgs,
-                                 SanitizerHandler CheckHandler,
-                                 CheckRecoverableKind RecoverKind, bool IsFatal,
-                                 llvm::BasicBlock *ContBB, bool NoMerge) {
-  assert(IsFatal || RecoverKind != CheckRecoverableKind::Unrecoverable);
-  std::optional<ApplyDebugLocation> DL;
-  if (!CGF.Builder.getCurrentDebugLocation()) {
-    // Ensure that the call has at least an artificial debug location.
-    DL.emplace(CGF, SourceLocation());
-  }
-  bool NeedsAbortSuffix =
-      IsFatal && RecoverKind != CheckRecoverableKind::Unrecoverable;
-  bool MinimalRuntime = CGF.CGM.getCodeGenOpts().SanitizeMinimalRuntime;
-  bool HandlerPreserveAllRegs =
-      CGF.CGM.getCodeGenOpts().SanitizeHandlerPreserveAllRegs;
-  const SanitizerHandlerInfo &CheckInfo = SanitizerHandlers[CheckHandler];
-  const StringRef CheckName = CheckInfo.Name;
-  std::string FnName = "__ubsan_handle_" + CheckName.str();
-  if (CheckInfo.Version && !MinimalRuntime)
-    FnName += "_v" + llvm::utostr(CheckInfo.Version);
-  if (MinimalRuntime)
-    FnName += "_minimal";
-  if (NeedsAbortSuffix)
-    FnName += "_abort";
-  if (HandlerPreserveAllRegs && !NeedsAbortSuffix)
-    FnName += "_preserve";
-  bool MayReturn =
-      !IsFatal || RecoverKind == CheckRecoverableKind::AlwaysRecoverable;
-
-  llvm::AttrBuilder B(CGF.getLLVMContext());
-  if (!MayReturn) {
-    B.addAttribute(llvm::Attribute::NoReturn)
-        .addAttribute(llvm::Attribute::NoUnwind);
-  }
-  B.addUWTableAttr(llvm::UWTableKind::Default);
-
-  llvm::FunctionCallee Fn = CGF.CGM.CreateRuntimeFunction(
-      FnType, FnName,
-      llvm::AttributeList::get(CGF.getLLVMContext(),
-                               llvm::AttributeList::FunctionIndex, B),
-      /*Local=*/true);
-  llvm::CallInst *HandlerCall = CGF.EmitNounwindRuntimeCall(Fn, FnArgs);
-  NoMerge = NoMerge || !CGF.CGM.getCodeGenOpts().isOptimizedBuild() ||
-            (CGF.CurCodeDecl && CGF.CurCodeDecl->hasAttr<OptimizeNoneAttr>());
-  if (NoMerge)
-    HandlerCall->addFnAttr(llvm::Attribute::NoMerge);
-  if (HandlerPreserveAllRegs && !NeedsAbortSuffix) {
-    // N.B. there is also a clang::CallingConv which is not what we want here.
-    HandlerCall->setCallingConv(llvm::CallingConv::PreserveAll);
-  }
-  if (!MayReturn) {
-    HandlerCall->setDoesNotReturn();
-    CGF.Builder.CreateUnreachable();
-  } else {
-    CGF.Builder.CreateBr(ContBB);
-  }
-}
-
-void CodeGenFunction::EmitCheck(
-    ArrayRef<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>> Checked,
-    SanitizerHandler CheckHandler, ArrayRef<llvm::Constant *> StaticArgs,
-    ArrayRef<llvm::Value *> DynamicArgs, const TrapReason *TR) {
-  assert(IsSanitizerScope);
-  assert(Checked.size() > 0);
-  assert(CheckHandler >= 0 &&
-         size_t(CheckHandler) < std::size(SanitizerHandlers));
-  const StringRef CheckName = SanitizerHandlers[CheckHandler].Name;
-
-  llvm::Value *FatalCond = nullptr;
-  llvm::Value *RecoverableCond = nullptr;
-  llvm::Value *TrapCond = nullptr;
-  bool NoMerge = false;
-  // Expand checks into:
-  //   (Check1 || !allow_ubsan_check) && (Check2 || !allow_ubsan_check) ...
-  // We need separate allow_ubsan_check intrinsics because they have separately
-  // specified cutoffs.
-  // This expression looks expensive but will be simplified after
-  // LowerAllowCheckPass.
-  for (auto &[Check, Ord] : Checked) {
-    llvm::Value *GuardedCheck = Check;
-    if (CGM.getCodeGenOpts().SanitizeSkipHotCutoffs[Ord] > 0) {
-      llvm::Value *Allow = Builder.CreateCall(
-          CGM.getIntrinsic(llvm::Intrinsic::allow_ubsan_check),
-          llvm::ConstantInt::get(CGM.Int8Ty, Ord));
-      GuardedCheck = Builder.CreateOr(Check, Builder.CreateNot(Allow));
-    }
-
-    // -fsanitize-trap= overrides -fsanitize-recover=.
-    llvm::Value *&Cond = CGM.getCodeGenOpts().SanitizeTrap.has(Ord) ? TrapCond
-                         : CGM.getCodeGenOpts().SanitizeRecover.has(Ord)
-                             ? RecoverableCond
-                             : FatalCond;
-    Cond = Cond ? Builder.CreateAnd(Cond, GuardedCheck) : GuardedCheck;
-
-    if (!CGM.getCodeGenOpts().SanitizeMergeHandlers.has(Ord))
-      NoMerge = true;
-  }
-
-  if (TrapCond)
-    EmitTrapCheck(TrapCond, CheckHandler, NoMerge, TR);
-  if (!FatalCond && !RecoverableCond)
-    return;
-
-  llvm::Value *JointCond;
-  if (FatalCond && RecoverableCond)
-    JointCond = Builder.CreateAnd(FatalCond, RecoverableCond);
-  else
-    JointCond = FatalCond ? FatalCond : RecoverableCond;
-  assert(JointCond);
-
-  CheckRecoverableKind RecoverKind = getRecoverableKind(Checked[0].second);
-  assert(SanOpts.has(Checked[0].second));
-#ifndef NDEBUG
-  for (int i = 1, n = Checked.size(); i < n; ++i) {
-    assert(RecoverKind == getRecoverableKind(Checked[i].second) &&
-           "All recoverable kinds in a single check must be same!");
-    assert(SanOpts.has(Checked[i].second));
-  }
-#endif
-
-  llvm::BasicBlock *Cont = createBasicBlock("cont");
-  llvm::BasicBlock *Handlers = createBasicBlock("handler." + CheckName);
-  llvm::Instruction *Branch = Builder.CreateCondBr(JointCond, Cont, Handlers);
-  // Give hint that we very much don't expect to execute the handler
-  llvm::MDBuilder MDHelper(getLLVMContext());
-  llvm::MDNode *Node = MDHelper.createLikelyBranchWeights();
-  Branch->setMetadata(llvm::LLVMContext::MD_prof, Node);
-  EmitBlock(Handlers);
-
-  // Clear arguments for the MinimalRuntime handler.
-  if (CGM.getCodeGenOpts().SanitizeMinimalRuntime) {
-    StaticArgs = {};
-    DynamicArgs = {};
-  }
-
-  // Handler functions take an i8* pointing to the (handler-specific) static
-  // information block, followed by a sequence of intptr_t arguments
-  // representing operand values.
-  SmallVector<llvm::Value *, 4> Args;
-  SmallVector<llvm::Type *, 4> ArgTypes;
-
-  Args.reserve(DynamicArgs.size() + 1);
-  ArgTypes.reserve(DynamicArgs.size() + 1);
-
-  // Emit handler arguments and create handler function type.
-  if (!StaticArgs.empty()) {
-    llvm::Constant *Info = llvm::ConstantStruct::getAnon(StaticArgs);
-    auto *InfoPtr = new llvm::GlobalVariable(
-        CGM.getModule(), Info->getType(),
-        // Non-constant global is used in a handler to deduplicate reports.
-        // TODO: change deduplication logic and make it constant.
-        /*isConstant=*/false, llvm::GlobalVariable::PrivateLinkage, Info, "",
-        nullptr, llvm::GlobalVariable::NotThreadLocal,
-        CGM.getDataLayout().getDefaultGlobalsAddressSpace());
-    InfoPtr->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-    CGM.getSanitizerMetadata()->disableSanitizerForGlobal(InfoPtr);
-    Args.push_back(Builder.CreateAddrSpaceCast(InfoPtr, CGM.VoidPtrTy));
-    ArgTypes.push_back(CGM.VoidPtrTy);
-  }
-
-  for (llvm::Value *DynamicArg : DynamicArgs) {
-    Args.push_back(EmitCheckValue(DynamicArg));
-    ArgTypes.push_back(IntPtrTy);
-  }
-
-  llvm::FunctionType *FnType =
-    llvm::FunctionType::get(CGM.VoidTy, ArgTypes, false);
-
-  if (!FatalCond || !RecoverableCond) {
-    // Simple case: we need to generate a single handler call, either
-    // fatal, or non-fatal.
-    emitCheckHandlerCall(*this, FnType, Args, CheckHandler, RecoverKind,
-                         (FatalCond != nullptr), Cont, NoMerge);
-  } else {
-    // Emit two handler calls: first one for set of unrecoverable checks,
-    // another one for recoverable.
-    llvm::BasicBlock *NonFatalHandlerBB =
-        createBasicBlock("non_fatal." + CheckName);
-    llvm::BasicBlock *FatalHandlerBB = createBasicBlock("fatal." + CheckName);
-    Builder.CreateCondBr(FatalCond, NonFatalHandlerBB, FatalHandlerBB);
-    EmitBlock(FatalHandlerBB);
-    emitCheckHandlerCall(*this, FnType, Args, CheckHandler, RecoverKind, true,
-                         NonFatalHandlerBB, NoMerge);
-    EmitBlock(NonFatalHandlerBB);
-    emitCheckHandlerCall(*this, FnType, Args, CheckHandler, RecoverKind, false,
-                         Cont, NoMerge);
-  }
-
-  EmitBlock(Cont);
-}
-
-void CodeGenFunction::EmitCfiSlowPathCheck(
-    SanitizerKind::SanitizerOrdinal Ordinal, llvm::Value *Cond,
-    llvm::ConstantInt *TypeId, llvm::Value *Ptr,
-    ArrayRef<llvm::Constant *> StaticArgs) {
-  llvm::BasicBlock *Cont = createBasicBlock("cfi.cont");
-
-  llvm::BasicBlock *CheckBB = createBasicBlock("cfi.slowpath");
-  llvm::CondBrInst *BI = Builder.CreateCondBr(Cond, Cont, CheckBB);
-
-  llvm::MDBuilder MDHelper(getLLVMContext());
-  llvm::MDNode *Node = MDHelper.createLikelyBranchWeights();
-  BI->setMetadata(llvm::LLVMContext::MD_prof, Node);
-
-  EmitBlock(CheckBB);
-
-  bool WithDiag = !CGM.getCodeGenOpts().SanitizeTrap.has(Ordinal);
-
-  llvm::CallInst *CheckCall;
-  llvm::FunctionCallee SlowPathFn;
-  if (WithDiag) {
-    llvm::Constant *Info = llvm::ConstantStruct::getAnon(StaticArgs);
-    auto *InfoPtr =
-        new llvm::GlobalVariable(CGM.getModule(), Info->getType(), false,
-                                 llvm::GlobalVariable::PrivateLinkage, Info);
-    InfoPtr->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-    CGM.getSanitizerMetadata()->disableSanitizerForGlobal(InfoPtr);
-
-    SlowPathFn = CGM.getModule().getOrInsertFunction(
-        "__cfi_slowpath_diag",
-        llvm::FunctionType::get(VoidTy, {Int64Ty, Int8PtrTy, Int8PtrTy},
-                                false));
-    CheckCall = Builder.CreateCall(SlowPathFn, {TypeId, Ptr, InfoPtr});
-  } else {
-    SlowPathFn = CGM.getModule().getOrInsertFunction(
-        "__cfi_slowpath",
-        llvm::FunctionType::get(VoidTy, {Int64Ty, Int8PtrTy}, false));
-    CheckCall = Builder.CreateCall(SlowPathFn, {TypeId, Ptr});
-  }
-
-  CGM.setDSOLocal(
-      cast<llvm::GlobalValue>(SlowPathFn.getCallee()->stripPointerCasts()));
-  CheckCall->setDoesNotThrow();
-
-  EmitBlock(Cont);
-}
-
-// Emit a stub for __cfi_check function so that the linker knows about this
-// symbol in LTO mode.
-void CodeGenFunction::EmitCfiCheckStub() {
-  llvm::Module *M = &CGM.getModule();
-  ASTContext &C = getContext();
-  QualType QInt64Ty = C.getIntTypeForBitwidth(64, false);
-
-  auto *ArgCallsiteTypeId =
-      ImplicitParamDecl::Create(C, QInt64Ty, ImplicitParamKind::Other);
-  auto *ArgAddr =
-      ImplicitParamDecl::Create(C, C.VoidPtrTy, ImplicitParamKind::Other);
-  auto *ArgCFICheckFailData =
-      ImplicitParamDecl::Create(C, C.VoidPtrTy, ImplicitParamKind::Other);
-  FunctionArgList FnArgs{ArgCallsiteTypeId, ArgAddr, ArgCFICheckFailData};
-  const CGFunctionInfo &FI =
-      CGM.getTypes().arrangeBuiltinFunctionDeclaration(C.VoidTy, FnArgs);
-
-  llvm::Function *F = llvm::Function::Create(
-      llvm::FunctionType::get(VoidTy, {Int64Ty, VoidPtrTy, VoidPtrTy}, false),
-      llvm::GlobalValue::WeakAnyLinkage, "__cfi_check", M);
-  CGM.SetLLVMFunctionAttributes(GlobalDecl(), FI, F, /*IsThunk=*/false);
-  CGM.SetLLVMFunctionAttributesForDefinition(nullptr, F);
-  F->setAlignment(llvm::Align(4096));
-  CGM.setDSOLocal(F);
-
-  llvm::LLVMContext &Ctx = M->getContext();
-  llvm::BasicBlock *BB = llvm::BasicBlock::Create(Ctx, "entry", F);
-  // CrossDSOCFI pass is not executed if there is no executable code.
-  SmallVector<llvm::Value*> Args{F->getArg(2), F->getArg(1)};
-  llvm::CallInst::Create(M->getFunction("__cfi_check_fail"), Args, "", BB);
-  llvm::ReturnInst::Create(Ctx, nullptr, BB);
-}
-
-// This function is basically a switch over the CFI failure kind, which is
-// extracted from CFICheckFailData (1st function argument). Each case is either
-// llvm.trap or a call to one of the two runtime handlers, based on
-// -fsanitize-trap and -fsanitize-recover settings.  Default case (invalid
-// failure kind) traps, but this should really never happen.  CFICheckFailData
-// can be nullptr if the calling module has -fsanitize-trap behavior for this
-// check kind; in this case __cfi_check_fail traps as well.
-void CodeGenFunction::EmitCfiCheckFail() {
-  auto CheckHandler = SanitizerHandler::CFICheckFail;
-  // TODO: the SanitizerKind is not yet determined for this check (and might
-  // not even be available, if Data == nullptr). However, we still want to
-  // annotate the instrumentation. We approximate this by using all the CFI
-  // kinds.
-  SanitizerDebugLocation SanScope(
-      this,
-      {SanitizerKind::SO_CFIVCall, SanitizerKind::SO_CFINVCall,
-       SanitizerKind::SO_CFIDerivedCast, SanitizerKind::SO_CFIUnrelatedCast,
-       SanitizerKind::SO_CFIICall},
-      CheckHandler);
-  auto *ArgData = ImplicitParamDecl::Create(
-      getContext(), getContext().VoidPtrTy, ImplicitParamKind::Other);
-  auto *ArgAddr = ImplicitParamDecl::Create(
-      getContext(), getContext().VoidPtrTy, ImplicitParamKind::Other);
-
-  FunctionArgList Args{ArgData, ArgAddr};
-  const CGFunctionInfo &FI =
-    CGM.getTypes().arrangeBuiltinFunctionDeclaration(getContext().VoidTy, Args);
-
-  llvm::Function *F = llvm::Function::Create(
-      llvm::FunctionType::get(VoidTy, {VoidPtrTy, VoidPtrTy}, false),
-      llvm::GlobalValue::WeakODRLinkage, "__cfi_check_fail", &CGM.getModule());
-
-  CGM.SetLLVMFunctionAttributes(GlobalDecl(), FI, F, /*IsThunk=*/false);
-  CGM.SetLLVMFunctionAttributesForDefinition(nullptr, F);
-  F->setVisibility(llvm::GlobalValue::HiddenVisibility);
-
-  StartFunction(GlobalDecl(), CGM.getContext().VoidTy, F, FI, Args,
-                SourceLocation());
-
-  ApplyDebugLocation ADL = ApplyDebugLocation::CreateArtificial(*this);
-
-  // This function is not affected by NoSanitizeList. This function does
-  // not have a source location, but "src:*" would still apply. Revert any
-  // changes to SanOpts made in StartFunction.
-  SanOpts = CGM.getLangOpts().Sanitize;
-
-  llvm::Value *Data =
-      EmitLoadOfScalar(GetAddrOfLocalVar(ArgData), /*Volatile=*/false,
-                       CGM.getContext().VoidPtrTy, ArgData->getLocation());
-  llvm::Value *Addr =
-      EmitLoadOfScalar(GetAddrOfLocalVar(ArgAddr), /*Volatile=*/false,
-                       CGM.getContext().VoidPtrTy, ArgAddr->getLocation());
-
-  // Data == nullptr means the calling module has trap behaviour for this check.
-  llvm::Value *DataIsNotNullPtr =
-      Builder.CreateICmpNE(Data, llvm::ConstantPointerNull::get(Int8PtrTy));
-  // TODO: since there is no data, we don't know the CheckKind, and therefore
-  // cannot inspect CGM.getCodeGenOpts().SanitizeMergeHandlers. We default to
-  // NoMerge = false. Users can disable merging by disabling optimization.
-  EmitTrapCheck(DataIsNotNullPtr, SanitizerHandler::CFICheckFail,
-                /*NoMerge=*/false);
-
-  llvm::StructType *SourceLocationTy =
-      llvm::StructType::get(VoidPtrTy, Int32Ty, Int32Ty);
-  llvm::StructType *CfiCheckFailDataTy =
-      llvm::StructType::get(Int8Ty, SourceLocationTy, VoidPtrTy);
-
-  llvm::Value *V = Builder.CreateConstGEP2_32(
-      CfiCheckFailDataTy, Builder.CreatePointerCast(Data, DefaultPtrTy), 0, 0);
-
-  Address CheckKindAddr(V, Int8Ty, getIntAlign());
-  llvm::Value *CheckKind = Builder.CreateLoad(CheckKindAddr);
-
-  llvm::Value *AllVtables = llvm::MetadataAsValue::get(
-      CGM.getLLVMContext(),
-      llvm::MDString::get(CGM.getLLVMContext(), "all-vtables"));
-  llvm::Value *ValidVtable = Builder.CreateZExt(
-      Builder.CreateCall(CGM.getIntrinsic(llvm::Intrinsic::type_test),
-                         {Addr, AllVtables}),
-      IntPtrTy);
-
-  const std::pair<int, SanitizerKind::SanitizerOrdinal> CheckKinds[] = {
-      {CFITCK_VCall, SanitizerKind::SO_CFIVCall},
-      {CFITCK_NVCall, SanitizerKind::SO_CFINVCall},
-      {CFITCK_DerivedCast, SanitizerKind::SO_CFIDerivedCast},
-      {CFITCK_UnrelatedCast, SanitizerKind::SO_CFIUnrelatedCast},
-      {CFITCK_ICall, SanitizerKind::SO_CFIICall}};
-
-  for (auto CheckKindOrdinalPair : CheckKinds) {
-    int Kind = CheckKindOrdinalPair.first;
-    SanitizerKind::SanitizerOrdinal Ordinal = CheckKindOrdinalPair.second;
-
-    // TODO: we could apply SanitizerAnnotateDebugInfo(Ordinal) instead of
-    //       relying on the SanitizerScope with all CFI ordinals
-
-    llvm::Value *Cond =
-        Builder.CreateICmpNE(CheckKind, llvm::ConstantInt::get(Int8Ty, Kind));
-    if (CGM.getLangOpts().Sanitize.has(Ordinal))
-      EmitCheck(std::make_pair(Cond, Ordinal), SanitizerHandler::CFICheckFail,
-                {}, {Data, Addr, ValidVtable});
-    else
-      // TODO: we can't rely on CGM.getCodeGenOpts().SanitizeMergeHandlers.
-      // Although the compiler allows SanitizeMergeHandlers to be set
-      // independently of CGM.getLangOpts().Sanitize, Driver/SanitizerArgs.cpp
-      // requires that SanitizeMergeHandlers is a subset of Sanitize.
-      EmitTrapCheck(Cond, CheckHandler, /*NoMerge=*/false);
-  }
-
-  FinishFunction();
-  // The only reference to this function will be created during LTO link.
-  // Make sure it survives until then.
-  CGM.addUsedGlobal(F);
-}
-
-void CodeGenFunction::EmitUnreachable(SourceLocation Loc) {
-  if (SanOpts.has(SanitizerKind::Unreachable)) {
-    auto CheckOrdinal = SanitizerKind::SO_Unreachable;
-    auto CheckHandler = SanitizerHandler::BuiltinUnreachable;
-    SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-    EmitCheck(std::make_pair(static_cast<llvm::Value *>(Builder.getFalse()),
-                             CheckOrdinal),
-              CheckHandler, EmitCheckSourceLocation(Loc), {});
-  }
-  Builder.CreateUnreachable();
-}
-
 void CodeGenFunction::EmitTrapCheck(llvm::Value *Checked,
-                                    SanitizerHandler CheckHandlerID,
-                                    bool NoMerge, const TrapReason *TR) {
+                                    SanitizerHandler CheckHandlerID) {
   llvm::BasicBlock *Cont = createBasicBlock("cont");
 
   // If we're optimizing, collapse all calls to trap down to just one per
@@ -4141,29 +2815,14 @@ void CodeGenFunction::EmitTrapCheck(llvm::Value *Checked,
   llvm::BasicBlock *&TrapBB = TrapBBs[CheckHandlerID];
 
   llvm::DILocation *TrapLocation = Builder.getCurrentDebugLocation();
-  llvm::StringRef TrapMessage;
-  llvm::StringRef TrapCategory;
-  auto DebugTrapReasonKind = CGM.getCodeGenOpts().getSanitizeDebugTrapReasons();
-  if (TR && !TR->isEmpty() &&
-      DebugTrapReasonKind ==
-          CodeGenOptions::SanitizeDebugTrapReasonKind::Detailed) {
-    TrapMessage = TR->getMessage();
-    TrapCategory = TR->getCategory();
-  } else {
-    TrapMessage = GetUBSanTrapForHandler(CheckHandlerID);
-    TrapCategory = "Undefined Behavior Sanitizer";
-  }
-
-  if (getDebugInfo() && !TrapMessage.empty() &&
-      DebugTrapReasonKind !=
-          CodeGenOptions::SanitizeDebugTrapReasonKind::None &&
-      TrapLocation) {
+  llvm::StringRef TrapMessage = GetUBSanTrapForHandler(CheckHandlerID);
+  if (getDebugInfo() && !TrapMessage.empty() && TrapLocation) {
     TrapLocation = getDebugInfo()->CreateTrapFailureMessageFor(
-        TrapLocation, TrapCategory, TrapMessage);
+        TrapLocation, "Undefined Behavior Sanitizer", TrapMessage);
   }
 
-  NoMerge = NoMerge || !CGM.getCodeGenOpts().isOptimizedBuild() ||
-            (CurCodeDecl && CurCodeDecl->hasAttr<OptimizeNoneAttr>());
+  bool NoMerge = !CGM.getCodeGenOpts().isOptimizedBuild() ||
+                 (CurCodeDecl && CurCodeDecl->hasAttr<OptimizeNoneAttr>());
 
   llvm::MDBuilder MDHelper(getLLVMContext());
   if (TrapBB && !NoMerge) {
@@ -4182,14 +2841,9 @@ void CodeGenFunction::EmitTrapCheck(llvm::Value *Checked,
 
     ApplyDebugLocation applyTrapDI(*this, TrapLocation);
 
-    llvm::CallInst *TrapCall;
-    if (CGM.getCodeGenOpts().SanitizeTrapLoop)
-      TrapCall =
-          Builder.CreateCall(CGM.getIntrinsic(llvm::Intrinsic::looptrap));
-    else
-      TrapCall = Builder.CreateCall(
-          CGM.getIntrinsic(llvm::Intrinsic::ubsantrap),
-          llvm::ConstantInt::get(CGM.Int8Ty, CheckHandlerID));
+    llvm::CallInst *TrapCall = Builder.CreateCall(
+        CGM.getIntrinsic(llvm::Intrinsic::ubsantrap),
+        llvm::ConstantInt::get(CGM.Int8Ty, CheckHandlerID));
 
     if (!CGM.getCodeGenOpts().TrapFuncName.empty()) {
       auto A = llvm::Attribute::get(getLLVMContext(), "trap-func-name",
@@ -4264,15 +2918,7 @@ Address CodeGenFunction::EmitArrayToPointerDecay(const Expr *E,
     assert(isa<llvm::ArrayType>(Addr.getElementType()) &&
            "Expected pointer to array");
 
-    if (getLangOpts().EmitLogicalPointer) {
-      // Array-to-pointer decay for an SGEP is a no-op as we don't do any
-      // logical indexing. See #179951 for some additional context.
-      auto *SGEP =
-          Builder.CreateStructuredGEP(NewTy, Addr.emitRawPointer(*this), {});
-      Addr = Address(SGEP, NewTy, Addr.getAlignment(), Addr.isKnownNonNull());
-    } else {
-      Addr = Builder.CreateConstArrayGEP(Addr, 0, "arraydecay");
-    }
+    Addr = Builder.CreateConstArrayGEP(Addr, 0, "arraydecay");
   }
 
   // The result of this decay conversion points to an array element within the
@@ -4309,15 +2955,10 @@ static llvm::Value *emitArraySubscriptGEP(CodeGenFunction &CGF,
                                           ArrayRef<llvm::Value*> indices,
                                           bool inbounds,
                                           bool signedIndices,
-                                          SourceLocation loc,
                                     const llvm::Twine &name = "arrayidx") {
-  if (inbounds && CGF.getLangOpts().EmitLogicalPointer)
-    return CGF.Builder.CreateStructuredGEP(elemType, ptr, indices);
-
   if (inbounds) {
-    return CGF.EmitCheckedInBoundsGEP(elemType, ptr, indices, signedIndices,
-                                      CodeGenFunction::NotSubtraction, loc,
-                                      name);
+    return CGF.EmitInBoundsGEP(elemType, ptr, indices, signedIndices,
+                               CodeGenFunction::NotSubtraction, name);
   } else {
     return CGF.Builder.CreateGEP(elemType, ptr, indices, name);
   }
@@ -4325,21 +2966,12 @@ static llvm::Value *emitArraySubscriptGEP(CodeGenFunction &CGF,
 
 static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
                                      ArrayRef<llvm::Value *> indices,
-                                     llvm::Type *arrayType,
                                      llvm::Type *elementType, bool inbounds,
-                                     bool signedIndices, SourceLocation loc,
-                                     CharUnits align,
+                                     bool signedIndices, CharUnits align,
                                      const llvm::Twine &name = "arrayidx") {
-  if (inbounds && CGF.getLangOpts().EmitLogicalPointer)
-    return RawAddress(CGF.Builder.CreateStructuredGEP(arrayType,
-                                                      addr.emitRawPointer(CGF),
-                                                      indices.drop_front()),
-                      elementType, align);
-
   if (inbounds) {
-    return CGF.EmitCheckedInBoundsGEP(addr, indices, elementType, signedIndices,
-                                      CodeGenFunction::NotSubtraction, loc,
-                                      align, name);
+    return CGF.EmitInBoundsGEP(addr, indices, elementType, signedIndices,
+                               CodeGenFunction::NotSubtraction, align, name);
   } else {
     return CGF.Builder.CreateGEP(addr, indices, elementType, align, name);
   }
@@ -4374,10 +3006,8 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   if (!LastIndex ||
       !CGF.IsInPreservedAIRegion) {
     addr = emitArraySubscriptGEP(CGF, addr, indices,
-                                 arrayType ? CGF.ConvertTypeForMem(*arrayType)
-                                           : nullptr,
                                  CGF.ConvertTypeForMem(eltType), inbounds,
-                                 signedIndices, loc, eltAlign, name);
+                                 signedIndices, eltAlign, name);
     return addr;
   } else {
     // Remember the original array subscript for bpf target
@@ -4393,183 +3023,7 @@ static Address emitArraySubscriptGEP(CodeGenFunction &CGF, Address addr,
   return Address(eltPtr, CGF.ConvertTypeForMem(eltType), eltAlign);
 }
 
-namespace {
-
-/// StructFieldAccess is a simple visitor class to grab the first l-value to
-/// r-value cast Expr.
-struct StructFieldAccess
-    : public ConstStmtVisitor<StructFieldAccess, const Expr *> {
-  const Expr *VisitCastExpr(const CastExpr *E) {
-    if (E->getCastKind() == CK_LValueToRValue)
-      return E;
-    return Visit(E->getSubExpr());
-  }
-  const Expr *VisitParenExpr(const ParenExpr *E) {
-    return Visit(E->getSubExpr());
-  }
-};
-
-} // end anonymous namespace
-
-/// Returns the relative offset difference between \p FD1 and \p FD2.
-/// \code
-///   offsetof(struct foo, FD1) - offsetof(struct foo, FD2)
-/// \endcode
-/// Both fields must be within the same struct.
-static std::optional<int64_t> getOffsetDifferenceInBits(CodeGenFunction &CGF,
-                                                        const FieldDecl *FD1,
-                                                        const FieldDecl *FD2) {
-  const RecordDecl *FD1OuterRec =
-      FD1->getParent()->getOuterLexicalRecordContext();
-  const RecordDecl *FD2OuterRec =
-      FD2->getParent()->getOuterLexicalRecordContext();
-
-  if (FD1OuterRec != FD2OuterRec)
-    // Fields must be within the same RecordDecl.
-    return std::optional<int64_t>();
-
-  int64_t FD1Offset = 0;
-  if (!getFieldOffsetInBits(CGF, FD1OuterRec, FD1, FD1Offset))
-    return std::optional<int64_t>();
-
-  int64_t FD2Offset = 0;
-  if (!getFieldOffsetInBits(CGF, FD2OuterRec, FD2, FD2Offset))
-    return std::optional<int64_t>();
-
-  return std::make_optional<int64_t>(FD1Offset - FD2Offset);
-}
-
-/// Convert a '__sized_by' byte-count bound to an element-count bound so it can
-/// be compared against an element index. \p BoundsVal is the loaded byte count
-/// and \p PointeeTy is the pointer's pointee type. Returns \p BoundsVal
-/// unchanged when no scaling is needed, otherwise returns a new `llvm::Value*`
-/// that is element count.
-static llvm::Value *convertSizedByBoundToElementCount(CodeGenFunction &CGF,
-                                                      llvm::Value *BoundsVal,
-                                                      QualType PointeeTy,
-                                                      bool CountSigned) {
-  assert(BoundsVal->getType()->isIntegerTy());
-  assert(!PointeeTy.isNull() && "pointee type is never null");
-  assert(!PointeeTy->isFunctionType() &&
-         "Sema guarantees a '__sized_by' pointee is a non-function type");
-
-  if (PointeeTy->isIncompleteType()) {
-    // Sema enforces that only 'void' can be subscripted here (GNU extension,
-    // 1-byte stride), so the byte count already equals the element count.
-    assert(PointeeTy->isVoidType() && "expected a 'void' incomplete pointee");
-    return BoundsVal;
-  }
-
-  CharUnits ElemSize = CGF.getContext().getTypeSizeInChars(PointeeTy);
-  if (ElemSize <= CharUnits::One())
-    return BoundsVal;
-
-  int64_t ElemSizeQ = ElemSize.getQuantity();
-  unsigned CountWidth = BoundsVal->getType()->getIntegerBitWidth();
-
-  // The divisor must be representable in the count field's type.
-  bool ElemSizeFits =
-      CountSigned ? llvm::isIntN(CountWidth, ElemSizeQ)
-                  : llvm::isUIntN(CountWidth, static_cast<uint64_t>(ElemSizeQ));
-  if (!ElemSizeFits)
-    // No whole element fits in any representable byte count. Use a bound of 0
-    // to always trap.
-    // FIXME: Sema should just reject this (#223525).
-    return llvm::ConstantInt::get(BoundsVal->getType(), 0);
-
-  llvm::Value *ElemSizeV =
-      llvm::ConstantInt::get(BoundsVal->getType(), ElemSizeQ);
-  // Use signed division for a signed count field so a negative byte count stays
-  // non-positive and is still rejected by the negative-bounds guard in
-  // EmitBoundsCheckImpl (unsigned division would turn it into a large positive
-  // count).
-  return CountSigned ? CGF.Builder.CreateSDiv(BoundsVal, ElemSizeV)
-                     : CGF.Builder.CreateUDiv(BoundsVal, ElemSizeV);
-}
-
-/// EmitCountedByBoundsChecking - If the array being accessed has a "counted_by"
-/// attribute, generate bounds checking code. The "count" field is at the top
-/// level of the struct or in an anonymous struct, that's also at the top level.
-/// Future expansions may allow the "count" to reside at any place in the
-/// struct, but the value of "counted_by" will be a "simple" path to the count,
-/// i.e. "a.b.count", so we shouldn't need the full force of EmitLValue or
-/// similar to emit the correct GEP.
-void CodeGenFunction::EmitCountedByBoundsChecking(
-    const Expr *ArrayExpr, QualType ArrayType, Address ArrayInst,
-    QualType IndexType, llvm::Value *IndexVal, bool Accessed,
-    bool FlexibleArray) {
-  const auto *ME = dyn_cast<MemberExpr>(ArrayExpr->IgnoreImpCasts());
-  if (!ME || !ME->getMemberDecl()->getType()->isCountAttributedType())
-    return;
-
-  const LangOptions::StrictFlexArraysLevelKind StrictFlexArraysLevel =
-      getLangOpts().getStrictFlexArraysLevel();
-  if (FlexibleArray &&
-      !ME->isFlexibleArrayMemberLike(getContext(), StrictFlexArraysLevel))
-    return;
-
-  const FieldDecl *FD = cast<FieldDecl>(ME->getMemberDecl());
-  const FieldDecl *CountFD = FD->findCountedByField();
-  if (!CountFD)
-    return;
-
-  if (std::optional<int64_t> Diff =
-          getOffsetDifferenceInBits(*this, CountFD, FD)) {
-    if (!ArrayInst.isValid()) {
-      // An invalid Address indicates we're checking a pointer array access.
-      // Emit the checked L-Value here.
-      LValue LV = EmitCheckedLValue(ArrayExpr, TCK_MemberAccess);
-      ArrayInst = LV.getAddress();
-    }
-
-    // FIXME: The 'static_cast' is necessary, otherwise the result turns into a
-    // uint64_t, which messes things up if we have a negative offset difference.
-    Diff = *Diff / static_cast<int64_t>(CGM.getContext().getCharWidth());
-
-    // Create a GEP with the byte offset between the counted object and the
-    // count and use that to load the count value.
-    Address CountAddr = Builder.CreatePointerBitCastOrAddrSpaceCast(
-        ArrayInst, Int8PtrTy, Int8Ty);
-
-    llvm::Type *BoundsType = ConvertType(CountFD->getType());
-    llvm::Value *BoundsVal =
-        Builder.CreateInBoundsGEP(Int8Ty, CountAddr.emitRawPointer(*this),
-                                  Builder.getInt32(*Diff), ".counted_by.gep");
-    BoundsVal = Builder.CreateAlignedLoad(BoundsType, BoundsVal, getIntAlign(),
-                                          ".counted_by.load");
-
-    const auto *CountAttributedTy = FD->getType()->getAs<CountAttributedType>();
-    assert(CountAttributedTy && "expected FD to have a CountAttributedType");
-
-    // For the '_or_null' variants a null pointer describes no accessible
-    // memory, so treat the bound as 0 when the pointer is null; any access then
-    // traps.
-    if (CountAttributedTy->isOrNull()) {
-      // Load the pointer from its address rather than re-emitting the
-      // member expression, which would re-evaluate a side-effecting base.
-      llvm::Value *Ptr = Builder.CreateLoad(ArrayInst);
-      llvm::Value *IsNull = Builder.CreateIsNull(Ptr);
-      BoundsVal = Builder.CreateSelect(
-          IsNull, llvm::ConstantInt::get(BoundsType, 0), BoundsVal);
-    }
-
-    // For '__sized_by' the loaded bound is a byte count. Convert it to an
-    // element count by dividing by the element size so the check can compare
-    // the (element) index directly. '__counted_by' already counts elements so
-    // needs no special handling.
-    if (CountAttributedTy->isCountInBytes())
-      BoundsVal = convertSizedByBoundToElementCount(
-          *this, BoundsVal, ArrayType->getPointeeType(),
-          CountFD->getType()->isSignedIntegerOrEnumerationType());
-
-    // Now emit the bounds checking.
-    EmitBoundsCheckImpl(ArrayExpr, ArrayType, IndexVal, IndexType, BoundsVal,
-                        CountFD->getType(), Accessed);
-  }
-}
-
-LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
-                                               bool Accessed) {
+LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E) {
   // The index must always be an integer, which is not an aggregate.  Emit it
   // in lexical order (this complexity is, sadly, required by C++17).
   llvm::Value *IdxPre =
@@ -4585,9 +3039,6 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
     QualType IdxTy = E->getIdx()->getType();
     bool IdxSigned = IdxTy->isSignedIntegerOrEnumerationType();
     SignedIndices |= IdxSigned;
-
-    if (SanOpts.has(SanitizerKind::ArrayBounds))
-      EmitBoundsCheck(E, E->getBase(), Idx, IdxTy, Accessed);
 
     // Extend or truncate the index type to 32 or 64-bits.
     if (Promote && Idx->getType() != IntPtrTy)
@@ -4676,7 +3127,7 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
       getArrayElementAlign(Addr.getAlignment(), Idx, InterfaceSize);
     llvm::Value *EltPtr =
         emitArraySubscriptGEP(*this, Int8Ty, Addr.emitRawPointer(*this),
-                              ScaledIdx, false, SignedIndices, E->getExprLoc());
+                              ScaledIdx, false, SignedIndices);
     Addr = Address(EltPtr, OrigBaseElemTy, EltAlign);
   } else if (const Expr *Array = isSimpleArrayDecayOperand(E->getBase())) {
     // If this is A[i] where A is an array, the frontend will have decayed the
@@ -4685,19 +3136,8 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
     // "gep x, i" here.  Emit one "gep A, 0, i".
     assert(Array->getType()->isArrayType() &&
            "Array to pointer decay must have array source type!");
-    LValue ArrayLV;
-    // For simple multidimensional array indexing, set the 'accessed' flag for
-    // better bounds-checking of the base expression.
-    if (const auto *ASE = dyn_cast<ArraySubscriptExpr>(Array))
-      ArrayLV = EmitArraySubscriptExpr(ASE, /*Accessed*/ true);
-    else
-      ArrayLV = EmitLValue(Array);
+    LValue ArrayLV = EmitLValue(Array);
     auto *Idx = EmitIdxAfterBase(/*Promote*/true);
-
-    if (SanOpts.has(SanitizerKind::ArrayBounds))
-      EmitCountedByBoundsChecking(Array, Array->getType(), ArrayLV.getAddress(),
-                                  E->getIdx()->getType(), Idx, Accessed,
-                                  /*FlexibleArray=*/true);
 
     // Propagate the alignment from the array itself to the result.
     QualType arrayType = Array->getType();
@@ -4733,59 +3173,14 @@ LValue CodeGenFunction::EmitArraySubscriptExpr(const ArraySubscriptExpr *E,
           getContext().getTypeSizeInChars(E->getType()).getQuantity();
     }
   } else {
-    // Find the load of a 'counted_by' pointer field (e.g. 'p->buf' in
-    // 'p->buf[i]') whose count bounds this access.
-    const CastExpr *CountedByLoad = nullptr;
-    const MemberExpr *CountedByME = nullptr;
-    if (SanOpts.has(SanitizerKind::ArrayBounds)) {
-      StructFieldAccess Visitor;
-      if (const auto *CE =
-              dyn_cast_if_present<CastExpr>(Visitor.Visit(E->getBase()));
-          CE && CE->getCastKind() == CK_LValueToRValue) {
-        const auto *ME = dyn_cast<MemberExpr>(CE->getSubExpr());
-        if (ME && ME->getMemberDecl()->getType()->isCountAttributedType()) {
-          CountedByLoad = CE;
-          CountedByME = ME;
-        }
-      }
-    }
-
-    // The bounds check locates the count relative to the pointer field's
-    // address. Record the field's l-value while the base is emitted, so that
-    // the struct base (which may have side-effects, e.g. 'get()->buf[i]' or
-    // 'p++->buf[i]') isn't evaluated a second time for the check. The base
-    // itself is emitted exactly as it is without the sanitizer, so the load
-    // keeps its debug location, '__ptrauth' authentication, 'align_value'
-    // assumption, and so on.
-    LoadedLValueCapture FieldCapture{CountedByME, std::nullopt};
-    Address BaseAddr = Address::invalid();
-    {
-      llvm::SaveAndRestore SavedCapture(CurLoadedLValueCapture,
-                                        CountedByME ? &FieldCapture : nullptr);
-      // The base must be a pointer; emit it with an estimate of its alignment.
-      BaseAddr =
-          EmitPointerWithAlignment(E->getBase(), &EltBaseInfo, &EltTBAAInfo);
-    }
-
-    Address CountedByFieldAddr =
-        FieldCapture.LV ? FieldCapture.LV->getAddress() : Address::invalid();
-
+    // The base must be a pointer; emit it with an estimate of its alignment.
+    Address BaseAddr =
+        EmitPointerWithAlignment(E->getBase(), &EltBaseInfo, &EltTBAAInfo);
     auto *Idx = EmitIdxAfterBase(/*Promote*/true);
     QualType ptrType = E->getBase()->getType();
     Addr = emitArraySubscriptGEP(*this, BaseAddr, Idx, E->getType(),
                                  !getLangOpts().PointerOverflowDefined,
                                  SignedIndices, E->getExprLoc(), &ptrType);
-
-    // If the field wasn't loaded through ScalarExprEmitter (e.g. it was
-    // constant folded), EmitCountedByBoundsChecking re-emits the field's
-    // l-value. That only recomputes the field's address, so it's safe unless
-    // the struct base has side-effects. In that case skip the check rather
-    // than evaluating the base twice.
-    if (CountedByME && (CountedByFieldAddr.isValid() ||
-                        !CountedByME->getBase()->HasSideEffects(getContext())))
-      EmitCountedByBoundsChecking(CountedByLoad, ptrType, CountedByFieldAddr,
-                                  E->getIdx()->getType(), Idx, Accessed,
-                                  /*FlexibleArray=*/false);
   }
 
   LValue LV = MakeAddrLValue(Addr, E->getType(), EltBaseInfo, EltTBAAInfo);
@@ -4918,17 +3313,9 @@ LValue CodeGenFunction::EmitMemberExpr(const MemberExpr *E) {
     TBAAAccessInfo TBAAInfo;
     Address Addr = EmitPointerWithAlignment(BaseExpr, &BaseInfo, &TBAAInfo);
     QualType PtrTy = BaseExpr->getType()->getPointeeType();
-    SanitizerSet SkippedChecks;
-    bool IsBaseCXXThis = IsWrappedCXXThis(BaseExpr);
-    if (IsBaseCXXThis)
-      SkippedChecks.set(SanitizerKind::Alignment, true);
-    if (IsBaseCXXThis || isa<DeclRefExpr>(BaseExpr))
-      SkippedChecks.set(SanitizerKind::Null, true);
-    EmitTypeCheck(TCK_MemberAccess, E->getExprLoc(), Addr, PtrTy,
-                  /*Alignment=*/CharUnits::Zero(), SkippedChecks);
     BaseLV = MakeAddrLValue(Addr, PtrTy, BaseInfo, TBAAInfo);
   } else
-    BaseLV = EmitCheckedLValue(BaseExpr, TCK_MemberAccess);
+    BaseLV = EmitLValue(BaseExpr);
 
   NamedDecl *ND = E->getMemberDecl();
   if (auto *Field = dyn_cast<FieldDecl>(ND)) {
@@ -4975,7 +3362,7 @@ LValue CodeGenFunction::EmitLValueForLambdaField(const FieldDecl *Field,
       const CXXCastPath &BasePathArray = getContext().LambdaCastPaths.at(MD);
       Address Base = GetAddressOfBaseClass(
           LambdaLV.getAddress(), ThisTy, BasePathArray.begin(),
-          BasePathArray.end(), /*NullCheckValue=*/false, SourceLocation());
+          BasePathArray.end(), /*NullCheckValue=*/false);
       CanQualType T = getContext().getCanonicalTagType(LambdaTy);
       LambdaLV = MakeAddrLValue(Base, T);
     }
@@ -5020,15 +3407,6 @@ static Address emitRawAddrOfFieldStorage(CodeGenFunction &CGF, Address base,
 
   unsigned idx =
     CGF.CGM.getTypes().getCGRecordLayout(rec).getLLVMFieldNo(field);
-  llvm::Type *StructType =
-      CGF.CGM.getTypes().getCGRecordLayout(rec).getLLVMType();
-
-  if (CGF.getLangOpts().EmitLogicalPointer)
-    return RawAddress(
-        CGF.Builder.CreateStructuredGEP(StructType, base.emitRawPointer(CGF),
-                                        {CGF.Builder.getSize(idx)}),
-        base.getElementType(), base.getAlignment());
-
   if (!IsInBounds)
     return CGF.Builder.CreateConstGEP2_32(base, 0, idx, field->getName());
 
@@ -5562,7 +3940,7 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
     // Perform the derived-to-base conversion
     Address Base = GetAddressOfBaseClass(
         This, DerivedClassDecl, E->path_begin(), E->path_end(),
-        /*NullCheckValue=*/false, E->getExprLoc());
+        /*NullCheckValue=*/false);
 
     // TODO: Support accesses to members of base classes in TBAA. For now, we
     // conservatively pretend that the complete object is of the base class
@@ -5581,17 +3959,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
         LV.getAddress(), DerivedClassDecl, E->path_begin(), E->path_end(),
         /*NullCheckValue=*/false);
 
-    // C++11 [expr.static.cast]p2: Behavior is undefined if a downcast is
-    // performed and the object is not of the derived type.
-    if (sanitizePerformTypeCheck())
-      EmitTypeCheck(TCK_DowncastReference, E->getExprLoc(), Derived,
-                    E->getType());
-
-    if (SanOpts.has(SanitizerKind::CFIDerivedCast))
-      EmitVTablePtrCheckForCast(E->getType(), Derived,
-                                /*MayBeNull=*/false, CFITCK_DerivedCast,
-                                E->getBeginLoc());
-
     return MakeAddrLValue(Derived, E->getType(), LV.getBaseInfo(),
                           CGM.getTBAAInfoForSubobject(LV, E->getType()));
   }
@@ -5603,11 +3970,6 @@ LValue CodeGenFunction::EmitCastLValue(const CastExpr *E) {
     LValue LV = EmitLValue(E->getSubExpr());
     Address V = LV.getAddress().withElementType(
         ConvertTypeForMem(CE->getTypeAsWritten()->getPointeeType()));
-
-    if (SanOpts.has(SanitizerKind::CFIUnrelatedCast))
-      EmitVTablePtrCheckForCast(E->getType(), V,
-                                /*MayBeNull=*/false, CFITCK_UnrelatedCast,
-                                E->getBeginLoc());
 
     return MakeAddrLValue(V, E->getType(), LV.getBaseInfo(),
                           CGM.getTBAAInfoForSubobject(LV, E->getType()));
@@ -5910,66 +4272,30 @@ LValue CodeGenFunction::EmitBinaryOperatorLValue(const BinaryOperator *E) {
   case TEK_Scalar: {
     if (PointerAuthQualifier PtrAuth =
             E->getLHS()->getType().getPointerAuth()) {
-      LValue LV = EmitCheckedLValue(E->getLHS(), TCK_Store);
+      LValue LV = EmitLValue(E->getLHS());
       LValue CopiedLV = LV;
       CopiedLV.getQuals().removePointerAuth();
       llvm::Value *RV =
           EmitPointerAuthQualify(PtrAuth, E->getRHS(), CopiedLV.getAddress());
-      EmitNullabilityCheck(CopiedLV, RV, E->getExprLoc());
       EmitStoreThroughLValue(RValue::get(RV), CopiedLV);
       return LV;
-    }
-
-    switch (E->getLHS()->getType().getObjCLifetime()) {
-    case Qualifiers::OCL_Strong:
-      return EmitARCStoreStrong(E, /*ignored*/ false).first;
-
-    case Qualifiers::OCL_Autoreleasing:
-      return EmitARCStoreAutoreleasing(E).first;
-
-    // No reason to do any of these differently.
-    case Qualifiers::OCL_None:
-    case Qualifiers::OCL_ExplicitNone:
-    case Qualifiers::OCL_Weak:
-      break;
     }
 
     // TODO: Can we de-duplicate this code with the corresponding code in
     // CGExprScalar, similar to the way EmitCompoundAssignmentLValue works?
     RValue RV;
-    llvm::Value *Previous = nullptr;
-    QualType SrcType = E->getRHS()->getType();
-    // Check if LHS is a bitfield, if RHS contains an implicit cast expression
-    // we want to extract that value and potentially (if the bitfield sanitizer
-    // is enabled) use it to check for an implicit conversion.
-    if (E->getLHS()->refersToBitField()) {
-      llvm::Value *RHS =
-          EmitWithOriginalRHSBitfieldAssignment(E, &Previous, &SrcType);
-      RV = RValue::get(RHS);
-    } else
+    // If LHS is a bitfield and RHS is an implicit cast, emit the cast operand
+    // and convert it separately.
+    if (E->getLHS()->refersToBitField())
+      RV = RValue::get(EmitWithOriginalRHSBitfieldAssignment(E));
+    else
       RV = EmitAnyExpr(E->getRHS());
 
-    LValue LV = EmitCheckedLValue(E->getLHS(), TCK_Store);
+    LValue LV = EmitLValue(E->getLHS());
 
-    if (RV.isScalar())
-      EmitNullabilityCheck(LV, RV.getScalarVal(), E->getExprLoc());
-
-    if (LV.isBitField()) {
-      llvm::Value *Result = nullptr;
-      // If bitfield sanitizers are enabled we want to use the result
-      // to check whether a truncation or sign change has occurred.
-      if (SanOpts.has(SanitizerKind::ImplicitBitfieldConversion))
-        EmitStoreThroughBitfieldLValue(RV, LV, &Result);
-      else
-        EmitStoreThroughBitfieldLValue(RV, LV);
-
-      // If the expression contained an implicit conversion, make sure
-      // to use the value before the scalar conversion.
-      llvm::Value *Src = Previous ? Previous : RV.getScalarVal();
-      QualType DstType = E->getLHS()->getType();
-      EmitBitfieldConversionCheck(Src, SrcType, Result, DstType,
-                                  LV.getBitFieldInfo(), E->getExprLoc());
-    } else
+    if (LV.isBitField())
+      EmitStoreThroughBitfieldLValue(RV, LV);
+    else
       EmitStoreThroughLValue(RV, LV);
     return LV;
   }
@@ -6035,72 +4361,6 @@ CodeGenFunction::EmitCXXBindTemporaryLValue(const CXXBindTemporaryExpr *E) {
   return MakeAddrLValue(Slot.getAddress(), E->getType(), AlignmentSource::Decl);
 }
 
-LValue CodeGenFunction::EmitObjCMessageExprLValue(const ObjCMessageExpr *E) {
-  RValue RV = EmitObjCMessageExpr(E);
-
-  if (!RV.isScalar())
-    return MakeAddrLValue(RV.getAggregateAddress(), E->getType(),
-                          AlignmentSource::Decl);
-
-  assert(E->getMethodDecl()->getReturnType()->isReferenceType() &&
-         "Can't have a scalar return unless the return type is a "
-         "reference type!");
-
-  return MakeNaturalAlignPointeeAddrLValue(RV.getScalarVal(), E->getType());
-}
-
-LValue CodeGenFunction::EmitObjCSelectorLValue(const ObjCSelectorExpr *E) {
-  Address V =
-    CGM.getObjCRuntime().GetAddrOfSelector(*this, E->getSelector());
-  return MakeAddrLValue(V, E->getType(), AlignmentSource::Decl);
-}
-
-llvm::Value *CodeGenFunction::EmitIvarOffset(const ObjCInterfaceDecl *Interface,
-                                             const ObjCIvarDecl *Ivar) {
-  return CGM.getObjCRuntime().EmitIvarOffset(*this, Interface, Ivar);
-}
-
-llvm::Value *
-CodeGenFunction::EmitIvarOffsetAsPointerDiff(const ObjCInterfaceDecl *Interface,
-                                             const ObjCIvarDecl *Ivar) {
-  llvm::Value *OffsetValue = EmitIvarOffset(Interface, Ivar);
-  QualType PointerDiffType = getContext().getPointerDiffType();
-  return Builder.CreateZExtOrTrunc(OffsetValue,
-                                   getTypes().ConvertType(PointerDiffType));
-}
-
-LValue CodeGenFunction::EmitLValueForIvar(QualType ObjectTy,
-                                          llvm::Value *BaseValue,
-                                          const ObjCIvarDecl *Ivar,
-                                          unsigned CVRQualifiers) {
-  return CGM.getObjCRuntime().EmitObjCValueForIvar(*this, ObjectTy, BaseValue,
-                                                   Ivar, CVRQualifiers);
-}
-
-LValue CodeGenFunction::EmitObjCIvarRefLValue(const ObjCIvarRefExpr *E) {
-  // FIXME: A lot of the code below could be shared with EmitMemberExpr.
-  llvm::Value *BaseValue = nullptr;
-  const Expr *BaseExpr = E->getBase();
-  Qualifiers BaseQuals;
-  QualType ObjectTy;
-  if (E->isArrow()) {
-    BaseValue = EmitScalarExpr(BaseExpr);
-    ObjectTy = BaseExpr->getType()->getPointeeType();
-    BaseQuals = ObjectTy.getQualifiers();
-  } else {
-    LValue BaseLV = EmitLValue(BaseExpr);
-    BaseValue = BaseLV.getPointer(*this);
-    ObjectTy = BaseExpr->getType();
-    BaseQuals = ObjectTy.getQualifiers();
-  }
-
-  LValue LV =
-    EmitLValueForIvar(ObjectTy, BaseValue, E->getDecl(),
-                      BaseQuals.getCVRQualifiers());
-  setObjCGCLValueClass(getContext(), E, LV);
-  return LV;
-}
-
 LValue CodeGenFunction::EmitStmtExprLValue(const StmtExpr *E) {
   // Can only get l-value for message expression returning aggregate type
   RValue RV = EmitAnyExprToTemp(E);
@@ -6119,12 +4379,11 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
   assert(CalleeType->isFunctionPointerType() &&
          "Call must have function pointer type!");
 
-  const Decl *TargetDecl =
-      OrigCallee.getAbstractInfo().getCalleeDecl().getDecl();
-
-  assert((!isa_and_present<FunctionDecl>(TargetDecl) ||
-          !cast<FunctionDecl>(TargetDecl)->isImmediateFunction()) &&
-         "trying to emit a call to an immediate function");
+  assert([&] {
+    const auto *FD = dyn_cast_if_present<FunctionDecl>(
+        OrigCallee.getAbstractInfo().getCalleeDecl().getDecl());
+    return !FD || !FD->isImmediateFunction();
+  }() && "trying to emit a call to an immediate function");
 
   CalleeType = getContext().getCanonicalType(CalleeType);
 
@@ -6132,94 +4391,7 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
 
   CGCallee Callee = OrigCallee;
 
-  bool CFIUnchecked = CalleeType->hasPointeeToCFIUncheckedCalleeFunctionType();
-
-  if (SanOpts.has(SanitizerKind::Function) &&
-      (!TargetDecl || !isa<FunctionDecl>(TargetDecl)) &&
-      !isa<FunctionNoProtoType>(PointeeType) && !CFIUnchecked) {
-    if (llvm::Constant *PrefixSig =
-            CGM.getTargetCodeGenInfo().getUBSanFunctionSignature(CGM)) {
-      auto CheckOrdinal = SanitizerKind::SO_Function;
-      auto CheckHandler = SanitizerHandler::FunctionTypeMismatch;
-      SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-      auto *TypeHash = getUBSanFunctionTypeHash(PointeeType);
-
-      llvm::Type *PrefixSigType = PrefixSig->getType();
-      llvm::StructType *PrefixStructTy = llvm::StructType::get(
-          CGM.getLLVMContext(), {PrefixSigType, Int32Ty}, /*isPacked=*/true);
-
-      llvm::Value *CalleePtr = Callee.getFunctionPointer();
-      if (CGM.getCodeGenOpts().PointerAuth.FunctionPointers) {
-        // Use raw pointer since we are using the callee pointer as data here.
-        Address Addr =
-            Address(CalleePtr, CalleePtr->getType(),
-                    CharUnits::fromQuantity(
-                        CalleePtr->getPointerAlignment(CGM.getDataLayout())),
-                    Callee.getPointerAuthInfo(), nullptr);
-        CalleePtr = Addr.emitRawPointer(*this);
-      }
-
-      llvm::Value *CalleePrefixStruct = CalleePtr;
-      llvm::Value *CalleeSigPtr =
-          Builder.CreateConstGEP2_32(PrefixStructTy, CalleePrefixStruct, -1, 0);
-      llvm::Value *CalleeSig =
-          Builder.CreateAlignedLoad(PrefixSigType, CalleeSigPtr, getIntAlign());
-      llvm::Value *CalleeSigMatch = Builder.CreateICmpEQ(CalleeSig, PrefixSig);
-
-      llvm::BasicBlock *Cont = createBasicBlock("cont");
-      llvm::BasicBlock *TypeCheck = createBasicBlock("typecheck");
-      Builder.CreateCondBr(CalleeSigMatch, TypeCheck, Cont);
-
-      EmitBlock(TypeCheck);
-      llvm::Value *CalleeTypeHash = Builder.CreateAlignedLoad(
-          Int32Ty,
-          Builder.CreateConstGEP2_32(PrefixStructTy, CalleePrefixStruct, -1, 1),
-          getPointerAlign());
-      llvm::Value *CalleeTypeHashMatch =
-          Builder.CreateICmpEQ(CalleeTypeHash, TypeHash);
-      llvm::Constant *StaticData[] = {EmitCheckSourceLocation(E->getBeginLoc()),
-                                      EmitCheckTypeDescriptor(CalleeType)};
-      EmitCheck(std::make_pair(CalleeTypeHashMatch, CheckOrdinal), CheckHandler,
-                StaticData, {CalleePtr});
-
-      Builder.CreateBr(Cont);
-      EmitBlock(Cont);
-    }
-  }
-
   const auto *FnType = cast<FunctionType>(PointeeType);
-
-  // If we are checking indirect calls and this call is indirect, check that the
-  // function pointer is a member of the bit set for the function type.
-  if (SanOpts.has(SanitizerKind::CFIICall) &&
-      (!TargetDecl || !isa<FunctionDecl>(TargetDecl)) && !CFIUnchecked) {
-    auto CheckOrdinal = SanitizerKind::SO_CFIICall;
-    auto CheckHandler = SanitizerHandler::CFICheckFail;
-    SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-
-    llvm::Metadata *MD =
-        CGM.CreateMetadataIdentifierForFnType(QualType(FnType, 0));
-
-    llvm::Value *TypeId = llvm::MetadataAsValue::get(getLLVMContext(), MD);
-
-    llvm::Value *CalleePtr = Callee.getFunctionPointer();
-    llvm::Value *TypeTest = Builder.CreateCall(
-        CGM.getIntrinsic(llvm::Intrinsic::type_test), {CalleePtr, TypeId});
-
-    auto CrossDsoTypeId = CGM.CreateCrossDsoCfiTypeId(MD);
-    llvm::Constant *StaticData[] = {
-        llvm::ConstantInt::get(Int8Ty, CFITCK_ICall),
-        EmitCheckSourceLocation(E->getBeginLoc()),
-        EmitCheckTypeDescriptor(QualType(FnType, 0)),
-    };
-    if (CGM.getCodeGenOpts().SanitizeCfiCrossDso && CrossDsoTypeId) {
-      EmitCfiSlowPathCheck(CheckOrdinal, TypeTest, CrossDsoTypeId, CalleePtr,
-                           StaticData);
-    } else {
-      EmitCheck(std::make_pair(TypeTest, CheckOrdinal), CheckHandler,
-                StaticData, {CalleePtr, llvm::UndefValue::get(IntPtrTy)});
-    }
-  }
 
   CallArgList Args;
   if (Chain)
@@ -6254,17 +4426,6 @@ RValue CodeGenFunction::EmitCall(QualType CalleeType,
   RValue Call = EmitCall(FnInfo, Callee, ReturnValue, Args, &LocalCallOrInvoke,
                          E == MustTailCall, E->getExprLoc());
 
-  if (auto *CalleeDecl = dyn_cast_or_null<FunctionDecl>(TargetDecl)) {
-    if (CalleeDecl->hasAttr<RestrictAttr>() ||
-        CalleeDecl->hasAttr<MallocSpanAttr>() ||
-        CalleeDecl->hasAttr<AllocSizeAttr>()) {
-      // Function has 'malloc' (aka. 'restrict') or 'alloc_size' attribute.
-      if (SanOpts.has(SanitizerKind::AllocToken)) {
-        // Set !alloc_token metadata.
-        EmitAllocToken(LocalCallOrInvoke, E);
-      }
-    }
-  }
   if (CallOrInvoke)
     *CallOrInvoke = LocalCallOrInvoke;
 

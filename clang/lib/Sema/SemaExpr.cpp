@@ -4205,24 +4205,6 @@ ExprResult Sema::ActOnParenExpr(SourceLocation L, SourceLocation R, Expr *E) {
   return new (Context) ParenExpr(L, R, E);
 }
 
-static bool CheckVecStepTraitOperandType(Sema &S, QualType T,
-                                         SourceLocation Loc,
-                                         SourceRange ArgRange) {
-  // [OpenCL 1.1 6.11.12] "The vec_step built-in function takes a built-in
-  // scalar or vector data type argument..."
-  // Every built-in scalar type (OpenCL 1.1 6.1.1) is either an arithmetic
-  // type (C99 6.2.5p18) or void.
-  if (!(T->isArithmeticType() || T->isVoidType() || T->isVectorType())) {
-    S.Diag(Loc, diag::err_vecstep_non_scalar_vector_type)
-      << T << ArgRange;
-    return true;
-  }
-
-  assert((T->isVoidType() || !T->isIncompleteType()) &&
-         "Scalar types should always be complete");
-  return false;
-}
-
 static bool CheckVectorElementsTraitOperandType(Sema &S, QualType T,
                                                 SourceLocation Loc,
                                                 SourceRange ArgRange) {
@@ -4329,7 +4311,7 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
   bool IsUnevaluatedOperand =
       (ExprKind == UETT_SizeOf || ExprKind == UETT_DataSizeOf ||
        ExprKind == UETT_AlignOf || ExprKind == UETT_PreferredAlignOf ||
-       ExprKind == UETT_VecStep || ExprKind == UETT_CountOf);
+       ExprKind == UETT_CountOf);
   if (IsUnevaluatedOperand) {
     ExprResult Result = CheckUnevaluatedOperand(E);
     if (Result.isInvalid())
@@ -4347,10 +4329,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(Expr *E,
       !E->getType()->isVariableArrayType() &&
       E->HasSideEffects(Context, false))
     Diag(E->getExprLoc(), diag::warn_side_effects_unevaluated_context);
-
-  if (ExprKind == UETT_VecStep)
-    return CheckVecStepTraitOperandType(*this, ExprTy, E->getExprLoc(),
-                                        E->getSourceRange());
 
   if (ExprKind == UETT_VectorElements)
     return CheckVectorElementsTraitOperandType(*this, ExprTy, E->getExprLoc(),
@@ -4490,16 +4468,6 @@ static bool CheckAlignOfExpr(Sema &S, Expr *E, UnaryExprOrTypeTrait ExprKind) {
   return S.CheckUnaryExprOrTypeTraitOperand(E, ExprKind);
 }
 
-bool Sema::CheckVecStepExpr(Expr *E) {
-  E = E->IgnoreParens();
-
-  // Cannot know anything else if the expression is dependent.
-  if (E->isTypeDependent())
-    return false;
-
-  return CheckUnaryExprOrTypeTraitOperand(E, UETT_VecStep);
-}
-
 static void captureVariablyModifiedType(ASTContext &Context, QualType T,
                                         CapturingScopeInfo *CSI) {
   assert(T->isVariablyModifiedType());
@@ -4632,8 +4600,6 @@ bool Sema::CheckUnaryExprOrTypeTraitOperand(QualType ExprType,
   if (ExprKind == UETT_VectorElements)
     return CheckVectorElementsTraitOperandType(*this, ExprType, OpLoc,
                                                ExprRange);
-  if (ExprKind == UETT_VecStep)
-    return CheckVecStepTraitOperandType(*this, ExprType, OpLoc, ExprRange);
   if (ExprKind == UETT_PtrAuthTypeDiscriminator)
     return checkPtrAuthTypeDiscriminatorOperandType(*this, ExprType, OpLoc,
                                                     ExprRange);
@@ -4760,8 +4726,6 @@ Sema::CreateUnaryExprOrTypeTraitExpr(Expr *E, SourceLocation OpLoc,
     // Delay type-checking for type-dependent expressions.
   } else if (ExprKind == UETT_AlignOf || ExprKind == UETT_PreferredAlignOf) {
     isInvalid = CheckAlignOfExpr(*this, E, ExprKind);
-  } else if (ExprKind == UETT_VecStep) {
-    isInvalid = CheckVecStepExpr(E);
   } else if (E->refersToBitField()) {  // C99 6.5.3.4p1.
     Diag(E->getExprLoc(), diag::err_sizeof_alignof_typeof_bitfield) << 0;
     isInvalid = true;
@@ -4976,11 +4940,6 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
     return CreateBuiltinMatrixSubscriptExpr(matSubscriptE->getBase(),
                                             matSubscriptE->getRowIdx(),
                                             ArgExprs.front(), rbLoc);
-  }
-  if (base->getType()->isWebAssemblyTableType()) {
-    Diag(base->getExprLoc(), diag::err_wasm_table_art)
-        << SourceRange(base->getBeginLoc(), rbLoc) << 3;
-    return ExprError();
   }
 
   CheckInvalidBuiltinCountedByRef(base,
@@ -5395,7 +5354,6 @@ Sema::CreateBuiltinArraySubscriptExpr(Expr *Base, SourceLocation LLoc,
     if (!ResultType.hasQualifiers())
       VK = VK_PRValue;
   } else if (!ResultType->isDependentType() &&
-             !ResultType.isWebAssemblyReferenceType() &&
              RequireCompleteSizedType(
                  LLoc, ResultType,
                  diag::err_subscript_incomplete_or_sizeless_type, BaseExpr))
@@ -6373,17 +6331,6 @@ static bool isPlaceholderToRemoveAsArg(QualType type) {
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
 #define PLACEHOLDER_TYPE(ID, SINGLETON_ID)
 #define BUILTIN_TYPE(ID, SINGLETON_ID) case BuiltinType::ID:
 #include "clang/AST/BuiltinTypes.def"
@@ -6717,22 +6664,6 @@ ExprResult Sema::BuildCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
   ExprResult Result = MaybeConvertParenListExprToParenExpr(Scope, Fn);
   if (Result.isInvalid()) return ExprError();
   Fn = Result.get();
-
-  // The __builtin_amdgcn_is_invocable builtin is special, and will be resolved
-  // later, when we check boolean conditions, for now we merely forward it
-  // without any additional checking.
-  if (Fn->getType() == Context.BuiltinFnTy && ArgExprs.size() == 1 &&
-      ArgExprs[0]->getType() == Context.BuiltinFnTy) {
-    const auto *FD = cast<FunctionDecl>(Fn->getReferencedDeclOfCallee());
-
-    if (FD->getName() == "__builtin_amdgcn_is_invocable") {
-      QualType FnPtrTy = Context.getPointerType(FD->getType());
-      Expr *R = ImpCastExprToType(Fn, FnPtrTy, CK_BuiltinFnToFnPtr).get();
-      return CallExpr::Create(
-          Context, R, ArgExprs, Context.AMDGPUFeaturePredicateTy,
-          ExprValueKind::VK_PRValue, RParenLoc, FPOptionsOverride());
-    }
-  }
 
   if (CheckArgsForPlaceholders(ArgExprs))
     return ExprError();
@@ -7728,29 +7659,6 @@ bool Sema::areVectorTypesSameSize(QualType SrcTy, QualType DestTy) {
   return (SrcLen * SrcEltSize == DestLen * DestEltSize);
 }
 
-bool Sema::anyAltivecTypes(QualType SrcTy, QualType DestTy) {
-  assert((DestTy->isVectorType() || SrcTy->isVectorType()) &&
-         "expected at least one type to be a vector here");
-
-  bool IsSrcTyAltivec =
-      SrcTy->isVectorType() && ((SrcTy->castAs<VectorType>()->getVectorKind() ==
-                                 VectorKind::AltiVecVector) ||
-                                (SrcTy->castAs<VectorType>()->getVectorKind() ==
-                                 VectorKind::AltiVecBool) ||
-                                (SrcTy->castAs<VectorType>()->getVectorKind() ==
-                                 VectorKind::AltiVecPixel));
-
-  bool IsDestTyAltivec = DestTy->isVectorType() &&
-                         ((DestTy->castAs<VectorType>()->getVectorKind() ==
-                           VectorKind::AltiVecVector) ||
-                          (DestTy->castAs<VectorType>()->getVectorKind() ==
-                           VectorKind::AltiVecBool) ||
-                          (DestTy->castAs<VectorType>()->getVectorKind() ==
-                           VectorKind::AltiVecPixel));
-
-  return (IsSrcTyAltivec || IsDestTyAltivec);
-}
-
 bool Sema::areLaxCompatibleVectorTypes(QualType srcTy, QualType destTy) {
   assert(destTy->isVectorType() || srcTy->isVectorType());
 
@@ -7971,35 +7879,8 @@ Sema::ActOnCastExpr(Scope *S, SourceLocation LParenLoc,
   QualType castType = castTInfo->getType();
   Ty = CreateParsedType(castType, castTInfo);
 
-  bool isVectorLiteral = false;
-
-  // Check for an altivec literal,
-  // i.e. all the elements are integer constants.
-  ParenExpr *PE = dyn_cast<ParenExpr>(CastExpr);
-  ParenListExpr *PLE = dyn_cast<ParenListExpr>(CastExpr);
-  if ((getLangOpts().AltiVec || getLangOpts().ZVector) &&
-      castType->isVectorType() && (PE || PLE)) {
-    if (PLE && PLE->getNumExprs() == 0) {
-      Diag(PLE->getExprLoc(), diag::err_altivec_empty_initializer);
-      return ExprError();
-    }
-    if (PE || PLE->getNumExprs() == 1) {
-      Expr *E = (PE ? PE->getSubExpr() : PLE->getExpr(0));
-      if (!E->isTypeDependent() && !E->getType()->isVectorType())
-        isVectorLiteral = true;
-    }
-    else
-      isVectorLiteral = true;
-  }
-
-  // If this is a vector initializer, '(' type ')' '(' init, ..., init ')'
-  // then handle it as such.
-  if (isVectorLiteral)
-    return BuildVectorLiteral(LParenLoc, RParenLoc, CastExpr, castTInfo);
-
-  // If the Expr being casted is a ParenListExpr, handle it specially.
-  // This is not an AltiVec-style cast, so turn the ParenListExpr into a
-  // sequence of BinOp comma operators.
+  // If the Expr being casted is a ParenListExpr, turn it into a sequence of
+  // BinOp comma operators.
   if (isa<ParenListExpr>(CastExpr)) {
     ExprResult Result = MaybeConvertParenListExprToParenExpr(S, CastExpr);
     if (Result.isInvalid()) return ExprError();
@@ -8018,77 +7899,6 @@ Sema::ActOnCastExpr(Scope *S, SourceLocation LParenLoc,
   CheckSufficientAllocSize(*this, castType, CastExpr);
 
   return BuildCStyleCastExpr(LParenLoc, castTInfo, RParenLoc, CastExpr);
-}
-
-ExprResult Sema::BuildVectorLiteral(SourceLocation LParenLoc,
-                                    SourceLocation RParenLoc, Expr *E,
-                                    TypeSourceInfo *TInfo) {
-  assert((isa<ParenListExpr>(E) || isa<ParenExpr>(E)) &&
-         "Expected paren or paren list expression");
-
-  Expr **exprs;
-  unsigned numExprs;
-  Expr *subExpr;
-  SourceLocation LiteralLParenLoc, LiteralRParenLoc;
-  if (ParenListExpr *PE = dyn_cast<ParenListExpr>(E)) {
-    LiteralLParenLoc = PE->getLParenLoc();
-    LiteralRParenLoc = PE->getRParenLoc();
-    exprs = PE->getExprs();
-    numExprs = PE->getNumExprs();
-  } else { // isa<ParenExpr> by assertion at function entrance
-    LiteralLParenLoc = cast<ParenExpr>(E)->getLParen();
-    LiteralRParenLoc = cast<ParenExpr>(E)->getRParen();
-    subExpr = cast<ParenExpr>(E)->getSubExpr();
-    exprs = &subExpr;
-    numExprs = 1;
-  }
-
-  QualType Ty = TInfo->getType();
-  assert(Ty->isVectorType() && "Expected vector type");
-
-  SmallVector<Expr *, 8> initExprs;
-  const VectorType *VTy = Ty->castAs<VectorType>();
-  unsigned numElems = VTy->getNumElements();
-
-  // '(...)' form of vector initialization in AltiVec: the number of
-  // initializers must be one or must match the size of the vector.
-  // If a single value is specified in the initializer then it will be
-  // replicated to all the components of the vector
-  if (CheckAltivecInitFromScalar(E->getSourceRange(), Ty,
-                                 VTy->getElementType()))
-    return ExprError();
-  if (ShouldSplatAltivecScalarInCast(VTy)) {
-    // The number of initializers must be one or must match the size of the
-    // vector. If a single value is specified in the initializer then it will
-    // be replicated to all the components of the vector
-    if (numExprs == 1) {
-      QualType ElemTy = VTy->getElementType();
-      ExprResult Literal = DefaultLvalueConversion(exprs[0]);
-      if (Literal.isInvalid())
-        return ExprError();
-      Literal = ImpCastExprToType(Literal.get(), ElemTy,
-                                  PrepareScalarCast(Literal, ElemTy));
-      return BuildCStyleCastExpr(LParenLoc, TInfo, RParenLoc, Literal.get());
-    }
-    else if (numExprs < numElems) {
-      Diag(E->getExprLoc(),
-           diag::err_incorrect_number_of_vector_initializers);
-      return ExprError();
-    }
-    else
-      initExprs.append(exprs, exprs + numExprs);
-  }
-  else {
-
-    initExprs.append(exprs, exprs + numExprs);
-  }
-  // FIXME: This means that pretty-printing the final AST will produce curly
-  // braces instead of the original commas.
-  InitListExpr *initE =
-      new (Context) InitListExpr(Context, LiteralLParenLoc, initExprs,
-                                 LiteralRParenLoc, /*isExplicit=*/false);
-  initE->setType(Ty);
-  return BuildCompoundLiteralExpr(LParenLoc, TInfo, RParenLoc, initE);
 }
 
 ExprResult
@@ -8567,8 +8377,6 @@ OpenCLCheckVectorConditional(Sema &S, ExprResult &Cond,
     QualType VecResTy =
         S.CheckVectorOperands(LHS, RHS, QuestionLoc,
                               /*isCompAssign*/ false,
-                              /*AllowBothBool*/ true,
-                              /*AllowBoolConversions*/ false,
                               /*AllowBooleanOperation*/ true);
     if (VecResTy.isNull())
       return QualType();
@@ -8632,8 +8440,6 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   if (LHS.get()->getType()->isVectorType() ||
       RHS.get()->getType()->isVectorType())
     return CheckVectorOperands(LHS, RHS, QuestionLoc, /*isCompAssign*/ false,
-                               /*AllowBothBool*/ true,
-                               /*AllowBoolConversions*/ false,
                                /*AllowBooleanOperation*/ false);
 
   QualType ResTy = UsualArithmeticConversions(LHS, RHS, QuestionLoc,
@@ -8641,14 +8447,8 @@ QualType Sema::CheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   if (LHS.isInvalid() || RHS.isInvalid())
     return QualType();
 
-  // WebAssembly tables are not allowed as conditional LHS or RHS.
   QualType LHSTy = LHS.get()->getType();
   QualType RHSTy = RHS.get()->getType();
-  if (LHSTy->isWebAssemblyTableType() || RHSTy->isWebAssemblyTableType()) {
-    Diag(QuestionLoc, diag::err_wasm_table_conditional_expression)
-        << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
 
   // Diagnose attempts to convert between __ibm128, __float128 and long double
   // where such conversions currently can't be handled.
@@ -9470,8 +9270,8 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
   // Conversions to or from vector type.
   if (LHSType->isVectorType() || RHSType->isVectorType()) {
     if (LHSType->isVectorType() && RHSType->isVectorType()) {
-      // Allow assignments of an AltiVec vector type to an equivalent GCC
-      // vector type and vice versa
+      // Allow assignments of a target-specific vector type to an equivalent
+      // GCC vector type and vice versa
       if (Context.areCompatibleVectorTypes(LHSType, RHSType)) {
         Kind = CK_BitCast;
         return AssignConvertType::Compatible;
@@ -9481,9 +9281,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
       // vectors, the total size only needs to be the same. This is a bitcast;
       // no bits are changed but the result type is different.
       if (isLaxVectorConversion(RHSType, LHSType)) {
-        // The default for lax vector conversions with Altivec vectors will
-        // change, so if we are converting between vector types where
-        // at least one is an Altivec vector, emit a warning.
         Kind = CK_BitCast;
         return AssignConvertType::IncompatibleVectors;
       }
@@ -9512,16 +9309,6 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         Kind = CK_BitCast;
         return AssignConvertType::Compatible;
       }
-
-    // Allow assignments between fixed-length and sizeless RVV vectors.
-    if ((LHSType->isRVVSizelessBuiltinType() && RHSType->isVectorType()) ||
-        (LHSType->isVectorType() && RHSType->isRVVSizelessBuiltinType())) {
-      if (Context.areCompatibleRVVTypes(LHSType, RHSType) ||
-          Context.areLaxCompatibleRVVTypes(LHSType, RHSType)) {
-        Kind = CK_BitCast;
-        return AssignConvertType::Compatible;
-      }
-    }
 
     return AssignConvertType::Incompatible;
   }
@@ -10363,8 +10150,6 @@ static bool tryGCCVectorConvertAndSplat(Sema &S, ExprResult *Scalar,
 
 QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
                                    SourceLocation Loc, bool IsCompAssign,
-                                   bool AllowBothBool,
-                                   bool AllowBoolConversions,
                                    bool AllowBoolOperation) {
   if (!IsCompAssign) {
     LHS = DefaultFunctionArrayLvalueConversion(LHS.get());
@@ -10389,13 +10174,6 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
       (RHSVecType && RHSVecType->getElementType()->isMFloat8Type()))
     return InvalidOperands(Loc, LHS, RHS);
 
-  // AltiVec-style "vector bool op vector bool" combinations are allowed
-  // for some operators but not others.
-  if (!AllowBothBool && LHSVecType &&
-      LHSVecType->getVectorKind() == VectorKind::AltiVecBool && RHSVecType &&
-      RHSVecType->getVectorKind() == VectorKind::AltiVecBool)
-    return InvalidOperands(Loc, LHS, RHS);
-
   // This operation may not be performed on boolean vectors.
   if (!AllowBoolOperation &&
       (LHSType->isExtVectorBoolType() || RHSType->isExtVectorBoolType()))
@@ -10405,7 +10183,8 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
   if (Context.hasSameType(LHSType, RHSType))
     return Context.getCommonSugaredType(LHSType, RHSType);
 
-  // If we have compatible AltiVec and GCC vector types, use the AltiVec type.
+  // If we have compatible target-specific and GCC vector types, use the
+  // target-specific type.
   if (LHSVecType && RHSVecType &&
       Context.areCompatibleVectorTypes(LHSType, RHSType)) {
     if (isa<ExtVectorType>(LHSVecType)) {
@@ -10418,94 +10197,43 @@ QualType Sema::CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
     return RHSType;
   }
 
-  // AllowBoolConversions says that bool and non-bool AltiVec vectors
-  // can be mixed, with the result being the non-bool type.  The non-bool
-  // operand must have integer element type.
-  if (AllowBoolConversions && LHSVecType && RHSVecType &&
-      LHSVecType->getNumElements() == RHSVecType->getNumElements() &&
-      (Context.getTypeSize(LHSVecType->getElementType()) ==
-       Context.getTypeSize(RHSVecType->getElementType()))) {
-    if (LHSVecType->getVectorKind() == VectorKind::AltiVecVector &&
-        LHSVecType->getElementType()->isIntegerType() &&
-        RHSVecType->getVectorKind() == VectorKind::AltiVecBool) {
-      RHS = ImpCastExprToType(RHS.get(), LHSType, CK_BitCast);
-      return LHSType;
-    }
-    if (!IsCompAssign &&
-        LHSVecType->getVectorKind() == VectorKind::AltiVecBool &&
-        RHSVecType->getVectorKind() == VectorKind::AltiVecVector &&
-        RHSVecType->getElementType()->isIntegerType()) {
-      LHS = ImpCastExprToType(LHS.get(), RHSType, CK_BitCast);
-      return RHSType;
-    }
-  }
-
-  // Expressions containing fixed-length and sizeless SVE/RVV vectors are
-  // invalid since the ambiguity can affect the ABI.
-  auto IsSveRVVConversion = [](QualType FirstType, QualType SecondType,
-                               unsigned &SVEorRVV) {
+  // Expressions containing fixed-length and sizeless SVE vectors are invalid
+  // since the ambiguity can affect the ABI.
+  auto IsSveConversion = [](QualType FirstType, QualType SecondType) {
     const VectorType *VecType = SecondType->getAs<VectorType>();
-    SVEorRVV = 0;
-    if (FirstType->isSizelessBuiltinType() && VecType) {
-      if (VecType->getVectorKind() == VectorKind::SveFixedLengthData ||
-          VecType->getVectorKind() == VectorKind::SveFixedLengthPredicate)
-        return true;
-      if (isRVVFixedLengthVectorKind(VecType->getVectorKind())) {
-        SVEorRVV = 1;
-        return true;
-      }
-    }
-
-    return false;
+    return FirstType->isSizelessBuiltinType() && VecType &&
+           (VecType->getVectorKind() == VectorKind::SveFixedLengthData ||
+            VecType->getVectorKind() == VectorKind::SveFixedLengthPredicate);
   };
 
-  unsigned SVEorRVV;
-  if (IsSveRVVConversion(LHSType, RHSType, SVEorRVV) ||
-      IsSveRVVConversion(RHSType, LHSType, SVEorRVV)) {
+  if (IsSveConversion(LHSType, RHSType) || IsSveConversion(RHSType, LHSType)) {
     Diag(Loc, diag::err_typecheck_sve_rvv_ambiguous)
-        << SVEorRVV << LHSType << RHSType;
+        << /*SVE*/ 0 << LHSType << RHSType;
     return QualType();
   }
 
-  // Expressions containing GNU and SVE or RVV (fixed or sizeless) vectors are
-  // invalid since the ambiguity can affect the ABI.
-  auto IsSveRVVGnuConversion = [](QualType FirstType, QualType SecondType,
-                                  unsigned &SVEorRVV) {
+  // Expressions containing GNU and SVE (fixed or sizeless) vectors are invalid
+  // since the ambiguity can affect the ABI.
+  auto IsSveGnuConversion = [](QualType FirstType, QualType SecondType) {
     const VectorType *FirstVecType = FirstType->getAs<VectorType>();
     const VectorType *SecondVecType = SecondType->getAs<VectorType>();
 
-    SVEorRVV = 0;
-    if (FirstVecType && SecondVecType) {
-      if (FirstVecType->getVectorKind() == VectorKind::Generic) {
-        if (SecondVecType->getVectorKind() == VectorKind::SveFixedLengthData ||
-            SecondVecType->getVectorKind() ==
-                VectorKind::SveFixedLengthPredicate)
-          return true;
-        if (isRVVFixedLengthVectorKind(SecondVecType->getVectorKind())) {
-          SVEorRVV = 1;
-          return true;
-        }
-      }
-      return false;
-    }
+    if (FirstVecType && SecondVecType)
+      return FirstVecType->getVectorKind() == VectorKind::Generic &&
+             (SecondVecType->getVectorKind() ==
+                  VectorKind::SveFixedLengthData ||
+              SecondVecType->getVectorKind() ==
+                  VectorKind::SveFixedLengthPredicate);
 
-    if (SecondVecType &&
-        SecondVecType->getVectorKind() == VectorKind::Generic) {
-      if (FirstType->isSVESizelessBuiltinType())
-        return true;
-      if (FirstType->isRVVSizelessBuiltinType()) {
-        SVEorRVV = 1;
-        return true;
-      }
-    }
-
-    return false;
+    return SecondVecType &&
+           SecondVecType->getVectorKind() == VectorKind::Generic &&
+           FirstType->isSVESizelessBuiltinType();
   };
 
-  if (IsSveRVVGnuConversion(LHSType, RHSType, SVEorRVV) ||
-      IsSveRVVGnuConversion(RHSType, LHSType, SVEorRVV)) {
+  if (IsSveGnuConversion(LHSType, RHSType) ||
+      IsSveGnuConversion(RHSType, LHSType)) {
     Diag(Loc, diag::err_typecheck_sve_rvv_gnu_ambiguous)
-        << SVEorRVV << LHSType << RHSType;
+        << /*SVE*/ 0 << LHSType << RHSType;
     return QualType();
   }
 
@@ -10861,8 +10589,6 @@ QualType Sema::CheckMultiplyDivideOperands(ExprResult &LHS, ExprResult &RHS,
   QualType RHSTy = RHS.get()->getType();
   if (LHSTy->isVectorType() || RHSTy->isVectorType())
     return CheckVectorOperands(LHS, RHS, Loc, IsCompAssign,
-                               /*AllowBothBool*/ getLangOpts().AltiVec,
-                               /*AllowBoolConversions*/ false,
                                /*AllowBooleanOperation*/ false);
   if (LHSTy->isSveVLSBuiltinType() || RHSTy->isSveVLSBuiltinType())
     return CheckSizelessVectorOperands(LHS, RHS, Loc, IsCompAssign,
@@ -10917,8 +10643,6 @@ QualType Sema::CheckRemainderOperands(
     if (LHS.get()->getType()->hasIntegerRepresentation() &&
         RHS.get()->getType()->hasIntegerRepresentation())
       return CheckVectorOperands(LHS, RHS, Loc, IsCompAssign,
-                                 /*AllowBothBool*/ getLangOpts().AltiVec,
-                                 /*AllowBoolConversions*/ false,
                                  /*AllowBooleanOperation*/ false);
     return InvalidOperands(Loc, LHS, RHS);
   }
@@ -11240,8 +10964,6 @@ QualType Sema::CheckAdditionOperands(ExprResult &LHS, ExprResult &RHS,
       RHS.get()->getType()->isVectorType()) {
     QualType compType =
         CheckVectorOperands(LHS, RHS, Loc, CompLHSTy,
-                            /*AllowBothBool*/ getLangOpts().AltiVec,
-                            /*AllowBoolConversions*/ getLangOpts().ZVector,
                             /*AllowBooleanOperation*/ false);
     if (CompLHSTy) *CompLHSTy = compType;
     return compType;
@@ -11386,8 +11108,6 @@ QualType Sema::CheckSubtractionOperands(ExprResult &LHS, ExprResult &RHS,
       RHS.get()->getType()->isVectorType()) {
     QualType compType =
         CheckVectorOperands(LHS, RHS, Loc, CompLHSTy,
-                            /*AllowBothBool*/ getLangOpts().AltiVec,
-                            /*AllowBoolConversions*/ getLangOpts().ZVector,
                             /*AllowBooleanOperation*/ false);
     if (CompLHSTy) *CompLHSTy = compType;
     return compType;
@@ -11663,15 +11383,6 @@ static void DiagnoseBadShiftValues(Sema& S, ExprResult &LHS, ExprResult &RHS,
 ///        by a scalar or vector shift amount.
 static QualType checkVectorShift(Sema &S, ExprResult &LHS, ExprResult &RHS,
                                  SourceLocation Loc, bool IsCompAssign) {
-  // RHS can be a vector only if LHS is a vector.
-  if (S.LangOpts.ZVector &&
-      !LHS.get()->getType()->isVectorType()) {
-    S.Diag(Loc, diag::err_shift_rhs_only_vector)
-      << RHS.get()->getType() << LHS.get()->getType()
-      << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
-
   if (!IsCompAssign) {
     LHS = S.UsualUnaryConversions(LHS.get());
     if (LHS.isInvalid()) return QualType();
@@ -11735,15 +11446,13 @@ static QualType checkVectorShift(Sema &S, ExprResult &LHS, ExprResult &RHS,
         << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
       return QualType();
     }
-    if (!S.LangOpts.ZVector) {
-      const BuiltinType *LHSBT = LHSEleType->getAs<clang::BuiltinType>();
-      const BuiltinType *RHSBT = RHSEleType->getAs<clang::BuiltinType>();
-      if (LHSBT != RHSBT &&
-          S.Context.getTypeSize(LHSBT) != S.Context.getTypeSize(RHSBT)) {
-        S.Diag(Loc, diag::warn_typecheck_vector_element_sizes_not_equal)
-            << LHS.get()->getType() << RHS.get()->getType()
-            << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-      }
+    const BuiltinType *LHSBT = LHSEleType->getAs<clang::BuiltinType>();
+    const BuiltinType *RHSBT = RHSEleType->getAs<clang::BuiltinType>();
+    if (LHSBT != RHSBT &&
+        S.Context.getTypeSize(LHSBT) != S.Context.getTypeSize(RHSBT)) {
+      S.Diag(Loc, diag::warn_typecheck_vector_element_sizes_not_equal)
+          << LHS.get()->getType() << RHS.get()->getType()
+          << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
     }
   } else {
     // ...else expand RHS to match the number of elements in LHS.
@@ -11854,20 +11563,8 @@ QualType Sema::CheckShiftOperands(ExprResult &LHS, ExprResult &RHS,
 
   // Vector shifts promote their scalar inputs to vector type.
   if (LHS.get()->getType()->isVectorType() ||
-      RHS.get()->getType()->isVectorType()) {
-    if (LangOpts.ZVector) {
-      // The shift operators for the z vector extensions work basically
-      // like general shifts, except that neither the LHS nor the RHS is
-      // allowed to be a "vector bool".
-      if (auto LHSVecType = LHS.get()->getType()->getAs<VectorType>())
-        if (LHSVecType->getVectorKind() == VectorKind::AltiVecBool)
-          return InvalidOperands(Loc, LHS, RHS);
-      if (auto RHSVecType = RHS.get()->getType()->getAs<VectorType>())
-        if (RHSVecType->getVectorKind() == VectorKind::AltiVecBool)
-          return InvalidOperands(Loc, LHS, RHS);
-    }
+      RHS.get()->getType()->isVectorType())
     return checkVectorShift(*this, LHS, RHS, Loc, IsCompAssign);
-  }
 
   if (LHS.get()->getType()->isSveVLSBuiltinType() ||
       RHS.get()->getType()->isSveVLSBuiltinType())
@@ -12180,11 +11877,6 @@ static void diagnoseTautologicalComparison(Sema &S, SourceLocation Loc,
   if (LHSType->hasFloatingRepresentation() ||
       (LHSType->isBlockPointerType() && !BinaryOperator::isEqualityOp(Opc)) ||
       S.inTemplateInstantiation())
-    return;
-
-  // WebAssembly Tables cannot be compared, therefore shouldn't emit
-  // Tautological diagnostics.
-  if (LHSType->isWebAssemblyTableType() || RHSType->isWebAssemblyTableType())
     return;
 
   // Comparisons between two array types are ill-formed for operator<=>, so
@@ -12593,12 +12285,6 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       (RHSType->isArithmeticType() || RHSType->isEnumeralType()))
     return checkArithmeticOrEnumeralCompare(*this, LHS, RHS, Loc, Opc);
 
-  if ((LHSType->isPointerType() &&
-       LHSType->getPointeeType().isWebAssemblyReferenceType()) ||
-      (RHSType->isPointerType() &&
-       RHSType->getPointeeType().isWebAssemblyReferenceType()))
-    return InvalidOperands(Loc, LHS, RHS);
-
   const Expr::NullPointerConstantKind LHSNullKind =
       LHS.get()->isNullPointerConstant(Context, Expr::NPC_ValueDependentIsNull);
   const Expr::NullPointerConstantKind RHSNullKind =
@@ -12751,16 +12437,9 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
       CastKind Kind = AddrSpaceL != AddrSpaceR ? CK_AddressSpaceConversion
                                                : CK_BitCast;
 
-      const FunctionType *LFn = LCanPointeeTy->getAs<FunctionType>();
-      const FunctionType *RFn = RCanPointeeTy->getAs<FunctionType>();
-      bool LHSHasCFIUncheckedCallee = LFn && LFn->getCFIUncheckedCalleeAttr();
-      bool RHSHasCFIUncheckedCallee = RFn && RFn->getCFIUncheckedCalleeAttr();
-      bool ChangingCFIUncheckedCallee =
-          LHSHasCFIUncheckedCallee != RHSHasCFIUncheckedCallee;
-
       if (LHSIsNull && !RHSIsNull)
         LHS = ImpCastExprToType(LHS.get(), RHSType, Kind);
-      else if (!ChangingCFIUncheckedCallee)
+      else
         RHS = ImpCastExprToType(RHS.get(), LHSType, Kind);
     }
     return computeResultTy();
@@ -13085,38 +12764,11 @@ QualType Sema::CheckVectorCompareOperands(ExprResult &LHS, ExprResult &RHS,
   // Allowing one side to be a scalar of element type.
   QualType vType =
       CheckVectorOperands(LHS, RHS, Loc, /*isCompAssign*/ false,
-                          /*AllowBothBool*/ true,
-                          /*AllowBoolConversions*/ getLangOpts().ZVector,
                           /*AllowBooleanOperation*/ true);
   if (vType.isNull())
     return vType;
 
   QualType LHSType = LHS.get()->getType();
-
-  // Determine the return type of a vector compare. By default clang will return
-  // a scalar for all vector compares except vector bool and vector pixel.
-  // With the gcc compiler we will always return a vector type and with the xl
-  // compiler we will always return a scalar type. This switch allows choosing
-  // which behavior is prefered.
-  if (getLangOpts().AltiVec) {
-    switch (getLangOpts().getAltivecSrcCompat()) {
-    case LangOptions::AltivecSrcCompatKind::Mixed:
-      // If AltiVec, the comparison results in a numeric type, i.e.
-      // bool for C++, int for C
-      if (vType->castAs<VectorType>()->getVectorKind() ==
-          VectorKind::AltiVecVector)
-        return Context.getLogicalOperationType();
-      else
-        Diag(Loc, diag::warn_deprecated_altivec_src_compat);
-      break;
-    case LangOptions::AltivecSrcCompatKind::GCC:
-      // For GCC we always return the vector type.
-      break;
-    case LangOptions::AltivecSrcCompatKind::XL:
-      return Context.getLogicalOperationType();
-      break;
-    }
-  }
 
   // For non-floating point types, check for self-comparisons of the form
   // x == x, x != x, x < x, etc.  These always evaluate to a constant, and
@@ -13302,8 +12954,6 @@ QualType Sema::CheckVectorLogicalOperands(ExprResult &LHS, ExprResult &RHS,
   // Ensure that either both operands are of the same vector type, or
   // one operand is of a vector type and the other is of its element type.
   QualType vType = CheckVectorOperands(LHS, RHS, Loc, false,
-                                       /*AllowBothBool*/ true,
-                                       /*AllowBoolConversions*/ false,
                                        /*AllowBooleanOperation*/ false);
   if (vType.isNull())
     return QualType();
@@ -13437,8 +13087,6 @@ inline QualType Sema::CheckBitwiseOperands(ExprResult &LHS, ExprResult &RHS,
         RHS.get()->getType()->hasIntegerRepresentation())
       return CheckVectorOperands(
           LHS, RHS, Loc, IsCompAssign,
-          /*AllowBothBool*/ true,
-          /*AllowBoolConversions*/ getLangOpts().ZVector,
           /*AllowBooleanOperation*/ LegalBoolVecOperator);
     return InvalidOperands(Loc, LHS, RHS);
   }
@@ -13511,16 +13159,6 @@ inline QualType Sema::CheckLogicalOperands(ExprResult &LHS, ExprResult &RHS,
 
   if (EnumConstantInBoolContext)
     Diag(Loc, diag::warn_enum_constant_in_bool_context);
-
-  // WebAssembly tables can't be used with logical operators.
-  QualType LHSTy = LHS.get()->getType();
-  QualType RHSTy = RHS.get()->getType();
-  const auto *LHSATy = dyn_cast<ArrayType>(LHSTy);
-  const auto *RHSATy = dyn_cast<ArrayType>(RHSTy);
-  if ((LHSATy && LHSATy->getElementType().isWebAssemblyReferenceType()) ||
-      (RHSATy && RHSATy->getElementType().isWebAssemblyReferenceType())) {
-    return InvalidOperands(Loc, LHS, RHS);
-  }
 
   // Diagnose cases where the user write a logical and/or but probably meant a
   // bitwise one.  We do this when the LHS is a non-bool integer and the RHS
@@ -14096,12 +13734,6 @@ QualType Sema::CheckAssignmentOperands(Expr *LHSExpr, ExprResult &RHS,
         ShowFullyQualifiedAssigneeName);
   }
 
-  // WebAssembly tables can't be used on RHS of an assignment expression.
-  if (RHSType->isWebAssemblyTableType()) {
-    Diag(Loc, diag::err_wasm_table_art) << 0;
-    return QualType();
-  }
-
   AssignConvertType ConvTy;
   if (CompoundType.isNull()) {
     Expr *RHSCheck = RHS.get();
@@ -14359,12 +13991,6 @@ static QualType CheckIncrementDecrementOperand(Sema &S, Expr *Op,
     if (PR.isInvalid()) return QualType();
     return CheckIncrementDecrementOperand(S, PR.get(), VK, OK, OpLoc,
                                           IsInc, IsPrefix);
-  } else if (S.getLangOpts().AltiVec && ResType->isVectorType()) {
-    // OK! ( C/C++ Language Extensions for CBEA(Version 2.6) 10.3 )
-  } else if (S.getLangOpts().ZVector && ResType->isVectorType() &&
-             (ResType->castAs<VectorType>()->getVectorKind() !=
-              VectorKind::AltiVecBool)) {
-    // The z vector extensions allow ++ and -- for non-bool vectors.
   } else {
     S.Diag(OpLoc, diag::err_typecheck_illegal_increment_decrement)
       << ResType << int(IsInc) << Op->getSourceRange();
@@ -15777,11 +15403,7 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
       resultType = Input.get()->getType();
       if (resultType->isArithmeticType()) // C99 6.5.3.3p1
         break;
-      else if (resultType->isVectorType() &&
-               // The z vector extensions don't allow + or - with bool vectors.
-               (!Context.getLangOpts().ZVector ||
-                resultType->castAs<VectorType>()->getVectorKind() !=
-                    VectorKind::AltiVecBool))
+      else if (resultType->isVectorType())
         break;
       else if (resultType->isSveVLSBuiltinType()) // SVE vectors allow + and -
         break;
@@ -15822,13 +15444,6 @@ ExprResult Sema::CreateBuiltinUnaryOp(SourceLocation OpLoc,
         Input = ImpCastExprToType(Input.get(), Context.FloatTy, CK_FloatingCast)
                     .get();
         resultType = Context.FloatTy;
-      }
-
-      // WebAsembly tables can't be used in unary expressions.
-      if (resultType->isPointerType() &&
-          resultType->getPointeeType().isWebAssemblyReferenceType()) {
-        return ExprError(Diag(OpLoc, diag::err_typecheck_unary_expr)
-                         << resultType << Input.get()->getSourceRange());
       }
 
       if (resultType->isScalarType() && !isScopedEnumerationType(resultType) &&
@@ -16705,23 +16320,6 @@ ExprResult Sema::BuildVAArgExpr(SourceLocation BuiltinLoc,
 
   // Get the va_list type
   QualType VaListType = Context.getBuiltinVaListType();
-
-  // It might be a __builtin_zos_va_list!
-  if (!E->isTypeDependent() && Context.getTargetInfo().hasBuiltinZOSVaList()) {
-    // E->getType() can be:
-    //  - va_list: equal to array (char*)[2] (inside function)
-    //  - char **: decayed array (va_list passed as parameter)
-    // We need to check for both cases.
-    QualType ZOSVaListType = Context.getBuiltinZOSVaListType();
-    assert(ZOSVaListType->isArrayType() &&
-           "__builtin_zos_va_list must be an array type");
-    QualType DecayedType = Context.getArrayDecayedType(ZOSVaListType);
-    if (Context.hasSameType(ZOSVaListType, E->getType()) ||
-        Context.hasSameType(DecayedType, E->getType())) {
-      VAKind = VAArgExpr::VA_ZOS;
-      VaListType = ZOSVaListType;
-    }
-  }
 
   if (VAKind != VAArgExpr::VA_MS) {
     if (VaListType->isArrayType()) {
@@ -21292,17 +20890,6 @@ ExprResult Sema::CheckPlaceholderExpr(Expr *E) {
 #define SVE_TYPE(Name, Id, SingletonId) \
   case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
 #define BUILTIN_TYPE(Id, SingletonId) case BuiltinType::Id:
 #define PLACEHOLDER_TYPE(Id, SingletonId)
 #include "clang/AST/BuiltinTypes.def"

@@ -116,8 +116,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
   case BOOLSUPPORT:
     if (LangOpts.Bool)      return KS_Enabled;
     return !LangOpts.CPlusPlus ? KS_Future : KS_Unknown;
-  case KEYALTIVEC:
-    return LangOpts.AltiVec ? KS_Enabled : KS_Unknown;
   case KEYBORLAND:
     return LangOpts.Borland ? KS_Extension : KS_Unknown;
   case WCHARSUPPORT:
@@ -133,8 +131,6 @@ static KeywordStatus getKeywordStatusHelper(const LangOptions &LangOpts,
     // We treat bridge casts as objective-C keywords so we can warn on them
     // in non-arc mode.
     return LangOpts.ObjC ? KS_Enabled : KS_Unknown;
-  case KEYZVECTOR:
-    return LangOpts.ZVector ? KS_Enabled : KS_Unknown;
   case KEYCOROUTINES:
     return LangOpts.Coroutines ? KS_Enabled : KS_Unknown;
   case KEYMODULES:

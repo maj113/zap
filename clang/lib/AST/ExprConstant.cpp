@@ -15986,17 +15986,6 @@ GCCTypeClass EvaluateBuiltinClassifyType(QualType T,
 #define SVE_TYPE(Name, Id, SingletonId) \
     case BuiltinType::Id:
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size) \
-    case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) case BuiltinType::Id:
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
     case BuiltinType::MetaInfo:
       return GCCTypeClass::None;
 
@@ -19499,8 +19488,8 @@ bool IntExprEvaluator::VisitBinaryOperator(const BinaryOperator *E) {
   return ExprEvaluatorBaseTy::VisitBinaryOperator(E);
 }
 
-/// VisitUnaryExprOrTypeTraitExpr - Evaluate a sizeof, alignof or vec_step with
-/// a result as the expression's type.
+/// VisitUnaryExprOrTypeTraitExpr - Evaluate a sizeof or alignof with a result
+/// as the expression's type.
 bool IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr(
                                     const UnaryExprOrTypeTraitExpr *E) {
   switch(E->getKind()) {
@@ -19519,21 +19508,6 @@ bool IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr(
       return false;
     return Success(
         Info.Ctx.getPointerAuthTypeDiscriminator(E->getArgumentType()), E);
-  }
-  case UETT_VecStep: {
-    QualType Ty = E->getTypeOfArgument();
-
-    if (Ty->isVectorType()) {
-      unsigned n = Ty->castAs<VectorType>()->getNumElements();
-
-      // The vec_step built-in functions that take a 3-component
-      // vector return 4. (OpenCL 1.1 spec 6.11.12)
-      if (n == 3)
-        n = 4;
-
-      return Success(n, E);
-    } else
-      return Success(1, E);
   }
 
   case UETT_DataSizeOf:

@@ -164,26 +164,13 @@ void CodeGenFunction::EmitStmt(const Stmt *S, ArrayRef<const Attr *> Attrs) {
     }
     break;
   case Stmt::ObjCAtTryStmtClass:
-    EmitObjCAtTryStmt(cast<ObjCAtTryStmt>(*S));
-    break;
   case Stmt::ObjCAtCatchStmtClass:
-    llvm_unreachable(
-                    "@catch statements should be handled by EmitObjCAtTryStmt");
   case Stmt::ObjCAtFinallyStmtClass:
-    llvm_unreachable(
-                  "@finally statements should be handled by EmitObjCAtTryStmt");
   case Stmt::ObjCAtThrowStmtClass:
-    EmitObjCAtThrowStmt(cast<ObjCAtThrowStmt>(*S));
-    break;
   case Stmt::ObjCAtSynchronizedStmtClass:
-    EmitObjCAtSynchronizedStmt(cast<ObjCAtSynchronizedStmt>(*S));
-    break;
   case Stmt::ObjCForCollectionStmtClass:
-    EmitObjCForCollectionStmt(cast<ObjCForCollectionStmt>(*S));
-    break;
   case Stmt::ObjCAutoreleasePoolStmtClass:
-    EmitObjCAutoreleasePoolStmt(cast<ObjCAutoreleasePoolStmt>(*S));
-    break;
+    llvm_unreachable("Objective-C statements are not supported");
 
   case Stmt::CXXTryStmtClass:
     EmitCXXTryStmt(cast<CXXTryStmt>(*S));
@@ -500,7 +487,7 @@ void CodeGenFunction::EmitAttributedStmt(const AttributedStmt &S) {
       const Expr *Assumption = cast<CXXAssumeAttr>(A)->getAssumption();
       if (getLangOpts().CXXAssumptions && Builder.GetInsertBlock() &&
           !Assumption->HasSideEffects(getContext())) {
-        llvm::Value *AssumptionVal = EmitCheckedArgForAssume(Assumption);
+        llvm::Value *AssumptionVal = EvaluateExprAsBool(Assumption);
         Builder.CreateAssumption(AssumptionVal);
       }
     } break;
@@ -1213,16 +1200,6 @@ static bool isSwiftAsyncCallee(const CallExpr *CE) {
 /// non-void.  Fun stuff :).
 void CodeGenFunction::EmitReturnStmt(const ReturnStmt &S) {
   ApplyAtomGroup Grp(getDebugInfo());
-  if (requiresReturnValueCheck()) {
-    llvm::Constant *SLoc = EmitCheckSourceLocation(S.getBeginLoc());
-    auto *SLocPtr =
-        new llvm::GlobalVariable(CGM.getModule(), SLoc->getType(), false,
-                                 llvm::GlobalVariable::PrivateLinkage, SLoc);
-    SLocPtr->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
-    CGM.getSanitizerMetadata()->disableSanitizerForGlobal(SLocPtr);
-    assert(ReturnLocation.isValid() && "No valid return location");
-    Builder.CreateStore(SLocPtr, ReturnLocation);
-  }
 
   // Returning from an outlined SEH helper is UB, and we already warn on it.
   if (IsOutlinedSEHHelper) {

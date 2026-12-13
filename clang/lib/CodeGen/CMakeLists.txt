@@ -73,10 +73,6 @@ add_clang_library(clangCodeGen
   CGExprScalar.cpp
   CGLoopInfo.cpp
   CGNonTrivialStruct.cpp
-  CGObjC.cpp
-  CGObjCGNU.cpp
-  CGObjCMac.cpp
-  CGObjCRuntime.cpp
   CGPointerAuth.cpp
   CGRecordLayoutBuilder.cpp
   CGStmt.cpp
@@ -99,14 +95,12 @@ add_clang_library(clangCodeGen
   ObjectFilePCHContainerWriter.cpp
   PatternInit.cpp
   QualTypeMapper.cpp
-  SanitizerMetadata.cpp
   SwiftCallingConv.cpp
   TargetBuiltins/ARM.cpp
   TargetBuiltins/X86.cpp
   TargetInfo.cpp
   Targets/AArch64.cpp
   Targets/X86.cpp
-  TrapReasonBuilder.cpp
   VarBypassDetector.cpp
 
   DISABLE_PCH_REUSE # PCH contains private headers

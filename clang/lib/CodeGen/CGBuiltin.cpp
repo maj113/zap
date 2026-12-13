@@ -14,7 +14,6 @@
 #include "ABIInfo.h"
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CGValue.h"
 #include "CodeGenFunction.h"
@@ -1729,7 +1728,7 @@ static RValue EmitMSVCRTSetJmp(CodeGenFunction &CGF, MSVCSetJmpKind SJKind,
       llvm::Attribute::ReturnsTwice);
   llvm::FunctionCallee SetJmpFn = CGF.CGM.CreateRuntimeFunction(
       llvm::FunctionType::get(CGF.IntTy, ArgTypes, IsVarArg), Name,
-      ReturnsTwiceAttr, /*Local=*/true);
+      ReturnsTwiceAttr);
 
   llvm::Value *Buf = CGF.Builder.CreateBitOrPointerCast(
       CGF.EmitScalarExpr(E->getArg(0)), CGF.Int8PtrTy);
@@ -1915,63 +1914,13 @@ Value *CodeGenFunction::EmitMSVCBuiltinExpr(MSVCIntrin BuiltinID,
   llvm_unreachable("Incorrect MSVC intrinsic!");
 }
 
-namespace {
-// ARC cleanup for __builtin_os_log_format
-struct CallObjCArcUse final : EHScopeStack::Cleanup {
-  CallObjCArcUse(llvm::Value *object) : object(object) {}
-  llvm::Value *object;
-
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    CGF.EmitARCIntrinsicUse(object);
-  }
-};
-}
-
-Value *CodeGenFunction::EmitCheckedArgForBuiltin(const Expr *E,
-                                                 BuiltinCheckKind Kind) {
-  assert((Kind == BCK_CLZPassedZero || Kind == BCK_CTZPassedZero) &&
-         "Unsupported builtin check kind");
-
-  Value *ArgValue = EmitBitCountExpr(*this, E);
-  if (!SanOpts.has(SanitizerKind::Builtin))
-    return ArgValue;
-
-  auto CheckOrdinal = SanitizerKind::SO_Builtin;
-  auto CheckHandler = SanitizerHandler::InvalidBuiltin;
-  SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-  Value *Cond = Builder.CreateICmpNE(
-      ArgValue, llvm::Constant::getNullValue(ArgValue->getType()));
-  EmitCheck(std::make_pair(Cond, CheckOrdinal), CheckHandler,
-            {EmitCheckSourceLocation(E->getExprLoc()),
-             llvm::ConstantInt::get(Builder.getInt8Ty(), Kind)},
-            {});
-  return ArgValue;
-}
-
-Value *CodeGenFunction::EmitCheckedArgForAssume(const Expr *E) {
-  Value *ArgValue = EvaluateExprAsBool(E);
-  if (!SanOpts.has(SanitizerKind::Builtin))
-    return ArgValue;
-
-  auto CheckOrdinal = SanitizerKind::SO_Builtin;
-  auto CheckHandler = SanitizerHandler::InvalidBuiltin;
-  SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-  EmitCheck(
-      std::make_pair(ArgValue, CheckOrdinal), CheckHandler,
-      {EmitCheckSourceLocation(E->getExprLoc()),
-       llvm::ConstantInt::get(Builder.getInt8Ty(), BCK_AssumePassedFalse)},
-      {});
-  return ArgValue;
-}
-
 static Value *EmitAbs(CodeGenFunction &CGF, Value *ArgValue, bool HasNSW) {
   return CGF.Builder.CreateBinaryIntrinsic(
       Intrinsic::abs, ArgValue,
       ConstantInt::get(CGF.Builder.getInt1Ty(), HasNSW));
 }
 
-static Value *EmitOverflowCheckedAbs(CodeGenFunction &CGF, const CallExpr *E,
-                                     bool SanitizeOverflow) {
+static Value *EmitOverflowCheckedAbs(CodeGenFunction &CGF, const CallExpr *E) {
   Value *ArgValue = CGF.EmitScalarExpr(E->getArg(0));
 
   // Try to eliminate overflow check.
@@ -1979,16 +1928,6 @@ static Value *EmitOverflowCheckedAbs(CodeGenFunction &CGF, const CallExpr *E,
     if (!VCI->isMinSignedValue())
       return EmitAbs(CGF, ArgValue, true);
   }
-
-  SmallVector<SanitizerKind::SanitizerOrdinal, 1> Ordinals;
-  SanitizerHandler CheckHandler;
-  if (SanitizeOverflow) {
-    Ordinals.push_back(SanitizerKind::SO_SignedIntegerOverflow);
-    CheckHandler = SanitizerHandler::NegateOverflow;
-  } else
-    CheckHandler = SanitizerHandler::SubOverflow;
-
-  SanitizerDebugLocation SanScope(&CGF, Ordinals, CheckHandler);
 
   Constant *Zero = Constant::getNullValue(ArgValue->getType());
   Value *ResultAndOverflow = CGF.Builder.CreateBinaryIntrinsic(
@@ -1998,14 +1937,7 @@ static Value *EmitOverflowCheckedAbs(CodeGenFunction &CGF, const CallExpr *E,
       CGF.Builder.CreateExtractValue(ResultAndOverflow, 1));
 
   // TODO: support -ftrapv-handler.
-  if (SanitizeOverflow) {
-    CGF.EmitCheck({{NotOverflow, SanitizerKind::SO_SignedIntegerOverflow}},
-                  CheckHandler,
-                  {CGF.EmitCheckSourceLocation(E->getArg(0)->getExprLoc()),
-                   CGF.EmitCheckTypeDescriptor(E->getType())},
-                  {ArgValue});
-  } else
-    CGF.EmitTrapCheck(NotOverflow, CheckHandler);
+  CGF.EmitTrapCheck(NotOverflow, SanitizerHandler::SubOverflow);
 
   Value *CmpResult = CGF.Builder.CreateICmpSLT(ArgValue, Zero, "abscond");
   return CGF.Builder.CreateSelect(CmpResult, Result, ArgValue, "abs");
@@ -2143,43 +2075,6 @@ RValue CodeGenFunction::emitBuiltinOSLogFormat(const CallExpr &E) {
       ArgVal = llvm::Constant::getIntegerValue(Int64Ty, llvm::APInt(64, Val));
     } else if (const Expr *TheExpr = Item.getExpr()) {
       ArgVal = EmitScalarExpr(TheExpr, /*Ignore*/ false);
-
-      // If a temporary object that requires destruction after the full
-      // expression is passed, push a lifetime-extended cleanup to extend its
-      // lifetime to the end of the enclosing block scope.
-      auto LifetimeExtendObject = [&](const Expr *E) {
-        E = E->IgnoreParenCasts();
-        // Extend lifetimes of objects returned by function calls and message
-        // sends.
-
-        // FIXME: We should do this in other cases in which temporaries are
-        //        created including arguments of non-ARC types (e.g., C++
-        //        temporaries).
-        if (isa<CallExpr>(E) || isa<ObjCMessageExpr>(E))
-          return true;
-        return false;
-      };
-
-      if (TheExpr->getType()->isObjCRetainableType() &&
-          getLangOpts().ObjCAutoRefCount && LifetimeExtendObject(TheExpr)) {
-        assert(getEvaluationKind(TheExpr->getType()) == TEK_Scalar &&
-               "Only scalar can be a ObjC retainable type");
-        if (!isa<Constant>(ArgVal)) {
-          CleanupKind Cleanup = getARCCleanupKind();
-          QualType Ty = TheExpr->getType();
-          RawAddress Alloca = CreateMemTempWithoutCast(Ty, "os.log.arg");
-          ArgVal = EmitARCRetain(Ty, ArgVal);
-          Builder.CreateStore(ArgVal, Alloca);
-          pushLifetimeExtendedDestroy(Cleanup, Alloca, Ty,
-                                      CodeGenFunction::destroyARCStrongPrecise,
-                                      Cleanup & EHCleanup);
-
-          // Push a clang.arc.use call to ensure ARC optimizer knows that the
-          // argument has to be alive.
-          if (CGM.getCodeGenOpts().OptimizationLevel != 0)
-            pushCleanupAfterFullExpr<CallObjCArcUse>(Cleanup, ArgVal);
-        }
-      }
     } else {
       ArgVal = Builder.getInt32(Item.getConstValue().getQuantity());
     }
@@ -3115,27 +3010,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     }
   }
 
-  // Check NonnullAttribute/NullabilityArg and Alignment.
-  auto EmitArgCheck = [&](TypeCheckKind Kind, Address A, const Expr *Arg,
-                          unsigned ParmNum) {
-    Value *Val = A.emitRawPointer(*this);
-    EmitNonNullArgCheck(RValue::get(Val), Arg->getType(), Arg->getExprLoc(), FD,
-                        ParmNum);
-
-    if (SanOpts.has(SanitizerKind::Alignment)) {
-      SanitizerSet SkippedChecks;
-      SkippedChecks.set(SanitizerKind::All);
-      SkippedChecks.clear(SanitizerKind::Alignment);
-      SourceLocation Loc = Arg->getExprLoc();
-      // Strip an implicit cast.
-      if (auto *CE = dyn_cast<ImplicitCastExpr>(Arg))
-        if (CE->getCastKind() == CK_BitCast)
-          Arg = CE->getSubExpr();
-      EmitTypeCheck(Kind, Loc, Val, Arg->getType(), A.getAlignment(),
-                    SkippedChecks);
-    }
-  };
-
   switch (BuiltinIDIfNoAsmLabel) {
   default: break;
   case Builtin::BI__builtin___CFStringMakeConstantString:
@@ -3164,22 +3038,17 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI__builtin_abs:
   case Builtin::BI__builtin_labs:
   case Builtin::BI__builtin_llabs: {
-    bool SanitizeOverflow = SanOpts.has(SanitizerKind::SignedIntegerOverflow);
-
     Value *Result;
     switch (getLangOpts().getSignedOverflowBehavior()) {
     case LangOptions::SOB_Defined:
       Result = EmitAbs(*this, EmitScalarExpr(E->getArg(0)), false);
       break;
     case LangOptions::SOB_Undefined:
-      if (!SanitizeOverflow) {
-        Result = EmitAbs(*this, EmitScalarExpr(E->getArg(0)), true);
-        break;
-      }
-      [[fallthrough]];
+      Result = EmitAbs(*this, EmitScalarExpr(E->getArg(0)), true);
+      break;
     case LangOptions::SOB_Trapping:
       // TODO: Somehow handle the corner case when the address of abs is taken.
-      Result = EmitOverflowCheckedAbs(*this, E, SanitizeOverflow);
+      Result = EmitOverflowCheckedAbs(*this, E);
       break;
     }
     return RValue::get(Result);
@@ -3274,9 +3143,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
          BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_ctzg) &&
         E->getNumArgs() > 1;
 
-    Value *ArgValue =
-        HasFallback ? EmitBitCountExpr(*this, E->getArg(0))
-                    : EmitCheckedArgForBuiltin(E->getArg(0), BCK_CTZPassedZero);
+    Value *ArgValue = EmitBitCountExpr(*this, E->getArg(0));
 
     llvm::Type *ArgType = ArgValue->getType();
     Function *F = CGM.getIntrinsic(Intrinsic::cttz, ArgType);
@@ -3311,9 +3178,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
          BuiltinIDIfNoAsmLabel == Builtin::BI__builtin_elementwise_clzg) &&
         E->getNumArgs() > 1;
 
-    Value *ArgValue =
-        HasFallback ? EmitBitCountExpr(*this, E->getArg(0))
-                    : EmitCheckedArgForBuiltin(E->getArg(0), BCK_CLZPassedZero);
+    Value *ArgValue = EmitBitCountExpr(*this, E->getArg(0));
 
     llvm::Type *ArgType = ArgValue->getType();
     Function *F = CGM.getIntrinsic(Intrinsic::ctlz, ArgType);
@@ -3470,9 +3335,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
       AlignmentCI = ConstantInt::get(AlignmentCI->getIntegerType(),
                                      llvm::Value::MaximumAlignment);
 
-    emitAlignmentAssumption(PtrValue, Ptr,
-                            /*The expr loc is sufficient.*/ SourceLocation(),
-                            AlignmentCI, OffsetValue);
+    emitAlignmentAssumption(PtrValue, AlignmentCI, OffsetValue);
     return RValue::get(PtrValue);
   }
   case Builtin::BI__builtin_assume_dereferenceable: {
@@ -3491,7 +3354,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     if (E->getArg(0)->HasSideEffects(getContext()))
       return RValue::get(nullptr);
 
-    Value *ArgValue = EmitCheckedArgForAssume(E->getArg(0));
+    Value *ArgValue = EvaluateExprAsBool(E->getArg(0));
     Function *FnAssume = CGM.getIntrinsic(Intrinsic::assume);
     Builder.CreateCall(FnAssume, ArgValue);
     return RValue::get(nullptr);
@@ -3517,41 +3380,9 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
         llvm::MetadataAsValue::get(Ctx, llvm::MDString::get(Ctx, Kind)));
     return RValue::get(Allow);
   }
-  case Builtin::BI__builtin_allow_sanitize_check: {
-    Intrinsic::ID IntrID = Intrinsic::not_intrinsic;
-    StringRef Name =
-        cast<StringLiteral>(E->getArg(0)->IgnoreParenCasts())->getString();
-
-    // We deliberately allow the use of kernel- and non-kernel names
-    // interchangably, even when one or the other is enabled. This is consistent
-    // with the no_sanitize-attribute, which allows either kernel- or non-kernel
-    // name to disable instrumentation (see CodeGenFunction::StartFunction).
-    if (getLangOpts().Sanitize.hasOneOf(SanitizerKind::Address |
-                                        SanitizerKind::KernelAddress) &&
-        (Name == "address" || Name == "kernel-address")) {
-      IntrID = Intrinsic::allow_sanitize_address;
-    } else if (getLangOpts().Sanitize.has(SanitizerKind::Thread) &&
-               Name == "thread") {
-      IntrID = Intrinsic::allow_sanitize_thread;
-    } else if (getLangOpts().Sanitize.hasOneOf(SanitizerKind::Memory |
-                                               SanitizerKind::KernelMemory) &&
-               (Name == "memory" || Name == "kernel-memory")) {
-      IntrID = Intrinsic::allow_sanitize_memory;
-    } else if (getLangOpts().Sanitize.hasOneOf(
-                   SanitizerKind::HWAddress | SanitizerKind::KernelHWAddress) &&
-               (Name == "hwaddress" || Name == "kernel-hwaddress")) {
-      IntrID = Intrinsic::allow_sanitize_hwaddress;
-    }
-
-    if (IntrID != Intrinsic::not_intrinsic) {
-      llvm::Value *Allow = Builder.CreateCall(CGM.getIntrinsic(IntrID));
-      return RValue::get(Allow);
-    }
-    // If the checked sanitizer is not enabled, we can safely lower to false
-    // right away. This is also more efficient, since the LowerAllowCheckPass
-    // must not always be enabled if none of the above sanitizers are enabled.
+  case Builtin::BI__builtin_allow_sanitize_check:
+    // No sanitizer is ever enabled.
     return RValue::get(Builder.getFalse());
-  }
   case Builtin::BI__arithmetic_fence: {
     // Create the builtin call if FastMath is selected, and the target
     // supports the builtin, otherwise just return the argument.
@@ -4051,7 +3882,7 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     EmitTrapCall(Intrinsic::debugtrap);
     return RValue::get(nullptr);
   case Builtin::BI__builtin_unreachable: {
-    EmitUnreachable(E->getExprLoc());
+    Builder.CreateUnreachable();
 
     // We do need to preserve an insertion point.
     EmitBlock(createBasicBlock("unreachable.cont"));
@@ -4468,9 +4299,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     bool IsVolatile = PtrTy->getPointeeType().isVolatileQualified();
 
     Address Src = EmitPointerWithAlignment(E->getArg(0));
-    EmitNonNullArgCheck(RValue::get(Src.emitRawPointer(*this)),
-                        E->getArg(0)->getType(), E->getArg(0)->getExprLoc(), FD,
-                        0);
     Value *Result = MB.CreateColumnMajorLoad(
         Src.getElementType(), Src.emitRawPointer(*this),
         Align(Src.getAlignment().getQuantity()), Stride, IsVolatile,
@@ -4489,9 +4317,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     assert(PtrTy && "arg1 must be of pointer type");
     bool IsVolatile = PtrTy->getPointeeType().isVolatileQualified();
 
-    EmitNonNullArgCheck(RValue::get(Dst.emitRawPointer(*this)),
-                        E->getArg(1)->getType(), E->getArg(1)->getExprLoc(), FD,
-                        0);
     Value *Result = MB.CreateColumnMajorStore(
         Matrix, Dst.emitRawPointer(*this),
         Align(Dst.getAlignment().getQuantity()), Stride, IsVolatile,
@@ -4740,8 +4565,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
   case Builtin::BI__builtin_bzero: {
     Address Dest = EmitPointerWithAlignment(E->getArg(0));
     Value *SizeVal = EmitScalarExpr(E->getArg(1));
-    EmitNonNullArgCheck(Dest, E->getArg(0)->getType(),
-                        E->getArg(0)->getExprLoc(), FD, 0);
     auto *I = Builder.CreateMemSet(Dest, Builder.getInt8(0), SizeVal, false);
     addInstToNewSourceAtom(I, nullptr);
     return RValue::get(nullptr);
@@ -4752,12 +4575,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Address Src = EmitPointerWithAlignment(E->getArg(0));
     Address Dest = EmitPointerWithAlignment(E->getArg(1));
     Value *SizeVal = EmitScalarExpr(E->getArg(2));
-    EmitNonNullArgCheck(RValue::get(Src.emitRawPointer(*this)),
-                        E->getArg(0)->getType(), E->getArg(0)->getExprLoc(), FD,
-                        0);
-    EmitNonNullArgCheck(RValue::get(Dest.emitRawPointer(*this)),
-                        E->getArg(1)->getType(), E->getArg(1)->getExprLoc(), FD,
-                        0);
     auto *I = Builder.CreateMemMove(Dest, Src, SizeVal, false);
     addInstToNewSourceAtom(I, nullptr);
     return RValue::get(nullptr);
@@ -4770,8 +4587,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Address Dest = EmitPointerWithAlignment(E->getArg(0));
     Address Src = EmitPointerWithAlignment(E->getArg(1));
     Value *SizeVal = EmitScalarExpr(E->getArg(2));
-    EmitArgCheck(TCK_Store, Dest, E->getArg(0), 0);
-    EmitArgCheck(TCK_Load, Src, E->getArg(1), 1);
     auto *I = Builder.CreateMemCpy(Dest, Src, SizeVal, false);
     addInstToNewSourceAtom(I, nullptr);
     if (BuiltinID == Builtin::BImempcpy ||
@@ -4787,8 +4602,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Address Src = EmitPointerWithAlignment(E->getArg(1));
     uint64_t Size =
         E->getArg(2)->EvaluateKnownConstInt(getContext()).getZExtValue();
-    EmitArgCheck(TCK_Store, Dest, E->getArg(0), 0);
-    EmitArgCheck(TCK_Load, Src, E->getArg(1), 1);
     auto *I = Builder.CreateMemCpyInline(Dest, Src, Size);
     addInstToNewSourceAtom(I, nullptr);
     return RValue::get(nullptr);
@@ -4820,8 +4633,15 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Address DestAddr = EmitPointerWithAlignment(E->getArg(0));
     Address SrcAddr = EmitPointerWithAlignment(E->getArg(1));
     Value *SizeVal = EmitScalarExpr(E->getArg(2));
-    CGM.getObjCRuntime().EmitGCMemmoveCollectable(*this,
-                                                  DestAddr, SrcAddr, SizeVal);
+    // void *objc_memmove_collectable(void *dst, const void *src, size_t size)
+    llvm::Type *ArgTys[] = {Int8PtrTy, Int8PtrTy,
+                            ConvertType(getContext().LongTy)};
+    llvm::FunctionCallee Fn = CGM.CreateRuntimeFunction(
+        llvm::FunctionType::get(Int8PtrTy, ArgTys, false),
+        "objc_memmove_collectable");
+    llvm::Value *Args[] = {DestAddr.emitRawPointer(*this),
+                           SrcAddr.emitRawPointer(*this), SizeVal};
+    EmitNounwindRuntimeCall(Fn, Args);
     return RValue::get(DestAddr, *this);
   }
 
@@ -4857,8 +4677,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
               getContext()
                   .getTypeSizeInChars(E->getArg(0)->getType()->getPointeeType())
                   .getQuantity()));
-    EmitArgCheck(TCK_Store, Dest, E->getArg(0), 0);
-    EmitArgCheck(TCK_Load, Src, E->getArg(1), 1);
     auto *I = Builder.CreateMemMove(Dest, Src, SizeVal, false);
     addInstToNewSourceAtom(I, nullptr);
     return RValue::get(Dest, *this);
@@ -4869,8 +4687,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Value *ByteVal = Builder.CreateTrunc(EmitScalarExpr(E->getArg(1)),
                                          Builder.getInt8Ty());
     Value *SizeVal = EmitScalarExpr(E->getArg(2));
-    EmitNonNullArgCheck(Dest, E->getArg(0)->getType(),
-                        E->getArg(0)->getExprLoc(), FD, 0);
     auto *I = Builder.CreateMemSet(Dest, ByteVal, SizeVal, false);
     addInstToNewSourceAtom(I, ByteVal);
     return RValue::get(Dest, *this);
@@ -4881,9 +4697,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
         Builder.CreateTrunc(EmitScalarExpr(E->getArg(1)), Builder.getInt8Ty());
     uint64_t Size =
         E->getArg(2)->EvaluateKnownConstInt(getContext()).getZExtValue();
-    EmitNonNullArgCheck(RValue::get(Dest.emitRawPointer(*this)),
-                        E->getArg(0)->getType(), E->getArg(0)->getExprLoc(), FD,
-                        0);
     auto *I = Builder.CreateMemSetInline(Dest, ByteVal, Size);
     addInstToNewSourceAtom(I, nullptr);
     return RValue::get(nullptr);
@@ -6176,35 +5989,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     Value *ArgPtr = Builder.CreateLoad(SrcAddr, "ap.val");
     return RValue::get(Builder.CreateStore(ArgPtr, DestAddr));
   }
-
-  case Builtin::BI__builtin_zos_va_start:
-  case Builtin::BI__builtin_zos_va_end: {
-    // The va_list is an array with 2 elements, called curr and next.
-    // Element curr is set to 0. For builtin_zos_va_start, next is initialized
-    // with a call to @llvm.va_start. Otherwise, next is passed to @llvm.va_end.
-    Address VAList = EmitZOSVAListRef(E->getArg(0));
-    llvm::Type *VAListTy = ConvertType(getContext().getBuiltinZOSVaListType());
-    VAList = VAList.withElementType(VAListTy);
-    Address Curr = Builder.CreateConstArrayGEP(VAList, 0, "curr");
-    Value *Zero = llvm::Constant::getNullValue(VoidPtrTy);
-    Builder.CreateStore(Zero, Curr);
-    Address Next = Builder.CreateConstArrayGEP(VAList, 1, "next");
-    return RValue::get(
-        EmitVAStartEnd(Next.emitRawPointer(*this),
-                       BuiltinID == Builtin::BI__builtin_zos_va_start));
-  }
-  case Builtin::BI__builtin_zos_va_copy: {
-    // Lower this manually because later can't reliably determine the type.
-    Address Dest = EmitZOSVAListRef(E->getArg(0));
-    Address Src = EmitZOSVAListRef(E->getArg(1));
-    llvm::Type *VAListTy = ConvertType(getContext().getBuiltinZOSVaListType());
-    uint64_t SizeBytes =
-        CGM.getDataLayout().getTypeAllocSize(VAListTy).getFixedValue();
-    Value *SizeVal = llvm::ConstantInt::get(Int64Ty, SizeBytes);
-    Builder.CreateMemCpy(Dest, Src, SizeVal, false);
-    return RValue::get(Dest.emitRawPointer(*this));
-  }
-
   }
 
   // If this is an alias for a lib function (e.g. __builtin_sin), emit
@@ -6410,10 +6194,9 @@ RValue CodeGenFunction::EmitBuiltinAlignTo(const CallExpr *E, bool AlignUp) {
         SrcForMask =
             Builder.CreateGEP(Int8Ty, SrcForMask, Args.Mask, "over_boundary");
       else
-        SrcForMask = EmitCheckedInBoundsGEP(Int8Ty, SrcForMask, Args.Mask,
-                                            /*SignedIndices=*/true,
-                                            /*isSubtraction=*/false,
-                                            E->getExprLoc(), "over_boundary");
+        SrcForMask = EmitInBoundsGEP(Int8Ty, SrcForMask, Args.Mask,
+                                     /*SignedIndices=*/true,
+                                     /*isSubtraction=*/false, "over_boundary");
     } else {
       SrcForMask = Builder.CreateAdd(SrcForMask, Args.Mask, "over_boundary");
     }

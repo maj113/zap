@@ -175,7 +175,6 @@ ImplicitConversionRank clang::GetConversionRank(ImplicitConversionKind Kind) {
       ICR_Conversion,
       ICR_Conversion,
       ICR_Conversion,
-      ICR_Conversion,
       ICR_OCL_Scalar_Widening,
       ICR_Complex_Real_Conversion,
       ICR_Conversion,
@@ -213,7 +212,6 @@ static const char *GetImplicitConversionName(ImplicitConversionKind Kind) {
       "Derived-to-base conversion",
       "Vector conversion",
       "SVE Vector conversion",
-      "RVV Vector conversion",
       "Vector splat",
       "Complex-real conversion",
       "Block Pointer conversion",
@@ -1908,18 +1906,6 @@ bool Sema::IsFunctionConversion(QualType FromType, QualType ToType) const {
   const auto *FromFPT = dyn_cast<FunctionProtoType>(FromFn);
   const auto *ToFPT = dyn_cast<FunctionProtoType>(ToFn);
 
-  if (FromFPT && ToFPT) {
-    if (FromFPT->hasCFIUncheckedCallee() != ToFPT->hasCFIUncheckedCallee()) {
-      QualType NewTy = Context.getFunctionType(
-          FromFPT->getReturnType(), FromFPT->getParamTypes(),
-          FromFPT->getExtProtoInfo().withCFIUncheckedCallee(
-              ToFPT->hasCFIUncheckedCallee()));
-      FromFPT = cast<FunctionProtoType>(NewTy.getTypePtr());
-      FromFn = FromFPT;
-      Changed = true;
-    }
-  }
-
   // Drop 'noexcept' if not present in target type.
   if (FromFPT && ToFPT) {
     if (FromFPT->isNothrow() && !ToFPT->isNothrow()) {
@@ -2053,16 +2039,8 @@ static bool IsVectorConversion(Sema &S, QualType FromType, QualType ToType,
       return true;
     }
 
-  if (ToType->isRVVSizelessBuiltinType() ||
-      FromType->isRVVSizelessBuiltinType())
-    if (S.Context.areCompatibleRVVTypes(FromType, ToType) ||
-        S.Context.areLaxCompatibleRVVTypes(FromType, ToType)) {
-      ICK = ICK_RVV_Vector_Conversion;
-      return true;
-    }
-
   // We can perform the conversion between vector types in the following cases:
-  // 1)vector types are equivalent AltiVec and GCC vector types
+  // 1)vector types are equivalent target-specific and GCC vector types
   // 2)lax vector conversions are permitted and the vector types are of the
   //   same size
   if (ToType->isVectorType() && FromType->isVectorType()) {
@@ -4641,20 +4619,6 @@ CompareStandardConversionSequences(Sema &S, SourceLocation Loc,
                  ? ImplicitConversionSequence::Better
                  : ImplicitConversionSequence::Worse;
   }
-
-  if (SCS1.Second == ICK_RVV_Vector_Conversion &&
-      SCS2.Second == ICK_RVV_Vector_Conversion) {
-    bool SCS1IsCompatibleRVVVectorConversion =
-        S.Context.areCompatibleRVVTypes(SCS1.getFromType(), SCS1.getToType(2));
-    bool SCS2IsCompatibleRVVVectorConversion =
-        S.Context.areCompatibleRVVTypes(SCS2.getFromType(), SCS2.getToType(2));
-
-    if (SCS1IsCompatibleRVVVectorConversion !=
-        SCS2IsCompatibleRVVVectorConversion)
-      return SCS1IsCompatibleRVVVectorConversion
-                 ? ImplicitConversionSequence::Better
-                 : ImplicitConversionSequence::Worse;
-  }
   return ImplicitConversionSequence::Indistinguishable;
 }
 
@@ -6137,7 +6101,6 @@ static bool CheckConvertedConstantConversions(Sema &S,
   case ICK_Derived_To_Base:
   case ICK_Vector_Conversion:
   case ICK_SVE_Vector_Conversion:
-  case ICK_RVV_Vector_Conversion:
   case ICK_Vector_Splat:
   case ICK_Complex_Real:
   case ICK_Block_Pointer_Conversion:
@@ -11823,16 +11786,6 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
   if (TakingCandidateAddress && !checkAddressOfCandidateIsAvailable(S, Fn))
     return;
 
-  // __amdgpu_feature_predicate_t can be explicitly cast to the logical op type,
-  // although this is almost always an error and we advise against it.
-  if (FromTy == S.Context.AMDGPUFeaturePredicateTy &&
-      ToTy == S.Context.getLogicalOperationType()) {
-    S.Diag(Conv.Bad.FromExpr->getExprLoc(),
-           diag::err_amdgcn_predicate_type_needs_explicit_bool_cast)
-        << Conv.Bad.FromExpr << ToTy;
-    return;
-  }
-
   // Emit the generic diagnostic and, optionally, add the hints to it.
   PartialDiagnostic FDiag = S.PDiag(diag::note_ovl_candidate_bad_conv);
   FDiag << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
@@ -12960,16 +12913,7 @@ void OverloadCandidateSet::NoteCandidates(
 
   S.Diag(PD.first, PD.second);
 
-  // In WebAssembly we don't want to emit further diagnostics if a table is
-  // passed as an argument to a function.
-  bool NoteCands = true;
-  for (const Expr *Arg : Args) {
-    if (Arg->getType()->isWebAssemblyTableType())
-      NoteCands = false;
-  }
-
-  if (NoteCands)
-    NoteCandidates(S, Args, Cands, Opc, OpLoc);
+  NoteCandidates(S, Args, Cands, Opc, OpLoc);
 
   if (OCD == OCD_AmbiguousCandidates)
     MaybeDiagnoseAmbiguousConstraints(S,

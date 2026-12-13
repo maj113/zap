@@ -120,16 +120,4 @@ std::optional<MSVCIntrin> translateX86ToMsvcIntrin(unsigned BuiltinID) {
   llvm_unreachable("must return from switch");
 }
 
-//===----------------------------------------------------------------------===//
-// AMDGPU
-//===----------------------------------------------------------------------===//
-
-bool requiresAMDGPUProtectedVisibility(const Decl *D,
-                                       bool HasHiddenVisibility) {
-  if (!HasHiddenVisibility)
-    return false;
-
-  return D->hasAttr<DeviceKernelAttr>();
-}
-
 } // namespace clang::CodeGenUtils

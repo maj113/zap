@@ -174,8 +174,7 @@ public:
       : ABIInfo(CGT), IsDarwinVectorABI(DarwinVectorABI),
         IsRetSmallStructInRegABI(RetSmallStructInRegABI),
         IsWin32StructABI(Win32StructABI), IsSoftFloatABI(SoftFloatABI),
-        IsLinuxABI(CGT.getTarget().getTriple().isOSLinux() ||
-                   CGT.getTarget().getTriple().isOSCygMing()),
+        IsLinuxABI(CGT.getTarget().getTriple().isOSLinux()),
         DefaultNumRegisterParameters(NumRegisterParameters) {}
 };
 
@@ -232,11 +231,6 @@ public:
                                 std::vector<LValue> &ResultRegDests,
                                 std::string &AsmString,
                                 unsigned NumOutputs) const override;
-
-  StringRef getARCRetainAutoreleasedReturnValueMarker() const override {
-    return "movl\t%ebp, %ebp"
-           "\t\t// marker for objc_retainAutoreleaseReturnValue";
-  }
 };
 
 }
@@ -1460,8 +1454,7 @@ public:
 class WinX86_64ABIInfo : public ABIInfo {
 public:
   WinX86_64ABIInfo(CodeGen::CodeGenTypes &CGT, X86AVXABILevel AVXLevel)
-      : ABIInfo(CGT), AVXLevel(AVXLevel),
-        IsMingw64(getTarget().getTriple().isWindowsGNUEnvironment()) {}
+      : ABIInfo(CGT), AVXLevel(AVXLevel) {}
 
   void computeInfo(CGFunctionInfo &FI) const override;
   unsigned getX86ABIAVXLevel(const FunctionDecl *FD,
@@ -1498,8 +1491,6 @@ private:
                                            const ABIArgInfo &current) const;
 
   X86AVXABILevel AVXLevel;
-
-  bool IsMingw64;
 };
 
 class X86_64TargetCodeGenInfo : public TargetCodeGenInfo {
@@ -1508,10 +1499,6 @@ public:
       : TargetCodeGenInfo(std::make_unique<X86_64ABIInfo>(CGT, AVXLevel)) {
     SwiftInfo = std::make_unique<SwiftABIInfo>(CGT);
   }
-
-  /// Disable tail call on x86-64. The epilogue code before the tail jump blocks
-  /// autoreleaseRV/retainRV and autoreleaseRV/unsafeClaimRV optimizations.
-  bool markARCOptimizedReturnCallsAsNoTail() const override { return true; }
 
   int getDwarfEHStackPointer(CodeGen::CodeGenModule &CGM) const override {
     return 7;
@@ -3612,18 +3599,6 @@ ABIArgInfo WinX86_64ABIInfo::classify(QualType Ty, unsigned &FreeSSERegs,
       // Bool type is always extended to the ABI, other builtin types are not
       // extended.
       return ABIArgInfo::getExtend(Ty);
-
-    case BuiltinType::LongDouble:
-      // Mingw64 GCC uses the old 80 bit extended precision floating point
-      // unit. It passes them indirectly through memory.
-      if (IsMingw64) {
-        const llvm::fltSemantics *LDF = &getTarget().getLongDoubleFormat();
-        if (LDF == &llvm::APFloat::x87DoubleExtended())
-          return ABIArgInfo::getIndirect(
-              Align, /*AddrSpace=*/getDataLayout().getAllocaAddrSpace(),
-              /*ByVal=*/false);
-      }
-      break;
 
     case BuiltinType::Int128:
     case BuiltinType::UInt128:

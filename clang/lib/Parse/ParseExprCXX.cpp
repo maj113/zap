@@ -696,70 +696,6 @@ ExprResult Parser::ParseLambdaExpression() {
   return ParseLambdaExpressionAfterIntroducer(Intro);
 }
 
-ExprResult Parser::TryParseLambdaExpression() {
-  assert(getLangOpts().CPlusPlus && Tok.is(tok::l_square) &&
-         "Not at the start of a possible lambda expression.");
-
-  const Token Next = NextToken();
-  if (Next.is(tok::eof)) // Nothing else to lookup here...
-    return ExprEmpty();
-
-  const Token After = GetLookAheadToken(2);
-  // If lookahead indicates this is a lambda...
-  if (Next.is(tok::r_square) ||     // []
-      Next.is(tok::equal) ||        // [=
-      (Next.is(tok::amp) &&         // [&] or [&,
-       After.isOneOf(tok::r_square, tok::comma)) ||
-      (Next.is(tok::identifier) &&  // [identifier]
-       After.is(tok::r_square)) ||
-      Next.is(tok::ellipsis)) {     // [...
-    return ParseLambdaExpression();
-  }
-
-  // If lookahead indicates an ObjC message send...
-  // [identifier identifier
-  if (Next.is(tok::identifier) && After.is(tok::identifier))
-    return ExprEmpty();
-
-  // Here, we're stuck: lambda introducers and Objective-C message sends are
-  // unambiguous, but it requires arbitrary lookhead.  [a,b,c,d,e,f,g] is a
-  // lambda, and [a,b,c,d,e,f,g h] is a Objective-C message send.  Instead of
-  // writing two routines to parse a lambda introducer, just try to parse
-  // a lambda introducer first, and fall back if that fails.
-  LambdaIntroducer Intro;
-  {
-    TentativeParsingAction TPA(*this);
-    LambdaIntroducerTentativeParse Tentative;
-    if (ParseLambdaIntroducer(Intro, &Tentative)) {
-      TPA.Commit();
-      return ExprError();
-    }
-
-    switch (Tentative) {
-    case LambdaIntroducerTentativeParse::Success:
-      TPA.Commit();
-      break;
-
-    case LambdaIntroducerTentativeParse::Incomplete:
-      // Didn't fully parse the lambda-introducer, try again with a
-      // non-tentative parse.
-      TPA.Revert();
-      Intro = LambdaIntroducer();
-      if (ParseLambdaIntroducer(Intro))
-        return ExprError();
-      break;
-
-    case LambdaIntroducerTentativeParse::MessageSend:
-    case LambdaIntroducerTentativeParse::Invalid:
-      // Not a lambda-introducer, might be a message send.
-      TPA.Revert();
-      return ExprEmpty();
-    }
-  }
-
-  return ParseLambdaExpressionAfterIntroducer(Intro);
-}
-
 bool Parser::ParseLambdaIntroducer(LambdaIntroducer &Intro,
                                    LambdaIntroducerTentativeParse *Tentative) {
   if (Tentative)
@@ -943,7 +879,6 @@ bool Parser::ParseLambdaIntroducer(LambdaIntroducer &Intro,
           // that instead. (And if we see a ':' with no matching '?', we can
           // classify this as an Obj-C message send.)
           SourceLocation StartLoc = Tok.getLocation();
-          InMessageExpressionRAIIObject MaybeInMessageExpression(*this, true);
           Init = ParseInitializer();
 
           if (Tok.getLocation() != StartLoc) {

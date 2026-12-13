@@ -12,7 +12,6 @@
 
 #include "ABIInfoImpl.h"
 #include "CGCXXABI.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -22,7 +21,6 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/MatrixUtils.h"
-#include "clang/AST/NSAPI.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/Basic/Builtins.h"
@@ -1590,21 +1588,6 @@ public:
     return CGM.GetConstantArrayFromStringLiteral(E);
   }
 
-  llvm::Constant *VisitObjCEncodeExpr(const ObjCEncodeExpr *E, QualType T) {
-    // This must be an @encode initializing an array in a static initializer.
-    // Don't emit it as the address of the string, emit the string data itself
-    // as an inline array.
-    std::string Str;
-    CGM.getContext().getObjCEncodingForType(E->getEncodedType(), Str);
-    const ConstantArrayType *CAT = CGM.getContext().getAsConstantArrayType(T);
-    assert(CAT && "String data not of constant array type!");
-
-    // Resize the string to the right size, adding zeros at the end, or
-    // truncating as needed.
-    Str.resize(CAT->getZExtSize(), '\0');
-    return llvm::ConstantDataArray::getString(VMContext, Str, false);
-  }
-
   llvm::Constant *VisitUnaryExtension(const UnaryOperator *E, QualType T) {
     return Visit(E->getSubExpr(), T);
   }
@@ -2176,12 +2159,6 @@ private:
   ConstantLValue VisitConstantExpr(const ConstantExpr *E);
   ConstantLValue VisitCompoundLiteralExpr(const CompoundLiteralExpr *E);
   ConstantLValue VisitStringLiteral(const StringLiteral *E);
-  ConstantLValue VisitObjCBoxedExpr(const ObjCBoxedExpr *E);
-  ConstantLValue VisitObjCEncodeExpr(const ObjCEncodeExpr *E);
-  ConstantLValue VisitObjCStringLiteral(const ObjCStringLiteral *E);
-  llvm::Constant *VisitObjCCollectionElement(const Expr *E);
-  ConstantLValue VisitObjCArrayLiteral(const ObjCArrayLiteral *E);
-  ConstantLValue VisitObjCDictionaryLiteral(const ObjCDictionaryLiteral *E);
   ConstantLValue VisitPredefinedExpr(const PredefinedExpr *E);
   ConstantLValue VisitAddrLabelExpr(const AddrLabelExpr *E);
   ConstantLValue VisitCallExpr(const CallExpr *E);
@@ -2325,10 +2302,7 @@ ConstantLValueEmitter::tryEmitBase(const APValue::LValueBase &base) {
     };
 
     if (const auto *FD = dyn_cast<FunctionDecl>(D)) {
-      llvm::Constant *C = CGM.getRawFunctionPointer(FD);
-      if (FD->getType()->isCFIUncheckedCalleeFunctionType())
-        C = llvm::NoCFIValue::get(cast<llvm::GlobalValue>(C));
-      return PtrAuthSign(C);
+      return PtrAuthSign(CGM.getRawFunctionPointer(FD));
     }
 
     if (const auto *VD = dyn_cast<VarDecl>(D)) {
@@ -2384,112 +2358,6 @@ ConstantLValueEmitter::VisitStringLiteral(const StringLiteral *E) {
 }
 
 ConstantLValue
-ConstantLValueEmitter::VisitObjCEncodeExpr(const ObjCEncodeExpr *E) {
-  return CGM.GetAddrOfConstantStringFromObjCEncode(E);
-}
-
-static ConstantLValue emitConstantObjCStringLiteral(const StringLiteral *S,
-                                                    QualType T,
-                                                    CodeGenModule &CGM) {
-  auto C = CGM.getObjCRuntime().GenerateConstantString(S);
-  return C.withElementType(CGM.getTypes().ConvertTypeForMem(T));
-}
-
-ConstantLValue
-ConstantLValueEmitter::VisitObjCStringLiteral(const ObjCStringLiteral *E) {
-  return emitConstantObjCStringLiteral(E->getString(), E->getType(), CGM);
-}
-
-ConstantLValue
-ConstantLValueEmitter::VisitObjCBoxedExpr(const ObjCBoxedExpr *E) {
-  ASTContext &Context = CGM.getContext();
-  CGObjCRuntime &Runtime = CGM.getObjCRuntime();
-  const Expr *SubExpr = E->getSubExpr();
-  const QualType &Ty = SubExpr->IgnoreParens()->getType();
-
-  assert(SubExpr->isEvaluatable(Context) &&
-         "Non const NSNumber is being emitted as a constant");
-
-  if (const auto *SL = dyn_cast<StringLiteral>(SubExpr->IgnoreParenCasts()))
-    return emitConstantObjCStringLiteral(SL, E->getType(), CGM);
-
-  // Note `@YES` `@NO` need to be handled explicitly
-  // to meet existing plist encoding / decoding expectations
-  const bool IsBoolType =
-      (Ty->isBooleanType() || NSAPI(Context).isObjCBOOLType(Ty));
-  bool BoolValue = false;
-  if (IsBoolType && SubExpr->EvaluateAsBooleanCondition(BoolValue, Context)) {
-    ConstantAddress C = Runtime.GenerateConstantNumber(BoolValue, Ty);
-    return C.withElementType(CGM.getTypes().ConvertTypeForMem(E->getType()));
-  }
-
-  Expr::EvalResult IntResult{};
-  if (SubExpr->EvaluateAsInt(IntResult, Context)) {
-    ConstantAddress C =
-        Runtime.GenerateConstantNumber(IntResult.Val.getInt(), Ty);
-    return C.withElementType(CGM.getTypes().ConvertTypeForMem(E->getType()));
-  }
-
-  llvm::APFloat FloatValue(0.0);
-  if (SubExpr->EvaluateAsFloat(FloatValue, Context)) {
-    ConstantAddress C = Runtime.GenerateConstantNumber(FloatValue, Ty);
-    return C.withElementType(CGM.getTypes().ConvertTypeForMem(E->getType()));
-  }
-
-  llvm_unreachable("SubExpr is expected to be evaluated as a numeric type");
-}
-
-llvm::Constant *
-ConstantLValueEmitter::VisitObjCCollectionElement(const Expr *E) {
-  auto CE = cast<CastExpr>(E);
-  const Expr *Elm = CE->getSubExpr();
-  QualType DestTy = CE->getType();
-
-  assert(CE->getCastKind() == CK_BitCast &&
-         "Expected a CK_BitCast type for valid items in constant objc "
-         "collection literals");
-
-  llvm::Type *DstTy = CGM.getTypes().ConvertType(DestTy);
-  ConstantLValue LV = Visit(Elm);
-  llvm::Constant *ConstVal = cast<llvm::Constant>(LV.Value);
-  llvm::Constant *Val = llvm::ConstantExpr::getBitCast(ConstVal, DstTy);
-  return Val;
-}
-
-ConstantLValue
-ConstantLValueEmitter::VisitObjCArrayLiteral(const ObjCArrayLiteral *E) {
-  SmallVector<llvm::Constant *, 16> ObjectExpressions;
-  uint64_t NumElements = E->getNumElements();
-  ObjectExpressions.reserve(NumElements);
-
-  for (uint64_t i = 0; i < NumElements; i++) {
-    llvm::Constant *Val = VisitObjCCollectionElement(E->getElement(i));
-    ObjectExpressions.push_back(Val);
-  }
-  ConstantAddress C =
-      CGM.getObjCRuntime().GenerateConstantArray(ObjectExpressions);
-  return C.withElementType(CGM.getTypes().ConvertTypeForMem(E->getType()));
-}
-
-ConstantLValue ConstantLValueEmitter::VisitObjCDictionaryLiteral(
-    const ObjCDictionaryLiteral *E) {
-  SmallVector<std::pair<llvm::Constant *, llvm::Constant *>, 16> KeysAndObjects;
-  uint64_t NumElements = E->getNumElements();
-  KeysAndObjects.reserve(NumElements);
-
-  for (uint64_t i = 0; i < NumElements; i++) {
-    llvm::Constant *Key =
-        VisitObjCCollectionElement(E->getKeyValueElement(i).Key);
-    llvm::Constant *Val =
-        VisitObjCCollectionElement(E->getKeyValueElement(i).Value);
-    KeysAndObjects.push_back({Key, Val});
-  }
-  ConstantAddress C =
-      CGM.getObjCRuntime().GenerateConstantDictionary(E, KeysAndObjects);
-  return C.withElementType(CGM.getTypes().ConvertTypeForMem(E->getType()));
-}
-
-ConstantLValue
 ConstantLValueEmitter::VisitPredefinedExpr(const PredefinedExpr *E) {
   return CGM.GetAddrOfConstantStringFromLiteral(E->getFunctionName());
 }
@@ -2515,13 +2383,9 @@ ConstantLValueEmitter::VisitCallExpr(const CallExpr *E) {
       builtin != Builtin::BI__builtin___NSStringMakeConstantString)
     return nullptr;
 
-  const auto *Literal = cast<StringLiteral>(E->getArg(0)->IgnoreParenCasts());
-  if (builtin == Builtin::BI__builtin___NSStringMakeConstantString) {
-    return CGM.getObjCRuntime().GenerateConstantString(Literal);
-  } else {
-    // FIXME: need to deal with UCN conversion issues.
-    return CGM.GetAddrOfConstantCFString(Literal);
-  }
+  // FIXME: need to deal with UCN conversion issues.
+  return CGM.GetAddrOfConstantCFString(
+      cast<StringLiteral>(E->getArg(0)->IgnoreParenCasts()));
 }
 
 ConstantLValue

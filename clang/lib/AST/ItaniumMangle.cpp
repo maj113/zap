@@ -107,10 +107,8 @@ public:
   void mangleCXXCtorVTable(const CXXRecordDecl *RD, int64_t Offset,
                            const CXXRecordDecl *Type, raw_ostream &) override;
   void mangleCXXRTTI(QualType T, raw_ostream &) override;
-  void mangleCXXRTTIName(QualType T, raw_ostream &,
-                         bool NormalizeIntegers) override;
-  void mangleCanonicalTypeName(QualType T, raw_ostream &,
-                               bool NormalizeIntegers) override;
+  void mangleCXXRTTIName(QualType T, raw_ostream &) override;
+  void mangleCanonicalTypeName(QualType T, raw_ostream &) override;
 
   void mangleCXXCtorComdat(const CXXConstructorDecl *D, raw_ostream &) override;
   void mangleCXXDtorComdat(const CXXDestructorDecl *D, raw_ostream &) override;
@@ -118,7 +116,6 @@ public:
   void mangleDynamicInitializer(const VarDecl *D, raw_ostream &Out) override;
   void mangleDynamicAtExitDestructor(const VarDecl *D,
                                      raw_ostream &Out) override;
-  void mangleDynamicStermFinalizer(const VarDecl *D, raw_ostream &Out) override;
   void mangleSEHFilterExpression(GlobalDecl EnclosingDecl,
                                  raw_ostream &Out) override;
   void mangleSEHFinallyBlock(GlobalDecl EnclosingDecl,
@@ -209,9 +206,6 @@ public:
 class CXXNameMangler {
   ItaniumMangleContextImpl &Context;
   raw_ostream &Out;
-  /// Normalize integer types for cross-language CFI support with other
-  /// languages that can't represent and encode C/C++ integer types.
-  bool NormalizeIntegers = false;
 
   bool NullOut = false;
   /// In the "DisableDerivedAbiTags" mode derived ABI tags are not calculated.
@@ -402,13 +396,8 @@ public:
       : Context(C), Out(Out_), Structor(getStructor(D)), StructorType(Type),
         AbiTagsRoot(AbiTags) {}
 
-  CXXNameMangler(ItaniumMangleContextImpl &C, raw_ostream &Out_,
-                 bool NormalizeIntegers_)
-      : Context(C), Out(Out_), NormalizeIntegers(NormalizeIntegers_),
-        NullOut(false), Structor(nullptr), AbiTagsRoot(AbiTags) {}
   CXXNameMangler(CXXNameMangler &Outer, raw_ostream &Out_)
-      : Context(Outer.Context), Out(Out_),
-        NormalizeIntegers(Outer.NormalizeIntegers), Structor(Outer.Structor),
+      : Context(Outer.Context), Out(Out_), Structor(Outer.Structor),
         StructorType(Outer.StructorType), SeqID(Outer.SeqID),
         FunctionTypeDepth(Outer.FunctionTypeDepth), AbiTagsRoot(AbiTags),
         Substitutions(Outer.Substitutions),
@@ -560,8 +549,6 @@ private:
   void mangleAArch64NeonVectorType(const DependentVectorType *T);
   void mangleAArch64FixedSveVectorType(const VectorType *T);
   void mangleAArch64FixedSveVectorType(const DependentVectorType *T);
-  void mangleRISCVFixedRVVVectorType(const VectorType *T);
-  void mangleRISCVFixedRVVVectorType(const DependentVectorType *T);
 
   void mangleIntegerLiteral(QualType T, const llvm::APSInt &Value);
   void mangleFloatLiteral(QualType T, const llvm::APFloat &V);
@@ -3184,85 +3171,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
   //                 ::= l # long
   //                 ::= m # unsigned long
   std::string type_name;
-  // Normalize integer types as vendor extended types:
-  // u<length>i<type size>
-  // u<length>u<type size>
-  if (NormalizeIntegers && T->isInteger()) {
-    if (T->isSignedInteger()) {
-      switch (getASTContext().getTypeSize(T)) {
-      case 8:
-        // Pick a representative for each integer size in the substitution
-        // dictionary. (Its actual defined size is not relevant.)
-        if (mangleSubstitution(BuiltinType::SChar))
-          break;
-        Out << "u2i8";
-        addSubstitution(BuiltinType::SChar);
-        break;
-      case 16:
-        if (mangleSubstitution(BuiltinType::Short))
-          break;
-        Out << "u3i16";
-        addSubstitution(BuiltinType::Short);
-        break;
-      case 32:
-        if (mangleSubstitution(BuiltinType::Int))
-          break;
-        Out << "u3i32";
-        addSubstitution(BuiltinType::Int);
-        break;
-      case 64:
-        if (mangleSubstitution(BuiltinType::Long))
-          break;
-        Out << "u3i64";
-        addSubstitution(BuiltinType::Long);
-        break;
-      case 128:
-        if (mangleSubstitution(BuiltinType::Int128))
-          break;
-        Out << "u4i128";
-        addSubstitution(BuiltinType::Int128);
-        break;
-      default:
-        llvm_unreachable("Unknown integer size for normalization");
-      }
-    } else {
-      switch (getASTContext().getTypeSize(T)) {
-      case 8:
-        if (mangleSubstitution(BuiltinType::UChar))
-          break;
-        Out << "u2u8";
-        addSubstitution(BuiltinType::UChar);
-        break;
-      case 16:
-        if (mangleSubstitution(BuiltinType::UShort))
-          break;
-        Out << "u3u16";
-        addSubstitution(BuiltinType::UShort);
-        break;
-      case 32:
-        if (mangleSubstitution(BuiltinType::UInt))
-          break;
-        Out << "u3u32";
-        addSubstitution(BuiltinType::UInt);
-        break;
-      case 64:
-        if (mangleSubstitution(BuiltinType::ULong))
-          break;
-        Out << "u3u64";
-        addSubstitution(BuiltinType::ULong);
-        break;
-      case 128:
-        if (mangleSubstitution(BuiltinType::UInt128))
-          break;
-        Out << "u4u128";
-        addSubstitution(BuiltinType::UInt128);
-        break;
-      default:
-        llvm_unreachable("Unknown integer size for normalization");
-      }
-    }
-    return;
-  }
   switch (T->getKind()) {
   case BuiltinType::Void:
     Out << 'v';
@@ -3476,32 +3384,6 @@ void CXXNameMangler::mangleType(const BuiltinType *T) {
     Out << (type_name == #Name ? "u" : "") << type_name.size() << type_name;   \
     break;
 #include "clang/Basic/AArch64ACLETypes.def"
-#define PPC_VECTOR_TYPE(Name, Id, Size)                                        \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(#Name);                                                   \
-    break;
-#include "clang/Basic/PPCTypes.def"
-    // TODO: Check the mangling scheme for RISC-V V.
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/RISCVVTypes.def"
-#define WASM_REF_TYPE(InternalName, MangledName, Id, SingletonId, AS)          \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(MangledName);                                             \
-    break;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    mangleVendorType(Name);                                                    \
-    break;
-#include "clang/Basic/SPIRVTypes.def"
   }
 }
 
@@ -3513,31 +3395,13 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_X86VectorCall:
   case CC_X86Pascal:
   case CC_X86RegCall:
-  case CC_AAPCS:
-  case CC_AAPCS_VFP:
   case CC_AArch64VectorCall:
   case CC_AArch64SVEPCS:
   case CC_IntelOclBicc:
   case CC_DeviceKernel:
   case CC_PreserveMost:
   case CC_PreserveAll:
-  case CC_M68kRTD:
   case CC_PreserveNone:
-  case CC_RISCVVectorCall:
-#define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
     // FIXME: we should be mangling all of the above.
     return "";
 
@@ -4171,94 +4035,12 @@ void CXXNameMangler::mangleAArch64FixedSveVectorType(
       << UnsupportedItaniumManglingKind::DependentFixedLengthSVEVector;
 }
 
-void CXXNameMangler::mangleRISCVFixedRVVVectorType(const VectorType *T) {
-  assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-         "expected fixed-length RVV vector!");
-
-  QualType EltType = T->getElementType();
-  assert(EltType->isBuiltinType() &&
-         "expected builtin type for fixed-length RVV vector!");
-
-  SmallString<20> TypeNameStr;
-  llvm::raw_svector_ostream TypeNameOS(TypeNameStr);
-  TypeNameOS << "__rvv_";
-  switch (cast<BuiltinType>(EltType)->getKind()) {
-  case BuiltinType::SChar:
-    TypeNameOS << "int8";
-    break;
-  case BuiltinType::UChar:
-    if (isRVVFixedLengthDataVectorKind(T->getVectorKind()))
-      TypeNameOS << "uint8";
-    else
-      TypeNameOS << "bool";
-    break;
-  case BuiltinType::Short:
-    TypeNameOS << "int16";
-    break;
-  case BuiltinType::UShort:
-    TypeNameOS << "uint16";
-    break;
-  case BuiltinType::Int:
-    TypeNameOS << "int32";
-    break;
-  case BuiltinType::UInt:
-    TypeNameOS << "uint32";
-    break;
-  case BuiltinType::Long:
-  case BuiltinType::LongLong:
-    TypeNameOS << "int64";
-    break;
-  case BuiltinType::ULong:
-  case BuiltinType::ULongLong:
-    TypeNameOS << "uint64";
-    break;
-  case BuiltinType::Float16:
-    TypeNameOS << "float16";
-    break;
-  case BuiltinType::Float:
-    TypeNameOS << "float32";
-    break;
-  case BuiltinType::Double:
-    TypeNameOS << "float64";
-    break;
-  case BuiltinType::BFloat16:
-    TypeNameOS << "bfloat16";
-    break;
-  default:
-    llvm_unreachable("unexpected element type for fixed-length RVV vector!");
-  }
-
-  // A mask typedef is mangled with its lane count, which is less than its
-  // size in bits when it fits in a single byte.
-  unsigned VecSizeInBits = isRVVFixedLengthMaskVectorKind(T->getVectorKind())
-                               ? T->getRVVFixedLengthMaskLanes()
-                               : getASTContext().getTypeInfo(T).Width;
-
-  // Append the LMUL suffix of a data type, or the ratio of a mask type. Both
-  // are recorded in the vector kind, so the mangled name names the type the
-  // typedef was written against and does not depend on VLEN.
-  TypeNameOS << getRVVFixedLengthString(T->getVectorKind()) << "_t";
-
-  Out << "9__RVV_VLSI";
-  mangleVendorType(TypeNameStr);
-  Out << "Lj" << VecSizeInBits << "EE";
-}
-
-void CXXNameMangler::mangleRISCVFixedRVVVectorType(
-    const DependentVectorType *T) {
-  DiagnosticsEngine &Diags = Context.getDiags();
-  Diags.Report(T->getAttributeLoc(), diag::err_unsupported_itanium_mangling)
-      << UnsupportedItaniumManglingKind::DependentFixedLengthRVVVectorType;
-}
-
 // GNU extension: vector types
 // <type>                  ::= <vector-type>
 // <vector-type>           ::= Dv <positive dimension number> _
 //                                    <extended element type>
 //                         ::= Dv [<dimension expression>] _ <element type>
 // <extended element type> ::= <element type>
-//                         ::= p # AltiVec vector pixel
-//                         ::= b # Altivec vector bool
 void CXXNameMangler::mangleType(const VectorType *T) {
   if ((T->getVectorKind() == VectorKind::Neon ||
        T->getVectorKind() == VectorKind::NeonPoly)) {
@@ -4275,17 +4057,9 @@ void CXXNameMangler::mangleType(const VectorType *T) {
              T->getVectorKind() == VectorKind::SveFixedLengthPredicate) {
     mangleAArch64FixedSveVectorType(T);
     return;
-  } else if (isRVVFixedLengthVectorKind(T->getVectorKind())) {
-    mangleRISCVFixedRVVVectorType(T);
-    return;
   }
   Out << "Dv" << T->getNumElements() << '_';
-  if (T->getVectorKind() == VectorKind::AltiVecPixel)
-    Out << 'p';
-  else if (T->getVectorKind() == VectorKind::AltiVecBool)
-    Out << 'b';
-  else
-    mangleType(T->getElementType());
+  mangleType(T->getElementType());
 }
 
 void CXXNameMangler::mangleType(const DependentVectorType *T) {
@@ -4304,20 +4078,12 @@ void CXXNameMangler::mangleType(const DependentVectorType *T) {
              T->getVectorKind() == VectorKind::SveFixedLengthPredicate) {
     mangleAArch64FixedSveVectorType(T);
     return;
-  } else if (isRVVFixedLengthDataVectorKind(T->getVectorKind())) {
-    mangleRISCVFixedRVVVectorType(T);
-    return;
   }
 
   Out << "Dv";
   mangleExpression(T->getSizeExpr());
   Out << '_';
-  if (T->getVectorKind() == VectorKind::AltiVecPixel)
-    Out << 'p';
-  else if (T->getVectorKind() == VectorKind::AltiVecBool)
-    Out << 'b';
-  else
-    mangleType(T->getElementType());
+  mangleType(T->getElementType());
 }
 
 void CXXNameMangler::mangleType(const ExtVectorType *T) {
@@ -5343,7 +5109,6 @@ recurse:
 
     case UETT_CountOf:
     case UETT_VectorElements:
-    case UETT_VecStep:
     case UETT_PtrAuthTypeDiscriminator:
     case UETT_DataSizeOf: {
       DiagnosticsEngine &Diags = Context.getDiags();
@@ -7362,18 +7127,6 @@ void ItaniumMangleContextImpl::mangleDynamicAtExitDestructor(const VarDecl *D,
     Mangler.getStream() << D->getName();
 }
 
-void ItaniumMangleContextImpl::mangleDynamicStermFinalizer(const VarDecl *D,
-                                                           raw_ostream &Out) {
-  // Clang generates these internal-linkage functions as part of its
-  // implementation of the XL ABI.
-  CXXNameMangler Mangler(*this, Out);
-  Mangler.getStream() << "__finalize_";
-  if (shouldMangleDeclName(D))
-    Mangler.mangle(D);
-  else
-    Mangler.getStream() << D->getName();
-}
-
 void ItaniumMangleContextImpl::mangleSEHFilterExpression(
     GlobalDecl EnclosingDecl, raw_ostream &Out) {
   CXXNameMangler Mangler(*this, Out);
@@ -7466,17 +7219,17 @@ void ItaniumMangleContextImpl::mangleCXXRTTI(QualType Ty, raw_ostream &Out) {
   Mangler.mangleType(Ty);
 }
 
-void ItaniumMangleContextImpl::mangleCXXRTTIName(
-    QualType Ty, raw_ostream &Out, bool NormalizeIntegers = false) {
+void ItaniumMangleContextImpl::mangleCXXRTTIName(QualType Ty,
+                                                 raw_ostream &Out) {
   // <special-name> ::= TS <type>  # typeinfo name (null terminated byte string)
-  CXXNameMangler Mangler(*this, Out, NormalizeIntegers);
+  CXXNameMangler Mangler(*this, Out);
   Mangler.getStream() << "_ZTS";
   Mangler.mangleType(Ty);
 }
 
-void ItaniumMangleContextImpl::mangleCanonicalTypeName(
-    QualType Ty, raw_ostream &Out, bool NormalizeIntegers = false) {
-  mangleCXXRTTIName(Ty, Out, NormalizeIntegers);
+void ItaniumMangleContextImpl::mangleCanonicalTypeName(QualType Ty,
+                                                       raw_ostream &Out) {
+  mangleCXXRTTIName(Ty, Out);
 }
 
 void ItaniumMangleContextImpl::mangleStringLiteral(const StringLiteral *, raw_ostream &) {

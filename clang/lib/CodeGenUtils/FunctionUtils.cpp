@@ -18,20 +18,9 @@
 
 namespace clang::CodeGenUtils {
 
-bool shouldEmitLifetimeMarkers(const CodeGenOptions &CGOpts,
-                               const LangOptions &LangOpts) {
-  if (CGOpts.DisableLifetimeMarkers)
-    return false;
-
-  // Sanitizers may use markers.
-  if (CGOpts.SanitizeAddressUseAfterScope ||
-      LangOpts.Sanitize.has(SanitizerKind::HWAddress) ||
-      LangOpts.Sanitize.has(SanitizerKind::Memory) ||
-      LangOpts.Sanitize.has(SanitizerKind::MemtagStack))
-    return true;
-
+bool shouldEmitLifetimeMarkers(const CodeGenOptions &CGOpts) {
   // For now, only in optimized builds.
-  return CGOpts.OptimizationLevel != 0;
+  return !CGOpts.DisableLifetimeMarkers && CGOpts.OptimizationLevel != 0;
 }
 
 // Emits an error if we don't have a valid set of target features for the

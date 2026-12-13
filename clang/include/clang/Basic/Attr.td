@@ -773,12 +773,6 @@ def AlignMac68k : InheritableAttr {
   let SemaHandler = 0;
 }
 
-def AlignNatural : InheritableAttr {
-  // This attribute has no spellings as it is only ever created implicitly.
-  let Spellings = [];
-  let SemaHandler = 0;
-}
-
 def AlwaysInline : DeclOrStmtAttr {
   let Spellings = [GCC<"always_inline">, CXX11<"clang", "always_inline">,
                    C23<"clang", "always_inline">, CustomKeyword<"__forceinline">,
@@ -1725,12 +1719,6 @@ def NoOutline : DeclOrStmtAttr {
   let SimpleHandler = true;
 }
 
-def AMDGPUNamedBarrierWrapper : InheritableAttr {
-  let Spellings = [];
-  let Args = [];
-  let SemaHandler = 0;
-}
-
 def BTFDeclTag : InheritableAttr {
   let Spellings = [Clang<"btf_decl_tag">];
   let Args = [StringArgument<"BTFDeclTag">];
@@ -2153,14 +2141,6 @@ def IntelOclBicc : DeclOrTypeAttr {
 //  let Subjects = [Function, ObjCMethod];
 }
 
-def Pcs : DeclOrTypeAttr {
-  let Spellings = [GCC<"pcs">];
-  let Args = [EnumArgument<"PCS", "PCSType", /*is_string=*/true,
-                           ["aapcs", "aapcs-vfp"],
-                           ["AAPCS", "AAPCS_VFP"]>];
-//  let Subjects = [Function, ObjCMethod];
-}
-
 def AArch64VectorPcs: DeclOrTypeAttr {
   let Spellings = [Clang<"aarch64_vector_pcs">];
 }
@@ -2346,10 +2326,6 @@ def SwiftPrivate : InheritableAttr {
 
 def NoDeref : TypeAttr {
   let Spellings = [Clang<"noderef">];
-}
-
-def CFIUncheckedCallee : TypeAttr {
-  let Spellings = [Clang<"cfi_unchecked_callee">];
 }
 
 def InitPriority : InheritableAttr {
@@ -2546,10 +2522,6 @@ def PreserveMost : DeclOrTypeAttr {
 
 def PreserveAll : DeclOrTypeAttr {
   let Spellings = [Clang<"preserve_all">];
-}
-
-def M68kRTD: DeclOrTypeAttr {
-  let Spellings = [Clang<"m68k_rtd">];
 }
 
 def PreserveNone : DeclOrTypeAttr,
@@ -2916,71 +2888,6 @@ def X86ForceAlignArgPointer : InheritableAttr, TargetSpecificAttr<TargetAnyX86> 
   // Technically, this appertains to a FunctionDecl, but the target-specific
   // code silently allows anything function-like (such as typedefs or function
   // pointers), but does not apply the attribute to them.
-}
-
-def NoSanitize : InheritableAttr {
-  let Spellings = [ClangGCC<"no_sanitize">];
-  let Args = [VariadicStringArgument<"Sanitizers">];
-  let Subjects = SubjectList<[Function, ObjCMethod, GlobalVar], ErrorDiag>;
-  let AdditionalMembers = [{
-    SanitizerMask getMask() const {
-      SanitizerMask Mask;
-      for (auto SanitizerName : sanitizers()) {
-        SanitizerMask ParsedMask =
-            parseSanitizerValue(SanitizerName, /*AllowGroups=*/true);
-        Mask |= expandSanitizerGroups(ParsedMask);
-      }
-      return Mask;
-    }
-
-    bool hasCoverage() const {
-      return llvm::is_contained(sanitizers(), "coverage");
-    }
-  }];
-}
-
-// Attribute to disable AddressSanitizer. No new spellings should be added
-// to this list; the no_sanitize attribute should be extended instead.
-def NoSanitizeAddress : InheritableAttr {
-  let Spellings = [GCC<"no_address_safety_analysis">,
-                   GCC<"no_sanitize_address">];
-  let Subjects = SubjectList<[Function, GlobalVar], ErrorDiag>;
-  let ASTNode = 0;
-}
-
-// Attribute to disable ThreadSanitizer. No new spellings should be added
-// to this list; the no_sanitize attribute should be extended instead.
-def NoSanitizeThread : InheritableAttr {
-  let Spellings = [GCC<"no_sanitize_thread">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let ASTNode = 0;
-}
-
-// Attribute to disable MemorySanitizer. No new spellings should be added
-// to this list; the no_sanitize attribute should be extended instead.
-def NoSanitizeMemory : InheritableAttr {
-  let Spellings = [Clang<"no_sanitize_memory">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let ASTNode = 0;
-}
-
-def DisableSanitizerInstrumentation : InheritableAttr {
-  let Spellings = [Clang<"disable_sanitizer_instrumentation">];
-  let Subjects = SubjectList<[Function, ObjCMethod, GlobalVar]>;
-  let SimpleHandler = 1;
-}
-
-def CFICanonicalJumpTable : InheritableAttr {
-  let Spellings = [Clang<"cfi_canonical_jump_table">];
-  let Subjects = SubjectList<[Function], ErrorDiag>;
-  let SimpleHandler = 1;
-}
-
-def CFISalt : TypeAttr {
-  let Spellings = [Clang<"cfi_salt">];
-  let Args = [StringArgument<"Salt">];
-  let Subjects = SubjectList<[FunctionLike], ErrorDiag>;
-  let LangOpts = [COnly];
 }
 
 // C/C++ Thread safety attributes (e.g. for deadlock, data race checking)

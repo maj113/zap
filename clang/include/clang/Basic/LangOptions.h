@@ -138,8 +138,7 @@ public:
     DCC_FastCall,
     DCC_StdCall,
     DCC_VectorCall,
-    DCC_RegCall,
-    DCC_RtdCall
+    DCC_RegCall
   };
 
   enum AddrSpaceMapMangling { ASMM_Target, ASMM_On, ASMM_Off };
@@ -245,18 +244,6 @@ public:
     /// Permit vector bitcasts between all vectors with the same total
     /// bit-width.
     All,
-  };
-
-  enum class AltivecSrcCompatKind {
-    // All vector compares produce scalars except vector pixel and vector bool.
-    // The types vector pixel and vector bool return vector results.
-    Mixed,
-    // All vector compares produce vector results as in GCC.
-    GCC,
-    // All vector compares produce scalars as in XL.
-    XL,
-    // Default clang behaviour.
-    Default = Mixed,
   };
 
   enum class SignReturnAddressScopeKind {
@@ -516,10 +503,6 @@ public:
   // Indicates whether we should keep all nullptr checks for pointers
   // received as a result of a standard operator new (-fcheck-new)
   bool CheckNew = false;
-
-  // Indicates if the wasm-opt binary must be ignored in the case of a
-  // WebAssembly target.
-  bool NoWasmOpt = false;
 
   /// Atomic code-generation options.
   /// These flags are set directly from the command-line options.

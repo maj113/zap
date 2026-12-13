@@ -16,7 +16,6 @@ def KEYCXX11 : TokenKey<0x4>;
 def KEYGNU : TokenKey<0x8>;
 def KEYMS : TokenKey<0x10>;
 def BOOLSUPPORT : TokenKey<0x20>;
-def KEYALTIVEC : TokenKey<0x40>;
 def KEYNOCXX : TokenKey<0x80>;
 def KEYBORLAND : TokenKey<0x100>;
 def KEYC23 : TokenKey<0x200>;
@@ -25,7 +24,6 @@ def WCHARSUPPORT : TokenKey<0x800>;
 def HALFSUPPORT : TokenKey<0x1000>;
 def CHAR8SUPPORT : TokenKey<0x2000>;
 def KEYOBJC : TokenKey<0x4000>;
-def KEYZVECTOR : TokenKey<0x8000>;
 def KEYCOROUTINES : TokenKey<0x10000>;
 def KEYMODULES : TokenKey<0x20000>;
 def KEYCXX20 : TokenKey<0x40000>;
@@ -593,12 +591,6 @@ def ArrayExtent : ArrayTrait {
 def PtrAuthTypeDiscriminator : UnaryExprOrTypeTrait {
   let Spelling = "__builtin_ptrauth_type_discriminator";
   let KeyFlags = [KEYALL];
-}
-
-// AltiVec builtins
-def VecStep : UnaryExprOrTypeTrait {
-  let Spelling = "vec_step";
-  let KeyFlags = [KEYALTIVEC, KEYZVECTOR];
 }
 
 // Clang Extensions.

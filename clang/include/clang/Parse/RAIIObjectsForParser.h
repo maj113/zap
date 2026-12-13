@@ -326,22 +326,6 @@ namespace clang {
     }
   };
 
-  class InMessageExpressionRAIIObject {
-    bool &InMessageExpression;
-    bool OldValue;
-
-  public:
-    InMessageExpressionRAIIObject(Parser &P, bool Value)
-      : InMessageExpression(P.InMessageExpression),
-        OldValue(P.InMessageExpression) {
-      InMessageExpression = Value;
-    }
-
-    ~InMessageExpressionRAIIObject() {
-      InMessageExpression = OldValue;
-    }
-  };
-
   class OffsetOfStateRAIIObject {
     OffsetOfKind &OffsetOfState;
     OffsetOfKind OldValue;

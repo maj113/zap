@@ -85,7 +85,6 @@ class CGCallee {
     const CXXPseudoDestructorExpr *Expr;
   };
   struct VirtualInfoStorage {
-    const CallExpr *CE;
     GlobalDecl MD;
     Address Addr;
     llvm::FunctionType *FTy;
@@ -147,10 +146,9 @@ public:
     return CGCallee(abstractInfo, functionPtr.getCallee());
   }
 
-  static CGCallee forVirtual(const CallExpr *CE, GlobalDecl MD, Address Addr,
+  static CGCallee forVirtual(GlobalDecl MD, Address Addr,
                              llvm::FunctionType *FTy) {
     CGCallee result(SpecialKind::Virtual);
-    result.VirtualInfo.CE = CE;
     result.VirtualInfo.MD = MD;
     result.VirtualInfo.Addr = Addr;
     result.VirtualInfo.FTy = FTy;
@@ -206,10 +204,6 @@ public:
 
   bool isVirtual() const {
     return KindOrFunctionPointer == SpecialKind::Virtual;
-  }
-  const CallExpr *getVirtualCallExpr() const {
-    assert(isVirtual());
-    return VirtualInfo.CE;
   }
   GlobalDecl getVirtualMethodDecl() const {
     assert(isVirtual());
@@ -278,22 +272,6 @@ class CallArgList : public SmallVector<CallArg, 8> {
 public:
   CallArgList() = default;
 
-  struct Writeback {
-    /// The original argument.  Note that the argument l-value
-    /// is potentially null.
-    LValue Source;
-
-    /// The temporary alloca.
-    Address Temporary;
-
-    /// A value to "use" after the writeback, or null.
-    llvm::Value *ToUse;
-
-    /// An Expression (optional) that performs the writeback with any required
-    /// casting.
-    const Expr *WritebackExpr;
-  };
-
   struct CallArgCleanup {
     EHScopeStack::stable_iterator Cleanup;
 
@@ -313,26 +291,10 @@ public:
   /// be used to emit a call.
   void addFrom(const CallArgList &other) {
     llvm::append_range(*this, other);
-    llvm::append_range(Writebacks, other.Writebacks);
     llvm::append_range(CleanupsToDeactivate, other.CleanupsToDeactivate);
     assert(!(StackBase && other.StackBase) && "can't merge stackbases");
     if (!StackBase)
       StackBase = other.StackBase;
-  }
-
-  void addWriteback(LValue srcLV, Address temporary, llvm::Value *toUse,
-                    const Expr *writebackExpr = nullptr) {
-    Writeback writeback = {srcLV, temporary, toUse, writebackExpr};
-    Writebacks.push_back(writeback);
-  }
-
-  bool hasWritebacks() const { return !Writebacks.empty(); }
-
-  typedef llvm::iterator_range<SmallVectorImpl<Writeback>::const_iterator>
-      writeback_const_range;
-
-  writeback_const_range writebacks() const {
-    return writeback_const_range(Writebacks.begin(), Writebacks.end());
   }
 
   void addArgCleanupDeactivation(EHScopeStack::stable_iterator Cleanup,
@@ -355,14 +317,7 @@ public:
   /// memory.
   bool isUsingInAlloca() const { return StackBase; }
 
-  // Support reversing writebacks for MSVC ABI.
-  void reverseWritebacks() {
-    std::reverse(Writebacks.begin(), Writebacks.end());
-  }
-
 private:
-  SmallVector<Writeback, 1> Writebacks;
-
   /// Deactivate these cleanups immediately before making the call.  This
   /// is used to cleanup objects that are owned by the callee once the call
   /// occurs.

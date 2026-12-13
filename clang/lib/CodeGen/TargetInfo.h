@@ -237,32 +237,6 @@ public:
   /// argument slot for an 'sret' type.
   virtual bool doesReturnSlotInterfereWithArgs() const { return true; }
 
-  /// Retrieve the address of a function to call immediately before
-  /// calling objc_retainAutoreleasedReturnValue.  The
-  /// implementation of objc_autoreleaseReturnValue sniffs the
-  /// instruction stream following its return address to decide
-  /// whether it's a call to objc_retainAutoreleasedReturnValue.
-  /// This can be prohibitively expensive, depending on the
-  /// relocation model, and so on some targets it instead sniffs for
-  /// a particular instruction sequence.  This functions returns
-  /// that instruction sequence in inline assembly, which will be
-  /// empty if none is required.
-  virtual StringRef getARCRetainAutoreleasedReturnValueMarker() const {
-    return "";
-  }
-
-  /// Determine whether a call to objc_retainAutoreleasedReturnValue or
-  /// objc_unsafeClaimAutoreleasedReturnValue should be marked as 'notail'.
-  virtual bool markARCOptimizedReturnCallsAsNoTail() const { return false; }
-
-  /// Return a constant used by UBSan as a signature to identify functions
-  /// possessing type information, or 0 if the platform is unsupported.
-  /// This magic number is invalid instruction encoding in many targets.
-  virtual llvm::Constant *
-  getUBSanFunctionSignature(CodeGen::CodeGenModule &CGM) const {
-    return llvm::ConstantInt::get(CGM.Int32Ty, 0xc105cafe);
-  }
-
   /// Determine whether a call to an unprototyped functions under
   /// the given calling convention should use the variadic
   /// convention or the non-variadic convention.
@@ -368,12 +342,6 @@ public:
   /// correctly distinguish between struct types whose memory layout is the
   /// same, but whose layout may differ when used as argument passed by value
   virtual bool shouldEmitDWARFBitFieldSeparators() const { return false; }
-
-  /// Return the WebAssembly externref reference type.
-  virtual llvm::Type *getWasmExternrefReferenceType() const { return nullptr; }
-
-  /// Return the WebAssembly funcref reference type.
-  virtual llvm::Type *getWasmFuncrefReferenceType() const { return nullptr; }
 
   // Set the Branch Protection Attributes of the Function accordingly to the
   // BPI. Remove attributes that contradict with current BPI.

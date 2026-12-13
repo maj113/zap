@@ -16,15 +16,12 @@
 #include "CGVTables.h"
 #include "CodeGenTypeCache.h"
 #include "CodeGenTypes.h"
-#include "SanitizerMetadata.h"
-#include "TrapReasonBuilder.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
 #include "clang/AST/GlobalDecl.h"
 #include "clang/AST/Mangle.h"
 #include "clang/Basic/ABI.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/NoSanitizeList.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/StackExhaustionHandler.h"
 #include "clang/Basic/TargetInfo.h"
@@ -91,7 +88,6 @@ class CodeGenFunction;
 class CodeGenTBAA;
 class CGCXXABI;
 class CGDebugInfo;
-class CGObjCRuntime;
 class CGFunctionInfo;
 class QualTypeMapper;
 class TargetCodeGenInfo;
@@ -159,102 +155,6 @@ struct OrderGlobalInitsOrStermFinalizers {
     return std::tie(priority, lex_order) <
            std::tie(RHS.priority, RHS.lex_order);
   }
-};
-
-struct ObjCEntrypoints {
-  ObjCEntrypoints() { memset(this, 0, sizeof(*this)); }
-
-  /// void objc_alloc(id);
-  llvm::FunctionCallee objc_alloc;
-
-  /// void objc_allocWithZone(id);
-  llvm::FunctionCallee objc_allocWithZone;
-
-  /// void objc_alloc_init(id);
-  llvm::FunctionCallee objc_alloc_init;
-
-  /// void objc_autoreleasePoolPop(void*);
-  llvm::FunctionCallee objc_autoreleasePoolPop;
-
-  /// void objc_autoreleasePoolPop(void*);
-  /// Note this method is used when we are using exception handling
-  llvm::FunctionCallee objc_autoreleasePoolPopInvoke;
-
-  /// void *objc_autoreleasePoolPush(void);
-  llvm::Function *objc_autoreleasePoolPush;
-
-  /// id objc_autorelease(id);
-  llvm::Function *objc_autorelease;
-
-  /// id objc_autorelease(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_autoreleaseRuntimeFunction;
-
-  /// id objc_autoreleaseReturnValue(id);
-  llvm::Function *objc_autoreleaseReturnValue;
-
-  /// void objc_copyWeak(id *dest, id *src);
-  llvm::Function *objc_copyWeak;
-
-  /// void objc_destroyWeak(id*);
-  llvm::Function *objc_destroyWeak;
-
-  /// id objc_initWeak(id*, id);
-  llvm::Function *objc_initWeak;
-
-  /// id objc_loadWeak(id*);
-  llvm::Function *objc_loadWeak;
-
-  /// id objc_loadWeakRetained(id*);
-  llvm::Function *objc_loadWeakRetained;
-
-  /// void objc_moveWeak(id *dest, id *src);
-  llvm::Function *objc_moveWeak;
-
-  /// id objc_retain(id);
-  llvm::Function *objc_retain;
-
-  /// id objc_retain(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_retainRuntimeFunction;
-
-  /// id objc_retainAutorelease(id);
-  llvm::Function *objc_retainAutorelease;
-
-  /// id objc_retainAutoreleaseReturnValue(id);
-  llvm::Function *objc_retainAutoreleaseReturnValue;
-
-  /// id objc_retainAutoreleasedReturnValue(id);
-  llvm::Function *objc_retainAutoreleasedReturnValue;
-
-  /// id objc_retainBlock(id);
-  llvm::Function *objc_retainBlock;
-
-  /// void objc_release(id);
-  llvm::Function *objc_release;
-
-  /// void objc_release(id);
-  /// Note this is the runtime method not the intrinsic.
-  llvm::FunctionCallee objc_releaseRuntimeFunction;
-
-  /// void objc_storeStrong(id*, id);
-  llvm::Function *objc_storeStrong;
-
-  /// id objc_storeWeak(id*, id);
-  llvm::Function *objc_storeWeak;
-
-  /// id objc_unsafeClaimAutoreleasedReturnValue(id);
-  llvm::Function *objc_unsafeClaimAutoreleasedReturnValue;
-
-  /// A void(void) inline asm to use to mark that the return value of
-  /// a call will be immediately retain.
-  llvm::InlineAsm *retainAutoreleasedReturnValueMarker;
-
-  /// void clang.arc.use(...);
-  llvm::Function *clang_arc_use;
-
-  /// void clang.arc.noop.use(...);
-  llvm::Function *clang_arc_noop_use;
 };
 
 /// This class records statistics on instrumentation based profiling.
@@ -381,10 +281,7 @@ private:
   /// Holds information about C++ vtables.
   CodeGenVTables VTables;
 
-  std::unique_ptr<CGObjCRuntime> ObjCRuntime;
   std::unique_ptr<CGDebugInfo> DebugInfo;
-  std::unique_ptr<ObjCEntrypoints> ObjCData;
-  llvm::MDNode *NoObjCARCExceptionsMetadata = nullptr;
   std::unique_ptr<llvm::IndexedInstrProfReader> PGOReader;
   InstrProfStats PGOStats;
   StackExhaustionHandler StackHandler;
@@ -515,9 +412,6 @@ private:
   llvm::DenseMap<QualType, llvm::Constant *> AtomicSetterHelperFnMap;
   llvm::DenseMap<QualType, llvm::Constant *> AtomicGetterHelperFnMap;
 
-  /// Map used to get unique type descriptor constants for sanitizers.
-  llvm::DenseMap<QualType, llvm::Constant *> TypeDescriptorMap;
-
   /// Map used to track internal linkage functions declared within
   /// extern "C" regions.
   typedef llvm::MapVector<IdentifierInfo *,
@@ -572,27 +466,11 @@ private:
   SmallVector<GlobalInitData, 8> PrioritizedCXXGlobalInits;
 
   /// Global destructor functions and arguments that need to run on termination.
-  /// When UseSinitAndSterm is set, it instead contains sterm finalizer
-  /// functions, which also run on unloading a shared library.
   typedef std::tuple<llvm::FunctionType *, llvm::WeakTrackingVH,
                      llvm::Constant *>
       CXXGlobalDtorsOrStermFinalizer_t;
   SmallVector<CXXGlobalDtorsOrStermFinalizer_t, 8>
       CXXGlobalDtorsOrStermFinalizers;
-
-  typedef std::pair<OrderGlobalInitsOrStermFinalizers, llvm::Function *>
-      StermFinalizerData;
-
-  struct StermFinalizerPriorityCmp {
-    bool operator()(const StermFinalizerData &LHS,
-                    const StermFinalizerData &RHS) const {
-      return LHS.first.priority < RHS.first.priority;
-    }
-  };
-
-  /// Global variables with sterm finalizers whose order of initialization is
-  /// set by init_priority attribute.
-  SmallVector<StermFinalizerData, 8> PrioritizedCXXStermFinalizers;
 
   /// The complete set of modules that has been imported.
   llvm::SetVector<clang::Module *> ImportedModules;
@@ -617,14 +495,7 @@ private:
   /// int * but is actually an Obj-C class pointer.
   llvm::WeakTrackingVH CFConstantStringClassRef;
 
-  /// The type used to describe the state of a fast enumeration in
-  /// Objective-C's for..in loop.
-  QualType ObjCFastEnumerationStateType;
-
   /// @}
-
-  /// Lazily create the Objective-C runtime
-  void createObjCRuntime();
 
   bool shouldEmitFunction(GlobalDecl GD);
   bool shouldOpportunisticallyEmitVTables();
@@ -665,15 +536,12 @@ private:
   /// void @llvm.fake.use(...)
   llvm::Function *FakeUseFn = nullptr;
 
-  std::unique_ptr<SanitizerMetadata> SanitizerMD;
-
   /// Mapping from canonical types to their metadata identifiers. We need to
   /// maintain this mapping because identifiers may be formed from distinct
   /// MDNodes.
   typedef llvm::DenseMap<QualType, llvm::Metadata *> MetadataTypeMap;
   MetadataTypeMap MetadataIdMap;
   MetadataTypeMap VirtualMetadataIdMap;
-  MetadataTypeMap GeneralizedMetadataIdMap;
   MetadataTypeMap CallGraphMetadataIdMap;
 
   // Helps squashing blocks of TopLevelStmtDecl into a single llvm::Function
@@ -714,56 +582,9 @@ public:
   /// Return true if we should emit location information for expressions.
   bool getExpressionLocationsEnabled() const;
 
-  /// Return a reference to the configured Objective-C runtime.
-  CGObjCRuntime &getObjCRuntime() {
-    if (!ObjCRuntime) createObjCRuntime();
-    return *ObjCRuntime;
-  }
-
-  /// Return true iff an Objective-C runtime has been configured.
-  bool hasObjCRuntime() { return !!ObjCRuntime; }
-
-  /// Check if the precondition thunk optimization is enabled.
-  /// This checks runtime support and codegen options, but does NOT check
-  /// whether a specific method is eligible for thunks or inline preconditions.
-  ///
-  /// TODO: Add support for GNUStep as well, currently only supports NeXT
-  /// family.
-  bool isObjCDirectPreconditionThunkEnabled() const {
-    return getLangOpts().ObjCRuntime.allowsDirectDispatch() &&
-           getLangOpts().ObjCRuntime.isNeXTFamily() &&
-           getCodeGenOpts().ObjCDirectPreconditionThunk;
-  }
-
-  /// Check if a direct method should use precondition thunks at call sites.
-  /// Returns false if OMD is null, not a direct method, or variadic.
-  ///
-  /// Variadic methods use inline preconditions instead of thunks to avoid
-  /// musttail complexity across different architectures.
-  bool shouldHavePreconditionThunk(const ObjCMethodDecl *OMD) const {
-    return OMD && OMD->isDirectMethod() && !OMD->isVariadic() &&
-           isObjCDirectPreconditionThunkEnabled();
-  }
-
-  /// Check if a direct method should have inline precondition checks at call
-  /// sites.
-  /// Returns false if OMD is null, not a direct method, or not variadic.
-  ///
-  /// Variadic direct methods use inline preconditions rather than thunks
-  /// to avoid musttail complexity across different architectures.
-  bool shouldHavePreconditionInline(const ObjCMethodDecl *OMD) const {
-    return OMD && OMD->isDirectMethod() && OMD->isVariadic() &&
-           isObjCDirectPreconditionThunkEnabled();
-  }
-
   const std::string &getModuleNameHash() const { return ModuleNameHash; }
 
-  ObjCEntrypoints &getObjCEntrypoints() const {
-    assert(ObjCData != nullptr);
-    return *ObjCData;
-  }
-
-  // Version checking functions, used to implement ObjC's @available:
+  // Version checking functions, used to implement __builtin_available:
   // i32 @__isOSVersionAtLeast(i32, i32, i32)
   llvm::FunctionCallee IsOSVersionAtLeastFn = nullptr;
   // i32 @__isPlatformVersionAtLeast(i32, i32, i32, i32)
@@ -814,20 +635,7 @@ public:
     AtomicGetterHelperFnMap[Ty] = Fn;
   }
 
-  llvm::Constant *getTypeDescriptorFromMap(QualType Ty) {
-    return TypeDescriptorMap[Ty];
-  }
-  void setTypeDescriptorInMap(QualType Ty, llvm::Constant *C) {
-    TypeDescriptorMap[Ty] = C;
-  }
-
   CGDebugInfo *getModuleDebugInfo() { return DebugInfo.get(); }
-
-  llvm::MDNode *getNoObjCARCExceptionsMetadata() {
-    if (!NoObjCARCExceptionsMetadata)
-      NoObjCARCExceptionsMetadata = llvm::MDNode::get(getLLVMContext(), {});
-    return NoObjCARCExceptionsMetadata;
-  }
 
   ASTContext &getContext() const { return Context; }
   const LangOptions &getLangOpts() const { return LangOpts; }
@@ -1003,7 +811,7 @@ public:
 
   llvm::Function *CreateGlobalInitOrCleanUpFunction(
       llvm::FunctionType *ty, const Twine &name, const CGFunctionInfo &FI,
-      SourceLocation Loc = SourceLocation(), bool TLS = false,
+      bool TLS = false,
       llvm::GlobalVariable::LinkageTypes Linkage =
           llvm::GlobalVariable::InternalLinkage);
 
@@ -1201,10 +1009,6 @@ public:
   GetAddrOfConstantStringFromLiteral(const StringLiteral *S,
                                      StringRef Name = ".str");
 
-  /// Return a pointer to a constant array for the given ObjCEncodeExpr node.
-  ConstantAddress
-  GetAddrOfConstantStringFromObjCEncode(const ObjCEncodeExpr *);
-
   /// Returns a pointer to a character array containing the literal and a
   /// terminating '\0' character. The result has pointer to array type.
   ///
@@ -1231,10 +1035,6 @@ public:
   /// with static or thread storage duration.
   ConstantAddress GetAddrOfGlobalTemporary(const MaterializeTemporaryExpr *E,
                                            const Expr *Inner);
-
-  /// Retrieve the record type that describes the state of an
-  /// Objective-C fast enumeration loop (for..in).
-  QualType getObjCFastEnumerationStateType();
 
   // Produce code for this constructor/destructor. This method doesn't try
   // to apply any ABI rules about which other constructors/destructors
@@ -1294,45 +1094,21 @@ public:
                                                  DtorFn.getCallee(), Object);
   }
 
-  /// Add an sterm finalizer to the C++ global cleanup function.
-  void AddCXXStermFinalizerEntry(llvm::FunctionCallee DtorFn) {
-    CXXGlobalDtorsOrStermFinalizers.emplace_back(DtorFn.getFunctionType(),
-                                                 DtorFn.getCallee(), nullptr);
-  }
-
-  /// Add an sterm finalizer to its own llvm.global_dtors entry.
-  void AddCXXStermFinalizerToGlobalDtor(llvm::Function *StermFinalizer,
-                                        int Priority) {
-    AddGlobalDtor(StermFinalizer, Priority);
-  }
-
-  void AddCXXPrioritizedStermFinalizerEntry(llvm::Function *StermFinalizer,
-                                            int Priority) {
-    OrderGlobalInitsOrStermFinalizers Key(Priority,
-                                          PrioritizedCXXStermFinalizers.size());
-    PrioritizedCXXStermFinalizers.push_back(
-        std::make_pair(Key, StermFinalizer));
-  }
-
   /// Create or return a runtime function declaration with the specified type
-  /// and name. If \p AssumeConvergent is true, the call will have the
-  /// convergent attribute added.
+  /// and name.
   ///
   /// For new code, please use the overload that takes a QualType; it sets
   /// function attributes more accurately.
   llvm::FunctionCallee
   CreateRuntimeFunction(llvm::FunctionType *Ty, StringRef Name,
-                        llvm::AttributeList ExtraAttrs = llvm::AttributeList(),
-                        bool Local = false, bool AssumeConvergent = false);
+                        llvm::AttributeList ExtraAttrs = llvm::AttributeList());
 
   /// Create or return a runtime function declaration with the specified type
-  /// and name. If \p AssumeConvergent is true, the call will have the
-  /// convergent attribute added.
+  /// and name.
   llvm::FunctionCallee
   CreateRuntimeFunction(QualType ReturnTy, ArrayRef<QualType> ArgTys,
                         StringRef Name,
-                        llvm::AttributeList ExtraAttrs = llvm::AttributeList(),
-                        bool Local = false, bool AssumeConvergent = false);
+                        llvm::AttributeList ExtraAttrs = llvm::AttributeList());
 
   /// Create a new runtime global variable with the specified type and name.
   llvm::Constant *CreateRuntimeVariable(llvm::Type *Ty,
@@ -1525,13 +1301,6 @@ public:
   /// annotations are emitted during finalization of the LLVM code.
   void AddGlobalAnnotations(const ValueDecl *D, llvm::GlobalValue *GV);
 
-  bool isInNoSanitizeList(SanitizerMask Kind, llvm::Function *Fn,
-                          SourceLocation Loc) const;
-
-  bool isInNoSanitizeList(SanitizerMask Kind, llvm::GlobalVariable *GV,
-                          SourceLocation Loc, QualType Ty,
-                          StringRef Category = StringRef()) const;
-
   /// \returns true if \p Fn at \p Loc should be excluded from profile
   /// instrumentation by the SCL passed by \p -fprofile-list.
   ProfileList::ExclusionType
@@ -1542,10 +1311,6 @@ public:
   ProfileList::ExclusionType
   isFunctionBlockedFromProfileInstr(llvm::Function *Fn,
                                     SourceLocation Loc) const;
-
-  SanitizerMetadata *getSanitizerMetadata() {
-    return SanitizerMD.get();
-  }
 
   void addDeferredVTable(const CXXRecordDecl *RD) {
     DeferredVTables.push_back(RD);
@@ -1622,12 +1387,6 @@ public:
 
   llvm::Type *getVTableComponentType() const;
 
-  /// Generate a cross-DSO type identifier for MD.
-  llvm::ConstantInt *CreateCrossDsoCfiTypeId(llvm::Metadata *MD);
-
-  /// Create a metadata identifier for the given function type.
-  llvm::Metadata *CreateMetadataIdentifierForFnType(QualType T);
-
   /// Create a metadata identifier for the given type. This may either be an
   /// MDString (for external identifiers) or a distinct unnamed MDNode (for
   /// internal identifiers).
@@ -1653,15 +1412,6 @@ public:
   /// calls via a member function pointer.
   llvm::Metadata *CreateMetadataIdentifierForVirtualMemPtrType(QualType T);
 
-  /// Create a metadata identifier for the generalization of the given type.
-  /// This may either be an MDString (for external identifiers) or a distinct
-  /// unnamed MDNode (for internal identifiers).
-  llvm::Metadata *CreateMetadataIdentifierGeneralized(QualType T);
-
-  /// Create and attach type metadata to the given function.
-  void createFunctionTypeMetadataForIcall(const FunctionDecl *FD,
-                                          llvm::Function *F);
-
   /// Create and attach callgraph metadata if the function is a potential
   /// indirect call target to support call graph section.
   void createIndirectFunctionTypeMD(const FunctionDecl *FD, llvm::Function *F);
@@ -1673,9 +1423,6 @@ public:
   /// be trivially discarded if it is unused.
   bool MayDropFunctionReturn(const ASTContext &Context,
                              QualType ReturnType) const;
-
-  /// Returns whether this module needs the "all-vtables" type identifier.
-  bool NeedAllVtablesTypeId() const;
 
   /// Create and attach type metadata for the given vtable.
   void AddVTableTypeMetadata(llvm::GlobalVariable *VTable, CharUnits Offset,
@@ -1783,11 +1530,6 @@ public:
     return PAlign;
   }
 
-  /// Helper function to construct a TrapReasonBuilder
-  TrapReasonBuilder BuildTrapReason(unsigned DiagID, TrapReason &TR) {
-    return TrapReasonBuilder(&getDiags(), DiagID, TR);
-  }
-
   llvm::Constant *performAddrSpaceCast(llvm::Constant *Src,
                                        llvm::Type *DestTy) {
     // Since target may map different address spaces in AST to the same address
@@ -1864,8 +1606,6 @@ private:
   void EmitAliasDefinition(GlobalDecl GD);
   void emitIFuncDefinition(GlobalDecl GD);
   void emitCPUDispatchDefinition(GlobalDecl GD);
-  void EmitObjCPropertyImplementations(const ObjCImplementationDecl *D);
-  void EmitObjCIvarInitializations(ObjCImplementationDecl *D);
 
   // C++ related functions.
 
@@ -1921,11 +1661,6 @@ private:
   /// Register functions annotated with __attribute__((destructor)) using
   /// __cxa_atexit, if it is available, or atexit otherwise.
   void registerGlobalDtorsWithAtExit();
-
-  // When using sinit and sterm functions, unregister
-  // __attribute__((destructor)) annotated functions which were previously
-  // registered by the atexit subroutine using unatexit.
-  void unregisterGlobalDtorsWithUnAtExit();
 
   /// Emit deferred multiversion function resolvers and associated variants.
   void emitMultiVersionFunctions();
@@ -1984,7 +1719,6 @@ private:
 
   /// Check whether we can use a "simpler", more core exceptions personality
   /// function.
-  void SimplifyPersonality();
 
   /// Helper function for getDefaultFunctionAttributes. Builds a set of function
   /// attributes which can be simply added to a function.

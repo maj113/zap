@@ -13,13 +13,11 @@
 #include "CGCXXABI.h"
 #include "CGCleanup.h"
 #include "CGDebugInfo.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
 #include "ConstantEmitter.h"
 #include "TargetInfo.h"
-#include "TrapReasonBuilder.h"
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Attr.h"
 #include "clang/AST/DeclObjC.h"
@@ -35,6 +33,7 @@
 #include "llvm/ADT/APFixedPoint.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/ValueTracking.h"
+#include "llvm/BinaryFormat/MachO.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
@@ -113,28 +112,6 @@ struct BinOpInfo {
         LHSCI, RHSCI, Opcode, Ty->hasSignedIntegerRepresentation(), Result);
   }
 
-  /// Check if the binop computes a division or a remainder.
-  bool isDivremOp() const {
-    return Opcode == BO_Div || Opcode == BO_Rem || Opcode == BO_DivAssign ||
-           Opcode == BO_RemAssign;
-  }
-
-  /// Check if the binop can result in an integer division by zero.
-  bool mayHaveIntegerDivisionByZero() const {
-    if (isDivremOp())
-      if (auto *CI = dyn_cast<llvm::ConstantInt>(RHS))
-        return CI->isZero();
-    return true;
-  }
-
-  /// Check if the binop can result in a float division by zero.
-  bool mayHaveFloatDivisionByZero() const {
-    if (isDivremOp())
-      if (auto *CFP = dyn_cast<llvm::ConstantFP>(RHS))
-        return CFP->isZero();
-    return true;
-  }
-
   /// Check if at least one operand is a fixed point type. In such cases, this
   /// operation did not follow usual arithmetic conversion and both operands
   /// might not be of the same type.
@@ -148,15 +125,6 @@ struct BinOpInfo {
     }
     if (const auto *UnOp = dyn_cast<UnaryOperator>(E))
       return UnOp->getSubExpr()->getType()->isFixedPointType();
-    return false;
-  }
-
-  /// Check if the RHS has a signed integer representation.
-  bool rhsHasSignedIntegerRepresentation() const {
-    if (const auto *BinOp = dyn_cast<BinaryOperator>(E)) {
-      QualType RHSType = BinOp->getRHS()->getType();
-      return RHSType->hasSignedIntegerRepresentation();
-    }
     return false;
   }
 };
@@ -181,11 +149,6 @@ static std::optional<QualType> getUnwidenedIntegerType(const ASTContext &Ctx,
     return std::nullopt;
 
   return BaseTy;
-}
-
-/// Check if \p E is a widened promoted integer.
-static bool IsWidenedIntegerOp(const ASTContext &Ctx, const Expr *E) {
-  return getUnwidenedIntegerType(Ctx, E).has_value();
 }
 
 /// Consider OverflowBehaviorType and language options to calculate the final
@@ -234,29 +197,12 @@ static bool CanElideOverflowCheck(ASTContext &Ctx, const BinOpInfo &Op) {
     return true;
 
   const UnaryOperator *UO = dyn_cast<UnaryOperator>(Op.E);
-  if (UO && Ctx.isUnaryOverflowPatternExcluded(UO))
-    return true;
-
   const auto *BO = dyn_cast<BinaryOperator>(Op.E);
-  if (BO && BO->hasExcludedOverflowPattern())
-    return true;
 
   if (Op.Ty.isWrapType())
     return true;
   if (Op.Ty.isTrapType())
     return false;
-
-  if (Op.Ty->isSignedIntegerType() &&
-      Ctx.isTypeIgnoredBySanitizer(SanitizerKind::SignedIntegerOverflow,
-                                   Op.Ty)) {
-    return true;
-  }
-
-  if (Op.Ty->isUnsignedIntegerType() &&
-      Ctx.isTypeIgnoredBySanitizer(SanitizerKind::UnsignedIntegerOverflow,
-                                   Op.Ty)) {
-    return true;
-  }
 
   // If a unary op has a widened operand, the op cannot overflow.
   if (UO)
@@ -313,13 +259,6 @@ public:
 
   llvm::Type *ConvertType(QualType T) { return CGF.ConvertType(T); }
   LValue EmitLValue(const Expr *E) { return CGF.EmitLValue(E); }
-  LValue EmitCheckedLValue(const Expr *E, CodeGenFunction::TypeCheckKind TCK) {
-    return CGF.EmitCheckedLValue(E, TCK);
-  }
-
-  void EmitBinOpCheck(
-      ArrayRef<std::pair<Value *, SanitizerKind::SanitizerOrdinal>> Checks,
-      const BinOpInfo &Info);
 
   Value *EmitLoadOfLValue(LValue LV, SourceLocation Loc) {
     return CGF.EmitLoadOfLValue(LV, Loc).getScalarVal();
@@ -337,10 +276,7 @@ public:
       } else {
         // Assumptions for function parameters are emitted at the start of the
         // function, so there is no need to repeat that here,
-        // unless the alignment-assumption sanitizer is enabled,
-        // then we prefer the assumption over alignment attribute
-        // on IR function param.
-        if (isa<ParmVarDecl>(VD) && !CGF.SanOpts.has(SanitizerKind::Alignment))
+        if (isa<ParmVarDecl>(VD))
           return;
 
         AVAttr = VD->getAttr<AlignValueAttr>();
@@ -356,18 +292,14 @@ public:
 
     Value *AlignmentValue = CGF.EmitScalarExpr(AVAttr->getAlignment());
     llvm::ConstantInt *AlignmentCI = cast<llvm::ConstantInt>(AlignmentValue);
-    CGF.emitAlignmentAssumption(V, E, AVAttr->getLocation(), AlignmentCI);
+    CGF.emitAlignmentAssumption(V, AlignmentCI);
   }
 
   /// EmitLoadOfLValue - Given an expression with complex type that represents a
   /// value l-value, this method emits the address of the l-value, then loads
   /// and returns the result.
   Value *EmitLoadOfLValue(const Expr *E) {
-    LValue LV = EmitCheckedLValue(E, CodeGenFunction::TCK_Load);
-    if (CGF.CurLoadedLValueCapture && CGF.CurLoadedLValueCapture->E == E)
-      CGF.CurLoadedLValueCapture->LV = LV;
-
-    Value *V = EmitLoadOfLValue(LV, E->getExprLoc());
+    Value *V = EmitLoadOfLValue(EmitLValue(E), E->getExprLoc());
 
     EmitLValueAlignmentAssumption(E, V);
     return V;
@@ -377,65 +309,25 @@ public:
   /// boolean (i1) truth value.  This is equivalent to "Val != 0".
   Value *EmitConversionToBool(Value *Src, QualType DstTy);
 
-  /// Emit a check that a conversion from a floating-point type does not
-  /// overflow.
-  void EmitFloatConversionCheck(Value *OrigSrc, QualType OrigSrcType,
-                                Value *Src, QualType SrcType, QualType DstType,
-                                llvm::Type *DstTy, SourceLocation Loc);
-
-  /// Known implicit conversion check kinds.
-  /// This is used for bitfield conversion checks as well.
-  /// Keep in sync with the enum of the same name in ubsan_handlers.h
-  enum ImplicitConversionCheckKind : unsigned char {
-    ICCK_IntegerTruncation = 0, // Legacy, was only used by clang 7.
-    ICCK_UnsignedIntegerTruncation = 1,
-    ICCK_SignedIntegerTruncation = 2,
-    ICCK_IntegerSignChange = 3,
-    ICCK_SignedIntegerTruncationOrSignChange = 4,
-  };
-
-  /// Emit a check that an [implicit] truncation of an integer  does not
-  /// discard any bits. It is not UB, so we use the value after truncation.
+  /// Emit a trap if an [implicit] truncation of an integer involving an
+  /// __ob_trap type discards any bits.
   void EmitIntegerTruncationCheck(Value *Src, QualType SrcType, Value *Dst,
-                                  QualType DstType, SourceLocation Loc,
-                                  bool OBTrapInvolved = false);
+                                  QualType DstType);
 
-  /// Emit a check that an [implicit] conversion of an integer does not change
-  /// the sign of the value. It is not UB, so we use the value after conversion.
+  /// Emit a trap if an [implicit] conversion of an integer involving an
+  /// __ob_trap type changes the sign of the value.
   /// NOTE: Src and Dst may be the exact same value! (point to the same thing)
   void EmitIntegerSignChangeCheck(Value *Src, QualType SrcType, Value *Dst,
-                                  QualType DstType, SourceLocation Loc,
-                                  bool OBTrapInvolved = false);
+                                  QualType DstType);
 
   /// Emit a conversion from the specified type to the specified destination
   /// type, both of which are LLVM scalar types.
-  struct ScalarConversionOpts {
-    bool TreatBooleanAsSigned;
-    bool EmitImplicitIntegerTruncationChecks;
-    bool EmitImplicitIntegerSignChangeChecks;
-    /* Potential -fsanitize-undefined-ignore-overflow-pattern= */
-    bool PatternExcluded;
-
-    ScalarConversionOpts()
-        : TreatBooleanAsSigned(false),
-          EmitImplicitIntegerTruncationChecks(false),
-          EmitImplicitIntegerSignChangeChecks(false), PatternExcluded(false) {}
-
-    ScalarConversionOpts(clang::SanitizerSet SanOpts)
-        : TreatBooleanAsSigned(false),
-          EmitImplicitIntegerTruncationChecks(
-              SanOpts.hasOneOf(SanitizerKind::ImplicitIntegerTruncation)),
-          EmitImplicitIntegerSignChangeChecks(
-              SanOpts.has(SanitizerKind::ImplicitIntegerSignChange)),
-          PatternExcluded(false) {}
-  };
   Value *EmitScalarCast(Value *Src, QualType SrcType, QualType DstType,
                         llvm::Type *SrcTy, llvm::Type *DstTy,
-                        ScalarConversionOpts Opts);
-  Value *
-  EmitScalarConversion(Value *Src, QualType SrcTy, QualType DstTy,
-                       SourceLocation Loc,
-                       ScalarConversionOpts Opts = ScalarConversionOpts());
+                        bool TreatBooleanAsSigned);
+  Value *EmitScalarConversion(Value *Src, QualType SrcTy, QualType DstTy,
+                              SourceLocation Loc,
+                              bool TreatBooleanAsSigned = false);
 
   /// Convert between either a fixed point and other fixed point or fixed point
   /// and an integer.
@@ -601,28 +493,6 @@ public:
     if (CodeGenFunction::ConstantEmission Constant = CGF.tryEmitAsConstant(E))
       return CGF.emitScalarConstant(Constant, E);
     return EmitLoadOfLValue(E);
-  }
-
-  Value *VisitObjCSelectorExpr(ObjCSelectorExpr *E) {
-    return CGF.EmitObjCSelectorExpr(E);
-  }
-  Value *VisitObjCProtocolExpr(ObjCProtocolExpr *E) {
-    return CGF.EmitObjCProtocolExpr(E);
-  }
-  Value *VisitObjCIvarRefExpr(ObjCIvarRefExpr *E) {
-    return EmitLoadOfLValue(E);
-  }
-  Value *VisitObjCMessageExpr(ObjCMessageExpr *E) {
-    if (E->getMethodDecl() &&
-        E->getMethodDecl()->getReturnType()->isReferenceType())
-      return EmitLoadOfLValue(E);
-    return CGF.EmitObjCMessageExpr(E).getScalarVal();
-  }
-
-  Value *VisitObjCIsaExpr(ObjCIsaExpr *E) {
-    LValue LV = CGF.EmitObjCIsaExpr(E);
-    Value *V = CGF.EmitLoadOfLValue(LV, E->getExprLoc()).getScalarVal();
-    return V;
   }
 
   Value *VisitObjCAvailabilityCheckExpr(ObjCAvailabilityCheckExpr *E) {
@@ -826,21 +696,13 @@ public:
     if (Ops.Ty->isSignedIntegerOrEnumerationType() ||
         Ops.Ty->isUnsignedIntegerType()) {
       const bool isSigned = Ops.Ty->isSignedIntegerOrEnumerationType();
-      const bool hasSan =
-          isSigned ? CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)
-                   : CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow);
       switch (getOverflowBehaviorConsideringType(CGF, Ops.Ty)) {
       case LangOptions::OB_Wrap:
-        return Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
       case LangOptions::OB_SignedAndDefined:
-        if (!hasSan)
-          return Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
-        [[fallthrough]];
+        return Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
       case LangOptions::OB_Unset:
-        if (!hasSan)
-          return isSigned ? Builder.CreateNSWMul(Ops.LHS, Ops.RHS, "mul")
-                          : Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
-        [[fallthrough]];
+        return isSigned ? Builder.CreateNSWMul(Ops.LHS, Ops.RHS, "mul")
+                        : Builder.CreateMul(Ops.LHS, Ops.RHS, "mul");
       case LangOptions::OB_Trap:
         if (CanElideOverflowCheck(CGF.getContext(), Ops))
           return isSigned ? Builder.CreateNSWMul(Ops.LHS, Ops.RHS, "mul")
@@ -878,12 +740,6 @@ public:
   /// Create a binary op that checks for overflow.
   /// Currently only supports +, - and *.
   Value *EmitOverflowCheckedBinOp(const BinOpInfo &Ops);
-
-  // Check for undefined division and modulus behaviors.
-  void EmitUndefinedBehaviorIntegerDivAndRemCheck(const BinOpInfo &Ops,
-                                                  llvm::Value *Zero,bool isDiv);
-  // Common helper for getting how wide LHS of shift is.
-  static Value *GetMaximumShiftAmount(Value *LHS, Value *RHS, bool RHSIsSigned);
 
   Value *EmitDiv(const BinOpInfo &Ops);
   Value *EmitRem(const BinOpInfo &Ops);
@@ -996,18 +852,6 @@ public:
   Value *VisitAbstractConditionalOperator(const AbstractConditionalOperator *);
   Value *VisitChooseExpr(ChooseExpr *CE);
   Value *VisitVAArgExpr(VAArgExpr *VE);
-  Value *VisitObjCStringLiteral(const ObjCStringLiteral *E) {
-    return CGF.EmitObjCStringLiteral(E);
-  }
-  Value *VisitObjCBoxedExpr(ObjCBoxedExpr *E) {
-    return CGF.EmitObjCBoxedExpr(E);
-  }
-  Value *VisitObjCArrayLiteral(ObjCArrayLiteral *E) {
-    return CGF.EmitObjCArrayLiteral(E);
-  }
-  Value *VisitObjCDictionaryLiteral(ObjCDictionaryLiteral *E) {
-    return CGF.EmitObjCDictionaryLiteral(E);
-  }
   Value *VisitAtomicExpr(AtomicExpr *AE);
   Value *VisitPackIndexingExpr(PackIndexingExpr *E) {
     return Visit(E->getSelectedExpr());
@@ -1030,10 +874,6 @@ Value *ScalarExprEmitter::EmitConversionToBool(Value *Src, QualType SrcType) {
   if (const MemberPointerType *MPT = dyn_cast<MemberPointerType>(SrcType))
     return CGF.CGM.getCXXABI().EmitMemberPointerIsNotNull(CGF, Src, MPT);
 
-  // The conversion is a NOP, and will be done when CodeGening the builtin.
-  if (SrcType == CGF.getContext().AMDGPUFeaturePredicateTy)
-    return Src;
-
   assert((SrcType->isIntegerType() || isa<llvm::PointerType>(Src->getType())) &&
          "Unknown scalar type to convert");
 
@@ -1044,82 +884,10 @@ Value *ScalarExprEmitter::EmitConversionToBool(Value *Src, QualType SrcType) {
   return EmitPointerToBoolConversion(Src, SrcType);
 }
 
-void ScalarExprEmitter::EmitFloatConversionCheck(
-    Value *OrigSrc, QualType OrigSrcType, Value *Src, QualType SrcType,
-    QualType DstType, llvm::Type *DstTy, SourceLocation Loc) {
-  assert(SrcType->isFloatingType() && "not a conversion from floating point");
-  if (!isa<llvm::IntegerType>(DstTy))
-    return;
-
-  auto CheckOrdinal = SanitizerKind::SO_FloatCastOverflow;
-  auto CheckHandler = SanitizerHandler::FloatCastOverflow;
-  SanitizerDebugLocation SanScope(&CGF, {CheckOrdinal}, CheckHandler);
-  using llvm::APFloat;
-  using llvm::APSInt;
-
-  llvm::Value *Check = nullptr;
-  const llvm::fltSemantics &SrcSema =
-    CGF.getContext().getFloatTypeSemantics(OrigSrcType);
-
-  // Floating-point to integer. This has undefined behavior if the source is
-  // +-Inf, NaN, or doesn't fit into the destination type (after truncation
-  // to an integer).
-  unsigned Width = CGF.getContext().getIntWidth(DstType);
-  bool Unsigned = DstType->isUnsignedIntegerOrEnumerationType();
-
-  APSInt Min = APSInt::getMinValue(Width, Unsigned);
-  APFloat MinSrc(SrcSema, APFloat::uninitialized);
-  if (MinSrc.convertFromAPInt(Min, !Unsigned, APFloat::rmTowardZero) &
-      APFloat::opOverflow)
-    // Don't need an overflow check for lower bound. Just check for
-    // -Inf/NaN.
-    MinSrc = APFloat::getInf(SrcSema, true);
-  else
-    // Find the largest value which is too small to represent (before
-    // truncation toward zero).
-    MinSrc.subtract(APFloat(SrcSema, 1), APFloat::rmTowardNegative);
-
-  APSInt Max = APSInt::getMaxValue(Width, Unsigned);
-  APFloat MaxSrc(SrcSema, APFloat::uninitialized);
-  if (MaxSrc.convertFromAPInt(Max, !Unsigned, APFloat::rmTowardZero) &
-      APFloat::opOverflow)
-    // Don't need an overflow check for upper bound. Just check for
-    // +Inf/NaN.
-    MaxSrc = APFloat::getInf(SrcSema, false);
-  else
-    // Find the smallest value which is too large to represent (before
-    // truncation toward zero).
-    MaxSrc.add(APFloat(SrcSema, 1), APFloat::rmTowardPositive);
-
-  // If we're converting from __half, convert the range to float to match
-  // the type of src.
-  if (OrigSrcType->isHalfType()) {
-    const llvm::fltSemantics &Sema =
-      CGF.getContext().getFloatTypeSemantics(SrcType);
-    bool IsInexact;
-    MinSrc.convert(Sema, APFloat::rmTowardZero, &IsInexact);
-    MaxSrc.convert(Sema, APFloat::rmTowardZero, &IsInexact);
-  }
-
-  llvm::Value *GE =
-    Builder.CreateFCmpOGT(Src, llvm::ConstantFP::get(VMContext, MinSrc));
-  llvm::Value *LE =
-    Builder.CreateFCmpOLT(Src, llvm::ConstantFP::get(VMContext, MaxSrc));
-  Check = Builder.CreateAnd(GE, LE);
-
-  llvm::Constant *StaticArgs[] = {CGF.EmitCheckSourceLocation(Loc),
-                                  CGF.EmitCheckTypeDescriptor(OrigSrcType),
-                                  CGF.EmitCheckTypeDescriptor(DstType)};
-  CGF.EmitCheck(std::make_pair(Check, CheckOrdinal), CheckHandler, StaticArgs,
-                OrigSrc);
-}
-
-// Should be called within CodeGenFunction::SanitizerScope RAII scope.
 // Returns 'i1 false' when the truncation Src -> Dst was lossy.
-static std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-                 std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-EmitIntegerTruncationCheckHelper(Value *Src, QualType SrcType, Value *Dst,
-                                 QualType DstType, CGBuilderTy &Builder) {
+static llvm::Value *EmitIntegerTruncationCheckHelper(Value *Src, Value *Dst,
+                                                     QualType DstType,
+                                                     CGBuilderTy &Builder) {
   llvm::Type *SrcTy = Src->getType();
   llvm::Type *DstTy = Dst->getType();
   (void)DstTy; // Only used in assert()
@@ -1130,28 +898,13 @@ EmitIntegerTruncationCheckHelper(Value *Src, QualType SrcType, Value *Dst,
   assert(isa<llvm::IntegerType>(SrcTy) && isa<llvm::IntegerType>(DstTy) &&
          "non-integer llvm type");
 
-  bool SrcSigned = SrcType->isSignedIntegerOrEnumerationType();
   bool DstSigned = DstType->isSignedIntegerOrEnumerationType();
 
-  // If both (src and dst) types are unsigned, then it's an unsigned truncation.
-  // Else, it is a signed truncation.
-  ScalarExprEmitter::ImplicitConversionCheckKind Kind;
-  SanitizerKind::SanitizerOrdinal Ordinal;
-  if (!SrcSigned && !DstSigned) {
-    Kind = ScalarExprEmitter::ICCK_UnsignedIntegerTruncation;
-    Ordinal = SanitizerKind::SO_ImplicitUnsignedIntegerTruncation;
-  } else {
-    Kind = ScalarExprEmitter::ICCK_SignedIntegerTruncation;
-    Ordinal = SanitizerKind::SO_ImplicitSignedIntegerTruncation;
-  }
-
-  llvm::Value *Check = nullptr;
   // 1. Extend the truncated value back to the same width as the Src.
-  Check = Builder.CreateIntCast(Dst, SrcTy, DstSigned, "anyext");
+  llvm::Value *Check = Builder.CreateIntCast(Dst, SrcTy, DstSigned, "anyext");
   // 2. Equality-compare with the original source value
-  Check = Builder.CreateICmpEQ(Check, Src, "truncheck");
   // If the comparison result is 'i1 false', then the truncation was lossy.
-  return std::make_pair(Kind, std::make_pair(Check, Ordinal));
+  return Builder.CreateICmpEQ(Check, Src, "truncheck");
 }
 
 static bool PromotionIsPotentiallyEligibleForImplicitIntegerConversionCheck(
@@ -1160,13 +913,8 @@ static bool PromotionIsPotentiallyEligibleForImplicitIntegerConversionCheck(
 }
 
 void ScalarExprEmitter::EmitIntegerTruncationCheck(Value *Src, QualType SrcType,
-                                                   Value *Dst, QualType DstType,
-                                                   SourceLocation Loc,
-                                                   bool OBTrapInvolved) {
-  if (!CGF.SanOpts.hasOneOf(SanitizerKind::ImplicitIntegerTruncation) &&
-      !OBTrapInvolved)
-    return;
-
+                                                   Value *Dst,
+                                                   QualType DstType) {
   // We only care about int->int conversions here.
   // We ignore conversions to/from pointer and/or bool.
   if (!PromotionIsPotentiallyEligibleForImplicitIntegerConversionCheck(SrcType,
@@ -1181,65 +929,9 @@ void ScalarExprEmitter::EmitIntegerTruncationCheck(Value *Src, QualType SrcType,
 
   assert(!DstType->isBooleanType() && "we should not get here with booleans.");
 
-  // If the integer sign change sanitizer is enabled,
-  // and we are truncating from larger unsigned type to smaller signed type,
-  // let that next sanitizer deal with it.
-  bool SrcSigned = SrcType->isSignedIntegerOrEnumerationType();
-  bool DstSigned = DstType->isSignedIntegerOrEnumerationType();
-  if (CGF.SanOpts.has(SanitizerKind::ImplicitIntegerSignChange) &&
-      (!SrcSigned && DstSigned))
-    return;
-
-  std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-            std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-      Check;
-
-  auto CheckHandler = SanitizerHandler::ImplicitConversion;
-  {
-    // We don't know the check kind until we call
-    // EmitIntegerTruncationCheckHelper, but we want to annotate
-    // EmitIntegerTruncationCheckHelper's instructions too.
-    SanitizerDebugLocation SanScope(
-        &CGF,
-        {SanitizerKind::SO_ImplicitUnsignedIntegerTruncation,
-         SanitizerKind::SO_ImplicitSignedIntegerTruncation},
-        CheckHandler);
-    Check =
-        EmitIntegerTruncationCheckHelper(Src, SrcType, Dst, DstType, Builder);
-    // If the comparison result is 'i1 false', then the truncation was lossy.
-  }
-
-  // Do we care about this type of truncation?
-  if (!CGF.SanOpts.has(Check.second.second)) {
-    // Just emit a trap check if an __ob_trap was involved but appropriate
-    // sanitizer isn't enabled.
-    if (OBTrapInvolved)
-      CGF.EmitTrapCheck(Check.second.first, CheckHandler);
-    return;
-  }
-
-  SanitizerDebugLocation SanScope(&CGF, {Check.second.second}, CheckHandler);
-
-  // Does some SSCL ignore this type?
-  const bool ignoredBySanitizer = CGF.getContext().isTypeIgnoredBySanitizer(
-      SanitizerMask::bitPosToMask(Check.second.second), DstType);
-
-  // Consider OverflowBehaviorTypes which override SSCL type entries for
-  // truncation sanitizers.
-  if (const auto *OBT = DstType->getAs<OverflowBehaviorType>()) {
-    if (OBT->isWrapKind())
-      return;
-  }
-  if (ignoredBySanitizer && !OBTrapInvolved)
-    return;
-
-  llvm::Constant *StaticArgs[] = {
-      CGF.EmitCheckSourceLocation(Loc), CGF.EmitCheckTypeDescriptor(SrcType),
-      CGF.EmitCheckTypeDescriptor(DstType),
-      llvm::ConstantInt::get(Builder.getInt8Ty(), Check.first),
-      llvm::ConstantInt::get(Builder.getInt32Ty(), 0)};
-
-  CGF.EmitCheck(Check.second, CheckHandler, StaticArgs, {Src, Dst});
+  CGF.EmitTrapCheck(
+      EmitIntegerTruncationCheckHelper(Src, Dst, DstType, Builder),
+      SanitizerHandler::ImplicitConversion);
 }
 
 static llvm::Value *EmitIsNegativeTestHelper(Value *V, QualType VType,
@@ -1257,12 +949,12 @@ static llvm::Value *EmitIsNegativeTestHelper(Value *V, QualType VType,
                                 ".negativitycheck");
 }
 
-// Should be called within CodeGenFunction::SanitizerScope RAII scope.
 // Returns 'i1 false' when the conversion Src -> Dst changed the sign.
-static std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-                 std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-EmitIntegerSignChangeCheckHelper(Value *Src, QualType SrcType, Value *Dst,
-                                 QualType DstType, CGBuilderTy &Builder) {
+static llvm::Value *EmitIntegerSignChangeCheckHelper(Value *Src,
+                                                     QualType SrcType,
+                                                     Value *Dst,
+                                                     QualType DstType,
+                                                     CGBuilderTy &Builder) {
   llvm::Type *SrcTy = Src->getType();
   llvm::Type *DstTy = Dst->getType();
 
@@ -1291,22 +983,13 @@ EmitIntegerSignChangeCheckHelper(Value *Src, QualType SrcType, Value *Dst,
   //    NOTE: conversion from negative to zero is considered to change the sign.
   //    (We want to get 'false' when the conversion changed the sign)
   //    So we should just equality-compare the negativity statuses.
-  llvm::Value *Check = nullptr;
-  Check = Builder.CreateICmpEQ(SrcIsNegative, DstIsNegative, "signchangecheck");
   // If the comparison result is 'false', then the conversion changed the sign.
-  return std::make_pair(
-      ScalarExprEmitter::ICCK_IntegerSignChange,
-      std::make_pair(Check, SanitizerKind::SO_ImplicitIntegerSignChange));
+  return Builder.CreateICmpEQ(SrcIsNegative, DstIsNegative, "signchangecheck");
 }
 
 void ScalarExprEmitter::EmitIntegerSignChangeCheck(Value *Src, QualType SrcType,
-                                                   Value *Dst, QualType DstType,
-                                                   SourceLocation Loc,
-                                                   bool OBTrapInvolved) {
-  if (!CGF.SanOpts.has(SanitizerKind::SO_ImplicitIntegerSignChange) &&
-      !OBTrapInvolved)
-    return;
-
+                                                   Value *Dst,
+                                                   QualType DstType) {
   llvm::Type *SrcTy = Src->getType();
   llvm::Type *DstTy = Dst->getType();
 
@@ -1337,219 +1020,18 @@ void ScalarExprEmitter::EmitIntegerSignChangeCheck(Value *Src, QualType SrcType,
   // or zero-extension will happen (the sign bit will be zero.)
   if ((DstBits > SrcBits) && DstSigned)
     return;
-  if (CGF.SanOpts.has(SanitizerKind::ImplicitSignedIntegerTruncation) &&
-      (SrcBits > DstBits) && SrcSigned) {
-    // If the signed integer truncation sanitizer is enabled,
-    // and this is a truncation from signed type, then no check is needed.
-    // Because here sign change check is interchangeable with truncation check.
-    return;
-  }
-  // Does an SSCL have an entry for the DstType under its respective sanitizer
-  // section? Don't check this if an __ob_trap type is involved as it has
-  // priority to emit checks regardless of sanitizer case lists.
-  if (!OBTrapInvolved) {
-    if (DstSigned &&
-        CGF.getContext().isTypeIgnoredBySanitizer(
-            SanitizerKind::ImplicitSignedIntegerTruncation, DstType))
-      return;
-    if (!DstSigned &&
-        CGF.getContext().isTypeIgnoredBySanitizer(
-            SanitizerKind::ImplicitUnsignedIntegerTruncation, DstType))
-      return;
-  }
-  // That's it. We can't rule out any more cases with the data we have.
 
-  auto CheckHandler = SanitizerHandler::ImplicitConversion;
-  SanitizerDebugLocation SanScope(
-      &CGF,
-      {SanitizerKind::SO_ImplicitIntegerSignChange,
-       SanitizerKind::SO_ImplicitUnsignedIntegerTruncation,
-       SanitizerKind::SO_ImplicitSignedIntegerTruncation},
-      CheckHandler);
-
-  std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-            std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-      Check;
-
-  // Each of these checks needs to return 'false' when an issue was detected.
-  ImplicitConversionCheckKind CheckKind;
-  llvm::SmallVector<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>,
-                    2>
-      Checks;
-  // So we can 'and' all the checks together, and still get 'false',
-  // if at least one of the checks detected an issue.
-
-  Check = EmitIntegerSignChangeCheckHelper(Src, SrcType, Dst, DstType, Builder);
-  CheckKind = Check.first;
-  Checks.emplace_back(Check.second);
-
-  if (CGF.SanOpts.has(SanitizerKind::ImplicitSignedIntegerTruncation) &&
-      (SrcBits > DstBits) && !SrcSigned && DstSigned) {
-    // If the signed integer truncation sanitizer was enabled,
-    // and we are truncating from larger unsigned type to smaller signed type,
-    // let's handle the case we skipped in that check.
-    Check =
-        EmitIntegerTruncationCheckHelper(Src, SrcType, Dst, DstType, Builder);
-    CheckKind = ICCK_SignedIntegerTruncationOrSignChange;
-    Checks.emplace_back(Check.second);
-    // If the comparison result is 'i1 false', then the truncation was lossy.
-  }
-
-  if (!CGF.SanOpts.has(SanitizerKind::SO_ImplicitIntegerSignChange)) {
-    if (OBTrapInvolved) {
-      llvm::Value *Combined = Check.second.first;
-      for (const auto &C : Checks)
-        Combined = Builder.CreateAnd(Combined, C.first);
-      CGF.EmitTrapCheck(Combined, CheckHandler);
-    }
-    return;
-  }
-
-  llvm::Constant *StaticArgs[] = {
-      CGF.EmitCheckSourceLocation(Loc), CGF.EmitCheckTypeDescriptor(SrcType),
-      CGF.EmitCheckTypeDescriptor(DstType),
-      llvm::ConstantInt::get(Builder.getInt8Ty(), CheckKind),
-      llvm::ConstantInt::get(Builder.getInt32Ty(), 0)};
-  // EmitCheck() will 'and' all the checks together.
-  CGF.EmitCheck(Checks, CheckHandler, StaticArgs, {Src, Dst});
-}
-
-// Should be called within CodeGenFunction::SanitizerScope RAII scope.
-// Returns 'i1 false' when the truncation Src -> Dst was lossy.
-static std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-                 std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-EmitBitfieldTruncationCheckHelper(Value *Src, QualType SrcType, Value *Dst,
-                                  QualType DstType, CGBuilderTy &Builder) {
-  bool SrcSigned = SrcType->isSignedIntegerOrEnumerationType();
-  bool DstSigned = DstType->isSignedIntegerOrEnumerationType();
-
-  ScalarExprEmitter::ImplicitConversionCheckKind Kind;
-  if (!SrcSigned && !DstSigned)
-    Kind = ScalarExprEmitter::ICCK_UnsignedIntegerTruncation;
-  else
-    Kind = ScalarExprEmitter::ICCK_SignedIntegerTruncation;
-
-  llvm::Value *Check = nullptr;
-  // 1. Extend the truncated value back to the same width as the Src.
-  Check = Builder.CreateIntCast(Dst, Src->getType(), DstSigned, "bf.anyext");
-  // 2. Equality-compare with the original source value
-  Check = Builder.CreateICmpEQ(Check, Src, "bf.truncheck");
-  // If the comparison result is 'i1 false', then the truncation was lossy.
-
-  return std::make_pair(
-      Kind,
-      std::make_pair(Check, SanitizerKind::SO_ImplicitBitfieldConversion));
-}
-
-// Should be called within CodeGenFunction::SanitizerScope RAII scope.
-// Returns 'i1 false' when the conversion Src -> Dst changed the sign.
-static std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-                 std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-EmitBitfieldSignChangeCheckHelper(Value *Src, QualType SrcType, Value *Dst,
-                                  QualType DstType, CGBuilderTy &Builder) {
-  // 1. Was the old Value negative?
-  llvm::Value *SrcIsNegative =
-      EmitIsNegativeTestHelper(Src, SrcType, "bf.src", Builder);
-  // 2. Is the new Value negative?
-  llvm::Value *DstIsNegative =
-      EmitIsNegativeTestHelper(Dst, DstType, "bf.dst", Builder);
-  // 3. Now, was the 'negativity status' preserved during the conversion?
-  //    NOTE: conversion from negative to zero is considered to change the sign.
-  //    (We want to get 'false' when the conversion changed the sign)
-  //    So we should just equality-compare the negativity statuses.
-  llvm::Value *Check = nullptr;
-  Check =
-      Builder.CreateICmpEQ(SrcIsNegative, DstIsNegative, "bf.signchangecheck");
-  // If the comparison result is 'false', then the conversion changed the sign.
-  return std::make_pair(
-      ScalarExprEmitter::ICCK_IntegerSignChange,
-      std::make_pair(Check, SanitizerKind::SO_ImplicitBitfieldConversion));
-}
-
-void CodeGenFunction::EmitBitfieldConversionCheck(Value *Src, QualType SrcType,
-                                                  Value *Dst, QualType DstType,
-                                                  const CGBitFieldInfo &Info,
-                                                  SourceLocation Loc) {
-
-  if (!SanOpts.has(SanitizerKind::ImplicitBitfieldConversion))
-    return;
-
-  // We only care about int->int conversions here.
-  // We ignore conversions to/from pointer and/or bool.
-  if (!PromotionIsPotentiallyEligibleForImplicitIntegerConversionCheck(SrcType,
-                                                                       DstType))
-    return;
-
-  if (DstType->isBooleanType() || SrcType->isBooleanType())
-    return;
-
-  // This should be truncation of integral types.
-  assert(isa<llvm::IntegerType>(Src->getType()) &&
-         isa<llvm::IntegerType>(Dst->getType()) && "non-integer llvm type");
-
-  // TODO: Calculate src width to avoid emitting code
-  // for unecessary cases.
-  unsigned SrcBits = ConvertType(SrcType)->getScalarSizeInBits();
-  unsigned DstBits = Info.Size;
-
-  bool SrcSigned = SrcType->isSignedIntegerOrEnumerationType();
-  bool DstSigned = DstType->isSignedIntegerOrEnumerationType();
-
-  auto CheckHandler = SanitizerHandler::ImplicitConversion;
-  SanitizerDebugLocation SanScope(
-      this, {SanitizerKind::SO_ImplicitBitfieldConversion}, CheckHandler);
-
-  std::pair<ScalarExprEmitter::ImplicitConversionCheckKind,
-            std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>>
-      Check;
-
-  // Truncation
-  bool EmitTruncation = DstBits < SrcBits;
-  // If Dst is signed and Src unsigned, we want to be more specific
-  // about the CheckKind we emit, in this case we want to emit
-  // ICCK_SignedIntegerTruncationOrSignChange.
-  bool EmitTruncationFromUnsignedToSigned =
-      EmitTruncation && DstSigned && !SrcSigned;
-  // Sign change
-  bool SameTypeSameSize = SrcSigned == DstSigned && SrcBits == DstBits;
-  bool BothUnsigned = !SrcSigned && !DstSigned;
-  bool LargerSigned = (DstBits > SrcBits) && DstSigned;
-  // We can avoid emitting sign change checks in some obvious cases
-  //   1. If Src and Dst have the same signedness and size
-  //   2. If both are unsigned sign check is unecessary!
-  //   3. If Dst is signed and bigger than Src, either
-  //      sign-extension or zero-extension will make sure
-  //      the sign remains.
-  bool EmitSignChange = !SameTypeSameSize && !BothUnsigned && !LargerSigned;
-
-  if (EmitTruncation)
-    Check =
-        EmitBitfieldTruncationCheckHelper(Src, SrcType, Dst, DstType, Builder);
-  else if (EmitSignChange) {
-    assert(((SrcBits != DstBits) || (SrcSigned != DstSigned)) &&
-           "either the widths should be different, or the signednesses.");
-    Check =
-        EmitBitfieldSignChangeCheckHelper(Src, SrcType, Dst, DstType, Builder);
-  } else
-    return;
-
-  ScalarExprEmitter::ImplicitConversionCheckKind CheckKind = Check.first;
-  if (EmitTruncationFromUnsignedToSigned)
-    CheckKind = ScalarExprEmitter::ICCK_SignedIntegerTruncationOrSignChange;
-
-  llvm::Constant *StaticArgs[] = {
-      EmitCheckSourceLocation(Loc), EmitCheckTypeDescriptor(SrcType),
-      EmitCheckTypeDescriptor(DstType),
-      llvm::ConstantInt::get(Builder.getInt8Ty(), CheckKind),
-      llvm::ConstantInt::get(Builder.getInt32Ty(), Info.Size)};
-
-  EmitCheck(Check.second, CheckHandler, StaticArgs, {Src, Dst});
+  llvm::Value *Check =
+      EmitIntegerSignChangeCheckHelper(Src, SrcType, Dst, DstType, Builder);
+  // The check is and-ed with itself, as the sanitizer runtime path used to.
+  CGF.EmitTrapCheck(Builder.CreateAnd(Check, Check),
+                    SanitizerHandler::ImplicitConversion);
 }
 
 Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
                                          QualType DstType, llvm::Type *SrcTy,
                                          llvm::Type *DstTy,
-                                         ScalarConversionOpts Opts) {
+                                         bool TreatBooleanAsSigned) {
   // The Element types determine the type of cast to perform.
   llvm::Type *SrcElementTy;
   llvm::Type *DstElementTy;
@@ -1571,7 +1053,7 @@ Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
 
   if (isa<llvm::IntegerType>(SrcElementTy)) {
     bool InputSigned = SrcElementType->isSignedIntegerOrEnumerationType();
-    if (SrcElementType->isBooleanType() && Opts.TreatBooleanAsSigned) {
+    if (SrcElementType->isBooleanType() && TreatBooleanAsSigned) {
       InputSigned = true;
     }
 
@@ -1614,7 +1096,7 @@ Value *ScalarExprEmitter::EmitScalarCast(Value *Src, QualType SrcType,
 Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
                                                QualType DstType,
                                                SourceLocation Loc,
-                                               ScalarConversionOpts Opts) {
+                                               bool TreatBooleanAsSigned) {
   // All conversions involving fixed point types should be handled by the
   // EmitFixedPoint family functions. This is done to prevent bloating up this
   // function more, and although fixed point numbers are represented by
@@ -1654,8 +1136,6 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
 
   if (DstType->isVoidType()) return nullptr;
 
-  llvm::Value *OrigSrc = Src;
-  QualType OrigSrcType = SrcType;
   llvm::Type *SrcTy = Src->getType();
 
   // Handle conversions to bool first, they are special: comparisons against 0.
@@ -1693,10 +1173,9 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
 
   // Ignore conversions like int -> uint.
   if (SrcTy == DstTy) {
-    if (Opts.EmitImplicitIntegerSignChangeChecks ||
-        (OBTrapInvolved && !OBWrapInvolved))
+    if (OBTrapInvolved && !OBWrapInvolved)
       EmitIntegerSignChangeCheck(Src, NoncanonicalSrcType, Src,
-                                 NoncanonicalDstType, Loc, OBTrapInvolved);
+                                 NoncanonicalDstType);
 
     return Src;
   }
@@ -1740,7 +1219,8 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
   }
 
   if (SrcType->isMatrixType() && DstType->isMatrixType())
-    return EmitScalarCast(Src, SrcType, DstType, SrcTy, DstTy, Opts);
+    return EmitScalarCast(Src, SrcType, DstType, SrcTy, DstTy,
+                          TreatBooleanAsSigned);
 
   if (isa<llvm::VectorType>(SrcTy) || isa<llvm::VectorType>(DstTy)) {
     // Allow bitcast from vector to integer/fp of the same size.
@@ -1783,16 +1263,6 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
   Value *Res = nullptr;
   llvm::Type *ResTy = DstTy;
 
-  // An overflowing conversion has undefined behavior if either the source type
-  // or the destination type is a floating-point type. However, we consider the
-  // range of representable values for all floating-point types to be
-  // [-inf,+inf], so no overflow can ever happen when the destination type is a
-  // floating-point type.
-  if (CGF.SanOpts.has(SanitizerKind::FloatCastOverflow) &&
-      OrigSrcType->isFloatingType())
-    EmitFloatConversionCheck(OrigSrc, OrigSrcType, Src, SrcType, DstType, DstTy,
-                             Loc);
-
   // Cast to half from float if half isn't a native type. When __fp16 isn't
   // native, arithmetic is evaluated as float.
   if (DstType->isHalfType() && !CGF.getContext().getLangOpts().NativeHalfType &&
@@ -1804,7 +1274,8 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
     DstTy = CGF.FloatTy;
   }
 
-  Res = EmitScalarCast(Src, SrcType, DstType, SrcTy, DstTy, Opts);
+  Res = EmitScalarCast(Src, SrcType, DstType, SrcTy, DstTy,
+                       TreatBooleanAsSigned);
 
   if (DstTy != ResTy) {
     Res = Builder.CreateFPTrunc(Res, CGF.CGM.HalfTy, "conv");
@@ -1816,15 +1287,12 @@ Value *ScalarExprEmitter::EmitScalarConversion(Value *Src, QualType SrcType,
     }
   }
 
-  if ((Opts.EmitImplicitIntegerTruncationChecks || OBTrapInvolved) &&
-      !OBWrapInvolved && !Opts.PatternExcluded)
+  if (OBTrapInvolved && !OBWrapInvolved) {
     EmitIntegerTruncationCheck(Src, NoncanonicalSrcType, Res,
-                               NoncanonicalDstType, Loc, OBTrapInvolved);
-
-  if (Opts.EmitImplicitIntegerSignChangeChecks ||
-      (OBTrapInvolved && !OBWrapInvolved))
+                               NoncanonicalDstType);
     EmitIntegerSignChangeCheck(Src, NoncanonicalSrcType, Res,
-                               NoncanonicalDstType, Loc, OBTrapInvolved);
+                               NoncanonicalDstType);
+  }
 
   return Res;
 }
@@ -1883,83 +1351,6 @@ Value *ScalarExprEmitter::EmitComplexToScalarConversion(
 
 Value *ScalarExprEmitter::EmitNullValue(QualType Ty) {
   return CGF.EmitFromMemory(CGF.CGM.EmitNullConstant(Ty), Ty);
-}
-
-/// Emit a sanitization check for the given "binary" operation (which
-/// might actually be a unary increment which has been lowered to a binary
-/// operation). The check passes if all values in \p Checks (which are \c i1),
-/// are \c true.
-void ScalarExprEmitter::EmitBinOpCheck(
-    ArrayRef<std::pair<Value *, SanitizerKind::SanitizerOrdinal>> Checks,
-    const BinOpInfo &Info) {
-  assert(CGF.IsSanitizerScope);
-  SanitizerHandler Check;
-  SmallVector<llvm::Constant *, 4> StaticData;
-  SmallVector<llvm::Value *, 2> DynamicData;
-  TrapReason TR;
-
-  BinaryOperatorKind Opcode = Info.Opcode;
-  if (BinaryOperator::isCompoundAssignmentOp(Opcode))
-    Opcode = BinaryOperator::getOpForCompoundAssignment(Opcode);
-
-  StaticData.push_back(CGF.EmitCheckSourceLocation(Info.E->getExprLoc()));
-  const UnaryOperator *UO = dyn_cast<UnaryOperator>(Info.E);
-  if (UO && UO->getOpcode() == UO_Minus) {
-    Check = SanitizerHandler::NegateOverflow;
-    StaticData.push_back(CGF.EmitCheckTypeDescriptor(UO->getType()));
-    DynamicData.push_back(Info.RHS);
-  } else {
-    if (BinaryOperator::isShiftOp(Opcode)) {
-      // Shift LHS negative or too large, or RHS out of bounds.
-      Check = SanitizerHandler::ShiftOutOfBounds;
-      const BinaryOperator *BO = cast<BinaryOperator>(Info.E);
-      StaticData.push_back(
-        CGF.EmitCheckTypeDescriptor(BO->getLHS()->getType()));
-      StaticData.push_back(
-        CGF.EmitCheckTypeDescriptor(BO->getRHS()->getType()));
-    } else if (Opcode == BO_Div || Opcode == BO_Rem) {
-      // Divide or modulo by zero, or signed overflow (eg INT_MAX / -1).
-      Check = SanitizerHandler::DivremOverflow;
-      StaticData.push_back(CGF.EmitCheckTypeDescriptor(Info.Ty));
-    } else {
-      // Arithmetic overflow (+, -, *).
-      int ArithOverflowKind = 0;
-      switch (Opcode) {
-      case BO_Add: {
-        Check = SanitizerHandler::AddOverflow;
-        ArithOverflowKind = diag::UBSanArithKind::Add;
-        break;
-      }
-      case BO_Sub: {
-        Check = SanitizerHandler::SubOverflow;
-        ArithOverflowKind = diag::UBSanArithKind::Sub;
-        break;
-      }
-      case BO_Mul: {
-        Check = SanitizerHandler::MulOverflow;
-        ArithOverflowKind = diag::UBSanArithKind::Mul;
-        break;
-      }
-      default:
-        llvm_unreachable("unexpected opcode for bin op check");
-      }
-      StaticData.push_back(CGF.EmitCheckTypeDescriptor(Info.Ty));
-      if (CGF.CGM.getCodeGenOpts().SanitizeTrap.has(
-              SanitizerKind::UnsignedIntegerOverflow) ||
-          CGF.CGM.getCodeGenOpts().SanitizeTrap.has(
-              SanitizerKind::SignedIntegerOverflow)) {
-        // Only pay the cost for constructing the trap diagnostic if they are
-        // going to be used.
-        CGF.CGM.BuildTrapReason(diag::trap_ubsan_arith_overflow, TR)
-            << Info.Ty->isSignedIntegerOrEnumerationType() << ArithOverflowKind
-            << Info.E;
-      }
-    }
-    DynamicData.push_back(Info.LHS);
-    DynamicData.push_back(Info.RHS);
-  }
-
-  CGF.EmitCheck(Checks, Check, StaticData, DynamicData, &TR);
 }
 
 //===----------------------------------------------------------------------===//
@@ -2163,10 +1554,6 @@ Value *ScalarExprEmitter::VisitArraySubscriptExpr(ArraySubscriptExpr *E) {
   // integer value.
   Value *Base = Visit(E->getBase());
   Value *Idx  = Visit(E->getIdx());
-  QualType IdxTy = E->getIdx()->getType();
-
-  if (CGF.SanOpts.has(SanitizerKind::ArrayBounds))
-    CGF.EmitBoundsCheck(E, E->getBase(), Idx, IdxTy, /*Accessed*/true);
 
   Value *Ret = Builder.CreateExtractElement(Base, Idx, "vecext");
 
@@ -2200,7 +1587,6 @@ Value *ScalarExprEmitter::VisitMatrixSubscriptExpr(MatrixSubscriptExpr *E) {
 
   Value *Matrix = Visit(E->getBase());
 
-  // TODO: Should we emit bounds checks with SanitizerKind::ArrayBounds?
   return Builder.CreateExtractElement(Matrix, Idx, "matrixext");
 }
 
@@ -2487,7 +1873,7 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
 
   // These cases are generally not written to ignore the result of
   // evaluating their sub-expressions, so we clear this now.
-  bool Ignored = TestAndClearIgnoreResultAssign();
+  TestAndClearIgnoreResultAssign();
 
   // Since almost all cast kinds apply to scalars, this switch doesn't have
   // a default case, so the compiler will warn on a missing case.  The cases
@@ -2554,19 +1940,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
         (!SrcTy->isPtrOrPtrVectorTy() || !DstTy->isPtrOrPtrVectorTy() ||
          SrcTy->getPointerAddressSpace() == DstTy->getPointerAddressSpace()) &&
         "Address-space cast must be used to convert address spaces");
-
-    if (CGF.SanOpts.has(SanitizerKind::CFIUnrelatedCast)) {
-      if (auto *PT = DestTy->getAs<PointerType>()) {
-        CGF.EmitVTablePtrCheckForCast(
-            PT->getPointeeType(),
-            Address(Src,
-                    CGF.ConvertTypeForMem(
-                        E->getType()->castAs<PointerType>()->getPointeeType()),
-                    CGF.getPointerAlign()),
-            /*MayBeNull=*/true, CodeGenFunction::CFITCK_UnrelatedCast,
-            CE->getBeginLoc());
-      }
-    }
 
     if (CGF.CGM.getCodeGenOpts().StrictVTablePointers) {
       const QualType SrcType = E->getType();
@@ -2705,18 +2078,6 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
                                    CE->path_begin(), CE->path_end(),
                                    CGF.ShouldNullCheckClassCastValue(CE));
 
-    // C++11 [expr.static.cast]p11: Behavior is undefined if a downcast is
-    // performed and the object is not of the derived type.
-    if (CGF.sanitizePerformTypeCheck())
-      CGF.EmitTypeCheck(CodeGenFunction::TCK_DowncastPointer, CE->getExprLoc(),
-                        Derived, DestTy->getPointeeType());
-
-    if (CGF.SanOpts.has(SanitizerKind::CFIDerivedCast))
-      CGF.EmitVTablePtrCheckForCast(DestTy->getPointeeType(), Derived,
-                                    /*MayBeNull=*/true,
-                                    CodeGenFunction::CFITCK_DerivedCast,
-                                    CE->getBeginLoc());
-
     return CGF.getAsNaturalPointerTo(Derived, CE->getType()->getPointeeType());
   }
   case CK_UncheckedDerivedToBase:
@@ -2769,16 +2130,11 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
   }
 
   case CK_ARCProduceObject:
-    return CGF.EmitARCRetainScalarExpr(E);
   case CK_ARCConsumeObject:
-    return CGF.EmitObjCConsumeObject(E->getType(), Visit(E));
   case CK_ARCReclaimReturnedObject:
-    return CGF.EmitARCReclaimReturnedObject(E, /*allowUnsafe*/ Ignored);
   case CK_ARCExtendBlockObject:
-    return CGF.EmitARCExtendBlockObject(E);
-
   case CK_CopyAndAutoreleaseBlockObject:
-    return CGF.EmitBlockCopyAndAutorelease(Visit(E), E->getType());
+    llvm_unreachable("Objective-C casts are not supported");
 
   case CK_FloatingRealToComplex:
   case CK_FloatingComplexCast:
@@ -2874,13 +2230,8 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
                                    SrcElTy->isSignedIntegerOrEnumerationType(),
                                    "conv");
     }
-    ScalarConversionOpts Opts;
-    if (auto *ICE = dyn_cast<ImplicitCastExpr>(CE)) {
-      if (!ICE->isPartOfExplicitCast())
-        Opts = ScalarConversionOpts(CGF.SanOpts);
-    }
     return EmitScalarConversion(Visit(E), E->getType(), DestTy,
-                                CE->getExprLoc(), Opts);
+                                CE->getExprLoc());
   }
   case CK_IntegralToFloating: {
     if (E->getType()->isVectorType() && DestTy->isVectorType()) {
@@ -2926,12 +2277,9 @@ Value *ScalarExprEmitter::VisitCastExpr(CastExpr *CE) {
     return EmitScalarConversion(Visit(E), E->getType(), DestTy,
                                 CE->getExprLoc());
   }
-  case CK_BooleanToSignedIntegral: {
-    ScalarConversionOpts Opts;
-    Opts.TreatBooleanAsSigned = true;
+  case CK_BooleanToSignedIntegral:
     return EmitScalarConversion(Visit(E), E->getType(), DestTy,
-                                CE->getExprLoc(), Opts);
-  }
+                                CE->getExprLoc(), /*TreatBooleanAsSigned=*/true);
   case CK_IntegralToBoolean:
     return EmitIntToBoolConversion(Visit(E));
   case CK_PointerToBoolean:
@@ -3010,24 +2358,16 @@ llvm::Value *ScalarExprEmitter::EmitIncDecConsiderOverflowBehavior(
   StringRef Name = IsInc ? "inc" : "dec";
   QualType Ty = E->getType();
   const bool isSigned = Ty->isSignedIntegerOrEnumerationType();
-  const bool hasSan =
-      isSigned ? CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)
-               : CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow);
 
   switch (getOverflowBehaviorConsideringType(CGF, Ty)) {
   case LangOptions::OB_Wrap:
-    return Builder.CreateAdd(InVal, Amount, Name);
   case LangOptions::OB_SignedAndDefined:
-    if (!hasSan)
-      return Builder.CreateAdd(InVal, Amount, Name);
-    [[fallthrough]];
+    return Builder.CreateAdd(InVal, Amount, Name);
   case LangOptions::OB_Unset:
     if (!E->canOverflow())
       return Builder.CreateAdd(InVal, Amount, Name);
-    if (!hasSan)
-      return isSigned ? Builder.CreateNSWAdd(InVal, Amount, Name)
-                      : Builder.CreateAdd(InVal, Amount, Name);
-    [[fallthrough]];
+    return isSigned ? Builder.CreateNSWAdd(InVal, Amount, Name)
+                    : Builder.CreateAdd(InVal, Amount, Name);
   case LangOptions::OB_Trap:
     if (!Ty->getAs<OverflowBehaviorType>() && !E->canOverflow())
       return Builder.CreateAdd(InVal, Amount, Name);
@@ -3049,8 +2389,6 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
   llvm::PHINode *atomicPHI = nullptr;
   llvm::Value *value;
   llvm::Value *input;
-  llvm::Value *Previous = nullptr;
-  QualType SrcType = E->getType();
 
   int amount = (isInc ? 1 : -1);
   bool isSubtraction = !isInc;
@@ -3074,8 +2412,6 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     // atomicrmw instructions.  We skip this if we want to be doing overflow
     // checking, and fall into the slow path with the atomic cmpxchg loop.
     if (!type->isBooleanType() && type->isIntegerType() &&
-        !(type->isUnsignedIntegerType() &&
-          CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow)) &&
         CGF.getLangOpts().getSignedOverflowBehavior() !=
             LangOptions::SOB_Trapping) {
       llvm::AtomicRMWInst::BinOp aop = isInc ? llvm::AtomicRMWInst::Add :
@@ -3134,68 +2470,8 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
 
   // Most common case by far: integer increment.
   } else if (type->isIntegerType()) {
-    QualType promotedType;
-    bool canPerformLossyDemotionCheck = false;
-
-    if (CGF.getContext().isPromotableIntegerType(type)) {
-      promotedType = CGF.getContext().getPromotedIntegerType(type);
-      assert(promotedType != type && "Shouldn't promote to the same type.");
-      canPerformLossyDemotionCheck = true;
-      canPerformLossyDemotionCheck &=
-          CGF.getContext().getCanonicalType(type) !=
-          CGF.getContext().getCanonicalType(promotedType);
-      canPerformLossyDemotionCheck &=
-          PromotionIsPotentiallyEligibleForImplicitIntegerConversionCheck(
-              type, promotedType);
-      assert((!canPerformLossyDemotionCheck ||
-              type->isSignedIntegerOrEnumerationType() ||
-              promotedType->isSignedIntegerOrEnumerationType() ||
-              ConvertType(type)->getScalarSizeInBits() ==
-                  ConvertType(promotedType)->getScalarSizeInBits()) &&
-             "The following check expects that if we do promotion to different "
-             "underlying canonical type, at least one of the types (either "
-             "base or promoted) will be signed, or the bitwidths will match.");
-    }
-    if (CGF.SanOpts.hasOneOf(
-            SanitizerKind::ImplicitIntegerArithmeticValueChange |
-            SanitizerKind::ImplicitBitfieldConversion) &&
-        canPerformLossyDemotionCheck) {
-      // While `x += 1` (for `x` with width less than int) is modeled as
-      // promotion+arithmetics+demotion, and we can catch lossy demotion with
-      // ease; inc/dec with width less than int can't overflow because of
-      // promotion rules, so we omit promotion+demotion, which means that we can
-      // not catch lossy "demotion". Because we still want to catch these cases
-      // when the sanitizer is enabled, we perform the promotion, then perform
-      // the increment/decrement in the wider type, and finally
-      // perform the demotion. This will catch lossy demotions.
-
-      // We have a special case for bitfields defined using all the bits of the
-      // type. In this case we need to do the same trick as for the integer
-      // sanitizer checks, i.e., promotion -> increment/decrement -> demotion.
-
-      value = EmitScalarConversion(value, type, promotedType, E->getExprLoc());
-      Value *amt = llvm::ConstantInt::get(value->getType(), amount, true);
-      value = Builder.CreateAdd(value, amt, isInc ? "inc" : "dec");
-      // Do pass non-default ScalarConversionOpts so that sanitizer check is
-      // emitted if LV is not a bitfield, otherwise the bitfield sanitizer
-      // checks will take care of the conversion.
-      ScalarConversionOpts Opts;
-      if (!LV.isBitField())
-        Opts = ScalarConversionOpts(CGF.SanOpts);
-      else if (CGF.SanOpts.has(SanitizerKind::ImplicitBitfieldConversion)) {
-        Previous = value;
-        SrcType = promotedType;
-      }
-
-      Opts.PatternExcluded = CGF.getContext().isUnaryOverflowPatternExcluded(E);
-      value = EmitScalarConversion(value, promotedType, type, E->getExprLoc(),
-                                   Opts);
-
-      // Note that signed integer inc/dec with width less than int can't
-      // overflow because of promotion rules; we're just eliding a few steps
-      // here.
-    } else if (type->isSignedIntegerOrEnumerationType() ||
-               type->isUnsignedIntegerType()) {
+    if (type->isSignedIntegerOrEnumerationType() ||
+        type->isUnsignedIntegerType()) {
       value = EmitIncDecConsiderOverflowBehavior(E, value, isInc);
     } else {
       // Treat positive amount as unsigned to support inc of i1 (needed for
@@ -3218,9 +2494,9 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
       if (CGF.getLangOpts().PointerOverflowDefined)
         value = Builder.CreateGEP(elemTy, value, numElts, "vla.inc");
       else
-        value = CGF.EmitCheckedInBoundsGEP(
-            elemTy, value, numElts, /*SignedIndices=*/false, isSubtraction,
-            E->getExprLoc(), "vla.inc");
+        value = CGF.EmitInBoundsGEP(elemTy, value, numElts,
+                                    /*SignedIndices=*/false, isSubtraction,
+                                    "vla.inc");
 
     // Arithmetic on function pointers (!) is just +-1.
     } else if (type->isFunctionType()) {
@@ -3230,9 +2506,9 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
         value = Builder.CreateGEP(CGF.Int8Ty, value, amt, "incdec.funcptr");
       else
         value =
-            CGF.EmitCheckedInBoundsGEP(CGF.Int8Ty, value, amt,
-                                       /*SignedIndices=*/false, isSubtraction,
-                                       E->getExprLoc(), "incdec.funcptr");
+            CGF.EmitInBoundsGEP(CGF.Int8Ty, value, amt,
+                                /*SignedIndices=*/false, isSubtraction,
+                                "incdec.funcptr");
 
     // For everything else, we can just do a simple increment.
     } else {
@@ -3241,9 +2517,9 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
       if (CGF.getLangOpts().PointerOverflowDefined)
         value = Builder.CreateGEP(elemTy, value, amt, "incdec.ptr");
       else
-        value = CGF.EmitCheckedInBoundsGEP(
-            elemTy, value, amt, /*SignedIndices=*/false, isSubtraction,
-            E->getExprLoc(), "incdec.ptr");
+        value = CGF.EmitInBoundsGEP(elemTy, value, amt,
+                                    /*SignedIndices=*/false, isSubtraction,
+                                    "incdec.ptr");
     }
 
   // Vector increment/decrement.
@@ -3338,9 +2614,9 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
     if (CGF.getLangOpts().PointerOverflowDefined)
       value = Builder.CreateGEP(CGF.Int8Ty, value, sizeValue, "incdec.objptr");
     else
-      value = CGF.EmitCheckedInBoundsGEP(
-          CGF.Int8Ty, value, sizeValue, /*SignedIndices=*/false, isSubtraction,
-          E->getExprLoc(), "incdec.objptr");
+      value = CGF.EmitInBoundsGEP(CGF.Int8Ty, value, sizeValue,
+                                  /*SignedIndices=*/false, isSubtraction,
+                                  "incdec.objptr");
     value = Builder.CreateBitCast(value, input->getType());
   }
 
@@ -3358,12 +2634,9 @@ ScalarExprEmitter::EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
   }
 
   // Store the updated result through the lvalue.
-  if (LV.isBitField()) {
-    Value *Src = Previous ? Previous : value;
+  if (LV.isBitField())
     CGF.EmitStoreThroughBitfieldLValue(RValue::get(value), LV, &value);
-    CGF.EmitBitfieldConversionCheck(Src, SrcType, value, E->getType(),
-                                    LV.getBitFieldInfo(), E->getExprLoc());
-  } else
+  else
     CGF.EmitStoreThroughLValue(RValue::get(value), LV);
 
   // If this is a postinc, return the value read from memory, otherwise use the
@@ -3788,7 +3061,7 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
   OpInfo.FPFeatures = E->getFPFeaturesInEffect(CGF.getLangOpts());
   OpInfo.E = E;
   // Load/convert the LHS.
-  LValue LHSLV = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
+  LValue LHSLV = EmitLValue(E->getLHS());
 
   llvm::PHINode *atomicPHI = nullptr;
   if (const AtomicType *atomicTy = LHSTy->getAs<AtomicType>()) {
@@ -3815,8 +3088,6 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
       CanEmitAtomicRMW =
           !AtomicValueTy->isBooleanType() && AtomicValueTy->isIntegerType() &&
           ResultTy->isIntegerType() &&
-          !(AtomicValueTy->isUnsignedIntegerType() &&
-            CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow)) &&
           CGF.getLangOpts().getSignedOverflowBehavior() !=
               LangOptions::SOB_Trapping;
     }
@@ -3910,22 +3181,14 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
   // Expand the binary operator.
   Result = (this->*Func)(OpInfo);
 
-  // Convert the result back to the LHS type,
-  // potentially with Implicit Conversion sanitizer check.
-  // If LHSLV is a bitfield, use default ScalarConversionOpts
-  // to avoid emit any implicit integer checks.
-  Value *Previous = nullptr;
-  if (LHSLV.isBitField()) {
-    Previous = Result;
-    Result = EmitScalarConversion(Result, PromotionTypeCR, LHSTy, Loc);
-  } else if (const auto *atomicTy = LHSTy->getAs<AtomicType>()) {
+  // Convert the result back to the LHS type.
+  if (const auto *atomicTy = LHSTy->getAs<AtomicType>();
+      atomicTy && !LHSLV.isBitField())
     Result =
         EmitScalarConversion(Result, PromotionTypeCR, atomicTy->getValueType(),
-                             Loc, ScalarConversionOpts(CGF.SanOpts));
-  } else {
-    Result = EmitScalarConversion(Result, PromotionTypeCR, LHSTy, Loc,
-                                  ScalarConversionOpts(CGF.SanOpts));
-  }
+                             Loc);
+  else
+    Result = EmitScalarConversion(Result, PromotionTypeCR, LHSTy, Loc);
 
   if (atomicPHI) {
     llvm::BasicBlock *curBlock = Builder.GetInsertBlock();
@@ -3944,14 +3207,9 @@ LValue ScalarExprEmitter::EmitCompoundAssignLValue(
   // specially because the result is altered by the store, i.e., [C99 6.5.16p1]
   // 'An assignment expression has the value of the left operand after the
   // assignment...'.
-  if (LHSLV.isBitField()) {
-    Value *Src = Previous ? Previous : Result;
-    QualType SrcType = E->getRHS()->getType();
-    QualType DstType = E->getLHS()->getType();
+  if (LHSLV.isBitField())
     CGF.EmitStoreThroughBitfieldLValue(RValue::get(Result), LHSLV, &Result);
-    CGF.EmitBitfieldConversionCheck(Src, SrcType, Result, DstType,
-                                    LHSLV.getBitFieldInfo(), E->getExprLoc());
-  } else
+  else
     CGF.EmitStoreThroughLValue(RValue::get(Result), LHSLV);
 
   return LHSLV;
@@ -3979,63 +3237,7 @@ Value *ScalarExprEmitter::EmitCompoundAssign(const CompoundAssignOperator *E,
   return EmitLoadOfLValue(LHS, E->getExprLoc());
 }
 
-void ScalarExprEmitter::EmitUndefinedBehaviorIntegerDivAndRemCheck(
-    const BinOpInfo &Ops, llvm::Value *Zero, bool isDiv) {
-  SmallVector<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>, 2>
-      Checks;
-
-  if (CGF.SanOpts.has(SanitizerKind::IntegerDivideByZero)) {
-    Checks.push_back(std::make_pair(Builder.CreateICmpNE(Ops.RHS, Zero),
-                                    SanitizerKind::SO_IntegerDivideByZero));
-  }
-
-  const auto *BO = cast<BinaryOperator>(Ops.E);
-  if (CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow) &&
-      Ops.Ty->hasSignedIntegerRepresentation() &&
-      !IsWidenedIntegerOp(CGF.getContext(), BO->getLHS()) &&
-      Ops.mayHaveIntegerOverflow() &&
-      !CGF.getContext().isTypeIgnoredBySanitizer(
-          SanitizerKind::SignedIntegerOverflow, Ops.Ty)) {
-    llvm::IntegerType *Ty = cast<llvm::IntegerType>(Zero->getType());
-
-    llvm::Value *IntMin =
-      Builder.getInt(llvm::APInt::getSignedMinValue(Ty->getBitWidth()));
-    llvm::Value *NegOne = llvm::Constant::getAllOnesValue(Ty);
-
-    llvm::Value *LHSCmp = Builder.CreateICmpNE(Ops.LHS, IntMin);
-    llvm::Value *RHSCmp = Builder.CreateICmpNE(Ops.RHS, NegOne);
-    llvm::Value *NotOverflow = Builder.CreateOr(LHSCmp, RHSCmp, "or");
-    Checks.push_back(
-        std::make_pair(NotOverflow, SanitizerKind::SO_SignedIntegerOverflow));
-  }
-
-  if (Checks.size() > 0)
-    EmitBinOpCheck(Checks, Ops);
-}
-
 Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
-  {
-    SanitizerDebugLocation SanScope(&CGF,
-                                    {SanitizerKind::SO_IntegerDivideByZero,
-                                     SanitizerKind::SO_SignedIntegerOverflow,
-                                     SanitizerKind::SO_FloatDivideByZero},
-                                    SanitizerHandler::DivremOverflow);
-    if ((CGF.SanOpts.has(SanitizerKind::IntegerDivideByZero) ||
-         CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)) &&
-        Ops.Ty->isIntegerType() &&
-        (Ops.mayHaveIntegerDivisionByZero() || Ops.mayHaveIntegerOverflow())) {
-      llvm::Value *Zero = llvm::Constant::getNullValue(ConvertType(Ops.Ty));
-      EmitUndefinedBehaviorIntegerDivAndRemCheck(Ops, Zero, true);
-    } else if (CGF.SanOpts.has(SanitizerKind::FloatDivideByZero) &&
-               Ops.Ty->isRealFloatingType() &&
-               Ops.mayHaveFloatDivisionByZero()) {
-      llvm::Value *Zero = llvm::Constant::getNullValue(ConvertType(Ops.Ty));
-      llvm::Value *NonZero = Builder.CreateFCmpUNE(Ops.RHS, Zero);
-      EmitBinOpCheck(
-          std::make_pair(NonZero, SanitizerKind::SO_FloatDivideByZero), Ops);
-    }
-  }
-
   if (Ops.Ty->isConstantMatrixType()) {
     llvm::MatrixBuilder MB(Builder);
     // We need to check the types of the operands of the operator to get the
@@ -4066,18 +3268,6 @@ Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
 
 Value *ScalarExprEmitter::EmitRem(const BinOpInfo &Ops) {
   // Rem in C can't be a floating point type: C99 6.5.5p2.
-  if ((CGF.SanOpts.has(SanitizerKind::IntegerDivideByZero) ||
-       CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)) &&
-      Ops.Ty->isIntegerType() &&
-      (Ops.mayHaveIntegerDivisionByZero() || Ops.mayHaveIntegerOverflow())) {
-    SanitizerDebugLocation SanScope(&CGF,
-                                    {SanitizerKind::SO_IntegerDivideByZero,
-                                     SanitizerKind::SO_SignedIntegerOverflow},
-                                    SanitizerHandler::DivremOverflow);
-    llvm::Value *Zero = llvm::Constant::getNullValue(ConvertType(Ops.Ty));
-    EmitUndefinedBehaviorIntegerDivAndRemCheck(Ops, Zero, false);
-  }
-
   if (Ops.Ty->hasUnsignedIntegerRepresentation())
     return Builder.CreateURem(Ops.LHS, Ops.RHS, "rem");
 
@@ -4119,10 +3309,6 @@ Value *ScalarExprEmitter::EmitOverflowCheckedBinOp(const BinOpInfo &Ops) {
   if (isSigned)
     OpID |= 1;
 
-  SanitizerDebugLocation SanScope(&CGF,
-                                  {SanitizerKind::SO_SignedIntegerOverflow,
-                                   SanitizerKind::SO_UnsignedIntegerOverflow},
-                                  OverflowKind);
   llvm::Type *opTy = CGF.CGM.getTypes().ConvertType(Ops.Ty);
 
   llvm::Function *intrinsic = CGF.CGM.getIntrinsic(IID, opTy);
@@ -4135,27 +3321,11 @@ Value *ScalarExprEmitter::EmitOverflowCheckedBinOp(const BinOpInfo &Ops) {
   const std::string *handlerName =
     &CGF.getLangOpts().OverflowHandler;
   if (handlerName->empty()) {
-    // If no -ftrapv handler has been specified, try to use sanitizer runtimes
-    // if available otherwise just emit a trap. It is possible for unsigned
-    // arithmetic to result in a trap due to the OverflowBehaviorType attribute
-    // which describes overflow behavior on a per-type basis.
-    if (isSigned) {
-      if (CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)) {
-        llvm::Value *NotOf = Builder.CreateNot(overflow);
-        EmitBinOpCheck(
-            std::make_pair(NotOf, SanitizerKind::SO_SignedIntegerOverflow),
-            Ops);
-      } else
-        CGF.EmitTrapCheck(Builder.CreateNot(overflow), OverflowKind);
-      return result;
-    }
-    if (CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow)) {
-      llvm::Value *NotOf = Builder.CreateNot(overflow);
-      EmitBinOpCheck(
-          std::make_pair(NotOf, SanitizerKind::SO_UnsignedIntegerOverflow),
-          Ops);
-    } else
-      CGF.EmitTrapCheck(Builder.CreateNot(overflow), OverflowKind);
+    // If no -ftrapv handler has been specified, just emit a trap. It is
+    // possible for unsigned arithmetic to result in a trap due to the
+    // OverflowBehaviorType attribute which describes overflow behavior on a
+    // per-type basis.
+    CGF.EmitTrapCheck(Builder.CreateNot(overflow), OverflowKind);
     return result;
   }
 
@@ -4256,30 +3426,9 @@ llvm::Value *CodeGenFunction::EmitPointerArithmetic(
   //   The operation is subtraction.
   //   The index is not pointer-sized.
   //   The pointer type is not byte-sized.
-  //
-  // Note that we do not suppress the pointer overflow check in this case.
   if (BinaryOperator::isNullPointerArithmeticExtension(
-          getContext(), BO->getOpcode(), pointerOperand, indexOperand)) {
-    llvm::Value *Ptr = Builder.CreateIntToPtr(index, pointer->getType());
-    if (getLangOpts().PointerOverflowDefined ||
-        !SanOpts.has(SanitizerKind::PointerOverflow) ||
-        NullPointerIsDefined(Builder.GetInsertBlock()->getParent(),
-                             PtrTy->getPointerAddressSpace()))
-      return Ptr;
-    // The inbounds GEP of null is valid iff the index is zero.
-    auto CheckOrdinal = SanitizerKind::SO_PointerOverflow;
-    auto CheckHandler = SanitizerHandler::PointerOverflow;
-    SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-    llvm::Value *IsZeroIndex = Builder.CreateIsNull(index);
-    llvm::Constant *StaticArgs[] = {EmitCheckSourceLocation(BO->getExprLoc())};
-    llvm::Type *IntPtrTy = DL.getIntPtrType(PtrTy);
-    llvm::Value *IntPtr = llvm::Constant::getNullValue(IntPtrTy);
-    llvm::Value *ComputedGEP = Builder.CreateZExtOrTrunc(index, IntPtrTy);
-    llvm::Value *DynamicArgs[] = {IntPtr, ComputedGEP};
-    EmitCheck({{IsZeroIndex, CheckOrdinal}}, CheckHandler, StaticArgs,
-              DynamicArgs);
-    return Ptr;
-  }
+          getContext(), BO->getOpcode(), pointerOperand, indexOperand))
+    return Builder.CreateIntToPtr(index, pointer->getType());
 
   if (width != DL.getIndexTypeSizeInBits(PtrTy)) {
     // Zero-extend or sign-extend the pointer value according to
@@ -4291,10 +3440,6 @@ llvm::Value *CodeGenFunction::EmitPointerArithmetic(
   // If this is subtraction, negate the index.
   if (isSubtraction)
     index = Builder.CreateNeg(index, "idx.neg");
-
-  if (SanOpts.has(SanitizerKind::ArrayBounds))
-    EmitBoundsCheck(BO, pointerOperand, index, indexOperand->getType(),
-                    /*Accessed*/ false);
 
   const PointerType *pointerType =
       pointerOperand->getType()->getAs<PointerType>();
@@ -4328,8 +3473,8 @@ llvm::Value *CodeGenFunction::EmitPointerArithmetic(
     } else {
       index = Builder.CreateNSWMul(index, numElements, "vla.index");
       pointer =
-          EmitCheckedInBoundsGEP(elemTy, pointer, index, isSigned,
-                                 isSubtraction, BO->getExprLoc(), "add.ptr");
+          EmitInBoundsGEP(elemTy, pointer, index, isSigned, isSubtraction,
+                          "add.ptr");
     }
     return pointer;
   }
@@ -4346,8 +3491,8 @@ llvm::Value *CodeGenFunction::EmitPointerArithmetic(
   if (getLangOpts().PointerOverflowDefined)
     return Builder.CreateGEP(elemTy, pointer, index, "add.ptr");
 
-  return EmitCheckedInBoundsGEP(elemTy, pointer, index, isSigned, isSubtraction,
-                                BO->getExprLoc(), "add.ptr");
+  return EmitInBoundsGEP(elemTy, pointer, index, isSigned, isSubtraction,
+                         "add.ptr");
 }
 
 // Construct an fmuladd intrinsic to represent a fused mul-add of MulOp and
@@ -4479,21 +3624,13 @@ Value *ScalarExprEmitter::EmitAdd(const BinOpInfo &op) {
   if (op.Ty->isSignedIntegerOrEnumerationType() ||
       op.Ty->isUnsignedIntegerType()) {
     const bool isSigned = op.Ty->isSignedIntegerOrEnumerationType();
-    const bool hasSan =
-        isSigned ? CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)
-                 : CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow);
     switch (getOverflowBehaviorConsideringType(CGF, op.Ty)) {
     case LangOptions::OB_Wrap:
-      return Builder.CreateAdd(op.LHS, op.RHS, "add");
     case LangOptions::OB_SignedAndDefined:
-      if (!hasSan)
-        return Builder.CreateAdd(op.LHS, op.RHS, "add");
-      [[fallthrough]];
+      return Builder.CreateAdd(op.LHS, op.RHS, "add");
     case LangOptions::OB_Unset:
-      if (!hasSan)
-        return isSigned ? Builder.CreateNSWAdd(op.LHS, op.RHS, "add")
-                        : Builder.CreateAdd(op.LHS, op.RHS, "add");
-      [[fallthrough]];
+      return isSigned ? Builder.CreateNSWAdd(op.LHS, op.RHS, "add")
+                      : Builder.CreateAdd(op.LHS, op.RHS, "add");
     case LangOptions::OB_Trap:
       if (CanElideOverflowCheck(CGF.getContext(), op))
         return isSigned ? Builder.CreateNSWAdd(op.LHS, op.RHS, "add")
@@ -4639,21 +3776,13 @@ Value *ScalarExprEmitter::EmitSub(const BinOpInfo &op) {
     if (op.Ty->isSignedIntegerOrEnumerationType() ||
         op.Ty->isUnsignedIntegerType()) {
       const bool isSigned = op.Ty->isSignedIntegerOrEnumerationType();
-      const bool hasSan =
-          isSigned ? CGF.SanOpts.has(SanitizerKind::SignedIntegerOverflow)
-                   : CGF.SanOpts.has(SanitizerKind::UnsignedIntegerOverflow);
       switch (getOverflowBehaviorConsideringType(CGF, op.Ty)) {
       case LangOptions::OB_Wrap:
-        return Builder.CreateSub(op.LHS, op.RHS, "sub");
       case LangOptions::OB_SignedAndDefined:
-        if (!hasSan)
-          return Builder.CreateSub(op.LHS, op.RHS, "sub");
-        [[fallthrough]];
+        return Builder.CreateSub(op.LHS, op.RHS, "sub");
       case LangOptions::OB_Unset:
-        if (!hasSan)
-          return isSigned ? Builder.CreateNSWSub(op.LHS, op.RHS, "sub")
-                          : Builder.CreateSub(op.LHS, op.RHS, "sub");
-        [[fallthrough]];
+        return isSigned ? Builder.CreateNSWSub(op.LHS, op.RHS, "sub")
+                        : Builder.CreateSub(op.LHS, op.RHS, "sub");
       case LangOptions::OB_Trap:
         if (CanElideOverflowCheck(CGF.getContext(), op))
           return isSigned ? Builder.CreateNSWSub(op.LHS, op.RHS, "sub")
@@ -4756,28 +3885,7 @@ Value *ScalarExprEmitter::EmitSub(const BinOpInfo &op) {
   return Builder.CreateExactSDiv(diffInChars, divisor, "sub.ptr.div");
 }
 
-Value *ScalarExprEmitter::GetMaximumShiftAmount(Value *LHS, Value *RHS,
-                                                bool RHSIsSigned) {
-  llvm::IntegerType *Ty;
-  if (llvm::VectorType *VT = dyn_cast<llvm::VectorType>(LHS->getType()))
-    Ty = cast<llvm::IntegerType>(VT->getElementType());
-  else
-    Ty = cast<llvm::IntegerType>(LHS->getType());
-  // For a given type of LHS the maximum shift amount is width(LHS)-1, however
-  // it can occur that width(LHS)-1 > range(RHS). Since there is no check for
-  // this in ConstantInt::get, this results in the value getting truncated.
-  // Constrain the return value to be max(RHS) in this case.
-  llvm::Type *RHSTy = RHS->getType();
-  llvm::APInt RHSMax =
-      RHSIsSigned ? llvm::APInt::getSignedMaxValue(RHSTy->getScalarSizeInBits())
-                  : llvm::APInt::getMaxValue(RHSTy->getScalarSizeInBits());
-  if (RHSMax.ult(Ty->getBitWidth()))
-    return llvm::ConstantInt::get(RHSTy, RHSMax);
-  return llvm::ConstantInt::get(RHSTy, Ty->getBitWidth() - 1);
-}
-
 Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
-  // TODO: This misses out on the sanitizer check below.
   if (Ops.isFixedPointOp())
     return EmitFixedPointBinOp(Ops);
 
@@ -4786,84 +3894,11 @@ Value *ScalarExprEmitter::EmitShl(const BinOpInfo &Ops) {
   Value *RHS = Ops.RHS;
   if (Ops.LHS->getType() != RHS->getType())
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
-
-  bool SanitizeSignedBase = CGF.SanOpts.has(SanitizerKind::ShiftBase) &&
-                            Ops.Ty->hasSignedIntegerRepresentation() &&
-                            !CGF.getLangOpts().isSignedOverflowDefined() &&
-                            !CGF.getLangOpts().CPlusPlus20;
-  bool SanitizeUnsignedBase =
-      CGF.SanOpts.has(SanitizerKind::UnsignedShiftBase) &&
-      Ops.Ty->hasUnsignedIntegerRepresentation();
-  bool SanitizeBase = SanitizeSignedBase || SanitizeUnsignedBase;
-  bool SanitizeExponent = CGF.SanOpts.has(SanitizerKind::ShiftExponent);
-  if ((SanitizeBase || SanitizeExponent) &&
-           isa<llvm::IntegerType>(Ops.LHS->getType())) {
-    SmallVector<SanitizerKind::SanitizerOrdinal, 3> Ordinals;
-    if (SanitizeSignedBase)
-      Ordinals.push_back(SanitizerKind::SO_ShiftBase);
-    if (SanitizeUnsignedBase)
-      Ordinals.push_back(SanitizerKind::SO_UnsignedShiftBase);
-    if (SanitizeExponent)
-      Ordinals.push_back(SanitizerKind::SO_ShiftExponent);
-
-    SanitizerDebugLocation SanScope(&CGF, Ordinals,
-                                    SanitizerHandler::ShiftOutOfBounds);
-    SmallVector<std::pair<Value *, SanitizerKind::SanitizerOrdinal>, 2> Checks;
-    bool RHSIsSigned = Ops.rhsHasSignedIntegerRepresentation();
-    llvm::Value *WidthMinusOne =
-        GetMaximumShiftAmount(Ops.LHS, Ops.RHS, RHSIsSigned);
-    llvm::Value *ValidExponent = Builder.CreateICmpULE(Ops.RHS, WidthMinusOne);
-
-    if (SanitizeExponent) {
-      Checks.push_back(
-          std::make_pair(ValidExponent, SanitizerKind::SO_ShiftExponent));
-    }
-
-    if (SanitizeBase) {
-      // Check whether we are shifting any non-zero bits off the top of the
-      // integer. We only emit this check if exponent is valid - otherwise
-      // instructions below will have undefined behavior themselves.
-      llvm::BasicBlock *Orig = Builder.GetInsertBlock();
-      llvm::BasicBlock *Cont = CGF.createBasicBlock("cont");
-      llvm::BasicBlock *CheckShiftBase = CGF.createBasicBlock("check");
-      Builder.CreateCondBr(ValidExponent, CheckShiftBase, Cont);
-      llvm::Value *PromotedWidthMinusOne =
-          (RHS == Ops.RHS) ? WidthMinusOne
-                           : GetMaximumShiftAmount(Ops.LHS, RHS, RHSIsSigned);
-      CGF.EmitBlock(CheckShiftBase);
-      llvm::Value *BitsShiftedOff = Builder.CreateLShr(
-          Ops.LHS, Builder.CreateSub(PromotedWidthMinusOne, RHS, "shl.zeros",
-                                     /*NUW*/ true, /*NSW*/ true),
-          "shl.check");
-      if (SanitizeUnsignedBase || CGF.getLangOpts().CPlusPlus) {
-        // In C99, we are not permitted to shift a 1 bit into the sign bit.
-        // Under C++11's rules, shifting a 1 bit into the sign bit is
-        // OK, but shifting a 1 bit out of it is not. (C89 and C++03 don't
-        // define signed left shifts, so we use the C99 and C++11 rules there).
-        // Unsigned shifts can always shift into the top bit.
-        llvm::Value *One = llvm::ConstantInt::get(BitsShiftedOff->getType(), 1);
-        BitsShiftedOff = Builder.CreateLShr(BitsShiftedOff, One);
-      }
-      llvm::Value *Zero = llvm::ConstantInt::get(BitsShiftedOff->getType(), 0);
-      llvm::Value *ValidBase = Builder.CreateICmpEQ(BitsShiftedOff, Zero);
-      CGF.EmitBlock(Cont);
-      llvm::PHINode *BaseCheck = Builder.CreatePHI(ValidBase->getType(), 2);
-      BaseCheck->addIncoming(Builder.getTrue(), Orig);
-      BaseCheck->addIncoming(ValidBase, CheckShiftBase);
-      Checks.push_back(std::make_pair(
-          BaseCheck, SanitizeSignedBase ? SanitizerKind::SO_ShiftBase
-                                        : SanitizerKind::SO_UnsignedShiftBase));
-    }
-
-    assert(!Checks.empty());
-    EmitBinOpCheck(Checks, Ops);
-  }
 
   return Builder.CreateShl(Ops.LHS, RHS, "shl");
 }
 
 Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
-  // TODO: This misses out on the sanitizer check below.
   if (Ops.isFixedPointOp())
     return EmitFixedPointBinOp(Ops);
 
@@ -4872,16 +3907,6 @@ Value *ScalarExprEmitter::EmitShr(const BinOpInfo &Ops) {
   Value *RHS = Ops.RHS;
   if (Ops.LHS->getType() != RHS->getType())
     RHS = Builder.CreateIntCast(RHS, Ops.LHS->getType(), false, "sh_prom");
-
-  if (CGF.SanOpts.has(SanitizerKind::ShiftExponent) &&
-           isa<llvm::IntegerType>(Ops.LHS->getType())) {
-    SanitizerDebugLocation SanScope(&CGF, {SanitizerKind::SO_ShiftExponent},
-                                    SanitizerHandler::ShiftOutOfBounds);
-    bool RHSIsSigned = Ops.rhsHasSignedIntegerRepresentation();
-    llvm::Value *Valid = Builder.CreateICmpULE(
-        Ops.RHS, GetMaximumShiftAmount(Ops.LHS, Ops.RHS, RHSIsSigned));
-    EmitBinOpCheck(std::make_pair(Valid, SanitizerKind::SO_ShiftExponent), Ops);
-  }
 
   if (Ops.Ty->hasUnsignedIntegerRepresentation())
     return Builder.CreateLShr(Ops.LHS, RHS, "shr");
@@ -4984,18 +4009,14 @@ Value *ScalarExprEmitter::EmitCompare(const BinaryOperator *E,
 }
 
 llvm::Value *CodeGenFunction::EmitWithOriginalRHSBitfieldAssignment(
-    const BinaryOperator *E, Value **Previous, QualType *SrcType) {
-  // In case we have the integer or bitfield sanitizer checks enabled
-  // we want to get the expression before scalar conversion.
+    const BinaryOperator *E) {
+  // Emit the expression before scalar conversion, then convert it.
   if (auto *ICE = dyn_cast<ImplicitCastExpr>(E->getRHS())) {
     CastKind Kind = ICE->getCastKind();
     if (Kind == CK_IntegralCast || Kind == CK_LValueToRValue) {
-      *SrcType = ICE->getSubExpr()->getType();
-      *Previous = EmitScalarExpr(ICE->getSubExpr());
-      // Pass default ScalarConversionOpts to avoid emitting
-      // integer sanitizer checks as E refers to bitfield.
-      return EmitScalarConversion(*Previous, *SrcType, ICE->getType(),
-                                  ICE->getExprLoc());
+      QualType SrcType = ICE->getSubExpr()->getType();
+      return EmitScalarConversion(EmitScalarExpr(ICE->getSubExpr()), SrcType,
+                                  ICE->getType(), ICE->getExprLoc());
     }
   }
   return EmitScalarExpr(E->getRHS());
@@ -5009,11 +4030,10 @@ Value *ScalarExprEmitter::VisitBinAssign(const BinaryOperator *E) {
   LValue LHS;
 
   if (PointerAuthQualifier PtrAuth = E->getLHS()->getType().getPointerAuth()) {
-    LValue LV = CGF.EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
+    LValue LV = EmitLValue(E->getLHS());
     LV.getQuals().removePointerAuth();
     llvm::Value *RV =
         CGF.EmitPointerAuthQualify(PtrAuth, E->getRHS(), LV.getAddress());
-    CGF.EmitNullabilityCheck(LV, RV, E->getExprLoc());
     CGF.EmitStoreThroughLValue(RValue::get(RV), LV);
 
     if (Ignore)
@@ -5023,57 +4043,23 @@ Value *ScalarExprEmitter::VisitBinAssign(const BinaryOperator *E) {
     return RV;
   }
 
-  switch (E->getLHS()->getType().getObjCLifetime()) {
-  case Qualifiers::OCL_Strong:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreStrong(E, Ignore);
-    break;
-
-  case Qualifiers::OCL_Autoreleasing:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreAutoreleasing(E);
-    break;
-
-  case Qualifiers::OCL_ExplicitNone:
-    std::tie(LHS, RHS) = CGF.EmitARCStoreUnsafeUnretained(E, Ignore);
-    break;
-
-  case Qualifiers::OCL_Weak:
+  // __block variables need to have the rhs evaluated first, plus
+  // this should improve codegen just a little.
+  if (E->getLHS()->refersToBitField())
+    RHS = CGF.EmitWithOriginalRHSBitfieldAssignment(E);
+  else
     RHS = Visit(E->getRHS());
-    LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
-    RHS = CGF.EmitARCStoreWeak(LHS.getAddress(), RHS, Ignore);
-    break;
 
-  case Qualifiers::OCL_None:
-    // __block variables need to have the rhs evaluated first, plus
-    // this should improve codegen just a little.
-    Value *Previous = nullptr;
-    QualType SrcType = E->getRHS()->getType();
-    // Check if LHS is a bitfield, if RHS contains an implicit cast expression
-    // we want to extract that value and potentially (if the bitfield sanitizer
-    // is enabled) use it to check for an implicit conversion.
-    if (E->getLHS()->refersToBitField())
-      RHS = CGF.EmitWithOriginalRHSBitfieldAssignment(E, &Previous, &SrcType);
-    else
-      RHS = Visit(E->getRHS());
+  LHS = EmitLValue(E->getLHS());
 
-    LHS = EmitCheckedLValue(E->getLHS(), CodeGenFunction::TCK_Store);
-
-    // Store the value into the LHS.  Bit-fields are handled specially
-    // because the result is altered by the store, i.e., [C99 6.5.16p1]
-    // 'An assignment expression has the value of the left operand after
-    // the assignment...'.
-    if (LHS.isBitField()) {
-      CGF.EmitStoreThroughBitfieldLValue(RValue::get(RHS), LHS, &RHS);
-      // If the expression contained an implicit conversion, make sure
-      // to use the value before the scalar conversion.
-      Value *Src = Previous ? Previous : RHS;
-      QualType DstType = E->getLHS()->getType();
-      CGF.EmitBitfieldConversionCheck(Src, SrcType, RHS, DstType,
-                                      LHS.getBitFieldInfo(), E->getExprLoc());
-    } else {
-      CGF.EmitNullabilityCheck(LHS, RHS, E->getExprLoc());
-      CGF.EmitStoreThroughLValue(RValue::get(RHS), LHS);
-    }
-  }
+  // Store the value into the LHS.  Bit-fields are handled specially
+  // because the result is altered by the store, i.e., [C99 6.5.16p1]
+  // 'An assignment expression has the value of the left operand after
+  // the assignment...'.
+  if (LHS.isBitField())
+    CGF.EmitStoreThroughBitfieldLValue(RValue::get(RHS), LHS, &RHS);
+  else
+    CGF.EmitStoreThroughLValue(RValue::get(RHS), LHS);
   // If the result is clearly ignored, return now.
   if (Ignore)
     return nullptr;
@@ -5590,26 +4576,6 @@ EmitScalarPrePostIncDec(const UnaryOperator *E, LValue LV,
   return ScalarExprEmitter(*this).EmitScalarPrePostIncDec(E, LV, isInc, isPre);
 }
 
-LValue CodeGenFunction::EmitObjCIsaExpr(const ObjCIsaExpr *E) {
-  // object->isa or (*object).isa
-  // Generate code as for: *(Class*)object
-
-  Expr *BaseExpr = E->getBase();
-  Address Addr = Address::invalid();
-  if (BaseExpr->isPRValue()) {
-    llvm::Type *BaseTy =
-        ConvertTypeForMem(BaseExpr->getType()->getPointeeType());
-    Addr = Address(EmitScalarExpr(BaseExpr), BaseTy, getPointerAlign());
-  } else {
-    Addr = EmitLValue(BaseExpr).getAddress();
-  }
-
-  // Cast the address to Class*.
-  Addr = Addr.withElementType(ConvertType(E->getType()));
-  return MakeAddrLValue(Addr, E->getType());
-}
-
-
 LValue CodeGenFunction::EmitCompoundAssignmentLValue(
                                             const CompoundAssignOperator *E) {
   ApplyAtomGroup Grp(getDebugInfo());
@@ -5661,96 +4627,6 @@ LValue CodeGenFunction::EmitCompoundAssignmentLValue(
   llvm_unreachable("Unhandled compound assignment operator");
 }
 
-struct GEPOffsetAndOverflow {
-  // The total (signed) byte offset for the GEP.
-  llvm::Value *TotalOffset;
-  // The offset overflow flag - true if the total offset overflows.
-  llvm::Value *OffsetOverflows;
-};
-
-/// Compute the total offset in bytes that indexing BasePtr with ElemTy and
-/// IdxList applies, using checked arithmetic.
-/// Returns offset in bytes and a boolean flag whether an overflow happened
-/// during evaluation.
-static GEPOffsetAndOverflow
-EmitGEPOffsetInBytes(Value *BasePtr, llvm::Type *ElemTy,
-                     ArrayRef<Value *> IdxList, llvm::LLVMContext &VMContext,
-                     CodeGenModule &CGM, CGBuilderTy &Builder) {
-  const auto &DL = CGM.getDataLayout();
-
-  // The total (signed) byte offset for the GEP.
-  llvm::Value *TotalOffset = nullptr;
-
-  auto *IntPtrTy = DL.getAddressType(BasePtr->getType());
-
-  // Grab references to the signed add/mul overflow intrinsics for intptr_t.
-  auto *Zero = llvm::ConstantInt::getNullValue(IntPtrTy);
-  auto *SAddIntrinsic =
-      CGM.getIntrinsic(llvm::Intrinsic::sadd_with_overflow, IntPtrTy);
-  auto *SMulIntrinsic =
-      CGM.getIntrinsic(llvm::Intrinsic::smul_with_overflow, IntPtrTy);
-
-  // The offset overflow flag - true if the total offset overflows.
-  llvm::Value *OffsetOverflows = Builder.getFalse();
-
-  /// Return the result of the given binary operation.
-  auto eval = [&](BinaryOperator::Opcode Opcode, llvm::Value *LHS,
-                  llvm::Value *RHS) -> llvm::Value * {
-    assert((Opcode == BO_Add || Opcode == BO_Mul) && "Can't eval binop");
-
-    // If the operands are constants, return a constant result.
-    if (auto *LHSCI = dyn_cast<llvm::ConstantInt>(LHS)) {
-      if (auto *RHSCI = dyn_cast<llvm::ConstantInt>(RHS)) {
-        llvm::APInt N;
-        bool HasOverflow = mayHaveIntegerOverflow(LHSCI, RHSCI, Opcode,
-                                                  /*Signed=*/true, N);
-        if (HasOverflow)
-          OffsetOverflows = Builder.getTrue();
-        return llvm::ConstantInt::get(VMContext, N);
-      }
-    }
-
-    // Otherwise, compute the result with checked arithmetic.
-    auto *ResultAndOverflow = Builder.CreateCall(
-        (Opcode == BO_Add) ? SAddIntrinsic : SMulIntrinsic, {LHS, RHS});
-    OffsetOverflows = Builder.CreateOr(
-        Builder.CreateExtractValue(ResultAndOverflow, 1), OffsetOverflows);
-    return Builder.CreateExtractValue(ResultAndOverflow, 0);
-  };
-
-  // Determine the total byte offset by looking at each GEP operand.
-  for (auto GTI = llvm::gep_type_begin(ElemTy, IdxList),
-            GTE = llvm::gep_type_end(ElemTy, IdxList);
-       GTI != GTE; ++GTI) {
-    llvm::Value *LocalOffset;
-    auto *Index = GTI.getOperand();
-    // Compute the local offset contributed by this indexing step:
-    if (auto *STy = GTI.getStructTypeOrNull()) {
-      // For struct indexing, the local offset is the byte position of the
-      // specified field.
-      unsigned FieldNo = cast<llvm::ConstantInt>(Index)->getZExtValue();
-      LocalOffset = llvm::ConstantInt::get(
-          IntPtrTy, DL.getStructLayout(STy)->getElementOffset(FieldNo));
-    } else {
-      // Otherwise this is array-like indexing. The local offset is the index
-      // multiplied by the element size.
-      auto *ElementSize =
-          llvm::ConstantInt::get(IntPtrTy, GTI.getSequentialElementStride(DL));
-      auto *IndexS = Builder.CreateIntCast(Index, IntPtrTy, /*isSigned=*/true);
-      LocalOffset = eval(BO_Mul, ElementSize, IndexS);
-    }
-
-    // If this is the first offset, set it as the total offset. Otherwise, add
-    // the local offset into the running total.
-    if (!TotalOffset || TotalOffset == Zero)
-      TotalOffset = LocalOffset;
-    else
-      TotalOffset = eval(BO_Add, TotalOffset, LocalOffset);
-  }
-
-  return {TotalOffset, OffsetOverflows};
-}
-
 static llvm::GEPNoWrapFlags inBoundsGEPFlags(bool SignedIndices,
                                               bool IsSubtraction) {
   llvm::GEPNoWrapFlags NW = llvm::GEPNoWrapFlags::inBounds();
@@ -5759,132 +4635,152 @@ static llvm::GEPNoWrapFlags inBoundsGEPFlags(bool SignedIndices,
   return NW;
 }
 
-Value *
-CodeGenFunction::EmitCheckedInBoundsGEP(llvm::Type *ElemTy, Value *Ptr,
+Value *CodeGenFunction::EmitInBoundsGEP(llvm::Type *ElemTy, Value *Ptr,
                                         ArrayRef<Value *> IdxList,
                                         bool SignedIndices, bool IsSubtraction,
-                                        SourceLocation Loc, const Twine &Name) {
-  llvm::Type *PtrTy = Ptr->getType();
-
-  llvm::GEPNoWrapFlags NWFlags =
-      inBoundsGEPFlags(SignedIndices, IsSubtraction);
-
-  Value *GEPVal = Builder.CreateGEP(ElemTy, Ptr, IdxList, Name, NWFlags);
-
-  // If the pointer overflow sanitizer isn't enabled, do nothing.
-  if (!SanOpts.has(SanitizerKind::PointerOverflow))
-    return GEPVal;
-
-  // Perform nullptr-and-offset check unless the nullptr is defined.
-  bool PerformNullCheck = !NullPointerIsDefined(
-      Builder.GetInsertBlock()->getParent(), PtrTy->getPointerAddressSpace());
-  // Check for overflows unless the GEP got constant-folded,
-  // and only in the default address space
-  bool PerformOverflowCheck =
-      !isa<llvm::Constant>(GEPVal) && PtrTy->getPointerAddressSpace() == 0;
-
-  if (!(PerformNullCheck || PerformOverflowCheck))
-    return GEPVal;
-
-  const auto &DL = CGM.getDataLayout();
-
-  auto CheckOrdinal = SanitizerKind::SO_PointerOverflow;
-  auto CheckHandler = SanitizerHandler::PointerOverflow;
-  SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-  llvm::Type *IntPtrTy = DL.getAddressType(PtrTy);
-
-  GEPOffsetAndOverflow EvaluatedGEP = EmitGEPOffsetInBytes(
-      Ptr, ElemTy, IdxList, getLLVMContext(), CGM, Builder);
-
-  auto *Zero = llvm::ConstantInt::getNullValue(IntPtrTy);
-
-  // Common case: if the total offset is zero and has not overflowed, don't emit
-  // a check.
-  if (EvaluatedGEP.TotalOffset == Zero &&
-      EvaluatedGEP.OffsetOverflows == Builder.getFalse())
-    return GEPVal;
-
-  // Now that we've computed the total offset, add it to the base pointer (with
-  // wrapping semantics).
-  auto *IntPtr = Builder.CreatePtrToAddr(Ptr);
-  auto *ComputedGEP = Builder.CreateAdd(IntPtr, EvaluatedGEP.TotalOffset);
-
-  llvm::SmallVector<std::pair<llvm::Value *, SanitizerKind::SanitizerOrdinal>,
-                    2>
-      Checks;
-
-  if (PerformNullCheck) {
-    // If the base pointer evaluates to a null pointer value,
-    // the only valid  pointer this inbounds GEP can produce is also
-    // a null pointer, so the offset must also evaluate to zero.
-    // Likewise, if we have non-zero base pointer, we can not get null pointer
-    // as a result, so the offset can not be -intptr_t(BasePtr).
-    // In other words, both pointers are either null, or both are non-null,
-    // or the behaviour is undefined.
-    auto *BaseIsNotNullptr = Builder.CreateIsNotNull(Ptr);
-    auto *ResultIsNotNullptr = Builder.CreateIsNotNull(ComputedGEP);
-    auto *Valid = Builder.CreateICmpEQ(BaseIsNotNullptr, ResultIsNotNullptr);
-    Checks.emplace_back(Valid, CheckOrdinal);
-  }
-
-  if (PerformOverflowCheck) {
-    // The GEP is valid if:
-    // 1) The total offset doesn't overflow, and
-    // 2) The sign of the difference between the computed address and the base
-    // pointer matches the sign of the total offset.
-    llvm::Value *ValidGEP;
-    auto *NoOffsetOverflow = Builder.CreateNot(EvaluatedGEP.OffsetOverflows);
-    if (SignedIndices) {
-      // GEP is computed as `unsigned base + signed offset`, therefore:
-      // * If offset was positive, then the computed pointer can not be
-      //   [unsigned] less than the base pointer, unless it overflowed.
-      // * If offset was negative, then the computed pointer can not be
-      //   [unsigned] greater than the bas pointere, unless it overflowed.
-      auto *PosOrZeroValid = Builder.CreateICmpUGE(ComputedGEP, IntPtr);
-      auto *PosOrZeroOffset =
-          Builder.CreateICmpSGE(EvaluatedGEP.TotalOffset, Zero);
-      llvm::Value *NegValid = Builder.CreateICmpULT(ComputedGEP, IntPtr);
-      ValidGEP =
-          Builder.CreateSelect(PosOrZeroOffset, PosOrZeroValid, NegValid);
-    } else if (!IsSubtraction) {
-      // GEP is computed as `unsigned base + unsigned offset`,  therefore the
-      // computed pointer can not be [unsigned] less than base pointer,
-      // unless there was an overflow.
-      // Equivalent to `@llvm.uadd.with.overflow(%base, %offset)`.
-      ValidGEP = Builder.CreateICmpUGE(ComputedGEP, IntPtr);
-    } else {
-      // GEP is computed as `unsigned base - unsigned offset`, therefore the
-      // computed pointer can not be [unsigned] greater than base pointer,
-      // unless there was an overflow.
-      // Equivalent to `@llvm.usub.with.overflow(%base, sub(0, %offset))`.
-      ValidGEP = Builder.CreateICmpULE(ComputedGEP, IntPtr);
-    }
-    ValidGEP = Builder.CreateAnd(ValidGEP, NoOffsetOverflow);
-    Checks.emplace_back(ValidGEP, CheckOrdinal);
-  }
-
-  assert(!Checks.empty() && "Should have produced some checks.");
-
-  llvm::Constant *StaticArgs[] = {EmitCheckSourceLocation(Loc)};
-  // Pass the computed GEP to the runtime to avoid emitting poisoned arguments.
-  llvm::Value *DynamicArgs[] = {IntPtr, ComputedGEP};
-  EmitCheck(Checks, CheckHandler, StaticArgs, DynamicArgs);
-
-  return GEPVal;
+                                        const Twine &Name) {
+  return Builder.CreateGEP(ElemTy, Ptr, IdxList, Name,
+                           inBoundsGEPFlags(SignedIndices, IsSubtraction));
 }
 
-Address CodeGenFunction::EmitCheckedInBoundsGEP(
-    Address Addr, ArrayRef<Value *> IdxList, llvm::Type *elementType,
-    bool SignedIndices, bool IsSubtraction, SourceLocation Loc, CharUnits Align,
-    const Twine &Name) {
-  if (!SanOpts.has(SanitizerKind::PointerOverflow)) {
-    llvm::GEPNoWrapFlags NWFlags =
-        inBoundsGEPFlags(SignedIndices, IsSubtraction);
-    return Builder.CreateGEP(Addr, IdxList, elementType, Align, Name, NWFlags);
+Address CodeGenFunction::EmitInBoundsGEP(Address Addr,
+                                         ArrayRef<Value *> IdxList,
+                                         llvm::Type *elementType,
+                                         bool SignedIndices, bool IsSubtraction,
+                                         CharUnits Align, const Twine &Name) {
+  return Builder.CreateGEP(Addr, IdxList, elementType, Align, Name,
+                           inBoundsGEPFlags(SignedIndices, IsSubtraction));
+}
+
+static unsigned getBaseMachOPlatformID(const llvm::Triple &TT) {
+  switch (TT.getOS()) {
+  case llvm::Triple::Darwin:
+  case llvm::Triple::MacOSX:
+    return llvm::MachO::PLATFORM_MACOS;
+  case llvm::Triple::IOS:
+    return llvm::MachO::PLATFORM_IOS;
+  default:
+    return llvm::MachO::PLATFORM_UNKNOWN;
+  }
+}
+
+static llvm::Value *emitIsPlatformVersionAtLeast(CodeGenFunction &CGF,
+                                                 const VersionTuple &Version) {
+  CodeGenModule &CGM = CGF.CGM;
+  // Note: we intend to support multi-platform version checks, so reserve
+  // the room for a dual platform checking invocation that will be
+  // implemented in the future.
+  llvm::SmallVector<llvm::Value *, 8> Args;
+
+  auto EmitArgs = [&](const VersionTuple &Version, const llvm::Triple &TT) {
+    std::optional<unsigned> Min = Version.getMinor(),
+                            SMin = Version.getSubminor();
+    Args.push_back(
+        llvm::ConstantInt::get(CGM.Int32Ty, getBaseMachOPlatformID(TT)));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, Version.getMajor()));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, Min.value_or(0)));
+    Args.push_back(llvm::ConstantInt::get(CGM.Int32Ty, SMin.value_or(0)));
+  };
+
+  assert(!Version.empty() && "unexpected empty version");
+  EmitArgs(Version, CGM.getTarget().getTriple());
+
+  if (!CGM.IsPlatformVersionAtLeastFn) {
+    llvm::FunctionType *FTy = llvm::FunctionType::get(
+        CGM.Int32Ty, {CGM.Int32Ty, CGM.Int32Ty, CGM.Int32Ty, CGM.Int32Ty},
+        false);
+    CGM.IsPlatformVersionAtLeastFn =
+        CGM.CreateRuntimeFunction(FTy, "__isPlatformVersionAtLeast");
   }
 
-  return RawAddress(
-      EmitCheckedInBoundsGEP(Addr.getElementType(), Addr.emitRawPointer(*this),
-                             IdxList, SignedIndices, IsSubtraction, Loc, Name),
-      elementType, Align);
+  llvm::Value *Check =
+      CGF.EmitNounwindRuntimeCall(CGM.IsPlatformVersionAtLeastFn, Args);
+  return CGF.Builder.CreateICmpNE(Check,
+                                  llvm::Constant::getNullValue(CGM.Int32Ty));
+}
+
+llvm::Value *
+CodeGenFunction::EmitBuiltinAvailable(const VersionTuple &Version) {
+  // Darwin uses the new __isPlatformVersionAtLeast family of routines.
+  if (CGM.getTarget().getTriple().isOSDarwin())
+    return emitIsPlatformVersionAtLeast(*this, Version);
+
+  if (!CGM.IsOSVersionAtLeastFn) {
+    llvm::FunctionType *FTy =
+        llvm::FunctionType::get(Int32Ty, {Int32Ty, Int32Ty, Int32Ty}, false);
+    CGM.IsOSVersionAtLeastFn =
+        CGM.CreateRuntimeFunction(FTy, "__isOSVersionAtLeast");
+  }
+
+  std::optional<unsigned> Min = Version.getMinor(),
+                          SMin = Version.getSubminor();
+  llvm::Value *Args[] = {
+      llvm::ConstantInt::get(CGM.Int32Ty, Version.getMajor()),
+      llvm::ConstantInt::get(CGM.Int32Ty, Min.value_or(0)),
+      llvm::ConstantInt::get(CGM.Int32Ty, SMin.value_or(0))};
+
+  llvm::Value *CallRes =
+      EmitNounwindRuntimeCall(CGM.IsOSVersionAtLeastFn, Args);
+
+  return Builder.CreateICmpNE(CallRes, llvm::Constant::getNullValue(Int32Ty));
+}
+
+static bool isFoundationNeededForDarwinAvailabilityCheck(
+    const llvm::Triple &TT, const VersionTuple &TargetVersion) {
+  VersionTuple FoundationDroppedInVersion;
+  switch (TT.getOS()) {
+  case llvm::Triple::IOS:
+    FoundationDroppedInVersion = VersionTuple(/*Major=*/13);
+    break;
+  case llvm::Triple::Darwin:
+  case llvm::Triple::MacOSX:
+    FoundationDroppedInVersion = VersionTuple(/*Major=*/10, /*Minor=*/15);
+    break;
+  default:
+    llvm_unreachable("Unexpected OS");
+  }
+  return TargetVersion < FoundationDroppedInVersion;
+}
+
+void CodeGenModule::emitAtAvailableLinkGuard() {
+  if (!IsPlatformVersionAtLeastFn)
+    return;
+  // @available requires CoreFoundation only on Darwin.
+  if (!Target.getTriple().isOSDarwin())
+    return;
+  // @available doesn't need Foundation on macOS 10.15+, iOS/tvOS 13+, or
+  // watchOS 6+.
+  if (!isFoundationNeededForDarwinAvailabilityCheck(
+          Target.getTriple(), Target.getPlatformMinVersion()))
+    return;
+  // Add -framework CoreFoundation to the linker commands. We still want to
+  // emit the core foundation reference down below because otherwise if
+  // CoreFoundation is not used in the code, the linker won't link the
+  // framework.
+  auto &Context = getLLVMContext();
+  llvm::Metadata *Args[2] = {llvm::MDString::get(Context, "-framework"),
+                             llvm::MDString::get(Context, "CoreFoundation")};
+  LinkerOptionsMetadata.push_back(llvm::MDNode::get(Context, Args));
+  // Emit a reference to a symbol from CoreFoundation to ensure that
+  // CoreFoundation is linked into the final binary.
+  llvm::FunctionType *FTy =
+      llvm::FunctionType::get(Int32Ty, {VoidPtrTy}, false);
+  llvm::FunctionCallee CFFunc =
+      CreateRuntimeFunction(FTy, "CFBundleGetVersionNumber");
+
+  llvm::FunctionType *CheckFTy = llvm::FunctionType::get(VoidTy, {}, false);
+  llvm::FunctionCallee CFLinkCheckFuncRef = CreateRuntimeFunction(
+      CheckFTy, "__clang_at_available_requires_core_foundation_framework");
+  llvm::Function *CFLinkCheckFunc =
+      cast<llvm::Function>(CFLinkCheckFuncRef.getCallee()->stripPointerCasts());
+  if (CFLinkCheckFunc->empty()) {
+    CFLinkCheckFunc->setLinkage(llvm::GlobalValue::LinkOnceAnyLinkage);
+    CFLinkCheckFunc->setVisibility(llvm::GlobalValue::HiddenVisibility);
+    CodeGenFunction CGF(*this);
+    CGF.Builder.SetInsertPoint(CGF.createBasicBlock("", CFLinkCheckFunc));
+    CGF.EmitNounwindRuntimeCall(CFFunc,
+                                llvm::Constant::getNullValue(VoidPtrTy));
+    CGF.Builder.CreateUnreachable();
+    addCompilerUsedGlobal(CFLinkCheckFunc);
+  }
 }

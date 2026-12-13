@@ -4734,11 +4734,6 @@ public:
   /// commandline option.
   bool isMsStruct(const ASTContext &C) const;
 
-  /// Whether we are allowed to insert extra padding between fields.
-  /// These padding are added to help AddressSanitizer detect
-  /// intra-object-overflow bugs.
-  bool mayInsertExtraPadding(bool EmitRemark = false) const;
-
   /// Finds the first data member which has a name.
   /// nullptr is returned if no named data member exists.
   const FieldDecl *findFirstNamedDataMember() const;

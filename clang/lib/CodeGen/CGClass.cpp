@@ -282,8 +282,7 @@ static Address ApplyNonVirtualAndVirtualOffset(
 Address CodeGenFunction::GetAddressOfBaseClass(
     Address Value, const CXXRecordDecl *Derived,
     CastExpr::path_const_iterator PathBegin,
-    CastExpr::path_const_iterator PathEnd, bool NullCheckValue,
-    SourceLocation Loc) {
+    CastExpr::path_const_iterator PathEnd, bool NullCheckValue) {
   assert(PathBegin != PathEnd && "Base path should not be empty!");
 
   CastExpr::path_const_iterator Start = PathBegin;
@@ -319,20 +318,10 @@ Address CodeGenFunction::GetAddressOfBaseClass(
   llvm::Type *PtrTy = llvm::PointerType::get(
       CGM.getLLVMContext(), Value.getType()->getPointerAddressSpace());
 
-  CanQualType DerivedTy = getContext().getCanonicalTagType(Derived);
-  CharUnits DerivedAlign = CGM.getClassPointerAlignment(Derived);
-
   // If the static offset is zero and we don't have a virtual step,
   // just do a bitcast; null checks are unnecessary.
-  if (NonVirtualOffset.isZero() && !VBase) {
-    if (sanitizePerformTypeCheck()) {
-      SanitizerSet SkippedChecks;
-      SkippedChecks.set(SanitizerKind::Null, !NullCheckValue);
-      EmitTypeCheck(TCK_Upcast, Loc, Value.emitRawPointer(*this), DerivedTy,
-                    DerivedAlign, SkippedChecks);
-    }
+  if (NonVirtualOffset.isZero() && !VBase)
     return Value.withElementType(BaseValueTy);
-  }
 
   llvm::BasicBlock *origBB = nullptr;
   llvm::BasicBlock *endBB = nullptr;
@@ -347,14 +336,6 @@ Address CodeGenFunction::GetAddressOfBaseClass(
     llvm::Value *isNull = Builder.CreateIsNull(Value);
     Builder.CreateCondBr(isNull, endBB, notNullBB);
     EmitBlock(notNullBB);
-  }
-
-  if (sanitizePerformTypeCheck()) {
-    SanitizerSet SkippedChecks;
-    SkippedChecks.set(SanitizerKind::Null, true);
-    EmitTypeCheck(VBase ? TCK_UpcastToVirtualBase : TCK_Upcast, Loc,
-                  Value.emitRawPointer(*this), DerivedTy, DerivedAlign,
-                  SkippedChecks);
   }
 
   // Compute the virtual offset.
@@ -647,9 +628,7 @@ void CodeGenFunction::EmitInitializerForField(FieldDecl *Field, LValue LHS,
     AggValueSlot Slot = AggValueSlot::forLValue(
         LHS, AggValueSlot::IsDestructed, AggValueSlot::DoesNotNeedGCBarriers,
         AggValueSlot::IsNotAliased, getOverlapForFieldInit(Field),
-        AggValueSlot::IsNotZeroed,
-        // Checks are made by the code that calls constructor.
-        AggValueSlot::IsSanitizerChecked);
+        AggValueSlot::IsNotZeroed);
     EmitAggExpr(Init, Slot);
     break;
   }
@@ -711,74 +690,8 @@ bool CodeGenFunction::IsConstructorDelegationValid(
   return true;
 }
 
-// Emit code in ctor (Prologue==true) or dtor (Prologue==false)
-// to poison the extra field paddings inserted under
-// -fsanitize-address-field-padding=1|2.
-void CodeGenFunction::EmitAsanPrologueOrEpilogue(bool Prologue) {
-  ASTContext &Context = getContext();
-  const CXXRecordDecl *ClassDecl =
-      Prologue ? cast<CXXConstructorDecl>(CurGD.getDecl())->getParent()
-               : cast<CXXDestructorDecl>(CurGD.getDecl())->getParent();
-  if (!ClassDecl->mayInsertExtraPadding())
-    return;
-
-  struct SizeAndOffset {
-    uint64_t Size;
-    uint64_t Offset;
-  };
-
-  unsigned PtrSize = CGM.getDataLayout().getPointerSizeInBits();
-  const ASTRecordLayout &Info = Context.getASTRecordLayout(ClassDecl);
-
-  // Populate sizes and offsets of fields.
-  SmallVector<SizeAndOffset, 16> SSV(Info.getFieldCount());
-  for (unsigned i = 0, e = Info.getFieldCount(); i != e; ++i)
-    SSV[i].Offset =
-        Context.toCharUnitsFromBits(Info.getFieldOffset(i)).getQuantity();
-
-  size_t NumFields = 0;
-  for (const auto *Field : ClassDecl->fields()) {
-    const FieldDecl *D = Field;
-    auto FieldInfo = Context.getTypeInfoInChars(D->getType());
-    CharUnits FieldSize = FieldInfo.Width;
-    assert(NumFields < SSV.size());
-    SSV[NumFields].Size = D->isBitField() ? 0 : FieldSize.getQuantity();
-    NumFields++;
-  }
-  assert(NumFields == SSV.size());
-  if (SSV.size() <= 1)
-    return;
-
-  // We will insert calls to __asan_* run-time functions.
-  // LLVM AddressSanitizer pass may decide to inline them later.
-  llvm::Type *Args[2] = {IntPtrTy, IntPtrTy};
-  llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.VoidTy, Args, false);
-  llvm::FunctionCallee F = CGM.CreateRuntimeFunction(
-      FTy, Prologue ? "__asan_poison_intra_object_redzone"
-                    : "__asan_unpoison_intra_object_redzone");
-
-  llvm::Value *ThisPtr = LoadCXXThis();
-  ThisPtr = Builder.CreatePtrToInt(ThisPtr, IntPtrTy);
-  uint64_t TypeSize = Info.getNonVirtualSize().getQuantity();
-  // For each field check if it has sufficient padding,
-  // if so (un)poison it with a call.
-  for (size_t i = 0; i < SSV.size(); i++) {
-    uint64_t AsanAlignment = 8;
-    uint64_t NextField = i == SSV.size() - 1 ? TypeSize : SSV[i + 1].Offset;
-    uint64_t PoisonSize = NextField - SSV[i].Offset - SSV[i].Size;
-    uint64_t EndOffset = SSV[i].Offset + SSV[i].Size;
-    if (PoisonSize < AsanAlignment || !SSV[i].Size ||
-        (NextField % AsanAlignment) != 0)
-      continue;
-    Builder.CreateCall(
-        F, {Builder.CreateAdd(ThisPtr, Builder.getIntN(PtrSize, EndOffset)),
-            Builder.getIntN(PtrSize, PoisonSize)});
-  }
-}
-
 /// EmitConstructorBody - Emits the body of the current constructor.
 void CodeGenFunction::EmitConstructorBody(FunctionArgList &Args) {
-  EmitAsanPrologueOrEpilogue(true);
   const CXXConstructorDecl *Ctor = cast<CXXConstructorDecl>(CurGD.getDecl());
   CXXCtorType CtorType = CurGD.getCtorType();
 
@@ -832,26 +745,6 @@ void CodeGenFunction::EmitConstructorBody(FunctionArgList &Args) {
 }
 
 namespace {
-/// RAII object to indicate that codegen is copying the value representation
-/// instead of the object representation. Useful when copying a struct or
-/// class which has uninitialized members and we're only performing
-/// lvalue-to-rvalue conversion on the object but not its members.
-class CopyingValueRepresentation {
-public:
-  explicit CopyingValueRepresentation(CodeGenFunction &CGF)
-      : CGF(CGF), OldSanOpts(CGF.SanOpts) {
-    CGF.SanOpts.set(SanitizerKind::Bool, false);
-    CGF.SanOpts.set(SanitizerKind::Enum, false);
-  }
-  ~CopyingValueRepresentation() { CGF.SanOpts = OldSanOpts; }
-
-private:
-  CodeGenFunction &CGF;
-  SanitizerSet OldSanOpts;
-};
-} // end anonymous namespace
-
-namespace {
 class FieldMemcpyizer {
 public:
   FieldMemcpyizer(CodeGenFunction &CGF, const CXXRecordDecl *ClassDecl,
@@ -862,9 +755,6 @@ public:
         LastFieldOffset(0), LastAddedFieldIndex(0) {}
 
   bool isMemcpyableField(FieldDecl *F) const {
-    // Never memcpy fields when we are adding poisoned paddings.
-    if (CGF.getContext().getLangOpts().SanitizeAddressFieldPadding)
-      return false;
     Qualifiers Qual = F->getType().getQualifiers();
     if (Qual.hasVolatile() || Qual.hasObjCLifetime())
       return false;
@@ -1051,7 +941,6 @@ public:
       // This memcpy is too small to be worthwhile. Fall back on default
       // codegen.
       if (!AggregatedInits.empty()) {
-        CopyingValueRepresentation CVR(CGF);
         EmitMemberInitializer(CGF, ConstructorDecl->getParent(),
                               AggregatedInits[0], ConstructorDecl, Args);
         AggregatedInits.clear();
@@ -1188,10 +1077,8 @@ public:
 
   void emitAggregatedStmts() {
     if (AggregatedStmts.size() <= 1) {
-      if (!AggregatedStmts.empty()) {
-        CopyingValueRepresentation CVR(CGF);
+      if (!AggregatedStmts.empty())
         CGF.EmitStmt(AggregatedStmts[0]);
-      }
       reset();
     }
 
@@ -1448,7 +1335,6 @@ void CodeGenFunction::EmitDestructorBody(FunctionArgList &Args) {
   bool isTryBody = isa_and_nonnull<CXXTryStmt>(Body);
   if (isTryBody)
     EnterCXXTryStmt(*cast<CXXTryStmt>(Body), true);
-  EmitAsanPrologueOrEpilogue(false);
 
   // Enter the epilogue cleanups.
   RunCleanupsScope DtorEpilogue(*this);
@@ -1697,185 +1583,6 @@ public:
   }
 };
 
-class DeclAsInlineDebugLocation {
-  CGDebugInfo *DI;
-  llvm::DILocation *InlinedAt;
-  std::optional<ApplyDebugLocation> Location;
-
-public:
-  DeclAsInlineDebugLocation(CodeGenFunction &CGF, const NamedDecl &Decl)
-      : DI(CGF.getDebugInfo()) {
-    if (!DI)
-      return;
-    InlinedAt = DI->getInlinedAt();
-    DI->setInlinedAt(CGF.Builder.getCurrentDebugLocation());
-    Location.emplace(CGF, Decl.getLocation());
-  }
-
-  ~DeclAsInlineDebugLocation() {
-    if (!DI)
-      return;
-    Location.reset();
-    DI->setInlinedAt(InlinedAt);
-  }
-};
-
-static void EmitSanitizerDtorCallback(
-    CodeGenFunction &CGF, StringRef Name, llvm::Value *Ptr,
-    std::optional<CharUnits::QuantityType> PoisonSize = {}) {
-  CodeGenFunction::SanitizerScope SanScope(&CGF);
-  // Pass in void pointer and size of region as arguments to runtime
-  // function
-  SmallVector<llvm::Value *, 2> Args = {Ptr};
-  SmallVector<llvm::Type *, 2> ArgTypes = {CGF.VoidPtrTy};
-
-  if (PoisonSize.has_value()) {
-    Args.emplace_back(llvm::ConstantInt::get(CGF.SizeTy, *PoisonSize));
-    ArgTypes.emplace_back(CGF.SizeTy);
-  }
-
-  llvm::FunctionType *FnType =
-      llvm::FunctionType::get(CGF.VoidTy, ArgTypes, false);
-  llvm::FunctionCallee Fn = CGF.CGM.CreateRuntimeFunction(FnType, Name);
-
-  CGF.EmitNounwindRuntimeCall(Fn, Args);
-}
-
-static void
-EmitSanitizerDtorFieldsCallback(CodeGenFunction &CGF, llvm::Value *Ptr,
-                                CharUnits::QuantityType PoisonSize) {
-  EmitSanitizerDtorCallback(CGF, "__sanitizer_dtor_callback_fields", Ptr,
-                            PoisonSize);
-}
-
-/// Poison base class with a trivial destructor.
-struct SanitizeDtorTrivialBase final : EHScopeStack::Cleanup {
-  const CXXRecordDecl *BaseClass;
-  bool BaseIsVirtual;
-  SanitizeDtorTrivialBase(const CXXRecordDecl *Base, bool BaseIsVirtual)
-      : BaseClass(Base), BaseIsVirtual(BaseIsVirtual) {}
-
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    const CXXRecordDecl *DerivedClass =
-        cast<CXXMethodDecl>(CGF.CurCodeDecl)->getParent();
-
-    Address Addr = CGF.GetAddressOfDirectBaseInCompleteClass(
-        CGF.LoadCXXThisAddress(), DerivedClass, BaseClass, BaseIsVirtual);
-
-    const ASTRecordLayout &BaseLayout =
-        CGF.getContext().getASTRecordLayout(BaseClass);
-    CharUnits BaseSize = BaseLayout.getSize();
-
-    if (!BaseSize.isPositive())
-      return;
-
-    // Use the base class declaration location as inline DebugLocation. All
-    // fields of the class are destroyed.
-    DeclAsInlineDebugLocation InlineHere(CGF, *BaseClass);
-    EmitSanitizerDtorFieldsCallback(CGF, Addr.emitRawPointer(CGF),
-                                    BaseSize.getQuantity());
-
-    // Prevent the current stack frame from disappearing from the stack trace.
-    CGF.CurFn->addFnAttr("disable-tail-calls", "true");
-  }
-};
-
-class SanitizeDtorFieldRange final : public EHScopeStack::Cleanup {
-  const CXXDestructorDecl *Dtor;
-  unsigned StartIndex;
-  unsigned EndIndex;
-
-public:
-  SanitizeDtorFieldRange(const CXXDestructorDecl *Dtor, unsigned StartIndex,
-                         unsigned EndIndex)
-      : Dtor(Dtor), StartIndex(StartIndex), EndIndex(EndIndex) {}
-
-  // Generate function call for handling object poisoning.
-  // Disables tail call elimination, to prevent the current stack frame
-  // from disappearing from the stack trace.
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    const ASTContext &Context = CGF.getContext();
-    const ASTRecordLayout &Layout =
-        Context.getASTRecordLayout(Dtor->getParent());
-
-    // It's a first trivial field so it should be at the begining of a char,
-    // still round up start offset just in case.
-    CharUnits PoisonStart = Context.toCharUnitsFromBits(
-        Layout.getFieldOffset(StartIndex) + Context.getCharWidth() - 1);
-    llvm::ConstantInt *OffsetSizePtr =
-        llvm::ConstantInt::get(CGF.SizeTy, PoisonStart.getQuantity());
-
-    llvm::Value *OffsetPtr =
-        CGF.Builder.CreateGEP(CGF.Int8Ty, CGF.LoadCXXThis(), OffsetSizePtr);
-
-    CharUnits PoisonEnd;
-    if (EndIndex >= Layout.getFieldCount()) {
-      PoisonEnd = Layout.getNonVirtualSize();
-    } else {
-      PoisonEnd = Context.toCharUnitsFromBits(Layout.getFieldOffset(EndIndex));
-    }
-    CharUnits PoisonSize = PoisonEnd - PoisonStart;
-    if (!PoisonSize.isPositive())
-      return;
-
-    // Use the top field declaration location as inline DebugLocation.
-    DeclAsInlineDebugLocation InlineHere(
-        CGF, **std::next(Dtor->getParent()->field_begin(), StartIndex));
-    EmitSanitizerDtorFieldsCallback(CGF, OffsetPtr, PoisonSize.getQuantity());
-
-    // Prevent the current stack frame from disappearing from the stack trace.
-    CGF.CurFn->addFnAttr("disable-tail-calls", "true");
-  }
-};
-
-class SanitizeDtorVTable final : public EHScopeStack::Cleanup {
-  const CXXDestructorDecl *Dtor;
-
-public:
-  SanitizeDtorVTable(const CXXDestructorDecl *Dtor) : Dtor(Dtor) {}
-
-  // Generate function call for handling vtable pointer poisoning.
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    assert(Dtor->getParent()->isDynamicClass());
-    (void)Dtor;
-    // Poison vtable and vtable ptr if they exist for this class.
-    llvm::Value *VTablePtr = CGF.LoadCXXThis();
-
-    // Pass in void pointer and size of region as arguments to runtime
-    // function
-    EmitSanitizerDtorCallback(CGF, "__sanitizer_dtor_callback_vptr", VTablePtr);
-  }
-};
-
-class SanitizeDtorCleanupBuilder {
-  ASTContext &Context;
-  EHScopeStack &EHStack;
-  const CXXDestructorDecl *DD;
-  std::optional<unsigned> StartIndex;
-
-public:
-  SanitizeDtorCleanupBuilder(ASTContext &Context, EHScopeStack &EHStack,
-                             const CXXDestructorDecl *DD)
-      : Context(Context), EHStack(EHStack), DD(DD), StartIndex(std::nullopt) {}
-  void PushCleanupForField(const FieldDecl *Field) {
-    if (CodeGenUtils::isEmptyFieldForLayout(Context, Field))
-      return;
-    unsigned FieldIndex = Field->getFieldIndex();
-    if (CodeGenUtils::fieldHasTrivialDestructorBody(Context, Field)) {
-      if (!StartIndex)
-        StartIndex = FieldIndex;
-    } else if (StartIndex) {
-      EHStack.pushCleanup<SanitizeDtorFieldRange>(NormalAndEHCleanup, DD,
-                                                  *StartIndex, FieldIndex);
-      StartIndex = std::nullopt;
-    }
-  }
-  void End() {
-    if (StartIndex)
-      EHStack.pushCleanup<SanitizeDtorFieldRange>(NormalAndEHCleanup, DD,
-                                                  *StartIndex, -1);
-  }
-};
 } // end anonymous namespace
 
 /// Emit all code that comes at the end of class's
@@ -1925,42 +1632,19 @@ void CodeGenFunction::EnterDtorCleanups(const CXXDestructorDecl *DD,
 
   // The complete-destructor phase just destructs all the virtual bases.
   if (DtorType == Dtor_Complete) {
-    // Poison the vtable pointer such that access after the base
-    // and member destructors are invoked is invalid.
-    if (CGM.getCodeGenOpts().SanitizeMemoryUseAfterDtor &&
-        SanOpts.has(SanitizerKind::Memory) && ClassDecl->getNumVBases() &&
-        ClassDecl->isPolymorphic())
-      EHStack.pushCleanup<SanitizeDtorVTable>(NormalAndEHCleanup, DD);
-
     // We push them in the forward order so that they'll be popped in
     // the reverse order.
     for (const auto &Base : ClassDecl->vbases()) {
       auto *BaseClassDecl = Base.getType()->castAsCXXRecordDecl();
-      if (BaseClassDecl->hasTrivialDestructor()) {
-        // Under SanitizeMemoryUseAfterDtor, poison the trivial base class
-        // memory. For non-trival base classes the same is done in the class
-        // destructor.
-        if (CGM.getCodeGenOpts().SanitizeMemoryUseAfterDtor &&
-            SanOpts.has(SanitizerKind::Memory) && !BaseClassDecl->isEmpty())
-          EHStack.pushCleanup<SanitizeDtorTrivialBase>(NormalAndEHCleanup,
-                                                       BaseClassDecl,
-                                                       /*BaseIsVirtual*/ true);
-      } else {
+      if (!BaseClassDecl->hasTrivialDestructor())
         EHStack.pushCleanup<CallBaseDtor>(NormalAndEHCleanup, BaseClassDecl,
                                           /*BaseIsVirtual*/ true);
-      }
     }
 
     return;
   }
 
   assert(DtorType == Dtor_Base);
-  // Poison the vtable pointer if it has no virtual bases, but inherits
-  // virtual functions.
-  if (CGM.getCodeGenOpts().SanitizeMemoryUseAfterDtor &&
-      SanOpts.has(SanitizerKind::Memory) && !ClassDecl->getNumVBases() &&
-      ClassDecl->isPolymorphic())
-    EHStack.pushCleanup<SanitizeDtorVTable>(NormalAndEHCleanup, DD);
 
   // Destroy non-virtual bases.
   for (const auto &Base : ClassDecl->bases()) {
@@ -1970,29 +1654,13 @@ void CodeGenFunction::EnterDtorCleanups(const CXXDestructorDecl *DD,
 
     CXXRecordDecl *BaseClassDecl = Base.getType()->getAsCXXRecordDecl();
 
-    if (BaseClassDecl->hasTrivialDestructor()) {
-      if (CGM.getCodeGenOpts().SanitizeMemoryUseAfterDtor &&
-          SanOpts.has(SanitizerKind::Memory) && !BaseClassDecl->isEmpty())
-        EHStack.pushCleanup<SanitizeDtorTrivialBase>(NormalAndEHCleanup,
-                                                     BaseClassDecl,
-                                                     /*BaseIsVirtual*/ false);
-    } else {
+    if (!BaseClassDecl->hasTrivialDestructor())
       EHStack.pushCleanup<CallBaseDtor>(NormalAndEHCleanup, BaseClassDecl,
                                         /*BaseIsVirtual*/ false);
-    }
   }
-
-  // Poison fields such that access after their destructors are
-  // invoked, and before the base class destructor runs, is invalid.
-  bool SanitizeFields = CGM.getCodeGenOpts().SanitizeMemoryUseAfterDtor &&
-                        SanOpts.has(SanitizerKind::Memory);
-  SanitizeDtorCleanupBuilder SanitizeBuilder(getContext(), EHStack, DD);
 
   // Destroy direct fields.
   for (const auto *Field : ClassDecl->fields()) {
-    if (SanitizeFields)
-      SanitizeBuilder.PushCleanupForField(Field);
-
     QualType type = Field->getType();
     QualType::DestructionKind dtorKind = type.isDestructedType();
     if (!dtorKind)
@@ -2007,9 +1675,6 @@ void CodeGenFunction::EnterDtorCleanups(const CXXDestructorDecl *DD,
     EHStack.pushCleanup<DestroyField>(
         cleanupKind, Field, getDestroyer(dtorKind), cleanupKind & EHCleanup);
   }
-
-  if (SanitizeFields)
-    SanitizeBuilder.End();
 }
 
 /// EmitCXXAggrConstructorCall - Emit a loop to call a particular
@@ -2024,14 +1689,12 @@ void CodeGenFunction::EmitCXXAggrConstructorCall(const CXXConstructorDecl *ctor,
                                                  const ArrayType *arrayType,
                                                  Address arrayBegin,
                                                  const CXXConstructExpr *E,
-                                                 bool NewPointerIsChecked,
                                                  bool zeroInitialize) {
   QualType elementType;
   llvm::Value *numElements =
       emitArrayLength(arrayType, elementType, arrayBegin);
 
-  EmitCXXAggrConstructorCall(ctor, numElements, arrayBegin, E,
-                             NewPointerIsChecked, zeroInitialize);
+  EmitCXXAggrConstructorCall(ctor, numElements, arrayBegin, E, zeroInitialize);
 }
 
 /// EmitCXXAggrConstructorCall - Emit a loop to call a particular
@@ -2045,7 +1708,7 @@ void CodeGenFunction::EmitCXXAggrConstructorCall(const CXXConstructorDecl *ctor,
 ///   zero-initialized before it is constructed
 void CodeGenFunction::EmitCXXAggrConstructorCall(
     const CXXConstructorDecl *ctor, llvm::Value *numElements, Address arrayBase,
-    const CXXConstructExpr *E, bool NewPointerIsChecked, bool zeroInitialize) {
+    const CXXConstructExpr *E, bool zeroInitialize) {
   // It's legal for numElements to be zero.  This can happen both
   // dynamically, because x can be zero in 'new A[x]', and statically,
   // because of GCC extensions that permit zero-length arrays.  There
@@ -2121,9 +1784,7 @@ void CodeGenFunction::EmitCXXAggrConstructorCall(
     auto currAVS = AggValueSlot::forAddr(
         curAddr, type.getQualifiers(), AggValueSlot::IsDestructed,
         AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
-        AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed,
-        NewPointerIsChecked ? AggValueSlot::IsSanitizerChecked
-                            : AggValueSlot::IsNotSanitizerChecked);
+        AggValueSlot::DoesNotOverlap, AggValueSlot::IsNotZeroed);
     EmitCXXConstructorCall(ctor, Ctor_Complete, /*ForVirtualBase=*/false,
                            /*Delegating=*/false, currAVS, E);
   }
@@ -2180,7 +1841,7 @@ void CodeGenFunction::EmitCXXConstructorCall(
     assert(E->getNumArgs() == 1 && "unexpected argcount for trivial ctor");
 
     const Expr *Arg = E->getArg(0);
-    LValue Src = EmitCheckedLValue(Arg, TCK_Load);
+    LValue Src = EmitLValue(Arg);
     CanQualType DestTy = getContext().getCanonicalTagType(D->getParent());
     LValue Dest = MakeAddrLValue(This, DestTy);
     EmitAggregateCopyCtor(Dest, Src, ThisAVS.mayOverlap());
@@ -2196,8 +1857,7 @@ void CodeGenFunction::EmitCXXConstructorCall(
                /*ParamsToSkip*/ 0, Order);
 
   EmitCXXConstructorCall(D, Type, ForVirtualBase, Delegating, This, Args,
-                         ThisAVS.mayOverlap(), E->getExprLoc(),
-                         ThisAVS.isSanitizerChecked());
+                         ThisAVS.mayOverlap(), E->getExprLoc());
 }
 
 static bool canEmitDelegateCallArgs(CodeGenFunction &CGF,
@@ -2228,13 +1888,8 @@ void CodeGenFunction::EmitCXXConstructorCall(
     const CXXConstructorDecl *D, CXXCtorType Type, bool ForVirtualBase,
     bool Delegating, Address This, CallArgList &Args,
     AggValueSlot::Overlap_t Overlap, SourceLocation Loc,
-    bool NewPointerIsChecked, llvm::CallBase **CallOrInvoke) {
+    llvm::CallBase **CallOrInvoke) {
   const CXXRecordDecl *ClassDecl = D->getParent();
-
-  if (!NewPointerIsChecked)
-    EmitTypeCheck(CodeGenFunction::TCK_ConstructorCall, Loc, This,
-                  getContext().getCanonicalTagType(ClassDecl),
-                  CharUnits::Zero());
 
   if (D->isTrivial() && D->isDefaultConstructor()) {
     assert(Args.size() == 1 && "trivial default ctor with args");
@@ -2344,8 +1999,7 @@ void CodeGenFunction::EmitInheritedCXXConstructorCall(
   }
 
   EmitCXXConstructorCall(D, Ctor_Base, ForVirtualBase, /*Delegating*/ false,
-                         This, Args, AggValueSlot::MayOverlap, E->getLocation(),
-                         /*NewPointerIsChecked*/ true);
+                         This, Args, AggValueSlot::MayOverlap, E->getLocation());
 }
 
 void CodeGenFunction::EmitInlinedInheritingCXXConstructorCall(
@@ -2445,8 +2099,7 @@ void CodeGenFunction::EmitSynthesizedCXXCopyCtorCall(
 
   EmitCXXConstructorCall(D, Ctor_Complete, /*ForVirtualBase*/ false,
                          /*Delegating*/ false, This, Args,
-                         AggValueSlot::MayOverlap, E->getExprLoc(),
-                         /*NewPointerIsChecked*/ false);
+                         AggValueSlot::MayOverlap, E->getExprLoc());
 }
 
 void CodeGenFunction::EmitDelegateCXXConstructorCall(
@@ -2482,8 +2135,7 @@ void CodeGenFunction::EmitDelegateCXXConstructorCall(
 
   EmitCXXConstructorCall(Ctor, CtorType, /*ForVirtualBase=*/false,
                          /*Delegating=*/true, This, DelegateArgs,
-                         AggValueSlot::MayOverlap, Loc,
-                         /*NewPointerIsChecked=*/true);
+                         AggValueSlot::MayOverlap, Loc);
 }
 
 namespace {
@@ -2515,9 +2167,7 @@ void CodeGenFunction::EmitDelegatingCXXConstructorCall(
   AggValueSlot AggSlot = AggValueSlot::forAddr(
       ThisPtr, Qualifiers(), AggValueSlot::IsDestructed,
       AggValueSlot::DoesNotNeedGCBarriers, AggValueSlot::IsNotAliased,
-      AggValueSlot::MayOverlap, AggValueSlot::IsNotZeroed,
-      // Checks are made by the code that calls constructor.
-      AggValueSlot::IsSanitizerChecked);
+      AggValueSlot::MayOverlap, AggValueSlot::IsNotZeroed);
 
   EmitAggExpr(Ctor->init_begin()[0]->getInit(), AggSlot);
 
@@ -2718,23 +2368,16 @@ llvm::Value *CodeGenFunction::GetVTablePtr(Address This, llvm::Type *VTableTy,
 
   if (auto AuthenticationInfo =
           CGM.getVTablePointerAuthInfo(this, RD, This.emitRawPointer(*this))) {
-    if (AuthMode != VTableAuthMode::UnsafeUbsanStrip) {
-      VTable = cast<llvm::Instruction>(
-          EmitPointerAuthAuth(*AuthenticationInfo, VTable));
-      if (AuthMode == VTableAuthMode::MustTrap) {
-        // This is clearly suboptimal but until we have an ability
-        // to rely on the authentication intrinsic trapping and force
-        // an authentication to occur we don't really have a choice.
-        VTable =
-            cast<llvm::Instruction>(Builder.CreateBitCast(VTable, Int8PtrTy));
-        Builder.CreateLoad(RawAddress(VTable, Int8Ty, CGM.getPointerAlign()),
-                           /* IsVolatile */ true);
-      }
-    } else {
-      VTable = cast<llvm::Instruction>(EmitPointerAuthAuth(
-          CGPointerAuthInfo(0, PointerAuthenticationMode::Strip, false, false,
-                            nullptr),
-          VTable));
+    VTable = cast<llvm::Instruction>(
+        EmitPointerAuthAuth(*AuthenticationInfo, VTable));
+    if (AuthMode == VTableAuthMode::MustTrap) {
+      // This is clearly suboptimal but until we have an ability
+      // to rely on the authentication intrinsic trapping and force
+      // an authentication to occur we don't really have a choice.
+      VTable =
+          cast<llvm::Instruction>(Builder.CreateBitCast(VTable, Int8PtrTy));
+      Builder.CreateLoad(RawAddress(VTable, Int8Ty, CGM.getPointerAlign()),
+                         /* IsVolatile */ true);
     }
   }
 
@@ -2745,55 +2388,17 @@ llvm::Value *CodeGenFunction::GetVTablePtr(Address This, llvm::Type *VTableTy,
   return VTable;
 }
 
-// If a class has a single non-virtual base and does not introduce or override
-// virtual member functions or fields, it will have the same layout as its base.
-// This function returns the least derived such class.
-//
-// Casting an instance of a base class to such a derived class is technically
-// undefined behavior, but it is a relatively common hack for introducing member
-// functions on class instances with specific properties (e.g. llvm::Operator)
-// that works under most compilers and should not have security implications, so
-// we allow it by default. It can be disabled with -fsanitize=cfi-cast-strict.
-static const CXXRecordDecl *
-LeastDerivedClassWithSameLayout(const CXXRecordDecl *RD) {
-  if (!RD->field_empty())
-    return RD;
-
-  if (RD->getNumVBases() != 0)
-    return RD;
-
-  if (RD->getNumBases() != 1)
-    return RD;
-
-  for (const CXXMethodDecl *MD : RD->methods()) {
-    if (MD->isVirtual()) {
-      // Virtual member functions are only ok if they are implicit destructors
-      // because the implicit destructor will have the same semantics as the
-      // base class's destructor if no fields are added.
-      if (isa<CXXDestructorDecl>(MD) && MD->isImplicit())
-        continue;
-      return RD;
-    }
-  }
-
-  return LeastDerivedClassWithSameLayout(
-      RD->bases_begin()->getType()->getAsCXXRecordDecl());
-}
-
 void CodeGenFunction::EmitTypeMetadataCodeForVCall(const CXXRecordDecl *RD,
-                                                   llvm::Value *VTable,
-                                                   SourceLocation Loc) {
-  if (SanOpts.has(SanitizerKind::CFIVCall))
-    EmitVTablePtrCheckForCall(RD, VTable, CodeGenFunction::CFITCK_VCall, Loc);
+                                                   llvm::Value *VTable) {
   // Emit the intrinsics of (type_test and assume) for the features of WPD and
   // speculative devirtualization. For WPD, emit the intrinsics only for the
   // case of non_public LTO visibility.
   // TODO: refactor this condition and similar ones into a function (e.g.,
   // ShouldEmitDevirtualizationMD) to encapsulate the details of the different
   // types of devirtualization.
-  else if ((CGM.getCodeGenOpts().WholeProgramVTables &&
-            !CGM.AlwaysHasLTOVisibilityPublic(RD)) ||
-           CGM.getCodeGenOpts().DevirtualizeSpeculatively) {
+  if ((CGM.getCodeGenOpts().WholeProgramVTables &&
+       !CGM.AlwaysHasLTOVisibilityPublic(RD)) ||
+      CGM.getCodeGenOpts().DevirtualizeSpeculatively) {
     CanQualType Ty = CGM.getContext().getCanonicalTagType(RD);
     llvm::Metadata *MD = CGM.CreateMetadataIdentifierForType(Ty);
     llvm::Value *TypeId = llvm::MetadataAsValue::get(CGM.getLLVMContext(), MD);
@@ -2811,163 +2416,17 @@ void CodeGenFunction::EmitTypeMetadataCodeForVCall(const CXXRecordDecl *RD,
   }
 }
 
-/// Converts the CFITypeCheckKind into SanitizerKind::SanitizerOrdinal.
-static SanitizerKind::SanitizerOrdinal
-SanitizerOrdinalFromCFICheckKind(CodeGenFunction::CFITypeCheckKind TCK) {
-  switch (TCK) {
-  case CodeGenFunction::CFITCK_VCall:
-    return SanitizerKind::SO_CFIVCall;
-  case CodeGenFunction::CFITCK_NVCall:
-    return SanitizerKind::SO_CFINVCall;
-  case CodeGenFunction::CFITCK_DerivedCast:
-    return SanitizerKind::SO_CFIDerivedCast;
-  case CodeGenFunction::CFITCK_UnrelatedCast:
-    return SanitizerKind::SO_CFIUnrelatedCast;
-  case CodeGenFunction::CFITCK_ICall:
-  case CodeGenFunction::CFITCK_NVMFCall:
-  case CodeGenFunction::CFITCK_VMFCall:
-    llvm_unreachable("unexpected sanitizer kind");
-  }
-  llvm_unreachable("Unknown CFITypeCheckKind enum");
-}
-
-void CodeGenFunction::EmitVTablePtrCheckForCall(const CXXRecordDecl *RD,
-                                                llvm::Value *VTable,
-                                                CFITypeCheckKind TCK,
-                                                SourceLocation Loc) {
-  if (!SanOpts.has(SanitizerKind::CFICastStrict))
-    RD = LeastDerivedClassWithSameLayout(RD);
-
-  auto Ordinal = SanitizerOrdinalFromCFICheckKind(TCK);
-  SanitizerDebugLocation SanScope(this, {Ordinal},
-                                  SanitizerHandler::CFICheckFail);
-
-  EmitVTablePtrCheck(RD, VTable, TCK, Loc);
-}
-
-void CodeGenFunction::EmitVTablePtrCheckForCast(QualType T, Address Derived,
-                                                bool MayBeNull,
-                                                CFITypeCheckKind TCK,
-                                                SourceLocation Loc) {
-  if (!getLangOpts().CPlusPlus)
-    return;
-
-  const auto *ClassDecl = T->getAsCXXRecordDecl();
-  if (!ClassDecl)
-    return;
-
-  if (!ClassDecl->isCompleteDefinition() || !ClassDecl->isDynamicClass())
-    return;
-
-  if (!SanOpts.has(SanitizerKind::CFICastStrict))
-    ClassDecl = LeastDerivedClassWithSameLayout(ClassDecl);
-
-  auto Ordinal = SanitizerOrdinalFromCFICheckKind(TCK);
-  SanitizerDebugLocation SanScope(this, {Ordinal},
-                                  SanitizerHandler::CFICheckFail);
-
-  llvm::BasicBlock *ContBlock = nullptr;
-
-  if (MayBeNull) {
-    llvm::Value *DerivedNotNull =
-        Builder.CreateIsNotNull(Derived.emitRawPointer(*this), "cast.nonnull");
-
-    llvm::BasicBlock *CheckBlock = createBasicBlock("cast.check");
-    ContBlock = createBasicBlock("cast.cont");
-
-    Builder.CreateCondBr(DerivedNotNull, CheckBlock, ContBlock);
-
-    EmitBlock(CheckBlock);
-  }
-
-  llvm::Value *VTable;
-  std::tie(VTable, ClassDecl) =
-      CGM.getCXXABI().LoadVTablePtr(*this, Derived, ClassDecl);
-
-  EmitVTablePtrCheck(ClassDecl, VTable, TCK, Loc);
-
-  if (MayBeNull) {
-    Builder.CreateBr(ContBlock);
-    EmitBlock(ContBlock);
-  }
-}
-
-void CodeGenFunction::EmitVTablePtrCheck(const CXXRecordDecl *RD,
-                                         llvm::Value *VTable,
-                                         CFITypeCheckKind TCK,
-                                         SourceLocation Loc) {
-  assert(IsSanitizerScope);
-
-  if (!CGM.getCodeGenOpts().SanitizeCfiCrossDso &&
-      !CGM.HasHiddenLTOVisibility(RD))
-    return;
-
-  auto M = SanitizerOrdinalFromCFICheckKind(TCK);
-
-  std::string TypeName = RD->getQualifiedNameAsString();
-  if (getContext().getNoSanitizeList().containsType(
-          SanitizerMask::bitPosToMask(M), TypeName))
-    return;
-
-  CanQualType T = CGM.getContext().getCanonicalTagType(RD);
-  llvm::Metadata *MD = CGM.CreateMetadataIdentifierForType(T);
-  llvm::Value *TypeId = llvm::MetadataAsValue::get(getLLVMContext(), MD);
-
-  llvm::Value *TypeTest = Builder.CreateCall(
-      CGM.getIntrinsic(llvm::Intrinsic::type_test), {VTable, TypeId});
-
-  llvm::Constant *StaticData[] = {
-      llvm::ConstantInt::get(Int8Ty, TCK),
-      EmitCheckSourceLocation(Loc),
-      EmitCheckTypeDescriptor(T),
-  };
-
-  auto CrossDsoTypeId = CGM.CreateCrossDsoCfiTypeId(MD);
-  if (CGM.getCodeGenOpts().SanitizeCfiCrossDso && CrossDsoTypeId) {
-    EmitCfiSlowPathCheck(M, TypeTest, CrossDsoTypeId, VTable, StaticData);
-    return;
-  }
-
-  if (CGM.getCodeGenOpts().SanitizeTrap.has(M)) {
-    bool NoMerge = !CGM.getCodeGenOpts().SanitizeMergeHandlers.has(M);
-    EmitTrapCheck(TypeTest, SanitizerHandler::CFICheckFail, NoMerge);
-    return;
-  }
-
-  llvm::Value *AllVtables = llvm::MetadataAsValue::get(
-      CGM.getLLVMContext(),
-      llvm::MDString::get(CGM.getLLVMContext(), "all-vtables"));
-  llvm::Value *ValidVtable = Builder.CreateCall(
-      CGM.getIntrinsic(llvm::Intrinsic::type_test), {VTable, AllVtables});
-  EmitCheck(std::make_pair(TypeTest, M), SanitizerHandler::CFICheckFail,
-            StaticData, {VTable, ValidVtable});
-}
-
 bool CodeGenFunction::ShouldEmitVTableTypeCheckedLoad(const CXXRecordDecl *RD) {
   if ((!CGM.getCodeGenOpts().WholeProgramVTables ||
        !CGM.HasHiddenLTOVisibility(RD)) &&
       !CGM.getCodeGenOpts().DevirtualizeSpeculatively)
     return false;
-
-  if (CGM.getCodeGenOpts().VirtualFunctionElimination)
-    return true;
-
-  if (!SanOpts.has(SanitizerKind::CFIVCall) ||
-      !CGM.getCodeGenOpts().SanitizeTrap.has(SanitizerKind::CFIVCall))
-    return false;
-
-  std::string TypeName = RD->getQualifiedNameAsString();
-  return !getContext().getNoSanitizeList().containsType(SanitizerKind::CFIVCall,
-                                                        TypeName);
+  return CGM.getCodeGenOpts().VirtualFunctionElimination;
 }
 
 llvm::Value *CodeGenFunction::EmitVTableTypeCheckedLoad(
     const CXXRecordDecl *RD, llvm::Value *VTable, llvm::Type *VTableTy,
     uint64_t VTableByteOffset) {
-  auto CheckOrdinal = SanitizerKind::SO_CFIVCall;
-  auto CheckHandler = SanitizerHandler::CFICheckFail;
-  SanitizerDebugLocation SanScope(this, {CheckOrdinal}, CheckHandler);
-
   CanQualType T = CGM.getContext().getCanonicalTagType(RD);
   llvm::Metadata *MD = CGM.CreateMetadataIdentifierForType(T);
   llvm::Value *TypeId = llvm::MetadataAsValue::get(CGM.getLLVMContext(), MD);
@@ -2979,14 +2438,9 @@ llvm::Value *CodeGenFunction::EmitVTableTypeCheckedLoad(
       CGM.getIntrinsic(CheckedLoadIntrinsic),
       {VTable, llvm::ConstantInt::get(Int32Ty, VTableByteOffset), TypeId});
 
-  llvm::Value *CheckResult = Builder.CreateExtractValue(CheckedLoad, 1);
-
-  std::string TypeName = RD->getQualifiedNameAsString();
-  if (SanOpts.has(SanitizerKind::CFIVCall) &&
-      !getContext().getNoSanitizeList().containsType(SanitizerKind::CFIVCall,
-                                                     TypeName)) {
-    EmitCheck(std::make_pair(CheckResult, CheckOrdinal), CheckHandler, {}, {});
-  }
+  // The check result (element 1) is only consumed by sanitizers; emit the
+  // extraction anyway to keep the IR unchanged.
+  Builder.CreateExtractValue(CheckedLoad, 1);
 
   return Builder.CreateBitCast(Builder.CreateExtractValue(CheckedLoad, 0),
                                VTableTy);
@@ -3025,12 +2479,9 @@ void CodeGenFunction::EmitForwardingCallToLambda(
   RValue RV = EmitCall(*calleeFnInfo, callee, returnSlot, callArgs);
 
   // If necessary, copy the returned value into the slot.
-  if (!resultType->isVoidType() && returnSlot.isNull()) {
-    if (getLangOpts().ObjCAutoRefCount && resultType->isObjCRetainableType()) {
-      RV = RValue::get(EmitARCRetainAutoreleasedReturnValue(RV.getScalarVal()));
-    }
+  if (!resultType->isVoidType() && returnSlot.isNull())
     EmitReturnOfRValue(RV, resultType);
-  } else
+  else
     EmitBranchThroughCleanup(ReturnBlock);
 }
 

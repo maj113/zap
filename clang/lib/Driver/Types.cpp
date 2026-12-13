@@ -90,9 +90,7 @@ bool types::onlyPrecompileType(ID Id) {
 bool types::canTypeBeUserSpecified(ID Id) {
   static const clang::driver::types::ID kStaticLangageTypes[] = {
       TY_PP_CHeader,
-      TY_PP_ObjCHeader,
       TY_PP_CXXHeader,
-      TY_PP_ObjCXXHeader,
       TY_PP_CXXModule,
       TY_CXXStdModule,
       TY_PP_CXXStdModule,
@@ -125,17 +123,13 @@ bool types::isAcceptedByClang(ID Id) {
 
   case TY_Asm:
   case TY_C: case TY_PP_C:
-  case TY_ObjC: case TY_PP_ObjC: case TY_PP_ObjC_Alias:
   case TY_CXX: case TY_PP_CXX:
-  case TY_ObjCXX: case TY_PP_ObjCXX: case TY_PP_ObjCXX_Alias:
   case TY_CHeader: case TY_PP_CHeader:
-  case TY_ObjCHeader: case TY_PP_ObjCHeader:
   case TY_CXXHeader: case TY_PP_CXXHeader:
   case TY_CXXSHeader:
   case TY_CXXUHeader:
   case TY_CXXHUHeader:
   case TY_PP_CXXHeaderUnit:
-  case TY_ObjCXXHeader: case TY_PP_ObjCXXHeader:
   case TY_CXXModule:
   case TY_PP_CXXModule:
   case TY_CXXStdModule:
@@ -167,39 +161,16 @@ bool types::isDerivedFromC(ID Id) {
 
   case TY_PP_C:
   case TY_C:
-  case TY_PP_ObjC:
-  case TY_PP_ObjC_Alias:
-  case TY_ObjC:
   case TY_PP_CXX:
   case TY_CXX:
-  case TY_PP_ObjCXX:
-  case TY_PP_ObjCXX_Alias:
-  case TY_ObjCXX:
   case TY_PP_CHeader:
   case TY_CHeader:
-  case TY_PP_ObjCHeader:
-  case TY_ObjCHeader:
   case TY_PP_CXXHeader:
   case TY_CXXHeader:
-  case TY_PP_ObjCXXHeader:
-  case TY_ObjCXXHeader:
   case TY_CXXModule:
   case TY_PP_CXXModule:
   case TY_CXXStdModule:
   case TY_PP_CXXStdModule:
-    return true;
-  }
-}
-
-bool types::isObjC(ID Id) {
-  switch (Id) {
-  default:
-    return false;
-
-  case TY_ObjC: case TY_PP_ObjC: case TY_PP_ObjC_Alias:
-  case TY_ObjCXX: case TY_PP_ObjCXX:
-  case TY_ObjCHeader: case TY_PP_ObjCHeader:
-  case TY_ObjCXXHeader: case TY_PP_ObjCXXHeader: case TY_PP_ObjCXX_Alias:
     return true;
   }
 }
@@ -210,13 +181,11 @@ bool types::isCXX(ID Id) {
     return false;
 
   case TY_CXX: case TY_PP_CXX:
-  case TY_ObjCXX: case TY_PP_ObjCXX: case TY_PP_ObjCXX_Alias:
   case TY_CXXHeader: case TY_PP_CXXHeader:
   case TY_CXXSHeader:
   case TY_CXXUHeader:
   case TY_CXXHUHeader:
   case TY_PP_CXXHeaderUnit:
-  case TY_ObjCXXHeader: case TY_PP_ObjCXXHeader:
   case TY_CXXModule:
   case TY_PP_CXXModule:
   case TY_CXXStdModule:
@@ -252,8 +221,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("h", TY_CHeader)
       .Case("H", TY_CXXHeader)
       .Case("i", TY_PP_C)
-      .Case("m", TY_ObjC)
-      .Case("M", TY_ObjCXX)
       .Case("o", TY_Object)
       .Case("S", TY_Asm)
       .Case("s", TY_PP_Asm)
@@ -264,8 +231,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("hh", TY_CXXHeader)
       .Case("ii", TY_PP_CXX)
       .Case("ll", TY_LLVM_IR)
-      .Case("mi", TY_PP_ObjC)
-      .Case("mm", TY_ObjCXX)
       .Case("adb", TY_Ada)
       .Case("ads", TY_Ada)
       .Case("asm", TY_PP_Asm)
@@ -295,7 +260,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("iim", TY_PP_CXXModule)
       .Case("iih", TY_PP_CXXHeaderUnit)
       .Case("lib", TY_Object)
-      .Case("mii", TY_PP_ObjCXX)
       .Case("obj", TY_Object)
       .Case("pch", TY_PCH)
       .Case("pcm", TY_ModuleFile)

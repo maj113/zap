@@ -2240,8 +2240,7 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
         // stdin must be handled specially.
         if (strcmp(Value, "-") == 0) {
           // If running with -E, treat as a C input (this changes the
-          // builtin macros, for example). This may be overridden by -ObjC
-          // below.
+          // builtin macros, for example).
           //
           // Otherwise emit an error but still use a valid type to avoid
           // spurious errors (e.g., no inputs).
@@ -2276,18 +2275,6 @@ void Driver::BuildInputs(const ToolChain &TC, DerivedArgList &Args,
               Diag(clang::diag::warn_drv_treating_input_as_cxx)
                   << getTypeName(OldTy) << getTypeName(Ty);
           }
-        }
-
-        // -ObjC and -ObjC++ override the default language, but only for "source
-        // files". We just treat everything that isn't a linker input as a
-        // source file.
-        //
-        // FIXME: Clean this up if we move the phase sequence into the type.
-        if (Ty != types::TY_Object) {
-          if (Args.hasArg(options::OPT_ObjC))
-            Ty = types::TY_ObjC;
-          else if (Args.hasArg(options::OPT_ObjCXX))
-            Ty = types::TY_ObjCXX;
         }
 
         // Disambiguate headers that are meant to be header units from those

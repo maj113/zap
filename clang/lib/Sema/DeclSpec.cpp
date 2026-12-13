@@ -806,10 +806,6 @@ bool DeclSpec::SetTypeSpecType(TST T, SourceLocation Loc,
   }
   TSTLoc = Loc;
   TSTNameLoc = Loc;
-  if (TypeAltiVecVector && (T == TST_bool) && !TypeAltiVecBool) {
-    TypeAltiVecBool = true;
-    return false;
-  }
   TypeSpecType = T;
   TypeSpecOwned = false;
   return false;
@@ -825,55 +821,6 @@ bool DeclSpec::SetTypeSpecSat(SourceLocation Loc, const char *&PrevSpec,
   }
   TypeSpecSat = true;
   TSSatLoc = Loc;
-  return false;
-}
-
-bool DeclSpec::SetTypeAltiVecVector(bool isAltiVecVector, SourceLocation Loc,
-                          const char *&PrevSpec, unsigned &DiagID,
-                          const PrintingPolicy &Policy) {
-  if (TypeSpecType == TST_error)
-    return false;
-  if (TypeSpecType != TST_unspecified) {
-    PrevSpec = DeclSpec::getSpecifierName((TST) TypeSpecType, Policy);
-    DiagID = diag::err_invalid_vector_decl_spec_combination;
-    return true;
-  }
-  TypeAltiVecVector = isAltiVecVector;
-  AltiVecLoc = Loc;
-  return false;
-}
-
-bool DeclSpec::SetTypeAltiVecPixel(bool isAltiVecPixel, SourceLocation Loc,
-                          const char *&PrevSpec, unsigned &DiagID,
-                          const PrintingPolicy &Policy) {
-  if (TypeSpecType == TST_error)
-    return false;
-  if (!TypeAltiVecVector || TypeAltiVecPixel ||
-      (TypeSpecType != TST_unspecified)) {
-    PrevSpec = DeclSpec::getSpecifierName((TST) TypeSpecType, Policy);
-    DiagID = diag::err_invalid_pixel_decl_spec_combination;
-    return true;
-  }
-  TypeAltiVecPixel = isAltiVecPixel;
-  TSTLoc = Loc;
-  TSTNameLoc = Loc;
-  return false;
-}
-
-bool DeclSpec::SetTypeAltiVecBool(bool isAltiVecBool, SourceLocation Loc,
-                                  const char *&PrevSpec, unsigned &DiagID,
-                                  const PrintingPolicy &Policy) {
-  if (TypeSpecType == TST_error)
-    return false;
-  if (!TypeAltiVecVector || TypeAltiVecBool ||
-      (TypeSpecType != TST_unspecified)) {
-    PrevSpec = DeclSpec::getSpecifierName((TST) TypeSpecType, Policy);
-    DiagID = diag::err_invalid_vector_bool_decl_spec;
-    return true;
-  }
-  TypeAltiVecBool = isAltiVecBool;
-  TSTLoc = Loc;
-  TSTNameLoc = Loc;
   return false;
 }
 
@@ -1115,13 +1062,11 @@ void DeclSpec::CheckTypeSpec(Sema &S, const PrintingPolicy &Policy) {
       (getTypeSpecWidth() != TypeSpecifierWidth::Unspecified ||
        TypeSpecComplex != TSC_unspecified ||
        getTypeSpecSign() != TypeSpecifierSign::Unspecified ||
-       TypeAltiVecVector || TypeAltiVecPixel || TypeAltiVecBool ||
        TypeQualifiers)) {
-    const unsigned NumLocs = 9;
+    const unsigned NumLocs = 8;
     SourceLocation ExtraLocs[NumLocs] = {
-        TSWRange.getBegin(), TSCLoc,       TSSLoc,
-        AltiVecLoc,          TQ_constLoc,  TQ_restrictLoc,
-        TQ_volatileLoc,      TQ_atomicLoc, TQ_unalignedLoc};
+        TSWRange.getBegin(), TSCLoc,         TSSLoc,       TQ_constLoc,
+        TQ_restrictLoc,      TQ_volatileLoc, TQ_atomicLoc, TQ_unalignedLoc};
     FixItHint Hints[NumLocs];
     SourceLocation FirstLoc;
     for (unsigned I = 0; I != NumLocs; ++I) {
@@ -1136,104 +1081,10 @@ void DeclSpec::CheckTypeSpec(Sema &S, const PrintingPolicy &Policy) {
     TypeSpecWidth = static_cast<unsigned>(TypeSpecifierWidth::Unspecified);
     TypeSpecComplex = TSC_unspecified;
     TypeSpecSign = static_cast<unsigned>(TypeSpecifierSign::Unspecified);
-    TypeAltiVecVector = TypeAltiVecPixel = TypeAltiVecBool = false;
     TypeQualifiers = 0;
     S.Diag(TSTLoc, diag::err_decltype_auto_cannot_be_combined)
       << Hints[0] << Hints[1] << Hints[2] << Hints[3]
       << Hints[4] << Hints[5] << Hints[6] << Hints[7];
-  }
-
-  // Validate and finalize AltiVec vector declspec.
-  if (TypeAltiVecVector) {
-    // No vector long long without VSX (or ZVector).
-    if ((getTypeSpecWidth() == TypeSpecifierWidth::LongLong) &&
-        !S.Context.getTargetInfo().hasFeature("vsx") &&
-        !S.getLangOpts().ZVector)
-      S.Diag(TSWRange.getBegin(), diag::err_invalid_vector_long_long_decl_spec);
-
-    // No vector __int128 prior to Power8 (or ZVector).
-    if ((TypeSpecType == TST_int128) &&
-        !S.Context.getTargetInfo().hasFeature("power8-vector") &&
-        !S.getLangOpts().ZVector)
-      S.Diag(TSTLoc, diag::err_invalid_vector_int128_decl_spec);
-
-    // Complex vector types are not supported.
-    if (TypeSpecComplex != TSC_unspecified)
-      S.Diag(TSCLoc, diag::err_invalid_vector_complex_decl_spec);
-    else if (TypeAltiVecBool) {
-      // Sign specifiers are not allowed with vector bool. (PIM 2.1)
-      if (getTypeSpecSign() != TypeSpecifierSign::Unspecified) {
-        S.Diag(TSSLoc, diag::err_invalid_vector_bool_decl_spec)
-            << getSpecifierName(getTypeSpecSign());
-      }
-      // Only char/int are valid with vector bool prior to Power10.
-      // Power10 adds instructions that produce vector bool data
-      // for quadwords as well so allow vector bool __int128.
-      if (((TypeSpecType != TST_unspecified) && (TypeSpecType != TST_char) &&
-           (TypeSpecType != TST_int) && (TypeSpecType != TST_int128)) ||
-          TypeAltiVecPixel) {
-        S.Diag(TSTLoc, diag::err_invalid_vector_bool_decl_spec)
-          << (TypeAltiVecPixel ? "__pixel" :
-                                 getSpecifierName((TST)TypeSpecType, Policy));
-      }
-      // vector bool __int128 requires Power10 (or ZVector).
-      if ((TypeSpecType == TST_int128) &&
-          (!S.Context.getTargetInfo().hasFeature("power10-vector") &&
-           !S.getLangOpts().ZVector))
-        S.Diag(TSTLoc, diag::err_invalid_vector_bool_int128_decl_spec);
-
-      // Only 'short' and 'long long' are valid with vector bool. (PIM 2.1)
-      if ((getTypeSpecWidth() != TypeSpecifierWidth::Unspecified) &&
-          (getTypeSpecWidth() != TypeSpecifierWidth::Short) &&
-          (getTypeSpecWidth() != TypeSpecifierWidth::LongLong))
-        S.Diag(TSWRange.getBegin(), diag::err_invalid_vector_bool_decl_spec)
-            << getSpecifierName(getTypeSpecWidth());
-
-      // Elements of vector bool are interpreted as unsigned. (PIM 2.1)
-      if ((TypeSpecType == TST_char) || (TypeSpecType == TST_int) ||
-          (TypeSpecType == TST_int128) ||
-          (getTypeSpecWidth() != TypeSpecifierWidth::Unspecified))
-        TypeSpecSign = static_cast<unsigned>(TypeSpecifierSign::Unsigned);
-    } else if (TypeSpecType == TST_double) {
-      // vector long double and vector long long double are never allowed.
-      // vector double is OK for Power7 and later, and ZVector.
-      if (getTypeSpecWidth() == TypeSpecifierWidth::Long ||
-          getTypeSpecWidth() == TypeSpecifierWidth::LongLong)
-        S.Diag(TSWRange.getBegin(),
-               diag::err_invalid_vector_long_double_decl_spec);
-      else if (!S.Context.getTargetInfo().hasFeature("vsx") &&
-               !S.getLangOpts().ZVector)
-        S.Diag(TSTLoc, diag::err_invalid_vector_double_decl_spec);
-    } else if (TypeSpecType == TST_float) {
-      // vector float is unsupported for ZVector unless we have the
-      // vector-enhancements facility 1 (ISA revision 12).
-      if (S.getLangOpts().ZVector &&
-          !S.Context.getTargetInfo().hasFeature("arch12"))
-        S.Diag(TSTLoc, diag::err_invalid_vector_float_decl_spec);
-    } else if (getTypeSpecWidth() == TypeSpecifierWidth::Long) {
-      // Vector long is unsupported for ZVector, or without VSX, and deprecated
-      // for AltiVec.
-      // It has also been historically deprecated on AIX (as an alias for
-      // "vector int" in both 32-bit and 64-bit modes). It was then made
-      // unsupported in the Clang-based XL compiler since the deprecated type
-      // has a number of conflicting semantics and continuing to support it
-      // is a disservice to users.
-      if (S.getLangOpts().ZVector ||
-          !S.Context.getTargetInfo().hasFeature("vsx"))
-        S.Diag(TSWRange.getBegin(), diag::err_invalid_vector_long_decl_spec);
-      else
-        S.Diag(TSWRange.getBegin(),
-               diag::warn_vector_long_decl_spec_combination)
-            << getSpecifierName((TST)TypeSpecType, Policy);
-    }
-
-    if (TypeAltiVecPixel) {
-      //TODO: perform validation
-      TypeSpecType = TST_int;
-      TypeSpecSign = static_cast<unsigned>(TypeSpecifierSign::Unsigned);
-      TypeSpecWidth = static_cast<unsigned>(TypeSpecifierWidth::Short);
-      TypeSpecOwned = false;
-    }
   }
 
   bool IsFixedPointType =

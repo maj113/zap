@@ -13,7 +13,6 @@
 #include "CGDebugInfo.h"
 #include "CGBlocks.h"
 #include "CGCXXABI.h"
-#include "CGObjCRuntime.h"
 #include "CGRecordLayout.h"
 #include "CodeGenFunction.h"
 #include "CodeGenModule.h"
@@ -107,33 +106,6 @@ static bool IsArtificial(VarDecl const *VD) {
 
   return VD->isImplicit() || (isa<Decl>(VD->getDeclContext()) &&
                               cast<Decl>(VD->getDeclContext())->isImplicit());
-}
-
-/// Returns \c true if the specified variable \c VD is an explicit parameter of
-/// a synthesized Objective-C property accessor. E.g., a synthesized property
-/// setter method will have a single explicit parameter which is the property to
-/// set.
-static bool IsObjCSynthesizedPropertyExplicitParameter(VarDecl const *VD) {
-  assert(VD);
-
-  if (!llvm::isa<ParmVarDecl>(VD))
-    return false;
-
-  // Not a property method.
-  const auto *Method =
-      llvm::dyn_cast_or_null<ObjCMethodDecl>(VD->getDeclContext());
-  if (!Method)
-    return false;
-
-  // Not a synthesized property accessor.
-  if (!Method->isImplicit() || !Method->isPropertyAccessor())
-    return false;
-
-  // Not an explicit parameter.
-  if (VD->isImplicit())
-    return false;
-
-  return true;
 }
 
 CGDebugInfo::CGDebugInfo(CodeGenModule &CGM)
@@ -447,30 +419,6 @@ StringRef CGDebugInfo::getFunctionName(const FunctionDecl *FD,
   return internString(GetName(FD, false, NameIsSimplified));
 }
 
-StringRef CGDebugInfo::getObjCMethodName(const ObjCMethodDecl *OMD) {
-  SmallString<256> MethodName;
-  llvm::raw_svector_ostream OS(MethodName);
-  OS << (OMD->isInstanceMethod() ? '-' : '+') << '[';
-  const DeclContext *DC = OMD->getDeclContext();
-  if (const auto *OID = dyn_cast<ObjCImplementationDecl>(DC)) {
-    OS << OID->getName();
-  } else if (const auto *OID = dyn_cast<ObjCInterfaceDecl>(DC)) {
-    OS << OID->getName();
-  } else if (const auto *OC = dyn_cast<ObjCCategoryDecl>(DC)) {
-    if (OC->IsClassExtension()) {
-      OS << OC->getClassInterface()->getName();
-    } else {
-      OS << OC->getIdentifier()->getNameStart() << '('
-         << OC->getIdentifier()->getNameStart() << ')';
-    }
-  } else if (const auto *OCD = dyn_cast<ObjCCategoryImplDecl>(DC)) {
-    OS << OCD->getClassInterface()->getName() << '(' << OCD->getName() << ')';
-  }
-  OS << ' ' << OMD->getSelector().getAsString() << ']';
-
-  return internString(OS.str());
-}
-
 StringRef CGDebugInfo::getSelectorName(Selector S) {
   return internString(S.getAsString());
 }
@@ -705,9 +653,7 @@ static llvm::dwarf::SourceLanguage GetSourceLanguage(const CodeGenModule &CGM) {
 
   llvm::dwarf::SourceLanguage LangTag;
   if (LO.CPlusPlus) {
-    if (LO.ObjC)
-      LangTag = llvm::dwarf::DW_LANG_ObjC_plus_plus;
-    else if (CGO.DebugStrictDwarf && CGO.DwarfVersion < 5)
+    if (CGO.DebugStrictDwarf && CGO.DwarfVersion < 5)
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus;
     else if (LO.CPlusPlus14)
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus_14;
@@ -715,8 +661,6 @@ static llvm::dwarf::SourceLanguage GetSourceLanguage(const CodeGenModule &CGM) {
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus_11;
     else
       LangTag = llvm::dwarf::DW_LANG_C_plus_plus;
-  } else if (LO.ObjC) {
-    LangTag = llvm::dwarf::DW_LANG_ObjC;
   } else if (LO.C11 && !(CGO.DebugStrictDwarf && CGO.DwarfVersion < 5)) {
     LangTag = llvm::dwarf::DW_LANG_C11;
   } else if (LO.C99) {
@@ -739,14 +683,8 @@ GetDISourceLanguageName(const CodeGenModule &CGM) {
   uint32_t LangVersion = 0;
   llvm::dwarf::SourceLanguageName LangTag;
   if (LO.CPlusPlus) {
-    if (LO.ObjC) {
-      LangTag = llvm::dwarf::DW_LNAME_ObjC_plus_plus;
-    } else {
-      LangTag = llvm::dwarf::DW_LNAME_C_plus_plus;
-      LangVersion = LO.getCPlusPlusLangStd().value_or(0);
-    }
-  } else if (LO.ObjC) {
-    LangTag = llvm::dwarf::DW_LNAME_ObjC;
+    LangTag = llvm::dwarf::DW_LNAME_C_plus_plus;
+    LangVersion = LO.getCPlusPlusLangStd().value_or(0);
   } else {
     LangTag = llvm::dwarf::DW_LNAME_C;
     LangVersion = LO.getCLangStd().value_or(0);
@@ -812,11 +750,6 @@ void CGDebugInfo::CreateCompileUnit() {
 
   std::string Producer = getClangFullVersion();
 
-  // Figure out which version of the ObjC runtime we have.
-  unsigned RuntimeVers = 0;
-  if (LO.ObjC)
-    RuntimeVers = LO.ObjCRuntime.isNonFragile() ? 2 : 1;
-
   llvm::DICompileUnit::DebugEmissionKind EmissionKind;
   switch (DebugKind) {
   case llvm::codegenoptions::NoDebugInfo:
@@ -878,7 +811,7 @@ void CGDebugInfo::CreateCompileUnit() {
       GetDISourceLanguageName(CGM), CUFile,
       CGOpts.EmitVersionIdentMetadata ? Producer : "",
       CGOpts.OptimizationLevel != 0 || CGOpts.PrepareForLTO,
-      CGOpts.DwarfDebugFlags, RuntimeVers, CGOpts.SplitDwarfFile, EmissionKind,
+      CGOpts.DwarfDebugFlags, /*RV=*/0, CGOpts.SplitDwarfFile, EmissionKind,
       DwoId, CGOpts.SplitDwarfInlining, CGOpts.DebugInfoForProfiling,
       NameTableKind, CGOpts.DebugRangesBaseAddress, remapDIPath(Sysroot), SDK);
 }
@@ -997,109 +930,6 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
       return DBuilder.createVectorType(/*Size*/ 0, Align, ElemTy,
                                        SubscriptArray, BitStride);
     }
-  // It doesn't make sense to generate debug info for PowerPC MMA vector types.
-  // So we return a safe type here to avoid generating an error.
-#define PPC_VECTOR_TYPE(Name, Id, size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-    return CreateType(cast<const BuiltinType>(CGM.getContext().IntTy));
-
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-    {
-      ASTContext::BuiltinVectorTypeInfo Info =
-          CGM.getContext().getBuiltinVectorTypeInfo(BT);
-
-      unsigned ElementCount = Info.EC.getKnownMinValue();
-      unsigned SEW = CGM.getContext().getTypeSize(Info.ElementType);
-
-      bool Fractional = false;
-      unsigned LMUL;
-      unsigned NFIELDS = Info.NumVectors;
-      unsigned FixedSize = ElementCount * SEW;
-      if (Info.ElementType == CGM.getContext().BoolTy) {
-        // Mask type only occupies one vector register.
-        LMUL = 1;
-      } else if (FixedSize < 64) {
-        // In RVV scalable vector types, we encode 64 bits in the fixed part.
-        Fractional = true;
-        LMUL = 64 / FixedSize;
-      } else {
-        LMUL = FixedSize / 64;
-      }
-
-      // Element count = (VLENB / SEW) x LMUL x NFIELDS
-      SmallVector<uint64_t, 12> Expr(
-          // The DW_OP_bregx operation has two operands: a register which is
-          // specified by an unsigned LEB128 number, followed by a signed LEB128
-          // offset.
-          {llvm::dwarf::DW_OP_bregx, // Read the contents of a register.
-           4096 + 0xC22,             // RISC-V VLENB CSR register.
-           0, // Offset for DW_OP_bregx. It is dummy here.
-           llvm::dwarf::DW_OP_constu,
-           SEW / 8, // SEW is in bits.
-           llvm::dwarf::DW_OP_div, llvm::dwarf::DW_OP_constu, LMUL});
-      if (Fractional)
-        Expr.push_back(llvm::dwarf::DW_OP_div);
-      else
-        Expr.push_back(llvm::dwarf::DW_OP_mul);
-      // NFIELDS multiplier
-      if (NFIELDS > 1)
-        Expr.append({llvm::dwarf::DW_OP_constu, NFIELDS, llvm::dwarf::DW_OP_mul});
-      // Element max index = count - 1
-      Expr.append({llvm::dwarf::DW_OP_constu, 1, llvm::dwarf::DW_OP_minus});
-
-      auto *LowerBound =
-          llvm::ConstantAsMetadata::get(llvm::ConstantInt::getSigned(
-              llvm::Type::getInt64Ty(CGM.getLLVMContext()), 0));
-      auto *UpperBound = DBuilder.createExpression(Expr);
-      llvm::Metadata *Subscript = DBuilder.getOrCreateSubrange(
-          /*count*/ nullptr, LowerBound, UpperBound, /*stride*/ nullptr);
-      llvm::DINodeArray SubscriptArray = DBuilder.getOrCreateArray(Subscript);
-      llvm::DIType *ElemTy =
-          getOrCreateType(Info.ElementType, TheCU->getFile());
-
-      auto Align = getTypeAlignIfRequired(BT, CGM.getContext());
-      return DBuilder.createVectorType(/*Size=*/0, Align, ElemTy,
-                                       SubscriptArray);
-    }
-
-#define WASM_REF_TYPE(Name, MangledName, Id, SingletonId, AS)                  \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type,       \
-                                     MangledName, TheCU, TheCU->getFile(), 0); \
-    return SingletonId;                                                        \
-  }
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_OPAQUE_PTR_TYPE(Name, Id, SingletonId, Width, Align, AS)        \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type, Name, \
-                                     TheCU, TheCU->getFile(), 0);              \
-    return SingletonId;                                                        \
-  }
-#define AMDGPU_NAMED_BARRIER_TYPE(Name, Id, SingletonId, Width, Align, Scope)  \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createBasicType(Name, Width, llvm::dwarf::DW_ATE_unsigned); \
-    return SingletonId;                                                        \
-  }
-#define AMDGPU_FEATURE_PREDICATE_TYPE(Name, Id, SingletonId, Width, Align)     \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createBasicType(Name, Width, llvm::dwarf::DW_ATE_boolean);  \
-    return SingletonId;                                                        \
-  }
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    return getOrCreateStructPtrType(Name, SingletonId);
-#include "clang/Basic/SPIRVTypes.def"
   case BuiltinType::UChar:
   case BuiltinType::Char_U:
     Encoding = llvm::dwarf::DW_ATE_unsigned_char;
@@ -1298,19 +1128,6 @@ llvm::DIType *CGDebugInfo::CreateQualifiedType(const FunctionProtoType *F,
   return DBuilder.createQualifiedType(Tag, FromTy);
 }
 
-llvm::DIType *CGDebugInfo::CreateType(const ObjCObjectPointerType *Ty,
-                                      llvm::DIFile *Unit) {
-
-  // The frontend treats 'id' as a typedef to an ObjCObjectType,
-  // whereas 'id<protocol>' is treated as an ObjCPointerType. For the
-  // debug info, we want to emit 'id' in both cases.
-  if (Ty->isObjCQualifiedIdType())
-    return getOrCreateType(CGM.getContext().getObjCIdType(), Unit);
-
-  return CreatePointerLikeType(llvm::dwarf::DW_TAG_pointer_type, Ty,
-                               Ty->getPointeeType(), Unit);
-}
-
 llvm::DIType *CGDebugInfo::CreateType(const PointerType *Ty,
                                       llvm::DIFile *Unit) {
   return CreatePointerLikeType(llvm::dwarf::DW_TAG_pointer_type, Ty,
@@ -1505,17 +1322,6 @@ llvm::DIType *CGDebugInfo::CreatePointerLikeType(llvm::dwarf::Tag Tag,
                                       Align, DWARFAddressSpace, StringRef(),
                                       Annotations);
   }
-}
-
-llvm::DIType *CGDebugInfo::getOrCreateStructPtrType(StringRef Name,
-                                                    llvm::DIType *&Cache) {
-  if (Cache)
-    return Cache;
-  Cache = DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type, Name,
-                                     TheCU, TheCU->getFile(), 0);
-  unsigned Size = CGM.getContext().getTypeSize(CGM.getContext().VoidPtrTy);
-  Cache = DBuilder.createPointerType(Cache, Size);
-  return Cache;
 }
 
 uint64_t CGDebugInfo::collectDefaultElementTypesForBlockPointer(
@@ -1758,12 +1564,9 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
     return llvm::dwarf::DW_CC_LLVM_Win64;
   case CC_X86_64SysV:
     return llvm::dwarf::DW_CC_LLVM_X86_64SysV;
-  case CC_AAPCS:
   case CC_AArch64VectorCall:
   case CC_AArch64SVEPCS:
     return llvm::dwarf::DW_CC_LLVM_AAPCS;
-  case CC_AAPCS_VFP:
-    return llvm::dwarf::DW_CC_LLVM_AAPCS_VFP;
   case CC_IntelOclBicc:
     return llvm::dwarf::DW_CC_LLVM_IntelOclBicc;
   case CC_DeviceKernel:
@@ -1778,27 +1581,8 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
     return llvm::dwarf::DW_CC_LLVM_PreserveAll;
   case CC_X86RegCall:
     return llvm::dwarf::DW_CC_LLVM_X86RegCall;
-  case CC_M68kRTD:
-    return llvm::dwarf::DW_CC_LLVM_M68kRTD;
   case CC_PreserveNone:
     return llvm::dwarf::DW_CC_LLVM_PreserveNone;
-  case CC_RISCVVectorCall:
-    return llvm::dwarf::DW_CC_LLVM_RISCVVectorCall;
-#define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-    return llvm::dwarf::DW_CC_LLVM_RISCVVLSCall;
   }
   return 0;
 }
@@ -3438,85 +3222,6 @@ CGDebugInfo::CreateTypeDefinition(const RecordType *Ty) {
   return {FwdDecl, nullptr};
 }
 
-llvm::DIType *CGDebugInfo::CreateType(const ObjCObjectType *Ty,
-                                      llvm::DIFile *Unit) {
-  // Ignore protocols.
-  return getOrCreateType(Ty->getBaseType(), Unit);
-}
-
-llvm::DIType *CGDebugInfo::CreateType(const ObjCTypeParamType *Ty,
-                                      llvm::DIFile *Unit) {
-  // Ignore protocols.
-  SourceLocation Loc = Ty->getDecl()->getLocation();
-
-  // Use Typedefs to represent ObjCTypeParamType.
-  return DBuilder.createTypedef(
-      getOrCreateType(Ty->getDecl()->getUnderlyingType(), Unit),
-      Ty->getDecl()->getName(), getOrCreateFile(Loc), getLineNumber(Loc),
-      getDeclContextDescriptor(Ty->getDecl()));
-}
-
-/// \return true if Getter has the default name for the property PD.
-static bool hasDefaultGetterName(const ObjCPropertyDecl *PD,
-                                 const ObjCMethodDecl *Getter) {
-  assert(PD);
-  if (!Getter)
-    return true;
-
-  assert(Getter->getDeclName().isObjCZeroArgSelector());
-  return PD->getName() ==
-         Getter->getDeclName().getObjCSelector().getNameForSlot(0);
-}
-
-/// \return true if Setter has the default name for the property PD.
-static bool hasDefaultSetterName(const ObjCPropertyDecl *PD,
-                                 const ObjCMethodDecl *Setter) {
-  assert(PD);
-  if (!Setter)
-    return true;
-
-  assert(Setter->getDeclName().isObjCOneArgSelector());
-  return SelectorTable::constructSetterName(PD->getName()) ==
-         Setter->getDeclName().getObjCSelector().getNameForSlot(0);
-}
-
-llvm::DIType *CGDebugInfo::CreateType(const ObjCInterfaceType *Ty,
-                                      llvm::DIFile *Unit) {
-  ObjCInterfaceDecl *ID = Ty->getDecl();
-  if (!ID)
-    return nullptr;
-
-  auto RuntimeLang = static_cast<llvm::dwarf::SourceLanguage>(
-      TheCU->getSourceLanguage().getUnversionedName());
-
-  // Return a forward declaration if this type was imported from a clang module,
-  // and this is not the compile unit with the implementation of the type (which
-  // may contain hidden ivars).
-  if (DebugTypeExtRefs && ID->isFromASTFile() && ID->getDefinition() &&
-      !ID->getImplementation())
-    return DBuilder.createForwardDecl(
-        llvm::dwarf::DW_TAG_structure_type, ID->getName(),
-        getDeclContextDescriptor(ID), Unit, 0, RuntimeLang);
-
-  // Get overall information about the record type for the debug info.
-  llvm::DIFile *DefUnit = getOrCreateFile(ID->getLocation());
-  unsigned Line = getLineNumber(ID->getLocation());
-
-  // If this is just a forward declaration return a special forward-declaration
-  // debug type since we won't be able to lay out the entire type.
-  ObjCInterfaceDecl *Def = ID->getDefinition();
-  if (!Def || !Def->getImplementation()) {
-    llvm::DIScope *Mod = getParentModuleOrNull(ID);
-    llvm::DIType *FwdDecl = DBuilder.createReplaceableCompositeType(
-        llvm::dwarf::DW_TAG_structure_type, ID->getName(), Mod ? Mod : TheCU,
-        DefUnit, Line, RuntimeLang);
-    ObjCInterfaceCache.push_back(ObjCInterfaceCacheEntry(Ty, FwdDecl, Unit));
-    return FwdDecl;
-  }
-
-  return CreateTypeDefinition(Ty, Unit);
-}
-
 llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
                                                   bool CreateSkeletonCU) {
   // Use the Module pointer as the key into the cache. This is a
@@ -3621,206 +3326,6 @@ llvm::DIModule *CGDebugInfo::getOrCreateModuleRef(ASTSourceDescriptor Mod,
                             RemapPath(IncludePath));
   ModuleCache[M].reset(DIMod);
   return DIMod;
-}
-
-llvm::DIType *CGDebugInfo::CreateTypeDefinition(const ObjCInterfaceType *Ty,
-                                                llvm::DIFile *Unit) {
-  ObjCInterfaceDecl *ID = Ty->getDecl();
-  llvm::DIFile *DefUnit = getOrCreateFile(ID->getLocation());
-  unsigned Line = getLineNumber(ID->getLocation());
-
-  unsigned RuntimeLang = TheCU->getSourceLanguage().getUnversionedName();
-
-  // Bit size, align and offset of the type.
-  uint64_t Size = CGM.getContext().getTypeSize(Ty);
-  auto Align = getTypeAlignIfRequired(Ty, CGM.getContext());
-
-  llvm::DINode::DIFlags Flags = llvm::DINode::FlagZero;
-  if (ID->getImplementation())
-    Flags |= llvm::DINode::FlagObjcClassComplete;
-
-  llvm::DINodeArray Annotations;
-  const auto *RuntimeName = ID->getAttr<ObjCRuntimeNameAttr>();
-  if (RuntimeName && RuntimeName->getMetadataName() != ID->getName()) {
-    llvm::LLVMContext &Ctx = CGM.getLLVMContext();
-    llvm::Metadata *Ops[2] = {
-        llvm::MDString::get(Ctx, "objc_runtime_name"),
-        llvm::MDString::get(Ctx, RuntimeName->getMetadataName())};
-    Annotations = DBuilder.getOrCreateArray({llvm::MDNode::get(Ctx, Ops)});
-  }
-
-  llvm::DIScope *Mod = getParentModuleOrNull(ID);
-  llvm::DICompositeType *RealDecl = DBuilder.createStructType(
-      Mod ? Mod : Unit, ID->getName(), DefUnit, Line, Size, Align, Flags,
-      nullptr, llvm::DINodeArray(), RuntimeLang, /*VTableHolder=*/nullptr,
-      /*UniqueIdentifier=*/"", /*Specification=*/nullptr,
-      /*NumExtraInhabitants=*/0, Annotations);
-
-  QualType QTy(Ty, 0);
-  TypeCache[QTy.getAsOpaquePtr()].reset(RealDecl);
-
-  // Push the struct on region stack.
-  LexicalBlockStack.emplace_back(RealDecl);
-  RegionMap[Ty->getDecl()].reset(RealDecl);
-
-  // Convert all the elements.
-  SmallVector<llvm::Metadata *, 16> EltTys;
-
-  ObjCInterfaceDecl *SClass = ID->getSuperClass();
-  if (SClass) {
-    llvm::DIType *SClassTy =
-        getOrCreateType(CGM.getContext().getObjCInterfaceType(SClass), Unit);
-    if (!SClassTy)
-      return nullptr;
-
-    llvm::DIType *InhTag = DBuilder.createInheritance(RealDecl, SClassTy, 0, 0,
-                                                      llvm::DINode::FlagZero);
-    EltTys.push_back(InhTag);
-  }
-
-  // Create entries for all of the properties.
-  auto AddProperty = [&](const ObjCPropertyDecl *PD) {
-    SourceLocation Loc = PD->getLocation();
-    llvm::DIFile *PUnit = getOrCreateFile(Loc);
-    unsigned PLine = getLineNumber(Loc);
-    ObjCMethodDecl *Getter = PD->getGetterMethodDecl();
-    ObjCMethodDecl *Setter = PD->getSetterMethodDecl();
-    llvm::MDNode *PropertyNode = DBuilder.createObjCProperty(
-        PD->getName(), PUnit, PLine,
-        hasDefaultGetterName(PD, Getter) ? ""
-                                         : getSelectorName(PD->getGetterName()),
-        hasDefaultSetterName(PD, Setter) ? ""
-                                         : getSelectorName(PD->getSetterName()),
-        PD->getPropertyAttributes(), getOrCreateType(PD->getType(), PUnit));
-    EltTys.push_back(PropertyNode);
-  };
-  {
-    // Use 'char' for the isClassProperty bit as DenseSet requires space for
-    // the empty key in the data type (and bool is too small for that).
-    typedef std::pair<char, const IdentifierInfo *> IsClassAndIdent;
-    /// List of already emitted properties. Two distinct class and instance
-    /// properties can share the same identifier (but not two instance
-    /// properties or two class properties).
-    llvm::DenseSet<IsClassAndIdent> PropertySet;
-    /// Returns the IsClassAndIdent key for the given property.
-    auto GetIsClassAndIdent = [](const ObjCPropertyDecl *PD) {
-      return std::make_pair(PD->isClassProperty(), PD->getIdentifier());
-    };
-    for (const ObjCCategoryDecl *ClassExt : ID->known_extensions())
-      for (auto *PD : ClassExt->properties()) {
-        PropertySet.insert(GetIsClassAndIdent(PD));
-        AddProperty(PD);
-      }
-    for (const auto *PD : ID->properties()) {
-      // Don't emit duplicate metadata for properties that were already in a
-      // class extension.
-      if (!PropertySet.insert(GetIsClassAndIdent(PD)).second)
-        continue;
-      AddProperty(PD);
-    }
-  }
-
-  const ASTRecordLayout &RL = CGM.getContext().getASTObjCInterfaceLayout(ID);
-  unsigned FieldNo = 0;
-  for (ObjCIvarDecl *Field = ID->all_declared_ivar_begin(); Field;
-       Field = Field->getNextIvar(), ++FieldNo) {
-    llvm::DIType *FieldTy = getOrCreateType(Field->getType(), Unit);
-    if (!FieldTy)
-      return nullptr;
-
-    StringRef FieldName = Field->getName();
-
-    // Ignore unnamed fields.
-    if (FieldName.empty())
-      continue;
-
-    // Get the location for the field.
-    llvm::DIFile *FieldDefUnit = getOrCreateFile(Field->getLocation());
-    unsigned FieldLine = getLineNumber(Field->getLocation());
-    QualType FType = Field->getType();
-    uint64_t FieldSize = 0;
-    uint32_t FieldAlign = 0;
-
-    if (!FType->isIncompleteArrayType()) {
-
-      // Bit size, align and offset of the type.
-      FieldSize = Field->isBitField() ? Field->getBitWidthValue()
-                                      : CGM.getContext().getTypeSize(FType);
-      FieldAlign = getTypeAlignIfRequired(FType, CGM.getContext());
-    }
-
-    uint64_t FieldOffset;
-    if (CGM.getLangOpts().ObjCRuntime.isNonFragile()) {
-      // We don't know the runtime offset of an ivar if we're using the
-      // non-fragile ABI.  For bitfields, use the bit offset into the first
-      // byte of storage of the bitfield.  For other fields, use zero.
-      if (Field->isBitField()) {
-        FieldOffset =
-            CGM.getObjCRuntime().ComputeBitfieldBitOffset(CGM, ID, Field);
-        FieldOffset %= CGM.getContext().getCharWidth();
-      } else {
-        FieldOffset = 0;
-      }
-    } else {
-      FieldOffset = RL.getFieldOffset(FieldNo);
-    }
-
-    llvm::DINode::DIFlags Flags = llvm::DINode::FlagZero;
-    if (Field->getAccessControl() == ObjCIvarDecl::Protected)
-      Flags = llvm::DINode::FlagProtected;
-    else if (Field->getAccessControl() == ObjCIvarDecl::Private)
-      Flags = llvm::DINode::FlagPrivate;
-    else if (Field->getAccessControl() == ObjCIvarDecl::Public)
-      Flags = llvm::DINode::FlagPublic;
-
-    if (Field->isBitField())
-      Flags |= llvm::DINode::FlagBitField;
-
-    llvm::MDNode *PropertyNode = nullptr;
-    ObjCPropertyDecl *SynthesizedProperty = nullptr;
-    llvm::DIFile *PUnit = nullptr;
-    unsigned PLine = 0;
-    if (ObjCImplementationDecl *ImpD = ID->getImplementation()) {
-      if (ObjCPropertyImplDecl *PImpD =
-              ImpD->FindPropertyImplIvarDecl(Field->getIdentifier())) {
-        if (ObjCPropertyDecl *PD = PImpD->getPropertyDecl()) {
-          SynthesizedProperty = PD;
-          SourceLocation Loc = PD->getLocation();
-          PUnit = getOrCreateFile(Loc);
-          PLine = getLineNumber(Loc);
-          ObjCMethodDecl *Getter = PImpD->getGetterMethodDecl();
-          ObjCMethodDecl *Setter = PImpD->getSetterMethodDecl();
-          PropertyNode = DBuilder.createObjCProperty(
-              PD->getName(), PUnit, PLine,
-              hasDefaultGetterName(PD, Getter)
-                  ? ""
-                  : getSelectorName(PD->getGetterName()),
-              hasDefaultSetterName(PD, Setter)
-                  ? ""
-                  : getSelectorName(PD->getSetterName()),
-              PD->getPropertyAttributes(),
-              getOrCreateType(PD->getType(), PUnit));
-        }
-      }
-    }
-    auto *IvarTy = DBuilder.createObjCIVar(FieldName, FieldDefUnit, FieldLine,
-                                           FieldSize, FieldAlign, FieldOffset,
-                                           Flags, FieldTy, PropertyNode);
-    EltTys.push_back(IvarTy);
-
-    if (SynthesizedProperty) {
-      assert(PUnit && "SynthesizedProperty implies PUnit");
-      EltTys.push_back(DBuilder.createProperty(
-          SynthesizedProperty->getName(), PUnit, PLine,
-          getOrCreateType(SynthesizedProperty->getType(), PUnit), IvarTy));
-    }
-  }
-
-  llvm::DINodeArray Elements = DBuilder.getOrCreateArray(EltTys);
-  DBuilder.replaceArrays(RealDecl, Elements);
-
-  LexicalBlockStack.pop_back();
-  return RealDecl;
 }
 
 llvm::DIType *CGDebugInfo::CreateType(const VectorType *Ty,
@@ -4333,13 +3838,10 @@ llvm::DIType *CGDebugInfo::CreateTypeNode(QualType Ty, llvm::DIFile *Unit) {
   case Type::ConstantMatrix:
     return CreateType(cast<ConstantMatrixType>(Ty), Unit);
   case Type::ObjCObjectPointer:
-    return CreateType(cast<ObjCObjectPointerType>(Ty), Unit);
   case Type::ObjCObject:
-    return CreateType(cast<ObjCObjectType>(Ty), Unit);
   case Type::ObjCTypeParam:
-    return CreateType(cast<ObjCTypeParamType>(Ty), Unit);
   case Type::ObjCInterface:
-    return CreateType(cast<ObjCInterfaceType>(Ty), Unit);
+    llvm_unreachable("Objective-C types cannot show up in debug information");
   case Type::Builtin:
     return CreateType(cast<BuiltinType>(Ty));
   case Type::Complex:
@@ -4838,42 +4340,6 @@ llvm::DISubprogram *CGDebugInfo::getFunctionDeclaration(const Decl *D) {
   return nullptr;
 }
 
-llvm::DISubprogram *CGDebugInfo::getObjCMethodDeclaration(
-    const Decl *D, llvm::DISubroutineType *FnType, unsigned LineNo,
-    llvm::DINode::DIFlags Flags, llvm::DISubprogram::DISPFlags SPFlags) {
-  if (!D || DebugKind <= llvm::codegenoptions::DebugLineTablesOnly)
-    return nullptr;
-
-  const auto *OMD = dyn_cast<ObjCMethodDecl>(D);
-  if (!OMD)
-    return nullptr;
-
-  if (CGM.getCodeGenOpts().DwarfVersion < 5 && !OMD->isDirectMethod())
-    return nullptr;
-
-  if (OMD->isDirectMethod())
-    SPFlags |= llvm::DISubprogram::SPFlagObjCDirect;
-
-  // Starting with DWARF V5 method declarations are emitted as children of
-  // the interface type.
-  auto *ID = dyn_cast_or_null<ObjCInterfaceDecl>(D->getDeclContext());
-  if (!ID)
-    ID = OMD->getClassInterface();
-  if (!ID)
-    return nullptr;
-  QualType QTy(ID->getTypeForDecl(), 0);
-  auto It = TypeCache.find(QTy.getAsOpaquePtr());
-  if (It == TypeCache.end())
-    return nullptr;
-  auto *InterfaceType = cast<llvm::DICompositeType>(It->second);
-  llvm::DISubprogram *FD = DBuilder.createFunction(
-      InterfaceType, getObjCMethodName(OMD), StringRef(),
-      InterfaceType->getFile(), LineNo, FnType, LineNo, Flags, SPFlags);
-  DBuilder.finalizeSubprogram(FD);
-  ObjCMethodCache[ID].push_back({FD, OMD->isDirectMethod()});
-  return FD;
-}
-
 // getOrCreateFunctionType - Construct type. If it is a c++ method, include
 // implicit parameter "this".
 llvm::DISubroutineType *CGDebugInfo::getOrCreateFunctionType(const Decl *D,
@@ -5007,9 +4473,6 @@ void CGDebugInfo::emitFunctionStart(GlobalDecl GD, SourceLocation Loc,
     // Disable KIs if this is a coroutine.
     KeyInstructions =
         KeyInstructions && !isa_and_present<CoroutineBodyStmt>(FD->getBody());
-  } else if (const auto *OMD = dyn_cast<ObjCMethodDecl>(D)) {
-    Name = getObjCMethodName(OMD);
-    Flags |= llvm::DINode::FlagPrototyped;
   } else if (isa<VarDecl>(D) &&
              GD.getDynamicInitKind() != DynamicInitKind::NoStub) {
     // This is a global initializer or atexit destructor for a global variable.
@@ -5056,9 +4519,7 @@ void CGDebugInfo::emitFunctionStart(GlobalDecl GD, SourceLocation Loc,
   llvm::DISubprogram *Decl = nullptr;
   llvm::DINodeArray Annotations = nullptr;
   if (D) {
-    Decl = isa<ObjCMethodDecl>(D)
-               ? getObjCMethodDeclaration(D, DIFnType, LineNo, Flags, SPFlags)
-               : getFunctionDeclaration(D);
+    Decl = getFunctionDeclaration(D);
     Annotations = CollectBTFDeclTagAnnotations(D);
   }
 
@@ -5105,11 +4566,8 @@ void CGDebugInfo::EmitFunctionDecl(GlobalDecl GD, SourceLocation Loc,
     // If there is a DISubprogram for this function available then use it.
     collectFunctionDeclProps(GD, Unit, Name, LinkageName, FDContext,
                              TParamsArray, Flags);
-  } else if (const auto *OMD = dyn_cast<ObjCMethodDecl>(D)) {
-    Name = getObjCMethodName(OMD);
-    Flags |= llvm::DINode::FlagPrototyped;
   } else {
-    llvm_unreachable("not a function or ObjC method");
+    llvm_unreachable("not a function");
   }
   Name.consume_front("\01");
 
@@ -5411,11 +4869,7 @@ llvm::DILocalVariable *CGDebugInfo::EmitDeclare(const VarDecl *VD,
   SmallVector<uint64_t, 13> Expr;
   llvm::DINode::DIFlags Flags = llvm::DINode::FlagZero;
 
-  // While synthesized Objective-C property setters are "artificial" (i.e., they
-  // are not spelled out in source), we want to pretend they are just like a
-  // regular non-compiler generated method. Hence, don't mark explicitly passed
-  // parameters of such methods as artificial.
-  if (VarIsArtificial && !IsObjCSynthesizedPropertyExplicitParameter(VD))
+  if (VarIsArtificial)
     Flags |= llvm::DINode::FlagArtificial;
 
   auto Align = getDeclAlignIfRequired(VD, CGM.getContext());
@@ -6609,40 +6063,6 @@ void CGDebugInfo::setDwoId(uint64_t Signature) {
 }
 
 void CGDebugInfo::finalize() {
-  // Creating types might create further types - invalidating the current
-  // element and the size(), so don't cache/reference them.
-  for (size_t i = 0; i != ObjCInterfaceCache.size(); ++i) {
-    ObjCInterfaceCacheEntry E = ObjCInterfaceCache[i];
-    llvm::DIType *Ty = E.Type->getDecl()->getDefinition()
-                           ? CreateTypeDefinition(E.Type, E.Unit)
-                           : E.Decl;
-    DBuilder.replaceTemporary(llvm::TempDIType(E.Decl), Ty);
-  }
-
-  // Add methods to interface.
-  for (const auto &P : ObjCMethodCache) {
-    if (P.second.empty())
-      continue;
-
-    QualType QTy(P.first->getTypeForDecl(), 0);
-    auto It = TypeCache.find(QTy.getAsOpaquePtr());
-    assert(It != TypeCache.end());
-
-    llvm::DICompositeType *InterfaceDecl =
-        cast<llvm::DICompositeType>(It->second);
-
-    auto CurElts = InterfaceDecl->getElements();
-    SmallVector<llvm::Metadata *, 16> EltTys(CurElts.begin(), CurElts.end());
-
-    // For DWARF v4 or earlier, only add objc_direct methods.
-    for (auto &SubprogramDirect : P.second)
-      if (CGM.getCodeGenOpts().DwarfVersion >= 5 || SubprogramDirect.getInt())
-        EltTys.push_back(SubprogramDirect.getPointer());
-
-    llvm::DINodeArray Elements = DBuilder.getOrCreateArray(EltTys);
-    DBuilder.replaceArrays(InterfaceDecl, Elements);
-  }
-
   for (const auto &P : ReplaceMap) {
     assert(P.second);
     auto *Ty = cast<llvm::DIType>(P.second);
@@ -6778,85 +6198,3 @@ CodeGenFunction::LexicalScope::~LexicalScope() {
   }
 }
 
-static std::string SanitizerHandlerToCheckLabel(SanitizerHandler Handler) {
-  std::string Label;
-  switch (Handler) {
-#define SANITIZER_CHECK(Enum, Name, Version, Msg)                              \
-  case Enum:                                                                   \
-    Label = "__ubsan_check_" #Name;                                            \
-    break;
-
-    LIST_SANITIZER_CHECKS
-#undef SANITIZER_CHECK
-  };
-
-  // Label doesn't require sanitization
-  return Label;
-}
-
-static std::string
-SanitizerOrdinalToCheckLabel(SanitizerKind::SanitizerOrdinal Ordinal) {
-  std::string Label;
-  switch (Ordinal) {
-#define SANITIZER(NAME, ID)                                                    \
-  case SanitizerKind::SO_##ID:                                                 \
-    Label = "__ubsan_check_" NAME;                                             \
-    break;
-#include "clang/Basic/Sanitizers.def"
-  default:
-    llvm_unreachable("unexpected sanitizer kind");
-  }
-
-  // Sanitize label (convert hyphens to underscores; also futureproof against
-  // non-alpha)
-  for (unsigned int i = 0; i < Label.length(); i++)
-    if (!std::isalpha(Label[i]))
-      Label[i] = '_';
-
-  return Label;
-}
-
-llvm::DILocation *CodeGenFunction::SanitizerAnnotateDebugInfo(
-    ArrayRef<SanitizerKind::SanitizerOrdinal> Ordinals,
-    SanitizerHandler Handler) {
-  llvm::DILocation *CheckDebugLoc = Builder.getCurrentDebugLocation();
-  auto *DI = getDebugInfo();
-  if (!DI || !CheckDebugLoc)
-    return CheckDebugLoc;
-  const auto &AnnotateDebugInfo =
-      CGM.getCodeGenOpts().SanitizeAnnotateDebugInfo;
-  if (AnnotateDebugInfo.empty())
-    return CheckDebugLoc;
-
-  std::string Label;
-  if (Ordinals.size() == 1)
-    Label = SanitizerOrdinalToCheckLabel(Ordinals[0]);
-  else
-    Label = SanitizerHandlerToCheckLabel(Handler);
-
-  if (any_of(Ordinals, [&](auto Ord) { return AnnotateDebugInfo.has(Ord); })) {
-    // Use ubsan header file to have the same filename for all checks. There is
-    // nothing special in that file, we just want to make tools to count all
-    // syntetic functions of a check as the same.
-    llvm::DIFile *File = llvm::DIFile::get(CGM.getLLVMContext(),
-                                           /*Filename=*/"ubsan_interface.h",
-                                           /*Directory=*/"sanitizer");
-    return DI->CreateSyntheticInlineAt(CheckDebugLoc, Label, File);
-  }
-
-  return CheckDebugLoc;
-}
-
-SanitizerDebugLocation::SanitizerDebugLocation(
-    CodeGenFunction *CGF, ArrayRef<SanitizerKind::SanitizerOrdinal> Ordinals,
-    SanitizerHandler Handler)
-    : CGF(CGF),
-      Apply(*CGF, CGF->SanitizerAnnotateDebugInfo(Ordinals, Handler)) {
-  assert(!CGF->IsSanitizerScope);
-  CGF->IsSanitizerScope = true;
-}
-
-SanitizerDebugLocation::~SanitizerDebugLocation() {
-  assert(CGF->IsSanitizerScope);
-  CGF->IsSanitizerScope = false;
-}

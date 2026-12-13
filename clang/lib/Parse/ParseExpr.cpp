@@ -46,12 +46,6 @@ Parser::ParseExpression(TypoCorrectionTypeBehavior CorrectionBehavior) {
 }
 
 ExprResult
-Parser::ParseExpressionWithLeadingAt(SourceLocation AtLoc) {
-  ExprResult LHS(ParseObjCAtExpression(AtLoc));
-  return ParseRHSOfBinaryExpression(LHS, prec::Comma);
-}
-
-ExprResult
 Parser::ParseExpressionWithLeadingExtension(SourceLocation ExtLoc) {
   ExprResult LHS(true);
   {
@@ -86,18 +80,6 @@ ExprResult Parser::ParseConditionalExpression() {
       CastParseKind::AnyCastExpr,
       /*isAddressOfOperand=*/false, TypoCorrectionTypeBehavior::AllowNonTypes);
   return ParseRHSOfBinaryExpression(LHS, prec::Conditional);
-}
-
-ExprResult
-Parser::ParseAssignmentExprWithObjCMessageExprStart(SourceLocation LBracLoc,
-                                                    SourceLocation SuperLoc,
-                                                    ParsedType ReceiverType,
-                                                    Expr *ReceiverExpr) {
-  ExprResult R
-    = ParseObjCMessageExpressionBody(LBracLoc, SuperLoc,
-                                     ReceiverType, ReceiverExpr);
-  R = ParsePostfixExpressionSuffix(R);
-  return ParseRHSOfBinaryExpression(R, prec::Assignment);
 }
 
 ExprResult Parser::ParseConstantExpressionInExprEvalContext(
@@ -350,19 +332,6 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
     if (isFoldOperator(NextTokPrec) && Tok.is(tok::ellipsis)) {
       // FIXME: We can't check this via lookahead before we consume the token
       // because that tickles a lexer bug.
-      PP.EnterToken(Tok, /*IsReinject*/true);
-      Tok = OpToken;
-      return LHS;
-    }
-
-    // In Objective-C++, alternative operator tokens can be used as keyword args
-    // in message expressions. Unconsume the token so that it can reinterpreted
-    // as an identifier in ParseObjCMessageExpressionBody. i.e., we support:
-    //   [foo meth:0 and:0];
-    //   [foo not_eq];
-    if (getLangOpts().ObjC && getLangOpts().CPlusPlus &&
-        Tok.isOneOf(tok::colon, tok::r_square) &&
-        OpToken.getIdentifierInfo() != nullptr) {
       PP.EnterToken(Tok, /*IsReinject*/true);
       Tok = OpToken;
       return LHS;
@@ -804,11 +773,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     Res = ParseCXXBoolLiteral();
     break;
 
-  case tok::kw___objc_yes:
-  case tok::kw___objc_no:
-    Res = ParseObjCBoolLiteral();
-    break;
-
   case tok::kw_nullptr:
     if (getLangOpts().CPlusPlus)
       Diag(Tok, diag::warn_cxx98_compat_nullptr);
@@ -913,70 +877,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     // '.'.
     IdentifierInfo &II = *Tok.getIdentifierInfo();
     SourceLocation ILoc = ConsumeToken();
-
-    // Support 'Class.property' and 'super.property' notation.
-    if (getLangOpts().ObjC && Tok.is(tok::period) &&
-        (Actions.getTypeName(II, ILoc, getCurScope()) ||
-         // Allow the base to be 'super' if in an objc-method.
-         (&II == Ident_super && getCurScope()->isInObjcMethodScope()))) {
-      ConsumeToken();
-
-      // Allow either an identifier or the keyword 'class' (in C++).
-      if (Tok.isNot(tok::identifier) &&
-          !(getLangOpts().CPlusPlus && Tok.is(tok::kw_class))) {
-        Diag(Tok, diag::err_expected_property_name);
-        return ExprError();
-      }
-      IdentifierInfo &PropertyName = *Tok.getIdentifierInfo();
-      SourceLocation PropertyLoc = ConsumeToken();
-
-      Res = Actions.ObjC().ActOnClassPropertyRefExpr(II, PropertyName, ILoc,
-                                                     PropertyLoc);
-      break;
-    }
-
-    // In an Objective-C method, if we have "super" followed by an identifier,
-    // the token sequence is ill-formed. However, if there's a ':' or ']' after
-    // that identifier, this is probably a message send with a missing open
-    // bracket. Treat it as such.
-    if (getLangOpts().ObjC && &II == Ident_super && !InMessageExpression &&
-        getCurScope()->isInObjcMethodScope() && Tok.is(tok::identifier) &&
-        (NextToken().is(tok::colon) || NextToken().is(tok::r_square))) {
-      Res = ParseObjCMessageExpressionBody(SourceLocation(), ILoc, nullptr,
-                                           nullptr);
-      break;
-    }
-
-    // If we have an Objective-C class name followed by an identifier
-    // and either ':' or ']', this is an Objective-C class message
-    // send that's missing the opening '['. Recovery
-    // appropriately.
-    if (getLangOpts().ObjC && Tok.is(tok::identifier) && !InMessageExpression) {
-      const Token& Next = NextToken();
-      if (Next.is(tok::colon) || Next.is(tok::r_square))
-        if (ParsedType Typ = Actions.getTypeName(II, ILoc, getCurScope()))
-          if (Typ.get()->isObjCObjectOrInterfaceType()) {
-            // Fake up a Declarator to use with ActOnTypeName.
-            DeclSpec DS(AttrFactory);
-            DS.SetRangeStart(ILoc);
-            DS.SetRangeEnd(ILoc);
-            const char *PrevSpec = nullptr;
-            unsigned DiagID;
-            DS.SetTypeSpecType(TST_typename, ILoc, PrevSpec, DiagID, Typ,
-                               Actions.getASTContext().getPrintingPolicy());
-
-            Declarator DeclaratorInfo(DS, ParsedAttributesView::none(),
-                                      DeclaratorContext::TypeName);
-            TypeResult Ty = Actions.ActOnTypeName(DeclaratorInfo);
-            if (Ty.isInvalid())
-              break;
-
-            Res = ParseObjCMessageExpressionBody(SourceLocation(),
-                                                 SourceLocation(),
-                                                 Ty.get(), nullptr);
-            break;
-          }
-    }
 
     // Make sure to pass down the right value for isAddressOfOperand.
     if (isAddressOfOperand && isPostfixExpressionSuffixStart())
@@ -1170,7 +1070,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   // unary-expression: '__datasizeof' unary-expression
   // unary-expression: '__datasizeof' '(' type-name ')'
   case tok::kw___datasizeof:
-  case tok::kw_vec_step:   // unary-expression: AltiVec 'vec_step' expression
   case tok::kw___builtin_vectorelements:
   case tok::kw__Countof:
     if (NotPrimaryExpression)
@@ -1235,33 +1134,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     Res = ParseCXXThis();
     break;
   case tok::annot_typename:
-    if (isStartOfObjCClassMessageMissingOpenBracket()) {
-      TypeResult Type = getTypeAnnotation(Tok);
-
-      // Fake up a Declarator to use with ActOnTypeName.
-      DeclSpec DS(AttrFactory);
-      DS.SetRangeStart(Tok.getLocation());
-      DS.SetRangeEnd(Tok.getLastLoc());
-
-      const char *PrevSpec = nullptr;
-      unsigned DiagID;
-      DS.SetTypeSpecType(TST_typename, Tok.getAnnotationEndLoc(),
-                         PrevSpec, DiagID, Type,
-                         Actions.getASTContext().getPrintingPolicy());
-
-      Declarator DeclaratorInfo(DS, ParsedAttributesView::none(),
-                                DeclaratorContext::TypeName);
-      TypeResult Ty = Actions.ActOnTypeName(DeclaratorInfo);
-      if (Ty.isInvalid())
-        break;
-
-      ConsumeAnnotationToken();
-      Res = ParseObjCMessageExpressionBody(SourceLocation(), SourceLocation(),
-                                           Ty.get(), nullptr);
-      break;
-    }
-    [[fallthrough]];
-
   case tok::annot_decltype:
   case tok::annot_pack_indexing_type:
   case tok::kw_char:
@@ -1291,7 +1163,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
   case tok::kw_typename:
   case tok::kw_typeof:
   case tok::kw_typeof_unqual:
-  case tok::kw___vector:
   case tok::kw__Accum:
   case tok::kw__Fract:
   case tok::kw__Sat:
@@ -1489,12 +1360,6 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     Res = ParseExpressionTrait();
     break;
 
-  case tok::at: {
-    if (NotPrimaryExpression)
-      *NotPrimaryExpression = true;
-    SourceLocation AtLoc = ConsumeToken();
-    return ParseObjCAtExpression(AtLoc);
-  }
   case tok::caret:
     Res = ParseBlockLiteralExpression();
     break;
@@ -1511,27 +1376,7 @@ Parser::ParseCastExpression(CastParseKind ParseKind, bool isAddressOfOperand,
     goto ExpectedExpression;
   case tok::l_square:
     if (getLangOpts().CPlusPlus) {
-      if (getLangOpts().ObjC) {
-        // C++11 lambda expressions and Objective-C message sends both start with a
-        // square bracket.  There are three possibilities here:
-        // we have a valid lambda expression, we have an invalid lambda
-        // expression, or we have something that doesn't appear to be a lambda.
-        // If we're in the last case, we fall back to ParseObjCMessageExpression.
-        Res = TryParseLambdaExpression();
-        if (!Res.isInvalid() && !Res.get()) {
-          // We assume Objective-C++ message expressions are not
-          // primary-expressions.
-          if (NotPrimaryExpression)
-            *NotPrimaryExpression = true;
-          Res = ParseObjCMessageExpression();
-        }
-        break;
-      }
       Res = ParseLambdaExpression();
-      break;
-    }
-    if (getLangOpts().ObjC) {
-      Res = ParseObjCMessageExpression();
       break;
     }
     [[fallthrough]];
@@ -1593,32 +1438,9 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
   SourceLocation Loc;
   while (true) {
     switch (Tok.getKind()) {
-    case tok::identifier:
-      // If we see identifier: after an expression, and we're not already in a
-      // message send, then this is probably a message send with a missing
-      // opening bracket '['.
-      if (getLangOpts().ObjC && !InMessageExpression &&
-          (NextToken().is(tok::colon) || NextToken().is(tok::r_square))) {
-        LHS = ParseObjCMessageExpressionBody(SourceLocation(), SourceLocation(),
-                                             nullptr, LHS.get());
-        break;
-      }
-      // Fall through; this isn't a message send.
-      [[fallthrough]];
-
     default:  // Not a postfix-expression suffix.
       return LHS;
     case tok::l_square: {  // postfix-expression: p-e '[' expression ']'
-      // If we have a array postfix expression that starts on a new line and
-      // Objective-C is enabled, it is highly likely that the user forgot a
-      // semicolon after the base expression and that the array postfix-expr is
-      // actually another message send.  In this case, do some look-ahead to see
-      // if the contents of the square brackets are obviously not a valid
-      // expression and recover by pretending there is no suffix.
-      if (getLangOpts().ObjC && Tok.isAtStartOfLine() &&
-          isSimpleObjCMessageExpression())
-        return LHS;
-
       // Reject array indices starting with a lambda-expression. '[[' is
       // reserved for attributes.
       if (CheckProhibitedCXX11Attribute()) {
@@ -1662,8 +1484,6 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
     }
 
     case tok::l_paren: { // p-e: p-e '(' argument-expression-list[opt] ')'
-      InMessageExpressionRAIIObject InMessage(*this, false);
-
       BalancedDelimiterTracker PT(*this, tok::l_paren);
       PT.consumeOpen();
       Loc = PT.getOpenLocation();
@@ -1762,19 +1582,7 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       // FIXME: Add support for explicit call of template constructor.
       SourceLocation TemplateKWLoc;
       UnqualifiedId Name;
-      if (getLangOpts().ObjC && OpKind == tok::period &&
-          Tok.is(tok::kw_class)) {
-        // Objective-C++:
-        //   After a '.' in a member access expression, treat the keyword
-        //   'class' as if it were an identifier.
-        //
-        // This hack allows property access to the 'class' method because it is
-        // such a common method name. For other C++ keywords that are
-        // Objective-C method names, one must use the message send syntax.
-        IdentifierInfo *Id = Tok.getIdentifierInfo();
-        SourceLocation Loc = ConsumeToken();
-        Name.setIdentifier(Id, Loc);
-      } else if (ParseUnqualifiedId(
+      if (ParseUnqualifiedId(
                      SS, ObjectType, LHS.get() && LHS.get()->containsErrors(),
                      /*EnteringContext=*/false,
                      /*AllowDestructorName=*/true,
@@ -1787,8 +1595,7 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       if (!LHS.isInvalid())
         LHS = Actions.ActOnMemberAccessExpr(getCurScope(), LHS.get(), OpLoc,
                                             OpKind, SS, TemplateKWLoc, Name,
-                                 CurParsedObjCImpl ? CurParsedObjCImpl->Dcl
-                                                   : nullptr);
+                                            /*ObjCImpDecl=*/nullptr);
       if (!LHS.isInvalid()) {
         if (Tok.is(tok::less))
           checkPotentialAngleBracket(LHS);
@@ -1823,9 +1630,9 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
 
   assert(OpTok.isOneOf(tok::kw_typeof, tok::kw_typeof_unqual, tok::kw_sizeof,
                        tok::kw___datasizeof, tok::kw___alignof, tok::kw_alignof,
-                       tok::kw__Alignof, tok::kw_vec_step,
-                       tok::kw___builtin_vectorelements, tok::kw__Countof) &&
-         "Not a typeof/sizeof/alignof/vec_step expression!");
+                       tok::kw__Alignof, tok::kw___builtin_vectorelements,
+                       tok::kw__Countof) &&
+         "Not a typeof/sizeof/alignof expression!");
 
   ExprResult Operand;
 
@@ -1931,9 +1738,9 @@ Parser::ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
 
 ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
   assert(Tok.isOneOf(tok::kw_sizeof, tok::kw___datasizeof, tok::kw___alignof,
-                     tok::kw_alignof, tok::kw__Alignof, tok::kw_vec_step,
+                     tok::kw_alignof, tok::kw__Alignof,
                      tok::kw___builtin_vectorelements, tok::kw__Countof) &&
-         "Not a sizeof/alignof/vec_step expression!");
+         "Not a sizeof/alignof expression!");
   Token OpTok = Tok;
   ConsumeToken();
 
@@ -2012,9 +1819,6 @@ ExprResult Parser::ParseUnaryExprOrTypeTraitExpression() {
     break;
   case tok::kw___alignof:
     ExprKind = UETT_PreferredAlignOf;
-    break;
-  case tok::kw_vec_step:
-    ExprKind = UETT_VecStep;
     break;
   case tok::kw___datasizeof:
     ExprKind = UETT_DataSizeOf;
@@ -2306,24 +2110,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
   bool isAmbiguousTypeId;
   CastTy = nullptr;
 
-  // Diagnose use of bridge casts in non-arc mode.
-  bool BridgeCast = (getLangOpts().ObjC &&
-                     Tok.isOneOf(tok::kw___bridge,
-                                 tok::kw___bridge_transfer,
-                                 tok::kw___bridge_retained,
-                                 tok::kw___bridge_retain));
-  if (BridgeCast && !getLangOpts().ObjCAutoRefCount) {
-    if (!TryConsumeToken(tok::kw___bridge)) {
-      StringRef BridgeCastName = Tok.getName();
-      SourceLocation BridgeKeywordLoc = ConsumeToken();
-      if (!PP.getSourceManager().isInSystemHeader(BridgeKeywordLoc))
-        Diag(BridgeKeywordLoc, diag::warn_arc_bridge_cast_nonarc)
-          << BridgeCastName
-          << FixItHint::CreateReplacement(BridgeKeywordLoc, "");
-    }
-    BridgeCast = false;
-  }
-
   // None of these cases should fall through with an invalid Result
   // unless they've already reported an error.
   if (ExprType >= ParenParseOption::CompoundStmt && Tok.is(tok::l_brace)) {
@@ -2359,42 +2145,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
         Actions.ActOnStmtExprError();
       }
     }
-  } else if (ExprType >= ParenParseOption::CompoundLiteral && BridgeCast) {
-    tok::TokenKind tokenKind = Tok.getKind();
-    SourceLocation BridgeKeywordLoc = ConsumeToken();
-
-    // Parse an Objective-C ARC ownership cast expression.
-    ObjCBridgeCastKind Kind;
-    if (tokenKind == tok::kw___bridge)
-      Kind = OBC_Bridge;
-    else if (tokenKind == tok::kw___bridge_transfer)
-      Kind = OBC_BridgeTransfer;
-    else if (tokenKind == tok::kw___bridge_retained)
-      Kind = OBC_BridgeRetained;
-    else {
-      // As a hopefully temporary workaround, allow __bridge_retain as
-      // a synonym for __bridge_retained, but only in system headers.
-      assert(tokenKind == tok::kw___bridge_retain);
-      Kind = OBC_BridgeRetained;
-      if (!PP.getSourceManager().isInSystemHeader(BridgeKeywordLoc))
-        Diag(BridgeKeywordLoc, diag::err_arc_bridge_retain)
-          << FixItHint::CreateReplacement(BridgeKeywordLoc,
-                                          "__bridge_retained");
-    }
-
-    TypeResult Ty = ParseTypeName();
-    T.consumeClose();
-    ColonProtection.restore();
-    RParenLoc = T.getCloseLocation();
-
-    ExprResult SubExpr = ParseCastExpression(CastParseKind::AnyCastExpr);
-
-    if (Ty.isInvalid() || SubExpr.isInvalid())
-      return ExprError();
-
-    return Actions.ObjC().ActOnObjCBridgedCast(getCurScope(), OpenLoc, Kind,
-                                               BridgeKeywordLoc, Ty.get(),
-                                               RParenLoc, SubExpr.get());
   } else if (ExprType >= ParenParseOption::CompoundLiteral &&
              isTypeIdInParens(isAmbiguousTypeId)) {
 
@@ -2419,80 +2169,46 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
                               DeclaratorContext::TypeName);
     ParseDeclarator(DeclaratorInfo);
 
-    // If our type is followed by an identifier and either ':' or ']', then
-    // this is probably an Objective-C message send where the leading '[' is
-    // missing. Recover as if that were the case.
-    if (!DeclaratorInfo.isInvalidType() && Tok.is(tok::identifier) &&
-        !InMessageExpression && getLangOpts().ObjC &&
-        (NextToken().is(tok::colon) || NextToken().is(tok::r_square))) {
-      TypeResult Ty;
-      {
-        InMessageExpressionRAIIObject InMessage(*this, false);
-        Ty = Actions.ActOnTypeName(DeclaratorInfo);
-      }
-      Result = ParseObjCMessageExpressionBody(SourceLocation(),
-                                              SourceLocation(),
-                                              Ty.get(), nullptr);
-    } else {
-      // Match the ')'.
-      T.consumeClose();
-      ColonProtection.restore();
-      RParenLoc = T.getCloseLocation();
-      if (ParenBehavior == ParenExprKind::Unknown && Tok.is(tok::l_brace)) {
-        ExprType = ParenParseOption::CompoundLiteral;
-        TypeResult Ty;
-        {
-          InMessageExpressionRAIIObject InMessage(*this, false);
-          Ty = Actions.ActOnTypeName(DeclaratorInfo);
-        }
-        return ParseCompoundLiteralExpression(Ty.get(), OpenLoc, RParenLoc);
-      }
-
-      if (ExprType == ParenParseOption::CastExpr) {
-        // We parsed '(' type-name ')' and the thing after it wasn't a '{'.
-
-        if (DeclaratorInfo.isInvalidType())
-          return ExprError();
-
-        // Note that this doesn't parse the subsequent cast-expression, it just
-        // returns the parsed type to the callee.
-        if (StopIfCastExpr) {
-          TypeResult Ty;
-          {
-            InMessageExpressionRAIIObject InMessage(*this, false);
-            Ty = Actions.ActOnTypeName(DeclaratorInfo);
-          }
-          CastTy = Ty.get();
-          return ExprResult();
-        }
-
-        // Reject the cast of super idiom in ObjC.
-        if (Tok.is(tok::identifier) && getLangOpts().ObjC &&
-            Tok.getIdentifierInfo() == Ident_super &&
-            getCurScope()->isInObjcMethodScope() &&
-            GetLookAheadToken(1).isNot(tok::period)) {
-          Diag(Tok.getLocation(), diag::err_illegal_super_cast)
-            << SourceRange(OpenLoc, RParenLoc);
-          return ExprError();
-        }
-
-        // Parse the cast-expression that follows it next.
-        // TODO: For cast expression with CastTy.
-        Result = ParseCastExpression(
-            /*isUnaryExpression=*/CastParseKind::AnyCastExpr,
-            /*isAddressOfOperand=*/false,
-            TypoCorrectionTypeBehavior::AllowTypes);
-        if (!Result.isInvalid()) {
-          Result = Actions.ActOnCastExpr(getCurScope(), OpenLoc,
-                                         DeclaratorInfo, CastTy,
-                                         RParenLoc, Result.get());
-        }
-        return Result;
-      }
-
-      Diag(Tok, diag::err_expected_lbrace_in_compound_literal);
-      return ExprError();
+    // Match the ')'.
+    T.consumeClose();
+    ColonProtection.restore();
+    RParenLoc = T.getCloseLocation();
+    if (ParenBehavior == ParenExprKind::Unknown && Tok.is(tok::l_brace)) {
+      ExprType = ParenParseOption::CompoundLiteral;
+      TypeResult Ty = Actions.ActOnTypeName(DeclaratorInfo);
+      return ParseCompoundLiteralExpression(Ty.get(), OpenLoc, RParenLoc);
     }
+
+    if (ExprType == ParenParseOption::CastExpr) {
+      // We parsed '(' type-name ')' and the thing after it wasn't a '{'.
+
+      if (DeclaratorInfo.isInvalidType())
+        return ExprError();
+
+      // Note that this doesn't parse the subsequent cast-expression, it just
+      // returns the parsed type to the callee.
+      if (StopIfCastExpr) {
+        TypeResult Ty = Actions.ActOnTypeName(DeclaratorInfo);
+        CastTy = Ty.get();
+        return ExprResult();
+      }
+
+      // Parse the cast-expression that follows it next.
+      // TODO: For cast expression with CastTy.
+      Result = ParseCastExpression(
+          /*isUnaryExpression=*/CastParseKind::AnyCastExpr,
+          /*isAddressOfOperand=*/false,
+          TypoCorrectionTypeBehavior::AllowTypes);
+      if (!Result.isInvalid()) {
+        Result = Actions.ActOnCastExpr(getCurScope(), OpenLoc,
+                                       DeclaratorInfo, CastTy,
+                                       RParenLoc, Result.get());
+      }
+      return Result;
+    }
+
+    Diag(Tok, diag::err_expected_lbrace_in_compound_literal);
+    return ExprError();
   } else if (ExprType >= ParenParseOption::FoldExpr && Tok.is(tok::ellipsis) &&
              isFoldOperator(NextToken().getKind())) {
     ExprType = ParenParseOption::FoldExpr;
@@ -2500,7 +2216,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
   } else if (CorrectionBehavior == TypoCorrectionTypeBehavior::AllowTypes) {
     // FIXME: This should not be predicated on typo correction behavior.
     // Parse the expression-list.
-    InMessageExpressionRAIIObject InMessage(*this, false);
     ExprVector ArgExprs;
 
     if (!ParseSimpleExpressionList(ArgExprs)) {
@@ -2517,8 +2232,6 @@ Parser::ParseParenExpression(ParenParseOption &ExprType, bool StopIfCastExpr,
                                           ArgExprs);
     }
   } else {
-    InMessageExpressionRAIIObject InMessage(*this, false);
-
     Result = ParseExpression(TypoCorrectionTypeBehavior::AllowBoth);
     if (ExprType >= ParenParseOption::FoldExpr &&
         isFoldOperator(Tok.getKind()) && NextToken().is(tok::ellipsis)) {
@@ -2931,11 +2644,6 @@ ExprResult Parser::ParseBlockLiteralExpression() {
   return Result;
 }
 
-ExprResult Parser::ParseObjCBoolLiteral() {
-  tok::TokenKind Kind = Tok.getKind();
-  return Actions.ObjC().ActOnObjCBoolLiteral(ConsumeToken(), Kind);
-}
-
 /// Validate availability spec list, emitting diagnostics if necessary. Returns
 /// true if invalid.
 static bool CheckAvailabilitySpecList(Parser &P,
@@ -3021,10 +2729,9 @@ std::optional<AvailabilitySpec> Parser::ParseAvailabilitySpec() {
 }
 
 ExprResult Parser::ParseAvailabilityCheckExpr(SourceLocation BeginLoc) {
-  assert(Tok.is(tok::kw___builtin_available) ||
-         Tok.isObjCAtKeyword(tok::objc_available));
+  assert(Tok.is(tok::kw___builtin_available));
 
-  // Eat the available or __builtin_available.
+  // Eat the __builtin_available.
   ConsumeToken();
 
   BalancedDelimiterTracker Parens(*this, tok::l_paren);

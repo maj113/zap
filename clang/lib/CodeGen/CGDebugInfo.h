@@ -14,7 +14,6 @@
 #define LLVM_CLANG_LIB_CODEGEN_CGDEBUGINFO_H
 
 #include "CGBuilder.h"
-#include "SanitizerHandler.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExternalASTSource.h"
@@ -43,7 +42,6 @@ class ClassTemplateSpecializationDecl;
 class GlobalDecl;
 class Module;
 class ModuleMap;
-class ObjCInterfaceDecl;
 class UsingDecl;
 class VarDecl;
 enum class DynamicInitKind : unsigned;
@@ -77,13 +75,6 @@ class CGDebugInfo {
   llvm::DIType *ClassTy = nullptr;
   llvm::DICompositeType *ObjTy = nullptr;
   llvm::DIType *SelTy = nullptr;
-#define WASM_TYPE(Name, Id, SingletonId) llvm::DIType *SingletonId = nullptr;
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  llvm::DIType *SingletonId = nullptr;
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId) llvm::DIType *SingletonId = nullptr;
-#include "clang/Basic/SPIRVTypes.def"
 
   /// Cache of previously constructed Types.
   llvm::DenseMap<const void *, llvm::TrackingMDRef> TypeCache;
@@ -106,25 +97,6 @@ class CGDebugInfo {
     }
   };
   PrintingCallbacks PrintCB = {*this};
-
-  struct ObjCInterfaceCacheEntry {
-    const ObjCInterfaceType *Type;
-    llvm::DIType *Decl;
-    llvm::DIFile *Unit;
-    ObjCInterfaceCacheEntry(const ObjCInterfaceType *Type, llvm::DIType *Decl,
-                            llvm::DIFile *Unit)
-        : Type(Type), Decl(Decl), Unit(Unit) {}
-  };
-
-  /// Cache of previously constructed interfaces which may change.
-  llvm::SmallVector<ObjCInterfaceCacheEntry, 32> ObjCInterfaceCache;
-
-  /// Cache of forward declarations for methods belonging to the interface.
-  /// The extra bit on the DISubprogram specifies whether a method is
-  /// "objc_direct".
-  llvm::DenseMap<const ObjCInterfaceDecl *,
-                 std::vector<llvm::PointerIntPair<llvm::DISubprogram *, 1>>>
-      ObjCMethodCache;
 
   /// Cache of references to clang modules and precompiled headers.
   llvm::DenseMap<const Module *, llvm::TrackingMDRef> ModuleCache;
@@ -198,7 +170,6 @@ private:
   llvm::DIType *CreateType(const TypedefType *Ty, llvm::DIFile *Fg);
   llvm::DIType *CreateType(const TemplateSpecializationType *Ty,
                            llvm::DIFile *Fg);
-  llvm::DIType *CreateType(const ObjCObjectPointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const PointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const BlockPointerType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const FunctionType *Ty, llvm::DIFile *F);
@@ -216,13 +187,6 @@ private:
   llvm::DICompositeType *CreateLimitedType(const RecordType *Ty);
   void CollectContainingType(const CXXRecordDecl *RD,
                              llvm::DICompositeType *CT);
-  /// Get Objective-C interface type.
-  llvm::DIType *CreateType(const ObjCInterfaceType *Ty, llvm::DIFile *F);
-  llvm::DIType *CreateTypeDefinition(const ObjCInterfaceType *Ty,
-                                     llvm::DIFile *F);
-  /// Get Objective-C object type.
-  llvm::DIType *CreateType(const ObjCObjectType *Ty, llvm::DIFile *F);
-  llvm::DIType *CreateType(const ObjCTypeParamType *Ty, llvm::DIFile *Unit);
 
   llvm::DIType *CreateType(const VectorType *Ty, llvm::DIFile *F);
   llvm::DIType *CreateType(const ConstantMatrixType *Ty, llvm::DIFile *F);
@@ -269,7 +233,6 @@ private:
   llvm::DINamespace *getOrCreateNamespace(const NamespaceDecl *N);
   llvm::DIType *CreatePointerLikeType(llvm::dwarf::Tag Tag, const Type *Ty,
                                       QualType PointeeTy, llvm::DIFile *F);
-  llvm::DIType *getOrCreateStructPtrType(StringRef Name, llvm::DIType *&Cache);
 
   /// A helper function to create a subprogram for a single member
   /// function GlobalDecl.
@@ -797,17 +760,6 @@ private:
   /// declaration for the given method definition.
   llvm::DISubprogram *getFunctionDeclaration(const Decl *D);
 
-  /// \return          debug info descriptor to the describe method declaration
-  ///                  for the given method definition.
-  /// \param FnType    For Objective-C methods, their type.
-  /// \param LineNo    The declaration's line number.
-  /// \param Flags     The DIFlags for the method declaration.
-  /// \param SPFlags   The subprogram-spcific flags for the method declaration.
-  llvm::DISubprogram *
-  getObjCMethodDeclaration(const Decl *D, llvm::DISubroutineType *FnType,
-                           unsigned LineNo, llvm::DINode::DIFlags Flags,
-                           llvm::DISubprogram::DISPFlags SPFlags);
-
   /// \return debug info descriptor to describe in-class static data
   /// member declaration for the given out-of-class definition.  If D
   /// is an out-of-class definition of a static data member of a
@@ -851,10 +803,6 @@ private:
   /// stored on the side.
   StringRef getFunctionName(const FunctionDecl *FD,
                             bool *NameIsSimplified = nullptr);
-
-  /// Returns the unmangled name of an Objective-C method.
-  /// This is the display name for the debugging info.
-  StringRef getObjCMethodName(const ObjCMethodDecl *FD);
 
   /// Return selector name. This is used for debugging
   /// info.
@@ -1007,19 +955,6 @@ public:
   ~ApplyInlineDebugLocation();
   ApplyInlineDebugLocation(const ApplyInlineDebugLocation &) = delete;
   ApplyInlineDebugLocation &operator=(ApplyInlineDebugLocation &) = delete;
-};
-
-class SanitizerDebugLocation {
-  CodeGenFunction *CGF;
-  ApplyDebugLocation Apply;
-
-public:
-  SanitizerDebugLocation(CodeGenFunction *CGF,
-                         ArrayRef<SanitizerKind::SanitizerOrdinal> Ordinals,
-                         SanitizerHandler Handler);
-  ~SanitizerDebugLocation();
-  SanitizerDebugLocation(const SanitizerDebugLocation &) = delete;
-  SanitizerDebugLocation &operator=(SanitizerDebugLocation &) = delete;
 };
 
 } // namespace CodeGen

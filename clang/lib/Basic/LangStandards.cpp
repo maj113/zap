@@ -25,10 +25,6 @@ StringRef clang::languageToString(Language L) {
     return "C";
   case Language::CXX:
     return "C++";
-  case Language::ObjC:
-    return "Objective-C";
-  case Language::ObjCXX:
-    return "Objective-C++";
   }
 
   llvm_unreachable("unhandled language kind");
@@ -77,10 +73,7 @@ LangStandard::Kind clang::getDefaultLanguageStandard(clang::Language Lang,
   case Language::Asm:
   case Language::C:
     return LangStandard::lang_gnu17;
-  case Language::ObjC:
-    return LangStandard::lang_gnu11;
   case Language::CXX:
-  case Language::ObjCXX:
     return LangStandard::lang_gnucxx17;
   }
   llvm_unreachable("unhandled Language kind!");

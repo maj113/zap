@@ -6326,9 +6326,6 @@ static void ReferenceDllExportedMembers(Sema &S, CXXRecordDecl *Class) {
     }
   } MarkingDllexportedContext(S, Class, ClassAttr->getLocation());
 
-  if (S.Context.getTargetInfo().getTriple().isOSCygMing())
-    S.MarkVTableUsed(Class->getLocation(), Class, true);
-
   for (Decl *Member : Class->decls()) {
     // Skip members that were not marked exported.
     if (!Member->hasAttr<DLLExportAttr>())
@@ -6482,8 +6479,7 @@ void Sema::checkClassLevelDLLAttribute(CXXRecordDecl *Class) {
     return;
   }
 
-  if (Context.getTargetInfo().shouldDLLImportComdatSymbols() &&
-      !ClassAttr->isInherited()) {
+  if (!ClassAttr->isInherited()) {
     // Diagnose dll attributes on members of class with dll attribute.
     for (Decl *Member : Class->decls()) {
       if (!isa<VarDecl>(Member) && !isa<CXXMethodDecl>(Member))
@@ -6517,10 +6513,9 @@ void Sema::checkClassLevelDLLAttribute(CXXRecordDecl *Class) {
   TemplateSpecializationKind TSK = Class->getTemplateSpecializationKind();
 
   // Ignore explicit dllexport on explicit class template instantiation
-  // declarations, except in MinGW mode.
+  // declarations.
   if (ClassExported && !ClassAttr->isInherited() &&
-      TSK == TSK_ExplicitInstantiationDeclaration &&
-      !Context.getTargetInfo().getTriple().isOSCygMing()) {
+      TSK == TSK_ExplicitInstantiationDeclaration) {
     if (auto *DEA = Class->getAttr<DLLExportAttr>()) {
       Class->addAttr(DLLExportOnDeclAttr::Create(Context, DEA->getLoc()));
       Class->dropAttr<DLLExportAttr>();
@@ -6625,17 +6620,6 @@ void Sema::checkClassLevelDLLAttribute(CXXRecordDecl *Class) {
       }
 
       if (MD->isInlined()) {
-        // MinGW does not import or export inline methods. But do it for
-        // template instantiations and inherited constructors (which are
-        // marked inline but must be exported to match MSVC behavior).
-        if (!Context.getTargetInfo().shouldDLLImportComdatSymbols() &&
-            TSK != TSK_ExplicitInstantiationDeclaration &&
-            TSK != TSK_ExplicitInstantiationDefinition) {
-          if (auto *CD = dyn_cast<CXXConstructorDecl>(MD);
-              !CD || !CD->getInheritedConstructor())
-            continue;
-        }
-
         // MSVC versions before 2015 don't export the move assignment operators
         // and move constructor, so don't attempt to import/export them if
         // we have a definition.
@@ -17822,11 +17806,6 @@ VarDecl *Sema::BuildExceptionDeclaration(Scope *S, TypeSourceInfo *TInfo,
   if (!Invalid && (Mode == 0 || !BaseType->isVoidType()) &&
       !BaseType->isDependentType() && RequireCompleteType(Loc, BaseType, DK))
     Invalid = true;
-
-  if (!Invalid && BaseType.isWebAssemblyReferenceType()) {
-    Diag(Loc, diag::err_wasm_reftype_tc) << 1;
-    Invalid = true;
-  }
 
   // Reject catch types that need a cross-AS conversion.
   // cause runtimes don't yet support cross-address-

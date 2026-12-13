@@ -329,8 +329,7 @@ public:
                                         CharUnits VPtrOffset) override;
 
   CGCallee getVirtualFunctionPointer(CodeGenFunction &CGF, GlobalDecl GD,
-                                     Address This, llvm::Type *Ty,
-                                     SourceLocation Loc) override;
+                                     Address This, llvm::Type *Ty) override;
 
   llvm::Value *
   EmitVirtualDestructorCall(CodeGenFunction &CGF, const CXXDestructorDecl *Dtor,
@@ -530,46 +529,6 @@ public:
   // ARM64 libraries are prepared for non-unique RTTI.
   bool shouldRTTIBeUnique() const override { return false; }
 };
-
-class FuchsiaCXXABI final : public ItaniumCXXABI {
-public:
-  explicit FuchsiaCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM) {}
-
-private:
-  bool constructorsAndDestructorsReturnThis() const override { return true; }
-};
-
-class WebAssemblyCXXABI final : public ItaniumCXXABI {
-public:
-  explicit WebAssemblyCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true,
-                      /*UseARMGuardVarABI=*/true) {}
-  void emitBeginCatch(CodeGenFunction &CGF, const CXXCatchStmt *C) override;
-  llvm::CallInst *
-  emitTerminateForUnexpectedException(CodeGenFunction &CGF,
-                                      llvm::Value *Exn) override;
-
-private:
-  bool constructorsAndDestructorsReturnThis() const override { return true; }
-  bool canCallMismatchedFunctionType() const override { return false; }
-};
-
-class XLCXXABI final : public ItaniumCXXABI {
-public:
-  explicit XLCXXABI(CodeGen::CodeGenModule &CGM)
-      : ItaniumCXXABI(CGM) {}
-
-  void registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
-                          llvm::FunctionCallee dtor,
-                          llvm::Constant *addr) override;
-
-  bool useSinitAndSterm() const override { return true; }
-
-private:
-  void emitCXXStermFinalizer(const VarDecl &D, llvm::Function *dtorStub,
-                             llvm::Constant *addr);
-};
 }
 
 CodeGen::CGCXXABI *CodeGen::CreateItaniumCXXABI(CodeGenModule &CGM) {
@@ -584,24 +543,12 @@ CodeGen::CGCXXABI *CodeGen::CreateItaniumCXXABI(CodeGenModule &CGM) {
   case TargetCXXABI::AppleARM64:
     return new AppleARM64CXXABI(CGM);
 
-  case TargetCXXABI::Fuchsia:
-    return new FuchsiaCXXABI(CGM);
-
   // Note that AArch64 uses the generic ItaniumCXXABI class since it doesn't
   // include the other 32-bit ARM oddities: constructor/destructor return values
   // and array cookies.
   case TargetCXXABI::GenericAArch64:
     return new ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true,
                              /*UseARMGuardVarABI=*/true);
-
-  case TargetCXXABI::GenericMIPS:
-    return new ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true);
-
-  case TargetCXXABI::WebAssembly:
-    return new WebAssemblyCXXABI(CGM);
-
-  case TargetCXXABI::XL:
-    return new XLCXXABI(CGM);
 
   case TargetCXXABI::GenericItanium:
     return new ItaniumCXXABI(CGM);
@@ -706,23 +653,6 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
     VTableOffset = Builder.CreateZExt(VTableOffset, CGM.PtrDiffTy);
   }
 
-  // Check the address of the function pointer if CFI on member function
-  // pointers is enabled.
-  llvm::Constant *CheckSourceLocation;
-  llvm::Constant *CheckTypeDesc;
-  bool ShouldEmitCFICheck = CGF.SanOpts.has(SanitizerKind::CFIMFCall) &&
-                            CGM.HasHiddenLTOVisibility(RD);
-
-  if (ShouldEmitCFICheck) {
-    if (const auto *BinOp = dyn_cast<BinaryOperator>(E)) {
-      if (BinOp->isPtrMemOp() &&
-          BinOp->getRHS()
-              ->getType()
-              ->hasPointeeToCFIUncheckedCalleeFunctionType())
-        ShouldEmitCFICheck = false;
-    }
-  }
-
   bool ShouldEmitVFEInfo = CGM.getCodeGenOpts().VirtualFunctionElimination &&
                            CGM.HasHiddenLTOVisibility(RD);
   // TODO: Update this name not to be restricted to WPD only
@@ -736,16 +666,10 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
   llvm::Value *VirtualFn = nullptr;
 
   {
-    auto CheckOrdinal = SanitizerKind::SO_CFIMFCall;
-    auto CheckHandler = SanitizerHandler::CFICheckFail;
-    SanitizerDebugLocation SanScope(&CGF, {CheckOrdinal}, CheckHandler);
-
     llvm::Value *TypeId = nullptr;
-    llvm::Value *CheckResult = nullptr;
 
-    if (ShouldEmitCFICheck || ShouldEmitVFEInfo || ShouldEmitWPDInfo) {
-      // If doing CFI, VFE or WPD, we will need the metadata node to check
-      // against.
+    if (ShouldEmitVFEInfo || ShouldEmitWPDInfo) {
+      // If doing VFE or WPD, we will need the metadata node to check against.
       llvm::Metadata *MD =
           CGM.CreateMetadataIdentifierForVirtualMemPtrType(QualType(MPT, 0));
       TypeId = llvm::MetadataAsValue::get(CGF.getLLVMContext(), MD);
@@ -763,20 +687,19 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
       llvm::Value *CheckedLoad = Builder.CreateCall(
           CGM.getIntrinsic(llvm::Intrinsic::type_checked_load),
           {VFPAddr, llvm::ConstantInt::get(CGM.Int32Ty, 0), TypeId});
-      CheckResult = Builder.CreateExtractValue(CheckedLoad, 1);
+      Builder.CreateExtractValue(CheckedLoad, 1);
       VirtualFn = Builder.CreateExtractValue(CheckedLoad, 0);
     } else {
       // When not doing VFE, emit a normal load, as it allows more
       // optimisations than type.checked.load.
-      if (ShouldEmitCFICheck || ShouldEmitWPDInfo) {
+      if (ShouldEmitWPDInfo) {
         llvm::Value *VFPAddr =
             Builder.CreateGEP(CGF.Int8Ty, VTable, VTableOffset);
         llvm::Intrinsic::ID IID = CGM.HasHiddenLTOVisibility(RD)
                                       ? llvm::Intrinsic::type_test
                                       : llvm::Intrinsic::public_type_test;
 
-        CheckResult =
-            Builder.CreateCall(CGM.getIntrinsic(IID), {VFPAddr, TypeId});
+        Builder.CreateCall(CGM.getIntrinsic(IID), {VFPAddr, TypeId});
       }
 
       if (CGM.getLangOpts().RelativeCXXABIVTables) {
@@ -793,35 +716,7 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
       }
     }
     assert(VirtualFn && "Virtual fuction pointer not created!");
-    assert((!ShouldEmitCFICheck || !ShouldEmitVFEInfo || !ShouldEmitWPDInfo ||
-            CheckResult) &&
-           "Check result required but not created!");
-
-    if (ShouldEmitCFICheck) {
-      // If doing CFI, emit the check.
-      CheckSourceLocation = CGF.EmitCheckSourceLocation(E->getBeginLoc());
-      CheckTypeDesc = CGF.EmitCheckTypeDescriptor(QualType(MPT, 0));
-      llvm::Constant *StaticData[] = {
-          llvm::ConstantInt::get(CGF.Int8Ty, CodeGenFunction::CFITCK_VMFCall),
-          CheckSourceLocation,
-          CheckTypeDesc,
-      };
-
-      if (CGM.getCodeGenOpts().SanitizeTrap.has(SanitizerKind::CFIMFCall)) {
-        CGF.EmitTrapCheck(CheckResult, CheckHandler);
-      } else {
-        llvm::Value *AllVtables = llvm::MetadataAsValue::get(
-            CGM.getLLVMContext(),
-            llvm::MDString::get(CGM.getLLVMContext(), "all-vtables"));
-        llvm::Value *ValidVtable = Builder.CreateCall(
-            CGM.getIntrinsic(llvm::Intrinsic::type_test), {VTable, AllVtables});
-        CGF.EmitCheck(std::make_pair(CheckResult, CheckOrdinal), CheckHandler,
-                      StaticData, {VTable, ValidVtable});
-      }
-
-      FnVirtual = Builder.GetInsertBlock();
-    }
-  } // End of sanitizer scope
+  }
 
   CGF.EmitBranch(FnEnd);
 
@@ -830,42 +725,6 @@ CGCallee ItaniumCXXABI::EmitLoadOfMemberFunctionPointer(
   CGF.EmitBlock(FnNonVirtual);
   llvm::Value *NonVirtualFn =
       Builder.CreateIntToPtr(FnAsInt, CGF.DefaultPtrTy, "memptr.nonvirtualfn");
-
-  // Check the function pointer if CFI on member function pointers is enabled.
-  if (ShouldEmitCFICheck) {
-    CXXRecordDecl *RD = MPT->getMostRecentCXXRecordDecl();
-    if (RD->hasDefinition()) {
-      auto CheckOrdinal = SanitizerKind::SO_CFIMFCall;
-      auto CheckHandler = SanitizerHandler::CFICheckFail;
-      SanitizerDebugLocation SanScope(&CGF, {CheckOrdinal}, CheckHandler);
-
-      llvm::Constant *StaticData[] = {
-          llvm::ConstantInt::get(CGF.Int8Ty, CodeGenFunction::CFITCK_NVMFCall),
-          CheckSourceLocation,
-          CheckTypeDesc,
-      };
-
-      llvm::Value *Bit = Builder.getFalse();
-      for (const CXXRecordDecl *Base : CGM.getMostBaseClasses(RD)) {
-        llvm::Metadata *MD = CGM.CreateMetadataIdentifierForType(
-            getContext().getMemberPointerType(MPT->getPointeeType(),
-                                              /*Qualifier=*/std::nullopt,
-                                              Base->getCanonicalDecl()));
-        llvm::Value *TypeId =
-            llvm::MetadataAsValue::get(CGF.getLLVMContext(), MD);
-
-        llvm::Value *TypeTest =
-            Builder.CreateCall(CGM.getIntrinsic(llvm::Intrinsic::type_test),
-                               {NonVirtualFn, TypeId});
-        Bit = Builder.CreateOr(Bit, TypeTest);
-      }
-
-      CGF.EmitCheck(std::make_pair(Bit, CheckOrdinal), CheckHandler, StaticData,
-                    {NonVirtualFn, llvm::UndefValue::get(CGF.IntPtrTy)});
-
-      FnNonVirtual = Builder.GetInsertBlock();
-    }
-  }
 
   // We're done.
   CGF.EmitBlock(FnEnd);
@@ -2066,7 +1925,6 @@ void ItaniumCXXABI::emitVTableDefinitions(CodeGenVTables &CGVT,
   }
 
   if (CGM.getLangOpts().RelativeCXXABIVTables) {
-    CGVT.RemoveHwasanMetadata(VTable);
     if (!VTable->isDSOLocal())
       CGVT.GenerateRelativeVTableAlias(VTable, VTable->getName());
   }
@@ -2192,8 +2050,7 @@ llvm::GlobalVariable *ItaniumCXXABI::getAddrOfVTable(const CXXRecordDecl *RD,
 CGCallee ItaniumCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
                                                   GlobalDecl GD,
                                                   Address This,
-                                                  llvm::Type *Ty,
-                                                  SourceLocation Loc) {
+                                                  llvm::Type *Ty) {
   llvm::Type *PtrTy = CGM.GlobalsInt8PtrTy;
   auto *MethodDecl = cast<CXXMethodDecl>(GD.getDecl());
   llvm::Value *VTable = CGF.GetVTablePtr(This, PtrTy, MethodDecl->getParent());
@@ -2210,7 +2067,7 @@ CGCallee ItaniumCXXABI::getVirtualFunctionPointer(CodeGenFunction &CGF,
     VFunc = CGF.EmitVTableTypeCheckedLoad(MethodDecl->getParent(), VTable,
                                           PtrTy, ByteOffset);
   } else {
-    CGF.EmitTypeMetadataCodeForVCall(MethodDecl->getParent(), VTable, Loc);
+    CGF.EmitTypeMetadataCodeForVCall(MethodDecl->getParent(), VTable);
 
     llvm::Value *VFuncLoad;
     if (CGM.getLangOpts().RelativeCXXABIVTables) {
@@ -2265,7 +2122,7 @@ llvm::Value *ItaniumCXXABI::EmitVirtualDestructorCall(
   const CGFunctionInfo *FInfo =
       &CGM.getTypes().arrangeCXXStructorDeclaration(GD);
   llvm::FunctionType *Ty = CGF.CGM.getTypes().GetFunctionType(*FInfo);
-  CGCallee Callee = CGCallee::forVirtual(CE, GD, This, Ty);
+  CGCallee Callee = CGCallee::forVirtual(GD, This, Ty);
 
   QualType ThisTy;
   if (CE) {
@@ -2456,8 +2313,6 @@ Address ItaniumCXXABI::InitializeArrayCookie(CodeGenFunction &CGF,
                                              QualType ElementType) {
   assert(requiresArrayCookie(expr));
 
-  unsigned AS = NewPtr.getAddressSpace();
-
   ASTContext &Ctx = getContext();
   CharUnits SizeSize = CGF.getSizeSize();
 
@@ -2474,20 +2329,7 @@ Address ItaniumCXXABI::InitializeArrayCookie(CodeGenFunction &CGF,
 
   // Write the number of elements into the appropriate slot.
   Address NumElementsPtr = CookiePtr.withElementType(CGF.SizeTy);
-  llvm::Instruction *SI = CGF.Builder.CreateStore(NumElements, NumElementsPtr);
-
-  // Handle the array cookie specially in ASan.
-  if (CGM.getLangOpts().Sanitize.has(SanitizerKind::Address) && AS == 0 &&
-      (expr->getOperatorNew()->isReplaceableGlobalAllocationFunction() ||
-       CGM.getCodeGenOpts().SanitizeAddressPoisonCustomArrayCookie)) {
-    // The store to the CookiePtr does not need to be instrumented.
-    SI->setNoSanitizeMetadata();
-    llvm::FunctionType *FTy =
-        llvm::FunctionType::get(CGM.VoidTy, NumElementsPtr.getType(), false);
-    llvm::FunctionCallee F =
-        CGM.CreateRuntimeFunction(FTy, "__asan_poison_cxx_array_cookie");
-    CGF.Builder.CreateCall(F, NumElementsPtr.emitRawPointer(CGF));
-  }
+  CGF.Builder.CreateStore(NumElements, NumElementsPtr);
 
   // Finally, compute a pointer to the actual data buffer by skipping
   // over the cookie completely.
@@ -2504,20 +2346,7 @@ llvm::Value *ItaniumCXXABI::readArrayCookieImpl(CodeGenFunction &CGF,
     numElementsPtr =
       CGF.Builder.CreateConstInBoundsByteGEP(numElementsPtr, numElementsOffset);
 
-  unsigned AS = allocPtr.getAddressSpace();
-  numElementsPtr = numElementsPtr.withElementType(CGF.SizeTy);
-  if (!CGM.getLangOpts().Sanitize.has(SanitizerKind::Address) || AS != 0)
-    return CGF.Builder.CreateLoad(numElementsPtr);
-  // In asan mode emit a function call instead of a regular load and let the
-  // run-time deal with it: if the shadow is properly poisoned return the
-  // cookie, otherwise return 0 to avoid an infinite loop calling DTORs.
-  // We can't simply ignore this load using nosanitize metadata because
-  // the metadata may be lost.
-  llvm::FunctionType *FTy =
-      llvm::FunctionType::get(CGF.SizeTy, CGF.DefaultPtrTy, false);
-  llvm::FunctionCallee F =
-      CGM.CreateRuntimeFunction(FTy, "__asan_load_cxx_array_cookie");
-  return CGF.Builder.CreateCall(F, numElementsPtr.emitRawPointer(CGF));
+  return CGF.Builder.CreateLoad(numElementsPtr.withElementType(CGF.SizeTy));
 }
 
 CharUnits ARMCXXABI::getArrayCookieSizeImpl(QualType elementType) {
@@ -2906,65 +2735,9 @@ static llvm::Function *createGlobalInitOrCleanupFn(CodeGen::CodeGenModule &CGM,
   // priority.
   llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.VoidTy, false);
   llvm::Function *GlobalInitOrCleanupFn = CGM.CreateGlobalInitOrCleanUpFunction(
-      FTy, FnName, CGM.getTypes().arrangeNullaryFunction(), SourceLocation());
+      FTy, FnName, CGM.getTypes().arrangeNullaryFunction());
 
   return GlobalInitOrCleanupFn;
-}
-
-void CodeGenModule::unregisterGlobalDtorsWithUnAtExit() {
-  for (const auto &I : DtorsUsingAtExit) {
-    int Priority = I.first;
-    std::string GlobalCleanupFnName =
-        std::string("__GLOBAL_cleanup_") + llvm::to_string(Priority);
-
-    llvm::Function *GlobalCleanupFn =
-        createGlobalInitOrCleanupFn(*this, GlobalCleanupFnName);
-
-    CodeGenFunction CGF(*this);
-    CGF.StartFunction(GlobalDecl(), getContext().VoidTy, GlobalCleanupFn,
-                      getTypes().arrangeNullaryFunction(), FunctionArgList(),
-                      SourceLocation(), SourceLocation());
-    auto AL = ApplyDebugLocation::CreateArtificial(CGF);
-
-    // Get the destructor function type, void(*)(void).
-    llvm::FunctionType *dtorFuncTy = llvm::FunctionType::get(CGF.VoidTy, false);
-
-    // Destructor functions are run/unregistered in non-ascending
-    // order of their priorities.
-    const llvm::TinyPtrVector<llvm::Function *> &Dtors = I.second;
-    auto itv = Dtors.rbegin();
-    while (itv != Dtors.rend()) {
-      llvm::Function *Dtor = *itv;
-
-      // We're assuming that the destructor function is something we can
-      // reasonably call with the correct CC.
-      llvm::Value *V = CGF.unregisterGlobalDtorWithUnAtExit(Dtor);
-      llvm::Value *NeedsDestruct =
-          CGF.Builder.CreateIsNull(V, "needs_destruct");
-
-      llvm::BasicBlock *DestructCallBlock =
-          CGF.createBasicBlock("destruct.call");
-      llvm::BasicBlock *EndBlock = CGF.createBasicBlock(
-          (itv + 1) != Dtors.rend() ? "unatexit.call" : "destruct.end");
-      // Check if unatexit returns a value of 0. If it does, jump to
-      // DestructCallBlock, otherwise jump to EndBlock directly.
-      CGF.Builder.CreateCondBr(NeedsDestruct, DestructCallBlock, EndBlock);
-
-      CGF.EmitBlock(DestructCallBlock);
-
-      // Emit the call to casted Dtor.
-      llvm::CallInst *CI = CGF.Builder.CreateCall(dtorFuncTy, Dtor);
-      // Make sure the call and the callee agree on calling convention.
-      CI->setCallingConv(Dtor->getCallingConv());
-
-      CGF.EmitBlock(EndBlock);
-
-      itv++;
-    }
-
-    CGF.FinishFunction();
-    AddGlobalDtor(GlobalCleanupFn, Priority);
-  }
 }
 
 void CodeGenModule::registerGlobalDtorsWithAtExit() {
@@ -3002,9 +2775,6 @@ void CodeGenModule::registerGlobalDtorsWithAtExit() {
     CGF.FinishFunction();
     AddGlobalCtor(GlobalInitFn, Priority);
   }
-
-  if (getCXXABI().useSinitAndSterm())
-    unregisterGlobalDtorsWithUnAtExit();
 }
 
 /// Register a global destructor as best as we know how.
@@ -3134,7 +2904,6 @@ void ItaniumCXXABI::EmitThreadLocalInitFuncs(
         llvm::FunctionType::get(CGM.VoidTy, /*isVarArg=*/false);
     const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
     InitFunc = CGM.CreateGlobalInitOrCleanUpFunction(FTy, "__tls_init", FI,
-                                                     SourceLocation(),
                                                      /*TLS=*/true);
     llvm::GlobalVariable *Guard = new llvm::GlobalVariable(
         CGM.getModule(), CGM.Int8Ty, /*isConstant=*/false,
@@ -3375,8 +3144,8 @@ ItaniumCXXABI::getOrCreateVirtualFunctionPointerThunk(const CXXMethodDecl *MD) {
   RequiredArgs Required = RequiredArgs::forPrototypePlus(FPT, /*this*/ 1);
   const CGFunctionInfo &CallInfo =
       CGM.getTypes().arrangeCXXMethodCall(CallArgs, FPT, Required, 0, MD);
-  CGCallee Callee = CGCallee::forVirtual(nullptr, GlobalDecl(MD),
-                                         getThisAddress(CGF), ThunkTy);
+  CGCallee Callee =
+      CGCallee::forVirtual(GlobalDecl(MD), getThisAddress(CGF), ThunkTy);
   llvm::CallBase *CallOrInvoke;
   CGF.EmitCall(CallInfo, Callee, ReturnValueSlot(), CallArgs, &CallOrInvoke,
                /*IsMustTail=*/true, SourceLocation(), true);
@@ -3528,15 +3297,8 @@ static bool ShouldUseExternalRTTIDescriptor(CodeGenModule &CGM,
     // function.
     bool IsDLLImport = RD->hasAttr<DLLImportAttr>();
 
-    // Don't import the RTTI but emit it locally.
-    if (CGM.getTriple().isOSCygMing())
-      return false;
-
-    if (CGM.getVTables().isVTableExternal(RD)) {
-      return IsDLLImport && !CGM.getTriple().isWindowsItaniumEnvironment()
-                 ? false
-                 : true;
-    }
+    if (CGM.getVTables().isVTableExternal(RD))
+      return !IsDLLImport;
     if (IsDLLImport)
       return true;
   }
@@ -3735,13 +3497,7 @@ static llvm::GlobalVariable::LinkageTypes getTypeInfoLinkage(CodeGenModule &CGM,
           cast<CXXRecordDecl>(Record->getDecl())->getDefinitionOrSelf();
       if (RD->hasAttr<WeakAttr>())
         return llvm::GlobalValue::WeakODRLinkage;
-      if (CGM.getTriple().isWindowsItaniumEnvironment())
-        if (RD->hasAttr<DLLImportAttr>() &&
-            ShouldUseExternalRTTIDescriptor(CGM, Ty))
-          return llvm::GlobalValue::ExternalLinkage;
-      // MinGW always uses LinkOnceODRLinkage for type info.
-      if (RD->isDynamicClass() &&
-          !CGM.getContext().getTargetInfo().getTriple().isOSCygMing())
+      if (RD->isDynamicClass())
         return CGM.getVTableLinkage(RD);
     }
 
@@ -3802,11 +3558,9 @@ llvm::Constant *ItaniumRTTIBuilder::BuildTypeInfo(QualType Ty) {
   llvm::GlobalValue::DLLStorageClassTypes DLLStorageClass =
       llvm::GlobalValue::DefaultStorageClass;
   if (auto RD = Ty->getAsCXXRecordDecl()) {
-    if ((CGM.getTriple().isWindowsItaniumEnvironment() &&
-         RD->hasAttr<DLLExportAttr>()) ||
-        (CGM.shouldMapVisibilityToDLLExport(RD) &&
-         !llvm::GlobalValue::isLocalLinkage(Linkage) &&
-         llvmVisibility == llvm::GlobalValue::DefaultVisibility))
+    if (CGM.shouldMapVisibilityToDLLExport(RD) &&
+        !llvm::GlobalValue::isLocalLinkage(Linkage) &&
+        llvmVisibility == llvm::GlobalValue::DefaultVisibility)
       DLLStorageClass = llvm::GlobalValue::DLLExportStorageClass;
   }
   llvmVisibility = getRTTIVisibility(llvmVisibility, DLLStorageClass);
@@ -4073,18 +3827,8 @@ void ItaniumRTTIBuilder::BuildVMIClassTypeInfo(const CXXRecordDecl *RD) {
   //     };
   //   };
 
-  // If we're in mingw and 'long' isn't wide enough for a pointer, use 'long
-  // long' instead of 'long' for __offset_flags. libstdc++abi uses long long on
-  // LLP64 platforms.
-  // FIXME: Consider updating libc++abi to match, and extend this logic to all
-  // LLP64 platforms.
-  QualType OffsetFlagsTy = CGM.getContext().LongTy;
-  const TargetInfo &TI = CGM.getContext().getTargetInfo();
-  if (TI.getTriple().isOSCygMing() &&
-      TI.getPointerWidth(LangAS::Default) > TI.getLongWidth())
-    OffsetFlagsTy = CGM.getContext().LongLongTy;
   llvm::Type *OffsetFlagsLTy =
-      CGM.getTypes().ConvertType(OffsetFlagsTy);
+      CGM.getTypes().ConvertType(CGM.getContext().LongTy);
 
   for (const auto &Base : RD->bases()) {
     // The __base_type member points to the RTTI for the base type.
@@ -4545,23 +4289,8 @@ static void InitCatchParam(CodeGenFunction &CGF,
     if (CatchType->hasPointerRepresentation()) {
       llvm::Value *CastExn =
         CGF.Builder.CreateBitCast(AdjustedExn, LLVMCatchTy, "exn.casted");
-
-      switch (CatchType.getQualifiers().getObjCLifetime()) {
-      case Qualifiers::OCL_Strong:
-        CastExn = CGF.EmitARCRetainNonBlock(CastExn);
-        [[fallthrough]];
-
-      case Qualifiers::OCL_None:
-      case Qualifiers::OCL_ExplicitNone:
-      case Qualifiers::OCL_Autoreleasing:
-        CGF.Builder.CreateStore(CastExn, ParamAddr);
-        return;
-
-      case Qualifiers::OCL_Weak:
-        CGF.EmitARCInitWeak(ParamAddr, CastExn);
-        return;
-      }
-      llvm_unreachable("bad ownership qualifier!");
+      CGF.Builder.CreateStore(CastExn, ParamAddr);
+      return;
     }
 
     // Otherwise, it returns a pointer into the exception object.
@@ -4691,8 +4420,8 @@ static llvm::FunctionCallee getClangCallTerminateFn(CodeGenModule &CGM) {
   const CGFunctionInfo &FI = CGM.getTypes().arrangeBuiltinFunctionDeclaration(
       C.VoidTy, {C.getPointerType(C.CharTy)});
   llvm::FunctionType *fnTy = CGM.getTypes().GetFunctionType(FI);
-  llvm::FunctionCallee fnRef = CGM.CreateRuntimeFunction(
-      fnTy, "__clang_call_terminate", llvm::AttributeList(), /*Local=*/true);
+  llvm::FunctionCallee fnRef =
+      CGM.CreateRuntimeFunction(fnTy, "__clang_call_terminate");
   llvm::Function *fn =
       cast<llvm::Function>(fnRef.getCallee()->stripPointerCasts());
   if (fn->empty()) {
@@ -4767,121 +4496,3 @@ ItaniumCXXABI::getSignedVirtualMemberFunctionPointer(const CXXMethodDecl *MD) {
   return CGM.getMemberFunctionPointer(thunk, funcType);
 }
 
-void WebAssemblyCXXABI::emitBeginCatch(CodeGenFunction &CGF,
-                                       const CXXCatchStmt *C) {
-  if (CGF.getTarget().hasFeature("exception-handling"))
-    CGF.EHStack.pushCleanup<CatchRetScope>(
-        NormalCleanup, cast<llvm::CatchPadInst>(CGF.CurrentFuncletPad));
-  ItaniumCXXABI::emitBeginCatch(CGF, C);
-}
-
-llvm::CallInst *
-WebAssemblyCXXABI::emitTerminateForUnexpectedException(CodeGenFunction &CGF,
-                                                       llvm::Value *Exn) {
-  if (Exn) {
-    assert(CGF.CGM.getLangOpts().CPlusPlus);
-    return CGF.EmitNounwindRuntimeCall(getClangCallTerminateFn(CGF.CGM), Exn);
-  }
-  return CGCXXABI::emitTerminateForUnexpectedException(CGF, Exn);
-}
-
-/// Register a global destructor as best as we know how.
-void XLCXXABI::registerGlobalDtor(CodeGenFunction &CGF, const VarDecl &D,
-                                  llvm::FunctionCallee Dtor,
-                                  llvm::Constant *Addr) {
-  if (D.getTLSKind() != VarDecl::TLS_None) {
-    llvm::PointerType *PtrTy = CGF.DefaultPtrTy;
-
-    // extern "C" int __pt_atexit_np(int flags, int(*)(int,...), ...);
-    llvm::FunctionType *AtExitTy =
-        llvm::FunctionType::get(CGM.IntTy, {CGM.IntTy, PtrTy}, true);
-
-    // Fetch the actual function.
-    llvm::FunctionCallee AtExit =
-        CGM.CreateRuntimeFunction(AtExitTy, "__pt_atexit_np");
-
-    // Create __dtor function for the var decl.
-    llvm::Function *DtorStub = CGF.createTLSAtExitStub(D, Dtor, Addr, AtExit);
-
-    // Register above __dtor with atexit().
-    // First param is flags and must be 0, second param is function ptr
-    llvm::Value *NV = llvm::Constant::getNullValue(CGM.IntTy);
-    CGF.EmitNounwindRuntimeCall(AtExit, {NV, DtorStub});
-
-    // Cannot unregister TLS __dtor so done
-    return;
-  }
-
-  // Create __dtor function for the var decl.
-  llvm::Function *DtorStub =
-      cast<llvm::Function>(CGF.createAtExitStub(D, Dtor, Addr));
-
-  // Register above __dtor with atexit().
-  CGF.registerGlobalDtorWithAtExit(DtorStub);
-
-  // Emit __finalize function to unregister __dtor and (as appropriate) call
-  // __dtor.
-  emitCXXStermFinalizer(D, DtorStub, Addr);
-}
-
-void XLCXXABI::emitCXXStermFinalizer(const VarDecl &D, llvm::Function *dtorStub,
-                                     llvm::Constant *addr) {
-  llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.VoidTy, false);
-  SmallString<256> FnName;
-  {
-    llvm::raw_svector_ostream Out(FnName);
-    getMangleContext().mangleDynamicStermFinalizer(&D, Out);
-  }
-
-  // Create the finalization action associated with a variable.
-  const CGFunctionInfo &FI = CGM.getTypes().arrangeNullaryFunction();
-  llvm::Function *StermFinalizer = CGM.CreateGlobalInitOrCleanUpFunction(
-      FTy, FnName.str(), FI, D.getLocation());
-
-  CodeGenFunction CGF(CGM);
-
-  CGF.StartFunction(GlobalDecl(), CGM.getContext().VoidTy, StermFinalizer, FI,
-                    FunctionArgList(), D.getLocation(),
-                    D.getInit()->getExprLoc());
-
-  // The unatexit subroutine unregisters __dtor functions that were previously
-  // registered by the atexit subroutine. If the referenced function is found,
-  // the unatexit returns a value of 0, meaning that the cleanup is still
-  // pending (and we should call the __dtor function).
-  llvm::Value *V = CGF.unregisterGlobalDtorWithUnAtExit(dtorStub);
-
-  llvm::Value *NeedsDestruct = CGF.Builder.CreateIsNull(V, "needs_destruct");
-
-  llvm::BasicBlock *DestructCallBlock = CGF.createBasicBlock("destruct.call");
-  llvm::BasicBlock *EndBlock = CGF.createBasicBlock("destruct.end");
-
-  // Check if unatexit returns a value of 0. If it does, jump to
-  // DestructCallBlock, otherwise jump to EndBlock directly.
-  CGF.Builder.CreateCondBr(NeedsDestruct, DestructCallBlock, EndBlock);
-
-  CGF.EmitBlock(DestructCallBlock);
-
-  // Emit the call to dtorStub.
-  llvm::CallInst *CI = CGF.Builder.CreateCall(dtorStub);
-
-  // Make sure the call and the callee agree on calling convention.
-  CI->setCallingConv(dtorStub->getCallingConv());
-
-  CGF.EmitBlock(EndBlock);
-
-  CGF.FinishFunction();
-
-  if (auto *IPA = D.getAttr<InitPriorityAttr>()) {
-    CGM.AddCXXPrioritizedStermFinalizerEntry(StermFinalizer,
-                                             IPA->getPriority());
-  } else if (isTemplateInstantiation(D.getTemplateSpecializationKind()) ||
-             getContext().GetGVALinkageForVariable(&D) == GVA_DiscardableODR) {
-    // According to C++ [basic.start.init]p2, class template static data
-    // members (i.e., implicitly or explicitly instantiated specializations)
-    // have unordered initialization. As a consequence, we can put them into
-    // their own llvm.global_dtors entry.
-    CGM.AddCXXStermFinalizerToGlobalDtor(StermFinalizer, 65535);
-  } else {
-    CGM.AddCXXStermFinalizerEntry(StermFinalizer);
-  }
-}

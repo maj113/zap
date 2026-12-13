@@ -262,22 +262,10 @@ protected:
   unsigned HasBuiltinMSVaList : 1;
 
   LLVM_PREFERRED_TYPE(bool)
-  unsigned HasBuiltinZOSVaList : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
   unsigned HasAArch64ACLETypes : 1;
 
   LLVM_PREFERRED_TYPE(bool)
-  unsigned HasRISCVVTypes : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned AllowAMDGPUUnsafeFPAtomics : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
   unsigned HasUnalignedAccess : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned HasAMDGPUTypes : 1;
 
   std::optional<unsigned> MaxBitIntWidth;
 
@@ -1039,21 +1027,9 @@ public:
   /// available on this target.
   bool hasBuiltinMSVaList() const { return HasBuiltinMSVaList; }
 
-  /// Returns whether or not type \c __builtin_zos_va_list type is
-  /// available on this target.
-  bool hasBuiltinZOSVaList() const { return HasBuiltinZOSVaList; }
-
   /// Returns whether or not the AArch64 ACLE built-in types are
   /// available on this target.
   bool hasAArch64ACLETypes() const { return HasAArch64ACLETypes; }
-
-  /// Returns whether or not the AMDGPU built-in types are
-  /// available on this target.
-  bool hasAMDGPUTypes() const { return HasAMDGPUTypes; }
-
-  /// Returns whether or not the RISC-V V built-in types are
-  /// available on this target.
-  bool hasRISCVVTypes() const { return HasRISCVVTypes; }
 
   /// Returns whether the passed in string is a valid clobber in an
   /// inline asm statement.
@@ -1326,8 +1302,7 @@ public:
   /// Does this target aim for semantic compatibility with
   /// Microsoft C++ code using dllimport/export attributes?
   virtual bool shouldDLLImportComdatSymbols() const {
-    return getTriple().isWindowsMSVCEnvironment() ||
-           getTriple().isWindowsItaniumEnvironment();
+    return getTriple().isWindowsMSVCEnvironment();
   }
 
   /// Set forced language options.
@@ -1796,9 +1771,6 @@ public:
 
   /// Whether target allows to overalign ABI-specified preferred alignment
   virtual bool allowsLargerPreferedTypeAlignment() const { return true; }
-
-  /// Whether target defaults to the `power` alignment rules of AIX.
-  virtual bool defaultsToAIXPowerAlignment() const { return false; }
 
   /// \returns Target specific vtbl ptr address space.
   virtual unsigned getVtblPtrAddressSpace() const {
