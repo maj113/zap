@@ -2082,9 +2082,8 @@ static void addDenormalModeAttrs(llvm::DenormalMode FPDenormalMode,
     FuncAttrs.addDenormalFPEnvAttr(FPEnv);
 }
 
-/// Add default attributes to a function, which have merge semantics under
-/// -mlink-builtin-bitcode and should not simply overwrite any existing
-/// attributes in the linked library.
+/// Add the default attributes that merge with a function's own ones (the
+/// denormal modes).
 static void
 addMergableDefaultFunctionAttributes(const CodeGenOptions &CodeGenOpts,
                                      llvm::AttrBuilder &FuncAttrs) {
@@ -2220,90 +2219,6 @@ static void getTrivialDefaultFunctionAttributes(
     TargetInfo::BranchProtectionInfo BPI(LangOpts);
     TargetCodeGenInfo::initBranchProtectionFnAttributes(BPI, FuncAttrs);
   }
-}
-
-/// Merges `target-features` from \TargetOpts and \F, and sets the result in
-/// \FuncAttr
-/// * features from \F are always kept
-/// * a feature from \TargetOpts is kept if itself and its opposite are absent
-/// from \F
-static void
-overrideFunctionFeaturesWithTargetFeatures(llvm::AttrBuilder &FuncAttr,
-                                           const llvm::Function &F,
-                                           const TargetOptions &TargetOpts) {
-  auto FFeatures = F.getFnAttribute("target-features");
-
-  llvm::StringSet<> MergedNames;
-  SmallVector<StringRef> MergedFeatures;
-  MergedFeatures.reserve(TargetOpts.Features.size());
-
-  auto AddUnmergedFeatures = [&](auto &&FeatureRange) {
-    for (StringRef Feature : FeatureRange) {
-      if (Feature.empty())
-        continue;
-      assert(Feature[0] == '+' || Feature[0] == '-');
-      StringRef Name = Feature.drop_front(1);
-      bool Merged = !MergedNames.insert(Name).second;
-      if (!Merged)
-        MergedFeatures.push_back(Feature);
-    }
-  };
-
-  if (FFeatures.isValid())
-    AddUnmergedFeatures(llvm::split(FFeatures.getValueAsString(), ','));
-  AddUnmergedFeatures(TargetOpts.Features);
-
-  if (!MergedFeatures.empty()) {
-    llvm::sort(MergedFeatures);
-    FuncAttr.addAttribute("target-features", llvm::join(MergedFeatures, ","));
-  }
-}
-
-void CodeGen::mergeDefaultFunctionDefinitionAttributes(
-    llvm::Function &F, const CodeGenOptions &CodeGenOpts,
-    const LangOptions &LangOpts, const TargetOptions &TargetOpts,
-    bool WillInternalize) {
-
-  llvm::AttrBuilder FuncAttrs(F.getContext());
-  // Here we only extract the options that are relevant compared to the version
-  // from GetCPUAndFeaturesAttributes.
-  if (!TargetOpts.CPU.empty())
-    FuncAttrs.addAttribute("target-cpu", TargetOpts.CPU);
-  if (!TargetOpts.TuneCPU.empty())
-    FuncAttrs.addAttribute("tune-cpu", TargetOpts.TuneCPU);
-
-  ::getTrivialDefaultFunctionAttributes(F.getName(), F.hasOptNone(),
-                                        CodeGenOpts, LangOpts,
-                                        /*AttrOnCallSite=*/false, FuncAttrs);
-
-  if (!WillInternalize && F.isInterposable()) {
-    // Do not promote "dynamic" denormal-fp-math to this translation unit's
-    // setting for weak functions that won't be internalized. The user has no
-    // real control for how builtin bitcode is linked, so we shouldn't assume
-    // later copies will use a consistent mode.
-    F.addFnAttrs(FuncAttrs);
-    return;
-  }
-
-  llvm::AttributeMask AttrsToRemove;
-
-  llvm::DenormalFPEnv OptsFPEnv(CodeGenOpts.FPDenormalMode,
-                                CodeGenOpts.FP32DenormalMode);
-  llvm::DenormalFPEnv MergedFPEnv =
-      OptsFPEnv.mergeCalleeMode(F.getDenormalFPEnv());
-
-  if (MergedFPEnv == llvm::DenormalFPEnv::getDefault()) {
-    AttrsToRemove.addAttribute(llvm::Attribute::DenormalFPEnv);
-  } else {
-    // Overwrite existing attribute
-    FuncAttrs.addDenormalFPEnvAttr(MergedFPEnv);
-  }
-
-  F.removeFnAttrs(AttrsToRemove);
-
-  overrideFunctionFeaturesWithTargetFeatures(FuncAttrs, F, TargetOpts);
-
-  F.addFnAttrs(FuncAttrs);
 }
 
 void CodeGenModule::getTrivialDefaultFunctionAttributes(

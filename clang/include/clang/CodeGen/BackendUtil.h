@@ -39,8 +39,7 @@ enum BackendAction {
 void emitBackendOutput(CompilerInstance &CI, CodeGenOptions &CGOpts,
                        llvm::Module *M, BackendAction Action,
                        llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
-                       std::unique_ptr<raw_pwrite_stream> OS,
-                       BackendConsumer *BC = nullptr);
+                       std::unique_ptr<raw_pwrite_stream> OS);
 
 void EmbedBitcode(llvm::Module *M, const CodeGenOptions &CGOpts,
                   llvm::MemoryBufferRef Buf);

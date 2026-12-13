@@ -214,7 +214,6 @@ CODEGENOPT(UnrollLoops       , 1, 0, Benign) ///< Control whether loops are unro
 CODEGENOPT(RerollLoops       , 1, 0, Benign) ///< Control whether loops are rerolled.
 CODEGENOPT(NoUseJumpTables   , 1, 0, Benign) ///< Set when -fno-jump-tables is enabled.
 VALUE_CODEGENOPT(UnwindTables, 2, 0, Benign) ///< Unwind tables (1, Benign) or asynchronous unwind tables (2, Benign)
-CODEGENOPT(LinkBitcodePostopt, 1, 0, Benign) ///< Link builtin bitcodes after optimization pipeline.
 CODEGENOPT(VectorizeLoop     , 1, 0, Benign) ///< Run loop vectorizer.
 CODEGENOPT(VectorizeSLP      , 1, 0, Benign) ///< Run SLP vectorizer.
 

@@ -11,7 +11,6 @@
 
 #include "clang/CodeGen/BackendUtil.h"
 #include "clang/CodeGen/CodeGenAction.h"
-#include "clang/CodeGen/ModuleLinker.h"
 #include "clang/CodeGenUtils/BackendDiagnosticHandler.h"
 
 namespace clang {
@@ -24,7 +23,6 @@ class BackendConsumer : public ASTConsumer {
   DiagnosticsEngine &Diags;
   const CodeGenOptions &CodeGenOpts;
   const TargetOptions &TargetOpts;
-  const LangOptions &LangOpts;
   std::unique_ptr<raw_pwrite_stream> AsmOutStream;
   ASTContext *Context = nullptr;
   IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS;
@@ -32,8 +30,6 @@ class BackendConsumer : public ASTConsumer {
   BackendAction Action;
 
   std::unique_ptr<CodeGenerator> Gen;
-
-  SmallVector<LinkModule, 4> LinkModules;
 
   // Translates LLVM backend diagnostics into clang diagnostics; shared with
   // CIR so that both LLVM-emitting pipelines report backend diagnostics
@@ -43,9 +39,8 @@ class BackendConsumer : public ASTConsumer {
 public:
   BackendConsumer(CompilerInstance &CI, BackendAction Action,
                   IntrusiveRefCntPtr<llvm::vfs::FileSystem> VFS,
-                  llvm::LLVMContext &C, SmallVector<LinkModule, 4> LinkModules,
-                  StringRef InFile, std::unique_ptr<raw_pwrite_stream> OS,
-                  llvm::Module *CurLinkModule = nullptr);
+                  llvm::LLVMContext &C, StringRef InFile,
+                  std::unique_ptr<raw_pwrite_stream> OS);
 
   llvm::Module *getModule() const;
   std::unique_ptr<llvm::Module> takeModule();
@@ -65,8 +60,6 @@ public:
   void AssignInheritanceModel(CXXRecordDecl *RD) override;
   void HandleVTable(CXXRecordDecl *RD) override;
 
-  // Links each entry in LinkModules into our module.  Returns true on error.
-  bool LinkInModules(llvm::Module *M);
   /// Create an llvm::DiagnosticHandler that routes LLVM backend diagnostics
   /// through this consumer's clang diagnostics.
   std::unique_ptr<llvm::DiagnosticHandler> createDiagnosticHandler();

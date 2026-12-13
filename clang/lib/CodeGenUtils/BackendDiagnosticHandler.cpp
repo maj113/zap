@@ -572,9 +572,6 @@ void BackendDiagnosticConsumer::handleDiagnostics(const DiagnosticInfo &DI) {
       return;
     ComputeDiagID(Severity, backend_resource_limit, DiagID);
     break;
-  case DK_Linker:
-    ComputeDiagID(Severity, linking_module, DiagID);
-    break;
   case llvm::DK_OptimizationRemark:
     // Optimization remarks are always handled completely by this
     // handler. There is no generic way of emitting them.
@@ -643,12 +640,6 @@ void BackendDiagnosticConsumer::handleDiagnostics(const DiagnosticInfo &DI) {
     raw_string_ostream Stream(MsgStorage);
     DiagnosticPrinterRawOStream DP(Stream);
     DI.print(DP);
-  }
-
-  if (DI.getKind() == DK_Linker) {
-    assert(CurLinkModule && "CurLinkModule must be set for linker diagnostics");
-    Diags.Report(DiagID) << CurLinkModule->getModuleIdentifier() << MsgStorage;
-    return;
   }
 
   // Report the backend message using the usual diagnostic mechanism.
