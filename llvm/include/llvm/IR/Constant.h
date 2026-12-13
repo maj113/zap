@@ -75,10 +75,6 @@ public:
   /// getAllOnesValue.
   LLVM_ABI bool isAllOnesValue() const;
 
-  /// Return true if the value is what would be returned by
-  /// getZeroValueForNegation.
-  LLVM_ABI bool isNegativeZeroValue() const;
-
   /// Return true if the value is not the smallest signed value, or,
   /// for vectors, does not contain smallest signed value elements.
   LLVM_ABI bool isNotMinSignedValue() const;

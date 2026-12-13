@@ -390,33 +390,6 @@ static ConstantAsMetadata *getConstantOrNull(Constant *C) {
   return nullptr;
 }
 
-DIDerivedType *DIBuilder::createVariantMemberType(
-    DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNumber,
-    uint64_t SizeInBits, uint32_t AlignInBits, uint64_t OffsetInBits,
-    Constant *Discriminant, DINode::DIFlags Flags, DIType *Ty) {
-  // "ExtraData" is overloaded for bit fields and for variants, so
-  // make sure to disallow this.
-  assert((Flags & DINode::FlagBitField) == 0);
-  return DIDerivedType::get(
-      VMContext, dwarf::DW_TAG_member, Name, File, LineNumber,
-      getNonCompileUnitScope(Scope), Ty, SizeInBits, AlignInBits, OffsetInBits,
-      std::nullopt, std::nullopt, Flags, getConstantOrNull(Discriminant));
-}
-
-DIDerivedType *DIBuilder::createVariantMemberType(DIScope *Scope,
-                                                  DINodeArray Elements,
-                                                  Constant *Discriminant,
-                                                  DIType *Ty) {
-  auto *V = DICompositeType::get(VMContext, dwarf::DW_TAG_variant, {}, nullptr,
-                                 0, getNonCompileUnitScope(Scope), {},
-                                 (uint64_t)0, 0, (uint64_t)0, DINode::FlagZero,
-                                 Elements, 0, {}, nullptr);
-
-  trackIfUnresolved(V);
-  return createVariantMemberType(Scope, {}, nullptr, 0, 0, 0, 0, Discriminant,
-                                 DINode::FlagZero, V);
-}
-
 DIDerivedType *DIBuilder::createBitFieldMemberType(
     DIScope *Scope, StringRef Name, DIFile *File, unsigned LineNumber,
     Metadata *SizeInBits, Metadata *OffsetInBits, uint64_t StorageOffsetInBits,
@@ -496,27 +469,6 @@ DIBuilder::createTemplateParameterPack(DIScope *Context, StringRef Name,
   return createTemplateValueParameterHelper(
       VMContext, dwarf::DW_TAG_GNU_template_parameter_pack, Context, Name, Ty,
       false, Val.get());
-}
-
-DICompositeType *DIBuilder::createClassType(
-    DIScope *Context, StringRef Name, DIFile *File, unsigned LineNumber,
-    uint64_t SizeInBits, uint32_t AlignInBits, uint64_t OffsetInBits,
-    DINode::DIFlags Flags, DIType *DerivedFrom, DINodeArray Elements,
-    unsigned RunTimeLang, DIType *VTableHolder, MDNode *TemplateParams,
-    StringRef UniqueIdentifier, DINodeArray Annotations) {
-  assert((!Context || isa<DIScope>(Context)) &&
-         "createClassType should be called with a valid Context");
-
-  auto *R = DICompositeType::get(
-      VMContext, dwarf::DW_TAG_class_type, Name, File, LineNumber,
-      getNonCompileUnitScope(Context), DerivedFrom, SizeInBits, AlignInBits,
-      OffsetInBits, Flags, Elements, RunTimeLang, /*EnumKind=*/std::nullopt,
-      VTableHolder, cast_or_null<MDTuple>(TemplateParams), UniqueIdentifier,
-      nullptr, nullptr, nullptr, nullptr, nullptr, Annotations);
-  trackIfUnresolved(R);
-  if (isa_and_nonnull<DILocalScope>(Context))
-    getSubprogramNodesTrackingVector(Context).emplace_back(R);
-  return R;
 }
 
 DICompositeType *DIBuilder::createStructType(

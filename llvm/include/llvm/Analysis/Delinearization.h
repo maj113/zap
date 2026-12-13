@@ -133,9 +133,6 @@ LLVM_ABI bool findFixedSizeArrayDimensions(ScalarEvolution &SE,
 /// Different from the normal delinearization, this function assumes that NO
 /// terms exist in the \p Expr. In other words, it assumes that the all step
 /// values are constant.
-///
-/// This function is intended to replace getIndexExpressionsFromGEP. They rely
-/// on the GEP source element type so that will be removed in the future.
 LLVM_ABI bool
 delinearizeFixedSizeArray(ScalarEvolution &SE, const SCEV *Expr,
                           SmallVectorImpl<const SCEV *> &Subscripts,
@@ -148,20 +145,6 @@ delinearizeFixedSizeArray(ScalarEvolution &SE, const SCEV *Expr,
 LLVM_ABI bool validateDelinearizationResult(ScalarEvolution &SE,
                                             ArrayRef<const SCEV *> Sizes,
                                             ArrayRef<const SCEV *> Subscripts);
-
-/// Gathers the individual index expressions from a GEP instruction.
-///
-/// This function optimistically assumes the GEP references into a fixed size
-/// array. If this is actually true, this function returns a list of array
-/// subscript expressions in \p Subscripts and a list of SCEV expressions
-/// describing the size of the individual array dimensions in \p Sizes. Both
-/// lists have either equal length or the size list is one element shorter in
-/// case there is no known size available for the outermost array dimension.
-/// Returns true if successful and false otherwise.
-LLVM_ABI bool
-getIndexExpressionsFromGEP(ScalarEvolution &SE, const GetElementPtrInst *GEP,
-                           SmallVectorImpl<const SCEV *> &Subscripts,
-                           SmallVectorImpl<const SCEV *> &Sizes);
 } // namespace llvm
 
 #endif // LLVM_ANALYSIS_DELINEARIZATION_H

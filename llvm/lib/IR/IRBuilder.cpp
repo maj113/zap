@@ -65,40 +65,6 @@ void IRBuilderBase::SetInstDebugLocation(Instruction *I) const {
   I->setDebugLoc(StoredDL.orElse(I->getDebugLoc()));
 }
 
-Value *IRBuilderBase::CreateAggregateCast(Value *V, Type *DestTy) {
-  Type *SrcTy = V->getType();
-  if (SrcTy == DestTy)
-    return V;
-
-  if (SrcTy->isAggregateType()) {
-    unsigned NumElements;
-    if (SrcTy->isStructTy()) {
-      assert(DestTy->isStructTy() && "Expected StructType");
-      assert(SrcTy->getStructNumElements() == DestTy->getStructNumElements() &&
-             "Expected StructTypes with equal number of elements");
-      NumElements = SrcTy->getStructNumElements();
-    } else {
-      assert(SrcTy->isArrayTy() && DestTy->isArrayTy() && "Expected ArrayType");
-      assert(SrcTy->getArrayNumElements() == DestTy->getArrayNumElements() &&
-             "Expected ArrayTypes with equal number of elements");
-      NumElements = SrcTy->getArrayNumElements();
-    }
-
-    Value *Result = PoisonValue::get(DestTy);
-    for (unsigned I = 0; I < NumElements; ++I) {
-      Type *ElementTy = SrcTy->isStructTy() ? DestTy->getStructElementType(I)
-                                            : DestTy->getArrayElementType();
-      Value *Element =
-          CreateAggregateCast(CreateExtractValue(V, ArrayRef(I)), ElementTy);
-
-      Result = CreateInsertValue(Result, Element, ArrayRef(I));
-    }
-    return Result;
-  }
-
-  return CreateBitOrPointerCast(V, DestTy);
-}
-
 Value *IRBuilderBase::CreateBitPreservingCastChain(const DataLayout &DL,
                                                    Value *V, Type *NewTy) {
   Type *OldTy = V->getType();
@@ -274,20 +240,6 @@ CallInst *IRBuilderBase::CreateMemSetInline(Value *Dst, MaybeAlign DstAlign,
 
   if (DstAlign)
     CI->setDestAlignment(*DstAlign);
-  CI->setAAMetadata(AAInfo);
-  return CI;
-}
-
-CallInst *IRBuilderBase::CreateElementUnorderedAtomicMemSet(
-    Value *Ptr, Value *Val, Value *Size, Align Alignment, uint32_t ElementSize,
-    const AAMDNodes &AAInfo) {
-
-  Value *Ops[] = {Ptr, Val, Size, getInt32(ElementSize)};
-  Type *Tys[] = {Ptr->getType(), Size->getType()};
-
-  auto *CI = cast<AnyMemSetInst>(CreateIntrinsicWithoutFolding(
-      Intrinsic::memset_element_unordered_atomic, Tys, Ops));
-  CI->setDestAlignment(Alignment);
   CI->setAAMetadata(AAInfo);
   return CI;
 }
@@ -944,23 +896,6 @@ static SmallVector<int, 8> getSpliceMask(int64_t Imm, unsigned NumElts) {
   for (unsigned I = 0; I < NumElts; ++I)
     Mask.push_back(Idx + I);
   return Mask;
-}
-
-Value *IRBuilderBase::CreateVectorSpliceLeft(Value *V1, Value *V2,
-                                             Value *Offset, const Twine &Name) {
-  assert(isa<VectorType>(V1->getType()) && "Unexpected type");
-  assert(V1->getType() == V2->getType() &&
-         "Splice expects matching operand types!");
-
-  // Emit a shufflevector for fixed vectors with a constant offset
-  if (auto *COffset = dyn_cast<ConstantInt>(Offset))
-    if (auto *FVTy = dyn_cast<FixedVectorType>(V1->getType()))
-      return CreateShuffleVector(
-          V1, V2,
-          getSpliceMask(COffset->getZExtValue(), FVTy->getNumElements()));
-
-  return CreateIntrinsic(Intrinsic::vector_splice_left, V1->getType(),
-                         {V1, V2, Offset}, {}, Name);
 }
 
 Value *IRBuilderBase::CreateVectorSpliceRight(Value *V1, Value *V2,

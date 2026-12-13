@@ -341,12 +341,6 @@ public:
   createDVRDeclare(Value *Address, DILocalVariable *DV, DIExpression *Expr,
                    const DILocation *DI, DbgVariableRecord &InsertBefore);
 
-  LLVM_ABI static DbgVariableRecord *
-  createDVRDeclareValue(Value *Address, DILocalVariable *DV, DIExpression *Expr,
-                        const DILocation *DI);
-  LLVM_ABI static DbgVariableRecord *
-  createDVRDeclareValue(Value *Address, DILocalVariable *DV, DIExpression *Expr,
-                        const DILocation *DI, DbgVariableRecord &InsertBefore);
 
   /// Iterator for ValueAsMetadata that internally uses direct pointer iteration
   /// over either a ValueAsMetadata* or a ValueAsMetadata**, dereferencing to the

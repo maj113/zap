@@ -4630,17 +4630,6 @@ const SCEV *ScalarEvolution::getNoopOrSignExtend(const SCEV *V, Type *Ty) {
   return getSignExtendExpr(V, Ty);
 }
 
-const SCEV *ScalarEvolution::getNoopOrAnyExtend(const SCEV *V, Type *Ty) {
-  Type *SrcTy = V->getType();
-  assert(SrcTy->isIntOrPtrTy() && Ty->isIntOrPtrTy() &&
-         "Cannot noop or any extend with non-integer arguments!");
-  assert(getTypeSizeInBits(SrcTy) <= getTypeSizeInBits(Ty) &&
-         "getNoopOrAnyExtend cannot truncate!");
-  if (getTypeSizeInBits(SrcTy) == getTypeSizeInBits(Ty))
-    return V;  // No conversion
-  return getAnyExtendExpr(V, Ty);
-}
-
 const SCEV *ScalarEvolution::getTruncateOrNoop(const SCEV *V, Type *Ty) {
   Type *SrcTy = V->getType();
   assert(SrcTy->isIntOrPtrTy() && Ty->isIntOrPtrTy() &&
