@@ -27,7 +27,7 @@
 #include "llvm/ADT/simple_ilist.h"
 #include <cassert>
 #include <cstddef>
-#include <iterator>
+#include <utility>
 
 namespace llvm {
 
@@ -298,7 +298,7 @@ public:
     auto I = N.getIterator();
     if (I == begin())
       return nullptr;
-    return &*std::prev(I);
+    return &*--I;
   }
   /// Get the previous node, or \c nullptr for the list head.
   const_pointer getPrevNode(const_reference N) const {
@@ -307,7 +307,7 @@ public:
 
   /// Get the next node, or \c nullptr for the list tail.
   pointer getNextNode(reference N) const {
-    auto Next = std::next(N.getIterator());
+    auto Next = ++N.getIterator();
     if (Next == end())
       return nullptr;
     return &*Next;

@@ -18,8 +18,7 @@
 #include "llvm/ADT/Hashing.h"
 #include "llvm/ADT/bit.h"
 #include "llvm/Support/Compiler.h"
-#include <optional>
-#include <string>
+#include "llvm/Support/Freestanding.h"
 #include <tuple>
 
 namespace llvm {
@@ -88,30 +87,34 @@ public:
   unsigned getMajor() const { return Major; }
 
   /// Retrieve the minor version number, if provided.
-  std::optional<unsigned> getMinor() const {
+  template <typename Optional = std::optional<unsigned>>
+  Optional getMinor() const {
     if (!HasMinor)
-      return std::nullopt;
+      return Optional();
     return Minor;
   }
 
   /// Retrieve the subminor version number, if provided.
-  std::optional<unsigned> getSubminor() const {
+  template <typename Optional = std::optional<unsigned>>
+  Optional getSubminor() const {
     if (!HasSubminor)
-      return std::nullopt;
+      return Optional();
     return Subminor;
   }
 
   /// Retrieve the build version number, if provided.
-  std::optional<unsigned> getBuild() const {
+  template <typename Optional = std::optional<unsigned>>
+  Optional getBuild() const {
     if (!HasBuild)
-      return std::nullopt;
+      return Optional();
     return Build;
   }
 
   /// Retrieve the subbuild version number, if provided.
-  std::optional<unsigned> getSubbuild() const {
+  template <typename Optional = std::optional<unsigned>>
+  Optional getSubbuild() const {
     if (!HasSubbuild)
-      return std::nullopt;
+      return Optional();
     return Subbuild;
   }
 

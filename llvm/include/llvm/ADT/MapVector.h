@@ -23,7 +23,7 @@
 #include "llvm/Support/Compiler.h"
 #include <cassert>
 #include <cstddef>
-#include <iterator>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -292,7 +292,7 @@ private:
                             std::forward_as_tuple(std::forward<Ts>(Args)...));
         if (Vector.size() > N)
           makeBig();
-        return {std::prev(end()), true};
+        return {end() - 1, true};
       }
 
     auto [It, Inserted] = Map.try_emplace(Key);
@@ -301,7 +301,7 @@ private:
       Vector.emplace_back(std::piecewise_construct,
                           std::forward_as_tuple(std::forward<KeyArgT>(Key)),
                           std::forward_as_tuple(std::forward<Ts>(Args)...));
-      return {std::prev(end()), true};
+      return {end() - 1, true};
     }
     return {begin() + It->second, false};
   }

@@ -14,7 +14,7 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Compiler.h"
-#include <string>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -32,7 +32,11 @@ public:
   StringRef save(const char *S) { return save(StringRef(S)); }
   LLVM_ABI StringRef save(StringRef S);
   LLVM_ABI StringRef save(const Twine &S);
-  StringRef save(const std::string &S) { return save(StringRef(S)); }
+  template <typename String,
+            typename = enable_if_t<detail::IsCharString<String>>>
+  StringRef save(const String &S) {
+    return save(StringRef(S));
+  }
 };
 
 /// Saves strings in the provided stable storage and returns a StringRef with a
@@ -54,7 +58,11 @@ public:
   StringRef save(const char *S) { return save(StringRef(S)); }
   LLVM_ABI StringRef save(StringRef S);
   LLVM_ABI StringRef save(const Twine &S);
-  StringRef save(const std::string &S) { return save(StringRef(S)); }
+  template <typename String,
+            typename = enable_if_t<detail::IsCharString<String>>>
+  StringRef save(const String &S) {
+    return save(StringRef(S));
+  }
 };
 
 } // namespace llvm
