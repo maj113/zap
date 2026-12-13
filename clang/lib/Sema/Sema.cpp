@@ -343,9 +343,7 @@ void Sema::Initialize() {
     return;
 
   // Initialize predefined 128-bit integer types, if needed.
-  if (Context.getTargetInfo().hasInt128Type() ||
-      (Context.getAuxTargetInfo() &&
-       Context.getAuxTargetInfo()->hasInt128Type())) {
+  if (Context.getTargetInfo().hasInt128Type()) {
     // If either of the 128-bit integer types are unavailable to name lookup,
     // define them now.
     DeclarationName Int128 = &Context.Idents.get("__int128_t");
@@ -397,9 +395,7 @@ void Sema::Initialize() {
     addImplicitTypedef("size_t", Context.getSizeType());
   }
 
-  if (Context.getTargetInfo().hasAArch64ACLETypes() ||
-      (Context.getAuxTargetInfo() &&
-       Context.getAuxTargetInfo()->hasAArch64ACLETypes())) {
+  if (Context.getTargetInfo().hasAArch64ACLETypes()) {
 #define SVE_TYPE(Name, Id, SingletonId)                                        \
   addImplicitTypedef(#Name, Context.SingletonId);
 #define NEON_VECTOR_TYPE(Name, BaseType, ElBits, NumEls, VectorKind)           \
@@ -414,9 +410,7 @@ void Sema::Initialize() {
 #include "clang/Basic/RISCVVTypes.def"
   }
 
-  if (Context.getTargetInfo().hasAMDGPUTypes() ||
-      (Context.getAuxTargetInfo() &&
-       (Context.getAuxTargetInfo()->hasAMDGPUTypes()))) {
+  if (Context.getTargetInfo().hasAMDGPUTypes()) {
 #define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
   addImplicitTypedef(Name, Context.SingletonId);
 #include "clang/Basic/AMDGPUTypes.def"

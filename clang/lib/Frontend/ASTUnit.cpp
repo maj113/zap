@@ -758,8 +758,7 @@ std::unique_ptr<ASTUnit> ASTUnit::LoadFromASTFile(
   //
   // FIXME: We shouldn't need to do this, the target should be immutable once
   // created. This complexity should be lifted elsewhere.
-  AST->Target->adjust(AST->PP->getDiagnostics(), *AST->LangOpts,
-                      /*AuxTarget=*/nullptr);
+  AST->Target->adjust(AST->PP->getDiagnostics(), *AST->LangOpts);
 
   // Initialize the preprocessor.
   AST->PP->Initialize(*AST->Target);

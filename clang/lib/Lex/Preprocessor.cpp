@@ -191,18 +191,13 @@ Preprocessor::~Preprocessor() {
     delete &HeaderInfo;
 }
 
-void Preprocessor::Initialize(const TargetInfo &Target,
-                              const TargetInfo *AuxTarget) {
+void Preprocessor::Initialize(const TargetInfo &Target) {
   assert((!this->Target || this->Target == &Target) &&
          "Invalid override of target information");
   this->Target = &Target;
 
-  assert((!this->AuxTarget || this->AuxTarget == AuxTarget) &&
-         "Invalid override of aux target information.");
-  this->AuxTarget = AuxTarget;
-
   // Initialize information about built-ins.
-  BuiltinInfo->InitializeTarget(Target, AuxTarget);
+  BuiltinInfo->InitializeTarget(Target);
   HeaderInfo.setTarget(Target);
 
   // Populate the identifier table with info about keywords for the current language.

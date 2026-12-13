@@ -3240,20 +3240,15 @@ static void handleCodeModelAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   if (!S.checkStringLiteralArgumentAttr(AL, 0, Str, &LiteralLoc))
     return;
 
-  SmallVector<llvm::Triple, 2> Triples = {
-      S.Context.getTargetInfo().getTriple()};
-  if (auto *aux = S.Context.getAuxTargetInfo())
-    Triples.push_back(aux->getTriple());
-
-  auto SupportedTripleIt = llvm::find_if(Triples, IsTripleSupported);
-  if (SupportedTripleIt == Triples.end()) {
+  llvm::Triple Triple = S.Context.getTargetInfo().getTriple();
+  if (!IsTripleSupported(Triple)) {
     S.Diag(LiteralLoc, diag::warn_unknown_attribute_ignored) << AL;
     return;
   }
 
   llvm::CodeModel::Model CM;
   if (!CodeModelAttr::ConvertStrToModel(Str, CM) ||
-      !isValidCodeModelAttr(*SupportedTripleIt, Str)) {
+      !isValidCodeModelAttr(Triple, Str)) {
     S.Diag(LiteralLoc, diag::err_attr_codemodel_arg) << Str;
     return;
   }

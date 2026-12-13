@@ -92,12 +92,6 @@ class CompilerInstance : public ModuleLoader {
   /// The target being compiled for.
   IntrusiveRefCntPtr<TargetInfo> Target;
 
-  /// Options for the auxiliary target.
-  std::unique_ptr<TargetOptions> AuxTargetOpts;
-
-  /// Auxiliary Target info.
-  IntrusiveRefCntPtr<TargetInfo> AuxTarget;
-
   /// The file manager.
   IntrusiveRefCntPtr<FileManager> FileMgr;
 
@@ -415,16 +409,7 @@ public:
   /// Replace the current Target.
   void setTarget(TargetInfo *Value);
 
-  /// @}
-  /// @name AuxTarget Info
-  /// @{
-
-  TargetInfo *getAuxTarget() const { return AuxTarget.get(); }
-
-  /// Replace the current AuxTarget.
-  void setAuxTarget(TargetInfo *Value);
-
-  // Create Target and AuxTarget based on current options
+  // Create Target based on current options
   bool createTarget();
 
   /// @}

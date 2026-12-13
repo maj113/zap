@@ -10239,22 +10239,9 @@ unsigned ConvertBuiltinIDToX86BuiltinID(const ASTContext &Ctx,
   if (BuiltinOp < Builtin::FirstTSBuiltin)
     return BuiltinOp;
 
-  // Determine the target that owns this builtin, translating an auxiliary ID
-  // back to its canonical value.
-  const TargetInfo *OwningTarget;
-  if (Ctx.BuiltinInfo.isAuxBuiltinID(BuiltinOp)) {
-    OwningTarget = Ctx.getAuxTargetInfo();
-    BuiltinOp = Ctx.BuiltinInfo.getAuxBuiltinID(BuiltinOp);
-  } else {
-    OwningTarget = &Ctx.getTargetInfo();
-  }
-
-  if (!OwningTarget)
-    return 0;
-
   // x86 and x86_64 share a single builtin set and are the only architectures
   // whose target-specific builtins the constant evaluators currently fold.
-  switch (OwningTarget->getTriple().getArch()) {
+  switch (Ctx.getTargetInfo().getTriple().getArch()) {
   case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return BuiltinOp;

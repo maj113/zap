@@ -46,15 +46,11 @@ static_assert(std::size(BuiltinInfos) == NumBuiltins);
 
 std::pair<const Builtin::InfosShard &, const Builtin::Info &>
 Builtin::Context::getShardAndInfo(unsigned ID) const {
-  assert((ID < (Builtin::FirstTSBuiltin + NumTargetBuiltins +
-                NumAuxTargetBuiltins)) &&
+  assert((ID < (Builtin::FirstTSBuiltin + NumTargetBuiltins)) &&
          "Invalid builtin ID!");
 
   ArrayRef<InfosShard> Shards = BuiltinShards;
-  if (isAuxBuiltinID(ID)) {
-    Shards = AuxTargetShards;
-    ID = getAuxBuiltinID(ID) - Builtin::FirstTSBuiltin;
-  } else if (ID >= Builtin::FirstTSBuiltin) {
+  if (ID >= Builtin::FirstTSBuiltin) {
     Shards = TargetShards;
     ID -= Builtin::FirstTSBuiltin;
   }
@@ -122,18 +118,12 @@ const char *Builtin::Context::getRequiredFeatures(unsigned ID) const {
 
 Builtin::Context::Context() : BuiltinShards{{&BuiltinStrings, BuiltinInfos}} {}
 
-void Builtin::Context::InitializeTarget(const TargetInfo &Target,
-                                        const TargetInfo *AuxTarget) {
+void Builtin::Context::InitializeTarget(const TargetInfo &Target) {
   assert(TargetShards.empty() && "Already initialized target?");
   assert(NumTargetBuiltins == 0 && "Already initialized target?");
   TargetShards = Target.getTargetBuiltins();
   for (const auto &Shard : TargetShards)
     NumTargetBuiltins += Shard.Infos.size();
-  if (AuxTarget) {
-    AuxTargetShards = AuxTarget->getTargetBuiltins();
-    for (const auto &Shard : AuxTargetShards)
-      NumAuxTargetBuiltins += Shard.Infos.size();
-  }
 }
 
 bool Builtin::Context::isBuiltinFunc(llvm::StringRef FuncName) {
@@ -306,13 +296,6 @@ void Builtin::Context::initializeBuiltins(IdentifierTable &Table,
       for (const auto &I : Shard.Infos) {
         if (builtinIsSupported(*Shard.Strings, I, LangOpts))
           Table.get(getBuiltinNameInto(Shard, I, NameBuf)).setBuiltinID(ID);
-        ++ID;
-      }
-
-    // Step #3: Register target-specific builtins for AuxTarget.
-    for (const auto &Shard : AuxTargetShards)
-      for (const auto &I : Shard.Infos) {
-        Table.get(getBuiltinNameInto(Shard, I, NameBuf)).setBuiltinID(ID);
         ++ID;
       }
   }
