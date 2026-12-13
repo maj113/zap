@@ -1066,13 +1066,13 @@ const char *ConversionSpecifier::toString() const {
   return nullptr;
 }
 
-std::optional<ConversionSpecifier>
-ConversionSpecifier::getStandardSpecifier() const {
+bool ConversionSpecifier::getStandardSpecifier(
+    ConversionSpecifier &Standard) const {
   ConversionSpecifier::Kind NewKind;
 
   switch (getKind()) {
   default:
-    return std::nullopt;
+    return false;
   case DArg:
     NewKind = dArg;
     break;
@@ -1084,9 +1084,9 @@ ConversionSpecifier::getStandardSpecifier() const {
     break;
   }
 
-  ConversionSpecifier FixedCS(*this);
-  FixedCS.setKind(NewKind);
-  return FixedCS;
+  Standard = *this;
+  Standard.setKind(NewKind);
+  return true;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1409,18 +1409,18 @@ bool FormatSpecifier::hasStandardLengthConversionCombination() const {
   return true;
 }
 
-std::optional<LengthModifier>
-FormatSpecifier::getCorrectedLengthModifier() const {
+bool FormatSpecifier::getCorrectedLengthModifier(
+    LengthModifier &Corrected) const {
   if (CS.isAnyIntArg() || CS.getKind() == ConversionSpecifier::nArg) {
     if (LM.getKind() == LengthModifier::AsLongDouble ||
         LM.getKind() == LengthModifier::AsQuad) {
-      LengthModifier FixedLM(LM);
-      FixedLM.setKind(LengthModifier::AsLongLong);
-      return FixedLM;
+      Corrected = LM;
+      Corrected.setKind(LengthModifier::AsLongLong);
+      return true;
     }
   }
 
-  return std::nullopt;
+  return false;
 }
 
 bool FormatSpecifier::namedTypeToLengthModifier(ASTContext &Ctx, QualType QT,

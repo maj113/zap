@@ -7919,16 +7919,16 @@ void CheckFormatHandler::HandleInvalidLengthModifier(
   CharSourceRange LMRange = getSpecifierRange(LM.getStart(), LM.getLength());
 
   // See if we know how to fix this length modifier.
-  std::optional<LengthModifier> FixedLM = FS.getCorrectedLengthModifier();
-  if (FixedLM) {
+  LengthModifier FixedLM;
+  if (FS.getCorrectedLengthModifier(FixedLM)) {
     EmitFormatDiagnostic(S.PDiag(DiagID) << LM.toString() << CS.toString(),
                          getLocationOfByte(LM.getStart()),
                          /*IsStringLocation*/ true,
                          getSpecifierRange(startSpecifier, specifierLen));
 
     S.Diag(getLocationOfByte(LM.getStart()), diag::note_format_fix_specifier)
-        << FixedLM->toString()
-        << FixItHint::CreateReplacement(LMRange, FixedLM->toString());
+        << FixedLM.toString()
+        << FixItHint::CreateReplacement(LMRange, FixedLM.toString());
 
   } else {
     FixItHint Hint;
@@ -7951,8 +7951,8 @@ void CheckFormatHandler::HandleNonStandardLengthModifier(
   CharSourceRange LMRange = getSpecifierRange(LM.getStart(), LM.getLength());
 
   // See if we know how to fix this length modifier.
-  std::optional<LengthModifier> FixedLM = FS.getCorrectedLengthModifier();
-  if (FixedLM) {
+  LengthModifier FixedLM;
+  if (FS.getCorrectedLengthModifier(FixedLM)) {
     EmitFormatDiagnostic(S.PDiag(diag::warn_format_non_standard)
                              << LM.toString() << 0,
                          getLocationOfByte(LM.getStart()),
@@ -7960,8 +7960,8 @@ void CheckFormatHandler::HandleNonStandardLengthModifier(
                          getSpecifierRange(startSpecifier, specifierLen));
 
     S.Diag(getLocationOfByte(LM.getStart()), diag::note_format_fix_specifier)
-        << FixedLM->toString()
-        << FixItHint::CreateReplacement(LMRange, FixedLM->toString());
+        << FixedLM.toString()
+        << FixItHint::CreateReplacement(LMRange, FixedLM.toString());
 
   } else {
     EmitFormatDiagnostic(S.PDiag(diag::warn_format_non_standard)
@@ -7978,8 +7978,8 @@ void CheckFormatHandler::HandleNonStandardConversionSpecifier(
   using namespace analyze_format_string;
 
   // See if we know how to fix this conversion specifier.
-  std::optional<ConversionSpecifier> FixedCS = CS.getStandardSpecifier();
-  if (FixedCS) {
+  ConversionSpecifier FixedCS;
+  if (CS.getStandardSpecifier(FixedCS)) {
     EmitFormatDiagnostic(S.PDiag(diag::warn_format_non_standard)
                              << CS.toString() << /*conversion specifier*/ 1,
                          getLocationOfByte(CS.getStart()),
@@ -7988,8 +7988,8 @@ void CheckFormatHandler::HandleNonStandardConversionSpecifier(
 
     CharSourceRange CSRange = getSpecifierRange(CS.getStart(), CS.getLength());
     S.Diag(getLocationOfByte(CS.getStart()), diag::note_format_fix_specifier)
-        << FixedCS->toString()
-        << FixItHint::CreateReplacement(CSRange, FixedCS->toString());
+        << FixedCS.toString()
+        << FixItHint::CreateReplacement(CSRange, FixedCS.toString());
   } else {
     EmitFormatDiagnostic(S.PDiag(diag::warn_format_non_standard)
                              << CS.toString() << /*conversion specifier*/ 1,
