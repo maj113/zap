@@ -319,10 +319,8 @@ struct format_provider<
       S = FloatStyle::Fixed;
 
     std::optional<size_t> Precision = parseNumericPrecision(Style);
-    if (!Precision)
-      Precision = getDefaultPrecision(S);
-
-    write_double(Stream, static_cast<double>(V), S, Precision);
+    write_double(Stream, static_cast<double>(V), S,
+                 Precision ? *Precision : getDefaultPrecision(S));
   }
 };
 
