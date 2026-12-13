@@ -23,8 +23,7 @@ public:
   ASTDumper(raw_ostream &OS, const ASTContext &Context, bool ShowColors)
       : NodeDumper(OS, Context, ShowColors) {}
 
-  ASTDumper(raw_ostream &OS, bool ShowColors)
-      : NodeDumper(OS, ShowColors) {}
+  ASTDumper(raw_ostream &OS, bool ShowColors) : NodeDumper(OS, ShowColors) {}
 
   TextNodeDumper &doGetNodeDelegate() { return NodeDumper; }
 

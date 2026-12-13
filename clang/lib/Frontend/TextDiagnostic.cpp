@@ -956,25 +956,6 @@ void TextDiagnostic::emitIncludeLocation(FullSourceLoc Loc, PresumedLoc PLoc) {
     OS << "In included file:\n";
 }
 
-void TextDiagnostic::emitImportLocation(FullSourceLoc Loc, PresumedLoc PLoc,
-                                        StringRef ModuleName) {
-  if (DiagOpts.ShowLocation && PLoc.isValid())
-    OS << "In module '" << ModuleName << "' imported from "
-       << PLoc.getFilename() << ':' << PLoc.getLine() << ":\n";
-  else
-    OS << "In module '" << ModuleName << "':\n";
-}
-
-void TextDiagnostic::emitBuildingModuleLocation(FullSourceLoc Loc,
-                                                PresumedLoc PLoc,
-                                                StringRef ModuleName) {
-  if (DiagOpts.ShowLocation && PLoc.isValid())
-    OS << "While building module '" << ModuleName << "' imported from "
-      << PLoc.getFilename() << ':' << PLoc.getLine() << ":\n";
-  else
-    OS << "While building module '" << ModuleName << "':\n";
-}
-
 /// Find the suitable set of lines to show to include a set of ranges.
 static std::optional<std::pair<unsigned, unsigned>>
 findLinesForRange(const CharSourceRange &R, FileID FID,
