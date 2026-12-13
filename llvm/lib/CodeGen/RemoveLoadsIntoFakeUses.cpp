@@ -32,7 +32,6 @@
 #include "llvm/IR/Function.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/Support/Debug.h"
-#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 
