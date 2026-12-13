@@ -472,52 +472,52 @@ struct UndefinedDiag {
 
 // Linker generated sections which can be used as inputs.
 struct InStruct {
-  std::unique_ptr<BssSection> bss;
-  std::unique_ptr<BssSection> bssRelRo;
-  std::unique_ptr<BuildIdSection> buildId;
-  std::unique_ptr<EhFrameHeader> ehFrameHdr;
-  std::unique_ptr<EhFrameSection> ehFrame;
-  std::unique_ptr<GnuHashTableSection> gnuHashTab;
-  std::unique_ptr<GotPltSection> gotPlt;
-  std::unique_ptr<GotSection> got;
-  std::unique_ptr<HashTableSection> hashTab;
-  std::unique_ptr<IgotPltSection> igotPlt;
-  std::unique_ptr<IpltSection> iplt;
-  std::unique_ptr<MemtagAndroidNote> memtagAndroidNote;
-  std::unique_ptr<MemtagGlobalDescriptors> memtagGlobalDescriptors;
-  std::unique_ptr<PackageMetadataNote> packageMetadataNote;
-  std::unique_ptr<PltSection> plt;
-  std::unique_ptr<RelocationBaseSection> relaDyn;
-  std::unique_ptr<RelocationBaseSection> relaPlt;
-  std::unique_ptr<RelrBaseSection> relrAuthDyn;
-  std::unique_ptr<RelrBaseSection> relrDyn;
-  std::unique_ptr<RelroPaddingSection> relroPadding;
-  std::unique_ptr<StringTableSection> dynStrTab;
-  std::unique_ptr<SymbolTableBaseSection> dynSymTab;
-  std::unique_ptr<SyntheticSection> dynamic;
-  std::unique_ptr<SyntheticSection> gnuProperty;
-  std::unique_ptr<SyntheticSection> gnuStack;
-  std::unique_ptr<SyntheticSection> ibtPlt;
-  std::unique_ptr<SyntheticSection> verNeed;
-  std::unique_ptr<VersionDefinitionSection> verDef;
-  std::unique_ptr<VersionTableSection> verSym;
+  BssSection *bss = nullptr;
+  BssSection *bssRelRo = nullptr;
+  BuildIdSection *buildId = nullptr;
+  EhFrameHeader *ehFrameHdr = nullptr;
+  EhFrameSection *ehFrame = nullptr;
+  GnuHashTableSection *gnuHashTab = nullptr;
+  GotPltSection *gotPlt = nullptr;
+  GotSection *got = nullptr;
+  HashTableSection *hashTab = nullptr;
+  IgotPltSection *igotPlt = nullptr;
+  IpltSection *iplt = nullptr;
+  MemtagAndroidNote *memtagAndroidNote = nullptr;
+  MemtagGlobalDescriptors *memtagGlobalDescriptors = nullptr;
+  PackageMetadataNote *packageMetadataNote = nullptr;
+  PltSection *plt = nullptr;
+  RelocationBaseSection *relaDyn = nullptr;
+  RelocationBaseSection *relaPlt = nullptr;
+  RelrBaseSection *relrAuthDyn = nullptr;
+  RelrBaseSection *relrDyn = nullptr;
+  RelroPaddingSection *relroPadding = nullptr;
+  StringTableSection *dynStrTab = nullptr;
+  SymbolTableBaseSection *dynSymTab = nullptr;
+  SyntheticSection *dynamic = nullptr;
+  SyntheticSection *gnuProperty = nullptr;
+  SyntheticSection *gnuStack = nullptr;
+  SyntheticSection *ibtPlt = nullptr;
+  SyntheticSection *verNeed = nullptr;
+  VersionDefinitionSection *verDef = nullptr;
+  VersionTableSection *verSym = nullptr;
 
   // Non-SHF_ALLOC sections
-  std::unique_ptr<SyntheticSection> debugNames;
-  std::unique_ptr<GdbIndexSection> gdbIndex;
-  std::unique_ptr<StringTableSection> shStrTab;
-  std::unique_ptr<StringTableSection> strTab;
-  std::unique_ptr<SymbolTableBaseSection> symTab;
-  std::unique_ptr<SymtabShndxSection> symTabShndx;
-  std::unique_ptr<SyntheticSection> dynDbg;
-  std::unique_ptr<SyntheticSection> dynDbgNote;
+  SyntheticSection *debugNames = nullptr;
+  GdbIndexSection *gdbIndex = nullptr;
+  StringTableSection *shStrTab = nullptr;
+  StringTableSection *strTab = nullptr;
+  SymbolTableBaseSection *symTab = nullptr;
+  SymtabShndxSection *symTabShndx = nullptr;
+  SyntheticSection *dynDbg = nullptr;
+  SyntheticSection *dynDbgNote = nullptr;
 };
 
 struct Ctx : CommonLinkerContext {
   Config arg;
   LinkerDriver driver;
   LinkerScript *script;
-  std::unique_ptr<TargetInfo> target;
+  TargetInfo *target = nullptr;
 
   // These variables are initialized by Writer and should not be used before
   // Writer is initialized.
@@ -525,8 +525,8 @@ struct Ctx : CommonLinkerContext {
   PhdrEntry *tlsPhdr = nullptr;
   SmallVector<std::unique_ptr<PhdrEntry>, 0> phdrs;
   struct OutSections {
-    std::unique_ptr<OutputSection> elfHeader;
-    std::unique_ptr<OutputSection> programHeaders;
+    OutputSection *elfHeader = nullptr;
+    OutputSection *programHeaders = nullptr;
     OutputSection *preinitArray = nullptr;
     OutputSection *initArray = nullptr;
     OutputSection *finiArray = nullptr;
@@ -567,7 +567,7 @@ struct Ctx : CommonLinkerContext {
     Defined *tlsModuleBase;
   };
   ElfSym sym{};
-  std::unique_ptr<SymbolTable> symtab;
+  SymbolTable *symtab = nullptr;
   SmallVector<Symbol *, 0> synthesizedSymbols;
   // ifunc resolver symbol clones for IRELATIVE. Linker relaxation adjusts
   // these.

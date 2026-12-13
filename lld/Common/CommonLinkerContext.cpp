@@ -8,7 +8,6 @@
 
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/ErrorHandler.h"
-#include "lld/Common/Memory.h"
 
 using namespace llvm;
 using namespace lld;
@@ -29,14 +28,11 @@ CommonLinkerContext::CommonLinkerContext() {
 }
 
 CommonLinkerContext::~CommonLinkerContext() {
-  // Explicitly call the destructors since we created the objects with placement
-  // new in SpecificAlloc::create().
-  for (auto &it : instances)
-    it.second->~SpecificAllocBase();
-
   if (lctx == this)
     lctx = nullptr;
 }
+
+llvm::BumpPtrAllocator &lld::linkAllocator() { return lctx->bAlloc; }
 
 CommonLinkerContext &lld::commonContext() {
   return *lctx;

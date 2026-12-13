@@ -119,7 +119,7 @@ private:
   std::set<std::string> notFounds;
 };
 
-extern std::unique_ptr<DependencyTracker> depTracker;
+extern DependencyTracker *depTracker;
 
 } // namespace lld::macho
 

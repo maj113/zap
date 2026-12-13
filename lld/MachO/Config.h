@@ -255,7 +255,7 @@ struct Configuration {
   }
 };
 
-extern std::unique_ptr<Configuration> config;
+extern Configuration *config;
 
 } // namespace macho
 } // namespace lld

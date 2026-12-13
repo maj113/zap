@@ -69,8 +69,8 @@ using namespace llvm::sys;
 using namespace lld;
 using namespace lld::macho;
 
-LLVM_NO_DESTROY std::unique_ptr<Configuration> macho::config;
-LLVM_NO_DESTROY std::unique_ptr<DependencyTracker> macho::depTracker;
+Configuration *macho::config;
+DependencyTracker *macho::depTracker;
 
 static HeaderFileType getOutputType(const InputArgList &args) {
   // TODO: -r, -dylinker, -preload...
@@ -1666,11 +1666,11 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     return true;
   }
 
-  config = std::make_unique<Configuration>();
-  symtab = std::make_unique<SymbolTable>();
+  config = make<Configuration>();
+  symtab = make<SymbolTable>();
   config->outputType = getOutputType(args);
   target = createTargetInfo(args);
-  depTracker = std::make_unique<DependencyTracker>(
+  depTracker = make<DependencyTracker>(
       args.getLastArgValue(OPT_dependency_info));
 
   config->ltoo = args::getInteger(args, OPT_lto_O, 2);

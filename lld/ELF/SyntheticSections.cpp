@@ -425,7 +425,7 @@ bool EhFrameHeader::updateAllocSize(Ctx &ctx) {
   // This is called after `finalizeSynthetic`, so in the typical case without
   // .relr.dyn, this function will not change the size and assignAddresses
   // will not need another iteration.
-  EhFrameSection *ehFrame = ctx.in.ehFrame.get();
+  EhFrameSection *ehFrame = ctx.in.ehFrame;
 
   // Determine if 64-bit encodings are needed.
   std::atomic<bool> newLarge =
@@ -965,7 +965,7 @@ void RelocationBaseSection::finalizeContents() {
   // to emit DT_RELACOUNT, so this must match.
   if (combreloc)
     numRelativeRelocs = relativeRelocs.size();
-  SymbolTableBaseSection *symTab = ctx.in.dynSymTab.get();
+  SymbolTableBaseSection *symTab = ctx.in.dynSymTab;
 
   // When linking glibc statically, .rel{,a}.plt contains R_*_IRELATIVE
   // relocations due to IFUNC (e.g. strcpy). sh_link will be set to 0 in that
@@ -975,8 +975,8 @@ void RelocationBaseSection::finalizeContents() {
   else
     getParent()->link = 0;
 
-  if (ctx.in.relaPlt.get() == this) {
-    InputSection *sec = ctx.in.gotPlt.get();
+  if (ctx.in.relaPlt == this) {
+    InputSection *sec = ctx.in.gotPlt;
     if (sec->getParent()) {
       getParent()->flags |= ELF::SHF_INFO_LINK;
       getParent()->info = sec->getParent()->sectionIndex;
@@ -992,7 +992,7 @@ void DynamicReloc::finalize(Ctx &ctx, SymbolTableBaseSection *symt) {
 }
 
 void RelocationBaseSection::computeRels() {
-  SymbolTableBaseSection *symTab = ctx.in.dynSymTab.get();
+  SymbolTableBaseSection *symTab = ctx.in.dynSymTab;
   parallelForEach(relativeRelocs, [&ctx = ctx, symTab](DynamicReloc &rel) {
     rel.finalize(ctx, symTab);
   });
@@ -1134,7 +1134,7 @@ bool AndroidPackedRelocationSection<ELFT>::updateAllocSize(Ctx &ctx) {
   add(relativeRelocs.size() + relocs.size());
   add(0);
 
-  SymbolTableBaseSection *symTab = ctx.in.dynSymTab.get();
+  SymbolTableBaseSection *symTab = ctx.in.dynSymTab;
   auto makeRela = [&](const DynamicReloc &rel) {
     Elf_Rela r;
     r.r_offset = rel.getOffset();
@@ -1497,7 +1497,7 @@ void SymbolTableBaseSection::addSymbol(Symbol *b) {
 }
 
 size_t SymbolTableBaseSection::getSymbolIndex(const Symbol &sym) {
-  if (this == ctx.in.dynSymTab.get())
+  if (this == ctx.in.dynSymTab)
     return sym.dynsymIndex;
 
   // Initialize the symbol lookup table lazily. This is used for the static
@@ -1765,7 +1765,7 @@ HashTableSection::HashTableSection(Ctx &ctx)
 }
 
 void HashTableSection::finalizeContents() {
-  SymbolTableBaseSection *symTab = ctx.in.dynSymTab.get();
+  SymbolTableBaseSection *symTab = ctx.in.dynSymTab;
 
   if (OutputSection *sec = symTab->getParent())
     getParent()->link = sec->sectionIndex;
@@ -1779,7 +1779,7 @@ void HashTableSection::finalizeContents() {
 }
 
 void HashTableSection::writeTo(uint8_t *buf) {
-  SymbolTableBaseSection *symTab = ctx.in.dynSymTab.get();
+  SymbolTableBaseSection *symTab = ctx.in.dynSymTab;
   unsigned numSymbols = symTab->getNumSymbols();
 
   uint32_t *p = reinterpret_cast<uint32_t *>(buf);
@@ -2716,7 +2716,7 @@ createSymbols(
 
 // Returns a newly-created .gdb_index section.
 template <class ELFT>
-std::unique_ptr<GdbIndexSection> GdbIndexSection::create(Ctx &ctx) {
+GdbIndexSection *GdbIndexSection::create(Ctx &ctx) {
   // Collect InputFiles with .debug_info. See the comment in
   // LLDDwarfObj<ELFT>::LLDDwarfObj. If we do lightweight parsing in the future,
   // note that isec->data() may uncompress the full content, which should be
@@ -2761,7 +2761,7 @@ std::unique_ptr<GdbIndexSection> GdbIndexSection::create(Ctx &ctx) {
         readPubNamesAndTypes<ELFT>(ctx, dobj, chunks[i].compilationUnits);
   });
 
-  auto ret = std::make_unique<GdbIndexSection>(ctx);
+  auto *ret = make<GdbIndexSection>(ctx);
   ret->chunks = std::move(chunks);
   std::tie(ret->symbols, ret->size) =
       createSymbols(ctx, nameAttrs, ret->chunks);
@@ -3472,20 +3472,20 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
 
   if (ctx.arg.zSectionHeader)
     ctx.in.shStrTab =
-        std::make_unique<StringTableSection>(ctx, ".shstrtab", false);
+        make<StringTableSection>(ctx, ".shstrtab", false);
 
   ctx.out.programHeaders =
-      std::make_unique<OutputSection>(ctx, "", 0, SHF_ALLOC);
+      make<OutputSection>(ctx, "", 0, SHF_ALLOC);
   ctx.out.programHeaders->addralign = ctx.arg.wordsize;
 
   if (ctx.arg.strip != StripPolicy::All) {
-    ctx.in.strTab = std::make_unique<StringTableSection>(ctx, ".strtab", false);
+    ctx.in.strTab = make<StringTableSection>(ctx, ".strtab", false);
     ctx.in.symTab =
-        std::make_unique<SymbolTableSection<ELFT>>(ctx, *ctx.in.strTab);
-    ctx.in.symTabShndx = std::make_unique<SymtabShndxSection>(ctx);
+        make<SymbolTableSection<ELFT>>(ctx, *ctx.in.strTab);
+    ctx.in.symTabShndx = make<SymtabShndxSection>(ctx);
   }
 
-  ctx.in.bss = std::make_unique<BssSection>(ctx, ".bss", 0, 1);
+  ctx.in.bss = make<BssSection>(ctx, ".bss", 0, 1);
   add(*ctx.in.bss);
 
   // If there is a SECTIONS command and a .data.rel.ro section name use name
@@ -3493,7 +3493,7 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
   // This makes sure our relro is contiguous.
   bool hasDataRelRo =
       ctx.script->hasSectionsCommand && findSection(ctx, ".data.rel.ro");
-  ctx.in.bssRelRo = std::make_unique<BssSection>(
+  ctx.in.bssRelRo = make<BssSection>(
       ctx, hasDataRelRo ? ".data.rel.ro.bss" : ".bss.rel.ro", 0, 1);
   add(*ctx.in.bssRelRo);
 
@@ -3504,61 +3504,61 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
   const unsigned threadCount = ctx.arg.threadCount;
   do {
     if (ctx.arg.buildId != BuildIdKind::None) {
-      ctx.in.buildId = std::make_unique<BuildIdSection>(ctx);
+      ctx.in.buildId = make<BuildIdSection>(ctx);
       add(*ctx.in.buildId);
     }
 
     // dynSymTab is always present to simplify several finalizeSections
     // functions.
     ctx.in.dynStrTab =
-        std::make_unique<StringTableSection>(ctx, ".dynstr", true);
+        make<StringTableSection>(ctx, ".dynstr", true);
     ctx.in.dynSymTab =
-        std::make_unique<SymbolTableSection<ELFT>>(ctx, *ctx.in.dynStrTab);
+        make<SymbolTableSection<ELFT>>(ctx, *ctx.in.dynStrTab);
 
     if (ctx.arg.relocatable)
       break;
-    ctx.in.dynamic = std::make_unique<DynamicSection<ELFT>>(ctx);
+    ctx.in.dynamic = make<DynamicSection<ELFT>>(ctx);
 
     if (hasMemtag(ctx)) {
       if (ctx.arg.memtagAndroidNote) {
-        ctx.in.memtagAndroidNote = std::make_unique<MemtagAndroidNote>(ctx);
+        ctx.in.memtagAndroidNote = make<MemtagAndroidNote>(ctx);
         add(*ctx.in.memtagAndroidNote);
       }
       if (canHaveMemtagGlobals(ctx)) {
         ctx.in.memtagGlobalDescriptors =
-            std::make_unique<MemtagGlobalDescriptors>(ctx);
+            make<MemtagGlobalDescriptors>(ctx);
         add(*ctx.in.memtagGlobalDescriptors);
       }
     }
 
     if (ctx.arg.androidPackDynRelocs)
-      ctx.in.relaDyn = std::make_unique<AndroidPackedRelocationSection<ELFT>>(
+      ctx.in.relaDyn = make<AndroidPackedRelocationSection<ELFT>>(
           ctx, relaDynName, threadCount);
     else
-      ctx.in.relaDyn = std::make_unique<RelocationSection<ELFT>>(
+      ctx.in.relaDyn = make<RelocationSection<ELFT>>(
           ctx, relaDynName, /*combreloc=*/true, threadCount);
 
     if (ctx.hasDynsym) {
       add(*ctx.in.dynSymTab);
 
-      ctx.in.verSym = std::make_unique<VersionTableSection>(ctx);
+      ctx.in.verSym = make<VersionTableSection>(ctx);
       add(*ctx.in.verSym);
 
       if (!namedVersionDefs(ctx).empty()) {
-        ctx.in.verDef = std::make_unique<VersionDefinitionSection>(ctx);
+        ctx.in.verDef = make<VersionDefinitionSection>(ctx);
         add(*ctx.in.verDef);
       }
 
-      ctx.in.verNeed = std::make_unique<VersionNeedSection<ELFT>>(ctx);
+      ctx.in.verNeed = make<VersionNeedSection<ELFT>>(ctx);
       add(*ctx.in.verNeed);
 
       if (ctx.arg.gnuHash) {
-        ctx.in.gnuHashTab = std::make_unique<GnuHashTableSection>(ctx);
+        ctx.in.gnuHashTab = make<GnuHashTableSection>(ctx);
         add(*ctx.in.gnuHashTab);
       }
 
       if (ctx.arg.sysvHash) {
-        ctx.in.hashTab = std::make_unique<HashTableSection>(ctx);
+        ctx.in.hashTab = make<HashTableSection>(ctx);
         add(*ctx.in.hashTab);
       }
 
@@ -3568,39 +3568,39 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
     add(*ctx.in.relaDyn);
 
     if (ctx.arg.relrPackDynRelocs) {
-      ctx.in.relrDyn = std::make_unique<RelrSection<ELFT>>(ctx, threadCount);
+      ctx.in.relrDyn = make<RelrSection<ELFT>>(ctx, threadCount);
       add(*ctx.in.relrDyn);
-      ctx.in.relrAuthDyn = std::make_unique<RelrSection<ELFT>>(
+      ctx.in.relrAuthDyn = make<RelrSection<ELFT>>(
           ctx, threadCount, /*isAArch64Auth=*/true);
       add(*ctx.in.relrAuthDyn);
     }
 
     if (ctx.arg.ehFrameHdr) {
-      ctx.in.ehFrameHdr = std::make_unique<EhFrameHeader>(ctx);
+      ctx.in.ehFrameHdr = make<EhFrameHeader>(ctx);
       add(*ctx.in.ehFrameHdr);
     }
-    ctx.in.ehFrame = std::make_unique<EhFrameSection>(ctx);
+    ctx.in.ehFrame = make<EhFrameSection>(ctx);
     add(*ctx.in.ehFrame);
 
     if (!ctx.arg.packageMetadata.empty()) {
-      ctx.in.packageMetadataNote = std::make_unique<PackageMetadataNote>(ctx);
+      ctx.in.packageMetadataNote = make<PackageMetadataNote>(ctx);
       add(*ctx.in.packageMetadataNote);
     }
   } while (0);
 
-  ctx.in.got = std::make_unique<GotSection>(ctx);
+  ctx.in.got = make<GotSection>(ctx);
   add(*ctx.in.got);
 
-  ctx.in.gotPlt = std::make_unique<GotPltSection>(ctx);
+  ctx.in.gotPlt = make<GotPltSection>(ctx);
   add(*ctx.in.gotPlt);
-  ctx.in.igotPlt = std::make_unique<IgotPltSection>(ctx);
+  ctx.in.igotPlt = make<IgotPltSection>(ctx);
   add(*ctx.in.igotPlt);
   // Add .relro_padding if DATA_SEGMENT_RELRO_END is used; otherwise, add the
   // section in the absence of PHDRS/SECTIONS commands.
   if (ctx.arg.zRelro &&
       ((!ctx.script->hasPhdrsCommands() && !ctx.script->hasSectionsCommand) ||
        ctx.script->seenRelroEnd)) {
-    ctx.in.relroPadding = std::make_unique<RelroPaddingSection>(ctx);
+    ctx.in.relroPadding = make<RelroPaddingSection>(ctx);
     add(*ctx.in.relroPadding);
   }
 
@@ -3615,23 +3615,23 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
 
   // We always need to add rel[a].plt to output if it has entries.
   // Even for static linking it can contain R_[*]_IRELATIVE relocations.
-  ctx.in.relaPlt = std::make_unique<RelocationSection<ELFT>>(
+  ctx.in.relaPlt = make<RelocationSection<ELFT>>(
       ctx, ctx.arg.isRela ? ".rela.plt" : ".rel.plt", /*sort=*/false,
       /*threadCount=*/1);
   add(*ctx.in.relaPlt);
 
-  ctx.in.plt = std::make_unique<PltSection>(ctx);
+  ctx.in.plt = make<PltSection>(ctx);
   add(*ctx.in.plt);
-  ctx.in.iplt = std::make_unique<IpltSection>(ctx);
+  ctx.in.iplt = make<IpltSection>(ctx);
   add(*ctx.in.iplt);
 
   if (ctx.arg.andFeatures || ctx.aarch64PauthAbiCoreInfo) {
-    ctx.in.gnuProperty = std::make_unique<GnuPropertySection>(ctx);
+    ctx.in.gnuProperty = make<GnuPropertySection>(ctx);
     add(*ctx.in.gnuProperty);
   }
 
   if (ctx.arg.debugNames) {
-    ctx.in.debugNames = std::make_unique<DebugNamesSection<ELFT>>(ctx);
+    ctx.in.debugNames = make<DebugNamesSection<ELFT>>(ctx);
     add(*ctx.in.debugNames);
   }
 
@@ -3646,7 +3646,7 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
   // is irrelevant these days. Stack area should always be non-executable
   // by default. So we emit this section unconditionally.
   if (ctx.arg.relocatable) {
-    ctx.in.gnuStack = std::make_unique<GnuStackSection>(ctx);
+    ctx.in.gnuStack = make<GnuStackSection>(ctx);
     add(*ctx.in.gnuStack);
   }
 
@@ -3660,10 +3660,10 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
     add(*ctx.in.strTab);
 
   if (ctx.dynDbgOutput) {
-    ctx.in.dynDbg = std::make_unique<DynamicDebugSection>(ctx);
+    ctx.in.dynDbg = make<DynamicDebugSection>(ctx);
     add(*ctx.in.dynDbg);
     if (!ctx.arg.relocatable) {
-      ctx.in.dynDbgNote = std::make_unique<DynamicDebugNote>(ctx);
+      ctx.in.dynDbgNote = make<DynamicDebugNote>(ctx);
       add(*ctx.in.dynDbgNote);
     }
   }
