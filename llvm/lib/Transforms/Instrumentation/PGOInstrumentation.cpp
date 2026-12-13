@@ -343,7 +343,8 @@ public:
       BlockFrequencyInfo *BFI = nullptr, LoopInfo *LI = nullptr,
       bool IsCS = false, bool InstrumentFuncEntry = true,
       bool InstrumentLoopEntries = false, bool HasSingleByteCoverage = false)
-      : Opts(Opts), F(Func), IsCS(IsCS), VPC(Func, TLI), TLI(TLI), ValueSites(IPVK_Last + 1),
+      : Opts(Opts), F(Func), IsCS(IsCS), VPC(Func, TLI), TLI(TLI),
+        ValueSites(IPVK_Last + 1),
         SIVisitor(Opts, Func, HasSingleByteCoverage),
         MST(F, InstrumentFuncEntry, InstrumentLoopEntries, BPI, BFI, LI),
         BCI(constructBCI(Func, HasSingleByteCoverage, InstrumentFuncEntry)) {
@@ -687,7 +688,8 @@ namespace {
 class PGOUseFunc {
 public:
   PGOUseFunc(const InstrumentationOptions &Opts, Function &Func, Module *Modu,
-             TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI, BlockFrequencyInfo *BFIin,
+             TargetLibraryInfo &TLI, BranchProbabilityInfo *BPI,
+             BlockFrequencyInfo *BFIin,
              LoopInfo *LI, ProfileSummaryInfo *PSI, bool IsCS,
              bool InstrumentFuncEntry, bool InstrumentLoopEntries,
              bool HasSingleByteCoverage)
