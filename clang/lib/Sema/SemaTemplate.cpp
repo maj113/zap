@@ -37,7 +37,6 @@
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/Template.h"
 #include "clang/Sema/TemplateDeduction.h"
@@ -9635,22 +9634,6 @@ bool Sema::CheckFunctionTemplateSpecialization(
         continue;
       }
 
-      // Target attributes are part of the cuda function signature, so
-      // the deduced template's cuda target must match that of the
-      // specialization.  Given that C++ template deduction does not
-      // take target attributes into account, we reject candidates
-      // here that have a different target.
-      if (LangOpts.CUDA &&
-          CUDA().IdentifyTarget(Specialization,
-                                /* IgnoreImplicitHDAttr = */ true) !=
-              CUDA().IdentifyTarget(FD, /* IgnoreImplicitHDAttr = */ true)) {
-        FailedCandidates.addCandidate().set(
-            I.getPair(), FunTmpl->getTemplatedDecl(),
-            MakeDeductionFailureInfo(
-                Context, TemplateDeductionResult::CUDATargetMismatch, Info));
-        continue;
-      }
-
       // Record this candidate.
       if (ExplicitTemplateArgs)
         ConvertedTemplateArgs[Specialization] = std::move(Args);
@@ -9818,14 +9801,6 @@ bool Sema::CheckFunctionTemplateSpecialization(
       Specialization->getPrimaryTemplate(), TemplArgs, /*InsertToken=*/{},
       SpecInfo->getTemplateSpecializationKind(),
       ExplicitTemplateArgs ? &ConvertedTemplateArgs[Specialization] : nullptr);
-
-  // A function template specialization inherits the target attributes
-  // of its template.  (We require the attributes explicitly in the
-  // code to match, but a template may have implicit attributes by
-  // virtue e.g. of being constexpr, and it passes these implicit
-  // attributes on to its specializations.)
-  if (LangOpts.CUDA)
-    CUDA().inheritTargetAttrs(FD, *Specialization->getPrimaryTemplate());
 
   // The "previous declaration" for this function template specialization is
   // the prior function template specialization.
@@ -10961,22 +10936,6 @@ DeclResult Sema::ActOnExplicitInstantiation(Scope *S,
           P.getPair(), FunTmpl->getTemplatedDecl(),
           MakeDeductionFailureInfo(Context, TDK, Info));
       (void)TDK;
-      continue;
-    }
-
-    // Target attributes are part of the cuda function signature, so
-    // the cuda target of the instantiated function must match that of its
-    // template.  Given that C++ template deduction does not take
-    // target attributes into account, we reject candidates here that
-    // have a different target.
-    if (LangOpts.CUDA &&
-        CUDA().IdentifyTarget(Specialization,
-                              /* IgnoreImplicitHDAttr = */ true) !=
-            CUDA().IdentifyTarget(D.getDeclSpec().getAttributes())) {
-      FailedTemplateCandidates.addCandidate().set(
-          P.getPair(), FunTmpl->getTemplatedDecl(),
-          MakeDeductionFailureInfo(
-              Context, TemplateDeductionResult::CUDATargetMismatch, Info));
       continue;
     }
 

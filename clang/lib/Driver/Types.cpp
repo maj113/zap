@@ -89,8 +89,6 @@ bool types::onlyPrecompileType(ID Id) {
 
 bool types::canTypeBeUserSpecified(ID Id) {
   static const clang::driver::types::ID kStaticLangageTypes[] = {
-      TY_CUDA_DEVICE,
-      TY_HIP_DEVICE,
       TY_PP_CHeader,
       TY_PP_ObjCHeader,
       TY_PP_CXXHeader,
@@ -105,15 +103,12 @@ bool types::canTypeBeUserSpecified(ID Id) {
       TY_Object,
       TY_Image,
       TY_dSYM,
-      TY_Dependencies,
-      TY_CUDA_FATBIN,
-      TY_HIP_FATBIN};
+      TY_Dependencies};
   return !llvm::is_contained(kStaticLangageTypes, Id);
 }
 
 bool types::appendSuffixForType(ID Id) {
-  return Id == TY_PCH || Id == TY_dSYM || Id == TY_CUDA_FATBIN ||
-         Id == TY_HIP_FATBIN;
+  return Id == TY_PCH || Id == TY_dSYM;
 }
 
 bool types::canLipoType(ID Id) {
@@ -130,11 +125,6 @@ bool types::isAcceptedByClang(ID Id) {
 
   case TY_Asm:
   case TY_C: case TY_PP_C:
-  case TY_CUDA: case TY_PP_CUDA:
-  case TY_CUDA_DEVICE:
-  case TY_HIP:
-  case TY_PP_HIP:
-  case TY_HIP_DEVICE:
   case TY_ObjC: case TY_PP_ObjC: case TY_PP_ObjC_Alias:
   case TY_CXX: case TY_PP_CXX:
   case TY_ObjCXX: case TY_PP_ObjCXX: case TY_PP_ObjCXX_Alias:
@@ -167,9 +157,6 @@ bool types::isAcceptedByFlang(ID Id) {
   case TY_LLVM_IR:
   case TY_LLVM_BC:
     return true;
-  case TY_PP_CUDA:
-  case TY_CUDA:
-    return true;
   }
 }
 
@@ -180,12 +167,6 @@ bool types::isDerivedFromC(ID Id) {
 
   case TY_PP_C:
   case TY_C:
-  case TY_PP_CUDA:
-  case TY_CUDA:
-  case TY_CUDA_DEVICE:
-  case TY_PP_HIP:
-  case TY_HIP:
-  case TY_HIP_DEVICE:
   case TY_PP_ObjC:
   case TY_PP_ObjC_Alias:
   case TY_ObjC:
@@ -241,10 +222,6 @@ bool types::isCXX(ID Id) {
   case TY_CXXStdModule:
   case TY_PP_CXXStdModule:
   case TY_ModuleFile:
-  case TY_CUDA: case TY_PP_CUDA: case TY_CUDA_DEVICE:
-  case TY_HIP:
-  case TY_PP_HIP:
-  case TY_HIP_DEVICE:
     return true;
   }
 }
@@ -258,30 +235,6 @@ bool types::isLLVMIR(ID Id) {
   case TY_LLVM_BC:
   case TY_LTO_IR:
   case TY_LTO_BC:
-    return true;
-  }
-}
-
-bool types::isCuda(ID Id) {
-  switch (Id) {
-  default:
-    return false;
-
-  case TY_CUDA:
-  case TY_PP_CUDA:
-  case TY_CUDA_DEVICE:
-    return true;
-  }
-}
-
-bool types::isHIP(ID Id) {
-  switch (Id) {
-  default:
-    return false;
-
-  case TY_HIP:
-  case TY_PP_HIP:
-  case TY_HIP_DEVICE:
     return true;
   }
 }
@@ -308,7 +261,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("cc", TY_CXX)
       .Case("CC", TY_CXX)
       .Case("cp", TY_CXX)
-      .Case("cu", TY_CUDA)
       .Case("hh", TY_CXXHeader)
       .Case("ii", TY_PP_CXX)
       .Case("ll", TY_LLVM_IR)
@@ -323,7 +275,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("CPP", TY_CXX)
       .Case("c++", TY_CXX)
       .Case("C++", TY_CXX)
-      .Case("cui", TY_PP_CUDA)
       .Case("cxx", TY_CXX)
       .Case("CXX", TY_CXX)
       .Case("F03", TY_Fortran)
@@ -339,8 +290,6 @@ types::ID types::lookupTypeForExtension(llvm::StringRef Ext) {
       .Case("fpp", TY_Fortran)
       .Case("FPP", TY_Fortran)
       .Case("gch", TY_PCH)
-      .Case("hip", TY_HIP)
-      .Case("hipi", TY_PP_HIP)
       .Case("hpp", TY_CXXHeader)
       .Case("hxx", TY_CXXHeader)
       .Case("iim", TY_PP_CXXModule)
@@ -362,10 +311,6 @@ types::ID types::lookupTypeForTypeSpecifier(const char *Name) {
     if (canTypeBeUserSpecified(Id) &&
         strcmp(Name, getInfo(Id).Name) == 0)
       return Id;
-  }
-  // Accept "cu" as an alias for "cuda" for NVCC compatibility
-  if (strcmp(Name, "cu") == 0) {
-    return types::TY_CUDA;
   }
   return TY_INVALID;
 }

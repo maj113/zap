@@ -32,7 +32,6 @@
 #include "clang/Sema/EnterExpressionEvaluationContext.h"
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -349,8 +348,7 @@ Parser::ParseRHSOfBinaryExpression(ExprResult LHS, prec::Level MinPrec) {
 
     // If we're potentially in a template-id, we may now be able to determine
     // whether we're actually in one or not.
-    if (OpToken.isOneOf(tok::comma, tok::greater, tok::greatergreater,
-                        tok::greatergreatergreater) &&
+    if (OpToken.isOneOf(tok::comma, tok::greater, tok::greatergreater) &&
         checkPotentialAngleBracketDelimiter(OpToken))
       return ExprError();
 
@@ -1763,55 +1761,12 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       break;
     }
 
-    case tok::l_paren:         // p-e: p-e '(' argument-expression-list[opt] ')'
-    case tok::lesslessless: {  // p-e: p-e '<<<' argument-expression-list '>>>'
-                               //   '(' argument-expression-list[opt] ')'
-      tok::TokenKind OpKind = Tok.getKind();
+    case tok::l_paren: { // p-e: p-e '(' argument-expression-list[opt] ')'
       InMessageExpressionRAIIObject InMessage(*this, false);
 
-      Expr *ExecConfig = nullptr;
-
       BalancedDelimiterTracker PT(*this, tok::l_paren);
-
-      if (OpKind == tok::lesslessless) {
-        ExprVector ExecConfigExprs;
-        SourceLocation OpenLoc = ConsumeToken();
-
-        if (ParseSimpleExpressionList(ExecConfigExprs)) {
-          LHS = ExprError();
-        }
-
-        SourceLocation CloseLoc;
-        if (TryConsumeToken(tok::greatergreatergreater, CloseLoc)) {
-        } else if (LHS.isInvalid()) {
-          SkipUntil(tok::greatergreatergreater, StopAtSemi);
-        } else {
-          // There was an error closing the brackets
-          Diag(Tok, diag::err_expected) << tok::greatergreatergreater;
-          Diag(OpenLoc, diag::note_matching) << tok::lesslessless;
-          SkipUntil(tok::greatergreatergreater, StopAtSemi);
-          LHS = ExprError();
-        }
-
-        if (!LHS.isInvalid()) {
-          if (ExpectAndConsume(tok::l_paren))
-            LHS = ExprError();
-          else
-            Loc = PrevTokLocation;
-        }
-
-        if (!LHS.isInvalid()) {
-          ExprResult ECResult = Actions.CUDA().ActOnExecConfigExpr(
-              getCurScope(), OpenLoc, ExecConfigExprs, CloseLoc);
-          if (ECResult.isInvalid())
-            LHS = ExprError();
-          else
-            ExecConfig = ECResult.get();
-        }
-      } else {
-        PT.consumeOpen();
-        Loc = PT.getOpenLocation();
-      }
+      PT.consumeOpen();
+      Loc = PT.getOpenLocation();
 
       ExprVector ArgExprs;
       auto RunSignatureHelp = [&]() -> QualType {
@@ -1822,19 +1777,17 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
         return PreferredType;
       };
       bool ExpressionListIsInvalid = false;
-      if (OpKind == tok::l_paren || !LHS.isInvalid()) {
-        if (Tok.isNot(tok::r_paren)) {
-          if ((ExpressionListIsInvalid = ParseExpressionList(ArgExprs, [&] {
-                 PreferredType.enterFunctionArgument(Tok.getLocation(),
-                                                     RunSignatureHelp);
-               }))) {
-            // If we got an error when parsing expression list, we don't call
-            // the CodeCompleteCall handler inside the parser. So call it here
-            // to make sure we get overload suggestions even when we are in the
-            // middle of a parameter.
-            if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
-              RunSignatureHelp();
-          }
+      if (Tok.isNot(tok::r_paren)) {
+        if ((ExpressionListIsInvalid = ParseExpressionList(ArgExprs, [&] {
+               PreferredType.enterFunctionArgument(Tok.getLocation(),
+                                                   RunSignatureHelp);
+             }))) {
+          // If we got an error when parsing expression list, we don't call
+          // the CodeCompleteCall handler inside the parser. So call it here
+          // to make sure we get overload suggestions even when we are in the
+          // middle of a parameter.
+          if (PP.isCodeCompletionReached() && !CalledSignatureHelp)
+            RunSignatureHelp();
         }
       }
 
@@ -1865,8 +1818,7 @@ Parser::ParsePostfixExpressionSuffix(ExprResult LHS) {
       } else {
         Expr *Fn = LHS.get();
         SourceLocation RParLoc = Tok.getLocation();
-        LHS = Actions.ActOnCallExpr(getCurScope(), Fn, Loc, ArgExprs, RParLoc,
-                                    ExecConfig);
+        LHS = Actions.ActOnCallExpr(getCurScope(), Fn, Loc, ArgExprs, RParLoc);
         if (LHS.isInvalid()) {
           ArgExprs.insert(ArgExprs.begin(), Fn);
           LHS =

@@ -2803,22 +2803,7 @@ void VarDecl::setDescribedVarTemplate(VarTemplateDecl *Template) {
   getASTContext().setTemplateOrSpecializationInfo(this, Template);
 }
 
-bool VarDecl::isKnownToBeDefined() const {
-  const auto &LangOpts = getASTContext().getLangOpts();
-  // In CUDA mode without relocatable device code, variables of form 'extern
-  // __shared__ Foo foo[]' are pointers to the base of the GPU core's shared
-  // memory pool.  These are never undefined variables, even if they appear
-  // inside of an anon namespace or static function.
-  //
-  // With CUDA relocatable device code enabled, these variables don't get
-  // special handling; they're treated like regular extern variables.
-  if (LangOpts.CUDA && !LangOpts.GPURelocatableDeviceCode &&
-      hasExternalStorage() && hasAttr<CUDASharedAttr>() &&
-      isa<IncompleteArrayType>(getType()))
-    return true;
-
-  return hasDefinition();
-}
+bool VarDecl::isKnownToBeDefined() const { return hasDefinition(); }
 
 bool VarDecl::isNoDestroy(const ASTContext &Ctx) const {
   if (!hasGlobalStorage())
@@ -3832,13 +3817,6 @@ unsigned FunctionDecl::getBuiltinID(bool ConsiderWrapperFunctions) const {
   if (!ConsiderWrapperFunctions && getStorageClass() == SC_Static)
     return 0;
 
-  // CUDA does not have device-side standard library. printf and malloc are the
-  // only special cases that are supported by device-side runtime.
-  if (Context.getLangOpts().CUDA && hasAttr<CUDADeviceAttr>() &&
-      !hasAttr<CUDAHostAttr>() &&
-      !(BuiltinID == Builtin::BIprintf || BuiltinID == Builtin::BImalloc))
-    return 0;
-
   return BuiltinID;
 }
 
@@ -4533,26 +4511,6 @@ FunctionDecl::setTemplateSpecializationKind(TemplateSpecializationKind TSK,
     }
   } else
     llvm_unreachable("Function cannot have a template specialization kind");
-}
-
-bool FunctionDecl::isImplicitHDExplicitInstantiation() const {
-  auto HasImplicitAttr = [this](const Attr *A) {
-    return A ? A->isImplicit() : isImplicit();
-  };
-  if (!HasImplicitAttr(getAttr<CUDAHostAttr>()) ||
-      !HasImplicitAttr(getAttr<CUDADeviceAttr>()))
-    return false;
-  auto IsExplicitInstTSK = [](TemplateSpecializationKind TSK) {
-    return TSK == TSK_ExplicitInstantiationDeclaration ||
-           TSK == TSK_ExplicitInstantiationDefinition;
-  };
-  if (IsExplicitInstTSK(getTemplateSpecializationKind()))
-    return true;
-  if (const auto *MD = dyn_cast<CXXMethodDecl>(this))
-    if (const auto *Spec =
-            dyn_cast<ClassTemplateSpecializationDecl>(MD->getParent()))
-      return IsExplicitInstTSK(Spec->getTemplateSpecializationKind());
-  return false;
 }
 
 SourceLocation FunctionDecl::getPointOfInstantiation() const {
@@ -5695,10 +5653,6 @@ FunctionDecl *FunctionDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID) {
       Function, C, nullptr, SourceLocation(), DeclarationNameInfo(), QualType(),
       nullptr, SC_None, false, false, ConstexprSpecKind::Unspecified,
       /*TrailingRequiresClause=*/{});
-}
-
-bool FunctionDecl::isReferenceableKernel() const {
-  return hasAttr<CUDAGlobalAttr>();
 }
 
 BlockDecl *BlockDecl::Create(ASTContext &C, DeclContext *DC, SourceLocation L) {

@@ -147,8 +147,7 @@ class MicrosoftMangleContextImpl : public MicrosoftMangleContext {
   SmallString<16> AnonymousNamespaceHash;
 
 public:
-  MicrosoftMangleContextImpl(ASTContext &Context, DiagnosticsEngine &Diags,
-                             bool IsAux = false);
+  MicrosoftMangleContextImpl(ASTContext &Context, DiagnosticsEngine &Diags);
   bool shouldMangleCXXName(const NamedDecl *D) override;
   bool shouldMangleStringLiteral(const StringLiteral *SL) override;
   void mangleCXXName(GlobalDecl GD, raw_ostream &Out) override;
@@ -226,7 +225,7 @@ public:
 
     // Use the canonical number for externally visible decls.
     if (ND->isExternallyVisible()) {
-      disc = getASTContext().getManglingNumber(ND, isAux());
+      disc = getASTContext().getManglingNumber(ND);
       return true;
     }
 
@@ -486,9 +485,8 @@ private:
 }
 
 MicrosoftMangleContextImpl::MicrosoftMangleContextImpl(ASTContext &Context,
-                                                       DiagnosticsEngine &Diags,
-                                                       bool IsAux)
-    : MicrosoftMangleContext(Context, Diags, IsAux) {
+                                                       DiagnosticsEngine &Diags)
+    : MicrosoftMangleContext(Context, Diags) {
   // To mangle anonymous namespaces, hash the path to the main source file. The
   // path should be whatever (probably relative) path was passed on the command
   // line. The goal is for the compiler to produce the same output regardless of
@@ -1150,19 +1148,7 @@ void MicrosoftCXXNameMangler::mangleUnqualifiedName(GlobalDecl GD,
   switch (Name.getNameKind()) {
     case DeclarationName::Identifier: {
       if (const IdentifierInfo *II = Name.getAsIdentifierInfo()) {
-        bool IsDeviceStub =
-            ND &&
-            ((isa<FunctionDecl>(ND) && ND->hasAttr<CUDAGlobalAttr>()) ||
-             (isa<FunctionTemplateDecl>(ND) &&
-              cast<FunctionTemplateDecl>(ND)
-                  ->getTemplatedDecl()
-                  ->hasAttr<CUDAGlobalAttr>())) &&
-            GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
-        if (IsDeviceStub)
-          mangleSourceName(
-              (llvm::Twine("__device_stub__") + II->getName()).str());
-        else
-          mangleSourceName(II->getName());
+        mangleSourceName(II->getName());
         break;
       }
 
@@ -4588,7 +4574,6 @@ void MicrosoftCXXNameMangler::mangleAutoReturnType(const RValueReferenceType *T,
 }
 
 MicrosoftMangleContext *MicrosoftMangleContext::create(ASTContext &Context,
-                                                       DiagnosticsEngine &Diags,
-                                                       bool IsAux) {
-  return new MicrosoftMangleContextImpl(Context, Diags, IsAux);
+                                                       DiagnosticsEngine &Diags) {
+  return new MicrosoftMangleContextImpl(Context, Diags);
 }

@@ -582,14 +582,6 @@ static bool FixupInvocation(CompilerInvocation &Invocation,
     Diags.Report(diag::err_drv_argument_not_allowed_with)
         << "-fgnu89-inline" << GetInputKindName(IK);
 
-  if (Args.hasArg(OPT_fgpu_allow_device_init) && !LangOpts.HIP)
-    Diags.Report(diag::warn_ignored_hip_only_option)
-        << Args.getLastArg(OPT_fgpu_allow_device_init)->getAsString(Args);
-
-  if (Args.hasArg(OPT_gpu_max_threads_per_block_EQ) && !LangOpts.HIP)
-    Diags.Report(diag::warn_ignored_hip_only_option)
-        << Args.getLastArg(OPT_gpu_max_threads_per_block_EQ)->getAsString(Args);
-
   // When these options are used, the compiler is allowed to apply
   // optimizations that may affect the final result. For example
   // (x+y)+z is transformed to x+(y+z) but may not give the same
@@ -1637,8 +1629,7 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
 
   Opts.EmitVersionIdentMetadata = Args.hasFlag(OPT_Qy, OPT_Qn, true);
 
-  if (!LangOpts->CUDAIsDevice)
-    parsePointerAuthOptions(Opts.PointerAuth, *LangOpts, T, Diags);
+  parsePointerAuthOptions(Opts.PointerAuth, *LangOpts, T, Diags);
 
   if (Args.hasArg(options::OPT_ffinite_loops))
     Opts.FiniteLoops = CodeGenOptions::FiniteLoopsKind::Always;
@@ -2187,12 +2178,6 @@ static void GenerateFrontendArgs(const FrontendOptions &Opts,
     case Language::C:
       Lang = "c";
       break;
-    case Language::CUDA:
-      Lang = "cuda";
-      break;
-    case Language::HIP:
-      Lang = "hip";
-      break;
     case Language::CXX:
       Lang = "c++";
       break;
@@ -2345,8 +2330,6 @@ static bool ParseFrontendArgs(FrontendOptions &Opts, ArgList &Args,
     // Principal languages.
     DashX = llvm::StringSwitch<InputKind>(XValue)
                 .Case("c", Language::C)
-                .Case("cuda", Language::CUDA)
-                .Case("hip", Language::HIP)
                 .Case("c++", Language::CXX)
                 .Case("objective-c", Language::ObjC)
                 .Case("objective-c++", Language::ObjCXX)
@@ -2778,14 +2761,6 @@ static bool IsInputCompatibleWithStandard(InputKind IK,
   case Language::ObjCXX:
     return S.getLanguage() == Language::CXX;
 
-  case Language::CUDA:
-    // FIXME: What -std= values should be permitted for CUDA compilations?
-    return S.getLanguage() == Language::CUDA ||
-           S.getLanguage() == Language::CXX;
-
-  case Language::HIP:
-    return S.getLanguage() == Language::CXX || S.getLanguage() == Language::HIP;
-
   case Language::Asm:
     // Accept (and ignore) all -std= values.
     // FIXME: The -std= value is not ignored; it affects the tokenization
@@ -2807,11 +2782,6 @@ static StringRef GetInputKindName(InputKind IK) {
     return "C++";
   case Language::ObjCXX:
     return "Objective-C++";
-  case Language::CUDA:
-    return "CUDA";
-  case Language::HIP:
-    return "HIP";
-
   case Language::Asm:
     return "Asm";
   case Language::LLVM_IR:
@@ -3972,13 +3942,6 @@ bool CompilerInvocation::CreateFromArgsImpl(
         !Diags.isIgnored(diag::warn_profile_data_misexpect, SourceLocation())) {
       Res.getCodeGenOpts().MisExpect = true;
     }
-  }
-
-  if (LangOpts.CUDA) {
-    // During CUDA device-side compilation, the aux triple is the
-    // triple used for host compilation.
-    if (LangOpts.CUDAIsDevice)
-      Res.getTargetOpts().HostTriple = Res.getFrontendOpts().AuxTriple;
   }
 
   // Set the triple of the host for OpenMP device compile.

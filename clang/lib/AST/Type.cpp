@@ -162,13 +162,6 @@ bool Qualifiers::isTargetAddressSpaceSupersetOf(LangAS A, LangAS B,
   if (isConvertibleOpenCLSYCLAddressSpace(A, B))
     return true;
 
-  // In HIP device compilation, any cuda address space is allowed to implicitly
-  // cast into the default address space.
-  if (A == LangAS::Default &&
-      (B == LangAS::cuda_constant || B == LangAS::cuda_device ||
-       B == LangAS::cuda_shared || B == LangAS::amdgpu_barrier))
-    return true;
-
   // Conversions from target specific address spaces may be legal depending on
   // the target information.
   return Ctx.getTargetInfo().isAddressSpaceSupersetOf(A, B);
@@ -5554,24 +5547,6 @@ bool Type::isCARCBridgableType() const {
 
   QualType Pointee = Pointer->getPointeeType();
   return Pointee->isVoidType() || Pointee->isRecordType();
-}
-
-/// Check if the specified type is the CUDA device builtin surface type.
-bool Type::isCUDADeviceBuiltinSurfaceType() const {
-  if (const auto *RT = getAsCanonical<RecordType>())
-    return RT->getDecl()
-        ->getMostRecentDecl()
-        ->hasAttr<CUDADeviceBuiltinSurfaceTypeAttr>();
-  return false;
-}
-
-/// Check if the specified type is the CUDA device builtin texture type.
-bool Type::isCUDADeviceBuiltinTextureType() const {
-  if (const auto *RT = getAsCanonical<RecordType>())
-    return RT->getDecl()
-        ->getMostRecentDecl()
-        ->hasAttr<CUDADeviceBuiltinTextureTypeAttr>();
-  return false;
 }
 
 static bool isAMDGPUNamedBarrierTypeImpl(const Type *Ty, bool AllowWrappers) {

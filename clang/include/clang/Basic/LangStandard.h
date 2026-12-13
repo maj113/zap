@@ -36,8 +36,6 @@ enum class Language : uint8_t {
   CXX,
   ObjC,
   ObjCXX,
-  CUDA,
-  HIP,
   ///@}
 };
 StringRef languageToString(Language L);

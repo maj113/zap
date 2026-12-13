@@ -74,17 +74,14 @@ class ItaniumMangleContextImpl : public ItaniumMangleContext {
   using DiscriminatorKeyTy = std::pair<const DeclContext *, IdentifierInfo *>;
   llvm::DenseMap<DiscriminatorKeyTy, unsigned> Discriminator;
   llvm::DenseMap<const NamedDecl*, unsigned> Uniquifier;
-  const DiscriminatorOverrideTy DiscriminatorOverride = nullptr;
   NamespaceDecl *StdNamespace = nullptr;
 
   bool NeedsUniqueInternalLinkageNames = false;
 
 public:
-  explicit ItaniumMangleContextImpl(
-      ASTContext &Context, DiagnosticsEngine &Diags,
-      DiscriminatorOverrideTy DiscriminatorOverride, bool IsAux = false)
-      : ItaniumMangleContext(Context, Diags, IsAux),
-        DiscriminatorOverride(DiscriminatorOverride) {}
+  explicit ItaniumMangleContextImpl(ASTContext &Context,
+                                    DiagnosticsEngine &Diags)
+      : ItaniumMangleContext(Context, Diags) {}
 
   /// @name Mangler Entry Points
   /// @{
@@ -149,7 +146,7 @@ public:
 
     // Use the canonical number for externally visible decls.
     if (ND->isExternallyVisible()) {
-      unsigned discriminator = getASTContext().getManglingNumber(ND, isAux());
+      unsigned discriminator = getASTContext().getManglingNumber(ND);
       if (discriminator == 1)
         return false;
       disc = discriminator - 2;
@@ -195,10 +192,6 @@ public:
     Name += llvm::utostr(LambdaId);
     Name += '>';
     return Name;
-  }
-
-  DiscriminatorOverrideTy getDiscriminatorOverride() const override {
-    return DiscriminatorOverride;
   }
 
   NamespaceDecl *getStdNamespace();
@@ -508,7 +501,6 @@ private:
   void mangleDestructorName(const CXXDestructorDecl *CDD,
                             ArrayRef<StringRef> AdditionalAbiTags = {});
   void mangleRegCallName(const IdentifierInfo *II);
-  void mangleDeviceStubName(const IdentifierInfo *II);
   void mangleSourceNameWithAbiTags(const NamedDecl *ND,
                                    ArrayRef<StringRef> AdditionalAbiTags = {});
   void mangleLocalName(GlobalDecl GD,
@@ -1598,12 +1590,7 @@ void CXXNameMangler::mangleUnqualifiedName(
       bool IsRegCall = FD &&
                        FD->getType()->castAs<FunctionType>()->getCallConv() ==
                            clang::CC_X86RegCall;
-      bool IsDeviceStub =
-          FD && FD->hasAttr<CUDAGlobalAttr>() &&
-          GD.getKernelReferenceKind() == KernelReferenceKind::Stub;
-      if (IsDeviceStub)
-        mangleDeviceStubName(II);
-      else if (IsRegCall)
+      if (IsRegCall)
         mangleRegCallName(II);
       else
         mangleSourceName(II);
@@ -1682,16 +1669,9 @@ void CXXNameMangler::mangleUnqualifiedName(
     // <lambda-sig> ::= <template-param-decl>* <parameter-type>+
     //     # Parameter types or 'v' for 'void'.
     if (const CXXRecordDecl *Record = dyn_cast<CXXRecordDecl>(TD)) {
-      UnsignedOrNone DeviceNumber =
-          Context.getDiscriminatorOverride()(Context.getASTContext(), Record);
-
-      // If we have a device-number via the discriminator, use that to mangle
-      // the lambda, otherwise use the typical lambda-mangling-number. In either
-      // case, a '0' should be mangled as a normal unnamed class instead of as a
-      // lambda.
-      if (Record->isLambda() &&
-          ((DeviceNumber && *DeviceNumber > 0) ||
-           (!DeviceNumber && Record->getLambdaManglingNumber() > 0))) {
+      // A lambda-mangling-number of '0' is mangled as a normal unnamed class
+      // instead of as a lambda.
+      if (Record->isLambda() && Record->getLambdaManglingNumber() > 0) {
         assert(AdditionalAbiTags.empty() &&
                "Lambda type cannot have additional abi tags");
         mangleLambda(Record);
@@ -1700,8 +1680,7 @@ void CXXNameMangler::mangleUnqualifiedName(
     }
 
     if (TD->isExternallyVisible()) {
-      unsigned UnnamedMangle =
-          getASTContext().getManglingNumber(TD, Context.isAux());
+      unsigned UnnamedMangle = getASTContext().getManglingNumber(TD);
       Out << "Ut";
       if (UnnamedMangle > 1)
         Out << UnnamedMangle - 2;
@@ -1813,14 +1792,6 @@ void CXXNameMangler::mangleRegCallName(const IdentifierInfo *II) {
   else
     Out << II->getLength() + sizeof("__regcall3__") - 1 << "__regcall3__"
         << II->getName();
-}
-
-void CXXNameMangler::mangleDeviceStubName(const IdentifierInfo *II) {
-  // <source-name> ::= <positive length number> __device_stub__ <identifier>
-  // <number> ::= [n] <non-negative decimal integer>
-  // <identifier> ::= <unqualified source code identifier>
-  Out << II->getLength() + sizeof("__device_stub__") - 1 << "__device_stub__"
-      << II->getName();
 }
 
 void CXXNameMangler::mangleSourceName(const IdentifierInfo *II) {
@@ -2194,16 +2165,7 @@ void CXXNameMangler::mangleLambda(const CXXRecordDecl *Lambda) {
   // (in lexical order) with that same <lambda-sig> and context.
   //
   // The AST keeps track of the number for us.
-  //
-  // In CUDA/HIP, to ensure the consistent lamba numbering between the device-
-  // and host-side compilations, an extra device mangle context may be created
-  // if the host-side CXX ABI has different numbering for lambda. In such case,
-  // if the mangle context is that device-side one, use the device-side lambda
-  // mangling number for this lambda.
-  UnsignedOrNone DeviceNumber =
-      Context.getDiscriminatorOverride()(Context.getASTContext(), Lambda);
-  unsigned Number =
-      DeviceNumber ? *DeviceNumber : Lambda->getLambdaManglingNumber();
+  unsigned Number = Lambda->getLambdaManglingNumber();
 
   assert(Number > 0 && "Lambda should be mangled as an unnamed class");
   if (Number > 1)
@@ -4973,7 +4935,6 @@ recurse:
   case Expr::ArrayTypeTraitExprClass:
   case Expr::ExpressionTraitExprClass:
   case Expr::VAArgExprClass:
-  case Expr::CUDAKernelCallExprClass:
   case Expr::PseudoObjectExprClass:
   case Expr::AtomicExprClass:
   case Expr::SourceLocExprClass:
@@ -7569,20 +7530,6 @@ void ItaniumMangleContextImpl::mangleModuleInitializer(const Module *M,
 }
 
 ItaniumMangleContext *ItaniumMangleContext::create(ASTContext &Context,
-                                                   DiagnosticsEngine &Diags,
-                                                   bool IsAux) {
-  return new ItaniumMangleContextImpl(
-      Context, Diags,
-      [](ASTContext &, const NamedDecl *) -> UnsignedOrNone {
-        return std::nullopt;
-      },
-      IsAux);
-}
-
-ItaniumMangleContext *
-ItaniumMangleContext::create(ASTContext &Context, DiagnosticsEngine &Diags,
-                             DiscriminatorOverrideTy DiscriminatorOverride,
-                             bool IsAux) {
-  return new ItaniumMangleContextImpl(Context, Diags, DiscriminatorOverride,
-                                      IsAux);
+                                                   DiagnosticsEngine &Diags) {
+  return new ItaniumMangleContextImpl(Context, Diags);
 }

@@ -421,10 +421,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// current file before they are compared locally.
   unsigned NextStringLiteralVersion = 0;
 
-  /// MD5 hash of CUID. It is calculated when first used and cached by this
-  /// data member.
-  mutable std::string CUIDHash;
-
   /// Representation of a "canonical" template template parameter that
   /// is used in canonical template names.
   class CanonicalTemplateTemplateParm : public llvm::FoldingSetNode {
@@ -531,13 +527,6 @@ class ASTContext : public RefCountedBase<ASTContext> {
   /// Since this is only used for generation of debug info, it is not
   /// serialized.
   mutable RecordDecl *BlockDescriptorExtendedType = nullptr;
-
-  /// Declaration for the CUDA cudaConfigureCall function.
-  FunctionDecl *cudaConfigureCallDecl = nullptr;
-  /// Declaration for the CUDA cudaGetParameterBuffer function.
-  FunctionDecl *cudaGetParameterBufferDecl = nullptr;
-  /// Declaration for the CUDA cudaLaunchDevice function.
-  FunctionDecl *cudaLaunchDeviceDecl = nullptr;
 
   llvm::DenseMap<const CXXConstructorDecl *, ArrayRef<CXXDefaultArgExpr *>>
       CtorClosureDefaultArgs;
@@ -709,9 +698,6 @@ private:
   /// need them (like static local vars).
   llvm::MapVector<const NamedDecl *, unsigned> MangleNumbers;
   llvm::MapVector<const VarDecl *, unsigned> StaticLocalNumbers;
-  /// Mapping the associated device lambda mangling number if present.
-  mutable llvm::DenseMap<const CXXRecordDecl *, unsigned>
-      DeviceLambdaManglingNumbers;
 
   /// Mapping that stores parameterIndex values for ParmVarDecls when
   /// that value exceeds the bitfield size of ParmVarDeclBits.ParameterIndex.
@@ -848,20 +834,6 @@ public:
 
   /// Returns the clang bytecode interpreter context.
   interp::Context &getInterpContext() const;
-
-  struct CUDAConstantEvalContext {
-    /// Do not allow wrong-sided variables in constant expressions.
-    bool NoWrongSidedVars = false;
-  } CUDAConstantEvalCtx;
-  struct CUDAConstantEvalContextRAII {
-    ASTContext &Ctx;
-    CUDAConstantEvalContext SavedCtx;
-    CUDAConstantEvalContextRAII(ASTContext &Ctx_, bool NoWrongSidedVars)
-        : Ctx(Ctx_), SavedCtx(Ctx_.CUDAConstantEvalCtx) {
-      Ctx_.CUDAConstantEvalCtx.NoWrongSidedVars = NoWrongSidedVars;
-    }
-    ~CUDAConstantEvalContextRAII() { Ctx.CUDAConstantEvalCtx = SavedCtx; }
-  };
 
   /// Returns the dynamic AST node parent map context.
   ParentMapContext &getParentMapContext() { return *ParentMapCtx; }
@@ -1411,23 +1383,6 @@ public:
   // Implicitly-declared type 'struct type_info'.
   mutable TagDecl *MSTypeInfoTagDecl = nullptr;
 
-  /// Keep track of CUDA/HIP device-side variables ODR-used by host code.
-  /// This does not include extern shared variables used by device host
-  /// functions as addresses of shared variables are per warp, therefore
-  /// cannot be accessed by host code.
-  llvm::SetVector<const VarDecl *> CUDADeviceVarODRUsedByHost;
-
-  /// Keep track of CUDA/HIP external kernels or device variables ODR-used by
-  /// host code. SetVector is used to maintain the order.
-  llvm::SetVector<const ValueDecl *> CUDAExternalDeviceDeclODRUsedByHost;
-
-  /// Keep track of CUDA/HIP implicit host device functions used on device side
-  /// in device compilation.
-  llvm::DenseSet<const FunctionDecl *> CUDAImplicitHostDeviceFunUsedByDevice;
-
-  /// Functions whose device body should be replaced with a trap stub.
-  llvm::SmallPtrSet<const FunctionDecl *, 4> CUDADeviceInvalidFuncs;
-
   /// For capturing lambdas with an explicit object parameter whose type is
   /// derived from the lambda type, we need to perform derived-to-base
   /// conversion so we can access the captures; the cast paths for that
@@ -1716,26 +1671,6 @@ public:
   /// Gets the struct used to keep track of the extended descriptor for
   /// pointer to blocks.
   QualType getBlockDescriptorExtendedType() const;
-
-  void setcudaConfigureCallDecl(FunctionDecl *FD) {
-    cudaConfigureCallDecl = FD;
-  }
-
-  FunctionDecl *getcudaConfigureCallDecl() {
-    return cudaConfigureCallDecl;
-  }
-
-  void setcudaGetParameterBufferDecl(FunctionDecl *FD) {
-    cudaGetParameterBufferDecl = FD;
-  }
-
-  FunctionDecl *getcudaGetParameterBufferDecl() {
-    return cudaGetParameterBufferDecl;
-  }
-
-  void setcudaLaunchDeviceDecl(FunctionDecl *FD) { cudaLaunchDeviceDecl = FD; }
-
-  FunctionDecl *getcudaLaunchDeviceDecl() { return cudaLaunchDeviceDecl; }
 
   /// Returns true iff we need copy/dispose helpers for the given type.
   bool BlockRequiresCopying(QualType Ty, const VarDecl *D);
@@ -2985,14 +2920,6 @@ public:
   /// If \p T is null pointer, assume the target in ASTContext.
   MangleContext *createMangleContext(const TargetInfo *T = nullptr);
 
-  /// Creates a device mangle context to correctly mangle lambdas in a mixed
-  /// architecture compile by setting the lambda mangling number source to the
-  /// DeviceLambdaManglingNumber. Currently this asserts that the TargetInfo
-  /// (from the AuxTargetInfo) is a an itanium target.
-  MangleContext *createDeviceMangleContext(const TargetInfo &T);
-
-  MangleContext *cudaNVInitDeviceMC();
-
   void DeepCollectObjCIvars(const ObjCInterfaceDecl *OI, bool leafClass,
                             SmallVectorImpl<const ObjCIvarDecl*> &Ivars) const;
 
@@ -3587,13 +3514,6 @@ public:
   /// it is not used.
   bool DeclMustBeEmitted(const Decl *D);
 
-  /// Determines if the global variable or function \p D is emitted on the side
-  /// of the CUDA/HIP compilation, i.e. host or device, that is being compiled,
-  /// based on its host/device related attributes.
-  ///
-  /// \returns false if CodeGen never emits \p D in this compilation.
-  bool shouldEmitCUDADecl(const ValueDecl *D) const;
-
   /// Visits all versions of a multiversioned function with the passed
   /// predicate.
   void forEachMultiversionedFunctionVersion(
@@ -3615,8 +3535,7 @@ public:
   DeclaratorDecl *getDeclaratorForUnnamedTagDecl(const TagDecl *TD);
 
   void setManglingNumber(const NamedDecl *ND, unsigned Number);
-  unsigned getManglingNumber(const NamedDecl *ND,
-                             bool ForAuxTarget = false) const;
+  unsigned getManglingNumber(const NamedDecl *ND) const;
 
   void setStaticLocalNumber(const VarDecl *VD, unsigned Number);
   unsigned getStaticLocalNumber(const VarDecl *VD) const;
@@ -3893,12 +3812,6 @@ public:
   /// Return a new OMPTraitInfo object owned by this context.
   OMPTraitInfo &getNewOMPTraitInfo();
 
-  /// Whether a C++ static variable or CUDA/HIP kernel may be externalized.
-  bool mayExternalize(const Decl *D) const;
-
-  /// Whether a C++ static variable or CUDA/HIP kernel should be externalized.
-  bool shouldExternalize(const Decl *D) const;
-
   /// Resolve the root record to be used to derive the vtable pointer
   /// authentication policy for the specified record.
   const CXXRecordDecl *
@@ -3906,8 +3819,6 @@ public:
 
   bool useAbbreviatedThunkName(GlobalDecl VirtualMethodDecl,
                                StringRef MangledName);
-
-  StringRef getCUIDHash() const;
 
   /// Returns a list of PFP fields for the given type, including subfields in
   /// bases or other fields, except for fields contained within fields of union

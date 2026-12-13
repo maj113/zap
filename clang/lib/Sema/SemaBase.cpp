@@ -1,6 +1,5 @@
 #include "clang/Sema/SemaBase.h"
 #include "clang/Sema/Sema.h"
-#include "clang/Sema/SemaCUDA.h"
 
 namespace clang {
 
@@ -60,34 +59,8 @@ SemaBase::SemaDiagnosticBuilder::getDeviceDeferredDiags() const {
 
 Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,
                                            unsigned DiagID) {
-  bool IsError =
-      getDiagnostics().getDiagnosticIDs()->isDefaultMappingAsError(DiagID);
-  bool ShouldDefer = getLangOpts().CUDA && getLangOpts().GPUDeferDiag &&
-                     DiagnosticIDs::isDeferrable(DiagID) &&
-                     (SemaRef.DeferDiags || !IsError);
-  // Even without -fgpu-defer-diag, defer device-side errors inside an
-  // implicit-H+D explicit instantiation so end-of-TU classification can
-  // choose between surfacing them or emitting a trap body.
-  if (!ShouldDefer && getLangOpts().CUDA && getLangOpts().CUDAIsDevice &&
-      DiagnosticIDs::isDeferrable(DiagID) &&
-      SemaCUDA::isImplicitHDExplicitInstantiation(
-          SemaRef.getCurFunctionDecl(/*AllowLambda=*/true)))
-    ShouldDefer = true;
-  auto SetIsLastErrorImmediate = [&](bool Flag) {
-    if (IsError)
-      SemaRef.IsLastErrorImmediate = Flag;
-  };
-  if (!ShouldDefer) {
-    SetIsLastErrorImmediate(true);
-    return SemaDiagnosticBuilder(SemaDiagnosticBuilder::K_Immediate, Loc,
-                                 DiagID, SemaRef.getCurFunctionDecl(), SemaRef);
-  }
-
-  SemaDiagnosticBuilder DB = getLangOpts().CUDAIsDevice
-                                 ? SemaRef.CUDA().DiagIfDeviceCode(Loc, DiagID)
-                                 : SemaRef.CUDA().DiagIfHostCode(Loc, DiagID);
-  SetIsLastErrorImmediate(DB.isImmediate());
-  return DB;
+  return SemaDiagnosticBuilder(SemaDiagnosticBuilder::K_Immediate, Loc, DiagID,
+                               SemaRef.getCurFunctionDecl(), SemaRef);
 }
 
 Sema::SemaDiagnosticBuilder SemaBase::Diag(SourceLocation Loc,

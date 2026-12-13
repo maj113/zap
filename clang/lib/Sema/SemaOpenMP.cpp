@@ -2162,9 +2162,6 @@ SemaOpenMP::diagIfOpenMPDeviceCode(SourceLocation Loc, unsigned DiagID,
     case Sema::FunctionEmissionStatus::OMPDiscarded:
       Kind = SemaDiagnosticBuilder::K_Nop;
       break;
-    case Sema::FunctionEmissionStatus::CUDADiscarded:
-      llvm_unreachable("CUDADiscarded unexpected in OpenMP device compilation");
-      break;
     }
   }
 
@@ -2189,7 +2186,6 @@ SemaOpenMP::diagIfOpenMPHostCode(SourceLocation Loc, unsigned DiagID,
       break;
     case Sema::FunctionEmissionStatus::TemplateDiscarded:
     case Sema::FunctionEmissionStatus::OMPDiscarded:
-    case Sema::FunctionEmissionStatus::CUDADiscarded:
       Kind = SemaDiagnosticBuilder::K_Nop;
       break;
     }
@@ -6765,11 +6761,6 @@ StmtResult SemaOpenMP::ActOnOpenMPExecutableDirective(
     return StmtError();
   }
 
-  // Report affected OpenMP target offloading behavior when in HIP lang-mode.
-  if (getLangOpts().HIP && (isOpenMPTargetExecutionDirective(Kind) ||
-                            isOpenMPTargetDataManagementDirective(Kind)))
-    Diag(StartLoc, diag::warn_hip_omp_target_directives);
-
   VarsWithInheritedDSAType VarsWithInheritedDSA;
   bool ErrorFound = false;
   ClausesWithImplicit.append(Clauses.begin(), Clauses.end());
@@ -7869,8 +7860,7 @@ void SemaOpenMP::ActOnFinishedFunctionDefinitionInOpenMPDeclareVariantScope(
 ExprResult SemaOpenMP::ActOnOpenMPCall(ExprResult Call, Scope *Scope,
                                        SourceLocation LParenLoc,
                                        MultiExprArg ArgExprs,
-                                       SourceLocation RParenLoc,
-                                       Expr *ExecConfig) {
+                                       SourceLocation RParenLoc) {
   // The common case is a regular call we do not want to specialize at all. Try
   // to make that case fast by bailing early.
   CallExpr *CE = dyn_cast<CallExpr>(Call.get());
@@ -7982,7 +7972,7 @@ ExprResult SemaOpenMP::ActOnOpenMPCall(ExprResult Call, Scope *Scope,
             MemberCall->getValueKind(), MemberCall->getObjectKind());
       }
       NewCall = SemaRef.BuildCallExpr(Scope, BestExpr, LParenLoc, ArgExprs,
-                                      RParenLoc, ExecConfig);
+                                      RParenLoc);
       if (NewCall.isUsable()) {
         if (CallExpr *NCE = dyn_cast<CallExpr>(NewCall.get())) {
           FunctionDecl *NewCalleeFnDecl = NCE->getDirectCallee();
@@ -14641,10 +14631,6 @@ StmtResult SemaOpenMP::ActOnOpenMPTeamsDirective(ArrayRef<OMPClause *> Clauses,
 
   if (checkClausesForDecompositionConflicts(SemaRef, OMPD_teams, Clauses))
     return StmtError();
-
-  // Report affected OpenMP target offloading behavior when in HIP lang-mode.
-  if (getLangOpts().HIP && (DSAStack->getParentDirective() == OMPD_target))
-    Diag(StartLoc, diag::warn_hip_omp_target_directives);
 
   setBranchProtectedScope(SemaRef, OMPD_teams, AStmt);
 
@@ -26905,10 +26891,6 @@ bool SemaOpenMP::ActOnStartOpenMPDeclareTargetContext(
     return false;
   }
 
-  // Report affected OpenMP target offloading behavior when in HIP lang-mode.
-  if (getLangOpts().HIP)
-    Diag(DTCI.Loc, diag::warn_hip_omp_target_directives);
-
   DeclareTargetNesting.push_back(DTCI);
   return true;
 }
@@ -26992,10 +26974,6 @@ void SemaOpenMP::ActOnOpenMPDeclareTargetName(
   if (getLangOpts().OpenMP >= 50 &&
       (ND->isUsed(/*CheckUsedAttr=*/false) || ND->isReferenced()))
     Diag(Loc, diag::warn_omp_declare_target_after_first_use);
-
-  // Report affected OpenMP target offloading behavior when in HIP lang-mode.
-  if (getLangOpts().HIP)
-    Diag(Loc, diag::warn_hip_omp_target_directives);
 
   // 'local' is incompatible with 'device_type(host)' because 'local'
   // variables exist only on the device.

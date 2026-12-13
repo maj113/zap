@@ -4086,11 +4086,8 @@ Value *ScalarExprEmitter::EmitDiv(const BinOpInfo &Ops) {
   }
 
   if (Ops.LHS->getType()->isFPOrFPVectorTy()) {
-    llvm::Value *Val;
     CodeGenFunction::CGFPOptionsRAII FPOptsRAII(CGF, Ops.FPFeatures);
-    Val = Builder.CreateFDiv(Ops.LHS, Ops.RHS, "div");
-    CGF.SetDivFPAccuracy(Val);
-    return Val;
+    return Builder.CreateFDiv(Ops.LHS, Ops.RHS, "div");
   }
   else if (Ops.isFixedPointOp())
     return EmitFixedPointBinOp(Ops);

@@ -2090,18 +2090,6 @@ void CodeGenFunction::EmitAggregateCopy(LValue Dest, LValue Src, QualType Ty,
     }
   }
 
-  if (getLangOpts().CUDAIsDevice) {
-    if (Ty->isCUDADeviceBuiltinSurfaceType()) {
-      if (getTargetHooks().emitCUDADeviceBuiltinSurfaceDeviceCopy(*this, Dest,
-                                                                  Src))
-        return;
-    } else if (Ty->isCUDADeviceBuiltinTextureType()) {
-      if (getTargetHooks().emitCUDADeviceBuiltinTextureDeviceCopy(*this, Dest,
-                                                                  Src))
-        return;
-    }
-  }
-
   // Aggregate assignment turns into llvm.memcpy.  This is almost valid per
   // C99 6.5.16.1p3, which states "If the value being stored in an object is
   // read from another object that overlaps in anyway the storage of the first

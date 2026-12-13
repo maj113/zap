@@ -35,18 +35,6 @@ FTIHasNonVoidParameters(const DeclaratorChunk::FunctionTypeInfo &FTI) {
   return FTI.NumParams && !FTIHasSingleVoidParameter(FTI);
 }
 
-// Helper function to check whether D's attributes match current CUDA mode.
-// Decls with mismatched attributes and related diagnostics may have to be
-// ignored during this CUDA compilation pass.
-inline bool DeclAttrsMatchCUDAMode(const LangOptions &LangOpts, Decl *D) {
-  if (!LangOpts.CUDA || !D)
-    return true;
-  bool isDeviceSideDecl = D->hasAttr<CUDADeviceAttr>() ||
-                          D->hasAttr<CUDASharedAttr>() ||
-                          D->hasAttr<CUDAGlobalAttr>();
-  return isDeviceSideDecl == LangOpts.CUDAIsDevice;
-}
-
 /// Return a DLL attribute from the declaration.
 inline InheritableAttr *getDLLAttr(Decl *D) {
   assert(!(D->hasAttr<DLLImportAttr>() && D->hasAttr<DLLExportAttr>()) &&

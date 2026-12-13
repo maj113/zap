@@ -76,16 +76,10 @@ void checkTargetFeatures(ASTContext &Ctx, DiagnosticsEngine &Diags,
   std::string MissingFeature;
   llvm::StringMap<bool> CallerFeatureMap;
   Ctx.getFunctionFeatureMap(CallerFeatureMap, Caller);
-  // When compiling in HipStdPar mode we have to be conservative in rejecting
-  // target specific features in the FE, and defer the possible error to the
-  // AcceleratorCodeSelection pass, wherein iff an unsupported target builtin is
-  // referenced by an accelerator executable function, we emit an error.
-  bool IsHipStdPar = LangOpts.HIPStdPar && LangOpts.CUDAIsDevice;
   if (BuiltinID) {
     StringRef FeatureList(Ctx.BuiltinInfo.getRequiredFeatures(BuiltinID));
     if (!Builtin::evaluateRequiredTargetFeatures(FeatureList,
-                                                 CallerFeatureMap) &&
-        !IsHipStdPar)
+                                                 CallerFeatureMap))
       Diags.Report(Loc, diag::err_builtin_needs_feature)
           << TargetDecl->getDeclName() << FeatureList;
   } else if (!TargetDecl->isMultiVersion() &&
@@ -113,8 +107,7 @@ void checkTargetFeatures(ASTContext &Ctx, DiagnosticsEngine &Diags,
                           return false;
                         }
                         return true;
-                      }) &&
-        !IsHipStdPar) {
+                      })) {
       if (IsAlwaysInline)
         Diags.Report(Loc, diag::err_function_needs_feature)
             << Caller->getDeclName() << TargetDecl->getDeclName()
@@ -131,8 +124,7 @@ void checkTargetFeatures(ASTContext &Ctx, DiagnosticsEngine &Diags,
     for (const auto &F : CalleeFeatureMap) {
       if (F.getValue() &&
           (!CallerFeatureMap.lookup(F.getKey()) ||
-           !CallerFeatureMap.find(F.getKey())->getValue()) &&
-          !IsHipStdPar) {
+           !CallerFeatureMap.find(F.getKey())->getValue())) {
         if (IsAlwaysInline)
           Diags.Report(Loc, diag::err_function_needs_feature)
               << Caller->getDeclName() << TargetDecl->getDeclName()

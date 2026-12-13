@@ -801,11 +801,6 @@ void CodeGenPGO::assignRegionCounters(GlobalDecl GD, llvm::Function *Fn) {
   if (!D->hasBody())
     return;
 
-  // Skip CUDA/HIP kernel launch stub functions.
-  if (CGM.getLangOpts().CUDA && !CGM.getLangOpts().CUDAIsDevice &&
-      D->hasAttr<CUDAGlobalAttr>())
-    return;
-
   bool InstrumentRegions = CGM.getCodeGenOpts().hasProfileClangInstr();
   llvm::IndexedInstrProfReader *PGOReader = CGM.getPGOReader();
   if (!InstrumentRegions && !PGOReader)

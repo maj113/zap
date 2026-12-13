@@ -22,7 +22,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaOpenMP.h"
 #include "clang/Sema/Template.h"
@@ -490,20 +489,6 @@ void Sema::handleLambdaNumbering(
     std::optional<CXXRecordDecl::LambdaNumbering> NumberingOverride) {
   ContextRAII ManglingContext(*this, Class->getDeclContext());
 
-  auto getMangleNumberingContext =
-      [this](CXXRecordDecl *Class,
-             Decl *ManglingContextDecl) -> MangleNumberingContext * {
-    // Get mangle numbering context if there's any extra decl context.
-    if (ManglingContextDecl)
-      return &Context.getManglingNumberContext(
-          ASTContext::NeedExtraManglingDecl, ManglingContextDecl);
-    // Otherwise, from that lambda's decl context.
-    auto DC = Class->getDeclContext();
-    while (auto *CD = dyn_cast<CapturedDecl>(DC))
-      DC = CD->getParent();
-    return &Context.getManglingNumberContext(DC);
-  };
-
   MangleNumberingContext *MCtx;
   Decl *ContextDecl;
   std::tie(MCtx, ContextDecl) =
@@ -517,16 +502,6 @@ void Sema::handleLambdaNumbering(
     Class->setLambdaContextDecl(ContextDecl);
 
   CXXRecordDecl::LambdaNumbering Numbering;
-  if (!MCtx && getLangOpts().CUDA) {
-    // Force lambda numbering in CUDA/HIP as we need to name lambdas following
-    // ODR. Both device- and host-compilation need to have a consistent naming
-    // on kernel functions. As lambdas are potential part of these `__global__`
-    // function names, they needs numbering following ODR.
-    MCtx = getMangleNumberingContext(Class, ContextDecl);
-    assert(MCtx && "Retrieving mangle numbering context failed!");
-    Numbering.HasKnownInternalLinkage = true;
-  }
-
   if (!MCtx) {
     // This lambda doesn't need a mangle numbering.
     return;
@@ -537,7 +512,6 @@ void Sema::handleLambdaNumbering(
   } else {
     Numbering.IndexInContext = MCtx->getNextLambdaIndex();
     Numbering.ManglingNumber = MCtx->getManglingNumber(Method);
-    Numbering.DeviceManglingNumber = MCtx->getDeviceManglingNumber(Method);
   }
 
   Class->setLambdaNumbering(Numbering);
@@ -1513,10 +1487,6 @@ void Sema::ActOnStartOfLambdaDefinition(LambdaIntroducer &Intro,
   if (Context.getTargetInfo().getTriple().isAArch64())
     ARM().CheckSMEFunctionDefAttributes(Method);
 
-  // CUDA lambdas get implicit host and device attributes.
-  if (getLangOpts().CUDA)
-    CUDA().SetLambdaAttrs(Method);
-
   // OpenMP lambdas might get assumumption attributes.
   if (LangOpts.OpenMP)
     OpenMP().ActOnFinishedFunctionDefinitionInOpenMPAssumeScope(Method);
@@ -2312,9 +2282,6 @@ ExprResult Sema::BuildLambdaExpr(SourceLocation StartLoc,
     BuildCaptureField(Class, From);
     Captures.push_back(Capture);
     CaptureInits.push_back(Init.get());
-
-    if (LangOpts.CUDA)
-      CUDA().CheckLambdaCapture(CallOperator, From);
   }
 
   Class->setCaptures(Context, Captures);

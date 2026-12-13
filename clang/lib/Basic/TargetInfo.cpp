@@ -502,10 +502,6 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts,
 
   if (Opts.FakeAddressSpaceMap)
     AddrSpaceMap = &FakeAddrSpaceMap;
-
-  // Check if it's CUDA device compilation; ensure layout consistency with host.
-  if (Opts.CUDA && Opts.CUDAIsDevice && Aux && !HasMicrosoftRecordLayout)
-    HasMicrosoftRecordLayout = Aux->getCXXABI().isMicrosoft();
 }
 
 bool TargetInfo::initFeatureMap(

@@ -2361,21 +2361,6 @@ static bool CheckLValueConstantExpression(EvalInfo &Info, SourceLocation Loc,
       if (!isForManglingOnly(Kind) && Var->hasAttr<DLLImportAttr>() &&
           !Var->isStaticLocal())
         return false;
-
-      // Address of a managed variable is never a constant expression.
-      if (Info.getLangOpts().CUDA && Var->hasAttr<HIPManagedAttr>())
-        return false;
-
-      // In CUDA/HIP device compilation, only device side variables have
-      // constant addresses.
-      if (Info.getLangOpts().CUDA && Info.getLangOpts().CUDAIsDevice &&
-          Info.Ctx.CUDAConstantEvalCtx.NoWrongSidedVars) {
-        if ((!Var->hasAttr<CUDADeviceAttr>() &&
-             !Var->hasAttr<CUDAConstantAttr>() &&
-             !Var->getType()->isCUDADeviceBuiltinSurfaceType() &&
-             !Var->getType()->isCUDADeviceBuiltinTextureType()))
-          return false;
-      }
     }
     if (const auto *FD = dyn_cast<const FunctionDecl>(BaseVD)) {
       // __declspec(dllimport) must be handled very carefully:
@@ -22356,7 +22341,6 @@ static ICEDiag CheckICE(const Expr* E, const ASTContext &Ctx) {
   case Expr::AddrLabelExprClass:
   case Expr::StmtExprClass:
   case Expr::CXXMemberCallExprClass:
-  case Expr::CUDAKernelCallExprClass:
   case Expr::CXXDynamicCastExprClass:
   case Expr::CXXTypeidExprClass:
   case Expr::CXXUuidofExprClass:

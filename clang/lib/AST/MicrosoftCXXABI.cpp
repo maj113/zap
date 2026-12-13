@@ -64,32 +64,6 @@ public:
   }
 };
 
-class MSHIPNumberingContext : public MicrosoftNumberingContext {
-  std::unique_ptr<MangleNumberingContext> DeviceCtx;
-
-public:
-  using MicrosoftNumberingContext::getManglingNumber;
-  MSHIPNumberingContext(MangleContext *DeviceMangler) {
-    DeviceCtx = createItaniumNumberingContext(DeviceMangler);
-  }
-
-  unsigned getDeviceManglingNumber(const CXXMethodDecl *CallOperator) override {
-    return DeviceCtx->getManglingNumber(CallOperator);
-  }
-
-  unsigned getManglingNumber(const TagDecl *TD,
-                             unsigned MSLocalManglingNumber) override {
-    unsigned DeviceN = DeviceCtx->getManglingNumber(TD, MSLocalManglingNumber);
-    unsigned HostN =
-        MicrosoftNumberingContext::getManglingNumber(TD, MSLocalManglingNumber);
-    if (DeviceN > 0xFFFF || HostN > 0xFFFF) {
-      DiagnosticsEngine &Diags = TD->getASTContext().getDiagnostics();
-      Diags.Report(TD->getLocation(), diag::err_ms_mangle_number_overflow);
-    }
-    return (DeviceN << 16) | HostN;
-  }
-};
-
 class MicrosoftCXXABI : public CXXABI {
   ASTContext &Context;
   llvm::SmallDenseMap<CXXRecordDecl *, CXXConstructorDecl *> RecordToCopyCtor;
@@ -99,20 +73,8 @@ class MicrosoftCXXABI : public CXXABI {
   llvm::SmallDenseMap<TagDecl *, TypedefNameDecl *>
       UnnamedTagDeclToTypedefNameDecl;
 
-  // MangleContext for device numbering context, which is based on Itanium C++
-  // ABI.
-  std::unique_ptr<MangleContext> DeviceMangler;
-
 public:
-  MicrosoftCXXABI(ASTContext &Ctx) : Context(Ctx) {
-    if (Context.getLangOpts().CUDA && Context.getAuxTargetInfo()) {
-      assert(Context.getTargetInfo().getCXXABI().isMicrosoft() &&
-             Context.getAuxTargetInfo()->getCXXABI().isItaniumFamily() &&
-             "Unexpected combination of C++ ABIs.");
-      DeviceMangler.reset(
-          Context.createMangleContext(Context.getAuxTargetInfo()));
-    }
-  }
+  MicrosoftCXXABI(ASTContext &Ctx) : Context(Ctx) {}
 
   MemberPointerInfo
   getMemberPointerInfo(const MemberPointerType *MPT) const override;
@@ -171,11 +133,6 @@ public:
 
   std::unique_ptr<MangleNumberingContext>
   createMangleNumberingContext() const override {
-    if (Context.getLangOpts().CUDA && Context.getAuxTargetInfo()) {
-      assert(DeviceMangler && "Missing device mangler");
-      return std::make_unique<MSHIPNumberingContext>(DeviceMangler.get());
-    }
-
     return std::make_unique<MicrosoftNumberingContext>();
   }
 };

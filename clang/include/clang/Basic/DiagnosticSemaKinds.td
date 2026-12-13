@@ -2823,14 +2823,6 @@ def err_deduction_guide_name_not_class_template : Error<
   "cannot specify deduction guide for "
   "%select{<error>|function template|variable template|alias template|"
   "template template parameter|concept|dependent template name}0 %1">;
-def err_deduction_guide_target_attr : Error<
-  "in CUDA/HIP, deduction guides may only be annotated with "
-  "'__host__ __device__'; '__host__'-only, '__device__'-only, or "
-  "'__global__' deduction guides are not allowed">;
-def warn_deduction_guide_target_attr_deprecated : Warning<
-  "use of CUDA/HIP target attributes on deduction guides is deprecated; "
-  "they will be rejected in a future version of Clang">,
-  InGroup<DeprecatedAttributes>;
 def err_deduction_guide_wrong_scope : Error<
   "deduction guide must be declared in the same scope as template %q0">;
 def err_deduction_guide_defines_function : Error<
@@ -3723,9 +3715,6 @@ def err_attribute_argument_invalid : Error<
   "min must not be greater than max}1">;
 def err_attribute_argument_is_zero : Error<
   "%0 attribute must be greater than 0">;
-def warn_attribute_argument_n_negative : Warning<
-  "%0 attribute parameter %1 is negative and will be ignored">,
-  InGroup<CudaCompat>;
 def err_property_function_in_objc_container : Error<
   "use of Objective-C property in function nested in Objective-C "
   "container not supported, move function outside its container">;
@@ -5413,20 +5402,11 @@ def note_ovl_candidate_bad_base_to_derived_conv : Note<
     "%select{base class pointer|superclass|base class object of type}3 %4 to "
     "%select{derived class pointer|subclass|derived class reference}3 %5 for "
     "%ordinal6 argument">;
-def note_ovl_candidate_bad_target : Note<
-    "candidate %sub{select_ovl_candidate_kind}0,1,2 not viable: "
-    "call to "
-    "%select{__device__|__global__|__host__|__host__ __device__|invalid}3 function from"
-    " %select{__device__|__global__|__host__|__host__ __device__|invalid}4 function">;
 def note_ovl_candidate_constraints_not_satisfied : Note<
     "candidate %sub{select_ovl_candidate_kind}0,1,2 not viable: constraints "
     "not satisfied">;
 def note_ovl_surrogate_constraints_not_satisfied : Note<
     "conversion candidate %0 not viable: constraints not satisfied">;
-def note_implicit_member_target_infer_collision : Note<
-    "implicit %sub{select_special_member_kind}0 inferred target collision: call to both "
-    "%select{__device__|__global__|__host__|__host__ __device__}1 and "
-    "%select{__device__|__global__|__host__|__host__ __device__}2 members">;
 
 def note_ambiguous_type_conversion: Note<
     "because of ambiguity in conversion %diff{of $ to $|between types}0,1">;
@@ -6370,9 +6350,6 @@ def warn_unavailable_def : Warning<
 def warn_deprecated_builtin : Warning<
   "builtin %0 is deprecated; use %1 instead">,
   InGroup<DeprecatedBuiltins>;
-def warn_hip_deprecated_builtin : Warning<
-  "builtin %0 is deprecated; use %1 instead">,
-  InGroup<HipDeprecatedBuiltins>;
 def warn_deprecated_builtin_no_suggestion : Warning<"builtin %0 is deprecated">,
   InGroup<DeprecatedBuiltins>;
 def err_unavailable : Error<"%0 is unavailable">;
@@ -9709,118 +9686,10 @@ def err_deleted_inherited_ctor_use : Error<
 
 def note_called_by : Note<"called by %0">;
 def note_which_is_called_by : Note<"which is called by %0">;
-def err_kern_type_not_void_return : Error<
-  "kernel function type %0 must have void return type">;
-def err_kern_is_nonstatic_method : Error<
-  "kernel function %0 must be a free function or static member function">;
-def err_config_scalar_return : Error<
-  "CUDA special function '%0' must have scalar return type">;
-def err_config_pointer_return
-    : Error<"CUDA special function '%0' must have pointer return type">;
-def err_kern_call_not_global_function : Error<
-  "kernel call to non-global function %0">;
 def err_global_call_not_config : Error<
   "call to global function %0 not configured">;
-def err_ref_bad_target : Error<
-  "reference to %select{__device__|__global__|__host__|__host__ __device__}0 "
-  "%select{function|variable}1 %2 in %select{__device__|__global__|__host__|__host__ __device__}3 function">;
-def note_cuda_const_var_unpromoted : Note<
-  "const variable cannot be emitted on device side due to dynamic initialization">;
-def note_cuda_host_var : Note<
-  "host variable declared here">;
-def err_ref_bad_target_global_initializer : Error<
-  "reference to %select{__device__|__global__|__host__|__host__ __device__}0 "
-  "function %1 in global initializer">;
 def err_capture_bad_target : Error<
   "capture host variable %0 by reference in device or host device lambda function">;
-def warn_maybe_capture_bad_target_this_ptr : Warning<
-  "capture host side class data member by this pointer in device or host device lambda function "
-  "may result in invalid memory access if this pointer is not accessible on device side">,
-  InGroup<DiagGroup<"gpu-maybe-wrong-side">>;
-def warn_kern_is_method : Extension<
-  "kernel function %0 is a member function; this may not be accepted by nvcc">,
-  InGroup<CudaCompat>;
-def warn_kern_is_inline : Warning<
-  "ignored 'inline' attribute on kernel function %0">,
-  InGroup<CudaCompat>;
-def err_va_arg_in_device : Error<
-"CUDA device code does not support va_arg">;
-def err_cuda_unattributed_constexpr_cannot_overload_device : Error<
-  "constexpr function %0 without __host__ or __device__ attributes cannot "
-  "overload __device__ function with the same signature; add a __host__ "
-  "attribute, or build with -fno-cuda-host-device-constexpr">;
-def note_cuda_conflicting_device_function_declared_here : Note<
-  "conflicting __device__ function declared here">;
-def err_cuda_device_exceptions : Error<
-  "cannot use '%select{throw|try}0' in "
-  "%select{__device__|__global__|__host__|__host__ __device__}1 function">;
-def err_cuda_device_rtti : Error<
-  "cannot use '%0' in "
-  "%select{__device__|__global__|__host__|__host__ __device__}1 function as "
-  "RTTI is not available in device code">;
-def err_cuda_device_rtti_var_init : Error<
-  "cannot use '%0' in the initializer of a device variable as RTTI is not "
-  "available in device code">;
-def note_cuda_device_rtti_default_used_here : Note<
-  "%select{default member initializer|default argument}0 used here">;
-def err_dynamic_var_init : Error<
-    "dynamic initialization is not supported for "
-    "__device__, __constant__, __shared__, and __managed__ variables">;
-def err_cuda_ctor_dtor_attrs
-    : Error<"CUDA does not support global %0 for __device__ functions">;
-def err_shared_var_init : Error<
-    "initialization is not supported for __shared__ variables">;
-def err_cuda_vla : Error<
-    "cannot use variable-length arrays in "
-    "%select{__device__|__global__|__host__|__host__ __device__}0 functions">;
-def err_cuda_extern_shared : Error<"__shared__ variable %0 cannot be 'extern'">;
-def err_cuda_host_shared : Error<
-    "__shared__ local variables not allowed in "
-    "%select{__device__|__global__|__host__|__host__ __device__}0 functions">;
-def err_cuda_nonstatic_constdev: Error<"__constant__, __device__, and "
-    "__managed__ are not allowed on non-static local variables">;
-def err_cuda_invalid_use_of_managedvar: Error<"invalid use of a __managed__ "
-    "variable">;
-def note_cuda_managed_var_in_glob_init : Note<"__managed__ variable shall not "
-    "be used in initialization of an object with static or thread local "
-    "storage duration">;
-def err_cuda_address_space_gpuvar: Error<"__constant__, __device__, and "
-    "__shared__ variables must use default address space">;
-def err_cuda_grid_constant_not_allowed : Error<
-  "__grid_constant__ is only allowed on const-qualified kernel parameters">;
-def err_cuda_ovl_target : Error<
-  "%select{__device__|__global__|__host__|__host__ __device__}0 function %1 "
-  "cannot overload %select{__device__|__global__|__host__|__host__ __device__}2 function %3">;
-def note_cuda_ovl_candidate_target_mismatch : Note<
-    "candidate template ignored: target attributes do not match">;
-def warn_offload_incompatible_redeclare : Warning<
-  "target-attribute based function overloads are not supported by NVCC and will be treated as a function redeclaration:"
-  "new declaration is %select{__device__|__global__|__host__|__host__ __device__}0 function, "
-  "old declaration is %select{__device__|__global__|__host__|__host__ __device__}1 function">,
-  InGroup<DiagGroup<"nvcc-compat">>, DefaultIgnore;
-
-def err_cuda_device_builtin_surftex_cls_template : Error<
-    "illegal device builtin %select{surface|texture}0 reference "
-    "class template %1 declared here">;
-def note_cuda_device_builtin_surftex_cls_should_have_n_args : Note<
-    "%0 needs to have exactly %1 template parameters">;
-def note_cuda_device_builtin_surftex_cls_should_have_match_arg : Note<
-    "the %select{1st|2nd|3rd}1 template parameter of %0 needs to be "
-    "%select{a type|an integer or enum value}2">;
-
-def err_cuda_device_builtin_surftex_ref_decl : Error<
-    "illegal device builtin %select{surface|texture}0 reference "
-    "type %1 declared here">;
-def note_cuda_device_builtin_surftex_should_be_template_class : Note<
-    "%0 needs to be instantiated from a class template with proper "
-    "template arguments">;
-
-def err_hip_invalid_args_builtin_mangled_name : Error<
-    "invalid argument: symbol must be a device-side function or global variable">;
-
-def warn_hip_omp_target_directives : Warning<
-  "HIP does not support OpenMP target directives; directive has been ignored">,
-  InGroup<HIPOpenMPOffloading>, DefaultError;
 
 def warn_non_pod_vararg_with_format_string : Warning<
   "cannot pass %select{non-POD|non-trivial}0 object of type %1 to variadic "
@@ -13610,9 +13479,4 @@ def warn_comparison_in_enum_initializer : Warning<
 def note_enum_compare_typo_suggest : Note<
   "use '%0' to perform a bitwise shift">;
 
-def err_cuda_device_kernel_launch_not_supported
-    : Error<"device-side kernel call/launch is not supported">;
-def err_cuda_device_kernel_launch_require_rdc
-    : Error<"kernel launch from __device__ or __global__ function requires "
-            "relocatable device code (i.e. requires -fgpu-rdc)">;
 } // end of sema component.

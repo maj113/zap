@@ -2585,7 +2585,7 @@ class AsmConstraintsInfo {
   bool ReadOnly = true;
   bool ReadNone = true;
 
-  bool GetOutputAndInputConstraints();
+  void GetOutputAndInputConstraints();
   void HandleOutputConstraints();
   void HandleMSStyleAsmBlob();
   void HandleInputConstraints();
@@ -2595,22 +2595,6 @@ class AsmConstraintsInfo {
                          bool HasUnwindClobber, bool NoMerge, bool NoConvergent,
                          std::vector<llvm::Value *> &RegResults);
   void EmitAsmStores(const llvm::ArrayRef<llvm::Value *> RegResults);
-
-  void EmitHipStdParUnsupportedAsm() {
-    constexpr auto Name = "__ASM__hipstdpar_unsupported";
-
-    std::string Asm;
-    if (auto GCCAsm = dyn_cast<GCCAsmStmt>(&S))
-      Asm = GCCAsm->getAsmString();
-
-    auto &Ctx = getLLVMContext();
-    auto StrTy = llvm::ConstantDataArray::getString(Ctx, Asm);
-    auto FnTy = llvm::FunctionType::get(llvm::Type::getVoidTy(Ctx),
-                                        {StrTy->getType()}, false);
-    auto UBF = CGM.getModule().getOrInsertFunction(Name, FnTy);
-
-    Builder.CreateCall(UBF, {StrTy});
-  }
 
   ASTContext &getContext() { return CGF.getContext(); }
   llvm::LLVMContext &getLLVMContext() { return CGF.getLLVMContext(); }
@@ -2640,8 +2624,7 @@ void CodeGenFunction::EmitAsmStmt(const AsmStmt &S) {
 }
 
 void AsmConstraintsInfo::EmitAsmStmt() {
-  if (!GetOutputAndInputConstraints())
-    return EmitHipStdParUnsupportedAsm();
+  GetOutputAndInputConstraints();
 
   // Handle output constraints.
   HandleOutputConstraints();
@@ -2763,43 +2746,33 @@ void AsmConstraintsInfo::EmitAsmStmt() {
 /// Gather and validate the output and input constraints for the given inline
 /// assembly statement. This ensures that the constraints are valid for the
 /// target and prepares them for further processing.
-bool AsmConstraintsInfo::GetOutputAndInputConstraints() {
-  bool IsValidTargetAsm = true;
-  bool IsHipStdPar = getLangOpts().HIPStdPar && getLangOpts().CUDAIsDevice;
-  for (unsigned I = 0, E = S.getNumOutputs(); I != E && IsValidTargetAsm; I++) {
+void AsmConstraintsInfo::GetOutputAndInputConstraints() {
+  for (unsigned I = 0, E = S.getNumOutputs(); I != E; I++) {
     StringRef Name;
     if (const GCCAsmStmt *GAS = dyn_cast<GCCAsmStmt>(&S))
       Name = GAS->getOutputName(I);
 
     TargetInfo::ConstraintInfo Info(S.getOutputConstraint(I), Name);
 
-    bool IsValid = getTarget().validateOutputConstraint(Info);
-    if (IsHipStdPar && !IsValid)
-      IsValidTargetAsm = false;
-    else
-      assert(IsValid && "Failed to parse output constraint");
+    [[maybe_unused]] bool IsValid = getTarget().validateOutputConstraint(Info);
+    assert(IsValid && "Failed to parse output constraint");
 
     OutputConstraintInfos.push_back(Info);
   }
 
-  for (unsigned I = 0, E = S.getNumInputs(); I != E && IsValidTargetAsm; I++) {
+  for (unsigned I = 0, E = S.getNumInputs(); I != E; I++) {
     StringRef Name;
     if (const GCCAsmStmt *GAS = dyn_cast<GCCAsmStmt>(&S))
       Name = GAS->getInputName(I);
 
     TargetInfo::ConstraintInfo Info(S.getInputConstraint(I), Name);
 
-    bool IsValid =
+    [[maybe_unused]] bool IsValid =
         getTarget().validateInputConstraint(OutputConstraintInfos, Info);
-    if (IsHipStdPar && !IsValid)
-      IsValidTargetAsm = false;
-    else
-      assert(IsValid && "Failed to parse input constraint");
+    assert(IsValid && "Failed to parse input constraint");
 
     InputConstraintInfos.push_back(Info);
   }
-
-  return IsValidTargetAsm;
 }
 
 /// Process the output constraints of an inline assembly statement. This method
@@ -3194,7 +3167,7 @@ void AsmConstraintsInfo::UpdateAsmCallInst(
   CGF.addInstToNewSourceAtom(&Result, nullptr);
 
   if (!NoConvergent && getLangOpts().assumeFunctionsAreConvergent())
-    // Conservatively, mark all inline asm blocks in CUDA as
+    // Conservatively, mark all inline asm blocks as
     // convergent (meaning, they may call an intrinsically convergent op, such
     // as bar.sync, and so can't have certain optimizations applied around
     // them) unless it's explicitly marked 'noconvergent'.

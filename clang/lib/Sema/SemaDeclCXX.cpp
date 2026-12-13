@@ -42,7 +42,6 @@
 #include "clang/Sema/ParsedTemplate.h"
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -6443,123 +6442,6 @@ static void checkForMultipleExportedDefaultConstructors(Sema &S,
   }
 }
 
-static void checkCUDADeviceBuiltinSurfaceClassTemplate(Sema &S,
-                                                       CXXRecordDecl *Class) {
-  bool ErrorReported = false;
-  auto reportIllegalClassTemplate = [&ErrorReported](Sema &S,
-                                                     ClassTemplateDecl *TD) {
-    if (ErrorReported)
-      return;
-    S.Diag(TD->getLocation(),
-           diag::err_cuda_device_builtin_surftex_cls_template)
-        << /*surface*/ 0 << TD;
-    ErrorReported = true;
-  };
-
-  ClassTemplateDecl *TD = Class->getDescribedClassTemplate();
-  if (!TD) {
-    auto *SD = dyn_cast<ClassTemplateSpecializationDecl>(Class);
-    if (!SD) {
-      S.Diag(Class->getLocation(),
-             diag::err_cuda_device_builtin_surftex_ref_decl)
-          << /*surface*/ 0 << Class;
-      S.Diag(Class->getLocation(),
-             diag::note_cuda_device_builtin_surftex_should_be_template_class)
-          << Class;
-      return;
-    }
-    TD = SD->getSpecializedTemplate();
-  }
-
-  TemplateParameterList *Params = TD->getTemplateParameters();
-  unsigned N = Params->size();
-
-  if (N != 2) {
-    reportIllegalClassTemplate(S, TD);
-    S.Diag(TD->getLocation(),
-           diag::note_cuda_device_builtin_surftex_cls_should_have_n_args)
-        << TD << 2;
-  }
-  if (N > 0 && !isa<TemplateTypeParmDecl>(Params->getParam(0))) {
-    reportIllegalClassTemplate(S, TD);
-    S.Diag(TD->getLocation(),
-           diag::note_cuda_device_builtin_surftex_cls_should_have_match_arg)
-        << TD << /*1st*/ 0 << /*type*/ 0;
-  }
-  if (N > 1) {
-    auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(Params->getParam(1));
-    if (!NTTP || !NTTP->getType()->isIntegralOrEnumerationType()) {
-      reportIllegalClassTemplate(S, TD);
-      S.Diag(TD->getLocation(),
-             diag::note_cuda_device_builtin_surftex_cls_should_have_match_arg)
-          << TD << /*2nd*/ 1 << /*integer*/ 1;
-    }
-  }
-}
-
-static void checkCUDADeviceBuiltinTextureClassTemplate(Sema &S,
-                                                       CXXRecordDecl *Class) {
-  bool ErrorReported = false;
-  auto reportIllegalClassTemplate = [&ErrorReported](Sema &S,
-                                                     ClassTemplateDecl *TD) {
-    if (ErrorReported)
-      return;
-    S.Diag(TD->getLocation(),
-           diag::err_cuda_device_builtin_surftex_cls_template)
-        << /*texture*/ 1 << TD;
-    ErrorReported = true;
-  };
-
-  ClassTemplateDecl *TD = Class->getDescribedClassTemplate();
-  if (!TD) {
-    auto *SD = dyn_cast<ClassTemplateSpecializationDecl>(Class);
-    if (!SD) {
-      S.Diag(Class->getLocation(),
-             diag::err_cuda_device_builtin_surftex_ref_decl)
-          << /*texture*/ 1 << Class;
-      S.Diag(Class->getLocation(),
-             diag::note_cuda_device_builtin_surftex_should_be_template_class)
-          << Class;
-      return;
-    }
-    TD = SD->getSpecializedTemplate();
-  }
-
-  TemplateParameterList *Params = TD->getTemplateParameters();
-  unsigned N = Params->size();
-
-  if (N != 3) {
-    reportIllegalClassTemplate(S, TD);
-    S.Diag(TD->getLocation(),
-           diag::note_cuda_device_builtin_surftex_cls_should_have_n_args)
-        << TD << 3;
-  }
-  if (N > 0 && !isa<TemplateTypeParmDecl>(Params->getParam(0))) {
-    reportIllegalClassTemplate(S, TD);
-    S.Diag(TD->getLocation(),
-           diag::note_cuda_device_builtin_surftex_cls_should_have_match_arg)
-        << TD << /*1st*/ 0 << /*type*/ 0;
-  }
-  if (N > 1) {
-    auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(Params->getParam(1));
-    if (!NTTP || !NTTP->getType()->isIntegralOrEnumerationType()) {
-      reportIllegalClassTemplate(S, TD);
-      S.Diag(TD->getLocation(),
-             diag::note_cuda_device_builtin_surftex_cls_should_have_match_arg)
-          << TD << /*2nd*/ 1 << /*integer*/ 1;
-    }
-  }
-  if (N > 2) {
-    auto *NTTP = dyn_cast<NonTypeTemplateParmDecl>(Params->getParam(2));
-    if (!NTTP || !NTTP->getType()->isIntegralOrEnumerationType()) {
-      reportIllegalClassTemplate(S, TD);
-      S.Diag(TD->getLocation(),
-             diag::note_cuda_device_builtin_surftex_cls_should_have_match_arg)
-          << TD << /*3rd*/ 2 << /*integer*/ 1;
-    }
-  }
-}
-
 void Sema::checkClassLevelCodeSegAttribute(CXXRecordDecl *Class) {
   // Mark any compiler-generated routines with the implicit code_seg attribute.
   for (auto *Method : Class->methods()) {
@@ -7443,13 +7325,6 @@ void Sema::CheckCompletedCXXClass(Scope *S, CXXRecordDecl *Record) {
     // If we want to emit all the vtables, we need to mark it as used.  This
     // is especially required for cases like vtable assumption loads.
     MarkVTableUsed(Record->getInnerLocStart(), Record);
-  }
-
-  if (getLangOpts().CUDA) {
-    if (Record->hasAttr<CUDADeviceBuiltinSurfaceTypeAttr>())
-      checkCUDADeviceBuiltinSurfaceClassTemplate(*this, Record);
-    else if (Record->hasAttr<CUDADeviceBuiltinTextureTypeAttr>())
-      checkCUDADeviceBuiltinTextureClassTemplate(*this, Record);
   }
 
   llvm::SmallDenseMap<OverloadedOperatorKind,
@@ -10636,22 +10511,6 @@ bool Sema::ShouldDeleteSpecialMember(CXXMethodDecl *MD,
 
   if (SMI.shouldDeleteForAllConstMembers())
     return true;
-
-  if (getLangOpts().CUDA) {
-    // We should delete the special member in CUDA mode if target inference
-    // failed.
-    // For inherited constructors (non-null ICI), CSM may be passed so that MD
-    // is treated as certain special member, which may not reflect what special
-    // member MD really is. However inferTargetForImplicitSpecialMember
-    // expects CSM to match MD, therefore recalculate CSM.
-    assert(ICI || CSM == MD->getSpecialMemberKind());
-    auto RealCSM = CSM;
-    if (ICI)
-      RealCSM = MD->getSpecialMemberKind();
-
-    return CUDA().inferTargetForImplicitSpecialMember(RD, RealCSM, MD,
-                                                      SMI.ConstArg, Diagnose);
-  }
 
   return false;
 }
@@ -14879,12 +14738,6 @@ CXXConstructorDecl *Sema::DeclareImplicitDefaultConstructor(
 
   setupImplicitSpecialMemberType(DefaultCon, Context.VoidTy, {});
 
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::DefaultConstructor, DefaultCon,
-        /* ConstRHS */ false,
-        /* Diagnose */ false);
-
   // We don't need to use SpecialMemberIsTrivial here; triviality for default
   // constructors is easy to compute.
   DefaultCon->setTrivial(ClassDecl->hasTrivialDefaultConstructor());
@@ -15172,12 +15025,6 @@ CXXDestructorDecl *Sema::DeclareImplicitDestructor(CXXRecordDecl *ClassDecl) {
   Destructor->setDefaulted();
 
   setupImplicitSpecialMemberType(Destructor, Context.VoidTy, {});
-
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::Destructor, Destructor,
-        /* ConstRHS */ false,
-        /* Diagnose */ false);
 
   // We don't need to use SpecialMemberIsTrivial here; triviality for
   // destructors is easy to compute.
@@ -15805,12 +15652,6 @@ CXXMethodDecl *Sema::DeclareImplicitCopyAssignment(CXXRecordDecl *ClassDecl) {
 
   setupImplicitSpecialMemberType(CopyAssignment, RetType, ArgType);
 
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::CopyAssignment, CopyAssignment,
-        /* ConstRHS */ Const,
-        /* Diagnose */ false);
-
   // Add the parameter to the operator.
   ParmVarDecl *FromParam = ParmVarDecl::Create(Context, CopyAssignment,
                                                ClassLoc, ClassLoc,
@@ -16174,12 +16015,6 @@ CXXMethodDecl *Sema::DeclareImplicitMoveAssignment(CXXRecordDecl *ClassDecl) {
   MoveAssignment->setImplicit();
 
   setupImplicitSpecialMemberType(MoveAssignment, RetType, ArgType);
-
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::MoveAssignment, MoveAssignment,
-        /* ConstRHS */ false,
-        /* Diagnose */ false);
 
   // Add the parameter to the operator.
   ParmVarDecl *FromParam = ParmVarDecl::Create(Context, MoveAssignment,
@@ -16594,12 +16429,6 @@ CXXConstructorDecl *Sema::DeclareImplicitCopyConstructor(
 
   setupImplicitSpecialMemberType(CopyConstructor, Context.VoidTy, ArgType);
 
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::CopyConstructor, CopyConstructor,
-        /* ConstRHS */ Const,
-        /* Diagnose */ false);
-
   // During template instantiation of special member functions we need a
   // reliable TypeSourceInfo for the parameter types in order to allow functions
   // to be substituted.
@@ -16735,12 +16564,6 @@ CXXConstructorDecl *Sema::DeclareImplicitMoveConstructor(
   MoveConstructor->setDefaulted();
 
   setupImplicitSpecialMemberType(MoveConstructor, Context.VoidTy, ArgType);
-
-  if (getLangOpts().CUDA)
-    CUDA().inferTargetForImplicitSpecialMember(
-        ClassDecl, CXXSpecialMemberKind::MoveConstructor, MoveConstructor,
-        /* ConstRHS */ false,
-        /* Diagnose */ false);
 
   // Add the parameter to the constructor.
   ParmVarDecl *FromParam = ParmVarDecl::Create(Context, MoveConstructor,
@@ -17043,8 +16866,6 @@ ExprResult Sema::BuildCXXConstructExpr(
              DeclInitType->getBaseElementTypeUnsafe()->getAsCXXRecordDecl()) &&
          "given constructor for wrong type");
   MarkFunctionReferenced(ConstructLoc, Constructor);
-  if (getLangOpts().CUDA && !CUDA().CheckCall(ConstructLoc, Constructor))
-    return ExprError();
 
   return CheckForImmediateInvocation(
       CXXConstructExpr::Create(
@@ -18476,8 +18297,8 @@ static bool EvaluateAsStringImpl(Sema &SemaRef, Expr *Message,
         CXXScopeSpec(), SourceLocation(), nullptr, LR, nullptr, nullptr);
     if (Res.isInvalid())
       return ExprError();
-    Res = SemaRef.BuildCallExpr(nullptr, Res.get(), Loc, {}, Loc, nullptr,
-                                false, true);
+    Res = SemaRef.BuildCallExpr(nullptr, Res.get(), Loc, {}, Loc,
+                                /*AllowRecovery=*/true);
     if (Res.isInvalid())
       return ExprError();
     if (Res.get()->isTypeDependent() || Res.get()->isValueDependent())

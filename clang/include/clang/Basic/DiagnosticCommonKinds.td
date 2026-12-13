@@ -415,11 +415,6 @@ def warn_apinotes_private_case : NonportablePrivateAPINotesPath,
 def warn_apinotes_private_case_system : NonportablePrivateAPINotesPath,
   DefaultIgnore, InGroup<DiagGroup<"nonportable-private-system-apinotes-path">>;
 
-// HIP
-def warn_ignored_hip_only_option : Warning<
-  "'%0' is ignored since it is only supported for HIP">,
-  InGroup<HIPOnly>;
-
 // OpenMP
 def err_omp_more_one_clause : Error<
   "directive '#pragma omp %0' cannot contain more than one '%1' clause%select{| with '%3' name modifier| with 'source' dependence}2">;

@@ -643,9 +643,7 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
           GD = GlobalDecl(CD, Ctor_Base);
         else if (const CXXDestructorDecl *DD = dyn_cast<CXXDestructorDecl>(ND))
           GD = GlobalDecl(DD, Dtor_Base);
-        else if (auto FD = dyn_cast<FunctionDecl>(ND)) {
-          GD = FD->isReferenceableKernel() ? GlobalDecl(FD) : GlobalDecl(ND);
-        } else
+        else
           GD = GlobalDecl(ND);
         MC->mangleName(GD, Out);
 
@@ -1434,8 +1432,6 @@ static unsigned SizeOfCallExprInstance(Expr::StmtClass SC) {
     return sizeof(CXXMemberCallExpr);
   case Expr::UserDefinedLiteralClass:
     return sizeof(UserDefinedLiteral);
-  case Expr::CUDAKernelCallExprClass:
-    return sizeof(CUDAKernelCallExpr);
   default:
     llvm_unreachable("unexpected class deriving from CallExpr!");
   }
@@ -3740,7 +3736,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case CallExprClass:
   case CXXOperatorCallExprClass:
   case CXXMemberCallExprClass:
-  case CUDAKernelCallExprClass:
   case UserDefinedLiteralClass: {
     // We don't know a call definitely has side effects, except for calls
     // to pure/const functions that definitely don't.
@@ -5158,7 +5153,6 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
     return 2;
 
   case AO__scoped_atomic_load_n:
-  case AO__hip_atomic_load:
   case AO__c11_atomic_store:
   case AO__c11_atomic_exchange:
   case AO__atomic_load:
@@ -5223,15 +5217,6 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
   case AO__scoped_atomic_exchange_n:
   case AO__scoped_atomic_fetch_uinc:
   case AO__scoped_atomic_fetch_udec:
-  case AO__hip_atomic_exchange:
-  case AO__hip_atomic_fetch_add:
-  case AO__hip_atomic_fetch_sub:
-  case AO__hip_atomic_fetch_and:
-  case AO__hip_atomic_fetch_or:
-  case AO__hip_atomic_fetch_xor:
-  case AO__hip_atomic_fetch_min:
-  case AO__hip_atomic_fetch_max:
-  case AO__hip_atomic_store:
   case AO__atomic_exchange:
     return 4;
 
@@ -5239,8 +5224,6 @@ unsigned AtomicExpr::getNumSubExprs(AtomicOp Op) {
   case AO__c11_atomic_compare_exchange_strong:
   case AO__c11_atomic_compare_exchange_weak:
     return 5;
-  case AO__hip_atomic_compare_exchange_strong:
-  case AO__hip_atomic_compare_exchange_weak:
   case AO__atomic_compare_exchange:
   case AO__atomic_compare_exchange_n:
     return 6;

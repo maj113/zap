@@ -1797,7 +1797,6 @@ public:
   struct LambdaNumbering {
     unsigned IndexInContext = 0;
     unsigned ManglingNumber = 0;
-    unsigned DeviceManglingNumber = 0;
     bool HasKnownInternalLinkage = false;
   };
 
@@ -1807,11 +1806,8 @@ public:
   // Get the mangling numbers for a lambda class.
   LambdaNumbering getLambdaNumbering() const {
     return {getLambdaIndexInContext(), getLambdaManglingNumber(),
-            getDeviceLambdaManglingNumber(), hasKnownLambdaInternalLinkage()};
+            hasKnownLambdaInternalLinkage()};
   }
-
-  /// Retrieve the device side mangling number.
-  unsigned getDeviceLambdaManglingNumber() const;
 
   /// Returns the inheritance model used for this record.
   MSInheritanceModel getMSInheritanceModel() const;

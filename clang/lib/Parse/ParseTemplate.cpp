@@ -327,7 +327,6 @@ bool Parser::ParseTemplateParameters(
 
   // Try to parse the template parameter list.
   bool Failed = false;
-  // FIXME: Missing greatergreatergreater support.
   if (!Tok.is(tok::greater) && !Tok.is(tok::greatergreater)) {
     TemplateScopes.Enter(Scope::TemplateParamScope);
     Failed = ParseTemplateParameterList(Depth, TemplateParams);
@@ -928,10 +927,6 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
     RemainingToken = tok::greater;
     break;
 
-  case tok::greatergreatergreater:
-    RemainingToken = tok::greatergreater;
-    break;
-
   case tok::greaterequal:
     RemainingToken = tok::equal;
     ReplacementStr = "> =";
@@ -954,8 +949,7 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
   // This template-id is terminated by a token that starts with a '>'.
   // Outside C++11 and Objective-C, this is now error recovery.
   //
-  // C++11 allows this when the token is '>>', and in CUDA + C++11 mode, we
-  // extend that treatment to also apply to the '>>>' token.
+  // C++11 allows this when the token is '>>'.
   //
   // Objective-C allows this in its type parameter / argument lists.
 
@@ -969,9 +963,9 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
   bool PreventMergeWithNextToken =
       (RemainingToken == tok::greater ||
        RemainingToken == tok::greatergreater) &&
-      (Next.isOneOf(tok::greater, tok::greatergreater,
-                    tok::greatergreatergreater, tok::equal, tok::greaterequal,
-                    tok::greatergreaterequal, tok::equalequal)) &&
+      (Next.isOneOf(tok::greater, tok::greatergreater, tok::equal,
+                    tok::greaterequal, tok::greatergreaterequal,
+                    tok::equalequal)) &&
       areTokensAdjacent(Tok, Next);
 
   // Diagnose this situation as appropriate.
@@ -994,8 +988,7 @@ bool Parser::ParseGreaterThanInTemplateList(SourceLocation LAngleLoc,
       Hint2 = FixItHint::CreateInsertion(Next.getLocation(), " ");
 
     unsigned DiagId = diag::err_two_right_angle_brackets_need_space;
-    if (getLangOpts().CPlusPlus11 &&
-        (Tok.is(tok::greatergreater) || Tok.is(tok::greatergreatergreater)))
+    if (getLangOpts().CPlusPlus11 && Tok.is(tok::greatergreater))
       DiagId = diag::warn_cxx98_compat_two_right_angle_brackets;
     else if (Tok.is(tok::greaterequal))
       DiagId = diag::err_right_angle_bracket_equal_needs_space;
@@ -1073,8 +1066,7 @@ bool Parser::ParseTemplateIdAfterTemplateName(bool ConsumeLastToken,
   bool Invalid = false;
   {
     GreaterThanIsOperatorScope G(GreaterThanIsOperator, false);
-    if (!Tok.isOneOf(tok::greater, tok::greatergreater,
-                     tok::greatergreatergreater, tok::greaterequal,
+    if (!Tok.isOneOf(tok::greater, tok::greatergreater, tok::greaterequal,
                      tok::greatergreaterequal))
       Invalid = ParseTemplateArgumentList(TemplateArgs, Template, LAngleLoc);
 
@@ -1082,7 +1074,7 @@ bool Parser::ParseTemplateIdAfterTemplateName(bool ConsumeLastToken,
       // Try to find the closing '>'.
       if (getLangOpts().CPlusPlus11)
         SkipUntil(tok::greater, tok::greatergreater,
-                  tok::greatergreatergreater, StopAtSemi | StopBeforeMatch);
+                  StopAtSemi | StopBeforeMatch);
       else
         SkipUntil(tok::greater, StopAtSemi | StopBeforeMatch);
     }
@@ -1218,9 +1210,7 @@ void Parser::AnnotateTemplateIdTokenAsType(
 
 /// Determine whether the given token can end a template argument.
 static bool isEndOfTemplateArgument(Token Tok) {
-  // FIXME: Handle '>>>'.
-  return Tok.isOneOf(tok::comma, tok::greater, tok::greatergreater,
-                     tok::greatergreatergreater);
+  return Tok.isOneOf(tok::comma, tok::greater, tok::greatergreater);
 }
 
 ParsedTemplateArgument Parser::ParseTemplateTemplateArgument() {
@@ -1547,7 +1537,7 @@ void Parser::LexTemplateFunctionForLateParsing(CachedTokens &Toks) {
 bool Parser::diagnoseUnknownTemplateId(ExprResult LHS, SourceLocation Less) {
   TentativeParsingAction TPA(*this);
   // FIXME: We could look at the token sequence in a lot more detail here.
-  if (SkipUntil(tok::greater, tok::greatergreater, tok::greatergreatergreater,
+  if (SkipUntil(tok::greater, tok::greatergreater,
                 StopAtSemi | StopBeforeMatch)) {
     TPA.Commit();
 
@@ -1577,8 +1567,7 @@ void Parser::checkPotentialAngleBracket(ExprResult &PotentialTemplateName) {
 
   // If we have potential_template<>, then it's supposed to be a template-name.
   if (NextToken().is(tok::greater) ||
-      (getLangOpts().CPlusPlus11 &&
-       NextToken().isOneOf(tok::greatergreater, tok::greatergreatergreater))) {
+      (getLangOpts().CPlusPlus11 && NextToken().is(tok::greatergreater))) {
     SourceLocation Less = ConsumeToken();
     SourceLocation Greater;
     ParseGreaterThanInTemplateList(Less, Greater, true, false);
@@ -1642,8 +1631,7 @@ bool Parser::checkPotentialAngleBracketDelimiter(
   // After a '>' (etc), we're no longer potentially in a construct that's
   // intended to be treated as a template-id.
   if (OpToken.is(tok::greater) ||
-      (getLangOpts().CPlusPlus11 &&
-       OpToken.isOneOf(tok::greatergreater, tok::greatergreatergreater)))
+      (getLangOpts().CPlusPlus11 && OpToken.is(tok::greatergreater)))
     AngleBrackets.clear(*this);
   return false;
 }

@@ -46,7 +46,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -2985,13 +2984,7 @@ static bool mergeDeclAttribute(Sema &S, NamedDecl *D,
   else if (const auto *AA = dyn_cast<AlwaysInlineAttr>(Attr))
     NewAttr = S.mergeAlwaysInlineAttr(D, *AA,
                                       &S.Context.Idents.get(AA->getSpelling()));
-  else if (S.getLangOpts().CUDA && isa<FunctionDecl>(D) &&
-           (isa<CUDAHostAttr>(Attr) || isa<CUDADeviceAttr>(Attr) ||
-            isa<CUDAGlobalAttr>(Attr))) {
-    // CUDA target attributes are part of function signature for
-    // overloading purposes and must not be merged.
-    return false;
-  } else if (const auto *MA = dyn_cast<MinSizeAttr>(Attr))
+  else if (const auto *MA = dyn_cast<MinSizeAttr>(Attr))
     NewAttr = S.mergeMinSizeAttr(D, *MA);
   else if (const auto *SNA = dyn_cast<SwiftNameAttr>(Attr))
     NewAttr = S.Swift().mergeNameAttr(D, *SNA, SNA->getName());
@@ -7445,11 +7438,6 @@ static bool isIncompleteDeclExternC(Sema &S, const T *D) {
     // In C++, the overloadable attribute negates the effects of extern "C".
     if (!D->isInExternCContext() || D->template hasAttr<OverloadableAttr>())
       return false;
-
-    // So do CUDA's host/device attributes.
-    if (S.getLangOpts().CUDA && (D->template hasAttr<CUDADeviceAttr>() ||
-                                 D->template hasAttr<CUDAHostAttr>()))
-      return false;
   }
   return D->isExternC();
 }
@@ -7623,18 +7611,17 @@ void Sema::CheckAsmLabel(Scope *S, Expr *E, StorageClass SC,
     case SC_Auto:
       Diag(E->getExprLoc(), diag::warn_asm_label_on_auto_decl) << Label;
       break;
-    case SC_Register:
+    case SC_Register: {
       // Local Named register
-      if (DeclAttrsMatchCUDAMode(getLangOpts(), getCurFunctionDecl())) {
-        const auto &TI = Context.getTargetInfo();
-        if (!TI.isValidGCCRegisterName(Label))
-          Diag(E->getExprLoc(), diag::err_asm_unknown_register_name) << Label;
-        else if (!TI.validateLocalRegisterVariable(
-                     TI.getNormalizedGCCRegisterName(Label,
-                                                     /*ReturnCanonical=*/true)))
-          Diag(E->getExprLoc(), diag::err_asm_invalid_local_var_reg) << Label;
-      }
+      const auto &TI = Context.getTargetInfo();
+      if (!TI.isValidGCCRegisterName(Label))
+        Diag(E->getExprLoc(), diag::err_asm_unknown_register_name) << Label;
+      else if (!TI.validateLocalRegisterVariable(
+                   TI.getNormalizedGCCRegisterName(Label,
+                                                   /*ReturnCanonical=*/true)))
+        Diag(E->getExprLoc(), diag::err_asm_invalid_local_var_reg) << Label;
       break;
+    }
     case SC_Static:
     case SC_Extern:
     case SC_PrivateExtern:
@@ -7642,18 +7629,16 @@ void Sema::CheckAsmLabel(Scope *S, Expr *E, StorageClass SC,
     }
   } else if (SC == SC_Register) {
     // Global Named register
-    if (DeclAttrsMatchCUDAMode(getLangOpts(), NewVD)) {
-      const auto &TI = Context.getTargetInfo();
-      bool HasSizeMismatch;
+    const auto &TI = Context.getTargetInfo();
+    bool HasSizeMismatch;
 
-      if (!TI.isValidGCCRegisterName(Label))
-        Diag(E->getExprLoc(), diag::err_asm_unknown_register_name) << Label;
-      else if (!TI.validateGlobalRegisterVariable(Label, Context.getTypeSize(R),
-                                                  HasSizeMismatch))
-        Diag(E->getExprLoc(), diag::err_asm_invalid_global_var_reg) << Label;
-      else if (HasSizeMismatch)
-        Diag(E->getExprLoc(), diag::err_asm_register_size_mismatch) << Label;
-    }
+    if (!TI.isValidGCCRegisterName(Label))
+      Diag(E->getExprLoc(), diag::err_asm_unknown_register_name) << Label;
+    else if (!TI.validateGlobalRegisterVariable(Label, Context.getTypeSize(R),
+                                                HasSizeMismatch))
+      Diag(E->getExprLoc(), diag::err_asm_invalid_global_var_reg) << Label;
+    else if (HasSizeMismatch)
+      Diag(E->getExprLoc(), diag::err_asm_register_size_mismatch) << Label;
 
     if (!R->isIntegralType(Context) && !R->isPointerType()) {
       Diag(TInfo->getTypeLoc().getBeginLoc(),
@@ -8032,7 +8017,7 @@ NamedDecl *Sema::ActOnVariableDeclarator(
            diag::err_thread_non_global)
         << DeclSpec::getSpecifierName(TSCS);
     else if (!Context.getTargetInfo().isTLSSupported()) {
-      if (getLangOpts().CUDA || getLangOpts().isTargetDevice()) {
+      if (getLangOpts().isTargetDevice()) {
         // Postpone error emission until we've collected attributes required to
         // figure out whether it's a host or device variable and whether the
         // error should be ignored.
@@ -8171,24 +8156,15 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     if (const auto *TT = R->getAs<TypedefType>())
       copyAttrFromTypedefToDecl<AllocSizeAttr>(*this, NewVD, TT);
 
-  if (getLangOpts().CUDA || getLangOpts().isTargetDevice()) {
-    if (EmitTLSUnsupportedError &&
-        ((getLangOpts().CUDA && DeclAttrsMatchCUDAMode(getLangOpts(), NewVD)) ||
-         (getLangOpts().OpenMPIsTargetDevice &&
-          OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(NewVD))))
+  if (getLangOpts().isTargetDevice()) {
+    if (EmitTLSUnsupportedError && getLangOpts().OpenMPIsTargetDevice &&
+        OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(NewVD))
       Diag(D.getDeclSpec().getThreadStorageClassSpecLoc(),
            diag::err_thread_unsupported);
 
     if (EmitTLSUnsupportedError && LangOpts.OpenMP &&
         LangOpts.OpenMPIsTargetDevice)
       targetDiag(D.getIdentifierLoc(), diag::err_thread_unsupported);
-    // CUDA B.2.5: "__shared__ and __constant__ variables have implied static
-    // storage [duration]."
-    if (SC == SC_None && S->getFnParent() != nullptr &&
-        (NewVD->hasAttr<CUDASharedAttr>() ||
-         NewVD->hasAttr<CUDAConstantAttr>())) {
-      NewVD->setStorageClass(SC_Static);
-    }
   }
 
   // Ensure that dllimport globals without explicit storage class are treated as
@@ -8204,9 +8180,7 @@ NamedDecl *Sema::ActOnVariableDeclarator(
     NewVD->setInvalidDecl();
 
   // Check the ASM label here, as we need to know all other attributes of the
-  // Decl first.  Otherwise, we can't know if the asm label refers to the
-  // host or device in a CUDA context. The device has other registers than
-  // host and we must know where the function will be placed.
+  // Decl first.
   CheckAsmLabel(S, D.getAsmLabel(), SC, TInfo, NewVD);
 
   // Find the shadowed declaration before filtering for scope.
@@ -8880,18 +8854,6 @@ void Sema::CheckVariableDeclarationType(VarDecl *NewVD) {
     }
   }
 
-  // zero sized static arrays are not allowed in HIP device functions
-  if (getLangOpts().HIP && LangOpts.CUDAIsDevice) {
-    if (FunctionDecl *FD = getCurFunctionDecl();
-        FD &&
-        (FD->hasAttr<CUDADeviceAttr>() || FD->hasAttr<CUDAGlobalAttr>())) {
-      if (const ConstantArrayType *ArrayT =
-              getASTContext().getAsConstantArrayType(T);
-          ArrayT && ArrayT->isZeroSize()) {
-        Diag(NewVD->getLocation(), diag::err_typecheck_zero_array_size) << 2;
-      }
-    }
-  }
 
   bool isVM = T->isVariablyModifiedType();
   if (isVM || NewVD->hasAttr<CleanupAttr>() ||
@@ -9044,8 +9006,7 @@ bool Sema::AddOverriddenMethods(CXXRecordDecl *DC, CXXMethodDecl *MD) {
       CXXMethodDecl *BaseMD =
           dyn_cast<CXXMethodDecl>(BaseND->getCanonicalDecl());
       if (!BaseMD || !BaseMD->isVirtual() ||
-          IsOverride(MD, BaseMD, /*UseMemberUsingDeclRules=*/false,
-                     /*ConsiderCudaAttrs=*/true))
+          IsOverride(MD, BaseMD, /*UseMemberUsingDeclRules=*/false))
         continue;
       if (!CheckExplicitObjectOverride(MD, BaseMD))
         continue;
@@ -10352,8 +10313,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
     // may end up with different effective targets. Instead, a
     // specialization inherits its target attributes from its template
     // in the CheckFunctionTemplateSpecialization() call below.
-    if (getLangOpts().CUDA && !isFunctionTemplateSpecialization)
-      CUDA().maybeAddHostDeviceAttrs(NewFD, Previous);
 
     // Handle explicit specializations of function templates
     // and friend function declarations with an explicit
@@ -10624,34 +10583,6 @@ Sema::ActOnFunctionDeclarator(Scope *S, Declarator &D, DeclContext *DC,
                                    isMemberSpecialization ||
                                        isFunctionTemplateSpecialization,
                                    D.isFunctionDefinition());
-  }
-
-  if (getLangOpts().CUDA) {
-    if (IdentifierInfo *II = NewFD->getIdentifier()) {
-      if (II->isStr(CUDA().getConfigureFuncName()) && !NewFD->isInvalidDecl() &&
-          NewFD->getDeclContext()->getRedeclContext()->isTranslationUnit()) {
-        if (!R->castAs<FunctionType>()->getReturnType()->isScalarType())
-          Diag(NewFD->getLocation(), diag::err_config_scalar_return)
-              << CUDA().getConfigureFuncName();
-        Context.setcudaConfigureCallDecl(NewFD);
-      }
-      if (II->isStr(CUDA().getGetParameterBufferFuncName()) &&
-          !NewFD->isInvalidDecl() &&
-          NewFD->getDeclContext()->getRedeclContext()->isTranslationUnit()) {
-        if (!R->castAs<FunctionType>()->getReturnType()->isPointerType())
-          Diag(NewFD->getLocation(), diag::err_config_pointer_return)
-              << CUDA().getConfigureFuncName();
-        Context.setcudaGetParameterBufferDecl(NewFD);
-      }
-      if (II->isStr(CUDA().getLaunchDeviceFuncName()) &&
-          !NewFD->isInvalidDecl() &&
-          NewFD->getDeclContext()->getRedeclContext()->isTranslationUnit()) {
-        if (!R->castAs<FunctionType>()->getReturnType()->isScalarType())
-          Diag(NewFD->getLocation(), diag::err_config_scalar_return)
-              << CUDA().getConfigureFuncName();
-        Context.setcudaLaunchDeviceDecl(NewFD);
-      }
-    }
   }
 
   MarkUnusedFileScopedDecl(NewFD);
@@ -12032,17 +11963,6 @@ bool Sema::CheckFunctionDeclaration(Scope *S, FunctionDecl *NewFD,
             << NewFD;
     }
 
-    if (!Redeclaration && LangOpts.CUDA) {
-      bool IsKernel = NewFD->hasAttr<CUDAGlobalAttr>();
-      for (auto *Parm : NewFD->parameters()) {
-        if (!Parm->getType()->isDependentType() &&
-            Parm->hasAttr<CUDAGridConstantAttr>() &&
-            !(IsKernel && Parm->getType().isConstQualified()))
-          Diag(Parm->getAttr<CUDAGridConstantAttr>()->getLocation(),
-               diag::err_cuda_grid_constant_not_allowed);
-      }
-      CUDA().checkTargetOverload(NewFD, Previous);
-    }
   }
 
   if (DeclIsDefn && Context.getTargetInfo().getTriple().isAArch64())
@@ -14254,8 +14174,6 @@ void Sema::addLifetimeBoundToImplicitThis(CXXMethodDecl *MD) {
 void Sema::CheckCompleteVariableDeclaration(VarDecl *var) {
   if (var->isInvalidDecl()) return;
 
-  CUDA().MaybeAddConstantAttr(var);
-
   // In Objective-C, don't allow jumps past the implicit initialization of a
   // local retaining variable.
   if (getLangOpts().ObjC &&
@@ -14687,14 +14605,6 @@ void Sema::FinalizeDeclaration(Decl *ThisDecl) {
 
   if (VD->getTLSKind())
     CheckThreadLocalForLargeAlignment(VD);
-
-  // Perform check for initializers of device-side global variables.
-  // CUDA allows empty constructors as initializers (see E.2.3.1, CUDA
-  // 7.5). We must also apply the same checks to all __shared__
-  // variables whether they are local or not. CUDA also allows
-  // constant initializers for __constant__ and __device__ variables.
-  if (getLangOpts().CUDA)
-    CUDA().checkAllowedInitializer(VD);
 
   // Grab the dllimport or dllexport attribute off of the VarDecl.
   const InheritableAttr *DLLAttr = getDLLAttr(VD);
@@ -16383,7 +16293,7 @@ Decl *Sema::ActOnFinishFunctionBody(Decl *dcl, Stmt *Body, bool IsInstantiation,
     DiscardCleanupsInEvaluationContext();
   }
 
-  if (FD && (LangOpts.isTargetDevice() || LangOpts.CUDA ||
+  if (FD && (LangOpts.isTargetDevice() ||
              (LangOpts.OpenMP && !LangOpts.OpenMPSimd) ||
              (LangOpts.OpenMP && !LangOpts.OMPTargetTriples.empty()))) {
     auto ES = getEmissionStatus(FD);
@@ -16719,17 +16629,6 @@ void Sema::AddKnownFunctionAttributes(FunctionDecl *FD) {
       FD->addAttr(PureAttr::CreateImplicit(Context, FD->getLocation()));
     if (Context.BuiltinInfo.isConst(BuiltinID) && !FD->hasAttr<ConstAttr>())
       FD->addAttr(ConstAttr::CreateImplicit(Context, FD->getLocation()));
-    if (getLangOpts().CUDA && Context.BuiltinInfo.isTSBuiltin(BuiltinID) &&
-        !FD->hasAttr<CUDADeviceAttr>() && !FD->hasAttr<CUDAHostAttr>()) {
-      // Add the appropriate attribute, depending on the CUDA compilation mode
-      // and which target the builtin belongs to. For example, during host
-      // compilation, aux builtins are __device__, while the rest are __host__.
-      if (getLangOpts().CUDAIsDevice !=
-          Context.BuiltinInfo.isAuxBuiltinID(BuiltinID))
-        FD->addAttr(CUDADeviceAttr::CreateImplicit(Context, FD->getLocation()));
-      else
-        FD->addAttr(CUDAHostAttr::CreateImplicit(Context, FD->getLocation()));
-    }
 
     // Add known guaranteed alignment for allocation functions.
     switch (BuiltinID) {
@@ -20410,40 +20309,6 @@ void Sema::ActOnPragmaWeakAlias(IdentifierInfo* Name,
   }
 }
 
-/// Whether the definition \p FD is only handed to the ASTConsumer, and thus to
-/// CodeGen, once it is used, so that it is never emitted unless it is used.
-static bool isEmittedOnlyIfUsed(const FunctionDecl *FD) {
-  // Lambda call operators are defined by their lambda expressions, which are
-  // not top-level declarations. Implicit functions and functions defaulted on
-  // their first declaration are defined when they are used.
-  return isLambdaMethod(FD) || FD->isImplicit() ||
-         FD->getCanonicalDecl()->isDefaulted();
-}
-
-/// Whether CodeGen emits \p FD regardless of whether it is used.
-static bool isEmittedRegardlessOfUses(const Sema &S, const FunctionDecl *FD,
-                                      bool Final) {
-  const FunctionDecl *Def = FD->getDefinition();
-  if (!Def || Def->hasSkippedBody())
-    return false;
-  // Immediate functions are never emitted. Whether an immediate-escalating
-  // function is immediate is only known once its body is complete, so leave
-  // that to the check at the end of the translation unit.
-  const LangOptions &LangOpts = S.getLangOpts();
-  if (Def->isImmediateFunction() ||
-      (!Final && LangOpts.CPlusPlus20 && Def->isImmediateEscalating()))
-    return false;
-  if (isEmittedOnlyIfUsed(Def))
-    return false;
-  // An available externally definition is only emitted to be inlined into its
-  // callers.
-  ASTContext &Ctx = S.getASTContext();
-  if (Ctx.GetGVALinkageForFunction(Def) == GVA_AvailableExternally)
-    return false;
-  return Ctx.shouldEmitCUDADecl(Def) &&
-         (LangOpts.EmitAllDecls || Ctx.DeclMustBeEmitted(Def));
-}
-
 Sema::FunctionEmissionStatus Sema::getEmissionStatus(const FunctionDecl *FD,
                                                      bool Final) {
   assert(FD && "Expected non-null FunctionDecl");
@@ -20497,41 +20362,12 @@ Sema::FunctionEmissionStatus Sema::getEmissionStatus(const FunctionDecl *FD,
         return FunctionEmissionStatus::OMPDiscarded;
   }
 
-  if (Final && LangOpts.OpenMP && !LangOpts.CUDA)
+  if (Final && LangOpts.OpenMP)
     return FunctionEmissionStatus::Emitted;
-
-  if (LangOpts.CUDA) {
-    // When compiling for device, host functions are never emitted.  Similarly,
-    // when compiling for host, device and global functions are never emitted.
-    // (Technically, we do emit a host-side stub for global functions, but this
-    // doesn't count for our purposes here.)
-    CUDAFunctionTarget T = CUDA().IdentifyTarget(FD);
-    if (LangOpts.CUDAIsDevice && T == CUDAFunctionTarget::Host)
-      return FunctionEmissionStatus::CUDADiscarded;
-    if (!LangOpts.CUDAIsDevice &&
-        (T == CUDAFunctionTarget::Device || T == CUDAFunctionTarget::Global))
-      return FunctionEmissionStatus::CUDADiscarded;
-
-    if (IsEmittedForExternalSymbol() ||
-        isEmittedRegardlessOfUses(*this, FD, Final))
-      return FunctionEmissionStatus::Emitted;
-  }
 
   // Otherwise, the function is known-emitted if it's in our set of
   // known-emitted functions.
   return FunctionEmissionStatus::Unknown;
-}
-
-bool Sema::shouldIgnoreInHostDeviceCheck(FunctionDecl *Callee) {
-  // Host-side references to a __global__ function refer to the stub, so the
-  // function itself is never emitted and therefore should not be marked.
-  // If we have host fn calls kernel fn calls host+device, the HD function
-  // does not get instantiated on the host. We model this by omitting at the
-  // call to the kernel from the callgraph. This ensures that, when compiling
-  // for host, only HD functions actually called from the host get marked as
-  // known-emitted.
-  return LangOpts.CUDA && !LangOpts.CUDAIsDevice &&
-         CUDA().IdentifyTarget(Callee) == CUDAFunctionTarget::Global;
 }
 
 bool Sema::isRedefinitionAllowedFor(NamedDecl *D,

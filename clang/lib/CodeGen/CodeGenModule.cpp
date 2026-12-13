@@ -13,7 +13,6 @@
 #include "CodeGenModule.h"
 #include "ABIInfo.h"
 #include "CGBlocks.h"
-#include "CGCUDARuntime.h"
 #include "CGCXXABI.h"
 #include "CGCall.h"
 #include "CGDebugInfo.h"
@@ -424,8 +423,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
     createObjCRuntime();
   if (LangOpts.OpenMP)
     createOpenMPRuntime();
-  if (LangOpts.CUDA)
-    createCUDARuntime();
 
   // Enable TBAA unless it's suppressed. TSan and TySan need TBAA even at O0.
   if (LangOpts.Sanitize.hasOneOf(SanitizerKind::Thread | SanitizerKind::Type) ||
@@ -511,10 +508,6 @@ void CodeGenModule::createOpenMPRuntime() {
     OpenMPRuntime.reset(new CGOpenMPSIMDRuntime(*this));
   else
     OpenMPRuntime.reset(new CGOpenMPRuntime(*this));
-}
-
-void CodeGenModule::createCUDARuntime() {
-  CUDARuntime.reset(CreateNVCUDARuntime(*this));
 }
 
 void CodeGenModule::addReplacement(StringRef Name, llvm::Constant *C) {
@@ -935,10 +928,6 @@ void CodeGenModule::Release() {
   if (ObjCRuntime)
     if (llvm::Function *ObjCInitFunction = ObjCRuntime->ModuleInitFunction())
       AddGlobalCtor(ObjCInitFunction);
-  if (Context.getLangOpts().CUDA && CUDARuntime) {
-    if (llvm::Function *CudaCtorFunction = CUDARuntime->finalizeModule())
-      AddGlobalCtor(CudaCtorFunction);
-  }
   if (OpenMPRuntime) {
     OpenMPRuntime->createOffloadEntriesAndInfoMetadata();
     OpenMPRuntime->clear();
@@ -965,43 +954,6 @@ void CodeGenModule::Release() {
   }
   emitAtAvailableLinkGuard();
 
-  // Emit a global array containing all external kernels or device variables
-  // used by host functions and mark it as used for CUDA/HIP. This is necessary
-  // to get kernels or device variables in archives linked in even if these
-  // kernels or device variables are only used in host functions.
-  if (!Context.CUDAExternalDeviceDeclODRUsedByHost.empty()) {
-    SmallVector<llvm::Constant *, 8> UsedArray;
-    for (auto D : Context.CUDAExternalDeviceDeclODRUsedByHost) {
-      GlobalDecl GD;
-      if (auto *FD = dyn_cast<FunctionDecl>(D))
-        GD = GlobalDecl(FD, KernelReferenceKind::Kernel);
-      else
-        GD = GlobalDecl(D);
-      UsedArray.push_back(llvm::ConstantExpr::getPointerBitCastOrAddrSpaceCast(
-          GetAddrOfGlobal(GD), Int8PtrTy));
-    }
-
-    llvm::ArrayType *ATy = llvm::ArrayType::get(Int8PtrTy, UsedArray.size());
-
-    auto *GV = new llvm::GlobalVariable(
-        getModule(), ATy, false, llvm::GlobalValue::InternalLinkage,
-        llvm::ConstantArray::get(ATy, UsedArray), "__clang_gpu_used_external");
-    addCompilerUsedGlobal(GV);
-  }
-  // Skip __hip_cuid_ under incremental extensions (clang-repl): a repl session
-  // is one semantic TU, so this per-TU marker is useless in host and device IR.
-  // On the host it also collides, as every module shares one CUID and emits the
-  // same symbol at JIT link.
-  if (LangOpts.HIP && !LangOpts.IncrementalExtensions) {
-    // Emit a unique ID so that host and device binaries from the same
-    // compilation unit can be associated.
-    auto *GV = new llvm::GlobalVariable(
-        getModule(), Int8Ty, false, llvm::GlobalValue::ExternalLinkage,
-        llvm::Constant::getNullValue(Int8Ty),
-        "__hip_cuid_" + getContext().getCUIDHash());
-    getSanitizerMetadata()->disableSanitizerForGlobal(GV);
-    addCompilerUsedGlobal(GV);
-  }
   emitLLVMUsed();
 
   if (CodeGenOpts.Autolink &&
@@ -1016,12 +968,7 @@ void CodeGenModule::Release() {
   // that ELF linkers tend to handle libraries in a more complicated fashion
   // than on other platforms. This forces us to defer handling the dependent
   // libs to the linker.
-  //
-  // CUDA/HIP device and host libraries are different. Currently there is no
-  // way to differentiate dependent libraries for host or device. Existing
-  // usage of #pragma comment(lib, *) is intended for host libraries on
-  // Windows. Therefore emit llvm.dependent-libraries only for host.
-  if (!ELFDependentLibraries.empty() && !Context.getLangOpts().CUDAIsDevice) {
+  if (!ELFDependentLibraries.empty()) {
     auto *NMD = getModule().getOrInsertNamedMetadata("llvm.dependent-libraries");
     for (auto *MD : ELFDependentLibraries)
       NMD->addOperand(MD);
@@ -1573,19 +1520,6 @@ llvm::MDNode *CodeGenModule::getTBAATypeInfo(QualType QTy) {
 TBAAAccessInfo CodeGenModule::getTBAAAccessInfo(QualType AccessType) {
   if (!TBAA)
     return TBAAAccessInfo();
-  if (getLangOpts().CUDAIsDevice) {
-    // As CUDA builtin surface/texture types are replaced, skip generating TBAA
-    // access info.
-    if (AccessType->isCUDADeviceBuiltinSurfaceType()) {
-      if (getTargetCodeGenInfo().getCUDADeviceBuiltinSurfaceDeviceType() !=
-          nullptr)
-        return TBAAAccessInfo();
-    } else if (AccessType->isCUDADeviceBuiltinTextureType()) {
-      if (getTargetCodeGenInfo().getCUDADeviceBuiltinTextureDeviceType() !=
-          nullptr)
-        return TBAAAccessInfo();
-    }
-  }
   return TBAA->getAccessInfo(AccessType);
 }
 
@@ -1712,27 +1646,6 @@ void CodeGenModule::setGlobalVisibility(llvm::GlobalValue *GV,
       LV.getVisibility() == HiddenVisibility) {
     GV->setVisibility(llvm::GlobalValue::ProtectedVisibility);
     return;
-  }
-
-  // CUDA/HIP device kernels and global variables must be visible to the host
-  // so they can be registered / initialized. We require protected visibility
-  // unless the user explicitly requested hidden via an attribute.
-  if (Context.getLangOpts().CUDAIsDevice &&
-      LV.getVisibility() == HiddenVisibility && !LV.isVisibilityExplicit() &&
-      !D->hasAttr<OMPDeclareTargetDeclAttr>()) {
-    bool NeedsProtected = false;
-    if (isa<FunctionDecl>(D))
-      NeedsProtected =
-          D->hasAttr<CUDAGlobalAttr>() || D->hasAttr<DeviceKernelAttr>();
-    else if (const auto *VD = dyn_cast<VarDecl>(D))
-      NeedsProtected = VD->hasAttr<CUDADeviceAttr>() ||
-                       VD->hasAttr<CUDAConstantAttr>() ||
-                       VD->getType()->isCUDADeviceBuiltinSurfaceType() ||
-                       VD->getType()->isCUDADeviceBuiltinTextureType();
-    if (NeedsProtected) {
-      GV->setVisibility(llvm::GlobalValue::ProtectedVisibility);
-      return;
-    }
   }
 
   if (GV->hasDLLExportStorageClass() || GV->hasDLLImportStorageClass()) {
@@ -1992,9 +1905,6 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
         Out << "__regcall4__" << II->getName();
       else
         Out << "__regcall3__" << II->getName();
-    } else if (FD && FD->hasAttr<CUDAGlobalAttr>() &&
-               GD.getKernelReferenceKind() == KernelReferenceKind::Stub) {
-      Out << "__device_stub__" << II->getName();
     } else {
       Out << II->getName();
     }
@@ -2052,12 +1962,6 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
         llvm_unreachable("None multiversion type isn't valid here");
       }
     }
-
-  // Make unique name for device side static file-scope variable for HIP.
-  if (CGM.getContext().shouldExternalize(ND) &&
-      CGM.getLangOpts().GPURelocatableDeviceCode &&
-      CGM.getLangOpts().CUDAIsDevice)
-    CGM.printPostfixForExternalizedDecl(Out, ND);
 
   return std::string(Out.str());
 }
@@ -2121,39 +2025,13 @@ StringRef CodeGenModule::getMangledName(GlobalDecl GD) {
     }
   }
 
-  // In CUDA/HIP device compilation with -fgpu-rdc, the mangled name of a
-  // static device variable depends on whether the variable is referenced by
-  // a host or device host function. Therefore the mangled name cannot be
-  // cached.
-  if (!LangOpts.CUDAIsDevice || !getContext().mayExternalize(GD.getDecl())) {
-    auto FoundName = MangledDeclNames.find(CanonicalGD);
-    if (FoundName != MangledDeclNames.end())
-      return FoundName->second;
-  }
+  auto FoundName = MangledDeclNames.find(CanonicalGD);
+  if (FoundName != MangledDeclNames.end())
+    return FoundName->second;
 
   // Keep the first result in the case of a mangling collision.
   const auto *ND = cast<NamedDecl>(GD.getDecl());
   std::string MangledName = getMangledNameImpl(*this, GD, ND);
-
-  // Ensure either we have different ABIs between host and device compilations,
-  // says host compilation following MSVC ABI but device compilation follows
-  // Itanium C++ ABI or, if they follow the same ABI, kernel names after
-  // mangling should be the same after name stubbing. The later checking is
-  // very important as the device kernel name being mangled in host-compilation
-  // is used to resolve the device binaries to be executed. Inconsistent naming
-  // result in undefined behavior. Even though we cannot check that naming
-  // directly between host- and device-compilations, the host- and
-  // device-mangling in host compilation could help catching certain ones.
-  assert(!isa<FunctionDecl>(ND) || !ND->hasAttr<CUDAGlobalAttr>() ||
-         getContext().shouldExternalize(ND) || getLangOpts().CUDAIsDevice ||
-         (getContext().getAuxTargetInfo() &&
-          (getContext().getAuxTargetInfo()->getCXXABI() !=
-           getContext().getTargetInfo().getCXXABI())) ||
-         getCUDARuntime().getDeviceSideName(ND) ==
-             getMangledNameImpl(
-                 *this,
-                 GD.getWithKernelReferenceKind(KernelReferenceKind::Kernel),
-                 ND));
 
   // This invariant should hold true in the future.
   // Prior work:
@@ -2354,18 +2232,6 @@ void CodeGenModule::SetLLVMFunctionAttributes(GlobalDecl GD,
   }
   F->setAttributes(PAL);
   F->setCallingConv(static_cast<llvm::CallingConv::ID>(CallingConv));
-}
-
-void CodeGenModule::GenKernelArgMetadata(llvm::Function *Fn,
-                                         const FunctionDecl *FD) {
-  if (!getCodeGenOpts().HIPSaveKernelArgName)
-    return;
-
-  // MDNode for the kernel argument names.
-  SmallVector<llvm::Metadata *, 8> argNames;
-  for (const ParmVarDecl *parm : FD->parameters())
-    argNames.push_back(llvm::MDString::get(VMContext, parm->getName()));
-  Fn->setMetadata("kernel_arg_name", llvm::MDNode::get(VMContext, argNames));
 }
 
 static bool requiresMemberFunctionPointerTypeMetadata(CodeGenModule &CGM,
@@ -3319,13 +3185,6 @@ void CodeGenModule::EmitDeferred() {
     assert(DeferredVTables.empty());
   }
 
-  // Emit CUDA/HIP static device variables referenced by host code only.
-  // Note we should not clear CUDADeviceVarODRUsedByHost since it is still
-  // needed for further handling.
-  if (getLangOpts().CUDA && getLangOpts().CUDAIsDevice)
-    llvm::append_range(DeferredDeclsToEmit,
-                       getContext().CUDADeviceVarODRUsedByHost);
-
   // Stop if we're out of both deferred vtables and deferred declarations.
   if (DeferredDeclsToEmit.empty())
     return;
@@ -3668,10 +3527,6 @@ bool CodeGenModule::MayBeEmittedEagerly(const ValueDecl *Global) {
     // Defer until all versions have been semantically checked.
     if (FD->hasAttr<TargetVersionAttr>() && !FD->isMultiVersion())
       return false;
-    // Wait for Sema's end-of-TU classification to decide between real body
-    // and trap body (see Sema::emitDeferredDiags).
-    if (LangOpts.CUDAIsDevice && FD->isImplicitHDExplicitInstantiation())
-      return false;
   }
   if (const auto *VD = dyn_cast<VarDecl>(Global)) {
     if (Context.getInlineVariableDefinitionKind(VD) ==
@@ -3843,7 +3698,7 @@ ConstantAddress CodeGenModule::GetWeakRefReference(const ValueDecl *VD) {
 static bool shouldSkipAliasEmission(const CodeGenModule &CGM,
                                     const ValueDecl *Global) {
   const LangOptions &LangOpts = CGM.getLangOpts();
-  if (!LangOpts.OpenMPIsTargetDevice && !LangOpts.CUDA)
+  if (!LangOpts.OpenMPIsTargetDevice)
     return false;
 
   const auto *AA = Global->getAttr<AliasAttr>();
@@ -3855,21 +3710,8 @@ static bool shouldSkipAliasEmission(const CodeGenModule &CGM,
     return true;
 
   const auto *AliaseeDecl = dyn_cast<ValueDecl>(AliaseeGD.getDecl());
-  if (LangOpts.OpenMPIsTargetDevice)
-    return !AliaseeDecl ||
-           !OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(AliaseeDecl);
-
-  // CUDA / HIP
-  const bool HasDeviceAttr = Global->hasAttr<CUDADeviceAttr>();
-  const bool AliaseeHasDeviceAttr =
-      AliaseeDecl && AliaseeDecl->hasAttr<CUDADeviceAttr>();
-
-  if (LangOpts.CUDAIsDevice)
-    return !HasDeviceAttr || !AliaseeHasDeviceAttr;
-
-  // CUDA / HIP Host
-  // we know that the aliasee exists from above, so we know to emit
-  return false;
+  return !AliaseeDecl ||
+         !OMPDeclareTargetDeclAttr::isDeclareTargetDeclaration(AliaseeDecl);
 }
 
 void CodeGenModule::EmitGlobal(GlobalDecl GD) {
@@ -3894,10 +3736,6 @@ void CodeGenModule::EmitGlobal(GlobalDecl GD) {
   // If this is a cpu_dispatch multiversion function, emit the resolver.
   if (Global->hasAttr<CPUDispatchAttr>())
     return emitCPUDispatchDefinition(GD);
-
-  // If this is CUDA, be selective about which declarations we emit.
-  if (LangOpts.CUDA && !getContext().shouldEmitCUDADecl(Global))
-    return;
 
   if (LangOpts.OpenMP) {
     // If this is OpenMP, check if it is legal to emit this global normally.
@@ -4926,15 +4764,6 @@ CodeGenModule::GetAddrOfFunction(GlobalDecl GD, llvm::Type *Ty, bool ForVTable,
   auto *F = GetOrCreateLLVMFunction(MangledName, Ty, GD, ForVTable, DontDefer,
                                     /*IsThunk=*/false, llvm::AttributeList(),
                                     IsForDefinition);
-  // Returns kernel handle for HIP kernel stub function.
-  if (LangOpts.CUDA && !LangOpts.CUDAIsDevice &&
-      cast<FunctionDecl>(GD.getDecl())->hasAttr<CUDAGlobalAttr>()) {
-    auto *Handle = getCUDARuntime().getKernelHandle(
-        cast<llvm::Function>(F->stripPointerCasts()), GD);
-    if (IsForDefinition)
-      return F;
-    return Handle;
-  }
   return F;
 }
 
@@ -5241,11 +5070,6 @@ CodeGenModule::GetOrCreateLLVMGlobal(StringRef MangledName, llvm::Type *Ty,
   if (D &&
       D->isThisDeclarationADefinition(Context) == VarDecl::DeclarationOnly) {
     getTargetCodeGenInfo().setTargetAttributes(D, GV, *this);
-    // External HIP managed variables needed to be recorded for transformation
-    // in both device and host compilations.
-    if (getLangOpts().CUDA && D && D->hasAttr<HIPManagedAttr>() &&
-        D->hasExternalStorage())
-      getCUDARuntime().handleVarRegistration(D, *GV);
   }
 
   if (D)
@@ -5418,23 +5242,6 @@ CharUnits CodeGenModule::GetTargetTypeStoreSize(llvm::Type *Ty) const {
 }
 
 LangAS CodeGenModule::GetGlobalVarAddressSpace(const VarDecl *D) {
-  if (LangOpts.CUDA && LangOpts.CUDAIsDevice) {
-    if (D) {
-      if (D->getType()->isAMDGPUNamedBarrierTypeOrWrapper())
-        return LangAS::amdgpu_barrier;
-
-      if (D->hasAttr<CUDAConstantAttr>())
-        return LangAS::cuda_constant;
-      if (D->hasAttr<CUDASharedAttr>())
-        return LangAS::cuda_shared;
-      if (D->hasAttr<CUDADeviceAttr>())
-        return LangAS::cuda_device;
-      if (D->getType().isConstQualified())
-        return LangAS::cuda_constant;
-    }
-    return LangAS::cuda_device;
-  }
-
   if (LangOpts.OpenMP) {
     LangAS AS;
     if (OpenMPRuntime->hasAllocateAttributeForGlobalVar(D, AS))
@@ -5555,26 +5362,7 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
 
   std::optional<ConstantEmitter> emitter;
 
-  // CUDA E.2.4.1 "__shared__ variables cannot have an initialization
-  // as part of their declaration."  Sema has already checked for
-  // error cases, so we just need to set Init to UndefValue.
-  bool IsCUDASharedVar =
-      getLangOpts().CUDAIsDevice && D->hasAttr<CUDASharedAttr>();
-  // Shadows of initialized device-side global variables are also left
-  // undefined.
-  // Managed Variables should be initialized on both host side and device side.
-  bool IsCUDAShadowVar =
-      !getLangOpts().CUDAIsDevice && !D->hasAttr<HIPManagedAttr>() &&
-      (D->hasAttr<CUDAConstantAttr>() || D->hasAttr<CUDADeviceAttr>() ||
-       D->hasAttr<CUDASharedAttr>());
-  bool IsCUDADeviceShadowVar =
-      getLangOpts().CUDAIsDevice && !D->hasAttr<HIPManagedAttr>() &&
-      (D->getType()->isCUDADeviceBuiltinSurfaceType() ||
-       D->getType()->isCUDADeviceBuiltinTextureType());
-  if (getLangOpts().CUDA &&
-      (IsCUDASharedVar || IsCUDAShadowVar || IsCUDADeviceShadowVar)) {
-    Init = llvm::UndefValue::get(getTypes().ConvertTypeForMem(ASTTy));
-  } else if (D->hasAttr<LoaderUninitializedAttr>()) {
+  if (D->hasAttr<LoaderUninitializedAttr>()) {
     Init = llvm::UndefValue::get(getTypes().ConvertTypeForMem(ASTTy));
   } else if (!InitExpr) {
     // This is a tentative definition; tentative definitions are
@@ -5677,36 +5465,14 @@ void CodeGenModule::EmitGlobalVarDefinition(const VarDecl *D,
   // Set the llvm linkage type as appropriate.
   llvm::GlobalValue::LinkageTypes Linkage = getLLVMLinkageVarDefinition(D);
 
-  // CUDA B.2.1 "The __device__ qualifier declares a variable that resides on
-  // the device. [...]"
-  // CUDA B.2.2 "The __constant__ qualifier, optionally used together with
-  // __device__, declares a variable that: [...]
-  // Is accessible from all the threads within the grid and from the host
-  // through the runtime library (cudaGetSymbolAddress() / cudaGetSymbolSize()
-  // / cudaMemcpyToSymbol() / cudaMemcpyFromSymbol())."
-  if (LangOpts.CUDA) {
-    if (LangOpts.CUDAIsDevice) {
-      if (Linkage != llvm::GlobalValue::InternalLinkage && !D->isConstexpr() &&
-          !D->getType().isConstQualified() &&
-          (D->hasAttr<CUDADeviceAttr>() || D->hasAttr<CUDAConstantAttr>() ||
-           D->getType()->isCUDADeviceBuiltinSurfaceType() ||
-           D->getType()->isCUDADeviceBuiltinTextureType()))
-        GV->setExternallyInitialized(true);
-    } else {
-      getCUDARuntime().internalizeDeviceSideVar(D, Linkage);
-    }
-    getCUDARuntime().handleVarRegistration(D, *GV);
-  }
-
   GV->setInitializer(Init);
 
   if (emitter)
     emitter->finalize(GV);
 
   // If it is safe to mark the global 'constant', do so now.
-  GV->setConstant((D->hasAttr<CUDAConstantAttr>() && LangOpts.CUDAIsDevice) ||
-                  (!NeedsGlobalCtor && !NeedsGlobalDtor &&
-                   D->getType().isConstantStorage(getContext(), true, true)));
+  GV->setConstant(!NeedsGlobalCtor && !NeedsGlobalDtor &&
+                  D->getType().isConstantStorage(getContext(), true, true));
 
   // If it is in a read-only section, mark it 'constant'.
   if (const SectionAttr *SA = D->getAttr<SectionAttr>()) {
@@ -5820,19 +5586,9 @@ CodeGenModule::getLLVMLinkageForDeclarator(const DeclaratorDecl *D,
   // explicit instantiations can occur in multiple translation units
   // and must all be equivalent. However, we are not allowed to
   // throw away these explicit instantiations.
-  //
-  // CUDA/HIP: For -fno-gpu-rdc case, device code is limited to one TU,
-  // so say that CUDA templates are either external (for kernels) or internal.
-  // This lets llvm perform aggressive inter-procedural optimizations. For
-  // -fgpu-rdc case, device function calls across multiple TU's are allowed,
-  // therefore we need to follow the normal linkage paradigm.
   if (Linkage == GVA_StrongODR) {
     if (getLangOpts().AppleKext)
       return llvm::Function::ExternalLinkage;
-    if (getLangOpts().CUDA && getLangOpts().CUDAIsDevice &&
-        !getLangOpts().GPURelocatableDeviceCode)
-      return D->hasAttr<CUDAGlobalAttr>() ? llvm::Function::ExternalLinkage
-                                          : llvm::Function::InternalLinkage;
     return llvm::Function::WeakODRLinkage;
   }
 
@@ -5986,8 +5742,7 @@ static void ReplaceUsesOfNonProtoTypeWithRealFunction(llvm::GlobalValue *Old,
 
 void CodeGenModule::HandleCXXStaticMemberVarInstantiation(VarDecl *VD) {
   auto DK = VD->isThisDeclarationADefinition();
-  if ((DK == VarDecl::Definition && VD->hasAttr<DLLImportAttr>()) ||
-      (LangOpts.CUDA && !getContext().shouldEmitCUDADecl(VD)))
+  if (DK == VarDecl::Definition && VD->hasAttr<DLLImportAttr>())
     return;
 
   TemplateSpecializationKind TSK = VD->getTemplateSpecializationKind();
@@ -6031,8 +5786,7 @@ void CodeGenModule::EmitGlobalFunctionDefinition(GlobalDecl GD,
 
   maybeSetTrivialComdat(*D, *Fn);
 
-  if (!tryEmitCUDADeviceInvalidFunctionBody(GD, Fn))
-    CodeGenFunction(*this).GenerateCode(GD, Fn, FI);
+  CodeGenFunction(*this).GenerateCode(GD, Fn, FI);
 
   setNonAliasAttributes(GD, Fn);
 
@@ -6894,10 +6648,6 @@ void CodeGenModule::EmitLinkageSpec(const LinkageSpecDecl *LSD) {
 }
 
 void CodeGenModule::EmitTopLevelStmt(const TopLevelStmtDecl *D) {
-  // Device code should not be at top level.
-  if (LangOpts.CUDA && LangOpts.CUDAIsDevice)
-    return;
-
   std::unique_ptr<CodeGenFunction> &CurCGF =
       GlobalTopLevelStmtBlockInFlight.first;
 
@@ -7127,9 +6877,6 @@ void CodeGenModule::EmitTopLevelDecl(Decl *D) {
     break;
 
   case Decl::FileScopeAsm: {
-    // File-scope asm is ignored during device-side CUDA compilation.
-    if (LangOpts.CUDA && LangOpts.CUDAIsDevice)
-      break;
     // File-scope asm is ignored during device-side OpenMP compilation.
     if (LangOpts.OpenMPIsTargetDevice)
       break;
@@ -7696,49 +7443,6 @@ bool CodeGenModule::stopAutoInit() {
     ++NumAutoVarInit;
   }
   return false;
-}
-
-void CodeGenModule::printPostfixForExternalizedDecl(llvm::raw_ostream &OS,
-                                                    const Decl *D) const {
-  // ptxas does not allow '.' in symbol names. On the other hand, HIP prefers
-  // postfix beginning with '.' since the symbol name can be demangled.
-  if (LangOpts.HIP)
-    OS << (isa<VarDecl>(D) ? ".static." : ".intern.");
-  else
-    OS << (isa<VarDecl>(D) ? "__static__" : "__intern__");
-
-  // If the CUID is not specified we try to generate a unique postfix.
-  if (getLangOpts().CUID.empty()) {
-    SourceManager &SM = getContext().getSourceManager();
-    PresumedLoc PLoc = SM.getPresumedLoc(D->getLocation());
-    assert(PLoc.isValid() && "Source location is expected to be valid.");
-
-    // Get the hash of the user defined macros.
-    llvm::MD5 Hash;
-    llvm::MD5::MD5Result Result;
-    for (const auto &Arg : PreprocessorOpts.Macros)
-      Hash.update(Arg.first);
-    Hash.final(Result);
-
-    // Get the UniqueID for the file containing the decl.
-    llvm::sys::fs::UniqueID ID;
-    auto Status = FS->status(PLoc.getFilename());
-    if (!Status) {
-      PLoc = SM.getPresumedLoc(D->getLocation(), /*UseLineDirectives=*/false);
-      assert(PLoc.isValid() && "Source location is expected to be valid.");
-      Status = FS->status(PLoc.getFilename());
-    }
-    if (!Status) {
-      SM.getDiagnostics().Report(diag::err_cannot_open_file)
-          << PLoc.getFilename() << Status.getError().message();
-    } else {
-      ID = Status->getUniqueID();
-    }
-    OS << llvm::format("%x", ID.getFile()) << llvm::format("%x", ID.getDevice())
-       << "_" << llvm::utohexstr(Result.low(), /*LowerCase=*/true, /*Width=*/8);
-  } else {
-    OS << getContext().getCUIDHash();
-  }
 }
 
 void CodeGenModule::moveLazyEmissionStates(CodeGenModule *NewBuilder) {

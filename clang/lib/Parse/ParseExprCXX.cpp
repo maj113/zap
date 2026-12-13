@@ -1252,27 +1252,6 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
   Actions.ActOnLambdaExpressionAfterIntroducer(Intro, getCurScope());
 
   ParsedAttributes Attributes(AttrFactory);
-  if (getLangOpts().CUDA) {
-    // In CUDA code, GNU attributes are allowed to appear immediately after the
-    // "[...]", even if there is no "(...)" before the lambda body.
-    //
-    // Note that we support __noinline__ as a keyword in this mode and thus
-    // it has to be separately handled.
-    while (true) {
-      if (Tok.is(tok::kw___noinline__)) {
-        IdentifierInfo *AttrName = Tok.getIdentifierInfo();
-        SourceLocation AttrNameLoc = ConsumeToken();
-        Attributes.addNew(AttrName, AttrNameLoc, AttributeScopeInfo(),
-                          /*ArgsUnion=*/nullptr,
-                          /*numArgs=*/0, tok::kw___noinline__);
-      } else if (Tok.is(tok::kw___attribute))
-        ParseGNUAttributes(Attributes, /*LatePArsedAttrList=*/nullptr, &D);
-      else
-        break;
-    }
-
-    D.takeAttributesAppending(Attributes);
-  }
 
   MultiParseScope TemplateParamScope(*this);
   if (Tok.is(tok::less)) {
@@ -1459,17 +1438,6 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
 
     if (HasParentheses && Tok.is(tok::kw_requires))
       ParseTrailingRequiresClause(D);
-  }
-
-  // Emit a warning if we see a CUDA host/device/global attribute
-  // after '(...)'. nvcc doesn't accept this.
-  if (getLangOpts().CUDA) {
-    for (const ParsedAttr &A : Attributes)
-      if (A.getKind() == ParsedAttr::AT_CUDADevice ||
-          A.getKind() == ParsedAttr::AT_CUDAHost ||
-          A.getKind() == ParsedAttr::AT_CUDAGlobal)
-        Diag(A.getLoc(), diag::warn_cuda_attr_lambda_position)
-            << A.getAttrName()->getName();
   }
 
   Prototype.Exit();
@@ -2511,37 +2479,6 @@ bool Parser::ParseUnqualifiedIdOperator(CXXScopeSpec &SS, bool EnteringContext,
       Actions.CodeCompletion().CodeCompleteOperatorName(getCurScope());
       return true;
     }
-    case tok::lesslessless: {
-      // For CUDA, the Lexer will greedily merge all three <<< in operator<<<
-      // which, in fact, can be a valid template specialization of operator<<,
-      // and will never be a valid kernel launch expression, so split.
-
-      SourceLocation TokLoc = Tok.getLocation();
-      unsigned LessLessLength = Lexer::getTokenPrefixLength(
-          TokLoc, /*CharNo=*/2, PP.getSourceManager(), getLangOpts());
-
-      SourceLocation LessLessLoc = PP.SplitToken(TokLoc, LessLessLength);
-      Token LessLess = Tok;
-      LessLess.setLocation(LessLessLoc);
-      LessLess.setKind(tok::lessless);
-      LessLess.setLength(LessLessLength);
-
-      unsigned OldLength = Tok.getLength();
-
-      bool CachingTokens = PP.IsPreviousCachedToken(Tok);
-      Tok.setKind(tok::less);
-      Tok.setLength(OldLength - LessLessLength);
-      Tok.setLocation(TokLoc.getLocWithOffset(LessLessLength));
-
-      // Update the cache if there is any.
-      if (CachingTokens)
-        PP.ReplacePreviousCachedToken({LessLess, Tok});
-
-      SymbolLocations[SymbolIdx++] = LessLessLoc;
-      Op = OO_LessLess;
-      break;
-    }
-
     default:
       break;
   }

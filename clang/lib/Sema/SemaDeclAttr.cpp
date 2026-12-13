@@ -26,7 +26,6 @@
 #include "clang/AST/Mangle.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/CharInfo.h"
-#include "clang/Basic/Cuda.h"
 #include "clang/Basic/DarwinSDKInfo.h"
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LangOptions.h"
@@ -44,7 +43,6 @@
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaInternal.h"
 #include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaOpenMP.h"
@@ -5022,128 +5020,6 @@ static void handleOptimizeNoneAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     D->addAttr(Optnone);
 }
 
-static void handleConstantAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const auto *VD = cast<VarDecl>(D);
-  if (VD->hasLocalStorage()) {
-    S.Diag(AL.getLoc(), diag::err_cuda_nonstatic_constdev);
-    return;
-  }
-  if (!S.CheckVarDeclSizeAddressSpace(VD, LangAS::cuda_constant))
-    return;
-  // constexpr variable may already get an implicit constant attr, which should
-  // be replaced by the explicit constant attr.
-  if (auto *A = D->getAttr<CUDAConstantAttr>()) {
-    if (!A->isImplicit())
-      return;
-    D->dropAttr<CUDAConstantAttr>();
-  }
-  D->addAttr(::new (S.Context) CUDAConstantAttr(S.Context, AL));
-}
-
-static void handleSharedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const auto *VD = cast<VarDecl>(D);
-  // extern __shared__ is only allowed on arrays with no length (e.g.
-  // "int x[]").
-  if (!S.getLangOpts().GPURelocatableDeviceCode && VD->hasExternalStorage() &&
-      !isa<IncompleteArrayType>(VD->getType())) {
-    S.Diag(AL.getLoc(), diag::err_cuda_extern_shared) << VD;
-    return;
-  }
-  if (!S.CheckVarDeclSizeAddressSpace(VD, LangAS::cuda_shared))
-    return;
-  if (S.getLangOpts().CUDA && VD->hasLocalStorage() &&
-      S.CUDA().DiagIfHostCode(AL.getLoc(), diag::err_cuda_host_shared)
-          << S.CUDA().CurrentTarget())
-    return;
-  D->addAttr(::new (S.Context) CUDASharedAttr(S.Context, AL));
-}
-
-static void handleGlobalAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  const auto *FD = cast<FunctionDecl>(D);
-  if (!FD->getReturnType()->isVoidType() &&
-      !FD->getReturnType()->getAs<AutoType>() &&
-      !FD->getReturnType()->isInstantiationDependentType()) {
-    SourceRange RTRange = FD->getReturnTypeSourceRange();
-    S.Diag(FD->getTypeSpecStartLoc(), diag::err_kern_type_not_void_return)
-        << FD->getType()
-        << (RTRange.isValid() ? FixItHint::CreateReplacement(RTRange, "void")
-                              : FixItHint());
-    return;
-  }
-  if (const auto *Method = dyn_cast<CXXMethodDecl>(FD)) {
-    if (Method->isInstance()) {
-      S.Diag(Method->getBeginLoc(), diag::err_kern_is_nonstatic_method)
-          << Method;
-      return;
-    }
-    S.Diag(Method->getBeginLoc(), diag::warn_kern_is_method) << Method;
-  }
-  // Only warn for "inline" when compiling for host, to cut down on noise.
-  if (FD->isInlineSpecified() && !S.getLangOpts().CUDAIsDevice)
-    S.Diag(FD->getBeginLoc(), diag::warn_kern_is_inline) << FD;
-
-  switch (AL.getKind()) {
-  case ParsedAttr::AT_DeviceKernel:
-    if (!D->hasAttr<DeviceKernelAttr>())
-      D->addAttr(::new (S.Context) DeviceKernelAttr(S.Context, AL));
-    break;
-  case ParsedAttr::AT_CUDAGlobal:
-    if (!D->hasAttr<CUDAGlobalAttr>())
-      D->addAttr(::new (S.Context) CUDAGlobalAttr(S.Context, AL));
-    break;
-  default:
-    llvm_unreachable("Unexpected attribute kind");
-  }
-  // In host compilation the kernel is emitted as a stub function, which is
-  // a helper function for launching the kernel. The instructions in the helper
-  // function has nothing to do with the source code of the kernel. Do not emit
-  // debug info for the stub function to avoid confusing the debugger.
-  if (S.LangOpts.HIP && !S.LangOpts.CUDAIsDevice && !D->hasAttr<NoDebugAttr>())
-    D->addAttr(NoDebugAttr::CreateImplicit(S.Context));
-}
-
-static void handleDeviceAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (const auto *VD = dyn_cast<VarDecl>(D)) {
-    if (VD->hasLocalStorage()) {
-      S.Diag(AL.getLoc(), diag::err_cuda_nonstatic_constdev);
-      return;
-    }
-    if (!S.CheckVarDeclSizeAddressSpace(VD, LangAS::cuda_device))
-      return;
-  }
-
-  if (auto *A = D->getAttr<CUDADeviceAttr>()) {
-    if (!A->isImplicit())
-      return;
-    D->dropAttr<CUDADeviceAttr>();
-  }
-  D->addAttr(::new (S.Context) CUDADeviceAttr(S.Context, AL));
-}
-
-static void handleManagedAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (const auto *VD = dyn_cast<VarDecl>(D)) {
-    if (VD->hasLocalStorage()) {
-      S.Diag(AL.getLoc(), diag::err_cuda_nonstatic_constdev);
-      return;
-    }
-    if (!S.CheckVarDeclSizeAddressSpace(VD, LangAS::cuda_device))
-      return;
-  }
-  if (!D->hasAttr<HIPManagedAttr>())
-    D->addAttr(::new (S.Context) HIPManagedAttr(S.Context, AL));
-  if (!D->hasAttr<CUDADeviceAttr>())
-    D->addAttr(CUDADeviceAttr::CreateImplicit(S.Context));
-}
-
-static void handleGridConstantAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (D->isInvalidDecl())
-    return;
-  // Whether __grid_constant__ is allowed to be used will be checked in
-  // Sema::CheckFunctionDeclaration as we need complete function decl to make
-  // the call.
-  D->addAttr(::new (S.Context) CUDAGridConstantAttr(S.Context, AL));
-}
-
 static void handleGNUInlineAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   const auto *Fn = cast<FunctionDecl>(D);
   if (!Fn->isInlineSpecified()) {
@@ -5163,9 +5039,7 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   // Diagnostic is emitted elsewhere: here we store the (valid) AL
   // in the Decl node for syntactic reasoning, e.g., pretty-printing.
   CallingConv CC;
-  if (S.CheckCallingConvAttr(
-          AL, CC, /*FD*/ nullptr,
-          S.CUDA().IdentifyTarget(dyn_cast<FunctionDecl>(D))))
+  if (S.CheckCallingConvAttr(AL, CC))
     return;
 
   if (!isa<ObjCMethodDecl>(D)) {
@@ -5388,8 +5262,7 @@ static void handleNoRandomizeLayoutAttr(Sema &S, Decl *D,
 }
 
 bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
-                                const FunctionDecl *FD,
-                                CUDAFunctionTarget CFT) {
+                                const FunctionDecl *FD) {
   if (Attrs.isInvalid())
     return true;
 
@@ -5487,41 +5360,8 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   default: llvm_unreachable("unexpected attribute kind");
   }
 
-  TargetInfo::CallingConvCheckResult A = TargetInfo::CCCR_OK;
-  const TargetInfo &TI = Context.getTargetInfo();
-  auto *Aux = Context.getAuxTargetInfo();
-  // CUDA functions may have host and/or device attributes which indicate
-  // their targeted execution environment, therefore the calling convention
-  // of functions in CUDA should be checked against the target deduced based
-  // on their host/device attributes.
-  if (LangOpts.CUDA) {
-    assert(FD || CFT != CUDAFunctionTarget::InvalidTarget);
-    auto CudaTarget = FD ? CUDA().IdentifyTarget(FD) : CFT;
-    bool CheckHost = false, CheckDevice = false;
-    switch (CudaTarget) {
-    case CUDAFunctionTarget::HostDevice:
-      CheckHost = true;
-      CheckDevice = true;
-      break;
-    case CUDAFunctionTarget::Host:
-      CheckHost = true;
-      break;
-    case CUDAFunctionTarget::Device:
-    case CUDAFunctionTarget::Global:
-      CheckDevice = true;
-      break;
-    case CUDAFunctionTarget::InvalidTarget:
-      llvm_unreachable("unexpected cuda target");
-    }
-    auto *HostTI = LangOpts.CUDAIsDevice ? Aux : &TI;
-    auto *DeviceTI = LangOpts.CUDAIsDevice ? &TI : Aux;
-    if (CheckHost && HostTI)
-      A = HostTI->checkCallingConvention(CC);
-    if (A == TargetInfo::CCCR_OK && CheckDevice && DeviceTI)
-      A = DeviceTI->checkCallingConvention(CC);
-  } else {
-    A = TI.checkCallingConvention(CC);
-  }
+  TargetInfo::CallingConvCheckResult A =
+      Context.getTargetInfo().checkCallingConvention(CC);
 
   switch (A) {
   case TargetInfo::CCCR_OK:
@@ -5592,174 +5432,6 @@ bool Sema::CheckRegparmAttr(const ParsedAttr &AL, unsigned &numParams) {
   }
 
   return false;
-}
-
-// Checks whether an argument of launch_bounds attribute is
-// acceptable, performs implicit conversion to Rvalue, and returns
-// non-nullptr Expr result on success. Otherwise, it returns nullptr
-// and may output an error.
-static Expr *makeLaunchBoundsArgExpr(Sema &S, Expr *E,
-                                     const CUDALaunchBoundsAttr &AL,
-                                     const unsigned Idx) {
-  if (S.DiagnoseUnexpandedParameterPack(E))
-    return nullptr;
-
-  // Accept template arguments for now as they depend on something else.
-  // We'll get to check them when they eventually get instantiated.
-  if (E->isValueDependent())
-    return E;
-
-  std::optional<llvm::APSInt> I = llvm::APSInt(64);
-  if (!(I = E->getIntegerConstantExpr(S.Context))) {
-    S.Diag(E->getExprLoc(), diag::err_attribute_argument_n_type)
-        << &AL << Idx << AANT_ArgumentIntegerConstant << E->getSourceRange();
-    return nullptr;
-  }
-  // Make sure we can fit it in 32 bits.
-  if (!I->isIntN(32)) {
-    S.Diag(E->getExprLoc(), diag::err_ice_too_large)
-        << toString(*I, 10, false) << 32 << /* Unsigned */ 1;
-    return nullptr;
-  }
-  if (*I < 0)
-    S.Diag(E->getExprLoc(), diag::warn_attribute_argument_n_negative)
-        << &AL << Idx << E->getSourceRange();
-
-  // We may need to perform implicit conversion of the argument.
-  InitializedEntity Entity = InitializedEntity::InitializeParameter(
-      S.Context, S.Context.getConstType(S.Context.IntTy), /*consume*/ false);
-  ExprResult ValArg = S.PerformCopyInitialization(Entity, SourceLocation(), E);
-  assert(!ValArg.isInvalid() &&
-         "Unexpected PerformCopyInitialization() failure.");
-
-  return ValArg.getAs<Expr>();
-}
-
-CUDALaunchBoundsAttr *
-Sema::CreateLaunchBoundsAttr(const AttributeCommonInfo &CI, Expr *MaxThreads,
-                             Expr *MinBlocks, Expr *MaxBlocks,
-                             bool IgnoreArch) {
-  CUDALaunchBoundsAttr TmpAttr(Context, CI, MaxThreads, MinBlocks, MaxBlocks);
-  MaxThreads = makeLaunchBoundsArgExpr(*this, MaxThreads, TmpAttr, 0);
-  if (!MaxThreads)
-    return nullptr;
-
-  if (MinBlocks) {
-    MinBlocks = makeLaunchBoundsArgExpr(*this, MinBlocks, TmpAttr, 1);
-    if (!MinBlocks)
-      return nullptr;
-  }
-
-  if (MaxBlocks) {
-    // maxclusterrank is only meaningful for NVPTX, which is not a target
-    // anymore; ignore it unless the caller asked to keep it.
-    if (!IgnoreArch)
-      MaxBlocks = nullptr;
-
-    if (MaxBlocks) {
-      MaxBlocks = makeLaunchBoundsArgExpr(*this, MaxBlocks, TmpAttr, 2);
-      if (!MaxBlocks)
-        return nullptr;
-    }
-  }
-
-  return ::new (Context)
-      CUDALaunchBoundsAttr(Context, CI, MaxThreads, MinBlocks, MaxBlocks);
-}
-
-void Sema::AddLaunchBoundsAttr(Decl *D, const AttributeCommonInfo &CI,
-                               Expr *MaxThreads, Expr *MinBlocks,
-                               Expr *MaxBlocks) {
-  if (auto *Attr = CreateLaunchBoundsAttr(CI, MaxThreads, MinBlocks, MaxBlocks))
-    D->addAttr(Attr);
-}
-
-static void handleLaunchBoundsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (!AL.checkAtLeastNumArgs(S, 1) || !AL.checkAtMostNumArgs(S, 3))
-    return;
-
-  S.AddLaunchBoundsAttr(D, AL, AL.getArgAsExpr(0),
-                        AL.getNumArgs() > 1 ? AL.getArgAsExpr(1) : nullptr,
-                        AL.getNumArgs() > 2 ? AL.getArgAsExpr(2) : nullptr);
-}
-
-static std::pair<Expr *, int>
-makeClusterDimsArgExpr(Sema &S, Expr *E, const CUDAClusterDimsAttr &AL,
-                       const unsigned Idx) {
-  if (!E)
-    return {nullptr, 1};
-
-  if (S.DiagnoseUnexpandedParameterPack(E))
-    return {};
-
-  // Accept template arguments for now as they depend on something else.
-  // We'll get to check them when they eventually get instantiated.
-  if (E->isInstantiationDependent())
-    return {E, 1};
-
-  std::optional<llvm::APSInt> I = E->getIntegerConstantExpr(S.Context);
-  if (!I) {
-    S.Diag(E->getExprLoc(), diag::err_attribute_argument_n_type)
-        << &AL << Idx << AANT_ArgumentIntegerConstant << E->getSourceRange();
-    return {};
-  }
-  if (*I < 0) {
-    S.Diag(E->getExprLoc(), diag::warn_attribute_argument_n_negative)
-        << &AL << Idx << E->getSourceRange();
-    return {};
-  }
-  // Make sure we can fit it in 8 bits, so the product below cannot overflow.
-  if (!I->isIntN(8)) {
-    S.Diag(E->getExprLoc(), diag::err_ice_too_large)
-        << toString(*I, 10, false) << 8 << /*Unsigned=*/1;
-    return {};
-  }
-
-  ExprResult Result = S.DefaultLvalueConversion(E);
-  if (!Result.isUsable())
-    return {};
-
-  return {ConstantExpr::Create(S.getASTContext(), Result.get(), APValue(*I)),
-          I->getZExtValue()};
-}
-
-CUDAClusterDimsAttr *Sema::createClusterDimsAttr(const AttributeCommonInfo &CI,
-                                                 Expr *X, Expr *Y, Expr *Z) {
-  CUDAClusterDimsAttr TmpAttr(Context, CI, X, Y, Z);
-
-  auto [NewX, ValX] = makeClusterDimsArgExpr(*this, X, TmpAttr, /*Idx=*/0);
-  auto [NewY, ValY] = makeClusterDimsArgExpr(*this, Y, TmpAttr, /*Idx=*/1);
-  auto [NewZ, ValZ] = makeClusterDimsArgExpr(*this, Z, TmpAttr, /*Idx=*/2);
-
-  if (!NewX || (Y && !NewY) || (Z && !NewZ))
-    return nullptr;
-
-  // Thread block clusters only exist on NVPTX and AMDGPU.
-  return nullptr;
-}
-
-void Sema::addClusterDimsAttr(Decl *D, const AttributeCommonInfo &CI, Expr *X,
-                              Expr *Y, Expr *Z) {
-  if (auto *Attr = createClusterDimsAttr(CI, X, Y, Z))
-    D->addAttr(Attr);
-}
-
-void Sema::addNoClusterAttr(Decl *D, const AttributeCommonInfo &CI) {
-  D->addAttr(CUDANoClusterAttr::Create(Context, CI));
-}
-
-static void handleClusterDimsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  if (!AL.checkAtLeastNumArgs(S, /*Num=*/1) ||
-      !AL.checkAtMostNumArgs(S, /*Num=*/3))
-    return;
-
-  S.addClusterDimsAttr(D, AL, AL.getArgAsExpr(0),
-                       AL.getNumArgs() > 1 ? AL.getArgAsExpr(1) : nullptr,
-                       AL.getNumArgs() > 2 ? AL.getArgAsExpr(2) : nullptr);
-}
-
-static void handleNoClusterAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  S.addNoClusterAttr(D, AL);
 }
 
 static void handleArgumentWithTypeTagAttr(Sema &S, Decl *D,
@@ -7186,9 +6858,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_Common:
     handleCommonAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_CUDAConstant:
-    handleConstantAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_PassObjectSize:
     handlePassObjectSizeAttr(S, D, AL);
     break;
@@ -7255,29 +6924,8 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_CalledOnce:
     handleCalledOnceAttr(S, D, AL);
     break;
-  case ParsedAttr::AT_CUDAGlobal:
-    handleGlobalAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDADevice:
-    handleDeviceAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDAGridConstant:
-    handleGridConstantAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_HIPManaged:
-    handleManagedAttr(S, D, AL);
-    break;
   case ParsedAttr::AT_GNUInline:
     handleGNUInlineAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDALaunchBounds:
-    handleLaunchBoundsAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDAClusterDims:
-    handleClusterDimsAttr(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDANoCluster:
-    handleNoClusterAttr(S, D, AL);
     break;
   case ParsedAttr::AT_Restrict:
     handleRestrictAttr(S, D, AL);
@@ -7330,9 +6978,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_NoThrow:
     if (!AL.isUsedAsTypeAttr())
       handleSimpleAttribute<NoThrowAttr>(S, D, AL);
-    break;
-  case ParsedAttr::AT_CUDAShared:
-    handleSharedAttr(S, D, AL);
     break;
   case ParsedAttr::AT_VecReturn:
     handleVecReturnAttr(S, D, AL);
@@ -7832,39 +7477,6 @@ void Sema::ProcessDeclAttributeList(
         << cast<NamedDecl>(D);
     D->dropAttr<WeakRefAttr>();
     return;
-  }
-
-  // CUDA/HIP: restrict explicit CUDA target attributes on deduction guides.
-  //
-  // Deduction guides are not callable functions and never participate in
-  // codegen; they are always treated as host+device for CUDA/HIP semantic
-  // checks.  We therefore allow either no CUDA target attributes or an explicit
-  // '__host__ __device__' annotation, but reject guides that are host-only,
-  // device-only, or marked '__global__'.  The use of explicit CUDA/HIP target
-  // attributes on deduction guides is deprecated and will be rejected in a
-  // future Clang version.
-  if (getLangOpts().CUDA)
-    if (auto *Guide = dyn_cast<CXXDeductionGuideDecl>(D)) {
-      bool HasHost = Guide->hasAttr<CUDAHostAttr>();
-      bool HasDevice = Guide->hasAttr<CUDADeviceAttr>();
-      bool HasGlobal = Guide->hasAttr<CUDAGlobalAttr>();
-
-      if (HasGlobal || HasHost != HasDevice) {
-        Diag(Guide->getLocation(), diag::err_deduction_guide_target_attr);
-        Guide->setInvalidDecl();
-      } else if (HasHost && HasDevice) {
-        Diag(Guide->getLocation(),
-             diag::warn_deduction_guide_target_attr_deprecated);
-      }
-    }
-
-  // Do not permit 'constructor' or 'destructor' attributes on __device__ code.
-  if (getLangOpts().CUDAIsDevice && D->hasAttr<CUDADeviceAttr>() &&
-      (D->hasAttr<ConstructorAttr>() || D->hasAttr<DestructorAttr>()) &&
-      !getLangOpts().GPUAllowDeviceInit) {
-    Diag(D->getLocation(), diag::err_cuda_ctor_dtor_attrs)
-        << (D->hasAttr<ConstructorAttr>() ? "constructors" : "destructors");
-    D->setInvalidDecl();
   }
 
   // Do this check after processing D's attributes because the attribute

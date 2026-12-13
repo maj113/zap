@@ -41,7 +41,6 @@
 #include "clang/Sema/Scope.h"
 #include "clang/Sema/ScopeInfo.h"
 #include "clang/Sema/SemaARM.h"
-#include "clang/Sema/SemaCUDA.h"
 #include "clang/Sema/SemaCodeCompletion.h"
 #include "clang/Sema/SemaConsumer.h"
 #include "clang/Sema/SemaObjC.h"
@@ -256,7 +255,6 @@ Sema::Sema(Preprocessor &pp, ASTContext &ctxt, ASTConsumer &consumer,
       Ident_super(nullptr), ARMPtr(std::make_unique<SemaARM>(*this)),
       CodeCompletionPtr(
           std::make_unique<SemaCodeCompletion>(*this, CodeCompleter)),
-      CUDAPtr(std::make_unique<SemaCUDA>(*this)),
       ObjCPtr(std::make_unique<SemaObjC>(*this)),
       OpenMPPtr(std::make_unique<SemaOpenMP>(*this)),
       PseudoObjectPtr(std::make_unique<SemaPseudoObject>(*this)),
@@ -1735,8 +1733,8 @@ bool Sema::hasUncompilableErrorOccurred() const {
 // each call chain separately. The first note in each chain uses
 // "called by" and subsequent notes use "which is called by".
 static void emitCallStackNotes(Sema &S, const FunctionDecl *FD) {
-  auto FnIt = S.CUDA().DeviceKnownEmittedFns.find(FD);
-  if (FnIt == S.CUDA().DeviceKnownEmittedFns.end())
+  auto FnIt = S.DeviceKnownEmittedFns.find(FD);
+  if (FnIt == S.DeviceKnownEmittedFns.end())
     return;
 
   for (const auto &CallerInfo : FnIt->second) {
@@ -1744,13 +1742,13 @@ static void emitCallStackNotes(Sema &S, const FunctionDecl *FD) {
       return;
     S.Diags.Report(CallerInfo.Loc, diag::note_called_by) << CallerInfo.FD;
     // Walk up the rest of the chain using "which is called by".
-    auto NextIt = S.CUDA().DeviceKnownEmittedFns.find(CallerInfo.FD);
-    while (NextIt != S.CUDA().DeviceKnownEmittedFns.end()) {
+    auto NextIt = S.DeviceKnownEmittedFns.find(CallerInfo.FD);
+    while (NextIt != S.DeviceKnownEmittedFns.end()) {
       if (S.Diags.hasFatalErrorOccurred())
         return;
       const auto &Next = NextIt->second.front();
       S.Diags.Report(Next.Loc, diag::note_which_is_called_by) << Next.FD;
-      NextIt = S.CUDA().DeviceKnownEmittedFns.find(Next.FD);
+      NextIt = S.DeviceKnownEmittedFns.find(Next.FD);
     }
   }
 }
@@ -1894,14 +1892,14 @@ public:
     auto &Done = DoneMap[InOMPDeviceContext > 0 ? 1 : 0];
     FunctionDecl *Caller = UsePath.empty() ? nullptr : UsePath.back();
     if ((!ShouldEmitRootNode && !S.getLangOpts().OpenMP && !Caller) ||
-        S.shouldIgnoreInHostDeviceCheck(FD) || InUsePath.count(FD))
+        InUsePath.count(FD))
       return;
     // Finalize analysis of OpenMP-specific constructs.
     if (Caller && S.LangOpts.OpenMP && UsePath.size() == 1 &&
         (ShouldEmitRootNode || InOMPDeviceContext))
       S.OpenMP().finalizeOpenMPDelayedAnalysis(Caller, FD, Loc);
     if (Caller) {
-      auto &Callers = S.CUDA().DeviceKnownEmittedFns[FD];
+      auto &Callers = S.DeviceKnownEmittedFns[FD];
       CanonicalDeclPtr<const FunctionDecl> CanonCaller(Caller);
       if (llvm::none_of(Callers, [CanonCaller](const auto &C) {
             return C.FD == CanonCaller;
@@ -1975,40 +1973,13 @@ void Sema::emitDeferredDiags() {
     ExternalSource->ReadDeclsToCheckForDeferredDiags(
         DeclsToCheckForDeferredDiags);
 
-  // For each implicit-H+D-explicit-inst function with deferred errors but no
-  // organic device caller, drop the diagnostics and mark for a trap body.
-  auto ClassifyImplicitHDExplicitInst = [&]() {
-    if (!LangOpts.CUDAIsDevice)
-      return;
-    for (auto &Pair : DeviceDeferredDiags) {
-      const FunctionDecl *FD = Pair.first;
-      if (!SemaCUDA::isImplicitHDExplicitInstantiation(FD))
-        continue;
-      if (CUDA().DeviceKnownEmittedFns.count(FD))
-        continue;
-      bool HasError =
-          llvm::any_of(Pair.second, [&](const PartialDiagnosticAt &PDAt) {
-            return getDiagnostics().getDiagnosticLevel(PDAt.second.getDiagID(),
-                                                       PDAt.first) >=
-                   DiagnosticsEngine::Error;
-          });
-      if (!HasError)
-        continue;
-      Pair.second.clear();
-      Context.CUDADeviceInvalidFuncs.insert(FD->getCanonicalDecl());
-    }
-  };
-
   if ((DeviceDeferredDiags.empty() && !LangOpts.OpenMP) ||
-      DeclsToCheckForDeferredDiags.empty()) {
-    ClassifyImplicitHDExplicitInst();
+      DeclsToCheckForDeferredDiags.empty())
     return;
-  }
 
   DeferredDiagnosticsEmitter DDE(*this);
   for (auto *D : DeclsToCheckForDeferredDiags)
     DDE.checkRecordedDecl(D);
-  ClassifyImplicitHDExplicitInst();
   DDE.emitCollectedDiags();
 }
 
@@ -2096,10 +2067,6 @@ Sema::targetDiag(SourceLocation Loc, unsigned DiagID, const FunctionDecl *FD) {
     return LangOpts.OpenMPIsTargetDevice
                ? OpenMP().diagIfOpenMPDeviceCode(Loc, DiagID, FD)
                : OpenMP().diagIfOpenMPHostCode(Loc, DiagID, FD);
-  if (getLangOpts().CUDA)
-    return getLangOpts().CUDAIsDevice ? CUDA().DiagIfDeviceCode(Loc, DiagID)
-                                      : CUDA().DiagIfHostCode(Loc, DiagID);
-
   return SemaDiagnosticBuilder(SemaDiagnosticBuilder::K_Immediate, Loc, DiagID,
                                FD, *this);
 }
@@ -2163,8 +2130,7 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
         (Ty->isIbm128Type() && !Context.getTargetInfo().hasIbm128Type()) ||
         (Ty->isIntegerType() && Context.getTypeSize(Ty) == 128 &&
          !Context.getTargetInfo().hasInt128Type()) ||
-        (Ty->isBFloat16Type() && !Context.getTargetInfo().hasBFloat16Type() &&
-         !LangOpts.CUDAIsDevice) ||
+        (Ty->isBFloat16Type() && !Context.getTargetInfo().hasBFloat16Type()) ||
         LongDoubleMismatched) {
       PartialDiagnostic PD = PDiag(diag::err_target_unsupported_type);
       if (D)
@@ -2185,8 +2151,7 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
   };
 
   auto CheckType = [&](QualType Ty, bool IsRetTy = false) {
-    if ((LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice) ||
-        LangOpts.CUDAIsDevice)
+    if (LangOpts.OpenMP && LangOpts.OpenMPIsTargetDevice)
       CheckDeviceType(Ty);
 
     QualType UnqualTy = Ty.getCanonicalType().getUnqualifiedType();

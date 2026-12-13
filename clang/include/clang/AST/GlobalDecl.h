@@ -38,15 +38,9 @@ enum class DynamicInitKind : unsigned {
   GlobalArrayDestructor
 };
 
-enum class KernelReferenceKind : unsigned {
-  Kernel = 0,
-  Stub = 1,
-};
-
 /// GlobalDecl - represents a global declaration. This can either be a
 /// CXXConstructorDecl and the constructor type (Base, Complete).
-/// a CXXDestructorDecl and the destructor type (Base, Complete),
-/// a FunctionDecl and the kernel reference type (Kernel, Stub), or
+/// a CXXDestructorDecl and the destructor type (Base, Complete), or
 /// a VarDecl, a FunctionDecl or a BlockDecl.
 ///
 /// When a new type of GlobalDecl is added, the following places should
@@ -59,16 +53,9 @@ class GlobalDecl {
   llvm::PointerIntPair<const Decl *, 3> Value;
   unsigned MultiVersionIndex = 0;
 
-  CLANG_ABI static bool hasCUDAGlobalAttr(const Decl *D);
-
-  /// Whether \p D is a kernel referred to through a KernelReferenceKind,
-  /// either directly or as a function template.
-  CLANG_ABI static bool isKernelReference(const Decl *D);
-
   void Init(const Decl *D) {
     assert(!isa<CXXConstructorDecl>(D) && "Use other ctor with ctor decls!");
     assert(!isa<CXXDestructorDecl>(D) && "Use other ctor with dtor decls!");
-    assert(!hasCUDAGlobalAttr(D) && "Use other ctor with GPU kernels!");
 
     Value.setPointer(D);
   }
@@ -78,15 +65,7 @@ public:
   GlobalDecl(const VarDecl *D) { Init(D);}
   GlobalDecl(const FunctionDecl *D, unsigned MVIndex = 0)
       : MultiVersionIndex(MVIndex) {
-    if (D->isReferenceableKernel()) {
-      Value.setPointerAndInt(D, unsigned(getDefaultKernelReference(D)));
-      return;
-    }
     Init(D);
-  }
-  GlobalDecl(const FunctionDecl *D, KernelReferenceKind Kind)
-      : Value(D, unsigned(Kind)) {
-    assert(D->isReferenceableKernel() && "Decl is not a GPU kernel!");
   }
   GlobalDecl(const NamedDecl *D) { Init(D); }
   GlobalDecl(const BlockDecl *D) { Init(D); }
@@ -128,17 +107,11 @@ public:
   }
 
   unsigned getMultiVersionIndex() const {
-    assert(isa<FunctionDecl>(getDecl()) && !hasCUDAGlobalAttr(getDecl()) &&
+    assert(isa<FunctionDecl>(getDecl()) &&
            !isa<CXXConstructorDecl>(getDecl()) &&
            !isa<CXXDestructorDecl>(getDecl()) &&
            "Decl is not a plain FunctionDecl!");
     return MultiVersionIndex;
-  }
-
-  KernelReferenceKind getKernelReferenceKind() const {
-    assert(isKernelReference(getDecl()) && "Decl is not a GPU kernel!");
-
-    return static_cast<KernelReferenceKind>(Value.getInt());
   }
 
   friend bool operator==(const GlobalDecl &LHS, const GlobalDecl &RHS) {
@@ -159,9 +132,6 @@ public:
     GD.Value.setFromOpaqueValue(P);
     return GD;
   }
-
-  CLANG_ABI static KernelReferenceKind
-  getDefaultKernelReference(const FunctionDecl *D);
 
   GlobalDecl getWithDecl(const Decl *D) {
     GlobalDecl Result(*this);
@@ -184,21 +154,12 @@ public:
   }
 
   GlobalDecl getWithMultiVersionIndex(unsigned Index) {
-    assert(isa<FunctionDecl>(getDecl()) && !hasCUDAGlobalAttr(getDecl()) &&
+    assert(isa<FunctionDecl>(getDecl()) &&
            !isa<CXXConstructorDecl>(getDecl()) &&
            !isa<CXXDestructorDecl>(getDecl()) &&
            "Decl is not a plain FunctionDecl!");
     GlobalDecl Result(*this);
     Result.MultiVersionIndex = Index;
-    return Result;
-  }
-
-  GlobalDecl getWithKernelReferenceKind(KernelReferenceKind Kind) {
-    assert(isa<FunctionDecl>(getDecl()) &&
-           cast<FunctionDecl>(getDecl())->isReferenceableKernel() &&
-           "Decl is not a GPU kernel!");
-    GlobalDecl Result(*this);
-    Result.Value.setInt(unsigned(Kind));
     return Result;
   }
 };

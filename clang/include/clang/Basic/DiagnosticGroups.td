@@ -273,7 +273,6 @@ def UnguardedAvailability : DiagGroup<"unguarded-availability",
 def : DiagGroup<"partial-availability", [UnguardedAvailability]>;
 def DeprecatedDynamicExceptionSpec
     : DiagGroup<"deprecated-dynamic-exception-spec">;
-def HipDeprecatedBuiltins : DiagGroup<"hip-deprecated-builtins">;
 def DeprecatedBuiltins : DiagGroup<"deprecated-builtins">;
 def DeprecatedImplementations :DiagGroup<"deprecated-implementations">;
 def DeprecatedIncrementBool : DiagGroup<"deprecated-increment-bool">;
@@ -1620,23 +1619,6 @@ def SanitizeAddressRemarks : DiagGroup<"sanitize-address">;
 
 // Issues with serialized diagnostics.
 def SerializedDiagnostics : DiagGroup<"serialized-diagnostics">;
-
-// A warning group for warnings about code that clang accepts when
-// compiling CUDA C/C++ but which is not compatible with the CUDA spec.
-def CudaCompat : DiagGroup<"cuda-compat">;
-
-// Warning about unknown CUDA SDK version.
-def CudaUnknownVersion: DiagGroup<"unknown-cuda-version">;
-
-// A warning group for warnings about features supported by HIP but
-// ignored by CUDA.
-def HIPOnly : DiagGroup<"hip-only">;
-
-// Warning about mixed HIP and OpenMP compilation / target offloading.
-def HIPOpenMPOffloading: DiagGroup<"hip-omp-target-directives">;
-
-// Warning about multiple GPUs are detected.
-def MultiGPU: DiagGroup<"multi-gpu">;
 
 // Warnings which cause linking of the runtime libraries like
 // libc and the CRT to be skipped.

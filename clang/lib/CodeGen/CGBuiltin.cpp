@@ -12,7 +12,6 @@
 
 #include "CGBuiltin.h"
 #include "ABIInfo.h"
-#include "CGCUDARuntime.h"
 #include "CGCXXABI.h"
 #include "CGDebugInfo.h"
 #include "CGObjCRuntime.h"
@@ -75,16 +74,6 @@ static Value *EmitTargetArchBuiltinExpr(CodeGenFunction *CGF,
                                         unsigned BuiltinID, const CallExpr *E,
                                         ReturnValueSlot ReturnValue,
                                         llvm::Triple::ArchType Arch) {
-  // When compiling in HipStdPar mode we have to be conservative in rejecting
-  // target specific features in the FE, and defer the possible error to the
-  // AcceleratorCodeSelection pass, wherein iff an unsupported target builtin is
-  // referenced by an accelerator executable function, we emit an error.
-  // Returning nullptr here leads to the builtin being handled in
-  // EmitStdParUnsupportedBuiltin.
-  if (CGF->getLangOpts().HIPStdPar && CGF->getLangOpts().CUDAIsDevice &&
-      Arch != CGF->getTarget().getTriple().getArch())
-    return nullptr;
-
   switch (Arch) {
   case llvm::Triple::aarch64:
   case llvm::Triple::aarch64_32:
@@ -2441,19 +2430,6 @@ static Value *tryUseTestFPKind(CodeGenFunction &CGF, unsigned BuiltinID,
   return nullptr;
 }
 
-static RValue EmitHipStdParUnsupportedBuiltin(CodeGenFunction *CGF,
-                                              const FunctionDecl *FD) {
-  auto Name = FD->getNameAsString() + "__hipstdpar_unsupported";
-  auto FnTy = CGF->CGM.getTypes().GetFunctionType(FD);
-  auto UBF = CGF->CGM.getModule().getOrInsertFunction(Name, FnTy);
-
-  SmallVector<Value *, 16> Args;
-  for (auto &&FormalTy : FnTy->params())
-    Args.push_back(llvm::PoisonValue::get(FormalTy));
-
-  return RValue::get(CGF->Builder.CreateCall(UBF, Args));
-}
-
 // stdc_{leading,trailing}_{zeros,ones} and stdc_count_ones: counts bits using
 // ctlz, cttz, or ctpop (IsPop). InvertArg flips the input to count the
 // opposite bit value.
@@ -3049,7 +3025,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     case Builtin::BI__builtin_elementwise_sqrt: {
       llvm::Value *Call = emitUnaryMaybeConstrainedFPBuiltin(
           *this, E, Intrinsic::sqrt, Intrinsic::experimental_constrained_sqrt);
-      SetSqrtFPAccuracy(Call);
       return RValue::get(Call);
     }
 
@@ -6237,12 +6212,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     return RValue::get(Dest.emitRawPointer(*this));
   }
 
-  case Builtin::BI__builtin_get_device_side_mangled_name: {
-    auto Name = CGM.getCUDARuntime().getDeviceSideName(
-        cast<DeclRefExpr>(E->getArg(0)->IgnoreImpCasts())->getDecl());
-    auto Str = CGM.GetAddrOfConstantCString(Name, "");
-    return RValue::get(Str.getPointer());
-  }
   }
 
   // If this is an alias for a lib function (e.g. __builtin_sin), emit
@@ -6382,9 +6351,6 @@ RValue CodeGenFunction::EmitBuiltinExpr(const GlobalDecl GD, unsigned BuiltinID,
     }
     llvm_unreachable("Bad evaluation kind in EmitBuiltinExpr");
   }
-
-  if (getLangOpts().HIPStdPar && getLangOpts().CUDAIsDevice)
-    return EmitHipStdParUnsupportedBuiltin(this, FD);
 
   ErrorUnsupported(E, "builtin function");
 
