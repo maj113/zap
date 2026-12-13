@@ -208,13 +208,13 @@ LLVM_ABI bool isPhysRegUsedAfter(Register Reg, MachineBasicBlock::iterator MBI);
 /// any changes were made.
 static inline bool recomputeLiveIns(MachineBasicBlock &MBB) {
   LivePhysRegs LPR;
-  std::vector<MachineBasicBlock::RegisterMaskPair> OldLiveIns;
+  SmallVector<MachineBasicBlock::RegisterMaskPair, 4> OldLiveIns;
 
   MBB.clearLiveIns(OldLiveIns);
   computeAndAddLiveIns(LPR, MBB);
   MBB.sortUniqueLiveIns();
 
-  const std::vector<MachineBasicBlock::RegisterMaskPair> &NewLiveIns =
+  const SmallVectorImpl<MachineBasicBlock::RegisterMaskPair> &NewLiveIns =
       MBB.getLiveIns();
   return OldLiveIns != NewLiveIns;
 }
