@@ -1975,9 +1975,6 @@ static Triple withHostArch(Triple T) {
 #elif defined(__x86_64__)
   T.setArch(Triple::x86_64);
   T.setArchName("x86_64");
-#elif defined(__i386__)
-  T.setArch(Triple::x86);
-  T.setArchName("i386");
 #else
 #  error "Unimplemented host arch fixup"
 #endif
@@ -1994,11 +1991,6 @@ std::string sys::getProcessTriple() {
   /// the slices. This fixes that up.
   PT = withHostArch(PT);
 #endif
-
-  if (sizeof(void *) == 8 && PT.isArch32Bit())
-    PT = PT.get64BitArchVariant();
-  if (sizeof(void *) == 4 && PT.isArch64Bit())
-    PT = PT.get32BitArchVariant();
 
   return PT.str();
 }

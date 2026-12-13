@@ -40,8 +40,6 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
   if (!Triple.isX86())
     return ""; // This routine is only handling x86 targets.
 
-  bool Is64Bit = Triple.getArch() == llvm::Triple::x86_64;
-
   // FIXME: Need target hooks.
   if (Triple.isOSDarwin()) {
     if (Triple.getArchName() == "x86_64h")
@@ -51,20 +49,11 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
     if (Triple.isMacOSX() && !Triple.isOSVersionLT(10, 12))
       return "penryn";
 
-    // The oldest x86_64 Macs have core2/Merom; the oldest x86 Macs have Yonah.
-    return Is64Bit ? "core2" : "yonah";
+    // The oldest x86_64 Macs have core2/Merom.
+    return "core2";
   }
 
-  // On Android use targets compatible with gcc
-  if (Triple.isAndroid())
-    return Is64Bit ? "x86-64" : "i686";
-
-  // Everything else goes to x86-64 in 64-bit mode.
-  if (Is64Bit)
-    return "x86-64";
-
-  // Fallback to p4.
-  return "pentium4";
+  return "x86-64";
 }
 
 void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
@@ -99,16 +88,11 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
     Features.push_back("-fsgsbase");
   }
 
-  const llvm::Triple::ArchType ArchType = Triple.getArch();
-
   // Add features to be compatible with gcc for Android.
   if (Triple.isAndroid()) {
-    if (ArchType == llvm::Triple::x86_64) {
-      Features.push_back("+sse4.2");
-      Features.push_back("+popcnt");
-      Features.push_back("+cx16");
-    } else
-      Features.push_back("+ssse3");
+    Features.push_back("+sse4.2");
+    Features.push_back("+popcnt");
+    Features.push_back("+cx16");
   }
 
   // Translate the high level `-mretpoline` flag to the specific target feature
@@ -201,11 +185,6 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
 
     bool IsNegative = Name.starts_with("no-");
 
-    bool Not64Bit = ArchType != llvm::Triple::x86_64;
-    if (Not64Bit && Name == "uintr")
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << Triple.getTriple();
-
     if (IsNegative)
       Name = Name.substr(3);
 
@@ -215,19 +194,12 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
         EGPROpt = EGPRFeature::Disabled;
       } else {
         EGPROpt = EGPRFeature::Enabled;
-        if (Not64Bit)
-          D.Diag(diag::err_drv_unsupported_opt_for_target)
-              << StringRef("-mapxf") << Triple.getTriple();
       }
       continue;
     }
 
     if (A->getOption().matches(options::OPT_mapx_features_EQ) ||
         A->getOption().matches(options::OPT_mno_apx_features_EQ)) {
-      if (Not64Bit && !IsNegative)
-        D.Diag(diag::err_drv_unsupported_opt_for_target)
-            << StringRef("-mapx-features=") << Triple.getTriple();
-
       for (StringRef Value : A->getValues()) {
         if (Value != "egpr" && Value != "push2pop2" && Value != "ppx" &&
             Value != "ndd" && Value != "ccmp" && Value != "nf" &&
@@ -289,13 +261,9 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
   }
 
   // Handle features corresponding to "-ffixed-X" options
-  if (Args.hasArg(options::OPT_ffixed_edi)) {
-    if (ArchType != llvm::Triple::x86)
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << "-ffixed-edi" << Triple.getTriple();
-    else
-      Features.push_back("+reserve-edi");
-  }
+  if (Args.hasArg(options::OPT_ffixed_edi))
+    D.Diag(diag::err_drv_unsupported_opt_for_target)
+        << "-ffixed-edi" << Triple.getTriple();
 #define RESERVE_REG(REG)                                                       \
   if (Args.hasArg(options::OPT_ffixed_##REG))                                  \
     Features.push_back("+reserve-" #REG);
@@ -316,8 +284,7 @@ void x86::getX86TargetFeatures(const Driver &D, const llvm::Triple &Triple,
       options::OPT_ffixed_r25, options::OPT_ffixed_r26, options::OPT_ffixed_r27,
       options::OPT_ffixed_r28, options::OPT_ffixed_r29, options::OPT_ffixed_r30,
       options::OPT_ffixed_r31);
-  if (NeedDetectEGPR && EGPROpt == EGPRFeature::Unknown &&
-      ArchType == llvm::Triple::x86_64) {
+  if (NeedDetectEGPR && EGPROpt == EGPRFeature::Unknown) {
     SmallVector<StringRef, 16> CPUFeatures;
     llvm::X86::getFeaturesForCPU(getX86TargetCPU(D, Args, Triple), CPUFeatures);
     EGPROpt = llvm::is_contained(CPUFeatures, "+egpr") ? EGPRFeature::Enabled

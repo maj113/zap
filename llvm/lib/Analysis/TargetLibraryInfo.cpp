@@ -41,10 +41,6 @@ static bool hasSinCosPiStret(const Triple &T) {
   if (!T.isOSDarwin())
     return false;
 
-  // The ABI is rather complicated on x86, so don't do anything special there.
-  if (T.getArch() == Triple::x86)
-    return false;
-
   if (T.isMacOSX() && T.isMacOSXVersionLT(10, 9))
     return false;
 
@@ -196,17 +192,6 @@ static void initializeLibCalls(TargetLibraryInfoImpl &TLI, const Triple &T,
 
   if (!hasBcmp(T))
     TLI.setUnavailable(LibFunc_bcmp);
-
-  if (T.isMacOSX() && T.getArch() == Triple::x86 &&
-      !T.isMacOSXVersionLT(10, 7)) {
-    // x86-32 OSX has a scheme where fwrite and fputs (and some other functions
-    // we don't care about) have two versions; on recent OSX, the one we want
-    // has a $UNIX2003 suffix. The two implementations are identical except
-    // for the return value in some edge cases.  However, we don't want to
-    // generate code that depends on the old symbols.
-    TLI.setAvailableWithName(LibFunc_fwrite, "fwrite$UNIX2003");
-    TLI.setAvailableWithName(LibFunc_fputs, "fputs$UNIX2003");
-  }
 
   // iprintf and __small_printf and friends are only available on XCore, TCE
   // and Emscripten.
@@ -1122,7 +1107,6 @@ void TargetLibraryInfoImpl::addVectorizableFunctionsFromVecLib(
     switch (TargetTriple.getArch()) {
     default:
       break;
-    case llvm::Triple::x86:
     case llvm::Triple::x86_64:
       addVectorizableFunctions(VecFuncs_LIBMVEC_X86);
       break;

@@ -965,7 +965,6 @@ void Clang::RenderTargetOptions(const llvm::Triple &EffectiveTriple,
     AddAArch64TargetArgs(Args, CmdArgs);
     break;
 
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     AddX86TargetArgs(Args, CmdArgs);
     break;
@@ -1346,7 +1345,6 @@ static void CollectArgsForIntegratedAssembler(Compilation &C,
       switch (C.getDefaultToolChain().getArch()) {
       default:
         break;
-      case llvm::Triple::x86:
       case llvm::Triple::x86_64:
         if (Equal.first == "-mrelax-relocations" ||
             Equal.first == "--mrelax-relocations") {
@@ -1834,7 +1832,7 @@ static void RenderFloatingPointOptions(const ToolChain &TC, const Driver &D,
     case options::OPT_fexcess_precision_EQ: {
       StringRef Val = A->getValue();
       const llvm::Triple::ArchType Arch = TC.getArch();
-      if (Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64) {
+      if (Arch == llvm::Triple::x86_64) {
         if (Val == "standard" || Val == "fast")
           Float16ExcessPrecision = Val;
         // To make it GCC compatible, allow the value of "16" which
@@ -3650,19 +3648,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (Arg *A = Args.getLastArg(options::OPT_fveclib)) {
     StringRef Name = A->getValue();
-    if (Name == "SVML") {
-      if (Triple.getArch() != llvm::Triple::x86 &&
-          Triple.getArch() != llvm::Triple::x86_64)
-        D.Diag(diag::err_drv_unsupported_opt_for_target)
-            << Name << Triple.getArchName();
-    } else if (Name == "AMDLIBM") {
-      if (Triple.getArch() != llvm::Triple::x86 &&
-          Triple.getArch() != llvm::Triple::x86_64)
+    if (Name == "SVML" || Name == "AMDLIBM") {
+      if (Triple.getArch() != llvm::Triple::x86_64)
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << Name << Triple.getArchName();
     } else if (Name == "libmvec") {
-      if (Triple.getArch() != llvm::Triple::x86 &&
-          Triple.getArch() != llvm::Triple::x86_64 &&
+      if (Triple.getArch() != llvm::Triple::x86_64 &&
           Triple.getArch() != llvm::Triple::aarch64)
         D.Diag(diag::err_drv_unsupported_opt_for_target)
             << Name << Triple.getArchName();
@@ -3711,25 +3702,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back(A->getValue());
   }
 
-  if (Arg *A = Args.getLastArg(options::OPT_maix_struct_return,
-                               options::OPT_msvr4_struct_return)) {
-    // These options are 32-bit PowerPC only.
+  // These options are for 32-bit PowerPC and x86 only.
+  if (Arg *A = Args.getLastArg(
+          options::OPT_maix_struct_return, options::OPT_msvr4_struct_return,
+          options::OPT_fpcc_struct_return, options::OPT_freg_struct_return))
     D.Diag(diag::err_drv_unsupported_opt_for_target)
         << A->getSpelling() << RawTriple.str();
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_fpcc_struct_return,
-                               options::OPT_freg_struct_return)) {
-    if (TC.getArch() != llvm::Triple::x86) {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getSpelling() << RawTriple.str();
-    } else if (A->getOption().matches(options::OPT_fpcc_struct_return)) {
-      CmdArgs.push_back("-fpcc-struct-return");
-    } else {
-      assert(A->getOption().matches(options::OPT_freg_struct_return));
-      CmdArgs.push_back("-freg-struct-return");
-    }
-  }
 
   if (Args.hasFlag(options::OPT_mrtd, options::OPT_mno_rtd, false))
     CmdArgs.push_back("-fdefault-calling-conv=stdcall");
@@ -3867,7 +3845,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (Arg *A = Args.getLastArg(options::OPT_fextend_args_EQ)) {
     const llvm::Triple::ArchType Arch = TC.getArch();
-    if (Arch == llvm::Triple::x86 || Arch == llvm::Triple::x86_64) {
+    if (Arch == llvm::Triple::x86_64) {
       StringRef V = A->getValue();
       if (V == "64")
         CmdArgs.push_back("-fextend-arguments=64");
@@ -4072,13 +4050,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // ignore.
   if (!Args.hasArg(options::OPT_fallow_unsupported)) {
     Arg *Unsupported;
-    if (types::isCXX(InputType) && RawTriple.isOSDarwin() &&
-        TC.getArch() == llvm::Triple::x86) {
-      if ((Unsupported = Args.getLastArg(options::OPT_fapple_kext)) ||
-          (Unsupported = Args.getLastArg(options::OPT_mkernel)))
-        D.Diag(diag::err_drv_clang_unsupported_opt_cxx_darwin_i386)
-            << Unsupported->getOption().getName();
-    }
     // The faltivec option has been superseded by the maltivec option.
     if ((Unsupported = Args.getLastArg(options::OPT_faltivec)))
       D.Diag(diag::err_drv_clang_unsupported_opt_faltivec)
@@ -5692,7 +5663,6 @@ void ClangAs::ConstructJob(Compilation &C, const JobAction &JA,
   default:
     break;
 
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     AddX86TargetArgs(Args, CmdArgs);
     break;

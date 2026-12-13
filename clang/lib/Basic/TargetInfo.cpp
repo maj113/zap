@@ -105,7 +105,7 @@ TargetInfo::TargetInfo(const llvm::Triple &T) : Triple(T) {
   // This alignment guarantee also applies to Windows and Android. On Darwin,
   // the alignment is 16 bytes on both 64-bit and 32-bit systems.
   if (T.isGNUEnvironment() || T.isWindowsMSVCEnvironment() || T.isAndroid())
-    NewAlign = Triple.isArch64Bit() ? 128 : Triple.isArch32Bit() ? 64 : 0;
+    NewAlign = Triple.isArch64Bit() ? 128 : 0;
   else if (T.isOSDarwin())
     NewAlign = 128;
   else
@@ -460,18 +460,8 @@ void TargetInfo::adjust(DiagnosticsEngine &Diags, LangOptions &Opts) {
       LongDoubleFormat = &llvm::APFloat::IEEEquad();
     } else if (Opts.LongDoubleSize == 80) {
       LongDoubleFormat = &llvm::APFloat::x87DoubleExtended();
-      if (getTriple().isWindowsMSVCEnvironment()) {
-        LongDoubleWidth = 128;
-        LongDoubleAlign = 128;
-      } else { // Linux
-        if (getTriple().getArch() == llvm::Triple::x86) {
-          LongDoubleWidth = 96;
-          LongDoubleAlign = 32;
-        } else {
-          LongDoubleWidth = 128;
-          LongDoubleAlign = 128;
-        }
-      }
+      LongDoubleWidth = 128;
+      LongDoubleAlign = 128;
     }
   }
 

@@ -33,9 +33,6 @@ class LLVM_LIBRARY_VISIBILITY WinException : public EHStreamer {
   /// Per-function flag to indicate if frame moves info should be emitted.
   bool shouldEmitMoves = false;
 
-  /// True if this is a 64-bit target and we should use image relative offsets.
-  bool useImageRel32 = false;
-
   /// True if we are generating exception handling on Windows for ARM64.
   bool isAArch64 = false;
 

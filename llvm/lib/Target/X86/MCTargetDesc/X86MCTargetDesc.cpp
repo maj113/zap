@@ -44,17 +44,9 @@ using namespace llvm;
 #include "X86GenSubtargetInfo.inc"
 
 std::string X86_MC::ParseX86Triple(const Triple &TT) {
-  std::string FS;
   // SSE2 should default to enabled in 64-bit mode, but can be turned off
   // explicitly.
-  if (TT.isX86_64())
-    FS = "+64bit-mode,-32bit-mode,-16bit-mode,+sse2";
-  else if (TT.getEnvironment() != Triple::CODE16)
-    FS = "-64bit-mode,+32bit-mode,-16bit-mode";
-  else
-    FS = "-64bit-mode,-32bit-mode,+16bit-mode";
-
-  return FS;
+  return "+64bit-mode,-32bit-mode,-16bit-mode,+sse2";
 }
 
 unsigned X86_MC::getDwarfRegFlavour(const Triple &TT, bool isEH) {
@@ -567,43 +559,40 @@ static MCInstPrinter *createX86MCInstPrinter(const Triple &T,
 
 // Force static initialization.
 extern "C" LLVM_C_ABI void LLVMInitializeX86TargetMC() {
-  for (Target *T : {&getTheX86_32Target(), &getTheX86_64Target()}) {
-    // Register the MC asm info.
-    RegisterMCAsmInfoFn X(*T, createX86MCAsmInfo);
+  Target *T = &getTheX86_64Target();
+  // Register the MC asm info.
+  RegisterMCAsmInfoFn X(*T, createX86MCAsmInfo);
 
-    // Register the MC instruction info.
-    TargetRegistry::RegisterMCInstrInfo(*T, createX86MCInstrInfo);
+  // Register the MC instruction info.
+  TargetRegistry::RegisterMCInstrInfo(*T, createX86MCInstrInfo);
 
-    // Register the MC register info.
-    TargetRegistry::RegisterMCRegInfo(*T, createX86MCRegisterInfo);
+  // Register the MC register info.
+  TargetRegistry::RegisterMCRegInfo(*T, createX86MCRegisterInfo);
 
-    // Register the MC subtarget info.
-    TargetRegistry::RegisterMCSubtargetInfo(*T,
-                                            X86_MC::createX86MCSubtargetInfo);
+  // Register the MC subtarget info.
+  TargetRegistry::RegisterMCSubtargetInfo(*T,
+                                          X86_MC::createX86MCSubtargetInfo);
 
-    // Register the code emitter.
-    TargetRegistry::RegisterMCCodeEmitter(*T, createX86MCCodeEmitter);
+  // Register the code emitter.
+  TargetRegistry::RegisterMCCodeEmitter(*T, createX86MCCodeEmitter);
 
-    // Register the obj target streamer.
-    TargetRegistry::RegisterObjectTargetStreamer(*T,
-                                                 createX86ObjectTargetStreamer);
+  // Register the obj target streamer.
+  TargetRegistry::RegisterObjectTargetStreamer(*T,
+                                               createX86ObjectTargetStreamer);
 
-    // Register the asm target streamer.
-    TargetRegistry::RegisterAsmTargetStreamer(*T, createX86AsmTargetStreamer);
+  // Register the asm target streamer.
+  TargetRegistry::RegisterAsmTargetStreamer(*T, createX86AsmTargetStreamer);
 
-    // Register the null streamer.
-    TargetRegistry::RegisterNullTargetStreamer(*T, createX86NullTargetStreamer);
+  // Register the null streamer.
+  TargetRegistry::RegisterNullTargetStreamer(*T, createX86NullTargetStreamer);
 
-    TargetRegistry::RegisterCOFFStreamer(*T, createX86WinCOFFStreamer);
-    TargetRegistry::RegisterELFStreamer(*T, createX86ELFStreamer);
+  TargetRegistry::RegisterCOFFStreamer(*T, createX86WinCOFFStreamer);
+  TargetRegistry::RegisterELFStreamer(*T, createX86ELFStreamer);
 
-    // Register the MCInstPrinter.
-    TargetRegistry::RegisterMCInstPrinter(*T, createX86MCInstPrinter);
-  }
+  // Register the MCInstPrinter.
+  TargetRegistry::RegisterMCInstPrinter(*T, createX86MCInstPrinter);
 
   // Register the asm backend.
-  TargetRegistry::RegisterMCAsmBackend(getTheX86_32Target(),
-                                       createX86_32AsmBackend);
   TargetRegistry::RegisterMCAsmBackend(getTheX86_64Target(),
                                        createX86_64AsmBackend);
 }

@@ -4045,11 +4045,8 @@ void CodeGenFunction::EmitCallArgs(
   };
 
   // Insert a stack save if we're going to need any inalloca args.
-  if (hasInAllocaArgs(CGM, ExplicitCC, ArgTypes)) {
-    assert(getTarget().getTriple().getArch() == llvm::Triple::x86 &&
-           "inalloca only supported on x86");
+  if (hasInAllocaArgs(CGM, ExplicitCC, ArgTypes))
     Args.allocateArgumentMemory(*this);
-  }
 
   // Evaluate each argument in the appropriate order.
   size_t CallArgsStart = Args.size();
@@ -4598,7 +4595,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     switch (ArgInfo.getKind()) {
     case ABIArgInfo::InAlloca: {
       assert(NumIRArgs == 0);
-      assert(getTarget().getTriple().getArch() == llvm::Triple::x86);
       if (I->isAggregate()) {
         RawAddress Addr = I->hasLValue()
                               ? I->getKnownLValue().getAddress()

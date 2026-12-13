@@ -922,7 +922,6 @@ bool LowerTypeTestsModule::hasBranchTargetEnforcement() {
 unsigned
 LowerTypeTestsModule::getJumpTableEntrySize(Triple::ArchType JumpTableArch) {
   switch (JumpTableArch) {
-  case Triple::x86:
   case Triple::x86_64:
     if (const auto *MD = mdconst::extract_or_null<ConstantInt>(
             M.getModuleFlag("cf-protection-branch")))
@@ -946,13 +945,13 @@ LowerTypeTestsModule::createJumpTableEntryAsm(Triple::ArchType JumpTableArch) {
   std::string Asm;
   raw_string_ostream AsmOS(Asm);
 
-  if (JumpTableArch == Triple::x86 || JumpTableArch == Triple::x86_64) {
+  if (JumpTableArch == Triple::x86_64) {
     bool Endbr = false;
     if (const auto *MD = mdconst::extract_or_null<ConstantInt>(
             M.getModuleFlag("cf-protection-branch")))
       Endbr = !MD->isZero();
     if (Endbr)
-      AsmOS << (JumpTableArch == Triple::x86 ? "endbr32\n" : "endbr64\n");
+      AsmOS << "endbr64\n";
     AsmOS << "jmp ${0:c}@plt\n";
     if (Endbr)
       AsmOS << ".balign 16, 0xcc\n";
@@ -976,7 +975,7 @@ LowerTypeTestsModule::createJumpTableEntryAsm(Triple::ArchType JumpTableArch) {
 /// and lower the llvm.type.test calls, architecture dependently.
 void LowerTypeTestsModule::buildBitSetsFromFunctions(
     ArrayRef<Metadata *> TypeIds, ArrayRef<GlobalTypeMember *> Functions) {
-  if (Arch == Triple::x86 || Arch == Triple::x86_64 || Arch == Triple::aarch64)
+  if (Arch == Triple::x86_64 || Arch == Triple::aarch64)
     buildBitSetsFromFunctionsNative(TypeIds, Functions);
   else
     report_fatal_error("Unsupported architecture for jump tables");
@@ -1176,7 +1175,7 @@ void LowerTypeTestsModule::createJumpTable(
   // When -fcf-protection= is used, the inline asm adds an ENDBR. Suppress ENDBR
   // for the function to avoid double ENDBR. This is a no-op without
   // -fcf-protection=.
-  if (JumpTableArch == Triple::x86 || JumpTableArch == Triple::x86_64)
+  if (JumpTableArch == Triple::x86_64)
     F->addFnAttr(Attribute::NoCfCheck);
 
   // Make sure we don't emit .eh_frame for this function if it isn't needed.

@@ -51,7 +51,6 @@ def IsLongDoublePPCF128 : LibcallPredicate<[{LongDoubleFormat == LongDoubleForma
 
 
 
-def IsX86_32 : LibcallPredicate<[{TT.getArch() == Triple::x86}]>;
 def IsX86_64 : LibcallPredicate<[{TT.getArch() == Triple::x86_64}]>;
 def IsX86 : LibcallPredicate<[{TT.isX86()}]>;
 
@@ -111,7 +110,7 @@ def isAndroid : RuntimeLibcallAvailability<(all_of IsAndroid)>;
 
 def isGNUEnvironment : RuntimeLibcallAvailability<(all_of IsGNUEnv)>;
 def darwinHasSinCosStret : RuntimeLibcallAvailability<
-  (all_of IsOSDarwin, (not IsX86_32),
+  (all_of IsOSDarwin,
           (any_of (all_of IsMacOSX, MacOSXVersionAtLeast<10, 9>, IsArch64Bit),
                   (all_of IsIsiOS, OSVersionAtLeast<7, 0>),
                   (all_of (not IsMacOSX), (not IsIsiOS))))>;
@@ -1940,10 +1939,6 @@ defset list<RuntimeLibcallImpl> SjLjExceptionHandlingLibcalls = {
 // Used on OpenBSD
 def __stack_smash_handler : RuntimeLibcallImpl<STACK_SMASH_HANDLER>;
 
-
-def _chkstk : RuntimeLibcallImpl<STACK_PROBE>;
-def _alloca : RuntimeLibcallImpl<STACK_PROBE>;
-
 def __chkstk : RuntimeLibcallImpl<STACK_PROBE>;
 def ___chkstk_ms : RuntimeLibcallImpl<STACK_PROBE>;
 def __chkstk_arm64ec : RuntimeLibcallImpl<STACK_PROBE, "#__chkstk_arm64ec">;
@@ -2427,39 +2422,20 @@ def WindowsARM64ECSystemLibrary
 // Windows Runtime Libcalls
 //===----------------------------------------------------------------------===//
 
-defset list<RuntimeLibcallImpl> WindowsDivRemMulLibcalls = {
-def _alldiv : RuntimeLibcallImpl<SDIV_I64>;
-def _aulldiv : RuntimeLibcallImpl<UDIV_I64>;
-def _allrem : RuntimeLibcallImpl<SREM_I64>;
-def _aullrem : RuntimeLibcallImpl<UREM_I64>;
-def _allmul : RuntimeLibcallImpl<MUL_I64>;
-}
-
-// FIXME: Should have utility function to filter by known provider.
-defvar WindowsDivRemMulLibcallOverrides = [
-  __divdi3, __udivdi3, __moddi3, __umoddi3, __muldi3
-];
-
 //===----------------------------------------------------------------------===//
 // X86 Runtime Libcalls
 //===----------------------------------------------------------------------===//
 
 def isCygwinMinGW64
   : RuntimeLibcallAvailability<(all_of IsOSCygMing, IsX86_64)>;
-def isCygwinMinGW32
-  : RuntimeLibcallAvailability<(all_of IsOSCygMing, IsX86_32)>;
 
-def isWin32NotCygMing : RuntimeLibcallAvailability<
-  (all_of IsX86_32, IsOSWindows, (not IsOSCygMing))>;
 def isWin64NotCygMing : RuntimeLibcallAvailability<
   (all_of IsX86_64, IsOSWindows, (not IsOSCygMing))>;
 
 // X86's Windows CRT stack probes.
 def WindowsCRTLibcX86 : LibcallLibrary<"libc",
   (add LibcallImpls<(add ___chkstk_ms), isCygwinMinGW64>,
-       LibcallImpls<(add __chkstk), isWin64NotCygMing>,
-       LibcallImpls<(add _alloca), isCygwinMinGW32>,
-       LibcallImpls<(add _chkstk), isWin32NotCygMing>), isX86>;
+       LibcallImpls<(add __chkstk), isWin64NotCygMing>), isX86>;
 
 
 // Some darwins have an optimized __bzero/bzero function.
@@ -2471,20 +2447,9 @@ defvar X86_F128_Libcalls = LibcallImpls<(add LibmF128Libcalls, LibmF128FiniteLib
 
 defvar MemChkLibcalls = [__memcpy_chk, __memset_chk, __memmove_chk];
 
-def isX86_32WindowsMSVCOrItanium : RuntimeLibcallAvailability<
-  (all_of IsX86_32, (any_of IsWindowsMSVCEnv, IsWindowsItaniumEnv))>;
-def isX86_32NotWindowsMSVCOrItanium : RuntimeLibcallAvailability<
-  (all_of IsX86_32, (not IsWindowsMSVCEnv), (not IsWindowsItaniumEnv))>;
-
-// X86's compiler-rt extras. These include the x86_32 div/rem/mul
-// helpers that replace the generic ones.
+// X86's compiler-rt extras.
 def X86CompilerRt : LibcallLibrary<"compiler-rt",
-  (add LibcallImpls<(add __powitf2_f128), isNotOSMSVCRT>,
-       LibcallsWithCC<(add WindowsDivRemMulLibcalls), X86_STDCALL,
-                      isX86_32WindowsMSVCOrItanium>,
-       LibcallImpls<(add WindowsDivRemMulLibcallOverrides),
-                    isX86_32NotWindowsMSVCOrItanium>),
-  isX86>;
+  (add LibcallImpls<(add __powitf2_f128), isNotOSMSVCRT>), isX86>;
 
 // X86's libc extras. Darwin uses __bzero instead of bzero.
 def X86Libc : LibcallLibrary<"libc",
@@ -2503,8 +2468,9 @@ def X86SystemLibrary
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
                             "libm", "libc", "unwind"]>;
 
+// x86-64 divides and multiplies i64 natively.
 def : LibraryExclusion<"compiler-rt", isX86,
-  !listconcat(WindowsDivRemMulLibcallOverrides, [__powitf2_f128])>;
+  [__divdi3, __udivdi3, __moddi3, __umoddi3, __muldi3, __powitf2_f128]>;
 // x86 has no fp128 sincosl, only the x87 one.
 def : LibraryExclusion<"libm", isX86, [sincosl]>;
 def : LibraryExclusion<"libc", isX86, !listconcat(MemChkLibcalls, [bzero])>;

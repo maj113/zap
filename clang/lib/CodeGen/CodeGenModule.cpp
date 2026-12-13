@@ -101,7 +101,6 @@ static std::unique_ptr<TargetCodeGenInfo>
 createTargetCodeGenInfo(CodeGenModule &CGM) {
   const TargetInfo &Target = CGM.getTarget();
   const llvm::Triple &Triple = Target.getTriple();
-  const CodeGenOptions &CodeGenOpts = CGM.getCodeGenOpts();
 
   switch (Triple.getArch()) {
   default:
@@ -117,20 +116,6 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
       Kind = AArch64ABIKind::AAPCSSoft;
 
     return createAArch64TargetCodeGenInfo(CGM, Kind);
-  }
-
-  case llvm::Triple::x86: {
-    bool IsDarwinVectorABI = Triple.isOSDarwin();
-    bool IsWin32FloatStructABI = Triple.isOSWindows();
-
-    if (Triple.getOS() == llvm::Triple::Win32) {
-      return createWinX86_32TargetCodeGenInfo(
-          CGM, IsDarwinVectorABI, IsWin32FloatStructABI,
-          CodeGenOpts.NumRegisterParameters);
-    }
-    return createX86_32TargetCodeGenInfo(
-        CGM, IsDarwinVectorABI, IsWin32FloatStructABI,
-        CodeGenOpts.NumRegisterParameters, CodeGenOpts.FloatABI == "soft");
   }
 
   case llvm::Triple::x86_64: {
@@ -442,11 +427,6 @@ CodeGenModule::CodeGenModule(ASTContext &C,
                                                  Context.getTargetInfo());
     ModuleNameHash = getUniqueInternalLinkagePostfix(Path);
   }
-
-  // Record mregparm value now so it is visible through all of codegen.
-  if (Context.getTargetInfo().getTriple().getArch() == llvm::Triple::x86)
-    getModule().addModuleFlag(llvm::Module::Error, "NumRegisterParameters",
-                              CodeGenOpts.NumRegisterParameters);
 
   checkDataLayoutConsistency(Context.getTargetInfo(), LLVMContext, LangOpts);
 }

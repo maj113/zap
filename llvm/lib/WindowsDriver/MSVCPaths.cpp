@@ -261,8 +261,6 @@ static bool getSystemRegistryString(const char *keyPath, const char *valueName,
 
 const char *llvm::archToWindowsSDKArch(Triple::ArchType Arch) {
   switch (Arch) {
-  case Triple::ArchType::x86:
-    return "x86";
   case Triple::ArchType::x86_64:
     return "x64";
   case Triple::ArchType::aarch64:
@@ -274,10 +272,6 @@ const char *llvm::archToWindowsSDKArch(Triple::ArchType Arch) {
 
 const char *llvm::archToLegacyVCArch(Triple::ArchType Arch) {
   switch (Arch) {
-  case Triple::ArchType::x86:
-    // x86 is default in legacy VC toolchains.
-    // e.g. x86 libs are directly in /lib as opposed to /lib/x86.
-    return "";
   case Triple::ArchType::x86_64:
     return "amd64";
   case Triple::ArchType::aarch64:
@@ -289,8 +283,6 @@ const char *llvm::archToLegacyVCArch(Triple::ArchType Arch) {
 
 const char *llvm::archToDevDivInternalArch(Triple::ArchType Arch) {
   switch (Arch) {
-  case Triple::ArchType::x86:
-    return "i386";
   case Triple::ArchType::x86_64:
     return "amd64";
   case Triple::ArchType::aarch64:
@@ -307,9 +299,6 @@ bool llvm::appendArchToWindowsSDKLibPath(int SDKMajor, SmallString<128> LibPath,
     sys::path::append(LibPath, archToWindowsSDKArch(Arch));
   } else {
     switch (Arch) {
-    // In Windows SDK 7.x, x86 libraries are directly in the Lib folder.
-    case Triple::x86:
-      break;
     case Triple::x86_64:
       sys::path::append(LibPath, "x64");
       break;

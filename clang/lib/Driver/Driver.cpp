@@ -452,25 +452,9 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
     Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
   }
 
-  // Handle pseudo-target flags '-m64', '-m32' and '-m16'.
-  Arg *A = Args.getLastArg(options::OPT_m64, options::OPT_m32,
-                           options::OPT_m16);
-  if (A) {
-    llvm::Triple::ArchType AT = llvm::Triple::UnknownArch;
-
-    if (A->getOption().matches(options::OPT_m64)) {
-      AT = Target.get64BitArchVariant().getArch();
-    } else if (A->getOption().matches(options::OPT_m32)) {
-      AT = Target.get32BitArchVariant().getArch();
-    } else if (A->getOption().matches(options::OPT_m16) &&
-               Target.get32BitArchVariant().getArch() == llvm::Triple::x86) {
-      AT = llvm::Triple::x86;
-      Target.setEnvironment(llvm::Triple::CODE16);
-    }
-
-    if (AT != llvm::Triple::UnknownArch && AT != Target.getArch())
-      Target.setArch(AT);
-
+  // Every target is 64-bit: '-m64' is a no-op.
+  if (Args.hasArg(options::OPT_m64)) {
+    Args.claimAllArgs(options::OPT_m64);
     Target = llvm::Triple(Target.normalize());
   }
 

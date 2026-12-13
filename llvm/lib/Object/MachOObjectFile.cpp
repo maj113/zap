@@ -1083,26 +1083,7 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
       sys::swapByteOrder(count);
     state += sizeof(uint32_t);
 
-    if (cputype == MachO::CPU_TYPE_I386) {
-      if (flavor == MachO::x86_THREAD_STATE32) {
-        if (count != MachO::x86_THREAD_STATE32_COUNT)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " count not x86_THREAD_STATE32_COUNT for "
-                                "flavor number " + Twine(nflavor) + " which is "
-                                "a x86_THREAD_STATE32 flavor in " + CmdName +
-                                " command");
-        if (state + sizeof(MachO::x86_thread_state32_t) > end)
-          return malformedError("load command " + Twine(LoadCommandIndex) +
-                                " x86_THREAD_STATE32 extends past end of "
-                                "command in " + CmdName + " command");
-        state += sizeof(MachO::x86_thread_state32_t);
-      } else {
-        return malformedError("load command " + Twine(LoadCommandIndex) +
-                              " unknown flavor (" + Twine(flavor) + ") for "
-                              "flavor number " + Twine(nflavor) + " in " +
-                              CmdName + " command");
-      }
-    } else if (cputype == MachO::CPU_TYPE_X86_64) {
+    if (cputype == MachO::CPU_TYPE_X86_64) {
       if (flavor == MachO::x86_THREAD_STATE) {
         if (count != MachO::x86_THREAD_STATE_COUNT)
           return malformedError("load command " + Twine(LoadCommandIndex) +
@@ -2303,21 +2284,6 @@ void MachOObjectFile::getRelocationTypeName(
   unsigned Arch = this->getArch();
 
   switch (Arch) {
-    case Triple::x86: {
-      static const char *const Table[] =  {
-        "GENERIC_RELOC_VANILLA",
-        "GENERIC_RELOC_PAIR",
-        "GENERIC_RELOC_SECTDIFF",
-        "GENERIC_RELOC_PB_LA_PTR",
-        "GENERIC_RELOC_LOCAL_SECTDIFF",
-        "GENERIC_RELOC_TLV" };
-
-      if (RType > 5)
-        res = "Unknown";
-      else
-        res = Table[RType];
-      break;
-    }
     case Triple::x86_64: {
       static const char *const Table[] =  {
         "X86_64_RELOC_UNSIGNED",
@@ -2633,14 +2599,8 @@ uint8_t MachOObjectFile::getBytesInAddress() const {
 
 StringRef MachOObjectFile::getFileFormatName() const {
   unsigned CPUType = getCPUType(*this);
-  if (!is64Bit()) {
-    switch (CPUType) {
-    case MachO::CPU_TYPE_I386:
-      return "Mach-O 32-bit i386";
-    default:
-      return "Mach-O 32-bit unknown";
-    }
-  }
+  if (!is64Bit())
+    return "Mach-O 32-bit unknown";
 
   switch (CPUType) {
   case MachO::CPU_TYPE_X86_64:
@@ -2654,8 +2614,6 @@ StringRef MachOObjectFile::getFileFormatName() const {
 
 Triple::ArchType MachOObjectFile::getArch(uint32_t CPUType, uint32_t CPUSubType) {
   switch (CPUType) {
-  case MachO::CPU_TYPE_I386:
-    return Triple::x86;
   case MachO::CPU_TYPE_X86_64:
     return Triple::x86_64;
   case MachO::CPU_TYPE_ARM64:
@@ -2674,15 +2632,6 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
     *ArchFlag = nullptr;
 
   switch (CPUType) {
-  case MachO::CPU_TYPE_I386:
-    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
-    case MachO::CPU_SUBTYPE_I386_ALL:
-      if (ArchFlag)
-        *ArchFlag = "i386";
-      return Triple("i386-apple-darwin");
-    default:
-      return Triple();
-    }
   case MachO::CPU_TYPE_X86_64:
     switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
     case MachO::CPU_SUBTYPE_X86_64_ALL:
@@ -5198,9 +5147,6 @@ MachOObjectFile::findDsymObjectMembers(StringRef Path) {
 
 bool MachOObjectFile::isMachOPairedReloc(uint64_t RelocType, uint64_t Arch) {
   switch (Arch) {
-  case Triple::x86:
-    return RelocType == MachO::GENERIC_RELOC_SECTDIFF ||
-           RelocType == MachO::GENERIC_RELOC_LOCAL_SECTDIFF;
   case Triple::x86_64:
     return RelocType == MachO::X86_64_RELOC_SUBTRACTOR;
   case Triple::aarch64:

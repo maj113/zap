@@ -1630,7 +1630,6 @@ private:
   llvm::DenseMap<const ValueDecl *, BlockByrefInfo> BlockByrefInfos;
 
   bool isInAllocaArgument(CGCXXABI &ABI, QualType Ty);
-  bool hasInAllocaArg(const CXXMethodDecl *MD);
 
   llvm::BasicBlock *TerminateLandingPad = nullptr;
   llvm::BasicBlock *TerminateHandler = nullptr;
@@ -1864,17 +1863,11 @@ public:
   void EmitBlockWithFallThrough(llvm::BasicBlock *BB, const Stmt *S);
 
   void EmitForwardingCallToLambda(const CXXMethodDecl *LambdaCallOperator,
-                                  CallArgList &CallArgs,
-                                  const CGFunctionInfo *CallOpFnInfo = nullptr,
-                                  llvm::Constant *CallOpFn = nullptr);
+                                  CallArgList &CallArgs);
   void EmitLambdaBlockInvokeBody();
   void EmitLambdaStaticInvokeBody(const CXXMethodDecl *MD);
   void EmitLambdaDelegatingInvokeBody(const CXXMethodDecl *MD,
                                       CallArgList &CallArgs);
-  void EmitLambdaInAllocaImplFn(const CXXMethodDecl *CallOp,
-                                const CGFunctionInfo **ImplFnInfo,
-                                llvm::Function **ImplFn);
-  void EmitLambdaInAllocaCallOpBody(const CXXMethodDecl *MD);
   void EmitLambdaVLACapture(const VariableArrayType *VAT, LValue LV) {
     EmitStoreThroughLValue(RValue::get(VLASizeMap[VAT->getSizeExpr()]), LV);
   }
@@ -2932,8 +2925,7 @@ public:
   llvm::Function *GenerateSEHFinallyFunction(CodeGenFunction &ParentCGF,
                                              const SEHFinallyStmt &Finally);
 
-  void EmitSEHExceptionCodeSave(CodeGenFunction &ParentCGF,
-                                llvm::Value *ParentFP, llvm::Value *EntryEBP);
+  void EmitSEHExceptionCodeSave();
   llvm::Value *EmitSEHExceptionCode();
   llvm::Value *EmitSEHExceptionInfo();
   llvm::Value *EmitSEHAbnormalTermination();

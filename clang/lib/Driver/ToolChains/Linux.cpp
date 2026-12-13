@@ -43,13 +43,9 @@ std::string Linux::getMultiarchTriple(const Driver &D,
     break;
 
   // We use the existence of '/lib/<triple>' as a directory to detect some
-  // common linux triples that don't quite match the Clang triple for both
-  // 32-bit and 64-bit targets. Multiarch fixes its install triples to these
-  // regardless of what the actual target triple is.
-  case llvm::Triple::x86:
-    if (IsAndroid)
-      return "i686-linux-android";
-    return "i386-linux-gnu";
+  // common linux triples that don't quite match the Clang triple. Multiarch
+  // fixes its install triples to these regardless of what the actual target
+  // triple is.
   case llvm::Triple::x86_64:
     if (IsAndroid)
       return "x86_64-linux-android";
@@ -62,24 +58,8 @@ std::string Linux::getMultiarchTriple(const Driver &D,
   return TargetTriple.str();
 }
 
-static StringRef getOSLibDir(const llvm::Triple &Triple, const ArgList &Args) {
-  // Only x86 uses the 'lib32' variant of oslibdir; using it for other
-  // architectures causes problems with shared system roots.
-  if (Triple.getArch() == llvm::Triple::x86)
-    return "lib32";
-
-  return Triple.isArch32Bit() ? "lib" : "lib64";
-}
-
 Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
     : Generic_ELF(D, Triple, Args) {
-  GCCInstallation.TripleToDebianMultiarch = [](const llvm::Triple &T) {
-    StringRef TripleStr = T.str();
-    StringRef DebianMultiarch =
-        T.getArch() == llvm::Triple::x86 ? "i386-linux-gnu" : TripleStr;
-    return DebianMultiarch;
-  };
-
   GCCInstallation.init(Triple, Args);
   Multilibs = GCCInstallation.getMultilibs();
   SelectedMultilibs.assign({GCCInstallation.getMultilib()});
@@ -156,7 +136,7 @@ Linux::Linux(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
   // to the link paths.
   path_list &Paths = getFilePaths();
 
-  const std::string OSLibDir = std::string(getOSLibDir(Triple, Args));
+  const std::string OSLibDir = "lib64";
   const std::string MultiarchTriple = getMultiarchTriple(D, Triple, SysRoot);
 
   Generic_GCC::AddMultilibPaths(D, SysRoot, OSLibDir, MultiarchTriple, Paths);
@@ -253,17 +233,7 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
   if (Triple.isAndroid())
     return Triple.isArch64Bit() ? "/system/bin/linker64" : "/system/bin/linker";
   if (Triple.isMusl()) {
-    std::string ArchName;
-
-    switch (Arch) {
-    case llvm::Triple::x86:
-      ArchName = "i386";
-      break;
-    default:
-      ArchName = Triple.getArchName().str();
-    }
-
-    return "/lib/ld-musl-" + ArchName + ".so.1";
+    return "/lib/ld-musl-" + Triple.getArchName().str() + ".so.1";
   }
 
   std::string LibDir;
@@ -276,10 +246,6 @@ std::string Linux::getDynamicLinker(const ArgList &Args) const {
   case llvm::Triple::aarch64:
     LibDir = "lib";
     Loader = "ld-linux-aarch64.so.1";
-    break;
-  case llvm::Triple::x86:
-    LibDir = "lib";
-    Loader = "ld-linux.so.2";
     break;
   case llvm::Triple::x86_64:
     LibDir = "lib64";

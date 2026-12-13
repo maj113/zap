@@ -56,7 +56,6 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   if (Triple.isOSLinux()) {
     switch (Triple.getArch()) {
     // Don't use a frame pointer on linux if optimizing for certain targets.
-    case llvm::Triple::x86:
     case llvm::Triple::x86_64:
       return !clang::driver::tools::areOptimizationsEnabled(Args);
     default:
@@ -66,8 +65,6 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
 
   if (Triple.isOSWindows()) {
     switch (Triple.getArch()) {
-    case llvm::Triple::x86:
-      return !clang::driver::tools::areOptimizationsEnabled(Args);
     case llvm::Triple::x86_64:
       return Triple.isOSBinFormatMachO();
     default:
@@ -355,7 +352,6 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
   case llvm::Triple::aarch64:
     return aarch64::getAArch64TargetCPU(Args, T, A);
 
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     return x86::getX86TargetCPU(D, Args, T);
   }
@@ -371,7 +367,6 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
   case llvm::Triple::aarch64:
     aarch64::getAArch64TargetFeatures(D, Triple, Args, Features, ForAS);
     break;
-  case llvm::Triple::x86:
   case llvm::Triple::x86_64:
     x86::getX86TargetFeatures(D, Triple, Args, Features);
     break;
@@ -863,7 +858,6 @@ tools::ParsePICArgs(const ToolChain &ToolChain, const ArgList &Args) {
   // Android-specific defaults for PIC/PIE
   if (Triple.isAndroid()) {
     switch (Triple.getArch()) {
-    case llvm::Triple::x86:
     case llvm::Triple::x86_64:
       PIC = true; // "-fPIC"
       IsPICLevelTwo = true;

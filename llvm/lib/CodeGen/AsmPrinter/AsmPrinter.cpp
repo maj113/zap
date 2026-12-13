@@ -4475,8 +4475,7 @@ void AsmPrinter::emitCOFFReplaceableFunctionData(Module &M) {
 }
 
 void AsmPrinter::emitCOFFFeatureSymbol(Module &M) {
-  const Triple &TT = M.getTargetTriple();
-  assert(TT.isOSBinFormatCOFF());
+  assert(M.getTargetTriple().isOSBinFormatCOFF());
 
   // Emit an absolute @feat.00 symbol.
   MCSymbol *S = MMI->getContext().getOrCreateSymbol(StringRef("@feat.00"));
@@ -4485,15 +4484,6 @@ void AsmPrinter::emitCOFFFeatureSymbol(Module &M) {
   OutStreamer->emitCOFFSymbolType(COFF::IMAGE_SYM_DTYPE_NULL);
   OutStreamer->endCOFFSymbolDef();
   int64_t Feat00Value = 0;
-
-  if (TT.getArch() == Triple::x86) {
-    // According to the PE-COFF spec, the LSB of this value marks the object
-    // for "registered SEH".  This means that all SEH handler entry points
-    // must be registered in .sxdata.  Use of any unregistered handlers will
-    // cause the process to terminate immediately.  LLVM does not know how to
-    // register any SEH handlers, so its object files should be safe.
-    Feat00Value |= COFF::Feat00Flags::SafeSEH;
-  }
 
   if (M.getControlFlowGuardMode() == ControlFlowGuardMode::Enabled) {
     // Object is CFG-aware. Only set if we actually inserted the checks.

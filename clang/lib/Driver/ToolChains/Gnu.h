@@ -229,15 +229,6 @@ public:
     const std::string GentooConfigDir = "/etc/env.d/gcc";
 
   public:
-    /// Function for converting a triple to a Debian multiarch.  The
-    /// toolchains use this to adjust the target specific component of
-    /// include paths for Debian.
-    std::function<StringRef(const llvm::Triple &)> TripleToDebianMultiarch =
-        [](const llvm::Triple &T) {
-          StringRef S = T.str();
-          return S;
-        };
-
     explicit GCCInstallationDetector(const Driver &D) : IsValid(false), D(D) {}
 
     void init(const llvm::Triple &TargetTriple, const llvm::opt::ArgList &Args);
@@ -288,7 +279,6 @@ public:
   private:
     static void
     CollectLibDirsAndTriples(const llvm::Triple &TargetTriple,
-                             const llvm::Triple &BiarchTriple,
                              SmallVectorImpl<StringRef> &LibDirs,
                              SmallVectorImpl<StringRef> &TripleAliases,
                              SmallVectorImpl<StringRef> &BiarchLibDirs,
@@ -360,9 +350,6 @@ protected:
 
   /// Check whether the target triple's architecture is 64-bits.
   bool isTarget64Bit() const { return getTriple().isArch64Bit(); }
-
-  /// Check whether the target triple's architecture is 32-bits.
-  bool isTarget32Bit() const { return getTriple().isArch32Bit(); }
 
   void PushPPaths(ToolChain::path_list &PPaths);
   void AddMultilibPaths(const Driver &D, const std::string &SysRoot,

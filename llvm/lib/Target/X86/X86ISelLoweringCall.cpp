@@ -1204,32 +1204,6 @@ SDValue X86TargetLowering::LowerCallResult(
   return Chain;
 }
 
-/// Determines whether Args, either a set of outgoing arguments to a call, or a
-/// set of incoming args of a call, contains an sret pointer that the callee
-/// pops. This happens on most x86-32, System V platforms, unless register
-/// parameters are in use (-mregparm=1+, regcallcc, etc).
-template <typename T>
-static bool hasCalleePopSRet(const SmallVectorImpl<T> &Args,
-                             const SmallVectorImpl<CCValAssign> &ArgLocs,
-                             const X86Subtarget &Subtarget) {
-  // Not C++20 (yet), so no concepts available.
-  static_assert(std::is_same_v<T, ISD::OutputArg> ||
-                    std::is_same_v<T, ISD::InputArg>,
-                "requires ISD::OutputArg or ISD::InputArg");
-
-  // Popping the sret pointer only happens on x86-32 System V ABI platforms
-  // (Linux, Mac). That excludes Windows.
-  const Triple &TT = Subtarget.getTargetTriple();
-  if (!TT.isX86_32() || TT.isOSMSVCRT())
-    return false;
-
-  // Check if the first argument is marked sret and if it is passed in memory.
-  bool IsSRetInMem = false;
-  if (!Args.empty())
-    IsSRetInMem = Args.front().Flags.isSRet() && ArgLocs.front().isMemLoc();
-  return IsSRetInMem;
-}
-
 /// Make a copy of an aggregate at address specified by "Src" to address
 /// "Dst" with size and alignment information specified by the specific
 /// parameter attribute. The copy will be passed as a byval function parameter.
@@ -1887,9 +1861,6 @@ SDValue X86TargetLowering::LowerFormalArguments(
     FuncInfo->setBytesToPopOnReturn(Is64Bit ? 16 : 4);
   } else {
     FuncInfo->setBytesToPopOnReturn(0); // Callee pops nothing.
-    // If this is an sret function, the return should pop the hidden pointer.
-    if (hasCalleePopSRet(Ins, ArgLocs, Subtarget))
-      FuncInfo->setBytesToPopOnReturn(4);
   }
 
   if (!Is64Bit) {
@@ -2709,10 +2680,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   if (X86::isCalleePop(CallConv, Is64Bit, isVarArg,
                        DAG.getTarget().Options.GuaranteedTailCallOpt)) {
     NumBytesForCalleeToPop = NumBytes;    // Callee pops everything
-  } else if (hasCalleePopSRet(Outs, ArgLocs, Subtarget)) {
-    // If this call passes a struct-return pointer, the callee
-    // pops that struct pointer.
-    NumBytesForCalleeToPop = 4;
   }
 
   // Returns a glue for retval copy to use.
@@ -2979,10 +2946,7 @@ bool X86TargetLowering::isEligibleForSiblingCallOpt(
     // sret.
     if (!isCallerSRetForwarded(CLI.CB, CallerF))
       return false;
-  } else if (hasCalleePopSRet(Outs, ArgLocs, Subtarget))
-    // The callee pops an sret, so we cannot tail-call, as our caller doesn't
-    // expect that.
-    return false;
+  }
 
   // Do not sibcall optimize vararg calls unless all arguments are passed via
   // registers.

@@ -983,9 +983,6 @@ void WindowsResourceCOFFWriter::writeFirstSectionRelocations() {
     case Triple::x86_64:
       Reloc->Type = COFF::IMAGE_REL_AMD64_ADDR32NB;
       break;
-    case Triple::x86:
-      Reloc->Type = COFF::IMAGE_REL_I386_DIR32NB;
-      break;
     case Triple::aarch64:
       Reloc->Type = COFF::IMAGE_REL_ARM64_ADDR32NB;
       break;
