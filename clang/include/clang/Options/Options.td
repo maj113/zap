@@ -4917,9 +4917,6 @@ def fforbid_guard_variables : Flag<["-"], "fforbid-guard-variables">,
 def no_implicit_float : Flag<["-"], "no-implicit-float">,
   HelpText<"Don't generate implicit floating point or vector instructions">,
   MarshallingInfoFlag<CodeGenOpts<"NoImplicitFloat">>;
-def fdump_vtable_layouts : Flag<["-"], "fdump-vtable-layouts">,
-  HelpText<"Dump the layouts of all vtables that will be emitted in a translation unit">,
-  MarshallingInfoFlag<LangOpts<"DumpVTableLayouts">>;
 def fuse_register_sized_bitfield_access: Flag<["-"], "fuse-register-sized-bitfield-access">,
   HelpText<"Use register sized accesses to bit-fields, when possible.">,
   MarshallingInfoFlag<CodeGenOpts<"UseRegisterSizedBitfieldAccess">>;
@@ -5207,19 +5204,6 @@ defm emit_llvm_uselists : BoolOption<"", "emit-llvm-uselists",
 def print_stats : Flag<["-"], "print-stats">,
   HelpText<"Print performance metrics and statistics">,
   MarshallingInfoFlag<FrontendOpts<"ShowStats">>;
-def fdump_record_layouts_simple : Flag<["-"], "fdump-record-layouts-simple">,
-  HelpText<"Dump record layout information in a simple form used for testing">,
-  MarshallingInfoFlag<LangOpts<"DumpRecordLayoutsSimple">>;
-def fdump_record_layouts_canonical : Flag<["-"], "fdump-record-layouts-canonical">,
-  HelpText<"Dump record layout information with canonical field types">,
-  MarshallingInfoFlag<LangOpts<"DumpRecordLayoutsCanonical">>;
-def fdump_record_layouts_complete : Flag<["-"], "fdump-record-layouts-complete">,
-  HelpText<"Dump record layout information for all complete types">,
-  MarshallingInfoFlag<LangOpts<"DumpRecordLayoutsComplete">>;
-def fdump_record_layouts : Flag<["-"], "fdump-record-layouts">,
-  HelpText<"Dump record layout information">,
-  MarshallingInfoFlag<LangOpts<"DumpRecordLayouts">>,
-  ImpliedByAnyOf<[fdump_record_layouts_simple.KeyPath, fdump_record_layouts_complete.KeyPath, fdump_record_layouts_canonical.KeyPath]>;
 def fno_pch_timestamp : Flag<["-"], "fno-pch-timestamp">,
   HelpText<"Disable inclusion of timestamp in precompiled headers">,
   MarshallingInfoNegativeFlag<FrontendOpts<"IncludeTimestamps">>;

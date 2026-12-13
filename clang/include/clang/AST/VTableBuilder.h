@@ -563,10 +563,6 @@ private:
 
   void computeVTableRelatedInformation(const CXXRecordDecl *RD) override;
 
-  void dumpMethodLocations(const CXXRecordDecl *RD,
-                           const MethodVFTableLocationsTy &NewMethods,
-                           raw_ostream &);
-
   const VirtualBaseInfo &
   computeVBTableRelatedInformation(const CXXRecordDecl *RD);
 
