@@ -1913,10 +1913,6 @@ public:
   llvm::Expected<SourceLocation::UIntTy> readSLocOffset(ModuleFile *F,
                                                         unsigned Index);
 
-  /// Retrieve the module import location and module name for the
-  /// given source manager entry ID.
-  std::pair<SourceLocation, StringRef> getModuleImportLoc(int ID) override;
-
   /// Retrieve the module file with a given local ID within the specified
   /// ModuleFile.
   ModuleFile *getLocalModuleFile(ModuleFile &M, unsigned ID) const;

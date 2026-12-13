@@ -83,20 +83,11 @@ namespace SrcMgr {
 enum CharacteristicKind {
   C_User,
   C_System,
-  C_ExternCSystem,
-  C_User_ModuleMap,
-  C_System_ModuleMap
+  C_ExternCSystem
 };
 
 /// Determine whether a file / directory characteristic is for system code.
-inline bool isSystem(CharacteristicKind CK) {
-  return CK != C_User && CK != C_User_ModuleMap;
-}
-
-/// Determine whether a file characteristic is for a module map.
-inline bool isModuleMap(CharacteristicKind CK) {
-  return CK == C_User_ModuleMap || CK == C_System_ModuleMap;
-}
+inline bool isSystem(CharacteristicKind CK) { return CK != C_User; }
 
 /// Mapping of line offsets into a source file. This does not own the storage
 /// for the line numbers.
@@ -547,11 +538,6 @@ public:
   /// \returns Invalid index ID (0) if an error occurred that prevented the
   /// SLocEntry  from being loaded.
   virtual int getSLocEntryID(SourceLocation::UIntTy SLocOffset) = 0;
-
-  /// Retrieve the module import location and name for the given ID, if
-  /// in fact it was loaded from a module (rather than, say, a precompiled
-  /// header).
-  virtual std::pair<SourceLocation, StringRef> getModuleImportLoc(int ID) = 0;
 };
 
 /// Holds the cache used by isBeforeInTranslationUnit.
@@ -632,11 +618,6 @@ public:
     LChildBeforeRChild = LParentBeforeRParent;
   }
 };
-
-/// The stack used when building modules on demand, which is used
-/// to provide a link between the source managers of the different compiler
-/// instances.
-using ModuleBuildStack = ArrayRef<std::pair<std::string, FullSourceLoc>>;
 
 /// This class handles loading and caching of source files into memory.
 ///
@@ -800,15 +781,6 @@ class SourceManager : public RefCountedBase<SourceManager> {
 
   mutable std::unique_ptr<SrcMgr::SLocEntry> FakeSLocEntryForRecovery;
 
-  /// The stack of modules being built, which is used to detect
-  /// cycles in the module dependency graph as modules are being built, as
-  /// well as to describe why we're rebuilding a particular module.
-  ///
-  /// There is no way to set this value from the command line. If we ever need
-  /// to do so (e.g., if on-demand module construction moves out-of-process),
-  /// we can add a cc1-level option to do so.
-  SmallVector<std::pair<std::string, FullSourceLoc>, 2> StoredModuleBuildStack;
-
 public:
   SourceManager(DiagnosticsEngine &Diag, FileManager &FileMgr,
                 bool UserFilesAreVolatile = false);
@@ -826,21 +798,6 @@ public:
   /// (likely to change while trying to use them).
   bool userFilesAreVolatile() const { return UserFilesAreVolatile; }
 
-  /// Retrieve the module build stack.
-  ModuleBuildStack getModuleBuildStack() const {
-    return StoredModuleBuildStack;
-  }
-
-  /// Set the module build stack.
-  void setModuleBuildStack(ModuleBuildStack stack) {
-    StoredModuleBuildStack.clear();
-    StoredModuleBuildStack.append(stack.begin(), stack.end());
-  }
-
-  /// Push an entry to the module build stack.
-  void pushModuleBuildStack(StringRef moduleName, FullSourceLoc importLoc) {
-    StoredModuleBuildStack.push_back(std::make_pair(moduleName.str(),importLoc));
-  }
 
   //===--------------------------------------------------------------------===//
   // MainFileID creation and querying methods.
@@ -1096,21 +1053,6 @@ public:
     if (auto *Entry = getSLocEntryForFile(FID))
       return Entry->getFile().getIncludeLoc();
     return SourceLocation();
-  }
-
-  // Returns the import location if the given source location is
-  // located within a module, or an invalid location if the source location
-  // is within the current translation unit.
-  std::pair<SourceLocation, StringRef>
-  getModuleImportLoc(SourceLocation Loc) const {
-    FileID FID = getFileID(Loc);
-
-    // Positive file IDs are in the current translation unit, and -1 is a
-    // placeholder.
-    if (FID.ID >= -1)
-      return std::make_pair(SourceLocation(), "");
-
-    return ExternalSLocEntries->getModuleImportLoc(FID.ID);
   }
 
   /// Given a SourceLocation object \p Loc, return the expansion

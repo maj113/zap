@@ -1702,13 +1702,6 @@ bool ASTReader::ReadSLocEntry(int ID) {
   return false;
 }
 
-std::pair<SourceLocation, StringRef> ASTReader::getModuleImportLoc(int ID) {
-  // A PCH is not imported as a module.
-  if (ID != 0 && (unsigned(-ID) - 2 >= getTotalNumSLocs() || ID > 0))
-    Error("source location entry ID out-of-range for AST file");
-  return std::make_pair(SourceLocation(), "");
-}
-
 /// Find the location where the module F is imported.
 SourceLocation ASTReader::getImportLocation(ModuleFile *F) {
   if (F->ImportLoc.isValid())
