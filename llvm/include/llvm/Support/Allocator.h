@@ -23,13 +23,10 @@
 #include "llvm/Support/AllocatorBase.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
-#include <algorithm>
-#include <cassert>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 #include <cstddef>
-#include <cstdint>
-#include <iterator>
 #include <new>
-#include <optional>
 #include <utility>
 
 namespace llvm {
@@ -65,7 +62,9 @@ LLVM_ABI void printBumpPtrAllocatorStats(unsigned NumSlabs, size_t TotalMemory);
 /// CurPtr when the requested alignment is no greater than MinAlign.
 template <typename AllocatorT = MallocAllocator, size_t SlabSize = 4096,
           size_t SizeThreshold = SlabSize, size_t GrowthDelay = 128,
-          size_t MinAlign = std::min<size_t>(8, alignof(std::max_align_t))>
+          size_t MinAlign = (alignof(std::max_align_t) < 8
+                                 ? alignof(std::max_align_t)
+                                 : 8)>
 class BumpPtrAllocatorImpl
     : public AllocatorBase<BumpPtrAllocatorImpl<
           AllocatorT, SlabSize, SizeThreshold, GrowthDelay, MinAlign>>,
@@ -73,6 +72,10 @@ class BumpPtrAllocatorImpl
   using AllocTy = detail::AllocatorHolder<AllocatorT>;
 
 public:
+  /// A std::optional<int64_t> (which needs <optional>).
+  using OptionalInt64 =
+      typename DependentType<AllocatorT, std::optional<int64_t>>::type;
+
   static_assert(SizeThreshold <= SlabSize,
                 "The SizeThreshold must be at most the SlabSize to ensure "
                 "that objects larger than a slab go into their own memory "
@@ -146,8 +149,8 @@ public:
     EndSentinel = uintptr_t(CurPtr) + SlabSize + 1;
 
     __asan_poison_memory_region(*Slabs.begin(), computeSlabSize(0));
-    DeallocateSlabs(std::next(Slabs.begin()), Slabs.end());
-    Slabs.erase(std::next(Slabs.begin()), Slabs.end());
+    DeallocateSlabs(Slabs.begin() + 1, Slabs.end());
+    Slabs.erase(Slabs.begin() + 1, Slabs.end());
   }
 
   /// Allocate space at the specified alignment.
@@ -248,7 +251,7 @@ public:
   /// The returned value is negative iff the object is inside a custom-size
   /// slab.
   /// Returns an empty optional if the pointer is not found in the allocator.
-  std::optional<int64_t> identifyObject(const void *Ptr) {
+  OptionalInt64 identifyObject(const void *Ptr) {
     const char *P = static_cast<const char *>(Ptr);
     int64_t InSlabIdx = 0;
     for (size_t Idx = 0, E = Slabs.size(); Idx < E; Idx++) {
@@ -267,7 +270,7 @@ public:
         return InCustomSizedSlabIdx - static_cast<int64_t>(P - S);
       InCustomSizedSlabIdx -= static_cast<int64_t>(Size);
     }
-    return std::nullopt;
+    return OptionalInt64();
   }
 
   /// A wrapper around identifyObject that additionally asserts that
@@ -275,7 +278,7 @@ public:
   /// \return An index uniquely and reproducibly identifying
   /// an input pointer \p Ptr in the given allocator.
   int64_t identifyKnownObject(const void *Ptr) {
-    std::optional<int64_t> Out = identifyObject(Ptr);
+    OptionalInt64 Out = identifyObject(Ptr);
     assert(Out && "Wrong allocator used");
     return *Out;
   }
@@ -300,7 +303,7 @@ public:
   size_t getTotalMemory() const {
     size_t TotalMemory = 0;
     for (auto I = Slabs.begin(), E = Slabs.end(); I != E; ++I)
-      TotalMemory += computeSlabSize(std::distance(Slabs.begin(), I));
+      TotalMemory += computeSlabSize(I - Slabs.begin());
     for (const auto &PtrAndSize : CustomSizedSlabs)
       TotalMemory += PtrAndSize.second;
     return TotalMemory;
@@ -344,7 +347,8 @@ private:
     // the allocated size to reduce allocation frequency, but saturate at
     // multiplying the slab size by 2^30.
     return SlabSize *
-           ((size_t)1 << std::min<size_t>(30, SlabIdx / GrowthDelay));
+           ((size_t)1 << (SlabIdx / GrowthDelay < 30 ? SlabIdx / GrowthDelay
+                                                     : size_t(30)));
   }
 
   /// Allocate a new slab and move the bump pointers over into the new
@@ -368,7 +372,7 @@ private:
                        SmallVectorImpl<void *>::iterator E) {
     for (; I != E; ++I) {
       size_t AllocatedSlabSize =
-          computeSlabSize(std::distance(Slabs.begin(), I));
+          computeSlabSize(I - Slabs.begin());
       this->getAllocator().Deallocate(*I, AllocatedSlabSize,
                                       alignof(std::max_align_t));
     }
@@ -436,7 +440,7 @@ public:
     for (auto I = Allocator.Slabs.begin(), E = Allocator.Slabs.end(); I != E;
          ++I) {
       size_t AllocatedSlabSize = BumpPtrAllocatorTy::computeSlabSize(
-          std::distance(Allocator.Slabs.begin(), I));
+          I - Allocator.Slabs.begin());
       char *Begin = (char *)alignAddr(*I, Align::Of<T>());
       char *End = *I == Allocator.Slabs.back() ? Allocator.CurPtr
                                                : (char *)*I + AllocatedSlabSize;
@@ -467,8 +471,13 @@ public:
   /// \return An index uniquely and reproducibly identifying
   /// an input pointer \p Ptr in the given allocator.
   /// Returns an empty optional if the pointer is not found in the allocator.
-  std::optional<int64_t> identifyObject(const void *Ptr) {
-    return Allocator.identifyObject(Ptr);
+  /// A std::optional<int64_t> (which needs <optional>).
+  using OptionalInt64 =
+      typename DependentType<T, std::optional<int64_t>>::type;
+
+  OptionalInt64 identifyObject(const void *Ptr) {
+    typename DependentType<T, decltype(Allocator)>::type &A = Allocator;
+    return A.identifyObject(Ptr);
   }
 };
 

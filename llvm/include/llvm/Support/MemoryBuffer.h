@@ -98,7 +98,7 @@ public:
   static ErrorOr<std::unique_ptr<MemoryBuffer>>
   getFile(const Twine &Filename, bool IsText = false,
           bool RequiresNullTerminator = true, bool IsVolatile = false,
-          std::optional<Align> Alignment = std::nullopt);
+          MaybeAlign Alignment = MaybeAlign());
 
   /// Read all of the specified file into a MemoryBuffer as a stream
   /// (i.e. until EOF reached). This is useful for special files that
@@ -112,7 +112,7 @@ public:
   static ErrorOr<std::unique_ptr<MemoryBuffer>>
   getOpenFileSlice(sys::fs::file_t FD, const Twine &Filename, uint64_t MapSize,
                    int64_t Offset, bool IsVolatile = false,
-                   std::optional<Align> Alignment = std::nullopt);
+                   MaybeAlign Alignment = MaybeAlign());
 
   /// Given an already-open file descriptor, read the file and return a
   /// MemoryBuffer.
@@ -126,7 +126,7 @@ public:
   static ErrorOr<std::unique_ptr<MemoryBuffer>>
   getOpenFile(sys::fs::file_t FD, const Twine &Filename, uint64_t FileSize,
               bool RequiresNullTerminator = true, bool IsVolatile = false,
-              std::optional<Align> Alignment = std::nullopt);
+              MaybeAlign Alignment = MaybeAlign());
 
   /// Open the specified memory range as a MemoryBuffer. Note that InputData
   /// must be null terminated if RequiresNullTerminator is true.
@@ -150,13 +150,13 @@ public:
   static ErrorOr<std::unique_ptr<MemoryBuffer>>
   getFileOrSTDIN(const Twine &Filename, bool IsText = false,
                  bool RequiresNullTerminator = true,
-                 std::optional<Align> Alignment = std::nullopt);
+                 MaybeAlign Alignment = MaybeAlign());
 
   /// Map a subrange of the specified file as a MemoryBuffer.
   static ErrorOr<std::unique_ptr<MemoryBuffer>>
   getFileSlice(const Twine &Filename, uint64_t MapSize, uint64_t Offset,
                bool IsVolatile = false,
-               std::optional<Align> Alignment = std::nullopt);
+               MaybeAlign Alignment = MaybeAlign());
 
   //===--------------------------------------------------------------------===//
   // Provided for performance analysis.
@@ -202,13 +202,13 @@ public:
 
   LLVM_ABI static ErrorOr<std::unique_ptr<WritableMemoryBuffer>>
   getFile(const Twine &Filename, bool IsVolatile = false,
-          std::optional<Align> Alignment = std::nullopt);
+          MaybeAlign Alignment = MaybeAlign());
 
   /// Map a subrange of the specified file as a WritableMemoryBuffer.
   LLVM_ABI static ErrorOr<std::unique_ptr<WritableMemoryBuffer>>
   getFileSlice(const Twine &Filename, uint64_t MapSize, uint64_t Offset,
                bool IsVolatile = false,
-               std::optional<Align> Alignment = std::nullopt);
+               MaybeAlign Alignment = MaybeAlign());
 
   /// Allocate a new MemoryBuffer of the specified size that is not initialized.
   /// Note that the caller should initialize the memory allocated by this
@@ -218,7 +218,7 @@ public:
   /// least the specified alignment.
   LLVM_ABI static std::unique_ptr<WritableMemoryBuffer>
   getNewUninitMemBuffer(size_t Size, const Twine &BufferName = "",
-                        std::optional<Align> Alignment = std::nullopt);
+                        MaybeAlign Alignment = MaybeAlign());
 
   /// Allocate a new zero-initialized MemoryBuffer of the specified size. Note
   /// that the caller need not initialize the memory allocated by this method.

@@ -15,8 +15,7 @@
 #define LLVM_SUPPORT_CODEGEN_H
 
 #include "llvm/ADT/StringRef.h"
-#include <cstdint>
-#include <optional>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 
@@ -95,7 +94,8 @@ namespace llvm {
   /// Parses the string spelling used by the "exception-model" IR module flag
   /// into an ExceptionHandling value, returning std::nullopt if it does not
   /// name a supported exception model.
-  inline std::optional<ExceptionHandling> parseExceptionModel(StringRef Name) {
+  template <typename Optional = std::optional<ExceptionHandling>>
+  inline Optional parseExceptionModel(StringRef Name) {
     if (Name == "none")
       return ExceptionHandling::None;
     if (Name == "dwarf")
@@ -110,7 +110,7 @@ namespace llvm {
       return ExceptionHandling::Wasm;
     if (Name == "emscripten")
       return ExceptionHandling::Emscripten;
-    return std::nullopt;
+    return Optional();
   }
 
   /// The floating-point format used for the target's "long double" type.
@@ -141,7 +141,8 @@ namespace llvm {
 
   /// Parses an IR floating-point type name into a LongDoubleFormat, returning
   /// std::nullopt if it does not name a supported long double format.
-  inline std::optional<LongDoubleFormat> parseLongDoubleFormat(StringRef Name) {
+  template <typename Optional = std::optional<LongDoubleFormat>>
+  inline Optional parseLongDoubleFormat(StringRef Name) {
     if (Name == "float")
       return LongDoubleFormat::IEEEsingle;
     if (Name == "double")
@@ -152,7 +153,7 @@ namespace llvm {
       return LongDoubleFormat::IEEEquad;
     if (Name == "ppc_fp128")
       return LongDoubleFormat::PPCDoubleDouble;
-    return std::nullopt;
+    return Optional();
   }
 
   namespace FloatABI {
@@ -164,12 +165,13 @@ namespace llvm {
 
   /// Parse the string spelling used by the "float-abi" IR module flag into an
   /// ABIType.
-  inline std::optional<ABIType> parseABIType(StringRef S) {
+  template <typename Optional = std::optional<ABIType>>
+  inline Optional parseABIType(StringRef S) {
     if (S == "soft")
       return Soft;
     if (S == "hard")
       return Hard;
-    return std::nullopt;
+    return Optional();
   }
 
   /// Returns the string spelling used by the "float-abi" IR module flag for a
@@ -195,12 +197,13 @@ namespace llvm {
 
   /// Parse the string spelling used by the "thread-model" IR module flag into a
   /// ThreadModel.
-  inline std::optional<ThreadModel> parseThreadModel(StringRef S) {
+  template <typename Optional = std::optional<ThreadModel>>
+  inline Optional parseThreadModel(StringRef S) {
     if (S == "posix")
       return ThreadModel::POSIX;
     if (S == "single")
       return ThreadModel::Single;
-    return std::nullopt;
+    return Optional();
   }
 
   /// Returns the string spelling used by the "thread-model" IR module flag for
@@ -238,7 +241,8 @@ namespace llvm {
 
   /// Parse the string spelling used by the "debugger-tuning" IR module flag
   /// into a DebuggerKind.
-  inline std::optional<DebuggerKind> parseDebuggerTuning(StringRef S) {
+  template <typename Optional = std::optional<DebuggerKind>>
+  inline Optional parseDebuggerTuning(StringRef S) {
     if (S == "gdb")
       return DebuggerKind::GDB;
     if (S == "lldb")
@@ -247,7 +251,7 @@ namespace llvm {
       return DebuggerKind::SCE;
     if (S == "dbx")
       return DebuggerKind::DBX;
-    return std::nullopt;
+    return Optional();
   }
 
   /// Returns the string spelling used by the "debugger-tuning" IR module flag
@@ -288,18 +292,20 @@ namespace llvm {
   /// Get the \c Level identified by the integer \p OL.
   ///
   /// Returns std::nullopt if \p OL is invalid.
-  inline std::optional<CodeGenOptLevel> getLevel(int OL) {
+  template <typename Optional = std::optional<CodeGenOptLevel>>
+  inline Optional getLevel(int OL) {
     if (OL < 0 || OL > 3)
-      return std::nullopt;
+      return Optional();
     return static_cast<CodeGenOptLevel>(OL);
   }
   /// Parse \p C as a single digit integer and get matching \c CodeGenLevel.
   ///
   /// Returns std::nullopt if the input is not a valid optimization level.
-  inline std::optional<CodeGenOptLevel> parseLevel(char C) {
+  template <typename Optional = std::optional<CodeGenOptLevel>>
+  inline Optional parseLevel(char C) {
     if (C < '0')
-      return std::nullopt;
-    return getLevel(static_cast<int>(C - '0'));
+      return Optional();
+    return getLevel<Optional>(static_cast<int>(C - '0'));
   }
   } // namespace CodeGenOpt
 
