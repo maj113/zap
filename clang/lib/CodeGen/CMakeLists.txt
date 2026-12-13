@@ -91,7 +91,6 @@ add_clang_library(clangCodeGen
   MicrosoftCXXABI.cpp
   ModuleBuilder.cpp
   ModuleLinker.cpp
-  ObjectFilePCHContainerWriter.cpp
   PatternInit.cpp
   QualTypeMapper.cpp
   SwiftCallingConv.cpp

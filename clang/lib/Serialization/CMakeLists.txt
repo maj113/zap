@@ -1,7 +1,6 @@
 set(LLVM_LINK_COMPONENTS
   BitReader
   BitstreamReader
-  Object
   Support
   TargetParser
   )
@@ -22,7 +21,6 @@ add_clang_library(clangSerialization
   ModuleFile.cpp
   ModuleManager.cpp
   PCHContainerOperations.cpp
-  ObjectFilePCHContainerReader.cpp
   TemplateArgumentHasher.cpp
 
   ADDITIONAL_HEADERS
