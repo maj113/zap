@@ -104,8 +104,7 @@ struct ParserCallbacks {
 
     Expected<std::unique_ptr<Module>>
     getModuleImpl(LLVMContext &Context, bool MaterializeAll,
-                  bool ShouldLazyLoadMetadata, bool IsImporting,
-                  ParserCallbacks Callbacks = {});
+                  bool ShouldLazyLoadMetadata, ParserCallbacks Callbacks = {});
 
   public:
     StringRef getBuffer() const {
@@ -121,11 +120,9 @@ struct ParserCallbacks {
 
     /// Read the bitcode module and prepare for lazy deserialization of function
     /// bodies. If ShouldLazyLoadMetadata is true, lazily load metadata as well.
-    /// If IsImporting is true, this module is being parsed for ThinLTO
-    /// importing into another module.
     LLVM_ABI Expected<std::unique_ptr<Module>>
     getLazyModule(LLVMContext &Context, bool ShouldLazyLoadMetadata,
-                  bool IsImporting, ParserCallbacks Callbacks = {});
+                  ParserCallbacks Callbacks = {});
 
     /// Read the entire bitcode module and return it.
     LLVM_ABI Expected<std::unique_ptr<Module>>
@@ -151,12 +148,10 @@ struct ParserCallbacks {
 
   /// Read the header of the specified bitcode buffer and prepare for lazy
   /// deserialization of function bodies. If ShouldLazyLoadMetadata is true,
-  /// lazily load metadata as well. If IsImporting is true, this module is
-  /// being parsed for ThinLTO importing into another module.
+  /// lazily load metadata as well.
   LLVM_ABI Expected<std::unique_ptr<Module>>
   getLazyBitcodeModule(MemoryBufferRef Buffer, LLVMContext &Context,
                        bool ShouldLazyLoadMetadata = false,
-                       bool IsImporting = false,
                        ParserCallbacks Callbacks = {});
 
   /// Read the header of the specified bitcode buffer and extract just the

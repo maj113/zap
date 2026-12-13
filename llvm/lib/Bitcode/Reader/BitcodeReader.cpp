@@ -611,7 +611,7 @@ public:
   /// Main interface to parsing a bitcode buffer.
   /// \returns true if an error occurred.
   Error parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
-                         bool IsImporting, ParserCallbacks Callbacks = {});
+                         ParserCallbacks Callbacks = {});
 
   static uint64_t decodeSignRotatedValue(uint64_t V);
 
@@ -3937,7 +3937,6 @@ Error BitcodeReader::parseModule(uint64_t ResumeBit,
 }
 
 Error BitcodeReader::parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
-                                      bool IsImporting,
                                       ParserCallbacks Callbacks) {
   TheModule = M;
   MetadataLoaderCallbacks MDCallbacks;
@@ -3946,7 +3945,7 @@ Error BitcodeReader::parseBitcodeInto(Module *M, bool ShouldLazyLoadMetadata,
     return getContainedTypeID(I, J);
   };
   MDCallbacks.MDType = Callbacks.MDType;
-  MDLoader = MetadataLoader(Stream, *M, ValueList, IsImporting, MDCallbacks);
+  MDLoader = MetadataLoader(Stream, *M, ValueList, MDCallbacks);
   return parseModule(0, ShouldLazyLoadMetadata, Callbacks);
 }
 
@@ -6121,7 +6120,7 @@ llvm::getBitcodeFileContents(MemoryBufferRef Buffer) {
 /// everything.
 Expected<std::unique_ptr<Module>>
 BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
-                             bool ShouldLazyLoadMetadata, bool IsImporting,
+                             bool ShouldLazyLoadMetadata,
                              ParserCallbacks Callbacks) {
   BitstreamCursor Stream(Buffer);
   if (Error JumpFailed = Stream.JumpToBit(ModuleBit))
@@ -6134,7 +6133,7 @@ BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
 
   // Delay parsing Metadata if ShouldLazyLoadMetadata is true.
   if (Error Err = R->parseBitcodeInto(M.get(), ShouldLazyLoadMetadata,
-                                      IsImporting, Callbacks))
+                                      Callbacks))
     return std::move(Err);
 
   if (MaterializeAll) {
@@ -6152,9 +6151,8 @@ BitcodeModule::getModuleImpl(LLVMContext &Context, bool MaterializeAll,
 
 Expected<std::unique_ptr<Module>>
 BitcodeModule::getLazyModule(LLVMContext &Context, bool ShouldLazyLoadMetadata,
-                             bool IsImporting, ParserCallbacks Callbacks) {
-  return getModuleImpl(Context, false, ShouldLazyLoadMetadata, IsImporting,
-                       Callbacks);
+                             ParserCallbacks Callbacks) {
+  return getModuleImpl(Context, false, ShouldLazyLoadMetadata, Callbacks);
 }
 
 static Expected<BitcodeModule> getSingleModule(MemoryBufferRef Buffer) {
@@ -6170,19 +6168,18 @@ static Expected<BitcodeModule> getSingleModule(MemoryBufferRef Buffer) {
 
 Expected<std::unique_ptr<Module>>
 llvm::getLazyBitcodeModule(MemoryBufferRef Buffer, LLVMContext &Context,
-                           bool ShouldLazyLoadMetadata, bool IsImporting,
+                           bool ShouldLazyLoadMetadata,
                            ParserCallbacks Callbacks) {
   Expected<BitcodeModule> BM = getSingleModule(Buffer);
   if (!BM)
     return BM.takeError();
 
-  return BM->getLazyModule(Context, ShouldLazyLoadMetadata, IsImporting,
-                           Callbacks);
+  return BM->getLazyModule(Context, ShouldLazyLoadMetadata, Callbacks);
 }
 
 Expected<std::unique_ptr<Module>>
 BitcodeModule::parseModule(LLVMContext &Context, ParserCallbacks Callbacks) {
-  return getModuleImpl(Context, true, false, false, Callbacks);
+  return getModuleImpl(Context, true, false, Callbacks);
   // TODO: Restore the use-lists to the in-memory state when the bitcode was
   // written.  We must defer until the Module has been fully materialized.
 }
