@@ -59,10 +59,6 @@ unsigned getDwarfRegFlavour(const Triple &TT, bool isEH);
 
 void initLLVMToSEHAndCVRegMapping(MCRegisterInfo *MRI);
 
-
-/// Returns true if this instruction has a LOCK prefix.
-bool hasLockPrefix(const MCInst &MI);
-
 /// \param Op operand # of the memory operand.
 ///
 /// \returns true if the specified instruction has a 16-bit memory operand.
