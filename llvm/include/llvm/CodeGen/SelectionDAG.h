@@ -105,17 +105,6 @@ struct SDNodeKey {
   SDNodeKey(const SDNodeKey &) = delete;
   SDNodeKey &operator=(const SDNodeKey &) = delete;
 
-  /// Calls \p F on each operand, in order, whichever form the key holds.
-  template <typename FnT> void forEachOp(FnT F) const {
-    if (Node) {
-      for (const SDUse &U : Node->ops())
-        F(U.get());
-    } else {
-      for (const SDValue &Op : Ops)
-        F(Op);
-    }
-  }
-
   // Forward to FoldingSetNodeID's own overload set, so a lookup site resolves
   // the same way it did when profiling into one.
   template <typename T> void AddInteger(T I) { Tail.AddInteger(I); }
@@ -129,15 +118,20 @@ struct SDNodeKeyInfo {
   static KeyTy getKey(const SDNode &N) { return SDNodeKey(N); }
 
   static unsigned getHashValue(const KeyTy &Key) {
+    if (Key.Node)
+      return getNodeHashValue(Key);
     unsigned H = detail::combineHashValue(
         Key.Opcode, DenseMapInfo<const EVT *>::getHashValue(Key.VTs));
-    Key.forEachOp([&H](const SDValue &Op) {
+    for (const SDValue &Op : Key.Ops)
       H = detail::combineHashValue(H, DenseMapInfo<SDValue>::getHashValue(Op));
-    });
     for (unsigned Word : Key.Tail.getRef())
       H = detail::combineHashValue(H, Word);
     return H;
   }
+
+  /// getHashValue for a key built from a node: the same hash, taken over the
+  /// node's own operands.
+  LLVM_ABI static unsigned getNodeHashValue(const KeyTy &Key);
 
   LLVM_ABI static bool isEqual(const KeyTy &Key, const SDNode &N);
 };
