@@ -25,7 +25,6 @@
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Support/type_traits.h"
 #ifndef NDEBUG
-#include <string>
 #endif // NDEBUG
 
 namespace llvm {
@@ -374,15 +373,24 @@ inline bool operator!=(NulloptT, MaybeAlign Rhs) {
 }
 
 #ifndef NDEBUG
-// For usage in LLVM_DEBUG macros.
-inline std::string DebugStr(const Align &A) {
-  return std::to_string(A.value());
+// For usage in LLVM_DEBUG macros; the result is a std::string (which needs
+// <string>).
+template <typename String = std::string>
+String DebugStr(const Align &A) {
+  char Buffer[20];
+  char *End = Buffer + sizeof(Buffer), *Begin = End;
+  uint64_t Value = A.value();
+  do
+    *--Begin = char('0' + Value % 10);
+  while (Value /= 10);
+  return String(Begin, End - Begin);
 }
 // For usage in LLVM_DEBUG macros.
-inline std::string DebugStr(const MaybeAlign &MA) {
+template <typename String = std::string>
+String DebugStr(const MaybeAlign &MA) {
   if (MA)
-    return std::to_string(MA->value());
-  return "None";
+    return DebugStr<String>(*MA);
+  return String("None");
 }
 #endif // NDEBUG
 

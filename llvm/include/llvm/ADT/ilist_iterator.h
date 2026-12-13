@@ -11,8 +11,8 @@
 
 #include "llvm/ADT/ilist_node.h"
 #include <cassert>
+#include "llvm/Support/Freestanding.h"
 #include <cstddef>
-#include <iterator>
 #include <type_traits>
 
 namespace llvm {
