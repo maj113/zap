@@ -1066,7 +1066,7 @@ PDBInputFile *PDBInputFile::findFromRecordPath(const COFFLinkerContext &ctx,
 }
 
 void PDBInputFile::parse() {
-  symtab.ctx.pdbInputFileInstances[mb.getBufferIdentifier().str()] = this;
+  symtab.ctx.pdbInputFileInstances[mb.getBufferIdentifier()] = this;
 
   // The buffer outlives the link, so the PDB stream can reference it directly.
   auto pdb = std::make_unique<pdb::PDBFile>(
@@ -1114,7 +1114,7 @@ void ObjFile::enqueuePdbFile(StringRef path, ObjFile *fromFile) {
   auto p = findPdbPath(path.str(), fromFile, symtab.ctx.config.outputFile);
   if (!p)
     return;
-  auto it = symtab.ctx.pdbInputFileInstances.emplace(*p, nullptr);
+  auto it = symtab.ctx.pdbInputFileInstances.try_emplace(*p, nullptr);
   if (!it.second)
     return; // already scheduled for load
   symtab.ctx.driver.enqueuePDB(*p);

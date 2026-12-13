@@ -1364,8 +1364,8 @@ void Writer::layoutSections() {
 
   llvm::stable_sort(ctx.outputSections,
                     [this](const OutputSection *a, const OutputSection *b) {
-                      auto itA = ctx.config.sectionOrder.find(a->name.str());
-                      auto itB = ctx.config.sectionOrder.find(b->name.str());
+                      auto itA = ctx.config.sectionOrder.find(a->name);
+                      auto itB = ctx.config.sectionOrder.find(b->name);
                       bool aInOrder = itA != ctx.config.sectionOrder.end();
                       bool bInOrder = itB != ctx.config.sectionOrder.end();
 

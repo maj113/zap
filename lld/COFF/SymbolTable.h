@@ -163,7 +163,7 @@ public:
   std::map<StringRef, StringRef> alternateNames;
 
   // Used for /aligncomm.
-  std::map<std::string, int> alignComm;
+  llvm::StringMap<int> alignComm;
 
   void fixupExports();
   void assignExportOrdinals();
