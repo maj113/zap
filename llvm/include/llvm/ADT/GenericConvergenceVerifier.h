@@ -17,6 +17,7 @@
 #define LLVM_ADT_GENERICCONVERGENCEVERIFIER_H
 
 #include "llvm/ADT/GenericCycleInfo.h"
+#include <functional>
 
 namespace llvm {
 

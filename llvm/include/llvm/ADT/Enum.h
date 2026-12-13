@@ -38,6 +38,8 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DataTypes.h"
 #include <array>
+#include <string>
+#include <string_view>
 
 namespace llvm {
 
