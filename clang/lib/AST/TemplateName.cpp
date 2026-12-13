@@ -288,9 +288,8 @@ TemplateName::NameKind TemplateName::getKind() const {
 
 TemplateDecl *TemplateName::getAsTemplateDecl(bool IgnoreDeduced) const {
   TemplateName Name = *this;
-  while (std::optional<TemplateName> UnderlyingOrNone =
-             Name.desugar(IgnoreDeduced))
-    Name = *UnderlyingOrNone;
+  while (Name.desugar(IgnoreDeduced, Name))
+    ;
 
   if (!IgnoreDeduced)
     assert(Name.getAsDeducedTemplateName() == nullptr &&
@@ -322,34 +321,42 @@ TemplateName::getTemplateDeclAndDefaultArgs() const {
                TD->getTemplateParameters()->size());
       Name = DTS->getUnderlying();
     }
-    if (std::optional<TemplateName> UnderlyingOrNone =
-            Name.desugar(/*IgnoreDeduced=*/false)) {
-      Name = *UnderlyingOrNone;
+    if (Name.desugar(/*IgnoreDeduced=*/false, Name))
       continue;
-    }
     return {Name, DefArgs};
   }
 }
 
-std::optional<TemplateName> TemplateName::desugar(bool IgnoreDeduced) const {
+bool TemplateName::desugar(bool IgnoreDeduced,
+                           TemplateName &Underlying) const {
   if (Decl *D = dyn_cast_if_present<Decl *>(Storage)) {
-    if (auto *USD = dyn_cast<UsingShadowDecl>(D))
-      return TemplateName(USD->getTargetDecl());
-    return std::nullopt;
+    if (auto *USD = dyn_cast<UsingShadowDecl>(D)) {
+      Underlying = TemplateName(USD->getTargetDecl());
+      return true;
+    }
+    return false;
   }
-  if (QualifiedTemplateName *QTN = getAsQualifiedTemplateName())
-    return QTN->getUnderlyingTemplate();
-  if (SubstTemplateTemplateParmStorage *S = getAsSubstTemplateTemplateParm())
-    return S->getReplacement();
+  if (QualifiedTemplateName *QTN = getAsQualifiedTemplateName()) {
+    Underlying = QTN->getUnderlyingTemplate();
+    return true;
+  }
+  if (SubstTemplateTemplateParmStorage *S = getAsSubstTemplateTemplateParm()) {
+    Underlying = S->getReplacement();
+    return true;
+  }
   if (PackIndexingTemplateStorage *S = getAsPackIndexingTemplate()) {
-    if (TemplateName Selected = S->getSelectedTemplate(); !Selected.isNull())
-      return Selected;
-    return std::nullopt;
+    if (TemplateName Selected = S->getSelectedTemplate(); !Selected.isNull()) {
+      Underlying = Selected;
+      return true;
+    }
+    return false;
   }
   if (IgnoreDeduced)
-    if (DeducedTemplateStorage *S = getAsDeducedTemplateName())
-      return S->getUnderlying();
-  return std::nullopt;
+    if (DeducedTemplateStorage *S = getAsDeducedTemplateName()) {
+      Underlying = S->getUnderlying();
+      return true;
+    }
+  return false;
 }
 
 OverloadedTemplateStorage *TemplateName::getAsOverloadedTemplate() const {
@@ -396,17 +403,17 @@ DependentTemplateName *TemplateName::getAsDependentTemplateName() const {
 
 std::tuple<NestedNameSpecifier, bool>
 TemplateName::getQualifierAndTemplateKeyword() const {
-  for (std::optional<TemplateName> Cur = *this; Cur;
-       Cur = Cur->desugar(/*IgnoreDeduced=*/true)) {
-    if (DependentTemplateName *N = Cur->getAsDependentTemplateName())
+  TemplateName Cur = *this;
+  do {
+    if (DependentTemplateName *N = Cur.getAsDependentTemplateName())
       return {N->getQualifier(), N->hasTemplateKeyword()};
-    if (QualifiedTemplateName *N = Cur->getAsQualifiedTemplateName())
+    if (QualifiedTemplateName *N = Cur.getAsQualifiedTemplateName())
       return {N->getQualifier(), N->hasTemplateKeyword()};
-    if (Cur->getAsSubstTemplateTemplateParm() ||
-        Cur->getAsSubstTemplateTemplateParmPack() ||
-        Cur->getAsPackIndexingTemplate())
+    if (Cur.getAsSubstTemplateTemplateParm() ||
+        Cur.getAsSubstTemplateTemplateParmPack() ||
+        Cur.getAsPackIndexingTemplate())
       break;
-  }
+  } while (Cur.desugar(/*IgnoreDeduced=*/true, Cur));
   return {std::nullopt, false};
 }
 
@@ -548,8 +555,11 @@ bool TemplateName::isConceptName() const {
         getAsSubstTemplateTemplateParmPack()->getParameterPack());
   case NameKind::QualifiedTemplate:
   case NameKind::SubstTemplateTemplateParm:
-  case NameKind::DeducedTemplate:
-    return desugar(/*IgnoreDeduced=*/true)->isConceptName();
+  case NameKind::DeducedTemplate: {
+    TemplateName Underlying;
+    desugar(/*IgnoreDeduced=*/true, Underlying);
+    return Underlying.isConceptName();
+  }
   case NameKind::OverloadedTemplate:
   case NameKind::AssumedTemplate:
   case NameKind::DependentTemplate:

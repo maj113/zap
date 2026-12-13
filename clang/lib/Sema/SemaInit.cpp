@@ -3826,50 +3826,6 @@ bool InitializedEntity::allowsNRVO() const {
 // Initialization sequence
 //===----------------------------------------------------------------------===//
 
-void InitializationSequence::Step::Destroy() {
-  switch (Kind) {
-  case SK_ResolveAddressOfOverloadedFunction:
-  case SK_CastDerivedToBasePRValue:
-  case SK_CastDerivedToBaseXValue:
-  case SK_CastDerivedToBaseLValue:
-  case SK_BindReference:
-  case SK_BindReferenceToTemporary:
-  case SK_FinalCopy:
-  case SK_ExtraneousCopyToTemporary:
-  case SK_UserConversion:
-  case SK_QualificationConversionPRValue:
-  case SK_QualificationConversionXValue:
-  case SK_QualificationConversionLValue:
-  case SK_FunctionReferenceConversion:
-  case SK_AtomicConversion:
-  case SK_ListInitialization:
-  case SK_UnwrapInitList:
-  case SK_RewrapInitList:
-  case SK_ConstructorInitialization:
-  case SK_ConstructorInitializationFromList:
-  case SK_ZeroInitialization:
-  case SK_CAssignment:
-  case SK_StringInit:
-  case SK_ObjCObjectConversion:
-  case SK_ArrayLoopIndex:
-  case SK_ArrayLoopInit:
-  case SK_ArrayInit:
-  case SK_GNUArrayInit:
-  case SK_ParenthesizedArrayInit:
-  case SK_PassByIndirectCopyRestore:
-  case SK_PassByIndirectRestore:
-  case SK_ProduceObjCObject:
-  case SK_StdInitializerList:
-  case SK_StdInitializerListConstructorCall:
-  case SK_ParenthesizedListInit:
-    break;
-
-  case SK_ConversionSequence:
-  case SK_ConversionSequenceNoNarrowing:
-    delete ICS;
-  }
-}
-
 bool InitializationSequence::isDirectReferenceBinding() const {
   // There can be some lvalue adjustments after the SK_BindReference step.
   for (const Step &S : llvm::reverse(Steps)) {
@@ -4043,7 +3999,8 @@ void InitializationSequence::AddConversionSequenceStep(
   S.Kind = TopLevelOfInitList ? SK_ConversionSequenceNoNarrowing
                               : SK_ConversionSequence;
   S.Type = T;
-  S.ICS = new ImplicitConversionSequence(ICS);
+  S.ConversionIndex = Conversions.size();
+  Conversions.push_back(ICS);
   Steps.push_back(S);
 }
 
@@ -4388,12 +4345,11 @@ static OverloadingResult ResolveConstructorOverload(
         if (ConvTemplate)
           S.AddTemplateConversionCandidate(
               ConvTemplate, I.getPair(), ActingDC, Initializer, DestType,
-              CandidateSet, AllowExplicit, AllowExplicit,
+              CandidateSet, AllowExplicit,
               /*AllowResultConversion*/ false);
         else
           S.AddConversionCandidate(Conv, I.getPair(), ActingDC, Initializer,
                                    DestType, CandidateSet, AllowExplicit,
-                                   AllowExplicit,
                                    /*AllowResultConversion*/ false);
       }
     }
@@ -5188,14 +5144,12 @@ static OverloadingResult TryRefInitWithConversionFunction(
       if ((AllowRValues ||
            Conv->getConversionType()->isLValueReferenceType())) {
         if (ConvTemplate)
-          S.AddTemplateConversionCandidate(
-              ConvTemplate, I.getPair(), ActingDC, Initializer, DestType,
-              CandidateSet,
-              /*AllowObjCConversionOnExplicit=*/false, AllowExplicitConvs);
+          S.AddTemplateConversionCandidate(ConvTemplate, I.getPair(), ActingDC,
+                                           Initializer, DestType, CandidateSet,
+                                           AllowExplicitConvs);
         else
-          S.AddConversionCandidate(
-              Conv, I.getPair(), ActingDC, Initializer, DestType, CandidateSet,
-              /*AllowObjCConversionOnExplicit=*/false, AllowExplicitConvs);
+          S.AddConversionCandidate(Conv, I.getPair(), ActingDC, Initializer,
+                                   DestType, CandidateSet, AllowExplicitConvs);
       }
     }
   }
@@ -5268,8 +5222,6 @@ static OverloadingResult TryRefInitWithConversionFunction(
 
   if (RefConv & Sema::ReferenceConversions::DerivedToBase)
     Sequence.AddDerivedToBaseCastStep(cv1T1, VK);
-  else if (RefConv & Sema::ReferenceConversions::ObjC)
-    Sequence.AddObjCObjectConversionStep(cv1T1);
   else if (RefConv & Sema::ReferenceConversions::Function)
     Sequence.AddFunctionReferenceConversionStep(cv1T1);
   else if (RefConv & Sema::ReferenceConversions::Qualification) {
@@ -5363,18 +5315,14 @@ static void TryReferenceInitializationCore(Sema &S,
           RefRelationship == Sema::Ref_Related))) {
       //   - is an lvalue (but is not a bit-field), and "cv1 T1" is
       //     reference-compatible with "cv2 T2," or
-      if (RefConv & (Sema::ReferenceConversions::DerivedToBase |
-                     Sema::ReferenceConversions::ObjC)) {
+      if (RefConv & Sema::ReferenceConversions::DerivedToBase) {
         // If we're converting the pointee, add any qualifiers first;
         // these qualifiers must all be top-level, so just convert to "cv1 T2".
         if (RefConv & (Sema::ReferenceConversions::Qualification))
           Sequence.AddQualificationConversionStep(
               S.Context.getQualifiedType(T2, T1Quals),
               Initializer->getValueKind());
-        if (RefConv & Sema::ReferenceConversions::DerivedToBase)
-          Sequence.AddDerivedToBaseCastStep(cv1T1, VK_LValue);
-        else
-          Sequence.AddObjCObjectConversionStep(cv1T1);
+        Sequence.AddDerivedToBaseCastStep(cv1T1, VK_LValue);
       } else if (RefConv & Sema::ReferenceConversions::Qualification) {
         // Perform a (possibly multi-level) qualification conversion.
         Sequence.AddQualificationConversionStep(cv1T1,
@@ -5537,8 +5485,6 @@ static void TryReferenceInitializationCore(Sema &S,
     //   an appropriate base class subobject).
     if (RefConv & Sema::ReferenceConversions::DerivedToBase)
       Sequence.AddDerivedToBaseCastStep(cv1T1, ValueKind);
-    else if (RefConv & Sema::ReferenceConversions::ObjC)
-      Sequence.AddObjCObjectConversionStep(cv1T1);
     else if (RefConv & Sema::ReferenceConversions::Qualification) {
       if (!S.Context.hasSameType(cv1T4, cv1T1))
         Sequence.AddQualificationConversionStep(cv1T1, ValueKind);
@@ -5598,8 +5544,7 @@ static void TryReferenceInitializationCore(Sema &S,
                               /*SuppressUserConversions=*/false,
                               Sema::AllowedExplicit::None,
                               /*FIXME:InOverloadResolution=*/false,
-                              /*CStyle=*/Kind.isCStyleOrFunctionalCast(),
-                              /*AllowObjCWritebackConversion=*/false);
+                              /*CStyle=*/Kind.isCStyleOrFunctionalCast());
 
   if (ICS.isBad()) {
     // FIXME: Use the conversion function set stored in ICS to turn
@@ -6119,13 +6064,12 @@ static void TryUserDefinedConversion(Sema &S,
           Conv = cast<CXXConversionDecl>(D);
 
         if (ConvTemplate)
-          S.AddTemplateConversionCandidate(
-              ConvTemplate, I.getPair(), ActingDC, Initializer, DestType,
-              CandidateSet, AllowExplicit, AllowExplicit);
+          S.AddTemplateConversionCandidate(ConvTemplate, I.getPair(), ActingDC,
+                                           Initializer, DestType, CandidateSet,
+                                           AllowExplicit);
         else
           S.AddConversionCandidate(Conv, I.getPair(), ActingDC, Initializer,
-                                   DestType, CandidateSet, AllowExplicit,
-                                   AllowExplicit);
+                                   DestType, CandidateSet, AllowExplicit);
       }
     }
   }
@@ -6707,8 +6651,7 @@ void InitializationSequence::InitializeFrom(Sema &S,
                               /*SuppressUserConversions*/true,
                               Sema::AllowedExplicit::None,
                               /*InOverloadResolution*/ false,
-                              /*CStyle=*/Kind.isCStyleOrFunctionalCast(),
-                              /*AllowObjCWritebackConversion=*/false);
+                              /*CStyle=*/Kind.isCStyleOrFunctionalCast());
 
   if (ICS.isStandard() &&
       ICS.Standard.Second == ICK_Writeback_Conversion) {
@@ -6747,11 +6690,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
     AddConversionSequenceStep(ICS, DestType, TopLevelOfInitList);
 
   }
-}
-
-InitializationSequence::~InitializationSequence() {
-  for (auto &S : Steps)
-    S.Destroy();
 }
 
 //===----------------------------------------------------------------------===//
@@ -7978,7 +7916,8 @@ ExprResult InitializationSequence::Perform(Sema &S,
           : Kind.isExplicitCast()   ? CheckedConversionKind::OtherCast
                                     : CheckedConversionKind::Implicit;
       ExprResult CurInitExprRes = S.PerformImplicitConversion(
-          Init, Step->Type, *Step->ICS, getAssignmentAction(Entity), CCK);
+          Init, Step->Type, Conversions[Step->ConversionIndex],
+          getAssignmentAction(Entity), CCK);
       if (CurInitExprRes.isInvalid())
         return ExprError();
 
@@ -7988,7 +7927,8 @@ ExprResult InitializationSequence::Perform(Sema &S,
 
       if (Step->Kind == SK_ConversionSequenceNoNarrowing &&
           S.getLangOpts().CPlusPlus)
-        DiagnoseNarrowingInInitList(S, *Step->ICS, SourceType, Entity.getType(),
+        DiagnoseNarrowingInInitList(S, Conversions[Step->ConversionIndex],
+                                    SourceType, Entity.getType(),
                                     CurInit.get());
 
       break;
@@ -9132,8 +9072,7 @@ static void CheckC23ConstexprInitConversion(Sema &S, QualType FromType,
       Init->IgnoreParenImpCasts(), ToType, /*SuppressUserConversions*/ false,
       Sema::AllowedExplicit::None,
       /*InOverloadResolution*/ false,
-      /*CStyle*/ false,
-      /*AllowObjCWritebackConversion=*/false);
+      /*CStyle*/ false);
 
   if (!ICS.isStandard())
     return;

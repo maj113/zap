@@ -1021,11 +1021,11 @@ CodeGenFunction::createProfileWeightsForLoop(const Stmt *Cond,
                                              uint64_t LoopCount) const {
   if (!PGO->haveRegionCounts())
     return nullptr;
-  std::optional<uint64_t> CondCount = PGO->getStmtCount(Cond);
-  if (!CondCount || *CondCount == 0)
+  uint64_t CondCount;
+  if (!PGO->getStmtCount(Cond, CondCount) || CondCount == 0)
     return nullptr;
   return createProfileWeights(LoopCount,
-                              std::max(*CondCount, LoopCount) - LoopCount);
+                              std::max(CondCount, LoopCount) - LoopCount);
 }
 
 void CodeGenFunction::incrementProfileCounter(CounterForIncrement ExecSkip,
@@ -1052,7 +1052,9 @@ void CodeGenFunction::markStmtMaybeUsed(const Stmt *S) {
 }
 
 uint64_t CodeGenFunction::getProfileCount(const Stmt *S) {
-  return PGO->getStmtCount(S).value_or(0);
+  uint64_t Count = 0;
+  PGO->getStmtCount(S, Count);
+  return Count;
 }
 
 /// Set the profiler's current count.

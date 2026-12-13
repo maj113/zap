@@ -266,7 +266,9 @@ public:
 
   bool isPrintfKind() const { return IsPrintf; }
 
-  std::optional<ConversionSpecifier> getStandardSpecifier() const;
+  /// If this is a nonstandard specifier with a standard equivalent, store the
+  /// equivalent in Standard and return true.
+  bool getStandardSpecifier(ConversionSpecifier &Standard) const;
 
 protected:
   bool IsPrintf;
@@ -495,7 +497,9 @@ public:
 
   bool hasStandardLengthModifier() const;
 
-  std::optional<LengthModifier> getCorrectedLengthModifier() const;
+  /// If the length modifier has a known correction, store it in Corrected and
+  /// return true.
+  bool getCorrectedLengthModifier(LengthModifier &Corrected) const;
 
   bool hasStandardConversionSpecifier(const LangOptions &LangOpt) const;
 

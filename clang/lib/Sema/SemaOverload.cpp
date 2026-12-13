@@ -15,10 +15,8 @@
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/Decl.h"
 #include "clang/AST/DeclCXX.h"
-#include "clang/AST/DeclObjC.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/Diagnostic.h"
 #include "clang/Basic/DiagnosticOptions.h"
@@ -32,7 +30,6 @@
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/SemaARM.h"
 #include "clang/Sema/SemaInternal.h"
-#include "clang/Sema/SemaObjC.h"
 #include "clang/Sema/SemaProxy.h"
 #include "clang/Sema/Template.h"
 #include "clang/Sema/TemplateDeduction.h"
@@ -115,8 +112,7 @@ static ExprResult CreateFunctionRefExpr(Sema &S, FunctionDecl *Fn,
 static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
                                  bool InOverloadResolution,
                                  StandardConversionSequence &SCS,
-                                 bool CStyle,
-                                 bool AllowObjCWritebackConversion);
+                                 bool CStyle);
 
 static bool IsTransparentUnionStandardConversion(Sema &S, Expr* From,
                                                  QualType &ToType,
@@ -127,8 +123,7 @@ static OverloadingResult
 IsUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
                         UserDefinedConversionSequence& User,
                         OverloadCandidateSet& Conversions,
-                        AllowedExplicit AllowExplicit,
-                        bool AllowObjCConversionOnExplicit);
+                        AllowedExplicit AllowExplicit);
 
 static ImplicitConversionSequence::CompareKind
 CompareStandardConversionSequences(Sema &S, SourceLocation Loc,
@@ -232,7 +227,6 @@ bool StandardConversionSequence::isPointerConversionToBool() const {
   if (getToType(1)->isBooleanType() &&
       (getFromType()->isPointerType() ||
        getFromType()->isMemberPointerType() ||
-       getFromType()->isObjCObjectPointerType() ||
        getFromType()->isBlockPointerType() ||
        First == ICK_Array_To_Pointer || First == ICK_Function_To_Pointer))
     return true;
@@ -1459,9 +1453,7 @@ TryUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
                          bool SuppressUserConversions,
                          AllowedExplicit AllowExplicit,
                          bool InOverloadResolution,
-                         bool CStyle,
-                         bool AllowObjCWritebackConversion,
-                         bool AllowObjCConversionOnExplicit) {
+                         bool CStyle) {
   ImplicitConversionSequence ICS;
 
   if (SuppressUserConversions) {
@@ -1475,8 +1467,7 @@ TryUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
   OverloadCandidateSet Conversions(From->getExprLoc(),
                                    OverloadCandidateSet::CSK_Normal);
   switch (IsUserDefinedConversion(S, From, ToType, ICS.UserDefined,
-                                  Conversions, AllowExplicit,
-                                  AllowObjCConversionOnExplicit)) {
+                                  Conversions, AllowExplicit)) {
   case OR_Success:
   case OR_Deleted:
     ICS.setUserDefined();
@@ -1573,21 +1564,15 @@ TryUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
 /// not permitted.
 /// If @p AllowExplicit, then explicit user-defined conversions are
 /// permitted.
-///
-/// \param AllowObjCWritebackConversion Whether we allow the Objective-C
-/// writeback conversion, which allows __autoreleasing id* parameters to
-/// be initialized with __strong id* or __weak id* arguments.
 static ImplicitConversionSequence
 TryImplicitConversion(Sema &S, Expr *From, QualType ToType,
                       bool SuppressUserConversions,
                       AllowedExplicit AllowExplicit,
                       bool InOverloadResolution,
-                      bool CStyle,
-                      bool AllowObjCWritebackConversion,
-                      bool AllowObjCConversionOnExplicit) {
+                      bool CStyle) {
   ImplicitConversionSequence ICS;
   if (IsStandardConversion(S, From, ToType, InOverloadResolution,
-                           ICS.Standard, CStyle, AllowObjCWritebackConversion)){
+                           ICS.Standard, CStyle)) {
     ICS.setStandard();
     return ICS;
   }
@@ -1627,9 +1612,7 @@ TryImplicitConversion(Sema &S, Expr *From, QualType ToType,
   }
 
   return TryUserDefinedConversion(S, From, ToType, SuppressUserConversions,
-                                  AllowExplicit, InOverloadResolution, CStyle,
-                                  AllowObjCWritebackConversion,
-                                  AllowObjCConversionOnExplicit);
+                                  AllowExplicit, InOverloadResolution, CStyle);
 }
 
 ImplicitConversionSequence
@@ -1637,12 +1620,9 @@ Sema::TryImplicitConversion(Expr *From, QualType ToType,
                             bool SuppressUserConversions,
                             AllowedExplicit AllowExplicit,
                             bool InOverloadResolution,
-                            bool CStyle,
-                            bool AllowObjCWritebackConversion) {
+                            bool CStyle) {
   return ::TryImplicitConversion(*this, From, ToType, SuppressUserConversions,
-                                 AllowExplicit, InOverloadResolution, CStyle,
-                                 AllowObjCWritebackConversion,
-                                 /*AllowObjCConversionOnExplicit=*/false);
+                                 AllowExplicit, InOverloadResolution, CStyle);
 }
 
 ExprResult Sema::PerformImplicitConversion(Expr *From, QualType ToType,
@@ -1655,9 +1635,7 @@ ExprResult Sema::PerformImplicitConversion(Expr *From, QualType ToType,
       *this, From, ToType,
       /*SuppressUserConversions=*/false,
       AllowExplicit ? AllowedExplicit::All : AllowedExplicit::None,
-      /*InOverloadResolution=*/false,
-      /*CStyle=*/false, /*AllowObjCWritebackConversion=*/false,
-      /*AllowObjCConversionOnExplicit=*/false);
+      /*InOverloadResolution=*/false, /*CStyle=*/false);
   return PerformImplicitConversion(From, ToType, ICS, Action);
 }
 
@@ -1897,13 +1875,11 @@ static bool tryOverflowBehaviorTypeConversion(Sema &S, Expr *From,
 static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
                                  bool InOverloadResolution,
                                  StandardConversionSequence &SCS,
-                                 bool CStyle,
-                                 bool AllowObjCWritebackConversion) {
+                                 bool CStyle) {
   QualType FromType = From->getType();
 
   // Standard conversions (C++ [conv])
   SCS.setAsIdentityConversion();
-  SCS.IncompatibleObjC = false;
   SCS.setFromType(FromType);
   SCS.CopyConstructor = nullptr;
 
@@ -2032,7 +2008,6 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   // pointer-to-member conversion, or boolean conversion (C++ 4p1).
   // For overloading in C, this can also be a "compatible-type"
   // conversion.
-  bool IncompatibleObjC = false;
   ImplicitConversionKind SecondICK = ICK_Identity;
   if (S.Context.hasSameUnqualifiedType(FromType, ToType)) {
     // The unqualified versions of the types are the same: there's no
@@ -2094,10 +2069,9 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
   } else if (S.IsBlockPointerConversion(FromType, ToType, FromType)) {
     SCS.Second = ICK_Block_Pointer_Conversion;
   } else if (S.IsPointerConversion(From, FromType, ToType, InOverloadResolution,
-                                   FromType, IncompatibleObjC)) {
+                                   FromType)) {
     // Pointer conversions (C++ 4.10).
     SCS.Second = ICK_Pointer_Conversion;
-    SCS.IncompatibleObjC = IncompatibleObjC;
     FromType = FromType.getUnqualifiedType();
   } else if (S.IsMemberPointerConversion(From, FromType, ToType,
                                          InOverloadResolution, FromType)) {
@@ -2233,7 +2207,7 @@ IsTransparentUnionStandardConversion(Sema &S, Expr* From,
   // It's compatible if the expression matches any of the fields.
   for (const auto *it : UD->fields()) {
     if (IsStandardConversion(S, From, it->getType(), InOverloadResolution, SCS,
-                             CStyle, /*AllowObjCWritebackConversion=*/false)) {
+                             CStyle)) {
       ToType = it->getType();
       return true;
     }
@@ -2491,13 +2465,8 @@ BuildSimilarlyQualifiedPointerType(const Type *FromPtr,
                                    QualType ToPointee, QualType ToType,
                                    ASTContext &Context,
                                    bool StripObjCLifetime = false) {
-  assert((FromPtr->getTypeClass() == Type::Pointer ||
-          FromPtr->getTypeClass() == Type::ObjCObjectPointer) &&
+  assert(FromPtr->getTypeClass() == Type::Pointer &&
          "Invalid similarly-qualified pointer type");
-
-  /// Conversions to 'id' subsume cv-qualifier conversions.
-  if (ToType->isObjCIdType() || ToType->isObjCQualifiedIdType())
-    return ToType.getUnqualifiedType();
 
   QualType CanonFromPointee
     = Context.getCanonicalType(FromPtr->getPointeeType());
@@ -2515,8 +2484,6 @@ BuildSimilarlyQualifiedPointerType(const Type *FromPtr,
 
     // Build a pointer to ToPointee. It has the right qualifiers
     // already.
-    if (isa<ObjCObjectPointerType>(ToType))
-      return Context.getObjCObjectPointerType(ToPointee);
     return Context.getPointerType(ToPointee);
   }
 
@@ -2524,8 +2491,6 @@ BuildSimilarlyQualifiedPointerType(const Type *FromPtr,
   QualType QualifiedCanonToPointee
     = Context.getQualifiedType(CanonToPointee.getLocalUnqualifiedType(), Quals);
 
-  if (isa<ObjCObjectPointerType>(ToType))
-    return Context.getObjCObjectPointerType(QualifiedCanonToPointee);
   return Context.getPointerType(QualifiedCanonToPointee);
 }
 
@@ -2545,17 +2510,7 @@ static bool isNullPointerConstantForConversion(Expr *Expr,
 
 bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
                                bool InOverloadResolution,
-                               QualType& ConvertedType,
-                               bool &IncompatibleObjC) {
-  IncompatibleObjC = false;
-
-  // Conversion from a null pointer constant to any Objective-C pointer type.
-  if (ToType->isObjCObjectPointerType() &&
-      isNullPointerConstantForConversion(From, InOverloadResolution, Context)) {
-    ConvertedType = ToType;
-    return true;
-  }
-
+                               QualType& ConvertedType) {
   // Blocks: Block pointers can be converted to void*.
   if (FromType->isBlockPointerType() && ToType->isPointerType() &&
       ToType->castAs<PointerType>()->getPointeeType()->isVoidType()) {
@@ -2588,15 +2543,8 @@ bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
     return true;
   }
 
-  // Beyond this point, both types need to be pointers
-  // , including objective-c pointers.
+  // Beyond this point, both types need to be pointers.
   QualType ToPointeeType = ToTypePtr->getPointeeType();
-  if (FromType->isObjCObjectPointerType() && ToPointeeType->isVoidType()) {
-    ConvertedType = BuildSimilarlyQualifiedPointerType(
-        FromType->castAs<ObjCObjectPointerType>(), ToPointeeType, ToType,
-        Context);
-    return true;
-  }
   const PointerType *FromTypePtr = FromType->getAs<PointerType>();
   if (!FromTypePtr)
     return false;
@@ -2986,20 +2934,6 @@ bool Sema::CheckPointerConversion(Expr *From, QualType ToType,
             << From->getSourceRange();
       }
     }
-  } else if (const ObjCObjectPointerType *ToPtrType =
-               ToType->getAs<ObjCObjectPointerType>()) {
-    if (const ObjCObjectPointerType *FromPtrType =
-          FromType->getAs<ObjCObjectPointerType>()) {
-      // Objective-C++ conversions are always okay.
-      // FIXME: We should have a different class of conversions for the
-      // Objective-C++ implicit conversions.
-      if (FromPtrType->isObjCBuiltinType() || ToPtrType->isObjCBuiltinType())
-        return false;
-    } else if (FromType->isBlockPointerType()) {
-      Kind = CK_BlockPointerToObjCPointerCast;
-    } else {
-      Kind = CK_CPointerToObjCPointerCast;
-    }
   } else if (ToType->isBlockPointerType()) {
     if (!FromType->isBlockPointerType())
       Kind = CK_AnyPointerToBlockPointerCast;
@@ -3293,8 +3227,7 @@ static bool tryAtomicConversion(Sema &S, Expr *From, QualType ToType,
 
   StandardConversionSequence InnerSCS;
   if (!IsStandardConversion(S, From, ToAtomic->getValueType(),
-                            InOverloadResolution, InnerSCS,
-                            CStyle, /*AllowObjCWritebackConversion=*/false))
+                            InOverloadResolution, InnerSCS, CStyle))
     return false;
 
   SCS.Second = InnerSCS.Second;
@@ -3322,8 +3255,7 @@ static bool tryOverflowBehaviorTypeConversion(Sema &S, Expr *From,
 
   StandardConversionSequence InnerSCS;
   if (!IsStandardConversion(S, From, ToOBT->getUnderlyingType(),
-                            InOverloadResolution, InnerSCS, CStyle,
-                            /*AllowObjCWritebackConversion=*/false))
+                            InOverloadResolution, InnerSCS, CStyle))
     return false;
 
   SCS.Second = InnerSCS.Second;
@@ -3416,18 +3348,11 @@ IsInitializerListConstructorConversion(Sema &S, Expr *From, QualType ToType,
 /// \param AllowExplicit  true if the conversion should consider C++0x
 /// "explicit" conversion functions as well as non-explicit conversion
 /// functions (C++0x [class.conv.fct]p2).
-///
-/// \param AllowObjCConversionOnExplicit true if the conversion should
-/// allow an extra Objective-C pointer conversion on uses of explicit
-/// constructors. Requires \c AllowExplicit to also be set.
 static OverloadingResult
 IsUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
                         UserDefinedConversionSequence &User,
                         OverloadCandidateSet &CandidateSet,
-                        AllowedExplicit AllowExplicit,
-                        bool AllowObjCConversionOnExplicit) {
-  assert(AllowExplicit != AllowedExplicit::None ||
-         !AllowObjCConversionOnExplicit);
+                        AllowedExplicit AllowExplicit) {
   CandidateSet.clear(OverloadCandidateSet::CSK_InitByUserDefinedConversion);
 
   // Whether we will only visit constructors.
@@ -3551,11 +3476,10 @@ IsUserDefinedConversion(Sema &S, Expr *From, QualType ToType,
         if (ConvTemplate)
           S.AddTemplateConversionCandidate(
               ConvTemplate, FoundDecl, ActingContext, From, ToType,
-              CandidateSet, AllowObjCConversionOnExplicit,
-              AllowExplicit != AllowedExplicit::None);
+              CandidateSet, AllowExplicit != AllowedExplicit::None);
         else
           S.AddConversionCandidate(Conv, FoundDecl, ActingContext, From, ToType,
-                                   CandidateSet, AllowObjCConversionOnExplicit,
+                                   CandidateSet,
                                    AllowExplicit != AllowedExplicit::None);
       }
     }
@@ -3645,7 +3569,7 @@ Sema::DiagnoseMultipleUserDefinedConversion(Expr *From, QualType ToType) {
                                     OverloadCandidateSet::CSK_Normal);
   OverloadingResult OvResult =
     IsUserDefinedConversion(*this, From, ToType, ICS.UserDefined,
-                            CandidateSet, AllowedExplicit::None, false);
+                            CandidateSet, AllowedExplicit::None);
 
   if (!(OvResult == OR_Ambiguous ||
         (OvResult == OR_No_Viable_Function && !CandidateSet.empty())))
@@ -4091,23 +4015,6 @@ CompareStandardConversionSequences(Sema &S, SourceLocation Loc,
       return ImplicitConversionSequence::Better;
     else if (S.IsDerivedFrom(Loc, FromPointee1, FromPointee2))
       return ImplicitConversionSequence::Worse;
-
-    // Objective-C++: If one interface is more specific than the
-    // other, it is the better one.
-    const ObjCObjectPointerType* FromObjCPtr1
-      = FromType1->getAs<ObjCObjectPointerType>();
-    const ObjCObjectPointerType* FromObjCPtr2
-      = FromType2->getAs<ObjCObjectPointerType>();
-    if (FromObjCPtr1 && FromObjCPtr2) {
-      bool AssignLeft = S.Context.canAssignObjCInterfaces(FromObjCPtr1,
-                                                          FromObjCPtr2);
-      bool AssignRight = S.Context.canAssignObjCInterfaces(FromObjCPtr2,
-                                                           FromObjCPtr1);
-      if (AssignLeft != AssignRight) {
-        return AssignLeft? ImplicitConversionSequence::Better
-                         : ImplicitConversionSequence::Worse;
-      }
-    }
   }
 
   if (SCS1.ReferenceBinding && SCS2.ReferenceBinding) {
@@ -4374,90 +4281,6 @@ CompareDerivedToBaseConversions(Sema &S, SourceLocation Loc,
       else if (S.IsDerivedFrom(Loc, FromPointee1, FromPointee2))
         return ImplicitConversionSequence::Worse;
     }
-  } else if (SCS1.Second == ICK_Pointer_Conversion &&
-             SCS2.Second == ICK_Pointer_Conversion) {
-    const ObjCObjectPointerType *FromPtr1
-      = FromType1->getAs<ObjCObjectPointerType>();
-    const ObjCObjectPointerType *FromPtr2
-      = FromType2->getAs<ObjCObjectPointerType>();
-    const ObjCObjectPointerType *ToPtr1
-      = ToType1->getAs<ObjCObjectPointerType>();
-    const ObjCObjectPointerType *ToPtr2
-      = ToType2->getAs<ObjCObjectPointerType>();
-
-    if (FromPtr1 && FromPtr2 && ToPtr1 && ToPtr2) {
-      // Apply the same conversion ranking rules for Objective-C pointer types
-      // that we do for C++ pointers to class types. However, we employ the
-      // Objective-C pseudo-subtyping relationship used for assignment of
-      // Objective-C pointer types.
-      bool FromAssignLeft
-        = S.Context.canAssignObjCInterfaces(FromPtr1, FromPtr2);
-      bool FromAssignRight
-        = S.Context.canAssignObjCInterfaces(FromPtr2, FromPtr1);
-      bool ToAssignLeft
-        = S.Context.canAssignObjCInterfaces(ToPtr1, ToPtr2);
-      bool ToAssignRight
-        = S.Context.canAssignObjCInterfaces(ToPtr2, ToPtr1);
-
-      // A conversion to an a non-id object pointer type or qualified 'id'
-      // type is better than a conversion to 'id'.
-      if (ToPtr1->isObjCIdType() &&
-          (ToPtr2->isObjCQualifiedIdType() || ToPtr2->getInterfaceDecl()))
-        return ImplicitConversionSequence::Worse;
-      if (ToPtr2->isObjCIdType() &&
-          (ToPtr1->isObjCQualifiedIdType() || ToPtr1->getInterfaceDecl()))
-        return ImplicitConversionSequence::Better;
-
-      // A conversion to a non-id object pointer type is better than a
-      // conversion to a qualified 'id' type
-      if (ToPtr1->isObjCQualifiedIdType() && ToPtr2->getInterfaceDecl())
-        return ImplicitConversionSequence::Worse;
-      if (ToPtr2->isObjCQualifiedIdType() && ToPtr1->getInterfaceDecl())
-        return ImplicitConversionSequence::Better;
-
-      // A conversion to an a non-Class object pointer type or qualified 'Class'
-      // type is better than a conversion to 'Class'.
-      if (ToPtr1->isObjCClassType() &&
-          (ToPtr2->isObjCQualifiedClassType() || ToPtr2->getInterfaceDecl()))
-        return ImplicitConversionSequence::Worse;
-      if (ToPtr2->isObjCClassType() &&
-          (ToPtr1->isObjCQualifiedClassType() || ToPtr1->getInterfaceDecl()))
-        return ImplicitConversionSequence::Better;
-
-      // A conversion to a non-Class object pointer type is better than a
-      // conversion to a qualified 'Class' type.
-      if (ToPtr1->isObjCQualifiedClassType() && ToPtr2->getInterfaceDecl())
-        return ImplicitConversionSequence::Worse;
-      if (ToPtr2->isObjCQualifiedClassType() && ToPtr1->getInterfaceDecl())
-        return ImplicitConversionSequence::Better;
-
-      //   -- "conversion of C* to B* is better than conversion of C* to A*,"
-      if (S.Context.hasSameType(FromType1, FromType2) &&
-          !FromPtr1->isObjCIdType() && !FromPtr1->isObjCClassType() &&
-          (ToAssignLeft != ToAssignRight)) {
-        if (FromPtr1->isSpecialized()) {
-          // "conversion of B<A> * to B * is better than conversion of B * to
-          // C *.
-          bool IsFirstSame =
-              FromPtr1->getInterfaceDecl() == ToPtr1->getInterfaceDecl();
-          bool IsSecondSame =
-              FromPtr1->getInterfaceDecl() == ToPtr2->getInterfaceDecl();
-          if (IsFirstSame) {
-            if (!IsSecondSame)
-              return ImplicitConversionSequence::Better;
-          } else if (IsSecondSame)
-            return ImplicitConversionSequence::Worse;
-        }
-        return ToAssignLeft? ImplicitConversionSequence::Worse
-                           : ImplicitConversionSequence::Better;
-      }
-
-      //   -- "conversion of B* to A* is better than conversion of C* to A*,"
-      if (S.Context.hasSameUnqualifiedType(ToType1, ToType2) &&
-          (FromAssignLeft != FromAssignRight))
-        return FromAssignLeft? ImplicitConversionSequence::Better
-        : ImplicitConversionSequence::Worse;
-    }
   }
 
   // Ranking of member-pointer types.
@@ -4554,17 +4377,13 @@ Sema::CompareReferenceRelationship(SourceLocation Loc,
   //   "pointer to cv1 T1" via a standard conversion sequence.
 
   // Check for standard conversions we can apply to pointers: derived-to-base
-  // conversions, ObjC pointer conversions, and function pointer conversions.
+  // conversions and function pointer conversions.
   // (Qualification conversions are checked last.)
   if (UnqualT1 == UnqualT2) {
     // Nothing to do.
   } else if (isCompleteType(Loc, OrigT2) &&
              IsDerivedFrom(Loc, UnqualT2, UnqualT1))
     Conv |= ReferenceConversions::DerivedToBase;
-  else if (UnqualT1->isObjCObjectOrInterfaceType() &&
-           UnqualT2->isObjCObjectOrInterfaceType() &&
-           Context.canBindObjCObjectType(UnqualT1, UnqualT2))
-    Conv |= ReferenceConversions::ObjC;
   else if (UnqualT2->isFunctionType() &&
            IsFunctionConversion(UnqualT2, UnqualT1)) {
     Conv |= ReferenceConversions::Function;
@@ -4678,13 +4497,12 @@ FindConversionForRefInit(Sema &S, ImplicitConversionSequence &ICS,
     }
 
     if (ConvTemplate)
-      S.AddTemplateConversionCandidate(
-          ConvTemplate, I.getPair(), ActingDC, Init, DeclType, CandidateSet,
-          /*AllowObjCConversionOnExplicit=*/false, AllowExplicit);
+      S.AddTemplateConversionCandidate(ConvTemplate, I.getPair(), ActingDC,
+                                       Init, DeclType, CandidateSet,
+                                       AllowExplicit);
     else
-      S.AddConversionCandidate(
-          Conv, I.getPair(), ActingDC, Init, DeclType, CandidateSet,
-          /*AllowObjCConversionOnExplicit=*/false, AllowExplicit);
+      S.AddConversionCandidate(Conv, I.getPair(), ActingDC, Init, DeclType,
+                               CandidateSet, AllowExplicit);
   }
 
   bool HadMultipleCandidates = (CandidateSet.size() > 1);
@@ -4779,9 +4597,7 @@ TryReferenceInit(Sema &S, Expr *Init, QualType DeclType,
     // consider that when ordering reference-to-function bindings.
     ICS.Standard.Second = (RefConv & Sema::ReferenceConversions::DerivedToBase)
                               ? ICK_Derived_To_Base
-                              : (RefConv & Sema::ReferenceConversions::ObjC)
-                                    ? ICK_Compatible_Conversion
-                                    : ICK_Identity;
+                              : ICK_Identity;
     // FIXME: As a speculative fix to a defect introduced by CWG2352, we rank
     // a reference binding that performs a non-top-level qualification
     // conversion as a qualification conversion, not as an identity conversion.
@@ -4966,9 +4782,7 @@ TryReferenceInit(Sema &S, Expr *Init, QualType DeclType,
   ICS = TryImplicitConversion(S, Init, T1, SuppressUserConversions,
                               AllowedExplicit::None,
                               /*InOverloadResolution=*/false,
-                              /*CStyle=*/false,
-                              /*AllowObjCWritebackConversion=*/false,
-                              /*AllowObjCConversionOnExplicit=*/false);
+                              /*CStyle=*/false);
 
   // Of course, that's still a reference binding.
   if (ICS.isStandard()) {
@@ -5010,7 +4824,6 @@ static ImplicitConversionSequence
 TryCopyInitialization(Sema &S, Expr *From, QualType ToType,
                       bool SuppressUserConversions,
                       bool InOverloadResolution,
-                      bool AllowObjCWritebackConversion,
                       bool AllowExplicit = false);
 
 /// TryListConversion - Try to copy-initialize a value of type ToType from the
@@ -5018,8 +4831,7 @@ TryCopyInitialization(Sema &S, Expr *From, QualType ToType,
 static ImplicitConversionSequence
 TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
                   bool SuppressUserConversions,
-                  bool InOverloadResolution,
-                  bool AllowObjCWritebackConversion) {
+                  bool InOverloadResolution) {
   // C++11 [over.ics.list]p1:
   //   When an argument is an initializer list, it is not an expression and
   //   special rules apply for converting it to a parameter type.
@@ -5067,8 +4879,7 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
           S.IsDerivedFrom(From->getBeginLoc(), InitType, ToType))
         return TryCopyInitialization(S, From->getInit(0), ToType,
                                      SuppressUserConversions,
-                                     InOverloadResolution,
-                                     AllowObjCWritebackConversion);
+                                     InOverloadResolution);
     }
 
     if (AT && S.IsStringInit(From->getInit(0), AT)) {
@@ -5120,9 +4931,9 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
           InitListExpr EmptyList(S.Context, From->getEndLoc(), {},
                                  From->getEndLoc(), /*isExplicit=*/false);
           EmptyList.setType(S.Context.VoidTy);
-          DfltElt = TryListConversion(
-              S, &EmptyList, InitTy, SuppressUserConversions,
-              InOverloadResolution, AllowObjCWritebackConversion);
+          DfltElt = TryListConversion(S, &EmptyList, InitTy,
+                                      SuppressUserConversions,
+                                      InOverloadResolution);
           if (DfltElt.isBad()) {
             // No {} init, fatally bad
             Result.setBad(BadConversionSequence::too_few_initializers, From,
@@ -5155,8 +4966,7 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
     // all of its elements; narrowing is checked per element after resolution.
     for (Expr *Init : From->inits()) {
       ImplicitConversionSequence ICS = TryCopyInitialization(
-          S, Init, InitTy, SuppressUserConversions, InOverloadResolution,
-          AllowObjCWritebackConversion);
+          S, Init, InitTy, SuppressUserConversions, InOverloadResolution);
 
       // Keep the worse conversion seen so far.
       // FIXME: Sequences are not totally ordered, so 'worse' can be
@@ -5196,9 +5006,7 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
     // This function can deal with initializer lists.
     return TryUserDefinedConversion(S, From, ToType, SuppressUserConversions,
                                     AllowedExplicit::None,
-                                    InOverloadResolution, /*CStyle=*/false,
-                                    AllowObjCWritebackConversion,
-                                    /*AllowObjCConversionOnExplicit=*/false);
+                                    InOverloadResolution, /*CStyle=*/false);
   }
 
   // C++14 [over.ics.list]p5:
@@ -5270,8 +5078,7 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
     // Otherwise, we bind the reference to a temporary created from the
     // initializer list.
     Result = TryListConversion(S, From, T1, SuppressUserConversions,
-                               InOverloadResolution,
-                               AllowObjCWritebackConversion);
+                               InOverloadResolution);
     if (Result.isFailure())
       return Result;
     assert(!Result.isEllipsis() &&
@@ -5304,9 +5111,9 @@ TryListConversion(Sema &S, InitListExpr *From, QualType ToType,
     //      initializer list, the implicit conversion sequence is the one
     //      required to convert the element to the parameter type.
     if (From->hasOneInit() && !isa<InitListExpr>(From->getInit(0))) {
-      Result = TryCopyInitialization(
-          S, From->getInit(0), ToType, SuppressUserConversions,
-          InOverloadResolution, AllowObjCWritebackConversion);
+      Result = TryCopyInitialization(S, From->getInit(0), ToType,
+                                     SuppressUserConversions,
+                                     InOverloadResolution);
       if (Result.isStandard())
         Result.Standard.FromBracedInitList = true;
     }
@@ -5337,11 +5144,10 @@ static ImplicitConversionSequence
 TryCopyInitialization(Sema &S, Expr *From, QualType ToType,
                       bool SuppressUserConversions,
                       bool InOverloadResolution,
-                      bool AllowObjCWritebackConversion,
                       bool AllowExplicit) {
   if (InitListExpr *FromInitList = dyn_cast<InitListExpr>(From))
     return TryListConversion(S, FromInitList, ToType, SuppressUserConversions,
-                             InOverloadResolution,AllowObjCWritebackConversion);
+                             InOverloadResolution);
 
   if (ToType->isReferenceType())
     return TryReferenceInit(S, From, ToType,
@@ -5352,9 +5158,7 @@ TryCopyInitialization(Sema &S, Expr *From, QualType ToType,
                                SuppressUserConversions,
                                AllowedExplicit::None,
                                InOverloadResolution,
-                               /*CStyle=*/false,
-                               AllowObjCWritebackConversion,
-                               /*AllowObjCConversionOnExplicit=*/false);
+                               /*CStyle=*/false);
 }
 
 static bool TryCopyInitialization(const CanQualType FromQTy,
@@ -5646,9 +5450,7 @@ TryContextuallyConvertToBool(Sema &S, Expr *From) {
                                /*SuppressUserConversions=*/false,
                                AllowedExplicit::Conversions,
                                /*InOverloadResolution=*/false,
-                               /*CStyle=*/false,
-                               /*AllowObjCWritebackConversion=*/false,
-                               /*AllowObjCConversionOnExplicit=*/false);
+                               /*CStyle=*/false);
 }
 
 ExprResult Sema::PerformContextuallyConvertToBool(Expr *From) {
@@ -5758,7 +5560,6 @@ static ExprResult BuildConvertedConstantExpression(Sema &S, Expr *From,
           : TryCopyInitialization(S, From, T,
                                   /*SuppressUserConversions=*/false,
                                   /*InOverloadResolution=*/false,
-                                  /*AllowObjCWritebackConversion=*/false,
                                   /*AllowExplicit=*/false);
   StandardConversionSequence *SCS = nullptr;
   switch (ICS.getKind()) {
@@ -6008,66 +5809,6 @@ Sema::EvaluateConvertedConstantExpression(Expr *E, QualType T, APValue &Value,
   return ExprError();
 }
 
-/// dropPointerConversions - If the given standard conversion sequence
-/// involves any pointer conversions, remove them.  This may change
-/// the result type of the conversion sequence.
-static void dropPointerConversion(StandardConversionSequence &SCS) {
-  if (SCS.Second == ICK_Pointer_Conversion) {
-    SCS.Second = ICK_Identity;
-    SCS.Third = ICK_Identity;
-    SCS.ToTypePtrs[2] = SCS.ToTypePtrs[1] = SCS.ToTypePtrs[0];
-  }
-}
-
-/// TryContextuallyConvertToObjCPointer - Attempt to contextually
-/// convert the expression From to an Objective-C pointer type.
-static ImplicitConversionSequence
-TryContextuallyConvertToObjCPointer(Sema &S, Expr *From) {
-  // Do an implicit conversion to 'id'.
-  QualType Ty = S.Context.getObjCIdType();
-  ImplicitConversionSequence ICS
-    = TryImplicitConversion(S, From, Ty,
-                            // FIXME: Are these flags correct?
-                            /*SuppressUserConversions=*/false,
-                            AllowedExplicit::Conversions,
-                            /*InOverloadResolution=*/false,
-                            /*CStyle=*/false,
-                            /*AllowObjCWritebackConversion=*/false,
-                            /*AllowObjCConversionOnExplicit=*/true);
-
-  // Strip off any final conversions to 'id'.
-  switch (ICS.getKind()) {
-  case ImplicitConversionSequence::BadConversion:
-  case ImplicitConversionSequence::AmbiguousConversion:
-  case ImplicitConversionSequence::EllipsisConversion:
-  case ImplicitConversionSequence::StaticObjectArgumentConversion:
-    break;
-
-  case ImplicitConversionSequence::UserDefinedConversion:
-    dropPointerConversion(ICS.UserDefined.After);
-    break;
-
-  case ImplicitConversionSequence::StandardConversion:
-    dropPointerConversion(ICS.Standard);
-    break;
-  }
-
-  return ICS;
-}
-
-ExprResult Sema::PerformContextuallyConvertToObjCPointer(Expr *From) {
-  if (checkPlaceholderForOverload(*this, From))
-    return ExprError();
-
-  QualType Ty = Context.getObjCIdType();
-  ImplicitConversionSequence ICS =
-    TryContextuallyConvertToObjCPointer(*this, From);
-  if (!ICS.isBad())
-    return PerformImplicitConversion(From, Ty, ICS,
-                                     AssignmentAction::Converting);
-  return ExprResult();
-}
-
 static QualType GetExplicitObjectType(Sema &S, const Expr *MemExprE) {
   const Expr *Base = nullptr;
   assert((isa<UnresolvedMemberExpr, MemberExpr>(MemExprE)) &&
@@ -6247,13 +5988,13 @@ collectViableConversionCandidates(Sema &SemaRef, Expr *From, QualType ToType,
     if (auto *ConvTemplate = dyn_cast<FunctionTemplateDecl>(D)) {
       SemaRef.AddTemplateConversionCandidate(
           ConvTemplate, FoundDecl, ActingContext, From, ToType, CandidateSet,
-          /*AllowObjCConversionOnExplicit=*/false, /*AllowExplicit=*/true);
+          /*AllowExplicit=*/true);
       continue;
     }
     CXXConversionDecl *Conv = cast<CXXConversionDecl>(D);
-    SemaRef.AddConversionCandidate(
-        Conv, FoundDecl, ActingContext, From, ToType, CandidateSet,
-        /*AllowObjCConversionOnExplicit=*/false, /*AllowExplicit=*/true);
+    SemaRef.AddConversionCandidate(Conv, FoundDecl, ActingContext, From,
+                                   ToType, CandidateSet,
+                                   /*AllowExplicit=*/true);
   }
 }
 
@@ -6715,8 +6456,7 @@ void Sema::AddOverloadCandidate(
       QualType ParamType = Proto->getParamType(ArgIdx);
       Candidate.Conversions[ConvIdx] = TryCopyInitialization(
           *this, Args[ArgIdx], ParamType, SuppressUserConversions,
-          /*InOverloadResolution=*/true,
-          /*AllowObjCWritebackConversion=*/false, AllowExplicitConversions);
+          /*InOverloadResolution=*/true, AllowExplicitConversions);
       if (Candidate.Conversions[ConvIdx].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -7109,8 +6849,7 @@ void Sema::AddMethodCandidate(
       Candidate.Conversions[ConvIdx]
         = TryCopyInitialization(*this, Args[ArgIdx], ParamType,
                                 SuppressUserConversions,
-                                /*InOverloadResolution=*/true,
-                                /*AllowObjCWritebackConversion=*/false);
+                                /*InOverloadResolution=*/true);
       if (Candidate.Conversions[ConvIdx].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -7483,8 +7222,7 @@ bool Sema::CheckNonDependentConversions(
         continue;
       Conversions[ConvIdx] = TryCopyInitialization(
           *this, Args[I], ParamType, UserConversionFlag.SuppressUserConversions,
-          /*InOverloadResolution=*/true,
-          /*AllowObjCWritebackConversion=*/false, AllowExplicit);
+          /*InOverloadResolution=*/true, AllowExplicit);
       if (Conversions[ConvIdx].isBad())
         return true;
     }
@@ -7501,13 +7239,9 @@ bool Sema::CheckNonDependentConversions(
 ///
 /// \param ToType The type we are converting to.
 ///
-/// \param AllowObjCPointerConversion Allow a conversion from one
-/// Objective-C pointer to another.
-///
 /// \returns true if the conversion is allowable, false otherwise.
 static bool isAllowableExplicitConversion(Sema &S,
-                                          QualType ConvType, QualType ToType,
-                                          bool AllowObjCPointerConversion) {
+                                          QualType ConvType, QualType ToType) {
   QualType ToNonRefType = ToType.getNonReferenceType();
 
   // Easy case: the types are the same.
@@ -7516,23 +7250,15 @@ static bool isAllowableExplicitConversion(Sema &S,
 
   // Allow qualification conversions.
   bool ObjCLifetimeConversion;
-  if (S.IsQualificationConversion(ConvType, ToNonRefType, /*CStyle*/false,
-                                  ObjCLifetimeConversion))
-    return true;
-
-  // If we're not allowed to consider Objective-C pointer conversions,
-  // we're done.
-  if (!AllowObjCPointerConversion)
-    return false;
-
-  return false;
+  return S.IsQualificationConversion(ConvType, ToNonRefType, /*CStyle*/ false,
+                                     ObjCLifetimeConversion);
 }
 
 void Sema::AddConversionCandidate(
     CXXConversionDecl *Conversion, DeclAccessPair FoundDecl,
     CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-    OverloadCandidateSet &CandidateSet, bool AllowObjCConversionOnExplicit,
-    bool AllowExplicit, bool AllowResultConversion, bool StrictPackMatch) {
+    OverloadCandidateSet &CandidateSet, bool AllowExplicit,
+    bool AllowResultConversion, bool StrictPackMatch) {
   assert(!Conversion->getDescribedFunctionTemplate() &&
          "Conversion function templates use AddTemplateConversionCandidate");
   QualType ConvType = Conversion->getConversionType().getNonReferenceType();
@@ -7560,8 +7286,7 @@ void Sema::AddConversionCandidate(
   // FIXME: Include such functions in the candidate list and explain why we
   // can't select them.
   if (Conversion->isExplicit() &&
-      !isAllowableExplicitConversion(*this, ConvType, ToType,
-                                     AllowObjCConversionOnExplicit))
+      !isAllowableExplicitConversion(*this, ConvType, ToType))
     return;
 
   // Overload resolution is always an unevaluated context.
@@ -7672,8 +7397,7 @@ void Sema::AddConversionCandidate(
   ImplicitConversionSequence ICS =
       TryCopyInitialization(*this, &FakeCall, ToType,
                             /*SuppressUserConversions=*/true,
-                            /*InOverloadResolution=*/false,
-                            /*AllowObjCWritebackConversion=*/false);
+                            /*InOverloadResolution=*/false);
 
   switch (ICS.getKind()) {
   case ImplicitConversionSequence::StandardConversion:
@@ -7732,8 +7456,7 @@ static void AddTemplateConversionCandidateImmediately(
     Sema &S, OverloadCandidateSet &CandidateSet,
     FunctionTemplateDecl *FunctionTemplate, DeclAccessPair FoundDecl,
     CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-    bool AllowObjCConversionOnExplicit, bool AllowExplicit,
-    bool AllowResultConversion) {
+    bool AllowExplicit, bool AllowResultConversion) {
 
   // If the function template has a non-dependent explicit specification,
   // exclude it now if appropriate; we are not permitted to perform deduction
@@ -7771,16 +7494,15 @@ static void AddTemplateConversionCandidateImmediately(
   // template argument deduction as a candidate.
   assert(Specialization && "Missing function template specialization?");
   S.AddConversionCandidate(Specialization, FoundDecl, ActingContext, From,
-                           ToType, CandidateSet, AllowObjCConversionOnExplicit,
-                           AllowExplicit, AllowResultConversion,
-                           Info.hasStrictPackMatch());
+                           ToType, CandidateSet, AllowExplicit,
+                           AllowResultConversion, Info.hasStrictPackMatch());
 }
 
 void Sema::AddTemplateConversionCandidate(
     FunctionTemplateDecl *FunctionTemplate, DeclAccessPair FoundDecl,
     CXXRecordDecl *ActingDC, Expr *From, QualType ToType,
-    OverloadCandidateSet &CandidateSet, bool AllowObjCConversionOnExplicit,
-    bool AllowExplicit, bool AllowResultConversion) {
+    OverloadCandidateSet &CandidateSet, bool AllowExplicit,
+    bool AllowResultConversion) {
   assert(isa<CXXConversionDecl>(FunctionTemplate->getTemplatedDecl()) &&
          "Only conversion function templates permitted here");
 
@@ -7793,16 +7515,15 @@ void Sema::AddTemplateConversionCandidate(
       CandidateSet.getKind() == OverloadCandidateSet::CSK_InitByConstructor) {
     AddTemplateConversionCandidateImmediately(
         *this, CandidateSet, FunctionTemplate, FoundDecl, ActingDC, From,
-        ToType, AllowObjCConversionOnExplicit, AllowExplicit,
-        AllowResultConversion);
+        ToType, AllowExplicit, AllowResultConversion);
 
     CandidateSet.DisableResolutionByPerfectCandidate();
     return;
   }
 
   CandidateSet.AddDeferredConversionTemplateCandidate(
-      FunctionTemplate, FoundDecl, ActingDC, From, ToType,
-      AllowObjCConversionOnExplicit, AllowExplicit, AllowResultConversion);
+      FunctionTemplate, FoundDecl, ActingDC, From, ToType, AllowExplicit,
+      AllowResultConversion);
 }
 
 void Sema::AddSurrogateCandidate(CXXConversionDecl *Conversion,
@@ -7894,8 +7615,7 @@ void Sema::AddSurrogateCandidate(CXXConversionDecl *Conversion,
       Candidate.Conversions[ArgIdx + 1]
         = TryCopyInitialization(*this, Args[ArgIdx], ParamType,
                                 /*SuppressUserConversions=*/false,
-                                /*InOverloadResolution=*/false,
-                                /*AllowObjCWritebackConversion=*/false);
+                                /*InOverloadResolution=*/false);
       if (Candidate.Conversions[ArgIdx + 1].isBad()) {
         Candidate.Viable = false;
         Candidate.FailureKind = ovl_fail_bad_conversion;
@@ -8063,8 +7783,7 @@ void Sema::AddBuiltinCandidate(QualType *ParamTys, ArrayRef<Expr *> Args,
       Candidate.Conversions[ArgIdx]
         = TryCopyInitialization(*this, Args[ArgIdx], ParamTys[ArgIdx],
                                 ArgIdx == 0 && IsAssignmentOperator,
-                                /*InOverloadResolution=*/false,
-                                /*AllowObjCWritebackConversion=*/false);
+                                /*InOverloadResolution=*/false);
     }
     if (Candidate.Conversions[ArgIdx].isBad()) {
       Candidate.Viable = false;
@@ -8192,16 +7911,7 @@ BuiltinCandidateTypeSet::AddPointerWithMoreQualifiedTypeVariants(QualType Ty,
   if (!PointerTypes.insert(Ty))
     return false;
 
-  QualType PointeeTy;
-  const PointerType *PointerTy = Ty->getAs<PointerType>();
-  bool buildObjCPtr = false;
-  if (!PointerTy) {
-    const ObjCObjectPointerType *PTy = Ty->castAs<ObjCObjectPointerType>();
-    PointeeTy = PTy->getPointeeType();
-    buildObjCPtr = true;
-  } else {
-    PointeeTy = PointerTy->getPointeeType();
-  }
+  QualType PointeeTy = Ty->castAs<PointerType>()->getPointeeType();
 
   // Don't add qualified variants of arrays. For one, they're not allowed
   // (the qualifier would sink to the element type), and for another, the
@@ -8230,15 +7940,8 @@ BuiltinCandidateTypeSet::AddPointerWithMoreQualifiedTypeVariants(QualType Ty,
     // Build qualified pointee type.
     QualType QPointeeTy = Context.getCVRQualifiedType(PointeeTy, CVR);
 
-    // Build qualified pointer type.
-    QualType QPointerTy;
-    if (!buildObjCPtr)
-      QPointerTy = Context.getPointerType(QPointeeTy);
-    else
-      QPointerTy = Context.getObjCObjectPointerType(QPointeeTy);
-
     // Insert qualified pointer type.
-    PointerTypes.insert(QPointerTy);
+    PointerTypes.insert(Context.getPointerType(QPointeeTy));
   }
 
   return true;
@@ -8330,9 +8033,7 @@ BuiltinCandidateTypeSet::AddTypesConvertedFrom(QualType Ty,
       !(TyIsRec || Ty->isScopedEnumeralType() || Ty->isAnyPointerType() ||
         Ty->isMemberPointerType() || Ty->isNullPtrType());
 
-  if (Ty->isObjCIdType() || Ty->isObjCClassType())
-    PointerTypes.insert(Ty);
-  else if (Ty->getAs<PointerType>() || Ty->getAs<ObjCObjectPointerType>()) {
+  if (Ty->getAs<PointerType>()) {
     // Insert our type, and its more-qualified variants, into the set
     // of types.
     if (!AddPointerWithMoreQualifiedTypeVariants(Ty, VisibleQuals))
@@ -10314,7 +10015,6 @@ void OverloadCandidateSet::AddDeferredTemplateCandidate(
 
   C = new (C) DeferredFunctionTemplateOverloadCandidate{
       {nullptr, DeferredFunctionTemplateOverloadCandidate::Function,
-       /*AllowObjCConversionOnExplicit=*/false,
        /*AllowResultConversion=*/false, AllowExplicit, SuppressUserConversions,
        PartialOverloading, AggregateCandidateDeduction},
       FunctionTemplate,
@@ -10341,7 +10041,6 @@ void OverloadCandidateSet::AddDeferredMethodTemplateCandidate(
 
   C = new (C) DeferredMethodTemplateOverloadCandidate{
       {nullptr, DeferredFunctionTemplateOverloadCandidate::Method,
-       /*AllowObjCConversionOnExplicit=*/false,
        /*AllowResultConversion=*/false,
        /*AllowExplicit=*/false, SuppressUserConversions, PartialOverloading,
        /*AggregateCandidateDeduction=*/false},
@@ -10357,15 +10056,14 @@ void OverloadCandidateSet::AddDeferredMethodTemplateCandidate(
 void OverloadCandidateSet::AddDeferredConversionTemplateCandidate(
     FunctionTemplateDecl *FunctionTemplate, DeclAccessPair FoundDecl,
     CXXRecordDecl *ActingContext, Expr *From, QualType ToType,
-    bool AllowObjCConversionOnExplicit, bool AllowExplicit,
-    bool AllowResultConversion) {
+    bool AllowExplicit, bool AllowResultConversion) {
 
   auto *C =
       allocateDeferredCandidate<DeferredConversionTemplateOverloadCandidate>();
 
   C = new (C) DeferredConversionTemplateOverloadCandidate{
       {nullptr, DeferredFunctionTemplateOverloadCandidate::Conversion,
-       AllowObjCConversionOnExplicit, AllowResultConversion,
+       AllowResultConversion,
        /*AllowExplicit=*/false,
        /*SuppressUserConversions=*/false,
        /*PartialOverloading*/ false,
@@ -10402,8 +10100,7 @@ AddTemplateOverloadCandidate(Sema &S, OverloadCandidateSet &CandidateSet,
                              DeferredConversionTemplateOverloadCandidate &C) {
   return AddTemplateConversionCandidateImmediately(
       S, CandidateSet, C.FunctionTemplate, C.FoundDecl, C.ActingContext, C.From,
-      C.ToType, C.AllowObjCConversionOnExplicit, C.AllowExplicit,
-      C.AllowResultConversion);
+      C.ToType, C.AllowExplicit, C.AllowResultConversion);
 }
 
 void OverloadCandidateSet::InjectNonDeducedTemplateCandidates(Sema &S) {
@@ -11056,16 +10753,6 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
                           FromPtrTy->getPointeeType()))
         BaseToDerivedConversion = 1;
     }
-  } else if (const ObjCObjectPointerType *FromPtrTy
-                                    = FromTy->getAs<ObjCObjectPointerType>()) {
-    if (const ObjCObjectPointerType *ToPtrTy
-                                        = ToTy->getAs<ObjCObjectPointerType>())
-      if (const ObjCInterfaceDecl *FromIface = FromPtrTy->getInterfaceDecl())
-        if (const ObjCInterfaceDecl *ToIface = ToPtrTy->getInterfaceDecl())
-          if (ToPtrTy->getPointeeType().isAtLeastAsQualifiedAs(
-                  FromPtrTy->getPointeeType(), S.getASTContext()) &&
-              FromIface->isSuperClassOf(ToIface))
-            BaseToDerivedConversion = 2;
   } else if (const ReferenceType *ToRefTy = ToTy->getAs<ReferenceType>()) {
     if (ToRefTy->getPointeeType().isAtLeastAsQualifiedAs(FromTy,
                                                          S.getASTContext()) &&
@@ -11083,20 +10770,6 @@ static void DiagnoseBadConversion(Sema &S, OverloadCandidate *Cand,
         << I + 1;
     MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
     return;
-  }
-
-  if (isa<ObjCObjectPointerType>(CFromTy) &&
-      isa<PointerType>(CToTy)) {
-    Qualifiers FromQs = CFromTy.getQualifiers();
-    Qualifiers ToQs = CToTy.getQualifiers();
-    if (FromQs.getObjCLifetime() != ToQs.getObjCLifetime()) {
-      S.Diag(Fn->getLocation(), diag::note_ovl_candidate_bad_arc_conv)
-          << (unsigned)FnKindPair.first << (unsigned)FnKindPair.second << FnDesc
-          << ToParamRange << FromTy << ToTy << (unsigned)isObjectArgument
-          << I + 1;
-      MaybeEmitInheritedConstructorNote(S, Cand->FoundDecl);
-      return;
-    }
   }
 
   if (TakingCandidateAddress && !checkAddressOfCandidateIsAvailable(S, Fn))
@@ -12153,8 +11826,7 @@ CompleteNonViableCandidate(Sema &S, OverloadCandidate *Cand,
         Cand->Conversions[ConvIdx] =
             TryCopyInitialization(S, Args[ArgIdx], ParamTypes[ParamIdx],
                                   SuppressUserConversions,
-                                  /*InOverloadResolution=*/true,
-                                  /*AllowObjCWritebackConversion=*/false);
+                                  /*InOverloadResolution=*/true);
         // Store the FixIt in the candidate if it exists.
         if (!Unfixable && Cand->Conversions[ConvIdx].isBad())
           Unfixable = !Cand->TryToFixBadConversion(ConvIdx, S);

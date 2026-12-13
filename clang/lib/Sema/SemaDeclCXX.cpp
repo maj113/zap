@@ -13063,7 +13063,6 @@ Decl *Sema::ActOnUsingDeclaration(Scope *S, AccessSpecifier AS,
   }
 
   switch (Name.getKind()) {
-  case UnqualifiedIdKind::IK_ImplicitSelfParam:
   case UnqualifiedIdKind::IK_Identifier:
   case UnqualifiedIdKind::IK_OperatorFunctionId:
   case UnqualifiedIdKind::IK_LiteralOperatorId:
@@ -18967,7 +18966,6 @@ NamedDecl *Sema::ActOnFriendFunctionDecl(Scope *S, Declarator &D,
       DiagArg = 3;
       break;
     case UnqualifiedIdKind::IK_Identifier:
-    case UnqualifiedIdKind::IK_ImplicitSelfParam:
     case UnqualifiedIdKind::IK_LiteralOperatorId:
     case UnqualifiedIdKind::IK_OperatorFunctionId:
     case UnqualifiedIdKind::IK_TemplateId:

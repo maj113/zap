@@ -1700,8 +1700,8 @@ DEF_TRAVERSE_DECL(ExplicitInstantiationDecl, {
     TRY_TO(TraverseNestedNameSpecifierLoc(D->getQualifierLoc()));
   if (TypeSourceInfo *TSI = D->getTypeAsWritten())
     TRY_TO(TraverseTypeLoc(TSI->getTypeLoc()));
-  if (auto NumArgs = D->getNumTemplateArgs())
-    for (unsigned I = 0; I != *NumArgs; ++I)
+  if (unsigned NumArgs; D->getNumTemplateArgs(NumArgs))
+    for (unsigned I = 0; I != NumArgs; ++I)
       TRY_TO(TraverseTemplateArgumentLoc(D->getTemplateArg(I)));
 })
 

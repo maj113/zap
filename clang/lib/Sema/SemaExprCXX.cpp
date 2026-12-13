@@ -4936,21 +4936,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
 
   case ICK_Writeback_Conversion:
   case ICK_Pointer_Conversion: {
-    if (SCS.IncompatibleObjC && Action != AssignmentAction::Casting) {
-      // Diagnose incompatible Objective-C conversions
-      if (Action == AssignmentAction::Initializing ||
-          Action == AssignmentAction::Assigning)
-        Diag(From->getBeginLoc(),
-             diag::ext_typecheck_convert_incompatible_pointer)
-            << ToType << From->getType() << Action << From->getSourceRange()
-            << 0;
-      else
-        Diag(From->getBeginLoc(),
-             diag::ext_typecheck_convert_incompatible_pointer)
-            << From->getType() << ToType << Action << From->getSourceRange()
-            << 0;
-    }
-
     // Defer address space conversion to the third conversion.
     QualType FromPteeType = From->getType()->getPointeeType();
     QualType ToPteeType = ToType->getPointeeType();
@@ -4960,9 +4945,7 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
       NewToType = Context.removeAddrSpaceQualType(ToPteeType);
       NewToType = Context.getAddrSpaceQualType(NewToType,
                                                FromPteeType.getAddressSpace());
-      if (ToType->isObjCObjectPointerType())
-        NewToType = Context.getObjCObjectPointerType(NewToType);
-      else if (ToType->isBlockPointerType())
+      if (ToType->isBlockPointerType())
         NewToType = Context.getBlockPointerType(NewToType);
       else
         NewToType = Context.getPointerType(NewToType);

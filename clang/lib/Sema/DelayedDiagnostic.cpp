@@ -25,10 +25,7 @@ DelayedDiagnostic::makeAvailability(AvailabilityResult AR,
                                     ArrayRef<SourceLocation> Locs,
                                     const NamedDecl *ReferringDecl,
                                     const NamedDecl *OffendingDecl,
-                                    const ObjCInterfaceDecl *UnknownObjCClass,
-                                    const ObjCPropertyDecl  *ObjCProperty,
-                                    StringRef Msg,
-                                    bool ObjCPropertyAccess) {
+                                    StringRef Msg) {
   assert(!Locs.empty());
   DelayedDiagnostic DD;
   DD.Kind = Availability;
@@ -36,8 +33,6 @@ DelayedDiagnostic::makeAvailability(AvailabilityResult AR,
   DD.Loc = Locs.front();
   DD.AvailabilityData.ReferringDecl = ReferringDecl;
   DD.AvailabilityData.OffendingDecl = OffendingDecl;
-  DD.AvailabilityData.UnknownObjCClass = UnknownObjCClass;
-  DD.AvailabilityData.ObjCProperty = ObjCProperty;
   char *MessageData = nullptr;
   if (!Msg.empty()) {
     MessageData = new char [Msg.size()];
@@ -52,7 +47,6 @@ DelayedDiagnostic::makeAvailability(AvailabilityResult AR,
   DD.AvailabilityData.NumSelectorLocs = Locs.size();
 
   DD.AvailabilityData.AR = AR;
-  DD.AvailabilityData.ObjCPropertyAccess = ObjCPropertyAccess;
   return DD;
 }
 

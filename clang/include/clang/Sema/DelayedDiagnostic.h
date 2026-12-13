@@ -40,9 +40,6 @@
 
 namespace clang {
 
-class ObjCInterfaceDecl;
-class ObjCPropertyDecl;
-
 namespace sema {
 
 /// A declaration being accessed, together with information about how
@@ -138,10 +135,7 @@ public:
                                             ArrayRef<SourceLocation> Locs,
                                             const NamedDecl *ReferringDecl,
                                             const NamedDecl *OffendingDecl,
-                                            const ObjCInterfaceDecl *UnknownObjCClass,
-                                            const ObjCPropertyDecl  *ObjCProperty,
-                                            StringRef Msg,
-                                            bool ObjCPropertyAccess);
+                                            StringRef Msg);
 
   static DelayedDiagnostic makeAccess(SourceLocation Loc,
                                       const AccessedEntity &Entity) {
@@ -220,30 +214,15 @@ public:
     return QualType::getFromOpaquePtr(ForbiddenTypeData.OperandType);
   }
 
-  const ObjCInterfaceDecl *getUnknownObjCClass() const {
-    return AvailabilityData.UnknownObjCClass;
-  }
-
-  const ObjCPropertyDecl *getObjCProperty() const {
-    return AvailabilityData.ObjCProperty;
-  }
-
-  bool getObjCPropertyAccess() const {
-    return AvailabilityData.ObjCPropertyAccess;
-  }
-
 private:
   struct AD {
     const NamedDecl *ReferringDecl;
     const NamedDecl *OffendingDecl;
-    const ObjCInterfaceDecl *UnknownObjCClass;
-    const ObjCPropertyDecl  *ObjCProperty;
     const char *Message;
     size_t MessageLen;
     SourceLocation *SelectorLocs;
     size_t NumSelectorLocs;
     AvailabilityResult AR;
-    bool ObjCPropertyAccess;
   };
 
   struct FTD {

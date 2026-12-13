@@ -1128,14 +1128,15 @@ void ASTContext::addOverriddenMethod(const CXXMethodDecl *Method,
   OverriddenMethods[Method].push_back(Overridden);
 }
 
-std::optional<ASTContext::CXXRecordDeclRelocationInfo>
-ASTContext::getRelocationInfoForCXXRecord(const CXXRecordDecl *RD) const {
+bool ASTContext::getRelocationInfoForCXXRecord(
+    const CXXRecordDecl *RD, CXXRecordDeclRelocationInfo &Info) const {
   assert(RD);
   CXXRecordDecl *D = RD->getDefinition();
   auto it = RelocatableClasses.find(D);
-  if (it != RelocatableClasses.end())
-    return it->getSecond();
-  return std::nullopt;
+  if (it == RelocatableClasses.end())
+    return false;
+  Info = it->getSecond();
+  return true;
 }
 
 void ASTContext::setRelocationInfoForCXXRecord(
@@ -6409,9 +6410,8 @@ ASTContext::getDefaultTemplateArgumentOrNone(const NamedDecl *P) const {
 
 TemplateName ASTContext::getCanonicalTemplateName(TemplateName Name,
                                                   bool IgnoreDeduced) const {
-  while (std::optional<TemplateName> UnderlyingOrNone =
-             Name.desugar(IgnoreDeduced))
-    Name = *UnderlyingOrNone;
+  while (Name.desugar(IgnoreDeduced, Name))
+    ;
 
   switch (Name.getKind()) {
   case TemplateName::Template: {

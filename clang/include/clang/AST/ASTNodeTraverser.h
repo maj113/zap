@@ -598,8 +598,8 @@ public:
   void VisitExplicitInstantiationDecl(const ExplicitInstantiationDecl *D) {
     if (TypeSourceInfo *TSI = D->getTypeAsWritten())
       Visit(TSI->getTypeLoc());
-    if (auto NumArgs = D->getNumTemplateArgs()) {
-      for (unsigned I = 0; I != *NumArgs; ++I) {
+    if (unsigned NumArgs; D->getNumTemplateArgs(NumArgs)) {
+      for (unsigned I = 0; I != NumArgs; ++I) {
         TemplateArgumentLoc Loc = D->getTemplateArg(I);
         Visit(Loc.getArgument(), Loc.getSourceRange());
       }

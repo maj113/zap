@@ -25,16 +25,11 @@
 namespace clang {
 
 class AttributeCommonInfo;
-class AvailabilitySpec;
 class ParsedAttr;
 
 class SemaObjC : public SemaBase {
 public:
   SemaObjC(Sema &S);
-
-  ExprResult
-  ActOnObjCAvailabilityCheckExpr(llvm::ArrayRef<AvailabilitySpec> AvailSpecs,
-                                 SourceLocation AtLoc, SourceLocation RParen);
 
   bool CheckObjCString(Expr *Arg);
 
