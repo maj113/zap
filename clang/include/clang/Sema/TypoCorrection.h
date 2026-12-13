@@ -178,11 +178,8 @@ public:
   /// declarations associated with the DeclarationName of this TypoCorrection
   void addCorrectionDecl(NamedDecl *CDecl);
 
-  std::string getAsString(const LangOptions &LO) const;
-
-  std::string getQuoted(const LangOptions &LO) const {
-    return "'" + getAsString(LO) + "'";
-  }
+  /// Prints the corrected name, with its nested-name-specifier if any.
+  void print(raw_ostream &OS, const LangOptions &LO) const;
 
   /// Returns whether this TypoCorrection has a non-empty DeclarationName
   explicit operator bool() const { return bool(CorrectionName); }

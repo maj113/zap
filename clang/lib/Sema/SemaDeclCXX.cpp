@@ -12971,9 +12971,11 @@ static bool TryNamespaceTypoCorrection(Sema &S, LookupResult &R, Scope *Sc,
         Corrected.requiresImport()) {
       DiagnoseInvisibleNamespace(Corrected, S);
     } else if (DeclContext *DC = S.computeDeclContext(SS, false)) {
-      std::string CorrectedStr(Corrected.getAsString(S.getLangOpts()));
-      bool DroppedSpecifier =
-          Corrected.WillReplaceSpecifier() && Ident->getName() == CorrectedStr;
+      SmallString<32> CorrectedStr;
+      llvm::raw_svector_ostream CorrectedOS(CorrectedStr);
+      Corrected.print(CorrectedOS, S.getLangOpts());
+      bool DroppedSpecifier = Corrected.WillReplaceSpecifier() &&
+                              Ident->getName() == CorrectedStr.str();
       S.diagnoseTypo(Corrected,
                      S.PDiag(diag::err_using_directive_member_suggest)
                        << Ident << DC << DroppedSpecifier << SS.getRange(),
