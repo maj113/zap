@@ -1132,52 +1132,15 @@ void OverloadCandidateSet::clear(CandidateSetKind CSK) {
   ResolutionByPerfectCandidateIsDisabled = false;
 }
 
-namespace {
-  class UnbridgedCastsSet {
-    struct Entry {
-      Expr **Addr;
-      Expr *Saved;
-    };
-    SmallVector<Entry, 2> Entries;
-
-  public:
-    void save(Sema &S, Expr *&E) {
-      assert(E->hasPlaceholderType(BuiltinType::ARCUnbridgedCast));
-      Entry entry = { &E, E };
-      Entries.push_back(entry);
-      E = S.ObjC().stripARCUnbridgedCast(E);
-    }
-
-    void restore() {
-      for (SmallVectorImpl<Entry>::iterator
-             i = Entries.begin(), e = Entries.end(); i != e; ++i)
-        *i->Addr = i->Saved;
-    }
-  };
-}
-
 /// checkPlaceholderForOverload - Do any interesting placeholder-like
 /// preprocessing on the given expression.
 ///
-/// \param unbridgedCasts a collection to which to add unbridged casts;
-///   without this, they will be immediately diagnosed as errors
-///
 /// Return true on unrecoverable error.
-static bool
-checkPlaceholderForOverload(Sema &S, Expr *&E,
-                            UnbridgedCastsSet *unbridgedCasts = nullptr) {
+static bool checkPlaceholderForOverload(Sema &S, Expr *&E) {
   if (const BuiltinType *placeholder =  E->getType()->getAsPlaceholderType()) {
     // We can't handle overloaded expressions here because overload
     // resolution might reasonably tweak them.
     if (placeholder->getKind() == BuiltinType::Overload) return false;
-
-    // If the context potentially accepts unbridged ARC casts, strip
-    // the unbridged cast and add it to the collection for later restoration.
-    if (placeholder->getKind() == BuiltinType::ARCUnbridgedCast &&
-        unbridgedCasts) {
-      unbridgedCasts->save(S, E);
-      return false;
-    }
 
     // Go ahead and check everything else.
     ExprResult result = S.CheckPlaceholderExpr(E);
@@ -1194,10 +1157,9 @@ checkPlaceholderForOverload(Sema &S, Expr *&E,
 
 /// checkArgPlaceholdersForOverload - Check a set of call operands for
 /// placeholders.
-static bool checkArgPlaceholdersForOverload(Sema &S, MultiExprArg Args,
-                                            UnbridgedCastsSet &unbridged) {
+static bool checkArgPlaceholdersForOverload(Sema &S, MultiExprArg Args) {
   for (unsigned i = 0, e = Args.size(); i != e; ++i)
-    if (checkPlaceholderForOverload(S, Args[i], &unbridged))
+    if (checkPlaceholderForOverload(S, Args[i]))
       return true;
 
   return false;
@@ -1823,19 +1785,12 @@ ExprResult Sema::PerformImplicitConversion(Expr *From, QualType ToType,
   if (checkPlaceholderForOverload(*this, From))
     return ExprError();
 
-  // Objective-C ARC: Determine whether we will allow the writeback conversion.
-  bool AllowObjCWritebackConversion =
-      getLangOpts().ObjCAutoRefCount && (Action == AssignmentAction::Passing ||
-                                         Action == AssignmentAction::Sending);
-  if (getLangOpts().ObjC)
-    ObjC().CheckObjCBridgeRelatedConversions(From->getBeginLoc(), ToType,
-                                             From->getType(), From);
   ImplicitConversionSequence ICS = ::TryImplicitConversion(
       *this, From, ToType,
       /*SuppressUserConversions=*/false,
       AllowExplicit ? AllowedExplicit::All : AllowedExplicit::None,
       /*InOverloadResolution=*/false,
-      /*CStyle=*/false, AllowObjCWritebackConversion,
+      /*CStyle=*/false, /*AllowObjCWritebackConversion=*/false,
       /*AllowObjCConversionOnExplicit=*/false);
   return PerformImplicitConversion(From, ToType, ICS, Action);
 }
@@ -2272,9 +2227,6 @@ static bool IsStandardConversion(Sema &S, Expr* From, QualType ToType,
     FromType = ToType.getUnqualifiedType();
   } else if (S.IsBlockPointerConversion(FromType, ToType, FromType)) {
     SCS.Second = ICK_Block_Pointer_Conversion;
-  } else if (AllowObjCWritebackConversion &&
-             S.ObjC().isObjCWritebackConversion(FromType, ToType, FromType)) {
-    SCS.Second = ICK_Writeback_Conversion;
   } else if (S.IsPointerConversion(From, FromType, ToType, InOverloadResolution,
                                    FromType, IncompatibleObjC)) {
     // Pointer conversions (C++ 4.10).
@@ -7178,98 +7130,6 @@ void Sema::AddOverloadCandidate(
     Candidate.DeductionFailure.Data = FailedAttr;
     return;
   }
-}
-
-ObjCMethodDecl *
-Sema::SelectBestMethod(Selector Sel, MultiExprArg Args, bool IsInstance,
-                       SmallVectorImpl<ObjCMethodDecl *> &Methods) {
-  if (Methods.size() <= 1)
-    return nullptr;
-
-  for (unsigned b = 0, e = Methods.size(); b < e; b++) {
-    bool Match = true;
-    ObjCMethodDecl *Method = Methods[b];
-    unsigned NumNamedArgs = Sel.getNumArgs();
-    // Method might have more arguments than selector indicates. This is due
-    // to addition of c-style arguments in method.
-    if (Method->param_size() > NumNamedArgs)
-      NumNamedArgs = Method->param_size();
-    if (Args.size() < NumNamedArgs)
-      continue;
-
-    for (unsigned i = 0; i < NumNamedArgs; i++) {
-      // We can't do any type-checking on a type-dependent argument.
-      if (Args[i]->isTypeDependent()) {
-        Match = false;
-        break;
-      }
-
-      ParmVarDecl *param = Method->parameters()[i];
-      Expr *argExpr = Args[i];
-      assert(argExpr && "SelectBestMethod(): missing expression");
-
-      // Strip the unbridged-cast placeholder expression off unless it's
-      // a consumed argument.
-      if (argExpr->hasPlaceholderType(BuiltinType::ARCUnbridgedCast) &&
-          !param->hasAttr<CFConsumedAttr>())
-        argExpr = ObjC().stripARCUnbridgedCast(argExpr);
-
-      // If the parameter is __unknown_anytype, move on to the next method.
-      if (param->getType() == Context.UnknownAnyTy) {
-        Match = false;
-        break;
-      }
-
-      ImplicitConversionSequence ConversionState
-        = TryCopyInitialization(*this, argExpr, param->getType(),
-                                /*SuppressUserConversions*/false,
-                                /*InOverloadResolution=*/true,
-                                /*AllowObjCWritebackConversion=*/
-                                getLangOpts().ObjCAutoRefCount,
-                                /*AllowExplicit*/false);
-      // This function looks for a reasonably-exact match, so we consider
-      // incompatible pointer conversions to be a failure here.
-      if (ConversionState.isBad() ||
-          (ConversionState.isStandard() &&
-           ConversionState.Standard.Second ==
-               ICK_Incompatible_Pointer_Conversion)) {
-        Match = false;
-        break;
-      }
-    }
-    // Promote additional arguments to variadic methods.
-    if (Match && Method->isVariadic()) {
-      for (unsigned i = NumNamedArgs, e = Args.size(); i < e; ++i) {
-        if (Args[i]->isTypeDependent()) {
-          Match = false;
-          break;
-        }
-        ExprResult Arg = DefaultVariadicArgumentPromotion(
-            Args[i], VariadicCallType::Method, nullptr);
-        if (Arg.isInvalid()) {
-          Match = false;
-          break;
-        }
-      }
-    } else {
-      // Check for extra arguments to non-variadic methods.
-      if (Args.size() != NumNamedArgs)
-        Match = false;
-      else if (Match && NumNamedArgs == 0 && Methods.size() > 1) {
-        // Special case when selectors have no argument. In this case, select
-        // one with the most general result type of 'id'.
-        for (unsigned b = 0, e = Methods.size(); b < e; b++) {
-          QualType ReturnT = Methods[b]->getReturnType();
-          if (ReturnT->isObjCIdType())
-            return Methods[b];
-        }
-      }
-    }
-
-    if (Match)
-      return Method;
-  }
-  return nullptr;
 }
 
 static bool convertArgsForAvailabilityChecks(
@@ -14233,8 +14093,7 @@ bool Sema::buildOverloadedCallSet(Scope *S, Expr *Fn,
   }
 #endif
 
-  UnbridgedCastsSet UnbridgedCasts;
-  if (checkArgPlaceholdersForOverload(*this, Args, UnbridgedCasts)) {
+  if (checkArgPlaceholdersForOverload(*this, Args)) {
     *Result = ExprError();
     return true;
   }
@@ -14264,10 +14123,6 @@ bool Sema::buildOverloadedCallSet(Scope *S, Expr *Fn,
     }
   }
 
-  if (CandidateSet->empty())
-    return false;
-
-  UnbridgedCasts.restore();
   return false;
 }
 
@@ -15525,8 +15380,7 @@ ExprResult Sema::CreateOverloadedArraySubscriptExpr(SourceLocation LLoc,
   }
 
   // Handle placeholders
-  UnbridgedCastsSet UnbridgedCasts;
-  if (checkArgPlaceholdersForOverload(*this, Args, UnbridgedCasts)) {
+  if (checkArgPlaceholdersForOverload(*this, Args)) {
     return ExprError();
   }
   // Build an empty overload set.
@@ -15757,8 +15611,7 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
     return CallExpr::Create(Context, MemExprE, Args, Context.VoidTy, VK_PRValue,
                             RParenLoc, CurFPFeatureOverrides());
 
-  UnbridgedCastsSet UnbridgedCasts;
-  if (checkArgPlaceholdersForOverload(*this, Args, UnbridgedCasts))
+  if (checkArgPlaceholdersForOverload(*this, Args))
     return ExprError();
 
   MemberExpr *MemExpr;
@@ -15771,7 +15624,6 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
     Method = cast<CXXMethodDecl>(MemExpr->getMemberDecl());
     FoundDecl = MemExpr->getFoundDecl();
     Qualifier = MemExpr->getQualifier();
-    UnbridgedCasts.restore();
   } else {
     UnresolvedMemberExpr *UnresExpr = cast<UnresolvedMemberExpr>(NakedMemExpr);
     Qualifier = UnresExpr->getQualifier();
@@ -15841,7 +15693,6 @@ ExprResult Sema::BuildCallToMemberFunction(Scope *S, Expr *MemExprE,
 
     DeclarationName DeclName = UnresExpr->getMemberName();
 
-    UnbridgedCasts.restore();
 
     OverloadCandidateSet::iterator Best;
     bool Succeeded = false;
@@ -16020,8 +15871,7 @@ Sema::BuildCallToObjectOfClassType(Scope *S, Expr *Obj,
     return ExprError();
   ExprResult Object = Obj;
 
-  UnbridgedCastsSet UnbridgedCasts;
-  if (checkArgPlaceholdersForOverload(*this, Args, UnbridgedCasts))
+  if (checkArgPlaceholdersForOverload(*this, Args))
     return ExprError();
 
   assert(Object.get()->getType()->isRecordType() &&
@@ -16169,7 +16019,6 @@ Sema::BuildCallToObjectOfClassType(Scope *S, Expr *Obj,
   if (Best == CandidateSet.end())
     return true;
 
-  UnbridgedCasts.restore();
 
   if (Best->Function == nullptr) {
     // Since there is no function declaration, this is one of the

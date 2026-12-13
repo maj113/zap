@@ -939,11 +939,6 @@ Decl *TemplateDeclInstantiator::VisitVarDecl(VarDecl *D,
                           D->getLocation(), D->getIdentifier(), TSI->getType(),
                           TSI, D->getStorageClass());
 
-  // In ARC, infer 'retaining' for variables of retainable type.
-  if (SemaRef.getLangOpts().ObjCAutoRefCount &&
-      SemaRef.ObjC().inferObjCARCLifetime(Var))
-    Var->setInvalidDecl();
-
   // Substitute the nested name specifier, if any.
   if (SubstQualifier(D, Var))
     return nullptr;

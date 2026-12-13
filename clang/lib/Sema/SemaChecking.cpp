@@ -12365,17 +12365,11 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
     OtherT = AT->getValueType();
   IntRange OtherTypeRange = IntRange::forValueOfType(S.Context, OtherT);
 
-  // Special case for ObjC BOOL on targets where its a typedef for a signed char
-  // (Namely, macOS). FIXME: IntRange::forValueOfType should do this.
-  bool IsObjCSignedCharBool = S.getLangOpts().ObjC &&
-                              S.ObjC().NSAPIObj->isObjCBOOLType(OtherT) &&
-                              OtherT->isSpecificBuiltinType(BuiltinType::SChar);
-
   // Whether we're treating Other as being a bool because of the form of
   // expression despite it having another type (typically 'int' in C).
   bool OtherIsBooleanDespiteType =
       !OtherT->isBooleanType() && Other->isKnownToHaveBooleanValue();
-  if (OtherIsBooleanDespiteType || IsObjCSignedCharBool)
+  if (OtherIsBooleanDespiteType)
     OtherTypeRange = *OtherValueRange = IntRange::forBoolType();
 
   // Check if all values in the range of possible values of this expression
@@ -12446,13 +12440,6 @@ static bool CheckTautologicalComparison(Sema &S, BinaryOperator *E,
         << RhsConstant << OtherValueRange->Width << OtherValueRange->NonNegative
         << E->getOpcodeStr() << OS.str() << *Result
         << E->getLHS()->getSourceRange() << E->getRHS()->getSourceRange();
-    return true;
-  }
-
-  if (IsObjCSignedCharBool) {
-    S.DiagRuntimeBehavior(E->getOperatorLoc(), E,
-                          S.PDiag(diag::warn_tautological_compare_objc_bool)
-                              << OS.str() << *Result);
     return true;
   }
 
@@ -12851,12 +12838,6 @@ static void DiagnoseFloatingImpCast(Sema &S, const Expr *E, QualType T,
   bool IsConstant =
     E->EvaluateAsFloat(Value, S.Context, Expr::SE_AllowSideEffects);
   if (!IsConstant) {
-    if (S.ObjC().isSignedCharBool(T)) {
-      return S.ObjC().adornBoolConversionDiagWithTernaryFixit(
-          E, S.Diag(CContext, diag::warn_impcast_float_to_objc_signed_char_bool)
-                 << E->getType());
-    }
-
     return DiagnoseImpCast(S, E, T, CContext,
                            diag::warn_impcast_float_integer, PruneWarnings);
   }
@@ -12877,12 +12858,6 @@ static void DiagnoseFloatingImpCast(Sema &S, const Expr *E, QualType T,
   unsigned precision = llvm::APFloat::semanticsPrecision(Value.getSemantics());
   precision = (precision * 59 + 195) / 196;
   Value.toString(PrettySourceValue, precision);
-
-  if (S.ObjC().isSignedCharBool(T) && IntegerValue != 0 && IntegerValue != 1) {
-    return S.ObjC().adornBoolConversionDiagWithTernaryFixit(
-        E, S.Diag(CContext, diag::warn_impcast_constant_value_to_objc_bool)
-               << PrettySourceValue);
-  }
 
   if (Result == llvm::APFloat::opOK && isExact) {
     if (IsLiteral) return;
@@ -13253,28 +13228,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
 
   CheckOverflowBehaviorTypeConversion(E, T, CC);
 
-  // If the we're converting a constant to an ObjC BOOL on a platform where BOOL
-  // is a typedef for signed char (macOS), then that constant value has to be 1
-  // or 0.
-  if (ObjC().isSignedCharBool(T) && Source->isIntegralType(Context)) {
-    Expr::EvalResult Result;
-    if (E->EvaluateAsInt(Result, getASTContext(), Expr::SE_AllowSideEffects)) {
-      if (Result.Val.getInt() != 1 && Result.Val.getInt() != 0) {
-        ObjC().adornBoolConversionDiagWithTernaryFixit(
-            E, Diag(CC, diag::warn_impcast_constant_value_to_objc_bool)
-                   << toString(Result.Val.getInt(), 10));
-      }
-      return;
-    }
-  }
-
-  // Check implicit casts from Objective-C collection literals to specialized
-  // collection types, e.g., NSArray<NSString *> *.
-  if (auto *ArrayLiteral = dyn_cast<ObjCArrayLiteral>(E))
-    ObjC().checkArrayLiteral(QualType(Target, 0), ArrayLiteral);
-  else if (auto *DictionaryLiteral = dyn_cast<ObjCDictionaryLiteral>(E))
-    ObjC().checkDictionaryLiteral(QualType(Target, 0), DictionaryLiteral);
-
   // Strip complex types.
   if (isa<ComplexType>(Source)) {
     if (!isa<ComplexType>(Target)) {
@@ -13570,12 +13523,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
   if (Target->isSpecificBuiltinType(BuiltinType::Bool))
     return;
 
-  if (ObjC().isSignedCharBool(T) && !Source->isCharType() &&
-      !E->isKnownToHaveBooleanValue(/*Semantic=*/false)) {
-    return ObjC().adornBoolConversionDiagWithTernaryFixit(
-        E, Diag(CC, diag::warn_impcast_int_to_objc_signed_char_bool)
-               << E->getType());
-  }
   std::optional<IntRange> LikelySourceRange = TryGetExprRange(
       Context, E, isConstantEvaluatedContext(), /*Approximate=*/true);
   if (!LikelySourceRange)
@@ -15915,124 +15862,6 @@ void Sema::CheckArrayAccess(const Expr *expr) {
         return;
       }
       default:
-        return;
-    }
-  }
-}
-
-static bool checkUnsafeAssignLiteral(Sema &S, SourceLocation Loc,
-                                     Expr *RHS, bool isProperty) {
-  // Check if RHS is an Objective-C object literal, which also can get
-  // immediately zapped in a weak reference.  Note that we explicitly
-  // allow ObjCStringLiterals, since those are designed to never really die.
-  RHS = RHS->IgnoreParenImpCasts();
-
-  // This enum needs to match with the 'select' in
-  // warn_objc_arc_literal_assign (off-by-1).
-  SemaObjC::ObjCLiteralKind Kind = S.ObjC().CheckLiteralKind(RHS);
-  if (Kind == SemaObjC::LK_String || Kind == SemaObjC::LK_None)
-    return false;
-
-  S.Diag(Loc, diag::warn_arc_literal_assign)
-    << (unsigned) Kind
-    << (isProperty ? 0 : 1)
-    << RHS->getSourceRange();
-
-  return true;
-}
-
-static bool checkUnsafeAssignObject(Sema &S, SourceLocation Loc,
-                                    Qualifiers::ObjCLifetime LT,
-                                    Expr *RHS, bool isProperty) {
-  // Strip off any implicit cast added to get to the one ARC-specific.
-  while (ImplicitCastExpr *cast = dyn_cast<ImplicitCastExpr>(RHS)) {
-    if (cast->getCastKind() == CK_ARCConsumeObject) {
-      S.Diag(Loc, diag::warn_arc_retained_assign)
-        << (LT == Qualifiers::OCL_ExplicitNone)
-        << (isProperty ? 0 : 1)
-        << RHS->getSourceRange();
-      return true;
-    }
-    RHS = cast->getSubExpr();
-  }
-
-  if (LT == Qualifiers::OCL_Weak &&
-      checkUnsafeAssignLiteral(S, Loc, RHS, isProperty))
-    return true;
-
-  return false;
-}
-
-bool Sema::checkUnsafeAssigns(SourceLocation Loc,
-                              QualType LHS, Expr *RHS) {
-  Qualifiers::ObjCLifetime LT = LHS.getObjCLifetime();
-
-  if (LT != Qualifiers::OCL_Weak && LT != Qualifiers::OCL_ExplicitNone)
-    return false;
-
-  if (checkUnsafeAssignObject(*this, Loc, LT, RHS, false))
-    return true;
-
-  return false;
-}
-
-void Sema::checkUnsafeExprAssigns(SourceLocation Loc,
-                              Expr *LHS, Expr *RHS) {
-  QualType LHSType;
-  // PropertyRef on LHS type need be directly obtained from
-  // its declaration as it has a PseudoType.
-  ObjCPropertyRefExpr *PRE
-    = dyn_cast<ObjCPropertyRefExpr>(LHS->IgnoreParens());
-  if (PRE && !PRE->isImplicitProperty()) {
-    const ObjCPropertyDecl *PD = PRE->getExplicitProperty();
-    if (PD)
-      LHSType = PD->getType();
-  }
-
-  if (LHSType.isNull())
-    LHSType = LHS->getType();
-
-  Qualifiers::ObjCLifetime LT = LHSType.getObjCLifetime();
-
-  if (LT == Qualifiers::OCL_Weak) {
-    if (!Diags.isIgnored(diag::warn_arc_repeated_use_of_weak, Loc))
-      getCurFunction()->markSafeWeakUse(LHS);
-  }
-
-  if (checkUnsafeAssigns(Loc, LHSType, RHS))
-    return;
-
-  // FIXME. Check for other life times.
-  if (LT != Qualifiers::OCL_None)
-    return;
-
-  if (PRE) {
-    if (PRE->isImplicitProperty())
-      return;
-    const ObjCPropertyDecl *PD = PRE->getExplicitProperty();
-    if (!PD)
-      return;
-
-    unsigned Attributes = PD->getPropertyAttributes();
-    if (Attributes & ObjCPropertyAttribute::kind_assign) {
-      // when 'assign' attribute was not explicitly specified
-      // by user, ignore it and rely on property type itself
-      // for lifetime info.
-      unsigned AsWrittenAttr = PD->getPropertyAttributesAsWritten();
-      if (!(AsWrittenAttr & ObjCPropertyAttribute::kind_assign) &&
-          LHSType->isObjCRetainableType())
-        return;
-
-      while (ImplicitCastExpr *cast = dyn_cast<ImplicitCastExpr>(RHS)) {
-        if (cast->getCastKind() == CK_ARCConsumeObject) {
-          Diag(Loc, diag::warn_arc_retained_property_assign)
-          << RHS->getSourceRange();
-          return;
-        }
-        RHS = cast->getSubExpr();
-      }
-    } else if (Attributes & ObjCPropertyAttribute::kind_weak) {
-      if (checkUnsafeAssignObject(*this, Loc, Qualifiers::OCL_Weak, RHS, true))
         return;
     }
   }

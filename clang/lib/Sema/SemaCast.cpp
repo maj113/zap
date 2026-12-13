@@ -23,7 +23,7 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/Initialization.h"
-#include "clang/Sema/SemaObjC.h"
+#include "clang/Sema/Sema.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include <set>
@@ -59,7 +59,7 @@ namespace {
       : Self(S), SrcExpr(src), DestType(destType),
         ResultType(destType.getNonLValueExprType(S.Context)),
         ValueKind(Expr::getValueKindForType(destType)),
-        Kind(CK_Dependent), IsARCUnbridgedCast(false) {
+        Kind(CK_Dependent) {
 
       // C++ [expr.type]/8.2.2:
       //   If a pr-value initially has the type cv-T, where T is a
@@ -93,7 +93,6 @@ namespace {
     CastKind Kind;
     BuiltinType::Kind PlaceholderKind;
     CXXCastPath BasePath;
-    bool IsARCUnbridgedCast;
 
     struct OpRangeType {
       SourceLocation Locations[3];
@@ -147,14 +146,6 @@ namespace {
     /// Complete an apparently-successful cast operation that yields
     /// the given expression.
     ExprResult complete(CastExpr *castExpr) {
-      // If this is an unbridged cast, wrap the result in an implicit
-      // cast that yields the unbridged-cast placeholder type.
-      if (IsARCUnbridgedCast) {
-        castExpr = ImplicitCastExpr::Create(
-            Self.Context, Self.Context.ARCUnbridgedCastTy, CK_Dependent,
-            castExpr, nullptr, castExpr->getValueKind(),
-            Self.CurFPFeatureOverrides());
-      }
       updatePartOfExplicitCastFlags(castExpr);
       return castExpr;
     }
@@ -182,18 +173,6 @@ namespace {
 
     void checkCastAlign() {
       Self.CheckCastAlign(SrcExpr.get(), DestType, OpRange);
-    }
-
-    void checkObjCConversion(CheckedConversionKind CCK,
-                             bool IsReinterpretCast = false) {
-      assert(Self.getLangOpts().allowsNonTrivialObjCLifetimeQualifiers());
-
-      Expr *src = SrcExpr.get();
-      if (Self.ObjC().CheckObjCConversion(
-              OpRange, DestType, src, CCK, true, false, BO_PtrMemD,
-              IsReinterpretCast) == SemaObjC::ACR_unbridged)
-        IsARCUnbridgedCast = true;
-      SrcExpr = src;
     }
 
     void checkQualifiedDestType() {
@@ -1256,9 +1235,6 @@ void CastOperation::CheckReinterpretCast() {
   }
 
   if (isValidCast(tcr)) {
-    if (Self.getLangOpts().allowsNonTrivialObjCLifetimeQualifiers())
-      checkObjCConversion(CheckedConversionKind::OtherCast,
-                          /*IsReinterpretCast=*/true);
     DiagnoseReinterpretUpDownCast(Self, SrcExpr.get(), DestType, OpRange);
 
     if (unsigned DiagID = checkCastFunctionType(Self, SrcExpr, DestType))
@@ -1330,8 +1306,6 @@ void CastOperation::CheckStaticCast() {
   if (isValidCast(tcr)) {
     if (Kind == CK_BitCast)
       checkCastAlign();
-    if (Self.getLangOpts().allowsNonTrivialObjCLifetimeQualifiers())
-      checkObjCConversion(CheckedConversionKind::OtherCast);
   } else {
     SrcExpr = ExprError();
   }
@@ -1543,12 +1517,6 @@ static TryCastResult TryStaticCast(Sema &Self, ExprResult &SrcExpr,
     Kind = CK_BitCast;
     return TC_Success;
   }
-  // Allow ns-pointer to cf-pointer conversion in either direction
-  // with static casts.
-  if (!CStyle &&
-      Self.ObjC().CheckTollFreeBridgeStaticCast(DestType, SrcExpr.get(), Kind))
-    return TC_Success;
-
   // See if it looks like the user is trying to convert between
   // related record types, and select a better diagnostic if so.
   if (const auto *SrcPointer = SrcType->getAs<PointerType>())
@@ -2509,8 +2477,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
     }
   } else if (IsLValueCast) {
     Kind = CK_LValueBitCast;
-  } else if (DestType->isObjCObjectPointerType()) {
-    Kind = Self.ObjC().PrepareCastToObjCObjectPointer(SrcExpr);
   } else if (DestType->isBlockPointerType()) {
     if (!SrcType->isBlockPointerType()) {
       Kind = CK_AnyPointerToBlockPointerCast;
@@ -2675,10 +2641,6 @@ void CastOperation::CheckCXXCStyleCast(bool FunctionalStyle,
         return;
     }
   }
-
-  if (Self.getLangOpts().allowsNonTrivialObjCLifetimeQualifiers() &&
-      isValidCast(tcr))
-    checkObjCConversion(CCK);
 
   if (tcr != TC_Success && msg != 0) {
     if (SrcExpr.get()->getType() == Self.Context.OverloadTy) {
@@ -2992,37 +2954,6 @@ void CastOperation::CheckCStyleCast() {
       else
         Diag = diag::warn_pointer_to_int_cast;
       Self.Diag(OpRange.getBegin(), Diag) << SrcType << DestType << OpRange;
-    }
-  }
-
-  // ARC imposes extra restrictions on casts.
-  if (Self.getLangOpts().allowsNonTrivialObjCLifetimeQualifiers()) {
-    checkObjCConversion(CheckedConversionKind::CStyleCast);
-    if (SrcExpr.isInvalid())
-      return;
-
-    const PointerType *CastPtr = DestType->getAs<PointerType>();
-    if (Self.getLangOpts().ObjCAutoRefCount && CastPtr) {
-      if (const PointerType *ExprPtr = SrcType->getAs<PointerType>()) {
-        Qualifiers CastQuals = CastPtr->getPointeeType().getQualifiers();
-        Qualifiers ExprQuals = ExprPtr->getPointeeType().getQualifiers();
-        if (CastPtr->getPointeeType()->isObjCLifetimeType() &&
-            ExprPtr->getPointeeType()->isObjCLifetimeType() &&
-            !CastQuals.compatiblyIncludesObjCLifetime(ExprQuals)) {
-          Self.Diag(SrcExpr.get()->getBeginLoc(),
-                    diag::err_typecheck_incompatible_ownership)
-              << SrcType << DestType << AssignmentAction::Casting
-              << SrcExpr.get()->getSourceRange();
-          return;
-        }
-      }
-    } else if (!Self.ObjC().CheckObjCARCUnavailableWeakConversion(DestType,
-                                                                  SrcType)) {
-      Self.Diag(SrcExpr.get()->getBeginLoc(),
-                diag::err_arc_convesion_of_weak_unavailable)
-          << 1 << SrcType << DestType << SrcExpr.get()->getSourceRange();
-      SrcExpr = ExprError();
-      return;
     }
   }
 
