@@ -431,11 +431,6 @@ public:
   /// function.  Used by MachineRegisterInfo::isConstantPhysReg().
   virtual bool isConstantPhysReg(MCRegister PhysReg) const { return false; }
 
-  /// Returns true if the register class is considered divergent.
-  virtual bool isDivergentRegClass(const TargetRegisterClass *RC) const {
-    return false;
-  }
-
   /// Returns true if MachineLoopInfo should analyze the given physreg
   /// for loop invariance.
   virtual bool shouldAnalyzePhysregInMachineLoopInfo(MCRegister R) const {

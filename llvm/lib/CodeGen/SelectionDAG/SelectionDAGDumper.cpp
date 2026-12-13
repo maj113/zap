@@ -1057,8 +1057,6 @@ void SDNode::print_details(raw_ostream &OS, const SelectionDAG *G) const {
 
     if (getNodeId() != -1)
       OS << " [ID=" << getNodeId() << ']';
-    if (!(isa<ConstantSDNode>(this) || (isa<ConstantFPSDNode>(this))))
-      OS << " # D:" << isDivergent();
 
     if (G && !G->GetDbgValues(this).empty()) {
       OS << " [NoOfDbgValues=" << G->GetDbgValues(this).size() << ']';
@@ -1314,9 +1312,6 @@ LLVM_DUMP_METHOD void SDNode::dumprFull(const SelectionDAG *G) const {
 
 void SDNode::print(raw_ostream &OS, const SelectionDAG *G) const {
   printr(OS, G);
-  // Under VerboseDAGDumping divergence will be printed always.
-  if (isDivergent() && !VerboseDAGDumping)
-    OS << " # D:1";
   for (unsigned i = 0, e = getNumOperands(); i != e; ++i) {
     if (i) OS << ", "; else OS << " ";
     printOperand(OS, G, getOperand(i));

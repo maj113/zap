@@ -1450,7 +1450,7 @@ SelectionDAG::SelectionDAG(const TargetMachine &tm, CodeGenOptLevel OL)
 void SelectionDAG::init(MachineFunction &NewMF,
                         const TargetLibraryInfo *LibraryInfo,
                         const LibcallLoweringInfo *LibcallsInfo,
-                        UniformityInfo *NewUA, ProfileSummaryInfo *PSIin,
+                        ProfileSummaryInfo *PSIin,
                         BlockFrequencyInfo *BFIin,
                         FunctionVarLocs const *VarLocs) {
   MF = &NewMF;
@@ -1459,7 +1459,6 @@ void SelectionDAG::init(MachineFunction &NewMF,
   LibInfo = LibraryInfo;
   Libcalls = LibcallsInfo;
   Context = &MF->getFunction().getContext();
-  UA = NewUA;
   PSI = PSIin;
   BFI = BFIin;
   FnVarLocs = VarLocs;
@@ -2392,7 +2391,6 @@ SDValue SelectionDAG::getRegister(Register Reg, EVT VT) {
     return SDValue(E, 0);
 
   auto *N = newSDNode<RegisterSDNode>(Reg, VTs);
-  N->SDNodeBits.IsDivergent = TLI->isSDNodeSourceOfDivergence(N, FLI, UA);
   CSEMap.insert(N, InsertToken);
   InsertNode(N);
   return SDValue(N, 0);
@@ -12404,7 +12402,6 @@ SDNode *SelectionDAG::UpdateNodeOperands(SDNode *N, SDValue Op) {
   // Now we update the operands.
   N->OperandList[0].set(Op);
 
-  updateDivergence(N);
   // If this gets put into a CSE map, add it.
   if (InsertToken)
     CSEMap.insert(N, InsertToken);
@@ -12434,7 +12431,6 @@ SDNode *SelectionDAG::UpdateNodeOperands(SDNode *N, SDValue Op1, SDValue Op2) {
   if (N->OperandList[1] != Op2)
     N->OperandList[1].set(Op2);
 
-  updateDivergence(N);
   // If this gets put into a CSE map, add it.
   if (InsertToken)
     CSEMap.insert(N, InsertToken);
@@ -12486,7 +12482,6 @@ UpdateNodeOperands(SDNode *N, ArrayRef<SDValue> Ops) {
     if (N->OperandList[i] != Ops[i])
       N->OperandList[i].set(Ops[i]);
 
-  updateDivergence(N);
   // If this gets put into a CSE map, add it.
   if (InsertToken)
     CSEMap.insert(N, InsertToken);
@@ -13283,8 +13278,6 @@ void SelectionDAG::ReplaceAllUsesWith(SDValue FromN, SDValue To) {
       SDUse &Use = *UI;
       ++UI;
       Use.set(To);
-      if (To->isDivergent() != From->isDivergent())
-        updateDivergence(User);
     } while (UI != UE && UI->getUser() == User);
     // Now that we have modified User, add it back to the CSE maps.  If it
     // already exists there, recursively merge the results together.
@@ -13341,8 +13334,6 @@ void SelectionDAG::ReplaceAllUsesWith(SDNode *From, SDNode *To) {
       SDUse &Use = *UI;
       ++UI;
       Use.setNode(To);
-      if (To->isDivergent() != From->isDivergent())
-        updateDivergence(User);
     } while (UI != UE && UI->getUser() == User);
 
     // Now that we have modified User, add it back to the CSE maps.  If it
@@ -13383,20 +13374,14 @@ void SelectionDAG::ReplaceAllUsesWith(SDNode *From, const SDValue *To) {
 
     // A user can appear in a use list multiple times, and when this happens the
     // uses are usually next to each other in the list.  To help reduce the
-    // number of CSE and divergence recomputations, process all the uses of this
-    // user that we can find this way.
-    bool To_IsDivergent = false;
+    // number of CSE recomputations, process all the uses of this user that we
+    // can find this way.
     do {
       SDUse &Use = *UI;
       const SDValue &ToOp = To[Use.getResNo()];
       ++UI;
       Use.set(ToOp);
-      if (ToOp.getValueType() != MVT::Other)
-        To_IsDivergent |= ToOp->isDivergent();
     } while (UI != UE && UI->getUser() == User);
-
-    if (To_IsDivergent != From->isDivergent())
-      updateDivergence(User);
 
     // Now that we have modified User, add it back to the CSE maps.  If it
     // already exists there, recursively merge the results together.
@@ -13456,8 +13441,6 @@ void SelectionDAG::ReplaceAllUsesOfValueWith(SDValue From, SDValue To){
 
       ++UI;
       Use.set(To);
-      if (To->isDivergent() != From->isDivergent())
-        updateDivergence(User);
     } while (UI != UE && UI->getUser() == User);
     // We are iterating over all uses of the From node, so if a use
     // doesn't use the specific value, no changes are made.
@@ -13507,80 +13490,6 @@ public:
 };
 
 } // end anonymous namespace
-
-/// Return true if a glue output should propagate divergence information.
-static bool gluePropagatesDivergence(const SDNode *Node) {
-  switch (Node->getOpcode()) {
-  case ISD::CopyFromReg:
-  case ISD::CopyToReg:
-    return false;
-  default:
-    return true;
-  }
-
-  llvm_unreachable("covered opcode switch");
-}
-
-bool SelectionDAG::calculateDivergence(SDNode *N) {
-  if (TLI->isSDNodeAlwaysUniform(N)) {
-    assert(!TLI->isSDNodeSourceOfDivergence(N, FLI, UA) &&
-           "Conflicting divergence information!");
-    return false;
-  }
-  if (TLI->isSDNodeSourceOfDivergence(N, FLI, UA))
-    return true;
-  for (const auto &Op : N->ops()) {
-    EVT VT = Op.getValueType();
-
-    // Skip Chain. It does not carry divergence.
-    if (VT != MVT::Other && Op.getNode()->isDivergent() &&
-        (VT != MVT::Glue || gluePropagatesDivergence(Op.getNode())))
-      return true;
-  }
-  return false;
-}
-
-void SelectionDAG::updateDivergence(SDNode *N) {
-  SmallVector<SDNode *, 16> Worklist(1, N);
-  do {
-    N = Worklist.pop_back_val();
-    bool IsDivergent = calculateDivergence(N);
-    if (N->SDNodeBits.IsDivergent != IsDivergent) {
-      N->SDNodeBits.IsDivergent = IsDivergent;
-      llvm::append_range(Worklist, N->users());
-    }
-  } while (!Worklist.empty());
-}
-
-void SelectionDAG::CreateTopologicalOrder(std::vector<SDNode *> &Order) {
-  DenseMap<SDNode *, unsigned> Degree;
-  Order.reserve(AllNodes.size());
-  for (auto &N : allnodes()) {
-    unsigned NOps = N.getNumOperands();
-    Degree[&N] = NOps;
-    if (0 == NOps)
-      Order.push_back(&N);
-  }
-  for (size_t I = 0; I != Order.size(); ++I) {
-    SDNode *N = Order[I];
-    for (auto *U : N->users()) {
-      unsigned &UnsortedOps = Degree[U];
-      if (0 == --UnsortedOps)
-        Order.push_back(U);
-    }
-  }
-}
-
-#if !defined(NDEBUG) && LLVM_ENABLE_ABI_BREAKING_CHECKS
-void SelectionDAG::VerifyDAGDivergence() {
-  std::vector<SDNode *> TopoOrder;
-  CreateTopologicalOrder(TopoOrder);
-  for (auto *N : TopoOrder) {
-    assert(calculateDivergence(N) == N->isDivergent() &&
-           "Divergence bit inconsistency detected");
-  }
-}
-#endif
 
 /// ReplaceAllUsesOfValuesWith - Replace any uses of From with To, leaving
 /// uses of other values produced by From.getNode() alone.  The same value
@@ -15245,25 +15154,12 @@ void SelectionDAG::createOperands(SDNode *Node, ArrayRef<SDValue> Vals) {
   SDUse *Ops = OperandRecycler.allocate(
       ArrayRecycler<SDUse>::Capacity::get(Vals.size()), OperandAllocator);
 
-  bool IsDivergent = false;
   for (unsigned I = 0; I != Vals.size(); ++I) {
     Ops[I].setUser(Node);
     Ops[I].setInitial(Vals[I]);
-    EVT VT = Ops[I].getValueType();
-
-    // Skip Chain. It does not carry divergence.
-    if (VT != MVT::Other &&
-        (VT != MVT::Glue || gluePropagatesDivergence(Ops[I].getNode())) &&
-        Ops[I].getNode()->isDivergent()) {
-      IsDivergent = true;
-    }
   }
   Node->NumOperands = Vals.size();
   Node->OperandList = Ops;
-  if (!TLI->isSDNodeAlwaysUniform(Node)) {
-    IsDivergent |= TLI->isSDNodeSourceOfDivergence(Node, FLI, UA);
-    Node->SDNodeBits.IsDivergent = IsDivergent;
-  }
   checkForCycles(Node);
 }
 
