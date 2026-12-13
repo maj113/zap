@@ -308,12 +308,9 @@ WritableMemoryBuffer::getNewUninitMemBuffer(size_t Size,
   if (RealLen <= Size) // Check for rollover.
     return nullptr;
   // We use a call to malloc() rather than a call to a non-throwing operator
-  // new() because LLVM unconditionally installs an out of memory new handler
-  // when exceptions are disabled. This new handler intentionally crashes to
-  // aid with debugging, but that makes non-throwing new calls unhelpful.
-  // See MemoryBufferMem::operator delete() for the paired call to free(), and
-  // llvm::install_out_of_memory_new_handler() for the installation of the
-  // custom new handler.
+  // new() because Zap's operator new reports a failed allocation as a fatal
+  // error (Support/Runtime.cpp). See MemoryBufferMem::operator delete() for
+  // the paired call to free().
   char *Mem = static_cast<char *>(std::malloc(RealLen));
   if (!Mem)
     return nullptr;
