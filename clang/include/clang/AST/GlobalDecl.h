@@ -43,7 +43,7 @@ enum class DynamicInitKind : unsigned {
 ///
 /// When a new type of GlobalDecl is added, the following places should
 /// be updated to convert a Decl* to a GlobalDecl:
-/// PredefinedExpr::ComputeName() in lib/AST/Expr.cpp.
+/// PredefinedExpr::printName() in lib/AST/Expr.cpp.
 /// getParentOfLocalEntity() in lib/AST/ItaniumMangle.cpp
 /// ASTNameGenerator::Implementation::writeFuncOrVarName in lib/AST/Mangle.cpp
 ///

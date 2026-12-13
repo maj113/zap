@@ -2115,9 +2115,11 @@ public:
     return getIdentKindName(getIdentKind());
   }
 
-  static std::string ComputeName(PredefinedIdentKind IK,
-                                 const Decl *CurrentDecl,
-                                 bool ForceElaboratedPrinting = false);
+  /// Prints the value of the predefined identifier \p IK (__func__,
+  /// __PRETTY_FUNCTION__, ...) for \p CurrentDecl.
+  static void printName(raw_ostream &OS, PredefinedIdentKind IK,
+                        const Decl *CurrentDecl,
+                        bool ForceElaboratedPrinting = false);
 
   SourceLocation getBeginLoc() const { return getLocation(); }
   SourceLocation getEndLoc() const { return getLocation(); }

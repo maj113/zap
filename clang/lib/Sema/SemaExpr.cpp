@@ -2165,10 +2165,11 @@ Sema::ExpandFunctionLocalPredefinedMacros(ArrayRef<Token> Toks,
     } else {
       Exp.setKind(tok::string_literal);
     }
-    OS << '"'
-       << Lexer::Stringify(PredefinedExpr::ComputeName(
-              getPredefinedExprKind(Tok.getKind()), CurrentDecl))
-       << '"';
+    SmallString<256> Name;
+    llvm::raw_svector_ostream NameOS(Name);
+    PredefinedExpr::printName(NameOS, getPredefinedExprKind(Tok.getKind()),
+                              CurrentDecl);
+    OS << '"' << Lexer::Stringify(Name.str()) << '"';
     PP.CreateString(OS.str(), Exp, Tok.getLocation(), Tok.getEndLoc());
   }
   return ExpandedToks;
@@ -3559,9 +3560,10 @@ ExprResult Sema::BuildPredefinedExpr(SourceLocation Loc,
     // the string.
     bool ForceElaboratedPrinting =
         IK == PredefinedIdentKind::Function && getLangOpts().MSVCCompat;
-    auto Str =
-        PredefinedExpr::ComputeName(IK, currentDecl, ForceElaboratedPrinting);
-    unsigned Length = Str.length();
+    SmallString<256> Str;
+    llvm::raw_svector_ostream StrOS(Str);
+    PredefinedExpr::printName(StrOS, IK, currentDecl, ForceElaboratedPrinting);
+    unsigned Length = Str.size();
 
     llvm::APInt LengthI(32, Length + 1);
     if (IK == PredefinedIdentKind::LFunction ||
