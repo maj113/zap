@@ -63,20 +63,6 @@ using namespace llvm;
 using namespace reassociate;
 using namespace PatternMatch;
 
-#ifndef NDEBUG
-/// Print out the expression identified in the Ops list.
-static void PrintOps(Instruction *I, const SmallVectorImpl<ValueEntry> &Ops) {
-  Module *M = I->getModule();
-  dbgs() << Instruction::getOpcodeName(I->getOpcode()) << " "
-       << *Ops[0].Op->getType() << '\t';
-  for (const ValueEntry &Op : Ops) {
-    dbgs() << "[ ";
-    Op.Op->printAsOperand(dbgs(), false, M);
-    dbgs() << ", #" << Op.Rank << "] ";
-  }
-}
-#endif
-
 /// Utility class representing a non-constant Xor-operand. We classify
 /// non-constant Xor-Operands into two categories:
 ///  C1) The operand is in the form "X & C", where C is a constant and C != ~0

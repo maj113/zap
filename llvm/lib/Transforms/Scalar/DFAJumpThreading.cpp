@@ -345,13 +345,6 @@ typedef DenseMap<BasicBlock *, CloneList> DuplicateBlockMap;
 // information is needed when restoring SSA form after cloning blocks.
 typedef MapVector<Instruction *, std::vector<Instruction *>> DefMap;
 
-inline raw_ostream &operator<<(raw_ostream &OS, const PathType &Path) {
-  auto BBNames = llvm::map_range(
-      Path, [](const BasicBlock *BB) { return BB->getNameOrAsOperand(); });
-  OS << "< " << llvm::join(BBNames, ", ") << " >";
-  return OS;
-}
-
 namespace {
 /// ThreadingPath is a path in the control flow of a loop that can be threaded
 /// by cloning necessary basic blocks and replacing conditional branches with
@@ -383,23 +376,12 @@ struct ThreadingPath {
     llvm::append_range(Path, llvm::drop_begin(OtherPath));
   }
 
-  void print(raw_ostream &OS) const {
-    OS << Path << " [ " << ExitVal << ", " << DBB->getNameOrAsOperand() << " ]";
-  }
-
 private:
   PathType Path;
   APInt ExitVal;
   const BasicBlock *DBB = nullptr;
   bool IsExitValSet = false;
 };
-
-#ifndef NDEBUG
-inline raw_ostream &operator<<(raw_ostream &OS, const ThreadingPath &TPath) {
-  TPath.print(OS);
-  return OS;
-}
-#endif
 
 struct MainSwitch {
   MainSwitch(const ScalarOptions &Opts, SwitchInst *SI, LoopInfo *LI,
