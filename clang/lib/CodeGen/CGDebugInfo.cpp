@@ -1469,7 +1469,8 @@ llvm::DIType *CGDebugInfo::CreateType(const TemplateSpecializationType *Ty,
 
     llvm::DIDerivedType *AliasTy = DBuilder.createTemplateAlias(
         Src, Name, getOrCreateFile(Loc), getLineNumber(Loc),
-        getDeclContextDescriptor(AliasDecl), CollectTemplateParams(Args, Unit));
+        getDeclContextDescriptor(AliasDecl),
+        CollectTemplateParams(&Args, Unit));
     return AliasTy;
   }
 
@@ -2392,11 +2393,11 @@ void CGDebugInfo::CollectCXXBasesAux(
 }
 
 llvm::DINodeArray
-CGDebugInfo::CollectTemplateParams(std::optional<TemplateArgs> OArgs,
+CGDebugInfo::CollectTemplateParams(const TemplateArgs *OArgs,
                                    llvm::DIFile *Unit) {
   if (!OArgs)
     return llvm::DINodeArray();
-  TemplateArgs &Args = *OArgs;
+  const TemplateArgs &Args = *OArgs;
   SmallVector<llvm::Metadata *, 16> TemplateParams;
   for (unsigned i = 0, e = Args.Args.size(); i != e; ++i) {
     const TemplateArgument &TA = Args.Args[i];
@@ -2495,11 +2496,12 @@ CGDebugInfo::CollectTemplateParams(std::optional<TemplateArgs> OArgs,
           TheCU, Name, nullptr, QualName, defaultParameter));
       break;
     }
-    case TemplateArgument::Pack:
+    case TemplateArgument::Pack: {
+      TemplateArgs PackArgs = {nullptr, TA.getPackAsArray()};
       TemplateParams.push_back(DBuilder.createTemplateParameterPack(
-          TheCU, Name, nullptr,
-          CollectTemplateParams({{nullptr, TA.getPackAsArray()}}, Unit)));
+          TheCU, Name, nullptr, CollectTemplateParams(&PackArgs, Unit)));
       break;
+    }
     case TemplateArgument::Expression: {
       const Expr *E = TA.getAsExpr();
       QualType T = E->getType();
@@ -2521,32 +2523,33 @@ CGDebugInfo::CollectTemplateParams(std::optional<TemplateArgs> OArgs,
   return DBuilder.getOrCreateArray(TemplateParams);
 }
 
-std::optional<CGDebugInfo::TemplateArgs>
-CGDebugInfo::GetTemplateArgs(const FunctionDecl *FD) const {
+bool CGDebugInfo::GetTemplateArgs(const FunctionDecl *FD,
+                                  TemplateArgs &Args) const {
   if (FD->getTemplatedKind() ==
       FunctionDecl::TK_FunctionTemplateSpecialization) {
     const TemplateParameterList *TList = FD->getTemplateSpecializationInfo()
                                              ->getTemplate()
                                              ->getTemplateParameters();
-    return {{TList, FD->getTemplateSpecializationArgs()->asArray()}};
+    Args = {TList, FD->getTemplateSpecializationArgs()->asArray()};
+    return true;
   }
-  return std::nullopt;
+  return false;
 }
-std::optional<CGDebugInfo::TemplateArgs>
-CGDebugInfo::GetTemplateArgs(const VarDecl *VD) const {
+bool CGDebugInfo::GetTemplateArgs(const VarDecl *VD,
+                                  TemplateArgs &Args) const {
   // Always get the full list of parameters, not just the ones from the
   // specialization. A partial specialization may have fewer parameters than
   // there are arguments.
   auto *TS = dyn_cast<VarTemplateSpecializationDecl>(VD);
   if (!TS)
-    return std::nullopt;
+    return false;
   VarTemplateDecl *T = TS->getSpecializedTemplate();
   const TemplateParameterList *TList = T->getTemplateParameters();
-  auto TA = TS->getTemplateArgs().asArray();
-  return {{TList, TA}};
+  Args = {TList, TS->getTemplateArgs().asArray()};
+  return true;
 }
-std::optional<CGDebugInfo::TemplateArgs>
-CGDebugInfo::GetTemplateArgs(const RecordDecl *RD) const {
+bool CGDebugInfo::GetTemplateArgs(const RecordDecl *RD,
+                                  TemplateArgs &Args) const {
   if (auto *TSpecial = dyn_cast<ClassTemplateSpecializationDecl>(RD)) {
     // Always get the full list of parameters, not just the ones from the
     // specialization. A partial specialization may have fewer parameters than
@@ -2554,25 +2557,32 @@ CGDebugInfo::GetTemplateArgs(const RecordDecl *RD) const {
     TemplateParameterList *TPList =
         TSpecial->getSpecializedTemplate()->getTemplateParameters();
     const TemplateArgumentList &TAList = TSpecial->getTemplateArgs();
-    return {{TPList, TAList.asArray()}};
+    Args = {TPList, TAList.asArray()};
+    return true;
   }
-  return std::nullopt;
+  return false;
 }
 
 llvm::DINodeArray
 CGDebugInfo::CollectFunctionTemplateParams(const FunctionDecl *FD,
                                            llvm::DIFile *Unit) {
-  return CollectTemplateParams(GetTemplateArgs(FD), Unit);
+  TemplateArgs Args;
+  return CollectTemplateParams(GetTemplateArgs(FD, Args) ? &Args : nullptr,
+                               Unit);
 }
 
 llvm::DINodeArray CGDebugInfo::CollectVarTemplateParams(const VarDecl *VL,
                                                         llvm::DIFile *Unit) {
-  return CollectTemplateParams(GetTemplateArgs(VL), Unit);
+  TemplateArgs Args;
+  return CollectTemplateParams(GetTemplateArgs(VL, Args) ? &Args : nullptr,
+                               Unit);
 }
 
 llvm::DINodeArray CGDebugInfo::CollectCXXTemplateParams(const RecordDecl *RD,
                                                         llvm::DIFile *Unit) {
-  return CollectTemplateParams(GetTemplateArgs(RD), Unit);
+  TemplateArgs Args;
+  return CollectTemplateParams(GetTemplateArgs(RD, Args) ? &Args : nullptr,
+                               Unit);
 }
 
 void CGDebugInfo::CollectBTFDeclTagAnnotations(
@@ -5604,19 +5614,20 @@ std::string CGDebugInfo::GetName(const Decl *D, bool Qualified,
   if (!CGM.getCodeGenOpts().hasReducedDebugInfo())
     TemplateNamesKind = llvm::codegenoptions::DebugTemplateNamesKind::Full;
 
-  std::optional<TemplateArgs> Args;
+  TemplateArgs Args;
+  bool HasArgs = false;
 
   bool IsOperatorOverload = false; // isa<CXXConversionDecl>(ND);
   if (auto *RD = dyn_cast<CXXRecordDecl>(ND)) {
-    Args = GetTemplateArgs(RD);
+    HasArgs = GetTemplateArgs(RD, Args);
   } else if (auto *FD = dyn_cast<FunctionDecl>(ND)) {
-    Args = GetTemplateArgs(FD);
+    HasArgs = GetTemplateArgs(FD, Args);
     auto NameKind = ND->getDeclName().getNameKind();
     IsOperatorOverload |=
         NameKind == DeclarationName::CXXOperatorName ||
         NameKind == DeclarationName::CXXConversionFunctionName;
   } else if (auto *VD = dyn_cast<VarDecl>(ND)) {
-    Args = GetTemplateArgs(VD);
+    HasArgs = GetTemplateArgs(VD, Args);
   }
 
   // A conversion operator presents complications/ambiguity if there's a
@@ -5641,7 +5652,7 @@ std::string CGDebugInfo::GetName(const Decl *D, bool Qualified,
   // reconstituted but would require a bit more nuance about detecting the
   // difference between these different operators during that rebuilding.
   bool Reconstitutable =
-      Args && HasReconstitutableArgs(Args->Args) && !IsOperatorOverload;
+      HasArgs && HasReconstitutableArgs(Args.Args) && !IsOperatorOverload;
 
   PrintingPolicy PP = getPrintingPolicy();
 
@@ -5665,8 +5676,8 @@ std::string CGDebugInfo::GetName(const Decl *D, bool Qualified,
 
     if (Mangled) {
       OS << "|";
-      printTemplateArgumentList(OS, Args->Args, PP);
-      printTemplateArgumentList(EncodedOriginalNameOS, Args->Args, PP);
+      printTemplateArgumentList(OS, Args.Args, PP);
+      printTemplateArgumentList(EncodedOriginalNameOS, Args.Args, PP);
 #ifndef NDEBUG
       std::string CanonicalOriginalName;
       llvm::raw_string_ostream OriginalOS(CanonicalOriginalName);
