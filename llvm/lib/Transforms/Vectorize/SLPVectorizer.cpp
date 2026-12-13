@@ -2993,101 +2993,6 @@ private:
       return Scalars[Mask[Idx]];
     }
 
-#ifndef NDEBUG
-    /// Debug printer.
-    LLVM_DUMP_METHOD void dump() const {
-      dbgs() << Idx << ".\n";
-      for (unsigned OpI = 0, OpE = Operands.size(); OpI != OpE; ++OpI) {
-        dbgs() << "Operand " << OpI << ":\n";
-        for (const Value *V : Operands[OpI])
-          dbgs().indent(2) << *V << "\n";
-      }
-      dbgs() << "Scalars: \n";
-      for (Value *V : Scalars) {
-        dbgs().indent(2) << *V
-                         << ((S && S.isExpandedBinOp(V)) ? " [[Expanded]]\n"
-                                                         : "\n");
-      }
-      dbgs() << "State: ";
-      if (S && hasCopyableElements())
-        dbgs() << "[[Copyable]] ";
-      switch (State) {
-      case Vectorize:
-        if (InterleaveFactor > 0) {
-          dbgs() << "Vectorize with interleave factor " << InterleaveFactor
-                 << "\n";
-        } else {
-          dbgs() << "Vectorize\n";
-        }
-        break;
-      case ScatterVectorize:
-        dbgs() << "ScatterVectorize\n";
-        break;
-      case StridedVectorize:
-        dbgs() << "StridedVectorize\n";
-        break;
-      case ExpandVectorize:
-        dbgs() << "ExpandVectorize\n";
-        break;
-      case CompressVectorize:
-        dbgs() << "CompressVectorize\n";
-        break;
-      case BlendedLoadVectorize:
-        dbgs() << "BlendedLoadVectorize\n";
-        break;
-      case NeedToGather:
-        dbgs() << "NeedToGather\n";
-        break;
-      case CombinedVectorize:
-        dbgs() << "CombinedVectorize\n";
-        break;
-      case SplitVectorize:
-        dbgs() << "SplitVectorize\n";
-        break;
-      }
-      if (S) {
-        dbgs() << "MainOp: " << *S.getMainOp() << "\n";
-        dbgs() << "AltOp: " << *S.getAltOp() << "\n";
-      } else {
-        dbgs() << "MainOp: NULL\n";
-        dbgs() << "AltOp: NULL\n";
-      }
-      dbgs() << "VectorizedValue: ";
-      if (VectorizedValue)
-        dbgs() << *VectorizedValue << "\n";
-      else
-        dbgs() << "NULL\n";
-      dbgs() << "ReuseShuffleIndices: ";
-      if (ReuseShuffleIndices.empty())
-        dbgs() << "Empty";
-      else
-        for (int ReuseIdx : ReuseShuffleIndices)
-          dbgs() << ReuseIdx << ", ";
-      dbgs() << "\n";
-      dbgs() << "ReorderIndices: ";
-      for (unsigned ReorderIdx : ReorderIndices)
-        dbgs() << ReorderIdx << ", ";
-      dbgs() << "\n";
-      dbgs() << "UserTreeIndex: ";
-      if (UserTreeIndex)
-        dbgs() << UserTreeIndex;
-      else
-        dbgs() << "<invalid>";
-      dbgs() << "\n";
-      if (!StructEVIndices.empty()) {
-        dbgs() << "StructEVIndices: ";
-        interleaveComma(StructEVIndices, dbgs());
-        dbgs() << "\n";
-      }
-      if (!CombinedEntriesWithIndices.empty()) {
-        dbgs() << "Combined entries: ";
-        interleaveComma(CombinedEntriesWithIndices, dbgs(), [&](const auto &P) {
-          dbgs() << "Entry index " << P.first << " with offset " << P.second;
-        });
-        dbgs() << "\n";
-      }
-    }
-#endif
   };
 
   /// Create a new gather TreeEntry
@@ -3866,13 +3771,6 @@ private:
     ScheduleData *getNextLoadStore() const { return NextLoadStore; }
     void setNextLoadStore(ScheduleData *Next) { NextLoadStore = Next; }
 
-    void dump(raw_ostream &OS) const { OS << *Inst; }
-
-    LLVM_DUMP_METHOD void dump() const {
-      dump(dbgs());
-      dbgs() << '\n';
-    }
-
   private:
     Instruction *Inst = nullptr;
 
@@ -4014,26 +3912,6 @@ private:
 
     operator bool() const { return IsValid; }
 
-#ifndef NDEBUG
-    void dump(raw_ostream &OS) const {
-      if (!*this) {
-        OS << "[]";
-        return;
-      }
-      OS << '[';
-      interleaveComma(Bundle, OS, [&](const ScheduleEntity *SD) {
-        if (isa<ScheduleCopyableData>(SD))
-          OS << "<Copyable>";
-        OS << *SD->getInst();
-      });
-      OS << ']';
-    }
-
-    LLVM_DUMP_METHOD void dump() const {
-      dump(dbgs());
-      dbgs() << '\n';
-    }
-#endif // NDEBUG
   };
 
   /// Contains all scheduling relevant data for the copyable instruction.
@@ -8096,14 +7974,6 @@ bool BoUpSLP::canFormVector(ArrayRef<StoreInst *> StoresVec,
 
   return true;
 }
-
-#ifndef NDEBUG
-LLVM_DUMP_METHOD static void dumpOrder(const BoUpSLP::OrdersType &Order) {
-  for (unsigned Idx : Order)
-    dbgs() << Idx << ", ";
-  dbgs() << "\n";
-}
-#endif
 
 SmallVector<BoUpSLP::OrdersType, 1>
 BoUpSLP::findExternalStoreUsersReorderIndices(TreeEntry *TE) const {

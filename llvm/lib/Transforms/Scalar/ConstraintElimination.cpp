@@ -1843,16 +1843,6 @@ void State::addInfoFor(BasicBlock &BB) {
         DT.getNode(Br->getSuccessor(1)), CmpPredicate::getInverse(Pred), A, B));
 }
 
-#ifndef NDEBUG
-static void dumpUnpackedICmp(raw_ostream &OS, ICmpInst::Predicate Pred,
-                             Value *LHS, Value *RHS) {
-  OS << "icmp " << Pred << ' ';
-  LHS->printAsOperand(OS, /*PrintType=*/true);
-  OS << ", ";
-  RHS->printAsOperand(OS, /*PrintType=*/false);
-}
-#endif
-
 /// If \p V is a variable in the system and constraint \p C does not contain \p
 /// V, we managed to decompose \p V at this point, but likely not earlier when
 /// the fact involving \p V was added. In that case, return a new row for

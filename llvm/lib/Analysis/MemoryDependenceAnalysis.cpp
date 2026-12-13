@@ -652,18 +652,6 @@ MemDepResult MemoryDependenceResults::getDependency(Instruction *QueryInst) {
   return LocalCache;
 }
 
-#ifndef NDEBUG
-/// This method is used when -debug is specified to verify that cache arrays
-/// are properly kept sorted.
-static void AssertSorted(MemoryDependenceResults::NonLocalDepInfo &Cache,
-                         int Count = -1) {
-  if (Count == -1)
-    Count = Cache.size();
-  assert(std::is_sorted(Cache.begin(), Cache.begin() + Count) &&
-         "Cache isn't sorted!");
-}
-#endif
-
 const MemoryDependenceResults::NonLocalDepInfo &
 MemoryDependenceResults::getNonLocalCallDependency(CallBase *QueryCall) {
   assert(getDependency(QueryCall).isNonLocal() &&

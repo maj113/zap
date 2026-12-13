@@ -199,18 +199,6 @@ public:
     }
   }
 
-  void print(raw_ostream &OS) const {
-    OS << (DepCycle ? " (cycle)\n" : "\n");
-    for (auto *I : Set)
-      // Prefix with the block name.
-      OS << "  " << I->getParent()->getName() << ":" << *I << "\n";
-  }
-
-  void printBlocks(raw_ostream &OS) const {
-    for (auto *BB : getDistributedLoop()->getBlocks())
-      OS << *BB;
-  }
-
 private:
   /// Instructions from OrigLoop selected for this partition.
   InstructionSet Set;
@@ -480,32 +468,6 @@ public:
     }
 
     return PtrToPartitions;
-  }
-
-  void print(raw_ostream &OS) const {
-    unsigned Index = 0;
-    for (const auto &P : PartitionContainer) {
-      OS << "LDist: Partition " << Index++ << ":";
-      P.print(OS);
-    }
-  }
-
-  void dump() const { print(dbgs()); }
-
-#ifndef NDEBUG
-  friend raw_ostream &operator<<(raw_ostream &OS,
-                                 const InstPartitionContainer &Partitions) {
-    Partitions.print(OS);
-    return OS;
-  }
-#endif
-
-  void printBlocks(raw_ostream &OS) const {
-    unsigned Index = 0;
-    for (const auto &P : PartitionContainer) {
-      OS << "LDist: Partition " << Index++ << ":";
-      P.printBlocks(OS);
-    }
   }
 
 private:

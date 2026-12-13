@@ -2274,19 +2274,6 @@ bool DependenceInfo::tryDelinearizeParametricSize(
 
 //===----------------------------------------------------------------------===//
 
-#ifndef NDEBUG
-// For debugging purposes, dump a small bit vector to dbgs().
-static void dumpSmallBitVector(SmallBitVector &BV) {
-  dbgs() << "{";
-  for (unsigned VI : BV.set_bits()) {
-    dbgs() << VI;
-    if (BV.find_next(VI) >= 0)
-      dbgs() << ' ';
-  }
-  dbgs() << "}\n";
-}
-#endif
-
 bool DependenceInfo::invalidate(Function &F, const PreservedAnalyses &PA,
                                 FunctionAnalysisManager::Invalidator &Inv) {
   // Check if the analysis itself has been invalidated.
