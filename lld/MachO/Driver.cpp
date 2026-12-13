@@ -52,6 +52,7 @@
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TextAPI/Architecture.h"
 #include "llvm/TextAPI/PackedVersion.h"
+#include <deque>
 
 #if !_WIN32
 #include <sys/mman.h>
