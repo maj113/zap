@@ -52,7 +52,6 @@
 #include "llvm/InitializePasses.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/Pass.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -78,10 +77,6 @@ using namespace llvm;
 static constexpr MISched::Direction PreRADirection = MISched::Unspecified;
 static constexpr MISched::Direction PostRADirection = MISched::Unspecified;
 
-static constexpr bool DumpCriticalPathLength = false;
-static constexpr bool VerifyScheduling = false;
-static constexpr bool PrintDAGs = false;
-static constexpr bool MischedDetailResourceBooking = false;
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 static constexpr bool MISchedDumpReservedCycles = false;
 #endif
@@ -94,12 +89,8 @@ static constexpr unsigned MISchedCutoff = ~0U;
 /// size of the ready lists.
 static constexpr unsigned ReadyListLimit = 256;
 
-static constexpr bool EnableRegPressure = true;
-static constexpr bool EnableCyclicPath = true;
-static constexpr bool EnableMemOpCluster = true;
 // The fast cluster algorithm loses some fusion opportunities; it runs above
 // the threshold.
-static constexpr bool ForceFastCluster = false;
 static constexpr unsigned FastClusterThreshold = 1000;
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
@@ -404,22 +395,12 @@ bool MachineSchedulerImpl::run(MachineFunction &Func, const TargetMachine &TM,
   RegClassInfo = &Analyses.RegClassInfo;
   MBFI = &Analyses.MBFI;
 
-  if (VerifyScheduling) {
-    LLVM_DEBUG(LIS->dump());
-    const char *MSchedBanner = "Before machine scheduling.";
-    MF->verify(P, MSchedBanner, &errs());
-  }
-
   // Instantiate the selected scheduler for this target, function, and
   // optimization level.
   std::unique_ptr<ScheduleDAGInstrs> Scheduler(createMachineScheduler());
   scheduleRegions(*Scheduler, false);
 
   LLVM_DEBUG(LIS->dump());
-  if (VerifyScheduling) {
-    const char *MSchedBanner = "After machine scheduling.";
-    MF->verify(P, MSchedBanner, &errs());
-  }
   return true;
 }
 
@@ -445,11 +426,6 @@ bool SSAMachineSchedulerImpl::run(MachineFunction &Func,
   RegClassInfo = &Analyses.RegClassInfo;
   MBFI = &Analyses.MBFI;
 
-  if (VerifyScheduling) {
-    LLVM_DEBUG(LIS->dump());
-    const char *MSchedBanner = "Before machine scheduling.";
-    MF->verify(P, MSchedBanner, &errs());
-  }
   RegClassInfo->runOnMachineFunction(*MF);
 
   // Instantiate the selected scheduler for this target, function, and
@@ -458,10 +434,6 @@ bool SSAMachineSchedulerImpl::run(MachineFunction &Func,
   scheduleRegions(*Scheduler, false);
 
   LLVM_DEBUG(LIS->dump());
-  if (VerifyScheduling) {
-    const char *MSchedBanner = "After machine scheduling.";
-    MF->verify(P, MSchedBanner, &errs());
-  }
   return true;
 }
 
@@ -487,20 +459,10 @@ bool PostMachineSchedulerImpl::run(MachineFunction &Func,
   AA = &Analyses.AA;
   RegClassInfo = &Analyses.RCI;
 
-  if (VerifyScheduling) {
-    const char *PostMSchedBanner = "Before post machine scheduling.";
-    MF->verify(P, PostMSchedBanner, &errs());
-  }
-
   // Instantiate the selected scheduler for this target, function, and
   // optimization level.
   std::unique_ptr<ScheduleDAGInstrs> Scheduler(createPostMachineScheduler());
   scheduleRegions(*Scheduler, true);
-
-  if (VerifyScheduling) {
-    const char *PostMSchedBanner = "After post machine scheduling.";
-    MF->verify(P, PostMSchedBanner, &errs());
-  }
   return true;
 }
 
@@ -683,7 +645,7 @@ void MachineSchedulerBase::scheduleRegions(ScheduleDAGInstrs &Scheduler,
         Scheduler.exitRegion();
         continue;
       }
-      auto DumpRegionHeader = [&] {
+      LLVM_DEBUG({
         dbgs() << "Current Schedule Region\n";
         dbgs() << MF->getName() << ":" << printMBBReference(*MBB) << " "
                << MBB->getName() << "\n  From: " << *I << "    To: ";
@@ -692,16 +654,7 @@ void MachineSchedulerBase::scheduleRegions(ScheduleDAGInstrs &Scheduler,
         else
           dbgs() << "End\n";
         dbgs() << " RegionInstrs: " << NumRegionInstrs << '\n';
-      };
-      if (PrintDAGs)
-        DumpRegionHeader();
-      else
-        LLVM_DEBUG(DumpRegionHeader());
-      if (DumpCriticalPathLength) {
-        errs() << MF->getName();
-        errs() << ":%bb. " << MBB->getNumber();
-        errs() << " " << MBB->getName() << " \n";
-      }
+      });
 
       // Schedule a region: possibly reorder instructions.
       // This invalidates the original region iterators.
@@ -990,7 +943,6 @@ void ScheduleDAGMI::schedule() {
   findRootsAndBiasEdges(TopRoots, BotRoots);
 
   LLVM_DEBUG(dump());
-  if (PrintDAGs) dump();
 
   // Initialize the strategy before modifying the DAG.
   // This may initialize a DFSResult to be used for queue priority.
@@ -1625,7 +1577,6 @@ void ScheduleDAGMILive::schedule() {
   SchedImpl->initialize(this);
 
   LLVM_DEBUG(dump());
-  if (PrintDAGs) dump();
 
   // Initialize ready queues now that the DAG and priority data are finalized.
   initQueues(TopRoots, BotRoots);
@@ -1986,17 +1937,13 @@ public:
 std::unique_ptr<ScheduleDAGMutation>
 llvm::createLoadClusterDAGMutation(const TargetInstrInfo *TII,
                                    bool ReorderWhileClustering) {
-  return EnableMemOpCluster ? std::make_unique<LoadClusterMutation>(
-                                  TII, ReorderWhileClustering)
-                            : nullptr;
+  return std::make_unique<LoadClusterMutation>(TII, ReorderWhileClustering);
 }
 
 std::unique_ptr<ScheduleDAGMutation>
 llvm::createStoreClusterDAGMutation(const TargetInstrInfo *TII,
                                     bool ReorderWhileClustering) {
-  return EnableMemOpCluster ? std::make_unique<StoreClusterMutation>(
-                                  TII, ReorderWhileClustering)
-                            : nullptr;
+  return std::make_unique<StoreClusterMutation>(TII, ReorderWhileClustering);
 }
 
 // Sorting all the loads/stores first, then for each load/store, checking the
@@ -2146,7 +2093,6 @@ bool BaseMemOpClusterMutation::groupMemOps(
     ArrayRef<MemOpInfo> MemOps, ScheduleDAGInstrs *DAG,
     DenseMap<unsigned, SmallVector<MemOpInfo, 32>> &Groups) {
   bool FastCluster =
-      ForceFastCluster ||
       MemOps.size() * DAG->SUnits.size() / 1000 > FastClusterThreshold;
 
   for (const auto &MemOp : MemOps) {
@@ -2545,11 +2491,6 @@ std::pair<unsigned, unsigned>
 SchedBoundary::getNextResourceCycle(const MCSchedClassDesc *SC, unsigned PIdx,
                                     unsigned ReleaseAtCycle,
                                     unsigned AcquireAtCycle) {
-  if (MischedDetailResourceBooking) {
-    LLVM_DEBUG(dbgs() << "  Resource booking (@" << CurrCycle << "c): \n");
-    LLVM_DEBUG(dumpReservedCycles());
-    LLVM_DEBUG(dbgs() << "  getNextResourceCycle (@" << CurrCycle << "c): \n");
-  }
   unsigned MinNextUnreserved = InvalidCycle;
   unsigned InstanceIdx = 0;
   unsigned StartIndex = ReservedCyclesIndex[PIdx];
@@ -2594,19 +2535,11 @@ SchedBoundary::getNextResourceCycle(const MCSchedClassDesc *SC, unsigned PIdx,
        ++I) {
     unsigned NextUnreserved =
         getNextResourceCycleByInstance(I, ReleaseAtCycle, AcquireAtCycle);
-    if (MischedDetailResourceBooking)
-      LLVM_DEBUG(dbgs() << "    Instance " << I - StartIndex << " available @"
-                        << NextUnreserved << "c\n");
     if (MinNextUnreserved > NextUnreserved) {
       InstanceIdx = I;
       MinNextUnreserved = NextUnreserved;
     }
   }
-  if (MischedDetailResourceBooking)
-    LLVM_DEBUG(dbgs() << "    selecting " << SchedModel->getResourceName(PIdx)
-                      << "[" << InstanceIdx - StartIndex << "]"
-                      << " available @" << MinNextUnreserved << "c"
-                      << "\n");
   return std::make_pair(MinNextUnreserved, InstanceIdx);
 }
 
@@ -3501,12 +3434,6 @@ void GenericScheduler::initPolicy(MachineBasicBlock::iterator Begin,
   SchedRegion Region(Begin, End, NumRegionInstrs);
   MF.getSubtarget().overrideSchedPolicy(RegionPolicy, Region);
 
-  // After subtarget overrides, apply command line options.
-  if (!EnableRegPressure) {
-    RegionPolicy.ShouldTrackPressure = false;
-    RegionPolicy.ShouldTrackLaneMasks = false;
-  }
-
   if (PreRADirection == MISched::TopDown) {
     RegionPolicy.OnlyTopDown = true;
     RegionPolicy.OnlyBottomUp = false;
@@ -3576,11 +3503,8 @@ void GenericScheduler::registerRoots() {
       Rem.CriticalPath = SU->getDepth();
   }
   LLVM_DEBUG(dbgs() << "Critical Path(GS-RR ): " << Rem.CriticalPath << '\n');
-  if (DumpCriticalPathLength) {
-    errs() << "Critical Path(GS-RR ): " << Rem.CriticalPath << " \n";
-  }
 
-  if (EnableCyclicPath && SchedModel->getMicroOpBufferSize() > 0) {
+  if (SchedModel->getMicroOpBufferSize() > 0) {
     Rem.CyclicCritPath = DAG->computeCyclicCriticalPath();
     checkAcyclicLatency();
   }
@@ -3712,21 +3636,12 @@ void GenericScheduler::initCandidate(SchedCandidate &Cand, SUnit *SU,
         DAG->getRegionCriticalPSets(),
         DAG->getRegPressure().MaxSetPressure);
     } else {
-      if (VerifyScheduling) {
-        TempTracker.getMaxUpwardPressureDelta(
-          Cand.SU->getInstr(),
-          &DAG->getPressureDiff(Cand.SU),
-          Cand.RPDelta,
-          DAG->getRegionCriticalPSets(),
-          DAG->getRegPressure().MaxSetPressure);
-      } else {
-        RPTracker.getUpwardPressureDelta(
-          Cand.SU->getInstr(),
-          DAG->getPressureDiff(Cand.SU),
-          Cand.RPDelta,
-          DAG->getRegionCriticalPSets(),
-          DAG->getRegPressure().MaxSetPressure);
-      }
+      RPTracker.getUpwardPressureDelta(
+        Cand.SU->getInstr(),
+        DAG->getPressureDiff(Cand.SU),
+        Cand.RPDelta,
+        DAG->getRegionCriticalPSets(),
+        DAG->getRegPressure().MaxSetPressure);
     }
   }
   LLVM_DEBUG(if (Cand.RPDelta.Excess.isValid()) dbgs()
@@ -3914,15 +3829,6 @@ SUnit *GenericScheduler::pickNodeBidirectional(bool &IsTopNode) {
     assert(BotCand.Reason != NoCand && "failed to find the first candidate");
   } else {
     LLVM_DEBUG(traceCandidate(BotCand));
-#ifndef NDEBUG
-    if (VerifyScheduling) {
-      SchedCandidate TCand;
-      TCand.reset(CandPolicy());
-      pickNodeFromQueue(Bot, BotPolicy, DAG->getBotRPTracker(), TCand);
-      assert(TCand.SU == BotCand.SU &&
-             "Last pick result should correspond to re-picking right now");
-    }
-#endif
   }
 
   // Check if the top Q has a better candidate.
@@ -3934,15 +3840,6 @@ SUnit *GenericScheduler::pickNodeBidirectional(bool &IsTopNode) {
     assert(TopCand.Reason != NoCand && "failed to find the first candidate");
   } else {
     LLVM_DEBUG(traceCandidate(TopCand));
-#ifndef NDEBUG
-    if (VerifyScheduling) {
-      SchedCandidate TCand;
-      TCand.reset(CandPolicy());
-      pickNodeFromQueue(Top, TopPolicy, DAG->getTopRPTracker(), TCand);
-      assert(TCand.SU == TopCand.SU &&
-             "Last pick result should correspond to re-picking right now");
-    }
-#endif
   }
 
   // Pick best from BotCand and TopCand.
@@ -4193,9 +4090,6 @@ void PostGenericScheduler::registerRoots() {
       Rem.CriticalPath = SU->getDepth();
   }
   LLVM_DEBUG(dbgs() << "Critical Path: (PGS-RR) " << Rem.CriticalPath << '\n');
-  if (DumpCriticalPathLength) {
-    errs() << "Critical Path(PGS-RR ): " << Rem.CriticalPath << " \n";
-  }
 }
 
 /// Apply a set of heuristics to a new candidate for PostRA scheduling.
@@ -4304,15 +4198,6 @@ SUnit *PostGenericScheduler::pickNodeBidirectional(bool &IsTopNode) {
     assert(BotCand.Reason != NoCand && "failed to find the first candidate");
   } else {
     LLVM_DEBUG(traceCandidate(BotCand));
-#ifndef NDEBUG
-    if (VerifyScheduling) {
-      SchedCandidate TCand;
-      TCand.reset(CandPolicy());
-      pickNodeFromQueue(Bot, BotCand);
-      assert(TCand.SU == BotCand.SU &&
-             "Last pick result should correspond to re-picking right now");
-    }
-#endif
   }
 
   // Check if the top Q has a better candidate.
@@ -4324,15 +4209,6 @@ SUnit *PostGenericScheduler::pickNodeBidirectional(bool &IsTopNode) {
     assert(TopCand.Reason != NoCand && "failed to find the first candidate");
   } else {
     LLVM_DEBUG(traceCandidate(TopCand));
-#ifndef NDEBUG
-    if (VerifyScheduling) {
-      SchedCandidate TCand;
-      TCand.reset(CandPolicy());
-      pickNodeFromQueue(Top, TopCand);
-      assert(TCand.SU == TopCand.SU &&
-             "Last pick result should correspond to re-picking right now");
-    }
-#endif
   }
 
   // Pick best from BotCand and TopCand.
