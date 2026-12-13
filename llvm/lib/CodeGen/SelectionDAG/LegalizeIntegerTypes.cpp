@@ -1026,13 +1026,6 @@ SDValue DAGTypeLegalizer::PromoteIntRes_ADDSUBSHLSAT(SDNode *N) {
   if (Opcode == ISD::UADDSAT) {
     EVT OVT = Op1.getValueType();
     EVT NVT = TLI.getTypeToTransformTo(*DAG.getContext(), OVT);
-    // We can promote if we use sign-extend. Do this if the target prefers.
-    if (TLI.isSExtCheaperThanZExt(OVT, NVT)) {
-      Op1 = SExtPromotedInteger(Op1);
-      Op2 = SExtPromotedInteger(Op2);
-      return DAG.getNode(ISD::UADDSAT, dl, NVT, Op1, Op2);
-    }
-
     Op1 = ZExtPromotedInteger(Op1);
     Op2 = ZExtPromotedInteger(Op2);
     unsigned NewBits = NVT.getScalarSizeInBits();
@@ -2085,27 +2078,6 @@ void DAGTypeLegalizer::SExtOrZExtPromotedOperands(SDValue &LHS, SDValue &RHS) {
   SDValue OpL = GetPromotedInteger(LHS);
   SDValue OpR = GetPromotedInteger(RHS);
 
-  if (TLI.isSExtCheaperThanZExt(LHS.getValueType(), OpL.getValueType())) {
-    // The target would prefer to promote the comparison operand with sign
-    // extension. Honor that unless the promoted values are already zero
-    // extended.
-    unsigned OpLEffectiveBits =
-        DAG.computeKnownBits(OpL).countMaxActiveBits();
-    unsigned OpREffectiveBits =
-        DAG.computeKnownBits(OpR).countMaxActiveBits();
-    if (OpLEffectiveBits <= LHS.getScalarValueSizeInBits() &&
-        OpREffectiveBits <= RHS.getScalarValueSizeInBits()) {
-      LHS = OpL;
-      RHS = OpR;
-      return;
-    }
-
-    // The promoted values aren't zero extended, use a sext_inreg.
-    LHS = SExtPromotedInteger(LHS);
-    RHS = SExtPromotedInteger(RHS);
-    return;
-  }
-
   // Prefer to promote the comparison operand with zero extension.
 
   // If the width of OpL/OpR excluding the duplicated sign bits is no greater
@@ -2610,16 +2582,6 @@ SDValue DAGTypeLegalizer::PromoteIntOp_ZERO_EXTEND(SDNode *N) {
   SDValue Src = N->getOperand(0);
   SDValue Op = GetPromotedInteger(Src);
   EVT VT = N->getValueType(0);
-
-  // If this zext has the nneg flag and the target prefers sext, see if the
-  // promoted input is already sign extended.
-  // TODO: Should we have some way to set nneg on ISD::AND instead?
-  if (N->getFlags().hasNonNeg() && Op.getValueType() == VT &&
-      TLI.isSExtCheaperThanZExt(Src.getValueType(), VT)) {
-    unsigned OpEffectiveBits = DAG.ComputeMaxSignificantBits(Op);
-    if (OpEffectiveBits <= Src.getScalarValueSizeInBits())
-      return Op;
-  }
 
   Op = DAG.getNode(ISD::ANY_EXTEND, dl, VT, Op);
   return DAG.getZeroExtendInReg(Op, dl, Src.getValueType());

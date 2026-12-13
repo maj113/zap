@@ -3161,13 +3161,13 @@ namespace ISD {
   /// If AllowUndef is true, then UNDEF elements will pass nullptr to Match.
   template <typename ConstNodeType>
   bool matchUnaryPredicateImpl(SDValue Op, const APInt &DemandedElts,
-                               std::function<bool(ConstNodeType *)> Match,
+                               function_ref<bool(ConstNodeType *)> Match,
                                bool AllowUndefs = false,
                                bool AllowTruncation = false);
 
   /// Hook for matching ConstantSDNode predicate
   inline bool matchUnaryPredicate(SDValue Op, const APInt &DemandedElts,
-                                  std::function<bool(ConstantSDNode *)> Match,
+                                  function_ref<bool(ConstantSDNode *)> Match,
                                   bool AllowUndefs = false,
                                   bool AllowTruncation = false) {
     return matchUnaryPredicateImpl<ConstantSDNode>(
@@ -3175,7 +3175,7 @@ namespace ISD {
   }
 
   inline bool matchUnaryPredicate(SDValue Op,
-                                  std::function<bool(ConstantSDNode *)> Match,
+                                  function_ref<bool(ConstantSDNode *)> Match,
                                   bool AllowUndefs = false,
                                   bool AllowTruncation = false) {
     EVT VT = Op.getValueType();
@@ -3189,7 +3189,7 @@ namespace ISD {
   /// Hook for matching ConstantFPSDNode predicate
   inline bool
   matchUnaryFpPredicate(SDValue Op, const APInt &DemandedElts,
-                        std::function<bool(ConstantFPSDNode *)> Match,
+                        function_ref<bool(ConstantFPSDNode *)> Match,
                         bool AllowUndefs = false) {
     return matchUnaryPredicateImpl<ConstantFPSDNode>(Op, DemandedElts, Match,
                                                      AllowUndefs);
@@ -3197,7 +3197,7 @@ namespace ISD {
 
   inline bool
   matchUnaryFpPredicate(SDValue Op,
-                        std::function<bool(ConstantFPSDNode *)> Match,
+                        function_ref<bool(ConstantFPSDNode *)> Match,
                         bool AllowUndefs = false) {
     EVT VT = Op.getValueType();
     APInt DemandedElts = VT.isFixedLengthVector()
@@ -3214,12 +3214,12 @@ namespace ISD {
   /// If AllowTypeMismatch is true then RetType + ArgTypes don't need to match.
   LLVM_ABI bool matchBinaryPredicate(
       SDValue LHS, SDValue RHS, const APInt &DemandedElts,
-      std::function<bool(ConstantSDNode *, ConstantSDNode *)> Match,
+      function_ref<bool(ConstantSDNode *, ConstantSDNode *)> Match,
       bool AllowUndefs = false, bool AllowTypeMismatch = false);
 
   inline bool matchBinaryPredicate(
       SDValue LHS, SDValue RHS,
-      std::function<bool(ConstantSDNode *, ConstantSDNode *)> Match,
+      function_ref<bool(ConstantSDNode *, ConstantSDNode *)> Match,
       bool AllowUndefs = false, bool AllowTypeMismatch = false) {
     EVT VT = LHS.getValueType();
     APInt DemandedElts = VT.isFixedLengthVector()

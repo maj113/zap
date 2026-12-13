@@ -162,10 +162,6 @@ void AsmPrinter::emitDwarfStringOffset(DwarfStringPoolEntry S) const {
   OutStreamer->emitIntValue(S.Offset, getDwarfOffsetByteSize());
 }
 
-void AsmPrinter::emitDwarfOffset(const MCSymbol *Label, uint64_t Offset) const {
-  emitLabelPlusOffset(Label, Offset, getDwarfOffsetByteSize());
-}
-
 void AsmPrinter::emitDwarfLengthOrOffset(uint64_t Value) const {
   assert(isDwarf64() || Value <= UINT32_MAX);
   OutStreamer->emitIntValue(Value, getDwarfOffsetByteSize());

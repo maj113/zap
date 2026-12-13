@@ -357,12 +357,6 @@ void DwarfCompileUnit::initStmtList() {
                       TLOF.getDwarfLineSection()->getBeginSymbol());
 }
 
-void DwarfCompileUnit::applyStmtList(DIE &D) {
-  const TargetLoweringObjectFile &TLOF = Asm->getObjFileLowering();
-  addSectionLabel(D, dwarf::DW_AT_stmt_list, LineTableStartSym,
-                  TLOF.getDwarfLineSection()->getBeginSymbol());
-}
-
 void DwarfCompileUnit::attachLowHighPC(DIE &D, const MCSymbol *Begin,
                                        const MCSymbol *End) {
   assert(Begin && "Begin label should not be null!");

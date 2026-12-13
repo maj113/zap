@@ -19918,7 +19918,7 @@ EVT AArch64TargetLowering::getOptimalMemOpType(
 }
 
 bool AArch64TargetLowering::findOptimalMemOpLowering(
-    LLVMContext &Context, std::vector<EVT> &MemOps, unsigned Limit,
+    LLVMContext &Context, SmallVectorImpl<EVT> &MemOps, unsigned Limit,
     const MemOp &Op, unsigned DstAS, unsigned SrcAS,
     const AttributeList &FuncAttributes, EVT *LargestVT) const {
   // For non-zero memset with v16i8, don't downgrade. We can extract smaller

@@ -240,11 +240,6 @@ TargetLowering::makeLibCall(SelectionDAG &DAG, RTLIB::LibcallImpl LibcallImpl,
     Entry.IsSExt =
         shouldSignExtendTypeInLibCall(Entry.Ty, CallOptions.IsSigned);
     Entry.IsZExt = !Entry.IsSExt;
-
-    if (CallOptions.IsSoften &&
-        !shouldExtendTypeInLibCall(CallOptions.OpsVTBeforeSoften[i])) {
-      Entry.IsSExt = Entry.IsZExt = false;
-    }
     Args.push_back(Entry);
   }
 
@@ -259,8 +254,6 @@ TargetLowering::makeLibCall(SelectionDAG &DAG, RTLIB::LibcallImpl LibcallImpl,
 
   if (CallOptions.IsSoften) {
     OrigRetTy = CallOptions.RetVTBeforeSoften.getTypeForEVT(*DAG.getContext());
-    if (!shouldExtendTypeInLibCall(CallOptions.RetVTBeforeSoften))
-      signExtend = zeroExtend = false;
   }
 
   CLI.setDebugLoc(dl)
@@ -276,7 +269,7 @@ TargetLowering::makeLibCall(SelectionDAG &DAG, RTLIB::LibcallImpl LibcallImpl,
 }
 
 bool TargetLowering::findOptimalMemOpLowering(
-    LLVMContext &Context, std::vector<EVT> &MemOps, unsigned Limit,
+    LLVMContext &Context, SmallVectorImpl<EVT> &MemOps, unsigned Limit,
     const MemOp &Op, unsigned DstAS, unsigned SrcAS,
     const AttributeList &FuncAttributes, EVT *LargestVT) const {
   EVT VT = getOptimalMemOpType(Context, Op, FuncAttributes);
@@ -5391,9 +5384,7 @@ SDValue TargetLowering::SimplifySetCC(EVT VT, SDValue N0, SDValue N1,
         break; // todo, be more careful with signed comparisons
       }
     } else if (N0.getOpcode() == ISD::SIGN_EXTEND_INREG &&
-               (Cond == ISD::SETEQ || Cond == ISD::SETNE) &&
-               !isSExtCheaperThanZExt(cast<VTSDNode>(N0.getOperand(1))->getVT(),
-                                      OpVT)) {
+               (Cond == ISD::SETEQ || Cond == ISD::SETNE)) {
       EVT ExtSrcTy = cast<VTSDNode>(N0.getOperand(1))->getVT();
       unsigned ExtSrcTyBits = ExtSrcTy.getSizeInBits();
       EVT ExtDstTy = N0.getValueType();
@@ -5753,8 +5744,7 @@ SDValue TargetLowering::SimplifySetCC(EVT VT, SDValue N0, SDValue N1,
         if (Cond == ISD::SETNE && C1 == 0) {// (X & 8) != 0  -->  (X & 8) >> 3
           // Perform the xform if the AND RHS is a single bit.
           unsigned ShCt = AndRHS->getAPIntValue().logBase2();
-          if (AndRHS->getAPIntValue().isPowerOf2() &&
-              !shouldAvoidTransformToShift(ShValTy, ShCt)) {
+          if (AndRHS->getAPIntValue().isPowerOf2()) {
             return DAG.getNode(
                 ISD::TRUNCATE, dl, VT,
                 DAG.getNode(ISD::SRL, dl, ShValTy, N0,
@@ -5764,7 +5754,7 @@ SDValue TargetLowering::SimplifySetCC(EVT VT, SDValue N0, SDValue N1,
           // (X & 8) == 8  -->  (X & 8) >> 3
           // Perform the xform if C1 is a single bit.
           unsigned ShCt = C1.logBase2();
-          if (C1.isPowerOf2() && !shouldAvoidTransformToShift(ShValTy, ShCt)) {
+          if (C1.isPowerOf2()) {
             return DAG.getNode(
                 ISD::TRUNCATE, dl, VT,
                 DAG.getNode(ISD::SRL, dl, ShValTy, N0,
@@ -5783,28 +5773,26 @@ SDValue TargetLowering::SimplifySetCC(EVT VT, SDValue N0, SDValue N1,
           const APInt &AndRHSC = AndRHS->getAPIntValue();
           if (AndRHSC.isNegatedPowerOf2() && C1.isSubsetOf(AndRHSC)) {
             unsigned ShiftBits = AndRHSC.countr_zero();
-            if (!shouldAvoidTransformToShift(ShValTy, ShiftBits)) {
-              // If using an unsigned shift doesn't yield a legal compare
-              // immediate, try using sra instead.
-              APInt NewC = C1.lshr(ShiftBits);
-              if (NewC.getSignificantBits() <= 64 &&
-                  !isLegalICmpImmediate(NewC.getSExtValue())) {
-                APInt SignedC = C1.ashr(ShiftBits);
-                if (SignedC.getSignificantBits() <= 64 &&
-                    isLegalICmpImmediate(SignedC.getSExtValue())) {
-                  SDValue Shift = DAG.getNode(
-                      ISD::SRA, dl, ShValTy, N0.getOperand(0),
-                      DAG.getShiftAmountConstant(ShiftBits, ShValTy, dl));
-                  SDValue CmpRHS = DAG.getConstant(SignedC, dl, ShValTy);
-                  return DAG.getSetCC(dl, VT, Shift, CmpRHS, Cond);
-                }
+            // If using an unsigned shift doesn't yield a legal compare
+            // immediate, try using sra instead.
+            APInt NewC = C1.lshr(ShiftBits);
+            if (NewC.getSignificantBits() <= 64 &&
+                !isLegalICmpImmediate(NewC.getSExtValue())) {
+              APInt SignedC = C1.ashr(ShiftBits);
+              if (SignedC.getSignificantBits() <= 64 &&
+                  isLegalICmpImmediate(SignedC.getSExtValue())) {
+                SDValue Shift = DAG.getNode(
+                    ISD::SRA, dl, ShValTy, N0.getOperand(0),
+                    DAG.getShiftAmountConstant(ShiftBits, ShValTy, dl));
+                SDValue CmpRHS = DAG.getConstant(SignedC, dl, ShValTy);
+                return DAG.getSetCC(dl, VT, Shift, CmpRHS, Cond);
               }
-              SDValue Shift = DAG.getNode(
-                  ISD::SRL, dl, ShValTy, N0.getOperand(0),
-                  DAG.getShiftAmountConstant(ShiftBits, ShValTy, dl));
-              SDValue CmpRHS = DAG.getConstant(NewC, dl, ShValTy);
-              return DAG.getSetCC(dl, VT, Shift, CmpRHS, Cond);
             }
+            SDValue Shift = DAG.getNode(
+                ISD::SRL, dl, ShValTy, N0.getOperand(0),
+                DAG.getShiftAmountConstant(ShiftBits, ShValTy, dl));
+            SDValue CmpRHS = DAG.getConstant(NewC, dl, ShValTy);
+            return DAG.getSetCC(dl, VT, Shift, CmpRHS, Cond);
           }
         }
       } else if (Cond == ISD::SETULT || Cond == ISD::SETUGE ||
@@ -5827,8 +5815,7 @@ SDValue TargetLowering::SimplifySetCC(EVT VT, SDValue N0, SDValue N1,
         APInt RangeWidth = NewC;
         NewC.lshrInPlace(ShiftBits);
         if (ShiftBits && NewC.getSignificantBits() <= 64 &&
-            isLegalICmpImmediate(NewC.getSExtValue()) &&
-            !shouldAvoidTransformToShift(ShValTy, ShiftBits)) {
+            isLegalICmpImmediate(NewC.getSExtValue())) {
           // If this is an offset range check, try to move the offset after the
           // shift to avoid preserving the pre-shift add with a mask.
           if (N0.getOpcode() == ISD::ADD && N0.hasOneUse()) {
@@ -7447,7 +7434,7 @@ SDValue TargetLowering::BuildUDIV(SDNode *N, SelectionDAG &DAG,
 /// do match predicate with AlternativeReplacement value.
 static void
 turnVectorIntoSplatVector(MutableArrayRef<SDValue> Values,
-                          std::function<bool(SDValue)> Predicate,
+                          function_ref<bool(SDValue)> Predicate,
                           SDValue AlternativeReplacement = SDValue()) {
   SDValue Replacement;
   // Is there a value for which the Predicate does *NOT* match? What is it?
@@ -10932,31 +10919,6 @@ SDValue TargetLowering::expandIS_FPCLASS(EVT ResultVT, SDValue Op,
             APFloat::getSmallestNormalized(Semantics), DL, OperandVT);
         return DAG.getSetCC(DL, ResultVT, Abs, SmallestNormal,
                             IsOrdered ? OrderedOp : UnorderedOp);
-      }
-    }
-
-    if (FPTestMask == fcNormal) {
-      // TODO: Handle unordered
-      ISD::CondCode IsFiniteOp = IsInvertedFP ? ISD::SETUGE : ISD::SETOLT;
-      ISD::CondCode IsNormalOp = IsInvertedFP ? ISD::SETOLT : ISD::SETUGE;
-
-      if (isCondCodeLegalOrCustom(IsFiniteOp,
-                                  OperandVT.getScalarType().getSimpleVT()) &&
-          isCondCodeLegalOrCustom(IsNormalOp,
-                                  OperandVT.getScalarType().getSimpleVT()) &&
-          isFAbsFree(OperandVT)) {
-        // isnormal(x) --> fabs(x) < infinity && !(fabs(x) < smallest_normal)
-        SDValue Inf =
-            DAG.getConstantFP(APFloat::getInf(Semantics), DL, OperandVT);
-        SDValue SmallestNormal = DAG.getConstantFP(
-            APFloat::getSmallestNormalized(Semantics), DL, OperandVT);
-
-        SDValue Abs = DAG.getNode(ISD::FABS, DL, OperandVT, Op);
-        SDValue IsFinite = DAG.getSetCC(DL, ResultVT, Abs, Inf, IsFiniteOp);
-        SDValue IsNormal =
-            DAG.getSetCC(DL, ResultVT, Abs, SmallestNormal, IsNormalOp);
-        unsigned LogicOp = IsInvertedFP ? ISD::OR : ISD::AND;
-        return DAG.getNode(LogicOp, DL, ResultVT, IsFinite, IsNormal);
       }
     }
   }

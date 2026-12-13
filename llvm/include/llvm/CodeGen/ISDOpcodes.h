@@ -1579,10 +1579,6 @@ enum NodeType {
   /// ptr = PTRADD ptr, offset
   PTRADD,
 
-// Vector Predication
-#define BEGIN_REGISTER_VP_SDNODE(VPSDID, ...) VPSDID,
-#include "llvm/IR/VPIntrinsics.def"
-
   /// Issue a no-op relocation against a given symbol at the current location.
   RELOC_NONE,
 

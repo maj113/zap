@@ -44,13 +44,9 @@
 #include "llvm/Support/UndefPoison.h"
 #include <cassert>
 #include <cstdint>
-#include <functional>
-#include <map>
-#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 namespace llvm {
 
@@ -207,6 +203,20 @@ public:
 
 LLVM_ABI void checkForCycles(const SelectionDAG *DAG, bool force = false);
 
+/// What the type legalizer knows about one of its values, indexed by the
+/// legalizer's dense value id (0 means none). See DAGTypeLegalizer.
+struct TypeLegalizerEntry {
+  SDValue Value;
+  unsigned Replaced = 0;
+  unsigned Promoted = 0;
+  unsigned Softened = 0;
+  unsigned SoftPromoted = 0;
+  unsigned Scalarized = 0;
+  unsigned Widened = 0;
+  unsigned ExpandedLo = 0, ExpandedHi = 0;
+  unsigned SplitLo = 0, SplitHi = 0;
+};
+
 /// This is used to represent a portion of an LLVM function in a low-level
 /// Data Dependence DAG representation suitable for instruction selection.
 /// This DAG is constructed as the first step of instruction selection in order
@@ -297,6 +307,10 @@ class SelectionDAG {
   /// Out-of-line extra information for SDNodes.
   DenseMap<const SDNode *, NodeExtraInfo> SDEI;
 
+  /// The type legalizer's value tables; their storage is reused by every
+  /// legalization of every block.
+  SmallVector<TypeLegalizerEntry, 0> TypeLegalizerEntries;
+
   /// PersistentId counter to be used when inserting the next
   /// SDNode to this SelectionDAG. We do not place that under
   /// `#if LLVM_ENABLE_ABI_BREAKING_CHECKS` intentionally because
@@ -335,32 +349,6 @@ public:
 
     /// The node N that was inserted.
     virtual void NodeInserted(SDNode *N);
-  };
-
-  struct LLVM_ABI DAGNodeDeletedListener : public DAGUpdateListener {
-    std::function<void(SDNode *, SDNode *)> Callback;
-
-    DAGNodeDeletedListener(SelectionDAG &DAG,
-                           std::function<void(SDNode *, SDNode *)> Callback)
-        : DAGUpdateListener(DAG), Callback(std::move(Callback)) {}
-
-    void NodeDeleted(SDNode *N, SDNode *E) override { Callback(N, E); }
-
-   private:
-    virtual void anchor();
-  };
-
-  struct LLVM_ABI DAGNodeInsertedListener : public DAGUpdateListener {
-    std::function<void(SDNode *)> Callback;
-
-    DAGNodeInsertedListener(SelectionDAG &DAG,
-                            std::function<void(SDNode *)> Callback)
-        : DAGUpdateListener(DAG), Callback(std::move(Callback)) {}
-
-    void NodeInserted(SDNode *N) override { Callback(N); }
-
-  private:
-    virtual void anchor();
   };
 
   /// Help to insert SDNodeFlags automatically in transforming. Use
@@ -561,6 +549,10 @@ public:
   /// the graph.
   LLVM_ABI bool LegalizeTypes();
 
+  SmallVectorImpl<TypeLegalizerEntry> &getTypeLegalizerEntries() {
+    return TypeLegalizerEntries;
+  }
+
   /// This transforms the SelectionDAG into a SelectionDAG that is
   /// compatible with the target instruction selector, as indicated by the
   /// TargetLowering object.
@@ -727,23 +719,12 @@ public:
                                 unsigned TargetFlags = 0) {
     return getConstantPool(C, VT, Align, Offset, true, TargetFlags);
   }
-  LLVM_ABI SDValue getConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                   MaybeAlign Align = std::nullopt,
-                                   int Offs = 0, bool isT = false,
-                                   unsigned TargetFlags = 0);
-  SDValue getTargetConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                MaybeAlign Align = std::nullopt, int Offset = 0,
-                                unsigned TargetFlags = 0) {
-    return getConstantPool(C, VT, Align, Offset, true, TargetFlags);
-  }
   // When generating a branch to a BB, we don't in general know enough
   // to provide debug info for the BB at that time, so keep this one around.
   LLVM_ABI SDValue getBasicBlock(MachineBasicBlock *MBB);
   LLVM_ABI SDValue getExternalSymbol(const char *Sym, EVT VT);
   LLVM_ABI SDValue getExternalSymbol(RTLIB::LibcallImpl LCImpl, EVT VT);
   LLVM_ABI SDValue getTargetExternalSymbol(const char *Sym, EVT VT,
-                                           unsigned TargetFlags = 0);
-  LLVM_ABI SDValue getTargetExternalSymbol(RTLIB::LibcallImpl LCImpl, EVT VT,
                                            unsigned TargetFlags = 0);
 
   LLVM_ABI SDValue getMCSymbol(MCSymbol *Sym, EVT VT);
@@ -1578,11 +1559,7 @@ public:
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT,
                                 ArrayRef<SDValue> Ops);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
-                                EVT VT2);
-  LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
                                 EVT VT2, ArrayRef<SDValue> Ops);
-  LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
-                                EVT VT2, EVT VT3, ArrayRef<SDValue> Ops);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, EVT VT1,
                                 EVT VT2, SDValue Op1, SDValue Op2);
   LLVM_ABI SDNode *SelectNodeTo(SDNode *N, unsigned MachineOpc, SDVTList VTs,
@@ -1738,12 +1715,6 @@ public:
   /// Replace any uses of From with To, leaving
   /// uses of other values produced by From.getNode() alone.
   LLVM_ABI void ReplaceAllUsesOfValueWith(SDValue From, SDValue To);
-
-  /// Like ReplaceAllUsesOfValueWith, but for multiple values at once.
-  /// This correctly handles the case where
-  /// there is an overlap between the From values and the To values.
-  LLVM_ABI void ReplaceAllUsesOfValuesWith(const SDValue *From,
-                                           const SDValue *To, unsigned Num);
 
   /// If an existing load has uses of its chain, create a token factor node with
   /// that chain and the new memory node's chain and update users of the old
@@ -2596,13 +2567,15 @@ private:
                      FoldingSetInsertToken &InsertToken);
 
   /// Maps to auto-CSE operations.
-  std::vector<CondCodeSDNode*> CondCodeNodes;
+  CondCodeSDNode *CondCodeNodes[ISD::SETCC_INVALID + 1] = {};
 
-  std::vector<SDNode*> ValueTypeNodes;
-  std::map<EVT, SDNode*, EVT::compareRawBits> ExtendedValueTypeNodes;
+  SDNode *ValueTypeNodes[MVT::Any + 1] = {};
+  /// Extended value types by their IR type.
+  DenseMap<Type *, SDNode *> ExtendedValueTypeNodes;
   StringMap<SDNode*> ExternalSymbols;
 
-  std::map<std::pair<std::string, unsigned>, SDNode *> TargetExternalSymbols;
+  /// Keyed by the symbol text the node itself points to, and the flags.
+  DenseMap<std::pair<StringRef, unsigned>, SDNode *> TargetExternalSymbols;
   DenseMap<MCSymbol *, SDNode *> MCSymbols;
 
   FlagInserter *Inserter = nullptr;

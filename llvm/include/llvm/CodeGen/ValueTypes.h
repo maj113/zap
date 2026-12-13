@@ -223,16 +223,6 @@ namespace llvm {
       return isScalableVector() || isScalableTargetExtVT();
     }
 
-    /// Return true if this is a 16-bit vector type.
-    bool is16BitVector() const {
-      return isSimple() ? V.is16BitVector() : isExtended16BitVector();
-    }
-
-    /// Return true if this is a 32-bit vector type.
-    bool is32BitVector() const {
-      return isSimple() ? V.is32BitVector() : isExtended32BitVector();
-    }
-
     /// Return true if this is a 64-bit vector type.
     bool is64BitVector() const {
       return isSimple() ? V.is64BitVector() : isExtended64BitVector();
@@ -251,16 +241,6 @@ namespace llvm {
     /// Return true if this is a 512-bit vector type.
     bool is512BitVector() const {
       return isSimple() ? V.is512BitVector() : isExtended512BitVector();
-    }
-
-    /// Return true if this is a 1024-bit vector type.
-    bool is1024BitVector() const {
-      return isSimple() ? V.is1024BitVector() : isExtended1024BitVector();
-    }
-
-    /// Return true if this is a 2048-bit vector type.
-    bool is2048BitVector() const {
-      return isSimple() ? V.is2048BitVector() : isExtended2048BitVector();
     }
 
     /// Return true if this is a capability type.
@@ -589,14 +569,10 @@ namespace llvm {
     LLVM_ABI bool isExtendedInteger() const LLVM_READONLY;
     LLVM_ABI bool isExtendedScalarInteger() const LLVM_READONLY;
     LLVM_ABI bool isExtendedVector() const LLVM_READONLY;
-    LLVM_ABI bool isExtended16BitVector() const LLVM_READONLY;
-    LLVM_ABI bool isExtended32BitVector() const LLVM_READONLY;
     LLVM_ABI bool isExtended64BitVector() const LLVM_READONLY;
     LLVM_ABI bool isExtended128BitVector() const LLVM_READONLY;
     LLVM_ABI bool isExtended256BitVector() const LLVM_READONLY;
     LLVM_ABI bool isExtended512BitVector() const LLVM_READONLY;
-    LLVM_ABI bool isExtended1024BitVector() const LLVM_READONLY;
-    LLVM_ABI bool isExtended2048BitVector() const LLVM_READONLY;
     LLVM_ABI bool isExtendedFixedLengthVector() const LLVM_READONLY;
     LLVM_ABI bool isExtendedScalableVector() const LLVM_READONLY;
     LLVM_ABI EVT getExtendedVectorElementType() const;

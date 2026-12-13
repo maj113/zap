@@ -260,9 +260,6 @@ private:
   // Returns the cost of a branch when the prediction is correct.
   Scaled64 getPredictedPathCost(Scaled64 TrueCost, Scaled64 FalseCost,
                                 const SelectLike SI);
-
-  // Returns true if the target architecture supports lowering a given select.
-  bool isSelectKindSupported(const SelectLike SI);
 };
 
 class SelectOptimize : public FunctionPass {
@@ -311,14 +308,6 @@ bool SelectOptimizeImpl::runOnFunction(Function &F, Pass &P) {
   TM = &P.getAnalysis<TargetPassConfig>().getTM<TargetMachine>();
   TSI = TM->getSubtargetImpl(F);
   TLI = TSI->getTargetLowering();
-
-  // If none of the select types are supported then skip this pass.
-  // This is an optimization pass. Legality issues will be handled by
-  // instruction selection.
-  if (!TLI->isSelectSupported(TargetLowering::ScalarValSelect) &&
-      !TLI->isSelectSupported(TargetLowering::ScalarCondVectorVal) &&
-      !TLI->isSelectSupported(TargetLowering::VectorMaskSelect))
-    return false;
 
   TTI = &P.getAnalysis<TargetTransformInfoWrapperPass>().getTTI(F);
 
@@ -833,11 +822,6 @@ void SelectOptimizeImpl::collectSelectGroups(BasicBlock &BB,
     SelectGroup SIGroup = {Cond, {}};
     SIGroup.Selects.emplace_back(I, It->second.IsInverted,
                                  It->second.ConditionIdx);
-
-    // If the select type is not supported, no point optimizing it.
-    // Instruction selection will take care of it.
-    if (!isSelectKindSupported(SIGroup.Selects.front()))
-      continue;
 
     while (BBIt != BB.end()) {
       Instruction *NI = &*BBIt;
@@ -1359,11 +1343,3 @@ SelectOptimizeImpl::getPredictedPathCost(Scaled64 TrueCost, Scaled64 FalseCost,
   return PredPathCost;
 }
 
-bool SelectOptimizeImpl::isSelectKindSupported(const SelectLike SI) {
-  TargetLowering::SelectSupportKind SelectKind;
-  if (SI.getType()->isVectorTy())
-    SelectKind = TargetLowering::ScalarCondVectorVal;
-  else
-    SelectKind = TargetLowering::ScalarValSelect;
-  return TLI->isSelectSupported(SelectKind);
-}

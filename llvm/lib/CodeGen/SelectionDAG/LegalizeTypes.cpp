@@ -382,16 +382,33 @@ void DAGTypeLegalizer::RemapValue(SDValue &V) {
   V = getSDValue(Id);
 }
 
+DAGTypeLegalizer::TableId DAGTypeLegalizer::getTableId(SDValue V) {
+  assert(V.getNode() && "Getting TableId on SDValue()");
+
+  auto I = ValueToIdMap.find(V);
+  if (I != ValueToIdMap.end()) {
+    // replace if there's been a shift.
+    RemapId(I->second);
+    assert(I->second && "All Ids should be nonzero");
+    return I->second;
+  }
+  // Add if it's not there.
+  TableId Id = Entries.size();
+  ValueToIdMap.insert(std::make_pair(V, Id));
+  Entries.emplace_back().Value = V;
+  return Id;
+}
+
 void DAGTypeLegalizer::RemapId(TableId &Id) {
-  auto I = ReplacedValues.find(Id);
-  if (I != ReplacedValues.end()) {
-    assert(Id != I->second && "Id is mapped to itself.");
+  TableId &Replaced = Entries[Id].Replaced;
+  if (Replaced) {
+    assert(Id != Replaced && "Id is mapped to itself.");
     // Use path compression to speed up future lookups if values get multiply
     // replaced with other values.
-    RemapId(I->second);
-    Id = I->second;
+    RemapId(Replaced);
+    Id = Replaced;
 
-    // Note that N = IdToValueMap[Id] it is possible to have
+    // Note that for N = Entries[Id].Value it is possible to have
     // N.getNode()->getNodeId() == NewNode at this point because it is possible
     // for a node to be put in the map before being processed.
   }
@@ -464,7 +481,7 @@ void DAGTypeLegalizer::ReplaceValueWith(SDValue From, SDValue To) {
     auto ToId = getTableId(To);
 
     if (FromId != ToId)
-      ReplacedValues[FromId] = ToId;
+      Entries[FromId].Replaced = ToId;
     DAG.ReplaceAllUsesOfValueWith(From, To);
 
     // Process the list of nodes that need to be reanalyzed.
@@ -503,7 +520,7 @@ void DAGTypeLegalizer::ReplaceValueWith(SDValue From, SDValue To) {
           RemapId(OldValId);
           RemapId(NewValId);
           if (OldValId != NewValId)
-            ReplacedValues[OldValId] = NewValId;
+            Entries[OldValId].Replaced = NewValId;
         }
         // The original node continues to exist in the DAG, marked NewNode.
       }
@@ -520,9 +537,10 @@ void DAGTypeLegalizer::SetPromotedInteger(SDValue Op, SDValue Result) {
          "Invalid type for promoted integer");
   AnalyzeNewValue(Result);
 
-  auto &OpIdEntry = PromotedIntegers[getTableId(Op)];
+  TableId ResultId = getTableId(Result);
+  TableId &OpIdEntry = Entries[getTableId(Op)].Promoted;
   assert((OpIdEntry == 0) && "Node is already promoted!");
-  OpIdEntry = getTableId(Result);
+  OpIdEntry = ResultId;
 
   DAG.transferDbgValues(Op, Result);
 }
@@ -537,9 +555,10 @@ void DAGTypeLegalizer::SetSoftenedFloat(SDValue Op, SDValue Result) {
 #endif
   AnalyzeNewValue(Result);
 
-  auto &OpIdEntry = SoftenedFloats[getTableId(Op)];
+  TableId ResultId = getTableId(Result);
+  TableId &OpIdEntry = Entries[getTableId(Op)].Softened;
   assert((OpIdEntry == 0) && "Node is already converted to integer!");
-  OpIdEntry = getTableId(Result);
+  OpIdEntry = ResultId;
 }
 
 void DAGTypeLegalizer::SetSoftPromotedHalf(SDValue Op, SDValue Result) {
@@ -547,9 +566,10 @@ void DAGTypeLegalizer::SetSoftPromotedHalf(SDValue Op, SDValue Result) {
          "Invalid type for soft-promoted half");
   AnalyzeNewValue(Result);
 
-  auto &OpIdEntry = SoftPromotedHalfs[getTableId(Op)];
+  TableId ResultId = getTableId(Result);
+  TableId &OpIdEntry = Entries[getTableId(Op)].SoftPromoted;
   assert((OpIdEntry == 0) && "Node is already promoted!");
-  OpIdEntry = getTableId(Result);
+  OpIdEntry = ResultId;
 }
 
 void DAGTypeLegalizer::SetScalarizedVector(SDValue Op, SDValue Result) {
@@ -563,17 +583,18 @@ void DAGTypeLegalizer::SetScalarizedVector(SDValue Op, SDValue Result) {
          "Invalid type for scalarized vector");
   AnalyzeNewValue(Result);
 
-  auto &OpIdEntry = ScalarizedVectors[getTableId(Op)];
+  TableId ResultId = getTableId(Result);
+  TableId &OpIdEntry = Entries[getTableId(Op)].Scalarized;
   assert((OpIdEntry == 0) && "Node is already scalarized!");
-  OpIdEntry = getTableId(Result);
+  OpIdEntry = ResultId;
 }
 
 void DAGTypeLegalizer::GetExpandedInteger(SDValue Op, SDValue &Lo,
                                           SDValue &Hi) {
-  std::pair<TableId, TableId> &Entry = ExpandedIntegers[getTableId(Op)];
-  assert((Entry.first != 0) && "Operand isn't expanded");
-  Lo = getSDValue(Entry.first);
-  Hi = getSDValue(Entry.second);
+  TypeLegalizerEntry &Entry = Entries[getTableId(Op)];
+  assert((Entry.ExpandedLo != 0) && "Operand isn't expanded");
+  Lo = getSDValue(Entry.ExpandedLo);
+  Hi = getSDValue(Entry.ExpandedHi);
 }
 
 void DAGTypeLegalizer::SetExpandedInteger(SDValue Op, SDValue Lo,
@@ -599,19 +620,20 @@ void DAGTypeLegalizer::SetExpandedInteger(SDValue Op, SDValue Lo,
   }
 
   // Remember that this is the result of the node.
-  std::pair<TableId, TableId> &Entry = ExpandedIntegers[getTableId(Op)];
-  assert((Entry.first == 0) && "Node already expanded");
-  Entry.first = getTableId(Lo);
-  Entry.second = getTableId(Hi);
+  TableId LoId = getTableId(Lo);
+  TableId HiId = getTableId(Hi);
+  TypeLegalizerEntry &Entry = Entries[getTableId(Op)];
+  assert((Entry.ExpandedLo == 0) && "Node already expanded");
+  Entry.ExpandedLo = LoId;
+  Entry.ExpandedHi = HiId;
 }
 
 void DAGTypeLegalizer::GetSplitVector(SDValue Op, SDValue &Lo,
                                       SDValue &Hi) {
-  std::pair<TableId, TableId> &Entry = SplitVectors[getTableId(Op)];
-  Lo = getSDValue(Entry.first);
-  Hi = getSDValue(Entry.second);
+  TypeLegalizerEntry &Entry = Entries[getTableId(Op)];
+  Lo = getSDValue(Entry.SplitLo);
+  Hi = getSDValue(Entry.SplitHi);
   assert(Lo.getNode() && "Operand isn't split");
-  ;
 }
 
 void DAGTypeLegalizer::SetSplitVector(SDValue Op, SDValue Lo,
@@ -627,10 +649,12 @@ void DAGTypeLegalizer::SetSplitVector(SDValue Op, SDValue Lo,
   AnalyzeNewValue(Hi);
 
   // Remember that this is the result of the node.
-  std::pair<TableId, TableId> &Entry = SplitVectors[getTableId(Op)];
-  assert((Entry.first == 0) && "Node already split");
-  Entry.first = getTableId(Lo);
-  Entry.second = getTableId(Hi);
+  TableId LoId = getTableId(Lo);
+  TableId HiId = getTableId(Hi);
+  TypeLegalizerEntry &Entry = Entries[getTableId(Op)];
+  assert((Entry.SplitLo == 0) && "Node already split");
+  Entry.SplitLo = LoId;
+  Entry.SplitHi = HiId;
 }
 
 void DAGTypeLegalizer::SetWidenedVector(SDValue Op, SDValue Result) {
@@ -639,9 +663,10 @@ void DAGTypeLegalizer::SetWidenedVector(SDValue Op, SDValue Result) {
          "Invalid type for widened vector");
   AnalyzeNewValue(Result);
 
-  auto &OpIdEntry = WidenedVectors[getTableId(Op)];
+  TableId ResultId = getTableId(Result);
+  TableId &OpIdEntry = Entries[getTableId(Op)].Widened;
   assert((OpIdEntry == 0) && "Node already widened!");
-  OpIdEntry = getTableId(Result);
+  OpIdEntry = ResultId;
 }
 
 

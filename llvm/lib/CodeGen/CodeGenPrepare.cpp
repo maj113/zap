@@ -1679,13 +1679,6 @@ static bool foldFCmpToFPClassTest(CmpInst *Cmp, const TargetLowering &TLI,
   if (!FCmp)
     return false;
 
-  // Don't fold if the target offers free fabs and the predicate is legal.
-  EVT VT = TLI.getValueType(DL, Cmp->getOperand(0)->getType());
-  if (TLI.isFAbsFree(VT) &&
-      TLI.isCondCodeLegal(getFCmpCondCode(FCmp->getPredicate()),
-                          VT.getSimpleVT()))
-    return false;
-
   // Reverse the canonicalization if it is a FP class test
   auto ShouldReverseTransform = [](FPClassTest ClassTest) {
     return ClassTest == fcInf || ClassTest == (fcInf | fcNan);
@@ -7289,15 +7282,8 @@ bool CodeGenPrepare::optimizeSelectInst(SelectInst *SI) {
   if (VectorCond || SI->getMetadata(LLVMContext::MD_unpredictable))
     return false;
 
-  TargetLowering::SelectSupportKind SelectKind;
-  if (SI->getType()->isVectorTy())
-    SelectKind = TargetLowering::ScalarCondVectorVal;
-  else
-    SelectKind = TargetLowering::ScalarValSelect;
-
-  if (TLI->isSelectSupported(SelectKind) &&
-      (!isFormingBranchFromSelectProfitable(TTI, TLI, SI) ||
-       llvm::shouldOptimizeForSize(SI->getParent(), PSI, BFI)))
+  if (!isFormingBranchFromSelectProfitable(TTI, TLI, SI) ||
+      llvm::shouldOptimizeForSize(SI->getParent(), PSI, BFI))
     return false;
 
   // Transform a sequence like this:
@@ -7530,10 +7516,6 @@ bool CodeGenPrepare::optimizeSwitchType(SwitchInst *SI) {
   // attribute. In that case, we can avoid an unnecessary mask/extension by
   // matching the argument extension instead.
   Instruction::CastOps ExtType = Instruction::ZExt;
-  // Some targets prefer SExt over ZExt.
-  if (TLI->isSExtCheaperThanZExt(OldVT, RegType))
-    ExtType = Instruction::SExt;
-
   if (auto *Arg = dyn_cast<Argument>(Cond)) {
     if (Arg->hasSExtAttr())
       ExtType = Instruction::SExt;

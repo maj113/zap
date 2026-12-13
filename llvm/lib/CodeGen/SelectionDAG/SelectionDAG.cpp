@@ -97,9 +97,6 @@ void SelectionDAG::DAGUpdateListener::NodeDeleted(SDNode*, SDNode*) {}
 void SelectionDAG::DAGUpdateListener::NodeUpdated(SDNode*) {}
 void SelectionDAG::DAGUpdateListener::NodeInserted(SDNode *) {}
 
-void SelectionDAG::DAGNodeDeletedListener::anchor() {}
-void SelectionDAG::DAGNodeInsertedListener::anchor() {}
-
 #define DEBUG_TYPE "selectiondag"
 
 // The DAG combiner's limit of steps when searching the DAG for predecessor
@@ -345,7 +342,7 @@ bool ISD::isFreezeUndef(const SDNode *N) {
 
 template <typename ConstNodeType>
 bool ISD::matchUnaryPredicateImpl(SDValue Op, const APInt &DemandedElts,
-                                  std::function<bool(ConstNodeType *)> Match,
+                                  function_ref<bool(ConstNodeType *)> Match,
                                   bool AllowUndefs, bool AllowTruncation) {
   // FIXME: Add support for scalar UNDEF cases?
   if (auto *C = dyn_cast<ConstNodeType>(Op))
@@ -379,14 +376,14 @@ bool ISD::matchUnaryPredicateImpl(SDValue Op, const APInt &DemandedElts,
 }
 // Build used template types.
 template bool ISD::matchUnaryPredicateImpl<ConstantSDNode>(
-    SDValue, const APInt &, std::function<bool(ConstantSDNode *)>, bool, bool);
+    SDValue, const APInt &, function_ref<bool(ConstantSDNode *)>, bool, bool);
 template bool ISD::matchUnaryPredicateImpl<ConstantFPSDNode>(
-    SDValue, const APInt &, std::function<bool(ConstantFPSDNode *)>, bool,
+    SDValue, const APInt &, function_ref<bool(ConstantFPSDNode *)>, bool,
     bool);
 
 bool ISD::matchBinaryPredicate(
     SDValue LHS, SDValue RHS, const APInt &DemandedElts,
-    std::function<bool(ConstantSDNode *, ConstantSDNode *)> Match,
+    function_ref<bool(ConstantSDNode *, ConstantSDNode *)> Match,
     bool AllowUndefs, bool AllowTypeMismatch) {
   if (!AllowTypeMismatch && LHS.getValueType() != RHS.getValueType())
     return false;
@@ -1122,8 +1119,8 @@ bool SelectionDAG::RemoveNodeFromCSEMaps(SDNode *N) {
     break;
   case ISD::TargetExternalSymbol: {
     ExternalSymbolSDNode *ESN = cast<ExternalSymbolSDNode>(N);
-    Erased = TargetExternalSymbols.erase(std::pair<std::string, unsigned>(
-        ESN->getSymbol(), ESN->getTargetFlags()));
+    Erased = TargetExternalSymbols.erase(
+        {StringRef(ESN->getSymbol()), ESN->getTargetFlags()});
     break;
   }
   case ISD::MCSymbol: {
@@ -1134,7 +1131,7 @@ bool SelectionDAG::RemoveNodeFromCSEMaps(SDNode *N) {
   case ISD::VALUETYPE: {
     EVT VT = cast<VTSDNode>(N)->getVT();
     if (VT.isExtended()) {
-      Erased = ExtendedValueTypeNodes.erase(VT);
+      Erased = ExtendedValueTypeNodes.erase(VT.getTypeForEVT(*Context));
     } else {
       Erased = ValueTypeNodes[VT.getSimpleVT().SimpleTy] != nullptr;
       ValueTypeNodes[VT.getSimpleVT().SimpleTy] = nullptr;
@@ -1523,11 +1520,7 @@ SDValue SelectionDAG::getConstant(const ConstantInt &Val, const SDLoc &DL,
   if (VT.isVector() && TLI->getTypeAction(*getContext(), EltVT) ==
                            TargetLowering::TypePromoteInteger) {
     EltVT = TLI->getTypeToTransformTo(*getContext(), EltVT);
-    APInt NewVal;
-    if (TLI->isSExtCheaperThanZExt(VT.getScalarType(), EltVT))
-      NewVal = Elt->getValue().sextOrTrunc(EltVT.getSizeInBits());
-    else
-      NewVal = Elt->getValue().zextOrTrunc(EltVT.getSizeInBits());
+    APInt NewVal = Elt->getValue().zextOrTrunc(EltVT.getSizeInBits());
     Elt = ConstantInt::get(*getContext(), NewVal);
   }
   // In other cases the element type is illegal and needs to be expanded, for
@@ -1835,31 +1828,6 @@ SDValue SelectionDAG::getConstantPool(const Constant *C, EVT VT,
   return V;
 }
 
-SDValue SelectionDAG::getConstantPool(MachineConstantPoolValue *C, EVT VT,
-                                      MaybeAlign Alignment, int Offset,
-                                      bool isTarget, unsigned TargetFlags) {
-  assert((TargetFlags == 0 || isTarget) &&
-         "Cannot set target flags on target-independent globals");
-  if (!Alignment)
-    Alignment = getDataLayout().getPrefTypeAlign(C->getType());
-  unsigned Opc = isTarget ? ISD::TargetConstantPool : ISD::ConstantPool;
-  SDVTList VTs = getVTList(VT);
-  SDNodeKey ID(Opc, VTs, {});
-  ID.AddInteger(Alignment->value());
-  ID.AddInteger(Offset);
-  C->addSelectionDAGCSEId(ID.Tail);
-  ID.AddInteger(TargetFlags);
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, InsertToken))
-    return SDValue(E, 0);
-
-  auto *N = newSDNode<ConstantPoolSDNode>(isTarget, C, VTs, Offset, *Alignment,
-                                          TargetFlags);
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  return SDValue(N, 0);
-}
-
 SDValue SelectionDAG::getBasicBlock(MachineBasicBlock *MBB) {
   SDNodeKey ID(ISD::BasicBlock, getVTList(MVT::Other), {});
   ID.AddPointer(MBB);
@@ -1874,12 +1842,9 @@ SDValue SelectionDAG::getBasicBlock(MachineBasicBlock *MBB) {
 }
 
 SDValue SelectionDAG::getValueType(EVT VT) {
-  if (VT.isSimple() && (unsigned)VT.getSimpleVT().SimpleTy >=
-      ValueTypeNodes.size())
-    ValueTypeNodes.resize(VT.getSimpleVT().SimpleTy+1);
-
-  SDNode *&N = VT.isExtended() ?
-    ExtendedValueTypeNodes[VT] : ValueTypeNodes[VT.getSimpleVT().SimpleTy];
+  SDNode *&N = VT.isExtended()
+                   ? ExtendedValueTypeNodes[VT.getTypeForEVT(*Context)]
+                   : ValueTypeNodes[VT.getSimpleVT().SimpleTy];
 
   if (N) return SDValue(N, 0);
   N = newSDNode<VTSDNode>(VT);
@@ -1911,24 +1876,14 @@ SDValue SelectionDAG::getMCSymbol(MCSymbol *Sym, EVT VT) {
 
 SDValue SelectionDAG::getTargetExternalSymbol(const char *Sym, EVT VT,
                                               unsigned TargetFlags) {
-  SDNode *&N =
-      TargetExternalSymbols[std::pair<std::string, unsigned>(Sym, TargetFlags)];
+  SDNode *&N = TargetExternalSymbols[{StringRef(Sym), TargetFlags}];
   if (N) return SDValue(N, 0);
   N = newSDNode<ExternalSymbolSDNode>(true, Sym, TargetFlags, getVTList(VT));
   InsertNode(N);
   return SDValue(N, 0);
 }
 
-SDValue SelectionDAG::getTargetExternalSymbol(RTLIB::LibcallImpl Libcall,
-                                              EVT VT, unsigned TargetFlags) {
-  StringRef SymName = RTLIB::RuntimeLibcallsInfo::getLibcallImplName(Libcall);
-  return getTargetExternalSymbol(SymName.data(), VT, TargetFlags);
-}
-
 SDValue SelectionDAG::getCondCode(ISD::CondCode Cond) {
-  if ((unsigned)Cond >= CondCodeNodes.size())
-    CondCodeNodes.resize(Cond+1);
-
   if (!CondCodeNodes[Cond]) {
     auto *N = newSDNode<CondCodeSDNode>(Cond);
     CondCodeNodes[Cond] = N;
@@ -7599,10 +7554,6 @@ SDValue SelectionDAG::FoldConstantArithmetic(unsigned Opcode, const SDLoc &DL,
         return getConstant(Val.zextOrTrunc(VT.getSizeInBits()), DL, VT,
                            C->isTargetOpcode(), C->isOpaque());
       case ISD::ANY_EXTEND:
-        // Some targets like RISCV prefer to sign extend some types.
-        if (TLI->isSExtCheaperThanZExt(N1.getValueType(), VT))
-          return getConstant(Val.sextOrTrunc(VT.getSizeInBits()), DL, VT,
-                             C->isTargetOpcode(), C->isOpaque());
         return getConstant(Val.zextOrTrunc(VT.getSizeInBits()), DL, VT,
                            C->isTargetOpcode(), C->isOpaque());
       case ISD::ABS:
@@ -9496,7 +9447,7 @@ getMemcpyLoadsAndStores(SelectionDAG &DAG, const SDLoc &dl, SDValue Chain,
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const DataLayout &DL = DAG.getDataLayout();
   LLVMContext &C = *DAG.getContext();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -9694,7 +9645,7 @@ static SDValue getMemmoveLoadsAndStores(
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const DataLayout &DL = DAG.getDataLayout();
   LLVMContext &C = *DAG.getContext();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -9864,7 +9815,7 @@ static SDValue getMemsetStores(SelectionDAG &DAG, const SDLoc &dl,
   // Expand memset to a series of load/store ops if the size operand
   // falls below a certain threshold.
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  std::vector<EVT> MemOps;
+  SmallVector<EVT, 8> MemOps;
   bool DstAlignCanChange = false;
   LLVMContext &C = *DAG.getContext();
   MachineFunction &MF = DAG.getMachineFunction();
@@ -11822,19 +11773,6 @@ SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
 }
 
 SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
-                                   EVT VT1, EVT VT2) {
-  SDVTList VTs = getVTList(VT1, VT2);
-  return SelectNodeTo(N, MachineOpc, VTs, {});
-}
-
-SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
-                                   EVT VT1, EVT VT2, EVT VT3,
-                                   ArrayRef<SDValue> Ops) {
-  SDVTList VTs = getVTList(VT1, VT2, VT3);
-  return SelectNodeTo(N, MachineOpc, VTs, Ops);
-}
-
-SDNode *SelectionDAG::SelectNodeTo(SDNode *N, unsigned MachineOpc,
                                    EVT VT1, EVT VT2,
                                    SDValue Op1, SDValue Op2) {
   SDVTList VTs = getVTList(VT1, VT2);
@@ -12714,106 +12652,6 @@ void SelectionDAG::ReplaceAllUsesOfValueWith(SDValue From, SDValue To){
     setRoot(To);
 }
 
-namespace {
-
-/// UseMemo - This class is used by SelectionDAG::ReplaceAllUsesOfValuesWith
-/// to record information about a use.
-struct UseMemo {
-  SDNode *User;
-  unsigned Index;
-  SDUse *Use;
-};
-
-/// operator< - Sort Memos by User.
-bool operator<(const UseMemo &L, const UseMemo &R) {
-  return (intptr_t)L.User < (intptr_t)R.User;
-}
-
-/// RAUOVWUpdateListener - Helper for ReplaceAllUsesOfValuesWith - When the node
-/// pointed to by a UseMemo is deleted, set the User to nullptr to indicate that
-/// the node already has been taken care of recursively.
-class RAUOVWUpdateListener : public SelectionDAG::DAGUpdateListener {
-  SmallVectorImpl<UseMemo> &Uses;
-
-  void NodeDeleted(SDNode *N, SDNode *E) override {
-    for (UseMemo &Memo : Uses)
-      if (Memo.User == N)
-        Memo.User = nullptr;
-  }
-
-public:
-  RAUOVWUpdateListener(SelectionDAG &d, SmallVectorImpl<UseMemo> &uses)
-      : SelectionDAG::DAGUpdateListener(d), Uses(uses) {}
-};
-
-} // end anonymous namespace
-
-/// ReplaceAllUsesOfValuesWith - Replace any uses of From with To, leaving
-/// uses of other values produced by From.getNode() alone.  The same value
-/// may appear in both the From and To list.  The Deleted vector is
-/// handled the same way as for ReplaceAllUsesWith.
-void SelectionDAG::ReplaceAllUsesOfValuesWith(const SDValue *From,
-                                              const SDValue *To,
-                                              unsigned Num){
-  // Handle the simple, trivial case efficiently.
-  if (Num == 1)
-    return ReplaceAllUsesOfValueWith(*From, *To);
-
-  transferDbgValues(*From, *To);
-  copyExtraInfo(From->getNode(), To->getNode());
-
-  // Read up all the uses and make records of them. This helps
-  // processing new uses that are introduced during the
-  // replacement process.
-  SmallVector<UseMemo, 4> Uses;
-  for (unsigned i = 0; i != Num; ++i) {
-    unsigned FromResNo = From[i].getResNo();
-    SDNode *FromNode = From[i].getNode();
-    for (SDUse &Use : FromNode->uses()) {
-      if (Use.getResNo() == FromResNo) {
-        UseMemo Memo = {Use.getUser(), i, &Use};
-        Uses.push_back(Memo);
-      }
-    }
-  }
-
-  // Sort the uses, so that all the uses from a given User are together.
-  llvm::sort(Uses);
-  RAUOVWUpdateListener Listener(*this, Uses);
-
-  for (unsigned UseIndex = 0, UseIndexEnd = Uses.size();
-       UseIndex != UseIndexEnd; ) {
-    // We know that this user uses some value of From.  If it is the right
-    // value, update it.
-    SDNode *User = Uses[UseIndex].User;
-    // If the node has been deleted by recursive CSE updates when updating
-    // another node, then just skip this entry.
-    if (User == nullptr) {
-      ++UseIndex;
-      continue;
-    }
-
-    // This node is about to morph, remove its old self from the CSE maps.
-    RemoveNodeFromCSEMaps(User);
-
-    // The Uses array is sorted, so all the uses for a given User
-    // are next to each other in the list.
-    // To help reduce the number of CSE recomputations, process all
-    // the uses of this user that we can find this way.
-    do {
-      unsigned i = Uses[UseIndex].Index;
-      SDUse &Use = *Uses[UseIndex].Use;
-      ++UseIndex;
-
-      Use.set(To[i]);
-    } while (UseIndex != UseIndexEnd && Uses[UseIndex].User == User);
-
-    // Now that we have modified User, add it back to the CSE maps.  If it
-    // already exists there, recursively merge the results together.
-    AddModifiedNodeToCSEMaps(User);
-  }
-}
-
 /// AssignTopologicalOrder - Assign a unique node id for each node in the DAG
 /// based on their topological order. It returns the maximum id and a vector
 /// of the SDNodes* in assigned order by reference.
@@ -13295,25 +13133,27 @@ MemSDNode::MemSDNode(
 
 namespace {
 
-  struct EVTArray {
-    std::vector<EVT> VTs;
+/// Every simple value type as an EVT, indexed by its SimpleValueType.
+struct SimpleVTTable {
+  EVT VTs[MVT::VALUETYPE_SIZE];
+};
 
-    EVTArray() {
-      VTs.reserve(MVT::VALUETYPE_SIZE);
-      for (unsigned i = 0; i < MVT::VALUETYPE_SIZE; ++i)
-        VTs.push_back(MVT((MVT::SimpleValueType)i));
-    }
-  };
+constexpr SimpleVTTable makeSimpleVTTable() {
+  SimpleVTTable T;
+  for (unsigned i = 0; i < MVT::VALUETYPE_SIZE; ++i)
+    T.VTs[i] = MVT((MVT::SimpleValueType)i);
+  return T;
+}
+
+constexpr SimpleVTTable SimpleVTs = makeSimpleVTTable();
 
 } // end anonymous namespace
 
 /// getValueTypeList - Return a pointer to the specified value type.
 ///
 const EVT *SDNode::getValueTypeList(MVT VT) {
-  static EVTArray SimpleVTArray;
-
   assert(VT < MVT::VALUETYPE_SIZE && "Value type out of range!");
-  return &SimpleVTArray.VTs[VT.SimpleTy];
+  return &SimpleVTs.VTs[VT.SimpleTy];
 }
 
 /// hasAnyUseOfValue - Return true if there are any use of the indicated
