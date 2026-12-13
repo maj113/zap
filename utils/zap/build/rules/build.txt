@@ -27,11 +27,12 @@ set std -std:c++17
 set compile_tail -clang:-MD -clang:-MF$depfile /Fo$out -c -- $in
 set precompile_create /Yc$header /Fp$pch /FI$header
 set precompile_use /Yu$header /Fp$pch /FI$header
-# The definitions: the STL's algorithms as plain loops in the headers, not its library's vectorized __std_* (Zap's
-# images link no C runtime)
+# The definitions: the STL's algorithms as plain loops in the headers, not its library's vectorized __std_*, and no
+# typeid in its headers (std::function's target_type, shared_ptr's get_deleter), which needs the C runtime's type_info
+# (Zap's images link no C runtime)
 defines UNICODE _UNICODE _CRT_NONSTDC_NO_DEPRECATE _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE
-    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS __STDC_CONSTANT_MACROS
-    __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
+    _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0 _HAS_STATIC_RTTI=0 _SCL_SECURE_NO_DEPRECATE _SCL_SECURE_NO_WARNINGS
+    __STDC_CONSTANT_MACROS __STDC_FORMAT_MACROS __STDC_LIMIT_MACROS _USE_STD_VECTOR_ALGORITHMS=0
 # The processor, the fork's code generation (interprocedural register allocation, its no-callee-saved convention,
 # unaligned functions, the internal call convention), then LLVM's warnings and the release options
 flags /GS- /clang:-march=haswell /clang:-mno-avx2 /clang:-mno-fma /clang:-ffp-contract=off -mllvm -enable-ipra -mllvm
