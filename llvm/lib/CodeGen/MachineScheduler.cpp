@@ -93,16 +93,6 @@ static constexpr unsigned ReadyListLimit = 256;
 // the threshold.
 static constexpr unsigned FastClusterThreshold = 1000;
 
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static constexpr bool MISchedDumpScheduleTrace = false;
-static constexpr unsigned HeaderColWidth = 19;
-static constexpr unsigned ColWidth = 5;
-static constexpr bool MISchedSortResourcesInTrace = true;
-#endif
-
-// The number of intervals to track.
-static constexpr unsigned MIResourceCutOff = 10;
-
 // DAG subtrees must have at least this many nodes.
 static const unsigned MinSubtreeSize = 8;
 
@@ -870,16 +860,6 @@ void ScheduleDAGMI::enterRegion(MachineBasicBlock *bb,
   AntiDep.enterRegion(end);
 
   SchedImpl->initPolicy(begin, end, regioninstrs);
-
-  // Set dump direction after initializing sched policy.
-  ScheduleDAGMI::DumpDirection D;
-  if (SchedImpl->getPolicy().OnlyTopDown)
-    D = ScheduleDAGMI::DumpDirection::TopDown;
-  else if (SchedImpl->getPolicy().OnlyBottomUp)
-    D = ScheduleDAGMI::DumpDirection::BottomUp;
-  else
-    D = ScheduleDAGMI::DumpDirection::Bidirectional;
-  setDumpDirection(D);
 }
 
 void ScheduleDAGMI::exitRegion() {
@@ -1087,185 +1067,7 @@ void ScheduleDAGMI::placeDebugValues() {
 }
 
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-static const char *scheduleTableLegend = "  i: issue\n  x: resource booked";
-
-LLVM_DUMP_METHOD void ScheduleDAGMI::dumpScheduleTraceTopDown() const {
-  // Bail off when there is no schedule model to query.
-  if (!SchedModel.hasInstrSchedModel())
-    return;
-
-  //  Nothing to show if there is no or just one instruction.
-  if (BB->size() < 2)
-    return;
-
-  dbgs() << " * Schedule table (TopDown):\n";
-  dbgs() << scheduleTableLegend << "\n";
-  const unsigned FirstCycle = getSUnit(&*(std::begin(*this)))->TopReadyCycle;
-  unsigned LastCycle = getSUnit(&*(std::prev(std::end(*this))))->TopReadyCycle;
-  for (MachineInstr &MI : *this) {
-    SUnit *SU = getSUnit(&MI);
-    if (!SU)
-      continue;
-    const MCSchedClassDesc *SC = getSchedClass(SU);
-    for (TargetSchedModel::ProcResIter PI = SchedModel.getWriteProcResBegin(SC),
-                                       PE = SchedModel.getWriteProcResEnd(SC);
-         PI != PE; ++PI) {
-      if (SU->TopReadyCycle + PI->ReleaseAtCycle - 1 > LastCycle)
-        LastCycle = SU->TopReadyCycle + PI->ReleaseAtCycle - 1;
-    }
-  }
-  // Print the header with the cycles
-  dbgs() << llvm::left_justify("Cycle", HeaderColWidth);
-  for (unsigned C = FirstCycle; C <= LastCycle; ++C)
-    dbgs() << llvm::left_justify("| " + std::to_string(C), ColWidth);
-  dbgs() << "|\n";
-
-  for (MachineInstr &MI : *this) {
-    SUnit *SU = getSUnit(&MI);
-    if (!SU) {
-      dbgs() << "Missing SUnit\n";
-      continue;
-    }
-    std::string NodeName;
-    raw_string_ostream(NodeName) << *SU;
-    dbgs() << llvm::left_justify(NodeName, HeaderColWidth);
-    unsigned C = FirstCycle;
-    for (; C <= LastCycle; ++C) {
-      if (C == SU->TopReadyCycle)
-        dbgs() << llvm::left_justify("| i", ColWidth);
-      else
-        dbgs() << llvm::left_justify("|", ColWidth);
-    }
-    dbgs() << "|\n";
-    const MCSchedClassDesc *SC = getSchedClass(SU);
-
-    SmallVector<MCWriteProcResEntry, 4> ResourcesIt(
-        make_range(SchedModel.getWriteProcResBegin(SC),
-                   SchedModel.getWriteProcResEnd(SC)));
-
-    if (MISchedSortResourcesInTrace)
-      llvm::stable_sort(
-          ResourcesIt,
-          [](const MCWriteProcResEntry &LHS,
-             const MCWriteProcResEntry &RHS) -> bool {
-            return std::tie(LHS.AcquireAtCycle, LHS.ReleaseAtCycle) <
-                   std::tie(RHS.AcquireAtCycle, RHS.ReleaseAtCycle);
-          });
-    for (const MCWriteProcResEntry &PI : ResourcesIt) {
-      C = FirstCycle;
-      const std::string ResName =
-          SchedModel.getResourceName(PI.ProcResourceIdx);
-      dbgs() << llvm::right_justify(ResName + " ", HeaderColWidth);
-      for (; C < SU->TopReadyCycle + PI.AcquireAtCycle; ++C) {
-        dbgs() << llvm::left_justify("|", ColWidth);
-      }
-      for (unsigned I = 0, E = PI.ReleaseAtCycle - PI.AcquireAtCycle; I != E;
-           ++I, ++C)
-        dbgs() << llvm::left_justify("| x", ColWidth);
-      while (C++ <= LastCycle)
-        dbgs() << llvm::left_justify("|", ColWidth);
-      // Place end char
-      dbgs() << "| \n";
-    }
-  }
-}
-
-LLVM_DUMP_METHOD void ScheduleDAGMI::dumpScheduleTraceBottomUp() const {
-  // Bail off when there is no schedule model to query.
-  if (!SchedModel.hasInstrSchedModel())
-    return;
-
-  //  Nothing to show if there is no or just one instruction.
-  if (BB->size() < 2)
-    return;
-
-  dbgs() << " * Schedule table (BottomUp):\n";
-  dbgs() << scheduleTableLegend << "\n";
-
-  const int FirstCycle = getSUnit(&*(std::begin(*this)))->BotReadyCycle;
-  int LastCycle = getSUnit(&*(std::prev(std::end(*this))))->BotReadyCycle;
-  for (MachineInstr &MI : *this) {
-    SUnit *SU = getSUnit(&MI);
-    if (!SU)
-      continue;
-    const MCSchedClassDesc *SC = getSchedClass(SU);
-    for (TargetSchedModel::ProcResIter PI = SchedModel.getWriteProcResBegin(SC),
-                                       PE = SchedModel.getWriteProcResEnd(SC);
-         PI != PE; ++PI) {
-      if ((int)SU->BotReadyCycle - PI->ReleaseAtCycle + 1 < LastCycle)
-        LastCycle = (int)SU->BotReadyCycle - PI->ReleaseAtCycle + 1;
-    }
-  }
-  // Print the header with the cycles
-  dbgs() << llvm::left_justify("Cycle", HeaderColWidth);
-  for (int C = FirstCycle; C >= LastCycle; --C)
-    dbgs() << llvm::left_justify("| " + std::to_string(C), ColWidth);
-  dbgs() << "|\n";
-
-  for (MachineInstr &MI : *this) {
-    SUnit *SU = getSUnit(&MI);
-    if (!SU) {
-      dbgs() << "Missing SUnit\n";
-      continue;
-    }
-    std::string NodeName;
-    raw_string_ostream(NodeName) << *SU;
-    dbgs() << llvm::left_justify(NodeName, HeaderColWidth);
-    int C = FirstCycle;
-    for (; C >= LastCycle; --C) {
-      if (C == (int)SU->BotReadyCycle)
-        dbgs() << llvm::left_justify("| i", ColWidth);
-      else
-        dbgs() << llvm::left_justify("|", ColWidth);
-    }
-    dbgs() << "|\n";
-    const MCSchedClassDesc *SC = getSchedClass(SU);
-    SmallVector<MCWriteProcResEntry, 4> ResourcesIt(
-        make_range(SchedModel.getWriteProcResBegin(SC),
-                   SchedModel.getWriteProcResEnd(SC)));
-
-    if (MISchedSortResourcesInTrace)
-      llvm::stable_sort(
-          ResourcesIt,
-          [](const MCWriteProcResEntry &LHS,
-             const MCWriteProcResEntry &RHS) -> bool {
-            return std::tie(LHS.AcquireAtCycle, LHS.ReleaseAtCycle) <
-                   std::tie(RHS.AcquireAtCycle, RHS.ReleaseAtCycle);
-          });
-    for (const MCWriteProcResEntry &PI : ResourcesIt) {
-      C = FirstCycle;
-      const std::string ResName =
-          SchedModel.getResourceName(PI.ProcResourceIdx);
-      dbgs() << llvm::right_justify(ResName + " ", HeaderColWidth);
-      for (; C > ((int)SU->BotReadyCycle - (int)PI.AcquireAtCycle); --C) {
-        dbgs() << llvm::left_justify("|", ColWidth);
-      }
-      for (unsigned I = 0, E = PI.ReleaseAtCycle - PI.AcquireAtCycle; I != E;
-           ++I, --C)
-        dbgs() << llvm::left_justify("| x", ColWidth);
-      while (C-- >= LastCycle)
-        dbgs() << llvm::left_justify("|", ColWidth);
-      // Place end char
-      dbgs() << "| \n";
-    }
-  }
-}
-#endif
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
 LLVM_DUMP_METHOD void ScheduleDAGMI::dumpSchedule() const {
-  if (MISchedDumpScheduleTrace) {
-    if (DumpDir == DumpDirection::TopDown)
-      dumpScheduleTraceTopDown();
-    else if (DumpDir == DumpDirection::BottomUp)
-      dumpScheduleTraceBottomUp();
-    else if (DumpDir == DumpDirection::Bidirectional) {
-      dbgs() << "* Schedule table (Bidirectional): not implemented\n";
-    } else {
-      dbgs() << "* Schedule table: DumpDirection not set.\n";
-    }
-  }
-
   for (MachineInstr &MI : *this) {
     if (SUnit *SU = getSUnit(&MI))
       dumpNode(*SU);
@@ -2379,7 +2181,6 @@ void SchedBoundary::reset() {
   ZoneCritResIdx = 0;
   IsResourceLimited = false;
   ReservedCycles.clear();
-  ReservedResourceSegments.clear();
   ReservedCyclesIndex.clear();
   ResourceGroupSubUnitMasks.clear();
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
@@ -2408,9 +2209,7 @@ init(ScheduleDAGMI *DAG, const TargetSchedModel *SchedModel) {
            PE = SchedModel->getWriteProcResEnd(SC); PI != PE; ++PI) {
       unsigned PIdx = PI->ProcResourceIdx;
       unsigned Factor = SchedModel->getResourceFactor(PIdx);
-      assert(PI->ReleaseAtCycle >= PI->AcquireAtCycle);
-      RemainingCounts[PIdx] +=
-          (Factor * (PI->ReleaseAtCycle - PI->AcquireAtCycle));
+      RemainingCounts[PIdx] += Factor * PI->ReleaseAtCycle;
     }
   }
 }
@@ -2463,17 +2262,7 @@ unsigned SchedBoundary::getLatencyStallCycles(SUnit *SU) {
 /// Compute the next cycle at which the given processor resource unit
 /// can be scheduled.
 unsigned SchedBoundary::getNextResourceCycleByInstance(unsigned InstanceIdx,
-                                                       unsigned ReleaseAtCycle,
-                                                       unsigned AcquireAtCycle) {
-  if (SchedModel && SchedModel->enableIntervals()) {
-    if (isTop())
-      return ReservedResourceSegments[InstanceIdx].getFirstAvailableAtFromTop(
-          CurrCycle, AcquireAtCycle, ReleaseAtCycle);
-
-    return ReservedResourceSegments[InstanceIdx].getFirstAvailableAtFromBottom(
-        CurrCycle, AcquireAtCycle, ReleaseAtCycle);
-  }
-
+                                                       unsigned ReleaseAtCycle) {
   unsigned NextUnreserved = ReservedCycles[InstanceIdx];
   // If this resource has never been used, always return cycle zero.
   if (NextUnreserved == InvalidCycle)
@@ -2489,8 +2278,7 @@ unsigned SchedBoundary::getNextResourceCycleByInstance(unsigned InstanceIdx,
 /// instance in the reserved cycles vector.
 std::pair<unsigned, unsigned>
 SchedBoundary::getNextResourceCycle(const MCSchedClassDesc *SC, unsigned PIdx,
-                                    unsigned ReleaseAtCycle,
-                                    unsigned AcquireAtCycle) {
+                                    unsigned ReleaseAtCycle) {
   unsigned MinNextUnreserved = InvalidCycle;
   unsigned InstanceIdx = 0;
   unsigned StartIndex = ReservedCyclesIndex[PIdx];
@@ -2514,15 +2302,15 @@ SchedBoundary::getNextResourceCycle(const MCSchedClassDesc *SC, unsigned PIdx,
          make_range(SchedModel->getWriteProcResBegin(SC),
                     SchedModel->getWriteProcResEnd(SC)))
       if (ResourceGroupSubUnitMasks[PIdx][PE.ProcResourceIdx])
-        return std::make_pair(getNextResourceCycleByInstance(
-                                  StartIndex, ReleaseAtCycle, AcquireAtCycle),
-                              StartIndex);
+        return std::make_pair(
+            getNextResourceCycleByInstance(StartIndex, ReleaseAtCycle),
+            StartIndex);
 
     auto SubUnits = SchedModel->getProcResource(PIdx)->SubUnitsIdxBegin;
     for (unsigned I = 0, End = NumberOfInstances; I < End; ++I) {
       unsigned NextUnreserved, NextInstanceIdx;
       std::tie(NextUnreserved, NextInstanceIdx) =
-          getNextResourceCycle(SC, SubUnits[I], ReleaseAtCycle, AcquireAtCycle);
+          getNextResourceCycle(SC, SubUnits[I], ReleaseAtCycle);
       if (MinNextUnreserved > NextUnreserved) {
         InstanceIdx = NextInstanceIdx;
         MinNextUnreserved = NextUnreserved;
@@ -2533,8 +2321,7 @@ SchedBoundary::getNextResourceCycle(const MCSchedClassDesc *SC, unsigned PIdx,
 
   for (unsigned I = StartIndex, End = StartIndex + NumberOfInstances; I < End;
        ++I) {
-    unsigned NextUnreserved =
-        getNextResourceCycleByInstance(I, ReleaseAtCycle, AcquireAtCycle);
+    unsigned NextUnreserved = getNextResourceCycleByInstance(I, ReleaseAtCycle);
     if (MinNextUnreserved > NextUnreserved) {
       InstanceIdx = I;
       MinNextUnreserved = NextUnreserved;
@@ -2588,10 +2375,9 @@ bool SchedBoundary::checkHazard(SUnit *SU) {
                      SchedModel->getWriteProcResEnd(SC))) {
       unsigned ResIdx = PE.ProcResourceIdx;
       unsigned ReleaseAtCycle = PE.ReleaseAtCycle;
-      unsigned AcquireAtCycle = PE.AcquireAtCycle;
       unsigned NRCycle, InstanceIdx;
       std::tie(NRCycle, InstanceIdx) =
-          getNextResourceCycle(SC, ResIdx, ReleaseAtCycle, AcquireAtCycle);
+          getNextResourceCycle(SC, ResIdx, ReleaseAtCycle);
       if (NRCycle > CurrCycle) {
 #if LLVM_ENABLE_ABI_BREAKING_CHECKS
         MaxObservedStall = std::max(ReleaseAtCycle, MaxObservedStall);
@@ -2754,17 +2540,13 @@ void SchedBoundary::incExecutedResources(unsigned PIdx, unsigned Count) {
 /// \param ReleaseAtCycle indicates the number of consecutive (non-pipelined)
 /// cycles during which this resource is released.
 ///
-/// \param AcquireAtCycle indicates the number of consecutive (non-pipelined)
-/// cycles at which the resource is aquired after issue (assuming no stalls).
-///
 /// \return the next cycle at which the instruction may execute without
 /// oversubscribing resources.
 unsigned SchedBoundary::countResource(const MCSchedClassDesc *SC, unsigned PIdx,
                                       unsigned ReleaseAtCycle,
-                                      unsigned NextCycle,
-                                      unsigned AcquireAtCycle) {
+                                      unsigned NextCycle) {
   unsigned Factor = SchedModel->getResourceFactor(PIdx);
-  unsigned Count = Factor * (ReleaseAtCycle- AcquireAtCycle);
+  unsigned Count = Factor * ReleaseAtCycle;
   LLVM_DEBUG(dbgs() << "  " << SchedModel->getResourceName(PIdx) << " +"
                     << ReleaseAtCycle << "x" << Factor << "u\n");
 
@@ -2785,7 +2567,7 @@ unsigned SchedBoundary::countResource(const MCSchedClassDesc *SC, unsigned PIdx,
   // For reserved resources, record the highest cycle using the resource.
   unsigned NextAvailable, InstanceIdx;
   std::tie(NextAvailable, InstanceIdx) =
-      getNextResourceCycle(SC, PIdx, ReleaseAtCycle, AcquireAtCycle);
+      getNextResourceCycle(SC, PIdx, ReleaseAtCycle);
   if (NextAvailable > CurrCycle) {
     LLVM_DEBUG(dbgs() << "  Resource conflict: "
                       << SchedModel->getResourceName(PIdx)
@@ -2853,9 +2635,8 @@ void SchedBoundary::bumpNode(SUnit *SU) {
     for (TargetSchedModel::ProcResIter
            PI = SchedModel->getWriteProcResBegin(SC),
            PE = SchedModel->getWriteProcResEnd(SC); PI != PE; ++PI) {
-      unsigned RCycle =
-          countResource(SC, PI->ProcResourceIdx, PI->ReleaseAtCycle, NextCycle,
-                        PI->AcquireAtCycle);
+      unsigned RCycle = countResource(SC, PI->ProcResourceIdx,
+                                      PI->ReleaseAtCycle, NextCycle);
       if (RCycle > NextCycle)
         NextCycle = RCycle;
     }
@@ -2869,33 +2650,14 @@ void SchedBoundary::bumpNode(SUnit *SU) {
              PE = SchedModel->getWriteProcResEnd(SC); PI != PE; ++PI) {
         unsigned PIdx = PI->ProcResourceIdx;
         if (SchedModel->getResourceBufferSize(PIdx) == 0) {
-
-          if (SchedModel && SchedModel->enableIntervals()) {
-            unsigned ReservedUntil, InstanceIdx;
-            std::tie(ReservedUntil, InstanceIdx) = getNextResourceCycle(
-                SC, PIdx, PI->ReleaseAtCycle, PI->AcquireAtCycle);
-            if (isTop()) {
-              ReservedResourceSegments[InstanceIdx].add(
-                  ResourceSegments::getResourceIntervalTop(
-                      NextCycle, PI->AcquireAtCycle, PI->ReleaseAtCycle),
-                  MIResourceCutOff);
-            } else {
-              ReservedResourceSegments[InstanceIdx].add(
-                  ResourceSegments::getResourceIntervalBottom(
-                      NextCycle, PI->AcquireAtCycle, PI->ReleaseAtCycle),
-                  MIResourceCutOff);
-            }
-          } else {
-
-            unsigned ReservedUntil, InstanceIdx;
-            std::tie(ReservedUntil, InstanceIdx) = getNextResourceCycle(
-                SC, PIdx, PI->ReleaseAtCycle, PI->AcquireAtCycle);
-            if (isTop()) {
-              ReservedCycles[InstanceIdx] =
-                  std::max(ReservedUntil, NextCycle + PI->ReleaseAtCycle);
-            } else
-              ReservedCycles[InstanceIdx] = NextCycle;
-          }
+          unsigned ReservedUntil, InstanceIdx;
+          std::tie(ReservedUntil, InstanceIdx) =
+              getNextResourceCycle(SC, PIdx, PI->ReleaseAtCycle);
+          if (isTop())
+            ReservedCycles[InstanceIdx] =
+                std::max(ReservedUntil, NextCycle + PI->ReleaseAtCycle);
+          else
+            ReservedCycles[InstanceIdx] = NextCycle;
         }
       }
     }
@@ -3049,14 +2811,8 @@ LLVM_DUMP_METHOD void SchedBoundary::dumpReservedCycles() const {
     const unsigned NumUnits = SchedModel->getProcResource(ResIdx)->NumUnits;
     std::string ResName = SchedModel->getResourceName(ResIdx);
     for (unsigned UnitIdx = 0; UnitIdx < NumUnits; ++UnitIdx) {
-      dbgs() << ResName << "(" << UnitIdx << ") = ";
-      if (SchedModel && SchedModel->enableIntervals()) {
-        if (ReservedResourceSegments.count(StartIdx + UnitIdx))
-          dbgs() << ReservedResourceSegments.at(StartIdx + UnitIdx);
-        else
-          dbgs() << "{ }\n";
-      } else
-        dbgs() << ReservedCycles[StartIdx + UnitIdx] << "\n";
+      dbgs() << ResName << "(" << UnitIdx << ") = "
+             << ReservedCycles[StartIdx + UnitIdx] << "\n";
     }
     StartIdx += NumUnits;
   }
@@ -4295,113 +4051,3 @@ void PostGenericScheduler::schedNode(SUnit *SU, bool IsTopNode) {
   }
 }
 
-/// Sort predicate for the intervals stored in an instance of
-/// ResourceSegments. Intervals are always disjoint (no intersection
-/// for any pairs of intervals), therefore we can sort the totality of
-/// the intervals by looking only at the left boundary.
-static bool sortIntervals(const ResourceSegments::IntervalTy &A,
-                          const ResourceSegments::IntervalTy &B) {
-  return A.first < B.first;
-}
-
-unsigned ResourceSegments::getFirstAvailableAt(
-    unsigned CurrCycle, unsigned AcquireAtCycle, unsigned ReleaseAtCycle,
-    std::function<ResourceSegments::IntervalTy(unsigned, unsigned, unsigned)>
-        IntervalBuilder) const {
-  assert(llvm::is_sorted(_Intervals, sortIntervals) &&
-         "Cannot execute on an un-sorted set of intervals.");
-
-  // Zero resource usage is allowed by TargetSchedule.td but we do not construct
-  // a ResourceSegment interval for that situation.
-  if (AcquireAtCycle == ReleaseAtCycle)
-    return CurrCycle;
-
-  unsigned RetCycle = CurrCycle;
-  ResourceSegments::IntervalTy NewInterval =
-      IntervalBuilder(RetCycle, AcquireAtCycle, ReleaseAtCycle);
-  for (auto &Interval : _Intervals) {
-    if (!intersects(NewInterval, Interval))
-      continue;
-
-    // Move the interval right next to the top of the one it
-    // intersects.
-    assert(Interval.second > NewInterval.first &&
-           "Invalid intervals configuration.");
-    RetCycle += (unsigned)Interval.second - (unsigned)NewInterval.first;
-    NewInterval = IntervalBuilder(RetCycle, AcquireAtCycle, ReleaseAtCycle);
-  }
-  return RetCycle;
-}
-
-void ResourceSegments::add(ResourceSegments::IntervalTy A,
-                           const unsigned CutOff) {
-  assert(A.first <= A.second && "Cannot add negative resource usage");
-  assert(CutOff > 0 && "0-size interval history has no use.");
-  // Zero resource usage is allowed by TargetSchedule.td, in the case that the
-  // instruction needed the resource to be available but does not use it.
-  // However, ResourceSegment represents an interval that is closed on the left
-  // and open on the right. It is impossible to represent an empty interval when
-  // the left is closed. Do not add it to Intervals.
-  if (A.first == A.second)
-    return;
-
-  assert(all_of(_Intervals,
-                [&A](const ResourceSegments::IntervalTy &Interval) -> bool {
-                  return !intersects(A, Interval);
-                }) &&
-         "A resource is being overwritten");
-  _Intervals.push_back(A);
-
-  sortAndMerge();
-
-  // Do not keep the full history of the intervals, just the
-  // latest #CutOff.
-  while (_Intervals.size() > CutOff)
-    _Intervals.pop_front();
-}
-
-bool ResourceSegments::intersects(ResourceSegments::IntervalTy A,
-                                  ResourceSegments::IntervalTy B) {
-  assert(A.first <= A.second && "Invalid interval");
-  assert(B.first <= B.second && "Invalid interval");
-
-  // Share one boundary.
-  if ((A.first == B.first) || (A.second == B.second))
-    return true;
-
-  // full intersersect: [    ***     )  B
-  //                        [***)       A
-  if ((A.first > B.first) && (A.second < B.second))
-    return true;
-
-  // right intersect: [     ***)        B
-  //                       [***      )  A
-  if ((A.first > B.first) && (A.first < B.second) && (A.second > B.second))
-    return true;
-
-  // left intersect:      [***      )  B
-  //                 [     ***)        A
-  if ((A.first < B.first) && (B.first < A.second) && (B.second > B.first))
-    return true;
-
-  return false;
-}
-
-void ResourceSegments::sortAndMerge() {
-  if (_Intervals.size() <= 1)
-    return;
-
-  // First sort the collection.
-  _Intervals.sort(sortIntervals);
-
-  // can use next because I have at least 2 elements in the list
-  auto next = std::next(std::begin(_Intervals));
-  auto E = std::end(_Intervals);
-  for (; next != E; ++next) {
-    if (std::prev(next)->second >= next->first) {
-      next->first = std::prev(next)->first;
-      _Intervals.erase(std::prev(next));
-      continue;
-    }
-  }
-}
