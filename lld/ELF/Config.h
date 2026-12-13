@@ -28,6 +28,7 @@
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
 #include "llvm/Support/LibraryOptionsContext.h"
+#include "llvm/Support/MemoryBufferRef.h"
 #include "llvm/Support/TarWriter.h"
 #include <atomic>
 #include <memory>
