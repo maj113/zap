@@ -660,9 +660,7 @@ InstructionCost VPBasicBlock::cost(ElementCount VF, VPCostContext &Ctx) {
   const VPRegionBlock *Region = getParent();
   if (Succ && !Succ->getSinglePredecessor() &&
       (!Region || !Region->isReplicator())) {
-    Cost += Ctx.Opts.force_target_instruction_cost
-                ? InstructionCost(*Ctx.Opts.force_target_instruction_cost)
-                : Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
+    Cost += Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
   }
   return Cost;
 }
@@ -692,11 +690,7 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
     for (VPBlockBase *Block : vp_depth_first_shallow(getEntry()))
       Cost += Block->cost(VF, Ctx);
     // Add the costs of the loop's backedge and canonical IV increment
-    auto AddCost = [&](InstructionCost C, const char *Name) {
-      if (Ctx.Opts.force_target_instruction_cost)
-        C = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-      Cost += C;
-    };
+    auto AddCost = [&](InstructionCost C, const char *Name) { Cost += C; };
     AddCost(Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind),
             "vector loop backedge");
     if (!VPCostContext::executesAtMostOnce(*getPlan(), VF))
@@ -728,16 +722,11 @@ InstructionCost VPRegionBlock::cost(ElementCount VF, VPCostContext &Ctx) {
 
   InstructionCost Cost = getEntry()->cost(VF, Ctx);
   Cost += Then->cost(VF, Ctx);
-  InstructionCost ThenBranchCost;
-  if (Ctx.Opts.force_target_instruction_cost) {
-    ThenBranchCost = InstructionCost(*Ctx.Opts.force_target_instruction_cost);
-  } else {
-    ThenBranchCost =
-        VF.getFixedValue() *
-        Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
-    ThenBranchCost /=
-        Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
-  }
+  InstructionCost ThenBranchCost =
+      VF.getFixedValue() *
+      Ctx.TTI.getCFInstrCost(Instruction::UncondBr, Ctx.CostKind);
+  ThenBranchCost /=
+      Ctx.getCostDivisor(getEntryBranchOnMask()->getExecutionFrequency());
   return Cost + ThenBranchCost;
 }
 

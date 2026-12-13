@@ -159,14 +159,7 @@ PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
                                               LoopStandardAnalysisResults &AR,
                                               LPMUpdater &) {
   const VectorizeOptions &Opts = getVectorizeOptions(L);
-  if (Opts.disable_loop_idiom_vectorize_all)
-    return PreservedAnalyses::all();
-
   const auto *DL = &L.getHeader()->getDataLayout();
-
-  LoopIdiomVectorizeStyle VecStyle =
-      Opts.loop_idiom_vectorize_style.value_or(VectorizeStyle);
-  unsigned BCVF = Opts.loop_idiom_vectorize_bytecmp_vf.value_or(ByteCompareVF);
 
   Function &F = *L.getHeader()->getParent();
   auto &FAMP = AM.getResult<FunctionAnalysisManagerLoopProxy>(L, AR);
@@ -178,8 +171,8 @@ PreservedAnalyses LoopIdiomVectorizePass::run(Loop &L, LoopAnalysisManager &AM,
     ORE = &*ORELocal;
   }
 
-  LoopIdiomVectorize LIV(Opts, VecStyle, BCVF, &AR.DT, &AR.LI, &AR.TTI, DL,
-                         *ORE);
+  LoopIdiomVectorize LIV(Opts, VectorizeStyle, ByteCompareVF, &AR.DT, &AR.LI,
+                         &AR.TTI, DL, *ORE);
   if (!LIV.run(&L))
     return PreservedAnalyses::all();
 
@@ -196,7 +189,7 @@ bool LoopIdiomVectorize::run(Loop *L) {
   CurLoop = L;
 
   Function &F = *L->getHeader()->getParent();
-  if (Opts.disable_loop_idiom_vectorize_all || F.hasOptSize())
+  if (F.hasOptSize())
     return false;
 
   // Bail if vectorization is disabled on loop.
@@ -261,8 +254,7 @@ bool LoopIdiomVectorize::recognizeByteCompare() {
 
   // We also need to know the minimum page size for the target in order to
   // generate runtime memory checks to ensure the vector version won't fault.
-  if (!TTI->supportsScalableVectors() || !TTI->getMinPageSize().has_value() ||
-      Opts.disable_loop_idiom_vectorize_bytecmp)
+  if (!TTI->supportsScalableVectors() || !TTI->getMinPageSize().has_value())
     return false;
 
   BasicBlock *Header = CurLoop->getHeader();
@@ -868,14 +860,6 @@ Value *LoopIdiomVectorize::expandFindMismatch(
 
   Value *FinalRes = Builder.CreateTrunc(ResPhi, ResType);
 
-  if (Opts.loop_idiom_vectorize_verify) {
-    ScalarLoop->verifyLoop();
-    VectorLoop->verifyLoop();
-    if (!VectorLoop->isRecursivelyLCSSAForm(*DT, *LI))
-      report_fatal_error("Loops must remain in LCSSA form!");
-    if (!ScalarLoop->isRecursivelyLCSSAForm(*DT, *LI))
-      report_fatal_error("Loops must remain in LCSSA form!");
-  }
 
   return FinalRes;
 }
@@ -945,11 +929,6 @@ void LoopIdiomVectorize::transformByteCompare(GetElementPtrInst *GEPA,
   if (!CurLoop->isOutermost())
     CurLoop->getParentLoop()->addBasicBlockToLoop(CmpBB, *LI);
 
-  if (Opts.loop_idiom_vectorize_verify && CurLoop->getParentLoop()) {
-    CurLoop->getParentLoop()->verifyLoop();
-    if (!CurLoop->getParentLoop()->isRecursivelyLCSSAForm(*DT, *LI))
-      report_fatal_error("Loops must remain in LCSSA form!");
-  }
 }
 
 bool LoopIdiomVectorize::recognizeFindFirstByte() {
@@ -957,8 +936,7 @@ bool LoopIdiomVectorize::recognizeFindFirstByte() {
   // there is no fundamental reason why it cannot be made to work for fixed
   // vectors. We also need to know the target's minimum page size in order to
   // generate runtime memory checks to ensure the vector version won't fault.
-  if (!TTI->supportsScalableVectors() || !TTI->getMinPageSize().has_value() ||
-      Opts.disable_loop_idiom_vectorize_find_first_byte)
+  if (!TTI->supportsScalableVectors() || !TTI->getMinPageSize().has_value())
     return false;
 
   // We exclude loops with trip counts > minimum page size via runtime checks,
@@ -1378,12 +1356,6 @@ Value *LoopIdiomVectorize::expandFindFirstByte(
   if (ExitSucc != ExitFail)
     fixSuccessorPhis(CurLoop, IndPhi, MatchVal, ExitFail, BB5);
 
-  if (Opts.loop_idiom_vectorize_verify) {
-    OuterLoop->verifyLoop();
-    InnerLoop->verifyLoop();
-    if (!OuterLoop->isRecursivelyLCSSAForm(*DT, *LI))
-      report_fatal_error("Loops must remain in LCSSA form!");
-  }
 
   return MatchVal;
 }
@@ -1402,9 +1374,4 @@ void LoopIdiomVectorize::transformFindFirstByte(
   expandFindFirstByte(Builder, DTU, VF, CharTy, IndPhi, ExitSucc, ExitFail,
                       SearchStart, SearchEnd, NeedleStart, NeedleEnd);
 
-  if (Opts.loop_idiom_vectorize_verify && CurLoop->getParentLoop()) {
-    CurLoop->getParentLoop()->verifyLoop();
-    if (!CurLoop->getParentLoop()->isRecursivelyLCSSAForm(*DT, *LI))
-      report_fatal_error("Loops must remain in LCSSA form!");
-  }
 }
