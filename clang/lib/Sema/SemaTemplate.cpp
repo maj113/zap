@@ -6605,8 +6605,10 @@ isNullPointerValueTemplateArgument(Sema &S, NamedDecl *Param,
     // We found a pointer that isn't null, but doesn't refer to an object.
     // We could just return NPV_NotNullPointer, but we can print a better
     // message with the information we have here.
-    S.Diag(Arg->getExprLoc(), diag::err_template_arg_invalid)
-      << EvalResult.Val.getAsString(S.Context, ParamType);
+    SmallString<64> Value;
+    llvm::raw_svector_ostream ValueOS(Value);
+    EvalResult.Val.printPretty(ValueOS, S.Context, ParamType);
+    S.Diag(Arg->getExprLoc(), diag::err_template_arg_invalid) << Value.str();
     S.NoteTemplateParameterLocation(*Param);
     return NPV_Error;
   }
@@ -7360,8 +7362,11 @@ ExprResult Sema::CheckTemplateArgument(NamedDecl *Param, QualType ParamType,
       if (!getLangOpts().CPlusPlus20) {
         if (!Value.hasLValuePath() || Value.getLValuePath().size() ||
             Value.isLValueOnePastTheEnd()) {
+          SmallString<64> ValueStr;
+          llvm::raw_svector_ostream ValueOS(ValueStr);
+          Value.printPretty(ValueOS, Context, ParamType);
           Diag(StartLoc, diag::err_non_type_template_arg_subobject)
-              << Value.getAsString(Context, ParamType);
+              << ValueStr.str();
           return ExprError();
         }
         assert((VD || !ParamType->isReferenceType()) &&

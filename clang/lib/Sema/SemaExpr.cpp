@@ -11789,13 +11789,16 @@ static bool checkThreeWayNarrowingConversion(Sema &S, QualType ToType, Expr *E,
   case NK_Not_Narrowing:
     return false;
 
-  case NK_Constant_Narrowing:
+  case NK_Constant_Narrowing: {
     // Implicit conversion to a narrower type, and the value is not a constant
     // expression.
+    SmallString<64> Value;
+    llvm::raw_svector_ostream ValueOS(Value);
+    PreNarrowingValue.printPretty(ValueOS, S.Context, PreNarrowingType);
     S.Diag(E->getBeginLoc(), diag::err_spaceship_argument_narrowing)
-        << /*Constant*/ 1
-        << PreNarrowingValue.getAsString(S.Context, PreNarrowingType) << ToType;
+        << /*Constant*/ 1 << Value.str() << ToType;
     return true;
+  }
 
   case NK_Variable_Narrowing:
     // Implicit conversion to a narrower type, and the value is not a constant

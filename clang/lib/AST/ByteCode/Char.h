@@ -110,9 +110,9 @@ public:
       return APInt(8, static_cast<uint64_t>(V), Signed).zextOrTrunc(BitWidth);
   }
   APValue toAPValue(const ASTContext &) const { return APValue(toAPSInt()); }
-  std::string toDiagnosticString(const ASTContext &Ctx) const {
-    std::string NameStr;
-    llvm::raw_string_ostream OS(NameStr);
+  SmallString<64> toDiagnosticString(const ASTContext &Ctx) const {
+    SmallString<64> NameStr;
+    llvm::raw_svector_ostream OS(NameStr);
     OS << V;
     return NameStr;
   }

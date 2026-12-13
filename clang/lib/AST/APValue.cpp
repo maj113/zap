@@ -1096,13 +1096,6 @@ void APValue::printPretty(raw_ostream &Out, const PrintingPolicy &Policy,
   llvm_unreachable("Unknown APValue kind!");
 }
 
-std::string APValue::getAsString(const ASTContext &Ctx, QualType Ty) const {
-  std::string Result;
-  llvm::raw_string_ostream Out(Result);
-  printPretty(Out, Ctx, Ty);
-  return Result;
-}
-
 bool APValue::toIntegralConstant(APSInt &Result, QualType SrcTy,
                                  const ASTContext &Ctx) const {
   if (isInt()) {

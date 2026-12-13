@@ -2213,11 +2213,13 @@ static bool getDynamicDecl(InterpState &S, CodePtr OpPC, const Pointer &Ptr,
                            const CXXRecordDecl *&DynamicDecl) {
 
   auto diagUnknownDynamicType = [&](const Pointer &P) -> bool {
-    APValue V = P.toAPValue(S.getASTContext());
     QualType TT = S.getASTContext().getLValueReferenceType(P.getType());
+    SmallString<64> V;
+    llvm::raw_svector_ostream VOS(V);
+    P.toAPValue(S.getASTContext()).printPretty(VOS, S.getASTContext(), TT);
     S.FFDiag(S.Current->getSource(OpPC),
              diag::note_constexpr_polymorphic_unknown_dynamic_type)
-        << AK_MemberCall << V.getAsString(S.getASTContext(), TT);
+        << AK_MemberCall << V.str();
     return false;
   };
 
@@ -2325,10 +2327,12 @@ bool DynamicCast(InterpState &S, CodePtr OpPC, const Type *DestTypePtr,
   if (Ptr.isConstexprUnknown() || Ptr.isOpaquePointer()) {
     QualType T = Ptr.getType();
     const Expr *E = S.Current->getExpr(OpPC);
-    APValue V = Ptr.toAPValue(S.getASTContext());
     QualType TT = S.getASTContext().getLValueReferenceType(T);
+    SmallString<64> V;
+    llvm::raw_svector_ostream VOS(V);
+    Ptr.toAPValue(S.getASTContext()).printPretty(VOS, S.getASTContext(), TT);
     S.FFDiag(E, diag::note_constexpr_polymorphic_unknown_dynamic_type)
-        << AK_DynamicCast << V.getAsString(S.getASTContext(), TT);
+        << AK_DynamicCast << V.str();
     return false;
   }
 
@@ -3092,10 +3096,12 @@ bool GetTypeidPtr(InterpState &S, CodePtr OpPC, const Type *TypeInfoType) {
   if (P.isConstexprUnknown()) {
     QualType DynamicType = P.getType();
     const Expr *E = S.Current->getExpr(OpPC);
-    APValue V = P.toAPValue(S.getASTContext());
     QualType TT = S.getASTContext().getLValueReferenceType(DynamicType);
+    SmallString<64> V;
+    llvm::raw_svector_ostream VOS(V);
+    P.toAPValue(S.getASTContext()).printPretty(VOS, S.getASTContext(), TT);
     S.FFDiag(E, diag::note_constexpr_polymorphic_unknown_dynamic_type)
-        << AK_TypeId << V.getAsString(S.getASTContext(), TT);
+        << AK_TypeId << V.str();
     return false;
   }
 

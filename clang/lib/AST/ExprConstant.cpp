@@ -1470,10 +1470,10 @@ namespace {
       set(B, true);
     }
 
-    std::string toString(ASTContext &Ctx, QualType T) const {
+    void print(raw_ostream &OS, ASTContext &Ctx, QualType T) const {
       APValue Printable;
       moveInto(Printable);
-      return Printable.getAsString(Ctx, T);
+      Printable.printPretty(OS, Ctx, T);
     }
 
   private:
@@ -4672,12 +4672,11 @@ static CompleteObject findCompleteObject(EvalInfo &Info, const Expr *E,
       } else {
         if (!IsAccess)
           return CompleteObject(LVal.getLValueBase(), nullptr, BaseType);
-        APValue Val;
-        LVal.moveInto(Val);
+        SmallString<64> Val;
+        llvm::raw_svector_ostream ValOS(Val);
+        LVal.print(ValOS, Info.Ctx, Info.Ctx.getLValueReferenceType(LValType));
         Info.FFDiag(E, diag::note_constexpr_access_unreadable_object)
-            << AK
-            << Val.getAsString(Info.Ctx,
-                               Info.Ctx.getLValueReferenceType(LValType));
+            << AK << Val.str();
         NoteLValueLocation(Info, LVal.Base);
         return CompleteObject();
       }
@@ -6345,12 +6344,13 @@ static bool checkDynamicType(EvalInfo &Info, const Expr *E, const LValue &This,
       // not be able to read a notional 'vptr' value.
       if (!Info.checkingPotentialConstantExpression() ||
           !This.AllowConstexprUnknown) {
-        APValue Val;
-        This.moveInto(Val);
         QualType StarThisType =
             Info.Ctx.getLValueReferenceType(This.Designator.getType(Info.Ctx));
+        SmallString<64> Val;
+        llvm::raw_svector_ostream ValOS(Val);
+        This.print(ValOS, Info.Ctx, StarThisType);
         Info.FFDiag(E, diag::note_constexpr_polymorphic_unknown_dynamic_type)
-            << AK << Val.getAsString(Info.Ctx, StarThisType);
+            << AK << Val.str();
       }
       return false;
     }
@@ -7259,11 +7259,12 @@ static bool HandleDestructionImpl(EvalInfo &Info, SourceRange CallRange,
   // is in its lifetime; it usually doesn't matter. Perhaps we should model it
   // as indeterminate instead?
   if (Value.isAbsent() && !T->isNullPtrType()) {
-    APValue Printable;
-    This.moveInto(Printable);
+    SmallString<64> Printable;
+    llvm::raw_svector_ostream PrintableOS(Printable);
+    This.print(PrintableOS, Info.Ctx, Info.Ctx.getLValueReferenceType(T));
     Info.FFDiag(CallRange.getBegin(),
                 diag::note_constexpr_destroy_out_of_lifetime)
-        << Printable.getAsString(Info.Ctx, Info.Ctx.getLValueReferenceType(T));
+        << Printable.str();
     return false;
   }
 
@@ -7591,7 +7592,10 @@ static std::optional<DynAlloc *> CheckDeleteKind(EvalInfo &Info, const Expr *E,
                                                  const LValue &Pointer,
                                                  DynAllocKind DeallocKind) {
   auto PointerAsString = [&] {
-    return Pointer.toString(Info.Ctx, Info.Ctx.VoidPtrTy);
+    SmallString<64> Str;
+    llvm::raw_svector_ostream OS(Str);
+    Pointer.print(OS, Info.Ctx, Info.Ctx.VoidPtrTy);
+    return Str;
   };
 
   DynamicAllocLValue DA = Pointer.Base.dyn_cast<DynamicAllocLValue>();
@@ -10612,11 +10616,11 @@ bool PointerExprEvaluator::VisitBuiltinCallExpr(const CallExpr *E,
     // try to determine the type of the copied objects, because there aren't
     // any.
     if (!Src.Base || !Dest.Base) {
-      APValue Val;
-      (!Src.Base ? Src : Dest).moveInto(Val);
+      SmallString<64> Val;
+      llvm::raw_svector_ostream ValOS(Val);
+      (!Src.Base ? Src : Dest).print(ValOS, Info.Ctx, E->getArg(0)->getType());
       Info.FFDiag(E, diag::note_constexpr_memcpy_null)
-          << Move << WChar << !!Src.Base
-          << Val.getAsString(Info.Ctx, E->getArg(0)->getType());
+          << Move << WChar << !!Src.Base << Val.str();
       return false;
     }
     if (Src.Designator.Invalid || Dest.Designator.Invalid)
@@ -19054,10 +19058,12 @@ EvaluateComparisonBinaryOperator(EvalInfo &Info, const BinaryOperator *E,
           (LHSValue.AllowConstexprUnknown || RHSValue.AllowConstexprUnknown))
         return false;
       auto DiagComparison = [&] (unsigned DiagID, bool Reversed = false) {
-        std::string LHS = LHSValue.toString(Info.Ctx, E->getLHS()->getType());
-        std::string RHS = RHSValue.toString(Info.Ctx, E->getRHS()->getType());
-        Info.FFDiag(E, DiagID)
-            << (Reversed ? RHS : LHS) << (Reversed ? LHS : RHS);
+        SmallString<64> LHS, RHS;
+        llvm::raw_svector_ostream LHSOS(LHS), RHSOS(RHS);
+        LHSValue.print(LHSOS, Info.Ctx, E->getLHS()->getType());
+        RHSValue.print(RHSOS, Info.Ctx, E->getRHS()->getType());
+        Info.FFDiag(E, DiagID) << (Reversed ? RHS.str() : LHS.str())
+                               << (Reversed ? LHS.str() : RHS.str());
         return false;
       };
       // Inequalities and subtractions between unrelated pointers have
@@ -19415,9 +19421,11 @@ bool IntExprEvaluator::VisitBinaryOperator(const BinaryOperator *E) {
       const Expr *RHSExpr = RHSValue.Base.dyn_cast<const Expr *>();
 
       auto DiagArith = [&](unsigned DiagID) {
-        std::string LHS = LHSValue.toString(Info.Ctx, E->getLHS()->getType());
-        std::string RHS = RHSValue.toString(Info.Ctx, E->getRHS()->getType());
-        Info.FFDiag(E, DiagID) << LHS << RHS;
+        SmallString<64> LHS, RHS;
+        llvm::raw_svector_ostream LHSOS(LHS), RHSOS(RHS);
+        LHSValue.print(LHSOS, Info.Ctx, E->getLHS()->getType());
+        RHSValue.print(RHSOS, Info.Ctx, E->getRHS()->getType());
+        Info.FFDiag(E, DiagID) << LHS.str() << RHS.str();
         if (LHSExpr && LHSExpr == RHSExpr)
           Info.Note(LHSExpr->getExprLoc(),
                     diag::note_constexpr_repeated_literal_eval)
