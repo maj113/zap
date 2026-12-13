@@ -25,6 +25,7 @@
 #include "llvm/Support/Error.h"
 #include "llvm/TargetParser/Host.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 

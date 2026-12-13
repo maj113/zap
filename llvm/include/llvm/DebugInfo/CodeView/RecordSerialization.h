@@ -18,6 +18,7 @@
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
 #include <cinttypes>
+#include <vector>
 
 namespace llvm {
 class APSInt;

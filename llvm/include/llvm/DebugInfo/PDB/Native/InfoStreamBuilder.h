@@ -14,6 +14,8 @@
 
 #include "llvm/DebugInfo/CodeView/GUID.h"
 #include "llvm/DebugInfo/PDB/Native/RawConstants.h"
+#include <optional>
+#include <vector>
 
 namespace llvm {
 class WritableBinaryStreamRef;
