@@ -240,23 +240,7 @@ static void addMacroPrefixMapArg(const Driver &D, const ArgList &Args,
 static void addDashXForInput(const ArgList &Args, const InputInfo &Input,
                              ArgStringList &CmdArgs) {
   CmdArgs.push_back("-x");
-  // Map the driver type to the frontend type. This is mostly an identity
-  // mapping, except that the distinction between module interface units
-  // and other source files does not exist at the frontend layer.
-  const char *ClangType;
-  switch (Input.getType()) {
-  case types::TY_CXXModule:
-  case types::TY_CXXStdModule:
-    ClangType = "c++";
-    break;
-  case types::TY_PP_CXXModule:
-    ClangType = "c++-cpp-output";
-    break;
-  default:
-    ClangType = types::getTypeName(Input.getType());
-    break;
-  }
-  CmdArgs.push_back(ClangType);
+  CmdArgs.push_back(types::getTypeName(Input.getType()));
 }
 
 static void addPGOFlags(const ToolChain &TC, const ArgList &Args,
@@ -626,24 +610,6 @@ void Clang::AddPreprocessingOptions(Compilation &C, const JobAction &JA,
     if (ArgM->getOption().matches(options::OPT_M) ||
         ArgM->getOption().matches(options::OPT_MD))
       CmdArgs.push_back("-sys-header-deps");
-
-    // Determine module file deps mode.
-    StringRef ModuleFileDepsVal;
-    if (Arg *A = Args.getLastArg(options::OPT_fmodule_file_deps_EQ,
-                                 options::OPT_fmodule_file_deps,
-                                 options::OPT_fno_module_file_deps)) {
-      if (A->getOption().matches(options::OPT_fmodule_file_deps_EQ))
-        ModuleFileDepsVal = A->getValue();
-      else if (A->getOption().matches(options::OPT_fmodule_file_deps))
-        ModuleFileDepsVal = "all";
-      else
-        ModuleFileDepsVal = "none";
-    } else if (isa<PrecompileJobAction>(JA)) {
-      ModuleFileDepsVal = "all";
-    }
-    if (!ModuleFileDepsVal.empty() && ModuleFileDepsVal != "none")
-      CmdArgs.push_back(
-          Args.MakeArgString("-module-file-deps=" + ModuleFileDepsVal));
   }
 
   if (Args.hasArg(options::OPT_MG)) {
@@ -2339,301 +2305,6 @@ static void RenderBuiltinOptions(const ToolChain &TC, const llvm::Triple &T,
   }
 }
 
-bool Driver::getDefaultModuleCachePath(SmallVectorImpl<char> &Result) {
-  if (std::optional<std::string> Str =
-          llvm::sys::Process::GetEnv("CLANG_MODULE_CACHE_PATH")) {
-    Result.append(Str->begin(), Str->end());
-    return !Str->empty();
-  }
-  if (llvm::sys::path::cache_directory(Result)) {
-    llvm::sys::path::append(Result, "clang");
-    llvm::sys::path::append(Result, "ModuleCache");
-    return true;
-  }
-  return false;
-}
-
-llvm::SmallString<256>
-clang::driver::tools::getCXX20NamedModuleOutputPath(const ArgList &Args,
-                                                    const char *BaseInput) {
-  if (Arg *ModuleOutputEQ = Args.getLastArg(options::OPT_fmodule_output_EQ))
-    return StringRef(ModuleOutputEQ->getValue());
-
-  SmallString<256> OutputPath;
-  if (Arg *FinalOutput = Args.getLastArg(options::OPT_o);
-      FinalOutput && Args.hasArg(options::OPT_c))
-    OutputPath = FinalOutput->getValue();
-  else {
-    llvm::sys::fs::current_path(OutputPath);
-    llvm::sys::path::append(OutputPath, llvm::sys::path::filename(BaseInput));
-  }
-
-  const char *Extension = types::getTypeTempSuffix(types::TY_ModuleFile);
-  llvm::sys::path::replace_extension(OutputPath, Extension);
-  return OutputPath;
-}
-
-static bool RenderModulesOptions(Compilation &C, const Driver &D,
-                                 const ArgList &Args, const InputInfo &Input,
-                                 const InputInfo &Output, bool HaveStd20,
-                                 ArgStringList &CmdArgs) {
-  const bool IsCXX = types::isCXX(Input.getType());
-  const bool HaveStdCXXModules = IsCXX && HaveStd20;
-  bool HaveModules = HaveStdCXXModules;
-
-  // -fmodules enables the use of precompiled modules (off by default).
-  // Users can pass -fno-cxx-modules to turn off modules support for
-  // C++/Objective-C++ programs.
-  const bool AllowedInCXX = Args.hasFlag(options::OPT_fcxx_modules,
-                                         options::OPT_fno_cxx_modules, true);
-  bool HaveClangModules = false;
-  if (Args.hasFlag(options::OPT_fmodules, options::OPT_fno_modules, false)) {
-    if (AllowedInCXX || !IsCXX) {
-      CmdArgs.push_back("-fmodules");
-      HaveClangModules = true;
-    }
-  }
-
-  HaveModules |= HaveClangModules;
-
-  if (HaveModules && !AllowedInCXX)
-    CmdArgs.push_back("-fno-cxx-modules");
-
-  // -fmodule-maps enables implicit reading of module map files. By default,
-  // this is enabled if we are using Clang's flavor of precompiled modules.
-  if (Args.hasFlag(options::OPT_fimplicit_module_maps,
-                   options::OPT_fno_implicit_module_maps, HaveClangModules))
-    CmdArgs.push_back("-fimplicit-module-maps");
-
-  // -fmodules-decluse checks that modules used are declared so (off by default)
-  Args.addOptInFlag(CmdArgs, options::OPT_fmodules_decluse,
-                    options::OPT_fno_modules_decluse);
-
-  // -fmodules-strict-decluse is like -fmodule-decluse, but also checks that
-  // all #included headers are part of modules.
-  if (Args.hasFlag(options::OPT_fmodules_strict_decluse,
-                   options::OPT_fno_modules_strict_decluse, false))
-    CmdArgs.push_back("-fmodules-strict-decluse");
-
-  Args.addOptInFlag(CmdArgs, options::OPT_fmodulemap_allow_subdirectory_search,
-                    options::OPT_fno_modulemap_allow_subdirectory_search);
-
-  // -fno-implicit-modules turns off implicitly compiling modules on demand.
-  bool ImplicitModules = false;
-  if (!Args.hasFlag(options::OPT_fimplicit_modules,
-                    options::OPT_fno_implicit_modules, HaveClangModules)) {
-    if (HaveModules)
-      CmdArgs.push_back("-fno-implicit-modules");
-  } else if (HaveModules) {
-    ImplicitModules = true;
-    // -fmodule-cache-path specifies where our implicitly-built module files
-    // should be written.
-    SmallString<128> Path;
-    if (Arg *A = Args.getLastArg(options::OPT_fmodules_cache_path))
-      Path = A->getValue();
-
-    bool HasPath = true;
-    if (C.isForDiagnostics()) {
-      // When generating crash reports, we want to emit the modules along with
-      // the reproduction sources, so we ignore any provided module path.
-      Path = Output.getFilename();
-      llvm::sys::path::replace_extension(Path, ".cache");
-      llvm::sys::path::append(Path, "modules");
-    } else if (Path.empty()) {
-      // No module path was provided: use the default.
-      HasPath = Driver::getDefaultModuleCachePath(Path);
-    }
-
-    // `HasPath` will only be false if getDefaultModuleCachePath() fails.
-    // That being said, that failure is unlikely and not caching is harmless.
-    if (HasPath) {
-      const char Arg[] = "-fmodules-cache-path=";
-      Path.insert(Path.begin(), Arg, Arg + strlen(Arg));
-      CmdArgs.push_back(Args.MakeArgString(Path));
-    }
-
-    Args.AddLastArg(CmdArgs, options::OPT_fimplicit_modules_lock_timeout_EQ);
-  }
-
-  if (HaveModules) {
-    if (Args.hasFlag(options::OPT_fprebuilt_implicit_modules,
-                     options::OPT_fno_prebuilt_implicit_modules, false))
-      CmdArgs.push_back("-fprebuilt-implicit-modules");
-    if (Args.hasFlag(options::OPT_fmodules_validate_input_files_content,
-                     options::OPT_fno_modules_validate_input_files_content,
-                     false))
-      CmdArgs.push_back("-fvalidate-ast-input-files-content");
-  }
-
-  // -fmodule-name specifies the module that is currently being built (or
-  // used for header checking by -fmodule-maps).
-  Args.AddLastArg(CmdArgs, options::OPT_fmodule_name_EQ);
-
-  // -fmodule-map-file can be used to specify files containing module
-  // definitions.
-  Args.AddAllArgs(CmdArgs, options::OPT_fmodule_map_file);
-
-  // -fbuiltin-module-map can be used to load the clang
-  // builtin headers modulemap file.
-  if (Args.hasArg(options::OPT_fbuiltin_module_map)) {
-    SmallString<128> BuiltinModuleMap(D.ResourceDir);
-    llvm::sys::path::append(BuiltinModuleMap, "include");
-    llvm::sys::path::append(BuiltinModuleMap, "module.modulemap");
-    if (llvm::sys::fs::exists(BuiltinModuleMap))
-      CmdArgs.push_back(
-          Args.MakeArgString("-fmodule-map-file=" + BuiltinModuleMap));
-  }
-
-  // The -fmodule-file=<name>=<file> form specifies the mapping of module
-  // names to precompiled module files (the module is loaded only if used).
-  // The -fmodule-file=<file> form can be used to unconditionally load
-  // precompiled module files (whether used or not).
-  if (HaveModules || Input.getType() == clang::driver::types::TY_ModuleFile) {
-    Args.AddAllArgs(CmdArgs, options::OPT_fmodule_file);
-
-    // -fprebuilt-module-path specifies where to load the prebuilt module files.
-    for (const Arg *A : Args.filtered(options::OPT_fprebuilt_module_path)) {
-      CmdArgs.push_back(Args.MakeArgString(
-          std::string("-fprebuilt-module-path=") + A->getValue()));
-      A->claim();
-    }
-  } else
-    Args.ClaimAllArgs(options::OPT_fmodule_file);
-
-  // When building modules and generating crashdumps, we need to dump a module
-  // dependency VFS alongside the output.
-  if (HaveClangModules && C.isForDiagnostics()) {
-    SmallString<128> VFSDir(Output.getFilename());
-    llvm::sys::path::replace_extension(VFSDir, ".cache");
-    // Add the cache directory as a temp so the crash diagnostics pick it up.
-    C.addTempFile(Args.MakeArgString(VFSDir));
-
-    llvm::sys::path::append(VFSDir, "vfs");
-    CmdArgs.push_back("-module-dependency-dir");
-    CmdArgs.push_back(Args.MakeArgString(VFSDir));
-  }
-
-  if (HaveClangModules)
-    Args.AddLastArg(CmdArgs, options::OPT_fmodules_user_build_path);
-
-  Args.AddAllArgs(CmdArgs, options::OPT_fmodules_ignore_macro);
-  Args.AddAllArgs(CmdArgs, options::OPT_fmodules_ignore_search_path);
-  Args.AddLastArg(CmdArgs, options::OPT_fmodules_prune_interval);
-  Args.AddLastArg(CmdArgs, options::OPT_fmodules_prune_after);
-
-  if (HaveClangModules) {
-    Args.AddLastArg(CmdArgs, options::OPT_fbuild_session_timestamp);
-
-    if (Arg *A = Args.getLastArg(options::OPT_fbuild_session_file)) {
-      if (Args.hasArg(options::OPT_fbuild_session_timestamp))
-        D.Diag(diag::err_drv_argument_not_allowed_with)
-            << A->getAsString(Args) << "-fbuild-session-timestamp";
-
-      llvm::sys::fs::file_status Status;
-      if (llvm::sys::fs::status(A->getValue(), Status))
-        D.Diag(diag::err_drv_no_such_file) << A->getValue();
-      CmdArgs.push_back(Args.MakeArgString(
-          "-fbuild-session-timestamp=" +
-          Twine((uint64_t)std::chrono::duration_cast<std::chrono::seconds>(
-                    Status.getLastModificationTime().time_since_epoch())
-                    .count())));
-    }
-
-    if (Args.getLastArg(
-            options::OPT_fmodules_validate_once_per_build_session)) {
-      if (!Args.getLastArg(options::OPT_fbuild_session_timestamp,
-                           options::OPT_fbuild_session_file))
-        D.Diag(diag::err_drv_modules_validate_once_requires_timestamp);
-
-      Args.AddLastArg(CmdArgs,
-                      options::OPT_fmodules_validate_once_per_build_session);
-    }
-
-    if (Args.hasFlag(options::OPT_fmodules_validate_system_headers,
-                     options::OPT_fno_modules_validate_system_headers,
-                     ImplicitModules))
-      CmdArgs.push_back("-fmodules-validate-system-headers");
-
-    if (Args.hasFlag(options::OPT_fmodules_validate_directory_dependencies,
-                     options::OPT_fno_modules_validate_directory_dependencies,
-                     false))
-      CmdArgs.push_back("-fmodules-validate-directory-dependencies");
-
-    Args.AddLastArg(CmdArgs,
-                    options::OPT_fmodules_disable_diagnostic_validation);
-  } else {
-    Args.ClaimAllArgs(options::OPT_fbuild_session_timestamp);
-    Args.ClaimAllArgs(options::OPT_fbuild_session_file);
-    Args.ClaimAllArgs(options::OPT_fmodules_validate_once_per_build_session);
-    Args.ClaimAllArgs(options::OPT_fmodules_validate_system_headers);
-    Args.ClaimAllArgs(options::OPT_fno_modules_validate_system_headers);
-    Args.ClaimAllArgs(options::OPT_fmodules_validate_directory_dependencies);
-    Args.ClaimAllArgs(options::OPT_fno_modules_validate_directory_dependencies);
-    Args.ClaimAllArgs(options::OPT_fmodules_disable_diagnostic_validation);
-  }
-
-  // FIXME: We provisionally don't check ODR violations for decls in the global
-  // module fragment.
-  CmdArgs.push_back("-fskip-odr-check-in-gmf");
-
-  if (Input.getType() == driver::types::TY_CXXModule ||
-      Input.getType() == driver::types::TY_PP_CXXModule) {
-    if (!Args.hasArg(options::OPT_fno_modules_reduced_bmi))
-      CmdArgs.push_back("-fmodules-reduced-bmi");
-
-    if (Args.hasArg(options::OPT_fmodule_output_EQ))
-      Args.AddLastArg(CmdArgs, options::OPT_fmodule_output_EQ);
-    else if (!(Args.hasArg(options::OPT__precompile) ||
-               Args.hasArg(options::OPT__precompile_reduced_bmi)) ||
-             Args.hasArg(options::OPT_fmodule_output))
-      // If --precompile is specified, we will always generate a module file if
-      // we're compiling an importable module unit. This is fine even if the
-      // compilation process won't reach the point of generating the module file
-      // (e.g., in the preprocessing mode), since the attached flag
-      // '-fmodule-output' is useless.
-      //
-      // But if '--precompile' is specified, it might be annoying to always
-      // generate the module file as '--precompile' will generate the module
-      // file anyway.
-      CmdArgs.push_back(Args.MakeArgString(
-          "-fmodule-output=" +
-          getCXX20NamedModuleOutputPath(Args, Input.getBaseInput())));
-  }
-
-  if (Args.hasArg(options::OPT_fmodules_reduced_bmi) &&
-      Args.hasArg(options::OPT__precompile) &&
-      (!Args.hasArg(options::OPT_o) ||
-       Args.getLastArg(options::OPT_o)->getValue() ==
-           getCXX20NamedModuleOutputPath(Args, Input.getBaseInput()))) {
-    D.Diag(diag::err_drv_reduced_module_output_overrided);
-  }
-
-  // Noop if we see '-fmodules-reduced-bmi' or `-fno-modules-reduced-bmi` with
-  // other translation units than module units. This is more user friendly to
-  // allow end uers to enable this feature without asking for help from build
-  // systems.
-  Args.ClaimAllArgs(options::OPT_fmodules_reduced_bmi);
-  Args.ClaimAllArgs(options::OPT_fno_modules_reduced_bmi);
-
-  // We need to include the case the input file is a module file here.
-  // Since the default compilation model for C++ module interface unit will
-  // create temporary module file and compile the temporary module file
-  // to get the object file. Then the `-fmodule-output` flag will be
-  // brought to the second compilation process. So we have to claim it for
-  // the case too.
-  if (Input.getType() == driver::types::TY_CXXModule ||
-      Input.getType() == driver::types::TY_PP_CXXModule ||
-      Input.getType() == driver::types::TY_ModuleFile) {
-    Args.ClaimAllArgs(options::OPT_fmodule_output);
-    Args.ClaimAllArgs(options::OPT_fmodule_output_EQ);
-  }
-
-  if (Args.hasArg(options::OPT_fmodules_embed_all_files))
-    CmdArgs.push_back("-fmodules-embed-all-files");
-
-  return HaveModules;
-}
-
 static void RenderCharacterOptions(const ArgList &Args, const llvm::Triple &T,
                                    ArgStringList &CmdArgs) {
   // -fsigned-char is default.
@@ -2929,21 +2600,6 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   if (!Args.hasFlag(options::OPT_gcall_site_info,
                     options::OPT_gno_call_site_info, true))
     CmdArgs.push_back("-gno-call-site-info");
-
-  // FIXME: Move backend command line options to the module.
-  if (Args.hasFlag(options::OPT_gmodules, options::OPT_gno_modules, false)) {
-    // If -gline-tables-only or -gline-directives-only is the last option it
-    // wins.
-    if (checkDebugInfoOption(Args.getLastArg(options::OPT_gmodules), Args, D,
-                             TC)) {
-      if (DebugInfoKind != llvm::codegenoptions::DebugLineTablesOnly &&
-          DebugInfoKind != llvm::codegenoptions::DebugDirectivesOnly) {
-        DebugInfoKind = llvm::codegenoptions::DebugInfoConstructor;
-        CmdArgs.push_back("-dwarf-ext-refs");
-        CmdArgs.push_back("-fmodule-format=obj");
-      }
-    }
-  }
 
   if (T.isOSBinFormatELF() && SplitDWARFInlining)
     CmdArgs.push_back("-fsplit-dwarf-inlining");
@@ -3290,8 +2946,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-Eonly");
     else {
       CmdArgs.push_back("-E");
-      if (JA.getType() == types::TY_PP_CXXHeaderUnit)
-        CmdArgs.push_back("-fdirectives-only");
     }
   } else if (isa<AssembleJobAction>(JA)) {
     CmdArgs.push_back("-emit-obj");
@@ -3303,16 +2957,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   } else if (isa<PrecompileJobAction>(JA)) {
     if (JA.getType() == types::TY_Nothing)
       CmdArgs.push_back("-fsyntax-only");
-    else if (JA.getType() == types::TY_ModuleFile) {
-      if (Args.hasArg(options::OPT__precompile_reduced_bmi) ||
-          ((Input.getType() == types::TY_CXXStdModule ||
-            Input.getType() == types::TY_PP_CXXStdModule) &&
-           !Args.hasArg(options::OPT_fno_modules_reduced_bmi)))
-        CmdArgs.push_back("-emit-reduced-module-interface");
-      else
-        CmdArgs.push_back("-emit-module-interface");
-    } else if (JA.getType() == types::TY_HeaderUnit)
-      CmdArgs.push_back("-emit-header-unit");
     else if (!Args.hasArg(options::OPT_ignore_pch))
       CmdArgs.push_back("-emit-pch");
   } else {
@@ -4177,7 +3821,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     A->render(Args, CmdArgs);
   }
 
-  Args.AddAllArgs(CmdArgs, options::OPT_Wsystem_headers_in_module_EQ);
 
   if (Args.hasFlag(options::OPT_pedantic, options::OPT_no_pedantic, false))
     CmdArgs.push_back("-pedantic");
@@ -4908,7 +4551,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
        Std->containsValue("gnu++26") || Std->containsValue("c++26preview") ||
        Std->containsValue("c++2d") || Std->containsValue("gnu++2d") ||
        Std->containsValue("c++latest") || Std->containsValue("gnu++latest"));
-  RenderModulesOptions(C, D, Args, Input, Output, HaveCxx20, CmdArgs);
 
   // -fdelayed-template-parsing is default when targeting MSVC.
   // Many old Windows SDK versions require this to parse.

@@ -32,10 +32,8 @@ class Tool;
 
 struct CrashReportInfo {
   StringRef Filename;
-  StringRef VFSPath;
 
-  CrashReportInfo(StringRef Filename, StringRef VFSPath)
-      : Filename(Filename), VFSPath(VFSPath) {}
+  explicit CrashReportInfo(StringRef Filename) : Filename(Filename) {}
 };
 
 // Encodes the kind of response file supported for a command invocation.

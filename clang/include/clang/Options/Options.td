@@ -752,11 +752,6 @@ def Wsystem_headers : Flag<["-"], "Wsystem-headers">, Group<W_Group>,
   Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
 def Wno_system_headers : Flag<["-"], "Wno-system-headers">, Group<W_Group>,
   Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>;
-def Wsystem_headers_in_module_EQ : Joined<["-"], "Wsystem-headers-in-module=">,
-  Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<module>">,
-  HelpText<"Enable -Wsystem-headers when building <module>">,
-  MarshallingInfoStringVector<DiagnosticOpts<"SystemHeaderWarningsModules">>;
 def Wdeprecated : Flag<["-"], "Wdeprecated">, Group<W_Group>,
   Flags<[HelpHidden]>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enable warnings for deprecated constructs and define __DEPRECATED">;
@@ -955,10 +950,6 @@ def dependency_file : Separate<["-"], "dependency-file">,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Filename (or -) to write dependency output to">,
   MarshallingInfoString<DependencyOutputOpts<"OutputFile">>;
-def module_dependency_dir : Separate<["-"], "module-dependency-dir">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Directory to dump module dependencies to">,
-  MarshallingInfoString<DependencyOutputOpts<"ModuleDependencyOutputDir">>;
 def dsym_dir : JoinedOrSeparate<["-"], "dsym-dir">,
   Flags<[NoXarchOption, RenderAsInput]>,
   HelpText<"Directory to output dSYM's (if any) to">, MetaVarName<"<dir>">;
@@ -1316,8 +1307,6 @@ defm borland_extensions : BoolFOption<"borland-extensions",
           "Accept non-standard constructs supported by the Borland compiler">,
   NegFlag<SetFalse>>;
 def fbuiltin : Flag<["-"], "fbuiltin">, Group<f_Group>;
-def fbuiltin_module_map : Flag <["-"], "fbuiltin-module-map">, Group<f_Group>,
-  Flags<[]>, HelpText<"Load the clang builtins module map file.">;
 defm caret_diagnostics : BoolFOption<"caret-diagnostics",
   DiagnosticOpts<"ShowCarets">, DefaultTrue,
   NegFlag<SetFalse, [], [ClangOption, CC1Option]>,
@@ -1449,12 +1438,6 @@ defm ms_cxx_eh4: BoolFOption<"ms-cxx-eh4",
           "Use compact __CxxFrameHandler4 metadata for Microsoft C++ exceptions">,
   NegFlag<SetFalse, [], [ClangOption, CC1Option],
           "Use __CxxFrameHandler3 metadata for Microsoft C++ exceptions">>;
-defm cxx_modules : BoolFOption<"cxx-modules",
-  LangOpts<"CPlusPlusModules">, DefaultFalse,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option], "Disable">,
-  PosFlag<SetTrue, [], [ClangOption], "Enable">,
-  BothFlags<[], [], " modules for C++">>,
-  ShouldParseIf<cplusplus.KeyPath>;
 def fdebug_pass_arguments : Flag<["-"], "fdebug-pass-arguments">, Group<f_Group>;
 def fdebug_pass_structure : Flag<["-"], "fdebug-pass-structure">, Group<f_Group>;
 def fdepfile_entry : Joined<["-"], "fdepfile-entry=">,
@@ -2176,55 +2159,6 @@ defm declspec : BoolOption<"f", "declspec",
   NegFlag<SetFalse, [], [ClangOption], "Disallow">,
   BothFlags<[], [ClangOption, CC1Option],
           " __declspec as a keyword">>, Group<f_clang_Group>;
-def fmodules_cache_path : Joined<["-"], "fmodules-cache-path=">, Group<i_Group>,
-  Flags<[]>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<directory>">,
-  HelpText<"Specify the module cache path">,
-  MarshallingInfoString<HeaderSearchOpts<"ModuleCachePath">>;
-def fmodules_user_build_path : Separate<["-"], "fmodules-user-build-path">, Group<i_Group>,
-  Flags<[]>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<directory>">,
-  HelpText<"Specify the module user build path">,
-  MarshallingInfoString<HeaderSearchOpts<"ModuleUserBuildPath">>;
-def fprebuilt_module_path : Joined<["-"], "fprebuilt-module-path=">, Group<i_Group>,
-  Flags<[]>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<directory>">,
-  HelpText<"Specify the prebuilt module path">;
-defm prebuilt_implicit_modules : BoolFOption<"prebuilt-implicit-modules",
-  HeaderSearchOpts<"EnablePrebuiltImplicitModules">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Look up implicit modules in the prebuilt module path">,
-  NegFlag<SetFalse>, BothFlags<[], [ClangOption, CC1Option]>>;
-
-def fmodule_output_EQ : Joined<["-"], "fmodule-output=">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoString<FrontendOpts<"ModuleOutputPath">>,
-  HelpText<"Save intermediate module file results when compiling a standard C++ module unit.">;
-def fmodule_output : Flag<["-"], "fmodule-output">, Flags<[NoXarchOption]>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Save intermediate module file results when compiling a standard C++ module unit.">;
-
-def fimplicit_modules_lock_timeout_EQ : Joined<["-"], "fimplicit-modules-lock-timeout=">,
-  Flags<[NoXarchOption]>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<seconds>">,
-  HelpText<"Time to wait on an implicit module lock before timing out">,
-  MarshallingInfoInt<FrontendOpts<"ImplicitModulesLockTimeoutSeconds">, "90">;
-
-defm skip_odr_check_in_gmf : BoolOption<"f", "skip-odr-check-in-gmf",
-  LangOpts<"SkipODRCheckInGMF">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option],
-          "Skip ODR checks for decls in the global module fragment.">,
-  NegFlag<SetFalse, [], [CC1Option],
-          "Perform ODR checks for decls in the global module fragment.">>,
-  Group<f_Group>;
-
-defm modules_reduced_bmi : BoolOption<"f", "modules-reduced-bmi",
-  FrontendOpts<"GenReducedBMI">, DefaultFalse,
-  NegFlag<SetFalse>,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Generate the reduced BMI">>;
-
-def experimental_modules_reduced_bmi : Flag<["-"], "fexperimental-modules-reduced-bmi">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>, Alias<fmodules_reduced_bmi>;
 
 def fexperimental_abi_lowering : Flag<["-"], "fexperimental-abi-lowering">,
   Group<f_Group>, Visibility<[CC1Option]>,
@@ -2236,79 +2170,6 @@ defm module_local_hints : BoolFOption<"module-local-hints",
           "Mark inline functions and template instantiations defined in the "
           "main source file as likely_module_local">,
   NegFlag<SetFalse>>;
-
-def fmodules_embed_all_files : Joined<["-"], "fmodules-embed-all-files">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Embed the contents of all files read by this compilation into "
-           "the produced module file.">,
-  MarshallingInfoFlag<FrontendOpts<"ModulesEmbedAllFiles">>;
-
-def fmodules_prune_interval : Joined<["-"], "fmodules-prune-interval=">, Group<i_Group>,
-  Visibility<[ClangOption, CC1Option]>, MetaVarName<"<seconds>">,
-  HelpText<"Specify the interval (in seconds) between attempts to prune the module cache">,
-  MarshallingInfoInt<HeaderSearchOpts<"ModuleCachePruneInterval">, "7 * 24 * 60 * 60">;
-def fmodules_prune_after : Joined<["-"], "fmodules-prune-after=">, Group<i_Group>,
-  Visibility<[ClangOption, CC1Option]>, MetaVarName<"<seconds>">,
-  HelpText<"Specify the interval (in seconds) after which a module file will be considered unused">,
-  MarshallingInfoInt<HeaderSearchOpts<"ModuleCachePruneAfter">, "31 * 24 * 60 * 60">;
-def fbuild_session_timestamp : Joined<["-"], "fbuild-session-timestamp=">,
-  Group<i_Group>, Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<time since Epoch in seconds>">,
-  HelpText<"Time when the current build session started">,
-  MarshallingInfoInt<HeaderSearchOpts<"BuildSessionTimestamp">, "0", "uint64_t">;
-def fbuild_session_file : Joined<["-"], "fbuild-session-file=">,
-  Group<i_Group>, MetaVarName<"<file>">,
-  HelpText<"Use the last modification time of <file> as the build session timestamp">;
-def fmodules_validate_once_per_build_session : Flag<["-"], "fmodules-validate-once-per-build-session">,
-  Group<i_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Don't verify input files for the modules if the module has been "
-           "successfully validated or loaded during this build session">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ModulesValidateOncePerBuildSession">>;
-def fmodules_disable_diagnostic_validation : Flag<["-"], "fmodules-disable-diagnostic-validation">,
-  Group<i_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Disable validation of the diagnostic options when loading the module">,
-  MarshallingInfoNegativeFlag<HeaderSearchOpts<"ModulesValidateDiagnosticOptions">>;
-defm modules_force_validate_user_headers : BoolOption<"f", "modules-force-validate-user-headers",
-  HeaderSearchOpts<"ModulesForceValidateUserHeaders">, DefaultTrue,
-  PosFlag<SetTrue, [], [], "Force">,
-  NegFlag<SetFalse, [], [CC1Option], "Do not force">,
-  BothFlags<[], [ClangOption],
-            " validation of user headers when repeatedly loading a module file within single build session">>,
-  Group<i_Group>;
-defm modules_validate_system_headers : BoolOption<"f", "modules-validate-system-headers",
-  HeaderSearchOpts<"ModulesValidateSystemHeaders">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Validate the system headers that a module depends on when loading the module">,
-  NegFlag<SetFalse, [], []>>, Group<i_Group>;
-defm modules_validate_directory_dependencies
-    : BoolOption<"f", "modules-validate-directory-dependencies",
-                 HeaderSearchOpts<"ModulesValidateDirectoryDependencies">,
-                 DefaultFalse,
-                 PosFlag<SetTrue, [], [ClangOption, CC1Option],
-                         "Treat an implicitly built module as out of date if "
-                         "a directory it depends on the listing of, such as "
-                         "an umbrella directory, changed after it was built">,
-                 NegFlag<SetFalse, [], []>>,
-      Group<i_Group>;
-def fno_modules_validate_textual_header_includes :
-  Flag<["-"], "fno-modules-validate-textual-header-includes">,
-  Group<f_Group>, Flags<[]>, Visibility<[ClangOption, CC1Option]>,
-  MarshallingInfoNegativeFlag<LangOpts<"ModulesValidateTextualHeaderIncludes">>,
-  HelpText<"Do not enforce -fmodules-decluse and private header restrictions for textual headers. "
-           "This flag will be removed in a future Clang release.">;
-defm modules_skip_diagnostic_options : BoolFOption<"modules-skip-diagnostic-options",
-    HeaderSearchOpts<"ModulesSkipDiagnosticOptions">, DefaultFalse,
-    PosFlag<SetTrue, [], [], "Disable writing diagnostic options">,
-    NegFlag<SetFalse>, BothFlags<[], [CC1Option]>>;
-defm modules_skip_header_search_paths : BoolFOption<"modules-skip-header-search-paths",
-    HeaderSearchOpts<"ModulesSkipHeaderSearchPaths">, DefaultFalse,
-    PosFlag<SetTrue, [], [], "Disable writing header search paths">,
-    NegFlag<SetFalse>, BothFlags<[], [CC1Option]>>;
-def fno_modules_prune_non_affecting_module_map_files :
-    Flag<["-"], "fno-modules-prune-non-affecting-module-map-files">,
-    Group<f_Group>, Flags<[]>, Visibility<[CC1Option]>,
-    MarshallingInfoNegativeFlag<HeaderSearchOpts<"ModulesPruneNonAffectingModuleMaps">>,
-    HelpText<"Do not prune non-affecting module map files when writing module files">;
 
 def fincremental_extensions :
   Flag<["-"], "fincremental-extensions">,
@@ -2324,18 +2185,6 @@ def fvalidate_ast_input_files_content:
            " Files with mismatching mtime's are considered valid"
            " if both contents is identical">,
   MarshallingInfoFlag<HeaderSearchOpts<"ValidateASTInputFilesContent">>;
-def fforce_check_cxx20_modules_input_files:
-  Flag <["-"], "fforce-check-cxx20-modules-input-files">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Check the input source files from C++20 modules explicitly">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ForceCheckCXX20ModulesInputFiles">>;
-def fmodules_validate_input_files_content:
-  Flag <["-"], "fmodules-validate-input-files-content">,
-  Group<f_Group>,
-  HelpText<"Validate PCM input files based on content if mtime differs">;
-def fno_modules_validate_input_files_content:
-  Flag <["-"], "fno_modules-validate-input-files-content">,
-  Group<f_Group>;
 def fpch_validate_input_files_content:
   Flag <["-"], "fpch-validate-input-files-content">,
   Group<f_Group>,
@@ -2355,83 +2204,9 @@ defm pch_debuginfo: OptInCC1FFlag<"pch-debuginfo", "Generate ", "Do not generate
 def ignore_pch : Flag<["-"], "ignore-pch">, Group<f_Group>,
   HelpText<"Disable precompiled headers, overrides -emit-pch and -include-pch">;
 
-def fimplicit_module_maps : Flag <["-"], "fimplicit-module-maps">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Implicitly search the file system for module map files.">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ImplicitModuleMaps">>;
-defm modulemap_allow_subdirectory_search : BoolFOption <"modulemap-allow-subdirectory-search",
-  HeaderSearchOpts<"AllowModuleMapSubdirectorySearch">, DefaultFalse,
-  PosFlag<SetTrue, [], [], "Allow to search for module maps in subdirectories of search paths">,
-  NegFlag<SetFalse>, BothFlags<[NoXarchOption], [ClangOption, CC1Option]>>;
-defm modules : BoolFOption<"modules",
-  LangOpts<"ClangModules">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable the 'modules' language feature">,
-  NegFlag<SetFalse>, BothFlags<
-          [NoXarchOption], [ClangOption]>>;
-def fbuiltin_headers_in_system_modules : Flag <["-"], "fbuiltin-headers-in-system-modules">,
-  Group<f_Group>,
-  Visibility<[CC1Option]>,
-  ShouldParseIf<fmodules.KeyPath>,
-  HelpText<"builtin headers belong to system modules, and _Builtin_ modules are ignored for cstdlib headers">,
-  MarshallingInfoFlag<LangOpts<"BuiltinHeadersInSystemModules">>;
-def fmodule_maps : Flag <["-"], "fmodule-maps">, Alias<fimplicit_module_maps>;
-def fmodule_name_EQ : Joined<["-"], "fmodule-name=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<name>">,
-  HelpText<"Specify the name of the module to build">,
-  MarshallingInfoString<LangOpts<"ModuleName">>;
-def fmodule_implementation_of : Separate<["-"], "fmodule-implementation-of">,
-  Visibility<[ClangOption, CC1Option]>,
-  Alias<fmodule_name_EQ>;
-def fsystem_module : Flag<["-"], "fsystem-module">,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Build this module as a system module. Only used with -emit-module">,
-  MarshallingInfoFlag<FrontendOpts<"IsSystemModule">>;
-def fmodule_map_file : Joined<["-"], "fmodule-map-file=">,
-  Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"<file>">,
-  HelpText<"Load this module map file">,
-  MarshallingInfoStringVector<FrontendOpts<"ModuleMapFiles">>;
-def fmodule_file : Joined<["-"], "fmodule-file=">,
-  Group<i_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  MetaVarName<"[<name>=]<file>">,
-  HelpText<"Specify the mapping of module name to precompiled module file, or load a module file if name is omitted.">;
-def fmodules_ignore_macro : Joined<["-"], "fmodules-ignore-macro=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Ignore the definition of the given macro when building and loading modules">;
-def fmodules_ignore_search_path : Joined<["-"], "fmodules-ignore-search-path=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Ignore the given header search path when building and loading modules">;
-def fmodules_strict_decluse : Flag <["-"], "fmodules-strict-decluse">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Like -fmodules-decluse but requires all headers to be in modules">,
-  MarshallingInfoFlag<LangOpts<"ModulesStrictDeclUse">>;
-defm modules_decluse : BoolFOption<"modules-decluse",
-  LangOpts<"ModulesDeclUse">, Default<fmodules_strict_decluse.KeyPath>,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Require declaration of modules used within a module">,
-  NegFlag<SetFalse>, BothFlags<[], [ClangOption]>>;
-defm modules_search_all : BoolFOption<"modules-search-all",
-  LangOpts<"ModulesSearchAll">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption], "Search even non-imported modules to resolve references">,
-  NegFlag<SetFalse>, BothFlags<[], [ClangOption, CC1Option]>>,
-  ShouldParseIf<fmodules.KeyPath>;
-defm implicit_modules : BoolFOption<"implicit-modules",
-  LangOpts<"ImplicitModules">, DefaultTrue,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option]>,
-  PosFlag<SetTrue>, BothFlags<
-          [NoXarchOption], [ClangOption]>>;
 def fretain_comments_from_system_headers : Flag<["-"], "fretain-comments-from-system-headers">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   MarshallingInfoFlag<LangOpts<"CommentOpts.RetainCommentsFromSystemHeaders">>;
-def fmodule_header : Flag <["-"], "fmodule-header">, Group<f_Group>,
-  HelpText<"Build a C++20 Header Unit from a header">;
-def fmodule_header_EQ : Joined<["-"], "fmodule-header=">, Group<f_Group>,
-  MetaVarName<"<kind>">,
-  HelpText<"Build a C++20 Header Unit from a header that should be found in the user (fmodule-header=user) or system (fmodule-header=system) search path.">;
 
 def fno_knr_functions : Flag<["-"], "fno-knr-functions">, Group<f_Group>,
   MarshallingInfoFlag<LangOpts<"DisableKNRFunctions">>,
@@ -2481,14 +2256,6 @@ def fveclib : Joined<["-"], "fveclib=">, Group<f_Group>,
     MarshallingInfoEnum<CodeGenOpts<"VecLib">, "NoLibrary">;
 def fno_lax_vector_conversions : Flag<["-"], "fno-lax-vector-conversions">, Group<f_Group>,
   Alias<flax_vector_conversions_EQ>, AliasArgs<["none"]>;
-def fno_implicit_module_maps : Flag <["-"], "fno-implicit-module-maps">, Group<f_Group>;
-def fno_module_maps : Flag <["-"], "fno-module-maps">, Alias<fno_implicit_module_maps>;
-def fno_modules_strict_decluse : Flag <["-"], "fno-strict-modules-decluse">, Group<f_Group>;
-def fmodule_file_deps : Flag <["-"], "fmodule-file-deps">, Group<f_Group>;
-def fno_module_file_deps : Flag <["-"], "fno-module-file-deps">, Group<f_Group>;
-def fmodule_file_deps_EQ : Joined<["-"], "fmodule-file-deps=">, Group<f_Group>,
-  HelpText<"Include module files in dependency output">,
-  Values<"none,all,direct">;
 def fno_ms_extensions : Flag<["-"], "fno-ms-extensions">, Group<f_Group>;
 def fno_ms_compatibility : Flag<["-"], "fno-ms-compatibility">, Group<f_Group>;
 def fno_omit_frame_pointer : Flag<["-"], "fno-omit-frame-pointer">, Group<f_Group>;
@@ -3405,10 +3172,6 @@ def gpubnames : Flag<["-"], "gpubnames">, Group<g_flags_Group>,
   Visibility<[ClangOption, CC1Option]>;
 def gno_pubnames : Flag<["-"], "gno-pubnames">, Group<g_flags_Group>;
 def gdwarf_aranges : Flag<["-"], "gdwarf-aranges">, Group<g_flags_Group>;
-def gmodules : Flag <["-"], "gmodules">, Group<gN_Group>,
-  HelpText<"Generate debug info with external references to clang modules"
-           " or precompiled headers">;
-def gno_modules : Flag <["-"], "gno-modules">, Group<g_flags_Group>;
 def gembed_source : Flag<["-"], "gembed-source">, Group<g_flags_Group>,
   Visibility<[ClangOption, CC1Option]>,
     HelpText<"Embed source text in DWARF debug sections">,
@@ -4153,8 +3916,6 @@ def print_resource_dir : Flag<["-", "--"], "print-resource-dir">,
   HelpText<"Print the resource directory pathname">;
 def print_search_dirs : Flag<["-", "--"], "print-search-dirs">,
   HelpText<"Print the paths used for finding libraries and programs">;
-def print_std_module_manifest_path : Flag<["-", "--"], "print-library-module-manifest-path">,
-  HelpText<"Print the path for the C++ Standard library module manifest">;
 def print_targets : Flag<["-", "--"], "print-targets">,
   HelpText<"Print the registered targets">;
 def print_runtime_dir : Flag<["-", "--"], "print-runtime-dir">,
@@ -4463,8 +4224,6 @@ def _param : Separate<["--"], "param">, Group<CompileOnly_Group>;
 def _param_EQ : Joined<["--"], "param=">, Alias<_param>;
 def _precompile : Flag<["--"], "precompile">, Flags<[NoXarchOption]>,
   Group<Action_Group>, HelpText<"Only precompile the input">;
-def _precompile_reduced_bmi : Flag<["--"], "precompile-reduced-bmi">, Flags<[NoXarchOption]>,
-  Group<Action_Group>, HelpText<"Only precompile the input as a reduced BMI">;
 def _prefix_EQ : Joined<["--"], "prefix=">, Alias<B>;
 def _prefix : Separate<["--"], "prefix">, Alias<B>;
 def _preprocess : Flag<["--"], "preprocess">, Alias<E>;
@@ -5327,11 +5086,6 @@ let Visibility = [CC1Option] in {
 def sys_header_deps : Flag<["-"], "sys-header-deps">,
   HelpText<"Include system headers in dependency output">,
   MarshallingInfoFlag<DependencyOutputOpts<"IncludeSystemHeaders">>;
-def module_file_deps_EQ : Joined<["-"], "module-file-deps=">,
-  HelpText<"Include module files in dependency output">,
-  Values<"none,all,direct">,
-  NormalizedValues<["MFDK_None", "MFDK_All", "MFDK_Direct"]>,
-  MarshallingInfoEnum<DependencyOutputOpts<"IncludeModuleFiles">, "MFDK_None">;
 def header_include_file : Separate<["-"], "header-include-file">,
   HelpText<"Filename (or -) to write header include output to">,
   MarshallingInfoString<DependencyOutputOpts<"HeaderIncludeOutputFile">>;
@@ -5413,43 +5167,8 @@ defm enable_noundef_analysis : BoolOption<"",
 def discard_value_names : Flag<["-"], "discard-value-names">,
   HelpText<"Discard value names in LLVM IR">,
   MarshallingInfoFlag<CodeGenOpts<"DiscardValueNames">>;
-def fno_modules_global_index : Flag<["-"], "fno-modules-global-index">,
-  HelpText<"Do not automatically generate or update the global module index">,
-  MarshallingInfoNegativeFlag<FrontendOpts<"UseGlobalModuleIndex">>;
-def fno_modules_error_recovery : Flag<["-"], "fno-modules-error-recovery">,
-  HelpText<"Do not automatically import modules for error recovery">,
-  MarshallingInfoNegativeFlag<LangOpts<"ModulesErrorRecovery">>;
-def fmodule_map_file_home_is_cwd : Flag<["-"], "fmodule-map-file-home-is-cwd">,
-  HelpText<"Use the current working directory as the home directory of "
-           "module maps specified by -fmodule-map-file=<FILE>">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ModuleMapFileHomeIsCwd">>;
-def fmodule_file_home_is_cwd : Flag<["-"], "fmodule-file-home-is-cwd">,
-  HelpText<"Use the current working directory as the base directory of "
-           "compiled module files.">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ModuleFileHomeIsCwd">>;
-def fmodule_feature : Separate<["-"], "fmodule-feature">,
-  MetaVarName<"<feature>">,
-  HelpText<"Enable <feature> in module map requires declarations">,
-  MarshallingInfoStringVector<LangOpts<"ModuleFeatures">>;
-def fmodules_embed_file_EQ : Joined<["-"], "fmodules-embed-file=">,
-  MetaVarName<"<file>">,
-  HelpText<"Embed the contents of the specified file into the module file "
-           "being compiled.">,
-  MarshallingInfoStringVector<FrontendOpts<"ModulesEmbedFiles">>;
-defm fimplicit_modules_use_lock : BoolOption<"f", "implicit-modules-use-lock",
-  FrontendOpts<"BuildingImplicitModuleUsesLock">, DefaultTrue,
-  NegFlag<SetFalse>,
-  PosFlag<SetTrue, [], [ClangOption],
-          "Use filesystem locks for implicit modules builds to avoid "
-          "duplicating work in competing clang invocations.">>;
 // FIXME: We only need this in C++ modules if we might textually
 // enter a different module (eg, when building a header unit).
-def fmodules_local_submodule_visibility :
-  Flag<["-"], "fmodules-local-submodule-visibility">,
-  HelpText<"Enforce name visibility rules across submodules of the same "
-           "top-level module.">,
-  MarshallingInfoFlag<LangOpts<"ModulesLocalVisibility">>,
-  ImpliedByAnyOf<[fcxx_modules.KeyPath]>;
 def fmodules_codegen :
   Flag<["-"], "fmodules-codegen">,
   HelpText<"Generate code for uses of this module that assumes an explicit "
@@ -5460,13 +5179,6 @@ def fmodules_debuginfo :
   HelpText<"Generate debug info for types in an object file built from this "
            "module and do not generate them elsewhere">,
   MarshallingInfoFlag<LangOpts<"ModulesDebugInfo">>;
-def fmodule_format_EQ : Joined<["-"], "fmodule-format=">,
-  HelpText<"Select the container format for clang modules and PCH. "
-           "Supported options are 'raw' and 'obj'.">,
-  MarshallingInfoString<HeaderSearchOpts<"ModuleFormat">, [{"raw"}]>;
-def fmodules_lazy_load_module_maps : Flag<["-"], "fmodules-lazy-load-module-maps">,
-  HelpText<"Load modules from module maps only when needed">,
-  MarshallingInfoFlag<HeaderSearchOpts<"LazyLoadModuleMaps">>;
 
 defm recovery_ast : BoolOption<"f", "recovery-ast",
   LangOpts<"RecoveryAST">, DefaultTrue,
@@ -5483,14 +5195,6 @@ let Group = Action_Group in {
 
 def Eonly : Flag<["-"], "Eonly">,
   HelpText<"Just run preprocessor, no output (for timings)">;
-def emit_module : Flag<["-"], "emit-module">,
-  HelpText<"Generate pre-compiled module file from a module map">;
-def emit_module_interface : Flag<["-"], "emit-module-interface">,
-  HelpText<"Generate pre-compiled module file from a standard C++ module interface unit">;
-def emit_reduced_module_interface : Flag<["-"], "emit-reduced-module-interface">,
-  HelpText<"Generate reduced prebuilt module interface from a standard C++ module interface unit">;
-def emit_header_unit : Flag<["-"], "emit-header-unit">,
-  HelpText<"Generate C++20 header units from header files">;
 def emit_pch : Flag<["-"], "emit-pch">,
   HelpText<"Generate pre-compiled header file">;
 }
@@ -5618,13 +5322,6 @@ def fallow_pch_with_errors : Flag<["-"], "fallow-pch-with-compiler-errors">,
   HelpText<"Accept a PCH file that was created with compiler errors">,
   MarshallingInfoFlag<PreprocessorOpts<"AllowPCHWithCompilerErrors">>,
   ImpliedByAnyOf<[fallow_pcm_with_errors.KeyPath]>;
-def fallow_pch_with_different_modules_cache_path :
-  Flag<["-"], "fallow-pch-with-different-modules-cache-path">,
-  HelpText<"Accept a PCH file that was created with a different modules cache path">,
-  MarshallingInfoFlag<PreprocessorOpts<"AllowPCHWithDifferentModulesCachePath">>;
-def fno_modules_share_filemanager : Flag<["-"], "fno-modules-share-filemanager">,
-  HelpText<"Disable sharing the FileManager when building a module implicitly">,
-  MarshallingInfoNegativeFlag<FrontendOpts<"ModulesShareFileManager">>;
 def static_define : Flag<["-"], "static-define">,
   HelpText<"Should __STATIC__ be defined">,
   MarshallingInfoFlag<LangOpts<"Static">>;
@@ -5730,16 +5427,6 @@ let Visibility = [CC1Option] in {
 def nostdsysteminc : Flag<["-"], "nostdsysteminc">,
   HelpText<"Disable standard system #include directories">,
   MarshallingInfoNegativeFlag<HeaderSearchOpts<"UseStandardSystemIncludes">>;
-def fdisable_module_hash : Flag<["-"], "fdisable-module-hash">,
-  HelpText<"Disable the module hash">,
-  MarshallingInfoFlag<HeaderSearchOpts<"DisableModuleHash">>;
-def fmodules_hash_content : Flag<["-"], "fmodules-hash-content">,
-  HelpText<"Enable hashing the content of a module file">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ModulesHashContent">>;
-def fmodules_strict_context_hash : Flag<["-"], "fmodules-strict-context-hash">,
-  HelpText<"Enable hashing of all compiler options that could impact the "
-           "semantics of a module in an implicit build">,
-  MarshallingInfoFlag<HeaderSearchOpts<"ModulesStrictContextHash">>;
 def c_isystem : Separate<["-"], "c-isystem">, MetaVarName<"<directory>">,
   HelpText<"Add directory to the C SYSTEM include search path">;
 def internal_iframework : Separate<["-"], "internal-iframework">,
@@ -5770,16 +5457,6 @@ let Visibility = [CC1Option] in {
 def source_date_epoch : Separate<["-"], "source-date-epoch">,
   MetaVarName<"<time since Epoch in seconds>">,
   HelpText<"Time to be used in __DATE__, __TIME__, and __TIMESTAMP__ macros">;
-def fno_modules_check_relocated
-    : Joined<["-"], "fno-modules-check-relocated">,
-      Group<f_Group>,
-      HelpText<"Skip checks for relocated modules when loading PCM files">,
-      MarshallingInfoNegativeFlag<PreprocessorOpts<"ModulesCheckRelocated">>;
-def fmodules_force_redundant_lookup
-    : Flag<["-"], "fmodules-force-redundant-lookup">,
-      Group<f_Group>,
-      HelpText<"Force redundant module lookup when loading PCM files">,
-      MarshallingInfoFlag<PreprocessorOpts<"ModulesForceRedundantLookup">>;
 def init_datetime_macros_EQ : Joined<["-"], "init-datetime-macros=">,
   HelpText<"Change __DATE__, __TIME__, and __TIMESTAMP__ macros initialization and expansion">,
   Values<"default,literalone,undefined">,

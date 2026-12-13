@@ -245,12 +245,6 @@ void CodeGenAction::EndSourceFileAction() {
   TheModule = BEConsumer->takeModule();
 }
 
-bool CodeGenAction::BeginSourceFileAction(CompilerInstance &CI) {
-  if (CI.getFrontendOpts().GenReducedBMI)
-    CI.getLangOpts().setCompilingModule(LangOptions::CMK_ModuleInterface);
-  return ASTFrontendAction::BeginSourceFileAction(CI);
-}
-
 static std::unique_ptr<raw_pwrite_stream>
 GetOutputStream(CompilerInstance &CI, StringRef InFile, BackendAction Action) {
   switch (Action) {
@@ -299,16 +293,6 @@ CodeGenAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
         std::make_unique<MacroPPCallbacks>(BEConsumer->getCodeGenerator(),
                                             CI.getPreprocessor());
     CI.getPreprocessor().addPPCallbacks(std::move(Callbacks));
-  }
-
-  if (CI.getFrontendOpts().GenReducedBMI &&
-      !CI.getFrontendOpts().ModuleOutputPath.empty()) {
-    std::vector<std::unique_ptr<ASTConsumer>> Consumers(2);
-    Consumers[0] = std::make_unique<ReducedBMIGenerator>(
-        CI.getPreprocessor(), CI.getModuleCache(),
-        CI.getFrontendOpts().ModuleOutputPath, CI.getCodeGenOpts());
-    Consumers[1] = std::move(Result);
-    return std::make_unique<MultiplexConsumer>(std::move(Consumers));
   }
 
   return std::move(Result);

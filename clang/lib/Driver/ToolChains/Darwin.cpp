@@ -2613,39 +2613,6 @@ bool Darwin::isAlignedAllocationUnavailable() const {
   return TargetVersion < alignedAllocMinVersion(OS);
 }
 
-static bool
-sdkSupportsBuiltinModules(const std::optional<DarwinSDKInfo> &SDKInfo) {
-  if (!SDKInfo)
-    // If there is no SDK info, assume this is building against an SDK that
-    // predates SDKSettings.json. None of those support builtin modules.
-    return false;
-
-  switch (SDKInfo->getEnvironment()) {
-  case llvm::Triple::UnknownEnvironment:
-  case llvm::Triple::Simulator:
-  case llvm::Triple::MacABI:
-    // Standard xnu/Mach/Darwin based environments depend on the SDK version.
-    break;
-
-  default:
-    // All other environments support builtin modules from the start.
-    return true;
-  }
-
-  VersionTuple SDKVersion = SDKInfo->getVersion();
-  switch (SDKInfo->getOS()) {
-  // Existing SDKs added support for builtin modules in the fall
-  // 2024 major releases.
-  case llvm::Triple::MacOSX:
-    return SDKVersion >= VersionTuple(15U);
-  case llvm::Triple::IOS:
-    return SDKVersion >= VersionTuple(18U);
-  // New SDKs support builtin modules from the start.
-  default:
-    return true;
-  }
-}
-
 static inline llvm::VersionTuple
 sizedDeallocMinVersion(llvm::Triple::OSType OS) {
   switch (OS) {
@@ -2751,20 +2718,6 @@ void Darwin::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
           options::OPT_fvisibility_inlines_hidden_static_local_var,
           options::OPT_fno_visibility_inlines_hidden_static_local_var))
     CC1Args.push_back("-fvisibility-inlines-hidden-static-local-var");
-
-  // Earlier versions of the darwin SDK have the C standard library headers
-  // all together in the Darwin module. That leads to module cycles with
-  // the _Builtin_ modules. e.g. <inttypes.h> on darwin includes <stdint.h>.
-  // The builtin <stdint.h> include-nexts <stdint.h>. When both of those
-  // darwin headers are in the Darwin module, there's a module cycle Darwin ->
-  // _Builtin_stdint -> Darwin (i.e. inttypes.h (darwin) -> stdint.h (builtin) ->
-  // stdint.h (darwin)). This is fixed in later versions of the darwin SDK,
-  // but until then, the builtin headers need to join the system modules.
-  // i.e. when the builtin stdint.h is in the Darwin module too, the cycle
-  // goes away. Note that -fbuiltin-headers-in-system-modules does nothing
-  // to fix the same problem with C++ headers, and is generally fragile.
-  if (!sdkSupportsBuiltinModules(SDKInfo))
-    CC1Args.push_back("-fbuiltin-headers-in-system-modules");
 
   if (!DriverArgs.hasArgNoClaim(options::OPT_fdefine_target_os_macros,
                                 options::OPT_fno_define_target_os_macros))

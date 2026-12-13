@@ -43,19 +43,6 @@ enum ActionKind {
   /// Emit a .o file.
   EmitObj,
 
-  /// Generate pre-compiled module from a module map.
-  GenerateModule,
-
-  /// Generate pre-compiled module from a standard C++ module interface unit.
-  GenerateModuleInterface,
-
-  /// Generate reduced module interface for a standard C++ module interface
-  /// unit.
-  GenerateReducedModuleInterface,
-
-  /// Generate a C++20 header unit module from a header file.
-  GenerateHeaderUnit,
-
   /// Generate pre-compiled header.
   GeneratePCH,
 
@@ -81,63 +68,38 @@ public:
     Precompiled
   };
 
-  // If we are building a header unit, what kind it is; this affects whether
-  // we look for the file in the user or system include search paths before
-  // flagging a missing input.
-  enum HeaderUnitKind {
-    HeaderUnit_None,
-    HeaderUnit_User,
-    HeaderUnit_System,
-    HeaderUnit_Abs
-  };
-
 private:
   Language Lang;
   LLVM_PREFERRED_TYPE(Format)
   unsigned Fmt : 3;
   LLVM_PREFERRED_TYPE(bool)
   unsigned Preprocessed : 1;
-  LLVM_PREFERRED_TYPE(HeaderUnitKind)
-  unsigned HeaderUnit : 3;
   LLVM_PREFERRED_TYPE(bool)
   unsigned IsHeader : 1;
 
 public:
   constexpr InputKind(Language L = Language::Unknown, Format F = Source,
-                      bool PP = false, HeaderUnitKind HU = HeaderUnit_None,
-                      bool HD = false)
-      : Lang(L), Fmt(F), Preprocessed(PP), HeaderUnit(HU), IsHeader(HD) {}
+                      bool PP = false, bool HD = false)
+      : Lang(L), Fmt(F), Preprocessed(PP), IsHeader(HD) {}
 
   Language getLanguage() const { return static_cast<Language>(Lang); }
   Format getFormat() const { return static_cast<Format>(Fmt); }
-  HeaderUnitKind getHeaderUnitKind() const {
-    return static_cast<HeaderUnitKind>(HeaderUnit);
-  }
   bool isPreprocessed() const { return Preprocessed; }
   bool isHeader() const { return IsHeader; }
-  bool isHeaderUnit() const { return HeaderUnit != HeaderUnit_None; }
 
   /// Is the input kind fully-unknown?
   bool isUnknown() const { return Lang == Language::Unknown && Fmt == Source; }
 
   InputKind getPreprocessed() const {
-    return InputKind(getLanguage(), getFormat(), true, getHeaderUnitKind(),
-                     isHeader());
+    return InputKind(getLanguage(), getFormat(), true, isHeader());
   }
 
   InputKind getHeader() const {
-    return InputKind(getLanguage(), getFormat(), isPreprocessed(),
-                     getHeaderUnitKind(), true);
-  }
-
-  InputKind withHeaderUnit(HeaderUnitKind HU) const {
-    return InputKind(getLanguage(), getFormat(), isPreprocessed(), HU,
-                     isHeader());
+    return InputKind(getLanguage(), getFormat(), isPreprocessed(), true);
   }
 
   InputKind withFormat(Format F) const {
-    return InputKind(getLanguage(), F, isPreprocessed(), getHeaderUnitKind(),
-                     isHeader());
+    return InputKind(getLanguage(), F, isPreprocessed(), isHeader());
   }
 };
 
@@ -173,9 +135,6 @@ public:
   bool isBuffer() const { return Buffer != std::nullopt; }
   bool isPreprocessed() const { return Kind.isPreprocessed(); }
   bool isHeader() const { return Kind.isHeader(); }
-  InputKind::HeaderUnitKind getHeaderUnitKind() const {
-    return Kind.getHeaderUnitKind();
-  }
 
   StringRef getFile() const {
     assert(isFile());
@@ -257,10 +216,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   unsigned UseTemporary : 1;
 
-  /// When using -emit-module, treat the modulemap as a system module.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned IsSystemModule : 1;
-
   /// Output (and read) PCM files regardless of compiler errors.
   LLVM_PREFERRED_TYPE(bool)
   unsigned AllowPCMWithCompilerErrors : 1;
@@ -268,10 +223,6 @@ public:
   /// Whether to share the FileManager when building modules.
   LLVM_PREFERRED_TYPE(bool)
   unsigned ModulesShareFileManager : 1;
-
-  /// Whether to generate reduced BMI for C++20 named modules.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned GenReducedBMI : 1;
 
   /// The input kind, either specified via -x argument or deduced from the input
   /// file name.
@@ -293,10 +244,6 @@ public:
   /// The list of module map files to load before processing the input.
   std::vector<std::string> ModuleMapFiles;
 
-  /// The list of additional prebuilt module files to load before
-  /// processing the input.
-  std::vector<std::string> ModuleFiles;
-
   /// The list of files to embed into the compiled module file.
   std::vector<std::string> ModulesEmbedFiles;
 
@@ -307,9 +254,6 @@ public:
   /// should only be used for debugging and experimental features.
   std::vector<std::string> LLVMArgs;
 
-  /// Output Path for module output file.
-  std::string ModuleOutputPath;
-
 public:
   FrontendOptions()
       : DisableFree(false), RelocatablePCH(false), ShowHelp(false),
@@ -318,8 +262,7 @@ public:
         GenerateGlobalModuleIndex(true), BuildingImplicitModule(false),
         BuildingImplicitModuleUsesLock(true), ModulesEmbedAllFiles(false),
         IncludeTimestamps(true), UseTemporary(true),
-        AllowPCMWithCompilerErrors(false), ModulesShareFileManager(true),
-        GenReducedBMI(false) {}
+        AllowPCMWithCompilerErrors(false), ModulesShareFileManager(true) {}
 
   /// getInputKindForExtension - Return the appropriate input kind for a file
   /// extension. For example, "c" would return Language::C.

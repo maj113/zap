@@ -97,39 +97,6 @@ public:
       : SetOnlyIfDifferent(SetOnlyIfDifferent) {}
 };
 
-/// Generates full BMI (which contains full information to generate the object
-/// files) for C++20 Named Modules.
-class GenerateModuleInterfaceAction : public GenerateModuleAction {
-protected:
-  bool PrepareToExecuteAction(CompilerInstance &CI) override;
-  bool BeginSourceFileAction(CompilerInstance &CI) override;
-
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-
-  TranslationUnitKind getTranslationUnitKind() override { return TU_Complete; }
-
-  std::unique_ptr<raw_pwrite_stream>
-  CreateOutputFile(CompilerInstance &CI, StringRef InFile) override;
-};
-
-/// Only generates the reduced BMI. This action is mainly used by tests.
-class GenerateReducedModuleInterfaceAction
-    : public GenerateModuleInterfaceAction {
-private:
-  std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
-                                                 StringRef InFile) override;
-};
-
-class GenerateHeaderUnitAction : public GenerateModuleAction {
-
-private:
-  bool BeginSourceFileAction(CompilerInstance &CI) override;
-
-  std::unique_ptr<raw_pwrite_stream>
-  CreateOutputFile(CompilerInstance &CI, StringRef InFile) override;
-};
-
 class SyntaxOnlyAction : public ASTFrontendAction {
 protected:
   std::unique_ptr<ASTConsumer> CreateASTConsumer(CompilerInstance &CI,
