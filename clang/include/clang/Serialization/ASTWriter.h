@@ -1004,8 +1004,6 @@ class PCHGenerator : public SemaConsumer {
   bool AllowASTWithErrors;
 
 protected:
-  ASTWriter &getWriter() { return Writer; }
-  const ASTWriter &getWriter() const { return Writer; }
   SmallVectorImpl<char> &getPCH() const { return Buffer->Data; }
 
   bool isComplete() const { return Buffer->IsComplete; }
@@ -1030,7 +1028,6 @@ public:
   void HandleVTable(CXXRecordDecl *RD) override { Writer.handleVTable(RD); }
   ASTMutationListener *GetASTMutationListener() override;
   ASTDeserializationListener *GetASTDeserializationListener() override;
-  bool hasEmittedPCH() const { return Buffer->IsComplete; }
 };
 
 class CXX20ModulesGenerator : public PCHGenerator {

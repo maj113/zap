@@ -284,24 +284,6 @@ GlobalModuleIndex::readIndex(StringRef Path) {
                         llvm::Error::success());
 }
 
-void GlobalModuleIndex::getModuleDependencies(
-       ModuleFile *File,
-       SmallVectorImpl<ModuleFile *> &Dependencies) {
-  // Look for information about this module file.
-  llvm::DenseMap<ModuleFile *, unsigned>::iterator Known
-    = ModulesByFile.find(File);
-  if (Known == ModulesByFile.end())
-    return;
-
-  // Record dependencies.
-  Dependencies.clear();
-  ArrayRef<unsigned> StoredDependencies = Modules[Known->second].Dependencies;
-  for (unsigned I = 0, N = StoredDependencies.size(); I != N; ++I) {
-    if (ModuleFile *MF = Modules[I].File)
-      Dependencies.push_back(MF);
-  }
-}
-
 bool GlobalModuleIndex::lookupIdentifier(StringRef Name, HitSet &Hits) {
   Hits.clear();
 
@@ -360,19 +342,6 @@ void GlobalModuleIndex::printStats() {
         "  %u / %u identifier lookups succeeded (%f%%)\n",
         NumIdentifierLookupHits, NumIdentifierLookups,
         (double)NumIdentifierLookupHits * 100.0 / NumIdentifierLookups);
-  }
-  llvm::errs() << "\n";
-}
-
-LLVM_DUMP_METHOD void GlobalModuleIndex::dump() {
-  llvm::errs() << "*** Global Module Index Dump:\n";
-  llvm::errs() << "Module files:\n";
-  for (auto &MI : Modules) {
-    llvm::errs() << "** " << MI.FileName << "\n";
-    if (MI.File)
-      MI.File->dump();
-    else
-      llvm::errs() << "\n";
   }
   llvm::errs() << "\n";
 }
