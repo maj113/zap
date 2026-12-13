@@ -67,8 +67,6 @@ def err_ast_file_modulecache_mismatch : Error<"precompiled file '%2' was compile
 def warn_pch_vfsoverlay_mismatch : Warning<
   "PCH was compiled with different VFS overlay files than are currently in use">,
   InGroup<DiagGroup<"pch-vfs-diff">>;
-def note_pch_vfsoverlay_files : Note<"%select{PCH|current translation unit}0 has the following VFS overlays:\n%1">;
-def note_pch_vfsoverlay_empty : Note<"%select{PCH|current translation unit}0 has no VFS overlays">;
 
 def err_ast_file_version_too_old : Error<
     "%select{PCH|module|precompiled}0 file '%1' uses an older format that is no longer supported">;

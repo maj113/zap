@@ -1575,10 +1575,6 @@ def LinkerWarnings : DiagGroup<"linker-warnings">;
 // OpenMP warnings.
 def SourceUsesOpenMP : DiagGroup<"source-uses-openmp">;
 
-// ClangIR (CIR) warnings emitted by MLIR-side passes routed through clang.
-def ClangIR : DiagGroup<"clangir">;
-def RemarkClangIR : DiagGroup<"remark-clangir">;
-
 // Backend warnings.
 def BackendInlineAsm : DiagGroup<"inline-asm">;
 def BackendSourceMgr : DiagGroup<"source-mgr">;

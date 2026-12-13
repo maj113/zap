@@ -140,7 +140,6 @@ def warn_multichar_character_literal : Warning<
 def warn_four_char_character_literal : Warning<
   "multi-character character constant">, InGroup<FourByteMultiChar>, DefaultIgnore;
 
-
 // Unicode and UCNs
 def err_invalid_utf8 : Error<
   "source file is not valid UTF-8">;
@@ -241,7 +240,6 @@ def warn_ucn_not_valid_in_c89 : Warning<
   "treating as '\\' followed by identifier">, InGroup<Unicode>;
 def warn_ucn_not_valid_in_c89_literal : ExtWarn<
   "universal character names are only valid in C99 or C++">, InGroup<Unicode>;
-
 
 // Literal
 def ext_nonstandard_escape : Extension<
@@ -546,7 +544,6 @@ def ext_empty_fnmacro_arg : Extension<
   "empty macro arguments are a C99 feature">, InGroup<C99>;
 def note_macro_here : Note<"macro %0 defined here">;
 def note_macro_expansion_here : Note<"expansion of macro %0 requested here">;
-
 
 def ext_pp_gnu_line_directive : Extension<
   "this style of line directive is a GNU extension">,
@@ -908,8 +905,6 @@ def err_mmap_missing_exclude_name : Error<
   "expected excluded module name">;
 def err_mmap_inferred_redef : Error<
   "redefinition of inferred submodule">;
-def err_mmap_expected_lbrace_wildcard : Error<
-  "expected '{' to start inferred submodule">;
 def err_mmap_expected_inferred_member : Error<
   "expected %select{module exclusion with 'exclude'|'export *'}0">;
 def err_mmap_expected_export_wildcard : Error<

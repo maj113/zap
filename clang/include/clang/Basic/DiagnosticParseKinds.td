@@ -1245,8 +1245,6 @@ def err_module_expected_semi : Error<
   "expected ';' after module name">;
 def err_expected_semi_after_module_or_import
   : Error<"%0 directive must end with a ';'">;
-def note_module_declared_here : Note<
-  "%select{module|import}0 directive defined here">;
 def err_global_module_introducer_not_at_start : Error<
   "'module;' introducing a global module fragment can appear only "
   "at the start of the translation unit">;
@@ -1264,7 +1262,6 @@ def err_partition_import_outside_module : Error<
 def err_import_in_wrong_fragment : Error<
   "module%select{| partition}0 imports cannot be in the %select{global|private}1 module fragment">;
 
-def err_export_empty : Error<"export declaration cannot be empty">;
 }
 
 let CategoryName = "Generics Issue" in {
