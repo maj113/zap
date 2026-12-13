@@ -1,4 +1,4 @@
-//===--- ExprConstantState.cpp - Constant evaluator state ----*- C++ -*-===//
+//===--- State.cpp - State chain for the VM and AST Walker ------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,7 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "ExprConstantState.h"
+#include "State.h"
+#include "Frame.h"
+#include "Source.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/OptionalDiagnostic.h"
 
@@ -46,6 +48,15 @@ OptionalDiagnostic State::FFDiag(const Expr *E, diag::kind DiagId,
   return OptionalDiagnostic();
 }
 
+OptionalDiagnostic State::FFDiag(SourceInfo SI, diag::kind DiagId,
+                                 unsigned ExtraNotes) {
+  EvalStatus.DiagEmitted = true;
+  if (EvalStatus.Diag)
+    return diag(SI.getLoc(), DiagId, ExtraNotes, /*IsFFDiag=*/true);
+  setActiveDiagnostic(false);
+  return OptionalDiagnostic();
+}
+
 OptionalDiagnostic State::CCEDiag(SourceLocation Loc, diag::kind DiagId,
                                   unsigned ExtraNotes) {
   if (emitRelaxedDiag(Loc, DiagId)) {
@@ -67,10 +78,21 @@ OptionalDiagnostic State::CCEDiag(const Expr *E, diag::kind DiagId,
   return CCEDiag(E->getExprLoc(), DiagId, ExtraNotes);
 }
 
+OptionalDiagnostic State::CCEDiag(SourceInfo SI, diag::kind DiagId,
+                                  unsigned ExtraNotes) {
+  return CCEDiag(SI.getLoc(), DiagId, ExtraNotes);
+}
+
 OptionalDiagnostic State::Note(SourceLocation Loc, diag::kind DiagId) {
   if (!hasActiveDiagnostic())
     return OptionalDiagnostic();
   return OptionalDiagnostic(&addDiag(Loc, DiagId));
+}
+
+OptionalDiagnostic State::Note(SourceInfo SI, diag::kind DiagId) {
+  if (!hasActiveDiagnostic())
+    return OptionalDiagnostic();
+  return OptionalDiagnostic(&addDiag(SI.getLoc(), DiagId));
 }
 
 DiagnosticBuilder State::report(SourceLocation Loc, diag::kind DiagId) {

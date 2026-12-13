@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/AST/ASTContext.h"
+#include "ByteCode/Context.h"
 #include "CXXABI.h"
 #include "clang/AST/APValue.h"
 #include "clang/AST/ASTConcept.h"
@@ -897,6 +898,13 @@ CXXABI *ASTContext::createCXXABI(const TargetInfo &T) {
     return CreateMicrosoftCXXABI(*this);
   }
   llvm_unreachable("Invalid CXXABI type!");
+}
+
+interp::Context &ASTContext::getInterpContext() const {
+  if (!InterpContext) {
+    InterpContext.reset(new interp::Context(const_cast<ASTContext &>(*this)));
+  }
+  return *InterpContext;
 }
 
 static bool isAddrSpaceMapManglingEnabled(const TargetInfo &TI,
