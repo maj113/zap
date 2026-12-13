@@ -125,11 +125,6 @@ namespace llvm {
     /// Complete flush all previously computed values
     LLVM_ABI void clear();
 
-    /// Print the \LazyValueInfo Analysis.
-    /// We pass in the DTree that is required for identifying which basic blocks
-    /// we can solve/print for, in the LVIPrinter.
-    LLVM_ABI void printLVI(Function &F, DominatorTree &DTree, raw_ostream &OS);
-
     LLVM_ABI void releaseMemory();
 
     /// Handle invalidation events in the new pass manager.

@@ -290,26 +290,6 @@ void LazyValueInfoCache::threadEdgeImpl(BasicBlock *OldSucc,
 }
 
 namespace llvm {
-namespace {
-/// An assembly annotator class to print LazyValueCache information in
-/// comments.
-class LazyValueInfoAnnotatedWriter : public AssemblyAnnotationWriter {
-  LazyValueInfoImpl *LVIImpl;
-  // While analyzing which blocks we can solve values for, we need the dominator
-  // information.
-  DominatorTree &DT;
-
-public:
-  LazyValueInfoAnnotatedWriter(LazyValueInfoImpl *L, DominatorTree &DTree)
-      : LVIImpl(L), DT(DTree) {}
-
-  void emitBasicBlockStartAnnot(const BasicBlock *BB,
-                                formatted_raw_ostream &OS) override;
-
-  void emitInstructionAnnot(const Instruction *I,
-                            formatted_raw_ostream &OS) override;
-};
-} // namespace
 // The actual implementation of the lazy analysis and update.
 class LazyValueInfoImpl {
   /// Cached results from previous queries
@@ -431,12 +411,6 @@ public:
   /// Complete flush all previously computed values
   void clear() {
     TheCache.clear();
-  }
-
-  /// Printing the LazyValueInfo Analysis.
-  void printLVI(Function &F, DominatorTree &DTree, raw_ostream &OS) {
-    LazyValueInfoAnnotatedWriter Writer(this, DTree);
-    F.print(OS, &Writer);
   }
 
   /// This is part of the update interface to remove information related to this
@@ -2099,61 +2073,4 @@ void LazyValueInfo::clear() {
     Impl->clear();
 }
 
-void LazyValueInfo::printLVI(Function &F, DominatorTree &DTree, raw_ostream &OS) {
-  if (auto *Impl = getImpl())
-    Impl->printLVI(F, DTree, OS);
-}
-
-// Print the LVI for the function arguments at the start of each basic block.
-void LazyValueInfoAnnotatedWriter::emitBasicBlockStartAnnot(
-    const BasicBlock *BB, formatted_raw_ostream &OS) {
-  // Find if there are latticevalues defined for arguments of the function.
-  auto *F = BB->getParent();
-  for (const auto &Arg : F->args()) {
-    ValueLatticeElement Result = LVIImpl->getValueInBlock(
-        const_cast<Argument *>(&Arg), const_cast<BasicBlock *>(BB));
-    if (Result.isUnknown())
-      continue;
-    OS << "; LatticeVal for: '" << Arg << "' is: " << Result << "\n";
-  }
-}
-
-// This function prints the LVI analysis for the instruction I at the beginning
-// of various basic blocks. It relies on calculated values that are stored in
-// the LazyValueInfoCache, and in the absence of cached values, recalculate the
-// LazyValueInfo for `I`, and print that info.
-void LazyValueInfoAnnotatedWriter::emitInstructionAnnot(
-    const Instruction *I, formatted_raw_ostream &OS) {
-
-  auto *ParentBB = I->getParent();
-  SmallPtrSet<const BasicBlock*, 16> BlocksContainingLVI;
-  // We can generate (solve) LVI values only for blocks that are dominated by
-  // the I's parent. However, to avoid generating LVI for all dominating blocks,
-  // that contain redundant/uninteresting information, we print LVI for
-  // blocks that may use this LVI information (such as immediate successor
-  // blocks, and blocks that contain uses of `I`).
-  auto printResult = [&](const BasicBlock *BB) {
-    if (!BlocksContainingLVI.insert(BB).second)
-      return;
-    ValueLatticeElement Result = LVIImpl->getValueInBlock(
-        const_cast<Instruction *>(I), const_cast<BasicBlock *>(BB));
-      OS << "; LatticeVal for: '" << *I << "' in BB: '";
-      BB->printAsOperand(OS, false);
-      OS << "' is: " << Result << "\n";
-  };
-
-  printResult(ParentBB);
-  // Print the LVI analysis results for the immediate successor blocks, that
-  // are dominated by `ParentBB`.
-  for (const auto *BBSucc : successors(ParentBB))
-    if (DT.dominates(ParentBB, BBSucc))
-      printResult(BBSucc);
-
-  // Print LVI in blocks where `I` is used.
-  for (const auto *U : I->users())
-    if (auto *UseI = dyn_cast<Instruction>(U))
-      if (!isa<PHINode>(UseI) || DT.dominates(ParentBB, UseI->getParent()))
-        printResult(UseI->getParent());
-
-}
 
