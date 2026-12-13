@@ -1176,6 +1176,13 @@ void ValueHandleBase::AddToExistingUseList(ValueHandleBase **List) {
   }
 }
 
+void ValueHandleBase::AddToExistingUseListBefore(const ValueHandleBase &RHS) {
+  // RHS's place may be a list head, which a rehash of the handle map on
+  // another thread moves: it is read under the lock.
+  ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
+  AddToExistingUseList(RHS.getPrevPtr());
+}
+
 void ValueHandleBase::AddToExistingUseListAfter(ValueHandleBase *List) {
   assert(List && "Must insert after existing node");
   ConcurrentContextGuard Guard(getValPtr()->getContext().pImpl->Concurrency);
