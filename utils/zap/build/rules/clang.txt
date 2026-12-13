@@ -42,7 +42,7 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     Floating EvaluationResult DynamicAllocator InitMap Interp InterpFrame InterpStack InterpState Pointer PrimType
     Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle JSONNodeDumper
     Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRDiagsEmitter ODRHash OSLog ParentMap
-    PrintfFormatString QualTypeNames Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
+    PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     SelectorLocationsKind Stmt StmtCXX StmtIterator StmtObjC StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder
     INCLUDES ${generated}/clang/lib/AST clang/lib/AST clang/include ${generated}/clang/include DEFINES
