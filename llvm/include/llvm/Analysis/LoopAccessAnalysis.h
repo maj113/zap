@@ -37,25 +37,9 @@ struct VectorizerParams {
   /// Maximum SIMD width.
   LLVM_ABI static const unsigned MaxVectorWidth;
 
-  /// VF as overridden by the user.
-  LLVM_ABI static ElementCount VectorizationFactor;
-  /// Interleave factor as overridden by the user.
-  LLVM_ABI static unsigned VectorizationInterleave;
-
-  /// \When performing memory disambiguation checks at runtime do not
-  /// make more than this number of comparisons.
-  LLVM_ABI static unsigned RuntimeMemoryCheckThreshold;
-
   /// The maximum allowed number of runtime memory checks. Above this many
   /// checks the vectorizer gives up on the loop.
   LLVM_ABI static unsigned VectorizeMemoryCheckThreshold;
-
-  // When creating runtime checks for nested loops, where possible try to
-  // write the checks in a form that allows them to be easily hoisted out of
-  // the outermost loop. For example, we can do this by expanding the range of
-  // addresses considered to include the entire nested loop so that they are
-  // loop invariant.
-  LLVM_ABI static bool HoistRuntimeChecks;
 };
 
 /// Maps a pointer to its symbolic (non-constant) stride. Strides are loop

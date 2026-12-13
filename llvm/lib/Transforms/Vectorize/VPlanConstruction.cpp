@@ -1586,7 +1586,7 @@ static VPValue *createRuntimeChecks(VPlan &Plan, VPBuilder &Builder,
       if (GroupToBounds.contains(CG))
         continue;
       auto [Low, High, Stride] = getRuntimeCheckBounds(
-          CG, TheLoop, SE, VectorizerParams::HoistRuntimeChecks);
+          CG, TheLoop, SE, /*HoistRuntimeChecks=*/true);
       VPValue *Start = Expander.expand(Low);
       VPValue *End = Expander.expand(High);
       if (CG->NeedsFreeze) {

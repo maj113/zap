@@ -596,11 +596,6 @@ public:
   };
 };
 
-/// TODO: The following VectorizationFactor was pulled out of
-/// LoopVectorizationCostModel class. LV also deals with
-/// VectorizerParams::VectorizationFactor.
-/// We need to streamline them.
-
 /// Information about vectorization costs.
 struct VectorizationFactor {
   /// Vector width with best cost.
