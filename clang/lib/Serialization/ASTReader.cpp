@@ -5170,7 +5170,7 @@ static ASTFileSignature readASTFileSignature(StringRef PCH);
 /// Whether \p Stream doesn't start with the AST file magic number 'CPCH'.
 static llvm::Error doesntStartWithASTFileMagic(BitstreamCursor &Stream) {
   // FIXME checking magic headers is done in other places such as
-  // SerializedDiagnosticReader and GlobalModuleIndex, but error handling isn't
+  // GlobalModuleIndex, but error handling isn't
   // always done the same. Unify it all with a helper.
   if (!Stream.canSkipToPos(4))
     return llvm::createStringError(

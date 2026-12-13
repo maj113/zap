@@ -131,15 +131,6 @@ def err_fe_invalid_exception_model
 def err_fe_invalid_source_date_epoch : Error<
     "environment variable 'SOURCE_DATE_EPOCH' ('%0') must be a non-negative decimal integer <= %1">;
 
-def warn_fe_serialized_diag_merge_failure : Warning<
-    "unable to merge a subprocess's serialized diagnostics">,
-    InGroup<SerializedDiagnostics>;
-def warn_fe_serialized_diag_failure : Warning<
-    "unable to open file %0 for serializing diagnostics (%1)">,
-    InGroup<SerializedDiagnostics>;
-def warn_fe_serialized_diag_failure_during_finalization : Warning<
-    "received warning after diagnostic serialization teardown was underway: %0">,
-    InGroup<SerializedDiagnostics>;
 
 // PCH reader
 def err_relocatable_without_isysroot : Error<
