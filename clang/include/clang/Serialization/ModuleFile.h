@@ -41,17 +41,8 @@ namespace serialization {
 
 /// Specifies the kind of module that has been loaded.
 enum ModuleKind {
-  /// File is an implicitly-loaded module.
-  MK_ImplicitModule,
-
-  /// File is an explicitly-loaded module.
-  MK_ExplicitModule,
-
   /// File is a PCH file treated as such.
   MK_PCH,
-
-  /// File is from a prebuilt module path.
-  MK_PrebuiltModule
 };
 
 /// The input file info that has been loaded from an AST file.
@@ -152,10 +143,7 @@ class ModuleFile {
 public:
   ModuleFile(ModuleKind Kind, ModuleFileKey FileKey, unsigned Generation)
       : Kind(Kind), FileKey(std::move(FileKey)), Generation(Generation),
-        InputFilesValidationStatus(Kind == MK_ExplicitModule ||
-                                           Kind == MK_PrebuiltModule
-                                       ? InputFilesValidation::Disabled
-                                       : InputFilesValidation::NotStarted) {}
+        InputFilesValidationStatus(InputFilesValidation::NotStarted) {}
   ~ModuleFile();
 
   // === General information ===
@@ -526,12 +514,6 @@ public:
   /// Determine whether this module was directly imported at
   /// any point during translation.
   bool isDirectlyImported() const { return DirectlyImported; }
-
-  /// Is this a module file for a module (rather than a PCH or similar).
-  bool isModule() const {
-    return Kind == MK_ImplicitModule || Kind == MK_ExplicitModule ||
-           Kind == MK_PrebuiltModule;
-  }
 
   /// Dump debugging output for this module.
   void dump();

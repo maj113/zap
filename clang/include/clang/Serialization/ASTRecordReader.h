@@ -48,9 +48,6 @@ public:
   Expected<unsigned> readRecord(llvm::BitstreamCursor &Cursor,
                                 unsigned AbbrevID);
 
-  /// Is this a module file for a module (rather than a PCH or similar).
-  bool isModule() const { return F->isModule(); }
-
   /// Retrieve the AST context that this AST reader supplements.
   ASTContext &getContext() { return Reader->getContext(); }
 

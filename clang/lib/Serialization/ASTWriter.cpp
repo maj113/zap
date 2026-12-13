@@ -1506,7 +1506,6 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
 
   // Imports
   if (Chain) {
-    const auto &HSOpts = PP.getHeaderSearchInfo().getHeaderSearchOpts();
     auto Abbrev = std::make_shared<BitCodeAbbrev>();
     Abbrev->Add(BitCodeAbbrevOp(IMPORT));
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Fixed, 3)); // Kind
@@ -1538,17 +1537,8 @@ void ASTWriter::WriteControlBlock(Preprocessor &PP, StringRef isysroot) {
       AddStringBlob(M.ModuleName, Record, Blob);
       Record.push_back(M.StandardCXXModule);
 
-      // We don't want to hard code file information for C++20 Modules
-      // (including explicitly mapped header units).
-      const Module *ImportedModule =
-          PP.getHeaderSearchInfo().getModuleMap().findModule(M.ModuleName);
-      bool IsPrebuiltHeaderUnit =
-          ImportedModule && ImportedModule->isHeaderUnit() &&
-          M.Kind == MK_PrebuiltModule &&
-          HSOpts.PrebuiltModuleFiles.count(M.ModuleName);
-
-      bool IsCXX20ModuleOrPrebuiltHeaderUnit =
-          M.StandardCXXModule || IsPrebuiltHeaderUnit;
+      // We don't want to hard code file information for C++20 Modules.
+      bool IsCXX20ModuleOrPrebuiltHeaderUnit = M.StandardCXXModule;
       Record.push_back(IsCXX20ModuleOrPrebuiltHeaderUnit);
 
       if (IsCXX20ModuleOrPrebuiltHeaderUnit) {
@@ -5772,9 +5762,8 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
     //   c++-base-specifiers-id:i32
     //   type-id:i32)
     //
-    // module-kind is the ModuleKind enum value. If it is MK_PrebuiltModule,
-    // MK_ExplicitModule or MK_ImplicitModule, then the module-name is the
-    // module name. Otherwise, it is the module file name.
+    // module-kind is the ModuleKind enum value; module-name is the PCH's file
+    // name.
     auto Abbrev = std::make_shared<BitCodeAbbrev>();
     Abbrev->Add(BitCodeAbbrevOp(MODULE_OFFSET_MAP));
     Abbrev->Add(BitCodeAbbrevOp(BitCodeAbbrevOp::Blob));
@@ -5791,7 +5780,7 @@ ASTFileSignature ASTWriter::WriteASTCore(Sema *SemaPtr, StringRef isysroot,
         // relocatable files. We probably should call
         // `PreparePathForOutput(M.FileName)` to properly support relocatable
         // PCHs.
-        StringRef Name = M.isModule() ? M.ModuleName : M.FileName.str();
+        StringRef Name = M.FileName.str();
         LE.write<uint16_t>(Name.size());
         Out.write(Name.data(), Name.size());
 
