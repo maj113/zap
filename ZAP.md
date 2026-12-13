@@ -263,18 +263,25 @@ the reference app's rules (D:/the reference app/AGENTS.md).
 
 **Worker prerequisites** (pass 2 work queue; a worker runs many jobs in one process, so no job may
 leave state behind or read process-wide state another job set):
-1. The `cl::opt` registry (583 globals) and the TableGen'd library options: every option a constant
+1. The `cl::opt` registry (583 globals at the start of pass 2, 457 after wave 4) and the TableGen'd
+   library options: every option a constant
    or a field of the explicit table (`BackendOptions.h`, ZapCore), which is plain data a worker resets
    per job (`BackendOpts = {}`). Until then, workers are keyed by their `-mllvm` string.
-2. `-disable-free`: clang leaks each job's AST, IR and code generation memory on purpose; a worker
-   must free it or run each job in an arena it drops (ZapClang, ZapMiddle, ZapCodegen).
-3. The 71 `getenv` sites and the process current directory: read once per job from the job's
-   environment and working directory, not the process's (each slice for its sites; Support's
-   `Process`/`Path` for the mechanism).
-4. The 935 `errs()`/`outs()` uses: point them at the job's output instead of the process's standard
-   handles (Support's streams, ZapCore; the uses go with each slice's diagnostics cleanup).
-5. The 31 `ManagedStatic`s and other function-local statics that hold per-job state: plain data
-   reset per job, or per-job objects (ZapCore for Support, each slice for its own).
+2. `-disable-free` (14 sites in clang's driver, cc1 and frontend): clang leaks each job's AST, IR and
+   code generation memory on purpose; a worker must free it or run each job in an arena it drops
+   (ZapClang, ZapMiddle, ZapCodegen).
+3. The `getenv` sites (71 at the start of pass 2, 45 after wave 4: clang's driver 16, Support 5,
+   clang's frontend 5, WindowsDriver 4, lld's drivers 12, Object 2, TargetParser 1) and the 9
+   `current_path` uses (VirtualFileSystem, clang's driver and output paths, lld's PDB and Mach-O):
+   read once per job from the job's environment and working directory, not the process's (each slice
+   for its sites; Support's `Process`/`Path` for the mechanism).
+4. The `errs()`/`outs()` uses (935, now 741) and `dbgs()` (2,389, going with the slices'
+   `LLVM_DEBUG` removal): point them at the job's output instead of the process's standard handles
+   (Support's streams, ZapCore; the uses go with each slice's diagnostics cleanup).
+5. The `ManagedStatic`s (31, now 24, most in Support's `CommandLine`, `Debug`, `Statistic` and
+   `GraphWriter`, which go with the tool infrastructure) and other function-local statics that hold
+   per-job state: plain data reset per job, or per-job objects (ZapCore for Support, each slice for
+   its own).
 6. lld's global thread count (`parallel::strategy`, `--threads`): per job (ZapLld, with Support's
    `Parallel`).
 7. The fast exit (lld's `exitLld`, `Process::Exit` without cleanup) skips the profile runtime's exit
