@@ -16,6 +16,7 @@
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/VersionTuple.h"
+#include <string>
 
 namespace llvm {
 namespace MachO {
