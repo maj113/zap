@@ -34,7 +34,8 @@ class TemplateParameterList;
 
 // ODRHash is used to calculate a hash based on AST node contents that
 // does not rely on pointer addresses.  This allows the hash to not vary
-// between runs and is usable to detect ODR problems in modules.  To use,
+// between runs; it keys PCH specialization tables and compares expressions
+// and declarations structurally.  To use,
 // construct an ODRHash object, then call Add* methods over the nodes that
 // need to be hashed.  Then call CalculateHash to get the hash value.
 // Typically, only one Add* call is needed.  clear can be called to reuse the
@@ -52,30 +53,9 @@ class ODRHash {
 public:
   ODRHash() {}
 
-  // Use this for ODR checking classes between modules.  This method compares
-  // more information than the AddDecl class.
-  void AddCXXRecordDecl(const CXXRecordDecl *Record);
-
-  // Use this for ODR checking records in C/Objective-C between modules. This
-  // method compares more information than the AddDecl class.
-  void AddRecordDecl(const RecordDecl *Record);
-
-  // Use this for ODR checking ObjC interfaces. This
-  // method compares more information than the AddDecl class.
-  void AddObjCInterfaceDecl(const ObjCInterfaceDecl *Record);
-
-  // Use this for ODR checking functions between modules.  This method compares
-  // more information than the AddDecl class.  SkipBody will process the
-  // hash as if the function has no body.
+  // Hashes a function in more detail than AddDecl.  SkipBody will process
+  // the hash as if the function has no body.
   void AddFunctionDecl(const FunctionDecl *Function, bool SkipBody = false);
-
-  // Use this for ODR checking enums between modules.  This method compares
-  // more information than the AddDecl class.
-  void AddEnumDecl(const EnumDecl *Enum);
-
-  // Use this for ODR checking ObjC protocols. This
-  // method compares more information than the AddDecl class.
-  void AddObjCProtocolDecl(const ObjCProtocolDecl *P);
 
   // Process SubDecls of the main Decl.  This method calls the DeclVisitor
   // while AddDecl does not.

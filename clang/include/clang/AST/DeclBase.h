@@ -1251,8 +1251,6 @@ class DeclContext {
   friend class ASTWriter;
 
 protected:
-  enum { NumOdrHashBits = 25 };
-
   // We use uint64_t in the bit-fields below since some bit-fields
   // cross the unsigned boundary and this breaks the packing.
 
@@ -1398,14 +1396,10 @@ protected:
     /// possible in C++11, Microsoft extensions, or Objective C mode.
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsFixed : 1;
-
-    /// True if a valid hash is stored in ODRHash.
-    LLVM_PREFERRED_TYPE(bool)
-    uint64_t HasODRHash : 1;
   };
 
   /// Number of inherited and non-inherited bits in EnumDeclBitfields.
-  enum { NumEnumDeclBits = NumTagDeclBits + 20 };
+  enum { NumEnumDeclBits = NumTagDeclBits + 19 };
 
   /// Stores the bits used by RecordDecl.
   /// If modified NumRecordDeclBits and the accessor
@@ -1480,14 +1474,10 @@ protected:
     /// Indicates whether this struct has had its field layout randomized.
     LLVM_PREFERRED_TYPE(bool)
     uint64_t IsRandomized : 1;
-
-    /// True if a valid hash is stored in ODRHash. This should shave off some
-    /// extra storage and prevent CXXRecordDecl to store unused bits.
-    uint64_t ODRHash : NumOdrHashBits;
   };
 
   /// Number of inherited and non-inherited bits in RecordDeclBitfields.
-  enum { NumRecordDeclBits = NumTagDeclBits + 41 };
+  enum { NumRecordDeclBits = NumTagDeclBits + 16 };
 
   /// Stores the bits used by FunctionDecl.
   /// If modified NumFunctionDeclBits and the accessor

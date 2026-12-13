@@ -5056,10 +5056,6 @@ void ASTRecordWriter::AddCXXDefinitionData(const CXXRecordDecl *D) {
 
   Record->push_back(DefinitionBits);
 
-  // getODRHash will compute the ODRHash if it has not been previously
-  // computed.
-  Record->push_back(D->getODRHash());
-
   bool ModulesCodegen =
       !D->isDependentType() &&
       D->getTemplateSpecializationKind() !=

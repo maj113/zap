@@ -112,7 +112,7 @@ CXXRecordDecl::DefinitionData::DefinitionData(CXXRecordDecl *D)
       HasDeclaredCopyAssignmentWithConstParam(false),
       IsAnyDestructorNoReturn(false), IsPFPType(false), IsLambda(false),
       IsParsingBaseSpecifiers(false), ComputedVisibleConversions(false),
-      HasODRHash(false), Definition(D) {}
+      Definition(D) {}
 
 CXXBaseSpecifier *CXXRecordDecl::DefinitionData::getBasesSlowCase() const {
   return Bases.get(Definition->getASTContext().getExternalSource());
@@ -488,22 +488,6 @@ CXXRecordDecl::setBases(CXXBaseSpecifier const * const *Bases,
   }
 
   data().IsParsingBaseSpecifiers = false;
-}
-
-unsigned CXXRecordDecl::getODRHash() const {
-  assert(hasDefinition() && "ODRHash only for records with definitions");
-
-  // Previously calculated hash is stored in DefinitionData.
-  if (DefinitionData->HasODRHash)
-    return DefinitionData->ODRHash;
-
-  // Only calculate hash on first call of getODRHash per record.
-  ODRHash Hash;
-  Hash.AddCXXRecordDecl(getDefinition());
-  DefinitionData->HasODRHash = true;
-  DefinitionData->ODRHash = Hash.CalculateHash();
-
-  return DefinitionData->ODRHash;
 }
 
 void CXXRecordDecl::addedClassSubobject(CXXRecordDecl *Subobj) {
