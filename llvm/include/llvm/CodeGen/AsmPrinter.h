@@ -930,9 +930,6 @@ private:
   virtual void emitJumpTableImpl(const MachineJumpTableInfo &MJTI,
                                  ArrayRef<unsigned> JumpTableIndices);
 
-  void emitJumpTableSizesSection(const MachineJumpTableInfo &MJTI,
-                                 const Function &F) const;
-
   void emitLLVMUsedList(const ConstantArray *InitList);
   /// Emit llvm.ident metadata in an '.ident' directive.
   void emitModuleIdents(Module &M);

@@ -20,15 +20,10 @@
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/Module.h"
 #include "llvm/MC/MCStreamer.h"
-#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
 
 #define DEBUG_TYPE "dwarfdebug"
-
-/// If true, we drop variable location ranges which exist entirely outside the
-/// variable's lexical scope instruction ranges.
-static constexpr bool TrimVarLocs = true;
 
 std::optional<DbgVariableLocation>
 DbgVariableLocation::extractFromMachineInstruction(
@@ -292,8 +287,7 @@ void DebugHandlerBase::beginFunction(const MachineFunction *MF) {
                             DbgValues, DbgLabels);
   if (!DbgValues.empty()) {
     InstOrdering.initialize(*MF);
-    if (TrimVarLocs)
-      DbgValues.trimLocationRanges(*MF, LScopes, InstOrdering);
+    DbgValues.trimLocationRanges(*MF, LScopes, InstOrdering);
     LLVM_DEBUG(DbgValues.dump(MF->getName()));
   }
 
