@@ -143,10 +143,6 @@ protected:
   MCPhysReg getErrorAssignment(const TargetRegisterClass &RC,
                                const MachineInstr *CtxMI = nullptr);
 
-  // Use this group name for NamedRegionTimer.
-  static const char TimerGroupName[];
-  static const char TimerGroupDescription[];
-
   /// Method called when the allocator is about to remove a LiveInterval.
   virtual void aboutToRemoveInterval(const LiveInterval &LI) {}
 

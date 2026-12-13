@@ -159,9 +159,6 @@ class ASTUnit {
   /// What kind of translation unit this AST represents.
   TranslationUnitKind TUKind = TU_Complete;
 
-  /// Whether we should time each operation.
-  bool WantTiming;
-
   /// Whether the ASTUnit should delete the remapped buffers.
   bool OwnsRemappedFileBuffers = true;
 

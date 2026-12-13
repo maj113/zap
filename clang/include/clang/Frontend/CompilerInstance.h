@@ -38,8 +38,6 @@
 
 namespace llvm {
 class raw_fd_ostream;
-class Timer;
-class TimerGroup;
 }
 
 namespace clang {
@@ -137,12 +135,6 @@ class CompilerInstance : public ModuleLoader {
 
   /// The semantic analysis object.
   std::unique_ptr<Sema> TheSema;
-
-  /// The frontend timer group.
-  std::unique_ptr<llvm::TimerGroup> timerGroup;
-
-  /// The frontend timer.
-  std::unique_ptr<llvm::Timer> FrontendTimer;
 
   /// The -mllvm options of per-context libraries, which every LLVMContext that
   /// compiles for this instance receives.
@@ -668,17 +660,6 @@ public:
   /// the compiler instance takes ownership of \p Value.
   void setCodeCompletionConsumer(CodeCompleteConsumer *Value);
 
-  /// @name Frontend timer
-  /// @{
-
-  llvm::TimerGroup &getTimerGroup() const { return *timerGroup; }
-
-  llvm::Timer &getFrontendTimer() const {
-    assert(FrontendTimer && "Compiler instance has no frontend timer!");
-    return *FrontendTimer;
-  }
-
-  /// }
   /// @name Output Files
   /// @{
 
@@ -788,9 +769,6 @@ public:
   void createSema(TranslationUnitKind TUKind,
                   CodeCompleteConsumer *CompletionConsumer);
 
-  /// Create the frontend timer and replace any existing one with it.
-  void createFrontendTimer();
-
   /// Create the default output file (from the invocation's options) and add it
   /// to the list of tracked output files.
   ///
@@ -815,13 +793,6 @@ public:
                    bool SetOnlyIfDifferent = false);
 
 private:
-  /// Prepare the CompilerInstance for executing a frontend action.
-  ///
-  /// Called by ExecuteAction. Consolidates instance-level setup that was
-  /// previously duplicated across tool entry points (cc1_main,
-  /// clang-repl/Interpreter, etc.).
-  void PrepareForExecution();
-
   /// Create a new output file and add it to the list of tracked output files.
   ///
   /// If \p OutputPath is empty, then createOutputFile will derive an output

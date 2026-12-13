@@ -33,7 +33,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptTable.h"
 #include "llvm/Option/Option.h"
-#include "llvm/Support/BuryPointer.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/CrashRecoveryContext.h"
 #include "llvm/Support/Driver.h"
@@ -46,7 +45,6 @@
 #include "llvm/Support/Program.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/TargetSelect.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
@@ -403,17 +401,6 @@ int clang_main(int Argc, char **Argv, const llvm::ToolContext &ToolContext) {
     TheDriver.maybeGenerateCompilationDiagnostics(CommandStatus, ReproLevel,
                                                   *C, *FailingCommand))
     Res = 1;
-
-  if (!UseNewCC1Process && IsCrash) {
-    // When crashing in -fintegrated-cc1 mode, bury the timer pointers, because
-    // the internal linked list might point to already released stack frames.
-    llvm::BuryPointer(llvm::TimerGroup::acquireTimerGlobals());
-  } else {
-    // If any timers were active but haven't been destroyed yet, print their
-    // results now.  This happens in -disable-free mode.
-    llvm::TimerGroup::printAll(llvm::errs());
-    llvm::TimerGroup::clearAll();
-  }
 
 #ifdef _WIN32
   // Exit status should not be negative on Win32, unless abnormal termination.

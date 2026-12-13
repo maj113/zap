@@ -51,7 +51,6 @@
 #include "llvm/Bitstream/BitstreamReader.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SaveAndRestore.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VersionTuple.h"
 #include <cassert>
 #include <cstddef>
@@ -520,12 +519,6 @@ private:
 
   /// A mapping from extension block names to module file extensions.
   llvm::StringMap<std::shared_ptr<ModuleFileExtension>> ModuleFileExtensions;
-
-  /// A timer used to track the time spent deserializing.
-  std::unique_ptr<llvm::Timer> ReadTimer;
-
-  // A TimeRegion used to start and stop ReadTimer via RAII.
-  std::optional<llvm::TimeRegion> ReadTimeRegion;
 
   /// The location where the module file will be considered as
   /// imported from. For non-module AST types it should be invalid.
@@ -1785,9 +1778,6 @@ public:
   ///
   /// \param UseGlobalIndex If true, the AST reader will try to load and use
   /// the global module index.
-  ///
-  /// \param ReadTimer If non-null, a timer used to track the time spent
-  /// deserializing.
   ASTReader(Preprocessor &PP, ModuleCache &ModCache, ASTContext *Context,
             const PCHContainerReader &PCHContainerRdr,
             const CodeGenOptions &CodeGenOpts,
@@ -1800,8 +1790,7 @@ public:
             bool ValidateSystemInputs = false,
             bool ForceValidateUserInputs = true,
             bool ValidateASTInputFilesContent = false,
-            bool UseGlobalIndex = true,
-            std::unique_ptr<llvm::Timer> ReadTimer = {});
+            bool UseGlobalIndex = true);
   ASTReader(const ASTReader &) = delete;
   ASTReader &operator=(const ASTReader &) = delete;
   ~ASTReader() override;

@@ -192,10 +192,7 @@ LLVM_ABI void PrintStatistics();
 /// Print statistics to the given output stream.
 LLVM_ABI void PrintStatistics(raw_ostream &OS);
 
-/// Print statistics in JSON format. This does include all global timers (\see
-/// Timer, TimerGroup). Note that the timers are cleared after printing and will
-/// not be printed in human readable form or in a second call of
-/// PrintStatisticsJSON().
+/// Print statistics in JSON format.
 LLVM_ABI void PrintStatisticsJSON(raw_ostream &OS);
 
 /// Get the statistics. This can be used to look up the value of

@@ -34,16 +34,12 @@
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
-#include "llvm/IR/PassTimingInfo.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/LibraryOptionsContext.h"
-#include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/MemoryBuffer.h"
-#include "llvm/Support/Mutex.h"
 #include "llvm/Support/SourceMgr.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 
@@ -52,10 +48,6 @@ using namespace clang;
 using namespace llvm;
 
 #define DEBUG_TYPE "codegenaction"
-
-namespace {
-llvm::ManagedStatic<llvm::sys::SmartMutex<true>> TimePassesMutex;
-}
 
 namespace clang {
 
@@ -72,14 +64,6 @@ BackendConsumer::BackendConsumer(CompilerInstance &CI, BackendAction Action,
       Gen(CreateLLVMCodeGen(CI, InFile, C)),
       LinkModules(std::move(LinkModules)), DiagConsumer(Diags, CodeGenOpts) {
   DiagConsumer.setCurLinkModule(CurLinkModule);
-  TimerIsEnabled = CodeGenOpts.TimePasses;
-  {
-    llvm::sys::SmartScopedLock<true> Lock(*TimePassesMutex);
-    llvm::TimePassesIsEnabled = CodeGenOpts.TimePasses;
-    llvm::TimePassesPerRun = CodeGenOpts.TimePassesPerRun;
-  }
-  if (CodeGenOpts.TimePasses)
-    LLVMIRGeneration.init("irgen", "LLVM IR generation", CI.getTimerGroup());
 }
 
 llvm::Module* BackendConsumer::getModule() const {
@@ -104,13 +88,7 @@ void BackendConsumer::Initialize(ASTContext &Ctx) {
   Context = &Ctx;
   DiagConsumer.setSourceManager(&Ctx.getSourceManager());
 
-  if (TimerIsEnabled)
-    LLVMIRGeneration.startTimer();
-
   Gen->Initialize(Ctx);
-
-  if (TimerIsEnabled)
-    LLVMIRGeneration.stopTimer();
 }
 
 bool BackendConsumer::HandleTopLevelDecl(DeclGroupRef D) {
@@ -118,15 +96,7 @@ bool BackendConsumer::HandleTopLevelDecl(DeclGroupRef D) {
                                  Context->getSourceManager(),
                                  "LLVM IR generation of declaration");
 
-  // Recurse.
-  if (TimerIsEnabled && !LLVMIRGenerationRefCount++)
-    CI.getFrontendTimer().yieldTo(LLVMIRGeneration);
-
   Gen->HandleTopLevelDecl(D);
-
-  if (TimerIsEnabled && !--LLVMIRGenerationRefCount)
-    LLVMIRGeneration.yieldTo(CI.getFrontendTimer());
-
   return true;
 }
 
@@ -134,13 +104,7 @@ void BackendConsumer::HandleInlineFunctionDefinition(FunctionDecl *D) {
   PrettyStackTraceDecl CrashInfo(D, SourceLocation(),
                                  Context->getSourceManager(),
                                  "LLVM IR generation of inline function");
-  if (TimerIsEnabled)
-    CI.getFrontendTimer().yieldTo(LLVMIRGeneration);
-
   Gen->HandleInlineFunctionDefinition(D);
-
-  if (TimerIsEnabled)
-    LLVMIRGeneration.yieldTo(CI.getFrontendTimer());
 }
 
 void BackendConsumer::HandleInterestingDecl(DeclGroupRef D) {
@@ -164,13 +128,7 @@ bool BackendConsumer::LinkInModules(llvm::Module *M) {
 void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
   {
     PrettyStackTraceString CrashInfo("Per-file LLVM IR generation");
-    if (TimerIsEnabled && !LLVMIRGenerationRefCount++)
-      CI.getFrontendTimer().yieldTo(LLVMIRGeneration);
-
     Gen->HandleTranslationUnit(C);
-
-    if (TimerIsEnabled && !--LLVMIRGenerationRefCount)
-      LLVMIRGeneration.yieldTo(CI.getFrontendTimer());
   }
 
   // Silently ignore if we weren't initialized for some reason.
