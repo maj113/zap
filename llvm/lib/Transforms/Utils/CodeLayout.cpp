@@ -43,6 +43,7 @@
 #include "llvm/Transforms/Utils/CodeLayout.h"
 #include "llvm/Support/CommandLine.h"
 
+#include <array>
 #include <cmath>
 #include <set>
 
