@@ -44,14 +44,18 @@ def main():
     clang = os.path.join(b, "clang.exe")
     subprocess.run([clang, "-c", "e.cpp", "-o", "w.obj", "--target=x86_64-pc-windows-msvc"], cwd=d, check=True)
     subprocess.run([clang, "-c", "e.cpp", "-o", "l.o", "--target=x86_64-linux-gnu"], cwd=d, check=True)
+    # lld-link: Zap's own command line (zap/lld-cli), else the MSVC-style one of the pin and older Zaps.
+    link = [os.path.join(b, "lld-link.exe"), "w.obj", "-o", "e.exe", "--entry=main", "--subsystem=console",
+            "--nodefaultlib", "--unresolved-symbols=ignore-all"]
+    if subprocess.run(link, cwd=d, capture_output=True).returncode:
+        link = [os.path.join(b, "lld-link.exe"), "w.obj", "/out:e.exe", "/entry:main", "/subsystem:console",
+                "/nodefaultlib", "/force:unresolved"]
     cases = [
         ("timer floor: cmd /c rem", ["cmd", "/c", "rem"], None),
         ("clang -c (x86_64-pc-windows-msvc)", [clang, "-c", "e.cpp", "-o", "w.obj",
                                                "--target=x86_64-pc-windows-msvc"], "clang.exe"),
         ("clang -c (x86_64-linux-gnu)", [clang, "-c", "e.cpp", "-o", "l.o", "--target=x86_64-linux-gnu"], None),
-        ("lld-link (empty object, /nodefaultlib)", [os.path.join(b, "lld-link.exe"), "w.obj", "/out:e.exe",
-                                                    "/entry:main", "/subsystem:console", "/nodefaultlib", "/force:unresolved"],
-         "lld-link.exe"),
+        ("lld-link (empty object, no default libraries)", link, "lld-link.exe"),
         ("ld.lld", [os.path.join(b, "ld.lld.exe"), "l.o", "-o", "e.elf", "--unresolved-symbols=ignore-all"],
          "ld.lld.exe"),
         ("llvm-ar rcs", [os.path.join(b, "llvm-ar.exe"), "rcs", "e.a", "l.o"], "llvm-ar.exe"),
@@ -68,7 +72,8 @@ def main():
             cost["clang.exe (ELF)"] = ms - floor
         print("| %s | %.1f |" % (name, ms))
     cost["clang++.exe"] = cost["clang-cl.exe"] = cost["clang.exe"]
-    cost["llvm-lib.exe"] = cost["llvm-ar.exe"]
+    if os.path.exists(os.path.join(b, "llvm-lib.exe")):  # the pin; Zap from wave 2 on has llvm-ar only
+        cost["llvm-lib.exe"] = cost["llvm-ar.exe"]
     for path in args.monitor:
         counts, cpu = collections.Counter(), 0.0
         with open(path, encoding="utf-8", errors="replace") as f:
