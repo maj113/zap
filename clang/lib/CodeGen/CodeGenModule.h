@@ -1643,7 +1643,13 @@ private:
 
   void checkAliases();
 
-  std::map<int, llvm::TinyPtrVector<llvm::Function *>> DtorsUsingAtExit;
+  /// Destructors registered with atexit, in registration order; emission
+  /// groups them by priority.
+  struct AtExitDtor {
+    int Priority;
+    llvm::Function *Dtor;
+  };
+  SmallVector<AtExitDtor, 0> DtorsUsingAtExit;
 
   /// Register functions annotated with __attribute__((destructor)) using
   /// __cxa_atexit, if it is available, or atexit otherwise.

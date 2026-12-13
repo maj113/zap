@@ -1941,7 +1941,7 @@ void CodeGenModule::AddGlobalCtor(llvm::Function *Ctor, int Priority,
 void CodeGenModule::AddGlobalDtor(llvm::Function *Dtor, int Priority,
                                   bool IsDtorAttrFunc) {
   if (CodeGenOpts.RegisterGlobalDtorsWithAtExit) {
-    DtorsUsingAtExit[Priority].push_back(Dtor);
+    DtorsUsingAtExit.push_back({Priority, Dtor});
     return;
   }
 

@@ -2740,10 +2740,21 @@ static llvm::Function *createGlobalInitOrCleanupFn(CodeGen::CodeGenModule &CGM,
 }
 
 void CodeGenModule::registerGlobalDtorsWithAtExit() {
-  for (const auto &I : DtorsUsingAtExit) {
-    int Priority = I.first;
-    std::string GlobalInitFnName =
-        std::string("__GLOBAL_init_") + llvm::to_string(Priority);
+  // Group the destructors by ascending priority, keeping registration order
+  // within a priority.
+  llvm::stable_sort(DtorsUsingAtExit,
+                    [](const AtExitDtor &A, const AtExitDtor &B) {
+                      return A.Priority < B.Priority;
+                    });
+  for (unsigned Begin = 0, End; Begin != DtorsUsingAtExit.size();
+       Begin = End) {
+    int Priority = DtorsUsingAtExit[Begin].Priority;
+    End = Begin + 1;
+    while (End != DtorsUsingAtExit.size() &&
+           DtorsUsingAtExit[End].Priority == Priority)
+      ++End;
+    SmallString<32> GlobalInitFnName("__GLOBAL_init_");
+    llvm::raw_svector_ostream(GlobalInitFnName) << Priority;
     llvm::Function *GlobalInitFn =
         createGlobalInitOrCleanupFn(*this, GlobalInitFnName);
 
@@ -2758,8 +2769,8 @@ void CodeGenModule::registerGlobalDtorsWithAtExit() {
     // priorities, and since destructor functions are run in the reverse order
     // of their registration, destructor functions are run in non-ascending
     // order of their priorities.
-    const llvm::TinyPtrVector<llvm::Function *> &Dtors = I.second;
-    for (auto *Dtor : Dtors) {
+    for (unsigned I = Begin; I != End; ++I) {
+      llvm::Function *Dtor = DtorsUsingAtExit[I].Dtor;
       // Register the destructor function calling __cxa_atexit if it is
       // available. Otherwise fall back on calling atexit.
       if (getCodeGenOpts().CXAAtExit) {
