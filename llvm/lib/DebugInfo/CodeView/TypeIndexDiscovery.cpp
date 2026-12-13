@@ -467,37 +467,6 @@ void llvm::codeview::discoverTypeIndices(const CVType &Type,
   ::discoverTypeIndices(Type.content(), Type.kind(), Refs);
 }
 
-static void resolveTypeIndexReferences(ArrayRef<uint8_t> RecordData,
-                                       ArrayRef<TiReference> Refs,
-                                       SmallVectorImpl<TypeIndex> &Indices) {
-  Indices.clear();
-
-  if (Refs.empty())
-    return;
-
-  RecordData = RecordData.drop_front(sizeof(RecordPrefix));
-
-  BinaryStreamReader Reader(RecordData, llvm::endianness::little);
-  for (const auto &Ref : Refs) {
-    Reader.setOffset(Ref.Offset);
-    FixedStreamArray<TypeIndex> Run;
-    cantFail(Reader.readArray(Run, Ref.Count));
-    Indices.append(Run.begin(), Run.end());
-  }
-}
-
-void llvm::codeview::discoverTypeIndices(const CVType &Type,
-                                         SmallVectorImpl<TypeIndex> &Indices) {
-  return discoverTypeIndices(Type.RecordData, Indices);
-}
-
-void llvm::codeview::discoverTypeIndices(ArrayRef<uint8_t> RecordData,
-                                         SmallVectorImpl<TypeIndex> &Indices) {
-  SmallVector<TiReference, 4> Refs;
-  discoverTypeIndices(RecordData, Refs);
-  resolveTypeIndexReferences(RecordData, Refs, Indices);
-}
-
 void llvm::codeview::discoverTypeIndices(ArrayRef<uint8_t> RecordData,
                                          SmallVectorImpl<TiReference> &Refs) {
   const RecordPrefix *P =
@@ -519,13 +488,4 @@ bool llvm::codeview::discoverTypeIndicesInSymbol(
   SymbolKind K = static_cast<SymbolKind>(uint16_t(P->RecordKind));
   return ::discoverTypeIndices(RecordData.drop_front(sizeof(RecordPrefix)), K,
                                Refs);
-}
-
-bool llvm::codeview::discoverTypeIndicesInSymbol(
-    ArrayRef<uint8_t> RecordData, SmallVectorImpl<TypeIndex> &Indices) {
-  SmallVector<TiReference, 2> Refs;
-  if (!discoverTypeIndicesInSymbol(RecordData, Refs))
-    return false;
-  resolveTypeIndexReferences(RecordData, Refs, Indices);
-  return true;
 }

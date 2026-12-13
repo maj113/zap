@@ -148,12 +148,6 @@ int AsmLexer::getNextChar() {
   return (unsigned char)*CurPtr++;
 }
 
-int AsmLexer::peekNextChar() {
-  if (CurPtr == CurBuf.end())
-    return EOF;
-  return (unsigned char)*CurPtr;
-}
-
 /// The leading integral digit sequence and dot should have already been
 /// consumed, some or all of the fractional digit sequence *can* have been
 /// consumed.

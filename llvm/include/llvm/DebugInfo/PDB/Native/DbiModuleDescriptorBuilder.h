@@ -100,9 +100,6 @@ public:
   LLVM_ABI void
   addDebugSubsection(std::shared_ptr<codeview::DebugSubsection> Subsection);
 
-  LLVM_ABI void
-  addDebugSubsection(const codeview::DebugSubsectionRecord &SubsectionContents);
-
   StringRef getModuleName() const { return ModuleName; }
   StringRef getObjFileName() const { return ObjFileName; }
 

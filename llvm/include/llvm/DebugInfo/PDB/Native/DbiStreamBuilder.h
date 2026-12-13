@@ -48,9 +48,7 @@ public:
 
   LLVM_ABI void setVersionHeader(PdbRaw_DbiVer V);
   LLVM_ABI void setAge(uint32_t A);
-  LLVM_ABI void setBuildNumber(uint16_t B);
   LLVM_ABI void setBuildNumber(uint8_t Major, uint8_t Minor);
-  LLVM_ABI void setMachineType(PDB_Machine M);
   LLVM_ABI void setMachineType(COFF::MachineTypes M);
 
   // Add given bytes as a new stream.

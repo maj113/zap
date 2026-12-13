@@ -14,10 +14,6 @@
 using namespace llvm;
 using namespace llvm::codeview;
 
-LocallyHashedType LocallyHashedType::hashType(ArrayRef<uint8_t> RecordData) {
-  return {llvm::hash_value(RecordData), RecordData};
-}
-
 GloballyHashedType
 GloballyHashedType::hashType(ArrayRef<uint8_t> RecordData,
                              ArrayRef<GloballyHashedType> PreviousTypes,

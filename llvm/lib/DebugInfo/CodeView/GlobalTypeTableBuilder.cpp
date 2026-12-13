@@ -71,11 +71,6 @@ ArrayRef<GloballyHashedType> GlobalTypeTableBuilder::hashes() const {
   return SeenHashes;
 }
 
-void GlobalTypeTableBuilder::reset() {
-  HashedRecords.clear();
-  SeenRecords.clear();
-}
-
 static inline ArrayRef<uint8_t> stabilize(BumpPtrAllocator &Alloc,
                                           ArrayRef<uint8_t> Data) {
   uint8_t *Stable = Alloc.Allocate<uint8_t>(Data.size());

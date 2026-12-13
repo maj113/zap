@@ -52,13 +52,8 @@ DebugSubsectionRecordBuilder::DebugSubsectionRecordBuilder(
     std::shared_ptr<DebugSubsection> Subsection)
     : Subsection(std::move(Subsection)) {}
 
-DebugSubsectionRecordBuilder::DebugSubsectionRecordBuilder(
-    const DebugSubsectionRecord &Contents)
-    : Contents(Contents) {}
-
 uint32_t DebugSubsectionRecordBuilder::calculateSerializedLength() const {
-  uint32_t DataSize = Subsection ? Subsection->calculateSerializedSize()
-                                 : Contents.getRecordData().getLength();
+  uint32_t DataSize = Subsection->calculateSerializedSize();
   // The length of the entire subsection is always padded to 4 bytes,
   // regardless of the container kind.
   return sizeof(DebugSubsectionHeader) + alignTo(DataSize, 4);
@@ -70,22 +65,16 @@ Error DebugSubsectionRecordBuilder::commit(BinaryStreamWriter &Writer,
          "Debug Subsection not properly aligned");
 
   DebugSubsectionHeader Header;
-  Header.Kind = uint32_t(Subsection ? Subsection->kind() : Contents.kind());
+  Header.Kind = uint32_t(Subsection->kind());
   // The value written into the Header's Length field is only padded to the
   // container's alignment
-  uint32_t DataSize = Subsection ? Subsection->calculateSerializedSize()
-                                 : Contents.getRecordData().getLength();
+  uint32_t DataSize = Subsection->calculateSerializedSize();
   Header.Length = alignTo(DataSize, alignOf(Container));
 
   if (auto EC = Writer.writeObject(Header))
     return EC;
-  if (Subsection) {
-    if (auto EC = Subsection->commit(Writer))
-      return EC;
-  } else {
-    if (auto EC = Writer.writeStreamRef(Contents.getRecordData()))
-      return EC;
-  }
+  if (auto EC = Subsection->commit(Writer))
+    return EC;
   if (auto EC = Writer.padToAlignment(4))
     return EC;
 
