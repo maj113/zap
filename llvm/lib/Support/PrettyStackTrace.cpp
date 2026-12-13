@@ -14,6 +14,7 @@
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/Printf.h"
 #include "llvm/Support/SaveAndRestore.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/Watchdog.h"
@@ -250,7 +251,7 @@ void PrettyStackTraceString::print(raw_ostream &OS) const { OS << Str << "\n"; }
 PrettyStackTraceFormat::PrettyStackTraceFormat(const char *Format, ...) {
   va_list AP;
   va_start(AP, Format);
-  const int SizeOrError = vsnprintf(nullptr, 0, Format, AP);
+  const int SizeOrError = formatToBufferV(nullptr, 0, Format, AP);
   va_end(AP);
   if (SizeOrError < 0) {
     return;
@@ -259,7 +260,7 @@ PrettyStackTraceFormat::PrettyStackTraceFormat(const char *Format, ...) {
   const int Size = SizeOrError + 1; // '\0'
   Str.resize(Size);
   va_start(AP, Format);
-  vsnprintf(Str.data(), Size, Format, AP);
+  formatToBufferV(Str.data(), Size, Format, AP);
   va_end(AP);
 }
 

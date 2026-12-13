@@ -661,3 +661,19 @@ int llvm::formatPrintf(char *Buffer, size_t Size, const char *Format,
   }
   return int(O.Length);
 }
+
+int llvm::formatToBufferV(char *Buffer, size_t Size, const char *Format,
+                          va_list Args) {
+  int Length = formatPrintf(Buffer, Size, Format, Args);
+  if (Length >= 0 && Size)
+    Buffer[size_t(Length) < Size ? size_t(Length) : Size - 1] = '\0';
+  return Length;
+}
+
+int llvm::formatToBuffer(char *Buffer, size_t Size, const char *Format, ...) {
+  va_list Args;
+  va_start(Args, Format);
+  int Length = formatToBufferV(Buffer, Size, Format, Args);
+  va_end(Args);
+  return Length;
+}

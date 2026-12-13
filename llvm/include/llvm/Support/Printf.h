@@ -20,6 +20,13 @@ namespace llvm {
 /// the C locale has no byte for.
 int formatPrintf(char *Buffer, size_t Size, const char *Format, va_list Args);
 
+/// As the C library's vsnprintf and snprintf: at most \p Size - 1 characters
+/// and a terminator (if \p Size isn't 0); returns the full length, or -1.
+int formatToBufferV(char *Buffer, size_t Size, const char *Format,
+                    va_list Args);
+__attribute__((format(printf, 3, 4))) int
+formatToBuffer(char *Buffer, size_t Size, const char *Format, ...);
+
 } // namespace llvm
 
 #endif
