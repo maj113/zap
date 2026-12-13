@@ -62,7 +62,6 @@ add_llvm_component_library(LLVMCore
   PassInstrumentation.cpp
   PassManager.cpp
   PassRegistry.cpp
-  PassTimingInfo.cpp
   ProfDataUtils.cpp
   ProfileSummary.cpp
   ReplaceConstant.cpp

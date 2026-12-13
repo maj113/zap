@@ -23,7 +23,6 @@ void initDebugCounterOptions();
 void initGraphWriterOptions();
 void initSignalsOptions();
 void initStatisticOptions();
-void initTimerOptions();
 void initDebugOptions();
 void initRandomSeedOptions();
 

@@ -83,7 +83,6 @@
 #include "llvm/Support/ErrorOr.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/SaveAndRestore.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -101,39 +100,6 @@
 #include <vector>
 
 using namespace clang;
-
-using llvm::TimeRecord;
-
-namespace {
-
-  class SimpleTimer {
-    bool WantTiming;
-    TimeRecord Start;
-    std::string Output;
-
-  public:
-    explicit SimpleTimer(bool WantTiming) : WantTiming(WantTiming) {
-      if (WantTiming)
-        Start = TimeRecord::getCurrentTime();
-    }
-
-    ~SimpleTimer() {
-      if (WantTiming) {
-        TimeRecord Elapsed = TimeRecord::getCurrentTime();
-        Elapsed -= Start;
-        llvm::errs() << Output << ':';
-        Elapsed.print(Elapsed, llvm::errs());
-        llvm::errs() << '\n';
-      }
-    }
-
-    void setOutput(const Twine &Output) {
-      if (WantTiming)
-        this->Output = Output.str();
-    }
-  };
-
-} // namespace
 
 template <class T>
 static std::unique_ptr<T> valueOrNull(llvm::ErrorOr<std::unique_ptr<T>> Val) {
@@ -221,7 +187,7 @@ static std::atomic<unsigned> ActiveASTUnitObjects;
 
 ASTUnit::ASTUnit(bool _MainFileIsAST)
     : CodeGenOpts(std::make_unique<CodeGenOptions>()),
-      MainFileIsAST(_MainFileIsAST), WantTiming(getenv("LIBCLANG_TIMING")),
+      MainFileIsAST(_MainFileIsAST),
       ShouldCacheCodeCompletionResults(false),
       IncludeBriefCommentsInCodeCompletion(false), UserFilesAreVolatile(false),
       UnsafeToFree(false) {
@@ -346,9 +312,6 @@ static uint64_t getDeclShowContexts(const NamedDecl *ND,
 void ASTUnit::CacheCodeCompletionResults() {
   if (!TheSema)
     return;
-
-  SimpleTimer Timer(WantTiming);
-  Timer.setOutput("Cache global code completions for " + getMainFileName());
 
   // Clear out the previous results.
   ClearCachedCompletionResults();
@@ -1339,8 +1302,6 @@ ASTUnit::getMainBufferWithPrecompiledPreamble(
                       &NewPreambleDiagsStandalone);
 
     // We did not previously compute a preamble, or it can't be reused anyway.
-    SimpleTimer PreambleTimer(WantTiming);
-    PreambleTimer.setOutput("Precompiling preamble");
 
     const bool PreviousSkipFunctionBodies =
         PreambleInvocationIn.getFrontendOpts().SkipFunctionBodies;
@@ -1662,9 +1623,6 @@ bool ASTUnit::LoadFromCompilerInvocation(
                           *VFS);
   }
 
-  SimpleTimer ParsingTimer(WantTiming);
-  ParsingTimer.setOutput("Parsing " + getMainFileName());
-
   // Recover resources if we crash before exiting this method.
   llvm::CrashRecoveryContextCleanupRegistrar<llvm::MemoryBuffer>
     MemBufferCleanup(OverrideMainBuffer.get());
@@ -1725,9 +1683,6 @@ bool ASTUnit::Reparse(std::shared_ptr<PCHContainerOperations> PCHContainerOps,
   }
 
   clearFileLevelDecls();
-
-  SimpleTimer ParsingTimer(WantTiming);
-  ParsingTimer.setOutput("Reparsing " + getMainFileName());
 
   // Remap files.
   PreprocessorOptions &PPOpts = Invocation->getPreprocessorOpts();
@@ -2043,10 +1998,6 @@ void ASTUnit::CodeComplete(
     std::unique_ptr<SyntaxOnlyAction> Act) {
   if (!Invocation)
     return;
-
-  SimpleTimer CompletionTimer(WantTiming);
-  CompletionTimer.setOutput("Code completion @ " + File + ":" +
-                            Twine(Line) + ":" + Twine(Column));
 
   auto CCInvocation = std::make_shared<CompilerInvocation>(*Invocation);
 

@@ -382,10 +382,11 @@ Solaris, the BSDs, Haiku, Fuchsia, Hurd, Emscripten and Cygwin in Support and th
 Xcode signposts; the LLVM remark streamers; `-color`; TableGen's phase timers and the backends no
 build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-rst).
 
-- Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`, `Timer`
-  and `-ftime-report`, `GraphWriter`, `CommandLine`'s global option registry and the TableGen'd
-  library options. They go once their callers are cut; then the `-mllvm` entry points call
-  `parseBackendOption` directly. (`TimeProfiler`, `Remarks` and `ToolDrivers/llvm-lib` are deleted.)
+- Support tool infrastructure still called by retained code: `STATISTIC`, `DebugCounter`,
+  `GraphWriter`, `CommandLine`'s global option registry and the TableGen'd library options. They go
+  once their callers are cut; then the `-mllvm` entry points call `parseBackendOption` directly.
+  (`Timer` with `-ftime-report`/`-time-passes`, `TimeProfiler`, `Remarks` and
+  `ToolDrivers/llvm-lib` are deleted.)
 - `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` plumbing (snmalloc, mimalloc): keep rpmalloc until
   a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
   CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and

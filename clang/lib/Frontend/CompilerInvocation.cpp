@@ -1197,16 +1197,6 @@ void CompilerInvocationBase::GenerateCodeGenArgs(const CodeGenOptions &Opts,
   // ProfileInstrumentUsePath is marshalled automatically, no need to generate
   // it or PGOUseInstrumentor.
 
-  if (Opts.TimePasses) {
-    if (Opts.TimePassesPerRun)
-      GenerateArg(Consumer, OPT_ftime_report_EQ, "per-pass-run");
-    else
-      GenerateArg(Consumer, OPT_ftime_report);
-
-    if (Opts.TimePassesJson)
-      GenerateArg(Consumer, OPT_ftime_report_json);
-  }
-
   if (Opts.PrepareForLTO)
     GenerateArg(Consumer, OPT_flto_EQ, "full");
 
@@ -1454,26 +1444,6 @@ bool CompilerInvocation::ParseCodeGenArgs(CodeGenOptions &Opts, ArgList &Args,
         StringRef(A->getValue()) == "simple"
             ? llvm::codegenoptions::DebugTemplateNamesKind::Simple
             : llvm::codegenoptions::DebugTemplateNamesKind::Mangled);
-  }
-
-  if (Args.hasArg(OPT_ftime_report, OPT_ftime_report_EQ, OPT_ftime_report_json,
-                  OPT_stats_file_timers)) {
-    Opts.TimePasses = true;
-
-    // -ftime-report= is only for new pass manager.
-    if (const Arg *EQ = Args.getLastArg(OPT_ftime_report_EQ)) {
-      StringRef Val = EQ->getValue();
-      if (Val == "per-pass")
-        Opts.TimePassesPerRun = false;
-      else if (Val == "per-pass-run")
-        Opts.TimePassesPerRun = true;
-      else
-        Diags.Report(diag::err_drv_invalid_value)
-            << EQ->getAsString(Args) << EQ->getValue();
-    }
-
-    if (Args.getLastArg(OPT_ftime_report_json))
-      Opts.TimePassesJson = true;
   }
 
   Opts.PrepareForLTO = false;

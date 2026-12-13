@@ -4183,19 +4183,6 @@ defm ms_tls_guards : BoolFOption<"ms-tls-guards",
   NegFlag<SetFalse, [], [CC1Option],
           "Do not emit code to perform on-demand initialization of thread-local variables">,
   PosFlag<SetTrue>>;
-def ftime_report : Flag<["-"], "ftime-report">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-  MarshallingInfoFlag<CodeGenOpts<"TimePasses">>;
-def ftime_report_json
-    : Flag<["-"], "ftime-report-json">,
-      Group<f_Group>,
-      Visibility<[ClangOption, CC1Option, FlangOption, FC1Option]>,
-      MarshallingInfoFlag<CodeGenOpts<"TimePassesJson">>;
-def ftime_report_EQ: Joined<["-"], "ftime-report=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option]>, Values<"per-pass,per-pass-run">,
-  MarshallingInfoFlag<CodeGenOpts<"TimePassesPerRun">>,
-  HelpText<"(For new pass manager) 'per-pass': one report for each pass; "
-           "'per-pass-run': one report for each pass invocation">;
 def fproc_stat_report : Joined<["-"], "fproc-stat-report">, Group<f_Group>,
   HelpText<"Print subprocess statistics">;
 def fproc_stat_report_EQ : Joined<["-"], "fproc-stat-report=">, Group<f_Group>,
@@ -7819,9 +7806,6 @@ def stats_file : Joined<["-"], "stats-file=">,
 def stats_file_append : Flag<["-"], "stats-file-append">,
   HelpText<"If stats should be appended to stats-file instead of overwriting it">,
   MarshallingInfoFlag<FrontendOpts<"AppendStats">>;
-def stats_file_timers : Flag<["-"], "stats-file-timers">,
-                        HelpText<"If stats should include timers.">,
-                        MarshallingInfoFlag<CodeGenOpts<"TimePassesStatsFile">>;
 def fdump_record_layouts_simple : Flag<["-"], "fdump-record-layouts-simple">,
   HelpText<"Dump record layout information in a simple form used for testing">,
   MarshallingInfoFlag<LangOpts<"DumpRecordLayoutsSimple">>;

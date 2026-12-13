@@ -14,8 +14,6 @@
 #include "clang/CodeGen/ModuleLinker.h"
 #include "clang/CodeGenUtils/BackendDiagnosticHandler.h"
 
-#include "llvm/Support/Timer.h"
-
 namespace clang {
 class ASTContext;
 class CodeGenAction;
@@ -30,11 +28,6 @@ class BackendConsumer : public ASTConsumer {
   std::unique_ptr<raw_pwrite_stream> AsmOutStream;
   ASTContext *Context = nullptr;
   IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS;
-
-  llvm::Timer LLVMIRGeneration;
-  unsigned LLVMIRGenerationRefCount = 0;
-
-  bool TimerIsEnabled = false;
 
   BackendAction Action;
 

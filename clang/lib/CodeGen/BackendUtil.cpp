@@ -46,7 +46,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/PrettyStackTrace.h"
 #include "llvm/Support/Program.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
@@ -140,7 +139,6 @@ class EmitAssemblyHelper {
   void RunCodegenPipeline(BackendAction Action,
                           std::unique_ptr<raw_pwrite_stream> &OS,
                           std::unique_ptr<llvm::ToolOutputFile> &DwoOS);
-  void TimeCodegenPasses(llvm::function_ref<void()> RunPasses);
 
 public:
   EmitAssemblyHelper(CompilerInstance &CI, CodeGenOptions &CGOpts,
@@ -592,14 +590,7 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
   // Now that we have all of the passes ready, run them.
   {
     PrettyStackTraceString CrashInfo("Optimizer");
-    Timer timer;
-    if (CI.getCodeGenOpts().TimePasses) {
-      timer.init("optimizer", "Optimizer", CI.getTimerGroup());
-      CI.getFrontendTimer().yieldTo(timer);
-    }
     MPM.run(*TheModule, MAM);
-    if (CI.getCodeGenOpts().TimePasses)
-      timer.yieldTo(CI.getFrontendTimer());
   }
 }
 
@@ -619,26 +610,12 @@ void EmitAssemblyHelper::RunCodegenPipeline(
       return;
   }
 
-  TimeCodegenPasses([&]() {
-    Error CodeGenError = runCodeGenPipeline(
-        *TM, *TheModule, *OS, DwoOS ? &DwoOS->os() : nullptr, CGFT,
-        !CodeGenOpts.VerifyModule);
-    if (CodeGenError)
-      Diags.Report(diag::err_fe_unable_to_interface_with_target);
-  });
-}
-
-void EmitAssemblyHelper::TimeCodegenPasses(
-    llvm::function_ref<void()> RunPasses) {
   PrettyStackTraceString CrashInfo("Code generation");
-  Timer timer;
-  if (CI.getCodeGenOpts().TimePasses) {
-    timer.init("codegen", "Machine code generation", CI.getTimerGroup());
-    CI.getFrontendTimer().yieldTo(timer);
-  }
-  RunPasses();
-  if (CI.getCodeGenOpts().TimePasses)
-    timer.yieldTo(CI.getFrontendTimer());
+  Error CodeGenError = runCodeGenPipeline(
+      *TM, *TheModule, *OS, DwoOS ? &DwoOS->os() : nullptr, CGFT,
+      !CodeGenOpts.VerifyModule);
+  if (CodeGenError)
+    Diags.Report(diag::err_fe_unable_to_interface_with_target);
 }
 
 void EmitAssemblyHelper::emitAssembly(BackendAction Action,

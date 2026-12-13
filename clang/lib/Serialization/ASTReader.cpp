@@ -123,7 +123,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/SaveAndRestore.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VersionTuple.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
@@ -11386,11 +11385,7 @@ void ASTReader::diagnoseOdrViolations() {
   }
 }
 
-void ASTReader::StartedDeserializing() {
-  if (llvm::Timer *T = ReadTimer.get();
-      ++NumCurrentElementsDeserializing == 1 && T)
-    ReadTimeRegion.emplace(T);
-}
+void ASTReader::StartedDeserializing() { ++NumCurrentElementsDeserializing; }
 
 void ASTReader::FinishedDeserializing() {
   assert(NumCurrentElementsDeserializing &&
@@ -11447,8 +11442,6 @@ void ASTReader::FinishedDeserializing() {
           (void)UndeducedFD->getMostRecentDecl();
       }
 
-      ReadTimeRegion.reset();
-
       diagnoseOdrViolations();
     }
 
@@ -11494,8 +11487,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
                      bool AllowASTWithCompilerErrors,
                      bool AllowConfigurationMismatch, bool ValidateSystemInputs,
                      bool ForceValidateUserInputs,
-                     bool ValidateASTInputFilesContent, bool UseGlobalIndex,
-                     std::unique_ptr<llvm::Timer> ReadTimer)
+                     bool ValidateASTInputFilesContent, bool UseGlobalIndex)
     : Listener(bool(DisableValidationKind & DisableValidationForModuleKind::PCH)
                    ? cast<ASTReaderListener>(new SimpleASTReaderListener(PP))
                    : cast<ASTReaderListener>(new PCHValidator(PP, *this))),
@@ -11505,7 +11497,7 @@ ASTReader::ASTReader(Preprocessor &PP, ModuleCache &ModCache,
       CodeGenOpts(CodeGenOpts),
       ModuleMgr(PP.getFileManager(), ModCache, PCHContainerRdr,
                 PP.getHeaderSearchInfo()),
-      DummyIdResolver(PP), ReadTimer(std::move(ReadTimer)), isysroot(isysroot),
+      DummyIdResolver(PP), isysroot(isysroot),
       DisableValidationKind(DisableValidationKind),
       AllowASTWithCompilerErrors(AllowASTWithCompilerErrors),
       AllowConfigurationMismatch(AllowConfigurationMismatch),

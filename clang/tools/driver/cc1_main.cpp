@@ -44,7 +44,6 @@
 #include "llvm/Support/Process.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/TargetSelect.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -263,22 +262,6 @@ int cc1_main(ArrayRef<const char *> Argv, const char *Argv0, void *MainAddr) {
 
   // Execute the frontend actions.
   Success = ExecuteCompilerInvocation(Clang.get());
-
-  // If any timers were active but haven't been destroyed yet, print their
-  // results now.  This happens in -disable-free mode.
-  {
-    // This isn't a formal input or output of the compiler.
-    auto BypassSandbox = llvm::sys::sandbox::scopedDisable();
-    std::unique_ptr<raw_ostream> IOFile = llvm::CreateInfoOutputFile();
-    if (Clang->getCodeGenOpts().TimePassesJson) {
-      *IOFile << "{\n";
-      llvm::TimerGroup::printAllJSONValues(*IOFile, "");
-      *IOFile << "\n}\n";
-    } else if (!Clang->getCodeGenOpts().TimePassesStatsFile) {
-      llvm::TimerGroup::printAll(*IOFile);
-    }
-    llvm::TimerGroup::clearAll();
-  }
 
   // Our error handler depends on the Diagnostics object, which we're
   // potentially about to delete. Uninstall the handler now so that any

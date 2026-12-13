@@ -59,7 +59,6 @@
 #include "llvm/Support/Signals.h"
 #include "llvm/Support/SmallVectorMemoryBuffer.h"
 #include "llvm/Support/Threading.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/VirtualOutputBackends.h"
 #include "llvm/Support/VirtualOutputError.h"
@@ -740,11 +739,6 @@ void CompilerInstance::createCodeCompletionConsumer() {
   }
 }
 
-void CompilerInstance::createFrontendTimer() {
-  timerGroup.reset(new llvm::TimerGroup("clang", "Clang time report"));
-  FrontendTimer.reset(new llvm::Timer("frontend", "Front end", *timerGroup));
-}
-
 CodeCompleteConsumer *
 CompilerInstance::createCodeCompletionConsumer(Preprocessor &PP,
                                                StringRef Filename,
@@ -963,27 +957,10 @@ bool CompilerInstance::InitializeSourceManager(const FrontendInputFile &Input,
 
 // High-Level Operations
 
-void CompilerInstance::PrepareForExecution() {
-  // Set up the frontend timer for -ftime-report. BackendConsumer uses
-  // getTimerGroup() and getFrontendTimer() when TimePasses is set. In the
-  // cc1 driver path this was done in cc1_main before calling
-  // ExecuteCompilerInvocation; we consolidate it here so that all tools
-  // (cc1, clang-repl, libclang, etc.) get consistent behavior.
-  if (getCodeGenOpts().TimePasses && !FrontendTimer) {
-    createFrontendTimer();
-    getFrontendTimer().startTimer();
-  }
-
-  // FIXME: Consider consolidating additional per-instance setup here:
-  // - -mllvm argument processing.
-}
-
 bool CompilerInstance::ExecuteAction(FrontendAction &Act) {
   assert(hasDiagnostics() && "Diagnostics engine is not initialized!");
   assert(!getFrontendOpts().ShowHelp && "Client must handle '-help'!");
   assert(!getFrontendOpts().ShowVersion && "Client must handle '-version'!");
-
-  PrepareForExecution();
 
   // Mark this point as the bottom of the stack if we don't have somewhere
   // better. We generally expect frontend actions to be invoked with (nearly)
@@ -1757,11 +1734,6 @@ void CompilerInstance::createASTReader() {
   std::string Sysroot = HSOpts.Sysroot;
   const PreprocessorOptions &PPOpts = getPreprocessorOpts();
   const FrontendOptions &FEOpts = getFrontendOpts();
-  std::unique_ptr<llvm::Timer> ReadTimer;
-
-  if (timerGroup)
-    ReadTimer = std::make_unique<llvm::Timer>("reading_modules",
-                                              "Reading modules", *timerGroup);
   TheASTReader = llvm::makeIntrusiveRefCnt<ASTReader>(
       getPreprocessor(), getModuleCache(), &getASTContext(),
       getPCHContainerReader(), getCodeGenOpts(),
@@ -1773,7 +1745,7 @@ void CompilerInstance::createASTReader() {
       +HSOpts.ModulesValidateSystemHeaders,
       +HSOpts.ModulesForceValidateUserHeaders,
       +HSOpts.ValidateASTInputFilesContent,
-      +getFrontendOpts().UseGlobalModuleIndex, std::move(ReadTimer));
+      +getFrontendOpts().UseGlobalModuleIndex);
   if (hasASTConsumer()) {
     TheASTReader->setDeserializationListener(
         getASTConsumer().GetASTDeserializationListener());
@@ -1792,12 +1764,6 @@ void CompilerInstance::createASTReader() {
 
 bool CompilerInstance::loadModuleFile(
     ModuleFileName FileName, serialization::ModuleFile *&LoadedModuleFile) {
-  llvm::Timer Timer;
-  if (timerGroup)
-    Timer.init("preloading." + std::string(FileName.str()),
-               "Preloading " + std::string(FileName.str()), *timerGroup);
-  llvm::TimeRegion TimeLoading(timerGroup ? &Timer : nullptr);
-
   // If we don't already have an ASTReader, create one now.
   if (!TheASTReader)
     createASTReader();
@@ -1926,13 +1892,6 @@ ModuleLoadResult CompilerInstance::findOrCompileModuleAndReadAST(
   // Create an ASTReader on demand.
   if (!getASTReader())
     createASTReader();
-
-  // Time how long it takes to load the module.
-  llvm::Timer Timer;
-  if (timerGroup)
-    Timer.init("loading." + std::string(ModuleFilename.str()),
-               "Loading " + std::string(ModuleFilename.str()), *timerGroup);
-  llvm::TimeRegion TimeLoading(timerGroup ? &Timer : nullptr);
 
   // Try to load the module file. If we are not trying to load from the
   // module cache, we don't know how to rebuild modules.

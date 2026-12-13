@@ -31,7 +31,6 @@
 #include "llvm/Support/Format.h"
 #include "llvm/Support/ManagedStatic.h"
 #include "llvm/Support/Mutex.h"
-#include "llvm/Support/Timer.h"
 #include "llvm/Support/YAMLTraits.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
@@ -75,7 +74,6 @@ class StatisticInfo {
 public:
   using const_iterator = std::vector<TrackingStatistic *>::const_iterator;
 
-  StatisticInfo();
   ~StatisticInfo();
 
   void addStatistic(TrackingStatistic *S) { Stats.push_back(S); }
@@ -117,12 +115,6 @@ void TrackingStatistic::RegisterStatistic() {
     // Remember we have been registered.
     Initialized.store(true, std::memory_order_release);
   }
-}
-
-StatisticInfo::StatisticInfo() {
-  // Ensure that necessary timer global objects are created first so they are
-  // destructed after us.
-  TimerGroup::constructForStatistics();
 }
 
 // Print information when destroyed, iff command line option is specified.
@@ -219,11 +211,12 @@ void llvm::PrintStatisticsJSON(raw_ostream &OS) {
        << Stat->getValue();
     delim = ",\n";
   }
-  // Print timers.
-  TimerGroup::printAllJSONValues(OS, delim);
-
   OS << "\n}\n";
   OS.flush();
+}
+
+std::unique_ptr<raw_ostream> llvm::CreateInfoOutputFile() {
+  return std::make_unique<raw_fd_ostream>(2, false); // stderr.
 }
 
 void llvm::PrintStatistics() {
