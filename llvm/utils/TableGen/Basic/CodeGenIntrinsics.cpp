@@ -439,38 +439,6 @@ CodeGenIntrinsic::CodeGenIntrinsic(const Record *R,
       PrintFatalError(
           TheDef->getLoc(),
           formatv("RangeSet requires ImmArg for argument {}", RangeSet.ArgNo));
-
-  unsigned NumParams = IS.ParamTys.size();
-  bool SeenDefault = false;
-  for (unsigned i = 0; i < NumParams; ++i) {
-    bool HasDefault =
-        (i < ParamDefaultValues.size() && ParamDefaultValues[i].has_value());
-    if (HasDefault) {
-      SeenDefault = true;
-    } else if (SeenDefault) {
-      PrintFatalError(TheDef->getLoc(),
-                      "missing default argument on parameter " + Twine(i));
-    }
-  }
-
-  for (unsigned i = 0; i < ParamDefaultValues.size(); ++i) {
-    if (!ParamDefaultValues[i].has_value())
-      continue;
-    const Record *VT = IS.ParamTys[i]->getValueAsDef("VT");
-    if (!VT->getValueAsBit("isInteger")) {
-      PrintFatalError(TheDef->getLoc(),
-                      "default argument on parameter " + Twine(i) +
-                          " requires an integer parameter type");
-    }
-    unsigned Width = VT->getValueAsInt("Size");
-    uint64_t Value = *ParamDefaultValues[i];
-    if (!isUIntN(Width, Value)) {
-      PrintFatalError(TheDef->getLoc(),
-                      "default argument value " + Twine(Value) +
-                          " out of range for i" + Twine(Width) + " parameter " +
-                          Twine(i));
-    }
-  }
 }
 
 void CodeGenIntrinsic::setDefaultProperties(
@@ -547,20 +515,6 @@ void CodeGenIntrinsic::setProperty(const Record *R) {
                       R->getValueAsInt("Upper"));
     } else {
       addArgAttribute(ArgNo, Attr, R->getValueAsInt("Value"));
-    }
-
-    if (R->isSubClassOf("ImmArg")) {
-      const Record *DefaultField = R->getValueAsDef("Default");
-      const RecordVal *ValueField = DefaultField->getValue("Value");
-      if (ValueField && !isa<UnsetInit>(ValueField->getValue())) {
-        int64_t Value = DefaultField->getValueAsInt("Value");
-        if (Value < 0)
-          PrintFatalError(TheDef->getLoc(),
-                          "default argument value " + Twine(Value) +
-                              " on parameter " + Twine(ArgNo - 1) +
-                              " must be non-negative");
-        addDefaultArgValue(ArgNo - 1, Value);
-      }
     }
   } else if (R->isSubClassOf("RangeSet")) {
     unsigned ArgNo = R->getValueAsInt("ArgNo");
@@ -680,14 +634,3 @@ void CodeGenIntrinsic::addPrettyPrintFunction(unsigned ArgIdx,
   PrettyPrintFunctions.emplace_back(ArgIdx, ArgName, FuncName);
 }
 
-void CodeGenIntrinsic::addDefaultArgValue(unsigned ArgIdx, uint64_t Value) {
-  if (ArgIdx >= ParamDefaultValues.size())
-    ParamDefaultValues.resize(ArgIdx + 1, std::nullopt);
-
-  if (ParamDefaultValues[ArgIdx].has_value())
-    PrintFatalError(TheDef->getLoc(), "Default value for argument " +
-                                          Twine(ArgIdx) +
-                                          " is already defined");
-
-  ParamDefaultValues[ArgIdx] = Value;
-}
