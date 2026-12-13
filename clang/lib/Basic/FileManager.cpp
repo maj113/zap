@@ -19,6 +19,7 @@
 #include "clang/Basic/FileManager.h"
 #include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/Statistic.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
@@ -194,7 +195,8 @@ FileManager::getDirectoryRefImpl(StringRef DirName, bool CacheFailure) {
   // Check to see if the directory exists.
   llvm::vfs::Status Status;
   auto statError = getStatValue(InterndDirName, Status, false,
-                                nullptr /*directory lookup*/);
+                                nullptr /*directory lookup*/, /*IsText=*/true,
+                                /*UseListing=*/CacheFailure);
   if (statError) {
     // There's no real directory at the given path.
     if (CacheFailure)
@@ -259,7 +261,8 @@ llvm::ErrorOr<FileEntryRef> FileManager::getFileRefImpl(StringRef Filename,
   std::unique_ptr<llvm::vfs::File> F;
   llvm::vfs::Status Status;
   auto statError = getStatValue(InterndFileName, Status, true,
-                                openFile ? &F : nullptr, IsText);
+                                openFile ? &F : nullptr, IsText,
+                                /*UseListing=*/CacheFailure);
   if (statError) {
     // There's no real file at the given path.
     if (CacheFailure)
@@ -580,11 +583,68 @@ FileManager::getBufferForFileImpl(StringRef Filename, int64_t FileSize,
                               isVolatile, IsText);
 }
 
+#ifdef _WIN32
+/// The name of Path, ASCII-lowercased, if a directory listing can answer for
+/// it: plain ASCII, no short-name '~', no stream ':', no wildcard, no trailing
+/// dot or space (Win32 strips those), not "." or "..". Else empty.
+static StringRef listingKey(StringRef Name, SmallVectorImpl<char> &Storage) {
+  if (Name.empty() || Name == "." || Name == ".." || Name.back() == '.' ||
+      Name.back() == ' ')
+    return {};
+  Storage.clear();
+  for (char C : Name) {
+    if (static_cast<unsigned char>(C) >= 0x80 || C == '~' || C == ':' ||
+        C == '*' || C == '?')
+      return {};
+    Storage.push_back(llvm::toLower(C));
+  }
+  return StringRef(Storage.data(), Storage.size());
+}
+
+bool FileManager::isListedAbsent(StringRef Path) {
+  StringRef Dir = llvm::sys::path::parent_path(Path);
+  if (Dir.empty())
+    return false;
+  auto It = Listings.find(Dir);
+  if (It == Listings.end() || !It->second->Usable)
+    return false;
+  SmallString<64> Storage;
+  StringRef Key = listingKey(llvm::sys::path::filename(Path), Storage);
+  return !Key.empty() && !It->second->Names.contains(Key);
+}
+
+void FileManager::noteMissingPath(StringRef Path) {
+  StringRef Dir = llvm::sys::path::parent_path(Path);
+  if (Dir.empty())
+    return;
+  std::unique_ptr<DirectoryListing> &Listing = Listings[Dir];
+  if (!Listing)
+    Listing = std::make_unique<DirectoryListing>(ListingStorage);
+  if (Listing->Usable || ++Listing->Misses != 2)
+    return;
+  bool Ascii = true;
+  SmallString<64> Name;
+  std::error_code EC = llvm::sys::fs::readDirectoryNames(
+      Dir, [&](ArrayRef<wchar_t> Name16) {
+        Name.clear();
+        for (wchar_t C : Name16) {
+          if (C >= 0x80) {
+            Ascii = false;
+            return;
+          }
+          Name.push_back(llvm::toLower(char(C)));
+        }
+        Listing->Names.insert(Name);
+      });
+  Listing->Usable = !EC && Ascii;
+}
+#endif
+
 std::error_code FileManager::getStatValue(StringRef Path,
                                           llvm::vfs::Status &Status,
                                           bool isFile,
                                           std::unique_ptr<llvm::vfs::File> *F,
-                                          bool IsText) {
+                                          bool IsText, bool UseListing) {
   SmallString<128> FilePath;
 
   // FIXME: FileSystemOpts shouldn't be passed in here, all paths should be
@@ -594,6 +654,13 @@ std::error_code FileManager::getStatValue(StringRef Path,
     FixupRelativePath(FilePath);
     Path = FilePath;
   }
+
+#ifdef _WIN32
+  // Listings read the real file system, not an overlay on it.
+  UseListing &= FS == llvm::vfs::getRealFileSystem();
+  if (UseListing && isListedAbsent(Path))
+    return std::make_error_code(std::errc::no_such_file_or_directory);
+#endif
 
   bool isForDir = !isFile;
   std::error_code RetCode;
@@ -639,8 +706,13 @@ std::error_code FileManager::getStatValue(StringRef Path,
   }
 
   // If the path doesn't exist, return failure.
-  if (RetCode)
+  if (RetCode) {
+#ifdef _WIN32
+    if (UseListing && RetCode == std::errc::no_such_file_or_directory)
+      noteMissingPath(Path);
+#endif
     return RetCode;
+  }
 
   // If the path exists, make sure that its "directoryness" matches the clients
   // demands.

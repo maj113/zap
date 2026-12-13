@@ -1632,6 +1632,64 @@ std::error_code keepOnClose(int FD) {
   return std::error_code();
 }
 
+// ntdll's directory enumeration (ntifs.h); FileNamesInformation (12) returns
+// FILE_NAMES_INFORMATION records.
+extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryDirectoryFile(
+    HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext,
+    PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,
+    ULONG FileInformationClass, BOOLEAN ReturnSingleEntry,
+    PUNICODE_STRING FileName, BOOLEAN RestartScan);
+
+std::error_code readDirectoryNames(const Twine &Path,
+                                   function_ref<void(ArrayRef<wchar_t>)> Fn) {
+  sandbox::violationIfEnabled();
+
+  SmallVector<wchar_t, 128> Path16;
+  if (std::error_code EC = widenPath(Path, Path16))
+    return EC;
+  HANDLE H = ::CreateFileW(
+      Path16.data(), FILE_LIST_DIRECTORY,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (H == INVALID_HANDLE_VALUE)
+    return mapWindowsError(::GetLastError());
+
+  struct FileNamesInformation {
+    ULONG NextEntryOffset;
+    ULONG FileIndex;
+    ULONG FileNameLength;
+    WCHAR FileName[1];
+  };
+  constexpr NTSTATUS NoMoreFiles = NTSTATUS(0x80000006);
+  alignas(8) char Buffer[16384];
+  std::error_code EC;
+  for (BOOLEAN Restart = TRUE;; Restart = FALSE) {
+    IO_STATUS_BLOCK IoStatus;
+    NTSTATUS Status = NtQueryDirectoryFile(H, nullptr, nullptr, nullptr,
+                                           &IoStatus, Buffer, sizeof(Buffer),
+                                           12, FALSE, nullptr, Restart);
+    if (Status == NoMoreFiles)
+      break;
+    if (Status < 0) {
+      EC = mapWindowsError(::RtlNtStatusToDosError(Status));
+      break;
+    }
+    for (char *Entry = Buffer;;) {
+      auto *Info = reinterpret_cast<FileNamesInformation *>(Entry);
+      ArrayRef<wchar_t> Name(Info->FileName,
+                             Info->FileNameLength / sizeof(wchar_t));
+      if (!(Name.size() == 1 && Name[0] == L'.') &&
+          !(Name.size() == 2 && Name[0] == L'.' && Name[1] == L'.'))
+        Fn(Name);
+      if (!Info->NextEntryOffset)
+        break;
+      Entry += Info->NextEntryOffset;
+    }
+  }
+  ::CloseHandle(H);
+  return EC;
+}
+
 static std::error_code directoryRealPath(const Twine &Name,
                                          SmallVectorImpl<char> &RealPath) {
   file_t File;
