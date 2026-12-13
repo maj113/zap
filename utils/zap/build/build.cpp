@@ -9,7 +9,7 @@
  * commands of the requested targets whose inputs or command changed, in parallel, longest chain first.
  * -KeepIntermediates keeps the objects, depfiles and compile_commands.json; else a run leaves the client,
  * its assets, the tool and TREE/state.txt. -Test also runs the test cases. --dump writes the planned
- * commands and runs none; --times shows the phases. */
+ * commands and runs none; --times shows the phases; --format prints the newest rules format it reads. */
 #include "zap/sys/libc/stddef.h"
 #include "zap/sys/libc/stdint.h"
 #include "zap/sys/initializer_list.hpp"
@@ -3271,6 +3271,9 @@ static bool rename_file(const char* from, const char* to) { return sys_rename(fr
 #if !defined(ZAP_BUILD_TOOL_KEY)
 #define ZAP_BUILD_TOOL_KEY 0 /* the first compile: tools/build.cmd, tools/build.sh */
 #endif
+#if !defined(ZAP_BUILD_TOOL_SOURCE)
+#define ZAP_BUILD_TOOL_SOURCE 0 /* a tool not built by Zap's rules (${tool_source}) */
+#endif
 /* The options of the tool's compile on Linux. A Windows tool also compiles a Linux tool with them, for the
    cases of a Linux -Test (run_cases_in_wsl). */
 static const char linux_tool_options[] =
@@ -3291,9 +3294,34 @@ static char* tool_include() {
     return config.tool ? fmt("%.*s/include", (int)(find_last(config.tool, '/') - config.tool), config.tool)
                        : fmt("%s/include", config.source);
 }
+/* tools/build.cpp (--tool) and the headers it includes, in include order. Their text goes into key, and
+   without carriage returns into source (a checkout with CRLF line ends has the same source). */
+static Words tool_files(uint64_t* key, uint64_t* source) {
+    Words files = {};
+    Map<bool> seen = {};
+    files.push(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source));
+    *source = 1469598103934665603ull;
+    for (int i = 0; i < files.n; ++i) {
+        size_t n = 0;
+        char* text = read_file(files.v[i], &n);
+        if (!text) die("cannot read %s", files.v[i]);
+        *key = hash_n(text, n, *key);
+        for (size_t at = 0, end; at < n; at = end + 1) {
+            for (end = at; end < n && text[end] != '\r';) ++end;
+            *source = hash_n(text + at, end - at, *source);
+        }
+        for (char* spelling : directives(files.v[i])) {
+            char* path = resolve(files.v[i], spelling);
+            if (!input_time(path)) path = fmt("%s/%s", tool_include(), spelling);
+            if (spelling != stop_directive && !seen.get(path)) seen.at(path) = true, files.push(path);
+        }
+    }
+    return files;
+}
 /* tools/build.cpp (--tool) and the headers it includes, compiled with these options by this clang, cached
    by their hash in tool_cache() as KEY followed by suffix. Returns that path, or nullptr when KEY is this
-   tool's. */
+   tool's, or when this is a toolchain's zap-build (Zap's rules: ZAP_BUILD_TOOL_SOURCE) of the same
+   source. */
 static char* compile_tool(const char* options, const char* suffix) {
     Words flags = {};
     for (const char* p = options; *p; p += *p == ' ') {
@@ -3301,23 +3329,10 @@ static char* compile_tool(const char* options, const char* suffix) {
         flags.push(dup_n(p, n));
         p += n;
     }
-    uint64_t key = hash(config.llvm);
+    uint64_t key = hash(config.llvm), source;
     for (char* flag : flags) key = hash(flag, key);
-    Words files = {}, args = {};
-    Map<bool> seen = {};
-    files.push(config.tool ? config.tool : fmt("%s/tools/build.cpp", config.source));
-    for (int i = 0; i < files.n; ++i) {
-        size_t n = 0;
-        char* text = read_file(files.v[i], &n);
-        if (!text) die("cannot read %s", files.v[i]);
-        key = hash_n(text, n, key);
-        for (char* spelling : directives(files.v[i])) {
-            char* path = resolve(files.v[i], spelling);
-            if (!input_time(path)) path = fmt("%s/%s", tool_include(), spelling);
-            if (spelling != stop_directive && !seen.get(path)) seen.at(path) = true, files.push(path);
-        }
-    }
-    if (key == ZAP_BUILD_TOOL_KEY) return nullptr;
+    Words files = tool_files(&key, &source), args = {};
+    if (key == ZAP_BUILD_TOOL_KEY || source == ZAP_BUILD_TOOL_SOURCE) return nullptr;
     char *cache = tool_cache(), *cached = fmt("%s/%llx%s", cache, key, suffix);
     char* fresh = fmt("%s.%u.tmp", cached, (unsigned)now_ms());
     make_dirs(fmt("%s/out", config.tree)); /* run_to_end's output */
@@ -3563,6 +3578,10 @@ static int run(Words& argv) {
        than the reference app's (Zap: utils/zap/build). */
     for (int i = 0; i < argv.n; ++i) {
         char* v = i + 1 < argv.n ? argv.v[i + 1] : nullptr;
+        if (is_option(argv.v[i], "format")) { /* the newest rules format it reads (a toolchain's zap-build) */
+            say("%d\n", kRulesFormat);
+            return 0;
+        }
         if (is_option(argv.v[i], "android")) config.system = (char*)"android";
         else if (v && is_option(argv.v[i], "system")) config.system = v;
         else if (v && is_option(argv.v[i], "checkout")) checkout = normalize(v);
@@ -3686,6 +3705,11 @@ static int run(Words& argv) {
     set_word("llvm", config.llvm);
     set_word("generated", fmt("%s/generated", config.tree));
     if (config.msvc) set_word("msvc", config.msvc);
+    if (config.tool) { /* Zap's rules build the toolchain's zap-build with its source's hash (compile_tool) */
+        uint64_t key = 0, source;
+        tool_files(&key, &source);
+        set_word("tool_source", fmt("0x%llxull", source));
+    }
     read_rules_tree(fmt("%s/build.txt", config.rules));
     phase("read");
     evaluate();
