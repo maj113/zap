@@ -1058,18 +1058,20 @@ bool IfStmt::isObjCAvailabilityCheck() const {
   return isa<ObjCAvailabilityCheckExpr>(getCond());
 }
 
-std::optional<Stmt *> IfStmt::getNondiscardedCase(const ASTContext &Ctx) {
+bool IfStmt::getNondiscardedCase(const ASTContext &Ctx, Stmt *&Case) {
   if (!isConstexpr() || getCond()->isValueDependent())
-    return std::nullopt;
-  return !getCond()->EvaluateKnownConstInt(Ctx) ? getElse() : getThen();
+    return false;
+  Case = !getCond()->EvaluateKnownConstInt(Ctx) ? getElse() : getThen();
+  return true;
 }
 
-std::optional<const Stmt *>
-IfStmt::getNondiscardedCase(const ASTContext &Ctx) const {
-  if (std::optional<Stmt *> Result =
-          const_cast<IfStmt *>(this)->getNondiscardedCase(Ctx))
-    return *Result;
-  return std::nullopt;
+bool IfStmt::getNondiscardedCase(const ASTContext &Ctx,
+                                 const Stmt *&Case) const {
+  Stmt *Result;
+  if (!const_cast<IfStmt *>(this)->getNondiscardedCase(Ctx, Result))
+    return false;
+  Case = Result;
+  return true;
 }
 
 ForStmt::ForStmt(const ASTContext &C, Stmt *Init, Expr *Cond, VarDecl *condVar,
