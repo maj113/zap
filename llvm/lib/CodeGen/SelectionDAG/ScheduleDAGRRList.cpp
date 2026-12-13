@@ -84,7 +84,7 @@ private:
   /// been issued, but their results are not ready yet (due to the latency of
   /// the operation).  Once the operands becomes available, the instruction is
   /// added to the AvailableQueue.
-  std::vector<SUnit *> PendingQueue;
+  SmallVector<SUnit *, 0> PendingQueue;
 
   /// HazardRec - The hazard recognizer to use.
   ScheduleHazardRecognizer *HazardRec;
@@ -854,7 +854,7 @@ void ScheduleDAGRRList::RestoreHazardCheckerBottomUp() {
   if (LookAhead == 0)
     return;
 
-  std::vector<SUnit *>::const_iterator I = (Sequence.end() - LookAhead);
+  auto I = Sequence.end() - LookAhead;
   unsigned HazardCycle = (*I)->getHeight();
   for (auto E = Sequence.end(); I != E; ++I) {
     SUnit *SU = *I;
@@ -1595,7 +1595,7 @@ struct ilp_ls_rr_sort : public queue_sort {
 
 class RegReductionPQBase : public SchedulingPriorityQueue {
 protected:
-  std::vector<SUnit *> Queue;
+  SmallVector<SUnit *, 0> Queue;
   unsigned CurQueueId = 0;
   bool TracksRegPressure;
   bool SrcOrder;
@@ -1610,14 +1610,14 @@ protected:
   ScheduleDAGRRList *scheduleDAG = nullptr;
 
   // SethiUllmanNumbers - The SethiUllman number for each node.
-  std::vector<unsigned> SethiUllmanNumbers;
+  SmallVector<unsigned, 0> SethiUllmanNumbers;
 
   /// RegPressure - Tracking current reg pressure per register class.
-  std::vector<unsigned> RegPressure;
+  SmallVector<unsigned, 0> RegPressure;
 
   /// RegLimit - Tracking the number of allocatable registers per register
   /// class.
-  std::vector<unsigned> RegLimit;
+  SmallVector<unsigned, 0> RegLimit;
 
 public:
   RegReductionPQBase(MachineFunction &mf,
@@ -1680,7 +1680,7 @@ public:
   void remove(SUnit *SU) override {
     assert(!Queue.empty() && "Queue is empty!");
     assert(SU->NodeQueueId != 0 && "Not in queue!");
-    std::vector<SUnit *>::iterator I = llvm::find(Queue, SU);
+    auto I = llvm::find(Queue, SU);
     if (I != std::prev(Queue.end()))
       std::swap(*I, Queue.back());
     Queue.pop_back();
@@ -1707,7 +1707,7 @@ protected:
 };
 
 template<class SF>
-static SUnit *popFromQueueImpl(std::vector<SUnit *> &Q, SF &Picker) {
+static SUnit *popFromQueueImpl(SmallVectorImpl<SUnit *> &Q, SF &Picker) {
   unsigned BestIdx = 0;
   // Only compute the cost for the first 1000 items in the queue, to avoid
   // excessive compile-times for very large queues.
@@ -1723,7 +1723,8 @@ static SUnit *popFromQueueImpl(std::vector<SUnit *> &Q, SF &Picker) {
 }
 
 template<class SF>
-SUnit *popFromQueue(std::vector<SUnit *> &Q, SF &Picker, ScheduleDAG *DAG) {
+SUnit *popFromQueue(SmallVectorImpl<SUnit *> &Q, SF &Picker,
+                    ScheduleDAG *DAG) {
 #ifndef NDEBUG
   if (DAG->StressSched) {
     reverse_sort<SF> RPicker(Picker);
@@ -1773,7 +1774,7 @@ public:
 #if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
   LLVM_DUMP_METHOD void dump(ScheduleDAG *DAG) const override {
     // Emulate pop() without clobbering NodeQueueIds.
-    std::vector<SUnit *> DumpQueue = Queue;
+    SmallVector<SUnit *, 0> DumpQueue(Queue);
     SF DumpPicker = Picker;
     while (!DumpQueue.empty()) {
       SUnit *SU = popFromQueue(DumpQueue, DumpPicker, scheduleDAG);
@@ -1812,7 +1813,7 @@ static int checkSpecialNodes(const SUnit *left, const SUnit *right) {
 /// CalcNodeSethiUllmanNumber - Compute Sethi Ullman number.
 /// Smaller number is the higher priority.
 static unsigned
-CalcNodeSethiUllmanNumber(const SUnit *SU, std::vector<unsigned> &SUNumbers) {
+CalcNodeSethiUllmanNumber(const SUnit *SU, SmallVectorImpl<unsigned> &SUNumbers) {
   if (SUNumbers[SU->NodeNum] != 0)
     return SUNumbers[SU->NodeNum];
 

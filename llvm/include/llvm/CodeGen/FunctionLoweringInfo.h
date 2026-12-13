@@ -130,7 +130,7 @@ public:
   /// be updated after processing the current basic block.
   /// TODO: This isn't per-function state, it's per-basic-block state. But
   /// there's no other convenient place for it to live right now.
-  std::vector<std::pair<MachineInstr*, Register>> PHINodesToUpdate;
+  SmallVector<std::pair<MachineInstr *, Register>, 0> PHINodesToUpdate;
   unsigned OrigNumPHINodesToUpdate;
 
   /// If the current MBB is a landing pad, the exception pointer and exception
