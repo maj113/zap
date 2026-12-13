@@ -298,6 +298,13 @@ bool Context::evaluateCharRange(const EvalSettings &Settings,
   return evaluateStringRepr(Settings, SizeExpr, PtrExpr, Result);
 }
 
+/// The length of the string at \p S, or \p N if none of its first \p N
+/// characters is a null (strnlen, which the C-runtime-free build lacks).
+static unsigned boundedStrlen(const char *S, unsigned N) {
+  size_t Null = StringRef(S, N).find('\0');
+  return Null == StringRef::npos ? N : Null;
+}
+
 bool Context::evaluateString(const EvalSettings &Settings, const Expr *E,
                              SmallVectorImpl<char> &Result) {
   size_t StackSizeBefore = Stk.size();
@@ -322,7 +329,7 @@ bool Context::evaluateString(const EvalSettings &Settings, const Expr *E,
         Result.assign(Chars, Chars + N - 1);
         return true;
       }
-      unsigned Length = strnlen(Chars, N);
+      unsigned Length = boundedStrlen(Chars, N);
       // Wasn't null terminated.
       if (N == Length)
         return false;
@@ -405,7 +412,8 @@ std::optional<uint64_t> Context::evaluateStrlen(const EvalSettings &Settings,
     if (Ptr.elemSize() == 1) {
       unsigned Size = N - Ptr.getIndex();
       Result =
-          strnlen(reinterpret_cast<const char *>(Ptr.getRawAddress()), Size);
+          boundedStrlen(reinterpret_cast<const char *>(Ptr.getRawAddress()),
+                        Size);
       return Result != Size;
     }
 
