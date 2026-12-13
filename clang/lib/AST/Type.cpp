@@ -3666,10 +3666,6 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "sysv_abi";
   case CC_X86RegCall:
     return "regcall";
-  case CC_AAPCS:
-    return "aapcs";
-  case CC_AAPCS_VFP:
-    return "aapcs-vfp";
   case CC_AArch64VectorCall:
     return "aarch64_vector_pcs";
   case CC_AArch64SVEPCS:
@@ -3686,8 +3682,6 @@ StringRef FunctionType::getNameForCallConv(CallingConv CC) {
     return "preserve_most";
   case CC_PreserveAll:
     return "preserve_all";
-  case CC_M68kRTD:
-    return "m68k_rtd";
   case CC_PreserveNone:
     return "preserve_none";
   }
@@ -4519,7 +4513,6 @@ bool AttributedType::isCallingConv() const {
   switch (getAttrKind()) {
   default:
     return false;
-  case attr::Pcs:
   case attr::CDecl:
   case attr::FastCall:
   case attr::StdCall:
@@ -4537,7 +4530,6 @@ bool AttributedType::isCallingConv() const {
   case attr::IntelOclBicc:
   case attr::PreserveMost:
   case attr::PreserveAll:
-  case attr::M68kRTD:
   case attr::PreserveNone:
     return true;
   }

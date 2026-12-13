@@ -2147,14 +2147,6 @@ def IntelOclBicc : DeclOrTypeAttr {
 //  let Subjects = [Function, ObjCMethod];
 }
 
-def Pcs : DeclOrTypeAttr {
-  let Spellings = [GCC<"pcs">];
-  let Args = [EnumArgument<"PCS", "PCSType", /*is_string=*/true,
-                           ["aapcs", "aapcs-vfp"],
-                           ["AAPCS", "AAPCS_VFP"]>];
-//  let Subjects = [Function, ObjCMethod];
-}
-
 def AArch64VectorPcs: DeclOrTypeAttr {
   let Spellings = [Clang<"aarch64_vector_pcs">];
 }
@@ -2540,10 +2532,6 @@ def PreserveMost : DeclOrTypeAttr {
 
 def PreserveAll : DeclOrTypeAttr {
   let Spellings = [Clang<"preserve_all">];
-}
-
-def M68kRTD: DeclOrTypeAttr {
-  let Spellings = [Clang<"m68k_rtd">];
 }
 
 def PreserveNone : DeclOrTypeAttr,

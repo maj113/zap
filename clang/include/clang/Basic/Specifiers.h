@@ -278,8 +278,6 @@ namespace clang {
     CC_Win64,              // __attribute__((ms_abi))
     CC_X86_64SysV,         // __attribute__((sysv_abi))
     CC_X86RegCall,         // __attribute__((regcall))
-    CC_AAPCS,              // __attribute__((pcs("aapcs")))
-    CC_AAPCS_VFP,          // __attribute__((pcs("aapcs-vfp")))
     CC_IntelOclBicc,       // __attribute__((intel_ocl_bicc))
     CC_DeviceKernel,       // __attribute__((device_kernel))
     CC_Swift,              // __attribute__((swiftcall))
@@ -288,7 +286,6 @@ namespace clang {
     CC_PreserveAll,        // __attribute__((preserve_all))
     CC_AArch64VectorCall,  // __attribute__((aarch64_vector_pcs))
     CC_AArch64SVEPCS,      // __attribute__((aarch64_sve_pcs))
-    CC_M68kRTD,            // __attribute__((m68k_rtd))
     CC_PreserveNone,       // __attribute__((preserve_none))
   };
 
@@ -305,7 +302,6 @@ namespace clang {
     case CC_DeviceKernel:
     case CC_Swift:
     case CC_SwiftAsync:
-    case CC_M68kRTD:
       return false;
     default:
       return true;
