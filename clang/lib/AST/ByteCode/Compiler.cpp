@@ -3831,41 +3831,42 @@ bool Compiler<Emitter>::VisitCXXConstructExpr(const CXXConstructExpr *E) {
     if (!this->emitDupPtr(E))
       return false;
 
-    std::function<bool(QualType)> initArrayDimension;
-    initArrayDimension = [&](QualType T) -> bool {
-      if (!T->isArrayType()) {
-        // Constructor arguments.
-        for (const auto *Arg : E->arguments()) {
-          if (!this->visit(Arg))
-            return false;
-        }
-
-        return this->emitCall(Func, 0, E);
-      }
-
-      const ConstantArrayType *CAT =
-          Ctx.getASTContext().getAsConstantArrayType(T);
-      if (!CAT)
-        return false;
-      QualType ElemTy = CAT->getElementType();
-      uint64_t NumElems = CAT->getZExtSize();
-      if (exceedsArraySizeLimit(Ctx.getLangOpts(), NumElems))
-        return this->emitCheckArraySize(NumElems, E);
-      for (uint64_t I = 0; I != NumElems; ++I) {
-        if (!this->emitConstUint64(I, E))
-          return false;
-        if (!this->emitArrayElemPtrUint64(E))
-          return false;
-        if (!initArrayDimension(ElemTy))
-          return false;
-      }
-      return this->emitPopPtr(E);
-    };
-
-    return initArrayDimension(E->getType());
+    return emitArrayConstruction(E->getType(), E, Func);
   }
 
   return false;
+}
+
+template <class Emitter>
+bool Compiler<Emitter>::emitArrayConstruction(QualType T,
+                                              const CXXConstructExpr *E,
+                                              const Function *Func) {
+  if (!T->isArrayType()) {
+    // Constructor arguments.
+    for (const auto *Arg : E->arguments()) {
+      if (!this->visit(Arg))
+        return false;
+    }
+
+    return this->emitCall(Func, 0, E);
+  }
+
+  const ConstantArrayType *CAT = Ctx.getASTContext().getAsConstantArrayType(T);
+  if (!CAT)
+    return false;
+  QualType ElemTy = CAT->getElementType();
+  uint64_t NumElems = CAT->getZExtSize();
+  if (exceedsArraySizeLimit(Ctx.getLangOpts(), NumElems))
+    return this->emitCheckArraySize(NumElems, E);
+  for (uint64_t I = 0; I != NumElems; ++I) {
+    if (!this->emitConstUint64(I, E))
+      return false;
+    if (!this->emitArrayElemPtrUint64(E))
+      return false;
+    if (!emitArrayConstruction(ElemTy, E, Func))
+      return false;
+  }
+  return this->emitPopPtr(E);
 }
 
 template <class Emitter>
