@@ -20,11 +20,9 @@
 
 #include "llvm/Transforms/IPO/Internalize.h"
 #include "llvm/ADT/StringSet.h"
-#include "llvm/Analysis/CallGraph.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
-#include "llvm/Transforms/IPO.h"
 using namespace llvm;
 
 bool InternalizePass::shouldPreserveGV(const GlobalValue &GV) {

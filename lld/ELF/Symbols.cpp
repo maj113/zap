@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "Symbols.h"
-#include "Driver.h"
 #include "InputFiles.h"
 #include "InputSection.h"
 #include "OutputSections.h"

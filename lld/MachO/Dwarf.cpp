@@ -9,7 +9,6 @@
 #include "Dwarf.h"
 #include "InputFiles.h"
 #include "InputSection.h"
-#include "OutputSegment.h"
 
 #include <memory>
 

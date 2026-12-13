@@ -12,9 +12,7 @@
 #include "SyntheticSections.h"
 #include "Target.h"
 
-#include "lld/Common/ErrorHandler.h"
 #include "mach-o/compact_unwind_encoding.h"
-#include "llvm/BinaryFormat/MachO.h"
 
 using namespace llvm;
 using namespace llvm::MachO;

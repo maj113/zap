@@ -10,7 +10,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "COFFLinkerContext.h"
-#include "Symbols.h"
 #include "llvm/BinaryFormat/COFF.h"
 
 namespace lld::coff {

@@ -8,7 +8,6 @@
 
 #include "VPlanUtils.h"
 #include "LoopVectorizationPlanner.h"
-#include "VPlanAnalysis.h"
 #include "VPlanCFG.h"
 #include "VPlanDominatorTree.h"
 #include "VPlanPatternMatch.h"

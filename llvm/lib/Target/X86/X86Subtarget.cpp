@@ -12,7 +12,6 @@
 
 #include "X86Subtarget.h"
 #include "MCTargetDesc/X86BaseInfo.h"
-#include "X86.h"
 #include "X86MacroFusion.h"
 #include "X86TargetMachine.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"

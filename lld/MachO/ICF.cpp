@@ -7,11 +7,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "ICF.h"
-#include "ConcatOutputSection.h"
 #include "Config.h"
 #include "EhFrame.h"
 #include "InputSection.h"
-#include "SymbolTable.h"
 #include "Symbols.h"
 
 #include "lld/Common/CommonLinkerContext.h"

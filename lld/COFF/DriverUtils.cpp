@@ -14,7 +14,6 @@
 
 #include "COFFLinkerContext.h"
 #include "Driver.h"
-#include "Symbols.h"
 #include "lld/Common/Args.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"

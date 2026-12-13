@@ -10,7 +10,11 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/Analysis/AliasAnalysis.h"
+#include "llvm/ADT/PostOrderIterator.h"
+#include "llvm/Analysis/ProfileSummaryInfo.h"
+#include "llvm/Analysis/pch.h"
+#include "llvm/CodeGen/CallingConvLower.h"
+#include "llvm/CodeGen/LiveInterval.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
@@ -22,5 +26,6 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/IR/pch.h"
+#include "llvm/IR/DebugInfo.h"
 #include "llvm/Support/pch.h"
+#include "llvm/Target/TargetMachine.h"

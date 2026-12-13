@@ -16,7 +16,6 @@
 #include "AArch64MCTargetDesc.h"
 #include "AArch64AddressingModes.h"
 #include "llvm/MC/MCInst.h"
-#include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/TargetParser/AArch64TargetParser.h"

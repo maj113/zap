@@ -20,7 +20,6 @@
 #include "clang/Sema/Overload.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/Template.h"
-#include "llvm/ADT/ScopeExit.h"
 
 using namespace clang;
 
