@@ -13,7 +13,6 @@
 
 #include "TableGen.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/Main.h"
@@ -26,20 +25,8 @@
 
 using namespace llvm;
 
-static cl::OptionCategory PrintEnumsCat("Options for -print-enums");
-static cl::opt<std::string> Class("class",
-                                  cl::desc("Print Enum list for this class"),
-                                  cl::value_desc("class name"),
-                                  cl::cat(PrintEnumsCat));
-
 static void printRecords(const RecordKeeper &Records, raw_ostream &OS) {
   OS << Records; // No argument, dump all contents
-}
-
-static void printEnums(const RecordKeeper &Records, raw_ostream &OS) {
-  for (const Record *Rec : Records.getAllDerivedDefinitions(Class))
-    OS << Rec->getName() << ", ";
-  OS << "\n";
 }
 
 static void printSets(const RecordKeeper &Records, raw_ostream &OS) {
@@ -65,16 +52,12 @@ static TableGen::Emitter::Opt X[] = {
          [](const RecordKeeper &Records, raw_ostream &OS) {}),
      "Do nothing after parsing (useful for timing)"},
     {"dump-json", EmitJSON, "Dump all records as machine-readable JSON"},
-    {"print-enums", printEnums, "Print enum values for a class"},
     {"print-sets", printSets, "Print expanded sets for testing DAG exprs"},
 };
 
 int tblgen_main(int argc, char **argv) {
   InitLLVM X(argc, argv);
-  cl::ParseCommandLineOptions(argc, argv);
-
-  MultiFileTableGenMainFn MainFn = nullptr;
-  return TableGenMain(argv[0], MainFn);
+  return TableGenMain(argc, argv);
 }
 
 #ifndef __has_feature

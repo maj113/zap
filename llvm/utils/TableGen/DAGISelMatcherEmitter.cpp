@@ -21,11 +21,11 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/TinyPtrVector.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/LEB128.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/TableGen/Error.h"
+#include "llvm/TableGen/Main.h"
 #include "llvm/TableGen/Record.h"
 
 using namespace llvm;
@@ -36,17 +36,8 @@ enum {
   HistOpcWidth = 40,
 };
 
-static cl::OptionCategory DAGISelCat("Options for -gen-dag-isel");
-
-// To reduce generated source code size.
-static cl::opt<bool> OmitComments("omit-comments",
-                                  cl::desc("Do not generate comments"),
-                                  cl::init(false), cl::cat(DAGISelCat));
-
-static cl::opt<bool> InstrumentCoverage(
-    "instrument-coverage",
-    cl::desc("Generates tables to help identify patterns matched"),
-    cl::init(false), cl::cat(DAGISelCat));
+// Whether the tables identify the patterns they match (for coverage).
+static constexpr bool InstrumentCoverage = false;
 
 namespace {
 class MatcherTableEmitter {

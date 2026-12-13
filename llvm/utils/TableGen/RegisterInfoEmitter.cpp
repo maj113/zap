@@ -28,10 +28,8 @@
 #include "llvm/ADT/Twine.h"
 #include "llvm/CodeGenTypes/MachineValueType.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/FormatVariadic.h"
-#include "llvm/Support/Printable.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TableGen/CodeGenHelpers.h"
 #include "llvm/TableGen/Error.h"
@@ -51,13 +49,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "register-info-emitter"
-
-static cl::OptionCategory RegisterInfoCat("Options for -gen-register-info");
-
-static cl::opt<bool>
-    RegisterInfoDebug("register-info-debug", cl::init(false),
-                      cl::desc("Dump register information to help debugging"),
-                      cl::cat(RegisterInfoCat));
 
 namespace {
 
@@ -91,11 +82,6 @@ public:
 
   // run - Output the register file description.
   TableGenOutputFiles run(StringRef FilenamePrefix);
-
-  template <typename InfoTy, typename FnTy>
-  Printable printByHwMode(const InfoByHwMode<InfoTy> &Info, FnTy Func);
-
-  void debugDump(raw_ostream &OS);
 
 private:
   void EmitRegMapping(raw_ostream &OS, const std::deque<CodeGenRegister> &Regs,
@@ -2125,9 +2111,6 @@ TableGenOutputFiles RegisterInfoEmitter::run(StringRef FilenamePrefix) {
   raw_string_ostream TargetDescOS(TargetDesc);
   runTargetDesc(TargetDescOS, MainOS, FilenamePrefix);
 
-  if (RegisterInfoDebug)
-    debugDump(errs());
-
   // The suffixes should be in sync with the tablegen function in
   // llvm/cmake/modules/TableGen.cmake.
   return {std::move(Main),
@@ -2135,99 +2118,6 @@ TableGenOutputFiles RegisterInfoEmitter::run(StringRef FilenamePrefix) {
            {"MCDesc.inc", MCDesc},
            {"Header.inc", Header},
            {"TargetDesc.inc", TargetDesc}}};
-}
-
-template <typename InfoTy, typename FnTy>
-Printable RegisterInfoEmitter::printByHwMode(const InfoByHwMode<InfoTy> &Info,
-                                             FnTy Func) {
-  return Printable([&](raw_ostream &OS) {
-    if (Info.isSimple()) {
-      OS << Func(Info.getSimple());
-      return;
-    }
-
-    const CodeGenHwModes &CGH = Target.getHwModes();
-
-    OS << "{";
-    for (unsigned M = 0, E = CGH.getNumModeIds(); M != E; ++M)
-      OS << ' ' << CGH.getModeName(M, /*IncludeDefault=*/true) << ':'
-         << Func(Info.get(M));
-    OS << " }";
-  });
-}
-
-void RegisterInfoEmitter::debugDump(raw_ostream &OS) {
-  for (const CodeGenRegisterClass &RC : RegBank.getRegClasses()) {
-    OS << "RegisterClass " << RC.getName() << ":\n";
-    OS << "\tSpillSize: " << printByHwMode(RC.RSI, [](const RegSizeInfo &Info) {
-      return Info.SpillSize;
-    }) << '\n';
-    OS << "\tSpillAlignment: "
-       << printByHwMode(
-              RC.RSI,
-              [](const RegSizeInfo &Info) { return Info.SpillAlignment; })
-       << '\n';
-    OS << "\tNumRegs: " << RC.getMembers().size() << '\n';
-    OS << "\tLaneMask: " << PrintLaneMask(RC.LaneMask) << '\n';
-    OS << "\tHasDisjunctSubRegs: " << RC.HasDisjunctSubRegs << '\n';
-    OS << "\tCoveredBySubRegs: " << RC.CoveredBySubRegs << '\n';
-    OS << "\tAllocatable: " << RC.Allocatable << '\n';
-    OS << "\tAllocationPriority: " << unsigned(RC.AllocationPriority) << '\n';
-    OS << "\tWeight: " << RC.getWeight(RegBank) << '\n';
-    OS << "\tBaseClassOrder: " << RC.getBaseClassOrder() << '\n';
-    OS << "\tRegs:";
-    for (const CodeGenRegister *R : RC.getMembers()) {
-      OS << " " << R->getName();
-    }
-    OS << '\n';
-    OS << "\tSubClasses:";
-    const BitVector &SubClasses = RC.getSubClasses();
-    for (const CodeGenRegisterClass &SRC : RegBank.getRegClasses()) {
-      if (!SubClasses.test(SRC.EnumValue))
-        continue;
-      OS << " " << SRC.getName();
-    }
-    OS << '\n';
-    OS << "\tSuperClasses:";
-    for (const CodeGenRegisterClass *SRC : RC.getSuperClasses()) {
-      OS << " " << SRC->getName();
-    }
-    OS << '\n';
-    if (RC.Artificial)
-      OS << "\tArtificial: 1\n";
-  }
-
-  for (const CodeGenSubRegIndex &SRI : RegBank.getSubRegIndices()) {
-    OS << "SubRegIndex " << SRI.getName() << ":\n";
-    OS << "\tLaneMask: " << PrintLaneMask(SRI.LaneMask) << '\n';
-    OS << "\tAllSuperRegsCovered: " << SRI.AllSuperRegsCovered << '\n';
-    OS << "\tOffset: " << printByHwMode(SRI.Range, [](const SubRegRange &Info) {
-      return Info.Offset;
-    }) << '\n';
-    OS << "\tSize: " << printByHwMode(SRI.Range, [](const SubRegRange &Info) {
-      return Info.Size;
-    }) << '\n';
-    if (SRI.Artificial)
-      OS << "\tArtificial: 1\n";
-  }
-
-  for (const CodeGenRegister &R : RegBank.getRegisters()) {
-    OS << "Register " << R.getName() << ":\n";
-    OS << "\tCostPerUse: ";
-    for (const auto &Cost : R.CostPerUse)
-      OS << Cost << " ";
-    OS << '\n';
-    OS << "\tCoveredBySubregs: " << R.CoveredBySubRegs << '\n';
-    OS << "\tHasDisjunctSubRegs: " << R.HasDisjunctSubRegs << '\n';
-    for (auto &[SubIdx, SubReg] : R.getSubRegs()) {
-      OS << "\tSubReg " << SubIdx->getName() << " = " << SubReg->getName()
-         << '\n';
-    }
-    for (unsigned U : R.getNativeRegUnits())
-      OS << "\tRegUnit " << U << '\n';
-    if (R.Artificial)
-      OS << "\tArtificial: 1\n";
-  }
 }
 
 static TableGen::Emitter::MultiFileOptClass<RegisterInfoEmitter>
