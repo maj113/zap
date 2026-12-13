@@ -444,10 +444,10 @@ public:
     VisibilityForValue
   };
 
-  /// If visibility was explicitly specified for this
-  /// declaration, return that visibility.
-  std::optional<Visibility>
-  getExplicitVisibility(ExplicitVisibilityKind kind) const;
+  /// If visibility was explicitly specified for this declaration, store it in
+  /// \p Vis and return true.
+  bool getExplicitVisibility(ExplicitVisibilityKind kind,
+                             Visibility &Vis) const;
 
   /// True if the computed linkage is valid. Used for consistency
   /// checking. Should always return true.
