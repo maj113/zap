@@ -20,6 +20,8 @@
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace clang {
