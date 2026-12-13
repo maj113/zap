@@ -22,7 +22,6 @@
 #include "llvm/Demangle/Utility.h"
 
 #include <cctype>
-#include <cstdio>
 #include <optional>
 #include <string_view>
 #include <tuple>
@@ -2472,34 +2471,6 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
   return nodeListToNodeArray(Arena, Head, Count);
 }
 
-void Demangler::dumpBackReferences() {
-  std::printf("%d function parameter backreferences\n",
-              (int)Backrefs.FunctionParamCount);
-
-  // Create an output stream so we can render each type.
-  OutputBuffer OB;
-  for (size_t I = 0; I < Backrefs.FunctionParamCount; ++I) {
-    OB.setCurrentPosition(0);
-
-    TypeNode *T = Backrefs.FunctionParams[I];
-    T->output(OB, OF_Default);
-
-    std::string_view B = OB;
-    std::printf("  [%d] - %.*s\n", (int)I, (int)B.size(), B.data());
-  }
-  std::free(OB.getBuffer());
-
-  if (Backrefs.FunctionParamCount > 0)
-    std::printf("\n");
-  std::printf("%d name backreferences\n", (int)Backrefs.NamesCount);
-  for (size_t I = 0; I < Backrefs.NamesCount; ++I) {
-    std::printf("  [%d] - %.*s\n", (int)I, (int)Backrefs.Names[I]->Name.size(),
-                Backrefs.Names[I]->Name.data());
-  }
-  if (Backrefs.NamesCount > 0)
-    std::printf("\n");
-}
-
 std::optional<size_t>
 llvm::getArm64ECInsertionPointInMangledName(std::string_view MangledName) {
   std::string_view ProcessedName{MangledName};
@@ -2526,9 +2497,6 @@ char *llvm::microsoftDemangle(std::string_view MangledName, size_t *NMangled,
   SymbolNode *AST = D.parse(Name);
   if (!D.Error && NMangled)
     *NMangled = MangledName.size() - Name.size();
-
-  if (Flags & MSDF_DumpBackrefs)
-    D.dumpBackReferences();
 
   OutputFlags OF = OF_Default;
   if (Flags & MSDF_NoCallingConvention)
