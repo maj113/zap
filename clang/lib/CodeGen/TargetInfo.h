@@ -351,12 +351,6 @@ public:
   /// same, but whose layout may differ when used as argument passed by value
   virtual bool shouldEmitDWARFBitFieldSeparators() const { return false; }
 
-  /// Return the WebAssembly externref reference type.
-  virtual llvm::Type *getWasmExternrefReferenceType() const { return nullptr; }
-
-  /// Return the WebAssembly funcref reference type.
-  virtual llvm::Type *getWasmFuncrefReferenceType() const { return nullptr; }
-
   // Set the Branch Protection Attributes of the Function accordingly to the
   // BPI. Remove attributes that contradict with current BPI.
   static void

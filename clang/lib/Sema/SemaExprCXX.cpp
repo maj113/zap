@@ -944,18 +944,6 @@ bool Sema::CheckCXXThrowOperand(SourceLocation ThrowLoc,
     isPointer = true;
   }
 
-  // Cannot throw WebAssembly reference type.
-  if (Ty.isWebAssemblyReferenceType()) {
-    Diag(ThrowLoc, diag::err_wasm_reftype_tc) << 0 << E->getSourceRange();
-    return true;
-  }
-
-  // Cannot throw WebAssembly table.
-  if (isPointer && Ty.isWebAssemblyReferenceType()) {
-    Diag(ThrowLoc, diag::err_wasm_table_art) << 2 << E->getSourceRange();
-    return true;
-  }
-
   // Reject throwing of ptr's involving non-default address spaces runtimes
   // cannot perform cross-address-space conversions yet.
   if (isPointer && Ty.getAddressSpace() != LangAS::Default) {
@@ -5139,7 +5127,6 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
     break;
 
   case ICK_SVE_Vector_Conversion:
-  case ICK_RVV_Vector_Conversion:
     From = ImpCastExprToType(From, ToType, CK_BitCast, VK_PRValue,
                              /*BasePath=*/nullptr, CCK)
                .get();
@@ -5883,13 +5870,6 @@ QualType Sema::CXXCheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   // Neither is void.
   if (IsVectorConditional)
     return CheckVectorConditionalTypes(Cond, LHS, RHS, QuestionLoc);
-
-  // WebAssembly tables are not allowed as conditional LHS or RHS.
-  if (LTy->isWebAssemblyTableType() || RTy->isWebAssemblyTableType()) {
-    Diag(QuestionLoc, diag::err_wasm_table_conditional_expression)
-        << LHS.get()->getSourceRange() << RHS.get()->getSourceRange();
-    return QualType();
-  }
 
   // C++11 [expr.cond]p3
   //   Otherwise, if the second and third operand have different types, and

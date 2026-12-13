@@ -2787,16 +2787,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
     mangleArtificialTagType(TagTypeKind::Struct, "__mfp8", {"__clang"});
     break;
 
-#define WASM_REF_TYPE(InternalName, MangledName, Id, SingletonId, AS)          \
-  case BuiltinType::Id:                                                        \
-    mangleArtificialTagType(TagTypeKind::Struct, MangledName);                 \
-    mangleArtificialTagType(TagTypeKind::Struct, MangledName, {"__clang"});    \
-    break;
-
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-
-
-
   case BuiltinType::SveBool:
     Out << "$_CA";
     break;
@@ -2990,11 +2980,6 @@ void MicrosoftCXXNameMangler::mangleType(const BuiltinType *T, Qualifiers,
 
   case BuiltinType::SveCount:
     mangleArtificialTagType(TagTypeKind::Struct, "__SVCount_t", {"__clang"});
-    break;
-
-#define SPIRV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/SPIRVTypes.def"
-    Error(Range.getBegin(), "SPIR-V built-in type") << Range;
     break;
 
   // Issue an error for any type not explicitly handled.

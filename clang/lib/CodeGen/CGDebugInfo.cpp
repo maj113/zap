@@ -930,109 +930,6 @@ llvm::DIType *CGDebugInfo::CreateType(const BuiltinType *BT) {
       return DBuilder.createVectorType(/*Size*/ 0, Align, ElemTy,
                                        SubscriptArray, BitStride);
     }
-  // It doesn't make sense to generate debug info for PowerPC MMA vector types.
-  // So we return a safe type here to avoid generating an error.
-#define PPC_VECTOR_TYPE(Name, Id, size) \
-  case BuiltinType::Id:
-#include "clang/Basic/PPCTypes.def"
-    return CreateType(cast<const BuiltinType>(CGM.getContext().IntTy));
-
-#define RVV_TYPE(Name, Id, SingletonId) case BuiltinType::Id:
-#include "clang/Basic/RISCVVTypes.def"
-    {
-      ASTContext::BuiltinVectorTypeInfo Info =
-          CGM.getContext().getBuiltinVectorTypeInfo(BT);
-
-      unsigned ElementCount = Info.EC.getKnownMinValue();
-      unsigned SEW = CGM.getContext().getTypeSize(Info.ElementType);
-
-      bool Fractional = false;
-      unsigned LMUL;
-      unsigned NFIELDS = Info.NumVectors;
-      unsigned FixedSize = ElementCount * SEW;
-      if (Info.ElementType == CGM.getContext().BoolTy) {
-        // Mask type only occupies one vector register.
-        LMUL = 1;
-      } else if (FixedSize < 64) {
-        // In RVV scalable vector types, we encode 64 bits in the fixed part.
-        Fractional = true;
-        LMUL = 64 / FixedSize;
-      } else {
-        LMUL = FixedSize / 64;
-      }
-
-      // Element count = (VLENB / SEW) x LMUL x NFIELDS
-      SmallVector<uint64_t, 12> Expr(
-          // The DW_OP_bregx operation has two operands: a register which is
-          // specified by an unsigned LEB128 number, followed by a signed LEB128
-          // offset.
-          {llvm::dwarf::DW_OP_bregx, // Read the contents of a register.
-           4096 + 0xC22,             // RISC-V VLENB CSR register.
-           0, // Offset for DW_OP_bregx. It is dummy here.
-           llvm::dwarf::DW_OP_constu,
-           SEW / 8, // SEW is in bits.
-           llvm::dwarf::DW_OP_div, llvm::dwarf::DW_OP_constu, LMUL});
-      if (Fractional)
-        Expr.push_back(llvm::dwarf::DW_OP_div);
-      else
-        Expr.push_back(llvm::dwarf::DW_OP_mul);
-      // NFIELDS multiplier
-      if (NFIELDS > 1)
-        Expr.append({llvm::dwarf::DW_OP_constu, NFIELDS, llvm::dwarf::DW_OP_mul});
-      // Element max index = count - 1
-      Expr.append({llvm::dwarf::DW_OP_constu, 1, llvm::dwarf::DW_OP_minus});
-
-      auto *LowerBound =
-          llvm::ConstantAsMetadata::get(llvm::ConstantInt::getSigned(
-              llvm::Type::getInt64Ty(CGM.getLLVMContext()), 0));
-      auto *UpperBound = DBuilder.createExpression(Expr);
-      llvm::Metadata *Subscript = DBuilder.getOrCreateSubrange(
-          /*count*/ nullptr, LowerBound, UpperBound, /*stride*/ nullptr);
-      llvm::DINodeArray SubscriptArray = DBuilder.getOrCreateArray(Subscript);
-      llvm::DIType *ElemTy =
-          getOrCreateType(Info.ElementType, TheCU->getFile());
-
-      auto Align = getTypeAlignIfRequired(BT, CGM.getContext());
-      return DBuilder.createVectorType(/*Size=*/0, Align, ElemTy,
-                                       SubscriptArray);
-    }
-
-#define WASM_REF_TYPE(Name, MangledName, Id, SingletonId, AS)                  \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type,       \
-                                     MangledName, TheCU, TheCU->getFile(), 0); \
-    return SingletonId;                                                        \
-  }
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-#define AMDGPU_OPAQUE_PTR_TYPE(Name, Id, SingletonId, Width, Align, AS)        \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type, Name, \
-                                     TheCU, TheCU->getFile(), 0);              \
-    return SingletonId;                                                        \
-  }
-#define AMDGPU_NAMED_BARRIER_TYPE(Name, Id, SingletonId, Width, Align, Scope)  \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createBasicType(Name, Width, llvm::dwarf::DW_ATE_unsigned); \
-    return SingletonId;                                                        \
-  }
-#define AMDGPU_FEATURE_PREDICATE_TYPE(Name, Id, SingletonId, Width, Align)     \
-  case BuiltinType::Id: {                                                      \
-    if (!SingletonId)                                                          \
-      SingletonId =                                                            \
-          DBuilder.createBasicType(Name, Width, llvm::dwarf::DW_ATE_boolean);  \
-    return SingletonId;                                                        \
-  }
-#include "clang/Basic/AMDGPUTypes.def"
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  case BuiltinType::Id:                                                        \
-    return getOrCreateStructPtrType(Name, SingletonId);
-#include "clang/Basic/SPIRVTypes.def"
   case BuiltinType::UChar:
   case BuiltinType::Char_U:
     Encoding = llvm::dwarf::DW_ATE_unsigned_char;
@@ -1427,17 +1324,6 @@ llvm::DIType *CGDebugInfo::CreatePointerLikeType(llvm::dwarf::Tag Tag,
   }
 }
 
-llvm::DIType *CGDebugInfo::getOrCreateStructPtrType(StringRef Name,
-                                                    llvm::DIType *&Cache) {
-  if (Cache)
-    return Cache;
-  Cache = DBuilder.createForwardDecl(llvm::dwarf::DW_TAG_structure_type, Name,
-                                     TheCU, TheCU->getFile(), 0);
-  unsigned Size = CGM.getContext().getTypeSize(CGM.getContext().VoidPtrTy);
-  Cache = DBuilder.createPointerType(Cache, Size);
-  return Cache;
-}
-
 uint64_t CGDebugInfo::collectDefaultElementTypesForBlockPointer(
     const BlockPointerType *Ty, llvm::DIFile *Unit, llvm::DIDerivedType *DescTy,
     unsigned LineNo, SmallVectorImpl<llvm::Metadata *> &EltTys) {
@@ -1702,23 +1588,6 @@ static unsigned getDwarfCC(CallingConv CC, const llvm::Triple &T) {
     return llvm::dwarf::DW_CC_LLVM_M68kRTD;
   case CC_PreserveNone:
     return llvm::dwarf::DW_CC_LLVM_PreserveNone;
-  case CC_RISCVVectorCall:
-    return llvm::dwarf::DW_CC_LLVM_RISCVVectorCall;
-#define CC_VLS_CASE(ABI_VLEN) case CC_RISCVVLSCall_##ABI_VLEN:
-    CC_VLS_CASE(32)
-    CC_VLS_CASE(64)
-    CC_VLS_CASE(128)
-    CC_VLS_CASE(256)
-    CC_VLS_CASE(512)
-    CC_VLS_CASE(1024)
-    CC_VLS_CASE(2048)
-    CC_VLS_CASE(4096)
-    CC_VLS_CASE(8192)
-    CC_VLS_CASE(16384)
-    CC_VLS_CASE(32768)
-    CC_VLS_CASE(65536)
-#undef CC_VLS_CASE
-    return llvm::dwarf::DW_CC_LLVM_RISCVVLSCall;
   }
   return 0;
 }

@@ -11461,10 +11461,6 @@ Sema::CheckReturnValExpr(Expr *RetValExp, QualType lhsType,
           << FD << getLangOpts().CPlusPlus11;
     }
   }
-
-  if (RetValExp && RetValExp->getType()->isWebAssemblyTableType()) {
-    Diag(ReturnLoc, diag::err_wasm_table_art) << 1;
-  }
 }
 
 void Sema::CheckFloatComparison(SourceLocation Loc, const Expr *LHS,
@@ -13328,13 +13324,6 @@ void Sema::CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
                                      QualType(Source, 0)) ||
          ARM().areLaxCompatibleSveTypes(QualType(Target, 0),
                                         QualType(Source, 0))))
-      return;
-
-    if (Target->isRVVVLSBuiltinType() &&
-        (Context.areCompatibleRVVTypes(QualType(Target, 0),
-                                       QualType(Source, 0)) ||
-         Context.areLaxCompatibleRVVTypes(QualType(Target, 0),
-                                          QualType(Source, 0))))
       return;
 
     if (!isa<VectorType>(Target)) {
@@ -15412,13 +15401,6 @@ bool Sema::CheckParmsForFunctionDef(ArrayRef<ParmVarDecl *> Parameters,
           CheckShadowInheritedFields(Param->getLocation(), Param->getDeclName(),
                                      RD, /*DeclIsField*/ false);
       }
-    }
-
-    if (!Param->isInvalidDecl() &&
-        Param->getOriginalType()->isWebAssemblyTableType()) {
-      Param->setInvalidDecl();
-      HasInvalidParm = true;
-      Diag(Param->getLocation(), diag::err_wasm_table_as_function_parameter);
     }
   }
 

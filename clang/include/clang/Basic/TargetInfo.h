@@ -268,16 +268,7 @@ protected:
   unsigned HasAArch64ACLETypes : 1;
 
   LLVM_PREFERRED_TYPE(bool)
-  unsigned HasRISCVVTypes : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned AllowAMDGPUUnsafeFPAtomics : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
   unsigned HasUnalignedAccess : 1;
-
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned HasAMDGPUTypes : 1;
 
   std::optional<unsigned> MaxBitIntWidth;
 
@@ -1046,14 +1037,6 @@ public:
   /// Returns whether or not the AArch64 ACLE built-in types are
   /// available on this target.
   bool hasAArch64ACLETypes() const { return HasAArch64ACLETypes; }
-
-  /// Returns whether or not the AMDGPU built-in types are
-  /// available on this target.
-  bool hasAMDGPUTypes() const { return HasAMDGPUTypes; }
-
-  /// Returns whether or not the RISC-V V built-in types are
-  /// available on this target.
-  bool hasRISCVVTypes() const { return HasRISCVVTypes; }
 
   /// Returns whether the passed in string is a valid clobber in an
   /// inline asm statement.

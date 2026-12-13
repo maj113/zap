@@ -747,15 +747,6 @@ void JSONNodeDumper::VisitVectorType(const VectorType *VT) {
   case VectorKind::SveFixedLengthPredicate:
     JOS.attribute("vectorKind", "fixed-length sve predicate vector");
     break;
-  default:
-    assert(isRVVFixedLengthVectorKind(VT->getVectorKind()) &&
-           "unexpected vector kind");
-    JOS.attribute("vectorKind",
-                  (isRVVFixedLengthMaskVectorKind(VT->getVectorKind())
-                       ? "fixed-length rvv mask vector ratio "
-                       : "fixed-length rvv data vector lmul ") +
-                      getRVVFixedLengthString(VT->getVectorKind()).str());
-    break;
   }
 }
 

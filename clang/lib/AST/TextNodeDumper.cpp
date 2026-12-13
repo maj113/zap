@@ -1973,14 +1973,6 @@ void TextNodeDumper::VisitVectorType(const VectorType *T) {
   case VectorKind::SveFixedLengthPredicate:
     OS << " fixed-length sve predicate vector";
     break;
-  default:
-    assert(isRVVFixedLengthVectorKind(T->getVectorKind()) &&
-           "unexpected vector kind");
-    OS << (isRVVFixedLengthMaskVectorKind(T->getVectorKind())
-               ? " fixed-length rvv mask vector ratio "
-               : " fixed-length rvv data vector lmul ")
-       << getRVVFixedLengthString(T->getVectorKind());
-    break;
   }
   OS << " " << T->getNumElements();
 }

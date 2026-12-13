@@ -400,18 +400,6 @@ void Sema::Initialize() {
 #include "clang/Basic/AArch64ACLETypes.def"
   }
 
-  if (Context.getTargetInfo().hasRISCVVTypes()) {
-#define RVV_TYPE(Name, Id, SingletonId)                                        \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/RISCVVTypes.def"
-  }
-
-  if (Context.getTargetInfo().hasAMDGPUTypes()) {
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align)                       \
-  addImplicitTypedef(Name, Context.SingletonId);
-#include "clang/Basic/AMDGPUTypes.def"
-  }
-
   if (Context.getTargetInfo().hasBuiltinMSVaList()) {
     DeclarationName MSVaList = &Context.Idents.get("__builtin_ms_va_list");
     if (IdResolver.begin(MSVaList) == IdResolver.end())

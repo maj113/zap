@@ -1088,21 +1088,6 @@ enum PredefinedTypeIDs {
 // \brief SVE types with auto numeration
 #define SVE_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
 #include "clang/Basic/AArch64ACLETypes.def"
-// \brief  PowerPC MMA types with auto numeration
-#define PPC_VECTOR_TYPE(Name, Id, Size) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/PPCTypes.def"
-// \brief RISC-V V types with auto numeration
-#define RVV_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/RISCVVTypes.def"
-// \brief WebAssembly reference types with auto numeration
-#define WASM_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-// \brief AMDGPU types with auto numeration
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/AMDGPUTypes.def"
-// \brief SPIR-V types with auto numeration
-#define SPIRV_TYPE(Name, Id, SingletonId) PREDEF_TYPE_##Id##_ID,
-#include "clang/Basic/SPIRVTypes.def"
 
   /// C++26 std::meta::info type.
   PREDEF_TYPE_META_INFO_ID,

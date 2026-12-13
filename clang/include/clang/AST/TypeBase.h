@@ -1145,15 +1145,6 @@ public:
   /// Returns true if it is not a class or if the class might not be dynamic.
   bool mayBeNotDynamicClass() const;
 
-  /// Returns true if it is a WebAssembly Reference Type.
-  bool isWebAssemblyReferenceType() const;
-
-  /// Returns true if it is a WebAssembly Externref Type.
-  bool isWebAssemblyExternrefType() const;
-
-  /// Returns true if it is a WebAssembly Funcref Type.
-  bool isWebAssemblyFuncrefType() const;
-
   /// Returns true if it is a OverflowBehaviorType of Wrap kind.
   bool isWrapType() const;
 
@@ -2495,17 +2486,6 @@ public:
   /// Returns true for SVE scalable vector types.
   bool isSVESizelessBuiltinType() const;
 
-  /// Returns true for RVV scalable vector types.
-  bool isRVVSizelessBuiltinType() const;
-
-  /// Check if this is a WebAssembly Externref Type.
-  bool isWebAssemblyExternrefType() const;
-
-  /// Returns true if this is a WebAssembly table type: either an array of
-  /// reference types, or a pointer to a reference type (which can only be
-  /// created by array to pointer decay).
-  bool isWebAssemblyTableType() const;
-
   /// Determines if this is a sizeless type supported by the
   /// 'arm_sve_vector_bits' type attribute, which can be applied to a single
   /// SVE vector or predicate, excluding tuple types such as svint32x4_t.
@@ -2515,16 +2495,6 @@ public:
   /// This is used to represent fixed-length SVE vectors created with the
   /// 'arm_sve_vector_bits' type attribute as VectorType.
   QualType getSveEltType(const ASTContext &Ctx) const;
-
-  /// Determines if this is a sizeless type supported by the
-  /// 'riscv_rvv_vector_bits' type attribute, which can be applied to a single
-  /// RVV vector or mask.
-  bool isRVVVLSBuiltinType() const;
-
-  /// Returns the representative type for the element of an RVV builtin type.
-  /// This is used to represent fixed-length RVV vectors created with the
-  /// 'riscv_rvv_vector_bits' type attribute as VectorType.
-  QualType getRVVEltType(const ASTContext &Ctx) const;
 
   /// Returns the representative type for the element of a sizeless vector
   /// builtin type.
@@ -2771,19 +2741,10 @@ public:
   bool isMetaInfoType() const;                  // C++26 std::meta::info
   bool isBitIntType() const;                    // Bit-precise integer type
 
-#define SPIRV_TYPE(Name, Id, SingletonId) bool is##Id##Type() const;
-#include "clang/Basic/SPIRVTypes.def"
-
   /// Determines if this type, which must satisfy
   /// isObjCLifetimeType(), is implicitly __unsafe_unretained rather
   /// than implicitly __strong.
   bool isObjCARCImplicitlyUnretainedType() const;
-
-  /// Check if the type is the AMDGPU named barrier type, or an array thereof.
-  bool isAMDGPUNamedBarrierType() const;
-  /// Check if the type is the AMDGPU named barrier type/a RecordType of a named
-  /// barrier wrapper, or an array thereof.
-  bool isAMDGPUNamedBarrierTypeOrWrapper() const;
 
   /// Return the implicit lifetime for this type, which must not be dependent.
   Qualifiers::ObjCLifetime getObjCARCImplicitLifetime() const;
@@ -3203,21 +3164,6 @@ public:
 // SVE Types
 #define SVE_TYPE(Name, Id, SingletonId) Id,
 #include "clang/Basic/AArch64ACLETypes.def"
-// PPC MMA Types
-#define PPC_VECTOR_TYPE(Name, Id, Size) Id,
-#include "clang/Basic/PPCTypes.def"
-// RVV Types
-#define RVV_TYPE(Name, Id, SingletonId) Id,
-#include "clang/Basic/RISCVVTypes.def"
-// WebAssembly reference types
-#define WASM_TYPE(Name, Id, SingletonId) Id,
-#include "clang/Basic/WebAssemblyReferenceTypes.def"
-// AMDGPU types
-#define AMDGPU_TYPE(Name, Id, SingletonId, Width, Align) Id,
-#include "clang/Basic/AMDGPUTypes.def"
-// SPIRV types
-#define SPIRV_TYPE(Name, Id, SingletonId) Id,
-#include "clang/Basic/SPIRVTypes.def"
 // All other builtin types
 #define BUILTIN_TYPE(Id, SingletonId) Id,
 #define LAST_BUILTIN_TYPE(Id) LastKind = Id
@@ -4196,142 +4142,7 @@ enum class VectorKind {
 
   /// is AArch64 SVE fixed-length predicate vector
   SveFixedLengthPredicate,
-
-  /// is RISC-V RVV fixed-length data vector
-  RVVFixedLengthData_MF8,
-  RVVFixedLengthData_MF4,
-  RVVFixedLengthData_MF2,
-  RVVFixedLengthData_M1,
-  RVVFixedLengthData_M2,
-  RVVFixedLengthData_M4,
-  RVVFixedLengthData_M8,
-
-  /// is RISC-V RVV fixed-length mask vector of vbool<R>_t; the _<L> kinds
-  /// have only L lanes in a single byte
-  RVVFixedLengthMaskRatio1,
-  RVVFixedLengthMaskRatio1_1,
-  RVVFixedLengthMaskRatio1_2,
-  RVVFixedLengthMaskRatio1_4,
-  RVVFixedLengthMaskRatio2,
-  RVVFixedLengthMaskRatio2_1,
-  RVVFixedLengthMaskRatio2_2,
-  RVVFixedLengthMaskRatio2_4,
-  RVVFixedLengthMaskRatio4,
-  RVVFixedLengthMaskRatio4_1,
-  RVVFixedLengthMaskRatio4_2,
-  RVVFixedLengthMaskRatio4_4,
-  RVVFixedLengthMaskRatio8,
-  RVVFixedLengthMaskRatio8_1,
-  RVVFixedLengthMaskRatio8_2,
-  RVVFixedLengthMaskRatio8_4,
-  RVVFixedLengthMaskRatio16,
-  RVVFixedLengthMaskRatio16_1,
-  RVVFixedLengthMaskRatio16_2,
-  RVVFixedLengthMaskRatio16_4,
-  RVVFixedLengthMaskRatio32,
-  RVVFixedLengthMaskRatio32_1,
-  RVVFixedLengthMaskRatio32_2,
-  RVVFixedLengthMaskRatio32_4,
-  RVVFixedLengthMaskRatio64,
-  RVVFixedLengthMaskRatio64_1,
-  RVVFixedLengthMaskRatio64_2,
-  RVVFixedLengthMaskRatio64_4
 };
-
-// The helpers below rely on the order of the RVV fixed-length kinds:
-// RVVFixedLengthData_MF8 .. _M8 by LMUL, then RVVFixedLengthMaskRatio<R>,
-// <R>_1, <R>_2 and <R>_4 for R = 1 .. 64.
-static_assert(unsigned(VectorKind::RVVFixedLengthData_M1) ==
-                      unsigned(VectorKind::RVVFixedLengthData_MF8) + 3 &&
-                  unsigned(VectorKind::RVVFixedLengthData_M8) ==
-                      unsigned(VectorKind::RVVFixedLengthData_MF8) + 6,
-              "unexpected order of the RVV fixed-length data vector kinds");
-static_assert(unsigned(VectorKind::RVVFixedLengthMaskRatio1_4) ==
-                      unsigned(VectorKind::RVVFixedLengthMaskRatio1) + 3 &&
-                  unsigned(VectorKind::RVVFixedLengthMaskRatio2) ==
-                      unsigned(VectorKind::RVVFixedLengthMaskRatio1) + 4 &&
-                  unsigned(VectorKind::RVVFixedLengthMaskRatio64_4) ==
-                      unsigned(VectorKind::RVVFixedLengthMaskRatio1) + 27,
-              "unexpected order of the RVV fixed-length mask vector kinds");
-
-/// True if \p VK is one of the RVV fixed-length data vector kinds, i.e. a
-/// riscv_rvv_vector_bits typedef of a data (non-mask) RVV type.
-inline bool isRVVFixedLengthDataVectorKind(VectorKind VK) {
-  return VK >= VectorKind::RVVFixedLengthData_MF8 &&
-         VK <= VectorKind::RVVFixedLengthData_M8;
-}
-
-/// Return log2 of the LMUL recorded in an RVV fixed-length data vector kind:
-/// MF8 -> -3, ..., M1 -> 0, ..., M8 -> 3.
-inline int getRVVFixedLengthDataLMulLog2(VectorKind VK) {
-  assert(isRVVFixedLengthDataVectorKind(VK) &&
-         "not an RVV fixed-length data vector kind");
-  return int(VK) - int(VectorKind::RVVFixedLengthData_M1);
-}
-
-/// Inverse of getRVVFixedLengthDataLMulLog2().
-inline VectorKind getRVVFixedLengthDataVectorKind(int LMulLog2) {
-  assert(LMulLog2 >= -3 && LMulLog2 <= 3 &&
-         "LMUL out of range for an RVV type");
-  return VectorKind(int(VectorKind::RVVFixedLengthData_M1) + LMulLog2);
-}
-
-/// True if \p VK is one of the RVV fixed-length mask vector kinds, i.e. a
-/// riscv_rvv_vector_bits typedef of a vbool<R>_t type.
-inline bool isRVVFixedLengthMaskVectorKind(VectorKind VK) {
-  return VK >= VectorKind::RVVFixedLengthMaskRatio1 &&
-         VK <= VectorKind::RVVFixedLengthMaskRatio64_4;
-}
-
-/// Return log2 of the R of the vbool<R>_t type recorded in an RVV fixed-length
-/// mask vector kind: Ratio1 -> 0, Ratio2 -> 1, ..., Ratio64 -> 6.
-inline unsigned getRVVFixedLengthMaskRatioLog2(VectorKind VK) {
-  assert(isRVVFixedLengthMaskVectorKind(VK) &&
-         "not an RVV fixed-length mask vector kind");
-  return (unsigned(VK) - unsigned(VectorKind::RVVFixedLengthMaskRatio1)) / 4;
-}
-
-/// True if \p VK is one of the RVV fixed-length data or mask vector kinds.
-inline bool isRVVFixedLengthVectorKind(VectorKind VK) {
-  return isRVVFixedLengthDataVectorKind(VK) ||
-         isRVVFixedLengthMaskVectorKind(VK);
-}
-
-/// Return the LMUL of an RVV fixed-length data vector kind, "mf8" .. "m8", or
-/// the ratio of a mask vector kind, "1" .. "64".
-inline StringRef getRVVFixedLengthString(VectorKind VK) {
-  if (isRVVFixedLengthDataVectorKind(VK)) {
-    static constexpr const char *LMuls[] = {"mf8", "mf4", "mf2", "m1",
-                                            "m2",  "m4",  "m8"};
-    return LMuls[getRVVFixedLengthDataLMulLog2(VK) + 3];
-  }
-  static constexpr const char *Ratios[] = {"1",  "2",  "4", "8",
-                                           "16", "32", "64"};
-  return Ratios[getRVVFixedLengthMaskRatioLog2(VK)];
-}
-
-/// Return the number of lanes (1, 2 or 4) of an RVV fixed-length mask vector
-/// kind that fits in less than one byte, or 0 if its lanes fill whole bytes.
-inline unsigned getRVVFixedLengthMaskSubByteLanes(VectorKind VK) {
-  assert(isRVVFixedLengthMaskVectorKind(VK) &&
-         "not an RVV fixed-length mask vector kind");
-  unsigned Col =
-      (unsigned(VK) - unsigned(VectorKind::RVVFixedLengthMaskRatio1)) % 4;
-  return Col ? 1u << (Col - 1) : 0;
-}
-
-/// Inverse of getRVVFixedLengthMaskRatioLog2() and
-/// getRVVFixedLengthMaskSubByteLanes().
-inline VectorKind getRVVFixedLengthMaskVectorKind(unsigned RatioLog2,
-                                                  unsigned SubByteLanes) {
-  assert(RatioLog2 < 7 && "ratio out of range for an RVV mask type");
-  assert((SubByteLanes == 0 || SubByteLanes == 1 || SubByteLanes == 2 ||
-          SubByteLanes == 4) &&
-         "unexpected sub-byte lane count");
-  unsigned Col = SubByteLanes == 0 ? 0 : llvm::Log2_32(SubByteLanes) + 1;
-  return VectorKind(unsigned(VectorKind::RVVFixedLengthMaskRatio1) +
-                    RatioLog2 * 4 + Col);
-}
 
 /// Represents a GCC generic vector type. This type is created using
 /// __attribute__((vector_size(n)), where "n" specifies the vector size in
@@ -4360,13 +4171,6 @@ public:
 
   VectorKind getVectorKind() const {
     return VectorKind(VectorTypeBits.VecKind);
-  }
-
-  /// Return the number of lanes of an RVV fixed-length mask vector. Its
-  /// elements are bytes, but each lane is a single bit.
-  unsigned getRVVFixedLengthMaskLanes() const {
-    unsigned SubByteLanes = getRVVFixedLengthMaskSubByteLanes(getVectorKind());
-    return SubByteLanes ? SubByteLanes : getNumElements() * 8;
   }
 
   void Profile(llvm::FoldingSetNodeID &ID) {
@@ -8729,12 +8533,6 @@ inline bool Type::isDecltypeType() const {
 inline bool Type::isBitIntType() const {
   return isa<BitIntType>(CanonicalType);
 }
-
-#define SPIRV_TYPE(Name, Id, SingletonId)                                      \
-  inline bool Type::is##Id##Type() const {                                     \
-    return isSpecificBuiltinType(BuiltinType::Id);                             \
-  }
-#include "clang/Basic/SPIRVTypes.def"
 
 inline bool Type::isTemplateTypeParmType() const {
   return isa<TemplateTypeParmType>(CanonicalType);
