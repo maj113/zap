@@ -980,11 +980,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
                                        BracedCastResult, InvalidAsDeclSpec);
     }
 
-    // Check for need to substitute AltiVec __vector keyword
-    // for "vector" identifier.
-    if (TryAltiVecVectorToken())
-      return TPResult::True;
-
     const Token &Next = NextToken();
     // In 'foo bar', 'foo' is always a type name.
     if (Next.is(tok::identifier))
@@ -1177,10 +1172,6 @@ Parser::isCXXDeclarationSpecifier(ImplicitTypenameContext AllowImplicitTypename,
 
     // Borland
   case tok::kw___pascal:
-    return TPResult::True;
-
-    // AltiVec
-  case tok::kw___vector:
     return TPResult::True;
 
   case tok::kw_this: {

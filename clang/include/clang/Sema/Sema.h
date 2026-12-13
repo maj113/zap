@@ -2403,19 +2403,6 @@ public:
   void CheckCompatibleReinterpretCast(QualType SrcType, QualType DestType,
                                       bool IsDereference, SourceRange Range);
 
-  // Checks that the vector type should be initialized from a scalar
-  // by splatting the value rather than populating a single element.
-  // This is the case for AltiVecVector types as well as with
-  // AltiVecPixel and AltiVecBool when -faltivec-src-compat=xl is specified.
-  bool ShouldSplatAltivecScalarInCast(const VectorType *VecTy);
-
-  // Checks if the -faltivec-src-compat=gcc option is specified.
-  // If so, AltiVecVector, AltiVecBool and AltiVecPixel types are
-  // treated the same way as they are when trying to initialize
-  // these vectors on gcc (an error is emitted).
-  bool CheckAltivecInitFromScalar(SourceRange R, QualType VecTy,
-                                  QualType SrcTy);
-
   ExprResult BuildCStyleCastExpr(SourceLocation LParenLoc, TypeSourceInfo *Ty,
                                  SourceLocation RParenLoc, Expr *Op);
 
@@ -7203,7 +7190,6 @@ public:
   /// Check for operands with placeholder types and complain if found.
   /// Returns ExprError() if there was an error and no recovery was possible.
   ExprResult CheckPlaceholderExpr(Expr *E);
-  bool CheckVecStepExpr(Expr *E);
 
   /// Check the constraints on expression operands to unary type expression
   /// and type traits.
@@ -7308,13 +7294,8 @@ public:
   /// except the final cast and returning the kind required.
   CastKind PrepareScalarCast(ExprResult &src, QualType destType);
 
-  /// Build an altivec literal.
-  ExprResult BuildVectorLiteral(SourceLocation LParenLoc,
-                                SourceLocation RParenLoc, Expr *E,
-                                TypeSourceInfo *TInfo);
-
-  /// This is not an AltiVec-style cast or or C++ direct-initialization, so turn
-  /// the ParenListExpr into a sequence of comma binary operators.
+  /// This is not a C++ direct-initialization, so turn the ParenListExpr into
+  /// a sequence of comma binary operators.
   ExprResult MaybeConvertParenListExprToParenExpr(Scope *S, Expr *ME);
 
   ExprResult ActOnCompoundLiteral(SourceLocation LParenLoc, ParsedType Ty,
@@ -7666,7 +7647,6 @@ public:
   /// type checking for vector binary operators.
   QualType CheckVectorOperands(ExprResult &LHS, ExprResult &RHS,
                                SourceLocation Loc, bool IsCompAssign,
-                               bool AllowBothBool, bool AllowBoolConversion,
                                bool AllowBoolOperation);
 
   /// Return a signed ext_vector_type that is of identical size and number of
@@ -7731,9 +7711,6 @@ public:
   /// Is this a legal conversion between two types, one of which is
   /// known to be a vector type?
   bool isLaxVectorConversion(QualType srcType, QualType destType);
-
-  // This returns true if at least one of the types is an altivec vector.
-  bool anyAltivecTypes(QualType srcType, QualType destType);
 
   // type checking C++ declaration initializers (C++ [dcl.init]).
 

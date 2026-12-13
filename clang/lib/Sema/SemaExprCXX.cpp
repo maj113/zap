@@ -5720,10 +5720,9 @@ QualType Sema::CheckVectorConditionalTypes(ExprResult &Cond, ExprResult &LHS,
                                                /*IsCompAssign*/ false,
                                                ArithConvKind::Conditional);
     else
-      ResultType = CheckVectorOperands(
-          LHS, RHS, QuestionLoc, /*isCompAssign*/ false, /*AllowBothBool*/ true,
-          /*AllowBoolConversions*/ false,
-          /*AllowBoolOperation*/ true);
+      ResultType = CheckVectorOperands(LHS, RHS, QuestionLoc,
+                                       /*isCompAssign*/ false,
+                                       /*AllowBoolOperation*/ true);
     if (ResultType.isNull())
       return {};
   } else {
@@ -6013,8 +6012,6 @@ QualType Sema::CXXCheckConditionalOperands(ExprResult &Cond, ExprResult &LHS,
   // Extension: conditional operator involving vector types.
   if (LTy->isVectorType() || RTy->isVectorType())
     return CheckVectorOperands(LHS, RHS, QuestionLoc, /*isCompAssign*/ false,
-                               /*AllowBothBool*/ true,
-                               /*AllowBoolConversions*/ false,
                                /*AllowBoolOperation*/ false);
 
   //   -- The second and third operands have arithmetic or enumeration type;

@@ -4130,8 +4130,6 @@ void CXXNameMangler::mangleAArch64FixedSveVectorType(
 //                                    <extended element type>
 //                         ::= Dv [<dimension expression>] _ <element type>
 // <extended element type> ::= <element type>
-//                         ::= p # AltiVec vector pixel
-//                         ::= b # Altivec vector bool
 void CXXNameMangler::mangleType(const VectorType *T) {
   if ((T->getVectorKind() == VectorKind::Neon ||
        T->getVectorKind() == VectorKind::NeonPoly)) {
@@ -4150,12 +4148,7 @@ void CXXNameMangler::mangleType(const VectorType *T) {
     return;
   }
   Out << "Dv" << T->getNumElements() << '_';
-  if (T->getVectorKind() == VectorKind::AltiVecPixel)
-    Out << 'p';
-  else if (T->getVectorKind() == VectorKind::AltiVecBool)
-    Out << 'b';
-  else
-    mangleType(T->getElementType());
+  mangleType(T->getElementType());
 }
 
 void CXXNameMangler::mangleType(const DependentVectorType *T) {
@@ -4179,12 +4172,7 @@ void CXXNameMangler::mangleType(const DependentVectorType *T) {
   Out << "Dv";
   mangleExpression(T->getSizeExpr());
   Out << '_';
-  if (T->getVectorKind() == VectorKind::AltiVecPixel)
-    Out << 'p';
-  else if (T->getVectorKind() == VectorKind::AltiVecBool)
-    Out << 'b';
-  else
-    mangleType(T->getElementType());
+  mangleType(T->getElementType());
 }
 
 void CXXNameMangler::mangleType(const ExtVectorType *T) {
@@ -5210,7 +5198,6 @@ recurse:
 
     case UETT_CountOf:
     case UETT_VectorElements:
-    case UETT_VecStep:
     case UETT_PtrAuthTypeDiscriminator:
     case UETT_DataSizeOf: {
       DiagnosticsEngine &Diags = Context.getDiags();

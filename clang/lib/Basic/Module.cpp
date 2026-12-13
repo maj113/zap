@@ -96,7 +96,6 @@ static bool isPlatformEnvironment(const TargetInfo &Target, StringRef Feature) {
 static bool hasFeature(StringRef Feature, const LangOptions &LangOpts,
                        const TargetInfo &Target) {
   bool HasFeature = llvm::StringSwitch<bool>(Feature)
-                        .Case("altivec", LangOpts.AltiVec)
                         .Case("blocks", LangOpts.Blocks)
                         .Case("coroutines", LangOpts.Coroutines)
                         .Case("cplusplus", LangOpts.CPlusPlus)
@@ -118,7 +117,6 @@ static bool hasFeature(StringRef Feature, const LangOptions &LangOpts,
                         .Case("opencl", false)
                         .Case("reflection", LangOpts.Reflection)
                         .Case("tls", Target.isTLSSupported())
-                        .Case("zvector", LangOpts.ZVector)
                         .Default(Target.hasFeature(Feature) ||
                                  isPlatformEnvironment(Target, Feature));
   if (!HasFeature)

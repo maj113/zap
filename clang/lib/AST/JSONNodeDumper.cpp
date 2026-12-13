@@ -726,15 +726,6 @@ void JSONNodeDumper::VisitVectorType(const VectorType *VT) {
   switch (VT->getVectorKind()) {
   case VectorKind::Generic:
     break;
-  case VectorKind::AltiVecVector:
-    JOS.attribute("vectorKind", "altivec");
-    break;
-  case VectorKind::AltiVecPixel:
-    JOS.attribute("vectorKind", "altivec pixel");
-    break;
-  case VectorKind::AltiVecBool:
-    JOS.attribute("vectorKind", "altivec bool");
-    break;
   case VectorKind::Neon:
     JOS.attribute("vectorKind", "neon");
     break;

@@ -1322,17 +1322,6 @@ public:
                 ParsedAttributes *Attrs = nullptr);
 
 private:
-  /// Ident_vector, Ident_bool, Ident_Bool - cached IdentifierInfos for "vector"
-  /// and "bool" fast comparison.  Only present if AltiVec or ZVector are
-  /// enabled.
-  IdentifierInfo *Ident_vector;
-  IdentifierInfo *Ident_bool;
-  IdentifierInfo *Ident_Bool;
-
-  /// Ident_pixel - cached IdentifierInfos for "pixel" fast comparison.
-  /// Only present if AltiVec enabled.
-  IdentifierInfo *Ident_pixel;
-
   /// Identifier for "introduced".
   IdentifierInfo *Ident_introduced;
 
@@ -1363,40 +1352,6 @@ private:
 
   /// Factory object for creating ParsedAttr objects.
   AttributeFactory AttrFactory;
-
-  /// TryAltiVecToken - Check for context-sensitive AltiVec identifier tokens,
-  /// replacing them with the non-context-sensitive keywords.  This returns
-  /// true if the token was replaced.
-  bool TryAltiVecToken(DeclSpec &DS, SourceLocation Loc, const char *&PrevSpec,
-                       unsigned &DiagID, bool &isInvalid) {
-    if (!getLangOpts().AltiVec && !getLangOpts().ZVector)
-      return false;
-
-    if (Tok.getIdentifierInfo() != Ident_vector &&
-        Tok.getIdentifierInfo() != Ident_bool &&
-        Tok.getIdentifierInfo() != Ident_Bool &&
-        (!getLangOpts().AltiVec || Tok.getIdentifierInfo() != Ident_pixel))
-      return false;
-
-    return TryAltiVecTokenOutOfLine(DS, Loc, PrevSpec, DiagID, isInvalid);
-  }
-
-  /// TryAltiVecVectorToken - Check for context-sensitive AltiVec vector
-  /// identifier token, replacing it with the non-context-sensitive __vector.
-  /// This returns true if the token was replaced.
-  bool TryAltiVecVectorToken() {
-    if ((!getLangOpts().AltiVec && !getLangOpts().ZVector) ||
-        Tok.getIdentifierInfo() != Ident_vector)
-      return false;
-    return TryAltiVecVectorTokenOutOfLine();
-  }
-
-  /// TryAltiVecVectorTokenOutOfLine - Out of line body that should only be
-  /// called from TryAltiVecVectorToken.
-  bool TryAltiVecVectorTokenOutOfLine();
-  bool TryAltiVecTokenOutOfLine(DeclSpec &DS, SourceLocation Loc,
-                                const char *&PrevSpec, unsigned &DiagID,
-                                bool &isInvalid);
 
   void ParseLexedTypeAttribute(LateParsedTypeAttribute &LA,
                                ParsedAttributes &OutAttrs);
@@ -4035,10 +3990,6 @@ private:
   ///         typeof-specifier-argument:
   ///           expression
   ///           type-name
-  ///
-  /// [AltiVec] vec_step built-in function:
-  ///           vec_step ( expressions )
-  ///           vec_step ( type-name )
   /// \endverbatim
   ExprResult ParseExprAfterUnaryExprOrTypeTrait(const Token &OpTok,
                                                 bool &isCastExpr,

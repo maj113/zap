@@ -1327,15 +1327,6 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
     if (S.getLangOpts().Freestanding)
       S.Diag(DS.getTypeSpecComplexLoc(), diag::ext_freestanding_complex);
     Result = Context.getComplexType(Result);
-  } else if (DS.isTypeAltiVecVector()) {
-    unsigned typeSize = static_cast<unsigned>(Context.getTypeSize(Result));
-    assert(typeSize > 0 && "type size for vector must be greater than 0 bits");
-    VectorKind VecKind = VectorKind::AltiVecVector;
-    if (DS.isTypeAltiVecPixel())
-      VecKind = VectorKind::AltiVecPixel;
-    else if (DS.isTypeAltiVecBool())
-      VecKind = VectorKind::AltiVecBool;
-    Result = Context.getVectorType(Result, 128/typeSize, VecKind);
   }
 
   // _Imaginary was a feature of C99 through C23 but was never supported in

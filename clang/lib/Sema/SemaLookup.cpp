@@ -5108,12 +5108,6 @@ std::unique_ptr<TypoCorrectionConsumer> Sema::makeTypoCorrectionConsumer(
       locs->second.count(TypoName.getLoc()))
     return nullptr;
 
-  // Don't try to correct the identifier "vector" when in AltiVec mode.
-  // TODO: Figure out why typo correction misbehaves in this case, fix it, and
-  // remove this workaround.
-  if ((getLangOpts().AltiVec || getLangOpts().ZVector) && Typo->isStr("vector"))
-    return nullptr;
-
   // Provide a stop gap for files that are just seriously broken.  Trying
   // to correct all typos can turn into a HUGE performance penalty, causing
   // some files to take minutes to get rejected by the parser.
