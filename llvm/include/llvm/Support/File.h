@@ -14,6 +14,8 @@
 #ifndef LLVM_SUPPORT_FILE_H
 #define LLVM_SUPPORT_FILE_H
 
+#include "llvm/Support/Compiler.h"
+
 namespace llvm::sys::fs {
 
 /// This class wraps the platform specific file handle/descriptor type to
