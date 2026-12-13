@@ -7,8 +7,8 @@
 //===----------------------------------------------------------------------===//
 /// \file
 ///
-/// This file contains an interface for creating legacy passes to print out IR
-/// in various granularities.
+/// This file declares the helper that prints an LLVM value name without its
+/// prefix.
 ///
 //===----------------------------------------------------------------------===//
 
@@ -16,18 +16,10 @@
 #define LLVM_IR_IRPRINTINGPASSES_H
 
 #include "llvm/Support/Compiler.h"
-#include <string>
 
 namespace llvm {
 class raw_ostream;
 class StringRef;
-class FunctionPass;
-class Pass;
-
-/// Create and return a pass that prints functions to the specified
-/// \c raw_ostream as they are processed.
-LLVM_ABI FunctionPass *createPrintFunctionPass(raw_ostream &OS,
-                                               const std::string &Banner = "");
 
 /// Print out a name of an LLVM value without any prefixes.
 ///

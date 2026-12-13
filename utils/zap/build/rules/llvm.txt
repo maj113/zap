@@ -73,7 +73,7 @@ library LLVMCore llvm/lib/IR/ AbstractCallSite AsmWriter Attributes BasicBlock B
     BundleAttributes Comdat ConcurrentIRPhase ConstantFold ConstantFPRange ConstantRange ConstantRangeList Constants
     ConvergenceVerifier CycleInfo DIBuilder DataLayout DebugInfo DebugInfoMetadata DIExpressionOptimizer
     DebugProgramInstruction DebugLoc DiagnosticHandler DiagnosticInfo DiagnosticPrinter Dominators EHPersonalities
-    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder IRPrintingPasses SSAContext InlineAsm
+    FPEnv Function GCStrategy GVMaterializer Globals Intrinsics IRBuilder SSAContext InlineAsm
     Instruction Instructions IntrinsicInst LLVMContext LLVMContextImpl LegacyPassManager MDBuilder
     MemoryModelRelaxationAnnotations Mangler Metadata Module Operator PatternMatch ParallelFunctionPassAdaptor Pass
     PassInstrumentation PassManager PassRegistry ProfDataUtils ProfileSummary ReplaceConstant Type

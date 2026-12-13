@@ -131,8 +131,6 @@ defm : BoolField<"misched-postra", "false",
 // FIXME: remove this after switching to NPM.
 defm : BoolField<"print-after-isel", "false",
   "Print machine instrs after ISel">;
-defm : BoolField<"print-isel-input", "false",
-  "Print LLVM IR input to isel pass">;
 defm : BoolField<"print-regusage", "false",
   "Print register usage details collected for IPRA">;
 defm : OptionalBoolField<"regalloc-fast-tied",
