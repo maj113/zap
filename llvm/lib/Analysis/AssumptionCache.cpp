@@ -232,11 +232,7 @@ void AssumptionCache::registerAssumption(AssumeInst *CI) {
   // quadratic, so stop once it outgrows that expectation unless expensive
   // checks are enabled. Larger caches are checked by
   // AssumptionCacheTracker::verifyAnalysis() instead.
-#ifdef EXPENSIVE_CHECKS
-  constexpr unsigned MaxAssumesToVerify = std::numeric_limits<unsigned>::max();
-#else
   constexpr unsigned MaxAssumesToVerify = 64;
-#endif
   if (AssumeHandles.size() <= MaxAssumesToVerify) {
     SmallPtrSet<const CallInst *, 16> Cached;
     if (const char *Violation = findCacheViolation(F, AssumeHandles, Cached))

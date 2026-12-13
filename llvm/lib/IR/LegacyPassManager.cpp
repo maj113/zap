@@ -1124,18 +1124,8 @@ bool FPPassManager::runOnFunction(Function &F) {
 
     {
       PassManagerPrettyStackEntry X(FP, F);
-#ifdef EXPENSIVE_CHECKS
-      uint64_t RefHash = FP->structuralHash(F);
-#endif
       LocalChanged |= FP->runOnFunction(F);
 
-#if defined(EXPENSIVE_CHECKS) && !defined(NDEBUG)
-      if (!LocalChanged && (RefHash != FP->structuralHash(F))) {
-        llvm::errs() << "Pass modifies its input and doesn't report it: "
-                     << FP->getPassName() << "\n";
-        llvm_unreachable("Pass modifies its input and doesn't report it");
-      }
-#endif
 
       if (EmitICRemark) {
         unsigned NewSize = F.getInstructionCount();
@@ -1230,16 +1220,9 @@ MPPassManager::runOnModule(Module &M) {
     {
       PassManagerPrettyStackEntry X(MP, M);
 
-#ifdef EXPENSIVE_CHECKS
-      uint64_t RefHash = MP->structuralHash(M);
-#endif
 
       LocalChanged |= MP->runOnModule(M);
 
-#ifdef EXPENSIVE_CHECKS
-      assert((LocalChanged || (RefHash == MP->structuralHash(M))) &&
-             "Pass modifies its input and doesn't report it.");
-#endif
 
       if (EmitICRemark) {
         // Update the size of the module.

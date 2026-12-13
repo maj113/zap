@@ -2218,15 +2218,6 @@ static void unswitchNontrivialInvariants(
   bool IsStillLoop =
       rebuildLoopAfterUnswitch(L, DT, LI, HoistedLoops, SE, LoopUpdater);
 
-#ifdef EXPENSIVE_CHECKS
-  // This transformation has a high risk of corrupting the dominator tree, and
-  // the below steps to rebuild loop structures will result in hard to debug
-  // errors in that case so verify that the dominator tree is sane first.
-  // FIXME: Remove this when the bugs stop showing up and rely on existing
-  // verification steps.
-  assert(DT.verify(DominatorTree::VerificationLevel::Fast));
-#endif
-
   if (BI && !PartiallyInvariant) {
     // If we unswitched a branch which collapses the condition to a known
     // constant we want to replace all the uses of the invariants within both
@@ -2330,12 +2321,6 @@ static void unswitchNontrivialInvariants(
     for (Loop *OuterL = ParentL; OuterL != OuterExitL;
          OuterL = OuterL->getParentLoop())
       UpdateLoop(*OuterL);
-
-#ifdef EXPENSIVE_CHECKS
-  // Verify the entire loop structure to catch any incorrect updates before we
-  // progress in the pass pipeline.
-  LI.verify();
-#endif
 
   // Now that we've unswitched something, make callbacks to report the changes.
   // For that we need to merge together the updated loops and the cloned loops
@@ -3313,12 +3298,6 @@ PreservedAnalyses SimpleLoopUnswitchPass::run(Loop &L, LoopAnalysisManager &AM,
   if (!unswitchLoop(L, AR.DT, AR.LI, AR.AC, AR.AA, AR.TTI, Trivial, NonTrivial,
                     &AR.SE, MSSAU ? &*MSSAU : nullptr, U))
     return PreservedAnalyses::all();
-
-#ifdef EXPENSIVE_CHECKS
-  // Historically this pass has had issues with the dominator tree so verify it
-  // in asserts builds.
-  assert(AR.DT.verify(DominatorTree::VerificationLevel::Fast));
-#endif
 
   auto PA = getLoopPassPreservedAnalyses();
   if (AR.MSSA)

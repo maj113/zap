@@ -454,7 +454,7 @@ public:
     }
 
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
     /// Verify invariants about the SCC.
     ///
     /// This will attempt to validate all of the basic invariants within an
@@ -580,7 +580,7 @@ public:
     }
 
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
     /// Verify invariants about the RefSCC and all its SCCs.
     ///
     /// This will attempt to validate all of the invariants *within* the
@@ -870,7 +870,7 @@ public:
   LLVM_ABI LazyCallGraph(LazyCallGraph &&G);
   LLVM_ABI LazyCallGraph &operator=(LazyCallGraph &&RHS);
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
   /// Verify that every RefSCC is valid.
   void verify();
 #endif

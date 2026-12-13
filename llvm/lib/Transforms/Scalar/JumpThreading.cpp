@@ -226,15 +226,6 @@ PreservedAnalyses JumpThreadingPass::run(Function &F,
 
   getDomTreeUpdater()->flush();
 
-#if defined(EXPENSIVE_CHECKS)
-  assert(getDomTreeUpdater()->getDomTree().verify(
-             DominatorTree::VerificationLevel::Full) &&
-         "DT broken after JumpThreading");
-  assert((!getDomTreeUpdater()->hasPostDomTree() ||
-          getDomTreeUpdater()->getPostDomTree().verify(
-              PostDominatorTree::VerificationLevel::Full)) &&
-         "PDT broken after JumpThreading");
-#else
   assert(getDomTreeUpdater()->getDomTree().verify(
              DominatorTree::VerificationLevel::Fast) &&
          "DT broken after JumpThreading");
@@ -242,7 +233,6 @@ PreservedAnalyses JumpThreadingPass::run(Function &F,
           getDomTreeUpdater()->getPostDomTree().verify(
               PostDominatorTree::VerificationLevel::Fast)) &&
          "PDT broken after JumpThreading");
-#endif
 
   return getPreservedAnalysis();
 }

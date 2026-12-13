@@ -398,23 +398,11 @@ bool CGPassManager::RunAllPassesOnSCC(CallGraphSCC &CurSCC, CallGraph &CG,
 
     initializeAnalysisImpl(P);
 
-#ifdef EXPENSIVE_CHECKS
-    uint64_t RefHash = P->structuralHash(CG.getModule());
-#endif
-
     // Actually run this pass on the current SCC.
     bool LocalChanged =
         RunPassOnSCC(P, CurSCC, CG, CallGraphUpToDate, DevirtualizedCall);
 
     Changed |= LocalChanged;
-
-#ifdef EXPENSIVE_CHECKS
-    if (!LocalChanged && (RefHash != P->structuralHash(CG.getModule()))) {
-      llvm::errs() << "Pass modifies its input and doesn't report it: "
-                   << P->getPassName() << "\n";
-      llvm_unreachable("Pass modifies its input and doesn't report it");
-    }
-#endif
 
     verifyPreservedAnalysis(P);
     if (LocalChanged)

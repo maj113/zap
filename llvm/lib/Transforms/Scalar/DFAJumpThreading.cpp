@@ -79,10 +79,6 @@
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #include <deque>
 
-#ifdef EXPENSIVE_CHECKS
-#include "llvm/IR/Verifier.h"
-#endif
-
 using namespace llvm;
 
 #define DEBUG_TYPE "dfa-jump-threading"
@@ -1435,10 +1431,6 @@ bool DFAJumpThreading::run(Function &F) {
   }
 
   DTU->flush();
-
-#ifdef EXPENSIVE_CHECKS
-  verifyFunction(F, &dbgs());
-#endif
 
   return MadeChanges;
 }

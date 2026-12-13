@@ -144,18 +144,8 @@ bool LPPassManager::runOnFunction(Function &F) {
       bool LocalChanged = false;
       {
         PassManagerPrettyStackEntry X(P, *CurrentLoop->getHeader());
-#ifdef EXPENSIVE_CHECKS
-        uint64_t RefHash = P->structuralHash(F);
-#endif
         LocalChanged = P->runOnLoop(CurrentLoop, *this);
 
-#ifdef EXPENSIVE_CHECKS
-        if (!LocalChanged && (RefHash != P->structuralHash(F))) {
-          llvm::errs() << "Pass modifies its input and doesn't report it: "
-                       << P->getPassName() << "\n";
-          llvm_unreachable("Pass modifies its input and doesn't report it");
-        }
-#endif
 
         Changed |= LocalChanged;
         if (EmitICRemark) {

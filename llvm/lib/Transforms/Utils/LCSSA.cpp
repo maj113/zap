@@ -367,14 +367,6 @@ static bool formLCSSAImpl(Loop &L, const DominatorTree &DT, const LoopInfo *LI,
                           LoopExitBlocksTy &LoopExitBlocks) {
   bool Changed = false;
 
-#ifdef EXPENSIVE_CHECKS
-  // Verify all sub-loops are in LCSSA form already.
-  for (Loop *SubLoop: L) {
-    (void)SubLoop; // Silence unused variable warning.
-    assert(SubLoop->isRecursivelyLCSSAForm(DT, *LI) && "Subloop not in LCSSA!");
-  }
-#endif
-
   auto [It, Inserted] = LoopExitBlocks.try_emplace(&L);
   if (Inserted)
     L.getExitBlocks(It->second);

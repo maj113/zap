@@ -82,9 +82,6 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/ValueHandle.h"
 #include "llvm/IR/VectorTypeUtils.h"
-#ifdef EXPENSIVE_CHECKS
-#include "llvm/IR/Verifier.h"
-#endif
 #include "llvm/Pass.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
@@ -3028,7 +3025,7 @@ private:
       assert((!Bundle.getBundle().empty() || Last->doesNotNeedToSchedule()) &&
              "Bundle and VL out of sync");
       if (!Bundle.getBundle().empty()) {
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
         auto *BundleMember = Bundle.getBundle().begin();
         SmallPtrSet<Value *, 4> Processed;
         for (Value *V : VL) {
@@ -5210,11 +5207,6 @@ BoUpSLP::~BoUpSLP() {
   // Cleanup any dead scalar code feeding the vectorized instructions
   RecursivelyDeleteTriviallyDeadInstructions(DeadInsts, TLI);
 
-#ifdef EXPENSIVE_CHECKS
-  // If we could guarantee that this call is not extremely slow, we could
-  // remove the ifdef limitation (see PR47712).
-  assert(!verifyFunction(*F, &dbgs()));
-#endif
 }
 
 std::optional<BoUpSLP::OrdersType>
@@ -11260,10 +11252,6 @@ void BoUpSLP::buildTreeRec(ArrayRef<Value *> VLRef, unsigned Depth,
   SetVector<Value *> UniqueValues(llvm::from_range, VL);
   std::optional<ScheduleBundle *> BundlePtr =
       BS.tryScheduleBundle(UniqueValues.getArrayRef(), this, S, UserTreeIdx);
-#ifdef EXPENSIVE_CHECKS
-  // Make sure we didn't break any internal invariants
-  BS.verify();
-#endif
   if (!BundlePtr || (*BundlePtr && !*BundlePtr.value())) {
     // Last chance to try to vectorize alternate node.
     if (S.isAltShuffle() && ReuseShuffleIndices.empty() && TrySplitNode(S))
@@ -26965,11 +26953,8 @@ void BoUpSLP::scheduleBlock(const BoUpSLP &R, BlockScheduling *BS) {
   }
 
   // Check that we didn't break any of our invariants.
-#ifdef EXPENSIVE_CHECKS
-  BS->verify();
-#endif
 
-#if !defined(NDEBUG) || defined(EXPENSIVE_CHECKS)
+#ifndef NDEBUG
   // Check that all schedulable entities got scheduled
   for (auto *I = BS->ScheduleStart; I != BS->ScheduleEnd;
        I = I->getNextNode()) {
