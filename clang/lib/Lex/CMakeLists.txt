@@ -18,7 +18,6 @@ add_clang_library(clangLex
   ModuleMapFile.cpp
   PPCaching.cpp
   PPCallbacks.cpp
-  PPConditionalDirectiveRecord.cpp
   PPDirectives.cpp
   PPExpressions.cpp
   PPLexerChange.cpp
