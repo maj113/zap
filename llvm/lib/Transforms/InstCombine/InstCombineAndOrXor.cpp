@@ -1670,10 +1670,10 @@ Instruction *InstCombinerImpl::canonicalizeConditionalNegationViaMathToSelect(
   assert(I.getOpcode() == BinaryOperator::Xor && "Only for xor!");
   Value *Cond, *X;
   // As per complexity ordering, `xor` is not commutative here.
-  if (!match(&I, m_c_BinOp(m_OneUse(m_Value()), m_Value())) ||
-      !match(I.getOperand(1), m_SExt(m_Value(Cond))) ||
+  if (!match(I.getOperand(1), m_SExt(m_Value(Cond))) ||
       !Cond->getType()->isIntOrIntVectorTy(1) ||
-      !match(I.getOperand(0), m_c_Add(m_SExt(m_Specific(Cond)), m_Value(X))))
+      !match(I.getOperand(0), m_c_Add(m_SExt(m_Specific(Cond)), m_Value(X))) ||
+      !(I.getOperand(0)->hasOneUse() || I.getOperand(1)->hasOneUse()))
     return nullptr;
   return createSelectInstWithUnknownProfile(
       Cond, Builder.CreateNeg(X, X->getName() + ".neg"), X);
@@ -1958,10 +1958,10 @@ static Instruction *foldAndToXor(BinaryOperator &I,
   // (A | ~B) & (B | ~A) --> ~(A ^ B)
   // (~B | A) & (~A | B) --> ~(A ^ B)
   // (~B | A) & (B | ~A) --> ~(A ^ B)
-  if (Op0->hasOneUse() || Op1->hasOneUse())
-    if (match(&I, m_BinOp(m_c_Or(m_Value(A), m_Not(m_Value(B))),
-                          m_c_Or(m_Not(m_Deferred(A)), m_Deferred(B)))))
-      return BinaryOperator::CreateNot(Builder.CreateXor(A, B));
+  if (match(&I, m_BinOp(m_c_Or(m_Value(A), m_Not(m_Value(B))),
+                        m_c_Or(m_Not(m_Deferred(A)), m_Deferred(B)))) &&
+      (Op0->hasOneUse() || Op1->hasOneUse()))
+    return BinaryOperator::CreateNot(Builder.CreateXor(A, B));
 
   return nullptr;
 }
@@ -1976,18 +1976,18 @@ static Instruction *foldOrToXor(BinaryOperator &I,
   // Operand complexity canonicalization guarantees that the 'and' is Op0.
   // (A & B) | ~(A | B) --> ~(A ^ B)
   // (A & B) | ~(B | A) --> ~(A ^ B)
-  if (Op0->hasOneUse() || Op1->hasOneUse())
-    if (match(Op0, m_And(m_Value(A), m_Value(B))) &&
-        match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B)))))
-      return BinaryOperator::CreateNot(Builder.CreateXor(A, B));
+  if (match(Op0, m_And(m_Value(A), m_Value(B))) &&
+      match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B)))) &&
+      (Op0->hasOneUse() || Op1->hasOneUse()))
+    return BinaryOperator::CreateNot(Builder.CreateXor(A, B));
 
   // Operand complexity canonicalization guarantees that the 'xor' is Op0.
   // (A ^ B) | ~(A | B) --> ~(A & B)
   // (A ^ B) | ~(B | A) --> ~(A & B)
-  if (Op0->hasOneUse() || Op1->hasOneUse())
-    if (match(Op0, m_Xor(m_Value(A), m_Value(B))) &&
-        match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B)))))
-      return BinaryOperator::CreateNot(Builder.CreateAnd(A, B));
+  if (match(Op0, m_Xor(m_Value(A), m_Value(B))) &&
+      match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B)))) &&
+      (Op0->hasOneUse() || Op1->hasOneUse()))
+    return BinaryOperator::CreateNot(Builder.CreateAnd(A, B));
 
   // (A & ~B) | (~A & B) --> A ^ B
   // (A & ~B) | (B & ~A) --> A ^ B
@@ -2315,10 +2315,8 @@ static Instruction *
 foldBitwiseLogicWithIntrinsics(BinaryOperator &I,
                                InstCombiner::BuilderTy &Builder) {
   assert(I.isBitwiseLogicOp() && "Should and/or/xor");
-  if (!I.getOperand(0)->hasOneUse())
-    return nullptr;
   IntrinsicInst *X = dyn_cast<IntrinsicInst>(I.getOperand(0));
-  if (!X)
+  if (!X || !X->hasOneUse())
     return nullptr;
 
   IntrinsicInst *Y = dyn_cast<IntrinsicInst>(I.getOperand(1));
@@ -4804,19 +4802,17 @@ static Instruction *foldXorToXor(BinaryOperator &I,
                       m_c_And(m_Not(m_Deferred(A)), m_Deferred(B)))))
     return BinaryOperator::CreateXor(A, B);
 
-  // For the remaining cases we need to get rid of one of the operands.
-  if (!Op0->hasOneUse() && !Op1->hasOneUse())
-    return nullptr;
-
   // (A | B) ^ ~(A & B) -> ~(A ^ B)
   // (A | B) ^ ~(B & A) -> ~(A ^ B)
   // (A & B) ^ ~(A | B) -> ~(A ^ B)
   // (A & B) ^ ~(B | A) -> ~(A ^ B)
   // Complexity sorting ensures the not will be on the right side.
-  if ((match(Op0, m_Or(m_Value(A), m_Value(B))) &&
-       match(Op1, m_Not(m_c_And(m_Specific(A), m_Specific(B))))) ||
-      (match(Op0, m_And(m_Value(A), m_Value(B))) &&
-       match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B))))))
+  // These need to get rid of one of the operands.
+  if (((match(Op0, m_Or(m_Value(A), m_Value(B))) &&
+        match(Op1, m_Not(m_c_And(m_Specific(A), m_Specific(B))))) ||
+       (match(Op0, m_And(m_Value(A), m_Value(B))) &&
+        match(Op1, m_Not(m_c_Or(m_Specific(A), m_Specific(B)))))) &&
+      (Op0->hasOneUse() || Op1->hasOneUse()))
     return BinaryOperator::CreateNot(Builder.CreateXor(A, B));
 
   return nullptr;

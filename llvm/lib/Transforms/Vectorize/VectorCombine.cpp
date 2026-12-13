@@ -3182,7 +3182,8 @@ bool VectorCombine::foldShufflesOfLengthChangingShuffles(Instruction &I) {
     // "shuffle trunk', (shuffle y, undef)"
     ArrayRef<int> OuterMask;
     Value *OuterV0, *OuterV1;
-    if (ChainLength != 0 && !Trunk->hasOneUse())
+    // m_Shuffle below matches only instructions.
+    if (ChainLength != 0 && (!isa<Instruction>(Trunk) || !Trunk->hasOneUse()))
       break;
     if (!match(Trunk, m_Shuffle(m_Value(OuterV0), m_Value(OuterV1),
                                 m_Mask(OuterMask))))
