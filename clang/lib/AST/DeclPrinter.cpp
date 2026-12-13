@@ -669,7 +669,8 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
   std::string Proto;
 
   if (Policy.FullyQualifiedName) {
-    Proto += D->getQualifiedNameAsString();
+    llvm::raw_string_ostream OS(Proto);
+    D->printQualifiedName(OS);
   } else {
     llvm::raw_string_ostream OS(Proto);
     if (!Policy.SuppressScope)

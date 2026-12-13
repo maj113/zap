@@ -50,12 +50,6 @@ public:
            (F->getArgSize() + (sizeof(Block) * F->getNumWrittenParams()));
   }
 
-  std::string getName() const {
-    if (!Func)
-      return "Bottom frame";
-    return Func->getName();
-  }
-
   /// Invokes the destructors for a scope.
   void destroy(unsigned Idx);
   void enableLocal(unsigned Offset);

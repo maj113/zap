@@ -6525,9 +6525,11 @@ static void DiagnosedUnqualifiedCallsToStdFunctions(Sema &S,
   if (BuiltinID != Builtin::BImove && BuiltinID != Builtin::BIforward)
     return;
 
+  SmallString<32> Name;
+  llvm::raw_svector_ostream OS(Name);
+  FD->printQualifiedName(OS);
   S.Diag(DRE->getLocation(), diag::warn_unqualified_call_to_std_cast_function)
-      << FD->getQualifiedNameAsString()
-      << FixItHint::CreateInsertion(DRE->getLocation(), "std::");
+      << Name.str() << FixItHint::CreateInsertion(DRE->getLocation(), "std::");
 }
 
 ExprResult Sema::ActOnCallExpr(Scope *Scope, Expr *Fn, SourceLocation LParenLoc,
