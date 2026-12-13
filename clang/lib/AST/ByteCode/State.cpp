@@ -9,7 +9,6 @@
 #include "State.h"
 #include "Frame.h"
 #include "Source.h"
-#include "clang/AST/CXXInheritance.h"
 #include "clang/AST/OptionalDiagnostic.h"
 
 using namespace clang;

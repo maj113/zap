@@ -8,7 +8,6 @@
 #include "../ExprConstShared.h"
 #include "Boolean.h"
 #include "Char.h"
-#include "EvalEmitter.h"
 #include "Interp.h"
 #include "InterpBuiltinBitCast.h"
 #include "InterpHelpers.h"

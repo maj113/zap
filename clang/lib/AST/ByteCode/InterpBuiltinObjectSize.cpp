@@ -9,7 +9,6 @@
 // Implementation of the frontend part of the __builtin_object_size and
 // __builtin_dynamic_object_size builtins.
 
-#include "InterpHelpers.h"
 #include "Pointer.h"
 #include "Record.h"
 #include "clang/AST/RecordLayout.h"
