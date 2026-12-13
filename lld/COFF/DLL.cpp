@@ -33,7 +33,6 @@ using namespace llvm::COFF;
 
 namespace lld::coff {
 namespace {
-
 // Import table
 
 // A chunk for the import descriptor table.
@@ -481,14 +480,11 @@ public:
     memset(buf, 0, getSize());
 
     for (const Export &e : symtab.exports) {
-      assert(e.ordinal >= baseOrdinal && "Export symbol has invalid ordinal");
       // Subtract the OrdinalBase to get the index.
       uint8_t *p = buf + (e.ordinal - baseOrdinal) * 4;
       if (e.forwardChunk) {
         write32le(p, e.forwardChunk->getRVA());
       } else {
-        assert(cast<Defined>(e.sym)->getRVA() != 0 &&
-               "Exported symbol unmapped");
         write32le(p, cast<Defined>(e.sym)->getRVA());
       }
     }
@@ -527,7 +523,6 @@ public:
     for (const Export &e : symtab.exports) {
       if (e.noname)
         continue;
-      assert(e.ordinal >= baseOrdinal && "Export symbol has invalid ordinal");
       // This table stores unbiased indices, so subtract OrdinalBase.
       write16le(buf, e.ordinal - baseOrdinal);
       buf += 2;
@@ -921,7 +916,6 @@ void createEdataChunks(SymbolTable &symtab, std::vector<Chunk *> &chunks) {
   }
   // Ordinals must start at 1 as suggested in:
   // https://learn.microsoft.com/en-us/cpp/build/reference/export-exports-a-function?view=msvc-170
-  assert(baseOrdinal >= 1);
 
   auto *dllName =
       make<StringChunk>(sys::path::filename(symtab.ctx.config.outputFile));

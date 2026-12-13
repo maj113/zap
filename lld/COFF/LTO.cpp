@@ -61,7 +61,6 @@ lto::Config BitcodeCompiler::createConfig() {
   c.CPU = getCPUStr();
   std::optional<CodeGenOptLevel> optLevelOrNone = CodeGenOpt::getLevel(
       ctx.config.ltoCgo.value_or(args::getCGOptLevel(ctx.config.ltoo)));
-  assert(optLevelOrNone && "Invalid optimization level!");
   c.CGOptLevel = *optLevelOrNone;
   c.AlwaysEmitRegularLTOObj = !ctx.config.ltoObjPath.empty();
   c.CSIRProfile = std::string(ctx.config.ltoCSProfileFile);

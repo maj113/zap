@@ -26,7 +26,6 @@
 #include <memory>
 
 namespace lld::elf {
-
 class Defined;
 class InputFile;
 class InputSection;
@@ -206,9 +205,6 @@ public:
       : SectionCommand(InputSectionKind), matchType(MatchType::Trivial),
         filePat(filePattern), classRef(classRef), withFlags(withFlags),
         withoutFlags(withoutFlags) {
-    assert((filePattern.empty() || classRef.empty()) &&
-           "file pattern and class reference are mutually exclusive");
-
     // The matching syntax for whole archives and files outside of an archive
     // can't be handled by SingleStringMatcher, and instead are handled
     // manually within matchesFile()

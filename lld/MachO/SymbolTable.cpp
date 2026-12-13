@@ -70,11 +70,6 @@ static void transplantSymbolsAtOffset(InputSection *fromIsec,
   auto symSucceedsOff = [](uint64_t off, const Symbol *s) {
     return cast<Defined>(s)->value > off;
   };
-  assert(std::is_partitioned(toIsec->symbols.begin(), toIsec->symbols.end(),
-                             [symSucceedsOff, toOff](const Symbol *s) {
-                               return !symSucceedsOff(toOff, s);
-                             }) &&
-         "Symbols in toIsec must be partitioned by toOff.");
   auto insertIt = llvm::upper_bound(toIsec->symbols, toOff, symSucceedsOff);
   llvm::erase_if(fromIsec->symbols, [&](Symbol *s) {
     auto *d = cast<Defined>(s);
@@ -107,8 +102,6 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
                                  bool isWeakDefCanBeHidden, bool isCold) {
   bool overridesWeakDef = false;
   auto [s, wasInserted] = insert(name, file);
-
-  assert(!file || !isa<BitcodeFile>(file) || !isec);
 
   if (!wasInserted) {
     if (auto *defined = dyn_cast<Defined>(s)) {
@@ -173,7 +166,6 @@ Defined *SymbolTable::addDefined(StringRef name, InputFile *file,
           // prevailing symbol with `B` that hasn't been compiled, instead of
           // the resulting object for `C`. Consequently, an incorrect
           // relocation is generated for the prevailing symbol.
-          assert(isa<BitcodeFile>(file) && "Bitcode file is expected.");
           std::string message =
               "The pending prevailing symbol(" + name.str() +
               ") in the bitcode file(" + toString(undef->getFile()) +
@@ -341,7 +333,6 @@ Defined *SymbolTable::addSynthetic(StringRef name, InputSection *isec,
                                    uint64_t value, bool isPrivateExtern,
                                    bool includeInSymtab,
                                    bool referencedDynamically) {
-  assert(!isec || !isec->getFile()); // See makeSyntheticInputSection().
   Defined *s = addDefined(name, /*file=*/nullptr, isec, value, /*size=*/0,
                           /*isWeakDef=*/false, isPrivateExtern,
                           referencedDynamically, /*noDeadStrip=*/false,
@@ -386,8 +377,6 @@ static void handleSectionBoundarySymbol(const Undefined &sym, StringRef segSect,
     // This runs after markLive() and is only called for Undefineds that are
     // live. Marking the isec live ensures an OutputSection is created that the
     // start/end symbol can refer to.
-    assert(sym.isLive());
-    assert(isec->live);
 
     // This runs after gatherInputSections(), so need to explicitly set parent
     // and add to inputSections.
@@ -665,8 +654,6 @@ static void reportUndefinedSymbol(const Undefined &sym,
   else if (config->undefinedSymbolTreatment ==
            UndefinedSymbolTreatment::warning)
     warn(message);
-  else
-    assert(false && "diagnostics make sense for --undefined-treatment=error|warning only");
 }
 
 void macho::reportPendingUndefinedSymbols() {

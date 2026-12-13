@@ -25,7 +25,6 @@
 #include <string>
 
 namespace lld::coff {
-
 using llvm::COFF::IMAGE_FILE_MACHINE_UNKNOWN;
 using llvm::COFF::WindowsSubsystem;
 using llvm::StringRef;
@@ -214,9 +213,6 @@ struct Configuration {
 
   // Used for /order.
   llvm::StringMap<int> order;
-
-  // Used for /lldmap.
-  std::string lldmapFile;
 
   // Used for /map.
   std::string mapFile;

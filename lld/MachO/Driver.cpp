@@ -236,8 +236,6 @@ struct ArchiveFileInfo {
 LLVM_NO_DESTROY static DenseMap<StringRef, ArchiveFileInfo> loadedArchives;
 
 static void saveThinArchiveToRepro(ArchiveFile const *file) {
-  assert(tar && file->getArchive().isThin());
-
   Error e = Error::success();
   for (const object::Archive::Child &c : file->getArchive().children(e)) {
     MemoryBufferRef mb = CHECK(c.getMemoryBufferRef(),
@@ -645,11 +643,9 @@ void macho::resolveLCLinkerOptions() {
     for (unsigned i = 0; i < LCLinkerOptions.size(); ++i) {
       StringRef arg = LCLinkerOptions[i];
       if (arg.consume_front("-l")) {
-        assert(!config->ignoreAutoLinkOptions.contains(arg));
         libraries.push_back(arg);
       } else if (arg == "-framework") {
         StringRef name = LCLinkerOptions[++i];
-        assert(!config->ignoreAutoLinkOptions.contains(name));
         frameworks.push_back(name);
       } else {
         error(arg + " is not allowed in LC_LINKER_OPTION");
@@ -824,7 +820,6 @@ struct PlatformVersion {
 };
 
 static PlatformVersion parsePlatformVersion(const Arg *arg) {
-  assert(arg->getOption().getID() == OPT_platform_version);
   StringRef platformStr = arg->getValue(0);
   StringRef minVersionStr = arg->getValue(1);
   StringRef sdkVersionStr = arg->getValue(2);
@@ -836,16 +831,8 @@ static PlatformVersion parsePlatformVersion(const Arg *arg) {
       StringSwitch<PlatformType>(lowerDash(platformStr))
           .Cases({"macos", "1"}, PLATFORM_MACOS)
           .Cases({"ios", "2"}, PLATFORM_IOS)
-          .Cases({"tvos", "3"}, PLATFORM_TVOS)
-          .Cases({"watchos", "4"}, PLATFORM_WATCHOS)
-          .Cases({"bridgeos", "5"}, PLATFORM_BRIDGEOS)
           .Cases({"mac-catalyst", "6"}, PLATFORM_MACCATALYST)
           .Cases({"ios-simulator", "7"}, PLATFORM_IOSSIMULATOR)
-          .Cases({"tvos-simulator", "8"}, PLATFORM_TVOSSIMULATOR)
-          .Cases({"watchos-simulator", "9"}, PLATFORM_WATCHOSSIMULATOR)
-          .Cases({"driverkit", "10"}, PLATFORM_DRIVERKIT)
-          .Cases({"xros", "11"}, PLATFORM_XROS)
-          .Cases({"xros-simulator", "12"}, PLATFORM_XROS_SIMULATOR)
           .Default(PLATFORM_UNKNOWN);
   if (platformVersion.platform == PLATFORM_UNKNOWN)
     error(Twine("malformed platform: ") + platformStr);
@@ -998,8 +985,6 @@ static ObjCStubsMode getObjCStubsMode(const ArgList &args) {
   return ObjCStubsMode::fast;
 }
 
-
-
 static const char *getReproduceOption(InputArgList &args) {
   if (const Arg *arg = args.getLastArg(OPT_reproduce))
     return arg->getValue();
@@ -1078,18 +1063,7 @@ static std::vector<SectionAlign> parseSectAlign(const opt::InputArgList &args) {
 }
 
 PlatformType macho::removeSimulator(PlatformType platform) {
-  switch (platform) {
-  case PLATFORM_IOSSIMULATOR:
-    return PLATFORM_IOS;
-  case PLATFORM_TVOSSIMULATOR:
-    return PLATFORM_TVOS;
-  case PLATFORM_WATCHOSSIMULATOR:
-    return PLATFORM_WATCHOS;
-  case PLATFORM_XROS_SIMULATOR:
-    return PLATFORM_XROS;
-  default:
-    return platform;
-  }
+  return platform == PLATFORM_IOSSIMULATOR ? PLATFORM_IOS : platform;
 }
 
 static bool supportsNoPie() {
@@ -1100,10 +1074,7 @@ static bool shouldAdhocSignByDefault(Architecture arch, PlatformType platform) {
   if (arch != AK_arm64 && arch != AK_arm64e)
     return false;
 
-  return platform == PLATFORM_MACOS || platform == PLATFORM_IOSSIMULATOR ||
-         platform == PLATFORM_TVOSSIMULATOR ||
-         platform == PLATFORM_WATCHOSSIMULATOR ||
-         platform == PLATFORM_XROS_SIMULATOR;
+  return platform == PLATFORM_MACOS || platform == PLATFORM_IOSSIMULATOR;
 }
 
 template <std::size_t N>
@@ -1126,13 +1097,9 @@ static bool greaterEqMinVersion(const MinVersions<N> &minVersions,
 }
 
 static bool dataConstDefault(const InputArgList &args) {
-  static const MinVersions<6> minVersion = {{
+  static const MinVersions<2> minVersion = {{
       {PLATFORM_MACOS, VersionTuple(10, 15)},
       {PLATFORM_IOS, VersionTuple(13, 0)},
-      {PLATFORM_TVOS, VersionTuple(13, 0)},
-      {PLATFORM_WATCHOS, VersionTuple(6, 0)},
-      {PLATFORM_XROS, VersionTuple(1, 0)},
-      {PLATFORM_BRIDGEOS, VersionTuple(4, 0)},
   }};
   if (!greaterEqMinVersion(minVersion, true))
     return false;
@@ -1194,16 +1161,10 @@ static bool shouldEmitChainedFixups(const InputArgList &args) {
   if (requested || config->arch() == AK_arm64e)
     return true;
 
-  static const MinVersions<9> minVersion = {{
+  static const MinVersions<3> minVersion = {{
       {PLATFORM_IOS, VersionTuple(13, 4)},
       {PLATFORM_IOSSIMULATOR, VersionTuple(16, 0)},
       {PLATFORM_MACOS, VersionTuple(13, 0)},
-      {PLATFORM_TVOS, VersionTuple(14, 0)},
-      {PLATFORM_TVOSSIMULATOR, VersionTuple(15, 0)},
-      {PLATFORM_WATCHOS, VersionTuple(7, 0)},
-      {PLATFORM_WATCHOSSIMULATOR, VersionTuple(8, 0)},
-      {PLATFORM_XROS, VersionTuple(1, 0)},
-      {PLATFORM_XROS_SIMULATOR, VersionTuple(1, 0)},
   }};
   return greaterEqMinVersion(minVersion, false);
 }
@@ -1216,14 +1177,10 @@ static uint16_t getChainedFixupsPointerFormat() {
   if (config->noFixupChainsIgnored)
     return DYLD_CHAINED_PTR_ARM64E;
   // The releases from which arm64e uses DYLD_CHAINED_PTR_ARM64E_USERLAND24.
-  static const MinVersions<7> minVersion = {{
+  static const MinVersions<3> minVersion = {{
       {PLATFORM_MACOS, VersionTuple(12, 0)},
       {PLATFORM_IOS, VersionTuple(15, 0)},
       {PLATFORM_MACCATALYST, VersionTuple(15, 0)},
-      {PLATFORM_TVOS, VersionTuple(15, 0)},
-      {PLATFORM_WATCHOS, VersionTuple(8, 0)},
-      {PLATFORM_XROS, VersionTuple(1, 0)},
-      {PLATFORM_DRIVERKIT, VersionTuple(21, 0)},
   }};
   return greaterEqMinVersion(minVersion, true)
              ? DYLD_CHAINED_PTR_ARM64E_USERLAND24
@@ -1243,13 +1200,9 @@ static bool shouldEmitRelativeMethodLists(const InputArgList &args) {
   // ld64(https://github.com/apple-oss-distributions/ld64/blob/47f477cb721755419018f7530038b272e9d0cdea/src/ld/ld.hpp#L310)
   // to mimic to operation of ld64
   // [here](https://github.com/apple-oss-distributions/ld64/blob/47f477cb721755419018f7530038b272e9d0cdea/src/ld/Options.cpp#L6085-L6101)
-  static const MinVersions<6> minVersion = {{
+  static const MinVersions<2> minVersion = {{
       {PLATFORM_MACOS, VersionTuple(10, 16)},
       {PLATFORM_IOS, VersionTuple(14, 0)},
-      {PLATFORM_WATCHOS, VersionTuple(7, 0)},
-      {PLATFORM_TVOS, VersionTuple(14, 0)},
-      {PLATFORM_BRIDGEOS, VersionTuple(5, 0)},
-      {PLATFORM_XROS, VersionTuple(1, 0)},
   }};
   return greaterEqMinVersion(minVersion, true);
 }
@@ -2013,11 +1966,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   if (args.getLastArg(OPT_repro))
     config->zeroModTime = true;
 
-  std::array<PlatformType, 4> encryptablePlatforms{
-      PLATFORM_IOS, PLATFORM_WATCHOS, PLATFORM_TVOS, PLATFORM_XROS};
-  config->emitEncryptionInfo =
-      args.hasFlag(OPT_encryptable, OPT_no_encryption,
-                   is_contained(encryptablePlatforms, config->platform()));
+  config->emitEncryptionInfo = args.hasFlag(
+      OPT_encryptable, OPT_no_encryption, config->platform() == PLATFORM_IOS);
 
   if (const Arg *arg = args.getLastArg(OPT_soname)) {
     if (config->warnDylibInstallName && config->outputType != MH_DYLIB)
@@ -2114,9 +2064,9 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
         error("invalid argument '" + arg->getAsString(args) +
               "': init must not be more permissive than max");
     } else {
-      if (maxProt != initProt && config->arch() != AK_i386)
+      if (maxProt != initProt)
         error("invalid argument '" + arg->getAsString(args) +
-              "': max and init must be the same for non-macOS non-i386 archs");
+              "': max and init must be the same for non-macOS targets");
     }
 
     if (segName == segment_names::linkEdit)

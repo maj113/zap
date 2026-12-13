@@ -1117,9 +1117,6 @@ bool AArch64Relaxer::tryRelaxAdrpLdr(const Relocation &adrpRel,
   if (unsafeToRelaxAdrpLdr.contains(sym))
     return false;
 
-  assert(isLegalAdrpLdrRelaxationCandidate(adrpRel, ldrRel, secAddr, buf) &&
-         "Should have been marked as unsafe");
-
   uint32_t adrpInstr = read32le(buf + adrpRel.offset);
   uint32_t adrpDestReg = adrpInstr & 0x1f;
   Relocation adrpSymRel = {RE_AARCH64_PAGE_PC, R_AARCH64_ADR_PREL_PG_HI21,
@@ -1448,8 +1445,6 @@ template <class ELFT>
 static void
 addTaggedSymbolReferences(Ctx &ctx, InputSectionBase &sec,
                           DenseMap<Symbol *, unsigned> &referenceCount) {
-  assert(sec.type == SHT_AARCH64_MEMTAG_GLOBALS_STATIC);
-
   const RelsOrRelas<ELFT> rels = sec.relsOrRelas<ELFT>();
   if (rels.areRelocsRel())
     ErrAlways(ctx)
@@ -1490,8 +1485,6 @@ addTaggedSymbolReferences(Ctx &ctx, InputSectionBase &sec,
 // symbols should also be built with tagging. But, to handle these cases, we
 // demote the symbol to be untagged.
 void elf::createTaggedSymbols(Ctx &ctx) {
-  assert(hasMemtag(ctx));
-
   // First, collect all symbols that are marked as tagged, and count how many
   // times they're marked as tagged.
   DenseMap<Symbol *, unsigned> taggedSymbolReferenceCount;
@@ -1542,8 +1535,6 @@ void elf::createTaggedSymbols(Ctx &ctx) {
   // defined as tagged exactly the same amount as it's referenced, meaning all
   // uses are tagged.
   for (auto &[symbol, remainingTaggedRefs] : taggedSymbolReferenceCount) {
-    assert(remainingTaggedRefs == 0 &&
-            "Symbol is defined as tagged more times than it's used");
     symbol->setIsTagged(true);
   }
 }

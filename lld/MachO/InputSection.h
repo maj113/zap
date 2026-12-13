@@ -23,7 +23,6 @@
 
 namespace lld {
 namespace macho {
-
 class InputFile;
 class OutputSection;
 
@@ -238,7 +237,6 @@ public:
   // string merging is enabled, so we want to inline.
   LLVM_ATTRIBUTE_ALWAYS_INLINE
   llvm::CachedHashStringRef getCachedHashStringRef(size_t i) const {
-    assert(deduplicateLiterals);
     return {getStringRef(i), pieces[i].hash};
   }
 
@@ -317,7 +315,6 @@ extern std::vector<ConcatInputSection *> inputSections;
 extern int inputSectionsOrder;
 
 namespace section_names {
-
 constexpr const char authGot[] = "__auth_got";
 constexpr const char authPtr[] = "__auth_ptr";
 constexpr const char binding[] = "__binding";

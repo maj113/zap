@@ -37,7 +37,6 @@
 #include <vector>
 
 namespace lld::elf {
-
 class InputFile;
 class BinaryFile;
 class BitcodeFile;
@@ -374,7 +373,6 @@ struct Config {
   bool zOrigin;
   bool zPacPlt;
   bool zRelro;
-  bool zRodynamic;
   bool zSectionHeader;
   bool zShstk;
   bool zStartStopGC;

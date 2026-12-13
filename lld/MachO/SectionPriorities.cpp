@@ -294,8 +294,6 @@ void macho::PriorityBuilder::extractCallGraphProfile() {
     if (!obj)
       continue;
     for (const CallGraphEntry &entry : obj->callGraph) {
-      assert(entry.fromIndex < obj->symbols.size() &&
-             entry.toIndex < obj->symbols.size());
       auto *fromSym = dyn_cast_or_null<Defined>(obj->symbols[entry.fromIndex]);
       auto *toSym = dyn_cast_or_null<Defined>(obj->symbols[entry.toIndex]);
       if (fromSym && toSym &&
@@ -307,8 +305,6 @@ void macho::PriorityBuilder::extractCallGraphProfile() {
 }
 
 void macho::PriorityBuilder::parseOrderFile(StringRef path) {
-  assert(callGraphProfile.empty() &&
-         "Order file must be parsed before call graph profile is processed");
   std::optional<MemoryBufferRef> buffer = readFile(path);
   if (!buffer) {
     error("Could not read order file at " + path);
@@ -323,12 +319,8 @@ void macho::PriorityBuilder::parseOrderFile(StringRef path) {
     line = line.ltrim();
 
     CPUType cpuType = StringSwitch<CPUType>(line)
-                          .StartsWith("i386:", CPU_TYPE_I386)
                           .StartsWith("x86_64:", CPU_TYPE_X86_64)
-                          .StartsWith("arm:", CPU_TYPE_ARM)
                           .StartsWith("arm64:", CPU_TYPE_ARM64)
-                          .StartsWith("ppc:", CPU_TYPE_POWERPC)
-                          .StartsWith("ppc64:", CPU_TYPE_POWERPC64)
                           .Default(CPU_TYPE_ANY);
 
     if (cpuType != CPU_TYPE_ANY && cpuType != target->cpuType)

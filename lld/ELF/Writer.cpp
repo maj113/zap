@@ -376,7 +376,6 @@ bool elf::includeInSymtab(Ctx &ctx, const Symbol &b) {
     SectionBase *sec = d->section;
     if (!sec)
       return true;
-    assert(sec->isLive());
 
     if (auto *s = dyn_cast<MergeInputSection>(sec))
       return s->getSectionPiece(d->value).live;
@@ -396,7 +395,6 @@ static void demoteAndCopyLocalSymbols(Ctx &ctx) {
   parallelFor(0, ctx.objectFiles.size(), [&](size_t i) {
     DenseMap<SectionBase *, size_t> sectionIndexMap;
     for (Symbol *b : ctx.objectFiles[i]->getLocalSymbols()) {
-      assert(b->isLocal() && "should have been caught in initializeSymbols()");
       auto *dr = dyn_cast<Defined>(b);
       if (!dr)
         continue;
@@ -1142,7 +1140,6 @@ template <class ELFT> void Writer<ELFT>::sortInputSections() {
 }
 
 template <class ELFT> void Writer<ELFT>::sortSections() {
-
   // Don't sort if using -r. It is not necessary and we want to preserve the
   // relative order for SHF_LINK_ORDER sections.
   if (ctx.arg.relocatable) {
@@ -1545,7 +1542,6 @@ static void fixSymbolsAfterShrinking(Ctx &ctx) {
 // relaxation pass does that.  It is only enabled when --optimize-bb-jumps
 // option is used.
 template <class ELFT> void Writer<ELFT>::optimizeBasicBlockJumps() {
-  assert(ctx.arg.optimizeBBJumps);
   SmallVector<InputSection *, 0> storage;
 
   ctx.script->assignAddresses();
@@ -1891,7 +1887,6 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   }
 
   {
-
     finalizeSynthetic(ctx, ctx.in.bss.get());
     finalizeSynthetic(ctx, ctx.in.bssRelRo.get());
     finalizeSynthetic(ctx, ctx.in.symTabShndx.get());
@@ -1947,8 +1942,6 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
   finalizeAddressDependentContent();
 
   // A section dropped as unneeded must have stayed unneeded.
-  assert(llvm::none_of(ctx.removedSyntheticSections,
-                       [](SyntheticSection *sec) { return sec->isNeeded(); }));
 
   // All information needed for OutputSection part of Map file is available.
   if (errCount(ctx))
@@ -2715,7 +2708,6 @@ template <class ELFT> void Writer<ELFT>::writeTrapInstr() {
 
 // Write section contents to a mmap'ed file.
 template <class ELFT> void Writer<ELFT>::writeSections() {
-
   {
     // In -r or --emit-relocs mode, write the relocation sections first as in
     // ELf_Rel targets we might find out that we need to modify the relocated

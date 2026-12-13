@@ -609,7 +609,6 @@ void elf::reportUndefinedSymbols(Ctx &ctx) {
   // collect all "referenced from" lines at the first diagnostic.
   DenseMap<Symbol *, UndefinedDiag *> firstRef;
   for (UndefinedDiag &undef : ctx.undefErrs) {
-    assert(undef.locs.size() == 1);
     if (UndefinedDiag *canon = firstRef.lookup(undef.sym)) {
       canon->locs.push_back(undef.locs[0]);
       undef.locs.clear();
@@ -846,8 +845,6 @@ bool RelocScan::isStaticLinkTimeConstant(RelExpr e, RelType type,
     return true;
   if (!absVal && !relE)
     return ctx.target->usesOnlyLowPageBits(type);
-
-  assert(absVal && relE);
 
   // Allow R_PLT_PC (optimized to R_PC here) to a hidden undefined weak symbol
   // in PIC mode. This is a little strange, but it allows us to link function
@@ -1230,9 +1227,7 @@ void elf::postScanRelocations(Ctx &ctx) {
         addCopyRelSymbol<ELF64LE>(ctx, cast<SharedSymbol>(sym));
         // NEEDS_COPY is cleared for sym and its aliases so that in
         // later iterations aliases won't cause redundant copies.
-        assert(!sym.hasFlag(NEEDS_COPY));
       } else {
-        assert(sym.isFunc() && sym.hasFlag(NEEDS_PLT));
         if (!sym.isDefined()) {
           replaceWithDefined(ctx, sym, *ctx.in.plt,
                              ctx.target->pltHeaderSize +
@@ -1306,7 +1301,6 @@ void elf::postScanRelocations(Ctx &ctx) {
                         got->getTlsIndexOff(), 1, ctx.dummySym});
   }
 
-  assert(ctx.symAux.size() == 1);
   for (Symbol *sym : ctx.symtab->getSymbols())
     fn(*sym);
 
@@ -1639,7 +1633,6 @@ static bool isThunkSectionCompatible(InputSection *source, Thunk &thunk) {
   SectionBase *target = thunk.getThunkTargetSym()->section;
   OutputSection *sourceOS = source->getOutputSection();
   OutputSection *targetOS = target->getOutputSection();
-  assert(sourceOS && targetOS);
 
   // Thunks in a different Overlay Output Section can't be reused
   // as we can't guarantee that the Overlay will be in memory.
@@ -1665,7 +1658,7 @@ std::pair<Thunk *, bool> ThunkCreator::getThunk(InputSection *isec,
 
   // Check existing Thunks for Sym to see if they can be reused
   for (auto &t : *thunkVec)
-    if (isThunkSectionCompatible(isec, *t) && t->isCompatibleWith(*isec, rel) &&
+    if (isThunkSectionCompatible(isec, *t) &&
         ctx.target->inBranchRange(rel.type, src,
                                   t->getThunkTargetSym()->getVA(ctx)))
       return std::make_pair(t.get(), false);

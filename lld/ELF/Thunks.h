@@ -43,13 +43,6 @@ public:
   Defined *addSymbol(StringRef name, uint8_t type, uint64_t value,
                      InputSectionBase &section);
 
-  // To reuse a Thunk the InputSection and the relocation must be compatible
-  // with it.
-  virtual bool isCompatibleWith(const InputSection &,
-                                const Relocation &) const {
-    return true;
-  }
-
   // Thunks that indirectly branch to targets may need a synthetic landing
   // pad generated close to the target. For example AArch64 when BTI is
   // enabled.

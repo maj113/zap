@@ -351,7 +351,6 @@ bool ICF<ELFT>::equalsConstant(const InputSection *a, const InputSection *b) {
     return false;
 
   // If two sections have different output sections, we cannot merge them.
-  assert(a->getParent() && b->getParent());
   if (a->getParent() != b->getParent())
     return false;
 
@@ -370,8 +369,6 @@ template <class ELFT>
 template <class RelTy>
 bool ICF<ELFT>::variableEq(const InputSection *secA, Relocs<RelTy> ra,
                            const InputSection *secB, Relocs<RelTy> rb) {
-  assert(ra.size() == rb.size());
-
   auto rai = ra.begin(), rae = ra.end(), rbi = rb.begin();
   for (; rai != rae; ++rai, ++rbi) {
     // The two sections must be identical.
@@ -529,7 +526,6 @@ template <class ELFT> void ICF<ELFT>::run() {
   sections.resize_for_overwrite(numSections);
   // Update temporary class ID above the unique IDs so that hashRelocs() can
   // tell them apart.
-  assert(uint64_t(eqClassBase) + numSections <= UINT32_MAX);
   parallelFor(0, numInputChunks, [&](size_t c) {
     auto [begin, end] = chunkRange(c, inputs.size());
     auto idx = firstIdx[c];

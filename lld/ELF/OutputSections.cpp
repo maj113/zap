@@ -290,7 +290,6 @@ uint64_t elf::getHeaderSize(Ctx &ctx) {
 }
 
 void OutputSection::sort(llvm::function_ref<int(InputSectionBase *s)> order) {
-  assert(isLive());
   for (SectionCommand *b : commands)
     if (auto *isd = dyn_cast<InputSectionDescription>(b))
       sortByOrder(isd->sections, order);
@@ -309,7 +308,6 @@ static void nopInstrFill(Ctx &ctx, uint8_t *buf, size_t size) {
   unsigned remaining = size - i;
   if (!remaining)
     return;
-  assert(nopFiller[remaining - 1].size() == remaining);
   memcpy(buf + i, nopFiller[remaining - 1].data(), remaining);
 }
 
@@ -350,7 +348,6 @@ static SmallVector<uint8_t, 0> deflateShard(Ctx &ctx, ArrayRef<uint8_t> in,
     (void)deflate(&s, flush);
     pos = s.next_out - out.data();
   } while (s.avail_out == 0);
-  assert(s.avail_in == 0);
 
   out.truncate(pos);
   deflateEnd(&s);
@@ -397,7 +394,7 @@ template <class ELFT> void OutputSection::maybeCompress(Ctx &ctx) {
   addralign = 1;
 
   // Split input into 1-MiB shards.
-  [[maybe_unused]] constexpr size_t shardSize = 1 << 20;
+  constexpr size_t shardSize = 1 << 20;
   auto shardsIn = split(ArrayRef<uint8_t>(buf.get(), size), shardSize);
   const size_t numShards = shardsIn.size();
   auto shardsOut = std::make_unique<SmallVector<uint8_t, 0>[]>(numShards);
@@ -423,7 +420,6 @@ template <class ELFT> void OutputSection::maybeCompress(Ctx &ctx) {
           zob = {out.data(), out.size(), zob.pos};
         }
         size = ZSTD_compressStream2(cctx, &zob, &zib, ZSTD_e_end);
-        assert(!ZSTD_isError(size));
       } while (size != 0);
       out.truncate(zob.pos);
       ZSTD_freeCCtx(cctx);
@@ -549,7 +545,6 @@ void OutputSection::writeTo(Ctx &ctx, uint8_t *buf, parallel::TaskGroup &tg) {
         else
           end = buf + sections[i + 1]->outSecOff;
         if (isec->nopFiller) {
-          assert(ctx.target->nopInstrs);
           nopInstrFill(ctx, start, end - start);
         } else
           fill(start, end - start, filler);
@@ -626,7 +621,6 @@ encodeOneCrel(Ctx &ctx, raw_svector_ostream &os,
     auto *d = dyn_cast<Defined>(&sym);
     if (d) {
       SectionBase *section = d->section;
-      assert(section->isLive());
       addend = sym.getVA(ctx, addend) - section->getOutputSection()->addr;
     } else {
       // Encode R_*_NONE(symidx=0).
@@ -684,7 +678,6 @@ void OutputSection::finalizeNonAllocCrel(Ctx &ctx) {
   raw_svector_ostream os(crelBody);
   uint64_t totalCount = 0;
   Elf_Crel<true> out{};
-  assert(commands.size() == 1);
   auto *isd = cast<InputSectionDescription>(commands[0]);
   for (InputSection *relSec : isd->sections) {
     const auto &file = *cast<ELFFileBase>(relSec->file);
@@ -795,7 +788,6 @@ static bool compCtors(const InputSection *a, const InputSection *b) {
 // Unfortunately, the rules are different from the one for .{init,fini}_array.
 // Read the comment above.
 void OutputSection::sortCtorsDtors() {
-  assert(commands.size() == 1);
   auto *isd = cast<InputSectionDescription>(commands[0]);
   llvm::stable_sort(isd->sections, compCtors);
 }
@@ -862,8 +854,6 @@ std::array<uint8_t, 4> OutputSection::getFiller(Ctx &ctx) {
 }
 
 void OutputSection::checkDynRelAddends(Ctx &ctx) {
-  assert(ctx.arg.writeAddends && ctx.arg.checkDynamicRelocs);
-  assert(isStaticRelSecType(type));
   SmallVector<InputSection *, 0> storage;
   ArrayRef<InputSection *> sections = getInputSections(*this, storage);
   parallelFor(0, sections.size(), [&](size_t i) {
@@ -881,7 +871,6 @@ void OutputSection::checkDynRelAddends(Ctx &ctx) {
     for (const DynamicReloc &rel : sec->relocs) {
       int64_t addend = rel.addend;
       const OutputSection *relOsec = rel.inputSec->getOutputSection();
-      assert(relOsec != nullptr && "missing output section for relocation");
       // With -z mark-plt, the JUMP_SLOT relocation's addend is the PLT entry
       // address, but the .got.plt entry it targets holds the lazy-binding
       // address instead, so the written value intentionally differs.

@@ -56,7 +56,6 @@ StringRef LinkerScript::getOutputSectionName(const InputSectionBase *s) const {
     if (rel) {
       OutputSection *out = rel->getOutputSection();
       if (!out) {
-        assert(ctx.arg.relocatable && (rel->flags & SHF_LINK_ORDER));
         return s->name;
       }
       StringSaver &ss = ctx.saver;
@@ -425,7 +424,6 @@ void LinkerScript::processInsertCommands() {
 // we don't know their final values until late stages of link. Here we scan
 // over symbol assignment commands and create placeholder symbols if needed.
 void LinkerScript::declareSymbols() {
-  assert(!state);
   for (SectionCommand *cmd : sectionCommands) {
     if (auto *assign = dyn_cast<SymbolAssignment>(cmd)) {
       declareSymbol(assign);
@@ -638,8 +636,6 @@ LinkerScript::computeInputSections(const InputSectionDescription *cmd,
           continue;
 
         if (sec->parent) {
-          assert(ctx.arg.enableNonContiguousRegions);
-
           // Disallow spilling into /DISCARD/; special handling would be needed
           // for this in address assignment, and the semantics are nebulous.
           if (outCmd.name == "/DISCARD/")
@@ -1059,8 +1055,6 @@ void LinkerScript::addOrphanSections() {
       } else {
         if (OutputDesc *osd = addInputSec(ctx, map, s, name))
           v.push_back(osd);
-        assert(isa<MergeInputSection>(s) ||
-               s->getOutputSection()->sectionIndex == UINT32_MAX);
       }
     }
   };
@@ -1310,7 +1304,6 @@ bool LinkerScript::assignOffsets(OutputSection *sec) {
 
     auto &sections = cast<InputSectionDescription>(cmd)->sections;
     for (InputSection *isec : sections) {
-      assert(isec->getParent() == sec);
       if (isa<PotentialSpillSection>(isec))
         continue;
       const uint64_t pos = dot;

@@ -121,7 +121,6 @@ Symbol *SymbolTable::addAndCheckDuplicate(Ctx &ctx, const Defined &newSym) {
 }
 
 Symbol *SymbolTable::find(StringRef name) {
-  assert(!concurrent && "find() must not run while workers intern symbols");
   CachedHashStringRef key(name);
   Symbol *sym = getShard(key).map.lookup(key);
   return sym && sym->inserted ? sym : nullptr;

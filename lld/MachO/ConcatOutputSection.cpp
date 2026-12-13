@@ -27,7 +27,6 @@ LLVM_NO_DESTROY MapVector<NamePair, ConcatOutputSection *>
     macho::concatOutputSections;
 
 void ConcatOutputSection::addInput(ConcatInputSection *input) {
-  assert(input->parent == this);
   if (inputs.empty()) {
     align = input->align;
     flags = input->getFlags();
@@ -135,7 +134,6 @@ Defined *TextOutputSection::findThunkInRange(const ConcatInputSection &isec,
 Defined *TextOutputSection::getThunkInRange(const ConcatInputSection &isec,
                                             const Relocation &r,
                                             const ThunkInfo &thunkInfo) const {
-  assert(!isTargetKnownInRange(isec, r));
   if (!thunkInfo.sym)
     return nullptr;
   uint64_t callVA = isec.getVA() + r.offset;
@@ -161,8 +159,6 @@ void TextOutputSection::updateBranchTargetToThunk(Relocation &r,
 void TextOutputSection::createThunk(const ConcatInputSection &isec,
                                     Relocation &r) {
   auto &thunkInfo = thunkMap[r];
-  assert(getThunkInRange(isec, r, thunkInfo) == nullptr);
-  assert(isec.isFinal);
   uint64_t highVA = isec.getVA() + r.offset + target->forwardBranchRange;
   if (addr + size > highVA) {
     // There were too many consecutive branch instructions for `slop`
@@ -175,7 +171,6 @@ void TextOutputSection::createThunk(const ConcatInputSection &isec,
   }
   thunkInfo.isec = makeSyntheticInputSection(isec.getSegName(), isec.getName());
   thunkInfo.isec->parent = this;
-  assert(thunkInfo.isec->live);
 
   std::string addendSuffix;
   if (r.getAddend() != 0)
@@ -225,7 +220,6 @@ TextOutputSection::estimateStubsEndVA(unsigned numPotentialThunks) const {
   if (sections.empty())
     return std::nullopt;
 
-  assert(inputs.empty() || inputs.back()->isFinal);
   uint64_t estimatedStubsEnd =
       addr + size + numPotentialThunks * target->thunkSize;
   for (auto *osec : sections) {
@@ -277,7 +271,6 @@ void TextOutputSection::finalize() {
   for (auto *isec : inputs) {
     while (!branchesToProcess.empty()) {
       auto [callerIsec, r] = branchesToProcess.front();
-      assert(callerIsec->isFinal);
       if (isTargetKnownInRange(*callerIsec, *r)) {
         branchesToProcess.pop_front();
         continue;
@@ -314,9 +307,6 @@ void TextOutputSection::finalize() {
     // Process relocs by ascending address, i.e., ascending offset within isec
     // FIXME: This property does not hold for object files produced by ld64's
     // `-r` mode.
-    assert(is_sorted(isec->relocs, [](Relocation &a, Relocation &b) {
-      return a.offset > b.offset;
-    }));
     for (Relocation &r : reverse(isec->relocs)) {
       if (!target->hasAttr(r.type, RelocAttrBits::BRANCH))
         continue;

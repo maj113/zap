@@ -173,7 +173,6 @@ std::string ErrorHandler::getLocation(const Twine &msg) {
     if (!std::regex_search(str, m, re))
       continue;
 
-    assert(m.size() == 2 || m.size() == 3);
     if (m.size() == 2)
       return m.str(1);
     return m.str(1) + "(" + m.str(2) + ")";

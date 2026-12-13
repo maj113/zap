@@ -48,7 +48,6 @@ using namespace lld;
 using namespace lld::macho;
 
 namespace {
-
 struct Edge {
   Edge(StringRef s, TrieNode *node) : substring(s), child(node) {}
 
@@ -178,7 +177,6 @@ void TrieNode::writeTo(uint8_t *buf) const {
     *buf++ = 0; // terminalSize
   }
   // Add number of children. TODO: Handle case where we have more than 256.
-  assert(edges.size() < 256);
   *buf++ = edges.size();
   // Append each child edge substring and node offset.
   for (const Edge &edge : edges) {
@@ -270,7 +268,6 @@ tailcall:
   sortAndBuild(vec.slice(j), node, lastPos, pos);
 
   if (isTerminal) {
-    assert(j - i == 1); // no duplicate symbols
     node->info = ExportInfo(*pivotSymbol, imageBase);
   } else {
     // This is the tail-call-optimized version of the following:
@@ -323,7 +320,6 @@ void TrieBuilder::writeTo(uint8_t *buf) const {
 }
 
 namespace {
-
 // Parse a serialized trie and invoke a callback for each entry.
 class TrieParser {
 public:

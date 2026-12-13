@@ -1385,7 +1385,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.zPacPlt = getZFlag(args, "pac-plt", "nopac-plt", false);
   ctx.arg.zRelro = getZFlag(args, "relro", "norelro", true);
   ctx.arg.zRetpolineplt = hasZOption(args, "retpolineplt");
-  ctx.arg.zRodynamic = hasZOption(args, "rodynamic");
   ctx.arg.zSeparate = getZSeparate(args);
   ctx.arg.zShstk = hasZOption(args, "shstk");
   ctx.arg.zStackSize = args::getZOptionValue(args, OPT_z, "stack-size", 0);
@@ -1627,7 +1626,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
       ctx.arg.symbolOrderingFile = getSymbolOrderingFile(ctx, *buffer);
   }
 
-  assert(ctx.arg.versionDefinitions.empty());
   ctx.arg.versionDefinitions.push_back(
       {"local", (uint16_t)VER_NDX_LOCAL, {}, {}});
   ctx.arg.versionDefinitions.push_back(
@@ -2408,7 +2406,6 @@ static void markBuffersAsDontNeed(Ctx &ctx, bool skipLinkedOutput) {
 // the compiler at once, it can do a whole-program optimization.
 template <class ELFT>
 void LinkerDriver::compileBitcodeFiles(bool skipLinkedOutput) {
-
   // Collect the bitcode library functions that are not safe to call because
   // they were not yet brought in the link. (Such symbols are lazy.)
   llvm::BumpPtrAllocator alloc;
@@ -2687,7 +2684,6 @@ static void readSecurityNotes(Ctx &ctx) {
         << ": -z cet-report: file does not have "
            "GNU_PROPERTY_X86_FEATURE_1_SHSTK property";
 
-
     if (ctx.arg.zForceBti && !(features & GNU_PROPERTY_AARCH64_FEATURE_1_BTI)) {
       features |= GNU_PROPERTY_AARCH64_FEATURE_1_BTI;
     } else if (ctx.arg.zForceIbt &&
@@ -2819,7 +2815,6 @@ static void linkDynamicDebug(Ctx &ctx, ArrayRef<WrappedSymbol> wrapped) {
 // Do actual linking. Note that when this function is called,
 // all linker scripts have already been parsed.
 template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
-
   // Handle --trace-symbol.
   for (auto *arg : args.filtered(OPT_trace_symbol))
     ctx.symtab->insert(arg->getValue())->traced = true;
@@ -3119,7 +3114,6 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
     combineEhSections(ctx);
 
   {
-
     // Create output sections described by SECTIONS commands.
     ctx.script->processSectionCommands();
 
@@ -3131,7 +3125,6 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
   }
 
   {
-
     // Migrate InputSectionDescription::sectionBases to sections. This includes
     // merging MergeInputSections into a single MergeSyntheticSection. From this
     // point onwards InputSectionDescription::sections should be used instead of

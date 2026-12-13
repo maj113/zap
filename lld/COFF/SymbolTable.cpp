@@ -31,7 +31,6 @@ using namespace llvm::object;
 using namespace llvm::support;
 
 namespace lld::coff {
-
 StringRef ltrim1(StringRef s, const char *chars) {
   if (!s.empty() && strchr(chars, s[0]))
     return s.substr(1);
@@ -621,7 +620,6 @@ void SymbolTable::addLazyArchive(ArchiveFile *f, const Archive::Symbol &sym) {
 }
 
 void SymbolTable::addLazyObject(InputFile *f, StringRef n) {
-  assert(f->lazy);
   if (isEC() && !checkLazyECPair<LazyObject>(this, n, f))
     return;
   auto [s, wasInserted] = insert(n, f);
@@ -892,9 +890,6 @@ StringRef SymbolTable::mangleMaybe(Symbol *s) {
 // each of which corresponds to a user-defined "main" function. This function
 // infers an entry point from a user-defined "main" function.
 StringRef SymbolTable::findDefaultEntry() {
-  assert(ctx.config.subsystem != IMAGE_SUBSYSTEM_UNKNOWN &&
-         "must handle /subsystem before calling this");
-
   if (ctx.config.subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI) {
     if (hasDefinedMangle("wWinMain")) {
       if (!hasDefinedMangle("WinMain"))

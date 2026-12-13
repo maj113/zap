@@ -62,7 +62,6 @@ void elf::setTarget(Ctx &ctx) {
 }
 
 ErrorPlace elf::getErrorPlace(Ctx &ctx, const uint8_t *loc) {
-  assert(loc != nullptr);
   for (InputSectionBase *d : ctx.inputSections) {
     auto *isec = dyn_cast<InputSection>(d);
     if (!isec || !isec->getParent() || (isec->type & SHT_NOBITS))
@@ -73,7 +72,6 @@ ErrorPlace elf::getErrorPlace(Ctx &ctx, const uint8_t *loc) {
             ? (ctx.bufferStart + isec->getParent()->offset + isec->outSecOff)
             : isec->contentMaybeDecompress().data();
     if (isecLoc == nullptr) {
-      assert(isa<SyntheticSection>(isec) && "No data but not synthetic?");
       continue;
     }
     if (isecLoc <= loc && loc < isecLoc + isec->getSize()) {

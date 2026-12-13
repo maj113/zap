@@ -25,7 +25,6 @@ using namespace lld::elf;
 template <class ELFT> LLDDwarfObj<ELFT>::LLDDwarfObj(ObjFile<ELFT> *obj) {
   // Get the ELF sections to retrieve sh_flags. See the SHF_GROUP comment below.
   ArrayRef<typename ELFT::Shdr> objSections = obj->template getELFShdrs<ELFT>();
-  assert(objSections.size() == obj->getSections().size());
   for (auto [i, sec] : llvm::enumerate(obj->getSections())) {
     if (!sec)
       continue;

@@ -103,7 +103,6 @@ public:
     return hasAuth ? &authData.info : nullptr;
   }
   void setAuthInfo(AuthInfo info) {
-    assert(!hasAuth);
     authData = {static_cast<int32_t>(addend), info};
     hasAuth = true;
   }

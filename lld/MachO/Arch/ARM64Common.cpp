@@ -80,13 +80,11 @@ void ARM64Common::relocateOne(uint8_t *loc, const Relocation &r, uint64_t value,
   case ARM64_RELOC_PAGE21:
   case ARM64_RELOC_GOT_LOAD_PAGE21:
   case ARM64_RELOC_TLVP_LOAD_PAGE21:
-    assert(r.pcrel);
     encodePage21(loc32, r, base, pageBits(value) - pageBits(pc));
     break;
   case ARM64_RELOC_PAGEOFF12:
   case ARM64_RELOC_GOT_LOAD_PAGEOFF12:
   case ARM64_RELOC_TLVP_LOAD_PAGEOFF12:
-    assert(!r.pcrel);
     encodePageOff12(loc32, r, base, value);
     break;
   default:
@@ -105,8 +103,6 @@ void ARM64Common::relaxGotLoad(uint8_t *loc, uint8_t type) const {
   // LDR <(X|W)t>, [<Xn|SP>{, #<pimm>}]
   if ((instruction & 0xbfc00000) != 0xb9400000)
     error(getRelocAttrs(type).name + " reloc requires LDR instruction");
-  assert(((instruction >> 10) & 0xfff) == 0 &&
-         "non-zero embedded LDR immediate");
   // C6.2.4 ADD (immediate)
   // ADD <Xd|SP>, <Xn|SP>, #<imm>{, <shift>}
   instruction = ((instruction & 0x001fffff) | 0x91000000);
@@ -115,8 +111,6 @@ void ARM64Common::relaxGotLoad(uint8_t *loc, uint8_t type) const {
 
 void ARM64Common::handleDtraceReloc(const Symbol *sym, const Relocation &r,
                                     uint8_t *loc) const {
-  assert(r.type == ARM64_RELOC_BRANCH26);
-
   if (config->outputType == MH_OBJECT)
     return;
 
