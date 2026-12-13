@@ -573,11 +573,9 @@ static ControlFlowKind CheckFallThrough(AnalysisDeclContext &AC) {
   unsigned count =
       reachable_code::ScanReachableFromBlock(&cfg->getEntry(), live);
 
-  bool AddEHEdges = AC.getAddEHEdges();
-  if (!AddEHEdges && count != cfg->getNumBlockIDs())
-    // When there are things remaining dead, and we didn't add EH edges
-    // from CallExprs to the catch clauses, we have to go back and
-    // mark them as live.
+  if (count != cfg->getNumBlockIDs())
+    // When there are things remaining dead, we have to go back and mark the
+    // catch clauses live: the CFG has no EH edges from calls to them.
     for (const auto *B : *cfg) {
       if (!live[B->getBlockID()]) {
         if (B->preds().empty()) {
@@ -2262,11 +2260,9 @@ void sema::AnalysisBasedWarnings::issueWarningsForRegisteredVarDecl(
   AnalysisDeclContext AC(VD);
 
   AC.getCFGBuildOptions().PruneTriviallyFalseEdges = true;
-  AC.getCFGBuildOptions().AddEHEdges = false;
   AC.getCFGBuildOptions().AddInitializers = true;
   AC.getCFGBuildOptions().AddImplicitDtors = true;
   AC.getCFGBuildOptions().AddTemporaryDtors = true;
-  AC.getCFGBuildOptions().AddCXXNewAllocator = false;
   AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
 
   auto Range = VarDeclPossiblyUnreachableDiags.equal_range(VD);
@@ -2405,12 +2401,10 @@ void clang::sema::AnalysisBasedWarnings::IssueWarnings(
   // Don't generate EH edges for CallExprs as we'd like to avoid the n^2
   // explosion for destructors that can result and the compile time hit.
   AC.getCFGBuildOptions().PruneTriviallyFalseEdges = true;
-  AC.getCFGBuildOptions().AddEHEdges = false;
   AC.getCFGBuildOptions().AddInitializers = true;
   AC.getCFGBuildOptions().AddImplicitDtors = true;
   AC.getCFGBuildOptions().AddParameterLifetimes = true;
   AC.getCFGBuildOptions().AddTemporaryDtors = true;
-  AC.getCFGBuildOptions().AddCXXNewAllocator = false;
   AC.getCFGBuildOptions().AddCXXDefaultInitExprInCtors = true;
 
   bool EnableLifetimeSafetyAnalysis = lifetimes::IsLifetimeSafetyEnabled(S, D);

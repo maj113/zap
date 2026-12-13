@@ -27,7 +27,6 @@
 #include "clang/AST/StmtObjC.h"
 #include "clang/AST/StmtVisitor.h"
 #include "clang/AST/Type.h"
-#include "clang/Analysis/ConstructionContext.h"
 #include "clang/Analysis/Support/BumpVector.h"
 #include "clang/Basic/Builtins.h"
 #include "clang/Basic/ExceptionSpecificationType.h"
@@ -258,12 +257,6 @@ public:
       return &Scope->Vars[VarIter - 1];
     }
 
-    const VarDecl *getFirstVarInScope() const {
-      assert(Scope && "Dereferencing invalid iterator is not allowed");
-      assert(VarIter != 0 && "Iterator has invalid value of VarIter member");
-      return Scope->Vars[0];
-    }
-
     VarDecl *operator*() const {
       return *this->operator->();
     }
@@ -297,7 +290,6 @@ public:
 
     int distance(const_iterator L);
     const_iterator shared_parent(const_iterator L);
-    bool pointsToFirstDeclaredVar() { return VarIter == 1; }
     bool inSameLocalScope(const_iterator rhs) { return Scope == rhs.Scope; }
   };
 
@@ -544,12 +536,6 @@ class CFGBuilder {
   using LabelSetTy = llvm::SmallSetVector<LabelDecl *, 8>;
   LabelSetTy AddressTakenLabels;
 
-  // Information about the currently visited C++ object construction site.
-  // This is set in the construction trigger and read when the constructor
-  // or a function that returns an object by value is being visited.
-  llvm::DenseMap<Expr *, const ConstructionContextLayer *>
-      ConstructionContextMap;
-
   bool badCFG = false;
   const CFG::BuildOptions &BuildOpts;
 
@@ -624,8 +610,6 @@ private:
                                                          Stmt *Term,
                                                          CFGBlock *TrueBlock,
                                                          CFGBlock *FalseBlock);
-  CFGBlock *VisitMaterializeTemporaryExpr(MaterializeTemporaryExpr *MTE,
-                                          AddStmtChoice asc);
   CFGBlock *VisitMemberExpr(MemberExpr *M, AddStmtChoice asc);
   CFGBlock *VisitObjCAtCatchStmt(ObjCAtCatchStmt *S);
   CFGBlock *VisitObjCAtSynchronizedStmt(ObjCAtSynchronizedStmt *S);
@@ -656,12 +640,6 @@ private:
   CFGBlock *VisitChildren(Stmt *S);
   CFGBlock *VisitCallExprChildren(CallExpr *C);
   CFGBlock *VisitNoRecurse(Expr *E, AddStmtChoice asc);
-
-  void maybeAddScopeBeginForVarDecl(CFGBlock *B, const VarDecl *VD,
-                                    const Stmt *S) {
-    if (ScopePos && (VD == ScopePos.getFirstVarInScope()))
-      appendScopeBegin(B, VD, S);
-  }
 
   /// When creating the CFG for temporary destructors, we want to mirror the
   /// branch structure of the corresponding constructor calls.
@@ -749,43 +727,6 @@ private:
     return Block;
   }
 
-  // Remember to apply the construction context based on the current \p Layer
-  // when constructing the CFG element for \p CE.
-  void consumeConstructionContext(const ConstructionContextLayer *Layer,
-                                  Expr *E);
-
-  // Scan \p Child statement to find constructors in it, while keeping in mind
-  // that its parent statement is providing a partial construction context
-  // described by \p Layer. If a constructor is found, it would be assigned
-  // the context based on the layer. If an additional construction context layer
-  // is found, the function recurses into that.
-  void findConstructionContexts(const ConstructionContextLayer *Layer,
-                                Stmt *Child);
-
-  // Scan all arguments of a call expression for a construction context.
-  // These sorts of call expressions don't have a common superclass,
-  // hence strict duck-typing.
-  template <typename CallLikeExpr,
-            typename = std::enable_if_t<
-                std::is_base_of_v<CallExpr, CallLikeExpr> ||
-                std::is_base_of_v<CXXConstructExpr, CallLikeExpr> ||
-                std::is_base_of_v<ObjCMessageExpr, CallLikeExpr>>>
-  void findConstructionContextsForArguments(CallLikeExpr *E) {
-    for (unsigned i = 0, e = E->getNumArgs(); i != e; ++i) {
-      Expr *Arg = E->getArg(i);
-      if (Arg->getType()->getAsCXXRecordDecl() && !Arg->isGLValue())
-        findConstructionContexts(
-            ConstructionContextLayer::create(cfg->getBumpVectorContext(),
-                                             ConstructionContextItem(E, i)),
-            Arg);
-    }
-  }
-
-  // Unset the construction context after consuming it. This is done immediately
-  // after adding the CFGConstructor or CFGCXXRecordTypedCall element, so
-  // there's no need to do this manually in every Visit... function.
-  void cleanupConstructionContext(Expr *E);
-
   void autoCreateBlock() { if (!Block) Block = createBlock(); }
 
   CFGBlock *createBlock(bool add_successor = true);
@@ -796,7 +737,6 @@ private:
   }
 
   CFGBlock *addInitializer(CXXCtorInitializer *I);
-  void addLoopExit(const Stmt *LoopStmt);
   void addAutomaticObjHandling(LocalScope::const_iterator B,
                                LocalScope::const_iterator E, Stmt *S);
   void addAutomaticObjDestruction(LocalScope::const_iterator B,
@@ -824,19 +764,6 @@ private:
 
   void addLocalScopeAndDtors(Stmt *S);
 
-  const ConstructionContext *retrieveAndCleanupConstructionContext(Expr *E) {
-    if (!BuildOpts.AddRichCXXConstructors)
-      return nullptr;
-
-    const ConstructionContextLayer *Layer = ConstructionContextMap.lookup(E);
-    if (!Layer)
-      return nullptr;
-
-    cleanupConstructionContext(E);
-    return ConstructionContext::createFromLayers(cfg->getBumpVectorContext(),
-                                                 Layer);
-  }
-
   // Interface to CFGBlock - adding CFGElements.
 
   void appendStmt(CFGBlock *B, const Stmt *S) {
@@ -855,36 +782,11 @@ private:
     else
       autoCreateBlock();
 
-    if (const ConstructionContext *CC =
-            retrieveAndCleanupConstructionContext(CE)) {
-      Block->appendConstructor(CE, CC, cfg->getBumpVectorContext());
-      return;
-    }
-
-    // No valid construction context found. Fall back to statement.
     Block->appendStmt(CE, cfg->getBumpVectorContext());
-  }
-
-  void appendCall(CFGBlock *B, CallExpr *CE) {
-    if (alwaysAdd(CE) && cachedEntry)
-      cachedEntry->second = B;
-
-    if (const ConstructionContext *CC =
-            retrieveAndCleanupConstructionContext(CE)) {
-      B->appendCXXRecordTypedCall(CE, CC, cfg->getBumpVectorContext());
-      return;
-    }
-
-    // No valid construction context found. Fall back to statement.
-    B->appendStmt(CE, cfg->getBumpVectorContext());
   }
 
   void appendInitializer(CFGBlock *B, CXXCtorInitializer *I) {
     B->appendInitializer(I, cfg->getBumpVectorContext());
-  }
-
-  void appendNewAllocator(CFGBlock *B, CXXNewExpr *NE) {
-    B->appendNewAllocator(NE, cfg->getBumpVectorContext());
   }
 
   void appendBaseDtor(CFGBlock *B, const CXXBaseSpecifier *BS) {
@@ -893,19 +795,6 @@ private:
 
   void appendMemberDtor(CFGBlock *B, FieldDecl *FD) {
     B->appendMemberDtor(FD, cfg->getBumpVectorContext());
-  }
-
-  void appendObjCMessage(CFGBlock *B, ObjCMessageExpr *ME) {
-    if (alwaysAdd(ME) && cachedEntry)
-      cachedEntry->second = B;
-
-    if (const ConstructionContext *CC =
-            retrieveAndCleanupConstructionContext(ME)) {
-      B->appendCXXRecordTypedCall(ME, CC, cfg->getBumpVectorContext());
-      return;
-    }
-
-    B->appendStmt(ME, cfg->getBumpVectorContext());
   }
 
   void appendTemporaryDtor(CFGBlock *B, CXXBindTemporaryExpr *E) {
@@ -924,10 +813,6 @@ private:
     B->appendLifetimeEnds(VD, S, cfg->getBumpVectorContext());
   }
 
-  void appendLoopExit(CFGBlock *B, const Stmt *LoopStmt) {
-    B->appendLoopExit(LoopStmt, cfg->getBumpVectorContext());
-  }
-
   void appendDeleteDtor(CFGBlock *B, CXXRecordDecl *RD, CXXDeleteExpr *DE) {
     B->appendDeleteDtor(RD, DE, cfg->getBumpVectorContext());
   }
@@ -942,16 +827,6 @@ private:
   void addSuccessor(CFGBlock *B, CFGBlock *ReachableBlock, CFGBlock *AltBlock) {
     B->addSuccessor(CFGBlock::AdjacentBlock(ReachableBlock, AltBlock),
                     cfg->getBumpVectorContext());
-  }
-
-  void appendScopeBegin(CFGBlock *B, const VarDecl *VD, const Stmt *S) {
-    if (BuildOpts.AddScopes)
-      B->appendScopeBegin(VD, S, cfg->getBumpVectorContext());
-  }
-
-  void appendScopeEnd(CFGBlock *B, const VarDecl *VD, const Stmt *S) {
-    if (BuildOpts.AddScopes)
-      B->appendScopeEnd(VD, S, cfg->getBumpVectorContext());
   }
 
   /// Find a relational comparison with an expression evaluating to a
@@ -1451,18 +1326,6 @@ private:
 
 } // namespace
 
-Expr *
-clang::extractElementInitializerFromNestedAILE(const ArrayInitLoopExpr *AILE) {
-  if (!AILE)
-    return nullptr;
-
-  Expr *AILEInit = AILE->getSubExpr();
-  while (const auto *E = dyn_cast<ArrayInitLoopExpr>(AILEInit))
-    AILEInit = E->getSubExpr();
-
-  return AILEInit;
-}
-
 inline bool AddStmtChoice::alwaysAdd(CFGBuilder &builder,
                                      const Stmt *stmt) const {
   return builder.alwaysAdd(stmt) || kind == AlwaysAdd;
@@ -1517,145 +1380,6 @@ static const VariableArrayType *FindVA(const Type *t) {
   return nullptr;
 }
 
-void CFGBuilder::consumeConstructionContext(
-    const ConstructionContextLayer *Layer, Expr *E) {
-  assert((isa<CXXConstructExpr>(E) || isa<CallExpr>(E) ||
-          isa<ObjCMessageExpr>(E)) && "Expression cannot construct an object!");
-  if (const ConstructionContextLayer *PreviouslyStoredLayer =
-          ConstructionContextMap.lookup(E)) {
-    (void)PreviouslyStoredLayer;
-    // We might have visited this child when we were finding construction
-    // contexts within its parents.
-    assert(PreviouslyStoredLayer->isStrictlyMoreSpecificThan(Layer) &&
-           "Already within a different construction context!");
-  } else {
-    ConstructionContextMap[E] = Layer;
-  }
-}
-
-void CFGBuilder::findConstructionContexts(
-    const ConstructionContextLayer *Layer, Stmt *Child) {
-  if (!BuildOpts.AddRichCXXConstructors)
-    return;
-
-  if (!Child)
-    return;
-
-  auto withExtraLayer = [this, Layer](const ConstructionContextItem &Item) {
-    return ConstructionContextLayer::create(cfg->getBumpVectorContext(), Item,
-                                            Layer);
-  };
-
-  switch(Child->getStmtClass()) {
-  case Stmt::CXXConstructExprClass:
-  case Stmt::CXXTemporaryObjectExprClass: {
-    // Support pre-C++17 copy elision AST.
-    auto *CE = cast<CXXConstructExpr>(Child);
-    if (BuildOpts.MarkElidedCXXConstructors && CE->isElidable()) {
-      findConstructionContexts(withExtraLayer(CE), CE->getArg(0));
-    }
-
-    consumeConstructionContext(Layer, CE);
-    break;
-  }
-  // FIXME: This, like the main visit, doesn't support CUDAKernelCallExpr.
-  // FIXME: An isa<> would look much better but this whole switch is a
-  // workaround for an internal compiler error in MSVC 2015 (see r326021).
-  case Stmt::CallExprClass:
-  case Stmt::CXXMemberCallExprClass:
-  case Stmt::CXXOperatorCallExprClass:
-  case Stmt::UserDefinedLiteralClass:
-  case Stmt::ObjCMessageExprClass: {
-    auto *E = cast<Expr>(Child);
-    if (CFGCXXRecordTypedCall::isCXXRecordTypedCall(E))
-      consumeConstructionContext(Layer, E);
-    break;
-  }
-  case Stmt::ExprWithCleanupsClass: {
-    auto *Cleanups = cast<ExprWithCleanups>(Child);
-    findConstructionContexts(Layer, Cleanups->getSubExpr());
-    break;
-  }
-  case Stmt::CXXFunctionalCastExprClass: {
-    auto *Cast = cast<CXXFunctionalCastExpr>(Child);
-    findConstructionContexts(Layer, Cast->getSubExpr());
-    break;
-  }
-  case Stmt::ImplicitCastExprClass: {
-    auto *Cast = cast<ImplicitCastExpr>(Child);
-    // Should we support other implicit cast kinds?
-    switch (Cast->getCastKind()) {
-    case CK_NoOp:
-    case CK_ConstructorConversion:
-      findConstructionContexts(Layer, Cast->getSubExpr());
-      break;
-    default:
-      break;
-    }
-    break;
-  }
-  case Stmt::CXXBindTemporaryExprClass: {
-    auto *BTE = cast<CXXBindTemporaryExpr>(Child);
-    findConstructionContexts(withExtraLayer(BTE), BTE->getSubExpr());
-    break;
-  }
-  case Stmt::MaterializeTemporaryExprClass: {
-    // Normally we don't want to search in MaterializeTemporaryExpr because
-    // it indicates the beginning of a temporary object construction context,
-    // so it shouldn't be found in the middle. However, if it is the beginning
-    // of an elidable copy or move construction context, we need to include it.
-    if (Layer->getItem().getKind() ==
-        ConstructionContextItem::ElidableConstructorKind) {
-      auto *MTE = cast<MaterializeTemporaryExpr>(Child);
-      findConstructionContexts(withExtraLayer(MTE), MTE->getSubExpr());
-    }
-    break;
-  }
-  case Stmt::ConditionalOperatorClass: {
-    auto *CO = cast<ConditionalOperator>(Child);
-    if (Layer->getItem().getKind() !=
-        ConstructionContextItem::MaterializationKind) {
-      // If the object returned by the conditional operator is not going to be a
-      // temporary object that needs to be immediately materialized, then
-      // it must be C++17 with its mandatory copy elision. Do not yet promise
-      // to support this case.
-      assert(!CO->getType()->getAsCXXRecordDecl() || CO->isGLValue() ||
-             Context->getLangOpts().CPlusPlus17);
-      break;
-    }
-    findConstructionContexts(Layer, CO->getLHS());
-    findConstructionContexts(Layer, CO->getRHS());
-    break;
-  }
-  case Stmt::InitListExprClass: {
-    auto *ILE = cast<InitListExpr>(Child);
-    if (ILE->isTransparent()) {
-      findConstructionContexts(Layer, ILE->getInit(0));
-      break;
-    }
-    // TODO: Handle other cases. For now, fail to find construction contexts.
-    break;
-  }
-  case Stmt::ParenExprClass: {
-    // If expression is placed into parenthesis we should propagate the parent
-    // construction context to subexpressions.
-    auto *PE = cast<ParenExpr>(Child);
-    findConstructionContexts(Layer, PE->getSubExpr());
-    break;
-  }
-  default:
-    break;
-  }
-}
-
-void CFGBuilder::cleanupConstructionContext(Expr *E) {
-  assert(BuildOpts.AddRichCXXConstructors &&
-         "We should not be managing construction contexts!");
-  assert(ConstructionContextMap.count(E) &&
-         "Cannot exit construction context without the context!");
-  ConstructionContextMap.erase(E);
-}
-
 /// BuildCFG - Constructs a CFG from an AST (a Stmt*).  The AST can represent an
 ///  arbitrary statement.  Examples include a single expression or a function
 ///  body (compound statement).  The ownership of the returned CFG is
@@ -1697,40 +1421,12 @@ std::unique_ptr<CFG> CFGBuilder::buildCFG(const Decl *D, Stmt *Statement) {
   if (badCFG)
     return nullptr;
 
-  // For C++ constructor add initializers to CFG. Constructors of virtual bases
-  // are ignored unless the object is of the most derived class.
-  //   class VBase { VBase() = default; VBase(int) {} };
-  //   class A : virtual public VBase { A() : VBase(0) {} };
-  //   class B : public A {};
-  //   B b; // Constructor calls in order: VBase(), A(), B().
-  //        // VBase(0) is ignored because A isn't the most derived class.
-  // This may result in the virtual base(s) being already initialized at this
-  // point, in which case we should jump right onto non-virtual bases and
-  // fields. To handle this, make a CFG branch. We only need to add one such
-  // branch per constructor, since the Standard states that all virtual bases
-  // shall be initialized before non-virtual bases and direct data members.
+  // For C++ constructor add initializers to CFG.
   if (const auto *CD = dyn_cast_or_null<CXXConstructorDecl>(D)) {
-    CFGBlock *VBaseSucc = nullptr;
     for (auto *I : llvm::reverse(CD->inits())) {
-      if (BuildOpts.AddVirtualBaseBranches && !VBaseSucc &&
-          I->isBaseInitializer() && I->isBaseVirtual()) {
-        // We've reached the first virtual base init while iterating in reverse
-        // order. Make a new block for virtual base initializers so that we
-        // could skip them.
-        VBaseSucc = Succ = B ? B : &cfg->getExit();
-        Block = createBlock();
-      }
       B = addInitializer(I);
       if (badCFG)
         return nullptr;
-    }
-    if (VBaseSucc) {
-      // Make a branch block for potentially skipping virtual base initializers.
-      Succ = VBaseSucc;
-      B = createBlock();
-      B->setTerminator(
-          CFGTerminator(nullptr, CFGTerminator::VirtualBaseBranch));
-      addSuccessor(B, Block, true);
     }
   }
 
@@ -1787,10 +1483,6 @@ std::unique_ptr<CFG> CFGBuilder::buildCFG(const Decl *D, Stmt *Statement) {
 
   // Create an empty entry block that has no predecessors.
   cfg->setEntry(createBlock());
-
-  if (BuildOpts.AddRichCXXConstructors)
-    assert(ConstructionContextMap.empty() &&
-           "Not all construction contexts were cleaned up!");
 
   return std::move(cfg);
 }
@@ -1850,15 +1542,6 @@ CFGBlock *CFGBuilder::addInitializer(CXXCtorInitializer *I) {
   appendInitializer(Block, I);
 
   if (Init) {
-    // If the initializer is an ArrayInitLoopExpr, we want to extract the
-    // initializer, that's used for each element.
-    auto *AILEInit = extractElementInitializerFromNestedAILE(
-        dyn_cast<ArrayInitLoopExpr>(Init));
-
-    findConstructionContexts(
-        ConstructionContextLayer::create(cfg->getBumpVectorContext(), I),
-        AILEInit ? AILEInit : Init);
-
     if (BuildOpts.AddCXXDefaultInitExprInCtors) {
       if (CXXDefaultInitExpr *Default = dyn_cast<CXXDefaultInitExpr>(Init)) {
         // In general, appending the expression wrapped by a CXXDefaultInitExpr
@@ -1923,15 +1606,6 @@ static QualType getReferenceInitTemporaryType(const Expr *Init,
   return Init->getType();
 }
 
-// TODO: Support adding LoopExit element to the CFG in case where the loop is
-// ended by ReturnStmt, GotoStmt or ThrowExpr.
-void CFGBuilder::addLoopExit(const Stmt *LoopStmt){
-  if(!BuildOpts.AddLoopExit)
-    return;
-  autoCreateBlock();
-  appendLoopExit(Block, LoopStmt);
-}
-
 /// Adds the CFG elements for leaving the scope of automatic objects in
 /// range [B, E). This include following:
 ///   * AutomaticObjectDtor for variables with non-trivial destructor
@@ -1940,8 +1614,7 @@ void CFGBuilder::addLoopExit(const Stmt *LoopStmt){
 void CFGBuilder::addAutomaticObjHandling(LocalScope::const_iterator B,
                                          LocalScope::const_iterator E,
                                          Stmt *S) {
-  if (!BuildOpts.AddScopes && !BuildOpts.AddImplicitDtors &&
-      !BuildOpts.AddLifetime)
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return;
 
   if (B == E)
@@ -2031,14 +1704,6 @@ void CFGBuilder::addAutomaticObjDestruction(LocalScope::const_iterator B,
 void CFGBuilder::addScopeExitHandling(LocalScope::const_iterator B,
                                       LocalScope::const_iterator E, Stmt *S) {
   assert(!B.inSameLocalScope(E));
-  if (!BuildOpts.AddLifetime && !BuildOpts.AddScopes)
-    return;
-
-  if (BuildOpts.AddScopes) {
-    autoCreateBlock();
-    appendScopeEnd(Block, B.getFirstVarInScope(), S);
-  }
-
   if (!BuildOpts.AddLifetime)
     return;
 
@@ -2070,27 +1735,15 @@ void CFGBuilder::addScopeChangesHandling(LocalScope::const_iterator SrcPos,
                                          LocalScope::const_iterator DstPos,
                                          Stmt *S) {
   assert(Block && "Source block should be always crated");
-  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime &&
-      !BuildOpts.AddScopes) {
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return;
-  }
 
   if (SrcPos == DstPos)
     return;
 
-  // Get common scope, the jump leaves all scopes [SrcPos, BasePos), and
-  // enter all scopes between [DstPos, BasePos)
+  // The jump leaves all scopes [SrcPos, BasePos), where BasePos is the
+  // common scope; append destructors and lifetime ends for them.
   LocalScope::const_iterator BasePos = SrcPos.shared_parent(DstPos);
-
-  // Append scope begins for scopes entered by goto
-  if (BuildOpts.AddScopes && !DstPos.inSameLocalScope(BasePos)) {
-    for (LocalScope::const_iterator I = DstPos; I != BasePos; ++I)
-      if (I.pointsToFirstDeclaredVar())
-        appendScopeBegin(Block, *I, S);
-  }
-
-  // Append scopeEnds, destructor and lifetime with the terminator for
-  // block left by goto.
   addAutomaticObjHandling(SrcPos, BasePos, S);
 }
 
@@ -2121,8 +1774,7 @@ CFGBlock *CFGBuilder::createScopeChangesHandlingBlock(
   if (SrcPos == DstPos)
     return DstBlk;
 
-  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime &&
-      (!BuildOpts.AddScopes || SrcPos.inSameLocalScope(DstPos)))
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return DstBlk;
 
   // We will update CFBBuilder when creating new block, restore the
@@ -2151,9 +1803,6 @@ void CFGBuilder::addImplicitDtorsForDestructor(const CXXDestructorDecl *DD) {
 
   // At the end destroy virtual base objects.
   for (const auto &VI : RD->vbases()) {
-    // TODO: Add a VirtualBaseBranch to see if the most derived class
-    // (which is different from the current class) is responsible for
-    // destroying them.
     const CXXRecordDecl *CD = VI.getType()->getAsCXXRecordDecl();
     if (CD && !CD->hasTrivialDestructor()) {
       autoCreateBlock();
@@ -2205,8 +1854,7 @@ LocalScope* CFGBuilder::createOrReuseLocalScope(LocalScope* Scope) {
 /// addLocalScopeForStmt - Add LocalScope to local scopes tree for statement
 /// that should create implicit scope (e.g. if/else substatements).
 void CFGBuilder::addLocalScopeForStmt(Stmt *S) {
-  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime &&
-      !BuildOpts.AddScopes)
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return;
 
   LocalScope *Scope = nullptr;
@@ -2231,8 +1879,7 @@ void CFGBuilder::addLocalScopeForStmt(Stmt *S) {
 /// reuse Scope if not NULL.
 LocalScope* CFGBuilder::addLocalScopeForDeclStmt(DeclStmt *DS,
                                                  LocalScope* Scope) {
-  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime &&
-      !BuildOpts.AddScopes)
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return Scope;
 
   for (auto *DI : DS->decls())
@@ -2290,8 +1937,7 @@ bool CFGBuilder::hasTrivialDestructor(const VarDecl *VD) const {
 /// const reference. Will reuse Scope if not NULL.
 LocalScope* CFGBuilder::addLocalScopeForVarDecl(VarDecl *VD,
                                                 LocalScope* Scope) {
-  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime &&
-      !BuildOpts.AddScopes)
+  if (!BuildOpts.AddImplicitDtors && !BuildOpts.AddLifetime)
     return Scope;
 
   // Check if variable is local.
@@ -2303,8 +1949,7 @@ LocalScope* CFGBuilder::addLocalScopeForVarDecl(VarDecl *VD,
   if (isa<ParmVarDecl>(VD) && VD->getType()->isReferenceType())
     return Scope;
 
-  if (!BuildOpts.AddLifetime && !BuildOpts.AddScopes &&
-      !needsAutomaticDestruction(VD)) {
+  if (!BuildOpts.AddLifetime && !needsAutomaticDestruction(VD)) {
     assert(BuildOpts.AddImplicitDtors);
     return Scope;
   }
@@ -2339,11 +1984,6 @@ CFGBlock *CFGBuilder::Visit(Stmt * S, AddStmtChoice asc,
 
   switch (S->getStmtClass()) {
     default:
-      return VisitStmt(S, asc);
-
-    case Stmt::ImplicitValueInitExprClass:
-      if (BuildOpts.OmitImplicitValueInitializers)
-        return Block;
       return VisitStmt(S, asc);
 
     case Stmt::InitListExprClass:
@@ -2474,10 +2114,6 @@ CFGBlock *CFGBuilder::Visit(Stmt * S, AddStmtChoice asc,
     case Stmt::LambdaExprClass:
       return VisitLambdaExpr(cast<LambdaExpr>(S), asc);
 
-    case Stmt::MaterializeTemporaryExprClass:
-      return VisitMaterializeTemporaryExpr(cast<MaterializeTemporaryExpr>(S),
-                                           asc);
-
     case Stmt::MemberExprClass:
       return VisitMemberExpr(cast<MemberExpr>(S), asc);
 
@@ -2602,12 +2238,6 @@ CFGBlock *CFGBuilder::VisitInitListExpr(InitListExpr *ILE, AddStmtChoice asc) {
       continue;
     if (CFGBlock *R = Visit(Child))
       B = R;
-    if (BuildOpts.AddCXXDefaultInitExprInAggregates) {
-      if (auto *DIE = dyn_cast<CXXDefaultInitExpr>(Child))
-        if (Stmt *Child = DIE->getExpr())
-          if (CFGBlock *R = Visit(Child))
-            B = R;
-    }
   }
   return B;
 }
@@ -2841,21 +2471,6 @@ CFGBlock *CFGBuilder::VisitBreakStmt(BreakStmt *B) {
   return Block;
 }
 
-static bool CanThrow(Expr *E, ASTContext &Ctx) {
-  QualType Ty = E->getType();
-  if (Ty->isFunctionPointerType() || Ty->isBlockPointerType())
-    Ty = Ty->getPointeeType();
-
-  const FunctionType *FT = Ty->getAs<FunctionType>();
-  if (FT) {
-    if (const FunctionProtoType *Proto = dyn_cast<FunctionProtoType>(FT))
-      if (!isUnresolvedExceptionSpec(Proto->getExceptionSpecType()) &&
-          Proto->isNothrow())
-        return false;
-  }
-  return true;
-}
-
 static bool isBuiltinAssumeWithSideEffects(const ASTContext &Ctx,
                                            const CallExpr *CE) {
   unsigned BuiltinID = CE->getBuiltinCallee();
@@ -2881,53 +2496,32 @@ CFGBlock *CFGBuilder::VisitCallExpr(CallExpr *C, AddStmtChoice asc) {
   bool NoReturn = getFunctionExtInfo(*calleeType).getNoReturn();
   bool AnalyzerNoReturn = false;
 
-  bool AddEHEdge = false;
-
-  // Languages without exceptions are assumed to not throw.
-  if (Context->getLangOpts().Exceptions) {
-    if (BuildOpts.AddEHEdges)
-      AddEHEdge = true;
-  }
-
   // If this is a call to a builtin function, it might not actually evaluate
   // its arguments. Don't add them to the CFG if this is the case.
   bool OmitArguments = false;
 
   if (FunctionDecl *FD = C->getDirectCallee()) {
-    // TODO: Support construction contexts for variadic function arguments.
-    // These are a bit problematic and not very useful because passing
-    // C++ objects as C-style variadic arguments doesn't work in general
-    // (see [expr.call]).
-    if (!FD->isVariadic())
-      findConstructionContextsForArguments(C);
-
     if (FD->isNoReturn() || C->isBuiltinAssumeFalse(*Context))
       NoReturn = true;
     else if (FD->isAnalyzerNoReturn())
       AnalyzerNoReturn = true;
-    if (FD->hasAttr<NoThrowAttr>())
-      AddEHEdge = false;
     if (isBuiltinAssumeWithSideEffects(FD->getASTContext(), C) ||
         FD->getBuiltinID() == Builtin::BI__builtin_object_size ||
         FD->getBuiltinID() == Builtin::BI__builtin_dynamic_object_size)
       OmitArguments = true;
   }
 
-  if (!CanThrow(C->getCallee(), *Context))
-    AddEHEdge = false;
-
   if (OmitArguments) {
     assert(!NoReturn && !AnalyzerNoReturn &&
            "noreturn calls with unevaluated args not implemented");
-    assert(!AddEHEdge && "EH calls with unevaluated args not implemented");
     autoCreateBlock();
     appendStmt(Block, C);
     return Visit(C->getCallee());
   }
 
-  if (!NoReturn && !AnalyzerNoReturn && !AddEHEdge) {
+  if (!NoReturn && !AnalyzerNoReturn) {
     autoCreateBlock();
-    appendCall(Block, C);
+    appendStmt(Block, C);
 
     return VisitCallExprChildren(C);
   }
@@ -2938,22 +2532,8 @@ CFGBlock *CFGBuilder::VisitCallExpr(CallExpr *C, AddStmtChoice asc) {
       return nullptr;
   }
 
-  if (NoReturn)
-    Block = createNoReturnBlock(/*AnalyzerOnly=*/false);
-  else if (AnalyzerNoReturn)
-    Block = createNoReturnBlock(/*AnalyzerOnly=*/true);
-  else
-    Block = createBlock();
-
-  appendCall(Block, C);
-
-  if (AddEHEdge) {
-    // Add exceptional edges.
-    if (TryTerminatedBlock)
-      addSuccessor(Block, TryTerminatedBlock);
-    else
-      addSuccessor(Block, &cfg->getExit());
-  }
+  Block = createNoReturnBlock(/*AnalyzerOnly=*/!NoReturn);
+  appendStmt(Block, C);
 
   return VisitCallExprChildren(C);
 }
@@ -3149,21 +2729,6 @@ CFGBlock *CFGBuilder::VisitDeclSubExpr(DeclStmt *DS) {
 
   bool HasTemporaries = false;
 
-  // Guard static initializers under a branch.
-  CFGBlock *blockAfterStaticInit = nullptr;
-
-  if (BuildOpts.AddStaticInitBranches && VD->isStaticLocal()) {
-    // For static variables, we need to create a branch to track
-    // whether or not they are initialized.
-    if (Block) {
-      Succ = Block;
-      Block = nullptr;
-      if (badCFG)
-        return nullptr;
-    }
-    blockAfterStaticInit = Succ;
-  }
-
   // Destructors of temporaries in initialization expression should be called
   // after initialization finishes.
   Expr *Init = VD->getInit();
@@ -3199,14 +2764,6 @@ CFGBlock *CFGBuilder::VisitDeclSubExpr(DeclStmt *DS) {
   autoCreateBlock();
   appendStmt(Block, DS);
 
-  // If the initializer is an ArrayInitLoopExpr, we want to extract the
-  // initializer, that's used for each element.
-  const auto *AILE = dyn_cast_or_null<ArrayInitLoopExpr>(Init);
-
-  findConstructionContexts(
-      ConstructionContextLayer::create(cfg->getBumpVectorContext(), DS),
-      AILE ? AILE->getSubExpr() : Init);
-
   // Keep track of the last non-null block, as 'Block' can be nulled out
   // if the initializer expression is something like a 'while' in a
   // statement-expression.
@@ -3235,23 +2792,11 @@ CFGBlock *CFGBuilder::VisitDeclSubExpr(DeclStmt *DS) {
       LastBlock = newBlock;
   }
 
-  maybeAddScopeBeginForVarDecl(Block, VD, DS);
-
   // Remove variable from local scope.
   if (ScopePos && VD == *ScopePos)
     ++ScopePos;
 
-  CFGBlock *B = LastBlock;
-  if (blockAfterStaticInit) {
-    Succ = B;
-    Block = createBlock(false);
-    Block->setTerminator(DS);
-    addSuccessor(Block, blockAfterStaticInit);
-    addSuccessor(Block, B);
-    B = Block;
-  }
-
-  return B;
+  return LastBlock;
 }
 
 CFGBlock *CFGBuilder::VisitIfStmt(IfStmt *I) {
@@ -3406,11 +2951,6 @@ CFGBlock *CFGBuilder::VisitReturnStmt(Stmt *S) {
   Block = createBlock(false);
 
   addAutomaticObjHandling(ScopePos, LocalScope::const_iterator(), S);
-
-  if (auto *R = dyn_cast<ReturnStmt>(S))
-    findConstructionContexts(
-        ConstructionContextLayer::create(cfg->getBumpVectorContext(), R),
-        R->getRetValue());
 
   // If the one of the destructors does not return, we already have the Exit
   // block as a successor.
@@ -3618,19 +3158,8 @@ CFGBlock *CFGBuilder::VisitLambdaExpr(LambdaExpr *E, AddStmtChoice asc) {
 
   // Visit the capture initializers in reverse order so they appear in
   // left-to-right (natural) order in the CFG.
-  unsigned Idx = E->capture_size();
   for (Expr *Init : reverse(E->capture_inits())) {
-    --Idx;
     if (Init) {
-      // If the initializer is an ArrayInitLoopExpr, we want to extract the
-      // initializer, that's used for each element.
-      auto *AILEInit = extractElementInitializerFromNestedAILE(
-          dyn_cast<ArrayInitLoopExpr>(Init));
-
-      findConstructionContexts(ConstructionContextLayer::create(
-                                   cfg->getBumpVectorContext(), {E, Idx}),
-                               AILEInit ? AILEInit : Init);
-
       CFGBlock *Tmp = Visit(Init);
       if (Tmp)
         LastBlock = Tmp;
@@ -3703,8 +3232,6 @@ CFGBlock *CFGBuilder::VisitForStmt(ForStmt *F) {
 
   addAutomaticObjHandling(ScopePos, save_scope_pos.get(), F);
 
-  addLoopExit(F);
-
   // "for" is a control-flow statement.  Thus we stop processing the current
   // block.
   if (Block) {
@@ -3735,7 +3262,6 @@ CFGBlock *CFGBuilder::VisitForStmt(ForStmt *F) {
     Block = Succ = TransitionBlock = createBlock(false);
     TransitionBlock->setLoopTarget(F);
 
-
     // Loop iteration (after increment) should end with destructor of Condition
     // variable (if any).
     addAutomaticObjHandling(ScopePos, LoopBeginScopePos, F);
@@ -3758,7 +3284,6 @@ CFGBlock *CFGBuilder::VisitForStmt(ForStmt *F) {
    // represent the 'loop target' for looping back to the start of the loop.
    ContinueJumpTarget = JumpTarget(Succ, ContinueScopePos);
    ContinueJumpTarget.block->setLoopTarget(F);
-
 
     // If body is not a compound statement create implicit scope
     // and add destructors.
@@ -3818,13 +3343,9 @@ CFGBlock *CFGBuilder::VisitForStmt(ForStmt *F) {
           autoCreateBlock();
           const DeclStmt *DS = F->getConditionVariableDeclStmt();
           assert(DS->isSingleDecl());
-          findConstructionContexts(
-              ConstructionContextLayer::create(cfg->getBumpVectorContext(), DS),
-              Init);
           appendStmt(Block, DS);
           EntryConditionBlock = addStmt(Init);
           assert(Block == EntryConditionBlock);
-          maybeAddScopeBeginForVarDecl(EntryConditionBlock, VD, C);
         }
       }
 
@@ -3862,16 +3383,6 @@ CFGBlock *CFGBuilder::VisitForStmt(ForStmt *F) {
   Block = nullptr;
   Succ = EntryConditionBlock;
   return EntryConditionBlock;
-}
-
-CFGBlock *
-CFGBuilder::VisitMaterializeTemporaryExpr(MaterializeTemporaryExpr *MTE,
-                                          AddStmtChoice asc) {
-  findConstructionContexts(
-      ConstructionContextLayer::create(cfg->getBumpVectorContext(), MTE),
-      MTE->getSubExpr());
-
-  return VisitStmt(MTE, asc);
 }
 
 CFGBlock *CFGBuilder::VisitMemberExpr(MemberExpr *M, AddStmtChoice asc) {
@@ -4059,7 +3570,6 @@ CFGBlock *CFGBuilder::VisitWhileStmt(WhileStmt *W) {
     addLocalScopeForVarDecl(VD);
     addAutomaticObjHandling(ScopePos, LoopBeginScopePos, W);
   }
-  addLoopExit(W);
 
   // "while" is a control-flow statement.  Thus we stop processing the current
   // block.
@@ -4143,14 +3653,9 @@ CFGBlock *CFGBuilder::VisitWhileStmt(WhileStmt *W) {
         autoCreateBlock();
         const DeclStmt *DS = W->getConditionVariableDeclStmt();
         assert(DS->isSingleDecl());
-        findConstructionContexts(
-            ConstructionContextLayer::create(cfg->getBumpVectorContext(),
-                                             const_cast<DeclStmt *>(DS)),
-            Init);
         appendStmt(Block, DS);
         EntryConditionBlock = addStmt(Init);
         assert(Block == EntryConditionBlock);
-        maybeAddScopeBeginForVarDecl(EntryConditionBlock, VD, C);
       }
     }
 
@@ -4310,10 +3815,9 @@ CFGBlock *CFGBuilder::VisitObjCAtTryStmt(ObjCAtTryStmt *Terminator) {
 
 CFGBlock *CFGBuilder::VisitObjCMessageExpr(ObjCMessageExpr *ME,
                                            AddStmtChoice asc) {
-  findConstructionContextsForArguments(ME);
 
   autoCreateBlock();
-  appendObjCMessage(Block, ME);
+  appendStmt(Block, ME);
 
   return VisitChildren(ME);
 }
@@ -4359,8 +3863,6 @@ CFGBlock *CFGBuilder::VisitCXXTypeidExpr(CXXTypeidExpr *S, AddStmtChoice asc) {
 
 CFGBlock *CFGBuilder::VisitDoStmt(DoStmt *D) {
   CFGBlock *LoopSuccessor = nullptr;
-
-  addLoopExit(D);
 
   // "do...while" is a control-flow statement.  Thus we stop processing the
   // current block.
@@ -4592,12 +4094,9 @@ CFGBlock *CFGBuilder::VisitSwitchStmt(SwitchStmt *Terminator) {
   //
   // Note: We add a successor to a switch that is considered covered yet has no
   //       case statements if the enumeration has no enumerators.
-  //       We also consider this successor reachable if
-  //       BuildOpts.SwitchReqDefaultCoveredEnum is true.
   bool SwitchAlwaysHasSuccessor = false;
   SwitchAlwaysHasSuccessor |= switchExclusivelyCovered;
   SwitchAlwaysHasSuccessor |=
-      !BuildOpts.AssumeReachableDefaultInSwitchStatements &&
       Terminator->isAllEnumCasesCovered() && Terminator->getSwitchCaseList();
   addSuccessor(SwitchTerminatedBlock, DefaultCaseBlock,
                !SwitchAlwaysHasSuccessor);
@@ -4614,7 +4113,6 @@ CFGBlock *CFGBuilder::VisitSwitchStmt(SwitchStmt *Terminator) {
       autoCreateBlock();
       appendStmt(Block, Terminator->getConditionVariableDeclStmt());
       LastBlock = addStmt(Init);
-      maybeAddScopeBeginForVarDecl(LastBlock, VD, Init);
     }
   }
 
@@ -5013,10 +4511,6 @@ CFGBlock *CFGBuilder::VisitCXXBindTemporaryExpr(CXXBindTemporaryExpr *E,
     autoCreateBlock();
     appendStmt(Block, E);
 
-    findConstructionContexts(
-        ConstructionContextLayer::create(cfg->getBumpVectorContext(), E),
-        E->getSubExpr());
-
     // We do not want to propagate the AlwaysAdd property.
     asc = asc.withAlwaysAdd(false);
   }
@@ -5025,10 +4519,6 @@ CFGBlock *CFGBuilder::VisitCXXBindTemporaryExpr(CXXBindTemporaryExpr *E,
 
 CFGBlock *CFGBuilder::VisitCXXConstructExpr(CXXConstructExpr *C,
                                             AddStmtChoice asc) {
-  // If the constructor takes objects as arguments by value, we need to properly
-  // construct these objects. Construction contexts we find here aren't for the
-  // constructor C, they're for its arguments only.
-  findConstructionContextsForArguments(C);
   appendConstructor(C);
 
   return VisitChildren(C);
@@ -5039,15 +4529,8 @@ CFGBlock *CFGBuilder::VisitCXXNewExpr(CXXNewExpr *NE,
   autoCreateBlock();
   appendStmt(Block, NE);
 
-  findConstructionContexts(
-      ConstructionContextLayer::create(cfg->getBumpVectorContext(), NE),
-      const_cast<CXXConstructExpr *>(NE->getConstructExpr()));
-
   if (NE->getInitializer())
     Block = Visit(NE->getInitializer());
-
-  if (BuildOpts.AddCXXNewAllocator)
-    appendNewAllocator(Block, NE);
 
   if (NE->isArray() && *NE->getArraySize())
     Block = Visit(*NE->getArraySize());
@@ -5089,10 +4572,6 @@ CFGBlock *CFGBuilder::VisitCXXFunctionalCastExpr(CXXFunctionalCastExpr *E,
 
 CFGBlock *CFGBuilder::VisitCXXTemporaryObjectExpr(CXXTemporaryObjectExpr *E,
                                                   AddStmtChoice asc) {
-  // If the constructor takes objects as arguments by value, we need to properly
-  // construct these objects. Construction contexts we find here aren't for the
-  // constructor C, they're for its arguments only.
-  findConstructionContextsForArguments(E);
   appendConstructor(E);
 
   return VisitChildren(E);
@@ -5436,14 +4915,8 @@ const CXXDestructorDecl *
 CFGImplicitDtor::getDestructorDecl(ASTContext &astContext) const {
   switch (getKind()) {
     case CFGElement::Initializer:
-    case CFGElement::NewAllocator:
-    case CFGElement::LoopExit:
     case CFGElement::LifetimeEnds:
     case CFGElement::Statement:
-    case CFGElement::Constructor:
-    case CFGElement::CXXRecordTypedCall:
-    case CFGElement::ScopeBegin:
-    case CFGElement::ScopeEnd:
     case CFGElement::FullExprCleanup:
     case CFGElement::CleanupFunction:
       llvm_unreachable("getDestructorDecl should only be used with "
