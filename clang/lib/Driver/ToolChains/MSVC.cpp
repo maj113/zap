@@ -893,7 +893,7 @@ VersionTuple MSVCToolChain::computeMSVCVersion(const Driver *D,
 }
 
 std::string
-MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, BoundArch BA,
+MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, StringRef BA,
                                            types::ID InputType) const {
   // The MSVC version doesn't care about the architecture, even though it
   // may look at the triple internally.
@@ -918,7 +918,7 @@ MSVCToolChain::ComputeEffectiveClangTriple(const ArgList &Args, BoundArch BA,
 
 void MSVCToolChain::addClangTargetOptions(const ArgList &DriverArgs,
                                           ArgStringList &CC1Args,
-                                          BoundArch BA) const {
+                                          StringRef BA) const {
   // MSVC STL kindly allows removing all usages of typeid by defining
   // _HAS_STATIC_RTTI to 0. Do so, when compiling with -fno-rtti
   if (DriverArgs.hasFlag(options::OPT_fno_rtti, options::OPT_frtti,

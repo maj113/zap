@@ -47,7 +47,7 @@ InputAction::InputAction(const Arg &_Input, types::ID _Type, StringRef _Id)
 
 void BindArchAction::anchor() {}
 
-BindArchAction::BindArchAction(Action *Input, BoundArch ArchName)
+BindArchAction::BindArchAction(Action *Input, StringRef ArchName)
     : Action(BindArchClass, Input), ArchName(ArchName) {}
 
 void JobAction::anchor() {}

@@ -1067,7 +1067,7 @@ void Darwin::VerifyTripleForSDK(const llvm::opt::ArgList &Args,
 }
 
 std::string Darwin::ComputeEffectiveClangTriple(const ArgList &Args,
-                                                BoundArch BA,
+                                                StringRef BA,
                                                 types::ID InputType) const {
   llvm::Triple Triple(ComputeLLVMTriple(Args, BA, InputType));
 
@@ -2535,7 +2535,7 @@ void DarwinClang::AddCCKextLibArgs(const ArgList &Args,
 }
 
 DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args,
-                                     BoundArch BA) const {
+                                     StringRef BA) const {
   DerivedArgList *DAL = new DerivedArgList(Args.getBaseArgs());
   const OptTable &Opts = getDriver().getOpts();
 
@@ -2603,8 +2603,8 @@ DerivedArgList *MachO::TranslateArgs(const DerivedArgList &Args,
 
   // Add the arch options based on the particular spelling of -arch, to match
   // how the driver works.
-  if (BA) {
-    StringRef Name = BA.ArchName;
+  if (!BA.empty()) {
+    StringRef Name = BA;
     const Option MCpu = Opts.getOption(options::OPT_mcpu_EQ);
     const Option MArch = Opts.getOption(options::OPT_march_EQ);
 
@@ -2739,7 +2739,7 @@ bool Darwin::isSizedDeallocationUnavailable() const {
 
 void MachO::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                                   llvm::opt::ArgStringList &CC1Args,
-                                  BoundArch BA) const {
+                                  StringRef BA) const {
 
   ToolChain::addClangTargetOptions(DriverArgs, CC1Args, BA);
 
@@ -2777,7 +2777,7 @@ void MachO::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
 
 void Darwin::addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
                                    llvm::opt::ArgStringList &CC1Args,
-                                   BoundArch BA) const {
+                                   StringRef BA) const {
 
   MachO::addClangTargetOptions(DriverArgs, CC1Args, BA);
 
@@ -2893,12 +2893,12 @@ void Darwin::addClangCC1ASTargetOptions(
 }
 
 DerivedArgList *
-Darwin::TranslateArgs(const DerivedArgList &Args, BoundArch BA) const {
+Darwin::TranslateArgs(const DerivedArgList &Args, StringRef BA) const {
   // First get the generic Apple args, before moving onto Darwin-specific ones.
   DerivedArgList *DAL = MachO::TranslateArgs(Args, BA);
 
   // If no architecture is bound, none of the translations here are relevant.
-  if (!BA)
+  if (BA.empty())
     return DAL;
 
   // Add an explicit version min argument for the deployment target. We do this

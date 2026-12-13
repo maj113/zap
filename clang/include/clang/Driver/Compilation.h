@@ -10,7 +10,6 @@
 #define LLVM_CLANG_DRIVER_COMPILATION_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/Action.h"
 #include "clang/Driver/Job.h"
 #include "clang/Driver/Util.h"
@@ -72,9 +71,9 @@ class Compilation {
   /// architecture.
   struct TCArgsKey final {
     const ToolChain *TC = nullptr;
-    BoundArch BoundArchitecture;
+    StringRef BoundArchitecture;
 
-    TCArgsKey(const ToolChain *TC, BoundArch BA)
+    TCArgsKey(const ToolChain *TC, StringRef BA)
         : TC(TC), BoundArchitecture(BA) {}
 
     bool operator<(const TCArgsKey &K) const {
@@ -113,7 +112,7 @@ class Compilation {
 
   /// The bound architecture currently being built, if any. Set around
   /// ConstructJob calls so addCommand can stamp it onto each new Command.
-  BoundArch CurrentBoundArch;
+  StringRef CurrentBoundArch;
 
 public:
   Compilation(const Driver &D, const ToolChain &DefaultToolChain,
@@ -151,8 +150,8 @@ public:
     Jobs.addJob(std::move(Cmd));
   }
 
-  BoundArch getCurrentBoundArch() const { return CurrentBoundArch; }
-  void setCurrentBoundArch(BoundArch BA) { CurrentBoundArch = BA; }
+  StringRef getCurrentBoundArch() const { return CurrentBoundArch; }
+  void setCurrentBoundArch(StringRef BA) { CurrentBoundArch = BA; }
 
   llvm::opt::ArgStringList &getTempFiles() { return TempFiles; }
   const llvm::opt::ArgStringList &getTempFiles() const { return TempFiles; }
@@ -179,7 +178,7 @@ public:
   ///
   /// \param BA - The bound architecture.
   const llvm::opt::DerivedArgList &getArgsForToolChain(const ToolChain *TC,
-                                                       BoundArch BA);
+                                                       StringRef BA);
 
   /// addTempFile - Add a file to remove on exit, and returns its
   /// argument.

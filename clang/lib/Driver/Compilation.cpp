@@ -54,7 +54,7 @@ Compilation::~Compilation() {
 }
 
 const DerivedArgList &Compilation::getArgsForToolChain(const ToolChain *TC,
-                                                       BoundArch BA) {
+                                                       StringRef BA) {
   if (!TC)
     TC = &DefaultToolChain;
 

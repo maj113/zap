@@ -1315,7 +1315,7 @@ void Driver::generateCompilationDiagnostics(
   }
   if (ArchNames.size() > 1) {
     // Build a reproducer only for the bound arch that crashed.
-    StringRef FailingArch = Cmd.getBoundArch().ArchName;
+    StringRef FailingArch = Cmd.getBoundArch();
     if (FailingArch.empty()) {
       Diag(clang::diag::note_drv_command_failed_diag_msg)
           << "Error generating preprocessed source(s) - cannot generate "
@@ -1929,7 +1929,7 @@ bool Driver::HandleImmediateArgs(Compilation &C) {
     // FIXME: Remove when darwin's toolchain is initialized during construction.
     // FIXME: For some more esoteric targets the default toolchain is not the
     //        correct one.
-    C.getArgsForToolChain(&TC, BoundArch(Triple.getArchName()));
+    C.getArgsForToolChain(&TC, Triple.getArchName());
     RegisterEffectiveTriple TripleRAII(TC, Triple);
     switch (RLT) {
     case ToolChain::RLT_CompilerRT:
@@ -2020,7 +2020,7 @@ static unsigned PrintActions1(const Compilation &C, Action *A,
   if (InputAction *IA = dyn_cast<InputAction>(A)) {
     os << "\"" << IA->getInputArg().getValue() << "\"";
   } else if (BindArchAction *BIA = dyn_cast<BindArchAction>(A)) {
-    os << '"' << BIA->getArch().ArchName << '"' << ", {"
+    os << '"' << BIA->getArch() << '"' << ", {"
        << PrintActions1(C, *BIA->input_begin(), Ids, SibIndent, SibKind) << "}";
   } else {
     const ActionList *AL = &A->getInputs();
@@ -2116,7 +2116,7 @@ void Driver::BuildUniversalActions(Compilation &C, const ToolChain &TC,
 
     ActionList Inputs;
     for (unsigned i = 0, e = Archs.size(); i != e; ++i)
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch(Archs[i])));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, Archs[i]));
 
     // Lipo if necessary, we do it this way because we need to set the arch flag
     // so that -Xarch_ gets overwritten.
@@ -2637,8 +2637,8 @@ Action *Driver::ConstructPhaseAction(Compilation &C, const ArgList &Args,
       Action *Act =
           C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
       ActionList Inputs;
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch("aarch64")));
-      Inputs.push_back(C.MakeAction<BindArchAction>(Act, BoundArch("arm64ec")));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("aarch64")));
+      Inputs.push_back(C.MakeAction<BindArchAction>(Act, StringRef("arm64ec")));
       return C.MakeAction<ObjcopyJobAction>(Inputs, types::TY_Object);
     }
     return C.MakeAction<AssembleJobAction>(std::move(Input), types::TY_Object);
@@ -3048,17 +3048,17 @@ public:
 /// Return a string that uniquely identifies the result of a job. The bound arch
 /// is not necessarily represented in the toolchain's triple -- for example,
 /// armv7 and armv7s both map to the same triple -- so we need both in our map.
-static std::string GetTriplePlusArchString(const ToolChain *TC, BoundArch BA) {
+static std::string GetTriplePlusArchString(const ToolChain *TC, StringRef BA) {
   std::string TriplePlusArch = TC->getTriple().normalize();
   if (!BA.empty()) {
     TriplePlusArch += "-";
-    TriplePlusArch += BA.ArchName;
+    TriplePlusArch += BA;
   }
   return TriplePlusArch;
 }
 
 InputInfoList Driver::BuildJobsForAction(
-    Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+    Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
         &CachedResults) const {
@@ -3075,7 +3075,7 @@ InputInfoList Driver::BuildJobsForAction(
 }
 
 InputInfoList Driver::BuildJobsForActionNoCache(
-    Compilation &C, const Action *A, const ToolChain *TC, BoundArch BA,
+    Compilation &C, const Action *A, const ToolChain *TC, StringRef BA,
     bool AtTopLevel, bool MultipleArchs, const char *LinkingOutput,
     std::map<std::pair<const Action *, std::string>, InputInfoList>
         &CachedResults) const {
@@ -3083,7 +3083,7 @@ InputInfoList Driver::BuildJobsForActionNoCache(
 
   // Track the bound arch for commands constructed in this scope so
   // generateCompilationDiagnostics can identify the crashing arch.
-  BoundArch SavedBoundArch = C.getCurrentBoundArch();
+  StringRef SavedBoundArch = C.getCurrentBoundArch();
   C.setCurrentBoundArch(BA);
   auto RestoreBoundArch =
       llvm::scope_exit([&] { C.setCurrentBoundArch(SavedBoundArch); });
@@ -3102,12 +3102,12 @@ InputInfoList Driver::BuildJobsForActionNoCache(
 
   if (const BindArchAction *BAA = dyn_cast<BindArchAction>(A)) {
     const ToolChain *TC;
-    BoundArch ArchName = BAA->getArch();
+    StringRef ArchName = BAA->getArch();
 
     if (!ArchName.empty())
       TC = &getToolChain(C.getArgs(),
                          computeTargetTriple(*this, TargetTriple, C.getArgs(),
-                                             ArchName.ArchName));
+                                             ArchName));
     else
       TC = &C.getDefaultToolChain();
 
@@ -3260,10 +3260,10 @@ static const char *GetModuleOutputPath(Compilation &C, const JobAction &JA,
 }
 
 const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
-                                       const char *BaseInput, BoundArch BA,
+                                       const char *BaseInput, StringRef BA,
                                        bool AtTopLevel,
                                        bool MultipleArchs) const {
-  StringRef BoundArchStr = BA.ArchName;
+  StringRef BoundArchStr = BA;
 
   llvm::PrettyStackTraceString CrashInfo("Computing output path");
 

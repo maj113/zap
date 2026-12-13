@@ -10,7 +10,6 @@
 #define LLVM_CLANG_DRIVER_JOB_H
 
 #include "clang/Basic/LLVM.h"
-#include "clang/Basic/OffloadArch.h"
 #include "clang/Driver/InputInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
@@ -192,8 +191,8 @@ public:
   const Tool &getCreator() const { return Creator; }
 
   /// Return the bound architecture for this command, if any.
-  BoundArch getBoundArch() const { return BoundArch(BoundArchStr); }
-  void setBoundArch(BoundArch BA) { BoundArchStr = BA.ArchName.str(); }
+  StringRef getBoundArch() const { return BoundArchStr; }
+  void setBoundArch(StringRef BA) { BoundArchStr = BA.str(); }
 
   /// Returns the kind of response file supported by the current invocation.
   const ResponseFileSupport &getResponseFileSupport() {

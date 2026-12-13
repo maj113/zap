@@ -43,7 +43,7 @@ public:
   void addProfileRTLibs(const llvm::opt::ArgList &Args,
                         llvm::opt::ArgStringList &CmdArgs) const override;
   std::string ComputeEffectiveClangTriple(
-      const llvm::opt::ArgList &Args, BoundArch BA = {},
+      const llvm::opt::ArgList &Args, StringRef BA = {},
       types::ID InputType = types::TY_INVALID) const override;
   std::string computeSysRoot() const override;
 
