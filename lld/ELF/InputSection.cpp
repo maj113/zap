@@ -81,7 +81,7 @@ InputSectionBase::InputSectionBase(InputFile *file, StringRef name,
   // longer supported.
   if (flags & SHF_COMPRESSED) {
     Ctx &ctx = file->ctx;
-    invokeELFT(parseCompressedHeader, ctx);
+    parseCompressedHeader<ELF64LE>(ctx);
   }
 }
 
@@ -133,7 +133,7 @@ static void decompressAux(Ctx &ctx, const InputSectionBase &sec, uint8_t *out,
 void InputSectionBase::decompress() const {
   Ctx &ctx = getCtx();
   uint8_t *buf = makeThreadLocalN<uint8_t>(size);
-  invokeELFT(decompressAux, ctx, *this, buf, size);
+  decompressAux<ELF64LE>(ctx, *this, buf, size);
   content_ = buf;
   compressed = false;
 }
@@ -162,7 +162,7 @@ RelsOrRelas<ELFT> InputSectionBase::relsOrRelas(bool supportsCrel) const {
       sec->type = SHT_RELA;
       sec->decodedCrel = true;
 
-      RelocsCrel<ELFT::Is64Bits> entries(sec->content_);
+      RelocsCrel<true> entries(sec->content_);
       sec->size = entries.size() * sizeof(typename ELFT::Rela);
       auto *relas = makeThreadLocalN<typename ELFT::Rela>(entries.size());
       sec->content_ = reinterpret_cast<uint8_t *>(relas);
@@ -184,7 +184,6 @@ RelsOrRelas<ELFT> InputSectionBase::relsOrRelas(bool supportsCrel) const {
     ret.rels = {ArrayRef(reinterpret_cast<const typename ELFT::Rel *>(content),
                          size / sizeof(typename ELFT::Rel))};
   } else {
-    assert(shdr.sh_type == SHT_RELA);
     ret.relas = {
         ArrayRef(reinterpret_cast<const typename ELFT::Rela *>(content),
                  size / sizeof(typename ELFT::Rela))};
@@ -290,7 +289,6 @@ void InputSectionBase::parseCompressedHeader(Ctx &ctx) {
 }
 
 InputSection *InputSectionBase::getLinkOrderDep() const {
-  assert(flags & SHF_LINK_ORDER);
   if (!link)
     return nullptr;
   return cast<InputSection>(file->getSections()[link]);
@@ -399,7 +397,6 @@ InputSection::InputSection(InputFile *f, StringRef name, uint32_t type,
     : InputSectionBase(f, name, type, flags,
                        /*link=*/0, /*info=*/0, addralign, /*entsize=*/entsize,
                        data, k) {
-  assert(f || this == &InputSection::discarded);
 }
 
 template <class ELFT>
@@ -521,7 +518,6 @@ void InputSection::copyRelocations(Ctx &ctx, uint8_t *buf,
         continue;
       }
       SectionBase *section = d->section;
-      assert(section->isLive());
 
       int64_t addend = rel.addend;
       const uint8_t *bufLoc = sec->content().begin() + rel.offset;
@@ -868,7 +864,6 @@ void InputSection::relocate(Ctx &ctx, uint8_t *buf, uint8_t *bufEnd) {
 static void switchMorestackCallsToMorestackNonSplit(
     Ctx &ctx, DenseSet<Defined *> &prologues,
     SmallVector<Relocation *, 0> &morestackCalls) {
-
   // If the target adjusted a function's prologue, all calls to
   // __morestack inside that function should be switched to
   // __morestack_non_split.
@@ -1162,7 +1157,6 @@ void MergeInputSection::splitStrings(StringRef s, size_t entSize) {
 void MergeInputSection::splitNonStrings(ArrayRef<uint8_t> data,
                                         size_t entSize) {
   size_t size = data.size();
-  assert((size % entSize) == 0);
   const bool live = !(flags & SHF_ALLOC) || !getCtx().arg.gcSections;
 
   pieces.resize_for_overwrite(size / entSize);
@@ -1191,8 +1185,6 @@ MergeInputSection::MergeInputSection(Ctx &ctx, StringRef name, uint32_t type,
 // Note that this function is called from parallelForEach. This must be
 // thread-safe (i.e. no memory allocation from the pools).
 void MergeInputSection::splitIntoPieces() {
-  assert(pieces.empty());
-
   if (flags & SHF_STRINGS)
     splitStrings(toStringRef(contentMaybeDecompress()), entsize);
   else
@@ -1204,7 +1196,6 @@ SectionPiece &MergeInputSection::getSectionPiece(uint64_t offset) {
   // intra-piece offset in lower bits.
   if (uint32_t idx = offset >> mergeValueShift)
     return pieces[idx - 1];
-  assert(offset < content().size());
   // For non-string fixed-size records, piece index = offset / entsize.
   if (!(flags & SHF_STRINGS))
     return pieces[offset / entsize];
@@ -1227,48 +1218,18 @@ uint64_t MergeInputSection::getParentOffset(uint64_t offset) const {
   return piece.outputOff + (offset - piece.inputOff);
 }
 
-template InputSection::InputSection(ObjFile<ELF32LE> &, const ELF32LE::Shdr &,
-                                    StringRef);
-template InputSection::InputSection(ObjFile<ELF32BE> &, const ELF32BE::Shdr &,
-                                    StringRef);
 template InputSection::InputSection(ObjFile<ELF64LE> &, const ELF64LE::Shdr &,
                                     StringRef);
-template InputSection::InputSection(ObjFile<ELF64BE> &, const ELF64BE::Shdr &,
-                                    StringRef);
 
-template void InputSection::writeTo<ELF32LE>(Ctx &, uint8_t *);
-template void InputSection::writeTo<ELF32BE>(Ctx &, uint8_t *);
 template void InputSection::writeTo<ELF64LE>(Ctx &, uint8_t *);
-template void InputSection::writeTo<ELF64BE>(Ctx &, uint8_t *);
 
-template RelsOrRelas<ELF32LE>
-InputSectionBase::relsOrRelas<ELF32LE>(bool) const;
-template RelsOrRelas<ELF32BE>
-InputSectionBase::relsOrRelas<ELF32BE>(bool) const;
 template RelsOrRelas<ELF64LE>
 InputSectionBase::relsOrRelas<ELF64LE>(bool) const;
-template RelsOrRelas<ELF64BE>
-InputSectionBase::relsOrRelas<ELF64BE>(bool) const;
 
-template MergeInputSection::MergeInputSection(ObjFile<ELF32LE> &,
-                                              const ELF32LE::Shdr &, StringRef);
-template MergeInputSection::MergeInputSection(ObjFile<ELF32BE> &,
-                                              const ELF32BE::Shdr &, StringRef);
 template MergeInputSection::MergeInputSection(ObjFile<ELF64LE> &,
                                               const ELF64LE::Shdr &, StringRef);
-template MergeInputSection::MergeInputSection(ObjFile<ELF64BE> &,
-                                              const ELF64BE::Shdr &, StringRef);
 
-template EhInputSection::EhInputSection(ObjFile<ELF32LE> &,
-                                        const ELF32LE::Shdr &, StringRef);
-template EhInputSection::EhInputSection(ObjFile<ELF32BE> &,
-                                        const ELF32BE::Shdr &, StringRef);
 template EhInputSection::EhInputSection(ObjFile<ELF64LE> &,
                                         const ELF64LE::Shdr &, StringRef);
-template EhInputSection::EhInputSection(ObjFile<ELF64BE> &,
-                                        const ELF64BE::Shdr &, StringRef);
 
-template void EhInputSection::split<ELF32LE>();
-template void EhInputSection::split<ELF32BE>();
 template void EhInputSection::split<ELF64LE>();
-template void EhInputSection::split<ELF64BE>();

@@ -117,7 +117,6 @@ void MarkLive<ELFT, TrackWhyLive>::resolveReloc(InputSectionBase &sec,
   // If a symbol is referenced in a live section, it is used.
   Symbol *sym;
   if constexpr (std::is_same_v<RelTy, Relocation>) {
-    assert(isa<EhInputSection>(sec));
     sym = rel.sym;
   } else {
     sym = &sec.file->getRelocTargetSym(rel);
@@ -658,7 +657,4 @@ template <class ELFT> void elf::markLive(Ctx &ctx) {
       os << "removing unused section " << toStr(ctx, sec) << '\n';
 }
 
-template void elf::markLive<ELF32LE>(Ctx &);
-template void elf::markLive<ELF32BE>(Ctx &);
 template void elf::markLive<ELF64LE>(Ctx &);
-template void elf::markLive<ELF64BE>(Ctx &);

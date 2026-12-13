@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 #define SRC_I128
 #define DST_SINGLE
 #include "int_to_fp_impl.inc"
@@ -27,4 +25,3 @@
 
 COMPILER_RT_ABI float __floattisf(ti_int a) { return __floatXiYf__(a); }
 
-#endif // CRT_HAS_128BIT

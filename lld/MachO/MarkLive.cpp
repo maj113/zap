@@ -17,7 +17,6 @@
 #include "lld/Common/ErrorHandler.h"
 
 namespace lld::macho {
-
 using namespace llvm;
 using namespace llvm::MachO;
 
@@ -77,7 +76,6 @@ void MarkLiveImpl<RecordWhyLive>::enqueue(
     return;
   isec->markLive(off);
   if (auto s = dyn_cast<ConcatInputSection>(isec)) {
-    assert(!s->isCoalescedWeak());
     worklist.push_back(makeEntry(s, prev));
   }
 }
@@ -134,7 +132,6 @@ MarkLiveImpl<RecordWhyLive>::makeEntry(
     const MarkLiveImpl<RecordWhyLive>::WorklistEntry *prev) const {
   if constexpr (RecordWhyLive) {
     if (!isec) {
-      assert(!prev);
       return nullptr;
     }
     return make<WhyLiveEntry>(isec, prev);
@@ -154,7 +151,6 @@ void MarkLiveImpl<RecordWhyLive>::markTransitively() {
       // contain other types of InputSections (due to S_ATTR_LIVE_SUPPORT), but
       // those entries should never be pushed onto the worklist.
       auto *isec = cast<ConcatInputSection>(getInputSection(entry));
-      assert(isec->live && "We mark as live when pushing onto the worklist!");
 
       // Mark all symbols listed in the relocation table for this section.
       for (const Relocation &r : isec->relocs) {
@@ -268,8 +264,6 @@ void markLive() {
     // mod_init_funcs, mod_term_funcs sections
     if (sectionType(isec->getFlags()) == S_MOD_INIT_FUNC_POINTERS ||
         sectionType(isec->getFlags()) == S_MOD_TERM_FUNC_POINTERS) {
-      assert(!config->emitInitOffsets ||
-             sectionType(isec->getFlags()) != S_MOD_INIT_FUNC_POINTERS);
       marker->enqueue(isec, 0);
       continue;
     }

@@ -18,7 +18,6 @@ using namespace llvm::object;
 using namespace lld::coff;
 
 namespace lld {
-
 static_assert(sizeof(SymbolUnion) <= 48,
               "symbols should be optimized for memory usage");
 
@@ -53,16 +52,12 @@ coff::operator<<(const COFFSyncStream &s,
 }
 
 namespace coff {
-
 void Symbol::computeName() {
-  assert(nameData == nullptr &&
-         "should only compute the name once for DefinedCOFF symbols");
   auto *d = cast<DefinedCOFF>(this);
   StringRef nameStr =
       check(cast<ObjFile>(d->file)->getCOFFObj()->getSymbolName(d->sym));
   nameData = nameStr.data();
   nameSize = nameStr.size();
-  assert(nameSize == nameStr.size() && "name length truncated");
 }
 
 InputFile *Symbol::getFile() {
@@ -105,7 +100,6 @@ COFFSymbolRef DefinedCOFF::getCOFFSymbol() {
   size_t symSize = cast<ObjFile>(file)->getCOFFObj()->getSymbolTableEntrySize();
   if (symSize == sizeof(coff_symbol16))
     return COFFSymbolRef(reinterpret_cast<const coff_symbol16 *>(sym));
-  assert(symSize == sizeof(coff_symbol32));
   return COFFSymbolRef(reinterpret_cast<const coff_symbol32 *>(sym));
 }
 

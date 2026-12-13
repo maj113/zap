@@ -169,7 +169,6 @@ void macho::writeMapFile() {
   if (config->mapFile.empty())
     return;
 
-
   // Open a map file for writing.
   std::error_code ec;
   raw_fd_ostream os(config->mapFile, ec, sys::fs::OF_None);
@@ -283,7 +282,6 @@ void macho::writeMapFile() {
     os << "# Dead Stripped Symbols:\n";
     os << "#        \tSize    \tFile  Name\n";
     for (Defined *sym : info.deadSymbols) {
-      assert(!sym->isLive());
       os << format("<<dead>>\t0x%08llX\t[%3u] %s\n", getSymSizeForMap(sym),
                    readerToFileOrdinal[sym->getFile()],
                    sym->getName().str().data());

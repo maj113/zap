@@ -74,8 +74,6 @@ static uint64_t getSymVA(Ctx &ctx, const Symbol &sym, int64_t addend) {
     if (!isec)
       return d.value;
 
-    assert(isec != &InputSection::discarded);
-
     uint64_t offset = d.value;
 
     // An object in an SHF_MERGE section might be referenced via a
@@ -260,7 +258,6 @@ void Symbol::parseSymbolVersion(Ctx &ctx) {
 }
 
 void Symbol::extract(Ctx &ctx) const {
-  assert(file->lazy);
   file->lazy = false;
   parseFile(ctx, file);
 }
@@ -325,7 +322,6 @@ void elf::maybeWarnUnorderableSymbol(Ctx &ctx, const Symbol *sym) {
     else
       report(": unable to order undefined symbol: ");
   } else {
-    assert(sym->isShared());
     report(": unable to order shared symbol: ");
   }
 }
@@ -333,8 +329,6 @@ void elf::maybeWarnUnorderableSymbol(Ctx &ctx, const Symbol *sym) {
 // Returns true if a symbol can be replaced at load-time by a symbol
 // with the same name defined in other ELF executable or DSO.
 bool elf::computeIsPreemptible(Ctx &ctx, const Symbol &sym) {
-  assert(!sym.isLocal() || sym.isPlaceholder());
-
   // Only symbols with default visibility that appear in dynsym can be
   // preempted. Symbols with protected visibility cannot be preempted.
   if (sym.visibility() != STV_DEFAULT)

@@ -113,7 +113,7 @@ public:
   // DATA_RELRO_END.
   bool relro = false;
 
-  template <bool is64> void finalizeNonAllocCrel(Ctx &);
+  void finalizeNonAllocCrel(Ctx &);
   void finalize(Ctx &);
   template <class ELFT>
   void writeTo(Ctx &, uint8_t *buf, llvm::parallel::TaskGroup &tg);

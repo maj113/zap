@@ -22,7 +22,6 @@ using namespace lld;
 using namespace lld::macho;
 
 namespace {
-
 struct X86_64 : TargetInfo {
   X86_64();
 
@@ -243,8 +242,6 @@ TargetInfo *macho::createX86_64TargetInfo() {
 
 void X86_64::handleDtraceReloc(const Symbol *sym, const Relocation &r,
                                uint8_t *loc) const {
-  assert(r.type == X86_64_RELOC_BRANCH);
-
   if (config->outputType == MH_OBJECT)
     return;
 

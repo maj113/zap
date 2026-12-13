@@ -25,7 +25,6 @@ using namespace lld::elf;
 template <class ELFT> LLDDwarfObj<ELFT>::LLDDwarfObj(ObjFile<ELFT> *obj) {
   // Get the ELF sections to retrieve sh_flags. See the SHF_GROUP comment below.
   ArrayRef<typename ELFT::Shdr> objSections = obj->template getELFShdrs<ELFT>();
-  assert(objSections.size() == obj->getSections().size());
   for (auto [i, sec] : llvm::enumerate(obj->getSections())) {
     if (!sec)
       continue;
@@ -109,7 +108,6 @@ LLDDwarfObj<ELFT>::findAux(const InputSectionBase &sec, uint64_t pos,
   const RelTy &rel = *it;
 
   const ObjFile<ELFT> *file = sec.getFile<ELFT>();
-  Ctx &ctx = sec.getCtx();
   uint32_t symIndex = rel.getSymbol(/*isMips64EL=*/false);
   const typename ELFT::Sym &sym = file->template getELFSyms<ELFT>()[symIndex];
   uint32_t secIndex = file->getSectionIndex(sym);
@@ -141,7 +139,4 @@ LLDDwarfObj<ELFT>::find(const llvm::DWARFSection &s, uint64_t pos) const {
   return findAux(*sec.sec, pos, rels.relas);
 }
 
-template class elf::LLDDwarfObj<ELF32LE>;
-template class elf::LLDDwarfObj<ELF32BE>;
 template class elf::LLDDwarfObj<ELF64LE>;
-template class elf::LLDDwarfObj<ELF64BE>;

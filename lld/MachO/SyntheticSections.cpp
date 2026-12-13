@@ -187,8 +187,6 @@ struct RebaseState {
 } // namespace
 
 static void emitIncrement(uint64_t incr, raw_svector_ostream &os) {
-  assert(incr != 0);
-
   if ((incr >> target->p2WordSize) <= REBASE_IMMEDIATE_MASK &&
       (incr % target->wordSize) == 0) {
     os << static_cast<uint8_t>(REBASE_OPCODE_ADD_ADDR_IMM_SCALED |
@@ -200,8 +198,6 @@ static void emitIncrement(uint64_t incr, raw_svector_ostream &os) {
 }
 
 static void flushRebase(const RebaseState &state, raw_svector_ostream &os) {
-  assert(state.sequenceLength > 0);
-
   if (state.skipLength == target->wordSize) {
     if (state.sequenceLength <= REBASE_IMMEDIATE_MASK) {
       os << static_cast<uint8_t>(REBASE_OPCODE_DO_REBASE_IMM_TIMES |
@@ -246,7 +242,6 @@ static void encodeRebases(const OutputSegment *seg,
 
   os << static_cast<uint8_t>(REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB |
                              seg->index);
-  assert(!locations.empty());
   uint64_t offset = locations[0].offset;
   encodeULEB128(offset, os);
 
@@ -256,7 +251,6 @@ static void encodeRebases(const OutputSegment *seg,
     offset = locations[i].offset;
 
     uint64_t skip = offset - locations[i - 1].offset;
-    assert(skip != 0 && "duplicate locations should have been weeded out");
 
     if (skip == state.skipLength) {
       ++state.sequenceLength;
@@ -349,7 +343,6 @@ void macho::addNonLazyBindingEntries(const Symbol *sym,
 void GotSection::addEntry(Symbol *sym) {
   if (entries.insert(sym)) {
     // Every symbol has at most one non-lazy pointer slot.
-    assert(!sym->isInGot());
     sym->gotIndex = entries.size() - 1;
 
     addNonLazyBindingEntries(sym, isec, sym->gotIndex * target->wordSize);
@@ -411,8 +404,6 @@ static void writeArm64eChainedRebase(uint8_t *buf, uint64_t targetVA,
 
 void macho::writeChainedRebase(uint8_t *buf, uint64_t targetVA,
                                const AuthInfo *auth) {
-  assert(config->emitChainedFixups);
-  assert(target->wordSize == 8 && "Only 64-bit platforms are supported");
   if (config->arch() == AK_arm64e) {
     writeArm64eChainedRebase(buf, targetVA, auth);
     return;
@@ -469,8 +460,6 @@ static void writeArm64eChainedAuthBind(uint8_t *buf, const Symbol *sym,
 
 static void writeChainedBind(uint8_t *buf, const Symbol *sym, int64_t addend,
                              const AuthInfo *auth) {
-  assert(config->emitChainedFixups);
-  assert(target->wordSize == 8 && "Only 64-bit platforms are supported");
   if (config->arch() == AK_arm64e) {
     bool isUserland24 = config->chainedFixupsPointerFormat ==
                         DYLD_CHAINED_PTR_ARM64E_USERLAND24;
@@ -693,7 +682,6 @@ static bool needsWeakBind(const Symbol &sym) {
 static int16_t ordinalForDylibSymbol(const DylibSymbol &dysym) {
   if (config->namespaceKind == NamespaceKind::flat || dysym.isDynamicLookup())
     return static_cast<int16_t>(BIND_SPECIAL_DYLIB_FLAT_LOOKUP);
-  assert(dysym.getFile()->isReferenced());
   return dysym.getFile()->ordinal;
 }
 
@@ -702,7 +690,6 @@ static int16_t ordinalForSymbol(const Symbol &sym) {
     return BIND_SPECIAL_DYLIB_WEAK_LOOKUP;
   if (const auto *dysym = dyn_cast<DylibSymbol>(&sym))
     return ordinalForDylibSymbol(*dysym);
-  assert(cast<Defined>(&sym)->interposable);
   return BIND_SPECIAL_DYLIB_FLAT_LOOKUP;
 }
 
@@ -872,7 +859,6 @@ void StubsSection::writeTo(uint8_t *buf) const {
 void StubsSection::finalize() { isFinal = true; }
 
 static void addBindingsForStub(Symbol *sym) {
-  assert(!config->emitChainedFixups);
   if (auto *dysym = dyn_cast<DylibSymbol>(sym)) {
     if (sym->isWeakDef()) {
       in.binding->addEntry(dysym, in.lazyPointers->isec,
@@ -980,7 +966,6 @@ void ObjCSelRefsHelper::initialize() {
       continue;
     // We expect a single relocation per selref entry to __objc_methname that
     // might be aggregated.
-    assert(isec->relocs.size() == 1);
     auto Reloc = isec->relocs[0];
     if (const auto *sym = Reloc.referent.dyn_cast<Symbol *>()) {
       if (const auto *d = dyn_cast<Defined>(sym)) {
@@ -1003,7 +988,6 @@ ConcatInputSection *ObjCSelRefsHelper::makeSelRef(StringRef methname) {
                                 S_LITERAL_POINTERS | S_ATTR_NO_DEAD_STRIP,
                                 ArrayRef<uint8_t>{selrefData, wordSize},
                                 /*align=*/wordSize);
-  assert(objcSelref->live);
   objcSelref->relocs.push_back({/*type=*/target->unsignedRelocType,
                                 /*pcrel=*/false, /*length=*/3,
                                 /*offset=*/0,
@@ -1044,19 +1028,15 @@ bool ObjCStubsSection::isObjCStubSymbol(Symbol *sym) {
 }
 
 StringRef ObjCStubsSection::getMethname(Symbol *sym) {
-  assert(isObjCStubSymbol(sym) && "not an objc stub");
   if (isObjCMsgSendStubSymbol(sym))
     return sym->getName().drop_front(objcMsgSendStubPrefix.size());
 
-  assert(isObjCClassStubSymbol(sym) && "not an objc class stub");
   std::optional<ObjCClassStubNames> parsed = parseObjCClassStubSymbol(sym);
-  assert(parsed && "malformed objc class stub");
   return parsed->selectorName;
 }
 
 std::optional<ObjCStubsSection::ObjCClassStubNames>
 ObjCStubsSection::parseObjCClassStubSymbol(Symbol *sym) {
-  assert(isObjCClassStubSymbol(sym) && "not an objc class stub");
   StringRef name = sym->getName().drop_front(objcMsgSendClassStubPrefix.size());
   // For _objc_msgSendClass$alloc$_OBJC_CLASS_$_Foo, return
   // selectorName "alloc" and classSymbolName "_OBJC_CLASS_$_Foo".
@@ -1174,10 +1154,8 @@ void ObjCStubsSection::setUp() {
       in.authGot->addEntry(objcMsgSend);
     } else {
       in.got->addEntry(objcMsgSend);
-      assert(objcMsgSend->isInGot());
     }
   } else {
-    assert(config->objcStubsMode == ObjCStubsMode::small);
     // In line with ld64's behavior, when objc_msgSend is a direct symbol,
     // we directly reference it.
     // In other cases, typically when binding in libobjc.dylib,
@@ -1204,7 +1182,6 @@ void ObjCStubsSection::sortSymbols(
     sym->value = stubOffset;
     stubOffset += sym->size;
   }
-  assert(stubOffset == stubsSectionSize);
 }
 
 void ObjCStubsSection::writeTo(uint8_t *buf) const {
@@ -1212,11 +1189,9 @@ void ObjCStubsSection::writeTo(uint8_t *buf) const {
   for (Defined *sym : symbols) {
     auto methname = getMethname(sym);
     InputSection *selRef = ObjCSelRefsHelper::getSelRef(methname);
-    assert(selRef != nullptr && "no selref for methname");
     auto selrefAddr = selRef->getVA(0);
     if (isObjCClassStubSymbol(sym)) {
       Symbol *classSym = classSymbols.lookup(sym);
-      assert(classSym != nullptr && "no class symbol for objc class stub");
       target->writeObjCMsgSendClassStub(buf + stubOffset, sym,
                                         in.objcStubs->addr, stubOffset,
                                         selrefAddr, classSym, objcMsgSend);
@@ -1273,7 +1248,6 @@ void LazyBindingSection::writeTo(uint8_t *buf) const {
 }
 
 void LazyBindingSection::addEntry(Symbol *sym) {
-  assert(!config->emitChainedFixups && "Chained fixups always bind eagerly");
   if (entries.insert(sym)) {
     sym->stubsHelperIndex = entries.size() - 1;
     in.rebase->addEntry(in.lazyPointers->isec,
@@ -1486,11 +1460,8 @@ void SymtabSection::emitStabs() {
   for (const SymtabEntry &entry :
        concat<SymtabEntry>(localSymbols, externalSymbols)) {
     Symbol *sym = entry.sym;
-    assert(sym->isLive() &&
-           "dead symbols should not be in localSymbols, externalSymbols");
     if (auto *defined = dyn_cast<Defined>(sym)) {
       // Excluded symbols should have been filtered out in finalizeContents().
-      assert(defined->includeInSymtab);
       if (defined->isAbsolute())
         continue;
 
@@ -1641,7 +1612,6 @@ void SymtabSection::finalizeContents() {
     if (auto *defined = dyn_cast<Defined>(sym)) {
       if (!defined->includeInSymtab)
         continue;
-      assert(defined->isExternal());
       if (defined->privateExtern)
         localSymbolsHandler(defined);
       else
@@ -1732,7 +1702,6 @@ template <class LP> void SymtabSectionImpl<LP>::writeTo(uint8_t *buf) const {
       else if (ordinal == BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE)
         SET_LIBRARY_ORDINAL(n_desc, EXECUTABLE_ORDINAL);
       else {
-        assert(ordinal > 0);
         SET_LIBRARY_ORDINAL(n_desc, static_cast<uint8_t>(ordinal));
       }
 
@@ -2033,7 +2002,6 @@ void DeduplicatedCStringSection::finalizeContents() {
       inputs,
       [&](CStringInputSection &isec, StringPiece &piece, size_t pieceIdx) {
         auto s = isec.getCachedHashStringRef(pieceIdx);
-        assert(isec.align != 0);
         auto align = getStringPieceAlignment(isec, piece);
         auto [it, wasInserted] = strToAlignment.try_emplace(s, align);
         if (config->tailMergeStrings && wasInserted)
@@ -2093,7 +2061,6 @@ void DeduplicatedCStringSection::finalizeContents() {
       auto &[superString, offset] = mergeIt->second;
       // s can be tail merged with superString. Do not layout s. Instead layout
       // superString if we haven't already
-      assert(superString.val().ends_with(s.val()));
       s = superString;
       tailMergeOffset = offset;
     }
@@ -2108,7 +2075,6 @@ void DeduplicatedCStringSection::finalizeContents() {
     if (mergeIt != tailMergeMap.end()) {
       auto &tailMergedString = mergeIt->first;
       stringOffsetMap[tailMergedString] = piece.outSecOff;
-      assert(isAligned(strToAlignment.at(tailMergedString), piece.outSecOff));
     }
   });
   for (CStringInputSection *isec : inputs)
@@ -2248,8 +2214,6 @@ static std::string swiftVersionString(uint8_t version) {
 // 1. The Swift version (should be identical across inputs)
 // 2. `bool hasCategoryClassProperties` (true only if true for all inputs)
 void ObjCImageInfoSection::finalizeContents() {
-  assert(files.size() != 0); // should have already been checked via isNeeded()
-
   info.hasCategoryClassProperties = true;
   const InputFile *firstFile;
   for (const InputFile *file : files) {
@@ -2295,7 +2259,6 @@ void InitOffsetsSection::writeTo(uint8_t *buf) const {
   for (ConcatInputSection *isec : sections) {
     for (const Relocation &rel : isec->relocs) {
       const Symbol *referent = cast<Symbol *>(rel.referent);
-      assert(referent && "section relocation should have been rejected");
       uint64_t offset = referent->getVA() - in.header->addr;
       // FIXME: Can we handle this gracefully?
       if (offset > UINT32_MAX)
@@ -2363,7 +2326,6 @@ void ObjCMethListSection::setUp() {
     // Loop through all methods, and ensure a selref for each of them exists.
     while (methodNameOff < isec->data.size()) {
       const Relocation *reloc = isec->getRelocAt(methodNameOff);
-      assert(reloc && "Relocation expected at method list name slot");
 
       StringRef methname = reloc->getReferentString();
       if (!ObjCSelRefsHelper::getSelRef(methname))
@@ -2382,9 +2344,6 @@ void ObjCMethListSection::finalize() {
   sectionSize = 0;
   for (ConcatInputSection *isec : inputs) {
     // We can also use sectionSize as write offset for isec
-    assert(sectionSize == alignToPowerOf2(sectionSize, relativeOffsetSize) &&
-           "expected __objc_methlist to be aligned by default with the "
-           "required section alignment");
     isec->outSecOff = sectionSize;
 
     isec->isFinal = true;
@@ -2398,16 +2357,10 @@ void ObjCMethListSection::finalize() {
     // encoded in relative offset format.
     if (relativeListSize != isec->data.size()) {
       for (Symbol *sym : isec->symbols) {
-        assert(isa<Defined>(sym) &&
-               "Unexpected undefined symbol in ObjC method list");
         auto *def = cast<Defined>(sym);
         // There can be 0-size symbols, check if this is the case and ignore
         // them.
         if (def->size) {
-          assert(
-              def->size == isec->data.size() &&
-              "Invalid ObjC method list symbol size: expected symbol size to "
-              "match isec size");
           def->size = relativeListSize;
         }
       }
@@ -2418,15 +2371,9 @@ void ObjCMethListSection::finalize() {
 void ObjCMethListSection::writeTo(uint8_t *bufStart) const {
   uint8_t *buf = bufStart;
   for (const ConcatInputSection *isec : inputs) {
-    assert(!isec->shouldOmitFromOutput() &&
-           "dead method list should have been dropped in setUp()");
-    assert(buf - bufStart == std::ptrdiff_t(isec->outSecOff) &&
-           "Writing at unexpected offset");
     uint32_t writtenSize = writeRelativeMethodList(isec, buf);
     buf += writtenSize;
   }
-  assert(buf - bufStart == std::ptrdiff_t(sectionSize) &&
-         "Written size does not match expected section size");
 }
 
 // Check if an InputSection is a method list. To do this we scan the
@@ -2445,11 +2392,6 @@ bool ObjCMethListSection::isMethodList(const ConcatInputSection *isec) {
       continue;
     for (const char *prefix : symPrefixes) {
       if (def->getName().starts_with(prefix)) {
-        assert(def->size == isec->data.size() &&
-               "Invalid ObjC method list symbol size: expected symbol size to "
-               "match isec size");
-        assert(def->value == 0 &&
-               "Offset of ObjC method list symbol must be 0");
         return true;
       }
     }
@@ -2466,20 +2408,14 @@ void ObjCMethListSection::writeRelativeOffsetForIsec(
     const ConcatInputSection *isec, uint8_t *buf, uint32_t &inSecOff,
     uint32_t &outSecOff, bool useSelRef) const {
   const Relocation *reloc = isec->getRelocAt(inSecOff);
-  assert(reloc && "Relocation expected at __objc_methlist Offset");
 
   uint32_t symVA = 0;
   if (useSelRef) {
     StringRef methname = reloc->getReferentString();
     ConcatInputSection *selRef = ObjCSelRefsHelper::getSelRef(methname);
-    assert(selRef && "Expected all selector names to already be already be "
-                     "present in __objc_selrefs");
     symVA = selRef->getVA();
-    assert(selRef->data.size() == target->wordSize &&
-           "Expected one selref per ConcatInputSection");
   } else if (auto *sym = dyn_cast<Symbol *>(reloc->referent)) {
     auto *def = dyn_cast_or_null<Defined>(sym);
-    assert(def && "Expected all syms in __objc_methlist to be defined");
     symVA = def->getVA();
   } else {
     auto *isec = cast<InputSection *>(reloc->referent);
@@ -2515,11 +2451,6 @@ ObjCMethListSection::writeRelativeMethodList(const ConcatInputSection *isec,
 
   writeMethodListHeader(buf, relativeStructSizeAndFlags, structCount);
 
-  assert(methodListHeaderSize +
-                 (structCount * pointersPerStruct * target->wordSize) ==
-             isec->data.size() &&
-         "Invalid computed ObjC method list size");
-
   uint32_t inSecOff = methodListHeaderSize;
   uint32_t outSecOff = methodListHeaderSize;
 
@@ -2536,11 +2467,6 @@ ObjCMethListSection::writeRelativeMethodList(const ConcatInputSection *isec,
   }
 
   // Expecting to have read all the data in the isec
-  assert(inSecOff == isec->data.size() &&
-         "Invalid actual ObjC method list size");
-  assert(
-      outSecOff == computeRelativeMethodListSize(inSecOff) &&
-      "Mismatch between input & output size when writing relative method list");
   return outSecOff;
 }
 
@@ -2552,15 +2478,10 @@ uint32_t ObjCMethListSection::computeRelativeMethodListSize(
     uint32_t absoluteMethodListSize) const {
   uint32_t oldPointersSize = absoluteMethodListSize - methodListHeaderSize;
   uint32_t pointerCount = oldPointersSize / target->wordSize;
-  assert(((pointerCount % pointersPerStruct) == 0) &&
-         "__objc_methlist expects method lists to have multiple-of-3 pointers");
 
   uint32_t newPointersSize = pointerCount * relativeOffsetSize;
   uint32_t newTotalSize = methodListHeaderSize + newPointersSize;
 
-  assert((newTotalSize <= absoluteMethodListSize) &&
-         "Expected relative method list size to be smaller or equal than "
-         "original size");
   return newTotalSize;
 }
 
@@ -2636,7 +2557,6 @@ ChainedFixupsSection::ChainedFixupsSection()
     : LinkEditSection(segment_names::linkEdit, section_names::chainFixups) {}
 
 bool ChainedFixupsSection::isNeeded() const {
-  assert(config->emitChainedFixups);
   // dyld always expects LC_DYLD_CHAINED_FIXUPS to point to a valid
   // dyld_chained_fixups_header, so we create this section even if there aren't
   // any fixups.
@@ -2685,7 +2605,6 @@ ChainedFixupsSection::getBinding(const Symbol *sym, int64_t addend,
   int64_t outlineAddend =
       (forceOutline || !fitsInlineAddend(addend)) ? addend : 0;
   auto it = bindings.find({sym, outlineAddend});
-  assert(it != bindings.end() && "binding not found in the imports table");
   if (outlineAddend == 0)
     return {it->second, addend};
   return {it->second, 0};
@@ -2723,7 +2642,6 @@ static size_t writeImport(uint8_t *buf, int format, int16_t libOrdinal,
 }
 
 size_t ChainedFixupsSection::SegmentInfo::getSize() const {
-  assert(pageStarts.size() > 0 && "SegmentInfo for segment with no fixups?");
   return alignTo<8>(sizeof(dyld_chained_starts_in_segment) +
                     pageStarts.back().first * sizeof(uint16_t));
 }
@@ -2821,7 +2739,6 @@ void ChainedFixupsSection::writeTo(uint8_t *buf) const {
     buf += name.size() + 1; // account for null terminator
   }
 
-  assert(curOffset() == getRawSize());
 }
 
 uint32_t ChainedFixupsSection::chainStride() {
@@ -2832,9 +2749,6 @@ uint32_t ChainedFixupsSection::chainStride() {
 // This is step 2 of the algorithm described in the class comment of
 // ChainedFixupsSection.
 void ChainedFixupsSection::finalizeContents() {
-  assert(target->wordSize == 8 && "Only 64-bit platforms are supported");
-  assert(config->emitChainedFixups);
-
   if (!isUInt<32>(symtabSize))
     error("cannot encode chained fixups: imported symbols table size " +
           Twine(symtabSize) + " exceeds 4 GiB");

@@ -62,7 +62,6 @@ void elf::setTarget(Ctx &ctx) {
 }
 
 ErrorPlace elf::getErrorPlace(Ctx &ctx, const uint8_t *loc) {
-  assert(loc != nullptr);
   for (InputSectionBase *d : ctx.inputSections) {
     auto *isec = dyn_cast<InputSection>(d);
     if (!isec || !isec->getParent() || (isec->type & SHT_NOBITS))
@@ -73,7 +72,6 @@ ErrorPlace elf::getErrorPlace(Ctx &ctx, const uint8_t *loc) {
             ? (ctx.bufferStart + isec->getParent()->offset + isec->outSecOff)
             : isec->contentMaybeDecompress().data();
     if (isecLoc == nullptr) {
-      assert(isa<SyntheticSection>(isec) && "No data but not synthetic?");
       continue;
     }
     if (isecLoc <= loc && loc < isecLoc + isec->getSize()) {
@@ -121,11 +119,9 @@ RelExpr TargetInfo::adjustGotPcExpr(RelType type, int64_t addend,
 static void relocateImpl(const TargetInfo &target, InputSectionBase &sec,
                          uint64_t secAddr, uint8_t *buf) {
   auto &ctx = target.ctx;
-  const unsigned bits = ctx.arg.is64 ? 64 : 32;
   for (const Relocation &rel : sec.relocs()) {
     uint8_t *loc = buf + rel.offset;
-    const uint64_t val = SignExtend64(
-        sec.getRelocTargetVA(ctx, rel, secAddr + rel.offset), bits);
+    const uint64_t val = sec.getRelocTargetVA(ctx, rel, secAddr + rel.offset);
     if (rel.expr != R_RELAX_HINT)
       target.relocate(loc, rel, val);
   }

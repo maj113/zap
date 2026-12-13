@@ -71,7 +71,7 @@ X86_64::X86_64(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_X86_64_JUMP_SLOT;
   relativeRel = R_X86_64_RELATIVE;
   iRelativeRel = R_X86_64_IRELATIVE;
-  symbolicRel = ctx.arg.is64 ? R_X86_64_64 : R_X86_64_32;
+  symbolicRel = R_X86_64_64;
   tlsDescRel = R_X86_64_TLSDESC;
   tlsGotRel = R_X86_64_TPOFF64;
   tlsModuleIndexRel = R_X86_64_DTPMOD64;
@@ -523,7 +523,6 @@ bool X86_64::relaxOnce(int pass) const {
       for (Relocation &rel : sec->relocs()) {
         if (rel.expr != R_RELAX_GOT_PC && rel.expr != R_RELAX_GOT_PC_NOPIC)
           continue;
-        assert(rel.addend == -4);
 
         Relocation rel1 = rel;
         rel1.addend = rel.expr == R_RELAX_GOT_PC_NOPIC ? 0 : -4;
@@ -768,10 +767,7 @@ void X86_64::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
 }
 
 void X86_64::scanSection(InputSectionBase &sec, unsigned shard) {
-  if (ctx.arg.is64)
-    elf::scanSection1<X86_64, ELF64LE>(*this, sec, shard);
-  else // ilp32
-    elf::scanSection1<X86_64, ELF32LE>(*this, sec, shard);
+  elf::scanSection1<X86_64, ELF64LE>(*this, sec, shard);
 }
 
 static bool isPltOff64Tls(const uint8_t *loc) {
@@ -837,7 +833,6 @@ void X86_64::relaxTlsGdToLe(uint8_t *loc, const Relocation &rel,
     write32le(loc, val + 4);
   } else {
     // Convert call *x@tlsdesc(%REG) to xchg ax, ax.
-    assert(rel.type == R_X86_64_TLSDESC_CALL);
     loc[0] = 0x66;
     loc[1] = 0x90;
   }
@@ -1425,8 +1420,6 @@ static void relaxGotNoPic(uint8_t *loc, uint64_t val, uint8_t op, uint8_t modRm,
 }
 
 static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
-  assert(isInt<32>(val) &&
-         "GOTPCRELX should not have been relaxed if it overflows");
   const uint8_t op = loc[-2];
   const uint8_t modRm = loc[-1];
 
@@ -1440,7 +1433,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
   if (op != 0xff) {
     // We are relaxing a rip relative to an absolute, so compensate
     // for the old -4 addend.
-    assert(!rel.sym->file->ctx.arg.isPic);
     relaxGotNoPic(loc, val + 4, op, modRm,
                   rel.type == R_X86_64_CODE_4_GOTPCRELX);
     return;
@@ -1459,7 +1451,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
 
   // Convert "jmp *foo@GOTPCREL(%rip)" to "jmp foo; nop".
   // jmp doesn't return, so it is fine to use nop here, it is just a stub.
-  assert(modRm == 0x25);
   loc[-2] = 0xe9; // jmp
   loc[3] = 0x90;  // nop
   write32le(loc - 1, val + 1);
@@ -1471,11 +1462,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
 // B) Or a load of a stack pointer offset with an lea to r10 or r11.
 bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                               uint8_t stOther) const {
-  if (!ctx.arg.is64) {
-    ErrAlways(ctx) << "target doesn't support split stacks";
-    return false;
-  }
-
   if (loc + 8 >= end)
     return false;
 

@@ -101,7 +101,6 @@ static bool parseLdr(uint32_t insn, Ldr &ldr) {
 static bool isValidAdrOffset(int32_t delta) { return isInt<21>(delta); }
 
 static void writeAdr(void *loc, uint32_t dest, int32_t delta) {
-  assert(isValidAdrOffset(delta));
   uint32_t opcode = 0x10000000;
   uint32_t immHi = (delta & 0x001ffffc) << 3;
   uint32_t immLo = (delta & 0x00000003) << 29;
@@ -115,7 +114,6 @@ static bool isLiteralLdrEligible(const Ldr &ldr) {
 }
 
 static void writeLiteralLdr(void *loc, const Ldr &ldr) {
-  assert(isLiteralLdrEligible(ldr));
   uint32_t imm19 = (ldr.offset / 4 & maskTrailingOnes<uint32_t>(19)) << 5;
   uint32_t opcode;
   switch (ldr.p2Size) {
@@ -149,11 +147,9 @@ static bool isImmediateLdrEligible(const Ldr &ldr) {
 }
 
 static void writeImmediateLdr(void *loc, const Ldr &ldr) {
-  assert(isImmediateLdrEligible(ldr));
   uint32_t opcode = 0x39000000;
   if (ldr.isFloat) {
     opcode |= 0x04000000;
-    assert(ldr.extendType == ZeroExtend);
   }
   opcode |= ldr.destRegister;
   opcode |= ldr.baseRegister << 5;

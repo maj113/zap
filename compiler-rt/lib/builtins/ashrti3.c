@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: arithmetic a >> b
 
 // Precondition:  0 <= b < bits_in_tword
@@ -37,4 +35,3 @@ COMPILER_RT_ABI ti_int __ashrti3(ti_int a, int b) {
   return result.all;
 }
 
-#endif // CRT_HAS_128BIT

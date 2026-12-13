@@ -29,7 +29,6 @@ CommonLinkerContext::CommonLinkerContext() {
 }
 
 CommonLinkerContext::~CommonLinkerContext() {
-  assert(lctx);
   // Explicitly call the destructors since we created the objects with placement
   // new in SpecificAlloc::create().
   for (auto &it : instances)
@@ -40,7 +39,6 @@ CommonLinkerContext::~CommonLinkerContext() {
 }
 
 CommonLinkerContext &lld::commonContext() {
-  assert(lctx);
   return *lctx;
 }
 

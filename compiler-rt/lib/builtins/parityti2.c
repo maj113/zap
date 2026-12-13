@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: 1 if number of bits is odd else returns 0
 
 COMPILER_RT_ABI int __parityti2(ti_int a) {
@@ -28,4 +26,3 @@ COMPILER_RT_ABI int __parityti2(ti_int a) {
   return (0x6996 >> (x3 & 0xF)) & 1;
 }
 
-#endif // CRT_HAS_128BIT

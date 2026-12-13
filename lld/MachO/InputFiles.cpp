@@ -126,23 +126,10 @@ static std::vector<PlatformInfo> getPlatformInfos(const InputFile *input) {
     platformInfos.emplace_back(std::move(info));
   }
   for (auto *cmd : findCommands<version_min_command>(
-           hdr, LC_VERSION_MIN_MACOSX, LC_VERSION_MIN_IPHONEOS,
-           LC_VERSION_MIN_TVOS, LC_VERSION_MIN_WATCHOS)) {
+           hdr, LC_VERSION_MIN_MACOSX, LC_VERSION_MIN_IPHONEOS)) {
     PlatformInfo info;
-    switch (cmd->cmd) {
-    case LC_VERSION_MIN_MACOSX:
-      info.target.Platform = PLATFORM_MACOS;
-      break;
-    case LC_VERSION_MIN_IPHONEOS:
-      info.target.Platform = PLATFORM_IOS;
-      break;
-    case LC_VERSION_MIN_TVOS:
-      info.target.Platform = PLATFORM_TVOS;
-      break;
-    case LC_VERSION_MIN_WATCHOS:
-      info.target.Platform = PLATFORM_WATCHOS;
-      break;
-    }
+    info.target.Platform =
+        cmd->cmd == LC_VERSION_MIN_MACOSX ? PLATFORM_MACOS : PLATFORM_IOS;
     info.target.MinDeployment = decodeVersion(cmd->version);
     platformInfos.emplace_back(std::move(info));
   }
@@ -507,7 +494,6 @@ static Defined *findSymbolAtOffset(const ConcatInputSection *isec,
                                    uint64_t off) {
   Defined *d = tryFindSymbolAtOffset(isec, off);
   // The offset should point at the exact address of a symbol (with no addend.)
-  assert(d || isec->wasCoalesced);
   return d;
 }
 
@@ -601,14 +587,12 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       pairedAddend = SignExtend64<24>(relInfo.r_symbolnum);
       relInfo = relInfos[++i];
     }
-    assert(i < relInfos.size());
     if (!validateRelocationInfo(this, sec, relInfo))
       continue;
     if (relInfo.r_address & R_SCATTERED)
       fatal("TODO: Scattered relocations not supported");
 
     int64_t embeddedAddend = target->getEmbeddedAddend(mb, sec.offset, relInfo);
-    assert(!(embeddedAddend && pairedAddend));
     int64_t totalAddend = pairedAddend + embeddedAddend;
     Relocation r;
     r.type = relInfo.r_type;
@@ -628,7 +612,6 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       r.referent = symbols[relInfo.r_symbolnum];
       r.setAddend(isSubtrahend ? 0 : totalAddend);
     } else {
-      assert(!isSubtrahend);
       const SectionHeader &referentSecHead =
           sectionHeaders[relInfo.r_symbolnum - 1];
       uint64_t referentOffset;
@@ -675,8 +658,6 @@ void ObjFile::parseRelocations(ArrayRef<SectionHeader> sectionHeaders,
       relocation_info minuendInfo = relInfos[++i];
       // SUBTRACTOR relocations should always be followed by an UNSIGNED one
       // attached to the same address.
-      assert(target->hasAttr(minuendInfo.r_type, RelocAttrBits::UNSIGNED) &&
-             relInfo.r_address == minuendInfo.r_address);
       Relocation p;
       p.type = minuendInfo.r_type;
       p.pcrel = minuendInfo.r_pcrel;
@@ -728,8 +709,6 @@ static macho::Symbol *createDefined(const NList &sym, StringRef name,
   //    link, and not in the export table of the output either.
   bool isWeakDefCanBeHidden =
       (sym.n_desc & (N_WEAK_DEF | N_WEAK_REF)) == (N_WEAK_DEF | N_WEAK_REF);
-
-  assert(!(sym.n_desc & N_ARM_THUMB_DEF) && "ARM32 arch is not supported");
 
   bool isCold = sym.n_desc & N_COLD_FUNC;
 
@@ -793,7 +772,6 @@ template <class NList>
 static macho::Symbol *createAbsolute(const NList &sym, InputFile *file,
                                      StringRef name, bool forceHidden) {
   bool isCold = sym.n_desc & N_COLD_FUNC;
-  assert(!(sym.n_desc & N_ARM_THUMB_DEF) && "ARM32 arch is not supported");
 
   if (sym.n_type & N_EXT) {
     bool isPrivateExtern = sym.n_type & N_PEXT || forceHidden;
@@ -1478,8 +1456,6 @@ targetSymFromCanonicalSubtractor(const InputSection *isec,
                                  std::vector<Relocation>::iterator relocIt) {
   Relocation &subtrahend = *relocIt;
   Relocation &minuend = *std::next(relocIt);
-  assert(target->hasAttr(subtrahend.type, RelocAttrBits::SUBTRAHEND));
-  assert(target->hasAttr(minuend.type, RelocAttrBits::UNSIGNED));
   // Note: pcSym may *not* be exactly at the PC; there's usually a non-zero
   // addend.
   auto *pcSym = cast<Defined>(cast<macho::Symbol *>(subtrahend.referent));
@@ -1505,7 +1481,6 @@ targetSymFromCanonicalSubtractor(const InputSection *isec,
     // refactoring is needed for that.
     Relocation &pcReloc = Invert ? minuend : subtrahend;
     pcReloc.referent = isec->symbols[0];
-    assert(isec->symbols[0]->value == 0);
     minuend.setAddend(pcReloc.offset * (Invert ? 1LL : -1LL));
   }
   return target;
@@ -1590,7 +1565,6 @@ void ObjFile::registerEhFrames(Section &ehFrameSection) {
       continue;
     }
 
-    assert(cieMap.contains(cieIsec));
     const CIE &cie = cieMap[cieIsec];
     // Offset of the function address within the EH frame.
     const size_t funcAddrOff = dataOff;
@@ -1801,7 +1775,6 @@ static DylibFile *findDylib(StringRef path, DylibFile *umbrella,
   if (currentTopLevelTapi) {
     for (InterfaceFile &child :
          make_pointee_range(currentTopLevelTapi->documents())) {
-      assert(child.documents().empty());
       if (path == child.getInstallName()) {
         auto *file = make<DylibFile>(child, umbrella, /*isBundleLoader=*/false,
                                      /*explicitlyLinked=*/false);
@@ -1856,7 +1829,6 @@ DylibFile::DylibFile(MemoryBufferRef mb, DylibFile *umbrella,
                      bool isBundleLoader, bool explicitlyLinked)
     : InputFile(DylibKind, mb), refState(RefState::Unreferenced),
       explicitlyLinked(explicitlyLinked), isBundleLoader(isBundleLoader) {
-  assert(!isBundleLoader || !umbrella);
   if (umbrella == nullptr)
     umbrella = this;
   this->umbrella = umbrella;

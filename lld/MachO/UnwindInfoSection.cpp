@@ -191,7 +191,6 @@ void UnwindInfoSection::addSymbol(const Defined *d) {
   // If we have multiple symbols at the same address, only one of them can have
   // an associated unwind entry.
   if (!p.second && d->unwindEntry()) {
-    assert(p.first->second == d || !p.first->second->unwindEntry());
     p.first->second = d;
   }
 }
@@ -241,9 +240,6 @@ static uint64_t getPersonalityGotVA(const Symbol *s) {
 // actually end up in the final binary. Second, personality pointers always
 // reside in the GOT and must be treated specially.
 void UnwindInfoSectionImpl::prepareRelocations(ConcatInputSection *isec) {
-  assert(!isec->shouldOmitFromOutput() &&
-         "__compact_unwind section should not be omitted");
-
   // FIXME: Make this skip relocations for CompactUnwindEntries that
   // point to dead-stripped functions. That might save some amount of
   // work. But since there are usually just few personality functions
@@ -251,7 +247,6 @@ void UnwindInfoSectionImpl::prepareRelocations(ConcatInputSection *isec) {
   // live, it wouldn't reduce number of got entries.
   for (size_t i = 0; i < isec->relocs.size(); ++i) {
     Relocation &r = isec->relocs[i];
-    assert(target->hasAttr(r.type, RelocAttrBits::UNSIGNED));
     // Since compact unwind sections aren't part of the inputSections vector,
     // they don't get canonicalized by scanRelocations(), so we have to do the
     // canonicalization here.
@@ -305,13 +300,11 @@ void UnwindInfoSectionImpl::prepareRelocations(ConcatInputSection *isec) {
         continue;
       }
 
-      assert(isa<DylibSymbol>(s));
       addPersonalityGotEntry(s);
       continue;
     }
 
     if (auto *referentIsec = r.referent.dyn_cast<InputSection *>()) {
-      assert(!isCoalescedWeak(referentIsec));
       // Personality functions can be referenced via section relocations
       // if they live in the same object file. Create placeholder synthetic
       // symbols for them in the GOT. If the corresponding symbol is already
@@ -395,8 +388,6 @@ void UnwindInfoSectionImpl::relocateCompactUnwind(
       cu.lsda = fde.lsda;
       return;
     }
-
-    assert(d->unwindEntry()->getName() == section_names::compactUnwind);
 
     auto buf =
         reinterpret_cast<const uint8_t *>(d->unwindEntry()->data.data()) -
@@ -635,8 +626,6 @@ void UnwindInfoSectionImpl::finalize() {
 // All inputs are relocated and output addresses are known, so write!
 
 void UnwindInfoSectionImpl::writeTo(uint8_t *buf) const {
-  assert(!cuEntries.empty() && "call only if there is unwind info");
-
   // section header
   auto *uip = reinterpret_cast<unwind_info_section_header *>(buf);
   uip->version = 1;

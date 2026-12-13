@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: the number of leading 0-bits
 
 // Precondition: a != 0
@@ -26,4 +24,3 @@ COMPILER_RT_ABI int __clzti2(ti_int a) {
          ((si_int)f & ((si_int)(sizeof(di_int) * CHAR_BIT)));
 }
 
-#endif // CRT_HAS_128BIT

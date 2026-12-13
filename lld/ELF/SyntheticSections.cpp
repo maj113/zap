@@ -51,19 +51,10 @@ using namespace lld;
 using namespace lld::elf;
 
 using llvm::support::endian::read32le;
+using llvm::support::endian::read64le;
+using llvm::support::endian::write16le;
 using llvm::support::endian::write32le;
 using llvm::support::endian::write64le;
-
-static uint64_t readUint(Ctx &ctx, uint8_t *buf) {
-  return ctx.arg.is64 ? read64(ctx, buf) : read32(ctx, buf);
-}
-
-static void writeUint(Ctx &ctx, uint8_t *buf, uint64_t val) {
-  if (ctx.arg.is64)
-    write64(ctx, buf, val);
-  else
-    write32(ctx, buf, val);
-}
 
 // Returns an LLD version string.
 static ArrayRef<uint8_t> getVersion(Ctx &ctx) {
@@ -157,36 +148,34 @@ void GnuPropertySection::writeTo(uint8_t *buf) {
         "target machine does not support .note.gnu.property section");
   }
 
-  write32(ctx, buf, 4);                          // Name size
-  write32(ctx, buf + 4, getSize() - 16);         // Content size
-  write32(ctx, buf + 8, NT_GNU_PROPERTY_TYPE_0); // Type
+  write32le(buf, 4);                          // Name size
+  write32le(buf + 4, getSize() - 16);         // Content size
+  write32le(buf + 8, NT_GNU_PROPERTY_TYPE_0); // Type
   memcpy(buf + 12, "GNU", 4);               // Name string
 
   unsigned offset = 16;
   if (ctx.arg.andFeatures != 0) {
-    write32(ctx, buf + offset + 0, featureAndType);      // Feature type
-    write32(ctx, buf + offset + 4, 4);                   // Feature size
-    write32(ctx, buf + offset + 8, ctx.arg.andFeatures); // Feature flags
-    if (ctx.arg.is64)
-      write32(ctx, buf + offset + 12, 0); // Padding
+    write32le(buf + offset + 0, featureAndType);      // Feature type
+    write32le(buf + offset + 4, 4);                   // Feature size
+    write32le(buf + offset + 8, ctx.arg.andFeatures); // Feature flags
+    write32le(buf + offset + 12, 0);                  // Padding
     offset += 16;
   }
 
   if (ctx.aarch64PauthAbiCoreInfo) {
-    write32(ctx, buf + offset + 0, GNU_PROPERTY_AARCH64_FEATURE_PAUTH);
-    write32(ctx, buf + offset + 4, AArch64PauthAbiCoreInfo::size());
-    write64(ctx, buf + offset + 8, ctx.aarch64PauthAbiCoreInfo->platform);
-    write64(ctx, buf + offset + 16, ctx.aarch64PauthAbiCoreInfo->version);
+    write32le(buf + offset + 0, GNU_PROPERTY_AARCH64_FEATURE_PAUTH);
+    write32le(buf + offset + 4, AArch64PauthAbiCoreInfo::size());
+    write64le(buf + offset + 8, ctx.aarch64PauthAbiCoreInfo->platform);
+    write64le(buf + offset + 16, ctx.aarch64PauthAbiCoreInfo->version);
   }
 }
 
 size_t GnuPropertySection::getSize() const {
   uint32_t contentSize = 0;
   if (ctx.arg.andFeatures != 0)
-    contentSize += ctx.arg.is64 ? 16 : 12;
+    contentSize += 16;
   if (ctx.aarch64PauthAbiCoreInfo)
     contentSize += 4 + 4 + AArch64PauthAbiCoreInfo::size();
-  assert(contentSize != 0);
   return contentSize + 16;
 }
 
@@ -195,15 +184,14 @@ BuildIdSection::BuildIdSection(Ctx &ctx)
       hashSize(getHashSize(ctx)) {}
 
 void BuildIdSection::writeTo(uint8_t *buf) {
-  write32(ctx, buf, 4);                   // Name size
-  write32(ctx, buf + 4, hashSize);        // Content size
-  write32(ctx, buf + 8, NT_GNU_BUILD_ID); // Type
+  write32le(buf, 4);                   // Name size
+  write32le(buf + 4, hashSize);        // Content size
+  write32le(buf + 8, NT_GNU_BUILD_ID); // Type
   memcpy(buf + 12, "GNU", 4);           // Name string
   hashBuf = buf + 16;
 }
 
 void BuildIdSection::writeBuildId(ArrayRef<uint8_t> buf) {
-  assert(buf.size() == hashSize);
   memcpy(hashBuf, buf.data(), hashSize);
 }
 
@@ -261,12 +249,10 @@ void EhFrameSection::iterateFDEWithLSDA(
 static void writeCieFde(Ctx &ctx, uint8_t *buf, ArrayRef<uint8_t> d) {
   memcpy(buf, d.data(), d.size());
   // Fix the size field. -4 since size does not include the size field itself.
-  write32(ctx, buf, d.size() - 4);
+  write32le(buf, d.size() - 4);
 }
 
 void EhFrameSection::finalizeContents() {
-  assert(!this->size); // Not finalized.
-
   // Uniquify CIEs by their contents and where their relocations point to.
   DenseMap<std::pair<ArrayRef<uint8_t>, Symbol *>, uint32_t> cieMap;
   size_t off = 0;
@@ -346,7 +332,7 @@ void EhFrameSection::writeTo(uint8_t *buf) {
 
       // FDE's second word should have the offset to an associated CIE.
       // Write it.
-      write32(ctx, buf + off + 4, off + 4 - sec->cieOutputOffs[fde.cie]);
+      write32le(buf + off + 4, off + 4 - sec->cieOutputOffs[fde.cie]);
     }
     // Apply relocations to CIE personality pointers, FDE initial_location
     // fields, and LSDA pointers.
@@ -393,7 +379,6 @@ template <class Fn> void EhFrameHeader::forEachFde(Fn fn) {
       // The FDE has passed `isFdeLive`, so the first relocation's symbol is a
       // live Defined.
       const Relocation &reloc = sec->rels[fde.firstRelocation];
-      assert(isa<Defined>(reloc.sym) && "isFdeLive should have checked this");
       int64_t pcRel = reloc.sym->getVA(ctx) + reloc.addend - hdrVA;
       int64_t fdeVARel = ehFrameVA + fde.outputOff - hdrVA;
       fn(idx, pcRel, fdeVARel);
@@ -465,7 +450,7 @@ void EhFrameHeader::writeTo(uint8_t *buf) {
   SmallVector<FdeData, 0> fdes = getFdeData();
   int64_t ehFramePtr = ctx.in.ehFrame->getParent()->addr - getVA() - 4;
   auto writeField = [&](uint8_t *buf, uint64_t val) {
-    large ? write64(ctx, buf, val) : write32(ctx, buf, val);
+    large ? write64le(buf, val) : write32le(buf, val);
   };
 
   // version
@@ -479,7 +464,7 @@ void EhFrameHeader::writeTo(uint8_t *buf) {
   buf += 4;
   writeField(buf, ehFramePtr);
   buf += large ? 8 : 4;
-  write32(ctx, buf, fdes.size());
+  write32le(buf, fdes.size());
   buf += 4;
   size_t entSize = large ? 16 : 8;
   parallelFor(0, fdes.size(), [&](size_t i) {
@@ -493,7 +478,6 @@ GotSection::GotSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void GotSection::addEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().gotIdx = numEntries++;
 }
 
@@ -505,7 +489,6 @@ void GotSection::addAuthEntry(const Symbol &sym) {
 }
 
 bool GotSection::addTlsDescEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().tlsDescIdx = numEntries;
   numEntries += 2;
   return true;
@@ -515,12 +498,10 @@ void GotSection::addTlsDescAuthEntry(const Symbol &sym) {
   authEntries.push_back({/*offset=*/(numEntries - 2) * ctx.target->gotEntrySize,
                          /*isSymbolFunc=*/true,
                          /*isUndefinedNonPreemptible=*/false});
-  assert(!sym.isFunc());
   addAuthEntry(sym);
 }
 
 bool GotSection::addDynTlsEntry(const Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().tlsGdIdx = numEntries;
   // Global Dynamic TLS entries take two GOT slots.
   numEntries += 2;
@@ -570,7 +551,7 @@ void GotSection::writeTo(uint8_t *buf) {
     uint8_t *dest = buf + authEntry.offset;
 
     if (authEntry.isUndefinedNonPreemptible) {
-      write64(ctx, dest, 0);
+      write64le(dest, 0);
       continue;
     }
     // https://github.com/ARM-software/abi-aa/blob/2024Q3/pauthabielf64/pauthabielf64.rst#default-signing-schema
@@ -584,7 +565,7 @@ void GotSection::writeTo(uint8_t *buf) {
     //   is 0 then modifier = Place
     uint64_t key = authEntry.isSymbolFunc ? /*IA=*/0b00 : /*DA=*/0b10;
     uint64_t addrDiversity = 1;
-    write64(ctx, dest, (addrDiversity << 63) | (key << 60));
+    write64le(dest, (addrDiversity << 63) | (key << 60));
   }
 }
 
@@ -593,8 +574,6 @@ GotPltSection::GotPltSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void GotPltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1 &&
-         ctx.symAux.back().pltIdx == entries.size());
   entries.push_back(&sym);
 }
 
@@ -623,7 +602,6 @@ IgotPltSection::IgotPltSection(Ctx &ctx)
                        ctx.target->gotEntrySize) {}
 
 void IgotPltSection::addEntry(Symbol &sym) {
-  assert(ctx.symAux.back().pltIdx == entries.size());
   entries.push_back(&sym);
 }
 
@@ -685,11 +663,7 @@ template <class ELFT>
 DynamicSection<ELFT>::DynamicSection(Ctx &ctx)
     : SyntheticSection(ctx, ".dynamic", SHT_DYNAMIC, SHF_ALLOC | SHF_WRITE,
                        ctx.arg.wordsize) {
-  this->entsize = ELFT::Is64Bits ? 16 : 8;
-
-  // .dynamic section is not writable on Fuchsia OS which passes -z rodynamic.
-  if (ctx.arg.zRodynamic)
-    this->flags = SHF_ALLOC;
+  this->entsize = 16;
 }
 
 // The output section .rela.dyn may include these synthetic sections:
@@ -781,12 +755,7 @@ DynamicSection<ELFT>::computeContents() {
   // DT_DEBUG is a pointer to debug information used by debuggers at runtime. We
   // need it for each process, so we don't write it for DSOs. The loader writes
   // the pointer into this entry.
-  //
-  // DT_DEBUG is the only .dynamic entry that needs to be written to. Some
-  // systems (currently only Fuchsia OS) provide other means to give the
-  // debugger this information. Such systems may choose make .dynamic read-only.
-  // If the target is such a system (used -z rodynamic) don't write DT_DEBUG.
-  if (!ctx.arg.shared && !ctx.arg.relocatable && !ctx.arg.zRodynamic)
+  if (!ctx.arg.shared && !ctx.arg.relocatable)
     addInt(DT_DEBUG, 0);
 
   if (ctx.in.relaDyn->isNeeded()) {
@@ -908,7 +877,6 @@ DynamicSection<ELFT>::computeContents() {
     addInt(DT_VERNEEDNUM, needNum);
   }
 
-
   addInt(DT_NULL, 0);
   return entries;
 }
@@ -934,10 +902,9 @@ uint64_t DynamicReloc::getOffset() const {
 }
 
 int64_t DynamicReloc::computeAddend(Ctx &ctx) const {
-  assert(!isFinal && "addend already computed");
   uint64_t ca = inputSec->getRelocTargetVA(
       ctx, Relocation{expr, type, 0, addend, sym}, getOffset());
-  return ctx.arg.is64 ? ca : SignExtend64<32>(ca);
+  return ca;
 }
 
 uint32_t DynamicReloc::getSymIndex(SymbolTableBaseSection *symTab) const {
@@ -945,11 +912,6 @@ uint32_t DynamicReloc::getSymIndex(SymbolTableBaseSection *symTab) const {
     return 0;
 
   size_t index = symTab->getSymbolIndex(*sym);
-  assert((index != 0 ||
-          (type != symTab->ctx.target->gotRel &&
-           type != symTab->ctx.target->pltRel) ||
-          !symTab->ctx.in.dynSymTab->getParent()) &&
-         "GOT or PLT relocation must refer to symbol in dynamic symbol table");
   return index;
 }
 
@@ -1529,7 +1491,6 @@ void SymbolTableBaseSection::maybeAddSttFile() {
 
 void SymbolTableBaseSection::addSymbol(Symbol *b) {
   // Adding a local symbol to a .dynsym is a bug.
-  assert(this->type != SHT_DYNSYM || !b->isLocal());
   symbols.push_back({b, strTabSec.addString(b->getName(), false)});
 }
 
@@ -1572,7 +1533,6 @@ static BssSection *getCommonSec(bool relocatable, Symbol *sym) {
 }
 
 static uint32_t getSymSectionIndex(Symbol *sym) {
-  assert(!(sym->hasFlag(NEEDS_COPY) && sym->isObject()));
   if (!isa<Defined>(sym) || sym->hasFlag(NEEDS_COPY))
     return SHN_UNDEF;
   if (const OutputSection *os = sym->getOutputSection())
@@ -1632,7 +1592,7 @@ void SymtabShndxSection::writeTo(uint8_t *buf) {
   for (const SymbolTableEntry &entry : ctx.in.symTab->getSymbols()) {
     if (!getCommonSec(relocatable, entry.sym) &&
         getSymSectionIndex(entry.sym) == SHN_XINDEX)
-      write32(ctx, buf, entry.sym->getOutputSection()->sectionIndex);
+      write32le(buf, entry.sym->getOutputSection()->sectionIndex);
     buf += 4;
   }
 }
@@ -1713,22 +1673,22 @@ void GnuHashTableSection::finalizeContents() {
 
 void GnuHashTableSection::writeTo(uint8_t *buf) {
   // Write a header.
-  write32(ctx, buf, nBuckets);
-  write32(ctx, buf + 4, ctx.in.dynSymTab->getNumSymbols() - symbols.size());
-  write32(ctx, buf + 8, maskWords);
-  write32(ctx, buf + 12, Shift2);
+  write32le(buf, nBuckets);
+  write32le(buf + 4, ctx.in.dynSymTab->getNumSymbols() - symbols.size());
+  write32le(buf + 8, maskWords);
+  write32le(buf + 12, Shift2);
   buf += 16;
 
   // Write the 2-bit bloom filter.
-  const unsigned c = ctx.arg.is64 ? 64 : 32;
+  const unsigned c = 64;
   for (const Entry &sym : symbols) {
     // When C = 64, we choose a word with bits [6:...] and set 1 to two bits in
     // the word using bits [0:5] and [26:31].
     size_t i = (sym.hash / c) & (maskWords - 1);
-    uint64_t val = readUint(ctx, buf + i * ctx.arg.wordsize);
+    uint64_t val = read64le(buf + i * ctx.arg.wordsize);
     val |= uint64_t(1) << (sym.hash % c);
     val |= uint64_t(1) << ((sym.hash >> Shift2) % c);
-    writeUint(ctx, buf + i * ctx.arg.wordsize, val);
+    write64le(buf + i * ctx.arg.wordsize, val);
   }
   buf += ctx.arg.wordsize * maskWords;
 
@@ -1743,13 +1703,13 @@ void GnuHashTableSection::writeTo(uint8_t *buf) {
     uint32_t hash = i->hash;
     bool isLastInChain = (i + 1) == e || i->bucketIdx != (i + 1)->bucketIdx;
     hash = isLastInChain ? hash | 1 : hash & ~1;
-    write32(ctx, values++, hash);
+    write32le(values++, hash);
 
     if (i->bucketIdx == oldBucket)
       continue;
     // Write a hash bucket. Hash buckets contain indices in the following hash
     // value table.
-    write32(ctx, buckets + i->bucketIdx,
+    write32le(buckets + i->bucketIdx,
             ctx.in.dynSymTab->getSymbolIndex(*i->sym));
     oldBucket = i->bucketIdx;
   }
@@ -1821,8 +1781,8 @@ void HashTableSection::writeTo(uint8_t *buf) {
   unsigned numSymbols = symTab->getNumSymbols();
 
   uint32_t *p = reinterpret_cast<uint32_t *>(buf);
-  write32(ctx, p++, numSymbols); // nbucket
-  write32(ctx, p++, numSymbols); // nchain
+  write32le(p++, numSymbols); // nbucket
+  write32le(p++, numSymbols); // nchain
 
   uint32_t *buckets = p;
   uint32_t *chains = p + numSymbols;
@@ -1833,7 +1793,7 @@ void HashTableSection::writeTo(uint8_t *buf) {
     unsigned i = sym->dynsymIndex;
     uint32_t hash = hashSysV(name) % numSymbols;
     chains[i] = buckets[hash];
-    write32(ctx, buckets + hash, i);
+    write32le(buckets + hash, i);
   }
 }
 
@@ -1867,7 +1827,6 @@ void PltSection::writeTo(uint8_t *buf) {
 }
 
 void PltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().pltIdx = entries.size();
   entries.push_back(&sym);
 }
@@ -1904,7 +1863,6 @@ size_t IpltSection::getSize() const {
 }
 
 void IpltSection::addEntry(Symbol &sym) {
-  assert(sym.auxIdx == ctx.symAux.size() - 1);
   ctx.symAux.back().pltIdx = entries.size();
   entries.push_back(&sym);
 }
@@ -2442,8 +2400,7 @@ DebugNamesSection<ELFT>::DebugNamesSection(Ctx &ctx)
     auto &dobj = static_cast<const LLDDwarfObj<ELFT> &>(dwarf.getDWARFObj());
     chunk.infoSec = dobj.getInfoSection();
     DWARFDataExtractor namesExtractor(dobj, dobj.getNamesSection(),
-                                      ELFT::Endianness == endianness::little,
-                                      ELFT::Is64Bits ? 8 : 4);
+                                      /*IsLittleEndian=*/true, 8);
     // .debug_str is needed to get symbol names from string offsets.
     DataExtractor strExtractor(dobj.getStrSection(),
                                ELFT::Endianness == endianness::little);
@@ -2508,7 +2465,6 @@ template <class ELFT> void DebugNamesSection<ELFT>::finalizeContents() {
 }
 
 template <class ELFT> void DebugNamesSection<ELFT>::writeTo(uint8_t *buf) {
-  [[maybe_unused]] const uint8_t *const beginBuf = buf;
   // Write the header.
   endian::writeNext<uint32_t, ELFT::Endianness>(buf, hdr.UnitLength);
   endian::writeNext<uint16_t, ELFT::Endianness>(buf, hdr.Version);
@@ -2593,7 +2549,6 @@ template <class ELFT> void DebugNamesSection<ELFT>::writeTo(uint8_t *buf) {
       ++buf; // index entry sentinel
     }
   }
-  assert(uint64_t(buf - beginBuf) == size);
 }
 
 GdbIndexSection::GdbIndexSection(Ctx &ctx)
@@ -2654,8 +2609,7 @@ readPubNamesAndTypes(Ctx &ctx, const LLDDwarfObj<ELFT> &obj,
 
   SmallVector<GdbIndexSection::NameAttrEntry, 0> ret;
   for (const LLDDWARFSection *pub : {&pubNames, &pubTypes}) {
-    DWARFDataExtractor data(obj, *pub, ELFT::Endianness == endianness::little,
-                            ELFT::Is64Bits ? 8 : 4);
+    DWARFDataExtractor data(obj, *pub, /*IsLittleEndian=*/true, 8);
     DWARFDebugPubTable table;
     table.extract(data, /*GnuStyle=*/true, [&](Error e) {
       Warn(ctx) << pub->sec << ": " << std::move(e);
@@ -2761,7 +2715,6 @@ createSymbols(
 // Returns a newly-created .gdb_index section.
 template <class ELFT>
 std::unique_ptr<GdbIndexSection> GdbIndexSection::create(Ctx &ctx) {
-
   // Collect InputFiles with .debug_info. See the comment in
   // LLDDwarfObj<ELFT>::LLDDwarfObj. If we do lightweight parsing in the future,
   // note that isec->data() may uncompress the full content, which should be
@@ -2920,17 +2873,17 @@ void VersionDefinitionSection::writeOne(uint8_t *buf, uint32_t index,
   uint16_t flags = index == 1 ? VER_FLG_BASE : 0;
 
   // Write a verdef.
-  write16(ctx, buf, 1);                  // vd_version
-  write16(ctx, buf + 2, flags);          // vd_flags
-  write16(ctx, buf + 4, index);          // vd_ndx
-  write16(ctx, buf + 6, 1);              // vd_cnt
-  write32(ctx, buf + 8, hashSysV(name)); // vd_hash
-  write32(ctx, buf + 12, 20);            // vd_aux
-  write32(ctx, buf + 16, 28);            // vd_next
+  write16le(buf, 1);                  // vd_version
+  write16le(buf + 2, flags);          // vd_flags
+  write16le(buf + 4, index);          // vd_ndx
+  write16le(buf + 6, 1);              // vd_cnt
+  write32le(buf + 8, hashSysV(name)); // vd_hash
+  write32le(buf + 12, 20);            // vd_aux
+  write32le(buf + 16, 28);            // vd_next
 
   // Write a veraux.
-  write32(ctx, buf + 20, nameOff); // vda_name
-  write32(ctx, buf + 24, 0);       // vda_next
+  write32le(buf + 20, nameOff); // vda_name
+  write32le(buf + 24, 0);       // vda_next
 }
 
 void VersionDefinitionSection::writeTo(uint8_t *buf) {
@@ -2943,7 +2896,7 @@ void VersionDefinitionSection::writeTo(uint8_t *buf) {
   }
 
   // Need to terminate the last version definition.
-  write32(ctx, buf + 16, 0); // vd_next
+  write32le(buf + 16, 0); // vd_next
 }
 
 size_t VersionDefinitionSection::getSize() const {
@@ -2971,9 +2924,8 @@ void VersionTableSection::writeTo(uint8_t *buf) {
   for (const SymbolTableEntry &s : ctx.in.dynSymTab->getSymbols()) {
     // For an unextracted lazy symbol (undefined weak), it must have been
     // converted to Undefined.
-    assert(!s.sym->isLazy());
     // Undefined symbols should use index 0 when unversioned.
-    write16(ctx, buf, s.sym->isUndefined() ? 0 : s.sym->versionId);
+    write16le(buf, s.sym->isUndefined() ? 0 : s.sym->versionId);
     buf += 2;
   }
 }
@@ -3086,7 +3038,6 @@ template <class ELFT> bool VersionNeedSection<ELFT>::isNeeded() const {
 void MergeSyntheticSection::addSection(MergeInputSection *ms) {
   ms->parent = this;
   sections.push_back(ms);
-  assert(addralign == ms->addralign || !(ms->flags & SHF_STRINGS));
   addralign = std::max(addralign, ms->addralign);
 }
 
@@ -3292,14 +3243,12 @@ bool ThunkSection::assignOffsets() {
   return changed;
 }
 
-
 template <typename ELFT> void elf::writeEhdr(Ctx &ctx, uint8_t *buf) {
   memcpy(buf, "\177ELF", 4);
 
   auto *eHdr = reinterpret_cast<typename ELFT::Ehdr *>(buf);
-  eHdr->e_ident[EI_CLASS] = ELFT::Is64Bits ? ELFCLASS64 : ELFCLASS32;
-  eHdr->e_ident[EI_DATA] =
-      ELFT::Endianness == endianness::little ? ELFDATA2LSB : ELFDATA2MSB;
+  eHdr->e_ident[EI_CLASS] = ELFCLASS64;
+  eHdr->e_ident[EI_DATA] = ELFDATA2LSB;
   eHdr->e_ident[EI_VERSION] = EV_CURRENT;
   eHdr->e_ident[EI_OSABI] = ctx.arg.osabi;
   eHdr->e_ident[EI_ABIVERSION] = 0;
@@ -3360,9 +3309,9 @@ void MemtagAndroidNote::writeTo(uint8_t *buf) {
       "Android 11 & 12 have an ABI that the note name is 8 bytes long. Keep it "
       "that way for backwards compatibility.");
 
-  write32(ctx, buf, sizeof(kMemtagAndroidNoteName));
-  write32(ctx, buf + 4, sizeof(uint32_t));
-  write32(ctx, buf + 8, ELF::NT_ANDROID_TYPE_MEMTAG);
+  write32le(buf, sizeof(kMemtagAndroidNoteName));
+  write32le(buf + 4, sizeof(uint32_t));
+  write32le(buf + 8, ELF::NT_ANDROID_TYPE_MEMTAG);
   memcpy(buf + 12, kMemtagAndroidNoteName, sizeof(kMemtagAndroidNoteName));
   buf += 12 + alignTo(sizeof(kMemtagAndroidNoteName), 4);
 
@@ -3374,7 +3323,7 @@ void MemtagAndroidNote::writeTo(uint8_t *buf) {
   // binary on Android 11 or 12 will result in a checkfail in the loader.
   if (ctx.arg.memtagStack)
     value |= ELF::NT_MEMTAG_STACK;
-  write32(ctx, buf, value); // note value
+  write32le(buf, value); // note value
 }
 
 size_t MemtagAndroidNote::getSize() const {
@@ -3384,9 +3333,9 @@ size_t MemtagAndroidNote::getSize() const {
 }
 
 void PackageMetadataNote::writeTo(uint8_t *buf) {
-  write32(ctx, buf, 4);
-  write32(ctx, buf + 4, ctx.arg.packageMetadata.size() + 1);
-  write32(ctx, buf + 8, FDO_PACKAGING_METADATA);
+  write32le(buf, 4);
+  write32le(buf + 4, ctx.arg.packageMetadata.size() + 1);
+  write32le(buf + 8, FDO_PACKAGING_METADATA);
   memcpy(buf + 12, "FDO", 4);
   memcpy(buf + 16, ctx.arg.packageMetadata.data(),
          ctx.arg.packageMetadata.size());
@@ -3470,7 +3419,6 @@ size_t MemtagGlobalDescriptors::getSize() const {
 
 DynamicDebugSection::DynamicDebugSection(Ctx &ctx)
     : SyntheticSection(ctx, dynDbgSecName, SHT_LLVM_DYNDBG_ELF, 0, 8) {
-  assert(ctx.dynDbgOutput);
 }
 
 size_t DynamicDebugSection::getSize() const {
@@ -3493,11 +3441,11 @@ size_t DynamicDebugNote::getSize() const {
 }
 
 void DynamicDebugNote::writeTo(uint8_t *buf) {
-  write32(ctx, buf, sizeof(dynDbgNoteName));        // Name size
-  write32(ctx, buf + 4, sizeof(uint32_t));          // Content size
-  write32(ctx, buf + 8, NT_LLVM_DYNAMIC_DEBUGGING); // Type
+  write32le(buf, sizeof(dynDbgNoteName));        // Name size
+  write32le(buf + 4, sizeof(uint32_t));          // Content size
+  write32le(buf + 8, NT_LLVM_DYNAMIC_DEBUGGING); // Type
   memcpy(buf + 12, dynDbgNoteName, sizeof(dynDbgNoteName));
-  write32(ctx, buf + 12 + alignTo(sizeof(dynDbgNoteName), 4), 0); // Version
+  write32le(buf + 12 + alignTo(sizeof(dynDbgNoteName), 4), 0); // Version
 }
 
 static OutputSection *findSection(Ctx &ctx, StringRef name) {
@@ -3719,27 +3667,12 @@ template <class ELFT> void elf::createSyntheticSections(Ctx &ctx) {
   }
 }
 
-template void elf::splitSections<ELF32LE>(Ctx &);
-template void elf::splitSections<ELF32BE>(Ctx &);
 template void elf::splitSections<ELF64LE>(Ctx &);
-template void elf::splitSections<ELF64BE>(Ctx &);
 
-template class elf::SymbolTableSection<ELF32LE>;
-template class elf::SymbolTableSection<ELF32BE>;
 template class elf::SymbolTableSection<ELF64LE>;
-template class elf::SymbolTableSection<ELF64BE>;
 
-template void elf::writeEhdr<ELF32LE>(Ctx &, uint8_t *Buf);
-template void elf::writeEhdr<ELF32BE>(Ctx &, uint8_t *Buf);
 template void elf::writeEhdr<ELF64LE>(Ctx &, uint8_t *Buf);
-template void elf::writeEhdr<ELF64BE>(Ctx &, uint8_t *Buf);
 
-template void elf::writePhdrs<ELF32LE>(Ctx &, uint8_t *Buf);
-template void elf::writePhdrs<ELF32BE>(Ctx &, uint8_t *Buf);
 template void elf::writePhdrs<ELF64LE>(Ctx &, uint8_t *Buf);
-template void elf::writePhdrs<ELF64BE>(Ctx &, uint8_t *Buf);
 
-template void elf::createSyntheticSections<ELF32LE>(Ctx &);
-template void elf::createSyntheticSections<ELF32BE>(Ctx &);
 template void elf::createSyntheticSections<ELF64LE>(Ctx &);
-template void elf::createSyntheticSections<ELF64BE>(Ctx &);

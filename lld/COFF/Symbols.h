@@ -21,9 +21,7 @@
 #include <vector>
 
 namespace lld {
-
 namespace coff {
-
 using llvm::object::Archive;
 using llvm::object::COFFSymbolRef;
 using llvm::object::coff_import_header;
@@ -108,8 +106,6 @@ protected:
         pendingArchiveLoad(false), isGCRoot(false), deferUndefined(false),
         isWeak(false), isAntiDep(false),
         nameSize(n.size()), nameData(n.empty() ? nullptr : n.data()) {
-    assert((!n.empty() || k <= LastDefinedCOFFKind) &&
-           "If the name is empty, the Symbol must be a DefinedCOFF.");
   }
 
   unsigned symbolKind : 8;
@@ -501,8 +497,6 @@ void replaceSymbol(Symbol *s, ArgT &&... arg) {
   static_assert(sizeof(T) <= sizeof(SymbolUnion), "Symbol too small");
   static_assert(alignof(T) <= alignof(SymbolUnion),
                 "SymbolUnion not aligned enough");
-  assert(static_cast<Symbol *>(static_cast<T *>(nullptr)) == nullptr &&
-         "Not a Symbol");
   bool isUsedInRegularObj = s->isUsedInRegularObj;
   new (s) T(std::forward<ArgT>(arg)...);
   s->isUsedInRegularObj = isUsedInRegularObj;

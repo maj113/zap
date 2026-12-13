@@ -135,26 +135,16 @@ bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
 } // namespace lld
 
 // Parses a linker -m option.
-static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
-                                                             StringRef emul) {
-  uint8_t osabi = 0;
-  StringRef s = emul;
-  if (s.ends_with("_fbsd")) {
-    s = s.drop_back(5);
-    osabi = ELFOSABI_FREEBSD;
-  }
-
+static std::pair<ELFKind, uint16_t> parseEmulation(Ctx &ctx, StringRef emul) {
   std::pair<ELFKind, uint16_t> ret =
-      StringSwitch<std::pair<ELFKind, uint16_t>>(s)
+      StringSwitch<std::pair<ELFKind, uint16_t>>(emul)
           .Cases({"aarch64elf", "aarch64linux"}, {ELF64LEKind, EM_AARCH64})
-          .Cases({"aarch64elfb", "aarch64linuxb"}, {ELF64BEKind, EM_AARCH64})
-          .Case("elf32_x86_64", {ELF32LEKind, EM_X86_64})
-          .Cases({"elf_amd64", "elf_x86_64"}, {ELF64LEKind, EM_X86_64})
+          .Case("elf_x86_64", {ELF64LEKind, EM_X86_64})
           .Default({ELFNoneKind, EM_NONE});
 
   if (ret.first == ELFNoneKind)
     ErrAlways(ctx) << "unknown emulation: " << emul;
-  return std::make_tuple(ret.first, ret.second, osabi);
+  return ret;
 }
 
 // Returns slices of MB by parsing MB as an archive file.
@@ -574,7 +564,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (errCount(ctx))
     return;
 
-  invokeELFT(link, args);
+  link<ELF64LE>(args);
 
   // Wait for LTO cleanup to complete.
   waitForLTOCleanup();
@@ -1395,7 +1385,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.zPacPlt = getZFlag(args, "pac-plt", "nopac-plt", false);
   ctx.arg.zRelro = getZFlag(args, "relro", "norelro", true);
   ctx.arg.zRetpolineplt = hasZOption(args, "retpolineplt");
-  ctx.arg.zRodynamic = hasZOption(args, "rodynamic");
   ctx.arg.zSeparate = getZSeparate(args);
   ctx.arg.zShstk = hasZOption(args, "shstk");
   ctx.arg.zStackSize = args::getZOptionValue(args, OPT_z, "stack-size", 0);
@@ -1407,12 +1396,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.branchToBranch = args.hasFlag(
       OPT_branch_to_branch, OPT_no_branch_to_branch, ctx.arg.optimize >= 2);
 
-  if (opt::Arg *arg = args.getLastArg(OPT_eb, OPT_el)) {
-    if (arg->getOption().matches(OPT_eb))
-      ctx.arg.optEB = true;
-    else
-      ctx.arg.optEL = true;
-  }
+  ctx.arg.optEL = args.hasArg(OPT_el);
 
   for (opt::Arg *arg : args.filtered(OPT_remap_inputs)) {
     StringRef value(arg->getValue());
@@ -1595,11 +1579,10 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
         << "-Ttext-segment is not supported. Use --image-base if you "
            "intend to set the base address";
 
-  // Parse ELF{32,64}{LE,BE} and CPU type.
+  // Parse the CPU type.
   if (auto *arg = args.getLastArg(OPT_m)) {
     StringRef s = arg->getValue();
-    std::tie(ctx.arg.ekind, ctx.arg.emachine, ctx.arg.osabi) =
-        parseEmulation(ctx, s);
+    std::tie(ctx.arg.ekind, ctx.arg.emachine) = parseEmulation(ctx, s);
     ctx.arg.emulation = s;
   }
 
@@ -1643,7 +1626,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
       ctx.arg.symbolOrderingFile = getSymbolOrderingFile(ctx, *buffer);
   }
 
-  assert(ctx.arg.versionDefinitions.empty());
   ctx.arg.versionDefinitions.push_back(
       {"local", (uint16_t)VER_NDX_LOCAL, {}, {}});
   ctx.arg.versionDefinitions.push_back(
@@ -1700,15 +1682,10 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 // This function initialize such members. See Config.h for the details
 // of these values.
 static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
-  ELFKind k = ctx.arg.ekind;
-
   ctx.arg.copyRelocs = (ctx.arg.relocatable || ctx.arg.emitRelocs);
-  ctx.arg.is64 = (k == ELF64LEKind || k == ELF64BEKind);
-  ctx.arg.isLE = (k == ELF32LEKind || k == ELF64LEKind);
-  ctx.arg.endianness = ctx.arg.isLE ? endianness::little : endianness::big;
   ctx.arg.isPic = ctx.arg.pie || ctx.arg.shared;
   ctx.arg.picThunk = args.hasArg(OPT_pic_veneer, ctx.arg.isPic);
-  ctx.arg.wordsize = ctx.arg.is64 ? 8 : 4;
+  ctx.arg.wordsize = 8;
 
   // ELF defines two different ways to store relocation addends as shown below:
   //
@@ -2429,7 +2406,6 @@ static void markBuffersAsDontNeed(Ctx &ctx, bool skipLinkedOutput) {
 // the compiler at once, it can do a whole-program optimization.
 template <class ELFT>
 void LinkerDriver::compileBitcodeFiles(bool skipLinkedOutput) {
-
   // Collect the bitcode library functions that are not safe to call because
   // they were not yet brought in the link. (Such symbols are lazy.)
   llvm::BumpPtrAllocator alloc;
@@ -2708,7 +2684,6 @@ static void readSecurityNotes(Ctx &ctx) {
         << ": -z cet-report: file does not have "
            "GNU_PROPERTY_X86_FEATURE_1_SHSTK property";
 
-
     if (ctx.arg.zForceBti && !(features & GNU_PROPERTY_AARCH64_FEATURE_1_BTI)) {
       features |= GNU_PROPERTY_AARCH64_FEATURE_1_BTI;
     } else if (ctx.arg.zForceIbt &&
@@ -2787,41 +2762,11 @@ static void readSecurityNotes(Ctx &ctx) {
 }
 
 static void initSectionsAndLocalSyms(ELFFileBase *file, bool ignoreComdats) {
-  switch (file->ekind) {
-  case ELF32LEKind:
-    cast<ObjFile<ELF32LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF32BEKind:
-    cast<ObjFile<ELF32BE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF64LEKind:
-    cast<ObjFile<ELF64LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF64BEKind:
-    cast<ObjFile<ELF64BE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  default:
-    llvm_unreachable("");
-  }
+  cast<ObjFile<ELF64LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
 }
 
 static void postParseObjectFile(ELFFileBase *file) {
-  switch (file->ekind) {
-  case ELF32LEKind:
-    cast<ObjFile<ELF32LE>>(file)->postParse();
-    break;
-  case ELF32BEKind:
-    cast<ObjFile<ELF32BE>>(file)->postParse();
-    break;
-  case ELF64LEKind:
-    cast<ObjFile<ELF64LE>>(file)->postParse();
-    break;
-  case ELF64BEKind:
-    cast<ObjFile<ELF64BE>>(file)->postParse();
-    break;
-  default:
-    llvm_unreachable("");
-  }
+  cast<ObjFile<ELF64LE>>(file)->postParse();
 }
 
 // Objects that support Dynamic Debugging contain an ELF Dynamic Debugging
@@ -2870,7 +2815,6 @@ static void linkDynamicDebug(Ctx &ctx, ArrayRef<WrappedSymbol> wrapped) {
 // Do actual linking. Note that when this function is called,
 // all linker scripts have already been parsed.
 template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
-
   // Handle --trace-symbol.
   for (auto *arg : args.filtered(OPT_trace_symbol))
     ctx.symtab->insert(arg->getValue())->traced = true;
@@ -3170,7 +3114,6 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
     combineEhSections(ctx);
 
   {
-
     // Create output sections described by SECTIONS commands.
     ctx.script->processSectionCommands();
 
@@ -3182,7 +3125,6 @@ template <class ELFT> void LinkerDriver::link(opt::InputArgList &args) {
   }
 
   {
-
     // Migrate InputSectionDescription::sectionBases to sections. This includes
     // merging MergeInputSections into a single MergeSyntheticSection. From this
     // point onwards InputSectionDescription::sections should be used instead of

@@ -81,15 +81,11 @@ static ELFKind getELFKind(Ctx &ctx, MemoryBufferRef mb, StringRef archiveName) {
     report("corrupted ELF file: invalid data encoding");
   if (size != ELFCLASS32 && size != ELFCLASS64)
     report("corrupted ELF file: invalid file class");
-
-  size_t bufSize = mb.getBuffer().size();
-  if ((size == ELFCLASS32 && bufSize < sizeof(Elf32_Ehdr)) ||
-      (size == ELFCLASS64 && bufSize < sizeof(Elf64_Ehdr)))
+  if (size != ELFCLASS64 || endian != ELFDATA2LSB)
+    report("not a 64-bit little-endian ELF file");
+  if (mb.getBuffer().size() < sizeof(Elf64_Ehdr))
     report("corrupted ELF file: file is too short");
-
-  if (size == ELFCLASS32)
-    return (endian == ELFDATA2LSB) ? ELF32LEKind : ELF32BEKind;
-  return (endian == ELFDATA2LSB) ? ELF64LEKind : ELF64BEKind;
+  return ELF64LEKind;
 }
 
 InputFile::InputFile(Ctx &ctx, Kind k, MemoryBufferRef m)
@@ -98,7 +94,6 @@ InputFile::InputFile(Ctx &ctx, Kind k, MemoryBufferRef m)
 InputFile::~InputFile() {}
 
 std::optional<MemoryBufferRef> elf::readFile(Ctx &ctx, StringRef path) {
-
   // The --chroot option changes our virtual root directory.
   // This is useful when you are dealing with files created by --reproduce.
   if (!ctx.arg.chroot.empty() && path.starts_with("/"))
@@ -210,7 +205,7 @@ template <class ELFT> static void doParseFile(Ctx &ctx, InputFile *file) {
 
 // Add symbols in File to the symbol table.
 void elf::parseFile(Ctx &ctx, InputFile *file) {
-  invokeELFT(doParseFile, ctx, file);
+  doParseFile<ELF64LE>(ctx, file);
 }
 
 template <class ELFT>
@@ -264,7 +259,7 @@ doParseFiles(Ctx &ctx,
 
 void elf::parseFiles(Ctx &ctx,
                      const SmallVector<std::unique_ptr<InputFile>, 0> &files) {
-  invokeELFT(doParseFiles, ctx, files);
+  doParseFiles<ELF64LE>(ctx, files);
 }
 
 // Concatenates arguments to construct a string representing an error location.
@@ -348,21 +343,8 @@ template <class ELFT> void ObjFile<ELFT>::initDwarf() {
 }
 
 DWARFCache *ELFFileBase::getDwarf() {
-  assert(fileKind == ObjKind);
-  llvm::call_once(initDwarf, [this]() {
-    switch (ekind) {
-    default:
-      llvm_unreachable("");
-    case ELF32LEKind:
-      return cast<ObjFile<ELF32LE>>(this)->initDwarf();
-    case ELF32BEKind:
-      return cast<ObjFile<ELF32BE>>(this)->initDwarf();
-    case ELF64LEKind:
-      return cast<ObjFile<ELF64LE>>(this)->initDwarf();
-    case ELF64BEKind:
-      return cast<ObjFile<ELF64BE>>(this)->initDwarf();
-    }
-  });
+  llvm::call_once(initDwarf,
+                  [this]() { cast<ObjFile<ELF64LE>>(this)->initDwarf(); });
   return dwarf.get();
 }
 
@@ -381,24 +363,7 @@ static const Elf_Shdr *findSection(ArrayRef<Elf_Shdr> sections, uint32_t type) {
   return nullptr;
 }
 
-void ELFFileBase::init() {
-  switch (ekind) {
-  case ELF32LEKind:
-    init<ELF32LE>(fileKind);
-    break;
-  case ELF32BEKind:
-    init<ELF32BE>(fileKind);
-    break;
-  case ELF64LEKind:
-    init<ELF64LE>(fileKind);
-    break;
-  case ELF64BEKind:
-    init<ELF64BE>(fileKind);
-    break;
-  default:
-    llvm_unreachable("getELFKind");
-  }
-}
+void ELFFileBase::init() { init<ELF64LE>(fileKind); }
 
 template <class ELFT> void ELFFileBase::init(InputFile::Kind k) {
   using Elf_Shdr = typename ELFT::Shdr;
@@ -434,7 +399,6 @@ template <class ELFT> void ELFFileBase::init(InputFile::Kind k) {
 }
 
 template <class ELFT> void ObjFile<ELFT>::internSymbols() {
-  assert(!interned);
   // Leave names with '@' and errors to the serial parse loop.
   ArrayRef<Elf_Sym> eSyms = this->getELFSyms<ELFT>();
   symbols = std::make_unique<Symbol *[]>(numSymbols);
@@ -924,7 +888,7 @@ static void parseGnuPropertyNote(Ctx &ctx, ELFFileBase &f,
     }
 
     // Padding is present in the note descriptor, if necessary.
-    desc = desc.slice(alignTo<(ELFT::Is64Bits ? 8 : 4)>(size));
+    desc = desc.slice(alignTo<8>(size));
   }
 }
 // Read the following info from the .note.gnu.property section and write it to
@@ -1633,17 +1597,10 @@ template <class ELFT> void SharedFile::parse() {
   }
 }
 
-static ELFKind getBitcodeELFKind(const Triple &t) {
-  if (t.isLittleEndian())
-    return t.isArch64Bit() ? ELF64LEKind : ELF32LEKind;
-  return t.isArch64Bit() ? ELF64BEKind : ELF32BEKind;
-}
-
 static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
                                       const Triple &t) {
   switch (t.getArch()) {
   case Triple::aarch64:
-  case Triple::aarch64_be:
     return EM_AARCH64;
   case Triple::x86_64:
     return EM_X86_64;
@@ -1677,7 +1634,7 @@ BitcodeFile::BitcodeFile(Ctx &ctx, MemoryBufferRef mb, StringRef archiveName,
   obj->setArchivePathAndName(archiveName, mb.getBufferIdentifier());
 
   Triple t(obj->getTargetTriple());
-  ekind = getBitcodeELFKind(t);
+  ekind = ELF64LEKind;
   emachine = getBitcodeMachineKind(ctx, mb.getBufferIdentifier(), t);
 }
 
@@ -1829,23 +1786,8 @@ InputFile *elf::createInternalFile(Ctx &ctx, StringRef name) {
 std::unique_ptr<ELFFileBase> elf::createObjFile(Ctx &ctx, MemoryBufferRef mb,
                                                 StringRef archiveName,
                                                 bool lazy) {
-  std::unique_ptr<ELFFileBase> f;
-  switch (getELFKind(ctx, mb, archiveName)) {
-  case ELF32LEKind:
-    f = std::make_unique<ObjFile<ELF32LE>>(ctx, ELF32LEKind, mb, archiveName);
-    break;
-  case ELF32BEKind:
-    f = std::make_unique<ObjFile<ELF32BE>>(ctx, ELF32BEKind, mb, archiveName);
-    break;
-  case ELF64LEKind:
-    f = std::make_unique<ObjFile<ELF64LE>>(ctx, ELF64LEKind, mb, archiveName);
-    break;
-  case ELF64BEKind:
-    f = std::make_unique<ObjFile<ELF64BE>>(ctx, ELF64BEKind, mb, archiveName);
-    break;
-  default:
-    llvm_unreachable("getELFKind");
-  }
+  std::unique_ptr<ELFFileBase> f = std::make_unique<ObjFile<ELF64LE>>(
+      ctx, getELFKind(ctx, mb, archiveName), mb, archiveName);
   f->init();
   f->lazy = lazy;
   return f;
@@ -1870,12 +1812,6 @@ template <class ELFT> void ObjFile<ELFT>::parseLazy() {
   }
 }
 
-template class elf::ObjFile<ELF32LE>;
-template class elf::ObjFile<ELF32BE>;
 template class elf::ObjFile<ELF64LE>;
-template class elf::ObjFile<ELF64BE>;
 
-template void SharedFile::parse<ELF32LE>();
-template void SharedFile::parse<ELF32BE>();
 template void SharedFile::parse<ELF64LE>();
-template void SharedFile::parse<ELF64BE>();

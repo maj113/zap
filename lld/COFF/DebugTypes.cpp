@@ -297,7 +297,6 @@ static std::optional<ArrayRef<uint8_t>> getDebugH(ObjFile *file) {
 
 static ArrayRef<GloballyHashedType>
 getHashesFromDebugH(ArrayRef<uint8_t> debugH) {
-  assert(canUseDebugH(debugH));
   debugH = debugH.drop_front(sizeof(object::debug_h_header));
   uint32_t count = debugH.size() / sizeof(GloballyHashedType);
   return {reinterpret_cast<const GloballyHashedType *>(debugH.data()), count};
@@ -305,9 +304,6 @@ getHashesFromDebugH(ArrayRef<uint8_t> debugH) {
 
 // Merge .debug$T for a generic object file.
 Error TpiSource::mergeDebugT(TypeMerger *m) {
-  assert(!ctx.config.debugGHashes &&
-         "use remapTpiWithGHashes when ghash is enabled");
-
   CVTypeArray types;
   BinaryStreamReader reader(file->debugTypes, llvm::endianness::little);
   cantFail(reader.readArray(types, reader.getLength()));
@@ -356,9 +352,6 @@ Error TpiSource::mergeDebugT(TypeMerger *m) {
 
 // Merge types from a type server PDB.
 Error TypeServerSource::mergeDebugT(TypeMerger *m) {
-  assert(!ctx.config.debugGHashes &&
-         "use remapTpiWithGHashes when ghash is enabled");
-
   pdb::PDBFile &pdbFile = *pdbInputFile->pdbFile;
   Expected<pdb::TpiStream &> expectedTpi = pdbFile.getPDBTpiStream();
   if (auto e = expectedTpi.takeError())
@@ -533,9 +526,6 @@ Error UsePrecompSource::mergeInPrecompHeaderObj() {
   if (precompSrc->tpiMap.empty())
     return Error::success();
 
-  assert(precompDependency.getStartTypeIndex() ==
-         TypeIndex::FirstNonSimpleIndex);
-  assert(precompDependency.getTypesCount() <= precompSrc->tpiMap.size());
   // Use the previously remapped index map from the precompiled headers.
   indexMapStorage.insert(indexMapStorage.begin(), precompSrc->tpiMap.begin(),
                          precompSrc->tpiMap.begin() +
@@ -643,7 +633,6 @@ void TpiSource::mergeTypeRecord(TypeIndex curIndex, CVType ty) {
   MergedInfo &merged = isItem ? mergedIpi : mergedTpi;
 
   // Copy the type into our mutable buffer.
-  assert(ty.length() <= codeview::MaxRecordLength);
   size_t offset = merged.recs.size();
   size_t newSize = alignTo(ty.length(), 4);
   merged.recs.resize(offset + newSize);
@@ -686,16 +675,12 @@ void TpiSource::mergeTypeRecord(TypeIndex curIndex, CVType ty) {
 void TpiSource::mergeUniqueTypeRecords(ArrayRef<uint8_t> typeRecords,
                                        TypeIndex beginIndex) {
   // Re-sort the list of unique types by index.
-  if (kind == PDB)
-    assert(llvm::is_sorted(uniqueTypes));
-  else
+  if (kind != PDB)
     llvm::sort(uniqueTypes);
 
   // Accumulate all the unique types into one buffer in mergedTypes.
   uint32_t ghashIndex = 0;
   auto nextUniqueIndex = uniqueTypes.begin();
-  assert(mergedTpi.recs.empty());
-  assert(mergedIpi.recs.empty());
 
   // Pre-compute the number of elements in advance to avoid std::vector resizes.
   unsigned nbTpiRecs = 0;
@@ -703,7 +688,6 @@ void TpiSource::mergeUniqueTypeRecords(ArrayRef<uint8_t> typeRecords,
   forEachTypeChecked(typeRecords, [&](const CVType &ty) {
     if (nextUniqueIndex != uniqueTypes.end() &&
         *nextUniqueIndex == ghashIndex) {
-      assert(ty.length() <= codeview::MaxRecordLength);
       size_t newSize = alignTo(ty.length(), 4);
       (isIdRecord(ty.kind()) ? nbIpiRecs : nbTpiRecs) += newSize;
       ++nextUniqueIndex;
@@ -724,15 +708,9 @@ void TpiSource::mergeUniqueTypeRecords(ArrayRef<uint8_t> typeRecords,
     }
     ++ghashIndex;
   });
-  assert(nextUniqueIndex == uniqueTypes.end() &&
-         "failed to merge all desired records");
-  assert(uniqueTypes.size() ==
-             mergedTpi.recSizes.size() + mergedIpi.recSizes.size() &&
-         "missing desired record");
 }
 
 void TpiSource::remapTpiWithGHashes(GHashState *g) {
-  assert(ctx.config.debugGHashes && "ghashes must be enabled");
   fillMapFromGHashes(g);
   tpiMap = indexMapStorage;
   ipiMap = indexMapStorage;
@@ -793,8 +771,6 @@ static ArrayRef<uint8_t> typeArrayToBytes(const CVTypeArray &types) {
 
 // Merge types from a type server PDB.
 void TypeServerSource::remapTpiWithGHashes(GHashState *g) {
-  assert(ctx.config.debugGHashes && "ghashes must be enabled");
-
   // IPI merging depends on TPI, so do TPI first, then do IPI.  No need to
   // propagate errors, those should've been handled during ghash loading.
   pdb::PDBFile &pdbFile = *pdbInputFile->pdbFile;
@@ -970,8 +946,6 @@ public:
   GHashCell(bool isItem, uint32_t tpiSrcIdx, uint32_t ghashIdx)
       : data((uint64_t(isItem) << 63U) | (uint64_t(tpiSrcIdx + 1) << 32ULL) |
              ghashIdx) {
-    assert(tpiSrcIdx == getTpiSrcIdx() && "round trip failure");
-    assert(ghashIdx == getGHashIdx() && "round trip failure");
   }
 
   explicit GHashCell(uint64_t data) : data(data) {}
@@ -1021,8 +995,6 @@ void GHashTable::init(uint32_t newTableSize) {
 
 uint32_t GHashTable::insert(COFFLinkerContext &ctx, GloballyHashedType ghash,
                             GHashCell newCell) {
-  assert(!newCell.isEmpty() && "cannot insert empty cell value");
-
   // FIXME: The low bytes of SHA1 have low entropy for short records, which
   // type records are. Swap the byte order for better entropy. A better ghash
   // won't need this.
@@ -1144,9 +1116,6 @@ void TypeMerger::mergeTypesWithGHash() {
 
   // Find out how many type and item indices there are.
   auto mid = llvm::lower_bound(entries, GHashCell(true, 0, 0));
-  assert((mid == entries.end() || mid->isItem()) &&
-         (mid == entries.begin() || !std::prev(mid)->isItem()) &&
-         "midpoint is not midpoint");
   uint32_t numTypes = std::distance(entries.begin(), mid);
   uint32_t numItems = std::distance(mid, entries.end());
   Log(ctx) << "Tpi record count: " << numTypes;

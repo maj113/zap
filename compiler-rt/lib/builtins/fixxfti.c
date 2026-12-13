@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: convert a to a signed long long, rounding toward zero.
 
 // Assumption: long double is an intel 80 bit floating point type padded with 6
@@ -43,4 +41,3 @@ COMPILER_RT_ABI ti_int __fixxfti(xf_float a) {
   return (r ^ s) - s;
 }
 
-#endif // CRT_HAS_128BIT

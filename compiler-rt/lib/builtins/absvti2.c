@@ -12,8 +12,6 @@
 
 #include "int_lib.h"
 
-#ifdef CRT_HAS_128BIT
-
 // Returns: absolute value
 
 // Effects: aborts if abs(x) < 0
@@ -26,4 +24,3 @@ COMPILER_RT_ABI ti_int __absvti2(ti_int a) {
   return (a ^ s) - s;
 }
 
-#endif // CRT_HAS_128BIT

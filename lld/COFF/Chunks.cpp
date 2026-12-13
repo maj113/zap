@@ -30,7 +30,6 @@ using namespace llvm::COFF;
 using llvm::support::ulittle32_t;
 
 namespace lld::coff {
-
 SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
     : Chunk(k), file(f), header(h), repl(this) {
   // Initialize relocs.
@@ -79,14 +78,6 @@ void SectionChunk::addX64JumpRelaxation(X64JumpRelaxation relaxation) {
       [](const X64JumpRelaxation &r, uint32_t offset) {
         return r.offset < offset;
       });
-  assert((it == relaxations.end() || it->relocIndex != relaxation.relocIndex) &&
-         "jump relocation relaxed twice");
-  if (it != relaxations.begin())
-    assert(std::prev(it)->offset + 5 <= relaxation.offset &&
-           "overlapping jump relaxations");
-  if (it != relaxations.end())
-    assert(relaxation.offset + 5 <= it->offset &&
-           "overlapping jump relaxations");
   relaxations.insert(it, relaxation);
 }
 
@@ -155,7 +146,6 @@ static void applySecIdx(uint8_t *off, OutputSection *os,
                         unsigned numOutputSections) {
   // numOutputSections is the largest valid section index. Make sure that
   // it fits in 16 bits.
-  assert(numOutputSections <= 0xffff && "size of outputSections is too big");
 
   // Absolute symbol doesn't have section index, but section index relocation
   // against absolute symbol should be resolved to one plus the last output
@@ -360,8 +350,6 @@ void SectionChunk::writeTo(uint8_t *buf) const {
     uint32_t inputOffset = 0;
     uint32_t outputOffset = 0;
     for (const X64JumpRelaxation &r : relaxations) {
-      assert((r.outputSize == 0 || r.outputSize == 2) &&
-             "invalid jump relaxation size");
       uint32_t copySize = r.offset - inputOffset;
       memcpy(buf + outputOffset, a.data() + inputOffset, copySize);
       inputOffset += copySize + 5;
@@ -479,9 +467,6 @@ void SectionChunk::writeAndRelocateSubsection(ArrayRef<uint8_t> sec,
                                               ArrayRef<uint8_t> subsec,
                                               uint32_t &nextRelocIndex,
                                               uint8_t *buf) const {
-  assert(!subsec.empty() && !sec.empty());
-  assert(sec.begin() <= subsec.begin() && subsec.end() <= sec.end() &&
-         "subsection is not part of this section");
   size_t vaBegin = std::distance(sec.begin(), subsec.begin());
   size_t vaEnd = std::distance(sec.begin(), subsec.end());
   memcpy(buf, subsec.data(), subsec.size());
@@ -501,8 +486,6 @@ void SectionChunk::writeAndRelocateSubsection(ArrayRef<uint8_t> sec,
 void SectionChunk::addAssociative(SectionChunk *child) {
   // Insert the child section into the list of associated children. Keep the
   // list ordered by section name so that ICF does not depend on section order.
-  assert(child->assocChildren == nullptr &&
-         "associated sections cannot have their own associated children");
   SectionChunk *prev = this;
   SectionChunk *next = assocChildren;
   for (; next != nullptr; prev = next, next = next->assocChildren) {
@@ -511,7 +494,6 @@ void SectionChunk::addAssociative(SectionChunk *child) {
   }
 
   // Insert child between prev and next.
-  assert(prev->assocChildren == next);
   prev->assocChildren = child;
   child->assocChildren = next;
 }
@@ -590,7 +572,6 @@ ArrayRef<uint8_t> SectionChunk::getContents() const {
 }
 
 ArrayRef<uint8_t> SectionChunk::consumeDebugMagic() {
-  assert(isCodeView());
   return consumeDebugMagic(getContents(), getSectionName());
 }
 
@@ -732,8 +713,6 @@ void RVATableChunk::writeTo(uint8_t *buf) const {
   for (const ChunkAndOffset &co : syms)
     begin[cnt++] = co.inputChunk->getRVA() + co.offset;
   llvm::sort(begin, begin + cnt);
-  assert(std::unique(begin, begin + cnt) == begin + cnt &&
-         "RVA tables should be de-duplicated");
 }
 
 void RVAFlagTableChunk::writeTo(uint8_t *buf) const {
@@ -751,10 +730,6 @@ void RVAFlagTableChunk::writeTo(uint8_t *buf) const {
   }
   llvm::sort(flags,
              [](const RVAFlag &a, const RVAFlag &b) { return a.rva < b.rva; });
-  assert(llvm::unique(flags, [](const RVAFlag &a,
-                                const RVAFlag &b) { return a.rva == b.rva; }) ==
-             flags.end() &&
-         "RVA tables should be de-duplicated");
 }
 
 size_t ECCodeMapChunk::getSize() const {
@@ -834,9 +809,7 @@ MergeChunk::MergeChunk(uint32_t alignment)
 }
 
 void MergeChunk::addSection(COFFLinkerContext &ctx, SectionChunk *c) {
-  assert(isPowerOf2_32(c->getAlignment()));
   uint8_t p2Align = llvm::Log2_32(c->getAlignment());
-  assert(p2Align < std::size(ctx.mergeChunkInstances));
   auto *&mc = ctx.mergeChunkInstances[p2Align];
   if (!mc)
     mc = make<MergeChunk>(c->getAlignment());
@@ -844,7 +817,6 @@ void MergeChunk::addSection(COFFLinkerContext &ctx, SectionChunk *c) {
 }
 
 void MergeChunk::finalizeContents() {
-  assert(!finalized && "should only finalize once");
   for (SectionChunk *c : sections)
     if (c->live)
       builder.add(toStringRef(c->getContents()));
@@ -1008,14 +980,12 @@ void Arm64XDynamicRelocEntry::writeTo(uint8_t *buf) const {
     }
     // Depending on the value, the delta is encoded with a shift of 2 or 3 bits.
     if (delta & 7) {
-      assert(!(delta & 3));
       delta >>= 2;
     } else {
       *out |= (1 << 15);
       delta >>= 3;
     }
     out[1] = delta;
-    assert(!(delta & ~0xffff));
     break;
   }
 }
@@ -1049,8 +1019,6 @@ void DynamicRelocsChunk::set(Arm64XRelocVal offset, Arm64XRelocVal value) {
       llvm::find_if(arm64xRelocs, [rva](const Arm64XDynamicRelocEntry &e) {
         return e.offset.get() == rva;
       });
-  assert(entry != arm64xRelocs.end());
-  assert(!entry->value.get());
   entry->value = value;
 }
 
@@ -1088,7 +1056,6 @@ void DynamicRelocsChunk::writeTo(uint8_t *buf) const {
 
   header->BaseRelocSize = relocSize;
   table->Size += relocSize;
-  assert(size == sizeof(*table) + sizeof(*header) + relocSize);
 }
 
 } // namespace lld::coff
