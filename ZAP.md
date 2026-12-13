@@ -361,11 +361,9 @@ table first.
 
 ### Shipped compiler headers
 
-`clang/lib/Headers` ships 223 entries (125,690 lines), including CUDA/HIP/OpenMP/OpenCL/HLSL
-wrappers (`cuda_wrappers`, `hip_wrappers`, `openmp_wrappers`, `llvm_offload_wrappers`,
-`llvm_libc_wrappers`, `opencl-c*.h`, `hlsl*`), `module.modulemap` and `amdhsa_abi.h`. The rule
-allows only intrinsics and freestanding headers; the language wrappers go with the Phase 2
-language removal (ZapClang).
+`clang/lib/Headers` ships only the x86 and AArch64 intrinsic headers and the freestanding C
+headers (ZapClang pass 2: 185 files, 90,217 lines). The CUDA/HIP/OpenMP/OpenCL/HLSL wrappers,
+`module.modulemap`, the 32-bit ARM, PowerPC, RISC-V, wasm and other targets' intrinsics are gone.
 
 ## Open Phase 2 items
 
@@ -392,7 +390,7 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   `WholeProgramDevirt` and Coroutines), `GraphWriter`, `CommandLine`'s global option registry and
   the TableGen'd library options. They go once their callers are cut; then the `-mllvm` entry
   points call `parseBackendOption` directly.
-- `Remarks`: the library goes once clang drops `-fdiagnostics-hotness-threshold` (its last user).
+- `Remarks`: clang no longer has `-fdiagnostics-hotness-threshold` (its last user); the library can go.
 - `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` plumbing (snmalloc, mimalloc): keep rpmalloc until
   a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
   CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
@@ -437,7 +435,18 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
 
 ### ZapClang
 
-- The Objective-C/C++, OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
+- Done in pass 2 (`android/ZapClang-p2.md`): only intrinsic and freestanding resource headers;
+  attribute, builtin and diagnostic-group documentation text; the ASTImporter; interface stubs;
+  HLSL; `-fdiagnostics-hotness-threshold`; the z/OS, AIX and WebAssembly exception personalities;
+  the 32-bit ARM, MVE/CDE, AltiVec and wasm builtin code; the experimental constant-expression
+  bytecode interpreter (`lib/AST/ByteCode`, `-fexperimental-new-constant-interpreter`); clang-cl
+  (the CL driver mode and names, every `/`-option, `CL`/`_CL_`, `/showIncludes`, `/Yc`/`/Yu` and
+  the `#pragma hdrstop` PCH machinery). The MSVC SDK path options stay as GNU options
+  (`-Xmicrosoft-windows-sys-root` and the four others).
+- The MSVC target ABI (mangling, vtables, EH, RTTI) and the Microsoft extensions (`__declspec`,
+  calling conventions, `-fms-extensions`, `-fms-compatibility`, `-fms-volatile`,
+  `-fms-runtime-lib=`, SEH) stay: programs compiled by Zap use them.
+- Open: the Objective-C/C++, OpenMP, OpenACC, CUDA/HIP, OpenCL, SYCL and HLSL languages (AST nodes,
   serialization records, Sema, Parse, CodeGen; about 62k lines in Sema alone), the driver offload
   pipeline, code completion and `clang-c/Index.h`, APINotes, ASTUnit/PrecompiledPreamble,
   ASTImporter, InterfaceStubs, ModuleFileExtension, the dependency-directives scanner, Options.td
