@@ -6554,9 +6554,8 @@ ASTContext::getDefaultTemplateArgumentOrNone(const NamedDecl *P) const {
 
 TemplateName ASTContext::getCanonicalTemplateName(TemplateName Name,
                                                   bool IgnoreDeduced) const {
-  while (std::optional<TemplateName> UnderlyingOrNone =
-             Name.desugar(IgnoreDeduced))
-    Name = *UnderlyingOrNone;
+  while (Name.desugar(IgnoreDeduced, Name))
+    ;
 
   switch (Name.getKind()) {
   case TemplateName::Template: {

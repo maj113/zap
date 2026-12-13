@@ -394,7 +394,9 @@ public:
   /// Retrieve the pack-index-template-name storage, if any.
   PackIndexingTemplateStorage *getAsPackIndexingTemplate() const;
 
-  std::optional<TemplateName> desugar(bool IgnoreDeduced) const;
+  /// If this name is sugar for another template name, store that name in
+  /// Underlying and return true.
+  bool desugar(bool IgnoreDeduced, TemplateName &Underlying) const;
 
   TemplateName getUnderlying() const;
 
