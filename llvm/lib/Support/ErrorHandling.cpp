@@ -44,9 +44,6 @@ using namespace llvm;
 static fatal_error_handler_t ErrorHandler = nullptr;
 static void *ErrorHandlerUserData = nullptr;
 
-static fatal_error_handler_t BadAllocErrorHandler = nullptr;
-static void *BadAllocErrorHandlerUserData = nullptr;
-
 #if LLVM_ENABLE_THREADS == 1
 // Mutexes to synchronize installing error handlers and calling error handlers.
 // Do not use ManagedStatic, or that may allocate memory while attempting to
@@ -60,7 +57,6 @@ static void *BadAllocErrorHandlerUserData = nullptr;
 // cuts out the threading portions of the hermetic copy of libc++ that it
 // builds. We can remove these ifdefs if that script goes away.
 static std::mutex ErrorHandlerMutex;
-static std::mutex BadAllocErrorHandlerMutex;
 #endif
 
 static bool write_retry(int fd, const char *buf, size_t count) {
@@ -156,43 +152,7 @@ void llvm::reportFatalUsageError(const Twine &reason) {
   report_fatal_error(reason, /*GenCrashDiag=*/false);
 }
 
-void llvm::install_bad_alloc_error_handler(fatal_error_handler_t handler,
-                                           void *user_data) {
-#if LLVM_ENABLE_THREADS == 1
-  std::lock_guard<std::mutex> Lock(BadAllocErrorHandlerMutex);
-#endif
-  assert(!BadAllocErrorHandler &&
-         "Bad alloc error handler already registered!\n");
-  BadAllocErrorHandler = handler;
-  BadAllocErrorHandlerUserData = user_data;
-}
-
-void llvm::remove_bad_alloc_error_handler() {
-#if LLVM_ENABLE_THREADS == 1
-  std::lock_guard<std::mutex> Lock(BadAllocErrorHandlerMutex);
-#endif
-  BadAllocErrorHandler = nullptr;
-  BadAllocErrorHandlerUserData = nullptr;
-}
-
 void llvm::report_bad_alloc_error(const char *Reason, bool GenCrashDiag) {
-  fatal_error_handler_t Handler = nullptr;
-  void *HandlerData = nullptr;
-  {
-    // Only acquire the mutex while reading the handler, so as not to invoke a
-    // user-supplied callback under a lock.
-#if LLVM_ENABLE_THREADS == 1
-    std::lock_guard<std::mutex> Lock(BadAllocErrorHandlerMutex);
-#endif
-    Handler = BadAllocErrorHandler;
-    HandlerData = BadAllocErrorHandlerUserData;
-  }
-
-  if (Handler) {
-    Handler(HandlerData, Reason, GenCrashDiag);
-    llvm_unreachable("bad alloc handler should not return");
-  }
-
 #ifdef LLVM_ENABLE_EXCEPTIONS
   // If exceptions are enabled, make OOM in malloc look like OOM in new.
   throw std::bad_alloc();
@@ -214,8 +174,7 @@ void llvm::report_bad_alloc_error(const char *Reason, bool GenCrashDiag) {
 void llvm::install_out_of_memory_new_handler() {
 }
 #else
-// Causes crash on allocation failure. It is called prior to the handler set by
-// 'install_bad_alloc_error_handler'.
+// Causes crash on allocation failure.
 static void out_of_memory_new_handler() {
   llvm::report_bad_alloc_error("Allocation failed");
 }

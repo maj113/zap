@@ -65,15 +65,6 @@ class Node;
 class Scanner;
 struct Token;
 
-/// Dump all the tokens in this stream to OS.
-/// \returns true if there was an error, false otherwise.
-LLVM_ABI bool dumpTokens(StringRef Input, raw_ostream &);
-
-/// Scans all tokens in input without outputting anything. This is used
-///        for benchmarking the tokenizer.
-/// \returns true if there was an error, false otherwise.
-LLVM_ABI bool scanTokens(StringRef Input);
-
 /// Escape \a Input for a double quoted scalar; if \p EscapePrintable
 /// is true, all UTF8 sequences will be escaped, if \p EscapePrintable is
 /// false, those UTF8 sequences encoding printable unicode scalars will not be

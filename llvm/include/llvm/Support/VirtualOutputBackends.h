@@ -29,53 +29,6 @@
 
 namespace llvm::vfs {
 
-/// Create a backend that ignores all output.
-LLVM_ABI IntrusiveRefCntPtr<OutputBackend> makeNullOutputBackend();
-
-/// Make a backend where \a OutputBackend::createFile() forwards to
-/// \p UnderlyingBackend when \p Filter is true, and otherwise returns a
-/// \a NullOutput.
-LLVM_ABI IntrusiveRefCntPtr<OutputBackend> makeFilteringOutputBackend(
-    IntrusiveRefCntPtr<OutputBackend> UnderlyingBackend,
-    std::function<bool(StringRef, std::optional<OutputConfig>)> Filter);
-
-/// Create a backend that forwards \a OutputBackend::createFile() to both \p
-/// Backend1 and \p Backend2. Writing to such backend will create identical
-/// outputs using two different backends.
-LLVM_ABI IntrusiveRefCntPtr<OutputBackend>
-makeMirroringOutputBackend(IntrusiveRefCntPtr<OutputBackend> Backend1,
-                           IntrusiveRefCntPtr<OutputBackend> Backend2);
-
-/// A helper class for proxying another backend, with the default
-/// implementation to forward to the underlying backend.
-class LLVM_ABI ProxyOutputBackend : public OutputBackend {
-  void anchor() override;
-
-protected:
-  // Require subclass to implement cloneImpl().
-  //
-  // IntrusiveRefCntPtr<OutputBackend> cloneImpl() const override;
-
-  Expected<std::unique_ptr<OutputFileImpl>>
-  createFileImpl(StringRef Path, std::optional<OutputConfig> Config) override {
-    OutputFile File;
-    if (Error E = UnderlyingBackend->createFile(Path, Config).moveInto(File))
-      return std::move(E);
-    return File.takeImpl();
-  }
-
-  OutputBackend &getUnderlyingBackend() const { return *UnderlyingBackend; }
-
-public:
-  ProxyOutputBackend(IntrusiveRefCntPtr<OutputBackend> UnderlyingBackend)
-      : UnderlyingBackend(std::move(UnderlyingBackend)) {
-    assert(this->UnderlyingBackend && "Expected non-null backend");
-  }
-
-private:
-  IntrusiveRefCntPtr<OutputBackend> UnderlyingBackend;
-};
-
 /// An output backend that creates files on disk, wrapping APIs in sys::fs.
 class LLVM_ABI OnDiskOutputBackend : public OutputBackend {
   void anchor() override;

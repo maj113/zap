@@ -1143,10 +1143,6 @@ LLVM_ABI void logAllUnhandledErrors(Error E, raw_ostream &OS,
 /// is used to separate error messages.
 LLVM_ABI std::string toString(Error E);
 
-/// Like toString(), but does not consume the error. This can be used to print
-/// a warning while retaining the original error object.
-LLVM_ABI std::string toStringWithoutConsuming(const Error &E);
-
 /// Consume a Error without doing anything. This method should be used
 /// only where an error can be considered a reasonable and expected return
 /// value.

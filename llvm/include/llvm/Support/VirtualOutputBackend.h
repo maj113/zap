@@ -29,9 +29,6 @@
 namespace llvm::vfs {
 
 /// Interface for virtualized outputs.
-///
-/// If virtual functions are added here, also add them to \a
-/// ProxyOutputBackend.
 class LLVM_ABI OutputBackend : public RefCountedBase<OutputBackend> {
   virtual void anchor();
 

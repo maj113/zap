@@ -102,8 +102,6 @@ void Process::PreventCoreFiles() {
   // llvm-reduce, preventing these pop-ups is additionally important.
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
                SEM_NOOPENFILEERRORBOX);
-
-  coreFilesPrevented = true;
 }
 
 /// Returns the environment variable \arg Name's value as a string encoded in

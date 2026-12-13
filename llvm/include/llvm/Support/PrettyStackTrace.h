@@ -26,18 +26,6 @@ namespace llvm {
   /// \see PrettyStackTraceEntry
   LLVM_ABI void EnablePrettyStackTrace();
 
-  /// Enables (or disables) dumping a "pretty" stack trace when the user sends
-  /// SIGINFO or SIGUSR1 to the current process.
-  ///
-  /// This is a per-thread decision so that a program can choose to print stack
-  /// traces only on a primary thread, or on all threads that use
-  /// PrettyStackTraceEntry.
-  ///
-  /// \see EnablePrettyStackTrace
-  /// \see PrettyStackTraceEntry
-  LLVM_ABI void
-  EnablePrettyStackTraceOnSigInfoForThisThread(bool ShouldEnable = true);
-
   /// Replaces the generic bug report message that is output upon
   /// a crash.
   LLVM_ABI void setBugReportMsg(const char *Msg);

@@ -485,14 +485,6 @@ LLVM_ABI bool has_root_directory(const Twine &path,
 /// @result True if the path has a root path, false otherwise.
 LLVM_ABI bool has_root_path(const Twine &path, Style style = Style::native);
 
-/// Has relative path?
-///
-/// relative_path != ""
-///
-/// @param path Input path.
-/// @result True if the path has a relative path, false otherwise.
-LLVM_ABI bool has_relative_path(const Twine &path, Style style = Style::native);
-
 /// Has parent path?
 ///
 /// parent_path != ""
@@ -500,22 +492,6 @@ LLVM_ABI bool has_relative_path(const Twine &path, Style style = Style::native);
 /// @param path Input path.
 /// @result True if the path has a parent path, false otherwise.
 LLVM_ABI bool has_parent_path(const Twine &path, Style style = Style::native);
-
-/// Has filename?
-///
-/// filename != ""
-///
-/// @param path Input path.
-/// @result True if the path has a filename, false otherwise.
-LLVM_ABI bool has_filename(const Twine &path, Style style = Style::native);
-
-/// Has stem?
-///
-/// stem != ""
-///
-/// @param path Input path.
-/// @result True if the path has a stem, false otherwise.
-LLVM_ABI bool has_stem(const Twine &path, Style style = Style::native);
 
 /// Has extension?
 ///
@@ -543,31 +519,6 @@ LLVM_ABI bool has_extension(const Twine &path, Style style = Style::native);
 /// @param path Input path.
 /// @result True if the path is absolute, false if it is not.
 LLVM_ABI bool is_absolute(const Twine &path, Style style = Style::native);
-
-/// Is path absolute using GNU rules?
-///
-/// GNU rules are:
-/// 1) Paths starting with a path separator are absolute.
-/// 2) Windows style paths are also absolute if they start with a character
-///    followed by ':'.
-/// 3) No other paths are absolute.
-///
-/// On Windows style the path "C:\Users\Default" has "C:" as root name and "\"
-/// as root directory.
-///
-/// Hence "C:" on Windows is absolute under GNU rules and not absolute under
-/// C++17 because it has no root directory. Likewise "/" and "\" on Windows are
-/// absolute under GNU and are not absolute under C++17 due to empty root name.
-///
-/// \see has_root_name
-/// \see has_root_directory
-///
-/// @param path Input path.
-/// @param style The style of \p path (e.g. Windows or POSIX). "native" style
-/// means to derive the style from the host.
-/// @result True if the path is absolute following GNU rules, false if it is
-/// not.
-LLVM_ABI bool is_absolute_gnu(const Twine &path, Style style = Style::native);
 
 /// Is path relative?
 ///

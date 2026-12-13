@@ -74,12 +74,6 @@ private:
     std::pair<unsigned, unsigned>
     getLineAndColumnSpecialized(const char *Ptr) const;
 
-    /// Return a pointer to the first character of the specified line number or
-    /// null if the line number is invalid.
-    LLVM_ABI const char *getPointerForLineNumber(unsigned LineNo) const;
-    template <typename T>
-    const char *getPointerForLineNumberSpecialized(unsigned LineNo) const;
-
     /// This is the location of the parent include, or null if at the top level.
     SMLoc IncludeLoc;
 
@@ -230,11 +224,6 @@ public:
   /// formatted in the standard style.
   LLVM_ABI std::string
   getFormattedLocationNoOffset(SMLoc Loc, bool IncludePath = false) const;
-
-  /// Given a line and column number in a mapped buffer, turn it into an SMLoc.
-  /// This will return a null SMLoc if the line/column location is invalid.
-  LLVM_ABI SMLoc FindLocForLineAndColumn(unsigned BufferID, unsigned LineNo,
-                                         unsigned ColNo);
 
   /// Emit a message about the specified location with the specified string.
   ///

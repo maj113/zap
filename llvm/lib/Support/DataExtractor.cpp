@@ -191,13 +191,6 @@ StringRef DataExtractor::getCStrRef(uint64_t *OffsetPtr, Error *Err) const {
   return StringRef();
 }
 
-StringRef DataExtractor::getFixedLengthString(uint64_t *OffsetPtr,
-                                              uint64_t Length,
-                                              StringRef TrimChars) const {
-  StringRef Bytes(getBytes(OffsetPtr, Length));
-  return Bytes.trim(TrimChars);
-}
-
 StringRef DataExtractor::getBytes(uint64_t *OffsetPtr, uint64_t Length,
                                   Error *Err) const {
   ErrorAsOutParameter ErrAsOut(Err);
