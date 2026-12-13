@@ -24,9 +24,9 @@
 #include "llvm/ProfileData/InstrProfWriter.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Driver.h"
 #include "llvm/Support/Errc.h"
 #include "llvm/Support/FileSystem.h"
-#include "llvm/Support/InitLLVM.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Process.h"
 #include "llvm/Support/ThreadPool.h"
@@ -445,24 +445,19 @@ static Error mergeMain(ArrayRef<const char *> Args) {
   return mergeInstrProfile(Inputs, OutputFilename, OutputSparse);
 }
 
-int main(int argc, const char *argv[]) {
-  int Result;
-  {
-    InitLLVM X(argc, argv);
-    BumpPtrAllocator Alloc;
-    SmallVector<const char *, 0> Args(argv + 1, argv + argc);
+// The generated main (llvm-driver-template.cpp.in) or the multicall llvm-driver
+// runs InitLLVM around this and exits through Process::Exit.
+int llvm_profdata_main(int argc, char **argv, const llvm::ToolContext &) {
+  BumpPtrAllocator Alloc;
+  SmallVector<const char *, 0> Args(argv + 1, argv + argc);
 #ifdef _WIN32
-    cl::ExpansionContext ECtx(Alloc, cl::TokenizeWindowsCommandLine);
+  cl::ExpansionContext ECtx(Alloc, cl::TokenizeWindowsCommandLine);
 #else
-    cl::ExpansionContext ECtx(Alloc, cl::TokenizeGNUCommandLine);
+  cl::ExpansionContext ECtx(Alloc, cl::TokenizeGNUCommandLine);
 #endif
-    if (Error E = ECtx.expandResponseFiles(Args))
-      Result = reportError(std::move(E));
-    else if (Args.empty() || StringRef(Args[0]) != "merge")
-      Result = reportError(makeError("expected the merge command", Usage));
-    else
-      Result = reportError(mergeMain(ArrayRef(Args).drop_front()));
-  }
-  // Not a return: on Windows, the CRT's exit loads kernel.appcore.dll.
-  sys::Process::Exit(Result);
+  if (Error E = ECtx.expandResponseFiles(Args))
+    return reportError(std::move(E));
+  if (Args.empty() || StringRef(Args[0]) != "merge")
+    return reportError(makeError("expected the merge command", Usage));
+  return reportError(mergeMain(ArrayRef(Args).drop_front()));
 }
