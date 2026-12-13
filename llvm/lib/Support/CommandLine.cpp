@@ -2725,8 +2725,6 @@ static ManagedStatic<CommandLineCommonOptions> CommonOptions;
 static void initCommonOptions() {
   *CommonOptions;
   initSignalsOptions();
-  initDebugOptions();
-  initRandomSeedOptions();
 }
 
 OptionCategory &cl::getGeneralCategory() {
