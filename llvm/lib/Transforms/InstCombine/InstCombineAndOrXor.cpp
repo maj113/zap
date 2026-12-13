@@ -1195,7 +1195,10 @@ static Value *extractIntPart(const IntPart &P, IRBuilderBase &Builder) {
 /// (icmp ne X0, Y0) | (icmp ne X1, Y1) -> icmp ne X01, Y01
 /// where X0, X1 and Y0, Y1 are adjacent parts extracted from an integer.
 Value *InstCombinerImpl::foldEqOfParts(Value *Cmp0, Value *Cmp1, bool IsAnd) {
-  if (!Cmp0->hasOneUse() || !Cmp1->hasOneUse())
+  // GetMatchPart only matches instructions. Check that first, so no use count
+  // is asked of a value other functions may share.
+  if (!isa<Instruction>(Cmp0) || !isa<Instruction>(Cmp1) ||
+      !Cmp0->hasOneUse() || !Cmp1->hasOneUse())
     return nullptr;
 
   CmpInst::Predicate Pred = IsAnd ? CmpInst::ICMP_EQ : CmpInst::ICMP_NE;
