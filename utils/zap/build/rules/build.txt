@@ -110,8 +110,8 @@ include multicall.txt
 precompile LLVMSupport llvm/Support/pch.h TARGETS LLVMTargetParser LLVMOption LLVMBinaryFormat
     LLVMDebugInfoDWARFLowLevel LLVMBitstreamReader llvm-profdata LLVMCodeGenTypes LLVMDebugInfoDWARF
     LLVMDebugInfoCodeView LLVMTextAPI LLVMWindowsManifest LLVMWindowsDriver LLVMDebugInfoMSF LLVMDebugInfoPDB lld
-    clangLex clangBasic clangParse clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects
-    lld-objects EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
+    clangLex clangBasic clangOptions clangFrontendTool clangDriver clangEdit llvm-profdata-objects lld-objects
+    EXCLUDE windows:debuginfo:llvm/lib/Support/CrashRecoveryContext
 precompile LLVMMC llvm/MC/pch.h TARGETS LLVMMCParser LLVMX86Info LLVMX86Desc LLVMX86AsmParser LLVMAArch64Utils
     LLVMAArch64Info LLVMAArch64Desc LLVMAArch64AsmParser
 precompile LLVMTableGen llvm/TableGen/pch.h TARGETS LLVMTableGenBasic LLVMTableGenCommon llvm-min-tblgen llvm-tblgen
@@ -128,8 +128,8 @@ options windows:/fp:except linux:-ftrapping-math FILES llvm/lib/Analysis/Constan
 options windows:debuginfo:/DLLVM_PE_NO_UNWIND_TABLES=0 FILES llvm/lib/Support/CrashRecoveryContext
 precompile LLVMCodeGen llvm/CodeGen/pch.h TARGETS lldCommon LLVMSelectionDAG LLVMAsmPrinter LLVMX86CodeGen LLVMLTO
     LLVMAArch64CodeGen clangCodeGenUtils clang clang-objects
-precompile clangAST clang/AST/pch.h TARGETS clangSerialization clangSema clangAnalysisLifetimeSafety
-    clangAnalysis clangFrontend
+precompile clangAST clang/AST/pch.h TARGETS clangAnalysisLifetimeSafety clangAnalysis
+precompile clangSema clang/Sema/pch.h TARGETS clangParse clangSerialization clangFrontend
 precompile clangCodeGen pch.h
 options -mavx512vl FILES llvm/lib/Support/BLAKE3/blake3_avx512_x86-64_unix.S
 include toolchain.txt
