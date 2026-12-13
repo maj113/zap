@@ -47,7 +47,6 @@ enum {
   DIAG_SIZE_COMMENT = 100,
   DIAG_SIZE_SEMA = 6000,
   DIAG_SIZE_ANALYSIS = 100,
-  DIAG_SIZE_TRAP = 100,
 };
 // Start position for diagnostics.
 // clang-format off
@@ -62,8 +61,7 @@ enum {
   DIAG_START_COMMENT       = DIAG_START_AST           + static_cast<int>(DIAG_SIZE_AST),
   DIAG_START_SEMA          = DIAG_START_COMMENT       + static_cast<int>(DIAG_SIZE_COMMENT),
   DIAG_START_ANALYSIS      = DIAG_START_SEMA          + static_cast<int>(DIAG_SIZE_SEMA),
-  DIAG_START_TRAP          = DIAG_START_ANALYSIS      + static_cast<int>(DIAG_SIZE_ANALYSIS),
-  DIAG_UPPER_LIMIT         = DIAG_START_TRAP          + static_cast<int>(DIAG_SIZE_TRAP)
+  DIAG_UPPER_LIMIT         = DIAG_START_ANALYSIS      + static_cast<int>(DIAG_SIZE_ANALYSIS)
 };
 // clang-format on
 
@@ -188,8 +186,7 @@ public:
     CLASS_REMARK = 0x02,
     CLASS_WARNING = 0x03,
     CLASS_EXTENSION = 0x04,
-    CLASS_ERROR = 0x05,
-    CLASS_TRAP = 0x06
+    CLASS_ERROR = 0x05
   };
 
   static bool IsCustomDiag(diag::kind Diag) {
@@ -362,10 +359,6 @@ public:
   /// treated as a warning/error by default.
   ///
   bool isExtensionDiag(unsigned DiagID, bool &EnabledByDefault) const;
-
-  bool isTrapDiag(unsigned DiagID) const {
-    return getDiagClass(DiagID) == CLASS_TRAP;
-  }
 
   /// Given a group ID, returns the flag that toggles the group.
   /// For example, for Group::DeprecatedDeclarations, returns

@@ -395,36 +395,6 @@ def ext_register_storage_class : ExtWarn<
 
 def err_invalid_decl_spec_combination : Error<
   "cannot combine with previous '%0' declaration specifier">;
-def err_invalid_vector_decl_spec_combination : Error<
-  "cannot combine with previous '%0' declaration specifier. "
-  "'__vector' must be first">;
-def err_invalid_pixel_decl_spec_combination : Error<
-  "'__pixel' must be preceded by '__vector'.  "
-  "'%0' declaration specifier not allowed here">;
-def err_invalid_vector_bool_decl_spec : Error<
-  "cannot use '%0' with '__vector bool'">;
-def err_invalid_vector_long_decl_spec : Error<
-  "cannot use 'long' with '__vector'">;
-def err_invalid_vector_float_decl_spec : Error<
-  "cannot use 'float' with '__vector'">;
-def err_invalid_vector_double_decl_spec : Error <
-  "use of 'double' with '__vector' requires VSX support to be enabled "
-  "(available on POWER7 or later)">;
-def err_invalid_vector_bool_int128_decl_spec : Error <
-  "use of '__int128' with '__vector bool' requires VSX support enabled (on "
-  "POWER10 or later)">;
-def err_invalid_vector_int128_decl_spec : Error<
-  "use of '__int128' with '__vector' requires extended Altivec support"
-  " (available on POWER8 or later)">;
-def err_invalid_vector_long_long_decl_spec : Error <
-  "use of 'long long' with '__vector' requires VSX support (available on "
-  "POWER7 or later) to be enabled">;
-def err_invalid_vector_long_double_decl_spec : Error<
-  "cannot use 'long double' with '__vector'">;
-def err_invalid_vector_complex_decl_spec : Error<
-  "cannot use '_Complex' with '__vector'">;
-def warn_vector_long_decl_spec_combination : Warning<
-  "use of 'long' with '__vector' is deprecated">, InGroup<Deprecated>;
 
 def err_redeclaration_different_type : Error<
   "redeclaration of %0 with a different type%diff{: $ vs $|}1,2">;
@@ -1168,8 +1138,6 @@ def err_pragma_options_align_mac68k_target_unsupported : Error<
 def warn_pragma_pack_invalid_alignment : Warning<
   "expected #pragma pack parameter to be '1', '2', '4', '8', or '16'">,
   InGroup<IgnoredPragmas>;
-def err_pragma_pack_invalid_alignment : Error<
-  warn_pragma_pack_invalid_alignment.Summary>;
 def warn_pragma_pack_non_default_at_include : Warning<
   "non-default #pragma pack value changes the alignment of struct or union "
   "members in the included file">, InGroup<PragmaPackSuspiciousInclude>,
@@ -1204,8 +1172,6 @@ def warn_cxx_ms_struct :
   Warning<"ms_struct may not produce Microsoft-compatible layouts for classes "
           "with base classes or virtual functions">,
   DefaultError, InGroup<IncompatibleMSStruct>;
-def err_pragma_pack_identifer_not_supported : Error<
-  "specifying an identifier within `#pragma pack` is not supported on this target">;
 def err_section_conflict : Error<"%0 causes a section type conflict with %1">;
 def warn_section_msvc_compat : Warning<"`#pragma const_seg` for section %1 will"
   " not apply to %0 due to the presence of a %select{mutable field||non-trivial constructor|non-trivial destructor}2">,
@@ -1622,9 +1588,6 @@ def err_exception_spec_cycle : Error<
   "exception specification of %0 uses itself">;
 def err_exception_spec_incomplete_type : Error<
   "exception specification needed for member of incomplete class %0">;
-def warn_wasm_dynamic_exception_spec_ignored : ExtWarn<
-  "dynamic exception specifications with types are currently ignored in wasm">,
-  InGroup<WebAssemblyExceptionSpec>;
 
 def err_mismatched_personality
   : Error<"personality routine in declaration does not match previous declaration">;
@@ -3160,15 +3123,6 @@ def err_swift_indirect_result_not_first : Error<
 def err_swift_abi_parameter_wrong_type : Error<
   "'%0' parameter must have pointer type; type here is %1">;
 
-def err_property_function_in_objc_container : Error<
-  "use of Objective-C property in function nested in Objective-C "
-  "container not supported, move function outside its container">;
-
-let CategoryName = "Cocoa API Issue" in {
-def warn_objc_redundant_literal_use : Warning<
-  "using %0 with a literal is redundant">, InGroup<ObjCRedundantLiteralUse>;
-}
-
 def err_attr_tlsmodel_arg : Error<"tls_model must be \"global-dynamic\", "
   "\"local-dynamic\", \"initial-exec\" or \"local-exec\"">;
 
@@ -3269,9 +3223,6 @@ def warn_redeclaration_without_attribute_prev_attribute_ignored : Warning<
 def warn_redeclaration_without_import_attribute : Warning<
   "%q0 redeclared without 'dllimport' attribute: 'dllexport' attribute added">,
   InGroup<MicrosoftInconsistentDllImport>;
-def warn_dllimport_dropped_from_inline_function : Warning<
-  "%q0 redeclared inline; %1 attribute ignored">,
-  InGroup<IgnoredAttributes>;
 def warn_nothrow_attribute_ignored : Warning<"'nothrow' attribute conflicts with"
   " exception specification; attribute ignored">,
   InGroup<IgnoredAttributes>;
@@ -3280,9 +3231,6 @@ def warn_dllattr_ignored_exclusion_takes_precedence : Warning<
   InGroup<IgnoredAttributes>;
 def warn_attribute_ignored_on_non_definition :
   Warning<"%0 attribute ignored on a non-definition declaration">,
-  InGroup<IgnoredAttributes>;
-def warn_attribute_ignored_on_inline :
-  Warning<"%0 attribute ignored on inline function">,
   InGroup<IgnoredAttributes>;
 def warn_nocf_check_attribute_ignored :
   Warning<"'nocf_check' attribute ignored; use -fcf-protection to enable the attribute">,
@@ -3394,14 +3342,6 @@ def warn_attribute_dllimport_static_field_definition : Warning<
 def warn_attribute_dllexport_explicit_instantiation_decl : Warning<
   "explicit instantiation declaration should not be 'dllexport'">,
   InGroup<DllexportExplicitInstantiationDecl>;
-def warn_attr_dllexport_explicit_inst_def : Warning<
-  "'dllexport' attribute ignored on explicit instantiation definition">,
-  InGroup<DllexportExplicitInstantiation>;
-def warn_attr_dllexport_explicit_inst_def_mismatch : Warning<
-  "'dllexport' attribute ignored on explicit instantiation definition">,
-  InGroup<IgnoredAttributes>;
-def note_prev_decl_missing_dllexport : Note<
-  "'dllexport' attribute is missing on previous declaration">;
 def warn_dllexport_on_decl_ignored : Warning<
   "explicit instantiation definition is not exported without 'dllexport'">,
   InGroup<IgnoredAttributes>;
@@ -3568,7 +3508,6 @@ def err_objc_precise_lifetime_bad_type : Error<
 def warn_objc_precise_lifetime_meaningless : Error<
   "objc_precise_lifetime is not meaningful for "
   "%select{__unsafe_unretained|__autoreleasing}0 objects">;
-def err_invalid_pcs : Error<"invalid PCS type">;
 def warn_attribute_not_on_decl : Warning<
   "%0 attribute ignored when parsing type">, InGroup<IgnoredAttributes>;
 def err_base_specifier_attribute : Error<
@@ -3932,10 +3871,6 @@ def warn_param_typestate_mismatch : Warning<
   "argument not in expected state; expected '%0', observed '%1'">,
   InGroup<Consumed>, DefaultIgnore;
 
-// no_sanitize attribute
-def warn_unknown_sanitizer_ignored : Warning<
-  "unknown sanitizer '%0' ignored">, InGroup<UnknownSanitizers>;
-
 def warn_impcast_matrix_scalar : Warning<
   "implicit conversion turns matrix to scalar: %0 to %1">,
   InGroup<MatrixConversion>;
@@ -4205,9 +4140,6 @@ def warn_transparent_union_attribute_zero_fields : Warning<
   InGroup<IgnoredAttributes>;
 def warn_attribute_type_not_supported : Warning<
   "%0 attribute argument not supported: %1">,
-  InGroup<IgnoredAttributes>;
-def warn_attribute_type_not_supported_global : Warning<
-  "%0 attribute argument '%1' not supported on a global variable">,
   InGroup<IgnoredAttributes>;
 def warn_attribute_unknown_visibility : Warning<"unknown visibility %0">,
   InGroup<IgnoredAttributes>;
@@ -6168,8 +6100,6 @@ def err_bitfield_has_zero_width : Error<"named bit-field %0 has zero width">;
 def err_bitfield_width_exceeds_type_width : Error<
   "width of%select{ anonymous|}0 bit-field%select{| %1}0 (%2 bits) exceeds the "
   "%select{width|size}3 of its type (%4 bit%s4)">;
-def err_incorrect_number_of_vector_initializers : Error<
-  "number of elements must be either one or match the size of the vector">;
 
 // Used by C++ which allows bit-fields that are wider than the type.
 def warn_bitfield_width_exceeds_type_width: Warning<
@@ -6690,8 +6620,6 @@ def err_alignof_member_of_incomplete_type : Error<
   "invalid application of 'alignof' to a field of a class still being defined">;
 def err_countof_arg_not_array_type : Error<
   "'_Countof' requires an argument of array type; %0 invalid">;
-def err_vecstep_non_scalar_vector_type : Error<
-  "'vec_step' requires built-in scalar or vector type, %0 invalid">;
 def err_offsetof_incomplete_type : Error<
   "offsetof of incomplete type %0">;
 def err_offsetof_record_type : Error<
@@ -7316,9 +7244,6 @@ def warn_null_in_comparison_operation : Warning<
   "comparison between NULL and non-pointer "
   "%select{(%1 and NULL)|(NULL and %1)}0">,
   InGroup<NullArithmetic>;
-def err_shift_rhs_only_vector : Error<
-  "requested shift is a vector of type %0 but the first operand is not a "
-  "vector (%1)">;
 
 def warn_logical_not_on_lhs_of_check : Warning<
   "logical not is only applied to the left hand side of this "
@@ -7709,12 +7634,6 @@ def warn_deprecated_volatile_param : Warning<
 def warn_deprecated_volatile_structured_binding : Warning<
   "volatile qualifier in structured binding declaration is deprecated">,
   InGroup<DeprecatedVolatile>;
-
-def warn_deprecated_altivec_src_compat : Warning<
-  "current handling of vector bool and vector pixel types in this context are "
-  "deprecated; the default behaviour will soon change to that implied by the "
-  "'-altivec-compat=xl' option">,
-  InGroup<DiagGroup<"deprecated-altivec-src-compat">>;
 
 def err_catch_incomplete_ptr : Error<
   "cannot catch pointer to incomplete type %0">;
@@ -10343,8 +10262,6 @@ def err_first_argument_to_cwsc_pdtor_call : Error<
 def err_second_argument_to_cwsc_not_pointer : Error<
   "second argument to __builtin_call_with_static_chain must be of pointer type">;
 
-def err_altivec_empty_initializer : Error<"expected initializer">;
-
 def err_invalid_neon_type_code : Error<
   "incompatible constant for this __builtin_neon function">;
 def err_argument_invalid_range : Error<
@@ -10644,30 +10561,6 @@ def err_target_unsupported_type
     : Error<"%0 requires %select{|%2 bit size}1 %3 %select{|return }4type support,"
             " but target '%5' does not support it">;
 } // end of OpenMP category
-
-let CategoryName = "Related Result Type Issue" in {
-// Objective-C related result type compatibility
-def warn_related_result_type_compatibility_class : Warning<
-  "method is expected to return an instance of its class type "
-  "%diff{$, but is declared to return $|"
-  ", but is declared to return different type}0,1">;
-def warn_related_result_type_compatibility_protocol : Warning<
-  "protocol method is expected to return an instance of the implementing "
-  "class, but is declared to return %0">;
-def note_related_result_type_family : Note<
-  "%select{overridden|current}0 method is part of the '%select{|alloc|copy|init|"
-  "mutableCopy|new|autorelease|dealloc|finalize|release|retain|retainCount|"
-  "self}1' method family%select{| and is expected to return an instance of its "
-  "class type}0">;
-def note_related_result_type_overridden : Note<
-  "overridden method returns an instance of its class type">;
-def note_related_result_type_inferred : Note<
-  "%select{class|instance}0 method %1 is assumed to return an instance of "
-  "its receiver type (%2)">;
-def note_related_result_type_explicit : Note<
-  "%select{overridden|current}0 method is explicitly declared 'instancetype'"
-  "%select{| and is expected to return an instance of its class type}0">;
-}
 
 let CategoryName = "Modules Issue" in {
 def err_module_decl_in_module_map_module : Error<
@@ -11103,11 +10996,6 @@ def warn_noderef_on_non_pointer_or_array : Warning<
 def warn_noderef_to_dereferenceable_pointer : Warning<
   "casting to dereferenceable pointer removes 'noderef' attribute">, InGroup<NoDeref>;
 
-def warn_cast_discards_cfi_unchecked_callee
-    : Warning<"implicit conversion from %0 to %1 discards "
-              "'cfi_unchecked_callee' attribute">,
-      InGroup<DiagGroup<"cfi-unchecked-callee">>;
-
 def err_builtin_launder_invalid_arg : Error<
   "%select{non-pointer|function pointer|void pointer}0 argument to "
   "'__builtin_launder' is not allowed">;
@@ -11278,35 +11166,6 @@ def err_builtin_pass_in_regs_non_class : Error<
 // WebAssembly reference type and table diagnostics.
 def err_wasm_funcref_not_wasm : Error<
   "invalid use of '__funcref' keyword outside the WebAssembly triple">;
-def err_wasm_table_pr : Error<
-  "cannot form a %select{pointer|reference}0 to a WebAssembly table">;
-def err_typecheck_wasm_table_must_have_zero_length : Error<
-  "only zero-length WebAssembly tables are currently supported">;
-def err_wasm_table_in_function : Error<
-  "WebAssembly table cannot be declared within a function">;
-def err_wasm_table_as_function_parameter : Error<
-  "cannot use WebAssembly table as a function parameter">;
-def err_wasm_cast_table : Error<
-  "cannot cast %select{to|from}0 a WebAssembly table">;
-def err_wasm_table_conditional_expression : Error<
-  "cannot use a WebAssembly table within a branch of a conditional expression">;
-def err_wasm_table_art : Error<
-  "cannot %select{assign|return|throw|subscript}0 a WebAssembly table">;
-def err_wasm_reftype_tc : Error<
-  "cannot %select{throw|catch}0 a WebAssembly reference type">;
-def err_wasm_reftype_exception_spec : Error<
-  "WebAssembly reference type not allowed in exception specification">;
-def err_wasm_table_must_be_static : Error<
-  "WebAssembly table must be static">;
-
-// AMDGCN builtins diagnostics
-def err_amdgcn_predicate_type_is_not_constructible
-    : Error<"%0 has type __amdgpu_feature_predicate_t, which is not"
-            " constructible">;
-def err_amdgcn_predicate_type_needs_explicit_bool_cast
-    : Error<"%0 must be explicitly cast to %1; however, please note that this "
-            "is almost always an error and that it prevents the effective "
-            "guarding of target dependent code, and thus should be avoided">;
 
 def warn_amdgpu_s_wait_event_mask_no_effect_target :
   Warning<"event mask has no effect for target">,
