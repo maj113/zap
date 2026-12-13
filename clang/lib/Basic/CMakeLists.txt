@@ -65,7 +65,6 @@ add_clang_library(clangBasic
   DarwinSDKInfo.cpp
   Diagnostic.cpp
   DiagnosticIDs.cpp
-  DiagnosticOptions.cpp
   FileEntry.cpp
   FileManager.cpp
   IdentifierTable.cpp

@@ -145,45 +145,6 @@ def warn_fe_serialized_diag_failure_during_finalization : Warning<
     "received warning after diagnostic serialization teardown was underway: %0">,
     InGroup<SerializedDiagnostics>;
 
-def err_verify_missing_line : Error<
-    "missing or invalid line number following '@' in expected %0">;
-def err_verify_missing_file : Error<
-    "file '%0' could not be located in expected %1">;
-def err_verify_invalid_range : Error<
-    "invalid range following '-' in expected %0">;
-def err_verify_ambiguous_marker : Error<
-    "reference to marker '%0' is ambiguous">;
-def note_verify_ambiguous_marker : Note<
-    "ambiguous marker '%0' is defined here">;
-def err_verify_no_such_marker : Error<
-    "use of undefined marker '%0'">;
-def err_verify_missing_start : Error<
-    "cannot find start ('{{') of expected %0">;
-def err_verify_missing_end : Error<
-    "cannot find end ('%1') of expected %0">;
-def err_verify_invalid_content : Error<
-    "invalid expected %0: %1">;
-def err_verify_missing_regex : Error<
-    "cannot find start of regex ('{{') in %0">;
-def err_verify_inconsistent_diags : Error<
-    "%select{|'%1-%2' }0diagnostics %select{with '%2' severity |}0"
-    "%select{expected|seen}3 but not %select{seen|expected}3: "
-    "%4">;
-def err_verify_invalid_no_diags : Error<
-    "'%0' directive cannot follow %select{'%2' directive|other expected directives}1">;
-def err_verify_no_directives : Error<
-    "no expected directives found: consider use of '%0-no-diagnostics'">;
-def err_verify_message_partial_match : Error<
-  "diagnostic messages of '%0' severity not fully matched: %1">;
-def err_verify_directive_out_of_order : Error<
-  "all diagnostics were successfully matched, but out-of-order directives "
-  "were found: %0">;
-def err_verify_non_singular_match : Error<
-  "diagnostic verification mode disallows use of a diagnostic quantifier">;
-def err_verify_wildcard_loc : Error<
-  "diagnostic verification mode disallows use of a wildcard for diagnostic "
-  "location">;
-
 // PCH reader
 def err_relocatable_without_isysroot : Error<
     "must specify system root with -isysroot when building a relocatable "

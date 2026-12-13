@@ -899,28 +899,6 @@ ParseOptimizationRemark(DiagnosticsEngine &Diags, ArgList &Args,
   return Result;
 }
 
-static bool parseDiagnosticLevelMask(StringRef FlagName,
-                                     const std::vector<std::string> &Levels,
-                                     DiagnosticsEngine &Diags,
-                                     DiagnosticLevelMask &M) {
-  bool Success = true;
-  for (const auto &Level : Levels) {
-    DiagnosticLevelMask const PM =
-      llvm::StringSwitch<DiagnosticLevelMask>(Level)
-        .Case("note",    DiagnosticLevelMask::Note)
-        .Case("remark",  DiagnosticLevelMask::Remark)
-        .Case("warning", DiagnosticLevelMask::Warning)
-        .Case("error",   DiagnosticLevelMask::Error)
-        .Default(DiagnosticLevelMask::None);
-    if (PM == DiagnosticLevelMask::None) {
-      Success = false;
-      Diags.Report(diag::err_drv_invalid_value) << FlagName << Level;
-    }
-    M = M | PM;
-  }
-  return Success;
-}
-
 static void parseSanitizerKinds(StringRef FlagName,
                                 const std::vector<std::string> &Sanitizers,
                                 DiagnosticsEngine &Diags, SanitizerSet &S) {
@@ -1759,24 +1737,6 @@ static ShowColorsKind parseShowColorsMode(const ArgList &Args,
   return Mode;
 }
 
-static bool checkVerifyPrefixes(const std::vector<std::string> &VerifyPrefixes,
-                                DiagnosticsEngine &Diags) {
-  bool Success = true;
-  for (const auto &Prefix : VerifyPrefixes) {
-    // Every prefix must start with a letter and contain only alphanumeric
-    // characters, hyphens, and underscores.
-    auto BadChar = llvm::find_if(Prefix, [](char C) {
-      return !isAlphanumeric(C) && C != '-' && C != '_';
-    });
-    if (BadChar != Prefix.end() || !isLetter(Prefix[0])) {
-      Success = false;
-      Diags.Report(diag::err_drv_invalid_value) << "-verify=" << Prefix;
-      Diags.Report(diag::note_drv_verify_prefix_spelling);
-    }
-  }
-  return Success;
-}
-
 static void GenerateFileSystemArgs(const FileSystemOptions &Opts,
                                    ArgumentConsumer Consumer) {
   const FileSystemOptions &FileSystemOpts = Opts;
@@ -1823,34 +1783,6 @@ void CompilerInvocationBase::GenerateDiagnosticArgs(
     break;
   case ShowColorsKind::Auto:
     break;
-  }
-
-  if (Opts.VerifyDiagnostics &&
-      llvm::is_contained(Opts.VerifyPrefixes, "expected"))
-    GenerateArg(Consumer, OPT_verify);
-
-  for (const auto &Prefix : Opts.VerifyPrefixes)
-    if (Prefix != "expected")
-      GenerateArg(Consumer, OPT_verify_EQ, Prefix);
-
-  if (Opts.VerifyDirectives) {
-    GenerateArg(Consumer, OPT_verify_directives);
-  }
-
-  DiagnosticLevelMask VIU = Opts.getVerifyIgnoreUnexpected();
-  if (VIU == DiagnosticLevelMask::None) {
-    // This is the default, don't generate anything.
-  } else if (VIU == DiagnosticLevelMask::All) {
-    GenerateArg(Consumer, OPT_verify_ignore_unexpected);
-  } else {
-    if (static_cast<unsigned>(VIU & DiagnosticLevelMask::Note) != 0)
-      GenerateArg(Consumer, OPT_verify_ignore_unexpected_EQ, "note");
-    if (static_cast<unsigned>(VIU & DiagnosticLevelMask::Remark) != 0)
-      GenerateArg(Consumer, OPT_verify_ignore_unexpected_EQ, "remark");
-    if (static_cast<unsigned>(VIU & DiagnosticLevelMask::Warning) != 0)
-      GenerateArg(Consumer, OPT_verify_ignore_unexpected_EQ, "warning");
-    if (static_cast<unsigned>(VIU & DiagnosticLevelMask::Error) != 0)
-      GenerateArg(Consumer, OPT_verify_ignore_unexpected_EQ, "error");
   }
 
   for (const auto &Warning : Opts.Warnings) {
@@ -1934,24 +1866,6 @@ bool clang::ParseDiagnosticArgs(DiagnosticOptions &Opts, ArgList &Args,
     Opts.DiagnosticSerializationFile = A->getValue();
   Opts.setShowColors(parseShowColorsMode(Args, DefaultDiagColor));
 
-  Opts.VerifyDiagnostics = Args.hasArg(OPT_verify) || Args.hasArg(OPT_verify_EQ);
-  Opts.VerifyDirectives = Args.hasArg(OPT_verify_directives);
-  Opts.VerifyPrefixes = Args.getAllArgValues(OPT_verify_EQ);
-  if (Args.hasArg(OPT_verify))
-    Opts.VerifyPrefixes.push_back("expected");
-  // Keep VerifyPrefixes in its original order for the sake of diagnostics, and
-  // then sort it to prepare for fast lookup using std::binary_search.
-  if (!checkVerifyPrefixes(Opts.VerifyPrefixes, *Diags))
-    Opts.VerifyDiagnostics = false;
-  else
-    llvm::sort(Opts.VerifyPrefixes);
-  DiagnosticLevelMask DiagMask = DiagnosticLevelMask::None;
-  parseDiagnosticLevelMask(
-      "-verify-ignore-unexpected=",
-      Args.getAllArgValues(OPT_verify_ignore_unexpected_EQ), *Diags, DiagMask);
-  if (Args.hasArg(OPT_verify_ignore_unexpected))
-    DiagMask = DiagnosticLevelMask::All;
-  Opts.setVerifyIgnoreUnexpected(DiagMask);
   if (Opts.TabStop == 0 || Opts.TabStop > DiagnosticOptions::MaxTabStop) {
     Diags->Report(diag::warn_ignoring_ftabstop_value)
         << Opts.TabStop << DiagnosticOptions::DefaultTabStop;

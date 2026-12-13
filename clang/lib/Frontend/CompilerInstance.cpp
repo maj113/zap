@@ -29,7 +29,6 @@
 #include "clang/Frontend/SerializedDiagnosticPrinter.h"
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "clang/Frontend/Utils.h"
-#include "clang/Frontend/VerifyDiagnosticConsumer.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Lex/PreprocessorOptions.h"
@@ -335,16 +334,11 @@ IntrusiveRefCntPtr<DiagnosticsEngine> CompilerInstance::createDiagnostics(
   auto Diags = llvm::makeIntrusiveRefCnt<DiagnosticsEngine>(
       DiagnosticIDs::create(), Opts);
 
-  // Create the diagnostic client for reporting errors or for
-  // implementing -verify.
+  // Create the diagnostic client for reporting errors.
   if (Client) {
     Diags->setClient(Client, ShouldOwnClient);
   } else
     Diags->setClient(new TextDiagnosticPrinter(llvm::errs(), Opts));
-
-  // Chain in -verify checker, if requested.
-  if (Opts.VerifyDiagnostics)
-    Diags->setClient(new VerifyDiagnosticConsumer(*Diags));
 
   // Chain in -diagnostic-log-file dumper, if requested.
   if (!Opts.DiagnosticLogFile.empty())
@@ -996,8 +990,6 @@ std::unique_ptr<CompilerInstance> CompilerInstance::cloneForModuleCompileImpl(
   PPOpts.RetainRemappedFileBuffers = true;
 
   DiagnosticOptions &DiagOpts = Invocation->getDiagnosticOpts();
-
-  DiagOpts.VerifyDiagnostics = 0;
   assert(getInvocation().computeContextHash() ==
              Invocation->computeContextHash() &&
          "Module hash mismatch!");
