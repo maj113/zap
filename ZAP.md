@@ -12,6 +12,10 @@ needed no deleted file back: the fixes were missing includes, leftover uses of d
 features, two CMake export remnants, an i386 cut that dropped one line too many in lld ELF, and link-time
 dead stripping for full LTO, rebuilt without the summary index.
 
+Zap's host compiler is clang only, on Windows (clang-cl with MSVC's STL) and on Linux (clang++ with
+libstdc++ or libc++): the base layer is written on clang's type-trait builtins (`__is_integral`,
+`__is_same`, `__remove_cvref`, ...), which GCC does not provide. No GCC or MSVC cl build is kept.
+
 ## Checks
 
 - `python utils/zap/closure.py [--owner SLICE] [--rev REV] [--all]`: the include and reference
