@@ -31,8 +31,17 @@ static void addPadding(BinaryStreamWriter &Writer) {
   }
 }
 
-static SegmentInjection InjectFieldList(TypeLeafKind::LF_FIELDLIST);
-static SegmentInjection InjectMethodOverloadList(TypeLeafKind::LF_METHODLIST);
+/// The bytes injected between the segments of a record of kind \p Kind.
+static ArrayRef<uint8_t> injectedSegment(ContinuationRecordKind Kind) {
+  static const SegmentInjection FieldList(TypeLeafKind::LF_FIELDLIST);
+  static const SegmentInjection MethodOverloadList(
+      TypeLeafKind::LF_METHODLIST);
+  const SegmentInjection *I = Kind == ContinuationRecordKind::FieldList
+                                  ? &FieldList
+                                  : &MethodOverloadList;
+  const uint8_t *Bytes = reinterpret_cast<const uint8_t *>(I);
+  return ArrayRef<uint8_t>(Bytes, Bytes + sizeof(SegmentInjection));
+}
 
 static constexpr uint32_t ContinuationLength = sizeof(ContinuationRecord);
 static constexpr uint32_t MaxSegmentLength =
@@ -58,13 +67,7 @@ void ContinuationRecordBuilder::begin(ContinuationRecordKind RecordKind) {
   assert(SegmentWriter.getOffset() == 0);
   assert(SegmentWriter.getLength() == 0);
 
-  const SegmentInjection *FLI =
-      (RecordKind == ContinuationRecordKind::FieldList)
-          ? &InjectFieldList
-          : &InjectMethodOverloadList;
-  const uint8_t *FLIB = reinterpret_cast<const uint8_t *>(FLI);
-  InjectedSegmentBytes =
-      ArrayRef<uint8_t>(FLIB, FLIB + sizeof(SegmentInjection));
+  InjectedSegmentBytes = injectedSegment(RecordKind);
 
   // Seed the first record with an appropriate record prefix.
   RecordPrefix Prefix(getTypeLeafKind(RecordKind));
