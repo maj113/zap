@@ -88,12 +88,4 @@
 /* Define if building LLVM with LLVM_ENABLE_IO_SANDBOX */
 #define LLVM_ENABLE_IO_SANDBOX 0
 
-/* Define to 1 to enable expensive checks for debug location coverage checking,
-   and to 0 otherwise. */
-#define LLVM_ENABLE_DEBUGLOC_TRACKING_COVERAGE 0
-
-/* Define to 1 to enable expensive tracking of the origin of debug location
-   coverage bugs, and to 0 otherwise. */
-#define LLVM_ENABLE_DEBUGLOC_TRACKING_ORIGIN 0
-
 #endif
