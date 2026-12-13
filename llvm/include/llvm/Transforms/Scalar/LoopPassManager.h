@@ -234,8 +234,8 @@ public:
   /// If this is called for the current loop, in addition to clearing any
   /// state, this routine will mark that the current loop should be skipped by
   /// the rest of the pass management infrastructure.
-  void markLoopAsDeleted(Loop &L, llvm::StringRef Name) {
-    LAM.clear(L, Name);
+  void markLoopAsDeleted(Loop &L) {
+    LAM.clear(L);
     assert((&L == CurrentL || CurrentL->contains(&L)) &&
            "Cannot delete a loop outside of the "
            "subloop tree currently being processed.");
@@ -360,14 +360,7 @@ std::optional<PreservedAnalyses> LoopPassManager::runSinglePass(
   if (!PI.runBeforePass<Loop>(*Pass, L))
     return std::nullopt;
 
-  PreservedAnalyses PA = Pass->run(IR, AM, AR, U);
-
-  // do not pass deleted Loop into the instrumentation
-  if (U.skipCurrentLoop())
-    PI.runAfterPassInvalidated<IRUnitT>(*Pass, PA);
-  else
-    PI.runAfterPass<Loop>(*Pass, L, PA);
-  return PA;
+  return Pass->run(IR, AM, AR, U);
 }
 
 /// Adaptor that maps from a function to its loops.

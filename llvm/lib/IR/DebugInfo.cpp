@@ -178,20 +178,6 @@ void DebugInfoFinder::reset() {
   NodesSeen.clear();
 }
 
-void DebugInfoFinder::processModule(const Module &M) {
-  for (auto *CU : M.debug_compile_units())
-    processCompileUnit(CU);
-  for (auto &F : M.functions()) {
-    if (auto *SP = cast_or_null<DISubprogram>(F.getSubprogram()))
-      processSubprogram(SP);
-    // There could be subprograms from inlined functions referenced from
-    // instructions only. Walk the function to find them.
-    for (const BasicBlock &BB : F)
-      for (const Instruction &I : BB)
-        processInstruction(M, I);
-  }
-}
-
 void DebugInfoFinder::processCompileUnit(DICompileUnit *CU) {
   if (!addCompileUnit(CU))
     return;

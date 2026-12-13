@@ -173,9 +173,6 @@ bool LLVMContext::isDiagnosticsHotnessThresholdSetFromPSI() const {
   return !pImpl->DiagnosticsHotnessThreshold.has_value();
 }
 
-vfs::FileSystem &LLVMContext::getVirtualFileSystem() const {
-  return *getVirtualFileSystemPtr();
-}
 IntrusiveRefCntPtr<vfs::FileSystem>
 LLVMContext::getVirtualFileSystemPtr() const {
   return pImpl->FS ? pImpl->FS : vfs::getRealFileSystem();

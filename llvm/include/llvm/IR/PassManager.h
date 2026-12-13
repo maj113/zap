@@ -395,7 +395,7 @@ public:
   /// This doesn't invalidate, but instead simply deletes, the relevant results.
   /// It is useful when the IR is being removed and we want to clear out all the
   /// memory pinned for it.
-  void clear(IRUnitT &IR, llvm::StringRef Name);
+  void clear(IRUnitT &IR);
 
   /// Move the results cached for \p IR into \p To, which must have the same
   /// analyses registered and no results cached for \p IR. The results keep

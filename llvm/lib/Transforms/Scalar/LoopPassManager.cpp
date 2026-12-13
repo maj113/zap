@@ -206,10 +206,8 @@ PreservedAnalyses FunctionToLoopPassAdaptor::run(Function &F,
 
   // Check the PassInstrumentation's BeforePass callbacks before running the
   // canonicalization pipeline.
-  if (PI.runBeforePass<Function>(LoopCanonicalizationFPM, F)) {
+  if (PI.runBeforePass<Function>(LoopCanonicalizationFPM, F))
     PA = LoopCanonicalizationFPM.run(F, AM);
-    PI.runAfterPass<Function>(LoopCanonicalizationFPM, F, PA);
-  }
 
   // Get the loop structure for this function
   LoopInfo &LI = AM.getResult<LoopAnalysis>(F);
@@ -286,12 +284,6 @@ PreservedAnalyses FunctionToLoopPassAdaptor::run(Function &F,
       continue;
 
     PreservedAnalyses PassPA = Pass->run(*L, LAM, LAR, Updater);
-
-    // Do not pass deleted Loop into the instrumentation.
-    if (Updater.skipCurrentLoop())
-      PI.runAfterPassInvalidated<Loop>(*Pass, PassPA);
-    else
-      PI.runAfterPass<Loop>(*Pass, *L, PassPA);
 
     if (LAR.MSSA && !PassPA.getChecker<MemorySSAAnalysis>().preserved())
       reportFatalUsageError("Loop pass manager using MemorySSA contains a pass "

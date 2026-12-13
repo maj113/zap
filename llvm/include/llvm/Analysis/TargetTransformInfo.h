@@ -861,8 +861,6 @@ public:
   /// then/else to before if.
   LLVM_ABI bool isProfitableToHoist(Instruction *I) const;
 
-  LLVM_ABI bool useAA() const;
-
   /// Return true if this type is legal.
   LLVM_ABI bool isTypeLegal(Type *Ty) const;
 

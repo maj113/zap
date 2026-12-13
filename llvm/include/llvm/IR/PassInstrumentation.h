@@ -66,25 +66,11 @@ class StringRef;
 /// PassInstrumentation to pass control to the registered callbacks.
 class PassInstrumentationCallbacks {
 public:
-  // Before/After callbacks accept IRUnits whenever appropriate, so they need
-  // to take them as constant pointers, wrapped with IRUnitRef.
-  // For the case when IRUnit has been invalidated there is a different
-  // callback to use - AfterPassInvalidated.
-  // We call all BeforePassFuncs to determine if a pass should run or not.
+  // Callbacks take IRUnits as constant pointers, wrapped with IRUnitRef. We call
+  // all BeforePassFuncs to determine if a pass should run or not.
   // BeforeNonSkippedPassFuncs are called only if the pass should run.
-  // TODO: currently AfterPassInvalidated does not accept IRUnit, since passing
-  // already invalidated IRUnit is unsafe. There are ways to handle invalidated
-  // IRUnits in a safe way, and we might pursue that as soon as there is a
-  // useful instrumentation that needs it.
   using BeforePassFunc = bool(StringRef, IRUnitRef);
-  using BeforeSkippedPassFunc = void(StringRef, IRUnitRef);
   using BeforeNonSkippedPassFunc = void(StringRef, IRUnitRef);
-  using AfterPassFunc = void(StringRef, IRUnitRef, const PreservedAnalyses &);
-  using AfterPassInvalidatedFunc = void(StringRef, const PreservedAnalyses &);
-  using BeforeAnalysisFunc = void(StringRef, IRUnitRef);
-  using AfterAnalysisFunc = void(StringRef, IRUnitRef);
-  using AnalysisInvalidatedFunc = void(StringRef, IRUnitRef);
-  using AnalysesClearedFunc = void(StringRef);
 
 public:
   PassInstrumentationCallbacks() = default;
@@ -98,9 +84,6 @@ public:
     ShouldRunOptionalPassCallbacks.emplace_back(std::move(C));
   }
 
-  /// Get the pass name for a given pass class name. Empty if no match found.
-  LLVM_ABI StringRef getPassNameForClassName(StringRef ClassName);
-
 private:
   friend class PassInstrumentation;
 
@@ -108,32 +91,9 @@ private:
   /// an optional pass should be skipped.
   SmallVector<llvm::unique_function<BeforePassFunc>, 4>
       ShouldRunOptionalPassCallbacks;
-  /// These are run on passes that are skipped.
-  SmallVector<llvm::unique_function<BeforeSkippedPassFunc>, 4>
-      BeforeSkippedPassCallbacks;
   /// These are run on passes that are about to be run.
   SmallVector<llvm::unique_function<BeforeNonSkippedPassFunc>, 4>
       BeforeNonSkippedPassCallbacks;
-  /// These are run on passes that have just run.
-  SmallVector<llvm::unique_function<AfterPassFunc>, 4> AfterPassCallbacks;
-  /// These are run on passes that have just run on invalidated IR.
-  SmallVector<llvm::unique_function<AfterPassInvalidatedFunc>, 4>
-      AfterPassInvalidatedCallbacks;
-  /// These are run on analyses that are about to be run.
-  SmallVector<llvm::unique_function<BeforeAnalysisFunc>, 4>
-      BeforeAnalysisCallbacks;
-  /// These are run on analyses that have been run.
-  SmallVector<llvm::unique_function<AfterAnalysisFunc>, 4>
-      AfterAnalysisCallbacks;
-  /// These are run on analyses that have been invalidated.
-  SmallVector<llvm::unique_function<AnalysisInvalidatedFunc>, 4>
-      AnalysisInvalidatedCallbacks;
-  /// These are run on analyses that have been cleared.
-  SmallVector<llvm::unique_function<AnalysesClearedFunc>, 4>
-      AnalysesClearedCallbacks;
-
-  SmallVector<llvm::unique_function<void ()>, 4> ClassToPassNameCallbacks;
-  DenseMap<StringRef, std::string> ClassToPassName;
 };
 
 /// This class provides instrumentation entry points for the Pass Manager,
@@ -175,73 +135,11 @@ public:
         ShouldRun &= C(Pass.name(), IR);
     }
 
-    if (ShouldRun) {
+    if (ShouldRun)
       for (auto &C : Callbacks->BeforeNonSkippedPassCallbacks)
         C(Pass.name(), IR);
-    } else {
-      for (auto &C : Callbacks->BeforeSkippedPassCallbacks)
-        C(Pass.name(), IR);
-    }
 
     return ShouldRun;
-  }
-
-  /// AfterPass instrumentation point - takes \p Pass instance that has
-  /// just been executed and constant reference to \p IR it operates on.
-  /// \p IR is guaranteed to be valid at this point.
-  template <typename IRUnitT, typename PassT>
-  void runAfterPass(const PassT &Pass, const IRUnitT &IR,
-                    const PreservedAnalyses &PA) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->AfterPassCallbacks)
-        C(Pass.name(), IR, PA);
-  }
-
-  /// AfterPassInvalidated instrumentation point - takes \p Pass instance
-  /// that has just been executed. For use when IR has been invalidated
-  /// by \p Pass execution.
-  template <typename IRUnitT, typename PassT>
-  void runAfterPassInvalidated(const PassT &Pass,
-                               const PreservedAnalyses &PA) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->AfterPassInvalidatedCallbacks)
-        C(Pass.name(), PA);
-  }
-
-  /// BeforeAnalysis instrumentation point - takes \p Analysis instance
-  /// to be executed and constant reference to IR it operates on.
-  template <typename IRUnitT, typename PassT>
-  void runBeforeAnalysis(const PassT &Analysis, const IRUnitT &IR) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->BeforeAnalysisCallbacks)
-        C(Analysis.name(), IR);
-  }
-
-  /// AfterAnalysis instrumentation point - takes \p Analysis instance
-  /// that has just been executed and constant reference to IR it operated on.
-  template <typename IRUnitT, typename PassT>
-  void runAfterAnalysis(const PassT &Analysis, const IRUnitT &IR) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->AfterAnalysisCallbacks)
-        C(Analysis.name(), IR);
-  }
-
-  /// AnalysisInvalidated instrumentation point - takes \p Analysis instance
-  /// that has just been invalidated and constant reference to IR it operated
-  /// on.
-  template <typename IRUnitT, typename PassT>
-  void runAnalysisInvalidated(const PassT &Analysis, const IRUnitT &IR) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->AnalysisInvalidatedCallbacks)
-        C(Analysis.name(), IR);
-  }
-
-  /// AnalysesCleared instrumentation point - takes name of IR that analyses
-  /// operated on.
-  void runAnalysesCleared(StringRef Name) const {
-    if (Callbacks)
-      for (auto &C : Callbacks->AnalysesClearedCallbacks)
-        C(Name);
   }
 
   /// Handle invalidation from the pass manager when PassInstrumentation
@@ -263,13 +161,6 @@ public:
   void popBeforeNonSkippedPassCallback() {
     if (Callbacks)
       Callbacks->BeforeNonSkippedPassCallbacks.pop_back();
-  }
-
-  /// Get the pass name for a given pass class name.
-  StringRef getPassNameForClassName(StringRef ClassName) const {
-    if (Callbacks)
-      return Callbacks->getPassNameForClassName(ClassName);
-    return {};
   }
 };
 

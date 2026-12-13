@@ -182,8 +182,6 @@ namespace llvm {
     /// Create a single enumerator value.
     LLVM_ABI DIEnumerator *createEnumerator(StringRef Name,
                                             const APSInt &Value);
-    LLVM_ABI DIEnumerator *createEnumerator(StringRef Name, uint64_t Val,
-                                            bool IsUnsigned = false);
 
     /// Create a DWARF unspecified type.
     LLVM_ABI DIBasicType *createUnspecifiedType(StringRef Name);
@@ -206,29 +204,6 @@ namespace llvm {
     /// sizes are equal.
     LLVM_ABI DIBasicType *
     createBasicType(StringRef Name, uint64_t SizeInBits, unsigned Encoding,
-                    DINode::DIFlags Flags = DINode::FlagZero,
-                    uint32_t NumExtraInhabitants = 0,
-                    uint32_t DataSizeInBits = 0);
-
-    /// Create debugging information entry for a basic
-    /// type.
-    /// \param Name        Type name.
-    /// \param File        File where this type is defined.
-    /// \param LineNo      Line number.
-    /// \param Context     The surrounding context for the typedef.
-    /// \param SizeInBits  Size of the type.
-    /// \param Encoding    DWARF encoding code, e.g., dwarf::DW_ATE_float.
-    /// \param Flags       Optional DWARF attributes, e.g., DW_AT_endianity.
-    /// \param NumExtraInhabitants The number of extra inhabitants of the type.
-    /// An extra inhabitant is a bit pattern that does not represent a valid
-    /// value for instances of a given type. This is used by the Swift language.
-    /// \param DataSizeInBits Optionally describes the number of bits used by
-    /// the value of the object when this is less than the storage size of
-    /// SizeInBits. Default value of zero indicates the object value and storage
-    /// sizes are equal.
-    LLVM_ABI DIBasicType *
-    createBasicType(StringRef Name, DIFile *File, unsigned LineNo,
-                    DIScope *Context, uint64_t SizeInBits, unsigned Encoding,
                     DINode::DIFlags Flags = DINode::FlagZero,
                     uint32_t NumExtraInhabitants = 0,
                     uint32_t DataSizeInBits = 0);
@@ -702,7 +677,6 @@ namespace llvm {
     /// Create a descriptor for a value range.  This
     /// implicitly uniques the values returned.
     LLVM_ABI DISubrange *getOrCreateSubrange(int64_t Lo, int64_t Count);
-    LLVM_ABI DISubrange *getOrCreateSubrange(int64_t Lo, Metadata *CountNode);
     LLVM_ABI DISubrange *getOrCreateSubrange(Metadata *Count,
                                              Metadata *LowerBound,
                                              Metadata *UpperBound,

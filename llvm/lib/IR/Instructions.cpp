@@ -219,24 +219,6 @@ Value *PHINode::hasConstantValue() const {
   return ConstantValue;
 }
 
-/// hasConstantOrUndefValue - Whether the specified PHI node always merges
-/// together the same value, assuming that undefs result in the same value as
-/// non-undefs.
-/// Unlike \ref hasConstantValue, this does not return a value because the
-/// unique non-undef incoming value need not dominate the PHI node.
-bool PHINode::hasConstantOrUndefValue() const {
-  Value *ConstantValue = nullptr;
-  for (unsigned i = 0, e = getNumIncomingValues(); i != e; ++i) {
-    Value *Incoming = getIncomingValue(i);
-    if (Incoming != this && !isa<UndefValue>(Incoming)) {
-      if (ConstantValue && ConstantValue != Incoming)
-        return false;
-      ConstantValue = Incoming;
-    }
-  }
-  return true;
-}
-
 //===----------------------------------------------------------------------===//
 //                       LandingPadInst Implementation
 //===----------------------------------------------------------------------===//
@@ -690,17 +672,11 @@ void CallBase::setOnlyReadsMemory() {
 bool CallBase::onlyWritesMemory() const {
   return getMemoryEffects().onlyWritesMemory();
 }
-void CallBase::setOnlyWritesMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::writeOnly());
-}
 
 /// Determine if the call can access memmory only using pointers based
 /// on its arguments.
 bool CallBase::onlyAccessesArgMemory() const {
   return getMemoryEffects().onlyAccessesArgPointees();
-}
-void CallBase::setOnlyAccessesArgMemory() {
-  setMemoryEffects(getMemoryEffects() & MemoryEffects::argMemOnly());
 }
 
 /// Determine if the function may only access memory that is
@@ -713,10 +689,6 @@ bool CallBase::onlyAccessesInaccessibleMemory() const {
 ///  either inaccessible from the IR or pointed to by its arguments.
 bool CallBase::onlyAccessesInaccessibleMemOrArgMem() const {
   return getMemoryEffects().onlyAccessesInaccessibleOrArgMem();
-}
-void CallBase::setOnlyAccessesInaccessibleMemOrArgMem() {
-  setMemoryEffects(getMemoryEffects() &
-                   MemoryEffects::inaccessibleOrArgMemOnly());
 }
 
 CaptureInfo CallBase::getCaptureInfo(unsigned OpNo) const {
@@ -2830,20 +2802,6 @@ bool BinaryOperator::swapOperands() {
 //===----------------------------------------------------------------------===//
 //                                CastInst Class
 //===----------------------------------------------------------------------===//
-
-// Just determine if this cast only deals with integral->integral conversion.
-bool CastInst::isIntegerCast() const {
-  switch (getOpcode()) {
-    default: return false;
-    case Instruction::ZExt:
-    case Instruction::SExt:
-    case Instruction::Trunc:
-      return true;
-    case Instruction::BitCast:
-      return getOperand(0)->getType()->isIntegerTy() &&
-        getType()->isIntegerTy();
-  }
-}
 
 /// This function determines if the CastInst does not require any bits to be
 /// changed in order to effect the cast. Essentially, it identifies cases where

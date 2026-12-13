@@ -453,8 +453,8 @@ PreservedAnalyses InlinerPass::run(LazyCallGraph::SCC &InitialC,
     // Get the necessary information out of the call graph and nuke the
     // function there. Also, clear out any cached analyses.
     auto &DeadC = *CG.lookupSCC(*CG.lookup(*DeadF));
-    FAM.clear(*DeadF, DeadF->getName());
-    AM.clear(DeadC, DeadC.getName());
+    FAM.clear(*DeadF);
+    AM.clear(DeadC);
 
     // Mark the relevant parts of the call graph as invalid so we don't visit
     // them.

@@ -51,11 +51,6 @@ InlineAsm *InlineAsm::get(FunctionType *FTy, StringRef AsmString,
       PointerType::getUnqual(FTy->getContext()), Key);
 }
 
-void InlineAsm::destroyConstant() {
-  getType()->getContext().pImpl->InlineAsms.remove(this);
-  delete this;
-}
-
 FunctionType *InlineAsm::getFunctionType() const {
   return FTy;
 }

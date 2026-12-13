@@ -28,23 +28,18 @@ template <typename IRUnitT, typename AnalysisManagerT, typename... ExtraArgTs>
 PreservedAnalyses PassManager<IRUnitT, AnalysisManagerT, ExtraArgTs...>::run(
     IRUnitT &IR, AnalysisManagerT &AM, ExtraArgTs... ExtraArgs) {
   class StackTraceEntry : public PrettyStackTraceEntry {
-    const PassInstrumentation &PI;
     IRUnitT &IR;
     PassConceptT *Pass = nullptr;
 
   public:
-    explicit StackTraceEntry(const PassInstrumentation &PI, IRUnitT &IR)
-        : PI(PI), IR(IR) {}
+    explicit StackTraceEntry(IRUnitT &IR) : IR(IR) {}
 
     void setPass(PassConceptT *P) { Pass = P; }
 
     void print(raw_ostream &OS) const override {
       OS << "Running pass \"";
       if (Pass)
-        Pass->printPipeline(OS, [this](StringRef ClassName) {
-          auto PassName = PI.getPassNameForClassName(ClassName);
-          return PassName.empty() ? ClassName : PassName;
-        });
+        Pass->printPipeline(OS, [](StringRef ClassName) { return ClassName; });
       else
         OS << "unknown";
       OS << "\" on ";
@@ -63,7 +58,7 @@ PreservedAnalyses PassManager<IRUnitT, AnalysisManagerT, ExtraArgTs...>::run(
       detail::getAnalysisResult<PassInstrumentationAnalysis>(
           AM, IR, std::tuple<ExtraArgTs...>(ExtraArgs...));
 
-  StackTraceEntry Entry(PI, IR);
+  StackTraceEntry Entry(IR);
   for (auto &Pass : Passes) {
     Entry.setPass(&*Pass);
 
@@ -78,10 +73,6 @@ PreservedAnalyses PassManager<IRUnitT, AnalysisManagerT, ExtraArgTs...>::run(
     // Update the analysis manager as each pass runs and potentially
     // invalidates analyses.
     AM.invalidate(IR, PassPA);
-
-    // Call onto PassInstrumentation's AfterPass callbacks immediately after
-    // running the pass.
-    PI.runAfterPass<IRUnitT>(*Pass, IR, PassPA);
 
     // Finally, intersect the preserved analyses to compute the aggregate
     // preserved set for this pass manager.
@@ -120,11 +111,7 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::operator=(AnalysisManager &&Other) {
 
 template <typename IRUnitT, typename... ExtraArgTs>
 inline void
-AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR,
-                                               llvm::StringRef Name) {
-  if (auto *PI = getCachedResult<PassInstrumentationAnalysis>(IR))
-    PI->runAnalysesCleared(Name);
-
+AnalysisManager<IRUnitT, ExtraArgTs...>::clear(IRUnitT &IR) {
   auto ResultsListI = AnalysisResultLists.find(&IR);
   if (ResultsListI == AnalysisResultLists.end())
     return;
@@ -160,11 +147,10 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::getResultImpl(
   // to produce a result, which we then add to the cache.
   auto &P = this->lookUpPass(ID);
 
-  PassInstrumentation PI;
-  if (ID != PassInstrumentationAnalysis::ID()) {
-    PI = getResult<PassInstrumentationAnalysis>(IR, ExtraArgs...);
-    PI.runBeforeAnalysis(P, IR);
-  }
+  // The instrumentation result is cached before the analysis it used to
+  // instrument, which keeps the order of the cached results.
+  if (ID != PassInstrumentationAnalysis::ID())
+    (void)getResult<PassInstrumentationAnalysis>(IR, ExtraArgs...);
 
   // Run the analysis first: running it can recursively cache other results
   // and move the result lists.
@@ -174,8 +160,6 @@ AnalysisManager<IRUnitT, ExtraArgTs...>::getResultImpl(
   if (NewUnit)
     forgetLastUnit();
   ListI->second.emplace_back(ID, std::move(Result));
-
-  PI.runAfterAnalysis(P, IR);
 
   return *ResultPtr;
 }
@@ -233,11 +217,7 @@ inline void AnalysisManager<IRUnitT, ExtraArgTs...>::invalidate(
         if (WriteIdx != ReadIdx)
           ResultsList[WriteIdx] = std::move(ResultsList[ReadIdx]);
         ++WriteIdx;
-        continue;
       }
-
-      if (auto *PI = getCachedResult<PassInstrumentationAnalysis>(IR))
-        PI->runAnalysisInvalidated(this->lookUpPass(ID), IR);
     }
     ResultsList.resize(WriteIdx);
   }

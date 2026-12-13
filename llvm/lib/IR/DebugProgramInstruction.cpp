@@ -103,10 +103,6 @@ bool DbgRecord::isIdenticalToWhenDefined(const DbgRecord &R) const {
   llvm_unreachable("unsupported DbgRecord kind");
 }
 
-bool DbgRecord::isEquivalentTo(const DbgRecord &R) const {
-  return getDebugLoc() == R.getDebugLoc() && isIdenticalToWhenDefined(R);
-}
-
 DbgLabelRecord::DbgLabelRecord(MDNode *Label)
     : DbgRecord(LabelKind, DebugLoc()), Label(Label) {
   assert(Label && "Unexpected nullptr");
@@ -474,19 +470,6 @@ void DbgRecord::insertAfter(self_iterator InsertAfter) {
          "Cannot insert a DbgRecord after a DbgRecord that does not have a "
          "DbgMarker!");
   InsertAfter->getMarker()->insertDbgRecordAfter(this, &*InsertAfter);
-}
-
-void DbgRecord::moveBefore(DbgRecord *MoveBefore) {
-  assert(getMarker() &&
-         "Canot move a DbgRecord that does not currently have a DbgMarker!");
-  removeFromParent();
-  insertBefore(MoveBefore);
-}
-void DbgRecord::moveAfter(DbgRecord *MoveAfter) {
-  assert(getMarker() &&
-         "Canot move a DbgRecord that does not currently have a DbgMarker!");
-  removeFromParent();
-  insertAfter(MoveAfter);
 }
 
 void DbgRecord::moveBefore(self_iterator MoveBefore) {

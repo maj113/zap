@@ -160,9 +160,6 @@ public:
     return static_cast<bool>(ProfileKind & InstrProfKind::SingleByteCoverage);
   }
 
-  // Internal interfaces for testing purpose only.
-  LLVM_ABI void setValueProfDataEndianness(llvm::endianness Endianness);
-
 private:
   void addRecord(StringRef Name, uint64_t Hash, InstrProfRecord &&I,
                  uint64_t Weight, function_ref<void(Error)> Warn);

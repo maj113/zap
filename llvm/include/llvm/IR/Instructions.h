@@ -2910,11 +2910,6 @@ public:
   /// same value, return the value, otherwise return null.
   LLVM_ABI Value *hasConstantValue() const;
 
-  /// Whether the specified PHI node always merges
-  /// together the same value, assuming undefs are equal to a unique
-  /// non-undef value.
-  LLVM_ABI bool hasConstantOrUndefValue() const;
-
   /// If the PHI node is complete which means all of its parent's predecessors
   /// have incoming value in this PHI, return true, otherwise return false.
   bool isComplete() const {

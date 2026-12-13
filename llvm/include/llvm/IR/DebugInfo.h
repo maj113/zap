@@ -86,8 +86,6 @@ updateLoopMetadataDebugLocations(Instruction &I,
 /// used by the CUs.
 class DebugInfoFinder {
 public:
-  /// Process entire module and collect debug info anchors.
-  LLVM_ABI void processModule(const Module &M);
   /// Process a single instruction and collect debug info anchors.
   LLVM_ABI void processInstruction(const Module &M, const Instruction &I);
 

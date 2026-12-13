@@ -94,7 +94,6 @@ public:
   uint64_t getMaxInternalCount() const { return MaxInternalCount; }
   bool isPartialProfile() const { return Partial; }
   double getPartialProfileRatio() const { return PartialProfileRatio; }
-  LLVM_ABI void printSummary(raw_ostream &OS) const;
 };
 
 } // end namespace llvm

@@ -683,7 +683,7 @@ PreservedAnalyses LoopSimplifyCFGPass::run(Loop &L, LoopAnalysisManager &AM,
     return PreservedAnalyses::all();
 
   if (DeleteCurrentLoop)
-    LPMU.markLoopAsDeleted(L, "loop-simplifycfg");
+    LPMU.markLoopAsDeleted(L);
 
   auto PA = getLoopPassPreservedAnalyses();
   if (AR.MSSA)

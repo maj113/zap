@@ -22,38 +22,6 @@
 using namespace llvm;
 
 template <>
-void MachineSSAContext::appendBlockDefs(SmallVectorImpl<Register> &defs,
-                                        const MachineBasicBlock &block) {
-  for (auto &instr : block.instrs()) {
-    for (auto &op : instr.all_defs())
-      defs.push_back(op.getReg());
-  }
-}
-
-template <>
-void MachineSSAContext::appendBlockTerms(SmallVectorImpl<MachineInstr *> &terms,
-                                         MachineBasicBlock &block) {
-  for (auto &T : block.terminators())
-    terms.push_back(&T);
-}
-
-template <>
-void MachineSSAContext::appendBlockTerms(
-    SmallVectorImpl<const MachineInstr *> &terms,
-    const MachineBasicBlock &block) {
-  for (auto &T : block.terminators())
-    terms.push_back(&T);
-}
-
-/// Get the defining block of a value.
-template <>
-const MachineBasicBlock *MachineSSAContext::getDefBlock(Register value) const {
-  if (!value)
-    return nullptr;
-  return F->getRegInfo().getDefBlock(value);
-}
-
-template <>
 Printable MachineSSAContext::print(const MachineBasicBlock *Block) const {
   if (!Block)
     return Printable([](raw_ostream &Out) { Out << "<nullptr>"; });
