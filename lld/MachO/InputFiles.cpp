@@ -53,7 +53,6 @@
 #include "OutputSegment.h"
 #include "SymbolTable.h"
 #include "Symbols.h"
-#include "SyntheticSections.h"
 #include "Target.h"
 
 #include "lld/Common/CommonLinkerContext.h"

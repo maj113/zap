@@ -21,7 +21,6 @@
 #include "InputSection.h"
 #include "Relocations.h"
 #include "Symbols.h"
-#include "Target.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 
 using namespace llvm;
