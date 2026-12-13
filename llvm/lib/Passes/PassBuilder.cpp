@@ -83,7 +83,7 @@ void PassBuilder::registerCGSCCAnalyses(CGSCCAnalysisManager &CGAM) {
 
 void PassBuilder::registerFunctionAnalyses(FunctionAnalysisManager &FAM) {
   if (TLII)
-    FAM.registerPass([&] { return TargetLibraryAnalysis(*TLII); });
+    FAM.registerPass([&] { return TargetLibraryAnalysis(TLII); });
   // We almost always want the default alias analysis pipeline.
   // If a user wants a different one, they can register their own before calling
   // registerFunctionAnalyses().
