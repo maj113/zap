@@ -5074,22 +5074,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
   case ParsedAttr::AT_RegCall:
     D->addAttr(::new (S.Context) RegCallAttr(S.Context, AL));
     return;
-  case ParsedAttr::AT_Pcs: {
-    PcsAttr::PCSType PCS;
-    switch (CC) {
-    case CC_AAPCS:
-      PCS = PcsAttr::AAPCS;
-      break;
-    case CC_AAPCS_VFP:
-      PCS = PcsAttr::AAPCS_VFP;
-      break;
-    default:
-      llvm_unreachable("unexpected calling convention in pcs attribute");
-    }
-
-    D->addAttr(::new (S.Context) PcsAttr(S.Context, AL, PCS));
-    return;
-  }
   case ParsedAttr::AT_AArch64VectorPcs:
     D->addAttr(::new (S.Context) AArch64VectorPcsAttr(S.Context, AL));
     return;
@@ -5109,9 +5093,6 @@ static void handleCallConvAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
     return;
   case ParsedAttr::AT_PreserveAll:
     D->addAttr(::new (S.Context) PreserveAllAttr(S.Context, AL));
-    return;
-  case ParsedAttr::AT_M68kRTD:
-    D->addAttr(::new (S.Context) M68kRTDAttr(S.Context, AL));
     return;
   case ParsedAttr::AT_PreserveNone:
     D->addAttr(::new (S.Context) PreserveNoneAttr(S.Context, AL));
@@ -5254,8 +5235,7 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     return false;
   }
 
-  unsigned ReqArgs = Attrs.getKind() == ParsedAttr::AT_Pcs ? 1 : 0;
-  if (!Attrs.checkExactlyNumArgs(*this, ReqArgs)) {
+  if (!Attrs.checkExactlyNumArgs(*this, 0)) {
     Attrs.setInvalid();
     return true;
   }
@@ -5302,24 +5282,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
   case ParsedAttr::AT_SysVABI:
     CC = IsTargetDefaultMSABI ? CC_X86_64SysV : CC_C;
     break;
-  case ParsedAttr::AT_Pcs: {
-    StringRef StrRef;
-    if (!checkStringLiteralArgumentAttr(Attrs, 0, StrRef)) {
-      Attrs.setInvalid();
-      return true;
-    }
-    if (StrRef == "aapcs") {
-      CC = CC_AAPCS;
-      break;
-    } else if (StrRef == "aapcs-vfp") {
-      CC = CC_AAPCS_VFP;
-      break;
-    }
-
-    Attrs.setInvalid();
-    Diag(Attrs.getLoc(), diag::err_invalid_pcs);
-    return true;
-  }
   case ParsedAttr::AT_IntelOclBicc:
     CC = CC_IntelOclBicc;
     break;
@@ -5328,9 +5290,6 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     break;
   case ParsedAttr::AT_PreserveAll:
     CC = CC_PreserveAll;
-    break;
-  case ParsedAttr::AT_M68kRTD:
-    CC = CC_M68kRTD;
     break;
   case ParsedAttr::AT_PreserveNone:
     CC = CC_PreserveNone;
@@ -7131,13 +7090,11 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_VectorCall:
   case ParsedAttr::AT_MSABI:
   case ParsedAttr::AT_SysVABI:
-  case ParsedAttr::AT_Pcs:
   case ParsedAttr::AT_IntelOclBicc:
   case ParsedAttr::AT_PreserveMost:
   case ParsedAttr::AT_PreserveAll:
   case ParsedAttr::AT_AArch64VectorPcs:
   case ParsedAttr::AT_AArch64SVEPcs:
-  case ParsedAttr::AT_M68kRTD:
   case ParsedAttr::AT_PreserveNone:
     handleCallConvAttr(S, D, AL);
     break;

@@ -75,10 +75,6 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return llvm::CallingConv::Win64;
   case CC_X86_64SysV:
     return llvm::CallingConv::X86_64_SysV;
-  case CC_AAPCS:
-    return llvm::CallingConv::ARM_AAPCS;
-  case CC_AAPCS_VFP:
-    return llvm::CallingConv::ARM_AAPCS_VFP;
   case CC_IntelOclBicc:
     return llvm::CallingConv::Intel_OCL_BI;
   // TODO: Add support for __pascal to LLVM.
@@ -101,8 +97,6 @@ unsigned CodeGenTypes::ClangCallConvToLLVMCallConv(CallingConv CC) {
     return llvm::CallingConv::Swift;
   case CC_SwiftAsync:
     return llvm::CallingConv::SwiftTail;
-  case CC_M68kRTD:
-    return llvm::CallingConv::M68k_RTD;
   case CC_PreserveNone:
     return llvm::CallingConv::PreserveNone;
   }

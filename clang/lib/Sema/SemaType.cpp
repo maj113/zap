@@ -132,11 +132,9 @@ static void diagnoseBadTypeAttribute(Sema &S, const ParsedAttr &attr,
   case ParsedAttr::AT_AArch64SVEPcs:                                           \
   case ParsedAttr::AT_MSABI:                                                   \
   case ParsedAttr::AT_SysVABI:                                                 \
-  case ParsedAttr::AT_Pcs:                                                     \
   case ParsedAttr::AT_IntelOclBicc:                                            \
   case ParsedAttr::AT_PreserveMost:                                            \
   case ParsedAttr::AT_PreserveAll:                                             \
-  case ParsedAttr::AT_M68kRTD:                                                 \
   case ParsedAttr::AT_PreserveNone
 
 // Function type attributes.
@@ -7305,20 +7303,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<AArch64SVEPcsAttr>(Ctx, Attr);
   case ParsedAttr::AT_ArmStreaming:
     return createSimpleAttr<ArmStreamingAttr>(Ctx, Attr);
-  case ParsedAttr::AT_Pcs: {
-    // The attribute may have had a fixit applied where we treated an
-    // identifier as a string literal.  The contents of the string are valid,
-    // but the form may not be.
-    StringRef Str;
-    if (Attr.isArgExpr(0))
-      Str = cast<StringLiteral>(Attr.getArgAsExpr(0))->getString();
-    else
-      Str = Attr.getArgAsIdent(0)->getIdentifierInfo()->getName();
-    PcsAttr::PCSType Type;
-    if (!PcsAttr::ConvertStrToPCSType(Str, Type))
-      llvm_unreachable("already validated the attribute");
-    return ::new (Ctx) PcsAttr(Ctx, Attr, Type);
-  }
   case ParsedAttr::AT_IntelOclBicc:
     return createSimpleAttr<IntelOclBiccAttr>(Ctx, Attr);
   case ParsedAttr::AT_MSABI:
@@ -7329,8 +7313,6 @@ static Attr *getCCTypeAttr(ASTContext &Ctx, ParsedAttr &Attr) {
     return createSimpleAttr<PreserveMostAttr>(Ctx, Attr);
   case ParsedAttr::AT_PreserveAll:
     return createSimpleAttr<PreserveAllAttr>(Ctx, Attr);
-  case ParsedAttr::AT_M68kRTD:
-    return createSimpleAttr<M68kRTDAttr>(Ctx, Attr);
   case ParsedAttr::AT_PreserveNone:
     return createSimpleAttr<PreserveNoneAttr>(Ctx, Attr);
   }

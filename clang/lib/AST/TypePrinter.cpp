@@ -1008,12 +1008,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
     case CC_X86Pascal:
       OS << " __attribute__((pascal))";
       break;
-    case CC_AAPCS:
-      OS << " __attribute__((pcs(\"aapcs\")))";
-      break;
-    case CC_AAPCS_VFP:
-      OS << " __attribute__((pcs(\"aapcs-vfp\")))";
-      break;
     case CC_AArch64VectorCall:
       OS << " __attribute__((aarch64_vector_pcs))";
       break;
@@ -1046,9 +1040,6 @@ void TypePrinter::printFunctionAfter(const FunctionType::ExtInfo &Info,
       break;
     case CC_PreserveAll:
       OS << " __attribute__((preserve_all))";
-      break;
-    case CC_M68kRTD:
-      OS << " __attribute__((m68k_rtd))";
       break;
     case CC_PreserveNone:
       OS << " __attribute__((preserve_none))";
@@ -1906,23 +1897,10 @@ void TypePrinter::printAttributedAfter(const AttributedType *T,
   case attr::MSABI: OS << "ms_abi"; break;
   case attr::SysVABI: OS << "sysv_abi"; break;
   case attr::RegCall: OS << "regcall"; break;
-  case attr::Pcs: {
-    OS << "pcs(";
-   QualType t = T->getEquivalentType();
-   while (!t->isFunctionType())
-     t = t->getPointeeType();
-   OS << (t->castAs<FunctionType>()->getCallConv() == CC_AAPCS ?
-         "\"aapcs\"" : "\"aapcs-vfp\"");
-   OS << ')';
-   break;
-  }
   case attr::AArch64VectorPcs: OS << "aarch64_vector_pcs"; break;
   case attr::AArch64SVEPcs: OS << "aarch64_sve_pcs"; break;
   case attr::IntelOclBicc:
     OS << "inteloclbicc";
-    break;
-  case attr::M68kRTD:
-    OS << "m68k_rtd";
     break;
   case attr::NoDeref:
     OS << "noderef";

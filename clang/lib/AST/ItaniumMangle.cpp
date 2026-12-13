@@ -3484,15 +3484,12 @@ StringRef CXXNameMangler::getCallingConvQualifierName(CallingConv CC) {
   case CC_X86VectorCall:
   case CC_X86Pascal:
   case CC_X86RegCall:
-  case CC_AAPCS:
-  case CC_AAPCS_VFP:
   case CC_AArch64VectorCall:
   case CC_AArch64SVEPCS:
   case CC_IntelOclBicc:
   case CC_DeviceKernel:
   case CC_PreserveMost:
   case CC_PreserveAll:
-  case CC_M68kRTD:
   case CC_PreserveNone:
     // FIXME: we should be mangling all of the above.
     return "";
