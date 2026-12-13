@@ -236,12 +236,6 @@ unsigned TargetSchedModel::computeInstrLatency(unsigned Opcode) const {
   return capLatency(SchedModel.computeInstrLatency(*STI, SCIdx));
 }
 
-unsigned TargetSchedModel::computeInstrLatency(const MCInst &Inst) const {
-  if (hasInstrSchedModel())
-    return capLatency(SchedModel.computeInstrLatency(*STI, *TII, Inst));
-  return computeInstrLatency(Inst.getOpcode());
-}
-
 unsigned
 TargetSchedModel::computeInstrLatency(const MachineInstr *MI,
                                       bool UseDefaultDefLatency) const {
@@ -292,40 +286,4 @@ computeOutputLatency(const MachineInstr *DefMI, unsigned DefOperIdx,
     }
   }
   return 0;
-}
-
-double
-TargetSchedModel::computeReciprocalThroughput(const MachineInstr *MI) const {
-  if (hasInstrItineraries()) {
-    unsigned SchedClass = MI->getDesc().getSchedClass();
-    return MCSchedModel::getReciprocalThroughput(SchedClass,
-                                                 *getInstrItineraries());
-  }
-
-  if (hasInstrSchedModel())
-    return MCSchedModel::getReciprocalThroughput(*STI, *resolveSchedClass(MI));
-
-  return 0.0;
-}
-
-double
-TargetSchedModel::computeReciprocalThroughput(unsigned Opcode) const {
-  unsigned SchedClass = TII->get(Opcode).getSchedClass();
-  if (hasInstrItineraries())
-    return MCSchedModel::getReciprocalThroughput(SchedClass,
-                                                 *getInstrItineraries());
-  if (hasInstrSchedModel()) {
-    const MCSchedClassDesc &SCDesc = *SchedModel.getSchedClassDesc(SchedClass);
-    if (SCDesc.isValid() && !SCDesc.isVariant())
-      return MCSchedModel::getReciprocalThroughput(*STI, SCDesc);
-  }
-
-  return 0.0;
-}
-
-double
-TargetSchedModel::computeReciprocalThroughput(const MCInst &MI) const {
-  if (hasInstrSchedModel())
-    return SchedModel.getReciprocalThroughput(*STI, *TII, MI);
-  return computeReciprocalThroughput(MI.getOpcode());
 }
