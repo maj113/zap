@@ -259,13 +259,6 @@ public:
   /// Force driver to fail before toolchain is created. This is necessary when
   /// error happens in action builder.
   void setContainsError() { ContainsError = true; }
-
-  /// Redirect - Redirect output of this compilation. Can only be done once.
-  ///
-  /// \param Redirects - array of optional paths. The array should have a size
-  /// of three. The inferior process's stdin(0), stdout(1), and stderr(2) will
-  /// be redirected to the corresponding paths, if provided (not std::nullopt).
-  void Redirect(ArrayRef<std::optional<StringRef>> Redirects);
 };
 
 } // namespace driver

@@ -84,7 +84,6 @@ public:
   /// Get the exclusive group label.
   const std::string &exclusiveGroup() const { return ExclusiveGroup; }
 
-  LLVM_DUMP_METHOD void dump() const;
   /// print summary of the Multilib
   void print(raw_ostream &OS) const;
 
@@ -188,9 +187,6 @@ public:
   /// calls this method so in most cases it's not necessary to call it directly.
   llvm::StringSet<> expandFlags(const Multilib::flags_list &) const;
 
-  LLVM_DUMP_METHOD void dump() const;
-  void print(raw_ostream &OS) const;
-
   MultilibSet &setIncludeDirsCallback(IncludeDirsFunc F) {
     IncludeCallback = std::move(F);
     return *this;
@@ -209,8 +205,6 @@ public:
   parseYaml(llvm::MemoryBufferRef, llvm::SourceMgr::DiagHandlerTy = nullptr,
             void *DiagHandlerCtxt = nullptr);
 };
-
-raw_ostream &operator<<(raw_ostream &OS, const MultilibSet &MS);
 
 } // namespace driver
 } // namespace clang

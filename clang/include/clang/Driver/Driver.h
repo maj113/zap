@@ -232,14 +232,6 @@ private:
   /// system linker.
   std::string PreferredLinker;
 
-  /// Whether to check that input files exist when constructing compilation
-  /// jobs.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned CheckInputsExist : 1;
-  /// Whether to probe for PCH files on disk, in order to upgrade
-  /// -include foo.h to -include-pch foo.h.pch.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned ProbePrecompiled : 1;
 
 public:
   // getFinalPhase - Determine which compilation mode we are in and record
@@ -249,9 +241,6 @@ public:
   //       handleArguments.
   phases::ID getFinalPhase(const llvm::opt::ArgList &Args,
                            llvm::opt::Arg **FinalPhaseArg = nullptr) const;
-
-  llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>>
-  executeProgram(llvm::ArrayRef<llvm::StringRef> Args) const;
 
 private:
   /// Certain options suppress the 'no input files' warning.
@@ -317,13 +306,6 @@ public:
   DiagnosticsEngine &getDiags() const { return Diags; }
 
   llvm::vfs::FileSystem &getVFS() const { return *VFS; }
-
-  bool getCheckInputsExist() const { return CheckInputsExist; }
-
-  void setCheckInputsExist(bool Value) { CheckInputsExist = Value; }
-
-  bool getProbePrecompiled() const { return ProbePrecompiled; }
-  void setProbePrecompiled(bool Value) { ProbePrecompiled = Value; }
 
   const char *getPrependArg() const { return PrependArg; }
   void setPrependArg(const char *Value) { PrependArg = Value; }
@@ -637,15 +619,6 @@ public:
   /// groups were parsed but extra characters remain at the end.
   static bool GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
                                 unsigned &Micro, bool &HadExtra);
-
-  /// Parse digits from a string \p Str and fulfill \p Digits with
-  /// the parsed numbers. This method assumes that the max number of
-  /// digits to look for is equal to Digits.size().
-  ///
-  /// \return True if the entire string was parsed and there are
-  /// no extra characters remaining at the end.
-  static bool GetReleaseVersion(StringRef Str,
-                                MutableArrayRef<unsigned> Digits);
   /// Compute the default -fmodule-cache-path.
   /// \return True if the system provides a default cache directory.
   static bool getDefaultModuleCachePath(SmallVectorImpl<char> &Result);

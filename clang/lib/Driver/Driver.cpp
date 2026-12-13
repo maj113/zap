@@ -114,11 +114,10 @@ Driver::Driver(StringRef DriverExecutable, StringRef TargetTriple,
       SaveTemps(SaveTempsNone), BitcodeEmbed(EmbedNone),
       CXX20HeaderType(HeaderMode_None),
       ModulesModeCXX20(false), DriverExecutable(DriverExecutable),
-      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false), CCGenDiagnostics(false),
-      CCPrintProcessStats(false),
+      SysRoot(DEFAULT_SYSROOT), DriverTitle(Title), CCPrintOptions(false),
+      CCGenDiagnostics(false), CCPrintProcessStats(false),
       TargetTriple(TargetTriple), Saver(Alloc), PrependArg(nullptr),
-      PreferredLinker(CLANG_DEFAULT_LINKER), CheckInputsExist(true),
-      ProbePrecompiled(true), SuppressMissingInputWarning(false) {
+      PreferredLinker(CLANG_DEFAULT_LINKER), SuppressMissingInputWarning(false) {
   // Provide a sane fallback if no VFS is specified.
   if (!this->VFS)
     this->VFS = llvm::vfs::getRealFileSystem();
@@ -289,44 +288,6 @@ phases::ID Driver::getFinalPhase(const ArgList &Args,
     *FinalPhaseArg = PhaseArg;
 
   return FinalPhase;
-}
-
-llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>>
-Driver::executeProgram(llvm::ArrayRef<llvm::StringRef> Args) const {
-  llvm::SmallString<64> OutputFile;
-  llvm::sys::fs::createTemporaryFile("driver-program", "txt", OutputFile,
-                                     llvm::sys::fs::OF_Text);
-  llvm::FileRemover OutputRemover(OutputFile.c_str());
-  std::optional<llvm::StringRef> Redirects[] = {
-      {""},
-      OutputFile.str(),
-      {""},
-  };
-
-  std::string ErrorMessage;
-  int SecondsToWait = 60;
-  if (std::optional<std::string> Str =
-          llvm::sys::Process::GetEnv("CLANG_TOOLCHAIN_PROGRAM_TIMEOUT")) {
-    if (!llvm::to_integer(*Str, SecondsToWait))
-      return llvm::createStringError(std::error_code(),
-                                     "CLANG_TOOLCHAIN_PROGRAM_TIMEOUT expected "
-                                     "an integer, got '" +
-                                         *Str + "'");
-    SecondsToWait = std::max(SecondsToWait, 0); // infinite
-  }
-  StringRef Executable = Args[0];
-  if (llvm::sys::ExecuteAndWait(Executable, Args, {}, Redirects, SecondsToWait,
-                                /*MemoryLimit=*/0, &ErrorMessage))
-    return llvm::createStringError(std::error_code(),
-                                   Executable + ": " + ErrorMessage);
-
-  llvm::ErrorOr<std::unique_ptr<llvm::MemoryBuffer>> OutputBuf =
-      llvm::MemoryBuffer::getFile(OutputFile.c_str());
-  if (!OutputBuf)
-    return llvm::createStringError(OutputBuf.getError(),
-                                   "Failed to read stdout of " + Executable +
-                                       ": " + OutputBuf.getError().message());
-  return std::move(*OutputBuf);
 }
 
 Arg *clang::driver::makeInputArg(DerivedArgList &Args, const OptTable &Opts,
@@ -2083,9 +2044,6 @@ void Driver::BuildUniversalActions(Compilation &C, const ToolChain &TC,
 
 bool Driver::DiagnoseInputExistence(StringRef Value, types::ID Ty,
                                     bool TypoCorrect) const {
-  if (!getCheckInputsExist())
-    return true;
-
   // stdin always exists.
   if (Value == "-")
     return true;
@@ -3601,34 +3559,6 @@ bool Driver::GetReleaseVersion(StringRef Str, unsigned &Major, unsigned &Minor,
   if (!Str.empty())
     HadExtra = true;
   return true;
-}
-
-/// Parse digits from a string \p Str and fulfill \p Digits with
-/// the parsed numbers. This method assumes that the max number of
-/// digits to look for is equal to Digits.size().
-///
-/// \return True if the entire string was parsed and there are
-/// no extra characters remaining at the end.
-bool Driver::GetReleaseVersion(StringRef Str,
-                               MutableArrayRef<unsigned> Digits) {
-  if (Str.empty())
-    return false;
-
-  unsigned CurDigit = 0;
-  while (CurDigit < Digits.size()) {
-    unsigned Digit;
-    if (Str.consumeInteger(10, Digit))
-      return false;
-    Digits[CurDigit] = Digit;
-    if (Str.empty())
-      return true;
-    if (!Str.consume_front("."))
-      return false;
-    CurDigit++;
-  }
-
-  // More digits than requested, bail out...
-  return false;
 }
 
 llvm::opt::Visibility Driver::getOptionVisibilityMask() const {

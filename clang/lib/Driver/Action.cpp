@@ -46,12 +46,6 @@ void PrecompileJobAction::anchor() {}
 PrecompileJobAction::PrecompileJobAction(Action *Input, types::ID OutputType)
     : JobAction(PrecompileJobClass, Input, OutputType) {}
 
-PrecompileJobAction::PrecompileJobAction(ActionClass Kind, Action *Input,
-                                         types::ID OutputType)
-    : JobAction(Kind, Input, OutputType) {
-  assert(isa<PrecompileJobAction>((Action*)this) && "invalid action kind");
-}
-
 void CompileJobAction::anchor() {}
 
 CompileJobAction::CompileJobAction(Action *Input, types::ID OutputType)

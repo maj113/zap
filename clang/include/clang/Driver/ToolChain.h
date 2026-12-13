@@ -221,9 +221,6 @@ protected:
 
   /// \name Utilities for implementing subclasses.
   ///@{
-  static void addSystemFrameworkInclude(const llvm::opt::ArgList &DriverArgs,
-                                        llvm::opt::ArgStringList &CC1Args,
-                                        const Twine &Path);
   static void addExternCSystemInclude(const llvm::opt::ArgList &DriverArgs,
                                       llvm::opt::ArgStringList &CC1Args,
                                       const Twine &Path);
