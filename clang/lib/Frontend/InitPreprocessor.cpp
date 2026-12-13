@@ -696,12 +696,6 @@ static void InitializePredefinedMacros(const TargetInfo &TI,
   if (LangOpts.GNUCVersion && LangOpts.CPlusPlus11)
     Builder.defineMacro("__GXX_EXPERIMENTAL_CXX0X__");
 
-  if (TI.getTriple().isOSCygMing()) {
-    // Set ABI defining macros for libstdc++ for MinGW and Cygwin, where the
-    // default in libstdc++ differs from the defaults for this target.
-    Builder.defineMacro("__GXX_TYPEINFO_EQUALITY_INLINE", "0");
-  }
-
   // Define a macro that describes the Objective-C boolean type even for C
   // and C++ since BOOL can be used from non Objective-C code.
   Builder.defineMacro("__OBJC_BOOL_IS_BOOL",

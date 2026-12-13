@@ -57,7 +57,6 @@
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
@@ -8584,26 +8583,6 @@ static void EncodeBitField(const ASTContext *Ctx, std::string& S,
   // information is not especially sensible, but we're stuck with it for
   // compatibility with GCC, although providing it breaks anything that
   // actually uses runtime introspection and wants to work on both runtimes...
-  if (Ctx->getLangOpts().ObjCRuntime.isGNUFamily()) {
-    uint64_t Offset;
-
-    if (const auto *IVD = dyn_cast<ObjCIvarDecl>(FD)) {
-      Offset = Ctx->lookupFieldBitOffset(IVD->getContainingInterface(), IVD);
-    } else {
-      const RecordDecl *RD = FD->getParent();
-      const ASTRecordLayout &RL = Ctx->getASTRecordLayout(RD);
-      Offset = RL.getFieldOffset(FD->getFieldIndex());
-    }
-
-    S += llvm::utostr(Offset);
-
-    if (const auto *ET = T->getAsCanonical<EnumType>())
-      S += ObjCEncodingForEnumDecl(Ctx, ET->getDecl());
-    else {
-      const auto *BT = T->castAs<BuiltinType>();
-      S += getObjCEncodingForPrimitiveType(Ctx, BT);
-    }
-  }
   S += llvm::utostr(FD->getBitWidthValue());
 }
 

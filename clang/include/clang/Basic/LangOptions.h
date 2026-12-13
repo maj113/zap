@@ -18,7 +18,6 @@
 #include "clang/Basic/CommentOptions.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangStandard.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/TargetCXXABI.h"
 #include "clang/Basic/Visibility.h"
 #include "llvm/ADT/FloatingPointMode.h"
@@ -401,8 +400,6 @@ public:
   /// Paths to special case list files specifying which entities
   /// (files, functions) should or should not be instrumented.
   std::vector<std::string> ProfileListFiles;
-
-  clang::ObjCRuntime ObjCRuntime;
 
   CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;
 

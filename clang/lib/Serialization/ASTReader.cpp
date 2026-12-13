@@ -52,7 +52,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PragmaKinds.h"
 #include "clang/Basic/SourceLocation.h"
@@ -340,11 +339,6 @@ static bool checkLanguageOptions(const LangOptions &LangOpts,
   if (ExistingLangOpts.ModuleFeatures != LangOpts.ModuleFeatures) {
     return diagnoseLanguageOptionValueMismatch(Diags, "module features",
                                                ModuleFilename);
-  }
-
-  if (ExistingLangOpts.ObjCRuntime != LangOpts.ObjCRuntime) {
-    return diagnoseLanguageOptionValueMismatch(
-        Diags, "target Objective-C runtime", ModuleFilename);
   }
 
   if (ExistingLangOpts.CommentOpts.BlockCommandNames !=
@@ -6262,10 +6256,6 @@ bool ASTReader::ParseLanguageOptions(const RecordData &Record,
 
   for (unsigned N = Record[Idx++]; N; --N)
     LangOpts.ModuleFeatures.push_back(ReadString(Record, Idx));
-
-  ObjCRuntime::Kind runtimeKind = (ObjCRuntime::Kind) Record[Idx++];
-  VersionTuple runtimeVersion = ReadVersionTuple(Record, Idx);
-  LangOpts.ObjCRuntime = ObjCRuntime(runtimeKind, runtimeVersion);
 
   LangOpts.CurrentModule = ReadString(Record, Idx);
 

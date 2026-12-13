@@ -29,7 +29,6 @@
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Module.h"
-#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/TargetInfo.h"
@@ -824,8 +823,7 @@ bool Decl::canBeWeakImported(bool &IsDefinition) const {
 
   }
   // Objective-C classes, if this is the non-fragile runtime.
-  if (isa<ObjCInterfaceDecl>(this) &&
-             getASTContext().getLangOpts().ObjCRuntime.hasWeakClassImport()) {
+  if (isa<ObjCInterfaceDecl>(this)) {
     return true;
   }
   // Nothing else.
