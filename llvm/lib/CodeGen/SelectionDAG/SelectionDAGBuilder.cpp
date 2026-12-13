@@ -91,7 +91,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/Casting.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/InstructionCost.h"
@@ -115,8 +114,6 @@ using namespace SwitchCG;
 /// LimitFloatPrecision - Generate low-precision inline sequences for
 /// some float libcalls (6, 8 or 12 bits); 0 generates none.
 static const unsigned &LimitFloatPrecision = BackendOpts.LimitFloatPrecision;
-
-static constexpr bool InsertAssertAlign = true;
 
 // The case probability threshold for peeling the case from a switch statement.
 static constexpr unsigned SwitchPeelThreshold = 66;
@@ -5529,7 +5526,7 @@ SDValue SelectionDAGBuilder::handleTargetIntrinsicRet(const CallBase &I,
   if (I.getType()->isVoidTy())
     return Result;
 
-  if (MaybeAlign Alignment = I.getRetAlign(); InsertAssertAlign && Alignment) {
+  if (MaybeAlign Alignment = I.getRetAlign()) {
     // Insert `assertalign` node if there's an alignment.
     Result = DAG.getAssertAlign(getCurSDLoc(), Result, Alignment.valueOrOne());
   } else if (!isa<VectorType>(I.getType())) {

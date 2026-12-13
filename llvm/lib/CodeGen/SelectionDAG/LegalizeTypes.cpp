@@ -15,175 +15,11 @@
 #include "LegalizeTypes.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/IR/DataLayout.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 using namespace llvm;
 
 #define DEBUG_TYPE "legalize-types"
-
-static constexpr bool EnableExpensiveChecks = false;
-
-/// Do extensive, expensive, basic correctness checking.
-void DAGTypeLegalizer::PerformExpensiveChecks() {
-  // If a node is not processed, then none of its values should be mapped by any
-  // of PromotedIntegers, ExpandedIntegers, ..., ReplacedValues.
-
-  // If a node is processed, then each value with an illegal type must be mapped
-  // by exactly one of PromotedIntegers, ExpandedIntegers, ..., ReplacedValues.
-  // Values with a legal type may be mapped by ReplacedValues, but not by any of
-  // the other maps.
-
-  // Note that these invariants may not hold momentarily when processing a node:
-  // the node being processed may be put in a map before being marked Processed.
-
-  // Note that it is possible to have nodes marked NewNode in the DAG.  This can
-  // occur in two ways.  Firstly, a node may be created during legalization but
-  // never passed to the legalization core.  This is usually due to the implicit
-  // folding that occurs when using the DAG.getNode operators.  Secondly, a new
-  // node may be passed to the legalization core, but when analyzed may morph
-  // into a different node, leaving the original node as a NewNode in the DAG.
-  // A node may morph if one of its operands changes during analysis.  Whether
-  // it actually morphs or not depends on whether, after updating its operands,
-  // it is equivalent to an existing node: if so, it morphs into that existing
-  // node (CSE).  An operand can change during analysis if the operand is a new
-  // node that morphs, or it is a processed value that was mapped to some other
-  // value (as recorded in ReplacedValues) in which case the operand is turned
-  // into that other value.  If a node morphs then the node it morphed into will
-  // be used instead of it for legalization, however the original node continues
-  // to live on in the DAG.
-  // The conclusion is that though there may be nodes marked NewNode in the DAG,
-  // all uses of such nodes are also marked NewNode: the result is a fungus of
-  // NewNodes growing on top of the useful nodes, and perhaps using them, but
-  // not used by them.
-
-  // If a value is mapped by ReplacedValues, then it must have no uses, except
-  // by nodes marked NewNode (see above).
-
-  // The final node obtained by mapping by ReplacedValues is not marked NewNode.
-  // Note that ReplacedValues should be applied iteratively.
-
-  // Note that the ReplacedValues map may also map deleted nodes (by iterating
-  // over the DAG we never dereference deleted nodes).  This means that it may
-  // also map nodes marked NewNode if the deallocated memory was reallocated as
-  // another node, and that new node was not seen by the LegalizeTypes machinery
-  // (for example because it was created but not used).  In general, we cannot
-  // distinguish between new nodes and deleted nodes.
-  SmallVector<SDNode*, 16> NewNodes;
-  for (SDNode &Node : DAG.allnodes()) {
-    // Remember nodes marked NewNode - they are subject to extra checking below.
-    if (Node.getNodeId() == NewNode)
-      NewNodes.push_back(&Node);
-
-    for (unsigned i = 0, e = Node.getNumValues(); i != e; ++i) {
-      SDValue Res(&Node, i);
-      bool Failed = false;
-      // Don't create a value in map.
-      auto ResId = ValueToIdMap.lookup(Res);
-
-      unsigned Mapped = 0;
-      if (ResId) {
-        auto I = ReplacedValues.find(ResId);
-        if (I != ReplacedValues.end()) {
-          Mapped |= 1;
-          // Check that remapped values are only used by nodes marked NewNode.
-          for (SDUse &U : Node.uses())
-            if (U.getResNo() == i)
-              assert(U.getUser()->getNodeId() == NewNode &&
-                     "Remapped value has non-trivial use!");
-
-          // Check that the final result of applying ReplacedValues is not
-          // marked NewNode.
-          auto NewValId = I->second;
-          I = ReplacedValues.find(NewValId);
-          while (I != ReplacedValues.end()) {
-            NewValId = I->second;
-            I = ReplacedValues.find(NewValId);
-          }
-          SDValue NewVal = getSDValue(NewValId);
-          (void)NewVal;
-          assert(NewVal.getNode()->getNodeId() != NewNode &&
-                 "ReplacedValues maps to a new node!");
-        }
-        if (PromotedIntegers.count(ResId))
-          Mapped |= 2;
-        if (SoftenedFloats.count(ResId))
-          Mapped |= 4;
-        if (ScalarizedVectors.count(ResId))
-          Mapped |= 8;
-        if (ExpandedIntegers.count(ResId))
-          Mapped |= 16;
-        if (SplitVectors.count(ResId))
-          Mapped |= 64;
-        if (WidenedVectors.count(ResId))
-          Mapped |= 128;
-        if (SoftPromotedHalfs.count(ResId))
-          Mapped |= 256;
-      }
-
-      if (Node.getNodeId() != Processed) {
-        // Since we allow ReplacedValues to map deleted nodes, it may map nodes
-        // marked NewNode too, since a deleted node may have been reallocated as
-        // another node that has not been seen by the LegalizeTypes machinery.
-        if ((Node.getNodeId() == NewNode && Mapped > 1) ||
-            (Node.getNodeId() != NewNode && Mapped != 0)) {
-          dbgs() << "Unprocessed value in a map!";
-          Failed = true;
-        }
-      } else if (isTypeLegal(Res.getValueType()) || IgnoreNodeResults(&Node)) {
-        if (Mapped > 1) {
-          dbgs() << "Value with legal type was transformed!";
-          Failed = true;
-        }
-      } else {
-        if (Mapped == 0) {
-          SDValue NodeById = IdToValueMap.lookup(ResId);
-          // It is possible the node has been remapped to another node and had
-          // its Id updated in the Value to Id table. The node it remapped to
-          // may not have been processed yet. Look up the Id in the Id to Value
-          // table and re-check the Processed state. If the node hasn't been
-          // remapped we'll get the same state as we got earlier.
-          if (NodeById->getNodeId() == Processed) {
-            dbgs() << "Processed value not in any map!";
-            Failed = true;
-          }
-        } else if (Mapped & (Mapped - 1)) {
-          dbgs() << "Value in multiple maps!";
-          Failed = true;
-        }
-      }
-
-      if (Failed) {
-        if (Mapped & 1)
-          dbgs() << " ReplacedValues";
-        if (Mapped & 2)
-          dbgs() << " PromotedIntegers";
-        if (Mapped & 4)
-          dbgs() << " SoftenedFloats";
-        if (Mapped & 8)
-          dbgs() << " ScalarizedVectors";
-        if (Mapped & 16)
-          dbgs() << " ExpandedIntegers";
-        if (Mapped & 64)
-          dbgs() << " SplitVectors";
-        if (Mapped & 128)
-          dbgs() << " WidenedVectors";
-        if (Mapped & 256)
-          dbgs() << " SoftPromoteHalfs";
-        dbgs() << "\n";
-        llvm_unreachable(nullptr);
-      }
-    }
-  }
-
-#ifndef NDEBUG
-  // Checked that NewNodes are only used by other NewNodes.
-  for (SDNode *N : NewNodes) {
-    for (SDNode *U : N->users())
-      assert(U->getNodeId() == NewNode && "NewNode used by non-NewNode!");
-  }
-#endif
-}
 
 /// This is the main entry point for the type legalizer. This does a top-down
 /// traversal of the dag, legalizing types as it goes. Returns "true" if it made
@@ -215,11 +51,6 @@ bool DAGTypeLegalizer::run() {
 
   // Now that we have a set of nodes to process, handle them all.
   while (!Worklist.empty()) {
-#ifndef EXPENSIVE_CHECKS
-    if (EnableExpensiveChecks)
-#endif
-      PerformExpensiveChecks();
-
     SDNode *N = Worklist.pop_back_val();
     assert(N->getNodeId() == ReadyToProcess &&
            "Node should be ready if on worklist!");
@@ -408,11 +239,6 @@ NodeDone:
         Worklist.push_back(User);
     }
   }
-
-#ifndef EXPENSIVE_CHECKS
-  if (EnableExpensiveChecks)
-#endif
-    PerformExpensiveChecks();
 
   // If the root changed (e.g. it was a dead load) update the root.
   DAG.setRoot(Dummy.getValue());
