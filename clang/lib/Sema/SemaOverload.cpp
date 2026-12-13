@@ -6173,12 +6173,13 @@ diagnoseNoViableConversion(Sema &SemaRef, SourceLocation Loc, Expr *&From,
     // The user probably meant to invoke the given explicit
     // conversion; use it.
     QualType ConvTy = Conversion->getConversionType().getNonReferenceType();
-    std::string TypeStr;
-    ConvTy.getAsStringInternal(TypeStr, SemaRef.getPrintingPolicy());
+    SmallString<64> Cast("static_cast<");
+    llvm::raw_svector_ostream CastOS(Cast);
+    ConvTy.print(CastOS, SemaRef.getPrintingPolicy());
+    CastOS << ">(";
 
     Converter.diagnoseExplicitConv(SemaRef, Loc, T, ConvTy)
-        << FixItHint::CreateInsertion(From->getBeginLoc(),
-                                      "static_cast<" + TypeStr + ">(")
+        << FixItHint::CreateInsertion(From->getBeginLoc(), Cast)
         << FixItHint::CreateInsertion(
                SemaRef.getLocForEndOfToken(From->getEndLoc()), ")");
     Converter.noteExplicitConv(SemaRef, Conversion, ConvTy);

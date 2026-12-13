@@ -2481,22 +2481,6 @@ void QualType::print(const Type *ty, Qualifiers qs,
   TypePrinter(policy, Indentation).print(ty, qs, OS, PH);
 }
 
-void QualType::getAsStringInternal(std::string &Str,
-                                   const PrintingPolicy &Policy) const {
-  return getAsStringInternal(splitAccordingToPolicy(*this, Policy), Str,
-                             Policy);
-}
-
-void QualType::getAsStringInternal(const Type *ty, Qualifiers qs,
-                                   std::string &buffer,
-                                   const PrintingPolicy &policy) {
-  SmallString<256> Buf;
-  llvm::raw_svector_ostream StrOS(Buf);
-  TypePrinter(policy).print(ty, qs, StrOS, buffer);
-  std::string str = std::string(StrOS.str());
-  buffer.swap(str);
-}
-
 raw_ostream &clang::operator<<(raw_ostream &OS, QualType QT) {
   SplitQualType S = QT.split();
   TypePrinter(LangOptions()).print(S.Ty, S.Quals, OS, /*PlaceHolder=*/"");

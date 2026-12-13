@@ -848,16 +848,16 @@ std::string PredefinedExpr::ComputeName(PredefinedIdentKind IK,
     // decltype expression. Otherwise print the real type when this is
     // not a constructor or destructor.
     if (isLambdaMethod(FD))
-      Proto = "auto " + Proto;
+      Out << "auto " << Proto;
     else if (FT && FT->getReturnType()->getAs<DecltypeType>())
       FT->getReturnType()
           ->getAs<DecltypeType>()
           ->getUnderlyingType()
-          .getAsStringInternal(Proto, Policy);
+          .print(Out, Policy, Proto);
     else if (!isa<CXXConstructorDecl>(FD) && !isa<CXXDestructorDecl>(FD))
-      AFT->getReturnType().getAsStringInternal(Proto, Policy);
-
-    Out << Proto;
+      AFT->getReturnType().print(Out, Policy, Proto);
+    else
+      Out << Proto;
 
     return std::string(Name);
   }

@@ -5756,13 +5756,6 @@ ParsedType Sema::CreateParsedType(QualType T, TypeSourceInfo *TInfo) {
   return ParsedType::make(QualType(LocT, 0));
 }
 
-void LocInfoType::getAsStringInternal(std::string &Str,
-                                      const PrintingPolicy &Policy) const {
-  llvm_unreachable("LocInfoType leaked into the type system; an opaque TypeTy*"
-         " was used directly instead of getting the QualType through"
-         " GetTypeFromParser");
-}
-
 TypeResult Sema::ActOnTypeName(Declarator &D) {
   // C99 6.7.6: Type names have no identifier.  This is already validated by
   // the parser.
