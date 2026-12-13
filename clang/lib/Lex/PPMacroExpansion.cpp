@@ -38,6 +38,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/Path.h"
@@ -809,14 +810,14 @@ static void ComputeDATE_TIME(SourceLocation &DATELoc, size_t &DATETokLen,
     return;
   }
 
-  time_t TT;
-  std::tm *TM;
+  std::tm Time;
+  std::tm *TM = &Time;
   if (PP.getPreprocessorOpts().SourceDateEpoch) {
-    TT = *PP.getPreprocessorOpts().SourceDateEpoch;
-    TM = std::gmtime(&TT);
-  } else {
-    TT = std::time(nullptr);
-    TM = std::localtime(&TT);
+    if (!llvm::sys::utcCalendarTime(*PP.getPreprocessorOpts().SourceDateEpoch,
+                                    Time))
+      TM = nullptr;
+  } else if (!llvm::sys::localCalendarTime(llvm::sys::currentTime(), Time)) {
+    TM = nullptr;
   }
 
   static const char * const Months[] = {
@@ -1445,10 +1446,12 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
 
     // Requested regular __TIMESTAMP__ initialization.
     if (getPreprocessorOpts().InitDateTimeMacros == DateTimeInitKind::Default) {
+      std::tm Time;
       const std::tm *TM = nullptr;
       if (getPreprocessorOpts().SourceDateEpoch) {
-        time_t TT = *getPreprocessorOpts().SourceDateEpoch;
-        TM = std::gmtime(&TT);
+        if (llvm::sys::utcCalendarTime(*getPreprocessorOpts().SourceDateEpoch,
+                                       Time))
+          TM = &Time;
       } else {
         // Get the file that we are lexing out of.  If we're currently lexing
         // from a macro, dig into the include stack.
@@ -1456,8 +1459,9 @@ void Preprocessor::ExpandBuiltinMacro(Token &Tok) {
         if (PreprocessorLexer *TheLexer = getCurrentFileLexer())
           CurFile = SourceMgr.getFileEntryForID(TheLexer->getFileID());
         if (CurFile) {
-          time_t TT = CurFile->getModificationTime();
-          TM = localtime(&TT);
+          if (llvm::sys::localCalendarTime(CurFile->getModificationTime(),
+                                           Time))
+            TM = &Time;
         }
       }
       if (TM) {
