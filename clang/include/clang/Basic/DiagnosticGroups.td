@@ -1598,7 +1598,6 @@ def MisExpect : DiagGroup<"misexpect">;
 def SanitizeAddressRemarks : DiagGroup<"sanitize-address">;
 
 // Issues with serialized diagnostics.
-def SerializedDiagnostics : DiagGroup<"serialized-diagnostics">;
 
 // Warnings which cause linking of the runtime libraries like
 // libc and the CRT to be skipped.

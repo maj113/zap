@@ -22,10 +22,8 @@
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/Version.h"
 #include "clang/Config/config.h"
-#include "clang/Frontend/ChainedDiagnosticConsumer.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Frontend/FrontendActions.h"
-#include "clang/Frontend/SerializedDiagnosticPrinter.h"
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "clang/Frontend/Utils.h"
 #include "clang/Lex/HeaderSearch.h"
@@ -270,21 +268,6 @@ void CompilerInstance::createVirtualFileSystem(
 }
 
 // Diagnostics
-static void SetupSerializedDiagnostics(DiagnosticOptions &DiagOpts,
-                                       DiagnosticsEngine &Diags,
-                                       StringRef OutputFile) {
-  auto SerializedConsumer =
-      clang::serialized_diags::create(OutputFile, DiagOpts);
-
-  if (Diags.ownsClient()) {
-    Diags.setClient(new ChainedDiagnosticConsumer(
-        Diags.takeClient(), std::move(SerializedConsumer)));
-  } else {
-    Diags.setClient(new ChainedDiagnosticConsumer(
-        Diags.getClient(), std::move(SerializedConsumer)));
-  }
-}
-
 void CompilerInstance::createDiagnostics(DiagnosticConsumer *Client,
                                          bool ShouldOwnClient) {
   DiagnosticOptions &Opts = getDiagnosticOpts();
@@ -296,9 +279,6 @@ void CompilerInstance::createDiagnostics(DiagnosticConsumer *Client,
     Diags->setClient(Client, ShouldOwnClient);
   } else
     Diags->setClient(new TextDiagnosticPrinter(llvm::errs(), Opts));
-
-  if (!Opts.DiagnosticSerializationFile.empty())
-    SetupSerializedDiagnostics(Opts, *Diags, Opts.DiagnosticSerializationFile);
 
   // Configure our handling of diagnostics.
   ProcessWarningOptions(*Diags, Opts, getVirtualFileSystem());
