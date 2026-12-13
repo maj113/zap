@@ -62,6 +62,16 @@ template <typename KeyT, typename ValueT> struct DenseMapPair {
     return P(first, second);
   }
 
+  /// To a two-element std::tuple of references to first and second, so that
+  /// std::tie(A, B) = Pair assigns them as from a std::pair.
+  template <typename T,
+            typename = enable_if_t<IsTuple<T> &&
+                                   std::tuple_size<T>::value == 2 &&
+                                   is_constructible_v<T, KeyT &, ValueT &>>>
+  operator T() {
+    return T(first, second);
+  }
+
   friend bool operator==(const DenseMapPair &LHS, const DenseMapPair &RHS) {
     return LHS.first == RHS.first && LHS.second == RHS.second;
   }

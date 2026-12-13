@@ -16,7 +16,9 @@
 
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include <cstddef>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
+#include <initializer_list>
 
 namespace llvm {
 
@@ -77,7 +79,8 @@ public:
       SizeNeeded += Ref.size();
     this->resize_for_overwrite(SizeNeeded);
     for (const StringRef &Ref : Refs) {
-      std::copy(Ref.begin(), Ref.end(), this->begin() + CurrentSize);
+      if (!Ref.empty())
+        __builtin_memcpy(this->begin() + CurrentSize, Ref.data(), Ref.size());
       CurrentSize += Ref.size();
     }
     assert(CurrentSize == this->size());
@@ -279,8 +282,12 @@ public:
   /// Implicit conversion to StringRef.
   operator StringRef() const { return str(); }
 
-  explicit operator std::string() const {
-    return std::string(this->data(), this->size());
+  /// To a std::string.
+  template <typename String,
+            typename = enable_if_t<detail::IsCharString<String> &&
+                                   !detail::IsCharStringView<String>>>
+  explicit operator String() const {
+    return String(this->data(), this->size());
   }
 
   // Extra operators.
