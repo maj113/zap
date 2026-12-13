@@ -965,15 +965,15 @@ Constant *ConstantInt::getBool(Type *Ty, bool V) {
 /// (LLVMContextImpl::ThreadConstantCache).
 static LLVMContextImpl::ThreadConstantCache &
 threadConstants(LLVMContextImpl *C) {
-  static thread_local LLVMContextImpl *CacheContext = nullptr;
-  static thread_local unsigned CacheEpoch = 0;
+  // The epoch names one context's phase: a context at the address of a
+  // destroyed one does not reuse that one's cache.
+  static thread_local uint64_t CacheEpoch = 0;
   static thread_local LLVMContextImpl::ThreadConstantCache *Cache = nullptr;
-  if (CacheContext != C || CacheEpoch != C->Concurrency.Epoch) {
+  if (CacheEpoch != C->Concurrency.Epoch) {
     ConcurrentContextGuard Guard(C->Concurrency);
     C->ThreadConstantCaches.push_back(
         std::make_unique<LLVMContextImpl::ThreadConstantCache>());
     Cache = C->ThreadConstantCaches.back().get();
-    CacheContext = C;
     CacheEpoch = C->Concurrency.Epoch;
   }
   return *Cache;

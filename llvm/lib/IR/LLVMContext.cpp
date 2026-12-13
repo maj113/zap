@@ -123,7 +123,8 @@ void LLVMContext::setConcurrent(
   if (Concurrent == pImpl->Concurrency.Concurrent)
     return;
   if (Concurrent) {
-    ++pImpl->Concurrency.Epoch;
+    static std::atomic<uint64_t> LastEpoch{0};
+    pImpl->Concurrency.Epoch = ++LastEpoch;
     ++ConcurrentContextCount;
   } else {
     --ConcurrentContextCount;
