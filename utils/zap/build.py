@@ -10,7 +10,7 @@ clang-cl from the workflow's bootstrap release (toolchain-2026.11.30.2), Release
 code generation options (-enable-ipra, -x86-ipra-nocsr=false, -x86-function-alignment=1, -x86-internal-cc and
 lld-link's /OPT:LLDBRANCHRELAX). It builds clang, lld, llvm-ar and llvm-profdata in BUILD_DIR/build and
 installs a toolchain into BUILD_DIR/toolchain: bin/ with every driver name the reference app and the release use (clang,
-clang++, clang-cl, lld-link, ld.lld, llvm-ar, llvm-lib: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
+clang++, clang-cl, lld-link, ld.lld, llvm-ar: hard links to clang.exe, lld.exe and llvm-ar.exe, plus
 llvm-profdata.exe), clang's resource headers (the release's components core, x86, arm-common, aarch64, windows,
 utility) under lib/clang/<version>/include, and the licences. utils/zap/identity.py builds the reference app with it. Then it
 runs audit_imports.py (the import tables name only ntdll, kernel32 and kernelbase) and check_loads.py (every tool's
@@ -56,7 +56,7 @@ HEADER_COMPONENTS = ["core", "x86", "arm-common", "aarch64", "windows", "utility
 TOOLS = {
     "clang.exe": "clang.exe", "clang++.exe": "clang.exe", "clang-cl.exe": "clang.exe",
     "lld-link.exe": "lld.exe", "ld.lld.exe": "lld.exe",
-    "llvm-ar.exe": "llvm-ar.exe", "llvm-lib.exe": "llvm-ar.exe",
+    "llvm-ar.exe": "llvm-ar.exe",
     "llvm-profdata.exe": "llvm-profdata.exe",
 }
 LLVM_OPTIONS = ("-mllvm -enable-ipra -mllvm -x86-ipra-nocsr=false -mllvm -x86-function-alignment=1 "

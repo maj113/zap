@@ -17,7 +17,10 @@
 #include "llvm/BinaryFormat/Magic.h"
 #include "llvm/Object/Archive.h"
 #include "llvm/Object/ArchiveWriter.h"
+#include "llvm/Object/COFFImportFile.h"
+#include "llvm/Object/COFFModuleDefinition.h"
 #include "llvm/Object/SymbolicFile.h"
+#include "llvm/Object/WindowsMachineFlag.h"
 #include "llvm/Support/Chrono.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/ConvertUTF.h"
@@ -37,7 +40,6 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
-#include "llvm/ToolDrivers/llvm-lib/LibDriver.h"
 
 #if !defined(_MSC_VER) && !defined(__MINGW32__)
 #include <unistd.h>
@@ -58,21 +60,11 @@ static StringRef ToolName;
 // The basename of this program.
 static StringRef Stem;
 
-static void printRanLibHelp(StringRef ToolName) {
-  outs() << "OVERVIEW: LLVM ranlib\n\n"
-         << "Generate an index for archives\n\n"
-         << "USAGE: " + ToolName + " archive...\n\n"
-         << "OPTIONS:\n"
-         << "  -h --help             - Display available options\n"
-         << "  -V --version          - Display the version of this program\n"
-         << "  -D                    - Use zero for timestamps and uids/gids "
-            "(default)\n"
-         << "  -U                    - Use actual timestamps and uids/gids\n";
-}
-
 static void printArHelp(StringRef ToolName) {
   const char ArOptions[] =
       R"(OPTIONS:
+  --def=<file>          - write the COFF import library of a module-definition
+                          file to <archive>
   --format              - archive format to create
     =default            -   default
     =gnu                -   gnu
@@ -81,6 +73,9 @@ static void printArHelp(StringRef ToolName) {
     =coff               -   coff
   --plugin=<string>     - ignored for compatibility
   -h --help             - display this help and exit
+  --machine             - the machine of a --def import library
+    =x86-64             -   x86-64
+    =arm64              -   AArch64
   --output              - the directory to extract archive members to
   --rsp-quoting         - quoting style for response files
     =posix              -   posix
@@ -95,7 +90,7 @@ OPERATIONS:
   p - print contents of [files] found in the archive
   q - quick append [files] to the archive
   r - replace or insert [files] into the archive
-  s - act as ranlib
+  s - create an archive index
   t - display list of files in archive
   x - extract [files] from the archive
 
@@ -112,7 +107,7 @@ MODIFIERS:
   [o] - preserve original dates
   [O] - display member offsets
   [P] - use full names when matching (implied for thin archives)
-  [s] - create an archive index (cf. ranlib)
+  [s] - create an archive index
   [S] - do not build a symbol table
   [T] - deprecated, use --thin instead
   [u] - update only [files] newer than archive contents
@@ -125,17 +120,14 @@ MODIFIERS:
          << "USAGE: " + ToolName +
                 " [options] [-]<operation>[modifiers] [relpos] "
                 "[count] <archive> [files]\n"
-         << "       " + ToolName + " -M [< mri-script]\n\n";
+         << "       " + ToolName + " -M [< mri-script]\n"
+         << "       " + ToolName +
+                " --def=<file> --machine=<machine> <archive>\n\n";
 
   outs() << ArOptions;
 }
 
-static void printHelpMessage() {
-  if (Stem.contains_insensitive("ranlib"))
-    printRanLibHelp(Stem);
-  else if (Stem.contains_insensitive("ar"))
-    printArHelp(Stem);
-}
+static void printHelpMessage() { printArHelp(Stem); }
 
 static unsigned MRILineNumber;
 static bool ParsingMRIScript;
@@ -192,7 +184,7 @@ namespace {
 enum Format {
   Default,
   GNU,
-  COFF,
+  COFFArchive,
   BSD,
   DARWIN,
   Unknown
@@ -994,7 +986,7 @@ static void performWriteOperation(ArchiveOperation Operation,
   case GNU:
     Kind = object::Archive::K_GNU;
     break;
-  case COFF:
+  case COFFArchive:
     Kind = object::Archive::K_COFF;
     break;
   case BSD:
@@ -1239,9 +1231,35 @@ static cl::TokenizerCallback getRspQuoting(ArrayRef<const char *> ArgsArr) {
   return Ret;
 }
 
+// Writes the COFF import library of the module-definition file DefPath to
+// OutputPath, as lib.exe /def did.
+static int writeDefImportLibrary(StringRef DefPath, StringRef MachineName,
+                                 StringRef OutputPath) {
+  // lib.exe's names of the two machines.
+  COFF::MachineTypes Machine = getMachineType(
+      MachineName == "x86-64" ? "x64" : MachineName == "arm64" ? "arm64" : "");
+  if (!Machine)
+    fail("--def needs --machine=x86-64 or --machine=arm64");
+  ErrorOr<std::unique_ptr<MemoryBuffer>> MB =
+      MemoryBuffer::getFile(DefPath, /*IsText=*/true);
+  failIfError(MB.getError(), DefPath);
+  if (!(*MB)->getBufferSize())
+    fail(DefPath + ": definition file empty");
+  Expected<COFFModuleDefinition> Def =
+      parseCOFFModuleDefinition(**MB, Machine, /*MingwDef=*/false);
+  if (!Def)
+    failIfError(Def.takeError(), DefPath);
+  failIfError(writeImportLibrary(Def->OutputFile, OutputPath, Def->Exports,
+                                 Machine, /*MinGW=*/false),
+              OutputPath);
+  return 0;
+}
+
 static int ar_main(int argc, char **argv) {
   SmallVector<const char *, 0> Argv(argv + 1, argv + argc);
   StringSaver Saver(Alloc);
+  const char *DefFile = nullptr;
+  StringRef MachineName;
 
   cl::ExpandResponseFiles(Saver, getRspQuoting(ArrayRef(argv, argc)), Argv);
 
@@ -1283,7 +1301,7 @@ static int ar_main(int argc, char **argv) {
                        .Case("gnu", GNU)
                        .Case("darwin", DARWIN)
                        .Case("bsd", BSD)
-                       .Case("coff", COFF)
+                       .Case("coff", COFFArchive)
                        .Default(Unknown);
       if (FormatType == Unknown)
         fail(std::string("Invalid format ") + Match);
@@ -1295,6 +1313,16 @@ static int ar_main(int argc, char **argv) {
       continue;
     }
 
+    if ((Match = matchFlagWithArg("def", ArgIt, Argv))) {
+      DefFile = Match;
+      continue;
+    }
+
+    if ((Match = matchFlagWithArg("machine", ArgIt, Argv))) {
+      MachineName = Match;
+      continue;
+    }
+
     if (matchFlagWithArg("plugin", ArgIt, Argv) ||
         matchFlagWithArg("rsp-quoting", ArgIt, Argv))
       continue;
@@ -1302,47 +1330,14 @@ static int ar_main(int argc, char **argv) {
     Options += *ArgIt + 1;
   }
 
+  // With --def, the one word that is not an option is the import library.
+  if (DefFile) {
+    if (Options.empty() || !PositionalArgs.empty())
+      badUsage("--def takes one archive name");
+    return writeDefImportLibrary(DefFile, MachineName, Options);
+  }
+
   return performOperation(parseCommandLine());
-}
-
-static int ranlib_main(int argc, char **argv) {
-  std::vector<StringRef> Archives;
-
-  for (int i = 1; i < argc; ++i) {
-    StringRef arg(argv[i]);
-    if (handleGenericOption(arg)) {
-      return 0;
-    } else if (arg.consume_front("-")) {
-      // Handle the -D/-U flag
-      while (!arg.empty()) {
-        if (arg.front() == 'D') {
-          Deterministic = true;
-        } else if (arg.front() == 'U') {
-          Deterministic = false;
-        } else if (arg.front() == 'h') {
-          printHelpMessage();
-          return 0;
-        } else if (arg.front() == 'V') {
-          cl::PrintVersionMessage();
-          return 0;
-        } else {
-          // TODO: GNU ranlib also supports a -t flag
-          fail("Invalid option: '-" + arg + "'");
-        }
-        arg = arg.drop_front(1);
-      }
-    } else {
-      Archives.push_back(arg);
-    }
-  }
-
-  for (StringRef Archive : Archives) {
-    ArchiveName = Archive.str();
-    performOperation(CreateSymTab);
-  }
-  if (Archives.empty())
-    badUsage("an archive name must be specified");
-  return 0;
 }
 
 int llvm_ar_main(int argc, char **argv, const llvm::ToolContext &) {
@@ -1353,22 +1348,5 @@ int llvm_ar_main(int argc, char **argv, const llvm::ToolContext &) {
   llvm::InitializeAllAsmParsers();
 
   Stem = sys::path::stem(ToolName);
-  auto Is = [](StringRef Tool) {
-    // We need to recognize the following filenames.
-    //
-    // Lib.exe -> lib (see D44808, MSBuild runs Lib.exe)
-    // arm-pokymllib32-linux-gnueabi-llvm-ar-10 -> ar
-    auto I = Stem.rfind_insensitive(Tool);
-    return I != StringRef::npos &&
-           (I + Tool.size() == Stem.size() || !isAlnum(Stem[I + Tool.size()]));
-  };
-
-  if (Is("ranlib"))
-    return ranlib_main(argc, argv);
-  if (Is("lib"))
-    return libDriverMain(ArrayRef(argv, argc));
-  if (Is("ar"))
-    return ar_main(argc, argv);
-
-  fail("not ranlib, ar or lib");
+  return ar_main(argc, argv);
 }

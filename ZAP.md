@@ -125,7 +125,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `utils/zap` | `closure.py`, `size.py`, `build.py` and `identity.py`. |
 | `llvm/CMakeLists.txt`, `llvm/cmake` | The build: projects clang and lld, runtime compiler-rt, targets X86 and AArch64. Options for deleted features, tests, docs, bindings, plugins, the libLLVM/LLVM-C dylibs, llvm-config, module maps and MLGO are gone. |
 | `llvm/include/llvm/Config` | Generated configuration headers (`config.h`, `llvm-config.h`, `Targets.def`, ...). |
-| `llvm/tools/llvm-ar` | The archiver (`ar`, `ranlib`, `lib` modes): symbol tables for bitcode archives (full LTO). the reference app's build runs `llvm-ar` (ELF) and `llvm-lib` (COFF, including `/DEF` import libraries). The dlltool mode is gone. |
+| `llvm/tools/llvm-ar` | The archiver, one syntax for every format: symbol tables for bitcode archives (full LTO), COFF archives by the inputs' kind or `--format=coff`, COFF import libraries from a `.def` (`--def`, `--machine`). the reference app's build runs it for every static and import library. The ranlib, lib and dlltool modes are gone. |
 | `llvm/tools/llvm-profdata` | Merges `.profraw` into `.profdata` for PGO (Zap's own optimised build). Instrumentation profiles only (ZapMiddle cut it). |
 | `llvm/tools/llvm-driver` | Optional multicall binary (`LLVM_TOOL_LLVM_DRIVER_BUILD`) that links clang, lld and llvm-ar into one executable: the starting point for Phase 4's single toolchain binary. |
 | `llvm/utils/TableGen` | `llvm-tblgen` and `llvm-min-tblgen`: generate the target, intrinsic and option tables at build time. Stays until Phase 2 decides on pre-generated tables. Emitters of deleted targets and features are gone. |
@@ -148,7 +148,7 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `Frontend/HLSL` | HLSL resources, root signatures and semantic signatures used by clang's HLSL AST, Parse, Sema and CodeGen; Phase 2 with HLSL. Root-signature metadata is deleted. |
 | `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
-| `ToolDrivers/llvm-lib` | `lld-link /lib` and `llvm-lib`: the COFF librarian. |
+| `ToolDrivers/llvm-lib` | `lld-link /lib` only, until ZapLld removes that mode; then deleted. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
 | `WindowsManifest` | Manifest merging in lld-link (`/manifest:embed`). |
 | `WindowsResource` (headers) | `.res` to COFF conversion in lld-link. |
@@ -240,6 +240,15 @@ the reference app's rules (D:/the reference app/AGENTS.md).
    Zap's own build used.
 5. **Startup.** Cold and warm process start are measured against upstream clang and lld on every
    change.
+6. **Command lines.** Zap keeps no command-line compatibility with MSVC's tools (`cl`, `link`,
+   `lib`) or ld64: no clang-cl, no lld-link `link.exe` parser or `/lib` mode, no llvm-lib, llvm-ranlib
+   or llvm-dlltool, no ld64 parser. One GNU-style syntax per tool: clang's, one linker syntax for
+   COFF, ELF and Mach-O (ZapLld), and llvm-ar's (COFF archives by the inputs' kind or
+   `--format=coff`; import libraries with `--def=FILE --machine=x86-64|arm64`). the reference app's rules use
+   these spellings (ZapLld's `zap/refapp-rules` branch, the Zap side of the identity gate). The MSVC
+   target ABI and the Microsoft language extensions stay for compiled programs (`*-windows-msvc`
+   triples, the MSVC C++ ABI and EH, `-fms-extensions`, `-fms-compatibility`, `__declspec`, SEH);
+   only the tools' command lines go.
 
 ## Phase 3 process model (design from `android/ZapExec.md`; not built yet)
 
