@@ -119,8 +119,7 @@ GeneratePCHAction::CreateASTConsumer(CompilerInstance &CI, StringRef InFile) {
   std::vector<std::unique_ptr<ASTConsumer>> Consumers;
   Consumers.push_back(std::make_unique<PCHGenerator>(
       CI.getPreprocessor(), CI.getModuleCache(), OutputFile, Sysroot, Buffer,
-      CI.getCodeGenOpts(), FrontendOpts.ModuleFileExtensions,
-      CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
+      CI.getCodeGenOpts(), CI.getPreprocessorOpts().AllowPCHWithCompilerErrors,
       FrontendOpts.IncludeTimestamps, FrontendOpts.BuildingImplicitModule));
   Consumers.push_back(CI.getPCHContainerWriter().CreatePCHContainerGenerator(
       CI, std::string(InFile), OutputFile, std::move(OS), Buffer));
@@ -182,7 +181,7 @@ GenerateModuleAction::CreateMultiplexConsumer(CompilerInstance &CI,
 
   Consumers.push_back(std::make_unique<PCHGenerator>(
       CI.getPreprocessor(), CI.getModuleCache(), OutputFile, Sysroot, Buffer,
-      CI.getCodeGenOpts(), CI.getFrontendOpts().ModuleFileExtensions,
+      CI.getCodeGenOpts(),
       /*AllowASTWithErrors=*/
       +CI.getFrontendOpts().AllowPCMWithCompilerErrors,
       /*IncludeTimestamps=*/
@@ -345,7 +344,6 @@ void VerifyPCHAction::ExecuteAction() {
   std::unique_ptr<ASTReader> Reader(new ASTReader(
       CI.getPreprocessor(), CI.getModuleCache(), &CI.getASTContext(),
       CI.getPCHContainerReader(), CI.getCodeGenOpts(),
-      CI.getFrontendOpts().ModuleFileExtensions,
       Sysroot.empty() ? "" : Sysroot.c_str(),
       DisableValidationForModuleKind::None,
       /*AllowASTWithCompilerErrors*/ false,
@@ -519,20 +517,6 @@ namespace {
         Out << I->first << "\n";
       }
       return false;
-    }
-
-    /// Indicates that a particular module file extension has been read.
-    void readModuleFileExtension(
-           const ModuleFileExtensionMetadata &Metadata) override {
-      Out.indent(2) << "Module file extension '"
-                    << Metadata.BlockName << "' " << Metadata.MajorVersion
-                    << "." << Metadata.MinorVersion;
-      if (!Metadata.UserInfo.empty()) {
-        Out << ": ";
-        Out.write_escaped(Metadata.UserInfo);
-      }
-
-      Out << "\n";
     }
 
     /// Tells the \c ASTReaderListener that we want to receive the
@@ -752,8 +736,7 @@ void DumpModuleInfoAction::ExecuteAction() {
   // FileCcontrolBlock is (re-)parsed.
   ASTReader::readASTFileControlBlock(
       getCurrentFile(), FileMgr, CI.getModuleCache(),
-      CI.getPCHContainerReader(),
-      /*FindModuleFileExtensions=*/true, Listener,
+      CI.getPCHContainerReader(), Listener,
       HSOpts.ModulesValidateDiagnosticOptions);
 }
 

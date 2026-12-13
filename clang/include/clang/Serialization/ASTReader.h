@@ -30,7 +30,6 @@
 #include "clang/Serialization/ASTBitCodes.h"
 #include "clang/Serialization/ContinuousRangeMap.h"
 #include "clang/Serialization/ModuleFile.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "clang/Serialization/ModuleManager.h"
 #include "clang/Serialization/SourceLocationEncoding.h"
 #include "llvm/ADT/ArrayRef.h"
@@ -263,10 +262,6 @@ public:
   /// If needsImportVisitation returns \c true, this is called for each
   /// AST file imported by this AST file.
   virtual void visitImport(StringRef ModuleName, StringRef Filename) {}
-
-  /// Indicates that a particular module file extension has been read.
-  virtual void readModuleFileExtension(
-                 const ModuleFileExtensionMetadata &Metadata) {}
 };
 
 /// Simple wrapper class for chaining listeners.
@@ -315,8 +310,6 @@ public:
                        bool DirectlyImported) override;
   bool visitInputFile(StringRef Filename, bool isSystem,
                       bool isOverridden, bool isExplicitModule) override;
-  void readModuleFileExtension(
-         const ModuleFileExtensionMetadata &Metadata) override;
 };
 
 /// ASTReaderListener implementation to validate the information of
@@ -514,9 +507,6 @@ private:
   /// C, for the cases where we don't have a Sema object to provide a real
   /// identifier resolver.
   IdentifierResolver DummyIdResolver;
-
-  /// A mapping from extension block names to module file extensions.
-  llvm::StringMap<std::shared_ptr<ModuleFileExtension>> ModuleFileExtensions;
 
   /// The location where the module file will be considered as
   /// imported from. For non-module AST types it should be invalid.
@@ -1522,7 +1512,6 @@ private:
       bool ValidateDiagnosticOptions);
 
   llvm::Error ReadASTBlock(ModuleFile &F, unsigned ClientLoadCapabilities);
-  llvm::Error ReadExtensionBlock(ModuleFile &F);
   void ReadModuleOffsetMap(ModuleFile &F) const;
   void ParseLineTable(ModuleFile &F, const RecordData &Record);
   llvm::Error ReadSourceManagerBlock(ModuleFile &F);
@@ -1725,9 +1714,6 @@ public:
   /// \param PCHContainerRdr the PCHContainerOperations to use for loading and
   /// creating modules.
   ///
-  /// \param Extensions the list of module file extensions that can be loaded
-  /// from the AST files.
-  ///
   /// \param isysroot If non-NULL, the system include path specified by the
   /// user. This is only used with relocatable PCH files. If non-NULL,
   /// a relocatable PCH file will use the default path "/".
@@ -1751,9 +1737,7 @@ public:
   /// the global module index.
   ASTReader(Preprocessor &PP, ModuleCache &ModCache, ASTContext *Context,
             const PCHContainerReader &PCHContainerRdr,
-            const CodeGenOptions &CodeGenOpts,
-            ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
-            StringRef isysroot = "",
+            const CodeGenOptions &CodeGenOpts, StringRef isysroot = "",
             DisableValidationForModuleKind DisableValidationKind =
                 DisableValidationForModuleKind::None,
             bool AllowASTWithCompilerErrors = false,
@@ -1958,8 +1942,8 @@ public:
   /// \returns true if an error occurred, false otherwise.
   static bool readASTFileControlBlock(
       StringRef Filename, FileManager &FileMgr, const ModuleCache &ModCache,
-      const PCHContainerReader &PCHContainerRdr, bool FindModuleFileExtensions,
-      ASTReaderListener &Listener, bool ValidateDiagnosticOptions,
+      const PCHContainerReader &PCHContainerRdr, ASTReaderListener &Listener,
+      bool ValidateDiagnosticOptions,
       unsigned ClientLoadCapabilities = ARR_ConfigurationMismatch |
                                         ARR_OutOfDate);
 

@@ -20,7 +20,6 @@ add_clang_library(clangSerialization
   InMemoryModuleCache.cpp
   ModuleCache.cpp
   ModuleFile.cpp
-  ModuleFileExtension.cpp
   ModuleManager.cpp
   PCHContainerOperations.cpp
   ObjectFilePCHContainerReader.cpp

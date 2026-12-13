@@ -35,7 +35,6 @@
 #include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Options/Options.h"
 #include "clang/Serialization/ASTBitCodes.h"
-#include "clang/Serialization/ModuleFileExtension.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/CachedHashString.h"
@@ -3970,10 +3969,6 @@ std::string CompilerInvocation::computeContextHash() const {
 
   // Extend the signature with the user build path.
   HBuilder.add(hsOpts.ModuleUserBuildPath);
-
-  // Extend the signature with the module file extensions.
-  for (const auto &ext : getFrontendOpts().ModuleFileExtensions)
-    ext->hashExtension(HBuilder);
 
   // Extend the signature with the Swift version for API notes.
   const APINotesOptions &APINotesOpts = getAPINotesOpts();

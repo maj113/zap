@@ -25,13 +25,12 @@ using namespace clang;
 PCHGenerator::PCHGenerator(
     Preprocessor &PP, ModuleCache &ModCache, StringRef OutputFile,
     StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
-    const CodeGenOptions &CodeGenOpts,
-    ArrayRef<std::shared_ptr<ModuleFileExtension>> Extensions,
-    bool AllowASTWithErrors, bool IncludeTimestamps,
+    const CodeGenOptions &CodeGenOpts, bool AllowASTWithErrors,
+    bool IncludeTimestamps,
     bool BuildingImplicitModule, bool GeneratingReducedBMI)
     : PP(PP), Subject(&PP), OutputFile(OutputFile), isysroot(isysroot.str()),
       Buffer(std::move(Buffer)), Stream(this->Buffer->Data),
-      Writer(Stream, this->Buffer->Data, ModCache, CodeGenOpts, Extensions,
+      Writer(Stream, this->Buffer->Data, ModCache, CodeGenOpts,
              IncludeTimestamps, BuildingImplicitModule, GeneratingReducedBMI),
       AllowASTWithErrors(AllowASTWithErrors) {
   this->Buffer->IsComplete = false;
@@ -105,9 +104,7 @@ CXX20ModulesGenerator::CXX20ModulesGenerator(Preprocessor &PP,
                                              bool AllowASTWithErrors)
     : PCHGenerator(
           PP, ModCache, OutputFile, llvm::StringRef(),
-          std::make_shared<PCHBuffer>(), CodeGenOpts,
-          /*Extensions=*/ArrayRef<std::shared_ptr<ModuleFileExtension>>(),
-          AllowASTWithErrors, /*IncludeTimestamps=*/false,
+          std::make_shared<PCHBuffer>(), CodeGenOpts, AllowASTWithErrors, /*IncludeTimestamps=*/false,
           /*BuildingImplicitModule=*/false, GeneratingReducedBMI) {}
 
 Module *CXX20ModulesGenerator::getEmittingModule(ASTContext &Ctx) {
