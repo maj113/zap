@@ -600,9 +600,11 @@ bool Sema::BuildCXXNestedNameSpecifier(Scope *S, NestedNameSpecInfo &IdInfo,
             Found.getLookupNameInfo(), Found.getLookupKind(), S, &SS, CCC,
             CorrectTypoKind::ErrorRecovery, LookupCtx, EnteringContext)) {
       if (LookupCtx) {
+        SmallString<32> NameStr;
+        llvm::raw_svector_ostream(NameStr) << Name;
         bool DroppedSpecifier =
             Corrected.WillReplaceSpecifier() &&
-            Name.getAsString() == Corrected.getAsString(getLangOpts());
+            NameStr.str() == Corrected.getAsString(getLangOpts());
         if (DroppedSpecifier)
           SS.clear();
         diagnoseTypo(Corrected, PDiag(diag::err_no_member_suggest)

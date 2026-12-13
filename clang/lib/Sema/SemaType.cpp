@@ -1470,11 +1470,13 @@ static QualType ConvertDeclSpecToType(TypeProcessingState &state) {
   return Result;
 }
 
-static std::string getPrintableNameForEntity(DeclarationName Entity) {
+static SmallString<32> getPrintableNameForEntity(DeclarationName Entity) {
+  SmallString<32> Name;
   if (Entity)
-    return Entity.getAsString();
-
-  return "type name";
+    llvm::raw_svector_ostream(Name) << Entity;
+  else
+    Name = "type name";
+  return Name;
 }
 
 QualType Sema::BuildQualifiedType(QualType T, SourceLocation Loc,

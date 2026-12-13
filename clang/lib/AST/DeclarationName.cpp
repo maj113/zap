@@ -214,13 +214,6 @@ bool DeclarationName::isDependentName() const {
   return false;
 }
 
-std::string DeclarationName::getAsString() const {
-  std::string Result;
-  llvm::raw_string_ostream OS(Result);
-  OS << *this;
-  return Result;
-}
-
 void *DeclarationName::getFETokenInfoSlow() const {
   switch (getNameKind()) {
   case Identifier:
@@ -431,13 +424,6 @@ bool DeclarationNameInfo::isInstantiationDependent() const {
     return Name.getCXXNameType()->isInstantiationDependentType();
   }
   llvm_unreachable("All name kinds handled.");
-}
-
-std::string DeclarationNameInfo::getAsString() const {
-  std::string Result;
-  llvm::raw_string_ostream OS(Result);
-  OS << *this;
-  return Result;
 }
 
 raw_ostream &clang::operator<<(raw_ostream &OS, DeclarationNameInfo DNInfo) {

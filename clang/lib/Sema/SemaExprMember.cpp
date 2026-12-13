@@ -244,7 +244,7 @@ static void diagnoseInstanceReference(Sema &SemaRef,
   if (InExplicitObjectMethod) {
     DeclarationName N = Method->getParamDecl(0)->getDeclName();
     if (!N.isEmpty()) {
-      Replacement.append(N.getAsString());
+      llvm::raw_string_ostream(Replacement) << N;
       Replacement.append(".");
     }
   }
