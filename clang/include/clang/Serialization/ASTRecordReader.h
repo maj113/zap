@@ -24,7 +24,6 @@
 #include "llvm/ADT/APSInt.h"
 
 namespace clang {
-class OpenACCClause;
 class OMPTraitInfo;
 class OMPChildren;
 
@@ -267,21 +266,6 @@ public:
 
   /// Read an OpenMP children, advancing Idx.
   void readOMPChildren(OMPChildren *Data);
-
-  /// Read a list of Exprs used for a var-list.
-  llvm::SmallVector<Expr *> readOpenACCVarList();
-
-  /// Read a list of Exprs used for a int-expr-list.
-  llvm::SmallVector<Expr *> readOpenACCIntExprList();
-
-  /// Read an OpenACC clause, advancing Idx.
-  OpenACCClause *readOpenACCClause();
-
-  /// Read a list of OpenACC clauses into the passed SmallVector, during
-  /// statement reading.
-  void readOpenACCClauseList(MutableArrayRef<const OpenACCClause *> Clauses);
-
-  void readOpenACCRoutineDeclAttr(OpenACCRoutineDeclAttr *A);
 
   /// Read a source location, advancing Idx.
   SourceLocation readSourceLocation() {

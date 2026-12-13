@@ -39,7 +39,6 @@ class AttributeCommonInfo;
 class FunctionDecl;
 class OMPAdjustArgsDescriptor;
 class OMPTraitInfo;
-class OpenACCClause;
 struct StructuralEquivalenceContext;
 
 /// Attr - This represents one attribute.

@@ -16,7 +16,6 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/StmtCXX.h"
 #include "clang/AST/StmtObjC.h"
-#include "clang/AST/StmtOpenACC.h"
 #include "clang/AST/StmtOpenMP.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Sema/SemaInternal.h"
@@ -621,32 +620,6 @@ void JumpScopeChecker::BuildScopeInformation(Stmt *S,
     LabelAndGotoScopes[S] = ParentScope;
     break;
 
-  case Stmt::OpenACCComputeConstructClass: {
-    unsigned NewParentScope = Scopes.size();
-    OpenACCComputeConstruct *CC = cast<OpenACCComputeConstruct>(S);
-    Scopes.push_back(GotoScope(
-        ParentScope, diag::note_acc_branch_into_compute_construct,
-        diag::note_acc_branch_out_of_compute_construct, CC->getBeginLoc()));
-    // This can be 'null' if the 'body' is a break that we diagnosed, so no
-    // reason to put the scope into place.
-    if (CC->getStructuredBlock())
-      BuildScopeInformation(CC->getStructuredBlock(), NewParentScope);
-    return;
-  }
-
-  case Stmt::OpenACCCombinedConstructClass: {
-    unsigned NewParentScope = Scopes.size();
-    OpenACCCombinedConstruct *CC = cast<OpenACCCombinedConstruct>(S);
-    Scopes.push_back(GotoScope(
-        ParentScope, diag::note_acc_branch_into_compute_construct,
-        diag::note_acc_branch_out_of_compute_construct, CC->getBeginLoc()));
-    // This can be 'null' if the 'body' is a break that we diagnosed, so no
-    // reason to put the scope into place.
-    if (CC->getLoop())
-      BuildScopeInformation(CC->getLoop(), NewParentScope);
-    return;
-  }
-
   default:
     if (auto *ED = dyn_cast<OMPExecutableDirective>(S)) {
       if (!ED->isStandaloneDirective()) {
@@ -1010,11 +983,6 @@ void JumpScopeChecker::CheckJump(Stmt *From, Stmt *To, SourceLocation DiagLoc,
         S.Diag(From->getBeginLoc(), diag::err_goto_into_protected_scope);
         S.Diag(To->getBeginLoc(), diag::note_omp_exits_structured_block);
         break;
-      } else if (Scopes[I].InDiag ==
-                 diag::note_acc_branch_into_compute_construct) {
-        S.Diag(From->getBeginLoc(), diag::err_goto_into_protected_scope);
-        S.Diag(Scopes[I].Loc, diag::note_acc_branch_out_of_compute_construct);
-        return;
       } else if (Scopes[I].OutDiag == diag::note_exits_defer_stmt) {
         S.Diag(From->getBeginLoc(), diag::err_goto_into_protected_scope);
         S.Diag(Scopes[I].Loc, diag::note_exits_defer_stmt);

@@ -4539,33 +4539,6 @@ def Atomic : StmtAttr {
   let StrictEnumParameters = 1;
 }
 
-def OpenACCRoutineAnnot : InheritableAttr {
-  // This attribute is used to mark that a function is targeted by a `routine`
-  // directive with a name for the purposes of checking the declaration later.
-  // We don't really need a link back to the declaration, as location is
-  // sufficient.
-  // We abuse the source locations on this a little, since we need two locations
-  // for various diagnostic purposes.  The 'begin' location is the location of
-  // the Routine directive. We are using the 'end' location for any 'bind'
-  // clauses, since this is needed for a diagnostic.
-  let Spellings = [];
-  let Subjects = SubjectList<[Function]>;
-}
-
-def OpenACCRoutineDecl :InheritableAttr {
-  // This attribute represents the 'routine' directive when spelled without a
-  // 'name'.
-  let Spellings = [Pragma<"acc", "routine">];
-  let Subjects = SubjectList<[Function]>;
-  let SemaHandler = 0;
-  let HasCustomParsing = 1;
-  let HasCustomSerialization = 1;
-  let AdditionalMembers = [{
-    llvm::SmallVector<const OpenACCClause *> Clauses;
-    void printPrettyPragma(raw_ostream &OS, const PrintingPolicy &Policy) const;
-  }];
-}
-
 def NonString : InheritableAttr {
   let Spellings = [GCC<"nonstring">];
   let Subjects = SubjectList<[Var, Field]>;

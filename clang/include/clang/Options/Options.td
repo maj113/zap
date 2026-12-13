@@ -1278,19 +1278,6 @@ def gpu_max_threads_per_block_EQ : Joined<["--"], "gpu-max-threads-per-block=">,
   ShouldParseIf<hip.KeyPath>;
 }
 
-// Clang specific/exclusive options for OpenACC.
-def openacc_macro_override
-    : Separate<["-"], "fexperimental-openacc-macro-override">,
-      Visibility<[ClangOption, CC1Option]>,
-      Group<f_Group>,
-      HelpText<"Overrides the _OPENACC macro value for experimental testing "
-               "during OpenACC support development">;
-def openacc_macro_override_EQ
-    : Joined<["-"], "fexperimental-openacc-macro-override=">,
-      Alias<openacc_macro_override>;
-
-// End Clang specific/exclusive options for OpenACC.
-
 def libclc_lib_EQ : Joined<["--"], "libclc-lib=">, Group<opencl_Group>,
   HelpText<"Namespec of libclc OpenCL bitcode library to link">;
 def dD : Flag<["-"], "dD">, Group<d_Group>, Visibility<[ClangOption, CC1Option]>,
@@ -3553,14 +3540,6 @@ def fno_openmp_target_debug : Flag<["-"], "fno-openmp-target-debug">;
 } // let Group = f_Group
 } // let Visibility = [ClangOption, CC1Option, FC1Option]
 } // let Flags = [NoArgumentUnused]
-
-//===----------------------------------------------------------------------===//
-// FlangOption + FC1 + ClangOption + CC1Option
-//===----------------------------------------------------------------------===//
-let Visibility = [FC1Option, FlangOption, CC1Option, ClangOption] in {
-def fopenacc : Flag<["-"], "fopenacc">, Group<f_Group>,
-  HelpText<"Enable OpenACC">;
-} // let Visibility = [FC1Option, FlangOption, CC1Option, ClangOption]
 
 //===----------------------------------------------------------------------===//
 // Optimisation remark options

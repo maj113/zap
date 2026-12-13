@@ -26,7 +26,6 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ExprObjC.h"
 #include "clang/AST/ExprOpenMP.h"
-#include "clang/AST/StmtOpenACC.h"
 #include "clang/AST/StmtOpenMP.h"
 #include "clang/AST/Type.h"
 #include "clang/Basic/ABI.h"
@@ -4241,96 +4240,6 @@ private:
   void EmitSections(const OMPExecutableDirective &S);
 
 public:
-  //===--------------------------------------------------------------------===//
-  //                         OpenACC Emission
-  //===--------------------------------------------------------------------===//
-  void EmitOpenACCComputeConstruct(const OpenACCComputeConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its structured block, but in the future we will implement
-    // some sort of IR.
-    if (S.getStructuredBlock())
-      EmitStmt(S.getStructuredBlock());
-  }
-
-  void EmitOpenACCLoopConstruct(const OpenACCLoopConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its loop, but in the future we will implement
-    // some sort of IR.
-    if (S.getLoop())
-      EmitStmt(S.getLoop());
-  }
-
-  void EmitOpenACCCombinedConstruct(const OpenACCCombinedConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its loop, but in the future we will implement
-    // some sort of IR.
-    if (S.getLoop())
-      EmitStmt(S.getLoop());
-  }
-
-  void EmitOpenACCDataConstruct(const OpenACCDataConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its structured block, but in the future we will implement
-    // some sort of IR.
-    if (S.getStructuredBlock())
-      EmitStmt(S.getStructuredBlock());
-  }
-
-  void EmitOpenACCEnterDataConstruct(const OpenACCEnterDataConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCExitDataConstruct(const OpenACCExitDataConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCHostDataConstruct(const OpenACCHostDataConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its structured block, but in the future we will implement
-    // some sort of IR.
-    if (S.getStructuredBlock())
-      EmitStmt(S.getStructuredBlock());
-  }
-
-  void EmitOpenACCWaitConstruct(const OpenACCWaitConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCInitConstruct(const OpenACCInitConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCShutdownConstruct(const OpenACCShutdownConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCSetConstruct(const OpenACCSetConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCUpdateConstruct(const OpenACCUpdateConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
-  void EmitOpenACCAtomicConstruct(const OpenACCAtomicConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // simply emitting its associated stmt, but in the future we will implement
-    // some sort of IR.
-    if (S.getAssociatedStmt())
-      EmitStmt(S.getAssociatedStmt());
-  }
-  void EmitOpenACCCacheConstruct(const OpenACCCacheConstruct &S) {
-    // TODO OpenACC: Implement this.  It is currently implemented as a 'no-op',
-    // but in the future we will implement some sort of IR.
-  }
-
   //===--------------------------------------------------------------------===//
   //                         LValue Expression Emission
   //===--------------------------------------------------------------------===//

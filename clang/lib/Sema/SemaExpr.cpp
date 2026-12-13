@@ -5080,16 +5080,11 @@ ExprResult Sema::ActOnArraySubscriptExpr(Scope *S, Expr *base,
 
   if (base && !base->getType().isNull() &&
       base->hasPlaceholderType(BuiltinType::ArraySection)) {
-    auto *AS = cast<ArraySectionExpr>(base);
-    if (AS->isOMPArraySection())
-      return OpenMP().ActOnOMPArraySectionExpr(
-          base, lbLoc, ArgExprs.front(), SourceLocation(), SourceLocation(),
-          /*Length*/ nullptr,
-          /*Stride=*/nullptr, rbLoc);
-
-    return OpenACC().ActOnArraySectionExpr(base, lbLoc, ArgExprs.front(),
-                                           SourceLocation(), /*Length*/ nullptr,
-                                           rbLoc);
+    assert(cast<ArraySectionExpr>(base)->isOMPArraySection());
+    return OpenMP().ActOnOMPArraySectionExpr(
+        base, lbLoc, ArgExprs.front(), SourceLocation(), SourceLocation(),
+        /*Length*/ nullptr,
+        /*Stride=*/nullptr, rbLoc);
   }
 
   // Since this might be a postfix expression, get rid of ParenListExprs.
@@ -21008,9 +21003,6 @@ MarkExprReferenced(Sema &SemaRef, SourceLocation Loc, Decl *D, Expr *E,
                    llvm::DenseMap<const VarDecl *, int> &RefsMinusAssignments) {
   if (SemaRef.OpenMP().isInOpenMPDeclareTargetContext())
     SemaRef.OpenMP().checkDeclIsAllowedInOpenMPTarget(E, D);
-
-  if (SemaRef.getLangOpts().OpenACC)
-    SemaRef.OpenACC().CheckDeclReference(Loc, E, D);
 
   if (VarDecl *Var = dyn_cast<VarDecl>(D)) {
     DoMarkVarDeclReferenced(SemaRef, Loc, Var, E, RefsMinusAssignments);

@@ -17,7 +17,6 @@
 #include "clang/AST/DeclBase.h"
 #include "clang/AST/DeclCXX.h"
 #include "clang/AST/DeclObjC.h"
-#include "clang/AST/DeclOpenACC.h"
 #include "clang/AST/DeclOpenMP.h"
 #include "clang/AST/DeclTemplate.h"
 #include "clang/AST/Expr.h"
@@ -128,8 +127,6 @@ namespace {
     void PrintOMPExecutableDirective(OMPExecutableDirective *S,
                                      bool ForceNoStmt = false);
     void PrintFPPragmas(CompoundStmt *S);
-    void PrintOpenACCClauseList(OpenACCConstructStmt *S);
-    void PrintOpenACCConstruct(OpenACCConstructStmt *S);
 
     void PrintExpr(Expr *E) {
       if (E)
@@ -264,8 +261,7 @@ void StmtPrinter::VisitDeclStmt(DeclStmt *Node) {
   PrintRawDeclStmt(Node);
   // Certain pragma declarations shouldn't have a semi-colon after them.
   if (!Node->isSingleDecl() ||
-      !isa<CXXExpansionStmtDecl, OpenACCDeclareDecl, OpenACCRoutineDecl>(
-          Node->getSingleDecl()))
+      !isa<CXXExpansionStmtDecl>(Node->getSingleDecl()))
     OS << ";";
   OS << NL;
 }
@@ -1273,110 +1269,6 @@ void StmtPrinter::VisitOMPTargetParallelGenericLoopDirective(
 }
 
 //===----------------------------------------------------------------------===//
-//  OpenACC construct printing methods
-//===----------------------------------------------------------------------===//
-void StmtPrinter::PrintOpenACCClauseList(OpenACCConstructStmt *S) {
-  if (!S->clauses().empty()) {
-    OS << ' ';
-    OpenACCClausePrinter Printer(OS, Policy);
-    Printer.VisitClauseList(S->clauses());
-  }
-}
-void StmtPrinter::PrintOpenACCConstruct(OpenACCConstructStmt *S) {
-  Indent() << "#pragma acc " << S->getDirectiveKind();
-  PrintOpenACCClauseList(S);
-  OS << '\n';
-}
-void StmtPrinter::VisitOpenACCComputeConstruct(OpenACCComputeConstruct *S) {
-  PrintOpenACCConstruct(S);
-  PrintStmt(S->getStructuredBlock());
-}
-
-void StmtPrinter::VisitOpenACCLoopConstruct(OpenACCLoopConstruct *S) {
-  PrintOpenACCConstruct(S);
-  PrintStmt(S->getLoop());
-}
-
-void StmtPrinter::VisitOpenACCCombinedConstruct(OpenACCCombinedConstruct *S) {
-  PrintOpenACCConstruct(S);
-  PrintStmt(S->getLoop());
-}
-
-void StmtPrinter::VisitOpenACCDataConstruct(OpenACCDataConstruct *S) {
-  PrintOpenACCConstruct(S);
-  PrintStmt(S->getStructuredBlock());
-}
-void StmtPrinter::VisitOpenACCHostDataConstruct(OpenACCHostDataConstruct *S) {
-  PrintOpenACCConstruct(S);
-  PrintStmt(S->getStructuredBlock());
-}
-void StmtPrinter::VisitOpenACCEnterDataConstruct(OpenACCEnterDataConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-void StmtPrinter::VisitOpenACCExitDataConstruct(OpenACCExitDataConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-void StmtPrinter::VisitOpenACCInitConstruct(OpenACCInitConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-void StmtPrinter::VisitOpenACCShutdownConstruct(OpenACCShutdownConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-void StmtPrinter::VisitOpenACCSetConstruct(OpenACCSetConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-void StmtPrinter::VisitOpenACCUpdateConstruct(OpenACCUpdateConstruct *S) {
-  PrintOpenACCConstruct(S);
-}
-
-void StmtPrinter::VisitOpenACCWaitConstruct(OpenACCWaitConstruct *S) {
-  Indent() << "#pragma acc wait";
-  if (!S->getLParenLoc().isInvalid()) {
-    OS << "(";
-    if (S->hasDevNumExpr()) {
-      OS << "devnum: ";
-      S->getDevNumExpr()->printPretty(OS, nullptr, Policy);
-      OS << " : ";
-    }
-
-    if (S->hasQueuesTag())
-      OS << "queues: ";
-
-    llvm::interleaveComma(S->getQueueIdExprs(), OS, [&](const Expr *E) {
-      E->printPretty(OS, nullptr, Policy);
-    });
-
-    OS << ")";
-  }
-
-  PrintOpenACCClauseList(S);
-  OS << '\n';
-}
-
-void StmtPrinter::VisitOpenACCAtomicConstruct(OpenACCAtomicConstruct *S) {
-  Indent() << "#pragma acc atomic";
-
-  if (S->getAtomicKind() != OpenACCAtomicKind::None)
-    OS << " " << S->getAtomicKind();
-
-  PrintOpenACCClauseList(S);
-  OS << '\n';
-  PrintStmt(S->getAssociatedStmt());
-}
-
-void StmtPrinter::VisitOpenACCCacheConstruct(OpenACCCacheConstruct *S) {
-  Indent() << "#pragma acc cache(";
-  if (S->hasReadOnly())
-    OS << "readonly: ";
-
-  llvm::interleaveComma(S->getVarList(), OS, [&](const Expr *E) {
-    E->printPretty(OS, nullptr, Policy);
-  });
-
-  OS << ")\n";
-}
-
-//===----------------------------------------------------------------------===//
 //  Expr printing methods.
 //===----------------------------------------------------------------------===//
 
@@ -1531,10 +1423,6 @@ void StmtPrinter::VisitObjCSubscriptRefExpr(ObjCSubscriptRefExpr *Node) {
 
 void StmtPrinter::VisitPredefinedExpr(PredefinedExpr *Node) {
   OS << PredefinedExpr::getIdentKindName(Node->getIdentKind());
-}
-
-void StmtPrinter::VisitOpenACCAsteriskSizeExpr(OpenACCAsteriskSizeExpr *Node) {
-  OS << '*';
 }
 
 void StmtPrinter::VisitCharacterLiteral(CharacterLiteral *Node) {

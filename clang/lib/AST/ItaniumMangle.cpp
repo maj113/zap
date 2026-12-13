@@ -5979,13 +5979,6 @@ recurse:
     Out << "v18co_yield";
     mangleExpression(cast<CoawaitExpr>(E)->getOperand());
     break;
-  case Expr::OpenACCAsteriskSizeExprClass: {
-    // We shouldn't ever be able to get here, but diagnose anyway.
-    DiagnosticsEngine &Diags = Context.getDiags();
-    Diags.Report(diag::err_unsupported_itanium_mangling)
-        << UnsupportedItaniumManglingKind::OpenACCAsteriskSizeExpr;
-    return;
-  }
   }
 
   if (AsTemplateArg && !IsPrimaryExpr)

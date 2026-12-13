@@ -2675,14 +2675,6 @@ static void RenderOpenCLOptions(const ArgList &Args, ArgStringList &CmdArgs,
   }
 }
 
-static void RenderOpenACCOptions(const Driver &D, const ArgList &Args,
-                                 ArgStringList &CmdArgs, types::ID InputType) {
-  if (!Args.hasArg(options::OPT_fopenacc))
-    return;
-
-  CmdArgs.push_back("-fopenacc");
-}
-
 static void RenderBuiltinOptions(const ToolChain &TC, const llvm::Triple &T,
                                  const ArgList &Args, ArgStringList &CmdArgs) {
   // -fbuiltin is default unless -mkernel is used.
@@ -5504,9 +5496,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   // Forward -cl options to -cc1
   RenderOpenCLOptions(Args, CmdArgs, InputType);
-
-  // Forward OpenACC options to -cc1
-  RenderOpenACCOptions(D, Args, CmdArgs, InputType);
 
   if (Arg *A = Args.getLastArg(options::OPT_fcf_protection_EQ)) {
     CmdArgs.push_back(

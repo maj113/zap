@@ -3732,7 +3732,6 @@ bool Expr::HasSideEffects(const ASTContext &Ctx,
   case ConceptSpecializationExprClass:
   case RequiresExprClass:
   case PackIndexingExprClass:
-  case OpenACCAsteriskSizeExprClass:
   case CXXReflectExprClass:
     // These never have a side-effect.
     return false;
@@ -5544,16 +5543,6 @@ OMPIteratorExpr *OMPIteratorExpr::CreateEmpty(const ASTContext &Context,
           NumIterators * static_cast<int>(RangeLocOffset::Total), NumIterators),
       alignof(OMPIteratorExpr));
   return new (Mem) OMPIteratorExpr(EmptyShell(), NumIterators);
-}
-
-OpenACCAsteriskSizeExpr *OpenACCAsteriskSizeExpr::Create(const ASTContext &C,
-                                                         SourceLocation Loc) {
-  return new (C) OpenACCAsteriskSizeExpr(Loc, C.IntTy);
-}
-
-OpenACCAsteriskSizeExpr *
-OpenACCAsteriskSizeExpr::CreateEmpty(const ASTContext &C) {
-  return new (C) OpenACCAsteriskSizeExpr({}, C.IntTy);
 }
 
 ConvertVectorExpr *ConvertVectorExpr::CreateEmpty(const ASTContext &C,

@@ -59,10 +59,6 @@ add_clang_library(clangSema
   SemaModule.cpp
   SemaObjC.cpp
   SemaObjCProperty.cpp
-  SemaOpenACC.cpp
-  SemaOpenACCAtomic.cpp
-  SemaOpenACCClause.cpp
-  SemaOpenACCClauseAppertainment.cpp
   SemaOpenCL.cpp
   SemaOpenMP.cpp
   SemaOverload.cpp
