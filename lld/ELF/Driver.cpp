@@ -135,26 +135,16 @@ bool link(ArrayRef<const char *> args, llvm::raw_ostream &stdoutOS,
 } // namespace lld
 
 // Parses a linker -m option.
-static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
-                                                             StringRef emul) {
-  uint8_t osabi = 0;
-  StringRef s = emul;
-  if (s.ends_with("_fbsd")) {
-    s = s.drop_back(5);
-    osabi = ELFOSABI_FREEBSD;
-  }
-
+static std::pair<ELFKind, uint16_t> parseEmulation(Ctx &ctx, StringRef emul) {
   std::pair<ELFKind, uint16_t> ret =
-      StringSwitch<std::pair<ELFKind, uint16_t>>(s)
+      StringSwitch<std::pair<ELFKind, uint16_t>>(emul)
           .Cases({"aarch64elf", "aarch64linux"}, {ELF64LEKind, EM_AARCH64})
-          .Cases({"aarch64elfb", "aarch64linuxb"}, {ELF64BEKind, EM_AARCH64})
-          .Case("elf32_x86_64", {ELF32LEKind, EM_X86_64})
-          .Cases({"elf_amd64", "elf_x86_64"}, {ELF64LEKind, EM_X86_64})
+          .Case("elf_x86_64", {ELF64LEKind, EM_X86_64})
           .Default({ELFNoneKind, EM_NONE});
 
   if (ret.first == ELFNoneKind)
     ErrAlways(ctx) << "unknown emulation: " << emul;
-  return std::make_tuple(ret.first, ret.second, osabi);
+  return ret;
 }
 
 // Returns slices of MB by parsing MB as an archive file.
@@ -574,7 +564,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (errCount(ctx))
     return;
 
-  invokeELFT(link, args);
+  link<ELF64LE>(args);
 
   // Wait for LTO cleanup to complete.
   waitForLTOCleanup();
@@ -1407,12 +1397,7 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.branchToBranch = args.hasFlag(
       OPT_branch_to_branch, OPT_no_branch_to_branch, ctx.arg.optimize >= 2);
 
-  if (opt::Arg *arg = args.getLastArg(OPT_eb, OPT_el)) {
-    if (arg->getOption().matches(OPT_eb))
-      ctx.arg.optEB = true;
-    else
-      ctx.arg.optEL = true;
-  }
+  ctx.arg.optEL = args.hasArg(OPT_el);
 
   for (opt::Arg *arg : args.filtered(OPT_remap_inputs)) {
     StringRef value(arg->getValue());
@@ -1595,11 +1580,10 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
         << "-Ttext-segment is not supported. Use --image-base if you "
            "intend to set the base address";
 
-  // Parse ELF{32,64}{LE,BE} and CPU type.
+  // Parse the CPU type.
   if (auto *arg = args.getLastArg(OPT_m)) {
     StringRef s = arg->getValue();
-    std::tie(ctx.arg.ekind, ctx.arg.emachine, ctx.arg.osabi) =
-        parseEmulation(ctx, s);
+    std::tie(ctx.arg.ekind, ctx.arg.emachine) = parseEmulation(ctx, s);
     ctx.arg.emulation = s;
   }
 
@@ -1700,15 +1684,10 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
 // This function initialize such members. See Config.h for the details
 // of these values.
 static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
-  ELFKind k = ctx.arg.ekind;
-
   ctx.arg.copyRelocs = (ctx.arg.relocatable || ctx.arg.emitRelocs);
-  ctx.arg.is64 = (k == ELF64LEKind || k == ELF64BEKind);
-  ctx.arg.isLE = (k == ELF32LEKind || k == ELF64LEKind);
-  ctx.arg.endianness = ctx.arg.isLE ? endianness::little : endianness::big;
   ctx.arg.isPic = ctx.arg.pie || ctx.arg.shared;
   ctx.arg.picThunk = args.hasArg(OPT_pic_veneer, ctx.arg.isPic);
-  ctx.arg.wordsize = ctx.arg.is64 ? 8 : 4;
+  ctx.arg.wordsize = 8;
 
   // ELF defines two different ways to store relocation addends as shown below:
   //
@@ -2787,41 +2766,11 @@ static void readSecurityNotes(Ctx &ctx) {
 }
 
 static void initSectionsAndLocalSyms(ELFFileBase *file, bool ignoreComdats) {
-  switch (file->ekind) {
-  case ELF32LEKind:
-    cast<ObjFile<ELF32LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF32BEKind:
-    cast<ObjFile<ELF32BE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF64LEKind:
-    cast<ObjFile<ELF64LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  case ELF64BEKind:
-    cast<ObjFile<ELF64BE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
-    break;
-  default:
-    llvm_unreachable("");
-  }
+  cast<ObjFile<ELF64LE>>(file)->initSectionsAndLocalSyms(ignoreComdats);
 }
 
 static void postParseObjectFile(ELFFileBase *file) {
-  switch (file->ekind) {
-  case ELF32LEKind:
-    cast<ObjFile<ELF32LE>>(file)->postParse();
-    break;
-  case ELF32BEKind:
-    cast<ObjFile<ELF32BE>>(file)->postParse();
-    break;
-  case ELF64LEKind:
-    cast<ObjFile<ELF64LE>>(file)->postParse();
-    break;
-  case ELF64BEKind:
-    cast<ObjFile<ELF64BE>>(file)->postParse();
-    break;
-  default:
-    llvm_unreachable("");
-  }
+  cast<ObjFile<ELF64LE>>(file)->postParse();
 }
 
 // Objects that support Dynamic Debugging contain an ELF Dynamic Debugging

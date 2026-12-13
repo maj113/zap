@@ -669,7 +669,4 @@ template <class ELFT> void elf::doIcf(Ctx &ctx) {
   ICF<ELFT>(ctx).run();
 }
 
-template void elf::doIcf<ELF32LE>(Ctx &);
-template void elf::doIcf<ELF32BE>(Ctx &);
 template void elf::doIcf<ELF64LE>(Ctx &);
-template void elf::doIcf<ELF64BE>(Ctx &);

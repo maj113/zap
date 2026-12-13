@@ -83,10 +83,7 @@ public:
   void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
                        unsigned shard);
   void scanSection(InputSectionBase &sec, unsigned shard) override {
-    if (ctx.arg.ekind == ELF64BEKind)
-      elf::scanSection1<AArch64, ELF64BE>(*this, sec, shard);
-    else
-      elf::scanSection1<AArch64, ELF64LE>(*this, sec, shard);
+    elf::scanSection1<AArch64, ELF64LE>(*this, sec, shard);
   }
   bool needsThunk(RelExpr expr, RelType type, const InputFile *file,
                   uint64_t branchAddr, const Symbol &s,
@@ -420,7 +417,7 @@ RelType AArch64::getDynRel(RelType type) const {
 int64_t AArch64::getImplicitAddend(const uint8_t *buf, RelType type) const {
   switch (type) {
   case R_AARCH64_TLSDESC:
-    return read64(ctx, buf + 8);
+    return read64le(buf + 8);
   case R_AARCH64_NONE:
   case R_AARCH64_GLOB_DAT:
   case R_AARCH64_AUTH_GLOB_DAT:
@@ -428,16 +425,16 @@ int64_t AArch64::getImplicitAddend(const uint8_t *buf, RelType type) const {
     return 0;
   case R_AARCH64_ABS16:
   case R_AARCH64_PREL16:
-    return SignExtend64<16>(read16(ctx, buf));
+    return SignExtend64<16>(read16le(buf));
   case R_AARCH64_ABS32:
   case R_AARCH64_PREL32:
-    return SignExtend64<32>(read32(ctx, buf));
+    return SignExtend64<32>(read32le(buf));
   case R_AARCH64_ABS64:
   case R_AARCH64_PREL64:
   case R_AARCH64_RELATIVE:
   case R_AARCH64_IRELATIVE:
   case R_AARCH64_TLS_TPREL64:
-    return read64(ctx, buf);
+    return read64le(buf);
 
     // The following relocation types all point at instructions, and
     // relocate an immediate field in the instruction.
@@ -520,12 +517,12 @@ int64_t AArch64::getImplicitAddend(const uint8_t *buf, RelType type) const {
 }
 
 void AArch64::writeGotPlt(uint8_t *buf, const Symbol &) const {
-  write64(ctx, buf, ctx.in.plt->getVA());
+  write64le(buf, ctx.in.plt->getVA());
 }
 
 void AArch64::writeIgotPlt(uint8_t *buf, const Symbol &s) const {
   if (ctx.arg.writeAddends)
-    write64(ctx, buf, s.getVA(ctx));
+    write64le(buf, s.getVA(ctx));
 }
 
 void AArch64::writePltHeader(uint8_t *buf) const {
@@ -649,15 +646,15 @@ void AArch64::relocate(uint8_t *loc, const Relocation &rel,
   switch (rel.type) {
   case R_AARCH64_ABS16:
     checkIntUInt(ctx, loc, val, 16, rel);
-    write16(ctx, loc, val);
+    write16le(loc, val);
     break;
   case R_AARCH64_PREL16:
     checkInt(ctx, loc, val, 16, rel);
-    write16(ctx, loc, val);
+    write16le(loc, val);
     break;
   case R_AARCH64_ABS32:
     checkIntUInt(ctx, loc, val, 32, rel);
-    write32(ctx, loc, val);
+    write32le(loc, val);
     break;
   case R_AARCH64_PATCHINST:
     if (!rel.sym->isUndefined()) {
@@ -669,29 +666,29 @@ void AArch64::relocate(uint8_t *loc, const Relocation &rel,
   case R_AARCH64_PLT32:
   case R_AARCH64_GOTPCREL32:
     checkInt(ctx, loc, val, 32, rel);
-    write32(ctx, loc, val);
+    write32le(loc, val);
     break;
   case R_AARCH64_ABS64:
-    write64(ctx, loc, val);
+    write64le(loc, val);
     break;
   case R_AARCH64_PREL64:
-    write64(ctx, loc, val);
+    write64le(loc, val);
     break;
   case R_AARCH64_AUTH_ABS64:
     if (rel.sym->isUndefined() && !rel.sym->isPreemptible) {
       // Resolve to the addend. No dynamic relocation and corresponding signing
       // schema encoding is needed.
-      write64(ctx, loc, val);
+      write64le(loc, val);
     } else {
       // This is used for the addend of a .relr.auth.dyn entry,
       // which is a 32-bit value; the upper 32 bits are used to
       // encode the schema.
       checkInt(ctx, loc, val, 32, rel);
-      write32(ctx, loc, val);
+      write32le(loc, val);
     }
     break;
   case R_AARCH64_TLS_DTPREL64:
-    write64(ctx, loc, val);
+    write64le(loc, val);
     break;
   case R_AARCH64_ADD_ABS_LO12_NC:
   case R_AARCH64_AUTH_GOT_ADD_LO12_NC:
@@ -862,7 +859,7 @@ void AArch64::relocate(uint8_t *loc, const Relocation &rel,
     break;
   case R_AARCH64_TLSDESC:
     // For R_AARCH64_TLSDESC the addend is stored in the second 64-bit word.
-    write64(ctx, loc + 8, val);
+    write64le(loc + 8, val);
     break;
   default:
     llvm_unreachable("unknown relocation");
@@ -1505,7 +1502,7 @@ void elf::createTaggedSymbols(Ctx &ctx) {
       if (!section || section->type != SHT_AARCH64_MEMTAG_GLOBALS_STATIC ||
           section == &InputSection::discarded)
         continue;
-      invokeELFT(addTaggedSymbolReferences, ctx, *section,
+      addTaggedSymbolReferences<ELF64LE>(ctx, *section,
                  taggedSymbolReferenceCount);
     }
   }

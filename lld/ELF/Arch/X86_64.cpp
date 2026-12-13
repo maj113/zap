@@ -71,7 +71,7 @@ X86_64::X86_64(Ctx &ctx) : TargetInfo(ctx) {
   pltRel = R_X86_64_JUMP_SLOT;
   relativeRel = R_X86_64_RELATIVE;
   iRelativeRel = R_X86_64_IRELATIVE;
-  symbolicRel = ctx.arg.is64 ? R_X86_64_64 : R_X86_64_32;
+  symbolicRel = R_X86_64_64;
   tlsDescRel = R_X86_64_TLSDESC;
   tlsGotRel = R_X86_64_TPOFF64;
   tlsModuleIndexRel = R_X86_64_DTPMOD64;
@@ -768,10 +768,7 @@ void X86_64::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
 }
 
 void X86_64::scanSection(InputSectionBase &sec, unsigned shard) {
-  if (ctx.arg.is64)
-    elf::scanSection1<X86_64, ELF64LE>(*this, sec, shard);
-  else // ilp32
-    elf::scanSection1<X86_64, ELF32LE>(*this, sec, shard);
+  elf::scanSection1<X86_64, ELF64LE>(*this, sec, shard);
 }
 
 static bool isPltOff64Tls(const uint8_t *loc) {
@@ -1471,11 +1468,6 @@ static void relaxGot(uint8_t *loc, const Relocation &rel, uint64_t val) {
 // B) Or a load of a stack pointer offset with an lea to r10 or r11.
 bool X86_64::adjustPrologueForCrossSplitStack(uint8_t *loc, uint8_t *end,
                                               uint8_t stOther) const {
-  if (!ctx.arg.is64) {
-    ErrAlways(ctx) << "target doesn't support split stacks";
-    return false;
-  }
-
   if (loc + 8 >= end)
     return false;
 

@@ -553,15 +553,9 @@ static bool isRelroSection(Ctx &ctx, const OutputSection *sec) {
   // magic section names.
   StringRef s = sec->name;
 
-  bool abiAgnostic = isRelRoDataSection(ctx, s) || s == ".bss.rel.ro" ||
-                     s == ".ctors" || s == ".dtors" || s == ".jcr" ||
-                     s == ".eh_frame" || s == ".fini_array" ||
-                     s == ".init_array" || s == ".preinit_array";
-
-  bool abiSpecific =
-      ctx.arg.osabi == ELFOSABI_OPENBSD && s == ".openbsd.randomdata";
-
-  return abiAgnostic || abiSpecific;
+  return isRelRoDataSection(ctx, s) || s == ".bss.rel.ro" || s == ".ctors" ||
+         s == ".dtors" || s == ".jcr" || s == ".eh_frame" ||
+         s == ".fini_array" || s == ".init_array" || s == ".preinit_array";
 }
 
 // We compute a rank for each section. The rank indicates where the
@@ -2507,8 +2501,7 @@ static void checkOverlap(Ctx &ctx, StringRef name,
 template <class ELFT> void Writer<ELFT>::checkSections() {
   // First, check that section's VAs fit in available address space for target.
   for (OutputSection *os : ctx.outputSections)
-    if ((os->addr + os->size < os->addr) ||
-        (!ELFT::Is64Bits && os->addr + os->size > uint64_t(UINT32_MAX) + 1))
+    if (os->addr + os->size < os->addr)
       Err(ctx) << "section " << os->name << " at 0x"
                << utohexstr(os->addr, true) << " of size 0x"
                << utohexstr(os->size, true)
@@ -2634,7 +2627,7 @@ template <class ELFT> void Writer<ELFT>::writeHeader() {
 
 // Open a result file.
 template <class ELFT> void Writer<ELFT>::openFile() {
-  uint64_t maxSize = ctx.arg.is64 ? INT64_MAX : UINT32_MAX;
+  uint64_t maxSize = INT64_MAX;
   if (fileSize != size_t(fileSize) || maxSize < fileSize) {
     std::string msg;
     raw_string_ostream s(msg);
@@ -2815,7 +2808,4 @@ template <class ELFT> void Writer<ELFT>::writeBuildId() {
   ctx.in.buildId->writeBuildId(output);
 }
 
-template void elf::writeResult<ELF32LE>(Ctx &);
-template void elf::writeResult<ELF32BE>(Ctx &);
 template void elf::writeResult<ELF64LE>(Ctx &);
-template void elf::writeResult<ELF64BE>(Ctx &);
