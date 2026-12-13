@@ -7,7 +7,6 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/CodeGenUtils/StmtUtils.h"
-#include "clang/AST/ASTContext.h"
 #include "clang/AST/Expr.h"
 
 namespace clang::CodeGenUtils {
