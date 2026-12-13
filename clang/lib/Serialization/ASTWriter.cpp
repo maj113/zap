@@ -945,8 +945,6 @@ void ASTWriter::WriteBlockInfoBlock() {
   RECORD(POINTERS_TO_MEMBERS_PRAGMA_OPTIONS);
   RECORD(UNUSED_LOCAL_TYPEDEF_NAME_CANDIDATES);
   RECORD(DELETE_EXPRS_TO_ANALYZE);
-  RECORD(PP_CONDITIONAL_STACK);
-  RECORD(PP_ASSUME_NONNULL_LOC);
   RECORD(PP_UNSAFE_BUFFER_USAGE);
   RECORD(VTABLES_TO_EMIT);
 
@@ -2553,40 +2551,6 @@ void ASTWriter::WritePreprocessor(const Preprocessor &PP, bool IsModule) {
   if (PP.getCounterValue() != 0) {
     RecordData::value_type Record[] = {PP.getCounterValue()};
     Stream.EmitRecord(PP_COUNTER_VALUE, Record);
-  }
-
-  // If we have a recorded #pragma assume_nonnull, remember it so it can be
-  // replayed when the preamble terminates into the main file.
-  SourceLocation AssumeNonNullLoc =
-      PP.getPreambleRecordedPragmaAssumeNonNullLoc();
-  if (AssumeNonNullLoc.isValid()) {
-    assert(PP.isRecordingPreamble());
-    AddSourceLocation(AssumeNonNullLoc, Record);
-    Stream.EmitRecord(PP_ASSUME_NONNULL_LOC, Record);
-    Record.clear();
-  }
-
-  if (PP.isRecordingPreamble() && PP.hasRecordedPreamble()) {
-    assert(!IsModule);
-    auto SkipInfo = PP.getPreambleSkipInfo();
-    if (SkipInfo) {
-      Record.push_back(true);
-      AddSourceLocation(SkipInfo->HashTokenLoc, Record);
-      AddSourceLocation(SkipInfo->IfTokenLoc, Record);
-      Record.push_back(SkipInfo->FoundNonSkipPortion);
-      Record.push_back(SkipInfo->FoundElse);
-      AddSourceLocation(SkipInfo->ElseLoc, Record);
-    } else {
-      Record.push_back(false);
-    }
-    for (const auto &Cond : PP.getPreambleConditionalStack()) {
-      AddSourceLocation(Cond.IfLoc, Record);
-      Record.push_back(Cond.WasSkipping);
-      Record.push_back(Cond.FoundNonSkip);
-      Record.push_back(Cond.FoundElse);
-    }
-    Stream.EmitRecord(PP_CONDITIONAL_STACK, Record);
-    Record.clear();
   }
 
   // Write the safe buffer opt-out region map in PP

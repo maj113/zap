@@ -440,32 +440,6 @@ void PrintPreprocessedAction::ExecuteAction() {
                            CI.getPreprocessorOutputOpts());
 }
 
-void PrintPreambleAction::ExecuteAction() {
-  switch (getCurrentFileKind().getLanguage()) {
-  case Language::C:
-  case Language::CXX:
-    break;
-
-  case Language::Unknown:
-  case Language::Asm:
-  case Language::LLVM_IR:
-    // We can't do anything with these.
-    return;
-  }
-
-  // We don't expect to find any #include directives in a preprocessed input.
-  if (getCurrentFileKind().isPreprocessed())
-    return;
-
-  CompilerInstance &CI = getCompilerInstance();
-  auto Buffer = CI.getFileManager().getBufferForFile(getCurrentFile());
-  if (Buffer) {
-    unsigned Preamble =
-        Lexer::ComputePreamble((*Buffer)->getBuffer(), CI.getLangOpts()).Size;
-    llvm::outs().write((*Buffer)->getBufferStart(), Preamble);
-  }
-}
-
 static void writeCompilerOptionValues(raw_ostream &OS,
                                       StringRef CompilerOptionNames,
                                       ArrayRef<bool> CompilerOptionValues) {

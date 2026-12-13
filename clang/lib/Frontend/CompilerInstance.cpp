@@ -573,7 +573,6 @@ void CompilerInstance::createPCHExternalASTSource(
   Preprocessor &PP = getPreprocessor();
   ASTContext &Context = getASTContext();
   StringRef Sysroot = getHeaderSearchOpts().Sysroot;
-  bool Preamble = getPreprocessorOpts().PrecompiledPreambleBytes.first != 0;
   const HeaderSearchOptions &HSOpts =
       PP.getHeaderSearchInfo().getHeaderSearchOpts();
 
@@ -601,9 +600,8 @@ void CompilerInstance::createPCHExternalASTSource(
                                                    std::move(Listener));
 
   switch (Reader->ReadAST(ModuleFileName::makeExplicit(Path),
-                          Preamble ? serialization::MK_Preamble
-                                   : serialization::MK_PCH,
-                          SourceLocation(), ASTReader::ARR_None)) {
+                          serialization::MK_PCH, SourceLocation(),
+                          ASTReader::ARR_None)) {
   case ASTReader::Success:
     // Set the predefines buffer as suggested by the PCH reader. Typically, the
     // predefines buffer will be empty.

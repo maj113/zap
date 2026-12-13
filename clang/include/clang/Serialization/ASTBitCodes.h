@@ -676,8 +676,7 @@ enum ASTRecordTypes {
   /// Record code for \#pragma align/pack options.
   ALIGN_PACK_PRAGMA_OPTIONS = 61,
 
-  /// The stack of open #ifs/#ifdefs recorded in a preamble.
-  PP_CONDITIONAL_STACK = 62,
+  /// ID 62 used to be the stack of open #ifs/#ifdefs of a preamble.
 
   /// A table of skipped ranges within the preprocessing record.
   PPD_SKIPPED_RANGES = 63,
@@ -687,9 +686,8 @@ enum ASTRecordTypes {
 
   /// ID 66 used to be the list of included files.
 
-  /// Record code for an unterminated \#pragma clang assume_nonnull begin
+  /// ID 67 used to be an unterminated \#pragma clang assume_nonnull begin
   /// recorded in a preamble.
-  PP_ASSUME_NONNULL_LOC = 67,
 
   /// Record code for lexical and visible block for delayed namespace in
   /// reduced BMI.

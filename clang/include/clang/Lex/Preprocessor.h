@@ -649,14 +649,6 @@ private:
   /// \#pragma clang assume_nonnull begin.
   SourceLocation PragmaAssumeNonNullLoc;
 
-  /// Set only for preambles which end with an active
-  /// \#pragma clang assume_nonnull begin.
-  ///
-  /// When the preamble is loaded into the main file,
-  /// `PragmaAssumeNonNullLoc` will be set to this to
-  /// replay the unterminated assume_nonnull.
-  SourceLocation PreambleRecordedPragmaAssumeNonNullLoc;
-
   /// The directory that the main file should be considered to occupy,
   /// if it does not correspond to a real file (as happens when building a
   /// module).
@@ -665,8 +657,6 @@ private:
   /// The number of bytes that we will initially skip when entering the
   /// main file, along with a flag that indicates whether skipping this number
   /// of bytes will place the lexer at the start of a line.
-  ///
-  /// This is used when loading a precompiled preamble.
   std::pair<int, bool> SkipMainFilePreamble;
 
   /// Implicit input directives waiting to be entered after a global module
@@ -712,70 +702,11 @@ private:
   SourceLocation MaxTokensOverrideLoc;
 
 public:
-  struct PreambleSkipInfo {
-    SourceLocation HashTokenLoc;
-    SourceLocation IfTokenLoc;
-    bool FoundNonSkipPortion;
-    bool FoundElse;
-    SourceLocation ElseLoc;
-
-    PreambleSkipInfo(SourceLocation HashTokenLoc, SourceLocation IfTokenLoc,
-                     bool FoundNonSkipPortion, bool FoundElse,
-                     SourceLocation ElseLoc)
-        : HashTokenLoc(HashTokenLoc), IfTokenLoc(IfTokenLoc),
-          FoundNonSkipPortion(FoundNonSkipPortion), FoundElse(FoundElse),
-          ElseLoc(ElseLoc) {}
-  };
-
   using IncludedFilesSet = llvm::DenseSet<const FileEntry *>;
 
 private:
   friend class ASTReader;
   friend class MacroArgs;
-
-  class PreambleConditionalStackStore {
-    enum State {
-      Off = 0,
-      Recording = 1,
-      Replaying = 2,
-    };
-
-  public:
-    PreambleConditionalStackStore() = default;
-
-    void startRecording() { ConditionalStackState = Recording; }
-    void startReplaying() { ConditionalStackState = Replaying; }
-    bool isRecording() const { return ConditionalStackState == Recording; }
-    bool isReplaying() const { return ConditionalStackState == Replaying; }
-
-    ArrayRef<PPConditionalInfo> getStack() const {
-      return ConditionalStack;
-    }
-
-    void doneReplaying() {
-      ConditionalStack.clear();
-      ConditionalStackState = Off;
-    }
-
-    void setStack(ArrayRef<PPConditionalInfo> s) {
-      if (!isRecording() && !isReplaying())
-        return;
-      ConditionalStack.clear();
-      ConditionalStack.append(s.begin(), s.end());
-    }
-
-    bool hasRecordedPreamble() const { return !ConditionalStack.empty(); }
-
-    bool reachedEOFWhileSkipping() const { return SkipInfo.has_value(); }
-
-    void clearSkipInfo() { SkipInfo.reset(); }
-
-    std::optional<PreambleSkipInfo> SkipInfo;
-
-  private:
-    SmallVector<PPConditionalInfo, 4> ConditionalStack;
-    State ConditionalStackState = Off;
-  } PreambleConditionalStack;
 
   /// The current top of the stack that we're lexing from if
   /// not expanding a macro and we are lexing directly from source code.
@@ -1977,28 +1908,13 @@ public:
     PragmaAssumeNonNullLoc = Loc;
   }
 
-  /// Get the location of the recorded unterminated \#pragma clang
-  /// assume_nonnull begin in the preamble, if one exists.
-  ///
-  /// Returns an invalid location if the premable did not end with
-  /// such a pragma active or if there is no recorded preamble.
-  SourceLocation getPreambleRecordedPragmaAssumeNonNullLoc() const {
-    return PreambleRecordedPragmaAssumeNonNullLoc;
-  }
-
-  /// Record the location of the unterminated \#pragma clang
-  /// assume_nonnull begin in the preamble.
-  void setPreambleRecordedPragmaAssumeNonNullLoc(SourceLocation Loc) {
-    PreambleRecordedPragmaAssumeNonNullLoc = Loc;
-  }
-
   /// Set the directory in which the main file should be considered
   /// to have been found, if it is not a real file.
   void setMainFileDir(DirectoryEntryRef Dir) { MainFileDir = Dir; }
 
   /// Instruct the preprocessor to skip part of the main source file.
   ///
-  /// \param Bytes The number of bytes in the preamble to skip.
+  /// \param Bytes The number of bytes to skip.
   ///
   /// \param StartOfLine Whether skipping these bytes puts the lexer at the
   /// start of a line.
@@ -2801,38 +2717,7 @@ public:
   OptionalFileEntryRef getHeaderToIncludeForDiagnostics(SourceLocation IncLoc,
                                                         SourceLocation MLoc);
 
-  bool isRecordingPreamble() const {
-    return PreambleConditionalStack.isRecording();
-  }
-
-  bool hasRecordedPreamble() const {
-    return PreambleConditionalStack.hasRecordedPreamble();
-  }
-
-  ArrayRef<PPConditionalInfo> getPreambleConditionalStack() const {
-      return PreambleConditionalStack.getStack();
-  }
-
-  void setRecordedPreambleConditionalStack(ArrayRef<PPConditionalInfo> s) {
-    PreambleConditionalStack.setStack(s);
-  }
-
-  void setReplayablePreambleConditionalStack(
-      ArrayRef<PPConditionalInfo> s, std::optional<PreambleSkipInfo> SkipInfo) {
-    PreambleConditionalStack.startReplaying();
-    PreambleConditionalStack.setStack(s);
-    PreambleConditionalStack.SkipInfo = SkipInfo;
-  }
-
-  std::optional<PreambleSkipInfo> getPreambleSkipInfo() const {
-    return PreambleConditionalStack.SkipInfo;
-  }
-
 private:
-  /// After processing predefined file, initialize the conditional stack from
-  /// the preamble.
-  void replayPreambleConditionalStack();
-
   // Macro handling.
   void HandleDefineDirective(Token &Tok, bool ImmediatelyAfterHeaderGuard);
   void HandleUndefDirective();

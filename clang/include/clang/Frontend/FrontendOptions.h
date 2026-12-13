@@ -91,9 +91,6 @@ enum ActionKind {
   /// Parse and perform semantic analysis.
   ParseSyntaxOnly,
 
-  /// Print the "preamble" of the input file
-  PrintPreamble,
-
   /// -E mode.
   PrintPreprocessedInput,
 
