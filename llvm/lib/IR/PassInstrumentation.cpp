@@ -13,6 +13,7 @@
 
 #include "llvm/IR/PassInstrumentation.h"
 #include "llvm/ADT/STLExtras.h"
+#include <string>
 
 using namespace llvm;
 
