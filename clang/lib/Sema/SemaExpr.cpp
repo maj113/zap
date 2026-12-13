@@ -11879,9 +11879,8 @@ static QualType checkArithmeticOrEnumeralThreeWayCompare(Sema &S,
     return ResultTy;
   }
 
-  std::optional<ComparisonCategoryType> CCT =
-      getComparisonCategoryForBuiltinCmp(Type);
-  if (!CCT)
+  ComparisonCategoryType CCT;
+  if (!getComparisonCategoryForBuiltinCmp(Type, CCT))
     return S.InvalidOperands(Loc, LHS, RHS);
 
   bool HasNarrowing = checkThreeWayNarrowingConversion(
@@ -11894,7 +11893,7 @@ static QualType checkArithmeticOrEnumeralThreeWayCompare(Sema &S,
   assert(!Type.isNull() && "composite type for <=> has not been set");
 
   return S.CheckComparisonCategoryType(
-      *CCT, Loc, Sema::ComparisonCategoryUsage::OperatorInExpression);
+      CCT, Loc, Sema::ComparisonCategoryUsage::OperatorInExpression);
 }
 
 static QualType checkArithmeticOrEnumeralCompare(Sema &S, ExprResult &LHS,
@@ -12026,9 +12025,8 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     QualType CompositeTy = LHS.get()->getType();
     assert(!CompositeTy->isReferenceType());
 
-    std::optional<ComparisonCategoryType> CCT =
-        getComparisonCategoryForBuiltinCmp(CompositeTy);
-    if (!CCT)
+    ComparisonCategoryType CCT;
+    if (!getComparisonCategoryForBuiltinCmp(CompositeTy, CCT))
       return InvalidOperands(Loc, LHS, RHS);
 
     if (CompositeTy->isPointerType() && LHSIsNull != RHSIsNull) {
@@ -12042,7 +12040,7 @@ QualType Sema::CheckCompareOperands(ExprResult &LHS, ExprResult &RHS,
     }
 
     return CheckComparisonCategoryType(
-        *CCT, Loc, ComparisonCategoryUsage::OperatorInExpression);
+        CCT, Loc, ComparisonCategoryUsage::OperatorInExpression);
   };
 
   if (LHSType->isMetaInfoType() && RHSType->isMetaInfoType()) {

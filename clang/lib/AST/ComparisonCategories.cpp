@@ -21,24 +21,25 @@
 
 using namespace clang;
 
-std::optional<ComparisonCategoryType>
-clang::getComparisonCategoryForBuiltinCmp(QualType T) {
+bool clang::getComparisonCategoryForBuiltinCmp(
+    QualType T, ComparisonCategoryType &Category) {
   using CCT = ComparisonCategoryType;
-
-  if (T->isIntegralOrEnumerationType())
-    return CCT::StrongOrdering;
-
-  if (T->isRealFloatingType())
-    return CCT::PartialOrdering;
 
   // C++2a [expr.spaceship]p8: If the composite pointer type is an object
   // pointer type, p <=> q is of type std::strong_ordering.
   // Note: this assumes neither operand is a null pointer constant.
-  if (T->isObjectPointerType())
-    return CCT::StrongOrdering;
+  if (T->isIntegralOrEnumerationType() || T->isObjectPointerType()) {
+    Category = CCT::StrongOrdering;
+    return true;
+  }
+
+  if (T->isRealFloatingType()) {
+    Category = CCT::PartialOrdering;
+    return true;
+  }
 
   // TODO: Extend support for operator<=> to ObjC types.
-  return std::nullopt;
+  return false;
 }
 
 bool ComparisonCategoryInfo::ValueInfo::hasValidIntValue() const {
