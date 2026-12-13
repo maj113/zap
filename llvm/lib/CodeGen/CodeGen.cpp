@@ -20,9 +20,6 @@ using namespace llvm;
 void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeAssignmentTrackingAnalysisPass(Registry);
   initializeAtomicExpandLegacyPass(Registry);
-  initializeBasicBlockPathCloningPass(Registry);
-  initializeBasicBlockSectionsPass(Registry);
-  initializeBasicBlockSectionsProfileReaderWrapperPassPass(Registry);
   initializeBranchFolderLegacyPass(Registry);
   initializeBranchRelaxationLegacyPass(Registry);
   initializeBreakFalseDepsLegacyPass(Registry);
@@ -37,7 +34,6 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeDwarfEHPrepareLegacyPassPass(Registry);
   initializeEHContGuardTargetsLegacyPass(Registry);
   initializeEarlyIfConverterLegacyPass(Registry);
-  initializeEarlyIfPredicatorPass(Registry);
   initializeEarlyMachineLICMPass(Registry);
   initializeEarlyTailDuplicateLegacyPass(Registry);
   initializeExpandIRInstsLegacyPassPass(Registry);
@@ -45,18 +41,13 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeExpandReductionsPass(Registry);
   initializeFEntryInserterLegacyPass(Registry);
   initializeFinalizeISelPass(Registry);
-  initializeFixupStatepointCallerSavedLegacyPass(Registry);
   initializeFuncletLayoutLegacyPass(Registry);
-  initializeGCMachineCodeAnalysisPass(Registry);
-  initializeGCModuleInfoPass(Registry);
   initializeGlobalMergePass(Registry);
   initializeIndirectBrExpandLegacyPassPass(Registry);
-  initializeInsertCodePrefetchPass(Registry);
   initializeInitUndefLegacyPass(Registry);
   initializeInlineAsmPreparePass(Registry);
   initializeInterleavedLoadCombinePass(Registry);
   initializeInterleavedAccessPass(Registry);
-  initializeJMCInstrumenterPass(Registry);
   initializeLazyMachineBlockFrequencyInfoPassPass(Registry);
   initializeLibcallLoweringInfoWrapperPass(Registry);
   initializeLiveDebugValuesLegacyPass(Registry);
@@ -67,9 +58,7 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeLocalStackSlotPassPass(Registry);
   initializeLowerEmuTLSPass(Registry);
   initializeLowerGlobalDtorsLegacyPassPass(Registry);
-  initializeLowerIntrinsicsPass(Registry);
   initializeMachineBlockFrequencyInfoWrapperPassPass(Registry);
-  initializeMachineBlockHashInfoPass(Registry);
   initializeMachineBlockPlacementLegacyPass(Registry);
   initializeMachineBlockPlacementStatsLegacyPass(Registry);
   initializeMachineBranchProbabilityInfoWrapperPassPass(Registry);
@@ -114,12 +103,10 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeReplaceWithVeclibLegacyPass(Registry);
   initializeSSAMachineSchedulerLegacyPass(Registry);
   initializeSelectOptimizePass(Registry);
-  initializeShadowStackGCLoweringPass(Registry);
   initializeShrinkWrapLegacyPass(Registry);
   initializeSjLjEHPreparePass(Registry);
   initializeSlotIndexesWrapperPassPass(Registry);
   initializeStackColoringLegacyPass(Registry);
-  initializeStackMapLivenessPass(Registry);
   initializeStackProtectorPass(Registry);
   initializeStackSlotColoringLegacyPass(Registry);
   initializeStaticDataSplitterLegacyPass(Registry);
@@ -134,6 +121,4 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializeVirtRegMapWrapperLegacyPass(Registry);
   initializeVirtRegRewriterLegacyPass(Registry);
   initializeWinEHPreparePass(Registry);
-  initializeWindowsSecureHotPatchingPass(Registry);
-  initializeXRayInstrumentationLegacyPass(Registry);
 }

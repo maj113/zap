@@ -313,11 +313,6 @@ protected:
   /// prolog-epilog insertion and before the second instruction scheduling pass.
   virtual void addPreSched2() { }
 
-  /// addGCPasses - Add late codegen passes that analyze code for garbage
-  /// collection. This should return true if GC info should be printed after
-  /// these passes.
-  virtual bool addGCPasses();
-
   /// Add standard basic block placement passes.
   virtual void addBlockPlacement();
 
@@ -360,6 +355,10 @@ protected:
 
 /// TargetPassConfig needs a TargetMachine; the pass registry cannot create one.
 template <> LLVM_ABI Pass *callDefaultCtor<TargetPassConfig>();
+
+/// Return true if the codegen pipeline of \p TM may run the SelectOptimize
+/// pass (-disable-select-optimize=false).
+LLVM_ABI bool isSelectOptimizeEnabled(const TargetMachine &TM);
 
 } // end namespace llvm
 

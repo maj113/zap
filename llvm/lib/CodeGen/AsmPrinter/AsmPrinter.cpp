@@ -34,13 +34,8 @@
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/BinaryFormat/ELF.h"
-#include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
-#include "llvm/CodeGen/GCMetadata.h"
-#include "llvm/CodeGen/GCMetadataPrinter.h"
-#include "llvm/CodeGen/InsertCodePrefetch.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
-#include "llvm/CodeGen/MachineBlockHashInfo.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineDominators.h"
@@ -55,7 +50,6 @@
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
@@ -72,7 +66,6 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
-#include "llvm/IR/GCStrategy.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/GlobalIFunc.h"
 #include "llvm/IR/GlobalObject.h"
@@ -135,48 +128,6 @@
 using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
-
-enum class PGOMapFeaturesEnum {
-  None,
-  FuncEntryCount,
-  BBFreq,
-  BrProb,
-  PropellerCFG,
-  All,
-};
-static cl::list<PGOMapFeaturesEnum> PgoAnalysisMapFeatures(
-    "pgo-analysis-map", cl::Hidden, cl::CommaSeparated,
-    cl::values(
-        clEnumValN(PGOMapFeaturesEnum::None, "none", "Disable all options"),
-        clEnumValN(PGOMapFeaturesEnum::FuncEntryCount, "func-entry-count",
-                   "Function Entry Count"),
-        clEnumValN(PGOMapFeaturesEnum::BBFreq, "bb-freq",
-                   "Basic Block Frequency"),
-        clEnumValN(PGOMapFeaturesEnum::BrProb, "br-prob", "Branch Probability"),
-        clEnumValN(PGOMapFeaturesEnum::All, "all", "Enable all options")),
-    cl::desc(
-        "Enable extended information within the SHT_LLVM_BB_ADDR_MAP that is "
-        "extracted from PGO related analysis."));
-
-static cl::opt<bool> PgoAnalysisMapEmitBBSectionsCfg(
-    "pgo-analysis-map-emit-bb-sections-cfg",
-    cl::desc("Enable the post-link cfg information from the basic block "
-             "sections profile in the PGO analysis map"),
-    cl::Hidden, cl::init(false));
-
-static cl::opt<bool> BBAddrMapSkipEmitBBEntries(
-    "basic-block-address-map-skip-bb-entries",
-    cl::desc("Skip emitting basic block entries in the SHT_LLVM_BB_ADDR_MAP "
-             "section. It's used to save binary size when BB entries are "
-             "unnecessary for some PGOAnalysisMap features."),
-    cl::Hidden, cl::init(false));
-
-static cl::opt<bool> BBAddrMapEmitFuncGUID(
-    "basic-block-address-map-emit-func-guid",
-    cl::desc("Emit the function GUID in the SHT_LLVM_BB_ADDR_MAP section for "
-             "functions with local linkage. This allows identifying them "
-             "without relying on their (possibly non-unique) symbol names."),
-    cl::Hidden, cl::init(false));
 
 static cl::opt<bool> EmitJumpTableSizesSection(
     "emit-jump-table-sizes-section",
@@ -405,8 +356,7 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
                        char &ID)
     : MachineFunctionPass(ID), TM(tm), MAI(tm.getMCAsmInfo()),
       OutContext(Streamer->getContext()), OutStreamer(std::move(Streamer)),
-      PointerSize(tm.getTargetTriple().getArchPointerBitWidth() / 8),
-      SM(*this) {
+      PointerSize(tm.getTargetTriple().getArchPointerBitWidth() / 8) {
   VerboseAsm = OutStreamer->isVerboseAsm();
   DwarfUsesRelocationsAcrossSections =
       MAI.doesDwarfUseRelocationsAcrossSections();
@@ -431,48 +381,6 @@ AsmPrinter::AsmPrinter(TargetMachine &tm, std::unique_ptr<MCStreamer> Streamer,
   };
   GetMBFI = [this](MachineFunction &MF) {
     return &getAnalysis<LazyMachineBlockFrequencyInfoPass>().getBFI();
-  };
-  GetMBHI = [this](MachineFunction &MF) {
-    return &getAnalysis<MachineBlockHashInfo>().getMBHI();
-  };
-  GetBBSPR = [this](MachineFunction &MF) {
-    auto *BBSPRPass =
-        getAnalysisIfAvailable<BasicBlockSectionsProfileReaderWrapperPass>();
-    return BBSPRPass ? &BBSPRPass->getBBSPR() : nullptr;
-  };
-  BeginGCAssembly = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    for (const auto &I : *MI)
-      if (GCMetadataPrinter *MP = getOrCreateGCPrinter(*I))
-        MP->beginAssembly(M, *MI, *this);
-  };
-  FinishGCAssembly = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    for (GCModuleInfo::iterator I = MI->end(), E = MI->begin(); I != E;)
-      if (GCMetadataPrinter *MP = getOrCreateGCPrinter(**--I))
-        MP->finishAssembly(M, *MI, *this);
-  };
-  EmitStackMaps = [this](Module &M) {
-    GCModuleInfo *MI = getAnalysisIfAvailable<GCModuleInfo>();
-    assert(MI && "AsmPrinter didn't require GCModuleInfo?");
-    bool NeedsDefault = false;
-    if (MI->begin() == MI->end())
-      // No GC strategy, use the default format.
-      NeedsDefault = true;
-    else
-      for (const auto &I : *MI) {
-        if (GCMetadataPrinter *MP = getOrCreateGCPrinter(*I))
-          if (MP->emitStackMaps(SM, *this))
-            continue;
-        // The strategy doesn't have printer or doesn't emit custom stack maps.
-        // Use the default format.
-        NeedsDefault = true;
-      }
-
-    if (NeedsDefault)
-      SM.serializeToStackMapSection();
   };
   AssertDebugEHFinalized = [&]() {
     assert(!DD && Handlers.size() == NumUserHandlers &&
@@ -521,12 +429,8 @@ void AsmPrinter::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.setPreservesAll();
   MachineFunctionPass::getAnalysisUsage(AU);
   AU.addRequired<MachineOptimizationRemarkEmitterPass>();
-  AU.addRequired<GCModuleInfo>();
   AU.addRequired<LazyMachineBlockFrequencyInfoPass>();
   AU.addRequired<MachineBranchProbabilityInfoWrapperPass>();
-  if (shouldEmitBBHash())
-    AU.addRequired<MachineBlockHashInfo>();
-  AU.addUsedIfAvailable<BasicBlockSectionsProfileReaderWrapperPass>();
 }
 
 bool AsmPrinter::doInitialization(Module &M) {
@@ -568,8 +472,6 @@ bool AsmPrinter::doInitialization(Module &M) {
     OutStreamer->emitFileDirective(
         llvm::sys::path::filename(M.getSourceFileName()));
   }
-
-  BeginGCAssembly(M);
 
   // Emit module-level inline asm if it exists.
   if (M.hasModuleInlineAsm()) {
@@ -1042,9 +944,6 @@ void AsmPrinter::emitFunctionHeader() {
   if (F.hasPrefixData())
     emitFunctionPrefix({F.getPrefixData()});
 
-  // Emit KCFI type information before patchable-function-prefix nops.
-  emitKCFITypeId(*MF);
-
   // Emit M NOPs for -fpatchable-function-entry=N,M where M>0. We arbitrarily
   // place prefix data before NOPs.
   unsigned PatchableFunctionPrefix =
@@ -1421,238 +1320,6 @@ void AsmPrinter::emitFrameAlloc(const MachineInstr &MI) {
                              MCConstantExpr::create(FrameOffset, OutContext));
 }
 
-/// Returns the BB metadata to be emitted in the SHT_LLVM_BB_ADDR_MAP section
-/// for a given basic block. This can be used to capture more precise profile
-/// information.
-static uint32_t getBBAddrMapMetadata(const MachineBasicBlock &MBB) {
-  const TargetInstrInfo *TII = MBB.getParent()->getSubtarget().getInstrInfo();
-  return object::BBAddrMap::BBEntry::Metadata{
-      MBB.isReturnBlock(), !MBB.empty() && TII->isTailCall(MBB.back()),
-      MBB.isEHPad(), const_cast<MachineBasicBlock &>(MBB).canFallThrough(),
-      !MBB.empty() && MBB.rbegin()->isIndirectBranch()}
-      .encode();
-}
-
-static llvm::object::BBAddrMap::Features
-getBBAddrMapFeature(const MachineFunction &MF, int NumMBBSectionRanges,
-                    bool HasCalls, const CFGProfile *FuncCFGProfile) {
-  // Ensure that the user has not passed in additional options while also
-  // specifying all or none.
-  auto IsSet = [](PGOMapFeaturesEnum F) {
-    return is_contained(PgoAnalysisMapFeatures, F);
-  };
-  bool NoFeatures = IsSet(PGOMapFeaturesEnum::None);
-  bool AllFeatures = IsSet(PGOMapFeaturesEnum::All);
-  if ((NoFeatures || AllFeatures) && !all_equal(PgoAnalysisMapFeatures)) {
-    MF.getFunction().getContext().emitError(
-        "-pgo-analysis-map can accept only all or none with no additional "
-        "values.");
-  }
-
-  bool FuncEntryCountEnabled =
-      AllFeatures || (!NoFeatures && IsSet(PGOMapFeaturesEnum::FuncEntryCount));
-  bool BBFreqEnabled =
-      AllFeatures || (!NoFeatures && IsSet(PGOMapFeaturesEnum::BBFreq));
-  bool BrProbEnabled =
-      AllFeatures || (!NoFeatures && IsSet(PGOMapFeaturesEnum::BrProb));
-  bool PostLinkCfgEnabled = FuncCFGProfile && PgoAnalysisMapEmitBBSectionsCfg;
-  // Only emit the GUID for functions with local linkage, whose symbol names
-  // may not be unique across translation units. Other functions can be
-  // identified by their symbol names.
-  bool FuncGUIDEnabled =
-      BBAddrMapEmitFuncGUID && MF.getFunction().hasLocalLinkage();
-
-  if ((BBFreqEnabled || BrProbEnabled) && BBAddrMapSkipEmitBBEntries) {
-    MF.getFunction().getContext().emitError(
-        "BB entries info is required for BBFreq and BrProb features");
-  }
-  return {FuncEntryCountEnabled, BBFreqEnabled, BrProbEnabled,
-          MF.hasBBSections() && NumMBBSectionRanges > 1,
-          // Use static_cast to avoid breakage of tests on windows.
-          static_cast<bool>(BBAddrMapSkipEmitBBEntries), HasCalls,
-          shouldEmitBBHash(), PostLinkCfgEnabled, FuncGUIDEnabled};
-}
-
-void AsmPrinter::emitBBAddrMapSection(const MachineFunction &MF) {
-  MCSection *BBAddrMapSection =
-      getObjFileLowering().getBBAddrMapSection(*MF.getSection());
-  assert(BBAddrMapSection && ".llvm_bb_addr_map section is not initialized.");
-  bool HasCalls = !CurrentFnCallsiteEndSymbols.empty();
-
-  const BasicBlockSectionsProfileReader *BBSPR = GetBBSPR(*this->MF);
-  const CFGProfile *FuncCFGProfile = nullptr;
-  if (BBSPR)
-    FuncCFGProfile = BBSPR->getFunctionCFGProfile(MF.getFunction().getName());
-
-  const MCSymbol *FunctionSymbol = getFunctionBegin();
-
-  OutStreamer->pushSection();
-  OutStreamer->switchSection(BBAddrMapSection);
-  OutStreamer->AddComment("version");
-  uint8_t BBAddrMapVersion = OutStreamer->getContext().getBBAddrMapVersion();
-  OutStreamer->emitInt8(BBAddrMapVersion);
-  OutStreamer->AddComment("feature");
-  auto Features = getBBAddrMapFeature(MF, MBBSectionRanges.size(), HasCalls,
-                                      FuncCFGProfile);
-  OutStreamer->emitInt16(Features.encode());
-  if (Features.FuncGUID) {
-    // Use the GUID assigned by AssignGUIDPass if available. Otherwise, compute
-    // it from the source file name and the function name.
-    OutStreamer->AddComment("function GUID");
-    OutStreamer->emitInt64(MF.getFunction().getGUIDOrFallback());
-  }
-  // Emit BB Information for each basic block in the function.
-  if (Features.MultiBBRange) {
-    OutStreamer->AddComment("number of basic block ranges");
-    OutStreamer->emitULEB128IntValue(MBBSectionRanges.size());
-  }
-  // Number of blocks in each MBB section.
-  DenseMap<MBBSectionID, unsigned> MBBSectionNumBlocks;
-  const MCSymbol *PrevMBBEndSymbol = nullptr;
-  if (!Features.MultiBBRange) {
-    OutStreamer->AddComment("function address");
-    OutStreamer->emitSymbolValue(FunctionSymbol, getPointerSize());
-    OutStreamer->AddComment("number of basic blocks");
-    OutStreamer->emitULEB128IntValue(MF.size());
-    PrevMBBEndSymbol = FunctionSymbol;
-  } else {
-    unsigned BBCount = 0;
-    for (const MachineBasicBlock &MBB : MF) {
-      BBCount++;
-      if (MBB.isEndSection()) {
-        // Store each section's basic block count when it ends.
-        MBBSectionNumBlocks[MBB.getSectionID()] = BBCount;
-        // Reset the count for the next section.
-        BBCount = 0;
-      }
-    }
-  }
-  // Emit the BB entry for each basic block in the function.
-  for (const MachineBasicBlock &MBB : MF) {
-    const MCSymbol *MBBSymbol =
-        MBB.isEntryBlock() ? FunctionSymbol : MBB.getSymbol();
-    bool IsBeginSection =
-        Features.MultiBBRange && (MBB.isBeginSection() || MBB.isEntryBlock());
-    if (IsBeginSection) {
-      OutStreamer->AddComment("base address");
-      OutStreamer->emitSymbolValue(MBBSymbol, getPointerSize());
-      OutStreamer->AddComment("number of basic blocks");
-      OutStreamer->emitULEB128IntValue(MBBSectionNumBlocks[MBB.getSectionID()]);
-      PrevMBBEndSymbol = MBBSymbol;
-    }
-
-    const MachineBlockHashInfoResult *MBHI =
-        Features.BBHash ? GetMBHI(*this->MF) : nullptr;
-
-    if (!Features.OmitBBEntries) {
-      OutStreamer->AddComment("BB id");
-      // Emit the BB ID for this basic block.
-      // We only emit BaseID since CloneID is unset for
-      // -basic-block-adress-map.
-      // TODO: Emit the full BBID when labels and sections can be mixed
-      // together.
-      OutStreamer->emitULEB128IntValue(MBB.getBBID()->BaseID);
-      // Emit the basic block offset relative to the end of the previous block.
-      // This is zero unless the block is padded due to alignment.
-      emitLabelDifferenceAsULEB128(MBBSymbol, PrevMBBEndSymbol);
-      const MCSymbol *CurrentLabel = MBBSymbol;
-      if (HasCalls) {
-        auto CallsiteEndSymbols = CurrentFnCallsiteEndSymbols.lookup(&MBB);
-        OutStreamer->AddComment("number of callsites");
-        OutStreamer->emitULEB128IntValue(CallsiteEndSymbols.size());
-        for (const MCSymbol *CallsiteEndSymbol : CallsiteEndSymbols) {
-          // Emit the callsite offset.
-          emitLabelDifferenceAsULEB128(CallsiteEndSymbol, CurrentLabel);
-          CurrentLabel = CallsiteEndSymbol;
-        }
-      }
-      // Emit the offset to the end of the block, which can be used to compute
-      // the total block size.
-      emitLabelDifferenceAsULEB128(MBB.getEndSymbol(), CurrentLabel);
-      // Emit the Metadata.
-      OutStreamer->emitULEB128IntValue(getBBAddrMapMetadata(MBB));
-      // Emit the Hash.
-      if (MBHI) {
-        OutStreamer->emitInt64(MBHI->getMBBHash(MBB));
-      }
-    }
-    PrevMBBEndSymbol = MBB.getEndSymbol();
-  }
-
-  if (Features.hasPGOAnalysis()) {
-    assert(BBAddrMapVersion >= 2 &&
-           "PGOAnalysisMap only supports version 2 or later");
-
-    if (Features.FuncEntryCount) {
-      OutStreamer->AddComment("function entry count");
-      auto MaybeEntryCount = MF.getFunction().getEntryCount();
-      OutStreamer->emitULEB128IntValue(MaybeEntryCount ? *MaybeEntryCount : 0);
-    }
-    const MachineBlockFrequencyInfo *MBFI =
-        Features.BBFreq ? GetMBFI(*this->MF) : nullptr;
-    const MachineBranchProbabilityInfo *MBPI =
-        Features.BrProb ? GetMBPI(*this->MF) : nullptr;
-
-    if (Features.BBFreq || Features.BrProb) {
-      for (const MachineBasicBlock &MBB : MF) {
-        if (Features.BBFreq) {
-          OutStreamer->AddComment("basic block frequency");
-          OutStreamer->emitULEB128IntValue(
-              MBFI->getBlockFreq(&MBB).getFrequency());
-          if (Features.PostLinkCfg) {
-            OutStreamer->AddComment("basic block frequency (propeller)");
-            OutStreamer->emitULEB128IntValue(
-                FuncCFGProfile->getBlockCount(*MBB.getBBID()));
-          }
-        }
-        if (Features.BrProb) {
-          unsigned SuccCount = MBB.succ_size();
-          OutStreamer->AddComment("basic block successor count");
-          OutStreamer->emitULEB128IntValue(SuccCount);
-          for (const MachineBasicBlock *SuccMBB : MBB.successors()) {
-            OutStreamer->AddComment("successor BB ID");
-            OutStreamer->emitULEB128IntValue(SuccMBB->getBBID()->BaseID);
-            OutStreamer->AddComment("successor branch probability");
-            OutStreamer->emitULEB128IntValue(
-                MBPI->getEdgeProbability(&MBB, SuccMBB).getNumerator());
-            if (Features.PostLinkCfg) {
-              OutStreamer->AddComment("successor branch frequency (propeller)");
-              OutStreamer->emitULEB128IntValue(FuncCFGProfile->getEdgeCount(
-                  *MBB.getBBID(), *SuccMBB->getBBID()));
-            }
-          }
-        }
-      }
-    }
-  }
-
-  OutStreamer->popSection();
-}
-
-void AsmPrinter::emitKCFITrapEntry(const MachineFunction &MF,
-                                   const MCSymbol *Symbol) {
-  MCSection *Section =
-      getObjFileLowering().getKCFITrapSection(*MF.getSection());
-  if (!Section)
-    return;
-
-  OutStreamer->pushSection();
-  OutStreamer->switchSection(Section);
-
-  MCSymbol *Loc = OutContext.createLinkerPrivateTempSymbol();
-  OutStreamer->emitLabel(Loc);
-  OutStreamer->emitAbsoluteSymbolDiff(Symbol, Loc, 4);
-
-  OutStreamer->popSection();
-}
-
-void AsmPrinter::emitKCFITypeId(const MachineFunction &MF) {
-  const Function &F = MF.getFunction();
-  if (const MDNode *MD = F.getMetadata(LLVMContext::MD_kcfi_type))
-    emitGlobalConstant(F.getDataLayout(),
-                       mdconst::extract<ConstantInt>(MD->getOperand(0)));
-}
-
 void AsmPrinter::emitStackSizeSection(const MachineFunction &MF) {
   if (!MF.getTarget().Options.EmitStackSizeSection)
     return;
@@ -1973,41 +1640,6 @@ void AsmPrinter::handleCallsiteForCallgraph(
   }
 }
 
-/// Helper to emit a symbol for the prefetch target associated with the given
-/// BBID and callsite index.
-void AsmPrinter::emitPrefetchTargetSymbol(const UniqueBBID &BBID,
-                                          unsigned CallsiteIndex) {
-  SmallString<128> FunctionName;
-  getNameWithPrefix(FunctionName, &MF->getFunction());
-  MCSymbol *PrefetchTargetSymbol = OutContext.getOrCreateSymbol(
-      getPrefetchTargetSymbolName(FunctionName, BBID, CallsiteIndex));
-  // If the function is weak-linkage it may be replaced by a strong
-  // version, in which case the prefetch targets should also be replaced.
-  OutStreamer->emitSymbolAttribute(
-      PrefetchTargetSymbol,
-      MF->getFunction().isWeakForLinker() ? MCSA_Weak : MCSA_Global);
-  OutStreamer->emitLabel(PrefetchTargetSymbol);
-}
-
-/// Emit dangling prefetch targets that were not mapped to any basic block.
-void AsmPrinter::emitDanglingPrefetchTargets() {
-  const DenseMap<UniqueBBID, SmallVector<unsigned>> &MFPrefetchTargets =
-      MF->getPrefetchTargets();
-  if (MFPrefetchTargets.empty())
-    return;
-  DenseSet<UniqueBBID> MFBBIDs;
-  for (const MachineBasicBlock &MBB : *MF)
-    if (std::optional<UniqueBBID> BBID = MBB.getBBID())
-      MFBBIDs.insert(*BBID);
-
-  for (const auto &[BBID, CallsiteIndexes] : MFPrefetchTargets) {
-    if (MFBBIDs.contains(BBID))
-      continue;
-    for (unsigned CallsiteIndex : CallsiteIndexes)
-      emitPrefetchTargetSymbol(BBID, CallsiteIndex);
-  }
-}
-
 /// EmitFunctionBody - This method emits the body and trailer for a
 /// function.
 void AsmPrinter::emitFunctionBody() {
@@ -2059,34 +1691,12 @@ void AsmPrinter::emitFunctionBody() {
   FunctionCallGraphInfo FuncCGInfo;
   const auto &CallSitesInfoMap = MF->getCallSitesInfo();
 
-  // Dangling targets are not mapped to any blocks and must be emitted at the
-  // beginning of the function.
-  emitDanglingPrefetchTargets();
-
-  const auto &MFPrefetchTargets = MF->getPrefetchTargets();
   for (auto &MBB : *MF) {
     // Print a label for the basic block.
     emitBasicBlockStart(MBB);
     DenseMap<StringRef, unsigned> MnemonicCounts;
 
-    const SmallVector<unsigned> *PrefetchTargets = nullptr;
-    if (auto BBID = MBB.getBBID()) {
-      auto R = MFPrefetchTargets.find(*BBID);
-      if (R != MFPrefetchTargets.end())
-        PrefetchTargets = &R->second;
-    }
-    auto PrefetchTargetIt =
-        PrefetchTargets ? PrefetchTargets->begin() : nullptr;
-    auto PrefetchTargetEnd = PrefetchTargets ? PrefetchTargets->end() : nullptr;
-    unsigned LastCallsiteIndex = 0;
-
     for (auto &MI : MBB) {
-      if (PrefetchTargetIt != PrefetchTargetEnd &&
-          *PrefetchTargetIt == LastCallsiteIndex) {
-        emitPrefetchTargetSymbol(*MBB.getBBID(), *PrefetchTargetIt);
-        ++PrefetchTargetIt;
-      }
-
       // Print the assembly for the instruction.
       if (!MI.isPosition() && !MI.isImplicitDef() && !MI.isKill() &&
           !MI.isDebugInstr()) {
@@ -2274,41 +1884,19 @@ void AsmPrinter::emitFunctionBody() {
       }
 #endif
 
-      if (MI.isCall()) {
-        if (MF->getTarget().Options.BBAddrMap)
-          OutStreamer->emitLabel(createCallsiteEndSymbol(MBB));
-        LastCallsiteIndex++;
-      }
-
       if (TM.Options.EmitCallGraphSection && MI.isCall())
         handleCallsiteForCallgraph(FuncCGInfo, CallSitesInfoMap, MI);
 
       // If there is a post-instruction symbol, emit a label for it here.
-      if (MCSymbol *S = MI.getPostInstrSymbol()) {
-        // Emit the weak symbol attribute used for the prefetch target fallback.
-        if (M->getTargetTriple().isOSBinFormatELF()) {
-          MCSymbolELF *ESym = static_cast<MCSymbolELF *>(S);
-          if (ESym->getBinding() == ELF::STB_WEAK)
-            OutStreamer->emitSymbolAttribute(S, MCSA_Weak);
-        }
+      if (MCSymbol *S = MI.getPostInstrSymbol())
         OutStreamer->emitLabel(S);
-      }
 
       for (auto &Handler : Handlers)
         Handler->endInstruction();
     }
-    // Emit the remaining prefetch targets for this block. This includes
-    // nonexisting callsite indexes.
-    while (PrefetchTargetIt != PrefetchTargetEnd) {
-      emitPrefetchTargetSymbol(*MBB.getBBID(), *PrefetchTargetIt);
-      ++PrefetchTargetIt;
-    }
-
-    // We must emit temporary symbol for the end of this basic block, if either
-    // we have BBLabels enabled or if this basic blocks marks the end of a
-    // section.
-    if (MF->getTarget().Options.BBAddrMap ||
-        (MAI.hasDotTypeDotSizeDirective() && MBB.isEndSection()))
+    // We must emit temporary symbol for the end of this basic block if it
+    // marks the end of a section.
+    if (MAI.hasDotTypeDotSizeDirective() && MBB.isEndSection())
       OutStreamer->emitLabel(MBB.getEndSymbol());
 
     if (MBB.isEndSection()) {
@@ -2447,14 +2035,9 @@ void AsmPrinter::emitFunctionBody() {
     OutStreamer->emitFill(*FillExpr, FillValue);
   }
 
-  // Even though wasm supports .type and .size in general, function symbols
-  // are automatically sized.
-  bool EmitFunctionSize = MAI.hasDotTypeDotSizeDirective() && !TT.isWasm();
+  bool EmitFunctionSize = MAI.hasDotTypeDotSizeDirective();
 
-  // SPIR-V supports label instructions only inside a block, not after the
-  // function body.
-  if (TT.getObjectFormat() != Triple::SPIRV &&
-      (EmitFunctionSize || needFuncLabels(*MF, *this) || CurrentFnEnd)) {
+  if (EmitFunctionSize || needFuncLabels(*MF, *this) || CurrentFnEnd) {
     // Create a symbol for the end of function, if not already pre-created
     // (e.g. for .prefalign directive).
     if (!CurrentFnEnd)
@@ -2498,17 +2081,6 @@ void AsmPrinter::emitFunctionBody() {
     Handler->endFunction(MF);
   for (auto &Handler : EHHandlers)
     Handler->endFunction(MF);
-
-  // Emit section containing BB address offsets and their metadata, when
-  // BB labels are requested for this function. Skip empty functions.
-  if (HasAnyRealCode) {
-    if (MF->getTarget().Options.BBAddrMap)
-      emitBBAddrMapSection(*MF);
-    else if (!PgoAnalysisMapFeatures.empty())
-      MF->getContext().reportWarning(
-          SMLoc(), "pgo-analysis-map is enabled for function " + MF->getName() +
-                       " but it does not have labels");
-  }
 
   // Emit sections containing instruction and function PCs.
   emitPCSections(*MF);
@@ -2956,12 +2528,6 @@ bool AsmPrinter::doFinalization(Module &M) {
   if (auto *TS = OutStreamer->getTargetStreamer())
     TS->emitConstantPools();
 
-  // Emit Stack maps before any debug info. Mach-O requires that no data or
-  // text sections come after debug info has been emitted. This matters for
-  // stack maps as they are arbitrary data, and may even have a custom format
-  // through user plugins.
-  EmitStackMaps(M);
-
   // Print aliases in topological order, that is, for each alias a = b,
   // b must be printed before a.
   // This is because on some targets (e.g. PowerPC) linker expects aliases in
@@ -3026,8 +2592,6 @@ bool AsmPrinter::doFinalization(Module &M) {
       }
     }
   }
-
-  FinishGCAssembly(M);
 
   // Emit llvm.ident metadata in an '.ident' directive.
   emitModuleIdents(M);
@@ -3107,14 +2671,6 @@ MCSymbol *AsmPrinter::getMBBExceptionSym(const MachineBasicBlock &MBB) {
   return Res.first->second;
 }
 
-MCSymbol *AsmPrinter::createCallsiteEndSymbol(const MachineBasicBlock &MBB) {
-  MCContext &Ctx = MF->getContext();
-  MCSymbol *Sym = Ctx.createTempSymbol("BB" + Twine(MF->getFunctionNumber()) +
-                                       "_" + Twine(MBB.getNumber()) + "_CS");
-  CurrentFnCallsiteEndSymbols[&MBB].push_back(Sym);
-  return Sym;
-}
-
 void AsmPrinter::SetupMachineFunction(MachineFunction &MF) {
   this->MF = &MF;
   const Function &F = MF.getFunction();
@@ -3137,18 +2693,14 @@ void AsmPrinter::SetupMachineFunction(MachineFunction &MF) {
   CurrentFnBeginLocal = nullptr;
   CurrentFnEnd = nullptr;
   CurrentSectionBeginSym = nullptr;
-  CurrentFnCallsiteEndSymbols.clear();
   MBBSectionRanges.clear();
   MBBSectionExceptionSyms.clear();
   bool NeedsLocalForSize = MAI.needsLocalForSize();
   if (F.hasFnAttribute("patchable-function-entry") ||
       F.hasFnAttribute("tail-pad-to-size") ||
-      F.hasFnAttribute("function-instrument") ||
-      F.hasFnAttribute("xray-instruction-threshold") ||
       needFuncLabels(MF, *this) || NeedsLocalForSize ||
       MF.getTarget().Options.EmitStackSizeSection ||
-      MF.getTarget().Options.EmitCallGraphSection ||
-      MF.getTarget().Options.BBAddrMap) {
+      MF.getTarget().Options.EmitCallGraphSection) {
     CurrentFnBegin = createTempSymbol("func_begin");
     if (NeedsLocalForSize)
       CurrentFnSymForSize = CurrentFnBegin;
@@ -4824,11 +4376,8 @@ void AsmPrinter::emitVisibility(MCSymbol *Sym, unsigned Visibility,
 
 bool AsmPrinter::shouldEmitLabelForBasicBlock(
     const MachineBasicBlock &MBB) const {
-  // With `-fbasic-block-sections=`, a label is needed for every non-entry block
-  // in the labels mode (option `=labels`) and every section beginning in the
-  // sections mode (`=all` and `=list=`).
-  if ((MF->getTarget().Options.BBAddrMap || MBB.isBeginSection()) &&
-      !MBB.isEntryBlock())
+  // A label is needed for every non-entry block that begins a section.
+  if (MBB.isBeginSection() && !MBB.isEntryBlock())
     return true;
   // A label is needed for any block with at least one predecessor (when that
   // predecessor is not the fallthrough predecessor, or if it is an EH funclet
@@ -4881,28 +4430,6 @@ isBlockOnlyReachableByFallthrough(const MachineBasicBlock *MBB) const {
   return true;
 }
 
-GCMetadataPrinter *AsmPrinter::getOrCreateGCPrinter(GCStrategy &S) {
-  if (!S.usesMetadata())
-    return nullptr;
-
-  auto [GCPI, Inserted] = GCMetadataPrinters.try_emplace(&S);
-  if (!Inserted)
-    return GCPI->second.get();
-
-  auto Name = S.getName();
-
-  for (const GCMetadataPrinterRegistry::entry &GCMetaPrinter :
-       GCMetadataPrinterRegistry::entries())
-    if (Name == GCMetaPrinter.getName()) {
-      std::unique_ptr<GCMetadataPrinter> GMP = GCMetaPrinter.instantiate();
-      GMP->S = &S;
-      GCPI->second = std::move(GMP);
-      return GCPI->second.get();
-    }
-
-  report_fatal_error("no GCMetadataPrinter registered for GC: " + Twine(Name));
-}
-
 void AsmPrinter::addAsmPrinterHandler(
     std::unique_ptr<AsmPrinterHandler> Handler) {
   Handlers.insert(Handlers.begin(), std::move(Handler));
@@ -4913,123 +4440,6 @@ void AsmPrinter::addAsmPrinterHandler(
 AsmPrinterHandler::~AsmPrinterHandler() = default;
 
 void AsmPrinterHandler::markFunctionEnd() {}
-
-// In the binary's "xray_instr_map" section, an array of these function entries
-// describes each instrumentation point.  When XRay patches your code, the index
-// into this table will be given to your handler as a patch point identifier.
-void AsmPrinter::XRayFunctionEntry::emit(int Bytes, MCStreamer *Out) const {
-  auto Kind8 = static_cast<uint8_t>(Kind);
-  Out->emitBinaryData(StringRef(reinterpret_cast<const char *>(&Kind8), 1));
-  Out->emitBinaryData(
-      StringRef(reinterpret_cast<const char *>(&AlwaysInstrument), 1));
-  Out->emitBinaryData(StringRef(reinterpret_cast<const char *>(&Version), 1));
-  auto Padding = (4 * Bytes) - ((2 * Bytes) + 3);
-  assert(Padding >= 0 && "Instrumentation map entry > 4 * Word Size");
-  Out->emitZeros(Padding);
-}
-
-void AsmPrinter::emitXRayTable() {
-  if (Sleds.empty())
-    return;
-
-  auto PrevSection = OutStreamer->getCurrentSectionOnly();
-  const Function &F = MF->getFunction();
-  MCSection *InstMap = nullptr;
-  MCSection *FnSledIndex = nullptr;
-  const Triple &TT = TM.getTargetTriple();
-  // Use PC-relative addresses on all targets.
-  if (TT.isOSBinFormatELF()) {
-    auto LinkedToSym = static_cast<const MCSymbolELF *>(CurrentFnSym);
-    auto Flags = ELF::SHF_ALLOC | ELF::SHF_LINK_ORDER;
-    StringRef GroupName;
-    if (F.hasComdat()) {
-      Flags |= ELF::SHF_GROUP;
-      GroupName = F.getComdat()->getName();
-    }
-    InstMap = OutContext.getELFSection("xray_instr_map", ELF::SHT_PROGBITS,
-                                       Flags, 0, GroupName, F.hasComdat(),
-                                       MCSection::NonUniqueID, LinkedToSym);
-
-    if (TM.Options.XRayFunctionIndex)
-      FnSledIndex = OutContext.getELFSection(
-          "xray_fn_idx", ELF::SHT_PROGBITS, Flags, 0, GroupName, F.hasComdat(),
-          MCSection::NonUniqueID, LinkedToSym);
-  } else if (MF->getSubtarget().getTargetTriple().isOSBinFormatMachO()) {
-    InstMap = OutContext.getMachOSection("__DATA", "xray_instr_map",
-                                         MachO::S_ATTR_LIVE_SUPPORT,
-                                         SectionKind::getReadOnlyWithRel());
-    if (TM.Options.XRayFunctionIndex)
-      FnSledIndex = OutContext.getMachOSection("__DATA", "xray_fn_idx",
-                                               MachO::S_ATTR_LIVE_SUPPORT,
-                                               SectionKind::getReadOnly());
-  } else {
-    llvm_unreachable("Unsupported target");
-  }
-
-  auto WordSizeBytes = MAI.getCodePointerSize();
-
-  // Now we switch to the instrumentation map section. Because this is done
-  // per-function, we are able to create an index entry that will represent the
-  // range of sleds associated with a function.
-  auto &Ctx = OutContext;
-  MCSymbol *SledsStart =
-      OutContext.createLinkerPrivateSymbol("xray_sleds_start");
-  OutStreamer->switchSection(InstMap);
-  OutStreamer->emitLabel(SledsStart);
-  for (const auto &Sled : Sleds) {
-    MCSymbol *Dot = Ctx.createTempSymbol();
-    OutStreamer->emitLabel(Dot);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(MCSymbolRefExpr::create(Sled.Sled, Ctx),
-                                MCSymbolRefExpr::create(Dot, Ctx), Ctx),
-        WordSizeBytes);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(
-            MCSymbolRefExpr::create(CurrentFnBegin, Ctx),
-            MCBinaryExpr::createAdd(MCSymbolRefExpr::create(Dot, Ctx),
-                                    MCConstantExpr::create(WordSizeBytes, Ctx),
-                                    Ctx),
-            Ctx),
-        WordSizeBytes);
-    Sled.emit(WordSizeBytes, OutStreamer.get());
-  }
-  MCSymbol *SledsEnd = OutContext.createTempSymbol("xray_sleds_end", true);
-  OutStreamer->emitLabel(SledsEnd);
-
-  // We then emit a single entry in the index per function. We use the symbols
-  // that bound the instrumentation map as the range for a specific function.
-  // Each entry contains 2 words and needs to be word-aligned.
-  if (FnSledIndex) {
-    OutStreamer->switchSection(FnSledIndex);
-    OutStreamer->emitValueToAlignment(Align(WordSizeBytes));
-    // For Mach-O, use an "l" symbol as the atom of this subsection. The label
-    // difference uses a SUBTRACTOR external relocation which references the
-    // symbol.
-    MCSymbol *Dot = Ctx.createLinkerPrivateSymbol("xray_fn_idx");
-    OutStreamer->emitLabel(Dot);
-    OutStreamer->emitValueImpl(
-        MCBinaryExpr::createSub(MCSymbolRefExpr::create(SledsStart, Ctx),
-                                MCSymbolRefExpr::create(Dot, Ctx), Ctx),
-        WordSizeBytes);
-    OutStreamer->emitValueImpl(MCConstantExpr::create(Sleds.size(), Ctx),
-                               WordSizeBytes);
-    OutStreamer->switchSection(PrevSection);
-  }
-  Sleds.clear();
-}
-
-void AsmPrinter::recordSled(MCSymbol *Sled, const MachineInstr &MI,
-                            SledKind Kind, uint8_t Version) {
-  const Function &F = MI.getMF()->getFunction();
-  auto Attr = F.getFnAttribute("function-instrument");
-  bool LogArgs = F.hasFnAttribute("xray-log-args");
-  bool AlwaysInstrument =
-    Attr.isStringAttribute() && Attr.getValueAsString() == "xray-always";
-  if (Kind == SledKind::FUNCTION_ENTER && LogArgs)
-    Kind = SledKind::LOG_ARGS_ENTER;
-  Sleds.emplace_back(XRayFunctionEntry{Sled, CurrentFnSym, Kind,
-                                       AlwaysInstrument, &F, Version});
-}
 
 void AsmPrinter::emitPatchableFunctionEntries() {
   const Function &F = MF->getFunction();

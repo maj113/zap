@@ -21,7 +21,6 @@
 #include "llvm/Analysis/InstSimplifyFolder.h"
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/VectorUtils.h"
-#include "llvm/CodeGen/AtomicExpand.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -240,8 +239,6 @@ static void copyMetadataForAtomic(Instruction &Dest,
                                   const Instruction &Source) {
   SmallVector<std::pair<unsigned, MDNode *>, 8> MD;
   Source.getAllMetadata(MD);
-  LLVMContext &Ctx = Dest.getContext();
-  MDBuilder MDB(Ctx);
 
   for (auto [ID, N] : MD) {
     switch (ID) {
@@ -258,12 +255,6 @@ static void copyMetadataForAtomic(Instruction &Dest,
       Dest.setMetadata(ID, N);
       break;
     default:
-      if (ID == Ctx.getMDKindID("amdgpu.no.remote.memory"))
-        Dest.setMetadata(ID, N);
-      else if (ID == Ctx.getMDKindID("amdgpu.no.fine.grained.memory"))
-        Dest.setMetadata(ID, N);
-      else if (ID == Ctx.getMDKindID("amdgpu.cfs"))
-        Dest.setMetadata(ID, N);
       break;
     }
   }
@@ -563,28 +554,6 @@ bool AtomicExpandLegacy::runOnFunction(Function &F) {
 
 FunctionPass *llvm::createAtomicExpandLegacyPass() {
   return new AtomicExpandLegacy();
-}
-
-PreservedAnalyses AtomicExpandPass::run(Function &F,
-                                        FunctionAnalysisManager &FAM) {
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-
-  const ModuleLibcallLoweringInfo *LibcallResult =
-      MAMProxy.getCachedResult<LibcallLoweringModuleAnalysis>(*F.getParent());
-
-  if (!LibcallResult) {
-    F.getContext().emitError("'" + LibcallLoweringModuleAnalysis::name() +
-                             "' analysis required");
-    return PreservedAnalyses::all();
-  }
-
-  AtomicExpandImpl AE;
-
-  bool Changed = AE.run(F, *LibcallResult, TM);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return PreservedAnalyses::none();
 }
 
 bool AtomicExpandImpl::bracketInstWithFences(Instruction *I,

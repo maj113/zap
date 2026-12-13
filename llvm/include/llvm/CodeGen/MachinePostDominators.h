@@ -54,9 +54,6 @@ public:
 
   explicit MachinePostDominatorTree(MachineFunction &MF) { recalculate(MF); }
 
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 
   /// Make findNearestCommonDominator(const NodeT *A, const NodeT *B) available.
   using Base::findNearestCommonDominator;
@@ -65,29 +62,6 @@ public:
   /// If that tree node is a virtual root, a nullptr will be returned.
   LLVM_ABI MachineBasicBlock *
   findNearestCommonDominator(ArrayRef<MachineBasicBlock *> Blocks) const;
-};
-
-class MachinePostDominatorTreeAnalysis
-    : public AnalysisInfoMixin<MachinePostDominatorTreeAnalysis> {
-  friend AnalysisInfoMixin<MachinePostDominatorTreeAnalysis>;
-
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachinePostDominatorTree;
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-class MachinePostDominatorTreePrinterPass
-    : public RequiredPassInfoMixin<MachinePostDominatorTreePrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachinePostDominatorTreePrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
 };
 
 class LLVM_ABI MachinePostDominatorTreeWrapperPass

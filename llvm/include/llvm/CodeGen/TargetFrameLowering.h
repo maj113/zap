@@ -335,7 +335,7 @@ public:
 
   /// Same as \c getFrameIndexReference, except that the stack pointer (as
   /// opposed to the frame pointer) will be the preferred value for \p
-  /// FrameReg. This is generally used for emitting statepoint or EH tables that
+  /// FrameReg. This is generally used for emitting EH tables that
   /// use offsets from RSP.  If \p IgnoreSPUpdates is true, the returned
   /// offset is only guaranteed to be valid with respect to the value of SP at
   /// the end of the prologue.

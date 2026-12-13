@@ -24,7 +24,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineBlockPlacement.h"
 #include "BranchFolding.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
@@ -3531,39 +3530,6 @@ void MachineBlockPlacement::initTailDupThreshold() {
     TailDupSize = TII->getTailDuplicateSize(OptLevel);
 }
 
-PreservedAnalyses
-MachineBlockPlacementPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  auto *MBPI = &MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  auto MBFI = std::make_unique<MBFIWrapper>(
-      MFAM.getResult<MachineBlockFrequencyAnalysis>(MF));
-  auto *MLI = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto *MPDT = MachineBlockPlacement::allowTailDupPlacement(MF)
-                   ? &MFAM.getResult<MachinePostDominatorTreeAnalysis>(MF)
-                   : nullptr;
-  auto *PSI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                  .getCachedResult<ProfileSummaryAnalysis>(
-                      *MF.getFunction().getParent());
-  if (!PSI)
-    report_fatal_error("MachineBlockPlacement requires ProfileSummaryAnalysis",
-                       false);
-  MachineBlockPlacement MBP(MBPI, MLI, PSI, std::move(MBFI), MPDT,
-                            AllowTailMerge);
-
-  if (MBP.run(MF))
-    return getMachineFunctionPassPreservedAnalyses();
-
-  return PreservedAnalyses::all();
-}
-
-void MachineBlockPlacementPass::printPipeline(
-    raw_ostream &OS,
-    function_ref<StringRef(StringRef)> MapClassName2PassName) const {
-  OS << MapClassName2PassName(name());
-  if (!AllowTailMerge)
-    OS << "<no-tail-merge>";
-}
-
 bool MachineBlockPlacement::run(MachineFunction &MF) {
 
   // Check for single-block functions and skip them.
@@ -3892,16 +3858,6 @@ INITIALIZE_PASS_DEPENDENCY(MachineBranchProbabilityInfoWrapperPass)
 INITIALIZE_PASS_DEPENDENCY(MachineBlockFrequencyInfoWrapperPass)
 INITIALIZE_PASS_END(MachineBlockPlacementStatsLegacy, "block-placement-stats",
                     "Basic Block Placement Stats", false, false)
-
-PreservedAnalyses
-MachineBlockPlacementStatsPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  auto &MBPI = MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  auto &MBFI = MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-
-  MachineBlockPlacementStats(&MBPI, &MBFI).run(MF);
-  return PreservedAnalyses::all();
-}
 
 bool MachineBlockPlacementStats::run(MachineFunction &F) {
   // Check for single-block functions and skip them.

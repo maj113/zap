@@ -13,7 +13,6 @@
 
 #include "RegAllocGreedy.h"
 #include "AllocationOrder.h"
-#include "InlineSpiller.h"
 #include "InterferenceCache.h"
 #include "RegAllocBase.h"
 #include "SplitKit.h"
@@ -44,10 +43,8 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegAllocEvictionAdvisor.h"
-#include "llvm/CodeGen/RegAllocGreedyPass.h"
 #include "llvm/CodeGen/RegAllocPriorityAdvisor.h"
 #include "llvm/CodeGen/RegAllocRegistry.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
@@ -206,7 +203,6 @@ struct RAGreedy::RequiredAnalyses {
 
   RequiredAnalyses() = delete;
   RequiredAnalyses(Pass &P);
-  RequiredAnalyses(MachineFunction &MF, MachineFunctionAnalysisManager &MFAM);
 };
 
 RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
@@ -226,54 +222,6 @@ RAGreedy::RAGreedy(RequiredAnalyses &Analyses, const RegAllocFilterFunc F)
   EvictProvider = Analyses.EvictProvider;
   PriorityProvider = Analyses.PriorityProvider;
   RegClassInfo = Analyses.RCI;
-}
-
-void RAGreedyPass::printPipeline(
-    raw_ostream &OS,
-    function_ref<StringRef(StringRef)> MapClassName2PassName) const {
-  StringRef FilterName = Opts.FilterName.empty() ? "all" : Opts.FilterName;
-  OS << "greedy<" << FilterName << '>';
-}
-
-RAGreedy::RequiredAnalyses::RequiredAnalyses(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  LIS = &MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  LRM = &MFAM.getResult<LiveRegMatrixAnalysis>(MF);
-  LSS = &MFAM.getResult<LiveStacksAnalysis>(MF);
-  Indexes = &MFAM.getResult<SlotIndexesAnalysis>(MF);
-  MBFI = &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  DomTree = &MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  ORE = &MFAM.getResult<MachineOptimizationRemarkEmitterAnalysis>(MF);
-  Loops = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  Bundles = &MFAM.getResult<EdgeBundlesAnalysis>(MF);
-  SpillPlacer = &MFAM.getResult<SpillPlacementAnalysis>(MF);
-  DebugVars = &MFAM.getResult<LiveDebugVariablesAnalysis>(MF);
-  EvictProvider = MFAM.getResult<RegAllocEvictionAdvisorAnalysis>(MF).Provider;
-  PriorityProvider =
-      MFAM.getResult<RegAllocPriorityAdvisorAnalysis>(MF).Provider;
-  VRM = &MFAM.getResult<VirtRegMapAnalysis>(MF);
-  RCI = &MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-}
-
-PreservedAnalyses RAGreedyPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  RAGreedy::RequiredAnalyses Analyses(MF, MFAM);
-  RAGreedy Impl(Analyses, Opts.Filter);
-
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  PA.preserve<LiveDebugVariablesAnalysis>();
-  PA.preserve<LiveStacksAnalysis>();
-  PA.preserve<VirtRegMapAnalysis>();
-  PA.preserve<LiveRegMatrixAnalysis>();
-  return PA;
 }
 
 RAGreedy::RequiredAnalyses::RequiredAnalyses(Pass &P) {
@@ -2436,9 +2384,6 @@ BlockFrequency RAGreedy::calcRematCost(const LiveInterval &VirtReg,
     if (!UseMI.readsVirtualRegister(VirtReg.reg()))
       continue;
 
-    if (!canGuaranteeAssignmentAfterRemat(VirtReg.reg(), UseMI))
-      return BlockFrequency::max();
-
     SlotIndex UseIdx = LIS->getInstructionIndex(UseMI).getRegSlot(true);
     if (!VirtRegAuxInfo::allUsesAvailableAt(DefMI, UseIdx, *LIS, *MRI, *TII))
       return BlockFrequency::max();
@@ -2891,9 +2836,6 @@ void RAGreedy::RAGreedyStats::report(MachineOptimizationRemarkMissed &R) {
     R << NV("TotalFoldedReloadsCost", FoldedReloadsCost)
       << " total folded reloads cost ";
   }
-  if (ZeroCostFoldedReloads)
-    R << NV("NumZeroCostFoldedReloads", ZeroCostFoldedReloads)
-      << " zero cost folded reloads ";
   if (Copies) {
     R << NV("NumVRCopies", Copies) << " virtual registers copies ";
     R << NV("TotalCopiesCost", CopiesCost) << " total copies cost ";
@@ -2908,11 +2850,6 @@ RAGreedy::RAGreedyStats RAGreedy::computeStats(MachineBasicBlock &MBB) {
   auto isSpillSlotAccess = [&MFI](const MachineMemOperand *A) {
     return MFI.isSpillSlotObjectIndex(cast<FixedStackPseudoSourceValue>(
         A->getPseudoValue())->getFrameIndex());
-  };
-  auto isPatchpointInstr = [](const MachineInstr &MI) {
-    return MI.getOpcode() == TargetOpcode::PATCHPOINT ||
-           MI.getOpcode() == TargetOpcode::STACKMAP ||
-           MI.getOpcode() == TargetOpcode::STATEPOINT;
   };
   for (MachineInstr &MI : MBB) {
     auto DestSrc = TII->isCopyInstr(MI);
@@ -2950,29 +2887,7 @@ RAGreedy::RAGreedyStats RAGreedy::computeStats(MachineBasicBlock &MBB) {
     }
     if (TII->hasLoadFromStackSlot(MI, Accesses) &&
         llvm::any_of(Accesses, isSpillSlotAccess)) {
-      if (!isPatchpointInstr(MI)) {
-        Stats.FoldedReloads += Accesses.size();
-        continue;
-      }
-      // For statepoint there may be folded and zero cost folded stack reloads.
-      std::pair<unsigned, unsigned> NonZeroCostRange =
-          TII->getPatchpointUnfoldableRange(MI);
-      SmallSet<unsigned, 16> FoldedReloads;
-      SmallSet<unsigned, 16> ZeroCostFoldedReloads;
-      for (unsigned Idx = 0, E = MI.getNumOperands(); Idx < E; ++Idx) {
-        MachineOperand &MO = MI.getOperand(Idx);
-        if (!MO.isFI() || !MFI.isSpillSlotObjectIndex(MO.getIndex()))
-          continue;
-        if (Idx >= NonZeroCostRange.first && Idx < NonZeroCostRange.second)
-          FoldedReloads.insert(MO.getIndex());
-        else
-          ZeroCostFoldedReloads.insert(MO.getIndex());
-      }
-      // If stack slot is used in folded reload it is not zero cost then.
-      for (unsigned Slot : FoldedReloads)
-        ZeroCostFoldedReloads.erase(Slot);
-      Stats.FoldedReloads += FoldedReloads.size();
-      Stats.ZeroCostFoldedReloads += ZeroCostFoldedReloads.size();
+      Stats.FoldedReloads += Accesses.size();
       continue;
     }
     Accesses.clear();

@@ -18,7 +18,6 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RegUsageInfoPropagate.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -122,17 +121,6 @@ bool RegUsageInfoPropagationLegacy::runOnMachineFunction(MachineFunction &MF) {
 
   RegUsageInfoPropagation RUIP(PRUI);
   return RUIP.run(MF);
-}
-
-PreservedAnalyses
-RegUsageInfoPropagationPass::run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM) {
-  Module &MFA = *MF.getFunction().getParent();
-  auto *PRUI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                   .getCachedResult<PhysicalRegisterUsageAnalysis>(MFA);
-  assert(PRUI && "PhysicalRegisterUsageAnalysis not available");
-  RegUsageInfoPropagation(PRUI).run(MF);
-  return PreservedAnalyses::all();
 }
 
 bool RegUsageInfoPropagation::run(MachineFunction &MF) {

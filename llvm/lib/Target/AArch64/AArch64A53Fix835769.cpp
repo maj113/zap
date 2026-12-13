@@ -107,17 +107,6 @@ INITIALIZE_PASS(AArch64A53Fix835769Legacy, "aarch64-fix-cortex-a53-835769-pass",
 
 //===----------------------------------------------------------------------===//
 
-PreservedAnalyses
-AArch64A53Fix835769Pass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = AArch64A53Fix835769Impl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 bool AArch64A53Fix835769Legacy::runOnMachineFunction(MachineFunction &F) {
   return AArch64A53Fix835769Impl().run(F);
 }

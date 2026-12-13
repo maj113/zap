@@ -3756,15 +3756,12 @@ def warn_objc_dictionary_ill_formed_utf8_key : Warning<
   "constant dictionary, so it may not be found at runtime">,
   InGroup<DiagGroup<"objc-dictionary-invalid-utf8-key">>;
 def err_swift_param_attr_not_swiftcall : Error<
-  "'%0' parameter can only be used with swiftcall%select{ or swiftasynccall|}1 "
-  "calling convention%select{|s}1">;
+  "'%0' parameter can only be used with swiftcall or swiftasynccall calling "
+  "conventions">;
 def err_swift_indirect_result_not_first : Error<
   "'swift_indirect_result' parameters must be first parameters of function">;
-def err_swift_error_result_not_after_swift_context : Error<
-  "'swift_error_result' parameter must follow 'swift_context' parameter">;
 def err_swift_abi_parameter_wrong_type : Error<
-  "'%0' parameter must have pointer%select{| to unqualified pointer}1 type; "
-  "type here is %2">;
+  "'%0' parameter must have pointer type; type here is %1">;
 
 def err_attribute_argument_invalid : Error<
   "%0 attribute argument is invalid: %select{max must be 0 since min is 0|"

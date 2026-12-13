@@ -2647,18 +2647,6 @@ public:
   /// should not be instrumented with sanitizers.
   bool ShouldSkipSanitizerInstrumentation();
 
-  /// ShouldXRayInstrument - Return true if the current function should be
-  /// instrumented with XRay nop sleds.
-  bool ShouldXRayInstrumentFunction() const;
-
-  /// AlwaysEmitXRayCustomEvents - Return true if we must unconditionally emit
-  /// XRay custom event handling calls.
-  bool AlwaysEmitXRayCustomEvents() const;
-
-  /// AlwaysEmitXRayTypedEvents - Return true if clang must unconditionally emit
-  /// XRay typed event handling calls.
-  bool AlwaysEmitXRayTypedEvents() const;
-
   /// Return a type hash constant for a function instrumented by
   /// -fsanitize=function.
   llvm::ConstantInt *getUBSanFunctionTypeHash(QualType T) const;

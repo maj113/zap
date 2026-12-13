@@ -16,7 +16,6 @@
 
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/IR/BasicBlock.h"
 #include <memory>
@@ -36,8 +35,6 @@ class TargetLowering;
 class TargetLibraryInfo;
 class TargetTransformInfo;
 class FunctionLoweringInfo;
-class SwiftErrorValueTracking;
-class GCFunctionInfo;
 class ScheduleDAGSDNodes;
 
 /// SelectionDAGISel - This is the common base class used for SelectionDAG-based
@@ -49,14 +46,12 @@ public:
   const LibcallLoweringInfo *LibcallLowering;
 
   std::unique_ptr<FunctionLoweringInfo> FuncInfo;
-  std::unique_ptr<SwiftErrorValueTracking> SwiftError;
   MachineFunction *MF;
   MachineRegisterInfo *RegInfo;
   SelectionDAG *CurDAG;
   std::unique_ptr<SelectionDAGBuilder> SDB;
   mutable std::optional<BatchAAResults> BatchAA;
   AssumptionCache *AC = nullptr;
-  GCFunctionInfo *GFI = nullptr;
   SSPLayoutInfo *SP = nullptr;
   const TargetTransformInfo *TTI = nullptr;
   CodeGenOptLevel OptLevel;
@@ -94,7 +89,6 @@ public:
 
   const TargetLowering *getTargetLowering() const { return TLI; }
 
-  void initializeAnalysisResults(MachineFunctionAnalysisManager &MFAM);
   void initializeAnalysisResults(MachineFunctionPass &MFP);
 
   virtual bool runOnMachineFunction(MachineFunction &mf);
@@ -514,11 +508,6 @@ private:
   void Select_CONVERGENCECTRL_ENTRY(SDNode *N);
   void Select_CONVERGENCECTRL_LOOP(SDNode *N);
 
-  void pushStackMapLiveVariable(SmallVectorImpl<SDValue> &Ops, SDValue Operand,
-                                SDLoc DL);
-  void Select_STACKMAP(SDNode *N);
-  void Select_PATCHPOINT(SDNode *N);
-
   void Select_JUMP_TABLE_DEBUG_INFO(SDNode *N);
 
 private:
@@ -582,18 +571,6 @@ public:
   bool runOnMachineFunction(MachineFunction &MF) override;
 };
 
-class SelectionDAGISelPass
-    : public RequiredPassInfoMixin<SelectionDAGISelPass> {
-  std::unique_ptr<SelectionDAGISel> Selector;
-
-protected:
-  SelectionDAGISelPass(std::unique_ptr<SelectionDAGISel> Selector)
-      : Selector(std::move(Selector)) {}
-
-public:
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 }
 
 #endif /* LLVM_CODEGEN_SELECTIONDAGISEL_H */

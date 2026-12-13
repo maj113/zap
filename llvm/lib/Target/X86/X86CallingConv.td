@@ -373,8 +373,6 @@ def RetCC_X86_64_C : CallingConv<[
   // Pointers are always returned in full 64-bit registers.
   CCIfPtr<CCCustom<"CC_X86_64_Pointer">>,
 
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[R12]>>>,
-
   CCDelegateTo<RetCC_X86Common>
 ]>;
 
@@ -409,8 +407,6 @@ def RetCC_X86_64_HiPE : CallingConv<[
 ]>;
 
 def RetCC_X86_64_Swift : CallingConv<[
-
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[R12]>>>,
 
   // For integers, ECX, R8D can be used as extra return registers.
   CCIfType<[v1i1],  CCPromoteToType<i8>>,
@@ -534,9 +530,6 @@ def CC_X86_64_C : CallingConv<[
   // Pass SwiftSelf in a callee saved register.
   CCIfSwiftSelf<CCIfType<[i64], CCAssignToReg<[R13]>>>,
 
-  // A SwiftError is passed in R12.
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[R12]>>>,
-
   // Pass SwiftAsync in an otherwise callee saved register so that calls to
   // normal functions don't need to save it somewhere.
   CCIfSwiftAsync<CCIfType<[i64], CCAssignToReg<[R14]>>>,
@@ -622,9 +615,6 @@ def CC_X86_Win64_C : CallingConv<[
 
   // The 'nest' parameter, if any, is passed in R10.
   CCIfNest<CCAssignToReg<[R10]>>,
-
-  // A SwiftError is passed in R12.
-  CCIfSwiftError<CCIfType<[i64], CCAssignToReg<[R12]>>>,
 
   // Pass SwiftSelf in a callee saved register.
   CCIfSwiftSelf<CCIfType<[i64], CCAssignToReg<[R13]>>>,
@@ -1177,7 +1167,6 @@ def CSR_IPRA_64 : CalleeSavedRegs<(add RBP, RBX)>;
 def CSR_32 : CalleeSavedRegs<(add ESI, EDI, EBX, EBP)>;
 def CSR_64 : CalleeSavedRegs<(add RBX, R12, R13, R14, R15, RBP)>;
 
-def CSR_64_SwiftError : CalleeSavedRegs<(sub CSR_64, R12)>;
 def CSR_64_SwiftTail : CalleeSavedRegs<(sub CSR_64, R13, R14)>;
 
 def CSR_32EHRet : CalleeSavedRegs<(add EAX, EDX, CSR_32)>;
@@ -1190,8 +1179,6 @@ def CSR_Win64 : CalleeSavedRegs<(add CSR_Win64_NoSSE,
 def CSR_Win64_APX : CalleeSavedRegs<(add CSR_Win64_NoSSE, R30, R31,
                                          (sequence "XMM%u", 6, 15))>;
 
-def CSR_Win64_SwiftError : CalleeSavedRegs<(sub CSR_Win64, R12)>;
-def CSR_Win64_APX_SwiftError : CalleeSavedRegs<(sub CSR_Win64_APX, R12)>;
 def CSR_Win64_SwiftTail : CalleeSavedRegs<(sub CSR_Win64, R13, R14)>;
 def CSR_Win64_APX_SwiftTail : CalleeSavedRegs<(sub CSR_Win64_APX, R13, R14)>;
 

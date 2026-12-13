@@ -171,22 +171,6 @@ LLVM_DUMP_METHOD void VirtRegMap::dump() const {
 }
 #endif
 
-AnalysisKey VirtRegMapAnalysis::Key;
-
-PreservedAnalyses
-VirtRegMapPrinterPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  OS << MFAM.getResult<VirtRegMapAnalysis>(MF);
-  return PreservedAnalyses::all();
-}
-
-VirtRegMap VirtRegMapAnalysis::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &MAM) {
-  VirtRegMap VRM;
-  VRM.init(MF);
-  return VRM;
-}
-
 //===----------------------------------------------------------------------===//
 //                              VirtRegRewriter
 //===----------------------------------------------------------------------===//
@@ -297,34 +281,6 @@ bool VirtRegRewriterLegacy::runOnMachineFunction(MachineFunction &MF) {
 
   VirtRegRewriter R(ClearVirtRegs, &Indexes, &LIS, &LRM, &VRM, &DebugVars);
   return R.run(MF);
-}
-
-PreservedAnalyses
-VirtRegRewriterPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  VirtRegMap &VRM = MFAM.getResult<VirtRegMapAnalysis>(MF);
-  LiveIntervals &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  LiveRegMatrix &LRM = MFAM.getResult<LiveRegMatrixAnalysis>(MF);
-  SlotIndexes &Indexes = MFAM.getResult<SlotIndexesAnalysis>(MF);
-  LiveDebugVariables &DebugVars =
-      MFAM.getResult<LiveDebugVariablesAnalysis>(MF);
-
-  VirtRegRewriter R(ClearVirtRegs, &Indexes, &LIS, &LRM, &VRM, &DebugVars);
-  if (!R.run(MF))
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  PA.preserve<LiveStacksAnalysis>();
-  // LiveDebugVariables is preserved by default, so clear it
-  // if this VRegRewriter is the last one in the pipeline.
-  if (ClearVirtRegs)
-    PA.abandon<LiveDebugVariablesAnalysis>();
-  return PA;
 }
 
 bool VirtRegRewriter::run(MachineFunction &fn) {
@@ -772,13 +728,6 @@ void VirtRegRewriter::rewrite() {
   }
 
   RewriteRegs.clear();
-}
-
-void VirtRegRewriterPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)>) const {
-  OS << "virt-reg-rewriter";
-  if (!ClearVirtRegs)
-    OS << "<no-clear-vregs>";
 }
 
 FunctionPass *llvm::createVirtRegRewriter(bool ClearVirtRegs) {

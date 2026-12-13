@@ -85,8 +85,6 @@ public:
   TargetSubtargetInfo &operator=(const TargetSubtargetInfo &) = delete;
   ~TargetSubtargetInfo() override;
 
-  virtual bool isXRaySupported() const { return false; }
-
   /// \returns true if the target intrinsic \p IntrinsicID is supported by this
   /// subtarget.
   bool isIntrinsicSupported(unsigned IntrinsicID) const;

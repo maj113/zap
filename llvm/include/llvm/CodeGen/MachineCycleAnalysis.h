@@ -16,7 +16,6 @@
 
 #include "llvm/ADT/GenericCycleInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineSSAContext.h"
 #include "llvm/Support/Compiler.h"
 
@@ -24,9 +23,6 @@ namespace llvm {
 
 class MachineCycleInfo : public GenericCycleInfo<MachineSSAContext> {
 public:
-  /// Handle invalidation explicitly.
-  LLVM_ABI bool invalidate(MachineFunction &MF, const PreservedAnalyses &PA,
-                           MachineFunctionAnalysisManager::Invalidator &);
 };
 
 /// Legacy analysis pass which computes a \ref MachineCycleInfo.
@@ -53,33 +49,6 @@ public:
 //       the IR version.
 LLVM_ABI bool isCycleInvariant(const MachineCycleInfo &CI, CycleRef Cycle,
                                MachineInstr &I);
-
-class MachineCycleAnalysis : public AnalysisInfoMixin<MachineCycleAnalysis> {
-  friend AnalysisInfoMixin<MachineCycleAnalysis>;
-  LLVM_ABI static AnalysisKey Key;
-
-public:
-  using Result = MachineCycleInfo;
-
-  LLVM_ABI Result run(MachineFunction &MF,
-                      MachineFunctionAnalysisManager &MFAM);
-};
-
-class MachineCycleInfoPrinterPass
-    : public RequiredPassInfoMixin<MachineCycleInfoPrinterPass> {
-  raw_ostream &OS;
-
-public:
-  explicit MachineCycleInfoPrinterPass(raw_ostream &OS) : OS(OS) {}
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
-
-struct MachineCycleInfoVerifierPass
-    : public RequiredPassInfoMixin<MachineCycleInfoVerifierPass> {
-  LLVM_ABI PreservedAnalyses run(MachineFunction &MF,
-                                 MachineFunctionAnalysisManager &MFAM);
-};
 
 } // end namespace llvm
 

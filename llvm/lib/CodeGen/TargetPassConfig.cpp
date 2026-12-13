@@ -21,9 +21,7 @@
 #include "llvm/Analysis/ScopedNoAliasAA.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
-#include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
 #include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
-#include "llvm/CodeGen/MachineBlockHashInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/Passes.h"
@@ -44,7 +42,6 @@
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/WithColor.h"
-#include "llvm/Target/CGPassBuilderOption.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils.h"
@@ -184,42 +181,12 @@ TargetPassConfig::~TargetPassConfig() {
   delete Impl;
 }
 
-static cl::boolOrDefault toBoolOrDefault(BoolOrDefault B) {
-  if (B == BoolOrDefault::Default)
-    return cl::boolOrDefault::BOU_UNSET;
-  return B == BoolOrDefault::True ? cl::boolOrDefault::BOU_TRUE
-                                  : cl::boolOrDefault::BOU_FALSE;
-}
-
 static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
   return VerifyEach ? MachineVerifierMode::Each : MachineVerifierMode::None;
 }
 
-CGPassBuilderOption llvm::getCGPassBuilderOption(const TargetMachine &TM) {
-  const CodeGenOptions &Opts = getOpts(TM);
-  CGPassBuilderOption Opt;
-  if (BackendOpts.EnableIPRA != BoolOrDefault::Default)
-    Opt.EnableIPRA = BackendOpts.EnableIPRA == BoolOrDefault::True;
-  Opt.EnableFastISelOption = toBoolOrDefault(Opts.fast_isel);
-  Opt.EnableRegAllocFastTied = toBoolOrDefault(Opts.regalloc_fast_tied);
-  Opt.VerifyMachineCode =
-      computeMachineVerifierMode(valueOr(Opts.verify_machineinstrs, false));
-  Opt.DisableAtExitBasedGlobalDtorLowering =
-      Opts.disable_atexit_based_global_dtor_lowering;
-  Opt.DisableExpandReductions = Opts.disable_expand_reductions;
-  Opt.PrintAfterISel = Opts.print_after_isel;
-  Opt.EnableBlockPlacementStats = Opts.enable_block_placement_stats;
-  Opt.EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
-  Opt.MISchedPostRA = Opts.misched_postra;
-  Opt.DisableLSR = Opts.disable_lsr;
-  Opt.DisableConstantHoisting = Opts.disable_constant_hoisting;
-  Opt.DisableCGP = Opts.disable_cgp;
-  Opt.DisablePartialLibcallInlining = Opts.disable_partial_libcall_inlining;
-  Opt.DisableSelectOptimize = Opts.disable_select_optimize;
-  Opt.PrintISelInput = Opts.print_isel_input;
-  Opt.PrintRegUsage = Opts.print_regusage;
-  Opt.DisableCFIFixup = Opts.disable_cfi_fixup;
-  return Opt;
+bool llvm::isSelectOptimizeEnabled(const TargetMachine &TM) {
+  return !getOpts(TM).disable_select_optimize;
 }
 
 // Out of line constructor provides default values for pass options and
@@ -259,9 +226,6 @@ TargetPassConfig::TargetPassConfig(TargetMachine &TM, PassManagerBase &PM)
     VerifyEach = TM.isMachineVerifierClean();
 #endif
   VerifyMode = computeMachineVerifierMode(VerifyEach);
-
-  if (Opts.function_splitting)
-    TM.Options.FunctionSplitting = *Opts.function_splitting;
 }
 
 CodeGenOptLevel TargetPassConfig::getOptLevel() const {
@@ -411,11 +375,6 @@ void TargetPassConfig::addIRPasses() {
     }
   }
 
-  // Run GC lowering passes for builtin collectors
-  // TODO: add a pass insertion point here
-  addPass(&GCLoweringID);
-  addPass(&ShadowStackGCLoweringID);
-
   // For MachO, lower @llvm.global_dtors into @llvm.global_ctors with
   // __cxa_atexit() calls to avoid emitting the deprecated __mod_term_func.
   if (TM->getTargetTriple().isOSBinFormatMachO() &&
@@ -453,9 +412,6 @@ void TargetPassConfig::addIRPasses() {
   // Convert conditional moves to conditional jumps when profitable.
   if (getOptLevel() != CodeGenOptLevel::None && !Opts.disable_select_optimize)
     addPass(createSelectOptimizePass());
-
-  if (TM->getTargetTriple().isOSWindows())
-    addPass(createWindowsSecureHotPatchingPass());
 }
 
 /// Turn exception handling constructs into something the code generators can
@@ -624,8 +580,6 @@ void TargetPassConfig::addMachinePasses() {
 
   addPass(&RemoveRedundantDebugValuesID);
 
-  addPass(&FixupStatepointCallerSavedID);
-
   // Insert prolog/epilog code.  Eliminate abstract frame index references...
   if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(&PostRAMachineSinkingID);
@@ -658,17 +612,11 @@ void TargetPassConfig::addMachinePasses() {
       addPass(&PostRASchedulerID);
   }
 
-  // GC
-  addGCPasses();
-
   // Basic block placement.
   if (getOptLevel() != CodeGenOptLevel::None)
     addBlockPlacement();
 
-  // Insert before XRay Instrumentation.
   addPass(&FEntryInserterID);
-
-  addPass(&XRayInstrumentationID);
   addPass(&PatchableFunctionID);
 
   addPreEmitPass();
@@ -683,7 +631,6 @@ void TargetPassConfig::addMachinePasses() {
   addPass(&FuncletLayoutID);
 
   addPass(&RemoveLoadsIntoFakeUsesID);
-  addPass(&StackMapLivenessID);
   addPass(&LiveDebugValuesID);
 
   const RunOutliner EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
@@ -695,32 +642,12 @@ void TargetPassConfig::addMachinePasses() {
       addPass(createMachineOutlinerPass(EnableMachineOutliner));
   }
 
-  const bool SplitFunctionsWithPGO =
-      TM->Options.FunctionSplitting == FunctionSplittingMode::All;
-
   if (Opts.split_static_data || TM->Options.EnableStaticDataPartitioning) {
     // The static data splitter pass is a machine function pass. and
     // static data annotator pass is a module-wide pass. See the file comment
     // in StaticDataAnnotator.cpp for the motivation.
     addPass(createStaticDataSplitterLegacyPass());
     addPass(createStaticDataAnnotatorLegacyPass());
-  }
-  // We run the BasicBlockSections pass if we need BB sections, BB address map,
-  // or function splitting. With function splitting, functions which are
-  // eligible for basic-block-sections optimizations (`=all`, or `=list=` with
-  // function included in the list profile) get that optimization, and the other
-  // functions are split using their PGO/AutoFDO profile.
-  if (TM->getBBSectionsType() != llvm::BasicBlockSection::None ||
-      TM->Options.BBAddrMap || SplitFunctionsWithPGO) {
-    if (shouldEmitBBHash())
-      addPass(llvm::createMachineBlockHashInfoPass());
-    if (TM->getBBSectionsType() == llvm::BasicBlockSection::List) {
-      addPass(llvm::createBasicBlockSectionsProfileReaderWrapperPass(
-          TM->getBBSectionsFuncListBuf()));
-      addPass(llvm::createBasicBlockPathCloningPass());
-      addPass(llvm::createInsertCodePrefetchPass());
-    }
-    addPass(llvm::createBasicBlockSectionsPass(SplitFunctionsWithPGO));
   }
 
   addPostBBSections();
@@ -960,12 +887,6 @@ void TargetPassConfig::addMachineLateOptimization() {
 
   // Copy propagation.
   addPass(&MachineCopyPropagationID);
-}
-
-/// Add standard GC passes.
-bool TargetPassConfig::addGCPasses() {
-  addPass(&GCMachineCodeAnalysisID);
-  return true;
 }
 
 /// Add standard basic block placement passes.

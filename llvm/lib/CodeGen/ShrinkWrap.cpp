@@ -47,7 +47,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/ShrinkWrap.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/SetVector.h"
@@ -1012,27 +1011,6 @@ bool ShrinkWrapLegacy::runOnMachineFunction(MachineFunction &MF) {
       &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
 
   return ShrinkWrapImpl(RCI, MDT, MPDT, MBFI, MLI, ORE).run(MF);
-}
-
-PreservedAnalyses ShrinkWrapPass::run(MachineFunction &MF,
-                                      MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  if (MF.empty() || !ShrinkWrapImpl::isShrinkWrapEnabled(MF))
-    return PreservedAnalyses::all();
-
-  const RegisterClassInfo &RCI =
-      MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  MachineDominatorTree &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  MachinePostDominatorTree &MPDT =
-      MFAM.getResult<MachinePostDominatorTreeAnalysis>(MF);
-  MachineBlockFrequencyInfo &MBFI =
-      MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  MachineLoopInfo &MLI = MFAM.getResult<MachineLoopAnalysis>(MF);
-  MachineOptimizationRemarkEmitter &ORE =
-      MFAM.getResult<MachineOptimizationRemarkEmitterAnalysis>(MF);
-
-  ShrinkWrapImpl(&RCI, &MDT, &MPDT, &MBFI, &MLI, &ORE).run(MF);
-  return PreservedAnalyses::all();
 }
 
 bool ShrinkWrapImpl::isShrinkWrapEnabled(const MachineFunction &MF) {

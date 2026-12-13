@@ -2988,13 +2988,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
     // CPU/feature overrides.  addDefaultFunctionDefinitionAttributes
     // handles these separately to set them based on the global defaults.
     GetCPUAndFeaturesAttributes(CalleeInfo.getCalleeDecl(), FuncAttrs);
-
-    // Windows hotpatching support
-    if (!MSHotPatchFunctions.empty()) {
-      bool IsHotPatched = llvm::binary_search(MSHotPatchFunctions, Name);
-      if (IsHotPatched)
-        FuncAttrs.addAttribute("marked_for_windows_hot_patching");
-    }
   }
 
   // Mark functions that are replaceable by the loader.
@@ -3347,10 +3340,6 @@ void CodeGenModule::ConstructAttributeList(StringRef Name,
       break;
     }
 
-    case ParameterABI::SwiftErrorResult:
-      Attrs.addAttribute(llvm::Attribute::SwiftError);
-      break;
-
     case ParameterABI::SwiftContext:
       Attrs.addAttribute(llvm::Attribute::SwiftSelf);
       break;
@@ -3461,18 +3450,6 @@ static const NonNullAttr *getNonNullAttr(const Decl *FD, const ParmVarDecl *PVD,
   }
   return nullptr;
 }
-
-namespace {
-struct CopyBackSwiftError final : EHScopeStack::Cleanup {
-  Address Temp;
-  Address Arg;
-  CopyBackSwiftError(Address temp, Address arg) : Temp(temp), Arg(arg) {}
-  void Emit(CodeGenFunction &CGF, Flags flags) override {
-    llvm::Value *errorValue = CGF.Builder.CreateLoad(Temp);
-    CGF.Builder.CreateStore(errorValue, Arg);
-  }
-};
-} // namespace
 
 void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
                                          llvm::Function *Fn,
@@ -3694,26 +3671,7 @@ void CodeGenFunction::EmitFunctionProlog(const CGFunctionInfo &FI,
           ArgI.getDirectOffset() == 0) {
         assert(NumIRArgs == 1);
 
-        // LLVM expects swifterror parameters to be used in very restricted
-        // ways.  Copy the value into a less-restricted temporary.
         llvm::Value *V = AI;
-        if (FI.getExtParameterInfo(ArgNo).getABI() ==
-            ParameterABI::SwiftErrorResult) {
-          QualType pointeeTy = Ty->getPointeeType();
-          assert(pointeeTy->isPointerType());
-          RawAddress temp = CreateMemTempWithoutCast(
-              pointeeTy, getPointerAlign(), "swifterror.temp");
-          Address arg = makeNaturalAddressForPointer(
-              V, pointeeTy, getContext().getTypeAlignInChars(pointeeTy));
-          llvm::Value *incomingErrorValue = Builder.CreateLoad(arg);
-          Builder.CreateStore(incomingErrorValue, temp);
-          V = temp.getPointer();
-
-          // Push a cleanup to copy the value back at the end of the function.
-          // The convention does not guarantee that the value will be written
-          // back if the function exits with an unwind exception.
-          EHStack.pushCleanup<CopyBackSwiftError>(NormalCleanup, temp, arg);
-        }
 
         // Ensure the argument is the correct type.
         if (V->getType() != ArgI.getCoerceToType())
@@ -5789,9 +5747,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     }
   }
 
-  RawAddress swiftErrorTemp = RawAddress::invalid();
-  Address swiftErrorArg = Address::invalid();
-
   // When passing arguments using temporary allocas, we need to add the
   // appropriate lifetime markers. This vector keeps track of all the lifetime
   // markers that need to be ended right after the call.
@@ -5974,25 +5929,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
           V = Builder.CreateLoad(
               I->hasLValue() ? I->getKnownLValue().getAddress()
                              : I->getKnownRValue().getAggregateAddress());
-
-        // Implement swifterror by copying into a new swifterror argument.
-        // We'll write back in the normal path out of the call.
-        if (CallInfo.getExtParameterInfo(ArgNo).getABI() ==
-            ParameterABI::SwiftErrorResult) {
-          assert(!swiftErrorTemp.isValid() && "multiple swifterror args");
-
-          QualType pointeeTy = I->Ty->getPointeeType();
-          swiftErrorArg = makeNaturalAddressForPointer(
-              V, pointeeTy, getContext().getTypeAlignInChars(pointeeTy));
-
-          swiftErrorTemp = CreateMemTempWithoutCast(
-              pointeeTy, getPointerAlign(), "swifterror.temp");
-          V = swiftErrorTemp.getPointer();
-          cast<llvm::AllocaInst>(V)->setSwiftError(true);
-
-          llvm::Value *errorValue = Builder.CreateLoad(swiftErrorArg);
-          Builder.CreateStore(errorValue, swiftErrorTemp);
-        }
 
         // We might have to widen integers, but we should never truncate.
         if (ArgInfo.getCoerceToType() != V->getType() &&
@@ -6679,12 +6615,6 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
     Builder.ClearInsertionPoint();
     EnsureInsertPoint();
     return GetUndefRValue(RetTy);
-  }
-
-  // Perform the swifterror writeback.
-  if (swiftErrorTemp.isValid()) {
-    llvm::Value *errorResult = Builder.CreateLoad(swiftErrorTemp);
-    Builder.CreateStore(errorResult, swiftErrorArg);
   }
 
   // Emit any call-associated writebacks immediately.  Arguably this

@@ -32,7 +32,6 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Recycler.h"
-#include "llvm/Support/UniqueBBID.h"
 #include "llvm/Target/TargetOptions.h"
 #include <bitset>
 #include <cassert>
@@ -366,9 +365,6 @@ class LLVM_ABI MachineFunction {
   /// Map a landing pad's EH symbol to the call site indexes.
   DenseMap<MCSymbol*, SmallVector<unsigned, 4>> LPadToCallSiteMap;
 
-  /// Map a landing pad to its index.
-  DenseMap<const MachineBasicBlock *, unsigned> WasmLPadToIndexMap;
-
   /// Map of invoke call site index values to associated begin EH_LABEL.
   DenseMap<MCSymbol*, unsigned> CallSiteMap;
 
@@ -382,16 +378,6 @@ class LLVM_ABI MachineFunction {
   bool HasEHFunclets = false;
   bool HasFakeUses = false;
   bool IsOutlined = false;
-
-  /// BBID to assign to the next basic block of this function.
-  unsigned NextBBID = 0;
-
-  /// Section Type for basic blocks, only relevant with basic block sections.
-  BasicBlockSection BBSectionsType = BasicBlockSection::None;
-
-  /// Prefetch targets in this function. This includes targets that are mapped
-  /// to a basic block and dangling targets.
-  DenseMap<UniqueBBID, SmallVector<unsigned>> PrefetchTargets;
 
   /// List of C++ TypeInfo used.
   std::vector<const GlobalValue *> TypeInfos;
@@ -719,25 +705,6 @@ public:
   /// getFunctionNumber - Return a unique ID for the current function.
   unsigned getFunctionNumber() const { return FunctionNumber; }
 
-  /// Returns true if this function has basic block sections enabled.
-  bool hasBBSections() const {
-    return (BBSectionsType == BasicBlockSection::All ||
-            BBSectionsType == BasicBlockSection::List ||
-            BBSectionsType == BasicBlockSection::Preset);
-  }
-
-  void setBBSectionsType(BasicBlockSection V) { BBSectionsType = V; }
-
-  void
-  setPrefetchTargets(const DenseMap<UniqueBBID, SmallVector<unsigned>> &V) {
-    PrefetchTargets = V;
-  }
-
-  const DenseMap<UniqueBBID, SmallVector<unsigned>> &
-  getPrefetchTargets() const {
-    return PrefetchTargets;
-  }
-
   /// Assign IsBeginSection IsEndSection fields for basic blocks in this
   /// function.
   void assignBeginEndSections();
@@ -948,13 +915,6 @@ public:
   bool verify(Pass *p = nullptr, const char *Banner = nullptr,
               raw_ostream *OS = nullptr, bool AbortOnError = true) const;
 
-  /// For New Pass Manager: Run the current MachineFunction through the machine
-  /// code verifier, useful for debugger use.
-  /// \returns true if no problems were found.
-  bool verify(MachineFunctionAnalysisManager &MFAM,
-              const char *Banner = nullptr, raw_ostream *OS = nullptr,
-              bool AbortOnError = true) const;
-
   /// Run the current MachineFunction through the machine code verifier, useful
   /// for debugger use.
   /// TODO: Add the param for LiveStacks analysis.
@@ -1078,11 +1038,8 @@ public:
   void deleteMachineInstr(MachineInstr *MI);
 
   /// CreateMachineBasicBlock - Allocate a new MachineBasicBlock. Use this
-  /// instead of `new MachineBasicBlock'. Sets `MachineBasicBlock::BBID` if
-  /// basic-block-sections is enabled for the function.
-  MachineBasicBlock *
-  CreateMachineBasicBlock(const BasicBlock *BB = nullptr,
-                          std::optional<UniqueBBID> BBID = std::nullopt);
+  /// instead of `new MachineBasicBlock'.
+  MachineBasicBlock *CreateMachineBasicBlock(const BasicBlock *BB = nullptr);
 
   /// DeleteMachineBasicBlock - Delete the given MachineBasicBlock.
   void deleteMachineBasicBlock(MachineBasicBlock *MBB);
@@ -1207,8 +1164,8 @@ public:
   MachineInstr::ExtraInfo *createMIExtraInfo(
       ArrayRef<MachineMemOperand *> MMOs, MCSymbol *PreInstrSymbol = nullptr,
       MCSymbol *PostInstrSymbol = nullptr, MDNode *HeapAllocMarker = nullptr,
-      MDNode *PCSections = nullptr, uint32_t CFIType = 0,
-      MDNode *MMRAs = nullptr, Value *DS = nullptr);
+      MDNode *PCSections = nullptr, MDNode *MMRAs = nullptr,
+      Value *DS = nullptr);
 
   /// Allocate a string and populate it with the given external symbol name.
   const char *createExternalSymbolName(StringRef Name);
@@ -1334,27 +1291,6 @@ public:
 
   /// Map the landing pad's EH symbol to the call site indexes.
   void setCallSiteLandingPad(MCSymbol *Sym, ArrayRef<unsigned> Sites);
-
-  /// Return if there is any wasm exception handling.
-  bool hasAnyWasmLandingPadIndex() const {
-    return !WasmLPadToIndexMap.empty();
-  }
-
-  /// Map the landing pad to its index. Used for Wasm exception handling.
-  void setWasmLandingPadIndex(const MachineBasicBlock *LPad, unsigned Index) {
-    WasmLPadToIndexMap[LPad] = Index;
-  }
-
-  /// Returns true if the landing pad has an associate index in wasm EH.
-  bool hasWasmLandingPadIndex(const MachineBasicBlock *LPad) const {
-    return WasmLPadToIndexMap.count(LPad);
-  }
-
-  /// Get the index in wasm EH for a given landing pad.
-  unsigned getWasmLandingPadIndex(const MachineBasicBlock *LPad) const {
-    assert(hasWasmLandingPadIndex(LPad));
-    return WasmLPadToIndexMap.lookup(LPad);
-  }
 
   bool hasAnyCallSiteLandingPad() const {
     return !LPadToCallSiteMap.empty();

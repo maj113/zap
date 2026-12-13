@@ -100,58 +100,6 @@ public:
   /// Track virtual registers created for exception pointers.
   DenseMap<const Value *, Register> CatchPadExceptionPointers;
 
-  /// A directly-lowered statepoint value (see willLowerDirectly): a leaf that
-  /// can be rebuilt at a gc.relocate in another block.
-  struct StatepointDirectLeaf {
-    enum LeafKind { FrameIndex, Constant, Undef };
-    LeafKind Kind;
-    APInt IntValue;      // Constant: the integer value.
-    int FrameIndexValue; // FrameIndex: the frame index.
-
-    /// Capture the leaf \p V, which must be a directly-lowered value.
-    LLVM_ABI explicit StatepointDirectLeaf(SDValue V);
-
-    /// Rebuild the captured leaf as a fresh SDValue of type \p VT.
-    LLVM_ABI SDValue rematerialize(SelectionDAG &DAG, const SDLoc &DL,
-                                   EVT VT) const;
-  };
-
-  /// Helper object to track which of three possible relocation mechanisms are
-  /// used for a particular value being relocated over a statepoint.
-  struct StatepointRelocationRecord {
-    enum RelocType {
-      // Value did not need to be relocated and can be used directly.
-      NoRelocate,
-      // Value was spilled to stack and needs filled at the gc.relocate.
-      Spill,
-      // Value was lowered to tied def and gc.relocate should be replaced with
-      // copy from vreg.
-      VReg,
-      // Value was lowered to tied def and gc.relocate should be replaced with
-      // SDValue kept in StatepointLoweringInfo structure. This valid for local
-      // relocates only.
-      SDValueNode,
-    } type = NoRelocate;
-    // Payload contains either frame index of the stack slot in which the value
-    // was spilled, or virtual register which contains the re-definition.
-    union payload_t {
-      payload_t() : FI(-1) {}
-      int FI;
-      Register Reg;
-    } payload;
-
-    // Set for a NoRelocate value whose gc.relocate is in another block; the
-    // directly-lowered leaf is rebuilt at the gc.relocate.
-    std::optional<StatepointDirectLeaf> RematLeaf;
-  };
-
-  /// Keep track of each value which was relocated and the strategy used to
-  /// relocate that value.  This information is required when visiting
-  /// gc.relocates which may appear in following blocks.
-  using StatepointSpillMapTy =
-    DenseMap<const Value *, StatepointRelocationRecord>;
-  DenseMap<const Instruction *, StatepointSpillMapTy> StatepointRelocationMaps;
-
   /// StaticAllocaMap - Keep track of frame indices for fixed sized allocas in
   /// the entry block.  This allows the allocas to be efficiently referenced
   /// anywhere in the function.
@@ -172,12 +120,6 @@ public:
   DenseMap<Register, Register> RegFixups;
 
   DenseSet<Register> RegsWithFixups;
-
-  /// StatepointStackSlots - A list of temporary stack slots (frame indices)
-  /// used to spill values at a statepoint.  We store them here to enable
-  /// reuse of the same stack slots across different statepoints in different
-  /// basic blocks.
-  SmallVector<unsigned, 50> StatepointStackSlots;
 
   /// MBB - The current block.
   MachineBasicBlock *MBB;

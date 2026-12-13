@@ -130,25 +130,6 @@ private:
 
 } // namespace
 
-PreservedAnalyses X86WinEHStatePass::run(Module &M,
-                                         ModuleAnalysisManager &MAM) {
-  WinEHStateFnPassImpl Impl;
-  Impl.initialize(M);
-
-  bool Changed = false;
-  for (Function &F : M) {
-    bool ModifiedForFn = Impl.runOnFunction(F);
-    Changed = Changed || ModifiedForFn;
-  }
-
-  Impl.finalize(M);
-
-  // This pass should only insert a stack allocation, memory accesses, and
-  // localrecovers.
-  return Changed ? PreservedAnalyses::none().preserveSet<CFGAnalyses>()
-                 : PreservedAnalyses::all();
-}
-
 FunctionPass *llvm::createX86WinEHStateLegacyPass() {
   return new WinEHStateLegacy();
 }

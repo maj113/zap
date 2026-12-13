@@ -58,6 +58,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
+#include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -66,7 +67,6 @@
 #include "llvm/MC/MCSchedule.h"
 #include "llvm/Pass.h"
 #include "llvm/Support/raw_ostream.h"
-#include "llvm/Target/CGPassBuilderOption.h"
 #include <algorithm>
 #include <cassert>
 #include <iterator>
@@ -147,7 +147,7 @@ void X86CmovConversionLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
 bool X86CmovConversionImpl::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<X86Subtarget>();
   // If the SelectOptimize pass is enabled, cmovs have already been optimized.
-  if (!getCGPassBuilderOption(MF.getTarget()).DisableSelectOptimize)
+  if (isSelectOptimizeEnabled(MF.getTarget()))
     return false;
 
   bool Changed = false;
@@ -858,12 +858,3 @@ bool X86CmovConversionLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86CmovConversionPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MachineLoopInfo *MLI = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  X86CmovConversionImpl Impl(MLI);
-  bool Changed = Impl.runOnMachineFunction(MF);
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                 : PreservedAnalyses::all();
-}

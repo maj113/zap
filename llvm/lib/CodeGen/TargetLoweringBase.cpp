@@ -29,7 +29,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/RuntimeLibcallUtil.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -1290,95 +1289,6 @@ bool TargetLoweringBase::isLegalRC(const TargetRegisterInfo &TRI,
   return false;
 }
 
-/// Replace/modify any TargetFrameIndex operands with a targte-dependent
-/// sequence of memory operands that is recognized by PrologEpilogInserter.
-MachineBasicBlock *
-TargetLoweringBase::emitPatchPoint(MachineInstr &InitialMI,
-                                   MachineBasicBlock *MBB) const {
-  MachineInstr *MI = &InitialMI;
-  MachineFunction &MF = *MI->getMF();
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-
-  // We're handling multiple types of operands here:
-  // PATCHPOINT MetaArgs - live-in, read only, direct
-  // STATEPOINT Deopt Spill - live-through, read only, indirect
-  // STATEPOINT Deopt Alloca - live-through, read only, direct
-  // (We're currently conservative and mark the deopt slots read/write in
-  // practice.)
-  // STATEPOINT GC Spill - live-through, read/write, indirect
-  // STATEPOINT GC Alloca - live-through, read/write, direct
-  // The live-in vs live-through is handled already (the live through ones are
-  // all stack slots), but we need to handle the different type of stackmap
-  // operands and memory effects here.
-
-  if (llvm::none_of(MI->operands(),
-                    [](MachineOperand &Operand) { return Operand.isFI(); }))
-    return MBB;
-
-  MachineInstrBuilder MIB = BuildMI(MF, MI->getDebugLoc(), MI->getDesc());
-
-  // Inherit previous memory operands.
-  MIB.cloneMemRefs(*MI);
-
-  for (unsigned i = 0; i < MI->getNumOperands(); ++i) {
-    MachineOperand &MO = MI->getOperand(i);
-    if (!MO.isFI()) {
-      // Index of Def operand this Use it tied to.
-      // Since Defs are coming before Uses, if Use is tied, then
-      // index of Def must be smaller that index of that Use.
-      // Also, Defs preserve their position in new MI.
-      unsigned TiedTo = i;
-      if (MO.isReg() && MO.isTied())
-        TiedTo = MI->findTiedOperandIdx(i);
-      MIB.add(MO);
-      if (TiedTo < i)
-        MIB->tieOperands(TiedTo, MIB->getNumOperands() - 1);
-      continue;
-    }
-
-    // foldMemoryOperand builds a new MI after replacing a single FI operand
-    // with the canonical set of five x86 addressing-mode operands.
-    int FI = MO.getIndex();
-
-    // Add frame index operands recognized by stackmaps.cpp
-    if (MFI.isStatepointSpillSlotObjectIndex(FI)) {
-      // indirect-mem-ref tag, size, #FI, offset.
-      // Used for spills inserted by StatepointLowering.  This codepath is not
-      // used for patchpoints/stackmaps at all, for these spilling is done via
-      // foldMemoryOperand callback only.
-      assert(MI->getOpcode() == TargetOpcode::STATEPOINT && "sanity");
-      MIB.addImm(StackMaps::IndirectMemRefOp);
-      MIB.addImm(MFI.getObjectSize(FI));
-      MIB.add(MO);
-      MIB.addImm(0);
-    } else {
-      // direct-mem-ref tag, #FI, offset.
-      // Used by patchpoint, and direct alloca arguments to statepoints
-      MIB.addImm(StackMaps::DirectMemRefOp);
-      MIB.add(MO);
-      MIB.addImm(0);
-    }
-
-    assert(MIB->mayLoad() && "Folded a stackmap use to a non-load!");
-
-    // Add a new memory operand for this FI.
-    assert(MFI.getObjectOffset(FI) != -1);
-
-    // Note: STATEPOINT MMOs are added during SelectionDAG.  STACKMAP, and
-    // PATCHPOINT should be updated to do the same. (TODO)
-    if (MI->getOpcode() != TargetOpcode::STATEPOINT) {
-      auto Flags = MachineMemOperand::MOLoad;
-      MachineMemOperand *MMO = MF.getMachineMemOperand(
-          MachinePointerInfo::getFixedStack(MF, FI), Flags,
-          MF.getDataLayout().getPointerSize(), MFI.getObjectAlign(FI));
-      MIB->addMemOperand(MF, MMO);
-    }
-  }
-  MBB->insert(MachineBasicBlock::iterator(MI), MIB);
-  MI->eraseFromParent();
-  return MBB;
-}
-
 /// findRepresentativeClass - Return the largest legal super-reg register class
 /// of the register class for the specified type and its associated "cost".
 // This function is in TargetLowering because it uses RegClassForVT which would
@@ -1901,15 +1811,6 @@ bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
                             MMO.getFlags(), Fast);
 }
 
-bool TargetLoweringBase::allowsMemoryAccess(LLVMContext &Context,
-                                            const DataLayout &DL, LLT Ty,
-                                            const MachineMemOperand &MMO,
-                                            unsigned *Fast) const {
-  EVT VT = getApproximateEVTForLLT(Ty, Context);
-  return allowsMemoryAccess(Context, DL, VT, MMO.getAddrSpace(), MMO.getAlign(),
-                            MMO.getFlags(), Fast);
-}
-
 unsigned TargetLoweringBase::getMaxStoresPerMemset(bool OptSize) const {
   if (MaxStoresPerMemsetOverride > 0)
     return MaxStoresPerMemsetOverride;
@@ -2147,11 +2048,8 @@ void TargetLoweringBase::insertSSPDeclarations(
                                       false, GlobalVariable::ExternalLinkage,
                                       nullptr, StackGuardVarName);
 
-        // FreeBSD has "__stack_chk_guard" defined externally on libc.so
         if (M.getDirectAccessExternalData() &&
             !M.getTargetTriple().isOSCygMing() &&
-            !(M.getTargetTriple().isPPC64() &&
-              M.getTargetTriple().isOSFreeBSD()) &&
             (!M.getTargetTriple().isOSDarwin() ||
              TM.getRelocationModel() == Reloc::Static))
           GV->setDSOLocal(true);

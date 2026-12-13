@@ -111,8 +111,6 @@ public:
     llvm_unreachable("Invalid DWARF format (expected DWARF32 or DWARF64");
   }
 
-  LLVM_ABI void dump(DataExtractor Data, raw_ostream &OS,
-                     DIDumpOptions DumpOpts = {}) const;
   std::optional<uint64_t> getOffsetEntry(DataExtractor Data,
                                          uint32_t Index) const {
     if (Index >= HeaderData.OffsetEntryCount)
@@ -180,12 +178,6 @@ public:
   uint32_t getOffsetEntryCount() const { return Header.getOffsetEntryCount(); }
   dwarf::DwarfFormat getFormat() const { return Header.getFormat(); }
 
-  void
-  dump(DWARFDataExtractor Data, raw_ostream &OS,
-       llvm::function_ref<std::optional<object::SectionedAddress>(uint32_t)>
-           LookupPooledAddress,
-       DIDumpOptions DumpOpts = {}) const;
-
   /// Return the contents of the offset entry designated by a given index.
   std::optional<uint64_t> getOffsetEntry(DataExtractor Data,
                                          uint32_t Index) const {
@@ -249,33 +241,6 @@ Error DWARFListType<ListEntryType>::extract(DWARFDataExtractor Data,
                      "no end of list marker detected at end of %s table "
                      "starting at offset 0x%" PRIx64,
                      SectionName.data(), HeaderOffset);
-}
-
-template <typename DWARFListType>
-void DWARFListTableBase<DWARFListType>::dump(
-    DWARFDataExtractor Data, raw_ostream &OS,
-    llvm::function_ref<std::optional<object::SectionedAddress>(uint32_t)>
-        LookupPooledAddress,
-    DIDumpOptions DumpOpts) const {
-  Header.dump(Data, OS, DumpOpts);
-  OS << HeaderString << "\n";
-
-  // Determine the length of the longest encoding string we have in the table,
-  // so we can align the output properly. We only need this in verbose mode.
-  size_t MaxEncodingStringLength = 0;
-  if (DumpOpts.Verbose) {
-    for (const auto &List : ListMap)
-      for (const auto &Entry : List.second.getEntries())
-        MaxEncodingStringLength =
-            std::max(MaxEncodingStringLength,
-                     dwarf::RangeListEncodingString(Entry.EntryKind).size());
-  }
-
-  uint64_t CurrentBase = 0;
-  for (const auto &List : ListMap)
-    for (const auto &Entry : List.second.getEntries())
-      Entry.dump(OS, getAddrSize(), MaxEncodingStringLength, CurrentBase,
-                 DumpOpts, LookupPooledAddress);
 }
 
 template <typename DWARFListType>

@@ -17,7 +17,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/BreakFalseDeps.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -328,15 +327,3 @@ bool BreakFalseDepsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.run(MF);
 }
 
-PreservedAnalyses
-BreakFalseDepsPass::run(MachineFunction &MF,
-                        MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  ReachingDefInfo *RDI = &MFAM.getResult<ReachingDefAnalysis>(MF);
-  if (BreakFalseDeps(RDI).run(MF)) {
-    PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-    PA.preserveSet<CFGAnalyses>();
-    return PA;
-  }
-  return PreservedAnalyses::all();
-}

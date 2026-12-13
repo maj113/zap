@@ -34,7 +34,6 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineOptimizationRemarkEmitter.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/PEI.h"
 #include "llvm/CodeGen/RegisterScavenging.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -354,25 +353,6 @@ bool PEILegacy::runOnMachineFunction(MachineFunction &MF) {
   MachineOptimizationRemarkEmitter *ORE =
       &getAnalysis<MachineOptimizationRemarkEmitterPass>().getORE();
   return PEIImpl(ORE).run(MF);
-}
-
-PreservedAnalyses
-PrologEpilogInserterPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  MachineOptimizationRemarkEmitter &ORE =
-      MFAM.getResult<MachineOptimizationRemarkEmitterAnalysis>(MF);
-  if (!PEIImpl(&ORE).run(MF))
-    return PreservedAnalyses::all();
-
-  // Segmented-stack and HiPE prologues insert new basic blocks, so the CFG is
-  // not preserved for such functions.
-  // TODO: We should propagate this info directly once we are done with NewPM
-  // transition.
-  if (MF.shouldSplitStack() ||
-      MF.getFunction().getCallingConv() == CallingConv::HiPE)
-    return getMachineFunctionPassPreservedAnalyses();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
 }
 
 /// Calculate the MaxCallFrameSize variable for the function's frame
@@ -1467,25 +1447,6 @@ bool PEIImpl::replaceFrameIndexDebugInstr(MachineFunction &MF, MachineInstr &MI,
     return true;
   }
 
-  // TODO: This code should be commoned with the code for
-  // PATCHPOINT. There's no good reason for the difference in
-  // implementation other than historical accident.  The only
-  // remaining difference is the unconditional use of the stack
-  // pointer as the base register.
-  if (MI.getOpcode() == TargetOpcode::STATEPOINT) {
-    assert((!MI.isDebugValue() || OpIdx == 0) &&
-           "Frame indices can only appear as the first operand of a "
-           "DBG_VALUE machine instruction");
-    Register Reg;
-    MachineOperand &Offset = MI.getOperand(OpIdx + 1);
-    StackOffset refOffset = TFI->getFrameIndexReferencePreferSP(
-        MF, MI.getOperand(OpIdx).getIndex(), Reg, /*IgnoreSPUpdates*/ false);
-    assert(!refOffset.getScalable() &&
-           "Frame offsets with a scalable component are not supported");
-    Offset.setImm(Offset.getImm() + refOffset.getFixed() + SPAdj);
-    MI.getOperand(OpIdx).ChangeToRegister(Reg, false /*isDef*/);
-    return true;
-  }
   return false;
 }
 

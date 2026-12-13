@@ -33,7 +33,6 @@
 #include "llvm/CodeGen/AssignmentTrackingAnalysis.h"
 #include "llvm/CodeGen/CodeGenCommonISel.h"
 #include "llvm/CodeGen/FunctionLoweringInfo.h"
-#include "llvm/CodeGen/GCMetadata.h"
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -47,8 +46,6 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
-#include "llvm/CodeGen/StackMaps.h"
-#include "llvm/CodeGen/SwiftErrorValueTracking.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -77,7 +74,6 @@
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicsAArch64.h"
-#include "llvm/IR/IntrinsicsAMDGPU.h"
 #include "llvm/IR/IntrinsicsBPF.h"
 #include "llvm/IR/IntrinsicsWebAssembly.h"
 #include "llvm/IR/LLVMContext.h"
@@ -87,7 +83,6 @@
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/ProfDataUtils.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
@@ -1110,12 +1105,11 @@ RegsForValue::getRegsAndSizes() const {
   return OutVec;
 }
 
-void SelectionDAGBuilder::init(GCFunctionInfo *gfi, BatchAAResults *aa,
-                               AssumptionCache *ac, const TargetLibraryInfo *li,
+void SelectionDAGBuilder::init(BatchAAResults *aa, AssumptionCache *ac,
+                               const TargetLibraryInfo *li,
                                const TargetTransformInfo &TTI) {
   BatchAA = aa;
   AC = ac;
-  GFI = gfi;
   LibInfo = li;
   Context = DAG.getContext();
   LPadToCallSiteMap.clear();
@@ -1137,7 +1131,6 @@ void SelectionDAGBuilder::clear() {
   CurInst = nullptr;
   HasTailCall = false;
   SDNodeOrder = LowestSDNodeOrder;
-  StatepointLowering.clear();
 }
 
 void SelectionDAGBuilder::clearDanglingDebugInfo() {
@@ -1405,8 +1398,7 @@ void SelectionDAGBuilder::visit(const Instruction &I) {
 
   visit(I.getOpcode(), I);
 
-  if (!I.isTerminator() && !HasTailCall &&
-      !isa<GCStatepointInst>(I)) // statepoints handle their exports internally
+  if (!I.isTerminator() && !HasTailCall)
     CopyToExportRegsIfNeeded(&I);
 
   // Handle metadata.
@@ -2042,27 +2034,6 @@ SDValue SelectionDAGBuilder::getValueImpl(const Value *V) {
                          DAG.getConstant(0, getCurSDLoc(), MVT::nxv16i1));
     }
 
-    if (VT.isRISCVVectorTuple()) {
-      assert(C->isNullValue() && "Can only zero this target type!");
-      return DAG.getNode(
-          ISD::BITCAST, getCurSDLoc(), VT,
-          DAG.getNode(
-              ISD::SPLAT_VECTOR, getCurSDLoc(),
-              EVT::getVectorVT(*DAG.getContext(), MVT::i8,
-                               VT.getSizeInBits().getKnownMinValue() / 8, true),
-              DAG.getConstant(0, getCurSDLoc(), MVT::getIntegerVT(8))));
-    }
-
-    if (VT == MVT::externref || VT == MVT::funcref) {
-      assert(C->isNullValue() && "Can only zero this target type!");
-      // The zero value of a WebAssembly reference type is the null reference,
-      // materialized with ref.null.
-      Intrinsic::ID IID = VT == MVT::externref ? Intrinsic::wasm_ref_null_extern
-                                               : Intrinsic::wasm_ref_null_func;
-      return DAG.getNode(ISD::INTRINSIC_WO_CHAIN, getCurSDLoc(), VT,
-                         DAG.getTargetConstant(IID, getCurSDLoc(), MVT::i32));
-    }
-
     VectorType *VecTy = cast<VectorType>(V->getType());
 
     // Now that we know the number and type of the elements, get that number of
@@ -2182,11 +2153,8 @@ void SelectionDAGBuilder::visitCleanupPad(const CleanupPadInst &CPI) {
   // Don't emit any special code for the cleanuppad instruction. It just marks
   // the start of an EH scope/funclet.
   FuncInfo.MBB->setIsEHScopeEntry();
-  auto Pers = classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
-  if (Pers != EHPersonality::Wasm_CXX && Pers != EHPersonality::Wasm_D) {
-    FuncInfo.MBB->setIsEHFuncletEntry();
-    FuncInfo.MBB->setIsCleanupFuncletEntry();
-  }
+  FuncInfo.MBB->setIsEHFuncletEntry();
+  FuncInfo.MBB->setIsCleanupFuncletEntry();
 }
 
 /// When an invoke or a cleanupret unwinds to the next EH pad, there are
@@ -2206,8 +2174,6 @@ static void findUnwindDestinations(
     classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
   bool IsMSVCCXX = Personality == EHPersonality::MSVC_CXX;
   bool IsCoreCLR = Personality == EHPersonality::CoreCLR;
-  bool IsWasmCXX = Personality == EHPersonality::Wasm_CXX;
-  bool IsWasmD = Personality == EHPersonality::Wasm_D;
   bool IsSEH = isAsynchronousEHPersonality(Personality);
 
   while (EHPadBB) {
@@ -2218,14 +2184,10 @@ static void findUnwindDestinations(
       UnwindDests.emplace_back(FuncInfo.getMBB(EHPadBB), Prob);
       break;
     } else if (isa<CleanupPadInst>(Pad)) {
-      // Stop on cleanup pads. Cleanups are always funclet entries for all known
-      // personalities except Wasm. And in Wasm this becomes a catch_all(_ref),
-      // which always catches an exception.
+      // Stop on cleanup pads. Cleanups are always funclet entries.
       UnwindDests.emplace_back(FuncInfo.getMBB(EHPadBB), Prob);
       UnwindDests.back().first->setIsEHScopeEntry();
-      // In Wasm, EH scopes are not funclets
-      if (!IsWasmCXX && !IsWasmD)
-        UnwindDests.back().first->setIsEHFuncletEntry();
+      UnwindDests.back().first->setIsEHFuncletEntry();
       break;
     } else if (const auto *CatchSwitch = dyn_cast<CatchSwitchInst>(Pad)) {
       // Add the catchpad handlers to the possible destinations.
@@ -2283,18 +2245,6 @@ void SelectionDAGBuilder::visitRet(const ReturnInst &I) {
   SDValue Chain = getControlRoot();
   SmallVector<ISD::OutputArg, 8> Outs;
   SmallVector<SDValue, 8> OutVals;
-
-  // Calls to @llvm.experimental.deoptimize don't generate a return value, so
-  // lower
-  //
-  //   %val = call <ty> @llvm.experimental.deoptimize()
-  //   ret <ty> %val
-  //
-  // differently.
-  if (I.getParent()->getTerminatingDeoptimizeCall()) {
-    LowerDeoptimizingReturn();
-    return;
-  }
 
   if (!FuncInfo.CanLowerReturn) {
     Register DemoteReg = FuncInfo.DemoteRegister;
@@ -2405,26 +2355,6 @@ void SelectionDAGBuilder::visitRet(const ReturnInst &I) {
         }
       }
     }
-  }
-
-  // Push in swifterror virtual register as the last element of Outs. This makes
-  // sure swifterror virtual register will be returned in the swifterror
-  // physical register.
-  const Function *F = I.getParent()->getParent();
-  if (TLI.supportSwiftError() &&
-      F->getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
-    assert(SwiftError.getFunctionArg() && "Need a swift error argument");
-    ISD::ArgFlagsTy Flags = ISD::ArgFlagsTy();
-    Flags.setSwiftError();
-    Outs.push_back(ISD::OutputArg(Flags, /*vt=*/TLI.getPointerTy(DL),
-                                  /*argvt=*/EVT(TLI.getPointerTy(DL)),
-                                  PointerType::getUnqual(*DAG.getContext()),
-                                  /*origidx=*/1, /*partOffs=*/0));
-    // Create SDNode for the swifterror virtual register.
-    OutVals.push_back(
-        DAG.getRegister(SwiftError.getOrCreateVRegUseAt(
-                            &I, FuncInfo.MBB, SwiftError.getFunctionArg()),
-                        EVT(TLI.getPointerTy(DL))));
   }
 
   bool isVarArg = DAG.getMachineFunction().getFunction().isVarArg();
@@ -3514,13 +3444,11 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
   const BasicBlock *EHPadBB = I.getSuccessor(1);
   MachineBasicBlock *EHPadMBB = FuncInfo.getMBB(EHPadBB);
 
-  // Deopt and ptrauth bundles are lowered in helper functions, and we don't
-  // have to do anything here to lower funclet bundles.
+  // Ptrauth bundles are lowered in a helper function, and we don't have to do
+  // anything here to lower funclet bundles.
   failForInvalidBundles(I, "invokes",
-                        {LLVMContext::OB_deopt, LLVMContext::OB_gc_transition,
-                         LLVMContext::OB_gc_live, LLVMContext::OB_funclet,
-                         LLVMContext::OB_cfguardtarget, LLVMContext::OB_ptrauth,
-                         LLVMContext::OB_kcfi});
+                        {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
+                         LLVMContext::OB_ptrauth});
 
   const Value *Callee(I.getCalledOperand());
   const Function *Fn = dyn_cast<Function>(Callee);
@@ -3541,59 +3469,7 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
           // so dtor-funclet not removed by opts
           EHPadMBB->setMachineBlockAddressTaken();
       break;
-    case Intrinsic::experimental_patchpoint_void:
-    case Intrinsic::experimental_patchpoint:
-      visitPatchpoint(I, EHPadBB);
-      break;
-    case Intrinsic::experimental_gc_statepoint:
-      LowerStatepoint(cast<GCStatepointInst>(I), EHPadBB);
-      break;
-    // wasm_throw, wasm_rethrow: This is usually done in visitTargetIntrinsic,
-    // but these intrinsics are special because they can be invoked, so we
-    // manually lower it to a DAG node here.
-    case Intrinsic::wasm_throw: {
-      const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-      std::array<SDValue, 4> Ops = {
-          getControlRoot(), // inchain for the terminator node
-          DAG.getTargetConstant(Intrinsic::wasm_throw, getCurSDLoc(),
-                                TLI.getPointerTy(DAG.getDataLayout())),
-          getValue(I.getArgOperand(0)), // tag
-          getValue(I.getArgOperand(1))  // thrown value
-      };
-      SDVTList VTs = DAG.getVTList(ArrayRef<EVT>({MVT::Other})); // outchain
-      DAG.setRoot(DAG.getNode(ISD::INTRINSIC_VOID, getCurSDLoc(), VTs, Ops));
-      break;
     }
-    case Intrinsic::wasm_rethrow: {
-      const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-      std::array<SDValue, 2> Ops = {
-          getControlRoot(), // inchain for the terminator node
-          DAG.getTargetConstant(Intrinsic::wasm_rethrow, getCurSDLoc(),
-                                TLI.getPointerTy(DAG.getDataLayout()))};
-      SDVTList VTs = DAG.getVTList(ArrayRef<EVT>({MVT::Other})); // outchain
-      DAG.setRoot(DAG.getNode(ISD::INTRINSIC_VOID, getCurSDLoc(), VTs, Ops));
-      break;
-    }
-    // EH labels mark it as an invoke site, like a call.
-    case Intrinsic::bpf_unwind_exit: {
-      const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-      MCSymbol *BeginLabel;
-      std::array<SDValue, 2> Ops = {
-          lowerStartEH(getControlRoot(), EHPadBB, BeginLabel),
-          DAG.getTargetConstant(Intrinsic::bpf_unwind_exit, getCurSDLoc(),
-                                TLI.getPointerTy(DAG.getDataLayout()))};
-      SDValue Chain =
-          DAG.getNode(ISD::INTRINSIC_VOID, getCurSDLoc(), MVT::Other, Ops);
-      DAG.setRoot(lowerEndEH(Chain, &I, EHPadBB, BeginLabel));
-      break;
-    }
-    }
-  } else if (I.hasDeoptState()) {
-    // Currently we do not lower any intrinsic calls with deopt operand bundles.
-    // Eventually we will support lowering the @llvm.experimental.deoptimize
-    // intrinsic, and right now there are no plans to support other intrinsics
-    // with deopt state.
-    LowerCallSiteWithDeoptBundle(&I, getValue(Callee), EHPadBB);
   } else if (I.countOperandBundlesOfType(LLVMContext::OB_ptrauth)) {
     LowerCallSiteWithPtrAuthBundle(cast<CallBase>(I), EHPadBB);
   } else {
@@ -3602,11 +3478,7 @@ void SelectionDAGBuilder::visitInvoke(const InvokeInst &I) {
 
   // If the value of the invoke is used outside of its defining block, make it
   // available as a virtual register.
-  // We already took care of the exported value for the statepoint instruction
-  // during call to the LowerStatepoint.
-  if (!isa<GCStatepointInst>(I)) {
-    CopyToExportRegsIfNeeded(&I);
-  }
+  CopyToExportRegsIfNeeded(&I);
 
   SmallVector<std::pair<MachineBasicBlock *, BranchProbability>, 1> UnwindDests;
   BranchProbabilityInfo *BPI = FuncInfo.BPI;
@@ -3660,10 +3532,8 @@ void SelectionDAGBuilder::visitCallBr(const CallBrInst &I) {
   MachineBasicBlock *CallBrMBB = FuncInfo.MBB;
 
   if (I.isInlineAsm()) {
-    // Deopt bundles are lowered in LowerCallSiteWithDeoptBundle, and we don't
-    // have to do anything here to lower funclet bundles.
-    failForInvalidBundles(I, "callbrs",
-                          {LLVMContext::OB_deopt, LLVMContext::OB_funclet});
+    // We don't have to do anything here to lower funclet bundles.
+    failForInvalidBundles(I, "callbrs", {LLVMContext::OB_funclet});
     visitInlineAsm(I);
   } else {
     assert(!I.hasOperandBundles() &&
@@ -4900,19 +4770,6 @@ void SelectionDAGBuilder::visitLoad(const LoadInst &I) {
 
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
   const Value *SV = I.getOperand(0);
-  if (TLI.supportSwiftError()) {
-    // Swifterror values can come from either a function parameter with
-    // swifterror attribute or an alloca with swifterror attribute.
-    if (const Argument *Arg = dyn_cast<Argument>(SV)) {
-      if (Arg->hasSwiftErrorAttr())
-        return visitLoadFromSwiftError(I);
-    }
-
-    if (const AllocaInst *Alloca = dyn_cast<AllocaInst>(SV)) {
-      if (Alloca->isSwiftError())
-        return visitLoadFromSwiftError(I);
-    }
-  }
 
   SDValue Ptr = getValue(SV);
 
@@ -5020,83 +4877,12 @@ void SelectionDAGBuilder::visitLoad(const LoadInst &I) {
                            DAG.getVTList(ValueVTs), Values));
 }
 
-void SelectionDAGBuilder::visitStoreToSwiftError(const StoreInst &I) {
-  assert(DAG.getTargetLoweringInfo().supportSwiftError() &&
-         "call visitStoreToSwiftError when backend supports swifterror");
-
-  SmallVector<EVT, 4> ValueVTs;
-  SmallVector<uint64_t, 4> Offsets;
-  const Value *SrcV = I.getOperand(0);
-  ComputeValueVTs(DAG.getTargetLoweringInfo(), DAG.getDataLayout(),
-                  SrcV->getType(), ValueVTs, /*MemVTs=*/nullptr, &Offsets, 0);
-  assert(ValueVTs.size() == 1 && Offsets[0] == 0 &&
-         "expect a single EVT for swifterror");
-
-  SDValue Src = getValue(SrcV);
-  // Create a virtual register, then update the virtual register.
-  Register VReg =
-      SwiftError.getOrCreateVRegDefAt(&I, FuncInfo.MBB, I.getPointerOperand());
-  // Chain, DL, Reg, N or Chain, DL, Reg, N, Glue
-  // Chain can be getRoot or getControlRoot.
-  SDValue CopyNode = DAG.getCopyToReg(getRoot(), getCurSDLoc(), VReg,
-                                      SDValue(Src.getNode(), Src.getResNo()));
-  DAG.setRoot(CopyNode);
-}
-
-void SelectionDAGBuilder::visitLoadFromSwiftError(const LoadInst &I) {
-  assert(DAG.getTargetLoweringInfo().supportSwiftError() &&
-         "call visitLoadFromSwiftError when backend supports swifterror");
-
-  assert(!I.isVolatile() &&
-         !I.hasMetadata(LLVMContext::MD_nontemporal) &&
-         !I.hasMetadata(LLVMContext::MD_invariant_load) &&
-         "Support volatile, non temporal, invariant for load_from_swift_error");
-
-  const Value *SV = I.getOperand(0);
-  Type *Ty = I.getType();
-  assert(
-      (!BatchAA ||
-       !BatchAA->pointsToConstantMemory(MemoryLocation(
-           SV, LocationSize::precise(DAG.getDataLayout().getTypeStoreSize(Ty)),
-           I.getAAMetadata()))) &&
-      "load_from_swift_error should not be constant memory");
-
-  SmallVector<EVT, 4> ValueVTs;
-  SmallVector<uint64_t, 4> Offsets;
-  ComputeValueVTs(DAG.getTargetLoweringInfo(), DAG.getDataLayout(), Ty,
-                  ValueVTs, /*MemVTs=*/nullptr, &Offsets, 0);
-  assert(ValueVTs.size() == 1 && Offsets[0] == 0 &&
-         "expect a single EVT for swifterror");
-
-  // Chain, DL, Reg, VT, Glue or Chain, DL, Reg, VT
-  SDValue L = DAG.getCopyFromReg(
-      getRoot(), getCurSDLoc(),
-      SwiftError.getOrCreateVRegUseAt(&I, FuncInfo.MBB, SV), ValueVTs[0]);
-
-  setValue(&I, L);
-}
-
 void SelectionDAGBuilder::visitStore(const StoreInst &I) {
   if (I.isAtomic())
     return visitAtomicStore(I);
 
   const Value *SrcV = I.getOperand(0);
   const Value *PtrV = I.getOperand(1);
-
-  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-  if (TLI.supportSwiftError()) {
-    // Swifterror values can come from either a function parameter with
-    // swifterror attribute or an alloca with swifterror attribute.
-    if (const Argument *Arg = dyn_cast<Argument>(PtrV)) {
-      if (Arg->hasSwiftErrorAttr())
-        return visitStoreToSwiftError(I);
-    }
-
-    if (const AllocaInst *Alloca = dyn_cast<AllocaInst>(PtrV)) {
-      if (Alloca->isSwiftError())
-        return visitStoreToSwiftError(I);
-    }
-  }
 
   SmallVector<EVT, 4> ValueVTs, MemVTs;
   SmallVector<TypeSize, 4> Offsets;
@@ -5120,7 +4906,8 @@ void SelectionDAGBuilder::visitStore(const StoreInst &I) {
   const MDNode *MemCacheHint =
       getMemCacheHintMetadata(I, I.getPointerOperandIndex());
 
-  auto MMOFlags = TLI.getStoreMemOperandFlags(I, DAG.getDataLayout());
+  auto MMOFlags = DAG.getTargetLoweringInfo().getStoreMemOperandFlags(
+      I, DAG.getDataLayout());
 
   unsigned ChainI = 0;
   for (unsigned i = 0; i != NumValues; ++i, ++ChainI) {
@@ -8007,20 +7794,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
                              TLI.getPointerTy(DAG.getDataLayout()),
                              getValue(I.getArgOperand(0))));
     return;
-  case Intrinsic::gcroot: {
-    assert(DAG.getMachineFunction().getFunction().hasGC() &&
-           "only valid in functions with gc specified, enforced by Verifier");
-    assert(GFI && "implied by previous");
-    const Value *Alloca = I.getArgOperand(0)->stripPointerCasts();
-    const Constant *TypeMap = cast<Constant>(I.getArgOperand(1));
-
-    FrameIndexSDNode *FI = cast<FrameIndexSDNode>(getValue(Alloca).getNode());
-    GFI->addStackRoot(FI->getIndex(), TypeMap);
-    return;
-  }
-  case Intrinsic::gcread:
-  case Intrinsic::gcwrite:
-    llvm_unreachable("GC failed to lower gcread/gcwrite intrinsics!");
   case Intrinsic::get_rounding:
     Res = DAG.getNode(ISD::GET_ROUNDING, sdl, {MVT::i32, MVT::Other}, getRoot());
     setValue(&I, Res);
@@ -8181,22 +7954,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
   case Intrinsic::seh_scope_end:
     // ignore
     return;
-  case Intrinsic::experimental_stackmap:
-    visitStackmap(I);
-    return;
-  case Intrinsic::experimental_patchpoint_void:
-  case Intrinsic::experimental_patchpoint:
-    visitPatchpoint(I);
-    return;
-  case Intrinsic::experimental_gc_statepoint:
-    LowerStatepoint(cast<GCStatepointInst>(I));
-    return;
-  case Intrinsic::experimental_gc_result:
-    visitGCResult(cast<GCResultInst>(I));
-    return;
-  case Intrinsic::experimental_gc_relocate:
-    visitGCRelocate(cast<GCRelocateInst>(I));
-    return;
   case Intrinsic::instrprof_cover:
     llvm_unreachable("instrprof failed to lower a cover");
   case Intrinsic::instrprof_increment:
@@ -8329,73 +8086,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     setValue(&I, N);
     return;
   }
-  case Intrinsic::xray_customevent: {
-    // Here we want to make sure that the intrinsic behaves as if it has a
-    // specific calling convention.
-    const auto &Triple = DAG.getTarget().getTargetTriple();
-    if (!Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64 &&
-        Triple.getArch() != Triple::hexagon)
-      return;
-
-    SmallVector<SDValue, 8> Ops;
-
-    // We want to say that we always want the arguments in registers.
-    SDValue LogEntryVal = getValue(I.getArgOperand(0));
-    SDValue StrSizeVal = getValue(I.getArgOperand(1));
-    SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
-    SDValue Chain = getRoot();
-    Ops.push_back(LogEntryVal);
-    Ops.push_back(StrSizeVal);
-    Ops.push_back(Chain);
-
-    // We need to enforce the calling convention for the callsite, so that
-    // argument ordering is enforced correctly, and that register allocation can
-    // see that some registers may be assumed clobbered and have to preserve
-    // them across calls to the intrinsic.
-    MachineSDNode *MN = DAG.getMachineNode(TargetOpcode::PATCHABLE_EVENT_CALL,
-                                           sdl, NodeTys, Ops);
-    SDValue patchableNode = SDValue(MN, 0);
-    DAG.setRoot(patchableNode);
-    setValue(&I, patchableNode);
-    return;
-  }
-  case Intrinsic::xray_typedevent: {
-    // Here we want to make sure that the intrinsic behaves as if it has a
-    // specific calling convention.
-    const auto &Triple = DAG.getTarget().getTargetTriple();
-    if (!Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64 &&
-        Triple.getArch() != Triple::hexagon)
-      return;
-
-    SmallVector<SDValue, 8> Ops;
-
-    // We want to say that we always want the arguments in registers.
-    // It's unclear to me how manipulating the selection DAG here forces callers
-    // to provide arguments in registers instead of on the stack.
-    SDValue LogTypeId = getValue(I.getArgOperand(0));
-    SDValue LogEntryVal = getValue(I.getArgOperand(1));
-    SDValue StrSizeVal = getValue(I.getArgOperand(2));
-    SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
-    SDValue Chain = getRoot();
-    Ops.push_back(LogTypeId);
-    Ops.push_back(LogEntryVal);
-    Ops.push_back(StrSizeVal);
-    Ops.push_back(Chain);
-
-    // We need to enforce the calling convention for the callsite, so that
-    // argument ordering is enforced correctly, and that register allocation can
-    // see that some registers may be assumed clobbered and have to preserve
-    // them across calls to the intrinsic.
-    MachineSDNode *MN = DAG.getMachineNode(
-        TargetOpcode::PATCHABLE_TYPED_EVENT_CALL, sdl, NodeTys, Ops);
-    SDValue patchableNode = SDValue(MN, 0);
-    DAG.setRoot(patchableNode);
-    setValue(&I, patchableNode);
-    return;
-  }
-  case Intrinsic::experimental_deoptimize:
-    LowerDeoptimizeCall(&I);
-    return;
   case Intrinsic::stepvector:
     visitStepVector(I);
     return;
@@ -8473,12 +8163,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
     return;
   }
 
-  case Intrinsic::wasm_landingpad_index:
-    // Information this intrinsic contained has been transferred to
-    // MachineFunction in SelectionDAGISel::PrepareEHLandingPad. We can safely
-    // delete it now.
-    return;
-
   case Intrinsic::aarch64_settag:
   case Intrinsic::aarch64_settag_zero: {
     const SelectionDAGTargetInfo &TSI = DAG.getSelectionDAGInfo();
@@ -8489,100 +8173,6 @@ void SelectionDAGBuilder::visitIntrinsicCall(const CallInst &I,
         ZeroMemory);
     DAG.setRoot(Val);
     setValue(&I, Val);
-    return;
-  }
-  case Intrinsic::amdgcn_cs_chain: {
-    // At this point we don't care if it's amdgpu_cs_chain or
-    // amdgpu_cs_chain_preserve.
-    CallingConv::ID CC = CallingConv::AMDGPU_CS_Chain;
-
-    Type *RetTy = I.getType();
-    assert(RetTy->isVoidTy() && "Should not return");
-
-    SDValue Callee = getValue(I.getOperand(0));
-
-    // We only have 2 actual args: one for the SGPRs and one for the VGPRs.
-    // We'll also tack the value of the EXEC mask at the end.
-    TargetLowering::ArgListTy Args;
-    Args.reserve(3);
-
-    for (unsigned Idx : {2, 3, 1}) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getOperand(Idx)),
-                                       I.getOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-      Args.push_back(Arg);
-    }
-
-    assert(Args[0].IsInReg && "SGPR args should be marked inreg");
-    assert(!Args[1].IsInReg && "VGPR args should not be marked inreg");
-    Args[2].IsInReg = true; // EXEC should be inreg
-
-    // Forward the flags and any additional arguments.
-    for (unsigned Idx = 4; Idx < I.arg_size(); ++Idx) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getOperand(Idx)),
-                                       I.getOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-      Args.push_back(Arg);
-    }
-
-    TargetLowering::CallLoweringInfo CLI(DAG);
-    CLI.setDebugLoc(getCurSDLoc())
-        .setChain(getRoot())
-        .setCallee(CC, RetTy, Callee, std::move(Args))
-        .setNoReturn(true)
-        .setTailCall(true)
-        .setConvergent(I.isConvergent());
-    CLI.CB = &I;
-    std::pair<SDValue, SDValue> Result =
-        lowerInvokable(CLI, /*EHPadBB*/ nullptr);
-    (void)Result;
-    assert(!Result.first.getNode() && !Result.second.getNode() &&
-           "Should've lowered as tail call");
-
-    HasTailCall = true;
-    return;
-  }
-  case Intrinsic::amdgcn_call_whole_wave: {
-    TargetLowering::ArgListTy Args;
-    bool isTailCall = I.isTailCall();
-
-    // The first argument is the callee. Skip it when assembling the call args.
-    for (unsigned Idx = 1; Idx < I.arg_size(); ++Idx) {
-      TargetLowering::ArgListEntry Arg(getValue(I.getArgOperand(Idx)),
-                                       I.getArgOperand(Idx)->getType());
-      Arg.setAttributes(&I, Idx);
-
-      // If we have an explicit sret argument that is an Instruction, (i.e., it
-      // might point to function-local memory), we can't meaningfully tail-call.
-      if (Arg.IsSRet && isa<Instruction>(I.getArgOperand(Idx)))
-        isTailCall = false;
-
-      Args.push_back(Arg);
-    }
-
-    SDValue ConvControlToken;
-    if (auto Bundle = I.getOperandBundle(LLVMContext::OB_convergencectrl)) {
-      auto *Token = Bundle->Inputs[0].get();
-      ConvControlToken = getValue(Token);
-    }
-
-    TargetLowering::CallLoweringInfo CLI(DAG);
-    CLI.setDebugLoc(getCurSDLoc())
-        .setChain(getRoot())
-        .setCallee(CallingConv::AMDGPU_Gfx_WholeWave, I.getType(),
-                   getValue(I.getArgOperand(0)), std::move(Args))
-        .setTailCall(isTailCall && canTailCall(I))
-        .setIsPreallocated(
-            I.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0)
-        .setConvergent(I.isConvergent())
-        .setConvergenceControlToken(ConvControlToken);
-    CLI.CB = &I;
-
-    std::pair<SDValue, SDValue> Result =
-        lowerInvokable(CLI, /*EHPadBB=*/nullptr);
-
-    if (Result.first.getNode())
-      setValue(&I, Result.first);
     return;
   }
   case Intrinsic::ptrmask: {
@@ -9346,8 +8936,6 @@ SDValue SelectionDAGBuilder::lowerEndEH(SDValue Chain, const InvokeInst *II,
 
   // Inform MachineModuleInfo of range.
   auto Pers = classifyEHPersonality(FuncInfo.Fn->getPersonalityFn());
-  // There is a platform (e.g. wasm) that uses funclet style IR but does not
-  // actually use outlined funclets and their LSDA info style.
   if (MF.hasEHFunclets() && isFuncletEHPersonality(Pers)) {
     assert(II && "II should've been set");
     WinEHFuncInfo *EHInfo = MF.getWinEHFuncInfo();
@@ -9412,12 +9000,6 @@ bool SelectionDAGBuilder::canTailCall(const CallBase &CB) const {
       Caller->getFnAttribute("disable-tail-calls").getValueAsBool())
     return false;
 
-  // We can't tail call inside a function with a swifterror argument. Lowering
-  // does not support this yet. It would have to move into the swifterror
-  // register before the call.
-  if (DAG.hasSwiftErrorArg())
-    return false;
-
   // Check if target-independent constraints permit a tail call here.
   // Target-dependent constraints are checked within TLI->LowerCallTo.
   return isInTailCallPosition(CB, DAG.getTarget());
@@ -9427,14 +9009,12 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
                                       bool isTailCall, bool isMustTailCall,
                                       const BasicBlock *EHPadBB,
                                       const TargetLowering::PtrAuthInfo *PAI) {
-  auto &DL = DAG.getDataLayout();
   FunctionType *FTy = CB.getFunctionType();
   Type *RetTy = CB.getType();
 
   TargetLowering::ArgListTy Args;
   Args.reserve(CB.arg_size());
 
-  const Value *SwiftErrorVal = nullptr;
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
 
   if (isTailCall)
@@ -9450,17 +9030,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     SDValue ArgNode = getValue(V);
     TargetLowering::ArgListEntry Entry(ArgNode, V->getType());
     Entry.setAttributes(&CB, I - CB.arg_begin());
-
-    // Use swifterror virtual register as input to the call.
-    if (Entry.IsSwiftError && TLI.supportSwiftError()) {
-      SwiftErrorVal = V;
-      // We find the virtual register for the actual swifterror argument.
-      // Instead of using the Value, we use the virtual register instead.
-      Entry.Node =
-          DAG.getRegister(SwiftError.getOrCreateVRegUseAt(&CB, FuncInfo.MBB, V),
-                          EVT(TLI.getPointerTy(DL)));
-    }
-
     Args.push_back(Entry);
 
     // If we have an explicit sret argument that is an Instruction, (i.e., it
@@ -9476,22 +9045,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     TargetLowering::ArgListEntry Entry(V, getValue(V));
     Entry.IsCFGuardTarget = true;
     Args.push_back(Entry);
-  }
-
-  // Disable tail calls if there is an swifterror argument. Targets have not
-  // been updated to support tail calls.
-  if (TLI.supportSwiftError() && SwiftErrorVal)
-    isTailCall = false;
-
-  ConstantInt *CFIType = nullptr;
-  if (CB.isIndirectCall()) {
-    if (auto Bundle = CB.getOperandBundle(LLVMContext::OB_kcfi)) {
-      if (!TLI.supportKCFIBundles())
-        report_fatal_error(
-            "Target doesn't support calls with kcfi operand bundles.");
-      CFIType = cast<ConstantInt>(Bundle->Inputs[0]);
-      assert(CFIType->getType()->isIntegerTy(32) && "Invalid CFI type");
-    }
   }
 
   SDValue ConvControlToken;
@@ -9513,7 +9066,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
       .setConvergent(CB.isConvergent())
       .setIsPreallocated(
           CB.countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0)
-      .setCFIType(CFIType)
       .setConvergenceControlToken(ConvControlToken)
       .setDeactivationSymbol(DeactivationSymbol);
 
@@ -9531,18 +9083,6 @@ void SelectionDAGBuilder::LowerCallTo(const CallBase &CB, SDValue Callee,
     Result.first = lowerRangeToAssertZExt(DAG, CB, Result.first);
     Result.first = lowerNoFPClassToAssertNoFPClass(DAG, CB, Result.first);
     setValue(&CB, Result.first);
-  }
-
-  // The last element of CLI.InVals has the SDValue for swifterror return.
-  // Here we copy it to a virtual register and update SwiftErrorMap for
-  // book-keeping.
-  if (SwiftErrorVal && TLI.supportSwiftError()) {
-    // Get the last element of InVals.
-    SDValue Src = CLI.InVals.back();
-    Register VReg =
-        SwiftError.getOrCreateVRegDefAt(&CB, FuncInfo.MBB, SwiftErrorVal);
-    SDValue CopyNode = CLI.DAG.getCopyToReg(Result.second, CLI.DL, VReg, Src);
-    DAG.setRoot(CopyNode);
   }
 }
 
@@ -10104,25 +9644,20 @@ void SelectionDAGBuilder::visitCall(const CallInst &I) {
     return;
   }
 
-  // Deopt bundles are lowered in LowerCallSiteWithDeoptBundle, and we don't
-  // have to do anything here to lower funclet bundles.
+  // We don't have to do anything here to lower funclet bundles.
   // CFGuardTarget bundles are lowered in LowerCallTo.
   failForInvalidBundles(
       I, "calls",
-      {LLVMContext::OB_deopt, LLVMContext::OB_funclet,
-       LLVMContext::OB_cfguardtarget, LLVMContext::OB_preallocated,
-       LLVMContext::OB_kcfi, LLVMContext::OB_convergencectrl,
+      {LLVMContext::OB_funclet, LLVMContext::OB_cfguardtarget,
+       LLVMContext::OB_preallocated, LLVMContext::OB_convergencectrl,
        LLVMContext::OB_deactivation_symbol});
 
   SDValue Callee = getValue(I.getCalledOperand());
 
-  if (I.hasDeoptState())
-    LowerCallSiteWithDeoptBundle(&I, Callee, nullptr);
-  else
-    // Check if we can potentially perform a tail call. More detailed checking
-    // is be done within LowerCallTo, after more information about the call is
-    // known.
-    LowerCallTo(I, Callee, I.isTailCall(), I.isMustTailCall());
+  // Check if we can potentially perform a tail call. More detailed checking
+  // is be done within LowerCallTo, after more information about the call is
+  // known.
+  LowerCallTo(I, Callee, I.isTailCall(), I.isMustTailCall());
 }
 
 void SelectionDAGBuilder::LowerCallSiteWithPtrAuthBundle(
@@ -11172,290 +10707,6 @@ SDValue SelectionDAGBuilder::lowerNoFPClassToAssertNoFPClass(
   return DAG.getMergeValues(Ops, SL);
 }
 
-/// Populate a CallLowerinInfo (into \p CLI) based on the properties of
-/// the call being lowered.
-///
-/// This is a helper for lowering intrinsics that follow a target calling
-/// convention or require stack pointer adjustment. Only a subset of the
-/// intrinsic's operands need to participate in the calling convention.
-void SelectionDAGBuilder::populateCallLoweringInfo(
-    TargetLowering::CallLoweringInfo &CLI, const CallBase *Call,
-    unsigned ArgIdx, unsigned NumArgs, SDValue Callee, Type *ReturnTy,
-    AttributeSet RetAttrs, bool IsPatchPoint) {
-  TargetLowering::ArgListTy Args;
-  Args.reserve(NumArgs);
-
-  // Populate the argument list.
-  // Attributes for args start at offset 1, after the return attribute.
-  for (unsigned ArgI = ArgIdx, ArgE = ArgIdx + NumArgs;
-       ArgI != ArgE; ++ArgI) {
-    const Value *V = Call->getOperand(ArgI);
-
-    assert(!V->getType()->isEmptyTy() && "Empty type passed to intrinsic.");
-
-    TargetLowering::ArgListEntry Entry(getValue(V), V->getType());
-    Entry.setAttributes(Call, ArgI);
-    Args.push_back(Entry);
-  }
-
-  CLI.setDebugLoc(getCurSDLoc())
-      .setChain(getRoot())
-      .setCallee(Call->getCallingConv(), ReturnTy, Callee, std::move(Args),
-                 RetAttrs)
-      .setDiscardResult(Call->use_empty())
-      .setIsPatchPoint(IsPatchPoint)
-      .setIsPreallocated(
-          Call->countOperandBundlesOfType(LLVMContext::OB_preallocated) != 0);
-}
-
-/// Add a stack map intrinsic call's live variable operands to a stackmap
-/// or patchpoint target node's operand list.
-///
-/// Constants are converted to TargetConstants purely as an optimization to
-/// avoid constant materialization and register allocation.
-///
-/// FrameIndex operands are converted to TargetFrameIndex so that ISEL does not
-/// generate addess computation nodes, and so FinalizeISel can convert the
-/// TargetFrameIndex into a DirectMemRefOp StackMap location. This avoids
-/// address materialization and register allocation, but may also be required
-/// for correctness. If a StackMap (or PatchPoint) intrinsic directly uses an
-/// alloca in the entry block, then the runtime may assume that the alloca's
-/// StackMap location can be read immediately after compilation and that the
-/// location is valid at any point during execution (this is similar to the
-/// assumption made by the llvm.gcroot intrinsic). If the alloca's location were
-/// only available in a register, then the runtime would need to trap when
-/// execution reaches the StackMap in order to read the alloca's location.
-static void addStackMapLiveVars(const CallBase &Call, unsigned StartIdx,
-                                const SDLoc &DL, SmallVectorImpl<SDValue> &Ops,
-                                SelectionDAGBuilder &Builder) {
-  SelectionDAG &DAG = Builder.DAG;
-  for (unsigned I = StartIdx; I < Call.arg_size(); I++) {
-    SDValue Op = Builder.getValue(Call.getArgOperand(I));
-
-    // Things on the stack are pointer-typed, meaning that they are already
-    // legal and can be emitted directly to target nodes.
-    if (FrameIndexSDNode *FI = dyn_cast<FrameIndexSDNode>(Op)) {
-      Ops.push_back(DAG.getTargetFrameIndex(FI->getIndex(), Op.getValueType()));
-    } else {
-      // Otherwise emit a target independent node to be legalised.
-      Ops.push_back(Builder.getValue(Call.getArgOperand(I)));
-    }
-  }
-}
-
-/// Lower llvm.experimental.stackmap.
-void SelectionDAGBuilder::visitStackmap(const CallInst &CI) {
-  // void @llvm.experimental.stackmap(i64 <id>, i32 <numShadowBytes>,
-  //                                  [live variables...])
-
-  assert(CI.getType()->isVoidTy() && "Stackmap cannot return a value.");
-
-  SDValue Chain, InGlue, Callee;
-  SmallVector<SDValue, 32> Ops;
-
-  SDLoc DL = getCurSDLoc();
-  Callee = getValue(CI.getCalledOperand());
-
-  // The stackmap intrinsic only records the live variables (the arguments
-  // passed to it) and emits NOPS (if requested). Unlike the patchpoint
-  // intrinsic, this won't be lowered to a function call. This means we don't
-  // have to worry about calling conventions and target specific lowering code.
-  // Instead we perform the call lowering right here.
-  //
-  // chain, flag = CALLSEQ_START(chain, 0, 0)
-  // chain, flag = STACKMAP(id, nbytes, ..., chain, flag)
-  // chain, flag = CALLSEQ_END(chain, 0, 0, flag)
-  //
-  Chain = DAG.getCALLSEQ_START(getRoot(), 0, 0, DL);
-  InGlue = Chain.getValue(1);
-
-  // Add the STACKMAP operands, starting with DAG house-keeping.
-  Ops.push_back(Chain);
-  Ops.push_back(InGlue);
-
-  // Add the <id>, <numShadowBytes> operands.
-  //
-  // These do not require legalisation, and can be emitted directly to target
-  // constant nodes.
-  SDValue ID = getValue(CI.getArgOperand(0));
-  assert(ID.getValueType() == MVT::i64);
-  SDValue IDConst =
-      DAG.getTargetConstant(ID->getAsZExtVal(), DL, ID.getValueType());
-  Ops.push_back(IDConst);
-
-  SDValue Shad = getValue(CI.getArgOperand(1));
-  assert(Shad.getValueType() == MVT::i32);
-  SDValue ShadConst =
-      DAG.getTargetConstant(Shad->getAsZExtVal(), DL, Shad.getValueType());
-  Ops.push_back(ShadConst);
-
-  // Add the live variables.
-  addStackMapLiveVars(CI, 2, DL, Ops, *this);
-
-  // Create the STACKMAP node.
-  SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
-  Chain = DAG.getNode(ISD::STACKMAP, DL, NodeTys, Ops);
-  InGlue = Chain.getValue(1);
-
-  Chain = DAG.getCALLSEQ_END(Chain, 0, 0, InGlue, DL);
-
-  // Stackmaps don't generate values, so nothing goes into the NodeMap.
-
-  // Set the root to the target-lowered call chain.
-  DAG.setRoot(Chain);
-
-  // Inform the Frame Information that we have a stackmap in this function.
-  FuncInfo.MF->getFrameInfo().setHasStackMap();
-}
-
-/// Lower llvm.experimental.patchpoint directly to its target opcode.
-void SelectionDAGBuilder::visitPatchpoint(const CallBase &CB,
-                                          const BasicBlock *EHPadBB) {
-  // <ty> @llvm.experimental.patchpoint.<ty>(i64 <id>,
-  //                                         i32 <numBytes>,
-  //                                         i8* <target>,
-  //                                         i32 <numArgs>,
-  //                                         [Args...],
-  //                                         [live variables...])
-
-  CallingConv::ID CC = CB.getCallingConv();
-  bool IsAnyRegCC = CC == CallingConv::AnyReg;
-  bool HasDef = !CB.getType()->isVoidTy();
-  SDLoc dl = getCurSDLoc();
-  SDValue Callee = getValue(CB.getArgOperand(PatchPointOpers::TargetPos));
-
-  // Handle immediate and symbolic callees.
-  if (auto* ConstCallee = dyn_cast<ConstantSDNode>(Callee))
-    Callee = DAG.getIntPtrConstant(ConstCallee->getZExtValue(), dl,
-                                   /*isTarget=*/true);
-  else if (auto* SymbolicCallee = dyn_cast<GlobalAddressSDNode>(Callee))
-    Callee =  DAG.getTargetGlobalAddress(SymbolicCallee->getGlobal(),
-                                         SDLoc(SymbolicCallee),
-                                         SymbolicCallee->getValueType(0));
-
-  // Get the real number of arguments participating in the call <numArgs>
-  SDValue NArgVal = getValue(CB.getArgOperand(PatchPointOpers::NArgPos));
-  unsigned NumArgs = NArgVal->getAsZExtVal();
-
-  // Skip the four meta args: <id>, <numNopBytes>, <target>, <numArgs>
-  // Intrinsics include all meta-operands up to but not including CC.
-  unsigned NumMetaOpers = PatchPointOpers::CCPos;
-  assert(CB.arg_size() >= NumMetaOpers + NumArgs &&
-         "Not enough arguments provided to the patchpoint intrinsic");
-
-  // For AnyRegCC the arguments are lowered later on manually.
-  unsigned NumCallArgs = IsAnyRegCC ? 0 : NumArgs;
-  Type *ReturnTy =
-      IsAnyRegCC ? Type::getVoidTy(*DAG.getContext()) : CB.getType();
-
-  TargetLowering::CallLoweringInfo CLI(DAG);
-  populateCallLoweringInfo(CLI, &CB, NumMetaOpers, NumCallArgs, Callee,
-                           ReturnTy, CB.getAttributes().getRetAttrs(), true);
-  std::pair<SDValue, SDValue> Result = lowerInvokable(CLI, EHPadBB);
-
-  SDNode *CallEnd = Result.second.getNode();
-  if (CallEnd->getOpcode() == ISD::EH_LABEL)
-    CallEnd = CallEnd->getOperand(0).getNode();
-  if (HasDef && (CallEnd->getOpcode() == ISD::CopyFromReg))
-    CallEnd = CallEnd->getOperand(0).getNode();
-
-  /// Get a call instruction from the call sequence chain.
-  /// Tail calls are not allowed.
-  assert(CallEnd->getOpcode() == ISD::CALLSEQ_END &&
-         "Expected a callseq node.");
-  SDNode *Call = CallEnd->getOperand(0).getNode();
-  bool HasGlue = Call->getGluedNode();
-
-  // Replace the target specific call node with the patchable intrinsic.
-  SmallVector<SDValue, 8> Ops;
-
-  // Push the chain.
-  Ops.push_back(*(Call->op_begin()));
-
-  // Optionally, push the glue (if any).
-  if (HasGlue)
-    Ops.push_back(*(Call->op_end() - 1));
-
-  // Push the register mask info.
-  if (HasGlue)
-    Ops.push_back(*(Call->op_end() - 2));
-  else
-    Ops.push_back(*(Call->op_end() - 1));
-
-  // Add the <id> and <numBytes> constants.
-  SDValue IDVal = getValue(CB.getArgOperand(PatchPointOpers::IDPos));
-  Ops.push_back(DAG.getTargetConstant(IDVal->getAsZExtVal(), dl, MVT::i64));
-  SDValue NBytesVal = getValue(CB.getArgOperand(PatchPointOpers::NBytesPos));
-  Ops.push_back(DAG.getTargetConstant(NBytesVal->getAsZExtVal(), dl, MVT::i32));
-
-  // Add the callee.
-  Ops.push_back(Callee);
-
-  // Adjust <numArgs> to account for any arguments that have been passed on the
-  // stack instead.
-  // Call Node: Chain, Target, {Args}, RegMask, [Glue]
-  unsigned NumCallRegArgs = Call->getNumOperands() - (HasGlue ? 4 : 3);
-  NumCallRegArgs = IsAnyRegCC ? NumArgs : NumCallRegArgs;
-  Ops.push_back(DAG.getTargetConstant(NumCallRegArgs, dl, MVT::i32));
-
-  // Add the calling convention
-  Ops.push_back(DAG.getTargetConstant((unsigned)CC, dl, MVT::i32));
-
-  // Add the arguments we omitted previously. The register allocator should
-  // place these in any free register.
-  if (IsAnyRegCC)
-    for (unsigned i = NumMetaOpers, e = NumMetaOpers + NumArgs; i != e; ++i)
-      Ops.push_back(getValue(CB.getArgOperand(i)));
-
-  // Push the arguments from the call instruction.
-  SDNode::op_iterator e = HasGlue ? Call->op_end()-2 : Call->op_end()-1;
-  Ops.append(Call->op_begin() + 2, e);
-
-  // Push live variables for the stack map.
-  addStackMapLiveVars(CB, NumMetaOpers + NumArgs, dl, Ops, *this);
-
-  SDVTList NodeTys;
-  if (IsAnyRegCC && HasDef) {
-    // Create the return types based on the intrinsic definition
-    const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-    SmallVector<EVT, 3> ValueVTs;
-    ComputeValueVTs(TLI, DAG.getDataLayout(), CB.getType(), ValueVTs);
-    assert(ValueVTs.size() == 1 && "Expected only one return value type.");
-
-    // There is always a chain and a glue type at the end
-    ValueVTs.push_back(MVT::Other);
-    ValueVTs.push_back(MVT::Glue);
-    NodeTys = DAG.getVTList(ValueVTs);
-  } else
-    NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
-
-  // Replace the target specific call node with a PATCHPOINT node.
-  SDValue PPV = DAG.getNode(ISD::PATCHPOINT, dl, NodeTys, Ops);
-
-  // Update the NodeMap.
-  if (HasDef) {
-    if (IsAnyRegCC)
-      setValue(&CB, SDValue(PPV.getNode(), 0));
-    else
-      setValue(&CB, Result.first);
-  }
-
-  // Fixup the consumers of the intrinsic. The chain and glue may be used in the
-  // call sequence. Furthermore the location of the chain and glue can change
-  // when the AnyReg calling convention is used and the intrinsic returns a
-  // value.
-  if (IsAnyRegCC && HasDef) {
-    SDValue From[] = {SDValue(Call, 0), SDValue(Call, 1)};
-    SDValue To[] = {PPV.getValue(1), PPV.getValue(2)};
-    DAG.ReplaceAllUsesOfValuesWith(From, To, 2);
-  } else
-    DAG.ReplaceAllUsesWith(Call, PPV.getNode());
-  DAG.DeleteNode(Call);
-
-  // Inform the Frame Information that we have a patchpoint in this function.
-  FuncInfo.MF->getFrameInfo().setHasPatchPoint();
-}
-
 void SelectionDAGBuilder::visitVectorReduce(const CallInst &I,
                                             unsigned Intrinsic) {
   const TargetLowering &TLI = DAG.getTargetLoweringInfo();
@@ -11665,20 +10916,7 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
     }
   }
 
-  // We push in swifterror return as the last element of CLI.Ins.
   ArgListTy &Args = CLI.getArgs();
-  if (supportSwiftError()) {
-    for (const ArgListEntry &Arg : Args) {
-      if (Arg.IsSwiftError) {
-        ISD::ArgFlagsTy Flags;
-        Flags.setSwiftError();
-        ISD::InputArg Ret(Flags, getPointerTy(DL), EVT(getPointerTy(DL)),
-                          PointerType::getUnqual(Context),
-                          /*Used=*/true, ISD::InputArg::NoArgIndex, 0);
-        CLI.Ins.push_back(Ret);
-      }
-    }
-  }
 
   // Handle all of the outgoing arguments.
   CLI.Outs.clear();
@@ -11743,8 +10981,6 @@ TargetLowering::LowerCallTo(TargetLowering::CallLoweringInfo &CLI) const {
         Flags.setSwiftSelf();
       if (Args[i].IsSwiftAsync)
         Flags.setSwiftAsync();
-      if (Args[i].IsSwiftError)
-        Flags.setSwiftError();
       if (Args[i].IsCFGuardTarget)
         Flags.setCFGuardTarget();
       if (Args[i].IsByVal)
@@ -12263,8 +11499,6 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
         Flags.setSwiftSelf();
       if (Arg.hasAttribute(Attribute::SwiftAsync))
         Flags.setSwiftAsync();
-      if (Arg.hasAttribute(Attribute::SwiftError))
-        Flags.setSwiftError();
       if (Arg.hasAttribute(Attribute::ByVal))
         Flags.setByVal();
       if (Arg.hasAttribute(Attribute::ByRef))
@@ -12427,10 +11661,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
 
     // If this argument is unused then remember its value. It is used to generate
     // debugging information.
-    bool isSwiftErrorArg =
-        TLI->supportSwiftError() &&
-        Arg.hasAttribute(Attribute::SwiftError);
-    if (!ArgHasUses && !isSwiftErrorArg) {
+    if (!ArgHasUses) {
       SDB->setUnusedArgValue(&Arg, InVals[i]);
 
       // Also remember any frame index for use in FastISel.
@@ -12446,10 +11677,7 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
       unsigned NumParts = TLI->getNumRegistersForCallingConv(
           *CurDAG->getContext(), F.getCallingConv(), VT);
 
-      // Even an apparent 'unused' swifterror argument needs to be returned. So
-      // we do generate a copy for it that can be used on return from the
-      // function.
-      if (ArgHasUses || isSwiftErrorArg) {
+      if (ArgHasUses) {
         std::optional<ISD::NodeType> AssertOp;
         if (Arg.hasAttribute(Attribute::SExt))
           AssertOp = ISD::AssertSext;
@@ -12505,14 +11733,6 @@ void SelectionDAGISel::LowerArguments(const Function &F, bool FastISel) {
     // Analyses past this point are naive and don't expect an assertion.
     if (Res.getOpcode() == ISD::AssertZext)
       Res = Res.getOperand(0);
-
-    // Update the SwiftErrorVRegDefMap.
-    if (Res.getOpcode() == ISD::CopyFromReg && isSwiftErrorArg) {
-      Register Reg = cast<RegisterSDNode>(Res.getOperand(1))->getReg();
-      if (Reg.isVirtual())
-        SwiftError->setCurrentVReg(FuncInfo->MBB, SwiftError->getFunctionArg(),
-                                   Reg);
-    }
 
     // If this argument is live outside of the entry block, insert a copy from
     // wherever we got it to the vreg that other BB's will reference it as.

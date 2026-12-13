@@ -27,7 +27,6 @@
 // types can be expanded. Scalable vector types are not supported.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/ExpandIRInsts.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/Analysis/GlobalsModRef.h"
@@ -1452,45 +1451,6 @@ public:
   }
 };
 } // namespace
-
-ExpandIRInstsPass::ExpandIRInstsPass(const TargetMachine &TM,
-                                     CodeGenOptLevel OptLevel)
-    : TM(&TM), OptLevel(OptLevel) {}
-
-void ExpandIRInstsPass::printPipeline(
-    raw_ostream &OS, function_ref<StringRef(StringRef)> MapClassName2PassName) {
-  static_cast<PassInfoMixin<ExpandIRInstsPass> *>(this)->printPipeline(
-      OS, MapClassName2PassName);
-  OS << '<';
-  OS << "O" << (int)OptLevel;
-  OS << '>';
-}
-
-PreservedAnalyses ExpandIRInstsPass::run(Function &F,
-                                         FunctionAnalysisManager &FAM) {
-  const TargetSubtargetInfo *STI = TM->getSubtargetImpl(F);
-  auto &TLI = *STI->getTargetLowering();
-  AssumptionCache *AC = nullptr;
-  if (OptLevel != CodeGenOptLevel::None)
-    AC = &FAM.getResult<AssumptionAnalysis>(F);
-
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-
-  const ModuleLibcallLoweringInfo *LibcallLowering =
-      MAMProxy.getCachedResult<LibcallLoweringModuleAnalysis>(*F.getParent());
-
-  if (!LibcallLowering) {
-    F.getContext().emitError("'" + LibcallLoweringModuleAnalysis::name() +
-                             "' analysis required");
-    return PreservedAnalyses::all();
-  }
-
-  const LibcallLoweringInfo &Libcalls =
-      getLibcallLowering(*LibcallLowering, *STI);
-
-  return runImpl(F, TLI, Libcalls, AC) ? PreservedAnalyses::none()
-                                       : PreservedAnalyses::all();
-}
 
 char ExpandIRInstsLegacyPass::ID = 0;
 INITIALIZE_PASS_BEGIN(ExpandIRInstsLegacyPass, "expand-ir-insts",

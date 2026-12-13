@@ -49,7 +49,6 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/VectorUtils.h"
-#include "llvm/CodeGen/InterleavedAccess.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -154,21 +153,6 @@ public:
 };
 
 } // end anonymous namespace.
-
-PreservedAnalyses InterleavedAccessPass::run(Function &F,
-                                             FunctionAnalysisManager &FAM) {
-  auto *DT = &FAM.getResult<DominatorTreeAnalysis>(F);
-  auto *TLI = TM->getSubtargetImpl(F)->getTargetLowering();
-  InterleavedAccessImpl Impl(DT, TLI);
-  bool Changed = Impl.runOnFunction(F);
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA;
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
 
 char InterleavedAccess::ID = 0;
 

@@ -12,14 +12,12 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/TailDuplication.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MBFIWrapper.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TailDuplicator.h"
 #include "llvm/IR/Analysis.h"
@@ -101,32 +99,3 @@ bool TailDuplicateBaseLegacy::runOnMachineFunction(MachineFunction &MF) {
   return MadeChange;
 }
 
-template <typename DerivedT, bool PreRegAlloc>
-PreservedAnalyses TailDuplicatePassBase<DerivedT, PreRegAlloc>::run(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(static_cast<DerivedT &>(*this), MF);
-
-  auto *MBPI = &MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  auto *PSI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                  .getCachedResult<ProfileSummaryAnalysis>(
-                      *MF.getFunction().getParent());
-  auto *MBFI = (PSI && PSI->hasProfileSummary()
-                    ? &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF)
-                    : nullptr);
-  if (MBFI)
-    MBFIW = std::make_unique<MBFIWrapper>(*MBFI);
-
-  TailDuplicator Duplicator;
-  Duplicator.initMF(MF, PreRegAlloc, MBPI, MBFI ? MBFIW.get() : nullptr, PSI,
-                    /*LayoutMode=*/false);
-  bool MadeChange = false;
-  while (Duplicator.tailDuplicateBlocks())
-    MadeChange = true;
-
-  if (!MadeChange)
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses();
-}
-
-template class llvm::TailDuplicatePassBase<TailDuplicatePass, false>;
-template class llvm::TailDuplicatePassBase<EarlyTailDuplicatePass, true>;

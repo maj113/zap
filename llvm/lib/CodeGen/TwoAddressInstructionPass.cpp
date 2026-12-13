@@ -26,7 +26,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/TwoAddressInstructionPass.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -187,13 +186,9 @@ class TwoAddressInstructionImpl {
   bool collectTiedOperands(MachineInstr *MI, TiedOperandMap&);
   void processTiedPairs(MachineInstr *MI, TiedPairList&, unsigned &Dist);
   void eliminateRegSequence(MachineBasicBlock::iterator&);
-  bool processStatepoint(MachineInstr *MI, TiedOperandMap &TiedOperands);
 
 public:
   TwoAddressInstructionImpl(MachineFunction &MF, MachineFunctionPass *P);
-  TwoAddressInstructionImpl(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM,
-                            LiveIntervals *LIS);
   void setOptLevel(CodeGenOptLevel Level) { OptLevel = Level; }
   bool run();
 };
@@ -225,48 +220,12 @@ public:
 
 } // end anonymous namespace
 
-PreservedAnalyses
-TwoAddressInstructionPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  // Disable optimizations if requested. We cannot skip the whole pass as some
-  // fixups are necessary for correctness.
-  LiveIntervals *LIS = MFAM.getCachedResult<LiveIntervalsAnalysis>(MF);
-
-  TwoAddressInstructionImpl Impl(MF, MFAM, LIS);
-  if (MF.getFunction().hasOptNone())
-    Impl.setOptLevel(CodeGenOptLevel::None);
-
-  MFPropsModifier _(*this, MF);
-  bool Changed = Impl.run();
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-
-  // SlotIndexes are only maintained when LiveIntervals is available. Only
-  // preserve SlotIndexes if we had LiveIntervals available and updated them.
-  if (LIS)
-    PA.preserve<SlotIndexesAnalysis>();
-
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
-
 char TwoAddressInstructionLegacyPass::ID = 0;
 
 char &llvm::TwoAddressInstructionPassID = TwoAddressInstructionLegacyPass::ID;
 
 INITIALIZE_PASS(TwoAddressInstructionLegacyPass, DEBUG_TYPE,
                 "Two-Address instruction pass", false, false)
-
-TwoAddressInstructionImpl::TwoAddressInstructionImpl(
-    MachineFunction &Func, MachineFunctionAnalysisManager &MFAM,
-    LiveIntervals *LIS)
-    : MF(&Func), TII(Func.getSubtarget().getInstrInfo()),
-      TRI(Func.getSubtarget().getRegisterInfo()),
-      InstrItins(Func.getSubtarget().getInstrItineraryData()),
-      MRI(&Func.getRegInfo()), LIS(LIS),
-      OptLevel(Func.getTarget().getOptLevel()) {}
 
 TwoAddressInstructionImpl::TwoAddressInstructionImpl(MachineFunction &Func,
                                                      MachineFunctionPass *P)
@@ -1724,79 +1683,6 @@ void TwoAddressInstructionImpl::processTiedPairs(MachineInstr *MI,
   }
 }
 
-// For every tied operand pair this function transforms statepoint from
-//    RegA = STATEPOINT ... RegB(tied-def N)
-// to
-//    RegB = STATEPOINT ... RegB(tied-def N)
-// and replaces all uses of RegA with RegB.
-// No extra COPY instruction is necessary because tied use is killed at
-// STATEPOINT.
-bool TwoAddressInstructionImpl::processStatepoint(
-    MachineInstr *MI, TiedOperandMap &TiedOperands) {
-
-  bool NeedCopy = false;
-  for (auto &TO : TiedOperands) {
-    Register RegB = TO.first;
-    if (TO.second.size() != 1) {
-      NeedCopy = true;
-      continue;
-    }
-
-    unsigned DstIdx = TO.second[0].second;
-
-    MachineOperand &DstMO = MI->getOperand(DstIdx);
-    Register RegA = DstMO.getReg();
-
-    assert(RegB == MI->getOperand(TO.second[0].first).getReg());
-
-    if (RegA == RegB)
-      continue;
-
-    // CodeGenPrepare can sink pointer compare past statepoint, which
-    // breaks assumption that statepoint kills tied-use register when
-    // in SSA form (see note in IR/SafepointIRVerifier.cpp). Fall back
-    // to generic tied register handling to avoid assertion failures.
-    // TODO: Recompute LIS information for new range here.
-    if (LIS) {
-      const auto &UseLI = LIS->getInterval(RegB);
-      const auto &DefLI = LIS->getInterval(RegA);
-      if (DefLI.overlaps(UseLI)) {
-        LLVM_DEBUG(dbgs() << "LIS: " << printReg(RegB, TRI, 0)
-                          << " UseLI overlaps with DefLI\n");
-        NeedCopy = true;
-        continue;
-      }
-    }
-
-    if (!MRI->constrainRegClass(RegB, MRI->getRegClass(RegA))) {
-      LLVM_DEBUG(dbgs() << "MRI: couldn't constrain" << printReg(RegB, TRI, 0)
-                        << " to register class of " << printReg(RegA, TRI, 0)
-                        << '\n');
-      NeedCopy = true;
-      continue;
-    }
-    MRI->replaceRegWith(RegA, RegB);
-
-    if (LIS) {
-      VNInfo::Allocator &A = LIS->getVNInfoAllocator();
-      LiveInterval &LI = LIS->getInterval(RegB);
-      LiveInterval &Other = LIS->getInterval(RegA);
-      SmallVector<VNInfo *> NewVNIs;
-      for (const VNInfo *VNI : Other.valnos) {
-        assert(VNI->id == NewVNIs.size() && "assumed");
-        NewVNIs.push_back(LI.createValueCopy(VNI, A));
-      }
-      for (auto &S : Other) {
-        VNInfo *VNI = NewVNIs[S.valno->id];
-        LiveRange::Segment NewSeg(S.start, S.end, VNI);
-        LI.addSegment(NewSeg);
-      }
-      LIS->removeInterval(RegA);
-    }
-  }
-  return !NeedCopy;
-}
-
 /// Reduce two-address instructions to two operands.
 bool TwoAddressInstructionImpl::run() {
   bool MadeChange = false;
@@ -1871,14 +1757,6 @@ bool TwoAddressInstructionImpl::run() {
             continue;
           }
         }
-      }
-
-      if (mi->getOpcode() == TargetOpcode::STATEPOINT &&
-          processStatepoint(&*mi, TiedOperands)) {
-        TiedOperands.clear();
-        LLVM_DEBUG(dbgs() << "\t\trewrite to:\t" << *mi);
-        mi = nmi;
-        continue;
       }
 
       // Now iterate over the information collected above.

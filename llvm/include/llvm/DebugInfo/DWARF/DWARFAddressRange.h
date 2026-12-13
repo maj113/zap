@@ -20,9 +20,6 @@
 
 namespace llvm {
 
-class raw_ostream;
-class DWARFObject;
-
 struct DWARFAddressRange {
   uint64_t LowPC;
   uint64_t HighPC;
@@ -68,10 +65,6 @@ struct DWARFAddressRange {
     HighPC = std::max<uint64_t>(HighPC, RHS.HighPC);
     return true;
   }
-
-  LLVM_ABI void dump(raw_ostream &OS, uint32_t AddressSize,
-                     DIDumpOptions DumpOpts = {},
-                     const DWARFObject *Obj = nullptr) const;
 };
 
 inline bool operator<(const DWARFAddressRange &LHS,
@@ -83,8 +76,6 @@ inline bool operator==(const DWARFAddressRange &LHS,
                        const DWARFAddressRange &RHS) {
   return std::tie(LHS.SectionIndex, LHS.LowPC, LHS.HighPC) == std::tie(RHS.SectionIndex, RHS.LowPC, RHS.HighPC);
 }
-
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const DWARFAddressRange &R);
 
 /// DWARFAddressRangesVector - represents a set of absolute address ranges.
 using DWARFAddressRangesVector = std::vector<DWARFAddressRange>;

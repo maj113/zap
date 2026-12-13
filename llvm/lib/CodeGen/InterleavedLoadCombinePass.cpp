@@ -28,7 +28,6 @@
 #include "llvm/Analysis/OptimizationRemarkEmitter.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/CodeGen/InterleavedLoadCombine.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
@@ -1397,16 +1396,6 @@ struct InterleavedLoadCombine : public FunctionPass {
 private:
 };
 } // anonymous namespace
-
-PreservedAnalyses
-InterleavedLoadCombinePass::run(Function &F, FunctionAnalysisManager &FAM) {
-
-  auto &DT = FAM.getResult<DominatorTreeAnalysis>(F);
-  auto &MemSSA = FAM.getResult<MemorySSAAnalysis>(F).getMSSA();
-  auto &TTI = FAM.getResult<TargetIRAnalysis>(F);
-  bool Changed = InterleavedLoadCombineImpl(F, DT, MemSSA, TTI, *TM).run();
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
 
 char InterleavedLoadCombine::ID = 0;
 

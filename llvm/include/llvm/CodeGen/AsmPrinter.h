@@ -24,7 +24,6 @@
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/CodeGen/DwarfStringPoolEntry.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/DebugInfo/CodeView/CodeView.h"
 #include "llvm/IR/InlineAsm.h"
 #include "llvm/Support/Compiler.h"
@@ -39,7 +38,6 @@ namespace llvm {
 class AddrLabelMap;
 class AsmPrinterHandler;
 class BasicBlock;
-class BasicBlockSectionsProfileReader;
 class BlockAddress;
 class Constant;
 class ConstantArray;
@@ -50,15 +48,12 @@ class DIE;
 class DIEAbbrev;
 class DwarfDebug;
 class EHStreamer;
-class GCMetadataPrinter;
-class GCStrategy;
 class GlobalAlias;
 class GlobalObject;
 class GlobalValue;
 class GlobalVariable;
 class MachineBasicBlock;
 class MachineBlockFrequencyInfo;
-class MachineBlockHashInfoResult;
 class MachineConstantPoolValue;
 class MachineBranchProbabilityInfo;
 class MachineDominatorTree;
@@ -134,13 +129,6 @@ public:
   /// default, this is equal to CurrentFnSym.
   MCSymbol *CurrentFnSymForSize = nullptr;
 
-  /// Vector of symbols marking the end of the callsites in the current
-  /// function, keyed by their containing basic block.
-  /// The callsite symbols of each block are stored in the order they appear
-  /// in that block.
-  DenseMap<const MachineBasicBlock *, SmallVector<MCSymbol *, 1>>
-      CurrentFnCallsiteEndSymbols;
-
   /// Provides the profile information for constants.
   const StaticDataProfileInfo *SDPI = nullptr;
 
@@ -177,13 +165,6 @@ public:
   std::function<MachineLoopInfo *(MachineFunction &)> GetMLI;
   std::function<MachineBranchProbabilityInfo *(MachineFunction &)> GetMBPI;
   std::function<MachineBlockFrequencyInfo *(MachineFunction &)> GetMBFI;
-  std::function<MachineBlockHashInfoResult *(MachineFunction &)> GetMBHI;
-  /// Returns the basic block sections profile reader if available, nullptr
-  /// otherwise.
-  std::function<BasicBlockSectionsProfileReader *(MachineFunction &)> GetBBSPR;
-  std::function<void(Module &)> BeginGCAssembly;
-  std::function<void(Module &)> FinishGCAssembly;
-  std::function<void(Module &)> EmitStackMaps;
   std::function<void()> AssertDebugEHFinalized;
 
 private:
@@ -201,9 +182,6 @@ private:
   /// This map keeps track of which symbol is being used for the specified basic
   /// block's address of label.
   std::unique_ptr<AddrLabelMap> AddrLabelSymbols;
-
-  /// The garbage collection metadata printer table.
-  DenseMap<GCStrategy *, std::unique_ptr<GCMetadataPrinter>> GCMetadataPrinters;
 
   /// Emit comments in assembly output if this is true.
   bool VerboseAsm;
@@ -247,8 +225,6 @@ protected:
   // emitters.
   SmallVector<std::unique_ptr<AsmPrinterHandler>, 2> Handlers;
   size_t NumUserHandlers = 0;
-
-  StackMaps SM;
 
 private:
   /// If generated on the fly this own the instance.
@@ -347,10 +323,6 @@ public:
   /// to emit them as well, return the whole set.
   ArrayRef<MCSymbol *> getAddrLabelSymbolToEmit(const BasicBlock *BB);
 
-  /// Creates a new symbol to be used for the end of a callsite at the specified
-  /// basic block.
-  MCSymbol *createCallsiteEndSymbol(const MachineBasicBlock &MBB);
-
   /// If the specified function has had any references to address-taken blocks
   /// generated, but the block got deleted, return the symbol now so we can
   /// emit it.  This prevents emitting a reference to a symbol that has no
@@ -405,45 +377,7 @@ public:
       const MachineFunction::CallSiteInfoMap &CallSitesInfoMap,
       const MachineInstr &MI);
 
-  //===------------------------------------------------------------------===//
-  // XRay instrumentation implementation.
-  //===------------------------------------------------------------------===//
 public:
-  // This describes the kind of sled we're storing in the XRay table.
-  enum class SledKind : uint8_t {
-    FUNCTION_ENTER = 0,
-    FUNCTION_EXIT = 1,
-    TAIL_CALL = 2,
-    LOG_ARGS_ENTER = 3,
-    CUSTOM_EVENT = 4,
-    TYPED_EVENT = 5,
-  };
-
-  // The table will contain these structs that point to the sled, the function
-  // containing the sled, and what kind of sled (and whether they should always
-  // be instrumented). We also use a version identifier that the runtime can use
-  // to decide what to do with the sled, depending on the version of the sled.
-  struct XRayFunctionEntry {
-    const MCSymbol *Sled;
-    const MCSymbol *Function;
-    SledKind Kind;
-    bool AlwaysInstrument;
-    const class Function *Fn;
-    uint8_t Version;
-
-    LLVM_ABI void emit(int, MCStreamer *) const;
-  };
-
-  // All the sleds to be emitted.
-  SmallVector<XRayFunctionEntry, 4> Sleds;
-
-  // Helper function to record a given XRay sled.
-  void recordSled(MCSymbol *Sled, const MachineInstr &MI, SledKind Kind,
-                  uint8_t Version = 0);
-
-  /// Emit a table with all XRay instrumentation points.
-  void emitXRayTable();
-
   void emitPatchableFunctionEntries();
 
   //===------------------------------------------------------------------===//
@@ -487,22 +421,8 @@ public:
 
   void emitStackUsage(const MachineFunction &MF);
 
-  void emitBBAddrMapSection(const MachineFunction &MF);
-
-  void emitKCFITrapEntry(const MachineFunction &MF, const MCSymbol *Symbol);
-  virtual void emitKCFITypeId(const MachineFunction &MF);
-
   void emitCallGraphSection(const MachineFunction &MF,
                             FunctionCallGraphInfo &FuncCGInfo);
-
-  /// Helper to emit a symbol for the prefetch target associated with the given
-  /// BBID and callsite index. The symbol is emitted as a label and its linkage
-  /// is set based on the function's linkage.
-  void emitPrefetchTargetSymbol(const UniqueBBID &BBID, unsigned CallsiteIndex);
-
-  /// Emit prefetch targets that were not mapped to any basic block. These
-  /// targets are emitted at the beginning of the function body.
-  void emitDanglingPrefetchTargets();
 
   /// Emits a label as reference for PC sections.
   void emitPCSectionsLabel(const MachineFunction &MF, const MDNode &MD);
@@ -1019,7 +939,6 @@ private:
   /// Emit bytes for llvm.commandline metadata.
   virtual void emitModuleCommandLines(Module &M);
 
-  GCMetadataPrinter *getOrCreateGCPrinter(GCStrategy &S);
   virtual void emitGlobalIFunc(Module &M, const GlobalIFunc &GI);
 
   /// This method decides whether the specified basic block requires a label.

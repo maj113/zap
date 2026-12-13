@@ -664,13 +664,3 @@ bool X86PartialReductionLegacy::runOnFunction(Function &F) {
   return X86PartialReduction(&TPC->getTM<X86TargetMachine>()).run(F);
 }
 
-PreservedAnalyses X86PartialReductionPass::run(Function &F,
-                                               FunctionAnalysisManager &FAM) {
-  bool Changed = X86PartialReduction(TM).run(F);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = PreservedAnalyses::none();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

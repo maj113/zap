@@ -280,8 +280,6 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
   DwarfTUIndexSection =
       Ctx->getMachOSection("__DWARF", "__debug_tu_index", MachO::S_ATTR_DEBUG,
                            SectionKind::getMetadata());
-  StackMapSection = Ctx->getMachOSection("__LLVM_STACKMAPS", "__llvm_stackmaps",
-                                         0, SectionKind::getMetadata());
 
   TLSExtraDataSection = TLSTLVSection;
 }
@@ -454,9 +452,6 @@ void MCObjectFileInfo::initELFMCObjectFileInfo(const Triple &T, bool Large) {
       Ctx->getELFSection(".debug_cu_index", DebugSecType, 0);
   DwarfTUIndexSection =
       Ctx->getELFSection(".debug_tu_index", DebugSecType, 0);
-
-  StackMapSection =
-      Ctx->getELFSection(".llvm_stackmaps", ELF::SHT_PROGBITS, ELF::SHF_ALLOC);
 
   EHFrameSection =
       Ctx->getELFSection(".eh_frame", EHSectionType, EHSectionFlags);
@@ -713,10 +708,6 @@ void MCObjectFileInfo::initCOFFMCObjectFileInfo(const Triple &T) {
   TLSDataSection = Ctx->getCOFFSection(
       ".tls$", COFF::IMAGE_SCN_CNT_INITIALIZED_DATA | COFF::IMAGE_SCN_MEM_READ |
                    COFF::IMAGE_SCN_MEM_WRITE);
-
-  StackMapSection = Ctx->getCOFFSection(".llvm_stackmaps",
-                                        COFF::IMAGE_SCN_CNT_INITIALIZED_DATA |
-                                            COFF::IMAGE_SCN_MEM_READ);
 }
 
 MCObjectFileInfo::~MCObjectFileInfo() = default;
@@ -804,65 +795,6 @@ MCObjectFileInfo::getStackSizesSection(const MCSection &TextSec) const {
   return Ctx->getELFSection(
       ".stack_sizes", ELF::SHT_PROGBITS, Flags, 0, GroupName, true,
       ElfSec.getUniqueID(),
-      static_cast<const MCSymbolELF *>(TextSec.getBeginSymbol()));
-}
-
-MCSection *
-MCObjectFileInfo::getBBAddrMapSection(const MCSection &TextSec) const {
-  constexpr StringLiteral Name = ".llvm_bb_addr_map";
-  if (Ctx->getObjectFileType() == MCContext::IsELF) {
-    const MCSectionELF &ElfSec = static_cast<const MCSectionELF &>(TextSec);
-    unsigned Flags = ELF::SHF_LINK_ORDER;
-    StringRef GroupName;
-    if (const MCSymbol *Group = ElfSec.getGroup()) {
-      GroupName = Group->getName();
-      Flags |= ELF::SHF_GROUP;
-    }
-
-    // Use the text section's begin symbol and unique ID to create a separate
-    // .llvm_bb_addr_map section associated with every unique text section.
-    return Ctx->getELFSection(
-        Name, ELF::SHT_LLVM_BB_ADDR_MAP, Flags, 0, GroupName, true,
-        ElfSec.getUniqueID(),
-        static_cast<const MCSymbolELF *>(TextSec.getBeginSymbol()));
-  } else if (Ctx->getObjectFileType() == MCContext::IsCOFF) {
-    StringRef COMDATSymName;
-    int Selection = 0;
-    unsigned Characteristics = COFF::IMAGE_SCN_CNT_INITIALIZED_DATA |
-                               COFF::IMAGE_SCN_MEM_DISCARDABLE |
-                               COFF::IMAGE_SCN_MEM_READ;
-    const auto &COFFSec = static_cast<const MCSectionCOFF &>(TextSec);
-    if (const MCSymbol *COMDATSym = COFFSec.getCOMDATSymbol()) {
-      if (!Ctx->getAsmInfo().hasCOFFAssociativeComdats())
-        report_fatal_error("BB address map requires associative COMDAT "
-                           "support for COMDAT functions");
-      COMDATSymName = COMDATSym->getName();
-      Characteristics |= COFF::IMAGE_SCN_LNK_COMDAT;
-      Selection = COFF::IMAGE_COMDAT_SELECT_ASSOCIATIVE;
-    }
-    return Ctx->getCOFFSection(Name, Characteristics, COMDATSymName, Selection,
-                               COFFSec.getUniqueID());
-  }
-
-  return nullptr;
-}
-
-MCSection *
-MCObjectFileInfo::getKCFITrapSection(const MCSection &TextSec) const {
-  if (Ctx->getObjectFileType() != MCContext::IsELF)
-    return nullptr;
-
-  const MCSectionELF &ElfSec = static_cast<const MCSectionELF &>(TextSec);
-  unsigned Flags = ELF::SHF_LINK_ORDER | ELF::SHF_ALLOC;
-  StringRef GroupName;
-  if (const MCSymbol *Group = ElfSec.getGroup()) {
-    GroupName = Group->getName();
-    Flags |= ELF::SHF_GROUP;
-  }
-
-  return Ctx->getELFSection(
-      ".kcfi_traps", ELF::SHT_PROGBITS, Flags, 0, GroupName,
-      /*IsComdat=*/true, ElfSec.getUniqueID(),
       static_cast<const MCSymbolELF *>(TextSec.getBeginSymbol()));
 }
 

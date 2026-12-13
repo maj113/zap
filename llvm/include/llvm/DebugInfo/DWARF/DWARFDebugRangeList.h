@@ -65,7 +65,6 @@ public:
   DWARFDebugRangeList() { clear(); }
 
   LLVM_ABI void clear();
-  LLVM_ABI void dump(raw_ostream &OS) const;
   LLVM_ABI Error extract(const DWARFDataExtractor &data, uint64_t *offset_ptr);
   const std::vector<RangeListEntry> &getEntries() { return Entries; }
 

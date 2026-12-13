@@ -6,7 +6,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RemoveRedundantDebugValues.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -221,20 +220,3 @@ bool RemoveRedundantDebugValuesLegacy::runOnMachineFunction(
   return RemoveRedundantDebugValuesImpl().reduceDbgValues(MF);
 }
 
-PreservedAnalyses
-RemoveRedundantDebugValuesPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  // Skip functions without debugging information or functions from NoDebug
-  // compilation units.
-  if (!MF.getFunction().getSubprogram() ||
-      (MF.getFunction().getSubprogram()->getUnit()->getEmissionKind() ==
-       DICompileUnit::NoDebug))
-    return PreservedAnalyses::all();
-
-  if (!RemoveRedundantDebugValuesImpl().reduceDbgValues(MF))
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

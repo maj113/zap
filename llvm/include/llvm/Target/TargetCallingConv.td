@@ -56,11 +56,6 @@ class CCIfSwiftSelf<CCAction A> : CCIf<"ArgFlags.isSwiftSelf()", A> {
 class CCIfSwiftAsync<CCAction A> : CCIf<"ArgFlags.isSwiftAsync()", A> {
 }
 
-/// CCIfSwiftError - If the current argument has swifterror parameter attribute,
-/// apply Action A.
-class CCIfSwiftError<CCAction A> : CCIf<"ArgFlags.isSwiftError()", A> {
-}
-
 /// CCIfCFGuardTarget - If the current argument has cfguardtarget parameter
 /// attribute, apply Action A.
 class CCIfCFGuardTarget<CCAction A> : CCIf<"ArgFlags.isCFGuardTarget()", A> {

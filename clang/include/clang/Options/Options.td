@@ -2942,11 +2942,6 @@ def finline_max_stacksize_EQ
       Group<f_Group>, Visibility<[ClangOption, CLOption, CC1Option]>,
       HelpText<"Suppress inlining of functions whose stack size exceeds the given value">,
       MarshallingInfoInt<CodeGenOpts<"InlineMaxStackSize">, "UINT_MAX">;
-defm jmc : BoolFOption<"jmc",
-  CodeGenOpts<"JMCInstrument">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable just-my-code debugging">,
-  NegFlag<SetFalse>>;
 def fexperimental_strict_floating_point : Flag<["-"], "fexperimental-strict-floating-point">,
   Group<f_clang_Group>, Visibility<[ClangOption, CC1Option]>,
   HelpText<"Enables the use of non-default rounding modes and non-default exception handling on targets that are not currently ready.">,
@@ -2991,93 +2986,6 @@ def mindirect_branch_cs_prefix : Flag<["-"], "mindirect-branch-cs-prefix">,
   Group<m_Group>, Visibility<[ClangOption, CLOption, CC1Option]>,
   HelpText<"Add cs prefix to call and jmp to indirect thunk">,
   MarshallingInfoFlag<CodeGenOpts<"IndirectBranchCSPrefix">>;
-
-defm xray_instrument : BoolFOption<"xray-instrument",
-  LangOpts<"XRayInstrument">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Generate XRay instrumentation sleds on function entry and exit">,
-  NegFlag<SetFalse>>;
-
-def fxray_instruction_threshold_EQ :
-  Joined<["-"], "fxray-instruction-threshold=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Sets the minimum function size to instrument with XRay">,
-  MarshallingInfoInt<CodeGenOpts<"XRayInstructionThreshold">, "200">;
-
-def fxray_always_instrument :
-  Joined<["-"], "fxray-always-instrument=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"DEPRECATED: Filename defining the whitelist for imbuing the 'always instrument' XRay attribute.">,
-  MarshallingInfoStringVector<LangOpts<"XRayAlwaysInstrumentFiles">>;
-def fxray_never_instrument :
-  Joined<["-"], "fxray-never-instrument=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"DEPRECATED: Filename defining the whitelist for imbuing the 'never instrument' XRay attribute.">,
-  MarshallingInfoStringVector<LangOpts<"XRayNeverInstrumentFiles">>;
-def fxray_attr_list :
-  Joined<["-"], "fxray-attr-list=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Filename defining the list of functions/types for imbuing XRay attributes.">,
-  MarshallingInfoStringVector<LangOpts<"XRayAttrListFiles">>;
-def fxray_modes :
-  Joined<["-"], "fxray-modes=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"List of modes to link in by default into XRay instrumented binaries.">;
-
-defm xray_always_emit_customevents : BoolFOption<"xray-always-emit-customevents",
-  LangOpts<"XRayAlwaysEmitCustomEvents">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Always emit __xray_customevent(...) calls"
-          " even if the containing function is not always instrumented">,
-  NegFlag<SetFalse>>;
-
-defm xray_always_emit_typedevents : BoolFOption<"xray-always-emit-typedevents",
-  LangOpts<"XRayAlwaysEmitTypedEvents">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Always emit __xray_typedevent(...) calls"
-          " even if the containing function is not always instrumented">,
-  NegFlag<SetFalse>>;
-
-defm xray_ignore_loops : BoolFOption<"xray-ignore-loops",
-  CodeGenOpts<"XRayIgnoreLoops">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Don't instrument functions with loops"
-          " unless they also meet the minimum function size">,
-  NegFlag<SetFalse>>;
-
-defm xray_function_index : BoolFOption<"xray-function-index",
-  CodeGenOpts<"XRayFunctionIndex">, DefaultTrue,
-  PosFlag<SetTrue, [], [ClangOption]>,
-  NegFlag<SetFalse, [], [ClangOption, CC1Option],
-          "Omit function index section at the"
-          " expense of single-function patching performance">>;
-
-def fxray_link_deps : Flag<["-"], "fxray-link-deps">, Group<f_Group>,
-  HelpText<"Link XRay runtime library when -fxray-instrument is specified (default)">;
-def fno_xray_link_deps : Flag<["-"], "fno-xray-link-deps">, Group<f_Group>;
-
-def fxray_instrumentation_bundle :
-  Joined<["-"], "fxray-instrumentation-bundle=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Select which XRay instrumentation points to emit. Options: all, none, function-entry, function-exit, function, custom. Default is 'all'.  'function' includes both 'function-entry' and 'function-exit'.">;
-
-def fxray_function_groups :
-  Joined<["-"], "fxray-function-groups=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"Only instrument 1 of N groups">,
-  MarshallingInfoInt<CodeGenOpts<"XRayTotalFunctionGroups">, "1">;
-
-def fxray_selected_function_group :
-  Joined<["-"], "fxray-selected-function-group=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>,
-  HelpText<"When using -fxray-function-groups, select which group of functions to instrument. Valid range is 0 to fxray-function-groups - 1">,
-  MarshallingInfoInt<CodeGenOpts<"XRaySelectedFunctionGroup">, "0">;
-
-defm xray_shared : BoolFOption<"xray-shared",
-  CodeGenOpts<"XRayShared">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Enable shared library instrumentation with XRay">,
-  NegFlag<SetFalse>>;
 
 defm fine_grained_bitfield_accesses : BoolOption<"f", "fine-grained-bitfield-accesses",
   CodeGenOpts<"FineGrainedBitfieldAccesses">, DefaultFalse,
@@ -4020,23 +3928,6 @@ def fms_hotpatch : Flag<["-"], "fms-hotpatch">, Group<f_Group>,
   HelpText<"Ensure that all functions can be hotpatched at runtime">,
   MarshallingInfoFlag<CodeGenOpts<"HotPatch">>;
 
-// See llvm/lib/CodeGen/WindowsSecureHotPatching.cpp
-def fms_secure_hotpatch_functions_file
-    : Joined<["-"], "fms-secure-hotpatch-functions-file=">,
-      Group<f_Group>,
-      Visibility<[ClangOption, CC1Option, CLOption]>,
-      MarshallingInfoString<CodeGenOpts<"MSSecureHotPatchFunctionsFile">>,
-      HelpText<"Path to a file that contains a list of mangled names of "
-               "functions that should be hot-patched for Windows Secure "
-               "Hot-Patching">;
-def fms_secure_hotpatch_functions_list
-    : CommaJoined<["-"], "fms-secure-hotpatch-functions-list=">,
-      Group<f_Group>,
-      Visibility<[ClangOption, CC1Option, CLOption]>,
-      MarshallingInfoStringVector<CodeGenOpts<"MSSecureHotPatchFunctionsList">>,
-      HelpText<"List of mangled symbol names of functions that should be "
-               "hot-patched for Windows Secure Hot-Patching">;
-
 def fpcc_struct_return : Flag<["-"], "fpcc-struct-return">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Override the default ABI to return all structs on the stack">;
@@ -4551,16 +4442,6 @@ defm function_sections : BoolFOption<"function-sections",
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
           "Place each function in its own section">,
   NegFlag<SetFalse, [], [FlangOption, FC1Option]>>;
-defm basic_block_address_map : BoolFOption<"basic-block-address-map",
-  CodeGenOpts<"BBAddrMap">, DefaultFalse,
-  PosFlag<SetTrue, [], [CC1Option], "Emit the basic block address map section.">,
-  NegFlag<SetFalse>>;
-def fbasic_block_sections_EQ : Joined<["-"], "fbasic-block-sections=">, Group<f_Group>,
-  Visibility<[ClangOption, CC1Option, CC1AsOption]>,
-  HelpText<"Place each function's basic blocks in unique sections (ELF Only)">,
-  DocBrief<[{Place each basic block or a subset of basic blocks in its own section.}]>,
-  Values<"all,none,list=">,
-  MarshallingInfoString<CodeGenOpts<"BBSections">, [{"none"}]>;
 defm data_sections : BoolFOption<"data-sections",
   CodeGenOpts<"DataSections">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
@@ -4596,11 +4477,6 @@ def fextend_variable_liveness : Flag<["-"], "fextend-variable-liveness">,
   Alias<fextend_variable_liveness_EQ>, AliasArgs<["all"]>,
   HelpText<"Alias for -fextend-variable-liveness=all.">;
 
-defm unique_basic_block_section_names : BoolFOption<"unique-basic-block-section-names",
-  CodeGenOpts<"UniqueBasicBlockSectionNames">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option],
-          "Use unique names for basic block sections (ELF Only)">,
-  NegFlag<SetFalse>>;
 defm unique_internal_linkage_names : BoolFOption<"unique-internal-linkage-names",
   CodeGenOpts<"UniqueInternalLinkageNames">, DefaultFalse,
   PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option],
@@ -4617,12 +4493,6 @@ defm separate_named_sections : BoolFOption<"separate-named-sections",
   PosFlag<SetTrue, [], [ClangOption, CC1Option],
           "Use separate unique sections for named sections (ELF Only)">,
   NegFlag<SetFalse>>;
-
-defm split_machine_functions: BoolFOption<"split-machine-functions",
-  CodeGenOpts<"SplitMachineFunctions">, DefaultFalse,
-  PosFlag<SetTrue, [], [ClangOption, CC1Option, FlangOption, FC1Option], "Enable">,
-  NegFlag<SetFalse, [], [ClangOption, FlangOption], "Disable">,
-  BothFlags<[], [ClangOption], " late function splitting using profile information (x86 and aarch64 ELF)">>;
 
 defm partition_static_data_sections: BoolFOption<"partition-static-data-sections",
   CodeGenOpts<"PartitionStaticDataSections">, DefaultFalse,
@@ -8849,10 +8719,6 @@ def _SLASH_GX_ : CLFlag<"GX-">,
 def _SLASH_imsvc : CLJoinedOrSeparate<"imsvc">,
   HelpText<"Add <dir> to system include search path, as if in %INCLUDE%">,
   MetaVarName<"<dir>">;
-def _SLASH_JMC : CLFlag<"JMC">, Alias<fjmc>,
-  HelpText<"Enable just-my-code debugging">;
-def _SLASH_JMC_ : CLFlag<"JMC-">, Alias<fno_jmc>,
-  HelpText<"Disable just-my-code debugging (default)">;
 def _SLASH_LD : CLFlag<"LD">, HelpText<"Create DLL">;
 def _SLASH_LDd : CLFlag<"LDd">, HelpText<"Create debug DLL">;
 def _SLASH_link : CLRemainingArgsJoined<"link">,

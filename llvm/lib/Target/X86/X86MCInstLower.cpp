@@ -31,7 +31,6 @@
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/WinEHFuncInfo.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/GlobalValue.h"
@@ -106,31 +105,8 @@ struct NoAutoPaddingScope {
 static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
                         const X86Subtarget *Subtarget);
 
-void X86AsmPrinter::StackMapShadowTracker::count(const MCInst &Inst,
-                                                 const MCSubtargetInfo &STI,
-                                                 MCCodeEmitter *CodeEmitter) {
-  if (InShadow) {
-    SmallString<256> Code;
-    SmallVector<MCFixup, 4> Fixups;
-    CodeEmitter->encodeInstruction(Inst, Code, Fixups, STI);
-    CurrentShadowSize += Code.size();
-    if (CurrentShadowSize >= RequiredShadowSize)
-      InShadow = false; // The shadow is big enough. Stop counting.
-  }
-}
-
-void X86AsmPrinter::StackMapShadowTracker::emitShadowPadding(
-    MCStreamer &OutStreamer, const MCSubtargetInfo &STI) {
-  if (InShadow && CurrentShadowSize < RequiredShadowSize) {
-    InShadow = false;
-    emitX86Nops(OutStreamer, RequiredShadowSize - CurrentShadowSize,
-                &MF->getSubtarget<X86Subtarget>());
-  }
-}
-
 void X86AsmPrinter::EmitAndCountInstruction(MCInst &Inst) {
   OutStreamer->emitInstruction(Inst, getSubtargetInfo());
-  SMShadowTracker.count(Inst, getSubtargetInfo(), CodeEmitter.get());
 }
 
 X86MCInstLower::X86MCInstLower(const MachineFunction &mf,
@@ -782,68 +758,6 @@ static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
   }
 }
 
-void X86AsmPrinter::LowerSTATEPOINT(const MachineInstr &MI,
-                                    X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "Statepoint currently only supports X86-64");
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  StatepointOpers SOpers(&MI);
-  if (unsigned PatchBytes = SOpers.getNumPatchBytes()) {
-    emitX86Nops(*OutStreamer, PatchBytes, Subtarget);
-  } else {
-    // Lower call target and choose correct opcode
-    const MachineOperand &CallTarget = SOpers.getCallTarget();
-    MCOperand CallTargetMCOp;
-    unsigned CallOpcode;
-    switch (CallTarget.getType()) {
-    case MachineOperand::MO_GlobalAddress:
-    case MachineOperand::MO_ExternalSymbol:
-      CallTargetMCOp = MCIL.LowerSymbolOperand(
-          CallTarget, MCIL.GetSymbolFromOperand(CallTarget));
-      CallOpcode = X86::CALL64pcrel32;
-      // Currently, we only support relative addressing with statepoints.
-      // Otherwise, we'll need a scratch register to hold the target
-      // address.  You'll fail asserts during load & relocation if this
-      // symbol is to far away. (TODO: support non-relative addressing)
-      break;
-    case MachineOperand::MO_Immediate:
-      CallTargetMCOp = MCOperand::createImm(CallTarget.getImm());
-      CallOpcode = X86::CALL64pcrel32;
-      // Currently, we only support relative addressing with statepoints.
-      // Otherwise, we'll need a scratch register to hold the target
-      // immediate.  You'll fail asserts during load & relocation if this
-      // address is to far away. (TODO: support non-relative addressing)
-      break;
-    case MachineOperand::MO_Register:
-      // FIXME: Add retpoline support and remove this.
-      if (Subtarget->useIndirectThunkCalls())
-        report_fatal_error("Lowering register statepoints with thunks not "
-                           "yet implemented.");
-      CallTargetMCOp = MCOperand::createReg(CallTarget.getReg());
-      CallOpcode = X86::CALL64r;
-      break;
-    default:
-      llvm_unreachable("Unsupported operand type in statepoint call target");
-      break;
-    }
-
-    // Emit call
-    MCInst CallInst;
-    CallInst.setOpcode(CallOpcode);
-    CallInst.addOperand(CallTargetMCOp);
-    OutStreamer->emitInstruction(CallInst, getSubtargetInfo());
-    maybeEmitNopAfterCallForWindowsEH(&MI);
-  }
-
-  // Record our statepoint node in the same section used by STACKMAP
-  // and PATCHPOINT
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-  SM.recordStatepoint(*MILabel, MI);
-}
-
 void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
                                      X86MCInstLower &MCIL) {
   bool Is64Bits = Subtarget->is64Bit();
@@ -872,52 +786,6 @@ void X86AsmPrinter::LowerFENTRY_CALL(const MachineInstr &MI,
   EmitAndCountInstruction(
       MCInstBuilder(Is64Bits ? X86::CALL64pcrel32 : X86::CALLpcrel32)
           .addExpr(Op));
-}
-
-void X86AsmPrinter::LowerKCFI_CHECK(const MachineInstr &MI) {
-  assert(std::next(MI.getIterator())->isCall() &&
-         "KCFI_CHECK not followed by a call instruction");
-
-  // Adjust the offset for patchable-function-prefix. X86InstrInfo::getNop()
-  // returns a 1-byte X86::NOOP, which means the offset is the same in
-  // bytes.  This assumes that patchable-function-prefix is the same for all
-  // functions.
-  const MachineFunction &MF = *MI.getMF();
-  int64_t PrefixNops = MF.getFunction().getFnAttributeAsParsedInteger(
-      "patchable-function-prefix");
-
-  // KCFI allows indirect calls to any location that's preceded by a valid
-  // type identifier. To avoid encoding the full constant into an instruction,
-  // and thus emitting potential call target gadgets at each indirect call
-  // site, load a negated constant to a register and compare that to the
-  // expected value at the call target.
-  const Register AddrReg = MI.getOperand(0).getReg();
-  const uint32_t Type = MI.getOperand(1).getImm();
-  // The check is immediately before the call. If the call target is in R10,
-  // we can clobber R11 for the check instead.
-  unsigned TempReg = AddrReg == X86::R10 ? X86::R11D : X86::R10D;
-  EmitAndCountInstruction(
-      MCInstBuilder(X86::MOV32ri).addReg(TempReg).addImm(-MaskKCFIType(Type)));
-  EmitAndCountInstruction(MCInstBuilder(X86::ADD32rm)
-                              .addReg(X86::NoRegister)
-                              .addReg(TempReg)
-                              .addReg(AddrReg)
-                              .addImm(1)
-                              .addReg(X86::NoRegister)
-                              .addImm(-(PrefixNops + 4))
-                              .addReg(X86::NoRegister));
-
-  MCSymbol *Pass = OutContext.createTempSymbol();
-  EmitAndCountInstruction(
-      MCInstBuilder(X86::JCC_1)
-          .addExpr(MCSymbolRefExpr::create(Pass, OutContext))
-          .addImm(X86::COND_E));
-
-  MCSymbol *Trap = OutContext.createTempSymbol();
-  OutStreamer->emitLabel(Trap);
-  EmitAndCountInstruction(MCInstBuilder(X86::TRAP));
-  emitKCFITrapEntry(MF, Trap);
-  OutStreamer->emitLabel(Pass);
 }
 
 void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
@@ -963,415 +831,14 @@ void X86AsmPrinter::LowerPATCHABLE_OP(const MachineInstr &MI,
   }
 }
 
-// Lower a stackmap of the form:
-// <id>, <shadowBytes>, ...
-void X86AsmPrinter::LowerSTACKMAP(const MachineInstr &MI) {
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-
-  SM.recordStackMap(*MILabel, MI);
-  unsigned NumShadowBytes = MI.getOperand(1).getImm();
-  SMShadowTracker.reset(NumShadowBytes);
-}
-
-// Lower a patchpoint of the form:
-// [<def>], <id>, <numBytes>, <target>, <numArgs>, <cc>, ...
-void X86AsmPrinter::LowerPATCHPOINT(const MachineInstr &MI,
-                                    X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "Patchpoint currently only supports X86-64");
-
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  auto &Ctx = OutStreamer->getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer->emitLabel(MILabel);
-  SM.recordPatchPoint(*MILabel, MI);
-
-  PatchPointOpers opers(&MI);
-  unsigned ScratchIdx = opers.getNextScratchIdx();
-  unsigned EncodedBytes = 0;
-  const MachineOperand &CalleeMO = opers.getCallTarget();
-
-  // Check for null target. If target is non-null (i.e. is non-zero or is
-  // symbolic) then emit a call.
-  if (!(CalleeMO.isImm() && !CalleeMO.getImm())) {
-    MCOperand CalleeMCOp;
-    switch (CalleeMO.getType()) {
-    default:
-      /// FIXME: Add a verifier check for bad callee types.
-      llvm_unreachable("Unrecognized callee operand type.");
-    case MachineOperand::MO_Immediate:
-      if (CalleeMO.getImm())
-        CalleeMCOp = MCOperand::createImm(CalleeMO.getImm());
-      break;
-    case MachineOperand::MO_ExternalSymbol:
-    case MachineOperand::MO_GlobalAddress:
-      CalleeMCOp = MCIL.LowerSymbolOperand(CalleeMO,
-                                           MCIL.GetSymbolFromOperand(CalleeMO));
-      break;
-    }
-
-    // Emit MOV to materialize the target address and the CALL to target.
-    // This is encoded with 12-13 bytes, depending on which register is used.
-    Register ScratchReg = MI.getOperand(ScratchIdx).getReg();
-    if (X86II::isX86_64ExtendedReg(ScratchReg))
-      EncodedBytes = 13;
-    else
-      EncodedBytes = 12;
-
-    EmitAndCountInstruction(
-        MCInstBuilder(X86::MOV64ri).addReg(ScratchReg).addOperand(CalleeMCOp));
-    // FIXME: Add retpoline support and remove this.
-    if (Subtarget->useIndirectThunkCalls())
-      report_fatal_error(
-          "Lowering patchpoint with thunks not yet implemented.");
-    EmitAndCountInstruction(MCInstBuilder(X86::CALL64r).addReg(ScratchReg));
-  }
-
-  // Emit padding.
-  unsigned NumBytes = opers.getNumPatchBytes();
-  assert(NumBytes >= EncodedBytes &&
-         "Patchpoint can't request size less than the length of a call.");
-
-  emitX86Nops(*OutStreamer, NumBytes - EncodedBytes, Subtarget);
-}
-
-void X86AsmPrinter::LowerPATCHABLE_EVENT_CALL(const MachineInstr &MI,
-                                              X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "XRay custom events only supports X86-64");
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  // We want to emit the following pattern, which follows the x86 calling
-  // convention to prepare for the trampoline call to be patched in.
-  //
-  //   .p2align 1, ...
-  // .Lxray_event_sled_N:
-  //   jmp +N                        // jump across the instrumentation sled
-  //   ...                           // set up arguments in register
-  //   callq __xray_CustomEvent@plt  // force dependency to symbol
-  //   ...
-  //   <jump here>
-  //
-  // After patching, it would look something like:
-  //
-  //   nopw (2-byte nop)
-  //   ...
-  //   callq __xrayCustomEvent  // already lowered
-  //   ...
-  //
-  // ---
-  // First we emit the label and the jump.
-  auto CurSled = OutContext.createTempSymbol("xray_event_sled_", true);
-  OutStreamer->AddComment("# XRay Custom Event Log");
-  OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-  OutStreamer->emitLabel(CurSled);
-
-  // Use a two-byte `jmp`. This version of JMP takes an 8-bit relative offset as
-  // an operand (computed as an offset from the jmp instruction).
-  // FIXME: Find another less hacky way do force the relative jump.
-  OutStreamer->emitBinaryData("\xeb\x0f");
-
-  // The default C calling convention will place two arguments into %rcx and
-  // %rdx -- so we only work with those.
-  const Register DestRegs[] = {X86::RDI, X86::RSI};
-  bool UsedMask[] = {false, false};
-  // Filled out in loop.
-  Register SrcRegs[] = {0, 0};
-
-  // Then we put the operands in the %rdi and %rsi registers. We spill the
-  // values in the register before we clobber them, and mark them as used in
-  // UsedMask. In case the arguments are already in the correct register, we use
-  // emit nops appropriately sized to keep the sled the same size in every
-  // situation.
-  for (unsigned I = 0; I < MI.getNumOperands(); ++I)
-    if (auto Op = MCIL.LowerMachineOperand(&MI, MI.getOperand(I));
-        Op.isValid()) {
-      assert(Op.isReg() && "Only support arguments in registers");
-      SrcRegs[I] = getX86SubSuperRegister(Op.getReg(), 64);
-      assert(SrcRegs[I].isValid() && "Invalid operand");
-      if (SrcRegs[I] != DestRegs[I]) {
-        UsedMask[I] = true;
-        EmitAndCountInstruction(
-            MCInstBuilder(X86::PUSH64r).addReg(DestRegs[I]));
-      } else {
-        emitX86Nops(*OutStreamer, 4, Subtarget);
-      }
-    }
-
-  // Now that the register values are stashed, mov arguments into place.
-  // FIXME: This doesn't work if one of the later SrcRegs is equal to an
-  // earlier DestReg. We will have already overwritten over the register before
-  // we can copy from it.
-  for (unsigned I = 0; I < MI.getNumOperands(); ++I)
-    if (SrcRegs[I] != DestRegs[I])
-      EmitAndCountInstruction(
-          MCInstBuilder(X86::MOV64rr).addReg(DestRegs[I]).addReg(SrcRegs[I]));
-
-  // We emit a hard dependency on the __xray_CustomEvent symbol, which is the
-  // name of the trampoline to be implemented by the XRay runtime.
-  auto TSym = OutContext.getOrCreateSymbol("__xray_CustomEvent");
-  MachineOperand TOp = MachineOperand::CreateMCSymbol(TSym);
-  if (isPositionIndependent())
-    TOp.setTargetFlags(X86II::MO_PLT);
-
-  // Emit the call instruction.
-  EmitAndCountInstruction(MCInstBuilder(X86::CALL64pcrel32)
-                              .addOperand(MCIL.LowerSymbolOperand(TOp, TSym)));
-
-  // Restore caller-saved and used registers.
-  for (unsigned I = sizeof UsedMask; I-- > 0;)
-    if (UsedMask[I])
-      EmitAndCountInstruction(MCInstBuilder(X86::POP64r).addReg(DestRegs[I]));
-    else
-      emitX86Nops(*OutStreamer, 1, Subtarget);
-
-  OutStreamer->AddComment("xray custom event end.");
-
-  // Record the sled version. Version 0 of this sled was spelled differently, so
-  // we let the runtime handle the different offsets we're using. Version 2
-  // changed the absolute address to a PC-relative address.
-  recordSled(CurSled, MI, SledKind::CUSTOM_EVENT, 2);
-}
-
-void X86AsmPrinter::LowerPATCHABLE_TYPED_EVENT_CALL(const MachineInstr &MI,
-                                                    X86MCInstLower &MCIL) {
-  assert(Subtarget->is64Bit() && "XRay typed events only supports X86-64");
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  // We want to emit the following pattern, which follows the x86 calling
-  // convention to prepare for the trampoline call to be patched in.
-  //
-  //   .p2align 1, ...
-  // .Lxray_event_sled_N:
-  //   jmp +N                        // jump across the instrumentation sled
-  //   ...                           // set up arguments in register
-  //   callq __xray_TypedEvent@plt  // force dependency to symbol
-  //   ...
-  //   <jump here>
-  //
-  // After patching, it would look something like:
-  //
-  //   nopw (2-byte nop)
-  //   ...
-  //   callq __xrayTypedEvent  // already lowered
-  //   ...
-  //
-  // ---
-  // First we emit the label and the jump.
-  auto CurSled = OutContext.createTempSymbol("xray_typed_event_sled_", true);
-  OutStreamer->AddComment("# XRay Typed Event Log");
-  OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-  OutStreamer->emitLabel(CurSled);
-
-  // Use a two-byte `jmp`. This version of JMP takes an 8-bit relative offset as
-  // an operand (computed as an offset from the jmp instruction).
-  // FIXME: Find another less hacky way do force the relative jump.
-  OutStreamer->emitBinaryData("\xeb\x14");
-
-  // An x86-64 convention may place three arguments into %rcx, %rdx, and R8,
-  // so we'll work with those. Or we may be called via SystemV, in which case
-  // we don't have to do any translation.
-  const Register DestRegs[] = {X86::RDI, X86::RSI, X86::RDX};
-  bool UsedMask[] = {false, false, false};
-
-  // Will fill out src regs in the loop.
-  Register SrcRegs[] = {0, 0, 0};
-
-  // Then we put the operands in the SystemV registers. We spill the values in
-  // the registers before we clobber them, and mark them as used in UsedMask.
-  // In case the arguments are already in the correct register, we emit nops
-  // appropriately sized to keep the sled the same size in every situation.
-  for (unsigned I = 0; I < MI.getNumOperands(); ++I)
-    if (auto Op = MCIL.LowerMachineOperand(&MI, MI.getOperand(I));
-        Op.isValid()) {
-      // TODO: Is register only support adequate?
-      assert(Op.isReg() && "Only supports arguments in registers");
-      SrcRegs[I] = getX86SubSuperRegister(Op.getReg(), 64);
-      assert(SrcRegs[I].isValid() && "Invalid operand");
-      if (SrcRegs[I] != DestRegs[I]) {
-        UsedMask[I] = true;
-        EmitAndCountInstruction(
-            MCInstBuilder(X86::PUSH64r).addReg(DestRegs[I]));
-      } else {
-        emitX86Nops(*OutStreamer, 4, Subtarget);
-      }
-    }
-
-  // In the above loop we only stash all of the destination registers or emit
-  // nops if the arguments are already in the right place. Doing the actually
-  // moving is postponed until after all the registers are stashed so nothing
-  // is clobbers. We've already added nops to account for the size of mov and
-  // push if the register is in the right place, so we only have to worry about
-  // emitting movs.
-  // FIXME: This doesn't work if one of the later SrcRegs is equal to an
-  // earlier DestReg. We will have already overwritten over the register before
-  // we can copy from it.
-  for (unsigned I = 0; I < MI.getNumOperands(); ++I)
-    if (UsedMask[I])
-      EmitAndCountInstruction(
-          MCInstBuilder(X86::MOV64rr).addReg(DestRegs[I]).addReg(SrcRegs[I]));
-
-  // We emit a hard dependency on the __xray_TypedEvent symbol, which is the
-  // name of the trampoline to be implemented by the XRay runtime.
-  auto TSym = OutContext.getOrCreateSymbol("__xray_TypedEvent");
-  MachineOperand TOp = MachineOperand::CreateMCSymbol(TSym);
-  if (isPositionIndependent())
-    TOp.setTargetFlags(X86II::MO_PLT);
-
-  // Emit the call instruction.
-  EmitAndCountInstruction(MCInstBuilder(X86::CALL64pcrel32)
-                              .addOperand(MCIL.LowerSymbolOperand(TOp, TSym)));
-
-  // Restore caller-saved and used registers.
-  for (unsigned I = sizeof UsedMask; I-- > 0;)
-    if (UsedMask[I])
-      EmitAndCountInstruction(MCInstBuilder(X86::POP64r).addReg(DestRegs[I]));
-    else
-      emitX86Nops(*OutStreamer, 1, Subtarget);
-
-  OutStreamer->AddComment("xray typed event end.");
-
-  // Record the sled version.
-  recordSled(CurSled, MI, SledKind::TYPED_EVENT, 2);
-}
-
 void X86AsmPrinter::LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI,
                                                   X86MCInstLower &MCIL) {
-
+  // PatchableFunction inserts PATCHABLE_FUNCTION_ENTER only for functions
+  // with the "patchable-function-entry" attribute.
   NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  const Function &F = MF->getFunction();
-  if (F.hasFnAttribute("patchable-function-entry")) {
-    unsigned Num = F.getFnAttributeAsParsedInteger("patchable-function-entry");
-    emitX86Nops(*OutStreamer, Num, Subtarget);
-    return;
-  }
-  // We want to emit the following pattern:
-  //
-  //   .p2align 1, ...
-  // .Lxray_sled_N:
-  //   jmp .tmpN
-  //   # 9 bytes worth of noops
-  //
-  // We need the 9 bytes because at runtime, we'd be patching over the full 11
-  // bytes with the following pattern:
-  //
-  //   mov %r10, <function id, 32-bit>   // 6 bytes
-  //   call <relative offset, 32-bits>   // 5 bytes
-  //
-  auto CurSled = OutContext.createTempSymbol("xray_sled_", true);
-  OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-  OutStreamer->emitLabel(CurSled);
-
-  // Use a two-byte `jmp`. This version of JMP takes an 8-bit relative offset as
-  // an operand (computed as an offset from the jmp instruction).
-  // FIXME: Find another less hacky way do force the relative jump.
-  OutStreamer->emitBytes("\xeb\x09");
-  emitX86Nops(*OutStreamer, 9, Subtarget);
-  recordSled(CurSled, MI, SledKind::FUNCTION_ENTER, 2);
-}
-
-void X86AsmPrinter::LowerPATCHABLE_RET(const MachineInstr &MI,
-                                       X86MCInstLower &MCIL) {
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  // Since PATCHABLE_RET takes the opcode of the return statement as an
-  // argument, we use that to emit the correct form of the RET that we want.
-  // i.e. when we see this:
-  //
-  //   PATCHABLE_RET X86::RET ...
-  //
-  // We should emit the RET followed by sleds.
-  //
-  //   .p2align 1, ...
-  // .Lxray_sled_N:
-  //   ret  # or equivalent instruction
-  //   # 10 bytes worth of noops
-  //
-  // This just makes sure that the alignment for the next instruction is 2.
-  auto CurSled = OutContext.createTempSymbol("xray_sled_", true);
-  OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-  OutStreamer->emitLabel(CurSled);
-  unsigned OpCode = MI.getOperand(0).getImm();
-  MCInst Ret;
-  Ret.setOpcode(OpCode);
-  for (auto &MO : drop_begin(MI.operands()))
-    if (auto Op = MCIL.LowerMachineOperand(&MI, MO); Op.isValid())
-      Ret.addOperand(Op);
-  OutStreamer->emitInstruction(Ret, getSubtargetInfo());
-  emitX86Nops(*OutStreamer, 10, Subtarget);
-  recordSled(CurSled, MI, SledKind::FUNCTION_EXIT, 2);
-}
-
-void X86AsmPrinter::LowerPATCHABLE_TAIL_CALL(const MachineInstr &MI,
-                                             X86MCInstLower &MCIL) {
-  MCInst TC;
-  TC.setOpcode(convertTailJumpOpcode(MI.getOperand(0).getImm()));
-  // Drop the tail jump opcode.
-  auto TCOperands = drop_begin(MI.operands());
-  bool IsConditional = TC.getOpcode() == X86::JCC_1;
-  MCSymbol *FallthroughLabel;
-  if (IsConditional) {
-    // Rewrite:
-    //   je target
-    //
-    // To:
-    //   jne .fallthrough
-    //   .p2align 1, ...
-    // .Lxray_sled_N:
-    //   SLED_CODE
-    //   jmp target
-    // .fallthrough:
-    FallthroughLabel = OutContext.createTempSymbol();
-    EmitToStreamer(
-        *OutStreamer,
-        MCInstBuilder(X86::JCC_1)
-            .addExpr(MCSymbolRefExpr::create(FallthroughLabel, OutContext))
-            .addImm(X86::GetOppositeBranchCondition(
-                static_cast<X86::CondCode>(MI.getOperand(2).getImm()))));
-    TC.setOpcode(X86::JMP_1);
-    // Drop the condition code.
-    TCOperands = drop_end(TCOperands);
-  }
-
-  NoAutoPaddingScope NoPadScope(*OutStreamer);
-
-  // Like PATCHABLE_RET, we have the actual instruction in the operands to this
-  // instruction so we lower that particular instruction and its operands.
-  // Unlike PATCHABLE_RET though, we put the sled before the JMP, much like how
-  // we do it for PATCHABLE_FUNCTION_ENTER. The sled should be very similar to
-  // the PATCHABLE_FUNCTION_ENTER case, followed by the lowering of the actual
-  // tail call much like how we have it in PATCHABLE_RET.
-  auto CurSled = OutContext.createTempSymbol("xray_sled_", true);
-  OutStreamer->emitCodeAlignment(Align(2), getSubtargetInfo());
-  OutStreamer->emitLabel(CurSled);
-  auto Target = OutContext.createTempSymbol();
-
-  // Use a two-byte `jmp`. This version of JMP takes an 8-bit relative offset as
-  // an operand (computed as an offset from the jmp instruction).
-  // FIXME: Find another less hacky way do force the relative jump.
-  OutStreamer->emitBytes("\xeb\x09");
-  emitX86Nops(*OutStreamer, 9, Subtarget);
-  OutStreamer->emitLabel(Target);
-  recordSled(CurSled, MI, SledKind::TAIL_CALL, 2);
-
-  // Before emitting the instruction, add a comment to indicate that this is
-  // indeed a tail call.
-  OutStreamer->AddComment("TAILCALL");
-  for (auto &MO : TCOperands)
-    if (auto Op = MCIL.LowerMachineOperand(&MI, MO); Op.isValid())
-      TC.addOperand(Op);
-  OutStreamer->emitInstruction(TC, getSubtargetInfo());
-
-  if (IsConditional)
-    OutStreamer->emitLabel(FallthroughLabel);
+  unsigned Num =
+      MF->getFunction().getFnAttributeAsParsedInteger("patchable-function-entry");
+  emitX86Nops(*OutStreamer, Num, Subtarget);
 }
 
 static unsigned getSrcIdx(const MachineInstr* MI, unsigned SrcIdx) {
@@ -2451,42 +1918,18 @@ void X86AsmPrinter::emitInstruction(const MachineInstr *MI) {
                                 .addExpr(DotExpr));
     return;
   }
-  case TargetOpcode::STATEPOINT:
-    return LowerSTATEPOINT(*MI, MCInstLowering);
-
   case TargetOpcode::FENTRY_CALL:
     return LowerFENTRY_CALL(*MI, MCInstLowering);
 
   case TargetOpcode::PATCHABLE_OP:
     return LowerPATCHABLE_OP(*MI, MCInstLowering);
 
-  case TargetOpcode::STACKMAP:
-    return LowerSTACKMAP(*MI);
-
-  case TargetOpcode::PATCHPOINT:
-    return LowerPATCHPOINT(*MI, MCInstLowering);
-
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     return LowerPATCHABLE_FUNCTION_ENTER(*MI, MCInstLowering);
-
-  case TargetOpcode::PATCHABLE_RET:
-    return LowerPATCHABLE_RET(*MI, MCInstLowering);
-
-  case TargetOpcode::PATCHABLE_TAIL_CALL:
-    return LowerPATCHABLE_TAIL_CALL(*MI, MCInstLowering);
-
-  case TargetOpcode::PATCHABLE_EVENT_CALL:
-    return LowerPATCHABLE_EVENT_CALL(*MI, MCInstLowering);
-
-  case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
-    return LowerPATCHABLE_TYPED_EVENT_CALL(*MI, MCInstLowering);
 
   case X86::MORESTACK_RET:
     EmitAndCountInstruction(MCInstBuilder(getRetOpcode(*Subtarget)));
     return;
-
-  case X86::KCFI_CHECK:
-    return LowerKCFI_CHECK(*MI);
 
   case X86::MORESTACK_RET_RESTORE_R10:
     // Return, then restore R10.
@@ -2622,17 +2065,6 @@ void X86AsmPrinter::emitInlineAsmEnd(const MCSubtargetInfo &StartInfo,
 }
 
 void X86AsmPrinter::emitCallInstruction(const llvm::MCInst &MCI) {
-  // Stackmap shadows cannot include branch targets, so we can count the bytes
-  // in a call towards the shadow, but must ensure that the no thread returns
-  // in to the stackmap shadow.  The only way to achieve this is if the call
-  // is at the end of the shadow.
-
-  // Count then size of the call towards the shadow
-  SMShadowTracker.count(MCI, getSubtargetInfo(), CodeEmitter.get());
-  // Then flush the shadow so that we fill with nops before the call, not
-  // after it.
-  SMShadowTracker.emitShadowPadding(*OutStreamer, getSubtargetInfo());
-  // Then emit the call
   OutStreamer->emitInstruction(MCI, getSubtargetInfo());
 }
 

@@ -17,7 +17,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/PostRASchedulerList.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/AntiDepBreaker.h"
@@ -371,27 +370,6 @@ bool PostRASchedulerLegacy::runOnMachineFunction(MachineFunction &MF) {
       &getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
   PostRAScheduler Impl(MF, MLI, AA, TM, RegClassInfo);
   return Impl.run(MF);
-}
-
-PreservedAnalyses
-PostRASchedulerPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  MachineLoopInfo *MLI = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  auto &FAM = MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager();
-  AliasAnalysis *AA = &FAM.getResult<AAManager>(MF.getFunction());
-  const RegisterClassInfo &RegClassInfo =
-      MFAM.getResult<MachineRegisterClassAnalysis>(MF);
-  PostRAScheduler Impl(MF, MLI, AA, TM, &RegClassInfo);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 /// StartBlock - Initialize register live-range state for scheduling in

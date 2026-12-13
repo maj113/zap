@@ -6329,19 +6329,6 @@ static void handleTypeTagForDatatypeAttr(Sema &S, Decl *D,
       AL.getMustBeNull()));
 }
 
-static void handleXRayLogArgsAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
-  ParamIdx ArgCount;
-
-  if (!S.checkFunctionOrMethodParameterIndex(D, AL, 1, AL.getArgAsExpr(0),
-                                             ArgCount,
-                                             true /* CanIndexImplicitThis */))
-    return;
-
-  // ArgCount isn't a parameter index [0;n), it's a count [1;n]
-  D->addAttr(::new (S.Context)
-                 XRayLogArgsAttr(S.Context, AL, ArgCount.getSourceIndex()));
-}
-
 static void handlePatchableFunctionEntryAttr(Sema &S, Decl *D,
                                              const ParsedAttr &AL) {
   if (S.Context.getTargetInfo().getTriple().isOSAIX()) {
@@ -8119,9 +8106,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
   case ParsedAttr::AT_SwiftAsyncContext:
     S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftAsyncContext);
     break;
-  case ParsedAttr::AT_SwiftErrorResult:
-    S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftErrorResult);
-    break;
   case ParsedAttr::AT_SwiftIndirectResult:
     S.Swift().AddParameterABIAttr(D, AL, ParameterABI::SwiftIndirectResult);
     break;
@@ -8349,11 +8333,6 @@ ProcessDeclAttribute(Sema &S, Decl *D, const ParsedAttr &AL,
     break;
   case ParsedAttr::AT_SwiftAsyncError:
     S.Swift().handleAsyncError(D, AL);
-    break;
-
-  // XRay attributes.
-  case ParsedAttr::AT_XRayLogArgs:
-    handleXRayLogArgsAttr(S, D, AL);
     break;
 
   case ParsedAttr::AT_PatchableFunctionEntry:

@@ -32,8 +32,6 @@ class TargetLoweringBase;
 class TargetMachine;
 
 class SSPLayoutInfo {
-  friend class StackProtectorPass;
-  friend class SSPLayoutAnalysis;
   friend class StackProtector;
   static constexpr unsigned DefaultSSPBufferSize = 8;
 
@@ -50,8 +48,6 @@ class SSPLayoutInfo {
   /// protection when -fstack-protection is used.
   unsigned SSPBufferSize = DefaultSSPBufferSize;
 
-  bool RequireStackProtector = false;
-
   // A prologue is generated.
   bool HasPrologue = false;
 
@@ -63,31 +59,6 @@ public:
   LLVM_ABI bool shouldEmitSDCheck(const BasicBlock &BB) const;
 
   LLVM_ABI void copyToMachineFrameInfo(MachineFrameInfo &MFI) const;
-};
-
-class SSPLayoutAnalysis : public AnalysisInfoMixin<SSPLayoutAnalysis> {
-  friend AnalysisInfoMixin<SSPLayoutAnalysis>;
-  using SSPLayoutMap = SSPLayoutInfo::SSPLayoutMap;
-
-  static AnalysisKey Key;
-
-public:
-  using Result = SSPLayoutInfo;
-
-  LLVM_ABI Result run(Function &F, FunctionAnalysisManager &FAM);
-
-  /// Check whether or not \p F needs a stack protector based upon the stack
-  /// protector level.
-  LLVM_ABI static bool requiresStackProtector(Function *F,
-                                              SSPLayoutMap *Layout = nullptr);
-};
-
-class StackProtectorPass : public RequiredPassInfoMixin<StackProtectorPass> {
-  const TargetMachine *TM;
-
-public:
-  explicit StackProtectorPass(const TargetMachine &TM) : TM(&TM) {}
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
 };
 
 class LLVM_ABI StackProtector : public FunctionPass {
@@ -127,9 +98,7 @@ public:
   /// Check whether or not \p F needs a stack protector based upon the stack
   /// protector level.
   static bool requiresStackProtector(Function *F,
-                                     SSPLayoutMap *Layout = nullptr) {
-    return SSPLayoutAnalysis::requiresStackProtector(F, Layout);
-  }
+                                     SSPLayoutMap *Layout = nullptr);
 };
 
 } // end namespace llvm

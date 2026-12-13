@@ -241,15 +241,3 @@ FunctionPass *llvm::createAArch64PTrueCoalescingLegacyPass() {
   return new AArch64PTrueCoalescingLegacy();
 }
 
-PreservedAnalyses
-AArch64PTrueCoalescingPass::run(MachineFunction &MF,
-                                MachineFunctionAnalysisManager &MFAM) {
-  MachineDominatorTree &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  const bool Changed = AArch64PTrueCoalescingImpl(MDT).run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

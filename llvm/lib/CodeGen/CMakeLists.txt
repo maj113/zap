@@ -13,9 +13,6 @@ add_llvm_component_library(LLVMCodeGen
   BranchFolding.cpp
   BranchRelaxation.cpp
   BreakFalseDeps.cpp
-  BasicBlockSections.cpp
-  BasicBlockPathCloning.cpp
-  BasicBlockSectionsProfileReader.cpp
   CalcSpillWeights.cpp
   CallingConvLower.cpp
   CFGuardLongjmp.cpp
@@ -41,24 +38,16 @@ add_llvm_component_library(LLVMCodeGen
   ExpandVectorPredication.cpp
   FEntryInserter.cpp
   FinalizeISel.cpp
-  FixupStatepointCallerSaved.cpp
   FuncletLayout.cpp
-  MachineFunctionAnalysis.cpp
-  GCMetadata.cpp
-  GCMetadataPrinter.cpp
-  GCRootLowering.cpp
   GlobalMerge.cpp
   IndirectBrExpandPass.cpp
   InitUndef.cpp
   InlineAsmPrepare.cpp
   InlineSpiller.cpp
-  InsertCodePrefetch.cpp
   InterferenceCache.cpp
   InterleavedAccessPass.cpp
   InterleavedLoadCombinePass.cpp
   IntrinsicLowering.cpp
-  JMCInstrumenter.cpp
-  KCFI.cpp
   LatencyPriorityQueue.cpp
   LazyMachineBlockFrequencyInfo.cpp
   LexicalScopes.cpp
@@ -82,7 +71,6 @@ add_llvm_component_library(LLVMCodeGen
   LowerEmuTLS.cpp
   MachineBasicBlock.cpp
   MachineBlockFrequencyInfo.cpp
-  MachineBlockHashInfo.cpp
   MachineBlockPlacement.cpp
   MachineBranchProbabilityInfo.cpp
   MachineCombiner.cpp
@@ -110,7 +98,6 @@ add_llvm_component_library(LLVMCodeGen
   MachineOperand.cpp
   MachineOptimizationRemarkEmitter.cpp
   MachineOutliner.cpp
-  MachinePassManager.cpp
   MachinePostDominators.cpp
   MachineRegisterInfo.cpp
   MachineScheduler.cpp
@@ -160,20 +147,16 @@ add_llvm_component_library(LLVMCodeGen
   ScheduleDAGPrinter.cpp
   ScoreboardHazardRecognizer.cpp
   SelectOptimize.cpp
-  ShadowStackGCLowering.cpp
   ShrinkWrap.cpp
   SjLjEHPrepare.cpp
   SlotIndexes.cpp
   SpillPlacement.cpp
   SplitKit.cpp
   StackColoring.cpp
-  StackMapLivenessAnalysis.cpp
-  StackMaps.cpp
   StackProtector.cpp
   StackSlotColoring.cpp
   StaticDataSplitter.cpp
   StaticDataAnnotator.cpp
-  SwiftErrorValueTracking.cpp
   SwitchLoweringUtils.cpp
   TailDuplication.cpp
   TailDuplicator.cpp
@@ -190,9 +173,7 @@ add_llvm_component_library(LLVMCodeGen
   UnreachableBlockElim.cpp
   ValueTypes.cpp
   VirtRegMap.cpp
-  WindowsSecureHotPatching.cpp
   WinEHPrepare.cpp
-  XRayInstrumentation.cpp
 
   LiveDebugValues/LiveDebugValues.cpp
   LiveDebugValues/VarLocBasedImpl.cpp

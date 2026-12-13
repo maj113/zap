@@ -30,7 +30,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/Register.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -318,17 +317,15 @@ void MachineInstr::setExtraInfo(MachineFunction &MF,
                                 MCSymbol *PreInstrSymbol,
                                 MCSymbol *PostInstrSymbol,
                                 MDNode *HeapAllocMarker, MDNode *PCSections,
-                                uint32_t CFIType, MDNode *MMRAs, Value *DS) {
+                                MDNode *MMRAs, Value *DS) {
   bool HasPreInstrSymbol = PreInstrSymbol != nullptr;
   bool HasPostInstrSymbol = PostInstrSymbol != nullptr;
   bool HasHeapAllocMarker = HeapAllocMarker != nullptr;
   bool HasPCSections = PCSections != nullptr;
-  bool HasCFIType = CFIType != 0;
   bool HasMMRAs = MMRAs != nullptr;
   bool HasDS = DS != nullptr;
   int NumPointers = MMOs.size() + HasPreInstrSymbol + HasPostInstrSymbol +
-                    HasHeapAllocMarker + HasPCSections + HasCFIType + HasMMRAs +
-                    HasDS;
+                    HasHeapAllocMarker + HasPCSections + HasMMRAs + HasDS;
 
   // Drop all extra info if there is none.
   if (NumPointers <= 0) {
@@ -341,10 +338,10 @@ void MachineInstr::setExtraInfo(MachineFunction &MF,
   // 32-bit pointers.
   // FIXME: Maybe we should make the symbols in the extra info mutable?
   else if (NumPointers > 1 || HasMMRAs || HasHeapAllocMarker || HasPCSections ||
-           HasCFIType || HasDS) {
+           HasDS) {
     Info.set<EIIK_OutOfLine>(
         MF.createMIExtraInfo(MMOs, PreInstrSymbol, PostInstrSymbol,
-                             HeapAllocMarker, PCSections, CFIType, MMRAs, DS));
+                             HeapAllocMarker, PCSections, MMRAs, DS));
     return;
   }
 
@@ -362,8 +359,8 @@ void MachineInstr::dropMemRefs(MachineFunction &MF) {
     return;
 
   setExtraInfo(MF, {}, getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setMemRefs(MachineFunction &MF,
@@ -374,8 +371,8 @@ void MachineInstr::setMemRefs(MachineFunction &MF,
   }
 
   setExtraInfo(MF, MMOs, getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::addMemOperand(MachineFunction &MF,
@@ -490,8 +487,8 @@ void MachineInstr::setPreInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
   }
 
   setExtraInfo(MF, memoperands(), Symbol, getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setPostInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
@@ -506,8 +503,8 @@ void MachineInstr::setPostInstrSymbol(MachineFunction &MF, MCSymbol *Symbol) {
   }
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), Symbol,
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(),
+               getDeactivationSymbol());
 }
 
 void MachineInstr::setHeapAllocMarker(MachineFunction &MF, MDNode *Marker) {
@@ -516,7 +513,7 @@ void MachineInstr::setHeapAllocMarker(MachineFunction &MF, MDNode *Marker) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               Marker, getPCSections(), getCFIType(), getMMRAMetadata(),
+               Marker, getPCSections(), getMMRAMetadata(),
                getDeactivationSymbol());
 }
 
@@ -526,17 +523,7 @@ void MachineInstr::setPCSections(MachineFunction &MF, MDNode *PCSections) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), PCSections, getCFIType(),
-               getMMRAMetadata(), getDeactivationSymbol());
-}
-
-void MachineInstr::setCFIType(MachineFunction &MF, uint32_t Type) {
-  // Do nothing if old and new types are the same.
-  if (Type == getCFIType())
-    return;
-
-  setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), Type, getMMRAMetadata(),
+               getHeapAllocMarker(), PCSections, getMMRAMetadata(),
                getDeactivationSymbol());
 }
 
@@ -546,7 +533,7 @@ void MachineInstr::setMMRAMetadata(MachineFunction &MF, MDNode *MMRAs) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(), MMRAs,
+               getHeapAllocMarker(), getPCSections(), MMRAs,
                getDeactivationSymbol());
 }
 
@@ -556,8 +543,7 @@ void MachineInstr::setDeactivationSymbol(MachineFunction &MF, Value *DS) {
     return;
 
   setExtraInfo(MF, memoperands(), getPreInstrSymbol(), getPostInstrSymbol(),
-               getHeapAllocMarker(), getPCSections(), getCFIType(),
-               getMMRAMetadata(), DS);
+               getHeapAllocMarker(), getPCSections(), getMMRAMetadata(), DS);
 }
 
 void MachineInstr::cloneInstrSymbols(MachineFunction &MF,
@@ -749,9 +735,6 @@ bool MachineInstr::isIdenticalTo(const MachineInstr &Other,
       getPostInstrSymbol() != Other.getPostInstrSymbol())
     return false;
   if (isCall()) {
-    // Call instructions with different CFI types are not identical.
-    if (getCFIType() != Other.getCFIType())
-      return false;
     // Even if the call instructions have the same ops, they are not identical
     // if they are for different globals (this may happen with indirect calls).
     if (isCandidateForAdditionalCallInfo()) {
@@ -816,14 +799,7 @@ void MachineInstr::eraseFromBundle() {
 bool MachineInstr::isCandidateForAdditionalCallInfo(QueryType Type) const {
   if (!isCall(Type))
     return false;
-  switch (getOpcode()) {
-  case TargetOpcode::PATCHPOINT:
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::STATEPOINT:
-  case TargetOpcode::FENTRY_CALL:
-    return false;
-  }
-  return true;
+  return getOpcode() != TargetOpcode::FENTRY_CALL;
 }
 
 bool MachineInstr::shouldUpdateAdditionalCallInfo() const {
@@ -1247,12 +1223,10 @@ void MachineInstr::tieOperands(unsigned DefIdx, unsigned UseIdx) {
   if (DefIdx < TiedMax) {
     UseMO.TiedTo = DefIdx + 1;
   } else {
-    // Inline asm can use the group descriptors to find tied operands,
-    // statepoint tied operands are trivial to match (1-1 reg def with reg use),
-    // but on normal instruction, the tied def must be within the first TiedMax
+    // Inline asm can use the group descriptors to find tied operands, but on
+    // normal instruction, the tied def must be within the first TiedMax
     // operands.
-    assert((isInlineAsm() || getOpcode() == TargetOpcode::STATEPOINT) &&
-           "DefIdx out of range");
+    assert(isInlineAsm() && "DefIdx out of range");
     UseMO.TiedTo = TiedMax;
   }
 
@@ -1272,7 +1246,7 @@ unsigned MachineInstr::findTiedOperandIdx(unsigned OpIdx) const {
     return MO.TiedTo - 1;
 
   // Uses on normal instructions can be out of range.
-  if (!isInlineAsm() && getOpcode() != TargetOpcode::STATEPOINT) {
+  if (!isInlineAsm()) {
     // Normal tied defs must be in the 0..TiedMax-1 range.
     if (MO.isUse())
       return TiedMax - 1;
@@ -1281,25 +1255,6 @@ unsigned MachineInstr::findTiedOperandIdx(unsigned OpIdx) const {
       const MachineOperand &UseMO = getOperand(i);
       if (UseMO.isReg() && UseMO.isUse() && UseMO.TiedTo == OpIdx + 1)
         return i;
-    }
-    llvm_unreachable("Can't find tied use");
-  }
-
-  if (getOpcode() == TargetOpcode::STATEPOINT) {
-    // In STATEPOINT defs correspond 1-1 to GC pointer operands passed
-    // on registers.
-    StatepointOpers SO(this);
-    unsigned CurUseIdx = SO.getFirstGCPtrIdx();
-    assert(CurUseIdx != -1U && "only gc pointer statepoint operands can be tied");
-    unsigned NumDefs = getNumDefs();
-    for (unsigned CurDefIdx = 0; CurDefIdx < NumDefs; ++CurDefIdx) {
-      while (!getOperand(CurUseIdx).isReg())
-        CurUseIdx = StackMaps::getNextMetaArgIdx(this, CurUseIdx);
-      if (OpIdx == CurDefIdx)
-        return CurUseIdx;
-      if (OpIdx == CurUseIdx)
-        return CurDefIdx;
-      CurUseIdx = StackMaps::getNextMetaArgIdx(this, CurUseIdx);
     }
     llvm_unreachable("Can't find tied use");
   }
@@ -1737,8 +1692,6 @@ void MachineInstr::copyImplicitOps(MachineFunction &MF,
 
 bool MachineInstr::hasComplexRegisterTies() const {
   const MCInstrDesc &MCID = getDesc();
-  if (MCID.Opcode == TargetOpcode::STATEPOINT)
-    return true;
   for (unsigned I = 0, E = getNumOperands(); I < E; ++I) {
     const auto &Operand = getOperand(I);
     if (!Operand.isReg() || Operand.isDef())
@@ -2077,11 +2030,6 @@ void MachineInstr::print(raw_ostream &OS, ModuleSlotTracker &MST,
     }
     OS << " mmra ";
     MMRA->printAsOperand(OS, MST);
-  }
-  if (uint32_t CFIType = getCFIType()) {
-    if (!FirstOp)
-      OS << ',';
-    OS << " cfi-type " << CFIType;
   }
   if (getDeactivationSymbol())
     OS << ", deactivation-symbol " << getDeactivationSymbol()->getName();
@@ -2669,75 +2617,6 @@ unsigned MachineInstr::getDebugInstrNum(MachineFunction &MF) {
   if (DebugInstrNum == 0)
     DebugInstrNum = MF.getNewDebugInstrNum();
   return DebugInstrNum;
-}
-
-std::tuple<LLT, LLT> MachineInstr::getFirst2LLTs() const {
-  return std::tuple(getRegInfo()->getType(getOperand(0).getReg()),
-                    getRegInfo()->getType(getOperand(1).getReg()));
-}
-
-std::tuple<LLT, LLT, LLT> MachineInstr::getFirst3LLTs() const {
-  return std::tuple(getRegInfo()->getType(getOperand(0).getReg()),
-                    getRegInfo()->getType(getOperand(1).getReg()),
-                    getRegInfo()->getType(getOperand(2).getReg()));
-}
-
-std::tuple<LLT, LLT, LLT, LLT> MachineInstr::getFirst4LLTs() const {
-  return std::tuple(getRegInfo()->getType(getOperand(0).getReg()),
-                    getRegInfo()->getType(getOperand(1).getReg()),
-                    getRegInfo()->getType(getOperand(2).getReg()),
-                    getRegInfo()->getType(getOperand(3).getReg()));
-}
-
-std::tuple<LLT, LLT, LLT, LLT, LLT> MachineInstr::getFirst5LLTs() const {
-  return std::tuple(getRegInfo()->getType(getOperand(0).getReg()),
-                    getRegInfo()->getType(getOperand(1).getReg()),
-                    getRegInfo()->getType(getOperand(2).getReg()),
-                    getRegInfo()->getType(getOperand(3).getReg()),
-                    getRegInfo()->getType(getOperand(4).getReg()));
-}
-
-std::tuple<Register, LLT, Register, LLT>
-MachineInstr::getFirst2RegLLTs() const {
-  Register Reg0 = getOperand(0).getReg();
-  Register Reg1 = getOperand(1).getReg();
-  return std::tuple(Reg0, getRegInfo()->getType(Reg0), Reg1,
-                    getRegInfo()->getType(Reg1));
-}
-
-std::tuple<Register, LLT, Register, LLT, Register, LLT>
-MachineInstr::getFirst3RegLLTs() const {
-  Register Reg0 = getOperand(0).getReg();
-  Register Reg1 = getOperand(1).getReg();
-  Register Reg2 = getOperand(2).getReg();
-  return std::tuple(Reg0, getRegInfo()->getType(Reg0), Reg1,
-                    getRegInfo()->getType(Reg1), Reg2,
-                    getRegInfo()->getType(Reg2));
-}
-
-std::tuple<Register, LLT, Register, LLT, Register, LLT, Register, LLT>
-MachineInstr::getFirst4RegLLTs() const {
-  Register Reg0 = getOperand(0).getReg();
-  Register Reg1 = getOperand(1).getReg();
-  Register Reg2 = getOperand(2).getReg();
-  Register Reg3 = getOperand(3).getReg();
-  return std::tuple(
-      Reg0, getRegInfo()->getType(Reg0), Reg1, getRegInfo()->getType(Reg1),
-      Reg2, getRegInfo()->getType(Reg2), Reg3, getRegInfo()->getType(Reg3));
-}
-
-std::tuple<Register, LLT, Register, LLT, Register, LLT, Register, LLT, Register,
-           LLT>
-MachineInstr::getFirst5RegLLTs() const {
-  Register Reg0 = getOperand(0).getReg();
-  Register Reg1 = getOperand(1).getReg();
-  Register Reg2 = getOperand(2).getReg();
-  Register Reg3 = getOperand(3).getReg();
-  Register Reg4 = getOperand(4).getReg();
-  return std::tuple(
-      Reg0, getRegInfo()->getType(Reg0), Reg1, getRegInfo()->getType(Reg1),
-      Reg2, getRegInfo()->getType(Reg2), Reg3, getRegInfo()->getType(Reg3),
-      Reg4, getRegInfo()->getType(Reg4));
 }
 
 void MachineInstr::insert(mop_iterator InsertBefore,

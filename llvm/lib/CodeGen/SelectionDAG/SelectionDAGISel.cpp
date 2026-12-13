@@ -35,7 +35,6 @@
 #include "llvm/CodeGen/CodeGenCommonISel.h"
 #include "llvm/CodeGen/FastISel.h"
 #include "llvm/CodeGen/FunctionLoweringInfo.h"
-#include "llvm/CodeGen/GCMetadata.h"
 #include "llvm/CodeGen/ISDOpcodes.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -52,9 +51,7 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/SelectionDAGNodes.h"
 #include "llvm/CodeGen/SelectionDAGTargetInfo.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/StackProtector.h"
-#include "llvm/CodeGen/SwiftErrorValueTracking.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -81,7 +78,6 @@
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassTimingInfo.h"
-#include "llvm/IR/Statepoint.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
@@ -326,17 +322,6 @@ namespace llvm {
 MachineBasicBlock *
 TargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                             MachineBasicBlock *MBB) const {
-  switch (MI.getOpcode()) {
-  case TargetOpcode::STATEPOINT:
-    // As an implementation detail, STATEPOINT shares the STACKMAP format at
-    // this point in the process.  We diverge later.
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::PATCHPOINT:
-    return emitPatchPoint(MI, MBB);
-  default:
-    break;
-  }
-
 #ifndef NDEBUG
   dbgs() << "If a target marks an instruction with "
           "'usesCustomInserter', it must implement "
@@ -387,10 +372,8 @@ bool SelectionDAGISelLegacy::runOnMachineFunction(MachineFunction &MF) {
 
 SelectionDAGISel::SelectionDAGISel(TargetMachine &tm, CodeGenOptLevel OL)
     : TM(tm), FuncInfo(new FunctionLoweringInfo()),
-      SwiftError(new SwiftErrorValueTracking()),
       CurDAG(new SelectionDAG(tm, OL)),
-      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, *SwiftError,
-                                                OL)),
+      SDB(std::make_unique<SelectionDAGBuilder>(*CurDAG, *FuncInfo, OL)),
       OptLevel(OL) {
   initializeBranchProbabilityInfoWrapperPassPass(
       *PassRegistry::getPassRegistry());
@@ -405,9 +388,7 @@ void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   bool RegisterPGOPasses = maintainPGOProfile(Selector->TM, Selector->OptLevel);
   if (OptLevel != CodeGenOptLevel::None)
       AU.addRequired<AAResultsWrapperPass>();
-  AU.addRequired<GCModuleInfo>();
   AU.addRequired<StackProtector>();
-  AU.addPreserved<GCModuleInfo>();
   AU.addRequired<TargetLibraryInfoWrapperPass>();
   AU.addRequired<TargetTransformInfoWrapperPass>();
   AU.addRequired<AssumptionCacheTracker>();
@@ -424,97 +405,6 @@ void SelectionDAGISelLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addRequired<LibcallLoweringInfoWrapper>();
 
   MachineFunctionPass::getAnalysisUsage(AU);
-}
-
-PreservedAnalyses
-SelectionDAGISelPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  // Do some sanity-checking on the command-line options.
-  if (EnableFastISelAbort && !Selector->TM.Options.EnableFastISel)
-    reportFatalUsageError("-fast-isel-abort > 0 requires -fast-isel");
-
-  // Decide what flavour of variable location debug-info will be used, before
-  // we change the optimisation level.
-  MF.setUseDebugInstrRef(MF.shouldUseDebugInstrRef());
-
-  // Reset OptLevel to None for optnone functions.
-  // TODO: Add a function analysis to handle this.
-  Selector->MF = &MF;
-  CodeGenOptLevel NewOptLevel = MF.getFunction().hasOptNone()
-                                    ? CodeGenOptLevel::None
-                                    : Selector->OptLevel;
-
-  OptLevelChanger OLC(*Selector, NewOptLevel);
-  Selector->initializeAnalysisResults(MFAM);
-  Selector->runOnMachineFunction(MF);
-
-  return getMachineFunctionPassPreservedAnalyses();
-}
-
-void SelectionDAGISel::initializeAnalysisResults(
-    MachineFunctionAnalysisManager &MFAM) {
-  auto &FAM = MFAM.getResult<FunctionAnalysisManagerMachineFunctionProxy>(*MF)
-                  .getManager();
-  auto &MAMP = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(*MF);
-  Function &Fn = MF->getFunction();
-#ifndef NDEBUG
-  FuncName = Fn.getName();
-  MatchFilterFuncName = true;
-#else
-  (void)MatchFilterFuncName;
-#endif
-
-  const TargetSubtargetInfo &Subtarget = MF->getSubtarget();
-  bool RegisterPGOPasses = maintainPGOProfile(TM, OptLevel);
-  TII = Subtarget.getInstrInfo();
-  TLI = Subtarget.getTargetLowering();
-  RegInfo = &MF->getRegInfo();
-  LibInfo = &FAM.getResult<TargetLibraryAnalysis>(Fn);
-
-  GFI = Fn.hasGC() ? &FAM.getResult<GCFunctionAnalysis>(Fn) : nullptr;
-  ORE = std::make_unique<OptimizationRemarkEmitter>(&Fn);
-  AC = &FAM.getResult<AssumptionAnalysis>(Fn);
-  auto *PSI = MAMP.getCachedResult<ProfileSummaryAnalysis>(*Fn.getParent());
-  BlockFrequencyInfo *BFI = nullptr;
-  if (PSI && PSI->hasProfileSummary() && RegisterPGOPasses)
-    BFI = &FAM.getResult<BlockFrequencyAnalysis>(Fn);
-
-  FunctionVarLocs const *FnVarLocs = nullptr;
-  if (isAssignmentTrackingEnabled(*Fn.getParent()))
-    FnVarLocs = &FAM.getResult<DebugAssignmentTrackingAnalysis>(Fn);
-
-  auto *UA = FAM.getCachedResult<UniformityInfoAnalysis>(Fn);
-
-  const ModuleLibcallLoweringInfo *LibcallResult =
-      MAMP.getCachedResult<LibcallLoweringModuleAnalysis>(*Fn.getParent());
-  if (!LibcallResult) {
-    reportFatalUsageError("'" + LibcallLoweringModuleAnalysis::name() +
-                          "' analysis required");
-  }
-
-  LibcallLowering = &getLibcallLowering(*LibcallResult, Subtarget);
-  CurDAG->init(*MF, MFAM, LibInfo, LibcallLowering, UA, PSI, BFI, FnVarLocs);
-
-  // Now get the optional analyzes if we want to.
-  // This is based on the possibly changed OptLevel (after optnone is taken
-  // into account).  That's unfortunate but OK because it just means we won't
-  // ask for passes that have been required anyway.
-
-  if (UseMBPI && RegisterPGOPasses)
-    FuncInfo->BPI = &FAM.getResult<BranchProbabilityAnalysis>(Fn);
-  else
-    FuncInfo->BPI = nullptr;
-
-  if (OptLevel != CodeGenOptLevel::None)
-    BatchAA.emplace(FAM.getResult<AAManager>(Fn));
-  else
-    BatchAA = std::nullopt;
-
-  SP = &FAM.getResult<SSPLayoutAnalysis>(Fn);
-
-  TTI = &FAM.getResult<TargetIRAnalysis>(Fn);
-
-  HwMode = Subtarget.getHwMode();
 }
 
 void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
@@ -534,8 +424,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
   RegInfo = &MF->getRegInfo();
   LibInfo = &MFP.getAnalysis<TargetLibraryInfoWrapperPass>().getTLI(Fn);
 
-  GFI = Fn.hasGC() ? &MFP.getAnalysis<GCModuleInfo>().getFunctionInfo(Fn)
-                   : nullptr;
   ORE = std::make_unique<OptimizationRemarkEmitter>(&Fn);
   AC = &MFP.getAnalysis<AssumptionCacheTracker>().getAssumptionCache(Fn);
   auto *PSI = &MFP.getAnalysis<ProfileSummaryInfoWrapperPass>().getPSI();
@@ -581,7 +469,6 @@ void SelectionDAGISel::initializeAnalysisResults(MachineFunctionPass &MFP) {
 }
 
 bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
-  SwiftError->setFunction(mf);
   const Function &Fn = mf.getFunction();
 
   bool InstrRef = mf.useDebugInstrRef();
@@ -590,7 +477,7 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
 
   ISEL_DUMP(dbgs() << "\n\n\n=== " << FuncName << '\n');
 
-  SDB->init(GFI, getBatchAA(), AC, LibInfo, *TTI);
+  SDB->init(getBatchAA(), AC, LibInfo, *TTI);
 
   MF->setHasInlineAsm(false);
 
@@ -1375,40 +1262,6 @@ static bool hasExceptionPointerOrCodeUser(const CatchPadInst *CPI) {
   return false;
 }
 
-// wasm.landingpad.index intrinsic is for associating a landing pad index number
-// with a catchpad instruction. Retrieve the landing pad index in the intrinsic
-// and store the mapping in the function.
-static void mapWasmLandingPadIndex(MachineBasicBlock *MBB,
-                                   const CatchPadInst *CPI) {
-  MachineFunction *MF = MBB->getParent();
-  // In case of single catch (...), we don't emit LSDA, so we don't need
-  // this information.
-  bool IsSingleCatchAllClause =
-      CPI->arg_size() == 1 &&
-      cast<Constant>(CPI->getArgOperand(0))->isNullValue();
-  // cathchpads for longjmp use an empty type list, e.g. catchpad within %0 []
-  // and they don't need LSDA info
-  bool IsCatchLongjmp = CPI->arg_size() == 0;
-  if (!IsSingleCatchAllClause && !IsCatchLongjmp) {
-    // Create a mapping from landing pad label to landing pad index.
-    bool IntrFound = false;
-    for (const User *U : CPI->users()) {
-      if (const auto *Call = dyn_cast<IntrinsicInst>(U)) {
-        Intrinsic::ID IID = Call->getIntrinsicID();
-        if (IID == Intrinsic::wasm_landingpad_index) {
-          Value *IndexArg = Call->getArgOperand(1);
-          int Index = cast<ConstantInt>(IndexArg)->getZExtValue();
-          MF->setWasmLandingPadIndex(MBB, Index);
-          IntrFound = true;
-          break;
-        }
-      }
-    }
-    assert(IntrFound && "wasm.landingpad.index intrinsic not found!");
-    (void)IntrFound;
-  }
-}
-
 /// PrepareEHLandingPad - Emit an EH_LABEL, set up live-in registers, and
 /// do other setup for EH landing-pad blocks.
 bool SelectionDAGISel::PrepareEHLandingPad() {
@@ -1454,21 +1307,16 @@ bool SelectionDAGISel::PrepareEHLandingPad() {
   if (auto *RegMask = TRI.getCustomEHPadPreservedMask(*MF))
     MF->getRegInfo().addPhysRegsUsedFromRegMask(RegMask);
 
-  if (Pers == EHPersonality::Wasm_CXX || Pers == EHPersonality::Wasm_D) {
-    if (const auto *CPI = dyn_cast<CatchPadInst>(LLVMBB->getFirstNonPHIIt()))
-      mapWasmLandingPadIndex(MBB, CPI);
-  } else {
-    // Assign the call site to the landing pad's begin label.
-    MF->setCallSiteLandingPad(Label, SDB->LPadToCallSiteMap[MBB]);
-    // Mark exception register as live in.
-    if (MCRegister Reg = TLI->getExceptionPointerRegister(
-            FuncInfo->ExceptionModel, PersonalityFn))
-      FuncInfo->ExceptionPointerVirtReg = MBB->addLiveIn(Reg, PtrRC);
-    // Mark exception selector register as live in.
-    if (MCRegister Reg = TLI->getExceptionSelectorRegister(
-            FuncInfo->ExceptionModel, PersonalityFn))
-      FuncInfo->ExceptionSelectorVirtReg = MBB->addLiveIn(Reg, PtrRC);
-  }
+  // Assign the call site to the landing pad's begin label.
+  MF->setCallSiteLandingPad(Label, SDB->LPadToCallSiteMap[MBB]);
+  // Mark exception register as live in.
+  if (MCRegister Reg = TLI->getExceptionPointerRegister(
+          FuncInfo->ExceptionModel, PersonalityFn))
+    FuncInfo->ExceptionPointerVirtReg = MBB->addLiveIn(Reg, PtrRC);
+  // Mark exception selector register as live in.
+  if (MCRegister Reg = TLI->getExceptionSelectorRegister(
+          FuncInfo->ExceptionModel, PersonalityFn))
+    FuncInfo->ExceptionSelectorVirtReg = MBB->addLiveIn(Reg, PtrRC);
 
   return true;
 }
@@ -1683,11 +1531,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
       FastIS->setLastLocalValue(nullptr);
   }
 
-  bool Inserted = SwiftError->createEntriesInEntryBlock(SDB->getCurDebugLoc());
-
-  if (FastIS && Inserted)
-    FastIS->setLastLocalValue(&*std::prev(FuncInfo->InsertPt));
-
   if (isAssignmentTrackingEnabled(*Fn.getParent())) {
     assert(CurDAG->getFunctionVarLocs() &&
            "expected AssignmentTrackingAnalysis pass results");
@@ -1762,9 +1605,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
 
       unsigned NumFastIselRemaining = std::distance(Begin, End);
 
-      // Pre-assign swifterror vregs.
-      SwiftError->preassignVRegs(FuncInfo->MBB, Begin, End);
-
       // Do FastISel on as many instructions as possible.
       for (; BI != Begin; --BI) {
         const Instruction *Inst = &*std::prev(BI);
@@ -1813,12 +1653,7 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
         FastISelFailed = true;
 
         // Then handle certain instructions as single-LLVM-Instruction blocks.
-        // We cannot separate out GCrelocates to their own blocks since we need
-        // to keep track of gc-relocates for a particular gc-statepoint. This is
-        // done by SelectionDAGBuilder::LowerAsSTATEPOINT, called before
-        // visitGCRelocate.
-        if (isa<CallInst>(Inst) && !isa<GCStatepointInst>(Inst) &&
-            !isa<GCRelocateInst>(Inst) && !isa<GCResultInst>(Inst)) {
+        if (isa<CallInst>(Inst)) {
           OptimizationRemarkMissed R("sdagisel", "FastISelFailure",
                                      Inst->getDebugLoc(), LLVMBB);
 
@@ -1937,8 +1772,6 @@ void SelectionDAGISel::SelectAllBasicBlocks(const Function &Fn) {
     reportIPToStateForBlocks(MF);
 
   SP->copyToMachineFrameInfo(MF->getFrameInfo());
-
-  SwiftError->propagateVRegs();
 
   delete FastIS;
   SDB->clearDanglingDebugInfo();
@@ -2588,105 +2421,6 @@ void SelectionDAGISel::Select_CONVERGENCECTRL_ENTRY(SDNode *N) {
 void SelectionDAGISel::Select_CONVERGENCECTRL_LOOP(SDNode *N) {
   CurDAG->SelectNodeTo(N, TargetOpcode::CONVERGENCECTRL_LOOP,
                        N->getValueType(0), N->getOperand(0));
-}
-
-void SelectionDAGISel::pushStackMapLiveVariable(SmallVectorImpl<SDValue> &Ops,
-                                                SDValue OpVal, SDLoc DL) {
-  SDNode *OpNode = OpVal.getNode();
-
-  // FrameIndex nodes should have been directly emitted to TargetFrameIndex
-  // nodes at DAG-construction time.
-  assert(OpNode->getOpcode() != ISD::FrameIndex);
-
-  if (OpNode->getOpcode() == ISD::Constant) {
-    Ops.push_back(
-        CurDAG->getTargetConstant(StackMaps::ConstantOp, DL, MVT::i64));
-    Ops.push_back(CurDAG->getTargetConstant(OpNode->getAsZExtVal(), DL,
-                                            OpVal.getValueType()));
-  } else {
-    Ops.push_back(OpVal);
-  }
-}
-
-void SelectionDAGISel::Select_STACKMAP(SDNode *N) {
-  SmallVector<SDValue, 32> Ops;
-  auto *It = N->op_begin();
-  SDLoc DL(N);
-
-  // Stash the chain and glue operands so we can move them to the end.
-  SDValue Chain = *It++;
-  SDValue InGlue = *It++;
-
-  // <id> operand.
-  SDValue ID = *It++;
-  assert(ID.getValueType() == MVT::i64);
-  Ops.push_back(ID);
-
-  // <numShadowBytes> operand.
-  SDValue Shad = *It++;
-  assert(Shad.getValueType() == MVT::i32);
-  Ops.push_back(Shad);
-
-  // Live variable operands.
-  for (; It != N->op_end(); It++)
-    pushStackMapLiveVariable(Ops, *It, DL);
-
-  Ops.push_back(Chain);
-  Ops.push_back(InGlue);
-
-  SDVTList NodeTys = CurDAG->getVTList(MVT::Other, MVT::Glue);
-  CurDAG->SelectNodeTo(N, TargetOpcode::STACKMAP, NodeTys, Ops);
-}
-
-void SelectionDAGISel::Select_PATCHPOINT(SDNode *N) {
-  SmallVector<SDValue, 32> Ops;
-  auto *It = N->op_begin();
-  SDLoc DL(N);
-
-  // Cache arguments that will be moved to the end in the target node.
-  SDValue Chain = *It++;
-  std::optional<SDValue> Glue;
-  if (It->getValueType() == MVT::Glue)
-    Glue = *It++;
-  SDValue RegMask = *It++;
-
-  // <id> operand.
-  SDValue ID = *It++;
-  assert(ID.getValueType() == MVT::i64);
-  Ops.push_back(ID);
-
-  // <numShadowBytes> operand.
-  SDValue Shad = *It++;
-  assert(Shad.getValueType() == MVT::i32);
-  Ops.push_back(Shad);
-
-  // Add the callee.
-  Ops.push_back(*It++);
-
-  // Add <numArgs>.
-  SDValue NumArgs = *It++;
-  assert(NumArgs.getValueType() == MVT::i32);
-  Ops.push_back(NumArgs);
-
-  // Calling convention.
-  Ops.push_back(*It++);
-
-  // Push the args for the call.
-  for (uint64_t I = NumArgs->getAsZExtVal(); I != 0; I--)
-    Ops.push_back(*It++);
-
-  // Now push the live variables.
-  for (; It != N->op_end(); It++)
-    pushStackMapLiveVariable(Ops, *It, DL);
-
-  // Finally, the regmask, chain and (if present) glue are moved to the end.
-  Ops.push_back(RegMask);
-  Ops.push_back(Chain);
-  if (Glue.has_value())
-    Ops.push_back(*Glue);
-
-  SDVTList NodeTys = N->getVTList();
-  CurDAG->SelectNodeTo(N, TargetOpcode::PATCHPOINT, NodeTys, Ops);
 }
 
 /// GetVBR - decode a vbr encoding whose top bit is set.
@@ -3380,12 +3114,6 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
     return;
   case ISD::MEMBARRIER:
     Select_MEMBARRIER(NodeToMatch);
-    return;
-  case ISD::STACKMAP:
-    Select_STACKMAP(NodeToMatch);
-    return;
-  case ISD::PATCHPOINT:
-    Select_PATCHPOINT(NodeToMatch);
     return;
   case ISD::JUMP_TABLE_DEBUG_INFO:
     Select_JUMP_TABLE_DEBUG_INFO(NodeToMatch);

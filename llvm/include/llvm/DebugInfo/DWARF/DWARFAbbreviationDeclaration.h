@@ -176,7 +176,6 @@ public:
 
   LLVM_ABI llvm::Expected<ExtractState> extract(DataExtractor Data,
                                                 uint64_t *OffsetPtr);
-  LLVM_ABI void dump(raw_ostream &OS) const;
 
   // Return an optional byte size of all attribute data in this abbreviation
   // if a constant byte size can be calculated given a DWARFUnit. This allows

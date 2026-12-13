@@ -38,7 +38,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/InitUndef.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/DetectDeadLanes.h"
@@ -255,15 +254,6 @@ bool InitUndef::processBasicBlock(MachineFunction &MF, MachineBasicBlock &MBB,
 
 bool InitUndefLegacy::runOnMachineFunction(MachineFunction &MF) {
   return InitUndef().run(MF);
-}
-
-PreservedAnalyses InitUndefPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  if (!InitUndef().run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool InitUndef::run(MachineFunction &MF) {

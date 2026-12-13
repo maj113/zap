@@ -683,14 +683,6 @@ namespace llvm {
 
     bool isIntDivCheap(EVT VT, AttributeList Attr) const override;
 
-    bool supportSwiftError() const override;
-
-    bool supportKCFIBundles() const override { return true; }
-
-    MachineInstr *EmitKCFICheck(MachineBasicBlock &MBB,
-                                MachineBasicBlock::instr_iterator &MBBI,
-                                const TargetInstrInfo *TII) const override;
-
     bool hasStackProbeSymbol(const MachineFunction &MF) const override;
     bool hasInlineStackProbe(const MachineFunction &MF) const override;
     StringRef getStackProbeSymbolName(const MachineFunction &MF) const override;
@@ -894,7 +886,6 @@ namespace llvm {
                         LLVMContext &Context,
                         const Type *RetTy) const override;
 
-    const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const override;
     ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
 
     TargetLoweringBase::AtomicExpansionKind
@@ -962,9 +953,6 @@ namespace llvm {
 
     MachineBasicBlock *EmitSjLjDispatchBlock(MachineInstr &MI,
                                              MachineBasicBlock *MBB) const;
-
-    MachineBasicBlock *emitPatchableEventCall(MachineInstr &MI,
-                                              MachineBasicBlock *MBB) const;
 
     /// Emit flags for the given setcc condition and operands. Also returns the
     /// corresponding X86 condition code constant in X86CC.

@@ -1290,14 +1290,6 @@ static void readConfigs(Ctx &ctx, opt::InputArgList &args) {
     ErrAlways(ctx) << "invalid codegen optimization level for LTO: " << ltoCgo;
   ctx.arg.ltoObjPath = args.getLastArgValue(OPT_lto_obj_path_eq);
   ctx.arg.ltoPartitions = args::getInteger(args, OPT_lto_partitions, 1);
-  ctx.arg.ltoBBAddrMap =
-      args.hasFlag(OPT_lto_basic_block_address_map,
-                   OPT_no_lto_basic_block_address_map, false);
-  ctx.arg.ltoBasicBlockSections =
-      args.getLastArgValue(OPT_lto_basic_block_sections);
-  ctx.arg.ltoUniqueBasicBlockSectionNames =
-      args.hasFlag(OPT_lto_unique_basic_block_section_names,
-                   OPT_no_lto_unique_basic_block_section_names, false);
   ctx.arg.mapFile = args.getLastArgValue(OPT_Map);
   ctx.arg.mmapOutputFile =
       args.hasFlag(OPT_mmap_output_file, OPT_no_mmap_output_file, true);

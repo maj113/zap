@@ -124,11 +124,6 @@ public:
       EVT VT, unsigned AddrSpace = 0, Align Alignment = Align(1),
       MachineMemOperand::Flags Flags = MachineMemOperand::MONone,
       unsigned *Fast = nullptr) const override;
-  /// LLT variant.
-  bool allowsMisalignedMemoryAccesses(LLT Ty, unsigned AddrSpace,
-                                      Align Alignment,
-                                      MachineMemOperand::Flags Flags,
-                                      unsigned *Fast = nullptr) const override;
 
   /// Provide custom lowering hooks for some operations.
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
@@ -256,9 +251,6 @@ public:
   EVT getOptimalMemOpType(LLVMContext &Context, const MemOp &Op,
                           const AttributeList &FuncAttributes) const override;
 
-  LLT getOptimalMemOpLLT(const MemOp &Op,
-                         const AttributeList &FuncAttributes) const override;
-
   bool findOptimalMemOpLowering(LLVMContext &Context, std::vector<EVT> &MemOps,
                                 unsigned Limit, const MemOp &Op, unsigned DstAS,
                                 unsigned SrcAS,
@@ -289,7 +281,6 @@ public:
   /// given node type.
   bool isTypeDesirableForOp(unsigned Opc, EVT VT) const override;
 
-  const MCPhysReg *getScratchRegisters(CallingConv::ID CC) const override;
   ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
 
   bool isNarrowingProfitable(SDNode *N, EVT SrcVT, EVT DestVT) const override;
@@ -492,17 +483,7 @@ public:
       MachineBasicBlock *Entry,
       const SmallVectorImpl<MachineBasicBlock *> &Exits) const override;
 
-  bool supportSwiftError() const override {
-    return true;
-  }
-
   bool supportPtrAuthBundles() const override { return true; }
-
-  bool supportKCFIBundles() const override { return true; }
-
-  MachineInstr *EmitKCFICheck(MachineBasicBlock &MBB,
-                              MachineBasicBlock::instr_iterator &MBBI,
-                              const TargetInstrInfo *TII) const override;
 
   bool shallExtractConstSplatVectorElementToStore(
       Type *VectorTy, unsigned ElemSizeInBits, unsigned &Index) const override;

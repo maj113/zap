@@ -20,7 +20,6 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/MC/MCRegister.h"
 #include "llvm/Support/Compiler.h"
@@ -111,11 +110,6 @@ public:
   /// registers, i.e. no change to them was left unpublished.
   LLVM_ABI bool hasCurrentReservedRegs() const;
 
-  bool invalidate(MachineFunction &, const PreservedAnalyses &PA,
-                  MachineFunctionAnalysisManager::Invalidator &) {
-    auto PAC = PA.getChecker<MachineRegisterClassAnalysis>();
-    return !PAC.preservedWhenStateless();
-  }
 
   /// getNumAllocatableRegs - Returns the number of actually allocatable
   /// registers in RC in the current function.
@@ -185,18 +179,6 @@ public:
 
 protected:
   LLVM_ABI unsigned computePSetLimit(unsigned Idx) const;
-};
-
-class MachineRegisterClassAnalysis
-    : public AnalysisInfoMixin<MachineRegisterClassAnalysis> {
-  friend AnalysisInfoMixin<MachineRegisterClassAnalysis>;
-
-  static AnalysisKey Key;
-
-public:
-  using Result = RegisterClassInfo;
-
-  LLVM_ABI Result run(MachineFunction &, MachineFunctionAnalysisManager &);
 };
 
 class LLVM_ABI MachineRegisterClassInfoWrapperPass

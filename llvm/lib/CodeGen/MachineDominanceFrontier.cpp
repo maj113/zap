@@ -33,15 +33,6 @@ MachineDominanceFrontierWrapperPass::MachineDominanceFrontierWrapperPass()
 char &llvm::MachineDominanceFrontierID =
     MachineDominanceFrontierWrapperPass::ID;
 
-bool MachineDominanceFrontier::invalidate(
-    MachineFunction &F, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &) {
-  auto PAC = PA.getChecker<MachineDominanceFrontierAnalysis>();
-  return !PAC.preserved() &&
-         !PAC.preservedSet<AllAnalysesOn<MachineFunction>>() &&
-         !PAC.preservedSet<CFGAnalyses>();
-}
-
 bool MachineDominanceFrontierWrapperPass::runOnMachineFunction(
     MachineFunction &) {
   MDF.releaseMemory();
@@ -69,13 +60,3 @@ void MachineDominanceFrontierWrapperPass::getAnalysisUsage(
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
-AnalysisKey MachineDominanceFrontierAnalysis::Key;
-
-MachineDominanceFrontierAnalysis::Result
-MachineDominanceFrontierAnalysis::run(MachineFunction &MF,
-                                      MachineFunctionAnalysisManager &MFAM) {
-  MachineDominanceFrontier MDF;
-  auto &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  MDF.analyze(MDT);
-  return MDF;
-}

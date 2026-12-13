@@ -152,33 +152,6 @@ void llvm::ComputeValueVTs(const TargetLowering &TLI, const DataLayout &DL,
   }
 }
 
-void llvm::computeValueLLTs(const DataLayout &DL, Type &Ty,
-                            SmallVectorImpl<LLT> &ValueLLTs,
-                            SmallVectorImpl<TypeSize> *Offsets,
-                            TypeSize StartingOffset) {
-  SmallVector<Type *> ValTys;
-  ComputeValueTypes(DL, &Ty, ValTys, Offsets, StartingOffset);
-  ValueLLTs.reserve(ValTys.size());
-  for (Type *ValTy : ValTys)
-    ValueLLTs.push_back(getLLTForType(*ValTy, DL));
-}
-
-void llvm::computeValueLLTs(const DataLayout &DL, Type &Ty,
-                            SmallVectorImpl<LLT> &ValueLLTs,
-                            SmallVectorImpl<uint64_t> *FixedOffsets,
-                            uint64_t FixedStartingOffset) {
-  TypeSize StartingOffset = TypeSize::getFixed(FixedStartingOffset);
-  if (FixedOffsets) {
-    SmallVector<TypeSize, 4> Offsets;
-    computeValueLLTs(DL, Ty, ValueLLTs, &Offsets, StartingOffset);
-    FixedOffsets->reserve(Offsets.size());
-    for (TypeSize Offset : Offsets)
-      FixedOffsets->push_back(Offset.getFixedValue());
-  } else {
-    computeValueLLTs(DL, Ty, ValueLLTs, nullptr, StartingOffset);
-  }
-}
-
 /// ExtractTypeInfo - Returns the type info, possibly bitcast, encoded in V.
 GlobalValue *llvm::ExtractTypeInfo(Value *V) {
   V = V->stripPointerCasts();
@@ -598,23 +571,6 @@ bool llvm::canDescribeGlobalAddressInDebugInfo(const GlobalValue *GV,
   // while a materialized location is still available to fall back on.
   if (getDwarfVersion(MF) < 4)
     return false;
-
-  // On some targets a global does not live at its symbol's address; a base
-  // known only at run time has to be added to it. DwarfCompileUnit builds
-  // those addends for global variables, but they need a relocation, which a
-  // location list cannot carry, so a local pointing at such a global has to
-  // keep being described by whatever register holds the computed address.
-  if (M.getTargetTriple().isWasm() && TM.getRelocationModel() == Reloc::PIC_)
-    return false;
-  if (TM.getRelocationModel() == Reloc::RWPI ||
-      TM.getRelocationModel() == Reloc::ROPI_RWPI) {
-    // Only writable globals are addressed relative to the static base;
-    // read-only ones keep an absolute address. An alias may name either, so
-    // give up rather than chase it.
-    const auto *GO = dyn_cast<GlobalObject>(GV);
-    if (!GO || !TM.getObjFileLowering()->getKindForGlobal(GO, TM).isReadOnly())
-      return false;
-  }
 
   return true;
 }

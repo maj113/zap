@@ -26,7 +26,6 @@
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -415,10 +414,3 @@ bool X86InsertVZeroUpperLegacy::runOnMachineFunction(MachineFunction &MF) {
   return insertVZeroUpperAndMark(MF);
 }
 
-PreservedAnalyses
-X86InsertVZeroUpperPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  return insertVZeroUpperAndMark(MF) ? getMachineFunctionPassPreservedAnalyses()
-                                           .preserveSet<CFGAnalyses>()
-                                     : PreservedAnalyses::all();
-}

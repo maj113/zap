@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/DeadMachineInstructionElim.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LiveRegUnits.h"
@@ -63,18 +62,6 @@ public:
   }
 };
 } // namespace
-
-PreservedAnalyses
-DeadMachineInstructionElimPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &) {
-  MFPropsModifier _(*this, MF);
-
-  if (!DeadMachineInstructionElimImpl().runImpl(MF))
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}
 
 char DeadMachineInstructionElim::ID = 0;
 char &llvm::DeadMachineInstructionElimID = DeadMachineInstructionElim::ID;

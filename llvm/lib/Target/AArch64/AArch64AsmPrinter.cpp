@@ -39,7 +39,6 @@
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/CodeGen/MachineModuleInfoImpls.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
 #include "llvm/IR/Analysis.h"
 #include "llvm/IR/DataLayout.h"
@@ -128,21 +127,7 @@ public:
 
   void LowerMOPS(MCStreamer &OutStreamer, const MachineInstr &MI);
 
-  void LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
-                     const MachineInstr &MI);
-  void LowerPATCHPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                       const MachineInstr &MI);
-  void LowerSTATEPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                       const MachineInstr &MI);
-
   void LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI);
-  void LowerPATCHABLE_FUNCTION_EXIT(const MachineInstr &MI);
-  void LowerPATCHABLE_TAIL_CALL(const MachineInstr &MI);
-  void LowerPATCHABLE_EVENT_CALL(const MachineInstr &MI, bool Typed);
-
-  void LowerKCFI_CHECK(const MachineInstr &MI);
-
-  void emitSled(const MachineInstr &MI, SledKind Kind);
 
   // Returns whether Reg may be used to store sensitive temporary values when
   // expanding PtrAuth pseudos. Some OSes may take extra care to protect a
@@ -315,9 +300,6 @@ public:
     // Emit the rest of the function body.
     emitFunctionBody();
 
-    // Emit the XRay table for this function.
-    emitXRayTable();
-
     // We didn't modify anything.
     return false;
   }
@@ -487,65 +469,15 @@ void AArch64AsmPrinter::emitFunctionHeaderComment() {
 
 void AArch64AsmPrinter::LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI)
 {
-  const Function &F = MF->getFunction();
-  if (F.hasFnAttribute("patchable-function-entry")) {
-    unsigned Num;
-    if (F.getFnAttribute("patchable-function-entry")
-            .getValueAsString()
-            .getAsInteger(10, Num))
-      return;
-    emitNops(Num);
+  // PatchableFunction inserts PATCHABLE_FUNCTION_ENTER only for functions
+  // with the "patchable-function-entry" attribute.
+  unsigned Num;
+  if (MF->getFunction()
+          .getFnAttribute("patchable-function-entry")
+          .getValueAsString()
+          .getAsInteger(10, Num))
     return;
-  }
-
-  emitSled(MI, SledKind::FUNCTION_ENTER);
-}
-
-void AArch64AsmPrinter::LowerPATCHABLE_FUNCTION_EXIT(const MachineInstr &MI) {
-  emitSled(MI, SledKind::FUNCTION_EXIT);
-}
-
-void AArch64AsmPrinter::LowerPATCHABLE_TAIL_CALL(const MachineInstr &MI) {
-  emitSled(MI, SledKind::TAIL_CALL);
-}
-
-void AArch64AsmPrinter::emitSled(const MachineInstr &MI, SledKind Kind) {
-  static const int8_t NoopsInSledCount = 7;
-  // We want to emit the following pattern:
-  //
-  // .Lxray_sled_N:
-  //   ALIGN
-  //   B #32
-  //   ; 7 NOP instructions (28 bytes)
-  // .tmpN
-  //
-  // We need the 28 bytes (7 instructions) because at runtime, we'd be patching
-  // over the full 32 bytes (8 instructions) with the following pattern:
-  //
-  //   STP X0, X30, [SP, #-16]! ; push X0 and the link register to the stack
-  //   LDR W17, #12 ; W17 := function ID
-  //   LDR X16,#12 ; X16 := addr of __xray_FunctionEntry or __xray_FunctionExit
-  //   BLR X16 ; call the tracing trampoline
-  //   ;DATA: 32 bits of function ID
-  //   ;DATA: lower 32 bits of the address of the trampoline
-  //   ;DATA: higher 32 bits of the address of the trampoline
-  //   LDP X0, X30, [SP], #16 ; pop X0 and the link register from the stack
-  //
-  OutStreamer->emitCodeAlignment(Align(4), getSubtargetInfo());
-  auto CurSled = OutContext.createTempSymbol("xray_sled_", true);
-  OutStreamer->emitLabel(CurSled);
-  auto Target = OutContext.createTempSymbol();
-
-  // Emit "B #32" instruction, which jumps over the next 28 bytes.
-  // The operand has to be the number of 4-byte instructions to jump over,
-  // including the current instruction.
-  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::B).addImm(8));
-
-  for (int8_t I = 0; I < NoopsInSledCount; I++)
-    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::NOP));
-
-  OutStreamer->emitLabel(Target);
-  recordSled(CurSled, MI, Kind, 2);
+  emitNops(Num);
 }
 
 void AArch64AsmPrinter::emitAttributes(unsigned Flags,
@@ -595,172 +527,6 @@ void AArch64AsmPrinter::emitAttributes(unsigned Flags,
                           AArch64BuildAttributes::AEABI_FEATURE_AND_BITS),
                       AArch64BuildAttributes::TAG_FEATURE_GCS, GCSValue, "");
   }
-}
-
-// Emit the following code for Intrinsic::{xray_customevent,xray_typedevent}
-// (built-in functions __xray_customevent/__xray_typedevent).
-//
-// .Lxray_event_sled_N:
-//   b 1f
-//   save x0 and x1 (and also x2 for TYPED_EVENT_CALL)
-//   set up x0 and x1 (and also x2 for TYPED_EVENT_CALL)
-//   bl __xray_CustomEvent or __xray_TypedEvent
-//   restore x0 and x1 (and also x2 for TYPED_EVENT_CALL)
-// 1:
-//
-// There are 6 instructions for EVENT_CALL and 9 for TYPED_EVENT_CALL.
-//
-// Then record a sled of kind CUSTOM_EVENT or TYPED_EVENT.
-// After patching, b .+N will become a nop.
-void AArch64AsmPrinter::LowerPATCHABLE_EVENT_CALL(const MachineInstr &MI,
-                                                  bool Typed) {
-  auto &O = *OutStreamer;
-  MCSymbol *CurSled = OutContext.createTempSymbol("xray_sled_", true);
-  O.emitLabel(CurSled);
-  bool MachO = MMI->getModule()->getTargetTriple().isOSBinFormatMachO();
-  auto *Sym = MCSymbolRefExpr::create(
-      OutContext.getOrCreateSymbol(
-          Twine(MachO ? "_" : "") +
-          (Typed ? "__xray_TypedEvent" : "__xray_CustomEvent")),
-      OutContext);
-  if (Typed) {
-    O.AddComment("Begin XRay typed event");
-    EmitToStreamer(O, MCInstBuilder(AArch64::B).addImm(9));
-    EmitToStreamer(O, MCInstBuilder(AArch64::STPXpre)
-                          .addReg(AArch64::SP)
-                          .addReg(AArch64::X0)
-                          .addReg(AArch64::X1)
-                          .addReg(AArch64::SP)
-                          .addImm(-4));
-    EmitToStreamer(O, MCInstBuilder(AArch64::STRXui)
-                          .addReg(AArch64::X2)
-                          .addReg(AArch64::SP)
-                          .addImm(2));
-    emitMovXReg(AArch64::X0, MI.getOperand(0).getReg());
-    emitMovXReg(AArch64::X1, MI.getOperand(1).getReg());
-    emitMovXReg(AArch64::X2, MI.getOperand(2).getReg());
-    EmitToStreamer(O, MCInstBuilder(AArch64::BL).addExpr(Sym));
-    EmitToStreamer(O, MCInstBuilder(AArch64::LDRXui)
-                          .addReg(AArch64::X2)
-                          .addReg(AArch64::SP)
-                          .addImm(2));
-    O.AddComment("End XRay typed event");
-    EmitToStreamer(O, MCInstBuilder(AArch64::LDPXpost)
-                          .addReg(AArch64::SP)
-                          .addReg(AArch64::X0)
-                          .addReg(AArch64::X1)
-                          .addReg(AArch64::SP)
-                          .addImm(4));
-
-    recordSled(CurSled, MI, SledKind::TYPED_EVENT, 2);
-  } else {
-    O.AddComment("Begin XRay custom event");
-    EmitToStreamer(O, MCInstBuilder(AArch64::B).addImm(6));
-    EmitToStreamer(O, MCInstBuilder(AArch64::STPXpre)
-                          .addReg(AArch64::SP)
-                          .addReg(AArch64::X0)
-                          .addReg(AArch64::X1)
-                          .addReg(AArch64::SP)
-                          .addImm(-2));
-    emitMovXReg(AArch64::X0, MI.getOperand(0).getReg());
-    emitMovXReg(AArch64::X1, MI.getOperand(1).getReg());
-    EmitToStreamer(O, MCInstBuilder(AArch64::BL).addExpr(Sym));
-    O.AddComment("End XRay custom event");
-    EmitToStreamer(O, MCInstBuilder(AArch64::LDPXpost)
-                          .addReg(AArch64::SP)
-                          .addReg(AArch64::X0)
-                          .addReg(AArch64::X1)
-                          .addReg(AArch64::SP)
-                          .addImm(2));
-
-    recordSled(CurSled, MI, SledKind::CUSTOM_EVENT, 2);
-  }
-}
-
-void AArch64AsmPrinter::LowerKCFI_CHECK(const MachineInstr &MI) {
-  Register AddrReg = MI.getOperand(0).getReg();
-  assert(std::next(MI.getIterator())->isCall() &&
-         "KCFI_CHECK not followed by a call instruction");
-  assert(std::next(MI.getIterator())->getOperand(0).getReg() == AddrReg &&
-         "KCFI_CHECK call target doesn't match call operand");
-
-  // Default to using the intra-procedure-call temporary registers for
-  // comparing the hashes.
-  unsigned ScratchRegs[] = {AArch64::W16, AArch64::W17};
-  if (AddrReg == AArch64::XZR) {
-    // Checking XZR makes no sense. Instead of emitting a load, zero
-    // ScratchRegs[0] and use it for the ESR AddrIndex below.
-    AddrReg = getXRegFromWReg(ScratchRegs[0]);
-    emitMovXReg(AddrReg, AArch64::XZR);
-  } else {
-    // If one of the scratch registers is used for the call target (e.g.
-    // with AArch64::TCRETURNriBTI), we can clobber another caller-saved
-    // temporary register instead (in this case, AArch64::W9) as the check
-    // is immediately followed by the call instruction.
-    for (auto &Reg : ScratchRegs) {
-      if (Reg == getWRegFromXReg(AddrReg)) {
-        Reg = AArch64::W9;
-        break;
-      }
-    }
-    assert(ScratchRegs[0] != AddrReg && ScratchRegs[1] != AddrReg &&
-           "Invalid scratch registers for KCFI_CHECK");
-
-    // Adjust the offset for patchable-function-prefix. This assumes that
-    // patchable-function-prefix is the same for all functions.
-    int64_t PrefixNops =
-        MI.getMF()->getFunction().getFnAttributeAsParsedInteger(
-            "patchable-function-prefix");
-
-    // Load the target function type hash.
-    EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::LDURWi)
-                                     .addReg(ScratchRegs[0])
-                                     .addReg(AddrReg)
-                                     .addImm(-(PrefixNops * 4 + 4)));
-  }
-
-  // Load the expected type hash.
-  const int64_t Type = MI.getOperand(1).getImm();
-  emitMOVK(ScratchRegs[1], Type & 0xFFFF, 0);
-  emitMOVK(ScratchRegs[1], (Type >> 16) & 0xFFFF, 16);
-
-  // Compare the hashes and trap if there's a mismatch.
-  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::SUBSWrs)
-                                   .addReg(AArch64::WZR)
-                                   .addReg(ScratchRegs[0])
-                                   .addReg(ScratchRegs[1])
-                                   .addImm(0));
-
-  MCSymbol *Pass = OutContext.createTempSymbol();
-  EmitToStreamer(*OutStreamer,
-                 MCInstBuilder(AArch64::Bcc)
-                     .addImm(AArch64CC::EQ)
-                     .addExpr(MCSymbolRefExpr::create(Pass, OutContext)));
-
-  // The base ESR is 0x8000 and the register information is encoded in bits
-  // 0-9 as follows:
-  // - 0-4: n, where the register Xn contains the target address
-  // - 5-9: m, where the register Wm contains the expected type hash
-  // Where n, m are in [0, 30].
-  unsigned TypeIndex = ScratchRegs[1] - AArch64::W0;
-  unsigned AddrIndex;
-  switch (AddrReg) {
-  default:
-    AddrIndex = AddrReg - AArch64::X0;
-    break;
-  case AArch64::FP:
-    AddrIndex = 29;
-    break;
-  case AArch64::LR:
-    AddrIndex = 30;
-    break;
-  }
-
-  assert(AddrIndex < 31 && TypeIndex < 31);
-
-  unsigned ESR = 0x8000 | ((TypeIndex & 31) << 5) | (AddrIndex & 31);
-  EmitToStreamer(*OutStreamer, MCInstBuilder(AArch64::BRK).addImm(ESR));
-  OutStreamer->emitLabel(Pass);
 }
 
 static void emitAuthenticatedPointer(MCStreamer &OutStreamer,
@@ -1518,114 +1284,6 @@ void AArch64AsmPrinter::LowerMOPS(llvm::MCStreamer &OutStreamer,
 
     EmitToStreamer(OutStreamer, MCIB);
   }
-}
-
-void AArch64AsmPrinter::LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
-                                      const MachineInstr &MI) {
-  unsigned NumNOPBytes = StackMapOpers(&MI).getNumPatchBytes();
-
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-
-  SM.recordStackMap(*MILabel, MI);
-  assert(NumNOPBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-
-  // Scan ahead to trim the shadow.
-  const MachineBasicBlock &MBB = *MI.getParent();
-  MachineBasicBlock::const_iterator MII(MI);
-  ++MII;
-  while (NumNOPBytes > 0) {
-    if (MII != MBB.end() && MII->isDebugInstr()) {
-      ++MII;
-      continue;
-    }
-    if (MII == MBB.end() || MII->isCall() ||
-        MII->getOpcode() == TargetOpcode::PATCHPOINT ||
-        MII->getOpcode() == TargetOpcode::STACKMAP)
-      break;
-    ++MII;
-    NumNOPBytes -= 4;
-  }
-
-  // Emit nops.
-  for (unsigned i = 0; i < NumNOPBytes; i += 4)
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-}
-
-// Lower a patchpoint of the form:
-// [<def>], <id>, <numBytes>, <target>, <numArgs>
-void AArch64AsmPrinter::LowerPATCHPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                                        const MachineInstr &MI) {
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-  SM.recordPatchPoint(*MILabel, MI);
-
-  PatchPointOpers Opers(&MI);
-
-  int64_t CallTarget = Opers.getCallTarget().getImm();
-  unsigned EncodedBytes = 0;
-  if (CallTarget) {
-    assert((CallTarget & 0xFFFFFFFFFFFF) == CallTarget &&
-           "High 16 bits of call target should be zero.");
-    Register ScratchReg = MI.getOperand(Opers.getNextScratchIdx()).getReg();
-    EncodedBytes = 16;
-    // Materialize the jump address:
-    emitMOVZ(ScratchReg, (CallTarget >> 32) & 0xFFFF, 32);
-    emitMOVK(ScratchReg, (CallTarget >> 16) & 0xFFFF, 16);
-    emitMOVK(ScratchReg, CallTarget & 0xFFFF, 0);
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::BLR).addReg(ScratchReg));
-  }
-  // Emit padding.
-  unsigned NumBytes = Opers.getNumPatchBytes();
-  assert(NumBytes >= EncodedBytes &&
-         "Patchpoint can't request size less than the length of a call.");
-  assert((NumBytes - EncodedBytes) % 4 == 0 &&
-         "Invalid number of NOP bytes requested!");
-  for (unsigned i = EncodedBytes; i < NumBytes; i += 4)
-    EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-}
-
-void AArch64AsmPrinter::LowerSTATEPOINT(MCStreamer &OutStreamer, StackMaps &SM,
-                                        const MachineInstr &MI) {
-  StatepointOpers SOpers(&MI);
-  if (unsigned PatchBytes = SOpers.getNumPatchBytes()) {
-    assert(PatchBytes % 4 == 0 && "Invalid number of NOP bytes requested!");
-    for (unsigned i = 0; i < PatchBytes; i += 4)
-      EmitToStreamer(OutStreamer, MCInstBuilder(AArch64::NOP));
-  } else {
-    // Lower call target and choose correct opcode
-    const MachineOperand &CallTarget = SOpers.getCallTarget();
-    MCOperand CallTargetMCOp;
-    unsigned CallOpcode;
-    switch (CallTarget.getType()) {
-    case MachineOperand::MO_GlobalAddress:
-    case MachineOperand::MO_ExternalSymbol:
-      MCInstLowering.lowerOperand(CallTarget, CallTargetMCOp);
-      CallOpcode = AArch64::BL;
-      break;
-    case MachineOperand::MO_Immediate:
-      CallTargetMCOp = MCOperand::createImm(CallTarget.getImm());
-      CallOpcode = AArch64::BL;
-      break;
-    case MachineOperand::MO_Register:
-      CallTargetMCOp = MCOperand::createReg(CallTarget.getReg());
-      CallOpcode = AArch64::BLR;
-      break;
-    default:
-      llvm_unreachable("Unsupported operand type in statepoint call target");
-      break;
-    }
-
-    EmitToStreamer(OutStreamer,
-                   MCInstBuilder(CallOpcode).addOperand(CallTargetMCOp));
-  }
-
-  auto &Ctx = OutStreamer.getContext();
-  MCSymbol *MILabel = Ctx.createTempSymbol();
-  OutStreamer.emitLabel(MILabel);
-  SM.recordStatepoint(*MILabel, MI);
 }
 
 void AArch64AsmPrinter::emitMovXReg(Register Dest, Register Src) {
@@ -3629,33 +3287,8 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
     LowerMOPS(*OutStreamer, *MI);
     return;
 
-  case TargetOpcode::STACKMAP:
-    return LowerSTACKMAP(*OutStreamer, SM, *MI);
-
-  case TargetOpcode::PATCHPOINT:
-    return LowerPATCHPOINT(*OutStreamer, SM, *MI);
-
-  case TargetOpcode::STATEPOINT:
-    return LowerSTATEPOINT(*OutStreamer, SM, *MI);
-
   case TargetOpcode::PATCHABLE_FUNCTION_ENTER:
     LowerPATCHABLE_FUNCTION_ENTER(*MI);
-    return;
-
-  case TargetOpcode::PATCHABLE_FUNCTION_EXIT:
-    LowerPATCHABLE_FUNCTION_EXIT(*MI);
-    return;
-
-  case TargetOpcode::PATCHABLE_TAIL_CALL:
-    LowerPATCHABLE_TAIL_CALL(*MI);
-    return;
-  case TargetOpcode::PATCHABLE_EVENT_CALL:
-    return LowerPATCHABLE_EVENT_CALL(*MI, false);
-  case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
-    return LowerPATCHABLE_EVENT_CALL(*MI, true);
-
-  case AArch64::KCFI_CHECK:
-    LowerKCFI_CHECK(*MI);
     return;
 
   case AArch64::SEH_EndC:

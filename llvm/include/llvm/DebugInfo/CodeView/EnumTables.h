@@ -20,24 +20,6 @@ namespace codeview {
 
 LLVM_ABI EnumStrings<SymbolKind, 1> getSymbolTypeNames();
 LLVM_ABI EnumStrings<TypeLeafKind, 1> getTypeLeafNames();
-LLVM_ABI EnumStrings<uint16_t, 1> getRegisterNames(CPUType Cpu);
-LLVM_ABI EnumStrings<uint32_t, 1> getPublicSymFlagNames();
-LLVM_ABI EnumStrings<uint8_t, 1> getProcSymFlagNames();
-LLVM_ABI EnumStrings<uint16_t, 1> getLocalFlagNames();
-LLVM_ABI EnumStrings<uint8_t, 1> getFrameCookieKindNames();
-LLVM_ABI EnumStrings<SourceLanguage, 1> getSourceLanguageNames();
-LLVM_ABI EnumStrings<uint32_t, 1> getCompileSym2FlagNames();
-LLVM_ABI EnumStrings<uint32_t, 1> getCompileSym3FlagNames();
-LLVM_ABI EnumStrings<uint32_t, 1> getFileChecksumNames();
-LLVM_ABI EnumStrings<unsigned, 1> getCPUTypeNames();
-LLVM_ABI EnumStrings<uint32_t, 1> getFrameProcSymFlagNames();
-LLVM_ABI EnumStrings<uint16_t, 1> getExportSymFlagNames();
-LLVM_ABI EnumStrings<uint32_t, 1> getModuleSubstreamKindNames();
-LLVM_ABI EnumStrings<uint8_t, 1> getThunkOrdinalNames();
-LLVM_ABI EnumStrings<uint8_t, 1> getEncodedFramePtrRegNames();
-LLVM_ABI EnumStrings<uint16_t, 1> getTrampolineNames();
-LLVM_ABI EnumStrings<COFF::SectionCharacteristics, 1>
-getImageSectionCharacteristicNames();
 LLVM_ABI EnumStrings<uint16_t, 1> getClassOptionNames();
 LLVM_ABI EnumStrings<uint8_t, 1> getMemberAccessNames();
 LLVM_ABI EnumStrings<uint16_t, 1> getMethodOptionNames();
@@ -49,8 +31,6 @@ LLVM_ABI EnumStrings<uint16_t, 1> getTypeModifierNames();
 LLVM_ABI EnumStrings<uint8_t, 1> getCallingConventions();
 LLVM_ABI EnumStrings<uint8_t, 1> getFunctionOptionEnum();
 LLVM_ABI EnumStrings<uint16_t, 1> getLabelTypeEnum();
-LLVM_ABI EnumStrings<uint16_t, 1> getJumpTableEntrySizeNames();
-LLVM_ABI EnumStrings<uint16_t, 1> getAssociationKindNames();
 
 } // end namespace codeview
 } // end namespace llvm

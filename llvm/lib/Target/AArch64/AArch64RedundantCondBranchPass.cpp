@@ -62,15 +62,6 @@ bool AArch64RedundantCondBranchLegacy::runOnMachineFunction(
   return runAArch64RedundantCondBranch(MF);
 }
 
-PreservedAnalyses
-AArch64RedundantCondBranchPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &) {
-  if (runAArch64RedundantCondBranch(MF)) {
-    return getMachineFunctionPassPreservedAnalyses();
-  }
-  return PreservedAnalyses::all();
-}
-
 FunctionPass *llvm::createAArch64RedundantCondBranchPass() {
   return new AArch64RedundantCondBranchLegacy();
 }

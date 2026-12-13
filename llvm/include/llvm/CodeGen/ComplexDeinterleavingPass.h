@@ -21,17 +21,6 @@ namespace llvm {
 class Function;
 class TargetMachine;
 
-struct ComplexDeinterleavingPass
-    : public OptionalPassInfoMixin<ComplexDeinterleavingPass> {
-private:
-  const TargetMachine *TM;
-
-public:
-  ComplexDeinterleavingPass(const TargetMachine &TM) : TM(&TM) {}
-
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
-
 enum class ComplexDeinterleavingOperation {
   CAdd,
   CMulPartial,

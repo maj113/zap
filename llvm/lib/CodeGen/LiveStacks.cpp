@@ -68,20 +68,6 @@ LiveStacks::getOrCreateInterval(int Slot, const TargetRegisterClass *RC) {
   return I->second;
 }
 
-AnalysisKey LiveStacksAnalysis::Key;
-
-LiveStacks LiveStacksAnalysis::run(MachineFunction &MF,
-                                   MachineFunctionAnalysisManager &) {
-  LiveStacks Impl;
-  Impl.init(MF);
-  return Impl;
-}
-PreservedAnalyses
-LiveStacksPrinterPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &AM) {
-  AM.getResult<LiveStacksAnalysis>(MF).print(OS, MF.getFunction().getParent());
-  return PreservedAnalyses::all();
-}
 
 bool LiveStacksWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
   Impl = LiveStacks();

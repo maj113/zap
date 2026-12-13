@@ -13,7 +13,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/LocalStackSlotAllocation.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -115,18 +114,6 @@ namespace {
   };
 
 } // end anonymous namespace
-
-PreservedAnalyses
-LocalStackSlotAllocationPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &) {
-  bool Changed = LocalStackSlotImpl().runOnMachineFunction(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<MachineRegisterClassAnalysis>();
-  return PA;
-}
 
 char LocalStackSlotPass::ID = 0;
 
@@ -328,11 +315,9 @@ bool LocalStackSlotImpl::insertFrameReferenceRegisters(MachineFunction &Fn) {
 
   for (MachineBasicBlock &BB : Fn) {
     for (MachineInstr &MI : BB) {
-      // Debug value, stackmap and patchpoint instructions can't be out of
-      // range, so they don't need any updates.
-      if (MI.isDebugInstr() || MI.getOpcode() == TargetOpcode::STATEPOINT ||
-          MI.getOpcode() == TargetOpcode::STACKMAP ||
-          MI.getOpcode() == TargetOpcode::PATCHPOINT)
+      // Debug value instructions can't be out of range, so they don't need
+      // any updates.
+      if (MI.isDebugInstr())
         continue;
 
       // For now, allocate the base register(s) within the basic block

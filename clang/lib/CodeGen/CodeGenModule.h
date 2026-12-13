@@ -29,7 +29,6 @@
 #include "clang/Basic/ProfileList.h"
 #include "clang/Basic/StackExhaustionHandler.h"
 #include "clang/Basic/TargetInfo.h"
-#include "clang/Basic/XRayLists.h"
 #include "clang/Lex/PreprocessorOptions.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
@@ -713,11 +712,6 @@ private:
                                  bool IsVTTEntry);
 
   AtomicOptions AtomicOpts;
-
-  // A set of functions which should be hot-patched; see
-  // -fms-hotpatch-functions-file (and -list). This will nearly always be empty.
-  // The list is sorted for binary-searching.
-  std::vector<std::string> MSHotPatchFunctions;
 
 public:
   CodeGenModule(ASTContext &C, IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS,
@@ -1591,12 +1585,6 @@ public:
   bool isInNoSanitizeList(SanitizerMask Kind, llvm::GlobalVariable *GV,
                           SourceLocation Loc, QualType Ty,
                           StringRef Category = StringRef()) const;
-
-  /// Imbue XRay attributes to a function, applying the always/never attribute
-  /// lists in the process. Returns true if we did imbue attributes this way,
-  /// false otherwise.
-  bool imbueXRayAttrs(llvm::Function *Fn, SourceLocation Loc,
-                      StringRef Category = StringRef()) const;
 
   /// \returns true if \p Fn at \p Loc should be excluded from profile
   /// instrumentation by the SCL passed by \p -fprofile-list.

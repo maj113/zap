@@ -3143,32 +3143,6 @@ bool AArch64TargetLowering::allowsMisalignedMemoryAccesses(
   return true;
 }
 
-// Same as above but handling LLTs instead.
-bool AArch64TargetLowering::allowsMisalignedMemoryAccesses(
-    LLT Ty, unsigned AddrSpace, Align Alignment, MachineMemOperand::Flags Flags,
-    unsigned *Fast) const {
-  if (Subtarget->requiresStrictAlign())
-    return false;
-
-  if (Fast) {
-    // Some CPUs are fine with unaligned stores except for 128-bit ones.
-    *Fast = !Subtarget->isMisaligned128StoreSlow() ||
-            Ty.getSizeInBytes() != 16 ||
-            // See comments in performSTORECombine() for more details about
-            // these conditions.
-
-            // Code that uses clang vector extensions can mark that it
-            // wants unaligned accesses to be treated as fast by
-            // underspecifying alignment to be 1 or 2.
-            Alignment <= 2 ||
-
-            // Disregard v2i64. Memcpy lowering produces those and splitting
-            // them regresses performance on micro-benchmarks and olden/bh.
-            Ty == LLT::fixed_vector(2, 64);
-  }
-  return true;
-}
-
 FastISel *AArch64TargetLowering::createFastISel(
     FunctionLoweringInfo &funcInfo, const TargetLibraryInfo *libInfo,
     const LibcallLoweringInfo *libcallLowering) const {
@@ -3571,25 +3545,6 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     return EmitEntryPStateSM(MI, BB);
   case AArch64::F128CSEL:
     return EmitF128CSEL(MI, BB);
-  case TargetOpcode::STATEPOINT:
-    // STATEPOINT is a pseudo instruction which has no implicit defs/uses
-    // while bl call instruction (where statepoint will be lowered at the end)
-    // has implicit def. This def is early-clobber as it will be set at
-    // the moment of the call and earlier than any use is read.
-    // Add this implicit dead def here as a workaround.
-    MI.addOperand(*MI.getMF(),
-                  MachineOperand::CreateReg(
-                      AArch64::LR, /*isDef*/ true,
-                      /*isImp*/ true, /*isKill*/ false, /*isDead*/ true,
-                      /*isUndef*/ false, /*isEarlyClobber*/ true));
-    [[fallthrough]];
-  case TargetOpcode::STACKMAP:
-  case TargetOpcode::PATCHPOINT:
-    return emitPatchPoint(MI, BB);
-
-  case TargetOpcode::PATCHABLE_EVENT_CALL:
-  case TargetOpcode::PATCHABLE_TYPED_EVENT_CALL:
-    return BB;
 
   case AArch64::CATCHRET:
     return EmitLoweredCatchRet(MI, BB);
@@ -9742,8 +9697,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
 
   if (CallConv == CallingConv::PreserveNone) {
     for (const ISD::InputArg &I : Ins) {
-      if (I.Flags.isSwiftSelf() || I.Flags.isSwiftError() ||
-          I.Flags.isSwiftAsync()) {
+      if (I.Flags.isSwiftSelf() || I.Flags.isSwiftAsync()) {
         MachineFunction &MF = DAG.getMachineFunction();
         DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
             MF.getFunction(),
@@ -10435,7 +10389,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   AArch64FunctionInfo *FuncInfo = MF.getInfo<AArch64FunctionInfo>();
   bool TailCallOpt = MF.getTarget().Options.GuaranteedTailCallOpt;
-  bool IsCFICall = CLI.CB && CLI.CB->isIndirectCall() && CLI.CFIType;
   bool IsSibCall = false;
   bool GuardWithBTI = false;
 
@@ -11046,8 +10999,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
   if (IsTailCall) {
     MF.getFrameInfo().setHasTailCall();
     SDValue Ret = DAG.getNode(Opc, DL, MVT::Other, Ops);
-    if (IsCFICall)
-      Ret->setCFIType(CLI.CFIType->getZExtValue());
 
     DAG.addNoMergeSiteInfo(Ret.getNode(), CLI.NoMerge);
     DAG.addCallSiteInfo(Ret.getNode(), std::move(CSInfo));
@@ -11059,8 +11010,6 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   // Returns a chain and a flag for retval copy to use.
   Chain = DAG.getNode(Opc, DL, {MVT::Other, MVT::Glue}, Ops);
-  if (IsCFICall)
-    Chain->setCFIType(CLI.CFIType->getZExtValue());
 
   DAG.addNoMergeSiteInfo(Chain.getNode(), CLI.NoMerge);
   InGlue = Chain.getValue(1);
@@ -11112,8 +11061,7 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
 
   if (CallConv == CallingConv::PreserveNone) {
     for (const ISD::OutputArg &O : Outs) {
-      if (O.Flags.isSwiftSelf() || O.Flags.isSwiftError() ||
-          O.Flags.isSwiftAsync()) {
+      if (O.Flags.isSwiftSelf() || O.Flags.isSwiftAsync()) {
         MachineFunction &MF = DAG.getMachineFunction();
         DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
             MF.getFunction(),
@@ -20100,40 +20048,6 @@ bool AArch64TargetLowering::findOptimalMemOpLowering(
       Context, MemOps, Limit, Op, DstAS, SrcAS, FuncAttributes, LargestVT);
 }
 
-LLT AArch64TargetLowering::getOptimalMemOpLLT(
-    const MemOp &Op, const AttributeList &FuncAttributes) const {
-  bool CanImplicitFloat = !FuncAttributes.hasFnAttr(Attribute::NoImplicitFloat);
-  bool CanUseNEON = Subtarget->hasNEON() && CanImplicitFloat;
-  bool CanUseFP = Subtarget->hasFPARMv8() && CanImplicitFloat;
-  // For zero memset, only use AdvSIMD for 32-byte and above. It would have
-  // taken one instruction to materialize the v2i64 zero and one store (with
-  // restrictive addressing mode). Just do i64 stores.
-  // For non-zero memset, use NEON even for smaller sizes as dup is efficient.
-  bool IsSmallZeroMemset = Op.isMemset() && Op.size() < 32 && Op.isZeroMemset();
-  auto AlignmentIsAcceptable = [&](EVT VT, Align AlignCheck) {
-    if (Op.isAligned(AlignCheck))
-      return true;
-    unsigned Fast;
-    return allowsMisalignedMemoryAccesses(VT, 0, Align(1),
-                                          MachineMemOperand::MONone, &Fast) &&
-           Fast;
-  };
-
-  // For non-zero memset, use NEON for all sizes where it's beneficial.
-  // NEON dup + scalar store works for any alignment and is efficient.
-  if (CanUseNEON && Op.isMemset() && !IsSmallZeroMemset &&
-      AlignmentIsAcceptable(MVT::v16i8, Align(1)))
-    return LLT::fixed_vector(2, LLT::integer(64));
-  if (CanUseFP && !IsSmallZeroMemset &&
-      AlignmentIsAcceptable(MVT::f128, Align(16)))
-    return LLT::floatIEEE(128);
-  if (Op.size() >= 8 && AlignmentIsAcceptable(MVT::i64, Align(8)))
-    return LLT::integer(64);
-  if (Op.size() >= 4 && AlignmentIsAcceptable(MVT::i32, Align(4)))
-    return LLT::integer(32);
-  return LLT();
-}
-
 // 12-bit optionally shifted immediates are legal for adds.
 bool AArch64TargetLowering::isLegalAddImmediate(int64_t Immed) const {
   if (Immed == std::numeric_limits<int64_t>::min()) {
@@ -20378,17 +20292,6 @@ bool AArch64TargetLowering::generateFMAsInMachineCombiner(
     EVT VT, CodeGenOptLevel OptLevel) const {
   return (OptLevel >= CodeGenOptLevel::Aggressive) && !VT.isScalableVector() &&
          !useSVEForFixedLengthVectorVT(VT);
-}
-
-const MCPhysReg *
-AArch64TargetLowering::getScratchRegisters(CallingConv::ID) const {
-  // LR is a callee-save register, but we must treat it as clobbered by any call
-  // site. Hence we include LR in the scratch registers, which are in turn added
-  // as implicit-defs for stackmaps and patchpoints.
-  static const MCPhysReg ScratchRegs[] = {
-    AArch64::X16, AArch64::X17, AArch64::LR, 0
-  };
-  return ScratchRegs;
 }
 
 ArrayRef<MCPhysReg> AArch64TargetLowering::getRoundingControlRegisters() const {
@@ -34050,35 +33953,6 @@ bool AArch64TargetLowering::preferSelectsOverBooleanArithmetic(EVT VT) const {
   // Expand scalar and SVE operations using selects. Neon vectors prefer sub to
   // avoid vselect becoming bsl / unrolling.
   return !VT.isFixedLengthVector();
-}
-
-MachineInstr *
-AArch64TargetLowering::EmitKCFICheck(MachineBasicBlock &MBB,
-                                     MachineBasicBlock::instr_iterator &MBBI,
-                                     const TargetInstrInfo *TII) const {
-  assert(MBBI->isCall() && MBBI->getCFIType() &&
-         "Invalid call instruction for a KCFI check");
-
-  switch (MBBI->getOpcode()) {
-  case AArch64::BLR:
-  case AArch64::BLRNoIP:
-  case AArch64::TCRETURNri:
-  case AArch64::TCRETURNrix16x17:
-  case AArch64::TCRETURNrix17:
-  case AArch64::TCRETURNrinotx16:
-    break;
-  default:
-    llvm_unreachable("Unexpected CFI call opcode");
-  }
-
-  MachineOperand &Target = MBBI->getOperand(0);
-  assert(Target.isReg() && "Invalid target operand for an indirect call");
-  Target.setIsRenamable(false);
-
-  return BuildMI(MBB, MBBI, MBBI->getDebugLoc(), TII->get(AArch64::KCFI_CHECK))
-      .addReg(Target.getReg())
-      .addImm(MBBI->getCFIType())
-      .getInstr();
 }
 
 bool AArch64TargetLowering::shallExtractConstSplatVectorElementToStore(

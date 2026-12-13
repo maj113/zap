@@ -64,26 +64,6 @@ Error DWARFDebugRangeList::extract(const DWARFDataExtractor &data,
   return Error::success();
 }
 
-void DWARFDebugRangeList::dump(raw_ostream &OS) const {
-  const char *AddrFmt;
-  switch (AddressSize) {
-  case 2:
-    AddrFmt = "{0:x-8} {1:x-4} {2:x-4}\n";
-    break;
-  case 4:
-    AddrFmt = "{0:x-8} {1:x-8} {2:x-8}\n";
-    break;
-  case 8:
-    AddrFmt = "{0:x-8} {1:x-16} {2:x-16}\n";
-    break;
-  default:
-    llvm_unreachable("unsupported address size");
-  }
-  for (const RangeListEntry &RLE : Entries)
-    OS << formatv(AddrFmt, Offset, RLE.StartAddress, RLE.EndAddress);
-  OS << formatv("{0:x-8} <End of list>\n", Offset);
-}
-
 DWARFAddressRangesVector DWARFDebugRangeList::getAbsoluteRanges(
     std::optional<object::SectionedAddress> BaseAddr) const {
   DWARFAddressRangesVector Res;

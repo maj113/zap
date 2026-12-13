@@ -197,29 +197,6 @@ bool SpillPlacementWrapperLegacy::runOnMachineFunction(MachineFunction &MF) {
   return false;
 }
 
-AnalysisKey SpillPlacementAnalysis::Key;
-
-SpillPlacement
-SpillPlacementAnalysis::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  auto *Bundles = &MFAM.getResult<EdgeBundlesAnalysis>(MF);
-  auto *MBFI = &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  SpillPlacement Impl;
-  Impl.run(MF, Bundles, MBFI);
-  return Impl;
-}
-
-bool SpillPlacementAnalysis::Result::invalidate(
-    MachineFunction &MF, const PreservedAnalyses &PA,
-    MachineFunctionAnalysisManager::Invalidator &Inv) {
-  auto PAC = PA.getChecker<SpillPlacementAnalysis>();
-  if (!PAC.preserved() && !PAC.preservedSet<AllAnalysesOn<MachineFunction>>())
-    return true;
-  // Check dependencies.
-  return Inv.invalidate<EdgeBundlesAnalysis>(MF, PA) ||
-         Inv.invalidate<MachineBlockFrequencyAnalysis>(MF, PA);
-}
-
 SpillPlacement::SpillPlacement() = default;
 SpillPlacement::~SpillPlacement() = default;
 SpillPlacement::SpillPlacement(SpillPlacement &&) = default;

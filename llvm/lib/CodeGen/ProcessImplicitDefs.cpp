@@ -6,7 +6,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/ProcessImplicitDefs.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/Analysis/AliasAnalysis.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -181,17 +180,6 @@ void ProcessImplicitDefs::processImplicitDef(MachineInstr *MI) {
 
 bool ProcessImplicitDefsLegacy::runOnMachineFunction(MachineFunction &MF) {
   return ProcessImplicitDefs().run(MF);
-}
-
-PreservedAnalyses
-ProcessImplicitDefsPass::run(MachineFunction &MF,
-                             MachineFunctionAnalysisManager &MFAM) {
-  if (!ProcessImplicitDefs().run(MF))
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses()
-      .preserveSet<CFGAnalyses>()
-      .preserve<AAManager>();
 }
 
 /// processImplicitDefs - Process IMPLICIT_DEF instructions and turn them into

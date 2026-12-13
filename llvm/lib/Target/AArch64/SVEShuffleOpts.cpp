@@ -270,20 +270,3 @@ INITIALIZE_PASS_END(SVEShuffleOpts, DEBUG_TYPE, name, false, false)
 
 Pass *llvm::createSVEShuffleOptsPass() { return new SVEShuffleOpts(); }
 
-PreservedAnalyses
-AArch64SVEShuffleOptsPass::run(Loop &L, LoopAnalysisManager &AM,
-                               LoopStandardAnalysisResults &AR, LPMUpdater &U) {
-  const Function *F = L.getHeader()->getParent();
-  const AArch64Subtarget &ST = *TM.getSubtargetImpl(*F);
-
-  if (processLoop(L, ST, F->getDataLayout())) {
-    PreservedAnalyses PA;
-    PA.preserveSet<CFGAnalyses>();
-    PA.preserve<TargetIRAnalysis>();
-    PA.preserve<AssumptionAnalysis>();
-    PA.preserve<MemorySSAAnalysis>();
-    return PA;
-  }
-
-  return PreservedAnalyses::all();
-}

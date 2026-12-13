@@ -65,7 +65,6 @@
 //     C = copy A    <-- same-bank copy
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/PeepholeOptimizer.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallSet.h"
@@ -79,7 +78,6 @@
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -1730,23 +1728,6 @@ bool PeepholeOptimizer::optimizeRecurrence(MachineInstr &PHI) {
   }
 
   return Changed;
-}
-
-PreservedAnalyses
-PeepholeOptimizerPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  auto *DT =
-      Aggressive ? &MFAM.getResult<MachineDominatorTreeAnalysis>(MF) : nullptr;
-  auto *MLI = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  PeepholeOptimizer Impl(DT, MLI);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool PeepholeOptimizerLegacy::runOnMachineFunction(MachineFunction &MF) {

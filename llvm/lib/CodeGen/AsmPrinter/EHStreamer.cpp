@@ -422,7 +422,6 @@ MCSymbol *EHStreamer::emitExceptionTable() {
   computeCallSiteTable(CallSites, CallSiteRanges, LandingPads, FirstActions);
 
   bool IsSJLJ = Asm->getModuleExceptionModel() == ExceptionHandling::SjLj;
-  bool IsWasm = Asm->getModuleExceptionModel() == ExceptionHandling::Wasm;
   bool HasLEB128Directives = Asm->MAI.hasLEB128Directives();
   unsigned CallSiteEncoding =
       IsSJLJ ? static_cast<unsigned>(dwarf::DW_EH_PE_udata4) :
@@ -493,7 +492,7 @@ MCSymbol *EHStreamer::emitExceptionTable() {
   // Helper for emitting references (offsets) for type table and the end of the
   // call-site table (which marks the beginning of the action table).
   //  * For Itanium, these references will be emitted for every callsite range.
-  //  * For SJLJ and Wasm, they will be emitted only once in the LSDA header.
+  //  * For SJLJ, they will be emitted only once in the LSDA header.
   auto EmitTypeTableRefAndCallSiteTableEndRef = [&]() {
     Asm->emitEncodingByte(TTypeEncoding, "@TType");
     if (HaveTTData) {
@@ -507,9 +506,9 @@ MCSymbol *EHStreamer::emitExceptionTable() {
     }
 
     // The Action table follows the call-site table. So we emit the
-    // label difference from here (start of the call-site table for SJLJ and
-    // Wasm, and start of a call-site range for Itanium) to the end of the
-    // whole call-site table (end of the last call-site range for Itanium).
+    // label difference from here (start of the call-site table for SJLJ, and
+    // start of a call-site range for Itanium) to the end of the whole
+    // call-site table (end of the last call-site range for Itanium).
     MCSymbol *CstBeginLabel = Asm->createTempSymbol("cst_begin");
     Asm->emitEncodingByte(CallSiteEncoding, "Call site");
     Asm->emitLabelDifferenceAsULEB128(CstEndLabel, CstBeginLabel);
@@ -589,8 +588,8 @@ MCSymbol *EHStreamer::emitExceptionTable() {
     Asm->OutStreamer->emitULEB128IntValue(CallSiteTableSize);
   };
 
-  // SjLj / Wasm Exception handling
-  if (IsSJLJ || IsWasm) {
+  // SjLj Exception handling
+  if (IsSJLJ) {
     Asm->OutStreamer->emitLabel(Asm->getMBBExceptionSym(Asm->MF->front()));
 
     // emit the LSDA header.

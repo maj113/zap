@@ -170,8 +170,6 @@ public:
     }
   }
 
-  bool isXRaySupported() const override { return true; }
-
   /// Returns true if the function has a streaming body.
   bool isStreaming() const { return IsStreaming; }
 

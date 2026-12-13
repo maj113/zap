@@ -17,8 +17,6 @@ add_llvm_component_library(LLVMAsmPrinter
   DwarfStringPool.cpp
   DwarfUnit.cpp
   EHStreamer.cpp
-  ErlangGCPrinter.cpp
-  OcamlGCPrinter.cpp
   WinCFGuard.cpp
   WinException.cpp
   CodeViewDebug.cpp

@@ -50,22 +50,6 @@ LLVM_ABI FunctionPass *createAtomicExpandLegacyPass();
 /// the entry block.
 LLVM_ABI FunctionPass *createUnreachableBlockEliminationPass();
 
-/// createBasicBlockSections Pass - This pass assigns sections to machine
-/// basic blocks and is enabled with -fbasic-block-sections. If
-/// \p SplitWithPGO is true, it also splits functions without a basic block
-/// sections profile using their PGO/AutoFDO profile (-function-splitting=all).
-LLVM_ABI MachineFunctionPass *
-createBasicBlockSectionsPass(bool SplitWithPGO = false);
-
-LLVM_ABI MachineFunctionPass *createBasicBlockPathCloningPass();
-
-/// createInsertCodePrefetchPass - This pass enables inserting code prefetch
-/// hints based on the basic block section profile.
-LLVM_ABI MachineFunctionPass *createInsertCodePrefetchPass();
-
-/// createMachineBlockHashInfoPass - This pass computes basic block hashes.
-LLVM_ABI MachineFunctionPass *createMachineBlockHashInfoPass();
-
 /// createStaticDataSplitterPass - This is a machine-function pass that
 /// categorizes static data hotness using profile information.
 LLVM_ABI MachineFunctionPass *createStaticDataSplitterLegacyPass();
@@ -231,10 +215,6 @@ LLVM_ABI extern char &MachineTraceMetricsID;
 /// inserting cmov instructions.
 LLVM_ABI extern char &EarlyIfConverterLegacyID;
 
-/// EarlyIfPredicator - This pass performs if-conversion on SSA form by
-/// predicating if/else block and insert select at the join point.
-LLVM_ABI extern char &EarlyIfPredicatorID;
-
 /// This pass performs instruction combining using trace metrics to estimate
 /// critical-path and resource depth.
 LLVM_ABI extern char &MachineCombinerID;
@@ -251,24 +231,6 @@ LLVM_ABI extern char &MachineBlockPlacementID;
 /// basic block placement using branch probabilities and block frequency
 /// information.
 LLVM_ABI extern char &MachineBlockPlacementStatsID;
-
-/// GCLowering Pass - Used by gc.root to perform its default lowering
-/// operations.
-LLVM_ABI FunctionPass *createGCLoweringPass();
-
-/// GCLowering Pass - Used by gc.root to perform its default lowering
-/// operations.
-LLVM_ABI extern char &GCLoweringID;
-
-/// ShadowStackGCLowering - Implements the custom lowering mechanism
-/// used by the shadow stack GC.
-LLVM_ABI extern char &ShadowStackGCLoweringID;
-
-/// GCMachineCodeAnalysis - Target-independent pass to mark safe points
-/// in machine code. Must be added very late during code generation, just
-/// prior to output, and importantly after all CFG transformations (such as
-/// branch folding).
-LLVM_ABI extern char &GCMachineCodeAnalysisID;
 
 /// MachineCSE - This pass performs global CSE on machine instructions.
 LLVM_ABI extern char &MachineCSELegacyID;
@@ -307,10 +269,6 @@ LLVM_ABI extern char &StackSlotColoringID;
 
 /// This pass lays out funclets contiguously.
 LLVM_ABI extern char &FuncletLayoutID;
-
-/// This pass inserts the XRay instrumentation sleds if they are supported by
-/// the target platform.
-LLVM_ABI extern char &XRayInstrumentationID;
 
 /// This pass inserts FEntry calls
 LLVM_ABI extern char &FEntryInserterID;
@@ -355,11 +313,6 @@ LLVM_ABI extern char &UnpackMachineBundlesID;
 
 LLVM_ABI FunctionPass *createUnpackMachineBundlesLegacy(
     std::function<bool(const MachineFunction &)> Ftor);
-
-/// StackMapLiveness - This pass analyses the register live-out set of
-/// stackmap/patchpoint intrinsics and attaches the calculated information to
-/// the intrinsic for later emission to the StackMap.
-LLVM_ABI extern char &StackMapLivenessID;
 
 /// RemoveLoadsIntoFakeUses pass.
 LLVM_ABI extern char &RemoveLoadsIntoFakeUsesID;
@@ -459,23 +412,11 @@ LLVM_ABI FunctionPass *createEHContGuardTargetsLegacy();
 /// Create IR Type Promotion pass. \see TypePromotion.cpp
 LLVM_ABI FunctionPass *createTypePromotionLegacyPass();
 
-/// The pass fixups statepoint machine instruction to replace usage of
-/// caller saved registers with stack slots.
-LLVM_ABI extern char &FixupStatepointCallerSavedID;
-
-/// JMC instrument pass.
-LLVM_ABI ModulePass *createJMCInstrumenterPass();
-
 /// This pass converts conditional moves to conditional jumps when profitable.
 LLVM_ABI FunctionPass *createSelectOptimizePass();
 
 LLVM_ABI FunctionPass *createInlineAsmPreparePass();
 
-/// Creates Windows Secure Hot Patch pass. \see WindowsSecureHotPatching.cpp
-LLVM_ABI ModulePass *createWindowsSecureHotPatchingPass();
-
-/// Lowers KCFI operand bundles for indirect calls.
-LLVM_ABI FunctionPass *createKCFIPass();
 } // namespace llvm
 
 #endif

@@ -18,14 +18,12 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/ADT/ilist.h"
 #include "llvm/ADT/iterator_range.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/MachineInstrBundleIterator.h"
 #include "llvm/IR/DebugLoc.h"
 #include "llvm/MC/LaneBitmask.h"
 #include "llvm/Support/BranchProbability.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/UniqueBBID.h"
 #include <cassert>
 #include <cstdint>
 #include <iterator>
@@ -207,10 +205,6 @@ private:
 
   /// Indicate that this basic block is the entry block of a cleanup funclet.
   bool IsCleanupFuncletEntry = false;
-
-  /// Fixed unique ID assigned to this basic block upon creation. Used with
-  /// basic block sections and basic block labels.
-  std::optional<UniqueBBID> BBID;
 
   /// With basic block sections, this stores the Section ID of the basic block.
   MBBSectionID SectionID{0};
@@ -712,16 +706,8 @@ public:
 
   void setIsEndSection(bool V = true) { IsEndSection = V; }
 
-  std::optional<UniqueBBID> getBBID() const { return BBID; }
-
   /// Returns the section ID of this basic block.
   MBBSectionID getSectionID() const { return SectionID; }
-
-  /// Sets the fixed BBID of this basic block.
-  void setBBID(const UniqueBBID &V) {
-    assert(!BBID.has_value() && "Cannot change BBID.");
-    BBID = V;
-  }
 
   /// Sets the section ID for this basic block.
   void setSectionID(MBBSectionID V) { SectionID = V; }
@@ -990,28 +976,13 @@ public:
     std::vector<SparseBitVector<>> *LiveOutSets = nullptr;
   };
 
-  MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ, Pass &P,
-                    MachineDomTreeUpdater *MDTU = nullptr) {
-    return SplitCriticalEdge(Succ, &P, nullptr, MDTU);
-  }
-
-  MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ,
-                    MachineFunctionAnalysisManager &MFAM,
-                    MachineDomTreeUpdater *MDTU = nullptr) {
-    return SplitCriticalEdge(Succ, nullptr, &MFAM, MDTU);
-  }
-
-  // Helper method for new pass manager migration.
   LLVM_ABI MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ,
-                    const SplitCriticalEdgeAnalyses &Analyses,
+  SplitCriticalEdge(MachineBasicBlock *Succ, Pass &P,
                     MachineDomTreeUpdater *MDTU = nullptr);
 
   LLVM_ABI MachineBasicBlock *
-  SplitCriticalEdge(MachineBasicBlock *Succ, Pass *P,
-                    MachineFunctionAnalysisManager *MFAM,
+  SplitCriticalEdge(MachineBasicBlock *Succ,
+                    const SplitCriticalEdgeAnalyses &Analyses,
                     MachineDomTreeUpdater *MDTU = nullptr);
 
   /// Check if the edge between this block and the given successor \p

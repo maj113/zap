@@ -89,15 +89,10 @@ CGOPT(std::string, TrapFuncName)
 CGOPT(bool, UseCtors)
 CGOPT_EXP(bool, DataSections)
 CGOPT_EXP(bool, FunctionSections)
-CGOPT(bool, IgnoreXCOFFVisibility)
-CGOPT(bool, XCOFFTracebackTable)
-CGOPT(bool, EnableBBAddrMap)
-CGOPT(std::string, BBSections)
 CGOPT(unsigned, TLSSize)
 CGOPT_EXP(bool, EmulatedTLS)
 CGOPT_EXP(bool, EnableTLSDESC)
 CGOPT(bool, UniqueSectionNames)
-CGOPT(bool, UniqueBasicBlockSectionNames)
 CGOPT(bool, SeparateNamedSections)
 CGOPT(DebuggerKind, DebuggerTuningOpt)
 CGOPT(VectorLibrary, VectorLibrary)
@@ -108,10 +103,7 @@ CGOPT(bool, EmitCallSiteInfo)
 CGOPT(bool, EnableStaticDataPartitioning)
 CGOPT(bool, EnableDebugEntryValues)
 CGOPT(bool, ForceDwarfFrameSection)
-CGOPT(bool, XRayFunctionIndex)
 CGOPT(bool, DebugStrictDwarf)
-CGOPT(bool, JMCInstrument)
-CGOPT(bool, XCOFFReadOnlyPointers)
 CGOPT(codegen::SaveStatsMode, SaveStats)
 
 #define CGBINDOPT(NAME)                                                        \
@@ -142,15 +134,7 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
           clEnumValN(Reloc::PIC_, "pic",
                      "Fully relocatable, position independent code"),
           clEnumValN(Reloc::DynamicNoPIC, "dynamic-no-pic",
-                     "Relocatable external references, non-relocatable code"),
-          clEnumValN(
-              Reloc::ROPI, "ropi",
-              "Code and read-only data relocatable, accessed PC-relative"),
-          clEnumValN(
-              Reloc::RWPI, "rwpi",
-              "Read-write data relocatable, accessed relative to static base"),
-          clEnumValN(Reloc::ROPI_RWPI, "ropi-rwpi",
-                     "Combination of ropi and rwpi")));
+                     "Relocatable external references, non-relocatable code")));
   CGBINDOPT(RelocModel);
 
   static cl::opt<CodeModel::Model> CodeModel(
@@ -179,13 +163,8 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
                      "DWARF-like CFI based exception handling"),
           clEnumValN(ExceptionHandling::SjLj, "sjlj",
                      "SjLj exception handling"),
-          clEnumValN(ExceptionHandling::ARM, "arm", "ARM EHABI exceptions"),
           clEnumValN(ExceptionHandling::WinEH, "wineh",
-                     "Windows exception model"),
-          clEnumValN(ExceptionHandling::Wasm, "wasm",
-                     "WebAssembly exception handling"),
-          clEnumValN(ExceptionHandling::Emscripten, "emscripten",
-                     "Emscripten JavaScript-based exception handling")));
+                     "Windows exception model")));
   CGBINDOPT(ExceptionModel);
 
   static cl::opt<CodeGenFileType> FileType(
@@ -316,30 +295,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       cl::init(false));
   CGBINDOPT(FunctionSections);
 
-  static cl::opt<bool> IgnoreXCOFFVisibility(
-      "ignore-xcoff-visibility",
-      cl::desc("Not emit the visibility attribute for asm in AIX OS or give "
-               "all symbols 'unspecified' visibility in XCOFF object file"),
-      cl::init(false));
-  CGBINDOPT(IgnoreXCOFFVisibility);
-
-  static cl::opt<bool> XCOFFTracebackTable(
-      "xcoff-traceback-table", cl::desc("Emit the XCOFF traceback table"),
-      cl::init(true));
-  CGBINDOPT(XCOFFTracebackTable);
-
-  static cl::opt<bool> EnableBBAddrMap(
-      "basic-block-address-map",
-      cl::desc("Emit the basic block address map section"), cl::init(false));
-  CGBINDOPT(EnableBBAddrMap);
-
-  static cl::opt<std::string> BBSections(
-      "basic-block-sections",
-      cl::desc("Emit basic blocks into separate sections"),
-      cl::value_desc("all | <function list (file)> | labels | none"),
-      cl::init("none"));
-  CGBINDOPT(BBSections);
-
   static cl::opt<unsigned> TLSSize(
       "tls-size", cl::desc("Bit size of immediate TLS offsets"), cl::init(0));
   CGBINDOPT(TLSSize);
@@ -357,12 +312,6 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       "unique-section-names", cl::desc("Give unique names to every section"),
       cl::init(true));
   CGBINDOPT(UniqueSectionNames);
-
-  static cl::opt<bool> UniqueBasicBlockSectionNames(
-      "unique-basic-block-section-names",
-      cl::desc("Give unique names to every basic block section"),
-      cl::init(false));
-  CGBINDOPT(UniqueBasicBlockSectionNames);
 
   static cl::opt<bool> SeparateNamedSections(
       "separate-named-sections",
@@ -442,27 +391,9 @@ codegen::RegisterCodeGenFlags::RegisterCodeGenFlags() {
       cl::desc("Always emit a debug frame section."), cl::init(false));
   CGBINDOPT(ForceDwarfFrameSection);
 
-  static cl::opt<bool> XRayFunctionIndex("xray-function-index",
-                                         cl::desc("Emit xray_fn_idx section"),
-                                         cl::init(true));
-  CGBINDOPT(XRayFunctionIndex);
-
   static cl::opt<bool> DebugStrictDwarf(
       "strict-dwarf", cl::desc("use strict dwarf"), cl::init(false));
   CGBINDOPT(DebugStrictDwarf);
-
-  static cl::opt<bool> JMCInstrument(
-      "enable-jmc-instrument",
-      cl::desc("Instrument functions with a call to __CheckForDebuggerJustMyCode"),
-      cl::init(false));
-  CGBINDOPT(JMCInstrument);
-
-  static cl::opt<bool> XCOFFReadOnlyPointers(
-      "mxcoff-roptr",
-      cl::desc("When set to true, const objects with relocatable address "
-               "values are put into the RO data section."),
-      cl::init(false));
-  CGBINDOPT(XCOFFReadOnlyPointers);
 
   mc::RegisterMCToolOptions();
 }
@@ -492,25 +423,6 @@ codegen::RegisterSaveStatsFlag::RegisterSaveStatsFlag() {
   CGBINDOPT(SaveStats);
 }
 
-llvm::BasicBlockSection
-codegen::getBBSectionsMode(llvm::TargetOptions &Options) {
-  if (getBBSections() == "all")
-    return BasicBlockSection::All;
-  else if (getBBSections() == "none")
-    return BasicBlockSection::None;
-  else {
-    ErrorOr<std::unique_ptr<MemoryBuffer>> MBOrErr =
-        MemoryBuffer::getFile(getBBSections());
-    if (!MBOrErr) {
-      errs() << "Error loading basic block sections function list file: "
-             << MBOrErr.getError().message() << "\n";
-    } else {
-      Options.BBSectionsFuncListBuf = std::move(*MBOrErr);
-    }
-    return BasicBlockSection::List;
-  }
-}
-
 // Common utility function tightly tied to the options listed here. Initializes
 // a TargetOptions object with CodeGen options and returns it.
 TargetOptions
@@ -524,12 +436,7 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.DataSections =
       getExplicitDataSections().value_or(TheTriple.hasDefaultDataSections());
   Options.FunctionSections = getFunctionSections();
-  Options.IgnoreXCOFFVisibility = getIgnoreXCOFFVisibility();
-  Options.XCOFFTracebackTable = getXCOFFTracebackTable();
-  Options.BBAddrMap = getEnableBBAddrMap();
-  Options.BBSections = getBBSectionsMode(Options);
   Options.UniqueSectionNames = getUniqueSectionNames();
-  Options.UniqueBasicBlockSectionNames = getUniqueBasicBlockSectionNames();
   Options.SeparateNamedSections = getSeparateNamedSections();
   Options.TLSSize = getTLSSize();
   Options.EmulatedTLS =
@@ -544,11 +451,8 @@ codegen::getTargetOptions(const cl::LibraryOptionsContext &LibraryOptions,
   Options.EmitCallSiteInfo = getEmitCallSiteInfo();
   Options.EnableDebugEntryValues = getEnableDebugEntryValues();
   Options.ForceDwarfFrameSection = getForceDwarfFrameSection();
-  Options.XRayFunctionIndex = getXRayFunctionIndex();
   Options.DebugStrictDwarf = getDebugStrictDwarf();
   Options.LoopAlignment = BackendOpts.AlignLoops;
-  Options.JMCInstrument = getJMCInstrument();
-  Options.XCOFFReadOnlyPointers = getXCOFFReadOnlyPointers();
 
   Options.MCOptions = mc::getMCTargetOptions(LibraryOptions);
 

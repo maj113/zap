@@ -18,10 +18,8 @@
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/CodeGen/LazyMachineBlockFrequencyInfo.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetSchedule.h"
@@ -113,24 +111,6 @@ bool X86PadShortFunctionsLegacy::runOnMachineFunction(MachineFunction &MF) {
       [&]() {
         return &getAnalysis<LazyMachineBlockFrequencyInfoPass>().getBFI();
       });
-}
-
-PreservedAnalyses
-X86PadShortFunctionsPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  X86PadShortFunctionsImpl Impl;
-  bool Changed = Impl.runOnMachineFunction(
-      MF,
-      [&]() {
-        return MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-            .getCachedResult<ProfileSummaryAnalysis>(
-                *MF.getFunction().getParent());
-      },
-      [&]() { return &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF); });
-  return Changed ? getMachineFunctionPassPreservedAnalyses()
-                       .preserveSet<CFGAnalyses>()
-                 : PreservedAnalyses::all();
-  ;
 }
 
 /// runOnMachineFunction - Loop over all of the basic blocks, inserting

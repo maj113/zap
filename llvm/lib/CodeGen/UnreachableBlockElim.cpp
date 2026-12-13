@@ -19,7 +19,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/UnreachableBlockElim.h"
 #include "llvm/ADT/DepthFirstIterator.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -63,17 +62,6 @@ FunctionPass *llvm::createUnreachableBlockEliminationPass() {
   return new UnreachableBlockElimLegacyPass();
 }
 
-PreservedAnalyses UnreachableBlockElimPass::run(Function &F,
-                                                FunctionAnalysisManager &AM) {
-  bool Changed = llvm::EliminateUnreachableBlocks(F);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  PA.preserve<MachineBlockFrequencyAnalysis>();
-  return PA;
-}
-
 namespace {
 class UnreachableMachineBlockElim {
   MachineDominatorTree *MDT;
@@ -115,23 +103,6 @@ void UnreachableMachineBlockElimLegacy::getAnalysisUsage(
   AU.addPreserved<MachineBlockFrequencyInfoWrapperPass>();
   AU.addPreserved<MachineRegisterClassInfoWrapperPass>();
   MachineFunctionPass::getAnalysisUsage(AU);
-}
-
-PreservedAnalyses
-UnreachableMachineBlockElimPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &AM) {
-  auto *MDT = AM.getCachedResult<MachineDominatorTreeAnalysis>(MF);
-  auto *MPDT = AM.getCachedResult<MachinePostDominatorTreeAnalysis>(MF);
-  auto *MLI = AM.getCachedResult<MachineLoopAnalysis>(MF);
-
-  if (!UnreachableMachineBlockElim(MDT, MPDT, MLI).run(MF))
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses()
-      .preserve<MachineLoopAnalysis>()
-      .preserve<MachineDominatorTreeAnalysis>()
-      .preserve<MachinePostDominatorTreeAnalysis>()
-      .preserve<MachineBlockFrequencyAnalysis>();
 }
 
 bool UnreachableMachineBlockElimLegacy::runOnMachineFunction(

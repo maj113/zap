@@ -20,7 +20,6 @@
 #include "X86Subtarget.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
-#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -326,12 +325,3 @@ bool X86DynAllocaExpanderLegacy::runOnMachineFunction(MachineFunction &MF) {
   return X86DynAllocaExpander().run(MF);
 }
 
-PreservedAnalyses
-X86DynAllocaExpanderPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = X86DynAllocaExpander().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses().preserveSet<CFGAnalyses>();
-}

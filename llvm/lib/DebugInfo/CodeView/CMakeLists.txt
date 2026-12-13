@@ -27,11 +27,9 @@ add_llvm_component_library(LLVMDebugInfoCodeView
   RecordSerialization.cpp
   SimpleTypeSerializer.cpp
   StringsAndChecksums.cpp
-  SymbolDumper.cpp
   SymbolRecordHelpers.cpp
   SymbolRecordMapping.cpp
   SymbolSerializer.cpp
-  TypeDumpVisitor.cpp
   TypeIndex.cpp
   TypeIndexDiscovery.cpp
   TypeHashing.cpp

@@ -19,7 +19,6 @@
 #include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/ToolChain.h"
 #include "clang/Driver/Util.h"
-#include "clang/Driver/XRayArgs.h"
 #include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/STLExtras.h"
@@ -848,14 +847,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
     }
   }
 
-  // Pass an option to enable split machine functions.
-  if (auto *A = Args.getLastArg(options::OPT_fsplit_machine_functions,
-                                options::OPT_fno_split_machine_functions)) {
-    if (A->getOption().matches(options::OPT_fsplit_machine_functions))
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                           "-function-splitting=all"));
-  }
-
   if (auto *A =
           Args.getLastArg(options::OPT_fpartition_static_data_sections,
                           options::OPT_fno_partition_static_data_sections)) {
@@ -885,15 +876,6 @@ void tools::addLTOOptions(const ToolChain &ToolChain, const ArgList &Args,
       llvm::sys::path::append(Path, "default.profdata");
     CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) + ExtraDash +
                                          "cs-profile-path=" + Path));
-  }
-
-  // This controls whether or not we perform JustMyCode instrumentation.
-  if (Args.hasFlag(options::OPT_fjmc, options::OPT_fno_jmc, false)) {
-    if (ToolChain.getEffectiveTriple().isOSBinFormatELF())
-      CmdArgs.push_back(Args.MakeArgString(Twine(PluginOptPrefix) +
-                                           "-enable-jmc-instrument"));
-    else
-      D.Diag(clang::diag::warn_drv_fjmc_for_elf_only);
   }
 
   if (Args.hasFlag(options::OPT_femulated_tls, options::OPT_fno_emulated_tls,
@@ -1443,42 +1425,6 @@ bool tools::addSanitizerRuntimes(const ToolChain &TC, const ArgList &Args,
 
   return !StaticRuntimes.empty() || !NonWholeStaticRuntimes.empty() ||
          FuzzerNeedsSanitizerDeps;
-}
-
-bool tools::addXRayRuntime(const ToolChain&TC, const ArgList &Args, ArgStringList &CmdArgs) {
-  const XRayArgs &XRay = TC.getXRayArgs(Args);
-  if (Args.hasArg(options::OPT_shared)) {
-    if (XRay.needsXRayDSORt()) {
-      CmdArgs.push_back("--whole-archive");
-      CmdArgs.push_back(TC.getCompilerRTArgString(Args, "xray-dso"));
-      CmdArgs.push_back("--no-whole-archive");
-      return true;
-    }
-  } else if (XRay.needsXRayRt()) {
-    CmdArgs.push_back("--whole-archive");
-    CmdArgs.push_back(TC.getCompilerRTArgString(Args, "xray"));
-    for (const auto &Mode : XRay.modeList())
-      CmdArgs.push_back(TC.getCompilerRTArgString(Args, Mode));
-    CmdArgs.push_back("--no-whole-archive");
-    return true;
-  }
-
-  return false;
-}
-
-void tools::linkXRayRuntimeDeps(const ToolChain &TC,
-                                const llvm::opt::ArgList &Args,
-                                ArgStringList &CmdArgs) {
-  addAsNeededOption(TC, Args, CmdArgs, false);
-  CmdArgs.push_back("-lpthread");
-  if (!TC.getTriple().isOSOpenBSD())
-    CmdArgs.push_back("-lrt");
-  CmdArgs.push_back("-lm");
-
-  if (!TC.getTriple().isOSFreeBSD() &&
-      !TC.getTriple().isOSNetBSD() &&
-      !TC.getTriple().isOSOpenBSD())
-    CmdArgs.push_back("-ldl");
 }
 
 bool tools::areOptimizationsEnabled(const ArgList &Args) {
@@ -2239,23 +2185,6 @@ void tools::addMachineOutlinerArgs(const Driver &D,
 
       // Disable Pass in Pipeline
       addArg(Twine("-enable-machine-outliner=never"));
-    }
-  }
-}
-
-void tools::addSplitMachineFunctionsArgs(const Driver &D,
-                                         const llvm::opt::ArgList &Args,
-                                         llvm::opt::ArgStringList &CmdArgs,
-                                         const llvm::Triple &Triple) {
-  if (Arg *A = Args.getLastArg(options::OPT_fsplit_machine_functions,
-                               options::OPT_fno_split_machine_functions)) {
-    if (!A->getOption().matches(options::OPT_fno_split_machine_functions)) {
-      // This codegen pass is only available on x86 and AArch64 ELF targets.
-      if ((Triple.isX86() || Triple.isAArch64()) && Triple.isOSBinFormatELF())
-        A->render(Args, CmdArgs);
-      else
-        D.Diag(diag::err_drv_unsupported_opt_for_target)
-            << A->getAsString(Args) << Triple.getTriple();
     }
   }
 }

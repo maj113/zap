@@ -20,7 +20,6 @@
 // -verify-machineinstrs.
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineVerifier.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -50,7 +49,6 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/SlotIndexes.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
@@ -109,11 +107,6 @@ static bool hasPhysRegClassForType(const TargetRegisterInfo &TRI,
 }
 
 struct MachineVerifier {
-  MachineVerifier(MachineFunctionAnalysisManager &MFAM, const char *b,
-                  raw_ostream *OS, bool AbortOnError = true)
-      : MFAM(&MFAM), OS(OS ? *OS : nulls()), Banner(b),
-        ReportedErrs(AbortOnError) {}
-
   MachineVerifier(Pass *pass, const char *b, raw_ostream *OS,
                   bool AbortOnError = true)
       : PASS(pass), OS(OS ? *OS : nulls()), Banner(b),
@@ -128,7 +121,6 @@ struct MachineVerifier {
   /// \returns true if no problems were found.
   bool verify(const MachineFunction &MF);
 
-  MachineFunctionAnalysisManager *MFAM = nullptr;
   Pass *const PASS = nullptr;
   raw_ostream &OS;
   const char *Banner;
@@ -387,18 +379,6 @@ struct MachineVerifierLegacyPass : public MachineFunctionPass {
 
 } // end anonymous namespace
 
-PreservedAnalyses
-MachineVerifierPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  // Skip functions that have known verification problems.
-  // FIXME: Remove this mechanism when all problematic passes have been
-  // fixed.
-  if (MF.getProperties().hasFailsVerification())
-    return PreservedAnalyses::all();
-  MachineVerifier(MFAM, Banner.c_str(), &errs()).verify(MF);
-  return PreservedAnalyses::all();
-}
-
 char MachineVerifierLegacyPass::ID = 0;
 
 INITIALIZE_PASS(MachineVerifierLegacyPass, "machineverifier",
@@ -410,22 +390,12 @@ FunctionPass *llvm::createMachineVerifierPass(const std::string &Banner) {
 
 void llvm::verifyMachineFunction(const std::string &Banner,
                                  const MachineFunction &MF) {
-  // TODO: Use MFAM after porting below analyses.
-  // LiveIntervals *LiveInts;
-  // LiveStacks *LiveStks;
-  // SlotIndexes *Indexes;
   MachineVerifier(nullptr, Banner.c_str(), &errs()).verify(MF);
 }
 
 bool MachineFunction::verify(Pass *p, const char *Banner, raw_ostream *OS,
                              bool AbortOnError) const {
   return MachineVerifier(p, Banner, OS, AbortOnError).verify(*this);
-}
-
-bool MachineFunction::verify(MachineFunctionAnalysisManager &MFAM,
-                             const char *Banner, raw_ostream *OS,
-                             bool AbortOnError) const {
-  return MachineVerifier(MFAM, Banner, OS, AbortOnError).verify(*this);
 }
 
 bool MachineFunction::verify(LiveIntervals *LiveInts, SlotIndexes *Indexes,
@@ -474,12 +444,6 @@ bool MachineVerifier::verify(const MachineFunction &MF) {
     LiveStks = LSWrapper ? &LSWrapper->getLS() : nullptr;
     auto *SIWrapper = PASS->getAnalysisIfAvailable<SlotIndexesWrapperPass>();
     Indexes = SIWrapper ? &SIWrapper->getSI() : nullptr;
-  }
-  if (MFAM) {
-    MachineFunction &Func = const_cast<MachineFunction &>(MF);
-    LiveInts = MFAM->getCachedResult<LiveIntervalsAnalysis>(Func);
-    // TODO: LiveStks = MFAM->getCachedResult<LiveStacksAnalysis>(Func);
-    Indexes = MFAM->getCachedResult<SlotIndexesAnalysis>(Func);
   }
 
   verifySlotIndexes();
@@ -1197,50 +1161,6 @@ void MachineVerifier::visitMachineInstrBefore(const MachineInstr *MI) {
 
     break;
   }
-  case TargetOpcode::STATEPOINT: {
-    StatepointOpers SO(MI);
-    if (!MI->getOperand(SO.getIDPos()).isImm() ||
-        !MI->getOperand(SO.getNBytesPos()).isImm() ||
-        !MI->getOperand(SO.getNCallArgsPos()).isImm()) {
-      report("meta operands to STATEPOINT not constant!", MI);
-      break;
-    }
-
-    auto VerifyStackMapConstant = [&](unsigned Offset) {
-      if (Offset >= MI->getNumOperands()) {
-        report("stack map constant to STATEPOINT is out of range!", MI);
-        return;
-      }
-      if (!MI->getOperand(Offset - 1).isImm() ||
-          MI->getOperand(Offset - 1).getImm() != StackMaps::ConstantOp ||
-          !MI->getOperand(Offset).isImm())
-        report("stack map constant to STATEPOINT not well formed!", MI);
-    };
-    VerifyStackMapConstant(SO.getCCIdx());
-    VerifyStackMapConstant(SO.getFlagsIdx());
-    VerifyStackMapConstant(SO.getNumDeoptArgsIdx());
-    VerifyStackMapConstant(SO.getNumGCPtrIdx());
-    VerifyStackMapConstant(SO.getNumAllocaIdx());
-    VerifyStackMapConstant(SO.getNumGcMapEntriesIdx());
-
-    // Verify that all explicit statepoint defs are tied to gc operands as
-    // they are expected to be a relocation of gc operands.
-    unsigned FirstGCPtrIdx = SO.getFirstGCPtrIdx();
-    unsigned LastGCPtrIdx = SO.getNumAllocaIdx() - 2;
-    for (unsigned Idx = 0; Idx < MI->getNumDefs(); Idx++) {
-      unsigned UseOpIdx;
-      if (!MI->isRegTiedToUseOperand(Idx, &UseOpIdx)) {
-        report("STATEPOINT defs expected to be tied", MI);
-        break;
-      }
-      if (UseOpIdx < FirstGCPtrIdx || UseOpIdx > LastGCPtrIdx) {
-        report("STATEPOINT def tied to non-gc operand", MI);
-        break;
-      }
-    }
-
-    // TODO: verify we have properly encoded deopt arguments
-  } break;
   case TargetOpcode::INSERT_SUBREG: {
     unsigned InsertedSize;
     if (unsigned SubIdx = MI->getOperand(2).getSubReg())
@@ -1292,8 +1212,6 @@ MachineVerifier::visitMachineOperand(const MachineOperand *MO, unsigned MONum) {
   const MachineInstr *MI = MO->getParent();
   const MCInstrDesc &MCID = MI->getDesc();
   unsigned NumDefs = MCID.getNumDefs();
-  if (MCID.getOpcode() == TargetOpcode::PATCHPOINT)
-    NumDefs = (MONum == 0 && MO->isReg()) ? NumDefs : 0;
 
   // The first MCID.NumDefs operands must be explicit register defines
   if (MONum < NumDefs) {

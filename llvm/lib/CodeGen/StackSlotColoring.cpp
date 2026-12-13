@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/StackSlotColoring.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
@@ -575,22 +574,3 @@ bool StackSlotColoringLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.run(MF);
 }
 
-PreservedAnalyses
-StackSlotColoringPass::run(MachineFunction &MF,
-                           MachineFunctionAnalysisManager &MFAM) {
-  LiveStacks *LS = &MFAM.getResult<LiveStacksAnalysis>(MF);
-  MachineBlockFrequencyInfo *MBFI =
-      &MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  SlotIndexes *Indexes = &MFAM.getResult<SlotIndexesAnalysis>(MF);
-  StackSlotColoring Impl(MF, LS, MBFI, Indexes);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<SlotIndexesAnalysis>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<LiveDebugVariablesAnalysis>();
-  return PA;
-}

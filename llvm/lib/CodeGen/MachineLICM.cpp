@@ -15,7 +15,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineLICM.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
@@ -131,7 +130,6 @@ namespace {
     bool PreRegAlloc = false;
     bool HasProfileData = false;
     Pass *LegacyPass;
-    MachineFunctionAnalysisManager *MFAM;
 
     // Various analyses that we use...
     AliasAnalysis *AA = nullptr;               // Alias analysis info.
@@ -182,13 +180,8 @@ namespace {
     SmallDenseMap<MachineLoop *, bool> GuaranteedToExecute;
 
   public:
-    MachineLICMImpl(bool PreRegAlloc, Pass *LegacyPass,
-                    MachineFunctionAnalysisManager *MFAM)
-        : PreRegAlloc(PreRegAlloc), LegacyPass(LegacyPass), MFAM(MFAM) {
-      assert((LegacyPass || MFAM) && "LegacyPass or MFAM must be provided");
-      assert(!(LegacyPass && MFAM) &&
-             "LegacyPass and MFAM cannot be provided at the same time");
-    }
+    MachineLICMImpl(bool PreRegAlloc, Pass *LegacyPass)
+        : PreRegAlloc(PreRegAlloc), LegacyPass(LegacyPass) {}
 
     bool run(MachineFunction &MF);
 
@@ -353,32 +346,20 @@ bool MachineLICMBase::runOnMachineFunction(MachineFunction &MF) {
   if (skipFunction(MF.getFunction()))
     return false;
 
-  MachineLICMImpl Impl(PreRegAlloc, this, nullptr);
+  MachineLICMImpl Impl(PreRegAlloc, this);
   return Impl.run(MF);
 }
 
-#define GET_RESULT(RESULT, GETTER, INFIX)                                      \
-  ((LegacyPass)                                                                \
-       ? &LegacyPass->getAnalysis<RESULT##INFIX##WrapperPass>().GETTER()       \
-       : &MFAM->getResult<RESULT##Analysis>(MF))
-
 bool MachineLICMImpl::run(MachineFunction &MF) {
-  AA = MFAM != nullptr
-           ? &MFAM->getResult<FunctionAnalysisManagerMachineFunctionProxy>(MF)
-                  .getManager()
-                  .getResult<AAManager>(MF.getFunction())
-           : &LegacyPass->getAnalysis<AAResultsWrapperPass>().getAAResults();
-
+  AA = &LegacyPass->getAnalysis<AAResultsWrapperPass>().getAAResults();
   RegClassInfo =
-      MFAM != nullptr
-          ? &MFAM->getResult<MachineRegisterClassAnalysis>(MF)
-          : &LegacyPass->getAnalysis<MachineRegisterClassInfoWrapperPass>()
-                 .getRCI();
+      &LegacyPass->getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
 
-  MachineDomTreeUpdater DTU(GET_RESULT(MachineDominatorTree, getDomTree, ),
-                            MachineDomTreeUpdater::UpdateStrategy::Lazy);
+  MachineDomTreeUpdater DTU(
+      &LegacyPass->getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree(),
+      MachineDomTreeUpdater::UpdateStrategy::Lazy);
   MDTU = &DTU;
-  MLI = GET_RESULT(MachineLoop, getLI, Info);
+  MLI = &LegacyPass->getAnalysis<MachineLoopInfoWrapperPass>().getLI();
 
   Changed = FirstInLoop = false;
   const TargetSubtargetInfo &ST = MF.getSubtarget();
@@ -393,10 +374,8 @@ bool MachineLICMImpl::run(MachineFunction &MF) {
 
   if (DisableHoistingToHotterBlocks == UseBFI::All ||
       (DisableHoistingToHotterBlocks == UseBFI::PGO && HasProfileData))
-    MBFI = LegacyPass
-               ? &LegacyPass->getAnalysis<LazyMachineBlockFrequencyInfoPass>()
-                      .getBFI()
-               : &MFAM->getResult<MachineBlockFrequencyAnalysis>(MF);
+    MBFI = &LegacyPass->getAnalysis<LazyMachineBlockFrequencyInfoPass>()
+                .getBFI();
 
   if (PreRegAlloc)
     LLVM_DEBUG(dbgs() << "******** Pre-regalloc Machine LICM: ");
@@ -1727,17 +1706,3 @@ bool MachineLICMImpl::isTgtHotterThanSrc(MachineBasicBlock *SrcBlock,
   return Ratio > BlockFrequencyRatioThreshold;
 }
 
-template <typename DerivedT, bool PreRegAlloc>
-PreservedAnalyses MachineLICMBasePass<DerivedT, PreRegAlloc>::run(
-    MachineFunction &MF, MachineFunctionAnalysisManager &MFAM) {
-  bool Changed = MachineLICMImpl(PreRegAlloc, nullptr, &MFAM).run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserve<MachineLoopAnalysis>();
-  PA.preserve<MachineDominatorTreeAnalysis>();
-  return PA;
-}
-
-template class llvm::MachineLICMBasePass<EarlyMachineLICMPass, true>;
-template class llvm::MachineLICMBasePass<MachineLICMPass, false>;

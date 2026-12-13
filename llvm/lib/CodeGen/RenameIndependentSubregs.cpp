@@ -26,7 +26,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RenameIndependentSubregs.h"
 #include "LiveRangeUtils.h"
 #include "PHIEliminationUtils.h"
 #include "llvm/CodeGen/LiveInterval.h"
@@ -410,19 +409,6 @@ void RenameIndependentSubregs::computeMainRangesFixFlags(
     // liveness in the program IR.
     LIS->shrinkToUses(&LI);
   }
-}
-
-PreservedAnalyses
-RenameIndependentSubregsPass::run(MachineFunction &MF,
-                                  MachineFunctionAnalysisManager &MFAM) {
-  auto &LIS = MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  if (!RenameIndependentSubregs(&LIS).run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  return PA;
 }
 
 bool RenameIndependentSubregsLegacy::runOnMachineFunction(MachineFunction &MF) {

@@ -59,7 +59,6 @@
 #include "llvm/CodeGen/MachineModuleInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -615,137 +614,6 @@ bool FastISel::selectGetElementPtr(const User *I) {
   return true;
 }
 
-bool FastISel::addStackMapLiveVars(SmallVectorImpl<MachineOperand> &Ops,
-                                   const CallInst *CI, unsigned StartIdx) {
-  for (unsigned i = StartIdx, e = CI->arg_size(); i != e; ++i) {
-    Value *Val = CI->getArgOperand(i);
-    // Check for constants and encode them with a StackMaps::ConstantOp prefix.
-    if (const auto *C = dyn_cast<ConstantInt>(Val)) {
-      Ops.push_back(MachineOperand::CreateImm(StackMaps::ConstantOp));
-      Ops.push_back(MachineOperand::CreateImm(C->getSExtValue()));
-    } else if (isa<ConstantPointerNull>(Val)) {
-      Ops.push_back(MachineOperand::CreateImm(StackMaps::ConstantOp));
-      Ops.push_back(MachineOperand::CreateImm(0));
-    } else if (auto *AI = dyn_cast<AllocaInst>(Val)) {
-      // Values coming from a stack location also require a special encoding,
-      // but that is added later on by the target specific frame index
-      // elimination implementation.
-      auto SI = FuncInfo.StaticAllocaMap.find(AI);
-      if (SI != FuncInfo.StaticAllocaMap.end())
-        Ops.push_back(MachineOperand::CreateFI(SI->second));
-      else
-        return false;
-    } else {
-      Register Reg = getRegForValue(Val);
-      if (!Reg)
-        return false;
-      Ops.push_back(MachineOperand::CreateReg(Reg, /*isDef=*/false));
-    }
-  }
-  return true;
-}
-
-bool FastISel::selectStackmap(const CallInst *I) {
-  // void @llvm.experimental.stackmap(i64 <id>, i32 <numShadowBytes>,
-  //                                  [live variables...])
-  assert(I->getCalledFunction()->getReturnType()->isVoidTy() &&
-         "Stackmap cannot return a value.");
-
-  // The stackmap intrinsic only records the live variables (the arguments
-  // passed to it) and emits NOPS (if requested). Unlike the patchpoint
-  // intrinsic, this won't be lowered to a function call. This means we don't
-  // have to worry about calling conventions and target-specific lowering code.
-  // Instead we perform the call lowering right here.
-  //
-  // CALLSEQ_START(0, 0...)
-  // STACKMAP(id, nbytes, ...)
-  // CALLSEQ_END(0, 0)
-  //
-  SmallVector<MachineOperand, 32> Ops;
-
-  // Add the <id> and <numBytes> constants.
-  assert(isa<ConstantInt>(I->getOperand(PatchPointOpers::IDPos)) &&
-         "Expected a constant integer.");
-  const auto *ID = cast<ConstantInt>(I->getOperand(PatchPointOpers::IDPos));
-  Ops.push_back(MachineOperand::CreateImm(ID->getZExtValue()));
-
-  assert(isa<ConstantInt>(I->getOperand(PatchPointOpers::NBytesPos)) &&
-         "Expected a constant integer.");
-  const auto *NumBytes =
-      cast<ConstantInt>(I->getOperand(PatchPointOpers::NBytesPos));
-  Ops.push_back(MachineOperand::CreateImm(NumBytes->getZExtValue()));
-
-  // Push live variables for the stack map (skipping the first two arguments
-  // <id> and <numBytes>).
-  if (!addStackMapLiveVars(Ops, I, 2))
-    return false;
-
-  // We are not adding any register mask info here, because the stackmap doesn't
-  // clobber anything.
-
-  // Add scratch registers as implicit def and early clobber.
-  CallingConv::ID CC = I->getCallingConv();
-  const MCPhysReg *ScratchRegs = TLI.getScratchRegisters(CC);
-  for (unsigned i = 0; ScratchRegs[i]; ++i)
-    Ops.push_back(MachineOperand::CreateReg(
-        ScratchRegs[i], /*isDef=*/true, /*isImp=*/true, /*isKill=*/false,
-        /*isDead=*/false, /*isUndef=*/false, /*isEarlyClobber=*/true));
-
-  // Issue CALLSEQ_START
-  unsigned AdjStackDown = TII.getCallFrameSetupOpcode();
-  auto Builder =
-      BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(AdjStackDown));
-  const MCInstrDesc &MCID = Builder.getInstr()->getDesc();
-  for (unsigned I = 0, E = MCID.getNumOperands(); I < E; ++I)
-    Builder.addImm(0);
-
-  // Issue STACKMAP.
-  MachineInstrBuilder MIB = BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-                                    TII.get(TargetOpcode::STACKMAP));
-  for (auto const &MO : Ops)
-    MIB.add(MO);
-
-  // Issue CALLSEQ_END
-  unsigned AdjStackUp = TII.getCallFrameDestroyOpcode();
-  BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD, TII.get(AdjStackUp))
-      .addImm(0)
-      .addImm(0);
-
-  // Inform the Frame Information that we have a stackmap in this function.
-  FuncInfo.MF->getFrameInfo().setHasStackMap();
-
-  return true;
-}
-
-/// Lower an argument list according to the target calling convention.
-///
-/// This is a helper for lowering intrinsics that follow a target calling
-/// convention or require stack pointer adjustment. Only a subset of the
-/// intrinsic's operands need to participate in the calling convention.
-bool FastISel::lowerCallOperands(const CallInst *CI, unsigned ArgIdx,
-                                 unsigned NumArgs, const Value *Callee,
-                                 bool ForceRetVoidTy, CallLoweringInfo &CLI) {
-  ArgListTy Args;
-  Args.reserve(NumArgs);
-
-  // Populate the argument list.
-  for (unsigned ArgI = ArgIdx, ArgE = ArgIdx + NumArgs; ArgI != ArgE; ++ArgI) {
-    Value *V = CI->getOperand(ArgI);
-
-    assert(!V->getType()->isEmptyTy() && "Empty type passed to intrinsic.");
-
-    ArgListEntry Entry(V);
-    Entry.setAttributes(CI, ArgI);
-    Args.push_back(Entry);
-  }
-
-  Type *RetTy = ForceRetVoidTy ? Type::getVoidTy(CI->getType()->getContext())
-                               : CI->getType();
-  CLI.setCallee(CI->getCallingConv(), RetTy, Callee, std::move(Args), NumArgs);
-
-  return lowerCallTo(CLI);
-}
-
 FastISel::CallLoweringInfo &FastISel::CallLoweringInfo::setCallee(
     const DataLayout &DL, MCContext &Ctx, CallingConv::ID CC, Type *ResultTy,
     StringRef Target, ArgListTy &&ArgsList, unsigned FixedArgs) {
@@ -753,193 +621,6 @@ FastISel::CallLoweringInfo &FastISel::CallLoweringInfo::setCallee(
   Mangler::getNameWithPrefix(MangledName, Target, DL);
   MCSymbol *Sym = Ctx.getOrCreateSymbol(MangledName);
   return setCallee(CC, ResultTy, Sym, std::move(ArgsList), FixedArgs);
-}
-
-bool FastISel::selectPatchpoint(const CallInst *I) {
-  // <ty> @llvm.experimental.patchpoint.<ty>(i64 <id>,
-  //                                         i32 <numBytes>,
-  //                                         i8* <target>,
-  //                                         i32 <numArgs>,
-  //                                         [Args...],
-  //                                         [live variables...])
-  CallingConv::ID CC = I->getCallingConv();
-  bool IsAnyRegCC = CC == CallingConv::AnyReg;
-  bool HasDef = !I->getType()->isVoidTy();
-  Value *Callee = I->getOperand(PatchPointOpers::TargetPos)->stripPointerCasts();
-
-  // Check if we can lower the return type when using anyregcc.
-  MVT ValueType;
-  if (IsAnyRegCC && HasDef) {
-    ValueType = TLI.getSimpleValueType(DL, I->getType(), /*AllowUnknown=*/true);
-    if (ValueType == MVT::Other)
-      return false;
-  }
-
-  // Get the real number of arguments participating in the call <numArgs>
-  assert(isa<ConstantInt>(I->getOperand(PatchPointOpers::NArgPos)) &&
-         "Expected a constant integer.");
-  const auto *NumArgsVal =
-      cast<ConstantInt>(I->getOperand(PatchPointOpers::NArgPos));
-  unsigned NumArgs = NumArgsVal->getZExtValue();
-
-  // Skip the four meta args: <id>, <numNopBytes>, <target>, <numArgs>
-  // This includes all meta-operands up to but not including CC.
-  unsigned NumMetaOpers = PatchPointOpers::CCPos;
-  assert(I->arg_size() >= NumMetaOpers + NumArgs &&
-         "Not enough arguments provided to the patchpoint intrinsic");
-
-  // For AnyRegCC the arguments are lowered later on manually.
-  unsigned NumCallArgs = IsAnyRegCC ? 0 : NumArgs;
-  CallLoweringInfo CLI;
-  CLI.setIsPatchPoint();
-  if (!lowerCallOperands(I, NumMetaOpers, NumCallArgs, Callee, IsAnyRegCC, CLI))
-    return false;
-
-  assert(CLI.Call && "No call instruction specified.");
-
-  SmallVector<MachineOperand, 32> Ops;
-
-  // Add an explicit result reg if we use the anyreg calling convention.
-  if (IsAnyRegCC && HasDef) {
-    assert(CLI.NumResultRegs == 0 && "Unexpected result register.");
-    assert(ValueType.isValid());
-    CLI.ResultReg = createResultReg(TLI.getRegClassFor(ValueType));
-    CLI.NumResultRegs = 1;
-    Ops.push_back(MachineOperand::CreateReg(CLI.ResultReg, /*isDef=*/true));
-  }
-
-  // Add the <id> and <numBytes> constants.
-  assert(isa<ConstantInt>(I->getOperand(PatchPointOpers::IDPos)) &&
-         "Expected a constant integer.");
-  const auto *ID = cast<ConstantInt>(I->getOperand(PatchPointOpers::IDPos));
-  Ops.push_back(MachineOperand::CreateImm(ID->getZExtValue()));
-
-  assert(isa<ConstantInt>(I->getOperand(PatchPointOpers::NBytesPos)) &&
-         "Expected a constant integer.");
-  const auto *NumBytes =
-      cast<ConstantInt>(I->getOperand(PatchPointOpers::NBytesPos));
-  Ops.push_back(MachineOperand::CreateImm(NumBytes->getZExtValue()));
-
-  // Add the call target.
-  if (const auto *C = dyn_cast<IntToPtrInst>(Callee)) {
-    uint64_t CalleeConstAddr =
-      cast<ConstantInt>(C->getOperand(0))->getZExtValue();
-    Ops.push_back(MachineOperand::CreateImm(CalleeConstAddr));
-  } else if (const auto *C = dyn_cast<ConstantExpr>(Callee)) {
-    if (C->getOpcode() == Instruction::IntToPtr) {
-      uint64_t CalleeConstAddr =
-        cast<ConstantInt>(C->getOperand(0))->getZExtValue();
-      Ops.push_back(MachineOperand::CreateImm(CalleeConstAddr));
-    } else
-      llvm_unreachable("Unsupported ConstantExpr.");
-  } else if (const auto *GV = dyn_cast<GlobalValue>(Callee)) {
-    Ops.push_back(MachineOperand::CreateGA(GV, 0));
-  } else if (isa<ConstantPointerNull>(Callee))
-    Ops.push_back(MachineOperand::CreateImm(0));
-  else
-    llvm_unreachable("Unsupported callee address.");
-
-  // Adjust <numArgs> to account for any arguments that have been passed on
-  // the stack instead.
-  unsigned NumCallRegArgs = IsAnyRegCC ? NumArgs : CLI.OutRegs.size();
-  Ops.push_back(MachineOperand::CreateImm(NumCallRegArgs));
-
-  // Add the calling convention
-  Ops.push_back(MachineOperand::CreateImm((unsigned)CC));
-
-  // Add the arguments we omitted previously. The register allocator should
-  // place these in any free register.
-  if (IsAnyRegCC) {
-    for (unsigned i = NumMetaOpers, e = NumMetaOpers + NumArgs; i != e; ++i) {
-      Register Reg = getRegForValue(I->getArgOperand(i));
-      if (!Reg)
-        return false;
-      Ops.push_back(MachineOperand::CreateReg(Reg, /*isDef=*/false));
-    }
-  }
-
-  // Push the arguments from the call instruction.
-  for (auto Reg : CLI.OutRegs)
-    Ops.push_back(MachineOperand::CreateReg(Reg, /*isDef=*/false));
-
-  // Push live variables for the stack map.
-  if (!addStackMapLiveVars(Ops, I, NumMetaOpers + NumArgs))
-    return false;
-
-  // Push the register mask info.
-  Ops.push_back(MachineOperand::CreateRegMask(
-      TRI.getCallPreservedMask(*FuncInfo.MF, CC)));
-
-  // Add scratch registers as implicit def and early clobber.
-  const MCPhysReg *ScratchRegs = TLI.getScratchRegisters(CC);
-  for (unsigned i = 0; ScratchRegs[i]; ++i)
-    Ops.push_back(MachineOperand::CreateReg(
-        ScratchRegs[i], /*isDef=*/true, /*isImp=*/true, /*isKill=*/false,
-        /*isDead=*/false, /*isUndef=*/false, /*isEarlyClobber=*/true));
-
-  // Add implicit defs (return values).
-  for (auto Reg : CLI.InRegs)
-    Ops.push_back(MachineOperand::CreateReg(Reg, /*isDef=*/true,
-                                            /*isImp=*/true));
-
-  // Insert the patchpoint instruction before the call generated by the target.
-  MachineInstrBuilder MIB = BuildMI(*FuncInfo.MBB, CLI.Call, MIMD,
-                                    TII.get(TargetOpcode::PATCHPOINT));
-
-  for (auto &MO : Ops)
-    MIB.add(MO);
-
-  MIB->setPhysRegsDeadExcept(CLI.InRegs, TRI);
-
-  // Delete the original call instruction.
-  CLI.Call->eraseFromParent();
-
-  // Inform the Frame Information that we have a patchpoint in this function.
-  FuncInfo.MF->getFrameInfo().setHasPatchPoint();
-
-  if (CLI.NumResultRegs)
-    updateValueMap(I, CLI.ResultReg, CLI.NumResultRegs);
-  return true;
-}
-
-bool FastISel::selectXRayCustomEvent(const CallInst *I) {
-  const auto &Triple = TM.getTargetTriple();
-  if (Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64)
-    return true; // don't do anything to this instruction.
-  SmallVector<MachineOperand, 8> Ops;
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(0)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(1)),
-                                          /*isDef=*/false));
-  MachineInstrBuilder MIB =
-      BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-              TII.get(TargetOpcode::PATCHABLE_EVENT_CALL));
-  for (auto &MO : Ops)
-    MIB.add(MO);
-
-  // Insert the Patchable Event Call instruction, that gets lowered properly.
-  return true;
-}
-
-bool FastISel::selectXRayTypedEvent(const CallInst *I) {
-  const auto &Triple = TM.getTargetTriple();
-  if (Triple.isAArch64(64) && Triple.getArch() != Triple::x86_64)
-    return true; // don't do anything to this instruction.
-  SmallVector<MachineOperand, 8> Ops;
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(0)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(1)),
-                                          /*isDef=*/false));
-  Ops.push_back(MachineOperand::CreateReg(getRegForValue(I->getArgOperand(2)),
-                                          /*isDef=*/false));
-  MachineInstrBuilder MIB =
-      BuildMI(*FuncInfo.MBB, FuncInfo.InsertPt, MIMD,
-              TII.get(TargetOpcode::PATCHABLE_TYPED_EVENT_CALL));
-  for (auto &MO : Ops)
-    MIB.add(MO);
-
-  // Insert the Patchable Typed Event Call instruction, that gets lowered properly.
-  return true;
 }
 
 /// Returns an AttributeList representing the attributes applied to the return
@@ -1048,8 +729,6 @@ bool FastISel::lowerCallTo(CallLoweringInfo &CLI) {
       Flags.setSwiftSelf();
     if (Arg.IsSwiftAsync)
       Flags.setSwiftAsync();
-    if (Arg.IsSwiftError)
-      Flags.setSwiftError();
     if (Arg.IsCFGuardTarget)
       Flags.setCFGuardTarget();
     if (Arg.IsByVal)
@@ -1429,16 +1108,6 @@ bool FastISel::selectIntrinsicCall(const IntrinsicInst *II) {
           .addReg(Reg);
     return true;
   }
-  case Intrinsic::experimental_stackmap:
-    return selectStackmap(II);
-  case Intrinsic::experimental_patchpoint_void:
-  case Intrinsic::experimental_patchpoint:
-    return selectPatchpoint(II);
-
-  case Intrinsic::xray_customevent:
-    return selectXRayCustomEvent(II);
-  case Intrinsic::xray_typedevent:
-    return selectXRayTypedEvent(II);
   }
 
   return fastLowerIntrinsicCall(II);
@@ -1814,14 +1483,6 @@ bool FastISel::selectOperator(const User *I, unsigned Opcode) {
     return false;
 
   case Instruction::Call:
-    // On AIX, normal call lowering uses the DAG-ISEL path currently so that the
-    // callee of the direct function call instruction will be mapped to the
-    // symbol for the function's entry point, which is distinct from the
-    // function descriptor symbol. The latter is the symbol whose XCOFF symbol
-    // name is the C-linkage name of the source level function.
-    // But fast isel still has the ability to do selection for intrinsics.
-    if (TM.getTargetTriple().isOSAIX() && !isa<IntrinsicInst>(I))
-      return false;
     return selectCall(I);
 
   case Instruction::BitCast:
@@ -2231,11 +1892,6 @@ bool FastISel::tryToFoldLoad(const LoadInst *LI, const Instruction *FoldInst) {
   // Don't try to fold ordered loads.  Target has to deal with alignment
   // constraints and synchronization.
   if (!LI->isUnordered())
-    return false;
-
-  // Where the target supports swifterror, the value lives in a register, so a
-  // load from it can't become a memory operand.
-  if (TLI.supportSwiftError() && LI->getPointerOperand()->isSwiftError())
     return false;
 
   // Figure out which vreg this is going into.  If there is no assigned vreg yet

@@ -573,13 +573,3 @@ bool AArch64PointerAuthLegacy::runOnMachineFunction(MachineFunction &MF) {
   return AArch64PointerAuthImpl().run(MF);
 }
 
-PreservedAnalyses
-AArch64PointerAuthPass::run(MachineFunction &MF,
-                            MachineFunctionAnalysisManager &MFAM) {
-  const bool Changed = AArch64PointerAuthImpl().run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
-}

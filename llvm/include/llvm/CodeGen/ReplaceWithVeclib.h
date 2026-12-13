@@ -21,9 +21,6 @@
 
 namespace llvm {
 class Function;
-struct ReplaceWithVeclib : public RequiredPassInfoMixin<ReplaceWithVeclib> {
-  LLVM_ABI PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
-};
 
 // Legacy pass
 struct LLVM_ABI ReplaceWithVeclibLegacy : public FunctionPass {

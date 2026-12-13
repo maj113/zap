@@ -189,10 +189,6 @@ void DeadLaneDetector::transferDefinedLanesStep(const MachineOperand &Use,
   const MachineInstr &MI = *Use.getParent();
   if (MI.getDesc().getNumDefs() != 1)
     return;
-  // FIXME: PATCHPOINT instructions announce a Def that does not always exist,
-  // they really need to be modeled differently!
-  if (MI.getOpcode() == TargetOpcode::PATCHPOINT)
-    return;
   const MachineOperand &Def = *MI.defs().begin();
   Register DefReg = Def.getReg();
   if (!DefReg.isVirtual())
@@ -535,16 +531,6 @@ DetectDeadLanes::modifySubRegisterOperandStatus(const DeadLaneDetector &DLD,
   }
 
   return std::make_pair(Changed, Again);
-}
-
-PreservedAnalyses
-DetectDeadLanesPass::run(MachineFunction &MF,
-                         MachineFunctionAnalysisManager &MFAM) {
-  if (!DetectDeadLanes().run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool DetectDeadLanes::run(MachineFunction &MF) {

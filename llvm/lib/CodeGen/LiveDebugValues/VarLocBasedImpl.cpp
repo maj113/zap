@@ -230,14 +230,6 @@ struct LocIndex {
   static constexpr u32_location_t kEntryValueBackupLocation =
       kFirstInvalidRegLocation + 1;
 
-  /// A special location reserved for VarLocs with locations of kind
-  /// WasmLocKind.
-  /// TODO Placing all Wasm target index locations in this single kWasmLocation
-  /// may cause slowdown in compilation time in very large functions. Consider
-  /// giving a each target index/offset pair its own u32_location_t if this
-  /// becomes a problem.
-  static constexpr u32_location_t kWasmLocation = kFirstInvalidRegLocation + 2;
-
   /// The first location that is reserved for VarLocs with locations of kind
   /// VirtualRegisterKind.
   static constexpr u32_location_t kFirstVirtualRegLocation = 1 << 31;
@@ -311,21 +303,6 @@ private:
       }
     };
 
-    // Target indices used for wasm-specific locations.
-    struct WasmLoc {
-      // One of TargetIndex values defined in WebAssembly.h. We deal with
-      // local-related TargetIndex in this analysis (TI_LOCAL and
-      // TI_LOCAL_INDIRECT). Stack operands (TI_OPERAND_STACK) will be handled
-      // separately WebAssemblyDebugFixup pass, and we don't associate debug
-      // info with values in global operands (TI_GLOBAL_RELOC) at the moment.
-      int Index;
-      int64_t Offset;
-      bool operator==(const WasmLoc &Other) const {
-        return Index == Other.Index && Offset == Other.Offset;
-      }
-      bool operator!=(const WasmLoc &Other) const { return !(*this == Other); }
-    };
-
     struct GlobalAddr {
       const GlobalValue *GV;
       int64_t Offset;
@@ -349,7 +326,6 @@ private:
       RegisterKind,
       SpillLocKind,
       ImmediateKind,
-      WasmLocKind,
       GlobalAddrKind
     };
 
@@ -369,13 +345,12 @@ private:
       int64_t Immediate;
       const ConstantFP *FPImm;
       const ConstantInt *CImm;
-      WasmLoc WasmLocation;
       GlobalAddr GlobalAddress;
       MachineLocValue() : Hash(0) {}
     };
 
     /// A single machine location; its Kind is a register, a spill location, an
-    /// immediate value, a WebAssembly local, or the address of a global.
+    /// immediate value, or the address of a global.
     /// If the VarLoc is not a NonEntryValueKind, then it will use only a
     /// single MachineLoc of RegisterKind.
     struct MachineLoc {
@@ -387,8 +362,6 @@ private:
         switch (Kind) {
         case MachineLocKind::SpillLocKind:
           return Value.SpillLocation == Other.Value.SpillLocation;
-        case MachineLocKind::WasmLocKind:
-          return Value.WasmLocation == Other.Value.WasmLocation;
         case MachineLocKind::GlobalAddrKind:
           return Value.GlobalAddress == Other.Value.GlobalAddress;
         case MachineLocKind::RegisterKind:
@@ -414,10 +387,6 @@ private:
                      Other.Value.SpillLocation.SpillBase,
                      Other.Value.SpillLocation.SpillOffset.getFixed(),
                      Other.Value.SpillLocation.SpillOffset.getScalable());
-        case MachineLocKind::WasmLocKind:
-          return std::tie(Value.WasmLocation.Index, Value.WasmLocation.Offset) <
-                 std::tie(Other.Value.WasmLocation.Index,
-                          Other.Value.WasmLocation.Offset);
         case MachineLocKind::GlobalAddrKind:
           return std::tie(Value.GlobalAddress.GV, Value.GlobalAddress.Offset) <
                  std::tie(Other.Value.GlobalAddress.GV,
@@ -484,9 +453,6 @@ private:
       } else if (Op.isCImm()) {
         Kind = MachineLocKind::ImmediateKind;
         Loc.CImm = Op.getCImm();
-      } else if (Op.isTargetIndex()) {
-        Kind = MachineLocKind::WasmLocKind;
-        Loc.WasmLocation = {Op.getIndex(), Op.getOffset()};
       } else if (Op.isGlobal()) {
         Kind = MachineLocKind::GlobalAddrKind;
         Loc.GlobalAddress = {Op.getGlobal(), Op.getOffset()};
@@ -623,7 +589,6 @@ private:
           MOs.push_back(Orig);
           break;
         }
-        case MachineLocKind::WasmLocKind:
         case MachineLocKind::GlobalAddrKind: {
           MOs.push_back(Orig);
           break;
@@ -714,21 +679,6 @@ private:
       llvm_unreachable("Could not find given SpillLoc in Locs");
     }
 
-    bool containsWasmLocs() const {
-      return any_of(Locs, [](VarLoc::MachineLoc ML) {
-        return ML.Kind == VarLoc::MachineLocKind::WasmLocKind;
-      });
-    }
-
-    /// If this variable is described in whole or part by \p WasmLocation,
-    /// return true.
-    bool usesWasmLoc(WasmLoc WasmLocation) const {
-      MachineLoc WasmML;
-      WasmML.Kind = MachineLocKind::WasmLocKind;
-      WasmML.Value.WasmLocation = WasmLocation;
-      return is_contained(Locs, WasmML);
-    }
-
     /// Determine whether the lexical scope of this value's debug location
     /// dominates MBB.
     bool dominates(LexicalScopes &LS, MachineBasicBlock &MBB) const {
@@ -762,22 +712,6 @@ private:
           if (MLoc.Value.GlobalAddress.Offset)
             Out << '+' << MLoc.Value.GlobalAddress.Offset;
           break;
-        case MachineLocKind::WasmLocKind: {
-          if (TII) {
-            auto Indices = TII->getSerializableTargetIndices();
-            auto Found =
-                find_if(Indices, [&](const std::pair<int, const char *> &I) {
-                  return I.first == MLoc.Value.WasmLocation.Index;
-                });
-            assert(Found != Indices.end());
-            Out << Found->second;
-            if (MLoc.Value.WasmLocation.Offset > 0)
-              Out << " + " << MLoc.Value.WasmLocation.Offset;
-          } else {
-            Out << "WasmLoc";
-          }
-          break;
-        }
         case MachineLocKind::InvalidKind:
           llvm_unreachable("Invalid VarLoc in dump method");
         }
@@ -848,8 +782,6 @@ private:
                "Physical or virtual register out of range?");
         if (VL.containsSpillLocs())
           Locations.push_back(LocIndex::kSpillLocation);
-        if (VL.containsWasmLocs())
-          Locations.push_back(LocIndex::kWasmLocation);
       } else if (VL.EVKind != VarLoc::EntryValueLocKind::EntryValueKind) {
         LocIndex::u32_location_t Loc = LocIndex::kEntryValueBackupLocation;
         Locations.push_back(Loc);
@@ -1003,11 +935,6 @@ private:
           getVarLocs(), LocIndex::kEntryValueBackupLocation);
     }
 
-    /// Get all set IDs for VarLocs with MLs of kind WasmLocKind.
-    auto getWasmVarLocs() const {
-      return LocIndex::indexRangeForLocation(getVarLocs(),
-                                             LocIndex::kWasmLocation);
-    }
   };
 
   /// Collect all VarLoc IDs from \p CollectFrom for VarLocs with MLs of kind
@@ -1094,8 +1021,6 @@ private:
                            VarLocMap &VarLocIDs,
                            InstToEntryLocMap &EntryValTransfers,
                            RegDefToInstMap &RegSetInstrs);
-  void transferWasmDef(MachineInstr &MI, OpenRangesSet &OpenRanges,
-                       VarLocMap &VarLocIDs);
   bool transferTerminator(MachineBasicBlock *MBB, OpenRangesSet &OpenRanges,
                           VarLocInMBB &OutLocs, const VarLocMap &VarLocIDs);
 
@@ -1463,7 +1388,7 @@ void VarLocBasedLDV::transferDebugValue(const MachineInstr &MI,
 
   if (all_of(MI.debug_operands(), [](const MachineOperand &MO) {
         return (MO.isReg() && MO.getReg()) || MO.isImm() || MO.isFPImm() ||
-               MO.isCImm() || MO.isTargetIndex() || MO.isGlobal();
+               MO.isCImm() || MO.isGlobal();
       })) {
     // Use the normal VarLoc constructor for every operand kind MachineLoc can
     // hold directly: registers, immediates, WebAssembly locals and globals.
@@ -1681,30 +1606,6 @@ void VarLocBasedLDV::transferRegisterDef(MachineInstr &MI,
 
   if (ShouldEmitDebugEntryValues)
     emitEntryValues(MI, OpenRanges, VarLocIDs, EntryValTransfers, KillSet);
-}
-
-void VarLocBasedLDV::transferWasmDef(MachineInstr &MI,
-                                     OpenRangesSet &OpenRanges,
-                                     VarLocMap &VarLocIDs) {
-  // If this is not a Wasm local.set or local.tee, which sets local values,
-  // return.
-  int Index;
-  int64_t Offset;
-  if (!TII->isExplicitTargetIndexDef(MI, Index, Offset))
-    return;
-
-  // Find the target indices killed by MI, and delete those variable locations
-  // from the open range.
-  VarLocsInRange KillSet;
-  VarLoc::WasmLoc Loc{Index, Offset};
-  for (uint64_t ID : OpenRanges.getWasmVarLocs()) {
-    LocIndex Idx = LocIndex::fromRawInteger(ID);
-    const VarLoc &VL = VarLocIDs[Idx];
-    assert(VL.containsWasmLocs() && "Broken VarLocSet?");
-    if (VL.usesWasmLoc(Loc))
-      KillSet.insert(ID);
-  }
-  OpenRanges.erase(KillSet, VarLocIDs, LocIndex::kWasmLocation);
 }
 
 bool VarLocBasedLDV::isSpillInstruction(const MachineInstr &MI,
@@ -2043,7 +1944,6 @@ void VarLocBasedLDV::process(MachineInstr &MI, OpenRangesSet &OpenRanges,
                      RegSetInstrs);
   transferRegisterDef(MI, OpenRanges, VarLocIDs, EntryValTransfers,
                       RegSetInstrs);
-  transferWasmDef(MI, OpenRanges, VarLocIDs);
   transferRegisterCopy(MI, OpenRanges, VarLocIDs, Transfers);
   transferSpillOrRestoreInst(MI, OpenRanges, VarLocIDs, Transfers);
 }

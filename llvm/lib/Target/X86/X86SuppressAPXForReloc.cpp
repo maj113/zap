@@ -245,11 +245,3 @@ bool X86SuppressAPXForRelocationLegacy::runOnMachineFunction(
   return suppressAPXForRelocation(MF);
 }
 
-PreservedAnalyses
-X86SuppressAPXForRelocationPass::run(MachineFunction &MF,
-                                     MachineFunctionAnalysisManager &MFAM) {
-  return suppressAPXForRelocation(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

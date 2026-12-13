@@ -465,13 +465,3 @@ bool X86PreTileConfigLegacy::runOnMachineFunction(MachineFunction &MF) {
   return Impl.runOnMachineFunction(MF);
 }
 
-PreservedAnalyses
-X86PreTileConfigPass::run(MachineFunction &MF,
-                          MachineFunctionAnalysisManager &MFAM) {
-  X86PreTileConfigImpl Impl(
-      [&MFAM, &MF]() { return &MFAM.getResult<MachineLoopAnalysis>(MF); });
-  return Impl.runOnMachineFunction(MF)
-             ? getMachineFunctionPassPreservedAnalyses()
-                   .preserveSet<CFGAnalyses>()
-             : PreservedAnalyses::all();
-}

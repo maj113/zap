@@ -16,11 +16,9 @@
 ///
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/RegUsageInfoCollector.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineOperand.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterUsageInfo.h"
@@ -83,38 +81,6 @@ FunctionPass *llvm::createRegUsageInfoCollector() {
   return new RegUsageInfoCollectorLegacy();
 }
 
-// TODO: Move to hook somwehere?
-
-// Return true if it is useful to track the used registers for IPRA / no CSR
-// optimizations. This is not useful for entry points, and computing the
-// register usage information is expensive.
-static bool isCallableFunction(const MachineFunction &MF) {
-  switch (MF.getFunction().getCallingConv()) {
-  case CallingConv::AMDGPU_VS:
-  case CallingConv::AMDGPU_GS:
-  case CallingConv::AMDGPU_PS:
-  case CallingConv::AMDGPU_CS:
-  case CallingConv::AMDGPU_HS:
-  case CallingConv::AMDGPU_ES:
-  case CallingConv::AMDGPU_LS:
-  case CallingConv::AMDGPU_KERNEL:
-    return false;
-  default:
-    return true;
-  }
-}
-
-PreservedAnalyses
-RegUsageInfoCollectorPass::run(MachineFunction &MF,
-                               MachineFunctionAnalysisManager &MFAM) {
-  Module &MFA = *MF.getFunction().getParent();
-  auto *PRUI = MFAM.getResult<ModuleAnalysisManagerMachineFunctionProxy>(MF)
-                   .getCachedResult<PhysicalRegisterUsageAnalysis>(MFA);
-  assert(PRUI && "PhysicalRegisterUsageAnalysis not available");
-  RegUsageInfoCollector(*PRUI).run(MF);
-  return PreservedAnalyses::all();
-}
-
 bool RegUsageInfoCollectorLegacy::runOnMachineFunction(MachineFunction &MF) {
   PhysicalRegisterUsageInfo &PRUI =
       getAnalysis<PhysicalRegisterUsageInfoWrapperLegacy>().getPRUI();
@@ -130,12 +96,6 @@ bool RegUsageInfoCollector::run(MachineFunction &MF) {
       dbgs()
       << " -------------------- Register Usage Information Collector Pass"
       << " -------------------- \nFunction Name : " << MF.getName() << '\n');
-
-  // Analyzing the register usage may be expensive on some targets.
-  if (!isCallableFunction(MF)) {
-    LLVM_DEBUG(dbgs() << "Not analyzing non-callable function\n");
-    return false;
-  }
 
   // If there are no callers, there's no point in computing more precise
   // register usage here.

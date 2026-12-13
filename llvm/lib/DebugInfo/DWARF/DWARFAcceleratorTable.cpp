@@ -13,29 +13,12 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/DJB.h"
 #include "llvm/Support/Errc.h"
-#include "llvm/Support/FormatVariadic.h"
-#include "llvm/Support/ScopedPrinter.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cstddef>
 #include <cstdint>
 #include <utility>
 
 using namespace llvm;
-
-namespace {
-struct Atom {
-  unsigned Value;
-};
-
-static raw_ostream &operator<<(raw_ostream &OS, const Atom &A) {
-  StringRef Str = dwarf::AtomTypeString(A.Value);
-  if (!Str.empty())
-    return OS << Str;
-  return OS << "DW_ATOM_unknown_" << formatv("{0:x-}", A.Value);
-}
-} // namespace
-
-static Atom formatAtom(unsigned Atom) { return {Atom}; }
 
 DWARFAcceleratorTable::~DWARFAcceleratorTable() = default;
 
@@ -144,16 +127,6 @@ AppleAcceleratorTable::readAtoms(uint64_t *HashDataOffset) {
   return {DieOffset, DieTag};
 }
 
-void AppleAcceleratorTable::Header::dump(ScopedPrinter &W) const {
-  DictScope HeaderScope(W, "Header");
-  W.printHex("Magic", Magic);
-  W.printHex("Version", Version);
-  W.printHex("Hash function", HashFunction);
-  W.printNumber("Bucket count", BucketCount);
-  W.printNumber("Hashes count", HashCount);
-  W.printNumber("HeaderData length", HeaderDataLength);
-}
-
 std::optional<uint64_t> AppleAcceleratorTable::HeaderData::extractOffset(
     std::optional<DWARFFormValue> Value) const {
   if (!Value)
@@ -168,101 +141,6 @@ std::optional<uint64_t> AppleAcceleratorTable::HeaderData::extractOffset(
     return Value->getRawUValue() + DIEOffsetBase;
   default:
     return Value->getAsSectionOffset();
-  }
-}
-
-bool AppleAcceleratorTable::dumpName(ScopedPrinter &W,
-                                     SmallVectorImpl<DWARFFormValue> &AtomForms,
-                                     uint64_t *DataOffset) const {
-  uint64_t NameOffset = *DataOffset;
-  if (!AccelSection.isValidOffsetForDataOfSize(*DataOffset, 4)) {
-    W.printString("Incorrectly terminated list.");
-    return false;
-  }
-  uint64_t StringOffset = AccelSection.getRelocatedValue(4, DataOffset);
-  if (!StringOffset)
-    return false; // End of list
-
-  DictScope NameScope(W, ("Name@0x" + Twine::utohexstr(NameOffset)).str());
-  W.startLine() << formatv("String: {0:x8}", StringOffset);
-  W.getOStream() << " \"" << StringSection.getCStr(&StringOffset) << "\"\n";
-
-  unsigned NumData = AccelSection.getU32(DataOffset);
-  for (unsigned Data = 0; Data < NumData; ++Data) {
-    ListScope DataScope(W, ("Data " + Twine(Data)).str());
-    unsigned i = 0;
-    for (auto &Atom : AtomForms) {
-      W.startLine() << formatv("Atom[{0}]: ", i);
-      if (Atom.extractValue(AccelSection, DataOffset, FormParams)) {
-        Atom.dump(W.getOStream());
-        if (std::optional<uint64_t> Val = Atom.getAsUnsignedConstant()) {
-          StringRef Str = dwarf::AtomValueString(HdrData.Atoms[i].first, *Val);
-          if (!Str.empty())
-            W.getOStream() << " (" << Str << ")";
-        }
-      } else
-        W.getOStream() << "Error extracting the value";
-      W.getOStream() << "\n";
-      i++;
-    }
-  }
-  return true; // more entries follow
-}
-
-LLVM_DUMP_METHOD void AppleAcceleratorTable::dump(raw_ostream &OS) const {
-  if (!IsValid)
-    return;
-
-  ScopedPrinter W(OS);
-
-  Hdr.dump(W);
-
-  W.printNumber("DIE offset base", HdrData.DIEOffsetBase);
-  W.printNumber("Number of atoms", uint64_t(HdrData.Atoms.size()));
-  W.printNumber("Size of each hash data entry", getHashDataEntryLength());
-  SmallVector<DWARFFormValue, 3> AtomForms;
-  {
-    ListScope AtomsScope(W, "Atoms");
-    unsigned i = 0;
-    for (const auto &Atom : HdrData.Atoms) {
-      DictScope AtomScope(W, ("Atom " + Twine(i++)).str());
-      W.startLine() << "Type: " << formatAtom(Atom.first) << '\n';
-      W.startLine() << "Form: " << formatv("{0}", Atom.second) << '\n';
-      AtomForms.push_back(DWARFFormValue(Atom.second));
-    }
-  }
-
-  // Now go through the actual tables and dump them.
-  uint64_t Offset = sizeof(Hdr) + Hdr.HeaderDataLength;
-  uint64_t HashesBase = Offset + Hdr.BucketCount * 4;
-  uint64_t OffsetsBase = HashesBase + Hdr.HashCount * 4;
-
-  for (unsigned Bucket = 0; Bucket < Hdr.BucketCount; ++Bucket) {
-    unsigned Index = AccelSection.getU32(&Offset);
-
-    ListScope BucketScope(W, ("Bucket " + Twine(Bucket)).str());
-    if (Index == UINT32_MAX) {
-      W.printString("EMPTY");
-      continue;
-    }
-
-    for (unsigned HashIdx = Index; HashIdx < Hdr.HashCount; ++HashIdx) {
-      uint64_t HashOffset = HashesBase + HashIdx*4;
-      uint64_t OffsetsOffset = OffsetsBase + HashIdx*4;
-      uint32_t Hash = AccelSection.getU32(&HashOffset);
-
-      if (Hash % Hdr.BucketCount != Bucket)
-        break;
-
-      uint64_t DataOffset = AccelSection.getU32(&OffsetsOffset);
-      ListScope HashScope(W, ("Hash 0x" + Twine::utohexstr(Hash)).str());
-      if (!AccelSection.isValidOffset(DataOffset)) {
-        W.printString("Invalid section offset");
-        continue;
-      }
-      while (dumpName(W, AtomForms, &DataOffset))
-        /*empty*/;
-    }
   }
 }
 
@@ -443,20 +321,6 @@ AppleAcceleratorTable::readU32FromAccel(uint64_t &Offset,
   return Data;
 }
 
-void DWARFDebugNames::Header::dump(ScopedPrinter &W) const {
-  DictScope HeaderScope(W, "Header");
-  W.printHex("Length", UnitLength);
-  W.printString("Format", dwarf::FormatString(Format));
-  W.printNumber("Version", Version);
-  W.printNumber("CU count", CompUnitCount);
-  W.printNumber("Local TU count", LocalTypeUnitCount);
-  W.printNumber("Foreign TU count", ForeignTypeUnitCount);
-  W.printNumber("Bucket count", BucketCount);
-  W.printNumber("Name count", NameCount);
-  W.printHex("Abbreviations table size", AbbrevTableSize);
-  W.startLine() << "Augmentation: '" << AugmentationString << "'\n";
-}
-
 Error DWARFDebugNames::Header::extract(const DWARFDataExtractor &AS,
                                              uint64_t *Offset) {
   auto HeaderError = [Offset = *Offset](Error E) {
@@ -489,14 +353,6 @@ Error DWARFDebugNames::Header::extract(const DWARFDataExtractor &AS,
            AugmentationStringSize);
   *Offset = C.tell();
   return C.takeError();
-}
-
-void DWARFDebugNames::Abbrev::dump(ScopedPrinter &W) const {
-  DictScope AbbrevScope(W, ("Abbreviation 0x" + Twine::utohexstr(Code)).str());
-  W.startLine() << formatv("Tag: {0}\n", Tag);
-
-  for (const auto &Attr : Attributes)
-    W.startLine() << formatv("{0}: {1}\n", Attr.Index, Attr.Form);
 }
 
 static constexpr DWARFDebugNames::AttributeEncoding sentinelAttrEnc() {
@@ -708,41 +564,6 @@ DWARFDebugNames::Entry::getParentDIEEntry() const {
   return NameIdx->getEntryAtRelativeOffset(ParentEntryOff->getRawUValue());
 }
 
-void DWARFDebugNames::Entry::dumpParentIdx(
-    ScopedPrinter &W, const DWARFFormValue &FormValue) const {
-  Expected<std::optional<Entry>> ParentEntry = getParentDIEEntry();
-  if (!ParentEntry) {
-    W.getOStream() << "<invalid offset data>";
-    consumeError(ParentEntry.takeError());
-    return;
-  }
-
-  if (!ParentEntry->has_value()) {
-    W.getOStream() << "<parent not indexed>";
-    return;
-  }
-
-  auto AbsoluteOffset = NameIdx->Offsets.EntriesBase + FormValue.getRawUValue();
-  W.getOStream() << "Entry @ 0x" + Twine::utohexstr(AbsoluteOffset);
-}
-
-void DWARFDebugNames::Entry::dump(ScopedPrinter &W) const {
-  W.startLine() << formatv("Abbrev: {0:x}\n", Abbr->Code);
-  W.startLine() << formatv("Tag: {0}\n", Abbr->Tag);
-  assert(Abbr->Attributes.size() == Values.size());
-  for (auto Tuple : zip_first(Abbr->Attributes, Values)) {
-    auto Index = std::get<0>(Tuple).Index;
-    W.startLine() << formatv("{0}: ", Index);
-
-    auto FormValue = std::get<1>(Tuple);
-    if (Index == dwarf::Index::DW_IDX_parent)
-      dumpParentIdx(W, FormValue);
-    else
-      FormValue.dump(W.getOStream());
-    W.getOStream() << '\n';
-  }
-}
-
 char DWARFDebugNames::SentinelError::ID;
 std::error_code DWARFDebugNames::SentinelError::convertToErrorCode() const {
   return inconvertibleErrorCode();
@@ -828,120 +649,6 @@ uint32_t DWARFDebugNames::NameIndex::getHashArrayEntry(uint32_t Index) const {
   return Section.AccelSection.getU32(&HashOffset);
 }
 
-// Returns true if we should continue scanning for entries, false if this is the
-// last (sentinel) entry). In case of a parsing error we also return false, as
-// it's not possible to recover this entry list (but the other lists may still
-// parse OK).
-bool DWARFDebugNames::NameIndex::dumpEntry(ScopedPrinter &W,
-                                           uint64_t *Offset) const {
-  uint64_t EntryId = *Offset;
-  auto EntryOr = getEntry(Offset);
-  if (!EntryOr) {
-    handleAllErrors(EntryOr.takeError(), [](const SentinelError &) {},
-                    [&W](const ErrorInfoBase &EI) { EI.log(W.startLine()); });
-    return false;
-  }
-
-  DictScope EntryScope(W, ("Entry @ 0x" + Twine::utohexstr(EntryId)).str());
-  EntryOr->dump(W);
-  return true;
-}
-
-void DWARFDebugNames::NameIndex::dumpName(ScopedPrinter &W,
-                                          const NameTableEntry &NTE,
-                                          std::optional<uint32_t> Hash) const {
-  DictScope NameScope(W, ("Name " + Twine(NTE.getIndex())).str());
-  if (Hash)
-    W.printHex("Hash", *Hash);
-
-  W.startLine() << formatv("String: {0:x8}", NTE.getStringOffset());
-  W.getOStream() << " \"" << NTE.getString() << "\"\n";
-
-  uint64_t EntryOffset = NTE.getEntryOffset();
-  while (dumpEntry(W, &EntryOffset))
-    /*empty*/;
-}
-
-void DWARFDebugNames::NameIndex::dumpCUs(ScopedPrinter &W) const {
-  ListScope CUScope(W, "Compilation Unit offsets");
-  for (uint32_t CU = 0; CU < Hdr.CompUnitCount; ++CU)
-    W.startLine() << formatv("CU[{0}]: {1:x8}\n", CU, getCUOffset(CU));
-}
-
-void DWARFDebugNames::NameIndex::dumpLocalTUs(ScopedPrinter &W) const {
-  if (Hdr.LocalTypeUnitCount == 0)
-    return;
-
-  ListScope TUScope(W, "Local Type Unit offsets");
-  for (uint32_t TU = 0; TU < Hdr.LocalTypeUnitCount; ++TU)
-    W.startLine() << formatv("LocalTU[{0}]: {1:x8}\n", TU,
-                             getLocalTUOffset(TU));
-}
-
-void DWARFDebugNames::NameIndex::dumpForeignTUs(ScopedPrinter &W) const {
-  if (Hdr.ForeignTypeUnitCount == 0)
-    return;
-
-  ListScope TUScope(W, "Foreign Type Unit signatures");
-  for (uint32_t TU = 0; TU < Hdr.ForeignTypeUnitCount; ++TU) {
-    W.startLine() << formatv("ForeignTU[{0}]: {1:x16}\n", TU,
-                             getForeignTUSignature(TU));
-  }
-}
-
-void DWARFDebugNames::NameIndex::dumpAbbreviations(ScopedPrinter &W) const {
-  ListScope AbbrevsScope(W, "Abbreviations");
-  std::vector<const Abbrev *> AbbrevsVect;
-  for (const DWARFDebugNames::Abbrev &Abbr : Abbrevs)
-    AbbrevsVect.push_back(&Abbr);
-  llvm::sort(AbbrevsVect, [](const Abbrev *LHS, const Abbrev *RHS) {
-    return LHS->AbbrevOffset < RHS->AbbrevOffset;
-  });
-  for (const DWARFDebugNames::Abbrev *Abbr : AbbrevsVect)
-    Abbr->dump(W);
-}
-
-void DWARFDebugNames::NameIndex::dumpBucket(ScopedPrinter &W,
-                                            uint32_t Bucket) const {
-  ListScope BucketScope(W, ("Bucket " + Twine(Bucket)).str());
-  uint32_t Index = getBucketArrayEntry(Bucket);
-  if (Index == 0) {
-    W.printString("EMPTY");
-    return;
-  }
-  if (Index > Hdr.NameCount) {
-    W.printString("Name index is invalid");
-    return;
-  }
-
-  for (; Index <= Hdr.NameCount; ++Index) {
-    uint32_t Hash = getHashArrayEntry(Index);
-    if (Hash % Hdr.BucketCount != Bucket)
-      break;
-
-    dumpName(W, getNameTableEntry(Index), Hash);
-  }
-}
-
-LLVM_DUMP_METHOD void DWARFDebugNames::NameIndex::dump(ScopedPrinter &W) const {
-  DictScope UnitScope(W, ("Name Index @ 0x" + Twine::utohexstr(Base)).str());
-  Hdr.dump(W);
-  dumpCUs(W);
-  dumpLocalTUs(W);
-  dumpForeignTUs(W);
-  dumpAbbreviations(W);
-
-  if (Hdr.BucketCount > 0) {
-    for (uint32_t Bucket = 0; Bucket < Hdr.BucketCount; ++Bucket)
-      dumpBucket(W, Bucket);
-    return;
-  }
-
-  W.startLine() << "Hash table not present\n";
-  for (const NameTableEntry &NTE : *this)
-    dumpName(W, NTE, std::nullopt);
-}
-
 Error DWARFDebugNames::extract() {
   uint64_t Offset = 0;
   while (AccelSection.isValidOffset(Offset)) {
@@ -957,12 +664,6 @@ Error DWARFDebugNames::extract() {
 iterator_range<DWARFDebugNames::ValueIterator>
 DWARFDebugNames::NameIndex::equal_range(StringRef Key) const {
   return make_range(ValueIterator(*this, Key), ValueIterator());
-}
-
-LLVM_DUMP_METHOD void DWARFDebugNames::dump(raw_ostream &OS) const {
-  ScopedPrinter W(OS);
-  for (const NameIndex &NI : NameIndices)
-    NI.dump(W);
 }
 
 std::optional<uint64_t>
@@ -1078,75 +779,4 @@ DWARFDebugNames::getCUOrTUNameIndex(uint64_t UnitOffset) {
     }
   }
   return UnitOffsetToNameIndex.lookup(UnitOffset);
-}
-
-static bool isObjCSelector(StringRef Name) {
-  return Name.size() > 2 && (Name[0] == '-' || Name[0] == '+') &&
-         (Name[1] == '[');
-}
-
-std::optional<ObjCSelectorNames> llvm::getObjCNamesIfSelector(StringRef Name) {
-  if (!isObjCSelector(Name))
-    return std::nullopt;
-  // "-[Atom setMass:]"
-  StringRef ClassNameStart(Name.drop_front(2));
-  size_t FirstSpace = ClassNameStart.find(' ');
-  if (FirstSpace == StringRef::npos)
-    return std::nullopt;
-
-  StringRef SelectorStart = ClassNameStart.drop_front(FirstSpace + 1);
-  if (!SelectorStart.size())
-    return std::nullopt;
-
-  ObjCSelectorNames Ans;
-  Ans.ClassName = ClassNameStart.take_front(FirstSpace);
-  Ans.Selector = SelectorStart.drop_back(); // drop ']';
-
-  // "-[Class(Category) selector :withArg ...]"
-  if (Ans.ClassName.back() == ')') {
-    size_t OpenParens = Ans.ClassName.find('(');
-    if (OpenParens != StringRef::npos) {
-      Ans.ClassNameNoCategory = Ans.ClassName.take_front(OpenParens);
-
-      Ans.MethodNameNoCategory = Name.take_front(OpenParens + 2);
-      // FIXME: The missing space here may be a bug, but dsymutil-classic also
-      // does it this way.
-      append_range(*Ans.MethodNameNoCategory, SelectorStart);
-    }
-  }
-  return Ans;
-}
-
-std::optional<StringRef> llvm::StripTemplateParameters(StringRef Name) {
-  // We are looking for template parameters to strip from Name. e.g.
-  //
-  //  operator<<B>
-  //
-  // We look for > at the end but if it does not contain any < then we
-  // have something like operator>>. We check for the operator<=> case.
-  if (!Name.ends_with(">") || Name.count("<") == 0 || Name.ends_with("<=>"))
-    return {};
-
-  // How many < until we have the start of the template parameters.
-  size_t NumLeftAnglesToSkip = 1;
-
-  // If we have operator<=> then we need to skip its < as well.
-  NumLeftAnglesToSkip += Name.count("<=>");
-
-  size_t RightAngleCount = Name.count('>');
-  size_t LeftAngleCount = Name.count('<');
-
-  // If we have more < than > we have operator< or operator<<
-  // we to account for their < as well.
-  if (LeftAngleCount > RightAngleCount)
-    NumLeftAnglesToSkip += LeftAngleCount - RightAngleCount;
-
-  size_t StartOfTemplate = 0;
-  while (NumLeftAnglesToSkip--)
-    StartOfTemplate = Name.find('<', StartOfTemplate) + 1;
-
-  StringRef Result = Name.substr(0, StartOfTemplate - 1);
-  if (Result.empty())
-    return std::nullopt;
-  return Result;
 }

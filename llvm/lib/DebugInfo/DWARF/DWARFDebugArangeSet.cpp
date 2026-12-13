@@ -21,15 +21,6 @@
 
 using namespace llvm;
 
-void DWARFDebugArangeSet::Descriptor::dump(raw_ostream &OS,
-                                           uint32_t AddressSize) const {
-  OS << '[';
-  DWARFFormValue::dumpAddress(OS, AddressSize, Address);
-  OS << ", ";
-  DWARFFormValue::dumpAddress(OS, AddressSize, getEndAddress());
-  OS << ')';
-}
-
 void DWARFDebugArangeSet::clear() {
   Offset = -1ULL;
   std::memset(&HeaderData, 0, sizeof(Header));
@@ -161,24 +152,4 @@ Error DWARFDebugArangeSet::extract(DWARFDataExtractor data,
                            "address range table at offset 0x%" PRIx64
                            " is not terminated by null entry",
                            Offset);
-}
-
-void DWARFDebugArangeSet::dump(raw_ostream &OS) const {
-  int OffsetDumpWidth = 2 * dwarf::getDwarfOffsetByteSize(HeaderData.Format);
-  OS << "Address Range Header: "
-     << formatv("length = 0x{0:x-}, ",
-                fmt_align(HeaderData.Length, AlignStyle::Right, OffsetDumpWidth,
-                          '0'))
-     << "format = " << dwarf::FormatString(HeaderData.Format) << ", "
-     << formatv("version = {0:x+4}, ", HeaderData.Version)
-     << formatv("cu_offset = 0x{0:x-}, ",
-                fmt_align(HeaderData.CuOffset, AlignStyle::Right,
-                          OffsetDumpWidth, '0'))
-     << formatv("addr_size = {0:x+2}, ", HeaderData.AddrSize)
-     << formatv("seg_size = {0:x+2}\n", HeaderData.SegSize);
-
-  for (const auto &Desc : ArangeDescriptors) {
-    Desc.dump(OS, HeaderData.AddrSize);
-    OS << '\n';
-  }
 }

@@ -27,7 +27,6 @@
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineTraceMetrics.h"
 #include "llvm/CodeGen/Passes.h"
@@ -966,25 +965,3 @@ bool AArch64ConditionalComparesLegacy::runOnMachineFunction(
   return Impl.run(MF);
 }
 
-PreservedAnalyses
-AArch64ConditionalComparesPass::run(MachineFunction &MF,
-                                    MachineFunctionAnalysisManager &MFAM) {
-  const MachineBranchProbabilityInfo *MBPI =
-      &MFAM.getResult<MachineBranchProbabilityAnalysis>(MF);
-  MachineDominatorTree *DomTree =
-      &MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  MachineLoopInfo *Loops = &MFAM.getResult<MachineLoopAnalysis>(MF);
-  MachineTraceMetrics *Traces =
-      &MFAM.getResult<MachineTraceMetricsAnalysis>(MF);
-
-  AArch64ConditionalComparesImpl Impl(MBPI, DomTree, Loops, Traces);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserve<MachineDominatorTreeAnalysis>();
-  PA.preserve<MachineLoopAnalysis>();
-  PA.preserve<MachineTraceMetricsAnalysis>();
-  return PA;
-}

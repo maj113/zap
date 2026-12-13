@@ -103,68 +103,6 @@ void SSPLayoutInfo::copyToMachineFrameInfo(MachineFrameInfo &MFI) const {
   }
 }
 
-SSPLayoutInfo SSPLayoutAnalysis::run(Function &F,
-                                     FunctionAnalysisManager &FAM) {
-
-  SSPLayoutInfo Info;
-  Info.RequireStackProtector =
-      SSPLayoutAnalysis::requiresStackProtector(&F, &Info.Layout);
-  Info.SSPBufferSize = F.getFnAttributeAsParsedInteger(
-      "stack-protector-buffer-size", SSPLayoutInfo::DefaultSSPBufferSize);
-  return Info;
-}
-
-AnalysisKey SSPLayoutAnalysis::Key;
-
-PreservedAnalyses StackProtectorPass::run(Function &F,
-                                          FunctionAnalysisManager &FAM) {
-  auto &Info = FAM.getResult<SSPLayoutAnalysis>(F);
-  auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
-  DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
-
-  if (!Info.RequireStackProtector)
-    return PreservedAnalyses::all();
-
-  // TODO(etienneb): Functions with funclets are not correctly supported now.
-  // Do nothing if this is funclet-based personality.
-  if (F.hasPersonalityFn()) {
-    EHPersonality Personality = classifyEHPersonality(F.getPersonalityFn());
-    if (isFuncletEHPersonality(Personality))
-      return PreservedAnalyses::all();
-  }
-
-  auto &MAMProxy = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F);
-  const ModuleLibcallLoweringInfo *LibcallLowering =
-      MAMProxy.getCachedResult<LibcallLoweringModuleAnalysis>(*F.getParent());
-
-  if (!LibcallLowering) {
-    F.getContext().emitError("'" + LibcallLoweringModuleAnalysis::name() +
-                             "' analysis required");
-    return PreservedAnalyses::all();
-  }
-
-  const TargetSubtargetInfo *STI = TM->getSubtargetImpl(F);
-  const TargetLowering *TLI = STI->getTargetLowering();
-  const LibcallLoweringInfo &Libcalls =
-      getLibcallLowering(*LibcallLowering, *STI);
-
-  ++NumFunProtected;
-  bool Changed = InsertStackProtectors(*TLI, Libcalls, &F, DT ? &DTU : nullptr,
-                                       Info.HasPrologue, Info.HasIRCheck);
-#ifdef EXPENSIVE_CHECKS
-  assert((!DT ||
-          DTU.getDomTree().verify(DominatorTree::VerificationLevel::Full)) &&
-         "Failed to maintain validity of domtree!");
-#endif
-
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<SSPLayoutAnalysis>();
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
-}
-
 char StackProtector::ID = 0;
 
 StackProtector::StackProtector() : FunctionPass(ID) {}
@@ -414,8 +352,8 @@ static const CallInst *findStackProtectorIntrinsic(Function &F) {
 /// functions with aggregates that contain any buffer regardless of type and
 /// size, and functions that contain stack-based variables that have had their
 /// address taken.
-bool SSPLayoutAnalysis::requiresStackProtector(Function *F,
-                                               SSPLayoutMap *Layout) {
+bool StackProtector::requiresStackProtector(Function *F,
+                                            SSPLayoutMap *Layout) {
   Module *M = F->getParent();
   bool Strong = false;
   bool NeedsProtector = false;

@@ -192,60 +192,6 @@ enum DIDumpType : unsigned {
   DIDT_UUID = 1 << DIDT_ID_UUID,
 };
 
-/// Container for dump options that control which debug information will be
-/// dumped.
-struct DIDumpOptions {
-  unsigned DumpType = DIDT_All;
-  unsigned ChildRecurseDepth = -1U;
-  unsigned ParentRecurseDepth = -1U;
-  uint16_t Version = 0; // DWARF version to assume when extracting.
-  uint8_t AddrSize = 4; // Address byte size to assume when extracting.
-  bool ShowAddresses = true;
-  bool ShowChildren = false;
-  bool ShowParents = false;
-  bool ShowForm = false;
-  bool SummarizeTypes = false;
-  bool Verbose = false;
-  bool DisplayRawContents = false;
-  bool IsEH = false;
-  bool DumpNonSkeleton = false;
-  bool ShowAggregateErrors = false;
-  bool PrintRegisterOnly = false;
-  std::string JsonErrSummaryFile;
-  /// List of DWARF tags to filter children by.
-  llvm::SmallVector<unsigned, 0> FilterChildTag;
-  std::function<llvm::StringRef(uint64_t DwarfRegNum, bool IsEH)>
-      GetNameForDWARFReg;
-  /// The target of the object being dumped.
-  Triple TT;
-
-  StringRef getNameForDWARFAddressSpace(uint64_t AS) const {
-    return dwarf::AddressSpaceString(AS, TT);
-  }
-
-  /// Return default option set for printing a single DIE without children.
-  static DIDumpOptions getForSingleDIE() {
-    DIDumpOptions Opts;
-    Opts.ChildRecurseDepth = 0;
-    Opts.ParentRecurseDepth = 0;
-    return Opts;
-  }
-
-  /// Return the options with RecurseDepth set to 0 unless explicitly required.
-  DIDumpOptions noImplicitRecursion() const {
-    DIDumpOptions Opts = *this;
-    if (ChildRecurseDepth == -1U && !ShowChildren)
-      Opts.ChildRecurseDepth = 0;
-    if (ParentRecurseDepth == -1U && !ShowParents)
-      Opts.ParentRecurseDepth = 0;
-    return Opts;
-  }
-
-  std::function<void(Error)> RecoverableErrorHandler =
-      WithColor::defaultErrorHandler;
-  std::function<void(Error)> WarningHandler = WithColor::defaultWarningHandler;
-};
-
 class DIContext {
 public:
   enum DIContextKind { CK_DWARF };

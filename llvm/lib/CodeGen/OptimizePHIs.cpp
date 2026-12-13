@@ -11,7 +11,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/OptimizePHIs.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -76,17 +75,6 @@ char &llvm::OptimizePHIsLegacyID = OptimizePHIsLegacy::ID;
 
 INITIALIZE_PASS(OptimizePHIsLegacy, DEBUG_TYPE,
                 "Optimize machine instruction PHIs", false, false)
-
-PreservedAnalyses OptimizePHIsPass::run(MachineFunction &MF,
-                                        MachineFunctionAnalysisManager &MFAM) {
-  OptimizePHIs OP;
-  if (!OP.run(MF))
-    return PreservedAnalyses::all();
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<MachineRegisterClassAnalysis>();
-  return PA;
-}
 
 bool OptimizePHIs::run(MachineFunction &Fn) {
   MRI = &Fn.getRegInfo();

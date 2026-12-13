@@ -10,7 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/SelectOptimize.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/Statistic.h"
@@ -115,8 +114,6 @@ class SelectOptimizeImpl {
 
 public:
   SelectOptimizeImpl() = default;
-  SelectOptimizeImpl(const TargetMachine *TM) : TM(TM){};
-  PreservedAnalyses run(Function &F, FunctionAnalysisManager &FAM);
   bool runOnFunction(Function &F, Pass &P);
 
   using Scaled64 = ScaledNumber<uint64_t>;
@@ -335,12 +332,6 @@ public:
 
 } // namespace
 
-PreservedAnalyses SelectOptimizePass::run(Function &F,
-                                          FunctionAnalysisManager &FAM) {
-  SelectOptimizeImpl Impl(TM);
-  return Impl.run(F, FAM);
-}
-
 char SelectOptimize::ID = 0;
 
 INITIALIZE_PASS_BEGIN(SelectOptimize, DEBUG_TYPE, "Optimize selects", false,
@@ -355,42 +346,6 @@ INITIALIZE_PASS_END(SelectOptimize, DEBUG_TYPE, "Optimize selects", false,
                     false)
 
 FunctionPass *llvm::createSelectOptimizePass() { return new SelectOptimize(); }
-
-PreservedAnalyses SelectOptimizeImpl::run(Function &F,
-                                          FunctionAnalysisManager &FAM) {
-  TSI = TM->getSubtargetImpl(F);
-  TLI = TSI->getTargetLowering();
-
-  // If none of the select types are supported then skip this pass.
-  // This is an optimization pass. Legality issues will be handled by
-  // instruction selection.
-  if (!TLI->isSelectSupported(TargetLowering::ScalarValSelect) &&
-      !TLI->isSelectSupported(TargetLowering::ScalarCondVectorVal) &&
-      !TLI->isSelectSupported(TargetLowering::VectorMaskSelect))
-    return PreservedAnalyses::all();
-
-  TTI = &FAM.getResult<TargetIRAnalysis>(F);
-  if (!TTI->enableSelectOptimize())
-    return PreservedAnalyses::all();
-
-  PSI = FAM.getResult<ModuleAnalysisManagerFunctionProxy>(F)
-            .getCachedResult<ProfileSummaryAnalysis>(*F.getParent());
-  if (!PSI)
-    reportFatalUsageError("this pass requires the profile-summary module "
-                          "analysis to be available");
-  BFI = &FAM.getResult<BlockFrequencyAnalysis>(F);
-
-  // When optimizing for size, selects are preferable over branches.
-  if (llvm::shouldOptimizeForSize(&F, PSI, BFI))
-    return PreservedAnalyses::all();
-
-  LI = &FAM.getResult<LoopAnalysis>(F);
-  ORE = &FAM.getResult<OptimizationRemarkEmitterAnalysis>(F);
-  TSchedModel.init(TSI);
-
-  bool Changed = optimizeSelects(F);
-  return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
-}
 
 bool SelectOptimizeImpl::runOnFunction(Function &F, Pass &P) {
   TM = &P.getAnalysis<TargetPassConfig>().getTM<TargetMachine>();

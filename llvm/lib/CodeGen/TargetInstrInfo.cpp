@@ -23,7 +23,6 @@
 #include "llvm/CodeGen/MachineTraceMetrics.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/ScoreboardHazardRecognizer.h"
-#include "llvm/CodeGen/StackMaps.h"
 #include "llvm/CodeGen/TargetFrameLowering.h"
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -370,36 +369,6 @@ bool TargetInstrInfo::isUnpredicatedTerminator(const MachineInstr &MI) const {
   return !isPredicated(MI);
 }
 
-bool TargetInstrInfo::PredicateInstruction(
-    MachineInstr &MI, ArrayRef<MachineOperand> Pred) const {
-  bool MadeChange = false;
-
-  assert(!MI.isBundle() &&
-         "TargetInstrInfo::PredicateInstruction() can't handle bundles");
-
-  const MCInstrDesc &MCID = MI.getDesc();
-  if (!MI.isPredicable())
-    return false;
-
-  for (unsigned j = 0, i = 0, e = MI.getNumOperands(); i != e; ++i) {
-    if (MCID.operands()[i].isPredicate()) {
-      MachineOperand &MO = MI.getOperand(i);
-      if (MO.isReg()) {
-        MO.setReg(Pred[j].getReg());
-        MadeChange = true;
-      } else if (MO.isImm()) {
-        MO.setImm(Pred[j].getImm());
-        MadeChange = true;
-      } else if (MO.isMBB()) {
-        MO.setMBB(Pred[j].getMBB());
-        MadeChange = true;
-      }
-      ++j;
-    }
-  }
-  return MadeChange;
-}
-
 bool TargetInstrInfo::hasLoadFromStackSlot(
     const MachineInstr &MI,
     SmallVectorImpl<const MachineMemOperand *> &Accesses) const {
@@ -567,89 +536,6 @@ MachineInstr *TargetInstrInfo::optimizeLoadInstr(MachineInstr &MI,
   return nullptr;
 }
 
-std::pair<unsigned, unsigned>
-TargetInstrInfo::getPatchpointUnfoldableRange(const MachineInstr &MI) const {
-  switch (MI.getOpcode()) {
-  case TargetOpcode::STACKMAP:
-    // StackMapLiveValues are foldable
-    return std::make_pair(0, StackMapOpers(&MI).getVarIdx());
-  case TargetOpcode::PATCHPOINT:
-    // For PatchPoint, the call args are not foldable (even if reported in the
-    // stackmap e.g. via anyregcc).
-    return std::make_pair(0, PatchPointOpers(&MI).getVarIdx());
-  case TargetOpcode::STATEPOINT:
-    // For statepoints, fold deopt and gc arguments, but not call arguments.
-    return std::make_pair(MI.getNumDefs(), StatepointOpers(&MI).getVarIdx());
-  default:
-    llvm_unreachable("unexpected stackmap opcode");
-  }
-}
-
-static MachineInstr *foldPatchpoint(MachineFunction &MF, MachineInstr &MI,
-                                    ArrayRef<unsigned> Ops, int FrameIndex,
-                                    const TargetInstrInfo &TII) {
-  unsigned StartIdx = 0;
-  unsigned NumDefs = 0;
-  // getPatchpointUnfoldableRange throws guarantee if MI is not a patchpoint.
-  std::tie(NumDefs, StartIdx) = TII.getPatchpointUnfoldableRange(MI);
-
-  unsigned DefToFoldIdx = MI.getNumOperands();
-
-  // Return false if any operands requested for folding are not foldable (not
-  // part of the stackmap's live values).
-  for (unsigned Op : Ops) {
-    if (Op < NumDefs) {
-      assert(DefToFoldIdx == MI.getNumOperands() && "Folding multiple defs");
-      DefToFoldIdx = Op;
-    } else if (Op < StartIdx) {
-      return nullptr;
-    }
-    if (MI.getOperand(Op).isTied())
-      return nullptr;
-  }
-
-  MachineInstr *NewMI =
-      MF.CreateMachineInstr(TII.get(MI.getOpcode()), MI.getDebugLoc(), true);
-  MachineInstrBuilder MIB(MF, NewMI);
-
-  // No need to fold return, the meta data, and function arguments
-  for (unsigned i = 0; i < StartIdx; ++i)
-    if (i != DefToFoldIdx)
-      MIB.add(MI.getOperand(i));
-
-  for (unsigned i = StartIdx, e = MI.getNumOperands(); i < e; ++i) {
-    MachineOperand &MO = MI.getOperand(i);
-    unsigned TiedTo = e;
-    (void)MI.isRegTiedToDefOperand(i, &TiedTo);
-
-    if (is_contained(Ops, i)) {
-      assert(TiedTo == e && "Cannot fold tied operands");
-      unsigned SpillSize;
-      unsigned SpillOffset;
-      // Compute the spill slot size and offset.
-      const TargetRegisterClass *RC =
-        MF.getRegInfo().getRegClass(MO.getReg());
-      bool Valid =
-          TII.getStackSlotRange(RC, MO.getSubReg(), SpillSize, SpillOffset, MF);
-      if (!Valid)
-        report_fatal_error("cannot spill patchpoint subregister operand");
-      MIB.addImm(StackMaps::IndirectMemRefOp);
-      MIB.addImm(SpillSize);
-      MIB.addFrameIndex(FrameIndex);
-      MIB.addImm(SpillOffset);
-    } else {
-      MIB.add(MO);
-      if (TiedTo < e) {
-        assert(TiedTo < NumDefs && "Bad tied operand");
-        if (TiedTo > DefToFoldIdx)
-          --TiedTo;
-        NewMI->tieOperands(TiedTo, NewMI->getNumOperands() - 1);
-      }
-    }
-  }
-  return NewMI;
-}
-
 static void foldInlineAsmMemOperand(MachineInstr *MI, unsigned OpNo, int FI,
                                     const TargetInstrInfo &TII) {
   // If the machine operand is tied, untie it first.
@@ -756,14 +642,7 @@ MachineInstr *TargetInstrInfo::foldMemoryOperand(MachineInstr &MI,
 
   MachineInstr *NewMI = nullptr;
 
-  if (MI.getOpcode() == TargetOpcode::STACKMAP ||
-      MI.getOpcode() == TargetOpcode::PATCHPOINT ||
-      MI.getOpcode() == TargetOpcode::STATEPOINT) {
-    // Fold stackmap/patchpoint.
-    NewMI = foldPatchpoint(MF, MI, Ops, FI, *this);
-    if (NewMI)
-      MBB->insert(MI, NewMI);
-  } else if (MI.isInlineAsm()) {
+  if (MI.isInlineAsm()) {
     return foldInlineAsmMemOperand(MI, Ops, FI, *this);
   } else {
     // Ask the target to do the actual folding.
@@ -834,15 +713,7 @@ TargetInstrInfo::foldMemoryOperand(MachineInstr &MI, ArrayRef<unsigned> Ops,
   MachineInstr *NewMI = nullptr;
   int FrameIndex = 0;
 
-  if ((MI.getOpcode() == TargetOpcode::STACKMAP ||
-       MI.getOpcode() == TargetOpcode::PATCHPOINT ||
-       MI.getOpcode() == TargetOpcode::STATEPOINT) &&
-      isLoadFromStackSlot(LoadMI, FrameIndex)) {
-    // Fold stackmap/patchpoint.
-    NewMI = foldPatchpoint(MF, MI, Ops, FrameIndex, *this);
-    if (NewMI)
-      NewMI = &*MBB.insert(MI, NewMI);
-  } else if (MI.isInlineAsm() && isLoadFromStackSlot(LoadMI, FrameIndex)) {
+  if (MI.isInlineAsm() && isLoadFromStackSlot(LoadMI, FrameIndex)) {
     return foldInlineAsmMemOperand(MI, Ops, FrameIndex, *this);
   } else {
     // Ask the target to do the actual folding.
@@ -1816,10 +1687,6 @@ unsigned TargetInstrInfo::defaultDefLatency(const TargetSubtargetInfo &STI,
   return 1;
 }
 
-unsigned TargetInstrInfo::getPredicationCost(const MachineInstr &) const {
-  return 0;
-}
-
 unsigned TargetInstrInfo::getInstrLatency(const InstrItineraryData *ItinData,
                                           const MachineInstr &MI,
                                           unsigned *PredCost) const {
@@ -2226,19 +2093,6 @@ bool TargetInstrInfo::isMBBSafeToOutlineFrom(MachineBasicBlock &MBB,
       First->getOpcode() == TargetOpcode::PATCHABLE_FUNCTION_ENTER)
     return false;
 
-  // Some instrumentations create special pseudo-instructions at or just before
-  // the end that must be present.
-  auto Last = MBB.getLastNonDebugInstr();
-  if (Last->getOpcode() == TargetOpcode::PATCHABLE_RET ||
-      Last->getOpcode() == TargetOpcode::PATCHABLE_TAIL_CALL)
-    return false;
-
-  if (Last != First && Last->isReturn()) {
-    Last = prev_nodbg(Last, First);
-    if (Last->getOpcode() == TargetOpcode::PATCHABLE_FUNCTION_EXIT ||
-        Last->getOpcode() == TargetOpcode::PATCHABLE_TAIL_CALL)
-      return false;
-  }
   return true;
 }
 

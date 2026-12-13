@@ -12,7 +12,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/MachineCSE.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/ScopedHashTable.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -941,23 +940,6 @@ bool MachineCSEImpl::run(MachineFunction &MF) {
   ChangedCSE = PerformCSE(DT->getRootNode());
   releaseMemory();
   return ChangedPRE || ChangedCSE;
-}
-
-PreservedAnalyses MachineCSEPass::run(MachineFunction &MF,
-                                      MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-
-  MachineDominatorTree &MDT = MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
-  MachineBlockFrequencyInfo &MBFI =
-      MFAM.getResult<MachineBlockFrequencyAnalysis>(MF);
-  MachineCSEImpl Impl(&MDT, &MBFI);
-  bool Changed = Impl.run(MF);
-  if (!Changed)
-    return PreservedAnalyses::all();
-
-  auto PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  return PA;
 }
 
 bool MachineCSELegacy::runOnMachineFunction(MachineFunction &MF) {

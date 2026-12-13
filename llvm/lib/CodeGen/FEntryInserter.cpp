@@ -10,11 +10,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "llvm/CodeGen/FEntryInserter.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
-#include "llvm/CodeGen/MachinePassManager.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
@@ -41,13 +39,6 @@ struct FEntryInserterLegacy : public MachineFunctionPass {
     MachineFunctionPass::getAnalysisUsage(AU);
   }
 };
-}
-
-PreservedAnalyses FEntryInserterPass::run(MachineFunction &MF,
-                                          MachineFunctionAnalysisManager &AM) {
-  if (!FEntryInserter().run(MF))
-    return PreservedAnalyses::all();
-  return getMachineFunctionPassPreservedAnalyses();
 }
 
 bool FEntryInserter::run(MachineFunction &MF) {

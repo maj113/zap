@@ -158,20 +158,6 @@ bool AArch64PostCoalescerLegacy::runOnMachineFunction(MachineFunction &MF) {
   return runAArch64PostCoalescer(MF, LIS);
 }
 
-PreservedAnalyses
-AArch64PostCoalescerPass::run(MachineFunction &MF,
-                              MachineFunctionAnalysisManager &MFAM) {
-  auto *LIS = MFAM.getCachedResult<LiveIntervalsAnalysis>(MF);
-  const bool Changed = runAArch64PostCoalescer(MF, LIS);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
-  PA.preserveSet<CFGAnalyses>();
-  PA.preserve<LiveIntervalsAnalysis>();
-  PA.preserve<SlotIndexesAnalysis>();
-  return PA;
-}
-
 FunctionPass *llvm::createAArch64PostCoalescerPass() {
   return new AArch64PostCoalescerLegacy();
 }

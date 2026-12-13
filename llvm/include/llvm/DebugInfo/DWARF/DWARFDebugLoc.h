@@ -19,8 +19,6 @@ namespace llvm {
 class DWARFUnit;
 class MCRegisterInfo;
 class raw_ostream;
-class DWARFObject;
-struct DIDumpOptions;
 struct DWARFLocationExpression;
 namespace object {
 struct SectionedAddress;
@@ -61,16 +59,6 @@ public:
       uint64_t *Offset,
       function_ref<bool(const DWARFLocationEntry &)> Callback) const = 0;
 
-  /// Dump the location list at the given \p Offset. The function returns true
-  /// iff it has successfully reched the end of the list. This means that one
-  /// can attempt to parse another list after the current one (\p Offset will be
-  /// updated to point past the end of the current list).
-  LLVM_ABI bool
-  dumpLocationList(uint64_t *Offset, raw_ostream &OS,
-                   std::optional<object::SectionedAddress> BaseAddr,
-                   const DWARFObject &Obj, DWARFUnit *U, DIDumpOptions DumpOpts,
-                   unsigned Indent) const;
-
   LLVM_ABI Error visitAbsoluteLocationList(
       uint64_t Offset, std::optional<object::SectionedAddress> BaseAddr,
       std::function<std::optional<object::SectionedAddress>(uint32_t)>
@@ -81,46 +69,16 @@ public:
 
 protected:
   DWARFDataExtractor Data;
-
-  virtual void dumpRawEntry(const DWARFLocationEntry &Entry, raw_ostream &OS,
-                            unsigned Indent, DIDumpOptions DumpOpts,
-                            const DWARFObject &Obj) const = 0;
 };
 
 class LLVM_ABI DWARFDebugLoc final : public DWARFLocationTable {
 public:
-  /// A list of locations that contain one variable.
-  struct LocationList {
-    /// The beginning offset where this location list is stored in the debug_loc
-    /// section.
-    uint64_t Offset;
-    /// All the locations in which the variable is stored.
-    SmallVector<DWARFLocationEntry, 2> Entries;
-  };
-
-private:
-  using LocationLists = SmallVector<LocationList, 4>;
-
-  /// A list of all the variables in the debug_loc section, each one describing
-  /// the locations in which the variable is stored.
-  LocationLists Locations;
-
-public:
   DWARFDebugLoc(DWARFDataExtractor Data)
       : DWARFLocationTable(std::move(Data)) {}
-
-  /// Print the location lists found within the debug_loc section.
-  void dump(raw_ostream &OS, const DWARFObject &Obj, DIDumpOptions DumpOpts,
-            std::optional<uint64_t> Offset) const;
 
   Error visitLocationList(
       uint64_t *Offset,
       function_ref<bool(const DWARFLocationEntry &)> Callback) const override;
-
-protected:
-  void dumpRawEntry(const DWARFLocationEntry &Entry, raw_ostream &OS,
-                    unsigned Indent, DIDumpOptions DumpOpts,
-                    const DWARFObject &Obj) const override;
 };
 
 class LLVM_ABI DWARFDebugLoclists final : public DWARFLocationTable {
@@ -131,15 +89,6 @@ public:
   Error visitLocationList(
       uint64_t *Offset,
       function_ref<bool(const DWARFLocationEntry &)> Callback) const override;
-
-  /// Dump all location lists within the given range.
-  void dumpRange(uint64_t StartOffset, uint64_t Size, raw_ostream &OS,
-                 const DWARFObject &Obj, DIDumpOptions DumpOpts);
-
-protected:
-  void dumpRawEntry(const DWARFLocationEntry &Entry, raw_ostream &OS,
-                    unsigned Indent, DIDumpOptions DumpOpts,
-                    const DWARFObject &Obj) const override;
 
 private:
   uint16_t Version;

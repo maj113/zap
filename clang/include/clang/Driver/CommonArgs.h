@@ -63,12 +63,6 @@ void linkSanitizerRuntimeDeps(const ToolChain &TC,
                               const llvm::opt::ArgList &Args,
                               llvm::opt::ArgStringList &CmdArgs);
 
-bool addXRayRuntime(const ToolChain &TC, const llvm::opt::ArgList &Args,
-                    llvm::opt::ArgStringList &CmdArgs);
-
-void linkXRayRuntimeDeps(const ToolChain &TC, const llvm::opt::ArgList &Args,
-                         llvm::opt::ArgStringList &CmdArgs);
-
 void AddRunTimeLibs(const ToolChain &TC, const Driver &D,
                     llvm::opt::ArgStringList &CmdArgs,
                     const llvm::opt::ArgList &Args);
@@ -222,11 +216,6 @@ void addMachineOutlinerArgs(const Driver &D, const llvm::opt::ArgList &Args,
                             llvm::opt::ArgStringList &CmdArgs,
                             const llvm::Triple &Triple, bool IsLTO,
                             const StringRef PluginOptPrefix = "");
-
-void addSplitMachineFunctionsArgs(const Driver &D,
-                                  const llvm::opt::ArgList &Args,
-                                  llvm::opt::ArgStringList &CmdArgs,
-                                  const llvm::Triple &Triple);
 
 void addOpenMPDeviceRTL(const Driver &D, const llvm::opt::ArgList &DriverArgs,
                         llvm::opt::ArgStringList &CC1Args,

@@ -920,15 +920,3 @@ bool DwarfExpression::addGlobalAddress(const GlobalValue *GV, int64_t Offset) {
   return true;
 }
 
-void DwarfExpression::addWasmLocation(unsigned Index, uint64_t Offset) {
-  emitOp(dwarf::DW_OP_WASM_location);
-  emitUnsigned(Index == 4/*TI_LOCAL_INDIRECT*/ ? 0/*TI_LOCAL*/ : Index);
-  emitUnsigned(Offset);
-  if (Index == 4 /*TI_LOCAL_INDIRECT*/) {
-    assert(LocationKind == Unknown);
-    LocationKind = Memory;
-  } else {
-    assert(LocationKind == Implicit || LocationKind == Unknown);
-    LocationKind = Implicit;
-  }
-}

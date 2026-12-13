@@ -387,11 +387,6 @@ namespace clang {
     /// indirect result parameter.
     SwiftIndirectResult,
 
-    /// This parameter (which must have pointer-to-pointer type) uses
-    /// the special Swift error-result ABI treatment.  There can be at
-    /// most one parameter on a given function that uses this treatment.
-    SwiftErrorResult,
-
     /// This parameter (which must have pointer type) uses the special
     /// Swift context-pointer ABI treatment.  There can be at
     /// most one parameter on a given function that uses this treatment.

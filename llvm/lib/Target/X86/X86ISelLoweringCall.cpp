@@ -686,11 +686,6 @@ bool X86TargetLowering::CanLowerReturn(
   return CCInfo.CheckReturn(Outs, RetCC_X86);
 }
 
-const MCPhysReg *X86TargetLowering::getScratchRegisters(CallingConv::ID) const {
-  static const MCPhysReg ScratchRegs[] = { X86::R11, 0 };
-  return ScratchRegs;
-}
-
 ArrayRef<MCPhysReg> X86TargetLowering::getRoundingControlRegisters() const {
   static const MCPhysReg RCRegs[] = {X86::FPCW, X86::MXCSR};
   return RCRegs;
@@ -1937,8 +1932,7 @@ SDValue X86TargetLowering::LowerFormalArguments(
 
   if (CallingConv::PreserveNone == CallConv)
     for (const ISD::InputArg &In : Ins) {
-      if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync() ||
-          In.Flags.isSwiftError()) {
+      if (In.Flags.isSwiftSelf() || In.Flags.isSwiftAsync()) {
         errorUnsupported(DAG, dl,
                          "Swift attributes can't be used with preserve_none");
         break;
@@ -2083,7 +2077,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool HasNCSR = (CB && isa<CallInst>(CB) &&
                   CB->hasFnAttr("no_caller_saved_registers"));
   bool IsIndirectCall = (CB && isa<CallInst>(CB) && CB->isIndirectCall());
-  bool IsCFICall = IsIndirectCall && CLI.CFIType;
   const Module *M = MF.getFunction().getParent();
 
   // If the indirect call target has the nocf_check attribute, the call needs
@@ -2697,9 +2690,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
         IsCFGuardCall ? X86ISD::TC_RETURN_GLOBALADDR : X86ISD::TC_RETURN;
     SDValue Ret = DAG.getNode(Opcode, dl, MVT::Other, Ops);
 
-    if (IsCFICall)
-      Ret.getNode()->setCFIType(CLI.CFIType->getZExtValue());
-
     DAG.addNoMergeSiteInfo(Ret.getNode(), CLI.NoMerge);
     DAG.addCallSiteInfo(Ret.getNode(), std::move(CSInfo));
     return Ret;
@@ -2716,9 +2706,6 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   } else {
     Chain = DAG.getNode(X86ISD::CALL, dl, NodeTys, Ops);
   }
-
-  if (IsCFICall)
-    Chain.getNode()->setCFIType(CLI.CFIType->getZExtValue());
 
   InGlue = Chain.getValue(1);
   DAG.addNoMergeSiteInfo(Chain.getNode(), CLI.NoMerge);
@@ -2749,8 +2736,7 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
 
   if (CallingConv::PreserveNone == CallConv)
     for (const ISD::OutputArg &Out : Outs) {
-      if (Out.Flags.isSwiftSelf() || Out.Flags.isSwiftAsync() ||
-          Out.Flags.isSwiftError()) {
+      if (Out.Flags.isSwiftSelf() || Out.Flags.isSwiftAsync()) {
         errorUnsupported(DAG, dl,
                          "Swift attributes can't be used with preserve_none");
         break;

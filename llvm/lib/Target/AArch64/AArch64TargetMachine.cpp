@@ -83,7 +83,6 @@ LLVMInitializeAArch64Target() {
   initializeAArch64StorePairSuppressPass(PR);
   initializeFalkorHWPFFixPass(PR);
   initializeFalkorMarkStridedAccessesLegacyPass(PR);
-  initializeMachineKCFILegacyPass(PR);
   initializeMachineSMEABIPass(PR);
   initializeAArch64SRLTDefineSuperRegsLegacyPass(PR);
   initializeSMEPeepholeOptPass(PR);
@@ -461,9 +460,6 @@ void AArch64PassConfig::addIRPasses() {
     else
       addPass(createCFGuardPass());
   }
-
-  if (TM->Options.JMCInstrument)
-    addPass(createJMCInstrumenterPass());
 }
 
 // Pass Pipeline Configuration
@@ -563,9 +559,6 @@ void AArch64PassConfig::addPreSched2() {
   // Use load/store pair instructions when possible.
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64LoadStoreOptLegacyPass());
-  // Emit KCFI checks for indirect calls.
-  addPass(createKCFIPass());
-
   // The AArch64SpeculationHardeningPass destroys dominator tree and natural
   // loop info, which is needed for the FalkorHWPFFixPass and also later on.
   // Therefore, run the AArch64SpeculationHardeningPass before the

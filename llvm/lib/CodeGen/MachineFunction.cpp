@@ -212,12 +212,11 @@ void MachineFunction::init() {
   ConstantPool = new (Allocator) MachineConstantPool(getDataLayout());
   Alignment = STI.getTargetLowering()->getMinFunctionAlignment();
 
-  // -fsanitize=function and -fsanitize=kcfi instrument indirect function calls
-  // to load a type hash before the function label. Ensure functions are aligned
-  // by a least 4 to avoid unaligned access, which is especially important for
+  // -fsanitize=function instruments indirect function calls to load a type
+  // hash before the function label. Ensure functions are aligned by a least 4
+  // to avoid unaligned access, which is especially important for
   // -mno-unaligned-access.
-  if (F.hasMetadata(LLVMContext::MD_func_sanitize) ||
-      F.getMetadata(LLVMContext::MD_kcfi_type))
+  if (F.hasMetadata(LLVMContext::MD_func_sanitize))
     Alignment = std::max(Alignment, Align(4));
 
   if (AlignAllFunctions)
@@ -521,17 +520,9 @@ void MachineFunction::deleteMachineInstr(MachineInstr *MI) {
 /// Allocate a new MachineBasicBlock. Use this instead of
 /// `new MachineBasicBlock'.
 MachineBasicBlock *
-MachineFunction::CreateMachineBasicBlock(const BasicBlock *BB,
-                                         std::optional<UniqueBBID> BBID) {
-  MachineBasicBlock *MBB =
-      new (BasicBlockRecycler.Allocate<MachineBasicBlock>(Allocator))
-          MachineBasicBlock(*this, BB);
-  // Set BBID for `-basic-block-sections=list` and `-basic-block-address-map` to
-  // allow robust mapping of profiles to basic blocks.
-  if (Target.Options.BBAddrMap ||
-      Target.getBBSectionsType() == BasicBlockSection::List)
-    MBB->setBBID(BBID.has_value() ? *BBID : UniqueBBID{NextBBID++, 0});
-  return MBB;
+MachineFunction::CreateMachineBasicBlock(const BasicBlock *BB) {
+  return new (BasicBlockRecycler.Allocate<MachineBasicBlock>(Allocator))
+      MachineBasicBlock(*this, BB);
 }
 
 /// Delete the given MachineBasicBlock.
@@ -637,10 +628,10 @@ MachineFunction::getMachineMemOperand(const MachineMemOperand *MMO,
 MachineInstr::ExtraInfo *MachineFunction::createMIExtraInfo(
     ArrayRef<MachineMemOperand *> MMOs, MCSymbol *PreInstrSymbol,
     MCSymbol *PostInstrSymbol, MDNode *HeapAllocMarker, MDNode *PCSections,
-    uint32_t CFIType, MDNode *MMRAs, Value *DS) {
+    MDNode *MMRAs, Value *DS) {
   return MachineInstr::ExtraInfo::create(Allocator, MMOs, PreInstrSymbol,
                                          PostInstrSymbol, HeapAllocMarker,
-                                         PCSections, CFIType, MMRAs, DS);
+                                         PCSections, MMRAs, DS);
 }
 
 const char *MachineFunction::createExternalSymbolName(StringRef Name) {

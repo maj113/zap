@@ -13,7 +13,6 @@
 #ifndef LLVM_LIB_CODEGEN_SELECTIONDAG_SELECTIONDAGBUILDER_H
 #define LLVM_LIB_CODEGEN_SELECTIONDAG_SELECTIONDAGBUILDER_H
 
-#include "StatepointLowering.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/MapVector.h"
@@ -62,10 +61,6 @@ class DILocalVariable;
 class DILocation;
 class FenceInst;
 class FunctionLoweringInfo;
-class GCFunctionInfo;
-class GCRelocateInst;
-class GCResultInst;
-class GCStatepointInst;
 class IndirectBrInst;
 class InvokeInst;
 class LandingPadInst;
@@ -78,7 +73,6 @@ class ReturnInst;
 class SDDbgValue;
 class SelectionDAG;
 class StoreInst;
-class SwiftErrorValueTracking;
 class SwitchInst;
 class TargetLibraryInfo;
 class TargetMachine;
@@ -174,10 +168,6 @@ public:
   /// disambiguation between loads without worrying about alias analysis.
   SmallVector<SDValue, 8> PendingLoads;
 
-  /// State used while lowering a statepoint sequence (gc_statepoint,
-  /// gc_relocate, and gc_result).  See StatepointLowering.hpp/cpp for details.
-  StatepointLoweringState StatepointLowering;
-
 private:
   /// CopyToReg nodes that copy values to virtual registers for export to other
   /// blocks need to be emitted before any terminator instruction, but they have
@@ -268,12 +258,6 @@ public:
   /// Information about the function as a whole.
   FunctionLoweringInfo &FuncInfo;
 
-  /// Information about the swifterror values used throughout the function.
-  SwiftErrorValueTracking &SwiftError;
-
-  /// Garbage collection metadata for the function.
-  GCFunctionInfo *GFI = nullptr;
-
   /// Map a landing pad to the call site indexes.
   DenseMap<MachineBasicBlock *, SmallVector<unsigned, 4>> LPadToCallSiteMap;
 
@@ -284,12 +268,12 @@ public:
   LLVMContext *Context = nullptr;
 
   SelectionDAGBuilder(SelectionDAG &dag, FunctionLoweringInfo &funcinfo,
-                      SwiftErrorValueTracking &swifterror, CodeGenOptLevel ol)
+                      CodeGenOptLevel ol)
       : SDNodeOrder(LowestSDNodeOrder), TM(dag.getTarget()), DAG(dag),
         SL(std::make_unique<SDAGSwitchLowering>(this, funcinfo)),
-        FuncInfo(funcinfo), SwiftError(swifterror) {}
+        FuncInfo(funcinfo) {}
 
-  void init(GCFunctionInfo *gfi, BatchAAResults *BatchAA, AssumptionCache *AC,
+  void init(BatchAAResults *BatchAA, AssumptionCache *AC,
             const TargetLibraryInfo *li, const TargetTransformInfo &TTI);
 
   /// Clear out the current SelectionDAG and the associated state and prepare
@@ -440,12 +424,6 @@ public:
   SDValue lowerNoFPClassToAssertNoFPClass(SelectionDAG &DAG,
                                           const Instruction &I, SDValue Op);
 
-  void populateCallLoweringInfo(TargetLowering::CallLoweringInfo &CLI,
-                                const CallBase *Call, unsigned ArgIdx,
-                                unsigned NumArgs, SDValue Callee,
-                                Type *ReturnTy, AttributeSet RetAttrs,
-                                bool IsPatchPoint);
-
   std::pair<SDValue, SDValue>
   lowerInvokable(TargetLowering::CallLoweringInfo &CLI,
                  const BasicBlock *EHPadBB = nullptr);
@@ -453,69 +431,6 @@ public:
   /// When an MBB was split during scheduling, update the
   /// references that need to refer to the last resulting block.
   void UpdateSplitBlock(MachineBasicBlock *First, MachineBasicBlock *Last);
-
-  /// Describes a gc.statepoint or a gc.statepoint like thing for the purposes
-  /// of lowering into a STATEPOINT node.
-  struct StatepointLoweringInfo {
-    /// Bases[i] is the base pointer for Ptrs[i].  Together they denote the set
-    /// of gc pointers this STATEPOINT has to relocate.
-    SmallVector<const Value *, 16> Bases;
-    SmallVector<const Value *, 16> Ptrs;
-
-    /// The set of gc.relocate calls associated with this gc.statepoint.
-    SmallVector<const GCRelocateInst *, 16> GCRelocates;
-
-    /// The full list of gc-live arguments to the gc.statepoint being lowered.
-    ArrayRef<const Use> GCLives;
-
-    /// The gc.statepoint instruction.
-    const Instruction *StatepointInstr = nullptr;
-
-    /// The list of gc transition arguments present in the gc.statepoint being
-    /// lowered.
-    ArrayRef<const Use> GCTransitionArgs;
-
-    /// The ID that the resulting STATEPOINT instruction has to report.
-    uint64_t ID = -1;
-
-    /// Information regarding the underlying call instruction.
-    TargetLowering::CallLoweringInfo CLI;
-
-    /// The deoptimization state associated with this gc.statepoint call, if
-    /// any.
-    ArrayRef<const Use> DeoptState;
-
-    /// Flags associated with the meta arguments being lowered.
-    uint64_t StatepointFlags = -1;
-
-    /// The number of patchable bytes the call needs to get lowered into.
-    unsigned NumPatchBytes = -1;
-
-    /// The exception handling unwind destination, in case this represents an
-    /// invoke of gc.statepoint.
-    const BasicBlock *EHPadBB = nullptr;
-
-    explicit StatepointLoweringInfo(SelectionDAG &DAG) : CLI(DAG) {}
-  };
-
-  /// Lower \p SLI into a STATEPOINT instruction.
-  SDValue LowerAsSTATEPOINT(StatepointLoweringInfo &SI);
-
-  // This function is responsible for the whole statepoint lowering process.
-  // It uniformly handles invoke and call statepoints.
-  void LowerStatepoint(const GCStatepointInst &I,
-                       const BasicBlock *EHPadBB = nullptr);
-
-  void LowerCallSiteWithDeoptBundle(const CallBase *Call, SDValue Callee,
-                                    const BasicBlock *EHPadBB);
-
-  void LowerDeoptimizeCall(const CallInst *CI);
-  void LowerDeoptimizingReturn();
-
-  void LowerCallSiteWithDeoptBundleImpl(const CallBase *Call, SDValue Callee,
-                                        const BasicBlock *EHPadBB,
-                                        bool VarArgDisallowed,
-                                        bool ForceVoidReturnTy);
 
   void LowerCallSiteWithPtrAuthBundle(const CallBase &CB,
                                       const BasicBlock *EHPadBB);
@@ -650,8 +565,6 @@ private:
   bool visitBinaryFloatCall(const CallInst &I, unsigned Opcode);
   void visitAtomicLoad(const LoadInst &I);
   void visitAtomicStore(const StoreInst &I);
-  void visitLoadFromSwiftError(const LoadInst &I);
-  void visitStoreToSwiftError(const StoreInst &I);
   void visitFreeze(const FreezeInst &I);
 
   void visitInlineAsm(const CallBase &Call,
@@ -686,12 +599,6 @@ private:
   void visitVAArg(const VAArgInst &I);
   void visitVAEnd(const CallInst &I);
   void visitVACopy(const CallInst &I);
-  void visitStackmap(const CallInst &I);
-  void visitPatchpoint(const CallBase &CB, const BasicBlock *EHPadBB = nullptr);
-
-  // These two are implemented in StatepointLowering.cpp
-  void visitGCRelocate(const GCRelocateInst &Relocate);
-  void visitGCResult(const GCResultInst &I);
 
   void visitVectorReduce(const CallInst &I, unsigned Intrinsic);
   void visitVectorReverse(const CallInst &I);

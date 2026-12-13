@@ -10,7 +10,6 @@
 // funclets being contiguous.
 //
 //===----------------------------------------------------------------------===//
-#include "llvm/CodeGen/FuncletLayout.h"
 #include "llvm/CodeGen/Analysis.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -61,11 +60,3 @@ char &llvm::FuncletLayoutID = FuncletLayoutLegacy::ID;
 INITIALIZE_PASS(FuncletLayoutLegacy, DEBUG_TYPE,
                 "Contiguously Lay Out Funclets", false, false)
 
-PreservedAnalyses FuncletLayoutPass::run(MachineFunction &MF,
-                                         MachineFunctionAnalysisManager &MFAM) {
-  MFPropsModifier _(*this, MF);
-  if (!runFuncletLayout(MF))
-    return PreservedAnalyses::all();
-
-  return getMachineFunctionPassPreservedAnalyses();
-}

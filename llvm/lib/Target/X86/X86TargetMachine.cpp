@@ -67,7 +67,6 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86TileConfigLegacyPass(PR);
   initializeX86FastPreTileConfigLegacyPass(PR);
   initializeX86FastTileConfigLegacyPass(PR);
-  initializeMachineKCFILegacyPass(PR);
   initializeX86LowerTileCopyLegacyPass(PR);
   initializeX86ExpandPseudoLegacyPass(PR);
   initializeX86DomainReassignmentLegacyPass(PR);
@@ -413,9 +412,6 @@ void X86PassConfig::addIRPasses() {
     addPass(createCFGuardPass());
   }
 
-  if (TM->Options.JMCInstrument)
-    addPass(createJMCInstrumenterPass());
-
   addPass(createX86FenceNonTemporalStoresLegacyPass());
 }
 
@@ -493,7 +489,6 @@ void X86PassConfig::addPostRegAlloc() {
 
 void X86PassConfig::addPreSched2() {
   addPass(createX86ExpandPseudoLegacyPass());
-  addPass(createKCFIPass());
 }
 
 void X86PassConfig::addPreEmitPass() {
@@ -552,11 +547,6 @@ void X86PassConfig::addPreEmitPass2() {
     addPass(createEHContGuardTargetsLegacy());
   }
   addPass(createX86LoadValueInjectionRetHardeningLegacyPass());
-
-  // KCFI indirect call checks are lowered to a bundle.
-  addPass(createUnpackMachineBundlesLegacy([](const MachineFunction &MF) {
-    return MF.getFunction().getParent()->getModuleFlag("kcfi") != nullptr;
-  }));
 
   // Analyzes and emits pseudos to support Win x64 Unwind V2. This pass must run
   // after all real instructions have been added to the epilog.

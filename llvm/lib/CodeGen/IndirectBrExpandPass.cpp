@@ -31,7 +31,6 @@
 #include "llvm/Analysis/BlockFrequencyInfo.h"
 #include "llvm/Analysis/DomTreeUpdater.h"
 #include "llvm/Analysis/LazyBlockFrequencyInfo.h"
-#include "llvm/CodeGen/IndirectBrExpand.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/BasicBlock.h"
@@ -84,27 +83,6 @@ public:
 static bool runImpl(Function &F, const TargetLowering *TLI, DomTreeUpdater *DTU,
                     function_ref<BlockFrequencyInfo *()> GetBFI,
                     bool PreserveProfile);
-
-PreservedAnalyses IndirectBrExpandPass::run(Function &F,
-                                            FunctionAnalysisManager &FAM) {
-  auto *STI = TM->getSubtargetImpl(F);
-  if (!STI->enableIndirectBrExpand())
-    return PreservedAnalyses::all();
-
-  auto *TLI = STI->getTargetLowering();
-  auto *DT = FAM.getCachedResult<DominatorTreeAnalysis>(F);
-  DomTreeUpdater DTU(DT, DomTreeUpdater::UpdateStrategy::Lazy);
-
-  bool Changed = runImpl(
-      F, TLI, DT ? &DTU : nullptr,
-      [&]() { return &FAM.getResult<BlockFrequencyAnalysis>(F); },
-      /*PreserveProfile=*/true);
-  if (!Changed)
-    return PreservedAnalyses::all();
-  PreservedAnalyses PA;
-  PA.preserve<DominatorTreeAnalysis>();
-  return PA;
-}
 
 char IndirectBrExpandLegacyPass::ID = 0;
 

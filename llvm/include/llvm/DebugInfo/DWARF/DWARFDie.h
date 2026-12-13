@@ -121,16 +121,6 @@ public:
   /// invalid DWARFDie instance if it doesn't.
   LLVM_ABI DWARFDie getLastChild() const;
 
-  /// Dump the DIE and all of its attributes to the supplied stream.
-  ///
-  /// \param OS the stream to use for output.
-  /// \param indent the number of characters to indent each line that is output.
-  LLVM_ABI void dump(raw_ostream &OS, unsigned indent = 0,
-                     DIDumpOptions DumpOpts = DIDumpOptions()) const;
-
-  /// Convenience zero-argument overload for debugging.
-  LLVM_ABI LLVM_DUMP_METHOD void dump() const;
-
   /// Extract the specified attribute from this DIE.
   ///
   /// Extract an attribute value from this DIE only. This call doesn't look
@@ -247,8 +237,6 @@ public:
   /// for ShortName if LinkageName is not found.
   /// Returns null if no name is found.
   LLVM_ABI const char *getName(DINameKind Kind) const;
-  LLVM_ABI void getFullName(raw_string_ostream &,
-                            std::string *OriginalFullName = nullptr) const;
 
   /// Return the DIE short name resolving DW_AT_specification or
   /// DW_AT_abstract_origin references if necessary. Returns null if no name
@@ -487,10 +475,6 @@ inline std::reverse_iterator<DWARFDie::iterator> DWARFDie::rbegin() const {
 inline std::reverse_iterator<DWARFDie::iterator> DWARFDie::rend() const {
   return std::make_reverse_iterator(begin());
 }
-
-LLVM_ABI void dumpTypeQualifiedName(const DWARFDie &DIE, raw_ostream &OS);
-LLVM_ABI void dumpTypeUnqualifiedName(const DWARFDie &DIE, raw_ostream &OS,
-                                      std::string *OriginalFullName = nullptr);
 
 } // end namespace llvm
 

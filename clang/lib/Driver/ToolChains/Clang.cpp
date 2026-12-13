@@ -23,7 +23,6 @@
 #include "clang/Driver/InputInfo.h"
 #include "clang/Driver/SanitizerArgs.h"
 #include "clang/Driver/Types.h"
-#include "clang/Driver/XRayArgs.h"
 #include "clang/Options/OptionUtils.h"
 #include "clang/Options/Options.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -3940,23 +3939,6 @@ renderDebugOptions(const ToolChain &TC, const Driver &D, const llvm::Triple &T,
   renderDwarfFormat(D, T, Args, CmdArgs, EffectiveDWARFVersion);
   renderDebugInfoCompressionArgs(Args, CmdArgs, D, TC);
 
-  // This controls whether or not we perform JustMyCode instrumentation.
-  if (Args.hasFlag(options::OPT_fjmc, options::OPT_fno_jmc, false)) {
-    if (TC.getTriple().isOSBinFormatELF() ||
-        TC.getTriple().isWindowsMSVCEnvironment()) {
-      if (DebugInfoKind >= llvm::codegenoptions::DebugInfoConstructor)
-        CmdArgs.push_back("-fjmc");
-      else if (D.IsCLMode())
-        D.Diag(clang::diag::warn_drv_jmc_requires_debuginfo) << "/JMC"
-                                                             << "'/Zi', '/Z7'";
-      else
-        D.Diag(clang::diag::warn_drv_jmc_requires_debuginfo) << "-fjmc"
-                                                             << "-g";
-    } else {
-      D.Diag(clang::diag::warn_drv_fjmc_for_elf_only);
-    }
-  }
-
   // Add in -fdebug-compilation-dir if necessary.
   const char *DebugCompilationDir =
       addDebugCompDirArg(Args, CmdArgs, D.getVFS());
@@ -4432,13 +4414,10 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
         options::OPT_fno_function_sections,
         options::OPT_fdata_sections,
         options::OPT_fno_data_sections,
-        options::OPT_fbasic_block_sections_EQ,
         options::OPT_funique_internal_linkage_names,
         options::OPT_fno_unique_internal_linkage_names,
         options::OPT_funique_section_names,
         options::OPT_fno_unique_section_names,
-        options::OPT_funique_basic_block_section_names,
-        options::OPT_fno_unique_basic_block_section_names,
         options::OPT_mrestrict_it,
         options::OPT_mno_restrict_it,
         options::OPT_mstackrealign,
@@ -5286,60 +5265,12 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
 
   addSeparateSectionFlags(Triple, Args, CmdArgs);
 
-  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_address_map,
-                               options::OPT_fno_basic_block_address_map)) {
-    if (((Triple.isX86() || Triple.isAArch64()) && Triple.isOSBinFormatELF()) ||
-        (Triple.isX86() && Triple.isOSBinFormatCOFF())) {
-      if (A->getOption().matches(options::OPT_fbasic_block_address_map))
-        A->render(Args, CmdArgs);
-    } else {
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
-
-  if (Arg *A = Args.getLastArg(options::OPT_fbasic_block_sections_EQ)) {
-    StringRef Val = A->getValue();
-    if (Val == "labels") {
-      D.Diag(diag::warn_drv_deprecated_arg)
-          << A->getAsString(Args) << /*hasReplacement=*/true
-          << "-fbasic-block-address-map";
-      CmdArgs.push_back("-fbasic-block-address-map");
-    } else if (Triple.isX86() && Triple.isOSBinFormatELF()) {
-      if (Val != "all" && Val != "none" && !Val.starts_with("list="))
-        D.Diag(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-      else
-        A->render(Args, CmdArgs);
-    } else if (Triple.isAArch64() && Triple.isOSBinFormatELF()) {
-      // "all" is not supported on AArch64 since branch relaxation creates new
-      // basic blocks for some cross-section branches.
-      if (Val != "labels" && Val != "none" && !Val.starts_with("list="))
-        D.Diag(diag::err_drv_invalid_value)
-            << A->getAsString(Args) << A->getValue();
-      else
-        A->render(Args, CmdArgs);
-    } else if (Triple.isNVPTX()) {
-      // Do not pass the option to the GPU compilation. We still want it enabled
-      // for the host-side compilation, so seeing it here is not an error.
-    } else if (Val != "none") {
-      // =none is allowed everywhere. It's useful for overriding the option
-      // and is the same as not specifying the option.
-      D.Diag(diag::err_drv_unsupported_opt_for_target)
-          << A->getAsString(Args) << TripleStr;
-    }
-  }
-
   Args.addOptOutFlag(CmdArgs, options::OPT_funique_section_names,
                      options::OPT_fno_unique_section_names);
   Args.addOptInFlag(CmdArgs, options::OPT_fseparate_named_sections,
                     options::OPT_fno_separate_named_sections);
   Args.addOptInFlag(CmdArgs, options::OPT_funique_internal_linkage_names,
                     options::OPT_fno_unique_internal_linkage_names);
-  Args.addOptInFlag(CmdArgs, options::OPT_funique_basic_block_section_names,
-                    options::OPT_fno_unique_basic_block_section_names);
-
-  addSplitMachineFunctionsArgs(D, Args, CmdArgs, Triple);
 
   if (Arg *A =
           Args.getLastArg(options::OPT_fpartition_static_data_sections,
@@ -5917,9 +5848,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                    options::OPT_fno_offload_via_llvm, false))
     CmdArgs.push_back("-foffload-via-llvm");
 
-  const XRayArgs &XRay = TC.getXRayArgs(Args);
-  XRay.addArgs(TC, Args, CmdArgs, InputType);
-
   for (const auto &Filename :
        Args.getAllArgValues(options::OPT_fprofile_list_EQ)) {
     if (D.getVFS().exists(Filename))
@@ -5957,14 +5885,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   Args.AddLastArg(CmdArgs, options::OPT_fms_hotpatch);
-
-  if (Args.hasArg(options::OPT_fms_secure_hotpatch_functions_file))
-    Args.AddLastArg(CmdArgs, options::OPT_fms_secure_hotpatch_functions_file);
-
-  for (const auto &A :
-       Args.getAllArgValues(options::OPT_fms_secure_hotpatch_functions_list))
-    CmdArgs.push_back(
-        Args.MakeArgString("-fms-secure-hotpatch-functions-list=" + Twine(A)));
 
   if (TC.SupportsProfiling()) {
     Args.AddLastArg(CmdArgs, options::OPT_pg);
