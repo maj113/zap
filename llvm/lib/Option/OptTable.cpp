@@ -295,7 +295,9 @@ unsigned OptTable::internalFindNearest(
     bool CandidateHasDelimiter = Last == '=' || Last == ':';
     StringRef RHS;
     if (CandidateHasDelimiter) {
-      std::tie(NormalizedName, RHS) = Option.split(Last);
+      auto [Name, Value] = Option.split(Last);
+      NormalizedName = Name;
+      RHS = Value;
       if (Option.find(Last) == NormalizedName.size())
         NormalizedName += Last;
     } else if (CandidateInfo.Kind == opt::Option::FlagOrEqClass ||
