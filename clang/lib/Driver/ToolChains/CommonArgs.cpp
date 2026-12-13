@@ -30,7 +30,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/Option.h"
 #include "llvm/Support/CodeGen.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
@@ -364,56 +363,6 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
     return "elf_x86_64";
   default:
     return nullptr;
-  }
-}
-
-void tools::addLinkerCompressDebugSectionsOption(
-    const ToolChain &TC, const llvm::opt::ArgList &Args,
-    llvm::opt::ArgStringList &CmdArgs) {
-  // GNU ld supports --compress-debug-sections=none|zlib|zlib-gnu|zlib-gabi
-  // whereas zlib is an alias to zlib-gabi and zlib-gnu is obsoleted. Therefore
-  // -gz=none|zlib are translated to --compress-debug-sections=none|zlib. -gz
-  // is not translated since ld --compress-debug-sections option requires an
-  // argument.
-  if (const Arg *A = Args.getLastArg(options::OPT_gz_EQ)) {
-    StringRef V = A->getValue();
-    if (V == "none" || V == "zlib" || V == "zstd")
-      CmdArgs.push_back(Args.MakeArgString("--compress-debug-sections=" + V));
-    else
-      TC.getDriver().Diag(diag::err_drv_unsupported_option_argument)
-          << A->getSpelling() << V;
-  }
-}
-
-void tools::renderDebugInfoCompressionArgs(const ArgList &Args,
-                                           ArgStringList &CmdArgs,
-                                           const Driver &D,
-                                           const ToolChain &TC) {
-  const Arg *A = Args.getLastArg(options::OPT_gz_EQ);
-  if (!A)
-    return;
-  if (checkDebugInfoOption(A, Args, D, TC)) {
-    StringRef Value = A->getValue();
-    if (Value == "none") {
-      CmdArgs.push_back("--compress-debug-sections=none");
-    } else if (Value == "zlib") {
-      if (llvm::compression::zlib::isAvailable()) {
-        CmdArgs.push_back(
-            Args.MakeArgString("--compress-debug-sections=" + Twine(Value)));
-      } else {
-        D.Diag(diag::warn_debug_compression_unavailable) << "zlib";
-      }
-    } else if (Value == "zstd") {
-      if (llvm::compression::zstd::isAvailable()) {
-        CmdArgs.push_back(
-            Args.MakeArgString("--compress-debug-sections=" + Twine(Value)));
-      } else {
-        D.Diag(diag::warn_debug_compression_unavailable) << "zstd";
-      }
-    } else {
-      D.Diag(diag::err_drv_unsupported_option_argument)
-          << A->getSpelling() << Value;
-    }
   }
 }
 
