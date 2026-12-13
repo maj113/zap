@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cstdint>
 #include <type_traits>
+#include <vector>
 
 namespace llvm {
 

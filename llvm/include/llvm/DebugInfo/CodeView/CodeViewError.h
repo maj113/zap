@@ -11,6 +11,7 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
+#include <system_error>
 
 namespace llvm {
 namespace codeview {

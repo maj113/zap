@@ -16,6 +16,7 @@
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/Error.h"
+#include <vector>
 
 namespace llvm {
 class BinaryStreamReader;
