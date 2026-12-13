@@ -12,6 +12,7 @@
 #include "llvm/ADT/DenseMapInfo.h"
 
 #include <limits>
+#include <tuple>
 
 namespace llvm {
 namespace directive {
