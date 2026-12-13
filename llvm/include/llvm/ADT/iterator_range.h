@@ -19,7 +19,7 @@
 #define LLVM_ADT_ITERATOR_RANGE_H
 
 #include "llvm/ADT/ADL.h"
-#include <type_traits>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -40,7 +40,7 @@ public:
 #else
   template <
       typename Container,
-      std::enable_if_t<std::is_constructible_v<
+      enable_if_t<is_constructible_v<
                            IteratorT, llvm::detail::IterOfRange<Container> &&>,
                        int> = 0>
 #endif
@@ -48,8 +48,8 @@ public:
       : begin_iterator(adl_begin(c)), end_iterator(adl_end(c)) {
   }
   iterator_range(IteratorT begin_iterator, IteratorT end_iterator)
-      : begin_iterator(std::move(begin_iterator)),
-        end_iterator(std::move(end_iterator)) {}
+      : begin_iterator(static_cast<IteratorT &&>(begin_iterator)),
+        end_iterator(static_cast<IteratorT &&>(end_iterator)) {}
 
   IteratorT begin() const { return begin_iterator; }
   IteratorT end() const { return end_iterator; }
@@ -65,11 +65,16 @@ iterator_range(Container &&)
 /// This provides a bit of syntactic sugar to make using sub-ranges
 /// in for loops a bit easier. Analogous to std::make_pair().
 template <class T> iterator_range<T> make_range(T x, T y) {
-  return iterator_range<T>(std::move(x), std::move(y));
+  return iterator_range<T>(static_cast<T &&>(x), static_cast<T &&>(y));
 }
 
-template <typename T> iterator_range<T> make_range(std::pair<T, T> p) {
-  return iterator_range<T>(std::move(p.first), std::move(p.second));
+/// The range of a std::pair of iterators.
+template <typename Pair,
+          typename T = typename enable_if_t<detail::IsPair<Pair>, Pair>::first_type,
+          typename = enable_if_t<is_same_v<T, typename Pair::second_type>>>
+iterator_range<T> make_range(Pair p) {
+  return iterator_range<T>(static_cast<T &&>(p.first),
+                           static_cast<T &&>(p.second));
 }
 
 }

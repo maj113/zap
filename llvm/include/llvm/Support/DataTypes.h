@@ -6,16 +6,17 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Due to layering constraints (Support depends on llvm-c) this is a thin
-// wrapper around the implementation that lives in llvm-c, though most clients
-// can/should think of this as being provided by Support for simplicity (not
-// many clients are aware of their dependency on llvm-c).
+// The fixed-width integer types (llvm/Support/Freestanding.h) and ssize_t,
+// without the C library's headers. The C API has its own llvm-c/DataTypes.h.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_SUPPORT_DATATYPES_H
 #define LLVM_SUPPORT_DATATYPES_H
 
-#include "llvm-c/DataTypes.h"
+#include "llvm/Support/Freestanding.h"
+
+/// The signed size type that POSIX's <sys/types.h> declares, the same type.
+typedef __PTRDIFF_TYPE__ ssize_t;
 
 #endif // LLVM_SUPPORT_DATATYPES_H

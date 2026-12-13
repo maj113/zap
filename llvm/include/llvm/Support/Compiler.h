@@ -19,10 +19,6 @@
 
 #include <stddef.h>
 
-#if defined(_MSC_VER)
-#include <sal.h>
-#endif
-
 #ifndef __has_feature
 # define __has_feature(x) 0
 #endif
@@ -395,8 +391,6 @@
 
 #if __has_attribute(returns_nonnull)
 #define LLVM_ATTRIBUTE_RETURNS_NONNULL __attribute__((returns_nonnull))
-#elif defined(_MSC_VER)
-#define LLVM_ATTRIBUTE_RETURNS_NONNULL _Ret_notnull_
 #else
 #define LLVM_ATTRIBUTE_RETURNS_NONNULL
 #endif
