@@ -20,7 +20,7 @@
 
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
-#include <limits>
+#include "llvm/Support/Freestanding.h"
 #include <tuple>
 
 namespace llvm {
@@ -62,8 +62,8 @@ private:
   // Matches GCC, can use shift rather than multiply/divide to scale
   static constexpr CostType CostGranularity = 4;
 
-  static constexpr CostType MaxValue = std::numeric_limits<CostType>::max();
-  static constexpr CostType MinValue = std::numeric_limits<CostType>::min();
+  static constexpr CostType MaxValue = IntegerMax<CostType>;
+  static constexpr CostType MinValue = IntegerMin<CostType>;
 
 public:
   // A default constructed InstructionCost is a valid zero cost

@@ -12,7 +12,7 @@
 #include "llvm/ADT/DenseMapInfo.h"
 #include "llvm/ADT/bit.h"
 #include "llvm/Support/PointerLikeTypeTraits.h"
-#include <algorithm>
+#include "llvm/ADT/Algorithms.h"
 #include <cassert>
 #include <cstdint>
 
@@ -228,11 +228,11 @@ struct PointerSumTypeHelper : MemberTs... {
   // Next we need to compute the number of bits available for the discriminant
   // by taking the min of the bits available for each member.
   static constexpr int NumTagBits =
-      std::min({MemberTs::TraitsT::NumLowBitsAvailable...});
+      detail::minOf({MemberTs::TraitsT::NumLowBitsAvailable...});
 
   // Also compute the smallest discriminant and various masks for convenience.
   constexpr static TagT MinTag =
-      static_cast<TagT>(std::min({static_cast<TagT>(MemberTs::Tag)...}));
+      static_cast<TagT>(detail::minOf({static_cast<TagT>(MemberTs::Tag)...}));
   enum : uint64_t {
     PointerMask = static_cast<uint64_t>(-1) << NumTagBits,
     TagMask = ~PointerMask
