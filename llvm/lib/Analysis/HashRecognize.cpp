@@ -114,26 +114,6 @@ struct RecurrenceInfo {
   RecurrenceInfo(const Loop &L) : L(L) {}
   operator bool() const { return BO; }
 
-  void print(raw_ostream &OS, unsigned Indent = 0) const {
-    OS.indent(Indent) << "Phi: ";
-    Phi->print(OS);
-    OS << "\n";
-    OS.indent(Indent) << "BinaryOperator: ";
-    BO->print(OS);
-    OS << "\n";
-    OS.indent(Indent) << "Start: ";
-    Start->print(OS);
-    OS << "\n";
-    OS.indent(Indent) << "Step: ";
-    Step->print(OS);
-    OS << "\n";
-    if (ExtraConst) {
-      OS.indent(Indent) << "ExtraConst: ";
-      ExtraConst->print(OS, false);
-      OS << "\n";
-    }
-  }
-
   bool matchSimpleRecurrence(const PHINode *P);
   bool matchConditionalRecurrence(
       const PHINode *P,
@@ -603,56 +583,6 @@ std::variant<PolynomialInfo, StringRef> HashRecognize::recognizeCRC() const {
     return "Found stray unvisited instructions";
 
   return PolynomialInfo(TC, LHS, GenPoly, ComputedValue, *IsBigEndian, LHSAux);
-}
-
-void CRCTable::print(raw_ostream &OS) const {
-  for (unsigned I = 0; I < 256; I++) {
-    (*this)[I].print(OS, false);
-    OS << (I % 16 == 15 ? '\n' : ' ');
-  }
-}
-
-void HashRecognize::print(raw_ostream &OS) const {
-  if (!L.isInnermost())
-    return;
-  OS << "HashRecognize: Checking a loop in '"
-     << L.getHeader()->getParent()->getName() << "' from " << L.getLocStr()
-     << "\n";
-  auto Ret = recognizeCRC();
-  if (!std::holds_alternative<PolynomialInfo>(Ret)) {
-    OS << "Did not find a hash algorithm\n";
-    if (std::holds_alternative<StringRef>(Ret))
-      OS << "Reason: " << std::get<StringRef>(Ret) << "\n";
-    return;
-  }
-
-  auto Info = std::get<PolynomialInfo>(Ret);
-  OS << "Found" << (Info.IsBigEndian ? " big-endian " : " little-endian ")
-     << "CRC-" << Info.RHS.getBitWidth() << " loop with trip count "
-     << Info.TripCount << "\n";
-  OS.indent(2) << "Initial CRC: ";
-  Info.LHS->print(OS);
-  OS << "\n";
-  OS.indent(2) << "Generating polynomial: ";
-  Info.RHS.print(OS, false);
-  OS << "\n";
-  OS.indent(2) << "Computed CRC: ";
-  Info.ComputedValue->print(OS);
-  OS << "\n";
-  if (Info.LHSAux) {
-    OS.indent(2) << "Auxiliary data: ";
-    Info.LHSAux->print(OS);
-    OS << "\n";
-  }
-  OS.indent(2) << "Computed CRC lookup table:\n";
-  genSarwateTable(Info.RHS, Info.IsBigEndian).print(OS);
-  OS.indent(2) << "Computed CRC Barrett constants:\n";
-  auto [Mu, FullGenPoly] = genBarrettConstants(Info);
-  OS << "Mu = ";
-  Mu.print(OS, false);
-  OS << ", FullGenPoly = ";
-  FullGenPoly.print(OS, false);
-  OS << "\n";
 }
 
 std::optional<PolynomialInfo> HashRecognize::getResult() const {

@@ -636,17 +636,6 @@ Loop::LocRange Loop::getLocRange() const {
   return LocRange();
 }
 
-std::string Loop::getLocStr() const {
-  std::string Result;
-  raw_string_ostream OS(Result);
-  if (const DebugLoc LoopDbgLoc = getStartLoc())
-    LoopDbgLoc.print(OS);
-  else
-    // Just print the module name.
-    OS << getHeader()->getParent()->getParent()->getModuleIdentifier();
-  return Result;
-}
-
 //===----------------------------------------------------------------------===//
 // UnloopUpdater implementation
 //

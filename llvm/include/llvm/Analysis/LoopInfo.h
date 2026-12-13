@@ -356,10 +356,6 @@ public:
   /// Return the source code span of the loop.
   LocRange getLocRange() const;
 
-  /// Return a string containing the debug location of the loop (file name +
-  /// line number if present, otherwise module name).
-  std::string getLocStr() const;
-
   StringRef getName() const {
     if (BasicBlock *Header = getHeader())
       if (Header->hasName())
