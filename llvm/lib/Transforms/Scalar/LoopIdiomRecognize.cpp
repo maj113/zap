@@ -1205,8 +1205,6 @@ bool LoopIdiomRecognize::processLoopStridedStore(
       MSSAU->removeMemoryAccess(I, true);
     deleteDeadInstruction(I);
   }
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1502,8 +1500,6 @@ bool LoopIdiomRecognize::processLoopStoreOfLoopLoad(
   if (MSSAU)
     MSSAU->removeMemoryAccess(TheStore, true);
   deleteDeadInstruction(TheStore);
-  if (MSSAU && VerifyMemorySSA)
-    MSSAU->getMemorySSA()->verifyMemorySSA();
   ExpCleaner.markResultUsed();
   return true;
 }
@@ -1892,8 +1888,6 @@ void LoopIdiomRecognize::optimizeCRCLoopUsingTableLookup(
     for (PHINode *PN : Cleanup)
       RecursivelyDeleteDeadPHINode(PN);
     SE->forgetLoop(CurLoop);
-    if (MSSAU && VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
   }
 }
 

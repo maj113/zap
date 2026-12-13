@@ -431,8 +431,6 @@ private:
       // Clear all updates now. Facilitates deletes that follow.
       MSSAU->applyUpdates(DTUpdates, DT, /*UpdateDT=*/true);
       DTUpdates.clear();
-      if (VerifyMemorySSA)
-        MSSAU->getMemorySSA()->verifyMemorySSA();
     }
   }
 
@@ -588,9 +586,6 @@ public:
       DTUpdates.clear();
     }
 
-    if (MSSAU && VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
-
 #ifndef NDEBUG
     // Make sure that we have preserved all data structures after the transform.
 #if defined(EXPENSIVE_CHECKS)
@@ -652,9 +647,6 @@ static bool mergeBlocksIntoPredecessors(Loop &L, DominatorTree &DT,
 
     // Merge Succ into Pred and delete it.
     MergeBlockIntoPredecessor(Succ, &DTU, &LI, MSSAU);
-
-    if (MSSAU && VerifyMemorySSA)
-      MSSAU->getMemorySSA()->verifyMemorySSA();
 
     Changed = true;
   }

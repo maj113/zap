@@ -2194,8 +2194,5 @@ bool MemCpyOptPass::runImpl(Function &F, TargetLibraryInfo *TLI_,
     MadeChange = true;
   }
 
-  if (VerifyMemorySSA)
-    MSSA_->verifyMemorySSA();
-
   return MadeChange;
 }

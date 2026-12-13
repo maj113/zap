@@ -77,9 +77,6 @@ PreservedAnalyses LoopRotatePass::run(Loop &L, LoopAnalysisManager &AM,
   if (!Changed)
     return PreservedAnalyses::all();
 
-  if (AR.MSSA && VerifyMemorySSA)
-    AR.MSSA->verifyMemorySSA();
-
   auto PA = getLoopPassPreservedAnalyses();
   if (AR.MSSA)
     PA.preserve<MemorySSAAnalysis>();

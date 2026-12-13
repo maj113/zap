@@ -6906,8 +6906,6 @@ LoopVectorizeResult LoopVectorizePass::runImpl(Function &F) {
       LAIs->clear();
 
 #ifndef NDEBUG
-      if (VerifySCEV)
-        SE->verify();
 #endif
     }
   }

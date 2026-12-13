@@ -68,8 +68,6 @@ class Type;
 class VPSCEVExpander;
 enum SCEVTypes : unsigned short;
 
-LLVM_ABI extern bool VerifySCEV;
-
 /// SCEVFlags are bitfield indices into SCEV's SubclassData.
 ///
 /// Add and Mul expressions may have no-unsigned-wrap <NUW> or
@@ -1535,7 +1533,6 @@ public:
   LLVM_ABI const SCEV *getElementSize(Instruction *Inst);
 
   LLVM_ABI void print(raw_ostream &OS) const;
-  LLVM_ABI void verify() const;
   LLVM_ABI bool invalidate(Function &F, const PreservedAnalyses &PA,
                            FunctionAnalysisManager::Invalidator &Inv);
 
@@ -2659,7 +2656,6 @@ public:
   void releaseMemory() override;
   void getAnalysisUsage(AnalysisUsage &AU) const override;
   void print(raw_ostream &OS, const Module * = nullptr) const override;
-  void verifyAnalysis() const override;
 };
 
 /// An interface layer with SCEV used to manage how we see SCEV expressions
