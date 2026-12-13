@@ -134,10 +134,6 @@ defm : ValueField<"loop-interchange-max-mem-instr-ratio", "unsigned", "4",
 // Minimum loop depth supported.
 defm : ValueField<"loop-interchange-min-loop-nest-depth", "unsigned", "2",
   "Minimum depth of loop nest considered for the transform">;
-defm : EnumListField<"loop-interchange-profitabilities", "LoopInterchangeRule",
-  "cache,instorder,vectorize,ignore",
-  ["LoopInterchangeRule::PerLoopCacheAnalysis", "LoopInterchangeRule::PerInstrOrderCost", "LoopInterchangeRule::ForVectorization", "LoopInterchangeRule::Ignore"],
-  "List of profitability heuristics to be used. They are applied in the given order">;
 defm : ValueField<"loop-interchange-threshold", "int", "0",
   "Interchange if you gain more than this number">;
 
@@ -160,10 +156,6 @@ defm : ValueField<"sink-freq-percent-threshold", "unsigned", "90",
 // LoopStrengthReduce.cpp
 defm : ValueField<"lsr-complexity-limit", "unsigned", "std::numeric_limits<uint16_t>::max()",
   "LSR search space complexity limit">;
-defm : OptionalEnumField<"lsr-preferred-addressing-mode", "TargetTransformInfo::AddressingModeKind",
-  "none,preindexed,postindexed,all",
-  ["TargetTransformInfo::AMK_None", "TargetTransformInfo::AMK_PreIndexed", "TargetTransformInfo::AMK_PostIndexed", "TargetTransformInfo::AMK_All"],
-  "A flag that overrides the target's preferred addressing mode">;
 defm : ValueField<"lsr-setupcost-depth-limit", "unsigned", "7",
   "The limit on recursion depth for LSRs setup cost">;
 

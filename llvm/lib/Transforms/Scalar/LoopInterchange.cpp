@@ -20,7 +20,6 @@
 #include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/DependenceAnalysis.h"
-#include "llvm/Analysis/LoopCacheAnalysis.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/LoopNestAnalysis.h"
 #include "llvm/Analysis/LoopPass.h"
@@ -70,22 +69,7 @@ using CharMatrix = std::vector<std::vector<char>>;
 
 } // end anonymous namespace
 
-constexpr LoopInterchangeRule DefaultProfitabilities[] = {
-    LoopInterchangeRule::PerInstrOrderCost,
-    LoopInterchangeRule::ForVectorization};
-
 #ifndef NDEBUG
-static bool noDuplicateRulesAndIgnore(ArrayRef<LoopInterchangeRule> Rules) {
-  SmallSet<LoopInterchangeRule, 4> Set;
-  for (LoopInterchangeRule Rule : Rules) {
-    if (!Set.insert(Rule).second)
-      return false;
-    if (Rule == LoopInterchangeRule::Ignore)
-      return false;
-  }
-  return true;
-}
-
 /// Return true if \p Src appears before \p Dst in the same basic block.
 /// Precondition: \p Src and \Dst are distinct instructions within the same
 /// basic block.
@@ -463,32 +447,6 @@ private:
   SmallVector<Instruction *, 4> HasNoInfInsts;
 };
 
-/// Manages information utilized by the profitability check for cache. The main
-/// purpose of this class is to delay the computation of CacheCost until it is
-/// actually needed.
-class CacheCostManager {
-  Loop *OutermostLoop;
-  LoopStandardAnalysisResults *AR;
-  DependenceInfo *DI;
-
-  /// CacheCost for \ref OutermostLoop. Once it is computed, it is cached. Note
-  /// that the result can be nullptr.
-  std::optional<std::unique_ptr<CacheCost>> CC;
-
-  /// Maps each loop to an index representing the optimal position within the
-  /// loop-nest, as determined by the cache cost analysis.
-  DenseMap<const Loop *, unsigned> CostMap;
-
-  void computeIfUnitinialized();
-
-public:
-  CacheCostManager(Loop *OutermostLoop, LoopStandardAnalysisResults *AR,
-                   DependenceInfo *DI)
-      : OutermostLoop(OutermostLoop), AR(AR), DI(DI) {}
-  CacheCost *getCacheCost();
-  const DenseMap<const Loop *, unsigned> &getCostMap();
-};
-
 /// LoopInterchangeProfitability checks if it is profitable to interchange the
 /// loop.
 class LoopInterchangeProfitability {
@@ -501,12 +459,10 @@ public:
   /// Check if the loop interchange is profitable.
   bool isProfitable(const Loop *InnerLoop, const Loop *OuterLoop,
                     unsigned InnerLoopId, unsigned OuterLoopId,
-                    CharMatrix &DepMatrix, CacheCostManager &CCM);
+                    CharMatrix &DepMatrix);
 
 private:
   int getInstrOrderCost();
-  std::optional<bool> isProfitablePerLoopCacheAnalysis(
-      const DenseMap<const Loop *, unsigned> &CostMap, CacheCost *CC);
   std::optional<bool> isProfitablePerInstrOrderCost();
   std::optional<bool> isProfitableForVectorization(unsigned InnerLoopId,
                                                    unsigned OuterLoopId,
@@ -665,7 +621,6 @@ struct LoopInterchange {
     }
 
     unsigned SelecLoopId = selectLoopForInterchange(LoopList);
-    CacheCostManager CCM(LoopList[0], AR, DI);
     // We try to achieve the globally optimal memory access for the loopnest,
     // and do interchange based on a bubble-sort fasion. We start from
     // the innermost loop, move it outwards to the best possible position
@@ -674,7 +629,7 @@ struct LoopInterchange {
       bool ChangedPerIter = false;
       for (unsigned i = SelecLoopId; i > SelecLoopId - j; i--) {
         bool Interchanged =
-            processLoop(LoopList, i, i - 1, DependencyMatrix, CCM);
+            processLoop(LoopList, i, i - 1, DependencyMatrix);
         ChangedPerIter |= Interchanged;
         Changed |= Interchanged;
       }
@@ -688,8 +643,7 @@ struct LoopInterchange {
 
   bool processLoop(SmallVectorImpl<Loop *> &LoopList, unsigned InnerLoopId,
                    unsigned OuterLoopId,
-                   std::vector<std::vector<char>> &DependencyMatrix,
-                   CacheCostManager &CCM) {
+                   std::vector<std::vector<char>> &DependencyMatrix) {
     Loop *OuterLoop = LoopList[OuterLoopId];
     Loop *InnerLoop = LoopList[InnerLoopId];
     LoopInterchangeLegality LIL(Opts, OuterLoop, InnerLoop, SE, ORE, DT);
@@ -698,7 +652,7 @@ struct LoopInterchange {
     }
     LoopInterchangeProfitability LIP(Opts, OuterLoop, InnerLoop, SE, ORE);
     if (!LIP.isProfitable(InnerLoop, OuterLoop, InnerLoopId, OuterLoopId,
-                          DependencyMatrix, CCM)) {
+                          DependencyMatrix)) {
       return false;
     }
 
@@ -1462,34 +1416,6 @@ bool LoopInterchangeLegality::canInterchangeLoops(unsigned InnerLoopId,
   return true;
 }
 
-void CacheCostManager::computeIfUnitinialized() {
-  if (CC.has_value())
-    return;
-
-  CC = CacheCost::getCacheCost(*OutermostLoop, *AR, *DI);
-  // Obtain the loop vector returned from loop cache analysis beforehand,
-  // and put each <Loop, index> pair into a map for constant time query
-  // later. Indices in loop vector reprsent the optimal order of the
-  // corresponding loop, e.g., given a loopnest with depth N, index 0
-  // indicates the loop should be placed as the outermost loop and index N
-  // indicates the loop should be placed as the innermost loop.
-  //
-  // For the old pass manager CacheCost would be null.
-  if (*CC != nullptr)
-    for (const auto &[Idx, Cost] : enumerate((*CC)->getLoopCosts()))
-      CostMap[Cost.first] = Idx;
-}
-
-CacheCost *CacheCostManager::getCacheCost() {
-  computeIfUnitinialized();
-  return CC->get();
-}
-
-const DenseMap<const Loop *, unsigned> &CacheCostManager::getCostMap() {
-  computeIfUnitinialized();
-  return CostMap;
-}
-
 /// If \S contains an affine addrec for \p L, return the step recurrence of it.
 /// If \S is loop invariant with respect to \p L, return nullptr. Otherwise,
 /// return std::nullopt, which indicates we cannot determine the coefficient of
@@ -1577,28 +1503,6 @@ int LoopInterchangeProfitability::getInstrOrderCost() {
 }
 
 std::optional<bool>
-LoopInterchangeProfitability::isProfitablePerLoopCacheAnalysis(
-    const DenseMap<const Loop *, unsigned> &CostMap, CacheCost *CC) {
-  // This is the new cost model returned from loop cache analysis.
-  // A smaller index means the loop should be placed an outer loop, and vice
-  // versa.
-  auto InnerLoopIt = CostMap.find(InnerLoop);
-  if (InnerLoopIt == CostMap.end())
-    return std::nullopt;
-  auto OuterLoopIt = CostMap.find(OuterLoop);
-  if (OuterLoopIt == CostMap.end())
-    return std::nullopt;
-
-  if (CC->getLoopCost(*OuterLoop) == CC->getLoopCost(*InnerLoop))
-    return std::nullopt;
-  unsigned InnerIndex = InnerLoopIt->second;
-  unsigned OuterIndex = OuterLoopIt->second;
-  assert(InnerIndex != OuterIndex && "CostMap should assign unique "
-                                     "numbers to each loop");
-  return std::optional<bool>(InnerIndex < OuterIndex);
-}
-
-std::optional<bool>
 LoopInterchangeProfitability::isProfitablePerInstrOrderCost() {
   // Legacy cost model: this is rough cost estimation algorithm. It counts the
   // good and bad order of induction variables in the instruction and allows
@@ -1656,7 +1560,7 @@ std::optional<bool> LoopInterchangeProfitability::isProfitableForVectorization(
 
 bool LoopInterchangeProfitability::isProfitable(
     const Loop *InnerLoop, const Loop *OuterLoop, unsigned InnerLoopId,
-    unsigned OuterLoopId, CharMatrix &DepMatrix, CacheCostManager &CCM) {
+    unsigned OuterLoopId, CharMatrix &DepMatrix) {
   // Do not consider loops with a backedge that isn't taken, e.g. an
   // unconditional branch true/false, as candidates for interchange.
   // TODO: when interchange is forced, we should probably also allow
@@ -1672,52 +1576,13 @@ bool LoopInterchangeProfitability::isProfitable(
     return false;
   }
 
-  ArrayRef<LoopInterchangeRule> Profitabilities =
-      Opts.loop_interchange_profitabilities;
-  if (Profitabilities.empty())
-    Profitabilities = DefaultProfitabilities;
-
-  // Return true if interchange is forced and the cost-model ignored.
-  if (Profitabilities.size() == 1 &&
-      Profitabilities[0] == LoopInterchangeRule::Ignore)
-    return true;
-  assert(noDuplicateRulesAndIgnore(Profitabilities) &&
-         "Duplicate rules and option 'ignore' are not allowed");
-
   // isProfitable() is structured to avoid endless loop interchange. If the
-  // highest priority rule (isProfitablePerLoopCacheAnalysis by default) could
-  // decide the profitability then, profitability check will stop and return the
-  // analysis result. If it failed to determine it (e.g., cache analysis failed
-  // to analyze the loopnest due to delinearization issues) then go ahead the
-  // second highest priority rule (isProfitablePerInstrOrderCost by default).
-  // Likewise, if it failed to analysis the profitability then only, the last
-  // rule (isProfitableForVectorization by default) will decide.
-  std::optional<bool> shouldInterchange;
-  for (LoopInterchangeRule RT : Profitabilities) {
-    switch (RT) {
-    case LoopInterchangeRule::PerLoopCacheAnalysis: {
-      CacheCost *CC = CCM.getCacheCost();
-      const DenseMap<const Loop *, unsigned> &CostMap = CCM.getCostMap();
-      shouldInterchange = isProfitablePerLoopCacheAnalysis(CostMap, CC);
-      break;
-    }
-    case LoopInterchangeRule::PerInstrOrderCost:
-      shouldInterchange = isProfitablePerInstrOrderCost();
-      break;
-    case LoopInterchangeRule::ForVectorization:
-      shouldInterchange =
-          isProfitableForVectorization(InnerLoopId, OuterLoopId, DepMatrix);
-      break;
-    case LoopInterchangeRule::Ignore:
-      llvm_unreachable("Option 'ignore' is not supported with other options");
-      break;
-    }
-
-    // If this rule could determine the profitability, don't call subsequent
-    // rules.
-    if (shouldInterchange.has_value())
-      break;
-  }
+  // instruction-order cost model cannot decide the profitability, the
+  // vectorization rule decides.
+  std::optional<bool> shouldInterchange = isProfitablePerInstrOrderCost();
+  if (!shouldInterchange.has_value())
+    shouldInterchange =
+        isProfitableForVectorization(InnerLoopId, OuterLoopId, DepMatrix);
 
   if (!shouldInterchange.has_value()) {
     ORE->emit([&]() {

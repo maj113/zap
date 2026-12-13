@@ -19,8 +19,6 @@ defm : ValueField<"chr-merge-threshold", "unsigned", "2",
   "CHR merges a group of N branches/selects where N >= this value">;
 
 // IndirectCallPromotion.cpp
-defm : ListField<"icp-ignored-base-types", "StringRef",
-  "A list of mangled vtable type info names. Classes specified by the type info names and their derived ones will not be vtable-ICP'ed. Useful when the profiled types and actual types in the optimized binary could be different due to profiling limitations. Type info names are those string literals used in LLVM type metadata">;
 // Although comparing vtables can save a vtable load, we may need to compare
 // vtable pointer with multiple vtable address points due to class inheritance.
 // Comparing with multiple vtables inserts additional instructions on hot code
