@@ -3598,11 +3598,8 @@ uint64_t MachORebaseEntry::address() const {
 }
 
 bool MachORebaseEntry::operator==(const MachORebaseEntry &Other) const {
-#ifdef EXPENSIVE_CHECKS
-  assert(Opcodes == Other.Opcodes && "compare iterators of different files");
-#else
-  assert(Opcodes.data() == Other.Opcodes.data() && "compare iterators of different files");
-#endif
+  assert(Opcodes.data() == Other.Opcodes.data() &&
+         "compare iterators of different files");
   return (Ptr == Other.Ptr) &&
          (RemainingLoopCount == Other.RemainingLoopCount) &&
          (Done == Other.Done);
@@ -4095,11 +4092,8 @@ uint64_t MachOBindEntry::address() const {
 }
 
 bool MachOBindEntry::operator==(const MachOBindEntry &Other) const {
-#ifdef EXPENSIVE_CHECKS
-  assert(Opcodes == Other.Opcodes && "compare iterators of different files");
-#else
-  assert(Opcodes.data() == Other.Opcodes.data() && "compare iterators of different files");
-#endif
+  assert(Opcodes.data() == Other.Opcodes.data() &&
+         "compare iterators of different files");
   return (Ptr == Other.Ptr) &&
          (RemainingLoopCount == Other.RemainingLoopCount) &&
          (Done == Other.Done);

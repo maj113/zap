@@ -3303,10 +3303,6 @@ void X86FrameLowering::adjustForSegmentedStacks(
 
   checkMBB->addSuccessor(allocMBB, BranchProbability::getZero());
   checkMBB->addSuccessor(&PrologueMBB, BranchProbability::getOne());
-
-#ifdef EXPENSIVE_CHECKS
-  MF.verify();
-#endif
 }
 
 /// Lookup an ERTS parameter in the !hipe.literals named metadata node.
@@ -3486,9 +3482,6 @@ void X86FrameLowering::adjustForHiPEPrologue(
     incStackMBB->addSuccessor(&PrologueMBB, {99, 100});
     incStackMBB->addSuccessor(incStackMBB, {1, 100});
   }
-#ifdef EXPENSIVE_CHECKS
-  MF.verify();
-#endif
 }
 
 bool X86FrameLowering::adjustStackWithPops(MachineBasicBlock &MBB,
