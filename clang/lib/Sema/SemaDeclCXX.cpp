@@ -12538,9 +12538,6 @@ void Sema::ActOnFinishNamespaceDef(Decl *Dcl, SourceLocation RBrace) {
   PopDeclContext();
   if (Namespc->hasAttr<VisibilityAttr>())
     PopPragmaVisibility(true, RBrace);
-  // If this namespace contains an export-declaration, export it now.
-  if (DeferredExportedNamespaces.erase(Namespc))
-    Dcl->setModuleOwnershipKind(Decl::ModuleOwnershipKind::VisibleWhenImported);
 }
 
 CXXRecordDecl *Sema::getStdBadAlloc() const {
@@ -17699,21 +17696,6 @@ Decl *Sema::ActOnStartLinkageSpecification(Scope *S, SourceLocation ExternLoc,
   LinkageSpecDecl *D = LinkageSpecDecl::Create(Context, CurContext, ExternLoc,
                                                LangStr->getExprLoc(), Language,
                                                LBraceLoc.isValid());
-
-  /// C++ [module.unit]p7.2.3
-  /// - Otherwise, if the declaration
-  ///   - ...
-  ///   - ...
-  ///   - appears within a linkage-specification,
-  ///   it is attached to the global module.
-  ///
-  /// If the declaration is already in global module fragment, we don't
-  /// need to attach it again.
-  if (getLangOpts().CPlusPlusModules && isCurrentModulePurview()) {
-    Module *GlobalModule = PushImplicitGlobalModuleFragment(ExternLoc);
-    D->setLocalOwningModule(GlobalModule);
-  }
-
   CurContext->addDecl(D);
   PushDeclContext(S, D);
   return D;
@@ -17726,14 +17708,6 @@ Decl *Sema::ActOnFinishLinkageSpecification(Scope *S,
     LinkageSpecDecl* LSDecl = cast<LinkageSpecDecl>(LinkageSpec);
     LSDecl->setRBraceLoc(RBraceLoc);
   }
-
-  // If the current module doesn't has Parent, it implies that the
-  // LinkageSpec isn't in the module created by itself. So we don't
-  // need to pop it.
-  if (getLangOpts().CPlusPlusModules && getCurrentModule() &&
-      getCurrentModule()->isImplicitGlobalModule() &&
-      getCurrentModule()->Parent)
-    PopImplicitGlobalModuleFragment();
 
   PopDeclContext();
   return LinkageSpec;

@@ -1280,11 +1280,7 @@ bool Sema::CppLookupName(LookupResult &R, Scope *S) {
 }
 
 void Sema::makeMergedDefinitionVisible(NamedDecl *ND) {
-  if (auto *M = getCurrentModule())
-    Context.mergeDefinitionIntoModule(ND, M);
-  else
-    // We're not building a module; just make the definition visible.
-    ND->setVisibleDespiteOwningModule();
+  ND->setVisibleDespiteOwningModule();
 
   // If ND is a template declaration, make the template parameters
   // visible too. They're not (necessarily) within a mergeable DeclContext.
@@ -1350,67 +1346,9 @@ llvm::DenseSet<Module*> &Sema::getLookupModules() {
   return LookupModulesCache;
 }
 
-bool Sema::isUsableModule(const Module *M) {
-  assert(M && "We shouldn't check nullness for module here");
-  // Return quickly if we cached the result.
-  if (UsableModuleUnitsCache.count(M))
-    return true;
-
-  // If M is the global module fragment of the current translation unit. So it
-  // should be usable.
-  // [module.global.frag]p1:
-  //   The global module fragment can be used to provide declarations that are
-  //   attached to the global module and usable within the module unit.
-  if (M == TheGlobalModuleFragment || M == TheImplicitGlobalModuleFragment) {
-    UsableModuleUnitsCache.insert(M);
-    return true;
-  }
-
-  // Otherwise, the global module fragment from other translation unit is not
-  // directly usable.
-  if (M->isExplicitGlobalModule())
-    return false;
-
-  Module *Current = getCurrentModule();
-
-  // If we're not parsing a module, we can't use all the declarations from
-  // another module easily.
-  if (!Current)
-    return false;
-
-  // For implicit global module, the decls in the same modules with the parent
-  // module should be visible to the decls in the implicit global module.
-  if (Current->isImplicitGlobalModule())
-    Current = Current->getTopLevelModule();
-  if (M->isImplicitGlobalModule())
-    M = M->getTopLevelModule();
-
-  // If M is the module we're parsing or M and the current module unit lives in
-  // the same module, M should be usable.
-  //
-  // Note: It should be fine to search the vector `ModuleScopes` linearly since
-  // it should be generally small enough. There should be rare module fragments
-  // in a named module unit.
-  if (llvm::count_if(ModuleScopes,
-                     [&M](const ModuleScope &MS) { return MS.Module == M; }) ||
-      getASTContext().isInSameModule(M, Current)) {
-    UsableModuleUnitsCache.insert(M);
-    return true;
-  }
-
-  return false;
-}
-
 bool Sema::hasVisibleMergedDefinition(const NamedDecl *Def) {
   for (const Module *Merged : Context.getModulesWithMergedDefinition(Def))
     if (isModuleVisible(Merged))
-      return true;
-  return false;
-}
-
-bool Sema::hasMergedDefinitionInCurrentModule(const NamedDecl *Def) {
-  for (const Module *Merged : Context.getModulesWithMergedDefinition(Def))
-    if (isUsableModule(Merged))
       return true;
   return false;
 }
@@ -1621,18 +1559,11 @@ bool LookupResult::isAcceptableSlow(Sema &SemaRef, NamedDecl *D,
     } else if (isa<ParmVarDecl>(D) ||
                (isa<FunctionDecl>(DC) && !SemaRef.getLangOpts().CPlusPlus))
       AcceptableWithinParent = isAcceptable(SemaRef, cast<NamedDecl>(DC), Kind);
-    else if (D->isModulePrivate()) {
+    else if (D->isModulePrivate())
       // A module-private declaration is only acceptable if an enclosing lexical
       // parent was merged with another definition in the current module.
       AcceptableWithinParent = false;
-      do {
-        if (SemaRef.hasMergedDefinitionInCurrentModule(cast<NamedDecl>(DC))) {
-          AcceptableWithinParent = true;
-          break;
-        }
-        DC = DC->getLexicalParent();
-      } while (!IsEffectivelyFileContext(DC));
-    } else if (auto *FD = dyn_cast<FunctionDecl>(DC);
+    else if (auto *FD = dyn_cast<FunctionDecl>(DC);
                FD && !FD->getDefinition()) {
       // This is possible as the definition are removed in reduced BMI.
       AcceptableWithinParent = isAcceptable(SemaRef, FD, Kind);
@@ -1661,11 +1592,6 @@ bool LookupResult::isAcceptableSlow(Sema &SemaRef, NamedDecl *D,
 }
 
 bool Sema::isModuleVisible(const Module *M, bool ModulePrivate) {
-  // The module might be ordinarily visible. For a module-private query, that
-  // means it is part of the current module.
-  if (ModulePrivate && isUsableModule(M))
-    return true;
-
   // For a query which is not module-private, that means it is in our visible
   // module set.
   if (!ModulePrivate && VisibleModules.isVisible(M))
@@ -1746,25 +1672,6 @@ bool LookupResult::isReachableSlow(Sema &SemaRef, NamedDecl *D) {
   // Here we only check for the first condition. Since we couldn't see
   // DeclModule if it isn't (transitively) imported.
   if (DeclTopModule->isModuleInterfaceUnit())
-    return true;
-
-  // [module.reach]/p1,2
-  //   A translation unit U is necessarily reachable from a point P if U is a
-  //   module interface unit on which the translation unit containing P has an
-  //   interface dependency, or the translation unit containing P imports U, in
-  //   either case prior to P
-  //
-  //   Additional translation units on
-  //   which the point within the program has an interface dependency may be
-  //   considered reachable, but it is unspecified which are and under what
-  //   circumstances.
-  Module *CurrentM = SemaRef.getCurrentModule();
-
-  // Directly imported module are necessarily reachable.
-  // Since we can't export import a module implementation partition unit, we
-  // don't need to count for Exports here.
-  if (CurrentM &&
-      llvm::is_contained(CurrentM->getTopLevelModule()->Imports, DeclTopModule))
     return true;
 
   // Then we treat all module implementation partition unit as unreachable.
@@ -5491,20 +5398,14 @@ void Sema::diagnoseMissingImport(SourceLocation UseLoc, const NamedDecl *Decl,
 
   Modules = UniqueModules;
 
-  auto GetModuleNameForDiagnostic = [this](const Module *M) -> std::string {
+  auto GetModuleNameForDiagnostic = [](const Module *M) -> std::string {
     if (M->isModuleMapModule())
       return M->getFullModuleName();
 
     if (M->isImplicitGlobalModule())
       M = M->getTopLevelModule();
 
-    // If the current module unit is in the same module with M, it is OK to show
-    // the partition name. Otherwise, it'll be sufficient to show the primary
-    // module name.
-    if (getASTContext().isInSameModule(M, getCurrentModule()))
-      return M->getTopLevelModuleName().str();
-    else
-      return M->getPrimaryModuleInterfaceName().str();
+    return M->getPrimaryModuleInterfaceName().str();
   };
 
   if (Modules.size() > 1) {

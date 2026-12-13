@@ -969,20 +969,9 @@ void Sema::emitAndClearUnusedLocalTypedefWarnings() {
   UnusedLocalTypedefNameCandidates.clear();
 }
 
-void Sema::ActOnStartOfTranslationUnit() {
-  if (getLangOpts().CPlusPlusModules &&
-      getLangOpts().getCompilingModule() == LangOptions::CMK_HeaderUnit)
-    HandleStartOfHeaderUnit();
-}
+void Sema::ActOnStartOfTranslationUnit() {}
 
-void Sema::ActOnEndOfTranslationUnitFragment(TUFragmentKind Kind) {
-  if (Kind == TUFragmentKind::Global) {
-    // Perform Pending Instantiations at the end of global module fragment so
-    // that the module ownership of TU-level decls won't get messed.
-    PerformPendingInstantiations();
-    return;
-  }
-
+void Sema::ActOnEndOfTranslationUnitFragment() {
   // Transfer late parsed template instantiations over to the pending template
   // instantiation list. During normal compilation, the late template parser
   // will be installed and instantiating these templates will succeed.
@@ -1036,11 +1025,7 @@ void Sema::ActOnEndOfTranslationUnit() {
   // Complete translation units and modules define vtables and perform implicit
   // instantiations. PCH files do not.
   if (TUKind != TU_Prefix) {
-    ActOnEndOfTranslationUnitFragment(
-        !ModuleScopes.empty() && ModuleScopes.back().Module->Kind ==
-                                     Module::PrivateModuleFragment
-            ? TUFragmentKind::Private
-            : TUFragmentKind::Normal);
+    ActOnEndOfTranslationUnitFragment();
 
     CheckDelayedMemberExceptionSpecs();
   } else {
@@ -1117,16 +1102,8 @@ void Sema::ActOnEndOfTranslationUnit() {
     checkUndefinedButUsed(*this);
   }
 
-  // A global-module-fragment is only permitted within a module unit.
-  if (!ModuleScopes.empty() && ModuleScopes.back().Module->Kind ==
-                                   Module::ExplicitGlobalModuleFragment) {
-    Diag(ModuleScopes.back().BeginLoc,
-         diag::err_module_declaration_missing_after_global_module_introducer);
-  } else if (getLangOpts().getCompilingModule() ==
-                 LangOptions::CMK_ModuleInterface &&
-             // We can't use ModuleScopes here since ModuleScopes is always
-             // empty if we're compiling the BMI.
-             !getASTContext().getCurrentNamedModule()) {
+  if (getLangOpts().getCompilingModule() == LangOptions::CMK_ModuleInterface &&
+      !getASTContext().getCurrentNamedModule()) {
     // If we are building a module interface unit, we should have seen the
     // module declaration.
     //
@@ -1134,37 +1111,6 @@ void Sema::ActOnEndOfTranslationUnit() {
     Diag(getSourceManager().getLocForStartOfFile(
              getSourceManager().getMainFileID()),
          diag::err_module_declaration_missing);
-  }
-
-  // Now we can decide whether the modules we're building need an initializer.
-  if (Module *CurrentModule = getCurrentModule();
-      CurrentModule && CurrentModule->isInterfaceOrPartition()) {
-    auto DoesModNeedInit = [this](Module *M) {
-      for (Decl *D : getASTContext().getModuleInitializers(M)) {
-        auto *VD = dyn_cast<VarDecl>(D);
-        // TLS initialization is not handled by the TU's global initializer.
-        if (!VD || VD->getTLSKind() != VarDecl::TLS_None)
-          continue;
-
-        if (const VarDecl *InitDecl = VD->getInitializingDeclaration();
-            (InitDecl && !InitDecl->hasConstantInitialization()) ||
-            VD->needsDestruction(getASTContext()) ==
-                QualType::DK_cxx_destructor)
-          return true;
-      }
-      for (auto [Exported, _] : M->Exports)
-        if (Exported->isNamedModuleInterfaceHasInit())
-          return true;
-      for (Module *I : M->Imports)
-        if (I->isNamedModuleInterfaceHasInit())
-          return true;
-
-      return false;
-    };
-
-    CurrentModule->NamedModuleHasInit =
-        DoesModNeedInit(CurrentModule) ||
-        llvm::any_of(CurrentModule->submodules(), DoesModNeedInit);
   }
 
   if (TUKind == TU_ClangModule) {
@@ -1195,27 +1141,6 @@ void Sema::ActOnEndOfTranslationUnit() {
     // Warnings emitted in ActOnEndOfTranslationUnit() should be emitted for
     // modules when they are built, not every time they are used.
     emitAndClearUnusedLocalTypedefWarnings();
-  }
-
-  // C++ standard modules. Diagnose cases where a function is declared inline
-  // in the module purview but has no definition before the end of the TU or
-  // the start of a Private Module Fragment (if one is present).
-  if (!PendingInlineFuncDecls.empty()) {
-    for (auto *FD : PendingInlineFuncDecls) {
-      bool DefInPMF = false;
-      if (auto *FDD = FD->getDefinition()) {
-        DefInPMF = FDD->getOwningModule()->isPrivateModule();
-        if (!DefInPMF)
-          continue;
-      }
-      Diag(FD->getLocation(), diag::err_export_inline_not_defined) << DefInPMF;
-      // If we have a PMF it should be at the end of the ModuleScopes.
-      if (DefInPMF &&
-          ModuleScopes.back().Module->Kind == Module::PrivateModuleFragment) {
-        Diag(ModuleScopes.back().BeginLoc, diag::note_private_module_fragment);
-      }
-    }
-    PendingInlineFuncDecls.clear();
   }
 
   // C99 6.9.2p2:
@@ -1468,8 +1393,6 @@ void Sema::ActOnEndOfTranslationUnit() {
 
   if (!PP.isIncrementalProcessingEnabled())
     TUScope = nullptr;
-
-  checkExposure(Context.getTranslationUnitDecl());
 }
 
 

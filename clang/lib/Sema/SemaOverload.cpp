@@ -6613,48 +6613,6 @@ void Sema::AddOverloadCandidate(
     return;
   }
 
-  // Functions with internal linkage are only viable in the same module unit.
-  if (getLangOpts().CPlusPlusModules && Function->isInAnotherModuleUnit()) {
-    /// FIXME: Currently, the semantics of linkage in clang is slightly
-    /// different from the semantics in C++ spec. In C++ spec, only names
-    /// have linkage. So that all entities of the same should share one
-    /// linkage. But in clang, different entities of the same could have
-    /// different linkage.
-    const NamedDecl *ND = Function;
-    bool IsImplicitlyInstantiated = false;
-    if (auto *SpecInfo = Function->getTemplateSpecializationInfo()) {
-      ND = SpecInfo->getTemplate();
-      IsImplicitlyInstantiated = SpecInfo->getTemplateSpecializationKind() ==
-                                 TSK_ImplicitInstantiation;
-    }
-
-    /// Don't remove inline functions with internal linkage from the overload
-    /// set if they are declared in a GMF, in violation of C++ [basic.link]p17.
-    /// However:
-    /// - Inline functions with internal linkage are a common pattern in
-    ///   headers to avoid ODR issues.
-    /// - The global module is meant to be a transition mechanism for C and C++
-    ///   headers, and the current rules as written work against that goal.
-    const bool IsInlineFunctionInGMF =
-        Function->isFromGlobalModule() &&
-        (IsImplicitlyInstantiated || Function->isInlined());
-
-    // Don't exclude internal-linkage entities from the current TU's global
-    // module fragment.
-    const Module *CurrentModule = getCurrentModule();
-    const bool IsCurrentUnitGMFDecl =
-        Function->isFromGlobalModule() && CurrentModule &&
-        Function->getOwningModule()->getTopLevelModule() ==
-            CurrentModule->getTopLevelModule();
-
-    if (ND->getFormalLinkage() == Linkage::Internal && !IsInlineFunctionInGMF &&
-        !IsCurrentUnitGMFDecl) {
-      Candidate.Viable = false;
-      Candidate.FailureKind = ovl_fail_module_mismatched;
-      return;
-    }
-  }
-
   if (isNonViableMultiVersionOverload(Function)) {
     Candidate.Viable = false;
     Candidate.FailureKind = ovl_non_default_multiversion_function;

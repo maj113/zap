@@ -252,8 +252,7 @@ public:
   /// \endverbatim
   ///
   /// Note that in C, it is an error if there is no first declaration.
-  bool ParseFirstTopLevelDecl(DeclGroupPtrTy &Result,
-                              Sema::ModuleImportState &ImportState);
+  bool ParseFirstTopLevelDecl(DeclGroupPtrTy &Result);
 
   /// ParseTopLevelDecl - Parse one top-level declaration, return whatever the
   /// action tells us to.  This returns true if the EOF was encountered.
@@ -263,13 +262,7 @@ public:
   ///           declaration
   /// [C++20]   module-import-declaration
   /// \endverbatim
-  bool ParseTopLevelDecl(DeclGroupPtrTy &Result,
-                         Sema::ModuleImportState &ImportState);
-  bool ParseTopLevelDecl() {
-    DeclGroupPtrTy Result;
-    Sema::ModuleImportState IS = Sema::ModuleImportState::NotACXX20Module;
-    return ParseTopLevelDecl(Result, IS);
-  }
+  bool ParseTopLevelDecl(DeclGroupPtrTy &Result);
 
   /// ConsumeToken - Consume the current 'peek token' and lex the next one.
   /// This does not work with special tokens: string literals, code completion,
@@ -545,7 +538,6 @@ private:
   SourceLocation PrevTokLocation;
 
   unsigned short ParenCount = 0, BracketCount = 0, BraceCount = 0;
-  unsigned short MisplacedModuleBeginCount = 0;
 
   /// Actions - These are the callbacks we invoke as we parse various constructs
   /// in the file.
@@ -690,14 +682,6 @@ private:
 
   /// Abruptly cut off parsing by acting as if we reached the end-of-file.
   void cutOffParsing() { Tok.setKind(tok::eof); }
-
-  /// Determine if we're at the end of the file or at a transition
-  /// between modules.
-  bool isEofOrEom() {
-    tok::TokenKind Kind = Tok.getKind();
-    return Kind == tok::eof || Kind == tok::annot_module_begin ||
-           Kind == tok::annot_module_end || Kind == tok::annot_module_include;
-  }
 
   static void setTypeAnnotation(Token &Tok, TypeResult T) {
     assert((T.isInvalid() || T.get()) &&
@@ -985,67 +969,6 @@ private:
 
   bool ParseMicrosoftIfExistsCondition(IfExistsCondition &Result);
   void ParseMicrosoftIfExistsExternalDeclaration();
-
-  //===--------------------------------------------------------------------===//
-  // Modules
-
-  /// Parse a declaration beginning with the 'module' keyword or C++20
-  /// context-sensitive keyword (optionally preceded by 'export').
-  ///
-  /// \verbatim
-  ///   module-declaration:   [C++20]
-  ///     'export'[opt] 'module' module-name attribute-specifier-seq[opt] ';'
-  ///
-  ///   global-module-fragment:  [C++2a]
-  ///     'module' ';' top-level-declaration-seq[opt]
-  ///   module-declaration:      [C++2a]
-  ///     'export'[opt] 'module' module-name module-partition[opt]
-  ///            attribute-specifier-seq[opt] ';'
-  ///   private-module-fragment: [C++2a]
-  ///     'module' ':' 'private' ';' top-level-declaration-seq[opt]
-  /// \endverbatim
-  DeclGroupPtrTy ParseModuleDecl(Sema::ModuleImportState &ImportState);
-
-  /// Parse a module import declaration.
-  ///
-  /// \verbatim
-  /// [ModTS] module-import-declaration:
-  ///           'import' module-name attribute-specifier-seq[opt] ';'
-  /// [C++20] module-import-declaration:
-  ///           'export'[opt] 'import' module-name
-  ///                   attribute-specifier-seq[opt] ';'
-  ///           'export'[opt] 'import' module-partition
-  ///                   attribute-specifier-seq[opt] ';'
-  ///           'export'[opt] 'import' header-name
-  ///                   attribute-specifier-seq[opt] ';'
-  /// \endverbatim
-  Decl *ParseModuleImport(Sema::ModuleImportState &ImportState);
-
-  /// Try recover parser when module annotation appears where it must not
-  /// be found.
-  /// \returns false if the recover was successful and parsing may be continued,
-  /// or true if parser must bail out to top level and handle the token there.
-  bool parseMisplacedModuleImport();
-
-  bool tryParseMisplacedModuleImport() {
-    tok::TokenKind Kind = Tok.getKind();
-    if (Kind == tok::annot_module_begin || Kind == tok::annot_module_end ||
-        Kind == tok::annot_module_include)
-      return parseMisplacedModuleImport();
-    return false;
-  }
-
-  /// Parse a C++ / Objective-C module name (both forms use the same
-  /// grammar).
-  ///
-  /// \verbatim
-  ///         module-name:
-  ///           module-name-qualifier[opt] identifier
-  ///         module-name-qualifier:
-  ///           module-name-qualifier[opt] identifier '.'
-  /// \endverbatim
-  bool ParseModuleName(SourceLocation UseLoc,
-                       SmallVectorImpl<IdentifierLoc> &Path, bool IsImport);
 
   ///@}
 
@@ -3010,16 +2933,6 @@ private:
   /// \endverbatim
   ///
   Decl *ParseLinkage(ParsingDeclSpec &DS, DeclaratorContext Context);
-
-  /// Parse a standard C++ Modules export-declaration.
-  ///
-  /// \verbatim
-  ///       export-declaration:
-  ///         'export' declaration
-  ///         'export' '{' declaration-seq[opt] '}'
-  /// \endverbatim
-  ///
-  Decl *ParseExportDeclaration();
 
   /// ParseUsingDirectiveOrDeclaration - Parse C++ using using-declaration or
   /// using-directive. Assumes that current token is 'using'.
