@@ -70,14 +70,14 @@ std::unique_ptr<DependencyTracker> macho::depTracker;
 
 static HeaderFileType getOutputType(const InputArgList &args) {
   // TODO: -r, -dylinker, -preload...
-  Arg *outputArg = args.getLastArg(OPT_bundle, OPT_dylib, OPT_execute);
+  Arg *outputArg = args.getLastArg(OPT_bundle, OPT_shared, OPT_execute);
   if (outputArg == nullptr)
     return MH_EXECUTE;
 
   switch (outputArg->getOption().getID()) {
   case OPT_bundle:
     return MH_BUNDLE;
-  case OPT_dylib:
+  case OPT_shared:
     return MH_DYLIB;
   case OPT_execute:
     return MH_EXECUTE;
@@ -152,10 +152,10 @@ static std::optional<StringRef> findFramework(StringRef name) {
 
 static bool warnIfNotDirectory(StringRef option, StringRef path) {
   if (!fs::exists(path)) {
-    warn("directory not found for option -" + option + path);
+    warn("directory not found for option " + option + " " + path);
     return false;
   } else if (!fs::is_directory(path)) {
-    warn("option -" + option + path + " references a non-directory path");
+    warn("option " + option + " " + path + " references a non-directory path");
     return false;
   }
   return true;
@@ -166,14 +166,14 @@ getSearchPaths(unsigned optionCode, InputArgList &args,
                const std::vector<StringRef> &roots,
                const SmallVector<StringRef, 2> &systemPaths) {
   std::vector<StringRef> paths;
-  StringRef optionLetter{optionCode == OPT_F ? "F" : "L"};
+  StringRef optionLetter{optionCode == OPT_F ? "--framework-path" : "-L"};
   for (StringRef path : args::getStrings(args, optionCode))
     for (StringRef searchPath : getRerootedSearchPaths(path, roots))
       if (searchPath != path || warnIfNotDirectory(optionLetter, searchPath))
         paths.push_back(searchPath);
 
-  // `-Z` suppresses the standard "system" search paths.
-  if (args.hasArg(OPT_Z))
+  // `-nostdlib` suppresses the standard "system" search paths.
+  if (args.hasArg(OPT_nostdlib))
     return paths;
 
   for (const StringRef &path : systemPaths) {
@@ -189,9 +189,9 @@ getSearchPaths(unsigned optionCode, InputArgList &args,
 
 static std::vector<StringRef> getSystemLibraryRoots(InputArgList &args) {
   std::vector<StringRef> roots;
-  for (const Arg *arg : args.filtered(OPT_syslibroot))
+  for (const Arg *arg : args.filtered(OPT_sysroot))
     roots.push_back(arg->getValue());
-  // NOTE: the final `-syslibroot` being `/` will ignore all roots
+  // NOTE: the final `--sysroot` being `/` will ignore all roots
   if (!roots.empty() && roots.back() == "/")
     roots.clear();
   // NOTE: roots can never be empty - add an empty root to simplify the library
@@ -203,7 +203,8 @@ static std::vector<StringRef> getSystemLibraryRoots(InputArgList &args) {
 
 static std::vector<StringRef>
 getLibrarySearchPaths(InputArgList &args, const std::vector<StringRef> &roots) {
-  return getSearchPaths(OPT_L, args, roots, {"/usr/lib", "/usr/local/lib"});
+  return getSearchPaths(OPT_library_path, args, roots,
+                        {"/usr/lib", "/usr/local/lib"});
 }
 
 static std::vector<StringRef>
@@ -219,7 +220,7 @@ getFrameworkSearchPaths(InputArgList &args,
 // decided within addFile().
 enum class LoadType {
   CommandLine,      // Library was passed as a regular CLI argument
-  CommandLineForce, // Library was passed via `-force_load`
+  CommandLineForce, // Library was passed after `--whole-archive`
   LCLinkerOption,   // Library was passed via LC_LINKER_OPTIONS
 };
 
@@ -394,23 +395,13 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
     bool isLCLinkerForceLoad = loadType == LoadType::LCLinkerOption &&
                                config->forceLoadSwift &&
                                path::filename(path).starts_with("libswift");
-    if ((isCommandLineLoad && config->allLoad) ||
-        loadType == LoadType::CommandLineForce || isLCLinkerForceLoad) {
+    if (loadType == LoadType::CommandLineForce || isLCLinkerForceLoad) {
       if (readFile(path)) {
         Error e = Error::success();
+        StringRef reason = loadType == LoadType::LCLinkerOption
+                               ? "LC_LINKER_OPTION"
+                               : "--whole-archive";
         for (const object::Archive::Child &c : file->getArchive().children(e)) {
-          StringRef reason;
-          switch (loadType) {
-          case LoadType::LCLinkerOption:
-            reason = "LC_LINKER_OPTION";
-            break;
-          case LoadType::CommandLineForce:
-            reason = "-force_load";
-            break;
-          case LoadType::CommandLine:
-            reason = "-all_load";
-            break;
-          }
           if (Error e = file->fetch(c, reason)) {
             if (config->warnThinArchiveMissingMembers)
               warn(toString(file) + ": " + reason +
@@ -440,7 +431,7 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
             // We used to create broken repro tarballs that only included those
             // object files from thin archives that ended up being used.
             if (config->warnThinArchiveMissingMembers)
-              warn(toString(file) + ": -ObjC failed to open archive member: " +
+              warn(toString(file) + ": --objc failed to open archive member: " +
                    toString(mb.takeError()));
             else
               llvm::consumeError(mb.takeError());
@@ -451,8 +442,8 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
             archiveContents->push_back({path, isLazy, *mb});
           if (!hasObjCSection(*mb))
             continue;
-          if (Error e = file->fetch(c, "-ObjC"))
-            error(toString(file) + ": -ObjC failed to load archive member: " +
+          if (Error e = file->fetch(c, "--objc"))
+            error(toString(file) + ": --objc failed to load archive member: " +
                   toString(std::move(e)));
         }
         if (e)
@@ -496,11 +487,11 @@ static InputFile *processFile(std::optional<MemoryBufferRef> buffer,
         config->forceLoadObjC) {
       for (Symbol *sym : newFile->symbols)
         if (sym && sym->getName().starts_with(objc::symbol_names::klass)) {
-          extract(*newFile, "-ObjC");
+          extract(*newFile, "--objc");
           break;
         }
       if (newFile->lazy && hasObjCSection(mbref))
-        extract(*newFile, "-ObjC");
+        extract(*newFile, "--objc");
     }
 
     // printArchiveMemberLoad() prints both .a and .o names, so no need to
@@ -691,14 +682,14 @@ void macho::resolveLCLinkerOptions() {
   }
 }
 
-static void addFileList(StringRef path, bool isLazy,
+static void addFileList(StringRef path, bool isLazy, LoadType loadType,
                         DeferredFiles &deferredFiles) {
   std::optional<MemoryBufferRef> buffer = readFile(path);
   if (!buffer)
     return;
   MemoryBufferRef mbref = *buffer;
   for (StringRef path : args::getLines(mbref))
-    deferFile(rerootPath(path), isLazy, deferredFiles);
+    deferFile(rerootPath(path), isLazy, deferredFiles, loadType);
 }
 
 // We expect sub-library names of the form "libfoo", which will match a dylib
@@ -869,19 +860,19 @@ static void setPlatformVersions(StringRef archName, const ArgList &args) {
     PlatformVersion version = parsePlatformVersion(arg);
 
     // For each platform, the last flag wins:
-    // `-platform_version macos 2 3 -platform_version macos 4 5` has the same
-    // effect as just passing `-platform_version macos 4 5`.
+    // `--platform-version macos 2 3 --platform-version macos 4 5` has the
+    // same effect as just passing `--platform-version macos 4 5`.
     // FIXME: ld64 warns on multiple flags for one platform. Should we?
     platformVersions[version.platform] = version;
     lastVersionInfo = &platformVersions[version.platform];
   }
 
   if (platformVersions.empty()) {
-    error("must specify -platform_version");
+    error("must specify --platform-version");
     return;
   }
   if (platformVersions.size() > 2) {
-    error("must specify -platform_version at most twice");
+    error("must specify --platform-version at most twice");
     return;
   }
   if (platformVersions.size() == 2) {
@@ -893,7 +884,7 @@ static void setPlatformVersions(StringRef archName, const ArgList &args) {
             "macos and mac-catalyst");
     } else if (config->outputType != MH_DYLIB &&
                config->outputType != MH_BUNDLE) {
-      error("writing zippered outputs only valid for -dylib and -bundle");
+      error("writing zippered outputs only valid for -shared and --bundle");
     }
 
     config->platformInfo = {
@@ -917,7 +908,7 @@ static void setPlatformVersions(StringRef archName, const ArgList &args) {
 static TargetInfo *createTargetInfo(InputArgList &args) {
   StringRef archName = args.getLastArgValue(OPT_arch);
   if (archName.empty()) {
-    error("must specify -arch");
+    error("must specify --arch");
     return nullptr;
   }
 
@@ -931,14 +922,14 @@ static TargetInfo *createTargetInfo(InputArgList &args) {
       return createARM64eTargetInfo();
     return createARM64TargetInfo();
   default:
-    error("missing or unsupported -arch " + archName);
+    error("missing or unsupported --arch " + archName);
     return nullptr;
   }
 }
 
 static UndefinedSymbolTreatment
 getUndefinedSymbolTreatment(const ArgList &args) {
-  StringRef treatmentStr = args.getLastArgValue(OPT_undefined);
+  StringRef treatmentStr = args.getLastArgValue(OPT_undefined_treatment);
   auto treatment =
       StringSwitch<UndefinedSymbolTreatment>(treatmentStr)
           .Cases({"error", ""}, UndefinedSymbolTreatment::error)
@@ -947,40 +938,41 @@ getUndefinedSymbolTreatment(const ArgList &args) {
           .Case("dynamic_lookup", UndefinedSymbolTreatment::dynamic_lookup)
           .Default(UndefinedSymbolTreatment::unknown);
   if (treatment == UndefinedSymbolTreatment::unknown) {
-    warn(Twine("unknown -undefined TREATMENT '") + treatmentStr +
+    warn(Twine("unknown --undefined-treatment '") + treatmentStr +
          "', defaulting to 'error'");
     treatment = UndefinedSymbolTreatment::error;
   } else if (config->namespaceKind == NamespaceKind::twolevel &&
              (treatment == UndefinedSymbolTreatment::warning ||
               treatment == UndefinedSymbolTreatment::suppress)) {
     if (treatment == UndefinedSymbolTreatment::warning)
-      fatal("'-undefined warning' only valid with '-flat_namespace'");
+      fatal("'--undefined-treatment=warning' only valid with "
+            "'--flat-namespace'");
     else
-      fatal("'-undefined suppress' only valid with '-flat_namespace'");
+      fatal("'--undefined-treatment=suppress' only valid with "
+            "'--flat-namespace'");
     treatment = UndefinedSymbolTreatment::error;
   }
   return treatment;
 }
 
 static ICFLevel getICFLevel(const ArgList &args) {
-  StringRef icfLevelStr = args.getLastArgValue(OPT_icf_eq);
-  auto icfLevel = StringSwitch<ICFLevel>(icfLevelStr)
-                      .Cases({"none", ""}, ICFLevel::none)
-                      .Case("safe", ICFLevel::safe)
-                      .Case("safe_thunks", ICFLevel::safe_thunks)
-                      .Case("all", ICFLevel::all)
-                      .Default(ICFLevel::unknown);
-
-  if ((icfLevel == ICFLevel::safe_thunks) && (config->arch() != AK_arm64)) {
-    error("--icf=safe_thunks is only supported on arm64 targets");
+  const Arg *arg =
+      args.getLastArg(OPT_icf_all, OPT_icf_safe, OPT_icf_safe_thunks,
+                      OPT_icf_none);
+  if (!arg)
+    return ICFLevel::none;
+  switch (arg->getOption().getID()) {
+  case OPT_icf_all:
+    return ICFLevel::all;
+  case OPT_icf_safe:
+    return ICFLevel::safe;
+  case OPT_icf_safe_thunks:
+    if (config->arch() != AK_arm64)
+      error("--icf=safe_thunks is only supported on arm64 targets");
+    return ICFLevel::safe_thunks;
+  default:
+    return ICFLevel::none;
   }
-
-  if (icfLevel == ICFLevel::unknown) {
-    warn(Twine("unknown --icf=OPTION `") + icfLevelStr +
-         "', defaulting to `none'");
-    icfLevel = ICFLevel::none;
-  }
-  return icfLevel;
 }
 
 static ObjCStubsMode getObjCStubsMode(const ArgList &args) {
@@ -992,47 +984,13 @@ static ObjCStubsMode getObjCStubsMode(const ArgList &args) {
     if (is_contained({AK_arm64e, AK_arm64}, config->arch()))
       return ObjCStubsMode::small;
     else
-      warn("-objc_stubs_small is not yet implemented, defaulting to "
-           "-objc_stubs_fast");
+      warn("--objc-stubs-small is not yet implemented, defaulting to "
+           "--objc-stubs-fast");
   }
   return ObjCStubsMode::fast;
 }
 
-static void warnIfDeprecatedOption(const Option &opt) {
-  if (!opt.getGroup().isValid())
-    return;
-  if (opt.getGroup().getID() == OPT_grp_deprecated) {
-    warn("Option `" + opt.getPrefixedName() + "' is deprecated in ld64:");
-    warn(opt.getHelpText());
-  }
-}
 
-static void warnIfUnimplementedOption(const Option &opt) {
-  if (!opt.getGroup().isValid() || !opt.hasFlag(DriverFlag::HelpHidden))
-    return;
-  switch (opt.getGroup().getID()) {
-  case OPT_grp_deprecated:
-    // warn about deprecated options elsewhere
-    break;
-  case OPT_grp_undocumented:
-    warn("Option `" + opt.getPrefixedName() +
-         "' is undocumented. Should lld implement it?");
-    break;
-  case OPT_grp_obsolete:
-    warn("Option `" + opt.getPrefixedName() +
-         "' is obsolete. Please modernize your usage.");
-    break;
-  case OPT_grp_ignored:
-    warn("Option `" + opt.getPrefixedName() + "' is ignored.");
-    break;
-  case OPT_grp_ignored_silently:
-    break;
-  default:
-    warn("Option `" + opt.getPrefixedName() +
-         "' is not yet implemented. Stay tuned...");
-    break;
-  }
-}
 
 static const char *getReproduceOption(InputArgList &args) {
   if (const Arg *arg = args.getLastArg(OPT_reproduce))
@@ -1056,7 +1014,7 @@ static uint32_t parseDylibVersion(const ArgList &args, unsigned id) {
     return 0;
 
   if (config->outputType != MH_DYLIB) {
-    error(arg->getAsString(args) + ": only valid with -dylib");
+    error(arg->getAsString(args) + ": only valid with -shared");
     return 0;
   }
 
@@ -1209,7 +1167,7 @@ static bool shouldEmitChainedFixups(const InputArgList &args) {
   bool requested = arg && arg->getOption().matches(OPT_fixup_chains);
   if (!config->isPic) {
     if (requested)
-      error("-fixup_chains is incompatible with -no_pie");
+      error("--fixup-chains is incompatible with --no-pie");
 
     return false;
   }
@@ -1217,14 +1175,14 @@ static bool shouldEmitChainedFixups(const InputArgList &args) {
   if (!is_contained({AK_x86_64, AK_x86_64h, AK_arm64, AK_arm64e},
                     config->arch())) {
     if (requested)
-      error("-fixup_chains is only supported on x86_64 and arm64 targets");
+      error("--fixup-chains is only supported on x86_64 and arm64 targets");
 
     return false;
   }
 
   if (args.hasArg(OPT_preload)) {
     if (requested)
-      error("-fixup_chains is incompatible with -preload");
+      error("--fixup-chains is incompatible with --preload");
 
     return false;
   }
@@ -1361,16 +1319,15 @@ static void createFiles(const InputArgList &args) {
   bool isLazy = false;
   // If we've processed an opening --start-lib, without a matching --end-lib
   bool inLib = false;
+  // Archives load whole between --whole-archive and --no-whole-archive.
+  LoadType loadType = LoadType::CommandLine;
   DeferredFiles deferredFiles;
 
   for (const Arg *arg : args) {
     const Option &opt = arg->getOption();
-    warnIfDeprecatedOption(opt);
-    warnIfUnimplementedOption(opt);
-
     switch (opt.getID()) {
     case OPT_INPUT:
-      deferFile(rerootPath(arg->getValue()), isLazy, deferredFiles);
+      deferFile(rerootPath(arg->getValue()), isLazy, deferredFiles, loadType);
       break;
     case OPT_needed_library:
       deferFile(rerootPath(arg->getValue()), /*isLazy=*/false, deferredFiles,
@@ -1386,18 +1343,24 @@ static void createFiles(const InputArgList &args) {
                 LoadType::CommandLine, /*isNeeded=*/false, /*isWeak=*/true);
       break;
     case OPT_filelist:
-      addFileList(arg->getValue(), isLazy, deferredFiles);
+      addFileList(arg->getValue(), isLazy, loadType, deferredFiles);
       break;
-    case OPT_force_load:
-      deferFile(rerootPath(arg->getValue()), /*isLazy=*/false, deferredFiles,
-                LoadType::CommandLineForce);
+    case OPT_whole_archive:
+      loadType = LoadType::CommandLineForce;
+      break;
+    case OPT_no_whole_archive:
+      loadType = LoadType::CommandLine;
       break;
     case OPT_load_hidden:
       deferFile(rerootPath(arg->getValue()), /*isLazy=*/false, deferredFiles,
                 LoadType::CommandLine, /*isNeeded=*/false, /*isWeak=*/false,
                 /*isReexport=*/false, /*isHidden=*/true);
       break;
-    case OPT_l:
+    case OPT_library:
+      addLibrary(arg->getValue(), /*isNeeded=*/false, /*isWeak=*/false,
+                 /*isReexport=*/false, /*isHidden=*/false,
+                 /*isExplicit=*/true, loadType, deferredFiles);
+      break;
     case OPT_needed_l:
     case OPT_reexport_l:
     case OPT_weak_l:
@@ -1420,7 +1383,7 @@ static void createFiles(const InputArgList &args) {
       if (inLib)
         error("nested --start-lib");
       inLib = true;
-      if (!config->allLoad)
+      if (loadType != LoadType::CommandLineForce)
         isLazy = true;
       break;
     case OPT_end_lib:
@@ -1700,13 +1663,9 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   ctx->e.errorLimitExceededMsg = "too many errors emitted, stopping now "
                                  "(use --error-limit=0 to see all errors)";
-  ctx->e.errorLimit = args::getInteger(args, OPT_error_limit_eq, 20);
+  ctx->e.errorLimit = args::getInteger(args, OPT_error_limit, 20);
   ctx->e.verbose = args.hasArg(OPT_verbose);
 
-  if (args.hasArg(OPT_help_hidden)) {
-    parser.printHelp(*ctx, argsArr[0], /*showHidden=*/true);
-    return true;
-  }
   if (args.hasArg(OPT_help)) {
     parser.printHelp(*ctx, argsArr[0], /*showHidden=*/false);
     return true;
@@ -1778,7 +1737,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   bool pie = args.hasFlag(OPT_pie, OPT_no_pie, true);
   if (!supportsNoPie() && !pie) {
-    warn("-no_pie ignored for arm64");
+    warn("--no-pie ignored for arm64");
     pie = true;
   }
 
@@ -1787,7 +1746,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
                   (config->outputType == MH_EXECUTE && pie);
 
   // Must be set before any InputSections and Symbols are created.
-  config->deadStrip = args.hasArg(OPT_dead_strip);
+  config->deadStrip = args.hasFlag(OPT_gc_sections, OPT_no_gc_sections, false);
   config->interposable = args.hasArg(OPT_interposable);
 
   config->systemLibraryRoots = getSystemLibraryRoots(args);
@@ -1819,7 +1778,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
          ": option unavailable because lld was not built with thread support");
 #endif
   }
-  if (auto *arg = args.getLastArg(OPT_threads_eq)) {
+  if (auto *arg = args.getLastArg(OPT_threads)) {
     StringRef v(arg->getValue());
     unsigned threads = 0;
     if (!llvm::to_integer(v, threads, 0) || threads == 0)
@@ -1828,7 +1787,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     parallel::strategy = hardware_concurrency(threads);
   }
 
-  for (const Arg *arg : args.filtered(OPT_u)) {
+  for (const Arg *arg : args.filtered(OPT_undefined)) {
     config->explicitUndefineds.push_back(symtab->addUndefined(
         arg->getValue(), /*file=*/nullptr, /*isWeakRef=*/false));
   }
@@ -1836,7 +1795,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   for (const Arg *arg : args.filtered(OPT_U))
     config->explicitDynamicLookups.insert(arg->getValue());
 
-  config->mapFile = args.getLastArgValue(OPT_map);
+  config->mapFile = args.getLastArgValue(OPT_Map);
   config->optimize = args::getInteger(args, OPT_O, 1);
   config->outputFile = args.getLastArgValue(OPT_o, "a.out");
   config->finalOutput =
@@ -1847,38 +1806,38 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       args.hasArg(OPT_headerpad_max_install_names);
   config->printDylibSearch =
       args.hasArg(OPT_print_dylib_search) || getenv("RC_TRACE_DYLIB_SEARCHING");
-  config->printEachFile = args.hasArg(OPT_t);
+  config->printEachFile = args.hasArg(OPT_trace);
   config->printWhyLoad = args.hasArg(OPT_why_load);
-  config->omitDebugInfo = args.hasArg(OPT_S);
+  config->omitDebugInfo = args.hasArg(OPT_strip_debug);
   config->errorForArchMismatch = args.hasArg(OPT_arch_errors_fatal);
   if (const Arg *arg = args.getLastArg(OPT_bundle_loader)) {
     if (config->outputType != MH_BUNDLE)
-      error("-bundle_loader can only be used with MachO bundle output");
+      error("--bundle-loader can only be used with MachO bundle output");
     addFile(arg->getValue(), LoadType::CommandLine, /*isLazy=*/false,
             /*isExplicit=*/false, /*isBundleLoader=*/true);
   }
   for (auto *arg : args.filtered(OPT_dyld_env)) {
     StringRef envPair(arg->getValue());
     if (!envPair.contains('='))
-      error("-dyld_env's argument is  malformed. Expected "
-            "-dyld_env <ENV_VAR>=<VALUE>, got `" +
+      error("--dyld-env's argument is  malformed. Expected "
+            "--dyld-env <ENV_VAR>=<VALUE>, got `" +
             envPair + "`");
     config->dyldEnvs.push_back(envPair);
   }
   if (!config->dyldEnvs.empty() && config->outputType != MH_EXECUTE)
-    error("-dyld_env can only be used when creating executable output");
+    error("--dyld-env can only be used when creating executable output");
 
   if (const Arg *arg = args.getLastArg(OPT_umbrella)) {
     if (config->outputType != MH_DYLIB)
-      warn("-umbrella used, but not creating dylib");
+      warn("--umbrella used, but not creating dylib");
     config->umbrella = arg->getValue();
   }
-  config->ltoObjPath = args.getLastArgValue(OPT_object_path_lto);
+  config->ltoObjPath = args.getLastArgValue(OPT_lto_obj_path_eq);
   config->warnDuplicateRpath =
       args.hasFlag(OPT_warn_duplicate_rpath, OPT_no_warn_duplicate_rpath, true);
   config->runtimePaths = getRuntimePaths(args);
   config->allowableClients = getAllowableClients(args);
-  config->allLoad = args.hasFlag(OPT_all_load, OPT_noall_load, false);
+
   config->archMultiple = args.hasArg(OPT_arch_multiple);
   config->applicationExtension = args.hasFlag(
       OPT_application_extension, OPT_no_application_extension, false);
@@ -1886,7 +1845,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->forceLoadObjC = args.hasArg(OPT_ObjC);
   config->forceLoadSwift = args.hasArg(OPT_force_load_swift_libs);
   config->deadStripDylibs = args.hasArg(OPT_dead_strip_dylibs);
-  config->demangle = args.hasArg(OPT_demangle);
+  config->demangle = args.hasFlag(OPT_demangle, OPT_no_demangle, false);
   config->implicitDylibs = !args.hasArg(OPT_no_implicit_dylibs);
   config->emitFunctionStarts =
       args.hasFlag(OPT_function_starts, OPT_no_function_starts, true);
@@ -1910,9 +1869,9 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->warnDylibInstallName = args.hasFlag(
       OPT_warn_dylib_install_name, OPT_no_warn_dylib_install_name, false);
   config->ignoreOptimizationHints = args.hasArg(OPT_ignore_optimization_hints);
-  config->callGraphProfileSort = args.hasFlag(
-      OPT_call_graph_profile_sort, OPT_no_call_graph_profile_sort, true);
-  config->printSymbolOrder = args.getLastArgValue(OPT_print_symbol_order_eq);
+  config->callGraphProfileSort =
+      args.getLastArgValue(OPT_call_graph_profile_sort) != "none";
+  config->printSymbolOrder = args.getLastArgValue(OPT_print_symbol_order);
   config->forceExactCpuSubtypeMatch =
       getenv("LD_DYLIB_CPU_SUBTYPES_MUST_MATCH");
   config->objcStubsMode = getObjCStubsMode(args);
@@ -1921,10 +1880,10 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     config->ignoreAutoLinkOptions.insert(arg->getValue());
   config->strictAutoLink = args.hasArg(OPT_strict_auto_link);
   config->emitLLVM = args.hasArg(OPT_lto_emit_llvm);
-  config->csProfileGenerate = args.hasArg(OPT_cs_profile_generate);
-  config->csProfilePath = args.getLastArgValue(OPT_cs_profile_path);
-  config->pgoWarnMismatch =
-      args.hasFlag(OPT_pgo_warn_mismatch, OPT_no_pgo_warn_mismatch, true);
+  config->csProfileGenerate = args.hasArg(OPT_lto_cs_profile_generate);
+  config->csProfilePath = args.getLastArgValue(OPT_lto_cs_profile_file);
+  config->pgoWarnMismatch = args.hasFlag(OPT_lto_pgo_warn_mismatch,
+                                         OPT_no_lto_pgo_warn_mismatch, true);
   config->warnThinArchiveMissingMembers =
       args.hasFlag(OPT_warn_thin_archive_missing_members,
                    OPT_no_warn_thin_archive_missing_members, true);
@@ -1953,18 +1912,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       if (const Arg *arg = args.getLastArgNoClaim(OPT_call_graph_profile_sort))
         error(firstArgStr + " is incompatible with " + arg->getSpelling());
   };
-  if (args.hasArg(OPT_irpgo_profile_sort) ||
-      args.hasArg(OPT_irpgo_profile_sort_eq))
-    warn("--irpgo-profile-sort is deprecated. Please use "
-         "--bp-startup-sort=function");
   if (const Arg *arg = args.getLastArg(OPT_irpgo_profile))
     config->irpgoProfilePath = arg->getValue();
-
-  if (const Arg *arg = args.getLastArg(OPT_irpgo_profile_sort)) {
-    config->irpgoProfilePath = arg->getValue();
-    config->bpStartupFunctionSort = true;
-    IncompatWithCGSort(arg->getSpelling());
-  }
   config->bpCompressionSortStartupFunctions =
       args.hasFlag(OPT_bp_compression_sort_startup_functions,
                    OPT_no_bp_compression_sort_startup_functions, false);
@@ -2054,7 +2003,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   if (const char *zero = getenv("ZERO_AR_DATE"))
     config->zeroModTime = strcmp(zero, "0") != 0;
-  if (args.getLastArg(OPT_reproducible))
+  if (args.getLastArg(OPT_repro))
     config->zeroModTime = true;
 
   std::array<PlatformType, 4> encryptablePlatforms{
@@ -2063,11 +2012,11 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       args.hasFlag(OPT_encryptable, OPT_no_encryption,
                    is_contained(encryptablePlatforms, config->platform()));
 
-  if (const Arg *arg = args.getLastArg(OPT_install_name)) {
+  if (const Arg *arg = args.getLastArg(OPT_soname)) {
     if (config->warnDylibInstallName && config->outputType != MH_DYLIB)
       warn(
           arg->getAsString(args) +
-          ": ignored, only has effect with -dylib [--warn-dylib-install-name]");
+          ": ignored, only has effect with -shared [--warn-dylib-install-name]");
     else
       config->installName = arg->getValue();
   } else if (config->outputType == MH_DYLIB) {
@@ -2085,13 +2034,13 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
 
   if (args.hasArg(OPT_mark_dead_strippable_dylib)) {
     if (config->outputType != MH_DYLIB)
-      warn("-mark_dead_strippable_dylib: ignored, only has effect with -dylib");
+      warn("--mark-dead-strippable-dylib: ignored, only has effect with "
+           "-shared");
     else
       config->markDeadStrippableDylib = true;
   }
 
-  if (const Arg *arg = args.getLastArg(OPT_static, OPT_dynamic))
-    config->staticLink = (arg->getOption().getID() == OPT_static);
+  config->staticLink = args.hasArg(OPT_Bstatic);
 
   if (const Arg *arg =
           args.getLastArg(OPT_flat_namespace, OPT_twolevel_namespace))
@@ -2102,7 +2051,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->undefinedSymbolTreatment = getUndefinedSymbolTreatment(args);
 
   if (config->outputType == MH_EXECUTE)
-    config->entry = symtab->addUndefined(args.getLastArgValue(OPT_e, "_main"),
+    config->entry = symtab->addUndefined(args.getLastArgValue(OPT_entry, "_main"),
                                          /*file=*/nullptr,
                                          /*isWeakRef=*/false);
 
@@ -2122,7 +2071,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   config->dataConst =
       args.hasFlag(OPT_data_const, OPT_no_data_const, dataConstDefault(args));
   // Populate config->sectionRenameMap with builtin default renames.
-  // Options -rename_section and -rename_segment are able to override.
+  // Options --rename-section and --rename-segment are able to override.
   initializeSectionRenameMap();
   // Reject every special character except '.' and '$'
   // TODO(gkm): verify that this is the proper set of invalid chars
@@ -2164,7 +2113,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     }
 
     if (segName == segment_names::linkEdit)
-      error("-segprot cannot be used to change __LINKEDIT's protections");
+      error("--segprot cannot be used to change __LINKEDIT's protections");
     config->segmentProtections.push_back({segName, maxProt, initProt});
   }
 
@@ -2176,10 +2125,10 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   handleSymbolPatterns(args, config->unexportedSymbols, OPT_unexported_symbol,
                        OPT_unexported_symbols_list);
   if (config->hasExplicitExports && !config->unexportedSymbols.empty())
-    error("cannot use both -exported_symbol* and -unexported_symbol* options");
+    error("cannot use both --exported-symbol* and --unexported-symbol* options");
 
   if (args.hasArg(OPT_no_exported_symbols) && !config->exportedSymbols.empty())
-    error("cannot use both -exported_symbol* and -no_exported_symbols options");
+    error("cannot use both --exported-symbol* and --no-exported-symbols options");
 
   // Imitating LD64's:
   // -non_global_symbols_no_strip_list and -non_global_symbols_strip_list can't
@@ -2192,16 +2141,16 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     bool includeLocal = false;
     bool excludeLocal = false;
     for (const Arg *arg :
-         args.filtered(OPT_x, OPT_non_global_symbols_no_strip_list,
+         args.filtered(OPT_discard_all, OPT_non_global_symbols_no_strip_list,
                        OPT_non_global_symbols_strip_list)) {
       switch (arg->getOption().getID()) {
-      case OPT_x:
+      case OPT_discard_all:
         config->localSymbolsPresence = SymtabPresence::None;
         break;
       case OPT_non_global_symbols_no_strip_list:
         if (excludeLocal) {
-          error("cannot use both -non_global_symbols_no_strip_list and "
-                "-non_global_symbols_strip_list");
+          error("cannot use both --non-global-symbols-no-strip-list and "
+                "--non-global-symbols-strip-list");
         } else {
           includeLocal = true;
           config->localSymbolsPresence = SymtabPresence::SelectivelyIncluded;
@@ -2210,8 +2159,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
         break;
       case OPT_non_global_symbols_strip_list:
         if (includeLocal) {
-          error("cannot use both -non_global_symbols_no_strip_list and "
-                "-non_global_symbols_strip_list");
+          error("cannot use both --non-global-symbols-no-strip-list and "
+                "--non-global-symbols-strip-list");
         } else {
           excludeLocal = true;
           config->localSymbolsPresence = SymtabPresence::SelectivelyExcluded;
@@ -2233,7 +2182,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
   for (const Arg *arg : args.filtered(OPT_why_live))
     config->whyLive.insert(arg->getValue());
   if (!config->whyLive.empty() && !config->deadStrip)
-    warn("-why_live has no effect without -dead_strip, ignoring");
+    warn("--why-live has no effect without --gc-sections, ignoring");
 
   config->saveTemps = args.hasArg(OPT_save_temps);
 
@@ -2284,7 +2233,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
     cl::ResetAllOptionOccurrences();
 
     // Parse LTO options.
-    if (const Arg *arg = args.getLastArg(OPT_mcpu))
+    if (const Arg *arg = args.getLastArg(OPT_plugin_opt_mcpu_eq))
       parseClangOption(saver().save("-mcpu=" + StringRef(arg->getValue())),
                        arg->getSpelling());
 
@@ -2317,7 +2266,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       handleExplicitExports();
     replaceCommonSymbols();
 
-    StringRef orderFile = args.getLastArgValue(OPT_order_file);
+    StringRef orderFile = args.getLastArgValue(OPT_symbol_ordering_file);
     if (!orderFile.empty())
       priorityBuilder.parseOrderFile(orderFile);
 
@@ -2352,7 +2301,7 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       markLive();
 
     // Ensure that no symbols point inside __mod_init_func sections if they are
-    // removed due to -init_offsets. This must run after dead stripping.
+    // removed due to --init-offsets. This must run after dead stripping.
     if (config->emitInitOffsets)
       eraseInitializerSymbols();
 

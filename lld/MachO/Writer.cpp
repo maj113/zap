@@ -656,7 +656,7 @@ void Writer::treatSpecialUndefineds() {
        config->exportedSymbols.literals) {
     if (const Symbol *sym = symtab->find(cachedName))
       if (const auto *undefined = dyn_cast<Undefined>(sym))
-        treatUndefinedSymbol(*undefined, "-exported_symbol(s_list)");
+        treatUndefinedSymbol(*undefined, "--exported-symbol(s-list)");
   }
 }
 
@@ -674,7 +674,7 @@ static void prepareSymbolRelocation(Symbol *sym, const InputSection *isec,
           defined->isec()->getName() == section_names::moduleInitFunc)
         fatal(isec->getLocation(r.offset) + ": cannot reference " +
               sym->getName() +
-              " defined in __mod_init_func when -init_offsets is used");
+              " defined in __mod_init_func when --init-offsets is used");
     }
     assert(false && "referenced symbol must be live");
   }

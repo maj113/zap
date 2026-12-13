@@ -41,26 +41,20 @@ MachOOptTable::MachOOptTable() : OptTable(optionTables()) {}
 // or --no-color-diagnostics flags.
 static void handleColorDiagnostics(CommonLinkerContext &ctx,
                                    InputArgList &args) {
-  const Arg *arg =
-      args.getLastArg(OPT_color_diagnostics, OPT_color_diagnostics_eq,
-                      OPT_no_color_diagnostics);
+  const Arg *arg = args.getLastArg(OPT_color_diagnostics);
   if (!arg)
     return;
   auto &errs = ctx.e.errs();
-  if (arg->getOption().getID() == OPT_color_diagnostics) {
+  StringRef s = arg->getValue();
+  if (s == "always")
     errs.enable_colors(true);
-  } else if (arg->getOption().getID() == OPT_no_color_diagnostics) {
+  else if (s == "never")
     errs.enable_colors(false);
-  } else {
-    StringRef s = arg->getValue();
-    if (s == "always")
-      errs.enable_colors(true);
-    else if (s == "never")
-      errs.enable_colors(false);
-    else if (s != "auto")
-      error("unknown option: --color-diagnostics=" + s);
-  }
+  else if (s != "auto")
+    error("unknown option: --color-diagnostics=" + s);
 }
+
+static const Visibility machoOptions(MachOOption);
 
 InputArgList MachOOptTable::parse(CommonLinkerContext &ctx,
                                   ArrayRef<const char *> argv) {
@@ -72,12 +66,13 @@ InputArgList MachOOptTable::parse(CommonLinkerContext &ctx,
   // Expand response files (arguments in the form of @<filename>)
   // and then parse the argument again.
   cl::ExpandResponseFiles(saver(), cl::TokenizeGNUCommandLine, vec);
-  InputArgList args = ParseArgs(vec, missingIndex, missingCount);
+  InputArgList args = ParseArgs(vec, missingIndex, missingCount, machoOptions);
 
-  // Handle -fatal_warnings early since it converts missing argument warnings
+  // Handle --fatal-warnings early since it converts missing argument warnings
   // to errors.
-  errorHandler().fatalWarnings = args.hasArg(OPT_fatal_warnings);
-  errorHandler().suppressWarnings = args.hasArg(OPT_w);
+  errorHandler().fatalWarnings =
+      args.hasFlag(OPT_fatal_warnings, OPT_no_fatal_warnings, false);
+  errorHandler().suppressWarnings = args.hasArg(OPT_no_warnings);
 
   if (missingCount)
     error(Twine(args.getArgString(missingIndex)) + ": missing argument");
@@ -86,7 +81,7 @@ InputArgList MachOOptTable::parse(CommonLinkerContext &ctx,
 
   for (const Arg *arg : args.filtered(OPT_UNKNOWN)) {
     std::string nearest;
-    if (findNearest(arg->getAsString(args), nearest) > 1)
+    if (findNearest(arg->getAsString(args), nearest, machoOptions) > 1)
       error("unknown argument '" + arg->getAsString(args) + "'");
     else
       error("unknown argument '" + arg->getAsString(args) +
@@ -99,7 +94,8 @@ void MachOOptTable::printHelp(CommonLinkerContext &ctx, const char *argv0,
                               bool showHidden) const {
   auto &outs = ctx.e.outs();
   OptTable::printHelp(outs, (std::string(argv0) + " [options] file...").c_str(),
-                      "LLVM Linker", showHidden);
+                      "LLVM Linker", showHidden, /*ShowAllAliases=*/true,
+                      machoOptions);
   outs << '\n';
 }
 
@@ -159,29 +155,29 @@ std::string macho::createResponseFile(const InputArgList &args) {
         for (StringRef path : args::getLines(*buffer))
           os << quote(rewriteInputPath(path)) << "\n";
       break;
-    case OPT_force_load:
     case OPT_weak_library:
     case OPT_load_hidden:
-      os << arg->getSpelling() << " "
+      os << arg->getOption().getPrefixedName() << " "
          << quote(rewriteInputPath(arg->getValue())) << "\n";
       break;
     case OPT_F:
-    case OPT_L:
+    case OPT_library_path:
       // Resolve SDK prefixes before making search paths relative: relative
       // search paths are not rerooted when the reproducer is replayed.
       for (StringRef path :
            getRerootedSearchPaths(arg->getValue(), config->systemLibraryRoots))
-        os << arg->getSpelling() << " " << quote(rewritePath(path)) << "\n";
+        os << arg->getOption().getPrefixedName() << " "
+           << quote(rewritePath(path)) << "\n";
       break;
     case OPT_non_global_symbols_strip_list:
     case OPT_non_global_symbols_no_strip_list:
     case OPT_bundle_loader:
     case OPT_exported_symbols_list:
-    case OPT_order_file:
-    case OPT_syslibroot:
+    case OPT_symbol_ordering_file:
+    case OPT_sysroot:
     case OPT_unexported_symbols_list:
-      os << arg->getSpelling() << " " << quote(rewritePath(arg->getValue()))
-         << "\n";
+      os << arg->getOption().getPrefixedName() << " "
+         << quote(rewritePath(arg->getValue())) << "\n";
       break;
     case OPT_sectcreate:
       os << arg->getSpelling() << " " << quote(arg->getValue(0)) << " "
