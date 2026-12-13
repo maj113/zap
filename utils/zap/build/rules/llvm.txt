@@ -7,8 +7,8 @@ library LLVMTargetParser llvm/lib/TargetParser/ AArch64TargetParser ARMTargetPar
 objects LLVMSupportBlake3 llvm/lib/Support/BLAKE3/ blake3.c blake3_dispatch.c blake3_portable.c blake3_neon.c
     windows:!profile:blake3_sse2_x86-64_windows_msvc.asm windows:!profile:blake3_sse41_x86-64_windows_msvc.asm
     windows:!profile:blake3_avx2_x86-64_windows_msvc.asm windows:!profile:blake3_avx512_x86-64_windows_msvc.asm
-    linux:blake3_sse2_x86-64_unix.S linux:blake3_sse41_x86-64_unix.S linux:blake3_avx2_x86-64_unix.S
-    linux:blake3_avx512_x86-64_unix.S
+    linux:!profile:blake3_sse2_x86-64_unix.S linux:!profile:blake3_sse41_x86-64_unix.S
+    linux:!profile:blake3_avx2_x86-64_unix.S linux:!profile:blake3_avx512_x86-64_unix.S
     INCLUDES llvm/lib/Support/BLAKE3 DEFINES profile:BLAKE3_NO_AVX2 profile:BLAKE3_NO_AVX512 profile:BLAKE3_NO_SSE2
     profile:BLAKE3_NO_SSE41 windows:ENABLE_OVERRIDE windows:ENABLE_PRELOAD
     windows:LLVM_INTEGRATED_CRT_ALLOC=\"rpmalloc\"
