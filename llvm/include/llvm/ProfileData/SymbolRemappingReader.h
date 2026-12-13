@@ -63,6 +63,8 @@
 #include "llvm/ProfileData/ItaniumManglingCanonicalizer.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/Error.h"
+#include <string>
+#include <system_error>
 
 namespace llvm {
 
