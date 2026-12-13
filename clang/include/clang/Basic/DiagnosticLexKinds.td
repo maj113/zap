@@ -1048,15 +1048,6 @@ def err_pp_eof_in_assume_nonnull : Error<
 
 }
 
-let CategoryName = "Dependency Directive Source Scanner Issue" in {
-
-def err_dep_source_scanner_missing_semi_after_at_import : Error<
-  "could not find ';' after @import">;
-def err_dep_source_scanner_unexpected_tokens_at_import : Error<
-  "unexpected extra tokens at end of @import declaration">;
-
-}
-
 def err_pp_double_begin_pragma_unsafe_buffer_usage :
 Error<"already inside '#pragma unsafe_buffer_usage'">;
 
