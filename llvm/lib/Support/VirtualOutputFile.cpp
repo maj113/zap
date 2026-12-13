@@ -15,6 +15,7 @@
 #include "llvm/Support/VirtualOutputError.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Support/raw_ostream_proxy.h"
+#include <memory>
 
 using namespace llvm;
 using namespace llvm::vfs;

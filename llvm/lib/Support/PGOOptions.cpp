@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/Support/PGOOptions.h"
+#include <string>
 
 using namespace llvm;
 

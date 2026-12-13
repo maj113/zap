@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <optional>
 
 #define DEBUG_TYPE "jobserver"
 

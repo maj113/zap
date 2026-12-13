@@ -18,6 +18,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Config/config.h"
 #include "llvm/Support/ConvertEBCDIC.h"
+#include <optional>
 #include <system_error>
 
 #if HAVE_ICU
