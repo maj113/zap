@@ -171,20 +171,7 @@ namespace llvm {
 
     friend class ScheduleDAGDependencyBuilder;
 
-  public:
-    /// The direction that should be used to dump the scheduled Sequence.
-    enum DumpDirection {
-      TopDown,
-      BottomUp,
-      Bidirectional,
-      NotSet,
-    };
-
-    void setDumpDirection(DumpDirection D) { DumpDir = D; }
-
   protected:
-    DumpDirection DumpDir = NotSet;
-
     /// Topo - A topological ordering for SUnits which permits fast IsReachable
     /// and similar queries.
     ScheduleDAGTopologicalSort Topo;
