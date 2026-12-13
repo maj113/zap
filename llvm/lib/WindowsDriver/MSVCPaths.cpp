@@ -240,8 +240,9 @@ static bool getSystemRegistryString(const char *keyPath, const char *valueName,
     size_t Digit = llvm::StringRef(KeyName).find_if(llvm::isDigit);
     if (Digit == llvm::StringRef::npos)
       continue;
-    std::string Number(llvm::StringRef(KeyName).substr(Digit).take_front(31));
-    double Version = strtod(Number.c_str(), nullptr);
+    size_t Length;
+    double Version = llvm::parseDoublePrefix(
+        llvm::StringRef(KeyName).substr(Digit).take_front(31), Length);
     if (Version > BestValue) {
       // Test that the value is indeed there before keeping this index.
       std::string BestName = (llvm::Twine(KeyName) + Rest).str();
