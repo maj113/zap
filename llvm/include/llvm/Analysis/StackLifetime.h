@@ -136,15 +136,6 @@ public:
 
   LLVM_ABI void run();
 
-  iterator_range<
-      filter_iterator<ArrayRef<const IntrinsicInst *>::const_iterator,
-                      std::function<bool(const IntrinsicInst *)>>>
-  getMarkers() const {
-    std::function<bool(const IntrinsicInst *)> NotNull(
-        [](const IntrinsicInst *I) -> bool { return I; });
-    return make_filter_range(Instructions, NotNull);
-  }
-
   /// Returns a set of "interesting" instructions where the given alloca is
   /// live. Not all instructions in a function are interesting: we pick a set
   /// that is large enough for LiveRange::Overlaps to be correct.

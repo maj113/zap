@@ -359,12 +359,6 @@ public:
   /// Return the sign extended value.
   inline int64_t getSExtValue() const { return Val.getSExtValue(); }
 
-  /// Variant of the getType() method to always return a ByteType, which
-  /// reduces the amount of casting needed in parts of the compiler.
-  inline ByteType *getByteType() const {
-    return cast<ByteType>(Value::getType());
-  }
-
   bool isNegative() const { return Val.isNegative(); }
 
   /// This is just a convenience method to make client code smaller for a

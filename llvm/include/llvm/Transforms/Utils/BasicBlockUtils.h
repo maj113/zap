@@ -177,11 +177,6 @@ struct CriticalEdgeSplittingOptions {
     return *this;
   }
 
-  CriticalEdgeSplittingOptions &setIgnoreUnreachableDests() {
-    IgnoreUnreachableDests = true;
-    return *this;
-  }
-
   CriticalEdgeSplittingOptions &unsetPreserveLoopSimplify() {
     PreserveLoopSimplify = false;
     return *this;

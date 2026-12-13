@@ -3389,9 +3389,6 @@ public:
   /// which must be removed before codegen.
   SmallVector<VPSingleDefRecipe *> decompose();
 
-  /// Returns the expression type of this recipe.
-  ExpressionTypes getExpressionType() const { return ExpressionType; }
-
   unsigned getVFScaleFactor() const {
     auto *PR = dyn_cast<VPReductionRecipe>(ExpressionRecipes.back());
     return PR ? PR->getVFScaleFactor() : 1;
@@ -4232,12 +4229,6 @@ public:
            "Exit block cannot have successors.");
     Exiting = ExitingBlock;
     ExitingBlock->setParent(this);
-  }
-
-  /// Returns the pre-header VPBasicBlock of the loop region.
-  VPBasicBlock *getPreheaderVPBB() {
-    assert(!isReplicator() && "should only get pre-header of loop regions");
-    return getSinglePredecessor()->getExitingBasicBlock();
   }
 
   /// An indicator whether this region is to generate multiple replicated

@@ -69,10 +69,6 @@ public:
     : BBs(&m.getBasicBlockList()), BB(BBs->end()) {    // end ctor
   }
 
-  // Accessors to get at the underlying iterators...
-  inline BBIty &getBasicBlockIterator()  { return BB; }
-  inline BIty  &getInstructionIterator() { return BI; }
-
   inline reference operator*()  const { return *BI; }
   inline pointer operator->() const { return &operator*(); }
 

@@ -50,8 +50,6 @@ public:
     PtrUse = &I->getOperandUse(OperandNo);
   }
 
-  Instruction *getInsn() { return cast<Instruction>(PtrUse->getUser()); }
-
   Value *getPtr() { return PtrUse->get(); }
 };
 

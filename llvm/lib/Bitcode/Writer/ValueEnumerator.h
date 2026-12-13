@@ -158,8 +158,6 @@ public:
     return MetadataMap.lookup(MD).ID;
   }
 
-  unsigned numMDs() const { return MDs.size(); }
-
   bool shouldPreserveUseListOrder() const { return ShouldPreserveUseListOrder; }
 
   unsigned getTypeID(Type *T) const {

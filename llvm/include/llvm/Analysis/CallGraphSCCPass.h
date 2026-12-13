@@ -91,7 +91,6 @@ public:
     Nodes.assign(NewNodes.begin(), NewNodes.end());
   }
 
-  bool isSingular() const { return Nodes.size() == 1; }
   unsigned size() const { return Nodes.size(); }
 
   using iterator = std::vector<CallGraphNode *>::const_iterator;

@@ -134,10 +134,6 @@ namespace llvm {
       return UseCaptureInfo(CaptureComponents::None, CaptureComponents::All);
     }
 
-    bool isPassthrough() const {
-      return capturesNothing(UseCC) && capturesAnything(ResultCC);
-    }
-
     operator CaptureComponents() const { return UseCC | ResultCC; }
   };
 

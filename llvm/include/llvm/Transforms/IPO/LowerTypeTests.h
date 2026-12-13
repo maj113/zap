@@ -48,10 +48,6 @@ struct BitSetInfo {
   // represent addresses 8 bytes apart.
   unsigned AlignLog2;
 
-  bool isSingleOffset() const {
-    return Bits.size() == 1;
-  }
-
   bool isAllOnes() const {
     return Bits.size() == BitSize;
   }

@@ -91,18 +91,6 @@ public:
     return Base::getActiveBlocks();
   }
 
-  void restrictToBlocks(SmallSetVector<BasicBlock *, 4> &Blocks) {
-    static_assert(!EarlyFailure, "Unknown method");
-    for (auto It = Insts.begin(); It != Insts.end();) {
-      if (!Blocks.contains((*It)->getParent())) {
-        this->ActiveBlocks.remove((*It)->getParent());
-        It = Insts.erase(It);
-      } else {
-        ++It;
-      }
-    }
-  }
-
   LockstepReverseIterator &operator--() {
     if (Fail)
       return *this;

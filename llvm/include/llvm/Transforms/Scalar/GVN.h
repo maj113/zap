@@ -41,29 +41,6 @@ struct GVNOptions {
 
   GVNOptions() = default;
 
-  /// Enables or disables PRE of scalars in GVN.
-  GVNOptions &setScalarPRE(bool ScalarPRE) {
-    AllowScalarPRE = ScalarPRE;
-    return *this;
-  }
-
-  /// Enables or disables PRE of loads in GVN.
-  GVNOptions &setLoadPRE(bool LoadPRE) {
-    AllowLoadPRE = LoadPRE;
-    return *this;
-  }
-
-  GVNOptions &setLoadInLoopPRE(bool LoadInLoopPRE) {
-    AllowLoadInLoopPRE = LoadInLoopPRE;
-    return *this;
-  }
-
-  /// Enables or disables PRE of loads in GVN.
-  GVNOptions &setLoadPRESplitBackedge(bool LoadPRESplitBackedge) {
-    AllowLoadPRESplitBackedge = LoadPRESplitBackedge;
-    return *this;
-  }
-
   /// Enables or disables use of MemDepAnalysis.
   GVNOptions &setMemDep(bool MemDep) {
     AllowMemDep = MemDep;

@@ -273,18 +273,6 @@ public:
     setValueSubclassData((getSubclassDataFromValue() & 0xc00f) | (ID << 4));
   }
 
-  /// Does it have a kernel calling convention?
-  bool hasKernelCallingConv() const {
-    switch (getCallingConv()) {
-    default:
-      return false;
-    case CallingConv::PTX_Kernel:
-    case CallingConv::AMDGPU_KERNEL:
-    case CallingConv::SPIR_KERNEL:
-      return true;
-    }
-  }
-
   /// Set the entry count for this function.
   ///
   /// Entry count is the number of times this function was executed based on
@@ -592,9 +580,6 @@ public:
   /// Determine if the call has sideeffects.
   bool isSpeculatable() const {
     return hasFnAttribute(Attribute::Speculatable);
-  }
-  void setSpeculatable() {
-    addFnAttr(Attribute::Speculatable);
   }
 
   /// Determine if the call might deallocate memory.

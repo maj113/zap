@@ -188,9 +188,6 @@ public:
 
   LLVM_ABI void clear();
 
-  /// Return the alias sets that are active.
-  const ilist<AliasSet> &getAliasSets() const { return AliasSets; }
-
   /// Return the alias set which contains the specified memory location.  If
   /// the memory location aliases two or more existing alias sets, will have
   /// the effect of merging those alias sets before the single resulting alias

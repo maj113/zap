@@ -32,15 +32,6 @@ struct InstCombineOptions {
 
   InstCombineOptions() = default;
 
-  InstCombineOptions &setVerifyFixpoint(bool Value) {
-    VerifyFixpoint = Value;
-    return *this;
-  }
-
-  InstCombineOptions &setMaxIterations(unsigned Value) {
-    MaxIterations = Value;
-    return *this;
-  }
 };
 
 class InstCombinePass : public OptionalPassInfoMixin<InstCombinePass> {

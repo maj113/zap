@@ -92,13 +92,8 @@ public:
   uint64_t getTotalCount() const { return TotalCount; }
   uint64_t getMaxCount() const { return MaxCount; }
   uint64_t getMaxInternalCount() const { return MaxInternalCount; }
-  void setPartialProfile(bool PP) { Partial = PP; }
   bool isPartialProfile() const { return Partial; }
   double getPartialProfileRatio() const { return PartialProfileRatio; }
-  void setPartialProfileRatio(double R) {
-    assert(isPartialProfile() && "Unexpected when not partial profile");
-    PartialProfileRatio = R;
-  }
   LLVM_ABI void printSummary(raw_ostream &OS) const;
 };
 
