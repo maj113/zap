@@ -1786,8 +1786,7 @@ public:
   LookupFile(SourceLocation FilenameLoc, StringRef Filename, bool isAngled,
              ConstSearchDirIterator FromDir, const FileEntry *FromFile,
              ConstSearchDirIterator *CurDir, SmallVectorImpl<char> *SearchPath,
-             SmallVectorImpl<char> *RelativePath,
-             ModuleMap::KnownHeader *SuggestedModule, bool *IsMapped,
+             SmallVectorImpl<char> *RelativePath, bool *IsMapped,
              bool *IsFrameworkFound, bool SkipCache = false,
              bool OpenFile = true, bool CacheFailures = true);
 
@@ -2072,7 +2071,7 @@ private:
       ConstSearchDirIterator LookupFrom,
       const FileEntry *LookupFromFile, StringRef &LookupFilename,
       SmallVectorImpl<char> &RelativePath, SmallVectorImpl<char> &SearchPath,
-      ModuleMap::KnownHeader &SuggestedModule, bool isAngled);
+      bool isAngled);
   // Binary data inclusion
   void HandleEmbedDirective(SourceLocation HashLoc, Token &Tok);
   void HandleEmbedDirectiveImpl(SourceLocation HashLoc,

@@ -441,13 +441,10 @@ StringRef DirectoryLookup::getName() const {
   return getHeaderMap()->getFileName();
 }
 
-OptionalFileEntryRef HeaderSearch::getFileAndSuggestModule(
-    StringRef FileName, SourceLocation IncludeLoc, const DirectoryEntry *Dir,
-    bool IsSystemHeaderDir, Module *RequestingModule,
-    ModuleMap::KnownHeader *SuggestedModule, bool OpenFile /*=true*/,
-    bool CacheFailures /*=true*/) {
-  // If we have a module map that might map this header, load it and
-  // check whether we'll have a suggestion for a module.
+OptionalFileEntryRef HeaderSearch::lookupFileRef(StringRef FileName,
+                                                 SourceLocation IncludeLoc,
+                                                 bool OpenFile /*=true*/,
+                                                 bool CacheFailures /*=true*/) {
   auto File = getFileMgr().getFileRef(FileName, OpenFile, CacheFailures);
   if (!File) {
     // For rare, surprising errors (e.g. "out of file handles"), diag the EC
@@ -461,13 +458,6 @@ OptionalFileEntryRef HeaderSearch::getFileAndSuggestModule(
     }
     return std::nullopt;
   }
-
-  // If there is a module that corresponds to this header, suggest it.
-  if (!findUsableModuleForHeader(
-          *File, Dir ? Dir : File->getFileEntry().getDir(), RequestingModule,
-          SuggestedModule, IsSystemHeaderDir))
-    return std::nullopt;
-
   return *File;
 }
 
@@ -476,7 +466,6 @@ OptionalFileEntryRef HeaderSearch::getFileAndSuggestModule(
 OptionalFileEntryRef DirectoryLookup::LookupFile(
     StringRef &Filename, HeaderSearch &HS, SourceLocation IncludeLoc,
     SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-    Module *RequestingModule, ModuleMap::KnownHeader *SuggestedModule,
     bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound,
     bool &IsInHeaderMap, SmallVectorImpl<char> &MappedName,
     bool OpenFile) const {
@@ -499,14 +488,11 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
       RelativePath->append(Filename.begin(), Filename.end());
     }
 
-    return HS.getFileAndSuggestModule(
-        TmpDir, IncludeLoc, getDir(), isSystemHeaderDirectory(),
-        RequestingModule, SuggestedModule, OpenFile);
+    return HS.lookupFileRef(TmpDir, IncludeLoc, OpenFile);
   }
 
   if (isFramework())
     return DoFrameworkLookup(Filename, HS, SearchPath, RelativePath,
-                             RequestingModule, SuggestedModule,
                              InUserSpecifiedSystemFramework, IsFrameworkFound);
 
   assert(isHeaderMap() && "Unknown directory lookup");
@@ -518,8 +504,7 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
 
   IsInHeaderMap = true;
 
-  auto FixupSearchPathAndFindUsableModule =
-      [&](FileEntryRef File) -> OptionalFileEntryRef {
+  auto FixupSearchPath = [&](FileEntryRef File) -> OptionalFileEntryRef {
     if (SearchPath) {
       StringRef SearchPathRef(getName());
       SearchPath->clear();
@@ -528,11 +513,6 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
     if (RelativePath) {
       RelativePath->clear();
       RelativePath->append(Filename.begin(), Filename.end());
-    }
-    if (!HS.findUsableModuleForHeader(File, File.getFileEntry().getDir(),
-                                      RequestingModule, SuggestedModule,
-                                      isSystemHeaderDirectory())) {
-      return std::nullopt;
     }
     return File;
   };
@@ -547,7 +527,7 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
   }
 
   if (auto Res = HS.getFileMgr().getOptionalFileRef(Dest, OpenFile)) {
-    return FixupSearchPathAndFindUsableModule(*Res);
+    return FixupSearchPath(*Res);
   }
 
   // Header maps need to be marked as used whenever the filename matches.
@@ -558,71 +538,12 @@ OptionalFileEntryRef DirectoryLookup::LookupFile(
   return std::nullopt;
 }
 
-/// Given a framework directory, find the top-most framework directory.
-///
-/// \param FileMgr The file manager to use for directory lookups.
-/// \param DirName The name of the framework directory.
-/// \param SubmodulePath Will be populated with the submodule path from the
-/// returned top-level module to the originally named framework.
-static OptionalDirectoryEntryRef
-getTopFrameworkDir(FileManager &FileMgr, StringRef DirName,
-                   SmallVectorImpl<std::string> &SubmodulePath) {
-  assert(llvm::sys::path::extension(DirName) == ".framework" &&
-         "Not a framework directory");
-
-  // Note: as an egregious but useful hack we use the real path here, because
-  // frameworks moving between top-level frameworks to embedded frameworks tend
-  // to be symlinked, and we base the logical structure of modules on the
-  // physical layout. In particular, we need to deal with crazy includes like
-  //
-  //   #include <Foo/Frameworks/Bar.framework/Headers/Wibble.h>
-  //
-  // where 'Bar' used to be embedded in 'Foo', is now a top-level framework
-  // which one should access with, e.g.,
-  //
-  //   #include <Bar/Wibble.h>
-  //
-  // Similar issues occur when a top-level framework has moved into an
-  // embedded framework.
-  auto TopFrameworkDir = FileMgr.getOptionalDirectoryRef(DirName);
-
-  if (TopFrameworkDir)
-    DirName = FileMgr.getCanonicalName(*TopFrameworkDir);
-  do {
-    // Get the parent directory name.
-    DirName = llvm::sys::path::parent_path(DirName);
-    if (DirName.empty())
-      break;
-
-    // Determine whether this directory exists.
-    auto Dir = FileMgr.getOptionalDirectoryRef(DirName);
-    if (!Dir)
-      break;
-
-    // If this is a framework directory, then we're a subframework of this
-    // framework.
-    if (llvm::sys::path::extension(DirName) == ".framework") {
-      SubmodulePath.push_back(std::string(llvm::sys::path::stem(DirName)));
-      TopFrameworkDir = *Dir;
-    }
-  } while (true);
-
-  return TopFrameworkDir;
-}
-
-static bool needModuleLookup(Module *RequestingModule,
-                             bool HasSuggestedModule) {
-  return HasSuggestedModule ||
-         (RequestingModule && RequestingModule->NoUndeclaredIncludes);
-}
-
 /// DoFrameworkLookup - Do a lookup of the specified file in the current
 /// DirectoryLookup, which is a framework directory.
 OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
     StringRef Filename, HeaderSearch &HS, SmallVectorImpl<char> *SearchPath,
-    SmallVectorImpl<char> *RelativePath, Module *RequestingModule,
-    ModuleMap::KnownHeader *SuggestedModule,
-    bool &InUserSpecifiedSystemFramework, bool &IsFrameworkFound) const {
+    SmallVectorImpl<char> *RelativePath, bool &InUserSpecifiedSystemFramework,
+    bool &IsFrameworkFound) const {
   FileManager &FileMgr = HS.getFileMgr();
 
   // Framework names must have a '/' in the filename.
@@ -699,8 +620,7 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
 
   FrameworkName.append(Filename.begin()+SlashPos+1, Filename.end());
 
-  auto File =
-      FileMgr.getOptionalFileRef(FrameworkName, /*OpenFile=*/!SuggestedModule);
+  auto File = FileMgr.getOptionalFileRef(FrameworkName, /*OpenFile=*/false);
   if (!File) {
     // Check "/System/Library/Frameworks/Cocoa.framework/PrivateHeaders/file.h"
     const char *Private = "Private";
@@ -710,46 +630,9 @@ OptionalFileEntryRef DirectoryLookup::DoFrameworkLookup(
       SearchPath->insert(SearchPath->begin()+OrigSize, Private,
                          Private+strlen(Private));
 
-    File = FileMgr.getOptionalFileRef(FrameworkName,
-                                      /*OpenFile=*/!SuggestedModule);
+    File = FileMgr.getOptionalFileRef(FrameworkName, /*OpenFile=*/false);
   }
 
-  // If we found the header and are allowed to suggest a module, do so now.
-  if (File && needModuleLookup(RequestingModule, SuggestedModule)) {
-    // Find the framework in which this header occurs.
-    StringRef FrameworkPath = File->getDir().getName();
-    bool FoundFramework = false;
-    do {
-      // Determine whether this directory exists.
-      auto Dir = FileMgr.getOptionalDirectoryRef(FrameworkPath);
-      if (!Dir)
-        break;
-
-      // If this is a framework directory, then we're a subframework of this
-      // framework.
-      if (llvm::sys::path::extension(FrameworkPath) == ".framework") {
-        FoundFramework = true;
-        break;
-      }
-
-      // Get the parent directory name.
-      FrameworkPath = llvm::sys::path::parent_path(FrameworkPath);
-      if (FrameworkPath.empty())
-        break;
-    } while (true);
-
-    bool IsSystem = getDirCharacteristic() != SrcMgr::C_User;
-    if (FoundFramework) {
-      if (!HS.findUsableModuleForFrameworkHeader(*File, FrameworkPath,
-                                                 RequestingModule,
-                                                 SuggestedModule, IsSystem))
-        return std::nullopt;
-    } else {
-      if (!HS.findUsableModuleForHeader(*File, getDir(), RequestingModule,
-                                        SuggestedModule, IsSystem))
-        return std::nullopt;
-    }
-  }
   if (File)
     return *File;
   return std::nullopt;
@@ -950,9 +833,8 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     ConstSearchDirIterator FromDir, ConstSearchDirIterator *CurDirArg,
     ArrayRef<std::pair<OptionalFileEntryRef, DirectoryEntryRef>> Includers,
     SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-    Module *RequestingModule, ModuleMap::KnownHeader *SuggestedModule,
-    bool *IsMapped, bool *IsFrameworkFound, bool SkipCache,
-    bool BuildSystemModule, bool OpenFile, bool CacheFailures) {
+    bool *IsMapped, bool *IsFrameworkFound, bool SkipCache, bool OpenFile,
+    bool CacheFailures) {
   ConstSearchDirIterator CurDirLocal = nullptr;
   ConstSearchDirIterator &CurDir = CurDirArg ? *CurDirArg : CurDirLocal;
 
@@ -961,9 +843,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
 
   if (IsFrameworkFound)
     *IsFrameworkFound = false;
-
-  if (SuggestedModule)
-    *SuggestedModule = ModuleMap::KnownHeader();
 
   // If 'Filename' is absolute, check to see if it exists and no searching.
   if (llvm::sys::path::is_absolute(Filename)) {
@@ -980,14 +859,10 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       RelativePath->append(Filename.begin(), Filename.end());
     }
     // Otherwise, just return the file.
-    return getFileAndSuggestModule(Filename, IncludeLoc, nullptr,
-                                   /*IsSystemHeaderDir*/ false,
-                                   RequestingModule, SuggestedModule, OpenFile,
-                                   CacheFailures);
+    return lookupFileRef(Filename, IncludeLoc, OpenFile, CacheFailures);
   }
 
   // This is the header that MSVC's header search would have found.
-  ModuleMap::KnownHeader MSSuggestedModule;
   OptionalFileEntryRef MSFE;
 
   // Check to see if the file is in the #includer's directory. This cannot be
@@ -1005,23 +880,7 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       TmpDir = IncluderAndDir.second.getName();
       llvm::sys::path::append(TmpDir, Filename);
 
-      // FIXME: We don't cache the result of getFileInfo across the call to
-      // getFileAndSuggestModule, because it's a reference to an element of
-      // a container that could be reallocated across this call.
-      //
-      // If we have no includer, that means we're processing a #include
-      // from a module build. We should treat this as a system header if we're
-      // building a [system] module.
-      bool IncluderIsSystemHeader = [&]() {
-        if (!Includer)
-          return BuildSystemModule;
-        const HeaderFileInfo *HFI = getExistingFileInfo(*Includer);
-        assert(HFI && "includer without file info");
-        return HFI->DirInfo != SrcMgr::C_User;
-      }();
-      if (OptionalFileEntryRef FE = getFileAndSuggestModule(
-              TmpDir, IncludeLoc, IncluderAndDir.second, IncluderIsSystemHeader,
-              RequestingModule, SuggestedModule)) {
+      if (OptionalFileEntryRef FE = lookupFileRef(TmpDir, IncludeLoc)) {
         diagnoseHeaderShadowing(Filename, *FE, IncludeLoc, FromDir, Includers,
                                 isAngled, &IncluderAndDir - Includers.begin(),
                                 nullptr);
@@ -1066,10 +925,6 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
           return FE;
         } else {
           MSFE = FE;
-          if (SuggestedModule) {
-            MSSuggestedModule = *SuggestedModule;
-            *SuggestedModule = ModuleMap::KnownHeader();
-          }
           break;
         }
       }
@@ -1097,8 +952,7 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
   ConstSearchDirIterator NextIt = std::next(It);
 
   if (!SkipCache) {
-    if (CacheLookup.StartIt == NextIt &&
-        CacheLookup.RequestingModule == RequestingModule) {
+    if (CacheLookup.StartIt == NextIt) {
       // HIT: Skip querying potentially lots of directories for this lookup.
       if (CacheLookup.HitIt)
         It = CacheLookup.HitIt;
@@ -1111,7 +965,7 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       // MISS: This is the first query, or the previous query didn't match
       // our search start.  We will fill in our found location below, so prime
       // the start point value.
-      CacheLookup.reset(RequestingModule, /*NewStartIt=*/NextIt);
+      CacheLookup.reset(/*NewStartIt=*/NextIt);
 
       if (It == search_dir_begin() && FirstNonHeaderMapSearchDirIdx > 0) {
         // Handle cold misses of user includes in the presence of many header
@@ -1127,7 +981,7 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       }
     }
   } else {
-    CacheLookup.reset(RequestingModule, /*NewStartIt=*/NextIt);
+    CacheLookup.reset(/*NewStartIt=*/NextIt);
   }
 
   SmallString<64> MappedName;
@@ -1138,9 +992,9 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     bool IsInHeaderMap = false;
     bool IsFrameworkFoundInDir = false;
     OptionalFileEntryRef File = It->LookupFile(
-        Filename, *this, IncludeLoc, SearchPath, RelativePath, RequestingModule,
-        SuggestedModule, InUserSpecifiedSystemFramework, IsFrameworkFoundInDir,
-        IsInHeaderMap, MappedName, OpenFile);
+        Filename, *this, IncludeLoc, SearchPath, RelativePath,
+        InUserSpecifiedSystemFramework, IsFrameworkFoundInDir, IsInHeaderMap,
+        MappedName, OpenFile);
     if (!MappedName.empty()) {
       assert(IsInHeaderMap && "MappedName should come from a header map");
       CacheLookup.MappedName =
@@ -1189,11 +1043,8 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
       }
     }
 
-    if (checkMSVCHeaderSearch(Diags, MSFE, &File->getFileEntry(), IncludeLoc)) {
-      if (SuggestedModule)
-        *SuggestedModule = MSSuggestedModule;
+    if (checkMSVCHeaderSearch(Diags, MSFE, &File->getFileEntry(), IncludeLoc))
       return MSFE;
-    }
 
     bool FoundByHeaderMap = !IsMapped ? false : *IsMapped;
     if (!Includers.empty())
@@ -1206,11 +1057,8 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
     return File;
   }
 
-  if (checkMSVCHeaderSearch(Diags, MSFE, nullptr, IncludeLoc)) {
-    if (SuggestedModule)
-      *SuggestedModule = MSSuggestedModule;
+  if (checkMSVCHeaderSearch(Diags, MSFE, nullptr, IncludeLoc))
     return MSFE;
-  }
 
   // Otherwise, didn't find it. Remember we didn't find this.
   CacheLookup.HitIt = search_dir_end();
@@ -1224,8 +1072,7 @@ OptionalFileEntryRef HeaderSearch::LookupFile(
 /// for the designated file, otherwise return null.
 OptionalFileEntryRef HeaderSearch::LookupSubframeworkHeader(
     StringRef Filename, FileEntryRef ContextFileEnt,
-    SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath,
-    Module *RequestingModule, ModuleMap::KnownHeader *SuggestedModule) {
+    SmallVectorImpl<char> *SearchPath, SmallVectorImpl<char> *RelativePath) {
   // Framework names must have a '/' in the filename.  Find it.
   // FIXME: Should we permit '\' on Windows?
   size_t SlashPos = Filename.find('/');
@@ -1318,13 +1165,6 @@ OptionalFileEntryRef HeaderSearch::LookupSubframeworkHeader(
   // getFileInfo could resize the vector and might invalidate 'ContextHFI'.
   unsigned DirInfo = ContextHFI->DirInfo;
   getFileInfo(*File).DirInfo = DirInfo;
-
-  FrameworkName.pop_back(); // remove the trailing '/'
-  if (!findUsableModuleForFrameworkHeader(*File, FrameworkName,
-                                          RequestingModule, SuggestedModule,
-                                          /*IsSystem*/ false))
-    return std::nullopt;
-
   return *File;
 }
 
@@ -1451,7 +1291,6 @@ void HeaderSearch::MarkFileModuleHeader(FileEntryRef FE,
 
 bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
                                           FileEntryRef File, bool isImport,
-                                          bool ModulesEnabled, Module *M,
                                           bool &IsFirstIncludeOfFile) {
   // An include file should be entered if either:
   // 1. This is the first include of the file.
@@ -1471,97 +1310,17 @@ bool HeaderSearch::ShouldEnterIncludeFile(Preprocessor &PP,
   IsFirstIncludeOfFile = false;
   HeaderFileInfo &FileInfo = getFileInfo(File);
 
-  auto MaybeReenterImportedFile = [&]() -> bool {
-    // Modules add a wrinkle though: what's included isn't necessarily visible.
-    // Consider this module.
-    // module Example {
-    //   module A { header "a.h" export * }
-    //   module B { header "b.h" export * }
-    // }
-    // b.h includes c.h. The main file includes a.h, which will trigger a module
-    // build of Example, and c.h will be included. However, c.h isn't visible to
-    // the main file. Normally this is fine, the main file can just include c.h
-    // if it needs it. If c.h is in a module, the include will translate into a
-    // module import, this function will be skipped, and everything will work as
-    // expected. However, if c.h is not in a module (or is `textual`), then this
-    // function will run. If c.h is include-once, it will not be entered from
-    // the main file and it will still not be visible.
-
-    // If modules aren't enabled then there's no visibility issue. Always
-    // respect `#pragma once`.
-    if (!ModulesEnabled || FileInfo.isPragmaOnce)
-      return false;
-
-    // Ensure FileInfo bits are up to date.
-    ModMap.resolveHeaderDirectives(File);
-
-    // This brings up a subtlety of #import - it's not a very good indicator of
-    // include-once. Developers are often unaware of the difference between
-    // #include and #import, and tend to use one or the other indiscrimiately.
-    // In order to support #include on include-once headers that lack macro
-    // guards and `#pragma once` (which is the vast majority of Objective-C
-    // headers), if a file is ever included with #import, it's marked as
-    // isImport in the HeaderFileInfo and treated as include-once. This allows
-    // #include to work in Objective-C.
-    // #include <Foundation/Foundation.h>
-    // #include <Foundation/NSString.h>
-    // Foundation.h has an #import of NSString.h, and so the second #include is
-    // skipped even though NSString.h has no `#pragma once` and no macro guard.
-    //
-    // However, this helpfulness causes problems with modules. If c.h is not an
-    // include-once file, but something included it with #import anyway (as is
-    // typical in Objective-C code), this include will be skipped and c.h will
-    // not be visible. Consider it not include-once if it is a `textual` header
-    // in a module.
-    if (FileInfo.isTextualModuleHeader)
-      return true;
-
-    if (FileInfo.isCompilingModuleHeader) {
-      // It's safer to re-enter a file whose module is being built because its
-      // declarations will still be scoped to a single module.
-      if (FileInfo.isModuleHeader) {
-        // Headers marked as "builtin" are covered by the system module maps
-        // rather than the builtin ones. Some versions of the Darwin module fail
-        // to mark stdarg.h and stddef.h as textual. Attempt to re-enter these
-        // files while building their module to allow them to function properly.
-        if (ModMap.isBuiltinHeader(File))
-          return true;
-      } else {
-        // Files that are excluded from their module can potentially be
-        // re-entered from their own module. This might cause redeclaration
-        // errors if another module saw this file first, but there's a
-        // reasonable chance that its module will build first. However if
-        // there's no controlling macro, then trust the #import and assume this
-        // really is an include-once file.
-        if (FileInfo.getControllingMacro(ExternalLookup))
-          return true;
-      }
-    }
-    // If the include file has a macro guard, then it might still not be
-    // re-entered if the controlling macro is visibly defined. e.g. another
-    // header in the module being built included this file and local submodule
-    // visibility is not enabled.
-
-    // It might be tempting to re-enter the include-once file if it's not
-    // visible in an attempt to make it visible. However this will still cause
-    // redeclaration errors against the known-but-not-visible declarations. The
-    // include file not being visible will most likely cause "undefined x"
-    // errors, but at least there's a slim chance of compilation succeeding.
-    return false;
-  };
-
   if (isImport) {
     // As discussed above, record that this file was ever `#import`ed, and treat
     // it as an include-once file from here out.
     FileInfo.isImport = true;
-    if (PP.alreadyIncluded(File) && !MaybeReenterImportedFile())
+    if (PP.alreadyIncluded(File))
       return false;
   } else {
     // isPragmaOnce and isImport are only set after the file has been included
     // at least once. If either are set then this is a repeat #include of an
     // include-once file.
-    if (FileInfo.isPragmaOnce ||
-        (FileInfo.isImport && !MaybeReenterImportedFile()))
+    if (FileInfo.isPragmaOnce || FileInfo.isImport)
       return false;
   }
 
@@ -1843,175 +1602,6 @@ HeaderSearch::findResolvedModulesForHeader(FileEntryRef File) const {
     (void)getExistingFileInfo(File);
   }
   return ModMap.findResolvedModulesForHeader(File);
-}
-
-static bool suggestModule(HeaderSearch &HS, ModuleMap::KnownHeader Module,
-                          FileEntryRef File, clang::Module *RequestingModule,
-                          ModuleMap::KnownHeader *SuggestedModule) {
-  // If this module specifies [no_undeclared_includes], we cannot find any
-  // file that's in a non-dependency module.
-  if (RequestingModule && Module && RequestingModule->NoUndeclaredIncludes) {
-    HS.getModuleMap().resolveUses(RequestingModule, /*Complain*/ false);
-    if (!RequestingModule->directlyUses(Module.getModule())) {
-      // Builtin headers are a special case. Multiple modules can use the same
-      // builtin as a modular header (see also comment in
-      // ShouldEnterIncludeFile()), so the builtin header may have been
-      // "claimed" by an unrelated module. This shouldn't prevent us from
-      // including the builtin header textually in this module.
-      if (HS.getModuleMap().isBuiltinHeader(File)) {
-        if (SuggestedModule)
-          *SuggestedModule = ModuleMap::KnownHeader();
-        return true;
-      }
-      // TODO: Add this module (or just its module map file) into something like
-      // `RequestingModule->AffectingClangModules`.
-      return false;
-    }
-  }
-
-  if (SuggestedModule)
-    *SuggestedModule = (Module.getRole() & ModuleMap::TextualHeader)
-                           ? ModuleMap::KnownHeader()
-                           : Module;
-
-  return true;
-}
-
-void HeaderSearch::diagnoseUncoveredSymlink(FileEntryRef File,
-                                            ModuleMap::KnownHeader &Module,
-                                            const DirectoryEntry *Root) {
-  if (!Module)
-    return;
-
-  if (!HSOpts.ImplicitModuleMaps || Module.getModule()->isPartOfFramework() ||
-      !Module.getModule()->isModuleMapModule())
-    return;
-
-  if (Diags.isIgnored(diag::warn_mmap_deprecated_symlink_to_modular_header,
-                      Module.getModule()->DefinitionLoc))
-    return;
-
-  if (File.isDeviceFile() || File.isNamedPipe())
-    return;
-
-  llvm::SmallString<128> AbsPath(File.getName());
-  FileMgr.makeAbsolutePath(AbsPath);
-  llvm::sys::path::remove_dots(AbsPath, /*remove_dot_dot=*/true);
-
-  // NOTE: This path may be redirected, LLVM's VFS does not model symlinks, so
-  //       it's possible this fails. The diagnostic is worded as such.
-  llvm::SmallString<128> LinkTarget;
-  if (llvm::sys::fs::readlink(AbsPath, LinkTarget))
-    return;
-
-  // We know this file is a symlink and resolved to a module. Check that there's
-  // a module map that would be discoverable that covers this header. This uses
-  // VFS paths as that's how module map search works.
-  StringRef FileName = File.getNameAsRequested();
-  StringRef DirName = FileName;
-  const DirectoryEntry *CurDir = nullptr;
-
-  // Walk up the directory tree looking for a module map that covers this path.
-  do {
-    DirName = llvm::sys::path::parent_path(DirName);
-    if (DirName.empty())
-      break;
-
-    auto Dir = FileMgr.getOptionalDirectoryRef(DirName);
-    if (!Dir)
-      break;
-    CurDir = *Dir;
-
-    auto DirState = DirectoryModuleMap.find(*Dir);
-    if (DirState == DirectoryModuleMap.end() || !DirState->second.ModuleMapFile)
-      continue;
-
-    // Use DirName (from parent_path) rather than Dir->getName() to ensure
-    // consistent path separators.
-    StringRef RelativePath = computeRelativePath(FileName, DirName);
-    if (RelativePath.empty())
-      continue;
-    SmallString<128> RelativePathNative(RelativePath);
-    llvm::sys::path::native(RelativePathNative);
-
-    auto MatchingModules =
-        findMatchingModulesInIndex(RelativePathNative, DirState->second);
-    if (!MatchingModules.empty())
-      return; // Symlink path is covered, no diagnostic needed.
-  } while (CurDir != Root);
-
-  // The symlink path is not covered by any module map.
-  Diags.Report(diag::warn_mmap_deprecated_symlink_to_modular_header)
-      << File.getName() << LinkTarget
-      << Module.getModule()->getFullModuleName();
-  Diags.Report(Module.getModule()->DefinitionLoc,
-               diag::note_mmap_module_defined_here);
-}
-
-bool HeaderSearch::findUsableModuleForHeader(
-    FileEntryRef File, const DirectoryEntry *Root, Module *RequestingModule,
-    ModuleMap::KnownHeader *SuggestedModule, bool IsSystemHeaderDir) {
-  if (needModuleLookup(RequestingModule, SuggestedModule)) {
-    if (!HSOpts.LazyLoadModuleMaps) {
-      // NOTE: This is required for `shadowed-submodule.m` to pass as it relies
-      //       on A1/module.modulemap being loaded even though we already know
-      //       which module the header belongs to. We will remove this behavior
-      //       as part of lazy module map loading.
-      hasModuleMap(File.getNameAsRequested(), Root, IsSystemHeaderDir);
-      ModuleMap::KnownHeader Module =
-          findModuleForHeader(File, /*AllowTextual=*/true);
-      diagnoseUncoveredSymlink(File, Module, Root);
-      return suggestModule(*this, Module, File, RequestingModule,
-                           SuggestedModule);
-    }
-
-    // First check if we already know about this header
-    ModuleMap::KnownHeader Module =
-        findModuleForHeader(File, /*AllowTextual=*/true);
-
-    // If we don't have a module yet, try to find/load module maps
-    if (!Module) {
-      hasModuleMap(File.getNameAsRequested(), Root, IsSystemHeaderDir);
-      // Try again after loading module maps, this time bypassing loading module
-      // map data from PCMs.
-      Module = ModMap.findModuleForHeader(File, /*AllowTextual=*/true);
-    }
-    diagnoseUncoveredSymlink(File, Module, Root);
-    return suggestModule(*this, Module, File, RequestingModule,
-                         SuggestedModule);
-  }
-  return true;
-}
-
-bool HeaderSearch::findUsableModuleForFrameworkHeader(
-    FileEntryRef File, StringRef FrameworkName, Module *RequestingModule,
-    ModuleMap::KnownHeader *SuggestedModule, bool IsSystemFramework) {
-  // If we're supposed to suggest a module, look for one now.
-  if (needModuleLookup(RequestingModule, SuggestedModule)) {
-    // Find the top-level framework based on this framework.
-    SmallVector<std::string, 4> SubmodulePath;
-    OptionalDirectoryEntryRef TopFrameworkDir =
-        ::getTopFrameworkDir(FileMgr, FrameworkName, SubmodulePath);
-    assert(TopFrameworkDir && "Could not find the top-most framework dir");
-
-    // Determine the name of the top-level framework.
-    StringRef ModuleName = llvm::sys::path::stem(TopFrameworkDir->getName());
-
-    // Load this framework module. If that succeeds, find the suggested module
-    // for this header, if any.
-    loadFrameworkModule(ModuleName, *TopFrameworkDir, IsSystemFramework,
-                        /*ImplicitlyDiscovered=*/true);
-
-    // FIXME: This can find a module not part of ModuleName, which is
-    // important so that we're consistent about whether this header
-    // corresponds to a module. Possibly we should lock down framework modules
-    // so that this is not possible.
-    ModuleMap::KnownHeader Module =
-        findModuleForHeader(File, /*AllowTextual=*/true);
-    return suggestModule(*this, Module, File, RequestingModule,
-                         SuggestedModule);
-  }
-  return true;
 }
 
 static OptionalFileEntryRef getPrivateModuleMap(FileEntryRef File,
