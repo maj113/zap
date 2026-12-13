@@ -1706,14 +1706,6 @@ public:
   /// Get the indirect primary bases for this class.
   void getIndirectPrimaryBases(CXXIndirectPrimaryBaseSet& Bases) const;
 
-  /// Determine whether this class has a member with the given name, possibly
-  /// in a non-dependent base class.
-  ///
-  /// No check for ambiguity is performed, so this should never be used when
-  /// implementing language semantics, but it may be appropriate for warnings,
-  /// static analysis, or similar.
-  bool hasMemberName(DeclarationName N) const;
-
   /// Calculates the access of a decl that is reached
   /// along a path.
   static AccessSpecifier MergeAccess(AccessSpecifier PathAccess,
@@ -2253,7 +2245,6 @@ public:
   using method_iterator = const CXXMethodDecl *const *;
 
   method_iterator begin_overridden_methods() const;
-  method_iterator end_overridden_methods() const;
   unsigned size_overridden_methods() const;
 
   using overridden_method_range = llvm::iterator_range<
@@ -2492,11 +2483,6 @@ public:
       return {};
     return MemberOrEllipsisLocation;
   }
-
-  /// If this is a base class initializer, returns the type of the
-  /// base class with location information. Otherwise, returns an NULL
-  /// type location.
-  TypeLoc getBaseClassLoc() const;
 
   /// If this is a base class initializer, returns the type of the base class.
   /// Otherwise, returns null.
@@ -4322,24 +4308,6 @@ public:
   SourceLocation getRSquareLoc() const { return RSquareLoc; }
 
   void printName(raw_ostream &OS, const PrintingPolicy &Policy) const override;
-
-  /// Result of attempting to extract the original variable from a
-  /// DecompositionDecl.
-  struct OriginalVarResult {
-    enum DiagnosticKind {
-      CallExpr = 0,     // Function call.
-      InitListExpr = 1, // Initializer list.
-      Temporary = 2,    // Temporary object.
-      MoveExpr = 3,     // Move expression.
-    };
-    const VarDecl *Var = nullptr;
-    DiagnosticKind DiagKind = Temporary;
-  };
-
-  /// If this decomposition was initialized from a variable (e.g., auto [a,b] =
-  /// p), returns the variable. Otherwise returns nullptr with a diagnostic kind
-  /// indicating why extraction failed.
-  OriginalVarResult getOriginalVar() const;
 
   static bool classof(const Decl *D) { return classofKind(D->getKind()); }
   static bool classofKind(Kind K) { return K == Decomposition; }

@@ -81,9 +81,6 @@ public:
   // while AddDecl does not.
   void AddSubDecl(const Decl *D);
 
-  // Reset the object for reuse.
-  void clear();
-
   // Add booleans to ID and uses it to calculate the hash.
   unsigned CalculateHash();
 

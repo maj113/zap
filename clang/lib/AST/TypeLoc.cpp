@@ -302,10 +302,6 @@ bool TypeSpecTypeLoc::isKind(const TypeLoc &TL) {
   return TSTChecker().Visit(TL);
 }
 
-bool TagTypeLoc::isDefinition() const {
-  return getTypePtr()->isTagOwned() && getDecl()->isCompleteDefinition();
-}
-
 // Reimplemented to account for GNU/C++ extension
 //     typeof unary-expression
 // where there are no parentheses.
@@ -466,63 +462,6 @@ NestedNameSpecifierLoc TypeLoc::getPrefix() const {
     return castAs<UsingTypeLoc>().getQualifierLoc();
   default:
     return NestedNameSpecifierLoc();
-  }
-}
-
-SourceLocation TypeLoc::getNonElaboratedBeginLoc() const {
-  // For elaborated types (e.g. `struct a::A`) we want the portion after the
-  // `struct` but including the namespace qualifier, `a::`.
-  switch (getTypeLocClass()) {
-  case TypeLoc::Qualified:
-    return castAs<QualifiedTypeLoc>()
-        .getUnqualifiedLoc()
-        .getNonElaboratedBeginLoc();
-  case TypeLoc::TemplateSpecialization: {
-    auto T = castAs<TemplateSpecializationTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getTemplateNameLoc();
-  }
-  case TypeLoc::DeducedTemplateSpecialization: {
-    auto T = castAs<DeducedTemplateSpecializationTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getTemplateNameLoc();
-  }
-  case TypeLoc::DependentName: {
-    auto T = castAs<DependentNameTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getNameLoc();
-  }
-  case TypeLoc::Enum:
-  case TypeLoc::Record:
-  case TypeLoc::InjectedClassName: {
-    auto T = castAs<TagTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getNameLoc();
-  }
-  case TypeLoc::Typedef: {
-    auto T = castAs<TypedefTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getNameLoc();
-  }
-  case TypeLoc::UnresolvedUsing: {
-    auto T = castAs<UnresolvedUsingTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getNameLoc();
-  }
-  case TypeLoc::Using: {
-    auto T = castAs<UsingTypeLoc>();
-    if (NestedNameSpecifierLoc QualifierLoc = T.getQualifierLoc())
-      return QualifierLoc.getBeginLoc();
-    return T.getNameLoc();
-  }
-  default:
-    return getBeginLoc();
   }
 }
 
@@ -862,8 +801,3 @@ AutoTypeLoc TypeLoc::getContainedAutoTypeLoc() const {
   return Res.getAs<AutoTypeLoc>();
 }
 
-SourceLocation TypeLoc::getTemplateKeywordLoc() const {
-  if (const auto TSTL = getAsAdjusted<TemplateSpecializationTypeLoc>())
-    return TSTL.getTemplateKeywordLoc();
-  return SourceLocation();
-}

@@ -126,45 +126,6 @@ public:
     return Text[1] != '/';
   }
 
-  /// Returns sanitized comment text, suitable for presentation in editor UIs.
-  /// E.g. will transform:
-  ///     // This is a long multiline comment.
-  ///     //   Parts of it  might be indented.
-  ///     /* The comments styles might be mixed. */
-  ///  into
-  ///     "This is a long multiline comment.\n"
-  ///     "  Parts of it  might be indented.\n"
-  ///     "The comments styles might be mixed."
-  /// Also removes leading indentation and sanitizes some common cases:
-  ///     /* This is a first line.
-  ///      *   This is a second line. It is indented.
-  ///      * This is a third line. */
-  /// and
-  ///     /* This is a first line.
-  ///          This is a second line. It is indented.
-  ///     This is a third line. */
-  /// will both turn into:
-  ///     "This is a first line.\n"
-  ///     "  This is a second line. It is indented.\n"
-  ///     "This is a third line."
-  std::string getFormattedText(const SourceManager &SourceMgr,
-                               DiagnosticsEngine &Diags) const;
-
-  struct CommentLine {
-    std::string Text;
-    PresumedLoc Begin;
-    PresumedLoc End;
-
-    CommentLine(StringRef Text, PresumedLoc Begin, PresumedLoc End)
-        : Text(Text), Begin(Begin), End(End) {}
-  };
-
-  /// Returns sanitized comment text as separated lines with locations in
-  /// source, suitable for further processing and rendering requiring source
-  /// locations.
-  std::vector<CommentLine> getFormattedLines(const SourceManager &SourceMgr,
-                                             DiagnosticsEngine &Diags) const;
-
   /// Parse the comment, assuming it is attached to decl \c D.
   comments::FullComment *parse(const ASTContext &Context,
                                const Preprocessor *PP, const Decl *D) const;

@@ -1149,16 +1149,6 @@ ArrayRef<APValue::LValuePathEntry> APValue::getLValuePath() const {
   return {LVal.getPath(), LVal.PathLength};
 }
 
-unsigned APValue::getLValueCallIndex() const {
-  assert(isLValue() && "Invalid accessor");
-  return ((const LV *)(const char *)&Data)->Base.getCallIndex();
-}
-
-unsigned APValue::getLValueVersion() const {
-  assert(isLValue() && "Invalid accessor");
-  return ((const LV *)(const char *)&Data)->Base.getVersion();
-}
-
 bool APValue::isNullPointer() const {
   assert(isLValue() && "Invalid usage");
   return ((const LV *)(const char *)&Data)->IsNullPtr;

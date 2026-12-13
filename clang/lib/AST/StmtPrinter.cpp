@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file implements the Stmt::dumpPretty/Stmt::printPretty methods, which
+// This file implements the Stmt::printPretty methods, which
 // pretty print the AST back out to C code.
 //
 //===----------------------------------------------------------------------===//
@@ -31,7 +31,6 @@
 #include "clang/AST/Type.h"
 #include "clang/Basic/BuiltinTraits.h"
 #include "clang/Basic/IdentifierTable.h"
-#include "clang/Basic/JsonSupport.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/OperatorKinds.h"
@@ -2363,10 +2362,6 @@ void StmtPrinter::VisitRecoveryExpr(RecoveryExpr *Node) {
 // Stmt method implementations
 //===----------------------------------------------------------------------===//
 
-void Stmt::dumpPretty(const ASTContext &Context) const {
-  printPretty(llvm::errs(), nullptr, PrintingPolicy(Context.getLangOpts()));
-}
-
 void Stmt::printPretty(raw_ostream &Out, PrinterHelper *Helper,
                        const PrintingPolicy &Policy, unsigned Indentation,
                        StringRef NL, const ASTContext *Context) const {
@@ -2380,16 +2375,6 @@ void Stmt::printPrettyControlled(raw_ostream &Out, PrinterHelper *Helper,
                                  const ASTContext *Context) const {
   StmtPrinter P(Out, Helper, Policy, Indentation, NL, Context);
   P.PrintControlledStmt(const_cast<Stmt *>(this));
-}
-
-void Stmt::printJson(raw_ostream &Out, PrinterHelper *Helper,
-                     const PrintingPolicy &Policy, bool AddQuotes) const {
-  std::string Buf;
-  llvm::raw_string_ostream TempOut(Buf);
-
-  printPretty(TempOut, Helper, Policy);
-
-  Out << JsonFormat(TempOut.str(), AddQuotes);
 }
 
 //===----------------------------------------------------------------------===//

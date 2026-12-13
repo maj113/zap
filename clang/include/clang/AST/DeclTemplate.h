@@ -3315,12 +3315,10 @@ public:
                  const PrintingPolicy &Policy) const override;
 
   /// Print this object as an equivalent expression.
-  void printAsExpr(llvm::raw_ostream &OS) const;
   void printAsExpr(llvm::raw_ostream &OS, const PrintingPolicy &Policy) const;
 
   /// Print this object as an initializer suitable for a variable of the
   /// object's type.
-  void printAsInit(llvm::raw_ostream &OS) const;
   void printAsInit(llvm::raw_ostream &OS, const PrintingPolicy &Policy) const;
 
   const APValue &getValue() const { return Value; }
@@ -3628,10 +3626,6 @@ public:
   SourceLocation getTemplateLoc() const { return getLocation(); }
   SourceLocation getNameLoc() const { return NameLoc; }
 
-  /// The tag keyword (struct/class/union) location for class templates /
-  /// nested classes; invalid for function / variable templates.
-  SourceLocation getTagKWLoc() const;
-
   bool hasTrailingQualifier() const {
     return TypeAndFlags.getInt() & HasQualifierFlag;
   }
@@ -3648,7 +3642,6 @@ public:
   /// this entity has no template argument list (e.g., nested classes).
   std::optional<unsigned> getNumTemplateArgs() const;
   TemplateArgumentLoc getTemplateArg(unsigned I) const;
-  SourceLocation getTemplateArgsLAngleLoc() const;
   SourceLocation getTemplateArgsRAngleLoc() const;
 
   /// The declared type (return type or variable type) for function / variable

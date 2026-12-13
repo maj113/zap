@@ -1692,10 +1692,6 @@ void NamedDecl::printQualifiedName(raw_ostream &OS,
   }
 }
 
-void NamedDecl::printNestedNameSpecifier(raw_ostream &OS) const {
-  printNestedNameSpecifier(OS, getASTContext().getPrintingPolicy());
-}
-
 void NamedDecl::printNestedNameSpecifier(raw_ostream &OS,
                                          const PrintingPolicy &P) const {
   const DeclContext *Ctx = getDeclContext();
@@ -5249,21 +5245,6 @@ void RecordDecl::setCapturedRecord() {
   addAttr(CapturedRecordAttr::CreateImplicit(getASTContext()));
 }
 
-bool RecordDecl::isOrContainsUnion() const {
-  if (isUnion())
-    return true;
-
-  if (const RecordDecl *Def = getDefinition()) {
-    for (const FieldDecl *FD : Def->fields()) {
-      const RecordType *RT = FD->getType()->getAsCanonical<RecordType>();
-      if (RT && RT->getDecl()->isOrContainsUnion())
-        return true;
-    }
-  }
-
-  return false;
-}
-
 RecordDecl::field_iterator RecordDecl::field_begin() const {
   if (hasExternalLexicalStorage() && !hasLoadedFieldsFromExternalStorage())
     LoadFieldsFromExternalStorage();
@@ -5600,13 +5581,6 @@ OutlinedFunctionDecl::OutlinedFunctionDecl(DeclContext *DC, unsigned NumParams)
     : Decl(OutlinedFunction, DC, SourceLocation()),
       DeclContext(OutlinedFunction), NumParams(NumParams),
       BodyAndNothrow(nullptr, false) {}
-
-OutlinedFunctionDecl *OutlinedFunctionDecl::Create(ASTContext &C,
-                                                   DeclContext *DC,
-                                                   unsigned NumParams) {
-  return new (C, DC, additionalSizeToAlloc<ImplicitParamDecl *>(NumParams))
-      OutlinedFunctionDecl(DC, NumParams);
-}
 
 OutlinedFunctionDecl *
 OutlinedFunctionDecl::CreateDeserialized(ASTContext &C, GlobalDeclID ID,
