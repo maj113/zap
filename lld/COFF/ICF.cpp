@@ -49,9 +49,9 @@ private:
   size_t findBoundary(size_t begin, size_t end);
 
   void forEachClassRange(size_t begin, size_t end,
-                         std::function<void(size_t, size_t)> fn);
+                         llvm::function_ref<void(size_t, size_t)> fn);
 
-  void forEachClass(std::function<void(size_t, size_t)> fn);
+  void forEachClass(llvm::function_ref<void(size_t, size_t)> fn);
 
   std::vector<SectionChunk *> chunks;
   int cnt = 0;
@@ -192,7 +192,7 @@ size_t ICF::findBoundary(size_t begin, size_t end) {
 }
 
 void ICF::forEachClassRange(size_t begin, size_t end,
-                            std::function<void(size_t, size_t)> fn) {
+                            llvm::function_ref<void(size_t, size_t)> fn) {
   while (begin < end) {
     size_t mid = findBoundary(begin, end);
     fn(begin, mid);
@@ -201,7 +201,7 @@ void ICF::forEachClassRange(size_t begin, size_t end,
 }
 
 // Call Fn on each class group.
-void ICF::forEachClass(std::function<void(size_t, size_t)> fn) {
+void ICF::forEachClass(llvm::function_ref<void(size_t, size_t)> fn) {
   // If the number of sections are too small to use threading,
   // call Fn sequentially.
   if (chunks.size() < 1024) {

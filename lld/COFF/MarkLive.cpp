@@ -35,7 +35,7 @@ void markLive(COFFLinkerContext &ctx) {
     worklist.push_back(c);
   };
 
-  std::function<void(Symbol *)> addSym;
+  llvm::function_ref<void(Symbol *)> addSym;
 
   auto addImportFile = [&](ImportFile *file) {
     file->live = true;
@@ -43,7 +43,7 @@ void markLive(COFFLinkerContext &ctx) {
       addSym(file->impchkThunk->exitThunk);
   };
 
-  addSym = [&](Symbol *s) {
+  auto addSymImpl = [&](Symbol *s) {
     Defined *b = s->getDefined();
     if (!b)
       return;
@@ -56,6 +56,7 @@ void markLive(COFFLinkerContext &ctx) {
       sym->getChunk()->live = true;
     }
   };
+  addSym = addSymImpl;
 
   // Add GC root chunks.
   for (Symbol *b : ctx.config.gcroot)

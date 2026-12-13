@@ -631,7 +631,7 @@ std::optional<StringRef> LinkerDriver::findFileIfNew(StringRef filename) {
   }
 
   if (path.ends_with_insensitive(".lib"))
-    visitedLibs.insert(std::string(sys::path::filename(path).lower()));
+    visitedLibs.insert(sys::path::filename(path).lower());
   return path;
 }
 
@@ -1561,15 +1561,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       config->pdbAltPath = arg->getValue();
     if (auto *arg = args.getLastArg(OPT_pdbpagesize))
       parsePDBPageSize(arg->getValue());
-    if (args.hasArg(OPT_natvis))
-      config->natvisFiles = args.getAllArgValues(OPT_natvis);
-    if (args.hasArg(OPT_pdbstream)) {
-      for (const StringRef value : args.getAllArgValues(OPT_pdbstream)) {
-        const std::pair<StringRef, StringRef> nameFile = value.split("=");
-        const StringRef name = nameFile.first;
-        const std::string file = nameFile.second.str();
-        config->namedStreams[name] = file;
-      }
+    for (auto *arg : args.filtered(OPT_natvis))
+      config->natvisFiles.push_back(arg->getValue());
+    for (auto *arg : args.filtered(OPT_pdbstream)) {
+      auto [name, file] = StringRef(arg->getValue()).split("=");
+      config->namedStreams[name] = file;
     }
 
     if (auto *arg = args.getLastArg(OPT_pdb_source_path))
@@ -2103,9 +2099,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Set default image name if neither -o or --def set it.
   if (config->outputFile.empty()) {
-    config->outputFile = getOutputPath(
+    config->outputFile = saver().save(getOutputPath(
         (*args.filtered(OPT_INPUT, OPT_library).begin())->getValue(),
-        config->dll, config->driver);
+        config->dll, config->driver));
   }
 
   // Fail early if an output file is not writable.
@@ -2345,9 +2341,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   // Set extra alignment for .comm symbols
   ctx.forEachSymtab([&](SymbolTable &symtab) {
-    for (auto pair : symtab.alignComm) {
-      StringRef name = pair.first;
-      uint32_t alignment = pair.second;
+    for (auto &pair : symtab.alignComm) {
+      StringRef name = pair.getKey();
+      uint32_t alignment = pair.getValue();
 
       Symbol *sym = symtab.find(name);
       if (!sym) {
