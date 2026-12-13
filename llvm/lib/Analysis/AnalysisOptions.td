@@ -18,12 +18,6 @@ defm : ValueField<"max-assumes-per-value", "unsigned", "1024",
 defm : ValueField<"print-bfi-func-name", "StringRef", "",
   "The option to specify the name of the function whose block frequency info is printed">;
 
-// BlockFrequencyInfoImpl.cpp
-defm : ValueField<"iterative-bfi-max-iterations-per-block", "unsigned", "1000",
-  "Iterative inference: maximum number of update iterations per block">;
-defm : ValueField<"iterative-bfi-precision", "double", "1e-12",
-  "Iterative inference: delta convergence precision; smaller values typically lead to better results at the cost of worsen runtime">;
-
 // CallGraphSCCPass.cpp
 defm : ValueField<"max-devirt-iterations", "unsigned", "4", "">;
 
