@@ -43,7 +43,6 @@
 #include "llvm/Support/ErrorHandling.h"
 #include <algorithm>
 #include <iterator>
-#include <list>
 #include <optional>
 #include <set>
 #include <utility>
