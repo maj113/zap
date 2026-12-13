@@ -1,6 +1,5 @@
 add_subdirectory(Atomic)
 add_subdirectory(Directive)
 add_subdirectory(Driver)
-add_subdirectory(OpenACC)
 add_subdirectory(OpenMP)
 add_subdirectory(Offloading)

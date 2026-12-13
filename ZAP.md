@@ -144,7 +144,6 @@ HTTP, DTLTO, Debuginfod, LineEditor, Testing, Plugins, Telemetry, Extensions, Fu
 | `Frontend/Driver` | `CodeGenOptions` helpers shared by clang's backend setup. |
 | `Frontend/Debug` | Debug-info option enums shared by the clang driver and frontend. |
 | `Frontend/OpenMP`, `Frontend/Directive`, `Frontend/Atomic` | clang's OpenMP implementation (OMP.td tables in Basic/AST/Parse/Sema/Serialization, OMPIRBuilder in CodeGen); goes with the Phase 2 removal of OpenMP from clang. |
-| `Frontend/OpenACC` | ACC.td directive tables used by clang's OpenACC Sema; Phase 2 with OpenACC. |
 | `Frontend/Offloading` | Only `emitOffloadingEntry` remains (clang CUDA/HIP registration, OMPIRBuilder); Phase 2 with CUDA/HIP/OpenMP offloading. |
 | `TextAPI` | Darwin `.tbd` stubs read by lld MachO. |
 | `WindowsDriver` | MSVC and Windows SDK discovery for the clang driver and lld-link. |
@@ -398,8 +397,8 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   allocator switch (the snmalloc and mimalloc plumbing is deleted).
 - `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
   `-fexec-charset` go.
-- `Frontend/{OpenMP,Directive,Atomic,OpenACC,Offloading}`: delete with the Phase 2 removal of
-  those languages from clang (see ZapClang). `Frontend/HLSL` is deleted.
+- `Frontend/{OpenMP,Directive,Atomic,Offloading}`: delete with the Phase 2 removal of those
+  languages from clang (see ZapClang). `Frontend/HLSL` and `Frontend/OpenACC` are deleted.
 - Build: the CMake still carries generic LLVM machinery (component libraries, export sets, install
   targets, distribution components, cross-compiled tblgen, multi-config, `LLVMExternalProjectUtils`,
   `runtimes`/`llvm/runtimes`); replace it with a direct build of the few retained libraries and
