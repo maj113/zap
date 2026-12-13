@@ -42,7 +42,6 @@
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/VirtualFileSystem.h"
 #include "llvm/Support/WithColor.h"
-#include "llvm/Target/CGPassBuilderOption.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Utils.h"
@@ -182,42 +181,12 @@ TargetPassConfig::~TargetPassConfig() {
   delete Impl;
 }
 
-static cl::boolOrDefault toBoolOrDefault(BoolOrDefault B) {
-  if (B == BoolOrDefault::Default)
-    return cl::boolOrDefault::BOU_UNSET;
-  return B == BoolOrDefault::True ? cl::boolOrDefault::BOU_TRUE
-                                  : cl::boolOrDefault::BOU_FALSE;
-}
-
 static MachineVerifierMode computeMachineVerifierMode(bool VerifyEach) {
   return VerifyEach ? MachineVerifierMode::Each : MachineVerifierMode::None;
 }
 
-CGPassBuilderOption llvm::getCGPassBuilderOption(const TargetMachine &TM) {
-  const CodeGenOptions &Opts = getOpts(TM);
-  CGPassBuilderOption Opt;
-  if (BackendOpts.EnableIPRA != BoolOrDefault::Default)
-    Opt.EnableIPRA = BackendOpts.EnableIPRA == BoolOrDefault::True;
-  Opt.EnableFastISelOption = toBoolOrDefault(Opts.fast_isel);
-  Opt.EnableRegAllocFastTied = toBoolOrDefault(Opts.regalloc_fast_tied);
-  Opt.VerifyMachineCode =
-      computeMachineVerifierMode(valueOr(Opts.verify_machineinstrs, false));
-  Opt.DisableAtExitBasedGlobalDtorLowering =
-      Opts.disable_atexit_based_global_dtor_lowering;
-  Opt.DisableExpandReductions = Opts.disable_expand_reductions;
-  Opt.PrintAfterISel = Opts.print_after_isel;
-  Opt.EnableBlockPlacementStats = Opts.enable_block_placement_stats;
-  Opt.EnableMachineOutliner = BackendOpts.EnableMachineOutliner;
-  Opt.MISchedPostRA = Opts.misched_postra;
-  Opt.DisableLSR = Opts.disable_lsr;
-  Opt.DisableConstantHoisting = Opts.disable_constant_hoisting;
-  Opt.DisableCGP = Opts.disable_cgp;
-  Opt.DisablePartialLibcallInlining = Opts.disable_partial_libcall_inlining;
-  Opt.DisableSelectOptimize = Opts.disable_select_optimize;
-  Opt.PrintISelInput = Opts.print_isel_input;
-  Opt.PrintRegUsage = Opts.print_regusage;
-  Opt.DisableCFIFixup = Opts.disable_cfi_fixup;
-  return Opt;
+bool llvm::isSelectOptimizeEnabled(const TargetMachine &TM) {
+  return !getOpts(TM).disable_select_optimize;
 }
 
 // Out of line constructor provides default values for pass options and
