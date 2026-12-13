@@ -170,9 +170,6 @@ public:
   /// the external AST source.
   void PrintStats() override;
 
-  /// Retrieve the module that corresponds to the given module ID.
-  Module *getModule(unsigned ID) override;
-
   /// Perform layout on the given record.
   ///
   /// This routine allows the external AST source to provide an specific

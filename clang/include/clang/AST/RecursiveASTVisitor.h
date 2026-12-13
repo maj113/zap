@@ -1657,8 +1657,6 @@ DEF_TRAVERSE_DECL(FileScopeAsmDecl,
 
 DEF_TRAVERSE_DECL(TopLevelStmtDecl, { TRY_TO(TraverseStmt(D->getStmt())); })
 
-DEF_TRAVERSE_DECL(ImportDecl, {})
-
 DEF_TRAVERSE_DECL(FriendDecl, {
   // Friend is either decl or a type.
   if (D->getFriendType()) {
@@ -1686,8 +1684,6 @@ DEF_TRAVERSE_DECL(FriendTemplateDecl, {
 })
 
 DEF_TRAVERSE_DECL(LinkageSpecDecl, {})
-
-DEF_TRAVERSE_DECL(ExportDecl, {})
 
 DEF_TRAVERSE_DECL(ObjCPropertyImplDecl, {// FIXME: implement this
                                         })

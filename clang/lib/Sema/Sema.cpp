@@ -80,8 +80,6 @@ Sema::getRangeForNextToken(SourceLocation Loc, bool IncludeMacros,
   return SourceRange(TokenStart, TokenEnd);
 }
 
-ModuleLoader &Sema::getModuleLoader() const { return PP.getModuleLoader(); }
-
 DarwinSDKInfo *
 Sema::getDarwinSDKInfoForAvailabilityChecking(SourceLocation Loc,
                                               StringRef Platform) {

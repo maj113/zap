@@ -20,7 +20,6 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/PrettyPrinter.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceManager.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/raw_ostream.h"
@@ -80,7 +79,6 @@ namespace {
     void VisitParmVarDecl(ParmVarDecl *D);
     void VisitFileScopeAsmDecl(FileScopeAsmDecl *D);
     void VisitTopLevelStmtDecl(TopLevelStmtDecl *D);
-    void VisitImportDecl(ImportDecl *D);
     void VisitStaticAssertDecl(StaticAssertDecl *D);
     void VisitNamespaceDecl(NamespaceDecl *D);
     void VisitUsingDirectiveDecl(UsingDirectiveDecl *D);
@@ -534,9 +532,6 @@ void DeclPrinter::VisitTranslationUnitDecl(TranslationUnitDecl *D) {
 void DeclPrinter::VisitTypedefDecl(TypedefDecl *D) {
   if (!Policy.SuppressSpecifiers) {
     Out << "typedef ";
-
-    if (D->isModulePrivate())
-      Out << "__module_private__ ";
   }
   QualType Ty = D->getTypeSourceInfo()->getType();
   Ty.print(Out, Policy, D->getName(), Indentation);
@@ -553,8 +548,6 @@ void DeclPrinter::VisitTypeAliasDecl(TypeAliasDecl *D) {
 }
 
 void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
-  if (!Policy.SuppressSpecifiers && D->isModulePrivate())
-    Out << "__module_private__ ";
   Out << "enum";
   if (D->isScoped()) {
     if (D->isScopedUsingClassTag())
@@ -580,8 +573,6 @@ void DeclPrinter::VisitEnumDecl(EnumDecl *D) {
 }
 
 void DeclPrinter::VisitRecordDecl(RecordDecl *D) {
-  if (!Policy.SuppressSpecifiers && D->isModulePrivate())
-    Out << "__module_private__ ";
   Out << D->getKindName();
 
   if (std::optional<std::string> Attrs = prettyPrintAttributes(D))
@@ -653,7 +644,6 @@ void DeclPrinter::VisitFunctionDecl(FunctionDecl *D) {
 
     if (D->isInlineSpecified())  Out << "inline ";
     if (D->isVirtualAsWritten()) Out << "virtual ";
-    if (D->isModulePrivate())    Out << "__module_private__ ";
     if (D->isConstexprSpecified() && !D->isExplicitlyDefaulted())
       Out << "constexpr ";
     if (D->isConsteval())        Out << "consteval ";
@@ -892,8 +882,6 @@ void DeclPrinter::VisitFieldDecl(FieldDecl *D) {
   // FIXME: add printing of pragma attributes if required.
   if (!Policy.SuppressSpecifiers && D->isMutable())
     Out << "mutable ";
-  if (!Policy.SuppressSpecifiers && D->isModulePrivate())
-    Out << "__module_private__ ";
 
   Out << D->getASTContext().getUnqualifiedObjCPointerType(D->getType()).
          stream(Policy, D->getName(), Indentation);
@@ -953,9 +941,6 @@ void DeclPrinter::printVarDeclSpecifiers(VarDecl *D) {
       Out << "thread_local ";
       break;
     }
-
-    if (D->isModulePrivate())
-      Out << "__module_private__ ";
 
     if (D->isConstexpr()) {
       Out << "constexpr ";
@@ -1046,11 +1031,6 @@ void DeclPrinter::VisitTopLevelStmtDecl(TopLevelStmtDecl *D) {
   D->getStmt()->printPretty(Out, nullptr, Policy, Indentation, "\n", &Context);
 }
 
-void DeclPrinter::VisitImportDecl(ImportDecl *D) {
-  Out << "@import " << D->getImportedModule()->getFullModuleName()
-      << ";\n";
-}
-
 void DeclPrinter::VisitStaticAssertDecl(StaticAssertDecl *D) {
   Out << "static_assert(";
   D->getAssertExpr()->printPretty(Out, nullptr, Policy, Indentation, "\n",
@@ -1097,8 +1077,6 @@ void DeclPrinter::VisitEmptyDecl(EmptyDecl *D) {
 
 void DeclPrinter::VisitCXXRecordDecl(CXXRecordDecl *D) {
   // FIXME: add printing of pragma attributes if required.
-  if (!Policy.SuppressSpecifiers && D->isModulePrivate())
-    Out << "__module_private__ ";
 
   Out << D->getKindName() << ' ';
 

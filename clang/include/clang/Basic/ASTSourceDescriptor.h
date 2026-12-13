@@ -15,36 +15,25 @@
 #ifndef LLVM_CLANG_BASIC_ASTSOURCEDESCRIPTOR_H
 #define LLVM_CLANG_BASIC_ASTSOURCEDESCRIPTOR_H
 
-#include "clang/Basic/Module.h"
 #include "llvm/ADT/StringRef.h"
-#include <string>
-#include <utility>
 
 namespace clang {
 
-/// Abstracts clang modules and precompiled header files and holds
-/// everything needed to generate debug info for an imported module
-/// or PCH.
+/// Abstracts precompiled header files and holds everything needed to generate
+/// debug info for an imported PCH.
 class ASTSourceDescriptor {
   StringRef PCHModuleName;
   StringRef Path;
   StringRef ASTFile;
-  ASTFileSignature Signature;
-  Module *ClangModule = nullptr;
 
 public:
   ASTSourceDescriptor() = default;
-  ASTSourceDescriptor(StringRef Name, StringRef Path, StringRef ASTFile,
-                      ASTFileSignature Signature)
-      : PCHModuleName(std::move(Name)), Path(std::move(Path)),
-        ASTFile(std::move(ASTFile)), Signature(Signature) {}
-  ASTSourceDescriptor(Module &M);
+  ASTSourceDescriptor(StringRef Name, StringRef Path, StringRef ASTFile)
+      : PCHModuleName(Name), Path(Path), ASTFile(ASTFile) {}
 
-  std::string getModuleName() const;
+  StringRef getModuleName() const { return PCHModuleName; }
   StringRef getPath() const { return Path; }
   StringRef getASTFile() const { return ASTFile; }
-  ASTFileSignature getSignature() const { return Signature; }
-  Module *getModuleOrNull() const { return ClangModule; }
 };
 
 } // namespace clang

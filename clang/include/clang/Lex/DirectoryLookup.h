@@ -16,12 +16,10 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/SourceManager.h"
-#include "clang/Lex/ModuleMap.h"
 
 namespace clang {
 class HeaderMap;
 class HeaderSearch;
-class Module;
 
 /// DirectoryLookup - This class represents one entry in the search list that
 /// specifies the search order for directories in \#include directives.  It
@@ -58,23 +56,16 @@ private:
   LLVM_PREFERRED_TYPE(LookupType_t)
   unsigned LookupType : 2;
 
-  /// Whether we've performed an exhaustive search and loaded all of the module
-  /// maps within the subdirectories of this directory.
-  LLVM_PREFERRED_TYPE(bool)
-  unsigned LoadedAllModuleMaps : 1;
-
 public:
   /// This ctor *does not take ownership* of 'Dir'.
   DirectoryLookup(DirectoryEntryRef Dir, SrcMgr::CharacteristicKind DT,
                   bool isFramework)
       : u(Dir), DirCharacteristic(DT),
-        LookupType(isFramework ? LT_Framework : LT_NormalDir),
-        LoadedAllModuleMaps(false) {}
+        LookupType(isFramework ? LT_Framework : LT_NormalDir) {}
 
   /// This ctor *does not take ownership* of 'Map'.
   DirectoryLookup(const HeaderMap *Map, SrcMgr::CharacteristicKind DT)
-      : u(Map), DirCharacteristic(DT), LookupType(LT_HeaderMap),
-        LoadedAllModuleMaps(false) {}
+      : u(Map), DirCharacteristic(DT), LookupType(LT_HeaderMap) {}
 
   /// getLookupType - Return the kind of directory lookup that this is: either a
   /// normal directory, a framework path, or a HeaderMap.
@@ -119,14 +110,6 @@ public:
 
   /// isHeaderMap - Return true if this is a header map, not a normal directory.
   bool isHeaderMap() const { return getLookupType() == LT_HeaderMap; }
-
-  /// Determine whether we have already searched and loaded all of the module
-  /// maps within this entire directory.
-  bool haveLoadedAllModuleMaps() const { return LoadedAllModuleMaps; }
-
-  /// Specify whether we have already loaded all of the module maps within the
-  /// subdirectories of this directory.
-  void setLoadedAllModuleMaps(bool LAMM) { LoadedAllModuleMaps = LAMM; }
 
   /// DirCharacteristic - The type of directory this is, one of the DirType enum
   /// values.

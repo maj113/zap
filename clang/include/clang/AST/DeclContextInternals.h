@@ -164,18 +164,13 @@ public:
 
   void replaceExternalDecls(ArrayRef<NamedDecl*> Decls) {
     // Remove all declarations that are either external or are replaced with
-    // external declarations with higher visibilities.
+    // external declarations.
     DeclListNode::Decls *Tail = erase_if([Decls](NamedDecl *ND) {
-      // If the declaration is promoted intentionally, keep it.
-      if (ND->isFromASTFile() && ND->getModuleOwnershipKind() !=
-                                     Decl::ModuleOwnershipKind::VisiblePromoted)
+      if (ND->isFromASTFile())
         return true;
       // FIXME: Can we get rid of this loop completely?
       return llvm::any_of(Decls, [ND](NamedDecl *D) {
-        // Only replace the local declaration if the external declaration has
-        // higher visiblities.
-        return D->getModuleOwnershipKind() <= ND->getModuleOwnershipKind() &&
-               D->declarationReplaces(ND, /*IsKnownNewer=*/false);
+        return D->declarationReplaces(ND, /*IsKnownNewer=*/false);
       });
     });
 

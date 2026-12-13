@@ -136,33 +136,17 @@ void DiagnosticRenderer::emitIncludeStack(FullSourceLoc Loc, PresumedLoc PLoc,
 
   if (IncludeLoc.isValid())
     emitIncludeStackRecursively(IncludeLoc);
-  else {
-    emitModuleBuildStack(Loc.getManager());
-    emitImportStack(Loc);
-  }
 }
 
 /// Helper to recursively walk up the include stack and print each layer
 /// on the way back down.
 void DiagnosticRenderer::emitIncludeStackRecursively(FullSourceLoc Loc) {
-  if (Loc.isInvalid()) {
-    emitModuleBuildStack(Loc.getManager());
+  if (Loc.isInvalid())
     return;
-  }
 
   PresumedLoc PLoc = Loc.getPresumedLoc(DiagOpts.ShowPresumedLoc);
   if (PLoc.isInvalid())
     return;
-
-  // If this source location was imported from a module, print the module
-  // import stack rather than the
-  // FIXME: We want submodule granularity here.
-  std::pair<FullSourceLoc, StringRef> Imported = Loc.getModuleImportLoc();
-  if (!Imported.second.empty()) {
-    // This location was imported by a module. Emit the module import stack.
-    emitImportStackRecursively(Imported.first, Imported.second);
-    return;
-  }
 
   // Emit the other include frames first.
   emitIncludeStackRecursively(
@@ -170,45 +154,6 @@ void DiagnosticRenderer::emitIncludeStackRecursively(FullSourceLoc Loc) {
 
   // Emit the inclusion text/note.
   emitIncludeLocation(Loc, PLoc);
-}
-
-/// Emit the module import stack associated with the current location.
-void DiagnosticRenderer::emitImportStack(FullSourceLoc Loc) {
-  if (Loc.isInvalid()) {
-    emitModuleBuildStack(Loc.getManager());
-    return;
-  }
-
-  std::pair<FullSourceLoc, StringRef> NextImportLoc = Loc.getModuleImportLoc();
-  emitImportStackRecursively(NextImportLoc.first, NextImportLoc.second);
-}
-
-/// Helper to recursively walk up the import stack and print each layer
-/// on the way back down.
-void DiagnosticRenderer::emitImportStackRecursively(FullSourceLoc Loc,
-                                                    StringRef ModuleName) {
-  if (ModuleName.empty()) {
-    return;
-  }
-
-  PresumedLoc PLoc = Loc.getPresumedLoc(DiagOpts.ShowPresumedLoc);
-
-  // Emit the other import frames first.
-  std::pair<FullSourceLoc, StringRef> NextImportLoc = Loc.getModuleImportLoc();
-  emitImportStackRecursively(NextImportLoc.first, NextImportLoc.second);
-
-  // Emit the inclusion text/note.
-  emitImportLocation(Loc, PLoc, ModuleName);
-}
-
-/// Emit the module build stack, for cases where a module is (re-)built
-/// on demand.
-void DiagnosticRenderer::emitModuleBuildStack(const SourceManager &SM) {
-  ModuleBuildStack Stack = SM.getModuleBuildStack();
-  for (const auto &I : Stack) {
-    emitBuildingModuleLocation(
-        I.second, I.second.getPresumedLoc(DiagOpts.ShowPresumedLoc), I.first);
-  }
 }
 
 /// A recursive function to trace all possible backtrace locations

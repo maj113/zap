@@ -22,9 +22,6 @@ def note_fe_inline_asm_here : Note<"instantiated into assembly here">;
 def err_fe_source_mgr : Error<"%0">, CatSourceMgr;
 def warn_fe_source_mgr : Warning<"%0">, CatSourceMgr, InGroup<BackendSourceMgr>;
 def note_fe_source_mgr : Note<"%0">, CatSourceMgr;
-def err_fe_linking_module : Error<"cannot link module '%0': %1">, DefaultFatal;
-def warn_fe_linking_module : Warning<"linking module '%0': %1">, InGroup<LinkerWarnings>;
-def note_fe_linking_module : Note<"linking module '%0': %1">;
 
 def warn_fe_frame_larger_than : Warning<"stack frame size (%0) exceeds limit (%1) in '%2'">,
     BackendInfo, InGroup<BackendFrameLargerThan>;
@@ -103,10 +100,6 @@ def note_fe_backend_inlining_debug_info
 
 def err_fe_dependency_file_requires_MT : Error<
     "-dependency-file requires at least one -MT or -MQ option">;
-def err_fe_expected_compiler_job : Error<
-    "unable to handle compilation, expected exactly one compiler job in '%0'">;
-def err_fe_expected_clang_command : Error<
-    "expected a clang compiler command">;
 def err_fe_unable_to_load_ast_file : Error<"unable to load precompiled file">;
 def err_fe_unable_to_create_target : Error<
     "unable to create target: '%0'">;
@@ -131,7 +124,6 @@ def err_fe_invalid_exception_model
 def err_fe_invalid_source_date_epoch : Error<
     "environment variable 'SOURCE_DATE_EPOCH' ('%0') must be a non-negative decimal integer <= %1">;
 
-
 // PCH reader
 def err_relocatable_without_isysroot : Error<
     "must specify system root with -isysroot when building a relocatable "
@@ -143,48 +135,6 @@ def warn_unknown_diag_option : Warning<
 def warn_unknown_warning_specifier : Warning<
     "unknown %0 warning specifier: '%1'">,
     InGroup<UnknownWarningOption>;
-
-def err_module_build_requires_fmodules : Error<
-  "module compilation requires '-fmodules'">;
-def err_module_map_not_found : Error<"module map file '%0' not found">,
-  DefaultFatal;
-def err_missing_module_name : Error<
-  "no module name provided; specify one with -fmodule-name=">,
-  DefaultFatal;
-def err_missing_module : Error<
-  "no module named '%0' declared in module map file '%1'">, DefaultFatal;
-def err_no_submodule : Error<"no submodule named %0 in module '%1'">;
-def err_no_submodule_suggest : Error<
-  "no submodule named %0 in module '%1'; did you mean '%2'?">;
-def warn_no_priv_submodule_use_toplevel : Warning<
-  "no submodule named %0 in module '%1'; using top level '%2'">,
-  InGroup<PrivateModule>;
-def note_private_top_level_defined : Note<
-  "module defined here">;
-def warn_missing_submodule : Warning<"missing submodule '%0'">,
-  InGroup<IncompleteUmbrella>;
-def note_module_import_here : Note<"module imported here">;
-def err_module_cannot_create_includes : Error<
-  "cannot create includes file for module %0: %1">;
-def warn_module_config_macro_undef : Warning<
-  "%select{definition|#undef}0 of configuration macro '%1' has no effect on "
-  "the import of '%2'; pass '%select{-D%1=...|-U%1}0' on the command line "
-  "to configure the module">,
-  InGroup<ConfigMacros>;
-def note_module_def_undef_here : Note<
-  "macro was %select{defined|#undef'd}0 here">;
-def remark_module_build : Remark<"building module '%0' as '%1'">,
-  ShowInSystemHeader,
-  InGroup<ModuleBuild>;
-def remark_module_build_done : Remark<"finished building module '%0'">,
-  ShowInSystemHeader,
-  InGroup<ModuleBuild>;
-def remark_module_lock : Remark<"locking '%0' to build module '%1'">,
-  InGroup<ModuleLock>;
-def err_modules_embed_file_not_found :
-  Error<"file '%0' specified by '-fmodules-embed-file=' not found">,
-  DefaultFatal;
-
 
 def err_missing_vfs_overlay_file : Error<
   "virtual filesystem overlay file '%0' not found">, DefaultFatal;

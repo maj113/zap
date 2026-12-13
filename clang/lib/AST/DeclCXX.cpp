@@ -112,7 +112,7 @@ CXXRecordDecl::DefinitionData::DefinitionData(CXXRecordDecl *D)
       HasDeclaredCopyAssignmentWithConstParam(false),
       IsAnyDestructorNoReturn(false), IsPFPType(false), IsLambda(false),
       IsParsingBaseSpecifiers(false), ComputedVisibleConversions(false),
-      HasODRHash(false), Definition(D) {}
+      Definition(D) {}
 
 CXXBaseSpecifier *CXXRecordDecl::DefinitionData::getBasesSlowCase() const {
   return Bases.get(Definition->getASTContext().getExternalSource());
@@ -488,22 +488,6 @@ CXXRecordDecl::setBases(CXXBaseSpecifier const * const *Bases,
   }
 
   data().IsParsingBaseSpecifiers = false;
-}
-
-unsigned CXXRecordDecl::getODRHash() const {
-  assert(hasDefinition() && "ODRHash only for records with definitions");
-
-  // Previously calculated hash is stored in DefinitionData.
-  if (DefinitionData->HasODRHash)
-    return DefinitionData->ODRHash;
-
-  // Only calculate hash on first call of getODRHash per record.
-  ODRHash Hash;
-  Hash.AddCXXRecordDecl(getDefinition());
-  DefinitionData->HasODRHash = true;
-  DefinitionData->ODRHash = Hash.CalculateHash();
-
-  return DefinitionData->ODRHash;
 }
 
 void CXXRecordDecl::addedClassSubobject(CXXRecordDecl *Subobj) {
@@ -1659,35 +1643,7 @@ static NamedDecl* getLambdaCallOperatorHelper(const CXXRecordDecl &RD) {
   assert(allLookupResultsAreTheSame(Calls) &&
          "More than one lambda call operator!");
 
-  // FIXME: If we have multiple call operators, we might be in a situation
-  // where we merged this lambda with one from another module; in that
-  // case, return our method (instead of that of the other lambda).
-  //
-  // This avoids situations where, given two modules A and B, if we
-  // try to instantiate A's call operator in a function in B, anything
-  // in the call operator that relies on local decls in the surrounding
-  // function will crash because it tries to find A's decls, but we only
-  // instantiated B's:
-  //
-  //   template <typename>
-  //   void f() {
-  //     using T = int;      // We only instantiate B's version of this.
-  //     auto L = [](T) { }; // But A's call operator would want A's here.
-  //   }
-  //
-  // Walk the call operator’s redecl chain to find the one that belongs
-  // to this module.
-  //
-  // TODO: We need to fix this properly (see
-  // https://github.com/llvm/llvm-project/issues/90154).
-  Module *M = RD.getOwningModule();
-  for (Decl *D : Calls.front()->redecls()) {
-    auto *MD = cast<NamedDecl>(D);
-    if (MD->getOwningModule() == M)
-      return MD;
-  }
-
-  llvm_unreachable("Couldn't find our call operator!");
+  return Calls.front();
 }
 
 FunctionTemplateDecl* CXXRecordDecl::getDependentLambdaCallOperator() const {

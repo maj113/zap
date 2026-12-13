@@ -47,12 +47,6 @@ enum class Linkage : unsigned char {
   /// translation units because of types defined in a inline function.
   VisibleNone,
 
-  /// Module linkage, which indicates that the entity can be referred
-  /// to from other translation units within the same module, and indirectly
-  /// from arbitrary other translation units through inline functions and
-  /// templates in the module interface.
-  Module,
-
   /// External linkage, which indicates that the entity can
   /// be referred to from other translation units.
   External
@@ -96,7 +90,6 @@ inline bool isExternallyVisible(Linkage L) {
   case Linkage::UniqueExternal:
     return false;
   case Linkage::VisibleNone:
-  case Linkage::Module:
   case Linkage::External:
     return true;
   }

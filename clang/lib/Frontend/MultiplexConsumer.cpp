@@ -69,18 +69,6 @@ void MultiplexASTDeserializationListener::SelectorRead(
     Listeners[i]->SelectorRead(ID, Sel);
 }
 
-void MultiplexASTDeserializationListener::ModuleRead(
-    serialization::SubmoduleID ID, Module *Mod) {
-  for (auto &Listener : Listeners)
-    Listener->ModuleRead(ID, Mod);
-}
-
-void MultiplexASTDeserializationListener::ModuleImportRead(
-    serialization::SubmoduleID ID, SourceLocation ImportLoc) {
-  for (auto &Listener : Listeners)
-    Listener->ModuleImportRead(ID, ImportLoc);
-}
-
 // This ASTMutationListener forwards its notifications to a set of
 // child listeners.
 class MultiplexASTMutationListener : public ASTMutationListener {
@@ -112,7 +100,6 @@ public:
   void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
                                     const ObjCInterfaceDecl *IFD) override;
   void DeclarationMarkedUsed(const Decl *D) override;
-  void RedefinedHiddenDefinition(const NamedDecl *D, Module *M) override;
   void AddedAttributeToRecord(const Attr *Attr,
                               const RecordDecl *Record) override;
   void AddedManglingNumber(const Decl *D, unsigned) override;
@@ -219,12 +206,6 @@ void MultiplexASTMutationListener::DeclarationMarkedUsed(const Decl *D) {
   for (size_t i = 0, e = Listeners.size(); i != e; ++i)
     Listeners[i]->DeclarationMarkedUsed(D);
 }
-void MultiplexASTMutationListener::RedefinedHiddenDefinition(const NamedDecl *D,
-                                                             Module *M) {
-  for (auto *L : Listeners)
-    L->RedefinedHiddenDefinition(D, M);
-}
-
 void MultiplexASTMutationListener::AddedAttributeToRecord(
                                                     const Attr *Attr,
                                                     const RecordDecl *Record) {
@@ -326,11 +307,6 @@ void MultiplexConsumer::HandleCXXImplicitFunctionInstantiation(FunctionDecl *D){
 void MultiplexConsumer::HandleTopLevelDeclInObjCContainer(DeclGroupRef D) {
   for (auto &Consumer : Consumers)
     Consumer->HandleTopLevelDeclInObjCContainer(D);
-}
-
-void MultiplexConsumer::HandleImplicitImportDecl(ImportDecl *D) {
-  for (auto &Consumer : Consumers)
-    Consumer->HandleImplicitImportDecl(D);
 }
 
 void MultiplexConsumer::CompleteTentativeDefinition(VarDecl *D) {

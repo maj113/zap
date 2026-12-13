@@ -42,7 +42,6 @@
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/OperatorKinds.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/PragmaKinds.h"
@@ -143,8 +142,6 @@ enum class LangAS : unsigned int;
 class LocalInstantiationScope;
 class LookupResult;
 class MangleNumberingContext;
-typedef ArrayRef<IdentifierLoc> ModuleIdPath;
-class ModuleLoader;
 class MultiLevelTemplateArgumentList;
 struct NormalizedConstraint;
 class ObjCInterfaceDecl;
@@ -900,9 +897,6 @@ public:
   SourceRange getRangeForNextToken(
       SourceLocation Loc, bool IncludeMacros, bool IncludeComments,
       std::optional<tok::TokenKind> ExpectedToken = std::nullopt);
-
-  /// Retrieve the module loader associated with the preprocessor.
-  ModuleLoader &getModuleLoader() const;
 
   /// Invent a new identifier for parameters of abbreviated templates.
   IdentifierInfo *
@@ -3258,11 +3252,6 @@ public:
   /// like in \see SemaObjC::ActOnObjCTemporaryExitContainerContext.
   DeclContext *OriginalLexicalContext;
 
-  /// Get the module owning an entity.
-  Module *getOwningModule(const Decl *Entity) {
-    return Entity->getOwningModule();
-  }
-
   DeclGroupPtrTy ConvertDeclToDeclGroup(Decl *Ptr, Decl *OwnedType = nullptr);
 
   enum class DiagCtorKind { None, Implicit, Typename };
@@ -4219,33 +4208,6 @@ public:
   /// as determined by isDeclInScope.
   void FilterLookupForScope(LookupResult &R, DeclContext *Ctx, Scope *S,
                             bool ConsiderLinkage, bool AllowInlineNamespace);
-
-  /// [module.interface]p6:
-  /// A redeclaration of an entity X is implicitly exported if X was introduced
-  /// by an exported declaration; otherwise it shall not be exported.
-  bool CheckRedeclarationExported(NamedDecl *New, NamedDecl *Old);
-
-  /// A wrapper function for checking the semantic restrictions of
-  /// a redeclaration within a module.
-  bool CheckRedeclarationInModule(NamedDecl *New, NamedDecl *Old);
-
-  /// Check the redefinition in C++20 Modules.
-  ///
-  /// [basic.def.odr]p14:
-  /// For any definable item D with definitions in multiple translation units,
-  /// - if D is a non-inline non-templated function or variable, or
-  /// - if the definitions in different translation units do not satisfy the
-  /// following requirements,
-  ///   the program is ill-formed; a diagnostic is required only if the
-  ///   definable item is attached to a named module and a prior definition is
-  ///   reachable at the point where a later definition occurs.
-  /// - Each such definition shall not be attached to a named module
-  /// ([module.unit]).
-  /// - Each such definition shall consist of the same sequence of tokens, ...
-  /// ...
-  ///
-  /// Return true if the redefinition is not allowed. Return false otherwise.
-  bool IsRedefinitionInModule(const NamedDecl *New, const NamedDecl *Old) const;
 
   bool ShouldWarnIfUnusedFileScopedDecl(const DeclaratorDecl *D) const;
 
@@ -9149,15 +9111,6 @@ public:
   /// class.
   void ForceDeclarationOfImplicitMembers(CXXRecordDecl *Class);
 
-  /// Check ODR hashes for C/ObjC when merging types from modules.
-  /// Differently from C++, actually parse the body and reject in case
-  /// of a mismatch.
-  template <typename T,
-            typename = std::enable_if_t<std::is_base_of<NamedDecl, T>::value>>
-  bool ActOnDuplicateODRHashDefinition(T *Duplicate, T *Previous) {
-    return Duplicate->getODRHash() == Previous->getODRHash();
-  }
-
   void diagnoseTypo(const TypoCorrection &Correction,
                     const PartialDiagnostic &TypoDiag,
                     bool ErrorRecovery = true);
@@ -9924,15 +9877,6 @@ public:
   /// Returns true if any errors were emitted.
   bool diagnoseArgIndependentDiagnoseIfAttrs(const NamedDecl *ND,
                                              SourceLocation Loc);
-
-  /// Determine if \p A and \p B are equivalent internal linkage declarations
-  /// from different modules, and thus an ambiguity error can be downgraded to
-  /// an extension warning.
-  bool isEquivalentInternalLinkageDeclaration(const NamedDecl *A,
-                                              const NamedDecl *B);
-  void diagnoseEquivalentInternalLinkageDeclarations(
-      SourceLocation Loc, const NamedDecl *D,
-      ArrayRef<const NamedDecl *> Equiv);
 
   // Emit as a 'note' the specific overload candidate
   void NoteOverloadCandidate(

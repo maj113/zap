@@ -16,14 +16,14 @@ library clangSema clang/lib/Sema/ AnalysisBasedWarnings CheckExprLifetime DeclSp
     INCLUDES clang/lib/Sema clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
 library clangLex clang/lib/Lex/ HeaderMap HeaderSearch InitHeaderSearch Lexer
-    LiteralSupport MacroArgs MacroInfo ModuleMap ModuleMapFile PPCaching PPCallbacks
+    LiteralSupport MacroArgs MacroInfo PPCaching PPCallbacks
     PPDirectives PPExpressions PPLexerChange PPMacroExpansion Pragma Preprocessor
     PreprocessorLexer ScratchBuffer TextEncoding TokenConcatenation TokenLexer UnicodeCharSetsGenerated
     INCLUDES clang/lib/Lex clang/include ${generated}/clang/include FLAGS
     linux:-fno-common linux:-Wno-nested-anon-types DEPENDS llvm_tables clang_tables
-library clangBasic clang/lib/Basic/ ASTSourceDescriptor Attributes Builtins BuiltinTraits
+library clangBasic clang/lib/Basic/ Attributes Builtins BuiltinTraits
     CLWarnings CharInfo CodeGenOptions DarwinSDKInfo Diagnostic DiagnosticIDs FileEntry
-    FileManager IdentifierTable LangOptions LangStandards MakeSupport Module
+    FileManager IdentifierTable LangOptions LangStandards MakeSupport
     OperatorPrecedence ProfileList SimpleTypoCorrection
     SourceLocation SourceManager Stack StackExhaustionHandler TargetInfo Targets
     clang/lib/Basic/Targets/ AArch64 OSTargets X86 clang/lib/Basic/ TokenKinds Version Warnings
@@ -41,7 +41,7 @@ library clangAST clang/lib/AST/ APValue ASTConcept ASTConsumer ASTContext ASTDia
     Context Descriptor Disasm EvalEmitter Function InterpBuiltin InterpBuiltinBitCast InterpBuiltinObjectSize
     Floating EvaluationResult DynamicAllocator InitMap Interp InterpFrame InterpStack InterpState Pointer PrimType
     Program Record Source State MemberPointer InterpShared clang/lib/AST/ ItaniumCXXABI ItaniumMangle JSONNodeDumper
-    Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRDiagsEmitter ODRHash OSLog ParentMap
+    Mangle MicrosoftCXXABI MicrosoftMangle NestedNameSpecifier ODRHash OSLog ParentMap
     PrintfFormatString Randstruct RawCommentList RecordLayout RecordLayoutBuilder ScanfFormatString
     SelectorLocationsKind Stmt StmtCXX StmtIterator StmtObjC StmtPrinter StmtProfile TemplateBase TemplateName
     TextNodeDumper Type TypeLoc TypePrinter VTableBuilder VTTBuilder

@@ -28,6 +28,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
+#include <cinttypes>
 
 using namespace clang;
 
@@ -130,11 +131,6 @@ bool MangleContext::shouldMangleDeclNameIgnoringAsmLabel(const NamedDecl *D) {
 
   CCMangling CC = getCallingConvMangling(ASTContext, D);
   if (CC != CCM_Other)
-    return true;
-
-  // If the declaration has an owning module for linkage purposes that needs to
-  // be mangled, we must mangle its name.
-  if (!D->hasExternalFormalLinkage() && D->getOwningModuleForLinkage())
     return true;
 
   // C functions with internal linkage have to be mangled with option

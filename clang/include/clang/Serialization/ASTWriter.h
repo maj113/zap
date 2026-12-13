@@ -59,7 +59,6 @@ class HeaderSearchOptions;
 class IdentifierResolver;
 class LangOptions;
 class MacroInfo;
-class Module;
 class NamedDecl;
 class ObjCInterfaceDecl;
 class Preprocessor;
@@ -126,21 +125,8 @@ private:
   /// The reader of existing AST files, if we're chaining.
   ASTReader *Chain = nullptr;
 
-  /// The module we're currently writing, if any.
-  Module *WritingModule = nullptr;
-
-  /// The byte range representing all the UNHASHED_CONTROL_BLOCK.
-  std::pair<uint64_t, uint64_t> UnhashedControlBlockRange;
-  /// The bit offset of the AST block hash blob.
-  uint64_t ASTBlockHashOffset = 0;
-  /// The bit offset of the signature blob.
-  uint64_t SignatureOffset = 0;
-
   /// The bit offset of the first bit inside the AST_BLOCK.
   uint64_t ASTBlockStartOffset = 0;
-
-  /// The byte range representing all the AST_BLOCK.
-  std::pair<uint64_t, uint64_t> ASTBlockRange;
 
   /// The base directory for any relative paths we emit.
   std::string BaseDirectory;
@@ -150,11 +136,6 @@ private:
   /// module cache, where we need the timestamps to determine if the module
   /// file is up to date, but not otherwise.
   bool IncludeTimestamps;
-
-  /// Indicates whether the AST file being written is an implicit module.
-  /// If that's the case, we may be able to skip writing some information that
-  /// are guaranteed to be the same in the importer by the context hash.
-  bool BuildingImplicitModule = false;
 
   /// Indicates when the AST writing is actively performing
   /// serialization, rather than just queueing updates.
@@ -166,10 +147,6 @@ private:
 
   /// Indicates that the AST contained compiler errors.
   bool ASTHasCompilerErrors = false;
-
-  /// Indicates that we're going to generate the reduced BMI for C++20
-  /// named modules.
-  bool GeneratingReducedBMI = false;
 
   /// Mapping from input file entries to the index into the
   /// offset table where information about that input file is stored.
@@ -201,16 +178,6 @@ private:
 
   /// The declarations and types to emit.
   std::queue<DeclOrType> DeclTypesToEmit;
-
-  /// The delayed namespace to emit. Only meaningful for reduced BMI.
-  ///
-  /// In reduced BMI, we want to elide the unreachable declarations in
-  /// the global module fragment. However, in ASTWriterDecl, when we see
-  /// a namespace, all the declarations in the namespace would be emitted.
-  /// So the optimization become meaningless. To solve the issue, we
-  /// delay recording all the declarations until we emit all the declarations.
-  /// Then we can safely record the reached declarations only.
-  llvm::SmallVector<NamespaceDecl *, 16> DelayedNamespace;
 
   /// The first ID number we can use for our own declarations.
   LocalDeclID FirstDeclID = LocalDeclID(clang::NUM_PREDEF_DECL_IDS);
@@ -336,13 +303,6 @@ private:
   /// table.
   std::vector<uint32_t> IdentifierOffsets;
 
-  /// The first ID number we can use for our own submodules.
-  serialization::SubmoduleID FirstSubmoduleID =
-      serialization::NUM_PREDEF_SUBMODULE_IDS;
-
-  /// The submodule ID that will be assigned to the next new submodule.
-  serialization::SubmoduleID NextSubmoduleID = FirstSubmoduleID;
-
   /// The first ID number we can use for our own selectors.
   serialization::SelectorID FirstSelectorID =
       serialization::NUM_PREDEF_SELECTOR_IDS;
@@ -357,18 +317,6 @@ private:
   /// table, indexed by the Selector ID (-1).
   std::vector<uint32_t> SelectorOffsets;
 
-  /// Cache of indices of anonymous declarations within their lexical
-  /// contexts.
-  llvm::DenseMap<const Decl *, unsigned> AnonymousDeclarationNumbers;
-
-  /// The external top level module during the writing process. Used to
-  /// generate signature for the module file being written.
-  ///
-  /// Only meaningful for standard C++ named modules. See the comments in
-  /// createSignatureForNamedModule() for details.
-  llvm::SetVector<Module *> TouchedTopLevelModules;
-  llvm::SetVector<serialization::ModuleFile *> TouchedModuleFiles;
-
   /// An update to a Decl.
   class DeclUpdate {
     serialization::DeclUpdateKind Kind;
@@ -377,7 +325,6 @@ private:
       void *Type;
       SourceLocation::UIntTy Loc;
       unsigned Val;
-      Module *Mod;
       const Attr *Attribute;
     };
 
@@ -391,8 +338,6 @@ private:
         : Kind(Kind), Loc(Loc.getRawEncoding()) {}
     DeclUpdate(serialization::DeclUpdateKind Kind, unsigned Val)
         : Kind(Kind), Val(Val) {}
-    DeclUpdate(serialization::DeclUpdateKind Kind, Module *M)
-        : Kind(Kind), Mod(M) {}
     DeclUpdate(serialization::DeclUpdateKind Kind, const Attr *Attribute)
         : Kind(Kind), Attribute(Attribute) {}
 
@@ -405,7 +350,6 @@ private:
     }
 
     unsigned getNumber() const { return Val; }
-    Module *getModule() const { return Mod; }
     const Attr *getAttr() const { return Attribute; }
   };
 
@@ -415,16 +359,6 @@ private:
   /// Mapping from declarations that came from a chained PCH to the
   /// record containing modifications to them.
   DeclUpdateMap DeclUpdates;
-
-  /// DeclUpdates added during parsing the module unit. We split
-  /// these from DeclUpdates since we want to add these updates on need.
-  /// Only meaningful for reduced BMI.
-  DeclUpdateMap DeclUpdatesLazy;
-
-  /// Convert non-lazy updates into lazy updates if we're in reduced BMI.
-  void prepareLazyUpdates();
-  /// Apply lazy update if the update is touched during the writing process.
-  void getLazyUpdates(const Decl *D);
 
   /// Mapping from decl templates and its new specialization in the
   /// current TU.
@@ -462,11 +396,6 @@ private:
   /// it.
   llvm::SmallSetVector<const DeclContext *, 16> UpdatedDeclContexts;
 
-  /// Same as UpdatedDeclContexts except that we only apply these updates
-  /// lazily. e.g., if these decl context are touched during the writing
-  /// process. Only meaningful in reduced BMI.
-  llvm::SmallSetVector<const DeclContext *, 16> UpdatedDeclContextsLazy;
-
   /// Keeps track of declarations that we must emit, even though we're
   /// not guaranteed to be able to find them by walking the AST starting at the
   /// translation unit.
@@ -501,67 +430,6 @@ private:
   /// file.
   unsigned NumVisibleDeclContexts = 0;
 
-  /// The number of module local visible declcontexts written to the AST
-  /// file.
-  unsigned NumModuleLocalDeclContexts = 0;
-
-  /// The number of TULocal declcontexts written to the AST file.
-  unsigned NumTULocalDeclContexts = 0;
-
-  /// A mapping from each known submodule to its ID number, which will
-  /// be a positive integer.
-  llvm::DenseMap<const Module *, unsigned> SubmoduleIDs;
-
-  /// Mapping from a source location entry to whether it is affecting or not.
-  llvm::BitVector IsSLocAffecting;
-  /// Mapping from a source location entry to whether it must be included as
-  /// input file.
-  llvm::BitVector IsSLocFileEntryAffecting;
-
-  /// Mapping from \c FileID to an index into the FileID adjustment table.
-  std::vector<FileID> NonAffectingFileIDs;
-  std::vector<unsigned> NonAffectingFileIDAdjustments;
-
-  /// Mapping from an offset to an index into the offset adjustment table.
-  std::vector<SourceRange> NonAffectingRanges;
-  std::vector<SourceLocation::UIntTy> NonAffectingOffsetAdjustments;
-
-  /// A list of classes in named modules which need to emit the VTable in
-  /// the corresponding object file.
-  llvm::SmallVector<CXXRecordDecl *> PendingEmittingVTables;
-
-  /// Computes input files that didn't affect compilation of the current module,
-  /// and initializes data structures necessary for leaving those files out
-  /// during \c SourceManager serialization.
-  void computeNonAffectingInputFiles();
-
-  /// Some affecting files can be included from files that are not affecting.
-  /// This function erases source locations pointing into such files.
-  SourceLocation getAffectingIncludeLoc(const SourceManager &SourceMgr,
-                                        const SrcMgr::FileInfo &File);
-
-  /// Returns an adjusted \c FileID, accounting for any non-affecting input
-  /// files.
-  FileID getAdjustedFileID(FileID FID) const;
-  /// Returns an adjusted number of \c FileIDs created within the specified \c
-  /// FileID, accounting for any non-affecting input files.
-  unsigned getAdjustedNumCreatedFIDs(FileID FID) const;
-  /// Returns an adjusted \c SourceLocation, accounting for any non-affecting
-  /// input files.
-  SourceLocation getAdjustedLocation(SourceLocation Loc) const;
-  /// Returns an adjusted \c SourceRange, accounting for any non-affecting input
-  /// files.
-  SourceRange getAdjustedRange(SourceRange Range) const;
-  /// Returns an adjusted \c SourceLocation offset, accounting for any
-  /// non-affecting input files.
-  SourceLocation::UIntTy getAdjustedOffset(SourceLocation::UIntTy Offset) const;
-  /// Returns an adjustment for offset into SourceManager, accounting for any
-  /// non-affecting input files.
-  SourceLocation::UIntTy getAdjustment(SourceLocation::UIntTy Offset) const;
-
-  /// Retrieve or create a submodule ID for this module.
-  unsigned getSubmoduleID(Module *Mod);
-
   /// Write the given subexpression to the bitstream.
   void WriteSubStmt(ASTContext &Context, Stmt *S);
 
@@ -570,20 +438,13 @@ private:
 
   /// Write out the signature and diagnostic options, and return the signature.
   void writeUnhashedControlBlock(Preprocessor &PP);
-  ASTFileSignature backpatchSignature();
-
-  /// Calculate hash of the pcm content.
-  std::pair<ASTFileSignature, ASTFileSignature> createSignature() const;
-  ASTFileSignature createSignatureForNamedModule() const;
 
   void WriteInputFiles(SourceManager &SourceMgr);
   void WriteSourceManagerBlock(SourceManager &SourceMgr);
-  void WritePreprocessor(const Preprocessor &PP, bool IsModule);
+  void WritePreprocessor(const Preprocessor &PP);
   void WriteHeaderSearch(const HeaderSearch &HS);
-  void WriteSubmodules(Module *WritingModule, ASTContext *Context);
 
-  void WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag,
-                                     bool isModule);
+  void WritePragmaDiagnosticMappings(const DiagnosticsEngine &Diag);
 
   unsigned TypeExtQualAbbrev = 0;
   void WriteTypeAbbrevs();
@@ -597,9 +458,7 @@ private:
       bool IsPartial);
   void
   GenerateNameLookupTable(ASTContext &Context, const DeclContext *DC,
-                          llvm::SmallVectorImpl<char> &LookupTable,
-                          llvm::SmallVectorImpl<char> &ModuleLocalLookupTable,
-                          llvm::SmallVectorImpl<char> &TULocalLookupTable);
+                          llvm::SmallVectorImpl<char> &LookupTable);
   uint64_t WriteDeclContextLexicalBlock(ASTContext &Context,
                                         const DeclContext *DC);
   void WriteDeclContextVisibleBlock(ASTContext &Context, DeclContext *DC,
@@ -608,8 +467,7 @@ private:
   void WriteFileDeclIDsMap();
   void WriteComments(ASTContext &Context);
   void WriteSelectors(Sema &SemaRef);
-  void WriteIdentifierTable(Preprocessor &PP, IdentifierResolver *IdResolver,
-                            bool IsModule);
+  void WriteIdentifierTable(Preprocessor &PP, IdentifierResolver *IdResolver);
   void WriteDeclAndTypes(ASTContext &Context);
   void PrepareWritingSpecialDecls(Sema &SemaRef);
   void WriteSpecialDeclRecords(Sema &SemaRef);
@@ -631,11 +489,7 @@ private:
   unsigned DeclParmVarAbbrev = 0;
   unsigned DeclContextLexicalAbbrev = 0;
   unsigned DeclContextVisibleLookupAbbrev = 0;
-  unsigned DeclModuleLocalVisibleLookupAbbrev = 0;
-  unsigned DeclTULocalLookupAbbrev = 0;
   unsigned UpdateVisibleAbbrev = 0;
-  unsigned ModuleLocalUpdateVisibleAbbrev = 0;
-  unsigned TULocalUpdateVisibleAbbrev = 0;
   unsigned DeclRecordAbbrev = 0;
   unsigned DeclTypedefAbbrev = 0;
   unsigned DeclVarAbbrev = 0;
@@ -669,16 +523,13 @@ private:
   void WriteDeclAbbrevs();
   void WriteDecl(ASTContext &Context, Decl *D);
 
-  ASTFileSignature WriteASTCore(Sema *SemaPtr, StringRef isysroot,
-                                Module *WritingModule);
+  void WriteASTCore(Sema *SemaPtr, StringRef isysroot);
 
 public:
   /// Create a new precompiled header writer that outputs to
   /// the given bitstream.
   ASTWriter(llvm::BitstreamWriter &Stream, SmallVectorImpl<char> &Buffer,
-            const CodeGenOptions &CodeGenOpts,
-            bool IncludeTimestamps = true, bool BuildingImplicitModule = false,
-            bool GeneratingReducedBMI = false);
+            const CodeGenOptions &CodeGenOpts, bool IncludeTimestamps = true);
   ~ASTWriter() override;
 
   const LangOptions &getLangOpts() const;
@@ -689,26 +540,13 @@ public:
   /// include timestamps in the output file.
   time_t getTimestampForOutput(time_t ModTime) const;
 
-  /// Write a precompiled header or a module with the AST produced by the
-  /// \c Sema object, or a dependency scanner module with the preprocessor state
-  /// produced by the \c Preprocessor object.
-  ///
-  /// \param Subject The \c Sema object that processed the AST to be written, or
-  /// in the case of a dependency scanner module the \c Preprocessor that holds
-  /// the state.
-  ///
-  /// \param WritingModule The module that we are writing. If null, we are
-  /// writing a precompiled header.
+  /// Write a precompiled header with the AST produced by the \c Sema object,
+  /// or with the preprocessor state of the \c Preprocessor object.
   ///
   /// \param isysroot if non-empty, write a relocatable file whose headers
-  /// are relative to the given system root. If we're writing a module, its
-  /// build directory will be used in preference to this if both are available.
-  ///
-  /// \return the module signature, which eventually will be a hash of
-  /// the module but currently is merely a random 32-bit number.
-  ASTFileSignature WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
-                            StringRef OutputFile, Module *WritingModule,
-                            StringRef isysroot);
+  /// are relative to the given system root.
+  void WriteAST(llvm::PointerUnion<Sema *, Preprocessor *> Subject,
+                StringRef OutputFile, StringRef isysroot);
 
   /// Emit a token.
   void AddToken(const Token &Tok, RecordDataImpl &Record);
@@ -818,8 +656,6 @@ public:
   /// A declaration may only be omitted in reduced BMI.
   bool wasDeclEmitted(const Decl *D) const;
 
-  unsigned getAnonymousDeclarationNumber(const NamedDecl *D);
-
   /// Add a string to the given record.
   void AddString(StringRef Str, RecordDataImpl &Record);
   void AddStringBlob(StringRef Str, RecordDataImpl &Record,
@@ -840,11 +676,6 @@ public:
 
   /// Add a version tuple to the given record
   void AddVersionTuple(const VersionTuple &Version, RecordDataImpl &Record);
-
-  /// Retrieve or create a submodule ID for this module, or return 0 if
-  /// the submodule is neither local (a submodle of the currently-written module)
-  /// nor from an imported module.
-  unsigned getLocalOrImportedSubmoduleID(const Module *Mod);
 
   /// Note that the identifier II occurs at the given offset
   /// within the identifier table.
@@ -912,27 +743,12 @@ public:
   bool hasChain() const { return Chain; }
   ASTReader *getChain() const { return Chain; }
 
-  bool isWritingModule() const { return WritingModule; }
-
-  bool isWritingStdCXXNamedModules() const {
-    return WritingModule && WritingModule->isNamedModule();
-  }
-
-  bool isWritingStdCXXHeaderUnit() const {
-    return WritingModule && WritingModule->isHeaderUnit();
-  }
-
-  bool isGeneratingReducedBMI() const { return GeneratingReducedBMI; }
-
   bool getDoneWritingDeclsAndTypes() const { return DoneWritingDeclsAndTypes; }
 
   bool isDeclPredefined(const Decl *D) const {
     return PredefinedDecls.count(D);
   }
 
-  void handleVTable(CXXRecordDecl *RD);
-
-  void addTouchedModuleFile(serialization::ModuleFile *);
 
 private:
   // ASTDeserializationListener implementation
@@ -942,7 +758,6 @@ private:
   void TypeRead(serialization::TypeIdx Idx, QualType T) override;
   void PredefinedDeclBuilt(PredefinedDeclIDs ID, const Decl *D) override;
   void SelectorRead(serialization::SelectorID ID, Selector Sel) override;
-  void ModuleRead(serialization::SubmoduleID ID, Module *Mod) override;
 
   // ASTMutationListener implementation.
   void CompletedTagDefinition(const TagDecl *D) override;
@@ -976,7 +791,6 @@ private:
   void AddedObjCCategoryToInterface(const ObjCCategoryDecl *CatD,
                                     const ObjCInterfaceDecl *IFD) override;
   void DeclarationMarkedUsed(const Decl *D) override;
-  void RedefinedHiddenDefinition(const NamedDecl *D, Module *M) override;
   void AddedAttributeToRecord(const Attr *Attr,
                               const RecordDecl *Record) override;
   void AddedManglingNumber(const Decl *D, unsigned) override;
@@ -999,36 +813,18 @@ class PCHGenerator : public SemaConsumer {
   ASTWriter Writer;
   bool AllowASTWithErrors;
 
-protected:
-  SmallVectorImpl<char> &getPCH() const { return Buffer->Data; }
-
-  bool isComplete() const { return Buffer->IsComplete; }
-  PCHBuffer *getBufferPtr() { return Buffer.get(); }
-  StringRef getOutputFile() const { return OutputFile; }
-  DiagnosticsEngine &getDiagnostics() const;
-  Preprocessor &getPreprocessor() { return PP; }
-
 public:
   PCHGenerator(Preprocessor &PP, StringRef OutputFile,
                StringRef isysroot, std::shared_ptr<PCHBuffer> Buffer,
                const CodeGenOptions &CodeGenOpts,
-               bool AllowASTWithErrors = false, bool IncludeTimestamps = true,
-               bool BuildingImplicitModule = false,
-               bool GeneratingReducedBMI = false);
+               bool AllowASTWithErrors = false, bool IncludeTimestamps = true);
   ~PCHGenerator() override;
 
   void InitializeSema(Sema &S) override;
   void HandleTranslationUnit(ASTContext &Ctx) override;
-  void HandleVTable(CXXRecordDecl *RD) override { Writer.handleVTable(RD); }
   ASTMutationListener *GetASTMutationListener() override;
   ASTDeserializationListener *GetASTDeserializationListener() override;
 };
-
-/// If we can elide the definition of \param D in reduced BMI.
-///
-/// Generally, we can elide the definition of a declaration if it won't affect
-/// the ABI. e.g., the non-inline function bodies.
-bool CanElideDeclDef(const Decl *D);
 
 /// A simple helper class to pack several bits in order into (a) 32 bit
 /// integer(s).

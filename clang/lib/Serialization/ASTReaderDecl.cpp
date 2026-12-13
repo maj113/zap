@@ -44,7 +44,6 @@
 #include "clang/Basic/Lambda.h"
 #include "clang/Basic/LangOptions.h"
 #include "clang/Basic/Linkage.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/PragmaKinds.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/Specifiers.h"
@@ -105,9 +104,6 @@ class ASTDeclMerger {
 public:
   ASTDeclMerger(ASTReader &Reader) : Reader(Reader) {}
 
-  void mergeLambda(CXXRecordDecl *D, RedeclarableResult &Redecl, Decl &Context,
-                   unsigned Number);
-
   /// \param KeyDeclID the decl ID of the key declaration \param D.
   /// GlobalDeclID() if \param is not a key declaration.
   /// See the comments of ASTReader::KeyDecls for the explanation
@@ -151,9 +147,7 @@ class ASTDeclReader : public DeclVisitor<ASTDeclReader, void> {
   using RecordData = ASTReader::RecordData;
 
   TypeID DeferredTypeID = 0;
-  unsigned AnonymousDeclNumber = 0;
   GlobalDeclID NamedDeclForTagDecl = GlobalDeclID();
-  IdentifierInfo *TypedefNameForLinkage = nullptr;
 
   /// A flag to carry the information for a decl from the entity is
   ///  used. We use it to delay the marking of the canonical decl as used until
@@ -187,15 +181,6 @@ class ASTDeclReader : public DeclVisitor<ASTDeclReader, void> {
 
   template <typename T> T *readDeclAs() { return Record.readDeclAs<T>(); }
 
-  serialization::SubmoduleID readSubmoduleID() {
-    if (Record.getIdx() == Record.size())
-      return 0;
-
-    return Record.getGlobalSubmoduleID(Record.readInt());
-  }
-
-  Module *readModule() { return Record.getSubmodule(readSubmoduleID()); }
-
   void ReadCXXRecordDefinition(CXXRecordDecl *D, bool Update,
                                Decl *LambdaContext = nullptr,
                                unsigned IndexInLambdaContext = 0);
@@ -205,68 +190,12 @@ class ASTDeclReader : public DeclVisitor<ASTDeclReader, void> {
   void ReadObjCDefinitionData(struct ObjCInterfaceDecl::DefinitionData &Data);
   void ReadObjCDefinitionData(struct ObjCProtocolDecl::DefinitionData &Data);
 
-  static DeclContext *getPrimaryDCForAnonymousDecl(DeclContext *LexicalDC);
-
-  static NamedDecl *getAnonymousDeclForMerging(ASTReader &Reader,
-                                               DeclContext *DC, unsigned Index);
-  static void setAnonymousDeclForMerging(ASTReader &Reader, DeclContext *DC,
-                                         unsigned Index, NamedDecl *D);
-
   /// Commit to a primary definition of the class RD, which is known to be
   /// a definition of the class. We might not have read the definition data
   /// for it yet. If we haven't then allocate placeholder definition data
   /// now too.
   static CXXRecordDecl *getOrFakePrimaryClassDefinition(ASTReader &Reader,
                                                         CXXRecordDecl *RD);
-
-  /// Class used to capture the result of searching for an existing
-  /// declaration of a specific kind and name, along with the ability
-  /// to update the place where this result was found (the declaration
-  /// chain hanging off an identifier or the DeclContext we searched in)
-  /// if requested.
-  class FindExistingResult {
-    ASTReader &Reader;
-    NamedDecl *New = nullptr;
-    NamedDecl *Existing = nullptr;
-    bool AddResult = false;
-    unsigned AnonymousDeclNumber = 0;
-    IdentifierInfo *TypedefNameForLinkage = nullptr;
-
-  public:
-    FindExistingResult(ASTReader &Reader) : Reader(Reader) {}
-
-    FindExistingResult(ASTReader &Reader, NamedDecl *New, NamedDecl *Existing,
-                       unsigned AnonymousDeclNumber,
-                       IdentifierInfo *TypedefNameForLinkage)
-        : Reader(Reader), New(New), Existing(Existing), AddResult(true),
-          AnonymousDeclNumber(AnonymousDeclNumber),
-          TypedefNameForLinkage(TypedefNameForLinkage) {}
-
-    FindExistingResult(FindExistingResult &&Other)
-        : Reader(Other.Reader), New(Other.New), Existing(Other.Existing),
-          AddResult(Other.AddResult),
-          AnonymousDeclNumber(Other.AnonymousDeclNumber),
-          TypedefNameForLinkage(Other.TypedefNameForLinkage) {
-      Other.AddResult = false;
-    }
-
-    FindExistingResult &operator=(FindExistingResult &&) = delete;
-    ~FindExistingResult();
-
-    /// Suppress the addition of this result into the known set of
-    /// names.
-    void suppress() { AddResult = false; }
-
-    operator NamedDecl *() const { return Existing; }
-
-    template <typename T> operator T *() const {
-      return dyn_cast_or_null<T>(Existing);
-    }
-  };
-
-  static DeclContext *getPrimaryContextForMerging(ASTReader &Reader,
-                                                  DeclContext *DC);
-  FindExistingResult findExisting(NamedDecl *D);
 
 public:
   ASTDeclReader(ASTReader &Reader, ASTRecordReader &Record,
@@ -286,9 +215,6 @@ public:
   static void attachPreviousDeclImpl(ASTReader &Reader, ...);
   static void attachPreviousDecl(ASTReader &Reader, Decl *D, Decl *Previous,
                                  Decl *Canon);
-
-  static void checkMultipleDefinitionInNamedModules(ASTReader &Reader, Decl *D,
-                                                    Decl *Previous);
 
   template <typename DeclT>
   static void attachLatestDeclImpl(Redeclarable<DeclT> *D, Decl *Latest);
@@ -395,10 +321,8 @@ public:
   void VisitUsingShadowDecl(UsingShadowDecl *D);
   void VisitConstructorUsingShadowDecl(ConstructorUsingShadowDecl *D);
   void VisitLinkageSpecDecl(LinkageSpecDecl *D);
-  void VisitExportDecl(ExportDecl *D);
   void VisitFileScopeAsmDecl(FileScopeAsmDecl *AD);
   void VisitTopLevelStmtDecl(TopLevelStmtDecl *D);
-  void VisitImportDecl(ImportDecl *D);
   void VisitAccessSpecDecl(AccessSpecDecl *D);
   void VisitFriendDecl(FriendDecl *D);
   void VisitFriendTemplateDecl(FriendTemplateDecl *D);
@@ -417,15 +341,7 @@ public:
   template <typename T>
   RedeclarableResult VisitRedeclarable(Redeclarable<T> *D);
 
-  template <typename T>
-  void mergeRedeclarable(Redeclarable<T> *D, RedeclarableResult &Redecl);
-
-  void mergeRedeclarableTemplate(RedeclarableTemplateDecl *D,
-                                 RedeclarableResult &Redecl);
-
-  template <typename T> void mergeMergeable(Mergeable<T> *D);
-
-  void mergeMergeable(LifetimeExtendedTemporaryDecl *D);
+  void mergeRedeclarableTemplate(RedeclarableTemplateDecl *D);
 
   ObjCTypeParamList *ReadObjCTypeParamList();
 
@@ -558,8 +474,6 @@ void ASTDeclReader::Visit(Decl *D) {
 
 void ASTDeclReader::VisitDecl(Decl *D) {
   BitsUnpacker DeclBits(Record.readInt());
-  auto ModuleOwnership =
-      (Decl::ModuleOwnershipKind)DeclBits.getNextBits(/*Width=*/3);
   D->setReferenced(DeclBits.getNextBit());
   D->Used = DeclBits.getNextBit();
   IsDeclMarkedUsed |= D->Used;
@@ -615,41 +529,6 @@ void ASTDeclReader::VisitDecl(Decl *D) {
     // internally which is unsafe during derialization.
     D->setAttrsImpl(Attrs, Reader.getContext());
   }
-
-  // Determine whether this declaration is part of a (sub)module. If so, it
-  // may not yet be visible.
-  bool ModulePrivate =
-      (ModuleOwnership == Decl::ModuleOwnershipKind::ModulePrivate);
-  if (unsigned SubmoduleID = readSubmoduleID()) {
-    switch (ModuleOwnership) {
-    case Decl::ModuleOwnershipKind::Visible:
-      ModuleOwnership = Decl::ModuleOwnershipKind::VisibleWhenImported;
-      break;
-    case Decl::ModuleOwnershipKind::Unowned:
-    case Decl::ModuleOwnershipKind::VisibleWhenImported:
-    case Decl::ModuleOwnershipKind::VisiblePromoted:
-    case Decl::ModuleOwnershipKind::ReachableWhenImported:
-    case Decl::ModuleOwnershipKind::ModulePrivate:
-      break;
-    }
-
-    D->setModuleOwnershipKind(ModuleOwnership);
-    // Store the owning submodule ID in the declaration.
-    D->setOwningModuleID(SubmoduleID);
-
-    if (ModulePrivate) {
-      // Module-private declarations are never visible, so there is no work to
-      // do.
-    } else if (Module *Owner = Reader.getSubmodule(SubmoduleID)) {
-      // Mark the declaration as visible when its owning module becomes visible.
-      if (Owner->NameVisibility == Module::AllVisible)
-        D->setVisibleDespiteOwningModule();
-      else
-        Reader.HiddenNamesMap[Owner].push_back(D);
-    }
-  } else if (ModulePrivate) {
-    D->setModuleOwnershipKind(Decl::ModuleOwnershipKind::ModulePrivate);
-  }
 }
 
 void ASTDeclReader::VisitPragmaCommentDecl(PragmaCommentDecl *D) {
@@ -681,7 +560,6 @@ void ASTDeclReader::VisitTranslationUnitDecl(TranslationUnitDecl *TU) {
 void ASTDeclReader::VisitNamedDecl(NamedDecl *ND) {
   VisitDecl(ND);
   ND->setDeclName(Record.readDeclarationName());
-  AnonymousDeclNumber = Record.readInt();
 }
 
 void ASTDeclReader::VisitTypeDecl(TypeDecl *TD) {
@@ -710,17 +588,13 @@ RedeclarableResult ASTDeclReader::VisitTypedefNameDecl(TypedefNameDecl *TD) {
 }
 
 void ASTDeclReader::VisitTypedefDecl(TypedefDecl *TD) {
-  RedeclarableResult Redecl = VisitTypedefNameDecl(TD);
-  mergeRedeclarable(TD, Redecl);
+  VisitTypedefNameDecl(TD);
 }
 
 void ASTDeclReader::VisitTypeAliasDecl(TypeAliasDecl *TD) {
-  RedeclarableResult Redecl = VisitTypedefNameDecl(TD);
+  VisitTypedefNameDecl(TD);
   if (auto *Template = readDeclAs<TypeAliasTemplateDecl>())
-    // Merged when we merge the template.
     TD->setDescribedAliasTemplate(Template);
-  else
-    mergeRedeclarable(TD, Redecl);
 }
 
 RedeclarableResult ASTDeclReader::VisitTagDecl(TagDecl *TD) {
@@ -749,14 +623,11 @@ RedeclarableResult ASTDeclReader::VisitTagDecl(TagDecl *TD) {
   }
   case 2: // TypedefNameForAnonDecl
     NamedDeclForTagDecl = readDeclID();
-    TypedefNameForLinkage = Record.readIdentifier();
     break;
   default:
     llvm_unreachable("unexpected tag info kind");
   }
 
-  if (!isa<CXXRecordDecl>(TD))
-    mergeRedeclarable(TD, Redecl);
   return Redecl;
 }
 
@@ -774,9 +645,6 @@ void ASTDeclReader::VisitEnumDecl(EnumDecl *ED) {
   ED->setScoped(EnumDeclBits.getNextBit());
   ED->setScopedUsingClassTag(EnumDeclBits.getNextBit());
   ED->setFixed(EnumDeclBits.getNextBit());
-
-  ED->setHasODRHash(true);
-  ED->ODRHash = Record.readInt();
 
   if (auto *InstED = readDeclAs<EnumDecl>()) {
     auto TSK = (TemplateSpecializationKind)Record.readInt();
@@ -810,7 +678,6 @@ RedeclarableResult ASTDeclReader::VisitRecordDeclImpl(RecordDecl *RD) {
 
 void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
   VisitRecordDeclImpl(RD);
-  RD->setODRHash(Record.readInt());
 
   // Maintain the invariant of a redeclaration chain containing only
   // a single definition.
@@ -830,9 +697,6 @@ void ASTDeclReader::VisitRecordDecl(RecordDecl *RD) {
     if (OldDef) {
       Reader.MergedDeclContexts.insert(std::make_pair(RD, OldDef));
       RD->demoteThisDefinitionToDeclaration();
-      Reader.mergeDefinitionVisibility(OldDef, RD);
-      if (OldDef->getODRHash() != RD->getODRHash())
-        Reader.PendingRecordOdrMergeFailures[OldDef].push_back(RD);
     } else {
       OldDef = RD;
     }
@@ -855,7 +719,6 @@ void ASTDeclReader::VisitEnumConstantDecl(EnumConstantDecl *ECD) {
   if (Record.readInt())
     ECD->setInitExpr(Record.readExpr());
   ECD->setInitVal(Reader.getContext(), Record.readAPSInt());
-  mergeMergeable(ECD);
 }
 
 void ASTDeclReader::VisitDeclaratorDecl(DeclaratorDecl *DD) {
@@ -1041,9 +904,6 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   if (FD->isExplicitlyDefaulted())
     FD->setDefaultLoc(readSourceLocation());
 
-  FD->ODRHash = Record.readInt();
-  FD->setHasODRHash(true);
-
   if (FD->isDefaulted() || FD->isDeletedAsWritten()) {
     // If 'Info' is nonzero, we need to read an DefaultedOrDeletedInfo; if,
     // additionally, the second bit is also set, we also need to read
@@ -1075,23 +935,13 @@ void ASTDeclReader::VisitFunctionDecl(FunctionDecl *FD) {
   else if (auto Kind = FD->getTemplatedKind();
            Kind == FunctionDecl::TK_FunctionTemplate ||
            Kind == FunctionDecl::TK_FunctionTemplateSpecialization) {
-    // Function Templates have their FunctionTemplateDecls merged instead of
-    // their FunctionDecls.
-    auto merge = [this, &Redecl, FD](auto &&F) {
-      auto *Existing = cast_or_null<FunctionDecl>(Redecl.getKnownMergeTarget());
-      RedeclarableResult NewRedecl(Existing ? F(Existing) : nullptr,
-                                   Redecl.getFirstID(), Redecl.isKeyDecl());
-      mergeRedeclarableTemplate(F(FD), NewRedecl);
-    };
-    if (Kind == FunctionDecl::TK_FunctionTemplate)
-      merge(
-          [](FunctionDecl *FD) { return FD->getDescribedFunctionTemplate(); });
-    else
-      merge([](FunctionDecl *FD) {
-        return FD->getTemplateSpecializationInfo()->getTemplate();
-      });
-  } else
-    mergeRedeclarable(FD, Redecl);
+    // Function templates share the common data of their canonical
+    // FunctionTemplateDecl.
+    mergeRedeclarableTemplate(
+        Kind == FunctionDecl::TK_FunctionTemplate
+            ? FD->getDescribedFunctionTemplate()
+            : FD->getTemplateSpecializationInfo()->getTemplate());
+  }
 
   // Defer calling `setPure` until merging above has guaranteed we've set
   // `DefinitionData` (as this will need to access it).
@@ -1196,8 +1046,6 @@ void ASTDeclReader::ReadObjCDefinitionData(
 
   Data.EndLoc = readSourceLocation();
   Data.HasDesignatedInitializers = Record.readInt();
-  Data.ODRHash = Record.readInt();
-  Data.HasODRHash = true;
 
   // Read the directly referenced protocols and their SourceLocations.
   unsigned NumProtocols = Record.readInt();
@@ -1230,18 +1078,12 @@ void ASTDeclMerger::MergeDefinitionData(
 
   Reader.MergedDeclContexts.insert(
       std::make_pair(NewDD.Definition, DD.Definition));
-  Reader.mergeDefinitionVisibility(DD.Definition, NewDD.Definition);
-
-  if (D->getODRHash() != NewDD.ODRHash)
-    Reader.PendingObjCInterfaceOdrMergeFailures[DD.Definition].push_back(
-        {NewDD.Definition, &NewDD});
 }
 
 void ASTDeclReader::VisitObjCInterfaceDecl(ObjCInterfaceDecl *ID) {
-  RedeclarableResult Redecl = VisitRedeclarable(ID);
+  VisitRedeclarable(ID);
   VisitObjCContainerDecl(ID);
   DeferredTypeID = Record.getGlobalTypeID(Record.readInt());
-  mergeRedeclarable(ID, Redecl);
 
   ID->TypeParamList = ReadObjCTypeParamList();
   if (Record.readInt()) {
@@ -1329,8 +1171,6 @@ void ASTDeclReader::ReadObjCDefinitionData(
       ProtoLocs.push_back(readSourceLocation());
     Data.ReferencedProtocols.set(ProtoRefs.data(), NumProtoRefs,
                                  ProtoLocs.data(), Reader.getContext());
-    Data.ODRHash = Record.readInt();
-    Data.HasODRHash = true;
 }
 
 void ASTDeclMerger::MergeDefinitionData(
@@ -1341,17 +1181,11 @@ void ASTDeclMerger::MergeDefinitionData(
 
   Reader.MergedDeclContexts.insert(
       std::make_pair(NewDD.Definition, DD.Definition));
-  Reader.mergeDefinitionVisibility(DD.Definition, NewDD.Definition);
-
-  if (D->getODRHash() != NewDD.ODRHash)
-    Reader.PendingObjCProtocolOdrMergeFailures[DD.Definition].push_back(
-        {NewDD.Definition, &NewDD});
 }
 
 void ASTDeclReader::VisitObjCProtocolDecl(ObjCProtocolDecl *PD) {
-  RedeclarableResult Redecl = VisitRedeclarable(PD);
+  VisitRedeclarable(PD);
   VisitObjCContainerDecl(PD);
-  mergeRedeclarable(PD, Redecl);
 
   if (Record.readInt()) {
     // Read the definition.
@@ -1493,7 +1327,6 @@ void ASTDeclReader::VisitFieldDecl(FieldDecl *FD) {
     if (auto *Tmpl = readDeclAs<FieldDecl>())
       Reader.getContext().setInstantiatedFromUnnamedFieldDecl(FD, Tmpl);
   }
-  mergeMergeable(FD);
 }
 
 void ASTDeclReader::VisitMSPropertyDecl(MSPropertyDecl *PD) {
@@ -1547,7 +1380,6 @@ void ASTDeclReader::VisitIndirectFieldDecl(IndirectFieldDecl *FD) {
   for (unsigned I = 0; I != FD->ChainingSize; ++I)
     FD->Chaining[I] = readDeclAs<NamedDecl>();
 
-  mergeMergeable(FD);
 }
 
 RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
@@ -1556,7 +1388,6 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
 
   BitsUnpacker VarDeclBits(Record.readInt());
   auto VarLinkage = Linkage(VarDeclBits.getNextBits(/*Width=*/3));
-  bool DefGeneratedInModule = VarDeclBits.getNextBit();
   VD->VarDeclBits.SClass = (StorageClass)VarDeclBits.getNextBits(/*Width=*/3);
   VD->VarDeclBits.TSCSpec = VarDeclBits.getNextBits(/*Width=*/2);
   VD->VarDeclBits.InitStyle = VarDeclBits.getNextBits(/*Width=*/2);
@@ -1601,11 +1432,6 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
       VD->getLexicalDeclContext()->isFunctionOrMethod())
     VD->setLocalExternDecl();
 
-  if (DefGeneratedInModule) {
-    Reader.DefinitionSource[VD] =
-        Reader.getContext().getLangOpts().BuildingPCHWithObjectFile;
-  }
-
   if (VD->hasAttr<BlocksAttr>()) {
     Expr *CopyExpr = Record.readExpr();
     if (CopyExpr)
@@ -1617,14 +1443,8 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
   };
   switch ((VarKind)Record.readInt()) {
   case VarNotTemplate:
-    // Only true variables (not parameters or implicit parameters) can be
-    // merged; the other kinds are not really redeclarable at all.
-    if (!isa<ParmVarDecl>(VD) && !isa<ImplicitParamDecl>(VD) &&
-        !isa<VarTemplateSpecializationDecl>(VD))
-      mergeRedeclarable(VD, Redecl);
     break;
   case VarTemplate:
-    // Merged when we merge the template.
     VD->setDescribedVarTemplate(readDeclAs<VarTemplateDecl>());
     break;
   case StaticDataMemberSpecialization: { // HasMemberSpecializationInfo.
@@ -1632,7 +1452,6 @@ RedeclarableResult ASTDeclReader::VisitVarDeclImpl(VarDecl *VD) {
     auto TSK = (TemplateSpecializationKind)Record.readInt();
     SourceLocation POI = readSourceLocation();
     Reader.getContext().setInstantiatedFromStaticDataMember(VD, Tmpl, TSK,POI);
-    mergeRedeclarable(VD, Redecl);
     break;
   }
   }
@@ -1793,11 +1612,6 @@ void ASTDeclReader::VisitLinkageSpecDecl(LinkageSpecDecl *D) {
   D->setRBraceLoc(readSourceLocation());
 }
 
-void ASTDeclReader::VisitExportDecl(ExportDecl *D) {
-  VisitDecl(D);
-  D->RBraceLoc = readSourceLocation();
-}
-
 void ASTDeclReader::VisitLabelDecl(LabelDecl *D) {
   VisitNamedDecl(D);
   D->setLocStart(readSourceLocation());
@@ -1821,7 +1635,6 @@ void ASTDeclReader::VisitNamespaceDecl(NamespaceDecl *D) {
   if (Redecl.getFirstID() == ThisDeclID)
     AnonNamespace = readDeclID();
 
-  mergeRedeclarable(D, Redecl);
 
   if (AnonNamespace.isValid())
     D->setAnonymousNamespace(
@@ -1829,13 +1642,12 @@ void ASTDeclReader::VisitNamespaceDecl(NamespaceDecl *D) {
 }
 
 void ASTDeclReader::VisitNamespaceAliasDecl(NamespaceAliasDecl *D) {
-  RedeclarableResult Redecl = VisitRedeclarable(D);
+  VisitRedeclarable(D);
   VisitNamedDecl(D);
   D->NamespaceLoc = readSourceLocation();
   D->IdentLoc = readSourceLocation();
   D->QualifierLoc = Record.readNestedNameSpecifierLoc();
   D->Namespace = readDeclAs<NamespaceBaseDecl>();
-  mergeRedeclarable(D, Redecl);
 }
 
 void ASTDeclReader::VisitUsingDecl(UsingDecl *D) {
@@ -1847,7 +1659,6 @@ void ASTDeclReader::VisitUsingDecl(UsingDecl *D) {
   D->setTypename(Record.readInt());
   if (auto *Pattern = readDeclAs<NamedDecl>())
     Reader.getContext().setInstantiatedFromUsingDecl(D, Pattern);
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitUsingEnumDecl(UsingEnumDecl *D) {
@@ -1858,7 +1669,6 @@ void ASTDeclReader::VisitUsingEnumDecl(UsingEnumDecl *D) {
   D->FirstUsingShadow.setPointer(readDeclAs<UsingShadowDecl>());
   if (auto *Pattern = readDeclAs<UsingEnumDecl>())
     Reader.getContext().setInstantiatedFromUsingEnumDecl(D, Pattern);
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitUsingPackDecl(UsingPackDecl *D) {
@@ -1867,11 +1677,10 @@ void ASTDeclReader::VisitUsingPackDecl(UsingPackDecl *D) {
   auto **Expansions = D->getTrailingObjects();
   for (unsigned I = 0; I != D->NumExpansions; ++I)
     Expansions[I] = readDeclAs<NamedDecl>();
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitUsingShadowDecl(UsingShadowDecl *D) {
-  RedeclarableResult Redecl = VisitRedeclarable(D);
+  VisitRedeclarable(D);
   VisitNamedDecl(D);
   D->Underlying = readDeclAs<NamedDecl>();
   D->IdentifierNamespace = Record.readInt();
@@ -1879,7 +1688,6 @@ void ASTDeclReader::VisitUsingShadowDecl(UsingShadowDecl *D) {
   auto *Pattern = readDeclAs<UsingShadowDecl>();
   if (Pattern)
     Reader.getContext().setInstantiatedFromUsingShadowDecl(D, Pattern);
-  mergeRedeclarable(D, Redecl);
 }
 
 void ASTDeclReader::VisitConstructorUsingShadowDecl(
@@ -1905,7 +1713,6 @@ void ASTDeclReader::VisitUnresolvedUsingValueDecl(UnresolvedUsingValueDecl *D) {
   D->QualifierLoc = Record.readNestedNameSpecifierLoc();
   D->DNLoc = Record.readDeclarationNameLoc(D->getDeclName());
   D->EllipsisLoc = readSourceLocation();
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitUnresolvedUsingTypenameDecl(
@@ -1914,7 +1721,6 @@ void ASTDeclReader::VisitUnresolvedUsingTypenameDecl(
   D->TypenameLocation = readSourceLocation();
   D->QualifierLoc = Record.readNestedNameSpecifierLoc();
   D->EllipsisLoc = readSourceLocation();
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitUnresolvedUsingIfExistsDecl(
@@ -1937,8 +1743,6 @@ void ASTDeclReader::ReadCXXDefinitionData(
 #undef FIELD
 
   // Note: the caller has deserialized the IsLambda bit already.
-  Data.ODRHash = Record.readInt();
-  Data.HasODRHash = true;
 
   if (Record.readInt()) {
     Reader.DefinitionSource[D] =
@@ -2025,7 +1829,6 @@ void ASTDeclMerger::MergeDefinitionData(
                                                     DD.Definition));
     Reader.PendingDefinitions.erase(MergeDD.Definition);
     MergeDD.Definition->demoteThisDefinitionToDeclaration();
-    Reader.mergeDefinitionVisibility(DD.Definition, MergeDD.Definition);
     assert(!Reader.Lookups.contains(MergeDD.Definition) &&
            "already loaded pending lookups for merged definition");
   }
@@ -2069,67 +1872,23 @@ void ASTDeclMerger::MergeDefinitionData(
     return;
   }
 
-  bool DetectedOdrViolation = false;
-
-  #define FIELD(Name, Width, Merge) Merge(Name)
+  #define FIELD(Name, Width, Merge) MERGE_OR(Name)
   #define MERGE_OR(Field) DD.Field |= MergeDD.Field;
-  #define NO_MERGE(Field) \
-    DetectedOdrViolation |= DD.Field != MergeDD.Field; \
-    MERGE_OR(Field)
   #include "clang/AST/CXXRecordDeclDefinitionBits.def"
-  NO_MERGE(IsLambda)
-  #undef NO_MERGE
+  MERGE_OR(IsLambda)
   #undef MERGE_OR
 
-  if (DD.NumBases != MergeDD.NumBases || DD.NumVBases != MergeDD.NumVBases)
-    DetectedOdrViolation = true;
-  // FIXME: Issue a diagnostic if the base classes don't match when we come
-  // to lazily load them.
-
-  // FIXME: Issue a diagnostic if the list of conversion functions doesn't
-  // match when we come to lazily load them.
   if (MergeDD.ComputedVisibleConversions && !DD.ComputedVisibleConversions) {
     DD.VisibleConversions = std::move(MergeDD.VisibleConversions);
     DD.ComputedVisibleConversions = true;
   }
 
-  // FIXME: Issue a diagnostic if FirstFriend doesn't match when we come to
-  // lazily load it.
-
   if (DD.IsLambda) {
     auto &Lambda1 = static_cast<CXXRecordDecl::LambdaDefinitionData &>(DD);
     auto &Lambda2 = static_cast<CXXRecordDecl::LambdaDefinitionData &>(MergeDD);
-    DetectedOdrViolation |= Lambda1.DependencyKind != Lambda2.DependencyKind;
-    DetectedOdrViolation |= Lambda1.IsGenericLambda != Lambda2.IsGenericLambda;
-    DetectedOdrViolation |= Lambda1.CaptureDefault != Lambda2.CaptureDefault;
-    DetectedOdrViolation |= Lambda1.NumCaptures != Lambda2.NumCaptures;
-    DetectedOdrViolation |=
-        Lambda1.NumExplicitCaptures != Lambda2.NumExplicitCaptures;
-    DetectedOdrViolation |=
-        Lambda1.HasKnownInternalLinkage != Lambda2.HasKnownInternalLinkage;
-    DetectedOdrViolation |= Lambda1.ManglingNumber != Lambda2.ManglingNumber;
-
-    if (Lambda1.NumCaptures && Lambda1.NumCaptures == Lambda2.NumCaptures) {
-      for (unsigned I = 0, N = Lambda1.NumCaptures; I != N; ++I) {
-        LambdaCapture &Cap1 = Lambda1.Captures.front()[I];
-        LambdaCapture &Cap2 = Lambda2.Captures.front()[I];
-        DetectedOdrViolation |= Cap1.getCaptureKind() != Cap2.getCaptureKind();
-      }
+    if (Lambda1.NumCaptures && Lambda1.NumCaptures == Lambda2.NumCaptures)
       Lambda1.AddCaptureList(Reader.getContext(), Lambda2.Captures.front());
-    }
   }
-
-  // We don't want to check ODR for decls in the global module fragment.
-  if (shouldSkipCheckingODR(MergeDD.Definition) || shouldSkipCheckingODR(D))
-    return;
-
-  if (D->getODRHash() != MergeDD.ODRHash) {
-    DetectedOdrViolation = true;
-  }
-
-  if (DetectedOdrViolation)
-    Reader.PendingOdrMergeFailures[DD.Definition].push_back(
-        {MergeDD.Definition, &MergeDD});
 }
 
 void ASTDeclReader::ReadCXXRecordDefinition(CXXRecordDecl *D, bool Update,
@@ -2193,12 +1952,8 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
 
   switch ((CXXRecKind)Record.readInt()) {
   case CXXRecNotTemplate:
-    // Merged when we merge the folding set entry in the primary template.
-    if (!isa<ClassTemplateSpecializationDecl>(D))
-      mergeRedeclarable(D, Redecl);
     break;
   case CXXRecTemplate: {
-    // Merged when we merge the template.
     auto *Template = readDeclAs<ClassTemplateDecl>();
     D->TemplateOrInstantiation = Template;
     break;
@@ -2210,19 +1965,12 @@ RedeclarableResult ASTDeclReader::VisitCXXRecordDeclImpl(CXXRecordDecl *D) {
     MemberSpecializationInfo *MSI = new (C) MemberSpecializationInfo(RD, TSK);
     MSI->setPointOfInstantiation(POI);
     D->TemplateOrInstantiation = MSI;
-    mergeRedeclarable(D, Redecl);
     break;
   }
   case CXXLambda: {
     LambdaContext = readDecl();
     if (LambdaContext)
       IndexInLambdaContext = Record.readInt();
-    if (LambdaContext)
-      MergeImpl.mergeLambda(D, Redecl, *LambdaContext, IndexInLambdaContext);
-    else
-      // If we don't have a mangling context, treat this like any other
-      // declaration.
-      mergeRedeclarable(D, Redecl);
     break;
   }
   }
@@ -2339,16 +2087,6 @@ void ASTDeclReader::VisitCXXConversionDecl(CXXConversionDecl *D) {
   VisitCXXMethodDecl(D);
 }
 
-void ASTDeclReader::VisitImportDecl(ImportDecl *D) {
-  VisitDecl(D);
-  D->ImportedModule = readModule();
-  D->setImportComplete(Record.readInt());
-  auto *StoredLocs = D->getTrailingObjects();
-  for (unsigned I = 0, N = Record.back(); I != N; ++I)
-    StoredLocs[I] = readSourceLocation();
-  Record.skipInts(1); // The number of stored source locations.
-}
-
 void ASTDeclReader::VisitAccessSpecDecl(AccessSpecDecl *D) {
   VisitDecl(D);
   D->setColonLoc(readSourceLocation());
@@ -2404,7 +2142,6 @@ void ASTDeclReader::VisitTemplateDecl(TemplateDecl *D) {
 void ASTDeclReader::VisitConceptDecl(ConceptDecl *D) {
   VisitTemplateDecl(D);
   D->ConstraintExpr = Record.readExpr();
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitImplicitConceptSpecializationDecl(
@@ -2464,7 +2201,7 @@ ASTDeclReader::VisitRedeclarableTemplateDecl(RedeclarableTemplateDecl *D) {
 
 void ASTDeclReader::VisitClassTemplateDecl(ClassTemplateDecl *D) {
   RedeclarableResult Redecl = VisitRedeclarableTemplateDecl(D);
-  mergeRedeclarableTemplate(D, Redecl);
+  mergeRedeclarableTemplate(D);
 
   if (ThisDeclID == Redecl.getFirstID()) {
     // This ClassTemplateDecl owns a CommonPtr; read it to keep track of all of
@@ -2483,7 +2220,7 @@ void ASTDeclReader::VisitBuiltinTemplateDecl(BuiltinTemplateDecl *D) {
 ///        VarTemplateDecl beyond TemplateDecl...
 void ASTDeclReader::VisitVarTemplateDecl(VarTemplateDecl *D) {
   RedeclarableResult Redecl = VisitRedeclarableTemplateDecl(D);
-  mergeRedeclarableTemplate(D, Redecl);
+  mergeRedeclarableTemplate(D);
 
   if (ThisDeclID == Redecl.getFirstID()) {
     // This VarTemplateDecl owns a CommonPtr; read it to keep track of all of
@@ -2749,8 +2486,8 @@ void ASTDeclReader::VisitTemplateTemplateParmDecl(TemplateTemplateParmDecl *D) {
 }
 
 void ASTDeclReader::VisitTypeAliasTemplateDecl(TypeAliasTemplateDecl *D) {
-  RedeclarableResult Redecl = VisitRedeclarableTemplateDecl(D);
-  mergeRedeclarableTemplate(D, Redecl);
+  VisitRedeclarableTemplateDecl(D);
+  mergeRedeclarableTemplate(D);
 }
 
 void ASTDeclReader::VisitStaticAssertDecl(StaticAssertDecl *D) {
@@ -2809,15 +2546,12 @@ void ASTDeclReader::VisitLifetimeExtendedTemporaryDecl(
     D->getASTContext().addDestruction(D->Value);
   }
   D->ManglingNumber = Record.readInt();
-  mergeMergeable(D);
 }
 
 void ASTDeclReader::VisitDeclContext(DeclContext *DC,
                                      LookupBlockOffsets &Offsets) {
   Offsets.LexicalOffset = ReadLocalOffset();
   Offsets.VisibleOffset = ReadLocalOffset();
-  Offsets.ModuleLocalOffset = ReadLocalOffset();
-  Offsets.TULocalOffset = ReadLocalOffset();
 }
 
 template <typename T>
@@ -2879,27 +2613,8 @@ RedeclarableResult ASTDeclReader::VisitRedeclarable(Redeclarable<T> *D) {
   return RedeclarableResult(MergeWith, FirstDeclID, IsKeyDecl);
 }
 
-/// Attempts to merge the given declaration (D) with another declaration
-/// of the same entity.
-template <typename T>
-void ASTDeclReader::mergeRedeclarable(Redeclarable<T> *DBase,
-                                      RedeclarableResult &Redecl) {
-  // Only modules merge declarations across AST files.
-}/// Attempt to merge D with a previous declaration of the same lambda, which is
-/// found by its index within its context declaration, if it has one.
-///
-/// We can't look up lambdas in their enclosing lexical or semantic context in
-/// general, because for lambdas in variables, both of those might be a
-/// namespace or the translation unit.
-void ASTDeclMerger::mergeLambda(CXXRecordDecl *D, RedeclarableResult &Redecl,
-                                Decl &Context, unsigned IndexInContext) {
-  // Only modules merge declarations across AST files.
-}void ASTDeclReader::mergeRedeclarableTemplate(RedeclarableTemplateDecl *D,
-                                              RedeclarableResult &Redecl) {
-  mergeRedeclarable(D, Redecl);
-  // If we merged the template with a prior declaration chain, merge the
-  // common pointer.
-  // FIXME: Actually merge here, don't just overwrite.
+/// Shares the common data of the canonical template declaration with D.
+void ASTDeclReader::mergeRedeclarableTemplate(RedeclarableTemplateDecl *D) {
   D->Common = D->getCanonicalDecl()->Common;
 }
 
@@ -2984,18 +2699,7 @@ void ASTDeclMerger::mergeRedeclarableImpl(Redeclarable<T> *DBase, T *Existing,
   }
 }
 
-/// Attempts to merge LifetimeExtendedTemporaryDecl with
-/// identical class definitions from two different modules.
-void ASTDeclReader::mergeMergeable(LifetimeExtendedTemporaryDecl *D) {
-  // Only modules merge declarations across AST files.
-}/// Attempts to merge the given declaration (D) with another declaration
-/// of the same entity, for the case where the entity is not actually
-/// redeclarable. This happens, for instance, when merging the fields of
-/// identical class definitions from two different modules.
-template<typename T>
-void ASTDeclReader::mergeMergeable(Mergeable<T> *D) {
-  // Only modules merge declarations across AST files.
-}//===----------------------------------------------------------------------===//
+//===----------------------------------------------------------------------===//
 // Attribute Reading
 //===----------------------------------------------------------------------===//
 
@@ -3111,17 +2815,8 @@ bool ASTReader::isConsumerInterestedIn(Decl *D) {
   // An ObjCMethodDecl is never considered as "interesting" because its
   // implementation container always is.
 
-  // An ImportDecl or VarDecl imported from a module map module will get
-  // emitted when we import the relevant module.
-  if (isPartOfPerModuleInitializer(D)) {
-    auto *M = D->getImportedOwningModule();
-    if (M && M->Kind == Module::ModuleMapModule &&
-        getContext().DeclMustBeEmitted(D))
-      return false;
-  }
-
   if (isa<FileScopeAsmDecl, TopLevelStmtDecl, ObjCProtocolDecl, ObjCImplDecl,
-          ImportDecl, PragmaCommentDecl, PragmaDetectMismatchDecl>(D))
+          PragmaCommentDecl, PragmaDetectMismatchDecl>(D))
     return true;
   if (const auto *Var = dyn_cast<VarDecl>(D))
     return Var->isFileVarDecl() &&
@@ -3182,278 +2877,6 @@ ASTDeclReader::getOrFakePrimaryClassDefinition(ASTReader &Reader,
   }
 
   return DD->Definition;
-}
-
-/// Find the context in which we should search for previous declarations when
-/// looking for declarations to merge.
-DeclContext *ASTDeclReader::getPrimaryContextForMerging(ASTReader &Reader,
-                                                        DeclContext *DC) {
-  if (auto *ND = dyn_cast<NamespaceDecl>(DC))
-    return ND->getFirstDecl();
-
-  if (auto *RD = dyn_cast<CXXRecordDecl>(DC))
-    return getOrFakePrimaryClassDefinition(Reader, RD);
-
-  if (auto *RD = dyn_cast<RecordDecl>(DC))
-    return RD->getDefinition();
-
-  if (auto *ED = dyn_cast<EnumDecl>(DC))
-    return ED->getDefinition();
-
-  if (auto *OID = dyn_cast<ObjCInterfaceDecl>(DC))
-    return OID->getDefinition();
-
-  // We can see the TU here only if we have no Sema object. It is possible
-  // we're in clang-repl so we still need to get the primary context.
-  if (auto *TU = dyn_cast<TranslationUnitDecl>(DC))
-    return TU->getPrimaryContext();
-
-  return nullptr;
-}
-
-ASTDeclReader::FindExistingResult::~FindExistingResult() {
-  // Record that we had a typedef name for linkage whether or not we merge
-  // with that declaration.
-  if (TypedefNameForLinkage) {
-    DeclContext *DC = New->getDeclContext()->getRedeclContext();
-    Reader.ImportedTypedefNamesForLinkage.insert(
-        std::make_pair(std::make_pair(DC, TypedefNameForLinkage), New));
-    return;
-  }
-
-  if (!AddResult || Existing)
-    return;
-
-  DeclarationName Name = New->getDeclName();
-  DeclContext *DC = New->getDeclContext()->getRedeclContext();
-  if (needsAnonymousDeclarationNumber(New)) {
-    setAnonymousDeclForMerging(Reader, New->getLexicalDeclContext(),
-                               AnonymousDeclNumber, New);
-  } else if (DC->isTranslationUnit() &&
-             !Reader.getContext().getLangOpts().CPlusPlus) {
-    if (Reader.getIdResolver().tryAddTopLevelDecl(New, Name))
-      Reader.PendingFakeLookupResults[Name.getAsIdentifierInfo()]
-            .push_back(New);
-  } else if (DeclContext *MergeDC = getPrimaryContextForMerging(Reader, DC)) {
-    // Add the declaration to its redeclaration context so later merging
-    // lookups will find it.
-    MergeDC->makeDeclVisibleInContextImpl(New, /*Internal*/true);
-  }
-}
-
-/// Find the declaration that should be merged into, given the declaration found
-/// by name lookup. If we're not merging with a UsingShadowDecl but Found is a
-/// UsingShadowDecl, we need to skip the UsingShadowDecl. If we're merging an
-/// anonymous declaration within a typedef, we need a matching typedef, and we
-/// merge with the type inside it.
-static NamedDecl *getDeclForMerging(NamedDecl *Found,
-                                    bool IsTypedefNameForLinkage,
-                                    bool FilteringUsingShadowDecl) {
-  // If the taregt declaration we want is not a UsingShadowDecl, we don't need
-  // to return the UsingShadowDecl at all.
-  if (auto *USD = dyn_cast<UsingShadowDecl>(Found);
-      USD && FilteringUsingShadowDecl)
-    return getDeclForMerging(USD->getTargetDecl(), IsTypedefNameForLinkage,
-                             FilteringUsingShadowDecl);
-
-  if (!IsTypedefNameForLinkage)
-    return Found;
-
-  // If we found a typedef declaration that gives a name to some other
-  // declaration, then we want that inner declaration. Declarations from
-  // AST files are handled via ImportedTypedefNamesForLinkage.
-  if (Found->isFromASTFile())
-    return nullptr;
-
-  if (auto *TND = dyn_cast<TypedefNameDecl>(Found))
-    return TND->getAnonDeclWithTypedefName(/*AnyRedecl*/true);
-
-  return nullptr;
-}
-
-/// Find the declaration to use to populate the anonymous declaration table
-/// for the given lexical DeclContext. We only care about finding local
-/// definitions of the context; we'll merge imported ones as we go.
-DeclContext *
-ASTDeclReader::getPrimaryDCForAnonymousDecl(DeclContext *LexicalDC) {
-  // For classes, we track the definition as we merge.
-  if (auto *RD = dyn_cast<CXXRecordDecl>(LexicalDC)) {
-    auto *DD = RD->getCanonicalDecl()->DefinitionData;
-    return DD ? DD->Definition : nullptr;
-  } else if (auto *OID = dyn_cast<ObjCInterfaceDecl>(LexicalDC)) {
-    return OID->getCanonicalDecl()->getDefinition();
-  }
-
-  // For anything else, walk its merged redeclarations looking for a definition.
-  // Note that we can't just call getDefinition here because the redeclaration
-  // chain isn't wired up.
-  for (auto *D : merged_redecls(cast<Decl>(LexicalDC))) {
-    if (auto *FD = dyn_cast<FunctionDecl>(D))
-      if (FD->isThisDeclarationADefinition())
-        return FD;
-    if (auto *MD = dyn_cast<ObjCMethodDecl>(D))
-      if (MD->isThisDeclarationADefinition())
-        return MD;
-    if (auto *RD = dyn_cast<RecordDecl>(D))
-      if (RD->isThisDeclarationADefinition())
-        return RD;
-  }
-
-  // No merged definition yet.
-  return nullptr;
-}
-
-NamedDecl *ASTDeclReader::getAnonymousDeclForMerging(ASTReader &Reader,
-                                                     DeclContext *DC,
-                                                     unsigned Index) {
-  // If the lexical context has been merged, look into the now-canonical
-  // definition.
-  auto *CanonDC = cast<Decl>(DC)->getCanonicalDecl();
-
-  // If we've seen this before, return the canonical declaration.
-  auto &Previous = Reader.AnonymousDeclarationsForMerging[CanonDC];
-  if (Index < Previous.size() && Previous[Index])
-    return Previous[Index];
-
-  // If this is the first time, but we have parsed a declaration of the context,
-  // build the anonymous declaration list from the parsed declaration.
-  auto *PrimaryDC = getPrimaryDCForAnonymousDecl(DC);
-  auto needToNumberAnonymousDeclsWithin = [](Decl *D) {
-    if (!D->isFromASTFile())
-      return true;
-    // If this is a class template specialization from an AST file, has at least
-    // one field, but none of the fields have been loaded from external storage,
-    // this is a situation where the class template specialization decl
-    // was imported but the definition was instantiated within the source.
-    // In such a case, we still need to number the anonymous decls.
-    auto *CTSD = dyn_cast<ClassTemplateSpecializationDecl>(D);
-    return CTSD && !CTSD->noload_field_empty() &&
-           !CTSD->hasLoadedFieldsFromExternalStorage();
-  };
-  if (PrimaryDC && needToNumberAnonymousDeclsWithin(cast<Decl>(PrimaryDC))) {
-    numberAnonymousDeclsWithin(PrimaryDC, [&](NamedDecl *ND, unsigned Number) {
-      if (Previous.size() == Number)
-        Previous.push_back(cast<NamedDecl>(ND->getCanonicalDecl()));
-      else
-        Previous[Number] = cast<NamedDecl>(ND->getCanonicalDecl());
-    });
-  }
-
-  return Index < Previous.size() ? Previous[Index] : nullptr;
-}
-
-void ASTDeclReader::setAnonymousDeclForMerging(ASTReader &Reader,
-                                               DeclContext *DC, unsigned Index,
-                                               NamedDecl *D) {
-  auto *CanonDC = cast<Decl>(DC)->getCanonicalDecl();
-
-  auto &Previous = Reader.AnonymousDeclarationsForMerging[CanonDC];
-  if (Index >= Previous.size())
-    Previous.resize(Index + 1);
-  if (!Previous[Index])
-    Previous[Index] = D;
-}
-
-ASTDeclReader::FindExistingResult ASTDeclReader::findExisting(NamedDecl *D) {
-  DeclarationName Name = TypedefNameForLinkage ? TypedefNameForLinkage
-                                               : D->getDeclName();
-
-  if (!Name && !needsAnonymousDeclarationNumber(D)) {
-    // Don't bother trying to find unnamed declarations that are in
-    // unmergeable contexts.
-    FindExistingResult Result(Reader, D, /*Existing=*/nullptr,
-                              AnonymousDeclNumber, TypedefNameForLinkage);
-    Result.suppress();
-    return Result;
-  }
-
-  ASTContext &C = Reader.getContext();
-  DeclContext *DC = D->getDeclContext()->getRedeclContext();
-  if (TypedefNameForLinkage) {
-    auto It = Reader.ImportedTypedefNamesForLinkage.find(
-        std::make_pair(DC, TypedefNameForLinkage));
-    if (It != Reader.ImportedTypedefNamesForLinkage.end())
-      if (C.isSameEntity(It->second, D))
-        return FindExistingResult(Reader, D, It->second, AnonymousDeclNumber,
-                                  TypedefNameForLinkage);
-    // Go on to check in other places in case an existing typedef name
-    // was not imported.
-  }
-
-  if (needsAnonymousDeclarationNumber(D)) {
-    // This is an anonymous declaration that we may need to merge. Look it up
-    // in its context by number.
-    if (auto *Existing = getAnonymousDeclForMerging(
-            Reader, D->getLexicalDeclContext(), AnonymousDeclNumber))
-      if (C.isSameEntity(Existing, D))
-        return FindExistingResult(Reader, D, Existing, AnonymousDeclNumber,
-                                  TypedefNameForLinkage);
-  } else if (DC->isTranslationUnit() &&
-             !Reader.getContext().getLangOpts().CPlusPlus) {
-    IdentifierResolver &IdResolver = Reader.getIdResolver();
-
-    // Temporarily consider the identifier to be up-to-date. We don't want to
-    // cause additional lookups here.
-    class UpToDateIdentifierRAII {
-      IdentifierInfo *II;
-      bool WasOutToDate = false;
-
-    public:
-      explicit UpToDateIdentifierRAII(IdentifierInfo *II) : II(II) {
-        if (II) {
-          WasOutToDate = II->isOutOfDate();
-          if (WasOutToDate)
-            II->setOutOfDate(false);
-        }
-      }
-
-      ~UpToDateIdentifierRAII() {
-        if (WasOutToDate)
-          II->setOutOfDate(true);
-      }
-    } UpToDate(Name.getAsIdentifierInfo());
-
-    for (IdentifierResolver::iterator I = IdResolver.begin(Name),
-                                   IEnd = IdResolver.end();
-         I != IEnd; ++I) {
-      if (NamedDecl *Existing =
-              getDeclForMerging(*I, TypedefNameForLinkage,
-                                /*FilteringUsingShadowDecl=*/false))
-        if (C.isSameEntity(Existing, D))
-          return FindExistingResult(Reader, D, Existing, AnonymousDeclNumber,
-                                    TypedefNameForLinkage);
-    }
-  } else if (DeclContext *MergeDC = getPrimaryContextForMerging(Reader, DC)) {
-    DeclContext::lookup_result R = MergeDC->noload_lookup(Name);
-    for (DeclContext::lookup_iterator I = R.begin(), E = R.end(); I != E; ++I) {
-      if (NamedDecl *Existing = getDeclForMerging(*I, TypedefNameForLinkage,
-                                                  !isa<UsingShadowDecl>(D)))
-        if (C.isSameEntity(Existing, D)) {
-          return FindExistingResult(Reader, D, Existing, AnonymousDeclNumber,
-                                    TypedefNameForLinkage);
-        }
-    }
-  } else {
-    // Not in a mergeable context.
-    return FindExistingResult(Reader);
-  }
-
-  // If this declaration is from a merged context, make a note that we need to
-  // check that the canonical definition of that context contains the decl.
-  //
-  // Note that we don't perform ODR checks for decls from the global module
-  // fragment.
-  //
-  // FIXME: We should do something similar if we merge two definitions of the
-  // same template specialization into the same CXXRecordDecl.
-  auto MergedDCIt = Reader.MergedDeclContexts.find(D->getLexicalDeclContext());
-  if (MergedDCIt != Reader.MergedDeclContexts.end() &&
-      !shouldSkipCheckingODR(D) && MergedDCIt->second == D->getDeclContext() &&
-      !shouldSkipCheckingODR(cast<Decl>(D->getDeclContext())))
-    Reader.PendingOdrMergeChecks.push_back(D);
-
-  return FindExistingResult(Reader, D, /*Existing=*/nullptr,
-                            AnonymousDeclNumber, TypedefNameForLinkage);
 }
 
 template<typename DeclT>
@@ -3521,28 +2944,6 @@ void ASTDeclReader::attachPreviousDeclImpl(ASTReader &Reader,
   auto *PrevVD = cast<VarDecl>(Previous);
   D->RedeclLink.setPrevious(PrevVD);
   D->First = PrevVD->First;
-
-  // We should keep at most one definition on the chain.
-  // FIXME: Cache the definition once we've found it. Building a chain with
-  // N definitions currently takes O(N^2) time here.
-  auto *VD = static_cast<VarDecl *>(D);
-  if (VD->isThisDeclarationADefinition() == VarDecl::Definition) {
-    for (VarDecl *CurD = PrevVD; CurD; CurD = CurD->getPreviousDecl()) {
-      if (CurD->isThisDeclarationADefinition() == VarDecl::Definition) {
-        // FIXME: For header modules, there are some problems if we don't
-        // demote definition to declaration.
-        // See clang/test/Modules/module-init-forcelly-loaded-module.cpp
-        // for example. Maybe we are able to handle the CodeGen part
-        // to avoid it emitting duplicated definitions. But just workaround
-        // now temporarily.
-        if (VD->getOwningModule() &&
-            VD->getOwningModule()->isHeaderLikeModule())
-          VD->demoteThisDefinitionToDeclaration();
-        Reader.mergeDefinitionVisibility(CurD, VD);
-        break;
-      }
-    }
-  }
 }
 
 static bool isUndeducedReturnType(QualType T) {
@@ -3643,77 +3044,6 @@ static void inheritDefaultTemplateArguments(ASTContext &Context,
   }
 }
 
-// [basic.link]/p10:
-//    If two declarations of an entity are attached to different modules,
-//    the program is ill-formed;
-void ASTDeclReader::checkMultipleDefinitionInNamedModules(ASTReader &Reader,
-                                                          Decl *D,
-                                                          Decl *Previous) {
-  // If it is previous implcitly introduced, it is not meaningful to
-  // diagnose it.
-  if (Previous->isImplicit())
-    return;
-
-  // FIXME: Get rid of the enumeration of decl types once we have an appropriate
-  // abstract for decls of an entity. e.g., the namespace decl and using decl
-  // doesn't introduce an entity.
-  if (!isa<VarDecl, FunctionDecl, TagDecl, RedeclarableTemplateDecl>(Previous))
-    return;
-
-  // Skip implicit instantiations since it may give false positive diagnostic
-  // messages.
-  // FIXME: Maybe this shows the implicit instantiations may have incorrect
-  // module owner ships. But given we've finished the compilation of a module,
-  // how can we add new entities to that module?
-  if (isa<VarTemplateSpecializationDecl>(Previous))
-    return;
-  if (isa<ClassTemplateSpecializationDecl>(Previous))
-    return;
-  if (auto *Func = dyn_cast<FunctionDecl>(Previous);
-      Func && Func->getTemplateSpecializationInfo())
-    return;
-
-  // The module ownership of in-class friend declaration is not straightforward.
-  // Avoid diagnosing such cases.
-  if (D->getFriendObjectKind() || Previous->getFriendObjectKind())
-    return;
-
-  // Skip diagnosing in-class declarations.
-  if (!Previous->getLexicalDeclContext()
-           ->getNonTransparentContext()
-           ->isFileContext() ||
-      !D->getLexicalDeclContext()->getNonTransparentContext()->isFileContext())
-    return;
-
-  Module *M = Previous->getOwningModule();
-  if (!M)
-    return;
-
-  // We only forbids merging decls within named modules.
-  if (!M->isNamedModule()) {
-    // Try to warn the case that we merged decls from global module.
-    if (!M->isGlobalModule())
-      return;
-
-    if (D->getOwningModule() &&
-        M->getTopLevelModule() == D->getOwningModule()->getTopLevelModule())
-      return;
-
-    Reader.PendingWarningForDuplicatedDefsInModuleUnits.push_back(
-        {D, Previous});
-    return;
-  }
-
-  // It is fine if they are in the same module.
-  if (Reader.getContext().isInSameModule(M, D->getOwningModule()))
-    return;
-
-  Reader.Diag(Previous->getLocation(),
-              diag::err_multiple_decl_in_different_modules)
-      << cast<NamedDecl>(Previous) << M->Name;
-  Reader.Diag(D->getLocation(), diag::note_also_found);
-}
-
 void ASTDeclReader::attachPreviousDecl(ASTReader &Reader, Decl *D,
                                        Decl *Previous, Decl *Canon) {
   assert(D && Previous);
@@ -3726,8 +3056,6 @@ void ASTDeclReader::attachPreviousDecl(ASTReader &Reader, Decl *D,
     break;
 #include "clang/AST/DeclNodes.inc"
   }
-
-  checkMultipleDefinitionInNamedModules(Reader, D, Previous);
 
   // If the declaration was visible in one module, a redeclaration of it in
   // another module remains visible even if it wouldn't be visible by itself.
@@ -3832,8 +3160,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
   switch ((DeclCode)MaybeDeclCode.get()) {
   case DECL_CONTEXT_LEXICAL:
   case DECL_CONTEXT_VISIBLE:
-  case DECL_CONTEXT_MODULE_LOCAL_VISIBLE:
-  case DECL_CONTEXT_TU_LOCAL_VISIBLE:
   case DECL_SPECIALIZATIONS:
   case DECL_PARTIAL_SPECIALIZATIONS:
     llvm_unreachable("Record cannot be de-serialized with readDeclRecord");
@@ -3857,9 +3183,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
     break;
   case DECL_LINKAGE_SPEC:
     D = LinkageSpecDecl::CreateDeserialized(Context, ID);
-    break;
-  case DECL_EXPORT:
-    D = ExportDecl::CreateDeserialized(Context, ID);
     break;
   case DECL_LABEL:
     D = LabelDecl::CreateDeserialized(Context, ID);
@@ -4077,11 +3400,6 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
   case DECL_CXX_CTOR_INITIALIZERS:
     Error("attempt to read a C++ ctor initializer record as a declaration");
     return nullptr;
-  case DECL_IMPORT:
-    // Note: last entry of the ImportDecl record is the number of stored source
-    // locations.
-    D = ImportDecl::CreateDeserialized(Context, ID, Record.back());
-    break;
   case DECL_PRAGMA_COMMENT:
     D = PragmaCommentDecl::CreateDeserialized(Context, ID, Record.readInt());
     break;
@@ -4121,28 +3439,9 @@ Decl *ASTReader::ReadDeclRecord(GlobalDeclID ID) {
 
     Reader.VisitDeclContext(DC, Offsets);
 
-    // Get the lexical and visible block for the delayed namespace.
-    // It is sufficient to judge if ID is in DelayedNamespaceOffsetMap.
-    // But it may be more efficient to filter the other cases.
-    if (!Offsets && isa<NamespaceDecl>(D))
-      if (auto Iter = DelayedNamespaceOffsetMap.find(ID);
-          Iter != DelayedNamespaceOffsetMap.end())
-        Offsets = Iter->second;
-
     if (Offsets.VisibleOffset &&
-        ReadVisibleDeclContextStorage(
-            *Loc.F, DeclsCursor, Offsets.VisibleOffset, ID,
-            VisibleDeclContextStorageKind::GenerallyVisible))
-      return nullptr;
-    if (Offsets.ModuleLocalOffset &&
-        ReadVisibleDeclContextStorage(
-            *Loc.F, DeclsCursor, Offsets.ModuleLocalOffset, ID,
-            VisibleDeclContextStorageKind::ModuleLocalVisible))
-      return nullptr;
-    if (Offsets.TULocalOffset &&
-        ReadVisibleDeclContextStorage(
-            *Loc.F, DeclsCursor, Offsets.TULocalOffset, ID,
-            VisibleDeclContextStorageKind::TULocalVisible))
+        ReadVisibleDeclContextStorage(*Loc.F, DeclsCursor,
+                                      Offsets.VisibleOffset, ID))
       return nullptr;
 
     if (Offsets.LexicalOffset &&
@@ -4220,13 +3519,6 @@ void ASTReader::PassInterestingDeclsToConsumer() {
 
   // If we add any new potential interesting decl in the last call, consume it.
   ConsumingPotentialInterestingDecls();
-
-  for (GlobalDeclID ID : VTablesToEmit) {
-    auto *RD = cast<CXXRecordDecl>(GetDecl(ID));
-    assert(!RD->shouldEmitInExternalSource());
-    PassVTableToConsumer(RD);
-  }
-  VTablesToEmit.clear();
 }
 
 void ASTReader::loadDeclUpdateRecords(PendingUpdateRecord &Record) {
@@ -4296,21 +3588,6 @@ void ASTReader::loadDeclUpdateRecords(PendingUpdateRecord &Record) {
       Lookups[DC].Table.add(
           Update.Mod, Update.Data,
           reader::ASTDeclContextNameLookupTrait(*this, *Update.Mod));
-    DC->setHasExternalVisibleStorage(true);
-  }
-
-  if (auto I = PendingModuleLocalVisibleUpdates.find(ID);
-      I != PendingModuleLocalVisibleUpdates.end()) {
-    auto ModuleLocalVisibleUpdates = std::move(I->second);
-    PendingModuleLocalVisibleUpdates.erase(I);
-
-    auto *DC = cast<DeclContext>(D)->getPrimaryContext();
-    for (const auto &Update : ModuleLocalVisibleUpdates)
-      ModuleLocalLookups[DC].Table.add(
-          Update.Mod, Update.Data,
-          reader::ModuleLocalNameLookupTrait(*this, *Update.Mod));
-    // NOTE: Can we optimize the case that the data being loaded
-    // is not related to current module?
     DC->setHasExternalVisibleStorage(true);
   }
 
@@ -4790,16 +4067,6 @@ void ASTDeclReader::UpdateDecl(Decl *D) {
       Reader.getContext().setStaticLocalNumber(cast<VarDecl>(D),
                                                Record.readInt());
       break;
-
-    case DeclUpdateKind::DeclExported: {
-      unsigned SubmoduleID = readSubmoduleID();
-      auto *Exported = cast<NamedDecl>(D);
-      Module *Owner = SubmoduleID ? Reader.getSubmodule(SubmoduleID) : nullptr;
-      Reader.getContext().mergeDefinitionIntoModule(Exported, Owner);
-      Reader.PendingMergedDefinitionsToDeduplicate.insert(Exported);
-      break;
-    }
-
 
     case DeclUpdateKind::AddedAttrToRecord:
       AttrVec Attrs;

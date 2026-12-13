@@ -19,15 +19,12 @@
 #include "clang/Basic/IdentifierTable.h"
 #include "clang/Basic/LLVM.h"
 #include "clang/Basic/LangOptions.h"
-#include "clang/Basic/Module.h"
 #include "clang/Basic/SourceLocation.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TokenKinds.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
-#include "clang/Lex/ModuleLoader.h"
-#include "clang/Lex/ModuleMap.h"
 #include "clang/Lex/PPCallbacks.h"
 #include "clang/Lex/PPEmbedParameters.h"
 #include "clang/Lex/TextEncoding.h"
@@ -43,7 +40,6 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/ADT/TinyPtrVector.h"
 #include "llvm/ADT/iterator_range.h"
 #include "llvm/Support/Allocator.h"
 #include "llvm/Support/Casting.h"
@@ -151,7 +147,6 @@ class Preprocessor {
   SourceManager     &SourceMgr;
   std::unique_ptr<ScratchBuffer> ScratchBuf;
   HeaderSearch      &HeaderInfo;
-  ModuleLoader      &TheModuleLoader;
   TextEncoding TE;
 
   /// External source of macros.
@@ -451,23 +446,12 @@ private:
   using MacroMap = llvm::DenseMap<const IdentifierInfo *, MacroState>;
   mutable MacroMap Macros;
 
-  /// The set of modules that are visible.
-  VisibleModuleSet VisibleModules;
-
   /// The files that have been included.
   IncludedFilesSet IncludedFiles;
 
-  /// The set of top-level modules that affected preprocessing, but were not
-  /// imported.
-  llvm::SmallSetVector<Module *, 2> AffectingClangModules;
-
-  /// The set of known macros exported from modules.
-  llvm::UniquingSet<ModuleMacro> ModuleMacros;
-
-  /// The list of module macros, for each identifier, that are not overridden by
-  /// any other module macro.
-  llvm::DenseMap<const IdentifierInfo *, llvm::TinyPtrVector<ModuleMacro *>>
-      LeafModuleMacros;
+  /// Whether a fatal failure (an included file that could not be entered)
+  /// stops lexing.
+  bool HadFatalFailure = false;
 
   /// Macros that we want to warn because they are not used at the end
   /// of the translation unit.
@@ -592,8 +576,7 @@ private:
 public:
   Preprocessor(const PreprocessorOptions &PPOpts, DiagnosticsEngine &diags,
                const LangOptions &LangOpts, SourceManager &SM,
-               HeaderSearch &Headers, ModuleLoader &TheModuleLoader,
-               IdentifierInfoLookup *IILookup = nullptr,
+               HeaderSearch &Headers, IdentifierInfoLookup *IILookup = nullptr,
                bool OwnsHeaderSearch = false,
                TranslationUnitKind TUKind = TU_Complete);
 
@@ -632,12 +615,7 @@ public:
     return ExternalSource;
   }
 
-  /// Retrieve the module loader associated with this preprocessor.
-  ModuleLoader &getModuleLoader() const { return TheModuleLoader; }
-
-  bool hadModuleLoaderFatalFailure() const {
-    return TheModuleLoader.HadFatalFailure;
-  }
+  bool hadFatalFailure() const { return HadFatalFailure; }
 
   /// Retrieve the number of Directives that have been processed by the
   /// Preprocessor.
@@ -750,7 +728,7 @@ public:
     auto *MD = S.getLatest();
     while (isa_and_nonnull<VisibilityMacroDirective>(MD))
       MD = MD->getPrevious();
-    return MacroDefinition(dyn_cast_or_null<DefMacroDirective>(MD), {});
+    return MacroDefinition(dyn_cast_or_null<DefMacroDirective>(MD));
   }
 
   MacroDefinition getMacroDefinitionAtLoc(const IdentifierInfo *II,
@@ -762,7 +740,7 @@ public:
     MacroDirective::DefInfo DI;
     if (auto *MD = S.getLatest())
       DI = MD->findDirectiveAtLoc(Loc, getSourceManager());
-    return MacroDefinition(DI.getDirective(), {});
+    return MacroDefinition(DI.getDirective());
   }
 
   /// Given an identifier, return its latest non-imported MacroDirective
@@ -814,22 +792,6 @@ public:
   void setLoadedMacroDirective(IdentifierInfo *II, MacroDirective *ED,
                                MacroDirective *MD);
 
-  /// Register an exported macro for a module and identifier.
-  ModuleMacro *addModuleMacro(Module *Mod, IdentifierInfo *II,
-                              MacroInfo *Macro,
-                              ArrayRef<ModuleMacro *> Overrides, bool &IsNew);
-  ModuleMacro *getModuleMacro(Module *Mod, const IdentifierInfo *II);
-
-  /// Get the list of leaf (non-overridden) module macros for a name.
-  ArrayRef<ModuleMacro*> getLeafModuleMacros(const IdentifierInfo *II) const {
-    if (II->isOutOfDate())
-      updateOutOfDateIdentifier(*II);
-    auto I = LeafModuleMacros.find(II);
-    if (I != LeafModuleMacros.end())
-      return I->second;
-    return {};
-  }
-
   /// \{
   /// Iterators for the macro history table. Currently defined macros have
   /// IdentifierInfo::hasMacroDefinition() set and an empty
@@ -840,18 +802,6 @@ public:
   macros(bool IncludeExternalMacros = true) const;
 
   /// \}
-
-  /// Mark the given clang module as affecting the current clang module or translation unit.
-  void markClangModuleAsAffecting(Module *M) {
-    assert(M->isModuleMapModule());
-    AffectingClangModules.insert(M);
-  }
-
-  /// Get the set of top-level clang modules that affected preprocessing, but were not
-  /// imported.
-  const llvm::SmallSetVector<Module *, 2> &getAffectingClangModules() const {
-    return AffectingClangModules;
-  }
 
   /// Mark the file as included.
   /// Returns true if this is the first time the file was included.
@@ -1035,13 +985,6 @@ public:
   /// Lex the parameters for an #embed directive, returns nullopt on error.
   std::optional<LexEmbedParametersResult> LexEmbedParameters(Token &Current,
                                                              bool ForHasEmbed);
-
-  void makeModuleVisible(Module *M, SourceLocation Loc,
-                         bool IncludeExports = true);
-
-  SourceLocation getModuleImportLoc(Module *M) const {
-    return VisibleModules.getImportLoc(M);
-  }
 
   /// Lex a string literal, which may be the concatenation of multiple
   /// string literals and may even come from macro expansion.
@@ -1709,9 +1652,6 @@ private:
 
   void PropagateLineStartLeadingSpaceInfo(Token &Result);
 
-  /// Update the set of active module macros and ambiguity flag for a module
-  /// macro name.
-
   DefMacroDirective *AllocateDefMacroDirective(MacroInfo *MI,
                                                SourceLocation Loc);
   UndefMacroDirective *AllocateUndefMacroDirective(SourceLocation UndefLoc);
@@ -1961,15 +1901,6 @@ private:
   void HandleImportDirective(SourceLocation HashLoc, Token &Tok);
   void HandleMicrosoftImportDirective(Token &Tok);
 
-public:
-  /// Check that the given module is available, producing a diagnostic if not.
-  /// \return \c true if the check failed (because the module is not available).
-  ///         \c false if the module appears to be usable.
-  static bool checkModuleIsAvailable(const LangOptions &LangOpts,
-                                     const TargetInfo &TargetInfo,
-                                     const Module &M, DiagnosticsEngine &Diags);
-
-private:
   // Macro handling.
   void HandleDefineDirective(Token &Tok, bool ImmediatelyAfterHeaderGuard);
   void HandleUndefDirective();
