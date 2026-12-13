@@ -12,7 +12,6 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/Lex/Preprocessor.h"
 #include "clang/Sema/Sema.h"
 #include "clang/Sema/SemaFixItUtils.h"
@@ -78,9 +77,6 @@ bool ConversionFixItGenerator::tryToFixConversion(const Expr *FullExpr,
       isa<CXXThisExpr>(Expr) ||
       isa<CXXTypeidExpr>(Expr) ||
       isa<CXXUnresolvedConstructExpr>(Expr) ||
-      isa<ObjCMessageExpr>(Expr) ||
-      isa<ObjCPropertyRefExpr>(Expr) ||
-      isa<ObjCProtocolExpr>(Expr) ||
       isa<MemberExpr>(Expr) ||
       isa<ParenExpr>(FullExpr) ||
       isa<ParenListExpr>(Expr) ||
@@ -178,8 +174,7 @@ static StringRef getScalarZeroInitializerForType(const Type &T,
   // better initializer.
   if (T.isEnumeralType())
     return "";
-  if ((T.isObjCObjectPointerType() || T.isBlockPointerType()) &&
-      isMacroDefined(S, Loc, "nil"))
+  if (T.isBlockPointerType() && isMacroDefined(S, Loc, "nil"))
     return " = nil";
   if (T.isRealFloatingType())
     return " = 0.0";

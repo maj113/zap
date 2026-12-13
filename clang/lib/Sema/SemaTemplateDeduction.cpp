@@ -1918,8 +1918,6 @@ static TemplateDeductionResult DeduceTemplateArgumentsByTypeMatch(
       QualType PointeeType;
       if (const auto *PA = A->getAs<PointerType>()) {
         PointeeType = PA->getPointeeType();
-      } else if (const auto *PA = A->getAs<ObjCObjectPointerType>()) {
-        PointeeType = PA->getPointeeType();
       } else {
         return TemplateDeductionResult::NonDeducedMismatch;
       }
@@ -4475,8 +4473,7 @@ static bool AdjustFunctionParmAndArgTypesForDeduction(
   //     - The transformed A can be another pointer or pointer to member
   //       type that can be converted to the deduced A via a qualification
   //       conversion (4.4).
-  if (ArgType->isPointerType() || ArgType->isMemberPointerType() ||
-      ArgType->isObjCObjectPointerType())
+  if (ArgType->isPointerType() || ArgType->isMemberPointerType())
     TDF |= TDF_IgnoreQualifiers;
   //     - If P is a class and P has the form simple-template-id, then the
   //       transformed A can be a derived class of the deduced A. Likewise,
