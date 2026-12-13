@@ -34,6 +34,7 @@
 #include "llvm/Option/Option.h"
 #include "llvm/Support/BackendOptions.h"
 #include "llvm/Support/BinaryStreamReader.h"
+#include "llvm/Support/Chrono.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Job.h"
 #include "llvm/Support/LEB128.h"
@@ -1752,7 +1753,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
         Fatal(ctx) << "invalid SOURCE_DATE_EPOCH timestamp: " << value
                    << ".  Expected 32-bit integer";
     } else {
-      config->timestamp = time(nullptr);
+      config->timestamp = sys::currentTime();
     }
   }
 
