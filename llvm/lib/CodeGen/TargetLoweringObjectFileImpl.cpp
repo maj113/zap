@@ -69,9 +69,7 @@
 using namespace llvm;
 using namespace dwarf;
 
-static cl::opt<bool> JumpTableInFunctionSection(
-    "jumptable-in-function-section", cl::Hidden, cl::init(false),
-    cl::desc("Putting Jump Table in function section"));
+static constexpr bool JumpTableInFunctionSection = false;
 
 static void GetObjCImageInfo(const Module &M, unsigned &Version,
                              unsigned &Flags, StringRef &Section) {

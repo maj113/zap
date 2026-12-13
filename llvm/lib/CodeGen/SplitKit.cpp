@@ -43,10 +43,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static cl::opt<bool>
-    EnableLoopIVHeuristic("enable-split-loopiv-heuristic",
-                          cl::desc("Enable loop iv regalloc heuristic"),
-                          cl::init(true));
+static constexpr bool EnableLoopIVHeuristic = true;
 
 //===----------------------------------------------------------------------===//
 //                     Last Insert Point Analysis

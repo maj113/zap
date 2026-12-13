@@ -39,17 +39,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "post-RA-sched"
 
-// If DebugDiv > 0 then only break antidep with (ID % DebugDiv) == DebugMod
-static cl::opt<int>
-DebugDiv("agg-antidep-debugdiv",
-         cl::desc("Debug control for aggressive anti-dep breaker"),
-         cl::init(0), cl::Hidden);
-
-static cl::opt<int>
-DebugMod("agg-antidep-debugmod",
-         cl::desc("Debug control for aggressive anti-dep breaker"),
-         cl::init(0), cl::Hidden);
-
 AggressiveAntiDepState::AggressiveAntiDepState(const unsigned TargetRegs,
                                                MachineBasicBlock *BB)
     : NumTargetRegs(TargetRegs), GroupNodes(TargetRegs, 0),
@@ -585,18 +574,6 @@ bool AggressiveAntiDepBreaker::FindSuitableFreeRegisters(
     if (!IsSub)
       return false;
   }
-
-#ifndef NDEBUG
-  // If DebugDiv > 0 then only rename (renamecnt % DebugDiv) == DebugMod
-  if (DebugDiv > 0) {
-    static int renamecnt = 0;
-    if (renamecnt++ % DebugDiv != DebugMod)
-      return false;
-
-    dbgs() << "*** Performing rename " << printReg(SuperReg, TRI)
-           << " for debug ***\n";
-  }
-#endif
 
   // Check each possible rename register for SuperReg in round-robin
   // order. If that register is available, and the corresponding

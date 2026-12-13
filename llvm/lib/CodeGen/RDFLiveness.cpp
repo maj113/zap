@@ -52,9 +52,7 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned> MaxRecNest("rdf-liveness-max-rec", cl::init(25),
-                                    cl::Hidden,
-                                    cl::desc("Maximum recursion level"));
+static constexpr unsigned MaxRecNest = 25;
 
 namespace llvm::rdf {
 

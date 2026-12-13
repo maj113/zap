@@ -22,14 +22,7 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned>
-    PartialUnrollingThreshold("partial-unrolling-threshold", cl::init(0),
-                              cl::desc("Threshold for partial unrolling"),
-                              cl::Hidden);
-
 std::optional<unsigned> llvm::getPartialUnrollingThreshold() {
-  if (PartialUnrollingThreshold.getNumOccurrences())
-    return PartialUnrollingThreshold;
   return std::nullopt;
 }
 

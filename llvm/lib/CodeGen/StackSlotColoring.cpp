@@ -47,10 +47,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "stack-slot-coloring"
 
-static cl::opt<bool>
-DisableSharing("no-stack-slot-sharing",
-             cl::init(false), cl::Hidden,
-             cl::desc("Suppress slot sharing during stack coloring"));
+static constexpr bool DisableSharing = false;
 
 namespace {
 

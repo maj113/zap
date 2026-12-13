@@ -559,11 +559,8 @@ static bool onlyAllocateTileRegisters(const TargetRegisterInfo &TRI,
 }
 
 bool X86PassConfig::addRegAssignAndRewriteOptimized() {
-  // Don't support tile RA when RA is specified by command line "-regalloc".
-  if (!isCustomizedRegAlloc()) {
-    // Allocate tile register first.
-    addPass(createGreedyRegisterAllocator(onlyAllocateTileRegisters));
-    addPass(createX86TileConfigLegacyPass());
-  }
+  // Allocate tile register first.
+  addPass(createGreedyRegisterAllocator(onlyAllocateTileRegisters));
+  addPass(createX86TileConfigLegacyPass());
   return TargetPassConfig::addRegAssignAndRewriteOptimized();
 }

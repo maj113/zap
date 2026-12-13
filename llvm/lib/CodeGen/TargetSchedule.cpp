@@ -28,9 +28,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> ForceEnableIntervals(
-    "sched-model-force-enable-intervals", cl::Hidden, cl::init(false),
-    cl::desc("Force the use of resource intervals in the schedule model"));
+static constexpr bool ForceEnableIntervals = false;
 
 bool TargetSchedModel::hasInstrSchedModel() const {
   return EnableSchedModel && SchedModel.hasInstrSchedModel();

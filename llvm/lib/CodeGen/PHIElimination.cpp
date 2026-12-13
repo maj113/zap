@@ -32,6 +32,7 @@
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachinePostDominators.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/SlotIndexes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -51,21 +52,9 @@ using namespace llvm;
 
 #define DEBUG_TYPE "phi-node-elimination"
 
-static cl::opt<bool>
-    DisableEdgeSplitting("disable-phi-elim-edge-splitting", cl::init(false),
-                         cl::Hidden,
-                         cl::desc("Disable critical edge splitting "
-                                  "during PHI elimination"));
-
-static cl::opt<bool>
-    SplitAllCriticalEdges("phi-elim-split-all-critical-edges", cl::init(false),
-                          cl::Hidden,
-                          cl::desc("Split all critical edges during "
-                                   "PHI elimination"));
-
-static cl::opt<bool> NoPhiElimLiveOutEarlyExit(
-    "no-phi-elim-live-out-early-exit", cl::init(false), cl::Hidden,
-    cl::desc("Do not use an early exit if isLiveOutPastPHIs returns true."));
+static constexpr bool DisableEdgeSplitting = false;
+static constexpr bool SplitAllCriticalEdges = false;
+static constexpr bool NoPhiElimLiveOutEarlyExit = false;
 
 namespace {
 

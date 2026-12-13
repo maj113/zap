@@ -64,22 +64,13 @@ using namespace llvm;
 #define DEBUG_TYPE "two-address-instruction"
 
 // Temporary flag to disable rescheduling.
-static cl::opt<bool>
-EnableRescheduling("twoaddr-reschedule",
-                   cl::desc("Coalesce copies by rescheduling (default=true)"),
-                   cl::init(true), cl::Hidden);
+static constexpr bool EnableRescheduling = true;
 
-static cl::opt<bool> AnalyzeRevCopyTied(
-    "twoaddr-analyze-revcopy-tied",
-    cl::desc("Analyze tied operands when looking for reversed copy chain"),
-    cl::init(true), cl::Hidden);
+static constexpr bool AnalyzeRevCopyTied = true;
 
 // Limit the number of dataflow edges to traverse when evaluating the benefit
 // of commuting operands.
-static cl::opt<unsigned> MaxDataFlowEdge(
-    "dataflow-edge-limit", cl::Hidden, cl::init(10),
-    cl::desc("Maximum number of dataflow edges to traverse when evaluating "
-             "the benefit of commuting operands"));
+static constexpr unsigned MaxDataFlowEdge = 10;
 
 namespace {
 

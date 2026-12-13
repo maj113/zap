@@ -43,6 +43,7 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachinePostDominators.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TailDuplicator.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
@@ -62,7 +63,6 @@
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
-#include "llvm/Transforms/Utils/CodeLayout.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
@@ -77,144 +77,36 @@ using namespace llvm;
 
 #define DEBUG_TYPE "block-placement"
 
-static cl::opt<unsigned> AlignAllBlock(
-    "align-all-blocks",
-    cl::desc("Force the alignment of all blocks in the function in log2 format "
-             "(e.g 4 means align on 16B boundaries)."),
-    cl::init(0), cl::Hidden);
+// For blocks with more predecessors, certain layout optimizations are disabled
+// to prevent quadratic compile time.
+static constexpr unsigned PredecessorLimit = 1000;
 
-static cl::opt<unsigned> AlignAllNonFallThruBlocks(
-    "align-all-nofallthru-blocks",
-    cl::desc("Force the alignment of all blocks that have no fall-through "
-             "predecessors (i.e. don't add nops that are executed). In log2 "
-             "format (e.g 4 means align on 16B boundaries)."),
-    cl::init(0), cl::Hidden);
+// Block frequency percentage a loop exit block needs over the original exit
+// to be considered the new exit.
+static constexpr unsigned ExitBlockBias = 0;
 
-static cl::opt<unsigned> MaxBytesForAlignmentOverride(
-    "max-bytes-for-alignment",
-    cl::desc("Forces the maximum bytes allowed to be emitted when padding for "
-             "alignment"),
-    cl::init(0), cl::Hidden);
+// Outline loop blocks from the loop chain if (frequency of loop) / (frequency
+// of block) is greater than this ratio.
+static constexpr unsigned LoopToColdBlockRatio = 5;
 
-static cl::opt<unsigned> PredecessorLimit(
-    "block-placement-predecessor-limit",
-    cl::desc("For blocks with more predecessors, certain layout optimizations"
-             "will be disabled to prevent quadratic compile time."),
-    cl::init(1000), cl::Hidden);
+// The cost that models the probabilistic risk of an instruction misfetch due
+// to a jump compared to falling through, whose cost is zero, and the cost of
+// a jump instruction.
+static constexpr unsigned MisfetchCost = 1;
+static constexpr unsigned JumpInstCost = 1;
 
-// FIXME: Find a good default for this flag and remove the flag.
-static cl::opt<unsigned> ExitBlockBias(
-    "block-placement-exit-block-bias",
-    cl::desc("Block frequency percentage a loop exit block needs "
-             "over the original exit to be considered the new exit."),
-    cl::init(0), cl::Hidden);
+// Cost penalty for blocks that can avoid breaking CFG by copying. Copying can
+// increase fallthrough, but it also increases icache pressure. Percent.
+static constexpr unsigned TailDupPlacementPenalty = 2;
 
-// Definition:
-// - Outlining: placement of a basic block outside the chain or hot path.
+// If profile count information is used in the tail duplication cost model,
+// the gained fall through number from tail duplication should be at least
+// this percent of hot count.
+static constexpr unsigned TailDupProfilePercentThreshold = 50;
 
-static cl::opt<unsigned> LoopToColdBlockRatio(
-    "loop-to-cold-block-ratio",
-    cl::desc("Outline loop blocks from loop chain if (frequency of loop) / "
-             "(frequency of block) is greater than this ratio"),
-    cl::init(5), cl::Hidden);
-
-static cl::opt<bool>
-    ForceLoopColdBlock("force-loop-cold-block",
-                       cl::desc("Force outlining cold blocks from loops."),
-                       cl::init(false), cl::Hidden);
-
-static cl::opt<bool>
-    PreciseRotationCost("precise-rotation-cost",
-                        cl::desc("Model the cost of loop rotation more "
-                                 "precisely by using profile data."),
-                        cl::init(false), cl::Hidden);
-
-static cl::opt<bool>
-    ForcePreciseRotationCost("force-precise-rotation-cost",
-                             cl::desc("Force the use of precise cost "
-                                      "loop rotation strategy."),
-                             cl::init(false), cl::Hidden);
-
-static cl::opt<unsigned> MisfetchCost(
-    "misfetch-cost",
-    cl::desc("Cost that models the probabilistic risk of an instruction "
-             "misfetch due to a jump comparing to falling through, whose cost "
-             "is zero."),
-    cl::init(1), cl::Hidden);
-
-static cl::opt<unsigned> JumpInstCost("jump-inst-cost",
-                                      cl::desc("Cost of jump instructions."),
-                                      cl::init(1), cl::Hidden);
-static cl::opt<bool>
-    TailDupPlacement("tail-dup-placement",
-                     cl::desc("Perform tail duplication during placement. "
-                              "Creates more fallthrough opportunities in "
-                              "outline branches."),
-                     cl::init(true), cl::Hidden);
-
-static cl::opt<bool>
-    BranchFoldPlacement("branch-fold-placement",
-                        cl::desc("Perform branch folding during placement. "
-                                 "Reduces code size."),
-                        cl::init(true), cl::Hidden);
-
-// Heuristic for tail duplication.
-static cl::opt<unsigned> TailDupPlacementThreshold(
-    "tail-dup-placement-threshold",
-    cl::desc("Instruction cutoff for tail duplication during layout. "
-             "Tail merging during layout is forced to have a threshold "
-             "that won't conflict."),
-    cl::init(2), cl::Hidden);
-
-// Heuristic for aggressive tail duplication.
-static cl::opt<unsigned> TailDupPlacementAggressiveThreshold(
-    "tail-dup-placement-aggressive-threshold",
-    cl::desc("Instruction cutoff for aggressive tail duplication during "
-             "layout. Used at -O3. Tail merging during layout is forced to "
-             "have a threshold that won't conflict."),
-    cl::init(4), cl::Hidden);
-
-// Heuristic for tail duplication.
-static cl::opt<unsigned> TailDupPlacementPenalty(
-    "tail-dup-placement-penalty",
-    cl::desc(
-        "Cost penalty for blocks that can avoid breaking CFG by copying. "
-        "Copying can increase fallthrough, but it also increases icache "
-        "pressure. This parameter controls the penalty to account for that. "
-        "Percent as integer."),
-    cl::init(2), cl::Hidden);
-
-// Heuristic for tail duplication if profile count is used in cost model.
-static cl::opt<unsigned> TailDupProfilePercentThreshold(
-    "tail-dup-profile-percent-threshold",
-    cl::desc("If profile count information is used in tail duplication cost "
-             "model, the gained fall through number from tail duplication "
-             "should be at least this percent of hot count."),
-    cl::init(50), cl::Hidden);
-
-// Heuristic for triangle chains.
-static cl::opt<unsigned> TriangleChainCount(
-    "triangle-chain-count",
-    cl::desc("Number of triangle-shaped-CFG's that need to be in a row for the "
-             "triangle tail duplication heuristic to kick in. 0 to disable."),
-    cl::init(2), cl::Hidden);
-
-static cl::opt<unsigned> ExtTspBlockPlacementMaxBlocks(
-    "ext-tsp-block-placement-max-blocks",
-    cl::desc("Maximum number of basic blocks in a function to run ext-TSP "
-             "block placement."),
-    cl::init(UINT_MAX), cl::Hidden);
-
-// Apply the ext-tsp algorithm minimizing the size of a binary.
-static cl::opt<bool>
-    ApplyExtTspForSize("apply-ext-tsp-for-size", cl::init(false), cl::Hidden,
-                       cl::desc("Use ext-tsp for size-aware block placement."));
-
-namespace llvm {
-extern cl::opt<unsigned> StaticLikelyProb;
-extern cl::opt<unsigned> ProfileLikelyProb;
-
-} // namespace llvm
+// The number of triangle-shaped CFGs that need to be in a row for the
+// triangle tail duplication heuristic to kick in.
+static constexpr unsigned TriangleChainCount = 2;
 
 namespace {
 
@@ -580,15 +472,6 @@ class MachineBlockPlacement {
   /// but a local analysis would not find them.
   void precomputeTriangleChains();
 
-  /// Apply a post-processing step optimizing block placement.
-  void applyExtTsp(bool OptForSize);
-
-  /// Modify the existing block placement in the function and adjust all jumps.
-  void assignBlockOrder(const std::vector<const MachineBasicBlock *> &NewOrder);
-
-  /// Create a single CFG chain from the current block order.
-  void createCFGChainExtTsp();
-
 public:
   MachineBlockPlacement(const MachineBranchProbabilityInfo *MBPI,
                         MachineLoopInfo *MLI, ProfileSummaryInfo *PSI,
@@ -600,7 +483,7 @@ public:
   bool run(MachineFunction &F);
 
   static bool allowTailDupPlacement(MachineFunction &MF) {
-    return TailDupPlacement && !MF.getTarget().requiresStructuredCFG();
+    return !MF.getTarget().requiresStructuredCFG();
   }
 };
 
@@ -634,8 +517,7 @@ public:
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<MachineBranchProbabilityInfoWrapperPass>();
     AU.addRequired<MachineBlockFrequencyInfoWrapperPass>();
-    if (TailDupPlacement)
-      AU.addRequired<MachinePostDominatorTreeWrapperPass>();
+    AU.addRequired<MachinePostDominatorTreeWrapperPass>();
     AU.addRequired<MachineLoopInfoWrapperPass>();
     AU.addRequired<ProfileSummaryInfoWrapperPass>();
     AU.addRequired<TargetPassConfig>();
@@ -1634,8 +1516,6 @@ MachineBlockPlacement::BlockAndTailDupResult
 MachineBlockPlacement::selectBestSuccessor(const MachineBasicBlock *BB,
                                            const BlockChain &Chain,
                                            const BlockFilterSet *BlockFilter) {
-  const BranchProbability HotProb(StaticLikelyProb, 100);
-
   BlockAndTailDupResult BestSucc = {nullptr, false};
   auto BestProb = BranchProbability::getZero();
 
@@ -2639,7 +2519,7 @@ MachineBlockPlacement::collectLoopBlockSet(const MachineLoop &L) {
   // will be merged into the first outer loop chain for which this block is not
   // cold anymore. This needs precise profile data and we only do this when
   // profile data is available.
-  if (F->getFunction().hasProfileData() || ForceLoopColdBlock) {
+  if (F->getFunction().hasProfileData()) {
     BlockFrequency LoopFreq(0);
     for (auto *LoopPred : L.getHeader()->predecessors())
       if (!L.contains(LoopPred))
@@ -2687,9 +2567,7 @@ void MachineBlockPlacement::buildLoopChains(const MachineLoop &L) {
   // Check if we have profile data for this function. If yes, we will rotate
   // this loop by modeling costs more precisely which requires the profile data
   // for better layout.
-  bool RotateLoopWithProfile =
-      ForcePreciseRotationCost ||
-      (PreciseRotationCost && F->getFunction().hasProfileData());
+  bool RotateLoopWithProfile = false;
 
   // First check to see if there is an obviously preferable top block for the
   // loop. This will default to the header, but may end up as one of the
@@ -2975,11 +2853,9 @@ void MachineBlockPlacement::alignBlocks() {
   // exclusively on the loop info here so that we can align backedges in
   // unnatural CFGs and backedges that were introduced purely because of the
   // loop rotations done during this layout pass.
-  if (!AlignAllBlock && !AlignAllNonFallThruBlocks) {
-    if (F->getFunction().hasMinSize() ||
-        (F->getFunction().hasOptSize() && !TLI->alignLoopsWithOptSize()))
-      return;
-  }
+  if (F->getFunction().hasMinSize() ||
+      (F->getFunction().hasOptSize() && !TLI->alignLoopsWithOptSize()))
+    return;
 
   BlockChain &FunctionChain = *BlockToChain[&F->front()];
   // Empty chain.
@@ -3051,12 +2927,8 @@ void MachineBlockPlacement::alignBlocks() {
 
     auto DetermineMaxAlignmentPadding = [&]() {
       // Set the maximum bytes allowed to be emitted for alignment.
-      unsigned MaxBytes;
-      if (MaxBytesForAlignmentOverride.getNumOccurrences() > 0)
-        MaxBytes = MaxBytesForAlignmentOverride;
-      else
-        MaxBytes = TLI->getMaxPermittedBytesForAlignment(ChainBB);
-      ChainBB->setMaxBytesForAlignment(MaxBytes);
+      ChainBB->setMaxBytesForAlignment(
+          TLI->getMaxPermittedBytesForAlignment(ChainBB));
     };
 
     // Force alignment if all the predecessors are jumps. We already checked
@@ -3077,33 +2949,6 @@ void MachineBlockPlacement::alignBlocks() {
     if (LayoutEdgeFreq <= (Freq * ColdProb)) {
       ChainBB->setAlignment(LoopAlign);
       DetermineMaxAlignmentPadding();
-    }
-  }
-
-  const bool HasMaxBytesOverride =
-      MaxBytesForAlignmentOverride.getNumOccurrences() > 0;
-
-  if (AlignAllBlock)
-    // Align all of the blocks in the function to a specific alignment.
-    for (MachineBasicBlock &MBB : *F) {
-      if (HasMaxBytesOverride)
-        MBB.setAlignment(Align::fromLog2(AlignAllBlock),
-                         MaxBytesForAlignmentOverride);
-      else
-        MBB.setAlignment(Align::fromLog2(AlignAllBlock));
-    }
-  else if (AlignAllNonFallThruBlocks) {
-    // Align all of the blocks that have no fall-through predecessors to a
-    // specific alignment.
-    for (auto MBI = std::next(F->begin()), MBE = F->end(); MBI != MBE; ++MBI) {
-      auto LayoutPred = std::prev(MBI);
-      if (!LayoutPred->isSuccessor(&*MBI)) {
-        if (HasMaxBytesOverride)
-          MBI->setAlignment(Align::fromLog2(AlignAllNonFallThruBlocks),
-                            MaxBytesForAlignmentOverride);
-        else
-          MBI->setAlignment(Align::fromLog2(AlignAllNonFallThruBlocks));
-      }
     }
   }
 }
@@ -3478,29 +3323,7 @@ void MachineBlockPlacement::initTailDupThreshold() {
     }
   }
 
-  TailDupSize = TailDupPlacementThreshold;
-  // If only the aggressive threshold is explicitly set, use it.
-  if (TailDupPlacementAggressiveThreshold.getNumOccurrences() != 0 &&
-      TailDupPlacementThreshold.getNumOccurrences() == 0)
-    TailDupSize = TailDupPlacementAggressiveThreshold;
-
-  // For aggressive optimization, we can adjust some thresholds to be less
-  // conservative.
-  if (OptLevel >= CodeGenOptLevel::Aggressive) {
-    // At O3 we should be more willing to copy blocks for tail duplication. This
-    // increases size pressure, so we only do it at O3
-    // Do this unless only the regular threshold is explicitly set.
-    if (TailDupPlacementThreshold.getNumOccurrences() == 0 ||
-        TailDupPlacementAggressiveThreshold.getNumOccurrences() != 0)
-      TailDupSize = TailDupPlacementAggressiveThreshold;
-  }
-
-  // If there's no threshold provided through options, query the target
-  // information for a threshold instead.
-  if (TailDupPlacementThreshold.getNumOccurrences() == 0 &&
-      (OptLevel < CodeGenOptLevel::Aggressive ||
-       TailDupPlacementAggressiveThreshold.getNumOccurrences() == 0))
-    TailDupSize = TII->getTailDuplicateSize(OptLevel);
+  TailDupSize = TII->getTailDuplicateSize(OptLevel);
 }
 
 bool MachineBlockPlacement::run(MachineFunction &MF) {
@@ -3529,13 +3352,6 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
 
   const bool OptForSize =
       llvm::shouldOptimizeForSize(&MF, PSI, &MBFI->getMBFI());
-  // Determine whether to use ext-tsp for perf/size optimization. The method
-  // is beneficial only for instances with at least 3 basic blocks and it can be
-  // disabled for huge functions (exceeding a certain size).
-  bool UseExtTspForPerf = false;
-  bool UseExtTspForSize = false;
-  if (3 <= MF.size() && MF.size() <= ExtTspBlockPlacementMaxBlocks)
-    UseExtTspForSize = OptForSize && ApplyExtTspForSize;
 
   // Apply tail duplication.
   if (allowTailDupPlacement(*F)) {
@@ -3544,20 +3360,17 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
     const bool PreRegAlloc = false;
     TailDup.initMF(MF, PreRegAlloc, MBPI, MBFI.get(), PSI,
                    /* LayoutMode */ true, TailDupSize);
-    if (!UseExtTspForSize)
-      precomputeTriangleChains();
+    precomputeTriangleChains();
   }
 
   // Run the main block placement.
-  if (!UseExtTspForSize)
-    buildCFGChains();
+  buildCFGChains();
 
   // Changing the layout can create new tail merging opportunities.
   // TailMerge can create jump into if branches that make CFG irreducible for
   // HW that requires structured CFG.
   const bool EnableTailMerge = !MF.getTarget().requiresStructuredCFG() &&
-                               AllowTailMerge && BranchFoldPlacement &&
-                               MF.size() > 3;
+                               AllowTailMerge && MF.size() > 3;
   // No tail merging opportunities if the block number is less than four.
   if (EnableTailMerge) {
     const unsigned TailMergeSize = TailDupSize + 1;
@@ -3569,25 +3382,12 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
       // Must redo the post-dominator tree if blocks were changed.
       if (MPDT)
         MPDT->recalculate(MF);
-      if (!UseExtTspForSize) {
-        // Redo the layout if tail merging creates/removes/moves blocks.
-        BlockToChain.clear();
-        ComputedEdges.clear();
-        ChainAllocator.DestroyAll();
-        buildCFGChains();
-      }
+      // Redo the layout if tail merging creates/removes/moves blocks.
+      BlockToChain.clear();
+      ComputedEdges.clear();
+      ChainAllocator.DestroyAll();
+      buildCFGChains();
     }
-  }
-
-  // Apply a post-processing optimizing block placement:
-  // - find a new placement and modify the layout of the blocks in the function;
-  // - re-create CFG chains so that we can optimizeBranches and alignBlocks.
-  if (UseExtTspForPerf || UseExtTspForSize) {
-    assert(
-        !(UseExtTspForPerf && UseExtTspForSize) &&
-        "UseExtTspForPerf and UseExtTspForSize can not be set simultaneously");
-    applyExtTsp(/*OptForSize=*/UseExtTspForSize);
-    createCFGChainExtTsp();
   }
 
   optimizeBranches();
@@ -3600,164 +3400,4 @@ bool MachineBlockPlacement::run(MachineFunction &MF) {
   // We always return true as we have no way to track whether the final order
   // differs from the original order.
   return true;
-}
-
-void MachineBlockPlacement::applyExtTsp(bool OptForSize) {
-  // Prepare data; blocks are indexed by their index in the current ordering.
-  DenseMap<const MachineBasicBlock *, uint64_t> BlockIndex;
-  BlockIndex.reserve(F->size());
-  std::vector<const MachineBasicBlock *> CurrentBlockOrder;
-  CurrentBlockOrder.reserve(F->size());
-  size_t NumBlocks = 0;
-  for (const MachineBasicBlock &MBB : *F) {
-    BlockIndex[&MBB] = NumBlocks++;
-    CurrentBlockOrder.push_back(&MBB);
-  }
-
-  SmallVector<uint64_t, 0> BlockCounts(F->size());
-  SmallVector<uint64_t, 0> BlockSizes(F->size());
-  SmallVector<codelayout::EdgeCount, 0> JumpCounts;
-  SmallVector<MachineOperand, 4> Cond; // For analyzeBranch.
-  SmallVector<const MachineBasicBlock *, 4> Succs;
-  for (MachineBasicBlock &MBB : *F) {
-    // Getting the block frequency.
-    BlockFrequency BlockFreq = MBFI->getBlockFreq(&MBB);
-    BlockCounts[BlockIndex[&MBB]] = OptForSize ? 1 : BlockFreq.getFrequency();
-    // Getting the block size:
-    // - approximate the size of an instruction by 4 bytes, and
-    // - ignore debug instructions.
-    // Note: getting the exact size of each block is target-dependent and can be
-    // done by extending the interface of MCCodeEmitter. Experimentally we do
-    // not see a perf improvement with the exact block sizes.
-    auto NonDbgInsts =
-        instructionsWithoutDebug(MBB.instr_begin(), MBB.instr_end());
-    size_t NumInsts = std::distance(NonDbgInsts.begin(), NonDbgInsts.end());
-    BlockSizes[BlockIndex[&MBB]] = 4 * NumInsts;
-
-    // Getting jump frequencies.
-    if (OptForSize) {
-      Cond.clear();
-      MachineBasicBlock *TBB = nullptr, *FBB = nullptr; // For analyzeBranch.
-      if (TII->analyzeBranch(MBB, TBB, FBB, Cond))
-        continue;
-
-      const MachineBasicBlock *FTB = MBB.getFallThrough();
-      // Succs is a collection of distinct destinations of the block reachable
-      // from MBB via a jump instruction; initialize the list using the three
-      // (non-necessarily distinct) blocks, FTB, TBB, and FBB.
-      Succs.clear();
-      if (TBB && TBB != FTB)
-        Succs.push_back(TBB);
-      if (FBB && FBB != FTB)
-        Succs.push_back(FBB);
-      if (FTB)
-        Succs.push_back(FTB);
-      // Absolute magnitude of non-zero counts does not matter for the
-      // optimization; prioritize slightly jumps with a single successor, since
-      // the corresponding jump instruction will be removed from the binary.
-      const uint64_t Freq = Succs.size() == 1 ? 110 : 100;
-      for (const MachineBasicBlock *Succ : Succs)
-        JumpCounts.push_back({BlockIndex[&MBB], BlockIndex[Succ], Freq});
-    } else {
-      for (MachineBasicBlock *Succ : MBB.successors()) {
-        auto EP = MBPI->getEdgeProbability(&MBB, Succ);
-        BlockFrequency JumpFreq = BlockFreq * EP;
-        JumpCounts.push_back(
-            {BlockIndex[&MBB], BlockIndex[Succ], JumpFreq.getFrequency()});
-      }
-    }
-  }
-
-  LLVM_DEBUG(dbgs() << "Applying ext-tsp layout for |V| = " << F->size()
-                    << " with profile = " << F->getFunction().hasProfileData()
-                    << " (" << F->getName() << ")" << "\n");
-
-  const double OrgScore = calcExtTspScore(BlockSizes, JumpCounts);
-  LLVM_DEBUG(dbgs() << format("  original  layout score: %0.2f\n", OrgScore));
-
-  // Run the layout algorithm.
-  auto NewOrder = computeExtTspLayout(BlockSizes, BlockCounts, JumpCounts);
-  std::vector<const MachineBasicBlock *> NewBlockOrder;
-  NewBlockOrder.reserve(F->size());
-  for (uint64_t Node : NewOrder) {
-    NewBlockOrder.push_back(CurrentBlockOrder[Node]);
-  }
-  const double OptScore = calcExtTspScore(NewOrder, BlockSizes, JumpCounts);
-  LLVM_DEBUG(dbgs() << format("  optimized layout score: %0.2f\n", OptScore));
-
-  // If the optimization is unsuccessful, fall back to the original block order.
-  if (OptForSize && OrgScore > OptScore)
-    assignBlockOrder(CurrentBlockOrder);
-  else
-    assignBlockOrder(NewBlockOrder);
-}
-
-void MachineBlockPlacement::assignBlockOrder(
-    const std::vector<const MachineBasicBlock *> &NewBlockOrder) {
-  assert(F->size() == NewBlockOrder.size() && "Incorrect size of block order");
-  F->RenumberBlocks();
-
-  bool HasChanges = false;
-  for (size_t I = 0; I < NewBlockOrder.size(); I++) {
-    if (NewBlockOrder[I] != F->getBlockNumbered(I)) {
-      HasChanges = true;
-      break;
-    }
-  }
-  // Stop early if the new block order is identical to the existing one.
-  if (!HasChanges)
-    return;
-
-  SmallVector<MachineBasicBlock *, 4> PrevFallThroughs(F->getNumBlockIDs());
-  for (auto &MBB : *F) {
-    PrevFallThroughs[MBB.getNumber()] = MBB.getFallThrough();
-  }
-
-  // Sort basic blocks in the function according to the computed order.
-  DenseMap<const MachineBasicBlock *, size_t> NewIndex;
-  for (const MachineBasicBlock *MBB : NewBlockOrder) {
-    NewIndex[MBB] = NewIndex.size();
-  }
-  F->sort([&](MachineBasicBlock &L, MachineBasicBlock &R) {
-    return NewIndex[&L] < NewIndex[&R];
-  });
-
-  // Update basic block branches by inserting explicit fallthrough branches
-  // when required and re-optimize branches when possible.
-  const TargetInstrInfo *TII = F->getSubtarget().getInstrInfo();
-  SmallVector<MachineOperand, 4> Cond;
-  for (auto &MBB : *F) {
-    MachineFunction::iterator NextMBB = std::next(MBB.getIterator());
-    MachineFunction::iterator EndIt = MBB.getParent()->end();
-    auto *FTMBB = PrevFallThroughs[MBB.getNumber()];
-    // If this block had a fallthrough before we need an explicit unconditional
-    // branch to that block if the fallthrough block is not adjacent to the
-    // block in the new order.
-    if (FTMBB && (NextMBB == EndIt || &*NextMBB != FTMBB)) {
-      TII->insertUnconditionalBranch(MBB, FTMBB, MBB.findBranchDebugLoc());
-    }
-
-    // It might be possible to optimize branches by flipping the condition.
-    Cond.clear();
-    MachineBasicBlock *TBB = nullptr, *FBB = nullptr;
-    if (TII->analyzeBranch(MBB, TBB, FBB, Cond))
-      continue;
-    MBB.updateTerminator(FTMBB);
-  }
-}
-
-void MachineBlockPlacement::createCFGChainExtTsp() {
-  BlockToChain.clear();
-  ComputedEdges.clear();
-  ChainAllocator.DestroyAll();
-
-  MachineBasicBlock *HeadBB = &F->front();
-  BlockChain *FunctionChain =
-      new (ChainAllocator.Allocate()) BlockChain(BlockToChain, HeadBB);
-
-  for (MachineBasicBlock &MBB : *F) {
-    if (HeadBB == &MBB)
-      continue; // Ignore head of the chain
-    FunctionChain->merge(&MBB, nullptr);
-  }
 }

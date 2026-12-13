@@ -63,73 +63,22 @@ using namespace llvm;
 
 #define DEBUG_TYPE "dwarfdebug"
 
-static cl::opt<bool> UseDwarfRangesBaseAddressSpecifier(
-    "use-dwarf-ranges-base-address-specifier", cl::Hidden,
-    cl::desc("Use base address specifiers in debug_ranges"), cl::init(false));
-
-static cl::opt<bool> GenerateARangeSection("generate-arange-section",
-                                           cl::Hidden,
-                                           cl::desc("Generate dwarf aranges"),
-                                           cl::init(false));
-
-static cl::opt<bool>
-    GenerateDwarfTypeUnits("generate-type-units", cl::Hidden,
-                           cl::desc("Generate DWARF4 type units."),
-                           cl::init(false));
-
-static cl::opt<bool> SplitDwarfCrossCuReferences(
-    "split-dwarf-cross-cu-references", cl::Hidden,
-    cl::desc("Enable cross-cu references in DWO files"), cl::init(false));
+static constexpr bool GenerateARangeSection = false;
+static constexpr bool GenerateDwarfTypeUnits = false;
+static constexpr bool SplitDwarfCrossCuReferences = false;
 
 enum DefaultOnOff { Default, Enable, Disable };
 
-static cl::opt<DefaultOnOff> UnknownLocations(
-    "use-unknown-locations", cl::Hidden,
-    cl::desc("Make an absence of debug location information explicit."),
-    cl::values(clEnumVal(Default, "At top of block or after label"),
-               clEnumVal(Enable, "In all cases"), clEnumVal(Disable, "Never")),
-    cl::init(Default));
-
-static cl::opt<AccelTableKind> AccelTables(
-    "accel-tables", cl::Hidden, cl::desc("Output dwarf accelerator tables."),
-    cl::values(clEnumValN(AccelTableKind::Default, "Default",
-                          "Default for platform"),
-               clEnumValN(AccelTableKind::None, "Disable", "Disabled."),
-               clEnumValN(AccelTableKind::Apple, "Apple", "Apple"),
-               clEnumValN(AccelTableKind::Dwarf, "Dwarf", "DWARF")),
-    cl::init(AccelTableKind::Default));
-
-static cl::opt<DefaultOnOff>
-DwarfInlinedStrings("dwarf-inlined-strings", cl::Hidden,
-                 cl::desc("Use inlined strings rather than string section."),
-                 cl::values(clEnumVal(Default, "Default for platform"),
-                            clEnumVal(Enable, "Enabled"),
-                            clEnumVal(Disable, "Disabled")),
-                 cl::init(Default));
-
-static cl::opt<bool>
-    NoDwarfRangesSection("no-dwarf-ranges-section", cl::Hidden,
-                         cl::desc("Disable emission .debug_ranges section."),
-                         cl::init(false));
-
-static cl::opt<DefaultOnOff> DwarfSectionsAsReferences(
-    "dwarf-sections-as-references", cl::Hidden,
-    cl::desc("Use sections+offset as references rather than labels."),
-    cl::values(clEnumVal(Default, "Default for platform"),
-               clEnumVal(Enable, "Enabled"), clEnumVal(Disable, "Disabled")),
-    cl::init(Default));
-
-static cl::opt<bool>
-    UseGNUDebugMacro("use-gnu-debug-macro", cl::Hidden,
-                     cl::desc("Emit the GNU .debug_macro format with DWARF <5"),
-                     cl::init(false));
-
-static cl::opt<DefaultOnOff> DwarfOpConvert(
-    "dwarf-op-convert", cl::Hidden,
-    cl::desc("Enable use of the DWARFv5 DW_OP_convert operator"),
-    cl::values(clEnumVal(Default, "Default for platform"),
-               clEnumVal(Enable, "Enabled"), clEnumVal(Disable, "Disabled")),
-    cl::init(Default));
+// Unknown locations at the top of a block or after a label; the accelerator
+// tables, inlined strings, section references and DW_OP_convert of the
+// platform.
+static constexpr DefaultOnOff UnknownLocations = Default;
+static constexpr AccelTableKind AccelTables = AccelTableKind::Default;
+static constexpr DefaultOnOff DwarfInlinedStrings = Default;
+static constexpr bool NoDwarfRangesSection = false;
+static constexpr DefaultOnOff DwarfSectionsAsReferences = Default;
+static constexpr bool UseGNUDebugMacro = false;
+static constexpr DefaultOnOff DwarfOpConvert = Default;
 
 enum LinkageNameOption {
   DefaultLinkageNames,
@@ -137,40 +86,12 @@ enum LinkageNameOption {
   AbstractLinkageNames
 };
 
-static cl::opt<LinkageNameOption>
-    DwarfLinkageNames("dwarf-linkage-names", cl::Hidden,
-                      cl::desc("Which DWARF linkage-name attributes to emit."),
-                      cl::values(clEnumValN(DefaultLinkageNames, "Default",
-                                            "Default for platform"),
-                                 clEnumValN(AllLinkageNames, "All", "All"),
-                                 clEnumValN(AbstractLinkageNames, "Abstract",
-                                            "Abstract subprograms")),
-                      cl::init(DefaultLinkageNames));
+static constexpr LinkageNameOption DwarfLinkageNames = DefaultLinkageNames;
+static constexpr DwarfDebug::MinimizeAddrInV5 MinimizeAddrInV5Option =
+    DwarfDebug::MinimizeAddrInV5::Default;
 
-static cl::opt<DwarfDebug::MinimizeAddrInV5> MinimizeAddrInV5Option(
-    "minimize-addr-in-v5", cl::Hidden,
-    cl::desc("Always use DW_AT_ranges in DWARFv5 whenever it could allow more "
-             "address pool entry sharing to reduce relocations/object size"),
-    cl::values(clEnumValN(DwarfDebug::MinimizeAddrInV5::Default, "Default",
-                          "Default address minimization strategy"),
-               clEnumValN(DwarfDebug::MinimizeAddrInV5::Ranges, "Ranges",
-                          "Use rnglists for contiguous ranges if that allows "
-                          "using a pre-existing base address"),
-               clEnumValN(DwarfDebug::MinimizeAddrInV5::Expressions,
-                          "Expressions",
-                          "Use exprloc addrx+offset expressions for any "
-                          "address with a prior base address"),
-               clEnumValN(DwarfDebug::MinimizeAddrInV5::Form, "Form",
-                          "Use addrx+offset extension form for any address "
-                          "with a prior base address"),
-               clEnumValN(DwarfDebug::MinimizeAddrInV5::Disabled, "Disabled",
-                          "Stuff")),
-    cl::init(DwarfDebug::MinimizeAddrInV5::Default));
-
-/// Set to false to ignore Key Instructions metadata.
-static cl::opt<bool> KeyInstructionsAreStmts(
-    "dwarf-use-key-instructions", cl::Hidden, cl::init(true),
-    cl::desc("Set to false to ignore Key Instructions metadata"));
+/// Key Instructions metadata decides is_stmt.
+static constexpr bool KeyInstructionsAreStmts = true;
 
 static constexpr unsigned ULEB128PadSize = 4;
 

@@ -29,10 +29,7 @@
 #include "llvm/MC/MCDwarf.h"
 using namespace llvm;
 
-static cl::opt<bool> VerifyCFI("verify-cfiinstrs",
-    cl::desc("Verify Call Frame Information instructions"),
-    cl::init(false),
-    cl::Hidden);
+static constexpr bool VerifyCFI = false;
 
 namespace {
 class CFIInstrInserterImpl {

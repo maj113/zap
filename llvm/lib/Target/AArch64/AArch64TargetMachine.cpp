@@ -556,7 +556,7 @@ void AArch64PassConfig::addPostRegAlloc() {
   if (TM->getOptLevel() != CodeGenOptLevel::None)
     addPass(createAArch64RedundantCopyEliminationPass());
 
-  if (TM->getOptLevel() != CodeGenOptLevel::None && usingDefaultRegAlloc())
+  if (TM->getOptLevel() != CodeGenOptLevel::None)
     // Improve performance for some FP/SIMD code for A57.
     addPass(createAArch64A57FPLoadBalancingLegacyPass());
 }

@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/MachineSizeOpts.h"
 #include "llvm/CodeGen/MachineTraceMetrics.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/RegisterClassInfo.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -36,27 +37,15 @@ using namespace llvm;
 
 #define DEBUG_TYPE "machine-combiner"
 
-static cl::opt<unsigned>
-inc_threshold("machine-combiner-inc-threshold", cl::Hidden,
-              cl::desc("Incremental depth computation will be used for basic "
-                       "blocks with more instructions."), cl::init(500));
+// Incremental depth computation is used for basic blocks with more
+// instructions.
+static constexpr unsigned inc_threshold = 500;
 
-static cl::opt<bool> dump_intrs("machine-combiner-dump-subst-intrs", cl::Hidden,
-                                cl::desc("Dump all substituted intrs"),
-                                cl::init(false));
-
+// Verify that the generated patterns are ordered by increasing latency.
 #ifdef EXPENSIVE_CHECKS
-static cl::opt<bool> VerifyPatternOrder(
-    "machine-combiner-verify-pattern-order", cl::Hidden,
-    cl::desc(
-        "Verify that the generated patterns are ordered by increasing latency"),
-    cl::init(true));
+static constexpr bool VerifyPatternOrder = true;
 #else
-static cl::opt<bool> VerifyPatternOrder(
-    "machine-combiner-verify-pattern-order", cl::Hidden,
-    cl::desc(
-        "Verify that the generated patterns are ordered by increasing latency"),
-    cl::init(false));
+static constexpr bool VerifyPatternOrder = false;
 #endif
 
 namespace {
@@ -590,18 +579,6 @@ bool MachineCombinerImpl::combineInstructions(MachineBasicBlock *MBB) {
       // in a single instruction.
       if (InsInstrs.empty())
         continue;
-
-      LLVM_DEBUG(if (dump_intrs) {
-        dbgs() << "\tFor the Pattern (" << (int)P
-               << ") these instructions could be removed\n";
-        for (auto const *InstrPtr : DelInstrs)
-          InstrPtr->print(dbgs(), /*IsStandalone*/false, /*SkipOpers*/false,
-                          /*SkipDebugLoc*/false, /*AddNewLine*/true, TII);
-        dbgs() << "\tThese instructions could replace the removed ones\n";
-        for (auto const *InstrPtr : InsInstrs)
-          InstrPtr->print(dbgs(), /*IsStandalone*/false, /*SkipOpers*/false,
-                          /*SkipDebugLoc*/false, /*AddNewLine*/true, TII);
-      });
 
       // Check that the difference between original and new latency is
       // decreasing for later patterns. This helps to discover sub-optimal

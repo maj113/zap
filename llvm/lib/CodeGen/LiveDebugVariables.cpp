@@ -65,9 +65,7 @@ using namespace llvm;
 
 #define DEBUG_TYPE "livedebugvars"
 
-static cl::opt<bool>
-EnableLDV("live-debug-variables", cl::init(true),
-          cl::desc("Enable the live debug variables pass"), cl::Hidden);
+static constexpr bool EnableLDV = true;
 
 char LiveDebugVariablesWrapperLegacy::ID = 0;
 

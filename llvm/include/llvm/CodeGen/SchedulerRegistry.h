@@ -6,58 +6,20 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contains the implementation for instruction scheduler function
-// pass registry (RegisterScheduler).
+// This file declares the factories of the SelectionDAG instruction schedulers.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_CODEGEN_SCHEDULERREGISTRY_H
 #define LLVM_CODEGEN_SCHEDULERREGISTRY_H
 
-#include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
 
-//===----------------------------------------------------------------------===//
-///
-/// RegisterScheduler class - Track the registration of instruction schedulers.
-///
-//===----------------------------------------------------------------------===//
-
 class ScheduleDAGSDNodes;
 class SelectionDAGISel;
-
-class RegisterScheduler
-    : public MachinePassRegistryNode<ScheduleDAGSDNodes *(*)(SelectionDAGISel *,
-                                                             CodeGenOptLevel)> {
-public:
-  using FunctionPassCtor = ScheduleDAGSDNodes *(*)(SelectionDAGISel *,
-                                                   CodeGenOptLevel);
-
-  LLVM_ABI static MachinePassRegistry<FunctionPassCtor> Registry;
-
-  RegisterScheduler(const char *N, const char *D, FunctionPassCtor C)
-      : MachinePassRegistryNode(N, D, C) {
-    Registry.Add(this);
-  }
-  ~RegisterScheduler() { Registry.Remove(this); }
-
-
-  // Accessors.
-  RegisterScheduler *getNext() const {
-    return (RegisterScheduler *)MachinePassRegistryNode::getNext();
-  }
-
-  static RegisterScheduler *getList() {
-    return (RegisterScheduler *)Registry.getList();
-  }
-
-  static void setListener(MachinePassRegistryListener<FunctionPassCtor> *L) {
-    Registry.setListener(L);
-  }
-};
 
 /// createBURRListDAGScheduler - This creates a bottom up register usage
 /// reduction list scheduler.

@@ -46,18 +46,6 @@
 //   return DAG;
 // }
 //
-// A target that supports alternative schedulers can use the
-// MachineSchedRegistry to allow command line selection. This can be done by
-// implementing the following boilerplate:
-//
-// static ScheduleDAGInstrs *createCustomMachineSched(MachineSchedContext *C) {
-//  return new CustomMachineScheduler(C);
-// }
-// static MachineSchedRegistry
-// SchedCustomRegistry("custom", "Run my target's custom scheduler",
-//                     createCustomMachineSched);
-//
-//
 // Finally, subtargets that don't need to implement custom heuristics but would
 // like to configure the GenericScheduler's policy for a given scheduler region,
 // including scheduling direction and register pressure tracking policy, can do
@@ -84,7 +72,6 @@
 #include "llvm/CodeGen/AntiDepBreaker.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
 #include "llvm/CodeGen/MachineBlockFrequencyInfo.h"
-#include "llvm/CodeGen/MachinePassRegistry.h"
 #include "llvm/CodeGen/RegisterPressure.h"
 #include "llvm/CodeGen/ScheduleDAG.h"
 #include "llvm/CodeGen/ScheduleDAGInstrs.h"
@@ -120,19 +107,6 @@ enum Direction {
 };
 } // namespace MISched
 
-/// Returns -misched-prera-direction.
-LLVM_ABI MISched::Direction getPreRADirection();
-/// Returns -misched-postra-break-antideps.
-LLVM_ABI TargetSubtargetInfo::AntiDepBreakMode getPostRABreakAntiDeps();
-/// Returns whether -verify-misched is set.
-LLVM_ABI bool shouldVerifyScheduling();
-
-#ifndef NDEBUG
-extern cl::opt<bool> PrintDAGs;
-#else
-LLVM_ABI extern const bool PrintDAGs;
-#endif
-
 class AAResults;
 class LiveIntervals;
 class MachineFunction;
@@ -160,41 +134,6 @@ struct LLVM_ABI MachineSchedContext {
   MachineSchedContext &operator=(const MachineSchedContext &other) = delete;
   MachineSchedContext(const MachineSchedContext &other) = delete;
   virtual ~MachineSchedContext();
-};
-
-/// MachineSchedRegistry provides a selection of available machine instruction
-/// schedulers.
-class MachineSchedRegistry
-    : public MachinePassRegistryNode<
-          ScheduleDAGInstrs *(*)(MachineSchedContext *)> {
-public:
-  using ScheduleDAGCtor = ScheduleDAGInstrs *(*)(MachineSchedContext *);
-
-  // RegisterPassParser requires a (misnamed) FunctionPassCtor type.
-  using FunctionPassCtor = ScheduleDAGCtor;
-
-  LLVM_ABI static MachinePassRegistry<ScheduleDAGCtor> Registry;
-
-  MachineSchedRegistry(const char *N, const char *D, ScheduleDAGCtor C)
-      : MachinePassRegistryNode(N, D, C) {
-    Registry.Add(this);
-  }
-
-  ~MachineSchedRegistry() { Registry.Remove(this); }
-
-  // Accessors.
-  //
-  MachineSchedRegistry *getNext() const {
-    return (MachineSchedRegistry *)MachinePassRegistryNode::getNext();
-  }
-
-  static MachineSchedRegistry *getList() {
-    return (MachineSchedRegistry *)Registry.getList();
-  }
-
-  static void setListener(MachinePassRegistryListener<FunctionPassCtor> *L) {
-    Registry.setListener(L);
-  }
 };
 
 class ScheduleDAGMI;
@@ -1496,7 +1435,7 @@ ScheduleDAGMILive *createSchedLive(MachineSchedContext *C) {
 template <typename Strategy = PostGenericScheduler>
 ScheduleDAGMI *createSchedPostRA(MachineSchedContext *C) {
   return new ScheduleDAGMI(C, std::make_unique<Strategy>(C),
-                           /*RemoveKillFlags=*/true, getPostRABreakAntiDeps());
+                           /*RemoveKillFlags=*/true);
 }
 
 } // end namespace llvm

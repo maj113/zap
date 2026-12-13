@@ -47,33 +47,17 @@ using namespace llvm;
 #define DEBUG_TYPE "tailduplication"
 
 // Heuristic for tail duplication.
-static cl::opt<unsigned> TailDuplicateSize(
-    "tail-dup-size",
-    cl::desc("Maximum instructions to consider tail duplicating"), cl::init(2),
-    cl::Hidden);
+// The maximum instructions to consider tail duplicating, of a block and of a
+// block that ends with an indirect branch.
+static constexpr unsigned TailDuplicateSize = 2;
+static constexpr unsigned TailDupIndirectBranchSize = 20;
 
-static cl::opt<unsigned> TailDupIndirectBranchSize(
-    "tail-dup-indirect-size",
-    cl::desc("Maximum instructions to consider tail duplicating blocks that "
-             "end with indirect branches."), cl::init(20),
-    cl::Hidden);
+// The maximum predecessors (maximum successors at the same time) and maximum
+// successors (maximum predecessors) to consider tail duplicating blocks.
+static constexpr unsigned TailDupPredSize = 16;
+static constexpr unsigned TailDupSuccSize = 16;
 
-static cl::opt<unsigned>
-    TailDupPredSize("tail-dup-pred-size",
-                    cl::desc("Maximum predecessors (maximum successors at the "
-                             "same time) to consider tail duplicating blocks."),
-                    cl::init(16), cl::Hidden);
-
-static cl::opt<unsigned>
-    TailDupSuccSize("tail-dup-succ-size",
-                    cl::desc("Maximum successors (maximum predecessors at the "
-                             "same time) to consider tail duplicating blocks."),
-                    cl::init(16), cl::Hidden);
-
-static cl::opt<bool>
-    TailDupVerify("tail-dup-verify",
-                  cl::desc("Verify sanity of PHI instructions during taildup"),
-                  cl::init(false), cl::Hidden);
+static constexpr bool TailDupVerify = false;
 
 void TailDuplicator::initMF(MachineFunction &MFin, bool PreRegAlloc,
                             const MachineBranchProbabilityInfo *MBPIin,

@@ -61,18 +61,6 @@
 
 using namespace llvm;
 
-static cl::opt<unsigned>
-    ExpandFpConvertBits("expand-fp-convert-bits", cl::Hidden,
-                        cl::init(IntegerType::MAX_INT_BITS),
-                        cl::desc("fp convert instructions on integers with "
-                                 "more than <N> bits are expanded."));
-
-static cl::opt<unsigned>
-    ExpandDivRemBits("expand-div-rem-bits", cl::Hidden,
-                     cl::init(IntegerType::MAX_INT_BITS),
-                     cl::desc("div and rem instructions on integers with "
-                              "more than <N> bits are expanded."));
-
 static bool isConstantPowerOfTwo(Value *V, bool SignedOp) {
   auto *C = dyn_cast<ConstantInt>(V);
   if (!C)
@@ -1273,12 +1261,7 @@ static bool runImpl(Function &F, const TargetLowering &TLI,
 
   unsigned MaxLegalFpConvertBitWidth =
       TLI.getMaxLargeFPConvertBitWidthSupported();
-  if (ExpandFpConvertBits != IntegerType::MAX_INT_BITS)
-    MaxLegalFpConvertBitWidth = ExpandFpConvertBits;
-
   unsigned MaxLegalDivRemBitWidth = TLI.getMaxDivRemBitWidthSupported();
-  if (ExpandDivRemBits != IntegerType::MAX_INT_BITS)
-    MaxLegalDivRemBitWidth = ExpandDivRemBits;
 
   bool DisableExpandLargeFp =
       MaxLegalFpConvertBitWidth >= IntegerType::MAX_INT_BITS;

@@ -43,9 +43,7 @@
 
 using namespace llvm;
 
-static cl::opt<bool> DisablePromotion("disable-type-promotion", cl::Hidden,
-                                      cl::init(false),
-                                      cl::desc("Disable type promotion pass"));
+static constexpr bool DisablePromotion = false;
 
 // The goal of this pass is to enable more efficient code generation for
 // operations on narrow types (i.e. types with < 32-bits) and this is a

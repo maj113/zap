@@ -33,9 +33,8 @@ using namespace llvm;
 
 #define DEBUG_TYPE "regalloc"
 
-static cl::opt<unsigned>
-StressRA("stress-regalloc", cl::Hidden, cl::init(0), cl::value_desc("N"),
-         cl::desc("Limit all regclasses to N registers"));
+// Regclasses are not limited to fewer registers for stress testing.
+static constexpr unsigned StressRA = 0;
 
 RegisterClassInfo::RegisterClassInfo() = default;
 

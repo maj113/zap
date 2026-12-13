@@ -39,15 +39,6 @@
 #include "llvm/Target/TargetOptions.h"
 using namespace llvm;
 
-static cl::opt<bool>
-    EnableTrapUnreachable("trap-unreachable", cl::Hidden,
-                          cl::desc("Enable generating trap for unreachable"));
-
-static cl::opt<bool> EnableNoTrapAfterNoreturn(
-    "no-trap-after-noreturn", cl::Hidden,
-    cl::desc("Do not emit a trap instruction for 'unreachable' IR instructions "
-             "after noreturn calls, even if --trap-unreachable is set."));
-
 void CodeGenTargetMachineImpl::initAsmInfo() {
   MRI.reset(TheTarget.createMCRegInfo(getTargetTriple()));
   assert(MRI && "Unable to create reg info");
@@ -94,11 +85,6 @@ CodeGenTargetMachineImpl::CodeGenTargetMachineImpl(
   this->RM = RM;
   this->CMModel = CM;
   this->OptLevel = OL;
-
-  if (EnableTrapUnreachable)
-    this->Options.TrapUnreachable = true;
-  if (EnableNoTrapAfterNoreturn)
-    this->Options.NoTrapAfterNoreturn = true;
 }
 
 TargetTransformInfo

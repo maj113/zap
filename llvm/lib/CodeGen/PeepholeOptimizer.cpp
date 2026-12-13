@@ -78,6 +78,7 @@
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineOperand.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
@@ -100,36 +101,23 @@ using RegSubRegPairAndIdx = TargetInstrInfo::RegSubRegPairAndIdx;
 #define DEBUG_TYPE "peephole-opt"
 
 // Optimize Extensions
-static cl::opt<bool> Aggressive("aggressive-ext-opt", cl::Hidden,
-                                cl::desc("Aggressive extension optimization"));
-
-static cl::opt<bool>
-    DisablePeephole("disable-peephole", cl::Hidden, cl::init(false),
-                    cl::desc("Disable the peephole optimizer"));
+static constexpr bool Aggressive = false;
+static constexpr bool DisablePeephole = false;
 
 /// Specifiy whether or not the value tracking looks through
 /// complex instructions. When this is true, the value tracker
 /// bails on everything that is not a copy or a bitcast.
-static cl::opt<bool>
-    DisableAdvCopyOpt("disable-adv-copy-opt", cl::Hidden, cl::init(false),
-                      cl::desc("Disable advanced copy optimization"));
+static constexpr bool DisableAdvCopyOpt = false;
 
-static cl::opt<bool> DisableNAPhysCopyOpt(
-    "disable-non-allocatable-phys-copy-opt", cl::Hidden, cl::init(false),
-    cl::desc("Disable non-allocatable physical register copy optimization"));
+static constexpr bool DisableNAPhysCopyOpt = false;
 
 // Limit the number of PHI instructions to process
 // in PeepholeOptimizer::getNextSource.
-static cl::opt<unsigned>
-    RewritePHILimit("rewrite-phi-limit", cl::Hidden, cl::init(10),
-                    cl::desc("Limit the length of PHI chains to lookup"));
+static constexpr unsigned RewritePHILimit = 10;
 
 // Limit the length of recurrence chain when evaluating the benefit of
 // commuting operands.
-static cl::opt<unsigned> MaxRecurrenceChain(
-    "recurrence-chain-limit", cl::Hidden, cl::init(3),
-    cl::desc("Maximum length of recurrence chain when evaluating the benefit "
-             "of commuting operands"));
+static constexpr unsigned MaxRecurrenceChain = 3;
 
 namespace {
 

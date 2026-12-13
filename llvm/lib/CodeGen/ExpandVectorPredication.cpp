@@ -32,45 +32,6 @@ using namespace llvm;
 using VPLegalization = TargetTransformInfo::VPLegalization;
 using VPTransform = TargetTransformInfo::VPLegalization::VPTransform;
 
-// Keep this in sync with TargetTransformInfo::VPLegalization.
-#define VPINTERNAL_VPLEGAL_CASES                                               \
-  VPINTERNAL_CASE(Legal)                                                       \
-  VPINTERNAL_CASE(Discard)                                                     \
-  VPINTERNAL_CASE(Convert)
-
-#define VPINTERNAL_CASE(X) "|" #X
-
-// Override options.
-static cl::opt<std::string> EVLTransformOverride(
-    "expandvp-override-evl-transform", cl::init(""), cl::Hidden,
-    cl::desc("Options: <empty>" VPINTERNAL_VPLEGAL_CASES
-             ". If non-empty, ignore "
-             "TargetTransformInfo and "
-             "always use this transformation for the %evl parameter (Used in "
-             "testing)."));
-
-static cl::opt<std::string> MaskTransformOverride(
-    "expandvp-override-mask-transform", cl::init(""), cl::Hidden,
-    cl::desc("Options: <empty>" VPINTERNAL_VPLEGAL_CASES
-             ". If non-empty, Ignore "
-             "TargetTransformInfo and "
-             "always use this transformation for the %mask parameter (Used in "
-             "testing)."));
-
-#undef VPINTERNAL_CASE
-#define VPINTERNAL_CASE(X) .Case(#X, VPLegalization::X)
-
-static VPTransform parseOverrideOption(const std::string &TextOpt) {
-  return StringSwitch<VPTransform>(TextOpt) VPINTERNAL_VPLEGAL_CASES;
-}
-
-#undef VPINTERNAL_VPLEGAL_CASES
-
-// Whether any override options are set.
-static bool anyExpandVPOverridesSet() {
-  return !EVLTransformOverride.empty() || !MaskTransformOverride.empty();
-}
-
 #define DEBUG_TYPE "expandvp"
 
 ///// Helpers {
@@ -172,14 +133,12 @@ struct CachingVPExpander {
   /// Query TTI and expand the vector predication in \p P accordingly.
   bool expandPredication(VPIntrinsic &PI);
 
-  /// Determine how and whether the VPIntrinsic \p VPI shall be expanded. This
-  /// overrides TTI with the cl::opts listed at the top of this file.
+  /// Determine how and whether the VPIntrinsic \p VPI shall be expanded.
   VPLegalization getVPLegalizationStrategy(const VPIntrinsic &VPI) const;
-  bool UsingTTIOverrides;
 
 public:
   CachingVPExpander(const TargetTransformInfo &TTI)
-      : TTI(TTI), UsingTTIOverrides(anyExpandVPOverridesSet()) {}
+      : TTI(TTI) {}
 
   /// Expand llvm.vp.* intrinsics as requested by \p TTI.
   /// Returns the details of the expansion.
@@ -505,17 +464,7 @@ void sanitizeStrategy(VPIntrinsic &VPI, VPLegalization &LegalizeStrat) {
 
 VPLegalization
 CachingVPExpander::getVPLegalizationStrategy(const VPIntrinsic &VPI) const {
-  auto VPStrat = TTI.getVPLegalizationStrategy(VPI);
-  if (LLVM_LIKELY(!UsingTTIOverrides)) {
-    // No overrides - we are in production.
-    return VPStrat;
-  }
-
-  // Overrides set - we are in testing, the following does not need to be
-  // efficient.
-  VPStrat.EVLParamStrategy = parseOverrideOption(EVLTransformOverride);
-  VPStrat.OpStrategy = parseOverrideOption(MaskTransformOverride);
-  return VPStrat;
+  return TTI.getVPLegalizationStrategy(VPI);
 }
 
 VPExpansionDetails

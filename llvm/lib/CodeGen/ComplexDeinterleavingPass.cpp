@@ -60,6 +60,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "llvm/CodeGen/ComplexDeinterleavingPass.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/ADT/AllocatorList.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -80,10 +81,7 @@ using namespace PatternMatch;
 
 #define DEBUG_TYPE "complex-deinterleaving"
 
-static cl::opt<bool> ComplexDeinterleavingEnabled(
-    "enable-complex-deinterleaving",
-    cl::desc("Enable generation of complex instructions"), cl::init(true),
-    cl::Hidden);
+static constexpr bool ComplexDeinterleavingEnabled = true;
 
 /// Checks the given mask, and determines whether said mask is interleaving.
 ///

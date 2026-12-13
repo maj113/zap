@@ -48,21 +48,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "pre-isel-intrinsic-lowering"
 
-/// Threshold to leave statically sized memory intrinsic calls. Calls of known
-/// size larger than this will be expanded by the pass. Calls of unknown or
-/// lower size will be left for expansion in codegen.
-static cl::opt<int64_t> MemIntrinsicExpandSizeThresholdOpt(
-    "mem-intrinsic-expand-size",
-    cl::desc("Set minimum mem intrinsic size to expand in IR"), cl::init(-1),
-    cl::Hidden);
-
-/// Maximum bound of a memset with non-constant length for it to be expanded
-/// inline. Overrides TargetTransformInfo::getMaxBoundedMemSetInlineSize.
-static cl::opt<uint64_t> BoundedMemSetInlineSizeOpt(
-    "bounded-memset-inline-size",
-    cl::desc("Set maximum bound of a variable-length memset to expand inline"),
-    cl::Hidden);
-
 namespace {
 
 struct PreISelIntrinsicLowering {
@@ -180,9 +165,7 @@ bool PreISelIntrinsicLowering::shouldExpandMemIntrinsicWithSize(
   ConstantInt *CI = dyn_cast<ConstantInt>(Size);
   if (!CI)
     return true;
-  uint64_t Threshold = MemIntrinsicExpandSizeThresholdOpt.getNumOccurrences()
-                           ? MemIntrinsicExpandSizeThresholdOpt
-                           : TTI.getMaxMemIntrinsicInlineSizeThreshold();
+  uint64_t Threshold = TTI.getMaxMemIntrinsicInlineSizeThreshold();
   uint64_t SizeVal = CI->getZExtValue();
 
   // Treat a threshold of 0 as a special case to force expansion of all
@@ -224,9 +207,7 @@ bool PreISelIntrinsicLowering::tryExpandBoundedMemSet(
   if (isa<Constant>(Len) || Memset->isVolatile() || F->hasOptNone() ||
       F->hasMinSize())
     return false;
-  uint64_t Threshold = BoundedMemSetInlineSizeOpt.getNumOccurrences()
-                           ? BoundedMemSetInlineSizeOpt
-                           : TTI.getMaxBoundedMemSetInlineSize();
+  uint64_t Threshold = TTI.getMaxBoundedMemSetInlineSize();
   if (!Threshold)
     return false;
 
