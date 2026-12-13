@@ -12,6 +12,7 @@
 
 #include "llvm/CodeGen/TargetLowering.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
 #include "llvm/CodeGen/CallingConvLower.h"
@@ -33,7 +34,6 @@
 #include "llvm/Support/KnownBits.h"
 #include "llvm/Support/MathExtras.h"
 #include "llvm/Target/TargetMachine.h"
-#include <cctype>
 #include <deque>
 #include <list>
 using namespace llvm;
@@ -6357,14 +6357,17 @@ TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *RI,
 /// "4".
 bool TargetLowering::AsmOperandInfo::isMatchingInputConstraint() const {
   assert(!ConstraintCode.empty() && "No known constraint!");
-  return isdigit(static_cast<unsigned char>(ConstraintCode[0]));
+  return isDigit(ConstraintCode[0]);
 }
 
 /// If this is an input matching constraint, this method returns the output
 /// operand it matches.
 unsigned TargetLowering::AsmOperandInfo::getMatchedOperand() const {
   assert(!ConstraintCode.empty() && "No known constraint!");
-  return atoi(ConstraintCode.c_str());
+  // A matching constraint's code is its digits.
+  unsigned Operand = 0;
+  (void)StringRef(ConstraintCode).getAsInteger(10, Operand);
+  return Operand;
 }
 
 /// Split up the constraint string from the inline assembly value into the
