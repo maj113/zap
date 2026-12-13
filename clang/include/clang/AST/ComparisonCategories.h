@@ -57,9 +57,10 @@ inline ComparisonCategoryType commonComparisonType(ComparisonCategoryType A,
 }
 
 /// Get the comparison category that should be used when comparing values of
-/// type \c T.
-std::optional<ComparisonCategoryType>
-getComparisonCategoryForBuiltinCmp(QualType T);
+/// type \c T: store it in \p Category and return true, or return false if
+/// builtin comparison does not apply.
+bool getComparisonCategoryForBuiltinCmp(QualType T,
+                                        ComparisonCategoryType &Category);
 
 /// An enumeration representing the possible results of a three-way
 /// comparison. These values map onto instances of comparison category types

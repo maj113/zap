@@ -2619,9 +2619,6 @@ public:
   static bool classof(const Decl *D);
   static bool classof(const DeclContext *D) { return true; }
 
-  void dumpLookups(llvm::raw_ostream &OS, bool DumpDecls = false,
-                   bool Deserialize = false) const;
-
 private:
   lookup_result lookupImpl(DeclarationName Name,
                            const DeclContext *OriginalLookupDC) const;

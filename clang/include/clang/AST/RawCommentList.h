@@ -13,8 +13,8 @@
 #include "clang/Basic/SourceLocation.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Support/Allocator.h"
-#include <map>
 
 namespace clang {
 
@@ -165,9 +165,20 @@ public:
   void addComment(const RawComment &RC, const CommentOptions &CommentOpts,
                   llvm::BumpPtrAllocator &Allocator);
 
-  /// \returns A mapping from an offset of the start of the comment to the
-  /// comment itself, or nullptr in case there are no comments in \p File.
-  const std::map<unsigned, RawComment *> *getCommentsInFile(FileID File) const;
+  /// A comment and the file offset of its start.
+  struct OffsetComment {
+    unsigned Offset;
+    RawComment *Comment;
+  };
+  /// The comments of one file, sorted by offset, at most one per offset.
+  using FileComments = SmallVector<OffsetComment, 0>;
+
+  /// \returns The comments in \p File sorted by the offset of their start, or
+  /// nullptr in case there are no comments in \p File.
+  const FileComments *getCommentsInFile(FileID File) const;
+
+  /// Adds \p C at \p Offset in \p File unless a comment starts there already.
+  void insertComment(FileID File, unsigned Offset, RawComment *C);
 
   bool empty() const;
 
@@ -177,8 +188,8 @@ public:
 
 private:
   SourceManager &SourceMgr;
-  // mapping: FileId -> comment begin offset -> comment
-  llvm::DenseMap<FileID, std::map<unsigned, RawComment *>> OrderedComments;
+  // mapping: FileId -> comments sorted by begin offset
+  llvm::DenseMap<FileID, FileComments> OrderedComments;
   mutable llvm::DenseMap<RawComment *, unsigned> CommentBeginLine;
   mutable llvm::DenseMap<RawComment *, unsigned> CommentEndOffset;
 

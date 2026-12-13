@@ -32,8 +32,6 @@ public:
 
   TextNodeDumper &doGetNodeDelegate() { return NodeDumper; }
 
-  void dumpLookups(const DeclContext *DC, bool DumpDecls);
-
   template <typename SpecializationDecl>
   void dumpTemplateDeclSpecialization(const SpecializationDecl *D,
                                       bool DumpExplicitInst, bool DumpRefOnly);

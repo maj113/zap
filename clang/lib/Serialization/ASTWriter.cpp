@@ -3300,7 +3300,7 @@ void ASTWriter::WriteComments(ASTContext &Context) {
   RecordData Record;
   for (const auto &FO : Context.Comments.OrderedComments) {
     for (const auto &OC : FO.second) {
-      const RawComment *I = OC.second;
+      const RawComment *I = OC.Comment;
       Record.clear();
       AddSourceRange(I->getSourceRange(), Record);
       Record.push_back(I->getKind());

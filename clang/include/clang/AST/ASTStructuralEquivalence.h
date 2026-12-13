@@ -17,8 +17,8 @@
 #include "clang/AST/DeclBase.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallVector.h"
 #include <optional>
-#include <queue>
 #include <utility>
 
 namespace clang {
@@ -50,8 +50,10 @@ struct StructuralEquivalenceContext {
   ASTContext &FromCtx, &ToCtx;
 
   // Queue of from-to Decl pairs that are to be checked to determine the final
-  // result of equivalence of a starting Decl pair.
-  std::queue<std::pair<Decl *, Decl *>> DeclsToCheck;
+  // result of equivalence of a starting Decl pair: the pairs from
+  // DeclsToCheckHead on are still to be checked.
+  SmallVector<std::pair<Decl *, Decl *>, 8> DeclsToCheck;
+  unsigned DeclsToCheckHead = 0;
 
   // Set of from-to Decl pairs that are already visited during the check
   // (are in or were once in \c DeclsToCheck) of a starting Decl pair.
