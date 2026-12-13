@@ -1665,13 +1665,3 @@ void llvm::InvertBranch(CondBrInst *PBI, IRBuilderBase &Builder) {
   PBI->setCondition(NewCond);
   PBI->swapSuccessors();
 }
-
-Printable llvm::printBasicBlock(const BasicBlock *BB) {
-  return Printable([BB](raw_ostream &OS) {
-    if (!BB) {
-      OS << "<nullptr>";
-      return;
-    }
-    BB->printAsOperand(OS);
-  });
-}

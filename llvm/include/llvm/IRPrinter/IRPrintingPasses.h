@@ -24,7 +24,6 @@
 
 namespace llvm {
 class raw_ostream;
-class Function;
 class Module;
 class Pass;
 
@@ -37,26 +36,12 @@ class PrintModulePass : public RequiredPassInfoMixin<PrintModulePass> {
   bool ShouldRenumberMetadata;
 
 public:
-  LLVM_ABI PrintModulePass();
   /// If \p ShouldRenumberMetadata, renumber metadata for canonical assembly
   /// output before printing.
   LLVM_ABI PrintModulePass(raw_ostream &OS, const std::string &Banner = "",
                            bool ShouldPreserveUseListOrder = false,
                            bool ShouldRenumberMetadata = false);
   LLVM_ABI PreservedAnalyses run(Module &M, AnalysisManager<Module> &);
-};
-
-/// Pass (for the new pass manager) for printing a Function as
-/// LLVM's text IR assembly.
-class PrintFunctionPass : public RequiredPassInfoMixin<PrintFunctionPass> {
-  raw_ostream &OS;
-  std::string Banner;
-
-public:
-  LLVM_ABI PrintFunctionPass();
-  LLVM_ABI PrintFunctionPass(raw_ostream &OS, const std::string &Banner = "");
-
-  LLVM_ABI PreservedAnalyses run(Function &F, AnalysisManager<Function> &);
 };
 
 } // namespace llvm

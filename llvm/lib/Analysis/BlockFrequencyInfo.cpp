@@ -152,18 +152,6 @@ void BlockFrequencyInfo::verifyMatch(BlockFrequencyInfo &Other) const {
     BFI->verifyMatch(*Other.BFI);
 }
 
-Printable llvm::printBlockFreq(const BlockFrequencyInfo &BFI,
-                               BlockFrequency Freq) {
-  return Printable([&BFI, Freq](raw_ostream &OS) {
-    printRelativeBlockFreq(OS, BFI.getEntryFreq(), Freq);
-  });
-}
-
-Printable llvm::printBlockFreq(const BlockFrequencyInfo &BFI,
-                               const BasicBlock &BB) {
-  return printBlockFreq(BFI, BFI.getBlockFreq(&BB));
-}
-
 INITIALIZE_PASS_BEGIN(BlockFrequencyInfoWrapperPass, "block-freq",
                       "Block Frequency Analysis", true, true)
 INITIALIZE_PASS_DEPENDENCY(BranchProbabilityInfoWrapperPass)

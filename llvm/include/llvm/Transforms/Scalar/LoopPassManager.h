@@ -452,19 +452,6 @@ createFunctionToLoopPassAdaptor<LoopPassManager>(LoopPassManager &&LPM,
   return FunctionToLoopPassAdaptor(PassModelT::create(std::move(LPM)),
                                    UseMemorySSA, LoopNestMode);
 }
-
-/// Pass for printing a loop's contents as textual IR.
-class PrintLoopPass : public RequiredPassInfoMixin<PrintLoopPass> {
-  raw_ostream &OS;
-  std::string Banner;
-
-public:
-  LLVM_ABI PrintLoopPass();
-  LLVM_ABI PrintLoopPass(raw_ostream &OS, const std::string &Banner = "");
-
-  LLVM_ABI PreservedAnalyses run(Loop &L, LoopAnalysisManager &,
-                                 LoopStandardAnalysisResults &, LPMUpdater &);
-};
 }
 
 #endif // LLVM_TRANSFORMS_SCALAR_LOOPPASSMANAGER_H
