@@ -149,20 +149,6 @@ X86MCAsmInfoMicrosoft::X86MCAsmInfoMicrosoft(const Triple &Triple,
   initializeAtSpecifiers(atSpecifiers);
 }
 
-void X86MCAsmInfoMicrosoftMASM::anchor() { }
-
-X86MCAsmInfoMicrosoftMASM::X86MCAsmInfoMicrosoftMASM(
-    const Triple &Triple, const MCTargetOptions &Options)
-    : X86MCAsmInfoMicrosoft(Triple, Options) {
-  DollarIsPC = true;
-  SeparatorString = "\n";
-  CommentString = ";";
-  AllowAdditionalComments = false;
-  AllowQuestionAtStartOfIdentifier = true;
-  AllowDollarAtStartOfIdentifier = true;
-  AllowAtAtStartOfIdentifier = true;
-}
-
 void X86MCAsmInfoGNUCOFF::anchor() { }
 
 X86MCAsmInfoGNUCOFF::X86MCAsmInfoGNUCOFF(const Triple &Triple,
