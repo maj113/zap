@@ -6,17 +6,191 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file provides useful additions to the standard type_traits library.
+// The type traits of the ADT and Support base layer, on the compiler's
+// builtins: the <type_traits> and <utility> subset the base layer uses, under
+// the standard names in namespace llvm, and LLVM's own additions.
 //
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_SUPPORT_TYPE_TRAITS_H
 #define LLVM_SUPPORT_TYPE_TRAITS_H
 
-#include "llvm/Support/Compiler.h"
-#include <type_traits>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
+
+template <typename T, T V> struct integral_constant {
+  static constexpr T value = V;
+  using value_type = T;
+  using type = integral_constant;
+  constexpr operator value_type() const noexcept { return value; }
+  constexpr value_type operator()() const noexcept { return value; }
+};
+template <bool B> using bool_constant = integral_constant<bool, B>;
+using true_type = bool_constant<true>;
+using false_type = bool_constant<false>;
+
+template <bool B, typename T = void> struct enable_if {};
+template <typename T> struct enable_if<true, T> {
+  using type = T;
+};
+template <bool B, typename T = void>
+using enable_if_t = typename enable_if<B, T>::type;
+
+template <bool B, typename T, typename F> struct conditional {
+  using type = T;
+};
+template <typename T, typename F> struct conditional<false, T, F> {
+  using type = F;
+};
+template <bool B, typename T, typename F>
+using conditional_t = typename conditional<B, T, F>::type;
+
+template <typename...> using void_t = void;
+
+template <typename T> using remove_reference_t = __remove_reference_t(T);
+template <typename T> using remove_cv_t = __remove_cv(T);
+template <typename T> using remove_const_t = __remove_const(T);
+template <typename T> using remove_pointer_t = __remove_pointer(T);
+template <typename T> using add_pointer_t = __add_pointer(T);
+template <typename T> using decay_t = __decay(T);
+template <typename T> using make_unsigned_t = __make_unsigned(T);
+template <typename T> using make_signed_t = __make_signed(T);
+template <typename T> using underlying_type_t = __underlying_type(T);
+
+template <typename T> struct remove_cvref {
+  using type = __remove_cvref(T);
+};
+template <typename T> using remove_cvref_t = __remove_cvref(T);
+
+template <typename T> struct type_identity {
+  using type = T;
+};
+/// A non-deduced context, as std::type_identity_t.
+template <typename T> using type_identity_t = typename type_identity<T>::type;
+
+template <typename T, typename U>
+inline constexpr bool is_same_v = __is_same(T, U);
+template <typename T, typename U>
+struct is_same : bool_constant<__is_same(T, U)> {};
+template <typename T> inline constexpr bool is_void_v = __is_void(T);
+template <typename T> inline constexpr bool is_integral_v = __is_integral(T);
+template <typename T>
+inline constexpr bool is_floating_point_v = __is_floating_point(T);
+template <typename T>
+inline constexpr bool is_arithmetic_v = __is_arithmetic(T);
+template <typename T> inline constexpr bool is_signed_v = __is_signed(T);
+template <typename T> inline constexpr bool is_unsigned_v = __is_unsigned(T);
+template <typename T> inline constexpr bool is_pointer_v = __is_pointer(T);
+template <typename T> inline constexpr bool is_reference_v = __is_reference(T);
+template <typename T>
+inline constexpr bool is_lvalue_reference_v = __is_lvalue_reference(T);
+template <typename T> inline constexpr bool is_const_v = __is_const(T);
+template <typename T> inline constexpr bool is_array_v = __is_array(T);
+template <typename T> inline constexpr bool is_function_v = __is_function(T);
+template <typename T> inline constexpr bool is_enum_v = __is_enum(T);
+template <typename T> inline constexpr bool is_class_v = __is_class(T);
+template <typename T> inline constexpr bool is_empty_v = __is_empty(T);
+template <typename T>
+inline constexpr bool is_polymorphic_v = __is_polymorphic(T);
+template <typename T> inline constexpr bool is_scalar_v = __is_scalar(T);
+template <typename B, typename D>
+inline constexpr bool is_base_of_v = __is_base_of(B, D);
+template <typename From, typename To>
+inline constexpr bool is_convertible_v = __is_convertible(From, To);
+template <typename T, typename... Args>
+inline constexpr bool is_constructible_v = __is_constructible(T, Args...);
+template <typename T, typename U>
+inline constexpr bool is_assignable_v = __is_assignable(T, U);
+template <typename T>
+inline constexpr bool is_trivially_copyable_v = __is_trivially_copyable(T);
+template <typename T>
+inline constexpr bool is_trivially_destructible_v =
+    __is_trivially_destructible(T);
+template <typename T>
+inline constexpr bool is_trivially_default_constructible_v =
+    __is_trivially_constructible(T);
+template <typename T>
+inline constexpr bool is_trivially_copy_constructible_v =
+    __is_trivially_constructible(T, const T &);
+template <typename T>
+inline constexpr bool is_trivially_move_constructible_v =
+    __is_trivially_constructible(T, T &&);
+template <typename T>
+inline constexpr bool is_trivially_copy_assignable_v =
+    __is_trivially_assignable(T &, const T &);
+template <typename T>
+inline constexpr bool is_trivially_move_assignable_v =
+    __is_trivially_assignable(T &, T &&);
+
+/// Declared only, for unevaluated operands, as std::declval.
+template <typename T> __add_rvalue_reference(T) declval() noexcept;
+
+template <typename T, T... Ints> struct integer_sequence {
+  using value_type = T;
+  static constexpr size_t size() noexcept { return sizeof...(Ints); }
+};
+template <size_t... Ints> using index_sequence = integer_sequence<size_t, Ints...>;
+template <typename T, T N>
+using make_integer_sequence = __make_integer_seq<integer_sequence, T, N>;
+template <size_t N>
+using make_index_sequence = make_integer_sequence<size_t, N>;
+template <typename... Ts>
+using index_sequence_for = make_index_sequence<sizeof...(Ts)>;
+
+namespace detail {
+/// A std::pair or a type like it: an instance of a two-parameter template
+/// whose first_type and second_type are its arguments.
+template <typename P, typename = void> inline constexpr bool IsPair = false;
+template <template <typename, typename> class Tmpl, typename A, typename B>
+inline constexpr bool
+    IsPair<Tmpl<A, B>,
+           enable_if_t<is_same_v<typename Tmpl<A, B>::first_type, A> &&
+                       is_same_v<typename Tmpl<A, B>::second_type, B>>> = true;
+/// A std::tuple or a type like it: an instance of a template of types whose
+/// std::tuple_size (the structured binding protocol) is its number of
+/// arguments, and not a pair. get<I>(T) finds its elements.
+template <typename T, typename = void> inline constexpr bool IsTuple = false;
+template <template <typename...> class Tmpl, typename... Ts>
+inline constexpr bool
+    IsTuple<Tmpl<Ts...>, void_t<decltype(sizeof(std::tuple_size<Tmpl<Ts...>>))>> =
+        std::tuple_size<Tmpl<Ts...>>::value == sizeof...(Ts) &&
+        !IsPair<Tmpl<Ts...>>;
+
+/// A std::optional or a type like it: value_type, has_value(), value_or()
+/// and reset().
+template <typename T, typename = void> inline constexpr bool IsOptional = false;
+template <typename T>
+inline constexpr bool IsOptional<
+    T, void_t<typename T::value_type, decltype(declval<const T &>().has_value()),
+              decltype(declval<const T &>().value_or(
+                  declval<typename T::value_type>())),
+              decltype(declval<T &>().reset())>> = true;
+
+/// Declared only, so that get<I>(Tuple) is a call that finds the tuple's get
+/// by argument-dependent lookup.
+template <size_t I> void get() = delete;
+} // end namespace detail
+
+namespace detail {
+template <class, template <class...> class Op, class... Args> struct detector {
+  using value_t = false_type;
+};
+template <template <class...> class Op, class... Args>
+struct detector<void_t<Op<Args...>>, Op, Args...> {
+  using value_t = true_type;
+};
+} // end namespace detail
+
+/// Detects if a given trait holds for some set of arguments 'Args'.
+/// For example, the given trait could be used to detect if a given type
+/// has a copy assignment operator:
+///   template<class T>
+///   using has_copy_assign_t = decltype(llvm::declval<T&>()
+///                                                 = llvm::declval<const T&>());
+///   bool fooHasCopyAssign = is_detected<has_copy_assign_t, FooClass>::value;
+template <template <class...> class Op, class... Args>
+using is_detected = typename detail::detector<void, Op, Args...>::value_t;
 
 /// Metafunction that determines whether the given type is either an
 /// integral type or an enumeration type, including enum classes.
@@ -26,33 +200,31 @@ namespace llvm {
 /// Also note that enum classes aren't implicitly convertible to integral types,
 /// the value may therefore need to be explicitly converted before being used.
 template <typename T> class is_integral_or_enum {
-  using UnderlyingT = std::remove_reference_t<T>;
+  using UnderlyingT = remove_reference_t<T>;
 
 public:
   static const bool value =
-      !std::is_class_v<UnderlyingT> && // Filter conversion operators.
-      !std::is_pointer_v<UnderlyingT> &&
-      !std::is_floating_point_v<UnderlyingT> &&
-      (std::is_enum_v<UnderlyingT> ||
-       std::is_convertible_v<UnderlyingT, unsigned long long>);
+      !__is_class(UnderlyingT) && // Filter conversion operators.
+      !__is_pointer(UnderlyingT) && !__is_floating_point(UnderlyingT) &&
+      (__is_enum(UnderlyingT) ||
+       __is_convertible(UnderlyingT, unsigned long long));
 };
 
 /// If T is a pointer, just return it. If it is not, return T&.
 template <typename T> struct add_lvalue_reference_if_not_pointer {
-  using type = std::conditional_t<std::is_pointer_v<T>, T, T &>;
+  using type = conditional_t<__is_pointer(T), T, T &>;
 };
 
 /// If T is a pointer to X, return a pointer to const X. If it is not,
 /// return const T.
 template <typename T> struct add_const_past_pointer {
-  using type = std::conditional_t<std::is_pointer_v<T>,
-                                  const std::remove_pointer_t<T> *, const T>;
+  using type =
+      conditional_t<__is_pointer(T), const remove_pointer_t<T> *, const T>;
 };
 
 template <typename T> struct const_pointer_or_const_ref {
-  using type =
-      std::conditional_t<std::is_pointer_v<T>,
-                         typename add_const_past_pointer<T>::type, const T &>;
+  using type = conditional_t<__is_pointer(T),
+                             typename add_const_past_pointer<T>::type, const T &>;
 };
 
 } // namespace llvm

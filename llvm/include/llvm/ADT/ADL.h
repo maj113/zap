@@ -9,9 +9,7 @@
 #ifndef LLVM_ADT_ADL_H
 #define LLVM_ADT_ADL_H
 
-#include <type_traits>
-#include <iterator>
-#include <utility>
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -21,53 +19,77 @@ template <typename T, T> struct SameType;
 
 namespace adl_detail {
 
-using std::begin;
+// What std::begin and the other std:: range accessors do: the member function,
+// called on a const lvalue when the range is an rvalue (std::begin takes
+// `C &` or `const C &`), or on an array its bounds; otherwise the function
+// argument-dependent lookup finds.
+template <typename RangeT>
+using MemberRange = conditional_t<is_lvalue_reference_v<RangeT>, RangeT,
+                                  const remove_reference_t<RangeT> &>;
 
 template <typename RangeT>
-constexpr auto begin_impl(RangeT &&range)
-    -> decltype(begin(std::forward<RangeT>(range))) {
-  return begin(std::forward<RangeT>(range));
+constexpr auto begin_impl(RangeT &&range, int)
+    -> decltype(static_cast<MemberRange<RangeT>>(range).begin()) {
+  return static_cast<MemberRange<RangeT>>(range).begin();
 }
-
-using std::end;
+template <typename T, size_t N> constexpr T *begin_impl(T (&range)[N], int) {
+  return range;
+}
+template <typename RangeT>
+constexpr auto begin_impl(RangeT &&range, long)
+    -> decltype(begin(static_cast<RangeT &&>(range))) {
+  return begin(static_cast<RangeT &&>(range));
+}
 
 template <typename RangeT>
-constexpr auto end_impl(RangeT &&range)
-    -> decltype(end(std::forward<RangeT>(range))) {
-  return end(std::forward<RangeT>(range));
+constexpr auto end_impl(RangeT &&range, int)
+    -> decltype(static_cast<MemberRange<RangeT>>(range).end()) {
+  return static_cast<MemberRange<RangeT>>(range).end();
 }
-
-using std::rbegin;
+template <typename T, size_t N> constexpr T *end_impl(T (&range)[N], int) {
+  return range + N;
+}
+template <typename RangeT>
+constexpr auto end_impl(RangeT &&range, long)
+    -> decltype(end(static_cast<RangeT &&>(range))) {
+  return end(static_cast<RangeT &&>(range));
+}
 
 template <typename RangeT>
-constexpr auto rbegin_impl(RangeT &&range)
-    -> decltype(rbegin(std::forward<RangeT>(range))) {
-  return rbegin(std::forward<RangeT>(range));
+constexpr auto rbegin_impl(RangeT &&range, int)
+    -> decltype(static_cast<MemberRange<RangeT>>(range).rbegin()) {
+  return static_cast<MemberRange<RangeT>>(range).rbegin();
 }
-
-using std::rend;
+template <typename RangeT>
+constexpr auto rbegin_impl(RangeT &&range, long)
+    -> decltype(rbegin(static_cast<RangeT &&>(range))) {
+  return rbegin(static_cast<RangeT &&>(range));
+}
 
 template <typename RangeT>
-constexpr auto rend_impl(RangeT &&range)
-    -> decltype(rend(std::forward<RangeT>(range))) {
-  return rend(std::forward<RangeT>(range));
+constexpr auto rend_impl(RangeT &&range, int)
+    -> decltype(static_cast<MemberRange<RangeT>>(range).rend()) {
+  return static_cast<MemberRange<RangeT>>(range).rend();
 }
-
-using std::swap;
-
-template <typename T>
-constexpr void swap_impl(T &&lhs,
-                         T &&rhs) noexcept(noexcept(swap(std::declval<T>(),
-                                                         std::declval<T>()))) {
-  swap(std::forward<T>(lhs), std::forward<T>(rhs));
+template <typename RangeT>
+constexpr auto rend_impl(RangeT &&range, long)
+    -> decltype(rend(static_cast<RangeT &&>(range))) {
+  return rend(static_cast<RangeT &&>(range));
 }
-
-using std::size;
 
 template <typename RangeT>
-constexpr auto size_impl(RangeT &&range)
-    -> decltype(size(std::forward<RangeT>(range))) {
-  return size(std::forward<RangeT>(range));
+constexpr auto size_impl(RangeT &&range, int)
+    -> decltype(static_cast<MemberRange<RangeT>>(range).size()) {
+  return static_cast<MemberRange<RangeT>>(range).size();
+}
+template <typename T, size_t N>
+constexpr size_t size_impl(T (&)[N], int) {
+  return N;
+}
+template <typename RangeT>
+constexpr auto size_impl(RangeT &&range, long)
+    -> decltype(size(static_cast<RangeT &&>(range))) {
+  return size(static_cast<RangeT &&>(range));
 }
 
 } // end namespace adl_detail
@@ -76,58 +98,50 @@ constexpr auto size_impl(RangeT &&range)
 /// function found through Argument-Dependent Lookup (ADL).
 template <typename RangeT>
 constexpr auto adl_begin(RangeT &&range)
-    -> decltype(adl_detail::begin_impl(std::forward<RangeT>(range))) {
-  return adl_detail::begin_impl(std::forward<RangeT>(range));
+    -> decltype(adl_detail::begin_impl(static_cast<RangeT &&>(range), 0)) {
+  return adl_detail::begin_impl(static_cast<RangeT &&>(range), 0);
 }
 
 /// Returns the end iterator to \p range using `std::end` and
 /// functions found through Argument-Dependent Lookup (ADL).
 template <typename RangeT>
 constexpr auto adl_end(RangeT &&range)
-    -> decltype(adl_detail::end_impl(std::forward<RangeT>(range))) {
-  return adl_detail::end_impl(std::forward<RangeT>(range));
+    -> decltype(adl_detail::end_impl(static_cast<RangeT &&>(range), 0)) {
+  return adl_detail::end_impl(static_cast<RangeT &&>(range), 0);
 }
 
 /// Returns the reverse-begin iterator to \p range using `std::rbegin` and
 /// function found through Argument-Dependent Lookup (ADL).
 template <typename RangeT>
 constexpr auto adl_rbegin(RangeT &&range)
-    -> decltype(adl_detail::rbegin_impl(std::forward<RangeT>(range))) {
-  return adl_detail::rbegin_impl(std::forward<RangeT>(range));
+    -> decltype(adl_detail::rbegin_impl(static_cast<RangeT &&>(range), 0)) {
+  return adl_detail::rbegin_impl(static_cast<RangeT &&>(range), 0);
 }
 
 /// Returns the reverse-end iterator to \p range using `std::rend` and
 /// functions found through Argument-Dependent Lookup (ADL).
 template <typename RangeT>
 constexpr auto adl_rend(RangeT &&range)
-    -> decltype(adl_detail::rend_impl(std::forward<RangeT>(range))) {
-  return adl_detail::rend_impl(std::forward<RangeT>(range));
-}
-
-/// Swaps \p lhs with \p rhs using `std::swap` and functions found through
-/// Argument-Dependent Lookup (ADL).
-template <typename T>
-constexpr void adl_swap(T &&lhs, T &&rhs) noexcept(
-    noexcept(adl_detail::swap_impl(std::declval<T>(), std::declval<T>()))) {
-  adl_detail::swap_impl(std::forward<T>(lhs), std::forward<T>(rhs));
+    -> decltype(adl_detail::rend_impl(static_cast<RangeT &&>(range), 0)) {
+  return adl_detail::rend_impl(static_cast<RangeT &&>(range), 0);
 }
 
 /// Returns the size of \p range using `std::size` and functions found through
 /// Argument-Dependent Lookup (ADL).
 template <typename RangeT>
 constexpr auto adl_size(RangeT &&range)
-    -> decltype(adl_detail::size_impl(std::forward<RangeT>(range))) {
-  return adl_detail::size_impl(std::forward<RangeT>(range));
+    -> decltype(adl_detail::size_impl(static_cast<RangeT &&>(range), 0)) {
+  return adl_detail::size_impl(static_cast<RangeT &&>(range), 0);
 }
 
 namespace detail {
 
 template <typename RangeT>
-using IterOfRange = decltype(adl_begin(std::declval<RangeT &>()));
+using IterOfRange = decltype(adl_begin(declval<RangeT &>()));
 
 template <typename RangeT>
 using ValueOfRange =
-    std::remove_reference_t<decltype(*adl_begin(std::declval<RangeT &>()))>;
+    remove_reference_t<decltype(*adl_begin(declval<RangeT &>()))>;
 
 } // namespace detail
 } // namespace llvm

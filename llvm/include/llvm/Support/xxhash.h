@@ -36,8 +36,7 @@
 #define LLVM_SUPPORT_XXHASH_H
 
 #include "llvm/Support/Compiler.h"
-#include <cstddef>
-#include <cstdint>
+#include "llvm/Support/Freestanding.h"
 
 namespace llvm {
 

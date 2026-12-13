@@ -15,12 +15,9 @@
 #ifndef LLVM_ADT_STLFUNCTIONALEXTRAS_H
 #define LLVM_ADT_STLFUNCTIONALEXTRAS_H
 
-#include "llvm/ADT/STLForwardCompat.h"
 #include "llvm/Support/Compiler.h"
-
-#include <cstdint>
-#include <type_traits>
-#include <utility>
+#include "llvm/Support/Freestanding.h"
+#include "llvm/Support/type_traits.h"
 
 namespace llvm {
 
@@ -44,29 +41,29 @@ class LLVM_GSL_POINTER function_ref<Ret(Params...)> {
   template<typename Callable>
   static Ret callback_fn(intptr_t callable, Params ...params) {
     return (*reinterpret_cast<Callable*>(callable))(
-        std::forward<Params>(params)...);
+        static_cast<Params &&>(params)...);
   }
 
 public:
   function_ref() = default;
-  function_ref(std::nullptr_t) {}
+  function_ref(decltype(nullptr)) {}
 
   template <typename Callable>
   function_ref(
       Callable &&callable LLVM_LIFETIME_BOUND,
       // This is not the copy-constructor.
-      std::enable_if_t<!std::is_same<remove_cvref_t<Callable>,
+      enable_if_t<!is_same<remove_cvref_t<Callable>,
                                      function_ref>::value> * = nullptr,
       // Functor must be callable and return a suitable type.
-      std::enable_if_t<std::is_void<Ret>::value ||
-                       std::is_convertible<decltype(std::declval<Callable>()(
-                                               std::declval<Params>()...)),
-                                           Ret>::value> * = nullptr)
-      : callback(callback_fn<std::remove_reference_t<Callable>>),
+      enable_if_t<is_void_v<Ret> ||
+                  is_convertible_v<decltype(declval<Callable>()(
+                                       declval<Params>()...)),
+                                   Ret>> * = nullptr)
+      : callback(callback_fn<remove_reference_t<Callable>>),
         callable(reinterpret_cast<intptr_t>(&callable)) {}
 
   Ret operator()(Params ...params) const {
-    return callback(callable, std::forward<Params>(params)...);
+    return callback(callable, static_cast<Params &&>(params)...);
   }
 
   explicit operator bool() const { return callback; }
