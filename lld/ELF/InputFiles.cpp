@@ -779,7 +779,7 @@ void ObjFile<ELFT>::initializeSections(bool ignoreComdats,
       if (auto *ms = dyn_cast<MergeInputSection>(s)) {
         s = makeThreadLocal<InputSection>(ms->file, ms->name, ms->type,
                                           ms->flags, ms->addralign, ms->entsize,
-                                          ms->contentMaybeDecompress());
+                                          ms->content());
         sections[info] = s;
       }
 
@@ -1126,7 +1126,7 @@ void ObjFile<ELFT>::initializeSymbols(const object::ELFFile<ELFT> &obj) {
 // those reached by an inner relocation against a SHF_ALLOC section with
 // `isDynDbgRef`; the rest are only needed by debug sections.
 template <class ELFT> void ObjFile<ELFT>::initDynDbgSymbols() {
-  MemoryBufferRef dbgMb(toStringRef(dynDbgSec->contentMaybeDecompress()),
+  MemoryBufferRef dbgMb(toStringRef(dynDbgSec->content()),
                         mb.getBufferIdentifier());
   std::unique_ptr<ELFFileBase> efb = createObjFile(ctx, dbgMb);
   // Compare ekind (note ObjFile<ELFT>::classof only tests InputFile::kind()).

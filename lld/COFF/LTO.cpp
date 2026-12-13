@@ -50,11 +50,7 @@ lto::Config BitcodeCompiler::createConfig() {
   c.Options.DataSections = true;
 
   c.RelocModel = Reloc::PIC_;
-#ifndef NDEBUG
-  c.DisableVerify = false;
-#else
   c.DisableVerify = true;
-#endif
   c.DiagHandler = diagnosticHandler;
   c.DwoDir = ctx.config.dwoDir.str();
   c.OptLevel = ctx.config.ltoo;

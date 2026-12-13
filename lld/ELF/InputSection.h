@@ -164,8 +164,6 @@ public:
   LLVM_PREFERRED_TYPE(bool)
   uint8_t nopFiller : 1;
 
-  mutable bool compressed = false;
-
   // Input sections are part of an output section. Special sections
   // like .eh_frame and merge sections are first combined into a
   // synthetic section that is then added to an output section. In all
@@ -201,11 +199,6 @@ public:
 
   ArrayRef<uint8_t> content() const {
     return ArrayRef<uint8_t>(content_, size);
-  }
-  ArrayRef<uint8_t> contentMaybeDecompress() const {
-    if (compressed)
-      decompress();
-    return content();
   }
 
   // The next member in the section group if this section is in a group. This is
@@ -248,16 +241,11 @@ public:
   MutableArrayRef<Relocation> relocs() { return relocations; }
   ArrayRef<Relocation> relocs() const { return relocations; }
 
-  union {
-    // These are modifiers to jump instructions that are necessary when basic
-    // block sections are enabled.  Basic block sections creates opportunities
-    // to relax jump instructions at basic block boundaries after reordering the
-    // basic blocks.
-    JumpInstrMod *jumpInstrMod = nullptr;
-
-    // The compressed content size when `compressed` is true.
-    size_t compressedSize;
-  };
+  // These are modifiers to jump instructions that are necessary when basic
+  // block sections are enabled.  Basic block sections creates opportunities
+  // to relax jump instructions at basic block boundaries after reordering the
+  // basic blocks.
+  JumpInstrMod *jumpInstrMod = nullptr;
 
   // A function compiled with -fsplit-stack calling a function
   // compiled without -fsplit-stack needs its prologue adjusted. Find
@@ -273,8 +261,6 @@ public:
   }
 
 protected:
-  template <typename ELFT> void parseCompressedHeader(Ctx &);
-  void decompress() const;
 };
 
 // SectionPiece represents a piece of splittable section contents.

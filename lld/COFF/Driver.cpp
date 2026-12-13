@@ -979,43 +979,8 @@ void LinkerDriver::createImportLibrary(bool asLib) {
   std::string libName = getImportName(asLib);
   std::string path = getImplibPath();
 
-  if (!ctx.config.incremental) {
-    checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
-                                  /*MinGW=*/false, nativeExports));
-    return;
-  }
-
-  // If the import library already exists, replace it only if the contents
-  // have changed.
-  ErrorOr<std::unique_ptr<MemoryBuffer>> oldBuf = MemoryBuffer::getFile(
-      path, /*IsText=*/false, /*RequiresNullTerminator=*/false);
-  if (!oldBuf) {
-    checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
-                                  /*MinGW=*/false, nativeExports));
-    return;
-  }
-
-  SmallString<128> tmpName;
-  if (std::error_code ec =
-          sys::fs::createUniqueFile(path + ".tmp-%%%%%%%%.lib", tmpName))
-    Fatal(ctx) << "cannot create temporary file for import library " << path
-               << ": " << ec.message();
-
-  if (Error e =
-          writeImportLibrary(libName, tmpName, exports, ctx.config.machine,
-                             /*MinGW=*/false, nativeExports)) {
-    checkError(std::move(e));
-    return;
-  }
-
-  std::unique_ptr<MemoryBuffer> newBuf = check(MemoryBuffer::getFile(
-      tmpName, /*IsText=*/false, /*RequiresNullTerminator=*/false));
-  if ((*oldBuf)->getBuffer() != newBuf->getBuffer()) {
-    oldBuf->reset();
-    checkError(errorCodeToError(sys::fs::rename(tmpName, path)));
-  } else {
-    sys::fs::remove(tmpName);
-  }
+  checkError(writeImportLibrary(libName, path, exports, ctx.config.machine,
+                                /*MinGW=*/false, nativeExports));
 }
 
 void LinkerDriver::enqueueTask(std::function<void()> task) {
@@ -1905,8 +1870,6 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   config->allowBind = args.hasFlag(OPT_allowbind, OPT_no_allowbind, true);
   config->allowIsolation =
       args.hasFlag(OPT_allowisolation, OPT_no_allowisolation, true);
-  config->incremental =
-      args.hasFlag(OPT_incremental, OPT_no_incremental, false);
   config->integrityCheck =
       args.hasFlag(OPT_integritycheck, OPT_no_integritycheck, false);
   config->cetCompat = args.hasFlag(OPT_cetcompat, OPT_no_cetcompat, false);

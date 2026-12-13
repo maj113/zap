@@ -407,7 +407,7 @@ void X86_64::relaxCFIJumpTables() const {
         auto *slice = make<InputSection>(
             sec->file, sec->name, sec->type, sec->flags, sec->entsize,
             sec->entsize,
-            sec->contentMaybeDecompress().slice(begin, end - begin));
+            sec->content().slice(begin, end - begin));
         for (const Relocation &r : ArrayRef<Relocation>(rbegin, rend)) {
           slice->relocations.push_back(
               Relocation{r.expr, r.type, r.offset - begin, r.addend, r.sym});
@@ -1529,7 +1529,7 @@ static std::optional<uint64_t> getControlTransferAddend(InputSection &is,
 
 static std::pair<Relocation *, uint64_t>
 getBranchInfoAtTarget(InputSection &is, uint64_t offset) {
-  auto content = is.contentMaybeDecompress();
+  auto content = is.content();
   if (content.size() > offset && content[offset] == 0xe9) { // JMP immediate
     auto *i = llvm::partition_point(
         is.relocations, [&](Relocation &r) { return r.offset < offset + 1; });

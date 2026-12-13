@@ -103,17 +103,6 @@ void elf::reportRangeError(Ctx &ctx, uint8_t *loc, const Relocation &rel,
             "of debug sections";
 }
 
-void elf::reportRangeError(Ctx &ctx, uint8_t *loc, int64_t v, int n,
-                           const Symbol &sym, const Twine &msg) {
-  auto diag = Err(ctx);
-  diag << getErrorPlace(ctx, loc).loc << msg << " is out of range: " << v
-       << " is not in [" << llvm::minIntN(n) << ", " << llvm::maxIntN(n) << "]";
-  if (!sym.getName().empty()) {
-    diag << "; references '" << &sym << '\'';
-    printDefinedLocation(diag, sym);
-  }
-}
-
 // True if non-preemptable symbol always has the same value regardless of where
 // the DSO is loaded.
 bool elf::isAbsolute(const Symbol &sym) {
@@ -601,7 +590,7 @@ static void reportUndefinedSymbol(Ctx &ctx, const UndefinedDiag &undef,
   if (undef.isWarning)
     Warn(ctx) << msg.str();
   else
-    ctx.e.error(msg.str(), ErrorTag::SymbolNotFound, {sym.getName()});
+    ctx.e.error(msg.str());
 }
 
 void elf::reportUndefinedSymbols(Ctx &ctx) {

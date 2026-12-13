@@ -23,7 +23,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/CodeGen.h"
 #include "llvm/Support/Compiler.h"
-#include "llvm/Support/Compression.h"
 #include "llvm/Support/Endian.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/GlobPattern.h"
@@ -91,9 +90,6 @@ enum class BsymbolicKind { None, NonWeakFunctions, Functions, NonWeak, All };
 
 // For --build-id.
 enum class BuildIdKind { None, Fast, Md5, Sha1, Hexstring, Uuid };
-
-// For --call-graph-profile-sort={none,hfsort,cdsort}.
-enum class CGProfileSortKind { None, Hfsort, Cdsort };
 
 // For --discard-{all,locals,none}.
 enum class DiscardPolicy { Default, All, Locals, None };
@@ -241,7 +237,6 @@ struct Config {
   llvm::StringRef outputFile;
   llvm::StringRef progName;
   llvm::StringRef printArchiveStats;
-  llvm::StringRef printSymbolOrder;
   llvm::StringRef soName;
   llvm::StringRef sysroot;
   llvm::StringRef whyExtract;
@@ -273,7 +268,8 @@ struct Config {
   bool androidPackDynRelocs = false;
   bool asNeeded = false;
   BsymbolicKind bsymbolic = BsymbolicKind::None;
-  CGProfileSortKind callGraphProfileSort;
+  // --call-graph-profile-sort=cdsort (default), not none.
+  bool callGraphProfileSort;
   llvm::StringRef irpgoProfilePath;
   bool bpStartupFunctionSort = false;
   bool bpCompressionSortStartupFunctions = false;
@@ -283,11 +279,6 @@ struct Config {
   bool bpVerboseSectionOrderer = false;
   bool branchToBranch = false;
   bool checkSections;
-  bool checkDynamicRelocs;
-  std::optional<llvm::DebugCompressionType> compressDebugSections;
-  llvm::SmallVector<
-      std::tuple<llvm::GlobPattern, llvm::DebugCompressionType, unsigned>, 0>
-      compressSections;
   bool cref;
   llvm::SmallVector<std::pair<llvm::GlobPattern, uint64_t>, 0>
       deadRelocInNonAlloc;
@@ -328,7 +319,6 @@ struct Config {
   llvm::StringRef printGcSections;
   bool printIcfSections;
   bool printMemoryUsage;
-  std::optional<uint64_t> randomizeSectionPadding;
   bool rejectMismatch;
   bool relax;
   bool relocatable;
@@ -336,7 +326,6 @@ struct Config {
   bool relrGlibc = false;
   bool relrPackDynRelocs = false;
   llvm::DenseSet<llvm::StringRef> saveTempsArgs;
-  llvm::SmallVector<std::pair<llvm::GlobPattern, uint32_t>, 0> shuffleSections;
   bool singleRoRx;
   bool singleXoRx;
   bool shared;

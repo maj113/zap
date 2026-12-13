@@ -292,7 +292,7 @@ set(GENERIC_SOURCES
   clear_cache.c
 )
 
-# These files are used on 32-bit and 64-bit x86.
+# These files are used on x86-64.
 set(x86_ARCH_SOURCES
   cpu_model/x86.c
   )

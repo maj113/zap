@@ -1207,11 +1207,6 @@ static bool shouldEmitRelativeMethodLists(const InputArgList &args) {
   return greaterEqMinVersion(minVersion, true);
 }
 
-void SymbolPatterns::clear() {
-  literals.clear();
-  globs.clear();
-}
-
 void SymbolPatterns::insert(StringRef symbolName) {
   Expected<GlobPattern> pattern = GlobPattern::create(symbolName);
   if (!pattern) {
