@@ -2410,8 +2410,8 @@ static void emitGlobalDtorWithTLRegDtor(CodeGenFunction &CGF, const VarDecl &VD,
   llvm::FunctionType *TLRegDtorTy = llvm::FunctionType::get(
       CGF.IntTy, DtorStub->getType(), /*isVarArg=*/false);
 
-  llvm::FunctionCallee TLRegDtor = CGF.CGM.CreateRuntimeFunction(
-      TLRegDtorTy, "__tlregdtor", llvm::AttributeList(), /*Local=*/true);
+  llvm::FunctionCallee TLRegDtor =
+      CGF.CGM.CreateRuntimeFunction(TLRegDtorTy, "__tlregdtor");
   if (llvm::Function *TLRegDtorFn =
           dyn_cast<llvm::Function>(TLRegDtor.getCallee()))
     TLRegDtorFn->setDoesNotThrow();
@@ -2522,8 +2522,7 @@ static llvm::FunctionCallee getDynTlsOnDemandInitFn(CodeGenModule &CGM) {
       FTy, "__dyn_tls_on_demand_init",
       llvm::AttributeList::get(CGM.getLLVMContext(),
                                llvm::AttributeList::FunctionIndex,
-                               llvm::Attribute::NoUnwind),
-      /*Local=*/true);
+                               llvm::Attribute::NoUnwind));
 }
 
 static void emitTlsGuardCheck(CodeGenFunction &CGF, llvm::GlobalValue *TlsGuard,
@@ -2609,8 +2608,7 @@ static llvm::FunctionCallee getInitThreadHeaderFn(CodeGenModule &CGM) {
       FTy, "_Init_thread_header",
       llvm::AttributeList::get(CGM.getLLVMContext(),
                                llvm::AttributeList::FunctionIndex,
-                               llvm::Attribute::NoUnwind),
-      /*Local=*/true);
+                               llvm::Attribute::NoUnwind));
 }
 
 static llvm::FunctionCallee getInitThreadFooterFn(CodeGenModule &CGM) {
@@ -2621,8 +2619,7 @@ static llvm::FunctionCallee getInitThreadFooterFn(CodeGenModule &CGM) {
       FTy, "_Init_thread_footer",
       llvm::AttributeList::get(CGM.getLLVMContext(),
                                llvm::AttributeList::FunctionIndex,
-                               llvm::Attribute::NoUnwind),
-      /*Local=*/true);
+                               llvm::Attribute::NoUnwind));
 }
 
 static llvm::FunctionCallee getInitThreadAbortFn(CodeGenModule &CGM) {
@@ -2633,8 +2630,7 @@ static llvm::FunctionCallee getInitThreadAbortFn(CodeGenModule &CGM) {
       FTy, "_Init_thread_abort",
       llvm::AttributeList::get(CGM.getLLVMContext(),
                                llvm::AttributeList::FunctionIndex,
-                               llvm::Attribute::NoUnwind),
-      /*Local=*/true);
+                               llvm::Attribute::NoUnwind));
 }
 
 namespace {

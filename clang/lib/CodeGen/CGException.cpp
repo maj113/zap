@@ -100,8 +100,7 @@ const EHPersonality &getEHPersonality(CodeGenFunction &CGF) {
 static llvm::FunctionCallee getPersonalityFn(CodeGenModule &CGM,
                                              const EHPersonality &Personality) {
   llvm::FunctionType *FTy = llvm::FunctionType::get(CGM.Int32Ty, true);
-  return CGM.CreateRuntimeFunction(FTy, Personality.PersonalityFn,
-                                   llvm::AttributeList(), /*Local=*/true);
+  return CGM.CreateRuntimeFunction(FTy, Personality.PersonalityFn);
 }
 
 static llvm::Constant *getOpaquePersonalityFn(CodeGenModule &CGM,

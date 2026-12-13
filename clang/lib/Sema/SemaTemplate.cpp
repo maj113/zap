@@ -9291,9 +9291,9 @@ bool Sema::CheckConceptUseInDefinition(NamedDecl *Concept, SourceLocation Loc) {
 
 /// \brief Strips various properties off an implicit instantiation
 /// that has just been explicitly specialized.
-static void StripImplicitInstantiation(NamedDecl *D, bool MinGW) {
-  if (MinGW || (isa<FunctionDecl>(D) &&
-                cast<FunctionDecl>(D)->isFunctionTemplateSpecialization()))
+static void StripImplicitInstantiation(NamedDecl *D) {
+  if (isa<FunctionDecl>(D) &&
+      cast<FunctionDecl>(D)->isFunctionTemplateSpecialization())
     D->dropAttrs<DLLImportAttr, DLLExportAttr>();
 
   if (FunctionDecl *FD = dyn_cast<FunctionDecl>(D))
@@ -9375,8 +9375,7 @@ Sema::CheckSpecializationInstantiationRedecl(SourceLocation NewLoc,
       if (PrevPointOfInstantiation.isInvalid()) {
         // The declaration itself has not actually been instantiated, so it is
         // still okay to specialize it.
-        StripImplicitInstantiation(
-            PrevDecl, Context.getTargetInfo().getTriple().isOSCygMing());
+        StripImplicitInstantiation(PrevDecl);
         return false;
       }
       // Fall through
@@ -10229,10 +10228,8 @@ DeclResult Sema::ActOnExplicitInstantiation(
                                        ? TSK_ExplicitInstantiationDefinition
                                        : TSK_ExplicitInstantiationDeclaration;
 
-  if (TSK == TSK_ExplicitInstantiationDeclaration &&
-      !Context.getTargetInfo().getTriple().isOSCygMing()) {
-    // Check for dllexport class template instantiation declarations,
-    // except for MinGW mode.
+  if (TSK == TSK_ExplicitInstantiationDeclaration) {
+    // Check for dllexport class template instantiation declarations.
     for (const ParsedAttr &AL : Attr) {
       if (AL.getKind() == ParsedAttr::AT_DLLExport) {
         Diag(ExternLoc,
@@ -10294,26 +10291,7 @@ DeclResult Sema::ActOnExplicitInstantiation(
   TemplateSpecializationKind PrevDecl_TSK
     = PrevDecl ? PrevDecl->getTemplateSpecializationKind() : TSK_Undeclared;
 
-  if (TSK == TSK_ExplicitInstantiationDefinition && PrevDecl != nullptr &&
-      Context.getTargetInfo().getTriple().isOSCygMing()) {
-    // Check for dllexport class template instantiation definitions in MinGW
-    // mode, if a previous declaration of the instantiation was seen.
-    for (const ParsedAttr &AL : Attr) {
-      if (AL.getKind() == ParsedAttr::AT_DLLExport) {
-        if (PrevDecl->hasAttr<DLLExportAttr>()) {
-          Diag(AL.getLoc(), diag::warn_attr_dllexport_explicit_inst_def);
-        } else {
-          Diag(AL.getLoc(),
-               diag::warn_attr_dllexport_explicit_inst_def_mismatch);
-          Diag(PrevDecl->getLocation(), diag::note_prev_decl_missing_dllexport);
-        }
-        break;
-      }
-    }
-  }
-
   if (TSK == TSK_ExplicitInstantiationDefinition && PrevDecl &&
-      !Context.getTargetInfo().getTriple().isWindowsGNUEnvironment() &&
       llvm::none_of(Attr, [](const ParsedAttr &AL) {
         return AL.getKind() == ParsedAttr::AT_DLLExport;
       })) {
@@ -10448,11 +10426,9 @@ DeclResult Sema::ActOnExplicitInstantiation(
       // FIXME: Need to notify the ASTMutationListener that we did this.
       Def->setTemplateSpecializationKind(TSK);
 
-      if (!getDLLAttr(Def) && getDLLAttr(Specialization) &&
-          Context.getTargetInfo().shouldDLLImportComdatSymbols()) {
+      if (!getDLLAttr(Def) && getDLLAttr(Specialization)) {
         // An explicit instantiation definition can add a dll attribute to a
-        // template with a previous instantiation declaration. MinGW doesn't
-        // allow this.
+        // template with a previous instantiation declaration.
         auto *A = cast<InheritableAttr>(
             getDLLAttr(Specialization)->clone(getASTContext()));
         A->setInherited(true);
@@ -10465,11 +10441,10 @@ DeclResult Sema::ActOnExplicitInstantiation(
     // TSK_ExplicitInstantiationDefinition
     bool NewlyDLLExported =
         !PreviouslyDLLExported && Specialization->hasAttr<DLLExportAttr>();
-    if (Old_TSK == TSK_ImplicitInstantiation && NewlyDLLExported &&
-        Context.getTargetInfo().shouldDLLImportComdatSymbols()) {
+    if (Old_TSK == TSK_ImplicitInstantiation && NewlyDLLExported) {
       // An explicit instantiation definition can add a dll attribute to a
-      // template with a previous implicit instantiation. MinGW doesn't allow
-      // this. We limit clang to only adding dllexport, to avoid potentially
+      // template with a previous implicit instantiation. We limit clang to
+      // only adding dllexport, to avoid potentially
       // strange codegen behavior. For example, if we extend this conditional
       // to dllimport, and we have a source file calling a method on an
       // implicitly instantiated template class instance and then declaring a
@@ -10481,14 +10456,6 @@ DeclResult Sema::ActOnExplicitInstantiation(
       // attribute to the Specialization; we just need to make it take effect.
       assert(Def == Specialization &&
              "Def and Specialization should match for implicit instantiation");
-      dllExportImportClassTemplateSpecialization(*this, Def);
-    }
-
-    // In MinGW mode, export the template instantiation if the declaration
-    // was marked dllexport.
-    if (PrevDecl_TSK == TSK_ExplicitInstantiationDeclaration &&
-        Context.getTargetInfo().getTriple().isOSCygMing() &&
-        PrevDecl->hasAttr<DLLExportAttr>()) {
       dllExportImportClassTemplateSpecialization(*this, Def);
     }
 

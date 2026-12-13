@@ -785,8 +785,8 @@ ComplexPairTy ComplexExprEmitter::EmitComplexBinOpLibCall(StringRef LibCallName,
       CGF.getCurrentFunctionDecl());
 
   llvm::FunctionType *FTy = CGF.CGM.getTypes().GetFunctionType(FuncInfo);
-  llvm::FunctionCallee Func = CGF.CGM.CreateRuntimeFunction(
-      FTy, LibCallName, llvm::AttributeList(), true);
+  llvm::FunctionCallee Func =
+      CGF.CGM.CreateRuntimeFunction(FTy, LibCallName);
   CGCallee Callee = CGCallee::forDirect(Func, FQTy->getAs<FunctionProtoType>());
 
   llvm::CallBase *Call;

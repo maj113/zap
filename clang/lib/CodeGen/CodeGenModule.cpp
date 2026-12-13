@@ -123,7 +123,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
 
   case llvm::Triple::x86: {
     bool IsDarwinVectorABI = Triple.isOSDarwin();
-    bool IsWin32FloatStructABI = Triple.isOSWindows() && !Triple.isOSCygMing();
+    bool IsWin32FloatStructABI = Triple.isOSWindows();
 
     if (Triple.getOS() == llvm::Triple::Win32) {
       return createWinX86_32TargetCodeGenInfo(
@@ -165,7 +165,7 @@ bool CodeGenModule::shouldUseLLVMABILowering(unsigned CallingConv) const {
     return true;
 
   if (T.getArch() == llvm::Triple::x86_64 && !T.isOSWindows() &&
-      !T.isOSDarwin() && !T.isOSCygMing()) {
+      !T.isOSDarwin()) {
     switch (CallingConv) {
     case llvm::CallingConv::Win64:
     case llvm::CallingConv::X86_RegCall:
@@ -1605,20 +1605,6 @@ static bool shouldAssumeDSOLocal(const CodeGenModule &CGM,
 
   const llvm::Triple &TT = CGM.getTriple();
   const auto &CGOpts = CGM.getCodeGenOpts();
-  if (TT.isOSCygMing()) {
-    // In MinGW, variables without DLLImport can still be automatically
-    // imported from a DLL by the linker; don't mark variables that
-    // potentially could come from another DLL as DSO local.
-
-    // With EmulatedTLS, TLS variables can be autoimported from other DLLs
-    // (and this actually happens in the public interface of libstdc++), so
-    // such variables can't be marked as DSO local. (Native TLS variables
-    // can't be dllimported at all, though.)
-    if (GV->isDeclarationForLinker() && isa<llvm::GlobalVariable>(GV) &&
-        (!GV->isThreadLocal() || CGM.getCodeGenOpts().EmulatedTLS) &&
-        CGOpts.AutoImport)
-      return false;
-  }
 
   // On COFF, don't mark 'extern_weak' symbols as DSO local. If these symbols
   // remain unresolved in the link, they can be resolved to zero, which is
@@ -4574,69 +4560,10 @@ llvm::Constant *CodeGenModule::GetFunctionStart(const ValueDecl *Decl) {
   return llvm::NoCFIValue::get(F);
 }
 
-static const FunctionDecl *
-GetRuntimeFunctionDecl(ASTContext &C, StringRef Name) {
-  TranslationUnitDecl *TUDecl = C.getTranslationUnitDecl();
-  DeclContext *DC = TranslationUnitDecl::castToDeclContext(TUDecl);
-
-  IdentifierInfo &CII = C.Idents.get(Name);
-  for (const auto *Result : DC->lookup(&CII))
-    if (const auto *FD = dyn_cast<FunctionDecl>(Result))
-      return FD;
-
-  if (!C.getLangOpts().CPlusPlus)
-    return nullptr;
-
-  // Demangle the premangled name from getTerminateFn()
-  IdentifierInfo &CXXII =
-      (Name == "_ZSt9terminatev" || Name == "?terminate@@YAXXZ")
-          ? C.Idents.get("terminate")
-          : C.Idents.get(Name);
-
-  for (const auto &N : {"__cxxabiv1", "std"}) {
-    IdentifierInfo &NS = C.Idents.get(N);
-    for (const auto *Result : DC->lookup(&NS)) {
-      const NamespaceDecl *ND = dyn_cast<NamespaceDecl>(Result);
-      if (auto *LSD = dyn_cast<LinkageSpecDecl>(Result))
-        for (const auto *Result : LSD->lookup(&NS))
-          if ((ND = dyn_cast<NamespaceDecl>(Result)))
-            break;
-
-      if (ND)
-        for (const auto *Result : ND->lookup(&CXXII))
-          if (const auto *FD = dyn_cast<FunctionDecl>(Result))
-            return FD;
-    }
-  }
-
-  return nullptr;
-}
-
-static void setWindowsItaniumDLLImport(CodeGenModule &CGM, bool Local,
-                                       llvm::Function *F, StringRef Name) {
-  // In Windows Itanium environments, try to mark runtime functions
-  // dllimport. For Mingw and MSVC, don't. We don't really know if the user
-  // will link their standard library statically or dynamically. Marking
-  // functions imported when they are not imported can cause linker errors
-  // and warnings.
-  if (!Local && CGM.getTriple().isWindowsItaniumEnvironment() &&
-      !CGM.getCodeGenOpts().LTOVisibilityPublicStd) {
-    const FunctionDecl *FD = GetRuntimeFunctionDecl(CGM.getContext(), Name);
-    if (!FD || FD->hasAttr<DLLImportAttr>()) {
-      F->setDLLStorageClass(llvm::GlobalValue::DLLImportStorageClass);
-      F->setLinkage(llvm::GlobalValue::ExternalLinkage);
-    }
-  }
-}
-
-llvm::FunctionCallee CodeGenModule::CreateRuntimeFunction(
-    QualType ReturnTy, ArrayRef<QualType> ArgTys, StringRef Name,
-    llvm::AttributeList ExtraAttrs, bool Local, bool AssumeConvergent) {
-  if (AssumeConvergent) {
-    ExtraAttrs =
-        ExtraAttrs.addFnAttribute(VMContext, llvm::Attribute::Convergent);
-  }
-
+llvm::FunctionCallee
+CodeGenModule::CreateRuntimeFunction(QualType ReturnTy,
+                                     ArrayRef<QualType> ArgTys, StringRef Name,
+                                     llvm::AttributeList ExtraAttrs) {
   QualType FTy = Context.getFunctionType(ReturnTy, ArgTys,
                                          FunctionProtoType::ExtProtoInfo());
   const CGFunctionInfo &Info = getTypes().arrangeFreeFunctionType(
@@ -4651,7 +4578,6 @@ llvm::FunctionCallee CodeGenModule::CreateRuntimeFunction(
       SetLLVMFunctionAttributes(GlobalDecl(), Info, F, /*IsThunk*/ false);
       // FIXME: Set calling-conv properly in ExtProtoInfo
       F->setCallingConv(getRuntimeCC());
-      setWindowsItaniumDLLImport(*this, Local, F, Name);
       setDSOLocal(F);
     }
   }
@@ -4662,13 +4588,7 @@ llvm::FunctionCallee CodeGenModule::CreateRuntimeFunction(
 /// type and name.
 llvm::FunctionCallee
 CodeGenModule::CreateRuntimeFunction(llvm::FunctionType *FTy, StringRef Name,
-                                     llvm::AttributeList ExtraAttrs, bool Local,
-                                     bool AssumeConvergent) {
-  if (AssumeConvergent) {
-    ExtraAttrs =
-        ExtraAttrs.addFnAttribute(VMContext, llvm::Attribute::Convergent);
-  }
-
+                                     llvm::AttributeList ExtraAttrs) {
   llvm::Constant *C =
       GetOrCreateLLVMFunction(Name, FTy, GlobalDecl(), /*ForVTable=*/false,
                               /*DontDefer=*/false, /*IsThunk=*/false,
@@ -4677,7 +4597,6 @@ CodeGenModule::CreateRuntimeFunction(llvm::FunctionType *FTy, StringRef Name,
   if (auto *F = dyn_cast<llvm::Function>(C)) {
     if (F->empty()) {
       F->setCallingConv(getRuntimeCC());
-      setWindowsItaniumDLLImport(*this, Local, F, Name);
       setDSOLocal(F);
       // FIXME: We should use CodeGenModule::SetLLVMFunctionAttributes() instead
       // of trying to approximate the attributes using the LLVM function

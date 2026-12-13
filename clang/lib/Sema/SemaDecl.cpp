@@ -7302,7 +7302,6 @@ static void checkDLLAttributeRedeclaration(Sema &S, NamedDecl *OldDecl,
   // special MSVC extension: in the last case, the declaration is treated as if
   // it were marked dllexport.
   bool IsInline = false, IsStaticDataMember = false, IsQualifiedFriend = false;
-  bool IsMicrosoftABI  = S.Context.getTargetInfo().shouldDLLImportComdatSymbols();
   if (const auto *VD = dyn_cast<VarDecl>(NewDecl)) {
     // Ignore static data because out-of-line definitions are diagnosed
     // separately.
@@ -7316,9 +7315,9 @@ static void checkDLLAttributeRedeclaration(Sema &S, NamedDecl *OldDecl,
   }
 
   if (OldImportAttr && !HasNewAttr &&
-      (!IsInline || (IsMicrosoftABI && IsTemplate)) && !IsStaticDataMember &&
+      (!IsInline || IsTemplate) && !IsStaticDataMember &&
       !NewDecl->isLocalExternDecl() && !IsQualifiedFriend) {
-    if (IsMicrosoftABI && IsDefinition) {
+    if (IsDefinition) {
       if (IsSpecialization) {
         S.Diag(
             NewDecl->getLocation(),
@@ -7334,7 +7333,7 @@ static void checkDLLAttributeRedeclaration(Sema &S, NamedDecl *OldDecl,
         NewDecl->addAttr(DLLExportAttr::CreateImplicit(
             S.Context, NewImportAttr->getRange()));
       }
-    } else if (IsMicrosoftABI && IsSpecialization) {
+    } else if (IsSpecialization) {
       assert(!IsDefinition);
       // MSVC allows this. Keep the inherited attribute.
     } else {
@@ -7346,14 +7345,6 @@ static void checkDLLAttributeRedeclaration(Sema &S, NamedDecl *OldDecl,
       OldDecl->dropAttr<DLLImportAttr>();
       NewDecl->dropAttr<DLLImportAttr>();
     }
-  } else if (IsInline && OldImportAttr && !IsMicrosoftABI) {
-    // In MinGW, seeing a function declared inline drops the dllimport
-    // attribute.
-    OldDecl->dropAttr<DLLImportAttr>();
-    NewDecl->dropAttr<DLLImportAttr>();
-    S.Diag(NewDecl->getLocation(),
-           diag::warn_dllimport_dropped_from_inline_function)
-        << NewDecl << OldImportAttr;
   }
 
   // A specialization of a class template member function is processed here
@@ -11994,11 +11985,7 @@ static bool isDefaultStdCall(FunctionDecl *FD, Sema &S) {
   if (FD->getName() == "main" || FD->getName() == "wmain")
     return false;
 
-  // Default calling convention for MinGW and Cygwin is __cdecl
   const llvm::Triple &T = S.Context.getTargetInfo().getTriple();
-  if (T.isOSCygMing())
-    return false;
-
   // Default calling convention for WinMain, wWinMain and DllMain
   // is __stdcall on 32 bit Windows
   if (T.isOSWindows() && T.getArch() == llvm::Triple::x86)

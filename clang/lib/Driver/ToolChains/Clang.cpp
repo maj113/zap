@@ -3973,11 +3973,6 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back("-fms-layout-compatibility=itanium");
   }
 
-  if (Triple.isOSCygMing()) {
-    Args.addOptOutFlag(CmdArgs, options::OPT_fauto_import,
-                       options::OPT_fno_auto_import);
-  }
-
   if (Args.hasFlag(options::OPT_fms_volatile, options::OPT_fno_ms_volatile,
                    Triple.isX86() && IsWindowsMSVC))
     CmdArgs.push_back("-fms-volatile");
