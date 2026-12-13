@@ -1161,7 +1161,11 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   MPM.addPass(GlobalOptPass());
 
   // Promote any localized globals to SSA registers.
-  MPM.addPass(createModuleToFunctionPassAdaptor(PromotePass()));
+  addFunctionPipeline(MPM, [] {
+    FunctionPassManager FPM;
+    FPM.addPass(PromotePass());
+    return FPM;
+  });
 
   // Linking modules together can lead to duplicate global constant, only
   // keep one copy of each constant.
@@ -1296,31 +1300,33 @@ ModulePassManager PassBuilder::buildLTODefaultPipeline(OptimizationLevel Level) 
   MPM.addPass(DropTypeTestsPass());
 
   // Add late LTO optimization passes.
-  FunctionPassManager LateFPM;
+  addFunctionPipeline(MPM, [] {
+    FunctionPassManager LateFPM;
 
-  // LoopSink pass sinks instructions hoisted by LICM, which serves as a
-  // canonicalization pass that enables other optimizations. As a result,
-  // LoopSink pass needs to be a very late IR pass to avoid undoing LICM
-  // result too early.
-  LateFPM.addPass(LoopSinkPass());
+    // LoopSink pass sinks instructions hoisted by LICM, which serves as a
+    // canonicalization pass that enables other optimizations. As a result,
+    // LoopSink pass needs to be a very late IR pass to avoid undoing LICM
+    // result too early.
+    LateFPM.addPass(LoopSinkPass());
 
-  // This hoists/decomposes div/rem ops. It should run after other sink/hoist
-  // passes to avoid re-sinking, but before SimplifyCFG because it can allow
-  // flattening of blocks.
-  LateFPM.addPass(DivRemPairsPass());
+    // This hoists/decomposes div/rem ops. It should run after other sink/hoist
+    // passes to avoid re-sinking, but before SimplifyCFG because it can allow
+    // flattening of blocks.
+    LateFPM.addPass(DivRemPairsPass());
 
-  // Merge adjacent icmps into memcmp, then expand memcmp to loads/compares.
-  // TODO: move this further up so that it can be optimized by GVN, etc.
-  LateFPM.addPass(MergeICmpsPass());
-  LateFPM.addPass(ExpandMemCmpPass());
+    // Merge adjacent icmps into memcmp, then expand memcmp to loads/compares.
+    // TODO: move this further up so that it can be optimized by GVN, etc.
+    LateFPM.addPass(MergeICmpsPass());
+    LateFPM.addPass(ExpandMemCmpPass());
 
-  // Delete basic blocks, which optimization passes may have killed.
-  LateFPM.addPass(SimplifyCFGPass(SimplifyCFGOptions()
-                                      .convertSwitchRangeToICmp(true)
-                                      .convertSwitchToArithmetic(true)
-                                      .hoistCommonInsts(true)
-                                      .speculateUnpredictables(true)));
-  MPM.addPass(createModuleToFunctionPassAdaptor(std::move(LateFPM)));
+    // Delete basic blocks, which optimization passes may have killed.
+    LateFPM.addPass(SimplifyCFGPass(SimplifyCFGOptions()
+                                        .convertSwitchRangeToICmp(true)
+                                        .convertSwitchToArithmetic(true)
+                                        .hoistCommonInsts(true)
+                                        .speculateUnpredictables(true)));
+    return LateFPM;
+  });
 
   // Drop bodies of available eternally objects to improve GlobalDCE.
   MPM.addPass(EliminateAvailableExternallyPass());

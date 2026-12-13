@@ -47,6 +47,7 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/ParallelFunctionPassAdaptor.h"
 #include "llvm/IR/PassInstrumentation.h"
 #include "llvm/IR/Verifier.h"
 #include "llvm/Target/TargetMachine.h"
@@ -81,6 +82,8 @@ void PassBuilder::registerCGSCCAnalyses(CGSCCAnalysisManager &CGAM) {
 }
 
 void PassBuilder::registerFunctionAnalyses(FunctionAnalysisManager &FAM) {
+  if (TLII)
+    FAM.registerPass([&] { return TargetLibraryAnalysis(*TLII); });
   // We almost always want the default alias analysis pipeline.
   // If a user wants a different one, they can register their own before calling
   // registerFunctionAnalyses().
@@ -95,6 +98,51 @@ void PassBuilder::registerLoopAnalyses(LoopAnalysisManager &LAM) {
 #define LOOP_ANALYSIS(NAME, CREATE_PASS)                                       \
   LAM.registerPass([&] { return CREATE_PASS; });
 #include "PassRegistry.def"
+}
+
+void PassBuilder::addFunctionPipeline(
+    ModulePassManager &MPM, std::function<FunctionPassManager()> Build) {
+  unsigned Threads = TM ? TM->Options.MachineCodeGenThreads : 0;
+  if (Threads <= 1) {
+    MPM.addPass(createModuleToFunctionPassAdaptor(Build()));
+    return;
+  }
+  // A thread's analysis managers register what the module's do, except the
+  // CGSCC proxy (no CGSCC pass runs inside) and anything on the shared
+  // ModuleAnalysisManager.
+  auto MakeWorker = [this, Build](ModuleAnalysisManager &MAM) {
+    ParallelModuleToFunctionPassAdaptor::Worker W;
+    auto LAM = std::make_shared<LoopAnalysisManager>();
+    W.FAM = std::make_unique<FunctionAnalysisManager>();
+    FunctionAnalysisManager &FAM = *W.FAM;
+    registerFunctionAnalyses(FAM);
+    registerLoopAnalyses(*LAM);
+    FAM.registerPass([&MAM] { return ModuleAnalysisManagerFunctionProxy(MAM); });
+    FAM.registerPass(
+        [L = LAM.get()] { return LoopAnalysisManagerFunctionProxy(*L); });
+    LAM->registerPass([&FAM] { return FunctionAnalysisManagerLoopProxy(FAM); });
+    W.Owned = std::move(LAM);
+    W.FPM = Build();
+    return W;
+  };
+  // Fills what the threads would otherwise fill lazily and concurrently: the
+  // target machine's subtarget for each function (TTI asks for it), and each
+  // function's library function kind (cached in the Function).
+  auto Prepare = [TM = TM](Module &M) {
+    for (Function &F : M)
+      if (!F.isDeclaration())
+        (void)TM->getSubtargetImpl(F);
+    TargetLibraryInfoImpl Impl(TM->getTargetTriple());
+    for (Function &F : M)
+      (void)Impl.getLibFunc(F);
+  };
+  // The loop proxy of the module's FunctionAnalysisManager refers to the
+  // module's LoopAnalysisManager.
+  PreservedAnalyses KeepWhenMoving = PreservedAnalyses::all();
+  KeepWhenMoving.abandon<LoopAnalysisManagerFunctionProxy>();
+  MPM.addPass(ParallelModuleToFunctionPassAdaptor(
+      std::move(MakeWorker), std::move(Prepare), std::move(KeepWhenMoving),
+      Threads));
 }
 
 void PassBuilder::crossRegisterProxies(LoopAnalysisManager &LAM,

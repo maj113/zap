@@ -178,7 +178,9 @@ static void runNewPMPasses(const Config &Conf, Module &Mod, TargetMachine *TM,
       TLII->setUnavailable(F);
   }
 
-  FAM.registerPass([&] { return TargetLibraryAnalysis(*TLII); });
+  // The parallel function pipelines register the same analyses for their
+  // threads.
+  PB.setTargetLibraryInfoImpl(*TLII);
 
   // Register all the basic analyses with the managers.
   PB.registerModuleAnalyses(MAM);
