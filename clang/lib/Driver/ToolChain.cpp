@@ -423,7 +423,7 @@ static std::string normalizeProgramName(llvm::StringRef Argv0) {
   if (is_style_windows(llvm::sys::path::Style::native)) {
     // Transform to lowercase for case insensitive file systems.
     std::transform(ProgName.begin(), ProgName.end(), ProgName.begin(),
-                   ::tolower);
+                   llvm::toLower);
   }
   return ProgName;
 }
