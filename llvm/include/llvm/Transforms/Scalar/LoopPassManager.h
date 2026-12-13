@@ -249,33 +249,6 @@ public:
 #endif
   }
 
-  /// Loop passes should use this method to indicate they have added new child
-  /// loops of the current loop.
-  ///
-  /// \p NewChildLoops must contain only the immediate children. Any nested
-  /// loops within them will be visited in postorder as usual for the loop pass
-  /// manager.
-  void addChildLoops(ArrayRef<Loop *> NewChildLoops) {
-    assert(!LoopNestMode &&
-           "Child loops should not be pushed in loop-nest mode.");
-    // Insert ourselves back into the worklist first, as this loop should be
-    // revisited after all the children have been processed.
-    Worklist.insert(CurrentL);
-
-#ifndef NDEBUG
-    for (Loop *NewL : NewChildLoops)
-      assert(NewL->getParentLoop() == CurrentL && "All of the new loops must "
-                                                  "be immediate children of "
-                                                  "the current loop!");
-#endif
-
-    appendLoopsToWorklist(NewChildLoops, Worklist);
-
-    // Also skip further processing of the current loop--it will be revisited
-    // after all of its newly added children are accounted for.
-    SkipCurrentLoop = true;
-  }
-
   /// Loop passes should use this method to indicate they have added new
   /// sibling loops to the current loop.
   ///

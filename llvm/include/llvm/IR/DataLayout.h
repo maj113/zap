@@ -385,7 +385,7 @@ public:
   /// and an out-of-band validity bit.
   ///
   /// In general, more specialized functions such as mustNotIntroduceIntToPtr(),
-  /// mustNotIntroducePtrToInt(), or hasExternalState() should be
+  /// or hasExternalState() should be
   /// preferred over this one when reasoning about the behavior of IR
   /// analysis/transforms.
   /// TODO: should remove/deprecate this once all uses have migrated.
@@ -442,17 +442,6 @@ public:
     return hasUnstableRepresentation(AddrSpace) || hasExternalState(AddrSpace);
   }
 
-  /// Returns whether passes must avoid introducing `ptrtoint` instructions
-  /// for this address space (unless they have target-specific knowledge).
-  ///
-  /// This is currently the case for pointer address spaces that have an
-  /// "unstable" representation (hasUnstableRepresentation()) since the
-  /// bitwise pattern of such pointers could change unless the pass knows it is
-  /// within a critical section that retains the current representation.
-  bool mustNotIntroducePtrToInt(unsigned AddrSpace) const {
-    return hasUnstableRepresentation(AddrSpace);
-  }
-
   bool isNonIntegralPointerType(PointerType *PT) const {
     return isNonIntegralAddressSpace(PT->getAddressSpace());
   }
@@ -460,11 +449,6 @@ public:
   bool isNonIntegralPointerType(Type *Ty) const {
     auto *PTy = dyn_cast<PointerType>(Ty->getScalarType());
     return PTy && isNonIntegralPointerType(PTy);
-  }
-
-  bool mustNotIntroducePtrToInt(Type *Ty) const {
-    auto *PTy = dyn_cast<PointerType>(Ty->getScalarType());
-    return PTy && mustNotIntroducePtrToInt(PTy->getPointerAddressSpace());
   }
 
   bool mustNotIntroduceIntToPtr(Type *Ty) const {
