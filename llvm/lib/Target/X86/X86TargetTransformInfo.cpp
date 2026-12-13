@@ -196,11 +196,6 @@ X86TTIImpl::getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const {
   llvm_unreachable("Unsupported register kind");
 }
 
-unsigned X86TTIImpl::getLoadStoreVecRegBitWidth(unsigned) const {
-  return getRegisterBitWidth(TargetTransformInfo::RGK_FixedWidthVector)
-      .getFixedValue();
-}
-
 unsigned X86TTIImpl::getMaxInterleaveFactor(ElementCount VF,
                                             bool HasUnorderedReductions) const {
   // If the loop will not be vectorized, don't interleave the loop.

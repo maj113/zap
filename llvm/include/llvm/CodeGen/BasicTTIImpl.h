@@ -430,32 +430,13 @@ public:
     return true;
   }
 
-  unsigned getFlatAddressSpace() const override {
-    // Return an invalid address space.
-    return -1;
-  }
-
-  bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
-                                  Intrinsic::ID IID) const override {
-    return false;
-  }
-
   bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const override {
     return getTLI()->getTargetMachine().isNoopAddrSpaceCast(DL, FromAS, ToAS);
-  }
-
-  unsigned getAssumedAddrSpace(const Value *V) const override {
-    return getTLI()->getTargetMachine().getAssumedAddrSpace(V);
   }
 
   std::pair<const Value *, unsigned>
   getPredicatedAddrSpace(const Value *V) const override {
     return getTLI()->getTargetMachine().getPredicatedAddrSpace(V);
-  }
-
-  Value *rewriteIntrinsicWithAddressSpace(IntrinsicInst *II, Value *OldV,
-                                          Value *NewV) const override {
-    return nullptr;
   }
 
   bool isLegalAddImmediate(int64_t imm) const override {

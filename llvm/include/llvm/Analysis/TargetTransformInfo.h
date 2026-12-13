@@ -467,10 +467,6 @@ public:
   /// scientific. A target may has no bonus on vector instructions.
   LLVM_ABI int getInlinerVectorBonusPercent() const;
 
-  /// \return the expected cost of a memcpy, which could e.g. depend on the
-  /// source/destination type and alignment and the number of bytes copied.
-  LLVM_ABI InstructionCost getMemcpyCost(const Instruction *I) const;
-
   /// Returns the maximum memset / memcpy size in bytes that still makes it
   /// profitable to inline the call.
   LLVM_ABI uint64_t getMaxMemIntrinsicInlineSizeThreshold() const;
@@ -531,48 +527,10 @@ public:
   /// Return false if a \p AS0 address cannot possibly alias a \p AS1 address.
   LLVM_ABI bool addrspacesMayAlias(unsigned AS0, unsigned AS1) const;
 
-  /// Returns the address space ID for a target's 'flat' address space. Note
-  /// this is not necessarily the same as addrspace(0), which LLVM sometimes
-  /// refers to as the generic address space. The flat address space is a
-  /// generic address space that can be used access multiple segments of memory
-  /// with different address spaces. Access of a memory location through a
-  /// pointer with this address space is expected to be legal but slower
-  /// compared to the same memory location accessed through a pointer with a
-  /// different address space.
-  //
-  /// This is for targets with different pointer representations which can
-  /// be converted with the addrspacecast instruction. If a pointer is converted
-  /// to this address space, optimizations should attempt to replace the access
-  /// with the source address space.
-  ///
-  /// \returns ~0u if the target does not have such a flat address space to
-  /// optimize away.
-  LLVM_ABI unsigned getFlatAddressSpace() const;
-
-  /// Return any intrinsic address operand indexes which may be rewritten if
-  /// they use a flat address space pointer.
-  ///
-  /// \returns true if the intrinsic was handled.
-  LLVM_ABI bool collectFlatAddressOperands(SmallVectorImpl<int> &OpIndexes,
-                                           Intrinsic::ID IID) const;
-
   LLVM_ABI bool isNoopAddrSpaceCast(unsigned FromAS, unsigned ToAS) const;
-
-  LLVM_ABI unsigned getAssumedAddrSpace(const Value *V) const;
 
   LLVM_ABI std::pair<const Value *, unsigned>
   getPredicatedAddrSpace(const Value *V) const;
-
-  /// Rewrite intrinsic call \p II such that \p OldV will be replaced with \p
-  /// NewV, which has a different address space. This should happen for every
-  /// operand index that collectFlatAddressOperands returned for the intrinsic.
-  /// \returns nullptr if the intrinsic was not handled. Otherwise, returns the
-  /// new value (which may be the original \p II with modified operands).
-  /// If a different value is returned, the caller replaces all uses of \p II
-  /// and erases it, including any side effects of the original call.
-  LLVM_ABI Value *rewriteIntrinsicWithAddressSpace(IntrinsicInst *II,
-                                                   Value *OldV,
-                                                   Value *NewV) const;
 
   /// Test whether calls to a function lower to actual program function
   /// calls.
@@ -871,12 +829,6 @@ public:
   LLVM_ABI bool
   isLegalMaskedLoad(Type *DataType, Align Alignment, unsigned AddressSpace,
                     MaskKind MaskKind = VariableOrConstantMask) const;
-
-  /// Return true if the target supports speculatively loading \p DataType from
-  /// address space \p AddressSpace, i.e. @llvm.can.load.speculatively can
-  /// return true for the store size of \p DataType.
-  LLVM_ABI bool isLegalSpeculativeLoad(Type *DataType,
-                                       unsigned AddressSpace) const;
 
   /// Return true if the target supports nontemporal store.
   LLVM_ABI bool isLegalNTStore(Type *DataType, Align Alignment) const;
@@ -1631,15 +1583,6 @@ public:
   LLVM_ABI InstructionCost getInsertExtractValueCost(
       unsigned Opcode, TTI::TargetCostKind CostKind) const;
 
-  /// \return The cost of replication shuffle of \p VF elements typed \p EltTy
-  /// \p ReplicationFactor times.
-  ///
-  /// For example, the mask for \p ReplicationFactor=3 and \p VF=4 is:
-  ///   <0,0,0,1,1,1,2,2,2,3,3,3>
-  LLVM_ABI InstructionCost getReplicationShuffleCost(
-      Type *EltTy, int ReplicationFactor, int VF, const APInt &DemandedDstElts,
-      TTI::TargetCostKind CostKind) const;
-
   /// \return The cost of Load and Store instructions. The operand info
   /// \p OpdInfo should refer to the stored value for stores and the address
   /// for loads.
@@ -1834,10 +1777,6 @@ public:
   /// \returns True if the specified indexed store for the given type is legal.
   LLVM_ABI bool isIndexedStoreLegal(enum MemIndexedMode Mode, Type *Ty) const;
 
-  /// \returns The bitwidth of the largest vector type that should be used to
-  /// load/store in the given address space.
-  LLVM_ABI unsigned getLoadStoreVecRegBitWidth(unsigned AddrSpace) const;
-
   /// \returns True if it is legal to vectorize the given reduction kind.
   LLVM_ABI bool isLegalToVectorizeReduction(const RecurrenceDescriptor &RdxDesc,
                                             ElementCount VF) const;
@@ -1882,10 +1821,6 @@ public:
   /// intrinsic.
   LLVM_ABI ReductionShuffle
   getPreferredExpandedReductionShuffle(const IntrinsicInst *II) const;
-
-  /// \returns the size cost of rematerializing a GlobalValue address relative
-  /// to a stack reload.
-  LLVM_ABI unsigned getGISelRematGlobalCost() const;
 
   /// \returns the lower bound of a trip count to decide on vectorization
   /// while tail-folding.

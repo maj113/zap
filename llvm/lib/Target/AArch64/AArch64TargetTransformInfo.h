@@ -288,9 +288,6 @@ public:
 
   bool isLegalMaskedExpandLoad(Type *DataTy, Align Alignment) const override;
 
-  bool isLegalSpeculativeLoad(Type *DataType,
-                              unsigned AddressSpace) const override;
-
   bool hasMultiVectorLoadStore(
       unsigned NumVectors, TTI::MaskSource Mask, VectorType *VectorTy,
       bool IsStore,
@@ -467,8 +464,6 @@ public:
   bool shouldExpandReduction(const IntrinsicInst *II) const override {
     return false;
   }
-
-  unsigned getGISelRematGlobalCost() const override { return 2; }
 
   InstructionCost getBranchMispredictPenalty() const override;
 
