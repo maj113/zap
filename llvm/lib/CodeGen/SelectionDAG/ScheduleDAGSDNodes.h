@@ -50,7 +50,7 @@ class InstrItineraryData;
     const InstrItineraryData *InstrItins;
 
     /// The schedule. Null SUnit*'s represent noop instructions.
-    std::vector<SUnit*> Sequence;
+    SmallVector<SUnit *, 0> Sequence;
 
     explicit ScheduleDAGSDNodes(MachineFunction &mf);
 
