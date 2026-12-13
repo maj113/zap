@@ -188,20 +188,23 @@ namespace {
 
 /// Wrapper around a raw file descriptor.
 class RealFile : public File {
-  friend class RealFileSystem;
-
   file_t FD;
   Status S;
   std::string RealName;
 
+public:
   RealFile(file_t RawFD, StringRef NewName, StringRef NewRealPathName)
       : FD(RawFD), S(NewName, {}, {}, {}, {}, {},
                      llvm::sys::fs::file_type::status_error, {}),
         RealName(NewRealPathName.str()) {
     assert(FD.isValid() && "Invalid or inactive file descriptor");
   }
+  /// A file whose status is known.
+  RealFile(file_t RawFD, StringRef NewRealPathName, const Status &Known)
+      : FD(RawFD), S(Known), RealName(NewRealPathName.str()) {
+    assert(FD.isValid() && "Invalid or inactive file descriptor");
+  }
 
-public:
   ~RealFile() override;
 
   ErrorOr<Status> status() override;
@@ -429,6 +432,18 @@ IntrusiveRefCntPtr<FileSystem> vfs::getRealFileSystem() {
   sys::sandbox::violationIfEnabled();
 
   return FS;
+}
+
+ErrorOr<std::unique_ptr<File>> vfs::openRealFileForRead(StringRef RealName,
+                                                       const Status &Known,
+                                                       bool IsText) {
+  auto BypassSandbox = sys::sandbox::scopedDisable();
+
+  Expected<file_t> FDOrErr = sys::fs::openNativeFileForRead(
+      Known.getName(), IsText ? sys::fs::OF_Text : sys::fs::OF_None);
+  if (!FDOrErr)
+    return errorToErrorCode(FDOrErr.takeError());
+  return std::unique_ptr<File>(new RealFile(*FDOrErr, RealName, Known));
 }
 
 std::unique_ptr<FileSystem> vfs::createPhysicalFileSystem() {

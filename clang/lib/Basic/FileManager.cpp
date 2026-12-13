@@ -75,6 +75,9 @@ FileManager::FileManager(const FileSystemOptions &FSO,
   // file system.
   if (!this->FS)
     this->FS = llvm::vfs::getRealFileSystem();
+#ifdef _WIN32
+  ListsFS = this->FS == llvm::vfs::getRealFileSystem();
+#endif
 }
 
 IntrusiveRefCntPtr<llvm::vfs::FileSystem>
@@ -600,16 +603,24 @@ static StringRef listingKey(StringRef Name, SmallVectorImpl<char> &Storage) {
   return StringRef(Storage.data(), Storage.size());
 }
 
-bool FileManager::isListedAbsent(StringRef Path) {
+std::optional<const FileManager::ListedEntry *>
+FileManager::lookUpListing(StringRef Path, StringRef &RealDir) {
   StringRef Dir = llvm::sys::path::parent_path(Path);
   if (Dir.empty())
-    return false;
+    return std::nullopt;
   auto It = Listings.find(Dir);
   if (It == Listings.end() || !It->second.Usable)
-    return false;
+    return std::nullopt;
   SmallString<64> KeyStorage;
   StringRef Key = listingKey(llvm::sys::path::filename(Path), KeyStorage);
-  return !Key.empty() && !It->second.Names.contains(Key);
+  if (Key.empty())
+    return std::nullopt;
+  const DirectoryListing &Listing = It->second;
+  RealDir = Listing.RealPath;
+  auto Entry = Listing.Entries.find(Key);
+  if (Entry == Listing.Entries.end())
+    return nullptr;
+  return &Entry->second;
 }
 
 void FileManager::noteMissingPath(StringRef Path) {
@@ -620,20 +631,30 @@ void FileManager::noteMissingPath(StringRef Path) {
   if (Listing.Usable || ++Listing.Misses != 2)
     return;
   bool Ascii = true;
-  SmallString<64> Name;
-  std::error_code EC = llvm::sys::fs::readDirectoryNames(
-      Dir, [&](ArrayRef<wchar_t> Name16) {
+  bool CaseSensitive = false;
+  SmallString<256> RealPath;
+  SmallString<64> Name, Lower;
+  std::error_code EC = llvm::sys::fs::readDirectoryEntries(
+      Dir, RealPath, CaseSensitive,
+      [&](ArrayRef<wchar_t> Name16, const llvm::sys::fs::file_status *Status) {
         Name.clear();
+        Lower.clear();
         for (wchar_t C : Name16) {
           if (C >= 0x80) {
             Ascii = false;
             return;
           }
-          Name.push_back(llvm::toLower(char(C)));
+          Name.push_back(char(C));
+          Lower.push_back(llvm::toLower(char(C)));
         }
-        Listing.Names.insert(Name);
+        Listing.Entries[Lower] = {
+            Status ? Storage.create<llvm::sys::fs::file_status>(*Status)
+                   : nullptr,
+            Storage.copy(Name)};
       });
-  Listing.Usable = !EC && Ascii;
+  Listing.Usable = !EC && Ascii && !CaseSensitive;
+  if (Listing.Usable && !RealPath.empty())
+    Listing.RealPath = Storage.copy(RealPath);
 }
 #endif
 
@@ -652,17 +673,33 @@ std::error_code FileManager::getStatValue(StringRef Path,
     Path = FilePath;
   }
 
-#ifdef _WIN32
-  // Listings read the real file system, not an overlay on it.
-  UseListing &= FS == llvm::vfs::getRealFileSystem();
-  if (UseListing && isListedAbsent(Path))
-    return std::make_error_code(std::errc::no_such_file_or_directory);
-#endif
-
   bool isForDir = !isFile;
   std::error_code RetCode;
 
-  if (isForDir || !F) {
+  // A listed status stands for status() and fstat(), and the listed real
+  // path for the one opening the file finds: the listing reads the real file
+  // system, not an overlay on it.
+  const llvm::sys::fs::file_status *Listed = nullptr;
+  SmallString<256> RealName;
+#ifdef _WIN32
+  if (UseListing && ListsFS) {
+    StringRef RealDir;
+    if (std::optional<const ListedEntry *> Entry =
+            lookUpListing(Path, RealDir)) {
+      if (!*Entry)
+        return std::make_error_code(std::errc::no_such_file_or_directory);
+      Listed = (*Entry)->Status;
+      if (!RealDir.empty()) {
+        RealName = RealDir;
+        llvm::sys::path::append(RealName, (*Entry)->Name);
+      }
+    }
+  }
+#endif
+
+  if (Listed && (isForDir || !F)) {
+    Status = llvm::vfs::Status::copyWithNewName(*Listed, Path);
+  } else if (isForDir || !F) {
     // If this is a directory or a file descriptor is not needed, just go to the
     // file system.
     llvm::ErrorOr<llvm::vfs::Status> StatusOrErr = FS->status(Path);
@@ -671,6 +708,15 @@ std::error_code FileManager::getStatValue(StringRef Path,
     } else {
       Status = *StatusOrErr;
     }
+  } else if (Listed && !RealName.empty() &&
+             Listed->type() == llvm::sys::fs::file_type::regular_file) {
+    // A listed file: open it, and nothing more.
+    Status = llvm::vfs::Status::copyWithNewName(*Listed, Path);
+    auto OwnedFile = llvm::vfs::openRealFileForRead(RealName, Status, IsText);
+    if (OwnedFile)
+      *F = std::move(*OwnedFile);
+    else
+      RetCode = OwnedFile.getError();
   } else {
     // We can always just use 'stat' here, but (for files) the client is asking
     // whether the file exists because it wants to turn around and *open* it.
@@ -689,7 +735,10 @@ std::error_code FileManager::getStatValue(StringRef Path,
       // Otherwise, the open succeeded.  Do an fstat to get the information
       // about the file.  We'll end up returning the open file descriptor to the
       // client to do what they please with it.
-      llvm::ErrorOr<llvm::vfs::Status> StatusOrErr = (*OwnedFile)->status();
+      llvm::ErrorOr<llvm::vfs::Status> StatusOrErr =
+          Listed ? llvm::ErrorOr<llvm::vfs::Status>(
+                       llvm::vfs::Status::copyWithNewName(*Listed, Path))
+                 : (*OwnedFile)->status();
       if (StatusOrErr) {
         Status = *StatusOrErr;
         *F = std::move(*OwnedFile);
@@ -705,7 +754,8 @@ std::error_code FileManager::getStatValue(StringRef Path,
   // If the path doesn't exist, return failure.
   if (RetCode) {
 #ifdef _WIN32
-    if (UseListing && RetCode == std::errc::no_such_file_or_directory)
+    if (UseListing && ListsFS &&
+        RetCode == std::errc::no_such_file_or_directory)
       noteMissingPath(Path);
 #endif
     return RetCode;

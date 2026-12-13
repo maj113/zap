@@ -1107,10 +1107,17 @@ LLVM_ABI std::error_code openOutputForWrite(const Twine &Name, int &ResultFD,
 LLVM_ABI std::error_code keepOnClose(int FD);
 
 /// Calls \a Fn with the UTF-16 name of each entry of the directory \a Path
-/// but "." and "..", read in large batches (NtQueryDirectoryFile).
+/// but "." and "..", read in large batches (NtQueryDirectoryFile), and with
+/// what status() would report for the entry, or null where the listing can't
+/// tell (a reparse point, a file system without file indexes). Sets
+/// \a RealPath to the directory's real path (empty if unknown) and
+/// \a CaseSensitive to whether it tells names apart by case.
 LLVM_ABI std::error_code
-readDirectoryNames(const Twine &Path,
-                   function_ref<void(ArrayRef<wchar_t> Name)> Fn);
+readDirectoryEntries(const Twine &Path, SmallVectorImpl<char> &RealPath,
+                     bool &CaseSensitive,
+                     function_ref<void(ArrayRef<wchar_t> Name,
+                                       const file_status *Status)>
+                         Fn);
 #endif
 
 /// @brief Opens the file with the given name in a write-only or read-write
