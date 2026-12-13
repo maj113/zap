@@ -3826,50 +3826,6 @@ bool InitializedEntity::allowsNRVO() const {
 // Initialization sequence
 //===----------------------------------------------------------------------===//
 
-void InitializationSequence::Step::Destroy() {
-  switch (Kind) {
-  case SK_ResolveAddressOfOverloadedFunction:
-  case SK_CastDerivedToBasePRValue:
-  case SK_CastDerivedToBaseXValue:
-  case SK_CastDerivedToBaseLValue:
-  case SK_BindReference:
-  case SK_BindReferenceToTemporary:
-  case SK_FinalCopy:
-  case SK_ExtraneousCopyToTemporary:
-  case SK_UserConversion:
-  case SK_QualificationConversionPRValue:
-  case SK_QualificationConversionXValue:
-  case SK_QualificationConversionLValue:
-  case SK_FunctionReferenceConversion:
-  case SK_AtomicConversion:
-  case SK_ListInitialization:
-  case SK_UnwrapInitList:
-  case SK_RewrapInitList:
-  case SK_ConstructorInitialization:
-  case SK_ConstructorInitializationFromList:
-  case SK_ZeroInitialization:
-  case SK_CAssignment:
-  case SK_StringInit:
-  case SK_ObjCObjectConversion:
-  case SK_ArrayLoopIndex:
-  case SK_ArrayLoopInit:
-  case SK_ArrayInit:
-  case SK_GNUArrayInit:
-  case SK_ParenthesizedArrayInit:
-  case SK_PassByIndirectCopyRestore:
-  case SK_PassByIndirectRestore:
-  case SK_ProduceObjCObject:
-  case SK_StdInitializerList:
-  case SK_StdInitializerListConstructorCall:
-  case SK_ParenthesizedListInit:
-    break;
-
-  case SK_ConversionSequence:
-  case SK_ConversionSequenceNoNarrowing:
-    delete ICS;
-  }
-}
-
 bool InitializationSequence::isDirectReferenceBinding() const {
   // There can be some lvalue adjustments after the SK_BindReference step.
   for (const Step &S : llvm::reverse(Steps)) {
@@ -4043,7 +3999,8 @@ void InitializationSequence::AddConversionSequenceStep(
   S.Kind = TopLevelOfInitList ? SK_ConversionSequenceNoNarrowing
                               : SK_ConversionSequence;
   S.Type = T;
-  S.ICS = new ImplicitConversionSequence(ICS);
+  S.ConversionIndex = Conversions.size();
+  Conversions.push_back(ICS);
   Steps.push_back(S);
 }
 
@@ -6749,11 +6706,6 @@ void InitializationSequence::InitializeFrom(Sema &S,
   }
 }
 
-InitializationSequence::~InitializationSequence() {
-  for (auto &S : Steps)
-    S.Destroy();
-}
-
 //===----------------------------------------------------------------------===//
 // Perform initialization
 //===----------------------------------------------------------------------===//
@@ -7978,7 +7930,8 @@ ExprResult InitializationSequence::Perform(Sema &S,
           : Kind.isExplicitCast()   ? CheckedConversionKind::OtherCast
                                     : CheckedConversionKind::Implicit;
       ExprResult CurInitExprRes = S.PerformImplicitConversion(
-          Init, Step->Type, *Step->ICS, getAssignmentAction(Entity), CCK);
+          Init, Step->Type, Conversions[Step->ConversionIndex],
+          getAssignmentAction(Entity), CCK);
       if (CurInitExprRes.isInvalid())
         return ExprError();
 
@@ -7988,7 +7941,8 @@ ExprResult InitializationSequence::Perform(Sema &S,
 
       if (Step->Kind == SK_ConversionSequenceNoNarrowing &&
           S.getLangOpts().CPlusPlus)
-        DiagnoseNarrowingInInitList(S, *Step->ICS, SourceType, Entity.getType(),
+        DiagnoseNarrowingInInitList(S, Conversions[Step->ConversionIndex],
+                                    SourceType, Entity.getType(),
                                     CurInit.get());
 
       break;
