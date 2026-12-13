@@ -395,6 +395,10 @@ bool SelectionDAGISel::runOnMachineFunction(MachineFunction &mf) {
 
   SelectAllBasicBlocks(Fn);
 
+  // Release the function's scheduler.
+  delete Scheduler;
+  Scheduler = nullptr;
+
   // Replace forward-declared registers with the registers containing
   // the desired value.
   // Note: it is important that this happens **before** the call to
@@ -785,7 +789,8 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
             CurDAG->dump(DumpSortedDAG));
 
   // Schedule machine code.
-  ScheduleDAGSDNodes *Scheduler = CreateScheduler();
+  if (!Scheduler)
+    Scheduler = CreateScheduler();
   {
     Scheduler->Run(CurDAG, FuncInfo->MBB);
   }
@@ -803,11 +808,6 @@ void SelectionDAGISel::CodeGenAndEmitDAG() {
   // update PHI nodes later on.
   if (FirstMBB != LastMBB)
     SDB->UpdateSplitBlock(FirstMBB, LastMBB);
-
-  // Free the scheduler state.
-  {
-    delete Scheduler;
-  }
 
   // Free the SelectionDAG state, now that we're finished with it.
   CurDAG->clear();
@@ -1797,8 +1797,8 @@ bool SelectionDAGISel::CheckOrMask(SDValue LHS, ConstantSDNode *RHS,
 
 /// SelectInlineAsmMemoryOperands - Calls to this are automatically generated
 /// by tblgen.  Others should not call it.
-void SelectionDAGISel::SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
-                                                     const SDLoc &DL) {
+void SelectionDAGISel::SelectInlineAsmMemoryOperands(
+    SmallVectorImpl<SDValue> &Ops, const SDLoc &DL) {
   // Change the vector of SDValue into a list of SDNodeHandle for x86 might call
   // replaceAllUses when matching address.
 
@@ -1837,7 +1837,7 @@ void SelectionDAGISel::SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
       }
 
       // Otherwise, this is a memory operand.  Ask the target to select it.
-      std::vector<SDValue> SelOps;
+      SmallVector<SDValue, 8> SelOps;
       const InlineAsm::ConstraintCode ConstraintID =
           Flags.getMemoryConstraintID();
       if (SelectInlineAsmMemoryOperand(Ops[i + 1], ConstraintID, SelOps))
@@ -1986,7 +1986,7 @@ bool SelectionDAGISel::IsLegalToFold(SDValue N, SDNode *U, SDNode *Root,
 void SelectionDAGISel::Select_INLINEASM(SDNode *N) {
   SDLoc DL(N);
 
-  std::vector<SDValue> Ops(N->op_begin(), N->op_end());
+  SmallVector<SDValue, 16> Ops(N->op_begin(), N->op_end());
   SelectInlineAsmMemoryOperands(Ops, DL);
 
   const EVT VTs[] = {MVT::Other, MVT::Glue};
@@ -3135,16 +3135,21 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
       unsigned RecNo = MatcherTable[MatcherIndex++];
       assert(RecNo < RecordedNodes.size() && "Invalid CheckComplexPat");
 
-      // If target can modify DAG during matching, keep the matching state
-      // consistent.
-      std::unique_ptr<MatchStateUpdater> MSU;
-      if (ComplexPatternFuncMutatesDAG())
-        MSU.reset(new MatchStateUpdater(*CurDAG, &NodeToMatch, RecordedNodes,
-                                        MatchScopes));
-
-      if (!CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
-                               RecordedNodes[RecNo].first, CPNum,
-                               RecordedNodes))
+      bool Matched;
+      if (ComplexPatternFuncMutatesDAG()) {
+        // The target can modify the DAG during matching: keep the matching
+        // state consistent while it does.
+        MatchStateUpdater MSU(*CurDAG, &NodeToMatch, RecordedNodes,
+                              MatchScopes);
+        Matched = CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
+                                      RecordedNodes[RecNo].first, CPNum,
+                                      RecordedNodes);
+      } else {
+        Matched = CheckComplexPattern(NodeToMatch, RecordedNodes[RecNo].second,
+                                      RecordedNodes[RecNo].first, CPNum,
+                                      RecordedNodes);
+      }
+      if (!Matched)
         break;
       continue;
     }

@@ -155,15 +155,15 @@ private:
   /// Keep track of the probabilities to the successors. This vector has the
   /// same order as Successors, or it is empty if we don't use it (disable
   /// optimization).
-  std::vector<BranchProbability> Probs;
-  using probability_iterator = std::vector<BranchProbability>::iterator;
+  SmallVector<BranchProbability, 2> Probs;
+  using probability_iterator = SmallVectorImpl<BranchProbability>::iterator;
   using const_probability_iterator =
-      std::vector<BranchProbability>::const_iterator;
+      SmallVectorImpl<BranchProbability>::const_iterator;
 
   std::optional<uint64_t> IrrLoopHeaderWeight;
 
   /// Keep track of the physical registers that are livein of the basicblock.
-  using LiveInVector = std::vector<RegisterMaskPair>;
+  using LiveInVector = SmallVector<RegisterMaskPair, 4>;
   LiveInVector LiveIns;
 
   /// Alignment of the basic block. One if the basic block does not need to be
@@ -486,7 +486,7 @@ public:
 
   /// Clear the live in list, and return the removed live in's in \p OldLiveIns.
   /// Requires that the vector \p OldLiveIns is empty.
-  LLVM_ABI void clearLiveIns(std::vector<RegisterMaskPair> &OldLiveIns);
+  LLVM_ABI void clearLiveIns(SmallVectorImpl<RegisterMaskPair> &OldLiveIns);
 
   /// Add PhysReg as live in to this block, and ensure that there is a copy of
   /// PhysReg to a virtual register of class RC. Return the virtual register
@@ -535,7 +535,9 @@ public:
   /// Remove entry from the livein set and return iterator to the next.
   LLVM_ABI livein_iterator removeLiveIn(livein_iterator I);
 
-  const std::vector<RegisterMaskPair> &getLiveIns() const { return LiveIns; }
+  const SmallVectorImpl<RegisterMaskPair> &getLiveIns() const {
+    return LiveIns;
+  }
 
   class liveout_iterator {
   public:

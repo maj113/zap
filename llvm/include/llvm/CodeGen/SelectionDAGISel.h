@@ -108,7 +108,7 @@ public:
   virtual bool
   SelectInlineAsmMemoryOperand(const SDValue &Op,
                                InlineAsm::ConstraintCode ConstraintID,
-                               std::vector<SDValue> &OutOps) {
+                               SmallVectorImpl<SDValue> &OutOps) {
     return true;
   }
 
@@ -395,7 +395,7 @@ protected:
 
   /// SelectInlineAsmMemoryOperands - Calls to this are automatically generated
   /// by tblgen.  Others should not call it.
-  void SelectInlineAsmMemoryOperands(std::vector<SDValue> &Ops,
+  void SelectInlineAsmMemoryOperands(SmallVectorImpl<SDValue> &Ops,
                                      const SDLoc &DL);
 
   /// getPatternForIndex - Patterns selected by tablegen during ISEL
@@ -533,9 +533,13 @@ private:
   ///
   ScheduleDAGSDNodes *CreateScheduler();
 
+  /// The current function's scheduler, created for its first block and run
+  /// again for every later one.
+  ScheduleDAGSDNodes *Scheduler = nullptr;
+
   /// OpcodeOffset - This is a cache used to dispatch efficiently into isel
   /// state machines that start with a OPC_SwitchOpcode node.
-  std::vector<unsigned> OpcodeOffset;
+  SmallVector<unsigned, 0> OpcodeOffset;
 
   void UpdateChains(SDNode *NodeToMatch, SDValue InputChain,
                     SmallVectorImpl<SDNode *> &ChainNodesMatched,

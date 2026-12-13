@@ -6231,7 +6231,7 @@ SDValue TargetLowering::LowerAsmOutputForConstraint(
 /// If it is invalid, don't add anything to Ops.
 void TargetLowering::LowerAsmOperandForConstraint(SDValue Op,
                                                   StringRef Constraint,
-                                                  std::vector<SDValue> &Ops,
+                                                  SmallVectorImpl<SDValue> &Ops,
                                                   SelectionDAG &DAG) const {
 
   if (Constraint.size() > 1)
@@ -6725,7 +6725,7 @@ static bool lowerImmediateIfPossible(TargetLowering::ConstraintPair &P,
   if (!Op.getNode())
     return false;
 
-  std::vector<SDValue> ResultOps;
+  SmallVector<SDValue, 4> ResultOps;
   TLI.LowerAsmOperandForConstraint(Op, P.first, ResultOps, *DAG);
   return !ResultOps.empty();
 }

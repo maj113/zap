@@ -426,7 +426,7 @@ namespace llvm {
     /// add anything to Ops. If hasMemory is true it means one of the asm
     /// constraint of the inline asm instruction being processed is 'm'.
     void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
-                                      std::vector<SDValue> &Ops,
+                                      SmallVectorImpl<SDValue> &Ops,
                                       SelectionDAG &DAG) const override;
 
     InlineAsm::ConstraintCode

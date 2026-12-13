@@ -93,11 +93,10 @@ class Value;
 struct SDNodeKey {
   unsigned Opcode;
   const EVT *VTs;
+  /// The operands, unless the key is built from a node: then \p Node's own.
   ArrayRef<SDValue> Ops;
+  const SDNode *Node = nullptr;
   FoldingSetNodeID Tail;
-  /// Backs \p Ops when the key is built from a node; empty otherwise.  No
-  /// inline capacity: only that one path pays for the storage.
-  SmallVector<SDValue, 0> OpStorage;
 
   SDNodeKey(unsigned Opcode, SDVTList VTList, ArrayRef<SDValue> Ops)
       : Opcode(Opcode), VTs(VTList.VTs), Ops(Ops) {}
@@ -119,6 +118,8 @@ struct SDNodeKeyInfo {
   static KeyTy getKey(const SDNode &N) { return SDNodeKey(N); }
 
   static unsigned getHashValue(const KeyTy &Key) {
+    if (Key.Node)
+      return getNodeHashValue(Key);
     unsigned H = detail::combineHashValue(
         Key.Opcode, DenseMapInfo<const EVT *>::getHashValue(Key.VTs));
     for (const SDValue &Op : Key.Ops)
@@ -127,6 +128,10 @@ struct SDNodeKeyInfo {
       H = detail::combineHashValue(H, Word);
     return H;
   }
+
+  /// getHashValue for a key built from a node: the same hash, taken over the
+  /// node's own operands.
+  LLVM_ABI static unsigned getNodeHashValue(const KeyTy &Key);
 
   LLVM_ABI static bool isEqual(const KeyTy &Key, const SDNode &N);
 };

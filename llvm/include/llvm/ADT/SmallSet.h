@@ -132,11 +132,22 @@ public:
 /// std::set to maintain reasonable lookup times.
 template <typename T, unsigned N, typename C = std::less<T>>
 class SmallSet {
+  using SetTy = std::set<T, C>;
+
   /// Use a SmallVector to hold the elements here (even though it will never
   /// reach its 'large' stage) to avoid calling the default ctors of elements
   /// we will never use.
   SmallVector<T, N> Vector;
-  std::set<T, C> Set;
+
+  /// The large-mode set, constructed in place at the first overflow only: an
+  /// std::set allocates even when empty.
+  alignas(SetTy) unsigned char SetStorage[sizeof(SetTy)];
+  bool HasSet = false;
+
+  SetTy &set() { return *reinterpret_cast<SetTy *>(SetStorage); }
+  const SetTy &set() const {
+    return *reinterpret_cast<const SetTy *>(SetStorage);
+  }
 
   // In small mode SmallPtrSet uses linear search for the elements, so it is
   // not a good idea to choose this value too high. You may consider using a
@@ -150,8 +161,22 @@ public:
   using const_iterator = SmallSetIterator<T, N, C>;
 
   SmallSet() = default;
-  SmallSet(const SmallSet &) = default;
-  SmallSet(SmallSet &&) = default;
+  SmallSet(const SmallSet &Other) : Vector(Other.Vector) {
+    if (Other.HasSet) {
+      new (SetStorage) SetTy(Other.set());
+      HasSet = true;
+    }
+  }
+  SmallSet(SmallSet &&Other) : Vector(std::move(Other.Vector)) {
+    if (Other.HasSet) {
+      new (SetStorage) SetTy(std::move(Other.set()));
+      HasSet = true;
+    }
+  }
+  ~SmallSet() {
+    if (HasSet)
+      set().~SetTy();
+  }
 
   template <typename IterT> SmallSet(IterT Begin, IterT End) {
     insert(Begin, End);
@@ -163,13 +188,35 @@ public:
 
   SmallSet(std::initializer_list<T> L) { insert(L.begin(), L.end()); }
 
-  SmallSet &operator=(const SmallSet &) = default;
-  SmallSet &operator=(SmallSet &&) = default;
+  SmallSet &operator=(const SmallSet &Other) {
+    Vector = Other.Vector;
+    if (HasSet && Other.HasSet)
+      set() = Other.set();
+    else if (HasSet)
+      set().clear();
+    else if (Other.HasSet) {
+      new (SetStorage) SetTy(Other.set());
+      HasSet = true;
+    }
+    return *this;
+  }
+  SmallSet &operator=(SmallSet &&Other) {
+    Vector = std::move(Other.Vector);
+    if (HasSet && Other.HasSet)
+      set() = std::move(Other.set());
+    else if (HasSet)
+      set().clear();
+    else if (Other.HasSet) {
+      new (SetStorage) SetTy(std::move(Other.set()));
+      HasSet = true;
+    }
+    return *this;
+  }
 
-  [[nodiscard]] bool empty() const { return Vector.empty() && Set.empty(); }
+  [[nodiscard]] bool empty() const { return Vector.empty() && isSmall(); }
 
   [[nodiscard]] size_type size() const {
-    return isSmall() ? Vector.size() : Set.size();
+    return isSmall() ? Vector.size() : set().size();
   }
 
   /// count - Return 1 if the element is in the set, 0 otherwise.
@@ -199,7 +246,7 @@ public:
 
   bool erase(const T &V) {
     if (!isSmall())
-      return Set.erase(V);
+      return set().erase(V);
     auto I = vfind(V);
     if (I != Vector.end()) {
       Vector.erase(I);
@@ -210,37 +257,38 @@ public:
 
   void clear() {
     Vector.clear();
-    Set.clear();
+    if (HasSet)
+      set().clear();
   }
 
   [[nodiscard]] const_iterator begin() const {
     if (isSmall())
       return {Vector.begin()};
-    return {Set.begin()};
+    return {set().begin()};
   }
 
   [[nodiscard]] const_iterator end() const {
     if (isSmall())
       return {Vector.end()};
-    return {Set.end()};
+    return {set().end()};
   }
 
   /// Check if the SmallSet contains the given element.
   [[nodiscard]] bool contains(const T &V) const {
     if (isSmall())
       return vfind(V) != Vector.end();
-    return Set.find(V) != Set.end();
+    return set().find(V) != set().end();
   }
 
 private:
-  bool isSmall() const { return Set.empty(); }
+  bool isSmall() const { return !HasSet || set().empty(); }
 
   template <typename ArgType>
   std::pair<const_iterator, bool> insertImpl(ArgType &&V) {
     static_assert(std::is_convertible_v<ArgType, T>,
                   "ArgType must be convertible to T!");
     if (!isSmall()) {
-      auto [I, Inserted] = Set.insert(std::forward<ArgType>(V));
+      auto [I, Inserted] = set().insert(std::forward<ArgType>(V));
       return {const_iterator(I), Inserted};
     }
 
@@ -252,10 +300,15 @@ private:
       return {const_iterator(std::prev(Vector.end())), true};
     }
     // Otherwise, grow from vector to set.
-    Set.insert(std::make_move_iterator(Vector.begin()),
-               std::make_move_iterator(Vector.end()));
+    if (!HasSet) {
+      new (SetStorage) SetTy();
+      HasSet = true;
+    }
+    set().insert(std::make_move_iterator(Vector.begin()),
+                 std::make_move_iterator(Vector.end()));
     Vector.clear();
-    return {const_iterator(Set.insert(std::forward<ArgType>(V)).first), true};
+    return {const_iterator(set().insert(std::forward<ArgType>(V)).first),
+            true};
   }
 
   // Handwritten linear search. The use of std::find might hurt performance as

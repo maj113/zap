@@ -849,7 +849,7 @@ private:
   const char *LowerXConstraint(EVT ConstraintVT) const override;
 
   void LowerAsmOperandForConstraint(SDValue Op, StringRef Constraint,
-                                    std::vector<SDValue> &Ops,
+                                    SmallVectorImpl<SDValue> &Ops,
                                     SelectionDAG &DAG) const override;
 
   InlineAsm::ConstraintCode
