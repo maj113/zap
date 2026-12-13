@@ -1000,12 +1000,6 @@ public:
     return IsSigned ? getSExtOrTrunc(Op, DL, VT) : getZExtOrTrunc(Op, DL, VT);
   }
 
-  /// Convert Op, which must be of integer type, to the
-  /// integer type VT, by first bitcasting (from potential vector) to
-  /// corresponding scalar type then either any-extending or truncating it.
-  LLVM_ABI SDValue getBitcastedAnyExtOrTrunc(SDValue Op, const SDLoc &DL,
-                                             EVT VT);
-
   /// Return the expression required to zero extend the Op
   /// value assuming it was the smaller SrcTy value.
   LLVM_ABI SDValue getZeroExtendInReg(SDValue Op, const SDLoc &DL, EVT VT);
@@ -1188,42 +1182,6 @@ public:
   /// loaded from the stack. This is used in tail call lowering to protect
   /// stack arguments from being clobbered.
   LLVM_ABI SDValue getStackArgumentTokenFactor(SDValue Chain);
-
-  /// Lower a memccpy operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue>
-  getMemccpy(SDValue Chain, const SDLoc &dl, SDValue Dst, SDValue Src,
-             SDValue C, SDValue Size, const CallInst *CI);
-
-  /// Lower a memcmp operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getMemcmp(SDValue Chain, const SDLoc &dl,
-                                                 SDValue Dst, SDValue Src,
-                                                 SDValue Size,
-                                                 const CallInst *CI);
-
-  /// Lower a strcmp operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrcmp(SDValue Chain, const SDLoc &dl,
-                                                 SDValue S0, SDValue S1,
-                                                 const CallInst *CI);
-
-  /// Lower a strcpy operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrcpy(SDValue Chain, const SDLoc &dl,
-                                                 SDValue Dst, SDValue Src,
-                                                 const CallInst *CI);
-
-  /// Lower a strlen operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue>
-  getStrlen(SDValue Chain, const SDLoc &dl, SDValue Src, const CallInst *CI);
-
-  /// Lower a strstr operation into a target library call and return the
-  /// resulting chain and call result as SelectionDAG SDValues.
-  LLVM_ABI std::pair<SDValue, SDValue> getStrstr(SDValue Chain, const SDLoc &dl,
-                                                 SDValue S0, SDValue S1,
-                                                 const CallInst *CI);
 
   /* \p CI if not null is the memset call being lowered.
    * \p OverrideTailCall is an optional parameter that can be used to override
@@ -1500,98 +1458,6 @@ public:
                             MachineMemOperand *MMO, ISD::MemIndexedMode AM,
                             bool IsTruncating = false);
 
-  LLVM_ABI SDValue getLoadVP(ISD::MemIndexedMode AM, ISD::LoadExtType ExtType,
-                             EVT VT, const SDLoc &dl, SDValue Chain,
-                             SDValue Ptr, SDValue Offset, SDValue Mask,
-                             SDValue EVL, MachinePointerInfo PtrInfo, EVT MemVT,
-                             Align Alignment, MachineMemOperand::Flags MMOFlags,
-                             const AAMDNodes &AAInfo,
-                             const MDNode *Ranges = nullptr,
-                             bool IsExpanding = false);
-  inline SDValue
-  getLoadVP(ISD::MemIndexedMode AM, ISD::LoadExtType ExtType, EVT VT,
-            const SDLoc &dl, SDValue Chain, SDValue Ptr, SDValue Offset,
-            SDValue Mask, SDValue EVL, MachinePointerInfo PtrInfo, EVT MemVT,
-            MaybeAlign Alignment = MaybeAlign(),
-            MachineMemOperand::Flags MMOFlags = MachineMemOperand::MONone,
-            const AAMDNodes &AAInfo = AAMDNodes(),
-            const MDNode *Ranges = nullptr, bool IsExpanding = false) {
-    // Ensures that codegen never sees a None Alignment.
-    return getLoadVP(AM, ExtType, VT, dl, Chain, Ptr, Offset, Mask, EVL,
-                     PtrInfo, MemVT, Alignment.value_or(getEVTAlign(MemVT)),
-                     MMOFlags, AAInfo, Ranges, IsExpanding);
-  }
-  LLVM_ABI SDValue getLoadVP(ISD::MemIndexedMode AM, ISD::LoadExtType ExtType,
-                             EVT VT, const SDLoc &dl, SDValue Chain,
-                             SDValue Ptr, SDValue Offset, SDValue Mask,
-                             SDValue EVL, EVT MemVT, MachineMemOperand *MMO,
-                             bool IsExpanding = false);
-  LLVM_ABI SDValue getLoadVP(EVT VT, const SDLoc &dl, SDValue Chain,
-                             SDValue Ptr, SDValue Mask, SDValue EVL,
-                             MachinePointerInfo PtrInfo, MaybeAlign Alignment,
-                             MachineMemOperand::Flags MMOFlags,
-                             const AAMDNodes &AAInfo,
-                             const MDNode *Ranges = nullptr,
-                             bool IsExpanding = false);
-  LLVM_ABI SDValue getLoadVP(EVT VT, const SDLoc &dl, SDValue Chain,
-                             SDValue Ptr, SDValue Mask, SDValue EVL,
-                             MachineMemOperand *MMO, bool IsExpanding = false);
-  LLVM_ABI SDValue getExtLoadVP(
-      ISD::LoadExtType ExtType, const SDLoc &dl, EVT VT, SDValue Chain,
-      SDValue Ptr, SDValue Mask, SDValue EVL, MachinePointerInfo PtrInfo,
-      EVT MemVT, MaybeAlign Alignment, MachineMemOperand::Flags MMOFlags,
-      const AAMDNodes &AAInfo, bool IsExpanding = false);
-  LLVM_ABI SDValue getExtLoadVP(ISD::LoadExtType ExtType, const SDLoc &dl,
-                                EVT VT, SDValue Chain, SDValue Ptr,
-                                SDValue Mask, SDValue EVL, EVT MemVT,
-                                MachineMemOperand *MMO,
-                                bool IsExpanding = false);
-  LLVM_ABI SDValue getStoreVP(SDValue Chain, const SDLoc &dl, SDValue Val,
-                              SDValue Ptr, SDValue Offset, SDValue Mask,
-                              SDValue EVL, EVT MemVT, MachineMemOperand *MMO,
-                              ISD::MemIndexedMode AM, bool IsTruncating = false,
-                              bool IsCompressing = false);
-  LLVM_ABI SDValue getTruncStoreVP(SDValue Chain, const SDLoc &dl, SDValue Val,
-                                   SDValue Ptr, SDValue Mask, SDValue EVL,
-                                   MachinePointerInfo PtrInfo, EVT SVT,
-                                   Align Alignment,
-                                   MachineMemOperand::Flags MMOFlags,
-                                   const AAMDNodes &AAInfo,
-                                   bool IsCompressing = false);
-  LLVM_ABI SDValue getTruncStoreVP(SDValue Chain, const SDLoc &dl, SDValue Val,
-                                   SDValue Ptr, SDValue Mask, SDValue EVL,
-                                   EVT SVT, MachineMemOperand *MMO,
-                                   bool IsCompressing = false);
-
-  LLVM_ABI SDValue getStridedLoadVP(
-      ISD::MemIndexedMode AM, ISD::LoadExtType ExtType, EVT VT, const SDLoc &DL,
-      SDValue Chain, SDValue Ptr, SDValue Offset, SDValue Stride, SDValue Mask,
-      SDValue EVL, EVT MemVT, MachineMemOperand *MMO, bool IsExpanding = false);
-  LLVM_ABI SDValue getStridedLoadVP(EVT VT, const SDLoc &DL, SDValue Chain,
-                                    SDValue Ptr, SDValue Stride, SDValue Mask,
-                                    SDValue EVL, MachineMemOperand *MMO,
-                                    bool IsExpanding = false);
-  LLVM_ABI SDValue getExtStridedLoadVP(ISD::LoadExtType ExtType,
-                                       const SDLoc &DL, EVT VT, SDValue Chain,
-                                       SDValue Ptr, SDValue Stride,
-                                       SDValue Mask, SDValue EVL, EVT MemVT,
-                                       MachineMemOperand *MMO,
-                                       bool IsExpanding = false);
-  LLVM_ABI SDValue getStridedStoreVP(SDValue Chain, const SDLoc &DL,
-                                     SDValue Val, SDValue Ptr, SDValue Offset,
-                                     SDValue Stride, SDValue Mask, SDValue EVL,
-                                     EVT MemVT, MachineMemOperand *MMO,
-                                     ISD::MemIndexedMode AM,
-                                     bool IsTruncating = false,
-                                     bool IsCompressing = false);
-
-  LLVM_ABI SDValue getGatherVP(SDVTList VTs, EVT VT, const SDLoc &dl,
-                               ArrayRef<SDValue> Ops, MachineMemOperand *MMO,
-                               ISD::MemIndexType IndexType);
-  LLVM_ABI SDValue getScatterVP(SDVTList VTs, EVT VT, const SDLoc &dl,
-                                ArrayRef<SDValue> Ops, MachineMemOperand *MMO,
-                                ISD::MemIndexType IndexType);
-
   LLVM_ABI SDValue getMaskedLoad(EVT VT, const SDLoc &dl, SDValue Chain,
                                  SDValue Base, SDValue Offset, SDValue Mask,
                                  SDValue Src0, EVT MemVT,
@@ -1623,9 +1489,6 @@ public:
                                       ArrayRef<SDValue> Ops,
                                       MachineMemOperand *MMO,
                                       ISD::MemIndexType IndexType);
-  LLVM_ABI SDValue getLoadFFVP(EVT VT, const SDLoc &DL, SDValue Chain,
-                               SDValue Ptr, SDValue Mask, SDValue EVL,
-                               MachineMemOperand *MMO);
 
   LLVM_ABI SDValue getGetFPEnv(SDValue Chain, const SDLoc &dl, SDValue Ptr,
                                EVT MemVT, MachineMemOperand *MMO);
@@ -1673,13 +1536,6 @@ public:
 
   /// Expand the specified \c ISD::VACOPY node as the Legalize pass would.
   LLVM_ABI SDValue expandVACopy(SDNode *Node);
-
-  /// Return a GlobalAddress of the function from the current module with
-  /// name matching the given ExternalSymbol. Additionally can provide the
-  /// matched function.
-  /// Panic if the function doesn't exist.
-  LLVM_ABI SDValue getSymbolFunctionGlobalAddress(
-      SDValue Op, Function **TargetFunction = nullptr);
 
   /// *Mutate* the specified node in-place to have the
   /// specified operands.  If the resultant node already exists in the DAG,
@@ -2522,10 +2378,6 @@ public:
     std::tie(LoVT, HiVT) = GetSplitDestVTs(N.getValueType());
     return SplitVector(N, DL, LoVT, HiVT);
   }
-
-  /// Split the explicit vector length parameter of a VP operation.
-  LLVM_ABI std::pair<SDValue, SDValue> SplitEVL(SDValue N, EVT VecVT,
-                                                const SDLoc &DL);
 
   /// Split the node's operand with EXTRACT_SUBVECTOR and
   /// return the low/high part.

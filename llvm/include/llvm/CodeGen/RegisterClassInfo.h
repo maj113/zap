@@ -106,11 +106,6 @@ public:
   /// registers, register costs, and allocation orders must remain unchanged.
   LLVM_ABI void updateReservedRegs(const BitVector &ReservedInput);
 
-  /// Whether the cached information was filtered by MRI's frozen reserved
-  /// registers, i.e. no change to them was left unpublished.
-  LLVM_ABI bool hasCurrentReservedRegs() const;
-
-
   /// getNumAllocatableRegs - Returns the number of actually allocatable
   /// registers in RC in the current function.
   unsigned getNumAllocatableRegs(const TargetRegisterClass *RC) const {

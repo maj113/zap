@@ -203,9 +203,6 @@ public:
   /// Add a DIE attribute data and value.
   void addDIEEntry(DIE &Die, dwarf::Attribute Attribute, DIEEntry Entry);
 
-  /// Add a type's DW_AT_signature and set the  declaration flag.
-  void addDIETypeSignature(DIE &Die, uint64_t Signature);
-
   /// Add block data.
   void addBlock(DIE &Die, dwarf::Attribute Attribute, DIELoc *Loc);
 
@@ -326,9 +323,6 @@ public:
   /// Add DW_TAG_LLVM_annotation.
   void addAnnotation(DIE &Buffer, DINodeArray Annotations);
 
-  /// Get context owner's DIE.
-  DIE *createTypeDIE(const DICompositeType *Ty);
-
   /// If this is a named finished type then include it in the list of types for
   /// the accelerator tables.
   void updateAcceleratorTables(const DIScope *Context, const DIType *Ty,
@@ -402,8 +396,6 @@ private:
   /// Get an anonymous type for index type.
   DIE *getIndexTyDie();
 
-  virtual void finishNonUnitTypeDIE(DIE& D, const DICompositeType *CTy) = 0;
-
   virtual bool isDwoUnit() const = 0;
   const MCSymbol *getCrossSectionRelativeBaseAddress() const override;
 
@@ -416,38 +408,5 @@ private:
                        const MCSymbol *Lo);
 };
 
-class DwarfTypeUnit final : public DwarfUnit {
-  uint64_t TypeSignature;
-  const DIE *Ty;
-  DwarfCompileUnit &CU;
-  MCDwarfDwoLineTable *SplitLineTable;
-  bool UsedLineTable = false;
-
-  unsigned getOrCreateSourceID(const DIFile *File) override;
-  void finishNonUnitTypeDIE(DIE& D, const DICompositeType *CTy) override;
-  bool isDwoUnit() const override;
-
-public:
-  DwarfTypeUnit(DwarfCompileUnit &CU, AsmPrinter *A, DwarfDebug *DW,
-                DwarfFile *DWU, unsigned UniqueID,
-                MCDwarfDwoLineTable *SplitLineTable = nullptr);
-
-  void setTypeSignature(uint64_t Signature) { TypeSignature = Signature; }
-  /// Returns Type Signature.
-  uint64_t getTypeSignature() const { return TypeSignature; }
-  void setType(const DIE *Ty) { this->Ty = Ty; }
-
-  /// Emit the header for this unit, not including the initial length field.
-  void emitHeader(bool UseOffsets) override;
-  unsigned getHeaderSize() const override {
-    return DwarfUnit::getHeaderSize() + sizeof(uint64_t) + // Type Signature
-           Asm->getDwarfOffsetByteSize();                  // Type DIE Offset
-  }
-  void addGlobalName(StringRef Name, const DIE &Die,
-                     const DIScope *Context) override;
-  void addGlobalTypeImpl(const DIType *Ty, const DIE &Die,
-                         const DIScope *Context) override;
-  DwarfCompileUnit &getCU() override { return CU; }
-};
 } // end llvm namespace
 #endif

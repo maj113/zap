@@ -29,12 +29,6 @@ class AddressPool {
   };
   DenseMap<const MCSymbol *, AddressPoolEntry> Pool;
 
-  /// Record whether the AddressPool has been queried for an address index since
-  /// the last "resetUsedFlag" call. Used to implement type unit fallback - a
-  /// type that references addresses cannot be placed in a type unit when using
-  /// fission.
-  bool HasBeenUsed = false;
-
 public:
   AddressPool() = default;
 
@@ -45,10 +39,6 @@ public:
   void emit(AsmPrinter &Asm, MCSection *AddrSection);
 
   bool isEmpty() { return Pool.empty(); }
-
-  bool hasBeenUsed() const { return HasBeenUsed; }
-
-  void resetUsedFlag(bool HasBeenUsed = false) { this->HasBeenUsed = HasBeenUsed; }
 
   MCSymbol *getLabel() { return AddressTableBaseSym; }
   void setLabel(MCSymbol *Sym) { AddressTableBaseSym = Sym; }

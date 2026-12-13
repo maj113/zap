@@ -141,10 +141,6 @@ public:
   /// pristine registers.
   LLVM_ABI void addLiveIns(const MachineBasicBlock &MBB);
 
-  /// Adds all live-in registers of basic block \p MBB but skips pristine
-  /// registers.
-  LLVM_ABI void addLiveInsNoPristines(const MachineBasicBlock &MBB);
-
   /// Adds all live-out registers of basic block \p MBB.
   /// Live out registers are the union of the live-in registers of the successor
   /// blocks and pristine registers. Live out registers of the end block are the
@@ -196,9 +192,6 @@ inline raw_ostream &operator<<(raw_ostream &OS, const LivePhysRegs& LR) {
 /// instance \p LiveRegs.
 LLVM_ABI void computeLiveIns(LivePhysRegs &LiveRegs,
                              const MachineBasicBlock &MBB);
-
-/// Recomputes dead and kill flags in \p MBB.
-LLVM_ABI void recomputeLivenessFlags(MachineBasicBlock &MBB);
 
 /// Adds registers contained in \p LiveRegs to the block live-in list of \p MBB.
 /// Does not add reserved registers.

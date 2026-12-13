@@ -252,9 +252,6 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
       (Asm->TM.Options.MCOptions.Dwarf64 || MMI->getModule()->isDwarf64()) &&
       TT.isOSBinFormatELF();
 
-  // Type units are never generated.
-  GenerateTypeUnits = false;
-
   TheAccelTableKind = computeAccelTableKind(DwarfVersion, DebuggerTuning,
                                             A->TM.getTargetTriple());
 
@@ -284,8 +281,7 @@ DwarfDebug::DwarfDebug(AsmPrinter *A)
 
   // Split DWARF would benefit object size significantly by trading reductions
   // in address pool usage for slightly increased range list encodings.
-  if (DwarfVersion >= 5)
-    MinimizeAddr = MinimizeAddrInV5::Default;
+  AlwaysUseRanges = DwarfVersion >= 5 && HasSplitDwarf;
 
   Asm->OutStreamer->getContext().setDwarfVersion(DwarfVersion);
   Asm->OutStreamer->getContext().setDwarfFormat(Dwarf64 ? dwarf::DWARF64
@@ -996,8 +992,6 @@ void DwarfDebug::finishUnitAttributes(const DICompileUnit *DIUnit,
                   dwarf::DW_ID_case_insensitive);
   NewCU.addString(Die, dwarf::DW_AT_name, FN);
 
-  finishTargetUnitAttributes(*DIUnit, NewCU);
-
   StringRef SysRoot = DIUnit->getSysRoot();
   if (!SysRoot.empty())
     NewCU.addString(Die, dwarf::DW_AT_LLVM_sysroot, SysRoot);
@@ -1270,18 +1264,16 @@ void DwarfDebug::finalizeModuleInfo() {
     DwarfCompileUnit &U = SkCU ? *SkCU : TheCU;
 
     if (unsigned NumRanges = TheCU.getRanges().size()) {
-      if (shouldAttachCompileUnitRanges()) {
-        if (NumRanges > 1 && useRangesSection())
-          // A DW_AT_low_pc attribute may also be specified in combination with
-          // DW_AT_ranges to specify the default base address for use in
-          // location lists (see Section 2.6.2) and range lists (see Section
-          // 2.17.3).
-          U.addUInt(U.getUnitDie(), dwarf::DW_AT_low_pc, dwarf::DW_FORM_addr,
-                    0);
-        else
-          U.setBaseAddress(TheCU.getRanges().front().Begin);
-        U.attachRangesOrLowHighPC(U.getUnitDie(), TheCU.takeRanges());
-      }
+      if (NumRanges > 1)
+        // A DW_AT_low_pc attribute may also be specified in combination with
+        // DW_AT_ranges to specify the default base address for use in
+        // location lists (see Section 2.6.2) and range lists (see Section
+        // 2.17.3).
+        U.addUInt(U.getUnitDie(), dwarf::DW_AT_low_pc, dwarf::DW_FORM_addr,
+                  0);
+      else
+        U.setBaseAddress(TheCU.getRanges().front().Begin);
+      U.attachRangesOrLowHighPC(U.getUnitDie(), TheCU.takeRanges());
     }
 
     // We don't keep track of which addresses are used in which CU so this
@@ -2110,16 +2102,6 @@ void DwarfDebug::beginInstruction(const MachineInstr *MI) {
       Flags |= DWARF2_FLAG_IS_STMT;
   }
 
-  // Call target-specific source line recording.
-  recordTargetSourceLine(DL, Flags);
-
-  // If we're not at line 0, remember this location.
-  if (DL.getLine())
-    PrevInstLoc = DL;
-}
-
-/// Default implementation of target-specific source line recording.
-void DwarfDebug::recordTargetSourceLine(const DebugLoc &DL, unsigned Flags) {
   SmallString<128> LocationString;
   if (Asm->OutStreamer->isVerboseAsm()) {
     raw_svector_ostream OS(LocationString);
@@ -2127,6 +2109,10 @@ void DwarfDebug::recordTargetSourceLine(const DebugLoc &DL, unsigned Flags) {
   }
   recordSourceLine(DL.getLine(), DL.getCol(), DL.getScope(), Flags,
                    LocationString);
+
+  // If we're not at line 0, remember this location.
+  if (DL.getLine())
+    PrevInstLoc = DL;
 }
 
 // Returns the position where we should place prologue_end, potentially nullptr,
@@ -2623,9 +2609,6 @@ void DwarfDebug::beginFunctionImpl(const MachineFunction *MF) {
   Asm->OutStreamer->getContext().setDwarfCompileUnitID(
       getDwarfCompileUnitIDForLineTable(CU));
 
-  // Call target-specific debug info initialization.
-  initializeTargetDebugInfo(*MF);
-
   // Record beginning of function.
   PrologEndLoc = emitInitialLocDirective(
       *MF, Asm->OutStreamer->getContext().getDwarfCompileUnitID());
@@ -2933,11 +2916,7 @@ void DwarfDebug::emitDebugPubSections() {
 }
 
 void DwarfDebug::emitSectionReference(const DwarfCompileUnit &CU) {
-  if (useSectionsAsReferences())
-    Asm->emitDwarfOffset(CU.getSection()->getBeginSymbol(),
-                         CU.getDebugSectionOffset());
-  else
-    Asm->emitDwarfSymbolReference(CU.getLabelBegin());
+  Asm->emitDwarfSymbolReference(CU.getLabelBegin());
 }
 
 void DwarfDebug::emitDebugPubSection(bool GnuStyle, StringRef Name,
@@ -3290,8 +3269,7 @@ emitRangeList(DwarfDebug &DD, AsmPrinter *Asm, MCSymbol *Sym, const Ranges &R,
   bool BaseIsSet = false;
   for (const auto &P : SectionRanges) {
     auto *Base = CUBase;
-    if (DD.shouldResetBaseAddress(*P.first) ||
-        (DD.useSplitDwarf() && UseDwarf5 && P.first->isLinkerRelaxable())) {
+    if (DD.useSplitDwarf() && UseDwarf5 && P.first->isLinkerRelaxable()) {
       BaseIsSet = false;
       Base = nullptr;
     } else if (!Base && ShouldUseBaseAddress) {
@@ -3621,7 +3599,6 @@ void DwarfDebug::emitDebugRangesImpl(const DwarfFile &Holder, MCSection *Section
   if (Holder.getRangeLists().empty())
     return;
 
-  assert(useRangesSection());
   assert(!CUMap.empty());
   assert(llvm::any_of(CUMap, [](const decltype(CUMap)::value_type &Pair) {
     return !Pair.second->getCUNode()->isDebugDirectivesOnly();
@@ -3890,127 +3867,6 @@ MCDwarfDwoLineTable *DwarfDebug::getDwoLineTable(const DwarfCompileUnit &CU) {
   return &SplitTypeUnitFileTable;
 }
 
-uint64_t DwarfDebug::makeTypeSignature(StringRef Identifier) {
-  MD5 Hash;
-  Hash.update(Identifier);
-  // ... take the least significant 8 bytes and return those. Our MD5
-  // implementation always returns its results in little endian, so we actually
-  // need the "high" word.
-  MD5::MD5Result Result;
-  Hash.final(Result);
-  return Result.high();
-}
-
-void DwarfDebug::addDwarfTypeUnitType(DwarfCompileUnit &CU,
-                                      StringRef Identifier, DIE &RefDie,
-                                      const DICompositeType *CTy) {
-  // Fast path if we're building some type units and one has already used the
-  // address pool we know we're going to throw away all this work anyway, so
-  // don't bother building dependent types.
-  if (!TypeUnitsUnderConstruction.empty() && AddrPool.hasBeenUsed())
-    return;
-
-  auto Ins = TypeSignatures.try_emplace(CTy);
-  if (!Ins.second) {
-    CU.addDIETypeSignature(RefDie, Ins.first->second);
-    return;
-  }
-
-  setCurrentDWARF5AccelTable(DWARF5AccelTableKind::TU);
-  bool TopLevelType = TypeUnitsUnderConstruction.empty();
-  AddrPool.resetUsedFlag();
-
-  auto OwnedUnit = std::make_unique<DwarfTypeUnit>(
-      CU, Asm, this, &InfoHolder, NumTypeUnitsCreated++, getDwoLineTable(CU));
-  DwarfTypeUnit &NewTU = *OwnedUnit;
-  DIE &UnitDie = NewTU.getUnitDie();
-  TypeUnitsUnderConstruction.emplace_back(std::move(OwnedUnit), CTy);
-
-  NewTU.addUInt(UnitDie, dwarf::DW_AT_language, dwarf::DW_FORM_data2,
-                CU.getSourceLanguage());
-
-  uint64_t Signature = makeTypeSignature(Identifier);
-  NewTU.setTypeSignature(Signature);
-  Ins.first->second = Signature;
-
-  if (useSplitDwarf()) {
-    // Although multiple type units can have the same signature, they are not
-    // guranteed to be bit identical. When LLDB uses .debug_names it needs to
-    // know from which CU a type unit came from. These two attrbutes help it to
-    // figure that out.
-    if (getDwarfVersion() >= 5) {
-      if (!CompilationDir.empty())
-        NewTU.addString(UnitDie, dwarf::DW_AT_comp_dir, CompilationDir);
-      NewTU.addString(UnitDie, dwarf::DW_AT_dwo_name,
-                      Asm->TM.Options.MCOptions.SplitDwarfFile);
-    }
-    MCSection *Section =
-        getDwarfVersion() <= 4
-            ? Asm->getObjFileLowering().getDwarfTypesDWOSection()
-            : Asm->getObjFileLowering().getDwarfInfoDWOSection();
-    NewTU.setSection(Section);
-  } else {
-    MCSection *Section =
-        getDwarfVersion() <= 4
-            ? Asm->getObjFileLowering().getDwarfTypesSection(Signature)
-            : Asm->getObjFileLowering().getDwarfInfoSection(Signature);
-    NewTU.setSection(Section);
-    // Non-split type units reuse the compile unit's line table.
-    CU.applyStmtList(UnitDie);
-  }
-
-  // Add DW_AT_str_offsets_base to the type unit DIE, but not for split type
-  // units.
-  if (useSegmentedStringOffsetsTable() && !useSplitDwarf())
-    NewTU.addStringOffsetsStart();
-
-  NewTU.setType(NewTU.createTypeDIE(CTy));
-
-  if (TopLevelType) {
-    auto TypeUnitsToAdd = std::move(TypeUnitsUnderConstruction);
-    TypeUnitsUnderConstruction.clear();
-
-    // Types referencing entries in the address table cannot be placed in type
-    // units.
-    if (AddrPool.hasBeenUsed()) {
-      AccelTypeUnitsDebugNames.clear();
-      // Remove all the types built while building this type.
-      // This is pessimistic as some of these types might not be dependent on
-      // the type that used an address.
-      for (const auto &TU : TypeUnitsToAdd)
-        TypeSignatures.erase(TU.second);
-
-      // Construct this type in the CU directly.
-      // This is inefficient because all the dependent types will be rebuilt
-      // from scratch, including building them in type units, discovering that
-      // they depend on addresses, throwing them out and rebuilding them.
-      setCurrentDWARF5AccelTable(DWARF5AccelTableKind::CU);
-      CU.constructTypeDIE(RefDie, cast<DICompositeType>(CTy));
-      CU.updateAcceleratorTables(CTy->getScope(), CTy, RefDie);
-      return;
-    }
-
-    // If the type wasn't dependent on fission addresses, finish adding the type
-    // and all its dependent types.
-    for (auto &TU : TypeUnitsToAdd) {
-      InfoHolder.computeSizeAndOffsetsForUnit(TU.first.get());
-      InfoHolder.emitUnit(TU.first.get(), useSplitDwarf());
-      if (getDwarfVersion() >= 5 &&
-          getAccelTableKind() == AccelTableKind::Dwarf) {
-        if (useSplitDwarf())
-          AccelDebugNames.addTypeUnitSignature(*TU.first);
-        else
-          AccelDebugNames.addTypeUnitSymbol(*TU.first);
-      }
-    }
-    AccelTypeUnitsDebugNames.convertDieToOffset();
-    AccelDebugNames.addTypeEntries(AccelTypeUnitsDebugNames);
-    AccelTypeUnitsDebugNames.clear();
-    setCurrentDWARF5AccelTable(DWARF5AccelTableKind::CU);
-  }
-  CU.addDIETypeSignature(RefDie, Signature);
-}
-
 // Add the Name along with its companion DIE to the appropriate accelerator
 // table (for AccelTableKind::Dwarf it's always AccelDebugNames, for
 // AccelTableKind::Apple, we use the table we got as an argument). If
@@ -4036,22 +3892,9 @@ void DwarfDebug::addAccelNameImpl(
   case AccelTableKind::Apple:
     AppleAccel.addName(Ref, Die);
     break;
-  case AccelTableKind::Dwarf: {
-    DWARF5AccelTable &Current = getCurrentDWARF5AccelTable();
-    assert(((&Current == &AccelTypeUnitsDebugNames) ||
-            ((&Current == &AccelDebugNames) &&
-             (Unit.getUnitDie().getTag() != dwarf::DW_TAG_type_unit))) &&
-               "Kind is CU but TU is being processed.");
-    assert(((&Current == &AccelDebugNames) ||
-            ((&Current == &AccelTypeUnitsDebugNames) &&
-             (Unit.getUnitDie().getTag() == dwarf::DW_TAG_type_unit))) &&
-               "Kind is TU but CU is being processed.");
-    // The type unit can be discarded, so need to add references to final
-    // acceleration table once we know it's complete and we emit it.
-    Current.addName(Ref, Die, Unit.getUniqueID(),
-                    Unit.getUnitDie().getTag() == dwarf::DW_TAG_type_unit);
+  case AccelTableKind::Dwarf:
+    AccelDebugNames.addName(Ref, Die, Unit.getUniqueID());
     break;
-  }
   case AccelTableKind::Default:
     llvm_unreachable("Default should have already been resolved.");
   case AccelTableKind::None:
@@ -4128,16 +3971,6 @@ DwarfDebug::getMD5AsBytes(const DIFile *File) const {
   MD5::MD5Result CKMem;
   llvm::copy(ChecksumString, CKMem.data());
   return CKMem;
-}
-
-bool DwarfDebug::alwaysUseRanges(const DwarfCompileUnit &CU) const {
-  if (MinimizeAddr == MinimizeAddrInV5::Ranges)
-    return true;
-  if (MinimizeAddr != MinimizeAddrInV5::Default)
-    return false;
-  if (useSplitDwarf())
-    return true;
-  return false;
 }
 
 void DwarfDebug::beginCodeAlignment(const MachineBasicBlock &MBB) {

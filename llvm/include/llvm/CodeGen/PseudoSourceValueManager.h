@@ -14,14 +14,11 @@
 #define LLVM_CODEGEN_PSEUDOSOURCEVALUEMANAGER_H
 
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/StringMap.h"
 #include "llvm/CodeGen/PseudoSourceValue.h"
-#include "llvm/IR/ValueMap.h"
 #include "llvm/Support/Compiler.h"
 
 namespace llvm {
 
-class GlobalValue;
 class TargetMachine;
 
 /// Manages creation of pseudo source values.
@@ -29,11 +26,6 @@ class PseudoSourceValueManager {
   const TargetMachine &TM;
   const PseudoSourceValue StackPSV, GOTPSV, JumpTablePSV, ConstantPoolPSV;
   SmallVector<std::unique_ptr<FixedStackPseudoSourceValue>> FSValues;
-  StringMap<std::unique_ptr<const ExternalSymbolPseudoSourceValue>>
-      ExternalCallEntries;
-  ValueMap<const GlobalValue *,
-           std::unique_ptr<const GlobalValuePseudoSourceValue>>
-      GlobalCallEntries;
 
 public:
   LLVM_ABI PseudoSourceValueManager(const TargetMachine &TM);
@@ -58,11 +50,6 @@ public:
   /// Return a pseudo source value referencing a fixed stack frame entry,
   /// e.g., a spill slot.
   LLVM_ABI const PseudoSourceValue *getFixedStack(int FI);
-
-  LLVM_ABI const PseudoSourceValue *
-  getGlobalValueCallEntry(const GlobalValue *GV);
-
-  LLVM_ABI const PseudoSourceValue *getExternalSymbolCallEntry(const char *ES);
 };
 
 } // end namespace llvm

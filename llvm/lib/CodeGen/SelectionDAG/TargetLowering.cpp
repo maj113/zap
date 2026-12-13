@@ -203,24 +203,6 @@ void TargetLoweringBase::ArgListEntry::setExtAttribute(
   }
 }
 
-TargetLowering::ArgListTy
-TargetLowering::getArgListForFunctionType(FunctionType *FuncTy,
-                                          const AttributeList &FuncAttrs,
-                                          ArrayRef<SDValue> Ops) {
-  // TODO: This assumes each parameter maps to exactly one operand node, which
-  // does not hold when an argument requires type splitting.
-  assert(Ops.size() == FuncTy->getNumParams() &&
-         "argument count does not match the function type");
-  ArgListTy Args;
-  Args.reserve(Ops.size());
-  for (unsigned I = 0, E = FuncTy->getNumParams(); I != E; ++I) {
-    ArgListEntry Entry(Ops[I], FuncTy->getParamType(I));
-    Entry.setAttributes(FuncAttrs, I);
-    Args.push_back(Entry);
-  }
-  return Args;
-}
-
 std::pair<SDValue, SDValue> TargetLowering::makeLibCall(
     SelectionDAG &DAG, RTLIB::Libcall LC, EVT RetVT, ArrayRef<SDValue> Ops,
     MakeLibCallOptions CallOptions, const SDLoc &dl, SDValue Chain) const {
@@ -541,7 +523,7 @@ void TargetLowering::softenSetCCOperands(SelectionDAG &DAG, EVT VT,
 #undef FP_CMP_LIBCALL
 
   // Use the target specific return value for comparison lib calls.
-  EVT RetVT = EVT::getEVT(getCmpLibcallReturnType(*DAG.getContext()));
+  EVT RetVT = MVT::i32;
   SDValue Ops[2] = {NewLHS, NewRHS};
   TargetLowering::MakeLibCallOptions CallOptions;
   EVT OpsVT[2] = { OldLHS.getValueType(),
@@ -4916,8 +4898,7 @@ static SDValue simplifySetCCWithCTPOP(const TargetLowering &TLI, EVT VT,
     if (CTVT.isVector() && TLI.isCtpopFast(CTVT))
       return SDValue();
 
-    unsigned CostLimit = TLI.getCustomCtpopCost(CTVT, Cond);
-    if (C1.ugt(CostLimit + (Cond == ISD::SETULT)))
+    if (C1.ugt(1 + (Cond == ISD::SETULT)))
       return SDValue();
     if (C1 == 0 && (Cond == ISD::SETULT))
       return SDValue(); // This is handled elsewhere.
@@ -10460,8 +10441,7 @@ bool TargetLowering::expandFP_TO_UINT(SDNode *Node, SDValue &Result,
     Sel = DAG.getSetCC(dl, SetCCVT, Src, Cst, ISD::SETLT);
   }
 
-  bool Strict = Node->isStrictFPOpcode() ||
-                shouldUseStrictFP_TO_INT(SrcVT, DstVT, /*IsSigned*/ false);
+  bool Strict = Node->isStrictFPOpcode();
 
   if (Strict) {
     // Expand based on maximum range of FP_TO_SINT, if the value exceeds the
@@ -11476,37 +11456,6 @@ SDValue TargetLowering::expandCTTZ(SDNode *Node, SelectionDAG &DAG) const {
                        DAG.getNode(ISD::CTLZ, dl, VT, Tmp));
 
   return DAG.getNode(ISD::CTPOP, dl, VT, Tmp);
-}
-
-SDValue TargetLowering::expandVPCTTZElements(SDNode *N,
-                                             SelectionDAG &DAG) const {
-  // %cond = to_bool_vec %source
-  // %splat = splat /*val=*/VL
-  // %tz = step_vector
-  // %v = select %cond, /*true=*/tz, /*false=*/%splat
-  // %r = vp.reduce.umin %v
-  SDLoc DL(N);
-  SDValue Source = N->getOperand(0);
-  SDValue Mask = N->getOperand(1);
-  SDValue EVL = N->getOperand(2);
-  EVT SrcVT = Source.getValueType();
-  EVT ResVT = N->getValueType(0);
-  EVT ResVecVT =
-      EVT::getVectorVT(*DAG.getContext(), ResVT, SrcVT.getVectorElementCount());
-
-  // Convert to boolean vector.
-  if (SrcVT.getScalarType() != MVT::i1) {
-    SDValue AllZero = DAG.getConstant(0, DL, SrcVT);
-    SrcVT = EVT::getVectorVT(*DAG.getContext(), MVT::i1,
-                             SrcVT.getVectorElementCount());
-    Source = DAG.getSetCC(DL, SrcVT, Source, AllZero, ISD::SETNE);
-  }
-
-  SDValue ExtEVL = DAG.getZExtOrTrunc(EVL, DL, ResVT);
-  SDValue Splat = DAG.getSplat(ResVecVT, DL, ExtEVL);
-  SDValue StepVec = DAG.getStepVector(DL, ResVecVT);
-  SDValue Select = DAG.getSelect(DL, ResVecVT, Source, StepVec, Splat);
-  return DAG.getNode(ISD::VP_REDUCE_UMIN, DL, ResVT, ExtEVL, Select, Mask, EVL);
 }
 
 /// Returns a type-legalized version of \p Mask as the first item in the
@@ -12694,29 +12643,6 @@ SDValue TargetLowering::LowerToTLSEmulatedModel(const GlobalAddressSDNode *GA,
   assert((GA->getOffset() == 0) &&
          "Emulated TLS must have zero offset in GlobalAddressSDNode");
   return CallResult.first;
-}
-
-SDValue TargetLowering::lowerCmpEqZeroToCtlzSrl(SDValue Op,
-                                                SelectionDAG &DAG) const {
-  assert((Op->getOpcode() == ISD::SETCC) && "Input has to be a SETCC node.");
-  if (!isCtlzFast())
-    return SDValue();
-  ISD::CondCode CC = Op.getOperandCondCode(2);
-  SDLoc dl(Op);
-  if (isNullConstant(Op.getOperand(1)) && CC == ISD::SETEQ) {
-    EVT VT = Op.getOperand(0).getValueType();
-    SDValue Zext = Op.getOperand(0);
-    if (VT.bitsLT(MVT::i32)) {
-      VT = MVT::i32;
-      Zext = DAG.getNode(ISD::ZERO_EXTEND, dl, VT, Op.getOperand(0));
-    }
-    unsigned Log2b = Log2_32(VT.getSizeInBits());
-    SDValue Clz = DAG.getNode(ISD::CTLZ, dl, VT, Zext);
-    SDValue Scc = DAG.getNode(ISD::SRL, dl, VT, Clz,
-                              DAG.getConstant(Log2b, dl, MVT::i32));
-    return DAG.getNode(ISD::TRUNCATE, dl, MVT::i32, Scc);
-  }
-  return SDValue();
 }
 
 SDValue TargetLowering::expandIntMINMAX(SDNode *Node, SelectionDAG &DAG) const {

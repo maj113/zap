@@ -538,10 +538,6 @@ public:
   /// next instruction number.
   unsigned DebugInstrNumberingCount = 0;
 
-  /// Set value of DebugInstrNumberingCount field. Avoid using this unless
-  /// you're deserializing this data.
-  void setDebugInstrNumberingCount(unsigned Num);
-
   /// Pair of instruction number and operand number.
   using DebugInstrOperandPair = std::pair<unsigned, unsigned>;
 
@@ -709,10 +705,6 @@ public:
   /// getFunctionNumber - Return a unique ID for the current function.
   unsigned getFunctionNumber() const { return FunctionNumber; }
 
-  /// Assign IsBeginSection IsEndSection fields for basic blocks in this
-  /// function.
-  void assignBeginEndSections();
-
   /// getTarget - Return the target machine this machine code is compiled with
   const TargetMachine &getTarget() const { return Target; }
 
@@ -848,10 +840,6 @@ public:
   /// Initialize the target specific MachineFunctionInfo
   void initTargetMachineFunctionInfo(const TargetSubtargetInfo &STI);
 
-  MachineFunctionInfo *cloneInfoFrom(
-      const MachineFunction &OrigMF,
-      const DenseMap<MachineBasicBlock *, MachineBasicBlock *> &Src2DstMBB);
-
   /// Returns the denormal handling type for the default rounding mode of the
   /// function.
   DenormalMode getDenormalMode(const fltSemantics &FPType) const;
@@ -887,10 +875,6 @@ public:
   /// specific MachineBasicBlock is specified, only that block and those after
   /// it are renumbered.
   void RenumberBlocks(MachineBasicBlock *MBBFrom = nullptr);
-
-  /// Return an estimate of the function's code size,
-  /// taking into account block and function alignment
-  int64_t estimateFunctionSizeInBytes();
 
   /// print - Print out the MachineFunction in a format suitable for debugging
   /// to the specified stream.
@@ -1145,8 +1129,6 @@ public:
   /// Allocate and initialize a register mask with @p NumRegister bits.
   uint32_t *allocateRegMask();
 
-  ArrayRef<int> allocateShuffleMask(ArrayRef<int> Mask);
-
   /// Allocate and construct an extra info structure for a `MachineInstr`.
   ///
   /// This is allocated on the function's allocator and so lives the life of
@@ -1181,10 +1163,6 @@ public:
   }
 
   [[nodiscard]] unsigned addFrameInst(const MCCFIInstruction &Inst);
-
-  /// Replace all references to register \param From with register \param To in
-  /// frame instructions. Note that .cfi_escape instructions will be left as-is.
-  void replaceFrameInstRegister(MCRegister From, MCRegister To);
 
   /// Returns a reference to a list of symbols immediately following calls to
   /// _setjmp in the function. Used to construct the longjmp target table used
@@ -1509,9 +1487,6 @@ template <> struct GraphTraits<Inverse<const MachineFunction*>> :
     return F->getAnalysisBlockNumberEpoch();
   }
 };
-
-LLVM_ABI void verifyMachineFunction(const std::string &Banner,
-                                    const MachineFunction &MF);
 
 } // end namespace llvm
 

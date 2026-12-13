@@ -164,17 +164,6 @@ void MachineOperand::ChangeToImmediate(int64_t ImmVal, unsigned TargetFlags) {
   setTargetFlags(TargetFlags);
 }
 
-void MachineOperand::ChangeToFPImmediate(const ConstantFP *FPImm,
-                                         unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) && "Cannot change a tied operand into an imm");
-
-  removeRegFromUses();
-
-  OpKind = MO_FPImmediate;
-  Contents.CFP = FPImm;
-  setTargetFlags(TargetFlags);
-}
-
 void MachineOperand::ChangeToES(const char *SymName,
                                 unsigned TargetFlags) {
   assert((!isReg() || !isTied()) &&
@@ -188,56 +177,6 @@ void MachineOperand::ChangeToES(const char *SymName,
   setTargetFlags(TargetFlags);
 }
 
-void MachineOperand::ChangeToGA(const GlobalValue *GV, int64_t Offset,
-                                unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) &&
-         "Cannot change a tied operand into a global address");
-
-  removeRegFromUses();
-
-  OpKind = MO_GlobalAddress;
-  Contents.OffsetedInfo.Val.GV = GV;
-  setOffset(Offset);
-  setTargetFlags(TargetFlags);
-}
-
-void MachineOperand::ChangeToBA(const BlockAddress *BA, int64_t Offset,
-                                unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) &&
-         "Cannot change a tied operand into a block address");
-
-  removeRegFromUses();
-
-  OpKind = MO_BlockAddress;
-  Contents.OffsetedInfo.Val.BA = BA;
-  setOffset(Offset);
-  setTargetFlags(TargetFlags);
-}
-
-void MachineOperand::ChangeToCPI(unsigned Idx, int Offset,
-                                 unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) &&
-         "Cannot change a tied operand into a constant pool index");
-
-  removeRegFromUses();
-
-  OpKind = MO_ConstantPoolIndex;
-  setIndex(Idx);
-  setOffset(Offset);
-  setTargetFlags(TargetFlags);
-}
-
-void MachineOperand::ChangeToMCSymbol(MCSymbol *Sym, unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) &&
-         "Cannot change a tied operand into an MCSymbol");
-
-  removeRegFromUses();
-
-  OpKind = MO_MCSymbol;
-  Contents.Sym = Sym;
-  setTargetFlags(TargetFlags);
-}
-
 void MachineOperand::ChangeToFrameIndex(int Idx, unsigned TargetFlags) {
   assert((!isReg() || !isTied()) &&
          "Cannot change a tied operand into a FrameIndex");
@@ -246,19 +185,6 @@ void MachineOperand::ChangeToFrameIndex(int Idx, unsigned TargetFlags) {
 
   OpKind = MO_FrameIndex;
   setIndex(Idx);
-  setTargetFlags(TargetFlags);
-}
-
-void MachineOperand::ChangeToTargetIndex(unsigned Idx, int64_t Offset,
-                                         unsigned TargetFlags) {
-  assert((!isReg() || !isTied()) &&
-         "Cannot change a tied operand into a FrameIndex");
-
-  removeRegFromUses();
-
-  OpKind = MO_TargetIndex;
-  setIndex(Idx);
-  setOffset(Offset);
   setTargetFlags(TargetFlags);
 }
 
@@ -483,11 +409,6 @@ static const char *getTargetIndexName(const MachineFunction &MF, int Index) {
   if (Found != Indices.end())
     return Found->second;
   return nullptr;
-}
-
-const char *MachineOperand::getTargetIndexName() const {
-  const MachineFunction *MF = getMFIfAvailable(*this);
-  return MF ? ::getTargetIndexName(*MF, this->getIndex()) : nullptr;
 }
 
 static const char *getTargetFlagName(const TargetInstrInfo *TII, unsigned TF) {
@@ -1348,16 +1269,6 @@ void MachineMemOperand::print(raw_ostream &OS, ModuleSlotTracker &MST,
       printFrameIndex(OS, FrameIndex, IsFixed, MFI);
       break;
     }
-    case PseudoSourceValue::GlobalValueCallEntry:
-      OS << "call-entry ";
-      cast<GlobalValuePseudoSourceValue>(PVal)->getValue()->printAsOperand(
-          OS, /*PrintType=*/false, MST);
-      break;
-    case PseudoSourceValue::ExternalSymbolCallEntry:
-      OS << "call-entry &";
-      printLLVMNameWithoutPrefix(
-          OS, cast<ExternalSymbolPseudoSourceValue>(PVal)->getSymbol());
-      break;
     default: {
       // FIXME: This is not necessarily the correct MIR serialization format for
       // a custom pseudo source value, but at least it allows

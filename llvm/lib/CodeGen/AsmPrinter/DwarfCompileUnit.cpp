@@ -82,35 +82,11 @@ void DwarfCompileUnit::addLabelAddress(DIE &Die, dwarf::Attribute Attribute,
   if ((!DD->useSplitDwarf() || !Skeleton) && DD->getDwarfVersion() < 5)
     return addLocalLabelAddress(Die, Attribute, Label);
 
-  bool UseAddrOffsetFormOrExpressions =
-      DD->useAddrOffsetForm() || DD->useAddrOffsetExpressions();
-
-  const MCSymbol *Base = nullptr;
-  if (Label->isInSection() && UseAddrOffsetFormOrExpressions)
-    Base = DD->getSectionLabel(&Label->getSection());
-
-  if (!Base || Base == Label) {
-    unsigned idx = DD->getAddressPool().getIndex(Label);
-    addAttribute(Die, Attribute,
-                 DD->getDwarfVersion() >= 5 ? dwarf::DW_FORM_addrx
-                                            : dwarf::DW_FORM_GNU_addr_index,
-                 DIEInteger(idx));
-    return;
-  }
-
-  // Could be extended to work with DWARFv4 Split DWARF if that's important for
-  // someone. In that case DW_FORM_data would be used.
-  assert(DD->getDwarfVersion() >= 5 &&
-         "Addr+offset expressions are only valuable when using debug_addr (to "
-         "reduce relocations) available in DWARFv5 or higher");
-  if (DD->useAddrOffsetExpressions()) {
-    auto *Loc = new (DIEValueAllocator) DIEBlock();
-    addPoolOpAddress(*Loc, Label);
-    addBlock(Die, Attribute, dwarf::DW_FORM_exprloc, Loc);
-  } else
-    addAttribute(Die, Attribute, dwarf::DW_FORM_LLVM_addrx_offset,
-                 new (DIEValueAllocator) DIEAddrOffset(
-                     DD->getAddressPool().getIndex(Base), Label, Base));
+  unsigned idx = DD->getAddressPool().getIndex(Label);
+  addAttribute(Die, Attribute,
+               DD->getDwarfVersion() >= 5 ? dwarf::DW_FORM_addrx
+                                          : dwarf::DW_FORM_GNU_addr_index,
+               DIEInteger(idx));
 }
 
 void DwarfCompileUnit::addLocalLabelAddress(DIE &Die,
@@ -212,9 +188,7 @@ void DwarfCompileUnit::addLocationAttribute(
     DIE *VariableDIE, const DIGlobalVariable *GV, ArrayRef<GlobalExpr> GlobalExprs) {
   bool addToAccelTable = false;
   DIELoc *Loc = nullptr;
-  std::optional<unsigned> TargetAddrSpace;
   std::unique_ptr<DIEDwarfExpression> DwarfExpr;
-  const GlobalVariable *LastGlobal = nullptr;
   for (const auto &GE : GlobalExprs) {
     const GlobalVariable *Global = GE.Var;
     const DIExpression *Expr = GE.Expr;
@@ -252,10 +226,8 @@ void DwarfCompileUnit::addLocationAttribute(
       DwarfExpr = std::make_unique<DIEDwarfExpression>(*Asm, *this, *Loc);
     }
 
-    if (Expr) {
-      Expr = DD->adjustExpressionForTarget(Expr, TargetAddrSpace);
+    if (Expr)
       DwarfExpr->addFragmentOffset(Expr);
-    }
 
     if (Global) {
       const MCSymbol *Sym = Asm->getSymbol(Global);
@@ -301,7 +273,6 @@ void DwarfCompileUnit::addLocationAttribute(
         DD->addArangeLabel(SymbolCU(this, Sym));
         addOpAddress(*Loc, Sym);
       }
-      LastGlobal = Global;
     }
     // Global variables attached to symbols are memory locations.
     // It would be better if this were unconditional, but malformed input that
@@ -311,9 +282,6 @@ void DwarfCompileUnit::addLocationAttribute(
       DwarfExpr->setMemoryLocationKind();
     DwarfExpr->addExpression(Expr);
   }
-  DD->addTargetVariableAttributes(*this, *VariableDIE, TargetAddrSpace,
-                                  DwarfDebug::VariableLocationKind::Global,
-                                  LastGlobal);
   if (Loc)
     addBlock(*VariableDIE, dwarf::DW_AT_location, DwarfExpr->finalize());
 
@@ -378,12 +346,7 @@ void DwarfCompileUnit::initStmtList() {
     return;
 
   const TargetLoweringObjectFile &TLOF = Asm->getObjFileLowering();
-  if (DD->useSectionsAsReferences()) {
-    LineTableStartSym = TLOF.getDwarfLineSection()->getBeginSymbol();
-  } else {
-    LineTableStartSym =
-        Asm->OutStreamer->getDwarfLineTableSymbol(getUniqueID());
-  }
+  LineTableStartSym = Asm->OutStreamer->getDwarfLineTableSymbol(getUniqueID());
 
   // DW_AT_stmt_list is a offset of line number information for this
   // compile unit in debug_line section. For split dwarf this is
@@ -539,11 +502,10 @@ void DwarfCompileUnit::addScopeRangeList(DIE &ScopeDIE,
 void DwarfCompileUnit::attachRangesOrLowHighPC(
     DIE &Die, SmallVector<RangeSpan, 2> Ranges) {
   assert(!Ranges.empty());
-  if (!DD->useRangesSection() ||
-      (Ranges.size() == 1 &&
-       (!DD->alwaysUseRanges(*this) ||
-        DD->getSectionLabel(&Ranges.front().Begin->getSection()) ==
-            Ranges.front().Begin))) {
+  if (Ranges.size() == 1 &&
+      (!DD->alwaysUseRanges() ||
+       DD->getSectionLabel(&Ranges.front().Begin->getSection()) ==
+           Ranges.front().Begin)) {
     const RangeSpan &Front = Ranges.front();
     const RangeSpan &Back = Ranges.back();
     attachLowHighPC(Die, Front.Begin, Back.End);
@@ -788,9 +750,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(
     return;
 
   const DbgValueLoc *DVal = &Single.getValueLoc();
-  if (!Single.getExpr())
-    DD->addTargetVariableAttributes(*this, VariableDie, std::nullopt,
-                                    DwarfDebug::VariableLocationKind::Register);
   if (!DVal->isVariadic()) {
     const DbgValueLocEntry *Entry = DVal->getLocEntries().begin();
     if (Entry->isLocation()) {
@@ -907,7 +866,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(
 void DwarfCompileUnit::applyConcreteDbgVariableAttributes(const Loc::MMI &MMI,
                                                           const DbgVariable &DV,
                                                           DIE &VariableDie) {
-  std::optional<unsigned> TargetAddrSpace;
   DIELoc *Loc = new (DIEValueAllocator) DIELoc;
   DIEDwarfExpression DwarfExpr(*Asm, *this, *Loc);
   for (const auto &Fragment : MMI.getFrameIndexExprs()) {
@@ -922,7 +880,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(const Loc::MMI &MMI,
     SmallVector<uint64_t, 8> Ops;
     TRI->getOffsetOpcodes(Offset, Ops);
 
-    Expr = DD->adjustExpressionForTarget(Expr, TargetAddrSpace);
     if (Expr)
       Ops.append(Expr->elements_begin(), Expr->elements_end());
     DIExpressionCursor Cursor(Ops);
@@ -934,8 +891,6 @@ void DwarfCompileUnit::applyConcreteDbgVariableAttributes(const Loc::MMI &MMI,
           *Asm->MF->getSubtarget().getRegisterInfo(), Cursor, FrameReg);
     DwarfExpr.addExpression(std::move(Cursor));
   }
-  DD->addTargetVariableAttributes(*this, VariableDie, TargetAddrSpace,
-                                  DwarfDebug::VariableLocationKind::FrameIndex);
   addBlock(VariableDie, dwarf::DW_AT_location, DwarfExpr.finalize());
   if (DwarfExpr.TagOffset)
     addUInt(VariableDie, dwarf::DW_AT_LLVM_tag_offset, dwarf::DW_FORM_data1,
@@ -1554,7 +1509,7 @@ void DwarfCompileUnit::createAbstractEntity(const DINode *Node,
 
 void DwarfCompileUnit::emitHeader(bool UseOffsets) {
   // Don't bother labeling the .dwo unit, as its offset isn't used.
-  if (!Skeleton && !DD->useSectionsAsReferences()) {
+  if (!Skeleton) {
     LabelBegin = Asm->createTempSymbol("cu_begin");
     Asm->OutStreamer->emitLabel(LabelBegin);
   }
@@ -1568,9 +1523,6 @@ void DwarfCompileUnit::emitHeader(bool UseOffsets) {
 }
 
 bool DwarfCompileUnit::hasDwarfPubSections() const {
-  if (!DD->shouldEmitDwarfPubSections())
-    return false;
-
   switch (CUNode->getNameTableKind()) {
   case DICompileUnit::DebugNameTableKind::None:
     return false;
@@ -1598,18 +1550,6 @@ void DwarfCompileUnit::addGlobalName(StringRef Name, const DIE &Die,
   GlobalNames[FullName] = &Die;
 }
 
-void DwarfCompileUnit::addGlobalNameForTypeUnit(StringRef Name,
-                                                const DIScope *Context) {
-  if (!hasDwarfPubSections())
-    return;
-  std::string FullName = getParentContextString(Context) + Name.str();
-  // Insert, allowing the entry to remain as-is if it's already present
-  // This way the CU-level type DIE is preferred over the "can't describe this
-  // type as a unit offset because it's not really in the CU at all, it's only
-  // in a type unit"
-  GlobalNames.insert(std::make_pair(std::move(FullName), &getUnitDie()));
-}
-
 /// Add a new global type to the unit.
 void DwarfCompileUnit::addGlobalTypeImpl(const DIType *Ty, const DIE &Die,
                                          const DIScope *Context) {
@@ -1617,18 +1557,6 @@ void DwarfCompileUnit::addGlobalTypeImpl(const DIType *Ty, const DIE &Die,
     return;
   std::string FullName = getParentContextString(Context) + Ty->getName().str();
   GlobalTypes[FullName] = &Die;
-}
-
-void DwarfCompileUnit::addGlobalTypeUnitType(const DIType *Ty,
-                                             const DIScope *Context) {
-  if (!hasDwarfPubSections())
-    return;
-  std::string FullName = getParentContextString(Context) + Ty->getName().str();
-  // Insert, allowing the entry to remain as-is if it's already present
-  // This way the CU-level type DIE is preferred over the "can't describe this
-  // type as a unit offset because it's not really in the CU at all, it's only
-  // in a type unit"
-  GlobalTypes.insert(std::make_pair(std::move(FullName), &getUnitDie()));
 }
 
 void DwarfCompileUnit::addVariableAddress(const DbgVariable &DV, DIE &Die,
@@ -1767,10 +1695,6 @@ void DwarfCompileUnit::applySubprogramAttributesToDefinition(
 
 bool DwarfCompileUnit::isDwoUnit() const {
   return DD->useSplitDwarf() && Skeleton;
-}
-
-void DwarfCompileUnit::finishNonUnitTypeDIE(DIE& D, const DICompositeType *CTy) {
-  constructTypeDIE(D, CTy);
 }
 
 bool DwarfCompileUnit::includeMinimalInlineScopes() const {

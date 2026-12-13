@@ -38,8 +38,6 @@ public:
     JumpTable,
     ConstantPool,
     FixedStack,
-    GlobalValueCallEntry,
-    ExternalSymbolCallEntry,
     TargetCustom
   };
 
@@ -109,46 +107,6 @@ public:
   void printCustom(raw_ostream &OS) const override;
 
   int getFrameIndex() const { return FI; }
-};
-
-class LLVM_ABI CallEntryPseudoSourceValue : public PseudoSourceValue {
-protected:
-  CallEntryPseudoSourceValue(unsigned Kind, const TargetMachine &TM);
-
-public:
-  bool isConstant(const MachineFrameInfo *) const override;
-  bool isAliased(const MachineFrameInfo *) const override;
-  bool mayAlias(const MachineFrameInfo *) const override;
-};
-
-/// A specialized pseudo source value for holding GlobalValue values.
-class GlobalValuePseudoSourceValue : public CallEntryPseudoSourceValue {
-  const GlobalValue *GV;
-
-public:
-  LLVM_ABI GlobalValuePseudoSourceValue(const GlobalValue *GV,
-                                        const TargetMachine &TM);
-
-  static bool classof(const PseudoSourceValue *V) {
-    return V->kind() == GlobalValueCallEntry;
-  }
-
-  const GlobalValue *getValue() const { return GV; }
-};
-
-/// A specialized pseudo source value for holding external symbol values.
-class ExternalSymbolPseudoSourceValue : public CallEntryPseudoSourceValue {
-  const char *ES;
-
-public:
-  LLVM_ABI ExternalSymbolPseudoSourceValue(const char *ES,
-                                           const TargetMachine &TM);
-
-  static bool classof(const PseudoSourceValue *V) {
-    return V->kind() == ExternalSymbolCallEntry;
-  }
-
-  const char *getSymbol() const { return ES; }
 };
 
 } // end namespace llvm

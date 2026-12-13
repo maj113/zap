@@ -1601,11 +1601,6 @@ public:
         Reg, TRI, isDead, Overlap);
   }
 
-  /// Find the index of the first operand in the
-  /// operand list that is used to represent the predicate. It returns -1 if
-  /// none is found.
-  LLVM_ABI int findFirstPredOperandIdx() const;
-
   /// Find the index of the flag word operand that
   /// corresponds to operand OpIdx on an inline asm instruction.  Returns -1 if
   /// getOperand(OpIdx) does not belong to an inline asm operand group.
@@ -1824,9 +1819,6 @@ public:
   /// Return true if all the defs of this instruction are dead.
   LLVM_ABI bool allDefsAreDead() const;
 
-  /// Return true if all the implicit defs of this instruction are dead.
-  LLVM_ABI bool allImplicitDefsAreDead() const;
-
   /// Return a valid size if the instruction is a spill instruction.
   LLVM_ABI std::optional<LocationSize>
   getSpillSize(const TargetInstrInfo *TII) const;
@@ -1993,11 +1985,6 @@ public:
   /// not modify the MIFlags of this MachineInstr.
   LLVM_ABI uint32_t mergeFlagsWith(const MachineInstr &Other) const;
 
-  LLVM_ABI static uint32_t copyFlagsFromInstruction(const Instruction &I);
-
-  /// Copy all flags to MachineInst MIFlags
-  LLVM_ABI void copyIRFlags(const Instruction &I);
-
   /// Break any tie involving OpIdx.
   void untieRegOperand(unsigned OpIdx) {
     MachineOperand &MO = getOperand(OpIdx);
@@ -2009,10 +1996,6 @@ public:
 
   /// Add all implicit def and use operands to this instruction.
   LLVM_ABI void addImplicitDefUseOperands(MachineFunction &MF);
-
-  /// Scan instructions immediately following MI and collect any matching
-  /// DBG_VALUEs.
-  LLVM_ABI void collectDebugValues(SmallVectorImpl<MachineInstr *> &DbgValues);
 
   /// Find all DBG_VALUEs that point to the register def in this instruction
   /// and point them to \p Reg instead.

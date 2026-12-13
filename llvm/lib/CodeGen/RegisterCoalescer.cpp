@@ -83,7 +83,6 @@ class RegisterCoalescer : private LiveRangeEdit::Delegate {
   const TargetRegisterInfo *TRI = nullptr;
   const TargetInstrInfo *TII = nullptr;
   LiveIntervals *LIS = nullptr;
-  SlotIndexes *SI = nullptr;
   const MachineLoopInfo *Loops = nullptr;
   const RegisterClassInfo *RegClassInfo = nullptr;
 
@@ -346,10 +345,9 @@ public:
   RegisterCoalescer() = default;
   RegisterCoalescer &operator=(RegisterCoalescer &&Other) = default;
 
-  RegisterCoalescer(LiveIntervals *LIS, SlotIndexes *SI,
-                    const MachineLoopInfo *Loops,
+  RegisterCoalescer(LiveIntervals *LIS, const MachineLoopInfo *Loops,
                     const RegisterClassInfo *RegClassInfo)
-      : LIS(LIS), SI(SI), Loops(Loops), RegClassInfo(RegClassInfo) {}
+      : LIS(LIS), Loops(Loops), RegClassInfo(RegClassInfo) {}
 
   bool run(MachineFunction &MF);
 };
@@ -4283,11 +4281,9 @@ void RegisterCoalescer::joinAllIntervals() {
 bool RegisterCoalescerLegacy::runOnMachineFunction(MachineFunction &MF) {
   auto *LIS = &getAnalysis<LiveIntervalsWrapperPass>().getLIS();
   auto *Loops = &getAnalysis<MachineLoopInfoWrapperPass>().getLI();
-  auto *SIWrapper = getAnalysisIfAvailable<SlotIndexesWrapperPass>();
   auto *RegClassInfo =
       &getAnalysis<MachineRegisterClassInfoWrapperPass>().getRCI();
-  SlotIndexes *SI = SIWrapper ? &SIWrapper->getSI() : nullptr;
-  RegisterCoalescer Impl(LIS, SI, Loops, RegClassInfo);
+  RegisterCoalescer Impl(LIS, Loops, RegClassInfo);
   return Impl.run(MF);
 }
 

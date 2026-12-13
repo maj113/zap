@@ -451,11 +451,10 @@ using RegisterSet = std::set<RegisterRef, RegisterRefLess>;
 
 struct LLVM_ABI TargetOperandInfo {
   TargetOperandInfo(const TargetInstrInfo &tii) : TII(tii) {}
-  virtual ~TargetOperandInfo() = default;
 
-  virtual bool isPreserving(const MachineInstr &In, unsigned OpNum) const;
-  virtual bool isClobbering(const MachineInstr &In, unsigned OpNum) const;
-  virtual bool isFixedReg(const MachineInstr &In, unsigned OpNum) const;
+  bool isPreserving(const MachineInstr &In, unsigned OpNum) const;
+  bool isClobbering(const MachineInstr &In, unsigned OpNum) const;
+  bool isFixedReg(const MachineInstr &In, unsigned OpNum) const;
 
   const TargetInstrInfo &TII;
 };
@@ -663,11 +662,6 @@ struct DataFlowGraph {
                          const TargetRegisterInfo &tri,
                          const MachineDominatorTree &mdt,
                          const MachineDominanceFrontier &mdf);
-  LLVM_ABI DataFlowGraph(MachineFunction &mf, const TargetInstrInfo &tii,
-                         const TargetRegisterInfo &tri,
-                         const MachineDominatorTree &mdt,
-                         const MachineDominanceFrontier &mdf,
-                         const TargetOperandInfo &toi);
 
   struct Config {
     Config() = default;
@@ -712,10 +706,6 @@ struct DataFlowGraph {
     struct Iterator {
       using value_type = DefStack::value_type;
 
-      Iterator &up() {
-        Pos = DS.nextUp(Pos);
-        return *this;
-      }
       Iterator &down() {
         Pos = DS.nextDown(Pos);
         return *this;
@@ -748,10 +738,8 @@ struct DataFlowGraph {
 
     iterator top() const { return Iterator(*this, true); }
     iterator bottom() const { return Iterator(*this, false); }
-    LLVM_ABI unsigned size() const;
 
     void push(Def DA) { Stack.push_back(DA); }
-    LLVM_ABI void pop();
     LLVM_ABI void start_block(NodeId N);
     LLVM_ABI void clear_block(NodeId N);
 
@@ -764,7 +752,6 @@ struct DataFlowGraph {
       return (P.Addr == nullptr) && (N == 0 || P.Id == N);
     }
 
-    LLVM_ABI unsigned nextUp(unsigned P) const;
     LLVM_ABI unsigned nextDown(unsigned P) const;
 
     StorageType Stack;
@@ -776,7 +763,6 @@ struct DataFlowGraph {
   LLVM_ABI void build(const Config &config);
   void build() { build(Config()); }
 
-  LLVM_ABI void pushAllDefs(Instr IA, DefStackMap &DM);
   LLVM_ABI void markBlock(NodeId B, DefStackMap &DefM);
   LLVM_ABI void releaseBlock(NodeId B, DefStackMap &DefM);
 
@@ -813,7 +799,6 @@ struct DataFlowGraph {
   }
 
   LLVM_ABI bool isTracked(RegisterRef RR) const;
-  LLVM_ABI bool hasUntrackedRef(Stmt S, bool IgnoreReserved = true) const;
 
   // Some useful filters.
   template <uint16_t Kind> static bool IsRef(const Node BA) {
@@ -887,16 +872,13 @@ private:
     IA.Addr->removeMember(RA, *this);
   }
 
-  // Default TOI object, if not given in the constructor.
-  std::unique_ptr<TargetOperandInfo> DefaultTOI;
-
   MachineFunction &MF;
   const TargetInstrInfo &TII;
   const TargetRegisterInfo &TRI;
   const PhysicalRegisterInfo PRI;
   const MachineDominatorTree &MDT;
   const MachineDominanceFrontier &MDF;
-  const TargetOperandInfo &TOI;
+  const TargetOperandInfo TOI;
 
   RegisterAggr LiveIns;
   Func TheFunc;
@@ -969,28 +951,8 @@ template <typename T> struct Print {
 
 template <typename T> Print(const T &, const DataFlowGraph &) -> Print<T>;
 
-template <typename T> struct PrintNode : Print<NodeAddr<T>> {
-  PrintNode(const NodeAddr<T> &x, const DataFlowGraph &g)
-      : Print<NodeAddr<T>>(x, g) {}
-};
-
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<RegisterRef> &P);
 LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<NodeId> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Def> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Use> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<PhiUse> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Ref> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<NodeList> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<NodeSet> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Phi> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Stmt> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Instr> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Block> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<Func> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<RegisterSet> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS, const Print<RegisterAggr> &P);
-LLVM_ABI raw_ostream &operator<<(raw_ostream &OS,
-                                 const Print<DataFlowGraph::DefStack> &P);
 
 } // end namespace rdf
 } // end namespace llvm

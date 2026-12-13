@@ -175,10 +175,7 @@ private:
 
 class RegAllocFastImpl {
 public:
-  RegAllocFastImpl(const RegAllocFilterFunc F = nullptr,
-                   bool ClearVirtRegs_ = true)
-      : ShouldAllocateRegisterImpl(F), StackSlotForVirtReg(-1),
-        ClearVirtRegs(ClearVirtRegs_) {}
+  RegAllocFastImpl() : StackSlotForVirtReg(-1) {}
 
 private:
   MachineFrameInfo *MFI = nullptr;
@@ -186,7 +183,6 @@ private:
   const TargetRegisterInfo *TRI = nullptr;
   const TargetInstrInfo *TII = nullptr;
   RegisterClassInfo *RegClassInfo = nullptr;
-  const RegAllocFilterFunc ShouldAllocateRegisterImpl;
 
   /// Tied operands reach this pass unrewritten (TwoAddressInstructionPass was
   /// left out of the pipeline): lower them here.
@@ -346,8 +342,6 @@ private:
   };
 
 public:
-  bool ClearVirtRegs;
-
   bool runOnMachineFunction(MachineFunction &MF, RegisterClassInfo &RCI);
 
 private:
@@ -410,7 +404,6 @@ private:
   Register traceCopies(Register VirtReg) const;
   Register traceCopyChain(Register Reg) const;
 
-  bool shouldAllocateRegister(const Register Reg) const;
   int getStackSpaceFor(Register VirtReg);
   void spill(MachineBasicBlock::iterator Before, Register VirtReg,
              MCRegister AssignedReg, bool Kill, bool LiveOut);
@@ -431,8 +424,7 @@ class RegAllocFast : public MachineFunctionPass {
 public:
   static char ID;
 
-  RegAllocFast(const RegAllocFilterFunc F = nullptr, bool ClearVirtRegs_ = true)
-      : MachineFunctionPass(ID), Impl(F, ClearVirtRegs_) {}
+  RegAllocFast() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &MF) override {
     return Impl.runOnMachineFunction(
@@ -452,10 +444,7 @@ public:
   }
 
   MachineFunctionProperties getSetProperties() const override {
-    MachineFunctionProperties P;
-    if (Impl.ClearVirtRegs)
-      P.setNoVRegs().setTiedOpsRewritten();
-    return P;
+    return MachineFunctionProperties().setNoVRegs().setTiedOpsRewritten();
   }
 
   MachineFunctionProperties getClearedProperties() const override {
@@ -472,14 +461,6 @@ INITIALIZE_PASS_BEGIN(RegAllocFast, "regallocfast", "Fast Register Allocator",
 INITIALIZE_PASS_DEPENDENCY(MachineRegisterClassInfoWrapperPass)
 INITIALIZE_PASS_END(RegAllocFast, "regallocfast", "Fast Register Allocator",
                     false, false)
-
-bool RegAllocFastImpl::shouldAllocateRegister(const Register Reg) const {
-  assert(Reg.isVirtual());
-  if (!ShouldAllocateRegisterImpl)
-    return true;
-
-  return ShouldAllocateRegisterImpl(*TRI, *MRI, Reg);
-}
 
 void RegAllocFastImpl::setRegUnitState(MCRegUnit Unit, unsigned NewState) {
   RegUnitStates[static_cast<unsigned>(Unit)] = NewState;
@@ -1078,8 +1059,6 @@ void RegAllocFastImpl::allocVirtRegUndef(MachineOperand &MO) {
   assert(MO.isUndef() && "expected undef use");
   Register VirtReg = MO.getReg();
   assert(VirtReg.isVirtual() && "Expected virtreg");
-  if (!shouldAllocateRegister(VirtReg))
-    return;
 
   // If there are multiple undef uses, give them the same register. The def is
   // already freed, so take the register from the tie, not the lookup below.
@@ -1135,8 +1114,6 @@ void RegAllocFastImpl::allocVirtRegUndef(MachineOperand &MO) {
 void RegAllocFastImpl::defineLiveThroughVirtReg(MachineInstr &MI,
                                                 MachineOperand &MO,
                                                 Register VirtReg) {
-  if (!shouldAllocateRegister(VirtReg))
-    return;
   LiveRegMap::iterator LRI = findLiveVirtReg(VirtReg);
   if (LRI != LiveVirtRegs.end()) {
     MCRegister PrevReg = LRI->PhysReg;
@@ -1169,8 +1146,6 @@ void RegAllocFastImpl::defineLiveThroughVirtReg(MachineInstr &MI,
 void RegAllocFastImpl::defineVirtReg(MachineInstr &MI, MachineOperand &MO,
                                      Register VirtReg, bool LookAtPhysRegUses) {
   assert(VirtReg.isVirtual() && "Not a virtual register");
-  if (!shouldAllocateRegister(VirtReg))
-    return;
   LiveRegMap::iterator LRI;
   bool New;
   std::tie(LRI, New) = LiveVirtRegs.insert(LiveReg(VirtReg));
@@ -1305,8 +1280,6 @@ bool RegAllocFastImpl::lowerTiedUse(MachineInstr &MI, MachineOperand &MO,
 void RegAllocFastImpl::useVirtReg(MachineInstr &MI, MachineOperand &MO,
                                   Register VirtReg) {
   assert(VirtReg.isVirtual() && "Not a virtual register");
-  if (!shouldAllocateRegister(VirtReg))
-    return;
   LiveRegMap::iterator LRI;
   bool New;
   std::tie(LRI, New) = LiveVirtRegs.insert(LiveReg(VirtReg));
@@ -1332,13 +1305,8 @@ void RegAllocFastImpl::useVirtReg(MachineInstr &MI, MachineOperand &MO,
     Register Hint;
     if (MI.isCopy() && MI.getOperand(1).getSubReg() == 0) {
       Hint = MI.getOperand(0).getReg();
-      if (Hint.isVirtual()) {
-        assert(!shouldAllocateRegister(Hint));
-        Hint = Register();
-      } else {
-        assert(Hint.isPhysical() &&
-               "Copy destination should already be assigned");
-      }
+      assert(Hint.isPhysical() &&
+             "Copy destination should already be assigned");
     }
     allocVirtReg(MI, *LRI, Hint, false);
   }
@@ -1510,8 +1478,6 @@ void RegAllocFastImpl::addRegClassDefCounts(
   assert(RegClassDefCounts.size() == TRI->getNumRegClasses());
 
   if (Reg.isVirtual()) {
-    if (!shouldAllocateRegister(Reg))
-      return;
     const TargetRegisterClass *OpRC = MRI->getRegClass(Reg);
     for (unsigned RCIdx = 0, RCIdxEnd = TRI->getNumRegClasses();
          RCIdx != RCIdxEnd; ++RCIdx) {
@@ -1565,7 +1531,7 @@ void RegAllocFastImpl::findAndSortDefOperandIndexes(const MachineInstr &MI) {
       }
     }
 
-    if (MO.isDef() && Reg.isVirtual() && shouldAllocateRegister(Reg))
+    if (MO.isDef() && Reg.isVirtual())
       DefOperandIndexes.push_back(I);
   }
 
@@ -1656,8 +1622,6 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
     if (MO.isReg()) {
       Register Reg = MO.getReg();
       if (Reg.isVirtual()) {
-        if (!shouldAllocateRegister(Reg))
-          continue;
         if (MO.isDef()) {
           HasDef = true;
           HasVRegDef = true;
@@ -1745,10 +1709,6 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
         continue;
       if (!Reg)
         continue;
-      if (Reg.isVirtual()) {
-        assert(!shouldAllocateRegister(Reg));
-        continue;
-      }
       assert(Reg.isPhysical());
       if (MRI->isReserved(Reg))
         continue;
@@ -1796,8 +1756,7 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
   do {
     for (MachineOperand &MO : MI.all_uses()) {
       Register Reg = MO.getReg();
-      if (!Reg.isVirtual() || !shouldAllocateRegister(Reg) ||
-          (TiedOnly && !MO.isTied()))
+      if (!Reg.isVirtual() || (TiedOnly && !MO.isTied()))
         continue;
 
       if (MO.isUndef()) {
@@ -1822,7 +1781,7 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
   if (HasUndefUse) {
     for (MachineOperand &MO : MI.all_uses()) {
       Register Reg = MO.getReg();
-      if (!Reg.isVirtual() || !shouldAllocateRegister(Reg))
+      if (!Reg.isVirtual())
         continue;
 
       assert(MO.isUndef() && "Should only have undef virtreg uses left");
@@ -1841,10 +1800,6 @@ void RegAllocFastImpl::allocateInstruction(MachineInstr &MI) {
       Register Reg = MO.getReg();
       if (!Reg)
         continue;
-      if (Reg.isVirtual()) {
-        assert(!shouldAllocateRegister(Reg));
-        continue;
-      }
       assert(Reg.isPhysical() && "should have register assigned");
 
       // We sometimes get odd situations like:
@@ -1879,8 +1834,6 @@ void RegAllocFastImpl::handleDebugValue(MachineInstr &MI) {
       continue;
     Register Reg = MO.getReg();
     if (!Reg.isVirtual())
-      continue;
-    if (!shouldAllocateRegister(Reg))
       continue;
 
     // Already spilled to a stackslot?
@@ -1921,7 +1874,7 @@ void RegAllocFastImpl::handleBundle(MachineInstr &MI) {
         continue;
 
       Register Reg = MO.getReg();
-      if (!Reg.isVirtual() || !shouldAllocateRegister(Reg))
+      if (!Reg.isVirtual())
         continue;
 
       auto DI = BundleVirtRegsMap.find(Reg);
@@ -2102,11 +2055,9 @@ bool RegAllocFastImpl::runOnMachineFunction(MachineFunction &MF,
   for (MachineBasicBlock &MBB : MF)
     allocateBasicBlock(MBB);
 
-  if (ClearVirtRegs) {
-    // All machine operands and other references to virtual registers have been
-    // replaced. Remove the virtual registers.
-    MRI->clearVirtRegs();
-  }
+  // All machine operands and other references to virtual registers have been
+  // replaced. Remove the virtual registers.
+  MRI->clearVirtRegs();
 
   StackSlotForVirtReg.clear();
   LiveDbgValueMap.clear();
@@ -2114,8 +2065,3 @@ bool RegAllocFastImpl::runOnMachineFunction(MachineFunction &MF,
 }
 
 FunctionPass *llvm::createFastRegisterAllocator() { return new RegAllocFast(); }
-
-FunctionPass *llvm::createFastRegisterAllocator(RegAllocFilterFunc Ftor,
-                                                bool ClearVirtRegs) {
-  return new RegAllocFast(Ftor, ClearVirtRegs);
-}

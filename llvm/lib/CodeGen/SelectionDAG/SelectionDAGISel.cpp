@@ -3965,24 +3965,6 @@ bool SelectionDAGISel::mayRaiseFPException(SDNode *N) const {
   return N->isStrictFPOpcode();
 }
 
-bool SelectionDAGISel::isOrEquivalentToAdd(const SDNode *N) const {
-  assert(N->getOpcode() == ISD::OR && "Unexpected opcode");
-  auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1));
-  if (!C)
-    return false;
-
-  // Detect when "or" is used to add an offset to a stack object.
-  if (auto *FN = dyn_cast<FrameIndexSDNode>(N->getOperand(0))) {
-    MachineFrameInfo &MFI = MF->getFrameInfo();
-    Align A = MFI.getObjectAlign(FN->getIndex());
-    int32_t Off = C->getSExtValue();
-    // If the alleged offset fits in the zero bits guaranteed by
-    // the alignment, then this or is really an add.
-    return (Off >= 0) && (((A.value() - 1) & Off) == unsigned(Off));
-  }
-  return false;
-}
-
 void SelectionDAGISel::CannotYetSelect(SDNode *N) {
   std::string msg;
   raw_string_ostream Msg(msg);

@@ -1566,12 +1566,6 @@ bool TargetInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   return MI.modifiesRegister(TLI.getStackPointerRegisterToSaveRestore(), &TRI);
 }
 
-// Provide a global flag for disabling the PreRA hazard recognizer that targets
-// may choose to honor.
-bool TargetInstrInfo::usePreRAHazardRecognizer() const {
-  return true;
-}
-
 // Default implementation of CreateTargetRAHazardRecognizer.
 ScheduleHazardRecognizer *TargetInstrInfo::
 CreateTargetHazardRecognizer(const TargetSubtargetInfo *STI,

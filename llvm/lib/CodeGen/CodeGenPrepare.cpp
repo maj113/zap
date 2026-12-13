@@ -267,7 +267,6 @@ private:
   bool optimizeShiftInst(BinaryOperator *BO);
   bool optimizeFunnelShift(IntrinsicInst *Fsh);
   bool optimizeSelectInst(SelectInst *SI);
-  bool optimizeShuffleVectorInst(ShuffleVectorInst *SVI);
   bool optimizeSwitchType(SwitchInst *SI);
   bool optimizeSwitchPhiConstants(SwitchInst *SI);
   bool optimizeSwitchInst(SwitchInst *SI);
@@ -1588,7 +1587,7 @@ static bool sinkCmpExpression(CmpInst *Cmp, const TargetLowering &TLI,
 /// Return true if any changes are made.
 static bool foldICmpWithDominatingICmp(CmpInst *Cmp, const TargetLowering &TLI,
                                        bool EnableICmpEqToICmpSt) {
-  if (!EnableICmpEqToICmpSt && TLI.isEqualityCmpFoldedWithSignedCmp())
+  if (!EnableICmpEqToICmpSt)
     return false;
 
   ICmpInst::Predicate Pred = Cmp->getPredicate();
@@ -2280,42 +2279,6 @@ bool CodeGenPrepare::optimizeCallInst(CallInst *CI, ModifyDT &ModifiedDT) {
   if (CI->isInlineAsm() && optimizeInlineAsmInst(CI))
     return true;
 
-  // Align the pointer arguments to this call if the target thinks it's a good
-  // idea
-  unsigned MinSize;
-  Align PrefAlign;
-  if (TLI->shouldAlignPointerArgs(CI, MinSize, PrefAlign)) {
-    for (auto &Arg : CI->args()) {
-      // We want to align both objects whose address is used directly and
-      // objects whose address is used in casts and GEPs, though it only makes
-      // sense for GEPs if the offset is a multiple of the desired alignment and
-      // if size - offset meets the size threshold.
-      if (!Arg->getType()->isPointerTy())
-        continue;
-      APInt Offset(DL->getIndexSizeInBits(
-                       cast<PointerType>(Arg->getType())->getAddressSpace()),
-                   0);
-      Value *Val = Arg->stripAndAccumulateInBoundsConstantOffsets(*DL, Offset);
-      uint64_t Offset2 = Offset.getLimitedValue();
-      if (!isAligned(PrefAlign, Offset2))
-        continue;
-      AllocaInst *AI;
-      if ((AI = dyn_cast<AllocaInst>(Val)) && AI->getAlign() < PrefAlign) {
-        std::optional<TypeSize> AllocaSize = AI->getAllocationSize(*DL);
-        if (AllocaSize && AllocaSize->getKnownMinValue() >= MinSize + Offset2)
-          AI->setAlignment(PrefAlign);
-      }
-      // Global variables can only be aligned if they are defined in this
-      // object (i.e. they are uniquely initialized in this object), and
-      // over-aligning global variables that have an explicit section is
-      // forbidden.
-      GlobalVariable *GV;
-      if ((GV = dyn_cast<GlobalVariable>(Val)) && GV->canIncreaseAlignment() &&
-          GV->getPointerAlignment(*DL) < PrefAlign &&
-          GV->getGlobalSize(*DL) >= MinSize + Offset2)
-        GV->setAlignment(PrefAlign);
-    }
-  }
   // If this is a memcpy (or similar) then we may be able to improve the
   // alignment.
   if (MemIntrinsic *MI = dyn_cast<MemIntrinsic>(CI)) {
@@ -7483,48 +7446,6 @@ bool CodeGenPrepare::optimizeSelectInst(SelectInst *SI) {
   return true;
 }
 
-/// Some targets only accept certain types for splat inputs. For example a VDUP
-/// in MVE takes a GPR (integer) register, and the instruction that incorporate
-/// a VDUP (such as a VADD qd, qm, rm) also require a gpr register.
-bool CodeGenPrepare::optimizeShuffleVectorInst(ShuffleVectorInst *SVI) {
-  // Accept shuf(insertelem(undef/poison, val, 0), undef/poison, <0,0,..>) only
-  if (!match(SVI, m_Shuffle(m_InsertElt(m_Undef(), m_Value(), m_ZeroInt()),
-                            m_Undef(), m_ZeroMask())))
-    return false;
-  Type *NewType = TLI->shouldConvertSplatType(SVI);
-  if (!NewType)
-    return false;
-
-  auto *SVIVecType = cast<FixedVectorType>(SVI->getType());
-  assert(!NewType->isVectorTy() && "Expected a scalar type!");
-  assert(NewType->getScalarSizeInBits() == SVIVecType->getScalarSizeInBits() &&
-         "Expected a type of the same size!");
-  auto *NewVecType =
-      FixedVectorType::get(NewType, SVIVecType->getNumElements());
-
-  // Create a bitcast (shuffle (insert (bitcast(..))))
-  IRBuilder<> Builder(SVI);
-  Value *BC1 = Builder.CreateBitCast(
-      cast<Instruction>(SVI->getOperand(0))->getOperand(1), NewType);
-  Value *Shuffle = Builder.CreateVectorSplat(NewVecType->getNumElements(), BC1);
-  Value *BC2 = Builder.CreateBitCast(Shuffle, SVIVecType);
-
-  replaceAllUsesWith(SVI, BC2, FreshBBs, IsHugeFunc);
-  RecursivelyDeleteTriviallyDeadInstructions(
-      SVI, TLInfo, nullptr,
-      [&](Value *V) { removeAllAssertingVHReferences(V); });
-
-  // Also hoist the bitcast up to its operand if it they are not in the same
-  // block.
-  if (auto *BCI = dyn_cast<Instruction>(BC1))
-    if (auto *Op = dyn_cast<Instruction>(BCI->getOperand(0)))
-      if (BCI->getParent() != Op->getParent() && !isa<PHINode>(Op) &&
-          !Op->isTerminator() && !Op->isEHPad())
-        BCI->moveAfter(Op);
-
-  return true;
-}
-
 bool CodeGenPrepare::tryToSinkFreeOperands(Instruction *I) {
   // If the operands of I can be folded into a target instruction together with
   // I, duplicate and sink them.
@@ -8792,7 +8713,7 @@ bool CodeGenPrepare::optimizeInst(Instruction *I, ModifyDT &ModifiedDT) {
   case Instruction::Select:
     return optimizeSelectInst(cast<SelectInst>(I));
   case Instruction::ShuffleVector:
-    return optimizeShuffleVectorInst(cast<ShuffleVectorInst>(I));
+    return false;
   case Instruction::Switch:
     return optimizeSwitchInst(cast<SwitchInst>(I));
   case Instruction::ExtractElement:
@@ -8995,7 +8916,7 @@ bool CodeGenPrepare::placeDbgValues(Function &F) {
 /// FIXME: Remove the (equivalent?) implementation in SelectionDAG.
 ///
 bool CodeGenPrepare::splitBranchCondition(Function &F) {
-  if (!TM->Options.EnableFastISel || TLI->isJumpExpensive())
+  if (!TM->Options.EnableFastISel)
     return false;
 
   bool MadeChange = false;

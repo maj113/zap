@@ -362,17 +362,6 @@ public:
   /// \param UpdateFlags Update live intervals for nonallocatable physregs.
   LLVM_ABI void handleMove(MachineInstr &MI, bool UpdateFlags = false);
 
-  /// Update intervals of operands of all instructions in the newly
-  /// created bundle specified by \p BundleStart.
-  ///
-  /// \param UpdateFlags Update live intervals for nonallocatable physregs.
-  ///
-  /// Assumes existing liveness is accurate.
-  /// \pre BundleStart should be the first instruction in the Bundle.
-  /// \pre BundleStart should not have a have SlotIndex as one will be assigned.
-  LLVM_ABI void handleMoveIntoNewBundle(MachineInstr &BundleStart,
-                                        bool UpdateFlags = false);
-
   /// Update live intervals for instructions in a range of iterators. It is
   /// intended for use after target hooks that may insert or remove
   /// instructions, and is only efficient for a small number of instructions.

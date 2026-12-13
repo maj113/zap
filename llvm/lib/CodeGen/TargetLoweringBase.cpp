@@ -63,9 +63,6 @@
 
 using namespace llvm;
 
-/// The minimum number of entries of a jump table (targets override
-/// getMinimumJumpTableEntries()).
-static constexpr unsigned MinimumJumpTableEntries = 4;
 
 /// Minimum jump table density for normal functions.
 static constexpr unsigned JumpTableDensity = 10;
@@ -686,7 +683,6 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
   MaxStoresPerMemsetOptSize = MaxStoresPerMemcpyOptSize =
       MaxStoresPerMemmoveOptSize = MaxLoadsPerMemcmpOptSize = 4;
   HasExtractBitsInsn = false;
-  JumpIsExpensive = false;
   PredictableSelectIsExpensive = false;
   EnableExtLdPromotion = false;
   StackPointerRegisterToSaveRestore = 0;
@@ -707,8 +703,6 @@ TargetLoweringBase::TargetLoweringBase(const TargetMachine &tm,
 
   MinCmpXchgSizeInBits = 0;
   SupportsUnalignedAtomics = false;
-
-  MinimumBitTestCmps = 2;
 }
 
 // Define the virtual destructor out-of-line to act as a key method to anchor
@@ -910,11 +904,6 @@ void TargetLoweringBase::initActions() {
                        Expand);
     setOperationAction(ISD::GET_ACTIVE_LANE_MASK, VT, Expand);
 
-    // VP operations default to expand.
-#define BEGIN_REGISTER_VP_SDNODE(SDOPC, ...)                                   \
-    setOperationAction(ISD::SDOPC, VT, Expand);
-#include "llvm/IR/VPIntrinsics.def"
-
     // Masked vector extracts default to expand.
     setOperationAction(ISD::VECTOR_FIND_LAST_ACTIVE, VT, Expand);
 
@@ -1032,10 +1021,6 @@ unsigned TargetLoweringBase::getBitWidthForCttzElements(
   EltWidth = std::max(llvm::bit_ceil(EltWidth), (unsigned)8);
 
   return EltWidth;
-}
-
-void TargetLoweringBase::setJumpIsExpensive(bool isExpensive) {
-  JumpIsExpensive = isExpensive;
 }
 
 TargetLoweringBase::LegalizeKind
@@ -1366,16 +1351,8 @@ void TargetLoweringBase::computeRegisterProperties(
   // promote it to f32, because there are no f16 library calls (except for
   // conversions).
   if (!isTypeLegal(MVT::f16)) {
-    // Allow targets to control how we legalize half.
-    bool UseFPRegsForHalfType = useFPRegsForHalfType();
-
-    if (!UseFPRegsForHalfType) {
-      NumRegistersForVT[MVT::f16] = NumRegistersForVT[MVT::i16];
-      RegisterTypeForVT[MVT::f16] = RegisterTypeForVT[MVT::i16];
-    } else {
-      NumRegistersForVT[MVT::f16] = NumRegistersForVT[MVT::f32];
-      RegisterTypeForVT[MVT::f16] = RegisterTypeForVT[MVT::f32];
-    }
+    NumRegistersForVT[MVT::f16] = NumRegistersForVT[MVT::i16];
+    RegisterTypeForVT[MVT::f16] = RegisterTypeForVT[MVT::i16];
     TransformToType[MVT::f16] = MVT::f32;
     ValueTypeActions.setTypeAction(MVT::f16, TypeSoftPromoteHalf);
   }
@@ -2017,9 +1994,7 @@ Function *TargetLoweringBase::getSSPStackGuardCheck(
   return nullptr;
 }
 
-unsigned TargetLoweringBase::getMinimumJumpTableEntries() const {
-  return MinimumJumpTableEntries;
-}
+unsigned TargetLoweringBase::getMinimumJumpTableEntries() const { return 4; }
 
 unsigned TargetLoweringBase::getMinimumJumpTableDensity(bool OptForSize) const {
   return OptForSize ? OptsizeJumpTableDensity : JumpTableDensity;
@@ -2035,14 +2010,6 @@ void TargetLoweringBase::setMaximumJumpTableSize(unsigned Val) {
 
 bool TargetLoweringBase::isJumpTableRelative() const {
   return getTargetMachine().isPositionIndependent();
-}
-
-unsigned TargetLoweringBase::getMinimumBitTestCmps() const {
-  return MinimumBitTestCmps;
-}
-
-void TargetLoweringBase::setMinimumBitTestCmps(unsigned Val) {
-  MinimumBitTestCmps = Val;
 }
 
 Align TargetLoweringBase::getPrefLoopAlignment(
@@ -2329,34 +2296,6 @@ TargetLoweringBase::getAtomicMemOperandFlags(const Instruction &AI,
 
   // FIXME: Not preserving dereferenceable
   Flags |= getTargetMMOFlags(AI);
-  return Flags;
-}
-
-MachineMemOperand::Flags TargetLoweringBase::getVPIntrinsicMemOperandFlags(
-    const VPIntrinsic &VPIntrin) const {
-  MachineMemOperand::Flags Flags = MachineMemOperand::MONone;
-  Intrinsic::ID IntrinID = VPIntrin.getIntrinsicID();
-
-  switch (IntrinID) {
-  default:
-    llvm_unreachable("unexpected intrinsic. Existing code may be appropriate "
-                     "for it, but support must be explicitly enabled");
-  case Intrinsic::vp_load:
-  case Intrinsic::vp_gather:
-  case Intrinsic::experimental_vp_strided_load:
-    Flags = MachineMemOperand::MOLoad;
-    break;
-  case Intrinsic::vp_store:
-  case Intrinsic::vp_scatter:
-  case Intrinsic::experimental_vp_strided_store:
-    Flags = MachineMemOperand::MOStore;
-    break;
-  }
-
-  if (VPIntrin.hasMetadata(LLVMContext::MD_nontemporal))
-    Flags |= MachineMemOperand::MONonTemporal;
-
-  Flags |= getTargetMMOFlags(VPIntrin);
   return Flags;
 }
 

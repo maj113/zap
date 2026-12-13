@@ -414,12 +414,6 @@ protected:
                             const TargetRegisterClass *RC, Register Op0,
                             uint64_t Imm1, uint64_t Imm2);
 
-  /// Emit a MachineInstr with a floating point immediate, and a result
-  /// register in the given register class.
-  Register fastEmitInst_f(unsigned MachineInstOpcode,
-                          const TargetRegisterClass *RC,
-                          const ConstantFP *FPImm);
-
   /// Emit a MachineInstr with two register operands, an immediate, and a
   /// result register in the given register class.
   Register fastEmitInst_rri(unsigned MachineInstOpcode,

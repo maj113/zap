@@ -30,12 +30,6 @@ EVT EVT::changeExtendedVectorElementTypeToInteger() const {
   return getVectorVT(Context, IntTy, getVectorElementCount());
 }
 
-EVT EVT::changeExtendedVectorElementType(EVT EltVT) const {
-  assert(isExtended() && "Type is not extended!");
-  LLVMContext &Context = LLVMTy->getContext();
-  return getVectorVT(Context, EltVT, getVectorElementCount());
-}
-
 EVT EVT::getExtendedIntegerVT(LLVMContext &Context, unsigned BitWidth) {
   EVT VT;
   VT.LLVMTy = IntegerType::get(Context, BitWidth);

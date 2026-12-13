@@ -98,7 +98,6 @@ using TargetRegisterClass = MCRegisterClass;
 class TargetRegisterInfo;
 class TargetTransformInfo;
 class Value;
-class VPIntrinsic;
 
 namespace Sched {
 
@@ -467,12 +466,6 @@ public:
     return MVT::getIntegerVT(getVectorIdxWidth(DL));
   }
 
-  /// Returns the type to be used for the EVL/AVL operand of VP nodes:
-  /// ISD::VP_UDIV, ISD::VP_SDIV, etc. It must be a legal scalar integer type,
-  /// and must be at least as large as i32. The EVL is implicitly zero-extended
-  /// to any larger type.
-  virtual MVT getVPExplicitVectorLengthTy() const { return MVT::i32; }
-
   /// This callback is used to inspect load/store instructions and add
   /// target-specific MachineMemOperand flags to them.  The default
   /// implementation does nothing.
@@ -495,8 +488,6 @@ public:
                                                    const DataLayout &DL) const;
   MachineMemOperand::Flags getAtomicMemOperandFlags(const Instruction &AI,
                                                     const DataLayout &DL) const;
-  MachineMemOperand::Flags
-  getVPIntrinsicMemOperandFlags(const VPIntrinsic &VPIntrin) const;
 
   virtual bool isSelectSupported(SelectSupportKind /*kind*/) const {
     return true;
@@ -505,11 +496,6 @@ public:
   /// Return true if the @llvm.get.active.lane.mask intrinsic should be expanded
   /// using generic code in SelectionDAGBuilder.
   virtual bool shouldExpandGetActiveLaneMask(EVT VT, EVT OpVT) const {
-    return true;
-  }
-
-  virtual bool shouldExpandGetVectorLength(EVT CountVT, unsigned VF,
-                                           bool IsScalable) const {
     return true;
   }
 
@@ -557,12 +543,6 @@ public:
     return TypePromoteInteger;
   }
 
-  // Return true if, for soft-promoted half, the half type should be passed to
-  // and returned from functions as f32. The default behavior is to pass as
-  // i16. If soft-promoted half is not used, this function is ignored and
-  // values are always passed and returned as f32.
-  virtual bool useFPRegsForHalfType() const { return false; }
-
   // There are two general methods for expanding a BUILD_VECTOR node:
   //  1. Use SCALAR_TO_VECTOR on the defined scalar values and then shuffle
   //     them together.
@@ -583,11 +563,6 @@ public:
   /// The definition of "cheaper" may depend on whether we're optimizing
   /// for speed or for size.
   virtual bool isIntDivCheap(EVT VT, AttributeList Attr) const { return false; }
-
-  /// Return true if the target can handle a standalone remainder operation.
-  virtual bool hasStandaloneRem(EVT VT) const {
-    return true;
-  }
 
   /// Return true if SQRT(X) shouldn't be replaced with X*RSQRT(X).
   virtual bool isFsqrtCheap(SDValue X, SelectionDAG &DAG) const {
@@ -634,10 +609,6 @@ public:
   const DenseMap<unsigned int, unsigned int> &getBypassSlowDivWidths() const {
     return BypassSlowDivWidths;
   }
-
-  /// Return true if Flow Control is an expensive operation that should be
-  /// avoided.
-  bool isJumpExpensive() const { return JumpIsExpensive; }
 
   // Costs parameters used by
   // SelectionDAGBuilder::shouldKeepJumpConditionsTogether.
@@ -746,16 +717,6 @@ public:
   virtual bool isCtpopFast(EVT VT) const {
     return isOperationLegal(ISD::CTPOP, VT);
   }
-
-  /// Return the maximum number of "x & (x - 1)" operations that can be done
-  /// instead of deferring to a custom CTPOP.
-  virtual unsigned getCustomCtpopCost(EVT VT, ISD::CondCode Cond) const {
-    return 1;
-  }
-
-  /// Return true if instruction generated for equality comparison is folded
-  /// with instruction generated for signed comparison.
-  virtual bool isEqualityCmpFoldedWithSignedCmp() const { return true; }
 
   /// Return true if the heuristic to prefer icmp eq zero should be used in code
   /// gen prepare.
@@ -999,13 +960,6 @@ public:
   /// Return the ValueType of the result of SETCC operations.
   virtual EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                                  EVT VT) const;
-
-  /// Return the integer type returned by comparison libcalls. Comparison
-  /// libcalls include floating point comparison calls, and Ordered/Unordered
-  /// check calls on floating point numbers.
-  virtual IntegerType *getCmpLibcallReturnType(LLVMContext &Ctx) const {
-    return Type::getInt32Ty(Ctx);
-  }
 
   /// For targets without i1 registers, this gives the nature of the high-bits
   /// of boolean values held in types wider than i1.
@@ -1318,11 +1272,6 @@ public:
     return false;
   }
 
-  /// How to legalize this custom operation?
-  virtual LegalizeAction getCustomOperationAction(SDNode &Op) const {
-    return Legal;
-  }
-
   /// Return how this operation should be treated: either it is legal, needs to
   /// be promoted to a larger size, needs to be expanded to some other code
   /// sequence, or the target has a custom expander for it.
@@ -1336,43 +1285,12 @@ public:
     return OpActions[(unsigned)VT.getSimpleVT().SimpleTy][Op];
   }
 
-  /// Custom method defined by each target to indicate if an operation which
-  /// may require a scale is supported natively by the target.
-  /// If not, the operation is illegal.
-  virtual bool isSupportedFixedPointOperation(unsigned Op, EVT VT,
-                                              unsigned Scale) const {
-    return false;
-  }
-
-  /// Some fixed point operations may be natively supported by the target but
-  /// only for specific scales. This method allows for checking
-  /// if the width is supported by the target for a given operation that may
-  /// depend on scale.
+  /// Fixed point operations are never natively supported at any scale, so a
+  /// legal one is expanded.
   LegalizeAction getFixedPointOperationAction(unsigned Op, EVT VT,
                                               unsigned Scale) const {
     auto Action = getOperationAction(Op, VT);
-    if (Action != Legal)
-      return Action;
-
-    // This operation is supported in this type but may only work on specific
-    // scales.
-    bool Supported;
-    switch (Op) {
-    default:
-      llvm_unreachable("Unexpected fixed point operation.");
-    case ISD::SMULFIX:
-    case ISD::SMULFIXSAT:
-    case ISD::UMULFIX:
-    case ISD::UMULFIXSAT:
-    case ISD::SDIVFIX:
-    case ISD::SDIVFIXSAT:
-    case ISD::UDIVFIX:
-    case ISD::UDIVFIXSAT:
-      Supported = isSupportedFixedPointOperation(Op, VT, Scale);
-      break;
-    }
-
-    return Supported ? Action : Expand;
+    return Action == Legal ? Expand : Action;
   }
 
   // If Op is a strict floating-point operation, return the result
@@ -1495,9 +1413,8 @@ public:
         MaxBitTestEntry = DestCmp.second;
     }
 
-    // Comparisons might be cheaper for small number of comparisons, which can
-    // be Arch Target specific.
-    if (MaxBitTestEntry < getMinimumBitTestCmps())
+    // Comparisons might be cheaper for small number of comparisons.
+    if (MaxBitTestEntry < 2)
       return false;
 
     // Decide whether it's profitable to lower this range with bit tests. Each
@@ -1586,17 +1503,6 @@ public:
     return Action == Legal || Action == Custom;
   }
 
-  /// Returns an alternative action to use when the coarser lookups (configured
-  /// through `setTruncStoreAction` yield
-  /// `LegalizeAction::Custom`. Allows targets to use builtin behaviors (e.g.
-  /// Legal, Promote) specialized by Alignment and AddrSpace, rather than just
-  /// types.
-  virtual LegalizeAction getCustomTruncStoreAction(EVT ValVT, EVT MemVT,
-                                                   Align Alignment,
-                                                   unsigned AddrSpace) const {
-    return LegalizeAction::Custom;
-  }
-
   /// Return how this store with truncation should be treated: either it is
   /// legal, needs to be promoted to a larger size, needs to be expanded to some
   /// other code sequence, or the target has a custom expander for it.
@@ -1609,13 +1515,7 @@ public:
     assert(ValI < MVT::VALUETYPE_SIZE && MemI < MVT::VALUETYPE_SIZE &&
            "Table isn't big enough!");
 
-    LegalizeAction Action = TruncStoreActions[ValI][MemI];
-
-    if (Action == LegalizeAction::Custom) {
-      return getCustomTruncStoreAction(ValVT, MemVT, Alignment, AddrSpace);
-    }
-
-    return Action;
+    return TruncStoreActions[ValI][MemI];
   }
 
   /// Return true if the specified store with truncation is legal on this
@@ -2112,9 +2012,6 @@ public:
 
   virtual bool isJumpTableRelative() const;
 
-  /// Retuen the minimum of largest number of comparisons in BitTest.
-  unsigned getMinimumBitTestCmps() const;
-
   /// Return maximum known-legal store size, which can be guaranteed for
   /// scalable vectors.
   unsigned getMaximumLegalStoreInBits() const {
@@ -2223,15 +2120,6 @@ public:
   virtual bool isFreeAddrSpaceCast(const DataLayout &DL, unsigned SrcAS,
                                    unsigned DestAS) const;
 
-  /// Return true if the pointer arguments to CI should be aligned by aligning
-  /// the object whose address is being passed. If so then MinSize is set to the
-  /// minimum size the object must be to be aligned and PrefAlign is set to the
-  /// preferred alignment.
-  virtual bool shouldAlignPointerArgs(CallInst * /*CI*/, unsigned & /*MinSize*/,
-                                      Align & /*PrefAlign*/) const {
-    return false;
-  }
-
   //===--------------------------------------------------------------------===//
   /// \name Helpers for TargetTransformInfo implementations
   /// @{
@@ -2293,11 +2181,6 @@ public:
   virtual bool shouldInsertFencesForAtomic(const Instruction *I) const {
     return false;
   }
-
-  /// Whether a fence between the load-linked and the store-conditional can
-  /// clear the reservation. If true, AtomicExpandPass places the release fence
-  /// of a weak cmpxchg before the load-linked. Defaults to false.
-  virtual bool fenceClearsLoadLinkedReservation() const { return false; }
 
   /// Whether AtomicExpandPass should automatically insert a seq_cst trailing
   /// fence without reducing the ordering for this atomic store. Defaults to
@@ -2553,24 +2436,6 @@ public:
     return ISD::ZERO_EXTEND;
   }
 
-  /// Returns how the platform's atomic compare and swap expects its comparison
-  /// value to be extended (ZERO_EXTEND, SIGN_EXTEND, or ANY_EXTEND). This is
-  /// separate from getExtendForAtomicOps, which is concerned with the
-  /// sign-extension of the instruction's output, whereas here we are concerned
-  /// with the sign-extension of the input. For targets with compare-and-swap
-  /// instructions (or sub-word comparisons in their LL/SC loop expansions),
-  /// the input can be ANY_EXTEND, but the output will still have a specific
-  /// extension.
-  virtual ISD::NodeType getExtendForAtomicCmpSwapArg() const {
-    return ISD::ANY_EXTEND;
-  }
-
-  /// Returns how the platform's atomic rmw operations expect their input
-  /// argument to be extended (ZERO_EXTEND, SIGN_EXTEND, or ANY_EXTEND).
-  virtual ISD::NodeType getExtendForAtomicRMWArg(unsigned Op) const {
-    return ISD::ANY_EXTEND;
-  }
-
   /// @}
 
   /// Returns true if we should normalize
@@ -2625,16 +2490,6 @@ public:
     return true;
   }
 
-  /// Return true if it is more correct/profitable to use strict FP_TO_INT
-  /// conversion operations - canonicalizing the FP source value instead of
-  /// converting all cases and then selecting based on value.
-  /// This may be true if the target throws exceptions for out of bounds
-  /// conversions or has fast FP CMOV.
-  virtual bool shouldUseStrictFP_TO_INT(EVT FpVT, EVT IntVT,
-                                        bool IsSigned) const {
-    return false;
-  }
-
   /// Return true if it is beneficial to expand an @llvm.powi.* intrinsic.
   /// If not optimizing for size, expanding @llvm.powi.* intrinsics is always
   /// considered beneficial.
@@ -2681,9 +2536,6 @@ protected:
   /// Set to zero to generate unlimited jump tables.
   void setMaximumJumpTableSize(unsigned);
 
-  /// Set the minimum of largest of number of comparisons to generate BitTest.
-  void setMinimumBitTestCmps(unsigned Val);
-
   /// If set to a physical register, this specifies the register that
   /// llvm.savestack/llvm.restorestack should save and restore.
   void setStackPointerRegisterToSaveRestore(Register R) {
@@ -2697,11 +2549,6 @@ protected:
   void setHasExtractBitsInsn(bool hasExtractInsn = true) {
     HasExtractBitsInsn = hasExtractInsn;
   }
-
-  /// Tells the code generator not to expand logic operations on comparison
-  /// predicates into separate sequences that increase the amount of flow
-  /// control.
-  void setJumpIsExpensive(bool isExpensive = true);
 
   /// Tells the code generator which bitwidths to bypass.
   void addBypassSlowDiv(unsigned int SlowBitWidth, unsigned int FastBitWidth) {
@@ -3079,15 +2926,6 @@ public:
     // Default implementation assumes that at least 0 works since it is likely
     // that a zero register exists or a zero immediate is allowed.
     return Value == 0;
-  }
-
-  /// Given a shuffle vector SVI representing a vector splat, return a new
-  /// scalar type of size equal to SVI's scalar type if the new type is more
-  /// profitable. Returns nullptr otherwise. For example under MVE float splats
-  /// are converted to integer to prevent the need to move from SPR to GPR
-  /// registers.
-  virtual Type* shouldConvertSplatType(ShuffleVectorInst* SVI) const {
-    return nullptr;
   }
 
   /// Given a set in interconnected phis of type 'From' that are loaded/stored
@@ -3600,10 +3438,6 @@ public:
     return !shouldAvoidTransformToShift(VT, ShCt);
   }
 
-  /// Does this target require the clearing of high-order bits in a register
-  /// passed to the fp16 to fp conversion library function.
-  virtual bool shouldKeepZExtForFP16Conv() const { return false; }
-
   /// Should we generate fp_to_si_sat and fp_to_ui_sat from type FPVT to type
   /// VT. Used when folding idioms into a saturating fp-to-int conversion, such
   /// as min(max(fptoi)) clamps or NaN-guarded selects.
@@ -3613,22 +3447,6 @@ public:
 
   /// Should we prefer selects to doing arithmetic on boolean types
   virtual bool preferSelectsOverBooleanArithmetic(EVT VT) const {
-    return false;
-  }
-
-  /// True if target has some particular form of dealing with pointer arithmetic
-  /// semantics for pointers with the given value type. False if pointer
-  /// arithmetic should not be preserved for passes such as instruction
-  /// selection, and can fallback to regular arithmetic.
-  /// This should be removed when PTRADD nodes are widely supported by backends.
-  virtual bool shouldPreservePtrArith(const Function &F, EVT PtrVT) const {
-    return false;
-  }
-
-  /// True if the target allows transformations of in-bounds pointer
-  /// arithmetic that cause out-of-bounds intermediate results.
-  virtual bool canTransformPtrArithOutOfBounds(const Function &F,
-                                               EVT PtrVT) const {
     return false;
   }
 
@@ -3714,10 +3532,6 @@ public:
   /// The default implementation just freezes the set of reserved registers.
   virtual void finalizeLowering(MachineFunction &MF) const;
 
-  /// Returns true if it's profitable to allow merging store of loads when there
-  /// are functions calls between the load and the store.
-  virtual bool shouldMergeStoreOfLoadsOverCall(EVT, EVT) const { return true; }
-
 private:
   const TargetMachine &TM;
 
@@ -3732,11 +3546,6 @@ private:
   /// generator to bypass 32-bit integer div/rem with an 8-bit unsigned integer
   /// div/rem when the operands are positive and less than 256.
   DenseMap <unsigned int, unsigned int> BypassSlowDivWidths;
-
-  /// Tells the code generator that it shouldn't generate extra flow control
-  /// instructions and should attempt to combine flow control instructions via
-  /// predication.
-  bool JumpIsExpensive;
 
   /// Information about the contents of the high-bits in boolean values held in
   /// a type wider than i1. See getBooleanContents.
@@ -3789,9 +3598,6 @@ private:
   /// Size in bits of the minimum cmpxchg or ll/sc operation the
   /// backend supports.
   unsigned MinCmpXchgSizeInBits;
-
-  /// The minimum of largest number of comparisons to use bit test for switch.
-  unsigned MinimumBitTestCmps;
 
   /// Maximum known-legal store size, which can be guaranteed for scalable
   /// vectors.
@@ -4101,11 +3907,6 @@ public:
 
   bool isPositionIndependent() const;
 
-  // If set to true, SelectionDAG nodes will be consistently processed in
-  // topological order. This is a temporary hook until sorting can be
-  // enabled globally.
-  virtual bool useTopologicalSorting() const { return false; }
-
   // Lets target to control the following reassociation of operands: (op (op x,
   // c1), y) -> (op (op x, y), c1) where N0 is (op x, c1) and N1 is y. By
   // default consider profitable any case where N0 has single use.  This
@@ -4240,13 +4041,6 @@ public:
                                           MakeLibCallOptions CallOptions,
                                           const SDLoc &dl,
                                           SDValue Chain = SDValue()) const;
-
-  /// Build a call argument list for \p FuncTy, taking the argument node values
-  /// from \p Ops and the parameter types and ABI attributes from \p FuncTy and
-  /// \p FuncAttrs. \p Ops must have one entry per parameter of \p FuncTy.
-  static ArgListTy getArgListForFunctionType(FunctionType *FuncTy,
-                                             const AttributeList &FuncAttrs,
-                                             ArrayRef<SDValue> Ops);
 
   /// Check whether parameters to a call that are passed in callee saved
   /// registers are the same as from the calling function.  This needs to be
@@ -4634,13 +4428,6 @@ public:
       return false;
     return true;
   }
-
-  /// fold (A + vscale(C1)) + vscale(C2) -> A + vscale(C1+C2)
-  /// If (A + vscale(C1)) is used multiple times, the fold results in a
-  /// redundant addition instruction on the RISC-V architecture, whereas it
-  /// does not have this effect on other architectures (e.g. AArch64).
-  /// By default, it returns true.
-  virtual bool isProfitableToFoldVScaleAdd(SDValue N) const { return true; }
 
   /// GlobalISel - return true if it is profitable to move this shift by a
   /// constant amount through its operand, adjusting any immediate operands as
@@ -5711,11 +5498,6 @@ public:
   /// \returns The expansion result or SDValue() if it fails.
   SDValue expandCTTZ(SDNode *N, SelectionDAG &DAG) const;
 
-  /// Expand VP_CTTZ_ELTS/VP_CTTZ_ELTS_ZERO_POISON nodes.
-  /// \param N Node to expand
-  /// \returns The expansion result or SDValue() if it fails.
-  SDValue expandVPCTTZElements(SDNode *N, SelectionDAG &DAG) const;
-
   /// Expand VECTOR_MATCH nodes.
   /// \param N Node to expand
   /// \returns The expansion result or SDValue() if it fails.
@@ -6002,12 +5784,6 @@ public:
   virtual SDValue expandIndirectJTBranch(const SDLoc &dl, SDValue Value,
                                          SDValue Addr, int JTI,
                                          SelectionDAG &DAG) const;
-
-  // seteq(x, 0) -> truncate(srl(ctlz(zext(x)), log2(#bits)))
-  // If we're comparing for equality to zero and isCtlzFast is true, expose the
-  // fact that this can be implemented as a ctlz/srl pair, so that the dag
-  // combiner can fold the new nodes.
-  SDValue lowerCmpEqZeroToCtlzSrl(SDValue Op, SelectionDAG &DAG) const;
 
   // Return true if `X & Y eq/ne 0` is preferable to `X & Y ne/eq Y`
   virtual bool isXAndYEqZeroPreferableToXAndYEqY(ISD::CondCode, EVT) const {

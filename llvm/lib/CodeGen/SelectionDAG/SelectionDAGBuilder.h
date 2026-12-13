@@ -580,21 +580,6 @@ private:
   void visitConvergenceControl(const CallInst &I, unsigned Intrinsic);
   void visitVectorHistogram(const CallInst &I, unsigned IntrinsicID);
   void visitVectorExtractLastActive(const CallInst &I, unsigned Intrinsic);
-  void visitVPLoad(const VPIntrinsic &VPIntrin, EVT VT,
-                   const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPLoadFF(const VPIntrinsic &VPIntrin, EVT VT, EVT EVLVT,
-                     const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPStore(const VPIntrinsic &VPIntrin,
-                    const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPGather(const VPIntrinsic &VPIntrin, EVT VT,
-                     const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPScatter(const VPIntrinsic &VPIntrin,
-                      const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPStridedLoad(const VPIntrinsic &VPIntrin, EVT VT,
-                          const SmallVectorImpl<SDValue> &OpValues);
-  void visitVPStridedStore(const VPIntrinsic &VPIntrin,
-                           const SmallVectorImpl<SDValue> &OpValues);
-  void visitVectorPredicationIntrinsic(const VPIntrinsic &VPIntrin);
 
   void visitVAStart(const CallInst &I);
   void visitVAArg(const VAArgInst &I);

@@ -38,10 +38,6 @@ LLVM_ABI MachineBasicBlock::instr_iterator
 finalizeBundle(MachineBasicBlock &MBB,
                MachineBasicBlock::instr_iterator FirstMI);
 
-/// finalizeBundles - Finalize instruction bundles in the specified
-/// MachineFunction. Return true if any bundles are finalized.
-LLVM_ABI bool finalizeBundles(MachineFunction &MF);
-
 /// Returns an iterator to the first instruction in the bundle containing \p I.
 inline MachineBasicBlock::instr_iterator getBundleStart(
     MachineBasicBlock::instr_iterator I) {
@@ -242,13 +238,6 @@ struct VirtRegInfo {
 LLVM_ABI VirtRegInfo AnalyzeVirtRegInBundle(
     MachineInstr &MI, Register Reg,
     SmallVectorImpl<std::pair<MachineInstr *, unsigned>> *Ops = nullptr);
-
-/// Return a pair of lane masks (reads, writes) indicating which lanes this
-/// instruction uses with Reg.
-LLVM_ABI std::pair<LaneBitmask, LaneBitmask>
-AnalyzeVirtRegLanesInBundle(const MachineInstr &MI, Register Reg,
-                            const MachineRegisterInfo &MRI,
-                            const TargetRegisterInfo &TRI);
 
 /// Information about how a physical register Reg is used by a set of
 /// operands.

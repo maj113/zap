@@ -786,10 +786,6 @@ public:
     BranchProbability::normalizeProbabilities(Probs.begin(), Probs.end());
   }
 
-  /// Validate successors' probabilities and check if the sum of them is
-  /// approximate one. This only works in DEBUG mode.
-  LLVM_ABI void validateSuccProbs() const;
-
   /// Remove successor from the successors list of this MachineBasicBlock. The
   /// Predecessors list of Succ is automatically updated.
   /// If NormalizeSuccProbs is true, then normalize successors' probabilities
@@ -915,11 +911,6 @@ public:
   /// Same getFirstTerminator but it ignores bundles and return an
   /// instr_iterator instead.
   LLVM_ABI instr_iterator getFirstInstrTerminator();
-
-  /// Finds the first terminator in a block by scanning forward. This can handle
-  /// cases in GlobalISel where there may be non-terminator instructions between
-  /// terminators, for which getFirstTerminator() will not work correctly.
-  LLVM_ABI iterator getFirstTerminatorForward();
 
   /// Returns an iterator to the first non-debug instruction in the basic block,
   /// or end().
@@ -1143,29 +1134,12 @@ public:
     return findDebugLoc(MBBI.getInstrIterator());
   }
 
-  /// Has exact same behavior as @ref findDebugLoc (it also searches towards the
-  /// end of this MBB) except that this function takes a reverse iterator to
-  /// identify the starting MI.
-  LLVM_ABI DebugLoc rfindDebugLoc(reverse_instr_iterator MBBI);
-  DebugLoc rfindDebugLoc(reverse_iterator MBBI) {
-    return rfindDebugLoc(MBBI.getInstrIterator());
-  }
-
   /// Find the previous valid DebugLoc preceding MBBI, skipping any debug
   /// instructions. It is possible to find the last DebugLoc in the MBB using
   /// findPrevDebugLoc(instr_end()).  Return UnknownLoc if there is none.
   LLVM_ABI DebugLoc findPrevDebugLoc(instr_iterator MBBI);
   DebugLoc findPrevDebugLoc(iterator MBBI) {
     return findPrevDebugLoc(MBBI.getInstrIterator());
-  }
-
-  /// Has exact same behavior as @ref findPrevDebugLoc (it also searches towards
-  /// the beginning of this MBB) except that this function takes reverse
-  /// iterator to identify the starting MI. A minor difference compared to
-  /// findPrevDebugLoc is that we can't start scanning at "instr_end".
-  LLVM_ABI DebugLoc rfindPrevDebugLoc(reverse_instr_iterator MBBI);
-  DebugLoc rfindPrevDebugLoc(reverse_iterator MBBI) {
-    return rfindPrevDebugLoc(MBBI.getInstrIterator());
   }
 
   /// Find and return the merged DebugLoc of the branch instructions of the

@@ -462,52 +462,35 @@ ISD::NodeType ISD::getVecReduceBaseOpcode(unsigned VecReduceOpcode) {
     llvm_unreachable("Expected VECREDUCE opcode");
   case ISD::VECREDUCE_FADD:
   case ISD::VECREDUCE_SEQ_FADD:
-  case ISD::VP_REDUCE_FADD:
-  case ISD::VP_REDUCE_SEQ_FADD:
     return ISD::FADD;
   case ISD::VECREDUCE_FMUL:
   case ISD::VECREDUCE_SEQ_FMUL:
-  case ISD::VP_REDUCE_FMUL:
-  case ISD::VP_REDUCE_SEQ_FMUL:
     return ISD::FMUL;
   case ISD::VECREDUCE_ADD:
-  case ISD::VP_REDUCE_ADD:
     return ISD::ADD;
   case ISD::VECREDUCE_MUL:
-  case ISD::VP_REDUCE_MUL:
     return ISD::MUL;
   case ISD::VECREDUCE_AND:
-  case ISD::VP_REDUCE_AND:
     return ISD::AND;
   case ISD::VECREDUCE_OR:
-  case ISD::VP_REDUCE_OR:
     return ISD::OR;
   case ISD::VECREDUCE_XOR:
-  case ISD::VP_REDUCE_XOR:
     return ISD::XOR;
   case ISD::VECREDUCE_SMAX:
-  case ISD::VP_REDUCE_SMAX:
     return ISD::SMAX;
   case ISD::VECREDUCE_SMIN:
-  case ISD::VP_REDUCE_SMIN:
     return ISD::SMIN;
   case ISD::VECREDUCE_UMAX:
-  case ISD::VP_REDUCE_UMAX:
     return ISD::UMAX;
   case ISD::VECREDUCE_UMIN:
-  case ISD::VP_REDUCE_UMIN:
     return ISD::UMIN;
   case ISD::VECREDUCE_FMAX:
-  case ISD::VP_REDUCE_FMAX:
     return ISD::FMAXNUM;
   case ISD::VECREDUCE_FMIN:
-  case ISD::VP_REDUCE_FMIN:
     return ISD::FMINNUM;
   case ISD::VECREDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMAXIMUM:
     return ISD::FMAXIMUM;
   case ISD::VECREDUCE_FMINIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
     return ISD::FMINIMUM;
   case ISD::VECREDUCE_FMAXIMUMNUM:
     return ISD::FMAXIMUMNUM;
@@ -528,103 +511,6 @@ ISD::NodeType ISD::getUnmaskedBinOpOpcode(unsigned MaskedOpc) {
     return ISD::SREM;
   default:
     llvm_unreachable("Expected masked binop opcode");
-  }
-}
-
-bool ISD::isVPOpcode(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    return false;
-#define BEGIN_REGISTER_VP_SDNODE(VPSD, ...)                                    \
-  case ISD::VPSD:                                                              \
-    return true;
-#include "llvm/IR/VPIntrinsics.def"
-  }
-}
-
-bool ISD::isVPBinaryOp(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    break;
-#define BEGIN_REGISTER_VP_SDNODE(VPSD, ...) case ISD::VPSD:
-#define VP_PROPERTY_BINARYOP return true;
-#define END_REGISTER_VP_SDNODE(VPSD) break;
-#include "llvm/IR/VPIntrinsics.def"
-  }
-  return false;
-}
-
-bool ISD::isVPReduction(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    return false;
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
-  case ISD::VP_REDUCE_FADD:
-  case ISD::VP_REDUCE_FMUL:
-  case ISD::VP_REDUCE_SEQ_FADD:
-  case ISD::VP_REDUCE_SEQ_FMUL:
-    return true;
-  }
-}
-
-/// The operand position of the vector mask.
-std::optional<unsigned> ISD::getVPMaskIdx(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    return std::nullopt;
-#define BEGIN_REGISTER_VP_SDNODE(VPSD, LEGALPOS, TDNAME, MASKPOS, ...)         \
-  case ISD::VPSD:                                                              \
-    return MASKPOS;
-#include "llvm/IR/VPIntrinsics.def"
-  }
-}
-
-/// The operand position of the explicit vector length parameter.
-std::optional<unsigned> ISD::getVPExplicitVectorLengthIdx(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    return std::nullopt;
-#define BEGIN_REGISTER_VP_SDNODE(VPSD, LEGALPOS, TDNAME, MASKPOS, EVLPOS)      \
-  case ISD::VPSD:                                                              \
-    return EVLPOS;
-#include "llvm/IR/VPIntrinsics.def"
-  }
-}
-
-std::optional<unsigned> ISD::getBaseOpcodeForVP(unsigned VPOpcode,
-                                                bool hasFPExcept) {
-  // FIXME: Return strict opcodes in case of fp exceptions.
-  switch (VPOpcode) {
-  default:
-    return std::nullopt;
-#define BEGIN_REGISTER_VP_SDNODE(VPOPC, ...) case ISD::VPOPC:
-#define VP_PROPERTY_FUNCTIONAL_SDOPC(SDOPC) return ISD::SDOPC;
-#define END_REGISTER_VP_SDNODE(VPOPC) break;
-#include "llvm/IR/VPIntrinsics.def"
-  }
-  return std::nullopt;
-}
-
-std::optional<unsigned> ISD::getVPForBaseOpcode(unsigned Opcode) {
-  switch (Opcode) {
-  default:
-    return std::nullopt;
-#define BEGIN_REGISTER_VP_SDNODE(VPOPC, ...) break;
-#define VP_PROPERTY_FUNCTIONAL_SDOPC(SDOPC) case ISD::SDOPC:
-#define END_REGISTER_VP_SDNODE(VPOPC) return ISD::VPOPC;
-#include "llvm/IR/VPIntrinsics.def"
   }
 }
 
@@ -837,60 +723,6 @@ static void AddNodeIDCustom(FoldingSetNodeID &ID, const SDNode *N,
     ID.AddInteger(ST->getRawSubclassData());
     ID.AddInteger(ST->getPointerInfo().getAddrSpace());
     ID.AddInteger(ST->getMemOperand()->getFlags());
-    break;
-  }
-  case ISD::VP_LOAD: {
-    const VPLoadSDNode *ELD = cast<VPLoadSDNode>(N);
-    ID.AddInteger(ELD->getMemoryVT().getRawBits());
-    ID.AddInteger(ELD->getRawSubclassData());
-    ID.AddInteger(ELD->getPointerInfo().getAddrSpace());
-    ID.AddInteger(ELD->getMemOperand()->getFlags());
-    break;
-  }
-  case ISD::VP_LOAD_FF: {
-    const auto *LD = cast<VPLoadFFSDNode>(N);
-    ID.AddInteger(LD->getMemoryVT().getRawBits());
-    ID.AddInteger(LD->getRawSubclassData());
-    ID.AddInteger(LD->getPointerInfo().getAddrSpace());
-    ID.AddInteger(LD->getMemOperand()->getFlags());
-    break;
-  }
-  case ISD::VP_STORE: {
-    const VPStoreSDNode *EST = cast<VPStoreSDNode>(N);
-    ID.AddInteger(EST->getMemoryVT().getRawBits());
-    ID.AddInteger(EST->getRawSubclassData());
-    ID.AddInteger(EST->getPointerInfo().getAddrSpace());
-    ID.AddInteger(EST->getMemOperand()->getFlags());
-    break;
-  }
-  case ISD::EXPERIMENTAL_VP_STRIDED_LOAD: {
-    const VPStridedLoadSDNode *SLD = cast<VPStridedLoadSDNode>(N);
-    ID.AddInteger(SLD->getMemoryVT().getRawBits());
-    ID.AddInteger(SLD->getRawSubclassData());
-    ID.AddInteger(SLD->getPointerInfo().getAddrSpace());
-    break;
-  }
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE: {
-    const VPStridedStoreSDNode *SST = cast<VPStridedStoreSDNode>(N);
-    ID.AddInteger(SST->getMemoryVT().getRawBits());
-    ID.AddInteger(SST->getRawSubclassData());
-    ID.AddInteger(SST->getPointerInfo().getAddrSpace());
-    break;
-  }
-  case ISD::VP_GATHER: {
-    const VPGatherSDNode *EG = cast<VPGatherSDNode>(N);
-    ID.AddInteger(EG->getMemoryVT().getRawBits());
-    ID.AddInteger(EG->getRawSubclassData());
-    ID.AddInteger(EG->getPointerInfo().getAddrSpace());
-    ID.AddInteger(EG->getMemOperand()->getFlags());
-    break;
-  }
-  case ISD::VP_SCATTER: {
-    const VPScatterSDNode *ES = cast<VPScatterSDNode>(N);
-    ID.AddInteger(ES->getMemoryVT().getRawBits());
-    ID.AddInteger(ES->getRawSubclassData());
-    ID.AddInteger(ES->getPointerInfo().getAddrSpace());
-    ID.AddInteger(ES->getMemOperand()->getFlags());
     break;
   }
   case ISD::MLOAD: {
@@ -1585,21 +1417,6 @@ SDValue SelectionDAG::getZExtOrTrunc(SDValue Op, const SDLoc &DL, EVT VT) {
   return VT.bitsGT(Op.getValueType()) ?
     getNode(ISD::ZERO_EXTEND, DL, VT, Op) :
     getNode(ISD::TRUNCATE, DL, VT, Op);
-}
-
-SDValue SelectionDAG::getBitcastedAnyExtOrTrunc(SDValue Op, const SDLoc &DL,
-                                                EVT VT) {
-  assert(!VT.isVector());
-  auto Type = Op.getValueType();
-  SDValue DestOp;
-  if (Type == VT)
-    return Op;
-  auto Size = Op.getValueSizeInBits();
-  DestOp = getBitcast(EVT::getIntegerVT(*Context, Size), Op);
-  if (DestOp.getValueType() == VT)
-    return DestOp;
-
-  return getAnyExtOrTrunc(DestOp, DL, VT);
 }
 
 SDValue SelectionDAG::getBoolExtOrTrunc(SDValue Op, const SDLoc &SL, EVT VT,
@@ -4563,25 +4380,6 @@ KnownBits SelectionDAG::computeKnownBits(SDValue Op, const APInt &DemandedElts,
         Known, MF, MF.getFrameInfo().getObjectAlign(FrameIdx));
     break;
   }
-  case ISD::VP_LOAD_FF: {
-    if (Op.getResNo() != 1)
-      break;
-    // The second result of vp.load.ff is an unsigned value that is less than or
-    // equal to the EVL operand.
-    KnownBits VLKB =
-        computeKnownBits(Op.getOperand(3), DemandedElts, Depth + 1);
-    // The new VL is also bounded by the largest vector length.
-    EVT ResVT = Op->getValueType(0);
-    auto ResKB = KnownBits::makeConstant(
-        APInt(BitWidth, ResVT.getVectorMinNumElements()));
-    if (ResVT.isScalableVector()) {
-      const Function &F = getMachineFunction().getFunction();
-      ResKB = KnownBits::mul(getVScaleRange(&F, BitWidth).toKnownBits(), ResKB);
-    }
-    Known.Zero.setHighBits(KnownBits::umin(VLKB, ResKB).countMinLeadingZeros());
-    break;
-  }
-
   default:
     if (Opcode < ISD::BUILTIN_OP_END)
       break;
@@ -6870,10 +6668,6 @@ static bool hasSpecialNszSemantics(unsigned Opcode) {
   case ISD::VECREDUCE_FMAXIMUM:
   case ISD::VECREDUCE_FMINIMUMNUM:
   case ISD::VECREDUCE_FMAXIMUMNUM:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMINIMUM:
-  case ISD::VP_REDUCE_FMAXIMUM:
     return true;
   default:
     return false;
@@ -9623,9 +9417,6 @@ SDValue SelectionDAG::getMemBasePlusOffset(SDValue Ptr, SDValue Offset,
                                            const SDNodeFlags Flags) {
   assert(Offset.getValueType().isInteger());
   EVT BasePtrVT = Ptr.getValueType();
-  if (TLI->shouldPreservePtrArith(this->getMachineFunction().getFunction(),
-                                  BasePtrVT))
-    return getNode(ISD::PTRADD, DL, BasePtrVT, Ptr, Offset, Flags);
   // InBounds only applies to PTRADD, don't set it if we generate ADD.
   SDNodeFlags AddFlags = Flags;
   AddFlags.setInBounds(false);
@@ -10228,100 +10019,6 @@ static bool isInTailCallPositionWrapper(const CallInst *CI,
   return isInTailCallPosition(*CI, SelDAG->getTarget(),
                               AllowReturnsFirstArg &&
                                   funcReturnsFirstArgOfCall(*CI));
-}
-
-static std::pair<SDValue, SDValue>
-getRuntimeCallSDValueHelper(SDValue Chain, const SDLoc &dl,
-                            TargetLowering::ArgListTy &&Args,
-                            const CallInst *CI, RTLIB::Libcall Call,
-                            SelectionDAG *DAG, const TargetLowering *TLI) {
-  RTLIB::LibcallImpl LCImpl = DAG->getLibcalls().getLibcallImpl(Call);
-
-  if (LCImpl == RTLIB::Unsupported)
-    return {};
-
-  TargetLowering::CallLoweringInfo CLI(*DAG);
-  bool IsTailCall =
-      isInTailCallPositionWrapper(CI, DAG, /*AllowReturnsFirstArg=*/true);
-  SDValue Callee =
-      DAG->getExternalSymbol(LCImpl, TLI->getPointerTy(DAG->getDataLayout()));
-
-  CLI.setDebugLoc(dl)
-      .setChain(Chain)
-      .setLibCallee(DAG->getLibcalls().getLibcallImplCallingConv(LCImpl),
-                    CI->getType(), Callee, std::move(Args))
-      .setTailCall(IsTailCall);
-
-  return TLI->LowerCallTo(CLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrcmp(SDValue Chain,
-                                                    const SDLoc &dl, SDValue S1,
-                                                    SDValue S2,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{S1, PT}, {S2, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRCMP, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrstr(SDValue Chain,
-                                                    const SDLoc &dl, SDValue S1,
-                                                    SDValue S2,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{S1, PT}, {S2, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRSTR, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getMemccpy(SDValue Chain,
-                                                     const SDLoc &dl,
-                                                     SDValue Dst, SDValue Src,
-                                                     SDValue C, SDValue Size,
-                                                     const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-
-  TargetLowering::ArgListTy Args = {
-      {Dst, PT},
-      {Src, PT},
-      {C, Type::getInt32Ty(*getContext())},
-      {Size, getDataLayout().getIntPtrType(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::MEMCCPY, this, TLI);
-}
-
-std::pair<SDValue, SDValue>
-SelectionDAG::getMemcmp(SDValue Chain, const SDLoc &dl, SDValue Mem0,
-                        SDValue Mem1, SDValue Size, const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {
-      {Mem0, PT},
-      {Mem1, PT},
-      {Size, getDataLayout().getIntPtrType(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::MEMCMP, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrcpy(SDValue Chain,
-                                                    const SDLoc &dl,
-                                                    SDValue Dst, SDValue Src,
-                                                    const CallInst *CI) {
-  PointerType *PT = PointerType::getUnqual(*getContext());
-  TargetLowering::ArgListTy Args = {{Dst, PT}, {Src, PT}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRCPY, this, TLI);
-}
-
-std::pair<SDValue, SDValue> SelectionDAG::getStrlen(SDValue Chain,
-                                                    const SDLoc &dl,
-                                                    SDValue Src,
-                                                    const CallInst *CI) {
-  // Emit a library call.
-  TargetLowering::ArgListTy Args = {
-      {Src, PointerType::getUnqual(*getContext())}};
-  return getRuntimeCallSDValueHelper(Chain, dl, std::move(Args), CI,
-                                     RTLIB::STRLEN, this, TLI);
 }
 
 SDValue SelectionDAG::getMemcpy(
@@ -11215,393 +10912,6 @@ SDValue SelectionDAG::getIndexedStore(SDValue OrigStore, const SDLoc &dl,
                   ST->isTruncatingStore());
 }
 
-SDValue SelectionDAG::getLoadVP(
-    ISD::MemIndexedMode AM, ISD::LoadExtType ExtType, EVT VT, const SDLoc &dl,
-    SDValue Chain, SDValue Ptr, SDValue Offset, SDValue Mask, SDValue EVL,
-    MachinePointerInfo PtrInfo, EVT MemVT, Align Alignment,
-    MachineMemOperand::Flags MMOFlags, const AAMDNodes &AAInfo,
-    const MDNode *Ranges, bool IsExpanding) {
-  MMOFlags |= MachineMemOperand::MOLoad;
-  assert((MMOFlags & MachineMemOperand::MOStore) == 0);
-  // If we don't have a PtrInfo, infer the trivial frame index case to simplify
-  // clients.
-  if (PtrInfo.V.isNull())
-    PtrInfo = InferPointerInfo(PtrInfo, *this, Ptr, Offset);
-
-  TypeSize Size = MemVT.getStoreSize();
-  MachineFunction &MF = getMachineFunction();
-  MachineMemOperand *MMO = MF.getMachineMemOperand(
-      PtrInfo, MMOFlags, Size, Alignment, MMOMetadata(AAInfo, Ranges));
-  return getLoadVP(AM, ExtType, VT, dl, Chain, Ptr, Offset, Mask, EVL, MemVT,
-                   MMO, IsExpanding);
-}
-
-SDValue SelectionDAG::getLoadVP(ISD::MemIndexedMode AM,
-                                ISD::LoadExtType ExtType, EVT VT,
-                                const SDLoc &dl, SDValue Chain, SDValue Ptr,
-                                SDValue Offset, SDValue Mask, SDValue EVL,
-                                EVT MemVT, MachineMemOperand *MMO,
-                                bool IsExpanding) {
-  assert(Chain.getValueType() == MVT::Other && "Invalid chain type");
-  assert(Mask.getValueType().getVectorElementCount() ==
-             VT.getVectorElementCount() &&
-         "Vector width mismatch between mask and data");
-
-  bool Indexed = AM != ISD::UNINDEXED;
-  assert((Indexed || Offset.getOpcode() == ISD::POISON) &&
-         "Unindexed load with an offset!");
-
-  SDVTList VTs = Indexed ? getVTList(VT, Ptr.getValueType(), MVT::Other)
-                         : getVTList(VT, MVT::Other);
-  SDValue Ops[] = {Chain, Ptr, Offset, Mask, EVL};
-  SDNodeKey ID(ISD::VP_LOAD, VTs, Ops);
-  ID.AddInteger(MemVT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPLoadSDNode>(
-      dl.getIROrder(), VTs, AM, ExtType, IsExpanding, MemVT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (auto *E = cast_or_null<VPLoadSDNode>(lookupNode(ID, dl, InsertToken))) {
-    E->refineAlignment(MMO);
-    E->refineMMOMetadata(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N = newSDNode<VPLoadSDNode>(dl.getIROrder(), dl.getDebugLoc(), VTs, AM,
-                                    ExtType, IsExpanding, MemVT, MMO);
-  createOperands(N, Ops);
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getLoadVP(EVT VT, const SDLoc &dl, SDValue Chain,
-                                SDValue Ptr, SDValue Mask, SDValue EVL,
-                                MachinePointerInfo PtrInfo,
-                                MaybeAlign Alignment,
-                                MachineMemOperand::Flags MMOFlags,
-                                const AAMDNodes &AAInfo, const MDNode *Ranges,
-                                bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getLoadVP(ISD::UNINDEXED, ISD::NON_EXTLOAD, VT, dl, Chain, Ptr, Undef,
-                   Mask, EVL, PtrInfo, VT, Alignment, MMOFlags, AAInfo, Ranges,
-                   IsExpanding);
-}
-
-SDValue SelectionDAG::getLoadVP(EVT VT, const SDLoc &dl, SDValue Chain,
-                                SDValue Ptr, SDValue Mask, SDValue EVL,
-                                MachineMemOperand *MMO, bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getLoadVP(ISD::UNINDEXED, ISD::NON_EXTLOAD, VT, dl, Chain, Ptr, Undef,
-                   Mask, EVL, VT, MMO, IsExpanding);
-}
-
-SDValue SelectionDAG::getExtLoadVP(ISD::LoadExtType ExtType, const SDLoc &dl,
-                                   EVT VT, SDValue Chain, SDValue Ptr,
-                                   SDValue Mask, SDValue EVL,
-                                   MachinePointerInfo PtrInfo, EVT MemVT,
-                                   MaybeAlign Alignment,
-                                   MachineMemOperand::Flags MMOFlags,
-                                   const AAMDNodes &AAInfo, bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getLoadVP(ISD::UNINDEXED, ExtType, VT, dl, Chain, Ptr, Undef, Mask,
-                   EVL, PtrInfo, MemVT, Alignment, MMOFlags, AAInfo, nullptr,
-                   IsExpanding);
-}
-
-SDValue SelectionDAG::getExtLoadVP(ISD::LoadExtType ExtType, const SDLoc &dl,
-                                   EVT VT, SDValue Chain, SDValue Ptr,
-                                   SDValue Mask, SDValue EVL, EVT MemVT,
-                                   MachineMemOperand *MMO, bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getLoadVP(ISD::UNINDEXED, ExtType, VT, dl, Chain, Ptr, Undef, Mask,
-                   EVL, MemVT, MMO, IsExpanding);
-}
-
-SDValue SelectionDAG::getStoreVP(SDValue Chain, const SDLoc &dl, SDValue Val,
-                                 SDValue Ptr, SDValue Offset, SDValue Mask,
-                                 SDValue EVL, EVT MemVT, MachineMemOperand *MMO,
-                                 ISD::MemIndexedMode AM, bool IsTruncating,
-                                 bool IsCompressing) {
-  assert(Chain.getValueType() == MVT::Other && "Invalid chain type");
-  assert(Mask.getValueType().getVectorElementCount() ==
-             Val.getValueType().getVectorElementCount() &&
-         "Vector width mismatch between mask and data");
-
-  bool Indexed = AM != ISD::UNINDEXED;
-  assert((Indexed || Offset.getOpcode() == ISD::POISON) &&
-         "Unindexed vp_store with an offset!");
-  SDVTList VTs = Indexed ? getVTList(Ptr.getValueType(), MVT::Other)
-                         : getVTList(MVT::Other);
-  SDValue Ops[] = {Chain, Val, Ptr, Offset, Mask, EVL};
-  SDNodeKey ID(ISD::VP_STORE, VTs, Ops);
-  ID.AddInteger(MemVT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPStoreSDNode>(
-      dl.getIROrder(), VTs, AM, IsTruncating, IsCompressing, MemVT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, dl, InsertToken)) {
-    cast<VPStoreSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N = newSDNode<VPStoreSDNode>(dl.getIROrder(), dl.getDebugLoc(), VTs, AM,
-                                     IsTruncating, IsCompressing, MemVT, MMO);
-  createOperands(N, Ops);
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getTruncStoreVP(SDValue Chain, const SDLoc &dl,
-                                      SDValue Val, SDValue Ptr, SDValue Mask,
-                                      SDValue EVL, MachinePointerInfo PtrInfo,
-                                      EVT SVT, Align Alignment,
-                                      MachineMemOperand::Flags MMOFlags,
-                                      const AAMDNodes &AAInfo,
-                                      bool IsCompressing) {
-  assert(Chain.getValueType() == MVT::Other && "Invalid chain type");
-
-  MMOFlags |= MachineMemOperand::MOStore;
-  assert((MMOFlags & MachineMemOperand::MOLoad) == 0);
-
-  if (PtrInfo.V.isNull())
-    PtrInfo = InferPointerInfo(PtrInfo, *this, Ptr);
-
-  MachineFunction &MF = getMachineFunction();
-  MachineMemOperand *MMO = MF.getMachineMemOperand(
-      PtrInfo, MMOFlags, SVT.getStoreSize(), Alignment, AAInfo);
-  return getTruncStoreVP(Chain, dl, Val, Ptr, Mask, EVL, SVT, MMO,
-                         IsCompressing);
-}
-
-SDValue SelectionDAG::getTruncStoreVP(SDValue Chain, const SDLoc &dl,
-                                      SDValue Val, SDValue Ptr, SDValue Mask,
-                                      SDValue EVL, EVT SVT,
-                                      MachineMemOperand *MMO,
-                                      bool IsCompressing) {
-  EVT VT = Val.getValueType();
-
-  assert(Chain.getValueType() == MVT::Other && "Invalid chain type");
-  if (VT == SVT)
-    return getStoreVP(Chain, dl, Val, Ptr, getPOISON(Ptr.getValueType()), Mask,
-                      EVL, VT, MMO, ISD::UNINDEXED,
-                      /*IsTruncating*/ false, IsCompressing);
-
-  assert(SVT.getScalarType().bitsLT(VT.getScalarType()) &&
-         "Should only be a truncating store, not extending!");
-  assert(VT.isInteger() == SVT.isInteger() && "Can't do FP-INT conversion!");
-  assert(VT.isVector() == SVT.isVector() &&
-         "Cannot use trunc store to convert to or from a vector!");
-  assert((!VT.isVector() ||
-          VT.getVectorElementCount() == SVT.getVectorElementCount()) &&
-         "Cannot use trunc store to change the number of vector elements!");
-
-  SDVTList VTs = getVTList(MVT::Other);
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  SDValue Ops[] = {Chain, Val, Ptr, Undef, Mask, EVL};
-  SDNodeKey ID(ISD::VP_STORE, VTs, Ops);
-  ID.AddInteger(SVT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPStoreSDNode>(
-      dl.getIROrder(), VTs, ISD::UNINDEXED, true, IsCompressing, SVT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, dl, InsertToken)) {
-    cast<VPStoreSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N =
-      newSDNode<VPStoreSDNode>(dl.getIROrder(), dl.getDebugLoc(), VTs,
-                               ISD::UNINDEXED, true, IsCompressing, SVT, MMO);
-  createOperands(N, Ops);
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getStridedLoadVP(
-    ISD::MemIndexedMode AM, ISD::LoadExtType ExtType, EVT VT, const SDLoc &DL,
-    SDValue Chain, SDValue Ptr, SDValue Offset, SDValue Stride, SDValue Mask,
-    SDValue EVL, EVT MemVT, MachineMemOperand *MMO, bool IsExpanding) {
-  bool Indexed = AM != ISD::UNINDEXED;
-  assert((Indexed || Offset.getOpcode() == ISD::POISON) &&
-         "Unindexed load with an offset!");
-
-  SDValue Ops[] = {Chain, Ptr, Offset, Stride, Mask, EVL};
-  SDVTList VTs = Indexed ? getVTList(VT, Ptr.getValueType(), MVT::Other)
-                         : getVTList(VT, MVT::Other);
-  SDNodeKey ID(ISD::EXPERIMENTAL_VP_STRIDED_LOAD, VTs, Ops);
-  ID.AddInteger(MemVT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPStridedLoadSDNode>(
-      DL.getIROrder(), VTs, AM, ExtType, IsExpanding, MemVT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, DL, InsertToken)) {
-    cast<VPStridedLoadSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-
-  auto *N =
-      newSDNode<VPStridedLoadSDNode>(DL.getIROrder(), DL.getDebugLoc(), VTs, AM,
-                                     ExtType, IsExpanding, MemVT, MMO);
-  createOperands(N, Ops);
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getStridedLoadVP(EVT VT, const SDLoc &DL, SDValue Chain,
-                                       SDValue Ptr, SDValue Stride,
-                                       SDValue Mask, SDValue EVL,
-                                       MachineMemOperand *MMO,
-                                       bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getStridedLoadVP(ISD::UNINDEXED, ISD::NON_EXTLOAD, VT, DL, Chain, Ptr,
-                          Undef, Stride, Mask, EVL, VT, MMO, IsExpanding);
-}
-
-SDValue SelectionDAG::getExtStridedLoadVP(
-    ISD::LoadExtType ExtType, const SDLoc &DL, EVT VT, SDValue Chain,
-    SDValue Ptr, SDValue Stride, SDValue Mask, SDValue EVL, EVT MemVT,
-    MachineMemOperand *MMO, bool IsExpanding) {
-  SDValue Undef = getPOISON(Ptr.getValueType());
-  return getStridedLoadVP(ISD::UNINDEXED, ExtType, VT, DL, Chain, Ptr, Undef,
-                          Stride, Mask, EVL, MemVT, MMO, IsExpanding);
-}
-
-SDValue SelectionDAG::getStridedStoreVP(SDValue Chain, const SDLoc &DL,
-                                        SDValue Val, SDValue Ptr,
-                                        SDValue Offset, SDValue Stride,
-                                        SDValue Mask, SDValue EVL, EVT MemVT,
-                                        MachineMemOperand *MMO,
-                                        ISD::MemIndexedMode AM,
-                                        bool IsTruncating, bool IsCompressing) {
-  assert(Chain.getValueType() == MVT::Other && "Invalid chain type");
-  bool Indexed = AM != ISD::UNINDEXED;
-  assert((Indexed || Offset.getOpcode() == ISD::POISON) &&
-         "Unindexed vp_store with an offset!");
-  SDVTList VTs = Indexed ? getVTList(Ptr.getValueType(), MVT::Other)
-                         : getVTList(MVT::Other);
-  SDValue Ops[] = {Chain, Val, Ptr, Offset, Stride, Mask, EVL};
-  SDNodeKey ID(ISD::EXPERIMENTAL_VP_STRIDED_STORE, VTs, Ops);
-  ID.AddInteger(MemVT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPStridedStoreSDNode>(
-      DL.getIROrder(), VTs, AM, IsTruncating, IsCompressing, MemVT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, DL, InsertToken)) {
-    cast<VPStridedStoreSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N = newSDNode<VPStridedStoreSDNode>(DL.getIROrder(), DL.getDebugLoc(),
-                                            VTs, AM, IsTruncating,
-                                            IsCompressing, MemVT, MMO);
-  createOperands(N, Ops);
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getGatherVP(SDVTList VTs, EVT VT, const SDLoc &dl,
-                                  ArrayRef<SDValue> Ops, MachineMemOperand *MMO,
-                                  ISD::MemIndexType IndexType) {
-  assert(Ops.size() == 6 && "Incompatible number of operands");
-
-  SDNodeKey ID(ISD::VP_GATHER, VTs, Ops);
-  ID.AddInteger(VT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPGatherSDNode>(
-      dl.getIROrder(), VTs, VT, MMO, IndexType));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, dl, InsertToken)) {
-    cast<VPGatherSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-
-  auto *N = newSDNode<VPGatherSDNode>(dl.getIROrder(), dl.getDebugLoc(), VTs,
-                                      VT, MMO, IndexType);
-  createOperands(N, Ops);
-
-  assert(N->getMask().getValueType().getVectorElementCount() ==
-             N->getValueType(0).getVectorElementCount() &&
-         "Vector width mismatch between mask and data");
-  assert(N->getIndex().getValueType().getVectorElementCount().isScalable() ==
-             N->getValueType(0).getVectorElementCount().isScalable() &&
-         "Scalable flags of index and data do not match");
-  assert(ElementCount::isKnownGE(
-             N->getIndex().getValueType().getVectorElementCount(),
-             N->getValueType(0).getVectorElementCount()) &&
-         "Vector width mismatch between index and data");
-  assert(isa<ConstantSDNode>(N->getScale()) &&
-         N->getScale()->getAsAPIntVal().isPowerOf2() &&
-         "Scale should be a constant power of 2");
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getScatterVP(SDVTList VTs, EVT VT, const SDLoc &dl,
-                                   ArrayRef<SDValue> Ops,
-                                   MachineMemOperand *MMO,
-                                   ISD::MemIndexType IndexType) {
-  assert(Ops.size() == 7 && "Incompatible number of operands");
-
-  SDNodeKey ID(ISD::VP_SCATTER, VTs, Ops);
-  ID.AddInteger(VT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPScatterSDNode>(
-      dl.getIROrder(), VTs, VT, MMO, IndexType));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, dl, InsertToken)) {
-    cast<VPScatterSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N = newSDNode<VPScatterSDNode>(dl.getIROrder(), dl.getDebugLoc(), VTs,
-                                       VT, MMO, IndexType);
-  createOperands(N, Ops);
-
-  assert(N->getMask().getValueType().getVectorElementCount() ==
-             N->getValue().getValueType().getVectorElementCount() &&
-         "Vector width mismatch between mask and data");
-  assert(
-      N->getIndex().getValueType().getVectorElementCount().isScalable() ==
-          N->getValue().getValueType().getVectorElementCount().isScalable() &&
-      "Scalable flags of index and data do not match");
-  assert(ElementCount::isKnownGE(
-             N->getIndex().getValueType().getVectorElementCount(),
-             N->getValue().getValueType().getVectorElementCount()) &&
-         "Vector width mismatch between index and data");
-  assert(isa<ConstantSDNode>(N->getScale()) &&
-         N->getScale()->getAsAPIntVal().isPowerOf2() &&
-         "Scale should be a constant power of 2");
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
 SDValue SelectionDAG::getMaskedLoad(EVT VT, const SDLoc &dl, SDValue Chain,
                                     SDValue Base, SDValue Offset, SDValue Mask,
                                     SDValue PassThru, EVT MemVT,
@@ -11816,33 +11126,6 @@ SDValue SelectionDAG::getMaskedHistogram(SDVTList VTs, EVT MemVT,
          N->getScale()->getAsAPIntVal().isPowerOf2() &&
          "Scale should be a constant power of 2");
   assert(N->getInc().getValueType().isInteger() && "Non integer update value");
-
-  CSEMap.insert(N, InsertToken);
-  InsertNode(N);
-  SDValue V(N, 0);
-  NewSDValueDbgMsg(V, "Creating new node: ", this);
-  return V;
-}
-
-SDValue SelectionDAG::getLoadFFVP(EVT VT, const SDLoc &DL, SDValue Chain,
-                                  SDValue Ptr, SDValue Mask, SDValue EVL,
-                                  MachineMemOperand *MMO) {
-  SDVTList VTs = getVTList(VT, EVL.getValueType(), MVT::Other);
-  SDValue Ops[] = {Chain, Ptr, Mask, EVL};
-  SDNodeKey ID(ISD::VP_LOAD_FF, VTs, Ops);
-  ID.AddInteger(VT.getRawBits());
-  ID.AddInteger(getSyntheticNodeSubclassData<VPLoadFFSDNode>(DL.getIROrder(),
-                                                             VTs, VT, MMO));
-  ID.AddInteger(MMO->getPointerInfo().getAddrSpace());
-  ID.AddInteger(MMO->getFlags());
-  FoldingSetInsertToken InsertToken;
-  if (SDNode *E = lookupNode(ID, DL, InsertToken)) {
-    cast<VPLoadFFSDNode>(E)->refineAlignment(MMO);
-    return SDValue(E, 0);
-  }
-  auto *N = newSDNode<VPLoadFFSDNode>(DL.getIROrder(), DL.getDebugLoc(), VTs,
-                                      VT, MMO);
-  createOperands(N, Ops);
 
   CSEMap.insert(N, InsertToken);
   InsertNode(N);
@@ -12075,30 +11358,6 @@ SDValue SelectionDAG::getNode(unsigned Opcode, const SDLoc &DL, EVT VT,
     assert(NumOps == 5 && "BR_CC takes 5 operands!");
     assert(Ops[2].getValueType() == Ops[3].getValueType() &&
            "LHS/RHS of comparison should match types!");
-    break;
-  case ISD::VP_REDUCE_MUL:
-    // If it is VP_REDUCE_MUL mask operation then turn it to VP_REDUCE_AND
-    if (VT == MVT::i1)
-      Opcode = ISD::VP_REDUCE_AND;
-    break;
-  case ISD::VP_REDUCE_ADD:
-    // If it is VP_REDUCE_ADD mask operation then turn it to VP_REDUCE_XOR
-    if (VT == MVT::i1)
-      Opcode = ISD::VP_REDUCE_XOR;
-    break;
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_UMIN:
-    // If it is VP_REDUCE_SMAX/VP_REDUCE_UMIN mask operation then turn it to
-    // VP_REDUCE_AND.
-    if (VT == MVT::i1)
-      Opcode = ISD::VP_REDUCE_AND;
-    break;
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-    // If it is VP_REDUCE_SMIN/VP_REDUCE_UMAX mask operation then turn it to
-    // VP_REDUCE_OR.
-    if (VT == MVT::i1)
-      Opcode = ISD::VP_REDUCE_OR;
     break;
   }
 
@@ -13723,29 +12982,6 @@ SDValue SelectionDAG::makeEquivalentMemoryOrdering(LoadSDNode *OldLoad,
   return makeEquivalentMemoryOrdering(OldChain, NewMemOpChain);
 }
 
-SDValue SelectionDAG::getSymbolFunctionGlobalAddress(SDValue Op,
-                                                     Function **OutFunction) {
-  assert(isa<ExternalSymbolSDNode>(Op) && "Node should be an ExternalSymbol");
-
-  auto *Symbol = cast<ExternalSymbolSDNode>(Op)->getSymbol();
-  auto *Module = MF->getFunction().getParent();
-  auto *Function = Module->getFunction(Symbol);
-
-  if (OutFunction != nullptr)
-      *OutFunction = Function;
-
-  if (Function != nullptr) {
-    auto PtrTy = TLI->getPointerTy(getDataLayout(), Function->getAddressSpace());
-    return getGlobalAddress(Function, SDLoc(Op), PtrTy);
-  }
-
-  std::string ErrorStr;
-  raw_string_ostream ErrorFormatter(ErrorStr);
-  ErrorFormatter << "Undefined external symbol ";
-  ErrorFormatter << '"' << Symbol << '"';
-  report_fatal_error(Twine(ErrorStr));
-}
-
 //===----------------------------------------------------------------------===//
 //                              SDNode Class
 //===----------------------------------------------------------------------===//
@@ -14631,20 +13867,6 @@ SelectionDAG::SplitVector(const SDValue &N, const SDLoc &DL, const EVT &LoVT,
   return std::make_pair(Lo, Hi);
 }
 
-std::pair<SDValue, SDValue> SelectionDAG::SplitEVL(SDValue N, EVT VecVT,
-                                                   const SDLoc &DL) {
-  // Split the vector length parameter.
-  // %evl -> umin(%evl, %halfnumelts) and usubsat(%evl - %halfnumelts).
-  EVT VT = N.getValueType();
-  assert(VecVT.getVectorElementCount().isKnownEven() &&
-         "Expecting the mask to be an evenly-sized vector");
-  SDValue HalfNumElts = getElementCount(
-      DL, VT, VecVT.getVectorElementCount().divideCoefficientBy(2));
-  SDValue Lo = getNode(ISD::UMIN, DL, VT, N, HalfNumElts);
-  SDValue Hi = getNode(ISD::USUBSAT, DL, VT, N, HalfNumElts);
-  return std::make_pair(Lo, Hi);
-}
-
 /// Widen the vector up to the next power of two using INSERT_SUBVECTOR.
 SDValue SelectionDAG::WidenVector(const SDValue &N, const SDLoc &DL) {
   EVT VT = N.getValueType();
@@ -14870,24 +14092,6 @@ BuildVectorSDNode::getConstantFPSplatNode(const APInt &DemandedElts,
 ConstantFPSDNode *
 BuildVectorSDNode::getConstantFPSplatNode(BitVector *UndefElements) const {
   return dyn_cast_or_null<ConstantFPSDNode>(getSplatValue(UndefElements));
-}
-
-int32_t
-BuildVectorSDNode::getConstantFPSplatPow2ToLog2Int(BitVector *UndefElements,
-                                                   uint32_t BitWidth) const {
-  if (ConstantFPSDNode *CN =
-          dyn_cast_or_null<ConstantFPSDNode>(getSplatValue(UndefElements))) {
-    bool IsExact;
-    APSInt IntVal(BitWidth);
-    const APFloat &APF = CN->getValueAPF();
-    if (APF.convertToInteger(IntVal, APFloat::rmTowardZero, &IsExact) !=
-            APFloat::opOK ||
-        !IsExact)
-      return -1;
-
-    return IntVal.exactLogBase2();
-  }
-  return -1;
 }
 
 bool BuildVectorSDNode::getConstantRawBits(

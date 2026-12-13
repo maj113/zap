@@ -1207,21 +1207,6 @@ void SelectionDAGLegalize::LegalizeOp(SDNode *Node) {
     Action = TLI.getOperationAction(Node->getOpcode(),
                     cast<MaskedStoreSDNode>(Node)->getValue().getValueType());
     break;
-  case ISD::VP_SCATTER:
-    Action = TLI.getOperationAction(
-        Node->getOpcode(),
-        cast<VPScatterSDNode>(Node)->getValue().getValueType());
-    break;
-  case ISD::VP_STORE:
-    Action = TLI.getOperationAction(
-        Node->getOpcode(),
-        cast<VPStoreSDNode>(Node)->getValue().getValueType());
-    break;
-  case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-    Action = TLI.getOperationAction(
-        Node->getOpcode(),
-        cast<VPStridedStoreSDNode>(Node)->getValue().getValueType());
-    break;
   case ISD::VECREDUCE_FADD:
   case ISD::VECREDUCE_FMUL:
   case ISD::VECREDUCE_ADD:
@@ -1245,30 +1230,11 @@ void SelectionDAGLegalize::LegalizeOp(SDNode *Node) {
     break;
   case ISD::VECREDUCE_SEQ_FADD:
   case ISD::VECREDUCE_SEQ_FMUL:
-  case ISD::VP_REDUCE_FADD:
-  case ISD::VP_REDUCE_FMUL:
-  case ISD::VP_REDUCE_ADD:
-  case ISD::VP_REDUCE_MUL:
-  case ISD::VP_REDUCE_AND:
-  case ISD::VP_REDUCE_OR:
-  case ISD::VP_REDUCE_XOR:
-  case ISD::VP_REDUCE_SMAX:
-  case ISD::VP_REDUCE_SMIN:
-  case ISD::VP_REDUCE_UMAX:
-  case ISD::VP_REDUCE_UMIN:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
-  case ISD::VP_REDUCE_SEQ_FADD:
-  case ISD::VP_REDUCE_SEQ_FMUL:
     Action = TLI.getOperationAction(
         Node->getOpcode(), Node->getOperand(1).getValueType());
     break;
   case ISD::CTTZ_ELTS:
   case ISD::CTTZ_ELTS_ZERO_POISON:
-  case ISD::VP_CTTZ_ELTS:
-  case ISD::VP_CTTZ_ELTS_ZERO_POISON:
     Action = TLI.getOperationAction(Node->getOpcode(),
                                     Node->getOperand(0).getValueType());
     break;
@@ -1284,7 +1250,7 @@ void SelectionDAGLegalize::LegalizeOp(SDNode *Node) {
     break;
   default:
     if (Node->getOpcode() >= ISD::BUILTIN_OP_END) {
-      Action = TLI.getCustomOperationAction(*Node);
+      Action = TargetLowering::Legal;
     } else {
       Action = TLI.getOperationAction(Node->getOpcode(), Node->getValueType(0));
     }
@@ -3137,9 +3103,7 @@ SDValue SelectionDAGLegalize::ExpandPARITY(SDValue Op, const SDLoc &dl) {
 }
 
 SDValue SelectionDAGLegalize::PromoteReduction(SDNode *Node) {
-  bool IsVPOpcode = ISD::isVPOpcode(Node->getOpcode());
-  MVT VecVT = IsVPOpcode ? Node->getOperand(1).getSimpleValueType()
-                         : Node->getOperand(0).getSimpleValueType();
+  MVT VecVT = Node->getOperand(0).getSimpleValueType();
   MVT NewVecVT = TLI.getTypeToPromoteTo(Node->getOpcode(), VecVT);
   MVT ScalarVT = Node->getSimpleValueType(0);
   MVT NewScalarVT = NewVecVT.getVectorElementType();
@@ -3152,9 +3116,7 @@ SDValue SelectionDAGLegalize::PromoteReduction(SDNode *Node) {
          "Only FP promotion is supported");
 
   for (unsigned j = 0; j != Node->getNumOperands(); ++j)
-    if (Node->getOperand(j).getValueType().isVector() &&
-        !(IsVPOpcode &&
-          ISD::getVPMaskIdx(Node->getOpcode()) == j)) { // Skip mask operand.
+    if (Node->getOperand(j).getValueType().isVector()) {
       // promote the vector operand.
       // FIXME: Support integer.
       assert(Node->getOperand(j).getValueType().isFloatingPoint() &&
@@ -4560,10 +4522,6 @@ bool SelectionDAGLegalize::ExpandNode(SDNode *Node) {
   case ISD::VECREDUCE_FMINIMUMNUM:
     Results.push_back(TLI.expandVecReduce(Node, DAG));
     break;
-  case ISD::VP_CTTZ_ELTS:
-  case ISD::VP_CTTZ_ELTS_ZERO_POISON:
-    Results.push_back(TLI.expandVPCTTZElements(Node, DAG));
-    break;
   case ISD::CLEAR_CACHE:
     // The default expansion of llvm.clear_cache is simply a no-op for those
     // targets where it is not needed.
@@ -5392,14 +5350,7 @@ void SelectionDAGLegalize::PromoteNode(SDNode *Node) {
       Node->getOpcode() == ISD::STRICT_LRINT ||
       Node->getOpcode() == ISD::STRICT_LLRINT ||
       Node->getOpcode() == ISD::STRICT_LROUND ||
-      Node->getOpcode() == ISD::STRICT_LLROUND ||
-      Node->getOpcode() == ISD::VP_REDUCE_FADD ||
-      Node->getOpcode() == ISD::VP_REDUCE_FMUL ||
-      Node->getOpcode() == ISD::VP_REDUCE_FMAX ||
-      Node->getOpcode() == ISD::VP_REDUCE_FMIN ||
-      Node->getOpcode() == ISD::VP_REDUCE_FMAXIMUM ||
-      Node->getOpcode() == ISD::VP_REDUCE_FMINIMUM ||
-      Node->getOpcode() == ISD::VP_REDUCE_SEQ_FADD)
+      Node->getOpcode() == ISD::STRICT_LLROUND)
     OVT = Node->getOperand(1).getSimpleValueType();
   if (Node->getOpcode() == ISD::BR_CC ||
       Node->getOpcode() == ISD::SELECT_CC)
@@ -6247,10 +6198,6 @@ void SelectionDAGLegalize::PromoteNode(SDNode *Node) {
   case ISD::VECREDUCE_FMINIMUM:
   case ISD::VECREDUCE_FMAXIMUMNUM:
   case ISD::VECREDUCE_FMINIMUMNUM:
-  case ISD::VP_REDUCE_FMAX:
-  case ISD::VP_REDUCE_FMIN:
-  case ISD::VP_REDUCE_FMAXIMUM:
-  case ISD::VP_REDUCE_FMINIMUM:
     Results.push_back(PromoteReduction(Node));
     break;
   }

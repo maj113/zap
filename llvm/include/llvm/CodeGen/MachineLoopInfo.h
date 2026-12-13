@@ -46,22 +46,6 @@ extern template class LLVM_TEMPLATE_ABI
 
 class MachineLoop : public LoopBase<MachineBasicBlock, MachineLoop> {
 public:
-  /// Return the "top" block in the loop, which is the first block in the linear
-  /// layout, ignoring any parts of the loop not contiguous with the part that
-  /// contains the header.
-  LLVM_ABI MachineBasicBlock *getTopBlock() const;
-
-  /// Return the "bottom" block in the loop, which is the last block in the
-  /// linear layout, ignoring any parts of the loop not contiguous with the part
-  /// that contains the header.
-  LLVM_ABI MachineBasicBlock *getBottomBlock() const;
-
-  /// Find the block that contains the loop control variable and the
-  /// loop test. This will return the latch block if it's one of the exiting
-  /// blocks. Otherwise, return the exiting block. Return 'null' when
-  /// multiple exiting blocks are present.
-  LLVM_ABI MachineBasicBlock *findLoopControlBlock() const;
-
   /// Return the debug location of the start of this loop.
   /// This looks for a BB terminating instruction with a known debug
   /// location by looking at the preheader and header blocks. If it
@@ -112,18 +96,6 @@ public:
   MachineLoopInfo(MachineLoopInfo &&) = default;
   MachineLoopInfo(const MachineLoopInfo &) = delete;
   MachineLoopInfo &operator=(const MachineLoopInfo &) = delete;
-
-
-  /// Find the block that either is the loop preheader, or could
-  /// speculatively be used as the preheader. This is e.g. useful to place
-  /// loop setup code. Code that cannot be speculated should not be placed
-  /// here. SpeculativePreheader is controlling whether it also tries to
-  /// find the speculative preheader if the regular preheader is not present.
-  /// With FindMultiLoopPreheader = false, nullptr will be returned if the found
-  /// preheader is the preheader of multiple loops.
-  LLVM_ABI MachineBasicBlock *
-  findLoopPreheader(MachineLoop *L, bool SpeculativePreheader = false,
-                    bool FindMultiLoopPreheader = false) const;
 
   /// Calculate the natural loop information.
   LLVM_ABI void calculate(MachineDominatorTree &MDT);

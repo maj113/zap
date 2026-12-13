@@ -13,7 +13,6 @@
 #include "llvm/CodeGen/PseudoSourceValue.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/PseudoSourceValueManager.h"
-#include "llvm/IR/GlobalValue.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
@@ -21,8 +20,7 @@
 using namespace llvm;
 
 static const char *const PSVNames[] = {
-    "Stack", "GOT", "JumpTable", "ConstantPool", "FixedStack",
-    "GlobalValueCallEntry", "ExternalSymbolCallEntry"};
+    "Stack", "GOT", "JumpTable", "ConstantPool", "FixedStack"};
 
 PseudoSourceValue::PseudoSourceValue(unsigned Kind, const TargetMachine &TM)
     : Kind(Kind) {
@@ -78,29 +76,6 @@ void FixedStackPseudoSourceValue::printCustom(raw_ostream &OS) const {
   OS << "FixedStack" << FI;
 }
 
-CallEntryPseudoSourceValue::CallEntryPseudoSourceValue(unsigned Kind,
-                                                       const TargetMachine &TM)
-    : PseudoSourceValue(Kind, TM) {}
-
-bool CallEntryPseudoSourceValue::isConstant(const MachineFrameInfo *) const {
-  return false;
-}
-
-bool CallEntryPseudoSourceValue::isAliased(const MachineFrameInfo *) const {
-  return false;
-}
-
-bool CallEntryPseudoSourceValue::mayAlias(const MachineFrameInfo *) const {
-  return false;
-}
-
-GlobalValuePseudoSourceValue::GlobalValuePseudoSourceValue(
-    const GlobalValue *GV, const TargetMachine &TM)
-    : CallEntryPseudoSourceValue(GlobalValueCallEntry, TM), GV(GV) {}
-ExternalSymbolPseudoSourceValue::ExternalSymbolPseudoSourceValue(
-    const char *ES, const TargetMachine &TM)
-    : CallEntryPseudoSourceValue(ExternalSymbolCallEntry, TM), ES(ES) {}
-
 PseudoSourceValueManager::PseudoSourceValueManager(const TargetMachine &TMInfo)
     : TM(TMInfo), StackPSV(PseudoSourceValue::Stack, TM),
       GOTPSV(PseudoSourceValue::GOT, TM),
@@ -132,22 +107,4 @@ PseudoSourceValueManager::getFixedStack(int FI) {
   if (!V)
     V = std::make_unique<FixedStackPseudoSourceValue>(FI, TM);
   return V.get();
-}
-
-const PseudoSourceValue *
-PseudoSourceValueManager::getGlobalValueCallEntry(const GlobalValue *GV) {
-  std::unique_ptr<const GlobalValuePseudoSourceValue> &E =
-      GlobalCallEntries[GV];
-  if (!E)
-    E = std::make_unique<GlobalValuePseudoSourceValue>(GV, TM);
-  return E.get();
-}
-
-const PseudoSourceValue *
-PseudoSourceValueManager::getExternalSymbolCallEntry(const char *ES) {
-  std::unique_ptr<const ExternalSymbolPseudoSourceValue> &E =
-      ExternalCallEntries[ES];
-  if (!E)
-    E = std::make_unique<ExternalSymbolPseudoSourceValue>(ES, TM);
-  return E.get();
 }

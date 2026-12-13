@@ -1658,10 +1658,6 @@ public:
     return nullptr;
   }
 
-  /// Provide a global flag for disabling the PreRA hazard recognizer that
-  /// targets may choose to honor.
-  bool usePreRAHazardRecognizer() const;
-
   /// For a comparison instruction, return the source registers
   /// in SrcReg and SrcReg2 if having two register operands, and the value it
   /// compares against in CmpValue. Return true if the comparison instruction

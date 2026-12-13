@@ -511,16 +511,11 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
     SDValue visitMHISTOGRAM(SDNode *N);
     SDValue visitPARTIAL_REDUCE_MLA(SDNode *N);
     SDValue visitLOOP_DEPENDENCE_MASK(SDNode *N);
-    SDValue visitVPGATHER(SDNode *N);
-    SDValue visitVPSCATTER(SDNode *N);
-    SDValue visitVP_STRIDED_LOAD(SDNode *N);
-    SDValue visitVP_STRIDED_STORE(SDNode *N);
     SDValue visitFP_TO_FP16(SDNode *N);
     SDValue visitFP16_TO_FP(SDNode *N);
     SDValue visitFP_TO_BF16(SDNode *N);
     SDValue visitBF16_TO_FP(SDNode *N);
     SDValue visitVECREDUCE(SDNode *N);
-    SDValue visitVPOp(SDNode *N);
     SDValue visitGET_FPENV_MEM(SDNode *N);
     SDValue visitSET_FPENV_MEM(SDNode *N);
 
@@ -768,10 +763,6 @@ static const MDNode *getCommonMemCacheHint(const RangeT &Nodes) {
     bool checkMergeStoreCandidatesForDependencies(
         SmallVectorImpl<MemOpLink> &StoreNodes, unsigned NumStores,
         SDNode *RootNode);
-
-    /// Helper function for tryStoreMergeOfLoads. Checks if the load/store
-    /// chain has a call in it. \return True if a call is found.
-    bool hasCallInLdStChain(StoreSDNode *St, LoadSDNode *Ld);
 
     /// This is a helper function for mergeConsecutiveStores. Given a list of
     /// store candidates, find the first N that are consecutive in memory.
@@ -1801,12 +1792,7 @@ void DAGCombiner::Run(CombineLevel AtLevel) {
   LegalOperations = Level >= AfterLegalizeVectorOps;
   LegalTypes = Level >= AfterLegalizeTypes;
 
-  bool UseTopologicalSorting = TLI.useTopologicalSorting();
-
   WorklistInserter AddNodes(*this);
-
-  if (UseTopologicalSorting)
-    DAG.AssignTopologicalOrder();
 
   // Add all the dag nodes to the worklist.
   //
@@ -1814,13 +1800,8 @@ void DAGCombiner::Run(CombineLevel AtLevel) {
   // nodes which can be deleted are those which have no uses and all other nodes
   // which would otherwise be added to the worklist by the first call to
   // getNextWorklistEntry are already present in it.
-  if (UseTopologicalSorting) {
-    for (SDNode &Node : reverse(DAG.allnodes()))
-      AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
-  } else {
-    for (SDNode &Node : DAG.allnodes())
-      AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
-  }
+  for (SDNode &Node : DAG.allnodes())
+    AddToWorklist(&Node, /* IsCandidateForPruning */ Node.use_empty());
 
   // Create a dummy node (which is not added to allnodes), that adds a reference
   // to the root node, preventing it from being deleted, and tracking any
@@ -2100,9 +2081,6 @@ SDValue DAGCombiner::visit(SDNode *N) {
   case ISD::VECREDUCE_FMINIMUM:
   case ISD::VECREDUCE_FMAXIMUMNUM:
   case ISD::VECREDUCE_FMINIMUMNUM:  return visitVECREDUCE(N);
-#define BEGIN_REGISTER_VP_SDNODE(SDOPC, ...) case ISD::SDOPC:
-#include "llvm/IR/VPIntrinsics.def"
-    return visitVPOp(N);
   }
   // clang-format on
   return SDValue();
@@ -2766,86 +2744,6 @@ SDValue DAGCombiner::visitPTRADD(SDNode *N) {
     }
   }
 
-  // The following combines can turn in-bounds pointer arithmetic out of bounds.
-  // That is problematic for settings like AArch64's CPA, which checks that
-  // intermediate results of pointer arithmetic remain in bounds. The target
-  // therefore needs to opt-in to enable them.
-  if (!TLI.canTransformPtrArithOutOfBounds(
-          DAG.getMachineFunction().getFunction(), PtrVT))
-    return SDValue();
-
-  if (N0.getOpcode() == ISD::PTRADD && isa<ConstantSDNode>(N1)) {
-    // Fold (ptradd (ptradd GA, v), c) -> (ptradd (ptradd GA, c) v) with
-    // global address GA and constant c, such that c can be folded into GA.
-    // TODO: Support constant vector splats.
-    SDValue GAValue = N0.getOperand(0);
-    if (const GlobalAddressSDNode *GA =
-            dyn_cast<GlobalAddressSDNode>(GAValue)) {
-      const TargetLowering &TLI = DAG.getTargetLoweringInfo();
-      if (!LegalOperations && TLI.isOffsetFoldingLegal(GA)) {
-        // If both additions in the original were NUW, reassociation preserves
-        // that.
-        SDNodeFlags Flags =
-            (N->getFlags() & N0->getFlags()) & SDNodeFlags::NoUnsignedWrap;
-        // We can't set InBounds even if both original ptradds were InBounds and
-        // NUW: SDAG usually represents pointers as integers, therefore, the
-        // matched pattern behaves as if it had implicit casts:
-        //   (ptradd inbounds (inttoptr (ptrtoint (ptradd inbounds GA, v))), c)
-        // The outer inbounds ptradd might therefore rely on a provenance that
-        // GA does not have.
-        SDValue Inner = DAG.getMemBasePlusOffset(GAValue, N1, DL, Flags);
-        AddToWorklist(Inner.getNode());
-        return DAG.getMemBasePlusOffset(Inner, N0.getOperand(1), DL, Flags);
-      }
-    }
-  }
-
-  if (N1.getOpcode() == ISD::ADD && N1.hasOneUse()) {
-    // (ptradd x, (add y, z)) -> (ptradd (ptradd x, y), z) if z is a constant,
-    //    y is not, and (add y, z) is used only once.
-    // (ptradd x, (add y, z)) -> (ptradd (ptradd x, z), y) if y is a constant,
-    //    z is not, and (add y, z) is used only once.
-    // The goal is to move constant offsets to the outermost ptradd, to create
-    // more opportunities to fold offsets into memory instructions.
-    // Together with the another combine above, this also implements
-    //   (ptradd (ptradd x, y), z) -> (ptradd (ptradd x, z), y)).
-    SDValue X = N0;
-    SDValue Y = N1.getOperand(0);
-    SDValue Z = N1.getOperand(1);
-    bool YIsConstant = DAG.isConstantIntBuildVectorOrConstantInt(Y);
-    bool ZIsConstant = DAG.isConstantIntBuildVectorOrConstantInt(Z);
-
-    // If both additions in the original were NUW, reassociation preserves that.
-    SDNodeFlags CommonFlags = N->getFlags() & N1->getFlags();
-    SDNodeFlags ReassocFlags = CommonFlags & SDNodeFlags::NoUnsignedWrap;
-    if (CommonFlags.hasNoUnsignedWrap()) {
-      // If both operations are NUW and the PTRADD is inbounds, the offests are
-      // both non-negative, so the reassociated PTRADDs are also inbounds.
-      ReassocFlags |= N->getFlags() & SDNodeFlags::InBounds;
-    }
-
-    if (ZIsConstant != YIsConstant) {
-      if (YIsConstant)
-        std::swap(Y, Z);
-      SDValue Inner = DAG.getMemBasePlusOffset(X, Y, DL, ReassocFlags);
-      AddToWorklist(Inner.getNode());
-      return DAG.getMemBasePlusOffset(Inner, Z, DL, ReassocFlags);
-    }
-  }
-
-  // Transform (ptradd a, b) -> (or disjoint a, b) if it is equivalent and if
-  // that transformation can't block an offset folding at any use of the ptradd.
-  // This should be done late, after legalization, so that it doesn't block
-  // other ptradd combines that could enable more offset folding.
-  if (LegalOperations && DAG.haveNoCommonBitsSet(N0, N1)) {
-    bool TransformCannotBreakAddrMode = none_of(N->users(), [&](SDNode *User) {
-      return canFoldInAddressingMode(N, User, DAG, TLI);
-    });
-
-    if (TransformCannotBreakAddrMode)
-      return DAG.getNode(ISD::OR, DL, PtrVT, N0, N1, SDNodeFlags::Disjoint);
-  }
-
   return SDValue();
 }
 
@@ -3295,7 +3193,7 @@ SDValue DAGCombiner::visitADD(SDNode *N) {
   // fold a+vscale(c1)+vscale(c2) -> a+vscale(c1+c2)
   if (N0.getOpcode() == ISD::ADD &&
       N0.getOperand(1).getOpcode() == ISD::VSCALE &&
-      N1.getOpcode() == ISD::VSCALE && TLI.isProfitableToFoldVScaleAdd(N0)) {
+      N1.getOpcode() == ISD::VSCALE) {
     const APInt &VS0 = N0.getOperand(1)->getConstantOperandAPInt(0);
     const APInt &VS1 = N1->getConstantOperandAPInt(0);
     SDValue VS = DAG.getVScale(DL, VT, VS0 + VS1);
@@ -13907,37 +13805,6 @@ bool refineIndexType(SDValue &Index, ISD::MemIndexType &IndexType, EVT DataVT,
   return false;
 }
 
-SDValue DAGCombiner::visitVPSCATTER(SDNode *N) {
-  VPScatterSDNode *MSC = cast<VPScatterSDNode>(N);
-  SDValue Mask = MSC->getMask();
-  SDValue Chain = MSC->getChain();
-  SDValue Index = MSC->getIndex();
-  SDValue Scale = MSC->getScale();
-  SDValue StoreVal = MSC->getValue();
-  SDValue BasePtr = MSC->getBasePtr();
-  SDValue VL = MSC->getVectorLength();
-  ISD::MemIndexType IndexType = MSC->getIndexType();
-  SDLoc DL(N);
-
-  // Zap scatters with a zero mask.
-  if (ISD::isConstantSplatVectorAllZeros(Mask.getNode()))
-    return Chain;
-
-  if (refineUniformBase(BasePtr, Index, MSC->isIndexScaled(), DAG, DL)) {
-    SDValue Ops[] = {Chain, StoreVal, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getScatterVP(DAG.getVTList(MVT::Other), MSC->getMemoryVT(),
-                            DL, Ops, MSC->getMemOperand(), IndexType);
-  }
-
-  if (refineIndexType(Index, IndexType, StoreVal.getValueType(), DAG)) {
-    SDValue Ops[] = {Chain, StoreVal, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getScatterVP(DAG.getVTList(MVT::Other), MSC->getMemoryVT(),
-                            DL, Ops, MSC->getMemOperand(), IndexType);
-  }
-
-  return SDValue();
-}
-
 SDValue DAGCombiner::visitMSCATTER(SDNode *N) {
   MaskedScatterSDNode *MSC = cast<MaskedScatterSDNode>(N);
   SDValue Mask = MSC->getMask();
@@ -14112,21 +13979,6 @@ SDValue DAGCombiner::visitMSTORE(SDNode *N) {
   return SDValue();
 }
 
-SDValue DAGCombiner::visitVP_STRIDED_STORE(SDNode *N) {
-  auto *SST = cast<VPStridedStoreSDNode>(N);
-  EVT EltVT = SST->getValue().getValueType().getVectorElementType();
-  // Combine strided stores with unit-stride to a regular VP store.
-  if (auto *CStride = dyn_cast<ConstantSDNode>(SST->getStride());
-      CStride && CStride->getZExtValue() == EltVT.getStoreSize()) {
-    return DAG.getStoreVP(SST->getChain(), SDLoc(N), SST->getValue(),
-                          SST->getBasePtr(), SST->getOffset(), SST->getMask(),
-                          SST->getVectorLength(), SST->getMemoryVT(),
-                          SST->getMemOperand(), SST->getAddressingMode(),
-                          SST->isTruncatingStore(), SST->isCompressingStore());
-  }
-  return SDValue();
-}
-
 SDValue DAGCombiner::visitVECTOR_COMPRESS(SDNode *N) {
   SDLoc DL(N);
   SDValue Vec = N->getOperand(0);
@@ -14171,34 +14023,6 @@ SDValue DAGCombiner::visitVECTOR_COMPRESS(SDNode *N) {
       Ops.push_back(Val);
     }
     return DAG.getBuildVector(VecVT, DL, Ops);
-  }
-
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVPGATHER(SDNode *N) {
-  VPGatherSDNode *MGT = cast<VPGatherSDNode>(N);
-  SDValue Mask = MGT->getMask();
-  SDValue Chain = MGT->getChain();
-  SDValue Index = MGT->getIndex();
-  SDValue Scale = MGT->getScale();
-  SDValue BasePtr = MGT->getBasePtr();
-  SDValue VL = MGT->getVectorLength();
-  ISD::MemIndexType IndexType = MGT->getIndexType();
-  SDLoc DL(N);
-
-  if (refineUniformBase(BasePtr, Index, MGT->isIndexScaled(), DAG, DL)) {
-    SDValue Ops[] = {Chain, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getGatherVP(
-        DAG.getVTList(N->getValueType(0), MVT::Other), MGT->getMemoryVT(), DL,
-        Ops, MGT->getMemOperand(), IndexType);
-  }
-
-  if (refineIndexType(Index, IndexType, N->getValueType(0), DAG)) {
-    SDValue Ops[] = {Chain, BasePtr, Index, Scale, Mask, VL};
-    return DAG.getGatherVP(
-        DAG.getVTList(N->getValueType(0), MVT::Other), MGT->getMemoryVT(), DL,
-        Ops, MGT->getMemOperand(), IndexType);
   }
 
   return SDValue();
@@ -14312,21 +14136,19 @@ SDValue DAGCombiner::visitPARTIAL_REDUCE_MLA(SDNode *N) {
 // partial_reduce_*mla(acc, sel(p, mul(*ext(a), splat(C)), splat(0)), splat(1))
 // -> partial_reduce_*mla(acc, sel(p, a, splat(0)), splat(C))
 //
-// `sel` could either be VSELECT or VP_MERGE.
+// `sel` is a VSELECT.
 SDValue DAGCombiner::foldPartialReduceMLAMulOp(SDNode *N) {
   SDLoc DL(N);
   auto *Context = DAG.getContext();
   SDValue Tmp;
   SDValue Acc = N->getOperand(0);
   SDValue Op1 = N->getOperand(1);
-  SDValue OrigOp1 = Op1;
   SDValue Op2 = N->getOperand(2);
   unsigned Opc = Op1->getOpcode();
 
-  // Handle predication by moving the VSELECT / VP_MERGE into the operand of the
-  // MUL.
+  // Handle predication by moving the VSELECT into the operand of the MUL.
   SDValue Pred;
-  if ((Opc == ISD::VSELECT || Opc == ISD::VP_MERGE) &&
+  if (Opc == ISD::VSELECT &&
       (isZeroOrZeroSplat(Op1->getOperand(2)) ||
        isZeroOrZeroSplatFP(Op1->getOperand(2)))) {
     Pred = Op1->getOperand(0);
@@ -14392,11 +14214,7 @@ SDValue DAGCombiner::foldPartialReduceMLAMulOp(SDNode *N) {
       EVT OpVT = Op.getValueType();
       SDValue Zero = OpVT.isFloatingPoint() ? DAG.getConstantFP(0.0, DL, OpVT)
                                             : DAG.getConstant(0, DL, OpVT);
-      if (OrigOp1.getOpcode() == ISD::VP_MERGE)
-        Op = DAG.getNode(ISD::VP_MERGE, DL, OpVT, Pred, Op, Zero,
-                         OrigOp1.getOperand(3));
-      else
-        Op = DAG.getSelect(DL, OpVT, Pred, Op, Zero);
+      Op = DAG.getSelect(DL, OpVT, Pred, Op, Zero);
       OtherOp = DAG.getFreeze(OtherOp);
     }
   };
@@ -14571,22 +14389,6 @@ SDValue DAGCombiner::visitLOOP_DEPENDENCE_MASK(SDNode *N) {
       VT.getVectorElementCount() == ElementCount::getFixed(1))
     return DAG.getBoolConstant(true, DL, VT, VT);
 
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVP_STRIDED_LOAD(SDNode *N) {
-  auto *SLD = cast<VPStridedLoadSDNode>(N);
-  EVT EltVT = SLD->getValueType(0).getVectorElementType();
-  // Combine strided loads with unit-stride to a regular VP load.
-  if (auto *CStride = dyn_cast<ConstantSDNode>(SLD->getStride());
-      CStride && CStride->getZExtValue() == EltVT.getStoreSize()) {
-    SDValue NewLd = DAG.getLoadVP(
-        SLD->getAddressingMode(), SLD->getExtensionType(), SLD->getValueType(0),
-        SDLoc(N), SLD->getChain(), SLD->getBasePtr(), SLD->getOffset(),
-        SLD->getMask(), SLD->getVectorLength(), SLD->getMemoryVT(),
-        SLD->getMemOperand(), SLD->isExpandingLoad());
-    return CombineTo(N, NewLd, NewLd.getValue(1));
-  }
   return SDValue();
 }
 
@@ -23883,38 +23685,6 @@ bool DAGCombiner::checkMergeStoreCandidatesForDependencies(
   return true;
 }
 
-bool DAGCombiner::hasCallInLdStChain(StoreSDNode *St, LoadSDNode *Ld) {
-  SmallPtrSet<const SDNode *, 32> Visited;
-  SmallVector<std::pair<const SDNode *, bool>, 8> Worklist;
-  Worklist.emplace_back(St->getChain().getNode(), false);
-
-  while (!Worklist.empty()) {
-    auto [Node, FoundCall] = Worklist.pop_back_val();
-    if (!Visited.insert(Node).second || Node->getNumOperands() == 0)
-      continue;
-
-    switch (Node->getOpcode()) {
-    case ISD::CALLSEQ_END:
-      Worklist.emplace_back(Node->getOperand(0).getNode(), true);
-      break;
-    case ISD::TokenFactor:
-      for (SDValue Op : Node->ops())
-        Worklist.emplace_back(Op.getNode(), FoundCall);
-      break;
-    case ISD::LOAD:
-      if (Node == Ld)
-        return FoundCall;
-      [[fallthrough]];
-    default:
-      assert(Node->getOperand(0).getValueType() == MVT::Other &&
-             "Invalid chain type");
-      Worklist.emplace_back(Node->getOperand(0).getNode(), FoundCall);
-      break;
-    }
-  }
-  return false;
-}
-
 unsigned
 DAGCombiner::getConsecutiveStores(SmallVectorImpl<MemOpLink> &StoreNodes,
                                   int64_t ElementSizeBytes) const {
@@ -24368,16 +24138,6 @@ bool DAGCombiner::tryStoreMergeOfLoads(SmallVectorImpl<MemOpLink> &StoreNodes,
     } else {
       unsigned SizeInBits = NumElem * ElementSizeBytes * 8;
       JointMemOpVT = EVT::getIntegerVT(Context, SizeInBits);
-    }
-
-    // Check if there is a call in the load/store chain.
-    if (!TLI.shouldMergeStoreOfLoadsOverCall(MemVT, JointMemOpVT) &&
-        hasCallInLdStChain(cast<StoreSDNode>(StoreNodes[0].MemNode),
-                           cast<LoadSDNode>(LoadNodes[0].MemNode))) {
-      StoreNodes.erase(StoreNodes.begin(), StoreNodes.begin() + NumElem);
-      LoadNodes.erase(LoadNodes.begin(), LoadNodes.begin() + NumElem);
-      NumConsecutiveStores -= NumElem;
-      continue;
     }
 
     SDLoc LoadDL(LoadNodes[0].MemNode);
@@ -30704,7 +30464,7 @@ SDValue DAGCombiner::visitFP16_TO_FP(SDNode *N) {
 
   // fold fp16_to_fp(op & 0xffff) -> fp16_to_fp(op) or
   // fold bf16_to_fp(op & 0xffff) -> bf16_to_fp(op)
-  if (!TLI.shouldKeepZExtForFP16Conv() && N0->getOpcode() == ISD::AND) {
+  if (N0->getOpcode() == ISD::AND) {
     ConstantSDNode *AndConst = getAsNonOpaqueConstant(N0.getOperand(1));
     if (AndConst && AndConst->getAPIntValue() == 0xffff) {
       return DAG.getNode(Op, SDLoc(N), N->getValueType(0), N0.getOperand(0));
@@ -30790,57 +30550,6 @@ SDValue DAGCombiner::visitVECREDUCE(SDNode *N) {
                               N0.getOperand(0));
     return DAG.getNode(N0.getOpcode(), SDLoc(N), N->getValueType(0), Red);
   }
-  return SDValue();
-}
-
-SDValue DAGCombiner::visitVPOp(SDNode *N) {
-
-  if (N->getOpcode() == ISD::VP_GATHER)
-    if (SDValue SD = visitVPGATHER(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::VP_SCATTER)
-    if (SDValue SD = visitVPSCATTER(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD)
-    if (SDValue SD = visitVP_STRIDED_LOAD(N))
-      return SD;
-
-  if (N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE)
-    if (SDValue SD = visitVP_STRIDED_STORE(N))
-      return SD;
-
-  // VP operations in which all vector elements are disabled - either by
-  // determining that the mask is all false or that the EVL is 0 - can be
-  // eliminated.
-  bool AreAllEltsDisabled = false;
-  if (auto EVLIdx = ISD::getVPExplicitVectorLengthIdx(N->getOpcode()))
-    AreAllEltsDisabled |= isNullConstant(N->getOperand(*EVLIdx));
-  if (auto MaskIdx = ISD::getVPMaskIdx(N->getOpcode()))
-    AreAllEltsDisabled |=
-        ISD::isConstantSplatVectorAllZeros(N->getOperand(*MaskIdx).getNode());
-
-  // This is the only generic VP combine we support for now.
-  if (!AreAllEltsDisabled)
-    return SDValue();
-
-  // Binary operations can be replaced by UNDEF.
-  if (ISD::isVPBinaryOp(N->getOpcode()))
-    return DAG.getUNDEF(N->getValueType(0));
-
-  // VP Memory operations can be replaced by either the chain (stores) or the
-  // chain + undef (loads).
-  if (const auto *MemSD = dyn_cast<MemSDNode>(N)) {
-    if (MemSD->writeMem())
-      return MemSD->getChain();
-    return CombineTo(N, DAG.getUNDEF(N->getValueType(0)), MemSD->getChain());
-  }
-
-  // Reduction operations return the start operand when no elements are active.
-  if (ISD::isVPReduction(N->getOpcode()))
-    return N->getOperand(0);
-
   return SDValue();
 }
 

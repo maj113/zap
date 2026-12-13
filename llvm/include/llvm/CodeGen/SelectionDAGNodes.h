@@ -571,10 +571,8 @@ BEGIN_TWO_BYTE_PACK()
 
   class LSBaseSDNodeBitfields {
     friend class LSBaseSDNode;
-    friend class VPBaseLoadStoreSDNode;
     friend class MaskedLoadStoreSDNode;
     friend class MaskedGatherScatterSDNode;
-    friend class VPGatherScatterSDNode;
     friend class MaskedHistogramSDNode;
 
     uint16_t : NumMemSDNodeBits;
@@ -582,9 +580,7 @@ BEGIN_TWO_BYTE_PACK()
     // This storage is shared between disparate class hierarchies to hold an
     // enumeration specific to the class hierarchy in use.
     //   LSBaseSDNode => enum ISD::MemIndexedMode
-    //   VPLoadStoreBaseSDNode => enum ISD::MemIndexedMode
     //   MaskedLoadStoreBaseSDNode => enum ISD::MemIndexedMode
-    //   VPGatherScatterSDNode => enum ISD::MemIndexType
     //   MaskedGatherScatterSDNode => enum ISD::MemIndexType
     //   MaskedHistogramSDNode => enum ISD::MemIndexType
     uint16_t AddressingMode : 3;
@@ -594,11 +590,8 @@ BEGIN_TWO_BYTE_PACK()
   class LoadSDNodeBitfields {
     friend class LoadSDNode;
     friend class AtomicSDNode;
-    friend class VPLoadSDNode;
-    friend class VPStridedLoadSDNode;
     friend class MaskedLoadSDNode;
     friend class MaskedGatherSDNode;
-    friend class VPGatherSDNode;
     friend class MaskedHistogramSDNode;
 
     uint16_t : NumLSBaseSDNodeBits;
@@ -609,11 +602,8 @@ BEGIN_TWO_BYTE_PACK()
 
   class StoreSDNodeBitfields {
     friend class StoreSDNode;
-    friend class VPStoreSDNode;
-    friend class VPStridedStoreSDNode;
     friend class MaskedStoreSDNode;
     friend class MaskedScatterSDNode;
-    friend class VPScatterSDNode;
 
     uint16_t : NumLSBaseSDNodeBits;
 
@@ -756,9 +746,6 @@ public:
       return true;
     }
   }
-
-  /// Test if this node is a vector predication operation.
-  bool isVPOpcode() const { return ISD::isVPOpcode(getOpcode()); }
 
   /// Test if this node has a post-isel opcode, directly
   /// corresponding to a MachineInstr opcode.
@@ -1618,10 +1605,7 @@ public:
     switch (getOpcode()) {
     case ISD::STORE:
     case ISD::ATOMIC_STORE:
-    case ISD::VP_STORE:
     case ISD::MSTORE:
-    case ISD::VP_SCATTER:
-    case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
       return getOperand(2);
     case ISD::MGATHER:
     case ISD::MSCATTER:
@@ -1671,12 +1655,6 @@ public:
     case ISD::MSTORE:
     case ISD::MGATHER:
     case ISD::MSCATTER:
-    case ISD::VP_LOAD:
-    case ISD::VP_STORE:
-    case ISD::VP_GATHER:
-    case ISD::VP_SCATTER:
-    case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-    case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
     case ISD::GET_FPENV_MEM:
     case ISD::SET_FPENV_MEM:
     case ISD::EXPERIMENTAL_VECTOR_HISTOGRAM:
@@ -2402,14 +2380,6 @@ public:
   LLVM_ABI ConstantFPSDNode *
   getConstantFPSplatNode(BitVector *UndefElements = nullptr) const;
 
-  /// If this is a constant FP splat and the splatted constant FP is an
-  /// exact power or 2, return the log base 2 integer value.  Otherwise,
-  /// return -1.
-  ///
-  /// The BitWidth specifies the necessary bit precision.
-  LLVM_ABI int32_t getConstantFPSplatPow2ToLog2Int(BitVector *UndefElements,
-                                                   uint32_t BitWidth) const;
-
   /// Extract the raw bit data from a build vector of Undef, Constant or
   /// ConstantFP node elements. Each raw bit element will be \p
   /// DstEltSizeInBits wide, undef elements are treated as zero, and entirely
@@ -2725,215 +2695,6 @@ public:
   }
 };
 
-/// This base class is used to represent VP_LOAD, VP_STORE,
-/// EXPERIMENTAL_VP_STRIDED_LOAD and EXPERIMENTAL_VP_STRIDED_STORE nodes
-class VPBaseLoadStoreSDNode : public MemSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPBaseLoadStoreSDNode(ISD::NodeType NodeTy, unsigned Order,
-                        const DebugLoc &DL, SDVTList VTs,
-                        ISD::MemIndexedMode AM, EVT MemVT,
-                        MachineMemOperand *MMO)
-      : MemSDNode(NodeTy, Order, DL, VTs, MemVT, MMO) {
-    LSBaseSDNodeBits.AddressingMode = AM;
-    assert(getAddressingMode() == AM && "Value truncated");
-  }
-
-  // VPStridedStoreSDNode (Chain, Data, Ptr,    Offset, Stride, Mask, EVL)
-  // VPStoreSDNode        (Chain, Data, Ptr,    Offset, Mask,   EVL)
-  // VPStridedLoadSDNode  (Chain, Ptr,  Offset, Stride, Mask,   EVL)
-  // VPLoadSDNode         (Chain, Ptr,  Offset, Mask,   EVL)
-  // Mask is a vector of i1 elements;
-  // the type of EVL is TLI.getVPExplicitVectorLengthTy().
-  const SDValue &getOffset() const {
-    return getOperand((getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD ||
-                       getOpcode() == ISD::VP_LOAD)
-                          ? 2
-                          : 3);
-  }
-  const SDValue &getBasePtr() const {
-    return getOperand((getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD ||
-                       getOpcode() == ISD::VP_LOAD)
-                          ? 1
-                          : 2);
-  }
-  const SDValue &getMask() const {
-    switch (getOpcode()) {
-    default:
-      llvm_unreachable("Invalid opcode");
-    case ISD::VP_LOAD:
-      return getOperand(3);
-    case ISD::VP_STORE:
-    case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-      return getOperand(4);
-    case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-      return getOperand(5);
-    }
-  }
-  const SDValue &getVectorLength() const {
-    switch (getOpcode()) {
-    default:
-      llvm_unreachable("Invalid opcode");
-    case ISD::VP_LOAD:
-      return getOperand(4);
-    case ISD::VP_STORE:
-    case ISD::EXPERIMENTAL_VP_STRIDED_LOAD:
-      return getOperand(5);
-    case ISD::EXPERIMENTAL_VP_STRIDED_STORE:
-      return getOperand(6);
-    }
-  }
-
-  /// Return the addressing mode for this load or store:
-  /// unindexed, pre-inc, pre-dec, post-inc, or post-dec.
-  ISD::MemIndexedMode getAddressingMode() const {
-    return static_cast<ISD::MemIndexedMode>(LSBaseSDNodeBits.AddressingMode);
-  }
-
-  /// Return true if this is a pre/post inc/dec load/store.
-  bool isIndexed() const { return getAddressingMode() != ISD::UNINDEXED; }
-
-  /// Return true if this is NOT a pre/post inc/dec load/store.
-  bool isUnindexed() const { return getAddressingMode() == ISD::UNINDEXED; }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD ||
-           N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE ||
-           N->getOpcode() == ISD::VP_LOAD || N->getOpcode() == ISD::VP_STORE;
-  }
-};
-
-/// This class is used to represent a VP_LOAD node
-class VPLoadSDNode : public VPBaseLoadStoreSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPLoadSDNode(unsigned Order, const DebugLoc &dl, SDVTList VTs,
-               ISD::MemIndexedMode AM, ISD::LoadExtType ETy, bool isExpanding,
-               EVT MemVT, MachineMemOperand *MMO)
-      : VPBaseLoadStoreSDNode(ISD::VP_LOAD, Order, dl, VTs, AM, MemVT, MMO) {
-    LoadSDNodeBits.ExtTy = ETy;
-    LoadSDNodeBits.IsExpanding = isExpanding;
-  }
-
-  ISD::LoadExtType getExtensionType() const {
-    return static_cast<ISD::LoadExtType>(LoadSDNodeBits.ExtTy);
-  }
-
-  const SDValue &getBasePtr() const { return getOperand(1); }
-  const SDValue &getOffset() const { return getOperand(2); }
-  const SDValue &getMask() const { return getOperand(3); }
-  const SDValue &getVectorLength() const { return getOperand(4); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_LOAD;
-  }
-  bool isExpandingLoad() const { return LoadSDNodeBits.IsExpanding; }
-};
-
-/// This class is used to represent an EXPERIMENTAL_VP_STRIDED_LOAD node.
-class VPStridedLoadSDNode : public VPBaseLoadStoreSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPStridedLoadSDNode(unsigned Order, const DebugLoc &DL, SDVTList VTs,
-                      ISD::MemIndexedMode AM, ISD::LoadExtType ETy,
-                      bool IsExpanding, EVT MemVT, MachineMemOperand *MMO)
-      : VPBaseLoadStoreSDNode(ISD::EXPERIMENTAL_VP_STRIDED_LOAD, Order, DL, VTs,
-                              AM, MemVT, MMO) {
-    LoadSDNodeBits.ExtTy = ETy;
-    LoadSDNodeBits.IsExpanding = IsExpanding;
-  }
-
-  ISD::LoadExtType getExtensionType() const {
-    return static_cast<ISD::LoadExtType>(LoadSDNodeBits.ExtTy);
-  }
-
-  const SDValue &getBasePtr() const { return getOperand(1); }
-  const SDValue &getOffset() const { return getOperand(2); }
-  const SDValue &getStride() const { return getOperand(3); }
-  const SDValue &getMask() const { return getOperand(4); }
-  const SDValue &getVectorLength() const { return getOperand(5); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_LOAD;
-  }
-  bool isExpandingLoad() const { return LoadSDNodeBits.IsExpanding; }
-};
-
-/// This class is used to represent a VP_STORE node
-class VPStoreSDNode : public VPBaseLoadStoreSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPStoreSDNode(unsigned Order, const DebugLoc &dl, SDVTList VTs,
-                ISD::MemIndexedMode AM, bool isTrunc, bool isCompressing,
-                EVT MemVT, MachineMemOperand *MMO)
-      : VPBaseLoadStoreSDNode(ISD::VP_STORE, Order, dl, VTs, AM, MemVT, MMO) {
-    StoreSDNodeBits.IsTruncating = isTrunc;
-    StoreSDNodeBits.IsCompressing = isCompressing;
-  }
-
-  /// Return true if this is a truncating store.
-  /// For integers this is the same as doing a TRUNCATE and storing the result.
-  /// For floats, it is the same as doing an FP_ROUND and storing the result.
-  bool isTruncatingStore() const { return StoreSDNodeBits.IsTruncating; }
-
-  /// Returns true if the op does a compression to the vector before storing.
-  /// The node contiguously stores the active elements (integers or floats)
-  /// in src (those with their respective bit set in writemask k) to unaligned
-  /// memory at base_addr.
-  bool isCompressingStore() const { return StoreSDNodeBits.IsCompressing; }
-
-  const SDValue &getValue() const { return getOperand(1); }
-  const SDValue &getBasePtr() const { return getOperand(2); }
-  const SDValue &getOffset() const { return getOperand(3); }
-  const SDValue &getMask() const { return getOperand(4); }
-  const SDValue &getVectorLength() const { return getOperand(5); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_STORE;
-  }
-};
-
-/// This class is used to represent an EXPERIMENTAL_VP_STRIDED_STORE node.
-class VPStridedStoreSDNode : public VPBaseLoadStoreSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPStridedStoreSDNode(unsigned Order, const DebugLoc &DL, SDVTList VTs,
-                       ISD::MemIndexedMode AM, bool IsTrunc, bool IsCompressing,
-                       EVT MemVT, MachineMemOperand *MMO)
-      : VPBaseLoadStoreSDNode(ISD::EXPERIMENTAL_VP_STRIDED_STORE, Order, DL,
-                              VTs, AM, MemVT, MMO) {
-    StoreSDNodeBits.IsTruncating = IsTrunc;
-    StoreSDNodeBits.IsCompressing = IsCompressing;
-  }
-
-  /// Return true if this is a truncating store.
-  /// For integers this is the same as doing a TRUNCATE and storing the result.
-  /// For floats, it is the same as doing an FP_ROUND and storing the result.
-  bool isTruncatingStore() const { return StoreSDNodeBits.IsTruncating; }
-
-  /// Returns true if the op does a compression to the vector before storing.
-  /// The node contiguously stores the active elements (integers or floats)
-  /// in src (those with their respective bit set in writemask k) to unaligned
-  /// memory at base_addr.
-  bool isCompressingStore() const { return StoreSDNodeBits.IsCompressing; }
-
-  const SDValue &getValue() const { return getOperand(1); }
-  const SDValue &getBasePtr() const { return getOperand(2); }
-  const SDValue &getOffset() const { return getOperand(3); }
-  const SDValue &getStride() const { return getOperand(4); }
-  const SDValue &getMask() const { return getOperand(5); }
-  const SDValue &getVectorLength() const { return getOperand(6); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::EXPERIMENTAL_VP_STRIDED_STORE;
-  }
-};
-
 /// This base class is used to represent MLOAD and MSTORE nodes
 class MaskedLoadStoreSDNode : public MemSDNode {
 public:
@@ -3036,90 +2797,6 @@ public:
 
   static bool classof(const SDNode *N) {
     return N->getOpcode() == ISD::MSTORE;
-  }
-};
-
-/// This is a base class used to represent
-/// VP_GATHER and VP_SCATTER nodes
-///
-class VPGatherScatterSDNode : public MemSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPGatherScatterSDNode(ISD::NodeType NodeTy, unsigned Order,
-                        const DebugLoc &dl, SDVTList VTs, EVT MemVT,
-                        MachineMemOperand *MMO, ISD::MemIndexType IndexType)
-      : MemSDNode(NodeTy, Order, dl, VTs, MemVT, MMO) {
-    LSBaseSDNodeBits.AddressingMode = IndexType;
-    assert(getIndexType() == IndexType && "Value truncated");
-  }
-
-  /// How is Index applied to BasePtr when computing addresses.
-  ISD::MemIndexType getIndexType() const {
-    return static_cast<ISD::MemIndexType>(LSBaseSDNodeBits.AddressingMode);
-  }
-  bool isIndexScaled() const {
-    return !cast<ConstantSDNode>(getScale())->isOne();
-  }
-  bool isIndexSigned() const { return isIndexTypeSigned(getIndexType()); }
-
-  // In the both nodes address is Op1, mask is Op2:
-  // VPGatherSDNode  (Chain, base, index, scale, mask, vlen)
-  // VPScatterSDNode (Chain, value, base, index, scale, mask, vlen)
-  // Mask is a vector of i1 elements
-  const SDValue &getBasePtr() const {
-    return getOperand((getOpcode() == ISD::VP_GATHER) ? 1 : 2);
-  }
-  const SDValue &getIndex() const {
-    return getOperand((getOpcode() == ISD::VP_GATHER) ? 2 : 3);
-  }
-  const SDValue &getScale() const {
-    return getOperand((getOpcode() == ISD::VP_GATHER) ? 3 : 4);
-  }
-  const SDValue &getMask() const {
-    return getOperand((getOpcode() == ISD::VP_GATHER) ? 4 : 5);
-  }
-  const SDValue &getVectorLength() const {
-    return getOperand((getOpcode() == ISD::VP_GATHER) ? 5 : 6);
-  }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_GATHER ||
-           N->getOpcode() == ISD::VP_SCATTER;
-  }
-};
-
-/// This class is used to represent an VP_GATHER node
-///
-class VPGatherSDNode : public VPGatherScatterSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPGatherSDNode(unsigned Order, const DebugLoc &dl, SDVTList VTs, EVT MemVT,
-                 MachineMemOperand *MMO, ISD::MemIndexType IndexType)
-      : VPGatherScatterSDNode(ISD::VP_GATHER, Order, dl, VTs, MemVT, MMO,
-                              IndexType) {}
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_GATHER;
-  }
-};
-
-/// This class is used to represent an VP_SCATTER node
-///
-class VPScatterSDNode : public VPGatherScatterSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPScatterSDNode(unsigned Order, const DebugLoc &dl, SDVTList VTs, EVT MemVT,
-                  MachineMemOperand *MMO, ISD::MemIndexType IndexType)
-      : VPGatherScatterSDNode(ISD::VP_SCATTER, Order, dl, VTs, MemVT, MMO,
-                              IndexType) {}
-
-  const SDValue &getValue() const { return getOperand(1); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_SCATTER;
   }
 };
 
@@ -3236,23 +2913,6 @@ public:
 
   static bool classof(const SDNode *N) {
     return N->getOpcode() == ISD::EXPERIMENTAL_VECTOR_HISTOGRAM;
-  }
-};
-
-class VPLoadFFSDNode : public MemSDNode {
-public:
-  friend class SelectionDAG;
-
-  VPLoadFFSDNode(unsigned Order, const DebugLoc &DL, SDVTList VTs, EVT MemVT,
-                 MachineMemOperand *MMO)
-      : MemSDNode(ISD::VP_LOAD_FF, Order, DL, VTs, MemVT, MMO) {}
-
-  const SDValue &getBasePtr() const { return getOperand(1); }
-  const SDValue &getMask() const { return getOperand(2); }
-  const SDValue &getVectorLength() const { return getOperand(3); }
-
-  static bool classof(const SDNode *N) {
-    return N->getOpcode() == ISD::VP_LOAD_FF;
   }
 };
 

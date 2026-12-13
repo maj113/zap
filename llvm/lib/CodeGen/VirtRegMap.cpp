@@ -189,7 +189,6 @@ class VirtRegRewriter {
   VirtRegMap *VRM = nullptr;
   LiveDebugVariables *DebugVars = nullptr;
   DenseSet<Register> RewriteRegs;
-  bool ClearVirtRegs;
 
   void rewrite();
   void addMBBLiveIns();
@@ -203,11 +202,9 @@ class VirtRegRewriter {
       MCRegister PhysReg, const MachineInstr &MI) const;
 
 public:
-  VirtRegRewriter(bool ClearVirtRegs, SlotIndexes *Indexes, LiveIntervals *LIS,
-                  LiveRegMatrix *LRM, VirtRegMap *VRM,
-                  LiveDebugVariables *DebugVars)
-      : Indexes(Indexes), LIS(LIS), LRM(LRM), VRM(VRM), DebugVars(DebugVars),
-        ClearVirtRegs(ClearVirtRegs) {}
+  VirtRegRewriter(SlotIndexes *Indexes, LiveIntervals *LIS, LiveRegMatrix *LRM,
+                  VirtRegMap *VRM, LiveDebugVariables *DebugVars)
+      : Indexes(Indexes), LIS(LIS), LRM(LRM), VRM(VRM), DebugVars(DebugVars) {}
 
   bool run(MachineFunction &);
 };
@@ -215,20 +212,14 @@ public:
 class VirtRegRewriterLegacy : public MachineFunctionPass {
 public:
   static char ID;
-  bool ClearVirtRegs;
-  VirtRegRewriterLegacy(bool ClearVirtRegs = true)
-      : MachineFunctionPass(ID), ClearVirtRegs(ClearVirtRegs) {}
+  VirtRegRewriterLegacy() : MachineFunctionPass(ID) {}
 
   void getAnalysisUsage(AnalysisUsage &AU) const override;
 
   bool runOnMachineFunction(MachineFunction&) override;
 
   MachineFunctionProperties getSetProperties() const override {
-    if (ClearVirtRegs) {
-      return MachineFunctionProperties().setNoVRegs();
-    }
-
-    return MachineFunctionProperties();
+    return MachineFunctionProperties().setNoVRegs();
   }
 };
 
@@ -260,10 +251,6 @@ void VirtRegRewriterLegacy::getAnalysisUsage(AnalysisUsage &AU) const {
   AU.addPreserved<LiveStacksWrapperLegacy>();
   AU.addRequired<VirtRegMapWrapperLegacy>();
   AU.addRequired<LiveRegMatrixWrapperLegacy>();
-
-  if (!ClearVirtRegs)
-    AU.addPreserved<LiveDebugVariablesWrapperLegacy>();
-
   MachineFunctionPass::getAnalysisUsage(AU);
 }
 
@@ -275,7 +262,7 @@ bool VirtRegRewriterLegacy::runOnMachineFunction(MachineFunction &MF) {
   LiveDebugVariables &DebugVars =
       getAnalysis<LiveDebugVariablesWrapperLegacy>().getLDV();
 
-  VirtRegRewriter R(ClearVirtRegs, &Indexes, &LIS, &LRM, &VRM, &DebugVars);
+  VirtRegRewriter R(&Indexes, &LIS, &LRM, &VRM, &DebugVars);
   return R.run(MF);
 }
 
@@ -298,18 +285,13 @@ bool VirtRegRewriter::run(MachineFunction &fn) {
   // Rewrite virtual registers.
   rewrite();
 
-  if (ClearVirtRegs) {
-    // Write out new DBG_VALUE instructions.
+  // Write out new DBG_VALUE instructions.
+  DebugVars->emitDebugValues(VRM);
 
-    // We only do this if ClearVirtRegs is specified since this should be the
-    // final run of the pass and we don't want to emit them multiple times.
-    DebugVars->emitDebugValues(VRM);
-
-    // All machine operands and other references to virtual registers have been
-    // replaced. Remove the virtual registers and release all the transient data.
-    VRM->clearAllVirt();
-    MRI->clearVirtRegs();
-  }
+  // All machine operands and other references to virtual registers have been
+  // replaced. Remove the virtual registers and release all the transient data.
+  VRM->clearAllVirt();
+  MRI->clearVirtRegs();
 
   return true;
 }
@@ -371,12 +353,9 @@ void VirtRegRewriter::addMBBLiveIns() {
     // This is a virtual register that is live across basic blocks. Its
     // assigned PhysReg must be marked as live-in to those blocks.
     MCRegister PhysReg = VRM->getPhys(VirtReg);
-    if (!PhysReg) {
-      // There may be no physical register assigned if only some register
-      // classes were already allocated.
-      assert(!ClearVirtRegs && "Unmapped virtual register");
+    assert(PhysReg && "Unmapped virtual register");
+    if (!PhysReg)
       continue;
-    }
 
     if (LI.hasSubRanges()) {
       addLiveInsForSubRanges(LI, PhysReg);
@@ -723,8 +702,4 @@ void VirtRegRewriter::rewrite() {
   }
 
   RewriteRegs.clear();
-}
-
-FunctionPass *llvm::createVirtRegRewriter(bool ClearVirtRegs) {
-  return new VirtRegRewriterLegacy(ClearVirtRegs);
 }

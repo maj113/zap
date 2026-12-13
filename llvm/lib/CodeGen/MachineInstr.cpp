@@ -573,84 +573,6 @@ uint32_t MachineInstr::mergeFlagsWith(const MachineInstr &Other) const {
   return getFlags() | Other.getFlags();
 }
 
-uint32_t MachineInstr::copyFlagsFromInstruction(const Instruction &I) {
-  uint32_t MIFlags = 0;
-  // Copy the wrapping flags.
-  if (const OverflowingBinaryOperator *OB =
-          dyn_cast<OverflowingBinaryOperator>(&I)) {
-    if (OB->hasNoSignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoSWrap;
-    if (OB->hasNoUnsignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoUWrap;
-  } else if (const TruncInst *TI = dyn_cast<TruncInst>(&I)) {
-    if (TI->hasNoSignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoSWrap;
-    if (TI->hasNoUnsignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoUWrap;
-  } else if (const GetElementPtrInst *GEP = dyn_cast<GetElementPtrInst>(&I)) {
-    if (GEP->hasNoUnsignedSignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoUSWrap;
-    if (GEP->hasNoUnsignedWrap())
-      MIFlags |= MachineInstr::MIFlag::NoUWrap;
-    if (GEP->isInBounds())
-      MIFlags |= MachineInstr::MIFlag::InBounds;
-  }
-
-  // Copy the nonneg flag.
-  if (const PossiblyNonNegInst *PNI = dyn_cast<PossiblyNonNegInst>(&I)) {
-    if (PNI->hasNonNeg())
-      MIFlags |= MachineInstr::MIFlag::NonNeg;
-    // Copy the disjoint flag.
-  } else if (const PossiblyDisjointInst *PD =
-                 dyn_cast<PossiblyDisjointInst>(&I)) {
-    if (PD->isDisjoint())
-      MIFlags |= MachineInstr::MIFlag::Disjoint;
-  }
-
-  // Copy the samesign flag.
-  if (const ICmpInst *ICmp = dyn_cast<ICmpInst>(&I))
-    if (ICmp->hasSameSign())
-      MIFlags |= MachineInstr::MIFlag::SameSign;
-
-  // Copy the nonnull flag.
-  if (const auto *ASC = dyn_cast<AddrSpaceCastInst>(&I))
-    if (ASC->hasNonNull())
-      MIFlags |= MachineInstr::MIFlag::NonNull;
-
-  // Copy the exact flag.
-  if (const PossiblyExactOperator *PE = dyn_cast<PossiblyExactOperator>(&I))
-    if (PE->isExact())
-      MIFlags |= MachineInstr::MIFlag::IsExact;
-
-  // Copy the fast-math flags.
-  if (const FPMathOperator *FP = dyn_cast<FPMathOperator>(&I)) {
-    const FastMathFlags Flags = FP->getFastMathFlags();
-    if (Flags.noNaNs())
-      MIFlags |= MachineInstr::MIFlag::FmNoNans;
-    if (Flags.noInfs())
-      MIFlags |= MachineInstr::MIFlag::FmNoInfs;
-    if (Flags.noSignedZeros())
-      MIFlags |= MachineInstr::MIFlag::FmNsz;
-    if (Flags.allowReciprocal())
-      MIFlags |= MachineInstr::MIFlag::FmArcp;
-    if (Flags.allowContract())
-      MIFlags |= MachineInstr::MIFlag::FmContract;
-    if (Flags.approxFunc())
-      MIFlags |= MachineInstr::MIFlag::FmAfn;
-    if (Flags.allowReassoc())
-      MIFlags |= MachineInstr::MIFlag::FmReassoc;
-  }
-
-  if (I.getMetadata(LLVMContext::MD_unpredictable))
-    MIFlags |= MachineInstr::MIFlag::Unpredictable;
-
-  return MIFlags;
-}
-
-void MachineInstr::copyIRFlags(const Instruction &I) {
-  Flags = copyFlagsFromInstruction(I);
-}
-
 bool MachineInstr::hasPropertyInBundle(uint64_t Mask, QueryType Type) const {
   assert(!isBundledWithPred() && "Must be called on bundle header");
   for (MachineBasicBlock::const_instr_iterator MII = getIterator();; ++MII) {
@@ -1184,24 +1106,6 @@ int MachineInstr::findRegisterDefOperandIdx(Register Reg,
   return -1;
 }
 
-/// findFirstPredOperandIdx() - Find the index of the first operand in the
-/// operand list that is used to represent the predicate. It returns -1 if
-/// none is found.
-int MachineInstr::findFirstPredOperandIdx() const {
-  // Don't call MCID.findFirstPredOperandIdx() because this variant
-  // is sometimes called on an instruction that's not yet complete, and
-  // so the number of operands is less than the MCID indicates. In
-  // particular, the PTX target does this.
-  const MCInstrDesc &MCID = getDesc();
-  if (MCID.isPredicable()) {
-    for (unsigned i = 0, e = getNumOperands(); i != e; ++i)
-      if (MCID.operands()[i].isPredicate())
-        return i;
-  }
-
-  return -1;
-}
-
 // MachineOperand::TiedTo is 4 bits wide.
 const unsigned TiedMax = 15;
 
@@ -1667,16 +1571,6 @@ bool MachineInstr::isLoadFoldBarrier() const {
 ///
 bool MachineInstr::allDefsAreDead() const {
   for (const MachineOperand &MO : operands()) {
-    if (!MO.isReg() || MO.isUse())
-      continue;
-    if (!MO.isDead())
-      return false;
-  }
-  return true;
-}
-
-bool MachineInstr::allImplicitDefsAreDead() const {
-  for (const MachineOperand &MO : implicit_operands()) {
     if (!MO.isReg() || MO.isUse())
       continue;
     if (!MO.isDead())
@@ -2504,22 +2398,6 @@ void llvm::updateDbgValueForSpill(MachineInstr &Orig, int FrameIndex,
   for (MachineOperand &Op : Orig.getDebugOperandsForReg(Reg))
     Op.ChangeToFrameIndex(FrameIndex);
   Orig.getDebugExpressionOp().setMetadata(Expr);
-}
-
-void MachineInstr::collectDebugValues(
-                                SmallVectorImpl<MachineInstr *> &DbgValues) {
-  MachineInstr &MI = *this;
-  if (!MI.getOperand(0).isReg())
-    return;
-
-  MachineBasicBlock::iterator DI = MI; ++DI;
-  for (MachineBasicBlock::iterator DE = MI.getParent()->end();
-       DI != DE; ++DI) {
-    if (!DI->isDebugValue())
-      return;
-    if (DI->hasDebugOperandForReg(MI.getOperand(0).getReg()))
-      DbgValues.push_back(&*DI);
-  }
 }
 
 void MachineInstr::changeDebugValuesDefReg(Register Reg) {

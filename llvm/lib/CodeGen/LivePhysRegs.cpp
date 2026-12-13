@@ -250,10 +250,6 @@ void LivePhysRegs::addLiveIns(const MachineBasicBlock &MBB) {
   addBlockLiveIns(MBB);
 }
 
-void LivePhysRegs::addLiveInsNoPristines(const MachineBasicBlock &MBB) {
-  addBlockLiveIns(MBB);
-}
-
 void llvm::computeLiveIns(LivePhysRegs &LiveRegs,
                           const MachineBasicBlock &MBB) {
   const MachineFunction &MF = *MBB.getParent();
@@ -279,66 +275,6 @@ void llvm::addLiveIns(MachineBasicBlock &MBB, const LivePhysRegs &LiveRegs) {
         }))
       continue;
     MBB.addLiveIn(Reg);
-  }
-}
-
-void llvm::recomputeLivenessFlags(MachineBasicBlock &MBB) {
-  const MachineFunction &MF = *MBB.getParent();
-  const MachineRegisterInfo &MRI = MF.getRegInfo();
-  const TargetRegisterInfo &TRI = *MRI.getTargetRegisterInfo();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-
-  // We walk through the block backwards and start with the live outs.
-  LivePhysRegs LiveRegs;
-  LiveRegs.init(TRI);
-  LiveRegs.addLiveOutsNoPristines(MBB);
-
-  for (MachineInstr &MI : llvm::reverse(MBB)) {
-    // Recompute dead flags.
-    for (MIBundleOperands MO(MI); MO.isValid(); ++MO) {
-      if (!MO->isReg() || !MO->isDef() || MO->isDebug())
-        continue;
-
-      Register Reg = MO->getReg();
-      if (Reg == 0)
-        continue;
-      assert(Reg.isPhysical());
-
-      bool IsNotLive = LiveRegs.available(MRI, Reg);
-
-      // Special-case return instructions for cases when a return is not
-      // the last instruction in the block.
-      if (MI.isReturn() && MFI.isCalleeSavedInfoValid()) {
-        for (const CalleeSavedInfo &Info : MFI.getCalleeSavedInfo()) {
-          if (Info.getReg() == Reg.asMCReg()) {
-            IsNotLive = !Info.isRestored();
-            break;
-          }
-        }
-      }
-
-      MO->setIsDead(IsNotLive);
-    }
-
-    // Step backward over defs.
-    LiveRegs.removeDefs(MI);
-
-    // Recompute kill flags.
-    for (MIBundleOperands MO(MI); MO.isValid(); ++MO) {
-      if (!MO->isReg() || !MO->readsReg() || MO->isDebug())
-        continue;
-
-      Register Reg = MO->getReg();
-      if (Reg == 0)
-        continue;
-      assert(Reg.isPhysical());
-
-      bool IsNotLive = LiveRegs.available(MRI, Reg);
-      MO->setIsKill(IsNotLive);
-    }
-
-    // Complete the stepbackward.
-    LiveRegs.addUses(MI);
   }
 }
 
