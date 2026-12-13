@@ -233,7 +233,6 @@ public:
     TypePromoteInteger,  // Replace this integer with a larger one.
     TypeExpandInteger,   // Split this integer into two of half the size.
     TypeSoftenFloat,     // Convert this float to a same size integer type.
-    TypeExpandFloat,     // Split this float into two of half the size.
     TypeScalarizeVector, // Replace this one-element vector with its element.
     TypeSplitVector,     // Split this vector into two of half the size.
     TypeWidenVector,     // This vector should be widened into a larger vector.
@@ -2599,8 +2598,7 @@ public:
     // Only do the transform if the value won't be split into multiple
     // registers.
     LegalizeTypeAction Action = getTypeAction(Context, VT);
-    return Action != TypeExpandInteger && Action != TypeExpandFloat &&
-      Action != TypeSplitVector;
+    return Action != TypeExpandInteger && Action != TypeSplitVector;
   }
 
   virtual bool isProfitableToCombineMinNumMaxNum(EVT VT) const { return true; }

@@ -34,7 +34,7 @@ using namespace llvm;
 void DAGTypeLegalizer::ExpandRes_MERGE_VALUES(SDNode *N, unsigned ResNo,
                                               SDValue &Lo, SDValue &Hi) {
   SDValue Op = DisintegrateMERGE_VALUES(N, ResNo);
-  GetExpandedOp(Op, Lo, Hi);
+  GetExpandedInteger(Op, Lo, Hi);
 }
 
 void DAGTypeLegalizer::ExpandRes_BITCAST(SDNode *N, SDValue &Lo, SDValue &Hi) {
@@ -57,11 +57,10 @@ void DAGTypeLegalizer::ExpandRes_BITCAST(SDNode *N, SDValue &Lo, SDValue &Hi) {
       Lo = DAG.getNode(ISD::BITCAST, dl, NOutVT, Lo);
       Hi = DAG.getNode(ISD::BITCAST, dl, NOutVT, Hi);
       return;
-    case TargetLowering::TypeExpandInteger:
-    case TargetLowering::TypeExpandFloat: {
+    case TargetLowering::TypeExpandInteger: {
       auto &DL = DAG.getDataLayout();
       // Convert the expanded pieces of the input.
-      GetExpandedOp(InOp, Lo, Hi);
+      GetExpandedInteger(InOp, Lo, Hi);
       if (TLI.hasBigEndianPartOrdering(InVT, DL) !=
           TLI.hasBigEndianPartOrdering(OutVT, DL))
         std::swap(Lo, Hi);
@@ -195,7 +194,7 @@ void DAGTypeLegalizer::ExpandRes_BUILD_PAIR(SDNode *N, SDValue &Lo,
 
 void DAGTypeLegalizer::ExpandRes_EXTRACT_ELEMENT(SDNode *N, SDValue &Lo,
                                                  SDValue &Hi) {
-  GetExpandedOp(N->getOperand(0), Lo, Hi);
+  GetExpandedInteger(N->getOperand(0), Lo, Hi);
   SDValue Part = N->getConstantOperandVal(1) ? Hi : Lo;
 
   assert(Part.getValueType() == N->getValueType(0) &&
@@ -386,7 +385,7 @@ SDValue DAGTypeLegalizer::ExpandOp_BUILD_VECTOR(SDNode *N) {
       TLI.isOperationLegalOrCustom(ISD::SPLAT_VECTOR_PARTS, VecVT)) {
     if (SDValue V = cast<BuildVectorSDNode>(N)->getSplatValue()) {
       SDValue Lo, Hi;
-      GetExpandedOp(V, Lo, Hi);
+      GetExpandedInteger(V, Lo, Hi);
       return DAG.getNode(ISD::SPLAT_VECTOR_PARTS, dl, VecVT, Lo, Hi);
     }
   }
@@ -398,7 +397,7 @@ SDValue DAGTypeLegalizer::ExpandOp_BUILD_VECTOR(SDNode *N) {
 
   for (unsigned i = 0; i < NumElts; ++i) {
     SDValue Lo, Hi;
-    GetExpandedOp(N->getOperand(i), Lo, Hi);
+    GetExpandedInteger(N->getOperand(i), Lo, Hi);
     if (DAG.getDataLayout().isBigEndian())
       std::swap(Lo, Hi);
     NewElts.push_back(Lo);
@@ -414,7 +413,7 @@ SDValue DAGTypeLegalizer::ExpandOp_BUILD_VECTOR(SDNode *N) {
 
 SDValue DAGTypeLegalizer::ExpandOp_EXTRACT_ELEMENT(SDNode *N) {
   SDValue Lo, Hi;
-  GetExpandedOp(N->getOperand(0), Lo, Hi);
+  GetExpandedInteger(N->getOperand(0), Lo, Hi);
   return N->getConstantOperandVal(1) ? Hi : Lo;
 }
 
@@ -423,7 +422,7 @@ SDValue DAGTypeLegalizer::ExpandOp_EXTRACT_ELEMENT(SDNode *N) {
 SDValue DAGTypeLegalizer::ExpandOp_FAKE_USE(SDNode *N) {
   SDValue Lo, Hi;
   SDValue Chain = N->getOperand(0);
-  GetExpandedOp(N->getOperand(1), Lo, Hi);
+  GetExpandedInteger(N->getOperand(1), Lo, Hi);
   SDValue LoUse = DAG.getNode(ISD::FAKE_USE, SDLoc(), MVT::Other, Chain, Lo);
   DAG.UpdateNodeOperands(N, LoUse, Hi);
   return SDValue(N, 0);
@@ -449,7 +448,7 @@ SDValue DAGTypeLegalizer::ExpandOp_INSERT_VECTOR_ELT(SDNode *N) {
                                NewVecVT, N->getOperand(0));
 
   SDValue Lo, Hi;
-  GetExpandedOp(Val, Lo, Hi);
+  GetExpandedInteger(Val, Lo, Hi);
   if (DAG.getDataLayout().isBigEndian())
     std::swap(Lo, Hi);
 
@@ -496,7 +495,7 @@ SDValue DAGTypeLegalizer::ExpandOp_NormalStore(SDNode *N, unsigned OpNo) {
   unsigned IncrementSize = NVT.getSizeInBits() / 8;
 
   SDValue Lo, Hi;
-  GetExpandedOp(St->getValue(), Lo, Hi);
+  GetExpandedInteger(St->getValue(), Lo, Hi);
 
   if (TLI.hasBigEndianPartOrdering(ValueVT, DAG.getDataLayout()))
     std::swap(Lo, Hi);
