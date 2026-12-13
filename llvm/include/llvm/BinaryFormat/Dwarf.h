@@ -27,6 +27,7 @@
 #include "llvm/TargetParser/Triple.h"
 
 #include <limits>
+#include <optional>
 
 namespace llvm {
 class StringRef;
