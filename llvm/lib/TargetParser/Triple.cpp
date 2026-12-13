@@ -13,7 +13,6 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/SwapByteOrder.h"
 #include "llvm/Support/VersionTuple.h"
-#include "llvm/TargetParser/Host.h"
 #include <cassert>
 #include <cstring>
 using namespace llvm;
