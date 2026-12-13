@@ -1732,11 +1732,11 @@ static bool isUniqueInternalLinkageDecl(GlobalDecl GD,
          (CGM.getFunctionLinkage(GD) == llvm::GlobalValue::InternalLinkage);
 }
 
-static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
-                                      const NamedDecl *ND,
-                                      bool OmitMultiVersionMangling = false) {
-  SmallString<256> Buffer;
-  llvm::raw_svector_ostream Out(Buffer);
+/// Appends the mangled name of GD (declared as ND) to Name.
+static void getMangledNameImpl(SmallVectorImpl<char> &Name, CodeGenModule &CGM,
+                               GlobalDecl GD, const NamedDecl *ND,
+                               bool OmitMultiVersionMangling = false) {
+  llvm::raw_svector_ostream Out(Name);
   MangleContext &MC = CGM.getCXXABI().getMangleContext();
   if (!CGM.getModuleNameHash().empty())
     MC.needsUniqueInternalLinkageNames();
@@ -1811,8 +1811,6 @@ static std::string getMangledNameImpl(CodeGenModule &CGM, GlobalDecl GD,
         llvm_unreachable("None multiversion type isn't valid here");
       }
     }
-
-  return std::string(Out.str());
 }
 
 void CodeGenModule::UpdateMultiVersionNames(GlobalDecl GD,
@@ -1824,8 +1822,9 @@ void CodeGenModule::UpdateMultiVersionNames(GlobalDecl GD,
   // Get the name of what this would be without the 'target' attribute.  This
   // allows us to lookup the version that was emitted when this wasn't a
   // multiversion function.
-  std::string NonTargetName =
-      getMangledNameImpl(*this, GD, FD, /*OmitMultiVersionMangling=*/true);
+  SmallString<256> NonTargetName;
+  getMangledNameImpl(NonTargetName, *this, GD, FD,
+                     /*OmitMultiVersionMangling=*/true);
   GlobalDecl OtherGD;
   if (lookupRepresentativeDecl(NonTargetName, OtherGD)) {
     assert(OtherGD.getCanonicalDecl()
@@ -1839,16 +1838,17 @@ void CodeGenModule::UpdateMultiVersionNames(GlobalDecl GD,
                                       .getDecl()
                                       ->getAsFunction()
                                       ->getMostRecentDecl();
-    std::string OtherName = getMangledNameImpl(*this, OtherGD, OtherFD);
+    SmallString<256> OtherName;
+    getMangledNameImpl(OtherName, *this, OtherGD, OtherFD);
     // This is so that if the initial version was already the 'default'
     // version, we don't try to update it.
-    if (OtherName != NonTargetName) {
+    if (OtherName.str() != NonTargetName.str()) {
       // Remove instead of erase, since others may have stored the StringRef
       // to this.
       const auto ExistingRecord = Manglings.find(NonTargetName);
       if (ExistingRecord != std::end(Manglings))
         Manglings.remove(&(*ExistingRecord));
-      auto Result = Manglings.insert(std::make_pair(OtherName, OtherGD));
+      auto Result = Manglings.insert(std::make_pair(OtherName.str(), OtherGD));
       StringRef OtherNameRef = MangledDeclNames[OtherGD.getCanonicalDecl()] =
           Result.first->first();
       // If this is the current decl is being created, make sure we update the name.
@@ -1880,7 +1880,8 @@ StringRef CodeGenModule::getMangledName(GlobalDecl GD) {
 
   // Keep the first result in the case of a mangling collision.
   const auto *ND = cast<NamedDecl>(GD.getDecl());
-  std::string MangledName = getMangledNameImpl(*this, GD, ND);
+  SmallString<256> MangledName;
+  getMangledNameImpl(MangledName, *this, GD, ND);
 
   // This invariant should hold true in the future.
   // Prior work:
@@ -1892,7 +1893,7 @@ StringRef CodeGenModule::getMangledName(GlobalDecl GD) {
   //          llvm::demangle(MangledName) == MangledName) &&
   //        "LLVM demangler must demangle clang-generated names");
 
-  auto Result = Manglings.insert(std::make_pair(MangledName, GD));
+  auto Result = Manglings.insert(std::make_pair(MangledName.str(), GD));
   return MangledDeclNames[CanonicalGD] = Result.first->first();
 }
 
@@ -2032,18 +2033,19 @@ static bool requiresMemberFunctionPointerTypeMetadata(CodeGenModule &CGM,
          !isa<CXXConstructorDecl, CXXDestructorDecl>(MD);
 }
 
+static void
+collectMostBaseClasses(const CXXRecordDecl *RD,
+                       llvm::SetVector<const CXXRecordDecl *> &MostBases) {
+  if (RD->getNumBases() == 0)
+    MostBases.insert(RD);
+  for (const CXXBaseSpecifier &B : RD->bases())
+    collectMostBaseClasses(B.getType()->getAsCXXRecordDecl(), MostBases);
+}
+
 SmallVector<const CXXRecordDecl *, 0>
 CodeGenModule::getMostBaseClasses(const CXXRecordDecl *RD) {
   llvm::SetVector<const CXXRecordDecl *> MostBases;
-
-  std::function<void (const CXXRecordDecl *)> CollectMostBases;
-  CollectMostBases = [&](const CXXRecordDecl *RD) {
-    if (RD->getNumBases() == 0)
-      MostBases.insert(RD);
-    for (const CXXBaseSpecifier &B : RD->bases())
-      CollectMostBases(B.getType()->getAsCXXRecordDecl());
-  };
-  CollectMostBases(RD);
+  collectMostBaseClasses(RD, MostBases);
   return MostBases.takeVector();
 }
 
@@ -2297,7 +2299,11 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
   // parse that and add it to the feature set.
   StringRef TargetCPU = getTarget().getTargetOpts().CPU;
   StringRef TuneCPU = getTarget().getTargetOpts().TuneCPU;
-  std::vector<std::string> Features;
+  // Views of the target options' features, or of the ones spelled out for a
+  // target attribute in FeatureText.
+  SmallVector<StringRef, 32> Features;
+  llvm::BumpPtrAllocator FeatureAlloc;
+  llvm::StringSaver FeatureText(FeatureAlloc);
   const auto *FD = dyn_cast_or_null<FunctionDecl>(GD.getDecl());
   FD = FD ? FD->getMostRecentDecl() : FD;
   const auto *TD = FD ? FD->getAttr<TargetAttr>() : nullptr;
@@ -2337,12 +2343,13 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
 
     // Produce the canonical string for this set of features.
     for (const llvm::StringMap<bool>::value_type &Entry : FeatureMap)
-      Features.push_back((Entry.getValue() ? "+" : "-") +
-                         Entry.getKey().str());
+      Features.push_back(FeatureText.save(
+          (Entry.getValue() ? "+" : "-") + Entry.getKey()));
   } else {
     // Otherwise just add the existing target cpu and target features to the
     // function.
-    Features = getTarget().getTargetOpts().Features;
+    Features.append(getTarget().getTargetOpts().Features.begin(),
+                    getTarget().getTargetOpts().Features.end());
   }
 
   if (!TargetCPU.empty()) {
@@ -2354,8 +2361,8 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
     AddedAttr = true;
   }
   if (!Features.empty() && SetTargetFeatures) {
-    llvm::erase_if(Features, [&](const std::string& F) {
-       return getTarget().isReadOnlyFeature(F.substr(1));
+    llvm::erase_if(Features, [&](StringRef F) {
+      return getTarget().isReadOnlyFeature(F.substr(1));
     });
     if (!Features.empty()) {
       llvm::sort(Features);
@@ -2379,11 +2386,9 @@ bool CodeGenModule::GetCPUAndFeaturesAttributes(GlobalDecl GD,
       AddedAttr = true;
     } else if (!Feats.empty()) {
       // Sort features and remove duplicates.
-      std::set<StringRef> OrderedFeats(Feats.begin(), Feats.end());
-      std::string FMVFeatures;
-      for (StringRef F : OrderedFeats)
-        FMVFeatures.append("," + F.str());
-      Attrs.addAttribute("fmv-features", FMVFeatures.substr(1));
+      llvm::sort(Feats);
+      Feats.erase(llvm::unique(Feats), Feats.end());
+      Attrs.addAttribute("fmv-features", llvm::join(Feats, ","));
       AddedAttr = true;
     }
   }
@@ -3755,17 +3760,19 @@ void CodeGenModule::emitMultiVersionFunctions() {
       ResolverConstant = IFunc->getResolver();
       if (FD->isTargetClonesMultiVersion() &&
           !getTarget().getTriple().isAArch64()) {
-        std::string MangledName = getMangledNameImpl(
-            *this, GD, FD, /*OmitMultiVersionMangling=*/true);
-        if (!GetGlobalValue(MangledName + ".ifunc")) {
+        SmallString<256> IFuncName;
+        getMangledNameImpl(IFuncName, *this, GD, FD,
+                           /*OmitMultiVersionMangling=*/true);
+        IFuncName += ".ifunc";
+        if (!GetGlobalValue(IFuncName)) {
           const CGFunctionInfo &FI = getTypes().arrangeGlobalDeclaration(GD);
           llvm::FunctionType *DeclTy = getTypes().GetFunctionType(FI);
           // In prior versions of Clang, the mangling for ifuncs incorrectly
           // included an .ifunc suffix. This alias is generated for backward
           // compatibility. It is deprecated, and may be removed in the future.
           auto *Alias = llvm::GlobalAlias::create(
-              DeclTy, 0, getMultiversionLinkage(*this, GD),
-              MangledName + ".ifunc", IFunc, &getModule());
+              DeclTy, 0, getMultiversionLinkage(*this, GD), IFuncName, IFunc,
+              &getModule());
           SetCommonAttributes(FD, Alias);
         }
       }
@@ -3897,8 +3904,9 @@ void CodeGenModule::emitCPUDispatchDefinition(GlobalDecl GD) {
   unsigned Index = 0;
   for (const IdentifierInfo *II : DD->cpus()) {
     // Get the name of the target function so we can look it up/create it.
-    std::string MangledName = getMangledNameImpl(*this, GD, FD, true) +
-                              getCPUSpecificMangling(*this, II->getName());
+    SmallString<256> MangledName;
+    getMangledNameImpl(MangledName, *this, GD, FD, true);
+    MangledName += getCPUSpecificMangling(*this, II->getName());
 
     llvm::Constant *Func = GetGlobalValue(MangledName);
 
@@ -3969,8 +3977,9 @@ void CodeGenModule::emitCPUDispatchDefinition(GlobalDecl GD) {
       IFunc = GI;
     }
 
-    std::string AliasName =
-        getMangledNameImpl(*this, GD, FD, /*OmitMultiVersionMangling=*/true);
+    SmallString<256> AliasName;
+    getMangledNameImpl(AliasName, *this, GD, FD,
+                       /*OmitMultiVersionMangling=*/true);
     llvm::Constant *AliasFunc = GetGlobalValue(AliasName);
     if (!AliasFunc) {
       auto *GA = llvm::GlobalAlias::create(DeclTy, AS, Linkage, AliasName,
@@ -3986,8 +3995,9 @@ void CodeGenModule::AddDeferredMultiVersionResolverToEmit(GlobalDecl GD) {
   assert(FD && "Not a FunctionDecl?");
 
   if (FD->isTargetVersionMultiVersion() || FD->isTargetClonesMultiVersion()) {
-    std::string MangledName =
-        getMangledNameImpl(*this, GD, FD, /*OmitMultiVersionMangling=*/true);
+    SmallString<256> MangledName;
+    getMangledNameImpl(MangledName, *this, GD, FD,
+                       /*OmitMultiVersionMangling=*/true);
     if (!DeferredResolversToEmit.insert(MangledName).second)
       return;
   }
@@ -4001,12 +4011,13 @@ llvm::Constant *CodeGenModule::GetOrCreateMultiVersionResolver(GlobalDecl GD) {
   const auto *FD = cast<FunctionDecl>(GD.getDecl());
   assert(FD && "Not a FunctionDecl?");
 
-  std::string MangledName =
-      getMangledNameImpl(*this, GD, FD, /*OmitMultiVersionMangling=*/true);
+  SmallString<256> MangledName;
+  getMangledNameImpl(MangledName, *this, GD, FD,
+                     /*OmitMultiVersionMangling=*/true);
 
   // Holds the name of the resolver, in ifunc mode this is the ifunc (which has
   // a separate resolver).
-  std::string ResolverName = MangledName;
+  SmallString<256> ResolverName(MangledName);
   if (getTarget().supportsIFunc()) {
     switch (FD->getMultiVersionKind()) {
     case MultiVersionKind::None:
@@ -4052,7 +4063,7 @@ llvm::Constant *CodeGenModule::GetOrCreateMultiVersionResolver(GlobalDecl GD) {
     llvm::Type *ResolverType = llvm::FunctionType::get(
         llvm::PointerType::get(getLLVMContext(), AS), false);
     llvm::Constant *Resolver = GetOrCreateLLVMFunction(
-        MangledName + ".resolver", ResolverType, GlobalDecl{},
+        (MangledName + ".resolver").str(), ResolverType, GlobalDecl{},
         /*ForVTable=*/false);
 
     auto Linkage = getMultiversionLinkage(*this, GD);
@@ -4126,7 +4137,7 @@ llvm::Constant *CodeGenModule::GetOrCreateLLVMFunction(
     ForDefinition_t IsForDefinition) {
   const Decl *D = GD.getDecl();
 
-  std::string NameWithoutMultiVersionMangling;
+  SmallString<256> NameWithoutMultiVersionMangling;
   if (const FunctionDecl *FD = cast_or_null<FunctionDecl>(D)) {
     // Any attempts to use a MultiVersion function should result in retrieving
     // the iFunc instead. Name Mangling will handle the rest of the changes.
@@ -4139,8 +4150,8 @@ llvm::Constant *CodeGenModule::GetOrCreateLLVMFunction(
         // without FMV mangling (it may or may not be replaced later).
         if (getTarget().getTriple().isAArch64()) {
           AddDeferredMultiVersionResolverToEmit(GD);
-          NameWithoutMultiVersionMangling = getMangledNameImpl(
-              *this, GD, FD, /*OmitMultiVersionMangling=*/true);
+          getMangledNameImpl(NameWithoutMultiVersionMangling, *this, GD, FD,
+                             /*OmitMultiVersionMangling=*/true);
         } else
           return GetOrCreateMultiVersionResolver(GD);
       }
