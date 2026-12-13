@@ -1369,30 +1369,32 @@ void SelectionDAGBuilder::visit(const Instruction &I) {
   ++SDNodeOrder;
   CurInst = &I;
 
-  // Set inserted listener only if required.
-  bool NodeInserted = false;
-  std::unique_ptr<SelectionDAG::DAGNodeInsertedListener> InsertedListener;
   MDNode *PCSectionsMD = I.getMetadata(LLVMContext::MD_pcsections);
   MDNode *MMRA = I.getMetadata(LLVMContext::MD_mmra);
-  if (PCSectionsMD || MMRA) {
-    InsertedListener = std::make_unique<SelectionDAG::DAGNodeInsertedListener>(
-        DAG, [&](SDNode *) { NodeInserted = true; });
-  }
+  if (!PCSectionsMD && !MMRA) {
+    visit(I.getOpcode(), I);
+    if (!I.isTerminator() && !HasTailCall)
+      CopyToExportRegsIfNeeded(&I);
+  } else {
+    // Notes whether lowering the instruction inserted any node.
+    struct InsertedFlag final : SelectionDAG::DAGUpdateListener {
+      bool Inserted = false;
+      explicit InsertedFlag(SelectionDAG &DAG) : DAGUpdateListener(DAG) {}
+      void NodeInserted(SDNode *) override { Inserted = true; }
+    } Listener(DAG);
 
-  visit(I.getOpcode(), I);
+    visit(I.getOpcode(), I);
+    if (!I.isTerminator() && !HasTailCall)
+      CopyToExportRegsIfNeeded(&I);
 
-  if (!I.isTerminator() && !HasTailCall)
-    CopyToExportRegsIfNeeded(&I);
-
-  // Handle metadata.
-  if (PCSectionsMD || MMRA) {
+    // Handle metadata.
     auto It = NodeMap.find(&I);
     if (It != NodeMap.end()) {
       if (PCSectionsMD)
         DAG.addPCSections(It->second.getNode(), PCSectionsMD);
       if (MMRA)
         DAG.addMMRAMetadata(It->second.getNode(), MMRA);
-    } else if (NodeInserted) {
+    } else if (Listener.Inserted) {
       // This should not happen; if it does, don't let it go unnoticed so we can
       // fix it. Relevant visit*() function is probably missing a setValue().
       errs() << "warning: loosing !pcsections and/or !mmra metadata ["

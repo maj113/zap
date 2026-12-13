@@ -2166,6 +2166,38 @@ void SelectionDAGISel::Select_JUMP_TABLE_DEBUG_INFO(SDNode *N) {
                                                  dl, MVT::i64, true));
 }
 
+namespace {
+
+/// Clears a deleted node's slots in the matched chain nodes.
+struct ChainNodeClearer final : SelectionDAG::DAGUpdateListener {
+  SmallVectorImpl<SDNode *> &Chain;
+
+  ChainNodeClearer(SelectionDAG &DAG, SmallVectorImpl<SDNode *> &Chain)
+      : DAGUpdateListener(DAG), Chain(Chain) {}
+
+  void NodeDeleted(SDNode *N, SDNode *) override {
+    llvm::replace(Chain, N, static_cast<SDNode *>(nullptr));
+  }
+};
+
+/// Salvages a deleted node's debug info and drops it from the matched chain
+/// nodes.
+struct ChainNodeEraser final : SelectionDAG::DAGUpdateListener {
+  SmallVectorImpl<SDNode *> &Chain;
+
+  ChainNodeEraser(SelectionDAG &DAG, SmallVectorImpl<SDNode *> &Chain)
+      : DAGUpdateListener(DAG), Chain(Chain) {}
+
+  void NodeDeleted(SDNode *N, SDNode *E) override {
+    DAG.salvageDebugInfo(*N);
+    assert((!E || !is_contained(Chain, N)) &&
+           "Chain node replaced during MorphNode");
+    llvm::erase(Chain, N);
+  }
+};
+
+} // end anonymous namespace
+
 /// When a match is complete, this method updates uses of interior chain results
 /// to use the new results.
 void SelectionDAGISel::UpdateChains(
@@ -2199,10 +2231,7 @@ void SelectionDAGISel::UpdateChains(
       if (ChainVal.getValueType() == MVT::Glue)
         ChainVal = ChainVal.getValue(ChainVal->getNumValues()-2);
       assert(ChainVal.getValueType() == MVT::Other && "Not a chain?");
-      SelectionDAG::DAGNodeDeletedListener NDL(
-          *CurDAG, [&](SDNode *N, SDNode *E) {
-            llvm::replace(ChainNodesMatched, N, static_cast<SDNode *>(nullptr));
-          });
+      ChainNodeClearer NDL(*CurDAG, ChainNodesMatched);
       if (ChainNode->getOpcode() != ISD::TokenFactor)
         ReplaceUses(ChainVal, InputChain);
 
@@ -2217,6 +2246,23 @@ void SelectionDAGISel::UpdateChains(
     CurDAG->RemoveDeadNodes(NowDeadNodes);
 
   LLVM_DEBUG(dbgs() << "ISEL: Match complete!\n");
+}
+
+/// Add the chains under V that aren't already added (internal), peeking
+/// through token factors.
+static void addInputChains(SDValue V, SmallPtrSetImpl<const SDNode *> &Visited,
+                           SmallVectorImpl<SDValue> &InputChains) {
+  if (V.getValueType() != MVT::Other)
+    return;
+  if (V->getOpcode() == ISD::EntryToken)
+    return;
+  if (!Visited.insert(V.getNode()).second)
+    return;
+  if (V->getOpcode() == ISD::TokenFactor) {
+    for (const SDValue &Op : V->op_values())
+      addInputChains(Op, Visited, InputChains);
+  } else
+    InputChains.push_back(V);
 }
 
 /// HandleMergeInputChains - This implements the OPC_EmitMergeInputChains
@@ -2238,29 +2284,14 @@ HandleMergeInputChains(const SmallVectorImpl<SDNode *> &ChainNodesMatched,
   if (ChainNodesMatched.size() == 1)
     return ChainNodesMatched[0]->getOperand(0);
 
-  // Add chains that aren't already added (internal). Peek through
-  // token factors.
-  std::function<void(const SDValue)> AddChains = [&](const SDValue V) {
-    if (V.getValueType() != MVT::Other)
-      return;
-    if (V->getOpcode() == ISD::EntryToken)
-      return;
-    if (!Visited.insert(V.getNode()).second)
-      return;
-    if (V->getOpcode() == ISD::TokenFactor) {
-      for (const SDValue &Op : V->op_values())
-        AddChains(Op);
-    } else
-      InputChains.push_back(V);
-  };
-
   for (auto *N : ChainNodesMatched) {
     Worklist.push_back(N);
     Visited.insert(N);
   }
 
   while (!Worklist.empty())
-    AddChains(Worklist.pop_back_val()->getOperand(0));
+    addInputChains(Worklist.pop_back_val()->getOperand(0), Visited,
+                   InputChains);
 
   // Skip the search if there are no chain dependencies.
   if (InputChains.size() == 0)
@@ -3777,14 +3808,7 @@ void SelectionDAGISel::SelectCodeCommon(SDNode *NodeToMatch,
       } else {
         assert(NodeToMatch->getOpcode() != ISD::DELETED_NODE &&
                "NodeToMatch was removed partway through selection");
-        SelectionDAG::DAGNodeDeletedListener NDL(*CurDAG, [&](SDNode *N,
-                                                              SDNode *E) {
-          CurDAG->salvageDebugInfo(*N);
-          auto &Chain = ChainNodesMatched;
-          assert((!E || !is_contained(Chain, N)) &&
-                 "Chain node replaced during MorphNode");
-          llvm::erase(Chain, N);
-        });
+        ChainNodeEraser NDL(*CurDAG, ChainNodesMatched);
         Res = cast<MachineSDNode>(MorphNode(NodeToMatch, TargetOpc, VTList,
                                             Ops, EmitNodeInfo));
       }

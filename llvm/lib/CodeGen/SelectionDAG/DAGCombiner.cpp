@@ -28816,7 +28816,7 @@ static SDValue combineShuffleOfScalars(ShuffleVectorSDNode *SVN,
 // and returns the EVT to which the extension should be performed.
 // NOTE: this assumes that the src is the first operand of the shuffle.
 static std::optional<EVT> canCombineShuffleToExtendVectorInreg(
-    unsigned Opcode, EVT VT, std::function<bool(unsigned)> Match,
+    unsigned Opcode, EVT VT, function_ref<bool(unsigned)> Match,
     SelectionDAG &DAG, const TargetLowering &TLI, bool LegalTypes,
     bool LegalOperations) {
   bool IsBigEndian = DAG.getDataLayout().isBigEndian();

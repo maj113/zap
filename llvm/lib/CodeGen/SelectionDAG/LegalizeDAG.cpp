@@ -6206,18 +6206,28 @@ void SelectionDAGLegalize::PromoteNode(SDNode *Node) {
     LLVM_DEBUG(dbgs() << "Could not promote node\n");
 }
 
+namespace {
+
+/// Drops deleted nodes from the legalized set, so that a node allocated at a
+/// freed node's address is not taken as legalized.
+struct LegalizedNodeEraser final : SelectionDAG::DAGUpdateListener {
+  SmallPtrSetImpl<SDNode *> &LegalizedNodes;
+
+  LegalizedNodeEraser(SelectionDAG &DAG,
+                      SmallPtrSetImpl<SDNode *> &LegalizedNodes)
+      : DAGUpdateListener(DAG), LegalizedNodes(LegalizedNodes) {}
+
+  void NodeDeleted(SDNode *N, SDNode *) override { LegalizedNodes.erase(N); }
+};
+
+} // end anonymous namespace
+
 /// This is the entry point for the file.
 void SelectionDAG::Legalize() {
   AssignTopologicalOrder();
 
   SmallPtrSet<SDNode *, 16> LegalizedNodes;
-  // Use a delete listener to remove nodes which were deleted during
-  // legalization from LegalizeNodes. This is needed to handle the situation
-  // where a new node is allocated by the object pool to the same address of a
-  // previously deleted node.
-  DAGNodeDeletedListener DeleteListener(
-      *this,
-      [&LegalizedNodes](SDNode *N, SDNode *E) { LegalizedNodes.erase(N); });
+  LegalizedNodeEraser DeleteListener(*this, LegalizedNodes);
 
   SelectionDAGLegalize Legalizer(*this, LegalizedNodes);
 

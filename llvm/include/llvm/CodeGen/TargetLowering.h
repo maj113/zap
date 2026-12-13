@@ -59,7 +59,6 @@
 #include <cassert>
 #include <climits>
 #include <cstdint>
-#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -363,7 +362,7 @@ public:
     LLVM_ABI void setAttributes(const AttributeList &Attrs, unsigned ArgIdx);
     LLVM_ABI void setExtAttribute(Attribute::AttrKind Attr);
   };
-  using ArgListTy = std::vector<ArgListEntry>;
+  using ArgListTy = SmallVector<ArgListEntry, 8>;
 
   static ISD::NodeType getExtendForContent(BooleanContent Content) {
     switch (Content) {
@@ -1685,9 +1684,7 @@ public:
            "This operation isn't promoted!");
 
     // See if this has an explicit type specified.
-    std::map<std::pair<unsigned, MVT::SimpleValueType>,
-             MVT::SimpleValueType>::const_iterator PTTI =
-      PromoteToType.find(std::make_pair(Op, VT.SimpleTy));
+    auto PTTI = PromoteToType.find(promoteToTypeKey(Op, VT));
     if (PTTI != PromoteToType.end()) return PTTI->second;
 
     assert((VT.isInteger() || VT.isFloatingPoint()) &&
@@ -2732,7 +2729,7 @@ protected:
   /// default is insufficient, this method can be used by the target to override
   /// the default.
   void AddPromotedToType(unsigned Opc, MVT OrigVT, MVT DestVT) {
-    PromoteToType[std::make_pair(Opc, OrigVT.SimpleTy)] = DestVT.SimpleTy;
+    PromoteToType[promoteToTypeKey(Opc, OrigVT)] = DestVT.SimpleTy;
   }
 
   /// Convenience method to set an operation to Promote and specify the type
@@ -3634,9 +3631,13 @@ private:
   /// array.
   ///
   /// Targets add entries to this map with AddPromotedToType(..), clients access
-  /// this with getTypeToPromoteTo(..).
-  std::map<std::pair<unsigned, MVT::SimpleValueType>, MVT::SimpleValueType>
-    PromoteToType;
+  /// this with getTypeToPromoteTo(..). Keyed by promoteToTypeKey.
+  DenseMap<unsigned, MVT::SimpleValueType> PromoteToType;
+
+  static unsigned promoteToTypeKey(unsigned Op, MVT VT) {
+    assert(Op < (1u << 16) && "Opcode does not fit the promotion key");
+    return Op << 16 | VT.SimpleTy;
+  }
 
   /// FIXME: This should not live here; it should come from an analysis.
   const RTLIB::RuntimeLibcallsInfo RuntimeLibcallInfo;
@@ -4021,7 +4022,7 @@ public:
   /// splats). If LargestVT is null or left unchanged, the caller will compute
   /// it from MemOps.
   virtual bool findOptimalMemOpLowering(LLVMContext &Context,
-                                        std::vector<EVT> &MemOps,
+                                        SmallVectorImpl<EVT> &MemOps,
                                         unsigned Limit, const MemOp &Op,
                                         unsigned DstAS, unsigned SrcAS,
                                         const AttributeList &FuncAttributes,
