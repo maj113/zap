@@ -62,6 +62,7 @@
 #include "llvm/Analysis/TargetTransformInfo.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/CFG.h"
+#include "llvm/IR/ConcurrentIRPhase.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DebugInfoMetadata.h"
@@ -1621,12 +1622,19 @@ bool llvm::promoteLoopAccessesToScalars(
   // We cannot (yet) promote a memory location that is loaded and stored in
   // different sizes.  While we are at it, collect alignment and AA info.
   Type *AccessTy = nullptr;
+  // A must-alias pointer can be a constant expression other functions use too:
+  // take the uses in this loop's function, in use-list order, first.
+  const Function &LoopF = *CurLoop->getHeader()->getParent();
+  SmallVector<const Use *, 16> InLoopUses;
   for (Value *ASIV : PointerMustAliases) {
-    for (Use &U : ASIV->uses()) {
-      // Ignore instructions that are outside the loop.
-      Instruction *UI = dyn_cast<Instruction>(U.getUser());
-      if (!UI || !CurLoop->contains(UI))
-        continue;
+    InLoopUses.clear();
+    forEachUseIn(*ASIV, LoopF, [&](const Use &U) {
+      if (CurLoop->contains(cast<Instruction>(U.getUser())))
+        InLoopUses.push_back(&U);
+      return true;
+    });
+    for (const Use *U : InLoopUses) {
+      auto *UI = const_cast<Instruction *>(cast<Instruction>(U->getUser()));
 
       // If there is an non-load/store instruction in the loop, we can't promote
       // it.
@@ -1659,7 +1667,7 @@ bool llvm::promoteLoopAccessesToScalars(
       } else if (const StoreInst *Store = dyn_cast<StoreInst>(UI)) {
         // Stores *of* the pointer are not interesting, only stores *to* the
         // pointer.
-        if (U.getOperandNo() != StoreInst::getPointerOperandIndex())
+        if (U->getOperandNo() != StoreInst::getPointerOperandIndex())
           continue;
         if (!Store->isUnordered())
           return false;
