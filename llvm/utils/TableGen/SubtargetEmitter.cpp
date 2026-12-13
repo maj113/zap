@@ -161,6 +161,16 @@ public:
       : TargetFeaturesEmitter(R), TGT(R), SchedModels(TGT.getSchedModels()) {}
 
   void run(raw_ostream &O) override;
+
+  // The large sections go to their own files; see splitIfDefSections.
+  TableGenOutputFiles run(StringRef FilenamePrefix) {
+    std::string MainFile;
+    raw_string_ostream OS(MainFile);
+    run(OS);
+    return splitIfDefSections(std::move(MainFile), FilenamePrefix,
+                              {{"GET_SUBTARGETINFO_MC_DESC", "MCDesc.inc"},
+                               {"GET_SUBTARGETINFO_CTOR", "Ctor.inc"}});
+  }
 };
 
 } // end anonymous namespace
@@ -2433,5 +2443,5 @@ void SubtargetEmitter::run(raw_ostream &OS) {
   emitMcInstrAnalysisPredicateFunctions(OS);
 }
 
-static TableGen::Emitter::OptClass<SubtargetEmitter>
+static TableGen::Emitter::MultiFileOptClass<SubtargetEmitter>
     X("gen-subtarget", "Generate subtarget enumerations");

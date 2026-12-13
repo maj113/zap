@@ -20,6 +20,7 @@
 #include "Common/PredicateExpander.h"
 #include "Common/SubtargetFeatureInfo.h"
 #include "Common/Types.h"
+#include "Common/Utils.h"
 #include "TableGenBackends.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
@@ -62,6 +63,20 @@ public:
 
   // run - Output the instruction set description.
   void run(raw_ostream &OS);
+
+  // The large sections go to their own files; see splitIfDefSections.
+  TableGenOutputFiles run(StringRef FilenamePrefix) {
+    std::string MainFile;
+    raw_string_ostream OS(MainFile);
+    run(OS);
+    return splitIfDefSections(
+        std::move(MainFile), FilenamePrefix,
+        {{"GET_INSTRINFO_ENUM", "Enums.inc"},
+         {"GET_INSTRINFO_SCHED_ENUM", "SchedEnums.inc"},
+         {"GET_INSTRINFO_MC_DESC", "MCDesc.inc"},
+         {"GET_INSTRINFO_OPERAND_TYPE", "OperandType.inc"},
+         {"GET_COMPUTE_FEATURES", "ComputeFeatures.inc"}});
+  }
 
 private:
   void emitEnums(raw_ostream &OS,
@@ -1464,5 +1479,5 @@ void InstrInfoEmitter::emitEnums(
   }
 }
 
-static TableGen::Emitter::OptClass<InstrInfoEmitter>
+static TableGen::Emitter::MultiFileOptClass<InstrInfoEmitter>
     X("gen-instr-info", "Generate instruction descriptions");

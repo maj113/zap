@@ -101,6 +101,7 @@
 #include "Common/CodeGenTarget.h"
 #include "Common/SubtargetFeatureInfo.h"
 #include "Common/Types.h"
+#include "Common/Utils.h"
 #include "llvm/ADT/CachedHashString.h"
 #include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/STLExtras.h"
@@ -151,6 +152,16 @@ public:
   AsmMatcherEmitter(const RecordKeeper &R) : Records(R) {}
 
   void run(raw_ostream &o);
+
+  // The matcher implementation goes to its own file; see splitIfDefSections.
+  TableGenOutputFiles run(StringRef FilenamePrefix) {
+    std::string MainFile;
+    raw_string_ostream OS(MainFile);
+    run(OS);
+    return splitIfDefSections(
+        std::move(MainFile), FilenamePrefix,
+        {{"GET_MATCHER_IMPLEMENTATION", "Implementation.inc"}});
+  }
 };
 
 /// ClassInfo - Helper class for storing the information about a particular
@@ -4500,5 +4511,5 @@ void AsmMatcherEmitter::run(raw_ostream &OS) {
   OS << "#endif // GET_MNEMONIC_CHECKER\n\n";
 }
 
-static TableGen::Emitter::OptClass<AsmMatcherEmitter>
+static TableGen::Emitter::MultiFileOptClass<AsmMatcherEmitter>
     X("gen-asm-matcher", "Generate assembly instruction matcher");

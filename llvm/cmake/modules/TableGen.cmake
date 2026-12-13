@@ -173,15 +173,23 @@ function(llvm_tablegen ofn)
     list(APPEND extra_flags "-omit-comments")
   endif()
 
-  set(extra_outputs)
+  # The sections these generators write to files of their own, named after
+  # ofn's stem plus the suffix.
+  set(extra_suffixes)
   if("-gen-register-info" IN_LIST ARGN)
-    cmake_path(GET ofn STEM output_basename)
-    list(APPEND extra_outputs
-         ${CMAKE_CURRENT_BINARY_DIR}/${output_basename}Enums.inc
-         ${CMAKE_CURRENT_BINARY_DIR}/${output_basename}Header.inc
-         ${CMAKE_CURRENT_BINARY_DIR}/${output_basename}MCDesc.inc
-         ${CMAKE_CURRENT_BINARY_DIR}/${output_basename}TargetDesc.inc)
+    set(extra_suffixes Enums Header MCDesc TargetDesc)
+  elseif("-gen-instr-info" IN_LIST ARGN)
+    set(extra_suffixes Enums SchedEnums MCDesc OperandType ComputeFeatures)
+  elseif("-gen-subtarget" IN_LIST ARGN)
+    set(extra_suffixes MCDesc Ctor)
+  elseif("-gen-asm-matcher" IN_LIST ARGN)
+    set(extra_suffixes Implementation)
   endif()
+  cmake_path(GET ofn STEM output_basename)
+  list(TRANSFORM extra_suffixes
+       PREPEND "${CMAKE_CURRENT_BINARY_DIR}/${output_basename}"
+       OUTPUT_VARIABLE extra_outputs)
+  list(TRANSFORM extra_outputs APPEND ".inc")
 
   # Pass extra_flags before ARGN: after they could land in a trailing
   # DEPENDS or EXTRA_INCLUDES list.
