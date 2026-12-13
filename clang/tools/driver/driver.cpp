@@ -254,7 +254,7 @@ struct ZapWorkerSlot {
   uint64_t PeakCommit; // reply: peak commit (Unix: peak resident), in bytes
   uint32_t Replied;    // reply: the number of the job the reply is for
   uint32_t Ready;      // 1 once the worker has started
-  uint64_t Reserved;
+  uint64_t Retained;   // reply: commit (Unix: resident) after the job, bytes
 };
 static_assert(sizeof(ZapWorkerSlot) == 64, "the tool's layout");
 constexpr size_t ZapWorkerTextBytes = (size_t(1) << 20) - 64;
@@ -281,7 +281,7 @@ static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A);
 
 // Runs the job of Slot, whose words are in Text, on the descriptors OutFD and
 // ErrFD (closed after); Base is the tool's environment. Fills the reply but
-// for PeakCommit.
+// for PeakCommit and Retained.
 static void runZapJob(ZapWorkerSlot &Slot, char *Text,
                       ArrayRef<const char *> Base, int OutFD, int ErrFD,
                       llvm::BumpPtrAllocator &A,
@@ -473,9 +473,10 @@ static int runZapWorker(StringRef Channel) {
     runZapJob(*Slot, Text, ArrayRef(Environment, NumVars), OutFD, ErrFD,
               PerJob, threadCycles);
     PerJob.Reset();
-    uint64_t Counters[11] = {}; // VM_COUNTERS: PeakPagefileUsage is the last
+    uint64_t Counters[11] = {}; // VM_COUNTERS: PagefileUsage, then the peak
     NtQueryInformationProcess(Self, 3 /* ProcessVmCounters */, Counters,
                               sizeof(Counters), nullptr);
+    Slot->Retained = Counters[9];
     Slot->PeakCommit = Counters[10];
     int Status = Slot->Status;
     NtSetEvent(Done, nullptr);
@@ -495,6 +496,22 @@ static uint64_t threadCycles() {
 static StringRef processDirectory(StringRef Dir, llvm::BumpPtrAllocator &A) {
   char *Real = A.Allocate<char>(PATH_MAX);
   return realpath(Dir.data(), Real) ? StringRef(Real) : Dir;
+}
+
+// The resident size (/proc/self/statm's second field, in pages), or 0.
+static uint64_t residentBytes() {
+  char Text[64] = {};
+  int FD = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+  if (FD < 0)
+    return 0;
+  ssize_t Got = read(FD, Text, sizeof(Text) - 1);
+  close(FD);
+  uint64_t Pages = 0;
+  if (Got <= 0 ||
+      StringRef(Text, size_t(Got)).split(' ').second.split(' ').first
+          .getAsInteger(10, Pages))
+    return 0;
+  return Pages * uint64_t(sysconf(_SC_PAGESIZE));
 }
 
 // Reads or writes all of Bytes; false at the end of the stream or an error.
@@ -572,6 +589,7 @@ static int runZapWorker(StringRef Channel) {
     struct rusage Usage = {};
     getrusage(RUSAGE_SELF, &Usage);
     Slot.PeakCommit = uint64_t(Usage.ru_maxrss) * 1024;
+    Slot.Retained = residentBytes();
     int Status = Slot.Status;
     if (!transferAll(Socket, reinterpret_cast<char *>(&Slot), sizeof(Slot),
                      true))
