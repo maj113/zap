@@ -13,44 +13,30 @@
 //
 //===----------------------------------------------------------------------===//
 
-include "X86ScheduleAtom.td"
 include "X86SchedSandyBridge.td"
 include "X86SchedHaswell.td"
-include "X86SchedBroadwell.td"
-include "X86ScheduleSLM.td"
-include "X86ScheduleZnver1.td"
-include "X86ScheduleZnver2.td"
-include "X86ScheduleZnver3.td"
 include "X86ScheduleZnver4.td"
-include "X86ScheduleBdVer2.td"
-include "X86ScheduleBtVer2.td"
 include "X86SchedSkylakeClient.td"
 include "X86SchedSkylakeServer.td"
-include "X86SchedIceLake.td"
 include "X86SchedAlderlakeP.td"
-include "X86SchedLunarlakeP.td"
-include "X86SchedSapphireRapids.td"
-include "X86ScheduleC864GM4.td"
-include "X86ScheduleC864GM7.td"
-include "X86ScheduleC864GM8.td"
 
 defvar AlderlakePSched     = AlderlakePModel;
-defvar AtomSched           = AtomModel;
-defvar BdVer2Sched         = BdVer2Model;
-defvar BroadwellSched      = BroadwellModel;
-defvar BtVer2Sched         = BtVer2Model;
-defvar C864GM4Sched        = C864GM4Model;
-defvar C864GM7Sched        = C864GM7Model;
-defvar C864GM8Sched        = C864GM8Model;
+defvar AtomSched           = SandyBridgeModel;
+defvar BdVer2Sched         = SandyBridgeModel;
+defvar BroadwellSched      = HaswellModel;
+defvar BtVer2Sched         = SandyBridgeModel;
+defvar C864GM4Sched        = Znver4Model;
+defvar C864GM7Sched        = Znver4Model;
+defvar C864GM8Sched        = Znver4Model;
 defvar HaswellSched        = HaswellModel;
-defvar IceLakeSched        = IceLakeModel;
-defvar LunarlakePSched     = LunarlakePModel;
-defvar SLMSched            = SLMModel;
+defvar IceLakeSched        = SkylakeServerModel;
+defvar LunarlakePSched     = AlderlakePModel;
+defvar SLMSched            = SandyBridgeModel;
 defvar SandyBridgeSched    = SandyBridgeModel;
-defvar SapphireRapidsSched = SapphireRapidsModel;
+defvar SapphireRapidsSched = SkylakeServerModel;
 defvar SkylakeClientSched  = SkylakeClientModel;
 defvar SkylakeServerSched  = SkylakeServerModel;
-defvar Znver1Sched         = Znver1Model;
-defvar Znver2Sched         = Znver2Model;
-defvar Znver3Sched         = Znver3Model;
+defvar Znver1Sched         = Znver4Model;
+defvar Znver2Sched         = Znver4Model;
+defvar Znver3Sched         = Znver4Model;
 defvar Znver4Sched         = Znver4Model;
