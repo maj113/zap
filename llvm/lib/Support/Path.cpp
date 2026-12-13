@@ -39,13 +39,7 @@ namespace {
   using llvm::sys::path::Style;
 
   inline bool prefer_forward_slash() {
-    static bool prefer = []() {
-      if (std::optional<std::string> Env =
-              sys::Process::GetEnv("LLVM_WINDOWS_PREFER_FORWARD_SLASH"))
-        return *Env == "1";
-      return static_cast<bool>(LLVM_WINDOWS_PREFER_FORWARD_SLASH);
-    }();
-    return prefer;
+    return static_cast<bool>(LLVM_WINDOWS_PREFER_FORWARD_SLASH);
   }
 
   inline Style real_style(Style style) {

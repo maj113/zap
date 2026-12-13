@@ -1355,29 +1355,6 @@ Error ExpansionContext::expandResponseFiles(
   return Error::success();
 }
 
-bool cl::expandResponseFiles(int Argc, const char *const *Argv,
-                             const char *EnvVar, StringSaver &Saver,
-                             SmallVectorImpl<const char *> &NewArgv) {
-#ifdef _WIN32
-  auto Tokenize = cl::TokenizeWindowsCommandLine;
-#else
-  auto Tokenize = cl::TokenizeGNUCommandLine;
-#endif
-  // The environment variable specifies initial options.
-  if (EnvVar)
-    if (std::optional<std::string> EnvValue = sys::Process::GetEnv(EnvVar))
-      Tokenize(*EnvValue, Saver, NewArgv, /*MarkEOLs=*/false);
-
-  // Command line options can override the environment variable.
-  NewArgv.append(Argv + 1, Argv + Argc);
-  ExpansionContext ECtx(Saver.getAllocator(), Tokenize);
-  if (Error Err = ECtx.expandResponseFiles(NewArgv)) {
-    errs() << toString(std::move(Err)) << '\n';
-    return false;
-  }
-  return true;
-}
-
 bool cl::ExpandResponseFiles(StringSaver &Saver, TokenizerCallback Tokenizer,
                              SmallVectorImpl<const char *> &Argv) {
   ExpansionContext ECtx(Saver.getAllocator(), Tokenizer);
@@ -1450,43 +1427,24 @@ static void initCommonOptions();
 static bool parseCommandLineOptionsImpl(LibraryOptionsContext *Context,
                                         ArrayRef<const char *> Args,
                                         StringRef Overview, raw_ostream *Errs,
-                                        vfs::FileSystem *VFS,
-                                        const char *EnvVar) {
+                                        vfs::FileSystem *VFS) {
   initCommonOptions();
-  SmallVector<const char *, 20> NewArgv;
-  BumpPtrAllocator A;
-  StringSaver Saver(A);
-  NewArgv.push_back(Args[0]);
-
-  // Parse options from environment variable.
-  if (EnvVar) {
-    if (std::optional<std::string> EnvValue =
-            sys::Process::GetEnv(StringRef(EnvVar)))
-      TokenizeGNUCommandLine(*EnvValue, Saver, NewArgv);
-  }
-
-  // Append options from command line.
-  append_range(NewArgv, Args.drop_front());
-  int NewArgc = static_cast<int>(NewArgv.size());
-
-  // Parse all options.
-  return globalParser().ParseCommandLineOptions(NewArgc, &NewArgv[0], Overview,
-                                                Errs, VFS, Context);
+  return globalParser().ParseCommandLineOptions(
+      static_cast<int>(Args.size()), Args.data(), Overview, Errs, VFS, Context);
 }
 
 bool cl::ParseCommandLineOptions(int argc, const char *const *argv,
                                  StringRef Overview, raw_ostream *Errs,
-                                 vfs::FileSystem *VFS, const char *EnvVar) {
+                                 vfs::FileSystem *VFS) {
   return parseCommandLineOptionsImpl(nullptr, ArrayRef(argv, argc), Overview,
-                                     Errs, VFS, EnvVar);
+                                     Errs, VFS);
 }
 
 bool cl::parseCommandLineOptions(LibraryOptionsContext &Context,
                                  ArrayRef<const char *> Args,
                                  StringRef Overview, raw_ostream *Errs,
-                                 vfs::FileSystem *VFS, const char *EnvVar) {
-  return parseCommandLineOptionsImpl(&Context, Args, Overview, Errs, VFS,
-                                     EnvVar);
+                                 vfs::FileSystem *VFS) {
+  return parseCommandLineOptionsImpl(&Context, Args, Overview, Errs, VFS);
 }
 
 /// Reset all options at least once, so that we can parse different options.

@@ -13,7 +13,6 @@
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptSpecifier.h"
 #include "llvm/Option/Option.h"
-#include "llvm/Support/CommandLine.h" // for expandResponseFiles
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/OptionStrCmp.h"
@@ -579,33 +578,6 @@ InputArgList OptTable::internalParseArgs(
     Args.append(A.release());
   }
 
-  return Args;
-}
-
-InputArgList OptTable::parseArgs(int Argc, char *const *Argv,
-                                 OptSpecifier Unknown, StringSaver &Saver,
-                                 std::function<void(StringRef)> ErrorFn) const {
-  SmallVector<const char *, 0> NewArgv;
-  // The environment variable specifies initial options which can be overridden
-  // by commnad line options.
-  cl::expandResponseFiles(Argc, Argv, EnvVar, Saver, NewArgv);
-
-  unsigned MAI, MAC;
-  opt::InputArgList Args = ParseArgs(ArrayRef(NewArgv), MAI, MAC);
-  if (MAC)
-    ErrorFn((Twine(Args.getArgString(MAI)) + ": missing argument").str());
-
-  // For each unknwon option, call ErrorFn with a formatted error message. The
-  // message includes a suggested alternative option spelling if available.
-  std::string Nearest;
-  for (const opt::Arg *A : Args.filtered(Unknown)) {
-    std::string Spelling = A->getAsString(Args);
-    if (findNearest(Spelling, Nearest) > 1)
-      ErrorFn("unknown argument '" + Spelling + "'");
-    else
-      ErrorFn("unknown argument '" + Spelling + "', did you mean '" + Nearest +
-              "'?");
-  }
   return Args;
 }
 
