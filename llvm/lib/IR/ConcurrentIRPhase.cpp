@@ -102,9 +102,16 @@ struct ConcurrentIRPhase::Impl {
   /// The uniqued constants the phase created, by the key of their creation
   /// in the serial order.
   DenseMap<const Value *, uint64_t> CreatedConstants;
-  /// The declarations the phase created, by the same key.
-  DenseMap<const Function *, uint64_t> CreatedFunctions;
+  /// The declarations and global variables the phase created, by the same
+  /// key.
+  DenseMap<const GlobalValue *, uint64_t> Created;
   std::vector<Function *> CreatedOrder;
+  /// The global variables the phase created (some may have been erased since:
+  /// those are no longer in Created), and the name each asked for.
+  std::vector<GlobalVariable *> CreatedVars;
+  DenseMap<const GlobalVariable *, std::string> VarNames;
+  /// The module symbol table's unique-name counter when the phase began.
+  uint32_t StartLastUnique = 0;
   /// The latest key at which a function looked up each name that the module
   /// did not have when the phase began.
   StringMap<uint64_t> LookedUp;
@@ -176,7 +183,9 @@ void ConcurrentIRAccess::relinkUses(Value &V, Use *const *Order, unsigned N) {
 
 ConcurrentIRPhase::ConcurrentIRPhase(Module &M,
                                      std::function<void(unsigned)> WaitForPrefix)
-    : P(std::make_unique<Impl>(M, std::move(WaitForPrefix))) {}
+    : P(std::make_unique<Impl>(M, std::move(WaitForPrefix))) {
+  P->StartLastUnique = M.getValueSymbolTable().LastUnique;
+}
 
 ConcurrentIRPhase::~ConcurrentIRPhase() = default;
 
@@ -223,24 +232,47 @@ void ConcurrentIRPhase::end() {
   // A function's lookup answers what the serial run answers unless a function
   // the serial order runs earlier created the declaration: then the answer
   // depended on the threads' timing.
-  for (Function *F : I.CreatedOrder) {
-    auto It = I.LookedUp.find(F->getName());
-    if (It != I.LookedUp.end() && It->second > I.CreatedFunctions.lookup(F))
+  SmallVector<GlobalVariable *, 0> Vars;
+  SmallPtrSet<const GlobalVariable *, 8> Seen;
+  for (GlobalVariable *GV : I.CreatedVars)
+    if (I.Created.count(GV) && Seen.insert(GV).second)
+      Vars.push_back(GV);
+  auto CheckLookups = [&](const GlobalValue &GV) {
+    auto It = I.LookedUp.find(GV.getName());
+    if (It != I.LookedUp.end() && It->second > I.Created.lookup(&GV))
       report_fatal_error(Twine("parallel IR phase: a pass looks up '") +
-                         F->getName() +
+                         GV.getName() +
                          "', which a pass creates for an earlier function; "
                          "the passes cannot run on several threads");
-  }
+  };
+  for (Function *F : I.CreatedOrder)
+    CheckLookups(*F);
+  for (GlobalVariable *GV : Vars)
+    CheckLookups(*GV);
 
   // The declarations the phase created, at the end of the module in the
   // order the serial run creates them.
-  llvm::stable_sort(I.CreatedOrder, [&](Function *L, Function *R) {
-    return I.CreatedFunctions.lookup(L) < I.CreatedFunctions.lookup(R);
-  });
+  auto ByKey = [&](const GlobalValue *L, const GlobalValue *R) {
+    return I.Created.lookup(L) < I.Created.lookup(R);
+  };
+  llvm::stable_sort(I.CreatedOrder, ByKey);
   Module::FunctionListType &Functions = I.M.getFunctionList();
   for (Function *F : I.CreatedOrder)
     Functions.splice(Functions.end(), Functions, F->getIterator());
 
+  // The global variables likewise, named as the serial run names them: each
+  // gets the name it asked for, made unique against the names the serial run
+  // has at its creation, with the symbol table's counter where it was.
+  if (!Vars.empty()) {
+    llvm::stable_sort(Vars, ByKey);
+    for (GlobalVariable *GV : Vars)
+      I.M.removeGlobalVariable(GV);
+    I.M.getValueSymbolTable().LastUnique = I.StartLastUnique;
+    for (GlobalVariable *GV : Vars) {
+      GV->setName(I.VarNames.lookup(GV));
+      I.M.insertGlobalVariable(GV);
+    }
+  }
 }
 
 static ConcurrentIRPhase::Impl &impl() { return ActiveIRPhase->impl(); }
@@ -480,15 +512,14 @@ bool ConcurrentIRAccess::lookup(const Module &M, StringRef Name,
     return false;
   std::lock_guard<std::recursive_mutex> Lock(I.ModuleLock);
   Result = cast_or_null<GlobalValue>(M.getValueSymbolTable().lookup(Name));
-  if (InModuleInsert || (Result && !isa<Function>(Result)))
+  if (InModuleInsert)
     return true;
-  auto It = Result ? I.CreatedFunctions.find(cast<Function>(Result))
-                   : I.CreatedFunctions.end();
-  if (Result && It == I.CreatedFunctions.end())
+  auto It = Result ? I.Created.find(Result) : I.Created.end();
+  if (Result && It == I.Created.end())
     return true;
-  // None, or a declaration the phase created: the serial run's answer is the
-  // same unless a function before this one creates the declaration, which
-  // end() rejects.
+  // None, or a global the phase created: the serial run's answer is the same
+  // unless a function before this one creates the global, which end()
+  // rejects.
   uint64_t Now = currentKey();
   uint64_t &Latest = I.LookedUp[Name];
   Latest = std::max(Latest, Now);
@@ -509,8 +540,8 @@ bool ConcurrentIRAccess::getOrInsertFunction(Module &M, StringRef Name,
   if (auto *GV =
           cast_or_null<GlobalValue>(M.getValueSymbolTable().lookup(Name))) {
     if (auto *F = dyn_cast<Function>(GV)) {
-      auto It = I.CreatedFunctions.find(F);
-      if (It != I.CreatedFunctions.end()) {
+      auto It = I.Created.find(F);
+      if (It != I.Created.end()) {
         // The serial run creates it with the attributes of the function that
         // runs first.
         if (!F->isIntrinsic() && I.CreatedAttrs.lookup(F) != Attrs)
@@ -535,7 +566,7 @@ bool ConcurrentIRAccess::getOrInsertFunction(Module &M, StringRef Name,
   }
   // Arguments are built on first use; build them before other threads look.
   (void)New->arg_begin();
-  I.CreatedFunctions[New] = Key;
+  I.Created[New] = Key;
   I.CreatedOrder.push_back(New);
   Result = {Ty, New};
   return true;
@@ -545,6 +576,58 @@ void ConcurrentIRAccess::moduleListChanged(const Module &M) {
   ConcurrentIRPhase::Impl &I = impl();
   if (&M == &I.M && !InModuleInsert)
     report_fatal_error("parallel IR phase: a pass changes the module's globals "
-                       "other than by Module::getOrInsertFunction; it cannot "
-                       "run on several threads");
+                       "other than by Module::getOrInsertFunction or by "
+                       "creating global variables; it cannot run on several "
+                       "threads");
+}
+
+ConcurrentIRAccess::GlobalListChange::GlobalListChange(const Module &M,
+                                                       GlobalVariable &GV,
+                                                       Kind Op) {
+  ConcurrentIRPhase::Impl &I = impl();
+  if (&M != &I.M)
+    return;
+  I.ModuleLock.lock();
+  Lock = &I.ModuleLock;
+  OuterInsert = InModuleInsert;
+  InModuleInsert = true;
+  switch (Op) {
+  case Insert:
+    I.Created[&GV] = nextKey();
+    I.CreatedVars.push_back(&GV);
+    I.VarNames[&GV] = GV.getName().str();
+    return;
+  case InsertBefore:
+    report_fatal_error("parallel IR phase: a pass inserts a global variable "
+                       "before another; it cannot run on several threads");
+  case Remove:
+  case Erase: {
+    // Only the function that created it can see it before the phase ends.
+    auto It = I.Created.find(&GV);
+    if (It == I.Created.end() || (It->second >> 32) != CurFn)
+      report_fatal_error("parallel IR phase: a pass removes a global variable "
+                         "that its function did not create; it cannot run on "
+                         "several threads");
+    I.Created.erase(It);
+    I.VarNames.erase(&GV);
+    return;
+  }
+  }
+}
+
+ConcurrentIRAccess::GlobalListChange::~GlobalListChange() {
+  if (!Lock)
+    return;
+  InModuleInsert = OuterInsert;
+  static_cast<std::recursive_mutex *>(Lock)->unlock();
+}
+
+void ConcurrentIRAccess::globalRenamed(const Value &V) {
+  const auto *GV = dyn_cast<GlobalValue>(&V);
+  if (!GV || InModuleInsert || GV->getParent() != &impl().M)
+    return;
+  report_fatal_error(Twine("parallel IR phase: a pass renames '") +
+                     GV->getName() +
+                     "'; the module's symbol table is shared, so it cannot "
+                     "run on several threads");
 }

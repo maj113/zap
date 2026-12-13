@@ -27,6 +27,7 @@ class FunctionCallee;
 class Function;
 class FunctionType;
 class GlobalValue;
+class GlobalVariable;
 class Module;
 class StringRef;
 class Use;
@@ -60,6 +61,26 @@ struct ConcurrentIRAccess {
                                            FunctionCallee &Result);
   /// A fatal error for any other change to \p M's global lists or tables.
   LLVM_ABI static void moduleListChanged(const Module &M);
+  /// Held while a pass adds a global variable to a module's list (\p Op:
+  /// Insert at the end, InsertBefore another) or takes one off (Remove,
+  /// Erase): the list and the symbol table change under the phase's module
+  /// lock, and the phase notes a variable it creates so that end() can give
+  /// it the serial run's place and name. Variables the phase did not create
+  /// stay where they are (a fatal error).
+  struct GlobalListChange {
+    enum Kind { Insert, InsertBefore, Remove, Erase };
+    LLVM_ABI GlobalListChange(const Module &M, GlobalVariable &GV, Kind Op);
+    LLVM_ABI ~GlobalListChange();
+    GlobalListChange(const GlobalListChange &) = delete;
+    GlobalListChange &operator=(const GlobalListChange &) = delete;
+
+  private:
+    void *Lock = nullptr;
+    bool OuterInsert = false;
+  };
+  /// A fatal error if \p V is a global value of the phase's module: its name
+  /// is in the module's symbol table, which other threads read.
+  LLVM_ABI static void globalRenamed(const Value &V);
   /// A uniqued constant (or inline asm) was asked for (\p Created: and
   /// created).
   LLVM_ABI static void constantRequested(Value &C, bool Created);

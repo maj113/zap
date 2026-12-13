@@ -51,6 +51,7 @@ add_llvm_component_library(LLVMCore
   Module.cpp
   Operator.cpp
   PatternMatch.cpp
+  ParallelFunctionPassAdaptor.cpp
   Pass.cpp
   PassInstrumentation.cpp
   PassManager.cpp
