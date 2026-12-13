@@ -8383,10 +8383,9 @@ private:
         }
 
         if (NeedsDeducing) {
-          std::optional<ComparisonCategoryType> Cat =
-              getComparisonCategoryForBuiltinCmp(T);
-          assert(Cat && "no category for builtin comparison?");
-          R.Category = *Cat;
+          [[maybe_unused]] bool HasCategory =
+              getComparisonCategoryForBuiltinCmp(T, R.Category);
+          assert(HasCategory && "no category for builtin comparison?");
         }
       }
 
