@@ -15077,10 +15077,11 @@ private:
   ///@{
 
 public:
-  /// Get a string to suggest for zero-initialization of a type.
-  std::string getFixItZeroInitializerForType(QualType T,
-                                             SourceLocation Loc) const;
-  std::string getFixItZeroLiteralForType(QualType T, SourceLocation Loc) const;
+  /// Get a string to suggest for zero-initialization of a type. The result
+  /// is a string literal.
+  StringRef getFixItZeroInitializerForType(QualType T,
+                                           SourceLocation Loc) const;
+  StringRef getFixItZeroLiteralForType(QualType T, SourceLocation Loc) const;
 
   ///@}
 
