@@ -16,7 +16,6 @@
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/CXXInheritance.h"
 #include "clang/AST/ExprCXX.h"
-#include "clang/AST/ExprObjC.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/Basic/PartialDiagnostic.h"
 #include "clang/Basic/TargetInfo.h"
@@ -713,13 +712,6 @@ CastsAwayConstness(Sema &Self, QualType SrcType, QualType DestType,
     Qualifiers SrcQuals, DestQuals;
     Self.Context.getUnqualifiedArrayType(UnwrappedSrcType, SrcQuals);
     Self.Context.getUnqualifiedArrayType(UnwrappedDestType, DestQuals);
-
-    // We do not meaningfully track object const-ness of Objective-C object
-    // types. Remove const from the source type if either the source or
-    // the destination is an Objective-C object type.
-    if (UnwrappedSrcType->isObjCObjectType() ||
-        UnwrappedDestType->isObjCObjectType())
-      SrcQuals.removeConst();
 
     if (CheckCVR) {
       Qualifiers SrcCvrQuals =
@@ -1497,24 +1489,12 @@ static TryCastResult TryStaticCast(Sema &Self, ExprResult &SrcExpr,
           return TC_Success;
         }
       }
-      else if (DestType->isObjCObjectPointerType()) {
-        // allow both c-style cast and static_cast of objective-c pointers as
-        // they are pervasive.
-        Kind = CK_CPointerToObjCPointerCast;
-        return TC_Success;
-      }
       else if (CStyle && DestType->isBlockPointerType()) {
         // allow c-style cast of void * to block pointers.
         Kind = CK_AnyPointerToBlockPointerCast;
         return TC_Success;
       }
     }
-  }
-  // Allow arbitrary objective-c pointer conversion with static casts.
-  if (SrcType->isObjCObjectPointerType() &&
-      DestType->isObjCObjectPointerType()) {
-    Kind = CK_BitCast;
-    return TC_Success;
   }
   // See if it looks like the user is trying to convert between
   // related record types, and select a better diagnostic if so.
@@ -1959,9 +1939,7 @@ static TryCastResult TryConstCast(Sema &Self, ExprResult &SrcExpr,
   // C++ 5.2.11p5: For a const_cast involving pointers to data members [...]
   //   the rules for const_cast are the same as those used for pointers.
 
-  if (!DestType->isPointerType() &&
-      !DestType->isMemberPointerType() &&
-      !DestType->isObjCObjectPointerType()) {
+  if (!DestType->isPointerType() && !DestType->isMemberPointerType()) {
     // Cannot cast to non-pointer, non-reference type. Note that, if DestType
     // was a reference type, we converted it to a pointer above.
     // The status of rvalue references isn't entirely clear, but it looks like
@@ -2057,23 +2035,6 @@ void Sema::CheckCompatibleReinterpretCast(QualType SrcType, QualType DestType,
   }
 
   Diag(Range.getBegin(), DiagID) << SrcType << DestType << Range;
-}
-
-static void DiagnoseCastOfObjCSEL(Sema &Self, const ExprResult &SrcExpr,
-                                  QualType DestType) {
-  QualType SrcType = SrcExpr.get()->getType();
-  if (Self.Context.hasSameType(SrcType, DestType))
-    return;
-  if (const PointerType *SrcPtrTy = SrcType->getAs<PointerType>())
-    if (SrcPtrTy->isObjCSelType()) {
-      QualType DT = DestType;
-      if (isa<PointerType>(DestType))
-        DT = DestType->getPointeeType();
-      if (!DT.getUnqualifiedType()->isVoidType())
-        Self.Diag(SrcExpr.get()->getExprLoc(),
-                  diag::warn_cast_pointer_from_sel)
-        << SrcType << DestType << SrcExpr.get()->getSourceRange();
-    }
 }
 
 /// Diagnose casts that change the calling convention of a pointer to a function
@@ -2454,11 +2415,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
     return TC_NotApplicable;
   }
 
-  // Cannot convert between block pointers and Objective-C object pointers.
-  if ((SrcType->isBlockPointerType() && DestType->isObjCObjectPointerType()) ||
-      (DestType->isBlockPointerType() && SrcType->isObjCObjectPointerType()))
-    return TC_NotApplicable;
-
   // C++ 5.2.10p2: The reinterpret_cast operator shall not cast away constness.
   // The C-style cast operator can.
   TryCastResult SuccessResult = TC_Success;
@@ -2486,14 +2442,6 @@ static TryCastResult TryReinterpretCast(Sema &Self, ExprResult &SrcExpr,
   } else {
     Kind = CK_BitCast;
   }
-
-  // Any pointer can be cast to an Objective-C pointer type with a C-style
-  // cast.
-  if (CStyle && DestType->isObjCObjectPointerType()) {
-    return SuccessResult;
-  }
-  if (CStyle)
-    DiagnoseCastOfObjCSEL(Self, SrcExpr, DestType);
 
   DiagnoseCallingConvCast(Self, SrcExpr, DestType, OpRange);
 
@@ -2909,12 +2857,6 @@ void CastOperation::CheckCStyleCast() {
   //   - all kinds of pointers
   // Note that member pointers were filtered out with C++, above.
 
-  if (isa<ObjCSelectorExpr>(SrcExpr.get())) {
-    Self.Diag(SrcExpr.get()->getExprLoc(), diag::err_cast_selector_expr);
-    SrcExpr = ExprError();
-    return;
-  }
-
   // If either type is a pointer, the other type has to be either an
   // integer or a pointer.
   if (!DestType->isArithmeticType()) {
@@ -2977,7 +2919,6 @@ void CastOperation::CheckCStyleCast() {
     }
   }
 
-  DiagnoseCastOfObjCSEL(Self, SrcExpr, DestType);
   DiagnoseCallingConvCast(Self, SrcExpr, DestType, OpRange);
   DiagnoseBadFunctionCast(Self, SrcExpr, DestType);
   Kind = Self.PrepareScalarCast(SrcExpr, DestType);
