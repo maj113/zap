@@ -641,8 +641,7 @@ enum ASTRecordTypes {
   /// reduced BMI.
   DELAYED_NAMESPACE_LEXICAL_VISIBLE_RECORD = 68,
 
-  /// Record code for \#pragma clang unsafe_buffer_usage begin/end
-  PP_UNSAFE_BUFFER_USAGE = 69,
+  /// ID 69 used to be the \#pragma clang unsafe_buffer_usage regions.
 
   /// Record code for vtables to emit.
   VTABLES_TO_EMIT = 70,

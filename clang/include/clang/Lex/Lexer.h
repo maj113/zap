@@ -127,10 +127,6 @@ class Lexer : public PreprocessorLexer {
   /// True if this is the first time we're lexing the input file.
   bool IsFirstTimeLexingFile;
 
-  // NewLinePtr - A pointer to new line character '\n' being lexed. For '\r\n',
-  // it also points to '\n.'
-  const char *NewLinePtr;
-
   // CurrentConflictMarkerState - The kind of conflict marker we are handling.
   ConflictMarkerKind CurrentConflictMarkerState;
 

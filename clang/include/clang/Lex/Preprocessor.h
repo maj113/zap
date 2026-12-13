@@ -69,7 +69,6 @@ namespace clang {
 
 class CommentHandler;
 class DirectoryEntry;
-class EmptylineHandler;
 class ExternalPreprocessorSource;
 class FileEntry;
 class FileManager;
@@ -319,14 +318,10 @@ class Preprocessor {
 
   /// Pragma handlers of the original source is stored here during the
   /// parsing of a model file.
-  std::unique_ptr<PragmaNamespace> PragmaHandlersBackup;
 
   /// Tracks all of the comment handlers that the client registered
   /// with this preprocessor.
   std::vector<CommentHandler *> CommentHandlers;
-
-  /// Empty line handler.
-  EmptylineHandler *Emptyline = nullptr;
 
   /// True to avoid tearing down the lexer etc on EOF
   bool IncrementalProcessing = false;
@@ -1128,17 +1123,6 @@ public:
   /// lifetime of the preprocessor.
   void Initialize(const TargetInfo &Target);
 
-  /// Initialize the preprocessor to parse a model file
-  ///
-  /// To parse model files the preprocessor of the original source is reused to
-  /// preserver the identifier table. However to avoid some duplicate
-  /// information in the preprocessor some cleanup is needed before it is used
-  /// to parse model files. This method does that cleanup.
-  void InitializeForModelFile();
-
-  /// Cleanup after model file parsing
-  void FinalizeForModelFile();
-
   /// Retrieve the preprocessor options used to initialize this preprocessor.
   const PreprocessorOptions &getPreprocessorOpts() const { return PPOpts; }
 
@@ -1249,7 +1233,6 @@ public:
                                                 std::move(Callbacks));
     Callbacks = std::move(C);
   }
-  void removePPCallbacks();
   /// \}
 
   /// Get the number of tokens processed so far.
@@ -1488,11 +1471,6 @@ public:
   /// Install empty handlers for all pragmas (making them ignored).
   void IgnorePragmas();
 
-  /// Set empty line handler.
-  void setEmptylineHandler(EmptylineHandler *Handler) { Emptyline = Handler; }
-
-  EmptylineHandler *getEmptylineHandler() const { return Emptyline; }
-
   /// Add the specified comment handler to the preprocessor.
   void addCommentHandler(CommentHandler *Handler);
 
@@ -1656,8 +1634,6 @@ public:
 
   void CollectPPImportSuffix(SmallVectorImpl<Token> &Toks,
                              bool StopUntilEOD = false);
-  bool CollectPPImportSuffixAndEnterStream(SmallVectorImpl<Token> &Toks,
-                                           bool StopUntilEOD = false);
 
   void makeModuleVisible(Module *M, SourceLocation Loc,
                          bool IncludeExports = true);
@@ -2156,7 +2132,6 @@ private:
   void diagnoseMissingHeaderInUmbrellaDir(const Module &Mod);
 
 public:
-  void PoisonSEHIdentifiers(bool Poison = true); // Borland
 
   /// Callback invoked when the lexer reads an identifier and has
   /// filled in the tokens IdentifierInfo member.
@@ -2798,46 +2773,8 @@ private:
   /// otherwise.
   SourceLocation CurrentSafeBufferOptOutStart; // It is used to report the start location of an never-closed region.
 
-  using SafeBufferOptOutRegionsTy =
-      SmallVector<std::pair<SourceLocation, SourceLocation>, 16>;
-  // An ordered sequence of "-Wunsafe-buffer-usage" opt-out regions in this
-  // translation unit. Each region is represented by a pair of start and
-  // end locations.
-  SafeBufferOptOutRegionsTy SafeBufferOptOutMap;
-
-  // The "-Wunsafe-buffer-usage" opt-out regions in loaded ASTs.  We use the
-  // following structure to manage them by their ASTs.
-  struct {
-    // A map from unique IDs to region maps of loaded ASTs.  The ID identifies a
-    // loaded AST. See `SourceManager::getUniqueLoadedASTID`.
-    llvm::DenseMap<FileID, SafeBufferOptOutRegionsTy> LoadedRegions;
-
-    // Returns a reference to the safe buffer opt-out regions of the loaded
-    // AST where `Loc` belongs to. (Construct if absent)
-    SafeBufferOptOutRegionsTy &
-    findAndConsLoadedOptOutMap(SourceLocation Loc, SourceManager &SrcMgr) {
-      return LoadedRegions[SrcMgr.getUniqueLoadedASTFileID(Loc)];
-    }
-
-    // Returns a reference to the safe buffer opt-out regions of the loaded
-    // AST where `Loc` belongs to. (This const function returns nullptr if
-    // absent.)
-    const SafeBufferOptOutRegionsTy *
-    lookupLoadedOptOutMap(SourceLocation Loc,
-                          const SourceManager &SrcMgr) const {
-      FileID FID = SrcMgr.getUniqueLoadedASTFileID(Loc);
-      auto Iter = LoadedRegions.find(FID);
-
-      if (Iter == LoadedRegions.end())
-        return nullptr;
-      return &Iter->getSecond();
-    }
-  } LoadedSafeBufferOptOutMap;
 
 public:
-  /// \return true iff the given `Loc` is in a "-Wunsafe-buffer-usage" opt-out
-  /// region.  This `Loc` must be a source location that has been pre-processed.
-  bool isSafeBufferOptOut(const SourceManager&SourceMgr, const SourceLocation &Loc) const;
 
   /// Alter the state of whether this PP currently is in a
   /// "-Wunsafe-buffer-usage" opt-out region.
@@ -2852,28 +2789,12 @@ public:
   bool enterOrExitSafeBufferOptOutRegion(bool isEnter,
                                          const SourceLocation &Loc);
 
-  /// \return true iff this PP is currently in a "-Wunsafe-buffer-usage"
-  ///          opt-out region
-  bool isPPInSafeBufferOptOutRegion();
-
   /// \param StartLoc output argument. It will be set to the start location of
   /// the current "-Wunsafe-buffer-usage" opt-out region iff this function
   /// returns true.
   /// \return true iff this PP is currently in a "-Wunsafe-buffer-usage"
   ///          opt-out region
   bool isPPInSafeBufferOptOutRegion(SourceLocation &StartLoc);
-
-  /// \return a sequence of SourceLocations representing ordered opt-out regions
-  /// specified by
-  /// `\#pragma clang unsafe_buffer_usage begin/end`s of this translation unit.
-  SmallVector<SourceLocation, 64> serializeSafeBufferOptOutMap() const;
-
-  /// \param SrcLocSeqs a sequence of SourceLocations deserialized from a
-  /// record of code `PP_UNSAFE_BUFFER_USAGE`.
-  /// \return true iff the `Preprocessor` has been updated; false `Preprocessor`
-  /// is same as itself before the call.
-  bool setDeserializedSafeBufferOptOutMap(
-      const SmallVectorImpl<SourceLocation> &SrcLocSeqs);
 
   /// Whether we've seen pp-directives which may have changed the preprocessing
   /// state.
@@ -2903,16 +2824,6 @@ public:
   // The handler shall return true if it has pushed any tokens
   // to be read using e.g. EnterToken or EnterTokenStream.
   virtual bool HandleComment(Preprocessor &PP, SourceRange Comment) = 0;
-};
-
-/// Abstract base class that describes a handler that will receive
-/// source ranges for empty lines encountered in the source file.
-class EmptylineHandler {
-public:
-  virtual ~EmptylineHandler();
-
-  // The handler handles empty lines.
-  virtual void HandleEmptyline(SourceRange Range) = 0;
 };
 
 /// Helper class to shuttle information about #embed directives from the
