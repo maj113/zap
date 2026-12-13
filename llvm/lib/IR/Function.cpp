@@ -678,11 +678,6 @@ void Function::removeParamAttrs(unsigned ArgNo, const AttributeMask &Attrs) {
       AttributeSets.removeParamAttributes(getContext(), ArgNo, Attrs);
 }
 
-void Function::addDereferenceableParamAttr(unsigned ArgNo, uint64_t Bytes) {
-  AttributeSets =
-      AttributeSets.addDereferenceableParamAttr(getContext(), ArgNo, Bytes);
-}
-
 bool Function::hasFnAttribute(Attribute::AttrKind Kind) const {
   return AttributeSets.hasFnAttr(Kind);
 }

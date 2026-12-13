@@ -811,16 +811,6 @@ public:
                                      Attr.getWithNewType(C, ReplacementTy));
   }
 
-  /// \brief Add the dereferenceable attribute to the attribute set at the given
-  /// index. Returns a new list because attribute lists are immutable.
-  [[nodiscard]] LLVM_ABI AttributeList
-  addDereferenceableRetAttr(LLVMContext &C, uint64_t Bytes) const;
-
-  /// \brief Add the dereferenceable attribute to the attribute set at the given
-  /// arg index. Returns a new list because attribute lists are immutable.
-  [[nodiscard]] LLVM_ABI AttributeList addDereferenceableParamAttr(
-      LLVMContext &C, unsigned ArgNo, uint64_t Bytes) const;
-
   /// Add the dereferenceable_or_null attribute to the attribute set at
   /// the given arg index. Returns a new list because attribute lists are
   /// immutable.
