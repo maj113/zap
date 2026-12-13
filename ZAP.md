@@ -387,9 +387,9 @@ build runs (compress-inst, ctags, automata, instr-docs, macro-fusion-pred, opt-r
   once their callers are cut; then the `-mllvm` entry points call `parseBackendOption` directly.
   (`Timer` with `-ftime-report`/`-time-passes`, `TimeProfiler`, `Remarks` and
   `ToolDrivers/llvm-lib` are deleted.)
-- `rpmalloc` and the `LLVM_INTEGRATED_CRT_ALLOC` plumbing (snmalloc, mimalloc): keep rpmalloc until
-  a measured replacement exists; delete the other allocators' plumbing after ZapImports' Support
-  CMake change. `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
+- `rpmalloc`: kept until a measured replacement exists; `LLVM_ENABLE_RPMALLOC` is the only
+  allocator switch (the snmalloc and mimalloc plumbing is deleted).
+- `ConvertEBCDIC` once Object's z/OS archives, ItaniumCXXABI's z/OS RTTI names and
   `-fexec-charset` go.
 - `Frontend/{OpenMP,Directive,Atomic,OpenACC,Offloading}`: delete with the Phase 2 removal of
   those languages from clang (see ZapClang). `Frontend/HLSL` is deleted.
