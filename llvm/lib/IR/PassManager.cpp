@@ -134,8 +134,6 @@ PreservedAnalyses ModuleToFunctionPassAdaptor::run(Module &M,
     // directly handle the function analysis manager's invalidation here.
     FAM.invalidate(F, EagerlyInvalidate ? PreservedAnalyses::none() : PassPA);
 
-    PI.runAfterPass(*Pass, F, PassPA);
-
     // Then intersect the preserved set so that invalidation of module
     // analyses will eventually occur when the module pass completes.
     PA.intersect(std::move(PassPA));

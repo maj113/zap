@@ -17,19 +17,6 @@
 
 using namespace llvm;
 
-StringRef
-PassInstrumentationCallbacks::getPassNameForClassName(StringRef ClassName) {
-  if (!ClassToPassNameCallbacks.empty()) {
-    for (auto &Fn : ClassToPassNameCallbacks)
-      Fn();
-    ClassToPassNameCallbacks.clear();
-  }
-  auto PassNameIter = ClassToPassName.find(ClassName);
-  if (PassNameIter != ClassToPassName.end())
-    return PassNameIter->second;
-  return {};
-}
-
 AnalysisKey PassInstrumentationAnalysis::Key;
 
 bool llvm::isSpecialPass(StringRef PassID,
