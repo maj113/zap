@@ -168,10 +168,6 @@ bool ParsedAttr::diagnoseLangOpts(Sema &S) const {
   return false;
 }
 
-bool ParsedAttr::isTargetSpecificAttr() const {
-  return getInfo().IsTargetSpecific;
-}
-
 bool ParsedAttr::isTypeAttr() const { return getInfo().IsType; }
 
 bool ParsedAttr::isStmtAttr() const { return getInfo().IsStmt; }

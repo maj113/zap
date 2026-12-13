@@ -2401,13 +2401,6 @@ void Sema::PushCapturedRegionScope(Scope *S, CapturedDecl *CD, RecordDecl *RD,
   CapturingFunctionScopes++;
 }
 
-CapturedRegionScopeInfo *Sema::getCurCapturedRegion() {
-  if (FunctionScopes.empty())
-    return nullptr;
-
-  return dyn_cast<CapturedRegionScopeInfo>(FunctionScopes.back());
-}
-
 const llvm::MapVector<FieldDecl *, Sema::DeleteLocs> &
 Sema::getMismatchingDeleteExpressions() const {
   return DeleteExprs;

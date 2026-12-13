@@ -188,43 +188,6 @@ ImplicitConversionRank clang::GetConversionRank(ImplicitConversionKind Kind) {
   return Rank[(int)Kind];
 }
 
-/// GetImplicitConversionName - Return the name of this kind of
-/// implicit conversion.
-static const char *GetImplicitConversionName(ImplicitConversionKind Kind) {
-  static const char *const Name[] = {
-      "No conversion",
-      "Lvalue-to-rvalue",
-      "Array-to-pointer",
-      "Function-to-pointer",
-      "Function pointer conversion",
-      "Qualification",
-      "Integral promotion",
-      "Floating point promotion",
-      "Complex promotion",
-      "Integral conversion",
-      "Floating conversion",
-      "Complex conversion",
-      "Floating-integral conversion",
-      "Pointer conversion",
-      "Pointer-to-member conversion",
-      "Boolean conversion",
-      "Compatible-types conversion",
-      "Derived-to-base conversion",
-      "Vector conversion",
-      "SVE Vector conversion",
-      "Vector splat",
-      "Complex-real conversion",
-      "Block Pointer conversion",
-      "Transparent Union Conversion",
-      "Writeback conversion",
-      "C specific type conversion",
-      "Incompatible pointer conversion",
-      "Fixed point conversion",
-  };
-  static_assert(std::size(Name) == (int)ICK_Num_Conversion_Kinds);
-  return Name[Kind];
-}
-
 /// StandardConversionSequence - Set the standard conversion
 /// sequence to the identity conversion.
 void StandardConversionSequence::setAsIdentityConversion() {
@@ -600,92 +563,6 @@ NarrowingKind StandardConversionSequence::getNarrowingKind(
     // Other kinds of conversions are not narrowings.
     return NK_Not_Narrowing;
   }
-}
-
-/// dump - Print this standard conversion sequence to standard
-/// error. Useful for debugging overloading issues.
-LLVM_DUMP_METHOD void StandardConversionSequence::dump() const {
-  raw_ostream &OS = llvm::errs();
-  bool PrintedSomething = false;
-  if (First != ICK_Identity) {
-    OS << GetImplicitConversionName(First);
-    PrintedSomething = true;
-  }
-
-  if (Second != ICK_Identity) {
-    if (PrintedSomething) {
-      OS << " -> ";
-    }
-    OS << GetImplicitConversionName(Second);
-
-    if (CopyConstructor) {
-      OS << " (by copy constructor)";
-    } else if (DirectBinding) {
-      OS << " (direct reference binding)";
-    } else if (ReferenceBinding) {
-      OS << " (reference binding)";
-    }
-    PrintedSomething = true;
-  }
-
-  if (Third != ICK_Identity) {
-    if (PrintedSomething) {
-      OS << " -> ";
-    }
-    OS << GetImplicitConversionName(Third);
-    PrintedSomething = true;
-  }
-
-  if (!PrintedSomething) {
-    OS << "No conversions required";
-  }
-}
-
-/// dump - Print this user-defined conversion sequence to standard
-/// error. Useful for debugging overloading issues.
-void UserDefinedConversionSequence::dump() const {
-  raw_ostream &OS = llvm::errs();
-  if (Before.First || Before.Second || Before.Third) {
-    Before.dump();
-    OS << " -> ";
-  }
-  if (ConversionFunction)
-    OS << '\'' << *ConversionFunction << '\'';
-  else
-    OS << "aggregate initialization";
-  if (After.First || After.Second || After.Third) {
-    OS << " -> ";
-    After.dump();
-  }
-}
-
-/// dump - Print this implicit conversion sequence to standard
-/// error. Useful for debugging overloading issues.
-void ImplicitConversionSequence::dump() const {
-  raw_ostream &OS = llvm::errs();
-  if (hasInitializerListContainerType())
-    OS << "Worst list element conversion: ";
-  switch (ConversionKind) {
-  case StandardConversion:
-    OS << "Standard conversion: ";
-    Standard.dump();
-    break;
-  case UserDefinedConversion:
-    OS << "User-defined conversion: ";
-    UserDefined.dump();
-    break;
-  case EllipsisConversion:
-    OS << "Ellipsis conversion";
-    break;
-  case AmbiguousConversion:
-    OS << "Ambiguous conversion";
-    break;
-  case BadConversion:
-    OS << "Bad conversion";
-    break;
-  }
-
-  OS << "\n";
 }
 
 void AmbiguousConversionSequence::construct() {
@@ -6313,13 +6190,6 @@ ExprResult Sema::BuildConvertedConstantExpression(Expr *From, QualType T,
   APValue PreNarrowingValue;
   return ::BuildConvertedConstantExpression(*this, From, T, CCE, Dest,
                                             PreNarrowingValue);
-}
-
-ExprResult Sema::CheckConvertedConstantExpression(Expr *From, QualType T,
-                                                  APValue &Value, CCEKind CCE,
-                                                  NamedDecl *Dest) {
-  return ::CheckConvertedConstantExpression(*this, From, T, Value, CCE, false,
-                                            Dest);
 }
 
 ExprResult Sema::CheckConvertedConstantExpression(Expr *From, QualType T,
@@ -13032,11 +12902,6 @@ void TemplateSpecCandidateSet::destroyCandidates() {
   for (iterator i = begin(), e = end(); i != e; ++i) {
     i->DeductionFailure.Destroy();
   }
-}
-
-void TemplateSpecCandidateSet::clear() {
-  destroyCandidates();
-  Candidates.clear();
 }
 
 /// NoteCandidates - When no template specialization match is found, prints

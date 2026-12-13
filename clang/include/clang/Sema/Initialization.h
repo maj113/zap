@@ -596,13 +596,6 @@ public:
   }
 
   unsigned allocateManglingNumber() const { return ++ManglingNumber; }
-
-  /// Dump a representation of the initialized entity to standard error,
-  /// for debugging purposes.
-  void dump() const;
-
-private:
-  unsigned dumpImpl(raw_ostream &OS) const;
 };
 
 /// Describes the kind of initialization being performed, along with
@@ -1447,14 +1440,6 @@ public:
     assert(Failed() && "Not an initialization failure!");
     return Failure;
   }
-
-  /// Dump a representation of this initialization sequence to
-  /// the given stream, for debugging purposes.
-  void dump(raw_ostream &OS) const;
-
-  /// Dump a representation of this initialization sequence to
-  /// standard error, for debugging purposes.
-  void dump() const;
 };
 
 } // namespace clang

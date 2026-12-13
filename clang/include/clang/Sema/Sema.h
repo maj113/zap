@@ -1017,9 +1017,6 @@ public:
   /// Retrieve the current generic lambda info, if any.
   sema::LambdaScopeInfo *getCurGenericLambda();
 
-  /// Retrieve the current captured region, if any.
-  sema::CapturedRegionScopeInfo *getCurCapturedRegion();
-
   void ActOnComment(SourceRange Comment);
 
   /// Returns true if any of the documentation warnings is enabled at \p Loc.
@@ -2606,7 +2603,6 @@ public:
   BuiltinVectorMath(CallExpr *TheCall,
                     EltwiseBuiltinArgTyRestriction ArgTyRestr =
                         EltwiseBuiltinArgTyRestriction::None);
-  bool BuiltinVectorToScalarMath(CallExpr *TheCall);
 
   void checkLifetimeCaptureBy(FunctionDecl *FDecl, bool IsMemberFunction,
                               const Expr *ThisArg, ArrayRef<const Expr *> Args);
@@ -2662,24 +2658,6 @@ public:
   bool BuiltinConstantArgMultiple(CallExpr *TheCall, unsigned ArgNum,
                                   unsigned Multiple);
 
-  /// BuiltinConstantArgPower2 - Check if argument ArgNum of TheCall is a
-  /// constant expression representing a power of 2.
-  bool BuiltinConstantArgPower2(CallExpr *TheCall, unsigned ArgNum);
-
-  /// BuiltinConstantArgShiftedByte - Check if argument ArgNum of TheCall is
-  /// a constant expression representing an arbitrary byte value shifted left by
-  /// a multiple of 8 bits.
-  bool BuiltinConstantArgShiftedByte(CallExpr *TheCall, unsigned ArgNum,
-                                     unsigned ArgBits);
-
-  /// BuiltinConstantArgShiftedByteOr0xFF - Check if argument ArgNum of
-  /// TheCall is a constant expression representing either a shifted byte value,
-  /// or a value of the form 0x??FF (i.e. a member of the arithmetic progression
-  /// 0x00FF, 0x01FF, ..., 0xFFFF). This strange range check is needed for some
-  /// Arm MVE intrinsics.
-  bool BuiltinConstantArgShiftedByteOrXXFF(CallExpr *TheCall, unsigned ArgNum,
-                                           unsigned ArgBits);
-
   /// Checks that a call expression's argument count is at least the desired
   /// number. This is useful when doing custom type-checking on a variadic
   /// function. Returns true on error.
@@ -2701,12 +2679,6 @@ public:
   bool checkArgCount(CallExpr *Call, unsigned DesiredArgCount);
 
   bool convertArgumentToType(Expr *&Value, QualType Ty);
-
-  /// Returns true if the argument consists of one contiguous run of 1s with any
-  /// number of 0s on either side. The 1s are allowed to wrap from LSB to MSB,
-  /// so 0x000FFF0, 0x0000FFFF, 0xFF0000FF, 0x0 are all runs. 0x0F0F0000 is not,
-  /// since all 1s are not contiguous.
-  bool ValueIsRunOfOnes(CallExpr *TheCall, unsigned ArgNum);
 
   void CheckImplicitConversion(Expr *E, QualType T, SourceLocation CC,
                                bool *ICContext = nullptr,
@@ -7742,10 +7714,6 @@ public:
   /// implicit casts if necessary.
   ExprResult prepareVectorSplat(QualType VectorTy, Expr *SplattedExpr);
 
-  /// Prepare `SplattedExpr` for a matrix splat operation, adding
-  /// implicit casts if necessary.
-  ExprResult prepareMatrixSplat(QualType MatrixTy, Expr *SplattedExpr);
-
   // CheckExtVectorCast - check type constraints for extended vectors.
   // Since vectors are an extension, there are no C standard reference for this.
   // We allow casting between vectors and integer datatypes of the same size,
@@ -9340,18 +9308,6 @@ public:
   CXXConstructorDecl *LookupCopyingConstructor(CXXRecordDecl *Class,
                                                unsigned Quals);
 
-  /// Look up the copying assignment operator for the given class.
-  CXXMethodDecl *LookupCopyingAssignment(CXXRecordDecl *Class, unsigned Quals,
-                                         bool RValueThis, unsigned ThisQuals);
-
-  /// Look up the moving constructor for the given class.
-  CXXConstructorDecl *LookupMovingConstructor(CXXRecordDecl *Class,
-                                              unsigned Quals);
-
-  /// Look up the moving assignment operator for the given class.
-  CXXMethodDecl *LookupMovingAssignment(CXXRecordDecl *Class, unsigned Quals,
-                                        bool RValueThis, unsigned ThisQuals);
-
   /// Look for the destructor of the given class.
   ///
   /// During semantic analysis, this routine should be used in lieu of
@@ -10073,9 +10029,6 @@ public:
 
   ExprResult CheckConvertedConstantExpression(Expr *From, QualType T,
                                               llvm::APSInt &Value, CCEKind CCE);
-  ExprResult CheckConvertedConstantExpression(Expr *From, QualType T,
-                                              APValue &Value, CCEKind CCE,
-                                              NamedDecl *Dest = nullptr);
 
   /// EvaluateConvertedConstantExpression - Evaluate an Expression
   /// That is a converted constant expression
@@ -13634,11 +13587,6 @@ public:
                             bool ForCallExpr = false);
   ExprResult SubstExpr(Expr *E,
                        const MultiLevelTemplateArgumentList &TemplateArgs);
-  /// Substitute an expression as if it is a address-of-operand, which makes it
-  /// act like a CXXIdExpression rather than an attempt to call.
-  ExprResult SubstCXXIdExpr(Expr *E,
-                            const MultiLevelTemplateArgumentList &TemplateArgs);
-
   // Must be used instead of SubstExpr at 'constraint checking' time.
   ExprResult
   SubstConstraintExpr(Expr *E,
