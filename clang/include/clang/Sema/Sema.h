@@ -1242,10 +1242,6 @@ public:
     OpaqueParser = P;
   }
 
-  /// Callback to the parser to parse a type expressed as a string.
-  std::function<TypeResult(StringRef, StringRef, SourceLocation)>
-      ParseTypeFromStringCallback;
-
   /// VAListTagName - The declaration name corresponding to __va_list_tag.
   /// This is used as part of a hack to omit that class from ADL results.
   DeclarationName VAListTagName;

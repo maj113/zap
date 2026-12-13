@@ -81,11 +81,6 @@ Parser::Parser(Preprocessor &pp, Sema &actions, bool skipFunctionBodies)
 
   CommentSemaHandler.reset(new ActionCommentHandler(actions));
   PP.addCommentHandler(CommentSemaHandler.get());
-
-  Actions.ParseTypeFromStringCallback =
-      [this](StringRef TypeStr, StringRef Context, SourceLocation IncludeLoc) {
-        return this->ParseTypeFromString(TypeStr, Context, IncludeLoc);
-      };
 }
 
 DiagnosticBuilder Parser::Diag(SourceLocation Loc, unsigned DiagID) {
