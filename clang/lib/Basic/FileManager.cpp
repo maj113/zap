@@ -77,11 +77,6 @@ FileManager::FileManager(const FileSystemOptions &FSO,
     this->FS = llvm::vfs::getRealFileSystem();
 }
 
-void FileManager::setVirtualFileSystem(
-    IntrusiveRefCntPtr<llvm::vfs::FileSystem> FS) {
-  this->FS = std::move(FS);
-}
-
 IntrusiveRefCntPtr<llvm::vfs::FileSystem>
 FileManager::getVirtualFileSystemPtr() const {
   return FS;

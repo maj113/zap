@@ -202,8 +202,6 @@ size_t TargetInfo::getMaxBitIntWidth() const {
   return 128;
 }
 
-void TargetInfo::resetDataLayout(StringRef DL) { DataLayoutString = DL.str(); }
-
 void TargetInfo::resetDataLayout() {
   DataLayoutString = Triple.computeDataLayout(getABI());
 }

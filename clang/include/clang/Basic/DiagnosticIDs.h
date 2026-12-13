@@ -373,7 +373,6 @@ public:
   static StringRef getWarningOptionForGroup(diag::Group);
 
   void setGroupSeverity(StringRef Group, diag::Severity);
-  void setGroupNoWarningsAsError(StringRef Group, bool);
 
   /// Given a group ID, returns the flag that toggles the group.
   /// For example, for "deprecated-declarations", returns
