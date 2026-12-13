@@ -11375,6 +11375,15 @@ void ASTMutationListener::DeducedReturnType(const FunctionDecl *FD,
 //                          Builtin Type Computation
 //===----------------------------------------------------------------------===//
 
+/// The decimal number at the start of Str, a builtin's type string; End is
+/// past its digits (Str without any).
+static unsigned decodeNumber(const char *Str, const char *&End) {
+  unsigned Value = 0;
+  for (End = Str; llvm::isDigit(*End); ++End)
+    Value = Value * 10 + (*End - '0');
+  return Value;
+}
+
 /// DecodeTypeFromStr - This decodes one type descriptor from Str, advancing the
 /// pointer over the consumed characters.  This returns the resultant type.  If
 /// AllowTypeModifiers is false then modifier like * are not parsed, just basic
@@ -11620,8 +11629,8 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
       Type = Context.getLValueReferenceType(Type);
     break;
   case 'q': {
-    char *End;
-    unsigned NumElements = strtoul(Str, &End, 10);
+    const char *End;
+    unsigned NumElements = decodeNumber(Str, End);
     assert(End != Str && "Missing vector size");
     Str = End;
 
@@ -11644,8 +11653,8 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
     break;
   }
   case 'V': {
-    char *End;
-    unsigned NumElements = strtoul(Str, &End, 10);
+    const char *End;
+    unsigned NumElements = decodeNumber(Str, End);
     assert(End != Str && "Missing vector size");
     Str = End;
 
@@ -11657,9 +11666,9 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
     break;
   }
   case 'E': {
-    char *End;
+    const char *End;
 
-    unsigned NumElements = strtoul(Str, &End, 10);
+    unsigned NumElements = decodeNumber(Str, End);
     assert(End != Str && "Missing vector size");
 
     Str = End;
@@ -11723,8 +11732,8 @@ static QualType DecodeTypeFromStr(const char *&Str, const ASTContext &Context,
     case '&': {
       // Both pointers and references can have their pointee types
       // qualified with an address space.
-      char *End;
-      unsigned AddrSpace = strtoul(Str, &End, 10);
+      const char *End;
+      unsigned AddrSpace = decodeNumber(Str, End);
       if (End != Str) {
         // Note AddrSpace == 0 is not the same as an unspecified address space.
         Type = Context.getAddrSpaceQualType(
